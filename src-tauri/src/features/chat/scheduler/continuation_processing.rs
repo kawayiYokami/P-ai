@@ -260,52 +260,100 @@ async fn process_claimed_conversation_batch(
     conversation_id: &str,
     events: Vec<ChatPendingEvent>,
 ) -> Result<(), String> {
-    let batch_agent_id = events
+    let mut round = DispatchRound::new(state, conversation_id, events);
+    round.batch_agent_id = round
+        .events
         .first()
         .map(|event| event.session_info.agent_id.clone());
-    let batch_outcome = process_conversation_batch(state, conversation_id, events).await;
-    // 只有这一批真的跑完了一轮助理回复，才算到了可审的最终态；失败、中止、未激活都不算。
-    let round_completed = matches!(&batch_outcome, Ok(true));
-    let result_ok = batch_outcome.is_ok();
-    // 该会话这一批已经收尾：还挂着的提交期取消说明它想打断的那次提交没有真正落地。
-    // 清掉，避免它在随后同请求号复用时把无关的调度打断。
-    match clear_conversation_cancel_requests(state, conversation_id) {
-        Ok(cleared) if cleared > 0 => runtime_log_info(format!(
-            "[聊天] 清理残留提交期取消 任务=clear_conversation_cancel_requests 数量={}",
-            cleared
-        )),
-        Ok(_) => {}
-        Err(err) => runtime_log_warn(format!(
-            "[聊天] 清理残留提交期取消失败 原因={}",
-            err
-        )),
-    }
-    if let Err(release_err) = release_conversation_processing_claim(state, conversation_id) {
-        runtime_log_error(format!(
-            "[聊天] 释放会话处理声明失败 原因={}",
-            release_err
-        ));
-    }
-    emit_chat_queue_snapshot(state);
-    trigger_pending_guided_queue_processing(state);
-    if conversation_has_guided_queue_events(state, conversation_id).unwrap_or(false) {
-        trigger_guided_queue_processing(state, conversation_id);
-    } else if conversation_has_pending_queue_events(state, conversation_id).unwrap_or(false) {
-        trigger_chat_queue_processing(state);
-    } else if result_ok
-        && maybe_enqueue_goal_continue_after_idle(state, conversation_id).unwrap_or(false)
-    {
-        trigger_chat_queue_processing(state);
-    } else {
+    run_dispatch_fsm(&mut round, None).await?;
+    round.batch_outcome.map(|_| ())
+}
+
+/// 状态 7：续调度检查。
+///
+/// 收尾顺序与原 `process_claimed_conversation_batch` 一致：清残留提交期取消 → 释放占位 →
+/// 队列快照 → 触发引导队列。然后看本会话还有没有活：
+/// 有 → 回状态 1 再跑一批（真实转移，不再靠外面重新 spawn）；没有 → 结束调度。
+fn dispatch_hook_chat_check_continuation<'a>(
+    round: &'a mut DispatchRound,
+) -> DispatchHookFuture<'a> {
+    Box::pin(async move {
+        let state_owned = round.state.clone();
+        let state = &state_owned;
+        let conversation_id = round.conversation_id.clone();
+        let conversation_id = conversation_id.as_str();
+        let round_completed = matches!(&round.batch_outcome, Ok(true));
+        let result_ok = round.batch_outcome.is_ok();
+        let batch_agent_id = round.batch_agent_id.clone();
+
+        // 该会话这一批已经收尾：还挂着的提交期取消说明它想打断的那次提交没有真正落地。
+        // 清掉，避免它在随后同请求号复用时把无关的调度打断。
+        match clear_conversation_cancel_requests(state, conversation_id) {
+            Ok(cleared) if cleared > 0 => runtime_log_info(format!(
+                "[聊天] 清理残留提交期取消 任务=clear_conversation_cancel_requests 数量={}",
+                cleared
+            )),
+            Ok(_) => {}
+            Err(err) => runtime_log_warn(format!(
+                "[聊天] 清理残留提交期取消失败 原因={}",
+                err
+            )),
+        }
+        if let Err(release_err) = release_conversation_processing_claim(state, conversation_id) {
+            runtime_log_error(format!(
+                "[聊天] 释放会话处理声明失败 原因={}",
+                release_err
+            ));
+        }
+        emit_chat_queue_snapshot(state);
+        trigger_pending_guided_queue_processing(state);
+
+        // 引导优先：取到引导就回状态 1。认领已把本会话记回占位，随后唤醒一次调度器，
+        // 让其它会话也能被认领——本会话在占位里，这次唤醒不会重复取走它。
+        let guided_events = claim_guided_queue_events_for_conversation(state, conversation_id)?;
+        if !guided_events.is_empty() {
+            round.events = guided_events;
+            round.batch_outcome = Ok(false);
+            trigger_chat_queue_processing(state);
+            return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
+        }
+        // 普通队列：再认领一个事件，同样回状态 1。
+        if conversation_has_pending_queue_events(state, conversation_id).unwrap_or(false) {
+            if let Some(next_events) = claim_next_event_for_conversation(state, conversation_id)? {
+                round.events = next_events;
+                round.batch_outcome = Ok(false);
+                trigger_chat_queue_processing(state);
+                return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
+            }
+        }
+        if result_ok
+            && maybe_enqueue_goal_continue_after_idle(state, conversation_id).unwrap_or(false)
+        {
+            if let Some(next_events) = claim_next_event_for_conversation(state, conversation_id)? {
+                round.events = next_events;
+                round.batch_outcome = Ok(false);
+                trigger_chat_queue_processing(state);
+                return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
+            }
+        }
+        // 本会话还有活但这次没取到（并发满、占位、引导未就绪）：保留对外唤醒，不报停止——
+        // 原来这种情况走的是 trigger，不是 stopped。
+        let still_has_work = conversation_has_guided_queue_events(state, conversation_id)
+            .unwrap_or(false)
+            || conversation_has_pending_queue_events(state, conversation_id).unwrap_or(false);
+        if still_has_work {
+            trigger_chat_queue_processing(state);
+            return Ok(HookOutcome::End);
+        }
         handle_conversation_stopped(
             state,
             conversation_id,
             round_completed,
             result_ok,
-            batch_agent_id.clone(),
+            batch_agent_id,
         );
-    }
-    batch_outcome.map(|_| ())
+        Ok(HookOutcome::End)
+    })
 }
 
 fn resolve_activation_reason(runtime_context: &RuntimeContext) -> String {

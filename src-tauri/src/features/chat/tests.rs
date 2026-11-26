@@ -9013,6 +9013,106 @@
         assert_eq!(stored.len(), 4);
     }
 
+    /// 续调度回状态 1：同一会话连续两条消息，第二批由状态 7 自己认领，顺序不乱。
+    #[test]
+    fn claim_next_event_for_conversation_should_take_second_message_in_order() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(
+            &state,
+            "conversation-a",
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set streaming state");
+
+        let first = match ingress_chat_event(&state, test_pending_event("conversation-a"))
+            .expect("queue first")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected first event queued"),
+        };
+        let second = match ingress_chat_event(&state, test_pending_event("conversation-a"))
+            .expect("queue second")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected second event queued"),
+        };
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("restore idle");
+
+        let claimed =
+            claim_queued_conversation_batches(&state).expect("claim first batch");
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].1[0].id, first);
+
+        // 一批跑完：释放占位，再由状态 7 认领下一批。
+        release_conversation_processing_claim(&state, "conversation-a").expect("release claim");
+        let next = claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim next event")
+            .expect("second event should be claimable");
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].id, second, "续调度要按队列顺序取第二条");
+
+        // 取完之后队列真的空了，再取应当拿不到（状态 7 据此结束调度）。
+        assert!(claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim after empty")
+            .is_none());
+    }
+
+    /// 续调度只认本会话：另一个会话的占位释放后仍能被调度器认领，不会被本会话饿住。
+    #[test]
+    fn claim_next_event_for_conversation_should_not_starve_other_conversations() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(
+            &state,
+            "conversation-a",
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set a streaming");
+        set_conversation_runtime_state(
+            &state,
+            "conversation-b",
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set b streaming");
+
+        ingress_chat_event(&state, test_pending_event("conversation-a")).expect("queue a1");
+        let a2 = match ingress_chat_event(&state, test_pending_event("conversation-a"))
+            .expect("queue a2")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected a2 queued"),
+        };
+        ingress_chat_event(&state, test_pending_event("conversation-b")).expect("queue b1");
+        let b2 = match ingress_chat_event(&state, test_pending_event("conversation-b"))
+            .expect("queue b2")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected b2 queued"),
+        };
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("restore a idle");
+        set_conversation_runtime_state(&state, "conversation-b", MainSessionState::Idle)
+            .expect("restore b idle");
+
+        // 两个会话各认领一条，进入「并行跑」的初始状态。
+        let claimed = claim_queued_conversation_batches(&state).expect("claim both");
+        assert_eq!(claimed.len(), 2);
+
+        // A 先跑完、续调度取走自己第二条；此时 A 仍占着占位。
+        release_conversation_processing_claim(&state, "conversation-a").expect("release a");
+        let next_a = claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim a next")
+            .expect("a second event should be claimable");
+        assert_eq!(next_a[0].id, a2);
+
+        // B 释放占位后，调度器仍然能认领它——本会话续跑没有把别的会话锁死。
+        release_conversation_processing_claim(&state, "conversation-b").expect("release b");
+        let batches = claim_queued_conversation_batches(&state).expect("claim after b released");
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].0, "conversation-b");
+        assert_eq!(batches[0].1[0].id, b2);
+    }
+
     #[test]
     fn scheduler_should_allow_two_conversations_to_run_in_parallel() {
         let state = test_chat_runtime_state();

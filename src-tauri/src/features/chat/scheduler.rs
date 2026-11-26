@@ -308,6 +308,7 @@ pub(crate) fn trigger_chat_event_after_ingress_with_delay(
 }
 
 include!("scheduler/continuation_processing.rs");
+include!("scheduler/dispatch_fsm.rs");
 // ==================== 状态机管理函数 ====================
 
 /// 获取当前状态
@@ -611,6 +612,44 @@ fn claim_queued_conversation_batches(
     Ok(claimed_batches)
 }
 
+/// 续调度时给单个会话再认领一个普通事件。
+///
+/// 与批量认领同一套锁与并发上限，只是范围限到本会话：状态 7 判定「还有活」后用它取下一批，
+/// 让「通过 → 回到状态 1」成为状态机内部的真实转移，不再靠外面重新 spawn 一个 worker。
+fn claim_next_event_for_conversation(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<Option<Vec<ChatPendingEvent>>, String> {
+    let _dequeue_guard = state
+        .dequeue_lock
+        .lock()
+        .map_err(|_| "Failed to lock dequeue lock".to_string())?;
+    let mut claims = lock_conversation_processing_claims(state)?;
+    if claims.contains(conversation_id) || claims.len() >= CHAT_CONCURRENCY_LIMIT {
+        return Ok(None);
+    }
+    let mut slots = lock_conversation_runtime_slots(state)?;
+    let slot = conversation_slot_mut(&mut slots, conversation_id);
+    // 与批量认领同一套可调度判据：有引导时普通事件让位，会话在忙时不取，队列空不取。
+    let has_guided = slot
+        .pending_queue
+        .iter()
+        .any(|event| event.queue_mode == ChatQueueMode::Guided);
+    if slot.state != MainSessionState::Idle || slot.pending_queue.is_empty() || has_guided {
+        return Ok(None);
+    }
+    let Some(event) = slot.pending_queue.pop_front() else {
+        return Ok(None);
+    };
+    slot.last_activity_at = now_iso();
+    claims.insert(conversation_id.to_string());
+    drop(slots);
+    drop(claims);
+    drop(_dequeue_guard);
+    sync_active_dispatch(state, conversation_id);
+    Ok(Some(vec![event]))
+}
+
 // ==================== 出队调度器 ====================
 
 /// 主出队处理函数
@@ -652,6 +691,21 @@ async fn process_conversation_batch(
     conversation_id: &str,
     events: Vec<ChatPendingEvent>,
 ) -> Result<bool, String> {
+    let mut round = DispatchRound::new(state, conversation_id, events);
+    run_dispatch_fsm(&mut round, Some(DispatchState::CheckContinuation)).await?;
+    round.batch_outcome
+}
+
+/// 状态 1：修饰激活词。
+///
+/// 消息进入正式历史之前的加工：本轮登记、停止判据、统一 created_at、记忆召回。
+fn dispatch_hook_chat_refine_words<'a>(round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
+    Box::pin(async move {
+        let state_owned = round.state.clone();
+        let state = &state_owned;
+        let conversation_id = round.conversation_id.clone();
+        let conversation_id = conversation_id.as_str();
+        let events = std::mem::take(&mut round.events);
     let event_ids = events
         .iter()
         .map(|event| event.id.clone())
@@ -700,6 +754,34 @@ async fn process_conversation_batch(
         .map(|event| event.created_at.trim())
         .find(|value| !value.is_empty())
         .unwrap_or("");
+        round.event_ids = event_ids;
+        round.round_agent_id = round_agent_id;
+        round.round_request_id = round_request_id;
+        round.round_chat_key = round_chat_key;
+        round.round_stop_ids = round_stop_ids;
+        round.latest_user_text = latest_user_text;
+        round.history_flush_time = history_flush_time;
+        round.oldest_queue_created_at = oldest_queue_created_at.to_string();
+        round.events = events;
+        Ok(HookOutcome::Next(DispatchState::CommitHistory))
+    })
+}
+
+/// 状态 2：写入。
+///
+/// 原 `process_conversation_batch` 的第二段：媒体外置、整批提交历史、算激活标记。
+/// 激活判定留在这段，因为它决定「写入之后还有没有下一站」。
+fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
+    Box::pin(async move {
+        let state_owned = round.state.clone();
+        let state = &state_owned;
+        let conversation_id = round.conversation_id.clone();
+        let conversation_id = conversation_id.as_str();
+        let events = round.events.clone();
+        let event_ids = round.event_ids.clone();
+        let round_request_id = round.round_request_id.clone();
+        let round_stop_ids = round.round_stop_ids.clone();
+        let history_flush_time = round.history_flush_time.clone();
     fn defer_image_parts_for_history_flushed(
         message: &ChatMessage,
         data_path: &PathBuf,
@@ -1265,6 +1347,42 @@ async fn process_conversation_batch(
     });
     emit_history_flushed_event(state, &history_flushed_payload, conversation_id, &event_ids);
 
+        round.should_activate = should_activate;
+        round.activating_session_info = activating_session_info;
+        round.activating_runtime_context = activating_runtime_context;
+        round.activating_assistant_message_id = activating_assistant_message_id;
+        round.activations = activations;
+        round.guided_event_ids = guided_event_ids;
+        round.activated_remote_im_sources = activated_remote_im_sources;
+        round.remote_im_skip_decision = remote_im_skip_decision;
+        Ok(HookOutcome::Next(DispatchState::PrepareContext))
+    })
+}
+
+/// 状态 3：准备上下文。
+///
+/// 第一钩子：建轮次（原 `activate_main_assistant` 那段）。它是钩子，不占状态格子。
+/// 它内部会一直跑到本轮执行器返回，所以 4~6 目前仍在它体内。
+fn dispatch_hook_chat_activate_round<'a>(round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
+    Box::pin(async move {
+        let state_owned = round.state.clone();
+        let state = &state_owned;
+        let conversation_id = round.conversation_id.clone();
+        let conversation_id = conversation_id.as_str();
+        let event_ids = round.event_ids.clone();
+        let round_chat_key = round.round_chat_key.clone();
+        let round_stop_ids = round.round_stop_ids.clone();
+        let latest_user_text = round.latest_user_text.clone();
+        let history_flush_time = round.history_flush_time.clone();
+        let oldest_queue_created_at = round.oldest_queue_created_at.clone();
+        let remote_im_skip_decision = round.remote_im_skip_decision.clone();
+        let should_activate = round.should_activate;
+        let activating_session_info = round.activating_session_info.clone();
+        let activating_runtime_context = round.activating_runtime_context.clone();
+        let activating_assistant_message_id = round.activating_assistant_message_id.clone();
+        let activated_remote_im_sources = round.activated_remote_im_sources.clone();
+        let guided_event_ids = round.guided_event_ids.clone();
+        let mut activations = round.activations.clone();
     // 3. 如果需要激活，调用主助理。
     // 只有真正跑完一轮助理回复，才算"本轮有产出"；护航据此判断是否已到可审的最终态。
     let mut activated_round_completed = false;
@@ -1290,7 +1408,7 @@ async fn process_conversation_batch(
                 (!guided_event_ids.is_empty()).then_some(guided_event_ids.as_slice()),
                 activating_runtime_context.clone(),
                 activated_remote_im_sources.clone(),
-                oldest_queue_created_at,
+                &oldest_queue_created_at,
             )
             .await
             {
@@ -1485,7 +1603,9 @@ async fn process_conversation_batch(
         )?;
     }
 
-    Ok(activated_round_completed)
+        round.batch_outcome = Ok(activated_round_completed);
+        Ok(HookOutcome::Next(DispatchState::CheckContinuation))
+    })
 }
 
 /// 激活主助理
