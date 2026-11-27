@@ -119,7 +119,7 @@ struct PreparedToolCallBatch {
 /// 成功执行后会改变「本会话该挂哪些工具」的判定输入，必须作废本轮装配。
 ///
 /// 装配一轮只做一次。名册为空还是有在队队员，决定 team_send / team_read /
-/// team_share_model 是否挂载；招募之后不重建，模型在本次调度里就只能看到旧快照
+/// team_model 是否挂载；招募之后不重建，模型在本次调度里就只能看到旧快照
 /// ——「刚招到人，却怎么也调不到 team_send」就是这个表现。
 fn tool_result_invalidates_tool_assembly(tool_name: &str) -> bool {
     let name = tool_name.trim();
@@ -2858,7 +2858,7 @@ mod tool_loop_tests {
     #[test]
     fn roster_changing_tools_should_invalidate_tool_assembly() {
         // 装配一轮只做一次：招募后名册从空变有，team_send / team_read /
-        // team_share_model 才该出现；不失效装配，模型在本次调度里就永远看不到它们。
+        // team_model 才该出现；不失效装配，模型在本次调度里就永远看不到它们。
         for name in ["team_recruit", "TEAM_RECRUIT"] {
             assert!(
                 tool_result_invalidates_tool_assembly(name),
@@ -2871,7 +2871,7 @@ mod tool_loop_tests {
             "team_info",
             "team_read",
             "team_send",
-            "team_share_model",
+            "team_model",
             "team_report",
             "read",
             "",

@@ -2,6 +2,7 @@
 //
 // 队伍 = 一个普通会话（队长）+ 它的若干追问会话（队员）。
 // - 队长工具：team_info / team_recruit（均只看队长身份） / team_send（看名册）
+//   / team_model（查推荐列表、把某个模型推给队员）
 // - 队员工具：team_report
 // 名册落队长会话的 team 字段，成员身份落队员会话自己的 team 字段；两处同写、以队长为准。
 // 通讯一律以系统身份投递到目标会话：引导或排队由发信方选择。
@@ -11,7 +12,7 @@ const TEAM_LEADER_TOOL_NAMES: [&str; 8] = [
     "team_recruit",
     "team_send",
     "team_read",
-    "team_share_model",
+    "team_model",
     "kanban_list",
     "kanban_upsert",
     "kanban_set_plan",
@@ -1273,14 +1274,199 @@ fn builtin_team_report(
     }))
 }
 
-/// 队长把自身当前生效模型推给指定队员。
-/// 模型在调度准备阶段一次性快照，队员正在跑时改了也不影响当前这一轮，
-/// 所以返回值必须带生效时机，避免队长误判「已经救活了」。
-async fn builtin_team_share_model(
+/// `action=list`：按成功率给推荐列表。
+///
+/// 24 小时窗口是实时源；全空才退到 7 天落盘；再空就明说没有记录，不硬推。
+fn builtin_team_model_list(state: &AppState) -> Result<Value, String> {
+    let config = state_read_config_cached(state)?;
+    let snapshot_24h = model_health_snapshot_24h();
+    // 只有 24 小时全空才去查库：正常情况下实时源就够了。
+    let snapshot_7d = if snapshot_24h.is_empty() {
+        model_health_snapshot_7d(state)?
+    } else {
+        Vec::new()
+    };
+    let (window, rankings) = team_model_pick_window(snapshot_24h, snapshot_7d);
+    if rankings.is_empty() {
+        return Ok(team_model_empty_result());
+    }
+    let since = match window {
+        "24h" => now_utc() - time::Duration::hours(MODEL_HEALTH_WINDOW_HOURS),
+        _ => now_utc() - time::Duration::hours(MODEL_HEALTH_RETENTION_HOURS),
+    };
+    let token_totals =
+        team_model_token_totals(state, &message_store::usage_trail_hour_bucket(since))?;
+    let mut models = Vec::with_capacity(rankings.len());
+    let mut excluded = Vec::new();
+    for ranking in rankings.iter() {
+        let short_id =
+            team_model_short_id_for_key(&config, &ranking.provider_key, &ranking.model_name);
+        let tokens = token_totals
+            .get(&(ranking.provider_key.clone(), ranking.model_name.clone()))
+            .copied()
+            .unwrap_or(0);
+        models.push(serde_json::json!({
+            "shortId": short_id,
+            "modelName": ranking.model_name,
+            "provider": ranking.provider_key,
+            "successRate": (ranking.success_rate() * 10000.0).round() / 10000.0,
+            "requests": ranking.counters.requests,
+            "scoredRequests": ranking.scored_requests(),
+            "tokens": tokens,
+            "pushable": short_id.is_some(),
+        }));
+        if ranking.counters.excluded_failures() > 0 {
+            excluded.push(serde_json::json!({
+                "modelName": ranking.model_name,
+                "provider": ranking.provider_key,
+                "authFailures": ranking.counters.auth,
+                "paramFailures": ranking.counters.param,
+                "contextOverflowFailures": ranking.counters.context_overflow,
+            }));
+        }
+    }
+    Ok(serde_json::json!({
+        "window": window,
+        "models": models,
+        "excluded": excluded,
+        "note": "按成功率降序。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。share 时传 shortId；留空就推你自己当前生效的模型。shortId 为 null 表示这个模型在配置里已经找不到可用条目，不能推。",
+    }))
+}
+
+/// 24 小时与 7 天都没有记录时的回执：明说没有记录，不硬推。
+/// 抽出来是为了这条内容能被直接测到，不必去清全局内存态。
+fn team_model_empty_result() -> Value {
+    serde_json::json!({
+        "window": "empty",
+        "models": [],
+        "excluded": [],
+        "note": "最近没有成功记录：24 小时与 7 天内都没有任何模型的请求记录。",
+    })
+}
+
+/// 选窗口：24 小时有数据就用它；否则退到 7 天；都没有就是空。
+///
+/// 抽成纯函数只为一件事——三条分支要能被测试直接喂，不必真去造全局内存态。
+fn team_model_pick_window(
+    snapshot_24h: Vec<ModelHealthRanking>,
+    snapshot_7d: Vec<ModelHealthRanking>,
+) -> (&'static str, Vec<ModelHealthRanking>) {
+    if !snapshot_24h.is_empty() {
+        return ("24h", snapshot_24h);
+    }
+    if !snapshot_7d.is_empty() {
+        return ("7d", snapshot_7d);
+    }
+    ("empty", Vec::new())
+}
+
+/// 从 usage_trail 按「供应商 + 模型」聚合 token 量。
+///
+/// usage_trail 的 provider_key 与健康度计数用的是同一个来源
+/// （`usage_provider_key_from_api_config`），所以两边的键能直接对上。
+fn team_model_token_totals(
+    state: &AppState,
+    since_bucket: &str,
+) -> Result<std::collections::HashMap<(String, String), u64>, String> {
+    let rows = message_store::chat_metadata_store_usage_trail_query(
+        &state.data_path,
+        Some(since_bucket),
+    )?;
+    let mut totals = std::collections::HashMap::new();
+    for row in rows {
+        let key = (row.provider_key, row.model_name);
+        let entry = totals.entry(key).or_insert(0u64);
+        *entry = entry.saturating_add(row.tokens.total_tokens);
+    }
+    Ok(totals)
+}
+
+/// 统计键 → `api_config` 短 ID。
+///
+/// 统计键是「供应商 + 模型」，天然可能对上多条 api_config；这里取第一条「能聊天、有 key」
+/// 的条目。一条都对不上（配置删了、key 清空了）就返回 None，列表里标成不可推。
+fn team_model_short_id_for_key(
+    config: &AppConfig,
+    provider_key: &str,
+    model_name: &str,
+) -> Option<u64> {
+    for api in config.api_configs.iter() {
+        let Some(short_id) = api.short_id else {
+            continue;
+        };
+        if !api.enable_text || !api.request_format.is_chat_text() {
+            continue;
+        }
+        let Ok(resolved) = resolve_api_config(config, Some(api.id.as_str())) else {
+            continue;
+        };
+        if resolved.api_key.trim().is_empty() {
+            continue;
+        }
+        if usage_provider_key_from_api_config(&resolved) != provider_key {
+            continue;
+        }
+        let effective_model = if api.model.trim().is_empty() {
+            resolved.model.trim()
+        } else {
+            api.model.trim()
+        };
+        if effective_model != model_name {
+            continue;
+        }
+        return Some(short_id);
+    }
+    None
+}
+
+/// 校验一条 api_config 能不能真的推过去：能拿到 key、能用于聊天文本。
+///
+/// 「供应商存在」与「有 key」这两条不在这里重复判：`resolve_api_config` 解析供应商条目时
+/// 已经把它们挡掉了——供应商不在表里就回落到条目自己的 `api_key`，一个 key 都拿不到就直接
+/// 报错。这里只把它的原因包成对模型可读的句子，再补会话模型的统一校验。
+fn team_model_validate_pushable_model(
+    state: &AppState,
+    config: &AppConfig,
+    api: &ApiConfig,
+) -> Result<String, String> {
+    let label = if api.name.trim().is_empty() {
+        api.id.as_str()
+    } else {
+        api.name.trim()
+    };
+    resolve_api_config(config, Some(api.id.as_str()))
+        .map_err(|err| format!("模型「{label}」不可推：{err}"))?;
+    // 会话模型的统一校验：存在、不是角色哨兵、enable_text 且可用于聊天文本。
+    resolve_validated_conversation_model_id(state, &api.id)
+        .map_err(|err| format!("模型「{label}」不可推：{err}"))
+}
+
+/// 队长查模型推荐列表，或把某个模型推给指定队员。
+async fn builtin_team_model(
     state: &AppState,
     session_id: &str,
-    args: TeamShareModelToolArgs,
+    args: TeamModelToolArgs,
 ) -> Result<Value, String> {
+    match args.action.trim().to_ascii_lowercase().as_str() {
+        "list" => builtin_team_model_list(state),
+        "share" => builtin_team_model_share(state, session_id, &args),
+        "" => Err("action 必填：list 查推荐列表，share 把模型推给队员".to_string()),
+        other => Err(format!("action 只能是 list 或 share，收到：{other}")),
+    }
+}
+
+/// 推送成功后仍要告诉队长生效时机：队员正在跑时改的是下一轮。
+fn builtin_team_model_share(
+    state: &AppState,
+    session_id: &str,
+    args: &TeamModelToolArgs,
+) -> Result<Value, String> {
+    let role_arg = args
+        .role
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "action=share 时必须给 role：要推给哪个队员".to_string())?;
     let leader = team_leader_meta_for_roster(state, session_id)?;
     let leader_conversation_id = leader.id.clone();
     let persona_names = TeamPersonaNames::load(state);
@@ -1288,7 +1474,7 @@ async fn builtin_team_share_model(
         state,
         &leader.team,
         &persona_names,
-        &args.role,
+        role_arg,
         args.conversation_id.as_deref(),
     )?;
     let role = team_member_role(state, &persona_names, &member);
@@ -1303,14 +1489,20 @@ async fn builtin_team_share_model(
         return Err(format!("「{role}」的会话已不存在，无法推送模型"));
     }
     let config = state_read_config_cached(state)?;
-    let requested_model = args
-        .model_api_config_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    // 指定模型走统一校验；不指定就用队长此刻真正在用的那个模型。
-    let target_model = match requested_model {
-        Some(requested) => resolve_validated_conversation_model_id(state, requested)?,
+    // 短 ID 留空就是推队长自己此刻在用的那个模型；有值就必须是能真的发出消息的模型。
+    let target_model = match args.model_short_id {
+        Some(short_id) => {
+            let api = config
+                .api_configs
+                .iter()
+                .find(|api| api.short_id == Some(short_id))
+                .ok_or_else(|| {
+                    format!(
+                        "没有短 ID 为 {short_id} 的模型配置；先用 action=list 看可用列表"
+                    )
+                })?;
+            team_model_validate_pushable_model(state, &config, api)?
+        }
         None => resolve_effective_conversation_model(state, &config, &leader_conversation_id)
             .ok_or_else(|| "队长当前没有可用模型，无法推送".to_string())?,
     };

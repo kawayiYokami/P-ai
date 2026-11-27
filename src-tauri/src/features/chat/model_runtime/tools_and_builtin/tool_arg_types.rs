@@ -157,17 +157,51 @@ struct TeamReadToolArgs {
     limit: Option<usize>,
 }
 
-/// 队长把自身模型推给队员。
+/// 队长推模型：查推荐列表 / 把某个模型推给指定队员。
 #[derive(Debug, Clone, Deserialize, Serialize)]
-struct TeamShareModelToolArgs {
-    /// 队员的角色（人格名，也兼容人格 id）。
-    role: String,
-    /// 可选。要推给这名队员的模型；不给就用队长当前生效模型。
+struct TeamModelToolArgs {
+    /// `list` 查推荐列表，`share` 推给队员。
+    action: String,
+    /// `share` 必填：队员的角色（人格名，也兼容人格 id）。
     #[serde(default)]
-    model_api_config_id: Option<String>,
-    /// 可选。仅在同一角色有多名在队队员（历史数据）时用来精确定位。
+    role: Option<String>,
+    /// `share` 可选：模型在 `api_config` 域里的短 ID（数字，或数字字符串）。
+    /// 留空就是推队长自己此刻在用的那个模型。
+    #[serde(default, deserialize_with = "deserialize_optional_short_id")]
+    model_short_id: Option<u64>,
+    /// `share` 可选：仅在同一角色有多名在队队员（历史数据）时用来精确定位。
     #[serde(default)]
     conversation_id: Option<String>,
+}
+
+/// 短 ID 的宽容反序列化：模型可能给数字，也可能给数字字符串，也可能给空串。
+/// 空串与 null 都当「没给」，非数字一律报错——静默吞掉会让「推了自己」和「推错了」分不清。
+fn deserialize_optional_short_id<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    use serde::Deserialize as _;
+    let value = Option::<serde_json::Value>::deserialize(deserializer)?;
+    match value {
+        None | Some(serde_json::Value::Null) => Ok(None),
+        Some(serde_json::Value::Number(number)) => number
+            .as_u64()
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom("model_short_id 必须是非负整数")),
+        Some(serde_json::Value::String(text)) => {
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                return Ok(None);
+            }
+            trimmed
+                .parse::<u64>()
+                .map(Some)
+                .map_err(|_| serde::de::Error::custom("model_short_id 必须是数字"))
+        }
+        Some(_) => Err(serde::de::Error::custom(
+            "model_short_id 必须是数字或数字字符串",
+        )),
+    }
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]

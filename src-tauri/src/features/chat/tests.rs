@@ -15515,7 +15515,7 @@
         for name in [
             "team_send",
             "team_read",
-            "team_share_model",
+            "team_model",
             "team_report",
         ] {
             assert!(!has(&leader_tools, name), "名册为空时不该有 {name}：{leader_tools:?}");
@@ -15530,7 +15530,7 @@
             "team_recruit",
             "team_send",
             "team_read",
-            "team_share_model",
+            "team_model",
         ] {
             assert!(has(&roster_tools, name), "有名册时缺少 {name}：{roster_tools:?}");
         }
@@ -15573,7 +15573,7 @@
         for name in [
             "team_send",
             "team_read",
-            "team_share_model",
+            "team_model",
             "team_report",
         ] {
             assert!(!has(&single_tools, name), "名册空时不该有 {name}：{single_tools:?}");
@@ -15587,7 +15587,7 @@
             "team_recruit",
             "team_send",
             "team_read",
-            "team_share_model",
+            "team_model",
         ] {
             assert!(has(&roster_tools, name), "有名册时缺少 {name}：{roster_tools:?}");
         }
@@ -15701,7 +15701,7 @@
             "team_recruit",
             "team_send",
             "team_read",
-            "team_share_model",
+            "team_model",
         ] {
             assert!(
                 tools.iter().any(|item| item == name),
@@ -15717,12 +15717,12 @@
     #[test]
     fn team_recruit_should_invalidate_assembly_within_same_dispatch() {
         // 钉住时序：装配一轮只做一次。招募成功后必须先作废装配，下一次请求前重建，
-        // 模型才能在同一次调度里看到 team_send / team_read / team_share_model。
+        // 模型才能在同一次调度里看到 team_send / team_read / team_model。
         // 漏掉失效这一步，表现就是「名册里明明有人，却怎么也调不到 team_send」。
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-recruit-stale");
         let has = |tools: &[String], name: &str| tools.iter().any(|item| item == name);
-        let roster_tool_names = ["team_send", "team_read", "team_share_model"];
+        let roster_tool_names = ["team_send", "team_read", "team_model"];
 
         let before = mounted_team_tools(&team_assembly(&state, &team_session_id(&leader.id)));
         for name in roster_tool_names {
@@ -16394,6 +16394,13 @@
         let mut api = test_model_api_config(id);
         api.request_format = RequestFormat::OpenAIEmbedding;
         api.enable_text = false;
+        api
+    }
+
+    /// 带短 ID 的模型条目：`team_model` 的 share 只认短 ID。
+    fn test_model_api_config_with_short_id(id: &str, short_id: u64) -> ApiConfig {
+        let mut api = test_model_api_config(id);
+        api.short_id = Some(short_id);
         api
     }
 
@@ -17103,14 +17110,14 @@
     }
 
     #[test]
-    fn team_share_model_should_write_model_silently() {
+    fn team_model_share_should_default_to_leader_model() {
         let state = team_test_state();
         state_write_config_cached(
             &state,
             &test_model_config(
                 vec![
-                    test_model_api_config("provider-a::leader-shared"),
-                    test_model_api_config("provider-a::member-old"),
+                    test_model_api_config_with_short_id("provider-a::leader-shared", 2),
+                    test_model_api_config_with_short_id("provider-a::member-old", 1),
                 ],
                 "",
             ),
@@ -17128,17 +17135,18 @@
             .set_preferred_api_config_id(&state, &member_id, Some("provider-a::member-old".to_string()))
             .expect("set member model");
 
-        let shared = test_runtime()
-            .block_on(builtin_team_share_model(
-                &state,
-                &team_session_id(&leader.id),
-                TeamShareModelToolArgs {
-                    role: "李工".to_string(),
-                    conversation_id: None,
-                    model_api_config_id: None,
-                },
-            ))
-            .expect("share leader model");
+        // 不传短 ID：推队长自己当前生效的模型。
+        let shared = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: None,
+                conversation_id: None,
+            },
+        )
+        .expect("share leader model");
         assert_eq!(
             shared["modelApiConfigId"].as_str(),
             Some("provider-a::leader-shared")
@@ -17166,20 +17174,42 @@
         });
         assert!(!noticed, "推模型不该给队员留任何消息");
 
+        // 带短 ID：推那条指定的模型，而不是队长自己的。
+        let switched = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: Some(1),
+                conversation_id: None,
+            },
+        )
+        .expect("share by short id");
+        assert_eq!(
+            switched["modelApiConfigId"].as_str(),
+            Some("provider-a::member-old"),
+            "短 ID 必须落到对应的模型条目"
+        );
+        assert_eq!(
+            stored_conversation_model(&state, &member_id).as_deref(),
+            Some("provider-a::member-old")
+        );
+
         // 队员正在跑：当前轮不受影响，生效时机必须说清楚。
         set_conversation_runtime_state(&state, &member_id, MainSessionState::AssistantStreaming)
             .expect("mark member busy");
-        let shared = test_runtime()
-            .block_on(builtin_team_share_model(
-                &state,
-                &team_session_id(&leader.id),
-                TeamShareModelToolArgs {
-                    role: "李工".to_string(),
-                    conversation_id: None,
-                    model_api_config_id: None,
-                },
-            ))
-            .expect("share leader model while busy");
+        let shared = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: None,
+                conversation_id: None,
+            },
+        )
+        .expect("share leader model while busy");
         assert_eq!(
             shared["effectiveTiming"].as_str(),
             Some("after_current_round"),
@@ -17188,14 +17218,17 @@
     }
 
     #[test]
-    fn team_share_model_should_reject_invalid_targets() {
+    fn team_model_share_should_reject_unpushable_models() {
         let state = team_test_state();
+        let mut no_key = test_model_api_config_with_short_id("provider-a::no-key", 6);
+        no_key.api_key = String::new();
         state_write_config_cached(
             &state,
             &test_model_config(
                 vec![
-                    test_model_api_config("provider-a::leader-shared"),
+                    test_model_api_config_with_short_id("provider-a::leader-shared", 2),
                     test_embedding_api_config("provider-a::embedding"),
+                    no_key,
                 ],
                 "",
             ),
@@ -17207,46 +17240,202 @@
             CONVERSATION_KIND_CHAT,
             "provider-a::leader-shared",
         );
-        recruit_member(&state, &leader.id, "李工");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        let before = stored_conversation_model(&state, &member_id);
 
-        let err = test_runtime()
-            .block_on(builtin_team_share_model(
-                &state,
-                &team_session_id(&leader.id),
-                TeamShareModelToolArgs {
-                    role: "李工".to_string(),
-                    conversation_id: None,
-                    model_api_config_id: Some("provider-a::embedding".to_string()),
-                },
-            ))
-            .expect_err("embedding 模型必须被拒绝");
+        // embedding 条目没有短 ID：自己占一个，用它验「不可聊天文本」这条。
+        {
+            let mut config = state_read_config_cached(&state).expect("read config");
+            let embedding = config
+                .api_configs
+                .iter_mut()
+                .find(|api| api.id == "provider-a::embedding")
+                .expect("embedding config");
+            embedding.short_id = Some(5);
+            state_write_config_cached(&state, &config).expect("write config with embedding short id");
+        }
+
+        let err = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: Some(5),
+                conversation_id: None,
+            },
+        )
+        .expect_err("embedding 模型必须被拒绝");
         assert!(err.contains("不是聊天文本模型"), "{err}");
 
-        let err = test_runtime()
-            .block_on(builtin_team_share_model(
-                &state,
-                &team_session_id(&leader.id),
-                TeamShareModelToolArgs {
-                    role: "李工".to_string(),
-                    conversation_id: None,
-                    model_api_config_id: Some("provider-a::missing".to_string()),
-                },
-            ))
-            .expect_err("不存在的模型必须被拒绝");
-        assert!(err.contains("不存在"), "{err}");
+        let err = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: Some(99),
+                conversation_id: None,
+            },
+        )
+        .expect_err("不存在的短 ID 必须被拒绝");
+        assert!(err.contains("没有短 ID 为 99"), "{err}");
 
+        let err = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: Some(6),
+                conversation_id: None,
+            },
+        )
+        .expect_err("没有 key 的模型必须被拒绝");
+        assert!(
+            err.contains("不可推") && err.contains("API key"),
+            "没有 key 的模型拒绝原因要能看懂：{err}"
+        );
+
+        let err = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("不存在的角色".to_string()),
+                model_short_id: None,
+                conversation_id: None,
+            },
+        )
+        .expect_err("非本队成员必须被拒绝");
+        assert!(err.contains("队伍里没有「不存在的角色」"), "{err}");
+
+        // 四次拒绝都不能改到队员会话上的模型。
+        assert_eq!(
+            stored_conversation_model(&state, &member_id),
+            before,
+            "拒绝推送时必须一点状态都不留"
+        );
+    }
+
+    #[test]
+    fn team_model_action_should_reject_unknown_action() {
+        let state = team_test_state();
+        let leader = persist_session_with_model(
+            &state,
+            "conversation-share-leader-action",
+            CONVERSATION_KIND_CHAT,
+            "provider-a::leader-shared",
+        );
         let err = test_runtime()
-            .block_on(builtin_team_share_model(
+            .block_on(builtin_team_model(
                 &state,
                 &team_session_id(&leader.id),
-                TeamShareModelToolArgs {
-                    role: "不存在的角色".to_string(),
+                TeamModelToolArgs {
+                    action: "delete".to_string(),
+                    role: None,
+                    model_short_id: None,
                     conversation_id: None,
-                    model_api_config_id: None,
                 },
             ))
-            .expect_err("非本队成员必须被拒绝");
-        assert!(err.contains("队伍里没有「不存在的角色」"), "{err}");
+            .expect_err("未知 action 必须被拒绝");
+        assert!(err.contains("action 只能是 list 或 share"), "{err}");
+    }
+
+    /// 窗口选择的三条分支：24 小时有数据用它；空就退 7 天；再空就是 empty。
+    #[test]
+    fn team_model_window_should_prefer_realtime_then_persisted_then_empty() {
+        let row = |name: &str| {
+            let mut counters = ModelHealthCounters::default();
+            counters.add_success();
+            ModelHealthRanking {
+                provider_key: "provider-window".to_string(),
+                model_name: name.to_string(),
+                counters,
+            }
+        };
+
+        let (window, rows) = team_model_pick_window(vec![row("实时")], vec![row("落盘")]);
+        assert_eq!(window, "24h", "24 小时有数据就不该去看落盘");
+        assert_eq!(rows[0].model_name, "实时");
+
+        let (window, rows) = team_model_pick_window(Vec::new(), vec![row("落盘")]);
+        assert_eq!(window, "7d", "24 小时空才退到 7 天");
+        assert_eq!(rows[0].model_name, "落盘");
+
+        let (window, rows) = team_model_pick_window(Vec::new(), Vec::new());
+        assert_eq!(window, "empty");
+        assert!(rows.is_empty(), "都没记录就只能返回空");
+    }
+
+    /// 空回执要把「最近没有成功记录」说出来，不能给个空数组让人自己猜。
+    #[test]
+    fn team_model_empty_result_should_say_no_recent_success() {
+        let result = team_model_empty_result();
+        assert_eq!(result["window"].as_str(), Some("empty"));
+        assert!(result["models"].as_array().expect("models").is_empty());
+        let note = result["note"].as_str().unwrap_or_default();
+        assert!(note.contains("最近没有成功记录"), "{note}");
+    }
+
+    /// 7 天兜底直接读落盘桶：内存态在这里一定是空的，读不到就说明落盘链路断了。
+    #[test]
+    fn model_health_seven_day_snapshot_should_read_persisted_buckets() {
+        let state = test_chat_runtime_state();
+        let hour_index = now_utc().unix_timestamp() / 3600 - 24 * 3;
+        message_store::model_health_bucket_upsert(
+            &state.data_path,
+            hour_index,
+            "provider-persist",
+            "model-persist",
+            &[10, 9, 0, 0, 0, 0, 1, 0, 0],
+        )
+        .expect("write bucket");
+
+        let rows = model_health_snapshot_7d(&state).expect("snapshot 7d");
+        let row = rows
+            .iter()
+            .find(|row| {
+                row.provider_key == "provider-persist" && row.model_name == "model-persist"
+            })
+            .expect("落盘桶必须能被 7 天查询读到");
+        assert_eq!(row.counters.requests, 10);
+        assert_eq!(row.counters.success, 9);
+        assert_eq!(row.counters.network, 1, "失败类别要原样带回来");
+    }
+
+    /// 列表项要带短 ID、次数、token，并且把配置类失败单列出来。
+    #[test]
+    fn team_model_list_should_expose_short_id_and_excluded_failures() {
+        let state = team_test_state();
+        let mut listed = test_model_api_config_with_short_id("provider-a::listed", 7);
+        listed.model = "listed-model".to_string();
+        state_write_config_cached(&state, &test_model_config(vec![listed], ""))
+            .expect("write config");
+        let config = state_read_config_cached(&state).expect("read config");
+        let resolved = resolve_api_config(&config, Some("provider-a::listed")).expect("resolve");
+        let provider_key = usage_provider_key_from_api_config(&resolved);
+        model_health_record_success(&provider_key, "listed-model");
+        model_health_record_failure(&provider_key, "listed-model", "401 Unauthorized");
+
+        let listed_result = builtin_team_model_list(&state).expect("list");
+        let models = listed_result["models"].as_array().expect("models");
+        let item = models
+            .iter()
+            .find(|item| item["modelName"] == "listed-model")
+            .expect("刚造的模型必须出现在列表里");
+        assert_eq!(item["shortId"].as_u64(), Some(7), "短 ID 要带上才能推");
+        assert_eq!(item["requests"].as_u64(), Some(2));
+        assert_eq!(item["pushable"].as_bool(), Some(true));
+        let excluded = listed_result["excluded"].as_array().expect("excluded");
+        assert!(
+            excluded
+                .iter()
+                .any(|item| item["modelName"] == "listed-model"
+                    && item["authFailures"].as_u64() == Some(1)),
+            "鉴权失败必须单列，不能被算进成功率里：{excluded:?}"
+        );
     }
 
     // ==================== MCP 按需加载 ====================
@@ -17692,7 +17881,7 @@
             ("team_recruit", json!({"ok": true, "role": "r", "duty": "d", "conversationId": "c", "note": "n"})),
             ("team_send", json!({"role": "r", "issueNumber": null, "conversationId": "c", "messageId": "m"})),
             ("team_report", json!({"leaderConversationId": "c", "messageId": "m"})),
-            ("team_share_model", json!({"ok": true, "role": "r", "conversationId": "c", "previousModelApiConfigId": null, "modelApiConfigId": "m", "effectiveTiming": "next_dispatch"})),
+            ("team_model", json!({"ok": true, "role": "r", "conversationId": "c", "previousModelApiConfigId": null, "modelApiConfigId": "m", "effectiveTiming": "next_dispatch"})),
             ("team_read", json!({"ok": true, "role": "r", "conversationId": "c", "limit": 3, "returnedCount": 1, "bodyMessageCount": 1, "hasMore": false, "messages": [{"id": "m", "role": "assistant", "createdAt": "t", "hasBody": true, "summary": "摘要"}], "notes": []})),
             ("plan", json!({"action": "present", "path": ".pai/plan/x.md", "should_stop_tool_loop": true, "auto_approved": false, "active_plan_recorded": true, "active_plan_completed": false, "plan_mode_closed": false})),
             ("contact_send_files", json!({"ok": true, "action": "send_files", "done": false, "continue": true, "stop_tool_loop": false, "channel_id": "ch", "contact_id": "ct", "contact_name": "n", "contact_type": "private", "platform_message_id": "p", "file_count": 1})),

@@ -1134,7 +1134,7 @@ struct BuiltinTeamReadTool {
 }
 
 #[derive(Debug, Clone)]
-struct BuiltinTeamShareModelTool {
+struct BuiltinTeamModelTool {
     app_state: AppState,
     session_id: String,
 }
@@ -1752,38 +1752,39 @@ impl RuntimeToolMetadata for BuiltinTeamReportTool {
     }
 }
 
-impl RuntimeToolMetadata for BuiltinTeamShareModelTool {
+impl RuntimeToolMetadata for BuiltinTeamModelTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
-            "team_share_model",
-            "把你自己当前能用的模型推给指定队员（按角色 / 人格名认人）。队员因为模型调不通而失败时用它救场：改完必须告诉用户你换了谁的模型。不指定 model_api_config_id 就推你自己此刻在用的那个。返回值里的 effectiveTiming 说明生效时机——队员正在跑时，改的是下一轮，当前这一轮仍用旧模型。",
+            "team_model",
+            "队长专属的模型工具，两个动作。action=list：按最近成功率返回模型推荐列表（带短 ID、成功率、请求次数、token 量）；成功率只算真正属于模型的失败，鉴权/参数/上下文超长单列、不进评分。action=share：把某个模型推给指定队员；给了 model_short_id 就按短 ID 推那个，留空就推你自己此刻在用的模型。模型在调度准备阶段一次性快照，队员正在跑时改的是下一轮——返回值里的 effectiveTiming 说明生效时机。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的角色（人格名，也兼容人格 id）。" },
-                "model_api_config_id": { "type": "string", "description": "可选。要推给这名队员的模型 id；不给就用你自己当前生效的模型。" },
-                "conversation_id": { "type": "string", "description": "可选。仅在同一角色有多名在队队员（历史数据）时用来精确定位。" }
+                "action": { "type": "string", "enum": ["list", "share"], "description": "必填。list 查推荐列表；share 把模型推给队员。" },
+                "role": { "type": "string", "description": "action=share 时必填：队员的角色（人格名，也兼容人格 id）。" },
+                "model_short_id": { "type": ["integer", "string"], "description": "action=share 时可选：要推给这名队员的模型短 ID（就是 list 返回的 shortId）。留空就推你自己当前生效的模型。" },
+                "conversation_id": { "type": "string", "description": "action=share 时可选：仅在同一角色有多名在队队员（历史数据）时用来精确定位。" }
               },
-              "required": ["role"],
+              "required": ["action"],
               "additionalProperties": false
             }),
         )
     }
 }
 
-impl RuntimeValueTool for BuiltinTeamShareModelTool {
-    const NAME: &'static str = "team_share_model";
-    type Args = TeamShareModelToolArgs;
+impl RuntimeValueTool for BuiltinTeamModelTool {
+    const NAME: &'static str = "team_model";
+    type Args = TeamModelToolArgs;
     type Error = ToolInvokeError;
 
     fn call_typed(&self, args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
         Box::pin(async move {
-            let result = builtin_team_share_model(&self.app_state, &self.session_id, args)
+            let result = builtin_team_model(&self.app_state, &self.session_id, args)
                 .await
                 .map_err(ToolInvokeError::from);
             if let Err(err) = &result {
                 runtime_log_error(format!(
-                    "[工具] 内置工具 team_share_model 执行失败 错误={err}"
+                    "[工具] 内置工具 team_model 执行失败 错误={err}"
                 ));
             }
             result

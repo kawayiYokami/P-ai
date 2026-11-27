@@ -403,7 +403,7 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
             session_id: preview_session_id.clone(),
         }
         .provider_tool_definition(),
-        BuiltinTeamShareModelTool {
+        BuiltinTeamModelTool {
             app_state: state.clone(),
             session_id: preview_session_id.clone(),
         }
@@ -989,7 +989,7 @@ fn discoverable_runtime_tools_for_session(
         discoverable_tools = builtin_tools;
     }
     // 队伍工具按拆分门控挂载：队长会话 team_info / team_recruit 只看队长身份、
-    // team_send / team_share_model 只看到名册里还有没有在队队员；
+    // team_send / team_model 只看到名册里还有没有在队队员；
     // 队员会话剔除队长工具与会话间通知工具，非队伍工具按各自策略保留。
     match team_role_for_session(state, tool_session_id) {
         TeamToolRole::Leader => {
@@ -1014,7 +1014,7 @@ fn discoverable_runtime_tools_for_session(
                     }
                     if name.eq_ignore_ascii_case("team_send")
                         || name.eq_ignore_ascii_case("team_read")
-                        || name.eq_ignore_ascii_case("team_share_model")
+                        || name.eq_ignore_ascii_case("team_model")
                     {
                         return flags.has_active_member;
                     }
@@ -1355,7 +1355,7 @@ fn build_builtin_runtime_tool_executor(
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
-        "team_share_model" => Box::new(BuiltinTeamShareModelTool {
+        "team_model" => Box::new(BuiltinTeamModelTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
@@ -2181,7 +2181,7 @@ mod tool_assembly_permission_tests {
             "team_send",
             "team_read",
             "team_report",
-            "team_share_model",
+            "team_model",
         ] {
             assert!(
                 names.iter().any(|item| item == name),

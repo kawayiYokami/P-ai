@@ -436,7 +436,24 @@ pub(super) const CHAT_METADATA_SCHEMA_SQL_PREFIX: &str = "PRAGMA journal_mode=WA
            PRIMARY KEY (bucket, conversation_id, provider_key, model_name)
          );
          CREATE INDEX IF NOT EXISTS idx_usage_trail_bucket ON usage_trail(bucket);
-         CREATE INDEX IF NOT EXISTS idx_usage_trail_conversation ON usage_trail(conversation_id);";
+         CREATE INDEX IF NOT EXISTS idx_usage_trail_conversation ON usage_trail(conversation_id);
+         CREATE TABLE IF NOT EXISTS model_health_bucket (
+           hour_index INTEGER NOT NULL,
+           provider_key TEXT NOT NULL,
+           model_name TEXT NOT NULL,
+           request_count INTEGER NOT NULL DEFAULT 0,
+           success_count INTEGER NOT NULL DEFAULT 0,
+           auth_fail INTEGER NOT NULL DEFAULT 0,
+           param_fail INTEGER NOT NULL DEFAULT 0,
+           context_overflow_fail INTEGER NOT NULL DEFAULT 0,
+           rate_limit_fail INTEGER NOT NULL DEFAULT 0,
+           network_fail INTEGER NOT NULL DEFAULT 0,
+           timeout_fail INTEGER NOT NULL DEFAULT 0,
+           other_fail INTEGER NOT NULL DEFAULT 0,
+           updated_at TEXT NOT NULL,
+           PRIMARY KEY (hour_index, provider_key, model_name)
+         );
+         CREATE INDEX IF NOT EXISTS idx_model_health_hour ON model_health_bucket(hour_index);";
 
 fn chat_metadata_store_migration_is_completed(
     data_path: &PathBuf,

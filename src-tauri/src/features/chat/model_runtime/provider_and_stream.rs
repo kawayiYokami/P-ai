@@ -28,6 +28,9 @@ include!("provider_and_stream/gemini.rs");
 // ---- Anthropic provider ----
 include!("provider_and_stream/anthropic.rs");
 
+// ---- 模型健康度（24 小时成功率）----
+include!("provider_and_stream/model_health.rs");
+
 // ---- 路由分发 + 日志 ----
 include!("provider_and_stream/router.rs");
 

@@ -77,7 +77,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "team_recruit",
     "team_send",
     "team_read",
-    "team_share_model",
+    "team_model",
     "team_report",
     "config",
     "pai_config",
@@ -960,14 +960,18 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       };
     }
 
-    if (toolName === "team_share_model") {
-      const action = toolTimelineText("actionTeamShareModel");
-      const role = compactText(safeStringValue(obj, "role"), 40);
-      const target = role || toCompactValue(args);
+    if (toolName === "team_model") {
+      // 两个动作展示重点不同：list 看的是「推荐了哪些」，share 看的是「推给了谁」。
+      const action = toolTimelineText("actionTeamModel");
+      const rawAction = String(obj.action ?? "").trim().toLowerCase();
+      const summary =
+        rawAction === "list"
+          ? toolTimelineText("actionTeamModelList")
+          : compactText(safeStringValue(obj, "role"), 40) || toCompactValue(args);
       return {
         action,
-        summary: target,
-        text: formatFullText(action, target),
+        summary,
+        text: formatFullText(action, summary),
       };
     }
 
@@ -1143,7 +1147,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (raw === "team_recruit") return toolTimelineText("actionTeamRecruit");
     if (raw === "team_send") return toolTimelineText("actionTeamSend");
     if (raw === "team_read") return toolTimelineText("actionTeamRead");
-    if (raw === "team_share_model") return toolTimelineText("actionTeamShareModel");
+    if (raw === "team_model") return toolTimelineText("actionTeamModel");
     if (raw === "team_report") return toolTimelineText("actionTeamReport");
 
     // 外部 / MCP 工具：统一使用「链接到 {toolName}」

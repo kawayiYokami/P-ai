@@ -21,5 +21,6 @@ mod message_store {
     include!("migration_v4.rs");
     include!("migration_v5.rs");
     include!("usage_trail.rs");
+    include!("model_health_store.rs");
     include!("repair.rs");
 }

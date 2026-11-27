@@ -509,6 +509,10 @@ async fn call_model_dispatch(
         selected_api.enable_audio,
     );
     let started_at = std::time::Instant::now();
+    // 模型健康度：一次 `call_model_dispatch` 就是一次真实请求尝试（外层 candidate / attempt
+    // 循环每转一圈都会进来一次）。入口计数与出口记结果必须在这一个函数作用域里配对——
+    // 拆到调用方就成了「入口在这儿、出口在那儿」，漏记一次很难查。
+    let health_provider_key = usage_provider_key_from_api_config(api_config);
     if selected_api.request_format.is_openai_responses_family() {
         apply_cached_system_message_user_fallback_to_prepared(
             &mut prepared,
@@ -841,6 +845,14 @@ async fn call_model_dispatch(
         ))
     }
     }.await;
+    // 与入口那一处配对：成功一次、失败按类别记一次。统计是旁路，任何一步失败都不许影响返回值。
+    match &result {
+        Ok(_) => model_health_record_success(&health_provider_key, model_name),
+        Err(err) => model_health_record_failure(&health_provider_key, model_name, err),
+    }
+    if let Some(app_state) = app_state {
+        model_health_maybe_schedule_flush(app_state);
+    }
     let elapsed_ms = started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let round_timeline = Some(vec![LlmRoundLogStage {
         stage: "model_round_total".to_string(),
