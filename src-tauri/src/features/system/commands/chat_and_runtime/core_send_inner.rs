@@ -655,6 +655,173 @@ async fn run_core_dispatch_states(round: &mut DispatchRound) -> Result<(), Strin
     Ok(())
 }
 
+/// 这一轮是否要在「阶段时间线」里记这条阶段。
+///
+/// 纯函数：只看阶段名。放在模块级而不是闭包里，是为了让前置段搬成独立函数后
+/// 两个函数还能共用同一份判据。
+fn chat_stage_should_record(stage: &str) -> bool {
+    matches!(
+        stage,
+        "send_chat_message_inner.start"
+            | "runtime_and_session_ready"
+            | "run.begin"
+            | "attachments_processed"
+            | "prepare_context.begin"
+            | "prepare_context.conversation_lock_wait_done"
+            | "prepare_context.skill_snapshot_ready"
+            | "prepare_context.workspace_agents_ready"
+            | "prepare_context.todo_guide_ready"
+            | "prepare_context.im_runtime_ready"
+            | "prepare_context.attachment_hints_ready"
+            | "prepare_context.overrides_built"
+            | "prepare_context.terminal_block_ready"
+            | "prepare_context.prompt_build_begin"
+            | "prepare_context.prompt_fixed_system_ready"
+            | "prepare_context.prompt_conversation_payload_ready"
+            | "prepare_context.prompt_system_cache_hit"
+            | "prepare_context.prompt_system_cache_rebuilt"
+            | "prepare_context.prompt_system_finalize_ready"
+            | "prepare_context.prompt_built"
+            | "prepare_context.prompt_tokens_estimated"
+            | "prepare_context.done"
+            | "pre_send_archive_checked"
+            | "prompt_ready"
+            | "model_reply_ready"
+            | "assistant_final_append.start"
+            | "assistant_final_append.finish"
+            | "assistant_message_persist_scheduled"
+            | "send_chat_message_inner.finish"
+    ) || stage.starts_with("model_request.start[")
+        || stage.starts_with("model_request.finish[")
+}
+
+/// 阶段名给人看的中文标题。
+fn chat_stage_title(stage: &str) -> String {
+    if stage == "send_chat_message_inner.start" {
+        "开始发送消息".to_string()
+    } else if stage == "runtime_and_session_ready" {
+        "运行时与会话准备完成".to_string()
+    } else if stage == "run.begin" {
+        "进入执行阶段".to_string()
+    } else if stage == "attachments_processed" {
+        "附件处理完成".to_string()
+    } else if stage == "prepare_context.begin" {
+        "开始准备请求上下文".to_string()
+    } else if stage == "prepare_context.conversation_lock_wait_done" {
+        "会话锁等待完成".to_string()
+    } else if stage == "prepare_context.skill_snapshot_ready" {
+        "技能快照准备完成".to_string()
+    } else if stage == "prepare_context.workspace_agents_ready" {
+        "AGENTS 注入准备完成".to_string()
+    } else if stage == "prepare_context.todo_guide_ready" {
+        "Todo 指南准备完成".to_string()
+    } else if stage == "prepare_context.im_runtime_ready" {
+        "IM 运行块准备完成".to_string()
+    } else if stage == "prepare_context.attachment_hints_ready" {
+        "附件提示块准备完成".to_string()
+    } else if stage == "prepare_context.overrides_built" {
+        "提示词附加块准备完成".to_string()
+    } else if stage == "prepare_context.terminal_block_ready" {
+        "终端环境块准备完成".to_string()
+    } else if stage == "prepare_context.prompt_build_begin" {
+        "开始生成提示词主结构".to_string()
+    } else if stage == "prepare_context.prompt_fixed_system_ready" {
+        "主结构前置整理完成".to_string()
+    } else if stage == "prepare_context.prompt_conversation_payload_ready" {
+        "对话侧提示词生成完成".to_string()
+    } else if stage == "prepare_context.prompt_system_cache_hit" {
+        "系统提示词缓存命中".to_string()
+    } else if stage == "prepare_context.prompt_system_cache_rebuilt" {
+        "系统提示词缓存重建完成".to_string()
+    } else if stage == "prepare_context.prompt_system_finalize_ready" {
+        "系统提示词收口完成".to_string()
+    } else if stage == "prepare_context.prompt_built" {
+        "提示词主结构生成完成".to_string()
+    } else if stage == "prepare_context.prompt_tokens_estimated" {
+        "提示词 token 估算完成".to_string()
+    } else if stage == "prepare_context.done" {
+        "请求上下文准备完成".to_string()
+    } else if stage == "pre_send_archive_checked" {
+        "发送前归档检查完成".to_string()
+    } else if stage == "prompt_ready" {
+        "提示词准备完成".to_string()
+    } else if stage.starts_with("model_request.start[") {
+        "模型请求开始".to_string()
+    } else if stage.starts_with("model_request.finish[") {
+        "模型请求完成".to_string()
+    } else if stage == "model_reply_ready" {
+        "模型回复已就绪".to_string()
+    } else if stage == "assistant_final_append.start" {
+        "final assistant 写入开始".to_string()
+    } else if stage == "assistant_final_append.finish" {
+        "final assistant 写入完成".to_string()
+    } else if stage == "assistant_message_persist_scheduled" {
+        "助理消息持久化已调度".to_string()
+    } else if stage == "send_chat_message_inner.finish" {
+        "发送消息结束".to_string()
+    } else {
+        "未命名阶段".to_string()
+    }
+}
+
+/// 一轮调度在进入状态机之前解析出来的东西。
+///
+/// 前置段（认领到事件、到「准备上下文」之前）的产物全在这里。这些变量原先都是
+/// `send_chat_message_inner` 的局部量，跨函数边界只能靠一个具名结构体带过去；
+/// 把它们显式列出，也顺手把「这一轮到底带了哪些上下文」摊开在纸面上。
+struct PreparedChatDispatch {
+    runtime_context: RuntimeContext,
+    dispatch_assistant_message_id: String,
+    trace_id: String,
+    remote_im_activation_sources: Vec<RemoteImActivationSource>,
+    chat_started_at: std::time::Instant,
+    stage_timeline: std::sync::Arc<std::sync::Mutex<Vec<LlmRoundLogStage>>>,
+    conversation_id_for_work_status: String,
+    request_id_for_work_status: String,
+    trigger_only: bool,
+    requested_conversation_id: Option<String>,
+    runtime_conversation_id_for_prepare: Option<String>,
+    runtime_conversation_for_prepare: Conversation,
+    app_config: AppConfig,
+    selected_api: ApiConfig,
+    resolved_api: ResolvedApiConfig,
+    effective_agent_id: String,
+    candidate_api_ids: Vec<String>,
+    runtime_main_conversation_id: Option<String>,
+    runtime_agents: Vec<AgentProfile>,
+    preloaded_prepare_snapshot: Option<ConversationPrepareSnapshot>,
+    tool_round_limit: usize,
+    chat_key: String,
+    chat_session_key: String,
+    stopped_before_start: bool,
+    chat_session_key_for_log: String,
+    selected_api_for_log: ApiConfig,
+    resolved_api_for_log: ResolvedApiConfig,
+    requested_conversation_id_for_failure_persist: Option<String>,
+    effective_agent_id_for_failure_persist: String,
+    failure_persist_target: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>>,
+    failure_persist_target_for_run: std::sync::Arc<std::sync::Mutex<Option<(String, String)>>>,
+    state_for_run: AppState,
+    stage_timeline_for_run: std::sync::Arc<std::sync::Mutex<Vec<LlmRoundLogStage>>>,
+    stage_timeline_for_exec: std::sync::Arc<std::sync::Mutex<Vec<LlmRoundLogStage>>>,
+    conversation_id_for_work_status_for_exec: String,
+    request_id_for_work_status_for_exec: String,
+    trace_id_for_run: String,
+    runtime_context_for_schedule_events: RuntimeContext,
+    requested_conversation_id_for_schedule_events: Option<String>,
+    trace_id_for_schedule_events: String,
+    last_execution_log_parts: std::sync::Arc<std::sync::Mutex<Option<ModelCallLogParts>>>,
+    last_execution_log_parts_for_run: std::sync::Arc<std::sync::Mutex<Option<ModelCallLogParts>>>,
+}
+
+/// 前置段的两种结局。
+enum ChatPrepareOutcome {
+    /// 认领到就发现本轮已被点名停止：不建流式缓存、不发请求，直接给空结果。
+    StoppedBeforeStart(SendChatResult),
+    /// 正常：拿到进入调度需要的全部材料。
+    Ready(PreparedChatDispatch),
+}
+
 /// 广播会话工作状态：前端据此显示「正在工作」。
 fn emit_round_work_status(
     state: &AppState,
@@ -733,14 +900,16 @@ fn flush_round_stage_timeline(
     runtime_log_info(format!("[聊天] 汇总 原因={} 阶段={}", reason, summary));
 }
 
-async fn send_chat_message_inner(
-    input: SendChatRequest,
+/// 前置段：把一次发送请求解析成「本轮要用的全部材料」。
+///
+/// 认领到事件之后的停止自检、trace 与 assistant 消息 id、建队、流式缓存初始化、
+/// 配置与候选模型解析、失败落盘目标、阶段时间线，都在这里完成。它不碰状态机，
+/// 也不发模型请求——那是调用方拿到 `PreparedChatDispatch` 之后的事。
+async fn prepare_chat_dispatch(
+    input: &SendChatRequest,
     state: &AppState,
     on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
-    // 外层调度轮次：chat 入口由 scheduler 传进来，状态 3~6 在同一个状态机实例里跑完；
-    // 委托 / 远程应答委托 / 无头 CLI / ACP 没有外层轮次，传 None 自起实例。
-    parent: Option<&mut DispatchRound>,
-) -> Result<SendChatResult, String> {
+) -> Result<ChatPrepareOutcome, String> {
     let mut runtime_context = input.runtime_context.clone().unwrap_or_default();
     // 打断自检（最早一道）：确权之后到这里之间隔着事件广播、状态推送与上下文装配，
     // 停止可能正好落在这段空隙里。命中就带着空结果直奔完结路线——不是错误，也不发请求。
@@ -753,7 +922,9 @@ async fn send_chat_message_inner(
     {
         let stop_ids = inflight_round_request_ids_by_conversation(state, conversation_id);
         if round_stop_requested(state, &stop_ids) {
-            return Ok(empty_chat_round_result(conversation_id, ""));
+            return Ok(ChatPrepareOutcome::StoppedBeforeStart(
+                empty_chat_round_result(conversation_id, ""),
+            ));
         }
     }
     let trace_id = runtime_context_request_id_or_new(
@@ -766,7 +937,7 @@ async fn send_chat_message_inner(
     }
     // 本次调度上下文持有的唯一 assistant_message_id。
     // 若上游（如 activate_main_assistant）已创建，则沿用；否则在此生成并创建消息。
-    let mut dispatch_assistant_message_id = input
+    let dispatch_assistant_message_id = input
         .assistant_message_id
         .as_deref()
         .map(str::trim)
@@ -956,109 +1127,7 @@ async fn send_chat_message_inner(
     let chat_started_at = std::time::Instant::now();
     let stage_timeline = std::sync::Arc::new(std::sync::Mutex::new(Vec::<LlmRoundLogStage>::new()));
     let stage_timeline_for_chat = stage_timeline.clone();
-    let should_record_chat_stage = |stage: &str| -> bool {
-        matches!(
-            stage,
-            "send_chat_message_inner.start"
-                | "runtime_and_session_ready"
-                | "run.begin"
-                | "attachments_processed"
-                | "prepare_context.begin"
-                | "prepare_context.conversation_lock_wait_done"
-                | "prepare_context.skill_snapshot_ready"
-                | "prepare_context.workspace_agents_ready"
-                | "prepare_context.todo_guide_ready"
-                | "prepare_context.im_runtime_ready"
-                | "prepare_context.attachment_hints_ready"
-                | "prepare_context.overrides_built"
-                  | "prepare_context.terminal_block_ready"
-                  | "prepare_context.prompt_build_begin"
-                  | "prepare_context.prompt_fixed_system_ready"
-                  | "prepare_context.prompt_conversation_payload_ready"
-                  | "prepare_context.prompt_system_cache_hit"
-                  | "prepare_context.prompt_system_cache_rebuilt"
-                  | "prepare_context.prompt_system_finalize_ready"
-                  | "prepare_context.prompt_built"
-                | "prepare_context.prompt_tokens_estimated"
-                | "prepare_context.done"
-                | "pre_send_archive_checked"
-                | "prompt_ready"
-                | "model_reply_ready"
-                | "assistant_final_append.start"
-                | "assistant_final_append.finish"
-                | "assistant_message_persist_scheduled"
-                | "send_chat_message_inner.finish"
-        ) || stage.starts_with("model_request.start[")
-            || stage.starts_with("model_request.finish[")
-    };
-    let describe_chat_stage = |stage: &str| -> String {
-        let title = if stage == "send_chat_message_inner.start" {
-            "开始发送消息".to_string()
-        } else if stage == "runtime_and_session_ready" {
-            "运行时与会话准备完成".to_string()
-        } else if stage == "run.begin" {
-            "进入执行阶段".to_string()
-        } else if stage == "attachments_processed" {
-            "附件处理完成".to_string()
-        } else if stage == "prepare_context.begin" {
-            "开始准备请求上下文".to_string()
-        } else if stage == "prepare_context.conversation_lock_wait_done" {
-            "会话锁等待完成".to_string()
-        } else if stage == "prepare_context.skill_snapshot_ready" {
-            "技能快照准备完成".to_string()
-        } else if stage == "prepare_context.workspace_agents_ready" {
-            "AGENTS 注入准备完成".to_string()
-        } else if stage == "prepare_context.todo_guide_ready" {
-            "Todo 指南准备完成".to_string()
-        } else if stage == "prepare_context.im_runtime_ready" {
-            "IM 运行块准备完成".to_string()
-        } else if stage == "prepare_context.attachment_hints_ready" {
-            "附件提示块准备完成".to_string()
-        } else if stage == "prepare_context.overrides_built" {
-            "提示词附加块准备完成".to_string()
-        } else if stage == "prepare_context.terminal_block_ready" {
-            "终端环境块准备完成".to_string()
-        } else if stage == "prepare_context.prompt_build_begin" {
-            "开始生成提示词主结构".to_string()
-        } else if stage == "prepare_context.prompt_fixed_system_ready" {
-            "主结构前置整理完成".to_string()
-        } else if stage == "prepare_context.prompt_conversation_payload_ready" {
-            "对话侧提示词生成完成".to_string()
-        } else if stage == "prepare_context.prompt_system_cache_hit" {
-            "系统提示词缓存命中".to_string()
-        } else if stage == "prepare_context.prompt_system_cache_rebuilt" {
-            "系统提示词缓存重建完成".to_string()
-        } else if stage == "prepare_context.prompt_system_finalize_ready" {
-            "系统提示词收口完成".to_string()
-        } else if stage == "prepare_context.prompt_built" {
-            "提示词主结构生成完成".to_string()
-        } else if stage == "prepare_context.prompt_tokens_estimated" {
-            "提示词 token 估算完成".to_string()
-        } else if stage == "prepare_context.done" {
-            "请求上下文准备完成".to_string()
-        } else if stage == "pre_send_archive_checked" {
-            "发送前归档检查完成".to_string()
-        } else if stage == "prompt_ready" {
-            "提示词准备完成".to_string()
-        } else if stage.starts_with("model_request.start[") {
-            "模型请求开始".to_string()
-        } else if stage.starts_with("model_request.finish[") {
-            "模型请求完成".to_string()
-        } else if stage == "model_reply_ready" {
-            "模型回复已就绪".to_string()
-        } else if stage == "assistant_final_append.start" {
-            "final assistant 写入开始".to_string()
-        } else if stage == "assistant_final_append.finish" {
-            "final assistant 写入完成".to_string()
-        } else if stage == "assistant_message_persist_scheduled" {
-            "助理消息持久化已调度".to_string()
-        } else if stage == "send_chat_message_inner.finish" {
-            "发送消息结束".to_string()
-        } else {
-            "未命名阶段".to_string()
-        };
-        title
-    };
+    let should_record_chat_stage = |stage: &str| -> bool { chat_stage_should_record(stage) };
     let conversation_id_for_work_status = input
         .session
         .as_ref()
@@ -1081,9 +1150,6 @@ async fn send_chat_message_inner(
             &stage_timeline_for_chat,
             |s| should_record_chat_stage(s),
         );
-    };
-    let flush_chat_timeline = |reason: &str| {
-        flush_round_stage_timeline(&stage_timeline, reason, |s| describe_chat_stage(s));
     };
     log_chat_stage("send_chat_message_inner.start");
 
@@ -1564,10 +1630,112 @@ async fn send_chat_message_inner(
     let last_execution_log_parts =
         std::sync::Arc::new(std::sync::Mutex::new(None::<ModelCallLogParts>));
     let last_execution_log_parts_for_run = last_execution_log_parts.clone();
+    Ok(ChatPrepareOutcome::Ready(PreparedChatDispatch {
+        runtime_context,
+        dispatch_assistant_message_id,
+        trace_id,
+        remote_im_activation_sources,
+        chat_started_at,
+        stage_timeline,
+        conversation_id_for_work_status,
+        request_id_for_work_status,
+        trigger_only,
+        requested_conversation_id,
+        runtime_conversation_id_for_prepare,
+        runtime_conversation_for_prepare,
+        app_config,
+        selected_api,
+        resolved_api,
+        effective_agent_id,
+        candidate_api_ids,
+        runtime_main_conversation_id,
+        runtime_agents,
+        preloaded_prepare_snapshot,
+        tool_round_limit,
+        chat_key,
+        chat_session_key,
+        stopped_before_start,
+        chat_session_key_for_log,
+        selected_api_for_log,
+        resolved_api_for_log,
+        requested_conversation_id_for_failure_persist,
+        effective_agent_id_for_failure_persist,
+        failure_persist_target,
+        failure_persist_target_for_run,
+        state_for_run,
+        stage_timeline_for_run,
+        stage_timeline_for_exec,
+        conversation_id_for_work_status_for_exec,
+        request_id_for_work_status_for_exec,
+        trace_id_for_run,
+        runtime_context_for_schedule_events,
+        requested_conversation_id_for_schedule_events,
+        trace_id_for_schedule_events,
+        last_execution_log_parts,
+        last_execution_log_parts_for_run,
+    }))
+}
+
+/// 一次发送：前置段解析完，再把这一轮交给调度状态机与收尾。
+async fn send_chat_message_inner(
+    input: SendChatRequest,
+    state: &AppState,
+    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+    // 外层调度轮次：chat 入口由 scheduler 传进来；其余入口传 None。
+    parent: Option<&mut DispatchRound>,
+) -> Result<SendChatResult, String> {
+    let prepared = prepare_chat_dispatch(&input, state, on_delta).await?;
+    let PreparedChatDispatch {
+        mut runtime_context,
+        mut dispatch_assistant_message_id,
+        trace_id,
+        remote_im_activation_sources,
+        chat_started_at,
+        stage_timeline,
+        conversation_id_for_work_status,
+        request_id_for_work_status,
+        trigger_only,
+        requested_conversation_id,
+        runtime_conversation_id_for_prepare,
+        runtime_conversation_for_prepare,
+        app_config,
+        selected_api,
+        resolved_api,
+        effective_agent_id,
+        candidate_api_ids,
+        runtime_main_conversation_id,
+        runtime_agents,
+        preloaded_prepare_snapshot,
+        tool_round_limit,
+        chat_key,
+        chat_session_key,
+        stopped_before_start,
+        chat_session_key_for_log,
+        selected_api_for_log,
+        resolved_api_for_log,
+        requested_conversation_id_for_failure_persist,
+        effective_agent_id_for_failure_persist,
+        failure_persist_target,
+        failure_persist_target_for_run,
+        state_for_run,
+        stage_timeline_for_run,
+        stage_timeline_for_exec,
+        conversation_id_for_work_status_for_exec,
+        request_id_for_work_status_for_exec,
+        trace_id_for_run,
+        runtime_context_for_schedule_events,
+        requested_conversation_id_for_schedule_events,
+        trace_id_for_schedule_events,
+        last_execution_log_parts,
+        last_execution_log_parts_for_run,
+    } = match prepared {
+        ChatPrepareOutcome::StoppedBeforeStart(result) => return Ok(result),
+        ChatPrepareOutcome::Ready(prepared) => prepared,
+    };
     let run = async move {
     let state = state_for_run;
     let log_run_stage = |stage: &str| {
-        if !should_record_chat_stage(stage) {
+        if !chat_stage_should_record(stage) {
             return;
         }
         let elapsed_ms = chat_started_at
@@ -2576,8 +2744,15 @@ async fn send_chat_message_inner(
     } else {
         run.await
     };
-    emit_conversation_work_status(conversation_work_status_for(&result));
-    flush_chat_timeline("send_chat_message_inner.finish");
+    emit_round_work_status(
+        state,
+        &conversation_id_for_work_status,
+        &request_id_for_work_status,
+        conversation_work_status_for(&result),
+    );
+    flush_round_stage_timeline(&stage_timeline, "send_chat_message_inner.finish", |s| {
+        chat_stage_title(s)
+    });
     {
         let mut inflight = state
             .inflight_chat_abort_handles
