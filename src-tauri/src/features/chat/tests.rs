@@ -18162,4 +18162,5 @@
     include!("tests_fsm_instance.rs");
     include!("tests_tool_continue_compaction.rs");
     include!("tests_empty_reply.rs");
+    include!("tests_multimodal_url_prepare_wiring.rs");
 

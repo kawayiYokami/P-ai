@@ -1263,7 +1263,7 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
         state,
         app_config,
         agent,
-        prepared,
+        mut prepared,
         on_delta,
         chat_session_key,
         conversation_id,
@@ -1271,8 +1271,10 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
         round_send_target,
         tool_round_limit,
         selected_api,
-        resolved_api,
+        mut resolved_api,
         model_name,
+        mut conversation_for_request,
+        is_runtime_conversation,
     ) = {
         let exec = round
             .core
@@ -1316,8 +1318,26 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
             selected_api,
             resolved_api,
             model_name,
+            bundle.9.clone(),
+            bundle.10,
         )
     };
+    // 百炼多模态 URL 预处理必须在这一轮请求真正发出前做完：它把图片 / 音频换成
+    // dashscope 的 OSS URL 并补 `X-DashScope-OssResourceResolve` 头，
+    // 否则带附件的请求会被上游拒掉。旧链是在每个候选请求前做一次，这里跟着
+    // 「候选 → 运行时」的构造顺序挪到同一位置。失败按候选失败处置（与旧链一致）。
+    maybe_prepare_aliyun_multimodal_urls_for_candidate(
+        &state,
+        &selected_api,
+        &mut resolved_api,
+        &model_name,
+        &mut prepared,
+        &mut conversation_for_request,
+        is_runtime_conversation,
+        true,
+    )
+    .await
+    .map_err(|err| format!("百炼多模态 URL 预处理失败: {err}"))?;
     let assembly = assemble_round_tool_loop_inputs(
         &app_config,
         &selected_api,
@@ -1433,7 +1453,18 @@ pub(crate) fn dispatch_hook_core_start_stream<'a>(
             .and_then(|exec| exec.tool_loop.as_ref())
             .is_none();
         if runtime_absent {
-            attach_core_tool_loop_runtime(round).await?;
+            // 构造期的失败（候选模型解析失败、百炼多模态 URL 预处理失败）在旧链里
+            // 都走「记原因、切下一个候选」，这里保持同一处置；真正没候选了才成致命错误。
+            if let Err(err) = attach_core_tool_loop_runtime(round).await {
+                let Some(exec) = round.core.as_mut() else {
+                    return Ok(HookOutcome::Continue);
+                };
+                runtime_log_warn(format!("[聊天] 状态 5 构造运行时失败，按候选失败处理 原因={err}"));
+                return Ok(HookOutcome::Next(advance_candidate_after_core_failure(
+                    &mut *exec,
+                    err,
+                )));
+            }
         }
         // 单步请求：运行时借用只活在这个块里，出来才好写执行器。
         let step = {
