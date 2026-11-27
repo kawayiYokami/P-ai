@@ -1696,6 +1696,17 @@ async fn send_chat_message_inner(
 /// 驱动段：拿到前置材料之后，跑候选循环并把这一轮收口。
 ///
 /// 它不认识 `SendChatRequest`，也不再重新解析配置——那些都在 `PreparedChatDispatch` 里。
+/// 一轮 dispatch 的出口。
+///
+/// 原先「工具中途压缩」靠 `continue 'dispatch` 直接跳回循环头重开，控制流藏着看不见；
+/// 现在它是一条显式出口，由调用方决定重开，后续才能映射成状态机上的「回到状态 3」。
+enum DispatchPassOutcome {
+    /// 本轮闭口，外层按「结束本次调度 + 重开一次新调度」处理。
+    RestartAfterCompaction,
+    /// 本轮正常收口（成功或已按失败处理过的结果）。
+    Finished(Result<SendChatResult, String>),
+}
+
 async fn drive_chat_dispatch(
     state: &AppState,
     input: &SendChatRequest,
@@ -1812,7 +1823,9 @@ async fn drive_chat_dispatch(
     // 本轮当前实例标识：重开调度时要拿它当「上一实例」打日志。
     // 由每轮 attach/new 之后赋值；只有在那之后才会读它，所以不预置空值。
     let mut current_instance_id: String;
-    'dispatch: loop {
+    // 重开调度由外层循环承担：本轮闭口后按显式出口再进一次，不再用 continue 'dispatch。
+    loop {
+    let dispatch_pass = 'dispatch: loop {
     // 准备上下文与压缩段已由状态 3、状态 4 的钩子承担，见 dispatch_exec.rs。
 
     // 一批调度对应一个执行器：上一批跑完、或压缩重开留下的执行器在这里摘掉，
@@ -2085,7 +2098,9 @@ async fn drive_chat_dispatch(
                     } else {
                         current_instance_id.as_str()
                     },
-                );                continue 'dispatch;
+                );
+                // 本轮闭口：交给外层重开一次新调度（原 continue 'dispatch）。
+                break 'dispatch DispatchPassOutcome::RestartAfterCompaction;
             }
 
             // Visible 成功：本候选轮次收口，不再重试
@@ -2707,7 +2722,7 @@ async fn drive_chat_dispatch(
         }
     }
 
-        break Ok(SendChatResult {
+        break DispatchPassOutcome::Finished(Ok(SendChatResult {
             conversation_id,
             latest_user_text,
             assistant_text,
@@ -2727,7 +2742,12 @@ async fn drive_chat_dispatch(
             remote_im_reply_target: remote_im_reply_decision.and_then(|item| item.target),
             usage: last_model_usage.clone(),
             activation_request_id: runtime_context.request_id.clone(),
-        });
+        }));
+        };
+        match dispatch_pass {
+            DispatchPassOutcome::Finished(result) => break result,
+            DispatchPassOutcome::RestartAfterCompaction => continue,
+        }
     }
     };
 
