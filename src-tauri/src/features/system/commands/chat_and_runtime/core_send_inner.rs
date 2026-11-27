@@ -1913,7 +1913,9 @@ async fn drive_chat_dispatch(
         runtime_context = exec.runtime_context.clone();
         dispatch_assistant_message_id = exec.dispatch_assistant_message_id.clone();
         archived_before_send_any = exec.archived_before_send_any;
-        exec.prepared_context.take()
+        // 不再 take：状态 5 的钩子自建工具循环运行时时还要读它，
+        // 所以驱动段只取一份副本，原件留在执行器里。
+        exec.prepared_context.clone()
     };
     // preloaded_prepare_snapshot / persist_user_message_on_next_prepare 不搬回局部：
     // 本轮所有出口都不再读它们，唯一的回轮路径（工具中途压缩）在 continue 前显式重置成
