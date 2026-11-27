@@ -1705,17 +1705,6 @@ async fn send_chat_message_inner(
 /// 驱动段：拿到前置材料之后，跑候选循环并把这一轮收口。
 ///
 /// 它不认识 `SendChatRequest`，也不再重新解析配置——那些都在 `PreparedChatDispatch` 里。
-/// 一轮 dispatch 的出口。
-///
-/// 原先「工具中途压缩」靠 `continue 'dispatch` 直接跳回循环头重开，控制流藏着看不见；
-/// 现在它是一条显式出口，由调用方决定重开，后续才能映射成状态机上的「回到状态 3」。
-enum DispatchPassOutcome {
-    /// 本轮闭口，外层按「结束本次调度 + 重开一次新调度」处理。
-    RestartAfterCompaction,
-    /// 本轮正常收口（成功或已按失败处理过的结果）。
-    Finished(Result<SendChatResult, String>),
-}
-
 async fn drive_chat_dispatch(
     state: &AppState,
     input: &SendChatRequest,
@@ -1829,9 +1818,7 @@ async fn drive_chat_dispatch(
     let mut preloaded_prepare_snapshot = preloaded_prepare_snapshot;
     // chat 入口带着外层轮次进来：状态 3~6 在同一个状态机实例里跑完，不再另起一个。
     let mut parent_round = parent;
-    // 重开调度由外层循环承担：本轮闭口后按显式出口再进一次，不再用 continue 'dispatch。
-    loop {
-    let dispatch_pass = 'dispatch: loop {
+    // 一批调度一个执行器：状态 3~6 在同一个状态机实例里跑到底，压缩重开也由状态 6 自己回状态 3。
     // 准备上下文与压缩段已由状态 3、状态 4 的钩子承担，见 dispatch_exec.rs。
 
     // 一批调度对应一个执行器：上一批跑完、或压缩重开留下的执行器在这里摘掉，
@@ -1892,7 +1879,7 @@ async fn drive_chat_dispatch(
     let mut owned_round;
     let round: &mut DispatchRound = match parent_round.as_deref_mut() {
         // 外层轮次复用：把执行器装进去，同一个状态机实例继续跑状态 3/4。
-        // 重开调度时这条路径会带着新 id 再进来一次（见下面 continue 'dispatch 前）。
+        // 压缩重开也复用同一个实例：状态 6 把执行器摘掉重建后回状态 3，不会再起第二个实例。
         Some(round) => {
             round.attach_core(exec)?;
             round
@@ -2445,7 +2432,8 @@ async fn drive_chat_dispatch(
         }
     }
 
-        break DispatchPassOutcome::Finished(Ok(SendChatResult {
+        // run 块尾部返回本轮调度结果；是否采用由外层按「停止是否先于开始」决定。
+        Ok(SendChatResult {
             conversation_id,
             latest_user_text,
             assistant_text,
@@ -2465,13 +2453,7 @@ async fn drive_chat_dispatch(
             remote_im_reply_target: remote_im_reply_decision.and_then(|item| item.target),
             usage: last_model_usage.clone(),
             activation_request_id: runtime_context.request_id.clone(),
-        }));
-        };
-        match dispatch_pass {
-            DispatchPassOutcome::Finished(result) => break result,
-            DispatchPassOutcome::RestartAfterCompaction => continue,
-        }
-    }
+        })
     };
 
     let result: Result<SendChatResult, String> = if stopped_before_start {
