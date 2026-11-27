@@ -76,47 +76,6 @@ fn finalize_remote_im_stop_model_reply(
     }
 }
 
-fn tool_loop_assistant_tool_event_text(event: &Value) -> String {
-    match event.get("content") {
-        Some(Value::String(text)) => text.trim().to_string(),
-        Some(Value::Null) | None => String::new(),
-        Some(other) => other.to_string().trim().to_string(),
-    }
-}
-
-fn tool_loop_first_assistant_tool_call_id(event: &Value) -> Option<String> {
-    event
-        .get("tool_calls")
-        .and_then(Value::as_array)
-        .and_then(|calls| calls.first())
-        .and_then(|call| call.get("id"))
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-}
-
-fn tool_loop_tool_result_call_id(event: &Value) -> Option<String> {
-    event
-        .get("tool_call_id")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-}
-
-fn tool_loop_is_first_tool_result_in_group(
-    assistant_tool_call_event: &Value,
-    tool_result_event: &Value,
-) -> bool {
-    let Some(first_call_id) = tool_loop_first_assistant_tool_call_id(assistant_tool_call_event) else {
-        return false;
-    };
-    tool_loop_tool_result_call_id(tool_result_event)
-        .map(|call_id| call_id == first_call_id)
-        .unwrap_or(false)
-}
-
 fn maybe_spawn_remote_im_round_intermediate_send(
     state: &AppState,
     target: &RemoteImRoundSendTarget,

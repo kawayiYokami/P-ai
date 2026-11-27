@@ -19,15 +19,6 @@ include!("provider_and_stream/tool_assembly.rs");
 // ---- 统一工具循环 ----
 include!("provider_and_stream/tool_loop.rs");
 
-// ---- OpenAI provider ----
-include!("provider_and_stream/openai_style.rs");
-
-// ---- Gemini provider ----
-include!("provider_and_stream/gemini.rs");
-
-// ---- Anthropic provider ----
-include!("provider_and_stream/anthropic.rs");
-
 // ---- 模型健康度（24 小时成功率）----
 include!("provider_and_stream/model_health.rs");
 
