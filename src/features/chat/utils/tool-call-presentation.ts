@@ -961,13 +961,12 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     }
 
     if (toolName === "team_model") {
-      // 两个动作展示重点不同：list 看的是「推荐了哪些」，share 看的是「推给了谁」。
+      // 两个动作展示重点不同：list 是查推荐列表，share 是推模型给队员。
       const action = toolTimelineText("actionTeamModel");
       const rawAction = String(obj.action ?? "").trim().toLowerCase();
-      const summary =
-        rawAction === "list"
-          ? toolTimelineText("actionTeamModelList")
-          : compactText(safeStringValue(obj, "role"), 40) || toCompactValue(args);
+      const summary = toolTimelineText(
+        rawAction === "list" ? "actionTeamModelList" : "actionTeamModelShare",
+      );
       return {
         action,
         summary,
