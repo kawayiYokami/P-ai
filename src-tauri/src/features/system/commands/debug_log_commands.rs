@@ -762,6 +762,19 @@ fn runtime_log_debug(message: String) {
     runtime_log_push("debug", message);
 }
 
+/// 当前内存日志缓冲里的全部正文，供测试读取。
+///
+/// 只读快照，不动缓冲；测试用它断言状态机实例标识，不必落盘。
+pub(crate) fn runtime_log_messages_snapshot() -> Vec<String> {
+    let Ok(buf) = runtime_log_buffer().lock() else {
+        return Vec::new();
+    };
+    buf.entries
+        .iter()
+        .map(|entry| entry.message.clone())
+        .collect()
+}
+
 fn mask_secret_keep_edges(value: &str) -> String {
     let trimmed = value.trim();
     let chars = trimmed.chars().collect::<Vec<_>>();

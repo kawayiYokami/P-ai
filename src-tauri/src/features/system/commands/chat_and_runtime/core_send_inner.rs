@@ -1576,6 +1576,9 @@ async fn send_chat_message_inner(
     let mut preloaded_prepare_snapshot = preloaded_prepare_snapshot;
     // chat 入口带着外层轮次进来：状态 3~6 在同一个状态机实例里跑完，不再另起一个。
     let mut parent_round = parent;
+    // 本轮当前实例标识：重开调度时要拿它当「上一实例」打日志。
+    // 由每轮 attach/new 之后赋值；只有在那之后才会读它，所以不预置空值。
+    let mut current_instance_id: String;
     'dispatch: loop {
     // 准备上下文与压缩段已由状态 3、状态 4 的钩子承担，见 dispatch_exec.rs。
 
@@ -1619,13 +1622,16 @@ async fn send_chat_message_inner(
     };
     let exec = match parent_round.as_deref_mut() {
         // 外层轮次复用：把执行器装进去，同一个状态机实例继续跑状态 3/4。
+        // 重开调度时这条路径会带着新 id 再进来一次（见下面 continue 'dispatch 前）。
         Some(round) => {
             round.attach_core(exec)?;
+            current_instance_id = round.fsm_instance_id.clone();
             run_core_dispatch_states(round).await?
         }
         // 其余入口（委托 / 远程应答委托 / 无头 CLI / ACP）没有外层轮次，自起实例。
         None => {
             let mut round = DispatchRound::new_for_core(&state, &conversation_id_for_round, exec);
+            current_instance_id = round.fsm_instance_id.clone();
             run_core_dispatch_states(&mut round).await?
         }
     };
@@ -1811,7 +1817,23 @@ async fn send_chat_message_inner(
                 )?;
                 preloaded_prepare_snapshot = None;
                 persist_user_message_on_next_prepare = false;
-                continue 'dispatch;
+                // 压缩不是状态边，是「结束本次调度 + 外层重开一次新调度」。
+                // 重开从状态 3（准备上下文）起，不重跑修饰激活词与写入；
+                // 换新实例 id 并留日志：同一轮里 id 只允许在这条日志之后才变。
+                let previous_instance = current_instance_id.clone();
+                current_instance_id = match parent_round.as_deref_mut() {
+                    Some(round) => round.reopen_fsm_instance(),
+                    None => String::new(),
+                };
+                log_dispatch_reopen(
+                    &conversation_id,
+                    &previous_instance,
+                    if current_instance_id.is_empty() {
+                        "自起轮次新建"
+                    } else {
+                        current_instance_id.as_str()
+                    },
+                );                continue 'dispatch;
             }
 
             // Visible 成功：随栈销毁即清零（RetryBudget为请求内局部变量，不跨请求）

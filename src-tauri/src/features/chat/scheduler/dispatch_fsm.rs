@@ -189,6 +189,18 @@ impl DispatchRound {
         self.core.take()
     }
 
+    /// 重开调度时换一个新的实例标识，返回旧标识。
+    ///
+    /// 压缩不是状态边，是「结束本次调度 + 外层重开一次新调度」。重开是**新的 FSM 实例**，
+    /// 所以 id 必须换：日志里先有「重开调度」、之后才出现第二个 id，才是正常重开；
+    /// 没有那条日志却冒出第二个 id，就是断裂，测试按这条口径抓。
+    ///
+    /// 重开的起点固定是状态 3（准备上下文），不是状态 1——修饰激活词与写入已经完成，
+    /// 重开只在「准备上下文及之后」这一截重新开始，重跑状态 1/2 会重复写入与召回。
+    pub(crate) fn reopen_fsm_instance(&mut self) -> String {
+        std::mem::replace(&mut self.fsm_instance_id, new_fsm_instance_id())
+    }
+
     /// 把执行器装进外层轮次，让同一个实例从当前状态继续跑。
     ///
     /// 已有执行器说明调用方自己误用了两次（同一轮只允许一个执行器），直接报错，
@@ -205,6 +217,16 @@ impl DispatchRound {
 /// 新的实例标识。取短哈希就够——它只用来在日志里区分「同一轮是不是跑了两个实例」。
 fn new_fsm_instance_id() -> String {
     Uuid::new_v4().simple().to_string()[..8].to_string()
+}
+
+/// 打一条「重开调度」日志。
+///
+/// 压缩不是状态边，是「结束本次调度 + 外层重开一次新调度」。这条日志就是重开的标识：
+/// 它必须出现在新实例启动之前，读者才分得清「正常重开」与「一轮里凭空冒出第二个实例」。
+pub(crate) fn log_dispatch_reopen(conversation_id: &str, previous_instance: &str, next_instance: &str) {
+    runtime_log_info(format!(
+        "[调度状态机] 重开调度 原因=工具中途压缩 会话={conversation_id} 上一实例={previous_instance} 新实例={next_instance}"
+    ));
 }
 
 /// 当前状态下要跑的钩子，按优先级升序。
