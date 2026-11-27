@@ -313,6 +313,10 @@ pub(crate) struct DispatchExec {
     pub(crate) fatal_error: Option<String>,
     /// 本轮工具轮次上限：状态 5 自建工具循环运行时时要用。
     pub(crate) tool_round_limit: usize,
+    /// 本轮最终模型回复：状态 6 收口时写入，收尾从这里取。
+    pub(crate) model_reply: Option<ModelReply>,
+    /// 本轮最后一次请求的 usage：与 `model_reply` 同源，收尾一并取用。
+    pub(crate) last_model_usage: Option<Value>,
 }
 
 impl DispatchExec {
@@ -1888,6 +1892,8 @@ async fn drive_chat_dispatch(
         fallback_errors: Vec::new(),
         fatal_error: None,
         tool_round_limit,
+        model_reply: None,
+        last_model_usage: None,
     };
     // 外层轮次复用与自起实例走同一段：轮次从哪来不影响状态怎么推进。
     let mut owned_round;
@@ -2280,7 +2286,19 @@ async fn drive_chat_dispatch(
         }
     }
     let model_reply = model_reply
+        .or_else(|| {
+            round
+                .core
+                .as_ref()
+                .and_then(|exec| exec.model_reply.clone())
+        })
         .ok_or_else(|| resolve_dispatch_terminal_error(fatal_error.clone(), &fallback_errors))?;
+    let last_model_usage = last_model_usage.or_else(|| {
+        round
+            .core
+            .as_ref()
+            .and_then(|exec| exec.last_model_usage.clone())
+    });
     let assistant_text = model_reply.assistant_text;
     let final_response_text = model_reply.final_response_text;
     let activity_reasoning_text = model_reply.activity_reasoning_text;
