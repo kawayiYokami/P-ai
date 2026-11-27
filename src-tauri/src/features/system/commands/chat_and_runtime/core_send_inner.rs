@@ -1677,6 +1677,7 @@ async fn prepare_chat_dispatch(
 }
 
 /// 一次发送：前置段解析完，再把这一轮交给调度状态机与收尾。
+/// 一次发送：前置段解析 → 驱动段执行。
 async fn send_chat_message_inner(
     input: SendChatRequest,
     state: &AppState,
@@ -1684,7 +1685,24 @@ async fn send_chat_message_inner(
     // 外层调度轮次：chat 入口由 scheduler 传进来；其余入口传 None。
     parent: Option<&mut DispatchRound>,
 ) -> Result<SendChatResult, String> {
-    let prepared = prepare_chat_dispatch(&input, state, on_delta).await?;
+    match prepare_chat_dispatch(&input, state, on_delta).await? {
+        ChatPrepareOutcome::StoppedBeforeStart(result) => Ok(result),
+        ChatPrepareOutcome::Ready(prepared) => {
+            drive_chat_dispatch(state, &input, on_delta, prepared, parent).await
+        }
+    }
+}
+
+/// 驱动段：拿到前置材料之后，跑候选循环并把这一轮收口。
+///
+/// 它不认识 `SendChatRequest`，也不再重新解析配置——那些都在 `PreparedChatDispatch` 里。
+async fn drive_chat_dispatch(
+    state: &AppState,
+    input: &SendChatRequest,
+    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+    prepared: PreparedChatDispatch,
+    parent: Option<&mut DispatchRound>,
+) -> Result<SendChatResult, String> {
     let PreparedChatDispatch {
         mut runtime_context,
         mut dispatch_assistant_message_id,
@@ -1728,10 +1746,7 @@ async fn send_chat_message_inner(
         trace_id_for_schedule_events,
         last_execution_log_parts,
         last_execution_log_parts_for_run,
-    } = match prepared {
-        ChatPrepareOutcome::StoppedBeforeStart(result) => return Ok(result),
-        ChatPrepareOutcome::Ready(prepared) => prepared,
-    };
+    } = prepared;
     let run = async move {
     let state = state_for_run;
     let log_run_stage = |stage: &str| {
