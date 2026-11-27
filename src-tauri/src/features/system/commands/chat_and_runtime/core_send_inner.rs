@@ -298,6 +298,28 @@ pub(crate) struct DispatchExec {
     pub(crate) pending_user_message_append: Option<UserMessageAppendInput>,
     /// 远程联系人空闲压缩要不要忽略末尾这条用户消息：状态 3 定，状态 4 读。
     pub(crate) ignore_trailing_user_message_for_idle_compaction: bool,
+    /// 工具循环运行时：状态 5（发起流式）与状态 6（工具执行）归它。
+    ///
+    /// core 层对它的接触面只有「持有」与「整块传入/取出」：不读它的任何字段、
+    /// 不做任何判据。一旦这里出现 `exec.tool_loop.某字段` 的读取，就是 core 在
+    /// 指导 provider 的行为，评审该拦。
+    pub(crate) tool_loop: Option<ToolLoopRuntime>,
+}
+
+impl DispatchExec {
+    /// 装入工具循环运行时。同一轮只允许一个：重复装入会让上一份状态凭空消失。
+    pub(crate) fn attach_tool_loop(&mut self, runtime: ToolLoopRuntime) -> Result<(), String> {
+        if self.tool_loop.is_some() {
+            return Err("执行器已装载工具循环运行时，不能重复装入".to_string());
+        }
+        self.tool_loop = Some(runtime);
+        Ok(())
+    }
+
+    /// 取回工具循环运行时：状态 5/6 跑完后由工具循环自己取走。
+    pub(crate) fn take_tool_loop(&mut self) -> Option<ToolLoopRuntime> {
+        self.tool_loop.take()
+    }
 }
 
 fn restart_dispatch_round_after_context_compaction(
@@ -633,14 +655,13 @@ fn tool_loop_round_limit_for_dispatch(explicit: Option<usize>) -> usize {
 /// 在给定轮次上跑核心执行器的状态 3、4，取出执行器。
 ///
 /// 外层轮次与自起轮次共用这一段：两种情形唯一的区别是轮次从哪来，状态怎么推进不变。
-async fn run_core_dispatch_states(round: &mut DispatchRound) -> Result<DispatchExec, String> {
+async fn run_core_dispatch_states(round: &mut DispatchRound) -> Result<(), String> {
     run_dispatch_fsm(round, Some(DispatchState::StartStream)).await?;
     if let Err(err) = &round.batch_outcome {
         return Err(err.clone());
     }
-    round
-        .take_core()
-        .ok_or_else(|| "调度执行器上下文丢失".to_string())
+    // 执行器不在这里取出：状态 5/6 归工具循环，它们要读轮次里的执行器。
+    Ok(())
 }
 
 async fn send_chat_message_inner(
@@ -1582,8 +1603,15 @@ async fn send_chat_message_inner(
     'dispatch: loop {
     // 准备上下文与压缩段已由状态 3、状态 4 的钩子承担，见 dispatch_exec.rs。
 
+    // 一批调度对应一个执行器：上一批跑完、或压缩重开留下的执行器在这里摘掉，
+    // 下面按本批局部状态重建。不摘会在 attach 时报「不能重复装入」。
+    if let Some(round) = parent_round.as_deref_mut() {
+        let _ = round.take_core();
+    }
+
     // 状态 3~4 交给状态机：准备上下文 → 判断压缩 →（压过则回准备）→ 不压就往下。
-    // 执行器每轮按当前局部状态重建，跑完把可变状态搬回局部，下面的 5/6 段保持原样。
+    // 执行器不在这里取出：状态 5/6 的钩子要读它里面的工具循环运行时，
+    // 本函数只把收尾与重开要用的几样读一份到局部。
     let conversation_id_for_round = input
         .session
         .as_ref()
@@ -1619,31 +1647,42 @@ async fn send_chat_message_inner(
         request_id_for_work_status: request_id_for_work_status_for_exec.clone(),
         pending_user_message_append: None,
         ignore_trailing_user_message_for_idle_compaction: false,
+        // 工具循环运行时由工具循环入口装入（进状态 5 之前），这里只占位。
+        tool_loop: None,
     };
-    let exec = match parent_round.as_deref_mut() {
+    // 外层轮次复用与自起实例走同一段：轮次从哪来不影响状态怎么推进。
+    let mut owned_round;
+    let round: &mut DispatchRound = match parent_round.as_deref_mut() {
         // 外层轮次复用：把执行器装进去，同一个状态机实例继续跑状态 3/4。
         // 重开调度时这条路径会带着新 id 再进来一次（见下面 continue 'dispatch 前）。
         Some(round) => {
             round.attach_core(exec)?;
-            current_instance_id = round.fsm_instance_id.clone();
-            run_core_dispatch_states(round).await?
+            round
         }
         // 其余入口（委托 / 远程应答委托 / 无头 CLI / ACP）没有外层轮次，自起实例。
         None => {
-            let mut round = DispatchRound::new_for_core(&state, &conversation_id_for_round, exec);
-            current_instance_id = round.fsm_instance_id.clone();
-            run_core_dispatch_states(&mut round).await?
+            owned_round = DispatchRound::new_for_core(&state, &conversation_id_for_round, exec);
+            &mut owned_round
         }
     };
-    runtime_context = exec.runtime_context;
-    dispatch_assistant_message_id = exec.dispatch_assistant_message_id;
+    current_instance_id = round.fsm_instance_id.clone();
+    run_core_dispatch_states(round).await?;
+    // 执行器留在轮次里：状态 5/6 的钩子要读它里面的工具循环运行时。这里只把收尾与重开
+    // 要用的几样读一份到局部——局部变量是本函数唯一的可变口径，重开时按它重建执行器。
+    let prepared_context = {
+        let exec = round
+            .core
+            .as_mut()
+            .ok_or_else(|| "调度执行器上下文丢失".to_string())?;
+        runtime_context = exec.runtime_context.clone();
+        dispatch_assistant_message_id = exec.dispatch_assistant_message_id.clone();
+        archived_before_send_any = exec.archived_before_send_any;
+        exec.prepared_context.take()
+    };
     // preloaded_prepare_snapshot / persist_user_message_on_next_prepare 不搬回局部：
     // 本轮所有出口都不再读它们，唯一的回轮路径（工具中途压缩）在 continue 前显式重置成
-    // None / false，搬回也是被覆盖。等 5/6 段搬进状态机时，这两个字段改为随执行器跨轮存活。
-    archived_before_send_any = exec.archived_before_send_any;
-    let prepared_context = exec
-        .prepared_context
-        .ok_or_else(|| "准备上下文未产出".to_string())?;
+    // None / false，再由下一遍重建执行器时带进去。
+    let prepared_context = prepared_context.ok_or_else(|| "准备上下文未产出".to_string())?;
 
     // 发送前整理已由状态 4（core.compact_context）承担：需要整理时它已经把本轮闭口重开，
     // 走到这里就代表「无需整理」，直接进入发起流式。
@@ -1761,6 +1800,8 @@ async fn send_chat_message_inner(
                     &chat_session_key,
                     Some(&conversation_id),
                     max_attempts,
+                    // 本轮调度：状态 5/6 在这个实例上跑完，工具循环的运行时挂在它里面。
+                    round,
                 ))
                 .await;
             // 调度事件：模型轮次改由工具循环逐轮打点，这里只保留本轮 usage 供收口使用。

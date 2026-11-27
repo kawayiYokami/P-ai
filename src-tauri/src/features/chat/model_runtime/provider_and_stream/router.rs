@@ -147,6 +147,8 @@ async fn retry_openai_responses_with_system_message_user_fallback(
     allow_tools: bool,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    // 本轮调度：发起流式与工具执行归它的状态 5/6。
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
     if let Err(mark_err) =
         provider_mark_system_message_user_fallback(app_state, &api_config.base_url)
@@ -192,6 +194,7 @@ async fn retry_openai_responses_with_system_message_user_fallback(
             chat_session_key,
             usage_conversation_id,
             request_max_attempts,
+            round,
         )
         .await
     } else {
@@ -224,6 +227,8 @@ async fn dispatch_openai_style_call(
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    // 本轮调度：工具循环的状态 5/6 在这个实例上跑完。
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
     if matches!(selected_api.request_format, RequestFormat::DeepSeek | RequestFormat::DeepSeekKimi) {
         call_model_deepseek_kimi_with_tools(
@@ -242,6 +247,7 @@ async fn dispatch_openai_style_call(
             chat_session_key,
             usage_conversation_id,
             request_max_attempts,
+            round,
         )
         .await
     } else if selected_api.request_format.is_openai_responses_family() {
@@ -261,6 +267,7 @@ async fn dispatch_openai_style_call(
             chat_session_key,
             usage_conversation_id,
             request_max_attempts,
+            round,
         )
         .await
     } else {
@@ -280,6 +287,7 @@ async fn dispatch_openai_style_call(
             chat_session_key,
             usage_conversation_id,
             request_max_attempts,
+            round,
         )
         .await
     }
@@ -330,6 +338,8 @@ async fn execute_openai_style_request(
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    // 本轮调度：走流式工具循环时由它的状态 5/6 驱动；非流式分支不碰它。
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
     match tool_assembly {
         Some(tool_assembly) if !tool_assembly.tools.is_empty() => {
@@ -397,6 +407,7 @@ async fn execute_openai_style_request(
                     chat_session_key,
                     usage_conversation_id,
                     request_max_attempts,
+                    round,
                 )
                 .await
             }
@@ -454,6 +465,8 @@ async fn call_openai_style_non_stream_fallback(
     tool_manifest_for_log: &mut Option<Value>,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    // 本轮调度：非流式分支不用它，只在内部回退到流式时继续往下传。
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
     let tool_assembly = prepare_openai_style_tool_assembly(
         app_config,
@@ -482,6 +495,7 @@ async fn call_openai_style_non_stream_fallback(
         chat_session_key,
         usage_conversation_id,
         request_max_attempts,
+        round,
     )
     .await
 }
@@ -501,6 +515,8 @@ async fn call_model_dispatch(
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    // 本轮调度：工具循环的状态 5/6 在这个实例上跑完。
+    round: &mut DispatchRound,
 ) -> ModelCallExecutionResult {
     let mut prepared = prepared;
     let _ = replace_disabled_multimodal_with_text(
@@ -577,6 +593,7 @@ async fn call_model_dispatch(
                     chat_session_key,
                     usage_conversation_id,
                     request_max_attempts,
+                    round,
                 )
                 .await
             }
@@ -636,6 +653,7 @@ async fn call_model_dispatch(
                     chat_session_key,
                     usage_conversation_id,
                     request_max_attempts,
+                    round,
                 )
                 .await
             }
@@ -674,6 +692,7 @@ async fn call_model_dispatch(
                 &mut tool_manifest_for_log,
                 usage_conversation_id,
                 request_max_attempts,
+                round,
             )
             .await
         } else {
@@ -704,6 +723,7 @@ async fn call_model_dispatch(
                 chat_session_key,
                 usage_conversation_id,
                 request_max_attempts,
+                round,
             )
             .await;
             match stream_result {
@@ -745,6 +765,7 @@ async fn call_model_dispatch(
                         true,
                         usage_conversation_id,
                         request_max_attempts,
+                        round,
                     )
                     .await
                 }
@@ -792,6 +813,7 @@ async fn call_model_dispatch(
                         &mut tool_manifest_for_log,
                         usage_conversation_id,
                         request_max_attempts,
+                        round,
                     )
                     .await
                 }
@@ -832,6 +854,7 @@ async fn call_model_dispatch(
                         chat_session_key,
                         usage_conversation_id,
                         request_max_attempts,
+                        round,
                     )
                     .await
                 }

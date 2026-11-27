@@ -701,6 +701,10 @@ async fn process_conversation_batch(
 /// 消息进入正式历史之前的加工：本轮登记、停止判据、统一 created_at、记忆召回。
 fn dispatch_hook_chat_refine_words<'a>(round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
     Box::pin(async move {
+        // 新一批开始：上一批核心执行器到此作废。
+        // 它的工具循环运行时已由工具循环自己取走，留着会让状态 3 的建轮次钩子把它当成
+        // 「本轮已由核心执行器接管」而让位，下一批就没人建轮次了。
+        let _ = round.take_core();
         let state_owned = round.state.clone();
         let state = &state_owned;
         let conversation_id = round.conversation_id.clone();

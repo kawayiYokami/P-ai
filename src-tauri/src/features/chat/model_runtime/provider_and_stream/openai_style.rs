@@ -14,6 +14,7 @@ async fn call_model_openai_with_tools(
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
     let adapter_kind = resolve_provider_genai_adapter_kind(api_config, model_name, genai::adapter::AdapterKind::OpenAI);
     run_genai_tool_loop(
@@ -34,6 +35,7 @@ async fn call_model_openai_with_tools(
         chat_session_key,
         usage_conversation_id,
         request_max_attempts,
+        round,
     )
     .await
 }
@@ -71,6 +73,7 @@ async fn call_model_openai_responses_with_tools(
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
     let adapter_kind = resolve_provider_genai_adapter_kind(api_config, model_name, genai::adapter::AdapterKind::OpenAIResp);
     run_genai_tool_loop(
@@ -91,6 +94,7 @@ async fn call_model_openai_responses_with_tools(
         chat_session_key,
         usage_conversation_id,
         request_max_attempts,
+        round,
     )
     .await
 }
@@ -111,6 +115,7 @@ async fn call_model_deepseek_kimi_with_tools(
     chat_session_key: &str,
     usage_conversation_id: Option<&str>,
     request_max_attempts: u32,
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
     let adapter_kind = resolve_provider_genai_adapter_kind(
         api_config,
@@ -135,6 +140,7 @@ async fn call_model_deepseek_kimi_with_tools(
         chat_session_key,
         usage_conversation_id,
         request_max_attempts,
+        round,
     )
     .await
 }

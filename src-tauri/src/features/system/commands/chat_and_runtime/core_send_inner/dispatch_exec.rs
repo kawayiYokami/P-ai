@@ -1183,3 +1183,53 @@ pub(crate) fn dispatch_hook_core_compact_context<'a>(
         }
     })
 }
+
+/// 状态 5：发起流式（工具循环的一轮请求）。
+///
+/// 与状态 3/4 不同，这条钩子的错误走 `Fail`：请求失败必须原样回到调用方的
+/// 候选模型循环去重试或切换，中间夹一层续调度收尾会把候选切换吃掉。
+pub(crate) fn dispatch_hook_core_start_stream<'a>(
+    round: &'a mut DispatchRound,
+) -> DispatchHookFuture<'a> {
+    Box::pin(async move {
+        let Some(exec) = round.core.as_mut() else {
+            // 没有执行器的批次入口不会跑到 5/6，这条钩子让位。
+            return Ok(HookOutcome::Continue);
+        };
+        // 进到状态 5 说明工具循环已经在跑，运行时必须在；没有就是接线错了。
+        debug_assert!(exec.tool_loop.is_some());
+        let Some(runtime) = exec.tool_loop.as_mut() else {
+            return Ok(HookOutcome::Continue);
+        };
+        match runtime.step_request().await {
+            // 上下文耗尽、本轮没有正文：回同一状态再请求一轮（等价原 continue）。
+            Ok(ToolLoopRequestStep::Retry) => Ok(HookOutcome::Next(DispatchState::StartStream)),
+            Ok(ToolLoopRequestStep::NeedTools) => Ok(HookOutcome::Next(DispatchState::RunTools)),
+            Ok(ToolLoopRequestStep::Finished) => Ok(HookOutcome::End),
+            // 请求失败：错误直传调用方，不写 batch_outcome、不进续调度。
+            Err(err) => Ok(HookOutcome::Fail(err)),
+        }
+    })
+}
+
+/// 状态 6：工具执行（工具循环的一轮工具）。
+pub(crate) fn dispatch_hook_core_run_tools<'a>(
+    round: &'a mut DispatchRound,
+) -> DispatchHookFuture<'a> {
+    Box::pin(async move {
+        let Some(exec) = round.core.as_mut() else {
+            return Ok(HookOutcome::Continue);
+        };
+        debug_assert!(exec.tool_loop.is_some());
+        let Some(runtime) = exec.tool_loop.as_mut() else {
+            return Ok(HookOutcome::Continue);
+        };
+        match runtime.step_tools().await {
+            Ok(ToolLoopToolStep::Continue) => Ok(HookOutcome::Next(DispatchState::StartStream)),
+            Ok(ToolLoopToolStep::Finished) => Ok(HookOutcome::End),
+            // 工具中途压缩：本次调度闭口，外层用新实例从状态 3 重开（不是状态边）。
+            Ok(ToolLoopToolStep::RestartAfterCompaction) => Ok(HookOutcome::End),
+            Err(err) => Ok(HookOutcome::Fail(err)),
+        }
+    })
+}

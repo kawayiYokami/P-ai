@@ -227,3 +227,91 @@
             "计数钩子必须能观测到自己被调到"
         );
     }
+
+    // ==================== 调度状态机：工具循环失败必须回到候选循环 ====================
+
+    /// 某个实例上是否执行过指定钩子。
+    fn fsm_hook_executed_for(instance_id: &str, hook_id: &str) -> bool {
+        let instance = format!("instance={instance_id}");
+        let hook = format!("钩子={hook_id}");
+        runtime_log_messages_snapshot().into_iter().any(|message| {
+            message.contains("[调度状态机] 执行钩子")
+                && message.contains(&instance)
+                && message.contains(&hook)
+        })
+    }
+
+    /// 工具循环里的一次请求失败，必须原样回到 core 的候选/尝试循环。
+    ///
+    /// 状态 5/6 用 `HookOutcome::Fail`：错误直传调用方，不写 `batch_outcome`、不进续调度。
+    /// 被吞掉的症状是「报错了，但候选切换与失败落盘一起消失」——所以断言落在只有尝试
+    /// 循环才会产生的东西上：错误文本里的 `已停止重试` 与 `attempted N times`。
+    /// 若错误被写进 `batch_outcome` 再跳续调度，这里拿到的是「工具循环未产出最终回复」
+    /// 一类文本，两条断言当场变红。
+    ///
+    /// 前提取证：日志里必须出现「状态=发起流式 钩子=core.start_stream」，否则这一轮
+    /// 压根没进状态机（例如工具装配为空走了单轮路径），错误文本再像也证明不了 5/6 的传播。
+    #[test]
+    fn tool_loop_request_failure_should_surface_from_candidate_loop() {
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(tool_loop_request_failure_should_surface_from_candidate_loop_inner)
+            .expect("spawn dispatch test thread")
+            .join()
+            .expect("dispatch test thread panicked");
+    }
+
+    fn tool_loop_request_failure_should_surface_from_candidate_loop_inner() {
+        use httpmock::prelude::*;
+
+        let server = MockServer::start();
+        let mock = server.mock(|when, then| {
+            when.method(POST).path("/v1/chat/completions");
+            then.status(400)
+                .header("content-type", "application/json")
+                .body("{\"error\":{\"message\":\"mock upstream rejected\"}}");
+        });
+
+        let state = test_chat_runtime_state();
+        let conversation_id = "conversation-fsm-tool-loop-failure";
+        let base_url = format!("{}/v1", server.base_url());
+        let mut api = test_model_api_config("mock::gpt-4o-mini");
+        api.base_url = base_url;
+        api.failure_retry_count = 1;
+        let config = test_model_config(vec![api], "mock::gpt-4o-mini");
+        state_write_config_cached(&state, &config).expect("write config");
+        state_write_agents_cached(&state, &[default_agent(), default_user_persona()])
+            .expect("write agents");
+        persist_session_with_model(&state, conversation_id, "chat", "mock::gpt-4o-mini");
+
+        let mut event = test_pending_event(conversation_id);
+        let mut runtime_context = runtime_context_new("user_message", "user_send");
+        runtime_context.request_id = Some("req-fsm-tool-loop-failure".to_string());
+        event.runtime_context = Some(runtime_context);
+
+        let outcome = test_runtime().block_on(process_conversation_batch(
+            &state,
+            conversation_id,
+            vec![event],
+        ));
+
+        mock.assert();
+
+        let ids = fsm_instance_ids_for(conversation_id);
+        assert!(
+            ids
+                .iter()
+                .any(|id| fsm_hook_executed_for(id, "core.start_stream")),
+            "这一轮必须真的进过状态 5（否则本条测试证明不了 5/6 的传播），实例={ids:?}"
+        );
+
+        let err = outcome.expect_err("模型请求失败必须作为错误带回调用方");
+        assert!(
+            err.contains("已停止重试"),
+            "错误必须经过候选/尝试循环收口，实际={err}"
+        );
+        assert!(
+            err.contains("attempted"),
+            "错误要带尝试次数，证明来自尝试循环，实际={err}"
+        );
+    }

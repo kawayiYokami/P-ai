@@ -221,6 +221,22 @@ impl DispatchRound {
         self.core = Some(exec);
         Ok(())
     }
+
+    /// 装入工具循环运行时（转发到执行器）。
+    ///
+    /// 工具循环入口在进入状态 5 之前把它装进来，状态 5/6 的钩子通过
+    /// `round.core` 里这一个字段访问它，跑完再取走。
+    pub(crate) fn attach_tool_loop(&mut self, runtime: ToolLoopRuntime) -> Result<(), String> {
+        let Some(exec) = self.core.as_mut() else {
+            return Err("调度轮次没有执行器上下文，无法装入工具循环运行时".to_string());
+        };
+        exec.attach_tool_loop(runtime)
+    }
+
+    /// 取回工具循环运行时。
+    pub(crate) fn take_tool_loop(&mut self) -> Option<ToolLoopRuntime> {
+        self.core.as_mut().and_then(|exec| exec.take_tool_loop())
+    }
 }
 
 /// 新的实例标识。取短哈希就够——它只用来在日志里区分「同一轮是不是跑了两个实例」。
@@ -259,25 +275,47 @@ pub(crate) async fn run_dispatch_fsm(
     round: &mut DispatchRound,
     stop_before: Option<DispatchState>,
 ) -> Result<(), String> {
-    run_dispatch_fsm_with(round, stop_before, dispatch_hooks_for).await
-}
-
-/// 同上，但允许调用方指定「状态 → 钩子表」的取法。
-///
-/// 存在的唯一理由是测试要注入自己的钩子：钩子表是全局静态表，测试没法往里塞
-/// 「故意失败」的钩子；把取表动作变成参数，就能在不改生产表的前提下验证
-/// `Fail` 的传播路径。生产入口只走上面的 `run_dispatch_fsm`。
-pub(crate) async fn run_dispatch_fsm_with(
-    round: &mut DispatchRound,
-    stop_before: Option<DispatchState>,
-    hooks_for: fn(DispatchState) -> Vec<&'static DispatchHook>,
-) -> Result<(), String> {
-    let mut current = if round.core.is_some() {
+    let start = if round.core.is_some() {
         // 核心执行器路径从状态 3 起：1、2 是 chat 外壳的活，与执行器无关。
         DispatchState::PrepareContext
     } else {
         DispatchState::RefineActivationWords
     };
+    run_dispatch_fsm_from(round, start, stop_before).await
+}
+
+/// 从指定状态起跑。
+///
+/// 核心执行器把 3/4 跑完、准备上下文产出之后，「发起流式 + 工具执行」要交给工具循环
+/// 那一段继续；那时不能再从状态 3 起（会重复准备上下文与压缩），必须能显式指定起点。
+pub(crate) async fn run_dispatch_fsm_from(
+    round: &mut DispatchRound,
+    start: DispatchState,
+    stop_before: Option<DispatchState>,
+) -> Result<(), String> {
+    run_dispatch_fsm_body(round, start, stop_before, dispatch_hooks_for).await
+}
+
+pub(crate) async fn run_dispatch_fsm_with(
+    round: &mut DispatchRound,
+    stop_before: Option<DispatchState>,
+    hooks_for: fn(DispatchState) -> Vec<&'static DispatchHook>,
+) -> Result<(), String> {
+    let start = if round.core.is_some() {
+        DispatchState::PrepareContext
+    } else {
+        DispatchState::RefineActivationWords
+    };
+    run_dispatch_fsm_body(round, start, stop_before, hooks_for).await
+}
+
+async fn run_dispatch_fsm_body(
+    round: &mut DispatchRound,
+    start: DispatchState,
+    stop_before: Option<DispatchState>,
+    hooks_for: fn(DispatchState) -> Vec<&'static DispatchHook>,
+) -> Result<(), String> {
+    let mut current = start;
     runtime_log_debug(format!(
         "[调度状态机] 实例启动 instance={} conversation_id={} 首状态={} 边界={}",
         round.fsm_instance_id,
@@ -376,6 +414,18 @@ static DISPATCH_HOOKS: &[DispatchHook] = &[
         state: DispatchState::CompactContext,
         priority: 0,
         run: dispatch_hook_core_compact_context,
+    },
+    DispatchHook {
+        id: "core.start_stream",
+        state: DispatchState::StartStream,
+        priority: 0,
+        run: dispatch_hook_core_start_stream,
+    },
+    DispatchHook {
+        id: "core.run_tools",
+        state: DispatchState::RunTools,
+        priority: 0,
+        run: dispatch_hook_core_run_tools,
     },
     DispatchHook {
         id: "chat.check_continuation",

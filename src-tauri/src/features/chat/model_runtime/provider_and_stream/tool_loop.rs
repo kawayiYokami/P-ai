@@ -559,6 +559,7 @@ include!("tool_loop/compaction.rs");
 include!("tool_loop/tool_execution_round.rs");
 include!("tool_loop/tool_loop_state.rs");
 include!("tool_loop/request_round.rs");
+include!("tool_loop/tool_loop_runtime.rs");
 async fn run_genai_tool_loop(
     app_config: &AppConfig,
     agent: &AgentProfile,
@@ -578,332 +579,52 @@ async fn run_genai_tool_loop(
     usage_conversation_id: Option<&str>,
     // 主调度按 failure_retry_count 折算后传入；其它调用方保持单次请传 1。
     request_max_attempts: u32,
+    // 本轮调度：状态 5/6 在这个实例上跑完，工具循环的运行时也挂在它里面。
+    round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
-    // 停止判据按本轮会话现取：取到的是「此刻在这条会话上跑着的那一轮」用过的号。
-    // 不逐层透传，各等待点自己取——新增等待点时不用改一圈签名。
-    let round_stop_ids = match (tool_abort_state, usage_conversation_id) {
-        (Some(state), Some(conversation_id)) => {
-            inflight_round_request_ids_by_conversation(state, conversation_id)
-        }
-        _ => Vec::new(),
-    };
-    let api_config = resolve_request_api_config(api_config).await?;
-    let request_api_key = consume_api_key_for_request(&api_config);
-    let service_target = build_provider_genai_service_target(
-        &api_config,
-        adapter_kind,
+    // 整批工具循环的构造（client / options / 工具定义 / messages）只做一次：
+    // 每次进状态 5 都重建会把会话历史冲掉。
+    let runtime = ToolLoopRuntime::build(
+        app_config,
+        agent,
+        api_config,
         model_name,
-        request_api_key.clone(),
-    );
-    // 运行级 model_spec 已不再直接使用：每次尝试用当次 key 重建（见轮次闭包）。
-    // client 本身不带 key，全轮次共用。
-    let (client, _model_spec) = build_provider_genai_client_and_model_spec_from_target(
-        &api_config,
-        model_name,
-        request_api_key,
-        service_target,
-    )?;
-    let options = build_provider_genai_chat_options(
-        &api_config,
-        adapter_kind,
-        true,
-        true,
-        usage_conversation_id,
-        true,
-    );
-
-    let tool_assembly = tool_assembly;
-    let genai_tools =
-        runtime_tool_definitions_for_genai(&tool_assembly.tool_definitions, adapter_kind).await?;
-    let (system_prompt, messages) = build_genai_message_state(&prepared)?;
-    let context_chars =
-        genai_request_context_chars(system_prompt.as_deref(), &genai_tools, &messages);
-    let tool_round_limit = if _max_tool_iterations == 0 {
-        INTERNAL_MAX_TOOL_LOOP_ROUNDS
-    } else {
-        _max_tool_iterations.min(INTERNAL_MAX_TOOL_LOOP_ROUNDS)
-    };
-    let mut state = ToolLoopState {
-        messages,
-        genai_tools,
+        prepared,
         tool_assembly,
-        // get_tool 记录了新工具后置位：下一轮重新装配，把新工具的参数定义带进请求。
-        tool_assembly_stale: false,
-        auto_compaction_applied: false,
-        tools_disabled_for_context_exhaustion: false,
-        system_prompt,
-        context_chars,
-        round_stop_ids,
-        full_assistant_text: String::new(),
-        full_activity_reasoning_text: String::new(),
-        tool_history_events: Vec::<Value>::new(),
-        pending_tool_group_result_persists:
-            Vec::<tauri::async_runtime::JoinHandle<Result<(), String>>>::new(),
-        trusted_input_tokens: None,
-        latest_usage: None,
-        final_assistant_provider_meta_override: None,
-        tool_repeat_guard: ToolRepeatGuard::default(),
-        tool_round_limit,
-        desktop_notice_sent: false,
-    };
-    let ctx = ToolLoopRequestCtx {
-        api_config: &api_config,
         adapter_kind,
-        model_name,
         selected_api,
+        resolved_api,
+        auto_compaction_context,
+        round_send_target,
+        on_delta,
+        _max_tool_iterations,
         tool_abort_state,
-        usage_conversation_id,
         chat_session_key,
-        on_delta,
+        usage_conversation_id,
         request_max_attempts,
-        client: &client,
-        options: &options,
-    };
-    for round_index in 0..state.tool_round_limit {
-        if state.tool_assembly_stale {
-            state.tool_assembly = assemble_runtime_tools(
-                app_config,
-                selected_api,
-                agent,
-                tool_abort_state,
-                chat_session_key,
-            )
-            .await;
-            let rebuilt_tools =
-                runtime_tool_definitions_for_genai(&state.tool_assembly.tool_definitions, adapter_kind)
-                    .await?;
-            state.genai_tools = rebuilt_tools;
-            state.tool_assembly_stale = false;
-        }
-        let round_started_at = std::time::Instant::now();
-        // 每轮是否需要在首个文本块前补边界换行：只读一次传入闭包，
-        // 闭包内用局部量推进，避免可变借用逃逸。
-        let prefix_text_boundary = !state.full_assistant_text.trim().is_empty();
-        if round_index > 0 && !state.auto_compaction_applied {
-            let applied = maybe_apply_auto_compaction_before_tool_continue_genai(
-                tool_abort_state,
-                auto_compaction_context,
-                selected_api,
-                resolved_api,
-                on_delta,
-                &state.tool_history_events,
-                &state.full_assistant_text,
-                &state.full_activity_reasoning_text,
-                chat_session_key,
-                &mut state.pending_tool_group_result_persists,
-            )
-            .await?;
-            state.auto_compaction_applied = applied;
-        }
-
-        let round_output = match request_round(
-            &ctx,
-            &state,
-            round_index,
-            round_started_at,
-            prefix_text_boundary,
-        )
-        .await?
-        {
-            RequestRoundOutcome::Completed(output) => output,
-            RequestRoundOutcome::Stopped => {
-                return Ok(ModelReply {
-                    assistant_text: state.full_assistant_text,
-                    final_response_text: String::new(),
-                    activity_reasoning_text: state.full_activity_reasoning_text,
-                    assistant_provider_meta: state.final_assistant_provider_meta_override.clone(),
-                    tool_history_events: state.tool_history_events,
-                    suppress_assistant_message: true,
-                    trusted_input_tokens: state.trusted_input_tokens,
-                    usage: state.latest_usage,
-                    round_logs_recorded_internally: true,
-                });
-            }
-        };
-
-        let GenaiToolLoopRoundOutput {
-            turn_text,
-            turn_reasoning,
-            reasoning_delta_emitted,
-            turn_tool_calls,
-            trusted_input_tokens: round_trusted_input_tokens,
-            usage: round_usage,
-            assistant_provider_meta: round_assistant_provider_meta,
-        } = round_output;
-        // 推理累积改在整轮成功后一次性合入：重试闭包内只维护本轮局部量，
-        // 失败尝试的内容不污染跨轮累积。
-        state.full_activity_reasoning_text.push_str(&turn_reasoning);
-        let round_elapsed_ms = round_started_at
-            .elapsed()
-            .as_millis()
-            .min(u128::from(u64::MAX)) as u64;
-        state.trusted_input_tokens = round_trusted_input_tokens;
-        if let Some(usage) = round_usage.as_ref() {
-            state.latest_usage = Some(usage.clone());
-        }
-        merge_assistant_provider_meta_patch(
-            &mut state.final_assistant_provider_meta_override,
-            round_assistant_provider_meta,
-        );
-        if let Some(prompt_tokens) = state.trusted_input_tokens {
-            merge_assistant_provider_meta_patch(
-                &mut state.final_assistant_provider_meta_override,
-                genai_request_context_breakdown_patch(
-                    state.context_chars.0,
-                    state.context_chars.1,
-                    state.context_chars.2,
-                    prompt_tokens,
-                ),
-            );
-        }
-        push_tool_loop_round_log(
-            tool_abort_state,
-            chat_session_key,
-            model_name,
-            tool_loop_round_response_value(&turn_text, &turn_reasoning, &turn_tool_calls, round_usage.as_ref()),
-            round_elapsed_ms,
-        );
-
-        if let Some(context) = auto_compaction_context {
-            runtime_log_info(format!(
-                "[聊天] 工具循环刷新缓存 输入={} 上下文窗口={}",
-                round_trusted_input_tokens.map(|value| value.to_string()).unwrap_or_else(|| "无".to_string()), selected_api.context_window_tokens,
-            ));
-            conversation_prompt_service().refresh_shared_trusted_prompt_usage(
-                &context.trusted_prompt_usage,
-                round_trusted_input_tokens,
-                selected_api,
-            );
-        }
-
-        let turn_tool_calls = reorder_turn_tool_calls_for_contact_tail(turn_tool_calls);
-        let turn_tool_calls = clean_turn_tool_calls(turn_tool_calls);
-
-        if state.tools_disabled_for_context_exhaustion {
-            match decide_context_exhausted_round(&turn_text) {
-                ContextExhaustedRoundAction::RequestReport => {
-                    runtime_log_info(format!(
-                        "[聊天] 上下文耗尽收口没有正文，退回模型 调用数={}",
-                        turn_tool_calls.len()
-                    ));
-                    insert_before_trailing_user_messages(
-                        &mut state.messages,
-                        genai::chat::ChatMessage::user(CONTEXT_EXHAUSTED_NO_REPORT_PROMPT),
-                    );
-                    continue;
-                }
-                ContextExhaustedRoundAction::FinishWithReport => {
-                    if !state.full_assistant_text.trim().is_empty() {
-                        state.full_assistant_text.push_str("\n\n");
-                    }
-                    state.full_assistant_text.push_str(&turn_text);
-                    return Ok(ModelReply {
-                        assistant_text: state.full_assistant_text,
-                        final_response_text: turn_text,
-                        activity_reasoning_text: state.full_activity_reasoning_text,
-                        assistant_provider_meta: state.final_assistant_provider_meta_override.clone(),
-                        tool_history_events: state.tool_history_events,
-                        suppress_assistant_message: false,
-                        trusted_input_tokens: state.trusted_input_tokens,
-                        usage: state.latest_usage,
-                        round_logs_recorded_internally: true,
-                    });
-                }
-            }
-        }
-
-        if turn_tool_calls.is_empty() {
-            if !turn_text.is_empty() {
-                if !state.full_assistant_text.trim().is_empty() {
-                    state.full_assistant_text.push_str("\n\n");
-                }
-                state.full_assistant_text.push_str(&turn_text);
-            }
-            // 正文产出即发：最后一轮走的是和中间轮同一个发送点，收口处不再补发。
-            if let (Some(send_state), Some(send_target)) =
-                (tool_abort_state, round_send_target)
-            {
-                maybe_spawn_remote_im_round_intermediate_send(send_state, send_target, &turn_text);
-            }
-            return Ok(ModelReply {
-                assistant_text: state.full_assistant_text,
-                final_response_text: turn_text,
-                activity_reasoning_text: state.full_activity_reasoning_text,
-                assistant_provider_meta: state.final_assistant_provider_meta_override.clone(),
-                tool_history_events: state.tool_history_events,
-                suppress_assistant_message: false,
-                trusted_input_tokens: state.trusted_input_tokens,
-                usage: state.latest_usage,
-                round_logs_recorded_internally: true,
-            });
-        }
-
-        if let (Some(send_state), Some(send_target)) =
-            (tool_abort_state, round_send_target)
-        {
-            maybe_spawn_remote_im_round_intermediate_send(send_state, send_target, &turn_text);
-        }
-        let assistant_message =
-            tool_loop_assistant_message(&turn_text, &turn_tool_calls, &turn_reasoning);
-        state.messages.push(assistant_message);
-        match run_tool_execution_round(
-            tool_abort_state,
-            auto_compaction_context,
-            selected_api,
-            resolved_api,
-            on_delta,
-            chat_session_key,
-            usage_conversation_id,
-            &state.tool_assembly,
-            &mut state.tool_repeat_guard,
-            &mut state.desktop_notice_sent,
-            &mut state.tool_assembly_stale,
-            &mut state.tools_disabled_for_context_exhaustion,
-            &mut state.messages,
-            &mut state.tool_history_events,
-            &mut state.pending_tool_group_result_persists,
-            &turn_text,
-            turn_tool_calls,
-            &turn_reasoning,
-            round_trusted_input_tokens,
-            reasoning_delta_emitted,
-            &mut state.full_assistant_text,
-            &mut state.full_activity_reasoning_text,
-            &mut state.final_assistant_provider_meta_override,
-            state.trusted_input_tokens,
-            &mut state.latest_usage,
-            true,
-        )
-        .await?
-        {
-            ToolExecutionRoundOutcome::Continue => {}
-            ToolExecutionRoundOutcome::Finished(reply) => return Ok(reply),
-            ToolExecutionRoundOutcome::RestartAfterCompaction => {
-                return Err(CHAT_DISPATCH_RESTART_AFTER_COMPACTION.to_string());
-            }
-        }
+    )
+    .await?;
+    round.attach_tool_loop(runtime)?;
+    // 状态 5/6 归这里驱动：core 跑完 3/4 停在「发起流式」把控制权交过来，
+    // 我们从状态 5 一路跑到收口。压缩重开不是状态边，跑完由外层换新实例从状态 3 起。
+    let fsm_result = run_dispatch_fsm_from(round, DispatchState::StartStream, None).await;
+    // 先取回运行时再上抛错误：留在轮次里会让下一次装入直接报错。
+    let runtime = round
+        .take_tool_loop()
+        .ok_or_else(|| "工具循环运行时丢失".to_string())?;
+    fsm_result?;
+    if runtime.restart_after_compaction {
+        return Err(CHAT_DISPATCH_RESTART_AFTER_COMPACTION.to_string());
     }
-
-    send_tool_status_event(
-        on_delta,
-        "tools",
-        "failed",
-        None,
-        None,
-        "工具循环触发内部安全上限，停止继续调用并立刻汇报。",
-    );
-    Ok(ModelReply {
-        assistant_text: state.full_assistant_text,
-        final_response_text: String::new(),
-        activity_reasoning_text: state.full_activity_reasoning_text,
-        assistant_provider_meta: state.final_assistant_provider_meta_override,
-        tool_history_events: state.tool_history_events,
-        suppress_assistant_message: false,
-        trusted_input_tokens: state.trusted_input_tokens,
-        usage: state.latest_usage,
-        round_logs_recorded_internally: true,
-    })
+    runtime
+        .finished
+        .ok_or_else(|| "工具循环未产出最终回复".to_string())
 }
+
+
+
+
+
 
 async fn execute_genai_non_stream_round(
     api_config: &ResolvedApiConfig,
