@@ -643,7 +643,7 @@ fn tool_loop_round_limit_for_dispatch(explicit: Option<usize>) -> usize {
     explicit.filter(|limit| *limit > 0).unwrap_or(0)
 }
 
-/// 在给定轮次上跑核心执行器的状态 3、4，取出执行器。
+/// 在给定轮次上跑核心执行器的状态 3、4。
 ///
 /// 外层轮次与自起轮次共用这一段：两种情形唯一的区别是轮次从哪来，状态怎么推进不变。
 async fn run_core_dispatch_states(round: &mut DispatchRound) -> Result<(), String> {
@@ -653,6 +653,84 @@ async fn run_core_dispatch_states(round: &mut DispatchRound) -> Result<(), Strin
     }
     // 执行器不在这里取出：状态 5/6 归工具循环，它们要读轮次里的执行器。
     Ok(())
+}
+
+/// 广播会话工作状态：前端据此显示「正在工作」。
+fn emit_round_work_status(
+    state: &AppState,
+    conversation_id_for_work_status: &str,
+    request_id_for_work_status: &str,
+    status: &str,
+) {
+    let conversation_id = conversation_id_for_work_status.trim();
+    if conversation_id.is_empty() {
+        return;
+    }
+    if let Some(app_handle) = state.app_handle.lock().ok().and_then(|guard| guard.clone()) {
+        let _ = app_handle.emit(
+            "conversation_work_status",
+            serde_json::json!({
+                "conversationId": conversation_id,
+                "requestId": request_id_for_work_status,
+                "status": status
+            }),
+        );
+    }
+}
+
+/// 往本轮阶段时间线追加一条。
+fn push_round_stage(
+    stage: &str,
+    chat_started_at: std::time::Instant,
+    stage_timeline: &std::sync::Arc<std::sync::Mutex<Vec<LlmRoundLogStage>>>,
+    should_record: impl Fn(&str) -> bool,
+) {
+    if !should_record(stage) {
+        return;
+    }
+    let elapsed_ms = chat_started_at
+        .elapsed()
+        .as_millis()
+        .min(u128::from(u64::MAX)) as u64;
+    if let Ok(mut timeline) = stage_timeline.lock() {
+        let since_prev_ms = timeline
+            .last()
+            .map(|last| elapsed_ms.saturating_sub(last.elapsed_ms))
+            .unwrap_or(elapsed_ms);
+        timeline.push(LlmRoundLogStage {
+            stage: stage.to_string(),
+            elapsed_ms,
+            since_prev_ms,
+            detail: None,
+        });
+    }
+}
+
+/// 把本轮阶段时间线汇总成一条日志。
+fn flush_round_stage_timeline(
+    stage_timeline: &std::sync::Arc<std::sync::Mutex<Vec<LlmRoundLogStage>>>,
+    reason: &str,
+    describe: impl Fn(&str) -> String,
+) {
+    let Ok(timeline) = stage_timeline.lock() else {
+        return;
+    };
+    if timeline.is_empty() {
+        return;
+    }
+    let summary = timeline
+        .iter()
+        .map(|item| {
+            format!(
+                "{}:{}ms（较上阶段 +{}ms）",
+                describe(&item.stage),
+                item.elapsed_ms,
+                item.since_prev_ms
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" | ");
+    runtime_log_info(format!("[聊天] 汇总 原因={} 阶段={}", reason, summary));
 }
 
 async fn send_chat_message_inner(
@@ -988,64 +1066,24 @@ async fn send_chat_message_inner(
         .unwrap_or_default();
     let request_id_for_work_status = trace_id.clone();
     let emit_conversation_work_status = |status: &str| {
-        let conversation_id = conversation_id_for_work_status.trim();
-        if conversation_id.is_empty() {
-            return;
-        }
-        if let Some(app_handle) = state.app_handle.lock().ok().and_then(|guard| guard.clone()) {
-            let _ = app_handle.emit("conversation_work_status", serde_json::json!({
-                "conversationId": conversation_id,
-                "requestId": request_id_for_work_status,
-                "status": status
-            }));
-        }
+        emit_round_work_status(
+            state,
+            &conversation_id_for_work_status,
+            &request_id_for_work_status,
+            status,
+        );
     };
     emit_conversation_work_status("working");
     let log_chat_stage = |stage: &str| {
-        if !should_record_chat_stage(stage) {
-            return;
-        }
-        let elapsed_ms = chat_started_at
-            .elapsed()
-            .as_millis()
-            .min(u128::from(u64::MAX)) as u64;
-        if let Ok(mut timeline) = stage_timeline_for_chat.lock() {
-            let since_prev_ms = timeline
-                .last()
-                .map(|last| elapsed_ms.saturating_sub(last.elapsed_ms))
-                .unwrap_or(elapsed_ms);
-            timeline.push(LlmRoundLogStage {
-                stage: stage.to_string(),
-                elapsed_ms,
-                since_prev_ms,
-                detail: None,
-            });
-        }
+        push_round_stage(
+            stage,
+            chat_started_at,
+            &stage_timeline_for_chat,
+            |s| should_record_chat_stage(s),
+        );
     };
     let flush_chat_timeline = |reason: &str| {
-        let Ok(timeline) = stage_timeline.lock() else {
-            return;
-        };
-        if timeline.is_empty() {
-            return;
-        }
-        let summary = timeline
-            .iter()
-            .map(|item| {
-                format!(
-                    "{}:{}ms（较上阶段 +{}ms）",
-                    describe_chat_stage(&item.stage),
-                    item.elapsed_ms,
-                    item.since_prev_ms
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" | ");
-        runtime_log_info(format!(
-            "[聊天] 汇总 原因={} 阶段={}",
-            reason,
-            summary
-        ));
+        flush_round_stage_timeline(&stage_timeline, reason, |s| describe_chat_stage(s));
     };
     log_chat_stage("send_chat_message_inner.start");
 

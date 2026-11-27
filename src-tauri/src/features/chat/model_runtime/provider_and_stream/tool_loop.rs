@@ -560,6 +560,51 @@ include!("tool_loop/tool_execution_round.rs");
 include!("tool_loop/tool_loop_state.rs");
 include!("tool_loop/request_round.rs");
 include!("tool_loop/tool_loop_runtime.rs");
+/// 只构造工具循环运行时，不驱动它。
+///
+/// 状态机自己驱动状态 5/6 时（主聊天单行道）需要在这里拿运行时；
+/// 外部入口走 `run_genai_tool_loop`，那个函数构造完再自己驱动。
+pub(crate) async fn build_genai_tool_loop_runtime(
+    app_config: &AppConfig,
+    agent: &AgentProfile,
+    api_config: &ResolvedApiConfig,
+    model_name: &str,
+    prepared: PreparedPrompt,
+    tool_assembly: RuntimeToolAssembly,
+    adapter_kind: genai::adapter::AdapterKind,
+    selected_api: &ApiConfig,
+    resolved_api: &ResolvedApiConfig,
+    auto_compaction_context: Option<&ToolLoopAutoCompactionContext>,
+    round_send_target: Option<&RemoteImRoundSendTarget>,
+    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+    max_tool_iterations: usize,
+    tool_abort_state: Option<&AppState>,
+    chat_session_key: &str,
+    usage_conversation_id: Option<&str>,
+    request_max_attempts: u32,
+) -> Result<ToolLoopRuntime, String> {
+    ToolLoopRuntime::build(
+        app_config,
+        agent,
+        api_config,
+        model_name,
+        prepared,
+        tool_assembly,
+        adapter_kind,
+        selected_api,
+        resolved_api,
+        auto_compaction_context,
+        round_send_target,
+        on_delta,
+        max_tool_iterations,
+        tool_abort_state,
+        chat_session_key,
+        usage_conversation_id,
+        request_max_attempts,
+    )
+    .await
+}
+
 async fn run_genai_tool_loop(
     app_config: &AppConfig,
     agent: &AgentProfile,
@@ -584,7 +629,7 @@ async fn run_genai_tool_loop(
 ) -> Result<ModelReply, String> {
     // 整批工具循环的构造（client / options / 工具定义 / messages）只做一次：
     // 每次进状态 5 都重建会把会话历史冲掉。
-    let runtime = ToolLoopRuntime::build(
+    let runtime = build_genai_tool_loop_runtime(
         app_config,
         agent,
         api_config,
