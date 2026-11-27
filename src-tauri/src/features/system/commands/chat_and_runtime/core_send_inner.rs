@@ -304,6 +304,13 @@ pub(crate) struct DispatchExec {
     /// 不做任何判据。一旦这里出现 `exec.tool_loop.某字段` 的读取，就是 core 在
     /// 指导 provider 的行为，评审该拦。
     pub(crate) tool_loop: Option<ToolLoopRuntime>,
+    // ---------- 候选模型轮转 ----------
+    /// 当前候选在 `candidate_api_ids` 里的下标。状态 5 失败时切下一个候选。
+    pub(crate) candidate_index: usize,
+    /// 已失败候选的错误累积，收尾时拼终态文案。
+    pub(crate) fallback_errors: Vec<String>,
+    /// 数据层致命错误：命中后既不重试也不切候选，直接去收口。
+    pub(crate) fatal_error: Option<String>,
 }
 
 impl DispatchExec {
@@ -1874,6 +1881,10 @@ async fn drive_chat_dispatch(
         ignore_trailing_user_message_for_idle_compaction: false,
         // 工具循环运行时由工具循环入口装入（进状态 5 之前），这里只占位。
         tool_loop: None,
+        // 候选轮转从第一个候选起，失败栈与致命错误由状态 5 累积。
+        candidate_index: 0,
+        fallback_errors: Vec::new(),
+        fatal_error: None,
     };
     // 外层轮次复用与自起实例走同一段：轮次从哪来不影响状态怎么推进。
     let mut owned_round;
