@@ -118,7 +118,9 @@ pub(crate) struct DispatchRound {
     guided_event_ids: Vec<String>,
     activated_remote_im_sources: Vec<RemoteImActivationSource>,
     /// 认领这一批时带上来的执行器标识，收尾只用于「会话停了要不要汇报」的判断。
-    batch_agent_id: Option<String>,
+    ///
+    /// 随 `replace_events` 一起换：续调度之后它必须是新一批的执行者。
+    pub(crate) batch_agent_id: Option<String>,
     /// 本批的执行结果。true = 真的跑完了一轮助理回复。
     pub(crate) batch_outcome: Result<bool, String>,
     /// 状态 3~6 的执行上下文。
@@ -128,8 +130,19 @@ pub(crate) struct DispatchRound {
     pub(crate) core: Option<DispatchExec>,
 }
 
+/// 一批事件的执行者标识：取第一个事件里带的执行者。
+///
+/// 远程联系人秘书会替换本轮临时执行者，所以这只是「收尾兜底汇报」的最后手段，
+/// 正式人格优先取会话元数据。取第一个事件是既有口径，不在这里改。
+fn batch_agent_id_for_events(events: &[ChatPendingEvent]) -> Option<String> {
+    events
+        .first()
+        .map(|event| event.session_info.agent_id.clone())
+}
+
 impl DispatchRound {
     fn new(state: &AppState, conversation_id: &str, events: Vec<ChatPendingEvent>) -> Self {
+        let batch_agent_id = batch_agent_id_for_events(&events);
         Self {
             state: state.clone(),
             conversation_id: conversation_id.to_string(),
@@ -151,10 +164,19 @@ impl DispatchRound {
             activations: Vec::new(),
             guided_event_ids: Vec::new(),
             activated_remote_im_sources: Vec::new(),
-            batch_agent_id: None,
+            batch_agent_id,
             batch_outcome: Ok(false),
             core: None,
         }
+    }
+
+    /// 换一批事件：续调度检查（状态 7）把下一批引导或队列事件交给状态 1 时用。
+    ///
+    /// 事件与「本批执行者标识」必须一起换。这个标识在收尾时决定「会话停了要不要以谁的名义
+    /// 发起兜底汇报」，只跟着第一批事件定一次的话，续调度之后它指的就是上一批的执行者。
+    pub(crate) fn replace_events(&mut self, events: Vec<ChatPendingEvent>) {
+        self.batch_agent_id = batch_agent_id_for_events(&events);
+        self.events = events;
     }
 
     /// 核心执行器路径用的上下文：没有队列事件，只有执行器。

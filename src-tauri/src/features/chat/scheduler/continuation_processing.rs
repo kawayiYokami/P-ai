@@ -261,10 +261,6 @@ async fn process_claimed_conversation_batch(
     events: Vec<ChatPendingEvent>,
 ) -> Result<(), String> {
     let mut round = DispatchRound::new(state, conversation_id, events);
-    round.batch_agent_id = round
-        .events
-        .first()
-        .map(|event| event.session_info.agent_id.clone());
     run_dispatch_fsm(&mut round, None).await?;
     round.batch_outcome.map(|_| ())
 }
@@ -312,7 +308,7 @@ fn dispatch_hook_chat_check_continuation<'a>(
         // 让其它会话也能被认领——本会话在占位里，这次唤醒不会重复取走它。
         let guided_events = claim_guided_queue_events_for_conversation(state, conversation_id)?;
         if !guided_events.is_empty() {
-            round.events = guided_events;
+            round.replace_events(guided_events);
             round.batch_outcome = Ok(false);
             trigger_chat_queue_processing(state);
             return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
@@ -320,7 +316,7 @@ fn dispatch_hook_chat_check_continuation<'a>(
         // 普通队列：再认领一个事件，同样回状态 1。
         if conversation_has_pending_queue_events(state, conversation_id).unwrap_or(false) {
             if let Some(next_events) = claim_next_event_for_conversation(state, conversation_id)? {
-                round.events = next_events;
+                round.replace_events(next_events);
                 round.batch_outcome = Ok(false);
                 trigger_chat_queue_processing(state);
                 return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
@@ -330,7 +326,7 @@ fn dispatch_hook_chat_check_continuation<'a>(
             && maybe_enqueue_goal_continue_after_idle(state, conversation_id).unwrap_or(false)
         {
             if let Some(next_events) = claim_next_event_for_conversation(state, conversation_id)? {
-                round.events = next_events;
+                round.replace_events(next_events);
                 round.batch_outcome = Ok(false);
                 trigger_chat_queue_processing(state);
                 return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
