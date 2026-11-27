@@ -229,7 +229,30 @@ pub(crate) fn resolve_send_conversation_model_id(
                 .iter()
                 .any(|api| api.id == *id && is_usable_text_llm_api(api))
         })
-        .ok_or_else(|| dispatch_model_unavailable_message(app_config, raw))?;
+        .ok_or_else(|| {
+            // 这条失败路径原本一声不响，用户只在前端看到一句文案，日志里查不到任何痕迹。
+            // 三种成因（会话存的是旧 id / 供应商被删 / 后端拿到的配置不是磁盘那份）
+            // 在用户眼里长得一模一样，所以这里把判定依据一次写全。
+            let provider_known = raw
+                .split_once("::")
+                .map(|(provider_id, _)| {
+                    app_config
+                        .api_providers
+                        .iter()
+                        .any(|provider| provider.id == provider_id)
+                })
+                .unwrap_or(false);
+            runtime_log_warn(format!(
+                "[聊天] 跳过 任务=解析会话模型 存量={raw} 配置模型数={} 配置内存在={} 供应商存在={provider_known} 解析成功={}",
+                app_config.api_configs.len(),
+                app_config
+                    .api_configs
+                    .iter()
+                    .any(|api| api.id == raw),
+                resolve_concrete_chat_model(app_config, Some(raw)).is_some()
+            ));
+            dispatch_model_unavailable_message(app_config, raw)
+        })?;
     Ok(Some(resolved))
 }
 
