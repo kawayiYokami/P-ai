@@ -1446,8 +1446,8 @@ pub(crate) fn dispatch_hook_core_run_tools<'a>(
                     exec.persist_user_message_on_next_prepare = false;
                     exec.tool_loop = None;
                 }
-                let previous_instance = round.fsm_instance_id.clone();
-                let next_instance = round.reopen_fsm_instance();
+                let previous_instance = round.reopen_fsm_instance();
+                let next_instance = round.fsm_instance_id.clone();
                 log_dispatch_reopen(
                     &round.conversation_id,
                     previous_instance.as_str(),
