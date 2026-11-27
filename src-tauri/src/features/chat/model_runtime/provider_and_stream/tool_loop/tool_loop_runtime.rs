@@ -84,7 +84,7 @@ impl ToolLoopRuntime {
         agent: &AgentProfile,
         api_config: &ResolvedApiConfig,
         model_name: &str,
-        prepared: PreparedPrompt,
+        mut prepared: PreparedPrompt,
         tool_assembly: RuntimeToolAssembly,
         adapter_kind: genai::adapter::AdapterKind,
         selected_api: &ApiConfig,
@@ -107,6 +107,21 @@ impl ToolLoopRuntime {
             _ => Vec::new(),
         };
         let api_config = resolve_request_api_config(api_config).await?;
+        // 降级能力：按 provider 能力把本轮不可用的图片/音频换成文本占位；
+        // 再按运行内缓存决定是否把 system 前导并入 user（只有 responses 族会命中）。
+        // 两条都幂等，放在运行时构造处只做一次，等价于旧实现每次尝试重算。
+        let _ = replace_disabled_multimodal_with_text(
+            &mut prepared,
+            selected_api.enable_image,
+            selected_api.enable_audio,
+        );
+        if selected_api.request_format.is_openai_responses_family() {
+            apply_cached_system_message_user_fallback_to_prepared(
+                &mut prepared,
+                &api_config.base_url,
+                tool_abort_state,
+            );
+        }
         let request_api_key = consume_api_key_for_request(&api_config);
         let service_target = build_provider_genai_service_target(
             &api_config,
