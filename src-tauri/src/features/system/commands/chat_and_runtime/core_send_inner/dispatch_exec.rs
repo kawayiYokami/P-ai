@@ -1188,16 +1188,126 @@ pub(crate) fn dispatch_hook_core_compact_context<'a>(
 ///
 /// 与状态 3/4 不同，这条钩子的错误走 `Fail`：请求失败必须原样回到调用方的
 /// 候选模型循环去重试或切换，中间夹一层续调度收尾会把候选切换吃掉。
+/// 用执行器里的准备上下文给本轮装一份工具循环运行时。
+///
+/// 构造归状态 5：候选模型与它的解析配置都在这里决定，所以候选切换后重新进状态 5
+/// 时会按新的候选重建一份。入参全部从执行器克隆出来，避免与 `round` 的可变借用打架。
+async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), String> {
+    let (
+        state,
+        app_config,
+        agent,
+        prepared,
+        on_delta,
+        chat_session_key,
+        conversation_id,
+        auto_compaction_context,
+        round_send_target,
+        tool_round_limit,
+        selected_api,
+        resolved_api,
+        model_name,
+    ) = {
+        let exec = round
+            .core
+            .as_ref()
+            .ok_or_else(|| "调度状态 5 缺少执行器上下文".to_string())?;
+        let bundle = exec
+            .prepared_context
+            .as_ref()
+            .ok_or_else(|| "调度状态 5 缺少准备上下文".to_string())?;
+        let candidate_api_id = exec
+            .candidate_api_ids
+            .get(exec.candidate_index)
+            .cloned()
+            .ok_or_else(|| "调度状态 5 候选模型下标越界".to_string())?;
+        let selected_api = if candidate_api_id == exec.selected_api.id {
+            exec.selected_api.clone()
+        } else {
+            resolve_selected_api_config(&exec.app_config, Some(candidate_api_id.as_str()))
+                .ok_or_else(|| format!("{candidate_api_id}: 候选模型不存在"))?
+        };
+        let mut resolved_api =
+            resolve_api_config(&exec.app_config, Some(selected_api.id.as_str()))?;
+        let conversation_id = bundle.2.clone();
+        sync_codex_conversation_request_key(&mut resolved_api, &conversation_id);
+        let model_name = if selected_api.model.trim().is_empty() {
+            resolved_api.model.clone()
+        } else {
+            selected_api.model.trim().to_string()
+        };
+        (
+            exec.state.clone(),
+            exec.app_config.clone(),
+            bundle.4.clone(),
+            bundle.1.clone(),
+            exec.on_delta.clone(),
+            exec.chat_session_key.clone(),
+            conversation_id,
+            bundle.8.clone(),
+            bundle.11.clone(),
+            exec.tool_round_limit,
+            selected_api,
+            resolved_api,
+            model_name,
+        )
+    };
+    let assembly = assemble_round_tool_loop_inputs(
+        &app_config,
+        &selected_api,
+        &resolved_api,
+        &agent,
+        &model_name,
+        Some(&state),
+        &chat_session_key,
+    )
+    .await;
+    let max_attempts = effective_retry_count(selected_api.failure_retry_count);
+    attach_genai_tool_loop_runtime(
+        round,
+        &app_config,
+        &agent,
+        &resolved_api,
+        &model_name,
+        prepared,
+        assembly.tool_assembly,
+        assembly.adapter_kind,
+        &selected_api,
+        &resolved_api,
+        auto_compaction_context.as_ref(),
+        round_send_target.as_ref(),
+        &on_delta,
+        tool_round_limit,
+        Some(&state),
+        &chat_session_key,
+        Some(&conversation_id),
+        max_attempts,
+    )
+    .await
+}
+
 pub(crate) fn dispatch_hook_core_start_stream<'a>(
     round: &'a mut DispatchRound,
 ) -> DispatchHookFuture<'a> {
     Box::pin(async move {
-        let Some(exec) = round.core.as_mut() else {
+        if round.core.is_none() {
             // 没有执行器的批次入口不会跑到 5/6，这条钩子让位。
             return Ok(HookOutcome::Continue);
+        }
+        // 运行时由本钩子负责构造：候选切换后重新进状态 5，这里会按新候选再建一份。
+        let runtime_absent = round
+            .core
+            .as_ref()
+            .and_then(|exec| exec.tool_loop.as_ref())
+            .is_none();
+        if runtime_absent {
+            attach_core_tool_loop_runtime(round).await?;
+        }
+        let Some(exec) = round.core.as_mut() else {
+            return Ok(HookOutcome::Continue);
         };
-        // 进到状态 5 说明工具循环已经在跑，运行时必须在。缺了是接线错，
-        // 不是「没有工作可做」——让位会让框架报「状态没有给出下一站」，绕远路还查不出原因。
+        // 走到这里运行时必须在。缺了是接线错，不是「没有工作可做」——
+        // 让位会让框架报「状态没有给出下一站」，绕远路还查不出原因。
         let Some(runtime) = exec.tool_loop.as_mut() else {
             return Ok(HookOutcome::Fail(
                 "调度状态 5 缺少工具循环运行时：接线错误".to_string(),

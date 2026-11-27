@@ -311,6 +311,8 @@ pub(crate) struct DispatchExec {
     pub(crate) fallback_errors: Vec<String>,
     /// 数据层致命错误：命中后既不重试也不切候选，直接去收口。
     pub(crate) fatal_error: Option<String>,
+    /// 本轮工具轮次上限：状态 5 自建工具循环运行时时要用。
+    pub(crate) tool_round_limit: usize,
 }
 
 impl DispatchExec {
@@ -1885,6 +1887,7 @@ async fn drive_chat_dispatch(
         candidate_index: 0,
         fallback_errors: Vec::new(),
         fatal_error: None,
+        tool_round_limit,
     };
     // 外层轮次复用与自起实例走同一段：轮次从哪来不影响状态怎么推进。
     let mut owned_round;

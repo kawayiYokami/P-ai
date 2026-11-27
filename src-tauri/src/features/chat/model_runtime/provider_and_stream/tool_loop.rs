@@ -675,27 +675,27 @@ async fn run_genai_tool_loop(
     // 本轮调度：状态 5/6 在这个实例上跑完，工具循环的运行时也挂在它里面。
     round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
-    attach_genai_tool_loop_runtime(
-        round,
-        app_config,
-        agent,
-        api_config,
-        model_name,
-        prepared,
-        tool_assembly,
+    // 运行时由状态 5 的钩子按当前候选构造，这里不再预先装入。
+    // 入参保留原样只为兼容既有调用点；构造权已经不在本函数。
+    let _ = (
+        &app_config,
+        &agent,
+        &api_config,
+        &model_name,
+        &prepared,
+        &tool_assembly,
         adapter_kind,
-        selected_api,
-        resolved_api,
-        auto_compaction_context,
-        round_send_target,
-        on_delta,
+        &selected_api,
+        &resolved_api,
+        auto_compaction_context.as_ref(),
+        round_send_target.as_ref(),
+        &on_delta,
         _max_tool_iterations,
-        tool_abort_state,
-        chat_session_key,
-        usage_conversation_id,
+        &tool_abort_state,
+        &chat_session_key,
+        &usage_conversation_id,
         request_max_attempts,
-    )
-    .await?;
+    );
     // 状态 5/6 归这里驱动：core 跑完 3/4 停在「发起流式」把控制权交过来，
     // 我们从状态 5 一路跑到收口。压缩重开不是状态边，跑完由外层换新实例从状态 3 起。
     let fsm_result = run_dispatch_fsm_from(round, DispatchState::StartStream, None).await;
