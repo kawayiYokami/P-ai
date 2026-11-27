@@ -16,7 +16,7 @@ async fn call_model_openai_with_tools(
     request_max_attempts: u32,
     round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
-    let adapter_kind = resolve_provider_genai_adapter_kind(api_config, model_name, genai::adapter::AdapterKind::OpenAI);
+    let adapter_kind = resolve_round_adapter_kind(api_config, selected_api, model_name);
     run_genai_tool_loop(
         app_config,
         agent,
@@ -75,7 +75,7 @@ async fn call_model_openai_responses_with_tools(
     request_max_attempts: u32,
     round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
-    let adapter_kind = resolve_provider_genai_adapter_kind(api_config, model_name, genai::adapter::AdapterKind::OpenAIResp);
+    let adapter_kind = resolve_round_adapter_kind(api_config, selected_api, model_name);
     run_genai_tool_loop(
         app_config,
         agent,
@@ -117,11 +117,7 @@ async fn call_model_deepseek_kimi_with_tools(
     request_max_attempts: u32,
     round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
-    let adapter_kind = resolve_provider_genai_adapter_kind(
-        api_config,
-        model_name,
-        openai_style_adapter_kind_for_deepseek_kimi(api_config, model_name),
-    );
+    let adapter_kind = resolve_round_adapter_kind(api_config, selected_api, model_name);
     run_genai_tool_loop(
         app_config,
         agent,

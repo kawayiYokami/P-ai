@@ -211,6 +211,38 @@ async fn retry_openai_responses_with_system_message_user_fallback(
     }
 }
 
+// ==================== 工具循环适配器解析 ====================
+
+/// 按本轮请求格式解析 genai 适配器族。
+///
+/// 这是「流式工具循环」的唯一判定来源：调用点与状态 5 都用它，不再各自判定。
+/// 非流式分支不在此列——它覆盖 `is_genai_chat()` 全族，口径与这里不同。
+fn resolve_round_adapter_kind(
+    api_config: &ResolvedApiConfig,
+    selected_api: &ApiConfig,
+    model_name: &str,
+) -> genai::adapter::AdapterKind {
+    use genai::adapter::AdapterKind;
+    if matches!(
+        selected_api.request_format,
+        RequestFormat::DeepSeek | RequestFormat::DeepSeekKimi
+    ) {
+        resolve_provider_genai_adapter_kind(
+            api_config,
+            model_name,
+            openai_style_adapter_kind_for_deepseek_kimi(api_config, model_name),
+        )
+    } else if selected_api.request_format.is_openai_responses_family() {
+        resolve_provider_genai_adapter_kind(api_config, model_name, AdapterKind::OpenAIResp)
+    } else if selected_api.request_format.is_gemini() {
+        resolve_provider_genai_adapter_kind(api_config, model_name, AdapterKind::Gemini)
+    } else if selected_api.request_format.is_anthropic() {
+        resolve_provider_genai_adapter_kind(api_config, model_name, AdapterKind::Anthropic)
+    } else {
+        resolve_provider_genai_adapter_kind(api_config, model_name, AdapterKind::OpenAI)
+    }
+}
+
 async fn dispatch_openai_style_call(
     app_config: &AppConfig,
     agent: &AgentProfile,

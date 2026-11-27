@@ -16,7 +16,7 @@ async fn call_model_gemini_with_tools(
     request_max_attempts: u32,
     round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
-    let adapter_kind = resolve_provider_genai_adapter_kind(api_config, model_name, genai::adapter::AdapterKind::Gemini);
+    let adapter_kind = resolve_round_adapter_kind(api_config, selected_api, model_name);
     run_genai_tool_loop(
         app_config,
         agent,
