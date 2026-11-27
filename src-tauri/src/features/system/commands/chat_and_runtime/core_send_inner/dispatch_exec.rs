@@ -1206,6 +1206,54 @@ fn take_tool_loop_reply(exec: &mut DispatchExec) -> Result<(), String> {
     Ok(())
 }
 
+/// 本轮收口内容的形状不合格时给出原因文案，合格返回 `None`。
+///
+/// 空回复与「只吐思维链、没有正文」都算不合格：这类回复落盘后用户看到的是
+/// 一条空白助手消息，宁可当这一轮请求失败去切下一个候选，也不许按成功收口。
+fn unusable_reply_reason(reply: &ModelReply) -> Option<String> {
+    match model_reply_content_state(reply) {
+        ModelReplyContentState::Visible => None,
+        ModelReplyContentState::ReasoningOnly => {
+            Some("模型只返回了思维链但没有最终回答".to_string())
+        }
+        ModelReplyContentState::Empty => Some("模型返回空内容".to_string()),
+    }
+}
+
+/// 取出运行时收口结果，形状不合格时不落结果，只把原因交回调用方。
+fn take_tool_loop_reply_checked(exec: &mut DispatchExec) -> Result<Option<String>, String> {
+    let unusable = exec
+        .tool_loop
+        .as_ref()
+        .and_then(|runtime| runtime.finished.as_ref())
+        .and_then(unusable_reply_reason);
+    if unusable.is_some() {
+        // 运行时留着让调用方连候选一起复位（与请求失败同一套处置）。
+        return Ok(unusable);
+    }
+    take_tool_loop_reply(exec)?;
+    Ok(None)
+}
+
+/// 一次候选请求失败后的统一处置：记原因、丢运行时、切下一个候选；
+/// 候选用完就记成致命错误。返回下一站。
+fn advance_candidate_after_core_failure(exec: &mut DispatchExec, err: String) -> DispatchState {
+    let candidate_id = exec
+        .candidate_api_ids
+        .get(exec.candidate_index)
+        .cloned()
+        .unwrap_or_else(|| exec.selected_api.id.clone());
+    exec.fallback_errors.push(format!("{candidate_id}: {err}"));
+    exec.tool_loop = None;
+    exec.candidate_index += 1;
+    if exec.candidate_index < exec.candidate_api_ids.len() {
+        DispatchState::StartStream
+    } else {
+        exec.fatal_error = Some(err);
+        DispatchState::CheckContinuation
+    }
+}
+
 /// 用执行器里的准备上下文给本轮装一份工具循环运行时。
 ///
 /// 构造归状态 5：候选模型与它的解析配置都在这里决定，所以候选切换后重新进状态 5
@@ -1408,13 +1456,28 @@ pub(crate) fn dispatch_hook_core_start_stream<'a>(
             // 上下文耗尽、本轮没有正文：回同一状态再请求一轮（等价原 continue）。
             Ok(ToolLoopRequestStep::Retry) => Ok(HookOutcome::Next(DispatchState::StartStream)),
             Ok(ToolLoopRequestStep::NeedTools) => Ok(HookOutcome::Next(DispatchState::RunTools)),
-            // 没有工具调用：本轮请求收口，结果写进执行器，去续调度。
+            // 没有工具调用：本轮请求收口。空回复 / 只有思维链不算成功收口，
+            // 与请求失败同一套处置（切下一个候选，没候选就记致命）。
             Ok(ToolLoopRequestStep::Finished) => {
                 let Some(exec) = round.core.as_mut() else {
                     return Ok(HookOutcome::Continue);
                 };
-                take_tool_loop_reply(&mut *exec)?;
-                Ok(HookOutcome::Next(DispatchState::CheckContinuation))
+                match take_tool_loop_reply_checked(&mut *exec)? {
+                    None => Ok(HookOutcome::Next(DispatchState::CheckContinuation)),
+                    Some(reason) => {
+                        runtime_log_warn(format!(
+                            "[聊天] 本轮内容形状不合格，按候选失败处理 原因={reason} 候选={}",
+                            exec.candidate_api_ids
+                                .get(exec.candidate_index)
+                                .cloned()
+                                .unwrap_or_else(|| exec.selected_api.id.clone())
+                        ));
+                        Ok(HookOutcome::Next(advance_candidate_after_core_failure(
+                            &mut *exec,
+                            reason,
+                        )))
+                    }
+                }
             }
             // 续调前命中压缩：压缩已把历史换成摘要并写库，而执行器里那份 prepared
             // 还是压缩前的副本。这一轮不能再用旧上下文发请求，与状态 6 走同一套
@@ -1428,21 +1491,10 @@ pub(crate) fn dispatch_hook_core_start_stream<'a>(
                 let Some(exec) = round.core.as_mut() else {
                     return Ok(HookOutcome::Continue);
                 };
-                let candidate_id = exec
-                    .candidate_api_ids
-                    .get(exec.candidate_index)
-                    .cloned()
-                    .unwrap_or_else(|| exec.selected_api.id.clone());
-                exec.fallback_errors
-                    .push(format!("{candidate_id}: {err}"));
-                exec.tool_loop = None;
-                exec.candidate_index += 1;
-                if exec.candidate_index < exec.candidate_api_ids.len() {
-                    Ok(HookOutcome::Next(DispatchState::StartStream))
-                } else {
-                    exec.fatal_error = Some(err);
-                    Ok(HookOutcome::Next(DispatchState::CheckContinuation))
-                }
+                Ok(HookOutcome::Next(advance_candidate_after_core_failure(
+                    &mut *exec,
+                    err,
+                )))
             }
         }
     })
@@ -1467,13 +1519,27 @@ pub(crate) fn dispatch_hook_core_run_tools<'a>(
         };
         match step {
             Ok(ToolLoopToolStep::Continue) => Ok(HookOutcome::Next(DispatchState::StartStream)),
-            // 工具跑完：本轮收口，结果写进执行器，去续调度。
+            // 工具跑完：本轮收口。内容形状不合格时与状态 5 同样按候选失败处置。
             Ok(ToolLoopToolStep::Finished) => {
                 let Some(exec) = round.core.as_mut() else {
                     return Ok(HookOutcome::Continue);
                 };
-                take_tool_loop_reply(&mut *exec)?;
-                Ok(HookOutcome::Next(DispatchState::CheckContinuation))
+                match take_tool_loop_reply_checked(&mut *exec)? {
+                    None => Ok(HookOutcome::Next(DispatchState::CheckContinuation)),
+                    Some(reason) => {
+                        runtime_log_warn(format!(
+                            "[聊天] 工具往返后内容形状不合格，按候选失败处理 原因={reason} 候选={}",
+                            exec.candidate_api_ids
+                                .get(exec.candidate_index)
+                                .cloned()
+                                .unwrap_or_else(|| exec.selected_api.id.clone())
+                        ));
+                        Ok(HookOutcome::Next(advance_candidate_after_core_failure(
+                            &mut *exec,
+                            reason,
+                        )))
+                    }
+                }
             }
             // 工具中途压缩：本次调度闭口，用新实例回状态 3 重开。
             Ok(ToolLoopToolStep::RestartAfterCompaction) => {

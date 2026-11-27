@@ -595,9 +595,12 @@ enum ModelReplyContentState {
 fn model_reply_content_state(reply: &ModelReply) -> ModelReplyContentState {
     if !reply.assistant_text.trim().is_empty()
         || !reply.final_response_text.trim().is_empty()
-        || reply.assistant_provider_meta.is_some()
         || !reply.tool_history_events.is_empty()
         || reply.suppress_assistant_message
+        || reply
+            .assistant_provider_meta
+            .as_ref()
+            .is_some_and(provider_meta_marks_message_body)
     {
         return ModelReplyContentState::Visible;
     }
@@ -605,6 +608,25 @@ fn model_reply_content_state(reply: &ModelReply) -> ModelReplyContentState {
         return ModelReplyContentState::ReasoningOnly;
     }
     ModelReplyContentState::Empty
+}
+
+/// 这份 provider_meta 是否带有「这条消息本身有意义」的语义。
+///
+/// 不能只看 `is_some()`：上下文用量拆分（`contextBreakdown`）这类纯计数补丁会被
+/// 合并进同一份 meta，于是空回复也带着 meta —— 那样空回复永远判成可见，
+/// 「空回 / 只吐思维链不算成功」这条判定就整体失效。只认真正表示消息语义的键：
+/// 消息种类、消息元信息，以及主动闭环（引导插入前的空正文收口）。
+fn provider_meta_marks_message_body(meta: &Value) -> bool {
+    let has_text = |key: &str| {
+        meta.get(key)
+            .and_then(Value::as_str)
+            .is_some_and(|value| !value.trim().is_empty())
+    };
+    has_text("messageKind")
+        || has_text("dispatchCloseReason")
+        || meta
+            .get("message_meta")
+            .is_some_and(|value| !value.is_null())
 }
 
 // ========== 请求层重试（重试下沉） ==========

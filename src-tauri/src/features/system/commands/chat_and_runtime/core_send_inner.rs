@@ -3846,6 +3846,33 @@ mod core_send_inner_tests {
         );
     }
 
+    /// 回归守卫：纯计数补丁（上下文用量拆分）也算 provider_meta，
+    /// 不能因此把空回复判成可见——这正是「空回复当成功收口」的根因。
+    #[test]
+    fn model_reply_content_state_should_ignore_accounting_only_provider_meta() {
+        let mut reply = test_model_reply("", "", "");
+        reply.assistant_provider_meta = Some(serde_json::json!({
+            "contextBreakdown": {
+                "systemTokens": 1,
+                "toolsTokens": 1,
+                "messageTokens": 0,
+            }
+        }));
+        assert_eq!(
+            model_reply_content_state(&reply),
+            ModelReplyContentState::Empty
+        );
+
+        let mut reasoning_only = test_model_reply("", "", "只有思维链");
+        reasoning_only.assistant_provider_meta = Some(serde_json::json!({
+            "contextBreakdown": {"systemTokens": 1}
+        }));
+        assert_eq!(
+            model_reply_content_state(&reasoning_only),
+            ModelReplyContentState::ReasoningOnly
+        );
+    }
+
     #[test]
     fn should_create_assistant_provider_meta_should_preserve_deepseek_meta_container() {
         assert!(should_create_assistant_provider_meta(
