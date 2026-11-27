@@ -75,6 +75,43 @@
             .collect()
     }
 
+    /// 某个实例的「执行钩子」状态序列：按日志出现顺序取状态名，连续重复去重。
+    ///
+    /// 用途是把「状态机真的从准备上下文一路推到续调度检查」锁成断言。只数实例 id
+    /// 与「某钩子跑过没有」，看不出状态回退、也看不出中途换了实例重跑；
+    /// 而这个重构最容易被改回去的正是这两点。
+    fn fsm_state_sequence_for(instance_id: &str) -> Vec<String> {
+        let instance = format!("instance={instance_id} ");
+        let mut sequence: Vec<String> = Vec::new();
+        for message in runtime_log_messages_snapshot() {
+            if !message.contains("[调度状态机] 执行钩子") || !message.contains(&instance) {
+                continue;
+            }
+            let Some(rest) = message.split("状态=").nth(1) else {
+                continue;
+            };
+            let state = rest.split_whitespace().next().unwrap_or("").to_string();
+            if state.is_empty() {
+                continue;
+            }
+            if sequence.last() != Some(&state) {
+                sequence.push(state);
+            }
+        }
+        sequence
+    }
+
+    /// 某个实例的「交还控制权」日志（收口证据：下一站由状态机给出）。
+    fn fsm_handoff_logs_for(instance_id: &str) -> Vec<String> {
+        let instance = format!("instance={instance_id} ");
+        runtime_log_messages_snapshot()
+            .into_iter()
+            .filter(|message| {
+                message.contains("[调度状态机] 实例交还控制权") && message.contains(&instance)
+            })
+            .collect()
+    }
+
     /// 正常一轮（无压缩、无引导截断）：状态机实例 id 全程只有一个值。
     ///
     /// 这条覆盖 chat 入口的轮次穿透：状态 1/2 在 scheduler 侧、3/4 在核心执行器里跑，
@@ -146,19 +183,52 @@
             1,
             "正常一轮只允许一个状态机实例，实际={ids:?} 结果={outcome:?}"
         );
-        // 一次调度会分阶段进入状态机：批次入口跑 1/2、核心执行器跑 3/4，
-        // 每个阶段从自己的首状态起各留一条「实例启动」，这是设计，不是重复。
-        // 重复只可能来自续跑：状态 5/6 再进状态机时首状态就是「发起流式」。
+        // 单行道守卫（C2d）：一次调度只许一个实例，且只许「分阶段接力」这两次启动。
+        // 真实形状（见日志实例：同一 id 两条启动）：批次入口从修饰激活词起跑 1/2，
+        // 核心执行器接过同一个实例从准备上下文续跑到收口。
+        // 旧候选循环回来时会命中本文末的「首状态=发起流式」或出现第二个 id，两条都会红。
         let start_logs = fsm_instance_start_logs_for(conversation_id);
+        assert_eq!(
+            start_logs.len(),
+            2,
+            "一次调度只允许两次分阶段启动，实际={start_logs:?}"
+        );
+        let only_instance = format!("instance={} ", ids[0]);
         assert!(
-            !start_logs.is_empty(),
-            "本轮必须真的由状态机驱动，实际没有任何「实例启动」日志"
+            start_logs.iter().all(|log| log.contains(&only_instance)),
+            "两次启动必须是同一个实例 id，实际={start_logs:?}"
+        );
+        assert!(
+            start_logs[0].contains("首状态=修饰激活词"),
+            "第一次启动必须是批次入口从修饰激活词起跑，实际={start_logs:?}"
+        );
+        assert!(
+            start_logs[1].contains("首状态=准备上下文"),
+            "第二次启动必须是核心执行器从准备上下文接力，实际={start_logs:?}"
         );
         assert!(
             !start_logs
                 .iter()
                 .any(|log| log.contains("首状态=发起流式")),
             "续跑同一个实例时不许再打「实例启动」，实际={start_logs:?}"
+        );
+        // 状态推进守卫：纯文本一轮的状态序列钉死成这五步，不接受回退与额外往返。
+        // 注意「续调度检查」是边界状态、没有执行钩子，它的收口证据在下一步的交还控制权日志里。
+        let sequence = fsm_state_sequence_for(&ids[0]);
+        assert_eq!(
+            sequence,
+            vec!["修饰激活词", "写入", "准备上下文", "压缩", "发起流式"],
+            "状态必须按 修饰激活词→写入→准备上下文→压缩→发起流式 推进，实际={sequence:?}"
+        );
+        let handoffs = fsm_handoff_logs_for(&ids[0]);
+        assert_eq!(
+            handoffs.len(),
+            2,
+            "两段接力各交还一次控制权，实际={handoffs:?}"
+        );
+        assert!(
+            handoffs.iter().all(|log| log.contains("下一站=续调度检查")),
+            "两段收口都必须由状态机交还到续调度检查，实际={handoffs:?}"
         );
         assert!(
             fsm_reopen_logs_for(conversation_id).is_empty(),
@@ -538,19 +608,44 @@
             1,
             "一轮多轮工具调用全程只允许一个状态机实例，实际={ids:?}"
         );
-        // 这条是第 2 条 P3 的守卫：工具循环在状态 5/6 续跑同一个实例时不许再打「实例启动」。
-        // 一次调度分阶段进入状态机（批次入口跑 1/2、核心执行器跑 3/4）各留一条启动日志，
-        // 那是设计；续跑的首状态是「发起流式」，出现它才是又打了一遍。
+        // 单行道守卫（C2d）：多轮工具调用全程只许一个实例，且只许分阶段接力这两次启动。
+        // 旧候选循环回来时会命中「首状态=发起流式」或出现第二个 id，两条都会红。
         let start_logs = fsm_instance_start_logs_for(conversation_id);
+        assert_eq!(
+            start_logs.len(),
+            2,
+            "工具往返只允许两次分阶段启动，实际={start_logs:?}"
+        );
+        let only_instance = format!("instance={} ", ids[0]);
         assert!(
-            !start_logs.is_empty(),
-            "本轮必须真的由状态机驱动，实际没有任何「实例启动」日志"
+            start_logs.iter().all(|log| log.contains(&only_instance)),
+            "两次启动必须是同一个实例 id，实际={start_logs:?}"
+        );
+        assert!(
+            start_logs[0].contains("首状态=修饰激活词")
+                && start_logs[1].contains("首状态=准备上下文"),
+            "两次启动必须分别是批次入口与核心执行器接力，实际={start_logs:?}"
         );
         assert!(
             !start_logs
                 .iter()
                 .any(|log| log.contains("首状态=发起流式")),
             "续跑同一个实例时不许再打「实例启动」，实际={start_logs:?}"
+        );
+        // 状态推进守卫：工具往返的状态序列钉死成 5→6→5 的形状，不接受回退或额外重开。
+        let sequence = fsm_state_sequence_for(&ids[0]);
+        assert_eq!(
+            sequence,
+            vec![
+                "修饰激活词",
+                "写入",
+                "准备上下文",
+                "压缩",
+                "发起流式",
+                "工具执行",
+                "发起流式"
+            ],
+            "状态必须按 修饰激活词→写入→准备上下文→压缩→发起流式→工具执行→发起流式 推进，实际={sequence:?}"
         );
         // 这条是「由状态机驱动」的前提取证：没有它，两轮请求也可能来自旧路径。
         assert!(
