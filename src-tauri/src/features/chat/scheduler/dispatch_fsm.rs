@@ -241,9 +241,14 @@ fn new_fsm_instance_id() -> String {
 ///
 /// 压缩不是状态边，是「结束本次调度 + 外层重开一次新调度」。这条日志就是重开的标识：
 /// 它必须出现在新实例启动之前，读者才分得清「正常重开」与「一轮里凭空冒出第二个实例」。
-pub(crate) fn log_dispatch_reopen(conversation_id: &str, previous_instance: &str, next_instance: &str) {
+pub(crate) fn log_dispatch_reopen(
+    conversation_id: &str,
+    previous_instance: &str,
+    next_instance: &str,
+    reason: &str,
+) {
     runtime_log_info(format!(
-        "[调度状态机] 重开调度 原因=工具中途压缩 会话={conversation_id} 上一实例={previous_instance} 新实例={next_instance}"
+        "[调度状态机] 重开调度 原因={reason} 会话={conversation_id} 上一实例={previous_instance} 新实例={next_instance}"
     ));
 }
 

@@ -1304,6 +1304,72 @@ async fn attach_core_tool_loop_runtime(round: &mut DispatchRound) -> Result<(), 
     .await
 }
 
+/// 压缩命中后重开一次新调度：状态 5（续调前）与状态 6（工具中途）共用同一套复位。
+///
+/// 压缩已经把历史换成摘要并写进库，而手上这份 `prepared_context` 还是压缩前的副本。
+/// 所以必须：把保留消息交回新一轮、换一个新的助理消息 id、清掉预加载快照与写用户消息
+/// 开关、丢掉已装入的运行时，再换实例回 `PrepareContext` 重建上下文。
+/// 少任一条就会「拿旧快照再准备一次上下文」——这种错只在长会话里暴露，单测抓不住。
+fn restart_dispatch_after_compaction(
+    round: &mut DispatchRound,
+    reason: &str,
+) -> Result<HookOutcome, String> {
+    // 压缩命中的保留消息挂在共享的自动压缩上下文上，由压缩一侧写入。
+    // 重开的新一轮要靠它恢复被压缩掉的历史，所以先取出来。
+    let (state, conversation_id, agent_id, chat_key, preserved) = {
+        let Some(exec) = round.core.as_ref() else {
+            return Ok(HookOutcome::Continue);
+        };
+        let Some(bundle) = exec.prepared_context.as_ref() else {
+            return Ok(HookOutcome::Continue);
+        };
+        let preserved = bundle.8.as_ref().and_then(|context| {
+            context
+                .compaction_preserved_messages
+                .lock()
+                .ok()
+                .and_then(|guard| guard.clone())
+        });
+        (
+            exec.state.clone(),
+            bundle.2.clone(),
+            bundle.4.id.clone(),
+            exec.chat_session_key.clone(),
+            preserved,
+        )
+    };
+    {
+        let Some(exec) = round.core.as_mut() else {
+            return Ok(HookOutcome::Continue);
+        };
+        exec.runtime_context.compaction_preserved_messages = preserved.clone();
+        exec.runtime_context.compaction_preserved_messages_ready = preserved.is_some();
+        // 换一个新的助理消息 id 再重开，压缩前那条已经写不下去了。
+        // 重开原因是固定的内部取值：它决定新一轮的 `round_after_context_compaction`
+        // 为真，从而不再对自己刚做完的压缩再压一次。
+        exec.dispatch_assistant_message_id = restart_dispatch_round_after_context_compaction(
+            &state,
+            &mut exec.runtime_context,
+            &conversation_id,
+            &agent_id,
+            "after_tool_continue_compaction",
+            &chat_key,
+        )?;
+        exec.preloaded_prepare_snapshot = None;
+        exec.persist_user_message_on_next_prepare = false;
+        exec.tool_loop = None;
+    }
+    let previous_instance = round.reopen_fsm_instance();
+    let next_instance = round.fsm_instance_id.clone();
+    log_dispatch_reopen(
+        &round.conversation_id,
+        previous_instance.as_str(),
+        next_instance.as_str(),
+        reason,
+    );
+    Ok(HookOutcome::Next(DispatchState::PrepareContext))
+}
+
 pub(crate) fn dispatch_hook_core_start_stream<'a>(
     round: &'a mut DispatchRound,
 ) -> DispatchHookFuture<'a> {
@@ -1335,21 +1401,33 @@ pub(crate) fn dispatch_hook_core_start_stream<'a>(
             };
             runtime.step_request().await
         };
-        let Some(exec) = round.core.as_mut() else {
+        if round.core.is_none() {
             return Ok(HookOutcome::Continue);
-        };
+        }
         match step {
             // 上下文耗尽、本轮没有正文：回同一状态再请求一轮（等价原 continue）。
             Ok(ToolLoopRequestStep::Retry) => Ok(HookOutcome::Next(DispatchState::StartStream)),
             Ok(ToolLoopRequestStep::NeedTools) => Ok(HookOutcome::Next(DispatchState::RunTools)),
             // 没有工具调用：本轮请求收口，结果写进执行器，去续调度。
             Ok(ToolLoopRequestStep::Finished) => {
+                let Some(exec) = round.core.as_mut() else {
+                    return Ok(HookOutcome::Continue);
+                };
                 take_tool_loop_reply(&mut *exec)?;
                 Ok(HookOutcome::Next(DispatchState::CheckContinuation))
+            }
+            // 续调前命中压缩：压缩已把历史换成摘要并写库，而执行器里那份 prepared
+            // 还是压缩前的副本。这一轮不能再用旧上下文发请求，与状态 6 走同一套
+            // 重开复位（换助理消息 id、清快照与运行时、换实例回准备上下文）。
+            Ok(ToolLoopRequestStep::RestartAfterCompaction) => {
+                restart_dispatch_after_compaction(round, "工具续调前压缩")
             }
             // 请求失败：还有候选就换下一个（回状态 5，钩子按新候选重建运行时）；
             // 没有候选就记成致命错误，交给续调度收口。
             Err(err) => {
+                let Some(exec) = round.core.as_mut() else {
+                    return Ok(HookOutcome::Continue);
+                };
                 let candidate_id = exec
                     .candidate_api_ids
                     .get(exec.candidate_index)
@@ -1398,62 +1476,8 @@ pub(crate) fn dispatch_hook_core_run_tools<'a>(
                 Ok(HookOutcome::Next(DispatchState::CheckContinuation))
             }
             // 工具中途压缩：本次调度闭口，用新实例回状态 3 重开。
-            // 重开前必须清掉三样，否则会拿压缩前的旧快照再准备一次上下文：
-            // 预加载快照、写用户消息的开关、已装入的运行时。
             Ok(ToolLoopToolStep::RestartAfterCompaction) => {
-                // 压缩命中的保留消息挂在共享的自动压缩上下文上，由工具轮写入。
-                // 重开的新一轮要靠它恢复被压缩掉的历史，所以先取出来。
-                let (state, conversation_id, agent_id, chat_key, preserved) = {
-                    let Some(exec) = round.core.as_ref() else {
-                        return Ok(HookOutcome::Continue);
-                    };
-                    let Some(bundle) = exec.prepared_context.as_ref() else {
-                        return Ok(HookOutcome::Continue);
-                    };
-                    let preserved = bundle.8.as_ref().and_then(|context| {
-                        context
-                            .compaction_preserved_messages
-                            .lock()
-                            .ok()
-                            .and_then(|guard| guard.clone())
-                    });
-                    (
-                        exec.state.clone(),
-                        bundle.2.clone(),
-                        bundle.4.id.clone(),
-                        exec.chat_session_key.clone(),
-                        preserved,
-                    )
-                };
-                {
-                    let Some(exec) = round.core.as_mut() else {
-                        return Ok(HookOutcome::Continue);
-                    };
-                    exec.runtime_context.compaction_preserved_messages = preserved.clone();
-                    exec.runtime_context.compaction_preserved_messages_ready =
-                        preserved.is_some();
-                    // 换一个新的助理消息 id 再重开，压缩前那条已经写不下去了。
-                    exec.dispatch_assistant_message_id =
-                        restart_dispatch_round_after_context_compaction(
-                            &state,
-                            &mut exec.runtime_context,
-                            &conversation_id,
-                            &agent_id,
-                            "after_tool_continue_compaction",
-                            &chat_key,
-                        )?;
-                    exec.preloaded_prepare_snapshot = None;
-                    exec.persist_user_message_on_next_prepare = false;
-                    exec.tool_loop = None;
-                }
-                let previous_instance = round.reopen_fsm_instance();
-                let next_instance = round.fsm_instance_id.clone();
-                log_dispatch_reopen(
-                    &round.conversation_id,
-                    previous_instance.as_str(),
-                    next_instance.as_str(),
-                );
-                Ok(HookOutcome::Next(DispatchState::PrepareContext))
+                restart_dispatch_after_compaction(round, "工具中途压缩")
             }
             Err(err) => Ok(HookOutcome::Fail(err)),
         }

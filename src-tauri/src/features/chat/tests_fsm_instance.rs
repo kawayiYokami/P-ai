@@ -19,13 +19,23 @@
             "重开是新的状态机实例，id 必须换"
         );
 
-        log_dispatch_reopen(conversation_id, &previous, &round.fsm_instance_id);
+        log_dispatch_reopen(
+            conversation_id,
+            &previous,
+            &round.fsm_instance_id,
+            "工具中途压缩",
+        );
 
         let logs = fsm_reopen_logs_for(conversation_id);
         assert_eq!(logs.len(), 1, "重开必须留一条可分辨的日志");
         assert!(
             logs[0].contains(&previous) && logs[0].contains(&round.fsm_instance_id),
             "日志要同时写出上一实例与新实例：{}",
+            logs[0]
+        );
+        assert!(
+            logs[0].contains("原因=工具中途压缩"),
+            "日志要写出重开原因，便于区分续调前压缩与工具中途压缩：{}",
             logs[0]
         );
     }
@@ -663,3 +673,5 @@
             "没有压缩时不许出现重开调度日志"
         );
     }
+
+    // 工具续调前压缩的重开用例在 `tests_tool_continue_compaction.rs`。

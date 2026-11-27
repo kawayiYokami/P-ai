@@ -64,6 +64,8 @@ enum ToolLoopRequestStep {
     NeedTools,
     /// 已收口，`finished` 里有最终回复。
     Finished,
+    /// 续调前命中上下文压缩：本次调度闭口，交还状态机重开一轮。
+    RestartAfterCompaction,
 }
 
 /// 状态 6 一步的结果。
@@ -281,7 +283,7 @@ impl ToolLoopRuntime {
         // 每轮是否需要在首个文本块前补边界换行：只读一次传入，避免可变借用逃逸。
         let prefix_text_boundary = !self.state.full_assistant_text.trim().is_empty();
         if round_index > 0 && !self.state.auto_compaction_applied {
-            let applied = maybe_apply_auto_compaction_before_tool_continue_genai(
+            let gate = maybe_apply_auto_compaction_before_tool_continue_genai(
                 self.app_state.as_ref(),
                 self.auto_compaction_context.as_ref(),
                 &self.selected_api,
@@ -294,7 +296,16 @@ impl ToolLoopRuntime {
                 &mut self.state.pending_tool_group_result_persists,
             )
             .await?;
-            self.state.auto_compaction_applied = applied;
+            match gate {
+                ToolContinueCompactionGate::Continue => {
+                    self.state.auto_compaction_applied = false;
+                }
+                // 压缩已把历史换成摘要并写库：这一轮不能再用旧 prepared 发请求，
+                // 闭口交还状态机重开，由新一轮从库里重建上下文。
+                ToolContinueCompactionGate::RestartAfterCompaction => {
+                    return Ok(ToolLoopRequestStep::RestartAfterCompaction);
+                }
+            }
         }
 
         let outcome = {

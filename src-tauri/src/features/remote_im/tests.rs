@@ -5482,15 +5482,17 @@
     // 否则整轮零发送。这条钉住两件事：发送目标在动态边界判断之前构造、发送点只用发送目标。
     #[test]
     fn round_send_target_should_not_depend_on_compaction_context() {
-        // 流式那套轮次体已搬到 tool_loop/tool_loop_runtime.rs，非流式仍在 tool_loop.rs。
-        // 逐文件断言、不拼总数：拼起来的话「一半在 A、一半在 B」也能过。
         let provider_and_stream = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src")
             .join("features")
             .join("chat")
             .join("model_runtime")
             .join("provider_and_stream");
-        for relative in ["tool_loop.rs", "tool_loop/tool_loop_runtime.rs"] {
+        // 流式与非流式轮次已收敛到同一个 `step_request`：发送点只有那两处（收尾轮与中间轮）。
+        // 旧的 tool_loop.rs 里那两份轮次体（流式一套、非流式一套）已随旧调度链物理删除，
+        // 这里不再逐文件拼数，直接钉当前唯一落点。
+        let relative = "tool_loop/tool_loop_runtime.rs";
+        {
             let content = std::fs::read_to_string(provider_and_stream.join(relative))
                 .expect("read tool loop");
             assert_eq!(

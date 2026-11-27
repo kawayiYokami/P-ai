@@ -5,6 +5,18 @@ fn build_genai_message_state(
     Ok((request.system, request.messages))
 }
 
+/// 状态 5 续调前的压缩闸门结果。
+///
+/// 命中压缩不是「请求失败」：压缩已经把历史换成摘要并写库，这一轮必须闭口、
+/// 由状态 5 钩子重开一次调度，用新上下文重新准备。所以它必须是显式的步结果，
+/// 不能用哨兵错误串让上层的 `?` 顺手当失败处理。
+enum ToolContinueCompactionGate {
+    /// 不需要重开，正常发请求。
+    Continue,
+    /// 命中压缩：闭口，交还状态机重开。
+    RestartAfterCompaction,
+}
+
 async fn maybe_apply_auto_compaction_before_tool_continue_genai(
     state: Option<&AppState>,
     context: Option<&ToolLoopAutoCompactionContext>,
@@ -16,21 +28,21 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
     partial_activity_reasoning_text: &str,
     chat_session_key: &str,
     pending_tool_group_result_persists: &mut Vec<tauri::async_runtime::JoinHandle<Result<(), String>>>,
-) -> Result<bool, String> {
+) -> Result<ToolContinueCompactionGate, String> {
     let Some(state) = state else {
-        return Ok(false);
+        return Ok(ToolContinueCompactionGate::Continue);
     };
     let Some(context) = context else {
-        return Ok(false);
+        return Ok(ToolContinueCompactionGate::Continue);
     };
     if context.remote_im_reply_delegate_id.is_some() {
         runtime_log_warn(format!(
             "[聊天] 跳过 任务=工具续调前自动整理 原因=frozen_delegate_snapshot"
         ));
-        return Ok(false);
+        return Ok(ToolContinueCompactionGate::Continue);
     }
     if transient_tool_history.is_empty() {
-        return Ok(false);
+        return Ok(ToolContinueCompactionGate::Continue);
     }
 
     let Some((source, prepared_before)) = build_tool_loop_prepared_for_continuation(
@@ -44,7 +56,7 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
         runtime_log_warn(format!(
             "[聊天] 工具续调前上下文整理检查 跳过 原因=会话不存在或已归档"
         ));
-        return Ok(false);
+        return Ok(ToolContinueCompactionGate::Continue);
     };
 
     let base_usage = conversation_prompt_service().resolve_shared_trusted_prompt_usage_or_estimate(
@@ -81,7 +93,7 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
             &usage,
             selected_api,
         );
-        return Ok(false);
+        return Ok(ToolContinueCompactionGate::Continue);
     }
 
     // Tool-result appends are spawned so ordinary tool loops do not pay an I/O
@@ -147,7 +159,7 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
         ));
     }
 
-    Err(CHAT_DISPATCH_RESTART_AFTER_COMPACTION.to_string())
+    Ok(ToolContinueCompactionGate::RestartAfterCompaction)
 }
 
 struct ToolLoopCompactionCheckpoint {
