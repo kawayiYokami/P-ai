@@ -1401,10 +1401,47 @@ pub(crate) fn dispatch_hook_core_run_tools<'a>(
             // 重开前必须清掉三样，否则会拿压缩前的旧快照再准备一次上下文：
             // 预加载快照、写用户消息的开关、已装入的运行时。
             Ok(ToolLoopToolStep::RestartAfterCompaction) => {
+                // 压缩命中的保留消息挂在共享的自动压缩上下文上，由工具轮写入。
+                // 重开的新一轮要靠它恢复被压缩掉的历史，所以先取出来。
+                let (state, conversation_id, agent_id, chat_key, preserved) = {
+                    let Some(exec) = round.core.as_ref() else {
+                        return Ok(HookOutcome::Continue);
+                    };
+                    let Some(bundle) = exec.prepared_context.as_ref() else {
+                        return Ok(HookOutcome::Continue);
+                    };
+                    let preserved = bundle.8.as_ref().and_then(|context| {
+                        context
+                            .compaction_preserved_messages
+                            .lock()
+                            .ok()
+                            .and_then(|guard| guard.clone())
+                    });
+                    (
+                        exec.state.clone(),
+                        bundle.2.clone(),
+                        bundle.4.id.clone(),
+                        exec.chat_session_key.clone(),
+                        preserved,
+                    )
+                };
                 {
                     let Some(exec) = round.core.as_mut() else {
                         return Ok(HookOutcome::Continue);
                     };
+                    exec.runtime_context.compaction_preserved_messages = preserved.clone();
+                    exec.runtime_context.compaction_preserved_messages_ready =
+                        preserved.is_some();
+                    // 换一个新的助理消息 id 再重开，压缩前那条已经写不下去了。
+                    exec.dispatch_assistant_message_id =
+                        restart_dispatch_round_after_context_compaction(
+                            &state,
+                            &mut exec.runtime_context,
+                            &conversation_id,
+                            &agent_id,
+                            "after_tool_continue_compaction",
+                            &chat_key,
+                        )?;
                     exec.preloaded_prepare_snapshot = None;
                     exec.persist_user_message_on_next_prepare = false;
                     exec.tool_loop = None;
