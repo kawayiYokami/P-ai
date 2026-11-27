@@ -1365,6 +1365,11 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
 /// 它内部会一直跑到本轮执行器返回，所以 4~6 目前仍在它体内。
 fn dispatch_hook_chat_activate_round<'a>(round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
     Box::pin(async move {
+        // 核心执行器路径：建轮次在进状态机之前已由调用方完成，这条钩子让位给同状态的
+        // core.prepare_context。chat 外壳路径（core 为 None）仍由这里建轮次。
+        if round.core.is_some() {
+            return Ok(HookOutcome::Continue);
+        }
         let state_owned = round.state.clone();
         let state = &state_owned;
         let conversation_id = round.conversation_id.clone();

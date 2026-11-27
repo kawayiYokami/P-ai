@@ -5493,14 +5493,18 @@
             "引导切点与逐轮外发都不能挂在压缩上下文上，动态边界下它整轮是 None"
         );
 
-        let core_send_inner = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        // 准备上下文与压缩段都在 dispatch_exec.rs：只扫这份文件，不拼接其它文件，
+        // 否则「一半在 A、一半在 B」拼起来也能过，等于把断言放宽了。
+        // 注意这类扫描只能防「代码被删掉」，防不住语义漂移。
+        let dispatch_exec = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src")
             .join("features")
             .join("system")
             .join("commands")
             .join("chat_and_runtime")
-            .join("core_send_inner.rs");
-        let inner = std::fs::read_to_string(&core_send_inner).expect("read core send inner");
+            .join("core_send_inner")
+            .join("dispatch_exec.rs");
+        let inner = std::fs::read_to_string(&dispatch_exec).expect("read dispatch exec");
         let target_at = inner
             .find("let remote_im_round_send_target")
             .expect("发送目标构造存在");

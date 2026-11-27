@@ -1,4 +1,5 @@
 include!("core_send_inner/user_message_memory.rs");
+include!("core_send_inner/dispatch_exec.rs");
 fn trim_conversation_for_prompt_request(conversation: &Conversation) -> Conversation {
     let mut trimmed = conversation.clone();
     if trimmed.messages.is_empty() {
@@ -197,6 +198,106 @@ fn main_assistant_activation_should_reject_latest_message(
         .as_deref()
         .map(str::trim)
         == Some(assistant_agent_id.trim())
+}
+
+/// 准备上下文快照：状态 3 读到的会话与人格视图。
+///
+/// 原来定义在 `send_chat_message_inner` 函数体内；状态 3 搬进状态机钩子后，
+/// 它必须能被文件级结构引用，因此提到文件级，字段与语义一个字都没改。
+#[derive(Clone)]
+struct ConversationPrepareSnapshot {
+    agents: Vec<AgentProfile>,
+    response_style_id: String,
+    user_name: String,
+    user_intro: String,
+    storage_conversation_before: Conversation,
+    prompt_conversation_before: Conversation,
+    is_remote_im_contact_conversation: bool,
+    remote_im_contact_processing_mode: String,
+    is_runtime_conversation: bool,
+    runtime_conversation_id: Option<String>,
+}
+
+/// 状态 3（准备上下文）的产物。
+///
+/// 顺序与原元组逐项对应，供状态 3 之后的各状态读取；不新增、不删减、不重排。
+type PreparedPromptBundle = (
+    String,
+    PreparedPrompt,
+    String,
+    String,
+    AgentProfile,
+    Option<u64>,
+    bool,
+    String,
+    Option<ToolLoopAutoCompactionContext>,
+    Conversation,
+    bool,
+    Option<RemoteImRoundSendTarget>,
+);
+
+/// 状态 4 的结论。
+///
+/// `Restarted`：这一遍发生了整理，按原行为闭口重开——回到状态 3 重新准备，
+/// 且重开的那一遍不再判压缩（由 `persist_user_message_on_next_prepare` 与
+/// `dispatch_reason=after_auto_compaction` 共同承载）。
+/// `Proceed`：不需要整理，去状态 5。
+#[allow(dead_code)]
+enum CompactOutcome {
+    Restarted,
+    Proceed,
+}
+
+/// 状态 3~6 的执行上下文。
+///
+/// 只放「跨状态必须活着」的东西：能在一个状态内部算出来的临时量不进这里。
+/// 状态 3 由它自己填、后续状态只读或按需更新。
+#[allow(dead_code)]
+pub(crate) struct DispatchExec {
+    pub(crate) state: AppState,
+    pub(crate) on_delta: tauri::ipc::Channel<AssistantDeltaEvent>,
+    pub(crate) input: SendChatRequest,
+    /// 本轮运行上下文：压缩重开、trusted usage、request_id 会被改写，必须跨状态活着。
+    pub(crate) runtime_context: RuntimeContext,
+    pub(crate) app_config: AppConfig,
+    pub(crate) selected_api: ApiConfig,
+    pub(crate) resolved_api: ResolvedApiConfig,
+    pub(crate) runtime_agents: Vec<AgentProfile>,
+    pub(crate) effective_agent_id: String,
+    pub(crate) candidate_api_ids: Vec<String>,
+    pub(crate) runtime_main_conversation_id: Option<String>,
+    pub(crate) requested_conversation_id: Option<String>,
+    pub(crate) runtime_conversation_id_for_prepare: Option<String>,
+    pub(crate) runtime_conversation_for_prepare: Conversation,
+    pub(crate) trigger_only: bool,
+    pub(crate) chat_session_key: String,
+    pub(crate) remote_im_activation_sources: Vec<RemoteImActivationSource>,
+    /// 预加载快照：首轮由调用方给，被状态 3 take 一次；压缩重开时状态 3 把它置 None，
+    /// 由下一轮自行构建，避免压缩前的旧快照再被用一次。
+    pub(crate) preloaded_prepare_snapshot: Option<ConversationPrepareSnapshot>,
+    /// 这一遍准备要不要把用户消息写进历史：压缩重开的那一遍不再写。
+    pub(crate) persist_user_message_on_next_prepare: bool,
+    /// 本轮是否发生过发送前整理：跨状态汇总，收尾要用。
+    pub(crate) archived_before_send_any: bool,
+    /// 本轮流式助理消息 id：压缩重开会换一个新 id。
+    pub(crate) dispatch_assistant_message_id: String,
+    pub(crate) failure_persist_target_for_run:
+        std::sync::Arc<std::sync::Mutex<Option<(String, String)>>>,
+    /// 状态 3 的产物，状态 4~6 读取。
+    pub(crate) prepared_context: Option<PreparedPromptBundle>,
+    // ---------- 日志与阶段时间线 ----------
+    /// 本轮开始时刻：阶段耗时统计的起点。
+    pub(crate) chat_started_at: std::time::Instant,
+    /// 阶段时间线：`log_chat_stage` 写、`flush_chat_timeline` 一次读出。
+    pub(crate) stage_timeline: std::sync::Arc<std::sync::Mutex<Vec<LlmRoundLogStage>>>,
+    /// 工作状态广播用的会话号（可能为空，为空时不广播）。
+    pub(crate) conversation_id_for_work_status: String,
+    /// 工作状态广播用的请求号。
+    pub(crate) request_id_for_work_status: String,
+    /// 状态 3 算好后待写库的用户消息；调用方在状态 3 结束后取走并落库。
+    pub(crate) pending_user_message_append: Option<UserMessageAppendInput>,
+    /// 远程联系人空闲压缩要不要忽略末尾这条用户消息：状态 3 定，状态 4 读。
+    pub(crate) ignore_trailing_user_message_for_idle_compaction: bool,
 }
 
 fn restart_dispatch_round_after_context_compaction(
@@ -969,19 +1070,7 @@ async fn send_chat_message_inner(
     // worktree 模式不再在发送时自动创建工作树；
     // 工作树路径由用户在前端显式选择并保存到 conversation.shell_worktree_path。
 
-    #[derive(Clone)]
-    struct ConversationPrepareSnapshot {
-        agents: Vec<AgentProfile>,
-        response_style_id: String,
-        user_name: String,
-        user_intro: String,
-        storage_conversation_before: Conversation,
-        prompt_conversation_before: Conversation,
-        is_remote_im_contact_conversation: bool,
-        remote_im_contact_processing_mode: String,
-        is_runtime_conversation: bool,
-        runtime_conversation_id: Option<String>,
-    }
+    // 准备上下文快照的结构已提到文件级（状态 3 要在钩子里返回它）。
 
     let runtime_conversation_id = requested_conversation_id
         .as_deref()
@@ -1045,113 +1134,8 @@ async fn send_chat_message_inner(
     let requested_conversation_id_for_build = requested_conversation_id_for_prepare.clone();
     let runtime_conversation_id_for_prepare = runtime_conversation_id.clone();
     let runtime_conversation_for_prepare = runtime_conversation.clone();
-    let build_prepare_snapshot_read_only = |
-        data: &AppData,
-        runtime_agents: &[AgentProfile],
-        selected_api: &ApiConfig,
-        effective_agent_id: &str,
-    | -> Result<Option<ConversationPrepareSnapshot>, String> {
-        let Some(resolved) =
-            conversation_service_v2().resolve_prompt_prepare_conversation_read_only(
-                state,
-                data,
-                &state.data_path,
-                runtime_conversation_id_for_prepare.as_deref(),
-                &runtime_conversation_for_prepare,
-                selected_api,
-                effective_agent_id,
-                requested_conversation_id_for_build.as_deref(),
-            )?
-        else {
-            return Ok(None);
-        };
-        Ok(Some(ConversationPrepareSnapshot {
-            agents: runtime_agents.to_vec(),
-            response_style_id: resolved.response_style_id,
-            user_name: resolved.user_name,
-            user_intro: resolved.user_intro,
-            storage_conversation_before: resolved.conversation_before.clone(),
-            prompt_conversation_before: trim_conversation_for_prompt_request(
-                &resolved.conversation_before,
-            ),
-            is_remote_im_contact_conversation: resolved.is_remote_im_contact_conversation,
-            remote_im_contact_processing_mode: resolved.remote_im_contact_processing_mode,
-            is_runtime_conversation: resolved.is_runtime_conversation,
-            runtime_conversation_id: runtime_conversation_id_for_prepare.clone(),
-        }))
-    };
-    let build_prepare_snapshot_for_requested_conversation_read_only = |
-        requested_conversation_id: &str,
-        runtime_agents: &[AgentProfile],
-        selected_api: &ApiConfig,
-        effective_agent_id: &str,
-    | -> Result<Option<ConversationPrepareSnapshot>, String> {
-        if runtime_conversation_id_for_prepare.as_deref() == Some(requested_conversation_id) {
-            let mut data = AppData::default();
-            data.agents = runtime_agents.to_vec();
-            return build_prepare_snapshot_read_only(
-                &data,
-                runtime_agents,
-                selected_api,
-                effective_agent_id,
-            );
-        }
-        let mut requested_conversation = conversation_service_v2()
-            .get_conversation_prompt_context(state, requested_conversation_id)?;
-        if conversation_is_archived(&requested_conversation) {
-            return Ok(None);
-        }
-        if requested_conversation.conversation_kind.trim() == CONVERSATION_KIND_SIDE_CHAT {
-            if let Some(parent_conversation_id) = requested_conversation
-                .parent_conversation_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            {
-                let parent = conversation_service_v2()
-                    .get_conversation_metadata_record(state, parent_conversation_id)?;
-                // side_chat 的模型固化在自身元数据；目录与权限属于父会话能力，发送时实时读取。
-                requested_conversation.shell_workspace_path = parent.shell_workspace_path;
-                requested_conversation.shell_workspaces = parent.shell_workspaces;
-                requested_conversation.shell_autonomous_mode = parent.shell_autonomous_mode;
-                requested_conversation.shell_work_mode = parent.shell_work_mode.clone();
-                requested_conversation.shell_work_branch =
-                    normalize_shell_work_branch_text(&parent.shell_work_branch);
-            }
-        }
-        let mut data = AppData::default();
-        data.agents = runtime_agents.to_vec();
-        data.conversations.push(requested_conversation);
-        build_prepare_snapshot_read_only(&data, runtime_agents, selected_api, effective_agent_id)
-    };
-    let build_prepare_snapshot_for_main_conversation_read_only = |
-        main_conversation_id: &str,
-        runtime_agents: &[AgentProfile],
-        selected_api: &ApiConfig,
-        effective_agent_id: &str,
-    | -> Result<Option<ConversationPrepareSnapshot>, String> {
-        let main_conversation_meta =
-            conversation_service_v2().get_conversation_meta(state, main_conversation_id)?;
-        if main_conversation_meta.status.trim() == "archived"
-            || main_conversation_meta
-                .archived_at
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .is_some()
-            || main_conversation_meta.conversation_kind.trim() == CONVERSATION_KIND_DELEGATE
-            || main_conversation_meta.conversation_kind.trim()
-                == CONVERSATION_KIND_REMOTE_IM_CONTACT
-        {
-            return Ok(None);
-        }
-        build_prepare_snapshot_for_requested_conversation_read_only(
-            main_conversation_id,
-            runtime_agents,
-            selected_api,
-            effective_agent_id,
-        )
-    };
+    // 三个快照读法已搬进 DispatchExec（见 dispatch_exec.rs 的同名方法）。
+
 
     let (
         app_config,
@@ -1364,25 +1348,31 @@ async fn send_chat_message_inner(
             .as_deref()
             .filter(|value| !value.trim().is_empty())
         {
-            Some(requested_conversation_id) => {
-                build_prepare_snapshot_for_requested_conversation_read_only(
-                    requested_conversation_id,
-                    &runtime_agents,
-                    &selected_api,
-                    &effective_agent_id,
-                )?
-            }
+            Some(requested_conversation_id) => read_prepare_snapshot_for_requested_conversation(
+                &state,
+                requested_conversation_id,
+                &runtime_agents,
+                &selected_api,
+                &effective_agent_id,
+                runtime_conversation_id_for_prepare.as_deref(),
+                &runtime_conversation_for_prepare,
+                requested_conversation_id_for_build.as_deref(),
+            )?,
             None => {
                 if let Some(main_conversation_id) = runtime_main_conversation_id
                     .as_deref()
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                 {
-                    build_prepare_snapshot_for_main_conversation_read_only(
+                    read_prepare_snapshot_for_main_conversation(
+                        &state,
                         main_conversation_id,
                         &runtime_agents,
                         &selected_api,
                         &effective_agent_id,
+                        runtime_conversation_id_for_prepare.as_deref(),
+                        &runtime_conversation_for_prepare,
+                        requested_conversation_id_for_build.as_deref(),
                     )?
                 } else {
                     None
@@ -1495,6 +1485,11 @@ async fn send_chat_message_inner(
     let failure_persist_target_for_run = failure_persist_target.clone();
     let state_for_run = state.clone();
     let stage_timeline_for_run = stage_timeline.clone();
+    // 执行器要用的那几份句柄单独 clone 一份：原变量被函数内那几个日志闭包借着，
+    // 直接 move 会冲突；这几个副本只给 DispatchExec 用，与闭包无关。
+    let stage_timeline_for_exec = stage_timeline.clone();
+    let conversation_id_for_work_status_for_exec = conversation_id_for_work_status.clone();
+    let request_id_for_work_status_for_exec = request_id_for_work_status.clone();
     let trace_id_for_run = trace_id.clone();
     // 调度事件收口所需的克隆（run 闭包会移动原变量）
     let runtime_context_for_schedule_events = runtime_context.clone();
@@ -1555,8 +1550,6 @@ async fn send_chat_message_inner(
         ));
     }
 
-    let effective_payload = input.payload.clone();
-
     // 图片能力转换统一在 PreparedPrompt 构建后执行，确保 Chat、Delegate 与远程冻结
     // 消息都使用同一 canonical Attachment、同一标签和同一绝对路径提示。
     log_run_stage("attachments_processed");
@@ -1566,719 +1559,66 @@ async fn send_chat_message_inner(
 
     let mut preloaded_prepare_snapshot = preloaded_prepare_snapshot;
     'dispatch: loop {
-    let mut pending_user_message_append: Option<UserMessageAppendInput> = None;
+    // 准备上下文与压缩段已由状态 3、状态 4 的钩子承担，见 dispatch_exec.rs。
 
-    let mut prepare_request_context = |persist_user_message: bool| -> Result<_, String> {
-        log_run_stage("prepare_context.begin");
-        let mut normalized_storage_media_for_prompt: Option<(
-            Vec<PreparedBinaryPayload>,
-            Vec<PreparedBinaryPayload>,
-        )> = None;
-        let mut snapshot = if let Some(snapshot) = preloaded_prepare_snapshot.take() {
-            log_run_stage("prepare_context.foreground_conversation_ready");
-            snapshot
-        } else if let Some(requested_conversation_id) = requested_conversation_id_for_prepare
-            .as_deref()
-            .filter(|value| !value.trim().is_empty())
-        {
-            let snapshot = build_prepare_snapshot_for_requested_conversation_read_only(
-                requested_conversation_id,
-                &runtime_agents,
-                &selected_api,
-                &effective_agent_id,
-            )?
-            .ok_or_else(|| format!("指定会话不存在或不可用：{requested_conversation_id}"))?;
-            log_run_stage("prepare_context.foreground_conversation_ready");
-            snapshot
-        } else if let Some(main_conversation_id) = runtime_main_conversation_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            let snapshot = build_prepare_snapshot_for_main_conversation_read_only(
-                main_conversation_id,
-                &runtime_agents,
-                &selected_api,
-                &effective_agent_id,
-            )?
-            .ok_or_else(|| format!("系统通知会话不存在或不可用：{main_conversation_id}"))?;
-            log_run_stage("prepare_context.foreground_conversation_ready");
-            snapshot
-        } else {
-            runtime_log_warn(format!(
-                "[聊天] 缺少 conversation_id 且未找到系统通知会话，拒绝构建请求上下文"
-            ));
-            return Err("缺少 conversation_id".to_string());
-        };
-        let remote_im_reply_prompt_snapshot_messages = runtime_context
-            .remote_im_reply_prompt_snapshot_messages
-            .as_ref()
-            .filter(|messages| !messages.is_empty())
-            .cloned();
-        if let Some(messages) = remote_im_reply_prompt_snapshot_messages.as_ref() {
-            // 远程应答委托使用启动时冻结的 block（加上已消费引导），不能因并发
-            // 委托或后续入站消息重新读取会话当前 block。
-            snapshot.prompt_conversation_before.messages = messages.clone();
-        }
-        log_run_stage("prepare_context.conversation_snapshot_ready");
-        if !trigger_only && conversation_is_system_notification(&snapshot.prompt_conversation_before) {
-            runtime_log_warn(format!(
-                "[聊天] 拒绝 原因=系统通知会话不支持发言"
-            ));
-            return Err("系统通知会话不支持发言。".to_string());
-        }
-        log_run_stage("prepare_context.archive_summary_ready");
-        log_run_stage("prepare_context.prompt_conversation_ready");
-        log_run_stage("prepare_context.base_context_ready");
-        let current_agent = snapshot
-            .agents
-            .iter()
-            .find(|agent| agent.id == effective_agent_id.as_str() && !agent.is_built_in_user)
-            .cloned()
-            .ok_or_else(|| format!("执行人格解析出的人格不可用：agent_id={effective_agent_id}"))?;
-        let is_delegate_conversation =
-            snapshot.prompt_conversation_before.conversation_kind.trim() == CONVERSATION_KIND_DELEGATE;
-        let requested_plan_mode_enabled = get_conversation_plan_mode_enabled(
-            &state,
-            &snapshot.prompt_conversation_before.id,
-        )
-        .unwrap_or(false);
-        let storage_conversation = if trigger_only {
-            if let Some(messages) = remote_im_reply_prompt_snapshot_messages {
-                let mut conversation = snapshot.storage_conversation_before.clone();
-                conversation.messages = messages;
-                conversation
-            } else {
-            snapshot.storage_conversation_before.clone()
-            }
-        } else if !persist_user_message {
-            snapshot.storage_conversation_before.clone()
-        } else {
-            let mut storage_api = selected_api.clone();
-            storage_api.enable_image = true;
-            storage_api.enable_audio = true;
-            let mut storage_payload = input.payload.clone();
-            if let Some(display_text) = input.payload.display_text.as_deref() {
-                storage_payload.text = Some(display_text.trim().to_string());
-            }
-            let user_parts = build_user_parts(&state, &storage_payload, &storage_api)?;
-            let storage_image_saved_paths = storage_payload
-                .images
-                .as_ref()
-                .map(|items| {
-                    items
-                        .iter()
-                        .map(|item| item.saved_path.clone())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let storage_audio_saved_paths = storage_payload
-                .audios
-                .as_ref()
-                .map(|items| {
-                    items
-                        .iter()
-                        .map(|item| item.saved_path.clone())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            // 附件二进制准备含同步文件读取与图片编码，用 block_in_place 执行，
-            // 将当前 worker 标记为 blocking，其他任务可调度到别的线程，避免卡死 executor。
-            normalized_storage_media_for_prompt = Some(
-                tokio::task::block_in_place(|| {
-                    build_prepared_binary_payloads_from_message_parts(
-                        &user_parts,
-                        &storage_image_saved_paths,
-                        &storage_audio_saved_paths,
-                    )
-                }),
-            );
-            let mut user_provider_meta =
-                provider_meta_without_legacy_attachments(input.payload.provider_meta.clone());
-            if let Some(request_id) = runtime_context
-                .request_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            {
-                let mut meta = user_provider_meta.unwrap_or_else(|| serde_json::json!({}));
-                if !meta.is_object() {
-                    meta = serde_json::json!({});
-                }
-                if let Some(obj) = meta.as_object_mut() {
-                    obj.insert("requestId".to_string(), Value::String(request_id.to_string()));
-                }
-                user_provider_meta = Some(meta);
-            }
-            let recall_payload = if is_delegate_conversation {
-                UserMessageRecallPayload::default()
-            } else {
-                let draft_message = ChatMessage {
-                    id: String::new(),
-                    role: "user".to_string(),
-                    created_at: String::new(),
-                    speaker_agent_id: None,
-                    parts: user_parts.clone(),
-                    extra_text_blocks: input.payload.extra_text_blocks.clone().unwrap_or_default(),
-                    provider_meta: None,
-                    tool_call: None,
-                    mcp_call: None,
-                    meme_annotations: None,
-                };
-                with_memory_lock(&state, "prepare_context_user_message_recall", || {
-                    collect_recall_payload_for_user_message(
-                        &state.data_path,
-                        &snapshot.agents,
-                        &current_agent.id,
-                        &draft_message,
-                    )
-                })?
-            };
-            if !recall_payload.stored_ids.is_empty() {
-                write_retrieved_memory_ids_into_provider_meta(
-                    &mut user_provider_meta,
-                    &recall_payload.stored_ids,
-                );
-            }
-            log_run_stage("prepare_context.memory_recall_done");
-            let now = now_iso();
-            // 会话草稿转正：草稿发出第一句话即清除标记转为普通会话。
-            // is_draft=false 的存储写回与备用草稿创建统一收敛在 append_user_message
-            // （任何用户消息写入都立刻转正），此处只更新内存快照供后续流程使用。
-            if !snapshot.is_runtime_conversation && snapshot.storage_conversation_before.is_draft {
-                snapshot.storage_conversation_before.is_draft = false;
-            }
-            let user_message_id = Uuid::new_v4().to_string();
-            let git_ghost_snapshot_record = if snapshot.is_runtime_conversation {
-                None
-            } else {
-                tauri::async_runtime::block_on(
-                    git_ghost_snapshot::create_main_workspace_git_ghost_snapshot_record(
-                        &state,
-                        &snapshot.storage_conversation_before,
-                        &user_message_id,
-                    ),
-                )
-            };
-            if let Some(record) = git_ghost_snapshot_record {
-                if let Err(err) = git_ghost_snapshot::write_git_snapshot_record_into_provider_meta(
-                    &mut user_provider_meta,
-                    &record,
-                )
-                {
-                    runtime_log_error(format!(
-                        "[系统] 失败 阶段=write_provider_meta 错误={}",
-                        err
-                    ));
-                }
-            }
-            let user_message = ChatMessage {
-                id: user_message_id,
-                role: "user".to_string(),
-                created_at: now.clone(),
-                speaker_agent_id: Some(input.speaker_agent_id.clone().unwrap_or_else(|| USER_PERSONA_ID.to_string())),
-                parts: user_parts,
-                extra_text_blocks: input.payload.extra_text_blocks.clone().unwrap_or_default(),
-                provider_meta: user_provider_meta,
-                tool_call: None,
-                mcp_call: None,
-                meme_annotations: None,
-            };
-            let updated_conversation = append_user_message_to_conversation(
-                &state,
-                snapshot.storage_conversation_before.clone(),
-                user_message.clone(),
-                &now,
-            );
-            log_run_stage("prepare_context.user_message_composed");
-            if snapshot.is_runtime_conversation {
-                delegate_runtime_thread_conversation_update(
-                    &state,
-                    snapshot.runtime_conversation_id.as_deref().unwrap_or_default(),
-                    updated_conversation.clone(),
-                )?;
-                log_run_stage("prepare_context.user_message_committed");
-                updated_conversation
-            } else {
-                let mut updated_conversation = updated_conversation;
-                for memory_id in &recall_payload.raw_ids {
-                    updated_conversation.memory_recall_table.push(memory_id.clone());
-                }
-                pending_user_message_append = Some(UserMessageAppendInput {
-                    conversation_id: snapshot.storage_conversation_before.id.clone(),
-                    message: user_message.clone(),
-                    memory_recall_ids: recall_payload.raw_ids.clone(),
-                });
-                log_run_stage("prepare_context.user_message_committed");
-                log_run_stage("prepare_context.state_persist_scheduled");
-                updated_conversation
-            }
-        };
-        let latest_user_message_for_title = conversation_real_user_message_texts(&storage_conversation)
-            .into_iter()
-            .last()
-            .unwrap_or_default();
-        if should_schedule_conversation_auto_title_generation(
-            &storage_conversation,
-            &latest_user_message_for_title,
-        ) {
-            spawn_conversation_auto_title_generation(
-                state.clone(),
-                storage_conversation.id.clone(),
-                latest_user_message_for_title,
-            );
-        }
-        let mut conversation = trim_conversation_for_prompt_request(&storage_conversation);
-        conversation.agent_id = effective_agent_id.clone();
-        let (mut latest_user_text, effective_images, effective_audios) = if trigger_only {
-            (
-                conversation
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|message| {
-                        prompt_role_for_message(message, &current_agent.id).as_deref()
-                            == Some("user")
-                    })
-                    .map(render_prompt_user_text_only)
-                    .unwrap_or_default(),
-                Vec::new(),
-                Vec::new(),
-            )
-        } else {
-            let (prepared_images, prepared_audios) =
-                if let Some(prepared_media) = normalized_storage_media_for_prompt.take() {
-                    prepared_media
-                } else {
-                    let latest_user_message = storage_conversation
-                        .messages
-                        .iter()
-                        .rev()
-                        .find(|message| {
-                            prompt_role_for_message(message, &current_agent.id).as_deref()
-                                == Some("user")
-                        })
-                        .ok_or_else(|| "当前对话没有可供发送的用户消息。".to_string())?;
-                    // 历史消息附件读取是同步 IO，用 block_in_place 执行，
-                    // 将当前 worker 标记为 blocking，其他任务可调度到别的线程。
-                    tokio::task::block_in_place(|| {
-                        collect_prompt_media_parts(
-                            latest_user_message,
-                            Some(&state.data_path),
-                        )
-                    })
-                };
-            build_effective_prompt_media_from_prepared(
-                &effective_payload,
-                &selected_api,
-                &prepared_images,
-                &prepared_audios,
-            )?
-        };
-        let canonical_latest_user_text =
-            latest_canonical_user_prompt_text(&storage_conversation, &current_agent.id);
-        let used_canonical_latest_user_text = canonical_latest_user_text.is_some();
-        if let Some(canonical_latest_user_text) = canonical_latest_user_text {
-            latest_user_text = canonical_latest_user_text;
-        }
-        let todo_enabled = selected_api.enable_tools
-            && builtin_tool_prompt_rule_allowed_in_origin(
-                "todo",
-                RuntimeToolOriginScope::Unknown,
-            );
-        let attachment_relative_paths = legacy_attachment_relative_paths_for_prompt(
-            &input.payload,
-            used_canonical_latest_user_text,
-        );
-        let has_chat_request_extra_blocks = !trigger_only
-            && (!is_delegate_conversation
-                || attachment_relative_paths
-                    .iter()
-                    .any(|path| !path.trim().is_empty()));
-        let chat_overrides = ChatPromptOverrides {
-            latest_user_intent: has_chat_request_extra_blocks.then_some(
-                LatestUserPayloadIntent::ChatRequest {
-                    attachment_relative_paths,
-                },
-            ),
-            todo_tool_enabled: todo_enabled,
-            remote_im_activation_sources: remote_im_activation_sources.clone(),
-            latest_images: (!trigger_only).then_some(effective_images.clone()),
-            latest_audios: (!trigger_only).then_some(effective_audios.clone()),
-            ..Default::default()
-        };
-        log_run_stage("prepare_context.overrides_built");
-        let prompt_mode = if is_delegate_conversation {
-            PromptBuildMode::Delegate
-        } else {
-            PromptBuildMode::Chat
-        };
-        let chat_overrides = Some(chat_overrides);
-        log_run_stage("prepare_context.prompt_build_begin");
-        let mut prepared_prompt = build_prepared_prompt_for_mode_with_stage_logger(
-            prompt_mode,
-            &conversation,
-            &current_agent,
-            &snapshot.agents,
-            &snapshot.user_name,
-            &snapshot.user_intro,
-            &snapshot.response_style_id,
-            &app_config.ui_language,
-            Some(&state.data_path),
-            None,
-            None,
-            chat_overrides.clone(),
-            Some(&state),
-            Some(&log_run_stage),
-            Some(&selected_api),
-            Some(&resolved_api),
-        )?;
-        if requested_plan_mode_enabled
-            && !conversation_latest_user_has_plan_mode_block(&conversation, &current_agent.id)
-        {
-            let plan_block = plan_mode_prompt_block().trim();
-            let existing_meta = prepared_prompt.latest_user_meta_text.trim();
-            prepared_prompt.latest_user_meta_text = if existing_meta.is_empty() {
-                plan_block.to_string()
-            } else {
-                format!("{plan_block}\n{existing_meta}")
-            };
-        }
-        log_run_stage("prepare_context.prompt_built");
-        let remote_im_auto_send_source = resolve_remote_im_auto_send_source(
-            &state,
-            &conversation.id,
-            snapshot.is_remote_im_contact_conversation,
-            &runtime_context,
-            &remote_im_activation_sources,
-        )?;
-        // 正文产出即发：无论群聊应答委托还是联系人绑定会话，有激活来源就有发送目标。
-        // 单独构造、不挂压缩上下文：动态边界下压缩被禁用，正文仍要每轮发出。
-        let remote_im_round_send_target = remote_im_auto_send_source
-            .clone()
-            .map(|activation_source| RemoteImRoundSendTarget { activation_source });
-        let tool_loop_auto_compaction_context = if snapshot.is_runtime_conversation
-            || runtime_context.remote_im_dynamic_boundary
-        {
-            None
-        } else {
-            Some(ToolLoopAutoCompactionContext {
-                conversation_id: conversation.id.clone(),
-                request_id: runtime_context
-                    .request_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(ToOwned::to_owned),
-                assistant_message_id: Some(dispatch_assistant_message_id.clone()),
-                remote_im_reply_delegate_id: runtime_context
-                    .remote_im_reply_delegate_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(ToOwned::to_owned),
-                remote_im_auto_send_source: remote_im_auto_send_source,
-                prompt_mode,
-                agent: current_agent.clone(),
-                agents: snapshot.agents.clone(),
-                user_name: snapshot.user_name.clone(),
-                user_intro: snapshot.user_intro.clone(),
-                response_style_id: snapshot.response_style_id.clone(),
-                ui_language: app_config.ui_language.clone(),
-                chat_overrides: chat_overrides.clone(),
-                trusted_prompt_usage: std::sync::Arc::new(std::sync::Mutex::new(None)),
-                round_after_context_compaction: round_started_by_context_compaction(
-                    runtime_context.dispatch_reason.as_deref(),
-                ),
-                compaction_preserved_messages: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            })
-        };
-
-        // Use persisted API config as the source of truth to avoid stale
-        // frontend model overrides after editing/saving config.
-        let model_name = selected_api.model.trim().to_string();
-        let model_name = if model_name.trim().is_empty() {
-            resolved_api.model.clone()
-        } else {
-            model_name
-        };
-        let conversation_id = conversation.id.clone();
-        if let Ok(mut guard) = failure_persist_target_for_run.lock() {
-            *guard = Some((conversation_id.clone(), current_agent.id.clone()));
-        }
-        let usage_resolution = conversation_prompt_service().resolve_prompt_usage(
-            &prepared_prompt,
-            &selected_api,
-            &resolve_estimate_tool_definitions(
-                &selected_api,
-                &current_agent,
-                Some(&state),
-                &chat_session_key,
-            ),
-            &conversation,
-        );
-        if usage_resolution.estimated_prompt_tokens.is_some() {
-            log_run_stage("prepare_context.prompt_tokens_estimated");
-        }
-        log_run_stage("prepare_context.done");
-        Ok((
-            model_name,
-            prepared_prompt,
-            conversation_id,
-            latest_user_text,
-            current_agent,
-            usage_resolution.estimated_prompt_tokens,
-            snapshot.is_remote_im_contact_conversation,
-            snapshot.remote_im_contact_processing_mode,
-            tool_loop_auto_compaction_context,
-            conversation,
-            snapshot.is_runtime_conversation,
-            remote_im_round_send_target,
-        ))
+    // 状态 3~4 交给状态机：准备上下文 → 判断压缩 →（压过则回准备）→ 不压就往下。
+    // 执行器每轮按当前局部状态重建，跑完把可变状态搬回局部，下面的 5/6 段保持原样。
+    let conversation_id_for_round = input
+        .session
+        .as_ref()
+        .and_then(|session| session.conversation_id.clone())
+        .unwrap_or_default();
+    let exec = DispatchExec {
+        state: state.clone(),
+        on_delta: on_delta.clone(),
+        input: input.clone(),
+        runtime_context: runtime_context.clone(),
+        app_config: app_config.clone(),
+        selected_api: selected_api.clone(),
+        resolved_api: resolved_api.clone(),
+        runtime_agents: runtime_agents.clone(),
+        effective_agent_id: effective_agent_id.clone(),
+        candidate_api_ids: candidate_api_ids.clone(),
+        runtime_main_conversation_id: runtime_main_conversation_id.clone(),
+        requested_conversation_id: requested_conversation_id.clone(),
+        runtime_conversation_id_for_prepare: runtime_conversation_id_for_prepare.clone(),
+        runtime_conversation_for_prepare: runtime_conversation_for_prepare.clone(),
+        trigger_only,
+        chat_session_key: chat_session_key.clone(),
+        remote_im_activation_sources: remote_im_activation_sources.clone(),
+        preloaded_prepare_snapshot: preloaded_prepare_snapshot.take(),
+        persist_user_message_on_next_prepare,
+        archived_before_send_any,
+        dispatch_assistant_message_id: dispatch_assistant_message_id.clone(),
+        failure_persist_target_for_run: failure_persist_target_for_run.clone(),
+        prepared_context: None,
+        chat_started_at,
+        stage_timeline: stage_timeline_for_exec.clone(),
+        conversation_id_for_work_status: conversation_id_for_work_status_for_exec.clone(),
+        request_id_for_work_status: request_id_for_work_status_for_exec.clone(),
+        pending_user_message_append: None,
+        ignore_trailing_user_message_for_idle_compaction: false,
     };
-    let mut prepared_context = prepare_request_context(persist_user_message_on_next_prepare)?;
-    if let Some(append_input) = pending_user_message_append.take() {
-        conversation_service_v2()
-            .append_user_message(&state, &append_input)
-            .await?;
+    let mut dispatch_round = DispatchRound::new_for_core(&state, &conversation_id_for_round, exec);
+    run_dispatch_fsm(&mut dispatch_round, Some(DispatchState::StartStream)).await?;
+    if let Err(err) = &dispatch_round.batch_outcome {
+        return Err(err.clone());
     }
-    let ignore_trailing_user_message_for_idle_compaction =
-        persist_user_message_on_next_prepare && !trigger_only;
-    let prompt_media_changed = apply_prompt_image_fallbacks_to_prepared(
-        &state,
-        &prepared_context.2,
-        &app_config,
-        &selected_api,
-        &mut prepared_context.1,
-    )
-    .await?
-        | drop_unsupported_prepared_audios(&selected_api, &mut prepared_context.1);
-    if prompt_media_changed && prepared_context.5.is_some() {
-        prepared_context.5 = Some(conversation_prompt_service().estimate_prepared_prompt_tokens(
-            &prepared_context.1,
-            &selected_api,
-            &resolve_estimate_tool_definitions(
-                &selected_api,
-                &prepared_context.4,
-                Some(&state),
-                &chat_session_key,
-            ),
-        ));
-    }
-    let conversation_for_compaction = prepared_context.9.clone();
-    let current_agent_id_for_compaction = prepared_context.4.id.clone();
-    let estimated_prompt_tokens_before_send = prepared_context.5;
-    let is_runtime_conversation = prepared_context.10;
-    if is_runtime_conversation {
-        if let Some(_conversation_id) = requested_conversation_id.as_deref() {
-            runtime_log_debug(
-                "[存储] 发送前检查 跳过 原因=delegate_runtime_thread".to_string(),
-            );
-        }
-    } else {
-        if runtime_context.remote_im_reply_delegate_id.is_none() {
-            if let Some(elapsed_hours) = remote_im_auto_compaction_idle_hours_if_due(
-                &conversation_for_compaction,
-                ignore_trailing_user_message_for_idle_compaction,
-            ) {
-            runtime_log_info(format!(
-                "[远程IM] 开始 任务=发送前自动压缩 消息数={} 空闲小时={} 阈值小时={}",
-                conversation_for_compaction.messages.len(),
-                elapsed_hours,
-                REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS
-            ));
-            let _ = on_delta.send(round_completed_delta_event(
-                &conversation_for_compaction.id,
-                runtime_context.request_id.as_deref(),
-                "",
-                None,
-            ));
-            if let Err(err) =
-                clear_conversation_stream_runtime_cache(&state, &conversation_for_compaction.id)
-            {
-                runtime_log_warn(format!(
-                    "[聊天] 远程联系人发送前自动压缩清理失败 错误={}",
-                    err
-                ));
-            }
-            let archive_res = run_context_compaction_pipeline(
-                &state,
-                &selected_api,
-                &resolved_api,
-                &conversation_for_compaction,
-                &current_agent_id_for_compaction,
-                "remote_im_idle_10h",
-                "COMPACTION-AUTO",
-                &[],
-                false,
-            )
-            .await;
-            match archive_res {
-                Ok(result) => {
-                    archived_before_send_any = archived_before_send_any || result.archived;
-                    let done_message = if result
-                        .warning
-                        .as_deref()
-                        .unwrap_or("")
-                        .trim()
-                        .is_empty()
-                    {
-                        "远程联系人会话已自动整理，正在重新开始当前调度...".to_string()
-                    } else {
-                        format!(
-                            "远程联系人会话自动整理完成（{}），正在重新开始当前调度...",
-                            result.warning.unwrap_or_default()
-                        )
-                    };
-                    let _ = on_delta.send(round_completed_delta_event(
-                        &conversation_for_compaction.id,
-                        runtime_context.request_id.as_deref(),
-                        &done_message,
-                        None,
-                    ));
-                    dispatch_assistant_message_id = restart_dispatch_round_after_context_compaction(
-                        &state,
-                        &mut runtime_context,
-                        &conversation_for_compaction.id,
-                        &current_agent_id_for_compaction,
-                        "after_auto_compaction",
-                        &chat_session_key,
-                    )?;
-                    preloaded_prepare_snapshot = None;
-                    persist_user_message_on_next_prepare = false;
-                    continue 'dispatch;
-                }
-                Err(err) => {
-                    runtime_log_error(format!(
-                        "[远程IM] 失败 任务=发送前自动压缩 空闲小时={} 错误={}",
-                        elapsed_hours, err
-                    ));
-                }
-            }
-            }
-        }
-        if runtime_context.remote_im_dynamic_boundary
-            || runtime_context.remote_im_reply_delegate_id.is_some()
-        {
-            runtime_log_warn(format!(
-                "[远程IM] 跳过 任务=发送前自动整理 原因={}",
-                if runtime_context.remote_im_dynamic_boundary {
-                    "dynamic_boundary"
-                } else {
-                    // 普通 A 不能在委托冻结后再以全局 block 执行：并发消息可在
-                    // 任意时刻落库。远程应答委托的启动/续调始终以私有快照为准。
-                    "remote_reply_delegate_frozen_snapshot"
-                }
-            ));
-        } else {
-        let usage_resolution = conversation_prompt_service().prime_runtime_trusted_prompt_usage(
-            &mut runtime_context,
-            &conversation_for_compaction,
-            &prepared_context.1,
-            &selected_api,
-            &resolve_estimate_tool_definitions(
-                &selected_api,
-                &prepared_context.4,
-                Some(&state),
-                &chat_session_key,
-            ),
-        );
-        let latest_real_usage = runtime_context
-            .trusted_prompt_usage
-            .as_ref()
-            .copied()
-            .filter(|usage| !usage.estimated);
-        let (decision, decision_source) = decide_archive_before_send_from_usage(
-            &usage_resolution,
-            archive_pipeline_has_assistant_reply(&conversation_for_compaction),
-            round_started_by_context_compaction(runtime_context.dispatch_reason.as_deref()),
-        );
-        runtime_log_info(format!(
-            "[存储] 发送前归档检查 需归档={} 强制={} 原因={} 占用比={:.4} 来源={} 真实输入={} 真实占用比={} 估算输入={} 窗口={}",
-            decision.should_archive,
-            decision.forced,
-            decision.reason,
-            decision.usage_ratio,
-            decision_source,
-            latest_real_usage.map(|usage| usage.effective_prompt_tokens.to_string()).unwrap_or_else(|| "无".to_string()),
-            latest_real_usage.map(|usage| format!("{:.4}", usage.context_usage_ratio)).unwrap_or_else(|| "无".to_string()),
-            usage_resolution
-                .estimated_prompt_tokens
-                .or(estimated_prompt_tokens_before_send)
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| "无".to_string()),
-            selected_api.context_window_tokens
-        ));
-        if decision.should_archive {
-            let _ = on_delta.send(round_completed_delta_event(
-                &conversation_for_compaction.id,
-                runtime_context.request_id.as_deref(),
-                "",
-                None,
-            ));
-            if let Err(err) =
-                clear_conversation_stream_runtime_cache(&state, &conversation_for_compaction.id)
-            {
-                runtime_log_warn(format!(
-                    "[聊天] 发送前压缩清理失败 原因={} 错误={}",
-                    decision.reason, err
-                ));
-            }
+    let exec = dispatch_round
+        .take_core()
+        .ok_or_else(|| "调度执行器上下文丢失".to_string())?;
+    runtime_context = exec.runtime_context;
+    dispatch_assistant_message_id = exec.dispatch_assistant_message_id;
+    // preloaded_prepare_snapshot / persist_user_message_on_next_prepare 不搬回局部：
+    // 本轮所有出口都不再读它们，唯一的回轮路径（工具中途压缩）在 continue 前显式重置成
+    // None / false，搬回也是被覆盖。等 5/6 段搬进状态机时，这两个字段改为随执行器跨轮存活。
+    archived_before_send_any = exec.archived_before_send_any;
+    let prepared_context = exec
+        .prepared_context
+        .ok_or_else(|| "准备上下文未产出".to_string())?;
 
-            let archive_res = run_context_compaction_pipeline(
-                &state,
-                &selected_api,
-                &resolved_api,
-                &conversation_for_compaction,
-                &current_agent_id_for_compaction,
-                &decision.reason,
-                "COMPACTION-AUTO",
-                &[],
-                false,
-            )
-            .await;
-
-            match archive_res {
-                Ok(result) => {
-                    archived_before_send_any = archived_before_send_any || result.archived;
-                    if decision.forced {
-                        let done_message = if result.warning.as_deref().unwrap_or("").trim().is_empty() {
-                            "整理完成，正在重新开始当前调度...".to_string()
-                        } else {
-                            format!(
-                                "整理完成（降级摘要），正在重新开始当前调度：{}",
-                                result.warning.unwrap_or_default()
-                            )
-                        };
-                        runtime_log_info(format!(
-                            "[聊天] 发送前压缩完成 原因={} 消息={}",
-                            decision.reason, done_message
-                        ));
-                    }
-                    runtime_log_info(format!(
-                        "[聊天] 发送前整理命中，当前调度闭口并准备重开 原因={}",
-                        decision.reason
-                    ));
-                    dispatch_assistant_message_id = restart_dispatch_round_after_context_compaction(
-                        &state,
-                        &mut runtime_context,
-                        &conversation_for_compaction.id,
-                        &current_agent_id_for_compaction,
-                        "after_auto_compaction",
-                        &chat_session_key,
-                    )?;
-                    preloaded_prepare_snapshot = None;
-                    persist_user_message_on_next_prepare = false;
-                    continue 'dispatch;
-                }
-                Err(err) => {
-                    return Err(format!("整理失败：{err}"));
-                }
-            }
-        }
-        }
-    }
-    log_run_stage("pre_send_archive_checked");
+    // 发送前整理已由状态 4（core.compact_context）承担：需要整理时它已经把本轮闭口重开，
+    // 走到这里就代表「无需整理」，直接进入发起流式。
 
     let (
         _primary_model_name,
