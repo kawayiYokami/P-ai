@@ -443,11 +443,6 @@ enum RetryKind {
     NonRetryable,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
-struct RetryBudget {
-    used: u32,
-}
-
 // 退避基线对齐 opencode：初始 2s、每次翻倍、向上抖动 25%、无 retry-after 时封顶 30s。
 const RETRY_INITIAL_DELAY_MS: u64 = 2_000;
 const RETRY_BACKOFF_FACTOR: u64 = 2;
@@ -584,12 +579,8 @@ enum AttemptRetryDecision {
 /// 请求层重试下沉后，attempt 层不再重跑：工具执行史不再是判据（`call_model_dispatch`
 /// 内的每次请求自带零 delta 门禁，重发同一请求不会把同一批工具副作用再执行一遍）。
 /// 这里只区分失败性质，调用方对 Retry 与 Stop 一律按候选模型失败收口。
-fn decide_attempt_retry(
-    retry_kind: RetryKind,
-    retry_used: u32,
-    max_attempts: u32,
-) -> AttemptRetryDecision {
-    if retry_kind_is_retryable(retry_kind) && retry_used < max_attempts {
+fn decide_attempt_retry(retry_kind: RetryKind) -> AttemptRetryDecision {
+    if retry_kind_is_retryable(retry_kind) {
         AttemptRetryDecision::Retry
     } else {
         AttemptRetryDecision::Stop
@@ -1769,7 +1760,6 @@ async fn send_chat_message_inner(
             ));
             continue;
         }
-        let retry_budget = RetryBudget::default();
         // 请求层重试预算：attempt 层只计算一次，向下透传，不再自己重跑 attempt。
         let max_attempts = effective_retry_count(candidate_selected_api.failure_retry_count);
         let mut attempt: usize = 0;
@@ -1877,7 +1867,7 @@ async fn send_chat_message_inner(
                 );                continue 'dispatch;
             }
 
-            // Visible 成功：随栈销毁即清零（RetryBudget为请求内局部变量，不跨请求）
+            // Visible 成功：本候选轮次收口，不再重试
             if let Ok(reply) = &chat_round_execution.result {
                 if matches!(
                     model_reply_content_state(reply),
@@ -1990,11 +1980,7 @@ async fn send_chat_message_inner(
                 }
             };
 
-            match decide_attempt_retry(
-                retry_kind,
-                retry_budget.used,
-                max_attempts,
-            ) {
+            match decide_attempt_retry(retry_kind) {
                 // 重试已下沉到请求层：attempt 层不再重跑。Retry 与 Stop 一律按候选模型
                 // 失败收口（记录一次失败，允许切下一个候选；单候选时直接结束）。
                 // StopBecauseToolsExecuted 已退役：走到这里只为穷举，行为与收口一致。
@@ -4434,46 +4420,25 @@ mod core_send_inner_tests {
     }
 
     #[test]
-    fn retry_budget_should_reset_on_success_via_new_request_scope() {
-        // 成功清零 = 请求内局部变量随栈销毁；用“新请求从 0 开始”来验证语义
-        let budget_after_success = RetryBudget::default();
-        assert_eq!(budget_after_success.used, 0);
-
-        // 已耗尽的预算在新请求里应重新可用
-        let exhausted = RetryBudget {
-            used: RETRY_DEFAULT_MAX_ATTEMPTS,
-        };
-        assert!(!(exhausted.used < RETRY_DEFAULT_MAX_ATTEMPTS));
-        let fresh = RetryBudget::default();
-        assert!(fresh.used < RETRY_DEFAULT_MAX_ATTEMPTS);
-    }
-
-    #[test]
-    fn attempt_retry_classifies_by_kind_and_budget_only() {
+    fn attempt_retry_classifies_by_kind_only() {
         // 请求层重试下沉后，工具执行史不再参与 attempt 决策（decide 的签名里
-        // 已经没有工具次数这一项）：只看失败性质与预算。执行过工具的一轮，
-        // 请求层在零 delta 阶段照样重试，attempt 层一律收口不再重跑。
-        // 可重试失败且预算未用完：标记为 Retry（调用方与 Stop 同路收口，
-        // 不再重跑 attempt；真正的重试由请求层完成）。
+        // 已经没有工具次数这一项），预算也不再参与：attempt 层不重跑，只按失败
+        // 性质给出决策位，调用方对 Retry 与 Stop 同路收口。真正的重试由请求层完成。
         assert_eq!(
-            decide_attempt_retry(RetryKind::RateLimited, 0, 5),
+            decide_attempt_retry(RetryKind::RateLimited),
             AttemptRetryDecision::Retry
         );
         assert_eq!(
-            decide_attempt_retry(RetryKind::Empty, 0, 5),
+            decide_attempt_retry(RetryKind::Empty),
             AttemptRetryDecision::Retry
         );
         assert_eq!(
-            decide_attempt_retry(RetryKind::Transport, 4, 5),
+            decide_attempt_retry(RetryKind::Transport),
             AttemptRetryDecision::Retry
         );
-        // 额度用尽或本就不可重试：按候选模型失败收口，允许切下一个候选。
+        // 本就不可重试：按候选模型失败收口，允许切下一个候选。
         assert_eq!(
-            decide_attempt_retry(RetryKind::ServerError, 5, 5),
-            AttemptRetryDecision::Stop
-        );
-        assert_eq!(
-            decide_attempt_retry(RetryKind::NonRetryable, 0, 5),
+            decide_attempt_retry(RetryKind::NonRetryable),
             AttemptRetryDecision::Stop
         );
     }
