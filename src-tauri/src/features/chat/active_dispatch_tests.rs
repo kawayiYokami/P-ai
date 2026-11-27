@@ -120,7 +120,7 @@
     fn recovery_guided_event_should_be_system_guided_and_english() {
         let state = test_chat_runtime_state();
         let conversation_id = active_dispatch_test_conversation(&state);
-        let event = build_recovery_system_guided_event(&state, &conversation_id)
+        let event = build_recovery_system_guided_event(&state, &conversation_id, RECOVERY_SYSTEM_GUIDED_TEXT)
             .expect("build recovery event");
 
         assert!(
@@ -200,7 +200,7 @@
         let first_id = first.id.clone();
 
         // 第一步：发起调度。这时候内存队列还是空的，引导必须直接开跑。
-        let event = build_recovery_system_guided_event(&state, &conversation_id)
+        let event = build_recovery_system_guided_event(&state, &conversation_id, RECOVERY_SYSTEM_GUIDED_TEXT)
             .expect("build recovery event");
         let ingress = ingress_chat_event(&state, event).expect("ingress");
         assert!(
@@ -297,4 +297,131 @@
         let decoded: Vec<ChatPendingEvent> =
             serde_json::from_str(&records[0].pending_queue_json).expect("decode queue");
         assert_eq!(decoded.len(), 5, "落盘的是最后一次那一刻的完整队列");
+    }
+
+    // ==================== 重启原因 → 复活引导语 ====================
+
+    /// 从复活消息里取正文：这几条测试关心的就是「模型看到的那句话」。
+    fn recovery_guided_text_of(event: &ChatPendingEvent) -> &str {
+        match &event.messages[0].parts[0] {
+            MessagePart::Text { text, .. } => text.as_str(),
+            other => panic!("复活消息必须是文本：{other:?}"),
+        }
+    }
+
+    /// 没有原因文件（首次启动、正常退出后重启）：用默认那句「意外退出」。
+    #[test]
+    fn recovery_without_restart_reason_should_use_default_text() {
+        let state = test_chat_runtime_state();
+
+        let guided = resolve_recovery_guided_text(&state);
+        assert_eq!(
+            guided, RECOVERY_SYSTEM_GUIDED_TEXT,
+            "没有原因时必须退回默认引导语"
+        );
+        assert_eq!(guided, "System exited unexpectedly. Please continue.");
+    }
+
+    /// 更新导致的重启：原因文件在，复活就用更新那句，而且要真进到消息正文里。
+    #[test]
+    fn recovery_should_use_update_reason_text() {
+        let state = test_chat_runtime_state();
+        let conversation_id = active_dispatch_test_conversation(&state);
+
+        write_restart_reason(&state, RestartReason::Update);
+
+        let guided = resolve_recovery_guided_text(&state);
+        assert_eq!(guided, "PAI has been updated. Please continue.");
+        let event = build_recovery_system_guided_event(&state, &conversation_id, &guided)
+            .expect("build recovery event");
+        assert_eq!(
+            recovery_guided_text_of(&event),
+            "PAI has been updated. Please continue.",
+            "原因文本必须原样进到复活消息里"
+        );
+    }
+
+    /// 用户主动关闭导致的重启：换另一句，跟更新那句不能混。
+    #[test]
+    fn recovery_should_use_user_exit_reason_text() {
+        let state = test_chat_runtime_state();
+        let conversation_id = active_dispatch_test_conversation(&state);
+
+        write_restart_reason(&state, RestartReason::UserExit);
+
+        let guided = resolve_recovery_guided_text(&state);
+        assert_eq!(
+            guided,
+            "The user closed PAI during the last dispatch. PAI has restarted. Please continue."
+        );
+        let event = build_recovery_system_guided_event(&state, &conversation_id, &guided)
+            .expect("build recovery event");
+        assert_eq!(
+            recovery_guided_text_of(&event),
+            "The user closed PAI during the last dispatch. PAI has restarted. Please continue."
+        );
+        assert_ne!(
+            guided,
+            "PAI has been updated. Please continue.",
+            "两档文案不能撞在一起"
+        );
+    }
+
+    /// 原因只服务一次启动：恢复走完必须把文件删掉，下一次启动读不到它。
+    #[test]
+    fn recovery_should_clear_restart_reason_after_dispatch() {
+        let state = test_chat_runtime_state();
+        write_restart_reason(&state, RestartReason::Update);
+        let path = restart_reason_path(&state.data_path);
+        assert!(path.exists(), "写完之后文件应该在");
+
+        // 没有待复活记录：恢复函数走「无记录即返回」这条路，正好只验清理不会真发调度。
+        recover_interrupted_active_dispatches(&state);
+
+        assert!(!path.exists(), "恢复走完原因文件必须被删掉");
+        assert_eq!(
+            resolve_recovery_guided_text(&state),
+            RECOVERY_SYSTEM_GUIDED_TEXT,
+            "删掉之后再读只能读到默认"
+        );
+    }
+
+    /// 写了原因但进程没重起来：超过过期窗口后一律不认，并且顺手清掉。
+    #[test]
+    fn expired_restart_reason_should_fall_back_and_clear() {
+        let state = test_chat_runtime_state();
+        let path = restart_reason_path(&state.data_path);
+        std::fs::create_dir_all(path.parent().expect("state dir")).expect("create state dir");
+        let stale_at = (now_utc() - time::Duration::seconds(RESTART_REASON_MAX_AGE_SECONDS + 60))
+            .format(&time::format_description::well_known::Rfc3339)
+            .expect("format stale time");
+        let raw = serde_json::json!({
+            "reason": "update",
+            "text": "PAI has been updated. Please continue.",
+            "writtenAt": stale_at,
+        });
+        std::fs::write(&path, serde_json::to_vec(&raw).expect("serialize")).expect("write stale");
+
+        assert_eq!(
+            resolve_recovery_guided_text(&state),
+            RECOVERY_SYSTEM_GUIDED_TEXT,
+            "过期原因不许被当成刚刚更新过"
+        );
+        assert!(!path.exists(), "过期原因读一次就该清掉");
+    }
+
+    /// 写不进去（state 目录被占成文件）：只记 warn，不许 panic，复活退化到默认。
+    #[test]
+    fn restart_reason_write_failure_should_not_panic_and_fall_back() {
+        let state = test_chat_runtime_state();
+        let state_dir = app_layout_state_dir(&state.data_path);
+        std::fs::write(&state_dir, b"occupied by a file").expect("occupy state path");
+
+        write_restart_reason(&state, RestartReason::Update);
+
+        assert_eq!(
+            resolve_recovery_guided_text(&state),
+            RECOVERY_SYSTEM_GUIDED_TEXT,
+            "原因没写成，复活必须退化到默认"
+        );
     }

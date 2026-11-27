@@ -5,3 +5,4 @@ include!("short_id.rs");
 include!("activation_token.rs");
 include!("migration.rs");
 include!("service.rs");
+include!("restart_reason.rs");

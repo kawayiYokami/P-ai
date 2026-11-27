@@ -2053,11 +2053,21 @@ pub(crate) fn schedule_interrupted_dispatch_recovery(state: &AppState) {
     });
 }
 
+/// 读一次重启原因，挑出这次复活要用的引导语：读到可用原因就用原因文本，读不到退回默认那句。
+///
+/// 单独成函数是为了让「原因 → 引导语」这一段能被单测直接打到，不必真起一轮调度。
+fn resolve_recovery_guided_text(state: &AppState) -> String {
+    take_restart_reason_text(state).unwrap_or_else(|| RECOVERY_SYSTEM_GUIDED_TEXT.to_string())
+}
+
 /// 读一遍运行态表：每条记录取出即删，还原队列，再塞一条系统引导消息激活会话。
 fn recover_interrupted_active_dispatches(state: &AppState) {
+    // 一次启动只读一次：这条原因服务所有会话，不逐条重读。
+    let guided_text = resolve_recovery_guided_text(state);
     let records = match message_store::active_dispatch_list_all(&state.data_path) {
         Ok(records) => records,
         Err(err) => {
+            // 恢复没跑成，原因先留着（有过期窗口兜底）；清掉会让下一次启动彻底失去线索。
             runtime_log_error(format!(
                 "[聊天调度] 恢复失败 任务=读取调度运行态 错误={err}"
             ));
@@ -2065,6 +2075,8 @@ fn recover_interrupted_active_dispatches(state: &AppState) {
         }
     };
     if records.is_empty() {
+        // 没有要复活的会话，这条原因已经没用了：留着只会在下一次启动被误读。
+        clear_restart_reason(state);
         return;
     }
     runtime_log_info(format!(
@@ -2084,7 +2096,7 @@ fn recover_interrupted_active_dispatches(state: &AppState) {
         }
         // 先发起调度：此刻内存队列还是空的，引导不会被排进队，而是直接开出这一轮。
         // 这一轮一旦起来，会话就在跑，队列里的话取不出来，只能等它收口。
-        let Some(event) = build_recovery_system_guided_event(state, &conversation_id) else {
+        let Some(event) = build_recovery_system_guided_event(state, &conversation_id, &guided_text) else {
             runtime_log_warn(format!(
                 "[聊天调度] 恢复 跳过 会话={conversation_id} 原因=会话不可用"
             ));
@@ -2141,13 +2153,18 @@ fn recover_interrupted_active_dispatches(state: &AppState) {
             )),
         }
     }
+    // 恢复循环全部走完之后清原因：一条原因服务全部会话，不在每条记录里删。
+    clear_restart_reason(state);
     trigger_chat_queue_processing(state);
 }
 
 /// 构造那条固定英文的系统引导消息：系统身份、引导模式、写完历史就激活助理。
+///
+/// `guided_text` 由调用方给：启动时读一次重启原因，读到就用它，读不到才用默认常量。
 fn build_recovery_system_guided_event(
     state: &AppState,
     conversation_id: &str,
+    guided_text: &str,
 ) -> Option<ChatPendingEvent> {
     let meta = conversation_service_v2()
         .get_conversation_meta(state, conversation_id)
@@ -2159,7 +2176,7 @@ fn build_recovery_system_guided_event(
         created_at: now.clone(),
         speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
         parts: vec![MessagePart::Text {
-            text: RECOVERY_SYSTEM_GUIDED_TEXT.to_string(),
+            text: guided_text.to_string(),
             reasoning_content: None,
         }],
         extra_text_blocks: Vec::new(),

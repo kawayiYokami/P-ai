@@ -1756,6 +1756,8 @@ fn build_tray(app: &AppHandle) -> Result<(), String> {
                 dispatch_tray_action(app, "menu", "runtime-logs");
             } else if id == "quit" {
                 runtime_log_info(format!("[系统] 收到动作 来源=menu 动作=quit"));
+                let reason_state = app.state::<AppState>();
+                write_restart_reason(reason_state.inner(), RestartReason::UserExit);
                 graceful_exit_app(app, 0);
             }
         })
@@ -1788,6 +1790,8 @@ fn install_hide_on_close(window: &tauri::WebviewWindow, app: &AppHandle) {
         let _ = window.on_window_event(move |event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 runtime_log_info(format!("[系统] {label} 关闭请求，非 Windows 平台直接退出应用"));
+                let reason_state = app_clone.state::<AppState>();
+                write_restart_reason(reason_state.inner(), RestartReason::UserExit);
                 graceful_exit_app(&app_clone, 0);
             }
         });

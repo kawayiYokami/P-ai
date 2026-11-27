@@ -76,6 +76,10 @@ const CHANGELOG_FETCH_COOLDOWN_HOURS: i64 = 1;
 
 static UPDATE_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 static UPDATE_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
+/// 安装已交给安装器/更新助手、进程即将因更新而退出。
+/// `on_before_exit` 这条退出路径看不到调用方，只能靠它区分「更新导致的退出」与普通退出，
+/// 否则每次关窗口都会被记成更新过。
+static UPDATE_INSTALL_PENDING: AtomicBool = AtomicBool::new(false);
 static PREPARED_GITHUB_UPDATE: Mutex<Option<PreparedGithubUpdate>> = Mutex::new(None);
 static LAST_AUTO_UPDATE_CHECKED_AT: std::sync::Mutex<Option<OffsetDateTime>> =
     std::sync::Mutex::new(None);
@@ -1451,6 +1455,12 @@ fn build_manifest_updater(
             let runtime = detect_update_runtime_paths()?;
             let app_before_exit = app.clone();
             builder = builder.on_before_exit(move || {
+                // 安装器接管后进程会直接退出，走不到 app.restart()，原因只能在这里落。
+                // 没有 UPDATE_INSTALL_PENDING 兜着，普通退出也会被这里记成「更新过」。
+                if UPDATE_INSTALL_PENDING.load(Ordering::SeqCst) {
+                    let state = app_before_exit.state::<AppState>();
+                    write_restart_reason(state.inner(), RestartReason::Update);
+                }
                 shutdown_background_services_before_windows_updater_exit(app_before_exit.clone());
             });
             builder = builder.installer_arg(std::ffi::OsString::from(format!(
@@ -2126,6 +2136,8 @@ async fn apply_prepared_github_update(app: AppHandle) -> Result<(), String> {
                     None,
                 ),
             );
+            // 从这里起进程会因为更新而退出；置位后 on_before_exit 才认得出这次退出的原因。
+            UPDATE_INSTALL_PENDING.store(true, Ordering::SeqCst);
             if let Err(err) = prepared.update.install(&prepared.bytes) {
                 let message = format!("安装安装版更新失败：{err}");
                 emit_update_progress(
@@ -2174,6 +2186,8 @@ async fn apply_prepared_github_update(app: AppHandle) -> Result<(), String> {
                 );
                 return Err(message);
             }
+            let reason_state = app.state::<AppState>();
+            write_restart_reason(reason_state.inner(), RestartReason::Update);
             app.restart()
         }
         PreparedGithubUpdate::Portable(prepared) => {
@@ -2216,6 +2230,9 @@ async fn apply_prepared_github_update(app: AppHandle) -> Result<(), String> {
                 );
                 return Err(message);
             }
+            // 助手进程起来之后、交出控制权之前落原因：再晚进程就被替换掉了。
+            let reason_state = app.state::<AppState>();
+            write_restart_reason(reason_state.inner(), RestartReason::Update);
             emit_update_progress(
                 &app,
                 build_update_progress(
