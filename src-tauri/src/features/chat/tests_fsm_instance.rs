@@ -315,3 +315,213 @@
             "错误要带尝试次数，证明来自尝试循环，实际={err}"
         );
     }
+
+    // ==================== 调度状态机：多轮工具调用的端到端 ====================
+
+    /// 一条工具调用的 info 日志（`tool_execution_round.rs` 每次调用只留这一条）。
+    fn tool_execution_logs(tool_name: &str) -> Vec<String> {
+        let needle = format!("执行工具 工具={tool_name} 结果=");
+        runtime_log_messages_snapshot()
+            .into_iter()
+            .filter(|message| message.contains(&needle))
+            .collect()
+    }
+
+    /// 状态 5 → 6 → 5 的主路径：第一轮返回工具调用、工具真的执行、第二轮产出正文。
+    ///
+    /// 这条从状态 1 一路串到收口，覆盖的是「按原样搬过来的循环还跑得通」这件事本身：
+    /// 第一轮收到 tool_call → 进状态 6 执行工具 → 回状态 5 再请求一轮 → 无工具调用即收口。
+    ///
+    /// 断言落点：
+    /// - 两个 mock 各命中一次（第一轮请求体里没有 `tool_calls`，第二轮有，用这一点分流）；
+    /// - 最终正文是第二轮的文本，不是第一轮的；
+    /// - `执行工具 工具=X 结果=` 这条 info 恰好一条——工具真被调用过一次；
+    /// - 全程只有一个状态机实例、没有重开调度日志。
+    #[test]
+    fn tool_round_should_execute_tool_and_finish_on_next_round() {
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(tool_round_should_execute_tool_and_finish_on_next_round_inner)
+            .expect("spawn dispatch test thread")
+            .join()
+            .expect("dispatch test thread panicked");
+    }
+
+    fn tool_round_should_execute_tool_and_finish_on_next_round_inner() {
+        use httpmock::prelude::*;
+
+        let state = test_chat_runtime_state();
+        let conversation_id = "conversation-fsm-tool-round";
+        let server = MockServer::start();
+        let mut api = test_model_api_config("mock::gpt-4o-mini");
+        api.base_url = format!("{}/v1", server.base_url());
+        let config = test_model_config(vec![api.clone()], "mock::gpt-4o-mini");
+        state_write_config_cached(&state, &config).expect("write config");
+        state_write_agents_cached(&state, &[default_agent(), default_user_persona()])
+            .expect("write agents");
+        persist_session_with_model(&state, conversation_id, "chat", "mock::gpt-4o-mini");
+
+        // 工具名按本轮真实装配出来的清单取，不猜：装配为空这条测试就失去意义，直接红。
+        let chat_session_key = inflight_chat_key(DEFAULT_AGENT_ID, Some(conversation_id));
+        let agent = default_agent();
+        let assembly = test_runtime().block_on(assemble_runtime_tools(
+            &config,
+            &api,
+            &agent,
+            Some(&state),
+            &chat_session_key,
+        ));
+        let available = assembly
+            .tool_definitions
+            .iter()
+            .map(|definition| definition.name.clone())
+            .collect::<Vec<_>>();
+        // 优先挑无副作用、别的用例也不会顺手调的工具。
+        let tool_name = ["windows", "read_media", "config", "read"]
+            .into_iter()
+            .find(|candidate| available.iter().any(|name| name == candidate))
+            .or_else(|| available.first().map(String::as_str))
+            .unwrap_or_else(|| panic!("本轮没有装配出任何工具，多轮工具用例无法成立"))
+            .to_string();
+
+        let round_one_body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            serde_json::json!({
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "mock",
+                "choices": [{
+                    "index": 0,
+                    "delta": {
+                        "role": "assistant",
+                        "tool_calls": [{
+                            "index": 0,
+                            "id": "call_mock_1",
+                            "type": "function",
+                            "function": {
+                                "name": tool_name,
+                                "arguments": "{}"
+                            }
+                        }]
+                    },
+                    "finish_reason": null
+                }]
+            }),
+            serde_json::json!({
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "mock",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "tool_calls"}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+            }),
+        );
+        let round_two_body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            serde_json::json!({
+                "id": "c2",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "mock",
+                "choices": [{
+                    "index": 0,
+                    "delta": {"role": "assistant", "content": "第二轮正文"},
+                    "finish_reason": null
+                }]
+            }),
+            serde_json::json!({
+                "id": "c2",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "mock",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 9, "completion_tokens": 4, "total_tokens": 13}
+            }),
+        );
+
+        // 两轮的请求体只差「历史里有没有工具调用」：第一轮没有，第二轮带上了助手消息的
+        // `tool_calls` 与工具结果。用这一点分流，不靠命中顺序。
+        let first_round = server.mock(|when, then| {
+            when.method(POST)
+                .path("/v1/chat/completions")
+                .body_excludes("tool_calls");
+            then.status(200)
+                .header("content-type", "text/event-stream")
+                .body(round_one_body.clone());
+        });
+        let second_round = server.mock(|when, then| {
+            when.method(POST)
+                .path("/v1/chat/completions")
+                .body_includes("tool_calls");
+            then.status(200)
+                .header("content-type", "text/event-stream")
+                .body(round_two_body.clone());
+        });
+
+        let mut event = test_pending_event(conversation_id);
+        let mut runtime_context = runtime_context_new("user_message", "user_send");
+        runtime_context.request_id = Some("req-fsm-tool-round".to_string());
+        event.runtime_context = Some(runtime_context);
+
+        let outcome = test_runtime().block_on(process_conversation_batch(
+            &state,
+            conversation_id,
+            vec![event],
+        ));
+
+        assert_eq!(
+            outcome.as_ref().ok(),
+            Some(&true),
+            "含工具调用的一轮必须真的跑完一轮助理回复，结果={outcome:?}"
+        );
+        assert_eq!(
+            first_round.hits(),
+            1,
+            "第一轮请求必须真的发出过一次（工具名={tool_name}）"
+        );
+        assert_eq!(
+            second_round.hits(),
+            1,
+            "工具执行后必须回到状态 5 再请求一轮（工具名={tool_name}，可用工具={available:?}）"
+        );
+        assert_eq!(
+            tool_execution_logs(&tool_name).len(),
+            1,
+            "工具必须真的被调用过一次，工具名={tool_name}"
+        );
+        // 最终回复取落盘的助手消息，不取循环内部的中间量：验收要落在最终消费方。
+        let assistant_text = state_read_conversation_cached(&state, conversation_id)
+            .expect("read conversation")
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message.role == "assistant")
+            .map(message_text_content)
+            .expect("本轮必须落盘一条助手消息");
+        assert!(
+            assistant_text.contains("第二轮正文"),
+            "收口必须用第二轮的正文，实际={assistant_text}"
+        );
+        let ids = fsm_instance_ids_for(conversation_id);
+        assert_eq!(
+            ids.len(),
+            1,
+            "一轮多轮工具调用全程只允许一个状态机实例，实际={ids:?}"
+        );
+        // 这条是「由状态机驱动」的前提取证：没有它，两轮请求也可能来自旧路径。
+        assert!(
+            ids
+                .iter()
+                .any(|id| fsm_hook_executed_for(id, "core.start_stream")),
+            "发起流式必须由状态 5 的钩子驱动，实例={ids:?}"
+        );
+        assert!(
+            ids.iter().any(|id| fsm_hook_executed_for(id, "core.run_tools")),
+            "工具执行必须由状态 6 的钩子驱动，实例={ids:?}"
+        );
+        assert!(
+            fsm_reopen_logs_for(conversation_id).is_empty(),
+            "没有压缩时不许出现重开调度日志"
+        );
+    }
