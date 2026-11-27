@@ -756,7 +756,7 @@ fn spawn_remote_im_reply_delegate(
                 }),
                 trigger_only: true,
             };
-            match send_chat_message_inner(request, &state_clone, &channel).await {
+            match send_chat_message_inner(request, &state_clone, &channel, None).await {
                 Ok(_) => {
                     let _ = remote_im_mark_contact_present_and_schedule(
                         &state_clone,

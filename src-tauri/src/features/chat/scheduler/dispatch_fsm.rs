@@ -188,6 +188,18 @@ impl DispatchRound {
     pub(crate) fn take_core(&mut self) -> Option<DispatchExec> {
         self.core.take()
     }
+
+    /// 把执行器装进外层轮次，让同一个实例从当前状态继续跑。
+    ///
+    /// 已有执行器说明调用方自己误用了两次（同一轮只允许一个执行器），直接报错，
+    /// 不静默替换——静默替换会让上一份执行器的状态凭空消失。
+    pub(crate) fn attach_core(&mut self, exec: DispatchExec) -> Result<(), String> {
+        if self.core.is_some() {
+            return Err("调度轮次已有执行器上下文，不能重复装入".to_string());
+        }
+        self.core = Some(exec);
+        Ok(())
+    }
 }
 
 /// 新的实例标识。取短哈希就够——它只用来在日志里区分「同一轮是不是跑了两个实例」。

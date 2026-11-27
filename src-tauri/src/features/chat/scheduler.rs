@@ -1414,6 +1414,8 @@ fn dispatch_hook_chat_activate_round<'a>(round: &'a mut DispatchRound) -> Dispat
                 activating_runtime_context.clone(),
                 activated_remote_im_sources.clone(),
                 &oldest_queue_created_at,
+                // 本轮的状态 3~6 在本实例里跑完：把轮次透下去，不另起状态机实例。
+                Some(&mut *round),
             )
             .await
             {
@@ -1477,6 +1479,8 @@ fn dispatch_hook_chat_activate_round<'a>(round: &'a mut DispatchRound) -> Dispat
                             Some(follow_up_context),
                             follow_up_sources.clone(),
                             &follow_up_started_at,
+                            // 待办逐轮外发是另一轮独立调度，不共用本批的轮次。
+                            None,
                         )
                         .await
                         {
@@ -1627,6 +1631,9 @@ async fn activate_main_assistant(
     runtime_context: Option<RuntimeContext>,
     remote_im_activation_sources: Vec<RemoteImActivationSource>,
     oldest_queue_created_at: &str,
+    // 外层调度轮次：chat 批次入口把状态机轮次透传下来，本轮的状态 3~6 在同一个实例里跑完。
+    // 远程 IM 待办逐轮外发时传 None——那是另一轮独立调度。
+    parent: Option<&mut DispatchRound>,
 ) -> Result<ActivatedAssistantResult, String> {
     // 这里不再看截止时间：它只管 worker 还没起来的活，已经在出队处判过。
     // worker 起来之后只认结束信号，上一层（写历史之后）已经判过。
@@ -1942,7 +1949,7 @@ async fn activate_main_assistant(
     );
 
     // 调用 send_chat_message_inner
-    let result = send_chat_message_inner(request, state, &active_channel).await;
+    let result = send_chat_message_inner(request, state, &active_channel, parent).await;
 
     // WeixinOc 渠道：回复结束后停止 typing
     for (ch_id, contact_id, _) in &weixin_oc_typing_sources {

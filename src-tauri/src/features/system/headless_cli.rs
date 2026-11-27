@@ -249,7 +249,7 @@ async fn headless_cli_run_turn(
         runtime_context: Some(runtime_context),
     };
 
-    let result = send_chat_message_inner(request, state, channel).await?;
+    let result = send_chat_message_inner(request, state, channel, None).await?;
     Ok(if result.final_response_text.trim().is_empty() {
         result.assistant_text
     } else {

@@ -630,10 +630,26 @@ fn tool_loop_round_limit_for_dispatch(explicit: Option<usize>) -> usize {
     explicit.filter(|limit| *limit > 0).unwrap_or(0)
 }
 
+/// 在给定轮次上跑核心执行器的状态 3、4，取出执行器。
+///
+/// 外层轮次与自起轮次共用这一段：两种情形唯一的区别是轮次从哪来，状态怎么推进不变。
+async fn run_core_dispatch_states(round: &mut DispatchRound) -> Result<DispatchExec, String> {
+    run_dispatch_fsm(round, Some(DispatchState::StartStream)).await?;
+    if let Err(err) = &round.batch_outcome {
+        return Err(err.clone());
+    }
+    round
+        .take_core()
+        .ok_or_else(|| "调度执行器上下文丢失".to_string())
+}
+
 async fn send_chat_message_inner(
     input: SendChatRequest,
     state: &AppState,
     on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+    // 外层调度轮次：chat 入口由 scheduler 传进来，状态 3~6 在同一个状态机实例里跑完；
+    // 委托 / 远程应答委托 / 无头 CLI / ACP 没有外层轮次，传 None 自起实例。
+    parent: Option<&mut DispatchRound>,
 ) -> Result<SendChatResult, String> {
     let mut runtime_context = input.runtime_context.clone().unwrap_or_default();
     // 打断自检（最早一道）：确权之后到这里之间隔着事件广播、状态推送与上下文装配，
@@ -1558,6 +1574,8 @@ async fn send_chat_message_inner(
     let mut persist_user_message_on_next_prepare = true;
 
     let mut preloaded_prepare_snapshot = preloaded_prepare_snapshot;
+    // chat 入口带着外层轮次进来：状态 3~6 在同一个状态机实例里跑完，不再另起一个。
+    let mut parent_round = parent;
     'dispatch: loop {
     // 准备上下文与压缩段已由状态 3、状态 4 的钩子承担，见 dispatch_exec.rs。
 
@@ -1599,14 +1617,18 @@ async fn send_chat_message_inner(
         pending_user_message_append: None,
         ignore_trailing_user_message_for_idle_compaction: false,
     };
-    let mut dispatch_round = DispatchRound::new_for_core(&state, &conversation_id_for_round, exec);
-    run_dispatch_fsm(&mut dispatch_round, Some(DispatchState::StartStream)).await?;
-    if let Err(err) = &dispatch_round.batch_outcome {
-        return Err(err.clone());
-    }
-    let exec = dispatch_round
-        .take_core()
-        .ok_or_else(|| "调度执行器上下文丢失".to_string())?;
+    let exec = match parent_round.as_deref_mut() {
+        // 外层轮次复用：把执行器装进去，同一个状态机实例继续跑状态 3/4。
+        Some(round) => {
+            round.attach_core(exec)?;
+            run_core_dispatch_states(round).await?
+        }
+        // 其余入口（委托 / 远程应答委托 / 无头 CLI / ACP）没有外层轮次，自起实例。
+        None => {
+            let mut round = DispatchRound::new_for_core(&state, &conversation_id_for_round, exec);
+            run_core_dispatch_states(&mut round).await?
+        }
+    };
     runtime_context = exec.runtime_context;
     dispatch_assistant_message_id = exec.dispatch_assistant_message_id;
     // preloaded_prepare_snapshot / persist_user_message_on_next_prepare 不搬回局部：
