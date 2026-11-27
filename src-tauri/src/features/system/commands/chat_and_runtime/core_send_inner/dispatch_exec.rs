@@ -1196,10 +1196,12 @@ pub(crate) fn dispatch_hook_core_start_stream<'a>(
             // 没有执行器的批次入口不会跑到 5/6，这条钩子让位。
             return Ok(HookOutcome::Continue);
         };
-        // 进到状态 5 说明工具循环已经在跑，运行时必须在；没有就是接线错了。
-        debug_assert!(exec.tool_loop.is_some());
+        // 进到状态 5 说明工具循环已经在跑，运行时必须在。缺了是接线错，
+        // 不是「没有工作可做」——让位会让框架报「状态没有给出下一站」，绕远路还查不出原因。
         let Some(runtime) = exec.tool_loop.as_mut() else {
-            return Ok(HookOutcome::Continue);
+            return Ok(HookOutcome::Fail(
+                "调度状态 5 缺少工具循环运行时：接线错误".to_string(),
+            ));
         };
         match runtime.step_request().await {
             // 上下文耗尽、本轮没有正文：回同一状态再请求一轮（等价原 continue）。
@@ -1220,9 +1222,11 @@ pub(crate) fn dispatch_hook_core_run_tools<'a>(
         let Some(exec) = round.core.as_mut() else {
             return Ok(HookOutcome::Continue);
         };
-        debug_assert!(exec.tool_loop.is_some());
+        // 同上：跑到状态 6 一定已经有运行时，缺了是接线错，不让位。
         let Some(runtime) = exec.tool_loop.as_mut() else {
-            return Ok(HookOutcome::Continue);
+            return Ok(HookOutcome::Fail(
+                "调度状态 6 缺少工具循环运行时：接线错误".to_string(),
+            ));
         };
         match runtime.step_tools().await {
             Ok(ToolLoopToolStep::Continue) => Ok(HookOutcome::Next(DispatchState::StartStream)),

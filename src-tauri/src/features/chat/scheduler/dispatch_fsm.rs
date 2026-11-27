@@ -281,7 +281,8 @@ pub(crate) async fn run_dispatch_fsm(
     } else {
         DispatchState::RefineActivationWords
     };
-    run_dispatch_fsm_from(round, start, stop_before).await
+    // 新建实例：打「实例启动」。
+    run_dispatch_fsm_body(round, start, stop_before, dispatch_hooks_for).await
 }
 
 /// 从指定状态起跑。
@@ -293,7 +294,10 @@ pub(crate) async fn run_dispatch_fsm_from(
     start: DispatchState,
     stop_before: Option<DispatchState>,
 ) -> Result<(), String> {
-    run_dispatch_fsm_body(round, start, stop_before, dispatch_hooks_for).await
+    // 续跑同一个实例：直接进循环，不打「实例启动」。
+    // 那行日志只属于进入状态机的那一次。工具循环续跑时首状态是「发起流式」，
+    // 若也打日志，一次调度就会出现三条，分不清到底起了几个实例。
+    run_dispatch_fsm_loop(round, start, stop_before, dispatch_hooks_for).await
 }
 
 pub(crate) async fn run_dispatch_fsm_with(
@@ -315,14 +319,27 @@ async fn run_dispatch_fsm_body(
     stop_before: Option<DispatchState>,
     hooks_for: fn(DispatchState) -> Vec<&'static DispatchHook>,
 ) -> Result<(), String> {
-    let mut current = start;
     runtime_log_debug(format!(
         "[调度状态机] 实例启动 instance={} conversation_id={} 首状态={} 边界={}",
         round.fsm_instance_id,
         round.conversation_id,
-        current.as_str(),
+        start.as_str(),
         stop_before.map(|s| s.as_str()).unwrap_or("无"),
     ));
+    run_dispatch_fsm_loop(round, start, stop_before, hooks_for).await
+}
+
+/// 状态机主循环本体：不含「实例启动」日志。
+///
+/// 新建实例（`run_dispatch_fsm_body`）与续跑同一实例（`run_dispatch_fsm_from`）都走这里，
+/// 两者只差那一行启动日志——同一个 instance id 在一次调度里只该打一次。
+async fn run_dispatch_fsm_loop(
+    round: &mut DispatchRound,
+    start: DispatchState,
+    stop_before: Option<DispatchState>,
+    hooks_for: fn(DispatchState) -> Vec<&'static DispatchHook>,
+) -> Result<(), String> {
+    let mut current = start;
     loop {
         let mut next_state = None;
         for hook in hooks_for(current) {

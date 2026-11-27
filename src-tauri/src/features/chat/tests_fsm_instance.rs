@@ -34,8 +34,8 @@
     fn fsm_instance_ids_for(conversation_id: &str) -> Vec<String> {
         let needle = format!("conversation_id={conversation_id}");
         let mut ids: Vec<String> = Vec::new();
-        for message in runtime_log_messages_snapshot() {
-            if !message.contains("[调度状态机] 实例启动") || !message.contains(&needle) {
+        for message in fsm_instance_start_logs_for(conversation_id) {
+            if !message.contains(&needle) {
                 continue;
             }
             let Some(rest) = message.split("instance=").nth(1) else {
@@ -47,6 +47,21 @@
             }
         }
         ids
+    }
+
+    /// 某个会话的「实例启动」日志，**不去重**。
+    ///
+    /// 去重后的 id 集合看不出「同一个实例起了两次」——而这恰好是续跑入口又打一遍
+    /// 启动日志时的形状。一次调度会分阶段进状态机（1/2、3/4）各留一条，所以这里
+    /// 不数条数，交给调用方按「首状态」分辨是阶段启动还是续跑重复。
+    fn fsm_instance_start_logs_for(conversation_id: &str) -> Vec<String> {
+        let needle = format!("conversation_id={conversation_id}");
+        runtime_log_messages_snapshot()
+            .into_iter()
+            .filter(|message| {
+                message.contains("[调度状态机] 实例启动") && message.contains(&needle)
+            })
+            .collect()
     }
 
     /// 某个会话的重开调度日志（压缩重开）。
@@ -130,6 +145,20 @@
             ids.len(),
             1,
             "正常一轮只允许一个状态机实例，实际={ids:?} 结果={outcome:?}"
+        );
+        // 一次调度会分阶段进入状态机：批次入口跑 1/2、核心执行器跑 3/4，
+        // 每个阶段从自己的首状态起各留一条「实例启动」，这是设计，不是重复。
+        // 重复只可能来自续跑：状态 5/6 再进状态机时首状态就是「发起流式」。
+        let start_logs = fsm_instance_start_logs_for(conversation_id);
+        assert!(
+            !start_logs.is_empty(),
+            "本轮必须真的由状态机驱动，实际没有任何「实例启动」日志"
+        );
+        assert!(
+            !start_logs
+                .iter()
+                .any(|log| log.contains("首状态=发起流式")),
+            "续跑同一个实例时不许再打「实例启动」，实际={start_logs:?}"
         );
         assert!(
             fsm_reopen_logs_for(conversation_id).is_empty(),
@@ -508,6 +537,20 @@
             ids.len(),
             1,
             "一轮多轮工具调用全程只允许一个状态机实例，实际={ids:?}"
+        );
+        // 这条是第 2 条 P3 的守卫：工具循环在状态 5/6 续跑同一个实例时不许再打「实例启动」。
+        // 一次调度分阶段进入状态机（批次入口跑 1/2、核心执行器跑 3/4）各留一条启动日志，
+        // 那是设计；续跑的首状态是「发起流式」，出现它才是又打了一遍。
+        let start_logs = fsm_instance_start_logs_for(conversation_id);
+        assert!(
+            !start_logs.is_empty(),
+            "本轮必须真的由状态机驱动，实际没有任何「实例启动」日志"
+        );
+        assert!(
+            !start_logs
+                .iter()
+                .any(|log| log.contains("首状态=发起流式")),
+            "续跑同一个实例时不许再打「实例启动」，实际={start_logs:?}"
         );
         // 这条是「由状态机驱动」的前提取证：没有它，两轮请求也可能来自旧路径。
         assert!(
