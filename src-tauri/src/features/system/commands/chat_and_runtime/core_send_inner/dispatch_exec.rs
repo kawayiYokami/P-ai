@@ -1039,6 +1039,14 @@ impl DispatchExec {
                             &self.chat_session_key,
                         ),
                     );
+                // 播种共享槽必须赶在第一次压缩闸门之前：状态 4 自己不用它，
+                // 但状态 5（续调前）与状态 6（即时）读的就是这份值。
+                if let Some(context) = ctx.8.as_ref() {
+                    conversation_prompt_service().seed_shared_trusted_prompt_usage(
+                        &context.trusted_prompt_usage,
+                        &self.runtime_context,
+                    );
+                }
                 let latest_real_usage = self
                     .runtime_context
                     .trusted_prompt_usage

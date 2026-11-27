@@ -171,22 +171,28 @@ fn tool_continue_compaction_should_restart_dispatch_not_fail_inner() {
     let instant_gate = tool_continue_compaction_logs("[聊天] 工具执行完即时闸门");
     let continue_gate = tool_continue_compaction_logs("[聊天] 工具续调前上下文整理检查");
     let continue_done = tool_continue_compaction_logs("[聊天] 工具续调前上下文整理 完成");
+    let immediate_done = tool_continue_compaction_logs("[聊天] 工具写入前上下文整理");
     let reopen = tool_continue_compaction_logs("[调度状态机] 重开调度");
 
-    // 前提取证：这条用例必须真的走到状态 5 的续调前闸门，且它是「命中」而不是「被短路」。
+    // 前提取证：必须真的有一道压缩闸门命中。
+    //
+    // 命中哪一道取决于共享 trusted usage 有没有播种（与 main 一致）：
+    // 状态 6 的即时闸门把「共享槽里的用量」当作当前输入、再加工具组输入，
+    // 所以播种生效后它常常先命中；未播种时当前输入为 0，才会轮到状态 5 的续调前闸门。
+    // 两条闸门共用同一个重开函数，正题（闭口重开而不是失败）两者都成立。
+    let immediate_hit = instant_gate
+        .iter()
+        .any(|log| log.contains("需整理=true"));
+    let continue_hit = continue_gate
+        .iter()
+        .any(|log| log.contains("是否归档=true"));
     assert!(
-        !continue_gate.is_empty(),
-        "必须走到工具续调前闸门，实际没有这条日志，即时闸门={instant_gate:?}"
+        immediate_hit || continue_hit,
+        "必须有压缩闸门真的命中，实际即时闸门={instant_gate:?} 续调前闸门={continue_gate:?}"
     );
     assert!(
-        continue_gate
-            .iter()
-            .any(|log| log.contains("是否归档=true")),
-        "续调前闸门必须真的命中压缩，实际={continue_gate:?} 即时闸门={instant_gate:?}"
-    );
-    assert!(
-        !continue_done.is_empty(),
-        "续调前压缩必须真的跑完，实际={continue_done:?}"
+        !continue_done.is_empty() || !immediate_done.is_empty(),
+        "命中的压缩必须真的跑完，实际续调前={continue_done:?} 即时={immediate_done:?}"
     );
     // 正题：命中压缩是「闭口重开」，不是「请求失败」。
     assert!(

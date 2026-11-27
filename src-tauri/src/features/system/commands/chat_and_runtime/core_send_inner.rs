@@ -1913,18 +1913,13 @@ async fn drive_chat_dispatch(
         estimated_prompt_tokens,
         is_remote_im_contact_conversation,
         remote_im_contact_processing_mode,
-        tool_loop_auto_compaction_context,
+        _,
         _conversation_for_request,
         _is_runtime_conversation,
         _remote_im_round_send_target,
     ) = prepared_context;
-    if let Some(context) = tool_loop_auto_compaction_context.as_ref() {
-        let mut guard = cache_lock_recover(
-            "trusted_prompt_usage",
-            &context.trusted_prompt_usage,
-        );
-        *guard = runtime_context.trusted_prompt_usage;
-    }
+    // 共享 trusted usage 的播种在状态 4 的发送前检查里做（`seed_shared_trusted_prompt_usage`）：
+    // 播种必须赶在压缩闸门之前，收口处再写一次只会写进一个已经没人读的槽。
     log_run_stage("prompt_ready");
 
     let mut model_reply: Option<ModelReply> = None;

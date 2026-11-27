@@ -400,6 +400,29 @@ impl ConversationPromptService {
         usage
     }
 
+    /// 把本轮播种的用量交给工具循环用的共享槽。
+    ///
+    /// 时机很重要：三道压缩闸门里有两条（状态 5 续调前、状态 6 即时）读的是这份共享值，
+    /// 播种必须发生在第一次闸门之前——放到整轮跑完之后再写，写进的是一份已经没人再读的
+    /// 槽，整轮闸门只能拿本地估算判断。
+    ///
+    /// 不覆盖已有的真实值：共享槽里已经躺着一份模型报过的真实用量时，本轮播种的估算
+    /// （历史里最新一组消息没有真实用量时就会是估算）不许把它盖掉。
+    fn seed_shared_trusted_prompt_usage(
+        &self,
+        trusted_prompt_usage: &std::sync::Mutex<Option<TrustedPromptUsage>>,
+        runtime_context: &RuntimeContext,
+    ) {
+        let Some(incoming) = runtime_context.trusted_prompt_usage else {
+            return;
+        };
+        let mut guard = cache_lock_recover("trusted_prompt_usage", trusted_prompt_usage);
+        if guard.map(|existing| !existing.estimated).unwrap_or(false) {
+            return;
+        }
+        *guard = Some(incoming);
+    }
+
     fn resolve_shared_trusted_prompt_usage_or_estimate(
         &self,
         trusted_prompt_usage: &std::sync::Mutex<Option<TrustedPromptUsage>>,

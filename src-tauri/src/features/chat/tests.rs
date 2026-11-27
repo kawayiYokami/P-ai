@@ -18165,4 +18165,5 @@
     include!("tests_multimodal_url_prepare_wiring.rs");
     include!("tests_fsm_self_loop.rs");
     include!("tests_fsm_run_metadata.rs");
+    include!("tests_fsm_trusted_usage_seed.rs");
 
