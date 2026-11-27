@@ -55,6 +55,15 @@ pub(crate) enum HookOutcome {
     Next(DispatchState),
     /// 结束本次调度。
     End,
+    /// 失败直传调用方：状态机立刻停下并把错误原样交回，不走续调度收尾。
+    ///
+    /// 与「钩子返回 Err」的区别：Err 是「这一步没做成，但调度本身还要收尾」，
+    /// 框架会把它记进 `batch_outcome` 再跳续调度；Fail 是「这个错误必须由调用方
+    /// 自己处置」——例如工具循环里一次请求失败要回到候选模型循环重试或切换，
+    /// 中间插一层收尾就会把候选切换吃掉。
+    ///
+    /// 只允许状态 5（发起流式）/ 6（工具执行）用。其它状态用 Err，语义是收尾。
+    Fail(String),
 }
 
 /// 一条钩子的执行体。
@@ -250,6 +259,19 @@ pub(crate) async fn run_dispatch_fsm(
     round: &mut DispatchRound,
     stop_before: Option<DispatchState>,
 ) -> Result<(), String> {
+    run_dispatch_fsm_with(round, stop_before, dispatch_hooks_for).await
+}
+
+/// 同上，但允许调用方指定「状态 → 钩子表」的取法。
+///
+/// 存在的唯一理由是测试要注入自己的钩子：钩子表是全局静态表，测试没法往里塞
+/// 「故意失败」的钩子；把取表动作变成参数，就能在不改生产表的前提下验证
+/// `Fail` 的传播路径。生产入口只走上面的 `run_dispatch_fsm`。
+pub(crate) async fn run_dispatch_fsm_with(
+    round: &mut DispatchRound,
+    stop_before: Option<DispatchState>,
+    hooks_for: fn(DispatchState) -> Vec<&'static DispatchHook>,
+) -> Result<(), String> {
     let mut current = if round.core.is_some() {
         // 核心执行器路径从状态 3 起：1、2 是 chat 外壳的活，与执行器无关。
         DispatchState::PrepareContext
@@ -265,7 +287,7 @@ pub(crate) async fn run_dispatch_fsm(
     ));
     loop {
         let mut next_state = None;
-        for hook in dispatch_hooks_for(current) {
+        for hook in hooks_for(current) {
             runtime_log_debug(format!(
                 "[调度状态机] 执行钩子 instance={} 状态={} 钩子={} 优先级={}",
                 round.fsm_instance_id,
@@ -288,6 +310,9 @@ pub(crate) async fn run_dispatch_fsm(
                     next_state = Some(next);
                     break;
                 }
+                // 失败直传：不写 batch_outcome、不跑续调度。调用方拿到的错误与
+                // 钩子内部那个 `?` 冒出来的错误是同一个字符串，中间不做任何加工。
+                HookOutcome::Fail(err) => return Err(err),
                 HookOutcome::End => return Ok(()),
             }
         }
@@ -307,7 +332,7 @@ pub(crate) async fn run_dispatch_fsm(
                 return Err(format!(
                     "调度状态「{}」没有给出下一站（钩子 {} 条）",
                     current.as_str(),
-                    dispatch_hooks_for(current).len()
+                    hooks_for(current).len()
                 ))
             }
         }
@@ -359,3 +384,93 @@ static DISPATCH_HOOKS: &[DispatchHook] = &[
         run: dispatch_hook_chat_check_continuation,
     },
 ];
+
+// ==================== 测试用钩子表 ====================
+
+/// 只给测试用：验证 `HookOutcome::Fail` 的传播路径。
+///
+/// 生产钩子表是全局静态表，测试没法往里塞「故意失败」的钩子。这里自带一张表，
+/// 通过 `run_dispatch_fsm_with` 的取表参数注入，生产表一个字节都不改。
+#[cfg(test)]
+mod test_hooks {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const FAIL_MESSAGE: &str = "钩子故意失败";
+
+    /// 续调度钩子被调用的次数。`Fail` 之后必须为 0。
+    static CONTINUATION_CALLS: AtomicUsize = AtomicUsize::new(0);
+
+    pub(crate) fn fail_message() -> &'static str {
+        FAIL_MESSAGE
+    }
+
+    pub(crate) fn reset_continuation_calls() {
+        CONTINUATION_CALLS.store(0, Ordering::SeqCst);
+    }
+
+    pub(crate) fn continuation_calls() -> usize {
+        CONTINUATION_CALLS.load(Ordering::SeqCst)
+    }
+
+    fn run_always_fail<'a>(_round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
+        Box::pin(async move { Ok(HookOutcome::Fail(FAIL_MESSAGE.to_string())) })
+    }
+
+    fn run_to_continuation<'a>(_round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
+        Box::pin(async move { Ok(HookOutcome::Next(DispatchState::CheckContinuation)) })
+    }
+
+    fn run_continuation_marker<'a>(_round: &'a mut DispatchRound) -> DispatchHookFuture<'a> {
+        Box::pin(async move {
+            CONTINUATION_CALLS.fetch_add(1, Ordering::SeqCst);
+            Ok(HookOutcome::End)
+        })
+    }
+
+    /// 首状态（无 core）直接 Fail；续调度状态挂一条计数钩子。
+    static FAIL_HOOKS: &[DispatchHook] = &[
+        DispatchHook {
+            id: "test.always_fail",
+            state: DispatchState::RefineActivationWords,
+            priority: 0,
+            run: run_always_fail,
+        },
+        DispatchHook {
+            id: "test.continuation_marker",
+            state: DispatchState::CheckContinuation,
+            priority: 0,
+            run: run_continuation_marker,
+        },
+    ];
+
+    /// 反向对照：首状态正常跳到续调度，用来验证计数钩子确实会被调到。
+    static CONTINUATION_HOOKS: &[DispatchHook] = &[
+        DispatchHook {
+            id: "test.to_continuation",
+            state: DispatchState::RefineActivationWords,
+            priority: 0,
+            run: run_to_continuation,
+        },
+        DispatchHook {
+            id: "test.continuation_marker",
+            state: DispatchState::CheckContinuation,
+            priority: 0,
+            run: run_continuation_marker,
+        },
+    ];
+
+    pub(crate) fn fail_hooks_for(state: DispatchState) -> Vec<&'static DispatchHook> {
+        FAIL_HOOKS
+            .iter()
+            .filter(|hook| hook.state == state)
+            .collect()
+    }
+
+    pub(crate) fn continuation_hooks_for(state: DispatchState) -> Vec<&'static DispatchHook> {
+        CONTINUATION_HOOKS
+            .iter()
+            .filter(|hook| hook.state == state)
+            .collect()
+    }
+}

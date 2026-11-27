@@ -136,3 +136,94 @@
             "没有压缩时不许出现重开调度日志"
         );
     }
+
+    // ==================== 调度状态机：HookOutcome::Fail 的传播 ====================
+
+    /// `Fail` 必须让状态机立刻停下，并把错误原样交回调用方。
+    ///
+    /// 这条是「钩子里那个 `?` 冒出来的错误 == 调用方拿到的错误」的契约：
+    /// 中间不许加工、不许包装，否则上层按字符串匹配的错误分支（切候选、重开）
+    /// 会全部失配，表现成「报错了但走了收尾」。
+    #[test]
+    fn hook_fail_should_stop_fsm_and_return_error_verbatim() {
+        let state = test_chat_runtime_state();
+        test_hooks::reset_continuation_calls();
+        let mut round = DispatchRound::new(&state, "conversation-fsm-hook-fail", Vec::new());
+        let err = test_runtime()
+            .block_on(run_dispatch_fsm_with(
+                &mut round,
+                None,
+                test_hooks::fail_hooks_for,
+            ))
+            .expect_err("Fail 必须把错误交回调用方，不能当成正常结束");
+        assert_eq!(
+            err,
+            test_hooks::fail_message(),
+            "错误要原样带回，不做任何加工"
+        );
+    }
+
+    /// `Fail` 不是「这一步没做成，去收尾」：它不许写 `batch_outcome`。
+    ///
+    /// 写了就等于向收尾层宣告「这批失败了」，而收尾会释放会话占位、广播队列快照、
+    /// 认领下一批——工具循环的错误路径不能经过这里，否则候选切换当场消失。
+    #[test]
+    fn hook_fail_should_not_touch_batch_outcome() {
+        let state = test_chat_runtime_state();
+        test_hooks::reset_continuation_calls();
+        let mut round =
+            DispatchRound::new(&state, "conversation-fsm-hook-fail-outcome", Vec::new());
+        let _ = test_runtime().block_on(run_dispatch_fsm_with(
+            &mut round,
+            None,
+            test_hooks::fail_hooks_for,
+        ));
+        assert!(
+            round.batch_outcome.is_ok(),
+            "Fail 不许写 batch_outcome，实际={:?}",
+            round.batch_outcome
+        );
+    }
+
+    /// `Fail` 之后续调度钩子一次都不许跑。
+    #[test]
+    fn hook_fail_should_not_enter_continuation() {
+        let state = test_chat_runtime_state();
+        test_hooks::reset_continuation_calls();
+        let mut round =
+            DispatchRound::new(&state, "conversation-fsm-hook-fail-continuation", Vec::new());
+        let _ = test_runtime().block_on(run_dispatch_fsm_with(
+            &mut round,
+            None,
+            test_hooks::fail_hooks_for,
+        ));
+        assert_eq!(
+            test_hooks::continuation_calls(),
+            0,
+            "Fail 之后不许进续调度"
+        );
+    }
+
+    /// 上一条的观测手段自检：把下一站换成续调度时，计数必须变成 1。
+    ///
+    /// 少了这条，「续调度零调用」有可能只是因为计数钩子压根没注册进表——
+    /// 那三条 Fail 测试会一起变成假绿。
+    #[test]
+    fn continuation_marker_should_observe_reached_state() {
+        let state = test_chat_runtime_state();
+        test_hooks::reset_continuation_calls();
+        let mut round =
+            DispatchRound::new(&state, "conversation-fsm-continuation-marker", Vec::new());
+        test_runtime()
+            .block_on(run_dispatch_fsm_with(
+                &mut round,
+                None,
+                test_hooks::continuation_hooks_for,
+            ))
+            .expect("正常跳到续调度不应失败");
+        assert_eq!(
+            test_hooks::continuation_calls(),
+            1,
+            "计数钩子必须能观测到自己被调到"
+        );
+    }
