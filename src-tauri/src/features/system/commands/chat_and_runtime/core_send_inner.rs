@@ -328,11 +328,6 @@ impl DispatchExec {
         self.tool_loop = Some(runtime);
         Ok(())
     }
-
-    /// 取回工具循环运行时：状态 5/6 跑完后由工具循环自己取走。
-    pub(crate) fn take_tool_loop(&mut self) -> Option<ToolLoopRuntime> {
-        self.tool_loop.take()
-    }
 }
 
 fn restart_dispatch_round_after_context_compaction(
@@ -660,7 +655,8 @@ fn tool_loop_round_limit_for_dispatch(explicit: Option<usize>) -> usize {
 ///
 /// 外层轮次与自起轮次共用这一段：两种情形唯一的区别是轮次从哪来，状态怎么推进不变。
 async fn run_core_dispatch_states(round: &mut DispatchRound) -> Result<(), String> {
-    run_dispatch_fsm(round, Some(DispatchState::StartStream)).await?;
+    // 一路跑到续调度之前：3 准备 → 4 压缩 → 5 请求 → 6 工具 → 回 5…… 直到本轮收口。
+    run_dispatch_fsm(round, Some(DispatchState::CheckContinuation)).await?;
     if let Err(err) = &round.batch_outcome {
         return Err(err.clone());
     }
@@ -1966,7 +1962,9 @@ async fn drive_chat_dispatch(
     let mut fatal_error: Option<String> = None;
     let prepared_prompt = prepared_prompt;
     let mut conversation_for_request = conversation_for_request;
-    for (candidate_index, candidate_api_id) in candidate_api_ids.iter().enumerate() {
+    // 候选切换已由状态 5 的转移边承担：这里只保留一次「取结果」的调用。
+    // 循环结构与压缩重开的旧处理暂时留着，C2c 整段删除。
+    for (candidate_index, candidate_api_id) in candidate_api_ids.iter().take(1).enumerate() {
         let candidate_stage = format!(
             "model_candidate.start[candidate_index={},candidate_api_id={}]",
             candidate_index, candidate_api_id

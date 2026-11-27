@@ -1188,6 +1188,24 @@ pub(crate) fn dispatch_hook_core_compact_context<'a>(
 ///
 /// 与状态 3/4 不同，这条钩子的错误走 `Fail`：请求失败必须原样回到调用方的
 /// 候选模型循环去重试或切换，中间夹一层续调度收尾会把候选切换吃掉。
+/// 把工具循环运行时的收口结果写进执行器。
+///
+/// 状态 5（没有工具调用直接收口）与状态 6（工具跑完）都走这里落结果，
+/// 归属只有一处：运行时在这里被取出，回复与 usage 写进 `exec`。
+fn take_tool_loop_reply(exec: &mut DispatchExec) -> Result<(), String> {
+    let Some(runtime) = exec.tool_loop.take() else {
+        return Ok(());
+    };
+    if let Some(reply) = runtime.finished {
+        exec.last_model_usage = reply
+            .usage
+            .clone()
+            .or_else(|| exec.last_model_usage.clone());
+        exec.model_reply = Some(reply);
+    }
+    Ok(())
+}
+
 /// 用执行器里的准备上下文给本轮装一份工具循环运行时。
 ///
 /// 构造归状态 5：候选模型与它的解析配置都在这里决定，所以候选切换后重新进状态 5
@@ -1303,23 +1321,51 @@ pub(crate) fn dispatch_hook_core_start_stream<'a>(
         if runtime_absent {
             attach_core_tool_loop_runtime(round).await?;
         }
+        // 单步请求：运行时借用只活在这个块里，出来才好写执行器。
+        let step = {
+            let Some(exec) = round.core.as_mut() else {
+                return Ok(HookOutcome::Continue);
+            };
+            // 走到这里运行时必须在。缺了是接线错，不是「没有工作可做」——
+            // 让位会让框架报「状态没有给出下一站」，绕远路还查不出原因。
+            let Some(runtime) = exec.tool_loop.as_mut() else {
+                return Ok(HookOutcome::Fail(
+                    "调度状态 5 缺少工具循环运行时：接线错误".to_string(),
+                ));
+            };
+            runtime.step_request().await
+        };
         let Some(exec) = round.core.as_mut() else {
             return Ok(HookOutcome::Continue);
         };
-        // 走到这里运行时必须在。缺了是接线错，不是「没有工作可做」——
-        // 让位会让框架报「状态没有给出下一站」，绕远路还查不出原因。
-        let Some(runtime) = exec.tool_loop.as_mut() else {
-            return Ok(HookOutcome::Fail(
-                "调度状态 5 缺少工具循环运行时：接线错误".to_string(),
-            ));
-        };
-        match runtime.step_request().await {
+        match step {
             // 上下文耗尽、本轮没有正文：回同一状态再请求一轮（等价原 continue）。
             Ok(ToolLoopRequestStep::Retry) => Ok(HookOutcome::Next(DispatchState::StartStream)),
             Ok(ToolLoopRequestStep::NeedTools) => Ok(HookOutcome::Next(DispatchState::RunTools)),
-            Ok(ToolLoopRequestStep::Finished) => Ok(HookOutcome::End),
-            // 请求失败：错误直传调用方，不写 batch_outcome、不进续调度。
-            Err(err) => Ok(HookOutcome::Fail(err)),
+            // 没有工具调用：本轮请求收口，结果写进执行器，去续调度。
+            Ok(ToolLoopRequestStep::Finished) => {
+                take_tool_loop_reply(&mut *exec)?;
+                Ok(HookOutcome::Next(DispatchState::CheckContinuation))
+            }
+            // 请求失败：还有候选就换下一个（回状态 5，钩子按新候选重建运行时）；
+            // 没有候选就记成致命错误，交给续调度收口。
+            Err(err) => {
+                let candidate_id = exec
+                    .candidate_api_ids
+                    .get(exec.candidate_index)
+                    .cloned()
+                    .unwrap_or_else(|| exec.selected_api.id.clone());
+                exec.fallback_errors
+                    .push(format!("{candidate_id}: {err}"));
+                exec.tool_loop = None;
+                exec.candidate_index += 1;
+                if exec.candidate_index < exec.candidate_api_ids.len() {
+                    Ok(HookOutcome::Next(DispatchState::StartStream))
+                } else {
+                    exec.fatal_error = Some(err);
+                    Ok(HookOutcome::Next(DispatchState::CheckContinuation))
+                }
+            }
         }
     })
 }
@@ -1329,20 +1375,49 @@ pub(crate) fn dispatch_hook_core_run_tools<'a>(
     round: &'a mut DispatchRound,
 ) -> DispatchHookFuture<'a> {
     Box::pin(async move {
-        let Some(exec) = round.core.as_mut() else {
-            return Ok(HookOutcome::Continue);
+        let step = {
+            let Some(exec) = round.core.as_mut() else {
+                return Ok(HookOutcome::Continue);
+            };
+            // 同上：跑到状态 6 一定已经有运行时，缺了是接线错，不让位。
+            let Some(runtime) = exec.tool_loop.as_mut() else {
+                return Ok(HookOutcome::Fail(
+                    "调度状态 6 缺少工具循环运行时：接线错误".to_string(),
+                ));
+            };
+            runtime.step_tools().await
         };
-        // 同上：跑到状态 6 一定已经有运行时，缺了是接线错，不让位。
-        let Some(runtime) = exec.tool_loop.as_mut() else {
-            return Ok(HookOutcome::Fail(
-                "调度状态 6 缺少工具循环运行时：接线错误".to_string(),
-            ));
-        };
-        match runtime.step_tools().await {
+        match step {
             Ok(ToolLoopToolStep::Continue) => Ok(HookOutcome::Next(DispatchState::StartStream)),
-            Ok(ToolLoopToolStep::Finished) => Ok(HookOutcome::End),
-            // 工具中途压缩：本次调度闭口，外层用新实例从状态 3 重开（不是状态边）。
-            Ok(ToolLoopToolStep::RestartAfterCompaction) => Ok(HookOutcome::End),
+            // 工具跑完：本轮收口，结果写进执行器，去续调度。
+            Ok(ToolLoopToolStep::Finished) => {
+                let Some(exec) = round.core.as_mut() else {
+                    return Ok(HookOutcome::Continue);
+                };
+                take_tool_loop_reply(&mut *exec)?;
+                Ok(HookOutcome::Next(DispatchState::CheckContinuation))
+            }
+            // 工具中途压缩：本次调度闭口，用新实例回状态 3 重开。
+            // 重开前必须清掉三样，否则会拿压缩前的旧快照再准备一次上下文：
+            // 预加载快照、写用户消息的开关、已装入的运行时。
+            Ok(ToolLoopToolStep::RestartAfterCompaction) => {
+                {
+                    let Some(exec) = round.core.as_mut() else {
+                        return Ok(HookOutcome::Continue);
+                    };
+                    exec.preloaded_prepare_snapshot = None;
+                    exec.persist_user_message_on_next_prepare = false;
+                    exec.tool_loop = None;
+                }
+                let previous_instance = round.fsm_instance_id.clone();
+                let next_instance = round.reopen_fsm_instance();
+                log_dispatch_reopen(
+                    &round.conversation_id,
+                    previous_instance.as_str(),
+                    next_instance.as_str(),
+                );
+                Ok(HookOutcome::Next(DispatchState::PrepareContext))
+            }
             Err(err) => Ok(HookOutcome::Fail(err)),
         }
     })

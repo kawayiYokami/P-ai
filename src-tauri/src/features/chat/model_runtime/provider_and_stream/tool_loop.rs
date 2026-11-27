@@ -696,19 +696,12 @@ async fn run_genai_tool_loop(
         &usage_conversation_id,
         request_max_attempts,
     );
-    // 状态 5/6 归这里驱动：core 跑完 3/4 停在「发起流式」把控制权交过来，
-    // 我们从状态 5 一路跑到收口。压缩重开不是状态边，跑完由外层换新实例从状态 3 起。
-    let fsm_result = run_dispatch_fsm_from(round, DispatchState::StartStream, None).await;
-    // 先取回运行时再上抛错误：留在轮次里会让下一次装入直接报错。
-    let runtime = round
-        .take_tool_loop()
-        .ok_or_else(|| "工具循环运行时丢失".to_string())?;
-    fsm_result?;
-    if runtime.restart_after_compaction {
-        return Err(CHAT_DISPATCH_RESTART_AFTER_COMPACTION.to_string());
-    }
-    runtime
-        .finished
+    // 状态 5/6 已由 `run_core_dispatch_states` 一路驱动到收口，结果写进了执行器。
+    // 这里只把结果取出来交给调用方——外部入口（委托 / 无头 CLI / 远程应答）仍走这条路径。
+    round
+        .core
+        .as_ref()
+        .and_then(|exec| exec.model_reply.clone())
         .ok_or_else(|| "工具循环未产出最终回复".to_string())
 }
 

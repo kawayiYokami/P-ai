@@ -230,10 +230,6 @@ impl DispatchRound {
         exec.attach_tool_loop(runtime)
     }
 
-    /// 取回工具循环运行时。
-    pub(crate) fn take_tool_loop(&mut self) -> Option<ToolLoopRuntime> {
-        self.core.as_mut().and_then(|exec| exec.take_tool_loop())
-    }
 }
 
 /// 新的实例标识。取短哈希就够——它只用来在日志里区分「同一轮是不是跑了两个实例」。
@@ -259,42 +255,6 @@ fn dispatch_hooks_for(state: DispatchState) -> Vec<&'static DispatchHook> {
         .collect::<Vec<_>>();
     hooks.sort_by_key(|hook| hook.priority);
     hooks
-}
-
-/// 状态机主循环。
-///
-/// 只做四件事：取钩子、按优先级跑、读下一站、去下一个状态。没有兜底、没有重试。
-///
-/// `stop_before` 是「到这里就交还控制权」的边界：批处理入口（`process_conversation_batch`）
-/// 只跑 1~3，续调度检查归 worker 那一层；核心执行器入口只跑 3~4，发起流式与工具执行
-/// 归调用方；worker 入口传 `None`，一路跑到结束调度。
-pub(crate) async fn run_dispatch_fsm(
-    round: &mut DispatchRound,
-    stop_before: Option<DispatchState>,
-) -> Result<(), String> {
-    let start = if round.core.is_some() {
-        // 核心执行器路径从状态 3 起：1、2 是 chat 外壳的活，与执行器无关。
-        DispatchState::PrepareContext
-    } else {
-        DispatchState::RefineActivationWords
-    };
-    // 新建实例：打「实例启动」。
-    run_dispatch_fsm_body(round, start, stop_before, dispatch_hooks_for).await
-}
-
-/// 从指定状态起跑。
-///
-/// 核心执行器把 3/4 跑完、准备上下文产出之后，「发起流式 + 工具执行」要交给工具循环
-/// 那一段继续；那时不能再从状态 3 起（会重复准备上下文与压缩），必须能显式指定起点。
-pub(crate) async fn run_dispatch_fsm_from(
-    round: &mut DispatchRound,
-    start: DispatchState,
-    stop_before: Option<DispatchState>,
-) -> Result<(), String> {
-    // 续跑同一个实例：直接进循环，不打「实例启动」。
-    // 那行日志只属于进入状态机的那一次。工具循环续跑时首状态是「发起流式」，
-    // 若也打日志，一次调度就会出现三条，分不清到底起了几个实例。
-    run_dispatch_fsm_loop(round, start, stop_before, dispatch_hooks_for).await
 }
 
 pub(crate) async fn run_dispatch_fsm_with(
@@ -326,7 +286,28 @@ async fn run_dispatch_fsm_body(
     run_dispatch_fsm_loop(round, start, stop_before, hooks_for).await
 }
 
-/// 状态机主循环本体：不含「实例启动」日志。
+/// 状态机主循环。
+///
+/// 只做四件事：取钩子、按优先级跑、读下一站、去下一个状态。没有兜底、没有重试。
+///
+/// `stop_before` 是「到这里就交还控制权」的边界：批处理入口（`process_conversation_batch`）
+/// 只跑 1~3，续调度检查归 worker 那一层；核心执行器入口只跑 3~4，发起流式与工具执行
+/// 归调用方；worker 入口传 `None`，一路跑到结束调度。
+pub(crate) async fn run_dispatch_fsm(
+    round: &mut DispatchRound,
+    stop_before: Option<DispatchState>,
+) -> Result<(), String> {
+    let start = if round.core.is_some() {
+        // 核心执行器路径从状态 3 起：1、2 是 chat 外壳的活，与执行器无关。
+        DispatchState::PrepareContext
+    } else {
+        DispatchState::RefineActivationWords
+    };
+    // 新建实例：打「实例启动」。
+    run_dispatch_fsm_body(round, start, stop_before, dispatch_hooks_for).await
+}
+
+/// 状态机主循环。
 ///
 /// 新建实例（`run_dispatch_fsm_body`）与续跑同一实例（`run_dispatch_fsm_from`）都走这里，
 /// 两者只差那一行启动日志——同一个 instance id 在一次调度里只该打一次。
