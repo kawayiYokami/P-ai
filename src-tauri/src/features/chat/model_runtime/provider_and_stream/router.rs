@@ -243,6 +243,35 @@ fn resolve_round_adapter_kind(
     }
 }
 
+/// 状态 5 自建工具循环运行时所需的装配产物。
+pub(crate) struct RoundToolLoopAssembly {
+    pub(crate) tool_assembly: RuntimeToolAssembly,
+    pub(crate) adapter_kind: genai::adapter::AdapterKind,
+}
+
+/// 一次性装配「轮次工具循环输入」：工具定义 + 适配器族。
+///
+/// 状态 5 的钩子拿到它就能直接 `attach_genai_tool_loop_runtime`，
+/// 不必再穿过 provider 薄壳那一层。判定口径与流式薄壳完全一致（同一个
+/// `resolve_round_adapter_kind`、同一个 `assemble_runtime_tools`）。
+pub(crate) async fn assemble_round_tool_loop_inputs(
+    app_config: &AppConfig,
+    selected_api: &ApiConfig,
+    api_config: &ResolvedApiConfig,
+    agent: &AgentProfile,
+    model_name: &str,
+    app_state: Option<&AppState>,
+    chat_session_key: &str,
+) -> RoundToolLoopAssembly {
+    let tool_assembly =
+        assemble_runtime_tools(app_config, selected_api, agent, app_state, chat_session_key).await;
+    let adapter_kind = resolve_round_adapter_kind(api_config, selected_api, model_name);
+    RoundToolLoopAssembly {
+        tool_assembly,
+        adapter_kind,
+    }
+}
+
 async fn dispatch_openai_style_call(
     app_config: &AppConfig,
     agent: &AgentProfile,
@@ -585,10 +614,15 @@ async fn call_model_dispatch(
             && prepared.latest_images.is_empty()
             && prepared.latest_audios.is_empty()
         {
-            let tool_assembly = assemble_runtime_tools(
+            let RoundToolLoopAssembly {
+                tool_assembly,
+                adapter_kind,
+            } = assemble_round_tool_loop_inputs(
                 app_config,
                 selected_api,
+                api_config,
                 agent,
+                model_name,
                 app_state,
                 chat_session_key,
             )
@@ -617,6 +651,7 @@ async fn call_model_dispatch(
                     model_name,
                     prepared,
                     tool_assembly,
+                    adapter_kind,
                     on_delta,
                     max_tool_iterations,
                     app_state,

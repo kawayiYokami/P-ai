@@ -6,6 +6,7 @@ async fn call_model_gemini_with_tools(
     model_name: &str,
     prepared: PreparedPrompt,
     tool_assembly: RuntimeToolAssembly,
+    adapter_kind: genai::adapter::AdapterKind,
     on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
     max_tool_iterations: usize,
     tool_abort_state: Option<&AppState>,
@@ -16,7 +17,6 @@ async fn call_model_gemini_with_tools(
     request_max_attempts: u32,
     round: &mut DispatchRound,
 ) -> Result<ModelReply, String> {
-    let adapter_kind = resolve_round_adapter_kind(api_config, selected_api, model_name);
     run_genai_tool_loop(
         app_config,
         agent,
