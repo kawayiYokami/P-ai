@@ -1765,7 +1765,7 @@ async fn drive_chat_dispatch(
         requested_conversation_id_for_schedule_events,
         trace_id_for_schedule_events,
         last_execution_log_parts,
-        last_execution_log_parts_for_run,
+        last_execution_log_parts_for_run: _unused_last_execution_log_parts,
     } = prepared;
     let run = async move {
     let state = state_for_run;
@@ -1829,9 +1829,6 @@ async fn drive_chat_dispatch(
     let mut preloaded_prepare_snapshot = preloaded_prepare_snapshot;
     // chat 入口带着外层轮次进来：状态 3~6 在同一个状态机实例里跑完，不再另起一个。
     let mut parent_round = parent;
-    // 本轮当前实例标识：重开调度时要拿它当「上一实例」打日志。
-    // 由每轮 attach/new 之后赋值；只有在那之后才会读它，所以不预置空值。
-    let mut current_instance_id: String;
     // 重开调度由外层循环承担：本轮闭口后按显式出口再进一次，不再用 continue 'dispatch。
     loop {
     let dispatch_pass = 'dispatch: loop {
@@ -1906,7 +1903,6 @@ async fn drive_chat_dispatch(
             &mut owned_round
         }
     };
-    current_instance_id = round.fsm_instance_id.clone();
     run_core_dispatch_states(round).await?;
     // 执行器留在轮次里：状态 5/6 的钩子要读它里面的工具循环运行时。这里只把收尾与重开
     // 要用的几样读一份到局部——局部变量是本函数唯一的可变口径，重开时按它重建执行器。
@@ -1940,9 +1936,9 @@ async fn drive_chat_dispatch(
         is_remote_im_contact_conversation,
         remote_im_contact_processing_mode,
         tool_loop_auto_compaction_context,
-        conversation_for_request,
-        is_runtime_conversation,
-        remote_im_round_send_target,
+        _conversation_for_request,
+        _is_runtime_conversation,
+        _remote_im_round_send_target,
     ) = prepared_context;
     if let Some(context) = tool_loop_auto_compaction_context.as_ref() {
         let mut guard = cache_lock_recover(
@@ -1961,328 +1957,16 @@ async fn drive_chat_dispatch(
     // 数据层致命错误：命中后既不重试也不切换候选模型，直接终止本轮。
     let mut fatal_error: Option<String> = None;
     let prepared_prompt = prepared_prompt;
-    let mut conversation_for_request = conversation_for_request;
-    // 候选切换已由状态 5 的转移边承担：这里只保留一次「取结果」的调用。
-    // 循环结构与压缩重开的旧处理暂时留着，C2c 整段删除。
-    for (candidate_index, candidate_api_id) in candidate_api_ids.iter().take(1).enumerate() {
-        let candidate_stage = format!(
-            "model_candidate.start[candidate_index={},candidate_api_id={}]",
-            candidate_index, candidate_api_id
-        );
-        log_run_stage(&candidate_stage);
-        let candidate_selected_api = if candidate_api_id == &selected_api.id {
-            selected_api.clone()
-        } else {
-            match resolve_selected_api_config(&app_config, Some(candidate_api_id.as_str())) {
-                Some(api) => api,
-                None => {
-                    fallback_errors.push(format!("{candidate_api_id}: 候选模型不存在"));
-                    continue;
-                }
-            }
-        };
-        let mut candidate_resolved_api =
-            match resolve_api_config(&app_config, Some(candidate_selected_api.id.as_str())) {
-                Ok(api) => api,
-                Err(error) => {
-                    fallback_errors.push(format!("{}: {}", candidate_selected_api.name, error));
-                    continue;
-                }
-            };
-        sync_codex_conversation_request_key(&mut candidate_resolved_api, &conversation_id);
-        let candidate_model_name = if candidate_selected_api.model.trim().is_empty() {
-            candidate_resolved_api.model.clone()
-        } else {
-            candidate_selected_api.model.trim().to_string()
-        };
-        let mut candidate_prepared_prompt = prepared_prompt.clone();
-        if let Err(error) = maybe_prepare_aliyun_multimodal_urls_for_candidate(
-            &state,
-            &candidate_selected_api,
-            &mut candidate_resolved_api,
-            &candidate_model_name,
-            &mut candidate_prepared_prompt,
-            &mut conversation_for_request,
-            is_runtime_conversation,
-            true,
-        )
-        .await
-        {
-            fallback_errors.push(format!(
-                "{}: 百炼多模态 URL 预处理失败: {}",
-                candidate_selected_api.name, error
-            ));
-            continue;
-        }
-        // 请求层重试预算：attempt 层只计算一次，向下透传，不再自己重跑 attempt。
-        let max_attempts = effective_retry_count(candidate_selected_api.failure_retry_count);
-        let mut attempt: usize = 0;
-        let mut candidate_final_error: Option<String> = None;
-        loop {
-            attempt += 1;
-            let request_start_stage = format!(
-                "model_request.start[candidate_api_id={},attempt={}]",
-                candidate_selected_api.id, attempt
-            );
-            log_run_stage(&request_start_stage);
-            // 调度事件：模型轮次改由工具循环逐轮打点（tool_loop），此处不再产生聚合轮次。
-            // 计数作用域：dispatch 里真正执行过的工具次数会随作用域带回来，
-            // 请求层重试不再看它（零 delta 门禁保证不重跑工具），这里仅保留透传。
-            let (chat_round_execution, _tools_executed_in_attempt) =
-                scoped_runtime_tool_execution_count(call_model_dispatch(
-                    &candidate_resolved_api,
-                    &app_config,
-                    &candidate_selected_api,
-                    &current_agent,
-                    &candidate_model_name,
-                    candidate_prepared_prompt.clone(),
-                    Some(&state),
-                    tool_loop_auto_compaction_context.as_ref(),
-                    remote_im_round_send_target.as_ref(),
-                    on_delta,
-                    tool_round_limit,
-                    &chat_session_key,
-                    Some(&conversation_id),
-                    max_attempts,
-                    // 本轮调度：状态 5/6 在这个实例上跑完，工具循环的运行时挂在它里面。
-                    round,
-                ))
-                .await;
-            // 调度事件：模型轮次改由工具循环逐轮打点，这里只保留本轮 usage 供收口使用。
-            if let Ok(reply) = chat_round_execution.result.as_ref() {
-                if let Some(usage) = reply.usage.clone() {
-                    last_model_usage = Some(usage);
-                }
-            }
-            let restart_after_compaction = matches!(
-                &chat_round_execution.result,
-                Err(error) if error == CHAT_DISPATCH_RESTART_AFTER_COMPACTION
-            );
-            let _round_logs_recorded_internally = chat_round_execution
-                .result
-                .as_ref()
-                .ok()
-                .map(|reply| reply.round_logs_recorded_internally)
-                .unwrap_or(false);
-            if let Some(tools) = &chat_round_execution.log_parts.tools {
-                let _ = schedule_event_update_run_metadata(
-                    &state,
-                    &conversation_id,
-                    &trace_id_for_run,
-                    serde_json::json!({
-                        "tools": tools,
-                        "headers": chat_round_execution.log_parts.headers,
-                    }),
-                );
-            }
-            if let Ok(mut guard) = last_execution_log_parts_for_run.lock() {
-                *guard = Some(chat_round_execution.log_parts);
-            }
-            let request_finish_stage = format!(
-                "model_request.finish[candidate_api_id={},attempt={}]",
-                candidate_selected_api.id, attempt
-            );
-            log_run_stage(&request_finish_stage);
+    // 候选切换、请求重试、工具轮次全部由状态机承担，这里已经没有循环要跑。
+    let _ = (&candidate_api_ids, &prepared_prompt);
+    // 候选切换与请求重试已由状态机承担。
+    // 请求已由状态 5 的钩子逐轮发出。
+    // usage 由状态 5/6 的收口写入执行器。
 
-            if restart_after_compaction {
-                runtime_log_info(
-                    "[聊天] 续调整理命中，当前调度闭口并准备重开".to_string(),
-                );
-                runtime_context.compaction_preserved_messages =
-                    chat_round_execution.compaction_preserved_messages.clone();
-                runtime_context.compaction_preserved_messages_ready =
-                    runtime_context.compaction_preserved_messages.is_some();
-                dispatch_assistant_message_id = restart_dispatch_round_after_context_compaction(
-                    &state,
-                    &mut runtime_context,
-                    &conversation_id,
-                    &current_agent.id,
-                    "after_tool_continue_compaction",
-                    &chat_session_key,
-                )?;
-                preloaded_prepare_snapshot = None;
-                persist_user_message_on_next_prepare = false;
-                // 压缩不是状态边，是「结束本次调度 + 外层重开一次新调度」。
-                // 重开从状态 3（准备上下文）起，不重跑修饰激活词与写入；
-                // 换新实例 id 并留日志：同一轮里 id 只允许在这条日志之后才变。
-                let previous_instance = current_instance_id.clone();
-                current_instance_id = match parent_round.as_deref_mut() {
-                    Some(round) => round.reopen_fsm_instance(),
-                    None => String::new(),
-                };
-                log_dispatch_reopen(
-                    &conversation_id,
-                    &previous_instance,
-                    if current_instance_id.is_empty() {
-                        "自起轮次新建"
-                    } else {
-                        current_instance_id.as_str()
-                    },
-                );
-                // 本轮闭口：交给外层重开一次新调度（原 continue 'dispatch）。
-                break 'dispatch DispatchPassOutcome::RestartAfterCompaction;
-            }
+    // 压缩重开由状态 6 的钩子处理（换实例 + 三件重置）。
 
-            // Visible 成功：本候选轮次收口，不再重试
-            if let Ok(reply) = &chat_round_execution.result {
-                if matches!(
-                    model_reply_content_state(reply),
-                    ModelReplyContentState::Visible
-                ) {
-                    active_selected_api = candidate_selected_api.clone();
-                    active_resolved_api = candidate_resolved_api.clone();
-                    model_reply = Some(reply.clone());
-                    candidate_final_error = None;
-                    break;
-                }
-            }
-
-            // 本轮已被要求停止：直接跳到完成，不再走后续任何流程（不判内容形状、
-            // 不切候选、不落盘、不组装消息、不弹框）。停止不是错误。
-            let stopped_request_ids =
-                inflight_round_request_ids_by_conversation(&state, &conversation_id);
-            if round_stop_requested(&state, &stopped_request_ids) {
-                runtime_log_info(format!(
-                    "[聊天] 本轮已被要求停止，直接完结 模型配置={} 尝试={}",
-                    candidate_selected_api.id, attempt
-                ));
-                return Ok(empty_chat_round_result(
-                    &conversation_id,
-                    runtime_context.request_id.as_deref().unwrap_or(""),
-                ));
-            }
-            let retry_kind = classify_retry_kind_for_result(&chat_round_execution.result);
-            // 用户中止不是模型失败：若按失败处理，收尾层会走失败落盘，把本轮已产生的流式正文
-            // 与工具行整段丢掉，还会回报成「所有候选模型均失败」。所以中止要立刻收束、
-            // 原样上抛、不重试、不切换候选模型。
-            if let Err(error) = &chat_round_execution.result {
-                if is_user_abort_error(error) {
-                    runtime_log_info(format!(
-                        "[聊天] 用户中止，收束本轮调度 任务=dispatch_stopped_by_user 模型配置={} 尝试={}",
-                        candidate_selected_api.id, attempt
-                    ));
-                    fatal_error = Some(error.clone());
-                    break;
-                }
-            }
-            let (_reason_text, final_error_text) = match &chat_round_execution.result {
-                Ok(reply) => match model_reply_content_state(reply) {
-                    ModelReplyContentState::ReasoningOnly => {
-                        runtime_log_warn(format!(
-                            "[聊天] 模型返回思考但缺少最终回答，按空回重试 模型配置={} 模型={} 尝试={} 思考长度={}",
-                            candidate_selected_api.id,
-                            candidate_selected_api.model,
-                            attempt,
-                            reply.activity_reasoning_text.chars().count()
-                        ));
-                        (
-                            "模型只返回了思维链但没有最终回答".to_string(),
-                            "模型只返回了思维链但没有最终回答，已停止重试；请稍后重试或切换模型。"
-                                .to_string(),
-                        )
-                    }
-                    ModelReplyContentState::Empty => {
-                        runtime_log_warn(format!(
-                            "[聊天] 模型返回空响应，按空回重试 模型配置={} 模型={} 尝试={}",
-                            candidate_selected_api.id,
-                            candidate_selected_api.model,
-                            attempt
-                        ));
-                        (
-                            "模型权限/套餐不支持（上游返回空响应）".to_string(),
-                            "模型权限/套餐不支持（上游返回空响应），已停止重试，请检查当前 API Key 是否支持该模型，或切换模型。"
-                                .to_string(),
-                        )
-                    }
-                    ModelReplyContentState::Visible => unreachable!(),
-                },
-                Err(error) => {
-                    match retry_kind {
-                        RetryKind::RateLimited => {
-                            runtime_log_warn(format!(
-                                "[聊天] 命中限流429，按限流重试 模型配置={} 模型={} 尝试={} 错误={}",
-                                candidate_selected_api.id, candidate_selected_api.model, attempt, error
-                            ));
-                            (
-                                "请求过于频繁(429)".to_string(),
-                                format!("请求过于频繁(429)，已停止重试：{error}"),
-                            )
-                        }
-                        RetryKind::ServerError => {
-                            runtime_log_warn(format!(
-                                "[聊天] 上游服务端错误，按瞬态失败重试 模型配置={} 模型={} 尝试={} 错误={}",
-                                candidate_selected_api.id, candidate_selected_api.model, attempt, error
-                            ));
-                            (
-                                "上游服务异常".to_string(),
-                                format!("上游服务异常，已停止重试：{error}"),
-                            )
-                        }
-                        RetryKind::Transport => {
-                            runtime_log_warn(format!(
-                                "[聊天] 连接或超时失败，按瞬态失败重试 模型配置={} 模型={} 尝试={} 错误={}",
-                                candidate_selected_api.id, candidate_selected_api.model, attempt, error
-                            ));
-                            (
-                                "网络连接异常".to_string(),
-                                format!("网络连接异常，已停止重试：{error}"),
-                            )
-                        }
-                        _ => (
-                            "模型请求失败".to_string(),
-                            format!("模型请求失败，已停止重试：{error}"),
-                        ),
-                    }
-                }
-            };
-
-            match decide_attempt_retry(retry_kind) {
-                // 重试已下沉到请求层：attempt 层不再重跑。Retry 与 Stop 一律按候选模型
-                // 失败收口（记录一次失败，允许切下一个候选；单候选时直接结束）。
-                // StopBecauseToolsExecuted 已退役：走到这里只为穷举，行为与收口一致。
-                AttemptRetryDecision::Retry
-                | AttemptRetryDecision::Stop
-                | AttemptRetryDecision::StopBecauseToolsExecuted => {
-                    let total_attempts = attempt;
-                    candidate_final_error = Some(format!(
-                        "{final_error_text} (attempted {total_attempts} times)"
-                    ));
-                    break;
-                }
-
-            }
-        }
-        if fatal_error.is_some() {
-            break;
-        }
-        if model_reply.is_some() {
-            break;
-        }
-        if let Some(error) = candidate_final_error {
-            fallback_errors.push(format!("{}: {}", candidate_selected_api.name, error));
-        }
-        if candidate_index + 1 < candidate_api_ids.len() {
-            let _ = on_delta.send(AssistantDeltaEvent {
-                delta: "".to_string(),
-                kind: Some("tool_status".to_string()),
-                request_id: None,
-                activation_id: runtime_context.request_id.clone(),
-                phase_id: None,
-                reason: None,
-                tool_name: None,
-                tool_call_id: None,
-                tool_status: Some("running".to_string()),
-                tool_args: None,
-                message: Some(format!(
-                    "当前模型失败，正在切换到下一个候选模型（{}/{}）...",
-                    candidate_index + 2,
-                    candidate_api_ids.len()
-                )),
-                stream_cache: None,
-            });
-            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-        }
-    }
+    // 成功/停止/重试的判定都在状态 5/6 的钩子里完成。
+    // 用户中止与失败分类都在工具循环内部完成。
     let model_reply = model_reply
         .or_else(|| {
             round
@@ -2290,7 +1974,14 @@ async fn drive_chat_dispatch(
                 .as_ref()
                 .and_then(|exec| exec.model_reply.clone())
         })
-        .ok_or_else(|| resolve_dispatch_terminal_error(fatal_error.clone(), &fallback_errors))?;
+        .ok_or_else(|| {
+            // 失败信息由状态 5 累积在执行器上；局部变量只在没有执行器时才有值。
+            let (fatal, fallback) = match round.core.as_ref() {
+                Some(exec) => (exec.fatal_error.clone(), exec.fallback_errors.clone()),
+                None => (fatal_error.clone(), fallback_errors.clone()),
+            };
+            resolve_dispatch_terminal_error(fatal, &fallback)
+        })?;
     let last_model_usage = last_model_usage.or_else(|| {
         round
             .core

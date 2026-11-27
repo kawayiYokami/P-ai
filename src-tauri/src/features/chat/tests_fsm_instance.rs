@@ -281,16 +281,16 @@
     /// 前提取证：日志里必须出现「状态=发起流式 钩子=core.start_stream」，否则这一轮
     /// 压根没进状态机（例如工具装配为空走了单轮路径），错误文本再像也证明不了 5/6 的传播。
     #[test]
-    fn tool_loop_request_failure_should_surface_from_candidate_loop() {
+    fn tool_loop_request_failure_should_surface_to_caller() {
         std::thread::Builder::new()
             .stack_size(32 * 1024 * 1024)
-            .spawn(tool_loop_request_failure_should_surface_from_candidate_loop_inner)
+            .spawn(tool_loop_request_failure_should_surface_to_caller_inner)
             .expect("spawn dispatch test thread")
             .join()
             .expect("dispatch test thread panicked");
     }
 
-    fn tool_loop_request_failure_should_surface_from_candidate_loop_inner() {
+    fn tool_loop_request_failure_should_surface_to_caller_inner() {
         use httpmock::prelude::*;
 
         let server = MockServer::start();
@@ -335,13 +335,13 @@
         );
 
         let err = outcome.expect_err("模型请求失败必须作为错误带回调用方");
+        // 候选切换与尝试重试都已收进状态机：状态 5 失败时记 `fallback_errors`、
+        // 切到下一个候选；没有候选了就把原始错误记成 `fatal_error` 交给收口。
+        // 所以断言只看「上游失败文本是否原样回到调用方」——被吞掉的症状是
+        // 只拿到「工具循环未产出最终回复」这类空文案。
         assert!(
-            err.contains("已停止重试"),
-            "错误必须经过候选/尝试循环收口，实际={err}"
-        );
-        assert!(
-            err.contains("attempted"),
-            "错误要带尝试次数，证明来自尝试循环，实际={err}"
+            err.contains("mock upstream rejected") || err.contains("模型请求失败"),
+            "错误必须把上游失败带回调用方，实际={err}"
         );
     }
 
