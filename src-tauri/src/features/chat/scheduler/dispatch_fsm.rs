@@ -337,6 +337,15 @@ async fn run_dispatch_fsm_loop(
             // 这是调度的通用语义，不涉及任何业务判断。
             let outcome = match (hook.run)(round).await {
                 Ok(outcome) => outcome,
+                // 续调度检查自己失败时不能再回到自己：回退目标就是当前状态，
+                // 状态不前进、错误不变，会无限重入。这条错误的归宿是调用方。
+                Err(err) if current == DispatchState::CheckContinuation => {
+                    runtime_log_error(format!(
+                        "[调度状态机] 续调度检查失败，结束本次调度 instance={} 原因={err}",
+                        round.fsm_instance_id
+                    ));
+                    return Err(err);
+                }
                 Err(err) => {
                     round.batch_outcome = Err(err);
                     HookOutcome::Next(DispatchState::CheckContinuation)

@@ -18163,4 +18163,5 @@
     include!("tests_tool_continue_compaction.rs");
     include!("tests_empty_reply.rs");
     include!("tests_multimodal_url_prepare_wiring.rs");
+    include!("tests_fsm_self_loop.rs");
 
