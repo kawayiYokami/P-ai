@@ -819,8 +819,6 @@ struct PreparedChatDispatch {
     runtime_context_for_schedule_events: RuntimeContext,
     requested_conversation_id_for_schedule_events: Option<String>,
     trace_id_for_schedule_events: String,
-    last_execution_log_parts: std::sync::Arc<std::sync::Mutex<Option<ModelCallLogParts>>>,
-    last_execution_log_parts_for_run: std::sync::Arc<std::sync::Mutex<Option<ModelCallLogParts>>>,
 }
 
 /// 前置段的两种结局。
@@ -1636,9 +1634,6 @@ async fn prepare_chat_dispatch(
     let runtime_context_for_schedule_events = runtime_context.clone();
     let requested_conversation_id_for_schedule_events = requested_conversation_id.clone();
     let trace_id_for_schedule_events = trace_id.clone();
-    let last_execution_log_parts =
-        std::sync::Arc::new(std::sync::Mutex::new(None::<ModelCallLogParts>));
-    let last_execution_log_parts_for_run = last_execution_log_parts.clone();
     Ok(ChatPrepareOutcome::Ready(PreparedChatDispatch {
         runtime_context,
         dispatch_assistant_message_id,
@@ -1680,8 +1675,6 @@ async fn prepare_chat_dispatch(
         runtime_context_for_schedule_events,
         requested_conversation_id_for_schedule_events,
         trace_id_for_schedule_events,
-        last_execution_log_parts,
-        last_execution_log_parts_for_run,
     }))
 }
 
@@ -1753,8 +1746,6 @@ async fn drive_chat_dispatch(
         runtime_context_for_schedule_events,
         requested_conversation_id_for_schedule_events,
         trace_id_for_schedule_events,
-        last_execution_log_parts,
-        last_execution_log_parts_for_run: _unused_last_execution_log_parts,
     } = prepared;
     let run = async move {
     let state = state_for_run;
@@ -2616,20 +2607,12 @@ async fn drive_chat_dispatch(
         );
     }
     let timeline = stage_timeline.lock().ok().map(|items| items.clone());
-    let last_parts = last_execution_log_parts
-        .lock()
-        .ok()
-        .and_then(|mut g| g.take());
-    let (pipeline_headers, pipeline_tools) = if let Some(parts) = &last_parts {
-        let headers = if parts.headers.is_empty() {
-            masked_auth_headers(&selected_api_for_log.api_key)
-        } else {
-            parts.headers.clone()
-        };
-        (headers, parts.tools.clone())
-    } else {
-        (masked_auth_headers(&selected_api_for_log.api_key), None)
-    };
+    // Run 头的请求头：按本轮实际使用的供应商配置取掩码值。
+    // 工具清单不在这里写——它随状态 5 的 `model_round_start` 事件（`availableTools`）
+    // 合并进 Run 头，`schedule_event_apply_run_metadata_from_detail` 在 `tools` 为空时
+    // 用 `availableTools` 兜底，所以这里显式传 null 不会覆盖已写入的清单。
+    let pipeline_headers = masked_auth_headers(&selected_api_for_log.api_key);
+    let pipeline_tools: Option<Value> = None;
     // 调度事件：全量 Run 头补齐（同次调度内 headers/baseUrl/tools 仅在 Run 头存一次，不在后续事件重复）
     {
         let _ = schedule_event_update_run_metadata(
