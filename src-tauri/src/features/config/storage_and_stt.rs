@@ -768,7 +768,9 @@ fn normalize_remote_im_channels(config: &mut AppConfig) {
             credentials = serde_json::json!({});
         }
         out.push(RemoteImChannelConfig {
-            short_id: None,
+            // 已有编号必须原样带回去：`backfill_app_config_short_ids` 靠这里的 Some 值
+            // 把编号收进 `channel_used` 去重，归零会让每条渠道每次都进入待补号，变成全量重算。
+            short_id: raw.short_id,
             id,
             name,
             platform: raw.platform.clone(),

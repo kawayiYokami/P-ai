@@ -4539,3 +4539,92 @@ reasoningEfforts = ["low", "high"]
         );
     }
 
+    // ==================== 远程 IM 渠道短 ID ====================
+
+    fn test_remote_im_channel(id: &str, short_id: Option<u64>) -> RemoteImChannelConfig {
+        RemoteImChannelConfig {
+            id: id.to_string(),
+            short_id,
+            name: id.to_string(),
+            platform: RemoteImPlatform::Feishu,
+            enabled: true,
+            credentials: serde_json::json!({}),
+            receive_files: false,
+            streaming_send: false,
+            show_tool_calls: false,
+            filter_markdown: false,
+            allow_send_files: false,
+            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+        }
+    }
+
+    /// 读配置不许把渠道编号抹掉：归零等于每次读配置都让所有渠道重新进待补号队列。
+    /// 顺带钉住现存行为：渠道 id 重复时后出现的整条被丢弃。
+    #[test]
+    fn normalize_should_keep_remote_im_channel_short_ids() {
+        let mut config = AppConfig::default();
+        config.remote_im_channels = vec![
+            test_remote_im_channel("ch-a", Some(3)),
+            test_remote_im_channel("ch-b", Some(7)),
+            test_remote_im_channel("ch-c", None),
+            // id 重复的后来者：`normalize_remote_im_channels` 会整条丢掉，它的编号也不该混进结果。
+            test_remote_im_channel("ch-a", Some(9)),
+        ];
+
+        normalize_app_config(&mut config);
+
+        assert_eq!(
+            config
+                .remote_im_channels
+                .iter()
+                .map(|channel| (channel.id.as_str(), channel.short_id))
+                .collect::<Vec<_>>(),
+            vec![("ch-a", Some(3)), ("ch-b", Some(7)), ("ch-c", None)],
+            "已有编号必须原样保留，没编号的保持为空（补号是 backfill 的事，不是归一的事）；\
+             重复 id 仍然整条丢弃"
+        );
+    }
+
+    /// 补号只发给没有编号的渠道，且必须跳开已占用的号；补完再补一次不应再发号。
+    #[test]
+    fn backfill_should_assign_short_id_only_to_channel_without_one() {
+        let state = config_test_state();
+        let mut config = AppConfig::default();
+        // 用 0 与 1 占位：待补号渠道必须拿到 2。跳过逻辑一旦失效，它会拿到已占用的 0，当场红。
+        config.remote_im_channels = vec![
+            test_remote_im_channel("ch-a", Some(0)),
+            test_remote_im_channel("ch-b", Some(1)),
+            test_remote_im_channel("ch-c", None),
+        ];
+        // 直接写盘、不经缓存：让 backfill 内部走真实读路径（读盘 → 归一），
+        // 这样「归一是否保留编号」才会被这条用例覆盖到。
+        write_config(&state.config_path, &config).expect("write config");
+
+        // 这里不断言补号总数：默认配置自带一条 api 配置，它也会计入同一个返回值，
+        // 与本用例无关；渠道侧的结果下面逐条断言。
+        let assigned = backfill_app_config_short_ids(&state).expect("backfill");
+        assert!(assigned >= 1, "没编号的渠道要被补号：assigned={assigned}");
+
+        let config = state_read_config_cached(&state).expect("read config");
+        let ids = config
+            .remote_im_channels
+            .iter()
+            .map(|channel| (channel.id.as_str(), channel.short_id))
+            .collect::<Vec<_>>();
+        assert_eq!(ids[0], ("ch-a", Some(0)), "已有编号不许被重算");
+        assert_eq!(ids[1], ("ch-b", Some(1)), "已有编号不许被重算");
+        assert_eq!(
+            ids[2],
+            ("ch-c", Some(2)),
+            "补号要挑当前没被占用的最小号（0 与 1 已占用，所以是 2），不许与已有编号撞号"
+        );
+
+        // 幂等：都带上编号之后不该再发号，也不该触发写盘。
+        assert_eq!(
+            backfill_app_config_short_ids(&state).expect("backfill again"),
+            0,
+            "已有编号的渠道不该再进待补号队列"
+        );
+    }
+
+
