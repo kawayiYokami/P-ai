@@ -5415,17 +5415,15 @@
     #[test]
     fn remote_im_send_should_sit_before_final_return_and_before_tool_execution() {
         const SEND_CALL: &str = "maybe_spawn_remote_im_round_intermediate_send(";
-        // 流式那套轮次体已搬到 tool_loop/tool_loop_runtime.rs，非流式仍在 tool_loop.rs。
-        // 逐文件扫、不拼接：一半在 A、一半在 B 拼起来也能过，等于把断言放宽了。
-        // 收尾返回的写法两边不同（非流式直接构造 ModelReply，流式收进 ToolLoopRequestStep），
-        // 所以收尾锚点按文件给。
-        let cases: [(&str, &str); 2] = [
-            ("tool_loop.rs", "return Ok(ModelReply"),
-            (
-                "tool_loop/tool_loop_runtime.rs",
-                "return Ok(ToolLoopRequestStep::Finished)",
-            ),
-        ];
+        // 轮次体现在只有一处：`tool_loop/tool_loop_runtime.rs`。
+        // 旧线性流程那两份轮次体（流式一套、非流式一套）已随旧调度链从 `tool_loop.rs` 物理删除，
+        // 所以这里不再逐文件拼数，锚点跟着代码走。
+        // 仍然按文件扫、不跨文件拼接：将来若再拆成两个文件，一半在 A、一半在 B 拼起来也能过，
+        // 那等于把断言放宽了。
+        let cases: [(&str, &str); 1] = [(
+            "tool_loop/tool_loop_runtime.rs",
+            "return Ok(ToolLoopRequestStep::Finished)",
+        )];
         for (relative, return_marker) in cases {
             let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("src")
