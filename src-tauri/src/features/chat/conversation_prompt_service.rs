@@ -430,12 +430,67 @@ impl ConversationPromptService {
         selected_api: &ApiConfig,
         tool_definitions: &[ProviderToolDefinition],
     ) -> PromptUsageResolution {
+        self.resolve_shared_trusted_prompt_usage_or_estimate_tagged(
+            trusted_prompt_usage,
+            prepared,
+            selected_api,
+            tool_definitions,
+        )
+        .0
+    }
+
+    /// 同一次解析，额外回答「base 是不是来自共享槽」。
+    ///
+    /// 状态 5 续调前要用这个信号决定「本轮新增工具结果的增量要不要加」：槽里有值时 base 来自
+    /// 上一次请求的真实/估算用量，里面一个本轮工具结果都没有，增量是唯一能把它算进去的途径；
+    /// 槽里没值时 base 是 `prepared` 的整包估算，工具结果已经在里面，再加一遍就是重复计算。
+    ///
+    /// 判据不能退回去看 `source`：`source == "estimated_prompt_tokens"` 同时覆盖「槽没值的整包估算」
+    /// 与「槽里存的是上一次估算值」两种情况，后者仍然需要加增量。
+    fn resolve_shared_trusted_prompt_usage_or_estimate_tagged(
+        &self,
+        trusted_prompt_usage: &std::sync::Mutex<Option<TrustedPromptUsage>>,
+        prepared: &PreparedPrompt,
+        selected_api: &ApiConfig,
+        tool_definitions: &[ProviderToolDefinition],
+    ) -> (PromptUsageResolution, bool) {
         let guard = cache_lock_recover("trusted_prompt_usage", trusted_prompt_usage);
         if let Some(usage) = *guard {
-            return self.prompt_usage_from_runtime_usage(usage, "trusted_prompt_usage");
+            return (
+                self.prompt_usage_from_runtime_usage(usage, "trusted_prompt_usage"),
+                true,
+            );
         }
         drop(guard);
-        self.resolve_prompt_usage_from_estimate(prepared, selected_api, tool_definitions)
+        (
+            self.resolve_prompt_usage_from_estimate(prepared, selected_api, tool_definitions),
+            false,
+        )
+    }
+
+    /// 在既有用量上叠加一段估算增量（工具结果这类「还没有被任何一次请求计过」的文本）。
+    ///
+    /// 增量为 0 时原样返回，连 `source` 都不改：没有增量就不该把真实用量标成估算值。
+    fn add_estimated_prompt_tokens_to_usage(
+        &self,
+        usage: PromptUsageResolution,
+        additional_tokens: u64,
+        selected_api: &ApiConfig,
+        source: &'static str,
+    ) -> PromptUsageResolution {
+        if additional_tokens == 0 {
+            return usage;
+        }
+        let effective_prompt_tokens = usage
+            .effective_prompt_tokens
+            .saturating_add(additional_tokens);
+        PromptUsageResolution {
+            effective_prompt_tokens,
+            usage_ratio: effective_prompt_tokens as f64
+                / f64::from(selected_api.context_window_tokens.max(1)),
+            estimated_prompt_tokens: Some(effective_prompt_tokens),
+            source,
+        }
     }
 
     fn refresh_shared_trusted_prompt_usage(
