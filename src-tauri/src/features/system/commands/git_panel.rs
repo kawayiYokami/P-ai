@@ -498,21 +498,24 @@ async fn git_panel_branch(input: GitPanelWorkspaceInput) -> Result<GitPanelBranc
     git_panel_branch_inner(input).await
 }
 
-/// 前端暂存组过滤规则的 Rust 复刻：X 列非空且非 ?，且排除「未跟踪 + 已暂存」矛盾项。
+/// 前端暂存组过滤规则的 Rust 复刻：X 列非空且不是 `?`。
+///
+/// `?` 表示未跟踪，被这一条直接排除；「未跟踪 + 已暂存」这个矛盾组合不需要再单独判。
 fn git_panel_entry_is_staged(entry: &GitPanelStatusEntry) -> bool {
     let staged = entry.staged_status.trim();
-    let unstaged = entry.unstaged_status.trim();
-    staged != "" && staged != "?" && !(unstaged == "?" && staged == "?")
+    staged != "" && staged != "?"
 }
 
-/// 前端更改组过滤规则的 Rust 复刻：未跟踪（??）或 Y 列非空，且不是「已暂存但未更改」。
+/// 前端更改组过滤规则的 Rust 复刻：未跟踪（`??`）或 Y 列非空。
+///
+/// 「已暂存但未更改」天然不满足 Y 列非空，不需要再单独判。
 fn git_panel_entry_is_unstaged(entry: &GitPanelStatusEntry) -> bool {
     let staged = entry.staged_status.trim();
     let unstaged = entry.unstaged_status.trim();
     if staged == "?" && unstaged == "?" {
         return true;
     }
-    unstaged != "" && !(staged != "" && staged != "?" && unstaged == "")
+    unstaged != ""
 }
 
 /// 变更条目过多时只返回前 1000 条，避免大仓库全量渲染卡死前端；前端据此显示 1000+。
@@ -2426,5 +2429,52 @@ mod git_panel_worktrees_tests {
             usize::MAX,
             "未打开过的路径排在所有命中之后"
         );
+    }
+}
+
+/// 暂存组 / 更改组的分组判据。
+///
+/// 这两条直接决定一个条目进哪一组：判错不会报错，只会让界面把条目分到错误的分组。
+/// 规则来源是前端暂存组与更改组的过滤条件，两边必须一致，所以单独锁住行为。
+#[cfg(test)]
+mod git_panel_status_filter_tests {
+    use super::*;
+
+    fn entry(staged: &str, unstaged: &str) -> GitPanelStatusEntry {
+        GitPanelStatusEntry {
+            path: "a.txt".to_string(),
+            staged_status: staged.to_string(),
+            unstaged_status: unstaged.to_string(),
+        }
+    }
+
+    #[test]
+    fn staged_filter_keeps_only_non_empty_non_untracked_x_column() {
+        assert!(git_panel_entry_is_staged(&entry("M", "")));
+        assert!(git_panel_entry_is_staged(&entry("A", "M")));
+        assert!(
+            !git_panel_entry_is_staged(&entry("?", "")),
+            "`?` 是未跟踪，不属于暂存组"
+        );
+        assert!(
+            !git_panel_entry_is_staged(&entry("?", "?")),
+            "未跟踪组合同样不属于暂存组"
+        );
+        assert!(!git_panel_entry_is_staged(&entry("", "M")));
+    }
+
+    #[test]
+    fn unstaged_filter_keeps_untracked_pair_or_non_empty_y_column() {
+        assert!(
+            git_panel_entry_is_unstaged(&entry("?", "?")),
+            "未跟踪组合归入更改组"
+        );
+        assert!(git_panel_entry_is_unstaged(&entry("", "M")));
+        assert!(git_panel_entry_is_unstaged(&entry("M", "M")));
+        assert!(
+            !git_panel_entry_is_unstaged(&entry("M", "")),
+            "已暂存且工作区未改，不属于更改组"
+        );
+        assert!(!git_panel_entry_is_unstaged(&entry("", "")));
     }
 }
