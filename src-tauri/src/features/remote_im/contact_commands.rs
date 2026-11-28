@@ -659,47 +659,6 @@ fn remote_im_list_contacts(state: State<'_, AppState>) -> Result<Vec<RemoteImCon
 /// 联系人处理模型存在哪：模型挂在联系人的会话上（会话 preferred_api_config_id），
 /// 联系人自身不存模型。这里只做只读解析——会话被删/归档时 conversation_exists=false，
 /// 前端据此禁用模型选择器，绝不顺手重建会话。
-#[expect(dead_code)]
-fn remote_im_find_existing_contact_conversation_id(
-    state: &AppState,
-    contact: &RemoteImContact,
-) -> Result<Option<String>, String> {
-    let bound_conversation_id = contact
-        .bound_conversation_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    if let Some(bound_conversation_id) = bound_conversation_id {
-        if let Ok(conversation_meta) =
-            conversation_service_v2().get_conversation_meta(state, bound_conversation_id)
-        {
-            if conversation_meta.is_remote_im_contact
-                && conversation_service_v2()
-                    .conversation_meta_is_unarchived_meta_view(&conversation_meta)
-            {
-                return Ok(Some(conversation_meta.id));
-            }
-        }
-    }
-    let target_key = remote_im_contact_conversation_key(contact);
-    let found = state_read_chat_index_cached(state)?
-        .conversations
-        .iter()
-        .filter_map(|item| {
-            conversation_service_v2()
-                .get_conversation_meta(state, item.id.as_str())
-                .ok()
-        })
-        .find(|conversation_meta| {
-            conversation_meta.is_remote_im_contact
-                && conversation_service_v2()
-                    .conversation_meta_is_unarchived_meta_view(conversation_meta)
-                && conversation_meta.root_conversation_id.as_deref() == Some(target_key.as_str())
-        })
-        .map(|conversation_meta| conversation_meta.id);
-    Ok(found)
-}
-
 fn remote_im_get_contact_conversation_model_inner(
     state: &AppState,
     input: RemoteImContactConversationModelInput,

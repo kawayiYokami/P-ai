@@ -134,64 +134,6 @@ fn schedule_event_apply_run_metadata_from_detail(run: &mut ScheduleRun, detail: 
     }
 }
 
-#[expect(dead_code)]
-fn schedule_event_is_delegate_schedule(
-    state: &AppState,
-    runtime_context: &RuntimeContext,
-    conversation_id: &str,
-) -> bool {
-    if runtime_context
-        .remote_im_reply_delegate_id
-        .as_deref()
-        .map(|value| !value.trim().is_empty())
-        .unwrap_or(false)
-    {
-        return true;
-    }
-    if runtime_context
-        .dispatch_id
-        .as_deref()
-        .map(|value| value.trim().starts_with("delegate-"))
-        .unwrap_or(false)
-    {
-        return true;
-    }
-    let normalized_conversation_id = conversation_id.trim();
-    if normalized_conversation_id.is_empty() {
-        return false;
-    }
-    if let Ok(Some(thread)) = delegate_runtime_thread_get(state, normalized_conversation_id) {
-        let _ = thread;
-        return true;
-    }
-    if let Ok(meta) = conversation_service_v2().get_conversation_meta(state, normalized_conversation_id) {
-        return meta.conversation_kind.trim() == CONVERSATION_KIND_DELEGATE;
-    }
-    false
-}
-
-#[expect(dead_code)]
-fn schedule_event_ensure_run(
-    state: &AppState,
-    store: &mut ScheduleEventStore,
-    conversation_id: &str,
-    run_id: &str,
-    delegate_id: Option<String>,
-    root_conversation_id: Option<String>,
-    started_at: &str,
-) {
-    schedule_event_ensure_run_with_instant(
-        state,
-        store,
-        conversation_id,
-        run_id,
-        delegate_id,
-        root_conversation_id,
-        started_at,
-        None,
-    );
-}
-
 fn schedule_event_ensure_run_with_instant(
     state: &AppState,
     store: &mut ScheduleEventStore,

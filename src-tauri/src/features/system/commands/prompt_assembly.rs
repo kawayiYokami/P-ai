@@ -115,6 +115,7 @@ fn build_prepared_prompt_for_mode_with_stage_logger(
     )
 }
 
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn render_user_profile_memory_block(
     memories: &[MemoryEntry],
     block_name: &str,
@@ -181,14 +182,7 @@ fn build_user_profile_snapshot_block_for_user(
     Ok(render_user_profile_memory_context_block(&memories))
 }
 
-#[expect(dead_code)]
-fn build_user_profile_memory_board(
-    data_path: &PathBuf,
-    agent: &AgentProfile,
-) -> Result<Option<String>, String> {
-    build_user_profile_memory_board_for_user(data_path, agent, USER_PERSONA_ID)
-}
-
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn build_user_profile_memory_board_for_user(
     data_path: &PathBuf,
     agent: &AgentProfile,

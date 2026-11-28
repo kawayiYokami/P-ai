@@ -3259,31 +3259,6 @@ fn build_prompt_with_stage_logger(
     )
 }
 
-#[expect(dead_code)]
-fn build_delegate_prompt(
-    conversation: &Conversation,
-    agent: &AgentProfile,
-    agents: &[AgentProfile],
-    response_style_id: &str,
-    ui_language: &str,
-    data_path: Option<&PathBuf>,
-    state: Option<&AppState>,
-    resolved_api: Option<&ResolvedApiConfig>,
-) -> PreparedPrompt {
-    build_delegate_prompt_with_stage_logger(
-        conversation,
-        agent,
-        agents,
-        response_style_id,
-        ui_language,
-        data_path,
-        state,
-        None,
-        resolved_api,
-    )
-    .expect("build delegate prompt")
-}
-
 fn build_delegate_prompt_with_stage_logger(
     conversation: &Conversation,
     agent: &AgentProfile,
