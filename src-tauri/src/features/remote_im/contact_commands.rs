@@ -659,7 +659,7 @@ fn remote_im_list_contacts(state: State<'_, AppState>) -> Result<Vec<RemoteImCon
 /// 联系人处理模型存在哪：模型挂在联系人的会话上（会话 preferred_api_config_id），
 /// 联系人自身不存模型。这里只做只读解析——会话被删/归档时 conversation_exists=false，
 /// 前端据此禁用模型选择器，绝不顺手重建会话。
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn remote_im_find_existing_contact_conversation_id(
     state: &AppState,
     contact: &RemoteImContact,

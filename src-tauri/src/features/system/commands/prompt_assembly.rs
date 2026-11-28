@@ -15,7 +15,7 @@ struct ChatPromptOverrides {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 enum LatestUserPayloadIntent {
     ChatRequest {
         attachment_relative_paths: Vec<String>,
@@ -181,7 +181,7 @@ fn build_user_profile_snapshot_block_for_user(
     Ok(render_user_profile_memory_context_block(&memories))
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn build_user_profile_memory_board(
     data_path: &PathBuf,
     agent: &AgentProfile,
@@ -390,7 +390,7 @@ fn build_workspace_agents_md_block(conversation: &Conversation, state: &AppState
     }
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn enrich_prepared_prompt_with_common_preamble(
     mut prepared: PreparedPrompt,
     _last_archive_summary: Option<&str>,

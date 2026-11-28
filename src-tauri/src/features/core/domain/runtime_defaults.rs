@@ -144,7 +144,6 @@ fn built_in_organization_agents() -> Vec<AgentProfile> {
     vec![default_reviewer_agent(), default_support_agent()]
 }
 
-#[allow(dead_code)]
 fn default_deputy_agent() -> AgentProfile {
     let now = now_iso();
     AgentProfile {

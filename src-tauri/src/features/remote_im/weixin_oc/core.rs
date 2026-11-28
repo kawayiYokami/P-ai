@@ -188,7 +188,7 @@ struct WeixinOcGetUpdatesResp {
 /// 部分字段当前仅解析保留（seq/session_id/message_type/message_state/create_time_ms/run_id/client_id/to_user_id），
 /// 用于协议兼容与后续流式/生命周期功能，尚未参与业务分支。
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
+#[expect(dead_code)]
 struct WeixinOcInboundMessage {
     #[serde(default)]
     seq: Option<i64>,
@@ -254,7 +254,7 @@ struct WeixinOcImageItem {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 struct WeixinOcMediaPayload {
     #[serde(default, alias = "encryptQueryParam")]
     encrypt_query_param: Option<String>,
@@ -269,7 +269,7 @@ struct WeixinOcMediaPayload {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 struct WeixinOcVoiceItem {
     media: Option<WeixinOcMediaPayload>,
     /// 语音编码类型：1=pcm 2=adpcm 3=feature 4=speex 5=amr 6=silk 7=mp3 8=ogg-speex
@@ -334,7 +334,7 @@ impl Default for WeixinOcRuntimeState {
 const WEIXIN_OC_TYPING_TICKET_TTL_SECS: u64 = 60;
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[expect(dead_code)]
 struct WeixinOcTypingTicketState {
     ilink_user_id: String,
     typing_ticket: String,

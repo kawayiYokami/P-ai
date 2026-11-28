@@ -48,7 +48,7 @@ struct ResolvedApiConfig {
     codex_custom_api_key: Option<String>,
     /// 保留兼容旧配置读取；header 里的 originator 现在一律走客户端预设（codex_cli_rs），
     /// 这个字段不再参与请求头组装。
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
     codex_originator: Option<String>,
     codex_residency_requirement: Option<String>,
 }

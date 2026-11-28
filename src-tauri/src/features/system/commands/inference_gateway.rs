@@ -5,7 +5,7 @@ struct CallPolicy {
     json_only: bool,
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(Debug, Clone)]
 struct ModelCallLogParts {
     scene: &'static str,
@@ -983,7 +983,6 @@ async fn invoke_model_json_result_with_api_config_id(
     })
 }
 
-#[allow(dead_code)]
 async fn invoke_quick_model_json_with_prepared_prompt(
     state: &AppState,
     scene: &'static str,
@@ -1029,7 +1028,7 @@ async fn invoke_quick_model_json_result(
     .await
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 async fn invoke_quick_model_json(
     state: &AppState,
     scene: &'static str,

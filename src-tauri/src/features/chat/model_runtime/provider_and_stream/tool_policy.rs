@@ -14,7 +14,7 @@ enum BuiltinToolRuntimeScope {
     LocalConversation,
     /// 目前没有任何条目使用它，但分支逻辑与语义都保留：
     /// 恢复旧的「主会话 + 追问会话都挂」口径时，把条目改回 LocalChatOnly 即可。
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     LocalChatOnly,
     /// 最严一档：仅 `chat` 主会话，连追问会话（side_chat）与队员会话都不放行。
     /// 本函数只拿到 `local_conversation` 布尔值，判不了 kind 本身，

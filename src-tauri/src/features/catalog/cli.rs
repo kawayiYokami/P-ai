@@ -9,7 +9,7 @@ const STORE_USAGE: &str =
     "用法: store ls [--kind skill|mcp] | store search <关键词> [--source <来源>] [--kind skill|mcp] [--page <页码>] | store install <来源> <条目>";
 
 /// store 命令的只读判定：列来源与搜索不改动本地状态。
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn store_command_is_readonly(args: &[String]) -> bool {
     matches!(
         args.first().map(String::as_str),
@@ -120,7 +120,7 @@ struct StoreSearchView {
 }
 
 /// 执行 store 命令，返回可直接回给模型的 JSON 文本。
-#[allow(dead_code)]
+#[expect(dead_code)]
 async fn run_store_command(state: &AppState, args: &[String]) -> Result<String, String> {
     let parsed = parse_store_args(args);
     match parsed.positional.first().map(String::as_str).unwrap_or("ls") {

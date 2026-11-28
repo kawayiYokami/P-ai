@@ -113,7 +113,7 @@ struct WsConnection {
 
 #[derive(Clone)]
 struct OnebotChannelRuntime {
-    #[allow(dead_code)] // 用于测试中的 runtime 匹配验证
+    #[expect(dead_code)] // 用于测试中的 runtime 匹配验证
     id: String,
     cancel: CancellationToken,
     tasks: TaskTracker,

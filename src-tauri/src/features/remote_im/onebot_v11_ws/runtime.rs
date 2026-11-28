@@ -420,7 +420,7 @@ impl OnebotV11WsManager {
 
     // ==================== prepare_start_after_stop_at (仅测试用) ====================
 
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
     pub(crate) async fn prepare_start_after_stop_at(
         &self,
         channel_id: &str,

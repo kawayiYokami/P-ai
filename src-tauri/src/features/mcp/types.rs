@@ -25,7 +25,6 @@ impl McpTransportKind {
     }
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 struct ParsedMcpServerDefinition {
     transport: McpTransportKind,

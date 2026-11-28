@@ -811,7 +811,7 @@ fn compose_summary_context_summary(summary: &str) -> String {
     normalize_markdown_block(summary)
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn emit_archive_history_flushed_event(
     state: &AppState,
     source_conversation_id: &str,

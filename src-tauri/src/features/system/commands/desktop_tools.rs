@@ -2827,7 +2827,7 @@ async fn list_file_reader_directory(path: String, state: State<'_, AppState>) ->
         .map_err(|err| format!("读取目录任务失败：{err}"))?
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn list_file_reader_directory_inner(path: String) -> Result<FileReaderDirectoryPayload, String> {
     let raw_path = path.trim();
     if raw_path.is_empty() {

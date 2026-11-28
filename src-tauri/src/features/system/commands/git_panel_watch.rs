@@ -175,7 +175,7 @@ impl GitPanelIgnoreFilter {
 struct GitPanelWatcherHandle {
     /// 监视模式标签（原生/轮询），用于降级与启动日志
     mode: &'static str,
-    #[allow(dead_code)] // 仅持柄：存活即监听，drop 即停止
+    #[expect(dead_code)] // 仅持柄：存活即监听，drop 即停止
     inner: Box<dyn std::any::Any + Send>,
 }
 

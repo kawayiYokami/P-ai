@@ -48,7 +48,7 @@ fn remote_im_http_rejection_error(
 }
 
 trait RemoteImSdk: Send + Sync {
-    #[allow(dead_code)] // 在测试中使用
+    #[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))] // 在测试中使用
     fn platform(&self) -> RemoteImPlatform;
     fn validate_channel(&self, channel: &RemoteImChannelConfig) -> Result<(), String>;
     fn send_outbound<'a>(

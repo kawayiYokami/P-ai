@@ -623,7 +623,7 @@ impl WeixinOcManager {
         Ok(())
     }
 
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     async fn start_channel(
         &self,
         channel: RemoteImChannelConfig,

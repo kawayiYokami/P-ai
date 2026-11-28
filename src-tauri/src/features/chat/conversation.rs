@@ -3203,7 +3203,7 @@ fn build_question_and_planning_rule_blocks(
     blocks
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn build_prompt(
     conversation: &Conversation,
     agent: &AgentProfile,
@@ -3259,7 +3259,7 @@ fn build_prompt_with_stage_logger(
     )
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn build_delegate_prompt(
     conversation: &Conversation,
     agent: &AgentProfile,

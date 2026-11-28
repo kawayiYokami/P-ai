@@ -271,7 +271,7 @@ fn memory_store_list_profile_memories_by_user_id_visible_for_agent(
     Ok(memories)
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn memory_store_list_profile_memories_visible_for_agent(
     data_path: &PathBuf,
     agent_id: &str,

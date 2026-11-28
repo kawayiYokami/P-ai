@@ -1308,7 +1308,6 @@ fn emit_stream_rebind_required_event(
     ide_chat_broadcast_notification("chat.streamRebindRequired", payload);
 }
 
-#[allow(dead_code)]
 pub(crate) fn clear_active_chat_view_stream_binding(
     state: &AppState,
     window_label: &str,

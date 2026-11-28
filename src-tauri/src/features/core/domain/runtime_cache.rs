@@ -1032,7 +1032,7 @@ fn preserve_field_level_conversation_metadata(
     target.fast_request_turns = source.fast_request_turns.clone();
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn state_write_conversation_cached(
     state: &AppState,
     conversation: &Conversation,
@@ -1070,7 +1070,6 @@ fn state_write_conversation_cached(
     Ok(())
 }
 
-#[allow(dead_code)]
 fn state_delete_conversation_cached(
     state: &AppState,
     conversation_id: &str,
@@ -1336,7 +1335,7 @@ fn ensure_app_data_cache_ready_inner(
 // 如果未来生产代码尝试重新使用它们，会直接在编译期暴露。
 
 #[cfg(test)]
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn state_write_app_data_cached(state: &AppState, data: &AppData) -> Result<(), String> {
     let _write_guard = state
         .app_data_persist_write_lock

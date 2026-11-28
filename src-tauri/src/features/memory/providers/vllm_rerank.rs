@@ -1,4 +1,3 @@
-#[allow(dead_code)]
 #[derive(Debug, Clone)]
 struct VllmRerankProvider {
     base_url: String,
@@ -7,7 +6,6 @@ struct VllmRerankProvider {
 }
 
 impl VllmRerankProvider {
-    #[allow(dead_code)]
     fn endpoint_url(&self) -> String {
         let base = self.base_url.trim().trim_end_matches('/');
         let lower = base.to_ascii_lowercase();

@@ -1208,7 +1208,6 @@ fn compact_llm_round_log_entry_for_ui(entry: &LlmRoundLogEntry) -> LlmRoundLogEn
     }
 }
 
-#[allow(dead_code)]
 #[derive(Default)]
 struct LlmRoundUsageTotals {
     prompt_tokens: i64,
@@ -1222,7 +1221,6 @@ struct LlmRoundUsageTotals {
     round_count: usize,
 }
 
-#[allow(dead_code)]
 fn usage_value_i64(usage: &Value, key: &str) -> i64 {
     usage
         .get(key)
@@ -1231,7 +1229,7 @@ fn usage_value_i64(usage: &Value, key: &str) -> i64 {
         .unwrap_or(0)
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn aggregate_round_usage(rounds: &[LlmRoundLogEntry]) -> Option<Value> {
     let mut totals = LlmRoundUsageTotals::default();
     for round in rounds {

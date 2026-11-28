@@ -19,7 +19,6 @@ impl ProviderToolDefinition {
     }
 }
 
-#[allow(dead_code)]
 trait RuntimeToolMetadata {
     fn provider_tool_definition(&self) -> ProviderToolDefinition;
 }
@@ -949,7 +948,7 @@ where
     }
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 struct ProviderToolCallRequest {
     invocation_id: String,
@@ -958,7 +957,6 @@ struct ProviderToolCallRequest {
     arguments: Value,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 enum ProviderToolResultPart {
     Text {
@@ -981,7 +979,6 @@ enum ProviderToolResultPart {
     },
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 struct ProviderToolResult {
     output: String,
@@ -1026,7 +1023,6 @@ enum ProviderToolControl {
     Plan { action: String, path: String, stop: bool },
 }
 
-#[allow(dead_code)]
 impl ProviderToolResult {
     fn text(text: impl Into<String>) -> Self {
         let text = text.into();

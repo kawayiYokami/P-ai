@@ -160,7 +160,7 @@ fn read_prepare_snapshot_for_main_conversation(
 /// `describe_chat_stage` / `emit_conversation_work_status` / `log_chat_stage` /
 /// `flush_chat_timeline`），逐行照搬；闭包捕获的 `chat_started_at`、`stage_timeline`
 /// 以及两个广播用 id 变成字段。
-#[allow(dead_code)]
+#[expect(dead_code)]
 impl DispatchExec {
     fn should_record_chat_stage(&self, stage: &str) -> bool {
         matches!(
@@ -369,7 +369,6 @@ impl DispatchExec {
 /// `pending_user_message_append`，由调用方在闭包返回后取走并 await 落库；
 /// 这里写进 `self.pending_user_message_append`，调用方同样在方法返回后取走落库。
 /// 写入时机、内容、以及「先准备后落库」的顺序都没有变。
-#[allow(dead_code)]
 impl DispatchExec {
     async fn prepare_context(
         &mut self,

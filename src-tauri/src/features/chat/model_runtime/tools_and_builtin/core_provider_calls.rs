@@ -11,7 +11,7 @@ struct ModelReply {
     round_logs_recorded_internally: bool,
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 #[derive(Debug, Clone, Copy)]
 enum OpenAiApiKind {
     ChatCompletions,

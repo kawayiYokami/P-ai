@@ -3,7 +3,6 @@ const DEFAULT_TOOL_OUTPUT_TOKENS: usize = 10_000;
 const NON_SHELL_TOOL_OUTPUT_POLICY_MULTIPLIER: f64 = 1.2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code)]
 enum TruncationPolicy {
     Bytes(usize),
     Tokens(usize),

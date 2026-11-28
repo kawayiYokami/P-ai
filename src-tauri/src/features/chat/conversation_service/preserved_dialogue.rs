@@ -8,7 +8,7 @@ const PRESERVED_HEAD_PERCENT: usize = 30;
 const PRESERVED_STRUCTURE_MIN_COLLAPSE_BYTES: usize = 200;
 const ACTIVE_COMPACTION_PRESERVED_DIALOGUE_BUDGET: PreservedDialogueBudget =
     PreservedDialogueBudget::Kib(26);
-#[allow(dead_code)]
+#[expect(dead_code)]
 const EVALUATION_COMPACTION_PRESERVED_DIALOGUE_BUDGET: PreservedDialogueBudget =
     PreservedDialogueBudget::Tokens(10_000);
 

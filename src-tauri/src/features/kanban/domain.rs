@@ -28,7 +28,7 @@ const KANBAN_STATUSES: [&str; 6] = [
 /// 需要用户介入的四类，决定磁贴是否出现、磁贴四段的顺序，以及看板「决策」视图的成员。
 /// 顺序（待审 → 待办 → 阻塞 → 待议）按产品口径定，不由紧迫度推导。
 /// 看板页时间线走的是主链的流程顺序，两者不同是有意的，不要对齐。
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 const KANBAN_ATTENTION_STATUSES: [&str; 4] = [
     KANBAN_STATUS_IN_REVIEW,
     KANBAN_STATUS_TODO,

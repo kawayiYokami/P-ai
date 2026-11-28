@@ -242,7 +242,6 @@ type PreparedPromptBundle = (
 /// 且重开的那一遍不再判压缩（由 `persist_user_message_on_next_prepare` 与
 /// `dispatch_reason=after_auto_compaction` 共同承载）。
 /// `Proceed`：不需要整理，去状态 5。
-#[allow(dead_code)]
 enum CompactOutcome {
     Restarted,
     Proceed,
@@ -252,7 +251,6 @@ enum CompactOutcome {
 ///
 /// 只放「跨状态必须活着」的东西：能在一个状态内部算出来的临时量不进这里。
 /// 状态 3 由它自己填、后续状态只读或按需更新。
-#[allow(dead_code)]
 pub(crate) struct DispatchExec {
     pub(crate) state: AppState,
     pub(crate) on_delta: tauri::ipc::Channel<AssistantDeltaEvent>,
@@ -578,7 +576,6 @@ enum AttemptRetryDecision {
     Stop,
     /// 已退役：工具执行史不再参与重试决策。请求层用零 delta 门禁保证不重跑工具，
     /// 执行过工具的一轮也可在零 delta 阶段重试。保留变体避免重构枚举。
-    #[allow(dead_code)]
     StopBecauseToolsExecuted,
 }
 

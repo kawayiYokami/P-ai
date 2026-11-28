@@ -24,7 +24,6 @@ struct RemoteImEnqueueInput {
 
 const FAST_REQUEST_KIND_REMOTE_IM_REPLY_DECISION: &str = "remote_im_reply_decision";
 // 群聊长度门改写（默认禁用，保留待重新启用）。
-#[allow(dead_code)]
 const FAST_REQUEST_KIND_REMOTE_IM_REPLY_REWRITE: &str = "remote_im_reply_rewrite";
 
 fn provider_meta_string(meta: &Option<Value>, key: &str) -> Option<String> {

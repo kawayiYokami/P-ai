@@ -13,7 +13,6 @@ struct MemoryProviderApiConfig {
     model: String,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MemoryRerankItem {
@@ -25,7 +24,6 @@ trait MemoryEmbeddingProvider: Send + Sync {
     fn embed_batch(&self, texts: &[String]) -> Result<Vec<Vec<f32>>, String>;
 }
 
-#[allow(dead_code)]
 trait MemoryRerankProvider: Send + Sync {
     fn rerank(
         &self,

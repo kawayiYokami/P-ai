@@ -158,7 +158,7 @@ struct RemoteImContact {
     processing_mode: String,
     #[serde(default = "default_remote_im_contact_response_strategy")]
     response_strategy: String,
-    #[allow(dead_code)]
+    #[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
     #[serde(default = "default_remote_im_contact_response_guidance", skip_serializing)]
     response_guidance: String,
     #[serde(default = "default_remote_im_contact_blocked_message_prefixes")]

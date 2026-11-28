@@ -689,7 +689,6 @@ fn resolve_follow_session_delegate_api_config(
 }
 
 // 请求失败自动切换下一个模型的机制已禁用：候选模型恒只取第一个，不再降级。
-#[allow(dead_code)]
 fn agent_model_failure_fallback_enabled(_agent: &AgentProfile) -> bool {
     false
 }

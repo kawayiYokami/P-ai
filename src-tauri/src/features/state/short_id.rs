@@ -56,7 +56,7 @@ fn allocate_next_short_id(data_path: &PathBuf, domain: &str) -> Result<u64, Stri
 }
 
 /// 读当前游标但**不分配**（观测与测试用：确认某个域下一个会发几号）。
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn peek_next_short_id(data_path: &PathBuf, domain: &str) -> Result<u64, String> {
     let conn = state_db_open(data_path)?;
     let value: Option<i64> = conn

@@ -116,7 +116,6 @@ impl DingtalkStreamManager {
         self.add_log(channel_id, "info", "[远程IM] 钉钉生命周期 渠道已停止").await;
     }
 
-    #[allow(dead_code)]
     pub(crate) async fn stop_channel(&self, channel_id: &str) {
         let _ = self
             .port_service

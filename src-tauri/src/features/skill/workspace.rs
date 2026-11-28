@@ -860,7 +860,7 @@ pub(crate) fn clear_hidden_skill_snapshot_cache(state: &AppState) -> Result<(), 
 /// 生产代码已无调用：提示词装配改为按结构化清单重新渲染，字符串快照只由
 /// `update_hidden_skill_snapshot_cache` 写入。保留它是因为废弃要连
 /// `AppState::hidden_skill_snapshot_cache` 字段一起收，属于另一件事。
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 pub(crate) fn build_hidden_skill_snapshot_block(state: &AppState) -> String {
     match state.hidden_skill_snapshot_cache.lock() {
         Ok(guard) if !guard.trim().is_empty() => guard.clone(),

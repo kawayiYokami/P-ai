@@ -286,13 +286,11 @@ impl CliContext {
     }
 }
 
-#[allow(dead_code)]
 pub fn run_cli(args: &[String]) -> Result<String, String> {
     let ctx = CliContext::detect()?;
     run_with_context(&ctx, args)
 }
 
-#[allow(dead_code)]
 pub fn run_with_paths(
     config_path: PathBuf,
     data_path: PathBuf,
@@ -307,7 +305,6 @@ pub fn run_with_paths(
     run_with_context(&ctx, args)
 }
 
-#[allow(dead_code)]
 pub fn run_command_with_paths(
     config_path: PathBuf,
     data_path: PathBuf,
@@ -1680,7 +1677,6 @@ fn json_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-#[allow(dead_code)]
 fn detect_portable_runtime_root() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?;
@@ -1688,7 +1684,6 @@ fn detect_portable_runtime_root() -> Option<PathBuf> {
     marker.exists().then(|| exe_dir.join("data"))
 }
 
-#[allow(dead_code)]
 fn resolve_standard_config_dir() -> Result<PathBuf, String> {
     let dirs = ProjectDirs::from("ai", "easycall", "p-ai")
         .ok_or_else(|| "无法解析应用配置目录".to_string())?;
@@ -1722,7 +1717,6 @@ fn push_output(text: &str) {
     });
 }
 
-#[allow(dead_code)]
 pub fn split_command_line(command: &str) -> Result<Vec<String>, String> {
     let mut out = Vec::<String>::new();
     let mut current = String::new();

@@ -50,7 +50,7 @@ struct PromptMessageProjectionOutcome {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 struct MaterializedPromptMessage {
     message_id: String,
     role: String,
@@ -58,7 +58,7 @@ struct MaterializedPromptMessage {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
+#[expect(dead_code)]
 enum MaterializedPromptMessagePart {
     Text {
         text: String,

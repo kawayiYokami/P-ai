@@ -134,7 +134,7 @@ fn schedule_event_apply_run_metadata_from_detail(run: &mut ScheduleRun, detail: 
     }
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn schedule_event_is_delegate_schedule(
     state: &AppState,
     runtime_context: &RuntimeContext,
@@ -170,7 +170,7 @@ fn schedule_event_is_delegate_schedule(
     false
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn schedule_event_ensure_run(
     state: &AppState,
     store: &mut ScheduleEventStore,
@@ -445,7 +445,7 @@ fn schedule_event_push_to_latest_run(
     Ok(true)
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 fn schedule_event_elapsed_from_run(
     store: &ScheduleEventStore,
     conversation_id: &str,
@@ -469,7 +469,7 @@ fn schedule_event_elapsed_from_run(
     }
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn schedule_event_run_start(
     state: &AppState,
     runtime_context: &RuntimeContext,

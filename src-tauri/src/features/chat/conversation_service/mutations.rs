@@ -234,7 +234,7 @@ fn apply_stop_chat_final_text_in_place(
     Ok(())
 }
 
-#[allow(dead_code)]
+#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn validate_isolated_worktree_root(path: &str) -> Result<(), String> {
     validate_worktree_root(path)
 }
