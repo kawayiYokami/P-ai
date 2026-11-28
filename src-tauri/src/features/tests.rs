@@ -522,7 +522,7 @@
                     ..RuntimeContext::default()
                 }),
             };
-            let send_result = send_chat_message_inner(request, &state, &channel)
+            let send_result = send_chat_message_inner(request, &state, &channel, None)
                 .await
                 .expect("打断不是错误：本轮必须正常收口，不许抛错");
             assert!(

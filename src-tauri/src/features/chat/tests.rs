@@ -3366,6 +3366,223 @@
         assert_eq!(decision.reason, "force_context_usage_90");
     }
 
+    // ==================== 状态 5 续调前的用量口径：base + 工具结果增量 ====================
+
+    fn tool_continue_prepared(preamble: &str, latest_user: &str) -> PreparedPrompt {
+        PreparedPrompt {
+            preamble: preamble.to_string(),
+            history_messages: Vec::new(),
+            latest_user_text: latest_user.to_string(),
+            latest_user_meta_text: String::new(),
+            latest_user_extra_text: String::new(),
+            latest_user_extra_blocks: Vec::new(),
+            latest_user_trailing_blocks: Vec::new(),
+            latest_images: Vec::new(),
+            latest_audios: Vec::new(),
+        }
+    }
+
+    /// 一组「assistant 发起工具调用 + 若干工具结果」的转写事件。
+    fn tool_continue_history(contents: &[&str]) -> Vec<Value> {
+        let tool_calls = contents
+            .iter()
+            .enumerate()
+            .map(|(index, _)| serde_json::json!({ "id": format!("call-{index}") }))
+            .collect::<Vec<_>>();
+        let mut events = vec![serde_json::json!({
+            "role": "assistant",
+            "tool_calls": tool_calls
+        })];
+        for (index, content) in contents.iter().enumerate() {
+            events.push(serde_json::json!({
+                "role": "tool",
+                "tool_call_id": format!("call-{index}"),
+                "content": content
+            }));
+        }
+        events
+    }
+
+    fn trusted_usage(tokens: u64, ratio: f64) -> TrustedPromptUsage {
+        TrustedPromptUsage {
+            effective_prompt_tokens: tokens,
+            context_usage_ratio: ratio,
+            estimated: false,
+        }
+    }
+
+    /// 槽有值 + 本轮有工具结果 → 合计 = base + 增量（数字逐个断言）。
+    #[test]
+    fn tool_continue_usage_should_add_delta_when_base_from_shared_slot() {
+        let prepared = tool_continue_prepared("系统提示词", "用户消息");
+        let mut api = ApiConfig::default();
+        api.context_window_tokens = 200_000;
+        let trusted = std::sync::Mutex::new(Some(trusted_usage(40_000, 0.2)));
+        let content = "工具返回的一大段内容".repeat(100);
+        let history = tool_continue_history(&[content.as_str()]);
+
+        let (base, usage, delta, from_shared_slot) =
+            resolve_tool_continue_prompt_usage(&trusted, &prepared, &api, &[], &history);
+
+        let expected_delta = estimated_tokens_for_text(&content).ceil() as u64;
+        assert!(from_shared_slot, "槽有值时 base 必须来自共享槽");
+        assert_eq!(base.effective_prompt_tokens, 40_000);
+        assert!(expected_delta > 0);
+        assert_eq!(delta, expected_delta, "增量就是本轮工具结果的估算");
+        assert_eq!(
+            usage.effective_prompt_tokens,
+            40_000 + expected_delta,
+            "合计 = base + 增量"
+        );
+        assert_eq!(usage.source, "prompt_usage_plus_estimated_tool_results");
+        assert_eq!(
+            usage.estimated_prompt_tokens,
+            Some(40_000 + expected_delta),
+            "加了估算增量之后，这个值就是估算值"
+        );
+        assert!(
+            (usage.usage_ratio - (40_000 + expected_delta) as f64 / 200_000.0).abs() < 1e-9,
+            "合计变了使用率必须按新值重算"
+        );
+    }
+
+    /// 槽没值 + 本轮有工具结果 → 合计就是整包估算，绝不能把工具结果再加一遍。
+    /// （7-01 那次删除删多的一半，就是这条要守的东西。）
+    #[test]
+    fn tool_continue_usage_should_not_double_count_when_base_is_whole_estimate() {
+        let prepared = tool_continue_prepared("系统提示词", "用户消息");
+        let api = ApiConfig::default();
+        let trusted = std::sync::Mutex::new(None::<TrustedPromptUsage>);
+        let content = "工具结果".repeat(200);
+        let history = tool_continue_history(&[content.as_str()]);
+
+        // 整包估算的结果：同一条真实链路（槽没值）算出来的对账基准。
+        let whole = conversation_prompt_service().resolve_shared_trusted_prompt_usage_or_estimate(
+            &std::sync::Mutex::new(None::<TrustedPromptUsage>),
+            &prepared,
+            &api,
+            &[],
+        );
+
+        let (base, usage, delta, from_shared_slot) =
+            resolve_tool_continue_prompt_usage(&trusted, &prepared, &api, &[], &history);
+
+        assert!(!from_shared_slot, "槽没值时 base 是整包估算");
+        assert_eq!(delta, 0, "整包估算已经含工具结果，再加就是重复计算");
+        assert_eq!(usage.effective_prompt_tokens, base.effective_prompt_tokens);
+        assert_eq!(
+            usage.effective_prompt_tokens,
+            whole.effective_prompt_tokens,
+            "合计必须等于整包估算本身"
+        );
+        assert!(
+            (usage.effective_prompt_tokens as f64)
+                < whole.effective_prompt_tokens as f64 + estimated_tokens_for_text(&content),
+            "不许把这段工具结果再算第二遍"
+        );
+    }
+
+    /// 本轮没有工具结果 → 合计就是 base，`source` 也不该被标成估算。
+    #[test]
+    fn tool_continue_usage_should_keep_base_when_no_tool_results() {
+        let prepared = tool_continue_prepared("系统提示词", "用户消息");
+        let mut api = ApiConfig::default();
+        api.context_window_tokens = 200_000;
+        let trusted = std::sync::Mutex::new(Some(trusted_usage(40_000, 0.2)));
+        // 只有一段普通文本事件：没有任何 role=tool 的内容。
+        let history = vec![serde_json::json!({ "role": "assistant", "content": "只是一段文本" })];
+
+        let (base, usage, delta, _) =
+            resolve_tool_continue_prompt_usage(&trusted, &prepared, &api, &[], &history);
+
+        assert_eq!(delta, 0);
+        assert_eq!(usage.effective_prompt_tokens, base.effective_prompt_tokens);
+        assert_eq!(usage.source, base.source, "没有增量就不该把真实用量标成估算值");
+        assert!(usage.estimated_prompt_tokens.is_none());
+    }
+
+    /// 工具结果把 85% 顶过 90%：状态 5 闸门必须因此闭口重开，而不是照旧放行。
+    #[test]
+    fn tool_continue_usage_should_cross_force_threshold_with_tool_delta() {
+        let prepared = tool_continue_prepared("系统提示词", "用户消息");
+        let mut api = ApiConfig::default();
+        api.context_window_tokens = 100_000;
+        let trusted = std::sync::Mutex::new(Some(trusted_usage(85_000, 0.85)));
+        let content = "工具结果".repeat(20_000);
+        let history = tool_continue_history(&[content.as_str()]);
+
+        let (base, usage, delta, _) =
+            resolve_tool_continue_prompt_usage(&trusted, &prepared, &api, &[], &history);
+
+        let (base_decision, _) = decide_archive_before_send_from_usage(&base, true, false);
+        assert!(
+            !base_decision.should_archive,
+            "只有 base（85%）时不该触发压缩"
+        );
+        assert!(delta >= 5_000, "这段内容至少值 5000 token：{delta}");
+        assert!(
+            usage.usage_ratio >= FORCE_CONTEXT_USAGE_RATIO,
+            "加上工具结果后必须越过 90%：ratio={}",
+            usage.usage_ratio
+        );
+        let (decision, _) = decide_archive_before_send_from_usage(&usage, true, false);
+        assert!(decision.should_archive, "越线必须触发压缩");
+        assert!(decision.forced);
+        assert_eq!(decision.reason, "force_context_usage_90");
+    }
+
+    /// 增量必须由 `estimated_tokens_for_text`（真 BPE tokenizer）算出来，不许换成字符密度粗估。
+    #[test]
+    fn tool_result_delta_should_use_bpe_estimator_not_char_density() {
+        let content = "工具返回的中文内容，混着 some ASCII words。".repeat(50);
+        let history = tool_continue_history(&[content.as_str()]);
+
+        let delta = estimate_latest_tool_result_content_tokens(&history);
+        let expected = estimated_tokens_for_text(&content).ceil() as u64;
+
+        assert!(delta > 0);
+        assert_eq!(
+            delta, expected,
+            "增量口径必须与 estimated_tokens_for_text 完全一致"
+        );
+        assert_ne!(
+            delta,
+            (content.chars().count() / 4) as u64,
+            "字符数/4 与真 tokenizer 差得远，这条防的就是有人把它简化成粗估"
+        );
+    }
+
+    /// 跨轮累积：状态 5 放行时写回共享槽的值必须已经含本轮工具结果。
+    /// 写回一个不含增量的 base，下一轮就接着在缺一块的基数上算，多轮下来越算越小。
+    #[test]
+    fn tool_continue_usage_should_persist_delta_into_shared_slot() {
+        let prepared = tool_continue_prepared("系统提示词", "用户消息");
+        let mut api = ApiConfig::default();
+        api.context_window_tokens = 200_000;
+        let trusted = std::sync::Mutex::new(Some(trusted_usage(40_000, 0.2)));
+        let content = "工具结果".repeat(300);
+        let history = tool_continue_history(&[content.as_str()]);
+
+        let (_, usage, delta, _) =
+            resolve_tool_continue_prompt_usage(&trusted, &prepared, &api, &[], &history);
+        assert!(delta > 0, "前提：本轮有工具结果增量");
+
+        // 状态 5 放行分支原先就是这一步，只是当时传进去的 usage 没有增量。
+        conversation_prompt_service().store_shared_prompt_usage_resolution(&trusted, &usage, &api);
+
+        let next_round = conversation_prompt_service()
+            .resolve_shared_trusted_prompt_usage_or_estimate(&trusted, &prepared, &api, &[]);
+        assert_eq!(
+            next_round.effective_prompt_tokens,
+            40_000 + delta,
+            "写回共享槽的值必须含本轮工具结果"
+        );
+        assert_eq!(
+            next_round.effective_prompt_tokens, usage.effective_prompt_tokens,
+            "下一轮的 base 必须等于上一轮的合计"
+        );
+    }
+
     /// 回归：人格文件读不通不得阻断配置保存，也不得让内置人格消失。
     ///
     /// 之前 save_config_inner 里有一次 agents 死读取，人格文件坏一个逗号就导致整个配置保存
@@ -9069,6 +9286,106 @@
             .expect("read message store")
             .expect("message store exists");
         assert_eq!(stored.len(), 4);
+    }
+
+    /// 续调度回状态 1：同一会话连续两条消息，第二批由状态 7 自己认领，顺序不乱。
+    #[test]
+    fn claim_next_event_for_conversation_should_take_second_message_in_order() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(
+            &state,
+            "conversation-a",
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set streaming state");
+
+        let first = match ingress_chat_event(&state, test_pending_event("conversation-a"))
+            .expect("queue first")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected first event queued"),
+        };
+        let second = match ingress_chat_event(&state, test_pending_event("conversation-a"))
+            .expect("queue second")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected second event queued"),
+        };
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("restore idle");
+
+        let claimed =
+            claim_queued_conversation_batches(&state).expect("claim first batch");
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].1[0].id, first);
+
+        // 一批跑完：释放占位，再由状态 7 认领下一批。
+        release_conversation_processing_claim(&state, "conversation-a").expect("release claim");
+        let next = claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim next event")
+            .expect("second event should be claimable");
+        assert_eq!(next.len(), 1);
+        assert_eq!(next[0].id, second, "续调度要按队列顺序取第二条");
+
+        // 取完之后队列真的空了，再取应当拿不到（状态 7 据此结束调度）。
+        assert!(claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim after empty")
+            .is_none());
+    }
+
+    /// 续调度只认本会话：另一个会话的占位释放后仍能被调度器认领，不会被本会话饿住。
+    #[test]
+    fn claim_next_event_for_conversation_should_not_starve_other_conversations() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(
+            &state,
+            "conversation-a",
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set a streaming");
+        set_conversation_runtime_state(
+            &state,
+            "conversation-b",
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set b streaming");
+
+        ingress_chat_event(&state, test_pending_event("conversation-a")).expect("queue a1");
+        let a2 = match ingress_chat_event(&state, test_pending_event("conversation-a"))
+            .expect("queue a2")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected a2 queued"),
+        };
+        ingress_chat_event(&state, test_pending_event("conversation-b")).expect("queue b1");
+        let b2 = match ingress_chat_event(&state, test_pending_event("conversation-b"))
+            .expect("queue b2")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected b2 queued"),
+        };
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("restore a idle");
+        set_conversation_runtime_state(&state, "conversation-b", MainSessionState::Idle)
+            .expect("restore b idle");
+
+        // 两个会话各认领一条，进入「并行跑」的初始状态。
+        let claimed = claim_queued_conversation_batches(&state).expect("claim both");
+        assert_eq!(claimed.len(), 2);
+
+        // A 先跑完、续调度取走自己第二条；此时 A 仍占着占位。
+        release_conversation_processing_claim(&state, "conversation-a").expect("release a");
+        let next_a = claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim a next")
+            .expect("a second event should be claimable");
+        assert_eq!(next_a[0].id, a2);
+
+        // B 释放占位后，调度器仍然能认领它——本会话续跑没有把别的会话锁死。
+        release_conversation_processing_claim(&state, "conversation-b").expect("release b");
+        let batches = claim_queued_conversation_batches(&state).expect("claim after b released");
+        assert_eq!(batches.len(), 1);
+        assert_eq!(batches[0].0, "conversation-b");
+        assert_eq!(batches[0].1[0].id, b2);
     }
 
     #[test]
@@ -18183,4 +18500,12 @@
 
     include!("automation_tests.rs");
     include!("active_dispatch_tests.rs");
+    include!("tests_fsm_instance.rs");
+    include!("tests_tool_continue_compaction.rs");
+    include!("tests_empty_reply.rs");
+    include!("tests_multimodal_url_prepare_wiring.rs");
+    include!("tests_fsm_self_loop.rs");
+    include!("tests_fsm_run_metadata.rs");
+    include!("tests_fsm_trusted_usage_seed.rs");
+    include!("tests_fsm_batch_agent.rs");
 

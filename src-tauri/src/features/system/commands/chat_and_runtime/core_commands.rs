@@ -1604,7 +1604,7 @@ async fn send_chat_message(
 
     // 如果是 trigger_only 模式（由调度器调用），直接执行
     if input.trigger_only {
-        return send_chat_message_inner(input, state.inner(), &on_delta).await;
+        return send_chat_message_inner(input, state.inner(), &on_delta, None).await;
     }
 
     // 用户发言：构造消息并入队

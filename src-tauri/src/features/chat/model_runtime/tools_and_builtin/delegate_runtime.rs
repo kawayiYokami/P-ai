@@ -270,7 +270,7 @@ async fn delegate_execute_agent_prompt_limited(
     };
     let noop_channel = tauri::ipc::Channel::new(|_| Ok(()));
     let _guard = NoApprovalDialogGuard::enter(app_state, delegate_conversation_id.to_string());
-    send_chat_message_inner(request, app_state, &noop_channel).await
+    send_chat_message_inner(request, app_state, &noop_channel, None).await
 }
 
 async fn delegate_execute_agent_prompt(

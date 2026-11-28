@@ -5415,92 +5415,117 @@
     #[test]
     fn remote_im_send_should_sit_before_final_return_and_before_tool_execution() {
         const SEND_CALL: &str = "maybe_spawn_remote_im_round_intermediate_send(";
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src")
-            .join("features")
-            .join("chat")
-            .join("model_runtime")
-            .join("provider_and_stream")
-            .join("tool_loop.rs");
-        let content = std::fs::read_to_string(&file).expect("read tool loop");
+        // 轮次体现在只有一处：`tool_loop/tool_loop_runtime.rs`。
+        // 旧线性流程那两份轮次体（流式一套、非流式一套）已随旧调度链从 `tool_loop.rs` 物理删除，
+        // 所以这里不再逐文件拼数，锚点跟着代码走。
+        // 仍然按文件扫、不跨文件拼接：将来若再拆成两个文件，一半在 A、一半在 B 拼起来也能过，
+        // 那等于把断言放宽了。
+        let cases: [(&str, &str); 1] = [(
+            "tool_loop/tool_loop_runtime.rs",
+            "return Ok(ToolLoopRequestStep::Finished)",
+        )];
+        for (relative, return_marker) in cases {
+            let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src")
+                .join("features")
+                .join("chat")
+                .join("model_runtime")
+                .join("provider_and_stream")
+                .join(relative);
+            let content = std::fs::read_to_string(&file).expect("read tool loop");
 
-        let mut final_returns = 0usize;
-        let mut middle_rounds = 0usize;
-        let mut cursor = 0usize;
-        // 一次轮次收尾 = 最后一轮分支 + 其后紧邻的中间轮分支；流式与非流式各一段。
-        while let Some(offset) = content[cursor..].find("if turn_tool_calls.is_empty() {") {
-            let branch_at = cursor + offset;
-            let remainder = &content[branch_at..];
-            let return_offset = remainder
-                .find("return Ok(ModelReply")
-                .expect("最后一轮分支必须以收尾返回结束");
-            let final_section = &remainder[..return_offset];
-            let send_offset = final_section
-                .rfind(SEND_CALL)
-                .unwrap_or_else(|| panic!("最后一轮正文必须在收尾返回之前发出"));
-            assert!(
-                send_offset < return_offset,
-                "最后一轮正文的发送调用必须排在收尾返回之前"
-            );
-            final_returns += 1;
+            let mut final_returns = 0usize;
+            let mut middle_rounds = 0usize;
+            let mut cursor = 0usize;
+            // 一次轮次收尾 = 最后一轮分支 + 其后紧邻的中间轮分支。
+            while let Some(offset) = content[cursor..].find("if turn_tool_calls.is_empty() {") {
+                let branch_at = cursor + offset;
+                let remainder = &content[branch_at..];
+                let return_offset = remainder
+                    .find(return_marker)
+                    .unwrap_or_else(|| panic!("{relative}：最后一轮分支必须以收尾返回结束"));
+                let final_section = &remainder[..return_offset];
+                let send_offset = final_section
+                    .rfind(SEND_CALL)
+                    .unwrap_or_else(|| {
+                        panic!("{relative}：最后一轮正文必须在收尾返回之前发出")
+                    });
+                assert!(
+                    send_offset < return_offset,
+                    "{relative}：最后一轮正文的发送调用必须排在收尾返回之前"
+                );
+                final_returns += 1;
 
-            let after_return = &remainder[return_offset..];
-            let push_offset = after_return
-                .find("messages.push(assistant_message)")
-                .expect("带工具调用的一轮必须在执行工具前把助手消息写入 messages");
-            assert!(
-                after_return[..push_offset].contains(SEND_CALL),
-                "带工具调用的一轮必须在执行工具之前发出本轮正文"
-            );
-            middle_rounds += 1;
+                let after_return = &remainder[return_offset..];
+                let push_offset = after_return
+                    .find("messages.push(assistant_message)")
+                    .unwrap_or_else(|| {
+                        panic!("{relative}：带工具调用的一轮必须把助手消息写入 messages")
+                    });
+                assert!(
+                    after_return[..push_offset].contains(SEND_CALL),
+                    "{relative}：带工具调用的一轮必须在执行工具之前发出本轮正文"
+                );
+                middle_rounds += 1;
 
-            cursor = branch_at + return_offset + push_offset;
+                cursor = branch_at + return_offset + push_offset;
+            }
+
+            assert_eq!(final_returns, 1, "{relative}：收尾返回只有一处");
+            assert_eq!(middle_rounds, 1, "{relative}：带工具调用的中间轮只有一处");
         }
-
-        assert_eq!(final_returns, 2, "流式与非流式各有一处收尾返回");
-        assert_eq!(middle_rounds, 2, "流式与非流式各有一处带工具调用的中间轮");
     }
 
     // smart_judge 走动态边界时压缩被禁用，tool_loop 上下文为 None；逐轮外发不能再搭它的车，
     // 否则整轮零发送。这条钉住两件事：发送目标在动态边界判断之前构造、发送点只用发送目标。
     #[test]
     fn round_send_target_should_not_depend_on_compaction_context() {
-        let tool_loop = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        let provider_and_stream = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src")
             .join("features")
             .join("chat")
             .join("model_runtime")
-            .join("provider_and_stream")
-            .join("tool_loop.rs");
-        let content = std::fs::read_to_string(&tool_loop).expect("read tool loop");
-        assert_eq!(
-            content
-                .matches(
-                    "maybe_spawn_remote_im_round_intermediate_send(send_state, send_target, &turn_text)"
-                )
-                .count(),
-            4,
-            "流式与非流式的四个发送点都应只依赖发送目标"
-        );
-        assert!(
-            !content.contains(
-                "maybe_spawn_remote_im_round_intermediate_send(send_state, send_context"
-            ),
-            "发送点不得再依赖压缩上下文：动态边界下它是 None，外发会整轮丢失"
-        );
-        assert!(
-            !content.contains("(tool_abort_state, auto_compaction_context)"),
-            "引导切点与逐轮外发都不能挂在压缩上下文上，动态边界下它整轮是 None"
-        );
+            .join("provider_and_stream");
+        // 流式与非流式轮次已收敛到同一个 `step_request`：发送点只有那两处（收尾轮与中间轮）。
+        // 旧的 tool_loop.rs 里那两份轮次体（流式一套、非流式一套）已随旧调度链物理删除，
+        // 这里不再逐文件拼数，直接钉当前唯一落点。
+        let relative = "tool_loop/tool_loop_runtime.rs";
+        {
+            let content = std::fs::read_to_string(provider_and_stream.join(relative))
+                .expect("read tool loop");
+            assert_eq!(
+                content
+                    .matches(
+                        "maybe_spawn_remote_im_round_intermediate_send(send_state, send_target, &turn_text)"
+                    )
+                    .count(),
+                2,
+                "{relative}：两个发送点（收尾轮与中间轮）都应只依赖发送目标"
+            );
+            assert!(
+                !content.contains(
+                    "maybe_spawn_remote_im_round_intermediate_send(send_state, send_context"
+                ),
+                "{relative}：发送点不得再依赖压缩上下文：动态边界下它是 None，外发会整轮丢失"
+            );
+            assert!(
+                !content.contains("(tool_abort_state, auto_compaction_context)"),
+                "{relative}：引导切点与逐轮外发都不能挂在压缩上下文上，动态边界下它整轮是 None"
+            );
+        }
 
-        let core_send_inner = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        // 准备上下文与压缩段都在 dispatch_exec.rs：只扫这份文件，不拼接其它文件，
+        // 否则「一半在 A、一半在 B」拼起来也能过，等于把断言放宽了。
+        // 注意这类扫描只能防「代码被删掉」，防不住语义漂移。
+        let dispatch_exec = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src")
             .join("features")
             .join("system")
             .join("commands")
             .join("chat_and_runtime")
-            .join("core_send_inner.rs");
-        let inner = std::fs::read_to_string(&core_send_inner).expect("read core send inner");
+            .join("core_send_inner")
+            .join("dispatch_exec.rs");
+        let inner = std::fs::read_to_string(&dispatch_exec).expect("read dispatch exec");
         let target_at = inner
             .find("let remote_im_round_send_target")
             .expect("发送目标构造存在");
