@@ -64,7 +64,7 @@
       <div class="shrink-0 p-1">
         <ChatModelEffortAdjuster
           class="px-1 py-0.5"
-          :options="apiConfigs"
+          :options="selectionItems"
           :selected-id="modelValue"
           @select="handleEffortSelect"
         />
@@ -78,20 +78,26 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import type { ApiConfigItem } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import ApiConfigSelectionMenu from "./ApiConfigSelectionMenu.vue";
 import ChatModelEffortAdjuster from "./ChatModelEffortAdjuster.vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { formatApiConfigOptionLabel, normalizeReasoningEffortValue, reasoningEffortDisplayLabel, sortReasoningEffortValues } from "../utils/api-config-display";
-import { buildApiConfigSelectionTree } from "../utils/api-config-selection-tree";
+import { buildApiConfigSelectionTree, buildSelectionApiConfigs, type ApiConfigSelectionCapability } from "../utils/api-config-selection-tree";
 import { buildModelGroupIndex, getModelEffortMemory, rememberModelEffort, resolveModelEffortSelection } from "../utils/model-effort-memory";
 
 defineOptions({ inheritAttrs: false });
 
 const props = withDefaults(defineProps<{
   modelValue?: string;
-  apiConfigs: ApiConfigItem[];
+  /**
+   * 选择器的数据源是嵌套的「供应商 → 模型」。
+   * 供应商身份取自配置里的供应商本身，不再从模型行反推——改一个模型不会牵连供应商的去留。
+   */
+  apiProviders: ApiProviderConfigItem[];
+  /** 能力口径：text 只要文本对话模型，image 只要带图/音/视频能力的模型，all 不过滤 */
+  capability?: ApiConfigSelectionCapability;
   /** 触发器形态：chip = 聊天输入面板小按钮；field = 配置表单整行选择框 */
   variant?: "chip" | "field";
   /** field 形态的尺寸档：sm 与原生 select-sm 对齐，md 为默认高度 */
@@ -103,6 +109,7 @@ const props = withDefaults(defineProps<{
   theme?: string;
 }>(), {
   modelValue: "",
+  capability: "text",
   variant: "field",
   size: "md",
   placeholder: "",
@@ -150,10 +157,13 @@ function resolveTeleportTarget() {
   teleportTarget.value = dialog ?? "body";
 }
 
-const normalizedOptions = computed(() =>
-  (Array.isArray(props.apiConfigs) ? props.apiConfigs : [])
+/** 可选模型项：由嵌套配置按能力口径摊平，等级记忆与调档条都吃这一份。 */
+const selectionItems = computed<ApiConfigItem[]>(() =>
+  buildSelectionApiConfigs(props.apiProviders, props.capability)
     .filter((item) => !!String(item?.id || "").trim()),
 );
+
+const normalizedOptions = selectionItems;
 
 // 分组索引只在选项列表变化时重建一次，避免每次选中变化重复深度序列化
 const groupIndex = computed(() => buildModelGroupIndex(normalizedOptions.value));
@@ -211,7 +221,7 @@ const triggerLabel = computed(() => {
  * 等级就是点击后实际生效的等级，且不随当前选择漂移。
  */
 const modelOnlyTree = computed(() => {
-  const tree = buildApiConfigSelectionTree(props.apiConfigs, t);
+  const tree = buildApiConfigSelectionTree(props.apiProviders, props.capability, t);
   return tree.map((provider) => ({
     ...provider,
     models: provider.models.map((group) => {

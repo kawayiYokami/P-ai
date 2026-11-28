@@ -55,7 +55,7 @@
           key="capability"
           :persona="selectedPersona"
           :skills="capabilitySkills"
-          :api-configs="props.textCapableApiConfigs"
+          :api-providers="apiProviders"
           :saving="personaSaving"
           @import-persona-memories="emit('importPersonaMemories', $event)"
         />
@@ -291,12 +291,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
-import type {
-  ApiConfigItem,
-  PermissionCatalog,
-  PersonaProfile,
-  SkillSummaryItem,
-} from "../../../../types/app";
+import type { ApiProviderConfigItem, PermissionCatalog, PersonaProfile, SkillSummaryItem } from "../../../../types/app";
 import { invokeTauri } from "../../../../services/tauri-api";
 import ConfigCard from "../../components/ConfigCard.vue";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
@@ -321,13 +316,13 @@ const props = withDefaults(defineProps<{
   personaSaving: boolean;
   personaDirty: boolean;
   configSaving: boolean;
-  textCapableApiConfigs?: ApiConfigItem[];
+  apiProviders?: ApiProviderConfigItem[];
   expertApiConfigId?: string;
   toolReviewApiConfigId?: string;
   setStatusAction?: (message: string) => void;
 }>(), {
   personaAvatarUrlMap: () => ({}),
-  textCapableApiConfigs: () => [],
+  apiProviders: () => [],
   expertApiConfigId: "",
   toolReviewApiConfigId: "",
   setStatusAction: undefined,

@@ -1,7 +1,7 @@
 import { computed } from "vue";
 import { describe, expect, it } from "vitest";
 import type { AppConfig } from "../../../types/app";
-import { createImageGenerationProvider, imageGenerationEndpointId } from "../utils/image-generation-config";
+import { createImageGenerationProvider, imageGenerationEndpointId, imageModelKey } from "../utils/image-generation-config";
 import { useConfigCore } from "./use-config-core";
 
 function createConfig(): AppConfig {
@@ -9,7 +9,6 @@ function createConfig(): AppConfig {
   // 生图与生视频各自引用一个端点，用来验证两个字段都会被带出去。
   imageProvider.models.push({
     ...imageProvider.models[0],
-    id: "video-model",
     name: "video",
     model: "grok-imagine-video",
   });
@@ -35,8 +34,8 @@ function createConfig(): AppConfig {
     desktopOperateEnabled: true,
     expertApiConfigId: "",
     visionApiConfigId: undefined,
-    imageGenerationModelId: imageGenerationEndpointId(imageProvider.id, imageProvider.models[0]?.id || ""),
-    imageToVideoModelId: imageGenerationEndpointId(imageProvider.id, "video-model"),
+    imageGenerationModelId: imageGenerationEndpointId(imageProvider.id, imageModelKey(imageProvider.models[0])),
+    imageToVideoModelId: imageGenerationEndpointId(imageProvider.id, "grok-imagine-video"),
     toolReviewApiConfigId: undefined,
     sttApiConfigId: undefined,
     sttAutoSend: false,

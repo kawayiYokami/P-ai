@@ -29,6 +29,25 @@ import {
 import { applyUiSizeScale, normalizeUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
 
 const DEFAULT_CODEX_ORIGINATOR = "codex-tui";
+/** 模型没给思考等级时的兜底值；只有后端下发空数组/缺失时才用它。 */
+const DEFAULT_REASONING_EFFORT = "medium";
+
+/**
+ * 后端下发的模型只有复数数组 `reasoningEfforts`，**没有**单数 `reasoningEffort`。
+ * 读错字段会让每次保存把全部等级覆盖成默认值，端点引用随之全失效。
+ *
+ * 这里只做 trim 与去空串：保留原始顺序与重复值，也不过滤未知等级
+ * （default / none / xhigh 这类是不透明字符串，必须原样透传）。
+ * 只有空数组或字段缺失才回落默认值。
+ */
+function mapModelReasoningEfforts(model: unknown): string[] {
+  const raw = (model as { reasoningEfforts?: unknown } | null | undefined)?.reasoningEfforts;
+  const list = Array.isArray(raw) ? raw : [];
+  const efforts = list
+    .map((item) => String(item ?? "").trim())
+    .filter(Boolean);
+  return efforts.length > 0 ? efforts : [DEFAULT_REASONING_EFFORT];
+}
 
 type TrFn = (key: string, params?: Record<string, unknown>) => string;
 
@@ -165,7 +184,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
   const MAX_RECORD_SECONDS = 600;
   const DEFAULT_CODEX_AUTH_MODE = "read_local";
   const DEFAULT_CODEX_LOCAL_AUTH_PATH = "~/.codex/auth.json";
-  const DEFAULT_REASONING_EFFORT = "medium";
 
   function normalizeCodexAuthMode(value: unknown): CodexAuthMode {
     const normalized = String(value || "").trim();
@@ -376,7 +394,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
             : [],
           models: Array.isArray((provider as { models?: unknown[] }).models)
             ? ((provider as { models?: unknown[] }).models || []).map((model) => ({
-                id: String((model as { id?: unknown }).id || "").trim(),
                 model: String((model as { model?: unknown }).model || "").trim(),
                 displayName: String((model as { displayName?: unknown }).displayName || "").trim(),
                 deprecated: !!(model as { deprecated?: unknown }).deprecated,
@@ -384,7 +401,7 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
                 enableAudio: !!(model as { enableAudio?: unknown }).enableAudio,
                 enableVideo: !!(model as { enableVideo?: unknown }).enableVideo,
                 enableTools: (model as { enableTools?: unknown }).enableTools !== false,
-                reasoningEffort: String((model as { reasoningEffort?: unknown }).reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT,
+                reasoningEfforts: mapModelReasoningEfforts(model),
                 temperature: Number((model as { temperature?: unknown }).temperature ?? 1),
                 customTemperatureEnabled: !!(model as { customTemperatureEnabled?: unknown }).customTemperatureEnabled,
                 contextWindowTokens: Math.round(Number((model as { contextWindowTokens?: unknown }).contextWindowTokens ?? 256000)),

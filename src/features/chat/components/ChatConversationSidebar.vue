@@ -554,7 +554,7 @@
                 <ApiConfigPicker
                   id="batch-archive-model"
                   v-model="batchArchiveSelectedModelId"
-                  :api-configs="batchArchiveApiConfigs"
+                  :api-providers="apiProviders"
                 />
               </div>
             </div>
@@ -647,12 +647,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { buildSelectionApiConfigs } from "../../config/utils/api-config-selection-tree";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import CollapsibleGroup from "./CollapsibleGroup.vue";
 import ChatConversationItem from "./ChatConversationItem.vue";
-import type { ApiConfigItem, ChatConversationOverviewItem, ConversationPreviewMessage } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ConversationPreviewMessage } from "../../../types/app";
 import { stripPreviewMarkdown, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
 import type { TimerEntry } from "../utils/timer-entry";
 import { invokeTauri } from "../../../services/tauri-api";
@@ -731,6 +732,8 @@ const props = defineProps<{
   personaAvatarUrlMap: Record<string, string>;
   activeTab: ConversationSidebarTab;
   chatModelOptions: ApiConfigItem[];
+  /** 模型选择器的嵌套配置 */
+  apiProviders: ApiProviderConfigItem[];
   toolReviewApiConfigId?: string;
   currentWorkspaceRootPath?: string;
 }>();
@@ -1086,7 +1089,9 @@ const userAvatarInitial = computed(() => {
   return text.charAt(0).toUpperCase() || "U";
 });
 
-const batchArchiveApiConfigs = computed(() => props.chatModelOptions.filter((item) => item.enableText));
+// 批量归档的可选模型与选择器同一份来源：嵌套配置按文本口径摊平
+const batchArchiveApiConfigs = computed(() => buildSelectionApiConfigs(props.apiProviders, "text"));
+
 const batchArchiveModelOptions = computed<Array<{ id: string }>>(() =>
   batchArchiveApiConfigs.value
     .map((item) => ({ id: String(item.id || "").trim() }))

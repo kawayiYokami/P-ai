@@ -775,7 +775,7 @@ fn memory_rerank_provider_from_binding(
     }
 
     let app_root = app_root_from_data_path(data_path);
-    let config_path = app_root.join("config").join("app_config.toml");
+    let config_path = app_root.join("config").join("app_config.json");
     let app_cfg = read_config(&config_path)?;
     let api = app_cfg
         .api_configs
@@ -1072,7 +1072,7 @@ fn memory_query_embedding_vector(data_path: &PathBuf, query_text: &str) -> Resul
     let model_name = memory_store_embedding_provider_model_name(&conn, &provider_id)?;
 
     let app_root = app_root_from_data_path(data_path);
-    let config_path = app_root.join("config").join("app_config.toml");
+    let config_path = app_root.join("config").join("app_config.json");
     let app_cfg = read_config(&config_path)?;
     let api = app_cfg
         .api_configs
@@ -1080,7 +1080,7 @@ fn memory_query_embedding_vector(data_path: &PathBuf, query_text: &str) -> Resul
         .find(|cfg| cfg.id == api_config_id)
         .ok_or_else(|| {
             format!(
-                "embedding api config '{}' not found in app_config.toml",
+                "embedding api config '{}' not found in app_config.json",
                 api_config_id
             )
         })?;

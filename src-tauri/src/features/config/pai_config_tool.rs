@@ -140,11 +140,12 @@ struct McpToolPolicy {
     enabled: bool,
 }
 
-/// `app_config.toml` 的顶层形状探针。
+/// `app_config.json` 的顶层形状探针。
 ///
-/// 顶层字段与 `features/core/domain/types_config.rs` 的 `AppConfig` 一一对应：
-/// 标量按真实类型声明，数组只要求「是数组」，逐元素字段留给应用自己的
-/// 反序列化。这样 `check` 报出的必填项与类型错误和 `read_config` 的判定一致。
+/// 顶层字段与 `features/core/domain/types_config.rs` 的 `AppConfig` 一一对应，
+/// **减去**已经搬到各自文件的四个集合（apiProviders / imageProviders / searchEngines /
+/// remoteImChannels）与派生数据 apiConfigs。标量按真实类型声明，数组只要求「是数组」，
+/// 逐元素字段留给应用自己的反序列化，这样 `check` 报出的必填项与类型错误和 `read_config` 一致。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppConfigProbe {
@@ -156,7 +157,7 @@ struct AppConfigProbe {
     #[serde(default)]
     code_font: String,
     #[serde(default, alias = "uiSizePreset", alias = "ui_size_preset")]
-    ui_size_scale: Option<toml::Value>,
+    ui_size_scale: Option<JsonValue>,
     #[serde(default)]
     web_access_port: u16,
     #[serde(default)]
@@ -205,26 +206,34 @@ struct AppConfigProbe {
     terminal_shell_kind: String,
     #[serde(default)]
     simple_setup_mode: bool,
-    /// 真实类型是 `SearchMode`（内部标记枚举），序列化形态是 `[searchMode] mode = "auto"`。
+    /// 真实类型是 `SearchMode`（内部标记枚举），序列化形态是 `{ "mode": "auto" }`。
     /// 带自定义 serde 的字段不复刻类型，按结构轻量校验，避免与应用侧判定漂移。
     #[serde(default)]
-    search_mode: Option<toml::Value>,
+    search_mode: Option<JsonValue>,
     #[serde(default)]
-    shell_workspaces: Vec<toml::Value>,
-    #[serde(default)]
-    mcp_servers: Vec<toml::Value>,
-    #[serde(default)]
-    remote_im_channels: Vec<toml::Value>,
-    #[serde(default)]
-    search_engines: Vec<toml::Value>,
+    shell_workspaces: Vec<JsonValue>,
     #[serde(default)]
     provider_non_stream_base_urls: Vec<String>,
+}
+
+/// `providers/<供应商id>.json` 的形状探针。
+///
+/// 一个目录装三种供应商（api / image / search），靠只读字段 `kind` 区分；
+/// `models` 是「模型名 → 模型对象」的 map，模型没有 id。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProviderFileProbe {
     #[serde(default)]
-    api_providers: Vec<toml::Value>,
+    kind: String,
     #[serde(default)]
-    image_providers: Vec<toml::Value>,
+    id: String,
     #[serde(default)]
-    api_configs: Vec<toml::Value>,
+    name: String,
+    #[serde(default)]
+    base_url: String,
+    /// 真实类型是 map；这里用 JSON 值接，好把「写成了数组」这种旧形态报清楚。
+    #[serde(default)]
+    models: Option<JsonValue>,
 }
 
 // ==================== 入口与上下文 ====================
@@ -241,7 +250,7 @@ impl CliContext {
         if let Some(portable_root) = detect_portable_runtime_root() {
             let config_dir = portable_root.join("config");
             return Ok(Self {
-                config_path: config_dir.join("app_config.toml"),
+                config_path: config_dir.join("app_config.json"),
                 data_path: config_dir.join("config_mark"),
                 workspace_root: portable_root.join("llm-workspace"),
             });
@@ -249,7 +258,7 @@ impl CliContext {
 
         let config_dir = resolve_standard_config_dir()?;
         Ok(Self {
-            config_path: config_dir.join("app_config.toml"),
+            config_path: config_dir.join("app_config.json"),
             data_path: config_dir.join("config_mark"),
             workspace_root: config_dir.join("llm-workspace"),
         })
@@ -264,6 +273,16 @@ impl CliContext {
             .parent()
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| self.config_path.clone())
+    }
+
+    /// 供应商文件目录：`<供应商id>.json`，`kind` 区分 api / image / search。
+    fn providers_dir(&self) -> PathBuf {
+        self.config_dir().join("providers")
+    }
+
+    /// 远程联系人文件目录：`<渠道id>.json`。
+    fn remote_contacts_dir(&self) -> PathBuf {
+        self.config_dir().join("remote_contacts")
     }
 }
 
@@ -377,8 +396,16 @@ struct LayoutEntry {
 /// 它们跟改配置无关，列出来只会把地图冲淡。
 const LAYOUT: &[LayoutEntry] = &[
     LayoutEntry {
-        path: "config/app_config.toml",
-        desc: "应用主配置：模型供应商、界面、搜索引擎、记忆与工具开关。含明文密钥。",
+        path: "config/app_config.json",
+        desc: "应用主配置的全局部分：界面、模型绑定、记忆与工具开关。含明文密钥。",
+    },
+    LayoutEntry {
+        path: "config/providers/",
+        desc: "模型供应商，一供应商一文件（<供应商id>.json）；kind 区分 api / image / search，models 以模型名为键。",
+    },
+    LayoutEntry {
+        path: "config/remote_contacts/",
+        desc: "远程 IM 联系人，一渠道一文件（<渠道id>.json）。",
     },
     LayoutEntry {
         path: "config/agents/",
@@ -457,9 +484,9 @@ fn render_directory_map(ctx: &CliContext) -> String {
             }
             None => current_group.clear(),
         }
-        // app_config.toml 的真实位置是 config_dir 下；Linux / macOS 标准安装时 config_dir 就是
+        // app_config.json 的真实位置是 config_dir 下；Linux / macOS 标准安装时 config_dir 就是
         // app_root，硬拼 app_root/config/ 会把它误报成「尚未创建」。
-        let exists = if entry.path == "config/app_config.toml" {
+        let exists = if entry.path == "config/app_config.json" {
             ctx.config_path.exists()
         } else {
             layout_entry_exists(&app_root, entry.path)
@@ -476,11 +503,11 @@ fn render_directory_map(ctx: &CliContext) -> String {
     out.push_str("其余目录（state/runtime_state.json、avatars/ media/ exports/ auth/ indexes/ remote-im/\n");
     out.push_str("web-access/ temp/ tool-review-reports/ delegate-conversations/）是运行时产物，与改配置无关，\n");
     out.push_str("不在地图里，完整清单见 docs/data-schema-v2.md。\n");
-    out.push_str("\n核心文件：config/app_config.toml、config/agents/<id>.json\n");
+    out.push_str("\n核心文件：config/app_config.json、config/providers/<供应商id>.json、config/agents/<id>.json\n");
     out.push_str(
         "改法：直接编辑上面的文件，改完 config \"check\" 校验，再 config \"reload\" 让运行中的应用重新加载内存态。\n",
     );
-    out.push_str("app_config.toml 按 mtime 自动失效，不需要 reload 就能被读到。\n");
+    out.push_str("配置按文件 mtime 自动失效（主配置与 providers/、remote_contacts/ 下的文件都算），不需要 reload 就能被读到。\n");
     out.push('\n');
     out.push_str(&available_topics_line());
     out
@@ -500,7 +527,7 @@ fn layout_entry_exists(app_root: &Path, entry_path: &str) -> bool {
 }
 
 fn available_topics_line() -> String {
-    "主题参数（可一次给多个）：\n  -app    app_config.toml\n  -agent  config/agents/<id>.json\n  -mcp    llm-workspace/mcp/servers/<id>.json 与 policies/<id>.json\n  -skill  llm-workspace/skills/<name>/SKILL.md 的 frontmatter".to_string()
+    "主题参数（可一次给多个）：\n  -app    config/app_config.json 与 config/providers/<供应商id>.json\n  -agent  config/agents/<id>.json\n  -mcp    llm-workspace/mcp/servers/<id>.json 与 policies/<id>.json\n  -skill  llm-workspace/skills/<name>/SKILL.md 的 frontmatter".to_string()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -584,24 +611,18 @@ const APP_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "messageNotificationSoundEnabled", ty: "boolean", required: false, desc: "消息通知声音开关。" },
     FieldSpec { name: "desktopOperationNoticeEnabled", ty: "boolean", required: false, desc: "桌面操作提示开关。" },
     FieldSpec { name: "desktopOperateEnabled", ty: "boolean", required: false, desc: "桌面操作能力开关。" },
-    FieldSpec { name: "expertApiConfigId", ty: "string", required: false, desc: "专家模型 id（旧键 chatApiConfigId，取自 apiConfigs 的 id）。" },
-    FieldSpec { name: "visionApiConfigId", ty: "string | null", required: false, desc: "视觉模型 id（取自 apiConfigs 的 id），null 表示不配。" },
-    FieldSpec { name: "toolReviewApiConfigId", ty: "string | null", required: false, desc: "工具审查模型 id。" },
-    FieldSpec { name: "sttApiConfigId", ty: "string | null", required: false, desc: "语音转写模型 id。" },
-    FieldSpec { name: "imageGenerationModelId", ty: "string | null", required: false, desc: "图像生成模型 id。" },
-    FieldSpec { name: "imageToVideoModelId", ty: "string | null", required: false, desc: "图生视频模型 id。" },
+    FieldSpec { name: "expertApiConfigId", ty: "string", required: false, desc: "主对话模型：端点 id，形如 `供应商::模型名::思考等级`（旧键 chatApiConfigId）。" },
+    FieldSpec { name: "visionApiConfigId", ty: "string | null", required: false, desc: "视觉模型端点 id（同上三段式），null 表示不配。" },
+    FieldSpec { name: "toolReviewApiConfigId", ty: "string | null", required: false, desc: "工具审查模型端点 id。" },
+    FieldSpec { name: "sttApiConfigId", ty: "string | null", required: false, desc: "语音转写模型端点 id。" },
+    FieldSpec { name: "imageGenerationModelId", ty: "string | null", required: false, desc: "图像生成模型：`图像供应商::模型名`（图像端点没有思考等级）。" },
+    FieldSpec { name: "imageToVideoModelId", ty: "string | null", required: false, desc: "图生视频模型：`图像供应商::模型名`。" },
     FieldSpec { name: "sttAutoSend", ty: "boolean", required: false, desc: "转写完成后自动发送。" },
     FieldSpec { name: "terminalShellKind", ty: "string", required: false, desc: "终端 shell 类型。" },
     FieldSpec { name: "simpleSetupMode", ty: "boolean", required: false, desc: "是否精简设置模式。" },
-    FieldSpec { name: "searchMode", ty: "table", required: false, desc: "搜索调度模式，写成 [searchMode] 表，其中 mode = \"auto\" 或 \"fixed\"；fixed 时还要给 engineId。" },
-    FieldSpec { name: "shellWorkspaces", ty: "array<table>", required: false, desc: "工作区列表，元素：name / path / level。" },
-    FieldSpec { name: "mcpServers", ty: "array<table>", required: false, desc: "旧版内嵌 MCP 列表，运行时不读它；MCP 定义只认工作区 mcp/servers/<id>.json，见 help -mcp。" },
-    FieldSpec { name: "remoteImChannels", ty: "array<table>", required: false, desc: "远程 IM 渠道列表。" },
-    FieldSpec { name: "searchEngines", ty: "array<table>", required: false, desc: "搜索引擎列表，元素：id / apiKeys（多条密钥，轮换使用）。" },
+    FieldSpec { name: "searchMode", ty: "object", required: false, desc: "搜索调度模式：{ \"mode\": \"auto\" } 或 { \"mode\": \"fixed\", \"engineId\": \"<搜索引擎id>\" }。" },
+    FieldSpec { name: "shellWorkspaces", ty: "array<object>", required: false, desc: "工作区列表，元素：name / path / level。" },
     FieldSpec { name: "providerNonStreamBaseUrls", ty: "array<string>", required: false, desc: "走非流式接口的 base URL 名单。" },
-    FieldSpec { name: "apiProviders", ty: "array<table>", required: false, desc: "模型供应商及其模型列表——真身，加/改模型改这里，结构见下。" },
-    FieldSpec { name: "imageProviders", ty: "array<table>", required: false, desc: "图像供应商列表。" },
-    FieldSpec { name: "apiConfigs", ty: "array<table>", required: false, desc: "派生数据：由 apiProviders 展开，读取时会被重算覆盖，手改无效。" },
 ];
 
 const AGENT_FIELDS: &[FieldSpec] = &[
@@ -640,37 +661,35 @@ const PERMISSION_CONTROL_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "mcpToolNames", ty: "array<string>", required: false, desc: "MCP 工具名（带服务前缀的完整名）。" },
 ];
 
-/// `apiProviders` 的元素结构。这是模型配置的真身，加/改模型都改这里。
+/// `providers/<供应商id>.json` 的元素结构。这是模型配置的真身，加/改模型都改这里。
 const API_PROVIDER_FIELDS: &[FieldSpec] = &[
-    FieldSpec { name: "id", ty: "string", required: true, desc: "供应商 id，apiConfigs 的 id 由它和模型 id 拼成。" },
+    FieldSpec { name: "kind", ty: "string", required: true, desc: "只读类型标记：api（对话 / 语音模型）/ image（图像生成）/ search（搜索引擎）。由应用写，改它等于换一个文件类型。" },
+    FieldSpec { name: "id", ty: "string", required: true, desc: "供应商 id，与文件名（不含 .json）一致；端点 id 的第一段就是它。" },
     FieldSpec { name: "name", ty: "string", required: true, desc: "供应商显示名。" },
-    FieldSpec { name: "baseUrl", ty: "string", required: true, desc: "接口根地址。" },
+    FieldSpec { name: "baseUrl", ty: "string", required: true, desc: "接口根地址（search 类没有这一项）。" },
     FieldSpec { name: "requestFormat", ty: "string", required: false, desc: "请求格式：openai / openai_responses / anthropic / gemini / deepseek 等。" },
     FieldSpec { name: "apiKeys", ty: "array<string>", required: false, desc: "密钥列表，轮换使用；明文。" },
-    FieldSpec { name: "models", ty: "array<table>", required: false, desc: "该供应商下的模型，结构见下一节。" },
-    FieldSpec { name: "deprecated", ty: "boolean", required: false, desc: "标记后不再展开成 apiConfigs。" },
+    FieldSpec { name: "models", ty: "object<模型名, 模型对象>", required: false, desc: "该供应商下的模型，键就是模型名（模型没有 id），结构见下一节。" },
+    FieldSpec { name: "deprecated", ty: "boolean", required: false, desc: "标记后不再展开成端点。" },
     FieldSpec { name: "allowConcurrentRequests", ty: "boolean", required: false, desc: "是否允许并发请求。" },
     FieldSpec { name: "maxConcurrentRequests", ty: "integer | null", required: false, desc: "并发上限，null 表示默认。" },
     FieldSpec { name: "enableText", ty: "boolean", required: false, desc: "该供应商是否提供文本能力。" },
     FieldSpec { name: "enableTools", ty: "boolean", required: false, desc: "是否允许工具调用。" },
-    FieldSpec { name: "tools", ty: "array<table>", required: false, desc: "供应商级工具配置。" },
     FieldSpec { name: "failureRetryCount", ty: "integer", required: false, desc: "失败重试次数。" },
 ];
 
-/// `apiProviders[].models` 的元素结构。
+/// `providers/*.json` 里 `models` 的值结构。键是模型名，值里不再重复写模型名。
 const API_MODEL_FIELDS: &[FieldSpec] = &[
-    FieldSpec { name: "id", ty: "string", required: true, desc: "模型 id（供应商内唯一），与 provider.id 拼成 apiConfigs 的 id。" },
-    FieldSpec { name: "model", ty: "string", required: true, desc: "发给接口的模型名。" },
-    FieldSpec { name: "displayName", ty: "string", required: false, desc: "显示名。" },
+    FieldSpec { name: "displayName", ty: "string", required: false, desc: "显示名，只影响界面。" },
     FieldSpec { name: "enableImage", ty: "boolean", required: false, desc: "是否支持图像输入。" },
     FieldSpec { name: "enableAudio", ty: "boolean", required: false, desc: "是否支持音频。" },
     FieldSpec { name: "enableVideo", ty: "boolean", required: false, desc: "是否支持视频。" },
     FieldSpec { name: "enableTools", ty: "boolean", required: false, desc: "是否允许工具调用。" },
-    FieldSpec { name: "reasoningEffort", ty: "string", required: false, desc: "推理档位。" },
+    FieldSpec { name: "reasoningEfforts", ty: "array<string>", required: false, desc: "思考等级列表：每一档派生一个端点，等级是抽象字符串（default / high / xhigh 等），不枚举、不校验顺序。不写时按 medium 一档处理。" },
     FieldSpec { name: "temperature", ty: "number", required: false, desc: "采样温度。" },
     FieldSpec { name: "contextWindowTokens", ty: "integer", required: false, desc: "上下文窗口。" },
     FieldSpec { name: "maxOutputTokens", ty: "integer", required: false, desc: "单次输出上限。" },
-    FieldSpec { name: "deprecated", ty: "boolean", required: false, desc: "标记后不再展开成 apiConfigs。" },
+    FieldSpec { name: "deprecated", ty: "boolean", required: false, desc: "标记后不再展开成端点。" },
 ];
 
 const MCP_FILE_FIELDS: &[FieldSpec] = &[
@@ -711,23 +730,25 @@ fn render_topic(ctx: &CliContext, request: &TopicRequest) -> Result<String, Stri
     let mut out = String::new();
     match request.topic {
         Topic::App => {
-            out.push_str("app_config.toml — 应用主配置：模型供应商、界面、搜索引擎、记忆与工具开关。\n");
+            out.push_str("app_config.json — 应用主配置的全局部分：界面、搜索引擎开关、模型绑定、记忆与工具开关。\n");
             out.push_str("（文件里是明文密钥，读文件才能拿到值；不要把内容整段贴进日志或对话。）\n");
             out.push_str(&format!("路径: {}\n", ctx.config_path.display()));
-            out.push_str("顶层字段（TOML，camelCase；未列出的键会被忽略）：\n");
+            out.push_str("顶层字段（JSON，camelCase；未列出的键会被忽略）：\n");
             out.push_str(&render_fields(APP_FIELDS));
-            out.push_str("\n模型配置怎么改：主体是 apiProviders，apiConfigs 是它展开出来的派生数据。\n");
-            out.push_str("  · 加供应商 / 加模型 —— 改 apiProviders（provider 一层 + 它下面的 models 列表）。\n");
-            out.push_str("  · apiConfigs 每次读配置都会按 apiProviders 重算覆盖，别手改它，改了也会被冲掉。\n");
-            out.push_str("  · 那 6 个 *ApiConfigId / *ModelId 字段里填的 id，就是 apiConfigs 里的 id。\n");
-            out.push_str("    模型绑定共 6 个，在字段表里是挨着的：expertApiConfigId /\n");
-            out.push_str("    visionApiConfigId / toolReviewApiConfigId / sttApiConfigId / imageGenerationModelId /\n");
-            out.push_str("    imageToVideoModelId。\n");
-            out.push_str("apiProviders 元素结构：\n");
+            out.push_str("\n模型供应商不在这份文件里，各自一个文件：\n");
+            out.push_str(&format!("  目录: {}\n", ctx.providers_dir().display()));
+            out.push_str("  · 文件名就是供应商 id（<供应商id>.json），顶层 kind 只读地区分 api / image / search。\n");
+            out.push_str("  · 加供应商 / 加模型 —— 新建或改对应的供应商文件；models 是「模型名 → 模型对象」的 map。\n");
+            out.push_str("  · 模型没有 id：端点 id 是 `供应商id::模型名::思考等级` 三段，思考等级取自该模型的 reasoningEfforts；\n");
+            out.push_str("    图像端点没有等级，只有 `供应商id::模型名` 两段。\n");
+            out.push_str("  · 那 6 个 *ApiConfigId / *ModelId 字段里填的就是这种端点 id；apiConfigs 是读时按供应商文件重算的派生数据，不落盘。\n");
+            out.push_str("  · 远程联系人（微信 / 飞书 / 钉钉 / OneBot / QQ）同样各自一个文件：\n");
+            out.push_str(&format!("    {}\n", ctx.remote_contacts_dir().display()));
+            out.push_str("供应商文件结构：\n");
             out.push_str(&render_fields(API_PROVIDER_FIELDS));
-            out.push_str("apiProviders[].models 元素结构：\n");
+            out.push_str("供应商文件里 models 的值结构（键是模型名）：\n");
             out.push_str(&render_fields(API_MODEL_FIELDS));
-            out.push_str("\nMCP 不在这里配：顶层 mcpServers 是旧版内嵌列表，运行时不读它，定义只认工作区 mcp/servers/。\n");
+            out.push_str("\nMCP 不在这里配：定义只认工作区 mcp/servers/<id>.json，启停策略在 mcp/policies/<id>.json，见 help -mcp。\n");
         }
         Topic::Agent => {
             out.push_str("config/agents/<id>.json — 人格定义与组织父子边，一人格一文件。\n");
@@ -934,40 +955,184 @@ fn check_app_config(ctx: &CliContext, report: &mut CheckReport) {
         report
             .errors
             .push(format!("{}: 配置文件不存在", path.display()));
+    } else {
+        report.record("app", &path, validate_app_config_file(&path));
+    }
+    check_provider_files(ctx, report);
+    check_remote_contact_files(ctx, report);
+}
+
+fn check_provider_files(ctx: &CliContext, report: &mut CheckReport) {
+    let dir = ctx.providers_dir();
+    if !dir.is_dir() {
         return;
     }
-    report.record("app", &path, validate_app_config_file(&path));
+    let paths = match json_files(&dir) {
+        Ok(paths) => paths,
+        Err(err) => {
+            report.errors.push(format!("{}: {err}", dir.display()));
+            return;
+        }
+    };
+    for path in paths {
+        report.record("provider", &path, validate_provider_file(&path));
+    }
+}
+
+fn check_remote_contact_files(ctx: &CliContext, report: &mut CheckReport) {
+    let dir = ctx.remote_contacts_dir();
+    if !dir.is_dir() {
+        return;
+    }
+    let paths = match json_files(&dir) {
+        Ok(paths) => paths,
+        Err(err) => {
+            report.errors.push(format!("{}: {err}", dir.display()));
+            return;
+        }
+    };
+    for path in paths {
+        report.record("contact", &path, validate_remote_contact_file(&path));
+    }
 }
 
 fn validate_app_config_file(path: &Path) -> Result<(), String> {
     let text = fs::read_to_string(path).map_err(|err| format!("读取失败: {err}"))?;
-    // 语法层：toml 的报错带行列信息。
-    let _syntax: toml::Value = toml::from_str(&text).map_err(|err| format!("TOML 语法错误: {err}"))?;
+    // 语法层：serde_json 的报错带行列信息。
+    let _syntax: JsonValue =
+        serde_json::from_str(&text).map_err(|err| format!("JSON 语法错误: {err}"))?;
     // 类型与必填层：与 read_config 的反序列化判定一致。
-    let probe: AppConfigProbe =
-        toml::from_str(&text).map_err(|err| format!("字段校验失败: {err}"))?;
+    let probe: AppConfigProbe = serde_json::from_str(&text).map_err(|err| {
+        format!(
+            "字段校验失败: {}{}",
+            err,
+            field_hint(&text, &err, APP_FIELDS)
+        )
+    })?;
     validate_app_config_probe(&probe)
+}
+
+/// serde_json 只报行列、不报字段名，而这里是人手改的文件，知道「哪个键错了」比知道列号有用。
+///
+/// 做法：按行列算出出错位置，在它之前找最近的、属于本文件字段清单的 `"键名"`。
+/// 找不到就不补——猜错字段名比不写更糟。
+fn field_hint(text: &str, err: &serde_json::Error, known: &[FieldSpec]) -> String {
+    let mut offset = 0usize;
+    for (index, line) in text.lines().enumerate() {
+        if index + 1 == err.line() {
+            offset += err.column().saturating_sub(1).min(line.len());
+            break;
+        }
+        offset += line.len() + 1;
+    }
+    let head = &text[..offset.min(text.len())];
+    let found = known
+        .iter()
+        .filter_map(|field| {
+            let needle = format!("\"{}\"", field.name);
+            head.rfind(&needle).map(|index| (index, field.name))
+        })
+        .max_by_key(|(index, _)| *index);
+    match found {
+        Some((_, name)) => format!("（最近的键是 {name}）"),
+        None => String::new(),
+    }
+}
+
+fn validate_provider_file(path: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|err| format!("读取失败: {err}"))?;
+    let _syntax: JsonValue =
+        serde_json::from_str(&text).map_err(|err| format!("JSON 语法错误: {err}"))?;
+    let probe: ProviderFileProbe = serde_json::from_str(&text).map_err(|err| {
+        format!(
+            "字段校验失败: {}{}",
+            err,
+            field_hint(&text, &err, API_PROVIDER_FIELDS)
+        )
+    })?;
+    validate_provider_probe(path, &probe)
+}
+
+/// 远程联系人文件的必需项只有 id，且与文件名一致：渠道类型等逐字段约定归应用读取侧，
+/// 这里不复刻（复刻一份就会和读取侧漂移成两套判定）。
+fn validate_remote_contact_file(path: &Path) -> Result<(), String> {
+    let text = fs::read_to_string(path).map_err(|err| format!("读取失败: {err}"))?;
+    let value: JsonValue =
+        serde_json::from_str(&text).map_err(|err| format!("JSON 语法错误: {err}"))?;
+    let object = value
+        .as_object()
+        .ok_or_else(|| "远程联系人文件顶层必须是对象".to_string())?;
+    let id = object.get("id").and_then(JsonValue::as_str).unwrap_or_default();
+    validate_id_matches_file_name(path, id)
+}
+
+/// 供应商文件与文件名的一致性：文件由应用按 `id` 命名，两边不一致时下次保存会把旧文件名
+/// 当垃圾清掉，用户改了半天的那份文件会消失，所以这里直接报出来。
+fn validate_id_matches_file_name(path: &Path, id: &str) -> Result<(), String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err("缺少 id：文件名（不含 .json）就是 id，文件里也要写上同一个值".to_string());
+    }
+    let stem = path
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default();
+    if id != stem {
+        return Err(format!(
+            "id（{id}）与文件名（{stem}）不一致：文件按 id 落盘，两边不同名时下次保存会把这份文件当多余文件清掉"
+        ));
+    }
+    Ok(())
+}
+
+fn validate_provider_probe(path: &Path, probe: &ProviderFileProbe) -> Result<(), String> {
+    match probe.kind.trim() {
+        "api" | "image" | "search" => {}
+        "" => {
+            return Err(
+                "缺少 kind（api / image / search）：一个目录装三种供应商，没有它就无法判断这个文件是什么"
+                    .to_string(),
+            )
+        }
+        other => return Err(format!("kind 只能是 api / image / search，当前是 {other}")),
+    }
+    validate_id_matches_file_name(path, &probe.id)?;
+    if probe.name.trim().is_empty() {
+        return Err("缺少 name：供应商显示名".to_string());
+    }
+    if probe.kind.trim() != "search" && probe.base_url.trim().is_empty() {
+        return Err("缺少 baseUrl：接口根地址".to_string());
+    }
+    match &probe.models {
+        None | Some(JsonValue::Null) => Ok(()),
+        Some(JsonValue::Object(_)) => Ok(()),
+        Some(JsonValue::Array(_)) => Err(
+            "models 必须是「模型名 → 模型对象」的 map，不是数组：模型已没有 id，键就是模型名"
+                .to_string(),
+        ),
+        Some(_) => Err("models 必须是对象（模型名 → 模型对象）".to_string()),
+    }
 }
 
 /// 带自定义 serde 的字段不复刻类型，改按各自真实的序列化形态做轻量校验，
 /// 避免和应用侧的判定漂移成两套。
 fn validate_app_config_probe(probe: &AppConfigProbe) -> Result<(), String> {
     if let Some(value) = &probe.search_mode {
-        // SearchMode 是内部标记枚举，落盘形态是 [searchMode] mode = "auto"，
+        // SearchMode 是内部标记枚举，落盘形态是 { "mode": "auto" }，
         // 锁定引擎时额外带 engineId。
-        let table = value
-            .as_table()
-            .ok_or_else(|| "searchMode 必须是表，形如 [searchMode] mode = \"auto\"".to_string())?;
-        let mode = table
+        let object = value
+            .as_object()
+            .ok_or_else(|| "searchMode 必须是对象，形如 { \"mode\": \"auto\" }".to_string())?;
+        let mode = object
             .get("mode")
-            .and_then(toml::Value::as_str)
+            .and_then(JsonValue::as_str)
             .ok_or_else(|| "searchMode.mode 必须是字符串".to_string())?;
         match mode {
             "auto" => {}
             "fixed" => {
                 // 应用侧 `SearchMode::Fixed { engine_id: String }` 只要求字段在场，
                 // 不校验非空，所以这里也只要求在场，避免 check 比 read_config 严。
-                if table.get("engineId").and_then(toml::Value::as_str).is_none() {
+                if object.get("engineId").and_then(JsonValue::as_str).is_none() {
                     return Err("searchMode.mode = \"fixed\" 时必须给 engineId".to_string());
                 }
             }
@@ -980,7 +1145,7 @@ fn validate_app_config_probe(probe: &AppConfigProbe) -> Result<(), String> {
     }
     if let Some(value) = &probe.ui_size_scale {
         // uiSizeScale：整数档位，或旧预设字符串（small / default / large / extraLarge）。
-        if value.as_integer().is_none() && value.as_str().is_none() {
+        if value.as_i64().is_none() && value.as_str().is_none() {
             return Err("uiSizeScale 必须是整数（75-150）或旧预设字符串".to_string());
         }
     }
@@ -1444,15 +1609,14 @@ fn app_root_from_cli_data_path(data_path: &Path) -> PathBuf {
     parent
 }
 
-fn load_config_doc(ctx: &CliContext) -> Result<toml::Value, String> {
+fn load_config_doc(ctx: &CliContext) -> Result<JsonValue, String> {
     let text = fs::read_to_string(&ctx.config_path)
         .map_err(|err| format!("读取配置失败 ({}): {err}", ctx.config_path.display()))?;
-    toml::from_str(&text).map_err(|err| format!("解析配置失败: {err}"))
+    serde_json::from_str(&text).map_err(|err| format!("解析配置失败: {err}"))
 }
 
-fn snapshot_from_doc(doc: &toml::Value) -> Result<AppConfigSnapshot, String> {
-    doc.clone()
-        .try_into::<AppConfigSnapshot>()
+fn snapshot_from_doc(doc: &JsonValue) -> Result<AppConfigSnapshot, String> {
+    serde_json::from_value::<AppConfigSnapshot>(doc.clone())
         .map_err(|err| format!("配置结构不匹配: {err}"))
 }
 
@@ -1606,7 +1770,7 @@ mod tests {
 
     fn run(root: &Path, command: &str) -> Result<String, String> {
         run_command_with_paths(
-            root.join("app_config.toml"),
+            root.join("app_config.json"),
             root.join("config_mark"),
             root.join("llm-workspace"),
             command,
@@ -1615,102 +1779,115 @@ mod tests {
 
     fn run_portable(root: &Path, command: &str) -> Result<String, String> {
         run_command_with_paths(
-            root.join("config").join("app_config.toml"),
+            root.join("config").join("app_config.json"),
             root.join("config").join("config_mark"),
             root.join("config").join("llm-workspace"),
             command,
         )
     }
 
-    /// 应用自己保存出来的 app_config.toml 形态：顶层标量齐全，`searchMode` 落成表，
-    /// 数组按各结构体的真实字段写。故意不写成极简版——极简版只能验证「能过」，
+    /// 应用自己保存出来的 app_config.json 形态：全局字段齐全，searchMode 落成对象，
+    /// 供应商集合已经不在主配置里。故意不写成极简版——极简版只能验证「能过」，
     /// 验证不了「应用产的配置能过」。
-    /// 系统工作区路径用 @WORKSPACE@ 占位，测试里替换成临时目录，避免指向不存在的真实路径。
-    fn valid_app_config(workspace: &Path) -> String {
-        let template = r#"hotkey = "Alt+·"
-uiLanguage = "zh-CN"
-uiFont = "auto"
-codeFont = "auto"
-uiSizeScale = 100
-webAccessPort = 43129
-webAccessEnabled = true
-webAccessPassword = "changeme"
-githubUpdateMethod = "manual"
-skippedGithubUpdateVersion = ""
-recordHotkey = "CAPSLOCK"
-recordBackgroundWakeEnabled = false
-minRecordSeconds = 1
-maxRecordSeconds = 60
-toolMaxIterations = 10
-llmRoundLogCapacity = 10
-messageNotificationEnabled = true
-messageNotificationSoundEnabled = true
-desktopOperationNoticeEnabled = true
-desktopOperateEnabled = false
-expertApiConfigId = "provider-a::model-a"
-visionApiConfigId = "provider-a::model-a"
-toolReviewApiConfigId = "provider-a::model-a"
-sttApiConfigId = "provider-a::model-a"
-imageGenerationModelId = "image-provider::image-model"
-imageToVideoModelId = "image-provider::video-model"
-sttAutoSend = false
-terminalShellKind = "git-bash"
-simpleSetupMode = false
-providerNonStreamBaseUrls = []
+    /// 系统工作区路径用真实临时目录，避免指向不存在的真实路径。
+    fn valid_app_config(workspace: &Path) -> JsonValue {
+        serde_json::json!({
+            "hotkey": "Alt+·",
+            "uiLanguage": "zh-CN",
+            "uiFont": "auto",
+            "codeFont": "auto",
+            "uiSizeScale": 100,
+            "webAccessPort": 43129,
+            "webAccessEnabled": true,
+            "webAccessPassword": "changeme",
+            "githubUpdateMethod": "manual",
+            "skippedGithubUpdateVersion": "",
+            "recordHotkey": "CAPSLOCK",
+            "recordBackgroundWakeEnabled": false,
+            "minRecordSeconds": 1,
+            "maxRecordSeconds": 60,
+            "toolMaxIterations": 10,
+            "llmRoundLogCapacity": 10,
+            "messageNotificationEnabled": true,
+            "messageNotificationSoundEnabled": true,
+            "desktopOperationNoticeEnabled": true,
+            "desktopOperateEnabled": false,
+            "expertApiConfigId": "provider-a::demo-model::medium",
+            "visionApiConfigId": "provider-a::demo-model::medium",
+            "toolReviewApiConfigId": "provider-a::demo-model::medium",
+            "sttApiConfigId": "provider-a::demo-model::medium",
+            "imageGenerationModelId": "image-provider::image-model",
+            "imageToVideoModelId": "image-provider::video-model",
+            "sttAutoSend": false,
+            "terminalShellKind": "git-bash",
+            "simpleSetupMode": false,
+            "searchMode": { "mode": "auto" },
+            "shellWorkspaces": [{
+                "id": "system-workspace",
+                "name": "主工作区",
+                "path": workspace.display().to_string(),
+                "level": "system"
+            }],
+            "providerNonStreamBaseUrls": []
+        })
+    }
 
-[searchMode]
-mode = "auto"
+    fn valid_provider_files() -> Vec<(&'static str, JsonValue)> {
+        vec![
+            (
+                "provider-a",
+                serde_json::json!({
+                    "kind": "api",
+                    "id": "provider-a",
+                    "name": "Provider A",
+                    "requestFormat": "openai",
+                    "baseUrl": "https://api.example.com/v1",
+                    "apiKeys": ["sk-test"],
+                    "models": { "demo-model": { "reasoningEfforts": ["medium"] } }
+                }),
+            ),
+            (
+                "image-provider",
+                serde_json::json!({
+                    "kind": "image",
+                    "id": "image-provider",
+                    "name": "Image Provider",
+                    "baseUrl": "https://image.example.com/v1",
+                    "models": { "image-model": {}, "video-model": {} }
+                }),
+            ),
+            (
+                "exa",
+                serde_json::json!({
+                    "kind": "search",
+                    "id": "exa",
+                    "name": "Exa",
+                    "apiKeys": []
+                }),
+            ),
+        ]
+    }
 
-[[searchEngines]]
-id = "exa"
-apiKeys = []
+    fn write_json(path: &Path, value: &JsonValue) {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).expect("create json parent");
+        }
+        fs::write(path, serde_json::to_vec_pretty(value).expect("serialize json"))
+            .expect("write json");
+    }
 
-[[shellWorkspaces]]
-id = "system-workspace"
-name = "主工作区"
-path = '@WORKSPACE@'
-level = "system"
-
-[[mcpServers]]
-id = "mcp-1"
-name = "demo"
-enabled = true
-oauthCapable = false
-definitionJson = "{\"mcpServers\":{\"demo\":{\"command\":\"npx\"}}}"
-
-[[remoteImChannels]]
-id = "channel-1"
-name = "demo"
-
-[[apiProviders]]
-id = "provider-a"
-name = "Provider A"
-requestFormat = "openai"
-baseUrl = "https://api.example.com/v1"
-apiKeys = ["sk-test"]
-
-[[apiProviders.models]]
-id = "model-a"
-model = "demo-model"
-
-[[imageProviders]]
-id = "image-provider"
-name = "Image Provider"
-
-[[apiConfigs]]
-id = "provider-a::model-a"
-providerId = "provider-a"
-modelId = "model-a"
-"#;
-        template.replace("@WORKSPACE@", &workspace.display().to_string())
+    fn seed_providers(root: &Path) {
+        for (id, value) in valid_provider_files() {
+            write_json(&root.join("providers").join(format!("{id}.json")), &value);
+        }
     }
 
     fn seed_valid(root: &Path) {
-        fs::write(
-            root.join("app_config.toml"),
-            valid_app_config(&root.join("llm-workspace")),
-        )
-        .expect("write app config");
+        write_json(
+            &root.join("app_config.json"),
+            &valid_app_config(&root.join("llm-workspace")),
+        );
+        seed_providers(root);
         let agents_dir = root.join("config").join("agents");
         fs::create_dir_all(&agents_dir).expect("create agents dir");
         fs::write(
@@ -1795,7 +1972,7 @@ modelId = "model-a"
     fn directory_map_marks_missing_dirs_and_lists_topics() {
         let root = test_root();
         let output = run(&root, "help").expect("run help");
-        assert!(output.contains("config/app_config.toml") || output.contains("app_config.toml"), "{output}");
+        assert!(output.contains("config/app_config.json") || output.contains("app_config.json"), "{output}");
         // config/ 已建、state/ 未建：只有后者带「尚未创建」。
         assert!(output.contains("config/agents/"), "{output}");
         assert!(output.contains("state.sqlite"), "{output}");
@@ -1862,9 +2039,9 @@ modelId = "model-a"
             .collect::<HashSet<_>>();
         assert_eq!(keys, declared, "agents.json 字段清单与 AgentProfile 不一致");
 
-        // app_config.toml：字段清单与 AppConfigProbe 的字段集合一致。
+        // app_config.json：字段清单与 AppConfigProbe 的字段集合一致。
         let probe: AppConfigProbe =
-            toml::from_str("hotkey = \"Alt+·\"").expect("parse app config probe");
+            serde_json::from_str("{\"hotkey\":\"Alt+·\"}").expect("parse app config probe");
         let keys = serde_json::to_value(&probe)
             .expect("serialize app probe")
             .as_object()
@@ -1876,7 +2053,7 @@ modelId = "model-a"
             .iter()
             .map(|field| field.name.to_string())
             .collect::<HashSet<_>>();
-        assert_eq!(keys, declared, "app_config.toml 字段清单与 AppConfigProbe 不一致");
+        assert_eq!(keys, declared, "app_config.json 字段清单与 AppConfigProbe 不一致");
 
         // MCP 文件外壳不再有单一结构体可对：界面保存与商店安装是两套写法，
         // 校验走 `mcp_definitions_from_file_value` 按原始 JSON 展开。
@@ -1951,11 +2128,28 @@ modelId = "model-a"
             .iter()
             .map(|field| field.name.to_string())
             .collect::<BTreeSet<_>>();
+        // 供应商 / 联系人已经各自成文件，主配置不再写它们；派生数据 apiConfigs 与运行态
+        // mcpServers 也不写。字段清单只列 app_config.json 里真实存在的东西。
+        for moved in APP_CONFIG_FILE_EXCLUDED_FIELDS {
+            expected.remove(*moved);
+        }
         assert_eq!(
             declared, expected,
-            "help -app 的字段清单与 AppConfig 的字段集合不一致"
+            "help -app 的字段清单与 AppConfig 的字段集合（减去已拆分的集合）不一致"
         );
     }
+
+    /// 不落在 `app_config.json` 里的 AppConfig 字段：前四个各自住在 `providers/` 或
+    /// `remote_contacts/` 下的文件里，`apiConfigs` 是读时重算的派生数据，
+    /// `mcpServers` 是运行态（真身在 workspace 的 mcp/servers/）。
+    const APP_CONFIG_FILE_EXCLUDED_FIELDS: &[&str] = &[
+        "apiProviders",
+        "imageProviders",
+        "searchEngines",
+        "remoteImChannels",
+        "apiConfigs",
+        "mcpServers",
+    ];
 
     fn to_camel_case(snake: &str) -> String {
         let mut out = String::new();
@@ -1986,43 +2180,44 @@ modelId = "model-a"
     #[test]
     fn check_reports_syntax_type_and_required_errors() {
         let root = test_root();
-        // 一、TOML 语法错：报错带行列。
-        fs::write(root.join("app_config.toml"), "hotkey = \"Alt+·\"\nbroken = [\n").expect("write");
+        // 一、JSON 语法错：报错带行列。
+        fs::write(root.join("app_config.json"), "{\"hotkey\": \"Alt+·\",\n").expect("write");
         let err = run(&root, "check -app").expect_err("syntax error");
-        assert!(err.contains("TOML 语法错误"), "{err}");
+        assert!(err.contains("JSON 语法错误"), "{err}");
         assert!(err.contains("line"), "{err}");
 
         // 二、字段类型错：能定位到字段名。
         fs::write(
-            root.join("app_config.toml"),
-            "hotkey = \"Alt+·\"\nwebAccessPort = \"abc\"\n",
+            root.join("app_config.json"),
+            "{\"hotkey\": \"Alt+·\", \"webAccessPort\": \"abc\"}",
         )
         .expect("write");
         let err = run(&root, "check -app").expect_err("type error");
         assert!(err.contains("webAccessPort"), "{err}");
 
         // 三、缺必填字段：hotkey 没有 default，read_config 会直接 Err。
-        fs::write(root.join("app_config.toml"), "uiLanguage = \"zh-CN\"\n").expect("write");
+        fs::write(root.join("app_config.json"), "{\"uiLanguage\": \"zh-CN\"}").expect("write");
         let err = run(&root, "check -app").expect_err("missing required");
         assert!(err.contains("hotkey"), "{err}");
     }
 
-    /// 阻断 1 的守门用例：应用自己保存出来的配置带 `[searchMode]` 表，check 必须收下。
+    /// 阻断 1 的守门用例：应用自己保存出来的配置里 searchMode 是对象，check 必须收下。
     #[test]
-    fn check_accepts_app_saved_config_with_search_mode_table() {
+    fn check_accepts_app_saved_config_with_search_mode_object() {
         let root = test_root();
         seed_valid(&root);
         let output = run(&root, "check -app").expect("app-saved config must pass");
         assert!(output.contains("校验通过"), "{output}");
     }
 
-    /// 反向：把 searchMode 写成裸字符串（help 以前就是这么写的）必须报错，且指向 searchMode。
+    /// 反向：把 searchMode 写成裸字符串必须报错，且指向 searchMode。
     #[test]
     fn check_rejects_bare_string_search_mode() {
         let root = test_root();
         seed_valid(&root);
-        let broken = valid_app_config(&root.join("llm-workspace")).replace("[searchMode]\nmode = \"auto\"", "searchMode = \"auto\"");
-        fs::write(root.join("app_config.toml"), broken).expect("write");
+        let mut broken = valid_app_config(&root.join("llm-workspace"));
+        broken["searchMode"] = serde_json::json!("auto");
+        write_json(&root.join("app_config.json"), &broken);
         let err = run(&root, "check -app").expect_err("bare string searchMode must fail");
         assert!(err.contains("searchMode"), "{err}");
     }
@@ -2031,16 +2226,56 @@ modelId = "model-a"
     fn check_accepts_legacy_ui_size_scale_preset() {
         let root = test_root();
         seed_valid(&root);
-        let legacy = valid_app_config(&root.join("llm-workspace"))
-            .replace("uiSizeScale = 100", "uiSizeScale = \"large\"");
-        fs::write(root.join("app_config.toml"), legacy).expect("write");
+        let mut legacy = valid_app_config(&root.join("llm-workspace"));
+        legacy["uiSizeScale"] = serde_json::json!("large");
+        write_json(&root.join("app_config.json"), &legacy);
         run(&root, "check -app").expect("legacy preset must pass");
 
-        let broken = valid_app_config(&root.join("llm-workspace"))
-            .replace("uiSizeScale = 100", "uiSizeScale = true");
-        fs::write(root.join("app_config.toml"), broken).expect("write");
+        let mut broken = valid_app_config(&root.join("llm-workspace"));
+        broken["uiSizeScale"] = serde_json::json!(true);
+        write_json(&root.join("app_config.json"), &broken);
         let err = run(&root, "check -app").expect_err("bool uiSizeScale must fail");
         assert!(err.contains("uiSizeScale"), "{err}");
+    }
+
+    /// 供应商文件：models 必须是「模型名 → 模型对象」的 map。
+    /// 写成旧版数组要明确报出来——那是配置 JSON 化之前的形态，手改回去等于把模型 id 又请回来。
+    #[test]
+    fn check_rejects_provider_models_array() {
+        let root = test_root();
+        seed_valid(&root);
+        let mut legacy = valid_provider_files()[0].1.clone();
+        legacy["models"] = serde_json::json!([{ "model": "demo-model" }]);
+        write_json(&root.join("providers").join("provider-a.json"), &legacy);
+        let err = run(&root, "check").expect_err("models array must fail");
+        assert!(err.contains("provider-a.json"), "{err}");
+        assert!(err.contains("map"), "{err}");
+    }
+
+    /// 供应商文件：缺 kind 就没法判断这是 api / image / search 哪一种，必须报。
+    #[test]
+    fn check_rejects_provider_without_kind() {
+        let root = test_root();
+        seed_valid(&root);
+        let mut broken = valid_provider_files()[0].1.clone();
+        let object = broken.as_object_mut().expect("provider object");
+        object.remove("kind");
+        write_json(&root.join("providers").join("provider-a.json"), &broken);
+        let err = run(&root, "check").expect_err("missing kind must fail");
+        assert!(err.contains("kind"), "{err}");
+    }
+
+    /// 供应商文件：id 与文件名不一致时要报——文件按 id 落盘，两边不同名时下次保存会把
+    /// 这份文件当多余文件清掉。
+    #[test]
+    fn check_rejects_provider_id_mismatching_file_name() {
+        let root = test_root();
+        seed_valid(&root);
+        let mut broken = valid_provider_files()[0].1.clone();
+        broken["id"] = serde_json::json!("provider-renamed");
+        write_json(&root.join("providers").join("provider-a.json"), &broken);
+        let err = run(&root, "check").expect_err("id mismatch must fail");
+        assert!(err.contains("不一致"), "{err}");
     }
 
     /// 阻断 2 的守门用例：商店装出来的 MCP 文件（name + definitionJson）必须能过，
@@ -2192,23 +2427,14 @@ modelId = "model-a"
     fn check_accepts_fixed_search_mode_with_empty_engine_id() {
         let root = test_root();
         seed_valid(&root);
-        let config = valid_app_config(&root.join("llm-workspace")).replace(
-            "[searchMode]
-mode = \"auto\"",
-            "[searchMode]
-mode = \"fixed\"
-engineId = \"\"",
-        );
-        fs::write(root.join("app_config.toml"), config).expect("write");
+        let mut config = valid_app_config(&root.join("llm-workspace"));
+        config["searchMode"] = serde_json::json!({ "mode": "fixed", "engineId": "" });
+        write_json(&root.join("app_config.json"), &config);
         run(&root, "check -app").expect("empty engineId must pass");
 
-        let missing = valid_app_config(&root.join("llm-workspace")).replace(
-            "[searchMode]
-mode = \"auto\"",
-            "[searchMode]
-mode = \"fixed\"",
-        );
-        fs::write(root.join("app_config.toml"), missing).expect("write");
+        let mut missing = valid_app_config(&root.join("llm-workspace"));
+        missing["searchMode"] = serde_json::json!({ "mode": "fixed" });
+        write_json(&root.join("app_config.json"), &missing);
         let err = run(&root, "check -app").expect_err("missing engineId must fail");
         assert!(err.contains("engineId"), "{err}");
     }
@@ -2237,7 +2463,8 @@ mode = \"fixed\"",
         seed_valid(&root);
         let output = run(&root, "check").expect("check should pass");
         assert!(output.contains("校验通过"), "{output}");
-        assert!(output.contains("app_config.toml"), "{output}");
+        assert!(output.contains("app_config.json"), "{output}");
+        assert!(output.contains("provider-a.json"), "{output}");
         // 列出来的是真实文件路径，分隔符随平台走，断言只关心列出了 agents 目录下的文件。
         assert!(
             output.replace('\\', "/").contains("config/agents/"),
@@ -2248,7 +2475,7 @@ mode = \"fixed\"",
     #[test]
     fn check_failure_blocks_reload() {
         let root = test_root();
-        fs::write(root.join("app_config.toml"), "hotkey = \"Alt+·\"\nbroken = [\n").expect("write");
+        fs::write(root.join("app_config.json"), "{\"hotkey\": \"Alt+·\",\n").expect("write");
         let err = run(&root, "reload").expect_err("reload must fail on invalid config");
         assert!(err.contains("校验未通过"), "{err}");
         assert!(!err.contains("workspaceReloadRequest"), "{err}");

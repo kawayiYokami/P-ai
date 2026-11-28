@@ -868,7 +868,7 @@ mod message_store_migration_gate_tests {
     fn test_app_state(root: &PathBuf, data_path: &PathBuf) -> AppState {
         AppState {
             app_handle: Arc::new(Mutex::new(None)),
-            config_path: root.join("app_config.toml"),
+            config_path: root.join("app_config.json"),
             data_path: data_path.clone(),
             llm_workspace_path: root.join("llm-workspace"),
             shared_http_client: reqwest::Client::new(),

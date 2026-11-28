@@ -74,6 +74,7 @@
           conversation-call-primary-api-config-id="demo-model"
           :preferred-chat-model-id="demoPreferredModelId"
           :chat-model-options="demoChatModelOptions"
+          :api-providers="demoApiProviders"
           :workspace-access="demoWorkspaceAccess"
           :plan-mode-enabled="planModeEnabled"
           :wheelchair-mode-enabled="demoWheelchairModeEnabled"
@@ -166,6 +167,7 @@ import { useKanbanIssueReferences } from "../composables/use-kanban-issue-refere
 import type { KanbanIssue } from "../composables/use-kanban-board";
 import type {
   ApiConfigItem,
+  ApiProviderConfigItem,
   ChatMentionEntry,
   ChatMentionTarget,
   IdeContextReferenceItem,
@@ -383,6 +385,32 @@ const demoChatModelOptions = computed<ApiConfigItem[]>(() => [
     contextWindowTokens: 8000,
   },
 ]);
+
+/** 演示用嵌套配置：模型选择器直接读它，和真机上拿到的形状一致。 */
+const demoApiProviders: ApiProviderConfigItem[] = [
+  {
+    id: "demo-provider",
+    name: "demo-model",
+    requestFormat: "openai",
+    enableText: true,
+    enableImage: false,
+    enableAudio: false,
+    enableTools: false,
+    baseUrl: "",
+    apiKeys: [],
+    cachedModelOptions: [],
+    models: [
+      {
+        model: "demo-model",
+        displayName: "demo-model",
+        enableImage: false,
+        enableTools: false,
+        temperature: 0.7,
+        contextWindowTokens: 8000,
+      },
+    ],
+  },
+];
 
 function makeDemoMentions(): ChatMentionTarget[] {
   return [{ agentId: "a1", agentName: "纳西妲" }];

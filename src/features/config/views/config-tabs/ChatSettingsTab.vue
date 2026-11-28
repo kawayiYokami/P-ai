@@ -9,7 +9,8 @@
           class="w-auto max-w-[90vw]"
           size="sm"
           :model-value="config.visionApiConfigId ?? ''"
-          :api-configs="imageCapableApiConfigs"
+          :api-providers="config.apiProviders"
+          capability="image"
           :placeholder="t('config.chatSettings.noVision')"
           @update:model-value="onVisionSelect"
         />
@@ -25,7 +26,7 @@
           class="w-auto max-w-[90vw]"
           size="sm"
           :model-value="config.toolReviewApiConfigId ?? ''"
-          :api-configs="textCapableApiConfigs"
+          :api-providers="config.apiProviders"
           :placeholder="t('config.chatSettings.toolReviewNoModel')"
           @update:model-value="onToolReviewSelect"
         />
@@ -317,8 +318,6 @@ type TerminalShellCandidatesResult = {
 
 const props = defineProps<{
   config: AppConfig;
-  textCapableApiConfigs: ApiConfigItem[];
-  imageCapableApiConfigs: ApiConfigItem[];
   sttCapableApiConfigs: ApiConfigItem[];
   responseStyleOptions: ResponseStyleOption[];
   responseStyleId: string;

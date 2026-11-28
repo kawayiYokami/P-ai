@@ -1452,7 +1452,7 @@ pub(crate) mod builtin_meme_tests {
         std::fs::create_dir_all(root.join("llm-workspace")).expect("create temp llm workspace");
         AppState {
             app_handle: Arc::new(Mutex::new(None)),
-            config_path: root.join("app_config.toml"),
+            config_path: root.join("app_config.json"),
             data_path: root.join("config_mark"),
             llm_workspace_path: root.join("llm-workspace"),
             shared_http_client: reqwest::Client::new(),

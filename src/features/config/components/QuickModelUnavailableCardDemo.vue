@@ -53,7 +53,7 @@
     <QuickModelUnavailableCard
       :open="demoOpen"
       :error="demoError"
-      :api-configs="demoApiConfigs"
+      :api-providers="demoApiProviders"
       :model-value="demoModelId"
       @select="onDemoSelect"
       @close="onDemoClose"
@@ -63,7 +63,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import type { ApiConfigItem } from "../../../types/app";
+import type { ApiProviderConfigItem } from "../../../types/app";
 import QuickModelUnavailableCard from "./QuickModelUnavailableCard.vue";
 
 const demoWidth = ref(560);
@@ -94,9 +94,9 @@ const DEMO_ERRORS: Record<typeof demoCase.value, string> = {
 
 const demoError = computed(() => DEMO_ERRORS[demoCase.value]);
 
-const demoApiConfigs: ApiConfigItem[] = [
+const demoApiProviders: ApiProviderConfigItem[] = [
   {
-    id: "demo-fast",
+    id: "demo-provider-fast",
     name: "快速模型",
     requestFormat: "openai_responses",
     enableText: true,
@@ -104,14 +104,21 @@ const demoApiConfigs: ApiConfigItem[] = [
     enableAudio: false,
     enableTools: false,
     baseUrl: "https://api.example.com/v1",
-    apiKey: "",
-    model: "gpt-6-astra",
-    displayName: "gpt-6-astra",
-    temperature: 0.7,
-    contextWindowTokens: 128000,
+    apiKeys: [],
+    cachedModelOptions: [],
+    models: [
+      {
+        model: "gpt-6-astra",
+        displayName: "gpt-6-astra",
+        enableImage: false,
+        enableTools: false,
+        temperature: 0.7,
+        contextWindowTokens: 128000,
+      },
+    ],
   },
   {
-    id: "demo-fast-2",
+    id: "demo-provider-backup",
     name: "备用快速模型",
     requestFormat: "openai",
     enableText: true,
@@ -119,11 +126,18 @@ const demoApiConfigs: ApiConfigItem[] = [
     enableAudio: false,
     enableTools: false,
     baseUrl: "https://api2.example.com/v1",
-    apiKey: "",
-    model: "deepseek-v4.1-flash",
-    displayName: "deepseek-v4.1-flash",
-    temperature: 0.7,
-    contextWindowTokens: 64000,
+    apiKeys: [],
+    cachedModelOptions: [],
+    models: [
+      {
+        model: "deepseek-v4.1-flash",
+        displayName: "deepseek-v4.1-flash",
+        enableImage: false,
+        enableTools: false,
+        temperature: 0.7,
+        contextWindowTokens: 64000,
+      },
+    ],
   },
 ];
 

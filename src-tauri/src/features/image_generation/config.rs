@@ -84,25 +84,26 @@ fn normalize_comfyui_workflow_mapping(mapping: &mut ComfyUiWorkflowMapping) {
 fn normalize_image_generation_models(provider: &mut ImageGenerationProviderConfig) {
     let mut seen = std::collections::HashSet::<String>::new();
     provider.models.retain_mut(|model| {
-        model.id = model.id.trim().to_string();
-        if model.id.is_empty()
-            || model.id.contains("::")
-            || !seen.insert(model.id.to_ascii_lowercase())
-        {
-            return false;
-        }
         model.name = model.name.trim().to_string();
         model.model = model.model.trim().to_string();
         if provider.provider_type == ImageGenerationProviderKind::Codex {
             // 生图模型不可选：存量 gpt-5.6-luna / gpt-image-* 一律归到 gpt-image-2，幂等。
             model.model = CODEX_IMAGE_MODEL.to_string();
         }
+        // 模型没有 id：身份就是模型名；ComfyUI 工作流可以没有模型名，改用展示名做身份。
+        let identity = if model.model.is_empty() {
+            model.name.clone()
+        } else {
+            model.model.clone()
+        };
+        if identity.is_empty()
+            || identity.contains("::")
+            || !seen.insert(identity.to_ascii_lowercase())
+        {
+            return false;
+        }
         if model.name.is_empty() {
-            model.name = if model.model.is_empty() {
-                model.id.clone()
-            } else {
-                model.model.clone()
-            };
+            model.name = identity.clone();
         }
         if model.model.is_empty()
             && !matches!(
@@ -110,7 +111,7 @@ fn normalize_image_generation_models(provider: &mut ImageGenerationProviderConfi
                 ImageGenerationProviderKind::Comfyui | ImageGenerationProviderKind::Codex
             )
         {
-            model.model = model.id.clone();
+            model.model = identity;
         }
         normalize_image_generation_optional_text(&mut model.default_size);
         normalize_image_generation_optional_text(&mut model.default_aspect_ratio);
@@ -153,6 +154,16 @@ fn normalize_image_generation_provider(provider: &mut ImageGenerationProviderCon
     normalize_image_generation_models(provider);
 }
 
+/// 图像模型的身份：模型名优先，ComfyUI 工作流没有模型名时用展示名。
+fn image_generation_model_identity(model: &ImageGenerationModelConfig) -> String {
+    let model_name = model.model.trim();
+    if model_name.is_empty() {
+        model.name.trim().to_string()
+    } else {
+        model_name.to_string()
+    }
+}
+
 fn image_generation_model_exists(config: &AppConfig, endpoint_id: &str) -> bool {
     let Some((provider_id, model_id)) = parse_image_generation_endpoint_id(endpoint_id) else {
         return false;
@@ -162,7 +173,9 @@ fn image_generation_model_exists(config: &AppConfig, endpoint_id: &str) -> bool 
             && provider.enabled
             && !provider.deprecated
             && provider.models.iter().any(|model| {
-                model.id == model_id && model.enabled && !model.deprecated
+                image_generation_model_identity(model) == model_id
+                    && model.enabled
+                    && !model.deprecated
             })
     })
 }
@@ -220,7 +233,10 @@ mod image_generation_config_tests {
     fn image_generation_config_should_keep_enabled_default_endpoint() {
         let mut config = AppConfig::default();
         let provider = ImageGenerationProviderConfig::default();
-        let endpoint_id = image_generation_endpoint_id(&provider.id, &provider.models[0].id);
+        let endpoint_id = image_generation_endpoint_id(
+            &provider.id,
+            &image_generation_model_identity(&provider.models[0]),
+        );
         config.image_providers = vec![provider];
         config.image_generation_model_id = Some(endpoint_id.clone());
 

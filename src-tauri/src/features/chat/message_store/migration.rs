@@ -978,6 +978,17 @@ mod message_store_tests {
         let _ = fs::remove_dir_all(root);
     }
 
+    /// 抹掉迁移产物里的墙钟字段（`updatedAt`），让「内容幂等」与「两次运行是否同秒」解耦。
+    ///
+    /// 只用于比较：这些字段本来就该随运行时间变化，抹掉它们不会漏掉真正的内容差异
+    /// （键序、计数、id、字节数、状态位都还在比对范围内）。
+    fn strip_wall_clock_fields(text: &str) -> String {
+        text.lines()
+            .filter(|line| !line.trim_start().starts_with("\"updatedAt\""))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
     #[test]
     fn independent_v1_to_v2_should_be_idempotent() {
         let root = std::env::temp_dir().join(format!(
@@ -1002,8 +1013,19 @@ mod message_store_tests {
         migration_v1_to_v2_conversation(&paths, &conversation, false)
             .expect("second v1 to v2 migration");
 
-        assert_eq!(fs::read_to_string(&paths.manifest_file).expect("second manifest"), first_manifest);
-        assert_eq!(fs::read_to_string(&paths.meta_file).expect("second meta"), first_meta);
+        // 迁移产物带墙钟时间戳（`updatedAt`），第二次调用会按当时的时间重算它。
+        // 幂等要验的是内容与结构，不是「两次运行恰好落在同一秒」——跨秒时直接比字节必红，
+        // 这正是原用例的定时炸弹。这里把时间戳行抹平后再比。
+        assert_eq!(
+            strip_wall_clock_fields(
+                &fs::read_to_string(&paths.manifest_file).expect("second manifest")
+            ),
+            strip_wall_clock_fields(&first_manifest)
+        );
+        assert_eq!(
+            strip_wall_clock_fields(&fs::read_to_string(&paths.meta_file).expect("second meta")),
+            strip_wall_clock_fields(&first_meta)
+        );
         assert_eq!(fs::read_to_string(&paths.index_file).expect("second index"), first_index);
         assert_eq!(
             fs::read_to_string(paths.blocks_dir.join("000000.jsonl")).expect("second block"),

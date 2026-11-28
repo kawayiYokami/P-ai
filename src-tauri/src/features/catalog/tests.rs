@@ -15,7 +15,7 @@ mod catalog_tests {
         fs::create_dir_all(root.join("llm-workspace")).expect("create temp llm workspace");
         let state = AppState::new().expect("create test app state");
         AppState {
-            config_path: root.join("app_config.toml"),
+            config_path: root.join("app_config.json"),
             data_path: root.join("config_mark"),
             llm_workspace_path: root.join("llm-workspace"),
             ..state
@@ -701,7 +701,7 @@ mod catalog_tests {
         let config_dir = root.join("config");
         fs::create_dir_all(&config_dir).expect("create config dir");
         let state = AppState {
-            config_path: config_dir.join("app_config.toml"),
+            config_path: config_dir.join("app_config.json"),
             data_path: config_dir.join("config_mark"),
             llm_workspace_path: root.join("llm-workspace"),
             ..AppState::new().expect("create test app state")

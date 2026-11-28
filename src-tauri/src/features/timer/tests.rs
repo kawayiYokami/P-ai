@@ -12,7 +12,7 @@ fn timer_test_sandbox_data_path(tag: &str) -> PathBuf {
     // data_path 的父目录名必须是 config，`app_root_from_data_path` 才会抬到沙盒根。
     let config_dir = root.join("config");
     fs::create_dir_all(&config_dir).expect("创建沙盒 config 目录");
-    config_dir.join("app_config.toml")
+    config_dir.join("app_config.json")
 }
 
 fn timer_test_stored(id: &str, run_at_utc: &str, cron: Option<&str>) -> TimerRecordStored {

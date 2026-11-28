@@ -3412,7 +3412,7 @@
         std::fs::create_dir_all(root.join("llm-workspace")).expect("create temp llm workspace");
         AppState {
             app_handle: Arc::new(Mutex::new(None)),
-            config_path: root.join("app_config.toml"),
+            config_path: root.join("app_config.json"),
             data_path: root.join("config_mark"),
             llm_workspace_path: root.join("llm-workspace"),
             shared_http_client: reqwest::Client::new(),
@@ -7594,14 +7594,13 @@
             base_url: "https://api.openai.com/v1".to_string(),
             api_keys: vec!["k".to_string()],
             models: vec![ApiModelConfig {
-                id: "api-archive-model-default".to_string(),
                 model: "gpt-4o-mini".to_string(),
                 ..ApiModelConfig::default()
             }],
             ..ApiProviderConfig::default()
         }];
         config.expert_api_config_id = "api-archive".to_string();
-        let expected_api_id = api_endpoint_id("api-archive", "api-archive-model-default");
+        let expected_api_id = api_endpoint_id("api-archive", "gpt-4o-mini", &default_reasoning_effort());
         write_config(&state.config_path, &config).expect("write config");
         let now = now_iso();
         let mut source = test_chat_conversation("conversation-archive-missing-dept", "active", &now);
@@ -7817,26 +7816,84 @@
         )
     }
 
+    /// 等到目标会话里真的出现 `session_notification`（内容包含 `expected_text`，空串表示不限）。
+    ///
+    /// 旧实现的条件是「会话里有任意消息就返回」，与「会话里有那条通知」对不上：投递与断言
+    /// 之间本来就可能有别的消息先落地（源会话、系统消息、上一轮的残留），于是等到了消息、
+    /// 断言却还在等通知，随机变红。这里直接等条件本身。
+    ///
+    /// 预算按**时间**算而不是按迭代次数：等的是另一线程现建 tokio 运行时再异步写进来的消息，
+    /// 机器快的时候若按固定次数 yield，总预算可能只有几十毫秒，等于把随机红从一种换成另一种。
+    /// 这里是 2 秒截止，轮询之间让一小会儿（`sleep` 1ms），超时返回最后一次快照，
+    /// 让调用方的断言把实际内容打出来。
+    fn wait_for_session_notification_matching(
+        state: &AppState,
+        conversation_id: &str,
+        expected_text: &str,
+    ) -> Conversation {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut last_error: Option<String> = None;
+        let mut last_conversation: Option<Conversation> = None;
+        loop {
+            match state_read_conversation_cached(state, conversation_id) {
+                Ok(conversation) => {
+                    let matched = conversation.messages.iter().any(|message| {
+                        message
+                            .provider_meta
+                            .as_ref()
+                            .and_then(|meta| meta.get("messageKind"))
+                            .and_then(Value::as_str)
+                            == Some("session_notification")
+                            && message_text_content(message).contains(expected_text)
+                    });
+                    if matched {
+                        return conversation;
+                    }
+                    last_conversation = Some(conversation);
+                    last_error = None;
+                }
+                Err(err) => last_error = Some(err),
+            }
+            if std::time::Instant::now() >= deadline {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        match last_conversation {
+            Some(conversation) => conversation,
+            None => panic!(
+                "等待通知超时且读会话一直报错：{}",
+                last_error.unwrap_or_default()
+            ),
+        }
+    }
+
     fn wait_for_session_notification(
         state: &AppState,
         conversation_id: &str,
     ) -> Conversation {
-        let mut last_error = None;
-        for _ in 0..20 {
-            match state_read_conversation_cached(state, conversation_id) {
-                Ok(conversation) if !conversation.messages.is_empty() => return conversation,
-                Ok(_) => last_error = None,
-                Err(err) => last_error = Some(err),
-            }
-            std::thread::sleep(std::time::Duration::from_millis(50));
+        wait_for_session_notification_matching(state, conversation_id, "")
+    }
+
+    /// 断言失败时把目标会话里到底有什么打出来，免得只有一句「通知没写进去」。
+    fn describe_conversation_messages(conversation: &Conversation) -> String {
+        if conversation.messages.is_empty() {
+            return "目标会话一条消息都没有".to_string();
         }
-        match state_read_conversation_cached(state, conversation_id) {
-            Ok(conversation) => conversation,
-            Err(err) => panic!(
-                "read notification target after timeout: {err}; previous_error={:?}",
-                last_error
-            ),
-        }
+        conversation
+            .messages
+            .iter()
+            .map(|message| {
+                let kind = message
+                    .provider_meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("messageKind"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("-");
+                format!("[{kind}] {}", message_text_content(message))
+            })
+            .collect::<Vec<_>>()
+            .join(" | ")
     }
 
     #[test]
@@ -8034,7 +8091,7 @@
             !receipt_text.contains(&local_target_id),
             "inform_session 回执文本严禁泄露底层长 UUID：{receipt_text}"
         );
-        let target = wait_for_session_notification(&state, &local_target_id);
+        let target = wait_for_session_notification_matching(&state, &local_target_id, "短号投递");
         assert!(
             target.messages.iter().any(|message| {
                 message
@@ -8045,7 +8102,8 @@
                     == Some("session_notification")
                     && message_text_content(message).contains("短号投递")
             }),
-            "通知要写进短号解析出的目标会话"
+            "通知要写进短号解析出的目标会话：{}",
+            describe_conversation_messages(&target)
         );
 
         // 号不存在时如实报错，不拿原值硬投。
@@ -10068,7 +10126,7 @@
         agent.id = "state-agent".to_string();
 
         let mut selected_api = ApiConfig::default();
-        selected_api.id = api_endpoint_id("provider-a", "model-a");
+        selected_api.id = api_endpoint_id("provider-a", "model-a", &default_reasoning_effort());
         selected_api.name = "测试模型".to_string();
         selected_api.request_format = RequestFormat::OpenAI;
         selected_api.enable_text = true;
@@ -10088,7 +10146,6 @@
                 base_url: "https://api.openai.com/v1".to_string(),
                 api_keys: vec!["k".to_string()],
                 models: vec![ApiModelConfig {
-                    id: "model-a".to_string(),
                     model: "gpt-4o-mini".to_string(),
                     ..ApiModelConfig::default()
                 }],
@@ -10847,7 +10904,7 @@
         let mut selected_api = ApiConfig::default();
         // 模型 id 用 `provider::model` 形式：`resolve_chat_api_config_id` 不做 endpoint 拆分，
         // 要求人格绑定的 id 与 api_configs 条目完全同名。
-        selected_api.id = api_endpoint_id("api-a", "api-a-model-default");
+        selected_api.id = api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort());
         selected_api.name = "测试模型".to_string();
         selected_api.request_format = RequestFormat::OpenAI;
         selected_api.enable_text = true;
@@ -10864,8 +10921,8 @@
         private_agent.id = "private-agent".to_string();
         private_agent.name = "私域人格".to_string();
         private_agent.api_config_ids =
-            vec![api_endpoint_id("api-a", "api-a-model-default")];
-        private_agent.api_config_id = api_endpoint_id("api-a", "api-a-model-default");
+            vec![api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort())];
+        private_agent.api_config_id = api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort());
 
         let config = AppConfig {
             api_configs: vec![selected_api.clone()],
@@ -10922,7 +10979,7 @@
         assert_eq!(plan.target_agent_name, "私域人格");
         assert_eq!(
             plan.target_api_config_ids,
-            vec![api_endpoint_id("api-a", "api-a-model-default")]
+            vec![api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort())]
         );
     }
 
@@ -16953,6 +17010,73 @@
         );
     }
 
+    /// 打开会话时等级失配：降到该模型最低档并写回一次；再次加载命中就返回，不再写库。
+    #[test]
+    fn snapshot_repair_should_downgrade_misplaced_level_once() {
+        let state = team_test_state();
+        // 同一个模型两档：low / high。会话里存的却是列表外的 max。
+        let mut low = test_model_api_config("provider-a::grok-4::low");
+        low.model = "grok-4".to_string();
+        let mut high = test_model_api_config("provider-a::grok-4::high");
+        high.model = "grok-4".to_string();
+        state_write_config_cached(
+            &state,
+            &test_model_config(vec![low, high], "provider-a::grok-4::low"),
+        )
+        .expect("write config");
+        let conversation = persist_session_with_model(
+            &state,
+            "conversation-snapshot-misplaced-level",
+            CONVERSATION_KIND_CHAT,
+            "provider-a::grok-4::max",
+        );
+
+        let repaired = repair_conversation_preferred_model_for_snapshot_meta(
+            &state,
+            &conversation.id,
+            Some("provider-a::grok-4::max"),
+        )
+        .expect("repair misplaced level");
+        assert_eq!(
+            repaired.as_deref(),
+            Some("provider-a::grok-4::low"),
+            "等级失配只降级，不能判成「模型不可用」"
+        );
+        assert_eq!(
+            stored_conversation_model(&state, &conversation.id).as_deref(),
+            Some("provider-a::grok-4::low"),
+            "降级后的值要写回会话一次"
+        );
+
+        // 第二次加载：等级已经在列表里 → 直接返回，不再写回。
+        let again = repair_conversation_preferred_model_for_snapshot_meta(
+            &state,
+            &conversation.id,
+            Some("provider-a::grok-4::low"),
+        )
+        .expect("repair again");
+        assert_eq!(again.as_deref(), Some("provider-a::grok-4::low"));
+        assert_eq!(
+            stored_conversation_model(&state, &conversation.id).as_deref(),
+            Some("provider-a::grok-4::low"),
+            "第二次加载不许改值"
+        );
+
+        // 「值相同就不写库」的判据只实现在 model_resolution 一处，直接锁住它：
+        // 少了这条，打开会话会每次都写一次库。
+        assert!(
+            !persist_conversation_model_when_changed(
+                &state,
+                &conversation.id,
+                Some("provider-a::grok-4::low"),
+                Some("provider-a::grok-4::low".to_string()),
+                "测试重复写回",
+            )
+            .expect("no-op write"),
+            "值没变时不许写库"
+        );
+    }
+
     #[test]
     fn dispatch_model_should_error_when_conversation_model_has_no_key() {
         let state = team_test_state();
@@ -16978,8 +17102,8 @@
             .expect_err("没 key 的模型不可用，必须报错");
         assert!(err.contains("会话选定的模型已不可用"), "要分清失效情形");
         assert!(
-            err.contains("缺少接口地址、模型名、鉴权"),
-            "要写明是哪一种不可用"
+            err.contains("缺少鉴权"),
+            "要指出实际缺的是鉴权，不能笼统列一堆可能：{err}"
         );
     }
 

@@ -191,17 +191,45 @@ fn persist_conversation_model_when_changed(
     Ok(true)
 }
 
+/// 已配置但当前不可用的成因，按「用户能动手修的地方」分档。
+///
+/// 「不在派生视图里」= 模型/供应商被删除，或供应商整条被标为弃用。按产品口径这两件事
+/// 对用户是同一件事（都是他自己删掉的），沿用「已被删除」，不单独开一档。
+///
+/// 剩下两种以前被混在同一句「未启用文本聊天，或缺少接口地址、模型名、鉴权」里，
+/// 用户照着修会修错地方：前者要去开供应商的文本能力，后者要去补地址与密钥。
+fn describe_model_unavailable_reason(app_config: &AppConfig, raw_id: &str) -> String {
+    let Some(api) = app_config.api_configs.iter().find(|api| api.id == raw_id) else {
+        return "该模型已被删除".to_string();
+    };
+    if !is_text_chat_api(api) {
+        return "所属供应商未启用文本聊天".to_string();
+    }
+    let mut missing: Vec<&str> = Vec::new();
+    if api.base_url.trim().is_empty() {
+        missing.push("接口地址");
+    }
+    if api.model.trim().is_empty() {
+        missing.push("模型名");
+    }
+    if !chat_api_has_required_auth(api) {
+        missing.push("鉴权");
+    }
+    if missing.is_empty() {
+        // 判据与 `is_usable_text_llm_api` 同源，正常到不了这里；真到了就如实说没查明，
+        // 不要编一个成因出来。
+        return "该模型当前不可用".to_string();
+    }
+    format!("所属供应商缺少{}", missing.join("、"))
+}
+
 /// 发送口径的失败提示：调用方保证 raw 非空（空值走兜底链，不到这里）。
 ///
 /// 下一步只给一个：还有别的可用模型 → 去会话模型选择器里重选；
 /// 一个可用模型都没有 → 去设置里配。两个都写等于互相冲突。
 /// raw 原样不展示：它可能是内部模型角色标记一类的术语，用户看不懂。
 fn dispatch_model_unavailable_message(app_config: &AppConfig, raw_id: &str) -> String {
-    let reason = if !app_config.api_configs.iter().any(|api| api.id == raw_id) {
-        "该模型已被删除"
-    } else {
-        "该模型当前不可用（未启用文本聊天，或缺少接口地址、模型名、鉴权）"
-    };
+    let reason = describe_model_unavailable_reason(app_config, raw_id);
     if app_config.api_configs.iter().any(is_usable_text_llm_api) {
         return format!(
             "会话选定的模型已不可用（{reason}）：请在会话模型选择器里重新选定后再发送。"

@@ -96,8 +96,10 @@ Tauri 管理 3 个无边框窗口：`main`（配置，900×900）、`chat`（对
 
 目录布局相对 `app_root`：
 
-- `app_config.toml` — 始终在 `config_dir` 下。Windows 标准安装和便携模式相对业务根是 `config/app_config.toml`；Linux / macOS 标准安装 `config_dir` 就是业务根，文件在 `app_root/app_config.toml`。`config_mark` 只是 `data_path` 的路径后缀，代码不创建、不读写该文件
-- `config/agents.json` — 代理配置，相对业务根始终在 `config/` 下
+- `app_config.json` — 始终在 `config_dir` 下。Windows 标准安装和便携模式相对业务根是 `config/app_config.json`；Linux / macOS 标准安装 `config_dir` 就是业务根，文件在 `app_root/app_config.json`。`config_mark` 只是 `data_path` 的路径后缀，代码不创建、不读写该文件
+- `config/providers/<供应商id>.json` — 模型供应商，一供应商一文件；只读 `kind` 区分 api / image / search，`models` 以模型名为键（模型没有 id）
+- `config/remote_contacts/<渠道id>.json` — 远程 IM 联系人，一渠道一文件
+- `config/agents.json` — 旧版单文件人格配置，V9 起只在迁移时读取；现役是 `config/agents/<id>.json`
 - `state/state.sqlite` — 全局状态现役落点（旧 `runtime_state.json` 只走迁移读取）
 - `chat/chat_metadata.sqlite` + `chat/conversations/<id>/` — 聊天元数据与 V4 压缩块
 - `backups/` — 备份

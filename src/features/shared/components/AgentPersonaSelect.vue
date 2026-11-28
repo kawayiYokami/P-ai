@@ -70,7 +70,7 @@
     <div v-if="showModelSelector" class="min-w-0 pt-2">
       <ApiConfigPicker
         :model-value="selectedApiConfigId"
-        :api-configs="textApiConfigs"
+        :api-providers="apiProviders"
         :disabled="disabled || modelDisabled"
         @update:model-value="handleModelSelect"
       />
@@ -82,7 +82,7 @@
 import AppIcon from "./AppIcon.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { ApiConfigItem, PersonaProfile } from "../../../types/app";
+import type { ApiProviderConfigItem, PersonaProfile } from "../../../types/app";
 import ApiConfigPicker from "../../config/components/ApiConfigPicker.vue";
 import PersonaGroupGrid from "./PersonaGroupGrid.vue";
 import {
@@ -90,12 +90,14 @@ import {
   agentPersonaOptionId,
   type AgentPersonaOption,
 } from "../agent-persona-options";
+import { buildSelectionApiConfigs } from "../../config/utils/api-config-selection-tree";
 
 const props = withDefaults(defineProps<{
   agentId?: string;
   apiConfigId?: string;
   personas?: PersonaProfile[];
-  apiConfigs?: ApiConfigItem[];
+  /** 模型选择器的嵌套配置：选项里的模型名与选择器是否出现都只看它 */
+  apiProviders: ApiProviderConfigItem[];
   expertApiConfigId?: string;
   toolReviewApiConfigId?: string | null;
   options?: AgentPersonaOption[];
@@ -146,7 +148,7 @@ const baseOptions = computed(() => (
     ? props.options
     : buildAgentPersonaOptions({
       personas: props.personas || [],
-      apiConfigs: props.apiConfigs || [],
+      apiConfigs: allSelectionItems.value,
       expertApiConfigId: props.expertApiConfigId,
       toolReviewApiConfigId: props.toolReviewApiConfigId,
     })
@@ -199,11 +201,12 @@ const selectedOption = computed(() =>
   normalizedOptions.value.find((option) => option.id === selectedValue.value) || null
 );
 
-const textApiConfigs = computed(() =>
-  (props.apiConfigs || []).filter((item) => !!item.enableText),
-);
+/// 嵌套摊平后的全部可选模型：给选项补模型名用，不筛能力
+const allSelectionItems = computed(() => buildSelectionApiConfigs(props.apiProviders, "all"));
+/// 能不能渲染模型选择器，只看嵌套里有没有可用的文本模型——不再拿扁平列表判断
+const textSelectionItems = computed(() => buildSelectionApiConfigs(props.apiProviders, "text"));
 
-const showModelSelector = computed(() => props.showModel && textApiConfigs.value.length > 0);
+const showModelSelector = computed(() => props.showModel && textSelectionItems.value.length > 0);
 
 const selectedSummaryLabel = computed(() => {
   if (selectedOption.value) {

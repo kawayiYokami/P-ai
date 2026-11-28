@@ -40,8 +40,9 @@ export type ModelCapabilitySnapshot = {
   reasoning: ReasoningCapability;
 };
 
+// 思考等级是不透明字符串：只 trim，不改写大小写（与端点 id 拼接同一口径）
 function normalizeReasoningEffortValue(value: unknown): string {
-  return String(value || "").trim().toLowerCase();
+  return String(value || "").trim();
 }
 
 function normalizeReasoningEffortList(value: unknown): string[] {

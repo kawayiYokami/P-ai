@@ -17,7 +17,7 @@
             v-model:agent-id="selectedAgentId"
             :api-config-id="selectedApiConfigId"
             :options="agentSelectOptions"
-            :api-configs="apiConfigs"
+            :api-providers="apiProviders"
             :persona-avatar-url-map="personaAvatarUrlMap"
             show-model
             auto-select-first
@@ -94,7 +94,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { ApiConfigItem } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import AgentPersonaSelect from "../../shared/components/AgentPersonaSelect.vue";
 import SegmentedControl, { type SegmentedControlOption } from "../../config/components/SegmentedControl.vue";
 import type { ToolReviewCodeReviewScope, ToolReviewCommitOption } from "../composables/use-chat-tool-review";
@@ -122,7 +122,8 @@ const props = defineProps<{
   /** 当前会话正在用的模型：打开对话卡片时模型选择器的默认值 */
   currentApiConfigId?: string;
   agentOptions: AgentPersonaOption[];
-  apiConfigs?: ApiConfigItem[];
+  /** 模型选择器的嵌套配置 */
+  apiProviders: ApiProviderConfigItem[];
   personaAvatarUrlMap?: Record<string, string>;
   commitOptions: ToolReviewCommitOption[];
   commitOptionsLoading: boolean;
@@ -163,8 +164,6 @@ const customTargetText = ref("");
 const goalText = ref("");
 const scope = ref<ToolReviewCodeReviewScope>("main");
 const recentGoals = ref<RecentGoal[]>([]);
-
-const apiConfigs = computed(() => (Array.isArray(props.apiConfigs) ? props.apiConfigs : []));
 
 /** 卡片默认模型：当前会话正在用的模型。哨兵值不是模型，不能出现在选择器里。 */
 function conversationDefaultApiConfigId(): string {

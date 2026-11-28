@@ -1270,7 +1270,7 @@ mod terminal_workspace_tests {
         let terminal_shell = detect_default_terminal_shell();
         AppState {
             app_handle: Arc::new(Mutex::new(None)),
-            config_path: llm_workspace_path.join("app_config.toml"),
+            config_path: llm_workspace_path.join("app_config.json"),
             data_path: llm_workspace_path.join("config_mark"),
             llm_workspace_path,
             shared_http_client: reqwest::Client::new(),

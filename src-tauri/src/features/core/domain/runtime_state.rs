@@ -73,7 +73,8 @@ struct AppState {
     conversation_lock: Arc<ConversationDomainLock>,
     memory_lock: Arc<Mutex<()>>,
     cached_config: Arc<Mutex<Option<AppConfig>>>,
-    cached_config_mtime: Arc<Mutex<Option<std::time::SystemTime>>>,
+    /// 配置失效签名：文件计数 + 目录内最新 mtime（多文件布局下单一文件的 mtime 不够用）。
+    cached_config_mtime: Arc<Mutex<Option<(u64, Option<std::time::SystemTime>)>>>,
     cached_agents: Arc<Mutex<Option<Vec<AgentProfile>>>>,
     cached_agents_mtime: Arc<Mutex<Option<std::time::SystemTime>>>,
     cached_chat_index: Arc<Mutex<Option<ChatIndexFile>>>,
@@ -322,7 +323,7 @@ impl AppState {
 
         Ok(Self {
             app_handle: Arc::new(Mutex::new(None)),
-            config_path: config_dir.join("app_config.toml"),
+            config_path: config_dir.join("app_config.json"),
             data_path: config_dir.join("config_mark"),
             llm_workspace_path,
             shared_http_client,

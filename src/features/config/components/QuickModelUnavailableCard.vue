@@ -14,7 +14,7 @@
         <ApiConfigPicker
           class="w-full"
           :model-value="modelValue"
-          :api-configs="apiConfigs"
+          :api-providers="apiProviders"
           :placeholder="t('quickModelUnavailable.notConfigured')"
           @update:model-value="onSelect"
         />
@@ -34,7 +34,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import type { ApiConfigItem } from "../../../types/app";
+import type { ApiProviderConfigItem } from "../../../types/app";
 import ApiConfigPicker from "./ApiConfigPicker.vue";
 import { classifyQuickModelError } from "../../shared/utils/quick-model-error-hint";
 
@@ -42,7 +42,7 @@ const props = withDefaults(defineProps<{
   open: boolean;
   /** 后端原始错误，只用来提炼一句原因，不整段展示。 */
   error?: string;
-  apiConfigs: ApiConfigItem[];
+  apiProviders: ApiProviderConfigItem[];
   modelValue?: string;
   /** 主题跟随窗口；不传时用 document 根主题。 */
   theme?: string;

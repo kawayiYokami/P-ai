@@ -2,6 +2,7 @@ import { i18n } from "../../../i18n";
 import { invokeTauri } from "../../../services/tauri-api";
 import type { AppConfig } from "../../../types/app";
 import { resolveModelRoleApiConfigId } from "../../config/utils/model-role-options";
+import { endpointModelStillConfigured } from "../../config/utils/api-endpoint-id";
 import type { Ref } from "vue";
 
 const t = i18n.global.t;
@@ -42,13 +43,17 @@ export function useConversationPreferredModel(bindings: ConversationPreferredMod
     const resolvedId = bindings.config
       ? resolveModelRoleApiConfigId(nextId, bindings.config)
       : nextId;
+    const endpointAvailable = !!bindings.config?.apiConfigs.some((item: any) =>
+      item.id === resolvedId
+      && item.enableText
+      && (!bindings.isTextRequestFormat || bindings.isTextRequestFormat(item.requestFormat)),
+    );
+    // 等级对不上不算模型不可用：供应商与模型都还在，只是引用的等级没了，
+    // 后端会自动降到该模型支持的最低档并把会话的值写回。这里只管「供应商/模型整个不存在」。
     const modelAvailable = !nextId
       || bindings.isModelAvailable?.(resolvedId)
-      || !!bindings.config?.apiConfigs.some((item: any) =>
-        item.id === resolvedId
-        && item.enableText
-        && (!bindings.isTextRequestFormat || bindings.isTextRequestFormat(item.requestFormat))
-      );
+      || endpointAvailable
+      || endpointModelStillConfigured(bindings.config, resolvedId);
     if (!modelAvailable) {
       bindings.setStatus(t("chat.localTools.modelNotAvailable"));
       return;

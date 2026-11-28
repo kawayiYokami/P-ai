@@ -1,6 +1,6 @@
 # 数据存储架构
 
-> 更新于 2026-10-26
+> 更新于 2026-11-28
 > 本文档描述当前版本的真实存储形态。旧版文档描述的 `app_data.json` AppData 全量 JSON（agents/conversations/archived 一体）形态已不存在；现役代码不再读取该文件。
 
 ## 目录布局
@@ -24,7 +24,9 @@
 
 | 路径 | 形态 | 说明 |
 |---|---|---|
-| `config/app_config.toml`（Windows 标准 / 便携）或 `app_config.toml`（Linux / macOS 标准，位于业务根直下） | TOML | 顶层配置（热键、供应商、工具开关等）。实际路径始终是 `config_dir/app_config.toml` |
+| `config/app_config.json`（实际路径始终是 `config_dir/app_config.json`） | JSON | 全局设置：热键、界面、模型绑定、工具开关。供应商与联系人不在这份文件里 |
+| `config/providers/` | 目录 | 模型供应商，一供应商一文件（`<供应商id>.json`）；只读 `kind` 区分 api / image / search，`models` 以模型名为键 |
+| `config/remote_contacts/` | 目录 | 远程 IM 联系人，一渠道一文件（`<渠道id>.json`） |
 | `config/agents/` | 目录 | 人格定义，一人格一文件（`<id>.json`） |
 | `state/state.sqlite` | SQLite | 全局状态总库（V4，runtime_state 表为现役落点；定时器在 `timers` 表，会话激活令牌在 `activation_tokens` 表） |
 | `chat/chat_metadata.sqlite` | SQLite | 聊天元数据、消息定位索引、用量统计 |
@@ -58,19 +60,35 @@
 | `tool-review-reports/` | 目录 | 工具审查报告 |
 | `delegate-conversations/` | 目录 | 委托会话存储 |
 
-## 1. app_config.toml
+## 1. config/app_config.json
 
-顶层字段（`types_config.rs`）：
+全局设置（`types_config.rs` 的 `AppConfig` 减去已拆到各自文件的集合）：
 
-- 标量：`hotkey`、`uiLanguage`、`uiFont`、`codeFont`、`uiSizeScale`（别名 `uiSizePreset`）、`webAccessPort`、`webAccessEnabled`、`webAccessPassword`、`githubUpdateMethod`、`skippedGithubUpdateVersion`、`recordHotkey`、`recordBackgroundWakeEnabled`、`minRecordSeconds`、`maxRecordSeconds`、`toolMaxIterations`、`llmRoundLogCapacity`、`messageNotificationEnabled`、`messageNotificationSoundEnabled`、`desktopOperationNoticeEnabled`、`desktopOperateEnabled`、`selectedApiConfigId`、`expertApiConfigId`（serde 别名 `chatApiConfigId`；旧键 `assistantDepartmentApiConfigId` 只在启动期抢救里搬迁）、`visionApiConfigId`、`toolReviewApiConfigId`、`sttApiConfigId`、`imageGenerationModelId`、`imageToVideoModelId`、`sttAutoSend`、`terminalShellKind`、`simpleSetupMode`
-- 数组：`shellWorkspaces[]`、`remoteImChannels[]`、`providerNonStreamBaseUrls[]`、`apiProviders[]`、`imageProviders[]`
+- 标量：`hotkey`、`uiLanguage`、`uiFont`、`codeFont`、`uiSizeScale`（别名 `uiSizePreset`）、`webAccessPort`、`webAccessEnabled`、`webAccessPassword`、`githubUpdateMethod`、`skippedGithubUpdateVersion`、`recordHotkey`、`recordBackgroundWakeEnabled`、`minRecordSeconds`、`maxRecordSeconds`、`toolMaxIterations`、`llmRoundLogCapacity`、`messageNotificationEnabled`、`messageNotificationSoundEnabled`、`desktopOperationNoticeEnabled`、`desktopOperateEnabled`、`expertApiConfigId`（serde 别名 `chatApiConfigId`；旧键 `assistantDepartmentApiConfigId` 只由 V11 迁移搬迁）、`visionApiConfigId`、`toolReviewApiConfigId`、`sttApiConfigId`、`imageGenerationModelId`、`imageToVideoModelId`、`sttAutoSend`、`terminalShellKind`、`simpleSetupMode`
+- 数组 / 对象：`shellWorkspaces[]`、`providerNonStreamBaseUrls[]`、`searchMode`
+
+不在本文件里的集合：`apiProviders` / `imageProviders` / `searchEngines` 在 `config/providers/`，`remoteImChannels` 在 `config/remote_contacts/`，`mcpServers` 的真身在 workspace 的 `mcp/servers/`。
 
 写盘口径：文件只存用户设定。运行态与派生数据在结构体上保留字段，但写盘前被清空并靠 `skip_serializing_if` 省略（`config_snapshot_for_disk`，`storage_and_stt.rs`）：
 
-- `apiConfigs[]` — 由 `apiProviders[]` 全量展开而来，读文件后由 `expand_api_configs_from_providers` 重算，不落盘
+- `apiConfigs[]` — 由 `apiProviders[]` 全量展开而来，读文件后由 `expand_api_configs_from_providers` 重算，不落盘、不在供应商文件里出现
 - `mcpServers[]` — 运行态副本，真身在 workspace 的 `mcp/servers/` 与 `mcp/policies/`，不落盘
 - `apiProviders[].keyCursor` — 密钥轮换游标，进程内另有 Mutex 态，不落盘
 - `apiProviders[].cachedModelOptions` — 从供应商拉回的模型列表缓存，不落盘
+
+## 1.1 config/providers/ 与 config/remote_contacts/
+
+一供应商一文件、一渠道一文件，文件名就是 id（`<id>.json`）。供应商文件结构：`kind`（只读，`api` / `image` / `search`）、`id`、`name`、`baseUrl`、`requestFormat`、`apiKeys[]`、`models` 等。
+
+`models` 是**对象**，键是模型名，值里不再重复模型名：模型没有 id。旧形态是数组 + 每个模型带 `id`，V11 迁移已改写过来。
+
+端点 id：
+
+- 对话 / 语音端点：`供应商id::模型名::思考等级` 三段。一个模型的每一档思考等级各派生一个端点，互不相撞
+- 图像端点：`供应商id::模型名` 两段（图像没有思考等级）
+- 用量台账 `usage_trail.api_config_id` 只记两段 `供应商::模型名`，不区分等级
+
+思考等级是抽象字符串：`reasoningEfforts` 就是字符串列表，不枚举、不校验、不排序；会话里存了不在列表内的等级也直接使用。缺省时按 `medium` 一档处理。
 
 已删除的历史字段：`apiConfigs[].tools`、`apiProviders[].tools`（`ApiToolConfig` 结构体保留，人格侧 `AgentProfile.tools` 仍在用）。旧文件里若还带这些键，读取时忽略。
 
@@ -123,6 +141,7 @@ PRAGMA：WAL、synchronous=NORMAL、foreign_keys=ON、busy_timeout=10000（`sqli
 
 - `role` / `created_at` 两列是启动期 ALTER 补加（`sqlite.rs`）
 - `bucket` 为本地时区小时桶 `YYYY-MM-DDTHH:00:00`，按凌晨 4 点分界（`usage_trail.rs`）
+- `api_config_id` 记两段式 `供应商::模型名`，不区分思考等级；V11 迁移已把旧模型 id 改写成模型名
 
 ## 5. chat/conversations/<conversation_id>/
 

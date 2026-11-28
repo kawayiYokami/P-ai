@@ -27,6 +27,7 @@
           :persona-avatar-url-map="personaAvatarUrlMap"
           :active-tab="chatLeftPanelMode"
           :chat-model-options="chatModelOptions"
+          :api-providers="apiProviders"
           :tool-review-api-config-id="toolReviewApiConfigId"
           :current-workspace-root-path="currentProjectWorkspaceRoot"
           @update:active-tab="$emit('update:conversation-list-tab', $event)"
@@ -545,6 +546,7 @@
                   <AgentPersonaSelect
                     v-model:agent-id="repairRecipientAgentId"
                     :options="repairRecipientOptions"
+                    :api-providers="props.apiProviders"
                     :persona-avatar-url-map="props.personaAvatarUrlMap"
                     :show-model="false"
                     :auto-select-first="true"
@@ -589,6 +591,7 @@
             :conversation-call-primary-api-config-id="conversationCallPrimaryApiConfigId"
             :preferred-chat-model-id="preferredChatModelId"
             :chat-model-options="chatModelOptions"
+            :api-providers="apiProviders"
             :plan-mode-enabled="planModeEnabled"
             :wheelchair-mode-enabled="wheelchairModeEnabled"
             :wheelchair-suggestion="wheelchairSuggestion"
@@ -706,7 +709,7 @@
           :current-agent-id="props.activeAgentId"
           :current-api-config-id="launchDialogDefaultApiConfigId"
           :agent-options="props.createConversationAgentOptions"
-          :api-configs="props.chatModelOptions"
+          :api-providers="props.apiProviders"
           :persona-avatar-url-map="props.personaAvatarUrlMap"
           :commit-options="commitOptions"
           :commit-options-loading="commitOptionsLoading"
@@ -1027,7 +1030,7 @@ import {
   saveTransportChatImageAs,
   writeTransportClipboardText,
 } from "../../../services/tauri-api";
-import type { ApiConfigItem, AssistantStreamBlock, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption, ShellWorkspace, ShellWorkMode } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, AssistantStreamBlock, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
 import ChatMessageItem from "../components/ChatMessageItem.vue";
 import ChatQuestionPanel from "../components/ChatQuestionPanel.vue";
 import ChatBranchGuardDialog from "../components/dialogs/ChatBranchGuardDialog.vue";
@@ -1137,6 +1140,8 @@ const props = defineProps<{
   queuedAttachmentNotices: Array<{ id: string; fileName: string; path: string; mime: string; pending?: boolean }>;
   chatInput: string; instructionPresets: PromptCommandPreset[];
   conversationCallPrimaryApiConfigId: string; preferredChatModelId?: string; toolReviewApiConfigId?: string; toolReviewRefreshTick: number; chatModelOptions: ApiConfigItem[];
+  /** 模型选择器读的嵌套配置：供应商可以直接给，模型按能力口径在组件内筛 */
+  apiProviders: ApiProviderConfigItem[];
   planModeEnabled: boolean; chatUsagePercent: number;
   wheelchairModeEnabled?: boolean;
   wheelchairSuggestion?: { type: "suggest" | "options"; text: string; options: string[] } | null;

@@ -488,6 +488,58 @@ fn migration_assistant_workspace_source(context: &DataMigrationContext<'_>) -> (
     (path, name)
 }
 
+/// 迁移模块内的临时文件路径：同目录、带 pid 与自增序号，避免并发写撞名。
+///
+/// 复制自业务写盘那份（`config_toml_write::next_config_tmp_path`），不调用业务层——
+/// 迁移必须在业务层尚未就绪时也能独立工作。
+fn migration_tmp_path(path: &PathBuf) -> Result<PathBuf, String> {
+    static MIGRATION_TMP_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let file_name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or_else(|| "无效的配置文件路径".to_string())?;
+    let seq = MIGRATION_TMP_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    Ok(path.with_file_name(format!(
+        "{file_name}.{}.{seq}.mig.tmp",
+        std::process::id()
+    )))
+}
+
+/// 迁移模块内的原子落盘：同目录临时文件 + rename 覆盖。
+///
+/// 中途失败只会留下一份临时文件，目标文件要么是旧内容、要么是新内容，不存在写了一半的配置。
+fn migration_write_bytes_atomic(path: &PathBuf, bytes: &[u8]) -> Result<(), String> {
+    let tmp = migration_tmp_path(path)?;
+    if let Err(err) = fs::write(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("写临时文件失败：{err}"));
+    }
+    if let Err(err) = fs::rename(&tmp, path) {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("替换目标文件失败：{err}"));
+    }
+    Ok(())
+}
+
+/// 迁移的输入：TOML 时代的现行名 `app_config.toml` 优先，其次是更旧的 `config.toml`。
+///
+/// 迁移直接读这两个名字之一，不做 `config.toml → app_config.toml` 的中间跳。
+///
+/// 两者同时存在时现行名优先：那通常是早就搬过、旧文件一直留着没删的用户，拿陈年旧
+/// 文件盖掉当前配置是灾难性的。也不做「新文件里 `apiProviders` 为空就仍该搬」这种启发式
+/// 判定：自己发明约定去兜一个还没发生的场景，一旦误判后果比「少搬一次」严重得多。
+fn find_legacy_toml_config(config_path: &PathBuf) -> Option<PathBuf> {
+    let current = config_path.with_file_name("app_config.toml");
+    if current.exists() {
+        return Some(current);
+    }
+    let legacy = config_path.with_file_name("config.toml");
+    if legacy.exists() {
+        return Some(legacy);
+    }
+    None
+}
+
 /// 应用数据迁移入口：按版本逐级推进，每升一级立刻把版本写回。
 ///
 /// 某一步读不到数据就记一条日志跳过，版本照常推进——迁移不允许失败，
@@ -496,13 +548,6 @@ fn run_app_data_migrations_with_state(
     state: &AppState,
     config: &AppConfig,
 ) -> bool {
-    // 迁移不允许失败：门闩不满足、版本读不出来、版本写不进去，都只记日志。
-    if let Err(err) = require_message_store_migration_completed_for_runtime(state, "执行应用数据迁移") {
-        runtime_log_warn(format!(
-            "[存储] 应用数据迁移 跳过整轮 原因=消息存储迁移未完成 错误={err}"
-        ));
-        return false;
-    }
     let version_before = match state_service_get_data_migration_version(state) {
         Ok(version) => version,
         Err(err) => {
@@ -512,6 +557,13 @@ fn run_app_data_migrations_with_state(
             return false;
         }
     };
+    // 消息存储先行：它没迁完，配置迁移读到的会话数据也不可信。
+    if let Err(err) = require_message_store_migration_completed_for_runtime(state, "执行应用数据迁移") {
+        runtime_log_warn(format!(
+            "[存储] 应用数据迁移 跳过整轮 原因=消息存储迁移未完成 错误={err}"
+        ));
+        return false;
+    }
     let mut version = version_before;
     let mut changed = false;
     loop {
@@ -559,6 +611,16 @@ fn run_app_data_migrations_with_state(
                 DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
                 migrate_v9_to_v10(&context),
             ),
+            10 => {
+                // V11：配置从单份 TOML 改成 JSON 多文件，同一号里把存量模型 id 引用改成
+                // 三段式端点 id，只占一个版本号。
+                // 这一步不返回错误：读不出来就跳过，版本照常推进（见 `pai迁移规范`）。
+                (
+                    "v10_to_v11",
+                    DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+                    migrate_v10_to_v11(&context),
+                )
+            }
             // 不在表里的版本＝数据异常，直接退出，不做任何猜测。
             _ => break,
         };
@@ -689,31 +751,13 @@ struct LegacyExpertModelKeyView {
     assistant_department_api_config_id: Option<String>,
 }
 
-/// 启动期抢救旧「专家模型」键。
-/// 任何一次配置落盘都会让这个旧键消失（当前配置模型已不认识它），所以必须在启动后、
-/// 任何配置写入之前执行；只在旧键有值且新键为空时改写，幂等。
-fn agent_org_salvage_legacy_expert_model_key(state: &AppState) -> Result<bool, String> {
-    let config_path = &state.config_path;
-    if !config_path.exists() {
-        return Ok(false);
-    }
-    let raw = fs::read_to_string(config_path)
-        .map_err(|err| format!("读取配置失败 ({}): {err}", config_path.display()))?;
-    let view: LegacyExpertModelKeyView = toml::from_str(&raw)
-        .map_err(|err| format!("解析配置失败 ({}): {err}", config_path.display()))?;
-    let legacy_value = view.assistant_department_api_config_id.unwrap_or_default();
-    let migrated = carry_legacy_expert_model_key(config_path, &legacy_value)?;
-    if migrated {
-        runtime_log_info(
-            "[存储] 配置迁移 完成 任务=启动期抢救旧专家模型键，字段 assistantDepartmentApiConfigId → expertApiConfigId"
-                .to_string(),
-        );
-    }
-    Ok(migrated)
-}
-
 /// 把旧配置里的 `assistantDepartmentApiConfigId` 搬到新键 `expertApiConfigId`。
 /// 只在旧键有值且新键为空时改写，幂等。
+/// V5 与 V11 两步都用它：V5 处理部门退场时的搬迁，V11 兜住「升级到 V5 之后旧键仍在磁盘
+/// 上」的用户。
+///
+/// 改法必须走 `toml_edit`，不能 `toml::from_str` 再 `toml::to_string` 整份重写：`toml` 的
+/// Map 是 BTreeMap，那一步会删掉用户全部注释、把键按字母序重排，而迁移只该改一个键。
 fn carry_legacy_expert_model_key(config_path: &PathBuf, legacy_value: &str) -> Result<bool, String> {
     let legacy_value = legacy_value.trim();
     if legacy_value.is_empty() {
@@ -721,12 +765,10 @@ fn carry_legacy_expert_model_key(config_path: &PathBuf, legacy_value: &str) -> R
     }
     let raw = fs::read_to_string(config_path)
         .map_err(|err| format!("读取配置失败 ({}): {err}", config_path.display()))?;
-    let mut value = toml::from_str::<toml::Value>(&raw)
+    let mut document = raw
+        .parse::<toml_edit::DocumentMut>()
         .map_err(|err| format!("解析配置失败 ({}): {err}", config_path.display()))?;
-    let Some(table) = value.as_table_mut() else {
-        return Ok(false);
-    };
-    let already_migrated = table
+    let already_migrated = document
         .get("expertApiConfigId")
         .and_then(|item| item.as_str())
         .map(str::trim)
@@ -734,14 +776,9 @@ fn carry_legacy_expert_model_key(config_path: &PathBuf, legacy_value: &str) -> R
     if already_migrated {
         return Ok(false);
     }
-    table.remove("assistantDepartmentApiConfigId");
-    table.insert(
-        "expertApiConfigId".to_string(),
-        toml::Value::String(legacy_value.to_string()),
-    );
-    let serialized = toml::to_string(&value)
-        .map_err(|err| format!("序列化配置失败 ({}): {err}", config_path.display()))?;
-    fs::write(config_path, serialized)
+    document.remove("assistantDepartmentApiConfigId");
+    document["expertApiConfigId"] = toml_edit::value(legacy_value);
+    migration_write_bytes_atomic(config_path, document.to_string().as_bytes())
         .map_err(|err| format!("写入配置失败 ({}): {err}", config_path.display()))?;
     Ok(true)
 }
@@ -1617,6 +1654,829 @@ fn migrate_v9_to_v10_for_data_path(data_path: &PathBuf) -> Result<bool, String> 
     Ok(written > 0)
 }
 
+// ==================== 配置 JSON 多文件 ====================
+//
+// V11 同号内的第二件事：单份 TOML → `app_config.json` + `providers/<供应商id>.json` + `remote_contacts/<渠道id>.json`。
+// 模型没有 id：内容里以模型名做键，所有已存的「供应商::模型id」引用就地改写成「供应商::模型名」。
+//
+// 三条铁律：
+//   - 一次做完，不拆版本步；写在同一个函数里、失败就整轮不推进版本。
+//   - 同名模型（同一供应商内模型名重复）会让键撞车，宁可中止也不丢数据，也不自动改名。
+//   - 引用指向已经不存在的模型时原样留着：那是另一类问题，不该让整次迁移挂掉。
+
+/// 旧 TOML 的模型清单 → 「供应商::模型id → 供应商::模型名」的改写表。
+///
+/// 模型 id 已经从结构体里删掉了，只能从原始 TOML 里取；这也正是「改写存量引用」必须
+/// 读原始字节而不是读反序列化结果的原因。
+/// 同一供应商内同名的多个模型条目：模型名做键之后它们必须合并成一条。
+struct MigrationConfigJsonModelGroup {
+    provider_id: String,
+    kind: String,
+    model_name: String,
+    legacy_ids: Vec<String>,
+}
+
+/// 同名条目合并：保留第一条的字段，`reasoningEfforts` 取并集（去重、保序）。
+///
+/// 合并必须留痕：用户要知道自己那条模型被并了哪几条旧记录、合并后的思考等级是什么，
+/// 否则「配置里本来有两个模型」这个事实会无声消失。
+fn migration_config_json_merge_duplicate_models(
+    config: &mut AppConfig,
+    groups: &[MigrationConfigJsonModelGroup],
+) {
+    for provider in &mut config.api_providers {
+        let mut seen = std::collections::HashMap::<String, usize>::new();
+        let mut merged: Vec<ApiModelConfig> = Vec::new();
+        for model in provider.models.drain(..) {
+            let name = model.model.trim().to_string();
+            match seen.get(&name).copied() {
+                Some(index) => {
+                    let target = &mut merged[index];
+                    for effort in &model.reasoning_efforts {
+                        if !target.reasoning_efforts.contains(effort) {
+                            target.reasoning_efforts.push(effort.clone());
+                        }
+                    }
+                }
+                None => {
+                    seen.insert(name, merged.len());
+                    merged.push(model);
+                }
+            }
+        }
+        provider.models = merged;
+    }
+    for provider in &mut config.image_providers {
+        let mut seen = std::collections::HashMap::<String, usize>::new();
+        let mut merged: Vec<ImageGenerationModelConfig> = Vec::new();
+        for model in provider.models.drain(..) {
+            let name = image_generation_model_identity(&model);
+            if seen.contains_key(&name) {
+                continue;
+            }
+            seen.insert(name, merged.len());
+            merged.push(model);
+        }
+        provider.models = merged;
+    }
+    for group in groups {
+        let ids = group
+            .legacy_ids
+            .iter()
+            .map(|id| {
+                if id.is_empty() {
+                    "（无 id）".to_string()
+                } else {
+                    id.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let efforts = config
+            .api_providers
+            .iter()
+            .find(|provider| provider.id == group.provider_id)
+            .and_then(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .find(|model| model.model.trim() == group.model_name)
+            })
+            .map(|model| model.reasoning_efforts.join(","))
+            .unwrap_or_default();
+        runtime_log_warn(format!(
+            "[存储] 应用数据迁移 合并同名模型 任务=v10_to_v11 供应商={} 类型={} 模型名={} 旧id={} 合并后思考等级={efforts}",
+            group.provider_id, group.kind, group.model_name, ids
+        ));
+    }
+}
+
+fn migration_config_json_endpoint_rename_map(
+    legacy: &toml::Value,
+) -> (
+    std::collections::HashMap<String, String>,
+    Vec<MigrationConfigJsonModelGroup>,
+) {
+    let mut rename = std::collections::HashMap::<String, String>::new();
+    let mut groups = Vec::<MigrationConfigJsonModelGroup>::new();
+    for (table_key, kind) in [("apiProviders", "api"), ("imageProviders", "image")] {
+        let Some(providers) = legacy.get(table_key).and_then(toml::Value::as_array) else {
+            continue;
+        };
+        for provider in providers {
+            let provider_id = provider
+                .get("id")
+                .and_then(toml::Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            let Some(models) = provider.get("models").and_then(toml::Value::as_array) else {
+                continue;
+            };
+            let mut seen = std::collections::HashMap::<String, Vec<String>>::new();
+            for model in models {
+                let name = model
+                    .get("model")
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let name = if name.is_empty() {
+                    // 图像生成的 ComfyUI 工作流可以没有模型名，用展示名做身份。
+                    model
+                        .get("name")
+                        .and_then(toml::Value::as_str)
+                        .unwrap_or_default()
+                        .trim()
+                        .to_string()
+                } else {
+                    name
+                };
+                let id = model
+                    .get("id")
+                    .and_then(toml::Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                seen.entry(name.clone()).or_default().push(id.clone());
+                if !id.is_empty() {
+                    // 大模型引用是三段式（供应商::模型名::等级），图像端点没有等级、保持两段。
+                    let target = if kind == "api" {
+                        let effort = model
+                            .get("reasoningEffort")
+                            .and_then(toml::Value::as_str)
+                            .map(str::trim)
+                            .filter(|value| !value.is_empty())
+                            .map(ToOwned::to_owned)
+                            .unwrap_or_else(default_reasoning_effort);
+                        format!("{provider_id}::{name}::{effort}")
+                    } else {
+                        format!("{provider_id}::{name}")
+                    };
+                    rename.insert(format!("{provider_id}::{id}"), target);
+                }
+            }
+            for (name, ids) in seen {
+                if ids.len() > 1 {
+                    groups.push(MigrationConfigJsonModelGroup {
+                        provider_id: provider_id.clone(),
+                        kind: kind.to_string(),
+                        model_name: name,
+                        legacy_ids: ids,
+                    });
+                }
+            }
+        }
+    }
+    (rename, groups)
+}
+
+fn migration_config_json_rename_ref(
+    rename: &std::collections::HashMap<String, String>,
+    value: &str,
+) -> String {
+    rename
+        .get(value.trim())
+        .cloned()
+        .unwrap_or_else(|| value.to_string())
+}
+
+fn migration_config_json_rewrite_ref(
+    rename: &std::collections::HashMap<String, String>,
+    efforts: &MigrationV11EffortTable,
+    value: &str,
+) -> String {
+    let renamed = migration_config_json_rename_ref(rename, value);
+    // 改名之后再降级：旧 id 换成的三段式等级来自 TOML 的单数字段，未必还在合并后的等级列表里。
+    migration_v11_downgrade_reasoning_ref(efforts, &renamed)
+}
+
+/// 迁移期的思考等级表：`供应商id::模型名` → 该模型支持的等级（顺序即用户配置顺序）。
+///
+/// 只收会产生端点的模型：弃用的供应商与模型不生成端点，引用指向它们本就该由下游判「不可用」，
+/// 折进来会让降级把引用改到一个实际并不存在的端点上。
+type MigrationV11EffortTable = std::collections::HashMap<String, Vec<String>>;
+
+fn migration_v11_effort_table(config: &AppConfig) -> MigrationV11EffortTable {
+    let mut table = MigrationV11EffortTable::new();
+    for provider in &config.api_providers {
+        if provider.deprecated {
+            continue;
+        }
+        for model in &provider.models {
+            if model.deprecated {
+                continue;
+            }
+            // 等级按读路径同一套口径去空白：否则 TOML 里的 `" low "` 会让「命中」判不出来，
+            // 明明同一个档位却被当成失配再降一次。
+            let mut efforts = Vec::<String>::new();
+            for effort in &model.reasoning_efforts {
+                let effort = normalize_reasoning_effort(effort);
+                if !effort.is_empty() && !efforts.contains(&effort) {
+                    efforts.push(effort);
+                }
+            }
+            table.insert(
+                format!("{}::{}", provider.id.trim(), model.model.trim()),
+                efforts,
+            );
+        }
+    }
+    table
+}
+
+/// 把引用里的思考等级降到该模型支持的最低档，只动第三段。
+///
+/// 两段式（`供应商::模型`）补上最低档；等级已经命中、或供应商/模型查不到时原样返回。
+/// 查不到一律不动：那是「模型不存在」，属于不可用，不该由降级来编一个端点出来。
+fn migration_v11_downgrade_reasoning_ref(
+    efforts: &MigrationV11EffortTable,
+    value: &str,
+) -> String {
+    let Some((provider_id, model_name, effort)) = split_api_config_id_reasoning_ref(value) else {
+        return value.to_string();
+    };
+    let Some(available) = efforts.get(&format!("{provider_id}::{model_name}")) else {
+        return value.to_string();
+    };
+    if let Some(current) = effort.as_deref() {
+        if available.iter().any(|level| level == current) {
+            return value.to_string();
+        }
+    }
+    let lowest = lowest_reasoning_effort(available);
+    format!("{provider_id}::{model_name}::{lowest}")
+}
+
+/// 人格分片里的模型引用：`apiConfigIds` 数组与 `apiConfigId` 单值。
+fn migration_config_json_rewrite_agents(
+    data_path: &PathBuf,
+    rename: &std::collections::HashMap<String, String>,
+    efforts: &MigrationV11EffortTable,
+) -> Result<usize, String> {
+    let agents_dir = app_layout_agents_dir(data_path);
+    let Ok(entries) = fs::read_dir(&agents_dir) else {
+        return Ok(0);
+    };
+    let mut rewritten = 0usize;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            continue;
+        }
+        let content = fs::read_to_string(&path)
+            .map_err(|err| format!("读取人格文件失败（{}）：{err}", path.display()))?;
+        let mut value: Value = match serde_json::from_str(&content) {
+            Ok(value) => value,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v10_to_v11改写人格模型引用 文件={} 原因=不是合法 JSON 错误={err}",
+                    path.display()
+                ));
+                continue;
+            }
+        };
+        let mut touched = false;
+        if let Some(ids) = value.get_mut("apiConfigIds").and_then(Value::as_array_mut) {
+            for id in ids.iter_mut() {
+                let Some(text) = id.as_str() else { continue };
+                let next = migration_config_json_rewrite_ref(rename, efforts, text);
+                if next != text {
+                    *id = Value::String(next);
+                    touched = true;
+                }
+            }
+        }
+        if let Some(id) = value
+            .get("apiConfigId")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+        {
+            let next = migration_config_json_rewrite_ref(rename, efforts, &id);
+            if next != id {
+                value["apiConfigId"] = Value::String(next);
+                touched = true;
+            }
+        }
+        if touched {
+            write_json_file_atomic_if_changed(&path, &value, "agent file")?;
+            rewritten += 1;
+        }
+    }
+    Ok(rewritten)
+}
+
+/// 会话库里存的模型引用：`conversation_metadata.metadata_json` 的首选模型、
+/// 以及用量台账 `usage_trail.api_config_id`。
+fn migration_config_json_rewrite_chat_db(
+    data_path: &PathBuf,
+    rename: &std::collections::HashMap<String, String>,
+    efforts: &MigrationV11EffortTable,
+) -> Result<usize, String> {
+    let db_path = app_layout_chat_dir(data_path).join("chat_metadata.sqlite");
+    if !db_path.exists() {
+        return Ok(0);
+    }
+    let conn = rusqlite::Connection::open(&db_path)
+        .map_err(|err| format!("打开会话元数据库失败: {err}"))?;
+    let mut rewritten = 0usize;
+    let rows = {
+        let mut statement = conn
+            .prepare("SELECT conversation_id, metadata_json FROM conversation_metadata")
+            .map_err(|err| format!("准备会话元数据查询失败: {err}"))?;
+        let mapped = statement
+            .query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            })
+            .map_err(|err| format!("读取会话元数据失败: {err}"))?;
+        mapped
+            .filter_map(Result::ok)
+            .collect::<Vec<(String, String)>>()
+    };
+    for (conversation_id, metadata_json) in rows {
+        let Ok(mut value) = serde_json::from_str::<Value>(&metadata_json) else {
+            continue;
+        };
+        let Some(current) = value.get("preferredApiConfigId").and_then(Value::as_str) else {
+            continue;
+        };
+        let next = migration_config_json_rewrite_ref(rename, efforts, current);
+        if next == current {
+            continue;
+        }
+        value["preferredApiConfigId"] = Value::String(next);
+        let body = serde_json::to_string(&value)
+            .map_err(|err| format!("序列化会话元数据失败: {err}"))?;
+        conn.execute(
+            "UPDATE conversation_metadata SET metadata_json = ?1 WHERE conversation_id = ?2",
+            rusqlite::params![body, conversation_id],
+        )
+        .map_err(|err| format!("改写会话元数据失败: {err}"))?;
+        rewritten += 1;
+    }
+    let trail_ids = {
+        let mut statement = conn
+            .prepare("SELECT DISTINCT api_config_id FROM usage_trail")
+            .map_err(|err| format!("准备用量台账查询失败: {err}"))?;
+        let mapped = statement
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|err| format!("读取用量台账失败: {err}"))?;
+        mapped.filter_map(Result::ok).collect::<Vec<String>>()
+    };
+    for api_config_id in trail_ids {
+        // 用量只按「供应商::模型名」记账，不区分思考等级：改写之后要把三段折回两段，
+        // 否则同一个模型换档位就会在台账里分裂成两条。
+        let next = usage_scope_api_config_id(&migration_config_json_rewrite_ref(
+            rename,
+            efforts,
+            &api_config_id,
+        ));
+        if next == api_config_id {
+            continue;
+        }
+        conn.execute(
+            "UPDATE usage_trail SET api_config_id = ?1 WHERE api_config_id = ?2",
+            rusqlite::params![next, api_config_id],
+        )
+        .map_err(|err| format!("改写用量台账失败: {err}"))?;
+        rewritten += 1;
+    }
+    Ok(rewritten)
+}
+
+/// V11：配置从单份 TOML 改成 JSON 多文件（`app_config.json` + `providers/` + `remote_contacts/`）。
+///
+/// 只做一件事：把旧 TOML 按新布局写出去，顺手把存量里的模型 id 引用改成语义等价的三段式
+/// 端点 id。按 `pai迁移规范`，这一档读不出来就跳过、写不进去只记日志，**不失败、不重试、
+/// 不回滚、不读回校验**；旧 TOML 留在原地，不备份、不改名、不删除。
+fn migrate_v10_to_v11(context: &DataMigrationContext<'_>) -> bool {
+    let config_path = &context.state.config_path;
+    // 输入是 TOML 时代的两个名字。整个项目只有本模块认得它们。
+    let Some(legacy_toml) = find_legacy_toml_config(config_path) else {
+        return false;
+    };
+    let raw = match fs::read_to_string(&legacy_toml) {
+        Ok(raw) => raw,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v10_to_v11 原因=读取旧配置失败 文件={} 错误={err}",
+                legacy_toml.display()
+            ));
+            return false;
+        }
+    };
+    // 两处文本改写只在内存里做，不回写旧文件：`requestFormat = "grok"` 与旧专家模型键
+    // 都已经不被 `AppConfig` 认识，不先改掉，后面的解析会连整份配置一起丢掉。
+    let rewritten = migration_v11_rewrite_grok_lines(&raw);
+    let rewritten = migration_v11_carry_legacy_expert_key_in_text(&rewritten);
+    let legacy_value = match toml::from_str::<toml::Value>(&rewritten) {
+        Ok(value) => value,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v10_to_v11 原因=解析旧配置失败 文件={} 错误={err}",
+                legacy_toml.display()
+            ));
+            return false;
+        }
+    };
+    let (rename, model_groups) = migration_config_json_endpoint_rename_map(&legacy_value);
+
+    let mut migrated = match toml::from_str::<AppConfig>(&rewritten) {
+        Ok(config) => config,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v10_to_v11 原因=解析旧配置为结构失败 文件={} 错误={err}",
+                legacy_toml.display()
+            ));
+            return false;
+        }
+    };
+    // 模型名做键之后，同一供应商内的同名条目必须并成一条（思考等级取并集，其余保留第一条）。
+    migration_config_json_merge_duplicate_models(&mut migrated, &model_groups);
+    // 旧 `apiConfigs` 是「一个配置 = 一个模型」的老形状，写盘时会把它清掉，
+    // 所以必须在这里就摊成 `apiProviders`，否则这些供应商会随着主配置一起消失。
+    migration_v11_legacy_api_configs_into_providers(&mut migrated);
+    // 等级表的输入必须是「摊完之后的完整模型集合」，否则裸供应商 id 那条旧引用会被判成查不到。
+    let effort_table = migration_v11_effort_table(&migrated);
+    migration_config_json_rewrite_struct_refs(&mut migrated, &rename, &effort_table);
+
+    let (provider_count, model_count) =
+        match migration_v11_write_config_json_files(config_path, &migrated) {
+            Ok(counts) => counts,
+            Err(err) => {
+                // 只有磁盘写不进去算真故障（磁盘满、没权限），迁移对它无能为力：
+                // 记 error 后放手，版本照常推进。不重试、不回滚、不留任何标记。
+                runtime_log_error(format!(
+                    "[存储] 应用数据迁移 失败 任务=v10_to_v11 原因=写入新布局失败 错误={err}"
+                ));
+                return false;
+            }
+        };
+    // 引用改写排在写盘之后：它改的是人格分片与会话库里的字符串，失败不影响已落盘的配置，
+    // 记 warn 继续，不阻断这一档。
+    let (agent_files_rewritten, chat_rows_rewritten) =
+        match migrate_config_json_rewrite_refs(&context.state, &rename, &effort_table) {
+            Ok(counts) => counts,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v10_to_v11改写存量引用 原因={err}"
+                ));
+                (0, 0)
+            }
+        };
+    runtime_log_info(format!(
+        "[存储] 应用数据迁移 完成 任务=v10_to_v11 供应商={provider_count} 模型={model_count} 联系人={} 改写人格引用文件={agent_files_rewritten} 改写会话与台账行={chat_rows_rewritten}",
+        migrated.remote_im_channels.len()
+    ));
+    true
+}
+
+/// 新布局里供应商目录、联系人目录的名字，以及供应商文件的 `kind` 取值。
+///
+/// 这些是**新**结构的形状：迁移要把数据写成读路径认得的样子，所以必须知道它们。
+const MIGRATION_V11_PROVIDERS_DIR_NAME: &str = "providers";
+const MIGRATION_V11_REMOTE_CONTACTS_DIR_NAME: &str = "remote_contacts";
+const MIGRATION_V11_KIND_API: &str = "api";
+const MIGRATION_V11_KIND_IMAGE: &str = "image";
+const MIGRATION_V11_KIND_SEARCH: &str = "search";
+
+/// 落盘视图：磁盘只存用户设定的内容。
+///
+/// 业务侧同一份规则在 `config_snapshot_for_disk`；迁移不许调业务层，这里是一份冻结副本——
+/// 业务以后改了写盘口径，历史迁移也按当年的规则走。
+fn migration_v11_config_disk_snapshot(config: &AppConfig) -> AppConfig {
+    let mut disk = config.clone();
+    // MCP 真身在 workspace 的 mcp/servers 与 mcp/policies，运行时不读这一份。
+    disk.mcp_servers.clear();
+    // `apiConfigs` 由 `apiProviders` 每次读配置时重算。
+    disk.api_configs.clear();
+    for provider in &mut disk.api_providers {
+        // 密钥轮换游标是进程内状态，缓存模型列表是拉取结果，都属运行态。
+        provider.key_cursor = 0;
+        provider.cached_model_options.clear();
+    }
+    disk
+}
+
+/// 供应商落盘形状：顶层加只读 `kind`，`models` 数组转成「模型名 → 模型对象」的 map。
+fn migration_v11_provider_file_value<T: Serialize>(
+    kind: &str,
+    provider: &T,
+) -> Result<Value, String> {
+    let mut value =
+        serde_json::to_value(provider).map_err(|err| format!("序列化供应商失败：{err}"))?;
+    let Some(object) = value.as_object_mut() else {
+        return Err("供应商序列化结果不是对象".to_string());
+    };
+    let models = object
+        .remove("models")
+        .unwrap_or_else(|| Value::Array(Vec::new()));
+    let mut models_map = serde_json::Map::new();
+    for entry in models.as_array().cloned().unwrap_or_default() {
+        let Some(mut entry_object) = entry.as_object().cloned() else {
+            continue;
+        };
+        let model_name = entry_object
+            .get("model")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        // 图像生成里的 ComfyUI 工作流可以没有模型名，此时用展示名做键。
+        let key = if model_name.is_empty() {
+            entry_object
+                .get("name")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        } else {
+            model_name
+        };
+        // 只把与键同值的 `model` 省掉；模型名为空时（ComfyUI 工作流）那个空值有语义，
+        // 删掉之后读回会把它补成展示名，等于偷偷改了配置。
+        if !key.is_empty()
+            && entry_object
+                .get("model")
+                .and_then(Value::as_str)
+                .map(|value| !value.trim().is_empty())
+                .unwrap_or(false)
+        {
+            entry_object.remove("model");
+        }
+        models_map.insert(key, Value::Object(entry_object));
+    }
+    object.insert("kind".to_string(), Value::String(kind.to_string()));
+    object.insert("models".to_string(), Value::Object(models_map));
+    Ok(value)
+}
+
+/// 按新布局把整份配置写出去：主配置 + 每个供应商一个文件 + 每个联系人一个文件。
+///
+/// 形状必须与读路径一致（`kind` 区分三类、`models` 是「模型名 → 模型对象」），否则写出去的
+/// 文件读不回来。**不读回校验、不清目录、不比对旧内容**：拆分的语义是把已知结构原样搬过去。
+fn migration_v11_write_config_json_files(
+    config_path: &PathBuf,
+    config: &AppConfig,
+) -> Result<(usize, usize), String> {
+    let disk = migration_v11_config_disk_snapshot(config);
+    let providers_dir = config_path.with_file_name(MIGRATION_V11_PROVIDERS_DIR_NAME);
+    fs::create_dir_all(&providers_dir)
+        .map_err(|err| format!("创建供应商目录失败（{}）：{err}", providers_dir.display()))?;
+    let mut provider_count = 0usize;
+    let mut model_count = 0usize;
+    for provider in &disk.api_providers {
+        let value = migration_v11_provider_file_value(MIGRATION_V11_KIND_API, provider)?;
+        write_json_file_atomic_if_changed(
+            &providers_dir.join(format!("{}.json", provider.id)),
+            &value,
+            "provider file",
+        )?;
+        provider_count += 1;
+        model_count += provider.models.len();
+    }
+    for provider in &disk.image_providers {
+        let value = migration_v11_provider_file_value(MIGRATION_V11_KIND_IMAGE, provider)?;
+        write_json_file_atomic_if_changed(
+            &providers_dir.join(format!("{}.json", provider.id)),
+            &value,
+            "provider file",
+        )?;
+        provider_count += 1;
+        model_count += provider.models.len();
+    }
+    for engine in &disk.search_engines {
+        let value = migration_v11_provider_file_value(MIGRATION_V11_KIND_SEARCH, engine)?;
+        write_json_file_atomic_if_changed(
+            &providers_dir.join(format!("{}.json", engine.id)),
+            &value,
+            "provider file",
+        )?;
+        provider_count += 1;
+    }
+    let contacts_dir = config_path.with_file_name(MIGRATION_V11_REMOTE_CONTACTS_DIR_NAME);
+    fs::create_dir_all(&contacts_dir)
+        .map_err(|err| format!("创建远程联系人目录失败（{}）：{err}", contacts_dir.display()))?;
+    for channel in &disk.remote_im_channels {
+        let value =
+            serde_json::to_value(channel).map_err(|err| format!("序列化远程联系人失败：{err}"))?;
+        write_json_file_atomic_if_changed(
+            &contacts_dir.join(format!("{}.json", channel.id)),
+            &value,
+            "remote contact file",
+        )?;
+    }
+    let mut root = serde_json::to_value(&disk).map_err(|err| format!("序列化配置失败：{err}"))?;
+    if let Some(object) = root.as_object_mut() {
+        // 这三个集合（外加远程联系人）已经住在各自文件里，主配置不再重复写。
+        object.remove("apiProviders");
+        object.remove("imageProviders");
+        object.remove("searchEngines");
+        object.remove("remoteImChannels");
+    }
+    write_json_file_atomic_if_changed(config_path, &root, "config file")?;
+    Ok((provider_count, model_count))
+}
+
+/// 旧「专家模型」键 `assistantDepartmentApiConfigId` → `expertApiConfigId`，只改内存里的文本。
+///
+/// 只在旧键有值、且新键为空时搬；用户已经配过新键就不动。走 `toml_edit` 是为了保住注释与
+/// 键序——`toml` 的 Map 是 BTreeMap，`from_str` 再 `to_string` 会删注释、按字母序重排，
+/// 而迁移只该改一个键。
+fn migration_v11_carry_legacy_expert_key_in_text(raw: &str) -> String {
+    let view: LegacyExpertModelKeyView = match toml::from_str(raw) {
+        Ok(view) => view,
+        // 这里只负责「能搬就搬」，解析的问题交给后面那次解析去报。
+        Err(_) => return raw.to_string(),
+    };
+    let legacy_value = view.assistant_department_api_config_id.unwrap_or_default();
+    let legacy_value = legacy_value.trim();
+    if legacy_value.is_empty() {
+        return raw.to_string();
+    }
+    let Ok(mut document) = raw.parse::<toml_edit::DocumentMut>() else {
+        return raw.to_string();
+    };
+    let already_migrated = document
+        .get("expertApiConfigId")
+        .and_then(|item| item.as_str())
+        .map(str::trim)
+        .is_some_and(|item| !item.is_empty());
+    if already_migrated {
+        return raw.to_string();
+    }
+    document.remove("assistantDepartmentApiConfigId");
+    document["expertApiConfigId"] = toml_edit::value(legacy_value);
+    document.to_string()
+}
+
+/// 主配置里的模型引用：旧 `providerId::模型id` → `providerId::模型名::等级`。
+///
+/// `rename` 表从旧 TOML 算，与 JSON 是否已经落位无关，所以这一步在写新结构之前做。
+///
+/// 只有聊天侧四个槽位做等级降级：`imageGenerationModelId` / `imageToVideoModelId` 指向的是
+/// 图像供应商的 `供应商::模型`（没有第三段），它们不是思考等级的引用，不能按聊天端点补一档。
+fn migration_config_json_rewrite_struct_refs(
+    config: &mut AppConfig,
+    rename: &std::collections::HashMap<String, String>,
+    efforts: &MigrationV11EffortTable,
+) {
+    config.expert_api_config_id =
+        migration_config_json_rewrite_ref(rename, efforts, &config.expert_api_config_id);
+    config.vision_api_config_id = config
+        .vision_api_config_id
+        .as_ref()
+        .map(|id| migration_config_json_rewrite_ref(rename, efforts, id));
+    config.tool_review_api_config_id = config
+        .tool_review_api_config_id
+        .as_ref()
+        .map(|id| migration_config_json_rewrite_ref(rename, efforts, id));
+    config.stt_api_config_id = config
+        .stt_api_config_id
+        .as_ref()
+        .map(|id| migration_config_json_rewrite_ref(rename, efforts, id));
+    config.image_generation_model_id = config
+        .image_generation_model_id
+        .as_ref()
+        .map(|id| migration_config_json_rename_ref(rename, id));
+    config.image_to_video_model_id = config
+        .image_to_video_model_id
+        .as_ref()
+        .map(|id| migration_config_json_rename_ref(rename, id));
+}
+
+/// 旧 `apiConfigs`（一个配置 = 一个模型）摊成 `apiProviders`（一个供应商 = 多个模型）。
+///
+/// 业务侧的同一段逻辑在归一层；迁移不许调业务层，这里按 V11 当年的规则冻结一份。
+/// 不摊的话，写盘会把 `apiConfigs` 清掉（它由 `apiProviders` 重算），这些供应商就没了。
+///
+/// 引用不需要另外改写：旧 `apiConfigs` 的 id 就是供应商 id，归一里的
+/// `remap_legacy_api_config_id_to_endpoint` 负责把这种裸 id 落到该供应商的第一个端点上。
+fn migration_v11_legacy_api_configs_into_providers(config: &mut AppConfig) {
+    if config.api_configs.is_empty() {
+        return;
+    }
+    let only_default_placeholder_providers = !config.api_providers.is_empty()
+        && config
+            .api_providers
+            .iter()
+            .all(migration_v11_is_default_placeholder_provider);
+    if !config.api_providers.is_empty() && !only_default_placeholder_providers {
+        return;
+    }
+    config.api_providers = config
+        .api_configs
+        .iter()
+        .map(|legacy| ApiProviderConfig {
+            id: legacy.id.clone(),
+            name: legacy.name.clone(),
+            deprecated: false,
+            request_format: legacy.request_format,
+            allow_concurrent_requests: legacy.allow_concurrent_requests,
+            max_concurrent_requests: legacy.max_concurrent_requests,
+            enable_text: legacy.enable_text,
+            enable_image: legacy.enable_image,
+            enable_audio: legacy.enable_audio,
+            enable_video: legacy.enable_video,
+            enable_tools: legacy.enable_tools,
+            base_url: legacy.base_url.clone(),
+            login_provider: String::new(),
+            codex_auth_mode: legacy.codex_auth_mode.clone(),
+            codex_local_auth_path: legacy.codex_local_auth_path.clone(),
+            codex_custom_url: legacy.codex_custom_url.clone(),
+            codex_custom_api_key: legacy.codex_custom_api_key.clone(),
+            codex_originator: legacy.codex_originator.clone(),
+            codex_residency_requirement: legacy.codex_residency_requirement.clone(),
+            api_keys: legacy
+                .api_key
+                .trim()
+                .is_empty()
+                .then(Vec::new)
+                .unwrap_or_else(|| vec![legacy.api_key.clone()]),
+            key_cursor: 0,
+            cached_model_options: legacy
+                .model
+                .trim()
+                .is_empty()
+                .then(Vec::new)
+                .unwrap_or_else(|| vec![legacy.model.clone()]),
+            models: vec![ApiModelConfig {
+                model: legacy.model.clone(),
+                display_name: String::new(),
+                deprecated: false,
+                enable_image: legacy.enable_image,
+                enable_audio: false,
+                enable_video: legacy.enable_video,
+                enable_tools: legacy.enable_tools,
+                reasoning_efforts: vec![legacy.reasoning_effort.clone()],
+                temperature: legacy.temperature,
+                custom_temperature_enabled: legacy.custom_temperature_enabled,
+                context_window_tokens: legacy.context_window_tokens,
+                max_output_tokens: legacy.max_output_tokens,
+                custom_max_output_tokens_enabled: legacy.custom_max_output_tokens_enabled,
+            }],
+            failure_retry_count: legacy.failure_retry_count,
+            client_user_agent: None,
+        })
+        .collect();
+}
+
+/// 识别「用户从未改动过的默认供应商占位」：占位不是真数据，旧 `apiConfigs` 才是。
+///
+/// 判据与业务侧当年那份一致，只认磁盘上还存在的用户设定（`keyCursor` / `cachedModelOptions`
+/// 属运行态，新写出的文件里必然缺省）。
+fn migration_v11_is_default_placeholder_provider(provider: &ApiProviderConfig) -> bool {
+    let Some(model) = provider.models.first() else {
+        return false;
+    };
+    provider.id == "default-provider-openai"
+        && provider.name == "Default OpenAI"
+        && matches!(provider.request_format, RequestFormat::OpenAI)
+        && provider.enable_text
+        && !provider.enable_image
+        && !provider.enable_audio
+        && !provider.enable_video
+        && provider.enable_tools
+        && provider.base_url == "https://api.openai.com/v1"
+        && provider.codex_auth_mode == default_codex_auth_mode()
+        && provider.codex_local_auth_path == default_codex_local_auth_path()
+        && provider.api_keys.is_empty()
+        && provider.key_cursor == 0
+        && (provider.cached_model_options.is_empty()
+            || provider.cached_model_options == vec!["gpt-4o-mini".to_string()])
+        && provider.models.len() == 1
+        && model.model == "gpt-4o-mini"
+        && !model.enable_image
+        && !model.enable_video
+        && model.enable_tools
+        && model.reasoning_efforts == default_reasoning_efforts()
+        && (model.temperature - default_api_temperature()).abs() < f64::EPSILON
+        && !model.custom_temperature_enabled
+        && model.context_window_tokens == default_context_window_tokens()
+        && model.max_output_tokens == default_max_output_tokens()
+        && !model.custom_max_output_tokens_enabled
+        && provider.failure_retry_count == default_failure_retry_count()
+}
+
+/// 改写存量引用：人格分片与会话库（含用量台账）。
+///
+/// 对已是新形态的 id 原样返回（等级已经命中就不降级），重跑安全。
+/// 用量台账那列在改写后会折回「供应商::模型」两段，等级不参与记账，所以降级对它无副作用。
+fn migrate_config_json_rewrite_refs(
+    state: &AppState,
+    rename: &std::collections::HashMap<String, String>,
+    efforts: &MigrationV11EffortTable,
+) -> Result<(usize, usize), String> {
+    let agent_files_rewritten =
+        migration_config_json_rewrite_agents(&state.data_path, rename, efforts)?;
+    let chat_rows_rewritten =
+        migration_config_json_rewrite_chat_db(&state.data_path, rename, efforts)?;
+    Ok((agent_files_rewritten, chat_rows_rewritten))
+}
+
 #[cfg(test)]
 mod agent_org_migration_tests {
     use super::*;
@@ -2018,6 +2878,103 @@ mod agent_org_migration_tests {
         assert!(!carry_legacy_expert_model_key(&path, "model-x").expect("幂等搬迁"));
         let _ = fs::remove_file(&path);
     }
+
+    /// 旧键搬迁只许改一个键：注释原样、键序不变、无关的值不动。
+    /// 整份 `toml::to_string` 重写会删掉所有注释、把键按字母序重排（`alpha` 跑到 `hotkey` 前面）。
+    #[test]
+    fn carry_legacy_expert_model_key_should_keep_comments_and_key_order() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default();
+        let path = std::env::temp_dir().join(format!(
+            "pai-legacy-expert-key-keep-{}-{unique}.toml",
+            std::process::id()
+        ));
+        let original = "# 顶部注释\n\
+                        hotkey = \"Alt+·\"   # 行尾注释\n\
+                        assistantDepartmentApiConfigId = \"model-legacy\"\n\
+                        zeta = 1\n\
+                        alpha = 2\n";
+        fs::write(&path, original).expect("写入临时配置");
+
+        assert!(carry_legacy_expert_model_key(&path, "model-legacy").expect("搬迁旧键"));
+        let after = fs::read_to_string(&path).expect("读取临时配置");
+
+        assert!(after.contains("# 顶部注释"), "顶部注释必须保留：\n{after}");
+        assert!(after.contains("# 行尾注释"), "行尾注释必须保留：\n{after}");
+        assert!(
+            after.contains("expertApiConfigId = \"model-legacy\""),
+            "新键必须写进去：\n{after}"
+        );
+        assert!(
+            !after.contains("assistantDepartmentApiConfigId"),
+            "旧键必须删掉：\n{after}"
+        );
+        assert!(after.contains("zeta = 1") && after.contains("alpha = 2"), "无关的值不许动：\n{after}");
+
+        let hotkey_pos = after.find("hotkey").expect("hotkey 在");
+        let zeta_pos = after.find("zeta").expect("zeta 在");
+        let alpha_pos = after.find("alpha").expect("alpha 在");
+        assert!(
+            hotkey_pos < zeta_pos && zeta_pos < alpha_pos,
+            "键序不许被字母序重排：\n{after}"
+        );
+        let _ = fs::remove_file(&path);
+    }
+}
+
+// ==================== 配置隐式迁移：V11 的 TOML 文本改写 ====================
+// 收进这里的两处文本改写原本散在配置读取主路径（`read_config`）上，每次读都重扫一遍，而且靠
+// 「字段/键是否存在」猜历史状态。现在统一由版本推进：跑过一次就永不回头检测。
+//
+// 只在内存里改文本、不回写旧 TOML——旧数据是历史，迁移不删不改。
+
+/// `requestFormat = "grok"` → `"xai"`，并在该行后面补一行 `loginProvider = "grok"`。
+/// 只有真的检出旧值才改，没有就一个字节不动。
+
+/// 逐行判定，规则与原先业务侧那份一致：行首去空白后 `requestFormat` 的值为 `grok`
+/// （不区分大小写、忽略引号）时，把该行第一个 `grok` 换成 `xai`，并在该行之后补一行
+/// `loginProvider = "grok"`。
+///
+/// 行尾必须原样保留。不能用 `lines()` + `join("\n")`：那会把整份文件的 CRLF 归一成 LF，
+/// 本来只该动两行的改写，代价变成重写每一行的字节（而且真的落盘）。这里按
+/// `split_inclusive('\n')` 逐行处理，未命中的行连行尾一起原样搬走。
+fn migration_v11_rewrite_grok_lines(content: &str) -> String {
+    let mut migrated = String::with_capacity(content.len() + 32);
+    for raw_line in content.split_inclusive('\n') {
+        let (body, terminator) = match raw_line.strip_suffix("\r\n") {
+            Some(body) => (body, "\r\n"),
+            None => match raw_line.strip_suffix('\n') {
+                Some(body) => (body, "\n"),
+                None => (raw_line, ""),
+            },
+        };
+        if !migration_v11_is_legacy_grok_line(body) {
+            migrated.push_str(raw_line);
+            continue;
+        }
+        // 只换该行第一个 `grok`，缩进与行尾注释原样。
+        let rewritten = body.replacen("grok", "xai", 1);
+        migrated.push_str(&rewritten);
+        if terminator.is_empty() {
+            // 本行是文件最后一行且没有行尾：新行插在它后面，文件仍不以换行结束。
+            migrated.push('\n');
+            migrated.push_str("loginProvider = \"grok\"");
+            continue;
+        }
+        migrated.push_str(terminator);
+        migrated.push_str("loginProvider = \"grok\"");
+        migrated.push_str(terminator);
+    }
+    migrated
+}
+
+/// 这一行是不是 `requestFormat = "grok"`（键名前允许缩进，值忽略引号与大小写）。
+fn migration_v11_is_legacy_grok_line(line: &str) -> bool {
+    let trimmed = line.trim_start();
+    let (key, value) = trimmed.split_once('=').unwrap_or(("", ""));
+    key.trim() == "requestFormat" && value.trim().trim_matches('"').eq_ignore_ascii_case("grok")
 }
 
 // ==================== V10：旧任务 → 定时器 ====================

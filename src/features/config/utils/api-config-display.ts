@@ -59,8 +59,9 @@ function formatProviderModelDisplayName(
     : base;
 }
 
+/** 思考等级是不透明字符串：只 trim，不改写大小写。 */
 export function normalizeReasoningEffortValue(value: unknown): string {
-  return String(value || "").trim().toLowerCase();
+  return String(value || "").trim();
 }
 
 export function isLegalReasoningEffort(value: unknown): value is LegalReasoningEffort {
@@ -121,8 +122,54 @@ export function reasoningEffortDisplayLabel(
   return "";
 }
 
+/**
+ * 文本对话能用的请求格式。选择器按嵌套配置筛选时必须用同一份清单，
+ * 与 use-chat-config-derived-state 里的口径完全一致（含 deepseek/kimi 这个别名）。
+ */
+const TEXT_REQUEST_FORMATS = new Set<string>([
+  "auto",
+  "openai",
+  "deepseek",
+  "openai_responses",
+  "codex",
+  "gemini",
+  "anthropic",
+  "fireworks",
+  "together",
+  "groq",
+  "mimo",
+  "minimax",
+  "moonshot",
+  "nebius",
+  "xai",
+  "zai",
+  "bigmodel",
+  "aliyun",
+  "baidu",
+  "cohere",
+  "ollama",
+  "ollama_cloud",
+  "vertex",
+  "github_copilot",
+  "opencode_go",
+  "bedrock_api",
+]);
+
+export function isTextRequestFormat(format: unknown): boolean {
+  const normalized = String(format || "").trim().toLowerCase();
+  return normalized === "deepseek/kimi" || TEXT_REQUEST_FORMATS.has(normalized);
+}
+
 export function stripReasoningEffortDisplaySuffix(name: string): string {
   return String(name || "").replace(REASONING_SUFFIX_PATTERN, "").trim();
+}
+
+export function reasoningEffortListLabel(values: unknown, t?: TranslateFn): string {
+  const list = Array.isArray(values) ? values : [];
+  return list
+    .map((value) => reasoningEffortDisplayLabel(value, t) || String(value || "").trim())
+    .filter(Boolean)
+    .join(" / ");
 }
 
 export function apiConfigDisplayName(
@@ -136,7 +183,7 @@ export function apiConfigDisplayName(
   const base = provider && model
     ? `${provider}/${model}`
     : (provider || model);
-  const label = reasoningEffortDisplayLabel(reasoningEffort, t);
+  const label = reasoningEffortDisplayLabel(reasoningEffort, t) || String(reasoningEffort || "").trim();
   if (!base) return label;
   return label ? `${base} · ${label}` : base;
 }
@@ -167,7 +214,7 @@ export function formatApiConfigOptionLabel(
     }
   }
   if (!base) base = rawName || model;
-  const label = reasoningEffortDisplayLabel(item.reasoningEffort, t);
+  const label = reasoningEffortDisplayLabel(item.reasoningEffort, t) || String(item.reasoningEffort || "").trim();
   const displayBase = formatProviderModelDisplayName(
     base,
     model,

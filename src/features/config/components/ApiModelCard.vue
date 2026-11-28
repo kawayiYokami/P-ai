@@ -524,7 +524,7 @@ const reasoningText = computed(() => {
   if (!reasoning) return "";
   if (reasoning.supportsReasoning === false) return t("config.api.modelInfoReasoningUnsupported");
   const options = (reasoning.reasoningEffortOptions || [])
-    .filter((value) => String(value || "").trim().toLowerCase() !== "default")
+    .filter((value) => String(value || "").trim() !== "default")
     .map((value) => reasoningEffortDisplayLabel(value, t));
   return options.length > 0 ? options.join("、") : t("config.api.modelInfoReasoningSupported");
 });
@@ -603,7 +603,7 @@ const enabledCapabilities = computed<string[]>(() => {
 const reasoningBadges = computed(() => {
   if (!props.showReasoning) return [];
   return props.reasoningCheckedValues
-    .filter((value) => String(value || "").trim().toLowerCase() !== "default")
+    .filter((value) => String(value || "").trim() !== "default")
     .map((value) => props.reasoningItems.find((item) => item.value === value)?.label || "")
     .filter(Boolean);
 });

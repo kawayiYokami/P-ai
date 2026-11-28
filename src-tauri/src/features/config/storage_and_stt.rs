@@ -5,80 +5,16 @@ fn ensure_parent_dir(path: &PathBuf) -> Result<(), String> {
     fs::create_dir_all(parent).map_err(|err| format!("Create config directory failed: {err}"))
 }
 
-fn config_missing_enable_audio_field(content: &str) -> bool {
-    let Ok(value) = content.parse::<toml::Value>() else {
-        return false;
-    };
-    let has_missing_model_audio = value
-        .get("apiProviders")
-        .and_then(toml::Value::as_array)
-        .map(|providers| {
-            providers.iter().any(|provider| {
-                provider
-                    .get("models")
-                    .and_then(toml::Value::as_array)
-                    .map(|models| {
-                        models
-                            .iter()
-                            .any(|model| model.get("enableAudio").is_none())
-                    })
-                    .unwrap_or(false)
-            })
-        })
-        .unwrap_or(false);
-    let has_missing_legacy_audio = value
-        .get("apiConfigs")
-        .and_then(toml::Value::as_array)
-        .map(|configs| {
-            configs
-                .iter()
-                .any(|config| config.get("enableAudio").is_none())
-        })
-        .unwrap_or(false);
-    has_missing_model_audio || has_missing_legacy_audio
-}
-
 fn read_config(path: &PathBuf) -> Result<AppConfig, String> {
-    let resolved_path = if path.exists() {
-        path.clone()
-    } else {
-        let legacy = path.with_file_name("config.toml");
-        if legacy.exists() {
-            legacy
-        } else {
-            return Ok(AppConfig::default());
-        }
-    };
-
-    let content =
-        fs::read_to_string(&resolved_path).map_err(|err| format!("Read config failed: {err}"))?;
-    let content = migrate_legacy_grok_request_format(&content);
-    let missing_enable_audio = config_missing_enable_audio_field(&content);
-    let mut parsed = toml::from_str::<AppConfig>(&content).map_err(|err| {
+    // 磁盘布局是「主配置 + 每个供应商一个文件 + 每个联系人一个文件」，见 config_files.rs。
+    // 旧 TOML 文件名的搬运由数据迁移负责，读路径不再为历史文件名做任何判断。
+    read_app_config_from_files(path).map_err(|err| {
         runtime_log_error(format!(
-            "[系统] 配置 解析配置失败 ({}): {err}",
-            resolved_path.display()
+            "[系统] 配置 读取配置失败 ({}): {err}",
+            path.display()
         ));
-        format!("Parse config failed ({}): {err}", resolved_path.display())
-    })?;
-    normalize_app_config(&mut parsed);
-    let persist_target = if resolved_path != *path {
-        Some(path)
-    } else if missing_enable_audio {
-        Some(&resolved_path)
-    } else {
-        None
-    };
-    if let Some(target_path) = persist_target {
-        if let Err(err) = write_config(target_path, &parsed) {
-            runtime_log_error(format!(
-                "[系统] 配置 读取后补全 enableAudio 失败 文件={} 错误={}",
-                target_path.display(),
-                err
-            ));
-        }
-    }
-    Ok(parsed)
+        err
+    })
 }
 
 /// 落盘视图：磁盘只存用户设定的内容。
@@ -101,35 +37,38 @@ fn config_snapshot_for_disk(config: &AppConfig) -> AppConfig {
 }
 
 fn write_config(path: &PathBuf, config: &AppConfig) -> Result<(), String> {
-    ensure_parent_dir(path)?;
-    let disk = config_snapshot_for_disk(config);
-    let toml_str =
-        toml::to_string_pretty(&disk).map_err(|err| format!("Serialize config failed: {err}"))?;
-    fs::write(path, toml_str).map_err(|err| format!("Write config failed: {err}"))
+    write_app_config_to_files(path, config)
 }
 
-fn run_startup_self_checks(config: &mut AppConfig) -> bool {
-    let _ = config;
-    false
-}
-
-fn api_endpoint_id(provider_id: &str, model_id: &str) -> String {
+/// 端点 id：`供应商id::模型名::思考等级`。模型没有 id，等级是抽象字符串（可能是 `default`、
+/// `xhigh` 这些五花八门的值），一律当不透明文本拼进去，不枚举、不校验。
+fn api_endpoint_id(provider_id: &str, model_name: &str, reasoning_effort: &str) -> String {
     format!(
-        "{}::{}",
-        provider_id.trim().to_string(),
-        model_id.trim().to_string()
+        "{}::{}::{}",
+        provider_id.trim(),
+        model_name.trim(),
+        reasoning_effort.trim()
     )
 }
 
-fn parse_api_endpoint_id(endpoint_id: &str) -> Option<(String, String)> {
+fn parse_api_endpoint_id(endpoint_id: &str) -> Option<(String, String, String)> {
     let trimmed = endpoint_id.trim();
-    let (provider_id, model_id) = trimmed.split_once("::")?;
-    let provider_id = provider_id.trim().to_string();
-    let model_id = model_id.trim().to_string();
-    if provider_id.is_empty() || model_id.is_empty() {
+    let mut parts = trimmed.splitn(3, "::");
+    let provider_id = parts.next()?.trim().to_string();
+    let model_name = parts.next()?.trim().to_string();
+    let reasoning_effort = parts.next()?.trim().to_string();
+    if provider_id.is_empty() || model_name.is_empty() {
         return None;
     }
-    Some((provider_id, model_id))
+    Some((provider_id, model_name, reasoning_effort))
+}
+
+/// 用量台账只按「供应商::模型名」记账，不区分思考等级。
+fn usage_scope_api_config_id(api_config_id: &str) -> String {
+    match parse_api_endpoint_id(api_config_id) {
+        Some((provider_id, model_name, _)) => format!("{provider_id}::{model_name}"),
+        None => api_config_id.trim().to_string(),
+    }
 }
 
 fn provider_key_cursor_state() -> &'static Mutex<std::collections::HashMap<String, usize>> {
@@ -257,7 +196,6 @@ fn migrate_legacy_api_configs_into_providers(config: &mut AppConfig) {
         .api_configs
         .iter()
         .map(|legacy| {
-            let model_id = format!("{}-model-default", legacy.id.trim());
             ApiProviderConfig {
                 id: legacy.id.clone(),
                 name: legacy.name.clone(),
@@ -292,7 +230,6 @@ fn migrate_legacy_api_configs_into_providers(config: &mut AppConfig) {
                     .then(Vec::new)
                     .unwrap_or_else(|| vec![legacy.model.clone()]),
                 models: vec![ApiModelConfig {
-                    id: model_id,
                     model: legacy.model.clone(),
                     display_name: String::new(),
                     deprecated: false,
@@ -300,7 +237,7 @@ fn migrate_legacy_api_configs_into_providers(config: &mut AppConfig) {
                     enable_audio: false,
                     enable_video: legacy.enable_video,
                     enable_tools: legacy.enable_tools,
-                    reasoning_effort: legacy.reasoning_effort.clone(),
+                    reasoning_efforts: vec![legacy.reasoning_effort.clone()],
                     temperature: legacy.temperature,
                     custom_temperature_enabled: legacy.custom_temperature_enabled,
                     context_window_tokens: legacy.context_window_tokens,
@@ -343,12 +280,11 @@ fn is_default_placeholder_provider(provider: &ApiProviderConfig) -> bool {
         && (provider.cached_model_options.is_empty()
             || provider.cached_model_options == vec!["gpt-4o-mini".to_string()])
         && provider.models.len() == 1
-        && model.id == "default-model"
         && model.model == "gpt-4o-mini"
         && !model.enable_image
         && !model.enable_video
         && model.enable_tools
-        && model.reasoning_effort == default_reasoning_effort()
+        && model.reasoning_efforts == default_reasoning_efforts()
         && (model.temperature - default_api_temperature()).abs() < f64::EPSILON
         && !model.custom_temperature_enabled
         && model.context_window_tokens == default_context_window_tokens()
@@ -359,8 +295,13 @@ fn is_default_placeholder_provider(provider: &ApiProviderConfig) -> bool {
 
 fn provider_first_endpoint_id(provider: &ApiProviderConfig) -> Option<String> {
     provider.models.iter().find_map(|model| {
+        let effort = model
+            .reasoning_efforts
+            .first()
+            .cloned()
+            .unwrap_or_default();
         (!provider.deprecated && !model.deprecated)
-            .then(|| api_endpoint_id(&provider.id, &model.id))
+            .then(|| api_endpoint_id(&provider.id, &model.model, &effort))
     })
 }
 
@@ -372,15 +313,20 @@ fn remap_legacy_api_config_id_to_endpoint(config: &AppConfig, raw_id: &str) -> S
     if is_model_role_api_config_id(trimmed) {
         return trimmed.to_string();
     }
-    if config.api_configs.iter().any(|api| api.id == trimmed) {
-        return trimmed.to_string();
-    }
-    config
-        .api_providers
-        .iter()
-        .find(|provider| provider.id.trim() == trimmed)
-        .and_then(provider_first_endpoint_id)
-        .unwrap_or_else(|| trimmed.to_string())
+    let mapped = if config.api_configs.iter().any(|api| api.id == trimmed) {
+        trimmed.to_string()
+    } else {
+        config
+            .api_providers
+            .iter()
+            .find(|provider| provider.id.trim() == trimmed)
+            .and_then(provider_first_endpoint_id)
+            .unwrap_or_else(|| trimmed.to_string())
+    };
+    // 槽位里存的思考等级可能已经不在该模型的等级列表里。降级到最低档再落，
+    // 别因为档位对不上就把整条引用判无效（调用方随后会按「模型不可用」清空槽位）。
+    // 供应商或模型不存在时原样返回，那种情况才是真的不可用。
+    downgrade_api_config_id_reasoning_effort(config, &mapped)
 }
 
 fn expand_api_configs_from_providers(config: &mut AppConfig) {
@@ -393,35 +339,38 @@ fn expand_api_configs_from_providers(config: &mut AppConfig) {
             if model.deprecated {
                 continue;
             }
-            expanded.push(ApiConfig {
-                short_id: None,
-                id: api_endpoint_id(&provider.id, &model.id),
-                name: format!("{}/{}", provider.name.trim(), model.model.trim()),
-                request_format: provider.request_format,
-                allow_concurrent_requests: provider.allow_concurrent_requests,
-                max_concurrent_requests: provider.max_concurrent_requests,
-                enable_text: provider.enable_text,
-                enable_image: model.enable_image,
-                enable_audio: model.enable_audio,
-                enable_video: model.enable_video,
-                enable_tools: model.enable_tools,
-                base_url: provider.base_url.clone(),
-                api_key: provider.api_keys.first().cloned().unwrap_or_default(),
-                codex_auth_mode: provider.codex_auth_mode.clone(),
-                codex_local_auth_path: provider.codex_local_auth_path.clone(),
-                codex_custom_url: provider.codex_custom_url.clone(),
-                codex_custom_api_key: provider.codex_custom_api_key.clone(),
-                codex_originator: provider.codex_originator.clone(),
-                codex_residency_requirement: provider.codex_residency_requirement.clone(),
-                model: model.model.clone(),
-                reasoning_effort: model.reasoning_effort.clone(),
-                temperature: model.temperature,
-                custom_temperature_enabled: model.custom_temperature_enabled,
-                context_window_tokens: model.context_window_tokens,
-                max_output_tokens: model.max_output_tokens,
-                custom_max_output_tokens_enabled: model.custom_max_output_tokens_enabled,
-                failure_retry_count: provider.failure_retry_count,
-            });
+            // 一个模型几档思考等级就是几个端点：端点 id 第三段是等级，互不撞。
+            for reasoning_effort in &model.reasoning_efforts {
+                expanded.push(ApiConfig {
+                    short_id: None,
+                    id: api_endpoint_id(&provider.id, &model.model, reasoning_effort),
+                    name: format!("{}/{}", provider.name.trim(), model.model.trim()),
+                    request_format: provider.request_format,
+                    allow_concurrent_requests: provider.allow_concurrent_requests,
+                    max_concurrent_requests: provider.max_concurrent_requests,
+                    enable_text: provider.enable_text,
+                    enable_image: model.enable_image,
+                    enable_audio: model.enable_audio,
+                    enable_video: model.enable_video,
+                    enable_tools: model.enable_tools,
+                    base_url: provider.base_url.clone(),
+                    api_key: provider.api_keys.first().cloned().unwrap_or_default(),
+                    codex_auth_mode: provider.codex_auth_mode.clone(),
+                    codex_local_auth_path: provider.codex_local_auth_path.clone(),
+                    codex_custom_url: provider.codex_custom_url.clone(),
+                    codex_custom_api_key: provider.codex_custom_api_key.clone(),
+                    codex_originator: provider.codex_originator.clone(),
+                    codex_residency_requirement: provider.codex_residency_requirement.clone(),
+                    model: model.model.clone(),
+                    reasoning_effort: reasoning_effort.clone(),
+                    temperature: model.temperature,
+                    custom_temperature_enabled: model.custom_temperature_enabled,
+                    context_window_tokens: model.context_window_tokens,
+                    max_output_tokens: model.max_output_tokens,
+                    custom_max_output_tokens_enabled: model.custom_max_output_tokens_enabled,
+                    failure_retry_count: provider.failure_retry_count,
+                });
+            }
         }
     }
     // 只有在完全没有配置供应商时才补一个默认供应商；已有供应商（哪怕没有模型）一律保留，不得覆盖用户配置。
@@ -440,29 +389,14 @@ fn is_codex_spark_model(model_id: &str) -> bool {
 }
 
 fn selected_reasoning_effort_for_runtime(selected: &ApiConfig) -> Option<String> {
-    let normalized = selected.reasoning_effort.trim().to_ascii_lowercase();
-    match normalized.as_str() {
-        "default" | "" => None,
-        "low" | "high" | "xhigh" | "none" | "minimal" | "max" | "medium" => Some(normalized),
-        _ => None,
+    let trimmed = selected.reasoning_effort.trim();
+    // 会话里存的等级即使不在该模型的 `reasoningEfforts` 里也直接透传：供应商的列表只约束
+    // 「能选哪些」，不是运行期白名单。这里只把「没设置」当作不发送。
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("default") {
+        None
+    } else {
+        Some(trimmed.to_string())
     }
-}
-
-fn migrate_legacy_grok_request_format(content: &str) -> String {
-    content
-        .lines()
-        .map(|line| {
-            let trimmed = line.trim_start();
-            let (key, value) = trimmed.split_once('=').unwrap_or(("", ""));
-            if key.trim() == "requestFormat" && value.trim().trim_matches('"').eq_ignore_ascii_case("grok") {
-                let migrated = line.replacen("grok", "xai", 1);
-                format!("{migrated}\nloginProvider = \"grok\"")
-            } else {
-                line.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 fn normalize_api_providers(config: &mut AppConfig) {
@@ -494,7 +428,18 @@ fn normalize_api_providers(config: &mut AppConfig) {
             .filter(|value| !value.is_empty())
             .collect::<Vec<_>>();
         for model in &mut provider.models {
-            model.reasoning_effort = normalize_reasoning_effort(&model.reasoning_effort);
+            let mut normalized_efforts = Vec::<String>::new();
+            for effort in &model.reasoning_efforts {
+                let normalized = normalize_reasoning_effort(effort);
+                if !normalized.is_empty() && !normalized_efforts.contains(&normalized) {
+                    normalized_efforts.push(normalized);
+                }
+            }
+            model.reasoning_efforts = if normalized_efforts.is_empty() {
+                default_reasoning_efforts()
+            } else {
+                normalized_efforts
+            };
             model.temperature = model.temperature.clamp(0.0, 2.0);
             model.context_window_tokens = model.context_window_tokens.clamp(16_000, 2_000_000);
             if provider.request_format.is_anthropic()
@@ -963,6 +908,8 @@ fn normalize_app_config(config: &mut AppConfig) {
     }
     expand_api_configs_from_providers(config);
 
+    // 专家槽在上面的 remap 里已经降级过思考等级，所以这里判的是「降级之后是否仍有效」：
+    // 只有供应商或模型整个不存在时才会 !chat_valid 并被清空，等级对不上不会。
     let chat_valid = config.api_configs.iter().any(|a| {
         a.id == config.expert_api_config_id
             && a.enable_text
@@ -987,6 +934,15 @@ fn normalize_app_config(config: &mut AppConfig) {
         _ => 10,
     };
 
+    // 视觉槽只认「能看图」的模型：判据是 `enable_image`。
+    // 收窄前这里放行 `enable_audio || enable_video`，于是老配置里把视觉槽指到纯音频/视频模型
+    // 也算有效，而前端「视觉 API」选择器（`capability="image"`）只列 `enableImage` 的模型——
+    // 用户点进去会看到一个列表里不存在的选择，前后端的有效口径互相矛盾。
+    // 行为变化：这类存量选择会被下一次归一清空，视觉槽回到未配置。
+    // 那是正确结果：清空比留着一个看不见图的模型更好。
+    //
+    // 清空必须留日志：否则用户要等到图片转文失败才发现槽位是空的。带上被清掉的 id 与原因。
+    let vision_before = config.vision_api_config_id.clone();
     config.vision_api_config_id = config
         .vision_api_config_id
         .as_deref()
@@ -994,9 +950,24 @@ fn normalize_app_config(config: &mut AppConfig) {
             config
                 .api_configs
                 .iter()
-                .any(|a| a.id == *id && (a.enable_image || a.enable_audio || a.enable_video))
+                .any(|a| a.id == *id && a.enable_image)
         })
         .map(ToOwned::to_owned);
+    if let Some(dropped_id) = vision_before {
+        let dropped_id = dropped_id.trim().to_string();
+        if !dropped_id.is_empty()
+            && config.vision_api_config_id.as_deref() != Some(dropped_id.as_str())
+        {
+            let reason = if config.api_configs.iter().any(|a| a.id == dropped_id) {
+                "该模型不具备图片输入能力"
+            } else {
+                "该模型不存在（可能已被删除）"
+            };
+            runtime_log_warn(format!(
+                "[存储] 配置 视觉槽已清空 模型={dropped_id} 原因={reason}"
+            ));
+        }
+    }
 
     if config.stt_api_config_id.is_none() {
         config.stt_auto_send = false;
@@ -1376,7 +1347,7 @@ fn resolve_api_config_with_data_path(
     })?;
 
     let selected_provider_id = parse_api_endpoint_id(&selected.id)
-        .and_then(|(provider_id, _model_id)| {
+        .and_then(|(provider_id, _model_id, _effort)| {
             app_config
                 .api_providers
                 .iter()

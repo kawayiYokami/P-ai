@@ -35,17 +35,26 @@ pub(crate) fn repair_conversation_preferred_model_for_snapshot_meta(
     preferred_api_config_id: Option<&str>,
 ) -> Result<Option<String>, String> {
     // 空值（用户没选过）→ 走兜底链修一个可用值并写回，这不是偷。
-    // 有值 → 原样返回，不校验、不替换、不写回；失效了由发送时报错让用户自己重选。
-    // 上一版在这里对有值也做替换并写回，等于把降级从发送时挪到打开会话时。
-    let has_value = preferred_api_config_id
+    // 有值 → 只处理一件事：思考等级已经不在该模型的等级列表里，就降到最低档并把新值写回。
+    // 模型/供应商不存在时原样返回、不替换、不写回，发送时由失败提示让用户自己重选。
+    let stored = preferred_api_config_id
         .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some();
-    if has_value {
-        return Ok(preferred_api_config_id
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string));
+        .filter(|value| !value.is_empty());
+    if let Some(stored) = stored {
+        let config = state_read_config_cached(state)?;
+        let downgraded = downgrade_api_config_id_reasoning_effort(&config, stored);
+        // 写回必须幂等：降完的等级一定在列表里，第二次加载在这里就相等返回，不再写库。
+        if downgraded == stored {
+            return Ok(Some(stored.to_string()));
+        }
+        persist_conversation_model_when_changed(
+            state,
+            conversation_id,
+            Some(stored),
+            Some(downgraded.clone()),
+            "加载快照降级思考等级",
+        )?;
+        return Ok(Some(downgraded));
     }
     let runtime_snapshot = load_runtime_organization_snapshot(state)?;
     // 修复走统一兜底链：会话自身 → 父链 → 主会话 → 专家模型 → 第一个可用聊天文本模型。

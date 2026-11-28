@@ -249,7 +249,7 @@
           :persona-saving="personaSaving"
           :persona-dirty="personaDirty"
           :config-saving="savingConfig"
-          :text-capable-api-configs="textCapableApiConfigs"
+          :api-providers="props.config?.apiProviders ?? []"
           :expert-api-config-id="props.config?.expertApiConfigId ?? ''"
           :tool-review-api-config-id="props.config?.toolReviewApiConfigId ?? ''"
           :set-status-action="setStatusAction"
@@ -309,8 +309,6 @@
           <ChatSettingsTab
             v-else-if="props.configTab === 'chatSettings'"
             :config="config"
-            :text-capable-api-configs="textCapableApiConfigs"
-            :image-capable-api-configs="imageCapableApiConfigs"
             :stt-capable-api-configs="sttCapableApiConfigs"
             :response-style-options="responseStyleOptions"
             :response-style-id="responseStyleId"
@@ -649,8 +647,6 @@ const props = defineProps<{
   toolPersona: PersonaProfile | null;
   selectedPersonaAvatarUrl: string;
   userPersonaAvatarUrl: string;
-  textCapableApiConfigs: ApiConfigItem[];
-  imageCapableApiConfigs: ApiConfigItem[];
   sttCapableApiConfigs: ApiConfigItem[];
   avatarSaving: boolean;
   avatarError: string;

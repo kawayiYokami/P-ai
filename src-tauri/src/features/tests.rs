@@ -88,6 +88,7 @@
 
     include!("config/tests.rs");
     include!("chat/tests.rs");
+    include!("chat/model_resolution_tests.rs");
     include!("timer/tests.rs");
     include!("question/tests.rs");
     include!("remote_im/tests.rs");

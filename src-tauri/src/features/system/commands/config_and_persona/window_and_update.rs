@@ -332,9 +332,9 @@ fn load_config_inner(state: &AppState) -> Result<AppConfig, String> {
     require_message_store_migration_completed_for_runtime(state, "加载应用配置")?;
     let mut result = state_read_config_cached(&state)?;
     normalize_app_config(&mut result);
-    // 数据迁移会读取 app_config.toml 里的旧结构（旧键、旧 departments）并直接改写磁盘，
-    // 而任何一次配置落盘都会丢掉这些旧结构。因此迁移必须先于下面的补齐写盘执行；
-    // 这一步的补齐只改内存，仅作为迁移的上下文，落盘放到迁移之后。
+    // 数据迁移会读取旧单文件配置里的旧结构（旧键、旧 departments），而任何一次配置落盘都会
+    // 丢掉这些旧结构。因此迁移必须先于下面的补齐写盘执行；这一步的补齐只改内存，仅作为迁移的
+    // 上下文，落盘放到迁移之后。
     let _ = ensure_default_shell_workspace_in_config(&mut result, &state);
     let _ = run_app_data_migrations_with_state(&state, &result);
     // 迁移可能已改写磁盘配置，按 mtime 重新读取，避免把迁移前的旧快照回写覆盖。
@@ -343,6 +343,7 @@ fn load_config_inner(state: &AppState) -> Result<AppConfig, String> {
     let workspace_changed = ensure_default_shell_workspace_in_config(&mut result, &state);
     let remote_im_private_state_migrated =
         remote_im_migrate_channel_private_states(&state, &mut result)?;
+    // 补齐写盘：全新安装时归一会给空的 `web_access_password` 生成密码，不落盘用户每次重启都变。
     if workspace_changed || remote_im_private_state_migrated {
         state_write_config_cached(&state, &result)?;
     }

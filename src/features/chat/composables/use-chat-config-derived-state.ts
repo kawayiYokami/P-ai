@@ -1,5 +1,6 @@
 import { computed, type Ref } from "vue";
-import type { ApiRequestFormat, AppConfig } from "../../../types/app";
+import type { AppConfig } from "../../../types/app";
+import { isTextRequestFormat } from "../../config/utils/api-config-display";
 import { MODEL_ROLE_EXPERT_API_CONFIG_ID, resolveModelRoleApiConfigId } from "../../config/utils/model-role-options";
 
 export function useChatConfigDerivedState(config: AppConfig, conversationApiConfigId?: Ref<string>) {
@@ -11,40 +12,6 @@ export function useChatConfigDerivedState(config: AppConfig, conversationApiConf
       config,
     ),
   );
-  const TEXT_REQUEST_FORMATS = new Set<ApiRequestFormat>([
-    "auto",
-    "openai",
-    "deepseek",
-    "openai_responses",
-    "codex",
-    "gemini",
-    "anthropic",
-    "fireworks",
-    "together",
-    "groq",
-    "mimo",
-    "minimax",
-    "moonshot",
-    "nebius",
-    "xai",
-    "zai",
-    "bigmodel",
-    "aliyun",
-    "baidu",
-    "cohere",
-    "ollama",
-    "ollama_cloud",
-    "vertex",
-    "github_copilot",
-    "opencode_go",
-    "bedrock_api",
-  ]);
-
-  function isTextRequestFormat(format: string): boolean {
-    const normalized = String(format || "").trim().toLowerCase();
-    return normalized === "deepseek/kimi" || TEXT_REQUEST_FORMATS.has(normalized as ApiRequestFormat);
-  }
-
   const selectedApiConfig = computed(() => config.apiConfigs.find((a) => a.id === effectiveApiConfigId.value) ?? null);
   const selectedApiProvider = computed(() => {
     const [providerId] = effectiveApiConfigId.value.split("::");
@@ -52,11 +19,6 @@ export function useChatConfigDerivedState(config: AppConfig, conversationApiConf
   });
   const textCapableApiConfigs = computed(() =>
     config.apiConfigs.filter((a) => a.enableText && isTextRequestFormat(a.requestFormat)),
-  );
-  const imageCapableApiConfigs = computed(() =>
-    config.apiConfigs.filter((a) =>
-      a.enableImage || a.enableAudio || a.enableVideo,
-    ),
   );
   const sttCapableApiConfigs = computed(() =>
     config.apiConfigs.filter((a) => a.requestFormat === "openai_stt" || a.requestFormat === "mimo_asr"),
@@ -168,12 +130,10 @@ export function useChatConfigDerivedState(config: AppConfig, conversationApiConf
   });
 
   return {
-    TEXT_REQUEST_FORMATS,
     isTextRequestFormat,
     selectedApiConfig,
     selectedApiProvider,
     textCapableApiConfigs,
-    imageCapableApiConfigs,
     sttCapableApiConfigs,
     agentPrimaryApiConfigId,
     agentOrderedApiConfigIds,

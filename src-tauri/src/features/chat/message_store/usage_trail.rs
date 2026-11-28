@@ -308,7 +308,7 @@ fn chat_metadata_store_run_usage_trail_migration_inner(
             continue;
         }
         let api_config_id =
-            usage_trail_resolve_api_config_id(&agent_id, &meta, config, agents);
+            usage_scope_api_config_id(&usage_trail_resolve_api_config_id(&agent_id, &meta, config, agents));
         let provider_key = usage_trail_provider_key_from_api_config_id(&api_config_id, config);
         let provider_label = usage_trail_provider_label_from_provider_key(&provider_key, config);
         let model_name = usage_trail_resolve_model_name(&api_config_id, config);
@@ -460,7 +460,7 @@ fn usage_trail_provider_key_from_api_config_id(api_config_id: &str, config: &App
         return "unknown_provider".to_string();
     }
     parse_api_endpoint_id(normalized_api_config_id)
-        .map(|(provider_id, _)| provider_id)
+        .map(|(provider_id, _, _)| provider_id)
         .or_else(|| {
             config
                 .api_configs
@@ -499,7 +499,7 @@ fn usage_trail_resolve_model_name(api_config_id: &str, config: &AppConfig) -> St
     {
         return model_name;
     }
-    let (provider_id, model_id) = match parse_api_endpoint_id(normalized_api_config_id) {
+    let (provider_id, model_id, _) = match parse_api_endpoint_id(normalized_api_config_id) {
         Some(value) => value,
         None => return String::new(),
     };
@@ -511,7 +511,7 @@ fn usage_trail_resolve_model_name(api_config_id: &str, config: &AppConfig) -> St
             provider
                 .models
                 .iter()
-                .find(|model| model.id.trim() == model_id.trim())
+                .find(|model| model.model.trim() == model_id.trim())
         })
         .map(|model| model.model.trim())
         .filter(|value| !value.is_empty())

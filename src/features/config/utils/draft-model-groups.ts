@@ -1,125 +1,84 @@
 import type { ApiModelConfigItem, ApiProviderConfigItem } from "../../../types/app";
 
-// 草稿模型组：读取时聚合一次，编辑期固定结构；保存时拆分写回 config
+// 草稿模型组：一个模型名就是一条配置，编辑期固定结构；保存时拆回 config.models。
+// 模型没有 id，思考等级是配置自己的列表字段，所以这里不再按等级拆卡。
 export type DraftModelGroup = {
-  key: string;
-  primary: ApiModelConfigItem;            // 编辑载体（config 卡的克隆，编辑不碰 config）
-  reasoningEfforts: string[];             // 勾选等级集合（含 default）
-  variantIdByEffort: Map<string, string>; // 等级 → 持久化卡 id，保存拆分时复用/新增
+  /** 会话内渲染令牌：模型名会随输入变化，不能拿它做 v-for key 与展开状态。 */
+  uid: string;
+  /** 编辑载体（config 卡的克隆，编辑不碰 config）。 */
+  primary: ApiModelConfigItem;
 };
+
+let draftGroupUidSeed = 0;
+
+export function createDraftGroupUid(): string {
+  draftGroupUidSeed += 1;
+  return `draft-model-${draftGroupUidSeed}`;
+}
 
 export function isModelDeprecated(model: ApiModelConfigItem | null | undefined): boolean {
   return !!model?.deprecated;
 }
 
-export function normalizedModelReasoningEffortFor(model: ApiModelConfigItem): string {
-  return String(model.reasoningEffort || "").trim().toLowerCase() || "default";
+/** 模型名即身份；空名不能做端点。 */
+export function modelNameOf(model: ApiModelConfigItem | null | undefined): string {
+  return String(model?.model || "").trim();
+}
+
+/** 排序并去重思考等级；空列表按「默认」处理。等级是不透明字符串，只 trim、不改写大小写。 */
+export function normalizedReasoningEfforts(model: ApiModelConfigItem | null | undefined): string[] {
+  const raw = Array.isArray(model?.reasoningEfforts) ? model?.reasoningEfforts : [];
+  const unique: string[] = [];
+  for (const item of raw) {
+    const value = String(item || "").trim();
+    if (!value || unique.includes(value)) continue;
+    unique.push(value);
+  }
+  return unique.length > 0 ? unique : ["default"];
 }
 
 export const AUTO_CONTEXT_WINDOW_TOKENS = 256_000;
 
-export function modelGroupKey(model: ApiModelConfigItem): string {
-  return JSON.stringify({
-    model: String(model.model || "").trim(),
-    enableImage: !!model.enableImage,
-    enableAudio: !!model.enableAudio,
-    enableVideo: !!model.enableVideo,
-    enableTools: model.enableTools !== false,
-    temperature: Number(model.temperature ?? 1),
-    customTemperatureEnabled: !!model.customTemperatureEnabled,
-    contextWindowTokens: Math.round(Number(model.contextWindowTokens ?? AUTO_CONTEXT_WINDOW_TOKENS)),
-    customMaxOutputTokensEnabled: !!model.customMaxOutputTokensEnabled,
-    maxOutputTokens: Number(model.maxOutputTokens ?? 4096),
-  });
-}
-
-// 读取时聚合一次：config.models → 草稿组；同 key 的卡并入一组，不同 reasoningEffort 各自记录
+// 读取时聚合一次：config.models → 草稿组，一条模型一条组
 export function buildDraftGroups(provider: ApiProviderConfigItem | null | undefined): DraftModelGroup[] {
   if (!provider) return [];
-  const groups = new Map<string, DraftModelGroup>();
-  for (const model of provider.models || []) {
-    if (isModelDeprecated(model)) continue;
-    const key = modelGroupKey(model);
-    const effort = normalizedModelReasoningEffortFor(model);
-    const existing = groups.get(key);
-    if (existing) {
-      if (!existing.reasoningEfforts.includes(effort)) existing.reasoningEfforts.push(effort);
-      if (!existing.variantIdByEffort.has(effort)) existing.variantIdByEffort.set(effort, model.id);
-      continue;
+  return (provider.models || [])
+    .filter((model) => !isModelDeprecated(model))
+    .map((model) => ({
+      uid: createDraftGroupUid(),
+      primary: { ...model, reasoningEfforts: normalizedReasoningEfforts(model) },
+    }));
+}
+
+// 草稿组 → 模型列表（纯读，不产生副作用）；弃用项原样保留
+//
+// 模型名即身份，磁盘 models 是以模型名为键的 map，所以同名必须收敛成一条：
+// - 草稿里出现同名启用项：只留第一条，后面的静默吞掉（否则写盘时互相覆盖）；
+// - 草稿里的模型名与 provider 里的弃用项同名：等于把它复活，弃用副本不再追加。
+export function draftModelsFromGroups(
+  provider: ApiProviderConfigItem | null | undefined,
+  groups: DraftModelGroup[],
+): ApiModelConfigItem[] {
+  if (!provider) return [];
+  const nextModels: ApiModelConfigItem[] = [];
+  const claimedNames = new Set<string>();
+  for (const group of groups) {
+    const name = modelNameOf(group.primary);
+    if (name) {
+      if (claimedNames.has(name)) continue;
+      claimedNames.add(name);
     }
-    groups.set(key, {
-      key,
-      primary: { ...model },
-      reasoningEfforts: [effort],
-      variantIdByEffort: new Map([[effort, model.id]]),
+    nextModels.push({
+      ...group.primary,
+      reasoningEfforts: normalizedReasoningEfforts(group.primary),
+      deprecated: false,
     });
   }
-  return Array.from(groups.values());
-}
-
-// 纯预览：草稿组 → 模型列表，不产生副作用（不写回 variantIdByEffort）
-// 用于脏检查等需要稳定比较的场景，缺失 id 用基于 key+effort 的稳定占位，避免 Date.now 导致的抖动
-export function peekDraftModels(
-  provider: ApiProviderConfigItem | null | undefined,
-  groups: DraftModelGroup[],
-): ApiModelConfigItem[] {
-  if (!provider) return [];
-  const nextModels: ApiModelConfigItem[] = [];
-  const keptIds = new Set<string>();
-  for (const group of groups) {
-    const efforts = group.reasoningEfforts.length > 0 ? group.reasoningEfforts : ["default"];
-    for (const effort of efforts) {
-      const normalized = String(effort || "").trim().toLowerCase() || "default";
-      const existingId = group.variantIdByEffort.get(normalized);
-      // 稳定占位：与 commit 产生的真实 id 不同，但同一次预览内稳定，且与 saved 对比时能正确反映“新增档位”的差异
-      const id = existingId ?? `__peek__${group.key}__${normalized}`;
-      keptIds.add(id);
-      nextModels.push({
-        ...group.primary,
-        id,
-        deprecated: false,
-        reasoningEffort: normalized,
-      });
-    }
-  }
   for (const model of provider.models || []) {
-    if (isModelDeprecated(model) && !keptIds.has(model.id)) {
-      nextModels.push(model);
-    }
-  }
-  return nextModels;
-}
-
-// 保存时拆分一次：草稿组 → config.models；id 复用 variantIdByEffort，新等级生成新 id
-export function splitDraftGroups(
-  provider: ApiProviderConfigItem | null | undefined,
-  groups: DraftModelGroup[],
-  createModelId: () => string = () => `api-model-${Date.now().toString()}`,
-): ApiModelConfigItem[] {
-  if (!provider) return [];
-  const nextModels: ApiModelConfigItem[] = [];
-  const keptIds = new Set<string>();
-  for (const group of groups) {
-    const efforts = group.reasoningEfforts.length > 0 ? group.reasoningEfforts : ["default"];
-    for (const effort of efforts) {
-      const normalized = String(effort || "").trim().toLowerCase() || "default";
-      const existingId = group.variantIdByEffort.get(normalized);
-      const id = existingId ?? createModelId();
-      if (!existingId) group.variantIdByEffort.set(normalized, id);
-      keptIds.add(id);
-      nextModels.push({
-        ...group.primary,
-        id,
-        deprecated: false,
-        reasoningEffort: normalized,
-      });
-    }
-  }
-  // 保留原 provider 中 deprecated 的卡（deprecated 历史不丢）
-  for (const model of provider.models || []) {
-    if (isModelDeprecated(model) && !keptIds.has(model.id)) {
-      nextModels.push(model);
-    }
+    if (!isModelDeprecated(model)) continue;
+    // 同名弃用项已被草稿复活，不再追加一条弃用副本
+    if (claimedNames.has(modelNameOf(model))) continue;
+    nextModels.push(model);
   }
   return nextModels;
 }

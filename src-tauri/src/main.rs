@@ -50,6 +50,7 @@ include!("features/core/time_semantics.rs");
 
 // ==================== 配置与存储 ====================
 include!("features/config/storage_and_stt.rs");
+include!("features/config/config_files.rs");
 include!("features/config/app_data_layout.rs");
 include!("features/config/data_migration.rs");
 include!("features/state/mod.rs");
@@ -509,21 +510,6 @@ async fn run_deferred_setup(app_handle: AppHandle) {
     // 启动时无条件读一遍全部会话的 automations.json，读到什么就起什么。
     if let Err(err) = conversation_automation_reload_all(app_state.inner()) {
         runtime_log_error(format!("[自动化] 失败 任务=启动加载全部自动化清单 原因={err}"));
-    }
-    log_step("配置自检");
-    match state_read_config_cached(app_state.inner()) {
-        Ok(mut config) => {
-            if run_startup_self_checks(&mut config) {
-                if let Err(err) = state_write_config_cached(app_state.inner(), &config) {
-                    runtime_log_error(format!("[系统] 启动自检 写入修复后的配置失败: {err}"));
-                } else {
-                    runtime_log_info(format!("[系统] 启动自检 完成，已将副手模型从默认人格修正为副手"));
-                }
-            }
-        }
-        Err(err) => {
-            runtime_log_error(format!("[系统] 启动自检 读取配置失败: {err}"));
-        }
     }
     log_step("初始化记忆存储");
     if let Err(err) = memory_store_open(&app_state.data_path) {
@@ -1332,11 +1318,9 @@ fn main() {
 
             // ========== 阶段 1：最小启动，尽快让前端可见 ==========
             let app_state = app_handle.state::<AppState>();
-            // 旧配置键只在迁移模块内可见，且任何一次配置落盘都会让它消失；
-            // 这里必须早于启动窗口判定与后续所有配置写。
-            if let Err(err) = agent_org_salvage_legacy_expert_model_key(app_state.inner()) {
-                runtime_log_warn(format!("[系统] 启动 抢救旧专家模型配置键失败: {err}"));
-            }
+            // 旧配置键（`assistantDepartmentApiConfigId`）现在由 V11 迁移步骤收口，
+            // 不再在启动序列里单独抢救：迁移入口 `run_app_data_migrations_with_state`
+            // 就是它唯一的调用方。
             initialize_window_layout_store(&app_handle);
             attach_window_layout_persistence(&app_handle);
             hide_on_close(&app_handle);

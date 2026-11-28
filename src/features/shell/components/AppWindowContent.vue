@@ -44,8 +44,6 @@
       :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
       :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
       :instruction-presets="instructionPresets"
-      :text-capable-api-configs="textCapableApiConfigs"
-      :image-capable-api-configs="imageCapableApiConfigs"
       :stt-capable-api-configs="sttCapableApiConfigs"
       :avatar-saving="avatarSaving"
       :avatar-error="avatarError"
@@ -112,6 +110,7 @@
       <ChatView
         ref="chatViewRef"
         composer-scope="main"
+        :api-providers="config.apiProviders"
         :chat-usage-percent="chatUsagePercent"
         :user-alias="userAlias"
         :persona-name="selectedPersonaName"
@@ -655,8 +654,8 @@ const props = defineProps<{
   backgroundVoiceScreenshotKeywords: string;
   backgroundVoiceScreenshotMode: "desktop" | "focused_window";
   instructionPresets: PromptCommandPreset[];
+  /** 文本对话模型（扁平，供 :chat-model-options 使用；模型选择器自己读 apiProviders） */
   textCapableApiConfigs: ApiConfigItem[];
-  imageCapableApiConfigs: ApiConfigItem[];
   sttCapableApiConfigs: ApiConfigItem[];
   avatarSaving: boolean;
   avatarError: string;

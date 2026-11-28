@@ -22,10 +22,10 @@
         </template>
 
           <div v-if="selectedProvider.models.length" class="divide-y divide-base-200/60">
-            <article v-for="model in selectedProvider.models" :key="model.id" class="py-3">
+            <article v-for="(model, index) in selectedProvider.models" :key="index" class="py-3">
               <div class="flex items-center justify-between gap-3">
-                <div class="min-w-0 flex-1 truncate text-base font-semibold">{{ model.name || model.model || model.id }}</div>
-                <button class="btn btn-square btn-ghost btn-sm text-error" type="button" :title="t('common.delete')" @click="removeModel(model.id)">
+                <div class="min-w-0 flex-1 truncate text-base font-semibold">{{ model.name || model.model }}</div>
+                <button class="btn btn-square btn-ghost btn-sm text-error" type="button" :title="t('common.delete')" @click="removeModel(index)">
                   <AppIcon name="trash" class="h-4 w-4" />
                 </button>
               </div>
@@ -36,13 +36,13 @@
               <label v-if="selectedProvider.providerType !== 'codex'" class="mt-3 grid gap-1">
                 <span class="text-sm font-medium">{{ t("config.api.model") }}</span>
                   <div class="join w-full">
-                    <input v-model="model.model" class="input input-bordered input-sm join-item flex-1 font-mono" :placeholder="model.id" @blur="syncImageModelIdentifier(model)" @keydown.enter.prevent="syncImageModelIdentifier(model)" />
-                    <button class="btn btn-sm join-item bg-base-300" type="button" @click="toggleImageModelPicker(model.id)"><AppIcon name="chevron-down" class="h-3.5 w-3.5" /></button>
+                    <input v-model="model.model" class="input input-bordered input-sm join-item flex-1 font-mono" :placeholder="model.name" @focus="beginImageModelEdit(index)" @blur="syncImageModelIdentifier(model, index)" @keydown.enter.prevent="syncImageModelIdentifier(model, index)" />
+                    <button class="btn btn-sm join-item bg-base-300" type="button" @click="toggleImageModelPicker(index)"><AppIcon name="chevron-down" class="h-3.5 w-3.5" /></button>
                   </div>
-                  <div v-if="activeImageModelPickerId === model.id" class="rounded-box border border-base-300 bg-base-200/50 p-3">
+                  <div v-if="activeImageModelPickerIndex === index" class="rounded-box border border-base-300 bg-base-200/50 p-3">
                     <input v-model="imageModelSearch" class="input input-bordered input-sm mb-2 w-full" :placeholder="t('config.api.searchModel')" />
                     <div class="max-h-48 overflow-auto">
-                      <button v-for="option in filteredImageModelOptions" :key="`${model.id}-${option}`" class="btn btn-ghost btn-sm mb-1 mr-1" type="button" @click="selectImageModel(model.id, option)">{{ option }}</button>
+                      <button v-for="option in filteredImageModelOptions" :key="`${index}-${option}`" class="btn btn-ghost btn-sm mb-1 mr-1" type="button" @click="selectImageModel(index, option)">{{ option }}</button>
                       <div v-if="filteredImageModelOptions.length === 0" class="px-2 py-3 text-sm opacity-50">{{ t("config.api.noModelFound") }}</div>
                     </div>
                   </div>
@@ -293,6 +293,7 @@ import {
   createImageGenerationModel,
   createImageGenerationProvider,
   imageGenerationEndpointId,
+  imageModelKey,
   imageGenerationDirtySnapshot,
   imageGenerationProviderTemplate,
   normalizeImageGenerationModelId,
@@ -350,7 +351,10 @@ const testVideoPath = ref("");
 const testVideoUrl = ref("");
 const pickingTestImage = ref(false);
 const firstTestImage = computed(() => testResult.value?.images[0] || null);
-const activeImageModelPickerId = ref("");
+const activeImageModelPickerIndex = ref<number | null>(null);
+// 编辑中的模型名基线：模型名就是身份，改名后要据此把指向旧名的端点引用搬过去
+const editingImageModelIndex = ref(-1);
+const editingImageModelName = ref("");
 const imageModelSearch = ref("");
 let localSeed = 0;
 
@@ -382,7 +386,7 @@ const imageModelOptions = computed(() => {
     gemini: ["gemini-3.1-flash-image"],
     sensenova: ["sensenova-u1-fast", "sensenova-u1.5-lite"],
   };
-  return Array.from(new Set([...defaults[provider.providerType], ...provider.models.map((model) => model.model || model.id)].filter(Boolean)));
+  return Array.from(new Set([...defaults[provider.providerType], ...provider.models.map((model) => model.model || model.name)].filter(Boolean)));
 });
 
 const filteredImageModelOptions = computed(() => {
@@ -419,43 +423,42 @@ const testModelOptions = computed(() => {
   const enabled = provider.models.filter((model) => !model.deprecated);
   // 图生视频只列视频模型；供应商没有明显视频命名时回退全部，避免下拉为空无法操作
   const videoOnly = enabled.filter((model) =>
-    String(model.model || model.id || "").toLowerCase().includes("video"),
+    imageModelKey(model).toLowerCase().includes("video"),
   );
   const source = testOperation.value === "video" && videoOnly.length ? videoOnly : enabled;
   return source
     .map((model) => {
-      const endpointId = imageGenerationEndpointId(provider.id, model.id);
+      const endpointId = imageGenerationEndpointId(provider.id, imageModelKey(model));
       const display = String(model.name || "").trim();
-      const modelName = String(model.model || model.id || "").trim();
+      const modelName = imageModelKey(model);
       const label = display && display !== modelName ? `${display} (${modelName})` : (modelName || display);
       return { value: endpointId, label };
     });
 });
 
-function ensureSensenovaModels(provider: { models: Array<{ id: string; name: string; model: string; enabled: boolean; deprecated?: boolean; defaultSize?: string; defaultAspectRatio?: string; defaultQuality?: string }> }) {
+function ensureSensenovaModels(provider: { models: ImageGenerationModelConfigItem[] }) {
   const presets = [
-    { id: "sensenova-u1-fast", name: "SenseNova U1 Fast", model: "sensenova-u1-fast" },
-    { id: "sensenova-u1.5-lite", name: "SenseNova U1.5 Lite", model: "sensenova-u1.5-lite" },
+    { name: "SenseNova U1 Fast", model: "sensenova-u1-fast" },
+    { name: "SenseNova U1.5 Lite", model: "sensenova-u1.5-lite" },
   ];
-  const existing = new Set(provider.models.map((m: { model: string; id: string }) => m.model || m.id));
+  const existing = new Set(provider.models.map((m) => imageModelKey(m)));
   let added = false;
   for (const preset of presets) {
     if (existing.has(preset.model)) continue;
     provider.models.push({
-      id: preset.id,
       name: preset.name,
       model: preset.model,
       enabled: true,
       deprecated: false,
-      defaultSize: (provider.models[0] as { defaultSize?: string } | undefined)?.defaultSize,
-      defaultAspectRatio: (provider.models[0] as { defaultAspectRatio?: string } | undefined)?.defaultAspectRatio,
-      defaultQuality: (provider.models[0] as { defaultQuality?: string } | undefined)?.defaultQuality,
+      defaultSize: provider.models[0]?.defaultSize,
+      defaultAspectRatio: provider.models[0]?.defaultAspectRatio,
+      defaultQuality: provider.models[0]?.defaultQuality,
     });
     existing.add(preset.model);
     added = true;
   }
   if (provider.models.length === 0) {
-    provider.models = presets.map((p) => ({ id: p.id, name: p.name, model: p.model, enabled: true, deprecated: false }));
+    provider.models = presets.map((p) => ({ name: p.name, model: p.model, enabled: true, deprecated: false }));
   }
   void added;
 }
@@ -493,10 +496,10 @@ const providerTemplateValues = computed<Record<string, unknown>>({
           ensureSensenovaModels(provider as any);
           if (!props.config.imageGenerationModelId) {
             const first = provider.models[0];
-            if (first) props.config.imageGenerationModelId = imageGenerationEndpointId(provider.id, first.id);
+            if (first) props.config.imageGenerationModelId = imageGenerationEndpointId(provider.id, imageModelKey(first));
           }
         } else if (prevType === "sensenova" && provider.models.length === 0) {
-          const model = createImageGenerationModel(nextType, nextSeed());
+          const model = createImageGenerationModel(nextType);
           provider.models = [model];
         }
         if (nextType === "codex" && !provider.codexApiProviderId) provider.codexApiProviderId = codexApiProviders.value[0]?.id;
@@ -724,75 +727,83 @@ function updateSelectedApiKeys(apiKeys: string[]) {
 function addModel() {
   const provider = selectedProvider.value;
   if (!provider) return;
-  const model = createImageGenerationModel(provider.providerType, nextSeed());
+  const model = createImageGenerationModel(provider.providerType);
   provider.models.push(model);
   if (!props.config.imageGenerationModelId && provider.enabled) {
-    props.config.imageGenerationModelId = imageGenerationEndpointId(provider.id, model.id);
+    props.config.imageGenerationModelId = imageGenerationEndpointId(provider.id, imageModelKey(model));
   }
 }
 
-async function removeModel(modelId: string) {
+async function removeModel(index: number) {
   const provider = selectedProvider.value;
   if (!provider) return;
-  const model = provider.models.find((item) => item.id === modelId);
+  const model = provider.models[index];
   if (!model) return;
-  if (!(await confirmDialog({ message: t("config.imageGeneration.confirmRemoveModel", { name: model.name || model.model || model.id }) }))) return;
-  const index = provider.models.findIndex((item) => item.id === modelId);
-  if (index >= 0) provider.models.splice(index, 1);
+  if (!(await confirmDialog({ message: t("config.imageGeneration.confirmRemoveModel", { name: model.name || model.model }) }))) return;
+  provider.models.splice(index, 1);
   clearInvalidDefaultModel();
 }
 
-function syncImageModelIdentifier(target: ImageGenerationModelConfigItem) {
+function beginImageModelEdit(index: number) {
+  const model = selectedProvider.value?.models[index];
+  editingImageModelIndex.value = index;
+  editingImageModelName.value = String(model?.model || "").trim();
+}
+
+function syncImageModelIdentifier(target: ImageGenerationModelConfigItem, index: number) {
   const provider = selectedProvider.value;
   if (!provider || !target) return;
   if (provider.providerType === "codex") {
-    // 生图模型不可选：请求固定 gpt-image-2，只改 model，不动 id（端点 id 关联已选端点）。
+    // 生图模型不可选：请求固定 gpt-image-2，只改 model，不动已选端点。
     target.model = CODEX_IMAGE_MODEL;
     return;
   }
   const raw = String(target.model || "").trim();
-  if (!raw) return;
-  if (raw.includes("::")) {
-    props.setStatusAction(t("config.imageGeneration.invalidModelId"));
+  if (!raw) {
+    target.model = editingImageModelName.value;
     return;
   }
-  if (target.id === raw) return;
-  if (provider.models.some((m) => m !== target && m.id.toLowerCase() === raw.toLowerCase())) {
+  const duplicated = provider.models.some((m, i) => i !== index && imageModelKey(m).toLowerCase() === raw.toLowerCase());
+  if (raw.includes("::") || duplicated) {
     props.setStatusAction(t("config.imageGeneration.invalidModelId"));
+    target.model = editingImageModelName.value;
     return;
   }
-  const previousEndpointId = imageGenerationEndpointId(provider.id, target.id);
-  target.id = raw;
-  if (props.config.imageGenerationModelId === previousEndpointId) {
-    props.config.imageGenerationModelId = imageGenerationEndpointId(provider.id, raw);
+  if (editingImageModelIndex.value === index) {
+    const previousEndpointId = imageGenerationEndpointId(provider.id, editingImageModelName.value);
+    const nextEndpointId = imageGenerationEndpointId(provider.id, raw);
+    if (previousEndpointId !== nextEndpointId && props.config.imageGenerationModelId === previousEndpointId) {
+      props.config.imageGenerationModelId = nextEndpointId;
+    }
   }
+  editingImageModelIndex.value = index;
+  editingImageModelName.value = raw;
 }
 
-function toggleImageModelPicker(modelId: string) {
-  activeImageModelPickerId.value = activeImageModelPickerId.value === modelId ? "" : modelId;
+function toggleImageModelPicker(index: number) {
+  activeImageModelPickerIndex.value = activeImageModelPickerIndex.value === index ? null : index;
   imageModelSearch.value = "";
 }
 
-function selectImageModel(previousId: string, value: string) {
+function selectImageModel(index: number, value: string) {
   const provider = selectedProvider.value;
-  const model = provider?.models.find((item) => item.id === previousId);
+  const model = provider?.models[index];
   if (!provider || !model || !value) return;
   const trimmed = String(value).trim();
   if (!trimmed || trimmed.includes("::")) {
     props.setStatusAction(t("config.imageGeneration.invalidModelId"));
     return;
   }
-  if (provider.models.some((m) => m !== model && m.id.toLowerCase() === trimmed.toLowerCase())) {
+  if (provider.models.some((m, i) => i !== index && imageModelKey(m).toLowerCase() === trimmed.toLowerCase())) {
     props.setStatusAction(t("config.imageGeneration.invalidModelId"));
     return;
   }
-  const previousEndpointId = imageGenerationEndpointId(provider.id, model.id);
+  const previousEndpointId = imageGenerationEndpointId(provider.id, imageModelKey(model));
   model.model = trimmed;
-  model.id = trimmed;
   if (props.config.imageGenerationModelId === previousEndpointId) {
     props.config.imageGenerationModelId = imageGenerationEndpointId(provider.id, trimmed);
   }
-  activeImageModelPickerId.value = "";
+  activeImageModelPickerIndex.value = null;
   imageModelSearch.value = "";
 }
 

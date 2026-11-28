@@ -1,9 +1,11 @@
-import type { ApiConfigItem } from "../../../types/app";
+import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem } from "../../../types/app";
+import { apiEndpointId } from "./api-endpoint-id";
+import { normalizedReasoningEfforts } from "./draft-model-groups";
 import {
+  isTextRequestFormat,
   normalizeReasoningEffortValue,
   reasoningEffortDisplayLabel,
   sortReasoningEffortValues,
-  stripReasoningEffortDisplaySuffix,
 } from "./api-config-display";
 
 export type ApiConfigSelectionLeaf = {
@@ -35,6 +37,12 @@ export type ApiConfigSelectionSummaryField =
   | "enableAudio"
   | "enableVideo";
 
+/**
+ * 选择器的能力口径。数据源是嵌套的供应商 → 模型，
+ * 筛选必须跟着一起搬，否则会把「不能聊天」的模型也列出来。
+ */
+export type ApiConfigSelectionCapability = "text" | "image" | "all";
+
 const SUMMARY_FIELDS: ApiConfigSelectionSummaryField[] = [
   "contextWindowTokens",
   "maxOutputTokens",
@@ -45,17 +53,108 @@ const SUMMARY_FIELDS: ApiConfigSelectionSummaryField[] = [
   "enableVideo",
 ];
 
-function providerIdFromApiConfigId(id: string): string {
-  return String(id || "").split("::")[0]?.trim() || "";
+/** 供应商名与模型名的展示口径：与后端派生视图的 `供应商名/模型名` 一致。 */
+function providerModelName(provider: ApiProviderConfigItem, model: ApiModelConfigItem): string {
+  const providerName = String(provider.name || "").trim();
+  const modelName = String(model.model || "").trim();
+  return providerName && modelName ? `${providerName}/${modelName}` : (providerName || modelName);
 }
 
-function providerNameFromApiConfig(item: ApiConfigItem): string {
-  const name = stripReasoningEffortDisplaySuffix(String(item.name || "").trim());
-  const model = String(item.model || "").trim();
-  const suffixes = model ? [` · ${model}`, `/${model}`] : [];
-  const suffix = suffixes.find((item) => name.endsWith(item));
-  if (suffix) return name.slice(0, -suffix.length).trim();
-  return providerIdFromApiConfigId(item.id) || name;
+/**
+ * 嵌套里的一个模型 → 选择器用的扁平配置项。
+ * 字段来源与后端 `expand_api_configs_from_providers` 对应：
+ * 请求格式 / enableText 取自供应商，能力开关取自模型。
+ */
+export function mergeProviderModel(
+  provider: ApiProviderConfigItem,
+  model: ApiModelConfigItem,
+  effort: string,
+): ApiConfigItem {
+  return {
+    id: apiEndpointId(provider.id, model.model, effort),
+    name: providerModelName(provider, model),
+    requestFormat: provider.requestFormat,
+    allowConcurrentRequests: provider.allowConcurrentRequests,
+    maxConcurrentRequests: provider.maxConcurrentRequests,
+    enableText: provider.enableText,
+    enableImage: model.enableImage,
+    enableAudio: model.enableAudio ?? false,
+    enableVideo: model.enableVideo ?? false,
+    enableTools: model.enableTools,
+    baseUrl: provider.baseUrl,
+    loginProvider: provider.loginProvider === "grok" ? "grok" : undefined,
+    apiKey: provider.apiKeys?.[0] ?? "",
+    codexAuthMode: provider.codexAuthMode,
+    codexLocalAuthPath: provider.codexLocalAuthPath,
+    codexCustomUrl: provider.codexCustomUrl,
+    codexCustomApiKey: provider.codexCustomApiKey,
+    codexOriginator: provider.codexOriginator,
+    codexResidencyRequirement: provider.codexResidencyRequirement,
+    model: model.model,
+    displayName: model.displayName,
+    reasoningEffort: effort,
+    temperature: model.temperature,
+    customTemperatureEnabled: model.customTemperatureEnabled,
+    contextWindowTokens: model.contextWindowTokens,
+    customMaxOutputTokensEnabled: model.customMaxOutputTokensEnabled,
+    maxOutputTokens: model.maxOutputTokens,
+  };
+}
+
+function providerMatchesCapability(
+  provider: ApiProviderConfigItem,
+  capability: ApiConfigSelectionCapability,
+): boolean {
+  if (capability === "all") return true;
+  if (capability === "text") return provider.enableText && isTextRequestFormat(String(provider.requestFormat || ""));
+  return true;
+}
+
+function modelMatchesCapability(
+  model: ApiModelConfigItem,
+  capability: ApiConfigSelectionCapability,
+): boolean {
+  // 「视觉 API」口径只认图片输入能力：只有音/视频能力的模型不能看图，选到它等于选了个看不见的模型
+  if (capability === "image") return !!model.enableImage;
+  return true;
+}
+
+type ProviderSelectionBucket = {
+  provider: ApiProviderConfigItem;
+  items: ApiConfigItem[];
+};
+
+/** 按能力口径把嵌套配置摊成「供应商 → 可用模型项」，供应商身份不再由模型行推断。 */
+export function collectProviderSelectionBuckets(
+  providers: ApiProviderConfigItem[] | null | undefined,
+  capability: ApiConfigSelectionCapability,
+): ProviderSelectionBucket[] {
+  const buckets: ProviderSelectionBucket[] = [];
+  for (const provider of providers || []) {
+    const providerId = String(provider?.id || "").trim();
+    if (!providerId) continue;
+    // 弃用 = 隐藏（软删除）：与后端 expand_api_configs_from_providers 同口径，
+    // 弃用的供应商与模型都不进选择器，免得摆出用户已经删掉的东西。
+    if (provider.deprecated) continue;
+    if (!providerMatchesCapability(provider, capability)) continue;
+    const items = (provider.models || [])
+      .filter((model) => !!String(model?.model || "").trim())
+      .filter((model) => !model.deprecated)
+      .filter((model) => modelMatchesCapability(model, capability))
+      .flatMap((model) => normalizedReasoningEfforts(model).map((effort) => mergeProviderModel(provider, model, effort)));
+    // 全模型都被弃用的供应商整家不出现，与后端一致
+    if (items.length === 0) continue;
+    buckets.push({ provider, items });
+  }
+  return buckets;
+}
+
+/** 选择器可选项（扁平形态）：等级记忆、底部调档条、按 id 取项都吃这一份。 */
+export function buildSelectionApiConfigs(
+  providers: ApiProviderConfigItem[] | null | undefined,
+  capability: ApiConfigSelectionCapability,
+): ApiConfigItem[] {
+  return collectProviderSelectionBuckets(providers, capability).flatMap((bucket) => bucket.items);
 }
 
 function stableValue(value: unknown): unknown {
@@ -75,7 +174,7 @@ function modelPublicConfiguration(item: ApiConfigItem): Record<string, unknown> 
   return stableValue(configuration) as Record<string, unknown>;
 }
 
-/** 与 buildApiConfigSelectionTree 的模型分组粒度一致，供等级记忆按同一粒度取 key。 */
+/** 与建树时的模型分组粒度一致，供等级记忆按同一粒度取 key。 */
 export function apiConfigModelGroupKey(item: ApiConfigItem): string {
   return JSON.stringify({
     model: String(item.model || "").trim(),
@@ -99,64 +198,73 @@ function distinctSummaryFields(models: ApiConfigSelectionModel[]): ApiConfigSele
   ).size > 1);
 }
 
-export function buildApiConfigSelectionTree(
-  apiConfigs: ApiConfigItem[] | null | undefined,
+function buildModelGroups(
+  items: ApiConfigItem[],
   translate?: (key: string, params?: Record<string, unknown>) => string,
-): ApiConfigSelectionProvider[] {
-  const providerMap = new Map<string, ApiConfigSelectionProvider>();
-  for (const item of apiConfigs || []) {
-    const id = String(item?.id || "").trim();
-    const model = String(item?.model || "").trim();
-    if (!id || !model) continue;
-    const providerId = providerIdFromApiConfigId(id) || providerNameFromApiConfig(item);
-    const providerName = providerNameFromApiConfig(item) || providerId;
-    let provider = providerMap.get(providerId);
-    if (!provider) {
-      provider = { id: providerId, name: providerName, models: [] };
-      providerMap.set(providerId, provider);
-    }
+): ApiConfigSelectionModel[] {
+  const groups: ApiConfigSelectionModel[] = [];
+  const groupByKey = new Map<string, ApiConfigSelectionModel>();
+  for (const item of items) {
     const key = apiConfigModelGroupKey(item);
-    let group = provider.models.find((candidate) => candidate.key === key);
+    let group = groupByKey.get(key);
     if (!group) {
       group = {
         key,
-        name: String(item.displayName || "").trim() || model,
+        name: String(item.displayName || "").trim() || String(item.model || "").trim(),
         summaryFields: [],
         leaves: [],
         representative: item,
       };
-      provider.models.push(group);
+      groupByKey.set(key, group);
+      groups.push(group);
     }
     const effort = normalizeReasoningEffortValue(item.reasoningEffort) || "default";
     group.leaves.push({
-      id,
+      id: item.id,
       label: reasoningEffortDisplayLabel(effort, translate) || effort,
       item,
     });
   }
 
-  for (const provider of providerMap.values()) {
-    const byModelName = new Map<string, ApiConfigSelectionModel[]>();
-    for (const group of provider.models) {
-      const groups = byModelName.get(group.name) || [];
-      groups.push(group);
-      byModelName.set(group.name, groups);
-      const orderedEfforts = sortReasoningEffortValues(
-        group.leaves.map((leaf) => normalizeReasoningEffortValue(leaf.item.reasoningEffort) || "default"),
-      );
-      const effortRank = new Map(orderedEfforts.map((value, index) => [value, index]));
-      group.leaves.sort((left, right) => {
-        const leftEffort = normalizeReasoningEffortValue(left.item.reasoningEffort) || "default";
-        const rightEffort = normalizeReasoningEffortValue(right.item.reasoningEffort) || "default";
-        return (effortRank.get(leftEffort) ?? 0) - (effortRank.get(rightEffort) ?? 0);
-      });
-    }
-    for (const groups of byModelName.values()) {
-      const fields = groups.length > 1 ? distinctSummaryFields(groups) : [];
-      for (const group of groups) group.summaryFields = fields;
-    }
+  const byModelName = new Map<string, ApiConfigSelectionModel[]>();
+  for (const group of groups) {
+    const siblings = byModelName.get(group.name) || [];
+    siblings.push(group);
+    byModelName.set(group.name, siblings);
+    const orderedEfforts = sortReasoningEffortValues(
+      group.leaves.map((leaf) => normalizeReasoningEffortValue(leaf.item.reasoningEffort) || "default"),
+    );
+    const effortRank = new Map(orderedEfforts.map((value, index) => [value, index]));
+    group.leaves.sort((left, right) => {
+      const leftEffort = normalizeReasoningEffortValue(left.item.reasoningEffort) || "default";
+      const rightEffort = normalizeReasoningEffortValue(right.item.reasoningEffort) || "default";
+      return (effortRank.get(leftEffort) ?? 0) - (effortRank.get(rightEffort) ?? 0);
+    });
   }
-  return Array.from(providerMap.values());
+  for (const siblings of byModelName.values()) {
+    const fields = siblings.length > 1 ? distinctSummaryFields(siblings) : [];
+    for (const group of siblings) group.summaryFields = fields;
+  }
+  return groups;
+}
+
+/**
+ * 直接读嵌套的「供应商 → 模型」建选择树。
+ *
+ * 供应商的身份与名称来自配置里的供应商本身，不再从模型行反推，
+ * 所以改一个模型不会牵连供应商的名字或去留。模型只按「模型名 + 公开配置」分组，
+ * 不按 displayName 去重——同名但 id 不同的两条是两个可选对象。
+ */
+export function buildApiConfigSelectionTree(
+  providers: ApiProviderConfigItem[] | null | undefined,
+  capability: ApiConfigSelectionCapability = "text",
+  translate?: (key: string, params?: Record<string, unknown>) => string,
+): ApiConfigSelectionProvider[] {
+  return collectProviderSelectionBuckets(providers, capability).map((bucket) => ({
+    id: String(bucket.provider.id || "").trim(),
+    name: String(bucket.provider.name || "").trim() || String(bucket.provider.id || "").trim(),
+    models: buildModelGroups(bucket.items, translate),
+  }));
 }
 
 export function apiConfigSelectionSummary(

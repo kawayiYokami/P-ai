@@ -1,14 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { resetApiIdSeedForTests } from "./api-id";
 import {
   appendImageGenerationProvider,
   createImageGenerationProvider,
   deriveImageGenerationModelOptions,
+  imageModelKey,
   normalizeImageGenerationModelId,
   normalizeImageGenerationProviders,
   resolveSelectedImageProviderId,
 } from "./image-generation-config";
 
 describe("image-generation-config", () => {
+  it("同一毫秒连加两个生图供应商，id 不重复", () => {
+    // 生图供应商 id 撞名同样会让写盘按 id 对齐时错配
+    vi.spyOn(Date, "now").mockReturnValue(1_787_687_307_381);
+    resetApiIdSeedForTests();
+    try {
+      const config = { imageProviders: [], imageGenerationModelId: "" } as unknown as {
+        imageProviders: unknown[];
+        imageGenerationModelId: string;
+      };
+      const first = appendImageGenerationProvider(config as never, "openai");
+      const second = appendImageGenerationProvider(config as never, "openai");
+      expect(first.id).not.toBe(second.id);
+      // 图像模型的身份就是模型名：模板供应商的模型名相同，靠 provider id 区分端点；
+      // comfyui 这类没有模型名的，退回展示名做身份，两条 provider 各自独立。
+      const comfyA = appendImageGenerationProvider(config as never, "comfyui");
+      const comfyB = appendImageGenerationProvider(config as never, "comfyui");
+      expect(comfyA.id).not.toBe(comfyB.id);
+      expect(imageModelKey(comfyA.models[0])).toBe("ComfyUI Workflow");
+      expect(imageModelKey(comfyB.models[0])).toBe("ComfyUI Workflow");
+    } finally {
+      vi.restoreAllMocks();
+      resetApiIdSeedForTests();
+    }
+  });
+
   it("应创建当前官方生图供应商模板", () => {
     const openai = createImageGenerationProvider("openai", "test");
     const xai = createImageGenerationProvider("xai", "test");
@@ -68,11 +95,11 @@ describe("image-generation-config", () => {
 
     expect(fakeConfig.imageProviders).toHaveLength(1);
     expect(fakeConfig.imageProviders![0]?.id).toBe(created.id);
-    expect(fakeConfig.imageGenerationModelId).toBe(`${created.id}::${created.models[0].id}`);
+    expect(fakeConfig.imageGenerationModelId).toBe(`${created.id}::gpt-image-2`);
 
     // 第二次添加时已有默认端点，不应覆盖已有默认端点
     const second = appendImageGenerationProvider(fakeConfig as any, "openai", "def");
     expect(fakeConfig.imageProviders).toHaveLength(2);
-    expect(fakeConfig.imageGenerationModelId).toBe(`${created.id}::${created.models[0].id}`);
+    expect(fakeConfig.imageGenerationModelId).toBe(`${created.id}::gpt-image-2`);
   });
 });

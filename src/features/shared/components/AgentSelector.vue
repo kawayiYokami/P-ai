@@ -4,7 +4,7 @@
     :api-config-id="apiConfigId"
     :options="options"
     :persona-avatar-url-map="personaAvatarUrlMap"
-    :api-configs="apiConfigs"
+    :api-providers="apiProviders"
     :auto-select-first="autoSelectFirst"
     @update:agent-id="emit('update:agentId', $event)"
     @update:api-config-id="emit('update:apiConfigId', $event)"
@@ -12,7 +12,7 @@
 </template>
 
 <script setup lang="ts">
-import type { ApiConfigItem } from "../../../types/app";
+import type { ApiProviderConfigItem } from "../../../types/app";
 import AgentPersonaSelect from "./AgentPersonaSelect.vue";
 import type { AgentPersonaOption } from "../agent-persona-options";
 
@@ -21,7 +21,7 @@ defineProps<{
   apiConfigId?: string;
   options?: AgentPersonaOption[];
   personaAvatarUrlMap?: Record<string, string>;
-  apiConfigs?: ApiConfigItem[];
+  apiProviders: ApiProviderConfigItem[];
   autoSelectFirst?: boolean;
 }>();
 

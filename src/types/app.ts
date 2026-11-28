@@ -110,6 +110,7 @@ export type ApiConfigItem = {
   codexResidencyRequirement?: string;
   model: string;
   displayName?: string;
+  /** 端点绑定的思考等级：每条端点对应模型 reasoningEfforts 里的一个值。 */
   reasoningEffort?: string;
   temperature: number;
   customTemperatureEnabled?: boolean;
@@ -119,7 +120,7 @@ export type ApiConfigItem = {
 };
 
 export type ApiModelConfigItem = {
-  id: string;
+  /** 模型名即身份：配置里也拿它做键，不再有单独的 id。 */
   model: string;
   displayName?: string;
   deprecated?: boolean;
@@ -127,7 +128,8 @@ export type ApiModelConfigItem = {
   enableAudio?: boolean;
   enableVideo?: boolean;
   enableTools: boolean;
-  reasoningEffort?: string;
+  /** 这条模型配置支持的思考等级列表。 */
+  reasoningEfforts?: string[];
   temperature: number;
   customTemperatureEnabled?: boolean;
   contextWindowTokens: number;
@@ -173,7 +175,6 @@ export type ClientUserAgentPreset = {
 export type ImageGenerationProviderKind = "comfyui" | "codex" | "openai" | "xai" | "seedream" | "gemini" | "sensenova";
 
 export type ImageGenerationModelConfigItem = {
-  id: string;
   name: string;
   model: string;
   enabled: boolean;

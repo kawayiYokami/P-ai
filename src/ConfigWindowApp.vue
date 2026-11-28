@@ -83,8 +83,6 @@
         :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
         :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
         :instruction-presets="instructionPresets"
-        :text-capable-api-configs="textCapableApiConfigs"
-        :image-capable-api-configs="imageCapableApiConfigs"
         :stt-capable-api-configs="sttCapableApiConfigs"
         :avatar-saving="avatarSaving"
         :avatar-error="avatarError"
@@ -158,7 +156,7 @@
       v-if="quickModelUnavailableState"
       :open="true"
       :error="quickModelUnavailableState.error"
-      :api-configs="textCapableApiConfigs"
+      :api-providers="config.apiProviders"
       :model-value="quickModelUnavailableModelId"
       @select="selectQuickModelUnavailable"
       @close="closeQuickModelUnavailable"
@@ -554,7 +552,6 @@ const {
   selectedApiConfig,
   selectedApiProvider,
   textCapableApiConfigs,
-  imageCapableApiConfigs,
   sttCapableApiConfigs,
   normalizeRuntimeConfigNumbers,
 } = useChatConfigDerivedState(config);

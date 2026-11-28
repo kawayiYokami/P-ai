@@ -43,16 +43,13 @@ export interface SimpleSetupDraft {
 
 export const SIMPLE_SETUP_DRAFT_KEY = "pai.simple-setup.draft.v1";
 export const SIMPLE_SETUP_PROVIDER_ID = "simple-setup-provider";
-export const SIMPLE_SETUP_MODEL_IDS: Record<SimpleModelCard, string> = {
-  quick: "simple-setup-model-quick",
-  expert: "simple-setup-model-expert",
-  vision: "simple-setup-model-vision",
-};
-export const SIMPLE_SETUP_ENDPOINT_IDS: Record<SimpleModelCard, string> = {
-  quick: `${SIMPLE_SETUP_PROVIDER_ID}::${SIMPLE_SETUP_MODEL_IDS.quick}`,
-  expert: `${SIMPLE_SETUP_PROVIDER_ID}::${SIMPLE_SETUP_MODEL_IDS.expert}`,
-  vision: `${SIMPLE_SETUP_PROVIDER_ID}::${SIMPLE_SETUP_MODEL_IDS.vision}`,
-};
+export const SIMPLE_MODEL_CARDS: SimpleModelCard[] = ["quick", "expert", "vision"];
+
+/** 端点 id = 供应商 id::模型名；三个槽位选到同一模型时就指向同一个端点。 */
+export function simpleSetupEndpointId(modelName: string): string {
+  const name = String(modelName || "").trim();
+  return name ? `${SIMPLE_SETUP_PROVIDER_ID}::${name}` : "";
+}
 
 // 历史草稿里存在过的多模态模型名，加载时归一到当前预设名
 const LEGACY_VISION_MODELS = new Set(["deepseek-v4-flash-vision-exp"]);
@@ -101,16 +98,15 @@ export const simpleSetupProtocolOptions: Array<{ value: ApiRequestFormat; label:
   { value: "bedrock_api", label: "AWS Bedrock API" },
 ];
 
-export function createDraftModelCard(id: string, model: string, reasoningEffort: SimpleReasoningEffort): ApiModelConfigItem {
+export function createDraftModelCard(model: string, reasoningEffort: SimpleReasoningEffort): ApiModelConfigItem {
   return {
-    id,
     model,
     displayName: "",
     enableImage: false,
     enableAudio: false,
     enableVideo: false,
     enableTools: true,
-    reasoningEffort,
+    reasoningEfforts: [reasoningEffort],
     temperature: 1,
     customTemperatureEnabled: false,
     contextWindowTokens: 256000,
@@ -127,9 +123,9 @@ export function defaultSimpleSetupDraft(): SimpleSetupDraft {
     customBaseUrl: preset.baseUrl,
     customRequestFormat: "auto",
     models: {
-      quick: createDraftModelCard(SIMPLE_SETUP_MODEL_IDS.quick, preset.defaultModel, "low"),
-      expert: createDraftModelCard(SIMPLE_SETUP_MODEL_IDS.expert, preset.defaultModel, "high"),
-      vision: createDraftModelCard(SIMPLE_SETUP_MODEL_IDS.vision, preset.visionModel ?? preset.defaultModel, "medium"),
+      quick: createDraftModelCard(preset.defaultModel, "low"),
+      expert: createDraftModelCard(preset.defaultModel, "high"),
+      vision: createDraftModelCard(preset.visionModel ?? preset.defaultModel, "medium"),
     },
     customModelOptions: [],
     responseStyleId: "none",
@@ -150,14 +146,16 @@ function parseDraft(raw: unknown): SimpleSetupDraft | null {
   draft.customBaseUrl = String(obj.customBaseUrl || "");
   draft.customRequestFormat = normalizeApiRequestFormat(obj.customRequestFormat);
   const models = (obj.models && typeof obj.models === "object" ? obj.models : {}) as Record<string, Record<string, unknown>>;
-  for (const card of Object.keys(SIMPLE_SETUP_MODEL_IDS) as SimpleModelCard[]) {
+  for (const card of SIMPLE_MODEL_CARDS) {
     const cardRaw = models[card] || {};
     const model = String(cardRaw.model || "");
     if (model) draft.models[card].model = model;
     const displayName = String(cardRaw.displayName || "");
     if (displayName) draft.models[card].displayName = displayName;
-    const effort = String(cardRaw.reasoningEffort || "");
-    if (effort === "low" || effort === "medium" || effort === "high") draft.models[card].reasoningEffort = effort;
+    const effort = (Array.isArray(cardRaw.reasoningEfforts) ? cardRaw.reasoningEfforts : [])
+      .map((item) => String(item || "").trim())
+      .find((item) => item === "low" || item === "medium" || item === "high");
+    if (effort) draft.models[card].reasoningEfforts = [effort];
     if (typeof cardRaw.enableImage === "boolean") draft.models[card].enableImage = cardRaw.enableImage;
     if (typeof cardRaw.enableAudio === "boolean") draft.models[card].enableAudio = cardRaw.enableAudio;
     if (typeof cardRaw.enableVideo === "boolean") draft.models[card].enableVideo = cardRaw.enableVideo;
@@ -291,7 +289,7 @@ export function useSimpleSetup() {
   }
 
   function findSimpleSetupConfig() {
-    return (config.apiConfigs || []).find((api) => api.id === SIMPLE_SETUP_ENDPOINT_IDS.quick || api.id.startsWith(`${SIMPLE_SETUP_PROVIDER_ID}::`));
+    return (config.apiConfigs || []).find((api) => api.id.startsWith(`${SIMPLE_SETUP_PROVIDER_ID}::`));
   }
 
   function isUsableTextLlmConfig(api: AppConfig["apiConfigs"][number]): boolean {
@@ -372,12 +370,12 @@ export function useSimpleSetup() {
     const preset = simpleProviderOptions.find((item) => item.id === providerId) || simpleProviderOptions[0];
     if (providerId === "custom") {
       draft.customBaseUrl = draft.customBaseUrl || preset.baseUrl;
-      for (const card of Object.keys(SIMPLE_SETUP_MODEL_IDS) as SimpleModelCard[]) {
+      for (const card of SIMPLE_MODEL_CARDS) {
         draft.models[card].model = "";
       }
       draft.customModelOptions = [];
     } else {
-      for (const card of Object.keys(SIMPLE_SETUP_MODEL_IDS) as SimpleModelCard[]) {
+      for (const card of SIMPLE_MODEL_CARDS) {
         draft.models[card].model = card === "vision" ? (preset.visionModel ?? preset.defaultModel) : preset.defaultModel;
       }
     }
@@ -532,56 +530,47 @@ export function useSimpleSetup() {
     const cachedModelOptions = draft.providerId === "custom"
       ? Array.from(new Set([...draft.customModelOptions, ...configuredModelNames]))
       : configuredModelNames;
-    const models: ApiProviderConfigItem["models"] = [
-      {
-        id: SIMPLE_SETUP_MODEL_IDS.quick,
-        model: draft.models.quick.model.trim(),
-        displayName: String(draft.models.quick.displayName || "").trim() || undefined,
+    // 一个模型名一条配置：三个槽位选到同一模型时合并成同一条，思考等级取并集
+    const models: ApiProviderConfigItem["models"] = [];
+    const modelByName = new Map<string, ApiModelConfigItem>();
+    const pushSlotModel = (card: ApiModelConfigItem, vision = false) => {
+      const name = String(card.model || "").trim();
+      if (!name) return;
+      const efforts = Array.from(new Set([
+        ...(modelByName.get(name)?.reasoningEfforts ?? []),
+        ...(Array.isArray(card.reasoningEfforts) ? card.reasoningEfforts.map((item) => String(item || "").trim()).filter(Boolean) : []),
+      ]));
+      const existing = modelByName.get(name);
+      if (existing) {
+        existing.reasoningEfforts = efforts;
+        if (vision) {
+          existing.enableImage = true;
+          existing.enableAudio = true;
+          existing.enableVideo = true;
+        }
+        return;
+      }
+      const model: ApiModelConfigItem = {
+        model: name,
+        displayName: String(card.displayName || "").trim() || undefined,
         deprecated: false,
-        enableImage: draft.models.quick.enableImage,
-        enableAudio: draft.models.quick.enableAudio ?? false,
-        enableVideo: draft.models.quick.enableVideo ?? false,
+        enableImage: vision || card.enableImage,
+        enableAudio: vision || (card.enableAudio ?? false),
+        enableVideo: vision || (card.enableVideo ?? false),
         enableTools: enableText,
-        reasoningEffort: draft.models.quick.reasoningEffort,
+        reasoningEfforts: efforts.length > 0 ? efforts : ["default"],
         temperature: 1,
         customTemperatureEnabled: false,
         contextWindowTokens: 256000,
         customMaxOutputTokensEnabled: false,
         maxOutputTokens: 4096,
-      },
-      {
-        id: SIMPLE_SETUP_MODEL_IDS.expert,
-        model: draft.models.expert.model.trim(),
-        displayName: String(draft.models.expert.displayName || "").trim() || undefined,
-        deprecated: false,
-        enableImage: draft.models.expert.enableImage,
-        enableAudio: draft.models.expert.enableAudio ?? false,
-        enableVideo: draft.models.expert.enableVideo ?? false,
-        enableTools: enableText,
-        reasoningEffort: draft.models.expert.reasoningEffort,
-        temperature: 1,
-        customTemperatureEnabled: false,
-        contextWindowTokens: 256000,
-        customMaxOutputTokensEnabled: false,
-        maxOutputTokens: 4096,
-      },
-      ...(includeVision ? [{
-        id: SIMPLE_SETUP_MODEL_IDS.vision,
-        model: draft.models.vision.model.trim(),
-        displayName: String(draft.models.vision.displayName || "").trim() || undefined,
-        deprecated: false,
-        enableImage: true,
-        enableAudio: true,
-        enableVideo: true,
-        enableTools: enableText,
-        reasoningEffort: "medium",
-        temperature: 1,
-        customTemperatureEnabled: false,
-        contextWindowTokens: 256000,
-        customMaxOutputTokensEnabled: false,
-        maxOutputTokens: 4096,
-      }] : []),
-    ];
+      };
+      modelByName.set(name, model);
+      models.push(model);
+    };
+    pushSlotModel(draft.models.quick);
+    pushSlotModel(draft.models.expert);
+    if (includeVision) pushSlotModel(draft.models.vision, true);
     const provider: ApiProviderConfigItem = {
       id: SIMPLE_SETUP_PROVIDER_ID,
       name: t("simpleSetup.providerName"),
@@ -609,8 +598,8 @@ export function useSimpleSetup() {
       clientUserAgent: null,
     };
     const endpoints: ApiConfigItem[] = provider.models.map((model) => ({
-      id: `${provider.id}::${model.id}`,
-      name: apiConfigDisplayName(provider.name, model.model, model.reasoningEffort || "medium"),
+      id: simpleSetupEndpointId(model.model),
+      name: apiConfigDisplayName(provider.name, model.model, model.reasoningEfforts ?? ["default"]),
       requestFormat: provider.requestFormat,
       allowConcurrentRequests: true,
       maxConcurrentRequests: null,
@@ -625,7 +614,7 @@ export function useSimpleSetup() {
       codexLocalAuthPath: "~/.codex/auth.json",
       model: model.model,
       displayName: String(model.displayName || "").trim() || undefined,
-      reasoningEffort: model.reasoningEffort,
+      reasoningEfforts: model.reasoningEfforts ?? ["default"],
       temperature: 1,
       customTemperatureEnabled: false,
       contextWindowTokens: 256000,
@@ -645,10 +634,10 @@ export function useSimpleSetup() {
       ...(config.apiConfigs || []).filter((item) => !item.id.startsWith(`${SIMPLE_SETUP_PROVIDER_ID}::`)),
       ...endpoints,
     ];
-    config.expertApiConfigId = SIMPLE_SETUP_ENDPOINT_IDS.expert;
-    config.toolReviewApiConfigId = SIMPLE_SETUP_ENDPOINT_IDS.quick;
+    config.expertApiConfigId = simpleSetupEndpointId(draft.models.expert.model);
+    config.toolReviewApiConfigId = simpleSetupEndpointId(draft.models.quick.model);
     const includeVision = draft.providerId === "custom" || !!selectedProvider.value.visionModel;
-    config.visionApiConfigId = includeVision ? SIMPLE_SETUP_ENDPOINT_IDS.vision : "";
+    config.visionApiConfigId = includeVision ? simpleSetupEndpointId(draft.models.vision.model) : "";
   }
 
   async function saveChatSettingsOnly() {
@@ -676,8 +665,7 @@ export function useSimpleSetup() {
   ): string {
     const seed = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const providerId = `api-provider-${seed}`;
-    const modelId = `api-model-${seed}`;
-    const endpointId = `${providerId}::${modelId}`;
+    const endpointId = `${providerId}::${draftModel.model.trim()}`;
     const requestFormat = normalizeApiRequestFormat(draftModel.requestFormat);
     const isStt = requestFormat === "openai_stt" || requestFormat === "mimo_asr";
     const isEmbedding = requestFormat === "openai_embedding" || requestFormat === "gemini_embedding";
@@ -705,14 +693,13 @@ export function useSimpleSetup() {
       keyCursor: 0,
       cachedModelOptions: [draftModel.model.trim()],
       models: [{
-        id: modelId,
         model: draftModel.model.trim(),
         deprecated: false,
         enableImage: !isStt && !isEmbedding && !isRerank,
         enableAudio: isStt,
         enableVideo: false,
         enableTools: !isStt && !isEmbedding && !isRerank,
-        reasoningEffort: "medium",
+        reasoningEfforts: ["medium"],
         temperature: 1,
         customTemperatureEnabled: false,
         contextWindowTokens: 256000,
@@ -725,7 +712,7 @@ export function useSimpleSetup() {
     config.apiProviders = [...(config.apiProviders || []).filter((item) => item.id !== providerId), provider];
     config.apiConfigs = [...(config.apiConfigs || []).filter((item) => !item.id.startsWith(`${providerId}::`)), {
       id: endpointId,
-      name: apiConfigDisplayName(provider.name, draftModel.model.trim(), "medium"),
+      name: apiConfigDisplayName(provider.name, draftModel.model.trim(), ["medium"]),
       requestFormat: provider.requestFormat,
       allowConcurrentRequests: true,
       maxConcurrentRequests: null,

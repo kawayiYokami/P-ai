@@ -30,7 +30,7 @@
             class="min-w-0 sm:w-72 shrink-0"
             variant="field"
             :model-value="delegateCustomModelId"
-            :api-configs="apiConfigs"
+            :api-providers="apiProviders"
             :disabled="saving"
             @update:model-value="setDelegateCustomModel"
           />
@@ -156,7 +156,7 @@
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../../shared/components/AppIcon.vue";
-import type { ApiConfigItem, MemoryRecallMode, PersonaProfile, SkillSummaryItem } from "../../../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, MemoryRecallMode, PersonaProfile, SkillSummaryItem } from "../../../../../types/app";
 import {
   exportTransportAgentPrivateMemories,
   invokeTauri,
@@ -175,11 +175,11 @@ import PersonaInjectionTable from "./PersonaInjectionTable.vue";
 const props = withDefaults(defineProps<{
   persona: PersonaProfile;
   skills?: SkillSummaryItem[];
-  apiConfigs?: ApiConfigItem[];
+  apiProviders?: ApiProviderConfigItem[];
   saving?: boolean;
 }>(), {
   skills: () => [],
-  apiConfigs: () => [],
+  apiProviders: () => [],
   saving: false,
 });
 

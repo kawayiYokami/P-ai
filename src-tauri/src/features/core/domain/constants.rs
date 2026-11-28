@@ -30,7 +30,16 @@ const DATA_MIGRATION_VERSION_V9_AGENTS_PER_FILE: u32 = 9;
 /// V10：旧 Jira 式任务账本（`task/task_store.db`）退场，会话定时改由 `state/state.sqlite`
 /// 的 `timers` 表承载，旧行无模式平移过去。旧文件留在原地，版本推进后永不回头检测。
 const DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER: u32 = 10;
-const DATA_MIGRATION_CURRENT_VERSION: u32 = DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER;
+/// V11：把原先散在配置读取主路径上的两处隐式迁移收进迁移模块——
+/// `requestFormat = "grok"` 改写为 `xai` 并补 `loginProvider`、旧专家模型键改名，
+/// 以及「磁盘里有没有 `enableAudio` 键」这条迁移信号本身退场
+/// （缺省时 serde 已补 false，语义本来就对，只需让业务侧不再需要那条判断）。
+/// 同一号里把整份配置从单份 TOML 换成 JSON 多文件——`providers/<供应商id>.json`、
+/// `remote_contacts/<渠道id>.json`、`app_config.json`；模型去掉 id、改用模型名做键，
+/// 并把所有已存的 `供应商::模型id` 引用改写成 `供应商::模型名::思考等级`。
+/// 两件事同属一次配置布局切换，且 V11 从未发布过，所以只占一个版本号、一次跑完。
+const DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS: u32 = 11;
+const DATA_MIGRATION_CURRENT_VERSION: u32 = DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS;
 const MAX_MULTIMODAL_BYTES: usize = 10 * 1024 * 1024;
 const DEFAULT_AGENT_ID: &str = "default-agent";
 const DEPUTY_AGENT_ID: &str = "deputy-agent";

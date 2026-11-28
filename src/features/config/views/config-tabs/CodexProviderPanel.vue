@@ -177,7 +177,7 @@
         </div>
         <ApiModelCard
           v-for="group in props.draftGroups"
-          :key="group.primary.id"
+          :key="group.uid"
           :card="group.primary"
           :model-options="builtinCodexModels"
           :default-open="false"
@@ -189,7 +189,7 @@
           :show-max-output-tokens="false"
           :delete-disabled="false"
           embedded
-          @remove="removeModelCard(group.primary.id)"
+          @remove="removeModelCard(group)"
           @select-option="(option: string) => selectCodexModelOption(group, option)"
         />
       </div>
@@ -218,7 +218,7 @@ import type {
   CodexRateLimitWindow,
 } from "../../../../types/app";
 import type { DraftModelGroup } from "../../utils/draft-model-groups";
-import { modelGroupKey } from "../../utils/draft-model-groups";
+import { createDraftGroupUid } from "../../utils/draft-model-groups";
 import { CODEX_REASONING_EFFORTS } from "../../utils/api-config-display";
 import { invokeTauri } from "../../../../services/tauri-api";
 import { formatIsoToLocalDateTime } from "../../../../utils/time";
@@ -227,7 +227,6 @@ const DEFAULT_CODEX_BASE_URL = "https://chatgpt.com/backend-api/codex";
 const DEFAULT_CODEX_AUTH_MODE: CodexAuthMode = "read_local";
 const DEFAULT_CODEX_LOCAL_AUTH_PATH = "~/.codex/auth.json";
 const DEFAULT_CODEX_ORIGINATOR = "codex-tui";
-const DEFAULT_REASONING_EFFORT = "medium";
 const DEFAULT_CODEX_CONTEXT_WINDOW_TOKENS = 278528;
 const CODEX_SPARK_CONTEXT_WINDOW_TOKENS = 131072;
 
@@ -640,13 +639,12 @@ function formatCodexCredits(credits?: CodexCreditsSnapshot | null): string {
   return balance ? `${balance} credits` : "已启用";
 }
 
-function createModel(seed: string, modelName: string): ApiModelConfigItem {
+function createModel(modelName: string): ApiModelConfigItem {
   return {
-    id: `api-model-${seed}`,
     model: modelName,
     enableImage: true,
     enableTools: true,
-    reasoningEffort: DEFAULT_REASONING_EFFORT,
+    reasoningEfforts: [...CODEX_REASONING_EFFORTS],
     temperature: 1,
     customTemperatureEnabled: false,
     contextWindowTokens: codexContextWindowTokens(modelName),
@@ -680,21 +678,12 @@ async function refreshCodexModels() {
 }
 
 function addModelCard(modelName: string) {
-  const seed = Date.now().toString();
-  const model = createModel(seed, modelName);
-  const variantIdByEffort = new Map<string, string>();
-  const primaryEffort = String(model.reasoningEffort || "default").trim().toLowerCase() || "default";
-  for (const effort of CODEX_REASONING_EFFORTS) {
-    // 主等级复用卡 id（保持选中有效），其余等级用带等级后缀的唯一 id，避免同毫秒生成重复 id 互相覆盖
-    variantIdByEffort.set(effort, effort === primaryEffort ? model.id : `api-model-${seed}-${effort}`);
-  }
+  const model = createModel(modelName);
   props.draftGroups.unshift({
-    key: modelGroupKey(model),
+    uid: createDraftGroupUid(),
     primary: model,
-    reasoningEfforts: [...CODEX_REASONING_EFFORTS],
-    variantIdByEffort,
   });
-  emit("selectModel", model.id);
+  emit("selectModel", model.model);
 }
 
 function selectCodexModelOption(group: DraftModelGroup, option: string) {
@@ -702,13 +691,13 @@ function selectCodexModelOption(group: DraftModelGroup, option: string) {
   group.primary.contextWindowTokens = codexContextWindowTokens(option);
 }
 
-function removeModelCard(modelId: string) {
-  const idx = props.draftGroups.findIndex((group) => group.primary.id === modelId);
+function removeModelCard(group: DraftModelGroup) {
+  const idx = props.draftGroups.findIndex((item) => item.uid === group.uid);
   if (idx < 0) return;
   props.draftGroups.splice(idx, 1);
   const fallback = props.draftGroups[Math.max(0, idx - 1)] ?? props.draftGroups[0];
   if (fallback) {
-    emit("selectModel", fallback.primary.id);
+    emit("selectModel", String(fallback.primary.model || "").trim());
   } else {
     emit("selectModel", "");
   }

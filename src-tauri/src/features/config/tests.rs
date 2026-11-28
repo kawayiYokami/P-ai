@@ -120,6 +120,51 @@
         assert!(provider.models[0].enable_video);
     }
 
+    /// 视觉槽只认「能看图」的模型：判据是 `enable_image`。
+    ///
+    /// 收窄前 `enable_audio || enable_video` 也算有效，于是「视觉槽指向纯音频模型」在后端
+    /// 被认为有效、在前端 `capability="image"` 的选择器里却根本不存在——同一个配置两套口径。
+    #[test]
+    fn normalize_should_keep_vision_slot_only_for_image_models() {
+        let mut cfg = AppConfig::default();
+        let provider = cfg
+            .api_providers
+            .first_mut()
+            .expect("default provider exists");
+        let provider_id = provider.id.clone();
+        // 两个模型：一个只有音频能力，一个能看图。
+        let mut audio_only = provider
+            .models
+            .first()
+            .expect("default model exists")
+            .clone();
+        audio_only.model = "vision-slot-audio".to_string();
+        audio_only.enable_image = false;
+        audio_only.enable_audio = true;
+        audio_only.enable_video = false;
+        let mut image_model = audio_only.clone();
+        image_model.model = "vision-slot-image".to_string();
+        image_model.enable_image = true;
+        image_model.enable_audio = false;
+        provider.models = vec![audio_only, image_model];
+
+        cfg.vision_api_config_id = Some(api_endpoint_id(&provider_id, "vision-slot-audio", &default_reasoning_effort()));
+        normalize_app_config(&mut cfg);
+        assert!(
+            cfg.vision_api_config_id.is_none(),
+            "视觉槽指向只有音频能力的模型时必须被清空，实际={:?}",
+            cfg.vision_api_config_id
+        );
+
+        cfg.vision_api_config_id = Some(api_endpoint_id(&provider_id, "vision-slot-image", &default_reasoning_effort()));
+        normalize_app_config(&mut cfg);
+        assert_eq!(
+            cfg.vision_api_config_id.as_deref(),
+            Some(api_endpoint_id(&provider_id, "vision-slot-image", &default_reasoning_effort()).as_str()),
+            "指向能看图的模型时视觉槽必须保留"
+        );
+    }
+
     #[test]
     fn startup_window_label_should_allow_codex_local_auth_without_api_key() {
         let mut cfg = AppConfig::default();
@@ -379,7 +424,8 @@
         normalize_app_config(&mut cfg);
         assert_eq!(
             cfg.expert_api_config_id,
-            "chat-a::chat-a-model-default".to_string()
+            "chat-a::m::medium".to_string(),
+            "端点 id 是 `供应商::模型名::思考等级` 三段"
         );
     }
 
@@ -425,17 +471,6 @@
         // 已有供应商（即使没有模型）必须原样保留，不得被默认供应商覆盖。
         assert_eq!(cfg.api_providers.len(), 1);
         assert_eq!(cfg.api_providers[0].id, provider_id);
-    }
-
-    #[test]
-    fn startup_self_check_should_be_noop_after_deputy_semantics_removed() {
-        let mut cfg = AppConfig::default();
-        let snapshot = serde_json::to_string(&cfg).expect("config snapshot");
-        assert!(!run_startup_self_checks(&mut cfg));
-        assert_eq!(
-            snapshot,
-            serde_json::to_string(&cfg).expect("config snapshot after self check")
-        );
     }
 
     #[test]
@@ -653,39 +688,43 @@ maxOutputTokens = 8192
         assert_eq!(cfg.expert_api_config_id, "");
     }
 
+    /// 缺 `enableAudio` 的老配置不再触发回写：这条历史迁移信号已随 V11 换成版本号推进。
     #[test]
-    fn read_config_should_materialize_missing_model_enable_audio_as_false() {
+    fn read_config_should_not_rewrite_missing_model_enable_audio() {
         let root = std::env::temp_dir().join(format!("eca-config-enable-audio-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("create temp config dir");
-        let config_path = root.join("app_config.toml");
-        std::fs::write(
-            &config_path,
-            r#"
-hotkey = "Alt+·"
-assistantDepartmentApiConfigId = "provider-a::model-a"
-
-[[apiProviders]]
-id = "provider-a"
-name = "Provider A"
-requestFormat = "openai"
-enableText = true
-enableImage = false
-enableAudio = false
-enableVideo = false
-enableTools = true
-baseUrl = "https://example.com/v1"
-apiKeys = ["k"]
-cachedModelOptions = ["mimo-v2.5"]
-
-[[apiProviders.models]]
-id = "model-a"
-model = "mimo-v2.5"
-enableImage = true
-enableVideo = false
-enableTools = true
-"#,
-        )
-        .expect("write config");
+        let config_path = root.join("app_config.json");
+        let provider_path = root.join("providers").join("provider-a.json");
+        std::fs::create_dir_all(root.join("providers")).expect("create providers dir");
+        let seeded_root = r#"{
+  "hotkey": "Alt+·",
+  "assistantDepartmentApiConfigId": "provider-a::model-a"
+}
+"#;
+        // 供应商文件里故意不带 enableAudio：缺键由 serde default 补 false。
+        let seeded_provider = r#"{
+  "id": "provider-a",
+  "name": "Provider A",
+  "requestFormat": "openai",
+  "enableText": true,
+  "enableImage": false,
+  "enableVideo": false,
+  "enableTools": true,
+  "baseUrl": "https://example.com/v1",
+  "apiKeys": ["k"],
+  "cachedModelOptions": ["mimo-v2.5"],
+  "kind": "api",
+  "models": {
+    "mimo-v2.5": {
+      "enableImage": true,
+      "enableVideo": false,
+      "enableTools": true
+    }
+  }
+}
+"#;
+        std::fs::write(&config_path, seeded_root).expect("write config");
+        std::fs::write(&provider_path, seeded_provider).expect("write provider config");
 
         let cfg = read_config(&config_path).expect("read config");
         let provider = cfg
@@ -696,12 +735,15 @@ enableTools = true
         let model = provider
             .models
             .iter()
-            .find(|item| item.id == "model-a")
-            .expect("model-a exists");
+            .find(|item| item.model == "mimo-v2.5")
+            .expect("mimo-v2.5 exists");
         assert!(!model.enable_audio);
 
-        let persisted = std::fs::read_to_string(&config_path).expect("read persisted config");
-        assert!(persisted.contains("enableAudio = false"));
+        // 读取路径一个字节都不写：缺键由 serde default 补 false，不需要回写补全。
+        let after_read = std::fs::read_to_string(&config_path).expect("read config after");
+        assert_eq!(after_read, seeded_root, "读配置不许改写主配置");
+        let after_provider = std::fs::read_to_string(&provider_path).expect("read provider after");
+        assert_eq!(after_provider, seeded_provider, "读配置不许改写供应商文件");
 
         let _ = std::fs::remove_dir_all(root);
     }
@@ -728,10 +770,10 @@ enableTools = true
                 .map(|duration| duration.as_millis())
                 .unwrap_or(0)
         );
-        let model_a = "model-a".to_string();
-        let model_b = "model-b".to_string();
+        let model_a = "gpt-4.1".to_string();
+        let model_b = "gpt-4.1-mini".to_string();
         let mut cfg = AppConfig {
-            expert_api_config_id: api_endpoint_id(&provider_id, &model_a),
+            expert_api_config_id: api_endpoint_id(&provider_id, &model_a, &default_reasoning_effort()),
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.clone(),
                 name: "OpenAI".to_string(),
@@ -757,7 +799,6 @@ enableTools = true
                 cached_model_options: vec!["gpt-4.1".to_string(), "gpt-4.1-mini".to_string()],
                 models: vec![
                     ApiModelConfig {
-                        id: model_a.clone(),
                         model: "gpt-4.1".to_string(),
                         display_name: String::new(),
                         deprecated: false,
@@ -765,7 +806,7 @@ enableTools = true
                         enable_audio: false,
                         enable_video: false,
                         enable_tools: true,
-                        reasoning_effort: default_reasoning_effort(),
+                        reasoning_efforts: default_reasoning_efforts(),
                         temperature: 1.0,
                         custom_temperature_enabled: false,
                         context_window_tokens: 128_000,
@@ -773,7 +814,6 @@ enableTools = true
                         custom_max_output_tokens_enabled: false,
                     },
                     ApiModelConfig {
-                        id: model_b.clone(),
                         model: "gpt-4.1-mini".to_string(),
                         display_name: String::new(),
                         deprecated: false,
@@ -781,7 +821,7 @@ enableTools = true
                         enable_audio: false,
                         enable_video: false,
                         enable_tools: true,
-                        reasoning_effort: default_reasoning_effort(),
+                        reasoning_efforts: default_reasoning_efforts(),
                         temperature: 1.0,
                         custom_temperature_enabled: false,
                         context_window_tokens: 128_000,
@@ -797,11 +837,11 @@ enableTools = true
         };
         normalize_app_config(&mut cfg);
 
-        let first = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_a)))
+        let first = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_a, &default_reasoning_effort())))
             .expect("first resolve");
-        let second = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_b)))
+        let second = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_b, &default_reasoning_effort())))
             .expect("second resolve");
-        let third = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_a)))
+        let third = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_a, &default_reasoning_effort())))
             .expect("third resolve");
 
         assert_eq!(first.api_key, "key-1".to_string());
@@ -820,9 +860,10 @@ enableTools = true
     #[test]
     fn resolve_api_config_should_use_codex_custom_api_key_for_custom_url_mode() {
         let provider_id = "codex-custom-provider".to_string();
-        let model_id = "codex-model".to_string();
+        // 端点 id 第二段是模型名，不再是模型 id。
+        let model_name = "gpt-5.4".to_string();
         let mut cfg = AppConfig {
-            expert_api_config_id: api_endpoint_id(&provider_id, &model_id),
+            expert_api_config_id: api_endpoint_id(&provider_id, &model_name, &default_reasoning_effort()),
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.clone(),
                 name: "SharedChat".to_string(),
@@ -847,7 +888,6 @@ enableTools = true
                 key_cursor: 0,
                 cached_model_options: vec!["gpt-5.4".to_string()],
                 models: vec![ApiModelConfig {
-                    id: model_id.clone(),
                     model: "gpt-5.4".to_string(),
                     display_name: String::new(),
                     deprecated: false,
@@ -855,7 +895,7 @@ enableTools = true
                     enable_audio: false,
                     enable_video: false,
                     enable_tools: true,
-                    reasoning_effort: default_reasoning_effort(),
+                    reasoning_efforts: default_reasoning_efforts(),
                     temperature: 1.0,
                     custom_temperature_enabled: false,
                     context_window_tokens: 128_000,
@@ -870,7 +910,7 @@ enableTools = true
         };
         normalize_app_config(&mut cfg);
 
-        let resolved = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_id)))
+        let resolved = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_name, &default_reasoning_effort())))
             .expect("custom url codex resolve");
 
         assert_eq!(resolved.api_key, "sharedchat-key".to_string());
@@ -887,7 +927,8 @@ enableTools = true
     #[test]
     fn resolve_api_config_should_keep_explicit_originator_in_custom_url_mode() {
         let provider_id = "codex-custom-originator".to_string();
-        let model_id = "codex-model".to_string();
+        // 端点 id 第二段是模型名，不再是模型 id。
+        let model_name = "gpt-5.4".to_string();
         let mut cfg = AppConfig {
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.clone(),
@@ -913,7 +954,6 @@ enableTools = true
                 key_cursor: 0,
                 cached_model_options: Vec::new(),
                 models: vec![ApiModelConfig {
-                    id: model_id.clone(),
                     model: "gpt-5.4".to_string(),
                     ..ApiModelConfig::default()
                 }],
@@ -923,7 +963,7 @@ enableTools = true
             ..AppConfig::default()
         };
         normalize_app_config(&mut cfg);
-        let resolved = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_id)))
+        let resolved = resolve_api_config(&cfg, Some(&api_endpoint_id(&provider_id, &model_name, &default_reasoning_effort())))
             .expect("explicit originator resolve");
         assert_eq!(resolved.codex_originator.as_deref(), Some("my-custom-agent"));
     }
@@ -1208,7 +1248,7 @@ enableTools = true
         std::fs::create_dir_all(root.join("llm-workspace")).expect("create temp llm workspace");
         AppState {
             app_handle: Arc::new(Mutex::new(None)),
-            config_path: root.join("app_config.toml"),
+            config_path: root.join("app_config.json"),
             data_path: root.join("config_mark"),
             llm_workspace_path: root.join("llm-workspace"),
             shared_http_client: reqwest::Client::new(),
@@ -1832,7 +1872,6 @@ enableTools = true
             models: model_ids
                 .iter()
                 .map(|model_id| ApiModelConfig {
-                    id: (*model_id).to_string(),
                     model: (*model_id).to_string(),
                     display_name: String::new(),
                     deprecated: false,
@@ -1840,7 +1879,7 @@ enableTools = true
                     enable_audio: false,
                     enable_video: false,
                     enable_tools: true,
-                    reasoning_effort: default_reasoning_effort(),
+                    reasoning_efforts: default_reasoning_efforts(),
                     temperature: default_api_temperature(),
                     custom_temperature_enabled: false,
                     context_window_tokens: default_context_window_tokens(),
@@ -1871,60 +1910,71 @@ enableTools = true
         }
     }
 
-    /// 旧文件里同时带 `apiConfigs` / `tools` / `keyCursor` / `cachedModelOptions` / `mcpServers`。
-    /// 读取必须成功：属于用户设定的照样读进来，磁盘上的派生 `apiConfigs` 被重算结果覆盖。
+    /// 旧键（`apiConfigs` / `tools` / `keyCursor` / `cachedModelOptions` / `mcpServers`）留在文件里
+    /// 也必须读得动：属于用户设定的照样读进来，磁盘上的派生 `apiConfigs` 被重算结果覆盖。
     #[test]
     fn legacy_config_with_removed_and_runtime_keys_should_still_load() {
         let state = config_test_state();
         let path = state.config_path.clone();
         std::fs::create_dir_all(path.parent().expect("config parent")).expect("create config dir");
+        let providers_dir = path.with_file_name("providers");
+        std::fs::create_dir_all(&providers_dir).expect("create providers dir");
         std::fs::write(
             &path,
-            r#"hotkey = "Alt+·"
-
-[[mcpServers]]
-id = "embedded-mcp"
-name = "Embedded"
-definitionJson = "{\"command\":\"npx\"}"
-
-[[apiConfigs]]
-id = "legacy-config"
-name = "Legacy"
-requestFormat = "openai"
-baseUrl = "https://legacy.example.com/v1"
-apiKey = "legacy-key"
-model = "legacy-model"
-enableAudio = false
-tools = [{ id = "exec", enabled = true }]
-
-[[apiProviders]]
-id = "provider-a"
-name = "Provider A"
-requestFormat = "openai"
-baseUrl = "https://api.example.com/v1"
-apiKeys = ["key-1", "key-2"]
-keyCursor = 1
-cachedModelOptions = ["model-a"]
-enableAudio = false
-tools = [{ id = "write", enabled = true }]
-
-[[apiProviders.models]]
-id = "model-a"
-model = "gpt-4.1"
-enableAudio = false
+            r#"{
+  "hotkey": "Alt+·",
+  "mcpServers": [
+    { "id": "embedded-mcp", "name": "Embedded", "definitionJson": "{\"command\":\"npx\"}" }
+  ],
+  "apiConfigs": [
+    {
+      "id": "legacy-config",
+      "name": "Legacy",
+      "requestFormat": "openai",
+      "baseUrl": "https://legacy.example.com/v1",
+      "apiKey": "legacy-key",
+      "model": "legacy-model",
+      "enableAudio": false,
+      "tools": [{ "id": "exec", "enabled": true }]
+    }
+  ]
+}
 "#,
         )
         .expect("write legacy config");
+        std::fs::write(
+            providers_dir.join("provider-a.json"),
+            r#"{
+  "kind": "api",
+  "id": "provider-a",
+  "name": "Provider A",
+  "requestFormat": "openai",
+  "baseUrl": "https://api.example.com/v1",
+  "apiKeys": ["key-1", "key-2"],
+  "keyCursor": 1,
+  "cachedModelOptions": ["gpt-4.1"],
+  "enableAudio": false,
+  "tools": [{ "id": "write", "enabled": true }],
+  "models": {
+    "gpt-4.1": { "enableAudio": false }
+  }
+}
+"#,
+        )
+        .expect("write legacy provider config");
 
         let config = read_config(&path).expect("旧文件应能正常读入");
 
         let provider = config.api_providers.first().expect("provider parsed");
         assert_eq!(provider.id, "provider-a");
         assert_eq!(provider.key_cursor, 1, "旧 keyCursor 仍读入结构体（只是不再写盘）");
-        assert_eq!(provider.cached_model_options, vec!["model-a".to_string()]);
+        assert_eq!(provider.cached_model_options, vec!["gpt-4.1".to_string()]);
         assert_eq!(config.mcp_servers.len(), 1, "旧内嵌 mcpServers 仍读入结构体（只是不再写盘）");
         assert_eq!(config.api_configs.len(), 1, "apiConfigs 读后由 apiProviders 重算");
-        assert_eq!(config.api_configs[0].id, "provider-a::model-a");
+        assert_eq!(
+            config.api_configs[0].id, "provider-a::gpt-4.1::medium",
+            "端点 id 是 `供应商::模型名::思考等级`"
+        );
         assert!(
             !config.api_configs.iter().any(|api| api.id == "legacy-config"),
             "磁盘上的旧 apiConfigs 应被重算结果覆盖"
@@ -1947,41 +1997,51 @@ enableAudio = false
         write_config(&path, &config).expect("write config");
         let text = std::fs::read_to_string(&path).expect("read written config");
 
-        assert!(text.contains("apiProviders"), "用户设定仍要落盘：{text}");
+        assert!(!text.contains("apiProviders"), "供应商已各自成文件，主配置不再重复写：{text}");
         assert!(!text.contains("apiConfigs"), "派生 apiConfigs 不落盘：{text}");
         assert!(!text.contains("mcpServers"), "运行态 mcpServers 不落盘：{text}");
-        assert!(!text.contains("keyCursor"), "密钥轮换游标不落盘：{text}");
-        assert!(!text.contains("cachedModelOptions"), "模型列表缓存不落盘：{text}");
+
+        let provider_text = std::fs::read_to_string(
+            path.with_file_name("providers").join("provider-a.json"),
+        )
+        .expect("read written provider config");
+        assert!(provider_text.contains("\"models\""), "用户设定仍要落盘：{provider_text}");
+        assert!(
+            provider_text.contains("\"model-a\""),
+            "模型以名字为键落盘：{provider_text}"
+        );
+        assert!(!provider_text.contains("keyCursor"), "密钥轮换游标不落盘：{provider_text}");
+        assert!(
+            !provider_text.contains("cachedModelOptions"),
+            "模型列表缓存不落盘：{provider_text}"
+        );
     }
 
-    /// 新格式文件（不带 apiConfigs）读回后，仍按 apiProviders 全量展开。
+    /// 供应商文件读回后，仍按 apiProviders 全量展开成端点。
     #[test]
     fn read_config_should_rebuild_api_configs_from_providers() {
         let state = config_test_state();
         let path = state.config_path.clone();
         std::fs::create_dir_all(path.parent().expect("config parent")).expect("create config dir");
+        let providers_dir = path.with_file_name("providers");
+        std::fs::create_dir_all(&providers_dir).expect("create providers dir");
+        std::fs::write(&path, "{\n  \"hotkey\": \"Alt+·\"\n}\n").expect("write config");
         std::fs::write(
-            &path,
-            r#"hotkey = "Alt+·"
-
-[[apiProviders]]
-id = "provider-a"
-name = "Provider A"
-baseUrl = "https://api.example.com/v1"
-enableAudio = false
-
-[[apiProviders.models]]
-id = "model-a"
-model = "gpt-4.1"
-enableAudio = false
-
-[[apiProviders.models]]
-id = "model-b"
-model = "gpt-4.1-mini"
-enableAudio = false
+            providers_dir.join("provider-a.json"),
+            r#"{
+  "kind": "api",
+  "id": "provider-a",
+  "name": "Provider A",
+  "baseUrl": "https://api.example.com/v1",
+  "enableAudio": false,
+  "models": {
+    "gpt-4.1": { "enableAudio": false },
+    "gpt-4.1-mini": { "enableAudio": false }
+  }
+}
 "#,
         )
-        .expect("write config without apiConfigs");
+        .expect("write provider config without apiConfigs");
 
         let config = read_config(&path).expect("read config");
         let ids = config
@@ -1989,7 +2049,14 @@ enableAudio = false
             .iter()
             .map(|api| api.id.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(ids, vec!["provider-a::model-a", "provider-a::model-b"]);
+        assert_eq!(
+            ids,
+            vec![
+                "provider-a::gpt-4.1::medium",
+                "provider-a::gpt-4.1-mini::medium"
+            ],
+            "一个模型一档等级就是一个端点"
+        );
         assert_eq!(config.api_configs[0].name, "Provider A/gpt-4.1");
     }
 
@@ -2001,12 +2068,12 @@ enableAudio = false
             .expect("create config dir");
         std::fs::write(
             &state.config_path,
-            r#"hotkey = "Alt+·"
-
-[[mcpServers]]
-id = "embedded-mcp"
-name = "Embedded"
-definitionJson = "{\"command\":\"npx\"}"
+            r#"{
+  "hotkey": "Alt+·",
+  "mcpServers": [
+    { "id": "embedded-mcp", "name": "Embedded", "definitionJson": "{\"command\":\"npx\"}" }
+  ]
+}
 "#,
         )
         .expect("write config with embedded mcp servers");
@@ -2715,6 +2782,1398 @@ definitionJson = "{\"command\":\"npx\"}"
     }
 
 
+    /// 只有旧的 `config.toml`：`requestFormat = "grok"` 在内存里改写成 `xai` 后落成 JSON 多文件。
+    /// 版本推进到 11，旧 TOML 留在原地不删不改，第二次启动不再进入这一档。
+    #[test]
+    fn v11_should_write_json_files_and_leave_legacy_toml() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let legacy_path = state.config_path.with_file_name("config.toml");
+        let legacy_text = "hotkey = \"Alt+·\"\n\n[[apiProviders]]\nid = \"p1\"\nname = \"旧供应商\"\nrequestFormat = \"grok\"\nbaseUrl = \"https://example.com/v1\"\n\n[[apiProviders.models]]\nid = \"m1\"\nmodel = \"grok-4\"\n";
+        std::fs::write(&legacy_path, legacy_text).expect("写旧配置");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(
+            state_service_get_data_migration_version(&state).expect("读迁移版本"),
+            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            "版本必须推进到 12"
+        );
+
+        let provider_path = state
+            .config_path
+            .with_file_name("providers")
+            .join("p1.json");
+        let migrated = std::fs::read_to_string(&provider_path).expect("读供应商文件");
+        assert!(
+            migrated.contains("\"requestFormat\": \"xai\""),
+            "grok 请求格式必须改写：\n{migrated}"
+        );
+        assert!(
+            migrated.contains("\"loginProvider\": \"grok\""),
+            "必须补上 loginProvider：\n{migrated}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&legacy_path).expect("读旧 TOML"),
+            legacy_text,
+            "旧 TOML 留在原地：一个字节都不许改、不许删、不许改名"
+        );
+        let backups = std::fs::read_dir(state.config_path.parent().expect("config parent"))
+            .expect("读配置目录")
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.starts_with("app_config.toml.bak-"))
+            .collect::<Vec<_>>();
+        assert!(
+            backups.is_empty(),
+            "迁移不备份旧数据，也不制造 .bak 文件：{backups:?}"
+        );
+
+        // 第二次启动：版本已到 12，这一步不再进入，磁盘一个字节不动。
+        let before = std::fs::read_to_string(&provider_path).expect("读供应商文件");
+        assert!(!run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(
+            std::fs::read_to_string(&provider_path).expect("再读供应商文件"),
+            before,
+            "第二次启动不许再改配置"
+        );
+    }
+
+    /// grok 逐行改写必须保住原行尾：CRLF 文件改写完仍是全 CRLF。
+    /// 用 `lines()` + `join("\n")` 会把整份文件归一成 LF——只该动两行，却重写了每一行。
+    #[test]
+    fn grok_rewrite_should_preserve_crlf_line_endings() {
+        let content = "hotkey = \"Alt+·\"\r\n\r\n[[apiProviders]]\r\nid = \"p1\"\r\nrequestFormat = \"grok\"\r\nbaseUrl = \"https://example.com/v1\"\r\n";
+        let migrated = crate::migration_v11_rewrite_grok_lines(content);
+
+        assert!(
+            migrated.contains("requestFormat = \"xai\"\r\nloginProvider = \"grok\"\r\n"),
+            "两行都要用 CRLF：{migrated:?}"
+        );
+        assert!(
+            !migrated.replace("\r\n", "").contains('\n'),
+            "不许出现裸 LF（行尾被归一）：{migrated:?}"
+        );
+        assert_eq!(
+            migrated.matches("\r\n").count(),
+            content.matches("\r\n").count() + 1,
+            "只新增一行：{migrated:?}"
+        );
+        assert!(
+            migrated.starts_with("hotkey = \"Alt+·\"\r\n"),
+            "未命中的行连行尾一起原样保留：{migrated:?}"
+        );
+    }
+
+    /// 文件末尾没有换行时：新行插在它后面，文件仍然不以换行结束。
+    #[test]
+    fn grok_rewrite_should_keep_missing_final_newline() {
+        let migrated = crate::migration_v11_rewrite_grok_lines("requestFormat = \"grok\"");
+        assert_eq!(
+            migrated, "requestFormat = \"xai\"\nloginProvider = \"grok\"",
+            "末尾不许凭空补换行"
+        );
+
+        let migrated_lf = crate::migration_v11_rewrite_grok_lines("requestFormat = \"grok\"\n");
+        assert_eq!(
+            migrated_lf, "requestFormat = \"xai\"\nloginProvider = \"grok\"\n",
+            "原本有换行才补换行"
+        );
+    }
+
+    /// 迁移内的原子写：替换失败时返回错误，且不留下临时文件（半截配置比没搬更糟）。
+    #[test]
+    fn migration_atomic_write_should_clean_tmp_on_failure() {
+        let dir = std::env::temp_dir().join(format!(
+            "pai-mig-atomic-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|duration| duration.as_nanos())
+                .unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&dir).expect("create temp dir");
+        let target = dir.join("app_config.toml");
+        // 用目录占住目标路径：rename 到目录必失败，且不受文件占用这类瞬时状态影响。
+        std::fs::create_dir_all(&target).expect("用目录占住目标");
+
+        let err = crate::migration_write_bytes_atomic(&target, b"hotkey = \"Ctrl+K\"\n")
+            .expect_err("目标被目录占住时必须失败");
+        assert!(err.contains("替换目标文件失败"), "错误要说清是替换失败：{err}");
+
+        let leftovers: Vec<String> = std::fs::read_dir(&dir)
+            .expect("read dir")
+            .filter_map(|entry| entry.ok())
+            .map(|entry| entry.file_name().to_string_lossy().to_string())
+            .filter(|name| name.contains(".mig.tmp"))
+            .collect();
+        assert!(leftovers.is_empty(), "失败后不许留临时文件：{leftovers:?}");
+    }
+
+    /// 配置 JSON 化：单份 TOML → `app_config.json` + `providers/` + `remote_contacts/`，
+    /// 并把存量里的模型 id 引用改写成语义等价的三段式端点 id。
+    #[test]
+    fn config_json_should_convert_toml_into_provider_files_and_rewrite_refs() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let toml_text = r#"hotkey = "Alt+·"
+expertApiConfigId = "p1::m1"
+visionApiConfigId = "p1::m1"
+toolReviewApiConfigId = "gone::nope"
+
+[[apiProviders]]
+id = "p1"
+name = "P1"
+requestFormat = "openai"
+baseUrl = "https://example.com/v1"
+apiKeys = ["k1", "k2"]
+
+[[apiProviders.models]]
+id = "m1"
+model = "grok-4"
+enableImage = true
+reasoningEffort = "high"
+
+[[apiProviders.models]]
+id = "m2"
+model = "grok-5"
+
+[[imageProviders]]
+id = "ip"
+name = "IP"
+providerType = "comfyui"
+baseUrl = "https://image.example.com/v1"
+
+[[imageProviders.models]]
+id = "im1"
+name = "comfy-flow"
+model = ""
+
+[[searchEngines]]
+id = "tavily"
+apiKeys = ["tvly-key"]
+
+[[remoteImChannels]]
+id = "ch1"
+name = "飞书群"
+platform = "feishu"
+"#;
+        std::fs::write(state.config_path.with_file_name("app_config.toml"), toml_text)
+            .expect("写旧 TOML");
+
+        // 人格分片里的引用也要一起改写。
+        let agents_dir = app_layout_agents_dir(&state.data_path);
+        std::fs::create_dir_all(&agents_dir).expect("create agents dir");
+        std::fs::write(
+            agents_dir.join("a.json"),
+            r#"{"id":"a","name":"A","systemPrompt":"p","apiConfigIds":["p1::m1"],"apiConfigId":"p1::m2"}"#,
+        )
+        .expect("write agent file");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(
+            state_service_get_data_migration_version(&state).expect("读迁移版本"),
+            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS
+        );
+
+        let providers = state.config_path.with_file_name("providers");
+        assert!(providers.join("p1.json").is_file(), "对话供应商要各自成文件");
+        assert!(providers.join("ip.json").is_file(), "图像供应商要各自成文件");
+        assert!(providers.join("tavily.json").is_file(), "搜索引擎要各自成文件");
+        assert!(
+            state
+                .config_path
+                .with_file_name("remote_contacts")
+                .join("ch1.json")
+                .is_file(),
+            "远程联系人要各自成文件"
+        );
+        assert!(
+            state.config_path.with_file_name("app_config.toml").exists(),
+            "旧 TOML 留在原地，迁移不删不改"
+        );
+        assert!(
+            !std::fs::read_dir(state.config_path.parent().expect("config parent"))
+                .expect("read config dir")
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.file_name().to_string_lossy().to_string())
+                .any(|name| name.starts_with("app_config.toml.bak-")),
+            "迁移不备份旧数据"
+        );
+
+        // 读回逐字段等价：供应商 / 模型 / 联系人都在，内容不变。
+        let config = read_config(&state.config_path).expect("读迁移后的配置");
+        assert_eq!(config.api_providers.len(), 1);
+        let provider = &config.api_providers[0];
+        assert_eq!(provider.id, "p1");
+        assert_eq!(provider.base_url, "https://example.com/v1");
+        assert_eq!(provider.api_keys, vec!["k1".to_string(), "k2".to_string()]);
+        assert_eq!(provider.models.len(), 2, "两个模型都要在");
+        assert_eq!(
+            provider
+                .models
+                .iter()
+                .find(|model| model.model == "grok-4")
+                .expect("grok-4 模型")
+                .reasoning_efforts,
+            vec!["high".to_string()]
+        );
+        assert_eq!(config.image_providers.len(), 1);
+        assert_eq!(config.image_providers[0].models.len(), 1);
+        assert_eq!(config.image_providers[0].models[0].name, "comfy-flow");
+        assert_eq!(
+            config.image_providers[0].models[0].model, "",
+            "空模型名（ComfyUI 工作流）必须原样保留，它是语义不是缺值"
+        );
+        assert!(
+            config
+                .search_engines
+                .iter()
+                .any(|engine| engine.id == "tavily" && engine.api_keys == vec!["tvly-key".to_string()]),
+            "搜索引擎的密钥要逐字段保留"
+        );
+        assert_eq!(config.remote_im_channels.len(), 1);
+
+        // 引用改写：旧 id → 三段式端点；指向已删除模型的引用原样留着。
+        assert_eq!(config.expert_api_config_id, "p1::grok-4::high");
+        assert_eq!(config.vision_api_config_id.as_deref(), Some("p1::grok-4::high"));
+        assert_eq!(
+            config.tool_review_api_config_id.as_deref(),
+            Some("gone::nope"),
+            "指向不存在的引用保持原样，不因此中止迁移"
+        );
+
+        let agent: Value = serde_json::from_str(
+            &std::fs::read_to_string(agents_dir.join("a.json")).expect("读人格文件"),
+        )
+        .expect("人格文件是 JSON");
+        assert_eq!(
+            agent.get("apiConfigIds").and_then(Value::as_array).expect("apiConfigIds"),
+            &vec![Value::String("p1::grok-4::high".to_string())]
+        );
+        assert_eq!(
+            agent.get("apiConfigId").and_then(Value::as_str),
+            Some("p1::grok-5::medium"),
+            "没写思考等级的旧模型按 medium 一档派生"
+        );
+
+        // 第二次启动：版本已到 12，不再迁移、磁盘一个字节不动。
+        let before = std::fs::read_to_string(providers.join("p1.json")).expect("读供应商文件");
+        assert!(!run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(
+            std::fs::read_to_string(providers.join("p1.json")).expect("再读供应商文件"),
+            before
+        );
+    }
+
+    /// 配置 JSON 化：同一供应商内同名模型合并成一条（思考等级取并集），引用按各自旧 id 改写。
+    #[test]
+    fn config_json_should_merge_same_name_models_and_keep_both_efforts() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let toml_text = r#"hotkey = "Alt+·"
+expertApiConfigId = "p1::d2"
+
+[[apiProviders]]
+id = "p1"
+name = "P1"
+baseUrl = "https://example.com/v1"
+
+[[apiProviders.models]]
+id = "d1"
+model = "dup-model"
+reasoningEffort = "low"
+
+[[apiProviders.models]]
+id = "d2"
+model = "dup-model"
+reasoningEffort = "high"
+"#;
+        std::fs::write(state.config_path.with_file_name("app_config.toml"), toml_text)
+            .expect("写同名的旧 TOML");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+
+        let provider_file: Value = serde_json::from_str(
+            &std::fs::read_to_string(
+                state.config_path.with_file_name("providers").join("p1.json"),
+            )
+            .expect("读供应商文件"),
+        )
+        .expect("供应商文件是 JSON");
+        let models = provider_file
+            .get("models")
+            .and_then(Value::as_object)
+            .expect("models 是 map");
+        assert_eq!(models.len(), 1, "同名模型只能剩一条：{provider_file}");
+        let efforts = models
+            .get("dup-model")
+            .and_then(|model| model.get("reasoningEfforts"))
+            .and_then(Value::as_array)
+            .expect("合并后要有 reasoningEfforts");
+        assert_eq!(
+            efforts,
+            &vec![
+                Value::String("low".to_string()),
+                Value::String("high".to_string())
+            ],
+            "思考等级取并集"
+        );
+
+        let config = read_config(&state.config_path).expect("读迁移后的配置");
+        assert_eq!(
+            config.expert_api_config_id, "p1::dup-model::high",
+            "引用按它自己那条旧 id 的等级改写"
+        );
+        let ids = config
+            .api_configs
+            .iter()
+            .map(|api| api.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            vec!["p1::dup-model::low", "p1::dup-model::high"],
+            "合并后仍按每档等级各派生一个端点"
+        );
+    }
+
+    /// 配置 JSON 化：会话库里的存量引用也要一起改写——
+    /// `conversation_metadata.metadata_json.preferredApiConfigId` 改成三段式，
+    /// `usage_trail.api_config_id` 改成两段（用量不区分思考等级），
+    /// 指向已删除模型的引用原样保留。合成库，不碰真实数据。
+    #[test]
+    fn config_json_should_rewrite_chat_db_references() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        // 旧 TOML：p1 下两个模型，引用从旧模型 id 起算。
+        let toml_text = r#"hotkey = "Alt+·"
+
+[[apiProviders]]
+id = "p1"
+name = "P1"
+baseUrl = "https://example.com/v1"
+apiKeys = ["k"]
+
+[[apiProviders.models]]
+id = "m1"
+model = "grok-4"
+reasoningEffort = "high"
+
+[[apiProviders.models]]
+id = "m2"
+model = "grok-5"
+"#;
+        std::fs::write(state.config_path.with_file_name("app_config.toml"), toml_text)
+            .expect("写旧 TOML");
+
+        let chat_dir = crate::app_layout_chat_dir(&state.data_path);
+        std::fs::create_dir_all(&chat_dir).expect("create chat dir");
+        let db_path = chat_dir.join("chat_metadata.sqlite");
+        {
+            let conn = rusqlite::Connection::open(&db_path).expect("open metadata db");
+            conn.execute_batch(
+                "CREATE TABLE conversation_metadata (
+                   conversation_id TEXT PRIMARY KEY,
+                   metadata_json TEXT NOT NULL,
+                   updated_at TEXT NOT NULL
+                 );
+                 CREATE TABLE usage_trail (
+                   bucket TEXT NOT NULL,
+                   conversation_id TEXT NOT NULL,
+                   api_config_id TEXT NOT NULL,
+                   provider_key TEXT NOT NULL,
+                   model_name TEXT NOT NULL,
+                   total_tokens INTEGER NOT NULL DEFAULT 0,
+                   PRIMARY KEY (bucket, conversation_id, provider_key, model_name)
+                 );",
+            )
+            .expect("create tables");
+            let insert_meta = |id: &str, meta: serde_json::Value| {
+                conn.execute(
+                    "INSERT INTO conversation_metadata (conversation_id, metadata_json, updated_at) VALUES (?1, ?2, ?3)",
+                    rusqlite::params![
+                        id,
+                        serde_json::to_string(&meta).expect("serialize meta"),
+                        "2026-01-01T00:00:00Z"
+                    ],
+                )
+                .expect("insert metadata row");
+            };
+            insert_meta(
+                "c-old-model",
+                serde_json::json!({ "id": "c-old-model", "preferredApiConfigId": "p1::m1" }),
+            );
+            insert_meta(
+                "c-missing-model",
+                serde_json::json!({ "id": "c-missing-model", "preferredApiConfigId": "gone::nope" }),
+            );
+            // 供应商 p1 存在，但它下面没有 m9 这个旧模型 id（真实数据里被删掉的模型）。
+            insert_meta(
+                "c-deleted-model",
+                serde_json::json!({ "id": "c-deleted-model", "preferredApiConfigId": "p1::m9" }),
+            );
+            insert_meta("c-no-model", serde_json::json!({ "id": "c-no-model" }));
+            let insert_trail = |bucket: &str, api_config_id: &str, model_name: &str| {
+                conn.execute(
+                    "INSERT INTO usage_trail (bucket, conversation_id, api_config_id, provider_key, model_name, total_tokens) VALUES (?1, ?2, ?3, ?4, ?5, 10)",
+                    rusqlite::params![bucket, "c-old-model", api_config_id, "p1", model_name],
+                )
+                .expect("insert usage row");
+            };
+            insert_trail("2026-01-01T10:00:00", "p1::m1", "grok-4");
+            insert_trail("2026-01-01T11:00:00", "p1::m2", "grok-5");
+            insert_trail("2026-01-01T12:00:00", "gone::nope", "gone");
+            // 同上：供应商在、模型已被删的用量行也不许被改写或丢弃。
+            insert_trail("2026-01-01T12:30:00", "p1::m9", "m9");
+        }
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+
+        let conn = rusqlite::Connection::open(&db_path).expect("reopen metadata db");
+        let read_meta = |id: &str| -> serde_json::Value {
+            let raw: String = conn
+                .query_row(
+                    "SELECT metadata_json FROM conversation_metadata WHERE conversation_id=?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .expect("read metadata row");
+            serde_json::from_str(&raw).expect("parse metadata json")
+        };
+        assert_eq!(
+            read_meta("c-old-model")["preferredApiConfigId"],
+            serde_json::json!("p1::grok-4::high"),
+            "会话的模型选择要改成三段式，等级取那条旧模型原本的档位"
+        );
+        assert_eq!(
+            read_meta("c-missing-model")["preferredApiConfigId"],
+            serde_json::json!("gone::nope"),
+            "指向已删模型的引用原样保留"
+        );
+        assert_eq!(
+            read_meta("c-deleted-model")["preferredApiConfigId"],
+            serde_json::json!("p1::m9"),
+            "供应商还在、只是那个旧模型 id 已被删，引用同样原样保留，不许清空也不许猜"
+        );
+        assert!(
+            read_meta("c-no-model")
+                .get("preferredApiConfigId")
+                .is_none(),
+            "本来没配模型选择的会话不许被凭空塞一个值"
+        );
+
+        let trail_ids = {
+            let mut statement = conn
+                .prepare("SELECT api_config_id FROM usage_trail ORDER BY bucket")
+                .expect("prepare usage query");
+            let rows = statement
+                .query_map([], |row| row.get::<_, String>(0))
+                .expect("query usage rows");
+            rows.filter_map(Result::ok).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            trail_ids,
+            vec![
+                "p1::grok-4".to_string(),
+                "p1::grok-5".to_string(),
+                "gone::nope".to_string(),
+                "p1::m9".to_string()
+            ],
+            "用量台账只记两段「供应商::模型名」，不区分思考等级；已删模型原样保留"
+        );
+
+        // 其余列不许被这条 UPDATE 带走。
+        let (provider_key, model_name, total): (String, String, i64) = conn
+            .query_row(
+                "SELECT provider_key, model_name, total_tokens FROM usage_trail WHERE bucket='2026-01-01T10:00:00'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )
+            .expect("read usage row");
+        assert_eq!(provider_key, "p1");
+        assert_eq!(model_name, "grok-4");
+        assert_eq!(total, 10);
+    }
+
+    /// 旧文件读不出来（非 UTF-8）：迁移跳过这一档，**版本照常推进**，旧文件留在原地。
+    ///
+    /// 这是 `pai迁移规范` 的硬要求：迁移没有失败状态，也不为「读不懂」设计重试——版本停在 10
+    /// 会让用户每次启动都撞同一堵墙，而推进之后这份旧数据就永久退出视野，不再被读。
+    #[test]
+    fn unreadable_legacy_config_should_advance_version_and_leave_files_alone() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let legacy_path = state.config_path.with_file_name("config.toml");
+        let raw = [0xFFu8, 0xFE, 0x00, 0x41, 0x0A];
+        std::fs::write(&legacy_path, raw).expect("写非 UTF-8 旧配置");
+
+        let _ = run_app_data_migrations_with_state(&state, &AppConfig::default());
+
+        assert_eq!(
+            state_service_get_data_migration_version(&state).expect("读迁移版本"),
+            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            "读不出来也照常推进版本：迁移不允许失败，也没有『下次重试』这条出路"
+        );
+        assert_eq!(
+            std::fs::read(&legacy_path).expect("读旧配置字节"),
+            raw,
+            "旧文件不许被改写、也不许被删"
+        );
+        assert!(
+            !state.config_path.exists(),
+            "读不出来就没东西可写，不许凭空造出新布局"
+        );
+        assert!(
+            !state.config_path.with_file_name("providers").exists(),
+            "读不出来时不许生成供应商目录"
+        );
+        assert!(
+            !state.config_path.with_file_name("app_config.toml").exists(),
+            "迁移不做文件名中间跳，也不许留下 app_config.toml"
+        );
+
+        // 下次启动：版本已到 11，不会再进这一档，也不会再去读那份坏掉的旧文件。
+        let _ = run_app_data_migrations_with_state(&state, &AppConfig::default());
+        assert_eq!(
+            std::fs::read(&legacy_path).expect("再读旧配置字节"),
+            raw,
+            "旧文件仍然一个字节都不动"
+        );
+        assert!(!state.config_path.exists());
+    }
+
+    /// 现行配置被外部写坏、旧 TOML 还在、版本停在 10 时：迁移按 TOML 写新布局，把坏文件换掉。
+    ///
+    /// 迁移不看现有 JSON 是否读得出来——它只做「把旧 TOML 按新布局写出去」。旧 TOML 留在原地。
+    #[test]
+    fn config_json_should_overwrite_broken_current_config_from_toml() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let toml_text = r#"hotkey = "Alt+·"
+
+[[apiProviders]]
+id = "p1"
+name = "P1"
+baseUrl = "https://example.com/v1"
+apiKeys = ["k"]
+
+[[apiProviders.models]]
+id = "m1"
+model = "grok-4"
+"#;
+        let legacy_toml = state.config_path.with_file_name("app_config.toml");
+        std::fs::write(&legacy_toml, toml_text).expect("写旧 TOML");
+        // 现行配置被外部写坏：不是合法 JSON。
+        std::fs::write(&state.config_path, "{ 这不是 JSON").expect("写坏现行配置");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+
+        let config = read_config(&state.config_path).expect("现行配置要能被读回来");
+        assert_eq!(
+            config.api_providers.len(),
+            1,
+            "从 TOML 写出的供应商要在，坏文件要被换掉"
+        );
+        assert!(legacy_toml.exists(), "旧 TOML 留在原地，迁移不删不改");
+        assert_eq!(
+            state_service_get_data_migration_version(&state).expect("读迁移版本"),
+            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS
+        );
+    }
+
+    /// 旧 TOML 里思考等级是单数字段 `reasoningEffort`（字符串），新结构是数组
+    /// `reasoningEfforts`。这条钉住反序列化：单数、复数、缺失三种写法都要落到对的值上。
+    #[test]
+    fn legacy_singular_reasoning_effort_should_deserialize_into_list() {
+        let cfg: AppConfig = toml::from_str(
+            r#"
+hotkey = "Alt+·"
+
+[[apiProviders]]
+id = "p1"
+name = "P1"
+baseUrl = "https://example.com/v1"
+
+[[apiProviders.models]]
+model = "m-singular"
+reasoningEffort = "low"
+
+[[apiProviders.models]]
+model = "m-plural"
+reasoningEfforts = ["high", "max"]
+
+[[apiProviders.models]]
+model = "m-missing"
+"#,
+        )
+        .expect("解析旧 TOML");
+
+        let models = &cfg.api_providers[0].models;
+        assert_eq!(
+            models[0].reasoning_efforts,
+            vec!["low".to_string()],
+            "单数 reasoningEffort 必须进数组，不许取默认值"
+        );
+        assert_eq!(
+            models[1].reasoning_efforts,
+            vec!["high".to_string(), "max".to_string()],
+            "复数 reasoningEfforts 原样保留"
+        );
+        assert_eq!(
+            models[2].reasoning_efforts,
+            vec!["medium".to_string()],
+            "缺失时才取默认值"
+        );
+    }
+
+    /// 同一份形状走 JSON 也要对：读盘那次反序列化用的是 JSON，不能只有 TOML 对。
+    #[test]
+    fn legacy_singular_reasoning_effort_should_deserialize_from_json_too() {
+        let cfg: AppConfig = serde_json::from_str(
+            r#"{
+  "hotkey": "Alt+·",
+  "apiProviders": [
+    { "id": "p1", "name": "P1", "baseUrl": "https://example.com/v1",
+      "models": [{ "model": "m1", "reasoningEffort": "xhigh" }] }
+  ]
+}"#,
+        )
+        .expect("解析 JSON");
+        assert_eq!(
+            cfg.api_providers[0].models[0].reasoning_efforts,
+            vec!["xhigh".to_string()]
+        );
+    }
+
+    /// 读路径必须把 `providers/*.json` 里的 `reasoningEfforts` 原样读回来。
+    ///
+    /// 真机事故的最小复现口：文件里是正确的三级数组，读出内存后不许回落成默认 `["medium"]`。
+    #[test]
+    fn provider_file_should_keep_reasoning_efforts_on_read() {
+        let state = config_test_state();
+        let providers_dir = state.config_path.with_file_name("providers");
+        std::fs::create_dir_all(&providers_dir).expect("create providers dir");
+        std::fs::write(
+            providers_dir.join("p1.json"),
+            r#"{
+  "kind": "api",
+  "id": "p1",
+  "name": "P1",
+  "baseUrl": "https://example.com/v1",
+  "models": {
+    "grok-4": { "reasoningEfforts": ["low", "medium", "high"] },
+    "grok-5": { "reasoningEfforts": ["xhigh"] },
+    "grok-6": {}
+  }
+}"#,
+        )
+        .expect("write provider file");
+        std::fs::write(&state.config_path, "{\n  \"hotkey\": \"Alt+·\"\n}\n").expect("write main");
+
+        let config = crate::read_app_config_from_files(&state.config_path).expect("读配置");
+        let efforts = config.api_providers[0]
+            .models
+            .iter()
+            .map(|model| (model.model.clone(), model.reasoning_efforts.clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            efforts,
+            vec![
+                ("grok-4".to_string(), vec!["low".to_string(), "medium".to_string(), "high".to_string()]),
+                ("grok-5".to_string(), vec!["xhigh".to_string()]),
+                ("grok-6".to_string(), vec!["medium".to_string()]),
+            ],
+            "多值原样读回，单值也在，只有缺失时才取默认"
+        );
+    }
+
+    /// 写路径：迁移用的 `migration_v11_provider_file_value` 序列化结果里，
+    /// `reasoningEfforts` 必须是内存里的那份数组。
+    #[test]
+    fn provider_file_value_should_serialize_reasoning_efforts() {
+        let provider = test_provider_with_models("p1", &["grok-4"]);
+        let mut provider = provider;
+        provider.models[0].reasoning_efforts =
+            vec!["low".to_string(), "medium".to_string(), "high".to_string()];
+        let value = crate::migration_v11_provider_file_value("api", &provider)
+            .expect("序列化供应商文件");
+        assert_eq!(
+            value
+                .get("models")
+                .and_then(Value::as_object)
+                .and_then(|models| models.get("grok-4"))
+                .and_then(|model| model.get("reasoningEfforts")),
+            Some(&serde_json::json!(["low", "medium", "high"])),
+            "写盘必须保住等级：{value}"
+        );
+    }
+
+    /// 写→读完整往返：内存里的多档等级落盘再读回必须一模一样。
+    ///
+    /// 这条是事故的主回归口：读路径与写路径各自单测都绿时，往返仍可能不一样。
+    #[test]
+    fn config_roundtrip_should_keep_reasoning_efforts() {
+        let state = config_test_state();
+        let mut config = AppConfig::default();
+        let mut provider = test_provider_with_models("p1", &["grok-4", "grok-5"]);
+        provider.models[0].reasoning_efforts =
+            vec!["low".to_string(), "medium".to_string(), "high".to_string()];
+        provider.models[1].reasoning_efforts = vec!["xhigh".to_string()];
+        config.api_providers = vec![provider];
+
+        crate::write_config(&state.config_path, &config).expect("写盘");
+        let read_back = crate::read_config(&state.config_path).expect("读回");
+        assert_eq!(
+            read_back.api_providers[0]
+                .models
+                .iter()
+                .map(|model| model.reasoning_efforts.clone())
+                .collect::<Vec<_>>(),
+            vec![
+                vec!["low".to_string(), "medium".to_string(), "high".to_string()],
+                vec!["xhigh".to_string()],
+            ],
+            "往返不许把等级改成默认值"
+        );
+    }
+
+    /// 端到端：迁移写出的文件 → 读回内存 → 再保存一次 → 再读回，思考等级全程不许变。
+    ///
+    /// 这是真机事故的整链回归口。任何一段把等级丢掉，这条都会红。
+    #[test]
+    fn migration_then_read_then_save_should_keep_reasoning_efforts() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let toml_text = r#"hotkey = "Alt+·"
+
+[[apiProviders]]
+id = "p1"
+name = "P1"
+baseUrl = "https://example.com/v1"
+apiKeys = ["k"]
+
+[[apiProviders.models]]
+model = "m-single"
+reasoningEffort = "low"
+
+[[apiProviders.models]]
+model = "m-multi"
+reasoningEfforts = ["high", "xhigh"]
+
+[[apiProviders.models]]
+model = "m-default"
+reasoningEffort = "default"
+
+[[apiProviders]]
+id = "p2"
+name = "P2"
+baseUrl = "https://example.com/v2"
+
+[[apiProviders.models]]
+model = "m-none"
+reasoningEffort = "none"
+"#;
+        std::fs::write(state.config_path.with_file_name("app_config.toml"), toml_text)
+            .expect("写旧 TOML");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+
+        let expected = vec![
+            ("p1", "m-single", vec!["low".to_string()]),
+            ("p1", "m-multi", vec!["high".to_string(), "xhigh".to_string()]),
+            ("p1", "m-default", vec!["default".to_string()]),
+            ("p2", "m-none", vec!["none".to_string()]),
+        ];
+
+        // 第一段：迁移写出的文件里必须是对的（读原始 JSON，不经过结构体）。
+        for (provider_id, model_name, efforts) in &expected {
+            let value: Value = serde_json::from_str(
+                &std::fs::read_to_string(
+                    state
+                        .config_path
+                        .with_file_name("providers")
+                        .join(format!("{provider_id}.json")),
+                )
+                .expect("读供应商文件"),
+            )
+            .expect("供应商文件是 JSON");
+            assert_eq!(
+                value
+                    .get("models")
+                    .and_then(Value::as_object)
+                    .and_then(|models| models.get(*model_name))
+                    .and_then(|model| model.get("reasoningEfforts")),
+                Some(&serde_json::json!(efforts)),
+                "迁移写出的 {provider_id}/{model_name} 等级必须对：{value}"
+            );
+        }
+
+        let collect = |config: &AppConfig| {
+            config
+                .api_providers
+                .iter()
+                .flat_map(|provider| {
+                    provider
+                        .models
+                        .iter()
+                        .map(move |model| (model.model.clone(), model.reasoning_efforts.clone()))
+                })
+                .collect::<Vec<_>>()
+        };
+        let expected_in_memory = expected
+            .iter()
+            .map(|(_, model, efforts)| (model.to_string(), efforts.clone()))
+            .collect::<Vec<_>>();
+
+        // 第二段：读回内存。
+        let mut config = crate::read_config(&state.config_path).expect("读回配置");
+        assert_eq!(collect(&config), expected_in_memory, "读路径不许丢等级");
+
+        // 第三段：再保存一次（这正是真机上被覆盖的那一步），然后再读回。
+        config.hotkey = "Ctrl+J".to_string();
+        crate::write_config(&state.config_path, &config).expect("再保存");
+        let read_back = crate::read_config(&state.config_path).expect("再读回");
+        assert_eq!(
+            collect(&read_back),
+            expected_in_memory,
+            "保存一次之后等级还在"
+        );
+    }
+
+    /// 旧 `apiConfigs`（一个配置 = 一个模型）摊成 `apiProviders`（一个供应商 = 多个模型）：
+    /// 迁移把它写成 `providers/<配置id>.json`，引用按旧 id 落到该供应商的第一个端点上。
+    ///
+    /// 写盘只留 `apiProviders`（`apiConfigs` 由它重算），所以这一步不摊就等于把这些供应商
+    /// 连同用户选的模型一起丢掉。
+    #[test]
+    fn config_json_should_convert_legacy_api_configs_into_provider_files() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let toml_text = r#"hotkey = "Alt+·"
+assistantDepartmentApiConfigId = "legacy-openai"
+
+[[apiConfigs]]
+id = "legacy-openai"
+name = "Legacy OpenAI"
+requestFormat = "openai"
+enableText = true
+enableImage = false
+enableAudio = false
+enableTools = true
+baseUrl = "https://api.openai.com/v1"
+apiKey = "legacy-key"
+model = "gpt-4.1"
+reasoningEffort = "high"
+temperature = 0.7
+contextWindowTokens = 256000
+maxOutputTokens = 8192
+"#;
+        std::fs::write(state.config_path.with_file_name("app_config.toml"), toml_text)
+            .expect("写旧 TOML");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+
+        let provider_path = state
+            .config_path
+            .with_file_name("providers")
+            .join("legacy-openai.json");
+        let provider_file: Value =
+            serde_json::from_str(&std::fs::read_to_string(&provider_path).expect("读供应商文件"))
+                .expect("供应商文件是 JSON");
+        assert_eq!(
+            provider_file.get("kind").and_then(Value::as_str),
+            Some("api")
+        );
+        assert!(
+            provider_file
+                .get("models")
+                .and_then(Value::as_object)
+                .is_some_and(|models| models.contains_key("gpt-4.1")),
+            "旧配置里的模型必须落成模型名做键的条目：{provider_file}"
+        );
+
+        let config = read_config(&state.config_path).expect("读迁移后的配置");
+        assert_eq!(
+            config.expert_api_config_id,
+            "legacy-openai::gpt-4.1::high",
+            "按旧配置 id 写的引用要改写成三段式端点 id，不许被归一清空"
+        );
+        assert_eq!(config.api_providers[0].api_keys, vec!["legacy-key".to_string()]);
+    }
+
+    /// 手改坏的供应商文件不许被写盘当成「已删除」清掉。
+    ///
+    /// 新布局正是开放给人手改的位置；删除判据如果比读判据宽，一次语法错误加一次
+    /// 保存就等于把用户的配置永久删掉，而且没有备份。
+    #[test]
+    fn write_config_should_keep_unparsable_provider_files() {
+        let state = config_test_state();
+        let path = state.config_path.clone();
+        let providers_dir = path.with_file_name("providers");
+        std::fs::create_dir_all(&providers_dir).expect("create providers dir");
+
+        // 用户手改时多了一个尾逗号：连 JSON 都解析不了。
+        let broken = providers_dir.join("broken.json");
+        std::fs::write(
+            &broken,
+            "{\n  \"kind\": \"api\",\n  \"id\": \"broken\",\n  \"name\": \"Broken\",\n}\n",
+        )
+        .expect("写坏文件");
+
+        let mut config = AppConfig::default();
+        config.api_providers = vec![
+            test_provider_with_models("provider-a", &["model-a"]),
+            test_provider_with_models("provider-b", &["model-b"]),
+        ];
+        write_config(&path, &config).expect("write config");
+        let stale = providers_dir.join("provider-b.json");
+        assert!(stale.exists(), "两条供应商各自成文件");
+
+        // 用户删掉 provider-b 再保存：它是真正失效的条目，该删。
+        config.api_providers.retain(|provider| provider.id == "provider-a");
+        write_config(&path, &config).expect("write config again");
+
+        assert!(
+            !stale.exists(),
+            "解析成功但已从配置里移除的条目，文件要清掉"
+        );
+        assert!(
+            broken.exists(),
+            "解析失败的文件读不进内存，它不是「已删除」，不许被写盘清掉"
+        );
+        assert!(providers_dir.join("provider-a.json").exists());
+    }
+
+    /// 思考等级是抽象值：大小写原样保留，派生端点 id 与引用都不许被改写。
+    ///
+    /// 前端曾经拼小写、后端只 trim，两边分叉会让 `expertApiConfigId` 匹配不上，
+    /// 再保存一次就被静默清空。后端口径是 trim 不 lower，这里钉住它。
+    #[test]
+    fn reasoning_effort_case_should_be_preserved() {
+        let state = config_test_state();
+        let path = state.config_path.clone();
+        let providers_dir = path.with_file_name("providers");
+        std::fs::create_dir_all(&providers_dir).expect("create providers dir");
+        std::fs::write(
+            &path,
+            "{\n  \"hotkey\": \"Alt+·\",\n  \"expertApiConfigId\": \"provider-a::grok-4::High\"\n}\n",
+        )
+        .expect("写主配置");
+        std::fs::write(
+            providers_dir.join("provider-a.json"),
+            r#"{
+  "kind": "api",
+  "id": "provider-a",
+  "name": "Provider A",
+  "baseUrl": "https://api.example.com/v1",
+  "enableText": true,
+  "models": {
+    "grok-4": { "reasoningEfforts": ["High"] }
+  }
+}
+"#,
+        )
+        .expect("写供应商文件");
+
+        let config = read_config(&path).expect("read config");
+        let ids = config
+            .api_configs
+            .iter()
+            .map(|api| api.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            ids,
+            vec!["provider-a::grok-4::High"],
+            "等级原样拼进端点 id，不转小写、不映射"
+        );
+        assert_eq!(
+            config.expert_api_config_id, "provider-a::grok-4::High",
+            "引用指向这个端点，不许因为大小写对不上被清空"
+        );
+    }
+
+    /// V11：旧「专家模型」键 `assistantDepartmentApiConfigId` 搬到 `expertApiConfigId`。
+    /// 这一步只看磁盘原始字节（`AppConfig` 已不认识旧键，靠它判断等于永远为空），
+    /// 且用户已经配过新键时不许覆盖。搬完由同一号里的 JSON 化把它连同模型引用一起改写成三段式端点。
+    #[test]
+    fn v11_should_carry_legacy_expert_model_key() {
+        let seed_toml = |state: &AppState, extra: &str| {
+            state_service_set_message_store_migration_version(
+                state,
+                MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+            )
+            .expect("mark message store migration complete");
+            state_service_set_data_migration_version(
+                state,
+                DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+            )
+            .expect("set migration version");
+            std::fs::write(
+                state.config_path.with_file_name("app_config.toml"),
+                format!(
+                    "{extra}hotkey = \"Alt+·\"\n\n[[apiProviders]]\nid = \"p1\"\nname = \"旧供应商\"\nbaseUrl = \"https://example.com/v1\"\napiKeys = [\"k\"]\n\n[[apiProviders.models]]\nid = \"m1\"\nmodel = \"grok-4\"\n\n[[apiProviders.models]]\nid = \"m2\"\nmodel = \"grok-5\"\n"
+                ),
+            )
+            .expect("写含旧键的配置");
+        };
+
+        let state = config_test_state();
+        seed_toml(&state, "assistantDepartmentApiConfigId = \"p1::m1\"\n");
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(
+            state_service_get_data_migration_version(&state).expect("读迁移版本"),
+            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            "版本必须推进到 12"
+        );
+
+        let migrated: Value = serde_json::from_str(
+            &std::fs::read_to_string(&state.config_path).expect("读迁移后主配置"),
+        )
+        .expect("主配置必须是 JSON");
+        assert_eq!(
+            migrated.get("expertApiConfigId").and_then(Value::as_str),
+            Some("p1::grok-4::medium"),
+            "旧键的值必须搬到新键，并随 JSON 化改写成语义等价的模型名引用：{migrated}"
+        );
+
+        assert!(
+            migrated.get("assistantDepartmentApiConfigId").is_none(),
+            "旧键不许出现在新配置里：{migrated}"
+        );
+        // 旧 TOML 一个字节都不动：迁移只读它，不改、不删、不备份。
+        let legacy_text =
+            std::fs::read_to_string(state.config_path.with_file_name("app_config.toml"))
+                .expect("读旧 TOML");
+        assert!(
+            legacy_text.contains("assistantDepartmentApiConfigId = \"p1::m1\""),
+            "旧数据不删不改，旧键照旧留在 TOML 里：\n{legacy_text}"
+        );
+
+        // 第二次启动：版本已到 12，磁盘一个字节不动。
+        let before = std::fs::read_to_string(&state.config_path).expect("读迁移后配置");
+        assert!(!run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        assert_eq!(
+            std::fs::read_to_string(&state.config_path).expect("再读配置"),
+            before,
+            "第二次启动不许再改配置"
+        );
+
+        // 新键已有值时不许覆盖：旧键有值但用户早已配过新的，以用户的为准。
+        let other = config_test_state();
+        seed_toml(
+            &other,
+            "assistantDepartmentApiConfigId = \"p1::m1\"\nexpertApiConfigId = \"p1::m2\"\n",
+        );
+
+        let _ = run_app_data_migrations_with_state(&other, &AppConfig::default());
+        let kept: Value = serde_json::from_str(
+            &std::fs::read_to_string(&other.config_path).expect("读配置"),
+        )
+        .expect("主配置必须是 JSON");
+        assert_eq!(
+            kept.get("expertApiConfigId").and_then(Value::as_str),
+            Some("p1::grok-5::medium"),
+            "用户已配的新键不许被旧键盖掉：{kept}"
+        );
+    }
+
+    /// V11 之后旧文件对业务不可见：残留一个 `config.toml` 不影响读取结果，也不会被改写。
+    #[test]
+    fn legacy_config_file_should_be_invisible_after_v11() {
+        let state = config_test_state();
+        let current_text = "{\n  \"hotkey\": \"Ctrl+K\"\n}\n";
+        std::fs::write(&state.config_path, current_text).expect("写现行配置");
+        let expected = read_config(&state.config_path).expect("读现行配置");
+
+        let legacy_path = state.config_path.with_file_name("config.toml");
+        let legacy_text = "hotkey = \"Alt+·\"\n";
+        std::fs::write(&legacy_path, legacy_text).expect("写残留旧配置");
+
+        let actual = read_config(&state.config_path).expect("再读现行配置");
+        assert_eq!(actual.hotkey, expected.hotkey, "旧文件不许影响读取结果");
+        assert_eq!(
+            std::fs::read_to_string(&legacy_path).expect("读旧配置"),
+            legacy_text,
+            "读取路径不许改写旧文件"
+        );
+    }
+
+    /// 全新安装（新旧两个配置文件名都不存在）时必须允许写盘：归一生成的 Web 访问密码要落定，
+    /// 否则用户每次重启密码都变。这与「旧文件还在、现行文件没就位时禁写」是同一判据的两面。
+    #[test]
+    fn load_config_should_create_config_file_on_fresh_install() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        assert!(!state.config_path.exists(), "初始状态不许有配置文件");
+        assert!(!state.config_path.with_file_name("config.toml").exists());
+
+        let first = crate::load_config_inner(&state).expect("首次加载配置");
+        assert!(
+            state.config_path.exists(),
+            "全新安装首读必须创建配置文件，否则 Web 访问密码每次重启都变"
+        );
+        let written: Value = serde_json::from_str(
+            &std::fs::read_to_string(&state.config_path).expect("读配置文件"),
+        )
+        .expect("落盘的必须是 JSON");
+        assert_eq!(
+            written.get("webAccessPassword").and_then(Value::as_str),
+            Some(first.web_access_password.as_str()),
+            "密码必须落盘固定：{written}"
+        );
+
+        let second = crate::load_config_inner(&state).expect("再次加载配置");
+        assert_eq!(
+            first.web_access_password, second.web_access_password,
+            "落盘之后密码不许再变"
+        );
+    }
+
+    /// 旧数据对业务不可见（`pai迁移规范` 第二条验收）：磁盘上只剩一份读不出来的旧 TOML 时，
+    /// 普通读取给出的结果与「一个旧文件都没有」完全相同——不报错、不去读它、不因此改写它。
+    #[test]
+    fn load_config_should_ignore_legacy_config_file() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        // 旧文件名被一个目录占住：读它必然失败。迁移读到它会跳过，版本照常推进。
+        let legacy_path = state.config_path.with_file_name("config.toml");
+        std::fs::create_dir_all(&legacy_path).expect("用目录占住旧文件名");
+
+        let _ = run_app_data_migrations_with_state(&state, &AppConfig::default());
+        assert_eq!(
+            state_service_get_data_migration_version(&state).expect("读迁移版本"),
+            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            "读不出来也照常推进版本"
+        );
+        assert!(legacy_path.is_dir(), "迁移不许动旧数据");
+        assert!(
+            !state.config_path.exists(),
+            "读不出来时不许凭空造出 app_config.json"
+        );
+
+        // 业务侧读配置：完全不看旧文件，给出默认配置并照常补写新文件。
+        let config = crate::load_config_inner(&state).expect("旧数据不可见，读配置不许报错");
+        assert!(state.config_path.exists(), "读路径照常补写新布局文件");
+
+        // 与「一个旧文件都没有」的对照结果相同（密码是随机生成的，只比业务字段）。
+        let fresh = config_test_state();
+        state_service_set_message_store_migration_version(
+            &fresh,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        let expected = crate::load_config_inner(&fresh).expect("无旧文件的对照");
+        assert_eq!(config.hotkey, expected.hotkey, "旧数据不许影响读取结果");
+        assert_eq!(config.ui_language, expected.ui_language);
+        assert_eq!(
+            config.simple_setup_mode, expected.simple_setup_mode,
+            "旧数据不许影响可用性判断"
+        );
+    }
+
+    /// 只有旧 `config.toml` 的用户：迁移直接按名字找到它，一次落成 JSON 多文件，
+    /// 不存在 `config.toml → app_config.toml` 的中间跳。
+    #[test]
+    fn migration_should_read_legacy_config_toml_directly() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V2_ASSISTANT_WORKSPACE_FOR_EMPTY_SHELL_WORKSPACES,
+        )
+        .expect("set migration version");
+
+        let legacy_path = state.config_path.with_file_name("config.toml");
+        let legacy_text = "hotkey = \"Alt+·\"\n";
+        std::fs::write(&legacy_path, legacy_text).expect("写旧配置");
+
+        let _ = run_app_data_migrations_with_state(&state, &AppConfig::default());
+
+        let migrated: Value = serde_json::from_str(
+            &std::fs::read_to_string(&state.config_path).expect("读迁移后的主配置"),
+        )
+        .expect("主配置必须是 JSON");
+        assert_eq!(
+            migrated.get("hotkey").and_then(Value::as_str),
+            Some("Alt+·"),
+            "迁移后的 JSON 必须来自旧配置的真实内容：{migrated}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&legacy_path).expect("读旧 TOML"),
+            legacy_text,
+            "旧 TOML 留在原地：一个字节都不许改、不许删、不许改名"
+        );
+        let backups = std::fs::read_dir(state.config_path.parent().expect("config parent"))
+            .expect("读配置目录")
+            .flatten()
+            .filter_map(|entry| entry.file_name().into_string().ok())
+            .filter(|name| name.starts_with("app_config.toml.bak-"))
+            .collect::<Vec<_>>();
+        assert!(
+            backups.is_empty(),
+            "迁移不备份旧数据，也不制造 .bak 文件：{backups:?}"
+        );
+        assert!(
+            !state.config_path.with_file_name("app_config.toml").exists(),
+            "迁移不经过 app_config.toml 这个中间名"
+        );
+    }
+
+    /// 主配置写不进去时：引用改写不会发生，版本照常推进，旧 TOML 留在原地。
+    ///
+    /// 顺序是「先写新结构，再改引用」——写失败就返回，人格里的引用保持旧形态，不会被改成
+    /// 指向一堆根本没落盘的端点。而迁移没有失败状态：这一档出问题只记日志，版本照样推进。
+    ///
+    /// 构造方式：用同名目录占住 `app_config.json` 的位置，替换主配置必失败（不依赖文件占用
+    /// 这类瞬时状态）。
+    #[test]
+    fn config_json_should_advance_version_even_when_write_fails() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        let legacy_text = "hotkey = \"Alt+·\"\n\n[[apiProviders]]\nid = \"p1\"\nname = \"P1\"\nbaseUrl = \"https://example.com/v1\"\napiKeys = [\"k\"]\n\n[[apiProviders.models]]\nid = \"m1\"\nmodel = \"grok-4\"\nreasoningEffort = \"high\"\n";
+        let legacy_path = state.config_path.with_file_name("config.toml");
+        std::fs::write(&legacy_path, legacy_text).expect("写旧配置");
+
+        let agents_dir = crate::app_layout_agents_dir(&state.data_path);
+        std::fs::create_dir_all(&agents_dir).expect("create agents dir");
+        let agent_path = agents_dir.join("p-researcher.json");
+        std::fs::write(
+            &agent_path,
+            "{\n  \"id\": \"p-researcher\",\n  \"apiConfigIds\": [\"p1::m1\"]\n}\n",
+        )
+        .expect("写人格分片");
+
+        // 让「写主配置」这一步稳定失败：主配置位置被一个目录占住。
+        std::fs::create_dir_all(&state.config_path).expect("用目录占住主配置位置");
+
+        let _ = run_app_data_migrations_with_state(&state, &AppConfig::default());
+
+        let agent_text = std::fs::read_to_string(&agent_path).expect("读人格分片");
+        assert!(
+            agent_text.contains("\"p1::m1\""),
+            "配置没写成就没有可指向的端点，引用必须原样保留：{agent_text}"
+        );
+        assert!(state.config_path.is_dir(), "写失败时主配置仍是那个占位目录");
+        assert_eq!(
+            std::fs::read_to_string(&legacy_path).expect("读旧配置"),
+            legacy_text,
+            "旧 TOML 留在原地，一个字节都不动"
+        );
+        assert_eq!(
+            state_service_get_data_migration_version(&state).expect("读迁移版本"),
+            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            "写失败也照常推进版本：迁移不允许失败，也没有『下次重试』"
+        );
+    }
+
     #[test]
     fn load_agents_should_never_return_err_for_bad_agents_file() {
         let state = config_test_state();
@@ -2808,3 +4267,275 @@ definitionJson = "{\"command\":\"npx\"}"
             .expect("pai");
         assert_eq!(pai_reloaded.name, "改名后的 Pai", "改过的内置要持久生效");
     }
+
+    // ==================== 思考等级失配的自动降级 ====================
+    // 口径：等级已经不在该模型的等级列表里时，引用降到该模型的最低档；供应商/模型不存在才叫
+    // 不可用。等级序 default → none → minimal → low → medium → high → xhigh → max，
+    // 未知等级排在已知档位之后并保持原有相对顺序。
+
+    fn provider_with_reasoning_efforts(
+        provider_id: &str,
+        model: &str,
+        efforts: &[&str],
+    ) -> ApiProviderConfig {
+        let mut provider = test_provider_with_models(provider_id, &[model]);
+        provider.api_keys = vec!["k1".to_string()];
+        provider.models[0].reasoning_efforts =
+            efforts.iter().map(|value| value.to_string()).collect();
+        provider
+    }
+
+    fn config_with_single_provider(provider: ApiProviderConfig) -> AppConfig {
+        let mut config = AppConfig::default();
+        config.api_providers = vec![provider];
+        expand_api_configs_from_providers(&mut config);
+        config
+    }
+
+    #[test]
+    fn reasoning_effort_order_should_put_unknown_levels_after_known_ones() {
+        assert_eq!(
+            sorted_reasoning_efforts(&[
+                "turbo".to_string(),
+                "high".to_string(),
+                "fast".to_string(),
+                "default".to_string(),
+            ]),
+            vec![
+                "default".to_string(),
+                "high".to_string(),
+                "turbo".to_string(),
+                "fast".to_string()
+            ],
+            "已知档位按固定序在前，未知档位保持原有相对顺序排在后面"
+        );
+        assert_eq!(
+            lowest_reasoning_effort(&[]),
+            default_reasoning_effort(),
+            "等级列表为空时走既有兜底"
+        );
+    }
+
+    #[test]
+    fn remap_should_downgrade_unknown_reasoning_effort_to_lowest() {
+        let config = config_with_single_provider(provider_with_reasoning_efforts(
+            "p1",
+            "grok-4",
+            &["high", "low"],
+        ));
+
+        assert_eq!(
+            remap_legacy_api_config_id_to_endpoint(&config, "p1::grok-4::max"),
+            "p1::grok-4::low",
+            "等级不在模型列表里要降到最低档（按档位序，不是按列表顺序），而不是判整条引用无效"
+        );
+    }
+
+    #[test]
+    fn remap_should_keep_matching_reasoning_effort() {
+        let config = config_with_single_provider(provider_with_reasoning_efforts(
+            "p1",
+            "grok-4",
+            &["low", "high"],
+        ));
+
+        assert_eq!(
+            remap_legacy_api_config_id_to_endpoint(&config, "p1::grok-4::high"),
+            "p1::grok-4::high",
+            "等级命中时必须原样返回，防过度降级"
+        );
+    }
+
+    #[test]
+    fn remap_should_fill_missing_reasoning_effort() {
+        let config = config_with_single_provider(provider_with_reasoning_efforts(
+            "p1",
+            "grok-4",
+            &["medium", "low"],
+        ));
+
+        assert_eq!(
+            remap_legacy_api_config_id_to_endpoint(&config, "p1::grok-4"),
+            "p1::grok-4::low",
+            "两段式引用要补上最低档，模型在就不能说它不可用"
+        );
+    }
+
+    #[test]
+    fn remap_should_leave_reference_when_model_or_provider_missing() {
+        let config = config_with_single_provider(provider_with_reasoning_efforts(
+            "p1",
+            "grok-4",
+            &["low"],
+        ));
+
+        assert_eq!(
+            remap_legacy_api_config_id_to_endpoint(&config, "p1::ghost::max"),
+            "p1::ghost::max",
+            "模型不存在时不猜一个端点出来，原样留给下游判「模型不可用」"
+        );
+        assert_eq!(
+            remap_legacy_api_config_id_to_endpoint(&config, "px::grok-4::max"),
+            "px::grok-4::max",
+            "供应商不存在同样原样返回"
+        );
+    }
+
+    #[test]
+    fn normalize_should_downgrade_expert_slot_instead_of_clearing_it() {
+        let mut config = config_with_single_provider(provider_with_reasoning_efforts(
+            "p1",
+            "grok-4",
+            &["low", "high"],
+        ));
+        config.expert_api_config_id = "p1::grok-4::max".to_string();
+
+        normalize_app_config(&mut config);
+
+        assert_eq!(
+            config.expert_api_config_id, "p1::grok-4::low",
+            "等级失配只降级，不能把专家槽清空（清空等于会话变成没有模型）"
+        );
+    }
+
+    /// 迁移期就要把等级转好：存量引用（人格分片、会话首选模型）等级失配时降到该模型最低档，
+    /// 等级命中时不动。读回再归一一次不许二次改写。
+    #[test]
+    fn config_json_should_downgrade_misplaced_reasoning_effort_refs() {
+        let state = config_test_state();
+        state_service_set_message_store_migration_version(
+            &state,
+            MESSAGE_STORE_MIGRATION_CURRENT_VERSION,
+        )
+        .expect("mark message store migration complete");
+        state_service_set_data_migration_version(
+            &state,
+            DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER,
+        )
+        .expect("set migration version");
+
+        // 旧 TOML 里模型只支持 low / high；引用则指向列表外的档位。
+        let toml_text = r#"hotkey = "Alt+·"
+expertApiConfigId = "p1::m1"
+
+[[apiProviders]]
+id = "p1"
+name = "P1"
+requestFormat = "openai"
+baseUrl = "https://example.com/v1"
+apiKeys = ["k1"]
+
+[[apiProviders.models]]
+id = "m1"
+model = "grok-4"
+reasoningEfforts = ["low", "high"]
+"#;
+        std::fs::write(state.config_path.with_file_name("app_config.toml"), toml_text)
+            .expect("写旧 TOML");
+
+        let agents_dir = app_layout_agents_dir(&state.data_path);
+        std::fs::create_dir_all(&agents_dir).expect("create agents dir");
+        std::fs::write(
+            agents_dir.join("a.json"),
+            r#"{"id":"a","name":"A","systemPrompt":"p","apiConfigIds":["p1::grok-4::medium","p1::m1"],"apiConfigId":"p1::grok-4::high"}"#,
+        )
+        .expect("write agent file");
+
+        let chat_dir = crate::app_layout_chat_dir(&state.data_path);
+        std::fs::create_dir_all(&chat_dir).expect("create chat dir");
+        {
+            let conn = rusqlite::Connection::open(chat_dir.join("chat_metadata.sqlite"))
+                .expect("open metadata db");
+            conn.execute_batch(
+                "CREATE TABLE conversation_metadata (
+                   conversation_id TEXT PRIMARY KEY,
+                   metadata_json TEXT NOT NULL,
+                   updated_at TEXT NOT NULL
+                 );
+                 CREATE TABLE usage_trail (
+                   bucket TEXT NOT NULL,
+                   conversation_id TEXT NOT NULL,
+                   api_config_id TEXT NOT NULL,
+                   provider_key TEXT NOT NULL,
+                   model_name TEXT NOT NULL,
+                   total_tokens INTEGER NOT NULL DEFAULT 0,
+                   PRIMARY KEY (bucket, conversation_id, provider_key, model_name)
+                 );",
+            )
+            .expect("create tables");
+            conn.execute(
+                "INSERT INTO conversation_metadata (conversation_id, metadata_json, updated_at) VALUES (?1, ?2, ?3)",
+                rusqlite::params![
+                    "c-misplaced",
+                    r#"{"id":"c-misplaced","preferredApiConfigId":"p1::grok-4::medium"}"#,
+                    "2026-01-01T00:00:00Z"
+                ],
+            )
+            .expect("insert metadata row");
+        }
+
+        assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
+
+        let config = read_config(&state.config_path).expect("读迁移后的配置");
+        assert_eq!(
+            config.expert_api_config_id, "p1::grok-4::low",
+            "槽位引用等级失配要降级到最低档"
+        );
+
+        let agent: Value = serde_json::from_str(
+            &std::fs::read_to_string(agents_dir.join("a.json")).expect("读人格文件"),
+        )
+        .expect("人格文件是 JSON");
+        assert_eq!(
+            agent.get("apiConfigIds").and_then(Value::as_array).expect("apiConfigIds"),
+            &vec![
+                Value::String("p1::grok-4::low".to_string()),
+                Value::String("p1::grok-4::low".to_string()),
+            ],
+            "人格引用：失配降级、旧 id 改名后同样降级"
+        );
+        assert_eq!(
+            agent.get("apiConfigId").and_then(Value::as_str),
+            Some("p1::grok-4::high"),
+            "等级命中的引用必须原样不动"
+        );
+
+        let conn = rusqlite::Connection::open(chat_dir.join("chat_metadata.sqlite"))
+            .expect("open metadata db");
+        let stored: String = conn
+            .query_row(
+                "SELECT metadata_json FROM conversation_metadata WHERE conversation_id = 'c-misplaced'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("读会话元数据");
+        let stored: Value = serde_json::from_str(&stored).expect("元数据是 JSON");
+        assert_eq!(
+            stored.get("preferredApiConfigId").and_then(Value::as_str),
+            Some("p1::grok-4::low"),
+            "会话首选模型等级失配要在迁移期就转好，不能等打开会话才发现"
+        );
+
+        // 幂等：再读一次（读路径会再归一）+ 再跑一次迁移，引用都不再被改写第二次。
+        assert_eq!(
+            read_config(&state.config_path)
+                .expect("再读配置")
+                .expert_api_config_id,
+            "p1::grok-4::low",
+            "已降到最低档的引用不许被再降一次（最低档就是终点）"
+        );
+        assert!(!run_app_data_migrations_with_state(&state, &AppConfig::default()));
+        let stored_after: String = conn
+            .query_row(
+                "SELECT metadata_json FROM conversation_metadata WHERE conversation_id = 'c-misplaced'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("再读会话元数据");
+        assert_eq!(
+            stored_after,
+            r#"{"id":"c-misplaced","preferredApiConfigId":"p1::grok-4::low"}"#,
+            "版本已到位，第二次迁移不许再动会话库"
+        );
+    }
+

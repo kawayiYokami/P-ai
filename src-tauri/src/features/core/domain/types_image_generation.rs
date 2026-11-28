@@ -35,8 +35,9 @@ impl ImageGenerationProviderKind {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ImageGenerationModelConfig {
-    id: String,
+    /// 展示名。
     name: String,
+    /// 生图模型名；它自己就是身份，配置文件里用它做键（ComfyUI 工作流这里可能为空，改用 `name` 做键）。
     model: String,
     #[serde(default = "default_true")]
     enabled: bool,
@@ -53,7 +54,6 @@ struct ImageGenerationModelConfig {
 impl Default for ImageGenerationModelConfig {
     fn default() -> Self {
         Self {
-            id: "gpt-image-2".to_string(),
             name: "GPT Image 2".to_string(),
             model: "gpt-image-2".to_string(),
             enabled: true,

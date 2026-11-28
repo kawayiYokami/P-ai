@@ -139,7 +139,7 @@ fn memory_build_active_embedder(
         .flatten()
         .unwrap_or_default();
     let app_root = app_root_from_data_path(data_path);
-    let config_path = app_root.join("config").join("app_config.toml");
+    let config_path = app_root.join("config").join("app_config.json");
     let app_cfg = read_config(&config_path).ok()?;
     let kind = memory_provider_kind_from_id(provider_id);
     let provider_cfg = memory_resolve_provider_api_config(

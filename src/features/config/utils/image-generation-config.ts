@@ -7,13 +7,14 @@ import type {
   ImageGenerationProviderConfigItem,
   ImageGenerationProviderKind,
 } from "../../../types/app";
+import { nextApiIdSeed } from "./api-id";
 
 export const CODEX_IMAGE_MODEL = "gpt-image-2";
 
 type ProviderTemplate = {
   name: string;
   baseUrl: string;
-  model: Omit<ImageGenerationModelConfigItem, "id" | "enabled" | "deprecated">;
+  model: Omit<ImageGenerationModelConfigItem, "enabled" | "deprecated">;
 };
 
 const PROVIDER_TEMPLATES: Record<ImageGenerationProviderKind, ProviderTemplate> = {
@@ -169,15 +170,14 @@ export function normalizeComfyUiMapping(value: unknown): ComfyUiWorkflowMapping 
   };
 }
 
-function defaultModelId(kind: ImageGenerationProviderKind, seed: string): string {
-  const model = PROVIDER_TEMPLATES[kind].model.model;
-  if (model) return model;
-  return `comfyui-workflow-${seed}`;
+/** 图像模型的身份就是模型名：优先取 API 模型名，ComfyUI 这类没有模型名的退回展示名。 */
+export function imageModelKey(model: Pick<ImageGenerationModelConfigItem, "model" | "name">): string {
+  return String(model.model || "").trim() || String(model.name || "").trim();
 }
 
 export function createImageGenerationProvider(
   providerType: ImageGenerationProviderKind = "openai",
-  seed = Date.now().toString(),
+  seed = nextApiIdSeed(),
 ): ImageGenerationProviderConfigItem {
   const template = PROVIDER_TEMPLATES[providerType];
   const baseProvider: ImageGenerationProviderConfigItem = {
@@ -193,7 +193,6 @@ export function createImageGenerationProvider(
     timeoutSeconds: 600,
     watermark: false,
     models: [{
-      id: defaultModelId(providerType, seed),
       name: template.model.name,
       model: template.model.model,
       enabled: true,
@@ -208,7 +207,6 @@ export function createImageGenerationProvider(
   if (providerType === "sensenova") {
     baseProvider.models = [
       {
-        id: "sensenova-u1-fast",
         name: "SenseNova U1 Fast",
         model: "sensenova-u1-fast",
         enabled: true,
@@ -218,7 +216,6 @@ export function createImageGenerationProvider(
         defaultQuality: template.model.defaultQuality,
       },
       {
-        id: "sensenova-u1.5-lite",
         name: "SenseNova U1.5 Lite",
         model: "sensenova-u1.5-lite",
         enabled: true,
@@ -234,11 +231,9 @@ export function createImageGenerationProvider(
 
 export function createImageGenerationModel(
   providerType: ImageGenerationProviderKind,
-  seed = Date.now().toString(),
 ): ImageGenerationModelConfigItem {
   const template = PROVIDER_TEMPLATES[providerType].model;
   return {
-    id: `${defaultModelId(providerType, seed)}-${seed}`,
     name: template.name,
     model: template.model,
     enabled: true,
@@ -252,21 +247,20 @@ export function createImageGenerationModel(
 function normalizeModel(
   value: unknown,
   providerType: ImageGenerationProviderKind,
-  fallbackId: string,
 ): ImageGenerationModelConfigItem | null {
   const model = value && typeof value === "object"
     ? value as Partial<ImageGenerationModelConfigItem>
     : {};
-  const id = String(model.id ?? fallbackId).trim();
-  if (!id || id.includes("::")) return null;
-  const modelValue = providerType === "codex"
+  const rawModel = providerType === "codex"
     ? CODEX_IMAGE_MODEL
     : String(model.model ?? "").trim();
-  const fallbackName = modelValue || id;
+  const name = String(model.name ?? "").trim() || rawModel;
+  const modelName = rawModel || (providerType === "comfyui" ? "" : name);
+  if (!name && !modelName) return null;
+  if (name.includes("::") || modelName.includes("::")) return null;
   return {
-    id,
-    name: String(model.name ?? "").trim() || fallbackName,
-    model: modelValue || (providerType === "comfyui" ? "" : id),
+    name,
+    model: modelName,
     enabled: model.enabled !== false,
     deprecated: !!model.deprecated,
     defaultSize: normalizedOptionalText(model.defaultSize),
@@ -288,10 +282,10 @@ export function normalizeImageGenerationProvider(
   if (!id || id.includes("::")) return null;
   const seenModels = new Set<string>();
   const models = (Array.isArray(source.models) ? source.models : [])
-    .map((model, modelIndex) => normalizeModel(model, providerType, `image-model-${modelIndex + 1}`))
+    .map((model) => normalizeModel(model, providerType))
     .filter((model): model is ImageGenerationModelConfigItem => {
       if (!model) return false;
-      const key = model.id.toLowerCase();
+      const key = imageModelKey(model).toLowerCase();
       if (seenModels.has(key)) return false;
       seenModels.add(key);
       return true;
@@ -353,8 +347,8 @@ export function cloneImageGenerationProvider(
   };
 }
 
-export function imageGenerationEndpointId(providerId: string, modelId: string): string {
-  return `${providerId.trim()}::${modelId.trim()}`;
+export function imageGenerationEndpointId(providerId: string, modelName: string): string {
+  return `${providerId.trim()}::${modelName.trim()}`;
 }
 
 export function deriveImageGenerationModelOptions(
@@ -365,13 +359,14 @@ export function deriveImageGenerationModelOptions(
     if (!provider.enabled || provider.deprecated) continue;
     for (const model of provider.models) {
       if (!model.enabled || model.deprecated) continue;
-      const id = imageGenerationEndpointId(provider.id, model.id);
+      const modelName = imageModelKey(model);
+      const id = imageGenerationEndpointId(provider.id, modelName);
       options.push({
         id,
         providerId: provider.id,
         providerName: provider.name,
         providerType: provider.providerType,
-        modelId: model.id,
+        modelId: modelName,
         model: model.model,
         name: model.name,
         label: `${provider.name} / ${model.name}`,
@@ -430,7 +425,7 @@ export function imageGenerationProviderTemplate(
 export function appendImageGenerationProvider(
   config: Pick<AppConfig, "imageProviders" | "imageGenerationModelId">,
   providerType: ImageGenerationProviderKind = "openai",
-  seed = Date.now().toString(),
+  seed = nextApiIdSeed(),
   codexApiProviderId?: string,
 ): ImageGenerationProviderConfigItem {
   if (!Array.isArray(config.imageProviders)) {
@@ -442,7 +437,7 @@ export function appendImageGenerationProvider(
   }
   config.imageProviders.push(provider);
   if (!config.imageGenerationModelId && provider.models[0]) {
-    config.imageGenerationModelId = imageGenerationEndpointId(provider.id, provider.models[0].id);
+    config.imageGenerationModelId = imageGenerationEndpointId(provider.id, imageModelKey(provider.models[0]));
   }
   return provider;
 }

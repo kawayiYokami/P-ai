@@ -54,7 +54,7 @@
         variant="chip"
         class="min-w-0 max-w-full"
         :model-value="activeModelDisplayId"
-        :api-configs="chatModelOptions"
+        :api-providers="apiProviders"
         :theme="teleportTheme"
         @update:model-value="selectConversationPreferredModel"
       />
@@ -514,7 +514,7 @@
                   variant="chip"
                   class="min-w-0 max-w-full"
                   :model-value="activeModelDisplayId"
-                  :api-configs="chatModelOptions"
+                  :api-providers="apiProviders"
                   :theme="teleportTheme"
                   @update:model-value="selectConversationPreferredModel"
                 />
@@ -663,7 +663,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import type { ApiConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption } from "../../../types/app";
 import ChatSelectionActionPanel from "./ChatSelectionActionPanel.vue";
 import ChatModelPicker from "../../config/components/ApiConfigPicker.vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
@@ -713,6 +713,8 @@ const props = withDefaults(defineProps<{
   conversationCallPrimaryApiConfigId: string;
   preferredChatModelId?: string;
   chatModelOptions: ApiConfigItem[];
+  /** 模型选择器的嵌套配置 */
+  apiProviders: ApiProviderConfigItem[];
   workspaceAccess?: "approval" | "full_access" | "";
   planModeEnabled: boolean;
   wheelchairModeEnabled?: boolean;

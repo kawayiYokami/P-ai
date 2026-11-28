@@ -601,7 +601,6 @@ mod image_generation_comfyui_tests {
     fn comfyui_workflow_should_inject_multiple_fields() {
         let provider = comfy_provider();
         let model = ImageGenerationModelConfig {
-            id: "workflow".to_string(),
             name: "Workflow".to_string(),
             model: String::new(),
             enabled: true,

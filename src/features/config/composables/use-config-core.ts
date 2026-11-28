@@ -2,6 +2,7 @@ import type { ComputedRef } from "vue";
 import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem, AppConfig, CodexAuthMode, RemoteImChannelConfig, RemoteImPlatform } from "../../../types/app";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
 import { apiConfigDisplayName as buildApiConfigDisplayName } from "../utils/api-config-display";
+import { apiEndpointId } from "../utils/api-endpoint-id";
 import {
   normalizeImageGenerationModelId,
   normalizeImageGenerationProviders,
@@ -70,15 +71,25 @@ export function useConfigCore(options: UseConfigCoreOptions) {
     return provider.baseUrl;
   }
 
-  function createApiModel(seed = Date.now().toString(), model = ""): ApiModelConfigItem {
+  function normalizedReasoningEfforts(value: unknown): string[] {
+    const raw = Array.isArray(value) ? value : [];
+    const unique: string[] = [];
+    for (const item of raw) {
+      const effort = String(item || "").trim();
+      if (!effort || unique.includes(effort)) continue;
+      unique.push(effort);
+    }
+    return unique.length > 0 ? unique : [DEFAULT_REASONING_EFFORT];
+  }
+
+  function createApiModel(model = ""): ApiModelConfigItem {
     return {
-      id: `api-model-${seed}`,
       model,
       deprecated: false,
       enableImage: true,
       enableAudio: false,
       enableTools: true,
-      reasoningEffort: DEFAULT_REASONING_EFFORT,
+      reasoningEfforts: [DEFAULT_REASONING_EFFORT],
       temperature: 1,
       customTemperatureEnabled: false,
       contextWindowTokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -111,7 +122,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       apiKeys: [],
       keyCursor: 0,
       cachedModelOptions: modelName ? [modelName] : [],
-      models: modelName ? [createApiModel(seed, modelName)] : [],
+      models: modelName ? [createApiModel(modelName)] : [],
       failureRetryCount: 5,
       clientUserAgent: null,
     };
@@ -120,9 +131,9 @@ export function useConfigCore(options: UseConfigCoreOptions) {
   function createApiConfig(seed = Date.now().toString()): ApiConfigItem {
     const provider = createApiProvider(seed, "gpt-4o-mini");
     const model = provider.models[0];
-    const reasoningEffort = String(model.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT;
+    const reasoningEffort = normalizedReasoningEfforts(model.reasoningEfforts)[0];
     return {
-      id: `${provider.id}::${model.id}`,
+      id: apiEndpointId(provider.id, model.model, reasoningEffort),
       name: apiConfigDisplayName(provider.name, model.model, reasoningEffort),
       requestFormat: normalizeApiRequestFormat(provider.requestFormat),
       allowConcurrentRequests: !!provider.allowConcurrentRequests,
@@ -138,7 +149,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       codexLocalAuthPath: String(provider.codexLocalAuthPath || "").trim() || DEFAULT_CODEX_LOCAL_AUTH_PATH,
       model: model.model,
       displayName: String(model.displayName || "").trim() || undefined,
-      reasoningEffort: String(model.reasoningEffort || "").trim() || DEFAULT_REASONING_EFFORT,
+      reasoningEffort,
       temperature: model.temperature,
       customTemperatureEnabled: false,
       contextWindowTokens: model.contextWindowTokens,
@@ -178,14 +189,13 @@ export function useConfigCore(options: UseConfigCoreOptions) {
           keyCursor: 0,
           cachedModelOptions: api.model ? [api.model] : [],
           models: [{
-            id: `api-model-legacy-${index + 1}`,
             model: api.model,
             deprecated: false,
             enableImage: !!api.enableImage,
             enableAudio: !!api.enableAudio,
             enableVideo: !!api.enableVideo,
             enableTools: !!api.enableTools,
-            reasoningEffort: String(api.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT,
+            reasoningEfforts: normalizedReasoningEfforts([api.reasoningEffort]),
             temperature: Number(api.temperature ?? 1),
             customTemperatureEnabled: !!api.customTemperatureEnabled,
             contextWindowTokens: Math.round(Number(api.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS)),
@@ -200,9 +210,14 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       }
     }
 
-    const endpointDraftById = new Map(
-      (options.config.apiConfigs || []).map((api) => [String(api.id || "").trim(), api] as const),
-    );
+    // 端点按等级派生，一个模型会有多条端点；把运行时改过的字段按「供应商::模型名」归并回模型
+    const endpointDraftByModel = new Map<string, ApiConfigItem>();
+    for (const api of options.config.apiConfigs || []) {
+      const parts = String(api.id || "").trim().split("::");
+      if (parts.length < 2) continue;
+      const key = `${parts[0].trim()}::${parts[1].trim()}`;
+      if (!endpointDraftByModel.has(key)) endpointDraftByModel.set(key, api);
+    }
     for (const provider of options.config.apiProviders) {
       provider.deprecated = !!provider.deprecated;
       provider.requestFormat = normalizeApiRequestFormat(provider.requestFormat);
@@ -219,8 +234,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       }
       for (const model of provider.models || []) {
         model.deprecated = !!model.deprecated;
-        const endpointId = `${provider.id}::${model.id}`;
-        const draft = endpointDraftById.get(endpointId);
+        const draft = endpointDraftByModel.get(`${provider.id}::${model.model}`);
         if (!draft) continue;
         provider.name = String(provider.name || "").trim() || provider.id;
         provider.requestFormat = normalizeApiRequestFormat(draft.requestFormat);
@@ -247,7 +261,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
           model.enableVideo = false;
           model.enableTools = true;
         }
-        model.reasoningEffort = String(draft.reasoningEffort || model.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT;
+        model.reasoningEfforts = normalizedReasoningEfforts(model.reasoningEfforts);
         model.temperature = Number(draft.temperature ?? 1);
         model.customTemperatureEnabled = !!draft.customTemperatureEnabled;
         model.contextWindowTokens = Math.round(Number(draft.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS));
@@ -267,31 +281,32 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       for (const model of models) {
         if (model.deprecated) continue;
         const modelValue = String(model.model || "").trim();
-        const reasoningEffort = String(model.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT;
-        nextApiConfigs.push({
-          id: `${provider.id}::${model.id}`,
-          name: apiConfigDisplayName(providerName, modelValue, reasoningEffort),
-          requestFormat: normalizeApiRequestFormat(provider.requestFormat),
-          allowConcurrentRequests: !!provider.allowConcurrentRequests,
-          maxConcurrentRequests: provider.maxConcurrentRequests ?? null,
-          enableText: !!provider.enableText,
-          enableImage: !!model.enableImage,
-          enableAudio: !!model.enableAudio,
-          enableVideo: !!model.enableVideo,
-          enableTools: model.enableTools !== false,
-          baseUrl: provider.baseUrl,
-          apiKey,
-          codexAuthMode: normalizeCodexAuthMode(provider.codexAuthMode),
-          codexLocalAuthPath: String(provider.codexLocalAuthPath || DEFAULT_CODEX_LOCAL_AUTH_PATH).trim() || DEFAULT_CODEX_LOCAL_AUTH_PATH,
-          model: modelValue,
-          displayName: String(model.displayName || "").trim() || undefined,
-          reasoningEffort,
-          temperature: Number(model.temperature ?? 1),
-          customTemperatureEnabled: !!model.customTemperatureEnabled,
-          contextWindowTokens: Math.round(Number(model.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS)),
-          customMaxOutputTokensEnabled: !!model.customMaxOutputTokensEnabled,
-          maxOutputTokens: toFiniteMaxOutputTokens(model.maxOutputTokens),
-        });
+        for (const reasoningEffort of normalizedReasoningEfforts(model.reasoningEfforts)) {
+          nextApiConfigs.push({
+            id: apiEndpointId(provider.id, modelValue, reasoningEffort),
+            name: apiConfigDisplayName(providerName, modelValue, reasoningEffort),
+            requestFormat: normalizeApiRequestFormat(provider.requestFormat),
+            allowConcurrentRequests: !!provider.allowConcurrentRequests,
+            maxConcurrentRequests: provider.maxConcurrentRequests ?? null,
+            enableText: !!provider.enableText,
+            enableImage: !!model.enableImage,
+            enableAudio: !!model.enableAudio,
+            enableVideo: !!model.enableVideo,
+            enableTools: model.enableTools !== false,
+            baseUrl: provider.baseUrl,
+            apiKey,
+            codexAuthMode: normalizeCodexAuthMode(provider.codexAuthMode),
+            codexLocalAuthPath: String(provider.codexLocalAuthPath || DEFAULT_CODEX_LOCAL_AUTH_PATH).trim() || DEFAULT_CODEX_LOCAL_AUTH_PATH,
+            model: modelValue,
+            displayName: String(model.displayName || "").trim() || undefined,
+            reasoningEffort,
+            temperature: Number(model.temperature ?? 1),
+            customTemperatureEnabled: !!model.customTemperatureEnabled,
+            contextWindowTokens: Math.round(Number(model.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS)),
+            customMaxOutputTokensEnabled: !!model.customMaxOutputTokensEnabled,
+            maxOutputTokens: toFiniteMaxOutputTokens(model.maxOutputTokens),
+          });
+        }
       }
     }
     options.config.apiConfigs.splice(0, options.config.apiConfigs.length, ...nextApiConfigs);
@@ -398,7 +413,6 @@ export function useConfigCore(options: UseConfigCoreOptions) {
           ? provider.cachedModelOptions.map((value) => String(value || "").trim()).filter(Boolean)
           : [],
         models: (provider.models || []).map((model) => ({
-          id: model.id,
           model: model.model,
           displayName: String(model.displayName || "").trim(),
           deprecated: !!model.deprecated,
@@ -406,7 +420,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
           enableAudio: !!model.enableAudio,
           enableVideo: !!model.enableVideo,
           enableTools: true,
-          reasoningEffort: String(model.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT,
+          reasoningEfforts: normalizedReasoningEfforts(model.reasoningEfforts),
           temperature: Number(model.temperature ?? 1),
           customTemperatureEnabled: !!model.customTemperatureEnabled,
           contextWindowTokens: Math.round(Number(model.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS)),
@@ -438,7 +452,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
         codexResidencyRequirement: String(a.codexResidencyRequirement || "").trim() || undefined,
         model: a.model,
         displayName: String(a.displayName || "").trim() || undefined,
-        reasoningEffort: String(a.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT,
+        reasoningEffort: String(a.reasoningEffort || "").trim() || DEFAULT_REASONING_EFFORT,
         temperature: Number(a.temperature ?? 1),
         customTemperatureEnabled: !!a.customTemperatureEnabled,
         contextWindowTokens: Math.round(Number(a.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS)),
@@ -517,7 +531,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
         codexResidencyRequirement: String(a.codexResidencyRequirement || "").trim() || undefined,
         model: a.model,
         displayName: String(a.displayName || "").trim() || undefined,
-        reasoningEffort: String(a.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT,
+        reasoningEffort: String(a.reasoningEffort || "").trim() || DEFAULT_REASONING_EFFORT,
         temperature: a.temperature,
         customTemperatureEnabled: !!a.customTemperatureEnabled,
         contextWindowTokens: a.contextWindowTokens,

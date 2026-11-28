@@ -18,23 +18,22 @@ fn state_read_config_cached_with_detail(
     state: &AppState,
 ) -> Result<(AppConfig, CacheReadDetail), String> {
     let total_started = std::time::Instant::now();
-    let mtime_started = std::time::Instant::now();
-    let disk_mtime = path_modified_time(&state.config_path);
-    let mtime_before_ms = mtime_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
+    let signature_started = std::time::Instant::now();
+    // 配置是多文件：主配置 + providers/ + remote_contacts/，签名覆盖主机与目录内每个文件。
+    let disk_signature = config_files_signature(&state.config_path);
+    let mtime_before_ms = signature_started.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
     let cache_lookup_started = std::time::Instant::now();
     {
         let cached = state
             .cached_config
             .lock()
             .map_err(|_| "Failed to lock cached config".to_string())?;
-        let cached_mtime = state
+        let cached_signature = state
             .cached_config_mtime
             .lock()
             .map_err(|_| "Failed to lock cached config mtime".to_string())?;
-        if let (Some(config), Some(cached_time), Some(disk_time)) =
-            (cached.as_ref(), *cached_mtime, disk_mtime)
-        {
-            if cached_time == disk_time {
+        if let (Some(config), Some(cached_signature)) = (cached.as_ref(), *cached_signature) {
+            if cached_signature == disk_signature {
                 let cache_lookup_ms = cache_lookup_started
                     .elapsed()
                     .as_millis()
@@ -67,9 +66,9 @@ fn state_read_config_cached_with_detail(
         .elapsed()
         .as_millis()
         .min(u128::from(u64::MAX)) as u64;
-    let mtime_after_started = std::time::Instant::now();
-    let disk_mtime = path_modified_time(&state.config_path);
-    let mtime_after_ms = mtime_after_started
+    let signature_after_started = std::time::Instant::now();
+    let disk_signature = config_files_signature(&state.config_path);
+    let mtime_after_ms = signature_after_started
         .elapsed()
         .as_millis()
         .min(u128::from(u64::MAX)) as u64;
@@ -81,7 +80,7 @@ fn state_read_config_cached_with_detail(
     *state
         .cached_config_mtime
         .lock()
-        .map_err(|_| "Failed to lock cached config mtime".to_string())? = disk_mtime;
+        .map_err(|_| "Failed to lock cached config mtime".to_string())? = Some(disk_signature);
     let cache_write_ms = cache_write_started
         .elapsed()
         .as_millis()
@@ -107,8 +106,27 @@ fn state_read_config_cached(state: &AppState) -> Result<AppConfig, String> {
 }
 
 fn state_write_config_cached(state: &AppState, config: &AppConfig) -> Result<(), String> {
+    // 与其它 app-data 落盘路径共用同一把写锁。这把锁保证的是「同一时刻只有一个写者处在
+    // 读原文 → 改差异键 → 临时文件 → rename 这一段里」，不让两个写者的这几步交错执行。
+    //
+    // 它**不保证不丢写**：调用方手里拿的是自己的内存快照，A 先写、B 用更旧的快照后写，
+    // B 的差异仍会把 A 刚写进去的字段改回旧值（最后写者胜）。真要防丢写，得靠字段级合并，
+    // 或者调用方读盘后合并再写——那是调用方的责任，不是这把锁能覆盖的。这里只解决
+    // 「并发写交错」与「文件已换、mtime/缓存仍是旧的」两类问题，锁覆盖到内存缓存更新为止。
+    let _write_guard = state
+        .app_data_persist_write_lock
+        .lock()
+        .map_err(|err| {
+            named_lock_error(
+                "app_data_persist_write_lock",
+                file!(),
+                line!(),
+                module_path!(),
+                &err,
+            )
+        })?;
     write_config(&state.config_path, config)?;
-    let disk_mtime = path_modified_time(&state.config_path);
+    let disk_signature = config_files_signature(&state.config_path);
     *state
         .cached_config
         .lock()
@@ -116,7 +134,7 @@ fn state_write_config_cached(state: &AppState, config: &AppConfig) -> Result<(),
     *state
         .cached_config_mtime
         .lock()
-        .map_err(|_| "Failed to lock cached config mtime".to_string())? = disk_mtime;
+        .map_err(|_| "Failed to lock cached config mtime".to_string())? = Some(disk_signature);
     clear_terminal_config_allowed_workspaces_cache_for_state(state);
     Ok(())
 }

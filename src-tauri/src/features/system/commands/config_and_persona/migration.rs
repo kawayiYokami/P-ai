@@ -356,7 +356,18 @@ fn backup_current_migration_targets(state: &AppState) -> Result<PathBuf, String>
     fs::create_dir_all(&backup_dir)
         .map_err(|err| format!("创建迁移备份目录失败 ({}): {err}", backup_dir.display()))?;
 
-    copy_file_if_exists(&state.config_path, &backup_dir.join("app_config.toml"))?;
+    // 配置是三份同级的写盘面：主配置 + 供应商目录 + 远程联系人目录。
+    // 只备主配置的话，回滚出来只剩骨架，模型与渠道全丢。
+    // 三个产物都放在备份根，把这三样一起拷回 `config/` 就是一次完整回滚，不用记层级。
+    copy_file_if_exists(&state.config_path, &backup_dir.join("app_config.json"))?;
+    copy_dir_files_if_exists(
+        &config_providers_dir(&state.config_path),
+        &backup_dir.join("providers"),
+    )?;
+    copy_dir_files_if_exists(
+        &config_remote_contacts_dir(&state.config_path),
+        &backup_dir.join("remote_contacts"),
+    )?;
     // 人格是一人一文件的目录：整个目录逐个文件备份。
     copy_dir_files_if_exists(
         &app_layout_agents_dir(&state.data_path),

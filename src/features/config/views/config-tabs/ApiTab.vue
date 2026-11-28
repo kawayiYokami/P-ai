@@ -196,7 +196,7 @@
       <ConfigCard v-if="!selectedProviderIsCodex" :title="t('config.api.connectionTest')">
         <div class="flex items-center gap-2 py-3">
           <select v-model="connectionTestModelId" class="select select-bordered select-sm flex-1">
-            <option v-for="m in draftViewModels" :key="m.id" :value="m.id">
+            <option v-for="m in draftViewModels" :key="m.model" :value="m.model">
               {{ modelDisplayLabel(selectedProvider, m) }}
             </option>
           </select>
@@ -236,10 +236,10 @@
               </div>
               <ApiModelCard
                 v-for="group in draftModelGroups"
-                :key="group.primary.id"
+                :key="group.uid"
                 :card="group.primary"
                 :model-options="providerModelOptions"
-                :default-open="defaultOpenModelIds.has(group.primary.id)"
+                :default-open="defaultOpenCardUids.has(group.uid)"
                 :capability="reasoningCapability(group) ?? null"
                 :show-delete="true"
                 :delete-disabled="false"
@@ -251,12 +251,12 @@
                 :reasoning-items="reasoningEffortItems(group)"
                 :reasoning-checked-values="reasoningEffortCheckedValues(group)"
                 :reasoning-status="reasoningCapabilityStatus(group)"
-                :protocol-hint="selectedProtocol === 'auto' ? resolvedAdapterByModelId[group.primary.id] : ''"
+                :protocol-hint="selectedProtocol === 'auto' ? resolvedAdapterByModel[modelNameOf(group.primary)] : ''"
                 :documentation-url="modelDocumentationUrl(group)"
-                :connection-result="modelConnectionResult[group.primary.id] ?? null"
+                :connection-result="modelConnectionResult[modelNameOf(group.primary)] ?? null"
                 :context-window-max="contextWindowMax(group)"
                 embedded
-                @select="selectModelCard(group.primary.id)"
+                @select="selectModelCard(group)"
                 @remove="removeModelGroup(group)"
                 @sync-metadata="handleModelCardSyncMetadata(group)"
                 @select-option="(option: string) => selectModelOption(group, option)"
@@ -428,24 +428,27 @@ import SearchEnginesPanel from "./SearchEnginesPanel.vue";
 import {
   appendImageGenerationProvider,
 } from "../../utils/image-generation-config";
+import { nextApiIdSeed } from "../../utils/api-id";
+import { apiEndpointId } from "../../utils/api-endpoint-id";
 import { normalizeApiRequestFormat } from "../../utils/api-request-format";
 import { collectDirtyFields } from "../../utils/dirty-field-diff";
 import { imageGenerationDirtySnapshot } from "../../utils/image-generation-config";
 import {
-  CODEX_REASONING_EFFORTS,
   LEGAL_REASONING_EFFORTS,
   formatEndpointDisplay,
   reasoningEffortDisplayLabel as sharedReasoningEffortDisplayLabel,
+  reasoningEffortListLabel,
   sortReasoningEffortValues,
 } from "../../utils/api-config-display";
 import { buildModelCapability, capabilityHasContextWindow, type ModelCapabilitySnapshot } from "../../utils/model-capability";
 import {
   AUTO_CONTEXT_WINDOW_TOKENS,
   buildDraftGroups,
-  modelGroupKey,
-  normalizedModelReasoningEffortFor,
-  peekDraftModels,
-  splitDraftGroups,
+  createDraftGroupUid,
+  draftModelsFromGroups,
+  isModelDeprecated,
+  modelNameOf,
+  normalizedReasoningEfforts,
   type DraftModelGroup,
 } from "../../utils/draft-model-groups";
 import type { ConfigTemplateGroup } from "../../components/config-template";
@@ -513,9 +516,6 @@ const DEFAULT_CODEX_AUTH_MODE: CodexAuthMode = "read_local";
 const DEFAULT_CODEX_LOCAL_AUTH_PATH = "~/.codex/auth.json";
 const DEFAULT_CODEX_ORIGINATOR = "codex-tui";
 const DEFAULT_REASONING_EFFORT = "medium";
-const DEFAULT_GEMINI_REASONING_EFFORT = "high";
-const DEFAULT_OPENAI_REASONING_EFFORT = "high";
-const DEFAULT_DEEPSEEK_REASONING_EFFORT = "none";
 const props = defineProps<{
   config: AppConfig;
   baseUrlReference: string;
@@ -593,22 +593,6 @@ onMounted(() => {
     unregisterImage();
   });
 });
-const openaiReasoningEffortOptions = computed(() => [
-  { value: "none", label: t("config.api.reasoningOff") },
-  { value: "low", label: t("config.api.reasoningLow") },
-  { value: "medium", label: t("config.api.reasoningMedium") },
-  { value: "high", label: t("config.api.reasoningHigh") },
-  { value: "xhigh", label: t("config.api.reasoningXHigh") },
-]);
-const deepseekReasoningEffortOptions = computed(() => [
-  { value: "none", label: t("config.api.reasoningOff") },
-  { value: "high", label: t("config.api.reasoningHigh") },
-  { value: "xhigh", label: t("config.api.reasoningXHigh") },
-]);
-const geminiReasoningEffortOptions = computed(() => [
-  { value: "low", label: t("config.api.reasoningLow") },
-  { value: "high", label: t("config.api.reasoningHigh") },
-]);
 const baseUrlHelperOpen = ref(false);
 const linkHelperActiveProtocol = ref<ApiRequestFormat>("openai");
 const selectedPresetId = ref("openai-official");
@@ -633,10 +617,10 @@ const searchEnginesPanelRef = ref<{ dirty: boolean; restoreDraft: () => void } |
 const searchEnginesDirty = computed(() => searchEnginesPanelRef.value?.dirty === true);
 // 生图供应商的选中项归页面持有：详情组件挂载晚于卡片点击，靠 ref 事后注入会落空
 const selectedImageProviderId = ref("");
-const modelCapabilityById = ref<Record<string, ModelCapabilityLimits>>({});
-// 默认展开的模型卡：仅新增模型加入，进入页面/切换供应商时保持折叠
-const defaultOpenModelIds = new Set<string>();
-const resolvedAdapterByModelId = ref<Record<string, string>>({});
+const modelCapabilityByModel = ref<Record<string, ModelCapabilityLimits>>({});
+// 默认展开的模型卡：仅新增模型加入，进入页面/切换供应商时保持折叠（键是会话内卡片令牌）
+const defaultOpenCardUids = new Set<string>();
+const resolvedAdapterByModel = ref<Record<string, string>>({});
 const adapterResolveRequestSeq = ref(0);
 const codexAuthBusy = ref(false);
 const codexAuthStatusByProvider = ref<Record<string, CodexAuthStatus>>({});
@@ -860,10 +844,6 @@ function isProviderDeprecated(provider: ApiProviderConfigItem | null | undefined
   return !!provider?.deprecated;
 }
 
-function isModelDeprecated(model: ApiModelConfigItem | null | undefined): boolean {
-  return !!model?.deprecated;
-}
-
 function firstActiveModel(provider: ApiProviderConfigItem | null | undefined): ApiModelConfigItem | null {
   if (!provider) return null;
   return (provider.models || []).find((model) => !isModelDeprecated(model)) ?? null;
@@ -879,8 +859,7 @@ function modelDisplayLabel(
 ): string {
   const providerLabel = String(provider?.name || provider?.id || "").trim();
   const modelLabel = String(model?.displayName || model?.model || "").trim() || t("config.api.unnamedModel");
-  const reasoningValue = String(model?.reasoningEffort || "").trim();
-  const reasoningLabel = reasoningEffortDisplayLabel(reasoningValue);
+  const reasoningLabel = reasoningEffortListLabel(model?.reasoningEfforts, t);
   const base = providerLabel ? `${providerLabel}/${modelLabel}` : modelLabel;
   return reasoningLabel ? `${base} · ${reasoningLabel}` : base;
 }
@@ -927,16 +906,11 @@ const selectedProvider = computed(() => {
 
 const draftModelGroups = ref<DraftModelGroup[]>([]);
 
-// 草稿视图模型列表（纯读）：每组每个勾选等级一张卡，供连接测试等基于当前草稿内容的场景使用
+// 草稿视图模型列表（纯读）：一条模型一条配置，供连接测试等基于当前草稿内容的场景使用
 const draftViewModels = computed<ApiModelConfigItem[]>(() =>
-  draftModelGroups.value.flatMap((group) =>
-    (group.reasoningEfforts.length > 0 ? group.reasoningEfforts : ["default"]).map((effort) => ({
-      ...group.primary,
-      id: group.variantIdByEffort.get(String(effort || "").trim().toLowerCase() || "default") ?? group.primary.id,
-      reasoningEffort: String(effort || "").trim().toLowerCase() || "default",
-      deprecated: false,
-    })),
-  ),
+  draftModelGroups.value
+    .map((group) => group.primary)
+    .filter((model) => !!modelNameOf(model)),
 );
 
 // ========== 草稿聚合（读取时执行一次，编辑期间不重建） ==========
@@ -955,23 +929,10 @@ function syncDerivedUiToSelectedProvider() {
   }
 }
 
-function expandDraftGroupsForCodexIfNeeded() {
-  const provider = selectedProvider.value;
-  if (!provider || provider.requestFormat !== "codex") return;
-  for (const group of draftModelGroups.value) {
-    for (const effort of CODEX_REASONING_EFFORTS) {
-      if (!group.reasoningEfforts.includes(effort)) group.reasoningEfforts.push(effort);
-      if (!group.variantIdByEffort.has(effort)) {
-        group.variantIdByEffort.set(effort, `api-model-${buildProviderSeed()}-${group.primary.id}-${effort}`);
-      }
-    }
-  }
-}
-
 function rebuildDraftGroups() {
   const provider = selectedProvider.value;
   // 重建草稿（进入页面/切换供应商）时回到默认折叠，仅本次新增的卡片例外
-  defaultOpenModelIds.clear();
+  defaultOpenCardUids.clear();
   draftModelGroups.value = buildDraftGroups(provider);
   syncDerivedUiToSelectedProvider();
   syncConnectionTestSelection();
@@ -982,30 +943,22 @@ function rebuildDraftGroups() {
 function commitDraftGroups() {
   const provider = selectedProvider.value;
   if (!provider) return;
-  // codex 保存时按「全部模型 × 全部思考等级」落盘：补满草稿组等级并预填唯一 id，不依赖运行时维护
-  if (provider.requestFormat === "codex") {
-    for (const group of draftModelGroups.value) {
-      for (const effort of CODEX_REASONING_EFFORTS) {
-        if (!group.reasoningEfforts.includes(effort)) group.reasoningEfforts.push(effort);
-        if (!group.variantIdByEffort.has(effort)) {
-          group.variantIdByEffort.set(effort, `api-model-${buildProviderSeed()}-${group.primary.id}-${effort}`);
-        }
-      }
-    }
-  }
   // 先算草稿拆分结果，确定哪些卡被移除；被移除的活跃卡先标记 deprecated（保留历史，边界 4）
-  const draftModels = splitDraftGroups(provider, draftModelGroups.value, () => `api-model-${buildProviderSeed()}`);
-  const keptIds = new Set(draftModels.map((model) => model.id));
+  const draftModels = draftModelsFromGroups(provider, draftModelGroups.value);
+  const keptNames = new Set(draftModels.map((model) => modelNameOf(model)));
   const actuallyRemoved: string[] = [];
   for (const model of provider.models || []) {
     if (isModelDeprecated(model)) continue;
-    if (!keptIds.has(model.id)) {
+    if (!keptNames.has(modelNameOf(model))) {
       model.deprecated = true;
-      actuallyRemoved.push(`${provider.id}::${model.id}`);
+      // 端点按等级派生，删一个模型要清掉它全部等级的引用
+      for (const effort of normalizedReasoningEfforts(model)) {
+        actuallyRemoved.push(apiEndpointId(provider.id, modelNameOf(model), effort));
+      }
     }
   }
-  // 标记后再拆一次，确保 deprecated 卡被 splitDraftGroups 保留
-  provider.models = splitDraftGroups(provider, draftModelGroups.value, () => `api-model-${buildProviderSeed()}`);
+  // 标记后再拆一次，确保 deprecated 卡被保留
+  provider.models = draftModelsFromGroups(provider, draftModelGroups.value);
   if (actuallyRemoved.length > 0) {
     clearRemovedApiConfigReferences(actuallyRemoved);
     props.normalizeApiBindingsAction();
@@ -1193,7 +1146,6 @@ const providerTemplateValues = computed<Record<string, unknown>>({
       } else {
         provider.loginProvider = "";
         if (provider.requestFormat === "codex") {
-          expandDraftGroupsForCodexIfNeeded();
           void refreshCodexAuthStatus(provider);
         } else {
           stopCodexAuthPolling();
@@ -1317,25 +1269,9 @@ const savedProviderMap = computed(() => {
 });
 function cloneDraftGroupsForDirty(): DraftModelGroup[] {
   return draftModelGroups.value.map((group) => ({
-    key: group.key,
-    primary: { ...group.primary },
-    reasoningEfforts: [...group.reasoningEfforts],
-    variantIdByEffort: new Map(group.variantIdByEffort),
+    uid: group.uid,
+    primary: { ...group.primary, reasoningEfforts: [...(group.primary.reasoningEfforts ?? [])] },
   }));
-}
-
-function draftGroupsWithCodexVirtualExpansion(groups: DraftModelGroup[], provider: ApiProviderConfigItem | null): DraftModelGroup[] {
-  if (!provider || provider.requestFormat !== "codex") return groups;
-  // codex 在保存时会虚拟展开为全档位，脏检查也需同构展开，否则保存前后不一致
-  for (const group of groups) {
-    for (const effort of CODEX_REASONING_EFFORTS) {
-      if (!group.reasoningEfforts.includes(effort)) group.reasoningEfforts.push(effort);
-      if (!group.variantIdByEffort.has(effort)) {
-        group.variantIdByEffort.set(effort, `__peek__${group.key}__${effort}`);
-      }
-    }
-  }
-  return groups;
 }
 
 /**
@@ -1348,11 +1284,10 @@ function resolveProviderComparePair(): { saved: unknown; current: unknown } | nu
   if (!provider) return null;
   const savedProvider = savedProviderMap.value.get(String(provider.id || "").trim());
   if (!savedProvider) return null;
-  // 纯预览：不产生副作用，避免 Date.now 导致的报告抖动；codex 虚拟展开与 commit 同构
-  const virtualGroups = draftGroupsWithCodexVirtualExpansion(cloneDraftGroupsForDirty(), provider);
+  // 纯预览：不产生副作用
   const draftView = {
     ...provider,
-    models: peekDraftModels(provider, virtualGroups),
+    models: draftModelsFromGroups(provider, cloneDraftGroupsForDirty()),
   };
   return {
     saved: normalizeProviderForCompare(savedProvider),
@@ -1370,29 +1305,6 @@ const currentProviderDirty = computed(() => {
 
 function isGoogleModelAdapter(adapter: string | undefined): boolean {
   return String(adapter || "").trim().toLowerCase() === "gemini";
-}
-
-function showGeminiReasoningEffort(modelCard: ApiModelConfigItem): boolean {
-  if (selectedProtocol.value === "gemini") return true;
-  return selectedProtocol.value === "auto" && isGoogleModelAdapter(resolvedAdapterByModelId.value[modelCard.id]);
-}
-
-function geminiReasoningEffortValue(modelCard: ApiModelConfigItem): string {
-  return String(modelCard.reasoningEffort || "").trim().toLowerCase() === "low" ? "low" : DEFAULT_GEMINI_REASONING_EFFORT;
-}
-
-function setGeminiReasoningEffort(modelCard: ApiModelConfigItem, value: string) {
-  modelCard.reasoningEffort = value === "low" ? "low" : DEFAULT_GEMINI_REASONING_EFFORT;
-}
-
-function showOpenaiReasoningEffort(modelCard: ApiModelConfigItem): boolean {
-  if (selectedProtocol.value === "openai" || selectedProtocol.value === "openai_responses") return true;
-  return selectedProtocol.value === "auto" && isOpenaiModelAdapter(resolvedAdapterByModelId.value[modelCard.id]);
-}
-
-function showDeepSeekReasoningEffort(modelCard: ApiModelConfigItem): boolean {
-  if (selectedProtocol.value === "deepseek") return true;
-  return selectedProtocol.value === "auto" && isDeepSeekModelAdapter(resolvedAdapterByModelId.value[modelCard.id]);
 }
 
 function isOpenaiModelAdapter(adapter: string | undefined): boolean {
@@ -1422,55 +1334,28 @@ async function refreshResolvedAdaptersForSelectedProvider() {
   const models = draftModelGroups.value.map((group) => group.primary);
   const pairs = await Promise.all(models.map(async (model) => {
     const modelName = String(model.model || "").trim();
-    if (!modelName) return [model.id, ""] as const;
+    if (!modelName) return ["", ""] as const;
     try {
       const adapter = await resolveAdapterLabelForModelName(modelName);
-      return [model.id, adapter] as const;
+      return [modelName, adapter] as const;
     } catch (error) {
-      console.warn("[API] 匹配模型协议失败:", { modelId: model.id, modelName, error });
-      return [model.id, ""] as const;
+      console.warn("[API] 匹配模型协议失败:", { modelName, error });
+      return [modelName, ""] as const;
     }
   }));
   if (requestSeq !== adapterResolveRequestSeq.value || selectedProtocol.value !== "auto") return;
-  resolvedAdapterByModelId.value = {
-    ...resolvedAdapterByModelId.value,
-    ...Object.fromEntries(pairs),
+  resolvedAdapterByModel.value = {
+    ...resolvedAdapterByModel.value,
+    ...Object.fromEntries(pairs.filter(([name]) => !!name)),
   };
 }
 
-function openaiReasoningEffortValue(modelCard: ApiModelConfigItem): string {
-  return openaiReasoningEffortOptions.value.some((item) => item.value === String(modelCard.reasoningEffort || "").trim().toLowerCase())
-    ? String(modelCard.reasoningEffort || "").trim().toLowerCase()
-    : DEFAULT_OPENAI_REASONING_EFFORT;
-}
-
-function setOpenaiReasoningEffort(modelCard: ApiModelConfigItem, value: string) {
-  modelCard.reasoningEffort = openaiReasoningEffortOptions.value.some((item) => item.value === value) ? value : DEFAULT_OPENAI_REASONING_EFFORT;
-}
-
-function deepseekReasoningEffortValue(modelCard: ApiModelConfigItem): string {
-  return deepseekReasoningEffortOptions.value.some((item) => item.value === String(modelCard.reasoningEffort || "").trim().toLowerCase())
-    ? String(modelCard.reasoningEffort || "").trim().toLowerCase()
-    : DEFAULT_DEEPSEEK_REASONING_EFFORT;
-}
-
-function setDeepSeekReasoningEffort(modelCard: ApiModelConfigItem, value: string) {
-  modelCard.reasoningEffort = deepseekReasoningEffortOptions.value.some((item) => item.value === value) ? value : DEFAULT_DEEPSEEK_REASONING_EFFORT;
-}
-
 function reasoningCapability(group: DraftModelGroup): ModelCapabilityLimits | undefined {
-  const primaryId = group.primary.id;
-  const capability = modelCapabilityById.value[primaryId];
-  if (capability) return capability;
-  for (const cardId of group.variantIdByEffort.values()) {
-    const item = modelCapabilityById.value[cardId];
-    if (item) return item;
-  }
-  return undefined;
+  return modelCapabilityByModel.value[modelNameOf(group.primary)];
 }
 
 function configuredReasoningEffortValues(group: DraftModelGroup): string[] {
-  return group.reasoningEfforts;
+  return normalizedReasoningEfforts(group.primary);
 }
 
 function reasoningCapabilityStatus(group: DraftModelGroup): "known" | "unknown" | "unsupported" {
@@ -1478,7 +1363,7 @@ function reasoningCapabilityStatus(group: DraftModelGroup): "known" | "unknown" 
   if (!capability || capability.metadataFound !== true) return "unknown";
   if (capability.reasoning?.supportsReasoning === false) return "unsupported";
   const explicitOptions = capability.reasoning?.reasoningEffortOptions?.some((value) => {
-    const normalized = String(value || "").trim().toLowerCase();
+    const normalized = String(value || "").trim();
     return normalized && normalized !== "default";
   });
   return explicitOptions ? "known" : "unknown";
@@ -1489,7 +1374,7 @@ function reasoningEffortSupportSet(group: DraftModelGroup): Set<string> | null {
   if (!capability || capability.metadataFound !== true) return null;
   if (capability.reasoning?.supportsReasoning === false) return new Set();
   const options = (capability.reasoning?.reasoningEffortOptions || [])
-    .map((value) => String(value || "").trim().toLowerCase())
+    .map((value) => String(value || "").trim())
     .filter(Boolean);
   if (!options.some((value) => value !== "default")) return null;
   return new Set(options);
@@ -1519,8 +1404,8 @@ function showReasoningEffort(group: DraftModelGroup): boolean {
 }
 
 function groupHasReasoningEffort(group: DraftModelGroup, effort: string): boolean {
-  const normalized = String(effort || "").trim().toLowerCase() || "default";
-  return group.reasoningEfforts.includes(normalized);
+  const normalized = String(effort || "").trim() || "default";
+  return configuredReasoningEffortValues(group).includes(normalized);
 }
 
 function reasoningEffortCheckedValues(group: DraftModelGroup): string[] {
@@ -1530,26 +1415,18 @@ function reasoningEffortCheckedValues(group: DraftModelGroup): string[] {
 }
 
 function setGroupReasoningEffort(group: DraftModelGroup, effort: string, enabled: boolean) {
-  const normalized = String(effort || "").trim().toLowerCase() || "default";
+  const normalized = String(effort || "").trim() || "default";
   const selectedOption = reasoningEffortItems(group).find((item) => item.value === normalized);
   if (selectedOption?.disabled) return;
-  const hasEffort = group.reasoningEfforts.includes(normalized);
+  const current = configuredReasoningEffortValues(group);
   if (enabled) {
-    if (hasEffort) return;
-    group.reasoningEfforts.push(normalized);
-    if (!group.variantIdByEffort.has(normalized)) {
-      group.variantIdByEffort.set(normalized, `api-model-${buildProviderSeed()}`);
-    }
+    if (current.includes(normalized)) return;
+    group.primary.reasoningEfforts = [...current, normalized];
     return;
   }
-  if (!hasEffort) return;
-  if (group.reasoningEfforts.length === 1) {
-    if (normalized === "default") return;
-    group.reasoningEfforts.length = 0;
-    group.reasoningEfforts.push("default");
-    return;
-  }
-  group.reasoningEfforts = group.reasoningEfforts.filter((item) => item !== normalized);
+  if (!current.includes(normalized)) return;
+  const next = current.filter((item) => item !== normalized);
+  group.primary.reasoningEfforts = next.length > 0 ? next : ["default"];
 }
 
 
@@ -1624,12 +1501,7 @@ function updateProviderConcurrentLimit(provider: ApiProviderConfigItem, value: s
   encodeProviderConcurrentLimit(provider, value);
 }
 
-function normalizedModelReasoningEffort(_provider: ApiProviderConfigItem, model: ApiModelConfigItem): string {
-  return String(model.reasoningEffort || "").trim().toLowerCase() || DEFAULT_REASONING_EFFORT;
-}
-
 function normalizeProviderForCompare(provider: ApiProviderConfigItem) {
-  const isCodex = provider.requestFormat === "codex";
   // 非文本能力没有上下文窗口：历史数据里可能残留该字段，比对时一律不看，
   // 否则草稿不带它、已保存带着它，打开详情什么都不改也会判脏。
   const keepContextWindow = capabilityHasContextWindow(capabilityFromRequestFormat(provider.requestFormat));
@@ -1656,18 +1528,8 @@ function normalizeProviderForCompare(provider: ApiProviderConfigItem) {
     cachedModelOptions: Array.isArray(provider.cachedModelOptions)
       ? provider.cachedModelOptions.map((value) => String(value || "").trim()).filter(Boolean)
       : [],
-    models: isCodex
-      ? Array.from(new Set(
-          (provider.models || [])
-            .filter((m) => !m.deprecated)
-            .map((m) => String(m.model || "").trim())
-            .filter(Boolean)
-        )).sort().map((modelName) => ({
-          model: modelName,
-        }))
-      : Array.isArray(provider.models)
+    models: Array.isArray(provider.models)
         ? provider.models.map((model) => ({
-          id: String(model.id || "").trim(),
           model: String(model.model || "").trim(),
           displayName: String(model.displayName || "").trim(),
           deprecated: !!model.deprecated,
@@ -1675,7 +1537,7 @@ function normalizeProviderForCompare(provider: ApiProviderConfigItem) {
           enableAudio: !!model.enableAudio,
           enableVideo: !!model.enableVideo,
           enableTools: model.enableTools !== false,
-          reasoningEffort: normalizedModelReasoningEffort(provider, model),
+          reasoningEfforts: normalizedReasoningEfforts(model),
           temperature: Number(model.temperature ?? 1),
           customTemperatureEnabled: !!model.customTemperatureEnabled,
           ...(keepContextWindow ? { contextWindowTokens: Math.round(Number(model.contextWindowTokens ?? AUTO_CONTEXT_WINDOW_TOKENS)) } : {}),
@@ -1689,7 +1551,8 @@ function normalizeProviderForCompare(provider: ApiProviderConfigItem) {
 }
 
 function buildProviderSeed() {
-  return Date.now().toString();
+  // 同一毫秒内连续新增多个供应商 / 模型时会拿到同一个 id，写盘按 id 对齐会把几条塌成一条
+  return nextApiIdSeed();
 }
 
 function stopCodexAuthPolling() {
@@ -1709,7 +1572,7 @@ function applyProtocolDefaults(provider: ApiProviderConfigItem) {
     provider.codexLocalAuthPath = String(provider.codexLocalAuthPath || DEFAULT_CODEX_LOCAL_AUTH_PATH).trim() || DEFAULT_CODEX_LOCAL_AUTH_PATH;
     provider.apiKeys = [];
     for (const group of draftModelGroups.value) {
-      group.primary.reasoningEffort = String(group.primary.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT;
+      group.primary.reasoningEfforts = normalizedReasoningEfforts(group.primary);
       group.primary.temperature = 1;
       group.primary.customTemperatureEnabled = false;
       group.primary.contextWindowTokens = AUTO_CONTEXT_WINDOW_TOKENS;
@@ -1722,7 +1585,7 @@ function applyProtocolDefaults(provider: ApiProviderConfigItem) {
     provider.apiKeys = [""];
   }
   for (const group of draftModelGroups.value) {
-    group.primary.reasoningEffort = String(group.primary.reasoningEffort || DEFAULT_REASONING_EFFORT).trim() || DEFAULT_REASONING_EFFORT;
+    group.primary.reasoningEfforts = normalizedReasoningEfforts(group.primary);
     group.primary.customMaxOutputTokensEnabled = isAnthropic ? true : !!group.primary.customMaxOutputTokensEnabled;
     group.primary.maxOutputTokens = isAnthropic && Number(group.primary.maxOutputTokens ?? 4096) === 4096
       ? 128000
@@ -1770,22 +1633,21 @@ function seedGrokProvider(provider: ApiProviderConfigItem) {
     return name && name !== "gpt-4o-mini";
   });
   if (meaningful.length > 0) return;
-  const model = createModel(`${Date.now()}-grok`, GROK_DEFAULT_MODEL);
+  const model = createModel(GROK_DEFAULT_MODEL);
   model.contextWindowTokens = GROK_DEFAULT_CONTEXT_TOKENS;
   model.enableImage = true;
   provider.models = [model];
   provider.apiKeys = [];
 }
 
-function createModel(seed: string, name = ""): ApiModelConfigItem {
+function createModel(name = ""): ApiModelConfigItem {
   return {
-    id: `api-model-${seed}`,
     model: name,
     enableImage: false,
     enableAudio: false,
     enableVideo: false,
     enableTools: true,
-    reasoningEffort: "default",
+    reasoningEfforts: ["default"],
     temperature: 1,
     customTemperatureEnabled: false,
     // 数据模型要求这个字段必填，所以留一个占位值；
@@ -1845,7 +1707,7 @@ async function selectProvider(providerId: string) {
   const model = firstActiveModel(provider);
   if (model) {
     // 有可用模型时同步更新当前端点（端点只表示「当前用哪个模型」）
-    selectedEndpointId.value = `${provider.id}::${model.id}`;
+    selectedEndpointId.value = `${provider.id}::${modelNameOf(model)}`;
   }
   // 「正在浏览谁」一律记在 browsingProviderId 上，有没有模型都记：
   // 若只靠端点段记，保存时 expert 变动会改写端点，选中项就跟着跳到别的供应商。
@@ -1854,7 +1716,7 @@ async function selectProvider(providerId: string) {
 }
 
 function addImageProvider() {
-  const seed = `${Date.now()}-${(props.config.imageProviders || []).length + 1}`;
+  const seed = nextApiIdSeed();
   const codexProvider = (props.config.apiProviders || []).find((p) => p.requestFormat === "codex" && !p.deprecated);
   const provider = appendImageGenerationProvider(props.config, "openai", seed, codexProvider?.id);
   selectedImageProviderId.value = provider.id;
@@ -1876,16 +1738,17 @@ async function saveImageProviderConfig(): Promise<boolean> {
   return (await imageGenerationTabRef.value?.saveImageConfig()) ?? false;
 }
 
-function selectModelCard(modelId: string) {
+function selectModelCard(target: string | DraftModelGroup) {
   const provider = selectedProvider.value;
   if (!provider) return;
-  if (!modelId) {
+  const modelName = typeof target === "string" ? target.trim() : modelNameOf(target.primary);
+  if (!modelName) {
     selectedEndpointId.value = "";
     browsingProviderId.value = provider.id;
     return;
   }
   // 详情内切模型只改端点，不动「正在浏览谁」
-  selectedEndpointId.value = `${provider.id}::${modelId}`;
+  selectedEndpointId.value = `${provider.id}::${modelName}`;
 }
 
 async function addProvider() {
@@ -1902,8 +1765,8 @@ function firstActiveApiConfigIdExcluding(excludedIds: Set<string>): string {
     for (const model of provider.models || []) {
       if (model.deprecated) continue;
       const providerId = String(provider.id || "").trim();
-      const modelId = String(model.id || "").trim();
-      const endpointId = providerId && modelId ? `${providerId}::${modelId}` : "";
+      const modelName = modelNameOf(model);
+      const endpointId = providerId && modelName ? `${providerId}::${modelName}` : "";
       if (endpointId && !excludedIds.has(endpointId)) return endpointId;
     }
   }
@@ -1926,7 +1789,9 @@ function clearRemovedApiConfigReferences(removedIds: string[]) {
   if (removedSet.has(String(props.config.toolReviewApiConfigId || "").trim())) {
     props.config.toolReviewApiConfigId = undefined;
   }
-  if (removedSet.has(selectedEndpointId.value.trim())) {
+  // selectedEndpointId 记的是「供应商::模型名」，removedSet 是端点级（带等级），按前缀比对
+  const selectedForRemoval = String(selectedEndpointId.value || "").trim();
+  if (selectedForRemoval && [...removedSet].some((id) => id.startsWith(`${selectedForRemoval}::`))) {
     selectedEndpointId.value = firstActiveApiConfigIdExcluding(removedSet);
   }
 }
@@ -1959,7 +1824,7 @@ async function confirmDeleteProvider() {
   const target = props.config.apiProviders[idx];
   const removedIds = (target.models || [])
     .map((model) => {
-      const modelKey = String(model.id || "").trim();
+      const modelKey = modelNameOf(model);
       return providerId && modelKey ? `${providerId}::${modelKey}` : "";
     })
     .filter(Boolean);
@@ -1970,7 +1835,7 @@ async function confirmDeleteProvider() {
   const fallbackProvider = scopedProviderList.value.find((provider) => provider.id !== providerId) ?? activeProviderList.value.find((provider) => provider.id !== providerId) ?? null;
   const fallbackModel = firstActiveModel(fallbackProvider);
   if (fallbackProvider && fallbackModel) {
-    selectedEndpointId.value = `${fallbackProvider.id}::${fallbackModel.id}`;
+    selectedEndpointId.value = `${fallbackProvider.id}::${modelNameOf(fallbackModel)}`;
   } else {
     selectedEndpointId.value = "";
   }
@@ -2026,30 +1891,30 @@ function addModelCard() {
   const provider = selectedProvider.value;
   if (!provider) return;
   const seed = buildProviderSeed();
-  const model = createModel(seed, "");
+  const model = createModel("");
   if (provider.requestFormat === "codex") {
     model.model = "gpt-5.5";
   }
-  defaultOpenModelIds.add(model.id);
   const group: DraftModelGroup = {
-    key: modelGroupKey(model),
+    uid: createDraftGroupUid(),
     primary: model,
-    reasoningEfforts: [normalizedModelReasoningEffortFor(model)],
-    variantIdByEffort: new Map([[normalizedModelReasoningEffortFor(model), model.id]]),
   };
+  defaultOpenCardUids.add(group.uid);
   draftModelGroups.value.unshift(group);
-  selectedEndpointId.value = `${provider.id}::${model.id}`;
+  if (modelNameOf(model)) {
+    selectedEndpointId.value = `${provider.id}::${modelNameOf(model)}`;
+  }
 }
 
 function removeModelGroup(group: DraftModelGroup) {
   const provider = selectedProvider.value;
   if (!provider) return;
   draftModelGroups.value = draftModelGroups.value.filter((item) => item !== group);
-  const [, selectedModelId] = selectedEndpointId.value.split("::");
-  if (selectedModelId === group.primary.id) {
+  const [, selectedModelName] = selectedEndpointId.value.split("::");
+  if (selectedModelName && selectedModelName === modelNameOf(group.primary)) {
     const nextGroup = draftModelGroups.value[0];
     if (nextGroup) {
-      selectedEndpointId.value = `${provider.id}::${nextGroup.primary.id}`;
+      selectedEndpointId.value = `${provider.id}::${modelNameOf(nextGroup.primary)}`;
       browsingProviderId.value = "";
     } else {
       selectedEndpointId.value = "";
@@ -2059,7 +1924,7 @@ function removeModelGroup(group: DraftModelGroup) {
 }
 
 function contextWindowMax(group: DraftModelGroup): number {
-  const raw = Number(modelCapabilityById.value[group.primary.id]?.contextWindowMax ?? FALLBACK_CONTEXT_WINDOW_MAX);
+  const raw = Number(modelCapabilityByModel.value[modelNameOf(group.primary)]?.contextWindowMax ?? FALLBACK_CONTEXT_WINDOW_MAX);
   if (!Number.isFinite(raw)) return FALLBACK_CONTEXT_WINDOW_MAX;
   return Math.max(SLIDER_CONTEXT_MIN, Math.min(FALLBACK_CONTEXT_WINDOW_MAX, Math.round(raw)));
 }
@@ -2150,9 +2015,9 @@ async function runModelMetadataSync(group: DraftModelGroup) {
         baseUrl: provider.baseUrl,
         requestFormat: provider.requestFormat,
       });
-      resolvedAdapterByModelId.value = {
-        ...resolvedAdapterByModelId.value,
-        [modelCard.id]: adapter,
+      resolvedAdapterByModel.value = {
+        ...resolvedAdapterByModel.value,
+        [model]: adapter,
       };
     }
     const metadata = await invokeTauri<FetchModelMetadataResult>("fetch_model_metadata", {
@@ -2187,9 +2052,9 @@ async function runModelMetadataSync(group: DraftModelGroup) {
             metadataFound: false,
           }),
         };
-    modelCapabilityById.value = {
-      ...modelCapabilityById.value,
-      [modelCard.id]: nextCapability,
+    modelCapabilityByModel.value = {
+      ...modelCapabilityByModel.value,
+      [modelCard.model]: nextCapability,
     };
     clampModelCardValues(group);
     // 思维等级不再自动改写：仅通过 reasoningEffortSupportSet 决定置灰/提示，用户已勾的档位保留原样
@@ -2380,44 +2245,44 @@ function restoreSearchEnginesDraft() {
   searchEnginesPanelRef.value?.restoreDraft();
 }
 
-async function testModelConnection(modelCardId: string) {
+async function testModelConnection(modelName: string) {
   const provider = selectedProvider.value;
   if (!provider) return;
-  const modelCard = draftViewModels.value.find((m) => m.id === modelCardId);
+  const modelCard = draftViewModels.value.find((m) => m.model === modelName);
   if (!modelCard) return;
   const usesGrokLogin = provider.loginProvider === "grok";
   const apiKey = (provider.apiKeys || []).find((k) => k.trim()) ?? "";
   if (!usesGrokLogin && !apiKey.trim()) {
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelCardId]: { success: false, error: "API key is empty" },
+      [modelName]: { success: false, error: "API key is empty" },
     };
     return;
   }
-  const modelName = modelCard.model.trim();
+  const modelValue = modelCard.model.trim();
   const cap = capabilityFromRequestFormat(provider.requestFormat);
-  if ((cap === "embedding" || cap === "rerank") && !modelName) {
+  if ((cap === "embedding" || cap === "rerank") && !modelValue) {
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelCardId]: { success: false, error: "Model name is empty" },
+      [modelName]: { success: false, error: "Model name is empty" },
     };
     return;
   }
-  modelConnectionTesting.value = { ...modelConnectionTesting.value, [modelCardId]: true };
-  modelConnectionResult.value = { ...modelConnectionResult.value, [modelCardId]: undefined as unknown as ModelConnectionResult };
+  modelConnectionTesting.value = { ...modelConnectionTesting.value, [modelName]: true };
+  modelConnectionResult.value = { ...modelConnectionResult.value, [modelName]: undefined as unknown as ModelConnectionResult };
   try {
-    const latencyMs = await runProviderConnectionProbe(provider, apiKey, modelName);
+    const latencyMs = await runProviderConnectionProbe(provider, apiKey, modelValue);
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelCardId]: { success: true, latencyMs },
+      [modelName]: { success: true, latencyMs },
     };
   } catch (err) {
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelCardId]: { success: false, error: String(err || "Unknown error") },
+      [modelName]: { success: false, error: String(err || "Unknown error") },
     };
   } finally {
-    modelConnectionTesting.value = { ...modelConnectionTesting.value, [modelCardId]: false };
+    modelConnectionTesting.value = { ...modelConnectionTesting.value, [modelName]: false };
   }
 }
 
@@ -2482,7 +2347,7 @@ function maskKeyPreview(key: string): string {
 
 async function runSingleConnectionTest(apiKey: string): Promise<ConnectionTestResultItem> {
   const provider = selectedProvider.value!;
-  const modelCard = draftViewModels.value.find((m) => m.id === connectionTestModelId.value) ?? draftViewModels.value[0];
+  const modelCard = draftViewModels.value.find((m) => m.model === connectionTestModelId.value) ?? draftViewModels.value[0];
   const modelName = modelCard?.model.trim() ?? "";
   try {
     const latencyMs = await runProviderConnectionProbe(provider, apiKey, modelName);
@@ -2558,8 +2423,8 @@ function syncConnectionTestSelection() {
     connectionTestResults.value = [];
     return;
   }
-  if (!activeModels.some((m) => m.id === connectionTestModelId.value)) {
-    connectionTestModelId.value = activeModels[0].id;
+  if (!activeModels.some((m) => m.model === connectionTestModelId.value)) {
+    connectionTestModelId.value = activeModels[0].model;
   }
 }
 

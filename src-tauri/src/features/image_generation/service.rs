@@ -21,7 +21,7 @@ fn resolve_image_generation_model(
     let model = provider
         .models
         .iter()
-        .find(|model| model.id == model_id)
+        .find(|model| image_generation_model_identity(model) == model_id)
         .ok_or_else(|| format!("找不到生图模型：{endpoint_id}"))?;
     if !model.enabled || model.deprecated {
         return Err(format!("生图模型当前不可用：{}", model.name));
@@ -244,7 +244,7 @@ async fn generate_images(
         provider_type: resolved.provider.provider_type,
         model_id: resolved.endpoint_id,
         model: if resolved.model.model.trim().is_empty() {
-            resolved.model.id.clone()
+            image_generation_model_identity(&resolved.model)
         } else {
             resolved.model.model.clone()
         },
@@ -264,10 +264,10 @@ mod image_generation_service_tests {
         first.id = "first".to_string();
         let mut second = ImageGenerationProviderConfig::default();
         second.id = "second".to_string();
-        second.models[0].id = "other".to_string();
+        second.models[0].model = "other".to_string();
         config.image_generation_model_id = Some(image_generation_endpoint_id(
             &first.id,
-            &first.models[0].id,
+            &image_generation_model_identity(&first.models[0]),
         ));
         config.image_providers = vec![first, second];
 

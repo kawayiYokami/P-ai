@@ -24,6 +24,7 @@
     tool-review-api-config-id=""
     :tool-review-refresh-tick="0"
     :chat-model-options="chatModelOptions"
+    :api-providers="config.apiProviders"
     :plan-mode-enabled="runtime.planModeEnabled.value"
     :chat-usage-percent="messageBlocks.chatUsagePercent.value"
     :media-drag-active="false"

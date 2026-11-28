@@ -118,20 +118,127 @@ fn default_reasoning_effort() -> String {
     "medium".to_string()
 }
 
-fn normalize_reasoning_effort(value: &str) -> String {
-    let normalized = value.trim().to_ascii_lowercase();
-    if normalized == "default"
-        || normalized == "low"
-        || normalized == "high"
-        || normalized == "xhigh"
-        || normalized == "none"
-        || normalized == "minimal"
-        || normalized == "max"
-    {
-        normalized
-    } else {
-        normalized
+fn default_reasoning_efforts() -> Vec<String> {
+    vec![default_reasoning_effort()]
+}
+
+/// 思考等级是这条模型配置下的列表：旧数据写的是单值字符串，新数据写数组。
+fn deserialize_reasoning_efforts<'de, D>(deserializer: D) -> Result<Vec<String>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum RawReasoningEfforts {
+        One(String),
+        Many(Vec<String>),
     }
+    let raw = Option::<RawReasoningEfforts>::deserialize(deserializer)?;
+    Ok(match raw {
+        None => Vec::new(),
+        Some(RawReasoningEfforts::One(value)) => vec![value],
+        Some(RawReasoningEfforts::Many(values)) => values,
+    })
+}
+
+fn normalize_reasoning_effort(value: &str) -> String {
+    // 思考等级是抽象值：供应商随时可能新增，这里只去空白，不改大小写、不映射未知值。
+    value.trim().to_string()
+}
+
+/// 思考等级的固定档位序：`default → none → minimal → low → medium → high → xhigh → max`。
+///
+/// 与前端 `sortReasoningEffortValues`（`src/features/config/utils/api-config-display.ts`）同源。
+/// 这份序**只用于「等级失配时降到哪一档」的决策**，不构成白名单：等级仍是抽象值，
+/// 未知等级照样透传、不拒绝，只是排在已知档位之后。
+const REASONING_EFFORT_SORT_ORDER: [&str; 8] = [
+    "default", "none", "minimal", "low", "medium", "high", "xhigh", "max",
+];
+
+fn reasoning_effort_sort_rank(value: &str) -> Option<usize> {
+    REASONING_EFFORT_SORT_ORDER
+        .iter()
+        .position(|candidate| *candidate == value)
+}
+
+/// 按固定档位序排序，去空去重：已知档位按序在前，未知档位保持原有相对顺序排在后面。
+fn sorted_reasoning_efforts(values: &[String]) -> Vec<String> {
+    let mut unique = Vec::<String>::new();
+    for raw in values {
+        let value = normalize_reasoning_effort(raw);
+        if value.is_empty() || unique.contains(&value) {
+            continue;
+        }
+        unique.push(value);
+    }
+    // 稳定排序：未知档位的 key 全是 `Some(len)`，彼此相等，原顺序因此得以保留。
+    unique.sort_by_key(|value| {
+        reasoning_effort_sort_rank(value).unwrap_or(REASONING_EFFORT_SORT_ORDER.len())
+    });
+    unique
+}
+
+/// 一组等级里的「最低」一档。列表为空时走 `default_reasoning_efforts()` 兜底。
+fn lowest_reasoning_effort(values: &[String]) -> String {
+    sorted_reasoning_efforts(values)
+        .into_iter()
+        .next()
+        .or_else(|| default_reasoning_efforts().into_iter().next())
+        .unwrap_or_else(default_reasoning_effort)
+}
+
+/// 把 `供应商id::模型名::思考等级` 拆成三段。等级缺失（两段式，或第三段为空）时给 `None`。
+fn split_api_config_id_reasoning_ref(
+    raw_id: &str,
+) -> Option<(String, String, Option<String>)> {
+    let mut parts = raw_id.trim().splitn(3, "::");
+    let provider_id = parts.next()?.trim().to_string();
+    let model_name = parts.next()?.trim().to_string();
+    if provider_id.is_empty() || model_name.is_empty() {
+        return None;
+    }
+    let effort = parts
+        .next()
+        .map(normalize_reasoning_effort)
+        .filter(|value| !value.is_empty());
+    Some((provider_id, model_name, effort))
+}
+
+/// 引用里的思考等级失配时降级到该模型支持的最低档，**只动第三段**。
+///
+/// - 等级命中该模型的等级列表 → 原样返回，不做多余改写（防过度降级）。
+/// - 等级不在列表里 → 换成最低档，引用仍然指向同一个供应商、同一个模型。
+/// - 只有两段（`供应商::模型`）→ 补上最低档。
+/// - 供应商或模型不存在（端点集合里没有这个 `供应商::模型`）→ 原样返回：
+///   等级对不上不算「模型不可用」，缺模型才算，这件事留给下游判据去说。
+///
+/// 只读 `api_configs`（已展开的端点集合），不反向改模型自己的 `reasoning_efforts`：
+/// 等级列表是用户配置，引用是引用，不能因为某条引用失配就把档位从配置里删掉。
+fn downgrade_api_config_id_reasoning_effort(app_config: &AppConfig, raw_id: &str) -> String {
+    let Some((provider_id, model_name, effort)) = split_api_config_id_reasoning_ref(raw_id)
+    else {
+        return raw_id.to_string();
+    };
+    let mut available = Vec::<String>::new();
+    for api in &app_config.api_configs {
+        let Some((api_provider_id, api_model_name, api_effort)) = parse_api_endpoint_id(&api.id)
+        else {
+            continue;
+        };
+        if api_provider_id == provider_id && api_model_name == model_name {
+            available.push(api_effort);
+        }
+    }
+    if available.is_empty() {
+        return raw_id.to_string();
+    }
+    if let Some(current) = effort.as_deref() {
+        if available.iter().any(|level| level == current) {
+            return raw_id.to_string();
+        }
+    }
+    let lowest = lowest_reasoning_effort(&available);
+    format!("{provider_id}::{model_name}::{lowest}")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -495,6 +602,10 @@ fn resolve_chat_api_config_id(
     raw_api_config_id: &str,
 ) -> Option<String> {
     let resolved_id = resolve_model_role_api_config_id(app_config, raw_api_config_id)?;
+    // 思考等级可能已经不在该模型的等级列表里（例如配置被改过、或引用来自旧版本）：
+    // 先降到最低档再判可用性。等级失配不算「模型不可用」，只有供应商或模型整个不存在才算，
+    // 那种情况降级函数原样返回，下面的匹配照样会失败。
+    let resolved_id = downgrade_api_config_id_reasoning_effort(app_config, &resolved_id);
     app_config
         .api_configs
         .iter()
@@ -586,7 +697,7 @@ fn agent_model_failure_fallback_enabled(_agent: &AgentProfile) -> bool {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ApiModelConfig {
-    id: String,
+    /// 模型名（API 侧真实模型标识）。模型没有 id：它自己就是身份，配置文件里也用它做键。
     model: String,
     #[serde(default)]
     display_name: String,
@@ -600,8 +711,12 @@ struct ApiModelConfig {
     enable_video: bool,
     #[serde(default = "default_true")]
     enable_tools: bool,
-    #[serde(default = "default_reasoning_effort")]
-    reasoning_effort: String,
+    #[serde(
+        default = "default_reasoning_efforts",
+        alias = "reasoningEffort",
+        deserialize_with = "deserialize_reasoning_efforts"
+    )]
+    reasoning_efforts: Vec<String>,
     #[serde(default = "default_api_temperature")]
     temperature: f64,
     #[serde(default = "default_false")]
@@ -617,7 +732,6 @@ struct ApiModelConfig {
 impl Default for ApiModelConfig {
     fn default() -> Self {
         Self {
-            id: "default-model".to_string(),
             model: "gpt-4o-mini".to_string(),
             display_name: String::new(),
             deprecated: false,
@@ -625,7 +739,7 @@ impl Default for ApiModelConfig {
             enable_audio: false,
             enable_video: false,
             enable_tools: true,
-            reasoning_effort: default_reasoning_effort(),
+            reasoning_efforts: default_reasoning_efforts(),
             temperature: default_api_temperature(),
             custom_temperature_enabled: false,
             context_window_tokens: default_context_window_tokens(),
