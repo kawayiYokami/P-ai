@@ -423,6 +423,10 @@ impl ConversationPromptService {
         *guard = Some(incoming);
     }
 
+    /// 只给测试用的便捷包装：丢掉「base 是否来自共享槽」这个附加答案。
+    ///
+    /// 生产侧一律调带 `_tagged` 的版本，状态 5 续调前要用那个信号决定增量是否叠加。
+    #[cfg(test)]
     fn resolve_shared_trusted_prompt_usage_or_estimate(
         &self,
         trusted_prompt_usage: &std::sync::Mutex<Option<TrustedPromptUsage>>,
