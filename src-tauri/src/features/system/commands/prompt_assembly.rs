@@ -115,7 +115,6 @@ fn build_prepared_prompt_for_mode_with_stage_logger(
     )
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
 fn render_user_profile_memory_block(
     memories: &[MemoryEntry],
     block_name: &str,

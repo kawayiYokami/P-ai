@@ -1801,7 +1801,7 @@ async fn drive_chat_dispatch(
     log_run_stage("attachments_processed");
 
     let mut archived_before_send_any = false;
-    let mut persist_user_message_on_next_prepare = true;
+    let persist_user_message_on_next_prepare = true;
 
     let mut preloaded_prepare_snapshot = preloaded_prepare_snapshot;
     // chat 入口带着外层轮次进来：状态 3~6 在同一个状态机实例里跑完，不再另起一个。
@@ -1919,13 +1919,13 @@ async fn drive_chat_dispatch(
     // 播种必须赶在压缩闸门之前，收口处再写一次只会写进一个已经没人读的槽。
     log_run_stage("prompt_ready");
 
-    let mut model_reply: Option<ModelReply> = None;
-    let mut last_model_usage: Option<Value> = None;
-    let mut active_selected_api = selected_api.clone();
-    let mut active_resolved_api = resolved_api.clone();
-    let mut fallback_errors = Vec::<String>::new();
+    let model_reply: Option<ModelReply> = None;
+    let last_model_usage: Option<Value> = None;
+    let active_selected_api = selected_api.clone();
+    let active_resolved_api = resolved_api.clone();
+    let fallback_errors = Vec::<String>::new();
     // 数据层致命错误：命中后既不重试也不切换候选模型，直接终止本轮。
-    let mut fatal_error: Option<String> = None;
+    let fatal_error: Option<String> = None;
     let prepared_prompt = prepared_prompt;
     // 候选切换、请求重试、工具轮次全部由状态机承担，这里已经没有循环要跑。
     let _ = (&candidate_api_ids, &prepared_prompt);
