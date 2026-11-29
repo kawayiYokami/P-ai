@@ -52,30 +52,24 @@ export function useChatScrollOrchestration(options: UseChatScrollOrchestrationOp
   const LOAD_OLDER_HISTORY_THRESHOLD_PX = 8;
   const OLDER_HISTORY_MAX_COOLDOWN_MS = 1000;
   const SCROLL_SETTLE_DELAY_MS = 120;
+  // 前插后布局真正稳定所需的兜底时长：异步测高（Markdown、代码块、工具卡）常超过两帧，
+  // 固定两帧就放手会让「还没修正」的 scrollTop 直接触发下一次加载。
+  const OLDER_HISTORY_LAYOUT_SETTLE_TIMEOUT_MS = 800;
+  const OLDER_HISTORY_SETTLE_STABLE_FRAMES = 3;
   const olderHistoryRequestPending = ref(false);
   // 补载历史期间 virtua 会程序化抬高 scrollTop 保持视口锚定，这期间的滚动事件不是用户手势，
   // 不得据此翻转 followBottom（否则紧随其后的内容增高会把视口一把拽到最底）
   const olderHistoryPrependScrollActive = ref(false);
   const suppressOlderHistoryPaginationOnce = ref(false);
+  // 一次补载收尾后，必须先真正离开顶部触发区（或用户自己再向上滚一次），才允许下一次自动补载。
+  // 少了这道门，「布局还没修正 + 冷却被清零」会在同一个位置连打请求。
+  const olderHistoryDepartureRequired = ref(false);
+  const olderHistoryUserIntentSinceRelease = ref(false);
   let pendingProgrammaticScrollPaginationResetFrame = 0;
   let pendingScrollSettleTimer = 0;
   let pendingOlderHistoryReleaseTimer = 0;
+  let pendingOlderHistorySettleFrame = 0;
   let olderHistoryCooldownUntil = 0;
-
-  function waitAnimationFrames(count: number) {
-    return new Promise<void>((resolve) => {
-      let remaining = Math.max(1, count);
-      const step = () => {
-        remaining -= 1;
-        if (remaining <= 0) {
-          resolve();
-          return;
-        }
-        requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    });
-  }
 
   function clearOlderHistoryReleaseTimer() {
     if (!pendingOlderHistoryReleaseTimer) return;
@@ -83,11 +77,55 @@ export function useChatScrollOrchestration(options: UseChatScrollOrchestrationOp
     pendingOlderHistoryReleaseTimer = 0;
   }
 
-  function releaseOlderHistoryRequestGate() {
+  function clearOlderHistorySettleFrame() {
+    if (!pendingOlderHistorySettleFrame) return;
+    cancelAnimationFrame(pendingOlderHistorySettleFrame);
+    pendingOlderHistorySettleFrame = 0;
+  }
+
+  /**
+   * 等虚拟列表把 scrollTop 推离顶部、且 scrollHeight 连续若干帧不再变化。
+   *
+   * 只等固定两帧不够：Markdown、代码块、工具卡的测高是 ResizeObserver 异步回来的，
+   * 等待结束时 scrollTop 常常还在 0 附近，随后被误判成「用户又滚到顶了」。
+   */
+  function waitPrependLayoutSettled(scrollEl: HTMLElement): Promise<void> {
+    clearOlderHistorySettleFrame();
+    return new Promise<void>((resolve) => {
+      const startedAt = performance.now();
+      let lastHeight = -1;
+      let stableFrames = 0;
+      const step = () => {
+        pendingOlderHistorySettleFrame = 0;
+        const height = scrollEl.scrollHeight;
+        if (height === lastHeight) {
+          stableFrames += 1;
+        } else {
+          lastHeight = height;
+          stableFrames = 0;
+        }
+        const departed = scrollEl.scrollTop > LOAD_OLDER_HISTORY_THRESHOLD_PX;
+        const timedOut = performance.now() - startedAt >= OLDER_HISTORY_LAYOUT_SETTLE_TIMEOUT_MS;
+        if ((stableFrames >= OLDER_HISTORY_SETTLE_STABLE_FRAMES && departed) || timedOut) {
+          resolve();
+          return;
+        }
+        pendingOlderHistorySettleFrame = requestAnimationFrame(step);
+      };
+      pendingOlderHistorySettleFrame = requestAnimationFrame(step);
+    });
+  }
+
+  function releaseOlderHistoryRequestGate(options: { keepCooldown?: boolean } = {}) {
     clearOlderHistoryReleaseTimer();
-    olderHistoryCooldownUntil = 0;
+    // 冷却只在真正结束一段补载后保留残余：加载往往快于 1s，归零等于没有冷却。
+    if (!options.keepCooldown) {
+      olderHistoryCooldownUntil = 0;
+    }
     olderHistoryRequestPending.value = false;
     olderHistoryPrependScrollActive.value = false;
+    olderHistoryDepartureRequired.value = false;
+    olderHistoryUserIntentSinceRelease.value = false;
     if (olderHistoryCorrectionAllowed) {
       olderHistoryCorrectionAllowed.value = false;
     }
@@ -127,8 +165,18 @@ export function useChatScrollOrchestration(options: UseChatScrollOrchestrationOp
     const scrollEl = scrollContainer.value;
     if (!scrollEl) return;
     if (!props.hasMoreHistory.value || props.loadingOlderHistory.value || olderHistoryRequestPending.value) return;
-    if (scrollEl.scrollTop > LOAD_OLDER_HISTORY_THRESHOLD_PX) return;
+    if (scrollEl.scrollTop > LOAD_OLDER_HISTORY_THRESHOLD_PX) {
+      // 已经离开过触发区：门禁解除，下次回到顶部可以正常加载。
+      olderHistoryDepartureRequired.value = false;
+      olderHistoryUserIntentSinceRelease.value = false;
+      return;
+    }
+    // 还在顶部：上一次补载结束后必须等布局把它推开，或者用户自己再向上滚一次，
+    // 否则同一位置的连续滚动事件会把它当成新的加载意图。
+    if (olderHistoryDepartureRequired.value && !olderHistoryUserIntentSinceRelease.value) return;
     if (Date.now() < olderHistoryCooldownUntil) return;
+    olderHistoryDepartureRequired.value = false;
+    olderHistoryUserIntentSinceRelease.value = false;
     armOlderHistoryRequestGate();
     emit.loadOlderHistory();
   }
@@ -159,8 +207,12 @@ export function useChatScrollOrchestration(options: UseChatScrollOrchestrationOp
 
   function onConversationWheel(event: WheelEvent) {
     if (event.shiftKey) return;
-    if (event.deltaY < 0 && isNearOlderHistoryTriggerPoint()) {
-      maybeRequestOlderHistory();
+    if (event.deltaY < 0) {
+      // 用户真的在往上顶：这就是新的一次加载意图，即便布局还没把它推开。
+      olderHistoryUserIntentSinceRelease.value = true;
+      if (isNearOlderHistoryTriggerPoint()) {
+        maybeRequestOlderHistory();
+      }
     }
     if (!shouldLockUpwardWheelInput(event.deltaY)) return;
     event.preventDefault();
@@ -256,12 +308,17 @@ export function useChatScrollOrchestration(options: UseChatScrollOrchestrationOp
     async (loading, wasLoading) => {
       if (loading || !wasLoading) return;
       await nextTick();
-      await waitAnimationFrames(1);
+      const scrollEl = scrollContainer.value;
+      if (scrollEl) {
+        await waitPrependLayoutSettled(scrollEl);
+      }
       chatScrollbarRef.value?.updateThumb();
-      await waitAnimationFrames(1);
-      chatScrollbarRef.value?.updateThumb();
-      releaseOlderHistoryRequestGate();
-      scheduleSettledOlderHistoryCheck();
+      // 保留残余冷却，并且不在收尾自动排一次复检：
+      // 正常前插后 virtua 会把视口推离顶部，用户再滚上来时会自然触发；
+      // 自动复检只会在「布局还没修正」时把同一个位置打成第二次请求。
+      releaseOlderHistoryRequestGate({ keepCooldown: true });
+      olderHistoryDepartureRequired.value = true;
+      olderHistoryUserIntentSinceRelease.value = false;
     },
   );
 
@@ -275,6 +332,7 @@ export function useChatScrollOrchestration(options: UseChatScrollOrchestrationOp
       pendingScrollSettleTimer = 0;
     }
     clearOlderHistoryReleaseTimer();
+    clearOlderHistorySettleFrame();
   });
 
   return {
