@@ -101,7 +101,7 @@ describe("chat render signatures", () => {
     // standard assistant
     expect(isRightAlignedMessage(assistantBlock({ role: "assistant", speakerAgentId: "fairy" }))).toBe(false);
 
-    // remote IM private chat user message (e.g. weixin 1-on-1)
+    // remote IM private chat user message (e.g. weixin 1-on-1)——远程会话没有本机用户这一侧，一律他人侧
     expect(isRightAlignedMessage(assistantBlock({
       role: "user",
       speakerAgentId: undefined,
@@ -111,7 +111,7 @@ describe("chat render signatures", () => {
         channelId: "remote-im-1",
         contactId: "c-1",
       },
-    }))).toBe(true);
+    }))).toBe(false);
 
     // remote IM group chat user message
     expect(isRightAlignedMessage(assistantBlock({
