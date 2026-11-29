@@ -11,6 +11,16 @@ const WEIXIN_OC_FILE_ITEM_TYPE: i64 = 4;
 const WEIXIN_OC_VIDEO_ITEM_TYPE: i64 = 5;
 const WEIXIN_OC_IMAGE_UPLOAD_TYPE: i64 = 1;
 const WEIXIN_OC_FILE_UPLOAD_TYPE: i64 = 3;
+/// bot 登录态失效（绑定被踢/凭证作废），对齐腾讯 openclaw-weixin `session-guard.ts` 的 STALE_TOKEN_ERRCODE。
+const WEIXIN_OC_ERRCODE_LOGIN_INVALID: i64 = -14;
+/// 登录态失效后该渠道暂停请求的时长，对齐官方 session-guard 的 1 小时。
+const WEIXIN_OC_CHANNEL_PAUSE_SECS: u64 = 3600;
+/// 长轮询连续失败达到该次数即转入退避，对齐官方 monitor 的 MAX_CONSECUTIVE_FAILURES。
+const WEIXIN_OC_MAX_CONSECUTIVE_FAILURES: u32 = 3;
+/// 长轮询普通失败的重试间隔，对齐官方 monitor 的 RETRY_DELAY_MS。
+const WEIXIN_OC_POLL_RETRY_SECS: u64 = 2;
+/// 长轮询连续失败后的退避间隔，对齐官方 monitor 的 BACKOFF_DELAY_MS。
+const WEIXIN_OC_POLL_BACKOFF_SECS: u64 = 30;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -350,6 +360,10 @@ pub struct WeixinOcManager {
     typing_states: std::sync::Arc<
         tokio::sync::RwLock<std::collections::HashMap<String, WeixinOcTypingState>>,
     >,
+    /// 渠道级暂停截止时间：命中登录态失效（errcode -14）后到点前不再发请求。
+    paused_until: std::sync::Arc<
+        tokio::sync::RwLock<std::collections::HashMap<String, std::time::Instant>>,
+    >,
     port_service: std::sync::Arc<LocalPortServiceCore>,
 }
 
@@ -362,6 +376,7 @@ impl WeixinOcManager {
             tasks: std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
             context_tokens: std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
             typing_states: std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
+            paused_until: std::sync::Arc::new(tokio::sync::RwLock::new(std::collections::HashMap::new())),
             port_service: std::sync::Arc::new(LocalPortServiceCore::new()),
         }
     }

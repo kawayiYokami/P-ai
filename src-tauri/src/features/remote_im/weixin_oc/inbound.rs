@@ -191,10 +191,51 @@ async fn handle_weixin_oc_inbound_message(
     Ok(())
 }
 
+/// 长轮询单轮的失败分类：登录态失效要暂停整个渠道，其余按退避重试。
+/// 判据对齐腾讯 openclaw-weixin `docs/protocol_zh_CN.md`：getUpdates 的 ret 或 errcode
+/// 任一为 -14 即登录态失效，其余失败走退避。
+pub(crate) enum WeixinOcPollError {
+    StaleToken(String),
+    Other(String),
+}
+
+impl WeixinOcPollError {
+    pub(crate) fn message(&self) -> &str {
+        match self {
+            Self::StaleToken(message) | Self::Other(message) => message,
+        }
+    }
+}
+
+impl From<String> for WeixinOcPollError {
+    fn from(message: String) -> Self {
+        Self::Other(message)
+    }
+}
+
+/// getUpdates 业务失败的分类：ret 或 errcode 任一为 -14 即登录态失效。
+/// 判据见腾讯 openclaw-weixin `docs/protocol_zh_CN.md` 的接口错误处理表。
+pub(crate) fn weixin_oc_poll_failure_error(
+    ret: i64,
+    errcode: i64,
+    errmsg: &str,
+) -> WeixinOcPollError {
+    let message = format!(
+        "getupdates 返回错误: ret={} errcode={} errmsg={}",
+        ret, errcode, errmsg
+    );
+    if ret == WEIXIN_OC_ERRCODE_LOGIN_INVALID || errcode == WEIXIN_OC_ERRCODE_LOGIN_INVALID {
+        return WeixinOcPollError::StaleToken(format!(
+            "{message}（bot 登录态失效，需重新扫码）"
+        ));
+    }
+    WeixinOcPollError::Other(message)
+}
+
 async fn run_single_weixin_oc_poll_cycle(
     channel_id: &str,
     state: &AppState,
-) -> Result<(), String> {
+) -> Result<(), WeixinOcPollError> {
     let config = state_read_config_cached(state)?;
     let channel = config
         .remote_im_channels
@@ -206,7 +247,7 @@ async fn run_single_weixin_oc_poll_cycle(
     let creds = WeixinOcCredentials::from_value(&channel.credentials);
     let token = creds.token.trim().to_string();
     if token.is_empty() {
-        return Err("缺少 token，请先扫码登录".to_string());
+        return Err(WeixinOcPollError::Other("缺少 token，请先扫码登录".to_string()));
     }
     let body = serde_json::json!({
         "base_info": weixin_oc_build_base_info(),
@@ -229,18 +270,20 @@ async fn run_single_weixin_oc_poll_cycle(
     let status_code = resp.status();
     if !status_code.is_success() {
         let text = resp.text().await.unwrap_or_default();
-        return Err(format!("请求 getupdates 失败: status={} body={}", status_code, text));
+        return Err(WeixinOcPollError::Other(format!(
+            "请求 getupdates 失败: status={} body={}",
+            status_code, text
+        )));
     }
     let data = resp
         .json::<WeixinOcGetUpdatesResp>()
         .await
         .map_err(|err| format!("解析 getupdates 响应失败: {err}"))?;
     if data.ret.unwrap_or(0) != 0 || data.errcode.unwrap_or(0) != 0 {
-        return Err(format!(
-            "getupdates 返回错误: ret={} errcode={} errmsg={}",
+        return Err(weixin_oc_poll_failure_error(
             data.ret.unwrap_or(0),
             data.errcode.unwrap_or(0),
-            data.errmsg.unwrap_or_default()
+            data.errmsg.unwrap_or_default().as_str(),
         ));
     }
     if let Some(next_sync_buf) = data

@@ -158,6 +158,37 @@ impl WeixinOcManager {
             .cloned()
     }
 
+    /// 命中登录态失效后暂停该渠道：到点前所有出站请求直接短路，不再打接口。
+    async fn pause_channel(&self, channel_id: &str, reason: &str) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(WEIXIN_OC_CHANNEL_PAUSE_SECS);
+        self.paused_until
+            .write()
+            .await
+            .insert(channel_id.trim().to_string(), until);
+        self.add_log(
+            channel_id,
+            "warn",
+            &format!(
+                "[远程IM] 个人微信 跳过发送：{}，{} 秒内不再请求发送，请在设置页重新扫码登录",
+                reason, WEIXIN_OC_CHANNEL_PAUSE_SECS
+            ),
+        )
+        .await;
+    }
+
+    /// 渠道仍在暂停期时返回剩余秒数，否则返回 None 并清掉过期记录。
+    async fn channel_pause_remaining_secs(&self, channel_id: &str) -> Option<u64> {
+        let key = channel_id.trim().to_string();
+        let mut paused = self.paused_until.write().await;
+        let until = *paused.get(&key)?;
+        let now = std::time::Instant::now();
+        if until <= now {
+            paused.remove(&key);
+            return None;
+        }
+        Some((until - now).as_secs())
+    }
+
     async fn stop_channel_inner(&self, channel_id: &str) {
         let started_at = std::time::Instant::now();
         self.add_log(channel_id, "info", "[远程IM] 个人微信 开始停止渠道").await;
@@ -547,6 +578,7 @@ impl WeixinOcManager {
                 ));
             }
             let mut stop_rx = stop_rx;
+            let mut consecutive_failures: u32 = 0;
             loop {
                 if *stop_rx.borrow() {
                     break;
@@ -565,20 +597,74 @@ impl WeixinOcManager {
                     }
                     ret = run_single_weixin_oc_poll_cycle(&channel.id, &state) => ret,
                 };
-                if let Err(err) = result {
-                    manager
-                        .set_state(&task_channel_id, |runtime| {
-                            runtime.connected = false;
-                            runtime.last_error = err.clone();
-                        })
-                        .await;
-                    manager
-                        .add_log(
-                            &task_channel_id,
-                            "warn",
-                            &format!("[远程IM] 个人微信 拉取消息失败: {}", err),
-                        )
-                        .await;
+                let wait_secs = match result {
+                    Ok(()) => {
+                        consecutive_failures = 0;
+                        manager
+                            .set_state(&task_channel_id, |runtime| {
+                                runtime.connected = true;
+                                if runtime.login_status.trim().is_empty() || runtime.login_status == "need_login" {
+                                    runtime.login_status = "logged_in".to_string();
+                                }
+                            })
+                            .await;
+                        0
+                    }
+                    Err(err) => {
+                        let message = err.message().to_string();
+                        manager
+                            .set_state(&task_channel_id, |runtime| {
+                                runtime.connected = false;
+                                runtime.last_error = message.clone();
+                            })
+                            .await;
+                        match err {
+                            // 登录态失效：暂停整个渠道一小时，期间不再打接口（对齐官方 session-guard）
+                            WeixinOcPollError::StaleToken(_) => {
+                                manager
+                                    .pause_channel(&task_channel_id, message.as_str())
+                                    .await;
+                                consecutive_failures = 0;
+                                manager
+                                    .channel_pause_remaining_secs(&task_channel_id)
+                                    .await
+                                    .unwrap_or(WEIXIN_OC_CHANNEL_PAUSE_SECS)
+                            }
+                            WeixinOcPollError::Other(_) => {
+                                consecutive_failures += 1;
+                                manager
+                                    .add_log(
+                                        &task_channel_id,
+                                        "warn",
+                                        &format!(
+                                            "[远程IM] 个人微信 拉取消息失败({}/{}): {}",
+                                            consecutive_failures,
+                                            WEIXIN_OC_MAX_CONSECUTIVE_FAILURES,
+                                            message
+                                        ),
+                                    )
+                                    .await;
+                                if consecutive_failures >= WEIXIN_OC_MAX_CONSECUTIVE_FAILURES {
+                                    manager
+                                        .add_log(
+                                            &task_channel_id,
+                                            "warn",
+                                            &format!(
+                                                "[远程IM] 个人微信 连续失败 {} 次，退避 {} 秒",
+                                                WEIXIN_OC_MAX_CONSECUTIVE_FAILURES,
+                                                WEIXIN_OC_POLL_BACKOFF_SECS
+                                            ),
+                                        )
+                                        .await;
+                                    WEIXIN_OC_POLL_BACKOFF_SECS
+                                } else {
+                                    WEIXIN_OC_POLL_RETRY_SECS
+                                }
+                            }
+                        }
+                    }
+                };
+                if wait_secs > 0 {
                     tokio::select! {
                         changed = stop_rx.changed() => {
                             match changed {
@@ -590,17 +676,8 @@ impl WeixinOcManager {
                                 Err(_) => break,
                             }
                         }
-                        _ = tokio::time::sleep(std::time::Duration::from_secs(3)) => {}
+                        _ = tokio::time::sleep(std::time::Duration::from_secs(wait_secs)) => {}
                     }
-                } else {
-                    manager
-                        .set_state(&task_channel_id, |runtime| {
-                            runtime.connected = true;
-                            if runtime.login_status.trim().is_empty() || runtime.login_status == "need_login" {
-                                runtime.login_status = "logged_in".to_string();
-                            }
-                        })
-                        .await;
                 }
             }
             manager

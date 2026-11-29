@@ -1352,6 +1352,15 @@ impl RemoteImSdk for WeixinOcSdk {
                 }),
             );
             let send_result = async {
+                if let Some(remaining) = weixin_oc_manager()
+                    .channel_pause_remaining_secs(&channel.id)
+                    .await
+                {
+                    return Err(RemoteImSdkSendError::definitely_not_sent(format!(
+                        "个人微信渠道登录态失效，已暂停发送，剩余 {} 秒，需重新扫码登录",
+                        remaining
+                    )));
+                }
                 let credentials = WeixinOcCredentials::from_value(&channel.credentials);
                 let items = remote_im_payload_content_items(payload);
                 if items.is_empty() {
@@ -1362,6 +1371,21 @@ impl RemoteImSdk for WeixinOcSdk {
                 let context_token = weixin_oc_manager()
                     .get_context_token(&channel.id, &contact.remote_contact_id)
                     .await;
+                if context_token.as_deref().map(str::trim).unwrap_or("").is_empty() {
+                    remote_im_log(
+                        "WARN",
+                        "weixin_oc.send_outbound",
+                        serde_json::json!({
+                            "task_name": "weixin_oc.send_outbound",
+                            "trigger": "remote_im_outbound",
+                            "channel_id": channel.id,
+                            "remote_contact_id": contact.remote_contact_id,
+                            "status": "开始",
+                            "context_token": "缺失",
+                            "handling": "无会话凭据仍按原协议发送，服务端预计以 ret=-2 prepare failed 拒绝；恢复方式是对方先发一条消息",
+                        }),
+                    );
+                }
                 let client = build_weixin_oc_http_client(credentials.normalized_api_timeout_ms())
                     .map_err(RemoteImSdkSendError::definitely_not_sent)?;
                 let mut pending_text = String::new();
@@ -1604,6 +1628,8 @@ impl RemoteImSdk for WeixinOcSdk {
                     Ok(message_id)
                 }
                 Err(err) => {
+                    // 官方 sendMessage 口径：非零 ret 只抛错，不在这里触发暂停；
+                    // 登录态失效由长轮询命中 -14 后统一暂停（对齐 openclaw protocol.md）。
                     remote_im_log(
                         "ERROR",
                         "weixin_oc.send_outbound",
@@ -1971,7 +1997,7 @@ mod remote_im_adapter_tests {
         let channel = mock_channel(
             RemoteImPlatform::WeixinOc,
             serde_json::json!({
-                "baseUrl": format!("http://localhost:{}", address.port()),
+                "baseUrl": format!("http://127.0.0.1:{}", address.port()),
                 "token": "token-test",
                 "apiTimeoutMs": 1000
             }),
@@ -1988,6 +2014,59 @@ mod remote_im_adapter_tests {
 
         assert!(server.join().expect("join mock server"));
         assert_eq!(err.kind, RemoteImSdkSendErrorKind::Uncertain);
+    }
+
+    #[test]
+    fn weixin_getupdates_failures_should_pause_only_when_token_is_stale() {
+        // 官方 protocol.md：getUpdates 的 ret 或 errcode 任一为 -14 才暂停账号，
+        // 其余一律走退避重试，不能把 -2 之类的业务错误也当成登录态失效。
+        for (ret, errcode, expect_stale) in [
+            (-14, 0, true),
+            (0, -14, true),
+            (-2, 0, false),
+            (0, -1, false),
+            (0, 0, false),
+        ] {
+            let err = weixin_oc_poll_failure_error(ret, errcode, "x");
+            assert_eq!(
+                matches!(err, WeixinOcPollError::StaleToken(_)),
+                expect_stale,
+                "ret={ret} errcode={errcode} message={}",
+                err.message()
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn paused_channel_should_stop_sending_without_touching_the_network() {
+        let channel_id = "ch-paused-short-circuit";
+        weixin_oc_manager()
+            .pause_channel(channel_id, "测试登录态失效")
+            .await;
+        assert!(
+            weixin_oc_manager()
+                .channel_pause_remaining_secs(channel_id)
+                .await
+                .is_some_and(|seconds| seconds > 0),
+            "暂停后必须读到剩余时长"
+        );
+
+        // 端口上没有任何服务端：若不短路就会拿到连接失败（Uncertain），
+        // 拿到 DefinitelyNotSent 才说明请求根本没发出去。
+        let mut channel = mock_channel(RemoteImPlatform::WeixinOc, serde_json::json!({}));
+        channel.id = channel_id.to_string();
+        let contact = mock_contact(RemoteImPlatform::WeixinOc);
+        let payload = serde_json::json!({"content": [{"type": "text", "text": "hello"}]});
+        let err = WeixinOcSdk
+            .send_outbound(&channel, &contact, &payload)
+            .await
+            .expect_err("暂停中的渠道必须拒绝发送");
+        assert_eq!(err.kind, RemoteImSdkSendErrorKind::DefinitelyNotSent);
+        assert!(
+            err.message.contains("暂停发送"),
+            "错误文案要说明已暂停，实际={}",
+            err.message
+        );
     }
 
     #[test]
