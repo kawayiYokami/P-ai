@@ -88,6 +88,7 @@
     <div
       v-if="viewMode === 'chat'"
       class="relative z-30 flex h-full min-w-0 flex-nowrap items-center justify-end gap-1 px-2"
+      data-tauri-drag-region
       @dblclick.stop
     >
       <button
