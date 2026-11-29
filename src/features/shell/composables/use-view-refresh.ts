@@ -9,7 +9,6 @@ type UseViewRefreshOptions = {
   loadPersonas: () => Promise<void>;
   loadChatSettings: () => Promise<void>;
   refreshConversationHistory: () => Promise<void>;
-  loadDelegateConversations: () => Promise<void>;
   loadArchives: () => Promise<void>;
   resetVisibleTurnCount: () => void;
   perfNow: () => number;
@@ -92,14 +91,10 @@ export function useViewRefresh(options: UseViewRefreshOptions) {
         options.perfLog("refreshAll/loadChatSettings", tLoadChatSettings);
       }
       if (options.viewMode.value === "chat") {
-        emitRefreshStepChange("refreshConversationHistory", 1, 2);
+        emitRefreshStepChange("refreshConversationHistory", 1, 1);
         const tMessages = options.perfNow();
         await runRefreshStep("refreshConversationHistory", options.refreshConversationHistory, options.onRefreshStepSlow, options.onRefreshStepFailed);
         options.perfLog("refreshAll/refreshConversationHistory", tMessages);
-        emitRefreshStepChange("loadDelegateConversations", 2, 2);
-        const tDelegates = options.perfNow();
-        await runRefreshStep("loadDelegateConversations", options.loadDelegateConversations, options.onRefreshStepSlow, options.onRefreshStepFailed);
-        options.perfLog("refreshAll/loadDelegateConversations", tDelegates);
         options.resetVisibleTurnCount();
       } else if (options.viewMode.value === "archives") {
         emitRefreshStepChange("refreshConversationHistory", 1, 2);
@@ -129,7 +124,6 @@ export function useViewRefresh(options: UseViewRefreshOptions) {
     }
     if (options.viewMode.value === "chat") {
       await options.refreshConversationHistory();
-      await options.loadDelegateConversations();
     } else if (options.viewMode.value === "config") {
       await refreshAllViewData();
     } else if (options.viewMode.value === "archives") {
