@@ -18,9 +18,22 @@ impl OnebotInboundMediaKind {
 #[derive(Debug, Clone)]
 struct OnebotInboundMediaRef {
     kind: OnebotInboundMediaKind,
+    /// 段内引用。图片段是图片地址；file 类段只在段内给了 http url 时才放这里
+    /// （AstrBot 用它区分实现：有 http url 即 Lagrange，直接取它）。
     file_ref: String,
     file_id: Option<String>,
+    /// 段内文件名，优先级 file_name → name → file（AstrBot 的 Lagrange 分支用这个）。
     file_name: Option<String>,
+    /// NapCat 分支的文件名兜底，优先级 file → file_name（AstrBot 的 NapCat 分支用这个）。
+    napcat_file_name: Option<String>,
+    /// 段内地址读不到时，是否允许回退到接口（`get_group_file_url` / `get_private_file_url`）。
+    /// - `file` 段为 `false`：AstrBot 二分后段内地址就是唯一来源。回退会重新引入
+    ///   「预览图冒充真文件」——NapCat 同时给 url 与 file_id 时，预览图 HTTP 200 就成功返回了，
+    ///   回退根本不会触发，反而掩盖了拿错东西这件事。
+    /// - `record` / `video` 段为 `true`：NapCat 的 `file` 字段常是相对文件名（`abc.amr`），
+    ///   段内读不到必须回退到接口，否则语音/视频一律变成「附件不可用」。
+    /// - `image` 段为 `false`：图片走自己那条 `get_file` 分支，不看这个字段。
+    allow_api_fallback: bool,
     mime_hint: Option<String>,
 }
 
@@ -229,35 +242,92 @@ fn onebot_push_mention(parsed: &mut OnebotParsedMessage, qq: String) {
     parsed.push_block(placeholder);
 }
 
+fn onebot_media_first_string(data: Option<&Value>, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|key| onebot_data_value_as_string(data, key))
+}
+
 fn onebot_media_ref_from_segment_data(
     seg_type: &str,
     data: Option<&Value>,
 ) -> Option<OnebotInboundMediaRef> {
     let kind = match seg_type {
         "image" => OnebotInboundMediaKind::Image,
-        "file" | "record" | "video" => OnebotInboundMediaKind::File,
+        "record" => OnebotInboundMediaKind::File,
+        "video" => OnebotInboundMediaKind::File,
+        "file" => OnebotInboundMediaKind::File,
         _ => return None,
     };
-    let file_ref = onebot_data_value_as_string(data, "url")
-        .or_else(|| onebot_data_value_as_string(data, "file"))
-        .unwrap_or_default();
     let file_id = onebot_data_value_as_string(data, "file_id")
         .or_else(|| onebot_data_value_as_string(data, "fid"))
         .or_else(|| onebot_data_value_as_string(data, "id"));
-    if file_ref.is_empty() && file_id.is_none() {
-        return None;
+    let mime_hint = match seg_type {
+        "record" => Some("audio/x-silk".to_string()),
+        "video" => Some("video/mp4".to_string()),
+        _ => None,
+    };
+    match seg_type {
+        // 图片段的 url 就是图本身，取源逻辑不动。
+        "image" => {
+            let file_ref = onebot_data_value_as_string(data, "url")
+                .or_else(|| onebot_data_value_as_string(data, "file"))
+                .unwrap_or_default();
+            if file_ref.is_empty() && file_id.is_none() {
+                return None;
+            }
+            Some(OnebotInboundMediaRef {
+                kind,
+                file_ref,
+                file_id,
+                file_name: onebot_media_first_string(data, &["name"]),
+                napcat_file_name: None,
+                allow_api_fallback: false,
+                mime_hint,
+            })
+        }
+        // AstrBot 的 file 段判据：段里有 http url → Lagrange，用它；没有 → NapCat，只用 file_id 调接口。
+        // 这里只决定「把什么留给取源阶段」，不在这里做任何一次尝试。
+        "file" => {
+            let url = onebot_data_value_as_string(data, "url").unwrap_or_default();
+            let http_url = if url.starts_with("http://") || url.starts_with("https://") {
+                url
+            } else {
+                String::new()
+            };
+            if http_url.is_empty() && file_id.is_none() {
+                return None;
+            }
+            Some(OnebotInboundMediaRef {
+                kind,
+                file_ref: http_url,
+                file_id,
+                file_name: onebot_media_first_string(data, &["file_name", "name", "file"]),
+                napcat_file_name: onebot_media_first_string(data, &["file", "file_name"]),
+                allow_api_fallback: false,
+                mime_hint,
+            })
+        }
+        // AstrBot 没有 record / video 分支，这里不外推它的判据：保持改动前的行为，
+        // `url` 或 `file` 谁先有值就用谁，不做 http 前缀判断、不加校验。
+        "record" | "video" => {
+            let file_ref = onebot_data_value_as_string(data, "url")
+                .or_else(|| onebot_data_value_as_string(data, "file"))
+                .unwrap_or_default();
+            if file_ref.is_empty() && file_id.is_none() {
+                return None;
+            }
+            Some(OnebotInboundMediaRef {
+                kind,
+                file_ref,
+                file_id,
+                file_name: onebot_media_first_string(data, &["name"]),
+                napcat_file_name: None,
+                allow_api_fallback: true,
+                mime_hint,
+            })
+        }
+        _ => None,
     }
-    Some(OnebotInboundMediaRef {
-        kind,
-        file_ref,
-        file_id,
-        file_name: onebot_data_value_as_string(data, "name"),
-        mime_hint: match seg_type {
-            "record" => Some("audio/x-silk".to_string()),
-            "video" => Some("video/mp4".to_string()),
-            _ => None,
-        },
-    })
 }
 
 fn onebot_push_unresolved_media_block(
@@ -508,6 +578,11 @@ fn onebot_cq_fields(params: &str, keys: &[&str]) -> Vec<(String, String)> {
         .collect()
 }
 
+fn onebot_cq_first_param_value(params: &str, keys: &[&str]) -> Option<String> {
+    keys.iter()
+        .find_map(|key| onebot_cq_param_value(params, key))
+}
+
 fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInboundMediaRef> {
     match cq_type.trim() {
         "image" => {
@@ -525,10 +600,36 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_ref,
                 file_id,
                 file_name: onebot_cq_param_value(params, "name"),
+                napcat_file_name: None,
+                allow_api_fallback: false,
                 mime_hint: None,
             })
         }
-        "file" | "record" | "video" => {
+        "file" => {
+            let url = onebot_cq_param_value(params, "url").unwrap_or_default();
+            let http_url = if url.starts_with("http://") || url.starts_with("https://") {
+                url
+            } else {
+                String::new()
+            };
+            let file_id = onebot_cq_param_value(params, "file_id")
+                .or_else(|| onebot_cq_param_value(params, "fid"))
+                .or_else(|| onebot_cq_param_value(params, "id"));
+            if http_url.is_empty() && file_id.is_none() {
+                return None;
+            }
+            Some(OnebotInboundMediaRef {
+                kind: OnebotInboundMediaKind::File,
+                file_ref: http_url,
+                file_id,
+                file_name: onebot_cq_first_param_value(params, &["file_name", "name", "file"]),
+                napcat_file_name: onebot_cq_first_param_value(params, &["file", "file_name"]),
+                allow_api_fallback: false,
+                mime_hint: None,
+            })
+        }
+        // 与数组格式一致：record / video 不套用 file 段的 AstrBot 判据，保持改动前的取源顺序。
+        "record" | "video" => {
             let file_ref = onebot_cq_param_value(params, "url")
                 .or_else(|| onebot_cq_param_value(params, "file"))
                 .unwrap_or_default();
@@ -543,6 +644,8 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_ref,
                 file_id,
                 file_name: onebot_cq_param_value(params, "name"),
+                napcat_file_name: None,
+                allow_api_fallback: true,
                 mime_hint: match cq_type.trim() {
                     "record" => Some("audio/x-silk".to_string()),
                     "video" => Some("video/mp4".to_string()),
