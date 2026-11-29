@@ -671,7 +671,6 @@ import {
   buildCategoryConversationSections,
   buildRecentConversationSections,
   buildRemoteConversationSections,
-  buildRemoteRecentConversationSection,
   canonicalWorkspaceRootForComparison,
   conversationCountWithinHours,
   CURRENT_PROJECT_SECTION_KEY,
@@ -1015,6 +1014,7 @@ function collapseRecentConversations() {
 const rawRecentSections = computed<ConversationSection[]>(() => {
   if (activeConversationTab.value !== "local") return [];
   return buildRecentConversationSections(props.items, {
+    includeKinds: ["local_unarchived"],
     titles: {
       recent: t("chat.recentConversations"),
       pinned: t("chat.systemNotifications"),
@@ -1053,10 +1053,24 @@ const rawCategorySections = computed<ConversationSection[]>(() => {
 const rawContactSections = computed<ConversationSection[]>(() => {
   if (activeConversationTab.value !== "contact") return [];
   const savedOrder = conversationSectionOrders.value.contact;
-  // 「最近」与会话列表其它分组并列在最上方：远程会话的最近活动口径由 updatedAt 兜底，
-  // 后续分组（IM 渠道 / ACP 工作目录）不变。
-  const recentSections = buildRemoteRecentConversationSection(props.items, {
-    title: t("chat.recentConversations"),
+  // 「最近」与会话列表其它分组并列在最上方，复用本地同一套最近会话实现，
+  // 只是 kind 白名单换成远程联系人 + ACP；后续分组（IM 渠道 / ACP 工作目录）不变。
+  const recentSections = buildRecentConversationSections(props.items, {
+    includeKinds: ["remote_im_contact", "acp_session"],
+    titles: {
+      recent: t("chat.recentConversations"),
+      pinned: t("chat.systemNotifications"),
+      other: t("chat.otherConversations"),
+      // 远程会话没有工作区路径，全部落进同一个桶；这唯一的桶标题就是「最近会话」，
+      // 不能沿用本地的「默认工作区」文案。
+      defaultWorkspace: t("chat.recentConversations"),
+      currentProject: t("chat.currentProject"),
+      unknownPersona: t("chat.unknownPersona"),
+    },
+    locale: locale.value,
+    activeConversationId: props.activeConversationId,
+    grouping: conversationGrouping.value,
+    personaNameMap: props.personaNameMap,
   });
   const imItems = props.items.filter((item) => String(item.kind || "").trim() === "remote_im_contact");
   const acpItems = props.items.filter((item) => String(item.kind || "").trim() === "acp_session");
