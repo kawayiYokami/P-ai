@@ -1,7 +1,9 @@
-import type { ChatMessage } from "../types/app";
+import type { ChatMessage, ChatMessageAudioEntry, ChatMessageImageEntry } from "../types/app";
 
 const MEDIA_REF_PREFIX = "@media:";
 const DOWNLOAD_REF_PREFIX = "@download:";
+/** 远程入站图片未下载时，后端把原始 URL 存在 bytesBase64 里并带此前缀 */
+const REMOTE_MEDIA_REF_PREFIX = "@remote:";
 const IMAGE_ATTACHMENT_EXTENSIONS = new Set([
   "avif",
   "bmp",
@@ -46,53 +48,81 @@ export function messageText(msg: ChatMessage): string {
   return stripHiddenExtraBlocks(visible);
 }
 
-export function extractMessageImages(
-  msg?: ChatMessage,
-): Array<{ mime: string; bytesBase64?: string; mediaRef?: string; name?: string }> {
+export function extractMessageImages(msg?: ChatMessage): ChatMessageImageEntry[] {
   if (!msg) return [];
-  return msg.parts
-    .filter((p) => p.type === "image" || (p.type === "attachment" && p.mime.toLowerCase().startsWith("image/")))
-    .map((p) => {
-      if (p.type === "attachment") {
-        const path = String(p.path || "").trim();
-        return {
-          mime: String(p.mime || "image/webp"),
-          mediaRef: path || undefined,
-          name: String(p.name || "").trim() || undefined,
-        };
-      }
-      const anyPart = p as unknown as { mime?: string; bytesBase64?: string; bytes_base64?: string };
-      const raw = String(anyPart.bytesBase64 || anyPart.bytes_base64 || "").trim();
-      const storedRef = isStoredImageRef(raw);
-      return {
-        mime: anyPart.mime || "image/webp",
-        bytesBase64: raw && !storedRef ? raw : undefined,
-        mediaRef: storedRef ? raw : undefined,
-      };
-    })
-    .filter((p) => !!p.bytesBase64 || !!p.mediaRef);
+  const entries: ChatMessageImageEntry[] = [];
+  msg.parts.forEach((part, partIndex) => {
+    if (part.type === "attachment") {
+      const mime = String(part.mime || "").trim();
+      if (!mime.toLowerCase().startsWith("image/")) return;
+      entries.push({
+        mime,
+        mediaRef: String(part.path || "").trim() || undefined,
+        name: String(part.name || "").trim() || undefined,
+        partIndex,
+      });
+      return;
+    }
+    if (part.type !== "image") return;
+    const rawPart = part as unknown as { mime?: string; bytesBase64?: string; bytes_base64?: string; name?: string };
+    const mime = String(rawPart.mime || "image/webp").trim() || "image/webp";
+    const raw = String(rawPart.bytesBase64 || rawPart.bytes_base64 || "").trim();
+    const name = String(rawPart.name || "").trim() || undefined;
+    if (raw.startsWith(REMOTE_MEDIA_REF_PREFIX)) {
+      // 未下载的远程媒体：单独带出 URL，不当成本地 mediaRef，也不塞进 bytesBase64
+      entries.push({
+        mime,
+        name,
+        remoteMediaUrl: raw.slice(REMOTE_MEDIA_REF_PREFIX.length).trim() || undefined,
+        partIndex,
+      });
+      return;
+    }
+    const storedRef = isStoredImageRef(raw);
+    entries.push({
+      mime,
+      bytesBase64: raw && !storedRef ? raw : undefined,
+      mediaRef: storedRef ? raw : undefined,
+      name,
+      partIndex,
+    });
+  });
+  return entries.filter((entry) => !!entry.bytesBase64 || !!entry.mediaRef || !!entry.remoteMediaUrl);
 }
 
-export function extractMessageAudios(
-  msg?: ChatMessage,
-): Array<{ mime: string; bytesBase64?: string; mediaRef?: string }> {
+export function extractMessageAudios(msg?: ChatMessage): ChatMessageAudioEntry[] {
   if (!msg) return [];
-  return msg.parts
-    .filter((p) => p.type === "audio" || (p.type === "attachment" && p.mime.toLowerCase().startsWith("audio/")))
-    .map((p) => {
-      if (p.type === "attachment") {
-        return {
-          mime: p.mime || "audio/webm",
-          mediaRef: String(p.path || "").trim() || undefined,
-        };
-      }
-      const anyPart = p as unknown as { mime?: string; bytesBase64?: string; bytes_base64?: string };
-      return {
-        mime: anyPart.mime || "audio/webm",
-        bytesBase64: anyPart.bytesBase64 || anyPart.bytes_base64 || "",
-      };
-    })
-    .filter((p) => !!p.bytesBase64 || !!p.mediaRef);
+  const entries: ChatMessageAudioEntry[] = [];
+  msg.parts.forEach((part, partIndex) => {
+    if (part.type === "attachment") {
+      const mime = String(part.mime || "").trim();
+      if (!mime.toLowerCase().startsWith("audio/")) return;
+      entries.push({
+        mime,
+        mediaRef: String(part.path || "").trim() || undefined,
+        name: String(part.name || "").trim() || undefined,
+        partIndex,
+      });
+      return;
+    }
+    if (part.type !== "audio") return;
+    const rawPart = part as unknown as { mime?: string; bytesBase64?: string; bytes_base64?: string; name?: string };
+    const mime = String(rawPart.mime || "audio/webm").trim() || "audio/webm";
+    const raw = String(rawPart.bytesBase64 || rawPart.bytes_base64 || "").trim();
+    const name = String(rawPart.name || "").trim() || undefined;
+    if (raw.startsWith(REMOTE_MEDIA_REF_PREFIX)) {
+      // 未下载的远程语音：只带出 URL。绝不留在 bytesBase64 里，否则会被拼成坏 data URI
+      entries.push({
+        mime,
+        name,
+        remoteMediaUrl: raw.slice(REMOTE_MEDIA_REF_PREFIX.length).trim() || undefined,
+        partIndex,
+      });
+      return;
+    }
+    entries.push({ mime, bytesBase64: raw, name, partIndex });
+  });
+  return entries.filter((entry) => !!entry.bytesBase64 || !!entry.mediaRef || !!entry.remoteMediaUrl);
 }
 
 export function extractMessageAttachmentFiles(

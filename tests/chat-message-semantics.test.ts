@@ -108,6 +108,8 @@ describe("chat-message semantics", () => {
         mime: "image/png",
         bytesBase64: undefined,
         mediaRef: "@download:contact-1/example.png",
+        name: undefined,
+        partIndex: 1,
       },
     ]);
   });

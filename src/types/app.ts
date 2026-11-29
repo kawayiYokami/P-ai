@@ -802,7 +802,7 @@ export type PersonaProfile = {
 export type MessagePart =
   | { type: "text"; text: string; reasoningContent?: string; reasoning_content?: string }
   | { type: "image"; mime: string; bytesBase64: string; name?: string; compressed?: boolean }
-  | { type: "audio"; mime: string; bytesBase64: string }
+  | { type: "audio"; mime: string; bytesBase64: string; name?: string; compressed?: boolean }
   | { type: "attachment"; path: string; mime: string; name: string };
 
 export type ChatIngressPart =
@@ -871,6 +871,55 @@ export type MemeAnnotation = { meme: string; path: string; };
 export type ChatTodoItem = {
   content: string;
   status: "pending" | "in_progress" | "completed";
+};
+
+/**
+ * 消息里一条待展示的图片。三态：
+ * - `bytesBase64`：已经拿到内联数据，直接渲染；
+ * - `mediaRef`：本地绝对路径或旧存储媒体引用，经传输读取；
+ * - `remoteMediaUrl`：远程入站图片尚未下载，只渲染草稿，任何自动路径都不得下载。
+ */
+export type ChatMessageImageEntry = {
+  mime: string;
+  bytesBase64?: string;
+  mediaRef?: string;
+  name?: string;
+  /** `bytesBase64` 里 `@remote:` 前缀后的原始 URL；有它就意味着「未下载」 */
+  remoteMediaUrl?: string;
+  /** 该图片在原消息 `parts` 里的下标，供 download_chat_remote_media 定位 */
+  partIndex?: number;
+};
+
+/**
+ * 消息里一条待展示的语音。三态与图片一致：
+ * - `bytesBase64`：已经拿到内联数据；
+ * - `mediaRef`：本地绝对路径或旧存储媒体引用，经传输读取；
+ * - `remoteMediaUrl`：远程入站语音尚未下载，只渲染草稿，任何自动路径都不得下载。
+ */
+export type ChatMessageAudioEntry = {
+  mime: string;
+  bytesBase64?: string;
+  mediaRef?: string;
+  name?: string;
+  /** `bytesBase64` 里 `@remote:` 前缀后的原始 URL；有它就意味着「未下载」 */
+  remoteMediaUrl?: string;
+  /** 该语音在原消息 `parts` 里的下标，供 download_chat_remote_media 定位 */
+  partIndex?: number;
+};
+
+/** download_chat_remote_media 入参：定位到某条消息的某一条 part */
+export type DownloadChatRemoteMediaInput = {
+  conversationId: string;
+  messageId: string;
+  partIndex: number;
+};
+
+/** download_chat_remote_media 返回：下载后的那条 part 原文 */
+export type DownloadChatRemoteMediaResult = {
+  conversationId: string;
+  messageId: string;
+  partIndex: number;
+  part: MessagePart;
 };
 
 export type ChatMessage = {
@@ -967,8 +1016,8 @@ export type ChatMessageBlock = {
   contentBlocks?: AssistantStreamBlock[];
   mentions?: ChatMentionTarget[];
   text: string;
-  images: Array<{ mime: string; bytesBase64?: string; mediaRef?: string; name?: string }>;
-  audios: Array<{ mime: string; bytesBase64?: string; mediaRef?: string; name?: string }>;
+  images: ChatMessageImageEntry[];
+  audios: ChatMessageAudioEntry[];
   attachmentFiles: Array<{ fileName: string; path: string }>;
   extraTextReferences?: Array<{ label: string; text: string }>;
   taskTrigger?: TaskTriggerMessageCard;

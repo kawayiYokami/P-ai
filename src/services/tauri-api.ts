@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { AttachmentReceipt } from "./attachment-transfer";
 import { promptDialog } from "../features/shared/services/confirm-dialog";
-import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, SkillSummaryItem, SkillListResult } from "../types/app";
+import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, DownloadChatRemoteMediaInput, DownloadChatRemoteMediaResult, SkillSummaryItem, SkillListResult } from "../types/app";
 
 type WebBridgeConfig = {
   chatUrl: string;
@@ -875,6 +875,22 @@ export type TransportChatImageData = {
   originalWidth?: number;
   originalHeight?: number;
 };
+
+/**
+ * 下载某条消息里「还没下载」的远程媒体（图片）。只有用户点击草稿时才允许调用：
+ * 前端不做预取、不做滚动/打开会话时的批量下载。
+ */
+export async function downloadChatRemoteMedia(
+  input: DownloadChatRemoteMediaInput,
+): Promise<DownloadChatRemoteMediaResult> {
+  return invokeTauri<DownloadChatRemoteMediaResult>("download_chat_remote_media", {
+    input: {
+      conversationId: String(input.conversationId || "").trim(),
+      messageId: String(input.messageId || "").trim(),
+      partIndex: Math.max(0, Number(input.partIndex || 0)),
+    },
+  });
+}
 
 /**
  * 读取聊天图片的唯一入口。存储媒体引用和本机路径都经传输读取，

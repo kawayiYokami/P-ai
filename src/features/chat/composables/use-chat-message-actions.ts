@@ -1,5 +1,5 @@
 import { ref } from "vue";
-import type { ChatMessageBlock } from "../../../types/app";
+import type { ChatMessageAudioEntry, ChatMessageBlock } from "../../../types/app";
 import { stripToolcallMarkers } from "../../../utils/chat-message-semantics";
 import { readTransportLocalBinaryFile, resolveLocalFileUrl, writeTransportClipboardText } from "../../../services/tauri-api";
 
@@ -21,11 +21,12 @@ export function useChatMessageActions() {
     }
   }
 
-  async function buildAudioSource(audio: { mime: string; bytesBase64?: string; mediaRef?: string }): Promise<string> {
+  async function buildAudioSource(audio: ChatMessageAudioEntry): Promise<string> {
     const bytesBase64 = String(audio.bytesBase64 || "").trim();
-    if (bytesBase64) return `data:${audio.mime};base64,${bytesBase64}`;
+    // 以 @ 开头的不是内联数据（`@remote:` 未物化 / `@media:` `@download:` 旧引用），拼出来是坏 URI
+    if (bytesBase64 && !bytesBase64.startsWith("@")) return `data:${audio.mime};base64,${bytesBase64}`;
     const mediaRef = String(audio.mediaRef || "").trim();
-    if (!mediaRef || mediaRef.startsWith("@media:") || mediaRef.startsWith("@download:")) return "";
+    if (!mediaRef || mediaRef.startsWith("@media:") || mediaRef.startsWith("@download:") || mediaRef.startsWith("@remote:")) return "";
     try {
       const result = await readTransportLocalBinaryFile<{ mime?: string; bytesBase64?: string }>({ path: mediaRef });
       const encoded = String(result?.bytesBase64 || "").trim();
@@ -49,7 +50,7 @@ export function useChatMessageActions() {
     playingAudioId.value = "";
   }
 
-  async function toggleAudioPlayback(id: string, audio: { mime: string; bytesBase64?: string; mediaRef?: string }) {
+  async function toggleAudioPlayback(id: string, audio: ChatMessageAudioEntry) {
     if (playingAudioId.value === id && activeAudio) {
       stopAudioPlayback();
       return;

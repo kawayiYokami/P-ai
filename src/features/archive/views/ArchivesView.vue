@@ -213,22 +213,55 @@
                 </button>
               </div>
               <div v-if="messageImages(m).length > 0" class="mt-2 grid gap-1">
-                <img
-                  v-for="(img, idx) in messageImages(m)"
-                  :key="`${img.mime}-${idx}`"
-                  :src="resolvedArchiveImageSrc(m.id, img, idx)"
-                  class="rounded max-h-44 object-contain bg-base-100/40 border border-base-300"
-                />
+                <template v-for="(img, idx) in messageImages(m)" :key="`${m.id}-img-${idx}`">
+                  <img
+                    v-if="resolvedArchiveImageSrc(m.id, img, idx)"
+                    :src="resolvedArchiveImageSrc(m.id, img, idx)"
+                    class="rounded max-h-44 object-contain bg-base-100/40 border border-base-300"
+                  />
+                  <button
+                    v-else-if="img.remoteMediaUrl"
+                    type="button"
+                    class="flex h-28 w-28 flex-col items-center justify-center gap-1 rounded border border-dashed border-base-300 bg-base-200/50 px-2 text-center text-xs text-base-content/60 transition-colors hover:bg-base-200/80 hover:text-base-content/80 disabled:opacity-70"
+                    :title="img.remoteMediaUrl"
+                    :disabled="archiveRemoteImageStatus(m.id, idx) === 'downloading'"
+                    @click.stop="downloadArchiveRemoteImage(m, img, idx)"
+                  >
+                    <AppIcon
+                      :name="archiveRemoteImageStatus(m.id, idx) === 'failed' ? 'refresh-cw' : 'download'"
+                      class="size-4"
+                      aria-hidden="true"
+                    />
+                    <span class="leading-tight">{{ archiveRemoteImageDraftText(m.id, idx) }}</span>
+                  </button>
+                </template>
               </div>
               <div v-if="messageAudios(m).length > 0" class="mt-2 grid gap-1">
-                <audio
-                  v-for="(audio, idx) in messageAudios(m)"
-                  :key="`${m.id}-audio-${idx}`"
-                  :src="archiveAudioSrc(m.id, audio, idx)"
-                  controls
-                  preload="none"
-                  class="max-w-full"
-                />
+                <template v-for="(audio, idx) in messageAudios(m)" :key="`${m.id}-audio-${idx}`">
+                  <button
+                    v-if="audio.remoteMediaUrl"
+                    type="button"
+                    class="inline-flex min-h-9 max-w-64 items-center gap-2 rounded-xl border border-base-content/10 bg-base-100/35 px-2.5 py-1.5 text-left text-xs text-base-content/75 transition hover:bg-base-100/55"
+                    :title="audio.remoteMediaUrl"
+                    :disabled="archiveRemoteAudioStatus(m.id, idx) === 'downloading'"
+                    @click.stop="downloadArchiveRemoteAudio(m, audio, idx)"
+                  >
+                    <AppIcon
+                      :name="archiveRemoteAudioStatus(m.id, idx) === 'failed' ? 'refresh-cw' : 'download'"
+                      class="size-3.5 shrink-0"
+                      aria-hidden="true"
+                    />
+                    <span class="min-w-0 truncate">{{ audio.name ? audio.name : t('chat.voice', { index: idx + 1 }) }}</span>
+                    <span class="shrink-0 text-base-content/45">{{ archiveRemoteAudioDraftText(m.id, idx) }}</span>
+                  </button>
+                  <audio
+                    v-else
+                    :src="archiveAudioSrc(m.id, audio, idx)"
+                    controls
+                    preload="none"
+                    class="max-w-full"
+                  />
+                </template>
               </div>
             </div>
           </div>
@@ -260,6 +293,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect
 import AppIcon from "../../shared/components/AppIcon.vue";
 import { useI18n } from "vue-i18n";
 import {
+  downloadChatRemoteMedia,
   invokeTauri,
   openTransportWorkspaceFile,
   readTransportChatImage,
@@ -271,6 +305,8 @@ import { resolveConversationDisplayTitle } from "../../chat/utils/conversation-t
 import type {
   ArchiveSummary,
   ChatMessage,
+  ChatMessageAudioEntry,
+  ChatMessageImageEntry,
   ConversationBlockSummary,
   DelegateConversationSummary,
   RemoteImContactConversationSummary,
@@ -338,6 +374,10 @@ const ARCHIVE_FOCUS_REQUEST_TTL_MS = 30_000;
 const archiveImageDataUrlCache = new Map<string, string>();
 const archiveImagePendingCache = new Map<string, Promise<string>>();
 const archiveResolvedImageMap = ref<Record<string, string>>({});
+/** 远程草稿的运行态：缺省=未下载，downloading=请求中，failed=失败可重试 */
+const archiveRemoteMediaState = ref<Record<string, "downloading" | "failed">>({});
+/** 语音草稿下载成功后的替换条目，key 同 archiveAudioKey */
+const archiveRemoteAudioOverrides = ref<Record<string, ChatMessageAudioEntry>>({});
 const archiveResolvedAudioMap = ref<Record<string, string>>({});
 const messageScrollerRef = ref<HTMLElement | null>(null);
 const confirmDialog = ref<HTMLDialogElement | null>(null);
@@ -768,12 +808,14 @@ function conversationDisplayTitle(
   });
 }
 
-function messageImages(msg: ChatMessage): Array<{ mime: string; bytesBase64?: string; mediaRef?: string }> {
+function messageImages(msg: ChatMessage): ChatMessageImageEntry[] {
   return extractMessageImages(msg);
 }
 
-function messageAudios(msg: ChatMessage): Array<{ mime: string; bytesBase64?: string; mediaRef?: string }> {
-  return extractMessageAudios(msg);
+function messageAudios(msg: ChatMessage): ChatMessageAudioEntry[] {
+  return extractMessageAudios(msg).map(
+    (audio, index) => archiveRemoteAudioOverrides.value[archiveAudioKey(msg.id, index)] ?? audio,
+  );
 }
 
 function archiveAudioKey(messageId: string, index: number): string {
@@ -782,11 +824,12 @@ function archiveAudioKey(messageId: string, index: number): string {
 
 function archiveAudioSrc(
   messageId: string,
-  audio: { mime: string; bytesBase64?: string; mediaRef?: string },
+  audio: ChatMessageAudioEntry,
   index: number,
 ): string {
   const bytesBase64 = String(audio.bytesBase64 || "").trim();
-  if (bytesBase64) return `data:${audio.mime};base64,${bytesBase64}`;
+  // 以 @ 开头的是引用而非内联数据（`@remote:` 未物化 / `@media:` `@download:` 旧引用），拼出来是坏 URI
+  if (bytesBase64 && !bytesBase64.startsWith("@")) return `data:${audio.mime};base64,${bytesBase64}`;
   return String(archiveResolvedAudioMap.value[archiveAudioKey(messageId, index)] || "").trim();
 }
 
@@ -816,7 +859,7 @@ async function readArchiveImageDataUrl(
 ): Promise<string> {
   const mime = String(image.mime || "").trim() || "image/webp";
   const bytesBase64 = String(image.bytesBase64 || "").trim();
-  if (bytesBase64) return `data:${mime};base64,${bytesBase64}`;
+  if (bytesBase64 && !bytesBase64.startsWith("@")) return `data:${mime};base64,${bytesBase64}`;
   const mediaRef = String(image.mediaRef || "").trim();
   if (!mediaRef) return "";
   const cacheKey = `${mime}::${mediaRef}`;
@@ -847,6 +890,8 @@ watchEffect(() => {
   for (const message of visibleMessages.value) {
     const images = messageImages(message);
     images.forEach((image, index) => {
+      // 未下载的远程媒体只渲染草稿，等用户点击，任何自动路径都不下载
+      if (image.remoteMediaUrl) return;
       const key = archiveImageKey(message.id, index);
       if (archiveResolvedImageMap.value[key]) return;
       void readArchiveImageDataUrl(image)
@@ -879,6 +924,139 @@ watchEffect(() => {
     });
   }
 });
+
+/** 当前视图对应的会话 id：远程图片下载命令需要它来定位消息 */
+function archiveActiveConversationId(): string {
+  if (viewMode.value === "remoteIm") {
+    const contactId = String(props.selectedRemoteImContactId || "").trim();
+    const target = (props.remoteImContactConversations || []).find(
+      (item) => String(item.contactId || "").trim() === contactId,
+    );
+    return String(target?.conversationId || "").trim();
+  }
+  if (viewMode.value === "delegate") return String(props.selectedDelegateConversationId || "").trim();
+  if (viewMode.value === "archive") return String(props.selectedArchiveId || "").trim();
+  return String(props.selectedUnarchivedConversationId || "").trim();
+}
+
+function archiveRemoteImageStatus(messageId: string, index: number): "idle" | "downloading" | "failed" {
+  return archiveRemoteMediaState.value[archiveImageKey(messageId, index)] || "idle";
+}
+
+function archiveRemoteImageDraftText(messageId: string, index: number): string {
+  const status = archiveRemoteImageStatus(messageId, index);
+  if (status === "downloading") return t("chat.messageItem.remoteMediaDownloading");
+  if (status === "failed") return t("chat.messageItem.remoteMediaDownloadFailed");
+  return t("chat.messageItem.remoteMediaNotDownloaded");
+}
+
+function archiveRemoteAudioStatus(messageId: string, index: number): "idle" | "downloading" | "failed" {
+  return archiveRemoteMediaState.value[archiveAudioKey(messageId, index)] || "idle";
+}
+
+function archiveRemoteAudioDraftText(messageId: string, index: number): string {
+  const status = archiveRemoteAudioStatus(messageId, index);
+  if (status === "downloading") return t("chat.messageItem.remoteMediaDownloading");
+  if (status === "failed") return t("chat.messageItem.remoteMediaDownloadFailed");
+  return t("chat.messageItem.remoteMediaNotDownloaded");
+}
+
+/** 语音草稿点击：与图片同一条命令，成功后换成可播放的条目 */
+async function downloadArchiveRemoteAudio(
+  message: ChatMessage,
+  audio: ChatMessageAudioEntry,
+  index: number,
+) {
+  const key = archiveAudioKey(message.id, index);
+  if (archiveRemoteMediaState.value[key] === "downloading") return;
+  const conversationId = archiveActiveConversationId();
+  const partIndex = audio.partIndex;
+  if (!conversationId || partIndex === undefined) {
+    console.warn("[归档语音] 远程语音缺少定位信息，无法下载", {
+      conversationId,
+      messageId: message.id,
+      partIndex,
+    });
+    archiveRemoteMediaState.value = { ...archiveRemoteMediaState.value, [key]: "failed" };
+    return;
+  }
+  archiveRemoteMediaState.value = { ...archiveRemoteMediaState.value, [key]: "downloading" };
+  try {
+    const result = await downloadChatRemoteMedia({
+      conversationId,
+      messageId: message.id,
+      partIndex,
+    });
+    const part = (result?.part || {}) as {
+      mime?: string;
+      bytesBase64?: string;
+      bytes_base64?: string;
+      path?: string;
+    };
+    const mime = String(part.mime || audio.mime || "audio/webm").trim() || "audio/webm";
+    const bytes = String(part.bytesBase64 || part.bytes_base64 || "").trim();
+    const path = String(part.path || "").trim();
+    const nextEntry: ChatMessageAudioEntry = bytes && !bytes.startsWith("@")
+      ? { mime, bytesBase64: bytes, mediaRef: undefined, name: audio.name }
+      : { mime, mediaRef: path, bytesBase64: undefined, name: audio.name };
+    if (!nextEntry.bytesBase64 && !nextEntry.mediaRef) {
+      throw new Error("下载完成但没有可播放的语音数据");
+    }
+    archiveRemoteAudioOverrides.value = { ...archiveRemoteAudioOverrides.value, [key]: nextEntry };
+    const nextState = { ...archiveRemoteMediaState.value };
+    delete nextState[key];
+    archiveRemoteMediaState.value = nextState;
+  } catch (error) {
+    console.warn("[归档语音] 远程语音下载失败", { conversationId, messageId: message.id, partIndex, error });
+    archiveRemoteMediaState.value = { ...archiveRemoteMediaState.value, [key]: "failed" };
+  }
+}
+
+/** 只有用户点击草稿才会走到这里；失败留在草稿上，不会变成裂图 */
+async function downloadArchiveRemoteImage(
+  message: ChatMessage,
+  image: ChatMessageImageEntry,
+  index: number,
+) {
+  const key = archiveImageKey(message.id, index);
+  if (archiveRemoteMediaState.value[key] === "downloading") return;
+  const conversationId = archiveActiveConversationId();
+  const partIndex = image.partIndex;
+  if (!conversationId || partIndex === undefined) {
+    console.warn("[归档图片] 远程图片缺少定位信息，无法下载", {
+      conversationId,
+      messageId: message.id,
+      partIndex,
+    });
+    archiveRemoteMediaState.value = { ...archiveRemoteMediaState.value, [key]: "failed" };
+    return;
+  }
+  archiveRemoteMediaState.value = { ...archiveRemoteMediaState.value, [key]: "downloading" };
+  try {
+    const result = await downloadChatRemoteMedia({
+      conversationId,
+      messageId: message.id,
+      partIndex,
+    });
+    const part = (result?.part || {}) as { mime?: string; bytesBase64?: string; bytes_base64?: string; path?: string };
+    const mime = String(part.mime || image.mime || "image/webp").trim() || "image/webp";
+    const bytes = String(part.bytesBase64 || part.bytes_base64 || "").trim();
+    let src = "";
+    if (bytes && !bytes.startsWith("@")) {
+      src = `data:${mime};base64,${bytes}`;
+    } else if (String(part.path || "").trim()) {
+      src = await readArchiveImageDataUrl({ mime, mediaRef: String(part.path || "").trim() });
+    }
+    if (!src) throw new Error("下载完成但没有可显示的图片数据");
+    archiveResolvedImageMap.value = { ...archiveResolvedImageMap.value, [key]: src };
+    const nextState = { ...archiveRemoteMediaState.value };
+    delete nextState[key];
+    archiveRemoteMediaState.value = nextState;
+  } catch (error) {
+    console.warn("[归档图片] 远程图片下载失败", { conversationId, messageId: message.id, partIndex, error });
+    archiveRemoteMediaState.value = { ...archiveRemoteMediaState.value, [key]: "failed" };
+  }
+}
 
 function resolvedArchiveImageSrc(
   messageId: string,

@@ -5,6 +5,8 @@ import type {
   ChatActivityStatus,
   ChatMentionTarget,
   ChatMessage,
+  ChatMessageAudioEntry,
+  ChatMessageImageEntry,
   MemeAnnotation,
   PlanMessageCard,
   TaskTriggerMessageCard,
@@ -67,8 +69,8 @@ export type ChatMessageDisplayProjection = {
   speakerAgentId?: string;
   mentions: ChatMentionTarget[];
   text: string;
-  images: Array<{ mime: string; bytesBase64?: string; mediaRef?: string }>;
-  audios: Array<{ mime: string; bytesBase64?: string; mediaRef?: string }>;
+  images: ChatMessageImageEntry[];
+  audios: ChatMessageAudioEntry[];
   attachmentFiles: Array<{ fileName: string; path: string; mime?: string }>;
   taskTrigger?: TaskTriggerMessageCard;
   planCard?: PlanMessageCard;
