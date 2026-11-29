@@ -6981,6 +6981,74 @@
     }
 
     #[test]
+    fn delegate_block_page_should_read_remote_reply_process_from_contact_conversation() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let mut root = test_chat_conversation("root-conversation", "active", &now);
+        root.messages
+            .push(test_text_message("user", "远程来的问题", &now));
+        root.messages
+            .push(test_text_message("assistant", "应答正文", &now));
+        let trigger_id = root.messages[0].id.clone();
+        let reply_id = root.messages[1].id.clone();
+        state_schedule_conversation_persist(&state, &root).expect("persist root conversation");
+
+        let delegate = delegate_store_create_delegate(
+            &state.data_path,
+            &DelegateCreateInput {
+                kind: "remote_im_reply".to_string(),
+                conversation_id: root.id.clone(),
+                parent_delegate_id: None,
+                source_agent_id: DEFAULT_AGENT_ID.to_string(),
+                target_agent_id: DEFAULT_AGENT_ID.to_string(),
+                title: "远程应答".to_string(),
+                why: "验证归档读取应答委托".to_string(),
+                goal: "读到这轮过程".to_string(),
+                todo: "读取".to_string(),
+                prompt: String::new(),
+                notify_assistant_when_done: false,
+                call_stack: Vec::new(),
+            },
+        )
+        .expect("create delegate record");
+        // 应答委托不写自己的会话正文（173b781be）；这里刻意不建委托目录，模拟真实形态
+        let mut snapshot = delegate_snapshot_from_entry(&delegate, None);
+        snapshot.process_message_ids = vec![trigger_id.clone(), reply_id.clone()];
+        snapshot.message_count = 2;
+        delegate_snapshot_cache_write(&state.data_path, snapshot).expect("write delegate snapshot");
+
+        let page = get_delegate_conversation_block_page_inner(
+            GetConversationBlockPageInput {
+                conversation_id: delegate.delegate_id.clone(),
+                block_id: None,
+            },
+            &state,
+        )
+        .expect("应答委托的过程应当可读，而不是报委托不存在");
+
+        assert_eq!(page.messages.len(), 2);
+        assert_eq!(page.blocks.len(), 1);
+        assert_eq!(page.messages[0].id, trigger_id);
+        assert_eq!(page.messages[1].id, reply_id);
+        assert!(!page.has_prev_block);
+        assert!(!page.has_next_block);
+    }
+
+    #[test]
+    fn delegate_block_page_should_still_reject_unknown_delegate_conversation() {
+        let state = test_chat_runtime_state();
+        let error = get_delegate_conversation_block_page_inner(
+            GetConversationBlockPageInput {
+                conversation_id: "delegate-不存在".to_string(),
+                block_id: None,
+            },
+            &state,
+        )
+        .expect_err("不存在的委托仍须报错");
+        assert!(error.contains("Delegate conversation not found."), "实际错误：{error}");
+    }
+
+    #[test]
     fn delegate_fast_request_should_append_atomically_and_be_readable_as_misc_work() {
         let state = test_chat_runtime_state();
         let now = now_iso();

@@ -3351,9 +3351,10 @@ async fn get_delegate_conversation_messages(
     }
     let app_state = state.inner().clone();
     tokio::task::spawn_blocking(move || {
-        let mut messages = delegate_runtime_thread_conversation_get_any(&app_state, &conversation_id)?
-            .map(|conversation| conversation.messages.clone())
-            .ok_or_else(|| "Delegate conversation not found.".to_string())?;
+        let mut messages = match delegate_runtime_thread_conversation_get_any(&app_state, &conversation_id)? {
+            Some(conversation) => conversation.messages.clone(),
+            None => delegate_remote_reply_process_messages(&app_state, &conversation_id)?,
+        };
         materialize_chat_message_parts_from_media_refs(&mut messages, &app_state.data_path);
         messages.retain(|message| !remote_im_delegate_message_is_internal(message));
         Ok(project_messages_for_frontend_display_only(messages))
@@ -3392,16 +3393,86 @@ fn get_delegate_conversation_block_page_inner(
     if conversation_id.is_empty() {
         return Err("conversationId is required.".to_string());
     }
-    let mut page = delegate_conversation_store_read_block_page(
+    let Some(mut page) = delegate_conversation_store_read_block_page(
         &state.data_path,
         conversation_id,
         input.block_id,
     )?
-    .ok_or_else(|| "Delegate conversation not found.".to_string())?;
+    else {
+        return delegate_remote_reply_block_page_fallback(state, conversation_id);
+    };
     materialize_chat_message_parts_from_media_refs(&mut page.messages, &state.data_path);
     page.messages.retain(|message| !remote_im_delegate_message_is_internal(message));
     page.messages = project_messages_for_frontend_display_only(page.messages);
     Ok(conversation_block_page_output_from_message_store_page(page))
+}
+
+/// 应答委托没有自己的会话正文：过程只落在联系人会话里（173b781be）。
+///
+/// 委托记录里存着那组消息的 id，这里按 id 回联系人会话取回来当成一页返回，
+/// 而不是把「磁盘上没有这个目录」报成委托不存在。
+fn delegate_remote_reply_block_page_fallback(
+    state: &AppState,
+    delegate_id: &str,
+) -> Result<ConversationBlockPageOutput, String> {
+    let mut messages = delegate_remote_reply_process_messages(state, delegate_id)?;
+    materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
+    messages.retain(|message| !remote_im_delegate_message_is_internal(message));
+    messages = project_messages_for_frontend_display_only(messages);
+    let first = messages.first();
+    let last = messages.last();
+    let blocks = match (first, last) {
+        (Some(first), Some(last)) => vec![ConversationBlockSummaryOutput {
+            block_id: 0,
+            message_count: messages.len(),
+            first_message_id: first.id.clone(),
+            last_message_id: last.id.clone(),
+            first_created_at: Some(first.created_at.clone()),
+            last_created_at: Some(last.created_at.clone()),
+            is_latest: true,
+        }],
+        _ => Vec::new(),
+    };
+    Ok(ConversationBlockPageOutput {
+        blocks,
+        selected_block_id: 0,
+        messages,
+        has_prev_block: false,
+        has_next_block: false,
+    })
+}
+
+/// 应答委托的过程消息：按委托记录里的消息索引回联系人会话取。
+///
+/// 非应答委托仍然返回「不存在」——它们的正文应当在自己的委托会话里。
+fn delegate_remote_reply_process_messages(
+    state: &AppState,
+    delegate_id: &str,
+) -> Result<Vec<ChatMessage>, String> {
+    let entry = delegate_store_get_delegate(&state.data_path, delegate_id)
+        .map_err(|err| format!("Delegate conversation not found. 读取委托记录失败：{err}"))?;
+    if entry.kind.trim() != "remote_im_reply" {
+        return Err("Delegate conversation not found.".to_string());
+    }
+    let message_ids = delegate_snapshot_store_read(&state.data_path, delegate_id)?
+        .map(|snapshot| snapshot.process_message_ids)
+        .unwrap_or_default();
+    let root_conversation_id = entry.conversation_id.trim().to_string();
+    let mut messages = Vec::with_capacity(message_ids.len());
+    for message_id in &message_ids {
+        let message_id = message_id.trim();
+        if message_id.is_empty() {
+            continue;
+        }
+        match conversation_service_v2().get_raw_message_by_id(state, &root_conversation_id, message_id) {
+            Ok(message) => messages.push(message),
+            // 过程消息可能随压缩段被裁掉；缺一条不该让整页失败
+            Err(err) => runtime_log_warn(format!(
+                "[委托] 跳过 任务=读取应答委托过程消息 delegate_id={delegate_id} message_id={message_id} 原因={err}"
+            )),
+        }
+    }
+    Ok(messages)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
