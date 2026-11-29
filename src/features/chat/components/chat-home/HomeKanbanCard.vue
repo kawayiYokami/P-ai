@@ -80,7 +80,7 @@
                 hide-scrollbar
                 isolate-scroll
                 class="ecall-fade-bottom touch-pan-y min-h-0 size-full"
-                scroller-class="h-full flex flex-col gap-1.5 pt-3 pb-8 pr-0.5"
+                scroller-class="ecall-kanban-list h-full flex flex-col gap-1.5 pt-3 pb-8 pr-0.5"
                 @wheel.stop
               >
                 <KanbanIssueCard
@@ -106,7 +106,7 @@
           orientation="horizontal"
           hide-scrollbar
           class="ecall-kanban-horizontal h-full min-h-0 w-full flex-1"
-          scroller-class="flex h-full w-full gap-2.5 pb-1"
+          scroller-class="ecall-kanban-lanes flex h-full w-full gap-2.5 pb-1"
         >
           <section
             v-for="group in activeGroups"
@@ -133,7 +133,7 @@
               hide-scrollbar
               isolate-scroll
               class="ecall-fade-bottom touch-pan-y min-h-0 w-full flex-1"
-              scroller-class="h-full flex flex-col gap-1.5 pb-8 pr-0.5"
+              scroller-class="ecall-kanban-list h-full flex flex-col gap-1.5 pb-8 pr-0.5"
               @wheel.stop
             >
               <!-- 议题条目卡片 -->
@@ -462,6 +462,25 @@ function resolveAvatar(raw: string): string {
 
 .ecall-kanban-column {
   scroll-snap-align: start;
+}
+
+/* 网格态：议题与泳道之间用分割线分区，线宽/颜色由磁贴墙下发；
+   没有下发时宽度为 0，相当于磁贴态完全不画。
+   条目之间的线用 inset 阴影画、不走 border：悬停改的是 border-color，
+   用 border 画线会被 :hover 的四边改色一起抹掉。
+   scroller 是 OverlayScrollArea 内部节点，必须走 :deep 才命得中。 */
+:deep(.ecall-kanban-list) {
+  gap: var(--ecall-kanban-item-gap, 0.375rem);
+}
+
+:deep(.ecall-kanban-list) > * + * {
+  box-shadow: inset 0 var(--ecall-kanban-divider-width, 0) 0 var(--ecall-kanban-divider-color, transparent);
+  padding-top: var(--ecall-kanban-divider-gap, 0);
+}
+
+:deep(.ecall-kanban-lanes) > section + section {
+  border-left: var(--ecall-kanban-divider-width, 0) solid var(--ecall-kanban-divider-color, transparent);
+  padding-left: var(--ecall-kanban-divider-gap, 0);
 }
 
 /* 单列内容页面：原地平滑呼吸升降淡入过渡 */

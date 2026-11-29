@@ -1,10 +1,10 @@
 <template>
   <div
-    class="flex flex-col rounded-field border border-base-content/10 transition-colors hover:border-base-content/25"
+    class="ecall-issue-shell flex flex-col transition-colors"
     :class="[
       densityClass,
-      issue.status === 'in_review' ? 'border-warning/40' : '',
-      issue.status === 'blocked' ? 'border-error/40' : '',
+      issue.status === 'in_review' ? 'ecall-issue-shell--review' : '',
+      issue.status === 'blocked' ? 'ecall-issue-shell--blocked' : '',
       canTapCard ? 'cursor-pointer' : '',
     ]"
     role="article"
@@ -219,5 +219,25 @@ function planFileName(path: string): string {
 
 .ecall-issue-tile:hover {
   background-color: var(--ecall-home-layer-hover, color-mix(in oklab, var(--color-base-200) 80%, transparent));
+}
+
+/* 议题条目的框与圆角：默认与全屏看板一致，网格态由磁贴墙把
+   --ecall-issue-border 置为 transparent、--ecall-issue-radius 置 0，
+   改用条目之间的分割线分区，不再每条都画一个框。 */
+.ecall-issue-shell {
+  border: 1px solid var(--ecall-issue-border, color-mix(in oklab, var(--color-base-content) 10%, transparent));
+  border-radius: var(--ecall-issue-radius, var(--radius-field));
+}
+
+.ecall-issue-shell:hover {
+  border-color: var(--ecall-issue-border-hover, color-mix(in oklab, var(--color-base-content) 25%, transparent));
+}
+
+.ecall-issue-shell--review {
+  border-color: var(--ecall-issue-border-review, color-mix(in oklab, var(--color-warning) 40%, transparent));
+}
+
+.ecall-issue-shell--blocked {
+  border-color: var(--ecall-issue-border-blocked, color-mix(in oklab, var(--color-error) 40%, transparent));
 }
 </style>

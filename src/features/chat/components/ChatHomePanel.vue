@@ -463,6 +463,20 @@ onBeforeUnmount(() => {
     inset 0 -1px 0 var(--color-base-300);
   --ecall-home-layer: color-mix(in oklab, var(--color-base-100) 70%, transparent);
   --ecall-home-layer-hover: var(--color-base-100);
+  /* 网格态：议题条目不再各自画框，改用条目之间的分割线分区——
+     这点跟整面墙的自洽方式一致：无缝、直角、靠线分区。 */
+  --ecall-issue-border: transparent;
+  --ecall-issue-border-hover: transparent;
+  --ecall-issue-border-review: transparent;
+  --ecall-issue-border-blocked: transparent;
+  --ecall-issue-radius: 0px;
+  --ecall-kanban-divider-width: 1px;
+  --ecall-kanban-divider-color: var(--color-base-300);
+  --ecall-kanban-divider-gap: 0.625rem;
+  --ecall-kanban-item-gap: 0px;
+  /* 条目本身透明：底下一层是磁贴卡面，条目再压一层底色就会看见方块 */
+  --ecall-home-layer: transparent;
+  --ecall-home-layer-hover: color-mix(in oklab, var(--color-base-100) 45%, transparent);
 }
 
 </style>
