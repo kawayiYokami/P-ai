@@ -276,8 +276,21 @@ const collapsedDelegateSectionKeys = ref<Record<string, boolean>>({
   failed: true,
 });
 const delegateResultConversationId = ref("");
-const delegateResultTimelineKey = ref("");
-const delegateResultStatusSnapshot = ref<import("../../../types/app").ConversationDelegateStatusSummary | null>(null);
+const delegateResultDelegateId = ref("");
+/** 打开弹窗那一刻的那份汇总；实时那份以列表为准，见 delegateResultStatusSnapshot。 */
+const delegateResultOpeningSnapshot = ref<import("../../../types/app").ConversationDelegateStatusSummary | null>(null);
+/** 详情汇总跟着列表刷新走：跑完的那一秒面板要拿到完成态与过程消息索引。 */
+const delegateResultStatusSnapshot = computed<import("../../../types/app").ConversationDelegateStatusSummary | null>(() => {
+  const live = props.delegateStatuses.find(
+    (status) => String(status?.delegateId || "").trim() === delegateResultDelegateId.value,
+  );
+  return live || delegateResultOpeningSnapshot.value;
+});
+/** 状态一变就换 key，面板照它重新取数。 */
+const delegateResultTimelineKey = computed(() => {
+  const snapshot = delegateResultStatusSnapshot.value;
+  return snapshot ? `${snapshot.status}:${snapshot.updatedAt}` : "";
+});
 const timerEntries = ref<TimerEntry[]>([]);
 const timerLoading = ref(false);
 const timerErrorText = ref("");
@@ -405,8 +418,8 @@ function openDelegateResult(status: import("../../../types/app").ConversationDel
   if (!conversationId) return;
   delegateResultTitle.value = String(status?.title || status?.delegateId || "委托结果");
   delegateResultConversationId.value = conversationId;
-  delegateResultTimelineKey.value = `${status.status}:${status.updatedAt}`;
-  delegateResultStatusSnapshot.value = status;
+  delegateResultDelegateId.value = String(status?.delegateId || "").trim();
+  delegateResultOpeningSnapshot.value = status;
   delegateResultDialogOpen.value = true;
 }
 
