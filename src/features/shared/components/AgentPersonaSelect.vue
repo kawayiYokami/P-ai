@@ -208,22 +208,24 @@ const textSelectionItems = computed(() => buildSelectionApiConfigs(props.apiProv
 
 const showModelSelector = computed(() => props.showModel && textSelectionItems.value.length > 0);
 
+// 摘要里要不要带模型名，只看「调用方想展示模型、但独立选择器渲染不出来」这一种情况：
+// 渲染出独立选择器时，模型由下方选择器表达，摘要只留人格名；调用方明确不要模型（showModel=false，
+// 例如远程联系人的处理人格）时摘要同样只留人格名——「不要模型」不等于「没有模型可选」。
+const summaryIncludesModel = computed(() => props.showModel && !showModelSelector.value);
+
 const selectedSummaryLabel = computed(() => {
+  const withModel = (agentName: string, modelName: string) => {
+    const name = String(agentName || "").trim();
+    if (!summaryIncludesModel.value) return name;
+    return [name, String(modelName || "").trim()].filter(Boolean).join(" · ");
+  };
   if (selectedOption.value) {
-    const agentName = String(selectedOption.value.agentName || "").trim();
-    // 确实渲染出独立模型选择器时，模型由下方选择器单独表达，摘要只留人格名，避免两处各显一个模型；
-    // 否则（未提供模型列表）摘要仍带上模型名，避免模型信息无处表达。
-    if (showModelSelector.value) return agentName;
-    const modelName = String(selectedOption.value.modelName || "").trim();
-    return [agentName, modelName].filter(Boolean).join(" · ");
+    return withModel(selectedOption.value.agentName, selectedOption.value.modelName || "");
   }
   if (props.placeholder) return props.placeholder;
   const firstOption = normalizedOptions.value[0];
   if (!firstOption) return "";
-  return [
-    String(firstOption.agentName || "").trim(),
-    String(firstOption.modelName || "").trim(),
-  ].filter(Boolean).join(" · ");
+  return withModel(firstOption.agentName, firstOption.modelName || "");
 });
 
 function emitSelection(option: AgentPersonaOption | null) {
