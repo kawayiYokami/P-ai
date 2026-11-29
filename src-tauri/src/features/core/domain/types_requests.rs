@@ -372,6 +372,8 @@ struct PromptPreview {
     latest_images: usize,
     latest_audios: usize,
     request_body_json: String,
+    /// 本轮会挂载的工具 schema（name / description / parameters），没有工具时是空数组。
+    tools_json: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

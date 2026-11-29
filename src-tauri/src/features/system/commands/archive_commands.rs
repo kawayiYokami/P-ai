@@ -242,6 +242,14 @@ async fn get_prompt_preview_inner(
     let request_body_json =
         serde_json::to_string_pretty(&prepared_prompt_to_messages_json(&prepared))
             .map_err(|err| format!("序列化请求预览失败：{err}"))?;
+    // 工具清单与真正发起请求走同一套装配，只在预览里多做一次序列化。
+    // 装配失败（MCP 未就绪之类）按「本轮没有工具」处理，不让整个预览失败。
+    let tools_json = match preview_mode {
+        PromptPreviewMode::Chat => {
+            preview_tools_json(state, &app_config, &api_config, &agent, &conversation.id).await
+        }
+        PromptPreviewMode::Compaction | PromptPreviewMode::Archive => "[]".to_string(),
+    };
     runtime_log_info(format!(
         "[聊天] 完成 模式={} 用户文本长度={} 图片数={} 音频数={} 含记忆板={} 请求长度={}",
         preview_mode.as_str(),
@@ -257,12 +265,43 @@ async fn get_prompt_preview_inner(
         latest_images: prepared.latest_images.len(),
         latest_audios: prepared.latest_audios.len(),
         request_body_json,
+        tools_json,
     })
 }
 
+/// 预览用的工具清单：与真正发起请求共用 `assemble_runtime_tools`，只多做一次序列化。
+///
+/// 装配拿不到工具（模型关掉了 tools、MCP 未就绪）就返回空数组，
+/// 预览照常显示消息部分，不因为工具这一步失败而整份预览失败。
+async fn preview_tools_json(
+    state: &AppState,
+    app_config: &AppConfig,
+    api_config: &ApiConfig,
+    agent: &AgentProfile,
+    conversation_id: &str,
+) -> String {
+    if !api_config.enable_tools {
+        return "[]".to_string();
+    }
+    let chat_session_key = inflight_chat_key(&agent.id, Some(conversation_id));
+    let assembly =
+        assemble_runtime_tools(app_config, api_config, agent, Some(state), &chat_session_key).await;
+    let tools: Vec<serde_json::Value> = assembly
+        .tool_definitions
+        .iter()
+        .map(|definition| {
+            serde_json::json!({
+                "name": definition.name,
+                "description": definition.description,
+                "parameters": definition.parameters,
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&tools).unwrap_or_else(|_| "[]".to_string())
+}
+
 #[tauri::command]
-async fn get_system_prompt_preview(
-    input: SessionSelector,
+async fn get_system_prompt_preview(input: SessionSelector,
     state: State<'_, AppState>,
 ) -> Result<SystemPromptPreview, String> {
     let preview = get_prompt_preview_inner(input, None, state.inner()).await?;
