@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-11-29T15:13:08.105Z",
-  "latestVersion": "v0.98.15",
+  "generatedAt": "2026-11-29T17:42:52.292Z",
+  "latestVersion": "v0.98.16",
   "releases": [
+    {
+      "version": "v0.98.16",
+      "path": "docs/changelog/releases/v0.98.16.md",
+      "summary": "点到已经不存在的文件时，不再弹出系统级的「系统找不到指定的文件」，也不在输入框上方留一条关不掉的报错条；现在什么都不打开，只给一条会自己消失的提示"
+    },
     {
       "version": "v0.98.15",
       "path": "docs/changelog/releases/v0.98.15.md",
