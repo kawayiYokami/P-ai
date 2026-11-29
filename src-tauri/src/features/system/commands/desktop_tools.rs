@@ -3008,6 +3008,16 @@ fn open_local_file_directory(path: String) -> Result<(), String> {
     }
     let file_path = PathBuf::from(raw_path);
 
+    // 目标不存在就等于没有可定位的东西：点到一个已删除或写错的路径，静默跳过即可，
+    // 不必让用户看到「系统找不到指定的文件」这种系统级报错。
+    if !file_path.exists() {
+        runtime_log_debug(format!(
+            "[系统] 跳过 打开目录 原因=目标不存在 路径={}",
+            file_path.display()
+        ));
+        return Ok(());
+    }
+
     if file_path.is_file() {
         // 这里是「定位并选中文件」，不是打开文件：必须用 reveal_item_in_dir。
         if let Err(err) = tauri_plugin_opener::reveal_item_in_dir(&file_path) {
@@ -3071,5 +3081,34 @@ mod opener_source_guard_tests {
                 "open_path 只能作为 reveal 失败后的父目录兜底出现，不能取代 reveal"
             );
         }
+    }
+
+    // 守卫：目标不存在必须静默返回 Ok(())，且在真正调用 opener 之前返回。
+    // 钉的是「点到已删除/写错的路径会弹出系统级『找不到指定的文件』」这次回归：
+    // 把存在性判断删掉、或者把判断挪到 opener 之后，这条都会红。
+    #[test]
+    fn missing_target_must_be_silent() {
+        let start = SOURCE
+            .find("fn open_local_file_directory")
+            .expect("open_local_file_directory 存在");
+        let tail = &SOURCE[start..];
+        let end = tail
+            .find("\n#[tauri::command]\nfn open_file_with_default_program")
+            .expect("下一命令边界存在");
+        let body = &tail[..end];
+
+        let exists_check = body
+            .find("if !file_path.exists() {")
+            .expect("目标不存在时必须先判断存在性，找不到就当没反应");
+        let silent_return = body[exists_check..]
+            .find("return Ok(());")
+            .expect("目标不存在时返回 Ok(())，不把系统错误抛给用户");
+        let first_opener = body
+            .find("tauri_plugin_opener::")
+            .expect("文件管理器分支必须调用 opener");
+        assert!(
+            exists_check + silent_return < first_opener,
+            "存在性判断必须在调用 opener 之前生效，否则报错仍会弹给用户"
+        );
     }
 }

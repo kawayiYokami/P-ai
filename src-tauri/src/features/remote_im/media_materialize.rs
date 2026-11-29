@@ -675,9 +675,12 @@ mod remote_media_materialize_tests {
         .await
         .expect_err("已物化过的内容项再点必须明确报错");
         assert!(
-            second.contains("不是未物化的远程媒体"),
-            "错误必须说清原因，实际={second}"
+            matches!(second.code, RemoteMediaDownloadErrorCode::NotRemoteMedia),
+            "判据是 code：已物化过的内容项必须报 NOT_REMOTE_MEDIA，实际={:?}（{second_msg}）",
+            second.code,
+            second_msg = second.message
         );
+        assert!(!second.message.trim().is_empty(), "错误必须带面向用户的文案");
         assert_eq!(file_mock.calls(), 1, "第二次不许再下载");
     }
     /// 点草稿下载只改内容项：会话的最近时间与 `lastAssistantAt` 一动不动。
