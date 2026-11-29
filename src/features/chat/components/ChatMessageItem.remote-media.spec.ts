@@ -288,6 +288,10 @@ describe("ChatMessageItem 远程群聊消息的对齐与气泡", () => {
     expect(shell!.className).toContain("ecall-chat-bubble-tone-assistant");
     expect(shell!.className).not.toContain("ecall-chat-bubble-tone-user");
     expect(view.container.textContent).toContain("花火花火");
+    // 群友没有真实头像，但头像列要占位，否则整条消息会顶到最左边没有对齐基准
+    expect(view.container.querySelector(".ecall-chat-bubble-avatar")).not.toBeNull();
+    expect(view.container.querySelector(".ecall-chat-bubble-avatar img")).toBeNull();
+    expect(view.container.querySelector(".ecall-chat-bubble-avatar-skeleton")).not.toBeNull();
     view.unmount();
   });
 

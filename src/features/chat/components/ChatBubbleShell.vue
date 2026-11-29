@@ -1,5 +1,5 @@
 <template>
-  <div :class="['ecall-chat-bubble-shell', `ecall-chat-bubble-tone-${tone}`, { 'ecall-chat-bubble-separated': separated, 'ecall-chat-bubble-wide': wide, 'ecall-chat-bubble-no-avatar': !avatarUrl }]">
+  <div :class="['ecall-chat-bubble-shell', `ecall-chat-bubble-tone-${tone}`, { 'ecall-chat-bubble-separated': separated, 'ecall-chat-bubble-wide': wide, 'ecall-chat-bubble-no-avatar': !avatarUrl && !avatarPlaceholder }]">
     <template v-if="tone === 'user'">
       <div class="ecall-chat-bubble-body">
         <div class="ecall-chat-bubble-surface" :style="surfaceStyle">
@@ -14,8 +14,9 @@
 
     <template v-else>
       <div class="ecall-chat-bubble-head">
-        <div v-if="avatarUrl" class="ecall-chat-bubble-avatar" :title="name">
-          <img :src="avatarUrl" :alt="name" />
+        <div v-if="avatarUrl || avatarPlaceholder" class="ecall-chat-bubble-avatar" :title="name">
+          <img v-if="avatarUrl" :src="avatarUrl" :alt="name" />
+          <span v-else class="ecall-chat-bubble-avatar-skeleton animate-pulse" aria-hidden="true" />
         </div>
 
         <div class="ecall-chat-bubble-main">
@@ -65,6 +66,8 @@ const props = withDefaults(defineProps<{
   name: string;
   meta?: string;
   avatarUrl?: string;
+  /** 没有头像图时也在头像列占一个骨架位（群友消息用） */
+  avatarPlaceholder?: boolean;
   streaming?: boolean;
   streamingText?: string;
   separated?: boolean;
@@ -76,6 +79,7 @@ const props = withDefaults(defineProps<{
   tone: "assistant",
   meta: "",
   avatarUrl: "",
+  avatarPlaceholder: false,
   streaming: false,
   streamingText: "",
   separated: false,
@@ -244,6 +248,14 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* 无头像图的头像列占位：只给形状，不冒充真实头像 */
+.ecall-chat-bubble-avatar-skeleton {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-base-content) 12%, transparent);
 }
 
 .ecall-chat-bubble-main {

@@ -39,6 +39,7 @@
       :name="displayName"
       :meta="assistantMetaText"
       :avatar-url="avatarUrl"
+      :avatar-placeholder="!!block.remoteImOrigin"
       :streaming="!!streamingHeaderStatus"
       :streaming-text="streamingHeaderStatus"
       :wide="assistantNeedsWideBubble"
