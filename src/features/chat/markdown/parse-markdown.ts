@@ -278,6 +278,8 @@ export function parseMarkdownBlocks(input: string, streaming = false, spans?: Ma
   let inCode = false;
   let codeLang = "";
   let codeLines: string[] = [];
+  /** 开启围栏的反引号个数：闭合围栏的个数必须 ≥ 它，否则那一行是代码内容（CommonMark）。 */
+  let codeFenceLength = 0;
   let inMathBlock = false;
   let mathLines: string[] = [];
   let mathRawLines: string[] = [];
@@ -358,22 +360,31 @@ export function parseMarkdownBlocks(input: string, streaming = false, spans?: Ma
     const fenceMatch = parseCodeFenceLine(line);
     if (fenceMatch) {
       if (inCode) {
-        result.push({
-          type: "code",
-          lang: codeLang,
-          text: codeLines.join("\n"),
-          key: `code-${result.length}`,
-        });
-        recordSpan(lineIndex);
-        inCode = false;
-        codeLang = "";
-        codeLines = [];
-      } else {
-        flushParagraph(lineIndex - 1);
-        inCode = true;
-        codeLang = fenceMatch.lang;
-        codeLines = [];
+        // CommonMark：闭合围栏的反引号个数必须 ≥ 开启围栏，且闭合行不能带 info string。
+        // 否则这一行是代码内容——四反引号容器里的 ```rust 只是正文，不能把容器提前闭合。
+        const closesFence = fenceMatch.fence.length >= codeFenceLength && fenceMatch.lang === "";
+        if (closesFence) {
+          result.push({
+            type: "code",
+            lang: codeLang,
+            text: codeLines.join("\n"),
+            key: `code-${result.length}`,
+          });
+          recordSpan(lineIndex);
+          inCode = false;
+          codeLang = "";
+          codeLines = [];
+          codeFenceLength = 0;
+          continue;
+        }
+        codeLines.push(line);
+        continue;
       }
+      flushParagraph(lineIndex - 1);
+      inCode = true;
+      codeLang = fenceMatch.lang;
+      codeLines = [];
+      codeFenceLength = fenceMatch.fence.length;
       continue;
     }
 
