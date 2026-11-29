@@ -542,9 +542,8 @@ function shareDisplayName(
 }
 
 function isOwnShareBlock(block: ChatMessageBlock): boolean {
-  if (block.remoteImOrigin) {
-    return block.role === "user" && block.remoteImOrigin.remoteContactType !== "group";
-  }
+  // 远程会话的消息一律在他人侧，私聊与群聊同理
+  if (block.remoteImOrigin) return false;
   if (block.role === "user") return true;
   const speakerAgentId = String(block.speakerAgentId || "").trim();
   return speakerAgentId === "user-persona";

@@ -860,9 +860,8 @@ function messageAvatarUrl(block: ChatMessageBlock): string {
 }
 
 function isOwnMessage(block: ChatMessageBlock): boolean {
-  if (block.remoteImOrigin) {
-    return block.role === "user" && block.remoteImOrigin.remoteContactType !== "group";
-  }
+  // 远程会话里没有「本机用户」这一侧：入站消息无论私聊还是群聊，发言者都是别人。
+  if (block.remoteImOrigin) return false;
   const id = String(block.speakerAgentId || "").trim();
   return !id || id === "user-persona";
 }
@@ -871,6 +870,8 @@ function messageShellTone(block: ChatMessageBlock): "assistant" | "user" | "syst
   if (isOwnMessage(block)) return "user";
   if (String(block.role || "").trim().toLowerCase() === "system") return "system";
   if (String(block.speakerAgentId || "").trim() === "system-persona") return "system";
+  // 远程入站消息在模型视角是 user，但发言者是别人，不能落回 user 的右对齐气泡
+  if (block.remoteImOrigin) return "assistant";
   if (String(block.role || "").trim().toLowerCase() === "user") return "user";
   return "assistant";
 }

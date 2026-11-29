@@ -247,3 +247,55 @@ describe("ChatMessageItem 远程语音草稿", () => {
     view.unmount();
   });
 });
+
+describe("ChatMessageItem 远程群聊消息的对齐与气泡", () => {
+  beforeEach(() => {
+    downloadChatRemoteMedia.mockReset();
+    readTransportChatImage.mockReset();
+  });
+
+  function remoteTextBlock(contactType: string, senderName: string): ChatMessageBlock {
+    return {
+      id: "block-im",
+      sourceMessageId: "msg-im",
+      role: "user",
+      text: "我这边现在能调用 7 个队友",
+      images: [],
+      audios: [],
+      attachmentFiles: [],
+      toolCallCount: 0,
+      lastToolName: "",
+      toolCalls: [],
+      activityItems: [],
+      activityReasoningCharCount: 0,
+      activityToolCountsByName: {},
+      activityRunning: false,
+      activityStatus: "idle",
+      remoteImOrigin: {
+        senderName,
+        remoteContactName: "fairy的情报室",
+        remoteContactType: contactType,
+        channelId: "onebot",
+        contactId: "group-1",
+      },
+    } as ChatMessageBlock;
+  }
+
+  it("群友消息走他人气泡：不套自己的右对齐灰底，显示发送者昵称", async () => {
+    const view = await mountItem(remoteTextBlock("group", "花火花火"));
+    const shell = view.container.querySelector(".ecall-chat-bubble-shell");
+    expect(shell).not.toBeNull();
+    expect(shell!.className).toContain("ecall-chat-bubble-tone-assistant");
+    expect(shell!.className).not.toContain("ecall-chat-bubble-tone-user");
+    expect(view.container.textContent).toContain("花火花火");
+    view.unmount();
+  });
+
+  it("私聊入站消息同样走他人气泡（远程会话里没有本机用户这一侧）", async () => {
+    const view = await mountItem(remoteTextBlock("private", "某个好友"));
+    const shell = view.container.querySelector(".ecall-chat-bubble-shell");
+    expect(shell!.className).toContain("ecall-chat-bubble-tone-assistant");
+    expect(shell!.className).not.toContain("ecall-chat-bubble-tone-user");
+    view.unmount();
+  });
+});
