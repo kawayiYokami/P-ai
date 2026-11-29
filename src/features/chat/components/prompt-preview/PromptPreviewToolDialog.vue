@@ -30,7 +30,7 @@ function toggle(name: string) {
     >
       <header class="flex items-center gap-2 border-b border-base-300/70 px-4 py-3">
         <h3 class="min-w-0 flex-1 truncate text-sm font-semibold">挂载的工具</h3>
-        <span class="text-[11px] tabular-nums text-base-content/40">
+        <span class="text-caption tabular-nums text-base-content/40">
           {{ tools.length }} 个 · {{ totalParams }} 个参数
           <template v-if="toolsTokens"> · ~{{ formatTokenCount(toolsTokens) }} tok</template>
         </span>
@@ -46,12 +46,12 @@ function toggle(name: string) {
         <div v-for="tool in tools" :key="tool.name" class="ecall-preview-tool-dialog__row">
           <button type="button" class="flex w-full items-baseline gap-2 py-2 text-left" @click="toggle(tool.name)">
             <span class="min-w-0 flex-1">
-              <span class="block truncate font-mono text-[12.5px] font-medium text-base-content/85">{{ tool.name }}</span>
-              <span class="mt-0.5 block text-[11.5px] leading-relaxed text-base-content/45">
+              <span class="block truncate font-mono text-xs font-medium text-base-content/85">{{ tool.name }}</span>
+              <span class="mt-0.5 block text-caption leading-relaxed text-base-content/45">
                 {{ tool.description || "无描述" }}
               </span>
             </span>
-            <span class="shrink-0 text-[11px] tabular-nums text-base-content/35">{{ tool.paramCount }} 参数</span>
+            <span class="shrink-0 text-caption tabular-nums text-base-content/35">{{ tool.paramCount }} 参数</span>
             <AppIcon
               :name="expanded[tool.name] ? 'chevron-down' : 'chevron-right'"
               class="size-3 shrink-0 self-center text-base-content/30"
@@ -94,7 +94,7 @@ function toggle(name: string) {
   background: color-mix(in srgb, var(--color-base-content) 5%, transparent);
   padding: 0.4rem 0.55rem;
   font-family: var(--app-code-font-family);
-  font-size: 11px;
+  font-size: var(--app-text-caption-size, 0.6875rem);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;

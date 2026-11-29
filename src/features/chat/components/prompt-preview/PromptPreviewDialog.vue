@@ -94,7 +94,7 @@ const roleStats = computed(() => {
           </button>
         </div>
 
-        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-base-content/45">
+        <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-base-content/45">
           <span v-if="model">{{ model }}</span>
           <span v-if="model" aria-hidden="true">·</span>
           <span>{{ messages.length }} 条</span>
@@ -135,7 +135,7 @@ const roleStats = computed(() => {
         </div>
       </div>
 
-      <footer class="flex items-center gap-2 border-t border-base-300/70 px-5 py-2 text-[11px] text-base-content/40">
+      <footer class="flex items-center gap-2 border-t border-base-300/70 px-5 py-2 text-caption text-base-content/40">
         <span>顺序即真实请求顺序；token 为按字符比例估算。</span>
         <span class="ml-auto">Esc 关闭</span>
       </footer>
