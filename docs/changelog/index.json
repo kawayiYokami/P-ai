@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-11-27T03:46:23.798Z",
-  "latestVersion": "v0.98.14",
+  "generatedAt": "2026-11-29T15:13:08.105Z",
+  "latestVersion": "v0.98.15",
   "releases": [
+    {
+      "version": "v0.98.15",
+      "path": "docs/changelog/releases/v0.98.15.md",
+      "summary": "上下文用量浮层里可以直接预览这一轮的提示词：按真实请求顺序列出系统提示词、中间消息与最新用户消息，逐条给出 token 估算，挂载的工具单独一页；注入的上下文折成「附加」一行不掺进正文，任意一条还能切到 Markdown 看排版效果"
+    },
     {
       "version": "v0.98.14",
       "path": "docs/changelog/releases/v0.98.14.md",
