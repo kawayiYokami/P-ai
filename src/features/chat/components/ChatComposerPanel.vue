@@ -333,7 +333,7 @@
             <textarea
               ref="chatInputRef"
               v-model="localChatInput"
-              class="ecall-chat-composer-input block max-h-40 min-h-8 w-full resize-none overflow-y-auto bg-transparent px-2 py-1 text-sm leading-6 outline-none chat-input-no-focus"
+              class="ecall-chat-composer-input block w-full resize-none bg-transparent px-2 py-1 text-sm leading-6 outline-none chat-input-no-focus"
             rows="1"
             :placeholder="effectiveChatInputPlaceholder"
             @input="handleChatInputInput"
@@ -1010,7 +1010,7 @@ const chatInputHistory = ref<string[]>([]);
 const chatInputHistoryCursor = ref(-1);
 const chatInputHistoryDraft = ref("");
 const chatInputHistoryApplying = ref(false);
-const resizeInputRaf = ref(0);
+
 const instructionPanelOpen = ref(false);
 const instructionFocusIndex = ref(0);
 const modePanelOpen = ref(false);
@@ -1434,7 +1434,6 @@ function applyInstructionPreset(item: PromptCommandPreset | undefined) {
   closeMentionPanel();
   closeIssuePanel();
   nextTick(() => {
-    scheduleResizeChatInput();
     const el = chatInputRef.value;
     if (!el) return;
     el.focus({ preventScroll: true });
@@ -1493,7 +1492,6 @@ function applyMention(item: MentionOptionView | undefined) {
     const cursor = Math.min(before.length, nextValue.length);
     el.focus();
     el.setSelectionRange(cursor, cursor);
-    scheduleResizeChatInput();
   });
 }
 
@@ -1588,7 +1586,6 @@ function applyIssueOption(item: KanbanIssue | undefined) {
     const cursor = Math.min(before.length, `${before}${after}`.length);
     el.focus({ preventScroll: true });
     el.setSelectionRange(cursor, cursor);
-    scheduleResizeChatInput();
   });
 }
 
@@ -1714,20 +1711,7 @@ function fillWheelchairSuggestion(text: string) {
   emit("dismissWheelchairSuggestion");
 }
 
-function resizeChatInput() {
-  const el = chatInputRef.value;
-  if (!el) return;
-  // 单布局：空态单行高度，有字随内容增高，上限 160。
-  const minHeight = 24;
-  const maxHeight = 160;
-  el.style.height = "auto";
-  const nextHeight = Math.max(Math.min(el.scrollHeight, maxHeight), minHeight);
-  el.style.height = `${nextHeight}px`;
-  el.style.overflowY = "auto";
-}
-
 function handleChatInputInput() {
-  scheduleResizeChatInput();
   updateMentionState();
   updateIssueState();
 }
@@ -1759,20 +1743,11 @@ function handleChatInputCompositionEnd() {
   chatInputCompositionEndedAt.value = performance.now();
 }
 
-function scheduleResizeChatInput() {
-  if (resizeInputRaf.value) cancelAnimationFrame(resizeInputRaf.value);
-  resizeInputRaf.value = requestAnimationFrame(() => {
-    resizeChatInput();
-    resizeInputRaf.value = 0;
-  });
-}
-
 function applyChatInputHistoryValue(value: string) {
   chatInputHistoryApplying.value = true;
   localChatInput.value = value;
   nextTick(() => {
     chatInputHistoryApplying.value = false;
-    scheduleResizeChatInput();
     const el = chatInputRef.value;
     if (!el) return;
     const cursor = value.length;
@@ -2074,17 +2049,10 @@ onMounted(() => {
   loadChatInputHistory();
   loadSendMode();
   window.addEventListener("keydown", handleWindowKeydown);
-  nextTick(() => {
-    resizeChatInput();
-  });
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("keydown", handleWindowKeydown);
-  if (resizeInputRaf.value) {
-    cancelAnimationFrame(resizeInputRaf.value);
-    resizeInputRaf.value = 0;
-  }
 });
 
 watch(
@@ -2094,7 +2062,6 @@ watch(
       chatInputHistoryCursor.value = -1;
       chatInputHistoryDraft.value = "";
     }
-    nextTick(() => scheduleResizeChatInput());
     nextTick(() => {
       updateMentionState();
     });
@@ -2106,7 +2073,6 @@ watch(
   () => {
     closeInstructionPanel();
     closeMentionPanel();
-    nextTick(() => scheduleResizeChatInput());
   },
 );
 
@@ -2134,6 +2100,23 @@ watch(
 </script>
 
 <style scoped>
+/* 高度由浏览器在正常排版里算：不置 auto、不读 scrollHeight，
+   打字时不再触发强制同步布局。上下限写死，超出在框内滚动。 */
+.ecall-chat-composer-input {
+  field-sizing: content;
+  min-height: 24px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+
+/* 老引擎没有 field-sizing 时退化成固定三行 + 框内滚动：
+   宁可不能自动增高，也不回到每键强制布局。 */
+@supports not (field-sizing: content) {
+  .ecall-chat-composer-input {
+    min-height: 72px;
+  }
+}
+
 .chat-input-no-focus::-webkit-scrollbar {
   display: none;
 }
