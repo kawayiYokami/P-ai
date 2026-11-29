@@ -334,12 +334,9 @@ async fn onebot_get_file_with_type(
     ))
 }
 
-/// file 类段的取源。段内给了地址就用它，没给才问接口。
-///
-/// 判据按段类型分：`file` 段只有 http url 会进 `file_ref`（AstrBot 的实现二分）；
-/// `record` / `video` 段沿用改动前的顺序，`url` 或 `file` 谁先有值就是谁——所以这里
-/// 只要求 `file_ref` 非空，不再做 http 前缀判断。
-async fn onebot_resolve_file_segment_media(
+/// `image` / `record` / `video` 段的取源，与改动前一致：
+/// 先读段内地址（http / base64 / 本地路径），读不到且带 `file_id` 时再走 `onebot_get_file_with_type`。
+async fn onebot_resolve_legacy_media(
     manager: &OnebotV11WsManager,
     channel_id: &str,
     group_id: Option<u64>,
@@ -347,50 +344,57 @@ async fn onebot_resolve_file_segment_media(
     item: &OnebotInboundMediaRef,
     fallback_name: &str,
 ) -> Result<(Vec<u8>, Option<String>, String), String> {
+    let file_name = item
+        .file_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_else(|| onebot_guess_name_from_ref(&item.file_ref, fallback_name));
+    match onebot_read_media_bytes(&item.file_ref).await {
+        Ok((raw, mime)) => Ok((raw, mime, file_name)),
+        Err(first_err) => match item.file_id.as_deref() {
+            Some(file_id) => {
+                onebot_get_file_with_type(manager, channel_id, file_id, group_id, user_id)
+                    .await
+                    .map(|(raw, mime)| (raw, mime, file_name))
+            }
+            None => Err(first_err),
+        },
+    }
+}
+
+/// `file` 段的取源，判据与 AstrBot 一模一样：
+/// 段内 http url（解析层保证只有这种会进 `file_ref`）是唯一来源，取不到就报错，不问接口；
+/// 段内没有 url 才用 `file_id` 问 `get_group_file_url` / `get_private_file_url`。
+async fn onebot_resolve_file_segment_media(
+    manager: &OnebotV11WsManager,
+    channel_id: &str,
+    group_id: Option<u64>,
+    user_id: Option<u64>,
+    item: &OnebotInboundMediaRef,
+) -> Result<(Vec<u8>, Option<String>, String), String> {
     let segment_name = item
         .file_name
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .unwrap_or(fallback_name)
+        .unwrap_or("file")
         .to_string();
     let segment_ref = item.file_ref.trim();
-    let mut segment_err: Option<String> = None;
     if !segment_ref.is_empty() {
-        match onebot_read_media_bytes(segment_ref).await {
-            Ok((raw, mime)) => return Ok((raw, mime, segment_name)),
-            Err(err) => {
-                // file 段不回退：段内地址就是唯一来源，回退会把「拿错东西」藏起来。
-                if !item.allow_api_fallback {
-                    return Err(err);
-                }
-                segment_err = Some(err);
-            }
-        }
+        let (raw, mime) = onebot_read_media_bytes(segment_ref).await?;
+        return Ok((raw, mime, segment_name));
     }
 
-    // 走到这里要么段内没给地址，要么是 record/video 的段内地址读不到（NapCat 常给相对文件名）。
-    // 两种情况都去问接口要 url。
     let file_id = item
         .file_id
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| match segment_err.as_deref() {
-            Some(err) => format!("段内地址读取失败且没有 file_id 可回退：{err}"),
-            None => "file 段既无段内地址也无 file_id，无法取文件".to_string(),
-        })?;
-    let api_result =
-        onebot_request_file_download_url(manager, channel_id, file_id, group_id, user_id).await;
-    let (url, api_name, headers) = match api_result {
-        Ok(value) => value,
-        Err(api_err) => {
-            return Err(match segment_err.as_deref() {
-                Some(err) => format!("段内地址读取失败：{err}；接口取文件也失败：{api_err}"),
-                None => api_err,
-            })
-        }
-    };
+        .ok_or_else(|| "file 段既无段内地址也无 file_id，无法取文件".to_string())?;
+    let (url, api_name, headers) =
+        onebot_request_file_download_url(manager, channel_id, file_id, group_id, user_id).await?;
     let name = api_name
         .or_else(|| {
             item.napcat_file_name
@@ -435,6 +439,126 @@ async fn onebot_request_file_download_url(
     Ok((url, name, onebot_extract_headers_field(&value)))
 }
 
+/// 入站不再下载字节，只把取用地址带进内容项：
+/// - 图片 / 语音段产出 `@remote:<地址>` 的附件项，字节留到真正用到时再取。
+/// - 文件 / 视频段只给一行链接文本，由模型或用户自行决定是否下载。
+async fn onebot_unmaterialized_media_parts(
+    manager: &OnebotV11WsManager,
+    channel_id: &str,
+    group_id: Option<u64>,
+    user_id: Option<u64>,
+    media_refs: &[OnebotInboundMediaRef],
+) -> (Vec<ChatIngressPart>, Vec<String>) {
+    let mut parts = Vec::<ChatIngressPart>::new();
+    let mut notices = Vec::<String>::new();
+    for (idx, item) in media_refs.iter().enumerate() {
+        let fallback_name = match item.kind {
+            OnebotInboundMediaKind::Image => format!("onebot-image-{}.png", idx + 1),
+            OnebotInboundMediaKind::File => format!("onebot-file-{}", idx + 1),
+        };
+        let file_name = item
+            .file_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| onebot_guess_name_from_ref(&item.file_ref, &fallback_name));
+        let mime = mime_from_name_or_hint(&file_name, item.mime_hint.as_deref());
+        match onebot_segment_media_ref(manager, channel_id, group_id, user_id, item).await {
+            Ok(media_ref) => match item.segment {
+                OnebotMediaSegmentKind::Image | OnebotMediaSegmentKind::Record => {
+                    parts.push(ChatIngressPart::Attachment {
+                        path: None,
+                        bytes_base64: Some(media_ref),
+                        mime,
+                        name: file_name,
+                    });
+                }
+                OnebotMediaSegmentKind::File | OnebotMediaSegmentKind::Video => {
+                    parts.push(ChatIngressPart::Text {
+                        text: format!("[附件] {}（{}）：{}", file_name, mime, media_ref),
+                    });
+                }
+            },
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[远程IM] 媒体取地址失败，已跳过 段类型={:?} 段内引用={} 文件ID={} 原因={}",
+                    item.segment,
+                    item.file_ref,
+                    item.file_id.clone().unwrap_or_default(),
+                    err
+                ));
+                notices.push(format!(
+                    "[附件不可用：{} 取不到下载地址，已跳过该附件并继续处理消息]",
+                    file_name
+                ));
+            }
+        }
+    }
+    (parts, notices)
+}
+
+/// 段级取用地址，不下载字节：
+/// 段内 http url 直接用它；没有就问一次接口要地址（`file` 段用 `get_*_file_url`，
+/// 其余段用 `get_file` 的 url 形态）；再没有才退回段内原始引用（base64 / 本地绝对路径）。
+async fn onebot_segment_media_ref(
+    manager: &OnebotV11WsManager,
+    channel_id: &str,
+    group_id: Option<u64>,
+    user_id: Option<u64>,
+    item: &OnebotInboundMediaRef,
+) -> Result<String, String> {
+    let segment_ref = item.file_ref.trim();
+    if segment_ref.starts_with("http://") || segment_ref.starts_with("https://") {
+        return Ok(format!("{REMOTE_MEDIA_REF_PREFIX}{segment_ref}"));
+    }
+    let file_id = item
+        .file_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if let Some(file_id) = file_id {
+        let url = match item.segment {
+            OnebotMediaSegmentKind::File => {
+                let (url, _name, _headers) = onebot_request_file_download_url(
+                    manager, channel_id, file_id, group_id, user_id,
+                )
+                .await?;
+                url
+            }
+            _ => onebot_request_media_url(manager, channel_id, file_id).await?,
+        };
+        return Ok(format!("{REMOTE_MEDIA_REF_PREFIX}{url}"));
+    }
+    if !segment_ref.is_empty() {
+        return Ok(format!("{REMOTE_MEDIA_REF_PREFIX}{segment_ref}"));
+    }
+    Err("段内既没有地址也没有 file_id".to_string())
+}
+
+/// 只问 `get_file` 要下载地址，不下字节（`get_file` 的 url 形态）。
+async fn onebot_request_media_url(
+    manager: &OnebotV11WsManager,
+    channel_id: &str,
+    file_id: &str,
+) -> Result<String, String> {
+    let value = onebot_call_action_try_params(
+        manager,
+        channel_id,
+        "get_file",
+        &[
+            serde_json::json!({ "file_id": file_id, "type": "url" }),
+            serde_json::json!({ "file": file_id, "type": "url" }),
+            serde_json::json!({ "id": file_id, "type": "url" }),
+        ],
+    )
+    .await?;
+    onebot_extract_string_field(&value, "url")
+        .or_else(|| onebot_extract_string_field(&value, "download_url"))
+        .or_else(|| onebot_extract_file_ref_from_get_file_response(&value))
+        .ok_or_else(|| format!("get_file(url) 没有返回地址，响应={value}"))
+}
+
 async fn onebot_resolve_inbound_media(
     manager: &OnebotV11WsManager,
     channel_id: &str,
@@ -449,9 +573,15 @@ async fn onebot_resolve_inbound_media(
             OnebotInboundMediaKind::Image => format!("onebot-image-{}.png", idx + 1),
             OnebotInboundMediaKind::File => format!("onebot-file-{}", idx + 1),
         };
-        let resolved: Result<(Vec<u8>, Option<String>, String), String> = match item.kind {
-            OnebotInboundMediaKind::File => {
-                onebot_resolve_file_segment_media(
+        let resolved: Result<(Vec<u8>, Option<String>, String), String> = match item.segment {
+            // 只有 `file` 段走 AstrBot 的二分。
+            OnebotMediaSegmentKind::File => {
+                onebot_resolve_file_segment_media(manager, channel_id, group_id, user_id, item)
+                    .await
+            }
+            // record / video：改动前的路径原样保留（段内地址 → 不行再用 file_id 走 get_file 系列）。
+            OnebotMediaSegmentKind::Record | OnebotMediaSegmentKind::Video => {
+                onebot_resolve_legacy_media(
                     manager,
                     channel_id,
                     group_id,
@@ -462,26 +592,15 @@ async fn onebot_resolve_inbound_media(
                 .await
             }
             // 图片段逻辑不动：先取段内地址，取不到再问 get_file。
-            OnebotInboundMediaKind::Image => {
-                let file_name = item
-                    .file_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|v| !v.is_empty())
-                    .map(ToOwned::to_owned)
-                    .unwrap_or_else(|| onebot_guess_name_from_ref(&item.file_ref, &fallback_name));
-                match onebot_read_media_bytes(&item.file_ref).await {
-                    Ok((raw, mime)) => Ok((raw, mime, file_name)),
-                    Err(first_err) => match item.file_id.as_deref() {
-                        Some(file_id) => onebot_get_file_with_type(
-                            manager, channel_id, file_id, group_id, user_id,
-                        )
-                        .await
-                        .map(|(raw, mime)| (raw, mime, file_name)),
-                        None => Err(first_err),
-                    },
-                }
-            }
+            OnebotMediaSegmentKind::Image => onebot_resolve_legacy_media(
+                manager,
+                channel_id,
+                group_id,
+                user_id,
+                item,
+                &fallback_name,
+            )
+            .await,
         };
         let (raw, resolved_mime, file_name) = match resolved {
             Ok(value) => value,

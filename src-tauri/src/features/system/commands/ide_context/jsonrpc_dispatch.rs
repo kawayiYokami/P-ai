@@ -145,6 +145,21 @@ async fn ide_chat_handle_jsonrpc_request(
             ide_chat_reset_draft_team_members_command(state, request.params)
         }
         "conversation.messageById" => ide_chat_conversation_message_by_id_command(state, request.params).await,
+        "download_chat_remote_media" => {
+            let input =
+                ide_chat_parse_param_field::<DownloadChatRemoteMediaInput>(request.params, "input");
+            match input {
+                Ok(input) => download_chat_remote_media_inner(
+                    state,
+                    input.conversation_id,
+                    input.message_id,
+                    input.part_index,
+                )
+                .await
+                .and_then(ide_chat_serialize),
+                Err(err) => Err(err),
+            }
+        }
         "conversation.toolResultContent" => ide_chat_tool_result_content_command(state, request.params).await,
         "conversation.messagesBefore" => ide_chat_conversation_messages_before_command(state, request.params).await,
         "conversation.compactionSegmentBefore" => ide_chat_conversation_compaction_segment_before_command(state, request.params).await,

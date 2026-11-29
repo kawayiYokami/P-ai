@@ -3687,8 +3687,8 @@
             .contains_key(&contact.id));
     }
 
-    #[test]
-    fn remote_reply_delegate_should_finish_atomically_with_empty_guidance_queue() {
+    #[tokio::test]
+    async fn remote_reply_delegate_should_finish_atomically_with_empty_guidance_queue() {
         let state = remote_im_test_state();
         let register = |delegate_id: &str| {
             lock_remote_im_reply_delegate_runtimes(&state)
@@ -3716,6 +3716,7 @@
         let delegate_id = register("delegate-a");
         assert_eq!(
             remote_im_reply_delegate_prompt_messages(&state, &delegate_id)
+                .await
                 .expect("read frozen prompt")
                 .len(),
             1
@@ -3767,6 +3768,7 @@
         assert_eq!(policy_max_chars, Some(33));
         assert_eq!(
             remote_im_reply_delegate_prompt_messages(&state, &next_delegate_id)
+                .await
                 .expect("read prompt with consumed guidance")
                 .len(),
             2
@@ -3776,6 +3778,85 @@
                 .expect("finish after guidance"),
             RemoteImReplyDelegateNext::Completed(runtime) if runtime.delegate_id == next_delegate_id
         ));
+    }
+
+    /// 委托快照生成前必须把本轮未物化媒体落地：成功换落盘形态，失败标注不可用但本轮照常。
+    #[tokio::test]
+    async fn reply_delegate_prompt_should_materialize_remote_media_parts() {
+        use httpmock::{Method::GET, MockServer};
+        let server = MockServer::start();
+        let ok_mock = server.mock(|when, then| {
+            when.method(GET).path("/ok.png");
+            then.status(200)
+                .header("content-type", "image/png")
+                .body("IMG-BYTES");
+        });
+        server.mock(|when, then| {
+            when.method(GET).path("/gone.png");
+            then.status(404);
+        });
+        let ok_url = format!("{}/ok.png", server.base_url());
+        let gone_url = format!("{}/gone.png", server.base_url());
+
+        let state = remote_im_test_state();
+        let mut message = remote_im_test_group_user_message("user-a");
+        let base_len = message.parts.len();
+        message.parts.push(MessagePart::Image {
+            mime: "image/png".to_string(),
+            bytes_base64: format!("@remote:{ok_url}"),
+            name: Some("好图.png".to_string()),
+            compressed: false,
+        });
+        message.parts.push(MessagePart::Image {
+            mime: "image/png".to_string(),
+            bytes_base64: format!("@remote:{gone_url}"),
+            name: Some("过期图.png".to_string()),
+            compressed: false,
+        });
+        let delegate_id = "delegate-media".to_string();
+        lock_remote_im_reply_delegate_runtimes(&state)
+            .expect("lock delegate runtimes")
+            .insert(
+                delegate_id.clone(),
+                RemoteImReplyDelegateRuntime {
+                    delegate_id: delegate_id.clone(),
+                    contact_id: "contact-missing".to_string(),
+                    conversation_id: "conversation-a".to_string(),
+                    trigger_message_id: message.id.clone(),
+                    started_at: now_iso(),
+                    prompt_snapshot_messages: vec![message],
+                    guidance_messages: std::collections::VecDeque::new(),
+                    consumed_guidance_messages: Vec::new(),
+                    cancelled: false,
+                    terminal: false,
+                    session_agent_id: "agent-a".to_string(),
+                    group_reply_focus: false,
+                    group_reply_max_chars: None,
+                },
+            );
+
+        let messages = remote_im_reply_delegate_prompt_messages(&state, &delegate_id)
+            .await
+            .expect("read prompt");
+        let parts = &messages[0].parts;
+        assert_eq!(ok_mock.calls(), 1, "可用的那一张必须真的下载一次");
+        match &parts[base_len] {
+            MessagePart::Attachment { path, mime, .. } => {
+                assert_eq!(mime, "image/png");
+                assert!(std::path::Path::new(path).is_file(), "必须换成落盘形态，实际={path}");
+                assert_eq!(
+                    std::fs::read(path).expect("read materialized media"),
+                    b"IMG-BYTES".to_vec()
+                );
+            }
+            other => panic!("可用的图片必须换成 Attachment，实际={other:?}"),
+        }
+        match parts.last().expect("必须有追加的文本") {
+            MessagePart::Text { text, .. } => {
+                assert!(text.contains("图片不可用"), "失败必须标注图片不可用，实际={text}");
+            }
+            other => panic!("失败原因必须写成文本，实际={other:?}"),
+        }
     }
 
     #[tokio::test]

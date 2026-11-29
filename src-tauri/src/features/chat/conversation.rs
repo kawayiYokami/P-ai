@@ -2815,6 +2815,11 @@ fn resolve_media_from_message(
             MessagePart::Image {
                 mime, bytes_base64, ..
             } => {
+                // 未物化的远程媒体只有地址、没有字节：这里不主动下载（物化只发生在远程应答
+                // 委托与前端用户点击两处），也不按本地存储解析，直接跳过。
+                if is_remote_media_ref(bytes_base64) {
+                    continue;
+                }
                 let stored_path = prompt_path_from_stored_binary_marker(bytes_base64, data_path);
                 let expected_saved_path = image_paths
                     .get_mut(&mime.trim().to_ascii_lowercase())
@@ -2852,6 +2857,10 @@ fn resolve_media_from_message(
             MessagePart::Audio {
                 mime, bytes_base64, ..
             } => {
+                // 同图片：未物化的远程语音也不在这里下载。
+                if is_remote_media_ref(bytes_base64) {
+                    continue;
+                }
                 let stored_path = prompt_path_from_stored_binary_marker(bytes_base64, data_path);
                 let expected_saved_path = audio_paths
                     .get_mut(&mime.trim().to_ascii_lowercase())

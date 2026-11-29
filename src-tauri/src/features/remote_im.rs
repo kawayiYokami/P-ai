@@ -670,6 +670,7 @@ include!("remote_im/group_reply_state.rs");
 include!("remote_im/reply_debounce.rs");
 
 include!("remote_im/reply_delegate.rs");
+include!("remote_im/media_materialize.rs");
 
 include!("remote_im/presence_lifecycle.rs");
 

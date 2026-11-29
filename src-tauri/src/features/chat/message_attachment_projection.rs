@@ -442,6 +442,35 @@ fn normalize_attachment_ingress(
             warnings,
         };
     };
+    // 未物化的远程媒体引用：不落盘、不解码，原样把引用带进消息，等真正取用时再物化。
+    if is_remote_media_ref(base64_input) {
+        let mime = attachment_mime_from_input(None, &input.mime, None);
+        let name = if input.name.trim().is_empty() {
+            None
+        } else {
+            Some(input.name.trim().to_string())
+        };
+        let payload = base64_input.to_string();
+        let part = if mime.starts_with("image/") {
+            Some(MessagePart::Image {
+                mime,
+                bytes_base64: payload,
+                name,
+                compressed: false,
+            })
+        } else if mime.starts_with("audio/") {
+            Some(MessagePart::Audio {
+                mime,
+                bytes_base64: payload,
+                name,
+                compressed: false,
+            })
+        } else {
+            warnings.push(format!("未物化媒体既不是图片也不是语音，已跳过附件投影：{mime}"));
+            None
+        };
+        return AttachmentIngressOutcome { part, warnings };
+    }
     let raw = match B64.decode(base64_input) {
         Ok(raw) if !raw.is_empty() => raw,
         Ok(_) => {
@@ -823,6 +852,16 @@ fn canonicalize_message_parts_for_persistence(
     let mut changed = false;
     let mut next = Vec::<MessagePart>::with_capacity(parts.len());
     for part in std::mem::take(parts) {
+        // 未物化的远程媒体引用只有地址、没有字节：原样存，绝不能按本地附件/内联 base64 解释，
+        // 否则会把 `@remote:` 前缀当成相对路径拼出一个永远读不到的本地候选文件。
+        if let MessagePart::Image { bytes_base64, .. } | MessagePart::Audio { bytes_base64, .. } =
+            &part
+        {
+            if is_remote_media_ref(bytes_base64) {
+                next.push(part);
+                continue;
+            }
+        }
         match part {
             MessagePart::Image {
                 mime,

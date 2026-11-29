@@ -123,7 +123,8 @@ async fn parse_and_enqueue_onebot_event(
                 }
             }
             OnebotParsedSegment::Media(media_ref) => {
-                let (mut parts, notices) = onebot_resolve_inbound_media(
+                // 入站不下载字节：只把取用地址带进内容项。
+                let (mut parts, notices) = onebot_unmaterialized_media_parts(
                     manager,
                     channel_id,
                     group_id,
@@ -152,7 +153,7 @@ async fn parse_and_enqueue_onebot_event(
                         text: embedded_text,
                     });
                 }
-                let (mut parts, notices) = onebot_resolve_inbound_media(
+                let (mut parts, notices) = onebot_unmaterialized_media_parts(
                     manager,
                     channel_id,
                     group_id,

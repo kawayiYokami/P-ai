@@ -12,19 +12,19 @@ mod inbound_file_segment_source_tests {
     use tokio::sync::{broadcast, oneshot};
 
     fn onebot_test_file_ref(
+        segment: OnebotMediaSegmentKind,
         file_ref: &str,
         file_id: Option<&str>,
         file_name: Option<&str>,
         napcat_file_name: Option<&str>,
-        allow_api_fallback: bool,
     ) -> OnebotInboundMediaRef {
         OnebotInboundMediaRef {
             kind: OnebotInboundMediaKind::File,
+            segment,
             file_ref: file_ref.to_string(),
             file_id: file_id.map(ToOwned::to_owned),
             file_name: file_name.map(ToOwned::to_owned),
             napcat_file_name: napcat_file_name.map(ToOwned::to_owned),
-            allow_api_fallback,
             mime_hint: None,
         }
     }
@@ -149,11 +149,11 @@ mod inbound_file_segment_source_tests {
 
         let manager = OnebotV11WsManager::new();
         let items = vec![onebot_test_file_ref(
+            OnebotMediaSegmentKind::File,
             &url,
             Some("file-id-should-be-ignored"),
             Some("季度报表.zip"),
             None,
-            false,
         )];
         let (parts, notices) =
             onebot_resolve_inbound_media(&manager, "channel-lagrange", Some(123), Some(456), &items)
@@ -187,11 +187,11 @@ mod inbound_file_segment_source_tests {
         );
 
         let items = vec![onebot_test_file_ref(
+            OnebotMediaSegmentKind::File,
             "",
             Some("napcat-file-id"),
             None,
             Some("段内兜底名.zip"),
-            false,
         )];
         let (parts, notices) =
             onebot_resolve_inbound_media(&manager, "channel-napcat", Some(123), Some(456), &items)
@@ -224,11 +224,11 @@ mod inbound_file_segment_source_tests {
         let collector = onebot_test_spawn_action_collector(rx);
 
         let items = vec![onebot_test_file_ref(
+            OnebotMediaSegmentKind::File,
             &preview_url,
             Some("real-file-id"),
             Some("年度报表.zip"),
             None,
-            false,
         )];
         let (parts, notices) = onebot_resolve_inbound_media(
             &manager,
@@ -254,7 +254,8 @@ mod inbound_file_segment_source_tests {
         );
     }
 
-    /// record 段：NapCat 给的 `file` 是相对文件名，段内读不到，必须回退到接口。
+    /// record 段：NapCat 给的 `file` 是相对文件名，段内读不到。
+    /// record/video 不套 file 段的 AstrBot 判据，走改动前的路径：段内读不到就用 `file_id` 问 `get_file` 系列。
     #[tokio::test]
     async fn record_segment_should_fall_back_to_interface_when_segment_ref_unreadable() {
         let server = MockServer::start();
@@ -272,18 +273,21 @@ mod inbound_file_segment_source_tests {
             onebot_test_spawn_responder(rx, pending, serde_json::json!({ "url": file_url }));
 
         let items = vec![onebot_test_file_ref(
+            OnebotMediaSegmentKind::Record,
             "abc.amr",
             Some("voice-id"),
             Some("语音.amr"),
             None,
-            true,
         )];
         let (parts, notices) =
             onebot_resolve_inbound_media(&manager, "channel-record", Some(123), Some(456), &items)
                 .await;
 
         let action = responder.await.expect("假对端任务不能 panic");
-        assert_eq!(action, "get_group_file_url", "相对文件名读不到必须回退到接口");
+        assert_eq!(
+            action, "get_file",
+            "record 段走改动前的路径：相对文件名读不到就用 file_id 问 get_file 系列"
+        );
         assert!(notices.is_empty(), "回退成功后不该报附件不可用，实际={notices:?}");
         let (name, _mime, raw) = onebot_test_attachment(&parts);
         assert_eq!(name, "语音.amr", "接口没给名字时退回段内文件名");
@@ -296,11 +300,11 @@ mod inbound_file_segment_source_tests {
     async fn file_segment_without_url_and_file_id_should_report_unavailable() {
         let manager = OnebotV11WsManager::new();
         let items = vec![onebot_test_file_ref(
+            OnebotMediaSegmentKind::File,
             "",
             None,
             Some("无名文件.zip"),
             None,
-            false,
         )];
         let (parts, notices) =
             onebot_resolve_inbound_media(&manager, "channel-empty", Some(123), Some(456), &items)
@@ -327,17 +331,220 @@ mod inbound_file_segment_source_tests {
 
         assert_eq!(media_refs.len(), 2);
         assert!(matches!(media_refs[0].kind, OnebotInboundMediaKind::File));
+        assert!(
+            matches!(media_refs[0].segment, OnebotMediaSegmentKind::File),
+            "段类型必须带下来，取源处靠它分派"
+        );
         assert_eq!(
             media_refs[0].file_ref, "https://example.com/年度报表.zip",
             "file 段的 http url 必须留在段内地址上"
         );
-        assert!(!media_refs[0].allow_api_fallback, "file 段不允许回退");
         assert!(matches!(media_refs[1].kind, OnebotInboundMediaKind::File));
+        assert!(
+            matches!(media_refs[1].segment, OnebotMediaSegmentKind::Record),
+            "record 段必须被认成 Record，才能走改动前的取源路径"
+        );
         assert_eq!(
             media_refs[1].file_ref, "https://example.com/a.mp3",
             "record 段的 file 字段就是段内地址，不套 file 段的 http 判据"
         );
-        assert!(media_refs[1].allow_api_fallback, "record 段必须允许回退");
         assert_eq!(media_refs[1].mime_hint.as_deref(), Some("audio/x-silk"));
+    }
+
+    /// 入站不下载字节：图片段只把段内 url 记成 `@remote:` 引用，一个请求都不发。
+    #[tokio::test]
+    async fn inbound_image_segment_should_keep_url_without_downloading() {
+        let server = MockServer::start();
+        let file_mock = server.mock(|when, then| {
+            when.method(GET).path("/image.png");
+            then.status(200)
+                .header("content-type", "image/png")
+                .body("IMAGE-BYTES");
+        });
+        let url = format!("{}/image.png", server.base_url());
+
+        let manager = OnebotV11WsManager::new();
+        let (rx, _pending) = onebot_test_peer(&manager, "channel-inbound-image").await;
+        let collector = onebot_test_spawn_action_collector(rx);
+        let media_ref = OnebotInboundMediaRef {
+            kind: OnebotInboundMediaKind::Image,
+            segment: OnebotMediaSegmentKind::Image,
+            file_ref: url.clone(),
+            file_id: None,
+            file_name: Some("照片.png".to_string()),
+            napcat_file_name: None,
+            mime_hint: Some("image/png".to_string()),
+        };
+        let (parts, notices) = onebot_unmaterialized_media_parts(
+            &manager,
+            "channel-inbound-image",
+            Some(123),
+            Some(456),
+            &[media_ref],
+        )
+        .await;
+
+        let actions = collector.await.expect("收集任务不能 panic");
+        assert!(actions.is_empty(), "入站不该问接口，实际={actions:?}");
+        assert!(notices.is_empty(), "不该产生附件不可用提示，实际={notices:?}");
+        assert_eq!(file_mock.calls(), 0, "入站绝不允许下载字节");
+        match parts.first().expect("必须产出一个内容项") {
+            ChatIngressPart::Attachment {
+                path,
+                bytes_base64,
+                mime,
+                name,
+            } => {
+                assert!(path.is_none(), "未物化内容项不该带本地路径");
+                assert_eq!(
+                    bytes_base64.as_deref(),
+                    Some(format!("@remote:{url}").as_str()),
+                    "图片段必须只留地址"
+                );
+                assert_eq!(mime, "image/png");
+                assert_eq!(name, "照片.png");
+            }
+            other => panic!("图片段必须产出附件引用，实际={other:?}"),
+        }
+    }
+
+    /// 文件段有段内地址：只给一行链接文本，不下载。
+    #[tokio::test]
+    async fn inbound_file_segment_should_expose_link_without_downloading() {
+        let server = MockServer::start();
+        let file_mock = server.mock(|when, then| {
+            when.method(GET).path("/report.zip");
+            then.status(200).body("ZIP-BYTES");
+        });
+        let url = format!("{}/report.zip", server.base_url());
+
+        let manager = OnebotV11WsManager::new();
+        let media_ref = OnebotInboundMediaRef {
+            kind: OnebotInboundMediaKind::File,
+            segment: OnebotMediaSegmentKind::File,
+            file_ref: url.clone(),
+            file_id: None,
+            file_name: Some("季度报表.zip".to_string()),
+            napcat_file_name: None,
+            mime_hint: None,
+        };
+        let (parts, notices) = onebot_unmaterialized_media_parts(
+            &manager,
+            "channel-inbound-file",
+            Some(123),
+            Some(456),
+            &[media_ref],
+        )
+        .await;
+
+        assert!(notices.is_empty(), "不该产生附件不可用提示，实际={notices:?}");
+        assert_eq!(file_mock.calls(), 0, "文件段入站不该下载字节");
+        match parts.first().expect("必须产出一个内容项") {
+            ChatIngressPart::Text { text } => {
+                assert!(text.contains("[附件]"), "必须是附件链接行，实际={text}");
+                assert!(text.contains("季度报表.zip"), "必须带文件名，实际={text}");
+                assert!(text.contains(&url), "必须带下载地址，实际={text}");
+            }
+            other => panic!("文件段必须产出链接文本，实际={other:?}"),
+        }
+    }
+
+    /// 文件段没有段内地址：入站问一次 `get_*_file_url` 只取链接，仍然不下载。
+    #[tokio::test]
+    async fn inbound_file_without_segment_url_should_ask_interface_for_link_only() {
+        let server = MockServer::start();
+        let file_mock = server.mock(|when, then| {
+            when.method(GET).path("/napcat-report.zip");
+            then.status(200).body("ZIP-BYTES");
+        });
+        let file_url = format!("{}/napcat-report.zip", server.base_url());
+
+        let manager = OnebotV11WsManager::new();
+        let (rx, pending) = onebot_test_peer(&manager, "channel-inbound-file-api").await;
+        let responder =
+            onebot_test_spawn_responder(rx, pending, serde_json::json!({ "url": file_url }));
+        let media_ref = OnebotInboundMediaRef {
+            kind: OnebotInboundMediaKind::File,
+            segment: OnebotMediaSegmentKind::File,
+            file_ref: String::new(),
+            file_id: Some("napcat-report-id".to_string()),
+            file_name: Some("报表.zip".to_string()),
+            napcat_file_name: None,
+            mime_hint: None,
+        };
+        let (parts, notices) = onebot_unmaterialized_media_parts(
+            &manager,
+            "channel-inbound-file-api",
+            Some(123),
+            Some(456),
+            &[media_ref],
+        )
+        .await;
+
+        let action = responder.await.expect("假对端任务不能 panic");
+        assert_eq!(action, "get_group_file_url", "群文件必须走群文件地址接口");
+        assert!(notices.is_empty(), "不该产生附件不可用提示，实际={notices:?}");
+        assert_eq!(file_mock.calls(), 0, "只取地址，不许下载字节");
+        match parts.first().expect("必须产出一个内容项") {
+            ChatIngressPart::Text { text } => {
+                assert!(
+                    text.contains(&file_url),
+                    "链接文本必须带接口给的地址，实际={text}"
+                );
+            }
+            other => panic!("文件段必须产出链接文本，实际={other:?}"),
+        }
+    }
+
+    /// 语音段只有相对文件名：入站用 `get_file` 的 url 形态换一个地址，同样不下载。
+    #[tokio::test]
+    async fn inbound_record_without_segment_url_should_ask_get_file_for_link_only() {
+        let server = MockServer::start();
+        let file_mock = server.mock(|when, then| {
+            when.method(GET).path("/voice.amr");
+            then.status(200).body("VOICE-BYTES");
+        });
+        let file_url = format!("{}/voice.amr", server.base_url());
+
+        let manager = OnebotV11WsManager::new();
+        let (rx, pending) = onebot_test_peer(&manager, "channel-inbound-record").await;
+        let responder =
+            onebot_test_spawn_responder(rx, pending, serde_json::json!({ "url": file_url }));
+        let media_ref = OnebotInboundMediaRef {
+            kind: OnebotInboundMediaKind::File,
+            segment: OnebotMediaSegmentKind::Record,
+            file_ref: "abc.amr".to_string(),
+            file_id: Some("voice-id".to_string()),
+            file_name: Some("语音.amr".to_string()),
+            napcat_file_name: None,
+            mime_hint: Some("audio/x-silk".to_string()),
+        };
+        let (parts, notices) = onebot_unmaterialized_media_parts(
+            &manager,
+            "channel-inbound-record",
+            Some(123),
+            Some(456),
+            &[media_ref],
+        )
+        .await;
+
+        let action = responder.await.expect("假对端任务不能 panic");
+        assert_eq!(action, "get_file", "语音段用 get_file 的 url 形态换地址");
+        assert!(notices.is_empty(), "不该产生附件不可用提示，实际={notices:?}");
+        assert_eq!(file_mock.calls(), 0, "只取地址，不许下载字节");
+        match parts.first().expect("必须产出一个内容项") {
+            ChatIngressPart::Attachment {
+                path,
+                bytes_base64,
+                ..
+            } => {
+                assert!(path.is_none());
+                assert_eq!(
+                    bytes_base64.as_deref(),
+                    Some(format!("@remote:{file_url}").as_str())
+                );
+            }
+            other => panic!("语音段必须产出附件引用，实际={other:?}"),
+        }
     }
 }

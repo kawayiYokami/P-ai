@@ -301,19 +301,46 @@ fn build_remote_im_assistant_work_ledger(
     })
 }
 
-fn remote_im_reply_delegate_prompt_messages(
+/// 远程应答委托的提示词快照：生成前把这一轮里的未物化媒体逐个物化，
+/// 这是系统唯一的主动下载入口（失败只在该消息正文后补原因，不中断本轮）。
+async fn remote_im_reply_delegate_prompt_messages(
     state: &AppState,
     delegate_id: &str,
 ) -> Result<Vec<ChatMessage>, String> {
-    let runtimes = lock_remote_im_reply_delegate_runtimes(state)?;
-    let runtime = runtimes
-        .get(delegate_id)
-        .ok_or_else(|| format!("远程应答委托不存在，delegate_id={delegate_id}"))?;
-    if runtime.cancelled || runtime.terminal {
-        return Err(format!("远程应答委托已结束，delegate_id={delegate_id}"));
+    let (mut messages, contact_id) = {
+        let runtimes = lock_remote_im_reply_delegate_runtimes(state)?;
+        let runtime = runtimes
+            .get(delegate_id)
+            .ok_or_else(|| format!("远程应答委托不存在，delegate_id={delegate_id}"))?;
+        if runtime.cancelled || runtime.terminal {
+            return Err(format!("远程应答委托已结束，delegate_id={delegate_id}"));
+        }
+        let mut messages = runtime.prompt_snapshot_messages.clone();
+        messages.extend(runtime.consumed_guidance_messages.iter().cloned());
+        (messages, runtime.contact_id.clone())
+    };
+    // 物化要下载，必须在运行态锁外进行。
+    let storage_subdir = match remote_im_get_contact_by_id(state, &contact_id) {
+        Ok(contact) => Some(remote_im_contact_downloads_subdir(&contact)),
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[远程IM] 跳过 任务=定位本轮媒体目录 联系人={} 原因={err}",
+                contact_id
+            ));
+            None
+        }
+    };
+    let failures =
+        remote_media_materialize_message_parts(state, storage_subdir.as_deref(), &mut messages)
+            .await;
+    if !failures.is_empty() {
+        runtime_log_warn(format!(
+            "[远程IM] 部分本轮媒体不可用，已在本轮上下文标注 委托={} 数量={} 明细={:?}",
+            delegate_id,
+            failures.len(),
+            failures
+        ));
     }
-    let mut messages = runtime.prompt_snapshot_messages.clone();
-    messages.extend(runtime.consumed_guidance_messages.iter().cloned());
     Ok(messages)
 }
 
@@ -713,7 +740,9 @@ fn spawn_remote_im_reply_delegate(
             let prompt_snapshot_messages = match remote_im_reply_delegate_prompt_messages(
                 &state_clone,
                 &delegate_id_for_task,
-            ) {
+            )
+            .await
+            {
                 Ok(messages) => messages,
                 Err(err) => {
                     runtime_log_error(format!(

@@ -15,9 +15,21 @@ impl OnebotInboundMediaKind {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnebotMediaSegmentKind {
+    Image,
+    File,
+    Record,
+    Video,
+}
+
 #[derive(Debug, Clone)]
 struct OnebotInboundMediaRef {
     kind: OnebotInboundMediaKind,
+    /// 原始段类型。取源按它分路：`File` 走 AstrBot 的二分，`Record` / `Video` 保持改动前的顺序，
+    /// `Image` 走图片自己那条。带在引用上而不是解析结果里，是因为回复/合并转发里的嵌套媒体
+    /// 走的是扁平引用列表，放在别处会丢。
+    segment: OnebotMediaSegmentKind,
     /// 段内引用。图片段是图片地址；file 类段只在段内给了 http url 时才放这里
     /// （AstrBot 用它区分实现：有 http url 即 Lagrange，直接取它）。
     file_ref: String,
@@ -26,14 +38,6 @@ struct OnebotInboundMediaRef {
     file_name: Option<String>,
     /// NapCat 分支的文件名兜底，优先级 file → file_name（AstrBot 的 NapCat 分支用这个）。
     napcat_file_name: Option<String>,
-    /// 段内地址读不到时，是否允许回退到接口（`get_group_file_url` / `get_private_file_url`）。
-    /// - `file` 段为 `false`：AstrBot 二分后段内地址就是唯一来源。回退会重新引入
-    ///   「预览图冒充真文件」——NapCat 同时给 url 与 file_id 时，预览图 HTTP 200 就成功返回了，
-    ///   回退根本不会触发，反而掩盖了拿错东西这件事。
-    /// - `record` / `video` 段为 `true`：NapCat 的 `file` 字段常是相对文件名（`abc.amr`），
-    ///   段内读不到必须回退到接口，否则语音/视频一律变成「附件不可用」。
-    /// - `image` 段为 `false`：图片走自己那条 `get_file` 分支，不看这个字段。
-    allow_api_fallback: bool,
     mime_hint: Option<String>,
 }
 
@@ -281,7 +285,7 @@ fn onebot_media_ref_from_segment_data(
                 file_id,
                 file_name: onebot_media_first_string(data, &["name"]),
                 napcat_file_name: None,
-                allow_api_fallback: false,
+                segment: OnebotMediaSegmentKind::Image,
                 mime_hint,
             })
         }
@@ -303,7 +307,7 @@ fn onebot_media_ref_from_segment_data(
                 file_id,
                 file_name: onebot_media_first_string(data, &["file_name", "name", "file"]),
                 napcat_file_name: onebot_media_first_string(data, &["file", "file_name"]),
-                allow_api_fallback: false,
+                segment: OnebotMediaSegmentKind::File,
                 mime_hint,
             })
         }
@@ -322,7 +326,10 @@ fn onebot_media_ref_from_segment_data(
                 file_id,
                 file_name: onebot_media_first_string(data, &["name"]),
                 napcat_file_name: None,
-                allow_api_fallback: true,
+                segment: match seg_type {
+                    "record" => OnebotMediaSegmentKind::Record,
+                    _ => OnebotMediaSegmentKind::Video,
+                },
                 mime_hint,
             })
         }
@@ -601,7 +608,7 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_id,
                 file_name: onebot_cq_param_value(params, "name"),
                 napcat_file_name: None,
-                allow_api_fallback: false,
+                segment: OnebotMediaSegmentKind::Image,
                 mime_hint: None,
             })
         }
@@ -624,7 +631,7 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_id,
                 file_name: onebot_cq_first_param_value(params, &["file_name", "name", "file"]),
                 napcat_file_name: onebot_cq_first_param_value(params, &["file", "file_name"]),
-                allow_api_fallback: false,
+                segment: OnebotMediaSegmentKind::File,
                 mime_hint: None,
             })
         }
@@ -645,7 +652,10 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_id,
                 file_name: onebot_cq_param_value(params, "name"),
                 napcat_file_name: None,
-                allow_api_fallback: true,
+                segment: match cq_type.trim() {
+                    "record" => OnebotMediaSegmentKind::Record,
+                    _ => OnebotMediaSegmentKind::Video,
+                },
                 mime_hint: match cq_type.trim() {
                     "record" => Some("audio/x-silk".to_string()),
                     "video" => Some("video/mp4".to_string()),
