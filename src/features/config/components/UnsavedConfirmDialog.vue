@@ -20,6 +20,10 @@
         </div>
       </div>
 
+      <div v-if="guard.saveErrorText.value" class="mt-3 rounded-box border border-error/25 bg-error/5 px-3 py-2 text-xs text-error">
+        {{ guard.saveErrorText.value }}
+      </div>
+
       <div v-if="guard.dialogOptions.value.dirtyDetails?.length" class="mt-3 rounded-box border border-base-300 px-2 py-1.5">
         <OverlayScrollArea scroller-class="max-h-52">
           <ul class="space-y-0.5 text-xs">

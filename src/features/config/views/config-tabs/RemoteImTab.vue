@@ -387,7 +387,7 @@
                         <button
                           class="btn btn-ghost btn-circle h-8 w-8 min-h-[2rem]"
                           :title="t('config.remoteIm.contactSettingsTitle', { name: contactSafeDisplayName(item) })"
-                          @click.stop="toggleContactSettings(item.id)"
+                          @click.stop="requestToggleContactSettings(item.id)"
                         >
                           <AppIcon name="chevron-down" v-if="isContactExpanded(item.id)" class="h-4 w-4" />
                           <AppIcon name="chevron-right" v-else class="h-4 w-4" />
@@ -1693,6 +1693,7 @@ import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue"
 import ChannelBehaviorSettingsModal from "./remote-im/ChannelBehaviorSettingsModal.vue";
 import ConfigCard from "../../components/ConfigCard.vue";
 import { useDetailTabs } from "./remote-im/detail-tabs";
+import { useUnsavedChangesGuard } from "../../composables/use-unsaved-changes-guard";
 import RemoteImPageTemplate from "./remote-im/RemoteImPageTemplate.vue";
 import { useEcallCollapseAnimation } from "../../components/useEcallCollapseAnimation";
 import type { ChannelConnectionStatus, ChannelLogEntry, QqOfficialBindPollResult, QqOfficialBindStartResult, WeixinLoginStatus } from "./remote-im/types";
@@ -1720,6 +1721,7 @@ const props = defineProps<{
 }>();
 
 const { t } = useI18n();
+const unsavedGuard = useUnsavedChangesGuard();
 // 联系人展开区的折叠动画与卡片组件同一套参数
 const { animateCollapseEnter, animateCollapseLeave, cleanupCollapseAnimation } = useEcallCollapseAnimation();
 const WEIXIN_OC_BOT_TYPE = "3";
@@ -1831,7 +1833,9 @@ const channels = computed(() => props.config.remoteImChannels || []);
 
 
 
-function enterChannel(channelId: string) {
+async function enterChannel(channelId: string) {
+  // 切渠道会收起联系人设置并清掉草稿，未保存的修改先问一句。
+  if (contactDraftDirty.value && !(await unsavedGuard.confirmLeaveIfDirty())) return;
   selectedChannelId.value = channelId;
   inDetailMode.value = true;
   cancelContactGroupEdit();
@@ -1868,6 +1872,8 @@ async function backToChannels() {
     });
     if (!confirmLeave) return;
   }
+  // 联系人草稿是另一份独立草稿：渠道没改、联系人改了，同样不能就这么走掉。
+  if (contactDraftDirty.value && !(await unsavedGuard.confirmLeaveIfDirty())) return;
   inDetailMode.value = false;
   // 不清渠道 id 的话，重进同一个渠道时 watch 不触发，会停在上一次的 tab 上
   selectedChannelId.value = "";
@@ -2163,7 +2169,7 @@ function isContactOperationBusy(contactId: string): boolean {
   return !!contactOperationIds.value[contactId];
 }
 
-async function withContactOperation(contactId: string, action: () => Promise<void>) {
+async function withContactOperation(contactId: string, action: () => Promise<unknown>) {
   if (isContactOperationBusy(contactId)) return;
   contactOperationIds.value = { ...contactOperationIds.value, [contactId]: true };
   try {
@@ -2973,7 +2979,7 @@ async function saveContactActivation(
       | "responseStrategy"
     >
   >,
-) {
+): Promise<boolean> {
   const oldMode = item.activationMode;
   const oldKeywords = [...item.activationKeywords];
   const oldResponseStrategy = normalizeResponseStrategy(item.responseStrategy);
@@ -2990,11 +2996,13 @@ async function saveContactActivation(
       },
     });
     await refreshContacts();
+    return true;
   } catch (error) {
     item.activationMode = oldMode;
     item.activationKeywords = oldKeywords;
     item.responseStrategy = oldResponseStrategy;
     props.setStatusAction(t("status.saveConfigFailed", { err: String(error) }));
+    return false;
   }
 }
 
@@ -3298,7 +3306,7 @@ async function moveContactActivationMode(item: RemoteImContact, direction: -1 | 
 async function onContactAgentChange(
   item: RemoteImContact,
   agentIdRaw: string,
-) {
+): Promise<boolean> {
   const oldAgentId = item.boundAgentId;
   const nextAgentId = String(agentIdRaw || "").trim() || "";
   item.boundAgentId = nextAgentId || undefined;
@@ -3311,9 +3319,11 @@ async function onContactAgentChange(
     });
     props.setStatusAction(t('config.remoteIm.contactContinueSession'));
     await refreshContacts();
+    return true;
   } catch (error) {
     item.boundAgentId = oldAgentId;
     props.setStatusAction(t("status.saveConfigFailed", { err: String(error) }));
+    return false;
   }
 }
 
@@ -3554,8 +3564,10 @@ function resetContactDraft() {
   syncSelectedContactDraft();
 }
 
-async function saveContactDraft() {
-  if (!selectedContact.value || !contactDraft.value || !contactDraftDirty.value || contactSaving.value) return;
+async function saveContactDraft(): Promise<boolean> {
+  // 正在保存时不要当成「保存成功」放行离开。
+  if (contactSaving.value) return false;
+  if (!selectedContact.value || !contactDraft.value || !contactDraftDirty.value) return true;
   const item = selectedContact.value;
   const draft = contactDraft.value;
   contactSaving.value = true;
@@ -3563,7 +3575,10 @@ async function saveContactDraft() {
     const nextAgentId = String(draft.boundAgentId || "").trim();
     const currentAgentId = String(item.boundAgentId || "").trim();
     if (nextAgentId !== currentAgentId) {
-      await onContactAgentChange(item, nextAgentId);
+      const ok = await onContactAgentChange(item, nextAgentId);
+      // 子保存失败时它自己回滚并写状态栏，这里必须把失败浮上来，
+      // 否则随后的 refreshContacts 会用服务端旧值重建草稿，脏标记消失，被当成保存成功。
+      if (!ok) return false;
     }
 
     // 触发时机：卡片 pill 负责模式切换，展开区只负责点名关键词，故模式取联系人当前值。
@@ -3571,10 +3586,11 @@ async function saveContactDraft() {
     const currentKeywords = Array.isArray(item.activationKeywords) ? item.activationKeywords : [];
     const keywordsChanged = JSON.stringify(nextKeywords) !== JSON.stringify(currentKeywords);
     if (keywordsChanged) {
-      await saveContactActivation(item, {
+      const ok = await saveContactActivation(item, {
         activationMode: normalizeActivationMode(item.activationMode || "never"),
         activationKeywords: nextKeywords,
       });
+      if (!ok) return false;
     }
 
     // 保存联系人工作区配置
@@ -3595,10 +3611,11 @@ async function saveContactDraft() {
     } catch (e) {
       console.error("[联系人工作区保存失败]", e);
       props.setStatusAction(t("status.saveConfigFailed", { err: String(e) }));
-      return;
+      return false;
     }
     await refreshContacts();
     syncSelectedContactDraft();
+    return true;
   } finally {
     contactSaving.value = false;
   }
@@ -4273,11 +4290,6 @@ function closeContactLogsModal() {
   contactLogsModalOpen.value = false;
 }
 
-function openChannelConfigModal(channelId: string) {
-  selectedChannelId.value = channelId;
-  channelConfigModalOpen.value = true;
-}
-
 function closeChannelConfigModal() {
   channelConfigModalOpen.value = false;
 }
@@ -4295,6 +4307,12 @@ function toggleContactSettings(contactId: string) {
   selectedContactId.value = contactId;
   syncSelectedContactDraft();
   void refreshContactConversationModel(contactId);
+}
+
+/** 收起或换一个联系人都会覆盖草稿，先过一道未保存确认。 */
+async function requestToggleContactSettings(contactId: string) {
+  if (contactDraftDirty.value && !(await unsavedGuard.confirmLeaveIfDirty())) return;
+  toggleContactSettings(contactId);
 }
 
 function closeContactSettings() {
@@ -4403,7 +4421,18 @@ watch(weixinCredentials, () => {
   }
 }, { deep: true });
 
+let unregisterContactDraftGuard: (() => void) | null = null;
+
 onMounted(() => {
+  unregisterContactDraftGuard = unsavedGuard.registerDirtyChecker("remote-im-contact", {
+    // 优先级高于全局 config checker：「保存并离开」应落在联系人草稿上。
+    priority: 10,
+    isDirty: () => contactDraftDirty.value,
+    onSave: async () => saveContactDraft(),
+    onDiscard: () => {
+      resetContactDraft();
+    },
+  });
   if (channels.value.length > 0 && !selectedChannelId.value) {
     selectedChannelId.value = channels.value[0].id;
   }
@@ -4444,6 +4473,10 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (unregisterContactDraftGuard) {
+    unregisterContactDraftGuard();
+    unregisterContactDraftGuard = null;
+  }
   if (channelStatusTimer) {
     clearInterval(channelStatusTimer);
     channelStatusTimer = null;

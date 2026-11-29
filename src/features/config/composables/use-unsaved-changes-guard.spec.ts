@@ -124,7 +124,7 @@ describe("useUnsavedChangesGuard", () => {
     await expect(second).resolves.toBe(false);
   });
 
-  it("priority 显式高于注册顺序：后注册的低优先级 checker 不应抢占", async () => {
+  it("priority 决定保存顺序：高优先级先存，随后把剩下脏的也存掉", async () => {
     const guard = createUnsavedChangesGuard();
     const lowSave = vi.fn().mockResolvedValue(true);
     const highSave = vi.fn().mockResolvedValue(true);
@@ -145,7 +145,10 @@ describe("useUnsavedChangesGuard", () => {
     await leavePromise;
 
     expect(highSave).toHaveBeenCalledTimes(1);
-    expect(lowSave).not.toHaveBeenCalled();
+    expect(lowSave).toHaveBeenCalledTimes(1);
+    expect(highSave.mock.invocationCallOrder[0]).toBeLessThan(
+      lowSave.mock.invocationCallOrder[0],
+    );
   });
 
   it("dev 模式下应把 checker 给出的字段清单带进弹窗", async () => {
@@ -201,6 +204,54 @@ describe("useUnsavedChangesGuard", () => {
 
     expect(guard.dialogOpen.value).toBe(true);
     expect(guard.dialogOptions.value.dirtyDetails).toBeUndefined();
+
+    guard.handleCancel();
+  });
+
+  it("保存并离开要把所有脏 checker 都存掉，不能只存被选中的那个", async () => {
+    const guard = createUnsavedChangesGuard();
+    const saveHigh = vi.fn().mockResolvedValue(true);
+    const saveLow = vi.fn().mockResolvedValue(true);
+    // 低优先级先注册，高优先级后注册：弹窗会选中高优先级那个。
+    guard.registerDirtyChecker("channel-draft", {
+      isDirty: () => true,
+      onSave: saveLow,
+    });
+    guard.registerDirtyChecker("contact-draft", {
+      isDirty: () => true,
+      priority: 10,
+      onSave: saveHigh,
+    });
+
+    const leavePromise = guard.confirmLeaveIfDirty();
+    await guard.handleSaveAndLeave();
+
+    expect(await leavePromise).toBe(true);
+    expect(saveHigh).toHaveBeenCalledTimes(1);
+    expect(saveLow).toHaveBeenCalledTimes(1);
+  });
+
+  it("任一份草稿保存失败时留在弹窗上，并给出失败提示", async () => {
+    const guard = createUnsavedChangesGuard();
+    guard.registerDirtyChecker("channel-draft", {
+      isDirty: () => true,
+      onSave: vi.fn().mockResolvedValue(false),
+    });
+    guard.registerDirtyChecker("contact-draft", {
+      isDirty: () => true,
+      priority: 10,
+      onSave: vi.fn().mockResolvedValue(true),
+    });
+
+    let left: boolean | null = null;
+    void guard.confirmLeaveIfDirty().then((value) => {
+      left = value;
+    });
+    await guard.handleSaveAndLeave();
+
+    expect(guard.dialogOpen.value).toBe(true);
+    expect(guard.saveErrorText.value).toBe("config.unsavedConfirm.saveFailed");
+    expect(left).toBeNull();
 
     guard.handleCancel();
   });

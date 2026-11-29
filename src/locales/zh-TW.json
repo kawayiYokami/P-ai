@@ -70,7 +70,8 @@
       "message": "目前內容有未儲存的修改，離開將遺失這些修改。是否確認離開？",
       "discard": "放棄修改",
       "stay": "繼續編輯",
-      "saveAndLeave": "儲存並離開"
+      "saveAndLeave": "儲存並離開",
+      "saveFailed": "儲存失敗，修改仍留在頁面上，請檢查後重試。"
     },
     "catalog": {
       "refresh": "重新整理",

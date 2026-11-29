@@ -70,7 +70,8 @@
       "message": "You have unsaved changes. Leaving now will discard these changes. Are you sure you want to leave?",
       "discard": "Discard Changes",
       "stay": "Keep Editing",
-      "saveAndLeave": "Save & Leave"
+      "saveAndLeave": "Save & Leave",
+      "saveFailed": "Save failed. Your changes are still here — check and try again."
     },
     "catalog": {
       "refresh": "Refresh",

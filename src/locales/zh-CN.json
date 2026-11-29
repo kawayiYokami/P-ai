@@ -70,7 +70,8 @@
       "message": "当前内容有未保存的修改，离开将丢失这些修改。是否确认离开？",
       "discard": "放弃修改",
       "stay": "继续编辑",
-      "saveAndLeave": "保存并离开"
+      "saveAndLeave": "保存并离开",
+      "saveFailed": "保存失败，修改仍留在页面上，请检查后重试。"
     },
     "catalog": {
       "refresh": "刷新",

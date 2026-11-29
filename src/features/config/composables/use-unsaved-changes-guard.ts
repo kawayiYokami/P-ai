@@ -62,6 +62,8 @@ export interface UnsavedChangesGuardContext {
   dialogOpen: Ref<boolean>;
   /** 弹窗配置 */
   dialogOptions: Ref<UnsavedConfirmDialogOptions>;
+  /** 「保存并离开」失败时的提示；为空表示没有失败 */
+  saveErrorText: Ref<string>;
   /** 弹窗内部操作：正在保存 */
   saving: Ref<boolean>;
   /** 弹窗内部操作：用户点击“保存并离开” */
@@ -81,6 +83,7 @@ export function createUnsavedChangesGuard(): UnsavedChangesGuardContext {
   const dialogOpen = ref(false);
   const dialogOptions = ref<UnsavedConfirmDialogOptions>({});
   const saving = ref(false);
+  const saveErrorText = ref("");
 
   let activeChecker: DirtyChecker | null = null;
   let activeCheckerId: string | null = null;
@@ -96,26 +99,24 @@ export function createUnsavedChangesGuard(): UnsavedChangesGuardContext {
     };
   }
 
-  function getFirstDirtyChecker(): { id: string; checker: DirtyChecker } | null {
-    // 先按显式 priority 降序，未指定的按 0；同优先级内按注册顺序逆序（后注册优先）。
+  /** 按优先级排好的全部脏 checker：先按显式 priority 降序，未指定的按 0；同优先级内后注册优先。 */
+  function orderedDirtyCheckers(): Array<{ id: string; checker: DirtyChecker }> {
     const list = Array.from(checkers.entries())
       .map(([id, checker], index) => ({ id, checker, index, priority: checker.priority ?? 0 }))
       .sort((a, b) => (b.priority - a.priority) || (b.index - a.index));
-    const dirtyIds: string[] = [];
-    let first: { id: string; checker: DirtyChecker } | null = null;
-    for (const { id, checker } of list) {
-      if (checker.isDirty()) {
-        dirtyIds.push(id);
-        if (!first) first = { id, checker };
-      }
-    }
+    return list.filter(({ checker }) => checker.isDirty());
+  }
+
+  function getFirstDirtyChecker(): { id: string; checker: DirtyChecker } | null {
+    const dirty = orderedDirtyCheckers();
+    const dirtyIds = dirty.map(({ id }) => id);
     if (dirtyIds.length > 0) {
       void invokeTauri("append_runtime_log_probe", {
         message: `[unsaved-guard] dirty checkers: ${JSON.stringify(dirtyIds)} → picking ${dirtyIds[0]}`,
         level: "debug",
       }).catch(() => {});
     }
-    return first;
+    return dirty[0] ?? null;
   }
 
   function hasDirtyState(): boolean {
@@ -170,6 +171,7 @@ export function createUnsavedChangesGuard(): UnsavedChangesGuardContext {
     };
 
     dialogOpen.value = true;
+    saveErrorText.value = "";
 
     pendingPromise = new Promise<boolean>((resolve) => {
       pendingResolve = resolve;
@@ -180,6 +182,7 @@ export function createUnsavedChangesGuard(): UnsavedChangesGuardContext {
   function handleCancel() {
     dialogOpen.value = false;
     saving.value = false;
+    saveErrorText.value = "";
     activeChecker = null;
     activeCheckerId = null;
     pendingResolve?.(false);
@@ -206,6 +209,7 @@ export function createUnsavedChangesGuard(): UnsavedChangesGuardContext {
     } finally {
       dialogOpen.value = false;
       saving.value = false;
+      saveErrorText.value = "";
       activeChecker = null;
       activeCheckerId = null;
       pendingResolve?.(true);
@@ -215,20 +219,37 @@ export function createUnsavedChangesGuard(): UnsavedChangesGuardContext {
   }
 
   async function handleSaveAndLeave() {
-    if (!activeChecker?.onSave) {
-      await handleDiscard();
-      return;
-    }
     saving.value = true;
+    saveErrorText.value = "";
     try {
-      const res = await activeChecker.onSave();
-      if (res === false) {
-        // 保存明确返回 false 说明校验或操作失败，中止离开
-        return;
+      // 一次「保存并离开」要把这一页所有脏草稿都落盘：只存被选中的那个，
+      // 其余的（渠道、人格、其它 tab）会被静默带走。
+      const remaining = orderedDirtyCheckers().filter(({ id }) => id !== activeCheckerId);
+      if (activeChecker?.onSave) {
+        const res = await activeChecker.onSave();
+        if (res === false) {
+          saveErrorText.value = t("config.unsavedConfirm.saveFailed");
+          return;
+        }
+      } else if (activeChecker?.onDiscard) {
+        await Promise.resolve(activeChecker.onDiscard());
+      }
+      for (const { checker } of remaining) {
+        if (!checker.isDirty()) continue;
+        if (!checker.onSave) {
+          await Promise.resolve(checker.onDiscard?.());
+          continue;
+        }
+        const res = await checker.onSave();
+        if (res === false) {
+          saveErrorText.value = t("config.unsavedConfirm.saveFailed");
+          return;
+        }
       }
       dialogOpen.value = false;
       activeChecker = null;
       activeCheckerId = null;
+      saveErrorText.value = "";
       pendingResolve?.(true);
       pendingResolve = null;
       pendingPromise = null;
@@ -243,6 +264,7 @@ export function createUnsavedChangesGuard(): UnsavedChangesGuardContext {
     hasDirtyState,
     dialogOpen,
     dialogOptions,
+    saveErrorText,
     saving,
     handleSaveAndLeave,
     handleDiscard,
