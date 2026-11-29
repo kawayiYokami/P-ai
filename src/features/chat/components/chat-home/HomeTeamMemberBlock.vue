@@ -1,15 +1,15 @@
 <template>
-  <section
-    class="ecall-home-team-block flex h-full min-w-0 flex-col p-3"
-    :style="{ gridColumn: `span ${colSpan}`, gridRow: `span ${rowSpan}` }"
+  <!-- 卡面、标题行、角标全部由 CardShell 提供：这一块不再自己画一份卡片样式，
+       否则卡面每加一个属性（比如网格态的渐变）就得在两处各写一遍，漏一处就不同色。 -->
+  <CardShell
+    class="ecall-home-team-block"
+    :label="t('chat.teamMember.blockTitle')"
+    icon="users"
+    tone="info"
+    :col-span="colSpan"
+    :row-span="rowSpan"
   >
-    <header class="mb-2 flex shrink-0 items-center gap-2">
-      <span class="grid size-6 shrink-0 place-items-center rounded-lg bg-info/10 text-info">
-        <AppIcon name="users" class="size-3.5 shrink-0" aria-hidden="true" />
-      </span>
-      <span class="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">
-        {{ t("chat.teamMember.blockTitle") }}
-      </span>
+    <template #trailing>
       <button
         type="button"
         class="btn btn-ghost btn-xs h-6 shrink-0 gap-1 px-1.5 text-xs text-base-content/50 transition-colors hover:bg-base-content/10 hover:text-base-content"
@@ -18,7 +18,7 @@
         <span>{{ t("chat.teamMember.more") }}</span>
         <AppIcon name="arrow-up-right" class="size-3" aria-hidden="true" />
       </button>
-    </header>
+    </template>
 
     <OverlayScrollArea v-if="orderedMembers.length" class="flex-1 min-h-0 w-full" scroller-class="ecall-home-team-scroller ecall-fade-bottom">
       <TeamMemberTileGrid
@@ -30,13 +30,14 @@
     <div v-else class="flex flex-1 items-center justify-center px-2 text-center text-xs text-base-content/50">
       {{ t("chat.teamMember.empty") }}
     </div>
-  </section>
+  </CardShell>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
+import CardShell from "./CardShell.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
 import TeamMemberTileGrid from "../TeamMemberTileGrid.vue";
 import { teamMemberWorkRank, type TeamMemberTileItem } from "../team-member-tile";
@@ -88,14 +89,11 @@ const { t } = useI18n();
 
 <style scoped>
 .ecall-home-team-block {
-  background-color: var(--ecall-home-card-bg, var(--color-base-100));
-  border-radius: var(--ecall-home-card-radius, var(--radius-box));
-  box-shadow: var(--ecall-home-card-shadow, none);
   /* 行高是量出来的：py-1.5（上下各 6px）+ 头像 h-5（20px，与文字行高同高）= 32px。
-     两个值在这里定义，磁贴组件只读不写，避免宿主与组件各改一半。 */
+     两个值在这里定义，磁贴组件只读不写，避免宿主与组件各改一半。
+     卡面本身由 CardShell 画，这里只留这一块自己的度量。 */
   --ecall-team-member-row: 32px;
   --ecall-team-member-gap: 0.25rem;
-  transition: all 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 /* 滚动区自适应吃满卡片剩余高度；超出的队员在里面滚。

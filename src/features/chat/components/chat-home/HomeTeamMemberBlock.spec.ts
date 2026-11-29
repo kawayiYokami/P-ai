@@ -43,11 +43,11 @@ function errored(id: string, name: string): TeamMemberTileItem {
 }
 
 describe("HomeTeamMemberBlock", () => {
-  it("根元素包含 h-full 与 flex flex-col，确保吃满网格拉伸高度", async () => {
+  it("卡面由 CardShell 提供，不再自己复制一份卡片样式", async () => {
     const html = await renderBlock([]);
     expect(html).toContain("ecall-home-team-block");
-    expect(html).toContain("h-full");
-    expect(html).toContain("flex");
+    // 卡面必须是 CardShell 的 .ecall-home-card：自己画一份就会跟邻居不同色
+    expect(html).toContain("ecall-home-card");
   });
 
   it("标题行左边是区块标题，右上是「更多」", async () => {
