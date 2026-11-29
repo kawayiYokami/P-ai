@@ -442,7 +442,6 @@ fn legacy_attachment_relative_paths_for_prompt(
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum RetryKind {
-    Empty,
     RateLimited,
     ServerError,
     Transport,
@@ -550,46 +549,8 @@ fn classify_retry_kind_for_error_text(err: &str) -> RetryKind {
     RetryKind::NonRetryable
 }
 
-fn classify_retry_kind_for_result(result: &Result<ModelReply, String>) -> RetryKind {
-    match result {
-        Ok(reply) => match model_reply_content_state(reply) {
-            ModelReplyContentState::Visible => RetryKind::NonRetryable,
-            ModelReplyContentState::ReasoningOnly | ModelReplyContentState::Empty => {
-                RetryKind::Empty
-            }
-        },
-        Err(err) => classify_retry_kind_for_error_text(err),
-    }
-}
-
 fn retry_kind_is_retryable(kind: RetryKind) -> bool {
     !matches!(kind, RetryKind::NonRetryable)
-}
-
-/// 一次 attempt 失败后怎么走。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum AttemptRetryDecision {
-    /// 可重试失败且预算未用完：按候选模型失败收口（不再重跑 attempt，
-    /// 重试已下沉到请求层；不断言重跑，只标记失败性质）。
-    Retry,
-    /// 到达重试额度上限，或本就不是可重试失败：收口，不再重试。
-    Stop,
-    /// 已退役：工具执行史不再参与重试决策。请求层用零 delta 门禁保证不重跑工具，
-    /// 执行过工具的一轮也可在零 delta 阶段重试。保留变体避免重构枚举。
-    StopBecauseToolsExecuted,
-}
-
-/// 重试决策。
-///
-/// 请求层重试下沉后，attempt 层不再重跑：工具执行史不再是判据（`call_model_dispatch`
-/// 内的每次请求自带零 delta 门禁，重发同一请求不会把同一批工具副作用再执行一遍）。
-/// 这里只区分失败性质，调用方对 Retry 与 Stop 一律按候选模型失败收口。
-fn decide_attempt_retry(retry_kind: RetryKind) -> AttemptRetryDecision {
-    if retry_kind_is_retryable(retry_kind) {
-        AttemptRetryDecision::Retry
-    } else {
-        AttemptRetryDecision::Stop
-    }
 }
 
 fn pseudo_random_below(max: u64) -> u64 {
@@ -2698,11 +2659,6 @@ mod core_send_inner_tests {
         let kind = classify_retry_kind_for_error_text(CHAT_ABORTED_BY_USER_ERROR);
         assert!(matches!(kind, RetryKind::NonRetryable));
         assert!(!retry_kind_is_retryable(kind));
-
-        let aborted: Result<ModelReply, String> = Err(CHAT_ABORTED_BY_USER_ERROR.to_string());
-        let result_kind = classify_retry_kind_for_result(&aborted);
-        assert!(matches!(result_kind, RetryKind::NonRetryable));
-        assert!(!retry_kind_is_retryable(result_kind));
     }
 
     #[test]
@@ -4323,21 +4279,6 @@ mod core_send_inner_tests {
     }
 
     #[test]
-    fn classify_retry_kind_for_result_should_map_reply_states() {
-        let empty_reply: Result<ModelReply, String> = Ok(test_model_reply("", "", ""));
-        assert_eq!(classify_retry_kind_for_result(&empty_reply), RetryKind::Empty);
-        let reasoning_only: Result<ModelReply, String> =
-            Ok(test_model_reply("", "", "只有思维链"));
-        assert_eq!(classify_retry_kind_for_result(&reasoning_only), RetryKind::Empty);
-        let visible: Result<ModelReply, String> = Ok(test_model_reply("正文", "", ""));
-        assert_eq!(classify_retry_kind_for_result(&visible), RetryKind::NonRetryable);
-        let rate_err: Result<ModelReply, String> = Err("429 rate limit".to_string());
-        assert_eq!(classify_retry_kind_for_result(&rate_err), RetryKind::RateLimited);
-        let transport_err: Result<ModelReply, String> = Err("socket hang up".to_string());
-        assert_eq!(classify_retry_kind_for_result(&transport_err), RetryKind::Transport);
-    }
-
-    #[test]
     fn retry_delay_should_follow_exponential_backoff_with_cap() {
         // 无 retry-after：指数退避，落在 [base, base * 1.25] 区间内
         let first = retry_delay_ms(1, None);
@@ -4367,34 +4308,9 @@ mod core_send_inner_tests {
 
     #[test]
     fn retry_kind_is_retryable_should_exclude_non_retryable() {
-        assert!(retry_kind_is_retryable(RetryKind::Empty));
         assert!(retry_kind_is_retryable(RetryKind::RateLimited));
         assert!(retry_kind_is_retryable(RetryKind::ServerError));
         assert!(retry_kind_is_retryable(RetryKind::Transport));
         assert!(!retry_kind_is_retryable(RetryKind::NonRetryable));
-    }
-
-    #[test]
-    fn attempt_retry_classifies_by_kind_only() {
-        // 请求层重试下沉后，工具执行史不再参与 attempt 决策（decide 的签名里
-        // 已经没有工具次数这一项），预算也不再参与：attempt 层不重跑，只按失败
-        // 性质给出决策位，调用方对 Retry 与 Stop 同路收口。真正的重试由请求层完成。
-        assert_eq!(
-            decide_attempt_retry(RetryKind::RateLimited),
-            AttemptRetryDecision::Retry
-        );
-        assert_eq!(
-            decide_attempt_retry(RetryKind::Empty),
-            AttemptRetryDecision::Retry
-        );
-        assert_eq!(
-            decide_attempt_retry(RetryKind::Transport),
-            AttemptRetryDecision::Retry
-        );
-        // 本就不可重试：按候选模型失败收口，允许切下一个候选。
-        assert_eq!(
-            decide_attempt_retry(RetryKind::NonRetryable),
-            AttemptRetryDecision::Stop
-        );
     }
 }
