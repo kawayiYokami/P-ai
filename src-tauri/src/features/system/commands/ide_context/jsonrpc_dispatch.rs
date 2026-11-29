@@ -156,6 +156,11 @@ async fn ide_chat_handle_jsonrpc_request(
                     input.part_index,
                 )
                 .await
+                // JSON-RPC 通道以字符串承载错误：结构化错误序列化后原样带出，调用方仍可解析 code。
+                .map_err(|err| {
+                    serde_json::to_string(&err)
+                        .unwrap_or_else(|_| err.message.clone())
+                })
                 .and_then(ide_chat_serialize),
                 Err(err) => Err(err),
             }

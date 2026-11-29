@@ -26,9 +26,67 @@ struct DownloadChatRemoteMediaResult {
     part: MessagePart,
 }
 
-fn is_remote_media_ref(payload: &str) -> bool {
-    payload.trim().starts_with(REMOTE_MEDIA_REF_PREFIX)
+/// 下载草稿媒体的失败分类：调用方按 code 决定提示还是重试，不去解析文案。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum RemoteMediaDownloadErrorCode {
+    /// 入参缺失或形状不对，重试无用。
+    InvalidParams,
+    /// 会话或消息已不存在。
+    MessageNotFound,
+    /// 消息在读取与写入之间被改过，重新取一次即可。
+    PartNotFound,
+    /// 这个内容项本来就不是待物化的远程媒体（可能已下载）。
+    NotRemoteMedia,
+    /// 远端取字节失败，可以重试。
+    DownloadFailed,
+    /// 本地落盘或写回失败。
+    StorageFailed,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteMediaDownloadError {
+    code: RemoteMediaDownloadErrorCode,
+    /// 面向用户的文案，只在展示层使用；判据永远是 code。
+    message: String,
+}
+
+impl RemoteMediaDownloadError {
+    fn new(code: RemoteMediaDownloadErrorCode, message: impl Into<String>) -> Self {
+        Self {
+            code,
+            message: message.into(),
+        }
+    }
+
+    fn invalid_params(message: impl Into<String>) -> Self {
+        Self::new(RemoteMediaDownloadErrorCode::InvalidParams, message)
+    }
+
+    fn message_not_found(message: impl Into<String>) -> Self {
+        Self::new(RemoteMediaDownloadErrorCode::MessageNotFound, message)
+    }
+
+    fn part_not_found(message: impl Into<String>) -> Self {
+        Self::new(RemoteMediaDownloadErrorCode::PartNotFound, message)
+    }
+
+    fn not_remote_media(message: impl Into<String>) -> Self {
+        Self::new(RemoteMediaDownloadErrorCode::NotRemoteMedia, message)
+    }
+
+    fn download_failed(message: impl Into<String>) -> Self {
+        Self::new(RemoteMediaDownloadErrorCode::DownloadFailed, message)
+    }
+
+    fn storage_failed(message: impl Into<String>) -> Self {
+        Self::new(RemoteMediaDownloadErrorCode::StorageFailed, message)
+    }
+}
+
+fn is_remote_media_ref(payload: &str) -> bool {
+    payload.trim().starts_with(REMOTE_MEDIA_REF_PREFIX)}
 
 fn remote_media_ref_payload(payload: &str) -> Option<&str> {
     payload
@@ -250,7 +308,7 @@ fn remote_media_download_lock(key: &str) -> std::sync::Arc<tokio::sync::Mutex<()
 async fn download_chat_remote_media(
     state: State<'_, AppState>,
     input: DownloadChatRemoteMediaInput,
-) -> Result<DownloadChatRemoteMediaResult, String> {
+) -> Result<DownloadChatRemoteMediaResult, RemoteMediaDownloadError> {
     download_chat_remote_media_inner(
         state.inner(),
         input.conversation_id,
@@ -265,14 +323,18 @@ async fn download_chat_remote_media_inner(
     conversation_id: String,
     message_id: String,
     part_index: usize,
-) -> Result<DownloadChatRemoteMediaResult, String> {
+) -> Result<DownloadChatRemoteMediaResult, RemoteMediaDownloadError> {
     let conversation_id = conversation_id.trim().to_string();
     let message_id = message_id.trim().to_string();
     if conversation_id.is_empty() {
-        return Err("conversationId is required.".to_string());
+        return Err(RemoteMediaDownloadError::invalid_params(
+            "conversationId is required.",
+        ));
     }
     if message_id.is_empty() {
-        return Err("messageId is required.".to_string());
+        return Err(RemoteMediaDownloadError::invalid_params(
+            "messageId is required.",
+        ));
     }
     let lock = remote_media_download_lock(&remote_media_download_lock_key(
         &conversation_id,
@@ -281,17 +343,23 @@ async fn download_chat_remote_media_inner(
     ));
     let _guard = lock.lock().await;
 
-    let message =
-        conversation_service_v2().get_raw_message_by_id(state, &conversation_id, &message_id)?;
+    let message = conversation_service_v2()
+        .get_raw_message_by_id(state, &conversation_id, &message_id)
+        .map_err(RemoteMediaDownloadError::message_not_found)?;
     let target = message.parts.get(part_index).ok_or_else(|| {
-        format!("消息里没有第 {part_index} 个内容项，messageId={message_id}")
+        RemoteMediaDownloadError::part_not_found(format!(
+            "消息里没有第 {part_index} 个内容项，messageId={message_id}"
+        ))
     })?;
     let (mime, payload, name) = remote_media_unmaterialized_fields(target).ok_or_else(|| {
-        "该内容项不是未物化的远程媒体（可能已经下载过）".to_string()
+        RemoteMediaDownloadError::not_remote_media(
+            "该内容项不是未物化的远程媒体（可能已经下载过）",
+        )
     })?;
     let storage_subdir = remote_media_storage_subdir_for_message(&message);
     let part = remote_media_materialize_ref(state, storage_subdir.as_deref(), mime, name, payload)
-        .await?;
+        .await
+        .map_err(RemoteMediaDownloadError::download_failed)?;
 
     let state_for_mutation = state.clone();
     let conversation_id_for_mutation = conversation_id.clone();
@@ -321,7 +389,8 @@ async fn download_chat_remote_media_inner(
                 message.parts,
             )
         },
-    )?;
+    )
+    .map_err(RemoteMediaDownloadError::storage_failed)?;
 
     Ok(DownloadChatRemoteMediaResult {
         conversation_id,
