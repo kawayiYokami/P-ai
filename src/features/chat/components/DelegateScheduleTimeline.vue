@@ -340,11 +340,10 @@ function applyData(runsResult: ScheduleRun[], blockPageResult: { messages?: Chat
     }
   }
 
-  if (extractedActivities.length === 0 && runs.value.length > 0 && runs.value[0].events.length > 0) {
-    activityItems.value = buildActivityFromRunEvents(runs.value[0].events);
-  } else {
-    activityItems.value = extractedActivities;
-  }
+  // 运行中的过程只认本轮 run 的内存事件（这轮还没写完，盘上没有可读的消息）；
+  // 完成态的过程只认那组写回消息。两边不是互为兜底的关系。
+  const runningEvents = runs.value[0]?.status === "running" ? (runs.value[0]?.events ?? []) : null;
+  activityItems.value = runningEvents ? buildActivityFromRunEvents(runningEvents) : extractedActivities;
 
   finalText.value = formatDelegateResultText(lastAssistantText);
 }
@@ -360,6 +359,9 @@ let lastMessageId = "";
 
 async function fetchData(silent = false) {
   const conversationId = props.conversationId.trim();
+  const delegateId = String(props.statusSnapshot?.delegateId || "").trim();
+  const isRemoteReply =
+    String(props.statusSnapshot?.kind || "").trim() === "remote_im_reply";
   const messageIds = (props.statusSnapshot?.processMessageIds || [])
     .map((id) => String(id || "").trim())
     .filter((id) => id.length > 0);
@@ -382,7 +384,11 @@ async function fetchData(silent = false) {
 
   try {
     const [runsResult, freshMessages] = await Promise.all([
-      invokeTauri<ScheduleRun[]>("list_schedule_runs", { conversationId }).catch((err) => {
+      // 委托详情按 delegateId 精确读本轮 run；只有普通会话才按会话键取。
+      invokeTauri<ScheduleRun[]>("list_schedule_runs", {
+        conversationId,
+        delegateId: delegateId || null,
+      }).catch((err) => {
         console.warn("[DelegateScheduleTimeline] list_schedule_runs 失败:", err);
         return [] as ScheduleRun[];
       }),
@@ -395,27 +401,30 @@ async function fetchData(silent = false) {
             console.warn("[DelegateScheduleTimeline] delegate.processMessages 失败:", err);
             return [] as ChatMessage[];
           })
-        : invokeTauri<ChatMessage[]>(
-            "delegate.messagesAfter",
-            { input: { conversationId, afterMessageId: lastMessageId } },
-            10000,
-          ).catch((err) => {
-            console.warn("[DelegateScheduleTimeline] delegate.messagesAfter 失败:", err);
-            return null as ChatMessage[] | null;
-          }),
+        : isRemoteReply
+          // 应答委托的过程就是那组写回消息，没有索引时这轮还没写完，不读会话游标。
+          ? Promise.resolve([] as ChatMessage[])
+          : invokeTauri<ChatMessage[]>(
+              "delegate.messagesAfter",
+              { input: { conversationId, afterMessageId: lastMessageId } },
+              10000,
+            ).catch((err) => {
+              console.warn("[DelegateScheduleTimeline] delegate.messagesAfter 失败:", err);
+              return null as ChatMessage[] | null;
+            }),
     ]);
 
     if (token !== fetchToken || conversationId !== props.conversationId.trim()) return;
 
+    const scopedRuns = delegateId
+      ? runsResult.filter((run) => String(run.delegateId || "").trim() === delegateId)
+      : runsResult;
+
     let messages: ChatMessage[] = [];
-    let scopedRuns = runsResult;
     if (messageIds.length > 0) {
       messages = freshMessages || [];
-      // 联系人会话下可能挂着多条应答委托的 run：只认本委托那条。
-      const delegateId = String(props.statusSnapshot?.delegateId || "").trim();
-      scopedRuns = delegateId
-        ? runsResult.filter((run) => String(run.delegateId || "").trim() === delegateId)
-        : runsResult;
+    } else if (isRemoteReply) {
+      messages = [];
     } else {
       if (freshMessages === null) {
         allMessages = [];
