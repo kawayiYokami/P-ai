@@ -830,21 +830,29 @@ mod kanban_tests {
     }
 
     #[test]
-    fn kanban_assignee_should_stay_allowed_on_review_and_blocked() {
-        // 待审是等用户点头，人还在名下；阻塞是卡住了，责任人更该留上面。
-        for status in [KANBAN_STATUS_IN_REVIEW, KANBAN_STATUS_BLOCKED] {
-            let roster = test_roster(&[(1, "李工")]);
-            let mut issues = vec![issue_of_member(1, "议题", KANBAN_STATUS_IN_PROGRESS, 1)];
-            let mut next_number = 2u32;
-            kanban_apply_upsert_in(
-                &mut issues,
-                &mut next_number,
-                &roster,
-                &[upsert_item(Some(1), None, Some(status), Some("推进"))],
-            )
-            .expect("待审与阻塞保留负责人");
-            assert_eq!(issues[0].assignee.member_number, Some(1), "{status} 不该被摘人");
-        }
+    fn kanban_assignee_should_stay_allowed_on_review_only() {
+        // 待审是等用户点头，人还在名下——只有这条状态保留负责人。
+        // blocked 一律摘人，见 kanban_status_blocked_should_clear_assignee_on_update。
+        let roster = test_roster(&[(1, "李工")]);
+        let mut issues = vec![issue_of_member(1, "议题", KANBAN_STATUS_IN_PROGRESS, 1)];
+        let mut next_number = 2u32;
+        kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item(
+                Some(1),
+                None,
+                Some(KANBAN_STATUS_IN_REVIEW),
+                Some("推进"),
+            )],
+        )
+        .expect("待审保留负责人");
+        assert_eq!(
+            issues[0].assignee.member_number,
+            Some(1),
+            "待审不该被摘人"
+        );
     }
 
     #[test]
@@ -1207,5 +1215,85 @@ mod kanban_tests {
             .collect::<Vec<_>>();
         held.sort_unstable();
         assert_eq!(held, vec![2, 5, 7], "看板上的绑定不该被概览改动");
+    }
+
+    // ---------- blocked 不归任何人办 ----------
+
+    #[test]
+    fn kanban_status_blocked_should_clear_assignee_on_update() {
+        let roster = test_roster(&[(1, "李工")]);
+        let mut issues = vec![issue_of_member(1, "扫死代码", KANBAN_STATUS_IN_PROGRESS, 1)];
+        let mut next_number = 2u32;
+
+        kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item(
+                Some(1),
+                None,
+                Some(KANBAN_STATUS_BLOCKED),
+                Some("等用户定方向"),
+            )],
+        )
+        .expect("改成 blocked 应放行");
+
+        assert_eq!(
+            issues[0].assignee.kind, KANBAN_ASSIGNEE_NONE,
+            "blocked 不归任何人办，负责人必须摘掉，否则这条议题会一直占着那名队员"
+        );
+    }
+
+    #[test]
+    fn kanban_status_blocked_should_clear_assignee_on_create() {
+        let roster = test_roster(&[(1, "李工")]);
+        let mut issues: Vec<KanbanIssueEntry> = Vec::new();
+        let mut next_number = 1u32;
+
+        kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_assignee(
+                None,
+                Some("挂着的事"),
+                Some(KANBAN_STATUS_BLOCKED),
+                Some("member:李工"),
+                Some("前提没了"),
+            )],
+        )
+        .expect("新建一个 blocked 议题应放行");
+
+        assert_eq!(
+            issues[0].assignee.kind, KANBAN_ASSIGNEE_NONE,
+            "新建时直接落在 blocked，也不该挂人"
+        );
+    }
+
+    #[test]
+    fn kanban_status_other_than_blocked_should_keep_assignee() {
+        let roster = test_roster(&[(1, "李工")]);
+        let mut issues = vec![test_issue(1, "在办的事", KANBAN_STATUS_TODO)];
+        let mut next_number = 2u32;
+
+        kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_assignee(
+                Some(1),
+                None,
+                Some(KANBAN_STATUS_IN_PROGRESS),
+                Some("member:李工"),
+                Some("开始做"),
+            )],
+        )
+        .expect("普通流转不受影响");
+
+        assert_eq!(
+            issues[0].assignee.member_number,
+            Some(1),
+            "非 blocked 的状态流转不许顺手把人摘掉"
+        );
     }
 }

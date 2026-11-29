@@ -143,6 +143,23 @@ fn kanban_updated_note_checked(number: u32, note: &str) -> Result<String, String
     Ok(trimmed.to_string())
 }
 
+/// blocked 是侧枝，不归任何人办：状态落在 blocked 时把负责人摘掉。
+///
+/// 与「已完成」同一口径：不摘的话，这条议题会一直占着那名队员的名下，
+/// 而 blocked 的议题本来就不会再交给任何人推进。
+fn kanban_apply_blocked_assignee_rule(issue: &mut KanbanIssueEntry) {
+    if issue.status.trim() != KANBAN_STATUS_BLOCKED {
+        return;
+    }
+    if issue.assignee.kind == KANBAN_ASSIGNEE_NONE {
+        return;
+    }
+    issue.assignee = KanbanAssigneeRef {
+        kind: KANBAN_ASSIGNEE_NONE.to_string(),
+        member_number: None,
+    };
+}
+
 /// 写之前核对：`member:<角色名>` 必须是名册里的在队队员。
 ///
 /// 单独留一道预检而不是只在解析时判，是为了保住报错顺序：
@@ -264,6 +281,7 @@ fn kanban_apply_upsert_in(
                 if let Some(note) = item.note.as_deref() {
                     draft[index].note = kanban_updated_note_checked(number, note)?;
                 }
+                kanban_apply_blocked_assignee_rule(&mut draft[index]);
                 draft[index].updated_at = now.clone();
                 draft[index].version += 1;
                 let view = kanban_issue_view(&draft[index], roster);
@@ -312,7 +330,7 @@ fn kanban_apply_upsert_in(
                     },
                 };
                 let number = kanban_allocate_number(draft.as_slice(), &mut draft_next_number);
-                let issue = KanbanIssueEntry {
+                let mut issue = KanbanIssueEntry {
                     number,
                     title: title.to_string(),
                     status,
@@ -323,6 +341,7 @@ fn kanban_apply_upsert_in(
                     updated_at: now,
                     version: 0,
                 };
+                kanban_apply_blocked_assignee_rule(&mut issue);
                 let view = kanban_issue_view(&issue, roster);
                 draft.push(issue);
                 created.push(view);
