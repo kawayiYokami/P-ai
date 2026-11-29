@@ -21,3 +21,25 @@ jobs:
       - name: Block new write_app_data() call sites
         shell: pwsh
         run: ./scripts/static-guards/guard-write-app-data.ps1
+
+  guard-include-main:
+    name: Guard include! in main.rs (R1)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Block new include! in main.rs
+        shell: pwsh
+        run: ./scripts/static-guards/guard-include-main.ps1
+
+  guard-forbidden-dirs:
+    name: Guard utils/common/helpers (R4)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Block utils/common/helpers naming
+        shell: pwsh
+        run: ./scripts/static-guards/guard-forbidden-dirs.ps1
