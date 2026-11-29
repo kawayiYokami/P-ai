@@ -35,6 +35,9 @@ enum ModelFailureKind {
 
 impl ModelFailureKind {
     /// 这个类别算不算「模型不可靠」。只有 true 的类别进成功率分母。
+    ///
+    /// 只给测试用：生产侧评分不消费这个判据，删掉它会让分类口径失去唯一断言点。
+    #[cfg(test)]
     fn counts_toward_score(self) -> bool {
         !matches!(
             self,

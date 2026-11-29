@@ -133,7 +133,6 @@ fn build_stop_chat_skip_result(target: &StopChatConversationTarget) -> Option<St
     if last_message.role == "assistant" {
         return Some(StopChatPersistResult {
             persisted: false,
-            conversation_id: Some(target.conversation_id().to_string()),
             assistant_message: Some(last_message.clone()),
         });
     }

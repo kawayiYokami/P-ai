@@ -3994,7 +3994,6 @@ struct RewindConversationResult {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RewindConversationPreviewResultPayload {
-    conversation_id: String,
     can_undo_patch: bool,
     hint: String,
 }
@@ -4128,7 +4127,6 @@ async fn preview_rewind_conversation_from_message_inner(
         started_at.elapsed().as_millis()
     ));
     Ok(RewindConversationPreviewResultPayload {
-        conversation_id: result.conversation_id,
         can_undo_patch: result.can_undo_patch,
         hint: result.hint,
     })

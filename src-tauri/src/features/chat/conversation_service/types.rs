@@ -114,14 +114,12 @@ struct RewindConversationMutationResult {
 }
 
 struct RewindConversationPreviewResult {
-    conversation_id: String,
     can_undo_patch: bool,
     hint: String,
 }
 
 struct StopChatPersistResult {
     persisted: bool,
-    conversation_id: Option<String>,
     assistant_message: Option<ChatMessage>,
 }
 

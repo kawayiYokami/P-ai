@@ -382,8 +382,6 @@ struct ToolLoopAutoCompactionContext {
     /// 不能从会话级流缓存回读：远程应答委托允许同会话并发。
     assistant_message_id: Option<String>,
     remote_im_reply_delegate_id: Option<String>,
-    /// 只服务工具持久化路径的自动推送（非委托场景）。委托的逐轮外发走 RemoteImRoundSendTarget。
-    remote_im_auto_send_source: Option<RemoteImActivationSource>,
     prompt_mode: PromptBuildMode,
     agent: AgentProfile,
     agents: Vec<AgentProfile>,
@@ -460,7 +458,6 @@ fn tool_loop_guided_close_reply(
         suppress_assistant_message: false,
         trusted_input_tokens,
         usage: None,
-        round_logs_recorded_internally: true,
     }
 }
 
@@ -495,7 +492,6 @@ fn finalize_deferred_tool_loop_outcome(
                 suppress_assistant_message: false,
                 trusted_input_tokens,
                 usage: None,
-                round_logs_recorded_internally: true,
             }
         }
     }

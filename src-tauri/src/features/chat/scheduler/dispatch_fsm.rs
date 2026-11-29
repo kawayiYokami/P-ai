@@ -284,6 +284,10 @@ fn dispatch_hooks_for(state: DispatchState) -> Vec<&'static DispatchHook> {
     hooks
 }
 
+/// 驱动一轮调度状态机，允许注入钩子取表函数。
+///
+/// 只给测试用：生产入口用固定钩子表跑完整流程，这里保留是为了能注入故意失败的钩子。
+#[cfg(test)]
 pub(crate) async fn run_dispatch_fsm_with(
     round: &mut DispatchRound,
     stop_before: Option<DispatchState>,

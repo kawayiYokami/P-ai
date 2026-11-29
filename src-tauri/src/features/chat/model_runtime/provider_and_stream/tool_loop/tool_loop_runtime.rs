@@ -220,7 +220,6 @@ impl ToolLoopRuntime {
             suppress_assistant_message: suppress,
             trusted_input_tokens: self.state.trusted_input_tokens,
             usage: self.state.latest_usage.take(),
-            round_logs_recorded_internally: true,
         }
     }
 

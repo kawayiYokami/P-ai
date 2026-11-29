@@ -8,7 +8,6 @@ struct ModelReply {
     suppress_assistant_message: bool,
     trusted_input_tokens: Option<u64>,
     usage: Option<Value>,
-    round_logs_recorded_internally: bool,
 }
 
 fn genai_usage_to_log_value(usage: &genai::chat::Usage) -> Option<Value> {
@@ -1106,7 +1105,6 @@ async fn call_model_genai_non_stream_with_definitions(
                 suppress_assistant_message: false,
                 trusted_input_tokens,
                 usage,
-                round_logs_recorded_internally: false,
             })
             }
             .await;

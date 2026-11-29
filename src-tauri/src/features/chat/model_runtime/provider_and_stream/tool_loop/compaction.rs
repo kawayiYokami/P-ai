@@ -301,7 +301,6 @@ fn persist_tool_loop_compaction_checkpoint(
         ));
         StopChatPersistResult {
             persisted: false,
-            conversation_id: Some(context.conversation_id.clone()),
             assistant_message: None,
         }
     };

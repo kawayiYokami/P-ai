@@ -765,6 +765,7 @@ fn runtime_log_debug(message: String) {
 /// 当前内存日志缓冲里的全部正文，供测试读取。
 ///
 /// 只读快照，不动缓冲；测试用它断言状态机实例标识，不必落盘。
+#[cfg(test)]
 pub(crate) fn runtime_log_messages_snapshot() -> Vec<String> {
     let Ok(buf) = runtime_log_buffer().lock() else {
         return Vec::new();

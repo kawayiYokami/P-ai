@@ -12158,7 +12158,6 @@
             suppress_assistant_message: false,
             usage: None,
             trusted_input_tokens: None,
-            round_logs_recorded_internally: false,
         };
 
         let value = model_reply_to_log_value(&reply);

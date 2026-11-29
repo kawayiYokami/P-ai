@@ -1098,7 +1098,6 @@ fn empty_runtime_tool_assembly(tool_manifest: Vec<Value>) -> RuntimeToolAssembly
         tools: Vec::new(),
         tool_definitions: Vec::new(),
         tool_manifest,
-        unavailable_tool_notices: Vec::new(),
     }
 }
 
@@ -1219,7 +1218,6 @@ pub(crate) async fn assemble_runtime_tools(
         tools,
         tool_definitions,
         tool_manifest,
-        unavailable_tool_notices: Vec::new(),
     }
 }
 

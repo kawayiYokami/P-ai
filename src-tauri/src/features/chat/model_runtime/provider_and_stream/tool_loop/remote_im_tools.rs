@@ -72,7 +72,6 @@ fn finalize_remote_im_stop_model_reply(
         suppress_assistant_message: false,
         trusted_input_tokens,
         usage: latest_usage,
-        round_logs_recorded_internally: true,
     }
 }
 

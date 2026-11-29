@@ -487,7 +487,6 @@ impl ConversationServiceV2 {
         if !should_persist {
             return Ok(StopChatPersistResult {
                 persisted: false,
-                conversation_id: None,
                 assistant_message: None,
             });
         }
@@ -502,7 +501,6 @@ impl ConversationServiceV2 {
         let Some(target) = resolve_stop_chat_target(state, requested_conversation_id, agent_id)? else {
             return Ok(StopChatPersistResult {
                 persisted: false,
-                conversation_id: None,
                 assistant_message: None,
             });
         };
@@ -543,7 +541,6 @@ impl ConversationServiceV2 {
             }
             return Ok(StopChatPersistResult {
                 persisted: true,
-                conversation_id: Some(conversation_id),
                 assistant_message: Some(persisted_message),
             });
         }
@@ -599,7 +596,6 @@ impl ConversationServiceV2 {
 
         Ok(StopChatPersistResult {
             persisted: true,
-            conversation_id: Some(conversation_id),
             assistant_message: Some(assistant_message),
         })
     }

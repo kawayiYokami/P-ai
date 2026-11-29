@@ -812,7 +812,6 @@ impl DispatchExec {
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .map(ToOwned::to_owned),
-                remote_im_auto_send_source: remote_im_auto_send_source,
                 prompt_mode,
                 agent: current_agent.clone(),
                 agents: snapshot.agents.clone(),

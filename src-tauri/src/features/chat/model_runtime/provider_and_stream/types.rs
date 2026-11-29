@@ -23,5 +23,4 @@ pub struct RuntimeToolAssembly {
     tools: Vec<Box<dyn RuntimeToolDyn>>,
     pub tool_definitions: Vec<ProviderToolDefinition>,
     tool_manifest: Vec<Value>,
-    unavailable_tool_notices: Vec<String>,
 }

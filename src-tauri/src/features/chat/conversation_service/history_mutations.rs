@@ -346,7 +346,6 @@ impl ConversationServiceV2 {
         if runtime_state != MainSessionState::Idle {
             drop(guard);
             return Ok(RewindConversationPreviewResult {
-                conversation_id,
                 can_undo_patch: false,
                 hint: "当前会话正在运行或整理上下文，完成后再撤回。".to_string(),
             });
@@ -374,7 +373,6 @@ impl ConversationServiceV2 {
 
         if existing_backup_count > 0 {
             return Ok(RewindConversationPreviewResult {
-                conversation_id,
                 can_undo_patch: true,
                 hint: String::new(),
             });
@@ -387,7 +385,6 @@ impl ConversationServiceV2 {
             "检测到工具修改记录，但对应备份已不存在，无法撤回文件修改。".to_string()
         };
         Ok(RewindConversationPreviewResult {
-            conversation_id,
             can_undo_patch: false,
             hint: hint.to_string(),
         })

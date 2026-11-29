@@ -202,7 +202,6 @@ where
         suppress_assistant_message: false,
         trusted_input_tokens,
         usage,
-        round_logs_recorded_internally: false,
     })
 }
 

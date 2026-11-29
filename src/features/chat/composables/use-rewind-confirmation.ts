@@ -4,7 +4,6 @@ import { invokeTauri } from "../../../services/tauri-api";
 export type RecallMode = "with_patch" | "message_only" | "cancel";
 
 type RewindConversationPreviewResult = {
-  conversationId: string;
   canUndoPatch: boolean;
   hint: string;
 };

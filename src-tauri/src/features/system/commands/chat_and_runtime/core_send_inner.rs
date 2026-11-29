@@ -3598,7 +3598,6 @@ mod core_send_inner_tests {
             suppress_assistant_message: false,
             trusted_input_tokens: None,
             usage: None,
-            round_logs_recorded_internally: false,
         }
     }
 

@@ -66,6 +66,9 @@ tokio::task_local! {
 }
 
 /// 为一个 dispatch 建立工具执行计数作用域；返回值额外给出本次作用域内执行了几次工具。
+///
+/// 只给测试用：生产侧作用域在 `tool_loop` 里建，这里保留是为了能单独断言计数语义。
+#[cfg(test)]
 async fn scoped_runtime_tool_execution_count<F, T>(future: F) -> (T, usize)
 where
     F: std::future::Future<Output = T>,

@@ -375,7 +375,6 @@ async fn run_tool_execution_round(
             suppress_assistant_message: false,
             trusted_input_tokens,
             usage: latest_usage.clone(),
-            round_logs_recorded_internally: true,
         }));
     }
 
