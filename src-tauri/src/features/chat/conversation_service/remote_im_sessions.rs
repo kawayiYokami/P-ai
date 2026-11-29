@@ -258,9 +258,8 @@ impl ConversationServiceV2 {
                     title: remote_im_contact_conversation_title(&contact),
                     updated_at: meta.updated_at().to_string(),
                     last_message_at: meta
-                        .last_assistant_at()
+                        .last_message_at()
                         .map(ToOwned::to_owned)
-                        .or_else(|| meta.last_user_at().map(ToOwned::to_owned))
                         .or_else(|| Some(meta.updated_at().to_string())),
                     message_count: current_store_status.message_count,
                     channel_id: contact.channel_id.clone(),

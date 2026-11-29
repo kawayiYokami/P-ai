@@ -8946,8 +8946,15 @@
             None,
         );
         conversation.id = "conversation-contact-old".to_string();
+        // 列表时间必须取最新一条消息（这里 user 晚于 assistant），
+        // 不能只取最近一次外发，否则用户刚发来消息、列表仍显示上次回复时间。
+        let earlier = "2020-01-01T00:00:00Z".to_string();
+        conversation
+            .messages
+            .push(test_text_message("assistant", "上次回复", &earlier));
         conversation.messages.push(test_text_message("user", "历史消息", &now));
         conversation.updated_at = now.clone();
+        conversation.last_assistant_at = Some(earlier);
         conversation.last_user_at = Some(now.clone());
         state_schedule_conversation_persist(&state, &conversation)
             .expect("persist conversation");
@@ -8959,7 +8966,8 @@
 
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].conversation_id, "conversation-contact-old");
-        assert_eq!(items[0].message_count, 1);
+        assert_eq!(items[0].message_count, 2);
+        assert_eq!(items[0].last_message_at.as_deref(), Some(now.as_str()));
         let updated_contact = state_service_get_remote_im_contact(&state, "contact-a")
             .expect("read contact")
             .expect("contact exists");
