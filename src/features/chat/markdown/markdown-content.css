@@ -166,8 +166,11 @@
   font-size: var(--app-text-xs-size);
 }
 
-.ecall-markdown-content a,
-.ecall-markdown-content .link-node {
+/* markdown 链接与行内代码里的文件链接是两种东西：
+   前者是正文里的引用，用链接色划线；后者本质是可点的代码，外观归行内代码。
+   混成同一套，密集路径会变成一片花线，正文链接也失去分量。 */
+.ecall-markdown-content a:not(.ecall-md-inline-code-link),
+.ecall-markdown-content .link-node:not(.ecall-md-inline-code-link) {
   color: var(--ecall-md-link-color) !important;
   text-decoration-line: underline !important;
   text-decoration-thickness: 0.08em !important;
@@ -175,8 +178,22 @@
   text-decoration-color: color-mix(in srgb, var(--ecall-md-link-color) 58%, transparent) !important;
 }
 
-.ecall-markdown-content a:hover,
-.ecall-markdown-content .link-node:hover {
+/* 行内代码链接：不划线，hover 才显出可点；颜色跟随行内代码 */
+.ecall-markdown-content a.ecall-md-inline-code-link {
+  color: var(--ecall-md-inline-code-color) !important;
+  text-decoration: none !important;
+}
+
+.ecall-markdown-content a.ecall-md-inline-code-link:hover,
+.ecall-markdown-content a.ecall-md-inline-code-link:focus-visible {
+  text-decoration-line: underline !important;
+  text-decoration-thickness: 0.08em !important;
+  text-underline-offset: 0.18em !important;
+  text-decoration-color: color-mix(in srgb, var(--ecall-md-inline-code-color) 58%, transparent) !important;
+}
+
+.ecall-markdown-content a:not(.ecall-md-inline-code-link):hover,
+.ecall-markdown-content .link-node:not(.ecall-md-inline-code-link):hover {
   color: color-mix(in oklab, var(--ecall-md-link-color) 82%, var(--color-base-content)) !important;
   text-decoration-color: currentColor !important;
 }
