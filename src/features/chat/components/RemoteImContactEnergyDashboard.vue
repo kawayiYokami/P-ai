@@ -14,7 +14,7 @@
       <span v-if="busyPrimaryKind" class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-warning">
         <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
         <span class="whitespace-nowrap">{{ busyPrimaryText }}</span>
-        <span v-if="busyExtraCount > 0" class="text-[10px] font-semibold tabular-nums text-warning/80">+{{ busyExtraCount }}</span>
+        <span v-if="busyExtraCount > 0" class="text-micro font-semibold tabular-nums text-warning/80">+{{ busyExtraCount }}</span>
       </span>
       <span class="h-4 w-px bg-base-300"></span>
       <AppIcon name="battery-charging" class="size-4" :class="energyClass" aria-hidden="true" />
