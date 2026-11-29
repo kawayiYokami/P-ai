@@ -6,15 +6,6 @@ enum OnebotInboundMediaKind {
     File,
 }
 
-impl OnebotInboundMediaKind {
-    fn as_str(&self) -> &'static str {
-        match self {
-            Self::Image => "image",
-            Self::File => "file",
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OnebotMediaSegmentKind {
     Image,
@@ -36,8 +27,6 @@ struct OnebotInboundMediaRef {
     file_id: Option<String>,
     /// 段内文件名，优先级 file_name → name → file（AstrBot 的 Lagrange 分支用这个）。
     file_name: Option<String>,
-    /// NapCat 分支的文件名兜底，优先级 file → file_name（AstrBot 的 NapCat 分支用这个）。
-    napcat_file_name: Option<String>,
     mime_hint: Option<String>,
 }
 
@@ -284,7 +273,6 @@ fn onebot_media_ref_from_segment_data(
                 file_ref,
                 file_id,
                 file_name: onebot_media_first_string(data, &["name"]),
-                napcat_file_name: None,
                 segment: OnebotMediaSegmentKind::Image,
                 mime_hint,
             })
@@ -306,7 +294,6 @@ fn onebot_media_ref_from_segment_data(
                 file_ref: http_url,
                 file_id,
                 file_name: onebot_media_first_string(data, &["file_name", "name", "file"]),
-                napcat_file_name: onebot_media_first_string(data, &["file", "file_name"]),
                 segment: OnebotMediaSegmentKind::File,
                 mime_hint,
             })
@@ -325,7 +312,6 @@ fn onebot_media_ref_from_segment_data(
                 file_ref,
                 file_id,
                 file_name: onebot_media_first_string(data, &["name"]),
-                napcat_file_name: None,
                 segment: match seg_type {
                     "record" => OnebotMediaSegmentKind::Record,
                     _ => OnebotMediaSegmentKind::Video,
@@ -607,7 +593,6 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_ref,
                 file_id,
                 file_name: onebot_cq_param_value(params, "name"),
-                napcat_file_name: None,
                 segment: OnebotMediaSegmentKind::Image,
                 mime_hint: None,
             })
@@ -630,7 +615,6 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_ref: http_url,
                 file_id,
                 file_name: onebot_cq_first_param_value(params, &["file_name", "name", "file"]),
-                napcat_file_name: onebot_cq_first_param_value(params, &["file", "file_name"]),
                 segment: OnebotMediaSegmentKind::File,
                 mime_hint: None,
             })
@@ -651,7 +635,6 @@ fn onebot_media_ref_from_cq(cq_type: &str, params: &str) -> Option<OnebotInbound
                 file_ref,
                 file_id,
                 file_name: onebot_cq_param_value(params, "name"),
-                napcat_file_name: None,
                 segment: match cq_type.trim() {
                     "record" => OnebotMediaSegmentKind::Record,
                     _ => OnebotMediaSegmentKind::Video,
