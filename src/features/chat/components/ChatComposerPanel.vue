@@ -582,7 +582,16 @@
                       <span>{{ t("dialogs.trim.breakdownContextWindow") }}</span>
                       <span class="tabular-nums">{{ formatUsageTokens(usageWindowTokens) }}</span>
                     </div>
-                    <div class="flex justify-end">
+                    <div class="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        class="btn btn-sm btn-ghost btn-square"
+                        :title="t('chat.contextUsagePreviewPrompt')"
+                        :aria-label="t('chat.contextUsagePreviewPrompt')"
+                        @click="close(); openPromptPreview()"
+                      >
+                        <AppIcon name="search" class="h-4 w-4" />
+                      </button>
                       <button
                         type="button"
                         class="btn btn-sm gap-1"
@@ -656,6 +665,18 @@
     </InputPanelDock>
     </template>
     </template>
+    <PromptPreviewDialog
+      :open="promptPreviewOpen"
+      :title="props.personaName"
+      :model="promptPreviewModelLabel"
+      :messages="promptPreviewMessages"
+      :tools="promptPreviewTools"
+      :loading="promptPreviewLoading"
+      :message-tokens="usageBreakdown?.messageTokens"
+      :context-window-tokens="usageWindowTokens"
+      :error-text="promptPreviewError"
+      @close="promptPreviewOpen = false"
+    />
   </div>
 </template>
 
@@ -688,6 +709,10 @@ import {
 } from "../composables/use-kanban-issue-references";
 import type { KanbanIssue } from "../composables/use-kanban-board";
 import { useConversationMaintenanceDialog } from "../composables/use-conversation-maintenance-dialog";
+import { formatApiConfigOptionLabel } from "../../config/utils/api-config-display";
+import PromptPreviewDialog from "./prompt-preview/PromptPreviewDialog.vue";
+import { parseJsonLoosely, parseRequestPreview, type PreviewMessage, type PreviewTool } from "./prompt-preview/prompt-preview";
+import { invokeTauri } from "../../../services/tauri-api";
 
 type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string };
 type QueuedAttachmentNotice = { id: string; fileName: string; path: string; mime: string; pending?: boolean };
@@ -1084,6 +1109,64 @@ function usagePercentOf(value: number | undefined): number {
 watch(usagePanelOpen, async (open) => {
   if (open) await usageMaintenance.openTrimActionDialog();
 });
+
+/**
+ * 提示词预览：直接读这一轮真正会发出去的请求体，不在前端另拼一套。
+ * 装配失败只把错误写在弹窗里，不影响压缩面板本体。
+ */
+const promptPreviewOpen = ref(false);
+const promptPreviewLoading = ref(false);
+const promptPreviewError = ref("");
+const promptPreviewMessages = ref<PreviewMessage[]>([]);
+const promptPreviewTools = ref<PreviewTool[]>([]);
+const promptPreviewModelLabel = computed(() => {
+  const optionId = String(activeModelDisplayId.value || "").trim();
+  const matched = (props.chatModelOptions || []).find((item) => String(item.id || "").trim() === optionId);
+  if (!matched) return optionId;
+  return formatApiConfigOptionLabel(matched, t, { providerMaxCharacters: 2 });
+});
+/** 会话绑定的人格：优先取概览项上的 agentId，草稿态退回默认人格。 */
+const activeConversationAgentId = computed(() => {
+  const conversationId = String(props.activeConversationId || "").trim();
+  const matched = (props.unarchivedConversationItems || []).find((item) => item.conversationId === conversationId);
+  return String(matched?.agentId || props.defaultCreateConversationAgentId || "").trim();
+});
+
+async function openPromptPreview() {
+  const conversationId = String(props.activeConversationId || "").trim();
+  promptPreviewOpen.value = true;
+  promptPreviewError.value = "";
+  if (!conversationId) {
+    promptPreviewMessages.value = [];
+    promptPreviewTools.value = [];
+    promptPreviewError.value = "这条会话还没有可预览的内容。";
+    return;
+  }
+  promptPreviewLoading.value = true;
+  try {
+    const preview = await invokeTauri<{ requestBodyJson?: string; toolsJson?: string }>("prompt.preview", {
+      input: {
+        apiConfigId: String(props.conversationCallPrimaryApiConfigId || "").trim() || undefined,
+        agentId: activeConversationAgentId.value || undefined,
+        conversationId,
+      },
+      previewMode: "chat",
+    });
+    const parsed = parseRequestPreview({
+      messages: parseJsonLoosely(preview?.requestBodyJson),
+      tools: parseJsonLoosely(preview?.toolsJson),
+    });
+    promptPreviewMessages.value = parsed.messages;
+    promptPreviewTools.value = parsed.tools;
+  } catch (error) {
+    promptPreviewMessages.value = [];
+    promptPreviewTools.value = [];
+    promptPreviewError.value = String(error);
+  } finally {
+    promptPreviewLoading.value = false;
+  }
+}
+
 /** 旧的 deck-top 操作行：默认隐藏，保留实现以便随时切回 */
 const showLegacyActionRow = ref(false);
 const goalSectionOpen = ref(false);

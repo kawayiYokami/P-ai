@@ -139,6 +139,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("composer", "ChatComposer", "输入面板", "chat/components/ChatComposerStructureDemo.vue", () =>
         import("../chat/components/ChatComposerStructureDemo.vue"),
       ),
+      entry("prompt-preview", "PromptPreviewDialog", "提示词预览", "chat/components/prompt-preview/PromptPreviewDemo.vue", () =>
+        import("../chat/components/prompt-preview/PromptPreviewDemo.vue"),
+      ),
       entry("cron-picker", "CronPicker", "定时表达式", "shared/components/CronPickerDemo.vue", () =>
         import("../shared/components/CronPickerDemo.vue"),
       ),

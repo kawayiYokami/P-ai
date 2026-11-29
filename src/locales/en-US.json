@@ -1815,6 +1815,7 @@
     "attach": "Attach",
     "moreActions": "More",
     "contextUsageCompact": "Compact conversation",
+    "contextUsagePreviewPrompt": "Preview prompt",
     "openImage": "Add image",
     "openFile": "Add file",
     "referenceIssue": "Add issue",

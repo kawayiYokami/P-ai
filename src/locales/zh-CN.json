@@ -1954,6 +1954,7 @@
     "attach": "添加附件",
     "moreActions": "更多",
     "contextUsageCompact": "整理会话",
+    "contextUsagePreviewPrompt": "预览提示词",
     "openImage": "添加图片",
     "openFile": "添加文件",
     "referenceIssue": "添加议题",
