@@ -5,6 +5,7 @@ import {
   getTransportCapabilities,
   openTransportExternalUrl,
   openTransportFileInVscode,
+  openTransportFileReaderWindow,
   revealTransportLocalFile,
   saveTransportLocalFileAs,
   writeTransportClipboardText,
@@ -88,6 +89,13 @@ function openInSidebar() {
   close();
 }
 
+/** 在独立的 PAI 文件浏览器窗口打开：同一份阅读器，只是换个宿主窗口。 */
+function openInFileReaderWindow() {
+  const state = fileState();
+  if (!state) return;
+  void run(() => openTransportFileReaderWindow(state.path));
+}
+
 function revealInFolder() {
   const state = fileState();
   if (!state) return;
@@ -160,6 +168,14 @@ onBeforeUnmount(() => {
           @click.stop="openInSidebar"
         >
           {{ t("chat.fileLinkMenu.openInSidebar") }}
+        </button>
+        <button
+          v-if="canUseLocalFileActions && localFileSystem"
+          type="button"
+          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          @click.stop="openInFileReaderWindow"
+        >
+          {{ t("chat.fileLinkMenu.openInFileReaderWindow") }}
         </button>
         <button
           v-if="canUseLocalFileActions && localFileSystem"
