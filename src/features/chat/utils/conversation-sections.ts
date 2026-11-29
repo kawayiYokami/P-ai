@@ -380,6 +380,66 @@ function conversationRecencyMs(item: ChatConversationOverviewItem): number {
  * 统计最近 activeHours 小时内活跃过的会话数，用于决定「最近」大区的初始展示量。
  * items 需按最近活跃降序；计数从头部开始，遇到早于窗口的条目即停止。
  */
+/**
+ * 「最近」超级区块的候选 kind 白名单：**按 tab 各交自己的**，白名单之外一条都不进。
+ * 本地 tab 排除远程会话是业务必然（远程会话有自己的 tab），不代表远程没有「最近」。
+ */
+export const RECENT_CANDIDATE_KINDS = {
+  local: ["local_unarchived"],
+  contact: ["remote_im_contact", "acp_session"],
+} as const satisfies Record<"local" | "contact", readonly NonNullable<ChatConversationOverviewItem["kind"]>[]>;
+
+/**
+ * 「最近」候选集合：按 tab 的白名单过滤、按最近活跃倒序、按会话 id 去重。
+ * 排序/去重口径与分组构建同为 `lastMessageAt` 优先，不另设一套。
+ */
+export function recentCandidateItemsForTab(
+  items: ChatConversationOverviewItem[],
+  tab: "local" | "contact",
+  activeConversationId?: string,
+): ChatConversationOverviewItem[] {
+  const includeKinds = new Set<string>(RECENT_CANDIDATE_KINDS[tab]);
+  const normalizedActiveId = String(activeConversationId || "").trim();
+  const seenIds = new Set<string>();
+  return items
+    .filter((item) => {
+      const itemKind = String(item.kind || "local_unarchived").trim();
+      if (!includeKinds.has(itemKind)) return false;
+      if (item.isSystemNotificationConversation) return false;
+      if (item.isDraft && String(item.conversationId || "").trim() !== normalizedActiveId) return false;
+      return true;
+    })
+    .sort((left, right) => conversationRecencyMs(right) - conversationRecencyMs(left))
+    .filter((item) => {
+      const id = String(item.conversationId || "").trim();
+      if (!id || seenIds.has(id)) return false;
+      seenIds.add(id);
+      return true;
+    });
+}
+
+/** 「最近」超级区块的分页/折叠记账键：每个 tab 各记各的，互不串账 */
+export function recentLoadMoreSectionKey(tab: string): string {
+  return `${String(tab || "").trim()}:recent`;
+}
+
+/** 读某个 tab 的「加载更多」计数；别的 tab 的计数不影响它 */
+export function recentLoadMoreCount(counts: Record<string, number>, tab: string): number {
+  return Math.max(0, Number(counts[recentLoadMoreSectionKey(tab)] || 0));
+}
+
+/** 只改某个 tab 的「加载更多」计数，返回新的计数表（不改入参） */
+export function setRecentLoadMoreCount(
+  counts: Record<string, number>,
+  tab: string,
+  value: number,
+): Record<string, number> {
+  return {
+    ...counts,
+    [recentLoadMoreSectionKey(tab)]: Math.max(0, Number(value) || 0),
+  };
+}
+
 export function conversationCountWithinHours(
   items: ChatConversationOverviewItem[],
   activeHours: number,

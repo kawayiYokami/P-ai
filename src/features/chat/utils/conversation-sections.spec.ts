@@ -5,6 +5,9 @@ import {
   buildConversationSections,
   buildRecentConversationSections,
   canonicalWorkspaceRootForComparison,
+  recentCandidateItemsForTab,
+  recentLoadMoreCount,
+  setRecentLoadMoreCount,
   conversationCountWithinHours,
   type ConversationSection,
   type ConversationSectionTitles,
@@ -566,6 +569,42 @@ describe("buildCategoryConversationSections", () => {
   });
 });
 
+
+describe("「最近」超级区块按 tab 取候选与记账", () => {
+  it("contact tab 的候选只含 remote_im_contact / acp_session，本地会话一条都不进", () => {
+    const items = [
+      item({ conversationId: "local-1", kind: "local_unarchived", lastMessageAt: "2026-08-09T00:00:00Z" }),
+      item({ conversationId: "im-1", kind: "remote_im_contact", lastMessageAt: "2026-08-05T00:00:00Z" }),
+      item({ conversationId: "acp-1", kind: "acp_session", lastMessageAt: "2026-08-07T00:00:00Z" }),
+      item({ conversationId: "im-sys", kind: "remote_im_contact", isSystemNotificationConversation: true }),
+      item({ conversationId: "im-draft", kind: "remote_im_contact", isDraft: true }),
+    ];
+    expect(recentCandidateItemsForTab(items, "contact", "im-1").map((entry) => entry.conversationId))
+      .toEqual(["acp-1", "im-1"]);
+    // 同一批数据喂给本地 tab：只剩本地会话
+    expect(recentCandidateItemsForTab(items, "local", "im-1").map((entry) => entry.conversationId))
+      .toEqual(["local-1"]);
+  });
+
+  it("「加载更多」计数按 tab 分开记账，改一个不影响另一个", () => {
+    const start = { "local:recent": 6, "contact:recent": 3 };
+    expect(recentLoadMoreCount(start, "local")).toBe(6);
+    expect(recentLoadMoreCount(start, "contact")).toBe(3);
+
+    // 远程 tab 加载更多 / 收起，都只动 contact 的键
+    const bumped = setRecentLoadMoreCount(start, "contact", recentLoadMoreCount(start, "contact") + 3);
+    expect(recentLoadMoreCount(bumped, "contact")).toBe(6);
+    expect(recentLoadMoreCount(bumped, "local")).toBe(6);
+
+    const collapsed = setRecentLoadMoreCount(bumped, "contact", 0);
+    expect(recentLoadMoreCount(collapsed, "contact")).toBe(0);
+    expect(recentLoadMoreCount(collapsed, "local")).toBe(6);
+
+    // 入参不被就地改写；空表读出来是 0
+    expect(start).toEqual({ "local:recent": 6, "contact:recent": 3 });
+    expect(recentLoadMoreCount({}, "contact")).toBe(0);
+  });
+});
 
 describe("buildRecentConversationSections 的 kind 白名单", () => {
   it("远程 tab 的白名单下只产出远程联系人 / ACP 项，本地项一条都不进", () => {

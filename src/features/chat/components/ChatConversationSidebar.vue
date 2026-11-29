@@ -23,87 +23,9 @@
             @edit-timer="requestTimerEdit"
             @layout-change="scheduleConversationListScrollbarUpdate"
           />
-          <template v-else-if="activeConversationTab === 'contact'">
-            <template v-for="(section, sectionIndex) in displayedContactSections" :key="section.key">
-              <div
-                v-if="contactSectionGroupLabel(section, sectionIndex)"
-                class="px-3 pt-3 pb-1 text-xs font-medium opacity-60"
-              >
-                {{ contactSectionGroupLabel(section, sectionIndex) }}
-              </div>
-              <CollapsibleGroup
-                head-opaque
-                :ref="(el) => setConversationSectionElement(section.key, el)"
-                :title="section.title"
-                :model-value="isConversationSectionCollapsed(section.key)"
-                :icon="conversationSectionIcon(section)"
-                :avatar-url="conversationSectionAvatarUrl(section)"
-                :draggable="isConversationSectionDraggable(section)"
-                :drop-indicator="conversationSectionDragIndicator(section)"
-                @update:model-value="toggleConversationSection(section.key)"
-                @collapse-all="collapseAllConversationSections"
-                @after-enter="scheduleConversationListScrollbarUpdate"
-                @after-leave="scheduleConversationListScrollbarUpdate"
-                @dragstart="handleConversationSectionDragStart(section, $event)"
-                @dragover="handleConversationSectionDragOver(section, $event)"
-                @drop="handleConversationSectionDrop(section, $event)"
-                @dragend="handleConversationSectionDragEnd"
-              >
-                <template v-for="item in section.visibleItems" :key="item.conversationId">
-                  <ChatConversationItem
-                    :item="item"
-                    level="remote"
-                    :active-conversation-id="props.activeConversationId"
-                    :user-alias="props.userAlias"
-                    :user-avatar-url="props.userAvatarUrl"
-                    :persona-name-map="props.personaNameMap"
-                    :persona-avatar-url-map="props.personaAvatarUrlMap"
-                    :pipeline-status-by-id="conversationStatusById"
-                    :show-source-badge="false"
-                    :compact-indicator="isSimpleConversationRows"
-                    @select="(payload) => emit('select', payload)"
-                    @rename="(payload) => emit('rename', payload)"
-                    @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
-                    @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
-                    @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
-                    @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
-                  />
-                </template>
-                <div
-                  v-if="section.hiddenItemCount > 0 || conversationSectionHasExtraItems(section.key)"
-                  class="mx-1 flex min-w-0 items-center gap-2 pb-1.5 pt-0.5"
-                >
-                  <button
-                    v-if="section.hiddenItemCount > 0"
-                    type="button"
-                    class="group flex h-7.5 items-center gap-2 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
-                    :title="t('chat.loadMore')"
-                    @click.stop="loadMoreConversationsInSection(section.key)"
-                  >
-                    <span class="shrink-0" :style="conversationSectionLeadStyle"></span>
-                    <span>{{ t("chat.loadMore") }}（{{ section.hiddenItemCount }}）</span>
-                  </button>
-                  <button
-                    v-if="conversationSectionHasExtraItems(section.key)"
-                    type="button"
-                    class="flex flex-1 h-7.5 items-center rounded-lg px-2 text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
-                    :title="t('chat.collapseSection')"
-                    @click.stop="collapseConversationSection(section.key)"
-                  >
-                    {{ t("chat.collapseSection") }}
-                  </button>
-                </div>
-              </CollapsibleGroup>
-            </template>
-            <div
-              v-if="displayedContactSections.length === 0"
-              class="px-3 py-4 text-center text-sm text-base-content/60"
-            >
-              {{ t("chat.conversationSearchEmpty") }}
-            </div>
-          </template>
           <template v-else>
             <button
+              v-if="activeConversationTab === 'local'"
               type="button"
               class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] items-center gap-2 rounded-lg bg-base-100 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
               :title="t('chat.newConversation')"
@@ -195,7 +117,7 @@
                       <template v-for="item in section.visibleItems" :key="item.conversationId">
                         <ChatConversationItem
                           :item="item"
-                          :level="isSimpleConversationRows ? simpleConversationItemLevel(item) : 'full'"
+                          :level="recentItemLevel(item)"
                           :active-conversation-id="props.activeConversationId"
                           :user-alias="props.userAlias"
                           :user-avatar-url="props.userAvatarUrl"
@@ -266,7 +188,88 @@
               </div>
             </div>
 
-            <!-- 2. 分类名大区 -->
+            <!-- 2. 远程 tab：IM 渠道 / ACP 工作目录 -->
+            <template v-if="activeConversationTab === 'contact'">
+              <template v-for="(section, sectionIndex) in displayedContactSections" :key="section.key">
+                <div
+                  v-if="contactSectionGroupLabel(section, sectionIndex)"
+                  class="px-3 pt-3 pb-1 text-xs font-medium opacity-60"
+                >
+                  {{ contactSectionGroupLabel(section, sectionIndex) }}
+                </div>
+                <CollapsibleGroup
+                  head-opaque
+                  :ref="(el) => setConversationSectionElement(section.key, el)"
+                  :title="section.title"
+                  :model-value="isConversationSectionCollapsed(section.key)"
+                  :icon="conversationSectionIcon(section)"
+                  :avatar-url="conversationSectionAvatarUrl(section)"
+                  :draggable="isConversationSectionDraggable(section)"
+                  :drop-indicator="conversationSectionDragIndicator(section)"
+                  @update:model-value="toggleConversationSection(section.key)"
+                  @collapse-all="collapseAllConversationSections"
+                  @after-enter="scheduleConversationListScrollbarUpdate"
+                  @after-leave="scheduleConversationListScrollbarUpdate"
+                  @dragstart="handleConversationSectionDragStart(section, $event)"
+                  @dragover="handleConversationSectionDragOver(section, $event)"
+                  @drop="handleConversationSectionDrop(section, $event)"
+                  @dragend="handleConversationSectionDragEnd"
+                >
+                  <template v-for="item in section.visibleItems" :key="item.conversationId">
+                    <ChatConversationItem
+                      :item="item"
+                      level="remote"
+                      :active-conversation-id="props.activeConversationId"
+                      :user-alias="props.userAlias"
+                      :user-avatar-url="props.userAvatarUrl"
+                      :persona-name-map="props.personaNameMap"
+                      :persona-avatar-url-map="props.personaAvatarUrlMap"
+                      :pipeline-status-by-id="conversationStatusById"
+                      :show-source-badge="false"
+                      :compact-indicator="isSimpleConversationRows"
+                      @select="(payload) => emit('select', payload)"
+                      @rename="(payload) => emit('rename', payload)"
+                      @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
+                      @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
+                      @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
+                      @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
+                    />
+                  </template>
+                  <div
+                    v-if="section.hiddenItemCount > 0 || conversationSectionHasExtraItems(section.key)"
+                    class="mx-1 flex min-w-0 items-center gap-2 pb-1.5 pt-0.5"
+                  >
+                    <button
+                      v-if="section.hiddenItemCount > 0"
+                      type="button"
+                      class="group flex h-7.5 items-center gap-2 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
+                      :title="t('chat.loadMore')"
+                      @click.stop="loadMoreConversationsInSection(section.key)"
+                    >
+                      <span class="shrink-0" :style="conversationSectionLeadStyle"></span>
+                      <span>{{ t("chat.loadMore") }}（{{ section.hiddenItemCount }}）</span>
+                    </button>
+                    <button
+                      v-if="conversationSectionHasExtraItems(section.key)"
+                      type="button"
+                      class="flex flex-1 h-7.5 items-center rounded-lg px-2 text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
+                      :title="t('chat.collapseSection')"
+                      @click.stop="collapseConversationSection(section.key)"
+                    >
+                      {{ t("chat.collapseSection") }}
+                    </button>
+                  </div>
+                </CollapsibleGroup>
+              </template>
+              <div
+                v-if="displayedContactSections.length === 0 && displayedRecentSections.length === 0"
+                class="px-3 py-4 text-center text-sm text-base-content/60"
+              >
+                {{ t("chat.conversationSearchEmpty") }}
+              </div>
+            </template>
+
+            <!-- 3. 本地 tab：分类名大区 -->
             <div v-if="displayedCategorySections.length > 0" class="super-section">
               <div class="mx-1 mt-2 mb-0.5 flex select-none items-center justify-between rounded px-1.5 py-0.5 text-sm text-base-content/60">
                 <!-- 左边：折叠/展开按钮（只控制内容区开合） -->
@@ -421,9 +424,9 @@
               </div>
             </div>
 
-            <!-- 空状态 -->
+            <!-- 空状态（本地 tab；远程 tab 的空状态在上面的渠道/ACP 区） -->
             <div
-              v-if="displayedRecentSections.length === 0 && displayedCategorySections.length === 0"
+              v-if="activeConversationTab === 'local' && displayedRecentSections.length === 0 && displayedCategorySections.length === 0"
               class="px-3 py-4 text-center text-sm text-base-content/60"
             >
               {{ t("chat.conversationSearchEmpty") }}
@@ -674,6 +677,11 @@ import {
   canonicalWorkspaceRootForComparison,
   conversationCountWithinHours,
   CURRENT_PROJECT_SECTION_KEY,
+  RECENT_CANDIDATE_KINDS,
+  recentCandidateItemsForTab,
+  recentLoadMoreCount,
+  recentLoadMoreSectionKey,
+  setRecentLoadMoreCount,
   RECENT_CONVERSATION_SECTION_KEY,
   workspaceNameFromPath,
   type ConversationSection,
@@ -682,7 +690,7 @@ import {
   type ConversationSidebarTab,
 } from "../utils/conversation-sections";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
-import { simpleConversationItemLevel } from "../utils/conversation-item-display";
+import { simpleConversationItemLevel, type ConversationItemLevel } from "../utils/conversation-item-display";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
 import ChatTimerSidebarPanel from "./ChatTimerSidebarPanel.vue";
 import SegmentedControl, { type SegmentedControlOption } from "../../config/components/SegmentedControl.vue";
@@ -842,11 +850,11 @@ function selectRecentTimeFilter(hours: number, close?: () => void) {
   try {
     window.localStorage.setItem(RECENT_TIME_FILTER_KEY, String(hours));
   } catch {}
-  // 切换时间窗口时重置“加载更多”，避免旧计数与新过滤结果不匹配
-  conversationSectionLoadMoreCounts.value = {
-    ...conversationSectionLoadMoreCounts.value,
-    "local:recent": 0,
-  };
+  // 切换时间窗口时重置“加载更多”，避免旧计数与新过滤结果不匹配。
+  // 两个 tab 的记账各归各的键，窗口变了就一起清零，免得切回来还是旧数。
+  let resetCounts = setRecentLoadMoreCount(conversationSectionLoadMoreCounts.value, "local", 0);
+  resetCounts = setRecentLoadMoreCount(resetCounts, "contact", 0);
+  conversationSectionLoadMoreCounts.value = resetCounts;
   scheduleConversationListScrollbarUpdate();
   close?.();
 }
@@ -945,33 +953,10 @@ const conversationPreviewCache = computed(() => new Map(
   props.items.map((item) => [String(item.conversationId || "").trim(), Array.isArray(item.previewMessages) ? item.previewMessages : []]),
 ));
 
-/** 与分组构建同一口径：优先 lastMessageAt，缺省才用 updatedAt */
-function recentCandidateRecencyMs(item: ChatConversationOverviewItem): number {
-  const raw = String(item.lastMessageAt || item.updatedAt || "").trim();
-  if (!raw) return 0;
-  const time = Date.parse(raw);
-  return Number.isFinite(time) ? time : 0;
-}
-
 const allRecentCandidateItems = computed<ChatConversationOverviewItem[]>(() => {
-  if (activeConversationTab.value !== "local") return [];
-  const normalizedActiveId = String(props.activeConversationId || "").trim();
-  const seenIds = new Set<string>();
-  return props.items
-    .filter((item) => {
-      const itemKind = String(item.kind || "local_unarchived").trim();
-      if (itemKind === "remote_im_contact" || itemKind === "acp_session") return false;
-      if (item.isSystemNotificationConversation) return false;
-      if (item.isDraft && String(item.conversationId || "").trim() !== normalizedActiveId) return false;
-      return true;
-    })
-    .sort((left, right) => recentCandidateRecencyMs(right) - recentCandidateRecencyMs(left))
-    .filter((item) => {
-      const id = String(item.conversationId || "").trim();
-      if (!id || seenIds.has(id)) return false;
-      seenIds.add(id);
-      return true;
-    });
+  const tab = activeConversationTab.value;
+  if (tab !== "local" && tab !== "contact") return [];
+  return recentCandidateItemsForTab(props.items, tab, props.activeConversationId);
 });
 
 // 初始展示量 = 时间窗口内活跃的会话，至少 CONVERSATION_SECTION_MIN_VISIBLE 条；
@@ -983,7 +968,7 @@ const recentBaseCount = computed(() =>
   ),
 );
 const recentExtraCount = computed(() =>
-  Math.max(0, Number(conversationSectionLoadMoreCounts.value["local:recent"] || 0)),
+  recentLoadMoreCount(conversationSectionLoadMoreCounts.value, activeConversationTab.value),
 );
 const recentVisibleLimit = computed(() =>
   normalizedConversationSearchQuery.value
@@ -995,36 +980,44 @@ const recentHiddenCount = computed(() =>
 );
 
 function loadMoreRecentConversations() {
-  const current = Number(conversationSectionLoadMoreCounts.value["local:recent"] || 0);
-  conversationSectionLoadMoreCounts.value = {
-    ...conversationSectionLoadMoreCounts.value,
-    "local:recent": current + CONVERSATION_SECTION_LOAD_MORE_STEP,
-  };
+  const tab = activeConversationTab.value;
+  const current = recentLoadMoreCount(conversationSectionLoadMoreCounts.value, tab);
+  conversationSectionLoadMoreCounts.value = setRecentLoadMoreCount(
+    conversationSectionLoadMoreCounts.value,
+    tab,
+    current + CONVERSATION_SECTION_LOAD_MORE_STEP,
+  );
   scheduleConversationListScrollbarUpdate();
 }
 
 function collapseRecentConversations() {
-  conversationSectionLoadMoreCounts.value = {
-    ...conversationSectionLoadMoreCounts.value,
-    "local:recent": 0,
-  };
+  conversationSectionLoadMoreCounts.value = setRecentLoadMoreCount(
+    conversationSectionLoadMoreCounts.value,
+    activeConversationTab.value,
+    0,
+  );
   scheduleConversationListScrollbarUpdate();
 }
 
 const rawRecentSections = computed<ConversationSection[]>(() => {
-  if (activeConversationTab.value !== "local") return [];
+  const tab = activeConversationTab.value;
+  // 「最近」超级区块两个 tab 共用：只有候选 kind 与桶标题按 tab 走
+  if (tab !== "local" && tab !== "contact") return [];
+  const isContact = tab === "contact";
   return buildRecentConversationSections(props.items, {
-    includeKinds: ["local_unarchived"],
+    includeKinds: RECENT_CANDIDATE_KINDS[tab],
     titles: {
       recent: t("chat.recentConversations"),
       pinned: t("chat.systemNotifications"),
       other: t("chat.otherConversations"),
-      defaultWorkspace: t("chat.defaultWorkspace"),
+      // 远程会话没有工作区路径，全部落进同一个桶；那唯一的桶标题就是「最近会话」，
+      // 不能沿用本地的「默认工作区」文案。
+      defaultWorkspace: isContact ? t("chat.recentConversations") : t("chat.defaultWorkspace"),
       currentProject: t("chat.currentProject"),
       unknownPersona: t("chat.unknownPersona"),
     },
     locale: locale.value,
-    currentWorkspaceRootPath: props.currentWorkspaceRootPath,
+    currentWorkspaceRootPath: isContact ? undefined : props.currentWorkspaceRootPath,
     activeConversationId: props.activeConversationId,
     grouping: conversationGrouping.value,
     personaNameMap: props.personaNameMap,
@@ -1053,25 +1046,6 @@ const rawCategorySections = computed<ConversationSection[]>(() => {
 const rawContactSections = computed<ConversationSection[]>(() => {
   if (activeConversationTab.value !== "contact") return [];
   const savedOrder = conversationSectionOrders.value.contact;
-  // 「最近」与会话列表其它分组并列在最上方，复用本地同一套最近会话实现，
-  // 只是 kind 白名单换成远程联系人 + ACP；后续分组（IM 渠道 / ACP 工作目录）不变。
-  const recentSections = buildRecentConversationSections(props.items, {
-    includeKinds: ["remote_im_contact", "acp_session"],
-    titles: {
-      recent: t("chat.recentConversations"),
-      pinned: t("chat.systemNotifications"),
-      other: t("chat.otherConversations"),
-      // 远程会话没有工作区路径，全部落进同一个桶；这唯一的桶标题就是「最近会话」，
-      // 不能沿用本地的「默认工作区」文案。
-      defaultWorkspace: t("chat.recentConversations"),
-      currentProject: t("chat.currentProject"),
-      unknownPersona: t("chat.unknownPersona"),
-    },
-    locale: locale.value,
-    activeConversationId: props.activeConversationId,
-    grouping: conversationGrouping.value,
-    personaNameMap: props.personaNameMap,
-  });
   const imItems = props.items.filter((item) => String(item.kind || "").trim() === "remote_im_contact");
   const acpItems = props.items.filter((item) => String(item.kind || "").trim() === "acp_session");
   const imSections = applyConversationSectionOrder(
@@ -1091,7 +1065,8 @@ const rawContactSections = computed<ConversationSection[]>(() => {
     savedOrder,
   ).sections;
   // 顶层固定两段：IM 渠道在前、ACP 工作目录在后；段内顺序各自沿用用户拖动结果。
-  return [...recentSections, ...imSections, ...acpSections];
+  // 「最近」不在这里拼——它是超级区块，由 rawRecentSections 供两个 tab 共用。
+  return [...imSections, ...acpSections];
 });
 
 const normalizedConversationSearchQuery = computed(() =>
@@ -1711,6 +1686,15 @@ function isRecentConversationSection(sectionKey: string): boolean {
 /** 简单项等级：未读或 7 天内有更新 → sim（摘要常显）；否则 → mini（摘要折叠、hover 展开） */
 function simpleItemLevel(item: ChatConversationOverviewItem): "sim" | "mini" {
   return simpleConversationItemLevel(item);
+}
+
+/**
+ * 「最近」超级区块的行样式随 tab 走：远程 tab 用 remote 行（负责人头像、无摘要行），
+ * 与下方渠道分组保持一致；本地 tab 仍是原来的 full / 简单项。
+ */
+function recentItemLevel(item: ChatConversationOverviewItem): ConversationItemLevel {
+  if (isSimpleConversationRows.value) return simpleConversationItemLevel(item);
+  return activeConversationTab.value === "contact" ? "remote" : "full";
 }
 
 function openBatchArchiveCard() {
