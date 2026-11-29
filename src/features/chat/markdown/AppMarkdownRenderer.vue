@@ -78,7 +78,7 @@ import { Teleport, computed, defineComponent, h, nextTick, onBeforeUnmount, onMo
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
-import { normalizeLocalLinkHref, parseLocalFileReference } from "../utils/local-link";
+import { looksLikeInlineCodeFileHref, normalizeLocalLinkHref, parseLocalFileReference } from "../utils/local-link";
 import { parseInlineSegments, normalizedTableRow, type MarkdownBlock, type InlineSegment } from "./parse-markdown";
 import { IncrementalMarkdownBlockParser, UNSTABLE_TAIL_BLOCKS } from "./incremental-markdown";
 import {
@@ -1096,6 +1096,18 @@ function renderSegments(
   for (let index = 0; index < segments.length; index += 1) {
     const segment = segments[index];
     if (segment.type === "code") {
+      // 行内代码里的路径按文件链接渲染，点击走与 markdown 链接同一条链路
+      if (looksLikeInlineCodeFileHref(segment.text)) {
+        nodes.push(h("a", {
+          key: `${keyPrefix}-c-${index}`,
+          href: "#",
+          "data-href": segment.text.trim(),
+          "data-inline-code-link": "true",
+          class: "ecall-md-inline-code-link",
+          title: segment.text.trim(),
+        }, [h("code", { class: "ecall-md-inline-code" }, segment.text)]));
+        continue;
+      }
       nodes.push(h("code", { key: `${keyPrefix}-c-${index}`, class: "ecall-md-inline-code" }, segment.text));
       continue;
     }
@@ -1724,6 +1736,22 @@ ul.ecall-md-list {
   font-variation-settings: "wght" var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
   font-size: inherit;
   line-height: inherit;
+}
+
+/*
+ * 行内代码里的文件链接：外观仍是行内代码，只补可点的手感。
+ * 不加下划线，避免密集路径变得花。
+ */
+.ecall-md-inline-code-link {
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.ecall-md-inline-code-link:hover .ecall-md-inline-code,
+.ecall-md-inline-code-link:focus-visible .ecall-md-inline-code {
+  text-decoration: underline;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.18em;
 }
 
 /* ==================== Links ==================== */

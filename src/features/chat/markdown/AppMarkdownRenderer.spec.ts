@@ -180,4 +180,13 @@ describe("交互组件卡片「在右栏打开」入口", () => {
       expect(String(chat.interactiveHtmlTitle ?? "").trim()).not.toBe("");
     }
   });
+
+  it("行内代码里的文件路径渲染成可点链接，命令行不算", async () => {
+    const html = await renderMarkdown("看 `src/features/chat/utils/local-link.ts:12` 与 `pnpm tauri dev`");
+    expect(html).toContain('data-inline-code-link="true"');
+    expect(html).toContain('data-href="src/features/chat/utils/local-link.ts:12"');
+    // 只有那一处是路径；命令仍按普通行内代码渲染
+    expect((html.match(/data-inline-code-link/g) || []).length).toBe(1);
+    expect(html).toContain("pnpm tauri dev");
+  });
 });

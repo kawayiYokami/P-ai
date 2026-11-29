@@ -53,6 +53,43 @@ export function normalizeAssistantSpacePath(value: string): string {
   return suffix ? `${ASSISTANT_SPACE_PATH_PREFIX}/${suffix}` : ASSISTANT_SPACE_PATH_PREFIX;
 }
 
+/**
+ * 行内代码里可以当文件链接打开的内容判定，口径照 Codex 的 File References 规则
+ * （见 `.pai/reference-projects/openai-codex/codex-rs/models-manager/prompt.md`）：
+ * 接受绝对路径、工作区相对路径、`a/` `b/` diff 前缀、裸文件名或后缀；
+ * 行号列号支持 `:line[:column]` 与 `#Lline[Ccolumn]`；
+ * 不接受 `file://` / `vscode://` 这类 URI，也不接受行区间。
+ *
+ * 模型按这套口径写，所以判定也照这套走，不额外收紧或放宽。
+ */
+export function looksLikeInlineCodeFileHref(raw: string): boolean {
+  const text = String(raw || "").trim();
+  if (!text || text.length > 400) return false;
+  // 助手空间前缀本身带空格（`{Assistant Space}/...`），先放它过去
+  if (isAssistantSpacePath(text)) return true;
+  // 带空白的是命令行或整句话，不是单个路径引用
+  if (/\s/.test(text)) return false;
+  if (/^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(text) || /^file:/i.test(text)) return false;
+  // 行区间不认（Codex 规则明确不提供范围）
+  if (/:\d+-\d+$/.test(text) || /#L\d+(?:-L?\d+)$/.test(text)) return false;
+  // 去掉行号后缀再判断，`a.ts:12`、`a.ts#L12C3` 与 `a.ts` 同等对待
+  const reference = parseLocalFileReference(text);
+  const path = String(reference?.path || text).trim();
+  if (!path) return false;
+  if (isAssistantSpacePath(path)) return true;
+  if (isAbsoluteLocalPath(path)) return true;
+  if (/^\.{1,2}\//.test(path)) return true;
+  // 含分隔符的相对路径，`a/` `b/` diff 前缀也落在这里：
+  // 末段必须带扩展名，否则 `base-100/50` 这种色值 token 也会被当成路径
+  if (/[/\\]/.test(path)) {
+    if (/[=<>"'`|?{}]/.test(path)) return false;
+    const lastSegment = path.split(/[/\\]/).filter(Boolean).pop() || "";
+    return lastSegment.includes(".");
+  }
+  // 裸文件名 / 后缀：`main.rs`、`app.ts`
+  return /^[^/\\.]+\.[A-Za-z0-9]{1,10}$/.test(path);
+}
+
 export type LocalFileReference = {
   path: string;
   line?: number;
@@ -62,12 +99,17 @@ export type LocalFileReference = {
 export function parseLocalFileReference(href: string): LocalFileReference | null {
   const normalized = normalizeLocalLinkHref(href);
   if (!normalized) return null;
-  const match = normalized.match(/^(.*?)(?::(\d+))(?::(\d+))?$/);
+  // 两种行号写法：`a.ts:12:5` 与 `a.ts#L12C5`
+  const hashMatch = normalized.match(/^(.*?)#L(\d+)(?:C(\d+))?$/);
+  const colonMatch = hashMatch ? null : normalized.match(/^(.*?):(\d+)(?::(\d+))?$/);
+  const match = hashMatch || colonMatch;
   const path = String(match ? match[1] : normalized).trim();
   if (!path) return null;
+  const lineRaw = hashMatch ? hashMatch[2] : colonMatch?.[2];
+  const columnRaw = hashMatch ? hashMatch[3] : colonMatch?.[3];
   return {
     path,
-    line: match?.[2] ? Math.max(1, Number.parseInt(match[2], 10)) : undefined,
-    column: match?.[3] ? Math.max(1, Number.parseInt(match[3], 10)) : undefined,
+    line: lineRaw ? Math.max(1, Number.parseInt(lineRaw, 10)) : undefined,
+    column: columnRaw ? Math.max(1, Number.parseInt(columnRaw, 10)) : undefined,
   };
 }
