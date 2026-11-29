@@ -281,6 +281,8 @@ export function buildCategoryConversationSections(
 }
 
 export const RECENT_CONVERSATION_SECTION_KEY = "recent";
+/** 远程页「最近」分组：key 以 recent: 开头，沿用「不可拖动、不二次截断」的既有判定 */
+export const REMOTE_RECENT_SECTION_KEY = "recent:contact";
 export const CURRENT_PROJECT_SECTION_KEY = "current-project";
 
 function buildRecentConversationSection(
@@ -304,13 +306,16 @@ function buildRecentConversationSection(
   };
 }
 
-/** 组内置顶优先，其余按最近活跃时间倒序 */
-function sortConversationItemsPinnedFirst(items: ChatConversationOverviewItem[]): ChatConversationOverviewItem[] {
+/** 组内置顶优先，其余按最近活跃时间倒序；远程分组改用「最新消息时间」口径 */
+function sortConversationItemsPinnedFirst(
+  items: ChatConversationOverviewItem[],
+  recencyMs: (item: ChatConversationOverviewItem) => number = conversationRecencyMs,
+): ChatConversationOverviewItem[] {
   return [...items].sort((left, right) => {
     const leftPinned = left.isPinned ? 1 : 0;
     const rightPinned = right.isPinned ? 1 : 0;
     if (leftPinned !== rightPinned) return rightPinned - leftPinned;
-    return conversationRecencyMs(right) - conversationRecencyMs(left);
+    return recencyMs(right) - recencyMs(left);
   });
 }
 
@@ -563,7 +568,56 @@ export function buildRemoteConversationSections(
         || compareWorkspaceSectionText(left.sortKey, right.sortKey, options.locale);
     })
     .map((entry) => entry.section)
-    .map((section) => (options.pinnedFirst ? { ...section, items: sortConversationItemsPinnedFirst(section.items) } : section));
+    .map((section) => (options.pinnedFirst ? { ...section, items: sortConversationItemsPinnedFirst(section.items, remoteRecentRecencyMs) } : section));
+}
+
+type BuildRemoteRecentConversationSectionOptions = {
+  title: string;
+  /** 最多保留多少条；<=0 或缺省表示不限 */
+  maxCount?: number;
+};
+
+/**
+ * 远程页「最近」分组：远程联系人会话与 ACP 会话放在一起按最新消息时间倒序。
+ *
+ * 远程概览项的 lastMessageAt 由后端取「最后一次 assistant 外发」，入站消息更晚时会偏旧，
+ * 因此这里取 lastMessageAt 与 updatedAt 中较晚者——updatedAt 是会话最后一次写入的时间。
+ * 后端把 last_message_at 改成最新消息时间后两者本就相等，口径不变。
+ */
+export function buildRemoteRecentConversationSection(
+  items: ChatConversationOverviewItem[],
+  options: BuildRemoteRecentConversationSectionOptions,
+): ConversationSection[] {
+  const maxCount = Number(options.maxCount || 0);
+  const seenIds = new Set<string>();
+  const recentItems = (Array.isArray(items) ? items : [])
+    .filter((item) => {
+      const kind = String(item.kind || "").trim();
+      return kind === "remote_im_contact" || kind === "acp_session";
+    })
+    .sort((left, right) => remoteRecentRecencyMs(right) - remoteRecentRecencyMs(left))
+    .filter((item) => {
+      const id = String(item.conversationId || "").trim();
+      if (!id || seenIds.has(id)) return false;
+      seenIds.add(id);
+      return true;
+    });
+  if (recentItems.length === 0) return [];
+  return [{
+    key: REMOTE_RECENT_SECTION_KEY,
+    title: options.title,
+    items: maxCount > 0 ? recentItems.slice(0, maxCount) : recentItems,
+  }];
+}
+
+/** 远程页「最近」的排序口径：最后一条消息时间与最近活动时间取较晚者。 */
+function remoteRecentRecencyMs(item: ChatConversationOverviewItem): number {
+  let newest = 0;
+  for (const raw of [item.lastMessageAt, item.updatedAt]) {
+    const time = Date.parse(String(raw || "").trim());
+    if (Number.isFinite(time)) newest = Math.max(newest, time);
+  }
+  return newest;
 }
 
 type BuildAcpConversationSectionsOptions = {

@@ -4,6 +4,8 @@ import {
   buildCategoryConversationSections,
   buildConversationSections,
   buildRecentConversationSections,
+  buildRemoteConversationSections,
+  buildRemoteRecentConversationSection,
   canonicalWorkspaceRootForComparison,
   conversationCountWithinHours,
   type ConversationSection,
@@ -564,3 +566,76 @@ describe("buildCategoryConversationSections", () => {
   });
 });
 
+
+describe("buildRemoteRecentConversationSection", () => {
+  it("只收远程联系人会话与 ACP 会话，并按最新消息时间倒序", () => {
+    const items = [
+      item({ conversationId: "im-old", kind: "remote_im_contact", lastMessageAt: "2026-08-01T00:00:00Z" }),
+      item({ conversationId: "im-new", kind: "remote_im_contact", lastMessageAt: "2026-08-09T00:00:00Z" }),
+      item({ conversationId: "acp-mid", kind: "acp_session", lastMessageAt: "2026-08-05T00:00:00Z" }),
+      item({ conversationId: "local-x", kind: "local_unarchived", lastMessageAt: "2026-08-20T00:00:00Z" }),
+    ];
+    const sections = buildRemoteRecentConversationSection(items, { title: "最近" });
+    expect(sections).toHaveLength(1);
+    expect(sections[0].key).toBe("recent:contact");
+    expect(sections[0].items.map((entry) => entry.conversationId)).toEqual(["im-new", "acp-mid", "im-old"]);
+  });
+
+  it("入站消息更晚（lastMessageAt 仍是外发时间）时按 updatedAt 排序", () => {
+    // 后端当前把远程会话的 lastMessageAt 取成最后一次外发：A 的外发早，但入站最晚
+    const items = [
+      item({
+        conversationId: "inbound-latest",
+        kind: "remote_im_contact",
+        lastMessageAt: "2026-08-01T00:00:00Z",
+        updatedAt: "2026-08-21T00:00:00Z",
+      }),
+      item({
+        conversationId: "outbound-later",
+        kind: "remote_im_contact",
+        lastMessageAt: "2026-08-10T00:00:00Z",
+        updatedAt: "2026-08-10T00:00:00Z",
+      }),
+    ];
+    const sections = buildRemoteRecentConversationSection(items, { title: "最近" });
+    expect(sections[0].items.map((entry) => entry.conversationId)).toEqual(["inbound-latest", "outbound-later"]);
+  });
+
+  it("没有远程会话时不出分组；重复 id 只保留一条；maxCount 截断", () => {
+    expect(buildRemoteRecentConversationSection([
+      item({ conversationId: "local-1", kind: "local_unarchived" }),
+    ], { title: "最近" })).toEqual([]);
+    const sections = buildRemoteRecentConversationSection([
+      item({ conversationId: "dup", kind: "remote_im_contact", lastMessageAt: "2026-08-01T00:00:00Z" }),
+      item({ conversationId: "dup", kind: "remote_im_contact", lastMessageAt: "2026-08-01T00:00:00Z" }),
+      item({ conversationId: "b", kind: "remote_im_contact", lastMessageAt: "2026-08-02T00:00:00Z" }),
+    ], { title: "最近", maxCount: 1 });
+    expect(sections[0].items.map((entry) => entry.conversationId)).toEqual(["b"]);
+  });
+});
+
+describe("远程渠道组内排序口径", () => {
+  it("入站更晚的会话排在渠道组前面（不再只看最后外发）", () => {
+    const items = [
+      item({
+        conversationId: "outbound-later",
+        kind: "remote_im_contact",
+        channelId: "ch-1",
+        channelName: "微信群",
+        lastMessageAt: "2026-08-10T00:00:00Z",
+        updatedAt: "2026-08-10T00:00:00Z",
+      }),
+      item({
+        conversationId: "inbound-latest",
+        kind: "remote_im_contact",
+        channelId: "ch-1",
+        channelName: "微信群",
+        lastMessageAt: "2026-08-01T00:00:00Z",
+        updatedAt: "2026-08-21T00:00:00Z",
+      }),
+    ];
+    const sections = buildRemoteConversationSections(items, { fallbackTitle: "其他", pinnedFirst: true });
+    expect(sections).toHaveLength(1);
+    expect(sections[0].items.map((entry) => entry.conversationId)).toEqual(["inbound-latest", "outbound-later"]);
+  });
+});

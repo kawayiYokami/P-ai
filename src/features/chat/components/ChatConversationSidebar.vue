@@ -671,6 +671,7 @@ import {
   buildCategoryConversationSections,
   buildRecentConversationSections,
   buildRemoteConversationSections,
+  buildRemoteRecentConversationSection,
   canonicalWorkspaceRootForComparison,
   conversationCountWithinHours,
   CURRENT_PROJECT_SECTION_KEY,
@@ -1052,6 +1053,11 @@ const rawCategorySections = computed<ConversationSection[]>(() => {
 const rawContactSections = computed<ConversationSection[]>(() => {
   if (activeConversationTab.value !== "contact") return [];
   const savedOrder = conversationSectionOrders.value.contact;
+  // 「最近」与会话列表其它分组并列在最上方：远程会话的最近活动口径由 updatedAt 兜底，
+  // 后续分组（IM 渠道 / ACP 工作目录）不变。
+  const recentSections = buildRemoteRecentConversationSection(props.items, {
+    title: t("chat.recentConversations"),
+  });
   const imItems = props.items.filter((item) => String(item.kind || "").trim() === "remote_im_contact");
   const acpItems = props.items.filter((item) => String(item.kind || "").trim() === "acp_session");
   const imSections = applyConversationSectionOrder(
@@ -1071,7 +1077,7 @@ const rawContactSections = computed<ConversationSection[]>(() => {
     savedOrder,
   ).sections;
   // 顶层固定两段：IM 渠道在前、ACP 工作目录在后；段内顺序各自沿用用户拖动结果。
-  return [...imSections, ...acpSections];
+  return [...recentSections, ...imSections, ...acpSections];
 });
 
 const normalizedConversationSearchQuery = computed(() =>
