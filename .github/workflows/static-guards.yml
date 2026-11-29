@@ -1,5 +1,9 @@
 name: Static Guards
 
+# 每条守卫一个 job，脚本实体在 scripts/static-guards/ 下，可本地直接跑：
+#   pwsh -File scripts/static-guards/guard-xxx.ps1
+# 这样「故意制造一次违规、确认守卫变红」不必等 CI 排队。
+
 on:
   pull_request:
   push:
@@ -10,44 +14,10 @@ jobs:
   guard-write-app-data:
     name: Guard write_app_data Call Sites
     runs-on: windows-latest
-
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
       - name: Block new write_app_data() call sites
         shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $files = Get-ChildItem -Path "src-tauri/src/features" -Recurse -Filter *.rs
-          $matches = $files | Select-String -Pattern '\bwrite_app_data\s*\('
-          $violations = @()
-
-          foreach ($match in $matches) {
-            $line = $match.Line.Trim()
-            $allowed = $false
-
-            if ($line -match '^fn write_app_data\s*\(') {
-              $allowed = $true
-            } elseif ($line -eq 'write_app_data(path, &parsed)?;') {
-              $allowed = $true
-            } elseif ($line -eq 'write_app_data(&state.data_path, data)?;') {
-              $allowed = $true
-            } elseif ($line -eq 'write_app_data(&state.data_path, &pending.data)?;') {
-              $allowed = $true
-            } elseif ($line -eq 'write_app_data(&data_path, &data_to_write)?;') {
-              $allowed = $true
-            }
-
-            if (-not $allowed) {
-              $violations += "$($match.Path):$($match.LineNumber): $line"
-            }
-          }
-
-          if ($violations.Count -gt 0) {
-            Write-Host "发现未批准的 write_app_data() 调用点："
-            $violations | ForEach-Object { Write-Host $_ }
-            throw "Static guard failed: 禁止新增 write_app_data() 调用点，请改用分片写入 API。"
-          }
-
-          Write-Host "[ok] write_app_data() 调用点静态守卫通过"
+        run: ./scripts/static-guards/guard-write-app-data.ps1
