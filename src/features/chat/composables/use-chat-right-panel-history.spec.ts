@@ -11,10 +11,12 @@ import {
 function mountHistory(options?: { unopenable?: string[]; scope?: string }) {
   const current = ref<ChatRightPanelTab>({ kind: "home", id: "" });
   const scope = ref(options?.scope ?? "parent-1");
+  const settling = ref(false);
   const unopenable = new Set(options?.unopenable || []);
   const history = useChatRightPanelHistory({
     scope: () => scope.value,
     currentTab: () => current.value,
+    isSettling: () => settling.value,
     openTab: (tab) => {
       if (tab.id && unopenable.has(tab.id)) return false;
       current.value = { ...tab };
@@ -33,7 +35,7 @@ function mountHistory(options?: { unopenable?: string[]; scope?: string }) {
     history.goForward();
     await nextTick();
   }
-  return { current, scope, history, goTo, back, forward };
+  return { current, scope, settling, history, goTo, back, forward };
 }
 
 const HOME: ChatRightPanelTab = { kind: "home", id: "" };
@@ -127,6 +129,44 @@ describe("右面板浏览历史", () => {
     await goTo({ kind: "sideChat", id: "" });
     await goTo({ kind: "file", id: "" });
     expect(history.canGoBack.value).toBe(false);
+  });
+
+  it("从队伍对话打开文件时，切页途中读到的旧路径不能记进历史", async () => {
+    const { current, settling, goTo, back } = mountHistory();
+    await nextTick();
+    await goTo(TEAM_A);
+    await goTo(FILE_A);
+    await back();
+    expect(current.value).toEqual(TEAM_A);
+
+    // 打开 FILE_B 的真实顺序：面板先切 reader，此刻 activePath 还停在 FILE_A，
+    // 之后才落到 FILE_B。中途那一瞬若记账，栈里就多出一条 A。
+    settling.value = true;
+    await goTo(FILE_A);
+    settling.value = false;
+    await goTo(FILE_B);
+    await nextTick();
+
+    // 后退必须回队伍对话，而不是那个残留的旧文件页
+    await back();
+    expect(current.value).toEqual(TEAM_A);
+  });
+
+  it("回放到文件页时中途的空瞬态不能把目标那一页冲掉", async () => {
+    const { current, history, goTo, back, forward } = mountHistory();
+    await nextTick();
+    await goTo(TEAM_A);
+    await goTo(FILE_A);
+    await back();
+    expect(current.value).toEqual(TEAM_A);
+
+    // 前进要能真的回到 FILE_A，且不能再往栈里堆一条
+    forward();
+    await nextTick();
+    expect(current.value).toEqual(FILE_A);
+    expect(history.canGoForward.value).toBe(false);
+    await back();
+    expect(current.value).toEqual(TEAM_A);
   });
 
   it("按父会话分片：切走再切回来各自接着用，不互相带标签", async () => {

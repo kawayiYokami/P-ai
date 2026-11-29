@@ -95,8 +95,14 @@ export function useChatRightPanelHistory(options: {
   openTab: (tab: ChatRightPanelTab) => boolean;
   /** 历史归属的会话；为空时只在内存里记，不落盘。 */
   scope?: () => string;
+  /**
+   * 面板正在切到某一页的过程中（比如阅读器正从旧文件换到新文件）。
+   * 这段时间里 currentTab 读到的还是上一页的标识，不能当成一次浏览记进栈。
+   */
+  isSettling?: () => boolean;
 }) {
   const scopeOf = options.scope ?? (() => "");
+  const isSettling = options.isSettling ?? (() => false);
   const entries = ref<ChatRightPanelTab[]>([]);
   const cursor = ref(-1);
   let activeScope = "";
@@ -132,6 +138,8 @@ export function useChatRightPanelHistory(options: {
         return;
       }
       replaying = null;
+      // 正在切页：此刻读到的标识还属于上一页，不能算一次新浏览
+      if (isSettling()) return;
       if (isUnresolvedTab(next)) return;
       if (isSameTab(entries.value[cursor.value], next)) return;
       // 从中间某页切到新标签：后面的前进分支作废

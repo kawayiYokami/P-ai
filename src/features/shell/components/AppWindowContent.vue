@@ -1285,7 +1285,18 @@ function showChatNotice(text: string, tone: "default" | "error" | "info" = "info
   chatViewRef.value?.showTransientNotice?.(text, tone);
 }
 
+/**
+ * 正在把阅读器切到某个文件的过程中。
+ *
+ * 打开文件是异步的：先把右面板切成 reader，阅读器的 activePath 却还是上一次那个文件，
+ * 历史 watcher 会在这一瞬间把「旧文件」记成一次浏览，栈里就多出一条用户没看过的页
+ * （从队员会话点文档、后退却落到上一个文档就是它）。切的过程中一律不记账，
+ * 等阅读器真的落到目标文件再记。
+ */
+const readerOpenPending = ref(false);
+
 async function openChatReaderFile(path: string, line?: number) {
+  readerOpenPending.value = true;
   try {
     await props.openChatReaderPanel();
     const chatView = chatViewRef.value;
@@ -1293,10 +1304,13 @@ async function openChatReaderFile(path: string, line?: number) {
     await chatView.openFileInReader(path, line);
   } catch (error) {
     showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
+  } finally {
+    readerOpenPending.value = false;
   }
 }
 
 async function openChatReaderDirectory(path: string, line?: number) {
+  readerOpenPending.value = true;
   try {
     await props.openChatReaderPanel();
     const chatView = chatViewRef.value;
@@ -1308,6 +1322,8 @@ async function openChatReaderDirectory(path: string, line?: number) {
     }
   } catch (error) {
     showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
+  } finally {
+    readerOpenPending.value = false;
   }
 }
 
@@ -1366,6 +1382,8 @@ const {
   scope: () => String(props.currentChatConversationId || "").trim(),
   currentTab: currentChatRightPanelTab,
   openTab: openChatRightPanelTab,
+  // 打开文件是异步的，途中 activePath 还停在上一份文件上，那一瞬不能记账
+  isSettling: () => readerOpenPending.value,
 });
 
 function commitChatSidePanelWidths(value: { leftWidth: number; rightWidth: number }) {
