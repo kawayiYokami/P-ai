@@ -10,10 +10,6 @@ struct CacheReadDetail {
     total_ms: u64,
 }
 
-fn path_modified_time(path: &PathBuf) -> Option<std::time::SystemTime> {
-    fs::metadata(path).ok()?.modified().ok()
-}
-
 fn state_read_config_cached_with_detail(
     state: &AppState,
 ) -> Result<(AppConfig, CacheReadDetail), String> {

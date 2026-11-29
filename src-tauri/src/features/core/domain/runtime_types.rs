@@ -239,17 +239,6 @@ fn prepared_prompt_append_latest_user_extra_blocks(
     prepared_prompt_set_latest_user_extra_blocks(prepared, merged);
 }
 
-fn prepared_prompt_append_latest_user_extra_block(
-    prepared: &mut PreparedPrompt,
-    block: impl AsRef<str>,
-) {
-    let trimmed = block.as_ref().trim();
-    if trimmed.is_empty() {
-        return;
-    }
-    prepared_prompt_append_latest_user_extra_blocks(prepared, &[trimmed.to_string()]);
-}
-
 fn prepared_prompt_latest_user_trailing_blocks(prepared: &PreparedPrompt) -> Vec<String> {
     normalize_prepared_prompt_extra_blocks(&prepared.latest_user_trailing_blocks)
 }

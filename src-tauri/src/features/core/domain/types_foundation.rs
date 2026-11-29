@@ -330,13 +330,6 @@ impl RequestFormat {
         self.genai_adapter_kind().is_some()
     }
 
-    fn is_openai_style(self) -> bool {
-        matches!(
-            self,
-            Self::OpenAI | Self::Auto | Self::DeepSeek | Self::DeepSeekKimi | Self::OpenAIResponses | Self::Codex
-        ) || self.is_genai_chat()
-    }
-
     fn is_auto(self) -> bool {
         matches!(self, Self::Auto)
     }
