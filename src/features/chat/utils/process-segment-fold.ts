@@ -1,3 +1,5 @@
+import { stripPreviewMarkdown, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
+
 /** 过程段折叠意图。auto 走默认；expanded / collapsed 是用户点过之后的选择。 */
 export type ProcessSegmentFoldIntent = "auto" | "expanded" | "collapsed";
 
@@ -24,8 +26,15 @@ export function shouldFoldProcessSegments(input: {
   return true;
 }
 
+/**
+ * 段长按「肉眼看得见的字符」数，不数 markdown 源码。
+ *
+ * 源码里的工具标记（`[toolcall:...]`）、表格管道符、代码围栏、星号井号都不是用户读到的字，
+ * 按它们数会把一段两句长的提示算成几百字，于是短段被当成长段留在外面。
+ */
 function processSegmentTextLength(text: string): number {
-  return Array.from(String(text || "").trim()).length;
+  const visible = stripPreviewMarkdown(stripToolcallMarkers(text));
+  return Array.from(visible.replace(/\s+/g, "")).length;
 }
 
 /**

@@ -111,4 +111,26 @@ describe("resolveVisibleProcessSegmentIndexes", () => {
       folded: true,
     })).toEqual([2]);
   });
+
+  it("工具标记不算正文，被标记撑长的短段照样折起来", () => {
+    const markerHeavy = {
+      text: `要定位问题，就得知道栈里到底记了什么。${
+        "[toolcall:read_file path=src/features/chat/utils/process-segment-fold.ts]".repeat(5)
+      }`,
+    };
+    expect(Array.from(markerHeavy.text).length).toBeGreaterThan(PROCESS_SEGMENT_KEEP_VISIBLE_MIN_CHARS);
+    expect(resolveVisibleProcessSegmentIndexes({
+      pieces: [markerHeavy, short("最后一段")],
+      folded: true,
+    })).toEqual([1]);
+  });
+
+  it("加粗、行内代码、标题这些源码标记不算正文", () => {
+    const markdownNoise = { text: "**粗体**".repeat(60) };
+    expect(Array.from(markdownNoise.text).length).toBeGreaterThan(PROCESS_SEGMENT_KEEP_VISIBLE_MIN_CHARS);
+    expect(resolveVisibleProcessSegmentIndexes({
+      pieces: [markdownNoise, short("最后一段")],
+      folded: true,
+    })).toEqual([1]);
+  });
 });
