@@ -4325,6 +4325,97 @@
         assert_eq!(snapshot.energy_percent, -25.0);
         assert!(snapshot.watermark.contains("checkpoint:7"));
         assert!(snapshot.watermark.contains("presence:present"));
+        assert!(snapshot.busy_kinds.is_empty());
+        assert!(snapshot.watermark.contains("busy:|"));
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 仪表盘忙状态测试的共用底座：一个群聊联系人与一份可写入的运行态。
+    fn remote_im_dashboard_busy_test_state() -> (AppState, RemoteImContact) {
+        let state = remote_im_test_state();
+        let mut contact = remote_im_test_contact("contact-busy", "conversation-busy");
+        contact.remote_contact_type = "group".to_string();
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write busy contact");
+        lock_remote_im_contact_runtime_states(&state)
+            .expect("lock busy runtime")
+            .insert(
+                contact.id.clone(),
+                RemoteImContactRuntimeState {
+                    presence_state: RemoteImPresenceState::Present,
+                    ..RemoteImContactRuntimeState::default()
+                },
+            );
+        (state, contact)
+    }
+
+    fn remote_im_dashboard_busy_test_register_delegate(state: &AppState, contact_id: &str) {
+        lock_remote_im_reply_delegate_runtimes(state)
+            .expect("lock delegate runtimes")
+            .insert(
+                "delegate-busy".to_string(),
+                RemoteImReplyDelegateRuntime {
+                    delegate_id: "delegate-busy".to_string(),
+                    contact_id: contact_id.to_string(),
+                    conversation_id: "conversation-busy".to_string(),
+                    trigger_message_id: "trigger-busy".to_string(),
+                    started_at: now_iso(),
+                    prompt_snapshot_messages: vec![remote_im_test_group_user_message("user-busy")],
+                    guidance_messages: std::collections::VecDeque::new(),
+                    consumed_guidance_messages: Vec::new(),
+                    cancelled: false,
+                    terminal: false,
+                    session_agent_id: "agent-busy".to_string(),
+                    group_reply_focus: false,
+                    group_reply_max_chars: None,
+                },
+            );
+    }
+
+    #[test]
+    fn contact_dashboard_busy_kinds_should_report_running_reply_delegate() {
+        let (state, contact) = remote_im_dashboard_busy_test_state();
+        remote_im_dashboard_busy_test_register_delegate(&state, &contact.id);
+
+        let snapshot = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
+            .expect("read dashboard snapshot");
+        assert_eq!(snapshot.busy_kinds, vec!["replyDelegate".to_string()]);
+        assert!(snapshot.watermark.contains("busy:replyDelegate"));
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    #[test]
+    fn contact_dashboard_busy_kinds_should_follow_inspection_work_state() {
+        let (state, contact) = remote_im_dashboard_busy_test_state();
+        remote_im_apply_inspection_work_state(&state, &contact.id, RemoteImWorkState::Busy);
+
+        let busy_snapshot = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
+            .expect("read busy dashboard snapshot");
+        assert_eq!(busy_snapshot.busy_kinds, vec!["inspection".to_string()]);
+        assert!(busy_snapshot.watermark.contains("busy:inspection"));
+
+        // 巡检结束出口必须把 work_state 收回空闲，否则仪表盘会永远亮着「巡检执行中」。
+        remote_im_finish_inspection(&state, Some(&contact), &contact.id, "单测收尾");
+        let idle_snapshot = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
+            .expect("read idle dashboard snapshot");
+        assert!(idle_snapshot.busy_kinds.is_empty());
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    #[test]
+    fn contact_dashboard_busy_kinds_should_order_delegate_before_inspection() {
+        let (state, contact) = remote_im_dashboard_busy_test_state();
+        remote_im_dashboard_busy_test_register_delegate(&state, &contact.id);
+        remote_im_apply_inspection_work_state(&state, &contact.id, RemoteImWorkState::Busy);
+
+        let snapshot = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
+            .expect("read dashboard snapshot");
+        assert_eq!(
+            snapshot.busy_kinds,
+            vec!["replyDelegate".to_string(), "inspection".to_string()]
+        );
 
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }

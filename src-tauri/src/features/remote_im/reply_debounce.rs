@@ -363,15 +363,40 @@ fn read_remote_im_group_reply_range_to_latest(
     Ok((range, end_message_id, focus))
 }
 
+/// 巡检起止的唯一做法：改运行态 `work_state` 并立刻推一次仪表盘快照。
+///
+/// `work_state` 只表示「有巡检轮次在跑」，应答委托的忙状态由委托运行态自己回答。
+fn remote_im_apply_inspection_work_state(
+    state: &AppState,
+    contact_id: &str,
+    work_state: RemoteImWorkState,
+) {
+    match lock_remote_im_contact_runtime_states(state) {
+        Ok(mut runtime_states) => {
+            remote_im_contact_runtime_state_mut(&mut runtime_states, contact_id).work_state =
+                work_state;
+        }
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[远程IM] 失败 任务=写入巡检工作状态 联系人={contact_id} 状态={:?} 原因={err}",
+                work_state
+            ));
+        }
+    }
+    remote_im_emit_contact_dashboard_snapshot(state, contact_id);
+}
+
 /// 巡检结束的唯一出口。
 ///
 /// 巡检是一个有始有终的动作：闹钟响了算开始，读完区间并交给判断（或中途放弃）算结束。
 /// 每条路径都在这里落一条，说明这一轮到底做成了什么，不在各分支自己拼措辞。
 fn remote_im_finish_inspection(
+    state: &AppState,
     contact: Option<&RemoteImContact>,
     contact_id: &str,
     outcome: &str,
 ) {
+    remote_im_apply_inspection_work_state(state, contact_id, RemoteImWorkState::Idle);
     let label = contact
         .map(remote_im_contact_log_label)
         .unwrap_or_else(|| contact_id.to_string());
@@ -429,11 +454,12 @@ async fn remote_im_group_reply_handle_timer(
         Ok(contact) => contact,
         Err(err) => {
             if err.starts_with("群聊联系人已不存在") {
-                remote_im_finish_inspection(None, &action.contact_id, "联系人已删除");
+                remote_im_finish_inspection(state, None, &action.contact_id, "联系人已删除");
                 let _ = clear_remote_im_debounces_for_contact(state, &action.contact_id);
                 return;
             }
             remote_im_finish_inspection(
+                state,
                 None,
                 &action.contact_id,
                 &format!("读取联系人失败：{err}"),
@@ -449,9 +475,11 @@ async fn remote_im_group_reply_handle_timer(
             remote_im_timer_kind_label(action.kind)
         ),
     );
+    // 从这一刻起这一轮巡检真的在跑：仪表盘据此点亮「巡检执行中」。
+    remote_im_apply_inspection_work_state(state, &contact.id, RemoteImWorkState::Busy);
     match remote_im_contact_is_muted(state, &contact.id) {
         Ok(true) => {
-            remote_im_finish_inspection(Some(&contact), &contact.id, "联系人处于闭嘴状态");
+            remote_im_finish_inspection(state, Some(&contact), &contact.id, "联系人处于闭嘴状态");
             let _ = clear_remote_im_debounces_for_contact(state, &contact.id);
             return;
         }
@@ -480,6 +508,7 @@ async fn remote_im_group_reply_handle_timer(
             Ok(result) => result,
             Err(err) => {
                 remote_im_finish_inspection(
+                    state,
                     Some(&contact),
                     &contact.id,
                     &format!("能量门控任务失败：{err}"),
@@ -500,6 +529,7 @@ async fn remote_im_group_reply_handle_timer(
                 // 能走到这里的失败只有非点名的能量不足：点名的准入在 gate 里跳过能量与回复冷却，
                 // 而收发许可、渠道停用会让消息根本不进来，不会有点名轮走到这里。
                 remote_im_finish_inspection(
+                    state,
                     Some(&contact),
                     &contact.id,
                     &format!("{}，只重置巡检时间，游标不动", gate.reason),
@@ -524,6 +554,7 @@ async fn remote_im_group_reply_handle_timer(
             ),
             Err(err) => {
                 remote_im_finish_inspection(
+                    state,
                     Some(&contact),
                     &contact.id,
                     &format!("读取能量或冷却状态失败：{err}"),
@@ -546,6 +577,7 @@ async fn remote_im_group_reply_handle_timer(
         Ok(value) => value,
         Err(err) => {
             remote_im_finish_inspection(
+                state,
                 Some(&contact),
                 &contact.id,
                 &format!("读取已处理游标失败：{err}"),
@@ -588,6 +620,7 @@ async fn remote_im_group_reply_handle_timer(
         Ok(value) => value,
         Err(err) => {
             remote_im_finish_inspection(
+                state,
                 Some(&contact),
                 &contact.id,
                 &format!("读取巡检起点失败，重排下一次看群：{err}"),
@@ -608,6 +641,7 @@ async fn remote_im_group_reply_handle_timer(
             Ok(value) => value,
             Err(err) => {
                 remote_im_finish_inspection(
+                    state,
                     Some(&contact),
                     &contact.id,
                     &format!(
@@ -629,7 +663,8 @@ async fn remote_im_group_reply_handle_timer(
     // 巡检只由群友消息入库触发，区间里必然有群友消息；走到这里说明游标已经越过那条触发消息，
     // 此时没有要推进的东西。
     let Some(end_message_id) = end_message_id else {
-        remote_im_finish_inspection(Some(&contact), &contact.id, "区间内没有新的联系人消息");
+        remote_im_finish_inspection(
+            state, Some(&contact), &contact.id, "区间内没有新的联系人消息");
         return;
     };
     // 推进游标：内部扫区间结算正负词，外部看不到也不参与。
@@ -637,6 +672,7 @@ async fn remote_im_group_reply_handle_timer(
         Ok(true) => {}
         Ok(false) => {
             remote_im_finish_inspection(
+                state,
                 Some(&contact),
                 &contact.id,
                 &format!(
@@ -649,6 +685,7 @@ async fn remote_im_group_reply_handle_timer(
         }
         Err(err) => {
             remote_im_finish_inspection(
+                state,
                 Some(&contact),
                 &contact.id,
                 &format!(
@@ -661,7 +698,7 @@ async fn remote_im_group_reply_handle_timer(
         }
     }
     let Some(start_message_id) = range.first().map(|message| message.id.clone()) else {
-        remote_im_finish_inspection(Some(&contact), &contact.id, "区间为空");
+        remote_im_finish_inspection(state, Some(&contact), &contact.id, "区间为空");
         return;
     };
     let batch_preview = range
@@ -706,6 +743,7 @@ async fn remote_im_group_reply_handle_timer(
         }
     }
     remote_im_finish_inspection(
+        state,
         Some(&contact),
         &contact.id,
         if handed_off { "已交付判断" } else { "已交付判断（判断环节失败）" },

@@ -155,6 +155,8 @@ fn remote_im_reply_delegate_register(
         group_reply_max_chars: dispatch_policy.map(|policy| policy.max_chars),
     };
     lock_remote_im_reply_delegate_runtimes(state)?.insert(delegate_id.clone(), runtime);
+    // 委托已进入活跃表：立刻让仪表盘知道「应答委托运行中」，不等下一轮轮询。
+    remote_im_emit_contact_dashboard_snapshot(state, contact_id);
     Ok(delegate_id)
 }
 
@@ -532,6 +534,8 @@ fn remote_im_reply_delegate_finalize(
             err
         ));
     }
+    // 委托已从活跃表移除：推一次快照，让前端立刻收起「应答委托运行中」。
+    remote_im_emit_contact_dashboard_snapshot(state, &runtime.contact_id);
     Ok(())
 }
 

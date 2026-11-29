@@ -121,6 +121,10 @@ struct RemoteImContactDashboardSnapshot {
     next_inspection_remaining_seconds: Option<f64>,
     #[serde(default)]
     next_inspection_kind: Option<String>,
+    /// 前端胶囊用的「正在忙」类型集合：`replyDelegate`（应答委托运行中）、
+    /// `inspection`（巡检执行中）。空数组表示空闲，顺序固定先把委托摆在前面。
+    #[serde(default)]
+    busy_kinds: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -145,6 +149,29 @@ fn remote_im_contact_dashboard_presence_label(state: RemoteImPresenceState) -> &
     }
 }
 
+/// 仪表盘「正在忙」的类型集合。只做展示，任何一路读失败都按空闲处理，
+/// 不能因为一个状态位把能量与在场信息一起带走。
+fn remote_im_contact_dashboard_busy_kinds(
+    state: &AppState,
+    contact_id: &str,
+    work_state: RemoteImWorkState,
+) -> Vec<String> {
+    let mut busy_kinds = Vec::new();
+    match remote_im_reply_delegate_active_ids_for_contact(state, contact_id) {
+        Ok(active_ids) if !active_ids.is_empty() => {
+            busy_kinds.push("replyDelegate".to_string());
+        }
+        Ok(_) => {}
+        Err(err) => runtime_log_warn(format!(
+            "[远程IM] 降级 任务=读取应答委托忙状态 联系人={contact_id} 按空闲处理 原因={err}"
+        )),
+    }
+    if work_state == RemoteImWorkState::Busy {
+        busy_kinds.push("inspection".to_string());
+    }
+    busy_kinds
+}
+
 fn remote_im_contact_dashboard_snapshot_inner(
     state: &AppState,
     contact_id: &str,
@@ -165,10 +192,16 @@ fn remote_im_contact_dashboard_snapshot_inner(
     let presence = remote_im_contact_dashboard_presence_label(presence_runtime.presence_state);
     let checkpoint_revision = checkpoint.map(|item| item.atomic_revision).unwrap_or_default();
     let last_presence_at = presence_runtime.last_presence_at.clone();
+    let busy_kinds = remote_im_contact_dashboard_busy_kinds(
+        state,
+        contact_id,
+        presence_runtime.work_state,
+    );
     let watermark = format!(
-        "checkpoint:{checkpoint_revision}|presence:{presence}|at:{}|work:{:?}|pending:{}",
+        "checkpoint:{checkpoint_revision}|presence:{presence}|at:{}|work:{:?}|busy:{}|pending:{}",
         last_presence_at.as_deref().unwrap_or(""),
         presence_runtime.work_state,
+        busy_kinds.join(","),
         presence_runtime.has_pending,
     );
     // 巡检排期：观察员正等着看群时，把剩余时间和这一轮的用途一并给前端。
@@ -214,6 +247,7 @@ fn remote_im_contact_dashboard_snapshot_inner(
         updated_at: now_iso(),
         next_inspection_remaining_seconds,
         next_inspection_kind,
+        busy_kinds,
     })
 }
 
