@@ -329,45 +329,6 @@ impl ConversationServiceV2 {
         })
     }
 
-    fn patch_provider_meta_on_assistant_message(
-        &self,
-        state: &AppState,
-        input: &AssistantMessageProviderMetaPatchInput,
-    ) -> Result<AssistantMessageProviderMetaPatchResult, String> {
-        let conversation_id = input.conversation_id.trim();
-        let assistant_message_id = input.assistant_message_id.trim();
-        if conversation_id.is_empty() {
-            return Err("conversationId is required.".to_string());
-        }
-        if assistant_message_id.is_empty() {
-            return Err("assistantMessageId is required.".to_string());
-        }
-        if !input.provider_meta_patch.is_object() {
-            return Err("providerMetaPatch must be an object.".to_string());
-        }
-        with_conversation_mutation(
-            state,
-            conversation_id,
-            "patch_provider_meta_on_assistant_message",
-            || {
-                let mut target_message = self.read_current_writable_assistant_message(
-                    state,
-                    conversation_id,
-                    assistant_message_id,
-                )?;
-                merge_provider_meta_patch_v2(
-                    &mut target_message.provider_meta,
-                    Some(input.provider_meta_patch.clone()),
-                );
-                self.persist_replaced_ready_message_locked(state, conversation_id, &target_message)?;
-                Ok(AssistantMessageProviderMetaPatchResult {
-                    conversation_id: conversation_id.to_string(),
-                    assistant_message_id: assistant_message_id.to_string(),
-                })
-            },
-        )
-    }
-
     fn patch_message_provider_meta_batch(
         &self,
         state: &AppState,

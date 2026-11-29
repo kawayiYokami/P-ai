@@ -53,12 +53,6 @@ impl ConversationServiceV2Error {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PersistReadyMessageMode {
-    Replace,
-    AppendLineToGroup,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum ConversationOverwriteSource {
@@ -233,21 +227,6 @@ struct AssistantMessageBootstrapResult {
     conversation_id: String,
     assistant_message_id: String,
     created: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AssistantMessageProviderMetaPatchInput {
-    conversation_id: String,
-    assistant_message_id: String,
-    provider_meta_patch: Value,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct AssistantMessageProviderMetaPatchResult {
-    conversation_id: String,
-    assistant_message_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1077,32 +1056,13 @@ impl ConversationServiceV2 {
         }
     }
 
-    fn persist_replaced_ready_message_locked(
-        &self,
-        state: &AppState,
-        conversation_id: &str,
-        updated_message: &ChatMessage,
-    ) -> Result<(), String> {
-        self.persist_ready_message_locked_inner(
-            state,
-            conversation_id,
-            updated_message,
-            PersistReadyMessageMode::Replace,
-        )
-    }
-
     fn persist_appended_ready_message_locked(
         &self,
         state: &AppState,
         conversation_id: &str,
         updated_message: &ChatMessage,
     ) -> Result<(), String> {
-        self.persist_ready_message_locked_inner(
-            state,
-            conversation_id,
-            updated_message,
-            PersistReadyMessageMode::AppendLineToGroup,
-        )
+        self.persist_ready_message_locked_inner(state, conversation_id, updated_message)
     }
 
     fn persist_ready_message_locked_inner(
@@ -1110,7 +1070,6 @@ impl ConversationServiceV2 {
         state: &AppState,
         conversation_id: &str,
         updated_message: &ChatMessage,
-        mode: PersistReadyMessageMode,
     ) -> Result<(), String> {
         let previous_message = self.get_raw_message_by_id(
             state,
@@ -1156,23 +1115,12 @@ impl ConversationServiceV2 {
         )?;
         ready_meta.apply_metadata_fields_from_meta(&updated_meta);
         ready_meta.preserve_message_derived_fields_from(&updated_meta);
-        match mode {
-            PersistReadyMessageMode::Replace => {
-                message_store::chat_store_replace_message(
-                    &paths,
-                    &ready_meta,
-                    updated_message,
-                )?;
-            }
-            PersistReadyMessageMode::AppendLineToGroup => {
-                message_store::chat_store_append_line_to_group(
-                    &paths,
-                    &ready_meta,
-                    &previous_message,
-                    updated_message,
-                )?;
-            }
-        }
+        message_store::chat_store_append_line_to_group(
+            &paths,
+            &ready_meta,
+            &previous_message,
+            updated_message,
+        )?;
         self.mark_conversation_metadata_cached_persisted(state, conversation_id)?;
         Ok(())
     }
