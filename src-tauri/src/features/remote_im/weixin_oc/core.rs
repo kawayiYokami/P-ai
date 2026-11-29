@@ -184,14 +184,9 @@ struct WeixinOcGetUpdatesResp {
     get_updates_buf: Option<String>,
 }
 
-/// 入站消息结构，按官方 WeixinMessage 全字段对齐。
-/// 部分字段当前仅解析保留（seq/session_id/message_type/message_state/create_time_ms/run_id/client_id/to_user_id），
-/// 用于协议兼容与后续流式/生命周期功能，尚未参与业务分支。
+/// 入站消息结构，按官方 WeixinMessage 字段对齐；只保留参与业务分支的字段。
 #[derive(Debug, Clone, Deserialize)]
-#[expect(dead_code)]
 struct WeixinOcInboundMessage {
-    #[serde(default)]
-    seq: Option<i64>,
     message_id: Option<Value>,
     #[serde(default)]
     msg_id: Option<Value>,
@@ -202,19 +197,7 @@ struct WeixinOcInboundMessage {
     #[serde(default)]
     context_token: Option<String>,
     #[serde(default)]
-    session_id: Option<String>,
-    #[serde(default)]
     group_id: Option<String>,
-    #[serde(default)]
-    message_type: Option<i64>,
-    #[serde(default)]
-    message_state: Option<i64>,
-    #[serde(default)]
-    create_time_ms: Option<i64>,
-    #[serde(default)]
-    run_id: Option<String>,
-    #[serde(default)]
-    client_id: Option<String>,
     item_list: Option<Vec<WeixinOcMessageItem>>,
 }
 
@@ -334,9 +317,7 @@ impl Default for WeixinOcRuntimeState {
 const WEIXIN_OC_TYPING_TICKET_TTL_SECS: u64 = 60;
 
 #[derive(Debug, Clone)]
-#[expect(dead_code)]
 struct WeixinOcTypingTicketState {
-    ilink_user_id: String,
     typing_ticket: String,
     ticket_context_token: String,
     ticket_refresh_after: std::time::Instant,

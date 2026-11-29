@@ -8,12 +8,10 @@ const PRESERVED_HEAD_PERCENT: usize = 30;
 const PRESERVED_STRUCTURE_MIN_COLLAPSE_BYTES: usize = 200;
 const ACTIVE_COMPACTION_PRESERVED_DIALOGUE_BUDGET: PreservedDialogueBudget =
     PreservedDialogueBudget::Kib(26);
-#[expect(dead_code)]
-const EVALUATION_COMPACTION_PRESERVED_DIALOGUE_BUDGET: PreservedDialogueBudget =
-    PreservedDialogueBudget::Tokens(10_000);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PreservedDialogueBudget {
+    #[cfg_attr(not(test), expect(dead_code, reason = "只在测试里使用"))]
     Tokens(usize),
     Kib(usize),
 }

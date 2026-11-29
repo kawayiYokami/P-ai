@@ -948,15 +948,6 @@ where
     }
 }
 
-#[expect(dead_code)]
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-struct ProviderToolCallRequest {
-    invocation_id: String,
-    provider_call_id: Option<String>,
-    tool_name: String,
-    arguments: Value,
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 enum ProviderToolResultPart {
     Text {

@@ -355,20 +355,13 @@ mod weixin_oc_inbound_tests {
     }
 
     #[test]
-    fn inbound_message_parses_group_and_state_fields() {
+    fn inbound_message_parses_group_fields() {
         let raw = serde_json::json!({
-            "seq": 12,
             "message_id": "msg-1",
             "from_user_id": "member_a",
             "to_user_id": "bot_id",
             "context_token": "token-x",
-            "session_id": "session-1",
             "group_id": "group-888",
-            "message_type": 1,
-            "message_state": 1,
-            "create_time_ms": 1750000000000i64,
-            "run_id": "run-1",
-            "client_id": "client-1",
             "item_list": [
                 { "type": 1, "text_item": { "text": "群消息" } }
             ]
@@ -376,10 +369,6 @@ mod weixin_oc_inbound_tests {
         let msg: WeixinOcInboundMessage = serde_json::from_value(raw).unwrap();
 
         assert_eq!(msg.group_id.as_deref(), Some("group-888"));
-        assert_eq!(msg.message_state, Some(1));
-        assert_eq!(msg.run_id.as_deref(), Some("run-1"));
-        assert_eq!(msg.session_id.as_deref(), Some("session-1"));
-        assert_eq!(msg.seq, Some(12));
         let items = msg.item_list.unwrap_or_default();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].item_type, Some(1));

@@ -12,10 +12,6 @@ enum BuiltinToolPermissionClass {
 enum BuiltinToolRuntimeScope {
     Any,
     LocalConversation,
-    /// 目前没有任何条目使用它，但分支逻辑与语义都保留：
-    /// 恢复旧的「主会话 + 追问会话都挂」口径时，把条目改回 LocalChatOnly 即可。
-    #[expect(dead_code)]
-    LocalChatOnly,
     /// 最严一档：仅 `chat` 主会话，连追问会话（side_chat）与队员会话都不放行。
     /// 本函数只拿到 `local_conversation` 布尔值，判不了 kind 本身，
     /// 因此这一档在这里一律放行，真正的严判在 `RuntimeToolPolicy::tool_unavailable_reason`。
@@ -425,14 +421,6 @@ fn builtin_tool_runtime_unavailable_reason(
         BuiltinToolRuntimeScope::LocalConversation if local_conversation => None,
         BuiltinToolRuntimeScope::LocalConversation => {
             Some("plan 仅在本地会话中可用".to_string())
-        }
-        // 目前没有条目使用这一档，判定链保留：恢复旧的「主会话 + 追问会话都挂」口径时直接可用。
-        BuiltinToolRuntimeScope::LocalChatOnly if !conversation_resolved => {
-            Some("无法确认当前会话类型，该工具已安全跳过".to_string())
-        }
-        BuiltinToolRuntimeScope::LocalChatOnly if local_conversation => None,
-        BuiltinToolRuntimeScope::LocalChatOnly => {
-            Some("该工具仅在主会话与追问会话中可用".to_string())
         }
         // 本档位在这里一律放行：更严的「仅 chat 主会话」判定由
         // `RuntimeToolPolicy::tool_unavailable_reason` 补齐（那里拿得到会话 kind）。

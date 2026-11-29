@@ -11,13 +11,6 @@ struct ModelReply {
     round_logs_recorded_internally: bool,
 }
 
-#[expect(dead_code)]
-#[derive(Debug, Clone, Copy)]
-enum OpenAiApiKind {
-    ChatCompletions,
-    Responses,
-}
-
 fn genai_usage_to_log_value(usage: &genai::chat::Usage) -> Option<Value> {
     let prompt_details = usage.prompt_tokens_details.as_ref();
     let completion_details = usage.completion_tokens_details.as_ref();
@@ -883,7 +876,6 @@ async fn call_model_genai_stream_internal(
     api_config: &ResolvedApiConfig,
     model_name: &str,
     prepared: PreparedPrompt,
-    kind: OpenAiApiKind,
     on_delta: Option<&tauri::ipc::Channel<AssistantDeltaEvent>>,
     app_state: Option<&AppState>,
     usage_conversation_id: Option<&str>,
@@ -906,18 +898,11 @@ async fn call_model_genai_stream_internal(
             // 429 时下一次尝试会换到下一个 key。
             let api_config = resolve_request_api_config(api_config).await?;
             let request_api_key = consume_api_key_for_request(&api_config);
-            let adapter_kind = match kind {
-                OpenAiApiKind::ChatCompletions => resolve_provider_genai_adapter_kind(
-                    &api_config,
-                    model_name,
-                    provider_openai_chat_adapter_kind(&api_config, model_name),
-                ),
-                OpenAiApiKind::Responses => resolve_provider_genai_adapter_kind(
-                    &api_config,
-                    model_name,
-                    genai::adapter::AdapterKind::OpenAIResp,
-                ),
-            };
+            let adapter_kind = resolve_provider_genai_adapter_kind(
+                &api_config,
+                model_name,
+                provider_openai_chat_adapter_kind(&api_config, model_name),
+            );
             let mut request = build_provider_genai_request(&prepared)?;
             if let Some(definitions) = tool_definitions {
                 if !definitions.is_empty() {
@@ -988,7 +973,6 @@ async fn call_model_genai_stream(
         api_config,
         model_name,
         prepared,
-        OpenAiApiKind::ChatCompletions,
         None,
         app_state,
         usage_conversation_id,
@@ -1011,7 +995,6 @@ async fn call_model_genai_stream_with_tools(
         api_config,
         model_name,
         prepared,
-        OpenAiApiKind::ChatCompletions,
         None,
         app_state,
         usage_conversation_id,

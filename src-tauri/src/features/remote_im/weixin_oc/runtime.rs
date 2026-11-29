@@ -303,7 +303,6 @@ impl WeixinOcManager {
         let (cancel_tx, cancel_rx) = tokio::sync::oneshot::channel::<()>();
         let state = WeixinOcTypingState {
             ticket_state: WeixinOcTypingTicketState {
-                ilink_user_id: ilink_user_id.trim().to_string(),
                 typing_ticket,
                 ticket_context_token: ctx_token.clone(),
                 ticket_refresh_after: std::time::Instant::now()
@@ -621,18 +620,6 @@ impl WeixinOcManager {
         });
         self.tasks.write().await.insert(channel_id, handle);
         Ok(())
-    }
-
-    #[expect(dead_code)]
-    async fn start_channel(
-        &self,
-        channel: RemoteImChannelConfig,
-        state: AppState,
-    ) -> Result<(), String> {
-        let service_id = channel.id.clone();
-        self.port_service
-            .restart_serialized(&service_id, || async move { self.start_channel_inner(channel, state).await })
-            .await
     }
 
     pub(crate) async fn get_logs(&self, channel_id: &str) -> Vec<ChannelLogEntry> {
