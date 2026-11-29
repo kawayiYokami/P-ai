@@ -100,7 +100,9 @@ export function useChatConversationItemsDerivedState(bindings: Record<string, an
       messageCount: Number(item.messageCount || 0),
       agentId: String(item.boundAgentId || "").trim() || undefined,
       runtimeState: String(item.runtimeState || "").trim() || undefined,
-      updatedAt: item.lastMessageAt || item.updatedAt || "",
+      // 远程概览项的 lastMessageAt 后端取的是「最后一次 assistant 外发」，入站更晚时会偏旧；
+      // updatedAt 才是这条会话最后一次写入的时间，不能像本地项那样被 lastMessageAt 顶掉。
+      updatedAt: item.updatedAt || item.lastMessageAt || "",
       lastMessageAt: item.lastMessageAt || item.updatedAt || "",
       previewMessages: Array.isArray(item.previewMessages) ? item.previewMessages : [],
     })),

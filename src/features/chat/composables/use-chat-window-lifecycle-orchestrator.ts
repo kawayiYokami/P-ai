@@ -133,6 +133,7 @@ export function useChatWindowLifecycleOrchestrator(bindings: Record<string, any>
     currentForegroundAgentId: bindings.currentForegroundAgentId,
     hasVisionFallback: bindings.hasVisionFallback,
     unarchivedConversations: bindings.unarchivedConversations,
+    remoteImContactConversations: bindings.remoteImContactConversations,
     startupDataReady: bindings.startupDataReady,
     chatWorkspaceName: bindings.chatWorkspaceName,
     scheduleChatWindowActiveStateSync: bindings.scheduleChatWindowActiveStateSync,

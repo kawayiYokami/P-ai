@@ -4,7 +4,7 @@ import { chatStreamNeedsFrontendBind, invokeTauri } from "../../../services/taur
 import { toErrorMessage } from "../../../utils/error";
 import {
   clearLastActiveConversationId,
-  isValidConversationIdInCandidates,
+  isConversationIdInForegroundCandidates,
   readLastActiveConversationId,
 } from "../utils/last-active-conversation";
 import { createLatestTaskRunner, runForegroundSnapshotBindingTransaction, snapshotCanBindAssistantStream } from "./chat-foreground-coordinator";
@@ -267,10 +267,19 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
     }
   }
 
+  /** 刷新后恢复会话时的有效性判定：本地未归档 + 远程联系人会话都算「还在」。 */
+  function isRestorableConversationId(conversationId: string): boolean {
+    return isConversationIdInForegroundCandidates(
+      conversationId,
+      bindings.unarchivedConversations.value,
+      bindings.remoteImContactConversations?.value,
+    );
+  }
+
   function pickForegroundConversationId(candidates: any[]): string {
     const storedConversationId = readLastActiveConversationId();
     if (storedConversationId) {
-      if (isValidConversationIdInCandidates(storedConversationId, candidates)) {
+      if (isRestorableConversationId(storedConversationId)) {
         return storedConversationId;
       }
       clearLastActiveConversationId();
@@ -347,7 +356,7 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
     const cid = String(conversationId || "").trim();
     if (!cid) return;
     const storedId = readLastActiveConversationId();
-    if (storedId && cid === storedId && !isValidConversationIdInCandidates(cid, bindings.unarchivedConversations.value)) {
+    if (storedId && cid === storedId && !isRestorableConversationId(cid)) {
       clearLastActiveConversationId();
       const fallbackId = pickForegroundConversationId(bindings.unarchivedConversations.value);
       if (fallbackId && fallbackId !== cid) {
@@ -480,7 +489,7 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
       const storedId = readLastActiveConversationId();
       const notFoundHint = /not found|不存在|找不到|os error 2|读取会话块元数据失败|conversation not found/i.test(msg);
       const isStaleStoredSwitch = !!storedId && cid === storedId;
-      if (isStaleStoredSwitch && (notFoundHint || !isValidConversationIdInCandidates(cid, bindings.unarchivedConversations.value))) {
+      if (isStaleStoredSwitch && (notFoundHint || !isRestorableConversationId(cid))) {
         clearLastActiveConversationId();
       }
       await showSwitchDiagnostic(stage, cid, previousConversationId, startedAt, error);

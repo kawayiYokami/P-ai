@@ -1,5 +1,8 @@
 import { watch } from "vue";
-import { writeLastActiveConversationId } from "../utils/last-active-conversation";
+import {
+  isConversationIdInForegroundCandidates,
+  writeLastActiveConversationId,
+} from "../utils/last-active-conversation";
 
 export function useChatWindowWatchersGlue(bindings: Record<string, any>) {
   watch(
@@ -18,7 +21,12 @@ export function useChatWindowWatchersGlue(bindings: Record<string, any>) {
       const cid = String(conversationId || "").trim();
       if (!cid) return;
       if (bindings.viewMode.value !== "chat") return;
-      if (!bindings.unarchivedConversations.value.some((item: any) => String(item?.conversationId || "").trim() === cid)) return;
+      // 远程联系人会话不在本地未归档列表里，只认本地列表会让它永远记不成「上次活动会话」。
+      if (!isConversationIdInForegroundCandidates(
+        cid,
+        bindings.unarchivedConversations.value,
+        bindings.remoteImContactConversations?.value,
+      )) return;
       writeLastActiveConversationId(cid);
     },
     { immediate: true },

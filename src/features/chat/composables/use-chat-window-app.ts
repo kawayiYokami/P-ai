@@ -342,6 +342,19 @@ export function useChatWindowApp() {
     loadDelegateConversations,
     deleteUnarchivedConversation: deleteUnarchivedConversationFromArchivesRaw,
   } = shellData.archivesView;
+  // 打开（含刷新后恢复）远程联系人会话时，左栏同步切到「远程」页：
+  // 左栏 tab 与活动会话各自持久化，两者可能对不上，会出现「会话是远程的、列表停在本地」。
+  watch(
+    () => String(currentChatConversationId.value || "").trim(),
+    (conversationId) => {
+      if (!conversationId || viewMode.value !== "chat") return;
+      if (chatLeftPanelMode.value === "contact") return;
+      const isRemoteContactConversation = remoteImContactConversations.value.some(
+        (item: { conversationId?: string }) => String(item?.conversationId || "").trim() === conversationId,
+      );
+      if (isRemoteContactConversation) updateChatLeftPanelMode("contact");
+    },
+  );
   const { setConversationPlanMode } = shellData.conversationPlanMode;
   const {
     refreshActiveGoalTask,

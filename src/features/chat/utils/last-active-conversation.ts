@@ -38,3 +38,20 @@ export function isValidConversationIdInCandidates(
   if (!cid || !Array.isArray(candidates)) return false;
   return candidates.some((item) => String(item?.conversationId || "").trim() === cid);
 }
+
+/**
+ * 前台可恢复的会话＝本地未归档列表 + 远程联系人会话列表。
+ * 远程联系人会话不进本地未归档概览（后端 conversation_meta_visible_in_foreground_lists
+ * 明确排除 remote_im_contact），只按本地列表校验会把「上次打开的是远程会话」判成失效，
+ * 进而清掉记录、刷新后回落到本地会话。
+ */
+export function isConversationIdInForegroundCandidates(
+  conversationId: string,
+  localConversations: any[] | null | undefined,
+  remoteImContactConversations: any[] | null | undefined,
+): boolean {
+  return isValidConversationIdInCandidates(conversationId, [
+    ...(Array.isArray(localConversations) ? localConversations : []),
+    ...(Array.isArray(remoteImContactConversations) ? remoteImContactConversations : []),
+  ]);
+}
