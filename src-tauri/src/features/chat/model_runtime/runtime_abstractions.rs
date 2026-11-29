@@ -296,9 +296,13 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 let branch = value_string(member, "workBranch").unwrap_or_default();
                 let conversation = value_string(member, "conversationId").unwrap_or_default();
                 let short_id = member.get("shortId").and_then(Value::as_u64);
-                let mut line = format!("- {role} [{status}]");
-                if !state.is_empty() && !state.eq_ignore_ascii_case("idle") {
-                    line.push_str(&format!(" {state}"));
+                // 三格互斥：忙 / 闲 / 离。离队时不谈忙闲，也不再提示存活；error 不单列。
+                let alive = status.trim() == "active";
+                let mut line = format!("- {role}");
+                if alive {
+                    line.push_str(if state.trim().eq_ignore_ascii_case("busy") { " 忙" } else { " 闲" });
+                } else {
+                    line.push_str(" 离");
                 }
                 if !duty.is_empty() {
                     line.push(' ');
