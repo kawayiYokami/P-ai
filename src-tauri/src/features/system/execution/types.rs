@@ -18,8 +18,4 @@ struct ExecutionResult {
     stdout: Vec<u8>,
     stderr: Vec<u8>,
     duration_ms: u64,
-    #[expect(dead_code)]
-    shell_kind: String,
-    #[expect(dead_code)]
-    shell_path: String,
 }

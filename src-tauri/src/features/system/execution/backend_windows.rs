@@ -239,7 +239,6 @@ fn exec_windows_kill_and_collect_readers(
 #[cfg(target_os = "windows")]
 fn exec_windows_finish_normal_exit(
     spawned: SpawnedWindowsJob,
-    shell: &TerminalShellProfile,
 ) -> Result<ExecutionResult, String> {
     let SpawnedWindowsJob {
         mut child,
@@ -267,8 +266,6 @@ fn exec_windows_finish_normal_exit(
         stdout,
         stderr,
         duration_ms,
-        shell_kind: shell.kind.clone(),
-        shell_path: shell.path.clone(),
     })
 }
 
@@ -295,7 +292,7 @@ fn exec_run_with_windows_job_backend_blocking(
         }
         std::thread::sleep(std::time::Duration::from_millis(15));
     }
-    exec_windows_finish_normal_exit(spawned, shell)
+    exec_windows_finish_normal_exit(spawned)
 }
 
 #[cfg(target_os = "windows")]

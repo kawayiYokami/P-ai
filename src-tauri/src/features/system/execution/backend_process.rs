@@ -99,8 +99,6 @@ async fn exec_run_with_process_backend(
         stdout,
         stderr,
         duration_ms,
-        shell_kind: shell.kind.clone(),
-        shell_path: shell.path.clone(),
     })
 }
 
