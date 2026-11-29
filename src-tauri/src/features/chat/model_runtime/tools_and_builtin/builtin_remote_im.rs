@@ -306,8 +306,10 @@ async fn inline_segments_to_remote_im_content_items(
                 bytes_base64,
             } => {
                 let file_name = name.clone();
+                // sticker=true：表情走表情通道（OneBot image 段 sub_type=1），不当普通图片发。
                 out.push(serde_json::json!({
                     "type": "image",
+                    "sticker": true,
                     "mime": mime,
                     "name": file_name,
                     "bytesBase64": bytes_base64,

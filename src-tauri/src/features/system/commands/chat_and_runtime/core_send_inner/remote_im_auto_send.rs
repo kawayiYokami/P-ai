@@ -532,6 +532,37 @@ async fn remote_im_reply_delegate_finalize_group_reply_draft(
     }
 }
 
+/// 外发正文的表情库归属人格：优先取消息说话人，取不到时退回联系人会话的当前人格。
+///
+/// 表情库按人格私有，人格为空等于整条表情通道失效——`:表情名:` 会原样发给对方。
+/// 逐轮外发是正文产出点直接发出的，不携带 assistant 消息，所以这个兜底是常规路径，
+/// 不是异常路径：远程应答里「发消息的人格」就是这个联系人会话的人格。
+fn remote_im_outbound_speaker_agent_id(
+    state: &AppState,
+    contact: &RemoteImContact,
+    assistant_message: Option<&ChatMessage>,
+) -> Option<String> {
+    assistant_message
+        .and_then(|message| message.speaker_agent_id.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            contact
+                .bound_conversation_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .and_then(|conversation_id| {
+                    conversation_service_v2()
+                        .get_conversation_meta(state, conversation_id)
+                        .ok()
+                        .map(|meta| meta.agent_id.trim().to_string())
+                })
+                .filter(|value| !value.is_empty())
+        })
+}
+
 async fn remote_im_auto_send_assistant_reply_to_source(
     state: &AppState,
     source: &RemoteImActivationSource,
@@ -614,14 +645,14 @@ async fn remote_im_auto_send_assistant_reply_to_source(
             rewritten
         })
     };
+    let speaker_agent_id =
+        remote_im_outbound_speaker_agent_id(state, &contact, assistant_message);
     let content = if let Some(segments) = persisted_segments.as_ref() {
         inline_segments_to_remote_im_content_items(segments).await?
     } else {
         remote_im_build_text_content_items(
             state,
-            assistant_message
-                .and_then(|message| message.speaker_agent_id.as_deref())
-                .unwrap_or(""),
+            speaker_agent_id.as_deref().unwrap_or(""),
             &outbound_text,
         )
         .await?

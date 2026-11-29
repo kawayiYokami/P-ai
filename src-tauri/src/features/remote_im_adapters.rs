@@ -113,9 +113,21 @@ fn remote_im_onebot_message_segments(payload: &Value) -> Vec<Value> {
                 if file_value.is_empty() {
                     continue;
                 }
+                let mut data = serde_json::json!({ "file": file_value });
+                // 表情图走表情通道而不是普通图片：sub_type=1 + summary 让客户端按表情渲染。
+                // 判据只看内容项自带的 sticker 标记，普通图片绝不加这两个字段——
+                // 加了会把正常图片显示成表情，比发不出去更糟。
+                if item
+                    .get("sticker")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                {
+                    data["sub_type"] = serde_json::json!(1);
+                    data["summary"] = serde_json::json!("[动画表情]");
+                }
                 out.push(serde_json::json!({
                     "type": "image",
-                    "data": {"file": file_value}
+                    "data": data
                 }));
             }
             "file" => {
@@ -1843,6 +1855,33 @@ mod remote_im_adapter_tests {
                 .and_then(Value::as_str),
             Some("base64://ZmlsZQ==")
         );
+    }
+
+    #[test]
+    fn onebot_segments_should_mark_sticker_image_with_sub_type() {
+        let payload = serde_json::json!({
+            "content": [
+                {"type":"image","sticker":true,"bytesBase64":"YWJj"},
+                {"type":"image","bytesBase64":"ZGVm"}
+            ]
+        });
+        let segments = remote_im_onebot_message_segments(&payload);
+
+        let sticker = segments[0].get("data").expect("sticker data");
+        assert_eq!(
+            sticker.get("sub_type").and_then(Value::as_u64),
+            Some(1),
+            "表情图必须走表情样式（sub_type=1）"
+        );
+        assert_eq!(
+            sticker.get("summary").and_then(Value::as_str),
+            Some("[动画表情]")
+        );
+
+        // 只有表情这么渲染：普通图片带上 sub_type 会被客户端显示成表情。
+        let plain = segments[1].get("data").expect("plain data");
+        assert!(plain.get("sub_type").is_none(), "普通图片不得带 sub_type");
+        assert!(plain.get("summary").is_none(), "普通图片不得带 summary");
     }
 
     #[test]

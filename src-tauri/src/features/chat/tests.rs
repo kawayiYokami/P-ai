@@ -2674,6 +2674,28 @@
         assert_eq!(contact.remote_contact_id, "contact-a");
     }
 
+    // 逐轮外发不带 assistant 消息（正文产出点直接发出），`:表情名:` 能否解析完全依赖这个人格兜底：
+    // 取到空串时表情库是「空库」，整串 `:得意::坏笑:` 会原样发给对方。
+    #[test]
+    fn remote_im_outbound_speaker_agent_id_should_fall_back_to_bound_conversation_agent() {
+        let (state, activation_source, _conversation_id, _assistant_message_id, _assistant_text) =
+            seed_remote_im_auto_send_test_state(serde_json::json!({ "mockSend": true }));
+        let contact = state_service_find_remote_im_contact_by_identity(
+            &state,
+            &activation_source.channel_id,
+            &activation_source.remote_contact_type,
+            &activation_source.remote_contact_id,
+        )
+        .expect("find contact")
+        .expect("contact exists");
+
+        assert_eq!(
+            remote_im_outbound_speaker_agent_id(&state, &contact, None).as_deref(),
+            Some(DEFAULT_AGENT_ID),
+            "取不到说话人时必须退回联系人会话的人格，否则表情库为空、表情原样外发"
+        );
+    }
+
     #[test]
     fn remote_im_auto_send_and_record_decision_should_update_message_after_mock_send() {
         let (state, activation_source, conversation_id, assistant_message_id, assistant_text) =

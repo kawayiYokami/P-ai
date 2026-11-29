@@ -715,6 +715,40 @@ fn meme_token_is_valid(name: &str) -> bool {
         && !trimmed.chars().any(char::is_control)
 }
 
+/// 表情标记两侧可能被模型套上的成对包裹符号（对齐 AngelSmile 的口径）。
+/// 只有两侧确实成对才向外扩，单侧一律不动——避免误伤正文里本来就在用的括号。
+const MEME_WRAPPER_PAIRS: [(char, char); 7] = [
+    ('[', ']'),
+    ('【', '】'),
+    ('（', '）'),
+    ('(', ')'),
+    ('「', '」'),
+    ('『', '』'),
+    ('“', '”'),
+];
+
+/// 把紧贴表情标记的成对包裹符号一并纳入替换范围，返回新的 `[start, end)`。
+fn meme_expand_wrapper(text: &str, start: usize, end: usize) -> (usize, usize) {
+    if start == 0 || end >= text.len() {
+        return (start, end);
+    }
+    let opener = match text[..start].chars().next_back() {
+        Some(ch) => ch,
+        None => return (start, end),
+    };
+    let closer = match text[end..].chars().next() {
+        Some(ch) => ch,
+        None => return (start, end),
+    };
+    if MEME_WRAPPER_PAIRS
+        .iter()
+        .any(|(open, close)| *open == opener && *close == closer)
+    {
+        return (start - opener.len_utf8(), end + closer.len_utf8());
+    }
+    (start, end)
+}
+
 fn resolve_text_to_persisted_meme_segments(
     state: &AppState,
     agent_id: &str,
@@ -747,9 +781,11 @@ fn resolve_text_to_persisted_meme_segments(
             scan_cursor = start + 1;
             continue;
         };
-        if start > text_cursor {
+        // 标记整段是 `:name:`，右边界是闭冒号之后一格；再向外吃成对包裹符号。
+        let (replace_start, replace_end) = meme_expand_wrapper(text, start, end + 1);
+        if replace_start > text_cursor {
             segments.push(PersistedMemeSegment::Text {
-                text: text[text_cursor..start].to_string(),
+                text: text[text_cursor..replace_start].to_string(),
             });
         }
         let raw = std::fs::read(&chosen.absolute_path).map_err(|err| {
@@ -765,8 +801,8 @@ fn resolve_text_to_persisted_meme_segments(
             bytes_base64: B64.encode(raw),
         });
         matched_any = true;
-        scan_cursor = end + 1;
-        text_cursor = end + 1;
+        scan_cursor = replace_end;
+        text_cursor = replace_end;
     }
 
     if !matched_any {
@@ -1352,6 +1388,37 @@ pub(crate) mod builtin_meme_tests {
             segments.get(1),
             Some(PersistedMemeSegment::Meme { name, .. }) if name == "坏笑粉毛"
         ));
+    }
+
+    #[test]
+    fn resolve_text_to_persisted_meme_segments_should_eat_paired_wrappers() {
+        let state = meme_test_state();
+        write_test_png(&test_meme_root(&state).join("坏笑.webp"));
+
+        // 成对包裹符号跟着标记一起消失，正文里不留孤零零的括号。
+        let segments = resolve_text_to_persisted_meme_segments(
+            &state,
+            TEST_AGENT_ID,
+            "前缀[:坏笑:]后缀【:坏笑:】尾",
+        )
+        .expect("resolve meme segments")
+        .expect("segments");
+        assert_eq!(segments.len(), 5);
+        assert!(matches!(&segments[0], PersistedMemeSegment::Text { text } if text == "前缀"));
+        assert!(matches!(&segments[1], PersistedMemeSegment::Meme { name, .. } if name == "坏笑"));
+        assert!(matches!(&segments[2], PersistedMemeSegment::Text { text } if text == "后缀"));
+        assert!(matches!(&segments[3], PersistedMemeSegment::Meme { name, .. } if name == "坏笑"));
+        assert!(matches!(&segments[4], PersistedMemeSegment::Text { text } if text == "尾"));
+
+        // 单侧不配对时不动：正文里本来就在用的括号不能被误吃。
+        let single = resolve_text_to_persisted_meme_segments(
+            &state,
+            TEST_AGENT_ID,
+            "正文[:坏笑:",
+        )
+        .expect("resolve meme segments")
+        .expect("segments");
+        assert!(matches!(&single[0], PersistedMemeSegment::Text { text } if text == "正文["));
     }
 
     #[test]

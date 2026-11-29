@@ -1372,6 +1372,18 @@ function resolveMessageMentions(message: ChatMessage): ChatMentionTarget[] {
   return mentions;
 }
 
+// 表情标记两侧可能被模型套上的成对包裹符号，与后端 meme_expand_wrapper 同一张表。
+// 只有两侧确实成对才吃，单侧一律不动，避免误伤正文里本来就在用的括号。
+const MEME_WRAPPER_PAIRS: Record<string, string> = {
+  "[": "]",
+  "【": "】",
+  "（": "）",
+  "(": ")",
+  "「": "」",
+  "『": "』",
+  "“": "”",
+};
+
 export function applyMemeAnnotationReplacements(text: string, annotations?: MemeAnnotation[]): string {
   if (!annotations || annotations.length === 0) return text;
   let cursor = 0;
@@ -1395,10 +1407,10 @@ export function applyMemeAnnotationReplacements(text: string, annotations?: Meme
     if (nextIndex < 0) continue;
     let replaceStart = nextIndex;
     let replaceEnd = nextIndex + token.length;
-    // AI 常写成 (:坏笑:) / （:坏笑:），替换时一并吃掉成对括号
+    // AI 常写成 [:坏笑:] / 【:坏笑:】 / （:坏笑:） 这类形式，替换时一并吃掉成对包裹符号
     const open = replaceStart > 0 ? text[replaceStart - 1] : "";
     const close = replaceEnd < text.length ? text[replaceEnd] : "";
-    if ((open === "(" && close === ")") || (open === "（" && close === "）")) {
+    if (open && MEME_WRAPPER_PAIRS[open] === close) {
       replaceStart -= 1;
       replaceEnd += 1;
     }
