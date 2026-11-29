@@ -502,7 +502,7 @@
                       <button
                         type="button"
                         class="btn btn-ghost btn-sm gap-1 text-error hover:bg-error/15"
-                        @click="$emit('clearChatError')"
+                        @click="dismissChatErrorBanner"
                       >
                         <AppIcon name="close" class="h-3.5 w-3.5" />
                         <span>{{ t("common.close") }}</span>
@@ -511,10 +511,12 @@
                   </div>
                   <span
                     class="block max-h-32 min-w-0 overflow-y-auto whitespace-pre-wrap break-words text-center leading-5"
-                    :class="chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success'
+                    :class="chatStatusBanner.quiet
                       ? ''
-                      : 'text-base-content/80 ecall-shimmer-text ecall-reasoning-shimmer'"
-                    :data-shimmer-text="chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success' ? '' : chatStatusBanner.text"
+                      : chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success'
+                        ? ''
+                        : 'text-base-content/80 ecall-shimmer-text ecall-reasoning-shimmer'"
+                    :data-shimmer-text="chatStatusBanner.quiet || chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success' ? '' : chatStatusBanner.text"
                   >{{ chatStatusBanner.text }}</span>
                 </div>
               </div>
@@ -587,7 +589,6 @@
             :chat-input="chatInput" :instruction-presets="instructionPresets" :mention-entries="mentionEntries"
             :selected-mentions="selectedMentions"
             :clipboard-images="clipboardImages" :queued-attachment-notices="queuedAttachmentNotices"
-            :link-open-error-text="linkOpenErrorText"
             :conversation-call-primary-api-config-id="conversationCallPrimaryApiConfigId"
             :preferred-chat-model-id="preferredChatModelId"
             :chat-model-options="chatModelOptions"
@@ -1088,6 +1089,7 @@ import { buildConversationSections, buildWorkspaceConversationSections, canonica
 import { defaultWorkspaceNameFromPath, normalizeWorkspacePathKey, stripExtendedPathPrefix } from "../../../utils/shell-workspaces";
 import { recentWorkspacePaths } from "../../../utils/recent-workspaces";
 import { type ChatRenderItem, isRightAlignedMessage, isCompactionBlock, canOpenInFileReader, fileExtensionFromPath } from "../utils/chat-render";
+import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import { CHAT_HTML_READER_KEY, type ChatHtmlReaderRequest } from "../utils/chat-html-reader";
 import { isSessionPersonaBlock as isSessionPersonaBlockShared, isUserBlock, TIMELINE_TOOL_BREAK, buildTimelineAnchors, type TimelineAnchor } from "../utils/timeline-anchors";
 import { computeTimelineSegmentStarts, resolveTimelineVisibleStartIndex } from "../utils/timeline-segments";
@@ -1475,10 +1477,10 @@ const { playingAudioId, copyMessage, stopAudioPlayback, toggleAudioPlayback } = 
 const transientNotice = ref<ChatStatusBanner | null>(null);
 let transientNoticeTimer = 0;
 
-function showTransientNotice(text: string, tone: ChatStatusBannerTone = "success") {
+function showTransientNotice(text: string, tone: ChatStatusBannerTone = "success", quiet = false) {
   const next = String(text || "").trim();
   if (!next) return;
-  transientNotice.value = { text: next, tone };
+  transientNotice.value = { text: next, tone, quiet };
   if (transientNoticeTimer) window.clearTimeout(transientNoticeTimer);
   transientNoticeTimer = window.setTimeout(() => {
     transientNotice.value = null;
@@ -1833,13 +1835,26 @@ const chatStatusBanner = computed(() => {
   if (chatStorageRepairing.value) {
     return { text: t("chat.storageRepairPaused"), tone: "info" as ChatStatusBannerTone };
   }
+  // 打开链接失败也走这条标准报错条：它可以被关掉，不像自绘提示那样只能干看着。
+  if (linkOpenErrorText.value) {
+    return { text: linkOpenErrorText.value, tone: "error" as ChatStatusBannerTone };
+  }
   if (transientNotice.value) return transientNotice.value;
   return baseChatStatusBanner.value;
 });
 const requestErrorTitle = computed(() => {
+  if (linkOpenErrorText.value) return t("status.openLinkFailedTitle");
   const title = t("status.errorTitleRequest");
   return title === "status.errorTitleRequest" ? "请求发生错误" : title;
 });
+/** 报错条上的关闭：只清这条横幅自己的来源，不顺手把请求错误一起清掉。 */
+function dismissChatErrorBanner() {
+  if (linkOpenErrorText.value) {
+    linkOpenErrorText.value = "";
+    return;
+  }
+  emit("clearChatError");
+}
 const conversationInteractionBusy = computed(() =>
   props.conversationBusy || isOrganizingContextBusy.value || chatStorageRepairing.value,
 );
@@ -4884,6 +4899,7 @@ async function handleAssistantLinkClick(event: MouseEvent) {
     if (!isAssistantSpacePath(path) && await openTransportLocalFileReference(path)) {
       return;
     }
+    if (await notifyIfLocalFileMissing(path)) return;
     try {
       const result = await readTransportChatImage({ path, mime: "image/png", original: true });
       const dataUrl = String(result?.dataUrl || "").trim();
@@ -4914,6 +4930,7 @@ async function handleAssistantLinkClick(event: MouseEvent) {
     if (await openTransportLocalFileReference(href)) {
       return;
     }
+    if (await notifyIfLocalFileMissing(localPath)) return;
     try {
       if (canOpenInFileReader(localPath) || !fileExtensionFromPath(localPath)) {
         if (!fileExtensionFromPath(localPath)) {
@@ -4940,11 +4957,29 @@ async function handleAssistantLinkClick(event: MouseEvent) {
   linkOpenErrorText.value = t("status.openLinkFailed", { err: href });
 }
 
-function openLocalFileInChatReader(path: string, line?: number) {
-  emit("openChatReaderFile", path, line);
+/**
+ * 点链接之前问一次存在性：不存在就什么都不开，只给一条会自己消失的 info。
+ *
+ * 只在用户点的那一刻问，渲染时一律不碰后端——渲染是纯的，问了就是每个字符一次 IPC。
+ */
+async function notifyIfLocalFileMissing(path: string): Promise<boolean> {
+  if (!fileExtensionFromPath(path)) return false;
+  try {
+    const stat = await invokeTauri<{ exists?: boolean }>("fileReader.statFile", { path });
+    if (stat?.exists) return false;
+  } catch {
+    // 探测失败不拦路：交给后面的打开流程按真实错误处理。
+    return false;
+  }
+  const normalized = String(path || "").replace(/\\/g, "/");
+  const name = normalized.slice(normalized.lastIndexOf("/") + 1) || normalized;
+  showTransientNotice(t("status.openLinkMissing", { name }), "info", true);
+  return true;
 }
 
-function openLocalDirectoryInChatReader(path: string, line?: number) {
+function openLocalFileInChatReader(path: string, line?: number) {
+  emit("openChatReaderFile", path, line);
+}function openLocalDirectoryInChatReader(path: string, line?: number) {
   emit("openChatReaderDirectory", path, line);
 }
 
@@ -4961,6 +4996,7 @@ function handleFileLinkOpenInSidebar(payload: { path: string; line?: number }) {
 }
 
 async function openFileLinkReferenceInReader(path: string, line?: number) {
+  if (await notifyIfLocalFileMissing(path)) return;
   try {
     if (canOpenInFileReader(path) || !fileExtensionFromPath(path)) {
       if (!fileExtensionFromPath(path)) {
@@ -4983,7 +5019,10 @@ async function openFileInReader(path: string, line?: number) {
   if (!panel) {
     throw new Error("文件阅读面板尚未就绪");
   }
-  await panel.openPath(path, { targetLine: line });
+  const opened = await panel.openPath(path, { targetLine: line });
+  if (!opened) {
+    throw new FileReaderMissingFileError(path);
+  }
   // 从聊天跳转打开文件后收起左侧文件夹/Git 栏，让内容区占满（目录内双击打开不受影响）
   panel.closeDirectoryTree();
 }

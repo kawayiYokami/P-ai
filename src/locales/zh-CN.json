@@ -1760,6 +1760,7 @@
   "chat": {
     "fileLinkMenu": {
       "openInSidebar": "在侧边打开",
+      "openInFileReaderWindow": "在 PAI 文档浏览窗口打开",
       "revealInFolder": "定位文件",
       "openInVscode": "在 VS Code 中打开",
       "saveAs": "另存为",
@@ -2679,6 +2680,8 @@
     "archiveExported": "归档已导出（{format}）：{path}",
     "importArchiveDone": "归档导入完成：新增 {imported}，覆盖 {replaced}，总计 {total}。",
     "openLinkFailed": "打开链接失败: {err}",
+    "openLinkFailedTitle": "打开链接失败",
+    "openLinkMissing": "找不到这个文件：{name}",
     "openLinkUnsupportedInWeb": "网页端不支持打开本机目录。",
     "recordUnsupported": "当前环境不支持录音。",
     "microphonePermissionGranted": "录音权限已获取。",

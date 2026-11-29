@@ -34,6 +34,16 @@ describe("looksLikeInlineCodeFileHref", () => {
     expect(looksLikeInlineCodeFileHref("pnpm typecheck && pnpm test")).toBe(false);
     expect(looksLikeInlineCodeFileHref("")).toBe(false);
   });
+
+  // 后缀一律小写：大写后缀基本不是文件名，而是句中点的延伸、版本号或缩写。
+  // 把它当文件会直接去调系统 opener，然后以「找不到指定的文件」收场。
+  it("后缀不是全小写就不当文件", () => {
+    expect(looksLikeInlineCodeFileHref("README.MD")).toBe(false);
+    expect(looksLikeInlineCodeFileHref("src/App.TS")).toBe(false);
+    expect(looksLikeInlineCodeFileHref("Foo.Bar")).toBe(false);
+    expect(looksLikeInlineCodeFileHref("data.JSON:12")).toBe(false);
+    expect(looksLikeInlineCodeFileHref("data.json:12")).toBe(true);
+  });
 });
 
 describe("parseLocalFileReference", () => {

@@ -1,11 +1,5 @@
 <template>
   <div>
-    <div
-      v-if="linkOpenErrorText"
-      class="alert alert-warning mb-2 py-2 px-3 text-sm whitespace-pre-wrap break-all max-h-24 overflow-auto"
-    >
-      <span>{{ linkOpenErrorText }}</span>
-    </div>
     <ChatSelectionActionPanel
       v-if="selectionModeEnabled"
       :show-conversation-actions="showConversationActions"
@@ -734,7 +728,6 @@ const props = withDefaults(defineProps<{
   mentionEntries: ChatMentionEntry[];
   selectedMentions: ChatMentionTarget[];
   clipboardImages: BinaryAttachment[];  queuedAttachmentNotices: QueuedAttachmentNotice[];
-  linkOpenErrorText: string;
   conversationCallPrimaryApiConfigId: string;
   preferredChatModelId?: string;
   chatModelOptions: ApiConfigItem[];

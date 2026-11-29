@@ -1760,6 +1760,7 @@
   "chat": {
     "fileLinkMenu": {
       "openInSidebar": "Open in sidebar",
+      "openInFileReaderWindow": "Open in PAI document browser",
       "revealInFolder": "Reveal file",
       "openInVscode": "Open in VS Code",
       "saveAs": "Save as",
@@ -2679,6 +2680,8 @@
     "archiveExported": "Archive exported ({format}): {path}",
     "importArchiveDone": "Archive import finished: added {imported}, replaced {replaced}, total {total}.",
     "openLinkFailed": "Open link failed: {err}",
+    "openLinkFailedTitle": "Failed to open link",
+    "openLinkMissing": "File not found: {name}",
     "openLinkUnsupportedInWeb": "Opening local folders is not supported on web.",
     "recordUnsupported": "Recording is not supported in this environment.",
     "microphonePermissionGranted": "Microphone permission granted.",

@@ -35,7 +35,10 @@ export function fileExtensionFromPath(path: string): string {
   if (FILE_READER_EXTENSIONS.has(lowerFileName)) return lowerFileName;
   const dotIndex = normalizedFileName.lastIndexOf(".");
   if (dotIndex <= 0 || dotIndex === normalizedFileName.length - 1) return "";
-  return normalizedFileName.slice(dotIndex + 1).toLowerCase();
+  const extension = normalizedFileName.slice(dotIndex + 1);
+  // 后缀一律小写：`.MD`、`.Json` 这种不是文件，而是句子里的点延伸、版本号或缩写。
+  if (extension !== extension.toLowerCase()) return "";
+  return extension;
 }
 
 export function canOpenInFileReader(path: string): boolean {

@@ -3,7 +3,7 @@ import type { ChatConversationOverviewItem, ChatMentionTarget, ChatTodoItem } fr
 import type { TerminalApprovalConversationItem } from "../../shell/composables/use-terminal-approval";
 
 export type ChatStatusBannerTone = "default" | "error" | "success" | "info";
-export type ChatStatusBanner = { text: string; tone: ChatStatusBannerTone };
+export type ChatStatusBanner = { text: string; tone: ChatStatusBannerTone; quiet?: boolean };
 
 export function useChatConversationCtx(
   props: {

@@ -623,6 +623,14 @@
         >
           {{ t('fileReader.openContainingFolder') }}
         </button>
+        <button
+          v-if="localFileSystemAvailable && contextMenuTargetCanOpenInDocumentBrowser"
+          type="button"
+          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          @click.stop="openContextMenuInDocumentBrowser"
+        >
+          {{ t('fileReader.openInDocumentBrowser') }}
+        </button>
         <template v-if="contextMenuTarget.kind === 'file'">
           <button
             type="button"
@@ -720,6 +728,7 @@ import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
 import { FILE_READER_VIRTUAL_BLOCK_LINE_HEIGHT_PX } from "../constants";
+import { FILE_MISSING_ERROR_HINT } from "../file-reader-errors";
 import PanelTabStrip from "../../shared/components/PanelTabStrip.vue";
 import FileTreeMenu from "./FileTreeMenu.vue";
 import GitPanel from "./GitPanel.vue";
@@ -1774,7 +1783,7 @@ function contextMenuPositionFromEvent(event: MouseEvent, options: { width?: numb
 function openPathOnlyContextMenu(path: string, event: MouseEvent) {
   const normalizedPath = normalizePath(path);
   if (!normalizedPath) return;
-  contextMenuPosition.value = contextMenuPositionFromEvent(event, { height: localFileSystemAvailable ? 76 : 42 });
+  contextMenuPosition.value = contextMenuPositionFromEvent(event, { height: localFileSystemAvailable ? 110 : 42 });
   contextMenuTarget.value = {
     kind: "path",
     path: normalizedPath,
@@ -1901,6 +1910,21 @@ function openContextMenuDirectory() {
   const target = contextMenuTarget.value;
   closeContextMenu();
   void openDirectoryInFileManager(target?.path || "");
+}
+
+/** 右键目标是可丢给独立窗口的文件；目录没有后缀，不进这一项。 */
+const contextMenuTargetCanOpenInDocumentBrowser = computed(() => {
+  const target = contextMenuTarget.value;
+  if (!target || target.kind === "address") return false;
+  return !!extensionFromPath(target.path);
+});
+
+function openContextMenuInDocumentBrowser() {
+  const target = contextMenuTarget.value;
+  closeContextMenu();
+  const path = String(target?.path || "").trim();
+  if (!path) return;
+  void openInDocumentBrowser(path);
 }
 
 // ==================== Context Capture ====================
@@ -2403,9 +2427,9 @@ async function scrollActiveFileToLine(line: number) {
   captureVisibleRangeContextNow({ force: true });
 }
 
-async function openPath(path: string, options: { reuseActiveTab?: boolean; targetLine?: number } = {}) {
+async function openPath(path: string, options: { reuseActiveTab?: boolean; targetLine?: number } = {}): Promise<boolean> {
   const normalizedPath = normalizePath(path);
-  if (!normalizedPath) return;
+  if (!normalizedPath) return false;
   // 覆盖模式下目录树占满面板，打开文件先收起树让内容可见；目录定位统一由 activePath 监听处理
   collapseDirectoryTreeForOverlayOpen();
   const shouldResetScrollAfterOpen = !sameNormalizedPath(activePath.value, normalizedPath);
@@ -2416,7 +2440,7 @@ async function openPath(path: string, options: { reuseActiveTab?: boolean; targe
     if (shouldResetScrollAfterOpen) {
       void resetScrollAndCaptureFirstPage();
     }
-    return;
+    return true;
   }
   let tab = upsertLoadingTab(normalizedPath, !!options.reuseActiveTab);
   const localKind = fileKindFromPath(normalizedPath);
@@ -2441,7 +2465,7 @@ async function openPath(path: string, options: { reuseActiveTab?: boolean; targe
       void resetActiveContentScrollToTop();
     }
     emit("openPath", normalizedPath);
-    return;
+    return true;
   }
   try {
     const payload = await requestFileReaderFile(normalizedPath);
@@ -2475,11 +2499,20 @@ async function openPath(path: string, options: { reuseActiveTab?: boolean; targe
     if (options.targetLine) {
       await scrollActiveFileToLine(options.targetLine);
     }
+    return true;
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    // 目标已经不在了：撤掉刚建的空白标签，返回 false 让调用方决定怎么提示。
+    // 面板自己不当事故处理——「打不开」在多数场景里只需要一句会消失的话。
+    if (message.includes(FILE_MISSING_ERROR_HINT)) {
+      closeTab(normalizedPath);
+      return false;
+    }
     tab.loaded = true;
     tab.loading = false;
-    tab.error = error instanceof Error ? error.message : String(error);
+    tab.error = message;
     replaceTabState(tab);
+    return true;
   }
 }
 

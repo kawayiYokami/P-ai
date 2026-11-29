@@ -80,14 +80,27 @@ export function looksLikeInlineCodeFileHref(raw: string): boolean {
   if (isAbsoluteLocalPath(path)) return true;
   if (/^\.{1,2}\//.test(path)) return true;
   // 含分隔符的相对路径，`a/` `b/` diff 前缀也落在这里：
-  // 末段必须带扩展名，否则 `base-100/50` 这种色值 token 也会被当成路径
+  // 末段必须带小写后缀，否则 `base-100/50` 这种色值 token 也会被当成路径
   if (/[/\\]/.test(path)) {
     if (/[=<>"'`|?{}]/.test(path)) return false;
     const lastSegment = path.split(/[/\\]/).filter(Boolean).pop() || "";
-    return lastSegment.includes(".");
+    return hasLowercaseFileExtension(lastSegment);
   }
   // 裸文件名 / 后缀：`main.rs`、`app.ts`
-  return /^[^/\\.]+\.[A-Za-z0-9]{1,10}$/.test(path);
+  return /^[^/\\.]+\.[a-z0-9]{1,10}$/.test(path);
+}
+
+/**
+ * 末段是否带小写后缀。
+ *
+ * 后缀一律小写：`.MD`、`.Json` 这种不是文件名，而是句中点的延伸、版本号或缩写。
+ * 把它当文件，就会去调系统 opener，再以「找不到指定的文件」收场。
+ */
+function hasLowercaseFileExtension(segment: string): boolean {
+  const dotIndex = segment.lastIndexOf(".");
+  if (dotIndex <= 0 || dotIndex === segment.length - 1) return false;
+  const extension = segment.slice(dotIndex + 1);
+  return extension === extension.toLowerCase();
 }
 
 export type LocalFileReference = {

@@ -546,6 +546,7 @@ import { conversationRuntimeBusy } from "../../chat/utils/conversation-item-disp
 import type { TerminalApprovalConversationItem } from "../composables/use-terminal-approval";
 import type { BranchGuardCheck } from "../../chat/composables/use-chat-branch-guard";
 import ArchivesView from "../../archive/views/ArchivesView.vue";
+import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import MemoryDialog from "../../memory/components/dialogs/MemoryDialog.vue";
 import TeamManagementDialog, { type TeamManageMember } from "../../chat/components/dialogs/TeamManagementDialog.vue";
 import { resolveSideConversationPanel, resolveSideConversationTabsToClose } from "../../chat/composables/side-conversation-panel";
@@ -1303,7 +1304,14 @@ async function openChatReaderFile(path: string, line?: number) {
     if (!chatView) throw new Error("文件阅读面板尚未就绪");
     await chatView.openFileInReader(path, line);
   } catch (error) {
-    showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
+    // 目标已经不在：给一条会自己消失的 info，不摆成事故。
+    if (error instanceof FileReaderMissingFileError) {
+      const normalized = String(path || "").replace(/\\/g, "/");
+      const name = normalized.slice(normalized.lastIndexOf("/") + 1) || normalized;
+      showChatNotice(props.t("status.openLinkMissing", { name }), "info");
+    } else {
+      showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
+    }
   } finally {
     readerOpenPending.value = false;
   }
@@ -1321,7 +1329,13 @@ async function openChatReaderDirectory(path: string, line?: number) {
       await chatView.openFileInReader(path, line);
     }
   } catch (error) {
-    showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
+    if (error instanceof FileReaderMissingFileError) {
+      const normalized = String(path || "").replace(/\\/g, "/");
+      const name = normalized.slice(normalized.lastIndexOf("/") + 1) || normalized;
+      showChatNotice(props.t("status.openLinkMissing", { name }), "info");
+    } else {
+      showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
+    }
   } finally {
     readerOpenPending.value = false;
   }
