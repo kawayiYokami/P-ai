@@ -1230,6 +1230,14 @@ fn externalize_message_parts_to_media_refs(
     let mut changed = false;
     for part in parts {
         let replacement = match part {
+            // 未物化的远程媒体引用只有地址、没有字节：原样留着，绝不能按内联 base64 解释，
+            // 否则会变成 `media/legacy-unavailable/<sha>.png` 这种根本不存在的本地文件，
+            // 地址在持久化那一刻就永久丢了。与 `canonicalize_message_parts_for_persistence` 同一判据。
+            MessagePart::Image { bytes_base64, .. } | MessagePart::Audio { bytes_base64, .. }
+                if is_remote_media_ref(bytes_base64) =>
+            {
+                None
+            }
             MessagePart::Image {
                 mime,
                 bytes_base64,

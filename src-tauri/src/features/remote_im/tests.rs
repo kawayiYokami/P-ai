@@ -2304,6 +2304,100 @@
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
 
+    /// 群聊入站带着未物化媒体引用时，持久化后必须仍是 `@remote:<地址>`。
+    ///
+    /// 事故形态：外部化函数把 `@remote:` 当内联 base64 解释，解码失败后写成
+    /// `media/legacy-unavailable/<sha>.png` 这种根本不存在的本地文件——地址在入库那一刻就
+    /// 永久丢了，前端既出不了草稿也点不出下载，用户看到的是一行「附件不可用」。
+    #[tokio::test]
+    async fn remote_im_group_inbound_should_keep_remote_media_ref_after_persist() {
+        let state = remote_im_test_state();
+        let config = AppConfig {
+            remote_im_channels: vec![remote_im_test_channel(
+                "channel-a",
+                RemoteImChannelBehaviorSettings::default(),
+            )],
+            ..AppConfig::default()
+        };
+        write_config(&state.config_path, &config).expect("write config");
+
+        let mut contact = remote_im_test_contact("contact-remote-media", "");
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-remote-media".to_string();
+        contact.remote_contact_name = "媒体测试群".to_string();
+        contact.activation_mode = "keyword".to_string();
+        contact.activation_keywords = vec!["fairy".to_string()];
+        contact.bound_conversation_id = None;
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+
+        let remote_url = "https://example.com/photo.png";
+        let result = remote_im_enqueue_message_internal(
+            RemoteImEnqueueInput {
+                channel_id: "channel-a".to_string(),
+                platform: RemoteImPlatform::OnebotV11,
+                im_name: "QQ".to_string(),
+                remote_contact_type: "group".to_string(),
+                remote_contact_id: "group-remote-media".to_string(),
+                remote_contact_name: Some("媒体测试群".to_string()),
+                sender_id: "member-a".to_string(),
+                sender_name: "群友".to_string(),
+                sender_avatar_url: None,
+                platform_message_id: Some("message-remote-media".to_string()),
+                dingtalk_session_webhook: None,
+                dingtalk_session_webhook_expired_time: None,
+                session: SessionSelector {
+                    api_config_id: None,
+                    agent_id: String::new(),
+                    conversation_id: None,
+                },
+                payload: ChatInputPayload {
+                    text: Some("fairy 看这张图".to_string()),
+                    display_text: None,
+                    parts: Some(vec![ChatIngressPart::Attachment {
+                        path: None,
+                        bytes_base64: Some(format!("@remote:{remote_url}")),
+                        mime: "image/png".to_string(),
+                        name: "照片.png".to_string(),
+                    }]),
+                    images: None,
+                    audios: None,
+                    attachments: None,
+                    model: None,
+                    extra_text_blocks: None,
+                    mentions: None,
+                    provider_meta: None,
+                },
+            },
+            &state,
+        )
+        .await
+        .expect("enqueue group media");
+
+        assert!(
+            !result.conversation_id.is_empty(),
+            "群聊入站必须落到会话里，结果={result:?}"
+        );
+        let messages = conversation_service_v2()
+            .get_raw_recent_messages(&state, &result.conversation_id, 10)
+            .expect("read recent messages");
+        let stored_image = messages
+            .iter()
+            .flat_map(|message| message.parts.iter())
+            .find_map(|part| match part {
+                MessagePart::Image { bytes_base64, .. } => Some(bytes_base64.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| {
+                panic!("持久化后必须仍有一个图片内容项，实际消息={messages:?}")
+            });
+        assert_eq!(
+            stored_image,
+            format!("@remote:{remote_url}"),
+            "未物化引用必须在持久化后原样留着，不许换成任何本地路径"
+        );
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
     #[tokio::test]
     async fn remote_im_private_inbound_should_enqueue_guided_message_without_keyword() {
         let state = remote_im_test_state();
@@ -3857,6 +3951,29 @@
             }
             other => panic!("失败原因必须写成文本，实际={other:?}"),
         }
+
+        // 物化结果回写运行态快照：快照里再点一次不该重下同一张图，否则多轮委托每轮重下一遍。
+        let snapshot_part = lock_remote_im_reply_delegate_runtimes(&state)
+            .expect("lock runtimes")
+            .get(&delegate_id)
+            .and_then(|runtime| runtime.prompt_snapshot_messages.first().cloned())
+            .and_then(|message| message.parts.get(base_len).cloned())
+            .expect("运行态快照必须还在");
+        match snapshot_part {
+            MessagePart::Attachment { path, .. } => assert!(
+                std::path::Path::new(&path).is_file(),
+                "运行态快照必须回写成落盘形态，实际={path}"
+            ),
+            other => panic!("运行态快照必须回写成 Attachment，实际={other:?}"),
+        }
+        let _ = remote_im_reply_delegate_prompt_messages(&state, &delegate_id)
+            .await
+            .expect("read prompt again");
+        assert_eq!(
+            ok_mock.calls(),
+            1,
+            "回写之后同一张图不许按轮次再下一遍"
+        );
     }
 
     #[tokio::test]

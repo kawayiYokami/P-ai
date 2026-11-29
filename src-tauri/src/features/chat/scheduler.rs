@@ -797,6 +797,16 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
         let mut next_parts = Vec::<MessagePart>::with_capacity(deferred_message.parts.len());
 
         for part in deferred_message.parts.drain(..) {
+            // 未物化的远程媒体引用原样带给前端：它只有地址、没有字节，
+            // 按本地附件解释会把它写成一个不存在的 legacy-unavailable 文件，草稿就没了。
+            let is_unmaterialized_remote = matches!(
+                &part,
+                MessagePart::Image { bytes_base64, .. } if is_remote_media_ref(bytes_base64)
+            );
+            if is_unmaterialized_remote {
+                next_parts.push(part);
+                continue;
+            }
             match part {
                 MessagePart::Image {
                     mime,
