@@ -511,45 +511,53 @@ fn schedule_event_push_if_delegate(
 fn schedule_event_list_runs_inner(
     state: &AppState,
     conversation_id: &str,
+    delegate_id: Option<&str>,
 ) -> Result<Vec<ScheduleRun>, String> {
-    let key = conversation_id.trim();
-    if key.is_empty() {
+    let conversation_key = conversation_id.trim();
+    let delegate_key = delegate_id.map(str::trim).filter(|value| !value.is_empty());
+    if conversation_key.is_empty() && delegate_key.is_none() {
         return Ok(Vec::new());
     }
     let store = state
         .schedule_events
         .lock()
         .map_err(|_| "Failed to lock schedule events".to_string())?;
-    if let Some(deque) = store.runs_by_conversation.get(key) {
-        if !deque.is_empty() {
-            return Ok(deque.iter().cloned().collect());
+    // 应答委托的 run 以联系人会话为入队键，同一会话下堆着多条委托的 run；
+    // 委托详情给了 delegateId 就只认 delegate_id，不按会话聚合，否则会读到别人的轮次。
+    let in_memory: Vec<ScheduleRun> = match delegate_key {
+        Some(delegate_key) => {
+            let mut runs: Vec<ScheduleRun> = store
+                .runs_by_conversation
+                .values()
+                .flatten()
+                .filter(|run| run.delegate_id.as_deref() == Some(delegate_key))
+                .cloned()
+                .collect();
+            runs.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+            runs
         }
-    }
-    // remote_im_reply_delegate 以联系人会话为存储键，委托详情按 delegateId 查询会命中空；
-    // 全表回退按 run.delegateId / rootConversationId 聚合，避免键分裂导致时间线为空。
-    let mut fallback: Vec<ScheduleRun> = Vec::new();
-    for deque in store.runs_by_conversation.values() {
-        for run in deque {
-            if run.delegate_id.as_deref() == Some(key) || run.root_conversation_id.as_deref() == Some(key) {
-                fallback.push(run.clone());
-            }
-        }
-    }
-    if !fallback.is_empty() {
-        fallback.sort_by(|a, b| b.started_at.cmp(&a.started_at));
-        return Ok(fallback);
+        None => store
+            .runs_by_conversation
+            .get(conversation_key)
+            .map(|deque| deque.iter().cloned().collect())
+            .unwrap_or_default(),
+    };
+    if !in_memory.is_empty() {
+        return Ok(in_memory);
     }
     drop(store);
     // 重启后内存事件已清空：从持久化委托消息折叠合成结构 Run（无耗时时间线）。
     // 整读依据：合成时间线天然依赖全部 assistant 消息的完整 toolCall 事件集，
     // 轻量路径（block page / metadata）不提供 toolCall 展开；仅在内存查空的冷路径触发。
-    if key.starts_with("delegate-") {
-        if let Ok(Some(conversation)) = delegate_conversation_store_read(&state.data_path, key) {
+    let persisted_key = delegate_key.unwrap_or(conversation_key);
+    if persisted_key.starts_with("delegate-") {
+        if let Ok(Some(conversation)) =
+            delegate_conversation_store_read(&state.data_path, persisted_key)
+        {
             if let Some(run) = schedule_run_from_persisted_conversation(&conversation) {
                 return Ok(vec![run]);
             }
         }
-        return Ok(Vec::new());
     }
     Ok(Vec::new())
 }
@@ -1116,8 +1124,9 @@ fn schedule_event_clear_all(state: &AppState) -> Result<bool, String> {
 fn list_schedule_runs(
     state: State<'_, AppState>,
     conversation_id: String,
+    delegate_id: Option<String>,
 ) -> Result<Vec<ScheduleRun>, String> {
-    schedule_event_list_runs_inner(state.inner(), &conversation_id)
+    schedule_event_list_runs_inner(state.inner(), &conversation_id, delegate_id.as_deref())
 }
 
 fn schedule_event_estimated_json_bytes(store: &ScheduleEventStore) -> usize {

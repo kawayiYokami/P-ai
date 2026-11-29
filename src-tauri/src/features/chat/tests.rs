@@ -13443,8 +13443,8 @@
             serde_json::json!({"toolName": "exec"}),
         )
         .expect("push tool call");
-        let runs =
-            schedule_event_list_runs_inner(&state, delegate_id).expect("list by delegate id");
+        let runs = schedule_event_list_runs_inner(&state, contact_conversation_id, Some(delegate_id))
+            .expect("list by delegate id");
         assert_eq!(runs.len(), 1, "按 delegateId 必须查得到远程应答委托的 run");
         assert!(
             !runs[0].events.is_empty(),
@@ -13453,13 +13453,47 @@
     }
 
     #[test]
+    fn schedule_runs_by_delegate_should_not_leak_other_delegates_in_same_conversation() {
+        let state = test_chat_runtime_state();
+        let contact_conversation_id = "conversation-remote-contact";
+        for (delegate_id, run_id) in [
+            ("delegate-round-one", "run-1"),
+            ("delegate-round-two", "run-2"),
+        ] {
+            let mut runtime_context = RuntimeContext::default();
+            runtime_context.remote_im_reply_delegate_id = Some(delegate_id.to_string());
+            schedule_event_run_start_with_instant(
+                &state,
+                &runtime_context,
+                contact_conversation_id,
+                run_id,
+                "2026-08-28T13:00:00Z",
+                None,
+                0,
+                serde_json::json!({"traceId": run_id}),
+            )
+            .expect("start run");
+        }
+        let runs = schedule_event_list_runs_inner(
+            &state,
+            contact_conversation_id,
+            Some("delegate-round-two"),
+        )
+        .expect("list by delegate id");
+        assert_eq!(runs.len(), 1, "同一联系人会话下只认本委托的 run");
+        assert_eq!(runs[0].run_id, "run-2");
+    }
+
+    #[test]
     fn list_schedule_runs_should_stay_empty_when_memory_and_disk_have_no_delegate_events() {
         let state = test_chat_runtime_state();
         // delegate- 键：内存与磁盘皆无事件，返回空且不报错
-        let runs = schedule_event_list_runs_inner(&state, "delegate-not-exist").expect("list runs");
+        let runs =
+            schedule_event_list_runs_inner(&state, "delegate-not-exist", None).expect("list runs");
         assert!(runs.is_empty());
         // 非 delegate- 前缀键不触发读盘回退
-        let plain = schedule_event_list_runs_inner(&state, "plain-conversation").expect("list plain runs");
+        let plain =
+            schedule_event_list_runs_inner(&state, "plain-conversation", None).expect("list plain runs");
         assert!(plain.is_empty());
     }
     fn test_skill_summary(name: &str, description: &str, content: &str) -> SkillSummaryItem {

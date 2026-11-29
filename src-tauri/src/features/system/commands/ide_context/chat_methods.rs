@@ -565,34 +565,47 @@ async fn ide_chat_clear_chat_error_command(state: &AppState, params: Value) -> R
 }
 
 fn ide_chat_list_schedule_runs_command(state: &AppState, params: Value) -> Result<Value, String> {
-    let extract_id = |value: &Value| {
-        value
-            .get("conversationId")
-            .or_else(|| value.get("conversation_id"))
-            .and_then(Value::as_str)
-            .map(|raw| raw.trim().to_string())
-            .filter(|trimmed| !trimmed.is_empty())
+    // 委托详情以 delegateId 精确定位本轮；会话 id 只用于普通会话与冷路径。
+    let extract_ids = |value: &Value| -> Option<(String, Option<String>)> {
+        let read = |keys: &[&str]| -> Option<String> {
+            keys.iter()
+                .find_map(|key| value.get(*key).and_then(Value::as_str))
+                .map(str::trim)
+                .filter(|trimmed| !trimmed.is_empty())
+                .map(ToOwned::to_owned)
+        };
+        let delegate_id = read(&["delegateId", "delegate_id"]);
+        let conversation_id = read(&["conversationId", "conversation_id"])
+            .or_else(|| delegate_id.clone())?;
+        Some((conversation_id, delegate_id))
+    };
+    let serialize = |ids: (String, Option<String>)| -> Result<Value, String> {
+        ide_chat_serialize(schedule_event_list_runs_inner(
+            state,
+            &ids.0,
+            ids.1.as_deref(),
+        )?)
     };
     // 优先解析 input 为 Value：对象直接取字段，字符串仅此时再 from_str
     if let Ok(input_value) = ide_chat_parse_param_field::<Value>(params.clone(), "input") {
         match &input_value {
             Value::String(raw) => {
                 if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
-                    if let Some(conversation_id) = extract_id(&parsed) {
-                        return ide_chat_serialize(schedule_event_list_runs_inner(state, &conversation_id)?);
+                    if let Some(ids) = extract_ids(&parsed) {
+                        return serialize(ids);
                     }
                 }
             }
             Value::Object(_) => {
-                if let Some(conversation_id) = extract_id(&input_value) {
-                    return ide_chat_serialize(schedule_event_list_runs_inner(state, &conversation_id)?);
+                if let Some(ids) = extract_ids(&input_value) {
+                    return serialize(ids);
                 }
             }
             _ => {}
         }
     }
-    if let Some(conversation_id) = extract_id(&params) {
-        return ide_chat_serialize(schedule_event_list_runs_inner(state, &conversation_id)?);
+    if let Some(ids) = extract_ids(&params) {
+        return serialize(ids);
     }
     let conversation_id = ide_chat_parse_param_field::<String>(params.clone(), "conversationId")
         .or_else(|_| ide_chat_parse_param_field::<String>(params.clone(), "conversation_id"))
@@ -605,7 +618,7 @@ fn ide_chat_list_schedule_runs_command(state: &AppState, params: Value) -> Resul
                 Ok(trimmed)
             }
         })?;
-    ide_chat_serialize(schedule_event_list_runs_inner(state, &conversation_id)?)
+    ide_chat_serialize(schedule_event_list_runs_inner(state, &conversation_id, None)?)
 }
 
 async fn ide_chat_submit_delegate_command(state: &AppState, params: Value) -> Result<Value, String> {
