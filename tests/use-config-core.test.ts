@@ -63,7 +63,8 @@ describe("useConfigCore", () => {
     expect(config.apiProviders[0].models).toHaveLength(1);
     expect(config.apiProviders[0].models[0].model).toBe("gpt-4.1");
     expect(config.apiConfigs).toHaveLength(1);
-    expect(config.apiConfigs[0].id).toBe("api-provider-legacy-1::api-model-legacy-1");
+    // 端点 id 口径：供应商::模型名::思考等级（模型名即身份，等级进引用）
+    expect(config.apiConfigs[0].id).toBe("api-provider-legacy-1::gpt-4.1::medium");
     expect(config.apiConfigs[0].name).toBe("Legacy OpenAI/gpt-4.1 · 中");
   });
 
@@ -119,8 +120,8 @@ describe("useConfigCore", () => {
     normalizeApiBindingsLocal();
 
     expect(config.apiConfigs.map((item) => item.id)).toEqual([
-      "provider-openai::model-main",
-      "provider-openai::model-mini",
+      "provider-openai::gpt-4.1::medium",
+      "provider-openai::gpt-4.1-mini::medium",
     ]);
     expect(config.apiConfigs.map((item) => item.name)).toEqual([
       "OpenAI Main/gpt-4.1 · 中",

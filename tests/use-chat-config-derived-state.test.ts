@@ -69,9 +69,38 @@ describe("useChatConfigDerivedState", () => {
       ],
     });
 
-    const { imageCapableApiConfigs, hasVisionFallback } = useChatConfigDerivedState(config);
+    const { hasVisionFallback } = useChatConfigDerivedState(config);
 
-    expect(imageCapableApiConfigs.value.map((item) => item.id)).toEqual(["claude-vision"]);
+    // 视觉兜底只看显式能力：visionApiConfigId 指向的端点自己开了图像/音频/视频才算
     expect(hasVisionFallback.value).toBe(true);
+  });
+
+  it("vision 端点没开视觉能力时不认作视觉兜底", () => {
+    const config = reactive<AppConfig>({
+      ...createBaseConfig(),
+      visionApiConfigId: "text-only",
+      apiConfigs: [{
+        id: "text-only",
+        name: "Text Only",
+        requestFormat: "openai",
+        enableText: true,
+        enableImage: false,
+        enableAudio: false,
+        enableVideo: false,
+        enableTools: true,
+        tools: [],
+        baseUrl: "https://api.example.com/v1",
+        apiKey: "test-key",
+        model: "claude-3-5-sonnet-latest",
+        temperature: 1,
+        contextWindowTokens: 128000,
+        maxOutputTokens: 4096,
+      }],
+    });
+
+    const { hasVisionFallback } = useChatConfigDerivedState(config);
+
+    // 模型名像多模态也不猜，只认能力标记
+    expect(hasVisionFallback.value).toBe(false);
   });
 });
