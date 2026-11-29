@@ -559,6 +559,8 @@ export type RemoteImContactDashboardSnapshot = {
   nextInspectionRemainingSeconds?: number | null;
   /** 下一次巡检的类型，后端给的是给人看的说法（点名 / 常规巡检）；没有排期时下发 null。 */
   nextInspectionKind?: string | null;
+  /** 正在忙的类型；空数组或缺失 = 空闲。 */
+  busyKinds?: Array<"replyDelegate" | "inspection">;
   watermark: string;
   updatedAt: string;
 };

@@ -11,6 +11,11 @@
         <span class="relative inline-flex size-2.5 rounded-full" :class="presenceDotClass"></span>
       </span>
       <span class="text-xs font-medium">{{ presenceText }}</span>
+      <span v-if="busyPrimaryKind" class="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-warning">
+        <span class="loading loading-spinner loading-xs" aria-hidden="true"></span>
+        <span class="whitespace-nowrap">{{ busyPrimaryText }}</span>
+        <span v-if="busyExtraCount > 0" class="text-[10px] font-semibold tabular-nums text-warning/80">+{{ busyExtraCount }}</span>
+      </span>
       <span class="h-4 w-px bg-base-300"></span>
       <AppIcon name="battery-charging" class="size-4" :class="energyClass" aria-hidden="true" />
       <span class="text-xs font-semibold tabular-nums" :class="energyClass">{{ compactEnergyText }}</span>
@@ -51,6 +56,10 @@
         <div v-if="lastPresenceText" class="mt-1 flex items-center justify-between gap-3 text-xs text-base-content/60">
           <span>最近在场</span>
           <span class="tabular-nums">{{ lastPresenceText }}</span>
+        </div>
+        <div v-if="busyCardText" class="mt-1 flex items-center justify-between gap-3 text-xs text-base-content/60">
+          <span class="shrink-0">进行中</span>
+          <span class="min-w-0 text-right text-warning">{{ busyCardText }}</span>
         </div>
         <div v-if="inspectionText" class="mt-1 flex items-center justify-between gap-3 text-xs text-base-content/60">
           <span>下次巡检</span>
@@ -107,7 +116,32 @@ const inspectionKindText = computed(() => {
 const inspectionDetailText = computed(() =>
   inspectionKindText.value ? `${inspectionKindText.value} · ${inspectionText.value}` : inspectionText.value,
 );
-const dashboardTitle = computed(() => `${presenceText.value}，能量 ${compactEnergyText.value}`);
+
+type BusyKind = "replyDelegate" | "inspection";
+
+/** 展示优先级：胶囊只显示第一个，展开卡按这个顺序列全部。 */
+const BUSY_KIND_ORDER: readonly BusyKind[] = ["replyDelegate", "inspection"];
+const BUSY_SHORT_TEXT: Record<BusyKind, string> = { replyDelegate: "应答中", inspection: "巡检中" };
+const BUSY_DETAIL_TEXT: Record<BusyKind, string> = {
+  replyDelegate: "应答委托运行中",
+  inspection: "巡检执行中",
+};
+
+/** 后端字段可能缺失，也可能带未知取值；只保留认识的类型并按固定顺序归一。 */
+const busyKinds = computed<BusyKind[]>(() => {
+  const raw = props.snapshot?.busyKinds;
+  if (!Array.isArray(raw)) return [];
+  return BUSY_KIND_ORDER.filter((kind) => raw.includes(kind));
+});
+const busyPrimaryKind = computed<BusyKind | null>(() => busyKinds.value[0] ?? null);
+const busyPrimaryText = computed(() => (busyPrimaryKind.value ? BUSY_SHORT_TEXT[busyPrimaryKind.value] : ""));
+const busyExtraCount = computed(() => Math.max(0, busyKinds.value.length - 1));
+const busySummaryText = computed(() => busyKinds.value.map((kind) => BUSY_SHORT_TEXT[kind]).join("、"));
+const busyCardText = computed(() => busyKinds.value.map((kind) => BUSY_DETAIL_TEXT[kind]).join(" · "));
+const dashboardTitle = computed(() => {
+  const base = `${presenceText.value}，能量 ${compactEnergyText.value}`;
+  return busyPrimaryKind.value ? `${base}，${busySummaryText.value}` : base;
+});
 
 function finiteNumber(value: unknown) {
   const number = Number(value);
