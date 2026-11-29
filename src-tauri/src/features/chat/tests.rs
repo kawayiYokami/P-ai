@@ -2641,22 +2641,6 @@
         )
     }
 
-    fn read_remote_im_decision_for_message(
-        state: &AppState,
-        conversation_id: &str,
-        assistant_message_id: &str,
-    ) -> Value {
-        state_read_conversation_cached(state, conversation_id)
-            .expect("read conversation")
-            .messages
-            .iter()
-            .find(|message| message.id == assistant_message_id)
-            .and_then(|message| message.provider_meta.as_ref())
-            .and_then(|meta| meta.get("remoteImDecision"))
-            .cloned()
-            .expect("remoteImDecision")
-    }
-
     #[test]
     fn contact_send_files_should_fall_back_to_persisted_contact_binding() {
         let (state, _source, conversation_id, _assistant_message_id, _assistant_text) =
@@ -2697,110 +2681,6 @@
     }
 
     #[test]
-    fn remote_im_auto_send_and_record_decision_should_update_message_after_mock_send() {
-        let (state, activation_source, conversation_id, assistant_message_id, assistant_text) =
-            seed_remote_im_auto_send_test_state(serde_json::json!({
-                "mockSend": true
-            }));
-        let assistant_message = state_read_conversation_cached(&state, &conversation_id)
-            .expect("read conversation")
-            .messages
-            .iter()
-            .find(|message| message.id == assistant_message_id)
-            .cloned()
-            .expect("assistant message");
-
-        let outcome = test_runtime()
-            .block_on(remote_im_auto_send_and_record_decision(
-                &state,
-                &activation_source,
-                &conversation_id,
-                &assistant_text,
-                Some(&assistant_message),
-                Some(&assistant_message_id),
-            ))
-            .expect("auto send should succeed");
-
-        assert_eq!(
-            outcome,
-            RemoteImAutoSendExecutionOutcome::Sent {
-                action: "reply_async".to_string()
-            }
-        );
-
-        let decision =
-            read_remote_im_decision_for_message(&state, &conversation_id, &assistant_message_id);
-        assert_eq!(
-            decision.get("action").and_then(Value::as_str),
-            Some("reply_async")
-        );
-        assert_eq!(
-            decision.get("processingMode").and_then(Value::as_str),
-            Some("continuous")
-        );
-        assert_eq!(
-            decision.get("conversationKind").and_then(Value::as_str),
-            Some("remote_im_contact")
-        );
-        assert_eq!(
-            decision.get("activationSourceCount").and_then(Value::as_u64),
-            None
-        );
-        assert_eq!(decision.get("error").and_then(Value::as_str), Some(""));
-    }
-
-    #[test]
-    fn remote_im_auto_send_and_record_decision_should_mark_send_failed_after_mock_error() {
-        let (state, activation_source, conversation_id, assistant_message_id, assistant_text) =
-            seed_remote_im_auto_send_test_state(serde_json::json!({
-                "mockSendError": "mock remote send failed"
-            }));
-        let assistant_message = state_read_conversation_cached(&state, &conversation_id)
-            .expect("read conversation")
-            .messages
-            .iter()
-            .find(|message| message.id == assistant_message_id)
-            .cloned()
-            .expect("assistant message");
-
-        let err = test_runtime()
-            .block_on(remote_im_auto_send_and_record_decision(
-                &state,
-                &activation_source,
-                &conversation_id,
-                &assistant_text,
-                Some(&assistant_message),
-                Some(&assistant_message_id),
-            ))
-            .expect_err("auto send should fail");
-
-        assert!(err.contains("mock remote send failed"));
-
-        let decision =
-            read_remote_im_decision_for_message(&state, &conversation_id, &assistant_message_id);
-        assert_eq!(
-            decision.get("action").and_then(Value::as_str),
-            Some("send_failed")
-        );
-        assert_eq!(
-            decision.get("processingMode").and_then(Value::as_str),
-            Some("continuous")
-        );
-        assert_eq!(
-            decision.get("conversationKind").and_then(Value::as_str),
-            Some("remote_im_contact")
-        );
-        assert_eq!(
-            decision.get("activationSourceCount").and_then(Value::as_u64),
-            None
-        );
-        assert_eq!(
-            decision.get("error").and_then(Value::as_str),
-            Some("mock remote send failed")
-        );
-    }
-
-    #[test]
     fn remote_im_group_auto_send_should_charge_energy_even_when_send_fails() {
         let (state, mut activation_source, conversation_id, assistant_message_id, assistant_text) =
             seed_remote_im_auto_send_test_state(serde_json::json!({
@@ -2830,14 +2710,15 @@
             .cloned()
             .expect("assistant message");
 
-        let _ = test_runtime().block_on(remote_im_auto_send_and_record_decision(
-            &state,
-            &activation_source,
-            &conversation_id,
-            &assistant_text,
-            Some(&assistant_message),
-            Some(&assistant_message_id),
-        ));
+        let err = test_runtime()
+            .block_on(remote_im_auto_send_assistant_reply_to_source(
+                &state,
+                &activation_source,
+                &assistant_text,
+                Some(&assistant_message),
+            ))
+            .expect_err("外发失败必须如实返回错误");
+        assert!(err.contains("mock delivery timeout"), "actual={err}");
 
         // 外发即扣能量：发送失败也照扣；外发不再写任何发送标记。
         let checkpoint = state_service_get_remote_im_contact_checkpoint(&state, &contact.id)

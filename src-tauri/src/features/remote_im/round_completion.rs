@@ -166,7 +166,7 @@ fn remote_im_finalize_round_completion(
         return Ok(Vec::new());
     }
     // query-before-lock：先完成联系人查询与渠道行为配置读取，再获取运行态锁，
-    // 避免锁内执行同步 SQLite 读取（与 remote_im_finalize_async_send_result 保持一致）。
+    // 避免锁内执行同步 SQLite 读取。
     let mut resolved_contacts = Vec::<(RemoteImActivationSource, RemoteImContact, u64)>::new();
     for source in activated_sources {
         let Some(contact) = state_service_find_remote_im_contact_by_identity(
@@ -313,45 +313,3 @@ fn remote_im_finalize_round_completion(
     Ok(follow_up_sources)
 }
 
-fn remote_im_finalize_async_send_result(
-    state: &AppState,
-    source: &RemoteImActivationSource,
-    send_ok: bool,
-    now: &str,
-) -> Result<(), String> {
-    let Some(contact) = state_service_find_remote_im_contact_by_identity(
-        state,
-        &source.channel_id,
-        &source.remote_contact_type,
-        &source.remote_contact_id,
-    )?
-    else {
-        return Ok(());
-    };
-    let mut runtime_states = lock_remote_im_contact_runtime_states(state)?;
-    // 外发成功或失败都算「刚活跃过」：刷新耐心时间，在场状态没变就不产生在场日志。
-    let patience_seconds =
-        remote_im_channel_behavior_settings_for_contact(state, &contact).patience_seconds;
-    remote_im_apply_contact_runtime_state(
-        &mut runtime_states,
-        &contact,
-        "应答外发完成",
-        Some(patience_seconds),
-        |runtime| {
-            runtime.presence_state = RemoteImPresenceState::Present;
-            runtime.last_presence_at = Some(now.to_string());
-            runtime.consecutive_no_reply_count = 0;
-            if send_ok {
-                runtime.last_success_reply_at = Some(now.to_string());
-            }
-        },
-    );
-    drop(runtime_states);
-    remote_im_emit_contact_dashboard_snapshot(state, &contact.id);
-    remote_im_schedule_presence_timeout(
-        state,
-        &contact.id,
-        remote_im_channel_behavior_settings_for_contact(state, &contact).patience_seconds,
-    )?;
-    Ok(())
-}
