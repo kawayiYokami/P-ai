@@ -97,7 +97,7 @@ describe("DelegateScheduleTimeline", () => {
     expect(html).toContain("已为您完成看板要求与规范检索。");
   });
 
-  it("falls back to schedule events when blockPage is empty", async () => {
+  it("reads this round's run events while it is still running", async () => {
     const initialRuns: ScheduleRun[] = [
       {
         runId: "run-2",
@@ -169,5 +169,63 @@ describe("DelegateScheduleTimeline", () => {
     expect(html).toContain("执行过程");
     expect(html).toContain("阅读");
     expect(html).toContain("test.ts");
+  });
+
+  it("reads the write-back messages once the run is done, not the leftover run events", async () => {
+    const initialRuns: ScheduleRun[] = [
+      {
+        runId: "run-3",
+        conversationId: "conv-3",
+        delegateId: "delegate-3",
+        status: "completed",
+        startedAt: "2026-11-02T10:00:00Z",
+        updatedAt: "2026-11-02T10:00:30Z",
+        elapsedMs: 30000,
+        requestCount: 1,
+        toolCallCount: 0,
+        model: "deepseek-chat",
+        events: [
+          {
+            id: "ev-leftover",
+            runId: "run-3",
+            conversationId: "conv-3",
+            createdAt: "2026-11-02T10:00:00Z",
+            phase: "model_round_end",
+            detail: { reasoningPreview: "上一个轮次残留的调度事件" },
+            elapsedMs: 100,
+            success: true,
+          },
+        ],
+      },
+    ];
+
+    const initialBlockPage: ArchiveBlockPage = {
+      messages: [
+        {
+          id: "msg-3",
+          role: "assistant",
+          parts: [{ type: "text", text: "本轮写回的答复。" }],
+        },
+      ],
+      blocks: [],
+      selectedBlockId: 0,
+      hasPrevBlock: false,
+      hasNextBlock: false,
+    };
+
+    const app = createSSRApp({
+      render: () =>
+        h(DelegateScheduleTimeline, {
+          conversationId: "conv-3",
+          initialRuns,
+          initialBlockPage,
+        }),
+    });
+    app.use(i18n);
+
+    const html = await renderToString(app);
+
+    expect(html).toContain("本轮写回的答复。");
+    expect(html).not.toContain("上一个轮次残留的调度事件");
   });
 });

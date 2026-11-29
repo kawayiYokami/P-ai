@@ -131,6 +131,8 @@ const markdownIsDark = computed(() => isDarkAppTheme(String(currentTheme.value |
 
 const runs = ref<ScheduleRun[]>([]);
 const activityItems = ref<ChatActivityItem[]>([]);
+/** 本条委托的最新汇总：面板自己取，不依赖上层列表这次有没有刷新。 */
+const liveStatus = ref<ConversationDelegateStatusSummary | null>(null);
 // 时间线的条目级状态由这一层持有，刷新数据重建组件时不会丢展开态
 const timelineState = reactive({
   expandedOverrides: {} as Record<string, boolean>,
@@ -150,7 +152,7 @@ let copyResetTimer: ReturnType<typeof window.setTimeout> | null = null;
 const currentRun = computed(() => runs.value[0] || null);
 
 // 详情里的耗时、步数一律取状态汇总那一份，和列表行同源；run 只提供状态与模型名。
-const displaySnapshot = computed(() => props.statusSnapshot || null);
+const displaySnapshot = computed(() => liveStatus.value || props.statusSnapshot || null);
 const displayStartedAt = computed(() => displaySnapshot.value?.startedAt || currentRun.value?.startedAt || "");
 const displayUpdatedAt = computed(() => displaySnapshot.value?.updatedAt || currentRun.value?.updatedAt || "");
 const displayElapsedMs = computed(() => {
@@ -359,12 +361,9 @@ let lastMessageId = "";
 
 async function fetchData(silent = false) {
   const conversationId = props.conversationId.trim();
-  const delegateId = String(props.statusSnapshot?.delegateId || "").trim();
-  const isRemoteReply =
-    String(props.statusSnapshot?.kind || "").trim() === "remote_im_reply";
-  const messageIds = (props.statusSnapshot?.processMessageIds || [])
-    .map((id) => String(id || "").trim())
-    .filter((id) => id.length > 0);
+  const delegateId = String(
+    props.statusSnapshot?.delegateId || liveStatus.value?.delegateId || "",
+  ).trim();
   const token = ++fetchToken;
   if (!conversationId) {
     runs.value = [];
@@ -383,7 +382,9 @@ async function fetchData(silent = false) {
   if (token === fetchToken) errorText.value = "";
 
   try {
-    const [runsResult, freshMessages] = await Promise.all([
+    // 本轮的状态由面板自己取：侧栏没打开时上层不会刷新列表，靠 props 的旧快照
+    // 会把跑完的委托一直显示成运行中的空面板。
+    const [runsResult, statusesResult] = await Promise.all([
       // 委托详情按 delegateId 精确读本轮 run；只有普通会话才按会话键取。
       invokeTauri<ScheduleRun[]>("list_schedule_runs", {
         conversationId,
@@ -392,8 +393,36 @@ async function fetchData(silent = false) {
         console.warn("[DelegateScheduleTimeline] list_schedule_runs 失败:", err);
         return [] as ScheduleRun[];
       }),
+      delegateId
+        ? invokeTauri<ConversationDelegateStatusSummary[]>(
+            "delegate.statuses",
+            { conversationId },
+            10000,
+          ).catch((err) => {
+            console.warn("[DelegateScheduleTimeline] delegate.statuses 失败:", err);
+            return null as ConversationDelegateStatusSummary[] | null;
+          })
+        : Promise.resolve(null as ConversationDelegateStatusSummary[] | null),
+    ]);
+
+    if (token !== fetchToken || conversationId !== props.conversationId.trim()) return;
+
+    if (statusesResult) {
+      liveStatus.value =
+        statusesResult.find((status) => String(status?.delegateId || "").trim() === delegateId)
+        || null;
+    }
+
+    const effective = liveStatus.value || props.statusSnapshot || null;
+    const isRemoteReply = String(effective?.kind || "").trim() === "remote_im_reply";
+    const messageIds = (effective?.processMessageIds || [])
+      .map((id) => String(id || "").trim())
+      .filter((id) => id.length > 0);
+
+    // 应答委托的过程就是那组写回消息；那组 id 还没定稿时这轮就没写完，不读会话游标。
+    const freshMessages: ChatMessage[] | null =
       messageIds.length > 0
-        ? invokeTauri<ChatMessage[]>(
+        ? await invokeTauri<ChatMessage[]>(
             "delegate.processMessages",
             { input: { conversationId, messageIds } },
             10000,
@@ -402,17 +431,15 @@ async function fetchData(silent = false) {
             return [] as ChatMessage[];
           })
         : isRemoteReply
-          // 应答委托的过程就是那组写回消息，没有索引时这轮还没写完，不读会话游标。
-          ? Promise.resolve([] as ChatMessage[])
-          : invokeTauri<ChatMessage[]>(
+          ? []
+          : await invokeTauri<ChatMessage[]>(
               "delegate.messagesAfter",
               { input: { conversationId, afterMessageId: lastMessageId } },
               10000,
             ).catch((err) => {
               console.warn("[DelegateScheduleTimeline] delegate.messagesAfter 失败:", err);
-              return null as ChatMessage[] | null;
-            }),
-    ]);
+              return null;
+            });
 
     if (token !== fetchToken || conversationId !== props.conversationId.trim()) return;
 
@@ -454,7 +481,8 @@ function syncPolling() {
     window.clearInterval(pollTimer);
     pollTimer = null;
   }
-  if (isRunning.value) {
+  // run 缺失时也要靠这条轮询把「跑完了」这一刻抓回来。
+  if (isRunning.value || liveStatus.value?.active) {
     pollTimer = window.setInterval(() => {
       void fetchData(true);
     }, 1500);
@@ -463,11 +491,14 @@ function syncPolling() {
 
 watch(
   () => [props.conversationId, props.autoRefreshKey] as const,
-  () => { void fetchData(false); },
+  () => {
+    liveStatus.value = null;
+    void fetchData(false);
+  },
 );
 
 watch(
-  () => isRunning.value,
+  () => [isRunning.value, !!liveStatus.value?.active] as const,
   () => syncPolling(),
 );
 
