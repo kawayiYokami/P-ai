@@ -480,4 +480,83 @@ mod inbound_file_segment_source_tests {
         );
         assert_eq!(media_refs[1].mime_hint.as_deref(), Some("audio/x-silk"));
     }
+    /// 图片段没有可识别后缀时，仍然产出 `@remote:` 图片项，不许整张图变成一行文本。
+    ///
+    /// 事故形态：`mime` 全靠文件名后缀推断，推不出就是 `application/octet-stream`，
+    /// 投影层据此判成「既不是图片也不是语音」→ 内容项为空，草稿与下载入口一起消失。
+    /// 段类型本来就说明它是图片，`mime` 只该是提示。
+    #[tokio::test]
+    async fn inbound_image_without_extension_should_still_project_remote_image() {
+        let manager = OnebotV11WsManager::new();
+        let (rx, _pending) = onebot_test_peer(&manager, "channel-inbound-noext").await;
+        let collector = onebot_test_spawn_action_collector(rx);
+        let url = "https://example.com/raw?file=abc".to_string();
+        let media_ref = test_media_ref(
+            OnebotInboundMediaKind::Image,
+            OnebotMediaSegmentKind::Image,
+            &url,
+            None,
+            // 名字没有后缀，段里也没带 mime：只能靠段类型判断。
+            Some("照片"),
+            None,
+        );
+        let (parts, notices) = onebot_unmaterialized_media_parts(
+            &manager,
+            "channel-inbound-noext",
+            Some(123),
+            Some(456),
+            &[media_ref],
+        )
+        .await;
+
+        let actions = collector.await.expect("收集任务不能 panic");
+        assert!(actions.is_empty(), "段内有地址就不该问接口，实际={actions:?}");
+        assert!(notices.is_empty(), "不该产生附件不可用提示，实际={notices:?}");
+        assert_remote_attachment(&parts, &url);
+        let ingress_part = parts.first().expect("必须产出一个内容项").clone();
+        match &ingress_part {
+            ChatIngressPart::Attachment { mime, name, .. } => {
+                assert!(
+                    mime.starts_with("image/"),
+                    "图片段的 mime 必须落在 image/ 下，实际={mime}"
+                );
+                assert_eq!(name, "照片");
+            }
+            other => panic!("图片段必须产出附件引用，实际={other:?}"),
+        }
+
+        // 走到投影层：内容项必须还是图片，引用原样留着。
+        let state = crate::tests::test_chat_runtime_state();
+        let ChatIngressPart::Attachment {
+            path,
+            bytes_base64,
+            mime,
+            name,
+        } = ingress_part
+        else {
+            unreachable!("上面已经确认是附件");
+        };
+        let outcome = normalize_attachment_ingress(
+            &state,
+            AttachmentIngressInput {
+                path,
+                bytes_base64,
+                mime,
+                name,
+                storage_subdir: Some("contacts/c/group/g/downloads".to_string()),
+            },
+        );
+        assert!(
+            outcome.warnings.is_empty(),
+            "无后缀图片不该产生告警，实际={:?}",
+            outcome.warnings
+        );
+        match outcome.part.expect("图片必须投影出内容项") {
+            MessagePart::Image { bytes_base64, .. } => {
+                assert_eq!(bytes_base64, format!("@remote:{url}"))
+            }
+            other => panic!("无后缀图片必须投影成 Image，实际={other:?}"),
+        }
+    }
+
 }

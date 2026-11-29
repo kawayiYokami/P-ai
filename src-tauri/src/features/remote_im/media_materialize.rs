@@ -153,8 +153,12 @@ async fn remote_media_materialize_ref(
 }
 
 /// 逐条消息把未物化媒体换成落盘形态；失败在该消息正文后补一行原因，不中断本轮。
+///
+/// 每个内容项都取与前端下载相同的一把锁（会话 + 消息 + 序号），
+/// 避免用户点击与委托轮次同时各下一份。
 async fn remote_media_materialize_message_parts(
     state: &AppState,
+    conversation_id: &str,
     storage_subdir: Option<&str>,
     messages: &mut [ChatMessage],
 ) -> Vec<String> {
@@ -171,9 +175,23 @@ async fn remote_media_materialize_message_parts(
                 continue;
             };
             let label = remote_media_ref_label(&message.parts[index]);
-            match remote_media_materialize_ref(state, storage_subdir, &mime, name.as_deref(), &payload)
+            let lock = remote_media_download_lock(&remote_media_download_lock_key(
+                conversation_id,
+                message.id.as_str(),
+                index,
+            ));
+            let part = {
+                let _guard = lock.lock().await;
+                remote_media_materialize_ref(
+                    state,
+                    storage_subdir,
+                    &mime,
+                    name.as_deref(),
+                    &payload,
+                )
                 .await
-            {
+            };
+            match part {
                 Ok(part) => {
                     message.parts[index] = part;
                 }
@@ -193,6 +211,20 @@ async fn remote_media_materialize_message_parts(
         }
     }
     failures
+}
+
+/// 下载锁的键：同一附件（会话 + 消息 + 序号）在前端点草稿与委托轮次之间共用同一把锁。
+fn remote_media_download_lock_key(
+    conversation_id: &str,
+    message_id: &str,
+    part_index: usize,
+) -> String {
+    format!(
+        "{}::{}::{}",
+        conversation_id.trim(),
+        message_id.trim(),
+        part_index
+    )
 }
 
 /// 同一附件（会话 + 消息 + 序号）串行物化，避免前端点击与委托轮次各下一份。
@@ -242,8 +274,10 @@ async fn download_chat_remote_media_inner(
     if message_id.is_empty() {
         return Err("messageId is required.".to_string());
     }
-    let lock = remote_media_download_lock(&format!(
-        "{conversation_id}::{message_id}::{part_index}"
+    let lock = remote_media_download_lock(&remote_media_download_lock_key(
+        &conversation_id,
+        &message_id,
+        part_index,
     ));
     let _guard = lock.lock().await;
 
@@ -278,10 +312,13 @@ async fn download_chat_remote_media_inner(
                 .get_mut(part_index)
                 .ok_or_else(|| format!("消息内容项在写入时已变化，位置={part_index}"))?;
             *slot = part_for_mutation;
-            conversation_service_v2().persist_appended_ready_message_locked(
+            // 只换内容项：走 assistant-ready 语义会顺手改掉会话的最近时间，
+            // 一条历史图片下载完会把会话列表顶回过去。
+            conversation_service_v2().patch_message_parts_locked(
                 &state_for_mutation,
                 &conversation_id_for_mutation,
-                &message,
+                &message_id_for_mutation,
+                message.parts,
             )
         },
     )?;
@@ -457,7 +494,13 @@ mod remote_media_materialize_tests {
         let state = crate::tests::test_chat_runtime_state();
         let mut messages = vec![test_message("message-a", vec![remote_image_part(&url)])];
 
-        let failures = remote_media_materialize_message_parts(&state, None, &mut messages).await;
+        let failures = remote_media_materialize_message_parts(
+            &state,
+            "conversation-media-failure",
+            None,
+            &mut messages,
+        )
+        .await;
 
         assert_eq!(failures.len(), 1, "必须报出一条失败，实际={failures:?}");
         let parts = &messages[0].parts;
@@ -567,5 +610,77 @@ mod remote_media_materialize_tests {
             "错误必须说清原因，实际={second}"
         );
         assert_eq!(file_mock.calls(), 1, "第二次不许再下载");
+    }
+    /// 点草稿下载只改内容项：会话的最近时间与 `lastAssistantAt` 一动不动。
+    ///
+    /// 事故形态：写回走 assistant-ready 语义的落盘函数，会把 `updated_at` /
+    /// `last_assistant_at` 改成这条历史消息的时间——用户点开一张旧图，会话列表就退回过去。
+    #[tokio::test]
+    async fn download_command_should_not_touch_conversation_timestamps() {
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/image.png");
+            then.status(200)
+                .header("content-type", "image/png")
+                .body("IMAGE-REAL-BYTES");
+        });
+        let url = format!("{}/image.png", server.base_url());
+        let state = crate::tests::test_chat_runtime_state();
+        let mut conversation = crate::tests::test_chat_conversation(
+            "conversation-remote-media-time",
+            "active",
+            "2026-11-29T09:00:00Z",
+        );
+        let message_id = "message-remote-media-time".to_string();
+        // 消息自己的时间比会话时间早很多：被当成「新的一轮」写回就会立刻看得出来。
+        let mut message = test_message(&message_id, vec![remote_image_part(&url)]);
+        message.provider_meta = Some(serde_json::json!({
+            "origin": {
+                "kind": "remote_im",
+                "channel_id": "channel-a",
+                "contact_type": "group",
+                "contact_id": "group-a"
+            }
+        }));
+        conversation.messages.push(message);
+        conversation.updated_at = "2026-11-29T09:00:00Z".to_string();
+        conversation.last_assistant_at = Some("2026-11-29T08:00:00Z".to_string());
+        state_schedule_conversation_persist(&state, &conversation).expect("persist conversation");
+        let store_paths =
+            message_store::message_store_paths(&state.data_path, &conversation.id)
+                .expect("message store paths");
+        message_store::chat_store_write_snapshot(&store_paths, &conversation)
+            .expect("write message store");
+        state_mark_conversation_direct_persisted(&state, &conversation)
+            .expect("mark direct persisted");
+
+        let before = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation.id)
+            .expect("read meta before download");
+
+        download_chat_remote_media_inner(
+            &state,
+            conversation.id.clone(),
+            message_id.clone(),
+            0,
+        )
+        .await
+        .expect("物化命令必须成功");
+
+        let after = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation.id)
+            .expect("read meta after download");
+        assert_eq!(
+            after.updated_at, before.updated_at,
+            "下载媒体不许改会话的 updated_at"
+        );
+        assert_eq!(
+            after.last_assistant_at, before.last_assistant_at,
+            "下载媒体不许把 last_assistant_at 指向这条历史消息"
+        );
+        assert_eq!(
+            after.last_user_at, before.last_user_at,
+            "下载媒体不许改 last_user_at"
+        );
     }
 }

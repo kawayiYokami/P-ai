@@ -399,6 +399,68 @@ impl ConversationServiceV2 {
             Ok(())
         })
     }
+
+    /// 只改一条消息的内容项，不碰会话的任何时间字段。
+    ///
+    /// 远程媒体物化只是把一个 part 从 `@remote:` 换成落盘形态，它不是新的一轮：
+    /// 走 assistant-ready 那类落盘函数会把 `updated_at` / `last_assistant_at` 改成这条
+    /// 历史消息的时间，会话列表的最近时间就跟着倒退。这里照 providerMeta 批量改写的口径
+    /// 只替换消息，元数据保持原值。
+    ///
+    /// 调用方必须已经持有关联会话的 mutation 门（与其它 `*_locked` 一致）。
+    fn patch_message_parts_locked(
+        &self,
+        state: &AppState,
+        conversation_id: &str,
+        message_id: &str,
+        parts: Vec<MessagePart>,
+    ) -> Result<(), String> {
+        let conversation_id = conversation_id.trim();
+        let message_id = message_id.trim();
+        if conversation_id.is_empty() {
+            return Err("conversationId is required.".to_string());
+        }
+        if message_id.is_empty() {
+            return Err("messageId is required.".to_string());
+        }
+        let conversation_meta = self.get_conversation_meta(state, conversation_id)?;
+        if !self.conversation_meta_is_unarchived_meta_view(&conversation_meta) {
+            return Err(format!("Unarchived conversation not found: {conversation_id}"));
+        }
+        let paths = message_store::message_store_paths(&state.data_path, conversation_id)?;
+        ensure_chat_store_conversation_readable(state, conversation_id, &paths)?;
+        let mut ready_meta = message_store::chat_store_read_meta(&paths)?.ok_or_else(|| {
+            format!(
+                "更新消息内容项失败：缺少 ready 消息元数据，conversation_id={conversation_id}"
+            )
+        })?;
+        ready_meta.apply_metadata_fields_from_meta_view(&conversation_meta);
+        let previous_message = message_store::chat_store_read_message_by_id(&paths, message_id)?
+            .ok_or_else(|| {
+                format!(
+                    "更新消息内容项失败：消息不存在，conversation_id={conversation_id}，message_id={message_id}"
+                )
+            })?;
+        let mut updated_message = previous_message.clone();
+        updated_message.parts = parts;
+        ready_meta.apply_replaced_messages(
+            std::slice::from_ref(&previous_message),
+            std::slice::from_ref(&updated_message),
+            || {
+                message_store::chat_store_recompute_latest_summary_title_after_replace(
+                    &paths,
+                    std::slice::from_ref(&updated_message),
+                )
+            },
+        )?;
+        message_store::chat_store_replace_messages(
+            &paths,
+            &ready_meta,
+            std::slice::from_ref(&updated_message),
+        )?;
+        self.mark_conversation_metadata_cached_persisted(state, conversation_id)?;
+        Ok(())
+    }
     /// 按 assistant_message_id 写入打断时的流式正文：走正常完成写入（读已有消息、填正文、
     /// 单条直写），不重建消息、不覆盖工具链，因此流式缓存里的工具事件不会回流覆盖已落盘结果。
     fn persist_stop_chat_final_text_for_id(

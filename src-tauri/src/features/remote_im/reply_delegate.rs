@@ -307,7 +307,7 @@ async fn remote_im_reply_delegate_prompt_messages(
     state: &AppState,
     delegate_id: &str,
 ) -> Result<Vec<ChatMessage>, String> {
-    let (mut messages, contact_id) = {
+    let (mut messages, contact_id, conversation_id) = {
         let runtimes = lock_remote_im_reply_delegate_runtimes(state)?;
         let runtime = runtimes
             .get(delegate_id)
@@ -317,7 +317,11 @@ async fn remote_im_reply_delegate_prompt_messages(
         }
         let mut messages = runtime.prompt_snapshot_messages.clone();
         messages.extend(runtime.consumed_guidance_messages.iter().cloned());
-        (messages, runtime.contact_id.clone())
+        (
+            messages,
+            runtime.contact_id.clone(),
+            runtime.conversation_id.clone(),
+        )
     };
     // 物化要下载，必须在运行态锁外进行。
     let storage_subdir = match remote_im_get_contact_by_id(state, &contact_id) {
@@ -330,9 +334,15 @@ async fn remote_im_reply_delegate_prompt_messages(
             None
         }
     };
-    let failures =
-        remote_media_materialize_message_parts(state, storage_subdir.as_deref(), &mut messages)
-            .await;
+    let failures = remote_media_materialize_message_parts(
+        state,
+        &conversation_id,
+        storage_subdir.as_deref(),
+        &mut messages,
+    )
+    .await;
+    // 物化结果回写运行态快照：快照里原本只有 `@remote:`，不回写的话多轮委托每轮都重下一遍。
+    remote_im_reply_delegate_apply_materialized_parts(state, delegate_id, &messages);
     if !failures.is_empty() {
         runtime_log_warn(format!(
             "[远程IM] 部分本轮媒体不可用，已在本轮上下文标注 委托={} 数量={} 明细={:?}",
@@ -342,6 +352,50 @@ async fn remote_im_reply_delegate_prompt_messages(
         ));
     }
     Ok(messages)
+}
+
+/// 把本轮物化后的内容项按消息 id 回写运行态快照。
+///
+/// 快照里原本只有 `@remote:`，不回写的话多轮委托每一轮都会拿同一批地址重新下载一遍。
+/// 只换内容项、按 id 整体替换，不按轮次追加。
+fn remote_im_reply_delegate_apply_materialized_parts(
+    state: &AppState,
+    delegate_id: &str,
+    materialized: &[ChatMessage],
+) {
+    let mut runtimes = match lock_remote_im_reply_delegate_runtimes(state) {
+        Ok(runtimes) => runtimes,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[远程IM] 回写物化结果失败 委托={} 原因={err}",
+                delegate_id
+            ));
+            return;
+        }
+    };
+    let Some(runtime) = runtimes.get_mut(delegate_id) else {
+        return;
+    };
+    let mut changed = 0usize;
+    for message in runtime.prompt_snapshot_messages.iter_mut() {
+        let Some(updated) = materialized
+            .iter()
+            .find(|candidate| candidate.id == message.id)
+        else {
+            continue;
+        };
+        if serde_json::to_value(&message.parts).ok() == serde_json::to_value(&updated.parts).ok() {
+            continue;
+        }
+        message.parts = updated.parts.clone();
+        changed += 1;
+    }
+    if changed > 0 {
+        runtime_log_info(format!(
+            "[远程IM] 完成 任务=回写物化结果到运行态快照 委托={} 消息数={changed}",
+            delegate_id
+        ));
+    }
 }
 
 fn remote_im_reply_delegate_is_active(state: &AppState, delegate_id: &str) -> bool {

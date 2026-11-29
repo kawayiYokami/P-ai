@@ -11,6 +11,29 @@ fn mime_from_name_or_hint(file_name: &str, mime_hint: Option<&str>) -> String {
         .to_string()
 }
 
+/// 段类型决定内容项种类，`mime` 只作提示。
+///
+/// 图片/语音段进消息时由 `mime` 前缀判成 `Image`/`Audio`，而文件名没有可识别后缀、
+/// 段里又没带 `mime` 时只能推断出 `application/octet-stream`，整张图就会被丢成一行文本，
+/// 草稿和下载入口一起消失。所以没有可信 `mime` 时按段类型补一个真实取值。
+fn mime_for_media_segment(
+    segment: OnebotMediaSegmentKind,
+    file_name: &str,
+    mime_hint: Option<&str>,
+) -> String {
+    let mime = mime_from_name_or_hint(file_name, mime_hint);
+    let (kind_prefix, default_mime) = match segment {
+        OnebotMediaSegmentKind::Image => ("image/", "image/png"),
+        OnebotMediaSegmentKind::Record => ("audio/", "audio/amr"),
+        OnebotMediaSegmentKind::File | OnebotMediaSegmentKind::Video => return mime,
+    };
+    if mime.starts_with(kind_prefix) {
+        mime
+    } else {
+        default_mime.to_string()
+    }
+}
+
 fn onebot_guess_name_from_ref(file_ref: &str, fallback: &str) -> String {
     if let Some(pos) = file_ref.rfind('/') {
         let candidate = file_ref[(pos + 1)..].trim();
@@ -254,7 +277,7 @@ async fn onebot_unmaterialized_media_parts(
             .filter(|value| !value.is_empty())
             .map(ToOwned::to_owned)
             .unwrap_or_else(|| onebot_guess_name_from_ref(&item.file_ref, &fallback_name));
-        let mime = mime_from_name_or_hint(&file_name, item.mime_hint.as_deref());
+        let mime = mime_for_media_segment(item.segment, &file_name, item.mime_hint.as_deref());
         match onebot_segment_media_ref(manager, channel_id, group_id, user_id, item).await {
             Ok(media_ref) => match item.segment {
                 OnebotMediaSegmentKind::Image | OnebotMediaSegmentKind::Record => {
