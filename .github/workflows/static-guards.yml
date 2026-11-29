@@ -43,3 +43,14 @@ jobs:
       - name: Block utils/common/helpers naming
         shell: pwsh
         run: ./scripts/static-guards/guard-forbidden-dirs.ps1
+
+  guard-tauri-command-error:
+    name: Guard Result<_, String> on tauri commands (R6)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Block new Result<_, String> on #[tauri::command]
+        shell: pwsh
+        run: ./scripts/static-guards/guard-tauri-command-error.ps1
