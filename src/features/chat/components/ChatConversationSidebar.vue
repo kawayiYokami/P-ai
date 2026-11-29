@@ -35,8 +35,9 @@
               <span>{{ t("chat.newConversation") }}</span>
             </button>
 
-            <!-- 1. 最近大区 -->
-            <div v-if="displayedRecentSections.length > 0" class="super-section mb-1">
+            <!-- 1. 最近大区：本地与远程两个 tab 共用同一个超级区块。
+                 窗口内一条都没有时区块照常渲染，只在列表位置给一行空态。 -->
+            <div v-if="recentBlockVisible" class="super-section mb-1">
               <div class="mx-1 mt-1 mb-0.5 flex select-none items-center justify-between rounded px-1.5 py-0.5 text-sm text-base-content/60">
                 <!-- 左边：折叠/展开按钮（只控制内容区开合） -->
                 <button
@@ -183,6 +184,13 @@
                     >
                       {{ t("chat.collapseSection") }}
                     </button>
+                  </div>
+                  <!-- 窗口内一条会话都没有：区块留着，这里给一行空态，别让人以为功能没了 -->
+                  <div
+                    v-if="recentEmptyWithinWindowVisible"
+                    class="px-3 py-3 text-center text-xs text-base-content/50"
+                  >
+                    {{ t("chat.recentEmptyWithinWindow") }}
                   </div>
                 </div>
               </div>
@@ -681,6 +689,7 @@ import {
   recentCandidateItemsForTab,
   recentLoadMoreCount,
   recentLoadMoreSectionKey,
+  recentWhitelistItemsForTab,
   setRecentLoadMoreCount,
   RECENT_CONVERSATION_SECTION_KEY,
   workspaceNameFromPath,
@@ -956,11 +965,22 @@ const conversationPreviewCache = computed(() => new Map(
 const allRecentCandidateItems = computed<ChatConversationOverviewItem[]>(() => {
   const tab = activeConversationTab.value;
   if (tab !== "local" && tab !== "contact") return [];
-  return recentCandidateItemsForTab(props.items, tab, props.activeConversationId);
+  // 时间窗口在这里就生效：窗口外的会话一条都不进候选，交给下面的渠道分组 / 分类大区
+  return recentCandidateItemsForTab(props.items, tab, {
+    activeConversationId: props.activeConversationId,
+    activeHours: recentTimeFilterHours.value,
+  });
 });
 
-// 初始展示量 = 时间窗口内活跃的会话，至少 CONVERSATION_SECTION_MIN_VISIBLE 条；
-// 窗口之外更早的会话仍留在候选里，由「加载更多」逐步放出。
+/** 白名单内、不过时间窗口：决定「最近」区块要不要渲染（窗口内为空时区块也照常显示） */
+const recentWhitelistItems = computed<ChatConversationOverviewItem[]>(() => {
+  const tab = activeConversationTab.value;
+  if (tab !== "local" && tab !== "contact") return [];
+  return recentWhitelistItemsForTab(props.items, tab, props.activeConversationId);
+});
+
+// 初始展示量与本地 tab 完全一致（HEAD 原样）：候选集合已按时间窗口过滤，
+// 所以这里算出来的就是窗口内条数，下限仍是 CONVERSATION_SECTION_MIN_VISIBLE。
 const recentBaseCount = computed(() =>
   Math.max(
     CONVERSATION_SECTION_MIN_VISIBLE,
@@ -1004,7 +1024,9 @@ const rawRecentSections = computed<ConversationSection[]>(() => {
   // 「最近」超级区块两个 tab 共用：只有候选 kind 与桶标题按 tab 走
   if (tab !== "local" && tab !== "contact") return [];
   const isContact = tab === "contact";
-  return buildRecentConversationSections(props.items, {
+  // 数据源必须是**窗口过滤后**的候选：分组构建自己不看时间窗口，
+  // 把 props.items 直接喂进来会让窗口外的旧会话照样出现在「最近」里。
+  return buildRecentConversationSections(allRecentCandidateItems.value, {
     includeKinds: RECENT_CANDIDATE_KINDS[tab],
     titles: {
       recent: t("chat.recentConversations"),
@@ -1195,6 +1217,20 @@ const displayedContactSections = computed<DisplayConversationSection[]>(() => {
     .filter((s): s is ConversationSection => s !== null)
     .map((s) => buildDisplayedConversationSection(s, { aggregate: false }));
 });
+
+/** 区块是否渲染：有该 tab 的会话就渲染；搜索无命中时按原样隐藏 */
+const recentBlockVisible = computed(() => {
+  if (activeConversationTab.value !== "local" && activeConversationTab.value !== "contact") return false;
+  if (normalizedConversationSearchQuery.value) return displayedRecentSections.value.length > 0;
+  return recentWhitelistItems.value.length > 0;
+});
+
+/** 窗口内一条都没有：区块留着，列表位置换成一行空态文案 */
+const recentEmptyWithinWindowVisible = computed(() =>
+  recentBlockVisible.value
+  && !normalizedConversationSearchQuery.value
+  && displayedRecentSections.value.length === 0,
+);
 
 /** 联系人页顶层层级标题：IM 渠道段 / ACP 工作目录段。同一组只在首行输出一次。 */
 function contactSectionGroupLabel(section: DisplayConversationSection, index: number): string {

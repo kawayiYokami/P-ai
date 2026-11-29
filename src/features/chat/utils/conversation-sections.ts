@@ -390,25 +390,25 @@ export const RECENT_CANDIDATE_KINDS = {
 } as const satisfies Record<"local" | "contact", readonly NonNullable<ChatConversationOverviewItem["kind"]>[]>;
 
 /**
- * 「最近」候选集合：按 tab 的白名单过滤、按最近活跃倒序、按会话 id 去重。
- * 排序/去重口径与分组构建同为 `lastMessageAt` 优先，不另设一套。
+ * 「最近」候选集合：按 tab 的白名单过滤，再按时间窗口过滤，最后按最近活跃倒序、按会话 id 去重。
+ *
+ * 时间窗口是真过滤（不是只算展示条数）：窗口外的会话一条都不进这个集合，
+ * 它们由下面的渠道分组 / 分类大区承担。排序/去重口径与分组构建同为 `lastMessageAt` 优先。
  */
 export function recentCandidateItemsForTab(
   items: ChatConversationOverviewItem[],
   tab: "local" | "contact",
-  activeConversationId?: string,
+  options: { activeConversationId?: string; activeHours?: number; nowMs?: number } = {},
 ): ChatConversationOverviewItem[] {
-  const includeKinds = new Set<string>(RECENT_CANDIDATE_KINDS[tab]);
-  const normalizedActiveId = String(activeConversationId || "").trim();
+  const normalizedActiveId = String(options.activeConversationId || "").trim();
+  const whitelistItems = recentWhitelistItemsForTab(items, tab, normalizedActiveId);
+  const withinWindow = filterConversationsWithinHours(
+    whitelistItems,
+    Number(options.activeHours || 0),
+    options.nowMs,
+  );
   const seenIds = new Set<string>();
-  return items
-    .filter((item) => {
-      const itemKind = String(item.kind || "local_unarchived").trim();
-      if (!includeKinds.has(itemKind)) return false;
-      if (item.isSystemNotificationConversation) return false;
-      if (item.isDraft && String(item.conversationId || "").trim() !== normalizedActiveId) return false;
-      return true;
-    })
+  return withinWindow
     .sort((left, right) => conversationRecencyMs(right) - conversationRecencyMs(left))
     .filter((item) => {
       const id = String(item.conversationId || "").trim();
@@ -416,6 +416,34 @@ export function recentCandidateItemsForTab(
       seenIds.add(id);
       return true;
     });
+}
+
+/** 白名单内、但不过时间窗口的集合：用来判断「这个 tab 到底有没有会话」，决定区块要不要渲染 */
+export function recentWhitelistItemsForTab(
+  items: ChatConversationOverviewItem[],
+  tab: "local" | "contact",
+  activeConversationId?: string,
+): ChatConversationOverviewItem[] {
+  const includeKinds = new Set<string>(RECENT_CANDIDATE_KINDS[tab]);
+  const normalizedActiveId = String(activeConversationId || "").trim();
+  return items.filter((item) => {
+    const itemKind = String(item.kind || "local_unarchived").trim();
+    if (!includeKinds.has(itemKind)) return false;
+    if (item.isSystemNotificationConversation) return false;
+    if (item.isDraft && String(item.conversationId || "").trim() !== normalizedActiveId) return false;
+    return true;
+  });
+}
+
+/** 只保留窗口内的会话；判据与 conversationCountWithinHours 完全一致 */
+export function filterConversationsWithinHours(
+  items: ChatConversationOverviewItem[],
+  activeHours: number,
+  nowMs: number = Date.now(),
+): ChatConversationOverviewItem[] {
+  if (!(activeHours > 0)) return [...items];
+  const cutoffMs = nowMs - activeHours * 3600 * 1000;
+  return items.filter((item) => conversationRecencyMs(item) >= cutoffMs);
 }
 
 /** 「最近」超级区块的分页/折叠记账键：每个 tab 各记各的，互不串账 */

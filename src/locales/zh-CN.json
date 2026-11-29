@@ -1969,6 +1969,7 @@
     "defaultDepartment": "默认部门",
     "recentConversations": "最近",
     "recentWithinHours": "{count}小时内",
+    "recentEmptyWithinWindow": "该时间范围内没有会话",
     "revealConversationSection": "展开所在分组",
     "jumpToConversationSection": "跳转所在分组",
     "pinnedConversations": "置顶",

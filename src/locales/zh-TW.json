@@ -1966,6 +1966,7 @@
     "defaultDepartment": "預設部門",
     "recentConversations": "最近",
     "recentWithinHours": "{count}小時內",
+    "recentEmptyWithinWindow": "該時間範圍內沒有會話",
     "revealConversationSection": "展開所在分組",
     "jumpToConversationSection": "跳轉所在分組",
     "pinnedConversations": "置頂",

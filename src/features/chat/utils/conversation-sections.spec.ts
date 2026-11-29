@@ -5,10 +5,11 @@ import {
   buildConversationSections,
   buildRecentConversationSections,
   canonicalWorkspaceRootForComparison,
+  conversationCountWithinHours,
+  filterConversationsWithinHours,
   recentCandidateItemsForTab,
   recentLoadMoreCount,
   setRecentLoadMoreCount,
-  conversationCountWithinHours,
   type ConversationSection,
   type ConversationSectionTitles,
 } from "./conversation-sections";
@@ -579,11 +580,50 @@ describe("「最近」超级区块按 tab 取候选与记账", () => {
       item({ conversationId: "im-sys", kind: "remote_im_contact", isSystemNotificationConversation: true }),
       item({ conversationId: "im-draft", kind: "remote_im_contact", isDraft: true }),
     ];
-    expect(recentCandidateItemsForTab(items, "contact", "im-1").map((entry) => entry.conversationId))
+    expect(recentCandidateItemsForTab(items, "contact", { activeConversationId: "im-1" }).map((entry) => entry.conversationId))
       .toEqual(["acp-1", "im-1"]);
     // 同一批数据喂给本地 tab：只剩本地会话
-    expect(recentCandidateItemsForTab(items, "local", "im-1").map((entry) => entry.conversationId))
+    expect(recentCandidateItemsForTab(items, "local", { activeConversationId: "im-1" }).map((entry) => entry.conversationId))
       .toEqual(["local-1"]);
+  });
+
+  it("时间窗口是真过滤：候选里只有窗口内的会话，切窗口改变集合", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const items = [
+      item({ conversationId: "in-2h", kind: "remote_im_contact", lastMessageAt: "2026-11-29T10:00:00Z" }),
+      item({ conversationId: "in-20h", kind: "remote_im_contact", lastMessageAt: "2026-11-28T16:00:00Z" }),
+      item({ conversationId: "out-30h", kind: "remote_im_contact", lastMessageAt: "2026-11-28T06:00:00Z" }),
+      item({ conversationId: "out-100h", kind: "remote_im_contact", lastMessageAt: "2026-11-25T08:00:00Z" }),
+    ];
+    // 24 小时窗口：窗口外的 30h / 100h 一条都不进
+    expect(recentCandidateItemsForTab(items, "contact", { activeHours: 24, nowMs: now })
+      .map((entry) => entry.conversationId)).toEqual(["in-2h", "in-20h"]);
+    // 72 小时窗口：多出 30h 那条，100h 仍在窗口外
+    expect(recentCandidateItemsForTab(items, "contact", { activeHours: 72, nowMs: now })
+      .map((entry) => entry.conversationId)).toEqual(["in-2h", "in-20h", "out-30h"]);
+    // 不传窗口 = 不过滤（供非「最近」场景复用）
+    expect(recentCandidateItemsForTab(items, "contact", { nowMs: now })).toHaveLength(4);
+  });
+
+  it("filterConversationsWithinHours 与计数函数同一判据", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const items = [
+      item({ conversationId: "a", lastMessageAt: "2026-11-29T11:00:00Z" }),
+      item({ conversationId: "b", lastMessageAt: "2026-11-28T20:00:00Z" }),
+      item({ conversationId: "c", lastMessageAt: "2026-11-27T12:00:00Z" }),
+    ];
+    for (const hours of [12, 24, 48, 72]) {
+      expect(filterConversationsWithinHours(items, hours, now)).toHaveLength(
+        conversationCountWithinHours(items, hours, now),
+      );
+    }
+    expect(filterConversationsWithinHours(items, 12, now).map((entry) => entry.conversationId)).toEqual(["a"]);
+    // 恰好落在窗口边界上的算「窗口内」（与计数函数同一个 >= 判据）
+    expect(filterConversationsWithinHours([
+      item({ conversationId: "edge", lastMessageAt: "2026-11-29T00:00:00Z" }),
+    ], 12, now).map((entry) => entry.conversationId)).toEqual(["edge"]);
+    // <=0 表示不限窗口
+    expect(filterConversationsWithinHours(items, 0, now)).toHaveLength(3);
   });
 
   it("「加载更多」计数按 tab 分开记账，改一个不影响另一个", () => {

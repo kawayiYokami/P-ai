@@ -1830,6 +1830,7 @@
     "defaultDepartment": "Default Department",
     "recentConversations": "Recent",
     "recentWithinHours": "Within {count}h",
+    "recentEmptyWithinWindow": "No conversations in this time range",
     "revealConversationSection": "Reveal group",
     "jumpToConversationSection": "Jump to its group",
     "pinnedConversations": "Pinned",
