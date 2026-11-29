@@ -449,6 +449,13 @@ onBeforeUnmount(() => {
   --ecall-home-wall-pad: 0px;
   --ecall-home-gap-size: 0px;
   --ecall-home-card-bg: var(--color-base-200);
+  /* 网格态的卡面：45° 从 base-100 渐到 base-100 的一半透明度，末端透出墙色，
+     无缝直角墙里靠这一层斜向明暗区分卡面，而不是靠描边。 */
+  --ecall-home-card-image: linear-gradient(
+    45deg,
+    var(--color-base-100) 0%,
+    color-mix(in oklab, var(--color-base-100) 50%, transparent) 100%
+  );
   --ecall-home-card-bg-hover: var(--color-base-100);
   --ecall-home-card-radius: 0px;
   --ecall-home-card-shadow:

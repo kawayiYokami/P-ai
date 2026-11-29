@@ -188,12 +188,17 @@ function handleSelect() {
      磁贴＝圆角加四周描边，网格＝直角无描边、只留右下格线。
      描边也用 inset 阴影画，切换时不改盒尺寸、内容不跳。 */
   background-color: var(--ecall-home-card-bg, var(--color-base-100));
+  /* 卡面渐变由样式态下发（网格态是 45° 的 base-100 → base-100/50）；
+     用 background-image 而不是 background，悬停仍能靠 background-color 透出来。 */
+  background-image: var(--ecall-home-card-image, none);
   border-radius: var(--ecall-home-card-radius, var(--radius-box));
   box-shadow: var(--ecall-home-card-shadow, none);
 }
 
 .ecall-home-card--interactive:hover {
   background-color: var(--ecall-home-card-bg-hover, var(--color-base-200));
+  /* 可点磁贴悬停：一圈淡主色描边，压到 1px 半透明，够认出来但不抢眼。 */
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 55%, transparent);
 }
 
 .ecall-home-card-icon {
