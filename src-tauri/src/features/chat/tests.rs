@@ -2730,6 +2730,164 @@
         assert_eq!(checkpoint.last_success_reply_at, None);
     }
 
+    /// 决策初次写入：远程联系人会话跑完一轮落盘后，assistant 消息必须带上应答决策。
+    ///
+    /// 这条位置（`core_send_inner.rs` 组装 provider_meta 处）是活代码，也有活读者
+    /// `remote_im_message_has_reply_decision`（`remote_im_auto_send.rs`），却一度零覆盖：
+    /// 唯一断言它的用例跟着旧决策链一起被删掉了。这里只钉消费方看得懂的东西——
+    /// `action` 必须落在消费方认的取值域内，不断言字段集合，免得把实现细节焊死。
+    #[test]
+    fn remote_im_contact_round_should_write_reply_decision_on_assistant_message() {
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(remote_im_contact_round_should_write_reply_decision_inner)
+            .expect("spawn reply decision test thread")
+            .join()
+            .expect("reply decision test thread panicked");
+    }
+
+    fn remote_im_contact_round_should_write_reply_decision_inner() {
+        use httpmock::prelude::*;
+
+        let state = test_chat_runtime_state();
+        let conversation_id = "conversation-reply-decision";
+        let server = MockServer::start();
+        let mut api = test_model_api_config("mock::gpt-4o-mini");
+        api.base_url = format!("{}/v1", server.base_url());
+        let mut config = test_model_config(vec![api], "mock::gpt-4o-mini");
+        config.remote_im_channels.push(RemoteImChannelConfig {
+            short_id: None,
+            id: "remote-im-decision".to_string(),
+            name: "决策测试渠道".to_string(),
+            platform: RemoteImPlatform::OnebotV11,
+            enabled: true,
+            credentials: serde_json::json!({ "mockSend": true }),
+            receive_files: false,
+            streaming_send: false,
+            show_tool_calls: false,
+            filter_markdown: false,
+            allow_send_files: false,
+            behavior_settings: RemoteImChannelBehaviorSettings::default(),
+        });
+        state_write_config_cached(&state, &config).expect("write config");
+        state_write_agents_cached(&state, &[default_agent(), default_user_persona()])
+            .expect("write agents");
+        persist_session_with_model(
+            &state,
+            conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
+        );
+
+        let contact = RemoteImContact {
+            id: "contact-reply-decision".to_string(),
+            channel_id: "remote-im-decision".to_string(),
+            platform: RemoteImPlatform::OnebotV11,
+            remote_contact_type: "private".to_string(),
+            remote_contact_id: "contact-reply-decision".to_string(),
+            remote_contact_name: "张三".to_string(),
+            avatar_url: String::new(),
+            remark_name: String::new(),
+            allow_send: true,
+            allow_send_files: false,
+            allow_receive: true,
+            activation_mode: "always".to_string(),
+            activation_keywords: Vec::new(),
+            mute_keywords: default_remote_im_contact_mute_keywords(),
+            unmute_keywords: default_remote_im_contact_unmute_keywords(),
+            patience_seconds: default_remote_im_contact_patience_seconds(),
+            mute_duration_seconds: default_remote_im_contact_mute_duration_seconds(),
+            activation_cooldown_seconds: 0,
+            route_mode: "dedicated_contact_conversation".to_string(),
+            bound_agent_id: None,
+            bound_conversation_id: Some(conversation_id.to_string()),
+            processing_mode: "continuous".to_string(),
+            response_strategy: default_remote_im_contact_response_strategy(),
+            response_guidance: default_remote_im_contact_response_guidance(),
+            blocked_message_prefixes: default_remote_im_contact_blocked_message_prefixes(),
+            group_reply_pacing: RemoteImGroupReplyPacing::default(),
+            last_activated_at: None,
+            last_message_at: None,
+            dingtalk_session_webhook: None,
+            dingtalk_session_webhook_expired_time: None,
+            onebot_group_members: Vec::new(),
+            shell_workspaces: Vec::new(),
+            group_id: None,
+        };
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+
+        let body = format!(
+            "data: {}\n\ndata: {}\n\ndata: [DONE]\n\n",
+            serde_json::json!({
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "mock",
+                "choices": [{
+                    "index": 0,
+                    "delta": {"role": "assistant", "content": "已收到，这就处理。"},
+                    "finish_reason": null
+                }]
+            }),
+            serde_json::json!({
+                "id": "c1",
+                "object": "chat.completion.chunk",
+                "created": 1,
+                "model": "mock",
+                "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 5, "completion_tokens": 4, "total_tokens": 9}
+            }),
+        );
+        let round_mock = server.mock(|when, then| {
+            when.method(POST).path("/v1/chat/completions");
+            then.status(200)
+                .header("content-type", "text/event-stream")
+                .body(body);
+        });
+
+        let mut event = test_pending_event(conversation_id);
+        let mut runtime_context = runtime_context_new("remote_im_message", "remote_im_inspection");
+        runtime_context.request_id = Some("req-reply-decision".to_string());
+        event.runtime_context = Some(runtime_context);
+
+        let outcome = test_runtime().block_on(process_conversation_batch(
+            &state,
+            conversation_id,
+            vec![event],
+        ));
+        assert_eq!(
+            outcome.as_ref().ok(),
+            Some(&true),
+            "远程联系人会话必须真的跑完一轮，结果={outcome:?}"
+        );
+        assert_eq!(round_mock.calls(), 1, "模型请求必须真的发出过一次");
+
+        let messages = state_read_conversation_cached(&state, conversation_id)
+            .expect("read conversation")
+            .messages;
+        let assistant = messages
+            .iter()
+            .rev()
+            .find(|message| message.role.trim() == "assistant")
+            .expect("本轮必须落盘一条 assistant 消息");
+        let action = assistant
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("remoteImDecision"))
+            .and_then(|decision| decision.get("action"))
+            .and_then(Value::as_str);
+        assert!(
+            matches!(action, Some("send_async") | Some("reply_async")),
+            "远程联系人会话落盘后必须带应答决策，实际 action={action:?}，消息={assistant:?}"
+        );
+        assert!(
+            remote_im_message_has_reply_decision(assistant),
+            "消费方必须能从这条消息上读出应答决策，消息={assistant:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
     #[test]
     fn archive_decision_should_force_when_usage_reaches_90pct() {
         let d = decide_archive_before_model_request(900, 1000, true);
