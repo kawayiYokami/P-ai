@@ -243,8 +243,6 @@ fn kanban_apply_upsert_in(
     let mut updated = Vec::new();
     // 这一批动过的议题：父链与区域只在它们身上跑，旧数据里的断链不该让无关写入连带失败。
     let mut touched_numbers = Vec::<u32>::new();
-    // 这一批真正「从非 done 变成 done」的议题：子议题门槛只对这种动作生效。
-    let mut done_transitions = Vec::<u32>::new();
 
     for item in items {
         let now = now_utc_rfc3339();
@@ -254,7 +252,6 @@ fn kanban_apply_upsert_in(
                     .iter()
                     .position(|issue| issue.number == number)
                     .ok_or_else(|| format!("议题 #{number} 不存在"))?;
-                let previous_status = draft[index].status.trim().to_string();
 
                 if let Some(title) = item.title.as_deref() {
                     let title = title.trim();
@@ -300,11 +297,6 @@ fn kanban_apply_upsert_in(
                 kanban_apply_blocked_assignee_rule(&mut draft[index]);
                 draft[index].updated_at = now.clone();
                 draft[index].version += 1;
-                if draft[index].status.trim() == KANBAN_STATUS_DONE
-                    && previous_status != KANBAN_STATUS_DONE
-                {
-                    done_transitions.push(number);
-                }
                 touched_numbers.push(number);
                 let view = kanban_issue_view(&draft[index], roster);
                 updated.push(view);
@@ -375,9 +367,6 @@ fn kanban_apply_upsert_in(
                     version: 0,
                 };
                 kanban_apply_blocked_assignee_rule(&mut issue);
-                if issue.status.trim() == KANBAN_STATUS_DONE {
-                    done_transitions.push(number);
-                }
                 touched_numbers.push(number);
                 let view = kanban_issue_view(&issue, roster);
                 draft.push(issue);
@@ -388,7 +377,7 @@ fn kanban_apply_upsert_in(
 
     // 整批改完再统一校验父子关系：同一批里「先建父、后挂子」不该被逐条判成父议题不存在。
     kanban_validate_parent_links(draft.as_slice(), &touched_numbers)?;
-    kanban_validate_done_children(draft.as_slice(), &done_transitions)?;
+    kanban_validate_done_children(draft.as_slice(), &touched_numbers)?;
     let warnings = kanban_write_scope_overlap_warnings(draft.as_slice(), &touched_numbers);
 
     *issues = draft;
@@ -444,29 +433,48 @@ fn kanban_validate_parent_links(
     Ok(())
 }
 
-/// 子议题还有没完成的，父议题不许设 done：直接拒绝，并点名是哪几条、当前什么状态。
+/// 子议题还有没完成的，父议题不许 set done：直接拒绝，并点名是哪几条、当前什么状态。
 ///
 /// 只看直接子议题，不递归：更深的那层会在它自己的父议题上被同一条规则拦住。
+///
+/// 校验范围是本批动过的议题：它自己变 done、或者它下面新挂了子议题。
+/// 「新挂未完成子议题到已是 done 的父议题下」也必须被拦——那是同一不变量从另一头被打破。
 fn kanban_validate_done_children(
     issues: &[KanbanIssueEntry],
-    done_numbers: &[u32],
+    touched_numbers: &[u32],
 ) -> Result<(), String> {
-    for number in done_numbers {
-        let unfinished = issues
-            .iter()
-            .filter(|issue| issue.parent_number == Some(*number))
-            .filter(|issue| issue.status.trim() != KANBAN_STATUS_DONE)
-            .map(|issue| format!("#{}（{}）", issue.number, issue.status.trim()))
-            .collect::<Vec<_>>();
+    for issue in issues {
+        if issue.status.trim() != KANBAN_STATUS_DONE {
+            continue;
+        }
+        let self_touched = touched_numbers.contains(&issue.number);
+        let child_touched = issues.iter().any(|child| {
+            child.parent_number == Some(issue.number) && touched_numbers.contains(&child.number)
+        });
+        if !self_touched && !child_touched {
+            continue;
+        }
+        let unfinished = kanban_unfinished_children(issues, issue.number);
         if unfinished.is_empty() {
             continue;
         }
         return Err(format!(
-            "议题 #{number} 还有未完成的子议题：{}；子议题全部完成之前不能把父议题设为 done",
+            "议题 #{} 还有未完成的子议题：{}；子议题全部完成之前不能把父议题设为 done，也不能往它下面挂新议题",
+            issue.number,
             unfinished.join("、")
         ));
     }
     Ok(())
+}
+
+/// 某条议题名下未完成的直接子议题，形如 `#2（todo）`。
+fn kanban_unfinished_children(issues: &[KanbanIssueEntry], number: u32) -> Vec<String> {
+    issues
+        .iter()
+        .filter(|issue| issue.parent_number == Some(number))
+        .filter(|issue| issue.status.trim() != KANBAN_STATUS_DONE)
+        .map(|issue| format!("#{}（{}）", issue.number, issue.status.trim()))
+        .collect()
 }
 
 /// 区域与同一看板上其它未完成议题重叠时给一句提示——只提示，不影响写入。
@@ -568,6 +576,14 @@ fn kanban_approve_in(
     } else {
         note
     };
+    // 同一条不变量在这一侧也要守：子议题没全部完成，用户点通过同样不能推成 done。
+    let unfinished = kanban_unfinished_children(issues, number);
+    if !unfinished.is_empty() {
+        return Err(format!(
+            "议题 #{number} 还有未完成的子议题：{}；子议题全部完成之前不能通过成 done",
+            unfinished.join("、")
+        ));
+    }
     let issue = issues
         .iter_mut()
         .find(|issue| issue.number == number)

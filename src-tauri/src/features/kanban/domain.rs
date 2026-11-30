@@ -248,7 +248,11 @@ pub(crate) fn kanban_scopes_overlap(left: &str, right: &str) -> bool {
         return false;
     }
     let shared = left_segments.len().min(right_segments.len());
-    left_segments[..shared] == right_segments[..shared]
+    // 大小写不敏感：Windows 上 `src/A` 与 `src/a` 是同一个目录，按字符比会漏掉重叠。
+    left_segments[..shared]
+        .iter()
+        .zip(right_segments[..shared].iter())
+        .all(|(left, right)| left.eq_ignore_ascii_case(right))
 }
 
 fn kanban_status_normalized(raw: &str) -> Option<&'static str> {

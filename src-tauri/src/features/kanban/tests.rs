@@ -1414,6 +1414,52 @@ mod kanban_tests {
     }
 
     #[test]
+    fn kanban_new_child_should_be_rejected_under_done_parent() {
+        let roster = test_roster(&[]);
+        let mut issues = vec![issue_of_leader(1, "已经做完的父议题", KANBAN_STATUS_DONE)];
+        let mut next_number = 2u32;
+
+        let err = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[KanbanIssueUpsertItem {
+                issue_number: None,
+                title: Some("拆出来的新子议题".to_string()),
+                status: Some(KANBAN_STATUS_TODO.to_string()),
+                assignee: None,
+                note: Some("刚拆出来".to_string()),
+                parent_number: Some(1),
+                worktree: None,
+                write_scopes: None,
+            }],
+        )
+        .expect_err("往已完成的父议题下面挂未完成子议题也必须被拒");
+
+        assert!(err.contains("#2（todo）"), "必须点名新子议题，实际={err}");
+        assert_eq!(issues.len(), 1, "拒绝之后不许把子议题写进看板");
+        assert_eq!(next_number, 2, "拒绝之后不许消耗编号");
+    }
+
+    #[test]
+    fn kanban_approve_should_be_rejected_when_children_unfinished() {
+        let roster = test_roster(&[]);
+        let mut issues = vec![
+            issue_of_leader(1, "待审的父议题", KANBAN_STATUS_IN_REVIEW),
+            child_issue(2, KANBAN_STATUS_IN_PROGRESS, 1),
+        ];
+
+        let err = kanban_approve_in(&mut issues, &roster, 1, "")
+            .expect_err("子议题没完成时，界面点通过也不能推成 done");
+
+        assert!(err.contains("#2（in_progress）"), "必须点名子议题，实际={err}");
+        assert_eq!(
+            issues[0].status, KANBAN_STATUS_IN_REVIEW,
+            "拒绝之后父议题状态不许变"
+        );
+    }
+
+    #[test]
     fn kanban_done_should_be_rejected_when_children_unfinished() {
         let roster = test_roster(&[]);
         let mut issues = vec![
@@ -1511,6 +1557,37 @@ mod kanban_tests {
         assert!(
             !result.warnings[0].contains("#3"),
             "`src/ab` 与 `src/a/api` 不算重叠，实际={:?}",
+            result.warnings
+        );
+    }
+
+    #[test]
+    fn kanban_write_scope_overlap_should_ignore_case() {
+        let roster = test_roster(&[]);
+        let mut other = issue_of_leader(2, "别人在办的活", KANBAN_STATUS_IN_PROGRESS);
+        // Windows 上 `src/Api` 与 `src/api` 是同一个目录，只差大小写也算重叠。
+        other.write_scopes = vec!["src/Api".to_string()];
+        let mut issues = vec![issue_of_leader(1, "新活", KANBAN_STATUS_TODO), other];
+        let mut next_number = 3u32;
+
+        let result = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                None,
+                Some("要动 src/api"),
+                None,
+                None,
+                Some(&["src/api"]),
+            )],
+        )
+        .expect("大小写重叠只是提示，不许阻断写入");
+
+        assert!(
+            result.warnings.iter().any(|warning| warning.contains("#2")),
+            "大小写不同也要提示重叠，实际={:?}",
             result.warnings
         );
     }
