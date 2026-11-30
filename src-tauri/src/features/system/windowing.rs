@@ -12,6 +12,11 @@ static CHAT_WINDOW_SIDE_EXPANSION: OnceLock<Mutex<ChatWindowSideExpansion>> = On
 static WINDOW_LAYOUT_STORE: OnceLock<Arc<Mutex<WindowLayoutStore>>> = OnceLock::new();
 static WINDOW_LAYOUT_SAVE_SENDER: OnceLock<std::sync::mpsc::Sender<PersistedWindowLayouts>> =
     OnceLock::new();
+/// 窗口移动/缩放时的脏标记队列：事件本身只丢一个 label 进来，不读几何。
+static WINDOW_LAYOUT_DIRTY_SENDER: OnceLock<std::sync::mpsc::Sender<String>> = OnceLock::new();
+/// 拖动的最后一帧过去这么久才落盘：拖动中每秒几十上百次事件不能每次都读几何。
+const WINDOW_LAYOUT_PERSIST_DEBOUNCE: std::time::Duration =
+    std::time::Duration::from_millis(400);
 /// 本进程内已经应用过快照的窗口。官方 window-state 插件的口径是「状态恢复只在创建后、
 /// show 前做一次」，不是每次显示都重设尺寸——反复 set_size 会把窗口从最大化状态里拽出来、
 /// 让 WebView 按被请求的旧尺寸重排，最后表现为重开窗口时内容错位。
@@ -1196,23 +1201,10 @@ fn attach_window_layout_persistence_for(
     let app_handle = app.clone();
     let label = label.to_string();
     let _ = window.on_window_event(move |event| match event {
-        tauri::WindowEvent::Resized(_) => {
-            if let Err(err) = persist_window_layout_snapshot(&app_handle, &label) {
-                runtime_log_error(format!(
-                    "[系统] 持久化窗口布局失败 标签={} 错误={}",
-                    label.trim(),
-                    err
-                ));
-            }
-        }
-        tauri::WindowEvent::Moved(_) => {
-            if let Err(err) = persist_window_layout_snapshot(&app_handle, &label) {
-                runtime_log_error(format!(
-                    "[系统] 持久化窗口布局失败 标签={} 错误={}",
-                    label.trim(),
-                    err
-                ));
-            }
+        // 拖动与缩放期间这两个事件按帧连续触发，每次都完整读一遍窗口几何要枚举显示器两三遍，
+        // 会把事件线程塞满，表现为「拖窗口很卡、但不拖别的程序就没事」。这里只记脏标记。
+        tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+            mark_window_layout_dirty(&label);
         }
         tauri::WindowEvent::CloseRequested { .. } => {
             if let Err(err) = persist_window_layout_snapshot(&app_handle, &label) {
@@ -1236,7 +1228,62 @@ fn attach_window_layout_persistence_for(
     });
 }
 
+/// 记一次「这个窗口的几何变了」。只发 label，不读窗口状态。
+fn mark_window_layout_dirty(label: &str) {
+    let Some(sender) = WINDOW_LAYOUT_DIRTY_SENDER.get() else {
+        return;
+    };
+    let _ = sender.send(label.to_string());
+}
+
+fn start_window_layout_persist_debouncer(app: &AppHandle) {
+    if WINDOW_LAYOUT_DIRTY_SENDER.get().is_some() {
+        return;
+    }
+    let (sender, receiver) = std::sync::mpsc::channel::<String>();
+    if WINDOW_LAYOUT_DIRTY_SENDER.set(sender).is_err() {
+        return;
+    }
+    let app_handle = app.clone();
+    std::thread::spawn(move || run_window_layout_dirty_worker(app_handle, receiver));
+}
+
+/// 尾随防抖：一批窗口事件只在最后一次过去 400ms 后落一次盘，
+/// 拖动过程中不会有任何一次几何读取落在事件线程上。
+fn run_window_layout_dirty_worker(
+    app: AppHandle,
+    receiver: std::sync::mpsc::Receiver<String>,
+) {
+    let mut pending = Vec::<String>::new();
+    loop {
+        let Ok(first) = receiver.recv() else {
+            return;
+        };
+        pending.push(first);
+        loop {
+            // 每来一条事件都重新等 400ms：要的是「最后一次事件之后」再落盘。
+            match receiver.recv_timeout(WINDOW_LAYOUT_PERSIST_DEBOUNCE) {
+                Ok(label) => pending.push(label),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => break,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        pending.sort();
+        pending.dedup();
+        for label in pending.drain(..) {
+            if let Err(err) = persist_window_layout_snapshot(&app, &label) {
+                runtime_log_error(format!(
+                    "[系统] 持久化窗口布局失败 标签={} 错误={}",
+                    label.trim(),
+                    err
+                ));
+            }
+        }
+    }
+}
+
 fn attach_window_layout_persistence(app: &AppHandle) {
+    start_window_layout_persist_debouncer(app);
     for label in ["main", "chat", "archives"] {
         let Some(window) = app.get_webview_window(label) else {
             continue;
