@@ -37,11 +37,11 @@
     <ChatBubbleShell
       :tone="messageShellTone(block)"
       :name="displayName"
-      :meta="assistantMetaText"
+      :meta="assistantCreatedAtText"
       :avatar-url="avatarUrl"
       :avatar-placeholder="!!block.remoteImOrigin"
-      :streaming="!!streamingHeaderStatus"
-      :streaming-text="streamingHeaderStatus"
+      :streaming="!!remoteImHeaderStatusText"
+      :streaming-text="remoteImHeaderStatusText"
       :wide="assistantNeedsWideBubble"
       :content-empty="bubbleContentEmpty(block)"
       :show-activity="showActivitySummary(block)"
@@ -69,20 +69,35 @@
             >
               <!-- 内容不设 flex-1：箭头要紧跟文字后面，而不是被推到行尾 -->
               <span class="flex min-w-0 items-center gap-1.5">
-                <span v-if="hasActivityReasoning(block)" class="shrink-0">
-                  {{ t("chat.messageItem.thought") }} <AnimatedCountText :target="block.activityReasoningCharCount || 0" />
-                </span>
-                <span v-else-if="!activityToolCountsLabel(block)" class="shrink-0">
-                  {{ t("chat.messageItem.notThought") }}
-                </span>
-                <span v-if="hasActivityReasoning(block) && activityToolCountsLabel(block)" class="inline-flex h-3 items-center text-base-content/40">·</span>
-                <span
-                  v-if="activityToolCountsLabel(block)"
-                  v-memo="[activityToolCountsLabel(block)]"
-                  class="min-w-0 truncate text-base-content/55"
-                >
-                  {{ activityToolCountsLabel(block) }}
-                </span>
+                <!-- 流式中：已思考（X）· 用时 N · 当前状态，三段固定在一行，只有第三段随状态换 -->
+                <template v-if="block.isStreaming">
+                  <span class="ecall-status-capsule">
+                    <AppLoading size="0.62rem" />
+                    <span class="ecall-status-capsule-text shrink-0">{{ t("chat.messageItem.thought") }}{{ streamingReasoningText }}</span>
+                    <span v-if="statusElapsedText" class="ecall-status-capsule-text shrink-0">·</span>
+                    <span v-if="statusElapsedText" class="ecall-status-capsule-text shrink-0">{{ statusElapsedText }}</span>
+                    <span v-if="streamingStepText" class="ecall-status-capsule-text shrink-0">·</span>
+                    <span v-if="streamingStepText" class="ecall-status-capsule-text shrink-0">{{ streamingStepText }}</span>
+                    <span v-if="statusMainText" class="ecall-status-capsule-text shrink-0">·</span>
+                    <span v-if="statusMainText" class="ecall-status-capsule-text">{{ statusMainText }}</span>
+                  </span>
+                </template>
+                <!-- 完成后：回到原来的过程条，形态不变 -->
+                <template v-else>
+                  <span v-if="hasActivityReasoning(block)" class="shrink-0">
+                    {{ t("chat.messageItem.thought") }} <AnimatedCountText :target="block.activityReasoningCharCount || 0" />
+                  </span>
+                  <span v-else-if="!activityToolCountsLabel(block)" class="shrink-0">
+                    {{ t("chat.messageItem.notThought") }}
+                  </span>
+                  <span v-if="hasActivityReasoning(block) && activityToolCountsLabel(block)" class="inline-flex h-3 items-center text-base-content/40">·</span>
+                  <span
+                    v-if="activityToolCountsLabel(block)"
+                    class="min-w-0 truncate text-base-content/55"
+                  >
+                    {{ activityToolCountsLabel(block) }}
+                  </span>
+                </template>
               </span>
               <AppLoading
                 v-if="activityExpanding"
@@ -522,6 +537,7 @@ import {
 } from "../../../utils/chat-message-semantics";
 import { formatIsoToLocalDateTime } from "../../../utils/time";
 import { textContentSignature } from "../utils/text-signature";
+import { createStatusLabelQueue, type StatusLabelEntry } from "../utils/status-label-queue";
 import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
 import { AppMarkdownRenderer, initKatex } from "../markdown";
 import { normalizeLocalLinkHref } from "../utils/local-link";
@@ -618,6 +634,85 @@ const markdownContainerRef = ref<HTMLElement | null>(null);
 const activityDetailsRef = ref<HTMLDetailsElement | null>(null);
 const activityExpanded = ref(false);
 const activityExpanding = ref(false);
+
+// ── 第二行「更新条」：状态条与过程条共用一个出口，FIFO 顺序播放 ──
+// 队列本身不依赖 Vue（纯模块，可单测），这里只做接线与渲染。
+const displayedStatusEntry = ref<StatusLabelEntry | null>(null);
+const statusLabelQueue = createStatusLabelQueue({
+  onChange: (entry) => {
+    displayedStatusEntry.value = entry;
+  },
+});
+/** 状态条文案（不含耗时）：耗时每秒都在变，进队列的必须是「阶段」本身，否则队列会被每秒灌一条 */
+const streamingPhaseLabel = computed(() => normalizedStreamingPhaseLabel(props.block));
+/** 过程条的整句文案：供 memo 键与断言使用；渲染时仍走下方带 AnimatedCountText 的组件版本 */
+const processLabelText = computed(() => {
+  const thought = hasActivityReasoning(props.block)
+    ? `${t("chat.messageItem.thought")}${activityReasoningCountLabel(props.block)}`
+    : t("chat.messageItem.notThought");
+  const tools = activityToolCountsLabel(props.block);
+  return tools ? `${thought} · ${tools}` : thought;
+});
+/** 第二行最终显示的那一句：状态条的耗时是活值（秒数照常走），但不参与「是不是同一条」的判断 */
+const displayedStatusText = computed(() => {
+  const entry = displayedStatusEntry.value;
+  if (!entry) return "";
+  if (entry.kind === "process") return processLabelText.value;
+  return entry.text;
+});
+/** 状态条的一句动作文案：换条只认它 */
+const statusMainText = computed(() => {
+  const entry = displayedStatusEntry.value;
+  return entry && entry.kind === "status" ? entry.text : "";
+});
+/** 状态条后面那个耗时数字：活值，每秒走，但不进 key */
+const statusElapsedText = computed(() => {
+  const entry = displayedStatusEntry.value;
+  if (!entry || entry.kind !== "status") return "";
+  return frontendDispatchElapsedLabel(props.block);
+});
+/** 流式中的思考量：没有也想显示「（0）」，所以不用会返回空串的 activityReasoningCountLabel */
+const streamingReasoningText = computed(
+  () => `(${Number(props.block.activityReasoningCharCount || 0).toLocaleString("zh-CN")})`,
+);
+/** 本轮已执行的步骤数：一次工具调用算一步，不按工具名合并 */
+const streamingStepText = computed(() => {
+  const count = props.block.activityItems.filter((item) => item.kind === "tool").length;
+  return count > 0 ? t("chat.messageItem.stepCount", { count }) : "";
+});
+/** 这一条消息是否经历过流式：决定结束时是 300ms 落定（一轮刚跑完）还是立刻定格（历史消息） */
+let statusLabelHasStreamed = false;
+/** 上一次的 block.id：虚拟列表会复用组件实例，换消息必须当成全新一条处理 */
+let statusLabelBlockId = String(props.block.id || "");
+watch(
+  [() => props.block.id, () => !!props.block.isStreaming],
+  ([blockId, streaming]) => {
+    const blockChanged = String(blockId || "") !== statusLabelBlockId;
+    statusLabelBlockId = String(blockId || "");
+    if (streaming) {
+      statusLabelHasStreamed = true;
+      statusLabelQueue.reset();
+      statusLabelQueue.pushStatus(streamingPhaseLabel.value);
+      return;
+    }
+    // 换了消息就不算「刚跑完这一轮」，按历史消息立刻定格
+    if (blockChanged) statusLabelHasStreamed = false;
+    if (statusLabelHasStreamed) {
+      statusLabelHasStreamed = false;
+      statusLabelQueue.settle();
+      return;
+    }
+    // 历史消息：只有过程条，没有状态条残留
+    statusLabelQueue.reset();
+    statusLabelQueue.settle(true);
+  },
+  { immediate: true },
+);
+watch(streamingPhaseLabel, (label) => {
+  if (!props.block.isStreaming) return;
+  statusLabelQueue.pushStatus(label);
+});
+
 /**
  * 条目级状态放在消息这一层：顶层面板收起会卸载时间线组件，
  * 状态若跟着组件走，收起再展开时已取回的工具结果会丢。
@@ -799,8 +894,10 @@ const assistantCreatedAtText = computed(() => {
   }
   return formatRecentRelativeTime(props.block.createdAt, relativeTimeNowTick.value, t);
 });
-const assistantMetaText = assistantCreatedAtText;
-const streamingHeaderStatus = computed(() => assistantStreamingHeaderStatus(props.block));
+/** 远程 IM 的流式状态仍留在头部，本次只改 assistant 气泡 */
+const remoteImHeaderStatusText = computed(() => (
+  props.block.remoteImOrigin ? assistantStreamingHeaderStatus(props.block) : ""
+));
 
 /**
  * 工具调用预览气泡上的标题。与活动时间线同一套语义（摘要 + 状态后缀），
@@ -1021,6 +1118,7 @@ function normalizedStreamingPhaseLabel(block: ChatMessageBlock): string {
   return t("chat.statusWaitingReply");
 }
 
+/** 远程 IM 的头部状态条沿用原实现（本次只改 assistant 气泡） */
 function assistantStreamingHeaderStatus(block: ChatMessageBlock): string {
   if (!showStreamingUi(block)) return "";
   const withElapsed = (text: string): string => {
@@ -1103,7 +1201,9 @@ function showActivitySummary(block: ChatMessageBlock): boolean {
   // 「即答」这一行只是噪声。按 teamMessage 一刀切，将来加第三种队伍消息也不会漏。
   if (block.providerMeta?.teamMessage === true) return false;
   if (showActivityPanel(block)) return true;
-  return !block.isStreaming;
+  // 流式中第二行是唯一的状态出口：哪怕还没有思考与工具，也要留这一行播状态条
+  if (block.isStreaming) return !!normalizedStreamingPhaseLabel(block);
+  return true;
 }
 
 function hasExpandableActivityItem(item: ChatActivityItem): boolean {
@@ -1228,10 +1328,6 @@ function activityReasoningCountLabel(block: ChatMessageBlock): string {
   return `（${count.toLocaleString("zh-CN")}）`;
 }
 
-function activityStatusText(block: ChatMessageBlock): string {
-  return hasActivityReasoning(block) ? t("chat.messageItem.thought") : "";
-}
-
 function activityToolCountsLabel(block: ChatMessageBlock): string {
   const counts = new Map<string, number>();
   const order: string[] = [];
@@ -1294,7 +1390,12 @@ function activityPanelMemoKey(block: ChatMessageBlock): unknown[] {
     activityExpanded.value,
     activityPanelOpen(block),
     activityExpanding.value,
-    activityStatusText(block),
+    // 第二行现在是队列驱动的一个出口：不纳入它，流式中摘要行会冻在首帧
+    displayedStatusEntry.value?.kind || "",
+    displayedStatusText.value,
+    // 耗时是活值：不进 key，但必须进 memo 依赖，否则秒数会被 v-memo 挡住不重绘
+    statusElapsedText.value,
+    streamingStepText.value,
     activityReasoningCountLabel(block),
     activityToolCountsLabel(block),
     activityOpenPanelSignature(presentedActivityItems.value),
@@ -1375,8 +1476,7 @@ function frontendDispatchElapsedLabel(block: ChatMessageBlock): string {
   const liveElapsedMs = messageId ? frontendDispatchElapsedByMessageId.get(messageId) : undefined;
   const elapsedMs = liveElapsedMs ?? (numericMetaValue(block, "frontendDispatchElapsedMs")
     || numericMetaValue(block, "_frontendDispatchElapsedMs"));
-  const startedAtMs = numericMetaValue(block, "_frontendDispatchStartedAtMs");
-  if (elapsedMs <= 0 && startedAtMs <= 0) return "";
+  if (elapsedMs <= 0) return "";
   return formatDispatchElapsed(elapsedMs);
 }
 
@@ -1752,6 +1852,8 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   closeContextMenu();
+  // 更新条的播放定时器必须随卸载清掉：虚拟列表会反复挂载卸载，漏一处就会往已销毁的组件写状态
+  statusLabelQueue.dispose();
   if (relativeTimeNowTimer) {
     window.clearInterval(relativeTimeNowTimer);
     relativeTimeNowTimer = 0;
@@ -1938,6 +2040,31 @@ function openAttachmentPath(path: string) {
 </script>
 
 <style scoped>
+
+/* 流式状态胶囊：与 ChatBubbleShell 原气泡头那颗完全同源（中性底、caption 字号、全圆角），
+   只是位置从名字右边挪到了第二行，样式一个值都不改 */
+.ecall-status-capsule {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 0.2rem;
+  line-height: 1;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+  font-size: var(--app-text-xs-size);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ecall-status-capsule-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .ecall-chat-message-row {
   width: 100%;

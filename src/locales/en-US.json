@@ -2098,7 +2098,8 @@
       "durationDays": "{days}d{hours}h{minutes}m{seconds}s",
       "durationHours": "{hours}h{minutes}m{seconds}s",
       "durationMinutes": "{minutes}m{seconds}s",
-      "durationSeconds": "{seconds}s"
+      "durationSeconds": "{seconds}s",
+      "stepCount": "{count} steps"
     },
     "foregroundOrchestrator": {
       "defaultWorkspace": "Default session directory"

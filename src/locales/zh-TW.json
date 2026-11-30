@@ -1845,7 +1845,8 @@
       "durationDays": "{days}天{hours}小時{minutes}分{seconds}秒",
       "durationHours": "{hours}小時{minutes}分{seconds}秒",
       "durationMinutes": "{minutes}分{seconds}秒",
-      "durationSeconds": "{seconds}秒"
+      "durationSeconds": "{seconds}秒",
+      "stepCount": "{count} 步"
     },
     "foregroundOrchestrator": {
       "defaultWorkspace": "默認會話目錄"
