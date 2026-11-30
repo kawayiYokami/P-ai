@@ -594,6 +594,14 @@ fn openai_input_audio_format_from_mime_for_read_media(mime: &str) -> String {
     }
 }
 
+/// OpenAI 兼容口的音频输入只接受 wav / mp3：其余格式不转码，直接拒绝并提示用户转码。
+fn is_openai_audio_input_format_supported(mime: &str) -> bool {
+    matches!(
+        openai_input_audio_format_from_mime_for_read_media(mime).as_str(),
+        "wav" | "mp3"
+    )
+}
+
 fn apply_extra_headers(
     mut request_builder: reqwest::RequestBuilder,
     headers: &[(String, String)],
@@ -873,7 +881,7 @@ async fn describe_gemini_media_with_multimodal_api(
     match media_type {
         ReadMediaDetectedType::Audio if inline_size > GEMINI_INLINE_AUDIO_LIMIT_BYTES => {
             return Err(format!(
-                "Gemini 音频内联请求体超过 20MB，请改用更小的音频文件。当前大小={} bytes，上限={} bytes。",
+                "音频超过 20MB 上限，请转告用户裁剪音频后再读。当前大小={} bytes，上限={} bytes。",
                 inline_size,
                 GEMINI_INLINE_AUDIO_LIMIT_BYTES
             ));
@@ -1368,6 +1376,17 @@ async fn builtin_read_media(
         (mime, raw)
     };
     let content_base64 = B64.encode(&raw);
+    // OpenAI 兼容口的 input_audio.format 只认 wav / mp3：其余格式发出去会被拒或忽略，
+    // 表现为「模型什么都没收到」。这里不转码，直接在发请求之前拒绝并提示用户转码。
+    if detected == ReadMediaDetectedType::Audio
+        && matches!(
+            route_family,
+            ReadMediaRouteFamily::OpenAI | ReadMediaRouteFamily::Qwen | ReadMediaRouteFamily::Mimo
+        )
+        && !is_openai_audio_input_format_supported(&mime)
+    {
+        return Err(format!("音频格式 {mime} 不支持，请转 wav 或 mp3。"));
+    }
     let description = request.description.unwrap_or_default().trim().to_string();
     use sha2::{Digest, Sha256};
     let mut hasher = Sha256::new();
@@ -2282,6 +2301,20 @@ fn detect_read_media_type_should_classify_common_formats() {
             Some(ReadMediaDetectedType::Video)
         );
         assert_eq!(detect_read_media_type(std::path::Path::new("a.txt")), None);
+}
+
+#[cfg(test)]
+#[test]
+fn read_media_audio_format_should_accept_wav_mp3_only() {
+    assert!(is_openai_audio_input_format_supported("audio/wav"));
+    assert!(is_openai_audio_input_format_supported("audio/x-wav"));
+    assert!(is_openai_audio_input_format_supported("audio/mp3"));
+    assert!(is_openai_audio_input_format_supported("audio/mpeg"));
+    assert!(!is_openai_audio_input_format_supported("audio/mp4"));
+    assert!(!is_openai_audio_input_format_supported("audio/m4a"));
+    assert!(!is_openai_audio_input_format_supported("audio/x-m4a"));
+    assert!(!is_openai_audio_input_format_supported("audio/ogg"));
+    assert!(!is_openai_audio_input_format_supported("audio/flac"));
 }
 
 #[cfg(test)]

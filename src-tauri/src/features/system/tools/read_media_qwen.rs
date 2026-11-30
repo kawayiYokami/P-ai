@@ -14,7 +14,7 @@ fn build_qwen_media_block(
         ReadMediaDetectedType::Audio => {
             if content_base64.len() > QWEN_MEDIA_DATA_URL_LIMIT_BYTES {
                 return Err(format!(
-                    "QWEN 音频 Base64 超过 50MB，当前大小={} bytes，上限={} bytes。",
+                    "音频超过 50MB 上限，请转告用户裁剪音频后再读。当前大小={} bytes，上限={} bytes。",
                     content_base64.len(),
                     QWEN_MEDIA_DATA_URL_LIMIT_BYTES
                 ));
