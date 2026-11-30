@@ -631,6 +631,15 @@ struct KanbanIssueEntry {
     /// 挂在这条议题上的计划文件路径；空串表示没挂。只存引用不存正文。
     #[serde(default)]
     plan_path: String,
+    /// 父议题编号。`None` 表示顶层议题。
+    #[serde(default)]
+    parent_number: Option<u32>,
+    /// 工作树标识：分支名或路径，自由文本，不做任何格式校验。
+    #[serde(default)]
+    worktree: String,
+    /// 这条议题要动的工作区区域（相对路径前缀）。只做过 trim、去空、去重。
+    #[serde(default)]
+    write_scopes: Vec<String>,
     #[serde(default)]
     created_at: String,
     #[serde(default)]

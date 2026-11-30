@@ -82,6 +82,21 @@ pub(crate) fn kanban_upsert_provider_tool_definition() -> ProviderToolDefinition
                             "note": {
                                 "type": "string",
                                 "description": "本次变更的理由"
+                            },
+                            "parentNumber": {
+                                "type": "integer",
+                                "description": "父议题编号。必须是同一看板上已有的议题，不能是自己；留空表示不改"
+                            },
+                            "worktree": {
+                                "type": "string",
+                                "description": "这条议题在哪棵工作树上做：分支名或路径都行，自由文本"
+                            },
+                            "writeScopes": {
+                                "type": "array",
+                                "items": {
+                                    "type": "string"
+                                },
+                                "description": "这条议题要动的工作区区域（相对路径前缀）。与别的未完成议题重叠时只会得到一句提示，不影响写入"
                             }
                         }
                     }
@@ -113,6 +128,19 @@ fn kanban_tool_issue_line(view: &KanbanIssueView) -> String {
     if !note.is_empty() {
         line.push_str(" — ");
         line.push_str(note);
+    }
+    // 父议题、工作树、区域一律追加在行尾：上面那段的读法不变，只多几截尾巴。
+    if let Some(parent) = view.parent_number {
+        line.push_str(&format!(" · ↑#{parent}"));
+    }
+    let worktree = view.worktree.trim();
+    if !worktree.is_empty() {
+        line.push_str(" · wt:");
+        line.push_str(worktree);
+    }
+    if !view.write_scopes.is_empty() {
+        line.push_str(" · area:");
+        line.push_str(&view.write_scopes.join(","));
     }
     line
 }
@@ -248,6 +276,14 @@ pub(crate) fn builtin_kanban_upsert(
     }
     if lines.is_empty() {
         lines.push("nothing changed".to_string());
+    }
+    // 提示只提示、不阻断：变更照常写进去了，模型自己决定要不要串行或换区域。
+    if !result.warnings.is_empty() {
+        lines.push(String::new());
+        lines.push("提示".to_string());
+        for warning in &result.warnings {
+            lines.push(format!("- {warning}"));
+        }
     }
     if !unplanned_in_progress.is_empty() {
         lines.push(String::new());

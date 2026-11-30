@@ -46,6 +46,9 @@ mod kanban_tests {
             },
             note: String::new(),
             plan_path: String::new(),
+            parent_number: None,
+            worktree: String::new(),
+            write_scopes: Vec::new(),
             created_at: now.clone(),
             updated_at: now,
             version: 0,
@@ -87,6 +90,9 @@ mod kanban_tests {
             status: status.map(str::to_string),
             assignee: None,
             note: note.map(str::to_string),
+            parent_number: None,
+            worktree: None,
+            write_scopes: None,
         }
     }
 
@@ -103,6 +109,9 @@ mod kanban_tests {
             status: status.map(str::to_string),
             assignee: assignee.map(str::to_string),
             note: note.map(str::to_string),
+            parent_number: None,
+            worktree: None,
+            write_scopes: None,
         }
     }
 
@@ -1294,6 +1303,288 @@ mod kanban_tests {
             issues[0].assignee.member_number,
             Some(1),
             "非 blocked 的状态流转不许顺手把人摘掉"
+        );
+    }
+    // ---------- 父议题、工作树、区域 ----------
+
+    fn upsert_item_with_links(
+        number: Option<u32>,
+        status: Option<&str>,
+        note: Option<&str>,
+        parent_number: Option<u32>,
+        worktree: Option<&str>,
+        write_scopes: Option<&[&str]>,
+    ) -> KanbanIssueUpsertItem {
+        KanbanIssueUpsertItem {
+            issue_number: number,
+            title: None,
+            status: status.map(str::to_string),
+            assignee: None,
+            note: note.map(str::to_string),
+            parent_number,
+            worktree: worktree.map(str::to_string),
+            write_scopes: write_scopes
+                .map(|scopes| scopes.iter().map(|scope| scope.to_string()).collect()),
+        }
+    }
+
+    fn child_issue(number: u32, status: &str, parent: u32) -> KanbanIssueEntry {
+        let mut issue = test_issue(number, "子议题", status);
+        issue.parent_number = Some(parent);
+        issue
+    }
+
+    #[test]
+    fn kanban_parent_should_exist_on_same_board() {
+        let roster = test_roster(&[]);
+        let mut issues = vec![issue_of_leader(1, "父议题", KANBAN_STATUS_TODO)];
+        let mut next_number = 2u32;
+
+        let err = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                None,
+                Some("试着挂一个不存在的父"),
+                Some(99),
+                None,
+                None,
+            )],
+        )
+        .expect_err("父议题不存在必须拒绝");
+
+        assert!(err.contains("父议题 #99 不存在"), "错误必须点名编号，实际={err}");
+        assert_eq!(issues[0].parent_number, None, "校验失败时一个字都不该写进去");
+    }
+
+    #[test]
+    fn kanban_parent_should_not_be_self() {
+        let roster = test_roster(&[]);
+        let mut issues = vec![issue_of_leader(1, "议题", KANBAN_STATUS_TODO)];
+        let mut next_number = 2u32;
+
+        let err = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                None,
+                Some("挂到自己"),
+                Some(1),
+                None,
+                None,
+            )],
+        )
+        .expect_err("自指必须拒绝");
+
+        assert!(err.contains("不能把自己设成父议题"), "错误必须说清自指，实际={err}");
+        assert_eq!(issues[0].parent_number, None);
+    }
+
+    #[test]
+    fn kanban_parent_cycle_should_be_rejected() {
+        let roster = test_roster(&[]);
+        // #2 已经是 #1 的子议题，再把 #1 挂到 #2 上就成环了。
+        let mut issues = vec![
+            issue_of_leader(1, "父议题", KANBAN_STATUS_TODO),
+            child_issue(2, KANBAN_STATUS_TODO, 1),
+        ];
+        let mut next_number = 3u32;
+
+        let err = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                None,
+                Some("反过来挂"),
+                Some(2),
+                None,
+                None,
+            )],
+        )
+        .expect_err("成环必须拒绝");
+
+        assert!(err.contains("回到了自己"), "错误必须说清成环，实际={err}");
+        assert_eq!(issues[0].parent_number, None, "成环的那次写入不许落地");
+    }
+
+    #[test]
+    fn kanban_done_should_be_rejected_when_children_unfinished() {
+        let roster = test_roster(&[]);
+        let mut issues = vec![
+            issue_of_leader(1, "父议题", KANBAN_STATUS_IN_PROGRESS),
+            child_issue(2, KANBAN_STATUS_TODO, 1),
+            child_issue(3, KANBAN_STATUS_BLOCKED, 1),
+        ];
+        let mut next_number = 4u32;
+
+        let err = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                Some(KANBAN_STATUS_DONE),
+                Some("活干完了"),
+                None,
+                None,
+                None,
+            )],
+        )
+        .expect_err("子议题没完成时父议题不许 done");
+
+        assert!(err.contains("#2（todo）"), "必须点名子议题编号与状态，实际={err}");
+        assert!(err.contains("#3（blocked）"), "blocked 也算未完成，实际={err}");
+        assert_eq!(
+            issues[0].status, KANBAN_STATUS_IN_PROGRESS,
+            "拒绝之后父议题状态不许变"
+        );
+    }
+
+    #[test]
+    fn kanban_done_should_be_allowed_after_children_done() {
+        let roster = test_roster(&[]);
+        let mut issues = vec![
+            issue_of_leader(1, "父议题", KANBAN_STATUS_IN_PROGRESS),
+            child_issue(2, KANBAN_STATUS_DONE, 1),
+            child_issue(3, KANBAN_STATUS_DONE, 1),
+        ];
+        let mut next_number = 4u32;
+
+        kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                Some(KANBAN_STATUS_DONE),
+                Some("子议题都完了"),
+                None,
+                None,
+                None,
+            )],
+        )
+        .expect("子议题全部完成后父议题可以 done");
+
+        assert_eq!(issues[0].status, KANBAN_STATUS_DONE);
+    }
+
+    #[test]
+    fn kanban_write_scope_overlap_should_warn_without_blocking() {
+        let roster = test_roster(&[]);
+        let mut in_progress = issue_of_leader(2, "别人在办的活", KANBAN_STATUS_IN_PROGRESS);
+        in_progress.write_scopes = vec!["src/a".to_string(), "docs".to_string()];
+        // 只差一段的路径不算重叠：`src/ab` 不是 `src/a`。
+        let mut neighbour = issue_of_leader(3, "相邻目录的活", KANBAN_STATUS_TODO);
+        neighbour.write_scopes = vec!["src/ab".to_string()];
+        let mut issues = vec![issue_of_leader(1, "新活", KANBAN_STATUS_TODO), in_progress, neighbour];
+        let mut next_number = 4u32;
+
+        let result = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                None,
+                Some("要动 src/a"),
+                None,
+                Some("feat/branch-a"),
+                Some(&["src/a/api", "src/a/api", "  "]),
+            )],
+        )
+        .expect("区域重叠只是提示，不许阻断写入");
+
+        assert_eq!(
+            issues[0].write_scopes,
+            vec!["src/a/api".to_string()],
+            "区域只做 trim、丢空串、去重"
+        );
+        assert_eq!(issues[0].worktree, "feat/branch-a", "工作树按自由文本原样存");
+        assert_eq!(result.warnings.len(), 1, "只该命中 #2 一条，实际={:?}", result.warnings);
+        assert!(result.warnings[0].contains("#2"), "提示必须点名对方议题，实际={:?}", result.warnings);
+        assert!(
+            !result.warnings[0].contains("#3"),
+            "`src/ab` 与 `src/a/api` 不算重叠，实际={:?}",
+            result.warnings
+        );
+    }
+
+    #[test]
+    fn kanban_write_scope_overlap_should_skip_done_issues() {
+        let roster = test_roster(&[]);
+        let mut done_issue = issue_of_leader(2, "已经做完的活", KANBAN_STATUS_DONE);
+        done_issue.write_scopes = vec!["src/a".to_string()];
+        let mut issues = vec![issue_of_leader(1, "新活", KANBAN_STATUS_TODO), done_issue];
+        let mut next_number = 3u32;
+
+        let result = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item_with_links(
+                Some(1),
+                None,
+                Some("要动 src/a"),
+                None,
+                None,
+                Some(&["src/a"]),
+            )],
+        )
+        .expect("与已完成议题重叠不影响写入");
+
+        assert!(
+            result.warnings.is_empty(),
+            "已完成的议题不再占用区域，实际={:?}",
+            result.warnings
+        );
+    }
+
+    #[test]
+    fn kanban_issue_entry_should_read_legacy_json_without_new_fields() {
+        let legacy = r#"{
+            "number": 7,
+            "title": "旧议题",
+            "status": "todo",
+            "assignee": {"kind": "none", "memberNumber": null},
+            "note": "以前记的",
+            "planPath": "",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z",
+            "version": 3
+        }"#;
+
+        let issue: KanbanIssueEntry =
+            serde_json::from_str(legacy).expect("旧数据没有三个新字段也必须能读");
+
+        assert_eq!(issue.number, 7);
+        assert_eq!(issue.parent_number, None, "缺省就是顶层议题");
+        assert!(issue.worktree.is_empty());
+        assert!(issue.write_scopes.is_empty());
+    }
+
+    #[test]
+    fn kanban_tool_line_should_append_parent_worktree_and_area_at_tail() {
+        let mut issue = test_issue(12, "带三项的议题", KANBAN_STATUS_TODO);
+        issue.note = "上一条理由".to_string();
+        issue.parent_number = Some(10);
+        issue.worktree = "feat/branch-a".to_string();
+        issue.write_scopes = vec!["src/a".to_string(), "docs".to_string()];
+
+        let line = kanban_tool_issue_line(&kanban_issue_view(&issue, &test_roster(&[])));
+
+        assert!(line.starts_with("#12 [todo] 带三项的议题"), "行首格式不许变，实际={line}");
+        assert!(line.contains("↑#10"), "必须带父议题，实际={line}");
+        assert!(line.contains("wt:feat/branch-a"), "必须带工作树，实际={line}");
+        assert!(line.contains("area:src/a,docs"), "必须带区域，实际={line}");
+        assert!(
+            line.ends_with("area:src/a,docs"),
+            "新信息只加在行尾，实际={line}"
         );
     }
 }

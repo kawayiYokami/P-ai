@@ -56,6 +56,12 @@ pub(crate) struct KanbanIssueView {
     pub(crate) note: String,
     /// 挂在这条议题上的计划文件路径，空串表示没挂。
     pub(crate) plan_path: String,
+    /// 父议题编号。`None` 表示顶层议题。
+    pub(crate) parent_number: Option<u32>,
+    /// 工作树标识：分支名或路径，自由文本。
+    pub(crate) worktree: String,
+    /// 这条议题要动的工作区区域（相对路径前缀）。
+    pub(crate) write_scopes: Vec<String>,
     pub(crate) created_at: String,
     pub(crate) updated_at: String,
     pub(crate) version: u64,
@@ -188,6 +194,9 @@ pub(crate) fn kanban_issue_view(
         assignee: roster.wire_assignee(&issue.assignee),
         note: issue.note.clone(),
         plan_path: issue.plan_path.clone(),
+        parent_number: issue.parent_number,
+        worktree: issue.worktree.clone(),
+        write_scopes: issue.write_scopes.clone(),
         created_at: issue.created_at.clone(),
         updated_at: issue.updated_at.clone(),
         version: issue.version,
@@ -195,6 +204,52 @@ pub(crate) fn kanban_issue_view(
 }
 
 // ==================== 状态判定 ====================
+
+/// 父议题链的遍历深度上限。
+///
+/// 正常看板的父子层级只有几层；这里只是给病态数据兜底，别让一条自指的链把遍历拖死。
+pub(crate) const KANBAN_PARENT_CHAIN_DEPTH_LIMIT: usize = 200;
+
+/// 区域规范化：只做 trim、丢空串、去重（保序）。
+///
+/// 不校验是否为绝对路径、不做通配展开：区域是模型自己约定的工作区相对路径前缀，
+/// 这里只负责把「看起来一样的两个写法」合成一个。
+pub(crate) fn kanban_normalize_write_scopes(raw: &[String]) -> Vec<String> {
+    let mut normalized = Vec::<String>::new();
+    for scope in raw {
+        let scope = scope.trim();
+        if scope.is_empty() {
+            continue;
+        }
+        if normalized.iter().any(|existing| existing == scope) {
+            continue;
+        }
+        normalized.push(scope.to_string());
+    }
+    normalized
+}
+
+/// 区域切成路径段。`src\a` 与 `src/a` 视为同一路径，末尾多余的斜杠忽略。
+fn kanban_scope_segments(scope: &str) -> Vec<&str> {
+    scope
+        .split(['/', '\\'])
+        .map(str::trim)
+        .filter(|segment| !segment.is_empty())
+        .collect()
+}
+
+/// 两条区域是否重叠：按路径分段比，不按字符串前缀。
+///
+/// `src/a` 与 `src/ab` 不重叠（第二段不同），`src/a` 与 `src/a/b` 重叠（前缀段相同）。
+pub(crate) fn kanban_scopes_overlap(left: &str, right: &str) -> bool {
+    let left_segments = kanban_scope_segments(left);
+    let right_segments = kanban_scope_segments(right);
+    if left_segments.is_empty() || right_segments.is_empty() {
+        return false;
+    }
+    let shared = left_segments.len().min(right_segments.len());
+    left_segments[..shared] == right_segments[..shared]
+}
 
 fn kanban_status_normalized(raw: &str) -> Option<&'static str> {
     let trimmed = raw.trim().to_ascii_lowercase();
@@ -261,4 +316,13 @@ pub(crate) struct KanbanIssueUpsertItem {
     pub(crate) assignee: Option<String>,
     #[serde(default)]
     pub(crate) note: Option<String>,
+    /// 父议题编号。不传表示不改；传了就要求存在、不能自指、不能成环。
+    #[serde(default, alias = "parent_number")]
+    pub(crate) parent_number: Option<u32>,
+    /// 工作树标识：分支名或路径，自由文本，不做格式校验。
+    #[serde(default, alias = "worktree")]
+    pub(crate) worktree: Option<String>,
+    /// 工作区区域。只 trim、丢空串、去重，不校验是否绝对路径。
+    #[serde(default, alias = "write_scopes")]
+    pub(crate) write_scopes: Option<Vec<String>>,
 }

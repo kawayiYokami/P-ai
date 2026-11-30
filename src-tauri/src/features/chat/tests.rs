@@ -14180,6 +14180,9 @@
                 assignee: None,
                 // 新建与改状态都要求带理由；测试里统一给一句，要测「缺理由」的用例自己覆盖。
                 note: Some("用户提过这件事".to_string()),
+                parent_number: None,
+                worktree: None,
+                write_scopes: None,
             }],
         }
     }

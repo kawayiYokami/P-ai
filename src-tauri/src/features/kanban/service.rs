@@ -10,6 +10,8 @@
 struct KanbanUpsertResult {
     created: Vec<KanbanIssueView>,
     updated: Vec<KanbanIssueView>,
+    /// 不阻断写入的提示：目前只有「区域与其它未完成议题重叠」一种。
+    warnings: Vec<String>,
 }
 
 // ==================== 名册视角 ====================
@@ -239,6 +241,10 @@ fn kanban_apply_upsert_in(
 
     let mut created = Vec::new();
     let mut updated = Vec::new();
+    // 这一批动过的议题：父链与区域只在它们身上跑，旧数据里的断链不该让无关写入连带失败。
+    let mut touched_numbers = Vec::<u32>::new();
+    // 这一批真正「从非 done 变成 done」的议题：子议题门槛只对这种动作生效。
+    let mut done_transitions = Vec::<u32>::new();
 
     for item in items {
         let now = now_utc_rfc3339();
@@ -248,6 +254,7 @@ fn kanban_apply_upsert_in(
                     .iter()
                     .position(|issue| issue.number == number)
                     .ok_or_else(|| format!("议题 #{number} 不存在"))?;
+                let previous_status = draft[index].status.trim().to_string();
 
                 if let Some(title) = item.title.as_deref() {
                     let title = title.trim();
@@ -281,9 +288,24 @@ fn kanban_apply_upsert_in(
                 if let Some(note) = item.note.as_deref() {
                     draft[index].note = kanban_updated_note_checked(number, note)?;
                 }
+                if let Some(parent) = item.parent_number {
+                    draft[index].parent_number = Some(parent);
+                }
+                if let Some(worktree) = item.worktree.as_deref() {
+                    draft[index].worktree = worktree.trim().to_string();
+                }
+                if let Some(scopes) = item.write_scopes.as_deref() {
+                    draft[index].write_scopes = kanban_normalize_write_scopes(scopes);
+                }
                 kanban_apply_blocked_assignee_rule(&mut draft[index]);
                 draft[index].updated_at = now.clone();
                 draft[index].version += 1;
+                if draft[index].status.trim() == KANBAN_STATUS_DONE
+                    && previous_status != KANBAN_STATUS_DONE
+                {
+                    done_transitions.push(number);
+                }
+                touched_numbers.push(number);
                 let view = kanban_issue_view(&draft[index], roster);
                 updated.push(view);
             }
@@ -337,11 +359,26 @@ fn kanban_apply_upsert_in(
                     assignee,
                     note,
                     plan_path: String::new(),
+                    parent_number: item.parent_number,
+                    worktree: item
+                        .worktree
+                        .as_deref()
+                        .map(|worktree| worktree.trim().to_string())
+                        .unwrap_or_default(),
+                    write_scopes: item
+                        .write_scopes
+                        .as_deref()
+                        .map(kanban_normalize_write_scopes)
+                        .unwrap_or_default(),
                     created_at: now.clone(),
                     updated_at: now,
                     version: 0,
                 };
                 kanban_apply_blocked_assignee_rule(&mut issue);
+                if issue.status.trim() == KANBAN_STATUS_DONE {
+                    done_transitions.push(number);
+                }
+                touched_numbers.push(number);
                 let view = kanban_issue_view(&issue, roster);
                 draft.push(issue);
                 created.push(view);
@@ -349,9 +386,130 @@ fn kanban_apply_upsert_in(
         }
     }
 
+    // 整批改完再统一校验父子关系：同一批里「先建父、后挂子」不该被逐条判成父议题不存在。
+    kanban_validate_parent_links(draft.as_slice(), &touched_numbers)?;
+    kanban_validate_done_children(draft.as_slice(), &done_transitions)?;
+    let warnings = kanban_write_scope_overlap_warnings(draft.as_slice(), &touched_numbers);
+
     *issues = draft;
     *next_number = draft_next_number;
-    Ok(KanbanUpsertResult { created, updated })
+    Ok(KanbanUpsertResult {
+        created,
+        updated,
+        warnings,
+    })
+}
+
+/// 父议题链校验：必须存在、不能指向自己、不能成环。
+///
+/// 成环必须拦：环一旦成型，「子议题没完成就不许父议题 done」会永远解不开。
+/// 只校验这一批动过的议题——旧数据里就算有一条断链，也不该让一次无关的写入连带失败。
+fn kanban_validate_parent_links(
+    issues: &[KanbanIssueEntry],
+    numbers: &[u32],
+) -> Result<(), String> {
+    for number in numbers {
+        let Some(issue) = kanban_find_issue(issues, *number) else {
+            continue;
+        };
+        let Some(parent) = issue.parent_number else {
+            continue;
+        };
+        if parent == *number {
+            return Err(format!("议题 #{number} 不能把自己设成父议题"));
+        }
+        if kanban_find_issue(issues, parent).is_none() {
+            return Err(format!(
+                "议题 #{number} 的父议题 #{parent} 不存在；父议题必须是同一看板上已有的编号"
+            ));
+        }
+        // 祖先链只沿父指针走：走回自己就是环。深度设上限，病态数据不能把遍历拖死。
+        let mut cursor = Some(parent);
+        let mut depth = 0usize;
+        while let Some(current) = cursor {
+            if current == *number {
+                return Err(format!(
+                    "议题 #{number} 的父议题链回到了自己（经过 #{parent}）；成环会让父子完成门槛永远解不开，请换一个父议题"
+                ));
+            }
+            depth += 1;
+            if depth > KANBAN_PARENT_CHAIN_DEPTH_LIMIT {
+                return Err(format!(
+                    "议题 #{number} 的父议题链超过 {KANBAN_PARENT_CHAIN_DEPTH_LIMIT} 层，疑似成环，请人工核对后再写"
+                ));
+            }
+            cursor = kanban_find_issue(issues, current).and_then(|issue| issue.parent_number);
+        }
+    }
+    Ok(())
+}
+
+/// 子议题还有没完成的，父议题不许设 done：直接拒绝，并点名是哪几条、当前什么状态。
+///
+/// 只看直接子议题，不递归：更深的那层会在它自己的父议题上被同一条规则拦住。
+fn kanban_validate_done_children(
+    issues: &[KanbanIssueEntry],
+    done_numbers: &[u32],
+) -> Result<(), String> {
+    for number in done_numbers {
+        let unfinished = issues
+            .iter()
+            .filter(|issue| issue.parent_number == Some(*number))
+            .filter(|issue| issue.status.trim() != KANBAN_STATUS_DONE)
+            .map(|issue| format!("#{}（{}）", issue.number, issue.status.trim()))
+            .collect::<Vec<_>>();
+        if unfinished.is_empty() {
+            continue;
+        }
+        return Err(format!(
+            "议题 #{number} 还有未完成的子议题：{}；子议题全部完成之前不能把父议题设为 done",
+            unfinished.join("、")
+        ));
+    }
+    Ok(())
+}
+
+/// 区域与同一看板上其它未完成议题重叠时给一句提示——只提示，不影响写入。
+///
+/// 「未完成」= 状态不是 done，blocked 也算未完成。判据走路径分段，不走字符串前缀。
+fn kanban_write_scope_overlap_warnings(
+    issues: &[KanbanIssueEntry],
+    numbers: &[u32],
+) -> Vec<String> {
+    let mut warnings = Vec::<String>::new();
+    for number in numbers {
+        let Some(issue) = kanban_find_issue(issues, *number) else {
+            continue;
+        };
+        if issue.write_scopes.is_empty() {
+            continue;
+        }
+        for other in issues {
+            if other.number == *number || other.status.trim() == KANBAN_STATUS_DONE {
+                continue;
+            }
+            let mut overlapping_scopes = Vec::<String>::new();
+            for scope in &issue.write_scopes {
+                let hits = other
+                    .write_scopes
+                    .iter()
+                    .any(|other_scope| kanban_scopes_overlap(scope, other_scope));
+                if hits && !overlapping_scopes.iter().any(|hit| hit == scope) {
+                    overlapping_scopes.push(scope.clone());
+                }
+            }
+            if overlapping_scopes.is_empty() {
+                continue;
+            }
+            warnings.push(format!(
+                "议题 #{number} 的区域与未完成议题 #{}（{}）重叠：{}；写入已生效，需要串行就自己协调",
+                other.number,
+                other.status.trim(),
+                overlapping_scopes.join("、")
+            ));
+        }
+    }
+    warnings
 }
 
 fn kanban_apply_upsert(
