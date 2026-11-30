@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-11-29T17:42:52.292Z",
-  "latestVersion": "v0.98.16",
+  "generatedAt": "2026-11-30T05:24:22.143Z",
+  "latestVersion": "v0.98.17",
   "releases": [
+    {
+      "version": "v0.98.17",
+      "path": "docs/changelog/releases/v0.98.17.md",
+      "summary": "助手消息头合并成一条状态条：流式期间只留第二行，显示「已思考(N) · 20秒 · 3 步 · 当前状态」，跑完回落到过程条，名字右侧不再重复播一遍。"
+    },
     {
       "version": "v0.98.16",
       "path": "docs/changelog/releases/v0.98.16.md",
