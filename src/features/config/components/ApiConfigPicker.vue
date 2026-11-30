@@ -76,6 +76,7 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { autoUpdate, flip, offset, shift, size as floatingSize, useFloating } from "@floating-ui/vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
@@ -136,12 +137,43 @@ const mobileTouchViewport = ref(isMobileTouchViewport());
 function syncMobileTouchViewport() {
   mobileTouchViewport.value = isMobileTouchViewport();
 }
-const panelStyle = ref<Record<string, string>>({
-  left: "0px",
-  top: "0px",
-  width: "20rem",
-  maxHeight: "80vh",
-});
+/**
+ * 定位与尺寸交给 floating-ui：翻边、贴边、可用空间都由中间件算，
+ * 手算那一版把宽度写成 `max(触发宽, 320)`，窄窗口或靠右的触发器必然被挤出屏幕。
+ */
+const PICKER_MARGIN = 8;
+const { floatingStyles, update, isPositioned } = useFloating(
+  triggerButtonRef,
+  panelRef,
+  {
+    strategy: "fixed",
+    placement: "bottom-start",
+    whileElementsMounted: (...args) => autoUpdate(...args),
+    middleware: computed(() => [
+      offset(8),
+      flip({ padding: PICKER_MARGIN }),
+      shift({ padding: PICKER_MARGIN }),
+      floatingSize({
+        padding: PICKER_MARGIN,
+        apply({ elements, rects, availableWidth, availableHeight }) {
+          const style = elements.floating.style;
+          style.setProperty("--picker-available-width", `${Math.round(availableWidth)}px`);
+          style.setProperty("--picker-available-height", `${Math.round(availableHeight)}px`);
+          style.setProperty("--picker-anchor-width", `${Math.round(rects.reference.width)}px`);
+        },
+      }),
+    ]),
+  },
+);
+
+/** 宽度只受可用空间约束：至少与触发器同宽，理想 20rem，绝不超出可用宽度 */
+const panelStyle = computed<Record<string, string>>(() => ({
+  ...floatingStyles.value,
+  width: "max(var(--picker-anchor-width), min(20rem, var(--picker-available-width)))",
+  maxWidth: "var(--picker-available-width)",
+  maxHeight: "var(--picker-available-height)",
+  ...(isPositioned.value ? {} : { visibility: "hidden" }),
+}));
 
 /**
  * Teleport 目标：优先挂到最近的 <dialog>。
@@ -258,59 +290,8 @@ function handleClickOutside(event: MouseEvent) {
 
 async function refreshPosition() {
   if (!dropdownOpen.value || mobileTouchViewport.value) return;
-  const trigger = triggerButtonRef.value || triggerWrapRef.value;
-  if (!trigger) return;
   await nextTick();
-  const margin = 8;
-  const gap = 8;
-  const triggerRect = trigger.getBoundingClientRect();
-  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
-  const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-  const preferredWidth = Math.max(Math.round(triggerRect.width), 320);
-  const maxAllowedWidth = Math.max(220, Math.floor(viewportWidth * 0.9));
-  const width = Math.min(preferredWidth, maxAllowedWidth);
-  const spaceAbove = Math.max(0, triggerRect.top - margin - gap);
-  const spaceBelow = Math.max(0, viewportHeight - triggerRect.bottom - margin - gap);
-  // 优先下方；下方更挤时才向上开
-  const openUpward = spaceAbove > spaceBelow;
-  const availableHeight = openUpward ? spaceAbove : spaceBelow;
-  const maxHeight = Math.max(
-    0,
-    Math.min(Math.floor(viewportHeight * 0.8), Math.floor(availableHeight)),
-  );
-  const left = Math.min(
-    Math.max(margin, triggerRect.left),
-    Math.max(margin, viewportWidth - width - margin),
-  );
-  const maxHeightPx = `${Math.round(maxHeight)}px`;
-
-  if (openUpward) {
-    // 用 bottom 锚定触发器上方，避免 top 计算误差把面板顶出屏幕
-    const bottom = Math.max(margin, viewportHeight - triggerRect.top + gap);
-    panelStyle.value = {
-      left: `${Math.round(left)}px`,
-      right: "auto",
-      top: "auto",
-      bottom: `${Math.round(bottom)}px`,
-      width: `${Math.round(width)}px`,
-      maxWidth: `90vw`,
-      maxHeight: maxHeightPx,
-      height: "auto",
-    };
-  } else {
-    const top = triggerRect.bottom + gap;
-    panelStyle.value = {
-      left: `${Math.round(left)}px`,
-      right: "auto",
-      top: `${Math.round(top)}px`,
-      bottom: "auto",
-      width: `${Math.round(width)}px`,
-      maxWidth: `90vw`,
-      maxHeight: maxHeightPx,
-      height: "auto",
-    };
-  }
-  await nextTick();
+  await update();
   scrollbarRef.value?.updateThumb();
 }
 
@@ -328,14 +309,10 @@ watch(dropdownOpen, (open) => {
 onMounted(() => {
   syncMobileTouchViewport();
   window.addEventListener("resize", syncMobileTouchViewport);
-  window.addEventListener("resize", refreshPosition);
-  window.addEventListener("scroll", refreshPosition, true);
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("resize", syncMobileTouchViewport);
-  window.removeEventListener("resize", refreshPosition);
-  window.removeEventListener("scroll", refreshPosition, true);
   document.removeEventListener("click", handleClickOutside);
 });
 

@@ -12,9 +12,9 @@
       <div
         v-if="isOpen && !teleport"
         ref="inlinePanelRef"
-        class="absolute z-30 overflow-hidden rounded-box border border-base-300 bg-base-100/70 shadow-xl backdrop-blur-md"
-        :class="[panelClass, direction === 'up' ? 'bottom-full mb-2' : 'top-full mt-2']"
-        :style="inlinePanelStyle"
+        class="z-30 overflow-hidden rounded-box border border-base-300 bg-base-100/70 shadow-xl backdrop-blur-md"
+        :class="panelClass"
+        :style="panelStyle"
         @mouseenter="handlePanelMouseEnter"
         @mouseleave="handlePanelMouseLeave"
       >
@@ -28,9 +28,9 @@
         <div
           v-if="isOpen"
           ref="teleportedPanelRef"
-          class="fixed z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100/70 shadow-xl backdrop-blur-md"
+          class="z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100/70 shadow-xl backdrop-blur-md"
           :class="panelClass"
-          :style="teleportedStyle"
+          :style="[floatingStyles, panelSizeStyle]"
           :data-theme="teleportTheme"
           @mouseenter="handlePanelMouseEnter"
           @mouseleave="handlePanelMouseLeave"
@@ -45,6 +45,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/vue";
+import type { Placement } from "@floating-ui/vue";
 
 const props = withDefaults(defineProps<{
   modelValue: boolean;
@@ -88,10 +90,6 @@ const emit = defineEmits<{
 const rootRef = ref<HTMLElement | null>(null);
 const inlinePanelRef = ref<HTMLElement | null>(null);
 const teleportedPanelRef = ref<HTMLElement | null>(null);
-
-const direction = ref<"up" | "down">("down");
-const teleportedStyle = ref<Record<string, string>>({});
-const inlinePanelStyle = ref<Record<string, string>>({});
 
 const isOpen = computed(() => Boolean(props.modelValue));
 const transitionName = computed(() => direction.value === "up" ? "ecall-dropdown-up" : "ecall-dropdown");
@@ -192,65 +190,69 @@ function toggle() {
 const VIEWPORT_MARGIN = 12;
 const GAP = 8;
 
+/**
+ * 定位与尺寸全部交给 floating-ui，不再手算 left/top 与 max-height：
+ * - `flip` 按真实溢出翻边，`shift` 贴边平移，`autoUpdate` 在滚动/尺寸/布局位移时重算
+ * - `size` 把「与视口求交后的可用空间」写成 CSS 变量，面板只按变量约束，
+ *   可用空间不足时由面板内部滚动承接，绝不撑到视口外
+ * 手算那一版把「上限」写成了下限（最小 96px、最小宽 320px），空间不足时必然溢出。
+ */
+const { floatingStyles, placement: resolvedPlacement, update, isPositioned } = useFloating(
+  rootRef,
+  computed(() => (props.teleport ? teleportedPanelRef.value : inlinePanelRef.value)),
+  {
+    // teleport 面板脱离文档流，用 fixed 按视口定位；inline 面板仍挂在 root 内，
+    // 用 absolute 让 floating-ui 以 offsetParent 为基准换算，祖先有 transform 也不会偏
+    strategy: computed<"fixed" | "absolute">(() => (props.teleport ? "fixed" : "absolute")),
+    placement: computed<Placement>(() => (props.placement === "top" ? "top-start" : "bottom-start")),
+    whileElementsMounted: (...args) => autoUpdate(...args),
+    middleware: computed(() => [
+      offset(GAP),
+      flip({ padding: VIEWPORT_MARGIN }),
+      shift({ padding: VIEWPORT_MARGIN }),
+      size({
+        padding: VIEWPORT_MARGIN,
+        apply({ elements, rects, availableWidth, availableHeight }) {
+          const style = elements.floating.style;
+          style.setProperty("--ecall-dropdown-available-width", `${Math.round(availableWidth)}px`);
+          style.setProperty("--ecall-dropdown-available-height", `${Math.round(availableHeight)}px`);
+          style.setProperty("--ecall-dropdown-anchor-width", `${Math.round(rects.reference.width)}px`);
+        },
+      }),
+    ]),
+  },
+);
+
+/** 向上还是向下：跟随 flip 的实际结果，用于开合动画方向 */
+const direction = computed<"up" | "down">(() =>
+  (resolvedPlacement.value || "").startsWith("top") ? "up" : "down");
+
+/** 尺寸只按可用空间取，允许配置更小的上限，不允许超过视口 */
+const panelSizeStyle = computed<Record<string, string>>(() => {
+  const availableHeight = "var(--ecall-dropdown-available-height)";
+  const style: Record<string, string> = {
+    maxHeight: props.maxHeight ? `min(${props.maxHeight}px, ${availableHeight})` : availableHeight,
+    maxWidth: "var(--ecall-dropdown-available-width)",
+  };
+  // 只有 teleport 面板锁触发宽度；inline 面板历来按 panel-class 自适应内容，保持原样
+  if (props.teleport && props.matchTriggerWidth) style.width = "var(--ecall-dropdown-anchor-width)";
+  return style;
+});
+
+/**
+ * 面板最终样式：定位 + 尺寸。
+ * 首帧坐标还没算出来时先隐藏，避免闪在左上角；这是可见性切换，不是过渡动画。
+ */
+const panelStyle = computed<Record<string, string>>(() => ({
+  ...floatingStyles.value,
+  ...panelSizeStyle.value,
+  ...(isPositioned.value ? {} : { visibility: "hidden" }),
+}));
+
 async function refreshPosition() {
   if (!isOpen.value) return;
-  const root = rootRef.value;
-  if (!root) return;
   await nextTick();
-  const rect = root.getBoundingClientRect();
-  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
-  const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-  const spaceAbove = Math.max(0, rect.top - VIEWPORT_MARGIN - GAP);
-  const spaceBelow = Math.max(0, viewportHeight - rect.bottom - VIEWPORT_MARGIN - GAP);
-
-  let nextDirection: "up" | "down" = "down";
-  if (props.placement === "top") nextDirection = "up";
-  else if (props.placement === "bottom") nextDirection = "down";
-  else {
-    // auto：下方放不下且上方更大时向上
-    const needHeight = props.maxHeight ?? 240;
-    if (spaceBelow < needHeight && spaceAbove > spaceBelow) nextDirection = "up";
-  }
-  direction.value = nextDirection;
-
-  const availableHeight = nextDirection === "up" ? spaceAbove : spaceBelow;
-  const cappedMaxHeight = props.maxHeight ?? Math.min(320, Math.max(120, availableHeight));
-  const finalMaxHeight = Math.max(96, Math.min(cappedMaxHeight, availableHeight || cappedMaxHeight));
-
-  if (props.teleport) {
-    const triggerWidth = props.matchTriggerWidth ? Math.round(rect.width) : undefined;
-    // 未锁定触发宽度时，面板宽度由 panel-class 决定（可自适应内容）；
-    // 此时按面板实测宽度收敛左右边界，避免撑开后溢出视口
-    const panelWidth =
-      triggerWidth ?? Math.round(teleportedPanelRef.value?.getBoundingClientRect().width ?? 0);
-    let left = Math.round(rect.left);
-    if (panelWidth > 0) {
-      if (left + panelWidth > viewportWidth - VIEWPORT_MARGIN) {
-        left = Math.max(VIEWPORT_MARGIN, viewportWidth - panelWidth - VIEWPORT_MARGIN);
-      }
-      if (left < VIEWPORT_MARGIN) left = VIEWPORT_MARGIN;
-    }
-    const style: Record<string, string> = {
-      maxHeight: `${Math.round(finalMaxHeight)}px`,
-    };
-    if (triggerWidth !== undefined) style.width = `${triggerWidth}px`;
-    style.left = `${Math.round(left)}px`;
-    style.right = "auto";
-    if (nextDirection === "up") {
-      const bottom = Math.round(viewportHeight - rect.top + GAP);
-      style.bottom = `${bottom}px`;
-      style.top = "auto";
-    } else {
-      const top = Math.round(rect.bottom + GAP);
-      style.top = `${top}px`;
-      style.bottom = "auto";
-    }
-    teleportedStyle.value = style;
-  } else {
-    inlinePanelStyle.value = {
-      maxHeight: `${Math.round(finalMaxHeight)}px`,
-    };
-  }
+  await update();
 }
 
 function handleDocumentPointerDown(event: PointerEvent) {
@@ -292,8 +294,6 @@ onMounted(() => {
   });
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   document.addEventListener("keydown", handleKeydown);
-  window.addEventListener("resize", refreshPosition, { passive: true });
-  window.addEventListener("scroll", refreshPosition, true);
 });
 
 onBeforeUnmount(() => {
@@ -302,8 +302,6 @@ onBeforeUnmount(() => {
   themeObserver = null;
   document.removeEventListener("pointerdown", handleDocumentPointerDown);
   document.removeEventListener("keydown", handleKeydown);
-  window.removeEventListener("resize", refreshPosition);
-  window.removeEventListener("scroll", refreshPosition, true);
 });
 
 defineExpose({ refreshPosition, direction, isOpen });

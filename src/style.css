@@ -605,29 +605,20 @@ body {
   .ecall-expandable__shell, .ecall-expandable__content { transition: none !important; }
 }
 
-/* ecall 下拉统一 0.2s - 复刻 collapse 的 duration-fold， opacity + 位移 + 缩放 */
+/* ecall 下拉统一 0.2s - 复刻 collapse 的 duration-fold，只做透明度
+   面板的位移由 floating-ui 以 inline transform 写入，过渡若也动 transform 会把它覆盖掉，
+   表现为开合瞬间面板跳到左上角，所以这里不允许过渡 transform。 */
 .ecall-dropdown-enter-active,
 .ecall-dropdown-leave-active,
 .ecall-dropdown-up-enter-active,
 .ecall-dropdown-up-leave-active {
-  transition:
-    opacity var(--duration-fold) ease,
-    transform var(--duration-fold) ease;
-  transform-origin: top center;
-}
-.ecall-dropdown-up-enter-active,
-.ecall-dropdown-up-leave-active {
-  transform-origin: bottom center;
+  transition: opacity var(--duration-fold) ease;
 }
 .ecall-dropdown-enter-from,
-.ecall-dropdown-leave-to {
-  opacity: 0;
-  transform: translateY(-6px) scale(0.98);
-}
+.ecall-dropdown-leave-to,
 .ecall-dropdown-up-enter-from,
 .ecall-dropdown-up-leave-to {
   opacity: 0;
-  transform: translateY(6px) scale(0.98);
 }
 @media (prefers-reduced-motion: reduce) {
   .ecall-dropdown-enter-active,
