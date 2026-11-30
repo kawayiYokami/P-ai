@@ -635,6 +635,7 @@
             @open-timer-create="openTimerCreateDialog"
             @open-goal-task="$emit('openGoalTask')"
             @start-goal-task="$emit('startGoalTask', $event)"
+            @stop-goal-task="$emit('stopGoalTask')"
             @exit-selection-mode="handleExitMessageSelectionMode"
             @selection-action-copy="copySelectedMessages"
             @selection-action-branch="emitSelectionAction('branch')"
