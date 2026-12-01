@@ -54,3 +54,14 @@ jobs:
       - name: Block new Result<_, String> on #[tauri::command]
         shell: pwsh
         run: ./scripts/static-guards/guard-tauri-command-error.ps1
+
+  guard-module-registry:
+    name: Guard pub mod registry has landing files
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Block pub mod without a landing file
+        shell: pwsh
+        run: ./scripts/static-guards/guard-module-registry.ps1
