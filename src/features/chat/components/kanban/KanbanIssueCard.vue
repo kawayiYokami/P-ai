@@ -1,33 +1,33 @@
 <template>
   <div
-    class="ecall-issue-shell flex flex-col transition-colors"
+    class="ecall-issue-shell flex shrink-0 flex-col transition-colors"
     :class="[
       densityClass,
       issue.status === 'in_review' ? 'ecall-issue-shell--review' : '',
       issue.status === 'blocked' ? 'ecall-issue-shell--blocked' : '',
+      highlighted ? 'ecall-issue-shell--highlighted' : '',
       canTapCard ? 'cursor-pointer' : '',
     ]"
+    :data-issue-number="issue.number"
     role="article"
     :tabindex="canTapCard ? 0 : undefined"
     @click="handleCardTap"
     @keydown.enter.prevent="handleCardTap"
   >
-    <!-- 顶行：编号 + 计划文件外链 -->
-    <div class="flex items-center justify-between gap-1.5 text-caption">
-      <!-- 编号：纯展示。引用入口在底行左下角，两种形态都有 -->
+    <!-- 顶行：自身编号 + 右上角关联父议题跳转胶囊 -->
+    <div class="flex min-h-5 items-center justify-between gap-1.5 text-caption">
       <span class="font-mono text-xs font-medium tabular-nums text-base-content/50">
         #{{ issue.number }}
       </span>
-
       <button
-        v-if="showPlanLink && issue.planPath"
+        v-if="issue.parentNumber"
         type="button"
-        class="flex max-w-[140px] cursor-pointer items-center gap-1 truncate text-caption text-base-content/50 transition-colors hover:text-primary"
-        :title="issue.planPath"
-        @click.stop="emit('openPlan', issue.planPath)"
+        class="badge badge-ghost badge-xs h-5 min-h-5 shrink-0 cursor-pointer gap-0.5 border-0 px-1.5 font-mono text-base-content/60 hover:bg-primary/15 hover:text-primary"
+        :title="`#${issue.parentNumber}`"
+        @click.stop="emit('jumpToIssue', issue.parentNumber)"
       >
-        <AppIcon name="quill-write-02" class="size-3 shrink-0" aria-hidden="true" />
-        <span class="truncate">{{ planFileName(issue.planPath) }}</span>
+        <span>↳</span>
+        <span>#{{ issue.parentNumber }}</span>
       </button>
     </div>
 
@@ -56,8 +56,8 @@
 
     <!-- 备注是写给人格/工具看的信息（例如「用户在看板上确认通过」），不进界面 -->
 
-    <!-- 底行：执行人 + 相对时间 / 审核通过按钮 -->
-    <div class="flex items-center justify-between gap-1.5 pt-0.5 text-caption">
+    <!-- 底行：执行人 + 计划图标 / 审核通过按钮 -->
+    <div class="flex min-h-5 items-center justify-between gap-1.5 pt-0.5 text-caption">
       <div class="flex min-w-0 items-center gap-1.5">
         <!-- 引用入口固定在卡片左下角，两种形态一致：点击把编号挂进输入框 -->
         <button
@@ -90,8 +90,17 @@
         </span>
       </div>
 
-      <!-- 待审状态直出通过按钮：这张卡的动作，任何形态都有 -->
+      <!-- 右下角：计划图标按钮 + 待审通过按钮 -->
       <div class="flex shrink-0 items-center gap-1">
+        <button
+          v-if="showPlanLink && issue.planPath"
+          type="button"
+          class="btn btn-ghost btn-xs btn-square h-5 min-h-5 w-5 text-base-content/50 hover:text-primary"
+          :title="issue.planPath"
+          @click.stop="emit('openPlan', issue.planPath)"
+        >
+          <AppIcon name="quill-write-02" class="size-3" aria-hidden="true" />
+        </button>
         <button
           v-if="issue.status === 'in_review'"
           type="button"
@@ -103,12 +112,6 @@
           <AppIcon name="check" class="size-3" aria-hidden="true" />
           <span>{{ t("chat.kanban.approve") }}</span>
         </button>
-        <span
-          v-else-if="timeLabel"
-          class="shrink-0 text-caption tabular-nums text-base-content/40"
-        >
-          {{ timeLabel }}
-        </span>
       </div>
     </div>
   </div>
@@ -119,7 +122,6 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import {
-  formatTimeRelative,
   getAvatarColorByName,
   type KanbanIssue,
 } from "./kanban-types";
@@ -136,12 +138,14 @@ const props = withDefaults(defineProps<{
   assigneeName: string;
   avatarUrl?: string;
   approvingNumber?: number | null;
+  highlighted?: boolean;
   /** board = 全屏看板（白底、宽松）；tile = 首页磁贴（更紧、底色下沉一档）。 */
   density?: "board" | "tile";
   showPlanLink?: boolean;
 }>(), {
   avatarUrl: "",
   approvingNumber: null,
+  highlighted: false,
   density: "board",
   showPlanLink: true,
 });
@@ -150,6 +154,7 @@ const emit = defineEmits<{
   (e: "approve", number: number): void;
   (e: "openPlan", path: string): void;
   (e: "reference", issue: KanbanIssue): void;
+  (e: "jumpToIssue", number: number): void;
 }>();
 
 const { t } = useI18n();
@@ -191,10 +196,6 @@ const initialChar = computed(() => {
   return name ? name.charAt(0).toUpperCase() : "?";
 });
 
-const timeLabel = computed(() => {
-  return formatTimeRelative(props.issue.updatedAt || props.issue.createdAt);
-});
-
 function handleCardTap(): void {
   if (!canTapCard.value) return;
   emit("reference", props.issue);
@@ -202,11 +203,6 @@ function handleCardTap(): void {
 
 function handleReference(): void {
   emit("reference", props.issue);
-}
-
-function planFileName(path: string): string {
-  const parts = String(path || "").split(/[\\/]/).filter(Boolean);
-  return parts[parts.length - 1] || String(path || "");
 }
 </script>
 
@@ -239,5 +235,10 @@ function planFileName(path: string): string {
 
 .ecall-issue-shell--blocked {
   border-color: var(--ecall-issue-border-blocked, color-mix(in oklab, var(--color-error) 40%, transparent));
+}
+
+.ecall-issue-shell--highlighted {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-primary) 25%, transparent);
 }
 </style>

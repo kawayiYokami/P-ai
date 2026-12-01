@@ -9,6 +9,8 @@ export type KanbanIssue = {
   note: string;
   /** 挂在这条议题上的计划文件路径（磁盘绝对路径），空表示没挂。 */
   planPath?: string;
+  /** 父议题编号。`null`/`undefined` 表示顶层议题。 */
+  parentNumber?: number | null;
   createdAt?: string;
   updatedAt?: string;
   version?: number;

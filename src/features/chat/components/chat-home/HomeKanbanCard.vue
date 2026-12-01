@@ -10,30 +10,24 @@
       <span class="grid size-6 shrink-0 place-items-center rounded-lg bg-warning/10 text-warning">
         <AppIcon name="task-02" class="size-3.5 shrink-0" aria-hidden="true" />
       </span>
-      <div class="flex min-w-0 flex-1 items-center">
-        <!-- 切换按钮表当前态，点一下换到另一态。展示名是「讨论 / 进展」；
-             另一侧一条议题都没有时保留按钮但不可点，避免切到一屏空白 -->
-        <button
-          type="button"
-          class="btn btn-ghost btn-xs h-6 min-w-0 gap-1 px-1.5 text-xs font-medium text-base-content/70 transition-colors hover:bg-base-content/10 hover:text-base-content"
-          :class="canToggleMode ? '' : 'cursor-default opacity-60 hover:bg-transparent hover:text-base-content/70'"
-          :disabled="!canToggleMode"
-          :aria-label="t(`chat.kanban.view.${mode}`)"
-          :aria-disabled="!canToggleMode"
-          @click.stop="toggleMode"
-        >
-          <AppIcon name="arrow-left-right" class="size-3.5 shrink-0" aria-hidden="true" />
-          <span class="truncate">{{ t(`chat.kanban.view.${mode}`) }}</span>
-        </button>
+      <div v-if="visibleCount > 0" class="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <UnderlineTabs
+          size="sm"
+          :tabs="tabItems"
+          :active-key="activeGroupStatus"
+          @update:active-key="selectTab"
+        />
       </div>
+      <span v-else class="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/85">
+        {{ t("chat.kanban.cardTitle") }}
+      </span>
     </template>
 
     <template #trailing>
       <div class="flex shrink-0 items-center gap-1.5">
         <span
           v-if="visibleCount > 0"
-          class="badge badge-xs shrink-0 border-0 font-mono font-medium"
-          :class="badgeClass"
+          class="badge badge-xs shrink-0 border-0 bg-base-content/10 font-mono font-medium text-base-content/70"
           :title="t('chat.kanban.issueCount', { count: visibleCount })"
         >
           {{ visibleCount }}
@@ -51,107 +45,42 @@
       </div>
     </template>
 
-    <div ref="containerRef" class="flex min-h-0 w-full flex-1 flex-col text-left">
-      <!-- 存在可见议题 -->
+    <div class="flex min-h-0 w-full flex-1 flex-col text-left">
+      <!-- 存在可见议题：Tab 栏已上移到头部 #leading，主体直接承接分页内容 -->
       <template v-if="visibleCount > 0">
-        <!-- 模式 A：横向距离不够时（窄屏/手机端，容器宽度 < 500px）自动收缩为单列，纯手写动态下划线 Tab 切换 -->
-        <div v-if="isNarrow" class="flex h-full min-h-0 w-full flex-1 flex-col">
-          <!-- 下划线 Tab 栏：纯文本、无数量、空分类不显示 -->
-          <UnderlineTabs
-            class="shrink-0"
-            size="sm"
-            bordered
-            :tabs="tabItems"
-            :active-key="activeGroupStatus"
-            @update:active-key="selectTab"
-          />
-
-          <!-- 单列内容视口：原地平滑呼吸升降淡入 + 独立滚轮隔离 + 底部羽化渐变。
-               顶部留白给在页面上而不是父级 padding：页面是 absolute 定位，父级 padding 对它不生效 -->
-          <div class="relative min-h-0 w-full flex-1">
-            <div
-              v-for="group in activeGroups"
-              :key="group.status"
-              class="ecall-kanban-single-page absolute inset-0"
-              :class="{ 'is-active': group.status === activeGroupStatus }"
-            >
-              <OverlayScrollArea
-                orientation="vertical"
-                hide-scrollbar
-                isolate-scroll
-                class="ecall-fade-bottom touch-pan-y min-h-0 size-full"
-                scroller-class="ecall-kanban-list h-full flex flex-col gap-1.5 pt-3 pb-8 pr-0.5"
-                @wheel.stop
-              >
-                <KanbanIssueCard
-                  v-for="issue in group.items"
-                  :key="issue.number"
-                  :issue="issue"
-                  :assignee-name="resolveAssigneeName(issue.assignee)"
-                  :avatar-url="resolveAvatar(issue.assignee)"
-                  :approving-number="approvingNumber"
-                  density="tile"
-                  @approve="emit('approve', $event)"
-                  @open-plan="emit('openPlan', $event)"
-                  @reference="emit('reference', $event)"
-                />
-              </OverlayScrollArea>
-            </div>
-          </div>
-        </div>
-
-        <!-- 模式 B：宽屏充裕模式（容器宽度 >= 500px）多列平铺，仅展示有任务的分类（空分类不显示） -->
-        <OverlayScrollArea
-          v-else
-          orientation="horizontal"
-          hide-scrollbar
-          class="ecall-kanban-horizontal h-full min-h-0 w-full flex-1"
-          scroller-class="ecall-kanban-lanes flex h-full w-full gap-2.5 pb-1"
-        >
-          <section
-            v-for="group in activeGroups"
+        <div ref="pagesViewportRef" class="relative min-h-0 w-full flex-1 overflow-hidden">
+          <div
+            v-for="(group, groupIndex) in activeGroups"
             :key="group.status"
-            class="ecall-kanban-column flex h-full min-w-[172px] flex-1 flex-col"
-            :class="activeGroups.length === 1 ? 'max-w-[320px]' : ''"
+            class="ecall-kanban-single-page absolute inset-0"
+            :class="pagePositionClass(groupIndex)"
           >
-            <!-- 泳道头：小圆点 + 状态名 + 数量 -->
-            <div class="flex shrink-0 items-center justify-between px-0.5 pb-1.5">
-              <div class="flex items-center gap-1.5">
-                <span class="size-2 rounded-full" :class="group.dotClass" />
-                <span class="text-xs font-semibold text-base-content/85">
-                  {{ group.label }}
-                </span>
-                <span class="font-mono text-xs tabular-nums text-base-content/40">
-                  {{ group.total }}
-                </span>
-              </div>
-            </div>
-
-            <!-- 列内纵向滚动区：条目超出时列内竖向滚动，底部渐变淡出，滚动条隐藏，隔离滚轮事件防止多滚动条联动 -->
             <OverlayScrollArea
               orientation="vertical"
               hide-scrollbar
               isolate-scroll
-              class="ecall-fade-bottom touch-pan-y min-h-0 w-full flex-1"
-              scroller-class="ecall-kanban-list h-full flex flex-col gap-1.5 pb-8 pr-0.5"
+              class="ecall-fade-bottom touch-pan-y min-h-0 size-full overflow-hidden"
+              scroller-class="ecall-kanban-list h-full grid content-start grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-1.5 pt-1 pb-8 pr-0.5"
               @wheel.stop
             >
-              <!-- 议题条目卡片 -->
               <KanbanIssueCard
-                v-for="issue in group.items"
+                v-for="(issue, index) in group.items"
                 :key="issue.number"
                 :issue="issue"
+                :class="cellDividerClass(index, group.items.length)"
                 :assignee-name="resolveAssigneeName(issue.assignee)"
                 :avatar-url="resolveAvatar(issue.assignee)"
                 :approving-number="approvingNumber"
+                :highlighted="highlightedIssueNumber === issue.number"
                 density="tile"
                 @approve="emit('approve', $event)"
                 @open-plan="emit('openPlan', $event)"
                 @reference="emit('reference', $event)"
+                @jump-to-issue="jumpToIssue"
               />
             </OverlayScrollArea>
-          </section>
-        </OverlayScrollArea>
+          </div>
+        </div>
       </template>
 
       <!-- 全局空态 -->
@@ -160,7 +89,7 @@
         class="flex min-h-[90px] flex-1 flex-col items-center justify-center gap-1.5 text-center"
       >
         <p class="text-xs leading-relaxed text-base-content/45">
-          {{ t(decisionCount === 0 && progressCount === 0 ? "chat.kanban.cardEmptyAttention" : "chat.kanban.cardEmptyColumn") }}
+          {{ t("chat.kanban.cardEmptyAttention") }}
         </p>
       </div>
     </div>
@@ -168,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import CardShell from "./CardShell.vue";
@@ -176,8 +105,6 @@ import KanbanIssueCard from "../kanban/KanbanIssueCard.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
 import UnderlineTabs from "../../../shared/components/UnderlineTabs.vue";
 import {
-  KANBAN_ATTENTION_ORDER,
-  KANBAN_PROGRESS_ORDER,
   kanbanDefaultGroupStatus,
   kanbanIssuesInOrder,
   type KanbanIssue,
@@ -204,9 +131,13 @@ const STATUS_STYLE: Record<
     dotClass: "bg-info",
     textClass: "text-info",
   },
+  todo: {
+    dotClass: "bg-base-content/40",
+    textClass: "text-base-content/70",
+  },
   in_progress: {
-    dotClass: "bg-base-content/60",
-    textClass: "text-base-content/60",
+    dotClass: "bg-primary",
+    textClass: "text-primary",
   },
   done: {
     dotClass: "bg-success",
@@ -250,63 +181,17 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-/** 决策态列需要用户参与的四类；进展态列推进中的两类。 */
-const KANBAN_MODES = ["decision", "progress"] as const;
-type KanbanTileMode = (typeof KANBAN_MODES)[number];
+/** 首页磁贴列出除阻塞与已完成外的全部活跃状态，按关注度排序；阻塞与已完成收进「更多」全屏看板。 */
+const HOME_TILE_STATUS_ORDER = ["in_progress", "in_review", "todo", "discussing"] as const;
 
-const decisionList = computed(() => kanbanIssuesInOrder(props.issues, KANBAN_ATTENTION_ORDER));
-const progressList = computed(() => kanbanIssuesInOrder(props.issues, KANBAN_PROGRESS_ORDER));
-const decisionCount = computed(() => decisionList.value.length);
-const progressCount = computed(() => progressList.value.length);
-
-/** 默认按内容落位：待审属于决策态，所以有待审就一定落在决策态；退一步看其它决策类，
-    都空才落到进展态。 */
-const autoMode = computed<KanbanTileMode>(() => {
-  if (decisionCount.value > 0) return "decision";
-  if (progressCount.value > 0) return "progress";
-  return "decision";
-});
-
-/** 只在本次会话里记用户点过的选择；不落盘，重新打开首页时重新按内容落位。 */
-const manualMode = ref<KanbanTileMode | null>(null);
-
-/** 两侧各自有没有内容：这是「能不能切过去」的唯一依据。 */
-const hasDecision = computed(() => decisionCount.value > 0);
-const hasProgress = computed(() => progressCount.value > 0);
-/** 两侧都有内容才允许切换；只有一侧有内容时按钮保留（它同时是当前态的名字），但不可点。 */
-const canToggleMode = computed(() => hasDecision.value && hasProgress.value);
-
-const mode = computed<KanbanTileMode>(() => {
-  const manual = manualMode.value;
-  if (!manual) return autoMode.value;
-  // 手动选的那一侧被清空、另一侧还有内容时自动退回，绝不把用户停在一屏空白上
-  const manualEmpty = manual === "decision" ? !hasDecision.value : !hasProgress.value;
-  const other = manual === "decision" ? "progress" : "decision";
-  const otherHas = other === "decision" ? hasDecision.value : hasProgress.value;
-  return manualEmpty && otherHas ? other : manual;
-});
-
-const visibleList = computed(() => (mode.value === "decision" ? decisionList.value : progressList.value));
+const visibleList = computed(() => kanbanIssuesInOrder(props.issues, HOME_TILE_STATUS_ORDER));
 const visibleCount = computed(() => visibleList.value.length);
 
-function toggleMode(): void {
-  if (!canToggleMode.value) return;
-  manualMode.value = mode.value === "decision" ? "progress" : "decision";
-}
-
-/** 数量徽章在决策态是「等你处理」的警示色，进展态只是计数，换中性色免得误读成告警。 */
-const badgeClass = computed(() =>
-  mode.value === "decision"
-    ? "bg-warning/15 text-warning"
-    : "bg-base-content/10 text-base-content/60",
-);
-
-/** 同一分类内按编号排：讨论态（要你处理）升序，先来的先处理；进展态（已在推进或做完）倒序，最近的在上。 */
+/** 进行中按编号倒序（最新优先），其余按编号升序（先来先处理）。 */
 const groups = computed(() => {
-  const order = mode.value === "decision" ? KANBAN_ATTENTION_ORDER : KANBAN_PROGRESS_ORDER;
   const list = visibleList.value;
-  const direction = mode.value === "decision" ? 1 : -1;
-  return order.map((status) => {
+  return HOME_TILE_STATUS_ORDER.map((status) => {
+    const direction = status === "in_progress" ? -1 : 1;
     const items = list
       .filter((issue) => String(issue.status || "").trim() === status)
       .sort((a, b) => (a.number - b.number) * direction);
@@ -325,47 +210,9 @@ const groups = computed(() => {
 /** 核心规则：空的不显示！单列 Tab 栏仅保留有实际议题的状态分类 */
 const activeGroups = computed(() => groups.value.filter((g) => g.total > 0));
 
-// ==================== 响应式宽度与单列自适应 ====================
-const containerRef = ref<HTMLElement | null>(null);
-/** 记录外层磁贴流宿主容器的真实宽度，绝不观察卡片自身宽度，杜绝跨列改变自身宽度引发的死循环抖动 */
-const flowContainerWidth = ref(typeof window !== "undefined" ? window.innerWidth : 800);
-let resizeObserver: ResizeObserver | null = null;
-
-/**
- * 手机/窄屏（单列 Tab 栏）模式触发条件：
- * 1. 外部宿主容器（非卡片自身）宽度 < 500px；
- * 2. 且有至少 2 个任务分类（仅 1 个分类无需 Tab 栏切换，直接单泳道展示）。
- */
-const isNarrow = computed(() => flowContainerWidth.value < 500 && activeGroups.value.length >= 2);
-
-onMounted(() => {
-  if (typeof ResizeObserver !== "undefined") {
-    // 观察外层网格容器 .ecall-home-flow 或其父容器，确保获取的是视口可用宽度
-    const hostEl = containerRef.value?.closest(".ecall-home-flow")?.parentElement
-      || containerRef.value?.closest(".ecall-home-flow")
-      || document.documentElement;
-
-    if (hostEl) {
-      flowContainerWidth.value = hostEl.clientWidth || window.innerWidth;
-      resizeObserver = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          flowContainerWidth.value = entry.contentRect.width;
-        }
-      });
-      resizeObserver.observe(hostEl);
-    }
-  }
-});
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect();
-  resizeObserver = null;
-});
-
-// ==================== 单列 Tab 切换与手写下划线动画 ====================
-/** 默认停在哪一列：有待审就停在待审，否则退回该模式第一个非空分类。
-    空分类不参与候选，所以待审被全部通过后不会留下一列空白，而是落到下一个有内容的分类。 */
-const defaultGroupStatus = computed(() => kanbanDefaultGroupStatus(activeGroups.value));
+// ==================== Tab 切换与下划线动画 ====================
+/** 默认停在哪一列：优先停在「解决中（进行中）」，没有则退回「待审（待确认）」。 */
+const defaultGroupStatus = computed(() => kanbanDefaultGroupStatus(activeGroups.value, "in_progress"));
 
 /** 用户点过的 Tab 高于默认判定；他选的那个分类消失后（比如待审已清空）自动退回默认。 */
 const manualGroupStatus = ref<string>("");
@@ -375,9 +222,21 @@ const activeGroupStatus = computed(() => {
   return defaultGroupStatus.value;
 });
 
+const activeGroupIndex = computed(() => {
+  const idx = activeGroups.value.findIndex((group) => group.status === activeGroupStatus.value);
+  return idx >= 0 ? idx : 0;
+});
+
+function pagePositionClass(groupIndex: number): string {
+  const current = activeGroupIndex.value;
+  if (groupIndex === current) return "is-active";
+  return groupIndex < current ? "is-before" : "is-after";
+}
+
 const tabItems = computed(() => activeGroups.value.map((group) => ({
   key: group.status,
   label: group.label,
+  badge: group.total,
   accentClass: group.textClass,
   indicatorClass: group.dotClass,
 })));
@@ -386,6 +245,89 @@ const tabItems = computed(() => activeGroups.value.map((group) => ({
 function selectTab(status: string) {
   manualGroupStatus.value = status;
 }
+
+const pagesViewportRef = ref<HTMLElement | null>(null);
+const columnCount = ref(1);
+let viewportResizeObserver: ResizeObserver | null = null;
+
+function updateColumnCount() {
+  const root = pagesViewportRef.value;
+  const list = root?.querySelector<HTMLElement>(".is-active .ecall-kanban-list")
+    ?? root?.querySelector<HTMLElement>(".ecall-kanban-list");
+  if (!list) return;
+  const cols = getComputedStyle(list).gridTemplateColumns.trim();
+  if (!cols || cols === "none") {
+    columnCount.value = 1;
+    return;
+  }
+  columnCount.value = Math.max(1, cols.split(/\s+/).length);
+}
+
+function cellDividerClass(index: number, total: number): string {
+  const cols = columnCount.value;
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  const lastRow = Math.floor(Math.max(0, total - 1) / cols);
+  const classes: string[] = [];
+  if (col > 0) classes.push("ecall-kanban-cell--div-left");
+  if (row < lastRow) classes.push("ecall-kanban-cell--div-bottom");
+  if (row === 0) classes.push("ecall-kanban-cell--first-row");
+  if (row === lastRow) classes.push("ecall-kanban-cell--last-row");
+  return classes.join(" ");
+}
+
+watch(pagesViewportRef, (el) => {
+  viewportResizeObserver?.disconnect();
+  viewportResizeObserver = null;
+  if (!el) return;
+  if (typeof ResizeObserver !== "undefined") {
+    viewportResizeObserver = new ResizeObserver(() => updateColumnCount());
+    viewportResizeObserver.observe(el);
+  }
+  void nextTick(updateColumnCount);
+}, { immediate: true });
+
+watch([activeGroupStatus, visibleCount], () => {
+  void nextTick(updateColumnCount);
+});
+
+const highlightedIssueNumber = ref<number | null>(null);
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function jumpToIssue(targetNumber: number) {
+  const target = props.issues.find((item) => item.number === targetNumber);
+  if (!target) {
+    emit("open");
+    return;
+  }
+  const targetStatus = String(target.status || "").trim();
+  const inTile = (HOME_TILE_STATUS_ORDER as readonly string[]).includes(targetStatus)
+    && activeGroups.value.some((group) => group.status === targetStatus);
+  if (!inTile) {
+    emit("open");
+    return;
+  }
+  manualGroupStatus.value = targetStatus;
+  await nextTick();
+  const root = pagesViewportRef.value;
+  const el = root?.querySelector<HTMLElement>(`.is-active [data-issue-number="${targetNumber}"]`);
+  el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  highlightedIssueNumber.value = targetNumber;
+  if (highlightTimer) clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => {
+    highlightedIssueNumber.value = null;
+    highlightTimer = null;
+  }, 1600);
+}
+
+onBeforeUnmount(() => {
+  viewportResizeObserver?.disconnect();
+  viewportResizeObserver = null;
+  if (highlightTimer) {
+    clearTimeout(highlightTimer);
+    highlightTimer = null;
+  }
+});
 
 // ==================== 尺寸（由宿主给定） ====================
 /** 占几列几行由宿主算好传进来；磁贴只把它套到网格上，不参与尺寸决策，也不靠内容把格子撑大。 */
@@ -473,27 +415,61 @@ function resolveAvatar(raw: string): string {
   gap: var(--ecall-kanban-item-gap, 0.375rem);
 }
 
-:deep(.ecall-kanban-list) > * + * {
-  box-shadow: inset 0 var(--ecall-kanban-divider-width, 0) 0 var(--ecall-kanban-divider-color, transparent);
-  padding-top: var(--ecall-kanban-divider-gap, 0);
+/* 网格态分割线：仅画在列间与行间，首尾及左右保留 --ecall-kanban-divider-gap 留白，不顶着基线或外框 */
+:deep(.ecall-kanban-list) > * {
+  position: relative;
 }
 
-:deep(.ecall-kanban-lanes) > section + section {
-  border-left: var(--ecall-kanban-divider-width, 0) solid var(--ecall-kanban-divider-color, transparent);
-  padding-left: var(--ecall-kanban-divider-gap, 0);
+:deep(.ecall-kanban-cell--div-left)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--ecall-kanban-divider-width, 0px);
+  background-color: var(--ecall-kanban-divider-color, transparent);
+  pointer-events: none;
 }
 
-/* 单列内容页面：原地平滑呼吸升降淡入过渡 */
+:deep(.ecall-kanban-cell--div-left.ecall-kanban-cell--first-row)::before {
+  top: var(--ecall-kanban-divider-gap, 0.625rem);
+}
+
+:deep(.ecall-kanban-cell--div-left.ecall-kanban-cell--last-row)::before {
+  bottom: var(--ecall-kanban-divider-gap, 0.625rem);
+}
+
+:deep(.ecall-kanban-cell--div-bottom)::after {
+  content: "";
+  position: absolute;
+  left: var(--ecall-kanban-divider-gap, 0.625rem);
+  right: var(--ecall-kanban-divider-gap, 0.625rem);
+  bottom: 0;
+  height: var(--ecall-kanban-divider-width, 0px);
+  background-color: var(--ecall-kanban-divider-color, transparent);
+  pointer-events: none;
+}
+
+/* Tab 内容页：随 Tab 顺序左右轻滑并交叉淡入，与 UnderlineTabs 下划线方向一致 */
 .ecall-kanban-single-page {
   opacity: 0;
-  transform: scale(0.98) translateY(6px);
   pointer-events: none;
-  transition: opacity 0.24s cubic-bezier(0.4, 0, 0.2, 1), transform 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition:
+    opacity 0.18s cubic-bezier(0.4, 0, 0.2, 1),
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.ecall-kanban-single-page.is-before {
+  transform: translateX(-14px);
+}
+
+.ecall-kanban-single-page.is-after {
+  transform: translateX(14px);
 }
 
 .ecall-kanban-single-page.is-active {
   opacity: 1;
-  transform: scale(1) translateY(0);
+  transform: translateX(0);
   pointer-events: auto;
 }
 </style>

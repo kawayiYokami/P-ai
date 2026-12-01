@@ -471,7 +471,7 @@ onBeforeUnmount(() => {
   --ecall-issue-border-blocked: transparent;
   --ecall-issue-radius: 0px;
   --ecall-kanban-divider-width: 1px;
-  --ecall-kanban-divider-color: var(--color-base-300);
+  --ecall-kanban-divider-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   --ecall-kanban-divider-gap: 0.625rem;
   --ecall-kanban-item-gap: 0px;
   /* 条目本身透明：底下一层是磁贴卡面，条目再压一层底色就会看见方块 */
