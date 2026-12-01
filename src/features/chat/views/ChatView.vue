@@ -584,7 +584,7 @@
             :question-active="hasPendingQuestion"
             :question-pending-count="pendingQuestionCount"
             :question-expanded="questionExpanded"
-            @toggle-question="questionExpanded = !questionExpanded"
+            @toggle-question="handleToggleQuestionExpanded"
             :selected-message-count="selectedMessageBlocks.length"
             :chat-input="chatInput" :instruction-presets="instructionPresets" :mention-entries="mentionEntries"
             :selected-mentions="selectedMentions"
@@ -617,32 +617,32 @@
             :current-theme="currentTheme"
             :show-conversation-actions="showConversationActions"
             :show-attach-action="props.showAttachAction"
-            @update:chat-input="$emit('update:chatInput', $event)" @add-mention="$emit('addMention', $event)"
-            @remove-mention="$emit('removeMention', $event)" @remove-clipboard-image="$emit('removeClipboardImage', $event)"
-            @remove-queued-attachment-notice="$emit('removeQueuedAttachmentNotice', $event)"
-            @pick-attachments="(kind) => $emit('pickAttachments', kind)"
-            @update:conversation-preferred-api-config-id="$emit('update:conversationPreferredApiConfigId', $event)"
-            @update:workspace-access="$emit('updateWorkspaceAccess', $event)"
-            @update:plan-mode-enabled="$emit('update:planModeEnabled', $event)"
-            @update:wheelchair-mode-enabled="$emit('update:wheelchairModeEnabled', $event)"
-            @dismiss-wheelchair-suggestion="$emit('dismissWheelchairSuggestion')"
+            @update:chat-input="forwardUpdateChatInput" @add-mention="forwardAddMention"
+            @remove-mention="forwardRemoveMention" @remove-clipboard-image="forwardRemoveClipboardImage"
+            @remove-queued-attachment-notice="forwardRemoveQueuedAttachmentNotice"
+            @pick-attachments="forwardPickAttachments"
+            @update:conversation-preferred-api-config-id="forwardUpdatePreferredApiConfigId"
+            @update:workspace-access="forwardUpdateWorkspaceAccess"
+            @update:plan-mode-enabled="forwardUpdatePlanModeEnabled"
+            @update:wheelchair-mode-enabled="forwardUpdateWheelchairModeEnabled"
+            @dismiss-wheelchair-suggestion="forwardDismissWheelchairSuggestion"
             @attach-ide-context-reference="handleAttachIdeContextReference"
             @remove-ide-context-reference="handleRemoveIdeContextReference"
             @attach-kanban-issue-reference="attachKanbanIssueReference"
             @remove-kanban-issue-reference="removeKanbanIssueReference"
-            @send-chat="handleSendChat" @stop-chat="$emit('stopChat')"
+            @send-chat="handleSendChat" @stop-chat="forwardStopChat"
             @open-delegate-selection="openDelegateSelectionMenu"
             @open-timer-create="openTimerCreateDialog"
-            @open-goal-task="$emit('openGoalTask')"
-            @start-goal-task="$emit('startGoalTask', $event)"
-            @stop-goal-task="$emit('stopGoalTask')"
+            @open-goal-task="forwardOpenGoalTask"
+            @start-goal-task="forwardStartGoalTask"
+            @stop-goal-task="forwardStopGoalTask"
             @exit-selection-mode="handleExitMessageSelectionMode"
             @selection-action-copy="copySelectedMessages"
-            @selection-action-branch="emitSelectionAction('branch')"
-            @selection-action-forward="emitSelectionAction('forward', $event)"
-            @selection-action-share="emitSelectionAction('share', $event)"
-            @trim-conversation="$emit('trimConversation')" @open-conversation-list="$emit('openConversationList')" @open-settings="$emit('openSettings')"
-            @create-conversation="$emit('createConversation', $event)"
+            @selection-action-branch="handleSelectionActionBranch"
+            @selection-action-forward="handleSelectionActionForward"
+            @selection-action-share="handleSelectionActionShare"
+            @trim-conversation="forwardTrimConversation" @open-conversation-list="forwardOpenConversationList" @open-settings="forwardOpenSettings"
+            @create-conversation="forwardCreateConversation"
           >
             <!-- 提问卡是输入卡容器内的一种内容形态：外框仍是同一个 InputPanelDock。 -->
             <template #question>
@@ -2419,6 +2419,31 @@ function handleEnterMessageSelectionMode(selectionKey: string) {
 function handleExitMessageSelectionMode() {
   resetMessageSelectionMode();
 }
+
+// 具名转发函数：避免模板内联箭头函数在流式 delta 重渲染时触发 ChatComposerPanel 跟随重渲染
+function handleToggleQuestionExpanded() { questionExpanded.value = !questionExpanded.value; }
+function forwardUpdateChatInput(value: string) { emit("update:chatInput", value); }
+function forwardAddMention(value: ChatMentionTarget) { emit("addMention", value); }
+function forwardRemoveMention(value: string | { agentId: string }) { emit("removeMention", value); }
+function forwardRemoveClipboardImage(index: number) { emit("removeClipboardImage", index); }
+function forwardRemoveQueuedAttachmentNotice(index: number) { emit("removeQueuedAttachmentNotice", index); }
+function forwardPickAttachments(kind?: "image" | "file") { emit("pickAttachments", kind); }
+function forwardUpdatePreferredApiConfigId(value: string) { emit("update:conversationPreferredApiConfigId", value); }
+function forwardUpdateWorkspaceAccess(value: "approval" | "full_access") { emit("updateWorkspaceAccess", value); }
+function forwardUpdatePlanModeEnabled(value: boolean) { emit("update:planModeEnabled", value); }
+function forwardUpdateWheelchairModeEnabled(value: boolean) { emit("update:wheelchairModeEnabled", value); }
+function forwardDismissWheelchairSuggestion() { emit("dismissWheelchairSuggestion"); }
+function forwardStopChat() { emit("stopChat"); }
+function forwardOpenGoalTask() { emit("openGoalTask"); }
+function forwardStartGoalTask(objective: string) { emit("startGoalTask", objective); }
+function forwardStopGoalTask() { emit("stopGoalTask"); }
+function handleSelectionActionBranch() { emitSelectionAction("branch"); }
+function handleSelectionActionForward(target: ConversationForwardTarget) { emitSelectionAction("forward", target); }
+function handleSelectionActionShare(target: ConversationForwardTarget) { emitSelectionAction("share", target); }
+function forwardTrimConversation() { emit("trimConversation"); }
+function forwardOpenConversationList() { emit("openConversationList"); }
+function forwardOpenSettings() { emit("openSettings"); }
+function forwardCreateConversation(payload: { agentId: string; title?: string }) { emit("createConversation", payload); }
 
 defineExpose({
   exitMessageSelectionMode: handleExitMessageSelectionMode,

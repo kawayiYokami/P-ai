@@ -67,4 +67,12 @@ describe("chatInputEnterConfirmsComposition", () => {
   it("非 Enter 键不受窗口影响", () => {
     expect(chatInputEnterConfirmsComposition(buildEvent({ key: "a" }), false, 1000, 1010)).toBe(false);
   });
+
+  it("DOM 文本尚未同步进模型时，即使主线程卡顿超过窗口也拦截裸 Enter", () => {
+    const endedAt = 1000;
+    expect(chatInputEnterConfirmsComposition(buildEvent(), false, endedAt, endedAt + 2000, true)).toBe(true);
+    expect(chatInputEnterConfirmsComposition(buildEvent(), false, 0, 0, true)).toBe(true);
+    expect(chatInputEnterConfirmsComposition(buildEvent({ ctrlKey: true }), false, endedAt, endedAt + 2000, true)).toBe(false);
+    expect(chatInputEnterConfirmsComposition(buildEvent({ key: "a" }), false, endedAt, endedAt + 2000, true)).toBe(false);
+  });
 });

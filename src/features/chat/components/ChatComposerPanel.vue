@@ -962,9 +962,13 @@ const effectiveChatInputPlaceholder = computed(() => {
   return t("chat.placeholder", { personaName });
 });
 
+let lastEmittedChatInput: string | null = null;
 const localChatInput = computed({
   get: () => props.chatInput,
-  set: (value: string) => emit("update:chatInput", value),
+  set: (value: string) => {
+    lastEmittedChatInput = value;
+    emit("update:chatInput", value);
+  },
 });
 const CHAT_INPUT_HISTORY_STORAGE_KEY = "easy_call.chat_input_history.v1";
 const CHAT_INPUT_HISTORY_LIMIT = 100;
@@ -1704,7 +1708,11 @@ function fillWheelchairSuggestion(text: string) {
   emit("dismissWheelchairSuggestion");
 }
 
-function handleChatInputInput() {
+function handleChatInputInput(event?: Event) {
+  // 若浏览器在丢掉 compositionend 后继续派发非组合 input，主动自愈清掉卡死的 composing
+  if (chatInputComposing.value && event && "isComposing" in event && (event as InputEvent).isComposing === false) {
+    chatInputComposing.value = false;
+  }
   updateMentionState();
   updateIssueState();
 }
@@ -1825,18 +1833,22 @@ function handleChatInputFocus() {
 }
 
 function handleChatInputBlur() {
+  chatInputComposing.value = false;
+  chatInputCompositionEndedAt.value = 0;
   if (props.composerScope) {
     clearChatComposerFocus(props.composerScope);
   }
 }
 
 function handleChatInputKeydown(event: KeyboardEvent) {
+  const hasUnsyncedDomValue = Boolean(chatInputRef.value && chatInputRef.value.value !== localChatInput.value);
   if (
     chatInputEnterConfirmsComposition(
       event,
       chatInputComposing.value,
       chatInputCompositionEndedAt.value,
       performance.now(),
+      hasUnsyncedDomValue,
     )
   ) {
     return;
@@ -2055,6 +2067,12 @@ watch(
       chatInputHistoryCursor.value = -1;
       chatInputHistoryDraft.value = "";
     }
+    // 自身 input/paste 触发的回声已在 handleChatInputInput 更新过提及状态，跳过重复 DOM 读取
+    if (lastEmittedChatInput !== null && nextValue === lastEmittedChatInput) {
+      lastEmittedChatInput = null;
+      return;
+    }
+    lastEmittedChatInput = null;
     nextTick(() => {
       updateMentionState();
     });
@@ -2081,7 +2099,6 @@ watch(
       instructionFocusIndex.value = list.length - 1;
     }
   },
-  { deep: true },
 );
 
 watch(

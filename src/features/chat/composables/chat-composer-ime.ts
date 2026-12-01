@@ -1,4 +1,4 @@
-export const CHAT_INPUT_COMPOSITION_CONFIRM_WINDOW_MS = 10;
+export const CHAT_INPUT_COMPOSITION_CONFIRM_WINDOW_MS = 50;
 
 export interface ChatInputEnterConfirmsCompositionEvent {
   isComposing: boolean;
@@ -28,9 +28,13 @@ export function chatInputEnterConfirmsComposition(
   composing: boolean,
   compositionEndedAt: number,
   now: number,
+  hasUnsyncedDomValue = false,
 ): boolean {
   if (event.isComposing || event.keyCode === 229 || composing) return true;
   if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return false;
-  if (event.key !== "Enter" || compositionEndedAt === 0) return false;
+  if (event.key !== "Enter") return false;
+  // DOM 已有尚未同步进响应式模型的上屏文本：无论主线程卡顿多久，这次裸 Enter 都属 IME 确认
+  if (hasUnsyncedDomValue) return true;
+  if (compositionEndedAt === 0) return false;
   return now - compositionEndedAt < CHAT_INPUT_COMPOSITION_CONFIRM_WINDOW_MS;
 }
