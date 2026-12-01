@@ -597,7 +597,7 @@
             :wheelchair-mode-enabled="wheelchairModeEnabled"
             :wheelchair-suggestion="wheelchairSuggestion"
             :workspace-access="workspaceAccess"
-            :frontend-round-phase="frontendRoundPhase" :chat-usage-percent="chatUsagePercent"
+            :frontend-round-phase="frontendRoundPhase"
             :chatting="chatting" :busy="conversationInteractionBusy"
             :submit-pending="submitPending"
             :frozen="frozen"
@@ -1092,6 +1092,7 @@ import { recentWorkspacePaths } from "../../../utils/recent-workspaces";
 import { type ChatRenderItem, isRightAlignedMessage, isCompactionBlock, canOpenInFileReader, fileExtensionFromPath } from "../utils/chat-render";
 import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import { CHAT_HTML_READER_KEY, type ChatHtmlReaderRequest } from "../utils/chat-html-reader";
+import { CHAT_USAGE_PERCENT_KEY } from "../components/input-panel/chat-context-usage-key";
 import { isSessionPersonaBlock as isSessionPersonaBlockShared, isUserBlock, TIMELINE_TOOL_BREAK, buildTimelineAnchors, type TimelineAnchor } from "../utils/timeline-anchors";
 import { computeTimelineSegmentStarts, resolveTimelineVisibleStartIndex } from "../utils/timeline-segments";
 import { computeSessionTopColumnOffset, isSessionTopColumnOffsetSettled } from "../utils/session-top-column-offset";
@@ -3713,6 +3714,7 @@ async function openFileInRightPanel(path: string) {
 // 顶层下发「把这段 html 送到右栏」：四层链路（ChatMessageItem → AppMarkdownRenderer → CodeBlock
 // → InteractiveHtmlSandbox）逐层传 props 会让后续每加一个入口都要再穿一遍，只走 provide/inject。
 // label 用 getter 读 i18n，切换语言时卡片上的按钮文案跟着变。
+provide(CHAT_USAGE_PERCENT_KEY, toRef(props, "chatUsagePercent"));
 provide(CHAT_HTML_READER_KEY, {
   get label() { return t("chat.openInRightPanel"); },
   open: (request) => { void openHtmlInRightPanel(request); },
