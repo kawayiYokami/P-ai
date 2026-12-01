@@ -97,12 +97,12 @@ fn resolve_conversation_bound_agent<'a>(
             return Ok(agent);
         }
         return Err(format!(
-            "会话绑定人格不存在或不可用: conversation_id={}, agent_id={}",
+            "会话绑定智能体不存在或不可用: conversation_id={}, agent_id={}",
             conversation_id, bound_agent_id
         ));
     }
     Err(format!(
-        "会话缺少有效人格绑定: conversation_id={}",
+        "会话缺少有效智能体绑定: conversation_id={}",
         conversation_id
     ))
 }

@@ -258,7 +258,7 @@ fn check_and_push_call_stack(
     let same_agent = source_agent_id == target_agent_id;
     if !same_agent && call_stack.iter().any(|item| item == target_agent_id) {
         return Err(format!(
-            "目标人格已在当前调用链中，agentId={target_agent_id}"
+            "目标智能体已在当前调用链中，agentId={target_agent_id}"
         ));
     }
     if !same_agent {
@@ -325,7 +325,7 @@ fn validate_delegate_target_is_teammate(
         preflight.target_agent.name
     ));
     Err(format!(
-        "目标人格不在可委托名单里，sourceAgentId={}，targetAgentId={}",
+        "目标智能体不在可委托名单里，sourceAgentId={}，targetAgentId={}",
         preflight.source_agent.id, preflight.target_agent.id
     ))
 }
@@ -662,7 +662,7 @@ async fn builtin_delegate(
                 "[工具] 缺省目标解析失败 任务=落到副手 原因={err}"
             ));
             return Ok(delegate_failed_result(
-                "副手人格不存在，请指定 agent_id 或恢复副手".to_string(),
+                "副手智能体不存在，请指定 agent_id 或恢复副手".to_string(),
             ));
         }
     };

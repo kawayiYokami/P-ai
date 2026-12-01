@@ -21,12 +21,12 @@ fn check_tools_status_inner(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
-        .ok_or_else(|| "缺少人格 ID".to_string())?;
+        .ok_or_else(|| "缺少智能体 ID".to_string())?;
     let target_agent = agents
         .iter()
         .find(|item| item.id == target_agent_id)
         .cloned()
-        .ok_or_else(|| format!("未找到人格：{target_agent_id}"))?;
+        .ok_or_else(|| format!("未找到智能体：{target_agent_id}"))?;
     let selected_tools = default_agent_tools();
     let delegate_unavailable_reason =
         agent_builtin_tool_unavailable_reason(Some(&target_agent), "delegate");
@@ -50,7 +50,7 @@ fn check_tools_status_inner(
                 let detail = if let Some(reason) = restricted_reason.clone() {
                     reason
                 } else if tool.enabled {
-                    "系统默认已启用该工具，但当前尚未绑定人格运行模型。".to_string()
+                    "系统默认已启用该工具，但当前尚未绑定智能体运行模型。".to_string()
                 } else {
                     "系统默认未启用该工具。".to_string()
                 };

@@ -116,7 +116,7 @@ struct TeamInfoToolArgs {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamRecruitToolArgs {
-    /// 队员的人格：填人格名，也兼容人格 id。同一支队伍里一个角色只能有一名队员。
+    /// 队员的人格：填人格名，也兼容智能体 id。同一支队伍里一个角色只能有一名队员。
     role: String,
     #[serde(default)]
     duty: Option<String>,

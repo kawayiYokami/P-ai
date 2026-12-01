@@ -1071,7 +1071,12 @@ fn clean_compaction_summary_text(input: &str) -> String {
     normalize_markdown_block(trimmed)
 }
 
-/// 摘要里的「当前可用队友」一节：只列名字，一人一行；名单为空时整节不出现。
+/// 摘要里的「当前可用智能体」一节：一句用途说明 + 名字列表，一人一行；名单为空时整节不出现。
+///
+/// 名单口径与「谁已经在本会话队伍里」无关：这里取的是可以被委托、也可以被招募的那批智能体。
+/// 写死在队状态没有意义——这段文本会进历史，招人、请离都不会回头改写它；
+/// 而委托本来就不要求入队，在不在队不改变可委托范围。队伍名册另由 team_info 提供，
+/// 所以这一节明确把「谁在队」指向 team_info，避免模型从这里反推队伍构成。
 fn available_teammates_section(teammate_names: &[String]) -> Option<String> {
     let mut lines = Vec::<String>::new();
     for name in teammate_names {
@@ -1084,7 +1089,13 @@ fn available_teammates_section(teammate_names: &[String]) -> Option<String> {
     if lines.is_empty() {
         return None;
     }
-    Some(format!("## 当前可用队友\n\n{}", lines.join("\n")))
+    Some(format!(
+        "## 当前可用智能体\n\n\
+         你可以给他们发委托，也可以招募为队员。\
+         这份名单不是本会话的队伍名册——谁已经在队，用 team_info 查。\n\n\
+         {}",
+        lines.join("\n")
+    ))
 }
 
 fn build_initial_summary_context_message(
@@ -2030,8 +2041,12 @@ mod archive_pipeline_tests {
         let text = render_message_content_for_model(&message);
 
         assert!(text.contains("## 摘要说明"));
-        assert!(text.contains("## 当前可用队友"));
+        assert!(text.contains("## 当前可用智能体"));
         assert!(text.contains("- 副手\n- 审阅者"));
+        // 这一节必须自己说清两件事：有什么用、以及「谁在队」要去 team_info 查。
+        // 少了这两句，模型会把这批人当成已经入队的队员，于是既不去招募也不去发委托。
+        assert!(text.contains("你可以给他们发委托，也可以招募为队员"));
+        assert!(text.contains("用 team_info 查"));
     }
 
     #[test]
@@ -2039,7 +2054,7 @@ mod archive_pipeline_tests {
         let message = build_initial_summary_context_message(None, None, &[]);
         let text = render_message_content_for_model(&message);
 
-        assert!(!text.contains("## 当前可用队友"));
+        assert!(!text.contains("## 当前可用智能体"));
     }
 
     #[test]
@@ -2083,7 +2098,7 @@ mod archive_pipeline_tests {
         // 没有保留对话时不写这一节：三段式之后它已经被搬进新 block 了。
         assert!(!text.contains("## 保留对话"));
         assert!(text.contains("## 运行中的后台任务"));
-        assert!(text.contains("## 当前可用队友"));
+        assert!(text.contains("## 当前可用智能体"));
         assert!(text.ends_with("- 副手"));
     }
 

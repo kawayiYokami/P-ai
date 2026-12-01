@@ -772,10 +772,10 @@ fn runtime_tool_denied_reason(
             if matches!(tool_name, "remember" | "recall")
                 && !memory_context.map(|context| context.recall_enabled).unwrap_or(false)
             {
-                return Some("当前人格记忆功能已关闭".to_string());
+                return Some("当前智能体的记忆功能已关闭".to_string());
             }
             if matches!(tool_name, "remember" | "recall") && memory_context.is_none() {
-                return Some("当前人格记忆上下文不可用".to_string());
+                return Some("当前智能体的记忆上下文不可用".to_string());
             }
             if builtin_tool_is_fixed_system(tool_name)
                 || builtin_tool_is_local_conversation_fixed(tool_name)
@@ -794,7 +794,7 @@ fn runtime_tool_denied_reason(
             ) {
                 None
             } else {
-                Some(format!("当前人格权限不允许 MCP 工具 `{name}`"))
+                Some(format!("当前智能体权限不允许 MCP 工具 `{name}`"))
             }
         }
     }
@@ -902,7 +902,7 @@ fn runtime_builtin_tool_authorization_error(
         .iter()
         .find(|agent| agent.id.trim() == executor_agent_id.trim());
     let Some(current_agent) = current_agent else {
-        return Some("缺少当前执行人格，人格受控工具已降级为不可用".to_string());
+        return Some("缺少当前执行智能体，受控工具已降级为不可用".to_string());
     };
     tool_restricted_by_agent_permission(current_agent, tool_name)
 }

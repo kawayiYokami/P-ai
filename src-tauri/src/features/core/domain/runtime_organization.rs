@@ -146,7 +146,7 @@ fn runtime_resolve_agent_ref<'a>(
 ) -> Result<&'a AgentProfile, String> {
     let agent_ref = agent_ref.trim();
     if agent_ref.is_empty() {
-        return Err("缺少人格引用".to_string());
+        return Err("缺少智能体引用".to_string());
     }
     if let Some(agent) = snapshot.agents_by_id.get(agent_ref) {
         return Ok(agent);
@@ -157,8 +157,8 @@ fn runtime_resolve_agent_ref<'a>(
         .filter(|agent| agent.name.trim().eq_ignore_ascii_case(agent_ref));
     match (matched.next(), matched.next()) {
         (Some(agent), None) => Ok(agent),
-        (Some(_), Some(_)) => Err(format!("人格名称不唯一，请改用人格 id：{agent_ref}")),
-        (None, _) => Err(format!("未找到人格：{agent_ref}")),
+        (Some(_), Some(_)) => Err(format!("人格名称不唯一，请改用智能体 id：{agent_ref}")),
+        (None, _) => Err(format!("未找到智能体：{agent_ref}")),
     }
 }
 
@@ -288,7 +288,7 @@ mod runtime_organization_tests {
         assert!(ambiguous.contains("名称不唯一"), "unexpected: {ambiguous}");
         assert!(runtime_resolve_agent_ref(&snapshot, "worker-a").is_ok());
         let missing = runtime_resolve_agent_ref(&snapshot, "不存在").unwrap_err();
-        assert!(missing.contains("未找到人格"), "unexpected: {missing}");
+        assert!(missing.contains("未找到智能体"), "unexpected: {missing}");
         assert!(runtime_resolve_agent_ref(&snapshot, "   ").is_err());
     }
 }

@@ -1281,7 +1281,7 @@ async fn prepare_chat_dispatch(
                 Ok::<(String, Option<String>), String>((agent_id, main_conversation_id))
             })
             .await
-            .map_err(|err| format!("读取运行时人格与会话 ID 失败：error={err}"))??
+            .map_err(|err| format!("读取运行时智能体与会话 ID 失败：error={err}"))??
         };
         let mut runtime_agents = state_read_agents_cached(state)?;
         let app_data_read_ms = app_data_started
@@ -1295,7 +1295,7 @@ async fn prepare_chat_dispatch(
             assistant_agent_id
         ));
         log_chat_stage("runtime_and_session_ready.app_data_read_done");
-        prepare_detail_parts.push(format!("运行时人格列表就绪=0ms(count={})", runtime_agents.len()));
+        prepare_detail_parts.push(format!("运行时智能体列表就绪=0ms(count={})", runtime_agents.len()));
         log_chat_stage("runtime_and_session_ready.runtime_data_cloned");
         let runtime_org_started = std::time::Instant::now();
         let runtime_org = build_runtime_organization_snapshot_from_parts(
@@ -1315,7 +1315,7 @@ async fn prepare_chat_dispatch(
             .as_deref()
             .map(str::trim)
             .filter(|value| !value.is_empty())
-            .ok_or_else(|| "缺少执行人格：调度上下文没有固化 agent_id。".to_string())?;
+            .ok_or_else(|| "缺少执行智能体：调度上下文没有固化 agent_id。".to_string())?;
         let effective_agent_id = requested_agent_id_snapshot.to_string();
         if !runtime_agents
             .iter()
@@ -1328,7 +1328,7 @@ async fn prepare_chat_dispatch(
                 .filter(|name| !name.is_empty())
                 .unwrap_or(effective_agent_id.as_str());
             return Err(format!(
-                "调度固化人格不存在或不可用：{}（{}）。",
+                "调度固化智能体不存在或不可用：{}（{}）。",
                 effective_agent_name, effective_agent_id
             ));
         }
@@ -1336,13 +1336,13 @@ async fn prepare_chat_dispatch(
             .elapsed()
             .as_millis()
             .min(u128::from(u64::MAX)) as u64;
-        prepare_detail_parts.push(format!("人格解析={}ms", agent_resolve_ms));
+        prepare_detail_parts.push(format!("智能体解析={}ms", agent_resolve_ms));
         log_chat_stage("runtime_and_session_ready.agent_resolved");
         let candidate_models_started = std::time::Instant::now();
         let effective_agent = runtime_agents
             .iter()
             .find(|agent| agent.id == effective_agent_id)
-            .ok_or_else(|| format!("执行人格已经消失：agent_id={effective_agent_id}"))?
+            .ok_or_else(|| format!("执行智能体已经消失：agent_id={effective_agent_id}"))?
             .clone();
         let agent_model_fallback_enabled = agent_model_failure_fallback_enabled(&effective_agent);
         // 会话模型口径：字段为空（没选过）→ 走生效链找默认，这不是偷；

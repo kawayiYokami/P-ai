@@ -241,9 +241,9 @@ fn spawn_remote_im_departure_reflection_delegate(
     });
     let runtime_snapshot = load_runtime_organization_snapshot(state)?;
     let agent = runtime_agent_by_id(&runtime_snapshot, &assistant.agent_id)
-        .ok_or_else(|| format!("负责人格不存在：{}", assistant.agent_id))?;
+        .ok_or_else(|| format!("负责智能体不存在：{}", assistant.agent_id))?;
     let api_config_id = agent_primary_chat_api_config_id(&runtime_snapshot.config, agent)
-        .ok_or_else(|| format!("负责人格没有可用模型：{}", assistant.agent_id))?;
+        .ok_or_else(|| format!("负责智能体没有可用模型：{}", assistant.agent_id))?;
     let delegate = delegate_store_create_delegate(
         &state.data_path,
         &remote_im_departure_reflection_delegate_input(&contact, &context, &assistant),
@@ -384,7 +384,7 @@ async fn run_remote_im_departure_reflection(
         .iter()
         .find(|agent| agent.id == delegate.target_agent_id)
         .cloned()
-        .ok_or_else(|| format!("离场反思人格不存在：{}", delegate.target_agent_id))?;
+        .ok_or_else(|| format!("离场反思智能体不存在：{}", delegate.target_agent_id))?;
     let memories = memory_store_list_memories_visible_for_agent(
         &state.data_path,
         &agent.id,

@@ -258,7 +258,7 @@ fn resolve_runtime_control_agent_id(
             .ok_or_else(|| "Missing session.agentId".to_string())?,
     };
     if available_non_user_agent(&runtime_org.agents, &agent_id).is_none() {
-        return Err(format!("人格已经消失或不可用：{agent_id}"));
+        return Err(format!("智能体已经消失或不可用：{agent_id}"));
     }
     Ok(agent_id)
 }
@@ -313,11 +313,11 @@ async fn confirm_plan_and_continue_inner(
         let app_config = &runtime_org.config;
         let agent_id = requested_agent_id
             .as_deref()
-            .ok_or_else(|| "缺少可用于继续执行计划的人格。".to_string())?
+            .ok_or_else(|| "缺少可用于继续执行计划的智能体。".to_string())?
             .to_string();
         let _agent = runtime_agent_by_id(&runtime_org, &agent_id)
             .filter(|agent| !agent.is_built_in_user)
-            .ok_or_else(|| format!("计划继续执行的人格不存在或不可用: agent_id={agent_id}"))?;
+            .ok_or_else(|| format!("计划继续执行的智能体不存在或不可用: agent_id={agent_id}"))?;
         // 主会话模型只看会话首选：人格 apiConfigIds 是委托专用配置，不参与聊天。
         // 会话首选为空时走兜底找默认；有值但不可用时报错，不许替换。
         // 所以这里取的是本轮真正会用的模型；取不到才算「一个可用聊天模型都没有」。
@@ -626,7 +626,7 @@ fn build_user_mention_dispatch_plans(
                 source_agent_id: source_agent_id.to_string(),
                 target_agent_id: target_agent_id.clone(),
                 target_agent_name: target_agent_id.clone(),
-                reason: format!("目标人格不存在或不可用，agentId={target_agent_id}"),
+                reason: format!("目标智能体不存在或不可用，agentId={target_agent_id}"),
             });
             continue;
         };
@@ -652,7 +652,7 @@ fn build_user_mention_dispatch_plans(
                 source_agent_id: source_agent_id.to_string(),
                 target_agent_id: target_agent_id.clone(),
                 target_agent_name: target_agent_name.clone(),
-                reason: format!("目标人格未配置可用模型，agentId={target_agent_id}"),
+                reason: format!("目标智能体未配置可用模型，agentId={target_agent_id}"),
             });
             continue;
         }
@@ -834,7 +834,7 @@ fn resolve_user_async_delegate_plan(
     } else {
         if available_non_user_agent(agents, conversation_agent_id).is_none() {
             return Err(format!(
-                "当前会话绑定人格不存在或不可用，agentId={conversation_agent_id}"
+                "当前会话绑定智能体不存在或不可用，agentId={conversation_agent_id}"
             ));
         }
         conversation_agent_id.to_string()
@@ -854,7 +854,7 @@ fn resolve_user_async_delegate_plan(
         input.api_config_id.as_deref(),
     )?;
     if target_api_config_ids.is_empty() {
-        return Err(format!("目标人格没有可用模型，agentId={target_agent_id}"));
+        return Err(format!("目标智能体没有可用模型，agentId={target_agent_id}"));
     }
 
     let (selected_context, selected_count) =
@@ -1427,17 +1427,17 @@ async fn submit_chat_message_inner(
         let agent_started_at = std::time::Instant::now();
         let agent_id = session.agent_id.trim().to_string();
         if agent_id.is_empty() {
-            return Err("缺少执行人格：session.agentId 为空".to_string());
+            return Err("缺少执行智能体：session.agentId 为空".to_string());
         }
         if !agents
             .iter()
             .any(|agent| agent.id == agent_id && !agent.is_built_in_user)
         {
-            return Err(format!("执行人格不存在或不可用: agentId={agent_id}"));
+            return Err(format!("执行智能体不存在或不可用: agentId={agent_id}"));
         }
         let agent_elapsed_ms = agent_started_at.elapsed().as_millis();
         if runtime_agent_by_id(&runtime_org, &agent_id).is_none() {
-            return Err(format!("执行人格已经消失：{agent_id}"));
+            return Err(format!("执行智能体已经消失：{agent_id}"));
         }
 
         let conversation_started_at = std::time::Instant::now();
@@ -1680,17 +1680,17 @@ async fn send_chat_message(
         let agent_started_at = std::time::Instant::now();
         let agent_id = session.agent_id.trim().to_string();
         if agent_id.is_empty() {
-            return Err("缺少执行人格：session.agentId 为空".to_string());
+            return Err("缺少执行智能体：session.agentId 为空".to_string());
         }
         if !agents
             .iter()
             .any(|agent| agent.id == agent_id && !agent.is_built_in_user)
         {
-            return Err(format!("执行人格不存在或不可用: agentId={agent_id}"));
+            return Err(format!("执行智能体不存在或不可用: agentId={agent_id}"));
         }
         let agent_elapsed_ms = agent_started_at.elapsed().as_millis();
         if runtime_agent_by_id(&runtime_org, &agent_id).is_none() {
-            return Err(format!("执行人格已经消失：{agent_id}"));
+            return Err(format!("执行智能体已经消失：{agent_id}"));
         }
 
         let conversation_started_at = std::time::Instant::now();
@@ -1893,17 +1893,17 @@ async fn send_user_mention_message_inner(
         let agent_started_at = std::time::Instant::now();
         let agent_id = session.agent_id.trim().to_string();
         if agent_id.is_empty() {
-            return Err("缺少执行人格：session.agentId 为空".to_string());
+            return Err("缺少执行智能体：session.agentId 为空".to_string());
         }
         if !agents
             .iter()
             .any(|agent| agent.id == agent_id && !agent.is_built_in_user)
         {
-            return Err(format!("执行人格不存在或不可用: agentId={agent_id}"));
+            return Err(format!("执行智能体不存在或不可用: agentId={agent_id}"));
         }
         let agent_elapsed_ms = agent_started_at.elapsed().as_millis();
         if runtime_agent_by_id(&runtime_org, &agent_id).is_none() {
-            return Err(format!("执行人格已经消失：{agent_id}"));
+            return Err(format!("执行智能体已经消失：{agent_id}"));
         }
 
         let conversation_started_at = std::time::Instant::now();

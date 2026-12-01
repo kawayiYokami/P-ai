@@ -6,13 +6,13 @@ fn resolve_archive_owner_agent_id(
     let owner_agent_id = source.agent_id.trim();
     if owner_agent_id.is_empty() {
         return Err(format!(
-            "会话缺少归属人格，无法确定归档记忆归属人格: conversation_id={}",
+            "会话缺少归属智能体，无法确定归档记忆归属: conversation_id={}",
             source.id
         ));
     }
     if available_non_user_agent(agents, owner_agent_id).is_none() {
         return Err(format!(
-            "归档记忆归属人格不存在: conversation_id={}, agent_id={}",
+            "归档记忆归属智能体不存在: conversation_id={}, agent_id={}",
             source.id, owner_agent_id
         ));
     }
@@ -143,7 +143,7 @@ mod archive_host_selection_tests {
 
         let err = resolve_archive_owner_agent_id(&AppConfig::default(), &agents, &source).unwrap_err();
 
-        assert!(err.contains("会话缺少归属人格"));
+        assert!(err.contains("会话缺少归属智能体"));
     }
 
     #[test]
@@ -152,6 +152,6 @@ mod archive_host_selection_tests {
 
         let err = resolve_archive_owner_agent_id(&AppConfig::default(), &[], &source).unwrap_err();
 
-        assert!(err.contains("归档记忆归属人格不存在"));
+        assert!(err.contains("归档记忆归属智能体不存在"));
     }
 }

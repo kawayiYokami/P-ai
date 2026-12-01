@@ -1482,7 +1482,7 @@ impl RuntimeToolMetadata for BuiltinGetSessionTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "get_session",
-            "查询可投递的会话。默认返回本地普通未归档会话和远程联系人会话；可用 keyword 按标题、联系人、人格筛选。每条结果含 shortId（数字短 ID，可直接作为 inform_session 的 session_id）、类型和标题。",
+            "查询可投递的会话。默认返回本地普通未归档会话和远程联系人会话；可用 keyword 按标题、联系人、智能体筛选。每条结果含 shortId（数字短 ID，可直接作为 inform_session 的 session_id）、类型和标题。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1664,7 +1664,7 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_info",
-            "查看当前队伍名册：每个队员的角色（人格名）、职责，以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来。派活前先看状态，别把新活塞给正在跑的队员。队伍里每个人都是不同的人格，一个角色只有一名队员。",
+            "查看当前队伍名册：每个队员的角色（人格名）、职责，以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来。派活前先看状态，别把新活塞给正在跑的队员。队伍里每个人都是不同的智能体，一个角色只有一名队员。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1681,11 +1681,11 @@ impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_recruit",
-            "招募一名队员：新建一个属于本会话的追问会话，并指定它的人格，也就是它的角色。队伍里每个人必须是不同的人格，你自己已经占了一个角色，同一个人格不能重复招。招募不会激活队员，之后要用 team_send 发指示。适合把一整块需要持续跟进的活交给一个人；一次性、不需要看过程的活更适合用 delegate。",
+            "招募一名队员：新建一个属于本会话的追问会话，并指定它的人格，也就是它的角色。队伍里每个人必须是不同的智能体，你自己已经占了一个角色，同一个智能体不能重复招。招募不会激活队员，之后要用 team_send 发指示。适合把一整块需要持续跟进的活交给一个人；一次性、不需要看过程的活更适合用 delegate。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的人格名，也兼容人格 id。它同时是队员的角色，队伍里不能重复。" },
+                "role": { "type": "string", "description": "队员的角色（人格名），也兼容智能体 id。队伍里不能重复。" },
                 "duty": { "type": "string", "description": "这名队员的职责，写清它负责干什么。" }
               },
               "required": ["role"],
@@ -1761,7 +1761,7 @@ impl RuntimeToolMetadata for BuiltinTeamModelTool {
               "type": "object",
               "properties": {
                 "action": { "type": "string", "enum": ["list", "share"], "description": "必填。list 查推荐列表；share 把模型推给队员。" },
-                "role": { "type": "string", "description": "action=share 时必填：队员的角色（人格名，也兼容人格 id）。" },
+                "role": { "type": "string", "description": "action=share 时必填：队员的角色（人格名，也兼容智能体 id）。" },
                 "model_short_id": { "type": ["integer", "string"], "description": "action=share 时可选：要推给这名队员的模型短 ID（就是 list 返回的 shortId）。留空就推你自己当前生效的模型。" },
                 "conversation_id": { "type": "string", "description": "action=share 时可选：仅在同一角色有多名在队队员（历史数据）时用来精确定位。" }
               },

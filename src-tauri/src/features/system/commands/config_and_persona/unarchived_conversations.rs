@@ -431,7 +431,7 @@ async fn team_recruit_conversation_inner(
         .agents
         .iter()
         .find(|item| item.id.trim() == agent_id.as_str())
-        .ok_or_else(|| format!("队员人格不存在：{agent_id}"))?;
+        .ok_or_else(|| format!("队员智能体不存在：{agent_id}"))?;
     if agent.is_built_in_user || agent.is_built_in_system {
         return Err("队员不能是用户或系统人格".to_string());
     }
@@ -1306,13 +1306,13 @@ fn branch_conversation_settings_agent_id(
 ) -> Result<String, String> {
     let normalized_requested_agent_id = requested_agent_id.trim();
     if normalized_requested_agent_id.is_empty() {
-        return Err("源会话缺少绑定人格，无法创建分支。".to_string());
+        return Err("源会话缺少绑定智能体，无法创建分支。".to_string());
     }
     if available_non_user_agent(agents, normalized_requested_agent_id).is_some() {
         return Ok(normalized_requested_agent_id.to_string());
     }
     Err(format!(
-        "源会话绑定人格不存在或不可用，无法创建分支: agent_id={normalized_requested_agent_id}"
+        "源会话绑定智能体不存在或不可用，无法创建分支: agent_id={normalized_requested_agent_id}"
     ))
 }
 
@@ -1671,7 +1671,7 @@ fn validate_draft_agent(state: &AppState, agent_id: &str) -> Result<(), String> 
         .any(|agent| agent.id == agent_id.trim() && !agent.is_built_in_user);
     if !agent_exists {
         return Err(format!(
-            "会话草稿的人格不存在或不可用: agent_id={agent_id}"
+            "会话草稿的智能体不存在或不可用: agent_id={agent_id}"
         ));
     }
     Ok(())
@@ -2316,7 +2316,7 @@ async fn rebind_unarchived_conversation_recipient_inner(
         .agents
         .iter()
         .find(|item| item.id.trim() == agent_id)
-        .ok_or_else(|| format!("目标人格不存在：{agent_id}"))?;
+        .ok_or_else(|| format!("目标智能体不存在：{agent_id}"))?;
     if agent.is_built_in_user
         || agent.is_built_in_system
         || agent.id.trim() == USER_PERSONA_ID

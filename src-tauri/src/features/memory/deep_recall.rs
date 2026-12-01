@@ -512,7 +512,7 @@ fn deep_recall_search(
 ) -> Result<Value, String> {
     let agent_id = agent_id.trim();
     if agent_id.is_empty() {
-        return Err("deeprecall_search 缺少当前人格标识".to_string());
+        return Err("deeprecall_search 缺少当前智能体标识".to_string());
     }
     let limit = limit
         .unwrap_or(DEEP_RECALL_SEARCH_DEFAULT_LIMIT)
@@ -578,7 +578,7 @@ fn deep_recall_context(
 ) -> Result<Value, String> {
     let agent_id = agent_id.trim();
     if agent_id.is_empty() {
-        return Err("deeprecall_context 缺少当前人格标识".to_string());
+        return Err("deeprecall_context 缺少当前智能体标识".to_string());
     }
     if start_index == 0 || end_index == 0 {
         return Err("deeprecall_context 消息序号从 1 开始，不能为 0".to_string());
@@ -602,7 +602,7 @@ fn deep_recall_context(
     // 与检索同源的可见性断言：命中列表已按人格过滤，展开也不允许越过会话可见范围。
     if !deep_recall_conversation_visible_to(conversation, agent_id) {
         return Err(format!(
-            "deeprecall_context 无权访问会话 {conversation_index}：该会话不在当前人格的可见范围内"
+            "deeprecall_context 无权访问会话 {conversation_index}：该会话不在当前智能体的可见范围内"
         ));
     }
     let total = conversation.messages.len();
@@ -705,7 +705,7 @@ async fn builtin_deep_recall(
         return Ok(serde_json::json!({
             "ok": false,
             "status": "深度回忆无法发起",
-            "reason": "缺少发起人格，无法确定记忆归属",
+            "reason": "缺少发起智能体，无法确定记忆归属",
             "message": "深度回忆工具执行失败"
         }));
     }
@@ -1034,7 +1034,7 @@ mod deep_recall_tests {
                 break;
             }
         }
-        assert!(!agent_id.is_empty(), "样本里没有可用人格");
+        assert!(!agent_id.is_empty(), "样本里没有可用智能体");
 
         let started = std::time::Instant::now();
         let collection = deep_recall_collect_conversations(&state, &agent_id).expect("collect");

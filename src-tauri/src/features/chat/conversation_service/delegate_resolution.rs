@@ -47,18 +47,18 @@ impl ConversationServiceV2 {
             .unwrap_or_else(|| source_agent_id.trim().to_string());
         let source_agent = runtime_available_agent(&runtime_snapshot, &source_agent_id)
             .cloned()
-            .ok_or_else(|| format!("未找到发起人格，agentId={source_agent_id}"))?;
+            .ok_or_else(|| format!("未找到发起智能体，agentId={source_agent_id}"))?;
         let target_agent_id = target_agent_id.trim();
         if target_agent_id.is_empty() {
             drop(guard);
-            return Err("缺少目标人格，无法发起委托".to_string());
+            return Err("缺少目标智能体，无法发起委托".to_string());
         }
         let target_agent = runtime_resolve_agent_ref(&runtime_snapshot, target_agent_id)
-            .map_err(|err| format!("目标人格解析失败：{err}"))?
+            .map_err(|err| format!("目标智能体解析失败：{err}"))?
             .clone();
         if !runtime_agent_is_available(&target_agent) {
             drop(guard);
-            return Err(format!("目标人格不可用，agentId={}", target_agent.id));
+            return Err(format!("目标智能体不可用，agentId={}", target_agent.id));
         }
         let source_conversation_id = if let Some(thread) = thread_context.as_ref() {
             thread.root_conversation_id.clone()

@@ -355,17 +355,17 @@ fn create_unarchived_conversation_shared(
             {
                 preferred.to_string()
             } else {
-                return Err("会话草稿缺少可用的助理人格，无法创建。".to_string());
+                return Err("会话草稿缺少可用的助理智能体，无法创建。".to_string());
             }
         }
-        None => return Err("新建会话必须选择人格。".to_string()),
+        None => return Err("新建会话必须选择智能体。".to_string()),
     };
     // 人格本身不存在或不可用才拒绝。
     if !agents
         .iter()
         .any(|agent| agent.id == agent_id && !agent.is_built_in_user)
     {
-        return Err(format!("新建会话的人格不存在或不可用: agent_id={agent_id}"));
+        return Err(format!("新建会话的智能体不存在或不可用: agent_id={agent_id}"));
     }
     // 创建那一刻就落一个具体模型：入参指定 → 人格显式模型 → 第一个可用聊天文本模型。
     // 不再用 agent_primary_api_config_id 作缺省来源：人格没配模型时它会注入 role:expert 哨兵，
@@ -548,13 +548,13 @@ fn branch_conversation_settings_agent_id_runtime(
 ) -> Result<String, String> {
     let normalized_requested_agent_id = requested_agent_id.trim();
     if normalized_requested_agent_id.is_empty() {
-        return Err("源会话缺少绑定人格，无法创建分支。".to_string());
+        return Err("源会话缺少绑定智能体，无法创建分支。".to_string());
     }
     if available_non_user_agent(agents, normalized_requested_agent_id).is_some() {
         return Ok(normalized_requested_agent_id.to_string());
     }
     Err(format!(
-        "源会话绑定人格不存在或不可用，无法创建分支: agent_id={normalized_requested_agent_id}"
+        "源会话绑定智能体不存在或不可用，无法创建分支: agent_id={normalized_requested_agent_id}"
     ))
 }
 

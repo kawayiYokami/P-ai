@@ -700,10 +700,10 @@ fn resolve_import_scope_targets(
     for scope in source_scopes {
         let target_agent_id = mapping_by_scope
             .get(&scope)
-            .ok_or_else(|| format!("作用域 '{}' 尚未选择目标人格", scope))?;
+            .ok_or_else(|| format!("作用域 '{}' 尚未选择目标智能体", scope))?;
         let target_scope = importable_agents
             .get(target_agent_id)
-            .ok_or_else(|| format!("目标人格 '{}' 不存在或不可导入", target_agent_id))?;
+            .ok_or_else(|| format!("目标智能体 '{}' 不存在或不可导入", target_agent_id))?;
         out.insert(scope, (target_agent_id.clone(), target_scope.clone()));
     }
     Ok(out)
@@ -756,7 +756,7 @@ fn import_angel_memories_by_scope(
         let (target_agent_id, target_scope) = scope_targets
             .get(item.memory_scope.trim())
             .cloned()
-            .ok_or_else(|| format!("作用域 '{}' 未配置目标人格", item.memory_scope))?;
+            .ok_or_else(|| format!("作用域 '{}' 未配置目标智能体", item.memory_scope))?;
 
         let existing_id = tx
             .query_row(

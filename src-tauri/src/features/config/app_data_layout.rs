@@ -110,7 +110,7 @@ fn built_in_agents() -> Vec<AgentProfile> {
 }
 
 /// 补齐后没有名字时用的占位名：空串在人格列表里会变成一行看不见的东西。
-const UNNAMED_AGENT_NAME: &str = "未命名人格";
+const UNNAMED_AGENT_NAME: &str = "未命名智能体";
 
 /// 读入后的结构补齐：id 与时间戳。
 ///
@@ -358,7 +358,7 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(err) => {
             return Err(format!(
-                "读取人格目录失败（{}）：{err}",
+                "读取智能体目录失败（{}）：{err}",
                 agents_dir.display()
             ))
         }
@@ -373,7 +373,7 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
                 record_agents_load_diagnostic(
                     &mut diagnostics,
                     format!(
-                        "人格文件读取失败（{}）：{err}。已跳过该文件，其余人格照常加载。",
+                        "智能体文件读取失败（{}）：{err}。已跳过该文件，其余智能体照常加载。",
                         file_path.display()
                     ),
                 );
@@ -387,7 +387,7 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
                 record_agents_load_diagnostic(
                     &mut diagnostics,
                     format!(
-                        "人格文件 JSON 无效（{}）：{}。已跳过该文件，其余人格照常加载。",
+                        "智能体文件 JSON 无效（{}）：{}。已跳过该文件，其余智能体照常加载。",
                         file_path.display(),
                         err.detail
                     ),
@@ -404,7 +404,7 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
                 record_agents_load_diagnostic(
                     &mut diagnostics,
                     format!(
-                        "人格文件结构无法识别（{}）：既不是人格对象也不是数组。已跳过该文件。",
+                        "智能体文件结构无法识别（{}）：既不是智能体对象也不是数组。已跳过该文件。",
                         file_path.display()
                     ),
                 );

@@ -201,7 +201,7 @@ fn team_resolve_persona<'a>(
 ) -> Result<&'a AgentProfile, String> {
     let role = role.trim();
     if role.is_empty() {
-        return Err("role 不能为空：填队员的人格名".to_string());
+        return Err("role 不能为空：填队员的角色（人格名）".to_string());
     }
     if let Some(agent) = snapshot
         .agents
@@ -219,7 +219,7 @@ fn team_resolve_persona<'a>(
         0 => Err(format!("没有「{role}」这个角色：人格里找不到同名或同 id 的项")),
         1 => Ok(named[0]),
         count => Err(format!(
-            "有 {count} 个人格都叫「{role}」；请改用其中一个人格 id 指定"
+            "有 {count} 个人格都叫「{role}」；请改用其中一个智能体 id 指定"
         )),
     }
 }
@@ -233,7 +233,7 @@ fn team_ensure_role_available(
 ) -> Result<(), String> {
     if !persona_id.trim().is_empty() && leader.agent_id.trim() == persona_id.trim() {
         return Err(format!(
-            "你本身就是「{persona_name}」，这个角色已经被你占用；队伍里每个人都要是不同的人格"
+            "你本身就是「{persona_name}」，这个角色已经被你占用；队伍里每个人都要是不同的智能体"
         ));
     }
     let persona_names = TeamPersonaNames::load(state);
@@ -252,7 +252,7 @@ fn team_ensure_role_available(
             !member_agent_id.is_empty() && member_agent_id == persona_id.trim();
         if same_persona || member_role == persona_name.trim() {
             return Err(format!(
-                "队伍里已经有「{member_role}」这名队员了；队伍里每个人都要是不同的人格"
+                "队伍里已经有「{member_role}」这名队员了；队伍里每个人都要是不同的智能体"
             ));
         }
     }
@@ -392,7 +392,7 @@ fn team_find_active_member_by_role(
             });
     }
     if role.is_empty() {
-        return Err("role 不能为空：填队员的人格名".to_string());
+        return Err("role 不能为空：填队员的角色（人格名）".to_string());
     }
     let mut matched = Vec::new();
     for member in active {
@@ -1626,7 +1626,7 @@ fn builtin_team_read(
         .to_string();
     if role_arg.is_empty() && conversation_id_arg.is_empty() {
         return Err(
-            "role 与 conversation_id 至少填一个：填队员的人格名，或 team_info 给出的 conversationId"
+            "role 与 conversation_id 至少填一个：填队员的角色（人格名），或 team_info 给出的 conversationId"
                 .to_string(),
         );
     }

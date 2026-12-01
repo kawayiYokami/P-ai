@@ -406,7 +406,7 @@ const LAYOUT: &[LayoutEntry] = &[
     },
     LayoutEntry {
         path: "config/agents/",
-        desc: "人格定义与组织关系，一人格一文件（<id>.json），父子边写在 childAgentIds 里。",
+        desc: "智能体定义与组织关系，一个智能体一文件（<id>.json），父子边写在 childAgentIds 里。",
     },
     LayoutEntry {
         path: "config/llm-workspace/",
@@ -623,7 +623,7 @@ const APP_FIELDS: &[FieldSpec] = &[
 ];
 
 const AGENT_FIELDS: &[FieldSpec] = &[
-    FieldSpec { name: "id", ty: "string", required: true, desc: "人格 id，全局唯一；重复即冲突（不是按 name 判重）。" },
+    FieldSpec { name: "id", ty: "string", required: true, desc: "智能体 id，全局唯一；重复即冲突（不是按 name 判重）。" },
     FieldSpec { name: "name", ty: "string", required: true, desc: "显示名。" },
     FieldSpec { name: "systemPrompt", ty: "string", required: true, desc: "系统提示词。" },
     FieldSpec { name: "isBuiltInUser", ty: "boolean", required: false, desc: "是否内置用户人格。" },
@@ -636,8 +636,8 @@ const AGENT_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "optionalSkillNames", ty: "array<string>", required: false, desc: "可选技能：只注入名字。" },
     FieldSpec { name: "apiConfigIds", ty: "array<string>", required: false, desc: "备选模型 id 列表。" },
     FieldSpec { name: "apiConfigId", ty: "string", required: false, desc: "主模型 id。" },
-    FieldSpec { name: "permissionControl", ty: "object | null", required: false, desc: "人格权限：工具 / 技能 / MCP 可见性，结构见下；null 表示不限制。" },
-    FieldSpec { name: "childAgentIds", ty: "array<string>", required: false, desc: "下级人格 id：组织树父子边，语义为可直接委托。" },
+    FieldSpec { name: "permissionControl", ty: "object | null", required: false, desc: "智能体权限：工具 / 技能 / MCP 可见性，结构见下；null 表示不限制。" },
+    FieldSpec { name: "childAgentIds", ty: "array<string>", required: false, desc: "下级智能体 id：组织树父子边，语义为可直接委托。" },
     // 以下四项是元数据，渲染时单独归纳成一行，不占字段表篇幅；保留在清单里是为了让
     // `topic_field_lists_match_structs` 继续钉住「清单 = AgentProfile 序列化字段集合」。
     FieldSpec { name: "createdAt", ty: "string", required: false, desc: "创建时间，应用维护。" },
@@ -748,13 +748,13 @@ fn render_topic(ctx: &CliContext, request: &TopicRequest) -> Result<String, Stri
             out.push_str("\nMCP 不在这里配：定义只认工作区 mcp/servers/<id>.json，启停策略在 mcp/policies/<id>.json，见 help -mcp。\n");
         }
         Topic::Agent => {
-            out.push_str("config/agents/<id>.json — 人格定义与组织父子边，一人格一文件。\n");
+            out.push_str("config/agents/<id>.json — 智能体定义与组织父子边，一个智能体一文件。\n");
             out.push_str(&format!(
                 "目录: {}\n",
                 ctx.app_root().join("config").join("agents").display()
             ));
-            out.push_str("每个 *.json 文件就是一个人格对象，字段直接写在顶层。\n");
-            out.push_str("人格字段（JSON，camelCase）：\n");
+            out.push_str("每个 *.json 文件就是一个智能体对象，字段直接写在顶层。\n");
+            out.push_str("智能体字段（JSON，camelCase）：\n");
             let editable = AGENT_FIELDS
                 .iter()
                 .filter(|field| !AGENT_METADATA_FIELDS.contains(&field.name));
@@ -1180,7 +1180,7 @@ fn check_agents(ctx: &CliContext, report: &mut CheckReport) {
         }
         match seen_ids.get(id) {
             Some(first_path) => report.errors.push(format!(
-                "{}: 人格 id `{id}` 与 {} 重复，运行时只会保留其中一个",
+                "{}: 智能体 id `{id}` 与 {} 重复，运行时只会保留其中一个",
                 path.display(),
                 first_path.display()
             )),
