@@ -89,17 +89,17 @@ const { t } = useI18n();
 
 <style scoped>
 .ecall-home-team-block {
-  /* 行高是量出来的：py-1.5（上下各 6px）+ 头像 h-5（20px，与文字行高同高）= 32px。
+  /* 行高用 rem，不写死 32px：头像 h-5 与标题行图标盒都是 rem，
+     行高若固定成 px，切到另一档字号时头像缩了、行没缩，上下留白就跟着变。
      两个值在这里定义，磁贴组件只读不写，避免宿主与组件各改一半。
      卡面本身由 CardShell 画，这里只留这一块自己的度量。 */
-  --ecall-team-member-row: 32px;
+  --ecall-team-member-row: 2rem;
   --ecall-team-member-gap: 0.25rem;
 }
 
 /* 滚动区自适应吃满卡片剩余高度；超出的队员在里面滚。
-   右侧留一点内边距，浮动滚动条不出现在内容正上方 */
+   这里不写内边距：行右端要与标题行「更多」右端对齐，一加 padding 就错开。 */
 :deep(.ecall-home-team-scroller) {
   height: 100%;
-  padding-right: 0.25rem;
 }
 </style>

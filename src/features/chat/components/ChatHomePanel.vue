@@ -339,7 +339,13 @@ const kanbanTileSpan = computed(() => {
 
 /** 队员磁贴尺寸由宿主固定：恒为 2 列 1 行，不随人数变化——首页布局不因人数跳动，超出 3 人在卡内滚动。 */
 const TEAM_TILE_COL_SPAN = 2;
-const TEAM_TILE_ROW_SPAN = 1;
+
+/**
+ * 队伍块占几行高，按人数算：一行高（164px）扣掉卡内 padding 与标题行之后
+ * 正好放得下 3 行，所以 3 人以内不占第二行；4 人起撑到 2 行高，
+ * 2 行高（344px）容得下 8 人。再多的在卡内滚动，不继续往上长。
+ */
+const TEAM_TILE_ROW_SPAN = computed(() => (props.teamMembers.length > 3 ? 2 : 1));
 
 const runningDelegates = computed(() =>
   props.delegates.filter((delegate) => {

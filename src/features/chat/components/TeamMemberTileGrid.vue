@@ -8,7 +8,7 @@
       <div
         v-for="member in members"
         :key="memberId(member)"
-        class="flex h-full min-w-0 cursor-pointer items-center gap-2.5 overflow-hidden rounded-field px-2 py-1.5 transition-colors hover:bg-base-200/60 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50"
+        class="flex h-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-field py-1.5 transition-colors hover:bg-base-200/60 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50"
         role="button"
         tabindex="0"
         @click="selectMember(member)"
@@ -20,7 +20,13 @@
           首字规则与招募区 agentInitials 一致（英文取前两位大写、中文取首字）。
           这里不做「按人格名反查头像」——那需要 chatPersonaNameMap，属于传数据一侧的职责。
         -->
-        <div class="avatar shrink-0">
+        <!--
+          头像槽固定 1.5rem 宽并居中：这个宽度与 CardShell 标题行图标盒（.ecall-home-card-icon）
+          同宽，两者左边缘都等于卡内 padding，视觉中心也就落在同一条竖线上。
+          槽不加水平 padding，整行的左边界就是卡内 padding，
+          与标题行图标、「更多」按钮右端同一条边。
+        -->
+        <div class="flex w-6 shrink-0 items-center justify-center">
           <div class="h-5 w-5 rounded-full">
             <img
               v-if="avatarUrl(member)"
@@ -243,6 +249,6 @@ function memberStateLabel(member: TeamMemberTileItem): string {
   display: grid;
   gap: var(--ecall-team-member-gap, 0.5rem);
   grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: var(--ecall-team-member-row, 32px);
+  grid-auto-rows: var(--ecall-team-member-row, 2rem);
 }
 </style>
