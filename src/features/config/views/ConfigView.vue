@@ -220,7 +220,7 @@
           :normalize-api-bindings-action="normalizeApiBindingsAction"
           :last-saved-config-json="props.lastSavedConfigJson"
           :set-status-action="setStatusAction"
-          @refresh-models="(provider) => $emit('refreshModels', provider)"
+          @refresh-models="(provider, options) => $emit('refreshModels', provider, options)"
         />
       </div>
 
@@ -693,7 +693,7 @@ const emit = defineEmits<{
   (e: "setPresetTheme", side: ThemeMode, value: string): void;
   (e: "updateGeneratedThemeControls", value: Partial<GeneratedThemeControls>): void;
   (e: "resetGeneratedTheme"): void;
-  (e: "refreshModels", provider: ApiProviderConfigItem | null): void;
+  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean }): void;
   (e: "openMemoryViewer"): void;
   (e: "addApiConfig"): void;
   (e: "addPersona"): void;

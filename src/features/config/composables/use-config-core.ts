@@ -510,7 +510,8 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       shellWorkspaces: [...(options.config.shellWorkspaces || [])],
       mcpServers: [...(options.config.mcpServers || [])],
       remoteImChannels: [...(options.config.remoteImChannels || [])],
-      apiProviders: [...(options.config.apiProviders || [])],
+      // cachedModelOptions 属运行态缓存、不写盘，剥离后再参与全局脏状态快照比对
+      apiProviders: (options.config.apiProviders || []).map(({ cachedModelOptions: _cached, ...provider }) => provider),
       imageProviders,
       apiConfigs: options.config.apiConfigs.map((a) => ({
         id: a.id,

@@ -535,7 +535,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   // 携带详情页认定的当前供应商：刷新只认它，不依赖配置里的全局模型字段，
   // 否则供应商删光模型（端点被置空）后刷新会误判「未选中供应商」。
-  (e: "refreshModels", provider: ApiProviderConfigItem | null): void;
+  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean }): void;
 }>();
 
 const { t } = useI18n();
@@ -1525,9 +1525,7 @@ function normalizeProviderForCompare(provider: ApiProviderConfigItem) {
     codexOriginator: String(provider.codexOriginator || DEFAULT_CODEX_ORIGINATOR).trim() || DEFAULT_CODEX_ORIGINATOR,
     codexResidencyRequirement: String(provider.codexResidencyRequirement || "").trim() || undefined,
     apiKeys: Array.isArray(provider.apiKeys) ? provider.apiKeys.map((value) => String(value || "")) : [],
-    cachedModelOptions: Array.isArray(provider.cachedModelOptions)
-      ? provider.cachedModelOptions.map((value) => String(value || "").trim()).filter(Boolean)
-      : [],
+    // cachedModelOptions 属运行态模型列表缓存，不写盘，也不参与脏状态比对
     models: Array.isArray(provider.models)
         ? provider.models.map((model) => ({
           model: String(model.model || "").trim(),
@@ -1985,29 +1983,56 @@ function selectModelOption(group: DraftModelGroup, option: string) {
     applyProtocolDefaults(provider);
   }
   applyAutoContextWindowTokens(group);
-  void syncModelMetadata(group);
+  void syncModelMetadata(group, { applyRecommendedCapabilities: true });
 }
 
+const lastAppliedModelByGroupUid = new Map<string, string>();
+
 function handleModelCardSyncMetadata(group: DraftModelGroup) {
-  void syncModelMetadata(group);
+  const model = String(group.primary.model || "").trim();
+  const prevModel = lastAppliedModelByGroupUid.get(group.uid);
+  const modelChanged = prevModel !== undefined && prevModel !== model;
+  void syncModelMetadata(group, { applyRecommendedCapabilities: modelChanged });
 }
 
 // 在途元数据同步登记：保存前需要等它们全部落完，避免 clamp/自动勾选发生在快照之后造成 dirty 反弹
 const pendingMetadataSyncs = new Set<Promise<void>>();
 
-function syncModelMetadata(group: DraftModelGroup): Promise<void> {
-  const task = runModelMetadataSync(group).finally(() => {
+type SyncModelMetadataOptions = {
+  applyRecommendedCapabilities?: boolean;
+};
+
+function applyModelMetadataRecommendations(group: DraftModelGroup, capability: ModelCapabilityLimits) {
+  const modelCard = group.primary;
+  if (capability.metadataFound !== true) return;
+  applyAutoContextWindowTokens(group);
+  if (selectedCapability.value !== "text") return;
+  if (typeof capability.enableImage === "boolean") modelCard.enableImage = capability.enableImage;
+  if (typeof capability.enableAudio === "boolean") modelCard.enableAudio = capability.enableAudio;
+  if (typeof capability.enableVideo === "boolean") modelCard.enableVideo = capability.enableVideo;
+  if (typeof capability.enableTools === "boolean") modelCard.enableTools = capability.enableTools;
+  const supported = reasoningEffortSupportSet(group);
+  if (supported && supported.size > 0) {
+    modelCard.reasoningEfforts = sortReasoningEffortValues(supported);
+  } else if (capability.reasoning?.supportsReasoning === false) {
+    modelCard.reasoningEfforts = ["default"];
+  }
+}
+
+function syncModelMetadata(group: DraftModelGroup, options: SyncModelMetadataOptions = {}): Promise<void> {
+  const task = runModelMetadataSync(group, options).finally(() => {
     pendingMetadataSyncs.delete(task);
   });
   pendingMetadataSyncs.add(task);
   return task;
 }
 
-async function runModelMetadataSync(group: DraftModelGroup) {
+async function runModelMetadataSync(group: DraftModelGroup, options: SyncModelMetadataOptions = {}) {
   const provider = selectedProvider.value;
   const modelCard = group.primary;
   const model = String(modelCard.model || "").trim();
   if (!provider || !model) return;
+  lastAppliedModelByGroupUid.set(group.uid, model);
   try {
     if (provider.requestFormat === "auto") {
       const adapter = await invokeTauri<string>("resolve_model_adapter_kind", {
@@ -2056,9 +2081,10 @@ async function runModelMetadataSync(group: DraftModelGroup) {
       ...modelCapabilityByModel.value,
       [modelCard.model]: nextCapability,
     };
+    if (options.applyRecommendedCapabilities) {
+      applyModelMetadataRecommendations(group, nextCapability);
+    }
     clampModelCardValues(group);
-    // 思维等级不再自动改写：仅通过 reasoningEffortSupportSet 决定置灰/提示，用户已勾的档位保留原样
-    // 如需按后端推荐重置，由用户显式点击“重置”按钮触发
   } catch (error) {
     console.warn("[API] 获取模型元数据失败:", error);
   }
@@ -2449,6 +2475,21 @@ function cancelMetadataSyncDebounce() {
     metadataSyncDebounceTimer = null;
   }
 }
+
+// 点开供应商详情页时主动拉取一次模型列表（与手动点击刷新一致，正常显示加载态与结果）
+watch(
+  [inDetailMode, () => selectedProvider.value?.id, activeTopTab],
+  ([detail, providerId, topTab], oldValues) => {
+    const [prevDetail, prevProviderId] = oldValues ?? [];
+    if (!detail || !providerId || topTab === "imageGeneration") return;
+    if (detail === prevDetail && providerId === prevProviderId) return;
+    const provider = selectedProvider.value;
+    if (provider) {
+      emit("refreshModels", provider);
+    }
+  },
+  { immediate: true },
+);
 
 // 唯一入口：选中供应商变化时重建草稿并同步衍生状态
 watch(

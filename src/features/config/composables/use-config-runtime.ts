@@ -124,9 +124,11 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
    * 的派生值，供应商没有活跃模型时该端点为空，判断不出用户正在看的供应商。供应商页会把
    * 详情页认定的供应商显式传进来，那里才是决定「刷新谁」的唯一来源。
    */
-  async function refreshModels(target?: ApiProviderConfigItem | null) {
+  async function refreshModels(target?: ApiProviderConfigItem | null, refreshOptions?: { silent?: boolean }) {
+    const silent = refreshOptions?.silent === true;
     const provider = target ?? options.selectedApiProvider.value;
     if (!provider) {
+      if (silent) return;
       const msg = "当前未选中 API 供应商，无法刷新模型列表。";
       console.warn("[refreshModels]", msg, { selectedApiProvider: options.selectedApiProvider.value });
       options.setStatus(msg);
@@ -137,7 +139,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
     const effectiveCodexAuthMode = String(provider.codexAuthMode || "read_local").trim() || "read_local";
     const effectiveCodexLocalAuthPath = String(provider.codexLocalAuthPath || "~/.codex/auth.json").trim() || "~/.codex/auth.json";
     const usesStoredLogin = effectiveRequestFormat === "codex" || provider.loginProvider === "grok";
-    if (usesStoredLogin) {
+    if (usesStoredLogin && !silent) {
       console.warn(`[API] 检测到登录凭证模式：跳过 API Key 校验，使用空候选 API Key`);
     }
     const apiKeys = Array.isArray(provider.apiKeys)
@@ -146,10 +148,13 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
     const candidateApiKeys = usesStoredLogin
       ? [""]
       : Array.from(new Set(apiKeys.filter(Boolean)));
-    options.refreshingModels.value = true;
-    options.modelRefreshError.value = "";
+    if (!silent) {
+      options.refreshingModels.value = true;
+      options.modelRefreshError.value = "";
+    }
     try {
       if (!usesStoredLogin && candidateApiKeys.length === 0) {
+        if (silent) return;
         throw new Error("API Key 为空，无法刷新模型列表。");
       }
       const errors: string[] = [];
@@ -180,6 +185,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
         }
       }
       if (!models) {
+        if (silent) return;
         throw new Error(
           [
             "刷新模型列表失败。",
@@ -188,14 +194,25 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
         );
       }
       const normalizedModels = models.map((m) => m.trim()).filter(Boolean);
-      provider.cachedModelOptions = normalizedModels;
-      options.setStatus(options.t("status.modelListRefreshed", { count: normalizedModels.length }), "success");
+      const prevModels = Array.isArray(provider.cachedModelOptions) ? provider.cachedModelOptions : [];
+      const changed = normalizedModels.length !== prevModels.length
+        || normalizedModels.some((item, index) => item !== prevModels[index]);
+      if (changed) {
+        provider.cachedModelOptions = normalizedModels;
+      }
+      if (!silent) {
+        options.setStatus(options.t("status.modelListRefreshed", { count: normalizedModels.length }), "success");
+      }
     } catch (e) {
-      const err = String(e);
-      options.modelRefreshError.value = err;
-      options.setStatus(options.t("status.refreshModelsFailed", { err }), "error");
+      if (!silent) {
+        const err = String(e);
+        options.modelRefreshError.value = err;
+        options.setStatus(options.t("status.refreshModelsFailed", { err }), "error");
+      }
     } finally {
-      options.refreshingModels.value = false;
+      if (!silent) {
+        options.refreshingModels.value = false;
+      }
     }
   }
 

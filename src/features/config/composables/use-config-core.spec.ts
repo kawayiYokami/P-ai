@@ -143,4 +143,19 @@ describe("useConfigCore api provider displayName", () => {
     expect(payload.apiProviders[0]?.models[0]?.displayName).toBe("我的显示名");
     expect(snapshot.apiProviders[0]?.models[0]?.displayName).toBe("我的显示名");
   });
+
+  it("全局脏检查快照应忽略运行态 cachedModelOptions，防止切页时误判未保存", () => {
+    const config = createConfig();
+    const core = useConfigCore({
+      config,
+      textCapableApiConfigs: computed(() => []),
+    });
+
+    const provider = core.createApiProvider("cache-guard", "gpt-4o-mini");
+    config.apiProviders = [provider];
+    const before = core.buildConfigSnapshotJson();
+
+    provider.cachedModelOptions = ["deepseek-flash", "glm-5.3"];
+    expect(core.buildConfigSnapshotJson()).toBe(before);
+  });
 });

@@ -113,7 +113,7 @@ export function buildReasoningCapability(input: ReasoningCapabilityInput | null 
   if (normalizedReasoningEffortOptions.length > 0) {
     return {
       supportsReasoning: true,
-      reasoningEffortOptions: prependDefaultReasoningOption(normalizedReasoningEffortOptions),
+      reasoningEffortOptions: normalizedReasoningEffortOptions,
     };
   }
 
@@ -121,7 +121,7 @@ export function buildReasoningCapability(input: ReasoningCapabilityInput | null 
   if (collectedReasoningEffortOptions.length > 0) {
     return {
       supportsReasoning: true,
-      reasoningEffortOptions: prependDefaultReasoningOption(collectedReasoningEffortOptions),
+      reasoningEffortOptions: collectedReasoningEffortOptions,
     };
   }
 

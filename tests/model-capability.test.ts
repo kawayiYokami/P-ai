@@ -14,11 +14,11 @@ describe("model capability reasoning abstraction", () => {
     });
   });
 
-  it("adds default and extracts effort options from raw reasoning options", () => {
-    // 思考等级是不透明字符串：去重但保留原始大小写（与端点 id 拼接同一口径）
+  it("extracts explicit effort options without forcing default when known", () => {
+    // 思考等级是不透明字符串：去重但保留原始大小写（与端点 id 拼接同一口径）；已知具体档位时不强加 default
     expect(buildReasoningCapability({ reasoning: true, reasoningOptions: [{ type: "effort", values: ["Low", "high", "high"] }] })).toEqual({
       supportsReasoning: true,
-      reasoningEffortOptions: ["default", "Low", "high"],
+      reasoningEffortOptions: ["Low", "high"],
     });
   });
 
