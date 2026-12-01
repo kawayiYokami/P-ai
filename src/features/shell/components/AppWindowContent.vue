@@ -538,8 +538,8 @@
  * 两个视图同时进每个窗口的首屏：聊天窗口拖着整套配置界面，配置窗口拖着整套
  * 聊天界面。改成按需加载后，每个窗口只拉自己当前要显示的那一个。
  */
+import ChatView from "../../chat/views/ChatView.vue";
 const ConfigView = defineAsyncComponent(() => import("../../config/views/ConfigView.vue"));
-const ChatView = defineAsyncComponent(() => import("../../chat/views/ChatView.vue"));
 import ConversationView from "../../chat/views/ConversationView.vue";
 import { resolveConversationDisplayTitle } from "../../chat/utils/conversation-title";
 import { conversationRuntimeBusy } from "../../chat/utils/conversation-item-display";

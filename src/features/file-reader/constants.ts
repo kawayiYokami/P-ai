@@ -1,4 +1,4 @@
-import { bundledLanguagesInfo } from "shiki";
+import { bundledLanguagesInfo } from "shiki/langs";
 
 export const SHIKI_LANGUAGE_KEYS = new Set(
   bundledLanguagesInfo.flatMap((item) => [item.id, ...(item.aliases || [])]).map((item) => item.toLowerCase()),

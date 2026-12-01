@@ -34,7 +34,6 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from "vue";
-import { bundledLanguagesInfo, codeToHtml } from "shiki";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 
 const props = defineProps<{
@@ -66,9 +65,18 @@ const highlightedHtml = computed(() => {
   return applyGaps(base, rawGaps.value);
 });
 
-const SHIKI_LANGUAGE_KEYS = new Set(
-  bundledLanguagesInfo.flatMap((item) => [item.id, ...(item.aliases || [])]).map((item) => item.toLowerCase()),
-);
+let cachedShikiLanguageKeys: Set<string> | null = null;
+
+function resolveLanguage(bundledLanguagesInfo: Array<{ id: string; aliases?: string[] }>) {
+  if (!cachedShikiLanguageKeys) {
+    cachedShikiLanguageKeys = new Set(
+      bundledLanguagesInfo.flatMap((item) => [item.id, ...(item.aliases || [])]).map((item) => item.toLowerCase()),
+    );
+  }
+  const requested = String(props.lang || "").trim().toLowerCase();
+  const key = props.mode === "patch" ? "diff" : requested || "text";
+  return cachedShikiLanguageKeys.has(key) ? key : "text";
+}
 
 const isPatchMode = computed(() => props.mode === "patch");
 const showGutter = computed(() => isPatchMode.value || props.showLineNumbers === true);
@@ -83,9 +91,11 @@ async function updateHighlightedCode() {
   if (highlightAbort) highlightAbort.abort();
   highlightAbort = new AbortController();
   const signal = highlightAbort.signal;
-  const language = resolveLanguage();
   const code = rawCode;
   try {
+    const { bundledLanguagesInfo, codeToHtml } = await import("shiki");
+    if (signal.aborted) return;
+    const language = resolveLanguage(bundledLanguagesInfo);
     const html = await codeToHtml(code, {
       lang: language,
       theme: props.isDark ? "github-dark" : "github-light",
@@ -156,12 +166,6 @@ function onViewClick(event: MouseEvent) {
 function stripPatchHeading(code: string) {
   // git 会在 hunk 头后附加 section heading（段落首行，如 `@@ -1,5 +1,5 @@ fn main()`）
   return code.replace(/^(@@.*?@@).*$/gm, "$1");
-}
-
-function resolveLanguage() {
-  const requested = String(props.lang || "").trim().toLowerCase();
-  const key = props.mode === "patch" ? "diff" : requested || "text";
-  return SHIKI_LANGUAGE_KEYS.has(key) ? key : "text";
 }
 
 function normalizeShikiLineHtml(html: string, code: string, mode?: "plain" | "patch") {

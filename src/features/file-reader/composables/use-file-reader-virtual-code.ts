@@ -1,5 +1,5 @@
 import { computed, ref, watch, type ComputedRef, type Ref } from "vue";
-import { getSingletonHighlighter, hastToHtml, type GrammarState } from "shiki";
+import type { GrammarState, Highlighter } from "shiki";
 import { ceaLanguage } from "../cea-language";
 import {
   FILE_READER_VIRTUAL_BLOCK_LINE_HEIGHT_PX,
@@ -27,7 +27,7 @@ type HighlightStateEntry = {
   state?: GrammarState;
 };
 
-type ShikiHighlighter = Awaited<ReturnType<typeof getSingletonHighlighter>>;
+type ShikiHighlighter = Highlighter;
 
 type ShikiHastNode = {
   type: string;
@@ -125,26 +125,32 @@ export function useFileReaderVirtualCode(options: UseFileReaderVirtualCodeOption
     return false;
   }
 
-  function extractShikiLineHtml(root: ShikiHastRoot) {
+  function extractShikiLineHtml(
+    root: ShikiHastRoot,
+    hastToHtml: (tree: Parameters<typeof import("shiki").hastToHtml>[0]) => string,
+  ) {
     const pre = root.children.find((node): node is ShikiHastElement => node.type === "element" && node.tagName === "pre");
     const code = pre?.children?.find((node): node is ShikiHastElement => node.type === "element" && node.tagName === "code");
     const lines = code?.children?.filter((node): node is ShikiHastElement => (
       node.type === "element" && node.tagName === "span" && hasClassName(node as ShikiHastElement, "line")
     )) || [];
-    return lines.map((line) => hastToHtml({ type: "root", children: line.children } as Parameters<typeof hastToHtml>[0]) || EMPTY_CODE_LINE_HTML);
+    return lines.map((line) => hastToHtml({ type: "root", children: line.children } as Parameters<typeof import("shiki").hastToHtml>[0]) || EMPTY_CODE_LINE_HTML);
   }
 
   async function renderHighlightedCodeHtml(tab: FileTab, content: string, grammarState?: GrammarState) {
     const language = resolveShikiLanguage(tab.extension);
     const theme = activeShikiTheme.value;
-    const highlighter = await getReadyHighlighter(language, theme);
+    const [{ hastToHtml }, highlighter] = await Promise.all([
+      import("shiki"),
+      getReadyHighlighter(language, theme),
+    ]);
     const root = highlighter.codeToHast(content, {
       lang: language,
       theme,
       ...(grammarState ? { grammarState } : {}),
     });
     return {
-      lines: extractShikiLineHtml(root as unknown as ShikiHastRoot),
+      lines: extractShikiLineHtml(root as unknown as ShikiHastRoot, hastToHtml),
       grammarState: highlighter.getLastGrammarState(root),
     };
   }
@@ -153,10 +159,12 @@ export function useFileReaderVirtualCode(options: UseFileReaderVirtualCodeOption
     const key = `${language}::${theme}`;
     const existing = highlighterPromises.get(key);
     if (existing) return existing;
-    const promise = getSingletonHighlighter({
-      langs: [language === ceaLanguage.name ? ceaLanguage : language],
-      themes: [theme],
-    });
+    const promise = import("shiki").then(({ getSingletonHighlighter }) =>
+      getSingletonHighlighter({
+        langs: [language === ceaLanguage.name ? ceaLanguage : language],
+        themes: [theme],
+      }),
+    );
     highlighterPromises.set(key, promise);
     return promise;
   }
