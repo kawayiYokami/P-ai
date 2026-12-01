@@ -24,6 +24,13 @@ if (-not (Test-Path $libPath)) {
 $violations = @()
 $checked = 0
 
+# 只认「已纳入版本控制」的文件：未跟踪的文件在本机存在、别人的机器上不存在，
+# 提交了登记行却不提交文件，HEAD 就编不过——这正是本守卫要防的形状。
+$tracked = @{}
+foreach ($path in (& git ls-files -- $crateSrc 2>$null)) {
+    $tracked[($path -replace '\\', '/')] = $true
+}
+
 foreach ($line in Get-Content $libPath -Encoding utf8) {
     $trimmed = $line.Trim()
     if (-not $trimmed.StartsWith("pub mod ")) { continue }
@@ -36,9 +43,15 @@ foreach ($line in Get-Content $libPath -Encoding utf8) {
 
     $flat = Join-Path $crateSrc "${name}.rs"
     $nested = Join-Path $crateSrc "${name}\mod.rs"
+    $flatRel = "$crateSrc/${name}.rs"
+    $nestedRel = "$crateSrc/${name}/mod.rs"
 
     if (-not (Test-Path $flat) -and -not (Test-Path $nested)) {
         $violations += "lib.rs : pub mod ${name}; 没有落地文件（既无 ${name}.rs 也无 ${name}/mod.rs）"
+        continue
+    }
+    if (-not $tracked.ContainsKey($flatRel) -and -not $tracked.ContainsKey($nestedRel)) {
+        $violations += "lib.rs : pub mod ${name}; 的文件在本机存在但未纳入 git（别人拉这份提交会编不过）"
     }
 }
 
