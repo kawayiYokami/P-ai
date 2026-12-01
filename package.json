@@ -2,7 +2,7 @@
   "name": "easy-call-ai",
   "private": true,
   "version": "0.98.18",
-  "packageManager": "pnpm@10.29.2+sha512.bef43fa759d91fd2da4b319a5a0d13ef7a45bb985a3d7342058470f9d2051a3ba8674e629672654686ef9443ad13a82da2beb9eeb3e0221c87b8154fff9d74b8",
+  "packageManager": "pnpm@12.25.1+sha512.a6c677d7034d3d79af136f33db33cd6d4133d73fa565a06bd64a8f096d2537dd87a08d68e18ff377771ff51c18e2ec31be03b44670eb19e241890eae3aed016a",
   "type": "module",
   "scripts": {
     "changelog:build": "node scripts/build-changelog.mjs",
@@ -59,11 +59,5 @@
     "vite": "^8.3.8",
     "vitest": "^5.1.1",
     "vue-tsc": "^3.3.14"
-  },
-  "pnpm": {
-    "overrides": {
-      "dompurify": "3.4.17",
-      "@tailwindcss/typography>postcss-selector-parser": "6.1.5"
-    }
   }
 }
