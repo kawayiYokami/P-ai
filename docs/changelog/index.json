@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-11-30T05:48:01.489Z",
-  "latestVersion": "v0.98.17",
+  "generatedAt": "2026-12-01T05:50:30.056Z",
+  "latestVersion": "v0.98.18",
   "releases": [
+    {
+      "version": "v0.98.18",
+      "path": "docs/changelog/releases/v0.98.18.md",
+      "summary": "模型选择器改成两级：打开先看到当前模型的思考等级（低 / 中 / 高 胶囊滑块），点模型名才切到模型列表；列表里只有带档位的模型才展开档位，其余仍是单行。"
+    },
     {
       "version": "v0.98.17",
       "path": "docs/changelog/releases/v0.98.17.md",
