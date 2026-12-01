@@ -28,11 +28,14 @@
         </button>
       </div>
     </li>
-    <!-- 供应商层始终保留；只有模型单档位时省略思维子菜单 -->
+    <li v-if="tree.length === 0 && extraOptions.length === 0 && !placeholder" class="px-3 py-4 text-center text-xs text-base-content/50">
+      {{ t("config.api.noModelFound") }}
+    </li>
+    <!-- 供应商层始终保留；非搜索态每一级一次只展开一项 -->
     <template v-for="provider in tree" :key="provider.id">
       <li>
-        <details :open="isCurrentProvider(provider)">
-          <summary class="font-semibold text-sm">
+        <details :open="expandAll || expandedProviderId === provider.id">
+          <summary class="font-semibold text-sm" @click.prevent="toggleProvider(provider.id)">
             <span class="min-w-0 flex-1 truncate">{{ provider.name }}</span>
             <span class="badge badge-ghost badge-xs shrink-0">{{ modelCount(provider) }}</span>
           </summary>
@@ -43,7 +46,7 @@
                   type="button"
                   class="text-sm"
                   :class="isModelSelected(model) ? 'active' : ''"
-                  @click.stop="emitSelect(currentLeafId(model))"
+                  @click.stop="emitSelect(selectedOrFirstLeafId(model))"
                 >
                   <span class="min-w-0 flex-1 truncate">{{ model.name }}</span>
                   <template v-if="model.summaryFields.length > 0">
@@ -56,6 +59,11 @@
                     </span>
                   </template>
                   <span v-if="isModelSelected(model)" class="badge badge-xs badge-primary shrink-0">✓</span>
+                  <AppIcon
+                    v-if="model.hasMultipleEfforts || model.leaves.length > 1"
+                    name="chevron-right"
+                    class="size-3.5 shrink-0 opacity-45"
+                  />
                 </button>
               </li>
             </template>
@@ -67,24 +75,32 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import AppIcon from "../../shared/components/AppIcon.vue";
 import type { ApiConfigItem } from "../../../types/app";
 import {
   apiConfigSelectionSummary,
+  type ApiConfigSelectionModel,
   type ApiConfigSelectionProvider,
   type ApiConfigSelectionSummaryField,
 } from "../utils/api-config-selection-tree";
 
+export type ApiConfigSelectionMenuProvider = Omit<ApiConfigSelectionProvider, "models"> & {
+  models: Array<ApiConfigSelectionModel & { hasMultipleEfforts?: boolean }>;
+};
+
 const props = withDefaults(defineProps<{
-  tree: ApiConfigSelectionProvider[];
+  tree: ApiConfigSelectionMenuProvider[];
   selectedId?: string;
   extraOptions?: Array<{ id: string; label: string }>;
   placeholder?: string;
+  expandAll?: boolean;
 }>(), {
   selectedId: "",
   extraOptions: () => [],
   placeholder: "",
+  expandAll: false,
 });
 
 const emit = defineEmits<{
@@ -113,28 +129,38 @@ function summaryValue(item: ApiConfigItem, field: ApiConfigSelectionSummaryField
   return apiConfigSelectionSummary(item, [field], summaryFieldLabels.value);
 }
 
-function modelCount(provider: ApiConfigSelectionProvider): number {
+function modelCount(provider: ApiConfigSelectionMenuProvider): number {
   return provider.models.length;
 }
 
-/** 当前生效的那一档；理论上必然命中，取不到时退回第一档 */
-function currentLeafId(model: { leaves: Array<{ id: string }> }): string {
+const expandedProviderId = ref("");
+
+function selectedOrFirstLeafId(model: { leaves: Array<{ id: string }> }): string {
   const found = model.leaves.find((leaf) => leaf.id === props.selectedId);
   return found?.id ?? model.leaves[0]?.id ?? "";
 }
 
-function isCurrentProvider(provider: ApiConfigSelectionProvider): boolean {
-  if (!props.selectedId) return false;
-  return provider.models.some((model) => model.leaves.some((leaf) => leaf.id === props.selectedId));
+watch(
+  () => [props.selectedId, props.tree] as const,
+  ([selectedId, tree]) => {
+    if (!selectedId) return;
+    for (const provider of tree) {
+      const matchedModel = provider.models.find((model) => model.leaves.some((leaf) => leaf.id === selectedId));
+      if (matchedModel) {
+        expandedProviderId.value = provider.id;
+        return;
+      }
+    }
+  },
+  { immediate: true },
+);
+
+function toggleProvider(providerId: string) {
+  expandedProviderId.value = expandedProviderId.value === providerId ? "" : providerId;
 }
 
 function collapseAllProviders() {
-  const root = rootRef.value;
-  if (!root) return;
-  // 只收供应商层：直接挂在根 menu 下的 details
-  for (const details of root.querySelectorAll<HTMLDetailsElement>(":scope > li > details")) {
-    details.open = false;
-  }
+  expandedProviderId.value = "";
 }
 
 function emitSelect(value: string) {

@@ -1,12 +1,12 @@
 <template>
-  <div ref="triggerWrapRef" :class="variant === 'field' ? 'relative min-w-0 max-w-[90vw]' : 'relative min-w-0 max-w-[90vw]'" v-bind="$attrs">
+  <div ref="triggerWrapRef" class="relative min-w-0 max-w-[90vw]" v-bind="$attrs">
     <button
       ref="triggerButtonRef"
       type="button"
       :class="variant === 'field'
         ? ['select select-bordered bg-none flex w-full items-center justify-between gap-2 pr-3 text-left', size === 'sm' ? 'select-sm' : '']
         : 'btn btn-sm h-8 min-h-8 w-full min-w-0 justify-start rounded-md text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
-      :disabled="disabled || (normalizedOptions.length === 0 && extraOptions.length === 0 && !placeholder)"
+      :disabled="triggerDisabled"
       :title="selectedModelTitle"
       @pointerdown.prevent
       @mousedown.prevent
@@ -19,9 +19,9 @@
       >
         {{ triggerLabel }}
       </span>
-      <!-- 等级独立成段且不收缩：模型名再长也不会把它截掉 -->
-      <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap text-base-content/70">· {{ triggerEffort }}</span>
-      <AppIcon name="chevron-down"
+      <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap text-base-content/50">· {{ triggerEffort }}</span>
+      <AppIcon
+        name="chevron-down"
         :class="['h-3 w-3 shrink-0 opacity-50 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
         :size="variant === 'field' ? 16 : 12"
       />
@@ -41,14 +41,13 @@
         ref="panelRef"
         class="fixed z-1200 flex flex-col overflow-hidden border border-base-300/80 bg-base-100/95 text-base-content shadow-xl backdrop-blur-md"
         :class="mobileTouchViewport
-          ? 'inset-x-0 bottom-0 max-h-[65vh] rounded-t-[20px] pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-2xl'
+          ? 'inset-x-0 bottom-0 rounded-t-[20px] pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-2xl'
           : 'rounded-2xl transition-[width,height] duration-200 ease-out motion-reduce:transition-none'"
         :data-theme="teleportTheme"
         :style="mobileTouchViewport ? undefined : panelStyle"
         @click.stop
       >
-      <div class="relative flex min-h-0 flex-1 flex-col">
-        <!-- 一级：当前模型的思考等级。顶部合并为同一按钮，点击展开为模型列表 -->
+        <!-- 思考等级卡片：点思考等级按钮或选中多档模型后进入 -->
         <div
           v-if="panelView === 'effort'"
           class="ecall-picker-content flex min-h-0 flex-col items-center gap-2 px-3 pb-3 pt-2.5"
@@ -72,25 +71,48 @@
             @select="handleEffortSelect"
           />
         </div>
+        <!-- 模型列表（供应商 → 模型两层 + 底部搜索栏） -->
         <div
           v-else
-          class="ecall-picker-content flex min-h-0 flex-1 flex-col"
+          class="ecall-picker-content flex min-h-0 flex-1 flex-col overflow-hidden"
+          :class="mobileTouchViewport ? 'h-[65vh] max-h-[65vh]' : ''"
         >
           <OverlayScrollArea
             ref="scrollAreaRef"
-            class="min-h-0 flex-1 max-h-[inherit]"
-            scroller-class="max-h-[inherit]"
+            class="flex min-h-0 flex-1 flex-col overflow-hidden"
+            scroller-class="min-h-0 flex-1"
           >
             <ApiConfigSelectionMenu
-              :tree="modelOnlyTree"
+              :tree="filteredTree"
               :selected-id="modelValue"
               :extra-options="extraOptions"
               :placeholder="placeholder"
+              :expand-all="Boolean(trimmedSearchQuery)"
               @select="handleSelect"
             />
           </OverlayScrollArea>
+          <div class="shrink-0 border-t border-base-200 px-2.5 py-2">
+            <label class="input input-bordered input-xs flex h-7 w-full items-center gap-1.5">
+              <AppIcon name="search" class="size-3.5 shrink-0 opacity-50" />
+              <input
+                v-model="searchQuery"
+                type="text"
+                class="min-w-0 flex-1 bg-transparent text-xs outline-none"
+                :placeholder="t('config.api.searchModel')"
+                @keydown.esc.stop.prevent="searchQuery ? (searchQuery = '') : (dropdownOpen = false)"
+              />
+              <button
+                v-if="searchQuery"
+                type="button"
+                class="btn btn-ghost btn-xs btn-circle h-4 min-h-4 w-4 p-0 opacity-60 hover:opacity-100"
+                :aria-label="t('common.close')"
+                @click="searchQuery = ''"
+              >
+                <AppIcon name="close" class="size-3" />
+              </button>
+            </label>
+          </div>
         </div>
-      </div>
       </div>
     </Transition>
   </Teleport>
@@ -148,8 +170,8 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const dropdownOpen = ref(false);
-/** 面板当前显示的页：思考等级（一级）/ 模型列表（点「模型 ›」进入） */
-const panelView = ref<"model" | "effort">("effort");
+const panelView = ref<"model" | "effort">("model");
+const searchQuery = ref("");
 const triggerWrapRef = ref<HTMLElement | null>(null);
 const triggerButtonRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
@@ -199,9 +221,9 @@ const panelStyle = computed<Record<string, string>>(() => {
     ...floatingStyles.value,
     width: `max(var(--picker-anchor-width), min(${idealWidth}, var(--picker-available-width)))`,
     maxWidth: "var(--picker-available-width)",
-    maxHeight: "var(--picker-available-height)",
-    // 给一个最小高度：没有它，面板被压到刚好放得下时 flip 会认为「不溢出」而不再翻边，
-    // 内容（强度页的滑杆）就被裁在底部。最小高度让 flip 按真实需求判断，宁可翻到上方。
+    maxHeight: panelView.value === "effort"
+      ? "var(--picker-available-height)"
+      : "min(28rem, var(--picker-available-height))",
     minHeight: "min(6rem, calc(100vh - 1.5rem))",
     ...(animatedHeight.value ? { height: animatedHeight.value } : {}),
   };
@@ -277,16 +299,17 @@ const triggerLabel = computed(() => {
   return selectedModelName.value || props.placeholder || props.modelValue;
 });
 
-/** 一级页「模型 ›」入口：取当前生效模型的显示口径 */
+const triggerDisabled = computed(
+  () => props.disabled || (normalizedOptions.value.length === 0 && props.extraOptions.length === 0 && !props.placeholder),
+);
+
 const effortPageModelName = computed(() => selectedModelName.value || props.placeholder || props.modelValue);
 
 /**
- * 下拉只列模型：等级只在当前选中的那个模型下展开，其它模型保持单叶。
- * 选中的模型保留全部档位并默认展开（details 的 :open 由 isCurrentModel 决定）；
- * 未选中的组按与点击生效完全相同的规则预演（记忆档 → default → 最近档），
- * 保证它代表的档位就是点击后实际生效的档位，且不随当前选择漂移。
+ * 下拉只列模型（供应商 → 模型两层）：每个模型组折叠成代表叶。
+ * 选中组保留全部档位（方便 isModelSelected 高亮）；未选中组按记忆规则预演默认档位。
  */
-const modelOnlyTree = computed(() => {
+const modelTree = computed(() => {
   const tree = buildApiConfigSelectionTree(props.apiProviders, props.capability, t);
   return tree.map((provider) => ({
     ...provider,
@@ -295,21 +318,35 @@ const modelOnlyTree = computed(() => {
         const ordered = sortReasoningEffortValues([effortOf(left.item), effortOf(right.item)]);
         return ordered.indexOf(effortOf(left.item)) - ordered.indexOf(effortOf(right.item));
       });
-      if (orderedLeaves.length === 0) return { ...group, leaves: [] };
+      if (orderedLeaves.length === 0) return { ...group, leaves: [], hasMultipleEfforts: false };
+      const hasMultipleEfforts = orderedLeaves.length > 1;
       const activeLeaf = orderedLeaves.find((leaf) => leaf.id === props.modelValue);
-      // 选中的模型：整档列出来，供在模型下面直接换档
-      if (activeLeaf) return { ...group, leaves: orderedLeaves };
+      if (activeLeaf) return { ...group, leaves: orderedLeaves, hasMultipleEfforts };
       const indexEntry = groupIndex.value.get(orderedLeaves[0].id);
       const preview = indexEntry
         ? resolveModelEffortSelection(indexEntry.items, indexEntry.groupKey, orderedLeaves[0].id, getModelEffortMemory())
         : null;
       const previewLeaf = (preview && orderedLeaves.find((leaf) => leaf.id === preview.leafId)) || orderedLeaves[0];
-      return { ...group, leaves: [previewLeaf] };
+      return { ...group, leaves: [previewLeaf], hasMultipleEfforts };
     }),
   }));
 });
 
-/** 当前选中模型所属分组的档位数量（<=1 时不展示思考等级调节页） */
+/** 按搜索词过滤模型树：匹配供应商名或模型名 */
+const trimmedSearchQuery = computed(() => searchQuery.value.trim().toLowerCase());
+
+const filteredTree = computed(() => {
+  const q = trimmedSearchQuery.value;
+  if (!q) return modelTree.value;
+  return modelTree.value
+    .map((provider) => {
+      if (provider.name.toLowerCase().includes(q)) return provider;
+      const models = provider.models.filter((model) => model.name.toLowerCase().includes(q));
+      return models.length > 0 ? { ...provider, models } : null;
+    })
+    .filter((provider): provider is NonNullable<typeof provider> => provider !== null);
+});
+
 const currentModelEffortCount = computed(() => {
   const entry = groupIndex.value.get(String(props.modelValue || "").trim());
   return entry?.items.length ?? 0;
@@ -350,10 +387,10 @@ async function switchPanelView(view: "model" | "effort") {
 }
 
 function toggleDropdown() {
-  if (props.disabled) return;
+  if (triggerDisabled.value) return;
   if (!dropdownOpen.value) {
     resolveTeleportTarget();
-    // 只有当前模型支持多档思考等级时才直接打开思考等级页；否则直接进模型列表
+    searchQuery.value = "";
     panelView.value = currentModelEffortCount.value > 1 ? "effort" : "model";
   }
   dropdownOpen.value = !dropdownOpen.value;
@@ -399,17 +436,10 @@ onBeforeUnmount(() => {
   document.removeEventListener("click", handleClickOutside);
 });
 
-/** 二级页的强度滑杆：显式换档，不离开强度页，便于连续试档 */
 function handleEffortSelect(id: string) {
   emit("update:modelValue", String(id || "").trim());
 }
 
-/**
- * 下拉选模型：点击的叶子按模型组解析实际生效等级
- * （记忆等级 → default → 最近档），并回写记忆。
- * 目标模型有多个等级时保持面板打开，方便接着在模型下面换档；单档位直接关闭。
- * placeholder / extraOptions 的值（不在模型列表内）原样透传。
- */
 function handleSelect(id: string) {
   const nextId = String(id || "").trim();
   if (nextId === props.modelValue) {
@@ -432,17 +462,13 @@ function handleSelect(id: string) {
       if (resolution) {
         effectiveId = resolution.leafId;
         rememberModelEffort(resolution.groupKey, resolution.effort);
-        // 目标模型有多个等级时保持打开，方便接着在底部调档
         keepOpen = requestedEntry.items.length > 1;
       }
     } else {
-      // 同模型组重选：视为确认当前选择，刷新记忆
       rememberModelEffort(requestedEntry.groupKey, effortOf(itemById(nextId)));
     }
   }
   dropdownOpen.value = keepOpen;
-  // 先回写选中值，父组件同步后面板底部等级条完成渲染，refreshPosition
-  // 的 nextTick 才能测到最终尺寸
   emit("update:modelValue", effectiveId);
   if (keepOpen) {
     void switchPanelView("effort");
