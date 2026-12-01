@@ -38,17 +38,14 @@
           </summary>
           <ul>
             <template v-for="model in provider.models" :key="model.key">
-              <li v-if="model.leaves.length === 1">
+              <li v-if="model.leaves.length > 0">
                 <button
                   type="button"
                   class="text-sm"
-                  :class="isSelected(model.leaves[0].id) ? 'active' : ''"
-                  @click.stop="emitSelect(model.leaves[0].id)"
+                  :class="isModelSelected(model) ? 'active' : ''"
+                  @click.stop="emitSelect(currentLeafId(model))"
                 >
                   <span class="min-w-0 flex-1 truncate">{{ model.name }}</span>
-                  <span v-if="model.leaves[0].label" class="badge badge-ghost badge-xs shrink-0">
-                    {{ model.leaves[0].label }}
-                  </span>
                   <template v-if="model.summaryFields.length > 0">
                     <span
                       v-for="field in model.summaryFields"
@@ -58,37 +55,8 @@
                       {{ summaryValue(model.representative, field) }}
                     </span>
                   </template>
-                  <span v-if="isSelected(model.leaves[0].id)" class="badge badge-xs badge-primary shrink-0">✓</span>
+                  <span v-if="isModelSelected(model)" class="badge badge-xs badge-primary shrink-0">✓</span>
                 </button>
-              </li>
-              <li v-else>
-                <details :open="isCurrentModel(model)">
-                  <summary class="text-sm">
-                    <span class="min-w-0 flex-1 truncate">{{ model.name }}</span>
-                    <template v-if="model.summaryFields.length > 0">
-                      <span
-                        v-for="field in model.summaryFields"
-                        :key="field"
-                        class="badge badge-outline badge-xs font-mono shrink-0"
-                      >
-                        {{ summaryValue(model.representative, field) }}
-                      </span>
-                    </template>
-                  </summary>
-                  <ul>
-                    <li v-for="leaf in model.leaves" :key="leaf.id">
-                      <button
-                        type="button"
-                        class="text-sm"
-                        :class="isSelected(leaf.id) ? 'active' : ''"
-                        @click.stop="emitSelect(leaf.id)"
-                      >
-                        <span class="min-w-0 flex-1 truncate">{{ leaf.label }}</span>
-                        <span v-if="isSelected(leaf.id)" class="badge badge-xs badge-primary shrink-0">✓</span>
-                      </button>
-                    </li>
-                  </ul>
-                </details>
               </li>
             </template>
           </ul>
@@ -136,8 +104,9 @@ const summaryFieldLabels = computed<Record<ApiConfigSelectionSummaryField, strin
   enableVideo: t("config.api.capVideo"),
 }));
 
-function isSelected(id: string): boolean {
-  return id === props.selectedId;
+function isModelSelected(model: { leaves: Array<{ id: string }> }): boolean {
+  if (!props.selectedId) return false;
+  return model.leaves.some((leaf) => leaf.id === props.selectedId);
 }
 
 function summaryValue(item: ApiConfigItem, field: ApiConfigSelectionSummaryField): string {
@@ -145,12 +114,13 @@ function summaryValue(item: ApiConfigItem, field: ApiConfigSelectionSummaryField
 }
 
 function modelCount(provider: ApiConfigSelectionProvider): number {
-  return provider.models.reduce((sum, model) => sum + model.leaves.length, 0);
+  return provider.models.length;
 }
 
-function isCurrentModel(model: { leaves: Array<{ id: string }> }): boolean {
-  if (!props.selectedId) return false;
-  return model.leaves.some((leaf) => leaf.id === props.selectedId);
+/** 当前生效的那一档；理论上必然命中，取不到时退回第一档 */
+function currentLeafId(model: { leaves: Array<{ id: string }> }): string {
+  const found = model.leaves.find((leaf) => leaf.id === props.selectedId);
+  return found?.id ?? model.leaves[0]?.id ?? "";
 }
 
 function isCurrentProvider(provider: ApiConfigSelectionProvider): boolean {

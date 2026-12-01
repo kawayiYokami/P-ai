@@ -35,39 +35,61 @@
         :data-theme="teleportTheme"
       ></div>
     </Transition>
-    <Transition :name="mobileTouchViewport ? 'ecall-drawer' : ''">
+    <Transition :name="mobileTouchViewport ? 'ecall-drawer' : 'ecall-dropdown'">
       <div
         v-if="dropdownOpen && !disabled"
         ref="panelRef"
-        class="fixed z-1200 flex flex-col overflow-hidden bg-base-100/70 text-base-content shadow backdrop-blur-md"
+        class="fixed z-1200 flex flex-col overflow-hidden border border-base-300/80 bg-base-100/95 text-base-content shadow-xl backdrop-blur-md"
         :class="mobileTouchViewport
           ? 'inset-x-0 bottom-0 max-h-[65vh] rounded-t-[20px] pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-2xl'
-          : 'rounded-md shadow-xl'"
+          : 'rounded-2xl transition-[width,height] duration-200 ease-out motion-reduce:transition-none'"
         :data-theme="teleportTheme"
         :style="mobileTouchViewport ? undefined : panelStyle"
+        @click.stop
       >
       <div class="relative flex min-h-0 flex-1 flex-col">
+        <!-- 一级：当前模型的思考等级。顶部合并为同一按钮，点击展开为模型列表 -->
         <div
-          ref="scrollRef"
-          class="ecall-api-picker-scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
+          v-if="panelView === 'effort'"
+          class="ecall-picker-content flex min-h-0 flex-col items-center gap-2 px-3 pb-3 pt-2.5"
         >
-          <ApiConfigSelectionMenu
-            :tree="modelOnlyTree"
+          <button
+            type="button"
+            class="btn btn-ghost h-auto min-h-0 max-w-full flex-col gap-0.5 px-2.5 py-1 font-normal"
+            @click="switchPanelView('model')"
+          >
+            <span class="text-base font-semibold leading-tight text-primary">
+              {{ triggerEffort || t("config.api.reasoningEffort") }}
+            </span>
+            <span class="flex min-w-0 max-w-full items-center gap-0.5 text-xs text-base-content/60">
+              <span class="min-w-0 truncate">{{ effortPageModelName }}</span>
+              <AppIcon name="chevron-right" class="size-3.5 shrink-0" />
+            </span>
+          </button>
+          <ChatModelEffortAdjuster
+            :options="selectionItems"
             :selected-id="modelValue"
-            :extra-options="extraOptions"
-            :placeholder="placeholder"
-            @select="handleSelect"
+            @select="handleEffortSelect"
           />
         </div>
-        <FloatingScrollbar ref="scrollbarRef" :target="scrollRef" />
-      </div>
-      <div class="shrink-0 p-1">
-        <ChatModelEffortAdjuster
-          class="px-1 py-0.5"
-          :options="selectionItems"
-          :selected-id="modelValue"
-          @select="handleEffortSelect"
-        />
+        <div
+          v-else
+          class="ecall-picker-content flex min-h-0 flex-1 flex-col"
+        >
+          <OverlayScrollArea
+            ref="scrollAreaRef"
+            class="min-h-0 flex-1 max-h-[inherit]"
+            scroller-class="max-h-[inherit]"
+          >
+            <ApiConfigSelectionMenu
+              :tree="modelOnlyTree"
+              :selected-id="modelValue"
+              :extra-options="extraOptions"
+              :placeholder="placeholder"
+              @select="handleSelect"
+            />
+          </OverlayScrollArea>
+        </div>
       </div>
       </div>
     </Transition>
@@ -82,7 +104,7 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import ApiConfigSelectionMenu from "./ApiConfigSelectionMenu.vue";
 import ChatModelEffortAdjuster from "./ChatModelEffortAdjuster.vue";
-import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
+import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { formatApiConfigOptionLabel, normalizeReasoningEffortValue, reasoningEffortDisplayLabel, sortReasoningEffortValues } from "../utils/api-config-display";
 import { buildApiConfigSelectionTree, buildSelectionApiConfigs, type ApiConfigSelectionCapability } from "../utils/api-config-selection-tree";
@@ -126,11 +148,12 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const dropdownOpen = ref(false);
+/** 面板当前显示的页：思考等级（一级）/ 模型列表（点「模型 ›」进入） */
+const panelView = ref<"model" | "effort">("effort");
 const triggerWrapRef = ref<HTMLElement | null>(null);
 const triggerButtonRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
-const scrollRef = ref<HTMLElement | null>(null);
-const scrollbarRef = ref<InstanceType<typeof FloatingScrollbar> | null>(null);
+const scrollAreaRef = ref<InstanceType<typeof OverlayScrollArea> | null>(null);
 /** 手机窄屏触摸端：下拉改为底部上拉抽屉，跳过浮层定位 */
 const mobileTouchViewport = ref(isMobileTouchViewport());
 
@@ -142,7 +165,7 @@ function syncMobileTouchViewport() {
  * 手算那一版把宽度写成 `max(触发宽, 320)`，窄窗口或靠右的触发器必然被挤出屏幕。
  */
 const PICKER_MARGIN = 8;
-const { floatingStyles, update, isPositioned } = useFloating(
+const { floatingStyles, update } = useFloating(
   triggerButtonRef,
   panelRef,
   {
@@ -166,27 +189,35 @@ const { floatingStyles, update, isPositioned } = useFloating(
   },
 );
 
-/** 宽度只受可用空间约束：至少与触发器同宽，理想 20rem，绝不超出可用宽度 */
-const panelStyle = computed<Record<string, string>>(() => ({
-  ...floatingStyles.value,
-  width: "max(var(--picker-anchor-width), min(20rem, var(--picker-available-width)))",
-  maxWidth: "var(--picker-available-width)",
-  maxHeight: "var(--picker-available-height)",
-  ...(isPositioned.value ? {} : { visibility: "hidden" }),
-}));
+/** 宽度只受可用空间约束：至少与触发器同宽，等级页紧凑 15rem，模型列表 20rem，绝不超出可用宽度 */
+const animatedHeight = ref<string | null>(null);
+let heightAnimTimer: ReturnType<typeof setTimeout> | null = null;
+
+const panelStyle = computed<Record<string, string>>(() => {
+  const idealWidth = panelView.value === "effort" ? "15rem" : "20rem";
+  return {
+    ...floatingStyles.value,
+    width: `max(var(--picker-anchor-width), min(${idealWidth}, var(--picker-available-width)))`,
+    maxWidth: "var(--picker-available-width)",
+    maxHeight: "var(--picker-available-height)",
+    // 给一个最小高度：没有它，面板被压到刚好放得下时 flip 会认为「不溢出」而不再翻边，
+    // 内容（强度页的滑杆）就被裁在底部。最小高度让 flip 按真实需求判断，宁可翻到上方。
+    minHeight: "min(6rem, calc(100vh - 1.5rem))",
+    ...(animatedHeight.value ? { height: animatedHeight.value } : {}),
+  };
+});
 
 /**
- * Teleport 目标：优先挂到最近的 <dialog>。
- * showModal() 打开的 dialog 位于浏览器 top layer，挂在 body 的面板无论
- * z-index 多高都会被它盖住（表现为“面板跑到弹窗背面”）；挂进 dialog 内部
- * 才能与其同处 top layer。不在 dialog 内时退回 body。
+ * Teleport 目标：
+ * 只有 showModal() 打开的顶层模态框才位于浏览器 top layer，必须挂进该 dialog 才能不被遮挡；
+ * 非 top-layer（如 :open）或普通页面统一挂 body，避免被 dialog 上的 transform/backdrop-filter 截断 fixed 定位。
  */
 const teleportTarget = ref<string | HTMLElement>("body");
 
 function resolveTeleportTarget() {
   const trigger = triggerButtonRef.value || triggerWrapRef.value;
-  const dialog = (trigger?.closest?.("dialog") as HTMLElement | null) ?? null;
-  teleportTarget.value = dialog ?? "body";
+  const dialog = (trigger?.closest?.("dialog") as HTMLDialogElement | null) ?? null;
+  teleportTarget.value = dialog?.matches?.(":modal") ? dialog : "body";
 }
 
 /** 可选模型项：由嵌套配置按能力口径摊平，等级记忆与调档条都吃这一份。 */
@@ -246,11 +277,14 @@ const triggerLabel = computed(() => {
   return selectedModelName.value || props.placeholder || props.modelValue;
 });
 
+/** 一级页「模型 ›」入口：取当前生效模型的显示口径 */
+const effortPageModelName = computed(() => selectedModelName.value || props.placeholder || props.modelValue);
+
 /**
- * 下拉只列模型，不展示思维等级子菜单：每个模型组折叠成单叶。
- * 叶子取当前选中项（保持高亮与真实档位）；未选中的组按与点击生效
- * 完全相同的规则预演（记忆档 → default → 最近档），保证徽章显示的
- * 等级就是点击后实际生效的等级，且不随当前选择漂移。
+ * 下拉只列模型：等级只在当前选中的那个模型下展开，其它模型保持单叶。
+ * 选中的模型保留全部档位并默认展开（details 的 :open 由 isCurrentModel 决定）；
+ * 未选中的组按与点击生效完全相同的规则预演（记忆档 → default → 最近档），
+ * 保证它代表的档位就是点击后实际生效的档位，且不随当前选择漂移。
  */
 const modelOnlyTree = computed(() => {
   const tree = buildApiConfigSelectionTree(props.apiProviders, props.capability, t);
@@ -263,7 +297,8 @@ const modelOnlyTree = computed(() => {
       });
       if (orderedLeaves.length === 0) return { ...group, leaves: [] };
       const activeLeaf = orderedLeaves.find((leaf) => leaf.id === props.modelValue);
-      if (activeLeaf) return { ...group, leaves: [activeLeaf] };
+      // 选中的模型：整档列出来，供在模型下面直接换档
+      if (activeLeaf) return { ...group, leaves: orderedLeaves };
       const indexEntry = groupIndex.value.get(orderedLeaves[0].id);
       const preview = indexEntry
         ? resolveModelEffortSelection(indexEntry.items, indexEntry.groupKey, orderedLeaves[0].id, getModelEffortMemory())
@@ -274,9 +309,53 @@ const modelOnlyTree = computed(() => {
   }));
 });
 
+/** 当前选中模型所属分组的档位数量（<=1 时不展示思考等级调节页） */
+const currentModelEffortCount = computed(() => {
+  const entry = groupIndex.value.get(String(props.modelValue || "").trim());
+  return entry?.items.length ?? 0;
+});
+
+async function switchPanelView(view: "model" | "effort") {
+  if (panelView.value === view) return;
+  const panel = panelRef.value;
+  const reducedMotion = typeof window !== "undefined"
+    && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (!panel || mobileTouchViewport.value || reducedMotion) {
+    panelView.value = view;
+    void refreshPosition();
+    return;
+  }
+  if (heightAnimTimer) {
+    clearTimeout(heightAnimTimer);
+    heightAnimTimer = null;
+  }
+  const startHeight = panel.getBoundingClientRect().height;
+  animatedHeight.value = null;
+  panelView.value = view;
+  await nextTick();
+  await update();
+  const targetHeight = panel.getBoundingClientRect().height;
+  if (Math.abs(targetHeight - startHeight) < 2) {
+    scrollAreaRef.value?.updateThumb();
+    return;
+  }
+  animatedHeight.value = `${Math.round(startHeight)}px`;
+  void panel.offsetHeight;
+  animatedHeight.value = `${Math.round(targetHeight)}px`;
+  heightAnimTimer = setTimeout(() => {
+    animatedHeight.value = null;
+    heightAnimTimer = null;
+    void refreshPosition();
+  }, 210);
+}
+
 function toggleDropdown() {
   if (props.disabled) return;
-  if (!dropdownOpen.value) resolveTeleportTarget();
+  if (!dropdownOpen.value) {
+    resolveTeleportTarget();
+    // 只有当前模型支持多档思考等级时才直接打开思考等级页；否则直接进模型列表
+    panelView.value = currentModelEffortCount.value > 1 ? "effort" : "model";
+  }
   dropdownOpen.value = !dropdownOpen.value;
 }
 
@@ -292,7 +371,7 @@ async function refreshPosition() {
   if (!dropdownOpen.value || mobileTouchViewport.value) return;
   await nextTick();
   await update();
-  scrollbarRef.value?.updateThumb();
+  scrollAreaRef.value?.updateThumb();
 }
 
 watch(dropdownOpen, (open) => {
@@ -312,11 +391,15 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (heightAnimTimer) {
+    clearTimeout(heightAnimTimer);
+    heightAnimTimer = null;
+  }
   window.removeEventListener("resize", syncMobileTouchViewport);
   document.removeEventListener("click", handleClickOutside);
 });
 
-/** 面板底部的等级调节：显式换档，不关闭下拉，便于连续浏览调整。 */
+/** 二级页的强度滑杆：显式换档，不离开强度页，便于连续试档 */
 function handleEffortSelect(id: string) {
   emit("update:modelValue", String(id || "").trim());
 }
@@ -324,7 +407,7 @@ function handleEffortSelect(id: string) {
 /**
  * 下拉选模型：点击的叶子按模型组解析实际生效等级
  * （记忆等级 → default → 最近档），并回写记忆。
- * 目标模型有多个等级时保持面板打开，方便继续在底部调档；单档位直接关闭。
+ * 目标模型有多个等级时保持面板打开，方便接着在模型下面换档；单档位直接关闭。
  * placeholder / extraOptions 的值（不在模型列表内）原样透传。
  */
 function handleSelect(id: string) {
@@ -362,24 +445,26 @@ function handleSelect(id: string) {
   // 的 nextTick 才能测到最终尺寸
   emit("update:modelValue", effectiveId);
   if (keepOpen) {
-    void refreshPosition();
+    void switchPanelView("effort");
   }
 }
 </script>
 
 <style scoped>
-/* 滚动条由 FloatingScrollbar 接管，原生滚动条隐藏 */
-.ecall-api-picker-scroll {
-  scrollbar-gutter: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+/* 面板高度/宽度变化时，新内容轻量淡入 */
+.ecall-picker-content {
+  animation: ecall-picker-content-fade 0.16s ease-out;
 }
-.ecall-api-picker-scroll::-webkit-scrollbar {
-  width: 0;
-  height: 0;
+@keyframes ecall-picker-content-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-/* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层 Transition name 为空，无过渡 */
+/* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层使用全局 ecall-dropdown 淡入淡出 */
 .ecall-drawer-enter-active {
   animation: ecall-model-drawer-up 0.22s ease-out;
 }
@@ -411,6 +496,9 @@ function handleSelect(id: string) {
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
+  .ecall-picker-content {
+    animation: none;
+  }
   .ecall-drawer-enter-active,
   .ecall-drawer-leave-active {
     animation: none;

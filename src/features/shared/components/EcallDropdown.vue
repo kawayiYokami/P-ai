@@ -197,7 +197,7 @@ const GAP = 8;
  *   可用空间不足时由面板内部滚动承接，绝不撑到视口外
  * 手算那一版把「上限」写成了下限（最小 96px、最小宽 320px），空间不足时必然溢出。
  */
-const { floatingStyles, placement: resolvedPlacement, update, isPositioned } = useFloating(
+const { floatingStyles, placement: resolvedPlacement, update } = useFloating(
   rootRef,
   computed(() => (props.teleport ? teleportedPanelRef.value : inlinePanelRef.value)),
   {
@@ -241,12 +241,12 @@ const panelSizeStyle = computed<Record<string, string>>(() => {
 
 /**
  * 面板最终样式：定位 + 尺寸。
- * 首帧坐标还没算出来时先隐藏，避免闪在左上角；这是可见性切换，不是过渡动画。
+ * 不用「等 isPositioned 再显示」那套：一旦定位没算成，面板会永远 hidden，
+ * 表现就是点了完全没反应，比首帧闪一下糟糕得多。
  */
 const panelStyle = computed<Record<string, string>>(() => ({
   ...floatingStyles.value,
   ...panelSizeStyle.value,
-  ...(isPositioned.value ? {} : { visibility: "hidden" }),
 }));
 
 async function refreshPosition() {
