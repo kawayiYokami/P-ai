@@ -147,7 +147,10 @@ import {
   SANDBOX_MIN_HEIGHT,
   buildSandboxSrcdoc,
   collectThemeVariables,
+  getCachedSandboxHeight,
+  hashSandboxCode,
   normalizeSandboxUrl,
+  setCachedSandboxHeight,
 } from "../utils/sandbox-html-builder";
 import { saveTransportTextFileAs, writeTransportClipboardText } from "../../../services/tauri-api";
 
@@ -197,10 +200,12 @@ const emit = defineEmits<{
 
 const frameRef = ref<HTMLIFrameElement | null>(null);
 const viewMode = ref<"preview" | "code">("preview");
-const frameHeight = ref(0);
+const codeCacheKey = computed(() => hashSandboxCode(props.code || ""));
+const initialCachedHeight = props.bare ? undefined : getCachedSandboxHeight(codeCacheKey.value);
+const frameHeight = ref(initialCachedHeight !== undefined ? Math.min(initialCachedHeight, SANDBOX_MAX_HEIGHT) : 0);
 const frameReady = ref(false);
 const frameError = ref("");
-const heightOverflow = ref(false);
+const heightOverflow = ref(initialCachedHeight !== undefined && initialCachedHeight > SANDBOX_MAX_HEIGHT);
 const copied = ref(false);
 const copyFailed = ref(false);
 const reloadSeq = ref(0);
@@ -250,13 +255,18 @@ function applyFrameHeight(height: number) {
   const next = height > SANDBOX_MAX_HEIGHT ? SANDBOX_MAX_HEIGHT : height;
   heightOverflow.value = height > SANDBOX_MAX_HEIGHT;
   // 变小防抖、变大立即应用、±2px 抖动忽略，避免 ResizeObserver 回环振荡
-  if (next === frameHeight.value) return;
+  if (next === frameHeight.value) {
+    setCachedSandboxHeight(codeCacheKey.value, height);
+    return;
+  }
+  if (frameReady.value && Math.abs(next - frameHeight.value) <= 2) return;
   if (next > frameHeight.value) {
     if (shrinkTimer) {
       window.clearTimeout(shrinkTimer);
       shrinkTimer = 0;
     }
     frameHeight.value = next;
+    setCachedSandboxHeight(codeCacheKey.value, height);
     return;
   }
   if (Math.abs(next - frameHeight.value) <= 2) return;
@@ -264,6 +274,7 @@ function applyFrameHeight(height: number) {
   shrinkTimer = window.setTimeout(() => {
     shrinkTimer = 0;
     frameHeight.value = next;
+    setCachedSandboxHeight(codeCacheKey.value, height);
   }, 160);
 }
 
@@ -415,6 +426,18 @@ function armLoadingFallback() {
     }
   }, 4000);
 }
+
+watch(
+  codeCacheKey,
+  (key) => {
+    if (props.bare) return;
+    const cached = getCachedSandboxHeight(key);
+    if (cached !== undefined) {
+      frameHeight.value = Math.min(cached, SANDBOX_MAX_HEIGHT);
+      heightOverflow.value = cached > SANDBOX_MAX_HEIGHT;
+    }
+  },
+);
 
 watch(
   () => [props.isDark, themeTokens.value],

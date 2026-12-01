@@ -19,6 +19,29 @@
   </div>
 </template>
 
+<script lang="ts">
+const AGENT_EMBED_CACHE_MAX = 60;
+const agentEmbedCodeCache = new Map<string, { code: string; path: string }>();
+
+function getCachedAgentEmbed(src: string) {
+  const cached = agentEmbedCodeCache.get(src);
+  if (cached) {
+    agentEmbedCodeCache.delete(src);
+    agentEmbedCodeCache.set(src, cached);
+  }
+  return cached;
+}
+
+function setCachedAgentEmbed(src: string, code: string, path: string) {
+  if (agentEmbedCodeCache.has(src)) agentEmbedCodeCache.delete(src);
+  agentEmbedCodeCache.set(src, { code, path });
+  if (agentEmbedCodeCache.size > AGENT_EMBED_CACHE_MAX) {
+    const oldest = agentEmbedCodeCache.keys().next().value;
+    if (oldest !== undefined) agentEmbedCodeCache.delete(oldest);
+  }
+}
+</script>
+
 <script setup lang="ts">
 import { computed, inject, ref, watch } from "vue";
 import InteractiveHtmlSandbox from "./InteractiveHtmlSandbox.vue";
@@ -67,11 +90,17 @@ const displayName = computed(() => {
 
 async function load() {
   const seq = ++loadSeq;
-  loadedCode.value = "";
-  loadError.value = "";
-  loadedPath.value = "";
-
   const src = rawSrc.value;
+  const cached = src ? getCachedAgentEmbed(src) : undefined;
+  if (cached) {
+    loadedCode.value = cached.code;
+    loadedPath.value = cached.path;
+    loadError.value = "";
+  } else {
+    loadedCode.value = "";
+    loadError.value = "";
+    loadedPath.value = "";
+  }
   if (!src) {
     loadError.value = "缺少 src";
     return;
@@ -113,12 +142,18 @@ async function load() {
       loadError.value = "文件为空或不存在";
       return;
     }
-    loadedCode.value = content.length > EMBED_MAX_CHARS ? content.slice(0, EMBED_MAX_CHARS) : content;
+    const nextCode = content.length > EMBED_MAX_CHARS ? content.slice(0, EMBED_MAX_CHARS) : content;
+    if (nextCode !== loadedCode.value) {
+      loadedCode.value = nextCode;
+    }
     // 与实际渲染的内容同批落定：卡片能显示时，这个路径就是它正在显示的那个文件
     loadedPath.value = path;
+    setCachedAgentEmbed(src, nextCode, path);
   } catch (error) {
     if (seq !== loadSeq) return;
-    loadError.value = error instanceof Error ? error.message : String(error);
+    if (!loadedCode.value) {
+      loadError.value = error instanceof Error ? error.message : String(error);
+    }
   }
 }
 

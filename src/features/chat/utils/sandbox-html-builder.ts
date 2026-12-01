@@ -21,6 +21,40 @@ export const SANDBOX_MESSAGE_TYPE_READY = "pai-sandbox:ready";
 export const SANDBOX_MIN_HEIGHT = 120;
 export const SANDBOX_MAX_HEIGHT = 640;
 
+const SANDBOX_HEIGHT_CACHE_MAX = 200;
+const sandboxHeightCache = new Map<string, number>();
+
+/** 为内联 HTML 内容生成轻量缓存键，用于虚拟列表卸载重挂载时首帧按原高度占位，避免滚动跳动 */
+export function hashSandboxCode(code: string): string {
+  const input = String(code || "");
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return `${input.length}:${(hash >>> 0).toString(36)}`;
+}
+
+export function getCachedSandboxHeight(key: string): number | undefined {
+  if (!key) return undefined;
+  const cached = sandboxHeightCache.get(key);
+  if (cached !== undefined) {
+    sandboxHeightCache.delete(key);
+    sandboxHeightCache.set(key, cached);
+  }
+  return cached;
+}
+
+export function setCachedSandboxHeight(key: string, height: number): void {
+  if (!key || !Number.isFinite(height) || height <= 0) return;
+  if (sandboxHeightCache.has(key)) sandboxHeightCache.delete(key);
+  sandboxHeightCache.set(key, height);
+  if (sandboxHeightCache.size > SANDBOX_HEIGHT_CACHE_MAX) {
+    const oldest = sandboxHeightCache.keys().next().value;
+    if (oldest !== undefined) sandboxHeightCache.delete(oldest);
+  }
+}
+
 // ==================== 网址模式：只允许本机回环 ====================
 // 沙箱卡片除了渲染内联 html，还能直接加载本机起的前端（开发服务器预览）。
 // 这条路径放宽了 sandbox（见 InteractiveHtmlSandbox 的注释），所以入口必须收死：
