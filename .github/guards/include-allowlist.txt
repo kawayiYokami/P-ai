@@ -24,6 +24,7 @@ features/chat/model_runtime.rs
 features/chat/scheduler.rs
 features/chat/conversation_wheelchair_service.rs
 features/chat/conversation_automation.rs
+features/chat/external_turn.rs
 features/chat/conversation_activation.rs
 features/remote_im/channel_store.rs
 features/remote_im/markdown_filter.rs

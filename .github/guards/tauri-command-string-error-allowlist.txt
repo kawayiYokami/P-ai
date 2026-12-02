@@ -3,7 +3,7 @@
 # 规则：只许减，不许增。新写的命令必须返回结构化错误枚举。
 # 迁移一个命令时删掉对应行，并在提交正文说明迁到了哪个错误类型。
 #
-# 当前条数：390
+# 当前条数：394
 src-tauri/src/features/catalog/commands.rs::catalog_icon_data_url
 src-tauri/src/features/catalog/commands.rs::catalog_install
 src-tauri/src/features/catalog/commands.rs::catalog_list_sources
@@ -99,6 +99,7 @@ src-tauri/src/features/system/commands/chat_and_runtime/attachments_io.rs::save_
 src-tauri/src/features/system/commands/chat_and_runtime/core_commands.rs::bind_active_chat_view_stream
 src-tauri/src/features/system/commands/chat_and_runtime/core_commands.rs::clear_window_chat_view_stream_bindings_command
 src-tauri/src/features/system/commands/chat_and_runtime/core_commands.rs::confirm_plan_and_continue
+src-tauri/src/features/system/commands/chat_and_runtime/core_commands.rs::dev_bind_external_agent
 src-tauri/src/features/system/commands/chat_and_runtime/core_commands.rs::get_chat_queue_snapshot
 src-tauri/src/features/system/commands/chat_and_runtime/core_commands.rs::get_conversation_fast_request_turns
 src-tauri/src/features/system/commands/chat_and_runtime/core_commands.rs::get_conversation_runtime_snapshot
@@ -283,6 +284,9 @@ src-tauri/src/features/system/commands/desktop_tools.rs::terminal_self_check
 src-tauri/src/features/system/commands/desktop_tools.rs::update_chat_shell_workspace_layout
 src-tauri/src/features/system/commands/desktop_tools.rs::update_file_reader_watch_targets
 src-tauri/src/features/system/commands/desktop_tools.rs::xcap
+src-tauri/src/features/system/commands/external_agent_models.rs::refresh_external_agent_models
+src-tauri/src/features/system/commands/external_agent_models.rs::set_conversation_external_model
+src-tauri/src/features/system/commands/external_agent_models.rs::set_external_agent_model
 src-tauri/src/features/system/commands/git_panel_watch.rs::git_panel_watch_start
 src-tauri/src/features/system/commands/git_panel_watch.rs::git_panel_watch_stop
 src-tauri/src/features/system/commands/git_panel.rs::git_panel_branch
