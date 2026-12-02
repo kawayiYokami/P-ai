@@ -55,6 +55,7 @@
     <p class="border-t border-base-300 px-3 py-2 text-xs text-base-content/50">
       数据说明：模型清单是 CLI 自报的原文，斜杠前面那段当分组名、后面才是模型名；没有斜杠的模型归到 CLI 自己那一组。
       选择器与供应商配置页是同一个组件，搜索、键盘操作、主题跟随都一致。
+      档位不是独立下拉：它跟着模型进同一个选择器，切到多档模型时面板保持打开，底部那一条就是档位。
       交互被 mock：选择只停在界面上，不写库、不发请求。
     </p>
   </div>
@@ -73,13 +74,18 @@ const demoCase = ref<"slash" | "plain" | "custom">(
 const demoState = ref<"ready" | "empty" | "unsupported" | "loading" | "error">("ready");
 
 /** 真实 CLI 自报的模型 id 原文：斜杠前缀就是分组，不做任何加工。 */
+const THINKING: ExternalAgentThinkingLevel[] = [
+  { value: "low", label: "低" },
+  { value: "high", label: "高" },
+];
+
 const SLASH_MODELS: ExternalAgentModelDiscovery = {
   supported: true,
   models: [
     { id: "google-vertex/claude-fable-5-1@default", label: "Claude Fable 5.1", isDefault: true, thinkingLevels: [] },
     { id: "google-vertex/claude-opus-5", label: "Claude Opus 5", thinkingLevels: [] },
-    { id: "sonnet", label: "Sonnet", thinkingLevels: [] },
-    { id: "opus", label: "Opus", thinkingLevels: [] },
+    { id: "sonnet", label: "Sonnet", thinkingLevels: THINKING },
+    { id: "opus", label: "Opus", thinkingLevels: THINKING },
     { id: "haiku", label: "Haiku", thinkingLevels: [] },
   ],
 };
@@ -92,11 +98,6 @@ const PLAIN_MODELS: ExternalAgentModelDiscovery = {
     { id: "haiku", label: "Haiku", thinkingLevels: [] },
   ],
 };
-
-const THINKING: ExternalAgentThinkingLevel[] = [
-  { value: "low", label: "低" },
-  { value: "high", label: "高" },
-];
 
 const demoProviderLabel = computed(() => (demoCase.value === "plain" ? "claude" : "opencode"));
 

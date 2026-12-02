@@ -860,3 +860,17 @@ body {
     animation: none;
   }
 }
+
+/* 单色品牌标记（claude / codex / opencode / kimi / trae / devin）的 svg 里没有 fill，
+   默认渲染成黑色；深色主题下会沉进底色，等于这张图不存在。只在这几套深色主题下反相。
+   两处用到：配置页的外部智能体卡片（`.external-agent-logo--mono`），
+   聊天头像位的外部智能体图标（url 上带 `#cli-mono` 标记）。
+   新增深色主题时把它的 [data-theme] 名字加进来（主题清单见上面 @plugin "daisyui"）。 */
+html[data-theme="dark"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="crimson"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="forest"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="dracula"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="business"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="dim"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]) {
+  filter: invert(1);
+}

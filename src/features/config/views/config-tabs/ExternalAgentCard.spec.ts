@@ -142,14 +142,16 @@ async function mountCard(
     modelSelect: () => container.querySelector<HTMLElement>("[data-model-select]"),    /** 选择器触发器上的文案：用来断言「当前显示的是哪个模型」。 */
     modelPickerText: () =>
       String(container.querySelector("[data-model-select] button")?.textContent || "").trim(),
-    thinkingSelect: () => container.querySelector<HTMLSelectElement>("[data-thinking-select]"),
     /** 点开模型选择器，返回面板里可点的选项按钮（面板 teleport 到 body，只能从 document 找）。 */
     async openModelPicker() {
       const trigger = container.querySelector<HTMLElement>("[data-model-select] button");
       if (!trigger) throw new Error("model picker trigger not found");
-      trigger.click();
-      await nextTick();
-      await nextTick();
+      // 面板已经开着时不要再点触发器：那一下是切换，会把它关掉
+      if (!document.querySelector("[class*='z-1200']")) {
+        trigger.click();
+        await nextTick();
+        await nextTick();
+      }
       return Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
     },
     async chooseModel(value: string) {
@@ -159,11 +161,16 @@ async function mountCard(
       target.click();
       await nextTick();
     },
-    async chooseThinking(value: string) {
-      const select = container.querySelector<HTMLSelectElement>("[data-thinking-select]");
-      if (!select) throw new Error("thinking select not found");
-      select.value = value;
-      select.dispatchEvent(new Event("change"));
+    /**
+     * 在已经打开的下拉里点底部档位条上的某一档。
+     * 档位不再是独立下拉：切到多档模型时面板保持打开，紧接着在这里选。
+     */
+    async chooseEffort(label: string) {
+      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
+      const target = buttons.find((node) => String(node.textContent || "").trim() === label);
+      if (!target) throw new Error(`effort option ${label} not found`);
+      target.click();
+      await nextTick();
       await nextTick();
     },
     buttonByText: (label: string) =>
@@ -386,20 +393,19 @@ describe("外部智能体卡片的开关与模型行", () => {
   });
 
   it("选完档位后提交的入参里 thinkingLevel 是选中值", async () => {
-    const item = claudeItem({ enabledAgentId: "agent-1", model: "opus" });
+    const item = claudeItem({ enabledAgentId: "agent-1", model: "sonnet" });
     await seedDiscovery(item, THINKING_DISCOVERY);
     const view = await mountCard(item);
 
-    const select = view.thinkingSelect();
-    if (!select) throw new Error("thinking select not found");
-    // 未选时是空值，等于不覆盖 CLI 自己的配置
-    expect(select.value).toBe("");
-
-    await view.chooseThinking("high");
+    // 切到多档模型时面板保持打开，档位就在同一个下拉的底部选
+    await view.chooseModel("opus");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
-    expect(setModelMock).toHaveBeenCalledTimes(1);
+
+    await view.chooseEffort("高");
+    await waitFor(() => setModelMock.mock.calls.length >= 2);
+
     // 只写这条智能体的默认值：带 agentId、不带启用参数，也就不会碰程序路径
-    expect(setModelMock).toHaveBeenNthCalledWith(1, {
+    expect(setModelMock).toHaveBeenLastCalledWith({
       agentId: "agent-1",
       model: "opus",
       thinkingLevel: "high",
@@ -413,17 +419,18 @@ describe("外部智能体卡片的开关与模型行", () => {
     await seedDiscovery(item, THINKING_DISCOVERY);
     const view = await mountCard(item);
 
-    await view.chooseThinking("high");
+    await view.openModelPicker();
+    await view.chooseEffort("高");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
+    // sonnet 只有 low 一档：opus 记下的 high 在它身上不成立，落回「不覆盖」
     await view.chooseModel("sonnet");
     await waitFor(() => setModelMock.mock.calls.length >= 2);
-    expect(setModelMock).toHaveBeenNthCalledWith(2, {
+    expect(setModelMock).toHaveBeenLastCalledWith({
       agentId: "agent-1",
       model: "sonnet",
       thinkingLevel: null,
     });
-    expect(view.thinkingSelect()?.value).toBe("");
 
     view.unmount();
   });
@@ -434,7 +441,8 @@ describe("外部智能体卡片的开关与模型行", () => {
     const key = externalAgentCacheKey(item);
     const view = await mountCard(item);
 
-    await view.chooseThinking("high");
+    await view.openModelPicker();
+    await view.chooseEffort("高");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
     setModelMock.mockRejectedValueOnce(new Error("save boom"));
@@ -443,7 +451,8 @@ describe("外部智能体卡片的开关与模型行", () => {
 
     expect(setModelMock).toHaveBeenCalledTimes(2);
     expect(view.modelPickerText()).toContain("opus");
-    expect(view.thinkingSelect()?.value).toBe("high");
+    // 触发器上的档位段回到 high：档位和模型是同一个端点 id 的两段，一起回滚
+    expect(view.modelPickerText()).toContain("高");
     // 缓存也跟着回滚：否则面板重挂会显示一个没存进去的选择
     expect(peekModelSelection(key)).toBe("opus");
     expect(peekThinkingSelection(key)).toBe("high");

@@ -87,22 +87,6 @@
           {{ t("config.persona.external.pickFromList") }}
         </button>
       </div>
-
-      <!-- 档位是独立维度：选中模型的 thinkingLevels 非空才出现，空值表示不覆盖 CLI 配置 -->
-      <div v-if="thinkingLevels.length > 0" class="flex items-center gap-2">
-        <span class="shrink-0 text-xs text-base-content/60">{{ t("config.persona.external.thinking") }}</span>
-        <select
-          data-thinking-select
-          class="select select-sm h-8 min-w-0 flex-1 text-xs"
-          :value="thinking ?? ''"
-          :disabled="saving"
-          :aria-label="t('config.persona.external.thinking')"
-          @change="onThinkingChange"
-        >
-          <option value="">{{ t("config.persona.external.thinkingDefault") }}</option>
-          <option v-for="level in thinkingLevels" :key="level.value" :value="level.value">{{ level.label }}</option>
-        </select>
-      </div>
     </template>
   </div>
 </template>
@@ -132,8 +116,8 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{
-  (e: "commit", value: string | null): void;
-  (e: "commit-thinking", value: string | null): void;
+  /** 模型与档位一起交出去：选择器里它们本来就是同一个端点 id 的两段 */
+  (e: "commit-selection", model: string | null, thinking: string | null): void;
   (e: "retry"): void;
 }>();
 
@@ -149,32 +133,65 @@ const hasNoModels = computed(() => !!props.discovery && props.discovery.models.l
  * 两边在这一层对齐：这一家 CLI 就是选择器里的唯一一个「供应商」。
  */
 const PICKER_PROVIDER_ID = "external-agent";
-const PICKER_EFFORT = "default";
+/** 端点 id 的档位段取这个值 = 不覆盖 CLI 自己的配置 */
+const NO_EFFORT = "default";
 
-const pickerValue = computed(() => (props.model ? toEndpointId(props.model) : ""));
+const pickerValue = computed(() =>
+  props.model ? toEndpointId(props.model, props.thinking || NO_EFFORT) : "",
+);
 
-/** 原始模型 id → 选择器的端点 id。分组来自 id 自带的斜杠前缀。 */
-function toEndpointId(model: string): string {
+/** 原始模型 id + 档位 → 选择器的端点 id。分组来自 id 自带的斜杠前缀。 */
+function toEndpointId(model: string, effort: string): string {
   const slash = model.indexOf("/");
   const group = slash > 0 ? model.slice(0, slash) : "";
   const name = slash > 0 ? model.slice(slash + 1) : model;
-  return apiEndpointId(`${PICKER_PROVIDER_ID}:${group || "_"}`, name, PICKER_EFFORT);
+  return apiEndpointId(`${PICKER_PROVIDER_ID}:${group || "_"}`, name, effort || NO_EFFORT);
 }
 
-/** 端点 id → 原始模型 id（把斜杠前缀拼回去）。 */
-function fromEndpointId(value: string): string | null {
+/** 端点 id → 原始模型 id 与档位（把斜杠前缀拼回去）。 */
+function parseEndpointId(value: string): { model: string | null; thinking: string | null } {
   const raw = String(value || "");
-  if (!raw) return null;
+  if (!raw) return { model: null, thinking: null };
   const prefix = `${PICKER_PROVIDER_ID}:`;
-  if (!raw.startsWith(prefix)) return raw;
+  if (!raw.startsWith(prefix)) return { model: raw, thinking: null };
   const rest = raw.slice(prefix.length);
   const sep = rest.indexOf("::");
-  if (sep < 0) return raw;
+  if (sep < 0) return { model: raw, thinking: null };
   const group = rest.slice(0, sep);
-  let name = rest.slice(sep + 2);
-  const suffix = `::${PICKER_EFFORT}`;
-  if (name.endsWith(suffix)) name = name.slice(0, -suffix.length);
-  return group === "_" ? name : `${group}/${name}`;
+  const tail = rest.slice(sep + 2);
+  // 尾部是 `模型::档位`：档位段取最后一个 `::` 之后的内容
+  const lastSep = tail.lastIndexOf("::");
+  const name = lastSep < 0 ? tail : tail.slice(0, lastSep);
+  const effort = lastSep < 0 ? NO_EFFORT : tail.slice(lastSep + 2);
+  return {
+    model: group === "_" ? name : `${group}/${name}`,
+    thinking: effort && effort !== NO_EFFORT ? effort : null,
+  };
+}
+
+/** 模型 id 拆成「斜杠前缀 → 分组名」与「斜杠后面 → 模型名」。 */
+function splitModelId(id: string): { group: string; name: string } {
+  const slash = id.indexOf("/");
+  return slash > 0
+    ? { group: id.slice(0, slash), name: id.slice(slash + 1) }
+    : { group: "", name: id };
+}
+
+/**
+ * 一个模型项。档位是模型自己的属性：选择器把它们摊成同一模型下的多个端点，
+ * 选中后档位跟着端点 id 一起回来，不再单独给一个下拉。
+ * `default` = 不覆盖 CLI 自己的配置。
+ */
+function pickerModelItem(name: string, levels: ExternalAgentThinkingLevel[]): ApiModelConfigItem {
+  const efforts = (levels || []).map((level) => String(level?.value || "").trim()).filter(Boolean);
+  return {
+    model: name,
+    enableImage: false,
+    enableTools: false,
+    temperature: 0,
+    contextWindowTokens: 0,
+    reasoningEfforts: [NO_EFFORT, ...efforts],
+  };
 }
 
 /**
@@ -198,34 +215,17 @@ const pickerProviders = computed<ApiProviderConfigItem[]>(() => {
   for (const option of reported) {
     const id = String(option.id || "").trim();
     if (!id) continue;
-    const slash = id.indexOf("/");
-    const group = slash > 0 ? id.slice(0, slash) : "";
-    const name = slash > 0 ? id.slice(slash + 1) : id;
+    const { group, name } = splitModelId(id);
     const list = buckets.get(group) ?? [];
-    list.push({
-      model: name,
-      enableImage: false,
-      enableTools: false,
-      temperature: 0,
-      contextWindowTokens: 0,
-    });
+    list.push(pickerModelItem(name, option.thinkingLevels));
     buckets.set(group, list);
   }
 
   // 当前值不在候选里：按它自己的斜杠前缀补进去，保证触发器显示的是它本身
   if (props.model && !reported.some((option) => option.id === props.model)) {
-    const id = String(props.model);
-    const slash = id.indexOf("/");
-    const group = slash > 0 ? id.slice(0, slash) : "";
-    const name = slash > 0 ? id.slice(slash + 1) : id;
+    const { group, name } = splitModelId(String(props.model));
     const list = buckets.get(group) ?? [];
-    list.push({
-      model: name,
-      enableImage: false,
-      enableTools: false,
-      temperature: 0,
-      contextWindowTokens: 0,
-    });
+    list.push(pickerModelItem(name, props.thinkingLevels));
     buckets.set(group, list);
   }
 
@@ -254,19 +254,32 @@ watch(
   { immediate: true },
 );
 
-/** 端点 id → 裸模型 id。解析只有一处（`fromEndpointId`），这里不再手拼前缀。 */
+/**
+ * 端点 id → 模型与档位。解析只有一处（`parseEndpointId`），这里不再手拼前缀。
+ * 档位段为 `default` 时交 null，表示不覆盖 CLI 自己的配置。
+ */
 function onPickerChange(value: string) {
-  emit("commit", fromEndpointId(value));
+  const parsed = parseEndpointId(value);
+  if (parsed.model === (props.model ?? null) && parsed.thinking === (props.thinking ?? null)) return;
+  emit("commit-selection", parsed.model, parsed.thinking);
 }
 
 function onDraftInput(event: Event) {
   draft.value = (event.target as HTMLInputElement).value;
 }
 
+/** 手填的模型没有候选档位：档位按新模型的清单复核，不适用就落回「不覆盖」。 */
 function commitDraft() {
-  const next = draft.value.trim();
-  if ((next || null) === (props.model ?? null)) return;
-  emit("commit", next || null);
+  const next = draft.value.trim() || null;
+  if (next === (props.model ?? null)) return;
+  emit("commit-selection", next, thinkingFor(next));
+}
+
+/** 换模型后档位可能不再适用：落回空值（不覆盖 CLI 配置）。 */
+function thinkingFor(nextModel: string | null): string | null {
+  if (!props.thinking) return null;
+  const levels = props.discovery?.models.find((option) => option.id === nextModel)?.thinkingLevels ?? [];
+  return levels.some((level) => level.value === props.thinking) ? props.thinking : null;
 }
 
 function switchToManual() {
@@ -276,9 +289,5 @@ function switchToManual() {
 
 function switchToList() {
   manualMode.value = false;
-}
-
-function onThinkingChange(event: Event) {
-  emit("commit-thinking", (event.target as HTMLSelectElement).value || null);
 }
 </script>

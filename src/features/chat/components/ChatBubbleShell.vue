@@ -237,7 +237,9 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   justify-content: center;
   overflow: hidden;
   border-radius: 999px;
-  background: var(--color-neutral);
+  /* 不垫底色：内置头像是位图，铺满整个圆，底色从来露不出来；外部智能体是品牌
+     图标，本身带透明区，一垫底就成了一黑圈边。骨架另有自己的背景，不靠这一层。 */
+  background: transparent;
   color: var(--color-neutral-content);
   font-size: var(--app-text-sm-size);
   font-weight: 650;

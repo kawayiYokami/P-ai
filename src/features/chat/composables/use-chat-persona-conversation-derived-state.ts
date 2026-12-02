@@ -1,6 +1,6 @@
 import { computed } from "vue";
 import type { ChatMentionEntry } from "../../../types/app";
-import { externalAgentLogoUrl } from "../../config/utils/external-agent-logo";
+import { resolveExternalAgentLogo } from "../../config/utils/external-agent-logo";
 import { resolveModelRoleApiConfigId } from "../../config/utils/model-role-options";
 import { buildAgentPersonaOptions } from "../../shared/agent-persona-options";
 
@@ -115,20 +115,22 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
    * 图标是前端静态资源，三端同一份，同步就能算出来：不调后端命令、不发请求，
    * 也就不会出现「头像先空一格再跳出来」。
    *
-   * 取 `on-dark` 版：会话头像的槽位底色是 `--color-neutral`，三套主题下都是深色，
-   * 单色标记（claude / codex / opencode / kimi / trae / devin）的黑版在这里等于没有。
+   * 用原色版，不用 `on-dark` 白版：头像槽不再给外部图标垫深色底，白版会看不见。
+   * 单色标记（claude / codex / opencode / kimi / trae / devin）在深色主题下由
+   * 全局样式反相，标记就编在 url 的 fragment 上——`#cli` 表示这是品牌图标，
+   * `#cli-mono` 表示它还要按主题反相。fragment 不参与资源请求，图片照常加载。
    */
   const externalAgentIconMap = computed<Record<string, string>>(() => {
     const next: Record<string, string> = {};
     for (const persona of bindings.personas.value) {
       const program = String(persona?.external?.program || "").trim();
       if (!program || next[program]) continue;
-      const url = externalAgentLogoUrl({
+      const logo = resolveExternalAgentLogo({
         backend: persona?.external?.backend,
         program,
-        variant: "on-dark",
       });
-      if (url) next[program] = url;
+      if (!logo?.url) continue;
+      next[program] = `${logo.url}${logo.monochrome ? "#cli-mono" : "#cli"}`;
     }
     return next;
   });

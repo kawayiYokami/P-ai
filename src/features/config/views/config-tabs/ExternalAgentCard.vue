@@ -61,8 +61,7 @@
       :loading="discoveryLoading"
       :error="discoveryError"
       :saving="pending"
-      @commit="onModelCommit"
-      @commit-thinking="onThinkingCommit"
+      @commit-selection="onSelectionCommit"
       @retry="onRetryModels"
     />
 
@@ -179,12 +178,7 @@ function onToggleChange(event: Event) {
   void applyEnabled((event.target as HTMLInputElement).checked);
 }
 
-// 换模型后档位可能不再适用：落回空值（不覆盖 CLI 配置）
-function thinkingFor(nextModel: string | null): string | null {
-  if (!thinking.value) return null;
-  const levels = discovery.value?.models.find((option) => option.id === nextModel)?.thinkingLevels ?? [];
-  return levels.some((level) => level.value === thinking.value) ? thinking.value : null;
-}
+// 换模型后档位可能不再适用：这条判断跟着模型行走（它在选择器那一层就知道新模型的档位清单）
 
 // 模型与档位一起提交，仍然只在选完下拉 / 输入框失焦时发一次请求
 async function saveSelection(nextModel: string | null, nextThinking: string | null) {
@@ -216,14 +210,10 @@ async function saveSelection(nextModel: string | null, nextThinking: string | nu
   }
 }
 
-function onModelCommit(value: string | null) {
-  if (value === model.value) return;
-  void saveSelection(value, thinkingFor(value));
-}
-
-function onThinkingCommit(value: string | null) {
-  if (value === thinking.value) return;
-  void saveSelection(model.value, value);
+// 模型与档位是同一个端点 id 的两段，一起提交，只在选完下拉 / 输入框失焦时发一次请求
+function onSelectionCommit(nextModel: string | null, nextThinking: string | null) {
+  if (nextModel === model.value && nextThinking === thinking.value) return;
+  void saveSelection(nextModel, nextThinking);
 }
 
 function onRetryModels() {
@@ -257,17 +247,3 @@ watch(
   },
 );
 </script>
-
-<style scoped>
-/* 单色品牌标记（claude / codex / opencode / kimi / trae / devin）的 SVG 里没有 fill，
-   默认渲染成黑色；深色主题下会沉进底色，等于这张卡没有图标。只在这几套深色主题下反相。
-   新增深色主题时把它的 [data-theme] 名字加进来（主题清单在 src/style.css 的 @plugin 里）。 */
-:global(html[data-theme="dark"]) .external-agent-logo--mono,
-:global(html[data-theme="crimson"]) .external-agent-logo--mono,
-:global(html[data-theme="forest"]) .external-agent-logo--mono,
-:global(html[data-theme="dracula"]) .external-agent-logo--mono,
-:global(html[data-theme="business"]) .external-agent-logo--mono,
-:global(html[data-theme="dim"]) .external-agent-logo--mono {
-  filter: invert(1);
-}
-</style>

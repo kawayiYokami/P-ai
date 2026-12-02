@@ -65,6 +65,8 @@ import { computed, ref } from "vue";
 import type { ChatMessageBlock } from "../../../types/app";
 import ChatMessageItem from "./ChatMessageItem.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import OPENCODE_LOGO from "../../../assets/external-agent-logos/opencode.svg?url";
+import AGY_LOGO from "../../../assets/external-agent-logos/agy.svg?url";
 
 const demoWidth = ref(560);
 
@@ -74,6 +76,8 @@ const AVATAR_MEMBER = "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/200
 const personaNameMap: Record<string, string> = {
   "agent-sandrone": "桑多涅",
   "agent-xiaoheita": "小黑塔",
+  "agent-opencode": "opencode",
+  "agent-agy": "Antigravity",
   // 后端内置系统人格的默认名（default_system_persona().name）；
   // 真实环境里取的是那份 agents.json 里存的名字，这里只是把默认值喂全
   "system-persona": "pai system",
@@ -82,6 +86,9 @@ const personaNameMap: Record<string, string> = {
 const personaAvatarUrlMap: Record<string, string> = {
   "agent-sandrone": AVATAR_LEADER,
   "agent-xiaoheita": AVATAR_MEMBER,
+  // 外部智能体：真实品牌图标，标记与真实链路一致
+  "agent-opencode": `${OPENCODE_LOGO}#cli-mono`,
+  "agent-agy": `${AGY_LOGO}#cli`,
 };
 
 function baseBlock(overrides: Partial<ChatMessageBlock>): ChatMessageBlock {
@@ -110,6 +117,18 @@ const MAIL_TITLE = "把登录鉴权重做成 session 表";
 const MAIL_STATE_LINE = "（队长把这条线的状态设为：进行中）";
 
 const blocks = computed<ChatMessageBlock[]>(() => [
+  // 外部智能体的头像位：品牌图标套的是同一个圆形槽，槽位不垫底色，所以看不到黑边。
+  // 这两个 url 的 fragment 是真实链路里会带上的标记（`#cli-mono` 单色、`#cli` 彩色）。
+  baseBlock({
+    id: "external-mono",
+    speakerAgentId: "agent-opencode",
+    text: "shell 工具正常 ✅",
+  }),
+  baseBlock({
+    id: "external-color",
+    speakerAgentId: "agent-agy",
+    text: "我是 Google 开发的 Gemini。",
+  }),
   // 对照组：同一个人格的普通消息，用来确认队伍消息没有多出任何独有的头部件
   baseBlock({
     id: "plain",
