@@ -42,30 +42,94 @@
         class="fixed z-1200 flex flex-col overflow-hidden border border-base-300/80 bg-base-100/95 text-base-content shadow-xl backdrop-blur-md"
         :class="mobileTouchViewport
           ? 'inset-x-0 bottom-0 max-h-[65vh] rounded-t-[20px] pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-2xl'
-          : 'rounded-2xl'"
+          : 'rounded-2xl transition-[height] duration-200 ease-out motion-reduce:transition-none'"
         :data-theme="teleportTheme"
         :style="mobileTouchViewport ? undefined : panelStyle"
         @click.stop
       >
-        <!-- 单层模型列表（供应商 → 模型两层） + 底部思考等级条 -->
+        <!-- 单层模型列表（默认只展示当前供应商并带上下展开箭头；滚动、点击箭头或搜索后展开全部供应商到最大高） + 底部思考等级条 -->
         <div
           class="flex min-h-0 flex-1 flex-col overflow-hidden"
           :class="mobileTouchViewport ? 'max-h-[65vh]' : ''"
         >
-          <OverlayScrollArea
-            ref="scrollAreaRef"
-            class="flex min-h-0 flex-1 flex-col overflow-hidden"
-            scroller-class="min-h-0 flex-1"
+          <div v-if="showSearchBar" class="shrink-0 border-b border-base-300/40 px-2.5 py-2">
+            <label class="input input-bordered input-xs flex h-7 w-full items-center gap-1.5">
+              <AppIcon name="search" class="size-3.5 shrink-0 opacity-50" />
+              <input
+                v-model="searchQuery"
+                type="text"
+                class="min-w-0 flex-1 bg-transparent text-xs outline-none"
+                :placeholder="t('config.api.searchModel')"
+                @keydown.esc.stop.prevent="searchQuery ? (searchQuery = '') : (dropdownOpen = false)"
+              />
+              <button
+                v-if="searchQuery"
+                type="button"
+                class="btn btn-ghost btn-xs btn-circle h-4 min-h-4 w-4 p-0 opacity-60 hover:opacity-100"
+                :aria-label="t('common.close')"
+                @click="searchQuery = ''"
+              >
+                <AppIcon name="close" class="size-3" />
+              </button>
+            </label>
+          </div>
+          <button
+            v-if="hasPrevProviderInCompact"
+            type="button"
+            class="flex h-5 w-full shrink-0 items-center justify-center text-base-content/45 transition-colors hover:bg-base-200/70 hover:text-base-content/80"
+            data-picker-expand-prev
+            @click="expandToAllTier"
           >
-            <ApiConfigSelectionMenu
-              :tree="modelTree"
-              :selected-id="modelValue"
-              :extra-options="extraOptions"
-              :placeholder="placeholder"
-              @select="handleSelect"
-            />
-          </OverlayScrollArea>
-          <div v-if="currentModelEffortCount > 1" class="shrink-0 border-t border-base-300/40 px-1.5 py-1">
+            <AppIcon name="chevron-down" class="size-3.5 rotate-180" />
+          </button>
+          <div
+            class="flex min-h-0 flex-1 flex-col overflow-hidden"
+            @wheel="expandToAllTier"
+            @touchmove="expandToAllTier"
+            @scroll.capture="expandToAllTier"
+          >
+            <OverlayScrollArea
+              ref="scrollAreaRef"
+              class="flex min-h-0 flex-1 flex-col overflow-hidden"
+              scroller-class="min-h-0 flex-1"
+            >
+              <ApiConfigSelectionMenu
+                :tree="displayedTree"
+                :selected-id="modelValue"
+                :extra-options="extraOptions"
+                :placeholder="placeholder"
+                :expand-all="Boolean(trimmedSearchQuery)"
+                @select="handleSelect"
+              />
+            </OverlayScrollArea>
+          </div>
+          <button
+            v-if="hasNextProviderInCompact"
+            type="button"
+            class="flex h-5 w-full shrink-0 items-center justify-center text-base-content/45 transition-colors hover:bg-base-200/70 hover:text-base-content/80"
+            data-picker-expand-next
+            @click="expandToAllTier"
+          >
+            <AppIcon name="chevron-down" class="size-3.5" />
+          </button>
+          <div v-if="currentModelEffortCount > 1" class="shrink-0 border-t border-base-300/40 px-3 pb-2.5 pt-2">
+            <div class="mb-2 grid min-h-6 grid-cols-[1fr_auto_1fr] items-center gap-2 px-0.5 text-xs">
+              <span class="justify-self-start text-base-content/50">{{ t("config.api.reasoningEffort") }}</span>
+              <span class="justify-self-center text-sm font-semibold leading-5 text-primary">{{ triggerEffort }}</span>
+              <button
+                ref="effortHintButtonRef"
+                type="button"
+                class="justify-self-end inline-flex cursor-help items-center text-base-content/45 transition-colors hover:text-base-content/80"
+                :aria-label="t('config.api.reasoningEffortHint')"
+                @mouseenter="openEffortHint"
+                @mouseleave="effortHintOpen = false"
+                @focus="openEffortHint"
+                @blur="effortHintOpen = false"
+                @click.stop="toggleEffortHint"
+              >
+                <AppIcon name="help-circle" class="size-3.5" />
+              </button>
+            </div>
             <ChatModelEffortAdjuster
               :options="selectionItems"
               :selected-id="modelValue"
@@ -75,6 +139,15 @@
         </div>
       </div>
     </Transition>
+    <div
+      v-if="dropdownOpen && !disabled && effortHintOpen"
+      class="pointer-events-none fixed z-[1250] max-w-56 rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-relaxed text-base-content shadow-lg"
+      :data-theme="teleportTheme"
+      :style="effortHintStyle"
+      role="tooltip"
+    >
+      {{ t("config.api.reasoningEffortHint") }}
+    </div>
   </Teleport>
 </template>
 
@@ -130,6 +203,13 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const dropdownOpen = ref(false);
+const expandedAllProviders = ref(false);
+const searchQuery = ref("");
+const effortHintOpen = ref(false);
+const effortHintStyle = ref<Record<string, string>>({});
+const effortHintButtonRef = ref<HTMLButtonElement | null>(null);
+const animatedHeight = ref<string | null>(null);
+let heightAnimTimer: ReturnType<typeof setTimeout> | null = null;
 const triggerWrapRef = ref<HTMLElement | null>(null);
 const triggerButtonRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
@@ -169,13 +249,18 @@ const { floatingStyles, update } = useFloating(
   },
 );
 
-/** 宽度只受可用空间约束：至少与触发器同宽，理想 20rem，绝不超出可用宽度 */
+/** 宽度只受可用空间约束：至少与触发器同宽，理想 20rem；第二档展开到最大可用高度 */
 const panelStyle = computed<Record<string, string>>(() => ({
   ...floatingStyles.value,
   width: "max(var(--picker-anchor-width), min(20rem, var(--picker-available-width)))",
   maxWidth: "var(--picker-available-width)",
   maxHeight: "min(28rem, var(--picker-available-height))",
   minHeight: "min(6rem, calc(100vh - 1.5rem))",
+  ...(animatedHeight.value
+    ? { height: animatedHeight.value }
+    : !isCompactTier.value && hasOtherProviders.value
+      ? { height: "min(28rem, var(--picker-available-height))" }
+      : {}),
 }));
 
 /**
@@ -284,11 +369,128 @@ const modelTree = computed(() => {
   }));
 });
 
+/** 按搜索词过滤模型树：匹配供应商名或模型名 */
+const trimmedSearchQuery = computed(() => searchQuery.value.trim().toLowerCase());
+
+const currentProviderIndex = computed(() => {
+  const selected = String(props.modelValue || "").trim();
+  if (!selected) return -1;
+  return modelTree.value.findIndex((provider) =>
+    provider.models.some((model) => model.leaves.some((leaf) => leaf.id === selected)),
+  );
+});
+
+const currentProvider = computed(() =>
+  currentProviderIndex.value >= 0 ? modelTree.value[currentProviderIndex.value] : null,
+);
+
+const hasOtherProviders = computed(() => Boolean(currentProvider.value) && modelTree.value.length > 1);
+
+const isCompactTier = computed(
+  () => hasOtherProviders.value && !expandedAllProviders.value && !trimmedSearchQuery.value,
+);
+
+const totalModelCount = computed(() =>
+  modelTree.value.reduce((sum, provider) => sum + provider.models.length, 0),
+);
+
+const showSearchBar = computed(() => totalModelCount.value > 10 && !isCompactTier.value);
+
+const hasPrevProviderInCompact = computed(() => isCompactTier.value && currentProviderIndex.value > 0);
+const hasNextProviderInCompact = computed(
+  () => isCompactTier.value && currentProviderIndex.value >= 0 && currentProviderIndex.value < modelTree.value.length - 1,
+);
+
+const filteredTree = computed(() => {
+  const q = trimmedSearchQuery.value;
+  if (!q) return modelTree.value;
+  return modelTree.value
+    .map((provider) => {
+      if (provider.name.toLowerCase().includes(q)) return provider;
+      const models = provider.models.filter((model) => model.name.toLowerCase().includes(q));
+      return models.length > 0 ? { ...provider, models } : null;
+    })
+    .filter((provider): provider is NonNullable<typeof provider> => provider !== null);
+});
+
+const displayedTree = computed(() => {
+  if (isCompactTier.value && currentProvider.value) return [currentProvider.value];
+  return filteredTree.value;
+});
+
+async function expandToAllTier() {
+  if (expandedAllProviders.value || !hasOtherProviders.value) return;
+  const panel = panelRef.value;
+  const reducedMotion = typeof window !== "undefined"
+    && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (!panel || mobileTouchViewport.value || reducedMotion) {
+    expandedAllProviders.value = true;
+    void refreshPosition();
+    return;
+  }
+  if (heightAnimTimer) {
+    clearTimeout(heightAnimTimer);
+    heightAnimTimer = null;
+  }
+  const startHeight = panel.getBoundingClientRect().height;
+  // 先把高度钉在当前紧凑高度，再切到第二档，避免在 nextTick/update 期间先瞬跳到 28rem
+  animatedHeight.value = `${Math.round(startHeight)}px`;
+  expandedAllProviders.value = true;
+  await nextTick();
+  const maxCssHeight = parseFloat(getComputedStyle(panel).maxHeight);
+  const targetHeight = Number.isFinite(maxCssHeight) && maxCssHeight > 0 ? maxCssHeight : startHeight;
+  if (Math.abs(targetHeight - startHeight) < 2) {
+    animatedHeight.value = null;
+    void refreshPosition();
+    return;
+  }
+  void panel.offsetHeight;
+  requestAnimationFrame(() => {
+    if (!expandedAllProviders.value || !dropdownOpen.value) return;
+    animatedHeight.value = `${Math.round(targetHeight)}px`;
+    void update();
+  });
+  heightAnimTimer = setTimeout(() => {
+    animatedHeight.value = null;
+    heightAnimTimer = null;
+    void refreshPosition();
+  }, 220);
+}
+
+watch(trimmedSearchQuery, (q) => {
+  if (q && !expandedAllProviders.value) {
+    void expandToAllTier();
+  }
+});
+
+function openEffortHint() {
+  const btn = effortHintButtonRef.value;
+  if (!btn) return;
+  const rect = btn.getBoundingClientRect();
+  effortHintStyle.value = {
+    right: `${Math.max(8, window.innerWidth - rect.right)}px`,
+    bottom: `${Math.max(8, window.innerHeight - rect.top + 6)}px`,
+  };
+  effortHintOpen.value = true;
+}
+
+function toggleEffortHint() {
+  if (effortHintOpen.value) {
+    effortHintOpen.value = false;
+  } else {
+    openEffortHint();
+  }
+}
+
 function toggleDropdown() {
   if (triggerDisabled.value) return;
   if (!dropdownOpen.value) {
     resolveTeleportTarget();
+    searchQuery.value = "";
+    expandedAllProviders.value = false;
+    animatedHeight.value = null;
   }
+  effortHintOpen.value = false;
   dropdownOpen.value = !dropdownOpen.value;
 }
 
@@ -314,6 +516,7 @@ watch(dropdownOpen, (open) => {
       document.addEventListener("click", handleClickOutside);
     });
   } else {
+    effortHintOpen.value = false;
     document.removeEventListener("click", handleClickOutside);
   }
 });
@@ -324,6 +527,10 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  if (heightAnimTimer) {
+    clearTimeout(heightAnimTimer);
+    heightAnimTimer = null;
+  }
   window.removeEventListener("resize", syncMobileTouchViewport);
   document.removeEventListener("click", handleClickOutside);
 });

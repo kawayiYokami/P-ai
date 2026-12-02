@@ -252,6 +252,7 @@
       "capabilityRerank": "重排",
       "protocolAuto": "Auto（按模型名）",
       "reasoningEffort": "思维强度",
+      "reasoningEffortHint": "影响智能体应该多努力思考，会影响费用。",
       "googleReasoningEffort": "Google 思维强度",
       "reasoningDefault": "默认",
       "reasoningOff": "不思考",

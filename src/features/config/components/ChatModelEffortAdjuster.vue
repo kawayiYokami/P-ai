@@ -1,12 +1,12 @@
 <template>
-  <SegmentedControl
-    v-if="adjusterOptions.length > 1"
-    :model-value="activeEffort"
-    :options="adjusterOptions"
-    size="xs"
-    surface-class="bg-transparent"
-    slider-class="bg-base-content/10"
-    @update:model-value="selectEffort"
+  <AppRangeSlider
+    :model-value="activeIndex"
+    :count="options.length"
+    size="sm"
+    :disabled="options.length <= 1"
+    :aria-label="t('config.api.reasoningEffort')"
+    :aria-valuetext="currentLabel"
+    @update:model-value="applyIndex"
   />
 </template>
 
@@ -14,7 +14,7 @@
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ApiConfigItem } from "../../../types/app";
-import SegmentedControl from "./SegmentedControl.vue";
+import AppRangeSlider from "../../shared/components/AppRangeSlider.vue";
 import { normalizeReasoningEffortValue, reasoningEffortDisplayLabel, sortReasoningEffortValues } from "../utils/api-config-display";
 import { buildModelGroupIndex, rememberModelEffort } from "../utils/model-effort-memory";
 
@@ -36,16 +36,10 @@ function effortOf(item: ApiConfigItem | null | undefined): string {
   return normalizeReasoningEffortValue(item?.reasoningEffort) || "default";
 }
 
-const current = computed(() => {
-  const target = String(props.selectedId || "").trim();
-  if (!target) return undefined;
-  return (Array.isArray(props.options) ? props.options : [])
-    .find((item) => String(item?.id || "").trim() === target);
-});
-
 // 分组索引只在选项列表变化时重建一次
 const groupIndex = computed(() => buildModelGroupIndex(Array.isArray(props.options) ? props.options : []));
 
+/** 当前模型同一分组下的全部档位，按强度从低到高排 */
 const groupItems = computed(() => {
   const entry = groupIndex.value.get(String(props.selectedId || "").trim());
   if (!entry) return [];
@@ -55,27 +49,29 @@ const groupItems = computed(() => {
   });
 });
 
-const activeEffort = computed(() => (current.value ? effortOf(current.value) : ""));
+const options = computed(() =>
+  groupItems.value.map((item) => ({
+    value: String(item.id),
+    label: reasoningEffortDisplayLabel(effortOf(item), t) || effortOf(item),
+    effort: effortOf(item),
+  })),
+);
 
-const adjusterOptions = computed(() => {
-  if (groupItems.value.length <= 1) return [];
-  const seen = new Set<string>();
-  return groupItems.value
-    .map((item) => effortOf(item))
-    .filter((effort) => {
-      if (seen.has(effort)) return false;
-      seen.add(effort);
-      return true;
-    })
-    .map((effort) => ({ value: effort, label: reasoningEffortDisplayLabel(effort, t) || effort }));
+const activeIndex = computed(() => {
+  const target = String(props.selectedId || "").trim();
+  const index = options.value.findIndex((option) => option.value === target);
+  return index >= 0 ? index : 0;
 });
 
-/** 调节器点击即显式换档：目标叶子一定存在，直接生效并更新记忆。 */
-function selectEffort(effort: string) {
-  const target = groupItems.value.find((item) => effortOf(item) === effort);
-  if (!target) return;
-  const entry = groupIndex.value.get(String(target.id).trim());
-  if (entry) rememberModelEffort(entry.groupKey, effort);
-  emit("select", String(target.id));
+const currentLabel = computed(() => options.value[activeIndex.value]?.label ?? "");
+
+function applyIndex(index: number) {
+  if (options.value.length <= 1) return;
+  const clamped = Math.min(Math.max(index, 0), options.value.length - 1);
+  const target = options.value[clamped];
+  if (!target || target.value === String(props.selectedId || "").trim()) return;
+  const entry = groupIndex.value.get(String(target.value).trim());
+  if (entry) rememberModelEffort(entry.groupKey, target.effort);
+  emit("select", target.value);
 }
 </script>

@@ -252,6 +252,7 @@
       "capabilityRerank": "Rerank",
       "protocolAuto": "Auto (by model name)",
       "reasoningEffort": "Reasoning Effort",
+      "reasoningEffortHint": "Controls how hard the agent should think, which affects cost.",
       "googleReasoningEffort": "Google Reasoning Effort",
       "reasoningDefault": "Default",
       "reasoningOff": "Off",
