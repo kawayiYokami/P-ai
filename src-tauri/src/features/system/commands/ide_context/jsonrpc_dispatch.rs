@@ -442,6 +442,24 @@ async fn ide_chat_handle_jsonrpc_request(
             }
         })().await,
         "save_agents" => ide_chat_save_agents_for_web_settings(state, request.params),
+        "set_external_agent_enabled" => {
+            ide_chat_set_external_agent_enabled_for_web_settings(state, request.params)
+        }
+        "scan_external_agents" => {
+            ide_chat_scan_external_agents_for_web_settings(state)
+        }
+        "list_external_agent_models" => {
+            ide_chat_list_external_agent_models_for_web_settings(request.params).await
+        }
+        "refresh_external_agent_models" => {
+            ide_chat_refresh_external_agent_models_for_web_settings(state, request.params).await
+        }
+        "set_external_agent_model" => {
+            ide_chat_set_external_agent_model_for_web_settings(state, request.params)
+        }
+        "set_conversation_external_model" => {
+            ide_chat_set_conversation_external_model_for_web_settings(state, request.params)
+        }
         "load_chat_settings" => ide_chat_load_chat_settings_for_web_settings(state),
         "save_chat_settings" => ide_chat_save_chat_settings_for_web_settings(state, app, request.params),
         "patch_chat_settings" => ide_chat_patch_chat_settings_for_web_settings(state, app, request.params),

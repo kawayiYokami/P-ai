@@ -143,8 +143,18 @@
 
     <!-- 一级概览模式内容：响应式网格 (手机单列，桌面双列) -->
     <div v-else key="overview" class="flex flex-col gap-4">
+      <!-- 外部智能体：本机扫描结果，只展示不绑定 -->
+      <ExternalAgentPanel
+        v-if="activeCategoryTab === 'external'"
+        :items="externalAgents"
+        :scanning="externalScanning"
+        :error="externalScanError"
+        :locked="externalLocked"
+        @rescan="runExternalScan"
+      />
+
       <!-- 空状态（自定义分类的入口由网格末尾的新增卡承担） -->
-      <div v-if="displayedPersonas.length === 0 && activeCategoryTab !== 'custom'" class="card border border-dashed border-base-300 bg-base-100 py-12">
+      <div v-if="displayedPersonas.length === 0 && activeCategoryTab === 'preset'" class="card border border-dashed border-base-300 bg-base-100 py-12">
         <div class="card-body items-center justify-center text-center">
           <AppIcon name="user" class="h-10 w-10 opacity-30" />
           <h3 class="text-sm font-medium opacity-70">
@@ -154,7 +164,7 @@
       </div>
 
       <!-- 人格卡片网格：与能力商店同一套自动列宽，卡片大小才对得齐 -->
-      <div class="config-grid-auto-sm">
+      <div v-if="activeCategoryTab !== 'external'" class="config-grid-auto-sm">
         <div
           v-for="persona in displayedPersonas"
           :key="persona.id"
@@ -288,11 +298,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
-import type { ApiProviderConfigItem, PermissionCatalog, PersonaProfile, SkillSummaryItem } from "../../../../types/app";
-import { invokeTauri } from "../../../../services/tauri-api";
+import type { ApiProviderConfigItem, ExternalAgentScanItem, PermissionCatalog, PersonaProfile, SkillSummaryItem } from "../../../../types/app";
+import { invokeTauri, scanExternalAgents } from "../../../../services/tauri-api";
 import ConfigCard from "../../components/ConfigCard.vue";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import type { SettingsBreadcrumbBadge, SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
@@ -302,6 +312,7 @@ import InlineMarkdownText from "../../../chat/markdown/InlineMarkdownText.vue";
 import PersonaCapabilityTab from "./persona-capability/PersonaCapabilityTab.vue";
 import PersonaMemesTab from "./persona-capability/PersonaMemesTab.vue";
 import PersonaPermissionView from "./persona-capability/PersonaPermissionView.vue";
+import ExternalAgentPanel from "./ExternalAgentPanel.vue";
 import { normalizePermissionCatalog } from "../../utils/permission-tree";
 
 const props = withDefaults(defineProps<{
@@ -403,6 +414,7 @@ function previewSetDetailView(view: PersonaDetailView) {
 
 defineExpose({
   previewSetCapabilityData,
+  previewSetExternalAgents,
   previewOpenPersona,
   previewSetDetailView,
 });
@@ -437,8 +449,55 @@ onMounted(() => {
   if (props.selectedPersona) void loadCapabilityData();
 });
 
-type PersonaCategoryTab = "custom" | "preset";
+type PersonaCategoryTab = "custom" | "preset" | "external";
 const activeCategoryTab = ref<PersonaCategoryTab>("custom");
+
+// ==================== 外部智能体：本机 CLI 扫描 ====================
+// 只在本页展示「本机有什么」，不提供任何绑定会话或切换执行者的入口。
+const externalAgents = ref<ExternalAgentScanItem[]>([]);
+const externalScanning = ref(false);
+const externalScanError = ref("");
+// 首次切入才自动扫；切走再回来不重扫，重扫由「重新扫描」按钮显式触发。
+let externalScanned = false;
+// 预览口注入数据后置真：锁定态下不发 IPC，面板上的「重新扫描」也据此禁用。
+const externalLocked = ref(false);
+
+async function runExternalScan() {
+  // 锁定态在发 IPC 之前就退出，避免「点了没反应、后端还被打一次」。
+  if (externalLocked.value || externalScanning.value) return;
+  externalScanning.value = true;
+  externalScanError.value = "";
+  try {
+    const items = await scanExternalAgents();
+    if (externalLocked.value) return;
+    externalAgents.value = Array.isArray(items) ? items : [];
+    externalScanned = true;
+  } catch (error) {
+    if (externalLocked.value) return;
+    // 失败不清空已有结果：重扫失败不该看起来像「什么都没扫到」。
+    externalScanError.value = error instanceof Error ? error.message : String(error);
+  } finally {
+    externalScanning.value = false;
+  }
+}
+
+// 值变成 external 时才扫；已扫过就不再重复。
+watch(activeCategoryTab, (tab) => {
+  if (tab !== "external" || externalScanned || externalScanning.value) return;
+  void runExternalScan();
+});
+
+// 预览/测试用：注入扫描结果并切到外部页，不改变正式运行路径。
+function previewSetExternalAgents(items: ExternalAgentScanItem[]) {
+  externalLocked.value = true;
+  externalAgents.value = items || [];
+  externalScanError.value = "";
+  externalScanning.value = false;
+  externalScanned = true;
+  inDetailMode.value = false;
+  detailView.value = "persona";
+  activeCategoryTab.value = "external";
+}
 
 function isPresetPersona(persona: PersonaProfile | null | undefined): boolean {
   const id = String(persona?.id || "").trim();
@@ -472,6 +531,10 @@ const personaCategoryOptions = computed(() => [
     value: "preset" as const,
     label: t("config.persona.presetPersonas"),
   },
+  {
+    value: "external" as const,
+    label: t("config.persona.tabExternal"),
+  },
 ]);
 
 const headerTabs = computed<UnderlineTabItem[]>(() =>
@@ -494,9 +557,19 @@ function onHeaderTabChange(key: string) {
   }
 }
 
-const displayedPersonas = computed(() =>
-  activeCategoryTab.value === "custom" ? customPersonas.value : presetPersonas.value,
-);
+// 三路分支：外部 tab 不是 AgentProfile 列表，由 ExternalAgentPanel 自己取数。
+function displayedPersonasFor(tab: PersonaCategoryTab): PersonaProfile[] {
+  switch (tab) {
+    case "custom":
+      return customPersonas.value;
+    case "preset":
+      return presetPersonas.value;
+    default:
+      return [];
+  }
+}
+
+const displayedPersonas = computed(() => displayedPersonasFor(activeCategoryTab.value));
 
 function resolveAvatarUrl(persona: PersonaProfile): string {
   if (persona.id === props.selectedPersona?.id && props.selectedPersonaAvatarUrl) {

@@ -551,6 +551,7 @@ fn chat_history_collect_slices_for_state(
             issue_next_number: conversation_meta.issue_next_number,
             loaded_mcp_tools: Vec::new(),
             last_error: conversation_meta.last_error.clone(),
+            external_agent: conversation_meta.external_agent.clone(),
         };
         let (segments, skipped_live_blocks) =
             chat_history_segments_from_message_store(&state.data_path, &conversation)?;

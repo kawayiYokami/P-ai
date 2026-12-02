@@ -15,6 +15,10 @@ type UseChatFlowSendInputOptions = {
   latestUserText: Ref<string>;
   latestUserImages: Ref<Array<{ mime: string; bytesBase64: string }>>;
   getSession: () => Session | null;
+  /** 当前会话是否由外部 CLI 执行；外部会话没有内部 apiConfigId，发送时不能因此被拦。 */
+  isExternalSession?: () => boolean;
+  /** 发送被拦下的原因。返回 null 之前必须走这里，否则界面上就是「点了没反应」。 */
+  onSendBlocked?: (reason: string) => void;
   getConversationId?: () => string;
   buildQueuedAttachmentPayload: () => Array<{ fileName: string; path: string; mime: string }>;
   buildImageAttachmentPayload: (
@@ -91,7 +95,17 @@ export function useChatFlowSendInput(options: UseChatFlowSendInputOptions) {
       return null;
     }
     const sendSession = options.getSession();
-    if (!sendSession || !sendSession.apiConfigId || !sendSession.agentId) return null;
+    const externalSession = options.isExternalSession ? options.isExternalSession() : false;
+    const block = (reason: string): null => {
+      options.onSendBlocked?.(reason);
+      return null;
+    };
+    if (!sendSession) return block("这条会话还没有确定的执行者，先选择一个智能体再发送。");
+    if (!sendSession.agentId) return block("这条会话没有绑定智能体，先选择一个智能体再发送。");
+    // 外部会话的执行交给 CLI，本来就没有 PAI 的内部模型配置；拦在这一步等于把消息吞掉。
+    if (!sendSession.apiConfigId && !externalSession) {
+      return block("这条会话还没有配置可用的模型，先在模型设置里选一个再发送。");
+    }
     const sendConversationId = normalizeConversationId(options.getConversationId ? options.getConversationId() : "");
     const attachments = options.mergeAttachmentPayloads(
       queuedAttachments,

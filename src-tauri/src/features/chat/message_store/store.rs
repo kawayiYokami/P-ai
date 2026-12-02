@@ -708,6 +708,115 @@ struct ToolGroupResultAppend {
     tool_event_count: usize,
 }
 
+/// 给「会话不在正式会话库里」的调用方用：只把这一组工具事件并进目标 assistant 消息。
+///
+/// 委托线程的消息只存在于委托运行时快照里，写入必须由调用方持有那份快照并负责写回；
+/// 这里只做事件合并这一步，避免为同一套合并规则再写一份。
+pub(crate) fn append_tool_group_result_into_conversation(
+    conversation: &mut Conversation,
+    agent_id: &str,
+    assistant_tool_call_event: Value,
+    tool_result_event: Value,
+    assistant_message_id: &str,
+) -> Result<usize, String> {
+    append_tool_group_result_to_conversation(
+        conversation,
+        agent_id,
+        assistant_tool_call_event,
+        tool_result_event,
+        None,
+        Some(assistant_message_id),
+    )
+    .map(|result| result.tool_event_count)
+}
+
+/// 把一条工具历史事件并进目标消息：原样追加，不改写、不重排、不去重。
+///
+/// 外部执行的事件是一条一条到的。成对入口要求「调用 + 结果」一起给，用在这里只有两个
+/// 结局：把结果扣下来等调用（尾帧一丢就永远等不到），或者给没结果的调用编一条结果
+/// （把 CLI 没发生过的事写进历史）。所以按条追加，谁来存谁。
+///
+/// 顺序就是到达顺序。存储层不替读侧猜「调用该在前」——真实发生过什么就记什么，
+/// 需要「调用在前」才看得懂的那一层，应该自己按 id 配对，而不是指望落盘时被摆过。
+/// 同一 `tool_call_id` 的多条结果也照原样留着：既有成对入口本来就允许多条结果并存，
+/// 取哪一条由消费端决定；要不要把协议层的重复合并掉，是适配器的事，不是存储的事。
+pub(crate) fn append_single_tool_event_to_message(
+    message: &mut ChatMessage,
+    tool_event: Value,
+) -> Result<(), String> {
+    let role = tool_event
+        .get("role")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    match role {
+        "assistant" => {
+            if tool_call_ids_from_assistant_tool_event(&tool_event).is_empty() {
+                return Err("追加工具事件失败：assistant 工具事件缺少非空工具调用 ID".to_string());
+            }
+        }
+        "tool" => {
+            tool_event
+                .get("tool_call_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .ok_or_else(|| "追加工具事件失败：tool 事件缺少 tool_call_id".to_string())?;
+        }
+        other => {
+            return Err(format!(
+                "追加工具事件失败：只接受 assistant tool_call 或 tool result，收到 role={other}"
+            ))
+        }
+    }
+    message.tool_call.get_or_insert_with(Vec::new).push(tool_event);
+    Ok(())
+}
+
+/// 会话不在正式会话库里的调用方用的单事件入口：按 assistant id 找一次、并进这一条、交回事件数。
+///
+/// 与成对入口同一个假设——调用方持有快照并负责写回；这里只管合并。
+/// 不校验 speaker：目标 id 是本轮自己建的那条壳，取回来的消息不出这个范围，再拿它和自己
+/// 比一遍只是把同一个判断写两次。role 仍要判，那是「这到底是不是一条 assistant 消息」的
+/// 唯一一道边界。
+pub(crate) fn append_single_tool_event_into_conversation(
+    conversation: &mut Conversation,
+    tool_event: Value,
+    assistant_message_id: &str,
+) -> Result<usize, String> {
+    let target_id = assistant_message_id.trim();
+    if target_id.is_empty() {
+        return Err("追加工具事件失败：缺少 assistantMessageId".to_string());
+    }
+    let message = conversation
+        .messages
+        .iter_mut()
+        .rev()
+        .find(|message| message.id.trim() == target_id)
+        .ok_or_else(|| {
+            format!(
+                "追加工具事件失败：目标 assistant message 不存在，assistantMessageId={target_id}"
+            )
+        })?;
+    if message.role.trim() != "assistant" {
+        return Err(format!(
+            "追加工具事件失败：目标消息不是 assistant，assistantMessageId={}",
+            message.id
+        ));
+    }
+    append_single_tool_event_to_message(message, tool_event)?;
+    let tool_event_count = message.tool_call.as_ref().map(Vec::len).unwrap_or(0);
+    let now = now_iso();
+    message.created_at = if message.created_at.trim().is_empty() {
+        now.clone()
+    } else {
+        message.created_at.clone()
+    };
+    conversation.updated_at = now.clone();
+    conversation.last_assistant_at = Some(now);
+    Ok(tool_event_count)
+}
+
 fn append_tool_group_result_to_conversation(
     conversation: &mut Conversation,
     agent_id: &str,
@@ -2471,6 +2580,7 @@ mod message_store_reader_tests {
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }

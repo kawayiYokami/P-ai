@@ -19,10 +19,10 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from "vue";
-import type { PermissionCatalog, PersonaProfile, SkillSummaryItem } from "../../../types/app";
+import type { ExternalAgentScanItem, PermissionCatalog, PersonaProfile, SkillSummaryItem } from "../../../types/app";
 import PersonaTab from "../views/config-tabs/PersonaTab.vue";
 
-const props = withDefaults(defineProps<{ view?: "persona" | "capability" | "permission" }>(), {
+const props = withDefaults(defineProps<{ view?: "persona" | "capability" | "permission" | "external" }>(), {
   view: "persona",
 });
 
@@ -101,6 +101,20 @@ const catalog: PermissionCatalog = {
   ],
 };
 
+const externalAgents: ExternalAgentScanItem[] = [
+  {
+    backend: "claude",
+    displayName: "Claude Code",
+    program: "claude",
+    path: "/usr/local/bin/claude",
+    version: "2.1.3",
+    available: true,
+    enabledAgentId: null,
+  },
+  { backend: "codex", displayName: "Codex CLI", program: "codex", path: "/usr/local/bin/codex", version: "0.52.0", available: true, enabledAgentId: null },
+  { backend: "acp", displayName: "Gemini CLI", program: "gemini", path: "/usr/local/bin/gemini", version: "", available: false, enabledAgentId: null },
+];
+
 function setStatus(message: string) {
   statusText.value = message;
 }
@@ -110,6 +124,10 @@ onMounted(() => {
   if (!tab) return;
   tab.previewSetCapabilityData(skills, catalog);
   tab.previewOpenPersona("default-agent");
+  if (props.view === "external") {
+    tab.previewSetExternalAgents(externalAgents);
+    return;
+  }
   if (props.view !== "persona") tab.previewSetDetailView(props.view);
 });
 </script>

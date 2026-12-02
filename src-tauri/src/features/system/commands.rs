@@ -68,6 +68,12 @@ include!("commands/chat_and_runtime.rs");
 // ==================== 桌面工具命令 ====================
 include!("commands/desktop_tools.rs");
 
+// ==================== 外部 CLI 扫描 ====================
+include!("commands/external_agent_scan.rs");
+
+// ==================== 外部 CLI 模型发现 ====================
+include!("commands/external_agent_models.rs");
+
 // ==================== Git 面板命令 ====================
 include!("commands/git_executor.rs");
 include!("commands/git_panel.rs");

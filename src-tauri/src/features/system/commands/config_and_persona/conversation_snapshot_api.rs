@@ -93,6 +93,21 @@ struct UnarchivedConversationSummary {
     state: ConversationListItemState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     preview_messages: Vec<ConversationPreviewMessage>,
+    /// 会话上记录的外部模型：这条会话里选过的模型，空表示这条会话没选过、用人格默认。
+    ///
+    /// 与人格上的 `external.model` 是两件事：人格那份只是新建会话时的默认值。
+    /// 界面显示「当前用哪个模型」必须读这里，否则在会话里换完模型界面会弹回旧值。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external_model: Option<String>,
+    /// 会话上记录的外部思考档位，口径同 `external_model`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external_thinking_level: Option<String>,
+    /// 这条会话有没有外部执行绑定记录。
+    ///
+    /// 用来区分「会话里显式选了 CLI 默认模型」（有绑定、模型为空）与「从没选过」
+    /// （没有绑定、该回落到人格默认值）——两者都表现为模型为空，不能只看模型。
+    #[serde(default)]
+    external_binding_present: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -575,10 +590,54 @@ fn build_unarchived_conversation_summary_from_meta_view(
         conversation_meta,
         current_viewer_id,
         &mut kanban,
+        &LiveExternalBindings::load(state),
     )
 }
 
-/// 构建概览项。看板读取走调用方传进来的会话，批量路径据此在整批里同一块板只读一次。
+/// 整批概览项共用的一份「人格当前生效的外部绑定」索引。
+///
+/// `state_read_agents_cached` 命中缓存时也不做零 IO：每次都要对 `agents/` 与
+/// `external_agents/` 各算一次目录 mtime（`fs::metadata` + `read_dir` + 每个文件
+/// `entry.metadata()`），再把整份 `Vec<AgentProfile>` 克隆出来。逐会话、逐子会话各调一次
+/// 会把它放大成 N 次磁盘扫描——与同函数里看板「整批共用一个会话」的约定正好相反。
+/// 这里整批只取一次，按 agent_id 建索引。
+struct LiveExternalBindings {
+    by_agent_id: std::collections::HashMap<String, ExternalAgentBinding>,
+}
+
+impl LiveExternalBindings {
+    fn load(state: &AppState) -> Self {
+        let mut by_agent_id = std::collections::HashMap::new();
+        if let Ok(agents) = state_read_agents_cached(state) {
+            for agent in agents {
+                let Some(spec) = agent.external.as_ref() else {
+                    continue;
+                };
+                let agent_id = agent.id.trim();
+                if agent_id.is_empty() {
+                    continue;
+                }
+                by_agent_id.insert(agent_id.to_string(), binding_from_spec(spec));
+            }
+        }
+        Self { by_agent_id }
+    }
+
+    /// 该人格当前生效的外部执行绑定；人格不是外部执行者、或查不到时返回 `None`。
+    ///
+    /// 概览项下发会话记录的模型前要拿它做身份校验：人格换了程序，会话里的旧绑定就作废，
+    /// 与执行侧 `read_conversation_external_binding` 同一套判据。
+    fn for_agent(&self, agent_id: &str) -> Option<&ExternalAgentBinding> {
+        let agent_id = agent_id.trim();
+        if agent_id.is_empty() {
+            return None;
+        }
+        self.by_agent_id.get(agent_id)
+    }
+}
+
+/// 构建概览项。看板读取走调用方传进来的会话，批量路径据此在整批里同一块板只读一次；
+/// 人格外部绑定同理走 `live_bindings`，整批只扫一次目录。
 fn build_unarchived_conversation_summary_with_kanban(
     state: &AppState,
     main_conversation_id: &str,
@@ -586,6 +645,7 @@ fn build_unarchived_conversation_summary_with_kanban(
     conversation_meta: &ConversationMetaView,
     current_viewer_id: Option<&str>,
     kanban: &mut crate::kanban::KanbanSession,
+    live_bindings: &LiveExternalBindings,
 ) -> UnarchivedConversationSummary {
     let conversation_id = conversation_meta.id.trim();
     let question_count = conversation_meta.questions.len();
@@ -615,6 +675,13 @@ fn build_unarchived_conversation_summary_with_kanban(
     );
     let (workspace_label, workspace_root_path) =
         conversation_default_workspace_summary_from_meta_view(state, conversation_meta);
+    // 会话记录的外部模型只有在「人格当前还指向同一个 CLI」时才作数：
+    // 人格换了程序，旧绑定就不该继续对外显摆那个模型（执行侧也是这么判的，
+    // 见 `read_conversation_external_binding`）。两边口径不齐会让显示与执行再次错位。
+    let live_external_binding = live_bindings.for_agent(&conversation_meta.agent_id);
+    let trusted_external_binding = conversation_meta.external_agent.as_ref().filter(|stored| {
+        live_external_binding.is_some_and(|fresh| same_external_cli_identity(stored, fresh))
+    });
     let child_conversations = conversation_meta
         .child_conversation_ids
         .iter()
@@ -724,6 +791,12 @@ fn build_unarchived_conversation_summary_with_kanban(
                 has_attachment: message.has_attachment,
             })
             .collect(),
+        // 模型与档位读会话上那份：人格上的 `external.model` 只是新建会话时的默认值，
+        // 会话里选过以后这两项就以会话为准（与 `read_conversation_external_binding` 同一口径）。
+        external_model: trusted_external_binding.and_then(|binding| binding.model.clone()),
+        external_thinking_level: trusted_external_binding
+            .and_then(|binding| binding.thinking_level.clone()),
+        external_binding_present: trusted_external_binding.is_some(),
     }
 }
 
@@ -1794,6 +1867,9 @@ mod conversation_snapshot_api_tests {
             },
             preview_messages: Vec::new(),
             is_draft: false,
+            external_model: None,
+            external_thinking_level: None,
+            external_binding_present: false,
         }
     }
 

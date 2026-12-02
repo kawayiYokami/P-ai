@@ -400,6 +400,7 @@ mod migration_v4_tests {
             current_todos: Vec::new(),
             memory_recall_table: Vec::new(),
             preferred_api_config_id: None,
+            external_agent: None,
             is_draft: false,
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,

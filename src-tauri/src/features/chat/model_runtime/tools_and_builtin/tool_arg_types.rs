@@ -208,11 +208,17 @@ where
 #[serde(deny_unknown_fields)]
 struct DelegateToolArgs {
     /// 这次是哪一类活：`explore` / `review` / `work`。必填，只决定给子智能体注入哪段内置提示词。
-    /// 模型没有指派人格的权力，也不能指定谁执行。
+    /// 模型不能点名内置人格：内置委托的目标恒为副手。
     #[serde(rename = "type", default)]
     work_type: Option<String>,
     #[serde(default)]
     mode: Option<String>,
+    /// 显式指定的外部执行者（人格 id 或名称）。
+    ///
+    /// 只放行可委托名单里带 `external` 配置的人格；内置人格一律拒绝，缺省仍走副手。
+    /// 空白等同于没指定——不能靠空串切换目标。
+    #[serde(rename = "targetAgent", default)]
+    target_agent: Option<String>,
     /// 交给子智能体完成的全部内容：要做什么、为什么、已知事实、交付要求与范围边界。
     /// 它看不到这个会话的对话，这里没写的它不知道。
     prompt: String,

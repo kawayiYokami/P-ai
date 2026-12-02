@@ -248,7 +248,14 @@ fn spawn_remote_im_departure_reflection_delegate(
         &state.data_path,
         &remote_im_departure_reflection_delegate_input(&contact, &context, &assistant),
     )?;
-    if let Err(err) = delegate_runtime_thread_create(state, &delegate, &api_config_id, None, None, None) {
+    if let Err(err) = delegate_runtime_thread_create(
+        state,
+        &delegate,
+        Some(api_config_id.as_str()),
+        None,
+        None,
+        None,
+    ) {
         let _ = delegate_store_update_status(
             &state.data_path,
             &delegate.delegate_id,

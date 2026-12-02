@@ -2069,6 +2069,7 @@ dependencies = [
  "directories",
  "encoding_rs",
  "enigo",
+ "external-agent",
  "fern",
  "font-kit",
  "futures-util",
@@ -2340,6 +2341,136 @@ checksum = "8be9f3dfaaffdae2972880079a491a1a8bb7cbed0b8dd7a347f668b4150a3b93"
 dependencies = [
  "event-listener",
  "pin-project-lite",
+]
+
+[[package]]
+name = "external-agent"
+version = "0.1.0"
+dependencies = [
+ "external-agent-acp",
+ "external-agent-claude",
+ "external-agent-codex",
+ "external-agent-copilot",
+ "external-agent-core",
+ "external-agent-dsh",
+ "external-agent-muse",
+ "external-agent-pi",
+ "external-agent-process",
+]
+
+[[package]]
+name = "external-agent-acp"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "external-agent-process",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-claude"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "external-agent-process",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-codex"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "external-agent-process",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-copilot"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "external-agent-process",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-core"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-dsh"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "external-agent-process",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-muse"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "external-agent-process",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-pi"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "external-agent-process",
+ "log",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
+name = "external-agent-process"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "external-agent-core",
+ "libc",
+ "log",
+ "tokio",
+ "tokio-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

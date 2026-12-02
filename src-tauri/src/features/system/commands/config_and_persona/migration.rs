@@ -351,8 +351,26 @@ fn copy_dir_files_if_exists(src_dir: &PathBuf, dst_dir: &PathBuf) -> Result<(), 
     Ok(())
 }
 
-fn backup_current_migration_targets(state: &AppState) -> Result<PathBuf, String> {
-    let backup_dir = migration_backup_dir(state);
+/// 备份人格与外部智能体两个目录。
+///
+/// 单独成一个函数，是因为「两个目录都要备」这条承诺必须有守卫：改之前外部智能体住在
+/// `config/agents/`，只备那里就完整；搬走之后漏掉一个目录，迁移失败回滚时会静默少一半配置。
+fn backup_agent_dirs(state: &AppState, backup_dir: &std::path::Path) -> Result<(), String> {
+    copy_dir_files_if_exists(
+        &app_layout_agents_dir(&state.data_path),
+        &backup_dir.join("layout").join("config").join("agents"),
+    )?;
+    copy_dir_files_if_exists(
+        &app_layout_external_agents_dir(&state.data_path),
+        &backup_dir
+            .join("layout")
+            .join("config")
+            .join("external_agents"),
+    )?;
+    Ok(())
+}
+
+fn backup_current_migration_targets(state: &AppState) -> Result<PathBuf, String> {    let backup_dir = migration_backup_dir(state);
     fs::create_dir_all(&backup_dir)
         .map_err(|err| format!("创建迁移备份目录失败 ({}): {err}", backup_dir.display()))?;
 
@@ -368,11 +386,9 @@ fn backup_current_migration_targets(state: &AppState) -> Result<PathBuf, String>
         &config_remote_contacts_dir(&state.config_path),
         &backup_dir.join("remote_contacts"),
     )?;
-    // 人格是一人一文件的目录：整个目录逐个文件备份。
-    copy_dir_files_if_exists(
-        &app_layout_agents_dir(&state.data_path),
-        &backup_dir.join("layout").join("config").join("agents"),
-    )?;
+    // 人格是一人一文件的目录：整个目录逐个文件备份。外部智能体住在平级的另一个目录，
+    // 只备人格目录的话，迁移失败按备份回滚时外部智能体会全没。
+    backup_agent_dirs(state, &backup_dir)?;
     copy_file_if_exists(
         &app_layout_runtime_state_path(&state.data_path),
         &backup_dir

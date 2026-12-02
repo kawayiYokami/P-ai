@@ -873,6 +873,7 @@ fn read_conversation_for_backup_cleanup(
         issue_next_number: conversation_meta.issue_next_number,
         loaded_mcp_tools: Vec::new(),
         last_error: conversation_meta.last_error,
+        external_agent: conversation_meta.external_agent,
     })
 }
 
@@ -936,6 +937,7 @@ mod branch_todos_tests {
             last_message_id: None,
             last_error: None,
             preview_messages: Vec::new(),
+            external_agent: None,
         };
 
         let data_path = std::env::temp_dir().join(format!(

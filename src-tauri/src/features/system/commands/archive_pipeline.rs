@@ -1071,7 +1071,8 @@ fn clean_compaction_summary_text(input: &str) -> String {
     normalize_markdown_block(trimmed)
 }
 
-/// 摘要里的「当前可用智能体」一节：一句用途说明 + 名字列表，一人一行；名单为空时整节不出现。
+/// 摘要里的「当前可用智能体」一节：一句用途说明 + 名字列表，一人一行；
+/// 外部执行者额外带上 `delegate.targetAgent` 可用的 id；名单为空时整节不出现。
 ///
 /// 名单口径与「谁已经在本会话队伍里」无关：这里取的是可以被委托、也可以被招募的那批智能体。
 /// 写死在队状态没有意义——这段文本会进历史，招人、请离都不会回头改写它；
@@ -1642,6 +1643,7 @@ mod archive_pipeline_tests {
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }

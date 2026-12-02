@@ -31,6 +31,7 @@ fn default_agent() -> AgentProfile {
         model_failure_fallback_enabled: false,
         permission_control: AgentPermissionControl::default(),
         child_agent_ids: built_in_assistant_child_agent_ids(),
+        external: None,
     }
 }
 
@@ -101,6 +102,7 @@ fn built_in_organization_agent(
         model_failure_fallback_enabled: false,
         permission_control: AgentPermissionControl::default(),
         child_agent_ids: Vec::new(),
+        external: None,
     }
 }
 
@@ -171,6 +173,7 @@ fn default_deputy_agent() -> AgentProfile {
         model_failure_fallback_enabled: false,
         permission_control: explorer_permission_control(),
         child_agent_ids: Vec::new(),
+        external: None,
     }
 }
 
@@ -199,6 +202,7 @@ fn default_user_persona() -> AgentProfile {
         model_failure_fallback_enabled: false,
         permission_control: AgentPermissionControl::default(),
         child_agent_ids: Vec::new(),
+        external: None,
     }
 }
 
@@ -227,6 +231,7 @@ fn default_system_persona() -> AgentProfile {
         model_failure_fallback_enabled: false,
         permission_control: AgentPermissionControl::default(),
         child_agent_ids: Vec::new(),
+        external: None,
     }
 }
 

@@ -38,6 +38,8 @@ const BASELINE_KEYS = [
   "session-timeline",
   "session-float-dock",
   "persona-capability",
+  "external-agent-model",
+  "persona-external",
   "persona-permission",
   "persona-profile",
   "team-member-tiles",
@@ -79,17 +81,19 @@ describe("组件库注册表", () => {
     expect(broken).toEqual([]);
   });
 
-  it("只有 persona 三项带 props", () => {
+  it("只有 persona 四项带 props", () => {
     const withProps = (GALLERY_ENTRIES as EntryWithProps[]).filter(
       (item) => item.props && Object.keys(item.props).length > 0,
     );
     expect(withProps.map((item) => item.key).sort()).toEqual([
       "persona-capability",
+      "persona-external",
       "persona-permission",
       "persona-profile",
     ]);
     expect(withProps.map((item) => item.props?.view).sort()).toEqual([
       "capability",
+      "external",
       "permission",
       "persona",
     ]);

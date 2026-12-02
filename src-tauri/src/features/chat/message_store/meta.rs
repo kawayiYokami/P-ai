@@ -411,6 +411,9 @@ pub(super) struct ConversationShardMeta {
     latest_summary_title: Option<String>,
     #[serde(default)]
     preview_messages: Vec<ConversationShardPreviewMessage>,
+    /// 外部执行者绑定：非空表示这个会话走外部 CLI 通道。
+    #[serde(default)]
+    external_agent: Option<ExternalAgentBinding>,
 }
 
 // ==================== 落盘文本读取 ====================
@@ -585,6 +588,10 @@ impl ConversationShardMeta {
         self.last_error.as_deref()
     }
 
+    pub(super) fn external_agent(&self) -> Option<&ExternalAgentBinding> {
+        self.external_agent.as_ref()
+    }
+
     pub(super) fn current_todos(&self) -> &[ConversationTodoItem] {
         self.current_todos.as_slice()
     }
@@ -719,6 +726,7 @@ impl ConversationShardMeta {
         target.loaded_mcp_tools = self.loaded_mcp_tools.clone();
         target.fast_request_turns = self.fast_request_turns.clone();
         target.last_error = self.last_error.clone();
+        target.external_agent = self.external_agent.clone();
     }
 
     pub(super) fn apply_metadata_fields_from_conversation(&mut self, source: &Conversation) {
@@ -752,6 +760,7 @@ impl ConversationShardMeta {
         self.loaded_mcp_tools = source.loaded_mcp_tools.clone();
         self.fast_request_turns = source.fast_request_turns.clone();
         self.last_error = source.last_error.clone();
+        self.external_agent = source.external_agent.clone();
     }
 
     pub(super) fn apply_metadata_fields_from_meta(&mut self, source: &ConversationShardMeta) {
@@ -784,6 +793,7 @@ impl ConversationShardMeta {
         self.issue_next_number = source.issue_next_number;
         self.loaded_mcp_tools = source.loaded_mcp_tools.clone();
         self.last_error = source.last_error.clone();
+        self.external_agent = source.external_agent.clone();
     }
 
     pub(super) fn apply_metadata_fields_from_meta_view(&mut self, source: &ConversationMetaView) {
@@ -813,6 +823,7 @@ impl ConversationShardMeta {
         self.issues = source.issues.clone();
         self.issue_next_number = source.issue_next_number;
         self.last_error = source.last_error.clone();
+        self.external_agent = source.external_agent.clone();
     }
 
     pub(super) fn preserve_message_derived_fields_from(&mut self, source: &ConversationShardMeta) {
@@ -1087,6 +1098,7 @@ impl ConversationShardMeta {
             // 快速请求只在内存里存活，落盘结构里恒为空。
             fast_request_turns: Vec::new(),
             last_error: conversation.last_error.clone(),
+            external_agent: conversation.external_agent.clone(),
             last_message_id: conversation.messages.last().map(|message| message.id.clone()),
             last_message_at: conversation.messages.last().map(|message| message.created_at.clone()),
             message_count: conversation.messages.len(),
@@ -1215,6 +1227,7 @@ impl ConversationShardMeta {
             issue_next_number: self.issue_next_number,
             loaded_mcp_tools: self.loaded_mcp_tools,
             last_error: self.last_error,
+            external_agent: self.external_agent,
         }
     }
 }
@@ -1473,6 +1486,7 @@ mod message_store_meta_tests {
                 usage_end: None,
             }),
             last_error: Some("测试轮次失败".to_string()),
+            external_agent: None,
             is_draft: false,
             team: TeamState::default(),
             questions: Vec::new(),

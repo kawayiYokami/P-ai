@@ -69,6 +69,7 @@ include!("features/chat/conversation_prompt_service.rs");
 include!("features/chat/conversation_service/mod.rs");
 include!("features/chat/model_runtime.rs");
 include!("features/chat/scheduler.rs");
+include!("features/chat/external_turn.rs");
 include!("features/chat/conversation_wheelchair_service.rs");
 include!("features/chat/conversation_automation.rs");
 include!("features/chat/conversation_activation.rs");
@@ -1430,6 +1431,7 @@ fn main() {
             load_agents,
             load_agents_diagnostics,
             save_agents,
+            set_external_agent_enabled,
             get_agent_private_memory_count,
             set_agent_private_memory_enabled,
             set_agent_memory_recall_mode,
@@ -1568,6 +1570,7 @@ fn main() {
             confirm_plan_and_continue,
             submit_chat_message,
             send_chat_message,
+            dev_bind_external_agent,
             automation_list_tasks,
             send_user_mention_message,
             submit_user_async_delegate,
@@ -1688,6 +1691,11 @@ fn main() {
             qq_official_bind_poll,
             qq_official_bind_cancel,
             desktop_screenshot,
+            scan_external_agents,
+            list_external_agent_models,
+            refresh_external_agent_models,
+            set_external_agent_model,
+            set_conversation_external_model,
             xcap,
             demo_send_native_notification,
             demo_restart_app,

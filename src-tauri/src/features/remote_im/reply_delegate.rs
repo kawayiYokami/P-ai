@@ -113,7 +113,7 @@ fn remote_im_reply_delegate_register(
     if let Err(err) = delegate_runtime_thread_create(
         state,
         &delegate,
-        root_meta.preferred_api_config_id.as_deref().unwrap_or_default(),
+        Some(root_meta.preferred_api_config_id.as_deref().unwrap_or_default()),
         None,
         None,
         None,

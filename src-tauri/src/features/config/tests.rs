@@ -1008,6 +1008,7 @@ maxOutputTokens = 8192
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         });
         assert!(write_agents_shard(&data_path, &agents).expect("write agents shard"));
         assert_eq!(
@@ -1238,6 +1239,7 @@ maxOutputTokens = 8192
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }
@@ -1693,6 +1695,7 @@ maxOutputTokens = 8192
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         };
 
         let mut agents = AppData::default().agents;
@@ -1751,6 +1754,7 @@ maxOutputTokens = 8192
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids,
+            external: None,
         };
 
         // 历史数据：根人格的下级列表含 hr，且数据里已落下一个 hr 人格节点。
@@ -2277,6 +2281,7 @@ maxOutputTokens = 8192
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         };
 
         // 一次与那个坏文件完全无关的保存
@@ -2362,6 +2367,7 @@ maxOutputTokens = 8192
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         };
         let keep = make_agent("keep-me");
         let serialized = serde_json::to_string(&keep).expect("序列化人格");
@@ -2426,6 +2432,8 @@ maxOutputTokens = 8192
     }
 
     /// 单条目非对象文件要清掉；单条目里字段类型坏的条目要保留原始 JSON。
+    ///
+    /// 第二组专门钉外部目录的口径：那个目录只按「确实是外部智能体」删，其余一律保留。
     #[test]
     fn agent_file_is_expired_should_handle_single_item_edges() {
         let state = config_test_state();
@@ -2437,15 +2445,19 @@ maxOutputTokens = 8192
         let scalar = agents_dir.join("scalar.json");
         std::fs::write(&scalar, "123").expect("写标量文件");
         assert!(
-            crate::agent_file_is_expired(&scalar, &keep_ids),
+            crate::agent_file_is_expired(&scalar, &keep_ids, false),
             "顶层非对象文件应被清掉"
+        );
+        assert!(
+            !crate::agent_file_is_expired(&scalar, &keep_ids, true),
+            "外部目录不按这条删：非对象文件不是外部智能体，交给人"
         );
 
         // 单条目、字段类型坏：原始 JSON 只在这里存在，必须保留。
         let broken_field = agents_dir.join("broken-field.json");
         std::fs::write(&broken_field, "{\"id\":\"b\",\"name\":123}").expect("写坏字段文件");
         assert!(
-            !crate::agent_file_is_expired(&broken_field, &keep_ids),
+            !crate::agent_file_is_expired(&broken_field, &keep_ids, false),
             "字段类型坏的单条目文件必须保留"
         );
 
@@ -2457,17 +2469,49 @@ maxOutputTokens = 8192
         )
         .expect("写多条目坏文件");
         assert!(
-            !crate::agent_file_is_expired(&multi_broken, &keep_ids),
+            !crate::agent_file_is_expired(&multi_broken, &keep_ids, false),
             "多条目文件里有坏条目时必须保留原始 JSON"
         );
 
-        // 多条目、全部可解析：应清掉（活的人格会被写成单条目文件）。
+        // 多条目、全部可解析：人格目录应清掉（活的人格会被写成单条目文件）。
         let multi_ok = agents_dir.join("multi-ok.json");
         std::fs::write(&multi_ok, "{\"agents\":[{\"id\":\"d\"},{\"id\":\"e\"}]}")
             .expect("写多条目文件");
         assert!(
-            crate::agent_file_is_expired(&multi_ok, &keep_ids),
+            crate::agent_file_is_expired(&multi_ok, &keep_ids, false),
             "全部可解析的多条目文件应被清掉"
+        );
+        assert!(
+            !crate::agent_file_is_expired(&multi_ok, &keep_ids, true),
+            "外部目录里的一文件多条只可能是手写的，留着比删掉安全"
+        );
+
+        // 外部目录的核心口径：没有 external（backend 被清空会归一成 None）就不删。
+        let no_external = agents_dir.join("no-external.json");
+        std::fs::write(
+            &no_external,
+            "{\"id\":\"f\",\"name\":\"F\",\"systemPrompt\":\"p\"}",
+        )
+        .expect("写无 external 文件");
+        assert!(
+            crate::agent_file_is_expired(&no_external, &keep_ids, false),
+            "人格目录口径：id 不在名单里就该清"
+        );
+        assert!(
+            !crate::agent_file_is_expired(&no_external, &keep_ids, true),
+            "外部目录口径：没有 external 的条目必须保留，不能当成过期删掉"
+        );
+
+        // 反过来也要成立：确实是外部智能体、id 又不在名单里，外部目录照样该清。
+        let removed_external = agents_dir.join("removed-external.json");
+        std::fs::write(
+            &removed_external,
+            "{\"id\":\"g\",\"name\":\"G\",\"systemPrompt\":\"\",\"external\":{\"backend\":\"acp\"}}",
+        )
+        .expect("写外部条目");
+        assert!(
+            crate::agent_file_is_expired(&removed_external, &keep_ids, true),
+            "停用后的正常外部条目必须被清掉，否则文件永远删不掉"
         );
     }
 
@@ -2497,6 +2541,7 @@ maxOutputTokens = 8192
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         };
         let keep = make_agent("keep-me");
         let removed = make_agent("remove-me");
@@ -2684,6 +2729,728 @@ maxOutputTokens = 8192
         assert!(!agents_load_diagnostics(&data_path)
             .iter()
             .any(|item| item.contains("无法解析")));
+    }
+
+    #[test]
+    fn agents_should_treat_missing_or_blank_external_as_built_in() {
+        // 三种「不是外部智能体」的写法都不能让整条人格读不进来。
+        // 走的是真实读取路径（分片目录 `config/agents/*.json`），不是迁移用的旧单文件。
+        let data_path = agents_test_data_path();
+        write_agent_file(
+            &data_path,
+            "agent-absent",
+            "{\"id\": \"agent-absent\", \"name\": \"A\", \"systemPrompt\": \"p\"}",
+        );
+        write_agent_file(
+            &data_path,
+            "agent-null",
+            "{\"id\": \"agent-null\", \"name\": \"B\", \"systemPrompt\": \"p\", \"external\": null}",
+        );
+        write_agent_file(
+            &data_path,
+            "agent-blank",
+            "{\"id\": \"agent-blank\", \"name\": \"C\", \"systemPrompt\": \"p\", \"external\": {\"backend\": \"   \"}}",
+        );
+        let agents = crate::read_agents_dir_outcome(&data_path).expect("读取人格目录");
+        for id in ["agent-absent", "agent-null", "agent-blank"] {
+            let agent = agents
+                .iter()
+                .find(|agent| agent.id == id)
+                .unwrap_or_else(|| panic!("{id} 必须是能被读入的一条"));
+            assert!(agent.external.is_none(), "{id} 应该被当成内置智能体");
+        }
+        assert!(
+            !agents_load_diagnostics(&data_path)
+                .iter()
+                .any(|item| item.contains("跳过")),
+            "这三种写法都不该被当成坏条：{:?}",
+            agents_load_diagnostics(&data_path)
+        );
+    }
+
+    #[test]
+    fn agent_external_should_survive_read_write_round_trip() {
+        // 人格编辑器走的就是「读 → 改 → 写回」：external 不能在任一环掉。
+        let data_path = agents_test_data_path();
+        write_agent_file(
+            &data_path,
+            "agent-external",
+            "{\"id\": \"agent-external\", \"name\": \"外部执行者\", \"systemPrompt\": \"p\", \
+             \"external\": {\"backend\": \"acp\", \"program\": \"gemini\", \"model\": \"gemini-2.5-pro\", \
+             \"thinkingLevel\": \"high\"}}",
+        );
+        let first = crate::read_agents_dir_outcome(&data_path).expect("首次读取");
+        let agent = first
+            .iter()
+            .find(|agent| agent.id == "agent-external")
+            .expect("自定义人格必须在");
+        let spec = agent.external.as_ref().expect("external 必须读进来");
+        assert_eq!(spec.backend, "acp");
+        assert_eq!(spec.program.as_deref(), Some("gemini"));
+        assert_eq!(spec.model.as_deref(), Some("gemini-2.5-pro"));
+        assert_eq!(spec.thinking_level.as_deref(), Some("high"));
+        assert!(spec.cwd.is_none());
+
+        crate::write_agents_dir(&data_path, &first).expect("写回人格");
+        // 落盘文件里必须真有这个键：只验「再读一次还在」会被读取路径的兜底糊过去。
+        // 写盘要把外部智能体分流到 `config/external_agents/`，所以这里读的是那份。
+        let written = std::fs::read_to_string(app_layout_external_agent_file_path(
+            &data_path,
+            "agent-external",
+        ))
+        .expect("读回人格文件");
+        assert!(
+            !app_layout_agent_file_path(&data_path, "agent-external").exists(),
+            "外部智能体不该留在 config/agents/ 里"
+        );
+        assert!(
+            written.contains("\"external\""),
+            "写回的人格文件里必须有 external：{written}"
+        );
+        assert!(
+            written.contains("\"model\""),
+            "写回的人格文件里必须带上 model：{written}"
+        );
+        assert!(
+            written.contains("\"thinkingLevel\""),
+            "写回的人格文件里必须带上 thinkingLevel：{written}"
+        );
+
+        let second = crate::read_agents_dir_outcome(&data_path).expect("再次读取");
+        let agent = second
+            .iter()
+            .find(|agent| agent.id == "agent-external")
+            .expect("写回后人格必须在");
+        let spec = agent.external.as_ref().expect("写回后 external 不能丢");
+        assert_eq!(spec.backend, "acp");
+        assert_eq!(spec.program.as_deref(), Some("gemini"));
+        assert_eq!(spec.model.as_deref(), Some("gemini-2.5-pro"));
+        assert_eq!(spec.thinking_level.as_deref(), Some("high"));
+        assert!(spec.cwd.is_none());
+    }
+
+    #[test]
+    fn agent_external_should_appear_in_serialized_agent_json() {
+        // 前端拿到的就是这份序列化输出：字段必须在，且内容完整。
+        let agent: AgentProfile = serde_json::from_str(
+            "{\"id\":\"a\",\"name\":\"A\",\"systemPrompt\":\"p\",\
+             \"external\":{\"backend\":\"codex\",\"program\":\"codex.cmd\",\"cwd\":\"D:/work\",\
+             \"model\":\"gpt-5-codex\",\"thinkingLevel\":\"medium\"}}",
+        )
+        .expect("parse agent");
+        let value = serde_json::to_value(&agent).expect("serialize agent");
+        let external = value
+            .get("external")
+            .expect("带外部执行者的人格，序列化输出里必须有 external");
+        assert_eq!(external["backend"], "codex");
+        assert_eq!(external["program"], "codex.cmd");
+        assert_eq!(external["cwd"], "D:/work");
+        assert_eq!(external["model"], "gpt-5-codex");
+        assert_eq!(external["thinkingLevel"], "medium");
+
+        // 没设 model / thinkingLevel 就不该写出这两个键：读盘的人靠「键在不在」
+        // 判断是否覆盖 CLI 自己的默认，`null` 与「没写」的语义必须分得开。
+        let without_overrides: AgentProfile = serde_json::from_str(
+            "{\"id\":\"b\",\"name\":\"B\",\"systemPrompt\":\"p\",\
+             \"external\":{\"backend\":\"codex\",\"program\":\"codex.cmd\"}}",
+        )
+        .expect("parse agent");
+        let value = serde_json::to_value(&without_overrides).expect("serialize agent");
+        let external = value.get("external").expect("external 必须在");
+        assert!(
+            external.get("model").is_none(),
+            "model 为 None 时不该写出该键：{value}"
+        );
+        assert!(
+            external.get("thinkingLevel").is_none(),
+            "thinkingLevel 为 None 时不该写出该键：{value}"
+        );
+    }
+
+    #[test]
+    fn agent_without_external_should_not_serialize_that_key() {
+        // 老文件一个字节不用改：内置人格的序列化输出里不该出现 external。
+        let agent: AgentProfile =
+            serde_json::from_str("{\"id\":\"a\",\"name\":\"A\",\"systemPrompt\":\"p\"}")
+                .expect("parse agent");
+        let value = serde_json::to_value(&agent).expect("serialize agent");
+        assert!(
+            value.get("external").is_none(),
+            "内置人格不该写出 external 键：{value}"
+        );
+    }
+
+    /// 目录里还剩几个 json 文件（目录不存在算 0）。
+    fn json_file_count(dir: &PathBuf) -> usize {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            return 0;
+        };
+        entries
+            .flatten()
+            .filter(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .and_then(|value| value.to_str())
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+            })
+            .count()
+    }
+
+    /// 测试用假 CLI：绝对路径 + 真实存在的文件，`resolve_program_path` 对显式路径判存在。
+    fn fake_external_cli(name: &str) -> String {
+        let path = std::env::temp_dir().join(format!("eca-fake-cli-{}-{name}.exe", Uuid::new_v4()));
+        std::fs::write(&path, b"fake cli").expect("write fake cli");
+        path.to_string_lossy().to_string()
+    }
+
+    /// 直接读盘，不读缓存：这里要断言的是「盘上留下了什么」。
+    fn agents_by_program(state: &AppState, program: &str) -> Vec<AgentProfile> {
+        crate::read_agents_dir_outcome(&state.data_path)
+            .expect("读取人格")
+            .into_iter()
+            .filter(|agent| {
+                agent.external.as_ref().and_then(|spec| spec.program.as_deref()) == Some(program)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn enabling_the_same_external_cli_twice_keeps_one_agent() {
+        let state = config_test_state();
+        let program = fake_external_cli("acp");
+        crate::set_external_agent_enabled_inner(
+            &state,
+            "acp",
+            &program,
+            "外部 A",
+            Some("m-1"),
+            Some("high"),
+            true,
+        )
+        .expect("首次启用");
+        crate::set_external_agent_enabled_inner(
+            &state,
+            "acp",
+            &program,
+            "外部 A",
+            Some("m-2"),
+            Some("low"),
+            true,
+        )
+        .expect("再次启用");
+        let agents = agents_by_program(&state, &program);
+        assert_eq!(agents.len(), 1, "同一个 backend+program 只能有一份");
+        // 已经存在时只更新 model 与思考档位；名字属于用户的编辑成果，不被覆盖。
+        assert_eq!(
+            agents[0]
+                .external
+                .as_ref()
+                .and_then(|spec| spec.model.as_deref()),
+            Some("m-2")
+        );
+        assert_eq!(
+            agents[0]
+                .external
+                .as_ref()
+                .and_then(|spec| spec.thinking_level.as_deref()),
+            Some("low")
+        );
+        assert_eq!(agents[0].name, "外部 A");
+    }
+
+    #[test]
+    fn discovered_models_should_land_in_the_agent_config() {
+        // 清单存进配置文件：会话输入区直接读它渲染，不必每次开会话都起一次 CLI。
+        let state = config_test_state();
+        let program = fake_external_cli("acp");
+        crate::set_external_agent_enabled_inner(&state, "acp", &program, "外部 M", None, None, true)
+            .expect("启用");
+
+        let models = vec![
+            crate::DiscoveredModel {
+                id: "prov/m1".to_string(),
+                label: "Prov / M1".to_string(),
+                is_default: true,
+                thinking_levels: Vec::new(),
+            },
+            crate::DiscoveredModel {
+                id: "prov/m2".to_string(),
+                label: "Prov / M2".to_string(),
+                is_default: false,
+                thinking_levels: Vec::new(),
+            },
+        ];
+        crate::write_external_agent_models(&state, "acp", &program, &models).expect("写回清单");
+
+        let agents = agents_by_program(&state, &program);
+        assert_eq!(agents.len(), 1);
+        let stored = agents[0]
+            .external
+            .as_ref()
+            .expect("外部智能体有 external")
+            .models
+            .clone();
+        assert_eq!(stored.len(), 2, "两条清单都要落盘");
+        assert_eq!(stored[0].id, "prov/m1");
+        assert!(stored[0].is_default, "默认项要保留标记");
+        assert_eq!(stored[1].label, "Prov / M2");
+    }
+
+    #[test]
+    fn enabling_external_agent_should_land_in_external_agents_dir() {
+        // 外部智能体不能和内置/自定义人格住一个文件夹。
+        let state = config_test_state();
+        let program = fake_external_cli("codex");
+        crate::set_external_agent_enabled_inner(
+            &state, "codex", &program, "外部 B", None, None, true,
+        )
+        .expect("启用");
+        let agent_id = agents_by_program(&state, &program)
+            .first()
+            .expect("启用后必须有一条")
+            .id
+            .clone();
+        assert!(
+            app_layout_external_agent_file_path(&state.data_path, &agent_id).is_file(),
+            "外部智能体的文件必须在 config/external_agents/ 下"
+        );
+        assert!(
+            !app_layout_agent_file_path(&state.data_path, &agent_id).exists(),
+            "外部智能体不该出现在 config/agents/ 下"
+        );
+        // 启用会顺带把内置人格落盘（首次保存），记下此刻人格目录的文件数：
+        // 停用只该动外部目录，人格目录的数不能变。
+        let agents_dir_after_enable = json_file_count(&app_layout_agents_dir(&state.data_path));
+
+        crate::set_external_agent_enabled_inner(
+            &state, "codex", &program, "外部 B", None, None, false,
+        )
+        .expect("停用");
+        assert!(
+            !app_layout_external_agent_file_path(&state.data_path, &agent_id).exists(),
+            "停用后 config/external_agents/ 不能留残留"
+        );
+        assert!(
+            !app_layout_agent_file_path(&state.data_path, &agent_id).exists(),
+            "停用后 config/agents/ 也不能留残留"
+        );
+        assert!(
+            json_file_count(&app_layout_external_agents_dir(&state.data_path)) == 0,
+            "停用后外部智能体目录里不该还剩任何 json"
+        );
+        assert_eq!(
+            json_file_count(&app_layout_agents_dir(&state.data_path)),
+            agents_dir_after_enable,
+            "停用只该动外部目录，人格目录的文件数必须不变"
+        );
+    }
+
+    #[test]
+    fn read_agents_should_merge_built_in_custom_and_external() {
+        // 存储分家、视图合一：三类人格要在同一次读取里都看到。
+        let data_path = agents_test_data_path();
+        write_agent_file(&data_path, "custom-plain", &agent_file_json("custom-plain", "自定义"));
+        let external_path = app_layout_external_agent_file_path(&data_path, "agent-ext");
+        std::fs::create_dir_all(external_path.parent().expect("external dir"))
+            .expect("create external dir");
+        std::fs::write(
+            &external_path,
+            "{\"id\":\"agent-ext\",\"name\":\"外部\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"acp\",\"program\":\"gemini\"}}",
+        )
+        .expect("写外部智能体");
+
+        let agents = crate::read_agents_dir_outcome(&data_path).expect("读取人格");
+        assert!(
+            agents.iter().any(|agent| agent.external.is_none() && agent.id == "custom-plain"),
+            "自定义人格要从 config/agents/ 读到"
+        );
+        let external = agents
+            .iter()
+            .find(|agent| agent.id == "agent-ext")
+            .expect("外部智能体要从 config/external_agents/ 读到");
+        assert_eq!(
+            external.external.as_ref().map(|spec| spec.backend.as_str()),
+            Some("acp")
+        );
+        assert!(
+            agents.iter().any(|agent| agent.id == "default-agent"),
+            "内置人格必须仍然在名单里：{:?}",
+            agents.iter().map(|agent| agent.id.as_str()).collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn external_agent_spec_should_reach_the_frontend() {
+        // 界面靠 `external` 认「这是外部执行者」：序列化时丢了它，前端永远认不出来，
+        // 表现就是外部会话照旧摆着内部模型选择器。
+        let data_path = agents_test_data_path();
+        let external_path = app_layout_external_agent_file_path(&data_path, "agent-ext");
+        std::fs::create_dir_all(external_path.parent().expect("external dir"))
+            .expect("create external dir");
+        std::fs::write(
+            &external_path,
+            "{\"id\":\"agent-ext\",\"name\":\"外部\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"qoder\",\"program\":\"qodercli\",\"model\":\"q/claude\"}}",
+        )
+        .expect("写外部智能体");
+
+        let agents = crate::read_agents_dir_outcome(&data_path).expect("读取人格");
+        let external = agents
+            .iter()
+            .find(|agent| agent.id == "agent-ext")
+            .expect("外部智能体");
+        let value = serde_json::to_value(external).expect("序列化人格");
+        let spec = value.get("external").unwrap_or(&serde_json::Value::Null);
+        assert_eq!(
+            spec.get("backend").and_then(serde_json::Value::as_str),
+            Some("qoder"),
+            "external.backend 必须到前端：{value}"
+        );
+        assert_eq!(
+            spec.get("program").and_then(serde_json::Value::as_str),
+            Some("qodercli"),
+            "external.program 必须到前端：{value}"
+        );
+    }
+
+    #[test]
+    fn external_agents_dir_should_survive_broken_and_foreign_files() {
+        // 外部目录里放脏东西：坏 JSON、一条根本不是外部智能体的条目、一条 backend 被写空的
+        // 条目（`normalize_agent` 会把它归一成 external=None）。三种都只跳过各自那一条，
+        // 不能带走同一目录里正常的那些。
+        let data_path = agents_test_data_path();
+        let dir = app_layout_external_agents_dir(&data_path);
+        std::fs::create_dir_all(&dir).expect("create external dir");
+        let broken = dir.join("broken.json");
+        std::fs::write(&broken, "{ 这不是 JSON").expect("写坏文件");
+        let foreign = dir.join("foreign.json");
+        std::fs::write(
+            &foreign,
+            "{\"id\":\"agent-foreign\",\"name\":\"放错地方的内置人格\",\"systemPrompt\":\"p\"}",
+        )
+        .expect("写放错的条目");
+        let blank_backend = dir.join("blank-backend.json");
+        std::fs::write(
+            &blank_backend,
+            "{\"id\":\"agent-blank-backend\",\"name\":\"backend 被写空\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"   \"}}",
+        )
+        .expect("写 backend 为空的条目");
+        std::fs::write(
+            dir.join("agent-good.json"),
+            "{\"id\":\"agent-good\",\"name\":\"外部\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"acp\"}}",
+        )
+        .expect("写正常条目");
+
+        let agents = crate::read_agents_dir_outcome(&data_path).expect("读取人格");
+        assert!(
+            agents.iter().any(|agent| agent.id == "agent-good"),
+            "坏文件与放错的条目都不能带走正常的外部智能体"
+        );
+        assert!(
+            !agents.iter().any(|agent| agent.id == "agent-foreign"),
+            "外部目录里没有 external 的条目必须被跳过"
+        );
+        let diagnostics = agents_load_diagnostics(&data_path);
+        assert!(
+            diagnostics.iter().any(|item| item.contains("broken.json")),
+            "坏文件要记一条诊断：{diagnostics:?}"
+        );
+        assert!(
+            diagnostics
+                .iter()
+                .any(|item| item.contains("foreign.json") && item.contains("外部智能体")),
+            "放错的条目要记一条诊断：{diagnostics:?}"
+        );
+
+        // 读侧跳过之后紧接着写一轮：这三个文件都读不出来或不像外部智能体，id 自然不在
+        // keep_ids 里。若清理按「id 不在名单里」判死，用户手改坏一个字段就换来一次静默删除。
+        crate::write_agents_dir(&data_path, &agents).expect("写一轮");
+        assert!(broken.is_file(), "解析不了的文件不能被写盘顺手删掉");
+        assert!(foreign.is_file(), "不带 external 的条目不能被写盘顺手删掉");
+        assert!(
+            blank_backend.is_file(),
+            "backend 被写空（external 归一成 None）的条目不能被写盘顺手删掉"
+        );
+        assert!(
+            dir.join("agent-good.json").is_file(),
+            "正常的外部智能体写盘后仍在"
+        );
+        // 人格目录里也不该冒出它：外部智能体只在外部目录。
+        assert!(!app_layout_agent_file_path(&data_path, "agent-good").exists());
+    }
+
+    #[test]
+    fn external_agents_dir_write_failure_should_keep_legacy_file_in_agents_dir() {
+        // 顺序必须「先写外部目录、后写人格目录」：人格目录那趟会顺手清掉遗留的 external 文件，
+        // 若它先跑，外部目录写失败时那份人格已经被删了，只剩内存缓存撑到重启。
+        let data_path = agents_test_data_path();
+        let legacy = write_agent_file(
+            &data_path,
+            "agent-legacy-external",
+            "{\"id\":\"agent-legacy-external\",\"name\":\"旧位置\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"codex\"}}",
+        );
+        let agents = crate::read_agents_dir_outcome(&data_path).expect("读取人格");
+        assert!(agents.iter().any(|agent| agent.id == "agent-legacy-external"));
+
+        // 用一个同名文件占住外部目录路径：`create_dir_all` 必失败，效果同「目录不可写」。
+        let external_dir = app_layout_external_agents_dir(&data_path);
+        std::fs::create_dir_all(external_dir.parent().expect("config dir")).expect("create config");
+        std::fs::write(&external_dir, b"not a directory").expect("占住外部目录路径");
+
+        crate::write_agents_dir(&data_path, &agents).expect_err("外部目录写不进去必须报错");
+        assert!(
+            legacy.is_file(),
+            "外部目录写失败时，人格目录里那份遗留件必须原样留着"
+        );
+    }
+
+    #[test]
+    fn agent_with_external_in_agents_dir_should_move_to_external_on_write() {
+        // 历史数据或手改可能把外部智能体写在 config/agents/ 里：读到照收，写盘时自愈，
+        // 把它挪到外部目录，不留两份。
+        let data_path = agents_test_data_path();
+        write_agent_file(
+            &data_path,
+            "agent-legacy-external",
+            "{\"id\":\"agent-legacy-external\",\"name\":\"旧位置\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"codex\"}}",
+        );
+        let agents = crate::read_agents_dir_outcome(&data_path).expect("读取人格");
+        assert!(
+            agents.iter().any(|agent| agent.id == "agent-legacy-external"),
+            "写在人格目录里的外部条目也要读得到"
+        );
+
+        crate::write_agents_dir(&data_path, &agents).expect("写回");
+        assert!(
+            app_layout_external_agent_file_path(&data_path, "agent-legacy-external").is_file(),
+            "写盘时要把它挪到外部智能体目录"
+        );
+        assert!(
+            !app_layout_agent_file_path(&data_path, "agent-legacy-external").exists(),
+            "人格目录里那份要被清掉，不能留两份"
+        );
+    }
+
+    #[test]
+    fn agents_cache_should_follow_external_agent_dir_changes() {
+        // 外部智能体的启停不改人格目录的 mtime；缓存时间戳只看人格目录的话，
+        // 盘上变了缓存也不失效，界面上点了开关没反应。
+        let state = config_test_state();
+        // 先放一份自定义人格：让 config/agents/ 真的存在、mtime 有值。目录不存在时
+        // 时间戳是 None，缓存永不命中，这条用例会变成假绿。
+        write_agent_file(
+            &state.data_path,
+            "agent-plain",
+            &agent_file_json("agent-plain", "自定义"),
+        );
+        let before = crate::state_read_agents_cached(&state).expect("首次读取");
+        assert!(!before.iter().any(|agent| agent.id == "agent-ext-cache"));
+        // mtime 精度有限，等一帧再改盘，否则「变了」可能看不出来。
+        std::thread::sleep(std::time::Duration::from_millis(30));
+
+        let path = app_layout_external_agent_file_path(&state.data_path, "agent-ext-cache");
+        std::fs::create_dir_all(path.parent().expect("external dir")).expect("create dir");
+        std::fs::write(
+            &path,
+            "{\"id\":\"agent-ext-cache\",\"name\":\"外部\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"acp\"}}",
+        )
+        .expect("写外部智能体");
+
+        let after = crate::state_read_agents_cached(&state).expect("再次读取");
+        assert!(
+            after.iter().any(|agent| agent.id == "agent-ext-cache"),
+            "外部目录变了，人格缓存必须失效"
+        );
+    }
+
+    #[test]
+    fn disabling_then_enabling_external_agent_rebuilds_it() {
+        let state = config_test_state();
+        let program = fake_external_cli("codex");
+        crate::set_external_agent_enabled_inner(&state, "codex", &program, "外部 B", None, None, true)
+            .expect("启用");
+        let first = agents_by_program(&state, &program);
+        assert_eq!(first.len(), 1);
+        let first_file = app_layout_external_agent_file_path(&state.data_path, &first[0].id);
+        assert!(first_file.is_file(), "启用后人格文件必须在盘上");
+        assert!(
+            !app_layout_agent_file_path(&state.data_path, &first[0].id).exists(),
+            "外部智能体的文件不该落在 config/agents/ 下"
+        );
+
+        crate::set_external_agent_enabled_inner(&state, "codex", &program, "外部 B", None, None, false)
+            .expect("停用");
+        assert!(
+            agents_by_program(&state, &program).is_empty(),
+            "停用后不该再有这份人格"
+        );
+        assert!(!first_file.is_file(), "停用要把人格文件一起删掉");
+        // 再停一次也成功（幂等）。
+        crate::set_external_agent_enabled_inner(&state, "codex", &program, "外部 B", None, None, false)
+            .expect("重复停用幂等");
+
+        crate::set_external_agent_enabled_inner(&state, "codex", &program, "外部 B", None, None, true)
+            .expect("重建");
+        let rebuilt = agents_by_program(&state, &program);
+        assert_eq!(rebuilt.len(), 1, "重建后仍然只有一份");
+        assert_eq!(rebuilt[0].name, "外部 B");
+    }
+
+    #[test]
+    fn disabling_external_agent_in_use_is_refused_and_keeps_the_file() {
+        let state = config_test_state();
+        let program = fake_external_cli("claude");
+        crate::set_external_agent_enabled_inner(&state, "claude", &program, "外部 C", None, None, true)
+            .expect("启用");
+        let agent = agents_by_program(&state, &program).remove(0);
+        let file_path = app_layout_external_agent_file_path(&state.data_path, &agent.id);
+        assert!(file_path.is_file());
+
+        let mut conversation = build_test_conversation("conv-uses-external", "用到外部智能体");
+        conversation.agent_id = agent.id.clone();
+        state_write_conversation_cached(&state, &conversation).expect("写会话");
+
+        let err = crate::set_external_agent_enabled_inner(
+            &state, "claude", &program, "外部 C", None, None, false,
+        )
+        .expect_err("被会话引用必须拒绝停用");
+        match err {
+            crate::ExternalAgentToggleError::AgentInUse {
+                agent_id,
+                conversation_ids,
+            } => {
+                assert_eq!(agent_id, agent.id);
+                assert_eq!(conversation_ids, vec!["conv-uses-external".to_string()]);
+            }
+            other => panic!("期望 AgentInUse，实际 {other:?}"),
+        }
+        assert!(file_path.is_file(), "拒绝停用时文件不能被删");
+        assert_eq!(agents_by_program(&state, &program).len(), 1);
+    }
+
+    #[test]
+    fn migration_backup_should_cover_both_agent_dirs() {
+        // 只备人格目录的话，迁移失败按备份回滚时外部智能体会全没。
+        let state = config_test_state();
+        write_agent_file(
+            &state.data_path,
+            "agent-plain",
+            &agent_file_json("agent-plain", "自定义"),
+        );
+        let external_path = app_layout_external_agent_file_path(&state.data_path, "agent-ext");
+        std::fs::create_dir_all(external_path.parent().expect("external dir"))
+            .expect("create external dir");
+        std::fs::write(
+            &external_path,
+            "{\"id\":\"agent-ext\",\"name\":\"外部\",\"systemPrompt\":\"\",\
+             \"external\":{\"backend\":\"acp\"}}",
+        )
+        .expect("写外部智能体");
+
+        let backup_dir = std::env::temp_dir().join(format!("eca-backup-{}", Uuid::new_v4()));
+        crate::backup_agent_dirs(&state, &backup_dir).expect("备份两个目录");
+        let backup_root = backup_dir.join("layout").join("config");
+        assert!(
+            backup_root.join("agents").join("agent-plain.json").is_file(),
+            "人格目录要被备份"
+        );
+        assert!(
+            backup_root
+                .join("external_agents")
+                .join("agent-ext.json")
+                .is_file(),
+            "外部智能体目录也要被备份"
+        );
+    }
+
+    #[test]
+    fn enabling_should_match_hand_written_agent_with_path_and_other_case() {
+        // 手写的人格常把 program 存成完整路径、backend 大小写也不固定；扫描给的却是裸
+        // 文件名、小写 backend。两套口径必须认成同一条，否则开关一开就多出一份重复人格。
+        let state = config_test_state();
+        let program_path = fake_external_cli("codex");
+        let program_name = std::path::Path::new(&program_path)
+            .file_name()
+            .expect("假 CLI 有文件名")
+            .to_string_lossy()
+            .to_string();
+        let hand_written: AgentProfile = serde_json::from_value(serde_json::json!({
+            "id": "agent-hand-written",
+            "name": "手写的 Codex",
+            "systemPrompt": "",
+            "external": { "backend": "CODEX", "program": program_name },
+        }))
+        .expect("构造手写人格");
+        crate::write_agents_dir(&state.data_path, &[hand_written]).expect("写盘");
+
+        // 启用时传的是解析后的绝对路径（扫描就是这么给的），人格里存的是裸文件名。
+        crate::set_external_agent_enabled_inner(
+            &state,
+            "codex",
+            &program_path,
+            "扫描给的 Codex",
+            Some("m-match"),
+            Some("high"),
+            true,
+        )
+        .expect("启用应当命中手写那条");
+
+        let agents = crate::read_agents_dir_outcome(&state.data_path).expect("读取人格");
+        let externals: Vec<&AgentProfile> = agents
+            .iter()
+            .filter(|agent| {
+                agent
+                    .external
+                    .as_ref()
+                    .is_some_and(|spec| spec.backend.eq_ignore_ascii_case("codex"))
+            })
+            .collect();
+        assert_eq!(externals.len(), 1, "同一份 CLI 不该被认成两条");
+        assert_eq!(externals[0].id, "agent-hand-written", "命中的必须是原来那份");
+        assert_eq!(externals[0].name, "手写的 Codex", "名字是用户的编辑成果，不能被覆盖");
+        // 命中后要把 program 换成这次传入的那个：同一 CLI 装两份时，不换就一直拉起旧的。
+        assert_eq!(
+            externals[0]
+                .external
+                .as_ref()
+                .and_then(|spec| spec.program.as_deref()),
+            Some(program_path.as_str()),
+            "命中后 program 必须回写成本次传入的路径"
+        );
+        assert_eq!(
+            externals[0]
+                .external
+                .as_ref()
+                .and_then(|spec| spec.model.as_deref()),
+            Some("m-match")
+        );
+    }
+
+    #[test]
+    fn enabling_unknown_external_cli_is_reported_as_not_found() {
+        let state = config_test_state();
+        let err = crate::set_external_agent_enabled_inner(
+            &state,
+            "acp",
+            "p-ai-no-such-cli-8f21",
+            "外部 D",
+            None,
+            None,
+            true,
+        )
+        .expect_err("找不到 CLI 必须报错");
+        assert!(
+            matches!(err, crate::ExternalAgentToggleError::CliNotFound { .. }),
+            "实际 {err:?}"
+        );
+        assert!(agents_by_program(&state, "p-ai-no-such-cli-8f21").is_empty());
     }
 
     #[test]
@@ -4232,6 +4999,7 @@ maxOutputTokens = 8192
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         });
 
         write_agents_shard(&data_path, &agents).expect("写入人格");

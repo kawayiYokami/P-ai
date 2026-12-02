@@ -395,6 +395,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
                 cumulative_usage: ConversationCumulativeUsage::default(),
+                external_agent: None,
                 is_draft: false,
             },
             Conversation {
@@ -437,6 +438,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
                 cumulative_usage: ConversationCumulativeUsage::default(),
+                external_agent: None,
                 is_draft: false,
             },
         ];
@@ -567,6 +569,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
                 cumulative_usage: ConversationCumulativeUsage::default(),
+                external_agent: None,
                 is_draft: false,
             },
             Conversation {
@@ -609,6 +612,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
                 cumulative_usage: ConversationCumulativeUsage::default(),
+                external_agent: None,
                 is_draft: false,
             },
         ];
@@ -770,6 +774,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         };
 
@@ -845,6 +850,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         };
 
@@ -1675,6 +1681,7 @@
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         }
     }
 
@@ -1851,6 +1858,7 @@
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         }];
         let current_assistant = remote_im_test_secretary_assistant_context();
         let mut messages = Vec::<ChatMessage>::new();
@@ -2031,6 +2039,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         };
         let assistant = RemoteImConversationAssistantContext {
@@ -5130,6 +5139,7 @@
             team: TeamState::default(),
             last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }

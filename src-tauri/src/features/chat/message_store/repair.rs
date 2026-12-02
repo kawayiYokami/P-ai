@@ -848,6 +848,7 @@ mod chat_metadata_repair_tests {
             team: TeamState::default(),
             last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }

@@ -680,6 +680,7 @@ fn test_conversation_with_kind(kind: &str) -> Conversation {
     Conversation {
         short_id: None,
         id: format!("conversation-kind-{kind}"),
+        external_agent: None,
         title: String::new(),
         agent_id: DEFAULT_AGENT_ID.to_string(),
         bound_conversation_id: None,
@@ -802,6 +803,7 @@ mod summary_context_title_tests {
             issue_next_number: 0,
             loaded_mcp_tools: Vec::new(),
             id: "conversation-a".to_string(),
+            external_agent: None,
             title: String::new(),
             agent_id: "agent-a".to_string(),
             bound_conversation_id: None,
@@ -1234,6 +1236,7 @@ fn build_conversation_record(
         issue_next_number: 0,
         loaded_mcp_tools: Vec::new(),
         last_error: None,
+        external_agent: None,
     }
 }
 
@@ -3646,6 +3649,7 @@ fn build_prompt_with_mode(
         issue_next_number: conversation.issue_next_number,
         loaded_mcp_tools: conversation.loaded_mcp_tools.clone(),
         last_error: conversation.last_error.clone(),
+        external_agent: conversation.external_agent.clone(),
     };
     let recall_memory_ids = collect_prompt_retrieved_memory_ids(&enriched_conversation.messages);
     let recall_memories = if recall_memory_ids.is_empty() {

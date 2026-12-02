@@ -1,5 +1,6 @@
 import { computed } from "vue";
 import type { ChatMentionEntry } from "../../../types/app";
+import { externalAgentLogoUrl } from "../../config/utils/external-agent-logo";
 import { resolveModelRoleApiConfigId } from "../../config/utils/model-role-options";
 import { buildAgentPersonaOptions } from "../../shared/agent-persona-options";
 
@@ -108,6 +109,30 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
     }
     return next;
   });
+  /**
+   * 外部 CLI 自己的品牌图标（program → 内置静态资源 url）。
+   *
+   * 图标是前端静态资源，三端同一份，同步就能算出来：不调后端命令、不发请求，
+   * 也就不会出现「头像先空一格再跳出来」。
+   *
+   * 取 `on-dark` 版：会话头像的槽位底色是 `--color-neutral`，三套主题下都是深色，
+   * 单色标记（claude / codex / opencode / kimi / trae / devin）的黑版在这里等于没有。
+   */
+  const externalAgentIconMap = computed<Record<string, string>>(() => {
+    const next: Record<string, string> = {};
+    for (const persona of bindings.personas.value) {
+      const program = String(persona?.external?.program || "").trim();
+      if (!program || next[program]) continue;
+      const url = externalAgentLogoUrl({
+        backend: persona?.external?.backend,
+        program,
+        variant: "on-dark",
+      });
+      if (url) next[program] = url;
+    }
+    return next;
+  });
+
   const chatPersonaAvatarUrlMap = computed<Record<string, string>>(() => {
     const next: Record<string, string> = {};
     for (const persona of bindings.personas.value) {
@@ -116,7 +141,17 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
       const url = bindings.resolveAvatarUrl(persona.avatarPath, persona.avatarUpdatedAt);
       if (url) {
         next[id] = url;
-      } else if (!persona.isBuiltInUser && persona.id !== "user-persona") {
+        continue;
+      }
+      // 外部执行者还没上传头像时，用它自己 CLI 的图标：那是它本来的标志，
+      // 拿 PAI 的品牌 logo 顶上等于给它换了个身份。
+      const program = String(persona.external?.program || "").trim();
+      const cliIcon = program ? String(externalAgentIconMap.value[program] || "").trim() : "";
+      if (cliIcon) {
+        next[id] = cliIcon;
+        continue;
+      }
+      if (!persona.isBuiltInUser && persona.id !== "user-persona") {
         next[id] = bindings.resolveBrandAvatarUrl();
       }
     }

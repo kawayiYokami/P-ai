@@ -545,6 +545,7 @@
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         }
     }
 

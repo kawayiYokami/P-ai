@@ -680,6 +680,80 @@ export type CatalogInstallResult = {
   writtenPaths: string[];
 };
 
+/**
+ * 外部 CLI 后端类型（与后端 `scan_external_agents` 的候选表一致）。
+ *
+ * 取值是「适配器」，不是产品：`acp` 这类适配器名对应的是启动方式，与产品名不必然同名。
+ * 加一家候选时这里必须跟着加，否则前端拿到新值要么报类型错、要么被 `as` 绕过之后静默错。
+ * 权威来源是 `src-tauri/src/features/system/commands/external_agent_scan.rs` 的
+ * `EXTERNAL_AGENT_CANDIDATES`，一共 15 个不同 backend。
+ */
+export type ExternalAgentBackend =
+  | "claude"
+  | "codebuddy"
+  | "codex"
+  | "acp"
+  | "qoder"
+  | "agy"
+  | "pi"
+  | "kimi"
+  | "kiro"
+  | "traecli"
+  | "grok"
+  | "devin"
+  | "dsh"
+  | "copilot"
+  | "muse";
+
+/** 本机扫描到的外部 CLI：只描述「装着什么」，不含任何绑定/执行者语义 */
+export type ExternalAgentScanItem = {
+  backend: ExternalAgentBackend;
+  displayName: string;
+  program: string;
+  /** 解析到的绝对路径：未安装的候选后端不返回，所以一定有值 */
+  path: string;
+  version: string | null;
+  available: boolean;
+  /** 已启用时对应的外部智能体（AgentProfile）id；未启用为 null 或缺省 */
+  enabledAgentId?: string | null;
+  /** 已启用时保存的模型 id；未启用或缺省表示用 CLI 默认 */
+  model?: string | null;
+  /** 已启用时保存的思考档位；缺省/ null 表示不覆盖 CLI 自己的配置 */
+  thinkingLevel?: string | null;
+};
+
+/** 一个可选模型的思考档位 */
+export type ExternalAgentThinkingLevel = {
+  value: string;
+  label: string;
+};
+
+/** 一个可选模型 */
+export type ExternalAgentModelOption = {
+  id: string;
+  label: string;
+  isDefault?: boolean;
+  thinkingLevels: ExternalAgentThinkingLevel[];
+};
+
+/** `list_external_agent_models` 的返回：永远不抛错，不支持就 supported=false */
+export type ExternalAgentModelDiscovery = {
+  supported: boolean;
+  models: ExternalAgentModelOption[];
+};
+
+/** `set_external_agent_enabled` 的入参 */
+export type SetExternalAgentEnabledInput = {
+  backend: ExternalAgentBackend;
+  program: string;
+  displayName: string;
+  /** 原样传给 CLI 的模型 id；null 表示用 CLI 默认 */
+  model: string | null;
+  /** 思考档位，独立于 model；null 表示不覆盖 CLI 自己的配置 */
+  thinkingLevel: string | null;
+  enabled: boolean;
+};
+
 export type SkillListResult = {
   skills: SkillSummaryItem[];
   errors: WorkspaceLoadError[];
@@ -797,6 +871,24 @@ export type PersonaProfile = {
   isBuiltInSystem?: boolean;
   source?: string;
   scope?: string;
+  /**
+   * 外部执行者：存在表示这个智能体的「执行那一步」交给外部 CLI，模型与档位由该 CLI 决定，
+   * 界面不得再摆 PAI 内部模型选择器。
+   */
+  external?: {
+    backend: string;
+    program?: string | null;
+    model?: string | null;
+    thinkingLevel?: string | null;
+    cwd?: string | null;
+    /** 上次发现到的可用模型清单（落在这份配置里，界面直接读，不必每次起 CLI） */
+    models?: Array<{
+      id: string;
+      label: string;
+      isDefault?: boolean;
+      thinkingLevels?: Array<{ value: string; label: string }>;
+    }>;
+  } | null;
 };
 
 export type MessagePart =
@@ -1164,6 +1256,13 @@ export type UnarchivedConversationSummary = {
   detachedWindowLabel?: string;
   previewMessages?: ConversationPreviewMessage[];
   state?: ConversationListItemState;
+  /** 会话上记录的外部模型：这条会话里选过的模型。空表示没选过。
+   *  与人格上的 `external.model` 是两件事——人格那份只是新建会话时的默认值。 */
+  externalModel?: string;
+  /** 会话上记录的外部思考档位，口径同 externalModel。 */
+  externalThinkingLevel?: string;
+  /** 这条会话有没有外部执行绑定记录：用来区分「显式选了 CLI 默认」与「从没选过」。 */
+  externalBindingPresent?: boolean;
 };
 
 export type ChildConversationSummary = {
@@ -1271,6 +1370,13 @@ export type ChatConversationOverviewItem = {
   backgroundStatus?: "completed" | "failed";
   previewMessages?: ConversationPreviewMessage[];
   state?: ConversationListItemState;
+  /** 会话上记录的外部模型：这条会话里选过的模型。空表示没选过。
+   *  与人格上的 `external.model` 是两件事——人格那份只是新建会话时的默认值。 */
+  externalModel?: string;
+  /** 会话上记录的外部思考档位，口径同 externalModel。 */
+  externalThinkingLevel?: string;
+  /** 这条会话有没有外部执行绑定记录：用来区分「显式选了 CLI 默认」与「从没选过」。 */
+  externalBindingPresent?: boolean;
 };
 
 export type ConversationForwardTarget = {

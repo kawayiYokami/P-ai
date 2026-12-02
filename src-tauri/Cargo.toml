@@ -1,3 +1,19 @@
+# 外部 agent 执行者是独立 crate（AGENTS.md R1：新功能域不并进主编译单元）。
+[workspace]
+members = [
+    "crates/external-agent",
+    "crates/external-agent-core",
+    "crates/external-agent-process",
+    "crates/external-agent-copilot",
+    "crates/external-agent-acp",
+    "crates/external-agent-claude",
+    "crates/external-agent-codex",
+    "crates/external-agent-pi",
+    "crates/external-agent-dsh",
+    "crates/external-agent-muse",
+]
+resolver = "2"
+
 [package]
 name = "easy-call-ai"
 version = "0.98.18"
@@ -42,7 +58,7 @@ tauri-plugin-log = "=2.10.2"
 time = { version = "=0.3.55", features = ["local-offset"] }
 rmcp = { version = "=3.11.0", features = ["auth", "client", "macros", "transport-child-process", "transport-io", "transport-streamable-http-client", "transport-streamable-http-client-reqwest"] }
 async-trait = "=0.1.92"
-tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time"] }
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "process", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
 tokio-tungstenite = { version = "=0.30.0", features = ["rustls-tls-webpki-roots"] }
 axum = { version = "=0.8.9", features = ["ws"] }
@@ -98,6 +114,7 @@ gix-ignore = "=0.25.0"
 bstr = "=1.14.0"
 trash = "=5.4.0"
 agent-client-protocol = { version = "=5.5.1", features = ["stdio"] }
+external-agent = { path = "crates/external-agent" }
 jsonc-parser = { version = "=0.34.0", features = ["serde", "serde_json"] }
 
 [features]

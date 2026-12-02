@@ -50,6 +50,7 @@ import {
   previewTransportConfigMigrationPackage,
   probeTransportConversationStream,
   requestRemotePasswordFromParent,
+  setExternalAgentEnabled,
   unbindTransportConversationStream,
 } from "./tauri-api";
 
@@ -813,5 +814,54 @@ describe("pickBrowserTransportFiles 安卓 focus/change 时序", () => {
     } finally {
       host.restore();
     }
+  });
+});
+
+describe("外部智能体设置命令", () => {
+  afterEach(() => {
+    invokeMock.mockReset();
+    Reflect.deleteProperty(globalThis, "window");
+  });
+
+  it("setExternalAgentEnabled 把 thinkingLevel 与 model 一起透传给后端", async () => {
+    installNativeRuntime();
+    invokeMock.mockResolvedValue(undefined);
+
+    await setExternalAgentEnabled({
+      backend: "claude",
+      program: "claude",
+      displayName: "Claude Code",
+      model: "opus",
+      thinkingLevel: "high",
+      enabled: true,
+    });
+
+    expect(invokeMock).toHaveBeenCalledWith("set_external_agent_enabled", {
+      backend: "claude",
+      program: "claude",
+      displayName: "Claude Code",
+      model: "opus",
+      thinkingLevel: "high",
+      enabled: true,
+    });
+  });
+
+  it("不选档位时 null 也要如实传出（后端靠 null 判定不覆盖 CLI 配置）", async () => {
+    installNativeRuntime();
+    invokeMock.mockResolvedValue(undefined);
+
+    await setExternalAgentEnabled({
+      backend: "claude",
+      program: "claude",
+      displayName: "Claude Code",
+      model: null,
+      thinkingLevel: null,
+      enabled: false,
+    });
+
+    const args = invokeMock.mock.calls.find(([command]) => command === "set_external_agent_enabled")?.[1] as Record<string, unknown>;
+    // null 不能被适配层当成「没有这个字段」抹掉：抹掉后后端读到 None，语义从「不覆盖」变成「没传」
+    expect(Object.prototype.hasOwnProperty.call(args, "thinkingLevel")).toBe(true);
+    expect(args.thinkingLevel).toBeNull();
   });
 });

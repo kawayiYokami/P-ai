@@ -96,6 +96,8 @@ export function useChatFlow(options: UseChatFlowOptions) {
     latestUserText: options.latestUserText,
     latestUserImages: options.latestUserImages,
     getSession: options.getSession,
+    isExternalSession: options.isExternalSession,
+    onSendBlocked: options.onSendBlocked,
     getConversationId: options.getConversationId,
     buildQueuedAttachmentPayload,
     buildImageAttachmentPayload,

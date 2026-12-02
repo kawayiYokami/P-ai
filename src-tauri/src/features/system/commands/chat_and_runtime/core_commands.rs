@@ -645,17 +645,24 @@ fn build_user_mention_dispatch_plans(
             });
             continue;
         }
-        let target_api_config_ids = delegate_target_chat_api_config_ids(app_config, target_agent);
-        if target_api_config_ids.is_empty() {
-            mention_failures.push(UserMentionFailurePlan {
-                root_conversation_id: root_conversation_id.to_string(),
-                source_agent_id: source_agent_id.to_string(),
-                target_agent_id: target_agent_id.clone(),
-                target_agent_name: target_agent_name.clone(),
-                reason: format!("目标智能体未配置可用模型，agentId={target_agent_id}"),
-            });
-            continue;
-        }
+        // 外部智能体：执行那一步交给 CLI，PAI 侧没有模型可解析，跳过候选校验。
+        // 内置目标的规则原样保留——空列表仍是一条可见的失败原因，不是静默跳过。
+        let target_api_config_ids = if target_agent.external.is_some() {
+            Vec::new()
+        } else {
+            let ids = delegate_target_chat_api_config_ids(app_config, target_agent);
+            if ids.is_empty() {
+                mention_failures.push(UserMentionFailurePlan {
+                    root_conversation_id: root_conversation_id.to_string(),
+                    source_agent_id: source_agent_id.to_string(),
+                    target_agent_id: target_agent_id.clone(),
+                    target_agent_name: target_agent_name.clone(),
+                    reason: format!("目标智能体未配置可用模型，agentId={target_agent_id}"),
+                });
+                continue;
+            }
+            ids
+        };
         mention_plans.push(UserMentionPlan {
             root_conversation_id: root_conversation_id.to_string(),
             source_agent_id: source_agent_id.to_string(),
@@ -848,14 +855,21 @@ fn resolve_user_async_delegate_plan(
         .iter()
         .find(|agent| agent.id == target_agent_id && !agent.is_built_in_user)
         .ok_or_else(|| format!("目标委任人不存在，agentId={target_agent_id}"))?;
-    let target_api_config_ids = apply_delegate_model_override(
-        app_config,
-        delegate_target_chat_api_config_ids(app_config, target_agent),
-        input.api_config_id.as_deref(),
-    )?;
-    if target_api_config_ids.is_empty() {
-        return Err(format!("目标智能体没有可用模型，agentId={target_agent_id}"));
-    }
+    // 外部智能体：执行那一步交给 CLI，PAI 侧没有模型可解析，跳过模型列表校验。
+    // 这不是「没有模型也凑合跑」——内置智能体缺模型仍然是硬错误，规则原样保留。
+    let target_api_config_ids = if target_agent.external.is_some() {
+        Vec::new()
+    } else {
+        let api_config_ids = apply_delegate_model_override(
+            app_config,
+            delegate_target_chat_api_config_ids(app_config, target_agent),
+            input.api_config_id.as_deref(),
+        )?;
+        if api_config_ids.is_empty() {
+            return Err(format!("目标智能体没有可用模型，agentId={target_agent_id}"));
+        }
+        api_config_ids
+    };
 
     let (selected_context, selected_count) =
         build_user_async_delegate_selected_context(&conversation, agents, &selected_message_ids);
@@ -883,7 +897,7 @@ async fn enqueue_user_mention_result_message(
     target_agent_id: &str,
     text: &str,
     provider_meta: Value,
-) -> Result<(), String> {
+) -> Result<String, String> {
     let mut delegate_message = ChatMessage {
         id: Uuid::new_v4().to_string(),
         role: "assistant".to_string(),
@@ -904,7 +918,10 @@ async fn enqueue_user_mention_result_message(
         target_agent_id,
         text,
     )?;
-    append_delegate_result_message(app_state, root_conversation_id, &delegate_message).await
+    // 落盘之后才发信号：无头调用方按这个 id 精确读回消息，不扫窗口、不猜顺序。
+    let message_id = delegate_message.id.clone();
+    append_delegate_result_message(app_state, root_conversation_id, &delegate_message).await?;
+    Ok(message_id)
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1017,7 +1034,15 @@ fn user_async_delegate_input(plan: &UserAsyncDelegatePlan) -> DelegateCreateInpu
     }
 }
 
-fn spawn_user_async_delegate(app_state: AppState, plan: UserAsyncDelegatePlan) -> Result<String, String> {
+/// 发起一次用户异步委托，并把后台任务的**结果消息 id** 交回给调用方。
+///
+/// 返回的接收端只在「结果已经写回根会话」之后收到那个 id：写回失败或任务中途消失都会让
+/// 接收端拿到 `Err`，所以等它等于等一次真实落盘，不需要轮询会话历史。
+/// 窗口路径不关心这个信号，`submit_user_async_delegate_internal` 直接把它丢掉。
+fn spawn_user_async_delegate(
+    app_state: AppState,
+    plan: UserAsyncDelegatePlan,
+) -> Result<(String, tokio::sync::oneshot::Receiver<String>), String> {
     let delegate = delegate_store_create_delegate(
         &app_state.data_path,
         &user_async_delegate_input(&plan),
@@ -1027,6 +1052,7 @@ fn spawn_user_async_delegate(app_state: AppState, plan: UserAsyncDelegatePlan) -
         &plan.source_agent_id,
         Some(&plan.root_conversation_id),
     ));
+    let (completion_tx, completion_rx) = tokio::sync::oneshot::channel::<String>();
     tokio::spawn(async move {
         let target_agent_name = plan.target_agent_name.clone();
         let run_result = delegate_run_thread_to_completion(
@@ -1058,7 +1084,7 @@ fn spawn_user_async_delegate(app_state: AppState, plan: UserAsyncDelegatePlan) -
                         err
                     ));
                 }
-                if let Err(err) = enqueue_user_mention_result_message(
+                match enqueue_user_mention_result_message(
                     &app_state,
                     &plan.root_conversation_id,
                     &plan.target_agent_id,
@@ -1075,16 +1101,29 @@ fn spawn_user_async_delegate(app_state: AppState, plan: UserAsyncDelegatePlan) -
                 )
                 .await
                 {
-                    runtime_log_error(format!(
-                        "[委托] 写回完成结果消息失败 目标人格={} 错误={}",
-                        target_agent_name,
-                        err
-                    ));
+                    // 结果已经落进根会话：把那条消息的 id 交给等结果的一方。
+                    Ok(message_id) => {
+                        let _ = completion_tx.send(message_id);
+                    }
+                    Err(err) => {
+                        runtime_log_error(format!(
+                            "[委托] 写回完成结果消息失败 目标人格={} 错误={}",
+                            target_agent_name,
+                            err
+                        ));
+                    }
                 }
             }
             Err(err) => {
-                let text = format!("《{}》执行失败：{}", delegate.title.trim(), err);
-                if let Err(enqueue_err) = enqueue_user_mention_result_message(
+                // 用户打断不是执行失败：写一条「已取消」，别把 CHAT_ABORTED_BY_USER
+                // 包装成「执行失败：…」推给用户（与 `delegate_dispatch.rs` 的内置委托同口径）。
+                let cancelled = err == CHAT_ABORTED_BY_USER_ERROR;
+                let text = if cancelled {
+                    format!("《{}》已取消。", delegate.title.trim())
+                } else {
+                    format!("《{}》执行失败：{}", delegate.title.trim(), err)
+                };
+                match enqueue_user_mention_result_message(
                     &app_state,
                     &plan.root_conversation_id,
                     &plan.target_agent_id,
@@ -1093,7 +1132,7 @@ fn spawn_user_async_delegate(app_state: AppState, plan: UserAsyncDelegatePlan) -
                         "messageKind": "delegate_result",
                         "delegateId": delegate.delegate_id,
                         "delegateKind": DELEGATE_TOOL_KIND_USER_CUSTOM_DELEGATE,
-                        "resultStatus": "failed",
+                        "resultStatus": if cancelled { "cancelled" } else { "failed" },
                         "speakerAgentId": plan.target_agent_id,
                         "sourceAgentId": plan.source_agent_id,
                         "targetAgentId": plan.target_agent_id,
@@ -1102,11 +1141,17 @@ fn spawn_user_async_delegate(app_state: AppState, plan: UserAsyncDelegatePlan) -
                 )
                 .await
                 {
-                    runtime_log_error(format!(
-                        "[委托] 写回失败结果消息失败 目标人格={} 错误={}",
-                        target_agent_name,
-                        enqueue_err
-                    ));
+                    // 失败也落盘：等结果的一方拿到的是一条真实消息，不是空信号。
+                    Ok(message_id) => {
+                        let _ = completion_tx.send(message_id);
+                    }
+                    Err(enqueue_err) => {
+                        runtime_log_error(format!(
+                            "[委托] 写回失败结果消息失败 目标人格={} 错误={}",
+                            target_agent_name,
+                            enqueue_err
+                        ));
+                    }
                 }
             }
         }
@@ -1115,7 +1160,7 @@ fn spawn_user_async_delegate(app_state: AppState, plan: UserAsyncDelegatePlan) -
             target_agent_name
         ));
     });
-    Ok(delegate_id)
+    Ok((delegate_id, completion_rx))
 }
 
 fn spawn_user_mention_delegate(app_state: AppState, plan: UserMentionPlan) {
@@ -1199,7 +1244,20 @@ fn spawn_user_mention_delegate(app_state: AppState, plan: UserMentionPlan) {
                 }
             }
             Err(err) => {
-                let fail_text = format!("《用户@委托：{}》执行失败：{}", target_agent_name.trim(), err.trim());
+                // 用户停止不是执行失败：与群委托同一口径——正文写「已取消」、结果状态
+                // `cancelled`；原始错误明细仍旧放在 `error` 字段里，失败判据不丢。
+                // 内置与外部两条执行路径的停止都以 `CHAT_ABORTED_BY_USER` 收口
+                // （`delegate_runtime.rs` 的早停分支、`external_turn.rs:903` 的取消返回）。
+                let cancelled = err == CHAT_ABORTED_BY_USER_ERROR;
+                let fail_text = if cancelled {
+                    format!("《用户@委托：{}》已取消。", target_agent_name.trim())
+                } else {
+                    format!(
+                        "《用户@委托：{}》执行失败：{}",
+                        target_agent_name.trim(),
+                        err.trim()
+                    )
+                };
                 if let Err(enqueue_err) = enqueue_user_mention_result_message(
                     &app_state,
                     &plan.root_conversation_id,
@@ -1209,7 +1267,7 @@ fn spawn_user_mention_delegate(app_state: AppState, plan: UserMentionPlan) {
                         "messageKind": "delegate_result",
                         "delegateId": delegate.delegate_id,
                         "delegateKind": DELEGATE_TOOL_KIND_USER_MENTION,
-                        "resultStatus": "failed",
+                        "resultStatus": if cancelled { "cancelled" } else { "failed" },
                         "speakerAgentId": plan.target_agent_id,
                         "sourceAgentId": plan.source_agent_id,
                         "targetAgentId": plan.target_agent_id,
@@ -1448,8 +1506,20 @@ async fn submit_chat_message_inner(
         // 主会话模型只看会话首选：人格 apiConfigIds 是委托专用配置，不参与聊天。
         // 会话首选为空时走兜底找默认；有值但不可用时报错，不许替换。
         // 所以这里取的是本轮真正会用的模型；取不到才算「一个可用聊天模型都没有」。
+        //
+        // 外部执行者没有 PAI 内置模型可挑：它跑的是 CLI，模型记在人格的 external 段里。
+        // 判据用发送入口那一份（`read_conversation_external_binding`），不另抄一份；
+        // 普通会话仍照上面那套取，取不到照旧报错。终局是 Option：外部是 None，不是空串。
         let api_config_id =
-            resolve_and_persist_dispatch_model(state, &app_config, &conversation_meta)?;
+            if read_conversation_external_binding(state, &conversation_meta.id).is_some() {
+                None
+            } else {
+                Some(resolve_and_persist_dispatch_model(
+                    state,
+                    &app_config,
+                    &conversation_meta,
+                )?)
+            };
         let mention_background = read_user_mention_context_snapshot(
             state,
             &conversation_meta,
@@ -1496,7 +1566,8 @@ async fn submit_chat_message_inner(
     runtime_context.target_conversation_id = Some(conversation_id.clone());
     runtime_context.root_conversation_id = Some(conversation_id.clone());
     runtime_context.executor_agent_id = Some(agent_id.clone());
-    runtime_context.model_config_id = Some(model_config_id.clone());
+    // 外部执行者本轮没有内置模型（None），内置会话仍写实际模型。
+    runtime_context.model_config_id = model_config_id.clone();
     let event = ChatPendingEvent {
         id: event_id.clone(),
         conversation_id: conversation_id.clone(),
@@ -1584,6 +1655,41 @@ async fn submit_chat_message(
     on_delta: tauri::ipc::Channel<AssistantDeltaEvent>,
 ) -> Result<SubmitChatResult, String> {
     submit_chat_message_inner(input, state.inner(), Some(on_delta)).await
+}
+
+/// 联调用：把一个会话临时登记成外部会话。
+///
+/// 正式的入口应当是「新建队员会话时指定外部智能体」；这条命令是让链路能被打通、
+/// 能真机验证的一次性手段，**不是**「切换执行者」的能力——release 构建里它直接拒绝。
+///
+/// 登记进会话运行时槽，不写会话元数据：元数据是落盘的长期数据，联调绑定写进去之后，
+/// 人格撤销了它还在，下一轮会被当成执行配置。槽只在进程内，重启即失效，也不会被别的
+/// 调试实例看到。
+#[tauri::command]
+async fn dev_bind_external_agent(
+    conversation_id: String,
+    backend: String,
+    program: Option<String>,
+    cwd: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    if !cfg!(debug_assertions) {
+        return Err("dev_bind_external_agent 只在开发构建里可用。".to_string());
+    }
+    let normalize = |value: Option<String>| {
+        value
+            .map(|item| item.trim().to_string())
+            .filter(|item| !item.is_empty())
+    };
+    let binding = ExternalAgentBinding {
+        backend: backend.trim().to_string(),
+        program: normalize(program),
+        cwd: normalize(cwd),
+        session_id: None,
+        model: None,
+        thinking_level: None,
+    };
+    write_dev_external_binding(state.inner(), &conversation_id, binding)
 }
 
 #[tauri::command]
@@ -2033,6 +2139,25 @@ async fn submit_user_async_delegate_internal(
     input: SubmitUserAsyncDelegateInput,
     state: &AppState,
 ) -> Result<SubmitUserAsyncDelegateOutput, String> {
+    // 窗口/IDE 路径只要 id，不等执行：把落盘信号丢掉。
+    Ok(submit_user_async_delegate_tracked(input, state).await?.0)
+}
+
+/// 与 [`submit_user_async_delegate_internal`] 同一条准入、执行、落盘与回根链路，
+/// 额外把「结果消息已经落进根会话」的信号交回给调用方。
+///
+/// 无头入口靠这个信号等一次真实写回：不去轮询会话历史，也不重复发起一次执行。
+/// 返回的接收端错误表示后台任务在写回之前就结束了（被 abort、写回本身失败等）。
+async fn submit_user_async_delegate_tracked(
+    input: SubmitUserAsyncDelegateInput,
+    state: &AppState,
+) -> Result<
+    (
+        SubmitUserAsyncDelegateOutput,
+        tokio::sync::oneshot::Receiver<String>,
+    ),
+    String,
+> {
     let (plan, selected_message_count) = resolve_user_async_delegate_plan(state, &input)?;
     let output = SubmitUserAsyncDelegateOutput {
         delegate_id: String::new(),
@@ -2041,15 +2166,18 @@ async fn submit_user_async_delegate_internal(
         target_agent_name: plan.target_agent_name.clone(),
         selected_message_count,
     };
-    let delegate_id = spawn_user_async_delegate(state.clone(), plan)?;
+    let (delegate_id, completion) = spawn_user_async_delegate(state.clone(), plan)?;
     runtime_log_info(format!(
         "[委托] 发起 完成 选中消息数={}",
         output.selected_message_count
     ));
-    Ok(SubmitUserAsyncDelegateOutput {
-        delegate_id,
-        ..output
-    })
+    Ok((
+        SubmitUserAsyncDelegateOutput {
+            delegate_id,
+            ..output
+        },
+        completion,
+    ))
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

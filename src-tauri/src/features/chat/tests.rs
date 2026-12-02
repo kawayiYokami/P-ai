@@ -3880,6 +3880,7 @@
             issues: Vec::new(),
             issue_next_number: 0,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }
@@ -7074,7 +7075,7 @@
             },
         )
         .expect("create delegate record");
-        delegate_runtime_thread_create(&state, &delegate, "", None, None, None)
+        delegate_runtime_thread_create(&state, &delegate, None, None, None, None)
             .expect("create delegate runtime thread");
         delegate_runtime_thread_conversation_append_if_absent(
             &state,
@@ -10171,6 +10172,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         });
         state_write_app_data_cached(&state, &data).expect("write app data");
@@ -10234,7 +10236,7 @@
         );
         let thread = delegate_runtime_thread_build(
             &delegate,
-            "api-a",
+            Some("api-a"),
             workspace_snapshot,
             Some(parent_session_key),
             None,
@@ -10321,7 +10323,7 @@
         );
         let thread = delegate_runtime_thread_build(
             &delegate,
-            "api-a",
+            Some("api-a"),
             workspace_snapshot,
             Some(parent_session_key),
             None,
@@ -11737,6 +11739,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         };
         let conversation_id = conversation.id.clone();
@@ -11802,6 +11805,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         });
         state_write_app_data_cached(&state, &data).expect("write app data");
@@ -11883,6 +11887,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         });
         state_write_app_data_cached(&state, &data).expect("write app data");

@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { AttachmentReceipt } from "./attachment-transfer";
 import { promptDialog } from "../features/shared/services/confirm-dialog";
-import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, DownloadChatRemoteMediaInput, DownloadChatRemoteMediaResult, SkillSummaryItem, SkillListResult } from "../types/app";
+import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, DownloadChatRemoteMediaInput, DownloadChatRemoteMediaResult, ExternalAgentModelDiscovery, ExternalAgentScanItem, SetExternalAgentEnabledInput, SkillSummaryItem, SkillListResult } from "../types/app";
 
 type WebBridgeConfig = {
   chatUrl: string;
@@ -1318,6 +1318,69 @@ export function setTransportSkillEnabled(name: string, enabled: boolean): Promis
 /** 删除单个 Skill（按 SKILL.md 绝对路径定位）。 */
 export function removeTransportSkill(path: string): Promise<SkillListResult> {
   return invokeTauri<SkillListResult>("skill_remove", { path });
+}
+
+/** 扫描本机已安装的外部 CLI（只读检测，不绑定任何会话）。 */
+export function scanExternalAgents(): Promise<ExternalAgentScanItem[]> {
+  return invokeTauri<ExternalAgentScanItem[]>("scan_external_agents");
+}
+
+/** 列出某个外部 CLI 可选的模型。约定不抛错：不支持就返回 supported=false。 */
+export function listExternalAgentModels(input: {
+  backend: ExternalAgentScanItem["backend"];
+  program: string;
+}): Promise<ExternalAgentModelDiscovery> {
+  return invokeTauri<ExternalAgentModelDiscovery>("list_external_agent_models", input);
+}
+
+/**
+ * 重新发现一次并写回该智能体的配置（`external.models`）。
+ *
+ * 外部页的「重新检查」走这条：清单存进配置之后，会话输入区直接读配置渲染，
+ * 不必每次开界面都起一次 CLI。
+ */
+export function refreshExternalAgentModels(input: {
+  backend: ExternalAgentScanItem["backend"];
+  program: string;
+}): Promise<ExternalAgentModelDiscovery> {
+  return invokeTauri<ExternalAgentModelDiscovery>("refresh_external_agent_models", input);
+}
+
+/**
+ * 改某个外部智能体用的模型与思考档位。
+ *
+ * 按人格 id 定位，不拿 backend + program 反查身份：反查对不上时会落到「新建」分支
+ * 或报找不到 CLI，两种结果在界面上都表现为「点了没反应」。
+ * `model` 传 null 表示回到该 CLI 自己的默认。
+ */
+export function setExternalAgentModel(input: {
+  agentId: string;
+  model: string | null;
+  thinkingLevel: string | null;
+}): Promise<void> {
+  return invokeTauri<void>("set_external_agent_model", input);
+}
+
+/**
+ * 改这一条会话用的模型与思考档位。
+ *
+ * 模型属于会话：这里只写这条会话，智能体上那份是「新建会话时的默认值」，不动。
+ * 换模型不是换执行者，所以下一句仍续原来的会话。
+ * `model` 传 null 表示回到该 CLI 自己的默认。
+ */
+export function setConversationExternalModel(input: {
+  conversationId: string;
+  model: string | null;
+  thinkingLevel: string | null;
+  /** 是否连档位一起改：`false` 表示只换模型，会话里现有的档位保持不动。 */
+  updateThinkingLevel?: boolean;
+}): Promise<void> {
+  return invokeTauri<void>("set_conversation_external_model", input);
+}
+
+/** 启用 / 停用一个外部智能体。失败时抛错，错误文案要原样展示。 */
+export function setExternalAgentEnabled(input: SetExternalAgentEnabledInput): Promise<void> {
+  return invokeTauri<void>("set_external_agent_enabled", input);
 }
 
 /** 列出能力商店的可用来源。 */

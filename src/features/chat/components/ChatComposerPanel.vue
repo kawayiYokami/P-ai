@@ -44,7 +44,23 @@
       </button>
     </div>
     <div v-else-if="remoteContactMode" class="flex flex-wrap items-center justify-center gap-2">
+      <template v-if="externalAgentActive">
+        <ChatModelPicker
+          v-if="externalModelProviders.length > 0"
+          variant="chip"
+          class="min-w-0 max-w-full"
+          :model-value="externalPickerModelValue"
+          :api-providers="externalModelProviders"
+          :theme="teleportTheme"
+          :placeholder="t('chat.externalAgentModelCliDefault')"
+          @update:model-value="onExternalModelPicked"
+        />
+        <span v-else class="badge badge-ghost badge-sm">
+          {{ externalModelLoading ? t("chat.externalAgentModelLoading") : t("chat.externalAgentModelUnavailable") }}
+        </span>
+      </template>
       <ChatModelPicker
+        v-else
         variant="chip"
         class="min-w-0 max-w-full"
         :model-value="activeModelDisplayId"
@@ -504,7 +520,23 @@
                   </div>
                   </template>
                 </EcallDropdown>
+                <template v-if="externalAgentActive">
+                  <ChatModelPicker
+                    v-if="externalModelProviders.length > 0"
+                    variant="chip"
+                    class="min-w-0 max-w-full"
+                    :model-value="externalPickerModelValue"
+                    :api-providers="externalModelProviders"
+                    :theme="teleportTheme"
+                    :placeholder="t('chat.externalAgentModelCliDefault')"
+                    @update:model-value="onExternalModelPicked"
+                  />
+                  <span v-else class="badge badge-ghost badge-sm">
+                    {{ externalModelLoading ? t("chat.externalAgentModelLoading") : t("chat.externalAgentModelUnavailable") }}
+                  </span>
+                </template>
                 <ChatModelPicker
+                  v-else
                   variant="chip"
                   class="min-w-0 max-w-full"
                   :model-value="activeModelDisplayId"
@@ -594,7 +626,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, ExternalAgentModelOption, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption } from "../../../types/app";
 import ChatSelectionActionPanel from "./ChatSelectionActionPanel.vue";
 import ChatModelPicker from "../../config/components/ApiConfigPicker.vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
@@ -643,6 +675,17 @@ const props = withDefaults(defineProps<{
   conversationCallPrimaryApiConfigId: string;
   preferredChatModelId?: string;
   chatModelOptions: ApiConfigItem[];
+  /**
+   * 当前会话的执行者是外部 CLI：模型由该 CLI 自己决定，
+   * 所以这里摆它自己的清单，而不是 PAI 内部模型。
+   */
+  externalAgentActive?: boolean;
+  /** 外部 CLI 自报的模型清单；空数组表示它没给出清单，此时不给控件 */
+  externalModelOptions?: Array<Pick<ExternalAgentModelOption, "id" | "label"> & { isDefault?: boolean }>;
+  /** 当前选中的外部模型 id；空串/null 表示用 CLI 自己的默认 */
+  externalModelValue?: string | null;
+  /** 清单正在取：先给一句进度，避免看起来像「不支持」 */
+  externalModelLoading?: boolean;
   /** 模型选择器的嵌套配置 */
   apiProviders: ApiProviderConfigItem[];
   workspaceAccess?: "approval" | "full_access" | "";
@@ -692,6 +735,8 @@ const props = withDefaults(defineProps<{
 }>(), {
   /** Vue 会把未传的可选布尔 prop 转成 false 而不是 undefined，必须显式默认显示，否则生产面板队列永远隐藏 */
   queueVisible: true,
+  externalAgentActive: false,
+  externalModelLoading: false,
 });
 
 const emit = defineEmits<{
@@ -707,6 +752,11 @@ const emit = defineEmits<{
   (e: "removeQueuedAttachmentNotice", index: number): void;
   (e: "pickAttachments", kind?: "image" | "file"): void;
   (e: "update:conversationPreferredApiConfigId", value: string): void;
+  /**
+   * 换了 CLI 的模型。第二个参数是档位：`null` 表示不覆盖、用 CLI 自己的默认。
+   * 两段一起给，因为选择器的端点 id 本来就是「供应商::模型::档位」三段。
+   */
+  (e: "update:externalModel", value: string | null, thinkingLevel: string | null): void;
   (e: "update:workspaceAccess", value: "approval" | "full_access"): void;
   (e: "update:planModeEnabled", value: boolean): void;
   (e: "update:wheelchairModeEnabled", value: boolean): void;
@@ -979,6 +1029,100 @@ watch(
 );
 
 // 传给 ChatModelPicker 的当前模型 id：本地选择为空时回退会话主模型
+/** 外部清单在选择器里的供应商前缀：与 PAI 自己的 api 配置分开，不撞 id。 */
+const EXTERNAL_PICKER_PROVIDER_PREFIX = "external-cli";
+/** 选择器的端点 id 是 `供应商::模型` 两段。 */
+const EXTERNAL_PICKER_SEPARATOR = "::";
+/** 清单里没写供应商的模型（如 agy 的 `gemini-3-pro-preview`）归到这一组。 */
+const EXTERNAL_PICKER_FALLBACK_PROVIDER = "cli";
+
+/** `provider/model` 拆两段；没有斜杠时整串就是模型名。 */
+function splitExternalModelId(id: string): { providerId: string; modelName: string } {
+  const slash = id.indexOf("/");
+  if (slash <= 0) {
+    return { providerId: EXTERNAL_PICKER_FALLBACK_PROVIDER, modelName: id };
+  }
+  return { providerId: id.slice(0, slash), modelName: id.slice(slash + 1) };
+}
+
+/**
+ * 把 CLI 自报的清单包成模型选择器吃的那棵树：按 `provider/model` 的前缀分供应商。
+ *
+ * 复用同一个 `ChatModelPicker`，不另造控件——外部会话的模型选择与内置会话
+ * 在交互上该是同一个东西，只换数据来源。
+ */
+const externalModelProviders = computed<ApiProviderConfigItem[]>(() => {
+  const groups = new Map<string, string[]>();
+  for (const option of props.externalModelOptions || []) {
+    const id = String(option?.id || "").trim();
+    if (!id) continue;
+    const { providerId, modelName } = splitExternalModelId(id);
+    const bucket = groups.get(providerId) ?? [];
+    bucket.push(modelName);
+    groups.set(providerId, bucket);
+  }
+  return [...groups.entries()].map(([providerId, modelNames]) => ({
+    id: `${EXTERNAL_PICKER_PROVIDER_PREFIX}-${providerId}`,
+    name: providerId,
+    requestFormat: "openai" as const,
+    enableText: true,
+    enableImage: false,
+    enableAudio: false,
+    enableTools: false,
+    baseUrl: "",
+    apiKeys: [],
+    cachedModelOptions: [],
+    models: modelNames.map((modelName) => ({
+      model: modelName,
+      enableImage: false,
+      enableTools: false,
+      temperature: 0,
+      contextWindowTokens: 0,
+    })),
+  }));
+});
+
+/**
+ * 选择器的端点 id 是 `供应商::模型::档位` 三段，档位缺省是 `default`。
+ * 外部 CLI 的档位由它自己的配置决定，这里统一按缺省段拼，保证能按 id 命中。
+ */
+const EXTERNAL_PICKER_DEFAULT_EFFORT = "default";
+
+/** 当前选中值在选择器里的端点 id；没选时留空，触发器显示「用 CLI 默认模型」。 */
+const externalPickerModelValue = computed(() => {
+  const selected = String(props.externalModelValue || "").trim();
+  if (!selected) return "";
+  const { providerId, modelName } = splitExternalModelId(selected);
+  return [
+    `${EXTERNAL_PICKER_PROVIDER_PREFIX}-${providerId}`,
+    modelName,
+    EXTERNAL_PICKER_DEFAULT_EFFORT,
+  ].join(EXTERNAL_PICKER_SEPARATOR);
+});
+
+/**
+ * 换外部 CLI 的模型：空值表示「用 CLI 自己的默认」，不是某个空模型。
+ * 选中值由上层写进该智能体的配置，这里只上报。
+ */
+function onExternalModelPicked(value: string) {
+  const text = String(value || "");
+  const separator = text.indexOf(EXTERNAL_PICKER_SEPARATOR);
+  if (separator < 0) {
+    emit("update:externalModel", text.trim() ? text.trim() : null, null);
+    return;
+  }
+  const parts = text.split(EXTERNAL_PICKER_SEPARATOR);
+  const providerPart = parts[0] || "";
+  const modelName = String(parts[1] || "").trim();
+  const effortPart = String(parts[2] || "").trim();
+  const prefix = `${EXTERNAL_PICKER_PROVIDER_PREFIX}-`;
+  const providerId = providerPart.startsWith(prefix) ? providerPart.slice(prefix.length) : providerPart;
+  const modelId = providerId === EXTERNAL_PICKER_FALLBACK_PROVIDER ? modelName : `${providerId}/${modelName}`;
+  // `default` 是选择器为「三段齐全」补的占位档位，不是用户选的档位：它要落成「不覆盖」。
+  const thinkingLevel = effortPart && effortPart !== EXTERNAL_PICKER_DEFAULT_EFFORT ? effortPart : null;
+  emit("update:externalModel", modelId.trim() ? modelId.trim() : null, thinkingLevel);
+}
+
 const activeModelDisplayId = computed(() =>
   localModelOptionId.value || String(props.conversationCallPrimaryApiConfigId || "").trim());
 const attachedIdeContextReferenceIds = computed(() => new Set((props.attachedIdeContextReferences || []).map((item) => item.id)));

@@ -1,0 +1,13 @@
+[package]
+name = "external-agent-core"
+version = "0.1.0"
+edition = "2021"
+description = "外部 agent 适配器的共享类型、trait 与 JSON-RPC 骨架"
+publish = false
+
+[dependencies]
+serde_json = "=1.0.154"
+async-trait = "=0.1.92"
+tokio = { version = "=1.54.1", features = ["sync", "time", "macros"] }
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+log = "=0.4.35"

@@ -239,7 +239,7 @@ pub(crate) fn start_wheelchair_delegate_after_reply(
     delegate_runtime_thread_create(
         state,
         &delegate,
-        &api_config_id,
+        Some(api_config_id.as_str()),
         snapshot,
         None,
         None,
@@ -252,7 +252,9 @@ pub(crate) fn start_wheelchair_delegate_after_reply(
         let run_result = delegate_execute_agent_prompt_limited(
             &state_for_run,
             &delegate_for_run,
-            &api_config_id,
+            DelegateExecutionTarget::Builtin {
+                api_config_id: api_config_id.clone(),
+            },
             &conversation_for_run,
             &delegate_for_run.delegate_id,
             delegate_build_task_prompt_block(

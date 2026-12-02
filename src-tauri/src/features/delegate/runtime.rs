@@ -130,6 +130,7 @@ fn delegate_parent_shell_workspace(
             issue_next_number: conversation_meta.issue_next_number,
             loaded_mcp_tools: Vec::new(),
             last_error: conversation_meta.last_error,
+            external_agent: conversation_meta.external_agent,
         })
         .filter(|conversation| delegate_workspace_snapshot_from_conversation(conversation).is_some())
 }
@@ -196,13 +197,15 @@ fn delegate_capture_workspace_snapshot(
 
 fn delegate_runtime_thread_build(
     delegate: &DelegateEntry,
-    target_api_config_id: &str,
+    target_api_config_id: Option<&str>,
     workspace_snapshot: Option<DelegateWorkspaceSnapshot>,
     parent_chat_session_key: Option<String>,
     work_type: Option<DelegateWorkType>,
 ) -> DelegateRuntimeThread {
     let mut conversation = build_conversation_record(
-        target_api_config_id,
+        // `build_conversation_record` 不收这条参数（`_api_config_id`），
+        // 用空串只是填签名：外部委托本来就没有 PAI 模型，且空串在这里不承担任何判定。
+        target_api_config_id.unwrap_or(""),
         &delegate.target_agent_id,
         &delegate.title,
         CONVERSATION_KIND_DELEGATE,
@@ -250,7 +253,7 @@ fn delegate_runtime_thread_build(
 fn delegate_runtime_thread_create(
     app_state: &AppState,
     delegate: &DelegateEntry,
-    target_api_config_id: &str,
+    target_api_config_id: Option<&str>,
     workspace_snapshot: Option<DelegateWorkspaceSnapshot>,
     parent_chat_session_key: Option<String>,
     work_type: Option<DelegateWorkType>,

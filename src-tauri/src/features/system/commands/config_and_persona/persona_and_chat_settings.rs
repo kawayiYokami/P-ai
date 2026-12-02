@@ -1210,3 +1210,253 @@ fn set_agent_primary_api_config_inner(
 
     Ok(config)
 }
+
+// ==================== 外部智能体：启用 / 停用 ====================
+
+/// 启用 / 停用外部智能体时的失败分类。
+///
+/// 前两类需要展示给用户（找不到 CLI、正被会话使用），第三类是内部缺陷：读写人格配置失败。
+/// 不用 `String` 承载，是因为调用方要按类别决定提示文案与能否重试，而不是解析文本。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum ExternalAgentToggleError {
+    /// 找不到这条 CLI：名字在 PATH 上解析不到，也不是一个存在的绝对路径。
+    CliNotFound { backend: String, program: String },
+    /// 这个人格正被会话使用。删掉会让那些会话指向一个不存在的人格，所以拒绝停用。
+    AgentInUse {
+        agent_id: String,
+        conversation_ids: Vec<String>,
+    },
+    /// 读写人格配置失败（内部缺陷）。
+    Storage { message: String },
+}
+
+impl std::fmt::Display for ExternalAgentToggleError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CliNotFound { backend, program } => {
+                write!(f, "找不到外部 CLI：backend={backend} program={program}")
+            }
+            Self::AgentInUse {
+                agent_id,
+                conversation_ids,
+            } => write!(
+                f,
+                "人格 {agent_id} 正被 {} 个会话使用，不能停用",
+                conversation_ids.len()
+            ),
+            Self::Storage { message } => write!(f, "读写人格配置失败：{message}"),
+        }
+    }
+}
+
+/// 人格配置读写的既有失败都是 `String`，统一归到内部缺陷那一类。
+impl From<String> for ExternalAgentToggleError {
+    fn from(message: String) -> Self {
+        Self::Storage { message }
+    }
+}
+
+/// 启用 / 停用外部智能体的入参。
+///
+/// 桌面端按命令参数逐个传，Web 端（JSON-RPC）把整个 `input` 对象传进来，两边共用这一份形状，
+/// 免得两处各写一遍字段名。
+#[derive(Debug, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SetExternalAgentEnabledInput {
+    backend: String,
+    program: String,
+    display_name: String,
+    #[serde(default)]
+    model: Option<String>,
+    #[serde(default)]
+    thinking_level: Option<String>,
+    enabled: bool,
+}
+
+/// 启用或停用一条外部 CLI 对应的外部智能体。
+///
+/// 外部智能体就是一个智能体：启用＝往 `config/external_agents/` 写一份 `external` 有值的
+/// `AgentProfile`，停用＝删掉那份。认人靠 `external.backend + external.program`，
+/// 不靠显示名——用户改了名字不该变成两条。
+#[tauri::command]
+async fn set_external_agent_enabled(
+    backend: String,
+    program: String,
+    display_name: String,
+    model: Option<String>,
+    thinking_level: Option<String>,
+    enabled: bool,
+    state: State<'_, AppState>,
+) -> Result<(), ExternalAgentToggleError> {
+    set_external_agent_enabled_inner(
+        &state,
+        &backend,
+        &program,
+        &display_name,
+        model.as_deref(),
+        thinking_level.as_deref(),
+        enabled,
+    )
+}
+
+fn set_external_agent_enabled_inner(
+    state: &AppState,
+    backend: &str,
+    program: &str,
+    display_name: &str,
+    model: Option<&str>,
+    thinking_level: Option<&str>,
+    enabled: bool,
+) -> Result<(), ExternalAgentToggleError> {
+    let backend = backend.trim().to_ascii_lowercase();
+    let program = program.trim().to_string();
+    let display_name = display_name.trim().to_string();
+    let model = model
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+    // `None` 是「不覆盖」，不是某个默认档：空字符串也只当没写，不归一成档位名。
+    let thinking_level = thinking_level
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+
+    let mut agents = state_read_agents_cached(state)?;
+    // 认人只有一套实现：扫描回填与启用命令都走 find_enabled_external_agent_id，
+    // 口径（backend 忽略大小写、program 比文件名主干）收敛在那一处。
+    let existing = find_enabled_external_agent_id(&agents, &backend, &program)
+        .and_then(|agent_id| agents.iter().position(|agent| agent.id == agent_id));
+
+    if enabled {
+        match existing {
+            // 已经在用：更新 model、思考档位与 program。名字与其它字段属于用户的编辑成果，不改。
+            Some(index) => {
+                let Some(spec) = agents[index].external.as_mut() else {
+                    return Err(ExternalAgentToggleError::Storage {
+                        message: format!("人格 {} 命中身份却没有 external", agents[index].id),
+                    });
+                };
+                spec.model = model;
+                spec.thinking_level = thinking_level;
+                // 认人比的是文件名主干，所以同一 CLI 的两份安装（`…/npm/codex.cmd` 与
+                // `C:\tools\codex\codex.cmd`）会被认成同一条。若不把 program 换成这次传入的
+                // 那个，启用第二份时会报成功而实际一直拉起第一份。
+                if !program.is_empty() {
+                    spec.program = Some(program.clone());
+                }
+                state_write_agents_cached(state, &agents)?;
+            }
+            None => {
+                // 只有新建才需要确认这条 CLI 真能跑。已经在用的那份往往只把可执行文件名
+                // 记在 `program` 上（甚至没记），改个模型不该因为解析不到路径就失败——
+                // 那样界面点了保存什么都不会变，而且看不出为什么。
+                if resolve_program_path(&program).is_none() {
+                    return Err(ExternalAgentToggleError::CliNotFound {
+                        backend: backend.clone(),
+                        program: program.clone(),
+                    });
+                }
+                let previous_agents = agents.clone();
+                let new_agent = build_external_agent(
+                    &display_name,
+                    &backend,
+                    &program,
+                    model,
+                    thinking_level,
+                )?;
+                let new_agent_id = new_agent.id.clone();
+                agents.push(new_agent);
+                // 短 ID 与保存人格那条路径同一套分配：列表里要显示号，不等下次保存再补。
+                match inherit_or_assign_agent_short_ids(state, &previous_agents, &mut agents) {
+                    Ok(0) => {}
+                    Ok(count) => runtime_log_info(format!(
+                        "[短ID] 完成 任务=启用外部智能体时分配短ID 新增={count} agent={new_agent_id}"
+                    )),
+                    Err(err) => runtime_log_warn(format!(
+                        "[短ID] 失败 任务=启用外部智能体时分配短ID 原因={err}"
+                    )),
+                }
+                state_write_agents_cached(state, &agents)?;
+                runtime_log_info(format!(
+                    "[外部智能体] 完成 任务=启用 状态=完成 backend={backend} program={program} agent={new_agent_id}"
+                ));
+            }
+        }
+        Ok(())
+    } else {
+        let Some(index) = existing else {
+            // 本来就没有：停用是幂等的。
+            return Ok(());
+        };
+        let agent_id = agents[index].id.trim().to_string();
+        let in_use = conversations_using_agent(state, &agent_id)?;
+        if !in_use.is_empty() {
+            return Err(ExternalAgentToggleError::AgentInUse {
+                agent_id,
+                conversation_ids: in_use,
+            });
+        }
+        agents.remove(index);
+        // 落盘走既有路径：write_agents_dir 会把这个 id 的文件一起清掉。
+        state_write_agents_cached(state, &agents)?;
+        runtime_log_info(format!(
+            "[外部智能体] 完成 任务=停用 状态=完成 backend={backend} program={program} agent={agent_id}"
+        ));
+        Ok(())
+    }
+}
+
+/// 有哪些会话正挂在这个人格上。
+///
+/// 只读会话元数据的 `agent_id` 列，不整读会话（列表用 metadata）。
+fn conversations_using_agent(
+    state: &AppState,
+    agent_id: &str,
+) -> Result<Vec<String>, ExternalAgentToggleError> {
+    let agent_id = agent_id.trim();
+    if agent_id.is_empty() {
+        return Ok(Vec::new());
+    }
+    let conversations =
+        message_store::chat_metadata_store_list_search_conversations(&state.data_path)?;
+    Ok(conversations
+        .into_iter()
+        .filter(|conversation| conversation.agent_id.trim() == agent_id)
+        .map(|conversation| conversation.conversation_id)
+        .collect())
+}
+
+/// 造一份新的外部智能体人格。
+///
+/// 用文件形状（serde）构造，而不是逐字段列二十几个默认值：外部人格在盘上就是这份 JSON，
+/// 走同一条路径才不会出现「命令行造出来的」和「手写文件读进来的」两套默认。
+fn build_external_agent(
+    display_name: &str,
+    backend: &str,
+    program: &str,
+    model: Option<String>,
+    thinking_level: Option<String>,
+) -> Result<AgentProfile, ExternalAgentToggleError> {
+    let value = serde_json::json!({
+        "id": format!("agent-{}", uuid::Uuid::new_v4()),
+        "name": display_name,
+        // 外部 CLI 自带提示词体系，这里不塞东西。
+        "systemPrompt": "",
+        "external": {
+            "backend": backend,
+            "program": program,
+            "model": model,
+            "thinkingLevel": thinking_level,
+        },
+    });
+    let mut agent = serde_json::from_value::<AgentProfile>(value).map_err(|err| {
+        ExternalAgentToggleError::Storage {
+            message: format!("构造外部智能体人格失败: {err}"),
+        }
+    })?;
+    // 与读盘路径同一套补齐：时间戳、id 兜底。
+    normalize_agent(&mut agent);
+    apply_default_agent_name(&mut agent);
+    Ok(agent)
+}

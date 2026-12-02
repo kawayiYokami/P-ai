@@ -351,6 +351,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         });
         state_write_app_data_cached(&state, &data).expect("write app data");
@@ -629,6 +630,7 @@
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         };
 
@@ -841,6 +843,7 @@
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         };
 
         save_agents_inner(
@@ -903,6 +906,7 @@
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         };
 
         // 先造一版旧库：一个已带头像，一个本来就缺头像。
@@ -1040,6 +1044,7 @@
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         });
         assert_eq!(prompt.preamble, persona, "system 段应等于人格 systemPrompt 全文");
         assert!(
