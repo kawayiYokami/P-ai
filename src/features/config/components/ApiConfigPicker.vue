@@ -19,7 +19,7 @@
       >
         {{ triggerLabel }}
       </span>
-      <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap text-base-content/50">· {{ triggerEffort }}</span>
+      <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap">· {{ triggerEffort }}</span>
       <AppIcon
         name="chevron-down"
         :class="['h-3 w-3 shrink-0 opacity-50 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
@@ -41,41 +41,16 @@
         ref="panelRef"
         class="fixed z-1200 flex flex-col overflow-hidden border border-base-300/80 bg-base-100/95 text-base-content shadow-xl backdrop-blur-md"
         :class="mobileTouchViewport
-          ? 'inset-x-0 bottom-0 rounded-t-[20px] pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-2xl'
-          : 'rounded-2xl transition-[width,height] duration-200 ease-out motion-reduce:transition-none'"
+          ? 'inset-x-0 bottom-0 max-h-[65vh] rounded-t-[20px] pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-2xl'
+          : 'rounded-2xl'"
         :data-theme="teleportTheme"
         :style="mobileTouchViewport ? undefined : panelStyle"
         @click.stop
       >
-        <!-- 思考等级卡片：点思考等级按钮或选中多档模型后进入 -->
+        <!-- 单层模型列表（供应商 → 模型两层） + 底部思考等级条 -->
         <div
-          v-if="panelView === 'effort'"
-          class="ecall-picker-content flex min-h-0 flex-col items-center gap-2 px-3 pb-3 pt-2.5"
-        >
-          <button
-            type="button"
-            class="btn btn-ghost h-auto min-h-0 max-w-full flex-col gap-0.5 px-2.5 py-1 font-normal"
-            @click="switchPanelView('model')"
-          >
-            <span class="text-base font-semibold leading-tight text-primary">
-              {{ triggerEffort || t("config.api.reasoningEffort") }}
-            </span>
-            <span class="flex min-w-0 max-w-full items-center gap-0.5 text-xs text-base-content/60">
-              <span class="min-w-0 truncate">{{ effortPageModelName }}</span>
-              <AppIcon name="chevron-right" class="size-3.5 shrink-0" />
-            </span>
-          </button>
-          <ChatModelEffortAdjuster
-            :options="selectionItems"
-            :selected-id="modelValue"
-            @select="handleEffortSelect"
-          />
-        </div>
-        <!-- 模型列表（供应商 → 模型两层 + 底部搜索栏） -->
-        <div
-          v-else
-          class="ecall-picker-content flex min-h-0 flex-1 flex-col overflow-hidden"
-          :class="mobileTouchViewport ? 'h-[65vh] max-h-[65vh]' : ''"
+          class="flex min-h-0 flex-1 flex-col overflow-hidden"
+          :class="mobileTouchViewport ? 'max-h-[65vh]' : ''"
         >
           <OverlayScrollArea
             ref="scrollAreaRef"
@@ -83,34 +58,19 @@
             scroller-class="min-h-0 flex-1"
           >
             <ApiConfigSelectionMenu
-              :tree="filteredTree"
+              :tree="modelTree"
               :selected-id="modelValue"
               :extra-options="extraOptions"
               :placeholder="placeholder"
-              :expand-all="Boolean(trimmedSearchQuery)"
               @select="handleSelect"
             />
           </OverlayScrollArea>
-          <div class="shrink-0 border-t border-base-200 px-2.5 py-2">
-            <label class="input input-bordered input-xs flex h-7 w-full items-center gap-1.5">
-              <AppIcon name="search" class="size-3.5 shrink-0 opacity-50" />
-              <input
-                v-model="searchQuery"
-                type="text"
-                class="min-w-0 flex-1 bg-transparent text-xs outline-none"
-                :placeholder="t('config.api.searchModel')"
-                @keydown.esc.stop.prevent="searchQuery ? (searchQuery = '') : (dropdownOpen = false)"
-              />
-              <button
-                v-if="searchQuery"
-                type="button"
-                class="btn btn-ghost btn-xs btn-circle h-4 min-h-4 w-4 p-0 opacity-60 hover:opacity-100"
-                :aria-label="t('common.close')"
-                @click="searchQuery = ''"
-              >
-                <AppIcon name="close" class="size-3" />
-              </button>
-            </label>
+          <div v-if="currentModelEffortCount > 1" class="shrink-0 border-t border-base-300/40 px-1.5 py-1">
+            <ChatModelEffortAdjuster
+              :options="selectionItems"
+              :selected-id="modelValue"
+              @select="handleEffortSelect"
+            />
           </div>
         </div>
       </div>
@@ -170,8 +130,6 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const dropdownOpen = ref(false);
-const panelView = ref<"model" | "effort">("model");
-const searchQuery = ref("");
 const triggerWrapRef = ref<HTMLElement | null>(null);
 const triggerButtonRef = ref<HTMLButtonElement | null>(null);
 const panelRef = ref<HTMLElement | null>(null);
@@ -211,23 +169,14 @@ const { floatingStyles, update } = useFloating(
   },
 );
 
-/** 宽度只受可用空间约束：至少与触发器同宽，等级页紧凑 15rem，模型列表 20rem，绝不超出可用宽度 */
-const animatedHeight = ref<string | null>(null);
-let heightAnimTimer: ReturnType<typeof setTimeout> | null = null;
-
-const panelStyle = computed<Record<string, string>>(() => {
-  const idealWidth = panelView.value === "effort" ? "15rem" : "20rem";
-  return {
-    ...floatingStyles.value,
-    width: `max(var(--picker-anchor-width), min(${idealWidth}, var(--picker-available-width)))`,
-    maxWidth: "var(--picker-available-width)",
-    maxHeight: panelView.value === "effort"
-      ? "var(--picker-available-height)"
-      : "min(28rem, var(--picker-available-height))",
-    minHeight: "min(6rem, calc(100vh - 1.5rem))",
-    ...(animatedHeight.value ? { height: animatedHeight.value } : {}),
-  };
-});
+/** 宽度只受可用空间约束：至少与触发器同宽，理想 20rem，绝不超出可用宽度 */
+const panelStyle = computed<Record<string, string>>(() => ({
+  ...floatingStyles.value,
+  width: "max(var(--picker-anchor-width), min(20rem, var(--picker-available-width)))",
+  maxWidth: "var(--picker-available-width)",
+  maxHeight: "min(28rem, var(--picker-available-height))",
+  minHeight: "min(6rem, calc(100vh - 1.5rem))",
+}));
 
 /**
  * Teleport 目标：
@@ -303,7 +252,10 @@ const triggerDisabled = computed(
   () => props.disabled || (normalizedOptions.value.length === 0 && props.extraOptions.length === 0 && !props.placeholder),
 );
 
-const effortPageModelName = computed(() => selectedModelName.value || props.placeholder || props.modelValue);
+const currentModelEffortCount = computed(() => {
+  const entry = groupIndex.value.get(String(props.modelValue || "").trim());
+  return entry?.items.length ?? 0;
+});
 
 /**
  * 下拉只列模型（供应商 → 模型两层）：每个模型组折叠成代表叶。
@@ -332,66 +284,10 @@ const modelTree = computed(() => {
   }));
 });
 
-/** 按搜索词过滤模型树：匹配供应商名或模型名 */
-const trimmedSearchQuery = computed(() => searchQuery.value.trim().toLowerCase());
-
-const filteredTree = computed(() => {
-  const q = trimmedSearchQuery.value;
-  if (!q) return modelTree.value;
-  return modelTree.value
-    .map((provider) => {
-      if (provider.name.toLowerCase().includes(q)) return provider;
-      const models = provider.models.filter((model) => model.name.toLowerCase().includes(q));
-      return models.length > 0 ? { ...provider, models } : null;
-    })
-    .filter((provider): provider is NonNullable<typeof provider> => provider !== null);
-});
-
-const currentModelEffortCount = computed(() => {
-  const entry = groupIndex.value.get(String(props.modelValue || "").trim());
-  return entry?.items.length ?? 0;
-});
-
-async function switchPanelView(view: "model" | "effort") {
-  if (panelView.value === view) return;
-  const panel = panelRef.value;
-  const reducedMotion = typeof window !== "undefined"
-    && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  if (!panel || mobileTouchViewport.value || reducedMotion) {
-    panelView.value = view;
-    void refreshPosition();
-    return;
-  }
-  if (heightAnimTimer) {
-    clearTimeout(heightAnimTimer);
-    heightAnimTimer = null;
-  }
-  const startHeight = panel.getBoundingClientRect().height;
-  animatedHeight.value = null;
-  panelView.value = view;
-  await nextTick();
-  await update();
-  const targetHeight = panel.getBoundingClientRect().height;
-  if (Math.abs(targetHeight - startHeight) < 2) {
-    scrollAreaRef.value?.updateThumb();
-    return;
-  }
-  animatedHeight.value = `${Math.round(startHeight)}px`;
-  void panel.offsetHeight;
-  animatedHeight.value = `${Math.round(targetHeight)}px`;
-  heightAnimTimer = setTimeout(() => {
-    animatedHeight.value = null;
-    heightAnimTimer = null;
-    void refreshPosition();
-  }, 210);
-}
-
 function toggleDropdown() {
   if (triggerDisabled.value) return;
   if (!dropdownOpen.value) {
     resolveTeleportTarget();
-    searchQuery.value = "";
-    panelView.value = currentModelEffortCount.value > 1 ? "effort" : "model";
   }
   dropdownOpen.value = !dropdownOpen.value;
 }
@@ -428,10 +324,6 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  if (heightAnimTimer) {
-    clearTimeout(heightAnimTimer);
-    heightAnimTimer = null;
-  }
   window.removeEventListener("resize", syncMobileTouchViewport);
   document.removeEventListener("click", handleClickOutside);
 });
@@ -462,6 +354,7 @@ function handleSelect(id: string) {
       if (resolution) {
         effectiveId = resolution.leafId;
         rememberModelEffort(resolution.groupKey, resolution.effort);
+        // 切到多档位模型时保持浮层打开，方便紧接着在底部选一次思考等级
         keepOpen = requestedEntry.items.length > 1;
       }
     } else {
@@ -470,26 +363,10 @@ function handleSelect(id: string) {
   }
   dropdownOpen.value = keepOpen;
   emit("update:modelValue", effectiveId);
-  if (keepOpen) {
-    void switchPanelView("effort");
-  }
 }
 </script>
 
 <style scoped>
-/* 面板高度/宽度变化时，新内容轻量淡入 */
-.ecall-picker-content {
-  animation: ecall-picker-content-fade 0.16s ease-out;
-}
-@keyframes ecall-picker-content-fade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 /* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层使用全局 ecall-dropdown 淡入淡出 */
 .ecall-drawer-enter-active {
   animation: ecall-model-drawer-up 0.22s ease-out;
@@ -522,9 +399,6 @@ function handleSelect(id: string) {
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ecall-picker-content {
-    animation: none;
-  }
   .ecall-drawer-enter-active,
   .ecall-drawer-leave-active {
     animation: none;
