@@ -11,12 +11,23 @@
         <AppIcon name="task-02" class="size-3.5 shrink-0" aria-hidden="true" />
       </span>
       <div v-if="visibleCount > 0" class="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        <UnderlineTabs
-          size="sm"
-          :tabs="tabItems"
-          :active-key="activeGroupStatus"
-          @update:active-key="selectTab"
-        />
+        <div role="tablist" class="tabs tabs-border tabs-sm flex-nowrap">
+          <button
+            v-for="group in activeGroups"
+            :key="group.status"
+            type="button"
+            role="tab"
+            class="tab h-7 gap-1.5 whitespace-nowrap px-2 text-xs"
+            :class="group.status === activeGroupStatus ? 'tab-active font-semibold' : ''"
+            :aria-selected="group.status === activeGroupStatus"
+            @click="selectTab(group.status)"
+          >
+            <span>{{ group.label }}</span>
+            <span class="badge badge-xs border-0 bg-base-content/10 font-mono font-medium text-base-content/70">
+              {{ group.total }}
+            </span>
+          </button>
+        </div>
       </div>
       <span v-else class="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/85">
         {{ t("chat.kanban.cardTitle") }}
@@ -103,7 +114,6 @@ import AppIcon from "../../../shared/components/AppIcon.vue";
 import CardShell from "./CardShell.vue";
 import KanbanIssueCard from "../kanban/KanbanIssueCard.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
-import UnderlineTabs from "../../../shared/components/UnderlineTabs.vue";
 import {
   kanbanDefaultGroupStatus,
   kanbanIssuesInOrder,
@@ -233,15 +243,7 @@ function pagePositionClass(groupIndex: number): string {
   return groupIndex < current ? "is-before" : "is-after";
 }
 
-const tabItems = computed(() => activeGroups.value.map((group) => ({
-  key: group.status,
-  label: group.label,
-  badge: group.total,
-  accentClass: group.textClass,
-  indicatorClass: group.dotClass,
-})));
-
-/** 选中即写入手动选择；下划线的位移与宽度由 UnderlineTabs 自己量。 */
+/** 选中即写入手动选择。 */
 function selectTab(status: string) {
   manualGroupStatus.value = status;
 }

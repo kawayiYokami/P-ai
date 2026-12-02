@@ -177,17 +177,20 @@ const showTitleBar = computed(() => !props.hideHeader && props.showPrefixes !== 
         v-for="(item, idx) in parsedLines"
         :key="idx"
         class="approval-patch-sample__row"
-        :class="`approval-patch-sample__row--${item.kind}`"
+        :class="[
+          `approval-patch-sample__row--${item.kind}`,
+          { 'approval-patch-sample__row--no-prefix': !showPrefixes },
+        ]"
       >
-        <span v-if="showPrefixes" class="approval-patch-sample__old">{{ item.oldPrefix }}</span>
-        <span v-if="showPrefixes" class="approval-patch-sample__new">{{ item.newPrefix }}</span>
-        <span v-if="showPrefixes" class="approval-patch-sample__marker">{{ item.marker }}</span>
+        <span v-if="showPrefixes" class="approval-patch-sample__lineno">{{ item.newPrefix || item.oldPrefix }}</span>
         <code class="approval-patch-sample__code">{{ item.line }}</code>
       </div>
-      <div v-if="parsedLines.length === 0" class="approval-patch-sample__row approval-patch-sample__row--normal">
-        <span v-if="showPrefixes" class="approval-patch-sample__old" />
-        <span v-if="showPrefixes" class="approval-patch-sample__new" />
-        <span v-if="showPrefixes" class="approval-patch-sample__marker" />
+      <div
+        v-if="parsedLines.length === 0"
+        class="approval-patch-sample__row approval-patch-sample__row--normal"
+        :class="{ 'approval-patch-sample__row--no-prefix': !showPrefixes }"
+      >
+        <span v-if="showPrefixes" class="approval-patch-sample__lineno" />
         <code class="approval-patch-sample__code">（无内容）</code>
       </div>
     </div>
@@ -280,25 +283,22 @@ const showTitleBar = computed(() => !props.hideHeader && props.showPrefixes !== 
 
 .approval-patch-sample__row {
   display: grid;
-  grid-template-columns: minmax(1.5rem, auto) minmax(1.5rem, auto) 1.25rem minmax(0, 1fr);
+  grid-template-columns: minmax(1.5rem, auto) minmax(0, 1fr);
   align-items: baseline;
   padding: 0 0.5rem;
 }
 
-.approval-patch-sample__old,
-.approval-patch-sample__new {
+.approval-patch-sample__row--no-prefix {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.approval-patch-sample__lineno {
   text-align: right;
   color: var(--ap-muted);
   user-select: none;
   white-space: nowrap;
-  padding-right: 0.35rem;
-}
-
-.approval-patch-sample__marker {
-  text-align: center;
-  user-select: none;
-  white-space: nowrap;
-  padding-right: 0.5rem;
+  font-variant-numeric: tabular-nums;
+  padding-right: 0.65rem;
 }
 
 .approval-patch-sample__code {
@@ -317,22 +317,12 @@ const showTitleBar = computed(() => !props.hideHeader && props.showPrefixes !== 
   color: var(--ap-add-fg);
 }
 
-.approval-patch-sample__row--add .approval-patch-sample__marker {
-  color: var(--ap-add-fg);
-  font-weight: 600;
-}
-
 .approval-patch-sample__row--remove {
   background-color: var(--ap-remove-bg);
 }
 
 .approval-patch-sample__row--remove .approval-patch-sample__code {
   color: var(--ap-remove-fg);
-}
-
-.approval-patch-sample__row--remove .approval-patch-sample__marker {
-  color: var(--ap-remove-fg);
-  font-weight: 600;
 }
 
 .approval-patch-sample__row--warning {
