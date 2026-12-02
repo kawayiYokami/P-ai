@@ -159,7 +159,7 @@ describe("智能体页「外部」tab 的扫描时机", () => {
 
   it("重扫失败不清空已有结果", async () => {
     scanMock.mockResolvedValueOnce([
-      { backend: "claude", displayName: "Claude Code", program: "claude", path: "/usr/local/bin/claude", version: "2.1.3", available: true },
+      { backend: "claude", displayName: "Claude Code", program: "claude", path: "/usr/local/bin/claude", version: "2.1.3", detected: true, available: true },
     ]);
     scanMock.mockRejectedValueOnce(new Error("rescan boom"));
     const view = await mountTab();
@@ -184,7 +184,7 @@ describe("智能体页「外部」tab 的扫描时机", () => {
     const view = await mountTab();
 
     view.previewSetExternalAgents([
-      { backend: "claude", displayName: "Claude Code", program: "claude", path: "/usr/local/bin/claude", version: "2.1.3", available: true },
+      { backend: "claude", displayName: "Claude Code", program: "claude", path: "/usr/local/bin/claude", version: "2.1.3", detected: true, available: true },
     ]);
     await nextTick();
     expect(view.text()).toContain("Claude Code");

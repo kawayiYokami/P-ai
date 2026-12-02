@@ -779,7 +779,7 @@
       "external": {
         "summaryFailed": "Scan failed",
         "scanDone": "Scanned the local PATH",
-        "scanSummary": "{count} external CLIs found",
+        "scanSummary": "{detected} detected · {total} supported",
         "scanning": "Scanning external CLIs on this machine",
         "rescan": "Rescan",
         "retry": "Retry",
@@ -788,6 +788,7 @@
         "emptyHint": "Install Claude Code or Codex, then rescan here",
         "groupAvailable": "Detected",
         "groupUnavailable": "Detected but unusable",
+        "groupUndetected": "Not detected",
         "version": "Version {version}",
         "versionUnknown": "Version unavailable",
         "unavailableHint": "The program exists but cannot run right now",

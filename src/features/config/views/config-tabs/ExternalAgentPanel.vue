@@ -85,6 +85,24 @@
           />
         </div>
       </section>
+
+      <!-- 本机没装的候选：只回答「PAI 还支持哪几家」，卡片一律禁用态，不参与任何操作 -->
+      <section v-if="undetectedItems.length > 0" class="flex flex-col gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold text-base-content/70">{{ t("config.persona.external.groupUndetected") }}</span>
+          <span class="badge badge-xs badge-ghost">{{ undetectedItems.length }}</span>
+        </div>
+        <div class="config-grid-auto-sm">
+          <ExternalAgentCard
+            v-for="item in undetectedItems"
+            :key="externalAgentKey(item)"
+            :item="item"
+            :model-key="externalAgentCacheKey(item)"
+            @request-models="handleRequestModels"
+            @retry-models="handleRetryModels"
+          />
+        </div>
+      </section>
     </template>
   </div>
 </template>
@@ -118,11 +136,14 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-// 分组只按 available：后端不返回未安装的候选，`path` 一定有值。
-//   available: true  → 装了且能跑
-//   available: false → 装了但跑不起来（版本探测失败 / 超时）
+// 三组：能用的、装了但跑不起来的、本机没装的。
+//   available: true   → 装了且能用
+//   available: false 且 detected: true  → 装了但跑不起来（版本探测失败 / 超时）
+//   detected: false   → 本机没有这个程序，只作为「PAI 支持这一家」的信息出现
 const availableItems = computed(() => props.items.filter((item) => item.available));
-const unavailableItems = computed(() => props.items.filter((item) => !item.available));
+const unavailableItems = computed(() => props.items.filter((item) => item.detected && !item.available));
+const undetectedItems = computed(() => props.items.filter((item) => !item.detected));
+const detectedCount = computed(() => props.items.filter((item) => item.detected).length);
 
 // 模型发现统一在这里发起并缓存，卡片只负责渲染与 emit key
 const itemsByCacheKey = computed(() => {
@@ -163,6 +184,10 @@ const summaryText = computed(() => {
   // 失败时摘要不能宣称扫描成功：没有结果就直说失败，有结果则照旧报条数。
   if (props.error && props.items.length === 0) return t("config.persona.external.summaryFailed");
   if (props.items.length === 0) return t("config.persona.external.scanDone");
-  return t("config.persona.external.scanSummary", { count: props.items.length });
+  // 分母是候选表（PAI 支持的全部），分子是本机真有的：只报分子会让人以为支持就这几家
+  return t("config.persona.external.scanSummary", {
+    detected: detectedCount.value,
+    total: props.items.length,
+  });
 });
 </script>

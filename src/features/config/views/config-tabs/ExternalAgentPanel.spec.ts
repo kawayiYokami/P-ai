@@ -56,6 +56,7 @@ function item(overrides: Partial<ExternalAgentScanItem> & { program: string }): 
     displayName: overrides.program,
     path: `/usr/local/bin/${overrides.program}`,
     version: "1.0.0",
+    detected: true,
     available: true,
     ...overrides,
   };
@@ -178,6 +179,21 @@ describe("外部智能体面板", () => {
     });
     expect(view.cards()).toHaveLength(2);
     expect(view.text()).toContain(i18n.global.t("config.persona.external.groupUnavailable"));
+    view.unmount();
+  });
+
+  it("本机没装的候选单独成一组，卡片开关禁用", async () => {
+    const view = await mountPanel({
+      items: [
+        item({ program: "claude", backend: "claude" }),
+        item({ program: "grok", detected: false, available: false, path: "", version: null }),
+      ],
+    });
+    expect(view.cards()).toHaveLength(2);
+    expect(view.text()).toContain(i18n.global.t("config.persona.external.groupUndetected"));
+    const undetected = view.cards().find((card) => card.dataset.program === "grok");
+    const toggle = undetected?.querySelector<HTMLInputElement>("[data-enable-toggle]");
+    expect(toggle?.disabled, "未检测到的 CLI 不能被启用").toBe(true);
     view.unmount();
   });
 

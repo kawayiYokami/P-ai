@@ -710,9 +710,11 @@ export type ExternalAgentScanItem = {
   backend: ExternalAgentBackend;
   displayName: string;
   program: string;
-  /** 解析到的绝对路径：未安装的候选后端不返回，所以一定有值 */
+  /** 解析到的绝对路径；本机没有这个程序时是空串 */
   path: string;
   version: string | null;
+  /** 本机 PATH 里有没有这个程序。没装的也会出现在结果里，以禁用态单独成组 */
+  detected: boolean;
   available: boolean;
   /** 已启用时对应的外部智能体（AgentProfile）id；未启用为 null 或缺省 */
   enabledAgentId?: string | null;

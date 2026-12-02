@@ -779,7 +779,7 @@
       "external": {
         "summaryFailed": "扫描失败",
         "scanDone": "已扫描本机 PATH",
-        "scanSummary": "共 {count} 个外部 CLI",
+        "scanSummary": "已检测到 {detected} 个 · 共 {total} 个候选",
         "scanning": "正在扫描本机已安装的外部 CLI",
         "rescan": "重新扫描",
         "retry": "重试",
@@ -788,6 +788,7 @@
         "emptyHint": "安装 Claude Code 或 Codex 后回到这里重新扫描",
         "groupAvailable": "已检测到",
         "groupUnavailable": "检测到但不可用",
+        "groupUndetected": "未检测到",
         "version": "版本 {version}",
         "versionUnknown": "无法读取版本号",
         "unavailableHint": "程序存在，但当前无法运行",

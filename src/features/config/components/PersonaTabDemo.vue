@@ -108,11 +108,13 @@ const externalAgents: ExternalAgentScanItem[] = [
     program: "claude",
     path: "/usr/local/bin/claude",
     version: "2.1.3",
+    detected: true,
     available: true,
     enabledAgentId: null,
   },
-  { backend: "codex", displayName: "Codex CLI", program: "codex", path: "/usr/local/bin/codex", version: "0.52.0", available: true, enabledAgentId: null },
-  { backend: "acp", displayName: "Gemini CLI", program: "gemini", path: "/usr/local/bin/gemini", version: "", available: false, enabledAgentId: null },
+  { backend: "codex", displayName: "Codex CLI", program: "codex", path: "/usr/local/bin/codex", version: "0.52.0", detected: true, available: true, enabledAgentId: null },
+  // 本机没装的候选：禁用态，单独一组
+  { backend: "acp", displayName: "opencode", program: "opencode", path: "", version: "", detected: false, available: false, enabledAgentId: null },
 ];
 
 function setStatus(message: string) {

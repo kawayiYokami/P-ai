@@ -157,11 +157,16 @@ struct DetectedExternalAgent {
     display_name: String,
     /// 可执行文件名
     program: String,
-    /// 解析到的绝对路径
+    /// 解析到的绝对路径；本机没有这个程序时是空串。
     path: String,
     /// `--version` 的输出首行。扫描阶段恒为 None（不启动进程），留给后续的异步补全。
     version: Option<String>,
-    /// 这份 CLI 能不能用。扫描阶段只回答「路径解析到了没有」，解析到即为 true。
+    /// 本机 PATH 里有没有这个程序。
+    ///
+    /// 候选表列的是「PAI 支持什么」，这份结果列的是「本机有什么」：没装的也要返回，
+    /// 前端把它们放进「未检测到」那一组，以禁用态显示，而不是整条不出现。
+    detected: bool,
+    /// 这份 CLI 现在能不能用。扫描阶段等于 `detected`——只回答「路径解析到了没有」。
     ///
     /// 「装了但跑不起来」需要真跑一次才知道，那是版本探测那条慢速通道的结论，
     /// 不在一次点击的路径上。
@@ -176,8 +181,9 @@ struct DetectedExternalAgent {
 
 /// 扫一遍本机的外部 CLI。
 ///
-/// 只返回**本机确实有**的候选：`resolve_program_path` 拿不到路径的不进数组。这个页面
-/// 回答的是「本机有什么」，不是「PAI 支持什么」——未安装的不占位。
+/// 返回**候选表里的全部条目**，本机没有的也在里面（`detected = false`、`path` 为空）。
+/// 这个页面既要回答「本机有什么」，也要让人看见「PAI 还支持什么、缺哪一家」——
+/// 未安装的以禁用态分在单独一组，不跟已就绪的混在一起。
 ///
 /// 整轮只做 LookPath，不启动任何候选进程：一轮是几条 PATH 查找与 `is_file` 检查，
 /// 毫秒级。版本要真跑一次才知道，不在点一下的路径上。
@@ -194,13 +200,13 @@ fn scan_external_agents_inner(state: &AppState) -> Vec<DetectedExternalAgent> {
 
     let mut found: Vec<DetectedExternalAgent> = EXTERNAL_AGENT_CANDIDATES
         .iter()
-        .filter_map(probe_candidate)
+        .map(probe_candidate)
         .collect();
 
     runtime_log_info(format!(
         "[外部agent] 外部 CLI 扫描完成 候选数={} 命中数={} 耗时={}ms",
         EXTERNAL_AGENT_CANDIDATES.len(),
-        found.len(),
+        found.iter().filter(|item| item.detected).count(),
         started.elapsed().as_millis()
     ));
 
@@ -241,22 +247,27 @@ fn apply_enabled_agent_values(detected: &mut [DetectedExternalAgent], agents: &[
 /// 冷启动动辄数秒（本机实测 opencode 2489ms、codex 734ms），绑在扫描链路上就是
 /// 「点一下卡十几秒」。发现轮只回答「装了没有」，版本是另一条慢速通道的事。
 ///
-/// 路径解析不到＝没装，返回 None，不占位。
-fn probe_candidate(candidate: &ExternalAgentCandidate) -> Option<DetectedExternalAgent> {
-    let path = resolve_program_path(candidate.program)?;
-    Some(DetectedExternalAgent {
+/// 路径解析不到＝没装，照样返回一条，`detected = false`、`path` 为空：前端把它放进
+/// 「未检测到」那一组，以禁用态显示。
+fn probe_candidate(candidate: &ExternalAgentCandidate) -> DetectedExternalAgent {
+    let path = resolve_program_path(candidate.program);
+    let detected = path.is_some();
+    DetectedExternalAgent {
         backend: candidate.backend.to_string(),
         display_name: candidate.display_name.to_string(),
         program: candidate.program.to_string(),
-        path: path.to_string_lossy().to_string(),
+        path: path
+            .map(|resolved| resolved.to_string_lossy().to_string())
+            .unwrap_or_default(),
         // 扫描阶段不探测版本；字段保留给后续的异步补全。
         version: None,
+        detected,
         // 解析到路径就算装上了。跑不跑得起来要真跑一次才知道，不该挂在一次点击上。
-        available: true,
+        available: detected,
         enabled_agent_id: None,
         model: None,
         thinking_level: None,
-    })
+    }
 }
 
 /// 按 PATH 解析可执行文件的绝对路径。
@@ -883,18 +894,23 @@ mod external_agent_scan_tests {
         );
     }
 
-    /// 路径解析不到的候选不进结果——这个页面只列本机真有的东西，未安装的不占位。
+    /// 路径解析不到的候选照样返回一条，但标记成「未检测到」。
+    ///
+    /// 前端靠 `detected` 把它放进「未检测到」那一组、以禁用态显示：整条不返回的话，
+    /// 用户就看不到「PAI 支持这一家，只是本机没装」。
     #[test]
-    fn candidates_without_path_are_skipped() {
+    fn candidates_without_path_are_marked_undetected() {
         let candidate = ExternalAgentCandidate {
             backend: "acp",
             display_name: "不存在的 CLI",
             program: "pai-definitely-not-a-real-binary-xyz",
         };
-        assert!(
-            probe_candidate(&candidate).is_none(),
-            "解析不到路径的候选不能进结果数组"
-        );
+        let found = probe_candidate(&candidate);
+        assert!(!found.detected, "解析不到路径必须标记成未检测到");
+        assert!(!found.available, "未检测到的 CLI 不可用");
+        assert!(found.path.is_empty(), "未检测到时不带路径");
+        assert_eq!(found.program, candidate.program, "程序名照旧给出来");
+        assert_eq!(found.display_name, candidate.display_name, "展示名照旧给出来");
     }
 
     /// 扫描阶段不许启动候选进程，只做 LookPath。
@@ -925,7 +941,7 @@ mod external_agent_scan_tests {
         };
 
         let found = probe_candidate(&candidate);
-        assert!(found.is_some(), "路径解析到就该进结果");
+        assert!(found.detected, "路径解析到就该标成已检测到");
 
         // 真被起过的话写文件是毫秒级的；留一点窗口免得时序上放过。
         std::thread::sleep(std::time::Duration::from_millis(300));

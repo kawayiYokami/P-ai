@@ -52,6 +52,7 @@ function claudeItem(overrides: Partial<ExternalAgentScanItem> = {}): ExternalAge
     program: "claude",
     path: "/usr/local/bin/claude",
     version: "2.1.3",
+    detected: true,
     available: true,
     enabledAgentId: null,
     ...overrides,

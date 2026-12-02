@@ -8,7 +8,7 @@
     <div class="flex items-start gap-3">
       <div
         class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-field bg-base-200"
-        :class="item.available ? 'text-base-content/70' : 'text-warning'"
+        :class="item.available ? 'text-base-content/70' : item.detected ? 'text-warning' : 'text-base-content/40'"
       >
         <!-- 有自己品牌图标的就直接用它：这些 CLI 本来就有品牌标记，不另画也不近似 -->
         <img
@@ -19,13 +19,21 @@
           class="h-6 w-6 object-contain"
           data-external-agent-icon
         />
-        <AppIcon v-else :name="item.available ? 'square-terminal' : 'alert-triangle'" class="h-5 w-5" />
+        <AppIcon
+          v-else
+          :name="item.available || !item.detected ? 'square-terminal' : 'alert-triangle'"
+          class="h-5 w-5"
+        />
       </div>
 
       <div class="min-w-0 flex-1">
         <div class="truncate text-sm font-semibold">{{ item.displayName }}</div>
         <div class="mt-0.5 truncate font-mono text-caption text-base-content/55">{{ item.program }}</div>
-        <p v-if="statusText" class="mt-1.5 text-xs leading-relaxed" :class="item.available ? 'text-base-content/60' : 'text-warning'">
+        <p
+          v-if="statusText"
+          class="mt-1.5 text-xs leading-relaxed"
+          :class="item.available ? 'text-base-content/60' : item.detected ? 'text-warning' : 'text-base-content/45'"
+        >
           {{ statusText }}
         </p>
       </div>
@@ -126,7 +134,9 @@ const thinkingLevels = computed(
 
 // 扫描只做路径解析、不启动对方的进程，所以扫描结果里通常没有版本号。
 // 没有就不显示这一行——「取不到版本号」是实现细节，不是用户要去处理的问题。
+// 未检测到的更不写：「未检测到」那个组名已经说明了，每张卡都重复一遍是噪音。
 const statusText = computed(() => {
+  if (!props.item.detected) return "";
   const version = String(props.item.version || "").trim();
   if (!version) return "";
   return props.item.available ? version : `${version} · ${t("config.persona.external.unavailableHint")}`;
