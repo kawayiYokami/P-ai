@@ -2003,6 +2003,7 @@
     "externalAgentModelCliDefault": "用 CLI 默认模型",
     "externalAgentModelUnavailable": "此 CLI 未报可用模型",
     "externalAgentModelLoading": "正在读取该 CLI 的模型…",
+    "externalAgentUnsupported": "外部 CLI 会话里不适用",
     "conversationList": "会话列表",
     "untitledConversation": "未命名会话",
     "mainConversationPinned": "系统通知会话始终置顶",

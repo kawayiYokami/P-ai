@@ -5,6 +5,7 @@
       <InputPanelQueue
         :queue-events="queueEvents"
         :user-persona-name="userPersonaName"
+        :actions-disabled="queueActionsDisabled"
         @recall-to-input="emit('recallToInput', $event)"
         @mark-guided="emit('markGuided', $event)"
       />
@@ -40,6 +41,8 @@ const props = withDefaults(defineProps<{
   deckExtraVisible?: boolean;
   isRounded?: boolean;
   dockBg?: "base-100" | "base-200" | "base-300";
+  /** 外部 CLI 会话：队列上的撤回与引导都不适用 */
+  queueActionsDisabled?: boolean;
 }>(), {
   queueEvents: () => [],
   userPersonaName: "",
@@ -47,6 +50,7 @@ const props = withDefaults(defineProps<{
   deckExtraVisible: false,
   isRounded: false,
   dockBg: "base-200",
+  queueActionsDisabled: false,
 });
 
 /** 有队列露头时，建议条与队列之间才需要分割线 */

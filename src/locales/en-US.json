@@ -1863,6 +1863,7 @@
     "externalAgentModelCliDefault": "Use the CLI default model",
     "externalAgentModelUnavailable": "This CLI reported no models",
     "externalAgentModelLoading": "Reading this CLI's models…",
+    "externalAgentUnsupported": "Not applicable in an external CLI session",
     "conversationList": "Conversation List",
     "untitledConversation": "Untitled",
     "mainConversationPinned": "System notification conversation is always pinned",

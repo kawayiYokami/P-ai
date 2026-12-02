@@ -10,6 +10,7 @@
     <template #trigger="{ toggle }">
       <button
         type="button"
+        data-usage-ring-trigger
         class="btn btn-sm btn-ghost btn-square h-7 min-h-7 w-7"
         :title="t('chat.contextUsageTitle', { percent: normalizedChatUsagePercent })"
         @click="toggle"
@@ -63,8 +64,10 @@
         <div class="flex items-center justify-between gap-2">
           <button
             type="button"
+            data-preview-prompt
             class="btn btn-sm btn-ghost btn-square"
-            :title="t('chat.contextUsagePreviewPrompt')"
+            :disabled="previewPromptDisabled"
+            :title="previewPromptDisabled ? t('chat.externalAgentUnsupported') : t('chat.contextUsagePreviewPrompt')"
             :aria-label="t('chat.contextUsagePreviewPrompt')"
             @click="close(); openPromptPreview()"
           >
@@ -118,6 +121,8 @@ const props = withDefaults(defineProps<{
   unarchivedConversationItems?: ChatConversationOverviewItem[];
   defaultCreateConversationAgentId?: string;
   personaName?: string;
+  /** 外部 CLI 会话：提示词预览没有意义，这个会话的提示词不归 PAI 拼 */
+  previewPromptDisabled?: boolean;
 }>(), {
   chatUsagePercent: 0,
   activeConversationId: "",
@@ -127,6 +132,7 @@ const props = withDefaults(defineProps<{
   unarchivedConversationItems: () => [],
   defaultCreateConversationAgentId: "",
   personaName: "",
+  previewPromptDisabled: false,
 });
 
 const emit = defineEmits<{

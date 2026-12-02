@@ -26,7 +26,9 @@
       <span class="flex-1 truncate opacity-80">{{ event.messagePreview }}</span>
       <button
         v-if="event.source === 'user' && event.queueMode !== 'guided'"
+        data-queue-recall
         class="btn btn-ghost btn-xs btn-square shrink-0"
+        :disabled="actionsDisabled"
         :title="t('chat.queue.recallToInput')"
         @pointerdown.prevent
         @mousedown.prevent
@@ -66,10 +68,13 @@ const props = withDefaults(
   defineProps<{
     queueEvents?: ChatQueueEvent[];
     userPersonaName?: string;
+    /** 外部 CLI 会话：撤回/引导都由 CLI 那边决定，PAI 队列不提供这两个动作 */
+    actionsDisabled?: boolean;
   }>(),
   {
     queueEvents: () => [],
     userPersonaName: "",
+    actionsDisabled: false,
   },
 );
 

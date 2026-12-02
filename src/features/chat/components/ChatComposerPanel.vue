@@ -93,6 +93,7 @@
       :queue-events="queueEnabled && !systemNotificationMode && !remoteContactMode ? visibleQueueEvents : []"
       :user-persona-name="queueUserPersonaName"
       :queue-visible="props.queueVisible ?? true"
+      :queue-actions-disabled="externalAgentActive"
       :is-rounded="!!isRounded"
       dock-bg="base-200"
       @recall-to-input="handleRecallToInput"
@@ -245,6 +246,7 @@
             <Transition name="ecall-dropdown-up">
               <div
                 v-if="mentionPanelOpen"
+                data-mention-panel
                 class="absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-[min(80vw,20rem)] overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
               >
                 <div
@@ -309,6 +311,7 @@
             <Transition name="ecall-dropdown-up">
               <div
                 v-if="issuePanelOpen"
+                data-issue-panel
                 class="absolute bottom-full left-0 z-30 mb-1.5 w-max max-w-[min(80vw,20rem)] overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
               >
                 <div
@@ -372,6 +375,7 @@
                     <button
                       type="button"
                       class="btn btn-sm btn-ghost h-7 min-h-7 w-7 rounded-md px-0"
+                      data-composer-more
                       :title="t('chat.moreActions')"
                       @click="toggle"
                     >
@@ -393,7 +397,13 @@
                         </button>
                       </li>
                       <li>
-                        <button type="button" @click="close(); insertChatInputTrigger('#')">
+                        <button
+                          type="button"
+                          data-reference-issue
+                          :disabled="externalAgentActive"
+                          :title="externalAgentActive ? t('chat.externalAgentUnsupported') : undefined"
+                          @click="close(); insertChatInputTrigger('#')"
+                        >
                           <AppIcon name="hash" class="h-4 w-4 shrink-0" />
                           <span class="min-w-0 flex-1 truncate">{{ t("chat.referenceIssue") }}</span>
                         </button>
@@ -412,9 +422,11 @@
                   <template #trigger="{ toggle }">
                     <button
                       type="button"
+                      data-mode-trigger
                       class="btn btn-sm h-7 min-h-7 w-7 rounded-md px-0"
                       :class="modeButtonClass"
-                      :title="t('chat.mode.buttonTitle')"
+                      :disabled="externalAgentActive"
+                      :title="externalAgentActive ? t('chat.externalAgentUnsupported') : t('chat.mode.buttonTitle')"
                       @click="toggle"
                     >
                       <AppIcon :name="modeButtonIcon" class="h-4 w-4" />
@@ -556,6 +568,7 @@
                 :unarchived-conversation-items="props.unarchivedConversationItems"
                 :default-create-conversation-agent-id="props.defaultCreateConversationAgentId"
                 :persona-name="props.personaName"
+                :preview-prompt-disabled="externalAgentActive"
                 @trim-conversation="forwardTrimConversation"
               />
               <button
@@ -1433,6 +1446,11 @@ function scrollMentionFocusIntoView() {
 }
 
 function updateMentionState() {
+  // 外部 CLI 会话里 @ 人格与引用议题都不适用：这套提示词由 CLI 自己拼，PAI 不参与
+  if (props.externalAgentActive) {
+    closeMentionPanel();
+    return;
+  }
   const el = chatInputRef.value;
   if (!el || el.selectionStart !== el.selectionEnd) {
     closeMentionPanel();
@@ -1519,6 +1537,11 @@ function moveIssueFocus(delta: number) {
 
 /** `#` 与 `@` 各按自己的词元判定，谁不匹配谁关面板，两个面板不会同时开着。 */
 function updateIssueState() {
+  // 外部 CLI 会话里不引用议题：那套上下文由 CLI 自己拼，PAI 议题传不进去
+  if (props.externalAgentActive) {
+    closeIssuePanel();
+    return;
+  }
   const el = chatInputRef.value;
   const options = props.kanbanIssues || [];
   if (!el || el.selectionStart !== el.selectionEnd || options.length === 0) {
