@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-01T05:50:30.056Z",
-  "latestVersion": "v0.98.18",
+  "generatedAt": "2026-12-02T22:43:22.338Z",
+  "latestVersion": "v0.99.0",
   "releases": [
+    {
+      "version": "v0.99.0",
+      "path": "docs/changelog/releases/v0.99.0.md",
+      "summary": "外部智能体：PAI 可以把活交给本机已装的外部 CLI 执行。配置页新增「外部」页签，自动扫描本机 PATH，支持 Claude Code、Codex CLI、GitHub Copilot CLI、opencode、Qoder CLI、Antigravity、Pi、Kimi Code CLI、Kiro CLI、Trae CLI、Grok CLI、Devin CLI、DeepSeek Harness、Muse Code、CodeBuddy 共 15 家；没装的也列出来并标明未检测到，开关不可用。"
+    },
     {
       "version": "v0.98.18",
       "path": "docs/changelog/releases/v0.98.18.md",

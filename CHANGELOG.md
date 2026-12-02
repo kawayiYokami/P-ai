@@ -5,6 +5,7 @@
 
 ## 最近版本
 
+- [v0.99.0](docs/changelog/releases/v0.99.0.md) - 外部智能体：PAI 可以把活交给本机已装的外部 CLI 执行。配置页新增「外部」页签，自动扫描本机 PATH，支持 Claude Code、Codex CLI、GitHub Copilot CLI、opencode、Qoder CLI、Antigravity、Pi、Kimi Code CLI、Kiro CLI、Trae CLI、Grok CLI、Devin CLI、DeepSeek Harness、Muse Code、CodeBuddy 共 15 家；没装的也列出来并标明未检测到，开关不可用。
 - [v0.98.18](docs/changelog/releases/v0.98.18.md) - 模型选择器改成两级：打开先看到当前模型的思考等级（低 / 中 / 高 胶囊滑块），点模型名才切到模型列表；列表里只有带档位的模型才展开档位，其余仍是单行。
 - [v0.98.17](docs/changelog/releases/v0.98.17.md) - 助手消息头合并成一条状态条：流式期间只留第二行，显示「已思考(N) · 20秒 · 3 步 · 当前状态」，跑完回落到过程条，名字右侧不再重复播一遍。
 - [v0.98.16](docs/changelog/releases/v0.98.16.md) - 点到已经不存在的文件时，不再弹出系统级的「系统找不到指定的文件」，也不在输入框上方留一条关不掉的报错条；现在什么都不打开，只给一条会自己消失的提示
