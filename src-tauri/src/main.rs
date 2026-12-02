@@ -196,6 +196,11 @@ fn windows_set_process_app_user_model_id() {
 }
 
 fn should_enable_devtools() -> bool {
+    // 带了 devtools feature 的构建直接打开，不必再靠环境变量；
+    // 常规构建想临时开，仍可用 EASYCALL_DEVTOOLS=1 触发（但没编进 API，只会记一行日志）。
+    if cfg!(feature = "devtools") {
+        return true;
+    }
     if !cfg!(debug_assertions) {
         return false;
     }
@@ -583,7 +588,17 @@ async fn run_deferred_setup(app_handle: AppHandle) {
     // 意外重启恢复：崩溃前还挂着的调度在这里重新拉起。起独立 worker，不阻塞启动。
     schedule_interrupted_dispatch_recovery(app_state.inner());
     if should_enable_devtools() {
-        runtime_log_info(format!("[系统] 启动延迟 检测到 devtools 开关已开启，但当前构建未启用 open_devtools API，跳过打开 devtools"));
+        #[cfg(feature = "devtools")]
+        {
+            for (label, window) in app_handle.webview_windows() {
+                window.open_devtools();
+                runtime_log_info(format!("[系统] 启动延迟 已打开 devtools 窗口={label}"));
+            }
+        }
+        #[cfg(not(feature = "devtools"))]
+        {
+            runtime_log_info(format!("[系统] 启动延迟 检测到 devtools 开关已开启，但当前构建未启用 open_devtools API，跳过打开 devtools"));
+        }
     }
     runtime_log_info(format!("[系统] 启动延迟 阶段 2 初始化完成"));
 }

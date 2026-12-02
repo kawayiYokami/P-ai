@@ -120,6 +120,9 @@ jsonc-parser = { version = "=0.34.0", features = ["serde", "serde_json"] }
 [features]
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+# 打开 WebView2 开发者工具（release 构建也生效）。仅在需要现场排查前端时带上，
+# 常规发版构建不带，避免把调试入口带进用户手里的包。
+devtools = ["tauri/devtools"]
 
 [profile.dev]
 debug = 1
