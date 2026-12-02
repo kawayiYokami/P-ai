@@ -118,26 +118,79 @@ fn available_delegate_teammates<'a>(
         .collect()
 }
 
+/// 可委托名单里的一项。`external_agent_id` 是 `Some` 表示这是外部执行者
+/// （值是 `delegate.targetAgent` 认的 id），`None` 表示内置人格。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DelegateTeammateEntry {
+    name: String,
+    external_agent_id: Option<String>,
+}
+
+/// 可委托名单的两组展示名：内置人格一组，外部执行者一组，各自保持原序。
+///
+/// 名字唯一就只写名字——解析器本来就接受按名字点名，露 id 只是噪音。
+/// 只有同一个名字被两项以上占用时，id 才是唯一的区分手段，那时才补在名字后面。
+struct DelegateTeammateGroups {
+    internal: Vec<String>,
+    external: Vec<String>,
+}
+
+fn delegate_teammate_groups(entries: &[DelegateTeammateEntry]) -> DelegateTeammateGroups {
+    let mut name_counts = std::collections::HashMap::<&str, usize>::new();
+    for entry in entries {
+        let name = entry.name.trim();
+        if !name.is_empty() {
+            *name_counts.entry(name).or_default() += 1;
+        }
+    }
+    let mut groups = DelegateTeammateGroups {
+        internal: Vec::new(),
+        external: Vec::new(),
+    };
+    for entry in entries {
+        let name = entry.name.trim();
+        if name.is_empty() {
+            continue;
+        }
+        let needs_id = name_counts.get(name).copied().unwrap_or(0) > 1;
+        let id = entry
+            .external_agent_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|id| !id.is_empty());
+        match id {
+            Some(id) if needs_id => groups.external.push(format!("{name}（id：{id}）")),
+            Some(_) => groups.external.push(name.to_string()),
+            None => groups.internal.push(name.to_string()),
+        }
+    }
+    groups
+}
+
 /// 摘要展示项：一人一项，去重后保持原序。
 ///
-/// 外部智能体额外标出 id：它们与内置人格在同一份名单里，模型只有拿到 id（或唯一名称）
-/// 才能用 delegate.targetAgent 点名；内置人格不标，避免看起来也能被指定。
-fn available_delegate_teammate_names(agents: &[AgentProfile], current_agent_id: &str) -> Vec<String> {
-    let mut seen = std::collections::HashSet::<String>::new();
+/// 外部执行者带 id，内置人格只留名字：这份名单既给人看也进模型上下文，
+/// 所以「谁可以点谁不可以」必须由结构区分，不能靠标签里的括号去猜。
+fn available_delegate_teammate_entries(
+    agents: &[AgentProfile],
+    current_agent_id: &str,
+) -> Vec<DelegateTeammateEntry> {
+    let mut seen = std::collections::HashSet::<(String, Option<String>)>::new();
     available_delegate_teammates(agents, current_agent_id)
         .into_iter()
         .map(|agent| {
             let name = agent.name.trim().to_string();
-            if agent.external.is_some() {
-                format!(
-                    "{name}（外部执行者，delegate.targetAgent 用 id：{}）",
-                    agent.id.trim()
-                )
-            } else {
-                name
+            let external_agent_id = agent
+                .external
+                .as_ref()
+                .map(|_| agent.id.trim().to_string())
+                .filter(|id| !id.is_empty());
+            DelegateTeammateEntry {
+                name,
+                external_agent_id,
             }
         })
-        .filter(|label| seen.insert(label.clone()))
+        .filter(|entry| seen.insert((entry.name.clone(), entry.external_agent_id.clone())))
         .collect()
 }
 
@@ -215,9 +268,9 @@ mod runtime_organization_tests {
         let teammate = agent_profile("deputy-agent", "副手");
 
         let agents = vec![user, system, self_agent, teammate];
-        let names = available_delegate_teammate_names(&agents, "leader");
+        let entries = available_delegate_teammate_entries(&agents, "leader");
 
-        assert_eq!(names, vec!["副手".to_string()]);
+        assert_eq!(entry_names(&entries), vec!["副手".to_string()]);
     }
 
     /// 外部执行者在名单里带 id：模型只有拿到 id 才能用 targetAgent 点名；内置人格不带。
@@ -232,12 +285,20 @@ mod runtime_organization_tests {
         });
 
         let agents = vec![source, internal, external];
-        let labels = available_delegate_teammate_names(&agents, "source");
+        let entries = available_delegate_teammate_entries(&agents, "source");
 
-        assert_eq!(labels[0], "内置队友");
         assert_eq!(
-            labels[1],
-            "小码（外部执行者，delegate.targetAgent 用 id：ext-codex）"
+            entries,
+            vec![
+                DelegateTeammateEntry {
+                    name: "内置队友".to_string(),
+                    external_agent_id: None,
+                },
+                DelegateTeammateEntry {
+                    name: "小码".to_string(),
+                    external_agent_id: Some("ext-codex".to_string()),
+                },
+            ]
         );
     }
 
@@ -249,9 +310,13 @@ mod runtime_organization_tests {
             agent_profile("c", "丙"),
         ];
 
-        let names = available_delegate_teammate_names(&agents, "self");
+        let entries = available_delegate_teammate_entries(&agents, "self");
 
-        assert_eq!(names, vec!["甲".to_string(), "乙".to_string(), "丙".to_string()]);
+        assert_eq!(
+            entry_names(&entries),
+            vec!["甲".to_string(), "乙".to_string(), "丙".to_string()]
+        );
+        assert!(entries.iter().all(|entry| entry.external_agent_id.is_none()));
     }
 
     #[test]
@@ -265,13 +330,17 @@ mod runtime_organization_tests {
         let agents = vec![leader, member, stranger];
 
         assert_eq!(
-            available_delegate_teammate_names(&agents, "member"),
+            entry_names(&available_delegate_teammate_entries(&agents, "member")),
             vec!["队长".to_string(), "外人".to_string()]
         );
         assert_eq!(
-            available_delegate_teammate_names(&agents, "leader"),
+            entry_names(&available_delegate_teammate_entries(&agents, "leader")),
             vec!["队员".to_string(), "外人".to_string()]
         );
+    }
+
+    fn entry_names(entries: &[DelegateTeammateEntry]) -> Vec<String> {
+        entries.iter().map(|entry| entry.name.clone()).collect()
     }
 
     fn snapshot_with(agents: Vec<AgentProfile>) -> RuntimeOrganizationSnapshot {

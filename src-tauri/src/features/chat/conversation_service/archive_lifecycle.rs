@@ -690,7 +690,7 @@ impl ConversationServiceV2 {
             .unwrap_or_default();
         let background_shell_lines =
             terminal_background_shell_running_summary_lines(state, conversation_id);
-        let teammate_names = available_delegate_teammate_names(
+        let teammate_entries = available_delegate_teammate_entries(
             &state_read_agents_cached(state)?,
             &conversation_meta.agent_id,
         );
@@ -704,7 +704,7 @@ impl ConversationServiceV2 {
             },
             None,
             &background_shell_lines,
-            &teammate_names,
+            &teammate_entries,
         );
         let mut persisted_conversation = self.build_conversation_record_from_meta_view(&conversation_meta);
         persisted_conversation.updated_at = now_iso();

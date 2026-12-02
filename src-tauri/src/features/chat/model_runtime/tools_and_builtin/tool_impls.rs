@@ -1935,7 +1935,7 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
   交付格式、这次带哪几个对象（例：一批图片的路径、一批模块名、一批待改文件）。一个 work 只处理 1~3 个对象，
   对象多就一条消息发多个调用，各带各的对象并行走流程。
 
-不能指定由谁来干内置委托：没填 `targetAgent` 时一律交给副手。只有委派给外部智能体（CLI 执行的人格）时才填 `targetAgent`：直接填「当前可用智能体」名单里那一项括号中的 id（例：`"targetAgent": "ext-codex"`），或填唯一的人格名，不要连括号里的说明一起抄。
+不能指定由谁来干内置委托：没填 `targetAgent` 时一律交给副手。只有委派给外部智能体（CLI 执行的人格）时才填 `targetAgent`：填「当前可用智能体」名单里「外部执行者」那一行的名字（例：`"targetAgent": "Qoder CLI"`）；只有名单上名字后面跟了 id 的（两个执行者重名）才填那个 id。
 外部执行者只收到 `prompt` 原文，`type` 那三段内置提示（explore / review / work）不会附带给它，所以委派给外部智能体时要把要求全写进 `prompt`。
 
 任务书怎么给：
@@ -1960,7 +1960,7 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
                 },
                 "targetAgent": {
                   "type": "string",
-                  "description": "显式指定外部执行者：只用于委派给外部智能体（CLI 执行的人格）。取值直接填「当前可用智能体」名单里那一项括号中的 id（例：ext-codex），也可填唯一的人格名；不要连括号里的说明文字一起抄。写了内置人格会被拒绝。省略即交给副手。外部执行者只读 prompt，type 不会给它附带内置提示。"
+                  "description": "显式指定外部执行者：只用于委派给外部智能体（CLI 执行的人格）。取值填「当前可用智能体」名单里「外部执行者」那一行的名字（例：Qoder CLI）；名单上名字后面跟了 id 的（两个执行者重名），才填那个 id。写了内置人格会被拒绝。省略即交给副手。外部执行者只读 prompt，type 不会给它附带内置提示。"
                 },
                 "prompt": {
                   "type": "string",

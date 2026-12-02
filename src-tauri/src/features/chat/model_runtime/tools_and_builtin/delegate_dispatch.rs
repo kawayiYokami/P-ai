@@ -460,12 +460,12 @@ fn resolve_delegate_external_teammate<'a>(
                 (Some(agent), None) => *agent,
                 (Some(_), Some(_)) => {
                     return Err(format!(
-                        "智能体名称不唯一，请改用「当前可用智能体」名单里那一项括号中的 id：targetAgent={agent_ref}"
+                        "智能体名称不唯一，请改用「当前可用智能体」名单里那个名字后面跟的 id：targetAgent={agent_ref}"
                     ))
                 }
                 (None, _) => {
                     return Err(format!(
-                        "目标智能体不在可委托名单里，targetAgent={agent_ref}；请直接填名单里那一项括号中的 id，不要连括号里的说明文字一起抄"
+                        "目标智能体不在可委托名单里，targetAgent={agent_ref}；请照抄「当前可用智能体」名单里「外部执行者」那一行的名字"
                     ))
                 }
             }

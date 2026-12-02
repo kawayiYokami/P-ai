@@ -970,7 +970,7 @@ fn build_compaction_message(
     compaction_reason: &str,
     preserved_dialogue: Option<&str>,
     background_shell_lines: &[String],
-    teammate_names: &[String],
+    teammate_entries: &[DelegateTeammateEntry],
 ) -> ChatMessage {
     let now = now_iso();
     let reason = compaction_reason.trim();
@@ -1007,7 +1007,7 @@ fn build_compaction_message(
             normalize_multiline_block(&background_shell_lines.join("\n"))
         ));
     }
-    if let Some(section) = available_teammates_section(teammate_names) {
+    if let Some(section) = available_teammates_section(teammate_entries) {
         sections.push(section);
     }
     let text = sections.join("\n\n");
@@ -1071,21 +1071,24 @@ fn clean_compaction_summary_text(input: &str) -> String {
     normalize_markdown_block(trimmed)
 }
 
-/// 摘要里的「当前可用智能体」一节：一句用途说明 + 名字列表，一人一行；
-/// 外部执行者额外带上 `delegate.targetAgent` 可用的 id；名单为空时整节不出现。
+/// 摘要里的「当前可用智能体」一节：一句用途说明 + 分组名单。
+///
+/// 分成「内置人格」与「外部执行者」两组，因为两组的可指定方式不同：
+/// 内置人格在这里只能按名字认，外部执行者要按 `delegate.targetAgent` 的 id 认。
+/// 名单为空时整节不出现。
 ///
 /// 名单口径与「谁已经在本会话队伍里」无关：这里取的是可以被委托、也可以被招募的那批智能体。
 /// 写死在队状态没有意义——这段文本会进历史，招人、请离都不会回头改写它；
 /// 而委托本来就不要求入队，在不在队不改变可委托范围。队伍名册另由 team_info 提供，
 /// 所以这一节明确把「谁在队」指向 team_info，避免模型从这里反推队伍构成。
-fn available_teammates_section(teammate_names: &[String]) -> Option<String> {
+fn available_teammates_section(teammates: &[DelegateTeammateEntry]) -> Option<String> {
+    let groups = delegate_teammate_groups(teammates);
     let mut lines = Vec::<String>::new();
-    for name in teammate_names {
-        let name = name.trim();
-        if name.is_empty() || lines.iter().any(|line| line == &format!("- {name}")) {
-            continue;
-        }
-        lines.push(format!("- {name}"));
+    if !groups.internal.is_empty() {
+        lines.push(format!("**内置人格**：{}", groups.internal.join("、")));
+    }
+    if !groups.external.is_empty() {
+        lines.push(format!("**外部执行者**：{}", groups.external.join("、")));
     }
     if lines.is_empty() {
         return None;
@@ -1095,14 +1098,14 @@ fn available_teammates_section(teammate_names: &[String]) -> Option<String> {
          你可以给他们发委托，也可以招募为队员。\
          这份名单不是本会话的队伍名册——谁已经在队，用 team_info 查。\n\n\
          {}",
-        lines.join("\n")
+        lines.join("\n\n")
     ))
 }
 
 fn build_initial_summary_context_message(
     current_todos: Option<&[ConversationTodoItem]>,
     title: Option<&str>,
-    teammate_names: &[String],
+    teammate_entries: &[DelegateTeammateEntry],
 ) -> ChatMessage {
     let now = now_iso();
     let todo_snapshot = current_todos
@@ -1114,7 +1117,7 @@ fn build_initial_summary_context_message(
     if !todo_snapshot.is_empty() {
         sections.push(todo_snapshot);
     }
-    if let Some(section) = available_teammates_section(teammate_names) {
+    if let Some(section) = available_teammates_section(teammate_entries) {
         sections.push(section);
     }
     let text = sections.join("\n\n");
@@ -1564,6 +1567,24 @@ async fn summarize_compaction_with_fallback(
 #[cfg(test)]
 mod archive_pipeline_tests {
     use super::*;
+
+    /// 摘要名单的统一构造：内置人格只给名字，外部执行者给名字 + id。
+    fn internal_teammates(names: &[&str]) -> Vec<DelegateTeammateEntry> {
+        names
+            .iter()
+            .map(|name| DelegateTeammateEntry {
+                name: (*name).to_string(),
+                external_agent_id: None,
+            })
+            .collect()
+    }
+
+    fn external_teammate(name: &str, id: &str) -> DelegateTeammateEntry {
+        DelegateTeammateEntry {
+            name: name.to_string(),
+            external_agent_id: Some(id.to_string()),
+        }
+    }
 
     fn test_message(id: &str, role: &str, text: &str) -> ChatMessage {
         ChatMessage {
@@ -2038,22 +2059,57 @@ mod archive_pipeline_tests {
         let message = build_initial_summary_context_message(
             None,
             Some("新会话"),
-            &["副手".to_string(), "审阅者".to_string()],
+            &internal_teammates(&["副手", "审阅者"]),
         );
         let text = render_message_content_for_model(&message);
 
         assert!(text.contains("## 摘要说明"));
         assert!(text.contains("## 当前可用智能体"));
-        assert!(text.contains("- 副手\n- 审阅者"));
+        assert!(text.contains("**内置人格**：副手、审阅者"));
+        // 没有外部执行者时不许出现外部那一组：空组会让人以为还有别的没列出来。
+        assert!(!text.contains("**外部执行者**"));
         // 这一节必须自己说清两件事：有什么用、以及「谁在队」要去 team_info 查。
         // 少了这两句，模型会把这批人当成已经入队的队员，于是既不去招募也不去发委托。
         assert!(text.contains("你可以给他们发委托，也可以招募为队员"));
         assert!(text.contains("用 team_info 查"));
     }
 
+    /// 外部执行者与内置人格分组显示，两组都只写名字。
+    ///
+    /// 曾经是平铺一人一行、每个外部执行者都挂一遍「（外部执行者，delegate.targetAgent 用 id：…）」，
+    /// 十几个人排下来半屏都是重复说明。名字本来就能直接点名（解析器先认 id 再认名字），
+    /// 所以 id 只留作重名时的区分手段，名单上默认不出现。
+    #[test]
+    fn summary_seed_should_group_external_agents_under_their_own_heading() {
+        let mut entries = internal_teammates(&["副手", "审阅者"]);
+        entries.push(external_teammate("Qoder CLI", "agent-33710c7c"));
+        entries.push(external_teammate("opencode", "agent-527cde7e"));
+
+        let message = build_initial_summary_context_message(None, None, &entries);
+        let text = render_message_content_for_model(&message);
+
+        assert!(text.contains("**内置人格**：副手、审阅者"));
+        assert!(text.contains("**外部执行者**：Qoder CLI、opencode"));
+        assert!(!text.contains("agent-"), "名字能点名时不该把 id 铺进名单：{text}");
+    }
+
+    /// 两个外部执行者重名时才补 id：那种情况下名字已经指不清是谁。
+    #[test]
+    fn summary_seed_should_fall_back_to_id_when_external_names_collide() {
+        let entries = vec![
+            external_teammate("opencode", "agent-aaa"),
+            external_teammate("opencode", "agent-bbb"),
+        ];
+
+        let message = build_initial_summary_context_message(None, None, &entries);
+        let text = render_message_content_for_model(&message);
+
+        assert!(text.contains("**外部执行者**：opencode（id：agent-aaa）、opencode（id：agent-bbb）"));
+    }
+
     #[test]
     fn summary_seed_should_omit_teammate_section_when_names_empty() {
-        let message = build_initial_summary_context_message(None, None, &[]);
+        let message = build_initial_summary_context_message(None, None, &internal_teammates(&[]));
         let text = render_message_content_for_model(&message);
 
         assert!(!text.contains("## 当前可用智能体"));
@@ -2061,7 +2117,7 @@ mod archive_pipeline_tests {
 
     #[test]
     fn summary_seed_should_stay_stable_for_same_input() {
-        let names = vec!["副手".to_string(), "审阅者".to_string()];
+        let names = internal_teammates(&["副手", "审阅者"]);
         let todos = [ConversationTodoItem {
             content: "第一步".to_string(),
             status: "pending".to_string(),
@@ -2091,7 +2147,7 @@ mod archive_pipeline_tests {
             "",
             None,
             &["- bg-shell-abc：description=跑 dev server".to_string()],
-            &["副手".to_string()],
+            &internal_teammates(&["副手"]),
         );
         let text = render_message_content_for_model(&message);
 
@@ -2101,7 +2157,7 @@ mod archive_pipeline_tests {
         assert!(!text.contains("## 保留对话"));
         assert!(text.contains("## 运行中的后台任务"));
         assert!(text.contains("## 当前可用智能体"));
-        assert!(text.ends_with("- 副手"));
+        assert!(text.ends_with("**内置人格**：副手"));
     }
 
     #[test]

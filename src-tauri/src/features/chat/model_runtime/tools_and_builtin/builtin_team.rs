@@ -1156,22 +1156,33 @@ fn team_member_number_roles(
         .collect())
 }
 
-/// 名册为空时附在回执上的两件事：可用队友名单 + 一句英文提示。
+/// 名册为空时附在回执上的两件事：可用队友名单（按能否指定分组）+ 一句英文提示。
 ///
 /// 提示刻意用英文：队伍工具回执统一走英文，模型照抄去用比读中文更省事。
 /// 分两支写：有名单时点明「上面的名字既能直接委托、也能招成队员」；
 /// 一个都不剩时只剩「用 config 工具新建人格」这一条路，不能还叫它去看上面。
-fn empty_roster_hint(teammate_names: Vec<String>) -> Vec<(&'static str, Value)> {
+///
+/// 名单分两组下发：内置人格按名字认，外部执行者要按 `delegate.targetAgent` 的 id 认，
+/// 所以外部那一组带 id，不靠名字里拼括号来说明。
+fn empty_roster_hint(teammate_entries: Vec<DelegateTeammateEntry>) -> Vec<(&'static str, Value)> {
     const NOTICE_WITH_NAMES: &str = "No teammates on this roster yet. Each persona above can take a delegate directly, and can also be recruited as a teammate. If none of them fits the task, create a new persona with the config tool and recruit it.";
     const NOTICE_WITHOUT_NAMES: &str = "No teammates on this roster yet, and no other persona is available. Create a new persona with the config tool, then recruit it.";
-    if teammate_names.is_empty() {
-        vec![("notice", serde_json::json!(NOTICE_WITHOUT_NAMES))]
-    } else {
-        vec![
-            ("availableTeammates", serde_json::json!(teammate_names)),
-            ("notice", serde_json::json!(NOTICE_WITH_NAMES)),
-        ]
+    let groups = delegate_teammate_groups(&teammate_entries);
+    if groups.internal.is_empty() && groups.external.is_empty() {
+        return vec![("notice", serde_json::json!(NOTICE_WITHOUT_NAMES))];
     }
+    let mut hints = Vec::<(&'static str, Value)>::new();
+    if !groups.internal.is_empty() {
+        hints.push(("availableTeammates", serde_json::json!(groups.internal)));
+    }
+    if !groups.external.is_empty() {
+        hints.push((
+            "availableExternalTeammates",
+            serde_json::json!(groups.external),
+        ));
+    }
+    hints.push(("notice", serde_json::json!(NOTICE_WITH_NAMES)));
+    hints
 }
 
 fn builtin_team_info(
@@ -1204,9 +1215,9 @@ fn builtin_team_info(
     // 没队员时把可用队友摆出来：这份名单与摘要注入同源，既能直接委托也能招进来当队员，
     // 所以标题是「可用」而不是「可委托」。名册有人时不掺进来，免得两种语义混在一张表里。
     if members.is_empty() {
-        let teammate_names =
-            available_delegate_teammate_names(&state_read_agents_cached(state)?, &leader.agent_id);
-        for (key, value) in empty_roster_hint(teammate_names) {
+        let teammate_entries =
+            available_delegate_teammate_entries(&state_read_agents_cached(state)?, &leader.agent_id);
+        for (key, value) in empty_roster_hint(teammate_entries) {
             output[key] = value;
         }
     }

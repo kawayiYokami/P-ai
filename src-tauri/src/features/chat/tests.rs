@@ -17613,7 +17613,10 @@
     #[test]
     fn empty_roster_hint_should_list_names_and_point_to_config_tool() {
         // 没队员时回执要同时给出「有哪些人格可用」和「不合适就自己造一个」这两件事。
-        let hint = empty_roster_hint(vec!["副手".to_string(), "甲".to_string()])
+        let hint = empty_roster_hint(vec![
+            DelegateTeammateEntry { name: "副手".to_string(), external_agent_id: None },
+            DelegateTeammateEntry { name: "甲".to_string(), external_agent_id: None },
+        ])
             .into_iter()
             .collect::<std::collections::HashMap<_, _>>();
 
@@ -17627,6 +17630,34 @@
             .unwrap_or_default();
         assert!(notice.contains("config tool"), "提示要指向 config 工具：{notice}");
         assert!(notice.contains("recruit"), "提示要说明能被招募：{notice}");
+        assert!(
+            hint.get("availableExternalTeammates").is_none(),
+            "没有外部执行者时不该出现外部那一组"
+        );
+    }
+
+    #[test]
+    fn empty_roster_hint_should_group_external_agents_separately() {
+        // 外部执行者单独一组，但只写名字：名字本来就能被 targetAgent 认，
+        // id 是重名时的区分手段，不该成为常态噪音。
+        let hint = empty_roster_hint(vec![
+            DelegateTeammateEntry { name: "副手".to_string(), external_agent_id: None },
+            DelegateTeammateEntry {
+                name: "小码".to_string(),
+                external_agent_id: Some("ext-codex".to_string()),
+            },
+        ])
+        .into_iter()
+        .collect::<std::collections::HashMap<_, _>>();
+
+        assert_eq!(
+            hint.get("availableTeammates"),
+            Some(&serde_json::json!(["副手"]))
+        );
+        assert_eq!(
+            hint.get("availableExternalTeammates"),
+            Some(&serde_json::json!(["小码"]))
+        );
     }
 
     #[test]
