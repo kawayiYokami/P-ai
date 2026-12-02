@@ -63,7 +63,7 @@ describe("kanban issue reference text", () => {
   });
 
   it("状态按界面同一套中文说明，未知状态原样保留", () => {
-    expect(kanbanIssueStatusText("in_progress")).toBe("解决中");
+    expect(kanbanIssueStatusText("in_progress")).toBe("进行");
     expect(kanbanIssueStatusText("archived")).toBe("archived");
   });
 });

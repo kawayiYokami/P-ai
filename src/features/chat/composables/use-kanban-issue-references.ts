@@ -27,7 +27,7 @@ const KANBAN_STATUS_TEXT: Record<string, string> = {
   planning: "规划中",
   discussing: "待议",
   todo: "待办",
-  in_progress: "解决中",
+  in_progress: "进行",
   in_review: "待审",
   blocked: "阻塞",
   done: "已完成",

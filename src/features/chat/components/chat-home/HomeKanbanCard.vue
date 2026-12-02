@@ -13,19 +13,21 @@
       <div v-if="visibleCount > 0" class="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <div role="tablist" class="tabs tabs-border tabs-sm flex-nowrap">
           <button
-            v-for="group in activeGroups"
+            v-for="group in orderedTabGroups"
             :key="group.status"
             type="button"
             role="tab"
-            class="tab h-7 gap-1.5 whitespace-nowrap px-2 text-xs"
-            :class="group.status === activeGroupStatus ? 'tab-active font-semibold' : ''"
+            class="tab h-7 whitespace-nowrap px-2 text-xs"
+            :class="[
+              group.status === activeGroupStatus ? 'tab-active font-semibold' : '',
+              group.total === 0 ? 'tab-disabled opacity-40 cursor-not-allowed' : '',
+            ]"
+            :disabled="group.total === 0"
             :aria-selected="group.status === activeGroupStatus"
-            @click="selectTab(group.status)"
+            :title="`${group.label} (${group.total})`"
+            @click="group.total > 0 && selectTab(group.status)"
           >
             <span>{{ group.label }}</span>
-            <span class="badge badge-xs border-0 bg-base-content/10 font-mono font-medium text-base-content/70">
-              {{ group.total }}
-            </span>
           </button>
         </div>
       </div>
@@ -217,8 +219,13 @@ const groups = computed(() => {
   });
 });
 
-/** 核心规则：空的不显示！单列 Tab 栏仅保留有实际议题的状态分类 */
+/** 非空分组（内容分页用） */
 const activeGroups = computed(() => groups.value.filter((g) => g.total > 0));
+
+/** Tab 栏顺序：有内容的排前面，禁用（空）的排后面，保持各自原有相对顺序 */
+const orderedTabGroups = computed(() =>
+  [...groups.value].sort((a, b) => Number(a.total === 0) - Number(b.total === 0)),
+);
 
 // ==================== Tab 切换与下划线动画 ====================
 /** 默认停在哪一列：优先停在「解决中（进行中）」，没有则退回「待审（待确认）」。 */
