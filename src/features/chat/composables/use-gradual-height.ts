@@ -129,3 +129,20 @@ export function createGradualHeight(options: GradualHeightOptions = {}): Gradual
     get value() { return value; },
   };
 }
+
+/**
+ * 监听容器内真实 DOM/文本变化并唤醒下一帧高度跟随。
+ * 只监听 childList / characterData，不监听 attributes，避免 pin() 写 style.maxHeight 时自我触发。
+ */
+export function observeGradualContent(el: HTMLElement, onChange: () => void): () => void {
+  if (typeof MutationObserver === "undefined") return () => {};
+  const observer = new MutationObserver(() => {
+    onChange();
+  });
+  observer.observe(el, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  return () => observer.disconnect();
+}

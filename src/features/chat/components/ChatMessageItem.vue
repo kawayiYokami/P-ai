@@ -551,7 +551,7 @@ import { buildToolcallPreviewMap, parseToolCallResultStatus, type ToolcallPrevie
 import { generateShareFromMessageIds } from "../utils/share-generator";
 import { frontendDispatchElapsedByMessageId } from "../composables/use-chat-flow-frontend-dispatch";
 import { useCollapseTransition } from "../composables/use-collapse-transition";
-import { createGradualHeight } from "../composables/use-gradual-height";
+import { createGradualHeight, observeGradualContent } from "../composables/use-gradual-height";
 import { displayFileName, extraTextReferenceDisplayParts } from "../utils/chat-attachment-display";
 import { formatRecentRelativeTime } from "../../shared/utils/relative-time";
 import ChatBubbleShell from "./ChatBubbleShell.vue";
@@ -1828,19 +1828,27 @@ function stepBubbleFollow(): void {
   bubbleFollowRaf = 0;
   const el = assistantBubbleRef.value;
   if (!el) return;
-  const rect = el.getBoundingClientRect();
-  // 气泡不在视口（如用户上滚看历史，元素仍在 overscan 内挂载）：不付每帧重排成本，
-  // 数据变化会经 onUpdated 重新唤醒，滚回来时也就恢复了跟随。
-  if (rect.bottom <= 0 || rect.top >= window.innerHeight) {
-    bubbleFollow.release(el);
-    return;
-  }
   const live = props.block.isStreaming === true;
+  // 视口裁剪与高度追赶都在 step 内部一次完成，避免每帧重复调用 getBoundingClientRect()
   const chasing = bubbleFollow.step(el, live);
-  // 流式期间逐帧跑，不靠「下一次 update」来续：正文的增量可能在两次渲染之间到达，
-  // 链一停框就卡在落后一行的位置不动，观感是「字出来了、框隔一会儿才跟上」。
-  if (live || chasing) scheduleBubbleFollow();
+  // 追平即停（chasing=false），不再在流式等待期 100~165Hz 空转；
+  // 后续新内容写入 DOM 时由 MutationObserver 与 onUpdated 重新唤醒。
+  if (chasing) scheduleBubbleFollow();
 }
+
+watch(
+  [assistantBubbleRef, () => props.block.isStreaming === true],
+  ([el, live], _prev, onCleanup) => {
+    if (!el || !live) return;
+    scheduleBubbleFollow();
+    const stopObserve = observeGradualContent(el, scheduleBubbleFollow);
+    onCleanup(() => {
+      stopObserve();
+      if (assistantBubbleRef.value) scheduleBubbleFollow();
+    });
+  },
+  { flush: "post" },
+);
 
 onUpdated(scheduleBubbleFollow);
 

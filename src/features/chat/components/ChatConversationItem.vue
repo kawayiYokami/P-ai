@@ -611,28 +611,34 @@ onBeforeUnmount(() => {
   /* 容器宽度过窄时由父容器 @container 规则隐藏 */
 }
 
-/* 运行中：摘要行文字扫光——浅色主题黑光、深色主题白光，配一枚呼吸光点 */
+/* 运行中：摘要行文字扫光——仅用 ::after + transform 走 GPU 合成层，避免背景位移触发每帧主线程 Paint */
 .ecall-conv-typing {
+  position: relative;
   font-weight: 500;
-  background-image: linear-gradient(
+  color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
+}
+
+.ecall-conv-typing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
     90deg,
-    color-mix(in oklab, var(--color-base-content) 50%, transparent) 0%,
-    var(--color-base-content) 50%,
-    color-mix(in oklab, var(--color-base-content) 50%, transparent) 100%
+    transparent 0%,
+    color-mix(in oklab, var(--color-base-100) 65%, transparent) 50%,
+    transparent 100%
   );
-  background-size: 200% 100%;
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
+  will-change: transform;
   animation: ecall-conv-typing 1.8s ease-in-out infinite;
 }
 
 @keyframes ecall-conv-typing {
   0% {
-    background-position: 100% 0;
+    transform: translateX(-100%);
   }
   100% {
-    background-position: -100% 0;
+    transform: translateX(100%);
   }
 }
 

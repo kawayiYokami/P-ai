@@ -220,7 +220,7 @@
 // 只负责「怎么画一条条活动」，不负责顶层折叠面板的开合：
 // 面板的 details 元素、summary 文案与展开态由调用方持有，
 // 这样消息里的气泡头与委托卡里的「执行过程」标题各自保留自己的外壳。
-import { onBeforeUnmount, onMounted, onUpdated, reactive, ref } from "vue";
+import { onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
@@ -230,7 +230,7 @@ import { textContentSignature } from "../utils/text-signature";
 import { createToolCallPresentation } from "../utils/tool-call-presentation";
 import { parseToolCallResultStatus } from "../utils/toolcall-preview";
 import { parseToolArgs } from "../utils/tool-args-tree";
-import { createGradualHeight } from "../composables/use-gradual-height";
+import { createGradualHeight, observeGradualContent } from "../composables/use-gradual-height";
 // 工具详情卡片底座：避免使用 backdrop-blur，防止在滚动区内触发大面积 GPU 离屏模糊着色
 const TOOL_CARD_SURFACE = "border border-base-300 bg-base-100/70";
 // 时间轴图标的线宽：默认 2 在 16px 下偏粗，压到 1.5 后笔画与 12px 文字齐平
@@ -450,11 +450,25 @@ function runFrame(): void {
   }
   syncReasoningFade();
   const again = stepFollowHeight();
-  // 流式期间逐帧续跑，不靠「下一次 update」来续：条目的增量可能在两次渲染之间到达，
-  // 链一停面板就卡在落后一行的位置不动。续跑只看「这一条是否还在流式」，不看条目数据里的
-  // status/running——那种字段在中断后可能永远停在 doing，会让链永久空转。
-  if (again || props.followHeight === true) scheduleSyncFade();
+  // 追平即停（again=false），不再在流式等待期每帧空转；
+  // 后续新内容写入 DOM 时由 MutationObserver、onUpdated 或 followHeight 变化重新唤醒。
+  if (again) scheduleSyncFade();
 }
+
+watch(
+  [timelineRootRef, () => props.followHeight === true],
+  ([, follow], _prev, onCleanup) => {
+    const root = resolveTimelineRoot();
+    if (!root || !follow) return;
+    scheduleSyncFade();
+    const stopObserve = observeGradualContent(root, scheduleSyncFade);
+    onCleanup(() => {
+      stopObserve();
+      scheduleSyncFade();
+    });
+  },
+  { flush: "post" },
+);
 
 // ==================== 面板高度渐变跟随 ====================
 //
