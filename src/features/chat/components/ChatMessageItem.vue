@@ -2076,6 +2076,7 @@ function openAttachmentPath(path: string) {
 
 .ecall-chat-message-row {
   width: 100%;
+  padding-bottom: 0.875rem;
 }
 
 .ecall-chat-message-row-selectable {
@@ -2383,21 +2384,25 @@ function openAttachmentPath(path: string) {
   background: var(--color-base-100);
 }
 
-/* 无气泡模式：中间段不再画线，也不再留出线的位置 */
+/* 无气泡模式：去掉气泡内边距，正文左缘直接与消息头/折叠按钮/底栏对齐 */
 .ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment-list {
-  gap: 0;
+  gap: 0.375rem;
 }
 
 .ecall-assistant-segment {
   min-width: 0;
 }
 
-/* 隐藏气泡背景：正文贴到容器左缘（与头像左缘对齐），不再按气泡内边距缩进 */
 .ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment {
   position: relative;
   width: 100%;
-  padding-right: 0;
-  padding-left: 0;
+  padding: 0;
+}
+
+.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment-text {
+  display: block;
+  width: 100%;
+  padding: 0;
 }
 
 .ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment::before {
@@ -2406,29 +2411,24 @@ function openAttachmentPath(path: string) {
   right: 0;
   left: 0;
   height: 1px;
-  background: color-mix(in srgb, var(--color-base-content) 14%, transparent);
+  background: color-mix(in srgb, var(--color-base-content) 10%, transparent);
   content: "";
   pointer-events: none;
   transform: scaleY(0.5);
   transform-origin: center;
 }
 
-/* 展开时只在最后一段前面留线；折叠后页面上只剩一段，线留在「上 N 条」和这段之间。线自己占一段间距 */
+/* 展开时只在最后一段前面留线；折叠后页面上只剩一段，线留在「上 N 条」和这段之间 */
 .ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment[data-segment-divider="last"] {
-  margin-top: 1rem;
+  margin-top: 0.625rem;
 }
 
 .ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment[data-segment-divider="last"]::before {
-  top: -0.5rem;
+  top: -0.35rem;
 }
 
 .ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment:not([data-segment-divider="last"])::before {
   display: none;
-}
-
-/* 无气泡模式：首段上方没有气泡边界，那段顶部内边距就是凭空多出来的空白，去掉 */
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment-list > .ecall-assistant-segment:first-child {
-  padding-top: 0;
 }
 
 /* 段即一个气泡（计划卡等列表外的段也走这里） */
