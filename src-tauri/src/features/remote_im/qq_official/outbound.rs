@@ -87,7 +87,9 @@ fn qq_official_md5_hex(bytes: &[u8]) -> String {
     format!("{:x}", md5::compute(bytes))
 }
 
-/// 依据内容项推断官方的富媒体业务类型；不支持的图片格式（如 gif）降级为文件发送。
+/// 依据内容项推断官方的富媒体业务类型。
+/// 官方图片业务接受 png/jpg/gif/webp/bmp（`file_type=1` 发送后直接展示为图片），
+/// 判据以 mime 为准：表情段常带 webp 与无扩展名的文件名，只看扩展名会把它误判成文件。
 fn qq_official_upload_type_for_item(name: &str, mime: &str) -> i64 {
     let mime_lower = mime.trim().to_ascii_lowercase();
     let ext = std::path::Path::new(name)
@@ -95,9 +97,9 @@ fn qq_official_upload_type_for_item(name: &str, mime: &str) -> i64 {
         .and_then(|value| value.to_str())
         .map(|value| value.trim().to_ascii_lowercase())
         .unwrap_or_default();
-    let is_png = mime_lower == "image/png" || ext == "png";
-    let is_jpeg = mime_lower == "image/jpeg" || mime_lower == "image/jpg" || ext == "jpg" || ext == "jpeg";
-    if is_png || is_jpeg {
+    if mime_lower.starts_with("image/")
+        || matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp")
+    {
         return QQ_OFFICIAL_UPLOAD_TYPE_IMAGE;
     }
     if mime_lower == "video/mp4" || ext == "mp4" {

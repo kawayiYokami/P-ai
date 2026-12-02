@@ -56,10 +56,19 @@ mod qq_official_tests {
             qq_official_upload_type_for_item("voice.silk", "audio/x-silk"),
             QQ_OFFICIAL_UPLOAD_TYPE_VOICE
         );
-        // QQ 官方图片仅支持 png/jpg，gif 降级为文件发送
+        // 表情图是 webp、文件名还常是无扩展名的「懵」，图片业务必须按 mime 判，
+        // 否则会按文件类型上传，对方收到的是附件卡。
+        assert_eq!(
+            qq_official_upload_type_for_item("懵", "image/webp"),
+            QQ_OFFICIAL_UPLOAD_TYPE_IMAGE
+        );
         assert_eq!(
             qq_official_upload_type_for_item("anim.gif", "image/gif"),
-            QQ_OFFICIAL_UPLOAD_TYPE_FILE
+            QQ_OFFICIAL_UPLOAD_TYPE_IMAGE
+        );
+        assert_eq!(
+            qq_official_upload_type_for_item("photo.bmp", "application/octet-stream"),
+            QQ_OFFICIAL_UPLOAD_TYPE_IMAGE
         );
         assert_eq!(
             qq_official_upload_type_for_item("report.pdf", "application/pdf"),
