@@ -221,7 +221,7 @@ fn runtime_resolve_agent_ref<'a>(
         .filter(|agent| agent.name.trim().eq_ignore_ascii_case(agent_ref));
     match (matched.next(), matched.next()) {
         (Some(agent), None) => Ok(agent),
-        (Some(_), Some(_)) => Err(format!("人格名称不唯一，请改用智能体 id：{agent_ref}")),
+        (Some(_), Some(_)) => Err(format!("智能体名称不唯一，请改用智能体 id：{agent_ref}")),
         (None, _) => Err(format!("未找到智能体：{agent_ref}")),
     }
 }

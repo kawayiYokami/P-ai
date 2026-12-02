@@ -14645,7 +14645,7 @@
     fn team_recruit_should_reject_leader_own_role() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-leader");
-        // 队长自己是 Pai，这个角色已被占用：队伍里每个人都要是不同的人格。
+        // 队长自己就是 Pai：队伍里每个人都要是不同的智能体。
         let own = test_runtime().block_on(builtin_team_recruit(
             &state,
             &team_session_id(&leader.id),
@@ -14656,8 +14656,8 @@
         ));
         let err = own.expect_err("队长自己的人格不能再招成队员");
         assert!(
-            err.contains("已经被你占用"),
-            "报错要说明角色被队长占用：{err}"
+            err.contains("你自己就是「Pai」"),
+            "报错要说明队长本人已经占了这个智能体：{err}"
         );
         let leader_meta = conversation_service_v2()
             .get_conversation_meta(&state, &leader.id)
@@ -14702,7 +14702,33 @@
                 duty: None,
             },
         ));
-        assert!(bad.is_err(), "不存在的人格应被拒绝");
+        let bad = bad.expect_err("不存在的人格应被拒绝");
+        // 人格没有几个，输错就把整份名单摆出来，不要让人去猜「最像的那个」。
+        assert!(bad.contains("可用的智能体"), "错名要给出可选名单：{bad}");
+        assert!(bad.contains("李工") && bad.contains("王工"), "{bad}");
+    }
+
+    #[test]
+    fn team_send_should_list_roster_when_role_misspelled() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "team-leader-role-typo");
+        recruit_member(&state, &leader.id, "李工");
+        flush_pending_persists_blocking(&state).expect("flush team conversations");
+
+        let roster =
+            team_leader_meta_for_roster(&state, &team_session_id(&leader.id)).expect("roster");
+        let persona_names = TeamPersonaNames::load(&state);
+        let err = team_find_active_member_by_role(
+            &state,
+            &roster.team,
+            &persona_names,
+            "李公",
+            None,
+        )
+        .expect_err("错名必须拒绝");
+        // 队员就那么几个，直接列名册，不该叫调用方再查一次。
+        assert!(err.contains("名册上只有"), "错名要把名册摆出来：{err}");
+        assert!(err.contains("李工"), "{err}");
     }
 
     #[test]

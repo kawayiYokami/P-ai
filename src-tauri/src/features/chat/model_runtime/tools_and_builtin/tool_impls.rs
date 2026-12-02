@@ -1664,7 +1664,7 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_info",
-            "查看当前队伍名册：每个队员的角色（人格名）、职责，以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来。派活前先看状态，别把新活塞给正在跑的队员。队伍里每个人都是不同的智能体，一个角色只有一名队员。",
+            "查看当前队伍名册：每个队员是哪个智能体、职责，以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来。派活前先看状态，别把新活塞给正在跑的队员。队伍里每个人都是不同的智能体，一个智能体只能有一名队员。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1681,11 +1681,11 @@ impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_recruit",
-            "招募一名队员：新建一个属于本会话的追问会话，并指定它的人格，也就是它的角色。队伍里每个人必须是不同的智能体，你自己已经占了一个角色，同一个智能体不能重复招。招募不会激活队员，之后要用 team_send 发指示。适合把一整块需要持续跟进的活交给一个人；一次性、不需要看过程的活更适合用 delegate。",
+            "招募一名队员：新建一个属于本会话的追问会话，并指定它的智能体。队伍里每个人必须是不同的智能体，你自己已经占了一个，同一个智能体不能重复招。招募不会激活队员，之后要用 team_send 发指示。适合把一整块需要持续跟进的活交给一个人；一次性、不需要看过程的活更适合用 delegate。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的角色（人格名），也兼容智能体 id。队伍里不能重复。" },
+                "role": { "type": "string", "description": "队员的智能体名，也兼容智能体 id。队伍里不能重复。" },
                 "duty": { "type": "string", "description": "这名队员的职责，写清它负责干什么。" }
               },
               "required": ["role"],
@@ -1699,11 +1699,11 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_send",
-            "给指定角色（人格名）的队员发一封邮件：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是对方扫历史时最先看到的那句，要写清这封信要他做什么；正文在折叠块里、默认收起，点开读得到全文，细节放这里。这封信会在对方执行完一个工具后立刻插入、当场改道。招募后第一件事通常就是用它把活交代清楚；队员中途需要改方向、补背景也靠它。",
+            "给指定智能体的队员发一封邮件：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是对方扫历史时最先看到的那句，要写清这封信要他做什么；正文在折叠块里、默认收起，点开读得到全文，细节放这里。这封信会在对方执行完一个工具后立刻插入、当场改道。招募后第一件事通常就是用它把活交代清楚；队员中途需要改方向、补背景也靠它。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的角色（人格名），也兼容人格 id。" },
+                "role": { "type": "string", "description": "队员的智能体名，也兼容智能体 id。" },
                 "title": { "type": "string", "description": "邮件标题，必填。它在界面上是折叠块的那一行、始终露在外面，也是对方扫历史时最先看到的那句。要短到一行能读完，并写清这封信要他做什么。例如「把登录鉴权改成 session 表」。不要写成「关于 XX 的通知」这种没有信息量的标题。" },
                 "content": { "type": "string", "description": "邮件正文，可以长。界面上在折叠块里、默认收起，点开即全文；对方模型读得到全文，细节放这里，别靠标题承载。" },
                 "issue": { "type": "integer", "minimum": 0, "description": "这封信对应的议题编号（议题看板上的 #N）。派活必须在看板上挂议题：还没有对应议题就先调 kanban 新建一条，拿到编号再发这封信。本会话没有议题看板的场景（例如远程私聊）填 0。" },
@@ -1720,11 +1720,11 @@ impl RuntimeToolMetadata for BuiltinTeamReadTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_read",
-            "读队员最近的发言（按角色 / 人格名认人，也能用 team_info 给出的 conversationId 精确定位）。只能读你自己名册里的在队队员。默认只读最近 1 条，最多 10 条——它是摘要视图，不是把对方会话翻一遍的入口。队员会话尾部常是工具调用，没有正文的那些会标注「（工具调用，无正文）」，不会被当成空结果丢掉。想知道队员在干什么、为什么不吭声时用它。",
+            "读队员最近的发言（按智能体名认人，也能用 team_info 给出的 conversationId 精确定位）。只能读你自己名册里的在队队员。默认只读最近 1 条，最多 10 条——它是摘要视图，不是把对方会话翻一遍的入口。队员会话尾部常是工具调用，没有正文的那些会标注「（工具调用，无正文）」，不会被当成空结果丢掉。想知道队员在干什么、为什么不吭声时用它。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的角色（人格名），也兼容人格 id。与 conversation_id 二选一。" },
+                "role": { "type": "string", "description": "队员的智能体名，也兼容智能体 id。与 conversation_id 二选一。" },
                 "conversation_id": { "type": "string", "description": "可选。只有名册里存在同一角色的多名队员时才需要，用 team_info 给出的 conversationId 精确定位。" },
                 "limit": { "type": "integer", "minimum": 1, "maximum": 10, "description": "想读几条有正文的消息，默认 1，上限 10。超过上限按上限返回，返回值里会说明。" }
               },
@@ -1761,7 +1761,7 @@ impl RuntimeToolMetadata for BuiltinTeamModelTool {
               "type": "object",
               "properties": {
                 "action": { "type": "string", "enum": ["list", "share"], "description": "必填。list 查推荐列表；share 把模型推给队员。" },
-                "role": { "type": "string", "description": "action=share 时必填：队员的角色（人格名，也兼容智能体 id）。" },
+                "role": { "type": "string", "description": "action=share 时必填：队员的智能体名，也兼容智能体 id。" },
                 "model_short_id": { "type": ["integer", "string"], "description": "action=share 时可选：要推给这名队员的模型短 ID（就是 list 返回的 shortId）。留空就推你自己当前生效的模型。" },
                 "conversation_id": { "type": "string", "description": "action=share 时可选：仅在同一角色有多名在队队员（历史数据）时用来精确定位。" }
               },

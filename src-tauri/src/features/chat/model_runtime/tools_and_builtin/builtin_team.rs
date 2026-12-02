@@ -117,7 +117,7 @@ pub(crate) fn team_member_prompt_rule_block(
         return None;
     }
     let duty = membership.duty.trim();
-    let mut head = format!("## 你在队伍里的身份\n\n- 角色：{role}");
+    let mut head = format!("## 你在队伍里的身份\n\n- 智能体：{role}");
     if !duty.is_empty() {
         head.push_str(&format!("\n- 职责：{duty}"));
     }
@@ -170,7 +170,7 @@ fn team_leader_session_meta(state: &AppState, session_id: &str) -> Result<Conver
 fn team_leader_meta_for_roster(state: &AppState, session_id: &str) -> Result<ConversationMetaView, String> {
     let meta = team_leader_session_meta(state, session_id)?;
     if !team_has_active_member(&meta.team) {
-        return Err("队伍里还没有在队队员；用 team_info 查看名册".to_string());
+        return Err("队伍里还没有在队队员：先用 team_recruit 招人".to_string());
     }
     Ok(meta)
 }
@@ -201,7 +201,7 @@ fn team_resolve_persona<'a>(
 ) -> Result<&'a AgentProfile, String> {
     let role = role.trim();
     if role.is_empty() {
-        return Err("role 不能为空：填队员的角色（人格名）".to_string());
+        return Err("role 不能为空：填队员的智能体名".to_string());
     }
     if let Some(agent) = snapshot
         .agents
@@ -216,10 +216,32 @@ fn team_resolve_persona<'a>(
         .filter(|agent| agent.name.trim() == role)
         .collect::<Vec<_>>();
     match named.len() {
-        0 => Err(format!("没有「{role}」这个角色：人格里找不到同名或同 id 的项")),
+        0 => {
+            // 输错名就把整份人格名单摆出来：人格没有几个，
+            // 让调用方自己去猜「最像的那个」既不准也没必要。
+            let mut available = Vec::<String>::new();
+            for agent in snapshot.agents.iter() {
+                if agent.is_built_in_user || agent.is_built_in_system {
+                    continue;
+                }
+                let name = agent.name.trim();
+                if !name.is_empty() && !available.iter().any(|item| item == name) {
+                    available.push(name.to_string());
+                }
+            }
+            if available.is_empty() {
+                return Err(format!(
+                    "没有「{role}」这个智能体，现在也没有可用的智能体：先用 config 工具建一个"
+                ));
+            }
+            Err(format!(
+                "没有「{role}」这个智能体。可用的智能体：{}",
+                available.join("、")
+            ))
+        }
         1 => Ok(named[0]),
         count => Err(format!(
-            "有 {count} 个人格都叫「{role}」；请改用其中一个智能体 id 指定"
+            "有 {count} 个智能体都叫「{role}」；请改用其中一个智能体 id 指定"
         )),
     }
 }
@@ -233,7 +255,7 @@ fn team_ensure_role_available(
 ) -> Result<(), String> {
     if !persona_id.trim().is_empty() && leader.agent_id.trim() == persona_id.trim() {
         return Err(format!(
-            "你本身就是「{persona_name}」，这个角色已经被你占用；队伍里每个人都要是不同的智能体"
+            "你自己就是「{persona_name}」；队伍里每个人都要是不同的智能体"
         ));
     }
     let persona_names = TeamPersonaNames::load(state);
@@ -293,7 +315,7 @@ impl TeamPersonaNames {
             ),
             Err(err) => {
                 runtime_log_warn(format!(
-                    "[工具] 跳过 任务=读取人格名 原因=快照读取失败 错误={err}"
+                    "[工具] 跳过 任务=读取智能体名 原因=快照读取失败 错误={err}"
                 ));
                 Self(Vec::new())
             }
@@ -392,23 +414,35 @@ fn team_find_active_member_by_role(
             });
     }
     if role.is_empty() {
-        return Err("role 不能为空：填队员的角色（人格名）".to_string());
+        return Err("role 不能为空：填队员的智能体名".to_string());
     }
     let mut matched = Vec::new();
+    let mut roster_names = Vec::<String>::new();
     for member in active {
         let agent_id = team_member_agent_id(state, member);
         let member_role = persona_names
             .name_of(&agent_id)
             .map(str::to_string)
             .unwrap_or_else(|| strip_legacy_member_number_prefix(&member.name));
+        if !member_role.trim().is_empty() && !roster_names.iter().any(|item| item == &member_role) {
+            roster_names.push(member_role.clone());
+        }
         if member_role == role || agent_id == role {
             matched.push((member.clone(), member_role));
         }
     }
     match matched.len() {
-        0 => Err(format!(
-            "队伍里没有「{role}」这名在队队员；用 team_info 查看名册"
-        )),
+        0 => {
+            // 输错名就把名册整个摆出来：队员没有几个，让调用方自己猜「最像的那个」
+            // 既猜不准，还得再调一次 team_info。
+            if roster_names.is_empty() {
+                return Err("队伍里还没有在队队员：先用 team_recruit 招人".to_string());
+            }
+            Err(format!(
+                "队伍里没有「{role}」这个智能体。名册上只有：{}",
+                roster_names.join("、")
+            ))
+        }
         1 => Ok(matched.remove(0).0),
         count => {
             let ids = matched
@@ -711,11 +745,11 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
     );
     match team_enqueue_message(state, &leader_conversation_id, message, "queue") {
         Ok(()) => runtime_log_info(format!(
-            "[工具] 完成 任务=队员出错通知 角色={role} 会话={}",
+            "[工具] 完成 任务=队员出错通知 智能体={role} 会话={}",
             meta.title
         )),
         Err(err) => runtime_log_warn(format!(
-            "[工具] 失败 任务=队员出错通知 角色={role} 会话={} 原因={err}",
+            "[工具] 失败 任务=队员出错通知 智能体={role} 会话={} 原因={err}",
             meta.title
         )),
     }
@@ -978,11 +1012,11 @@ fn team_forward_member_stop_report(state: &AppState, conversation_id: &str, roun
     let outcome = team_enqueue_message(state, &leader_conversation_id, message, "guided");
     match outcome {
         Ok(()) => runtime_log_info(format!(
-            "[工具] 完成 任务=停止兜底汇报 角色={role} 会话={}",
+            "[工具] 完成 任务=停止兜底汇报 智能体={role} 会话={}",
             meta.title
         )),
         Err(err) => runtime_log_warn(format!(
-            "[工具] 失败 任务=停止兜底汇报 角色={role} 会话={} 原因={err}",
+            "[工具] 失败 任务=停止兜底汇报 智能体={role} 会话={} 原因={err}",
             meta.title
         )),
     }
@@ -1122,7 +1156,7 @@ fn team_close_missing_member_entries(
                 }
             }
             runtime_log_info(format!(
-                "[工具] 完成 任务=收口失效队员 主导会话={} 角色={} 状态=dismissed",
+                "[工具] 完成 任务=收口失效队员 主导会话={} 智能体={} 状态=dismissed",
                 leader.title,
                 missing.iter().map(|(_, role)| role.as_str()).collect::<Vec<_>>().join("、")
             ));
@@ -1277,7 +1311,7 @@ fn builtin_team_report(
     // 队员已经自己汇报过：清掉待汇报标记，同一件事不再由兜底再投一遍。
     team_clear_member_pending_report(state, &meta.id);
     runtime_log_info(format!(
-        "[工具] 完成 任务=队员汇报 角色={role}"
+        "[工具] 完成 任务=队员汇报 智能体={role}"
     ));
     Ok(serde_json::json!({
         "leaderConversationId": membership.leader_conversation_id,
@@ -1535,7 +1569,7 @@ fn builtin_team_model_share(
         "next_dispatch"
     };
     runtime_log_info(format!(
-        "[工具] 完成 任务=队长推送模型 角色={role} 原值={} 模型={target_model} 时机={effective_timing}",
+        "[工具] 完成 任务=队长推送模型 智能体={role} 原值={} 模型={target_model} 时机={effective_timing}",
         previous_model.as_deref().unwrap_or("")
     ));
     Ok(serde_json::json!({
@@ -1605,7 +1639,7 @@ fn builtin_team_send(
     // 这次指示之后队员若安静停下，产出要自动投回来：标记与锚点都落在这封信上。
     team_mark_member_pending_report(state, &member_conversation_id, &message_id);
     runtime_log_info(format!(
-        "[工具] 完成 任务=队长派话 角色={role} 议题={issue_number}"
+        "[工具] 完成 任务=队长派话 智能体={role} 议题={issue_number}"
     ));
     Ok(serde_json::json!({
         "role": role,
@@ -1637,7 +1671,7 @@ fn builtin_team_read(
         .to_string();
     if role_arg.is_empty() && conversation_id_arg.is_empty() {
         return Err(
-            "role 与 conversation_id 至少填一个：填队员的角色（人格名），或 team_info 给出的 conversationId"
+            "role 与 conversation_id 至少填一个：填队员的智能体名，或 team_info 给出的 conversationId"
                 .to_string(),
         );
     }
@@ -1707,7 +1741,7 @@ fn builtin_team_read(
         ));
     }
     runtime_log_info(format!(
-        "[工具] 完成 任务=队长读队员消息 主导会话={} 角色={role} 上限={limit} 返回={} 正文={body_count}",
+        "[工具] 完成 任务=队长读队员消息 主导会话={} 智能体={role} 上限={limit} 返回={} 正文={body_count}",
         leader.title,
         messages.len()
     ));
@@ -1939,7 +1973,7 @@ async fn team_create_member(
         &member_conversation_id,
     );
     runtime_log_info(format!(
-        "[工具] 完成 任务=招募队员 主导会话={} 角色={role}",
+        "[工具] 完成 任务=招募队员 主导会话={} 智能体={role}",
         leader.title
     ));
     Ok(TeamCreatedMember {
@@ -1955,15 +1989,15 @@ async fn builtin_team_recruit(
 ) -> Result<Value, String> {
     let leader = team_leader_session_meta(state, session_id)?;
     let runtime_org = load_runtime_organization_snapshot(state)
-        .map_err(|err| format!("读取人格失败：{err}"))?;
+        .map_err(|err| format!("读取智能体失败：{err}"))?;
     let persona = team_resolve_persona(&runtime_org, &args.role)?;
     if persona.is_built_in_user || persona.is_built_in_system {
-        return Err("队员不能是用户或系统人格".to_string());
+        return Err("队员不能是用户或系统智能体".to_string());
     }
     let persona_id = persona.id.trim().to_string();
     let persona_name = persona.name.trim().to_string();
     if persona_name.is_empty() {
-        return Err(format!("人格 {persona_id} 缺少名字，无法作为角色"));
+        return Err(format!("智能体 {persona_id} 缺少名字，无法当队员"));
     }
     team_ensure_role_available(state, &leader, &persona_id, &persona_name)?;
     let member = team_create_member(
@@ -2018,7 +2052,7 @@ async fn team_create_pending_members(
         Ok(snapshot) => snapshot,
         Err(err) => {
             runtime_log_warn(format!(
-                "[工具] 跳过 任务=预创建队员 会话={} 原因=读取人格失败 错误={err}",
+                "[工具] 跳过 任务=预创建队员 会话={} 原因=读取智能体失败 错误={err}",
                 meta.title
             ));
             return Ok(Vec::new());
@@ -2038,7 +2072,7 @@ async fn team_create_pending_members(
             .find(|item| item.id.trim() == agent_id.as_str())
         else {
             runtime_log_warn(format!(
-                "[工具] 跳过 任务=预创建队员 会话={} 原因=人格不存在",
+                "[工具] 跳过 任务=预创建队员 会话={} 原因=智能体不存在",
                 meta.title
             ));
             continue;
@@ -2046,7 +2080,7 @@ async fn team_create_pending_members(
         let name = agent.name.trim().to_string();
         if name.is_empty() {
             runtime_log_warn(format!(
-                "[工具] 跳过 任务=预创建队员 会话={} 原因=人格名为空",
+                "[工具] 跳过 任务=预创建队员 会话={} 原因=智能体名为空",
                 meta.title
             ));
             continue;
@@ -2065,7 +2099,7 @@ async fn team_create_pending_members(
         };
         if let Err(err) = team_ensure_role_available(state, &current, &agent_id, &name) {
             runtime_log_warn(format!(
-                "[工具] 跳过 任务=预创建队员 会话={} 原因=角色已被占用 人格={name} 错误={err}",
+                "[工具] 跳过 任务=预创建队员 会话={} 原因=智能体已被占用 智能体={name} 错误={err}",
                 current.title
             ));
             continue;
@@ -2073,7 +2107,7 @@ async fn team_create_pending_members(
         match team_create_member(state, &current, &name, "", &agent_id).await {
             Ok(member) => created.push(member.conversation_id),
             Err(err) => runtime_log_warn(format!(
-                "[工具] 失败 任务=预创建队员 会话={} 人格={name} 原因={err}",
+                "[工具] 失败 任务=预创建队员 会话={} 智能体={name} 原因={err}",
                 current.title
             )),
         }
