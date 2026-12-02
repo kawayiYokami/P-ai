@@ -29,6 +29,7 @@ Thumbs.db
 
 # Tauri / Rust build outputs
 src-tauri/target/
+src-tauri/target-*/
 src-tauri/gen/
 src-tauri/memory/
 target/
@@ -41,3 +42,5 @@ release/windows/*.exe
 *.vsix
 .pnpm-store
 src-tauri/target-tests/
+# 任意层级的 CARGO_TARGET_DIR 变体（target-tests / target-verify / target-antigravity 等）
+target-*/

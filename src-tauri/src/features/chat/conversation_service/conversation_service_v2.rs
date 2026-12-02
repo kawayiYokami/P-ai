@@ -143,6 +143,12 @@ struct ConversationMetaView {
     last_message_id: Option<String>,
     last_error: Option<String>,
     preview_messages: Vec<ConversationMetaPreviewMessage>,
+    /// 外部执行者绑定：承载续接 id 与写回那一刻的 CLI 身份。
+    ///
+    /// **非空不等于走外部**：走不走外部由会话身份与当前人格决定
+    /// （`read_conversation_external_binding`），这里只是续接 id 的存放处。
+    #[serde(default)]
+    external_agent: Option<ExternalAgentBinding>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -177,6 +183,25 @@ struct AssistantMessageToolAppendInput {
     assistant_message_id: String,
     assistant_tool_event: Value,
     tool_result_event: Value,
+}
+
+/// 委托线程会话的 id 前缀。
+///
+/// 这类会话的消息只存在于委托运行时存储里，正式会话库里查不到它——凡是按
+/// `conversation_id` 定位存储的地方，都要先在这一点上分路。
+const DELEGATE_CONVERSATION_ID_PREFIX: &str = "delegate-";
+
+/// 追一条工具历史事件（调用或结果）。
+///
+/// 与 `AssistantMessageToolAppendInput` 的区别只有一个：不给结果。外部执行的事件是一条
+/// 一条到的，调用到了先存调用、结果到了再存结果——成对入口在这里要么丢事件、要么逼调用方
+/// 编一条结果补位，两条都不可接受。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AssistantMessageToolEventAppendInput {
+    conversation_id: String,
+    assistant_message_id: String,
+    tool_event: Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -323,6 +348,7 @@ impl ConversationMetaView {
             last_message_id,
             last_error: meta.last_error().map(ToOwned::to_owned),
             preview_messages,
+            external_agent: meta.external_agent().cloned(),
         }
     }
 }
@@ -652,6 +678,7 @@ struct ConversationExternalMetadataPatch {
     routing_conversation_kind: Option<String>,
     is_draft: Option<bool>,
     loaded_mcp_tools: Option<Vec<String>>,
+    external_agent: Option<Option<ExternalAgentBinding>>,
 }
 
 fn conversation_service_v2() -> &'static ConversationServiceV2 {
@@ -1258,6 +1285,9 @@ impl ConversationServiceV2 {
                         if let Some(value) = patch.loaded_mcp_tools {
                             conversation.loaded_mcp_tools = value;
                         }
+                        if let Some(value) = patch.external_agent {
+                            conversation.external_agent = value;
+                        }
                         if conversation
                             .shell_workspace_path
                             .as_deref()
@@ -1687,6 +1717,34 @@ impl ConversationServiceV2 {
         }
         if input.message.role.trim() != "user" {
             return Err("append_user_message 只允许 user message".to_string());
+        }
+        // 委托线程的会话不在正式会话库里，消息只能写进委托运行时。
+        // 少了这一路，外部执行（和任何直接按委托会话 id 写消息的地方）都会报
+        // 「Unarchived conversation not found」，正文一个字也留不下来。
+        if conversation_id.starts_with(DELEGATE_CONVERSATION_ID_PREFIX) {
+            let state_for_write = state.clone();
+            let conversation_id_for_write = conversation_id.to_string();
+            let message = input.message.clone();
+            return tokio::task::spawn_blocking(move || {
+                let mut conversation = delegate_runtime_thread_conversation_get(
+                    &state_for_write,
+                    &conversation_id_for_write,
+                )?
+                .ok_or_else(|| {
+                    format!("委托会话不存在，conversationId={conversation_id_for_write}")
+                })?;
+                let now = message.created_at.clone();
+                conversation.messages.push(message);
+                conversation.updated_at = now.clone();
+                conversation.last_user_at = Some(now);
+                delegate_runtime_thread_conversation_update(
+                    &state_for_write,
+                    &conversation_id_for_write,
+                    conversation,
+                )
+            })
+            .await
+            .map_err(|err| format!("委托会话写入任务失败：{err}"))?;
         }
         let memory_recall_ids = dedup_memory_recall_ids_v2(&input.memory_recall_ids);
         let service = conversation_service_v2();

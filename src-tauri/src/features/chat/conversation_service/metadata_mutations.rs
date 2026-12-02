@@ -441,7 +441,9 @@ impl ConversationServiceV2 {
 
         // ② 放锁后再取派生数据：在办议题从会话自己的元数据里读。
         // 批量路径整批共用一个读取缓存，同队队员不会各自把板读一遍。
+        // 人格外部绑定同理：整批扫一次目录，不按会话各扫一遍。
         let mut kanban = crate::kanban::KanbanSession::new();
+        let live_bindings = LiveExternalBindings::load(state);
         for (index, conversation_meta) in metas.into_iter().enumerate() {
             let Some(conversation_meta) = conversation_meta else {
                 continue;
@@ -453,6 +455,7 @@ impl ConversationServiceV2 {
                 &conversation_meta,
                 Some(DESKTOP_CHAT_VIEWER_ID),
                 &mut kanban,
+                &live_bindings,
             ));
         }
         Ok(summaries)

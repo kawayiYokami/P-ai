@@ -590,6 +590,10 @@
             :selected-mentions="selectedMentions"
             :clipboard-images="clipboardImages" :queued-attachment-notices="queuedAttachmentNotices"
             :conversation-call-primary-api-config-id="conversationCallPrimaryApiConfigId"
+            :external-agent-active="currentSessionIsExternalAgent"
+            :external-model-options="currentSessionExternalModels"
+            :external-model-value="currentSessionExternalModel"
+            @update:external-model="commitExternalModel"
             :preferred-chat-model-id="preferredChatModelId"
             :chat-model-options="chatModelOptions"
             :api-providers="apiProviders"
@@ -1030,6 +1034,7 @@ import {
   readTransportChatImage,
   resolveLocalFileUrl,
   saveTransportChatImageAs,
+  setConversationExternalModel,
   writeTransportClipboardText,
 } from "../../../services/tauri-api";
 import type { ApiConfigItem, ApiProviderConfigItem, AssistantStreamBlock, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
@@ -1094,6 +1099,8 @@ import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors
 import { CHAT_HTML_READER_KEY, type ChatHtmlReaderRequest } from "../utils/chat-html-reader";
 import { CHAT_USAGE_PERCENT_KEY } from "../components/input-panel/chat-context-usage-key";
 import { isSessionPersonaBlock as isSessionPersonaBlockShared, isUserBlock, TIMELINE_TOOL_BREAK, buildTimelineAnchors, type TimelineAnchor } from "../utils/timeline-anchors";
+import { isExternalAgentSession } from "../utils/external-agent-session";
+import { resolveExternalModelDisplay } from "../utils/external-agent-model-display";
 import { computeTimelineSegmentStarts, resolveTimelineVisibleStartIndex } from "../utils/timeline-segments";
 import { computeSessionTopColumnOffset, isSessionTopColumnOffsetSettled } from "../utils/session-top-column-offset";
 import { isSessionToolbarBehindElasticSpace } from "../utils/session-toolbar-visibility";
@@ -1170,6 +1177,36 @@ const props = defineProps<{
   syncWorkspaceBranch?: (workspacePath: string) => Promise<void>;
   draftWorkspaceGitRootCheck?: (path: string) => Promise<boolean>;
   activeAgentId: string; activeConversationId: string; currentTodos: ChatTodoItem[];
+  /** 外部 CLI 执行者的智能体 id：当前会话属于其中之一时，输入区不摆内部模型选择器 */
+  externalAgentIds?: string[];
+  /**
+   * 外部执行者配置，按智能体 id 索引。
+   * 模型清单就存在这份配置里（`external.models`），输入区直接读，不必每次起 CLI。
+   */
+  /** 配置写完后重载智能体名单：外部模型选择器的受控值取自这份快照 */
+  externalAgentSpecs?: Record<string, {
+    backend: string;
+    program?: string | null;
+    model?: string | null;
+    thinkingLevel?: string | null;
+    models?: Array<{ id: string; label: string; isDefault?: boolean; thinkingLevels?: Array<{ value: string; label: string }> }>;
+  }>;
+  /**
+   * 当前会话记录的外部模型与档位。
+   *
+   * 追问/队员面板没有会话列表可查，由宿主从会话快照 `conversationMeta.externalAgent` 取来传下。
+   * **不传**表示宿主没提供这一路信息，改从会话列表里找；传 `null` 或对象表示宿主明确表态。
+   *
+   * 为什么整成一个对象而不是三个 boolean/string prop：Vue 的 Boolean prop 在宿主不传时会被
+   * 转成 `false`（`resolvePropValue` 的 boolean casting），`undefined` 三态直接消失，
+   * 主窗口那条路就会永远走「宿主已表态」分支、把会话列表这一级彻底跳过。
+   * Object prop 不做这种强转，缺省就是 `undefined`。
+   */
+  externalSession?: {
+    model?: string | null;
+    thinkingLevel?: string | null;
+    bindingPresent?: boolean;
+  } | null;
   /**
    * 当前会话的待答题目：来源是 `conversation_metadata.questions_json` 那一列的读出值，
    * 切会话时随快照一次到位，推送时由窗口层刷新。视图层不自己再拉一次。
@@ -2803,14 +2840,138 @@ function cleanTimelineText(raw: string): string {
     .trim();
 }
 
-/** 当前会话人格 id：先按 activeConversationId 在会话列表里精确取，回退会话摘要，再回退宿主传入的 activeAgentId。 */
-const currentSessionAgentId = computed(() => {
+/** 当前会话的记录：人格 id 与外部执行绑定。
+ *  来源是会话列表投影；列表里没有（追问/队员面板）就回退会话摘要与宿主传入的 activeAgentId。
+ *  不在这里遍历 `childConversations`：那份投影是逐字段重建的，不含该字段，
+ *  子会话的会话级信息由宿主从快照走 `externalSession` 传下来，两条路各管一段。 */
+const currentSessionSummaryItem = computed<{
+  agentId: string;
+  externalBindingPresent: boolean;
+  externalModel: string;
+  externalThinkingLevel: string;
+}>(() => {
   const convId = String(props.activeConversationId || "").trim();
-  const conv = (props.conversationItems || props.unarchivedConversationItems || []).find(
-    (item) => String(item.conversationId || "").trim() === convId,
-  ) || activeConversationSummary.value;
-  return String(conv?.agentId || props.activeAgentId || "").trim();
+  const items = props.conversationItems || props.unarchivedConversationItems || [];
+  const direct = items.find((item) => String(item.conversationId || "").trim() === convId);
+  if (direct) {
+    return {
+      agentId: String(direct.agentId || "").trim(),
+      externalBindingPresent: !!direct.externalBindingPresent,
+      externalModel: String(direct.externalModel || "").trim(),
+      externalThinkingLevel: String(direct.externalThinkingLevel || "").trim(),
+    };
+  }
+  const fallback = activeConversationSummary.value;
+  return {
+    agentId: String(fallback?.agentId || "").trim(),
+    externalBindingPresent: !!fallback?.externalBindingPresent,
+    externalModel: String(fallback?.externalModel || "").trim(),
+    externalThinkingLevel: String(fallback?.externalThinkingLevel || "").trim(),
+  };
 });
+
+const currentSessionAgentId = computed(() =>
+  String(currentSessionSummaryItem.value.agentId || props.activeAgentId || "").trim(),
+);
+
+/**
+ * 当前会话是否由外部 CLI 执行。
+ * 判据挂在人格上：该智能体带 `external` 就把执行交给 CLI，模型与档位由 CLI 决定，
+ * 输入区不该再出现 PAI 内部模型选择器。
+ */
+const currentSessionIsExternalAgent = computed(() =>
+  isExternalAgentSession({
+    agentId: currentSessionAgentId.value,
+    externalAgentIds: props.externalAgentIds,
+  }));
+
+/** 当前会话绑定的外部执行者配置；不是外部会话就是 null。 */
+const currentSessionExternalSpec = computed(() => {
+  const agentId = currentSessionAgentId.value;
+  if (!agentId) return null;
+  return (props.externalAgentSpecs || {})[agentId] || null;
+});
+
+/** 模型清单来自配置里存的那份发现结果：空数组表示这条 CLI 没报过清单。 */
+const currentSessionExternalModels = computed(() => currentSessionExternalSpec.value?.models || []);
+
+/**
+ * 当前会话实际生效的外部模型与档位。
+ *
+ * 口径与后端 `read_conversation_external_binding` 一致：会话上有绑定记录就以会话为准
+ * （模型为空表示这条会话显式选了 CLI 默认），没有绑定记录才回落到人格上的默认值。
+ * 只看人格配置会让「会话里换过模型」在界面上弹回旧值——后端已经在按会话跑，
+ * 显示却还是人格那份，用户会以为没切成功。
+ */
+const externalSelectionOverride = ref<{
+  conversationId: string;
+  model: string | null;
+  /** 只有本次真的改了档位才有值；只换模型时留空，档位沿用会话/人格那一级 */
+  thinkingLevel?: string | null;
+} | null>(null);
+
+// 本地覆盖只在「刚切完还等列表刷新」这一小段有效：换会话、换执行人格都要丢掉，
+// 否则它会压过新会话的真实状态，显示一条不属于当前会话的模型。
+watch(
+  () => `${props.activeConversationId}\u0000${currentSessionAgentId.value}`,
+  () => {
+    externalSelectionOverride.value = null;
+  },
+);
+
+const currentSessionExternalModel = computed<string | null>(() =>
+  resolveExternalModelDisplay({
+    conversationId: String(props.activeConversationId || "").trim(),
+    override: externalSelectionOverride.value,
+    // 对象 prop 缺省是 undefined（不像 Boolean 会被转成 false），这里才敢用它区分
+    // 「宿主没提供」与「宿主明确说没有」。
+    sessionBindingPresent: props.externalSession === undefined
+      ? undefined
+      : !!props.externalSession?.bindingPresent,
+    sessionModel: props.externalSession?.model,
+    sessionThinkingLevel: props.externalSession?.thinkingLevel,
+    summaryBindingPresent: currentSessionSummaryItem.value.externalBindingPresent,
+    summaryModel: currentSessionSummaryItem.value.externalModel,
+    summaryThinkingLevel: currentSessionSummaryItem.value.externalThinkingLevel,
+    personaModel: currentSessionExternalSpec.value?.model,
+    personaThinkingLevel: currentSessionExternalSpec.value?.thinkingLevel,
+  }).model,
+);
+
+/**
+ * 换模型：写在这条会话上，下一轮就按新模型跑。
+ *
+ * 不走「按人格 id 改模型」那条：那是智能体上的默认值，改它等于把这条会话的选择
+ * 也一起改掉，别的会话跟着变。模型属于会话，这里只动这一条。
+ */
+async function commitExternalModel(value: string | null, thinkingLevel: string | null = null) {
+  const conversationId = String(props.activeConversationId || "").trim();
+  if (!conversationId) return;
+  // 选择器只在用户显式选档位时回传值，其余情况是 null＝这一项不变。
+  // 既不能用会话里现成的档位兜底（那会把旧档位当成本次选择写回去），
+  // 也不能当成「清空档位」——输入区没有档位入口，换模型不该顺手把档位抹掉。
+  const nextThinkingLevel = thinkingLevel;
+  const updateThinkingLevel = thinkingLevel !== null;
+  try {
+    await setConversationExternalModel({
+      conversationId,
+      model: value,
+      thinkingLevel: nextThinkingLevel,
+      updateThinkingLevel,
+    });
+    // 立刻在本地记下这条会话的选择：会话概览项要等下一次列表刷新才带上新值，
+    // 不覆盖的话选择器会弹回旧值，看着就像没生效。
+    // 档位只在本次真改了才写进覆盖，否则会把会话原档位顶成空。
+    externalSelectionOverride.value = {
+      conversationId,
+      model: value,
+      thinkingLevel: updateThinkingLevel ? nextThinkingLevel : undefined,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    showTransientNotice(`切换模型失败：${message}`, "error");
+  }
+}
 
 // 锚点与节点归属的判定收在 utils/timeline-anchors，主会话与追问面板共用同一套语义
 const isSessionPersonaBlock = (block: ChatMessageBlock): boolean =>

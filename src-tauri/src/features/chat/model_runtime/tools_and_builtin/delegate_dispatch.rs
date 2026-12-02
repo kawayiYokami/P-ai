@@ -110,11 +110,119 @@ mod delegate_dispatch_tests {
         DelegateToolArgs {
             work_type: work_type.map(|value| value.to_string()),
             mode: None,
+            target_agent: None,
             prompt: prompt.to_string(),
         }
     }
 
-    /// 工具 schema 只声明 `type` / `mode` / `prompt`：模型照着描述调用必须原样解析成功。
+    fn external_agent_profile(id: &str, name: &str) -> AgentProfile {
+        let mut agent = default_agent();
+        agent.id = id.to_string();
+        agent.name = name.to_string();
+        agent.external = Some(ExternalAgentSpec {
+            backend: "codex".to_string(),
+            ..ExternalAgentSpec::default()
+        });
+        agent
+    }
+
+    fn teammate_agents() -> Vec<AgentProfile> {
+        let mut source = default_agent();
+        source.id = "source-agent".to_string();
+        source.name = "发起者".to_string();
+        let mut internal = default_agent();
+        internal.id = "internal-agent".to_string();
+        internal.name = "内置队友".to_string();
+        vec![
+            source,
+            internal,
+            external_agent_profile("ext-codex", "小码"),
+            default_user_persona(),
+        ]
+    }
+
+    /// 模型显式指定目标只放行名单里的外部智能体：内置人格、用户人格、不在名单里的引用都拒绝。
+    #[test]
+    fn delegate_target_agent_should_only_accept_listed_external_agents() {
+        let agents = teammate_agents();
+        let teammates = available_delegate_teammates(&agents, "source-agent");
+
+        assert_eq!(
+            resolve_delegate_external_teammate(&teammates, "ext-codex")
+                .expect("按 id 应命中")
+                .id
+                .as_str(),
+            "ext-codex"
+        );
+        assert_eq!(
+            resolve_delegate_external_teammate(&teammates, " 小码 ")
+                .expect("按名称应命中")
+                .id
+                .as_str(),
+            "ext-codex"
+        );
+
+        let internal = resolve_delegate_external_teammate(&teammates, "internal-agent")
+            .expect_err("内置人格不能由模型指定");
+        assert!(internal.contains("不是外部智能体"), "{internal}");
+        let user = resolve_delegate_external_teammate(&teammates, USER_PERSONA_ID)
+            .expect_err("用户人格在可委托名单之外");
+        assert!(user.contains("不在可委托名单"), "{user}");
+        let missing =
+            resolve_delegate_external_teammate(&teammates, "没这个人").expect_err("名单里没有");
+        assert!(missing.contains("不在可委托名单"), "{missing}");
+        assert!(resolve_delegate_external_teammate(&teammates, "   ").is_err());
+    }
+
+    /// 两个外部智能体同名时不擅自挑一个——模型必须改用 id。
+    #[test]
+    fn delegate_target_agent_should_reject_ambiguous_names() {
+        let mut source = default_agent();
+        source.id = "source-agent".to_string();
+        source.name = "发起者".to_string();
+        let agents = vec![
+            source,
+            external_agent_profile("ext-a", "同名"),
+            external_agent_profile("ext-b", "同名"),
+        ];
+        let teammates = available_delegate_teammates(&agents, "source-agent");
+
+        let err = resolve_delegate_external_teammate(&teammates, "同名").expect_err("名称不唯一");
+        assert!(err.contains("名称不唯一"), "{err}");
+        assert_eq!(
+            resolve_delegate_external_teammate(&teammates, "ext-b")
+                .expect("按 id 精确命中")
+                .id
+                .as_str(),
+            "ext-b"
+        );
+    }
+
+    /// `targetAgent` 是可选字段：不写时解析为 None，写了原样带出，未知字段仍然拒绝。
+    #[test]
+    fn delegate_args_json_should_parse_optional_target_agent() {
+        let absent = parse_runtime_tool_args::<DelegateToolArgs>(
+            r#"{"type":"work","prompt":"正文"}"#,
+        )
+        .expect("省略 targetAgent 应能解析");
+        assert!(absent.target_agent.is_none());
+
+        let present = parse_runtime_tool_args::<DelegateToolArgs>(
+            r#"{"type":"work","prompt":"正文","targetAgent":"小码"}"#,
+        )
+        .expect("targetAgent 应能解析");
+        assert_eq!(present.target_agent.as_deref(), Some("小码"));
+
+        assert!(
+            parse_runtime_tool_args::<DelegateToolArgs>(
+                r#"{"type":"work","prompt":"正文","target":"小码"}"#,
+            )
+            .is_err(),
+            "拼错字段名必须被 deny_unknown_fields 拒掉"
+        );
+    }
+
+    /// 工具 schema 只声明 `type` / `mode` / `prompt` / `targetAgent`：模型照着描述调用必须原样解析成功。
     /// 这条必须走 `parse_runtime_tool_args`，因为 `deny_unknown_fields` 与缺字段检查就在这一层。
     #[test]
     fn delegate_args_json_should_parse_type_and_prompt() {
@@ -330,6 +438,66 @@ fn validate_delegate_target_is_teammate(
     ))
 }
 
+/// 解析模型显式给出的 `targetAgent`：只认可委托名单里的外部智能体。
+///
+/// 沿用人格引用口径——先按 id 精确匹配，再按名称忽略大小写匹配，名称不唯一时直接报错
+/// 让人格引用改回 id。名单本身取 `available_delegate_teammates`，与缺省副手校验同一份口径。
+fn resolve_delegate_external_teammate<'a>(
+    teammates: &[&'a AgentProfile],
+    agent_ref: &str,
+) -> Result<&'a AgentProfile, String> {
+    let agent_ref = agent_ref.trim();
+    if agent_ref.is_empty() {
+        return Err("delegate.targetAgent 不能是空白".to_string());
+    }
+    let target = match teammates.iter().find(|agent| agent.id.trim() == agent_ref) {
+        Some(agent) => *agent,
+        None => {
+            let mut matched = teammates
+                .iter()
+                .filter(|agent| agent.name.trim().eq_ignore_ascii_case(agent_ref));
+            match (matched.next(), matched.next()) {
+                (Some(agent), None) => *agent,
+                (Some(_), Some(_)) => {
+                    return Err(format!(
+                        "智能体名称不唯一，请改用「当前可用智能体」名单里那一项括号中的 id：targetAgent={agent_ref}"
+                    ))
+                }
+                (None, _) => {
+                    return Err(format!(
+                        "目标智能体不在可委托名单里，targetAgent={agent_ref}；请直接填名单里那一项括号中的 id，不要连括号里的说明文字一起抄"
+                    ))
+                }
+            }
+        }
+    };
+    if target.external.is_none() {
+        return Err(format!(
+            "模型只能显式指定外部智能体，targetAgent={} 不是外部智能体；内置委托请省略该字段走缺省副手",
+            target.id
+        ));
+    }
+    Ok(target)
+}
+
+/// 模型入口的目标人格：没指定就是缺省副手，指定了就必须命中外部智能体。
+fn model_delegate_target_agent_id(
+    app_state: &AppState,
+    source_agent_id: &str,
+    target_agent_ref: Option<&str>,
+) -> Result<(String, bool), String> {
+    let Some(agent_ref) = target_agent_ref
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok((DEPUTY_AGENT_ID.to_string(), true));
+    };
+    let agents = state_read_agents_cached(app_state)?;
+    let teammates = available_delegate_teammates(&agents, source_agent_id);
+    let target = resolve_delegate_external_teammate(&teammates, agent_ref)?;
+    Ok((target.id.clone(), false))
+}
+
 fn delegate_target_chat_api_config_ids(
     config: &AppConfig,
     target_agent: &AgentProfile,
@@ -345,6 +513,11 @@ fn resolve_delegate_target_api_config_ids(
     preflight: &DelegatePreflight,
     session_id: Option<&str>,
 ) -> Result<Vec<String>, String> {
+    // 外部智能体：执行那一步交给 CLI，PAI 侧不需要候选模型。
+    // 只跳过外部目标的解析；内置目标仍按原规则（非跟随走人格模型、跟随走会话模型兜底）。
+    if preflight.target_agent.external.is_some() {
+        return Ok(Vec::new());
+    }
     if !agent_follows_session_delegate_model(&preflight.target_agent) {
         return Ok(delegate_target_chat_api_config_ids(
             &preflight.config,
@@ -649,24 +822,35 @@ async fn builtin_delegate(
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
         .unwrap_or(session_agent_id);
-    // 模型没有指派人格的权力：目标恒为副手。
+    // 模型不能点名内置人格：目标缺省恒为副手；只有显式给出的外部智能体另算。
+    // 解析放在 preflight 之前，preflight 与校验拿到的是同一个目标。
+    let (target_agent_id, target_agent_defaulted) = match model_delegate_target_agent_id(
+        app_state,
+        &source_agent_id,
+        args.target_agent.as_deref(),
+    ) {
+        Ok(value) => value,
+        Err(err) => return Ok(delegate_failed_result(err)),
+    };
     let preflight = match common_delegate_preflight(
         app_state,
         &source_agent_id,
         source_conversation_id.as_deref(),
-        DEPUTY_AGENT_ID,
+        &target_agent_id,
     ) {
         Ok(value) => value,
         Err(err) => {
             runtime_log_warn(format!(
-                "[工具] 缺省目标解析失败 任务=落到副手 原因={err}"
+                "[工具] 委托目标人格解析失败 目标={target_agent_id} 原因={err}"
             ));
-            return Ok(delegate_failed_result(
-                "副手智能体不存在，请指定 agent_id 或恢复副手".to_string(),
-            ));
+            return Ok(delegate_failed_result(if target_agent_defaulted {
+                "副手智能体不存在，请恢复副手或指定外部执行者 targetAgent".to_string()
+            } else {
+                format!("委托目标人格不可用：{err}")
+            }));
         }
     };
-    if let Err(err) = validate_delegate_target_is_teammate(&preflight, true) {
+    if let Err(err) = validate_delegate_target_is_teammate(&preflight, target_agent_defaulted) {
         return Ok(delegate_failed_result(err));
     }
     if validated.mode == DelegateMode::Wait {
@@ -677,7 +861,7 @@ async fn builtin_delegate(
             kind,
             args,
             None,
-            None,
+            Some(preflight.target_agent.id.as_str()),
         )
         .await;
     }
@@ -784,8 +968,8 @@ async fn delegate_execute_sync(
         Ok(value) => value,
         Err(err) => return Ok(delegate_failed_result(err)),
     };
-    // 目标人格：模型入口恒副手（传 None），内部入口由代码指定（深度回忆=发起者自己，
-    // 代码审查=审查者）。模型永远拿不到这个参数。
+    // 目标人格：模型入口由 `builtin_delegate` 解析后传入（缺省副手，或模型显式指定的外部
+    // 智能体）；内部入口由代码指定（深度回忆=发起者自己，代码审查=审查者）。
     let target_agent_id = target_agent_override
         .map(str::trim)
         .filter(|value| !value.is_empty())

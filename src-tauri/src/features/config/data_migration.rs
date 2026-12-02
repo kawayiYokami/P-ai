@@ -2777,6 +2777,7 @@ mod agent_org_migration_tests {
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         }
     }
 
@@ -2828,6 +2829,7 @@ mod agent_org_migration_tests {
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         }];
 
         assert!(apply_agent_org_migration_plan(&mut agents, &plan));

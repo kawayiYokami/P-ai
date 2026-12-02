@@ -1,0 +1,4 @@
+<!-- 品牌图标：Trae（字节旗下，Trae CLI 的出品方）。来源 https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/trae.svg
+     单色标记：文件里没有 fill，浏览器按默认黑色渲染，深色主题下要由调用方反相。
+     换图标时与 trae-on-dark.svg 一起换。 -->
+<svg role="img" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><title>TRAE</title><path d="M24 20.5H3.5V17H0V3.5h24ZM3.5 17h17V7h-17Zm8.5-5-2.5 2.5L7 12l2.5-2.5Zm7 0-2.5 2.5L14 12l2.5-2.5z"/></svg>

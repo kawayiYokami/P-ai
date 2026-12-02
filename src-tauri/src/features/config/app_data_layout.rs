@@ -4,6 +4,12 @@ const LAYOUT_DIR_CHAT: &str = "chat";
 const LAYOUT_DIR_CHAT_CONVERSATIONS: &str = "conversations";
 const LAYOUT_DIR_BACKUPS: &str = "backups";
 const LAYOUT_DIR_AGENTS: &str = "agents";
+/// 外部智能体的独立目录，与 `agents/` 平级。
+///
+/// 外部智能体执行那一步走外部 CLI，和内置/自定义人格不是一类东西，所以磁盘上分家；
+/// 但读出来仍然合成同一份名单（存储分家、视图合一），免得委托、会话 `agent_id`、
+/// 队员名册这些按 id 找人的地方全都得区分两种人格。
+const LAYOUT_DIR_EXTERNAL_AGENTS: &str = "external_agents";
 const LAYOUT_FILE_RUNTIME: &str = "runtime_state.json";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,6 +62,11 @@ fn app_layout_agents_dir(path: &PathBuf) -> PathBuf {
     app_layout_config_dir(path).join(LAYOUT_DIR_AGENTS)
 }
 
+/// 外部智能体目录：`config/external_agents/`，一人一文件，与 `agents/` 平级。
+fn app_layout_external_agents_dir(path: &PathBuf) -> PathBuf {
+    app_layout_config_dir(path).join(LAYOUT_DIR_EXTERNAL_AGENTS)
+}
+
 /// 人格 id → 文件名主干：只保留字母数字与 `-` / `_`，其余一律替换成 `_`。
 /// 人格 id 来自用户输入，直接当文件名会拼出目录穿越或非法字符。
 ///
@@ -94,6 +105,30 @@ fn short_id_hash(id: &str) -> u64 {
 /// 某个人格在目录里的文件路径。
 fn app_layout_agent_file_path(path: &PathBuf, id: &str) -> PathBuf {
     app_layout_agents_dir(path).join(format!("{}.json", sanitize_agent_file_stem(id)))
+}
+
+/// 某个外部智能体在目录里的文件路径。文件名规则与人格那份一致。
+fn app_layout_external_agent_file_path(path: &PathBuf, id: &str) -> PathBuf {
+    app_layout_external_agents_dir(path).join(format!("{}.json", sanitize_agent_file_stem(id)))
+}
+
+/// 按「是不是外部智能体」选目录。两个目录平级，只差一级名字。
+fn app_layout_agents_dir_for(path: &PathBuf, external: bool) -> PathBuf {
+    if external {
+        app_layout_external_agents_dir(path)
+    } else {
+        app_layout_agents_dir(path)
+    }
+}
+
+/// 按「是不是外部智能体」选文件路径。文件名规则只有一处，
+/// 写盘不能自己再拼一遍 `format!("{}.json", …)`——两处迟早会走岔。
+fn app_layout_agent_file_path_for(path: &PathBuf, id: &str, external: bool) -> PathBuf {
+    if external {
+        app_layout_external_agent_file_path(path, id)
+    } else {
+        app_layout_agent_file_path(path, id)
+    }
 }
 
 /// 内置人格：来自代码，永远是可用基线。
@@ -155,7 +190,49 @@ fn normalize_agent(agent: &mut AgentProfile) -> bool {
         agent.updated_at = updated;
         changed = true;
     }
+
+    // 外部执行者：`backend` 去空白后为空就是内置智能体，归一成 `None`。
+    // 未知 `backend` 原样保留——认不认得是执行那一步的事，这里不拦。
+    let external = match agent.external.take() {
+        Some(spec) => {
+            let backend = spec.backend.trim().to_string();
+            if backend.is_empty() {
+                None
+            } else {
+                Some(ExternalAgentSpec {
+                    backend,
+                    program: spec.program.and_then(trimmed_non_empty),
+                    cwd: spec.cwd.and_then(trimmed_non_empty),
+                    model: spec.model.and_then(trimmed_non_empty),
+                    thinking_level: spec.thinking_level.and_then(trimmed_non_empty),
+                    // 清单是发现结果的快照，原样保留；只丢掉没有 id 的坏项，
+                    // 其余字段不认识也留着——下次写回时不必重新发现一遍。
+                    models: spec
+                        .models
+                        .into_iter()
+                        .filter(|model| !model.id.trim().is_empty())
+                        .collect(),
+                })
+            }
+        }
+        None => None,
+    };
+    if agent.external != external {
+        agent.external = external;
+        changed = true;
+    }
+
     changed
+}
+
+/// 去掉两端空白；只有空白就是没写（`None`）。
+fn trimmed_non_empty(value: String) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 /// 还没有名字的人格给一个可读占位名（空串在列表里会变成一行看不见的东西）。
@@ -334,15 +411,38 @@ fn agents_to_persist(agents: &[AgentProfile]) -> Vec<AgentProfile> {
         .collect()
 }
 
-/// 读取人格目录：`config/agents/*.json`，一人格一文件。
+/// 读取人格：`config/agents/*.json` 与 `config/external_agents/*.json` 合成一份名单。
+///
+/// 存储分家、视图合一：外部智能体在盘上独占一个目录，读出来却和内置/自定义人格是
+/// 同一份列表——委托、会话 `agent_id`、队员名册按 id 找人的地方都不用区分两者。
+fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> {
+    let mut diagnostics = Vec::<String>::new();
+    let mut file_agents =
+        read_agents_files_in_dir(&app_layout_agents_dir(path), false, &mut diagnostics)?;
+    file_agents.extend(read_agents_files_in_dir(
+        &app_layout_external_agents_dir(path),
+        true,
+        &mut diagnostics,
+    )?);
+    publish_agents_load_diagnostics(path, &diagnostics);
+    Ok(merge_agents_with_built_in(file_agents))
+}
+
+/// 读一个目录里的全部人格文件，一人格一文件。
 ///
 /// 逐文件容错：某个文件读不出来或 JSON 坏掉，只跳过它并记一条诊断，其余人格照常加载。
 /// 读是读、写是写：一个坏文件既不该带走其他人格，也不该影响后续写盘。
-fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> {
-    let agents_dir = app_layout_agents_dir(path);
-    let mut diagnostics = Vec::<String>::new();
+///
+/// `only_external` 为真表示这个目录的契约是「只装外部智能体」。里面出现不带 `external`
+/// 的条目说明有人把文件放错了地方，跳过并记诊断——收下它会让人以为那个目录也能装内置
+/// 人格，下次写盘又把它挪回去，来回搬。
+fn read_agents_files_in_dir(
+    dir: &std::path::Path,
+    only_external: bool,
+    diagnostics: &mut Vec<String>,
+) -> Result<Vec<AgentProfile>, String> {
     let mut file_agents = Vec::<AgentProfile>::new();
-    let mut entries = match fs::read_dir(&agents_dir) {
+    let mut entries = match fs::read_dir(dir) {
         Ok(entries) => entries
             .filter_map(|item| item.ok())
             .map(|item| item.path())
@@ -354,12 +454,12 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
                         .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
             })
             .collect::<Vec<_>>(),
-        // 目录还不存在＝还没有任何自定义人格，纯内置，属正常状态。
+        // 目录还不存在＝这个目录还没有任何内容，属正常状态。
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         Err(err) => {
             return Err(format!(
                 "读取智能体目录失败（{}）：{err}",
-                agents_dir.display()
+                dir.display()
             ))
         }
     };
@@ -371,7 +471,7 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
             Ok(content) => content,
             Err(err) => {
                 record_agents_load_diagnostic(
-                    &mut diagnostics,
+                    diagnostics,
                     format!(
                         "智能体文件读取失败（{}）：{err}。已跳过该文件，其余智能体照常加载。",
                         file_path.display()
@@ -385,7 +485,7 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
             Ok(value) => value,
             Err(err) => {
                 record_agents_load_diagnostic(
-                    &mut diagnostics,
+                    diagnostics,
                     format!(
                         "智能体文件 JSON 无效（{}）：{}。已跳过该文件，其余智能体照常加载。",
                         file_path.display(),
@@ -402,7 +502,7 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
             None if parsed.is_object() => vec![parsed],
             None => {
                 record_agents_load_diagnostic(
-                    &mut diagnostics,
+                    diagnostics,
                     format!(
                         "智能体文件结构无法识别（{}）：既不是智能体对象也不是数组。已跳过该文件。",
                         file_path.display()
@@ -414,29 +514,71 @@ fn read_agents_dir_outcome(path: &PathBuf) -> Result<Vec<AgentProfile>, String> 
         let (parsed_agents, item_diagnostics, _) = parse_agents_items(&items);
         for message in item_diagnostics {
             record_agents_load_diagnostic(
-                &mut diagnostics,
+                diagnostics,
                 format!("{}（{}）", message, file_path.display()),
             );
         }
-        file_agents.extend(parsed_agents);
+        for agent in parsed_agents {
+            if only_external && agent.external.is_none() {
+                record_agents_load_diagnostic(
+                    diagnostics,
+                    format!(
+                        "人格文件不是外部智能体（{}）：external 为空。外部智能体目录只装外部智能体，已跳过该条。",
+                        file_path.display()
+                    ),
+                );
+                continue;
+            }
+            file_agents.push(agent);
+        }
     }
-
-    publish_agents_load_diagnostics(path, &diagnostics);
-    Ok(merge_agents_with_built_in(file_agents))
+    Ok(file_agents)
 }
 
-/// 写人格目录：一人格一文件，只落盘「自定义人格 + 被用户改过的内置人格」。
+/// 写人格：按 `external` 分流到两个目录，一人格一文件。
+///
+/// - `config/agents/`：内置与自定义人格；
+/// - `config/external_agents/`：外部智能体。
 ///
 /// 每次只动真正变了的那一个文件（内容相同就不写），不整目录重写：
 /// 改一个人格不该连带刷新其他所有人格的 mtime。
 ///
 /// 同时删掉目录里不该再存在的人格文件——分文件写没有整文件覆盖那种天然删除，
 /// 不补这一步的话，删掉的人格会在下次读取时复活，改回默认的内置人格也改不回去。
+/// 两个目录各清各的：人格目录的清理不能把外部智能体当过期删掉，反过来也一样。
 fn write_agents_dir(path: &PathBuf, agents: &[AgentProfile]) -> Result<bool, String> {
-    let agents_dir = app_layout_agents_dir(path);
-    fs::create_dir_all(&agents_dir)
-        .map_err(|err| format!("Create agents layout dir failed: {err}"))?;
-    let to_persist = agents_to_persist(agents);
+    let (external_agents, plain_agents) = agents_to_persist(agents)
+        .into_iter()
+        .partition::<Vec<_>, _>(|agent| agent.external.is_some());
+    // 先写外部目录、后写人格目录。人格目录那趟会顺手清掉「本该在外部目录」的遗留件；
+    // 顺序反过来的话，外部目录写失败（只读、磁盘满、被杀软占住）时那份人格已经被删了，
+    // 只剩内存缓存撑到重启，一次失败就连丢。
+    let mut changed = write_agents_files_in_dir(
+        path,
+        &external_agents,
+        "external agent file",
+        true,
+    )?;
+    changed |= write_agents_files_in_dir(path, &plain_agents, "agent file", false)?;
+    Ok(changed)
+}
+
+/// 把这几份人格写进指定目录，再清掉**这个目录**里已经过期的文件。
+///
+/// `keep_ids` 只算本次要落到这个目录的人：清理范围必须与分流后的名单一致，
+/// 否则写外部智能体时会把同 id 的人格文件当过期删掉。
+///
+/// `only_external` 表示这个目录只装外部智能体。外部目录的清理只对「解析出来确实带
+/// `external`」的条目生效，别的（读不通、结构不认识、`external` 被写坏成空）一律保留：
+/// 用户手改坏一个字段不该换来一个静默删除，那个目录里没有 `.corrupt-` 备份可捞。
+fn write_agents_files_in_dir(
+    path: &PathBuf,
+    to_persist: &[AgentProfile],
+    file_label: &str,
+    only_external: bool,
+) -> Result<bool, String> {
+    let dir = app_layout_agents_dir_for(path, only_external);
+    fs::create_dir_all(&dir).map_err(|err| format!("Create agents layout dir failed: {err}"))?;
     let keep_ids = to_persist
         .iter()
         .map(|agent| agent.id.trim().to_string())
@@ -445,16 +587,16 @@ fn write_agents_dir(path: &PathBuf, agents: &[AgentProfile]) -> Result<bool, Str
     // 新文件又没写成功，一次失败就丢一个人格。
     let mut changed = false;
     for agent in to_persist {
-        let file_path = app_layout_agent_file_path(path, &agent.id);
-        changed |= write_json_file_atomic_if_changed(&file_path, &agent, "agent file")?;
+        let file_path = app_layout_agent_file_path_for(path, &agent.id, only_external);
+        changed |= write_json_file_atomic_if_changed(&file_path, agent, file_label)?;
     }
-    let entries = match fs::read_dir(&agents_dir) {
+    let entries = match fs::read_dir(&dir) {
         Ok(entries) => Some(entries),
         Err(err) => {
             // 目录列举失败只影响「清理过期文件」，不影响已经写完的内容，记一条日志即可。
             runtime_log_info(format!(
                 "[系统] 配置 列举人格目录失败，本次跳过过期文件清理 路径={} 错误={err}",
-                agents_dir.display()
+                dir.display()
             ));
             None
         }
@@ -474,7 +616,7 @@ fn write_agents_dir(path: &PathBuf, agents: &[AgentProfile]) -> Result<bool, Str
             }
             // 判断依据必须是磁盘上有什么，不是「这次读到了什么」：读不通的文件要留着，
             // 它可能是用户刚手改坏一个逗号、也可能只是被别的程序短暂占用。
-            if !agent_file_is_expired(&file_path, &keep_ids) {
+            if !agent_file_is_expired(&file_path, &keep_ids, only_external) {
                 continue;
             }
             // 删除失败只记日志、不中断保存：文件被占用时这次没删掉，下次保存会再试，
@@ -501,9 +643,14 @@ fn write_agents_dir(path: &PathBuf, agents: &[AgentProfile]) -> Result<bool, Str
 /// - 一个文件装了多条、只有一部分还在名单里（活的那部分会被重写成独立文件）。
 ///
 /// 读不通、解析不了、有任意一条缺 id，一律返回 false——那说明判断不了，宁可留着。
+///
+/// `only_external` 时只对「解析出来确实带 `external`」的条目判死：外部目录里被手改坏的
+/// 条目（backend 清空→`external` 归一成 `None`、或写坏成 `null`）读侧就不会进名单，
+/// 若这里也按「id 不在名单里」判死，任何一次保存都会把它删掉，且没有备份可捞。
 fn agent_file_is_expired(
     file_path: &std::path::Path,
     keep_ids: &std::collections::HashSet<String>,
+    only_external: bool,
 ) -> bool {
     let Ok(content) = fs::read_to_string(file_path) else {
         return false;
@@ -516,9 +663,10 @@ fn agent_file_is_expired(
         // 非对象的顶层值会落到下面的删除分支，不会因为「结构不认识」被永久留着。
         vec![parsed.clone()]
     });
-    // 单条目且不是对象：不是人格，连同这个文件一起清掉。
+    // 单条目且不是对象：不是人格，连同这个文件一起清掉。外部目录里不这么干——
+    // 那个目录只按「确实是外部智能体」删，其余东西交给人。
     if items.len() == 1 && !items[0].is_object() {
-        return true;
+        return !only_external;
     }
     let (file_agents, skipped, _) = parse_agents_items(&items);
     if items.len() > 1 {
@@ -528,7 +676,8 @@ fn agent_file_is_expired(
         }
         // 全部条目都能解析：业务写盘永远只写单条目文件，留着它读取时按文件名排序、
         // 旧副本胜出，会把刚写好的新副本盖掉。活的人格已经按规范名重写过了。
-        return true;
+        // 外部目录不按这条删：那个目录里的一文件多条只可能是手写的，留着比删掉安全。
+        return !only_external;
     }
     let Some(item) = items.first() else {
         return false;
@@ -553,6 +702,11 @@ fn agent_file_is_expired(
     let Some(agent) = file_agents.first() else {
         return false;
     };
+    // 外部目录里解析出来却没有 external（backend 被清空时 `normalize_agent` 会这样归一）：
+    // 读侧已经跳过它，这里绝不能顺手删掉——那是用户手改坏一个字段，不是人格被删了。
+    if only_external && agent.external.is_none() {
+        return false;
+    }
     if !keep_ids.contains(agent.id.trim()) {
         return true;
     }
@@ -568,15 +722,24 @@ fn agent_file_is_expired(
     !file_name.eq_ignore_ascii_case(&expected)
 }
 
-/// 人格目录的内容时间戳：目录自身与其中每个文件的 mtime 里取最新那个。
+/// 人格内容的时间戳：人格目录与外部智能体目录，两个目录里取最新的那个。
 ///
-/// 只看目录 mtime 不够——覆盖写一个已存在的文件不改目录 mtime，缓存会永远不失效。
+/// 只看目录自身 mtime 不够——覆盖写一个已存在的文件不改目录 mtime，缓存会永远不失效。
+/// 两个目录都要看：外部智能体启停后人格目录的 mtime 不会变，只看一边等于开关点了没反应。
 fn app_layout_agents_dir_modified_time(path: &PathBuf) -> Option<std::time::SystemTime> {
-    let agents_dir = app_layout_agents_dir(path);
-    let mut newest = fs::metadata(&agents_dir)
-        .ok()
-        .and_then(|meta| meta.modified().ok());
-    if let Ok(entries) = fs::read_dir(&agents_dir) {
+    let agents = app_layout_single_dir_modified_time(&app_layout_agents_dir(path));
+    let external_agents =
+        app_layout_single_dir_modified_time(&app_layout_external_agents_dir(path));
+    match (agents, external_agents) {
+        (Some(agents), Some(external)) => Some(if agents >= external { agents } else { external }),
+        (agents, external) => agents.or(external),
+    }
+}
+
+/// 一个目录的内容时间戳：目录自身与其中每个文件的 mtime 里取最新那个。
+fn app_layout_single_dir_modified_time(dir: &std::path::Path) -> Option<std::time::SystemTime> {
+    let mut newest = fs::metadata(dir).ok().and_then(|meta| meta.modified().ok());
+    if let Ok(entries) = fs::read_dir(dir) {
         for entry in entries.flatten() {
             let Ok(modified) = entry.metadata().and_then(|meta| meta.modified()) else {
                 continue;
@@ -1121,4 +1284,70 @@ fn state_write_conversation_shell_workspace_metadata_direct(
     write_conversation_meta_shard_from_meta(&state.data_path, &updated_meta)?;
     let _ = state_mark_conversation_metadata_direct_persisted(state, conversation_id)?;
     Ok(true)
+}
+
+/// 把一个可执行名归一成「文件名主干」，用于跨裸名与绝对路径的同一性比较。
+///
+/// `codex`、`codex.cmd`、`C:\...\npm\codex.cmd` 三者都归一成 `codex`：人格里存的是
+/// 哪个形态取决于用户怎么建的，扫描结果给的永远是解析后的绝对路径，两边的口径必须
+/// 收敛到同一个键上。
+fn external_program_key(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    std::path::Path::new(trimmed)
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or(trimmed)
+        .to_ascii_lowercase()
+}
+
+/// 在已读出的这些人格里，找「已经启用成这个 CLI 的外部智能体」，返回它的人格 id。
+///
+/// 判定口径（扫描回填与启用命令共用，两边必须一致）：
+/// - `external.backend` 与传入 `backend` 相等，忽略大小写（手写的 `"ACP"` 与扫描出的
+///   `"acp"` 是同一条，不能因为大小写变成两条人格）；
+/// - `external.program` 按[文件名主干](external_program_key)与 `program` 相等——
+///   人格里存成完整路径、扫描给的是裸文件名，都收敛到同一个键；为 `None` 时视作该
+///   backend 的默认名，即 `program == backend`。
+///
+/// 一份 CLI 对应多份人格（用户手工建了两条同 backend+program）时取第一份，并记一条
+/// warn——这是重复配置，不是错误，不能让扫描整个失败。
+fn find_enabled_external_agent_id(
+    agents: &[AgentProfile],
+    backend: &str,
+    program: &str,
+) -> Option<String> {
+    let backend = backend.trim();
+    let program_key = external_program_key(program);
+    let mut matched: Option<String> = None;
+    let mut matches = 0usize;
+    for agent in agents {
+        let Some(spec) = agent.external.as_ref() else {
+            continue;
+        };
+        if !spec.backend.trim().eq_ignore_ascii_case(backend) {
+            continue;
+        }
+        let spec_key = match spec.program.as_deref() {
+            Some(raw) => external_program_key(raw),
+            // 没写 program 表示用该 backend 的默认名，默认名就是 backend 本身。
+            None => backend.to_ascii_lowercase(),
+        };
+        if spec_key != program_key {
+            continue;
+        }
+        matches += 1;
+        if matched.is_none() {
+            matched = Some(agent.id.clone());
+        }
+    }
+    if matches > 1 {
+        runtime_log_warn(format!(
+            "[外部agent] backend={backend} program={program} 对应 {matches} 份人格，取第一份 id={}",
+            matched.as_deref().unwrap_or("-")
+        ));
+    }
+    matched
 }

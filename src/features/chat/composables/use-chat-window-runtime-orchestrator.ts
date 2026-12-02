@@ -252,6 +252,7 @@ export function useChatWindowRuntimeOrchestrator(bindings: Record<string, any>) 
     currentConversationRuntimeState: conversationOrchestrator.currentConversationRuntimeState,
     currentForegroundApiConfigId: bindings.currentForegroundApiConfigId,
     currentForegroundAgentId: bindings.currentForegroundAgentId,
+    currentSessionIsExternalAgent: bindings.currentSessionIsExternalAgent,
     currentChatConversationId: bindings.currentChatConversationId,
     chatInput: bindings.chatInput,
     selectedChatMentions: bindings.selectedChatMentions,

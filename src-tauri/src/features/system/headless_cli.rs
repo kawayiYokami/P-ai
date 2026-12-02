@@ -1,9 +1,16 @@
 // ==================== 无头 CLI 子命令 ====================
 //
 // `p-ai run "<task>" --model <api_config_id> [--minimal-tools]`
+// `p-ai run "<task>" --delegate <agent_id> [--minimal-tools]`
 //
-// 不建 Tauri 窗口，直接构造 headless AppState 跑完一轮对话，
-// 把最后一条非空 assistant 文本写 stdout。
+// 不建 Tauri 窗口，直接构造 headless AppState。两种模式二选一：
+//
+// - **内部对话**（`--model`）：主助理跑完一轮对话，把最后一条非空 assistant 文本写 stdout。
+// - **委托**（`--delegate`）：以系统通知会话为根，走与 UI 群委托完全相同的准入、执行、
+//   落盘与回根链路；等那条委托结果真的写进根会话之后，把它写 stdout 并以 0 退出。
+//   终态不是 `completed`（失败、取消、拿不到可信终态）时正文改走 stderr、退出码非零。
+//
+// `--model` 只属于内部对话分支：委托用目标人格自己的模型配置，给 `--model` 会被拒。
 
 const HEADLESS_CLI_SUBCOMMAND: &str = "run";
 
@@ -72,9 +79,20 @@ fn headless_cli_tool_denied_reason_for(
     None
 }
 
+/// 无头 CLI 的两种运行模式，二选一。
+///
+/// 用 enum 而非「两个都为 Option 的字段」：解析期就能保证只有一种模式成立，
+/// 下游按 `match` 分流时不会漏掉分支。
+enum HeadlessCliMode {
+    /// 主助理在新建会话里跑一轮对话，结果直接来自本轮 assistant 文本。
+    InternalChat { model_config_id: String },
+    /// 以系统通知会话为根发起一次正式委托，结果是委托写回根会话的那条消息。
+    Delegate { target_agent_id: String },
+}
+
 struct HeadlessCliArgs {
     task: String,
-    model_config_id: String,
+    mode: HeadlessCliMode,
     minimal_tools: bool,
 }
 
@@ -83,8 +101,13 @@ fn headless_cli_invocation(args: &[String]) -> bool {
     args.get(1).map(|value| value == HEADLESS_CLI_SUBCOMMAND).unwrap_or(false)
 }
 
+/// 两种模式的用法串，错误提示里要给全，否则对端只能靠猜。
+const HEADLESS_CLI_USAGE: &str =
+    "用法：p-ai run \"<task>\" --model <api_config_id> | p-ai run \"<task>\" --delegate <agent_id>";
+
 fn parse_headless_cli_args(args: &[String]) -> Result<HeadlessCliArgs, String> {
-    let mut model_config_id = String::new();
+    let mut model_config_id: Option<String> = None;
+    let mut target_agent_id: Option<String> = None;
     let mut minimal_tools = false;
     let mut task_parts: Vec<String> = Vec::new();
     let mut iter = args.iter().skip(2);
@@ -95,7 +118,14 @@ fn parse_headless_cli_args(args: &[String]) -> Result<HeadlessCliArgs, String> {
                 if value.trim().is_empty() {
                     return Err("--model 取值不能为空".to_string());
                 }
-                model_config_id = value.trim().to_string();
+                model_config_id = Some(value.trim().to_string());
+            }
+            "--delegate" => {
+                let value = iter.next().ok_or_else(|| "--delegate 缺少取值".to_string())?;
+                if value.trim().is_empty() {
+                    return Err("--delegate 取值不能为空".to_string());
+                }
+                target_agent_id = Some(value.trim().to_string());
             }
             "--minimal-tools" => minimal_tools = true,
             other if other.starts_with("--") => {
@@ -106,14 +136,23 @@ fn parse_headless_cli_args(args: &[String]) -> Result<HeadlessCliArgs, String> {
     }
     let task = task_parts.join(" ");
     if task.trim().is_empty() {
-        return Err("缺少任务文本，用法：p-ai run \"<task>\" --model <api_config_id>".to_string());
+        return Err(format!("缺少任务文本，{HEADLESS_CLI_USAGE}"));
     }
-    if model_config_id.is_empty() {
-        return Err("缺少 --model，用法：p-ai run \"<task>\" --model <api_config_id>".to_string());
-    }
+    // 两种模式互斥且必须给其一：同时给 `--model` 会让人以为委托也用这个模型，
+    // 而委托的模型来自目标人格自己的配置，所以直接拒绝而不是忽略。
+    let mode = match (model_config_id, target_agent_id) {
+        (Some(model_config_id), None) => HeadlessCliMode::InternalChat { model_config_id },
+        (None, Some(target_agent_id)) => HeadlessCliMode::Delegate { target_agent_id },
+        (Some(_), Some(_)) => {
+            return Err(format!(
+                "--model 与 --delegate 不能同时使用（委托使用目标人格自己的模型配置），{HEADLESS_CLI_USAGE}"
+            ));
+        }
+        (None, None) => return Err(format!("缺少 --model 或 --delegate，{HEADLESS_CLI_USAGE}")),
+    };
     Ok(HeadlessCliArgs {
         task,
-        model_config_id,
+        mode,
         minimal_tools,
     })
 }
@@ -258,15 +297,38 @@ async fn headless_cli_run_turn(
 }
 
 async fn headless_cli_run_once(args: HeadlessCliArgs) -> Result<(), String> {
-    let locked_model_id = args.model_config_id.trim().to_string();
     let state = AppState::new()?;
     // 无头入口不走前端就绪回调，必须在此主动加载工作区：否则 skills 目录不铺、
     // 快照缓存为空、prompt 里没有 skill 索引，MCP 也不会启动。
+    // 两种模式都要这一步（委托在自己的执行线程里也要装配），所以放在分流之前。
     let workspace_result = load_workspace(&state)
         .await
         .map_err(|err| format!("加载工作区（skill/MCP）失败: {err}"))?;
     log_workspace_load_result("工作区加载", &workspace_result);
-    let runtime_org = load_runtime_organization_snapshot(&state)?;
+
+    match args.mode {
+        HeadlessCliMode::InternalChat { model_config_id } => {
+            headless_cli_run_internal_chat(&state, &model_config_id, &args.task).await
+        }
+        HeadlessCliMode::Delegate { target_agent_id } => {
+            let text = headless_cli_run_delegate(&state, &target_agent_id, &args.task).await?;
+            println!("{}", text.trim());
+            Ok(())
+        }
+    }
+}
+
+/// 内部对话分支：主助理新建一个会话，跑一轮，打印最终文本后等后台任务收尾。
+///
+/// 打印位置留在本函数内（等后台之前）：原有语义是「回答先交付，再收尾」，
+/// 调用方稍后用 timeout 截断进程时 stdout 上已经有答案。
+async fn headless_cli_run_internal_chat(
+    state: &AppState,
+    model_config_id: &str,
+    task: &str,
+) -> Result<(), String> {
+    let locked_model_id = model_config_id.trim().to_string();
+    let runtime_org = load_runtime_organization_snapshot(state)?;
     let app_config = runtime_org.config.clone();
     if !app_config
         .api_configs
@@ -275,7 +337,7 @@ async fn headless_cli_run_once(args: HeadlessCliArgs) -> Result<(), String> {
     {
         return Err(format!("指定的模型配置不存在: {locked_model_id}"));
     }
-    let agent_id = state_service_get_assistant_agent_id(&state)?;
+    let agent_id = state_service_get_assistant_agent_id(state)?;
     if !runtime_org
         .agents
         .iter()
@@ -286,9 +348,9 @@ async fn headless_cli_run_once(args: HeadlessCliArgs) -> Result<(), String> {
 
     // 等到这里再等 MCP 探测落定：等待只需早于首轮工具装配，不必早于参数校验，
     // 否则 --model 写错这种常见误操作也要先付出整个探测耗时。
-    headless_cli_wait_mcp_ready(&state).await;
+    headless_cli_wait_mcp_ready(state).await;
 
-    let title: String = args.task.chars().take(30).collect();
+    let title: String = task.chars().take(30).collect();
     let conversation = create_unarchived_conversation_inner(
         CreateUnarchivedConversationInput {
             api_config_id: Some(locked_model_id.clone()),
@@ -301,18 +363,18 @@ async fn headless_cli_run_once(args: HeadlessCliArgs) -> Result<(), String> {
             shell_autonomous_mode: None,
             is_draft: None, conversation_kind: None,
         },
-        &state,
+        state,
     )
     .await?;
     let conversation_id = conversation.conversation_id;
 
     let channel = tauri::ipc::Channel::<AssistantDeltaEvent>::new(|_| Ok(()));
     let final_text = headless_cli_run_turn(
-        &state,
+        state,
         &conversation_id,
         &agent_id,
         &locked_model_id,
-        &args.task,
+        task,
         &format!("cli-{}", Uuid::new_v4()),
         "cli_headless",
         "cli_run",
@@ -321,8 +383,95 @@ async fn headless_cli_run_once(args: HeadlessCliArgs) -> Result<(), String> {
     .await?;
     // 先落 stdout 再等后台：调用方稍后用 timeout 收尾时，回答已经交付出去。
     println!("{}", final_text.trim());
-    headless_cli_wait_background_tasks(&state, &conversation_id).await;
+    headless_cli_wait_background_tasks(state, &conversation_id).await;
     Ok(())
+}
+
+/// 委托分支：以系统通知会话为根发起一次正式委托，等结果真的写进根会话后读回正文。
+///
+/// 走的是 UI 群委托的同一条链路（`submit_user_async_delegate_tracked`），所以准入判据、
+/// 执行方式、落盘位置与回根语义都只有一份实现；这里不加任何额外校验，也不重复发起执行。
+///
+/// 返回 `Ok` 表示终态是 `completed`，正文即 stdout 内容；其余终态返回 `Err`（正文带上终态
+/// 原因），由调用方走错误出口。**不看正文猜成败**，只看 `provider_meta.resultStatus`。
+async fn headless_cli_run_delegate(
+    state: &AppState,
+    target_agent_id: &str,
+    task: &str,
+) -> Result<String, String> {
+    // 系统通知会话是「用户发起的正式委托」在无头场景下的落点：不存在就建，已存在不动。
+    conversation_service_v2().ensure_system_notification_conversation(state)?;
+    let input = SubmitUserAsyncDelegateInput {
+        conversation_id: SYSTEM_NOTIFICATION_CONVERSATION_ID.to_string(),
+        target_agent_id: Some(target_agent_id.trim().to_string()),
+        preset_id: None,
+        why: None,
+        goal: Some(task.to_string()),
+        todo: None,
+        api_config_id: None,
+        background: None,
+        question: None,
+        focus: None,
+        selected_message_ids: Vec::new(),
+    };
+    let (output, completion) = submit_user_async_delegate_tracked(input, state).await?;
+    // 信号带回的一定是一条**已经落盘**的消息 id，所以下面按 id 精确读回：
+    // 不扫最近若干条，更不遍历历史。
+    let message_id = completion.await.map_err(|_| {
+        format!(
+            "委托 {} 在把结果写回根会话之前结束（后台任务中止或写回失败）",
+            output.delegate_id
+        )
+    })?;
+    let message = conversation_service_v2().get_raw_message_by_id(
+        state,
+        &output.conversation_id,
+        &message_id,
+    )?;
+    let result_status = message
+        .provider_meta
+        .as_ref()
+        .and_then(|meta| meta.get("resultStatus"))
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("unknown");
+    runtime_log_info(format!(
+        "[委托] 结果已回根 完成 delegate={} status={result_status} message={message_id}",
+        output.delegate_id
+    ));
+    let text = headless_cli_message_text(&message);
+    // 终态决定退出码：只有 completed 算成功。
+    // 根会话里的原消息不动：这里只决定 stdout/stderr 与退出码。
+    headless_cli_delegate_outcome(&output.delegate_id, result_status, text)
+}
+
+/// 委托终态 → CLI 成败。失败/取消/拿不到可信终态一律 `Err`，正文原样带上。
+///
+/// 抽成纯函数只为能单测「`unknown` 也非零」这条口径：它最容易被后来人写成
+/// 「不是 failed 就算成功」，而那正好会让对端把一次失败当成功读。
+fn headless_cli_delegate_outcome(
+    delegate_id: &str,
+    result_status: &str,
+    text: String,
+) -> Result<String, String> {
+    match result_status {
+        "completed" => Ok(text),
+        other => Err(format!(
+            "委托 {delegate_id} 未成功完成（终态 {other}）：{text}"
+        )),
+    }
+}
+
+/// 取消息里的全部正文段。委派结果可能分多段文本，直接拼起来交 stdout。
+fn headless_cli_message_text(message: &ChatMessage) -> String {
+    message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            MessagePart::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// 等待已启用 MCP 服务器的探测落定。
@@ -443,8 +592,47 @@ mod headless_cli_tests {
         ]))
         .expect("parse");
         assert_eq!(parsed.task, "修复 构建");
-        assert_eq!(parsed.model_config_id, "a::b");
         assert!(parsed.minimal_tools);
+        match parsed.mode {
+            HeadlessCliMode::InternalChat { model_config_id } => {
+                assert_eq!(model_config_id, "a::b");
+            }
+            HeadlessCliMode::Delegate { .. } => panic!("给了 --model 必须是内部对话模式"),
+        }
+    }
+
+    #[test]
+    fn parse_delegate_mode_takes_agent_id_and_rejects_model() {
+        let parsed = parse_headless_cli_args(&argv(&[
+            "p-ai", "run", "查一下", "--delegate", "reviewer",
+        ]))
+        .expect("parse");
+        assert_eq!(parsed.task, "查一下");
+        match parsed.mode {
+            HeadlessCliMode::Delegate { target_agent_id } => assert_eq!(target_agent_id, "reviewer"),
+            HeadlessCliMode::InternalChat { .. } => panic!("给了 --delegate 必须是委托模式"),
+        }
+        // 两种模式互斥：同时给必须报错，不能悄悄只用其中一个。
+        assert!(parse_headless_cli_args(&argv(&[
+            "p-ai", "run", "hi", "--model", "a::b", "--delegate", "reviewer",
+        ]))
+        .is_err());
+        assert!(parse_headless_cli_args(&argv(&["p-ai", "run", "hi", "--delegate"])).is_err());
+        assert!(parse_headless_cli_args(&argv(&["p-ai", "run", "hi", "--delegate", "  "])).is_err());
+    }
+
+    #[test]
+    fn delegate_outcome_only_succeeds_on_completed() {
+        let ok = headless_cli_delegate_outcome("d1", "completed", "正文".to_string())
+            .expect("completed 应成功");
+        assert_eq!(ok, "正文");
+        for status in ["failed", "cancelled", "unknown"] {
+            let err = headless_cli_delegate_outcome("d1", status, "《任务》执行失败：原因".to_string())
+                .expect_err("非 completed 一律非零退出");
+            // 终态与正文都要进错误信息：正文是根会话里那条原消息，别再拼一层。
+            assert!(err.contains(status), "错误信息缺终态 {status}");
+            assert!(err.contains("《任务》执行失败：原因"), "错误信息缺结果正文");
+        }
     }
 
     #[test]

@@ -1854,6 +1854,26 @@ async fn activate_main_assistant(
             .await;
     }
 
+    // 外部执行者与内置调度同级：这里拿到 binding 就直接进外部执行器，不再透传内置轮次。
+    // 判据用发送入口那一份（`read_conversation_external_binding`），不另抄一份。
+    let external_binding = read_conversation_external_binding(state, conversation_id);
+    // 外部路径要的是这一条用户原话：队列入口已经把用户消息落库了，请求本身是
+    // trigger_only、payload 全空。这里取的是这条用户消息的全部文本块——多段不丢、
+    // 各段原有空白不裁、不带系统块；不是内置那套「只取首段且 trim」的 `latest_user_text`。
+    // 内置路径的 payload 保持全空。
+    let external_prompt = external_binding.as_ref().and_then(|_| {
+        parent
+            .as_ref()
+            .and_then(|round| external_turn_prompt_from_events(&round.events))
+    });
+    // 外部轮次的收尾不经过内置入口：那边的「摘本轮登记」写在发送入口收尾段里，
+    // 外部在准备之前就转走了，登记会一直挂在表上——下一次调度看上去就像上一轮还活着。
+    let external_round_ownership = external_binding.as_ref().and_then(|_| {
+        parent
+            .as_ref()
+            .map(|round| (round.round_chat_key.clone(), round.round_stop_ids.clone()))
+    });
+
     // 构造 trigger_only 请求
     let request = SendChatRequest {
         trigger_only: true, // 不写入新消息，只触发助理回复
@@ -1863,7 +1883,8 @@ async fn activate_main_assistant(
             conversation_id: Some(conversation_id.to_string()),
         }),
         payload: ChatInputPayload {
-            text: None,
+            // 外部执行者要的是这一条用户原话（全部文本块）；内置路径保持 None。
+            text: external_prompt.clone(),
             display_text: None,
             parts: None,
             images: None,
@@ -1962,8 +1983,19 @@ async fn activate_main_assistant(
         },
     );
 
-    // 调用 send_chat_message_inner
-    let result = send_chat_message_inner(request, state, &active_channel, parent).await;
+    // 同级分派：外部直接进外部执行器（它自己起进程、收流、落盘、写回 session_id），
+    // 内置才进发送入口并透传本轮状态机。
+    let result = match external_binding.as_ref() {
+        Some(binding) => run_external_turn(&request, binding, state, &active_channel).await,
+        None => send_chat_message_inner(request, state, &active_channel, parent).await,
+    };
+
+    // 外部轮次的收尾不经过内置入口：那边的「摘本轮登记」写在发送入口收尾段里，
+    // 而外部在准备之前就转走了，登记会一直挂在表上——下一次调度看上去就像上一轮还活着。
+    // 沿用同一个 helper：按本轮自己的号认领，摘不到已经被新一轮接手的条目。
+    if let Some((round_chat_key, round_stop_ids)) = external_round_ownership.as_ref() {
+        unregister_inflight_chat_round(state, round_chat_key, round_stop_ids);
+    }
 
     // WeixinOc 渠道：回复结束后停止 typing
     for (ch_id, contact_id, _) in &weixin_oc_typing_sources {

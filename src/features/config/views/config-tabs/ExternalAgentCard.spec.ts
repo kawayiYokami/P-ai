@@ -1,0 +1,494 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createApp, h, nextTick, reactive } from "vue";
+import { i18n } from "../../../../i18n";
+import type { ExternalAgentModelDiscovery, ExternalAgentScanItem } from "../../../../types/app";
+
+vi.mock("../../../../services/tauri-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../../services/tauri-api")>();
+  return {
+    ...actual,
+    invokeTauri: vi.fn(async () => null),
+    setExternalAgentEnabled: vi.fn(async () => undefined),
+    // 模型与档位走「改默认值」那条，不走启用：启用会顺手改写程序路径，续接会断。
+    setExternalAgentModel: vi.fn(async () => undefined),
+  };
+});
+
+import { setExternalAgentEnabled, setExternalAgentModel } from "../../../../services/tauri-api";
+import ExternalAgentCard from "./ExternalAgentCard.vue";
+import { externalAgentCacheKey } from "./external-agent-key";
+import {
+  loadModelEntry,
+  peekModelSelection,
+  peekThinkingSelection,
+  resetExternalAgentModelCache,
+} from "./external-agent-model-cache";
+
+/**
+ * 卡片开关与模型行的守卫：
+ * - 开关先能改动：模型发现没回来、或这条 CLI 已跑不起来但仍处于启用态，都要能操作；
+ * - 开关与模型保存共用一道门闩，不许两个请求同时在途；
+ * - 发现状态与已保存选择都在模块级缓存里：卡片只读缓存、emit 带 key，
+ *   卡片自己不发起请求（删掉缓存读写或把请求搬回卡片必须红）；
+ * - 取消覆盖档位、保存失败回滚这两条，删掉对应逻辑必须红。
+ */
+
+const setMock = vi.mocked(setExternalAgentEnabled);
+// 模型与档位只写默认值，走另一条命令：这里单独盯它，开关与模型不混在一起断言。
+const setModelMock = vi.mocked(setExternalAgentModel);
+
+async function waitFor(predicate: () => boolean, timeoutMs = 1000): Promise<void> {
+  const startedAt = Date.now();
+  while (!predicate() && Date.now() - startedAt < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+}
+
+function claudeItem(overrides: Partial<ExternalAgentScanItem> = {}): ExternalAgentScanItem {
+  return {
+    backend: "claude",
+    displayName: "Claude Code",
+    program: "claude",
+    path: "/usr/local/bin/claude",
+    version: "2.1.3",
+    available: true,
+    enabledAgentId: null,
+    ...overrides,
+  };
+}
+
+const THINKING_DISCOVERY: ExternalAgentModelDiscovery = {
+  supported: true,
+  models: [
+    {
+      id: "opus",
+      label: "Opus",
+      isDefault: true,
+      thinkingLevels: [
+        { value: "high", label: "高" },
+        { value: "low", label: "低" },
+      ],
+    },
+    { id: "sonnet", label: "Sonnet", thinkingLevels: [{ value: "low", label: "低" }] },
+  ],
+};
+
+/** 往模块级缓存里塞一条发现结果，走的是面板同一条入口 */
+async function seedDiscovery(item: ExternalAgentScanItem, discovery: ExternalAgentModelDiscovery): Promise<void> {
+  await loadModelEntry(
+    externalAgentCacheKey(item),
+    { backend: item.backend, program: item.program },
+    async () => discovery,
+  );
+}
+
+async function seedLoading(item: ExternalAgentScanItem): Promise<void> {
+  void loadModelEntry(
+    externalAgentCacheKey(item),
+    { backend: item.backend, program: item.program },
+    () => new Promise<ExternalAgentModelDiscovery>(() => {}),
+  );
+  await nextTick();
+}
+
+async function seedError(item: ExternalAgentScanItem, message: string): Promise<void> {
+  await loadModelEntry(
+    externalAgentCacheKey(item),
+    { backend: item.backend, program: item.program },
+    async () => {
+      throw new Error(message);
+    },
+  );
+}
+
+async function mountCard(
+  item: ExternalAgentScanItem,
+  options: {
+    listeners?: Record<string, (...args: unknown[]) => void>;
+    /** 允许用例改动 key（模拟重扫后 CLI 升级换了版本号） */
+    handle?: { modelKey: string };
+  } = {},
+) {
+  const container = document.createElement("div");
+  document.body.appendChild(container);
+  const state = reactive({ item, modelKey: externalAgentCacheKey(item) });
+  const app = createApp({
+    render: () => h(ExternalAgentCard, { item: state.item, modelKey: state.modelKey, ...(options.listeners ?? {}) }),
+  });
+  app.use(i18n);
+  app.mount(container);
+  await nextTick();
+  if (options.handle) options.handle.modelKey = state.modelKey;
+
+  const toggle = () => container.querySelector<HTMLInputElement>("[data-enable-toggle]");
+  const text = () => container.textContent || "";
+
+  return {
+    container,
+    text,
+    toggle,
+    async toggleTo(checked: boolean) {
+      const input = toggle();
+      if (!input) throw new Error("toggle not found");
+      input.checked = checked;
+      input.dispatchEvent(new Event("change"));
+      await nextTick();
+    },
+    async changeModelKey(next: string) {
+      state.modelKey = next;
+      await nextTick();
+    },
+    modelSelect: () => container.querySelector<HTMLElement>("[data-model-select]"),    /** 选择器触发器上的文案：用来断言「当前显示的是哪个模型」。 */
+    modelPickerText: () =>
+      String(container.querySelector("[data-model-select] button")?.textContent || "").trim(),
+    thinkingSelect: () => container.querySelector<HTMLSelectElement>("[data-thinking-select]"),
+    /** 点开模型选择器，返回面板里可点的选项按钮（面板 teleport 到 body，只能从 document 找）。 */
+    async openModelPicker() {
+      const trigger = container.querySelector<HTMLElement>("[data-model-select] button");
+      if (!trigger) throw new Error("model picker trigger not found");
+      trigger.click();
+      await nextTick();
+      await nextTick();
+      return Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
+    },
+    async chooseModel(value: string) {
+      const options = await this.openModelPicker();
+      const target = options.find((node) => String(node.textContent || "").trim() === value);
+      if (!target) throw new Error(`model option ${value} not found`);
+      target.click();
+      await nextTick();
+    },
+    async chooseThinking(value: string) {
+      const select = container.querySelector<HTMLSelectElement>("[data-thinking-select]");
+      if (!select) throw new Error("thinking select not found");
+      select.value = value;
+      select.dispatchEvent(new Event("change"));
+      await nextTick();
+    },
+    buttonByText: (label: string) =>
+      Array.from(container.querySelectorAll("button")).find(
+        (node) => String(node.textContent || "").trim() === label,
+      ) as HTMLButtonElement | undefined,
+    unmount: () => {
+      app.unmount();
+      container.remove();
+    },
+  };
+}
+
+beforeEach(() => {
+  resetExternalAgentModelCache();
+  setMock.mockReset();
+  setMock.mockResolvedValue(undefined);
+  setModelMock.mockReset();
+  setModelMock.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("外部智能体卡片的开关与模型行", () => {
+  it("打开开关调用 set_external_agent_enabled(enabled: true)，关掉时 enabled: false", async () => {
+    const item = claudeItem();
+    const requests: unknown[] = [];
+    const view = await mountCard(item, { listeners: { "onRequest-models": (key: unknown) => requests.push(key) } });
+
+    await view.toggleTo(true);
+    await waitFor(() => setMock.mock.calls.length >= 1);
+    expect(setMock).toHaveBeenCalledTimes(1);
+    expect(setMock).toHaveBeenNthCalledWith(1, {
+      backend: "claude",
+      program: "claude",
+      displayName: "Claude Code",
+      model: null,
+      thinkingLevel: null,
+      enabled: true,
+    });
+    // 启用后请面板去取模型，并且要把自己的 key 带上（面板靠它反查条目）
+    expect(requests).toEqual([externalAgentCacheKey(item)]);
+
+    await view.toggleTo(false);
+    await waitFor(() => setMock.mock.calls.length >= 2);
+    expect(setMock).toHaveBeenCalledTimes(2);
+    expect(setMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ enabled: false }));
+
+    view.unmount();
+  });
+
+  it("调用失败时开关回到原位，并显示后端返回的错误文案", async () => {
+    setMock.mockRejectedValueOnce(new Error("该外部智能体仍被 2 个会话引用，不能停用"));
+    const view = await mountCard(claudeItem());
+
+    await view.toggleTo(true);
+    await waitFor(() => view.text().includes("不能停用"));
+
+    expect(view.toggle()?.checked).toBe(false);
+    // 状态也必须回滚：模型行是「已启用」才有的，失败后不该冒出来
+    expect(view.container.querySelector("[data-external-model-row]")).toBeNull();
+    expect(view.text()).toContain("该外部智能体仍被 2 个会话引用，不能停用");
+
+    view.unmount();
+  });
+
+  it("已启用但跑不起来的 CLI 仍然能停用", async () => {
+    const view = await mountCard(claudeItem({ available: false, enabledAgentId: "agent-1" }));
+
+    expect(view.toggle()?.disabled).toBe(false);
+    // 跑不起来的 CLI 不挂模型行，也就不会为它跑发现
+    expect(view.container.querySelector("[data-external-model-row]")).toBeNull();
+    expect(view.text()).toContain(i18n.global.t("config.persona.external.unavailableEnabledHint"));
+
+    await view.toggleTo(false);
+    await waitFor(() => setMock.mock.calls.length >= 1);
+    expect(setMock).toHaveBeenNthCalledWith(1, expect.objectContaining({ enabled: false }));
+
+    view.unmount();
+  });
+
+  it("未启用且跑不起来的 CLI 不能打开开关", async () => {
+    const view = await mountCard(claudeItem({ available: false }));
+    expect(view.toggle()?.disabled).toBe(true);
+    view.unmount();
+  });
+
+  it("保存请求在途时，开关不再发第二个请求", async () => {
+    setMock.mockReturnValue(new Promise<void>(() => {}));
+    const view = await mountCard(claudeItem());
+
+    await view.toggleTo(true);
+    await waitFor(() => setMock.mock.calls.length >= 1);
+    await view.toggleTo(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(setMock).toHaveBeenCalledTimes(1);
+    view.unmount();
+  });
+
+  it("模型发现未返回时开关仍然可用（加载态只占模型行）", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedLoading(item);
+    const view = await mountCard(item);
+
+    expect(view.toggle()?.disabled).toBe(false);
+    expect(view.text()).toContain(i18n.global.t("config.persona.external.modelLoading"));
+
+    view.unmount();
+  });
+
+  it("模型读取失败时说清失败并能重试，不伪装成「不支持」", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedError(item, "spawn claude ETIMEDOUT");
+    const retries: unknown[] = [];
+    const view = await mountCard(item, { listeners: { "onRetry-models": (key: unknown) => retries.push(key) } });
+
+    expect(view.text()).toContain(
+      i18n.global.t("config.persona.external.modelLoadFailed", { message: "spawn claude ETIMEDOUT" }),
+    );
+    expect(view.text()).not.toContain(i18n.global.t("config.persona.external.modelUnsupportedHint"));
+
+    view.buttonByText(i18n.global.t("config.persona.external.retry"))?.click();
+    expect(retries).toEqual([externalAgentCacheKey(item)]);
+
+    view.unmount();
+  });
+
+  it("没有版本号时不渲染那一行", async () => {
+    // 扫描只做路径解析、不启动对方的进程，所以取不到版本号是常态。
+    // 把它渲染成「无法读取版本号」等于把实现细节摊给用户去处理。
+    const item = claudeItem({ enabledAgentId: "agent-1", version: null });
+    const view = await mountCard(item);
+
+    expect(view.text()).not.toContain(i18n.global.t("config.persona.external.versionUnknown"));
+    view.unmount();
+  });
+
+  it("有版本号时原样显示", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1", version: "2.1.3" });
+    const view = await mountCard(item);
+
+    expect(view.text()).toContain("2.1.3");
+    view.unmount();
+  });
+
+  it("supported: false 时不给任何模型控件，只留说明", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedDiscovery(item, { supported: false, models: [] });
+    const view = await mountCard(item);
+
+    // 摆一个禁用的下拉是视觉噪音：用户会以为「以后能选」，而这个 CLI 根本没有模型这个概念
+    expect(view.container.querySelector("select")).toBeNull();
+    expect(view.container.querySelector("[data-model-input]")).toBeNull();
+    expect(view.text()).toContain(i18n.global.t("config.persona.external.modelUnsupportedHint"));
+
+    view.unmount();
+  });
+
+  it("「不支持选择模型」也留强制重查的出口，点了带 key 要求重取", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedDiscovery(item, { supported: false, models: [] });
+    const retries: unknown[] = [];
+    const view = await mountCard(item, { listeners: { "onRetry-models": (key: unknown) => retries.push(key) } });
+
+    // 结论是本地探测出来的，CLI 升级后可能变：没有这个按钮就只能重启应用
+    const recheck = view.buttonByText(i18n.global.t("config.persona.external.recheckModels"));
+    expect(recheck).toBeTruthy();
+    recheck?.click();
+    expect(retries).toEqual([externalAgentCacheKey(item)]);
+
+    view.unmount();
+  });
+
+  it("supported: true 且有模型时给下拉，列出 CLI 自报的模型", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedDiscovery(item, {
+      supported: true,
+      models: [
+        { id: "opus", label: "Opus", isDefault: true, thinkingLevels: [] },
+        { id: "sonnet", label: "Sonnet", thinkingLevels: [] },
+      ],
+    });
+    const view = await mountCard(item);
+
+    const options = (await view.openModelPicker()).map((node) => String(node.textContent || "").trim());
+    expect(options).toContain("opus");
+    expect(options).toContain("sonnet");
+
+    view.unmount();
+  });
+
+  it("手填的模型 id 不在候选里时，下拉也把它显示出来", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1", model: "my-custom-model" });
+    await seedDiscovery(item, {
+      supported: true,
+      models: [{ id: "opus", label: "Opus", thinkingLevels: [] }],
+    });
+    const view = await mountCard(item);
+
+    expect(view.modelPickerText()).toContain("my-custom-model");
+    expect(view.text()).toContain("my-custom-model");
+
+    view.unmount();
+  });
+
+  it("supported: true 但没有候选模型时只给手填输入框，带可访问名称", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedDiscovery(item, { supported: true, models: [] });
+    const view = await mountCard(item);
+
+    const input = view.container.querySelector<HTMLInputElement>("[data-model-input]");
+    expect(view.container.querySelector("[data-model-select]")).toBeNull();
+    expect(input?.placeholder).toBe(i18n.global.t("config.persona.external.modelPlaceholder"));
+    expect(input?.getAttribute("aria-label")).toBe(i18n.global.t("config.persona.external.model"));
+
+    view.unmount();
+  });
+
+  it("选完档位后提交的入参里 thinkingLevel 是选中值", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1", model: "opus" });
+    await seedDiscovery(item, THINKING_DISCOVERY);
+    const view = await mountCard(item);
+
+    const select = view.thinkingSelect();
+    if (!select) throw new Error("thinking select not found");
+    // 未选时是空值，等于不覆盖 CLI 自己的配置
+    expect(select.value).toBe("");
+
+    await view.chooseThinking("high");
+    await waitFor(() => setModelMock.mock.calls.length >= 1);
+    expect(setModelMock).toHaveBeenCalledTimes(1);
+    // 只写这条智能体的默认值：带 agentId、不带启用参数，也就不会碰程序路径
+    expect(setModelMock).toHaveBeenNthCalledWith(1, {
+      agentId: "agent-1",
+      model: "opus",
+      thinkingLevel: "high",
+    });
+
+    view.unmount();
+  });
+
+  it("换到没有该档位的模型时，档位落回 null", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1", model: "opus" });
+    await seedDiscovery(item, THINKING_DISCOVERY);
+    const view = await mountCard(item);
+
+    await view.chooseThinking("high");
+    await waitFor(() => setModelMock.mock.calls.length >= 1);
+
+    await view.chooseModel("sonnet");
+    await waitFor(() => setModelMock.mock.calls.length >= 2);
+    expect(setModelMock).toHaveBeenNthCalledWith(2, {
+      agentId: "agent-1",
+      model: "sonnet",
+      thinkingLevel: null,
+    });
+    expect(view.thinkingSelect()?.value).toBe("");
+
+    view.unmount();
+  });
+
+  it("保存失败时模型与档位都回到旧值，缓存也退回旧值", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1", model: "opus" });
+    await seedDiscovery(item, THINKING_DISCOVERY);
+    const key = externalAgentCacheKey(item);
+    const view = await mountCard(item);
+
+    await view.chooseThinking("high");
+    await waitFor(() => setModelMock.mock.calls.length >= 1);
+
+    setModelMock.mockRejectedValueOnce(new Error("save boom"));
+    await view.chooseModel("sonnet");
+    await waitFor(() => view.text().includes("save boom"));
+
+    expect(setModelMock).toHaveBeenCalledTimes(2);
+    expect(view.modelPickerText()).toContain("opus");
+    expect(view.thinkingSelect()?.value).toBe("high");
+    // 缓存也跟着回滚：否则面板重挂会显示一个没存进去的选择
+    expect(peekModelSelection(key)).toBe("opus");
+    expect(peekThinkingSelection(key)).toBe("high");
+
+    view.unmount();
+  });
+
+  it("保存成功后写入缓存，卡片重挂时读到的是已保存的选择", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1", model: "opus" });
+    await seedDiscovery(item, THINKING_DISCOVERY);
+    const key = externalAgentCacheKey(item);
+
+    const first = await mountCard(item);
+    await first.chooseModel("sonnet");
+    await waitFor(() => setModelMock.mock.calls.length >= 1);
+    first.unmount();
+
+    expect(peekModelSelection(key)).toBe("sonnet");
+
+    // 面板随分类切换整块卸载后重挂：不能显示成「CLI 默认」
+    const second = await mountCard(item);
+    expect(second.modelPickerText()).toContain("sonnet");
+    second.unmount();
+  });
+
+  it("重扫后版本号变了（key 变）时按新 key 重新取初值，不沿用旧版本的结论", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1", model: "opus" });
+    await seedDiscovery(item, THINKING_DISCOVERY);
+    const key = externalAgentCacheKey(item);
+    const view = await mountCard(item);
+
+    await view.chooseModel("sonnet");
+    await waitFor(() => setModelMock.mock.calls.length >= 1);
+    expect(view.modelPickerText()).toContain("sonnet");
+    expect(peekModelSelection(key)).toBe("sonnet");
+
+    // 新版本 = 新 key = 新缓存条目：旧版本的发现结论与选择都不该被沿用
+    const nextKey = `${key}-next`;
+    await view.changeModelKey(nextKey);
+    expect(view.modelSelect()).toBeNull();
+
+    await loadModelEntry(nextKey, { backend: item.backend, program: item.program }, async () => THINKING_DISCOVERY);
+    await nextTick();
+    expect(view.modelPickerText()).toContain("opus");
+
+    view.unmount();
+  });
+});

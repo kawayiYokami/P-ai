@@ -1,0 +1,15 @@
+[package]
+name = "external-agent-pi"
+version = "0.1.0"
+edition = "2021"
+description = "pi 的 headless JSON 事件流适配器"
+publish = false
+
+[dependencies]
+external-agent-core = { path = "../external-agent-core" }
+external-agent-process = { path = "../external-agent-process" }
+async-trait = "=0.1.92"
+serde_json = "=1.0.154"
+tokio = { version = "=1.54.1", features = ["sync", "process", "io-util", "rt", "time", "macros"] }
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+log = "=0.4.35"

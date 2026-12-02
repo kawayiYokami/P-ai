@@ -46,6 +46,8 @@ type ConversationViewRuntimeOptions = {
   conversationId: Ref<string>;
   apiConfigId: Ref<string>;
   agentId: Ref<string>;
+  /** 当前会话是否由外部 CLI 执行：外部会话没有内部 apiConfigId，发送时不能因此被拦。 */
+  isExternalSession?: () => boolean;
   subscriptionSlot?: ExclusiveChatViewSubscriptionSlot;
   t: (key: string, params?: Record<string, unknown>) => string;
   requestRecallMode?: (payload: {
@@ -68,7 +70,14 @@ type ConversationLightSnapshot = {
   resumeProjectionAuthoritative?: boolean;
   currentTodos?: ChatTodoItem[];
   /** 整份会话 meta：题目条目从它的 `questions` 读出，与主窗口同一来源。 */
-  conversationMeta?: { questions?: ConversationQuestionView[] } | null;
+  conversationMeta?: {
+    questions?: ConversationQuestionView[];
+    /** 会话上记录的外部执行绑定：模型与档位以它为准（人格上那份只是新建时的默认值）。 */
+    externalAgent?: {
+      model?: string | null;
+      thinkingLevel?: string | null;
+    } | null;
+  } | null;
   conversation?: { planModeEnabled?: boolean } | null;
 };
 
@@ -98,6 +107,28 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
   const loadingOlderHistory = ref(false);
   const currentTodos = ref<ChatTodoItem[]>([]);
   const currentQuestions = ref<ConversationQuestionView[]>([]);
+  /** 这条会话记录的外部模型与档位：模型行要读它，不能回落到人格上的默认值。
+   *  `bindingPresent` 用 `undefined` 表示「快照还没回来」，此时无从判断，交给下游回退。 */
+  const externalSessionModel = ref<string | null>(null);
+  const externalSessionThinkingLevel = ref<string | null>(null);
+  const externalSessionBindingPresent = ref<boolean | undefined>(undefined);
+
+  /** 会话级外部显示的清理：换会话、空会话、快照失败都要回到「不知道」，不能留着上一条会话的值。 */
+  function resetExternalSessionDisplay() {
+    externalSessionModel.value = null;
+    externalSessionThinkingLevel.value = null;
+    externalSessionBindingPresent.value = undefined;
+  }
+
+  /** 交给视图的一句会话级结论：`undefined` 表示快照还没回来，此时不该替会话作判断。 */
+  const externalSession = computed(() => {
+    if (externalSessionBindingPresent.value === undefined) return undefined;
+    return {
+      model: externalSessionModel.value,
+      thinkingLevel: externalSessionThinkingLevel.value,
+      bindingPresent: externalSessionBindingPresent.value,
+    };
+  });
   const planModeEnabled = ref(false);
   const runtimeState = ref<ConversationRuntimeState>("idle");
   const foregroundSyncing = ref(false);
@@ -170,6 +201,12 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     currentTodos.value = Array.isArray(snapshot?.currentTodos) ? snapshot.currentTodos : [];
     // 快照带的就是权威清单：切会话一次到位，不需要推送水位也不需要补拉。
     currentQuestions.value = normalizeConversationQuestions(snapshot?.conversationMeta?.questions);
+    // 外部模型与档位跟着会话走：这条会话上记过就以它为准，没记过（没跑过外部执行）
+    // 才回落到人格上的默认值。面板里的模型行据此回显，选完不会弹回旧值。
+    const externalBinding = snapshot?.conversationMeta?.externalAgent || null;
+    externalSessionBindingPresent.value = !!externalBinding;
+    externalSessionModel.value = String(externalBinding?.model || "").trim() || null;
+    externalSessionThinkingLevel.value = String(externalBinding?.thinkingLevel || "").trim() || null;
     planModeEnabled.value = !!snapshot?.conversation?.planModeEnabled;
     runtimeState.value = snapshot?.runtimeState || "idle";
     // 打开追问时恢复后端持久化的轮次错误，保证重启/切换后仍可见。
@@ -185,6 +222,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
       allMessages.value = [];
       currentTodos.value = [];
       currentQuestions.value = [];
+      resetExternalSessionDisplay();
       planModeEnabled.value = false;
       runtimeState.value = "idle";
       return null;
@@ -268,6 +306,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
       allMessages.value = [];
       currentTodos.value = [];
       currentQuestions.value = [];
+      resetExternalSessionDisplay();
       planModeEnabled.value = false;
       runtimeState.value = "idle";
       return;
@@ -347,8 +386,13 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     getSession: () => {
       const apiConfigId = String(preferredApiConfigId.value || options.apiConfigId.value || "").trim();
       const agentId = String(options.agentId.value || "").trim();
-      if (!apiConfigId || !agentId) return null;
+      // 外部会话没有内部模型配置，apiConfigId 为空不代表不能发；只有缺执行者才是。
+      if (!agentId) return null;
       return { apiConfigId, agentId };
+    },
+    isExternalSession: () => options.isExternalSession?.() === true,
+    onSendBlocked: (reason: string) => {
+      chatErrorText.value = reason;
     },
     getConversationId: currentConversationId,
     chatInput,
@@ -590,6 +634,8 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     chatErrorText.value = "";
     // 换会话立刻清题目：上一会话的题不能挂在新会话的面板上等快照回来。
     currentQuestions.value = [];
+    // 模型行同理：上一条会话的外部模型不能停在面板上等快照回来。
+    resetExternalSessionDisplay();
     preferredApiConfigId.value = String(options.apiConfigId.value || "").trim();
     runtimeState.value = "idle";
     if (!conversationId) {
@@ -784,6 +830,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     loadingOlderHistory,
     currentTodos,
     currentQuestions,
+    externalSession,
     planModeEnabled,
     send: (overrides?: { text?: string; extraTextBlocks?: string[] }) => flow.sendChat(overrides),
     stop: () => flow.stopChat(),

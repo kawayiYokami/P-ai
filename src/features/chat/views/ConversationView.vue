@@ -7,6 +7,9 @@
     :user-avatar-url="userAvatarUrl"
     :assistant-avatar-url="assistantAvatarUrl"
     :persona-name-map="personaNameMap"
+    :external-agent-ids="externalAgentIds"
+    :external-agent-specs="externalAgentSpecs"
+    :external-session="runtime.externalSession.value"
     :persona-avatar-url-map="personaAvatarUrlMap"
     :mention-entries="[]"
     :selected-mentions="runtime.selectedMentions.value"
@@ -116,6 +119,7 @@ import type { ApiConfigItem, AppConfig, PromptCommandPreset, ShellWorkspace } fr
 import ChatView from "./ChatView.vue";
 import { useChatMessageBlocks } from "../composables/use-chat-turns";
 import { useConversationViewRuntime } from "../composables/use-conversation-view-runtime";
+import { isExternalAgentSession } from "../utils/external-agent-session";
 import { useGoalTask } from "../composables/use-goal-task";
 import { useConversationPreferredModel } from "../composables/use-conversation-preferred-model";
 import { isTextRequestFormat } from "../../config/quick-setup/usable-text-llm";
@@ -139,6 +143,17 @@ const props = defineProps<{
   assistantAvatarUrl: string;
   personaNameMap: Record<string, string>;
   personaAvatarUrlMap: Record<string, string>;
+  /** 外部 CLI 执行者的智能体 id：命中时输入区不摆内部模型选择器 */
+  /** 配置写完后重载智能体名单：外部模型选择器的受控值取自这份快照 */
+  externalAgentIds?: string[];
+  /** 外部执行者配置（含已发现的模型清单），按智能体 id 索引 */
+  externalAgentSpecs?: Record<string, {
+    backend: string;
+    program?: string | null;
+    model?: string | null;
+    thinkingLevel?: string | null;
+    models?: Array<{ id: string; label: string; isDefault?: boolean; thinkingLevels?: Array<{ value: string; label: string }> }>;
+  }>;
   chatModelOptions: ApiConfigItem[];
   instructionPresets: PromptCommandPreset[];
   workspaceName: string;
@@ -186,6 +201,10 @@ const runtime = useConversationViewRuntime({
   conversationId,
   apiConfigId,
   agentId,
+  isExternalSession: () => isExternalAgentSession({
+    agentId: agentId.value,
+    externalAgentIds: props.externalAgentIds,
+  }),
   subscriptionSlot: props.subscriptionSlot,
   requestRecallMode: props.requestRecallMode,
   t,

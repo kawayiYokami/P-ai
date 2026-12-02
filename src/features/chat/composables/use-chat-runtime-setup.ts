@@ -42,8 +42,17 @@ export function useChatRuntimeSetup(bindings: Record<string, any>) {
       getSession: () => {
         const apiConfigId = String(bindings.currentForegroundApiConfigId.value || "").trim();
         const agentId = String(bindings.currentForegroundAgentId.value || "").trim();
-        if (!apiConfigId || !agentId) return null;
+        // 只有「连执行者都没有」才算还没定型。外部会话的执行交给 CLI，没有内部模型配置，
+        // apiConfigId 为空是它的正常状态，不能在这里判成「不能发送」。
+        if (!agentId) return null;
         return { apiConfigId, agentId };
+      },
+      isExternalSession: () => !!bindings.currentSessionIsExternalAgent?.value,
+      onSendBlocked: (reason: string) => {
+        const conversationId = String(bindings.currentChatConversationId.value || "").trim();
+        if (conversationId && typeof bindings.setConversationChatErrorText === "function") {
+          bindings.setConversationChatErrorText(conversationId, reason);
+        }
       },
       getConversationId: () => String(bindings.currentChatConversationId.value || "").trim(),
       chatInput: bindings.chatInput,

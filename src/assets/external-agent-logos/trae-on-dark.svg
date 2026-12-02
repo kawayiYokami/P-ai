@@ -1,0 +1,4 @@
+<!-- 品牌图标：Trae（字节旗下，Trae CLI 的出品方）。来源 https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/trae.svg
+     白版：单色标记放到深色槽位（会话头像的底是 color-neutral 变量给的颜色，三套主题下都深）时用，几何与 trae.svg 完全一致，只把描边色改成白。
+     换图标时两份一起换。注释里别写双短横开头的 CSS 变量名：XML 注释不允许连续两个短横，写了整份 SVG 会解析失败、浏览器显示裂图。 -->
+<svg role="img" viewBox="0 0 24 24" fill="#FFFFFF" xmlns="http://www.w3.org/2000/svg"><title>TRAE</title><path d="M24 20.5H3.5V17H0V3.5h24ZM3.5 17h17V7h-17Zm8.5-5-2.5 2.5L7 12l2.5-2.5Zm7 0-2.5 2.5L14 12l2.5-2.5z"/></svg>

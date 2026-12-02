@@ -92,6 +92,90 @@ fn ide_chat_save_agents_for_web_settings(
     ide_chat_serialize(save_agents_inner(input, state)?)
 }
 
+/// 外部智能体的启停：Web 端与桌面端同一条实现。
+///
+/// JSON-RPC 传输层的错误统一是 `String`，结构化错误在这里落成 Display 文案；
+/// 桌面端走 Tauri 命令，那边拿到的仍是带字段的结构化错误。
+fn ide_chat_set_external_agent_enabled_for_web_settings(
+    state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<SetExternalAgentEnabledInput>(params, "input")?;
+    set_external_agent_enabled_inner(
+        state,
+        &input.backend,
+        &input.program,
+        &input.display_name,
+        input.model.as_deref(),
+        input.thinking_level.as_deref(),
+        input.enabled,
+    )
+    .map_err(|err| err.to_string())?;
+    ide_chat_serialize(())
+}
+
+/// 扫描本机已安装的外部 CLI：Web 端与桌面端同一条实现。
+fn ide_chat_scan_external_agents_for_web_settings(state: &AppState) -> Result<Value, String> {
+    ide_chat_serialize(scan_external_agents_inner(state))
+}
+
+/// 模型清单发现：Web 端与桌面端同一条实现。
+///
+/// 这条命令本身不抛错（拿不到就 `supported=false`），所以这里没有错误映射，
+/// 结构化的「不支持」原样透给前端。
+async fn ide_chat_list_external_agent_models_for_web_settings(
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<ListExternalAgentModelsInput>(params, "input")?;
+    ide_chat_serialize(list_external_agent_models_inner(input.backend, input.program).await)
+}
+
+/// 重新发现一次模型并写回配置：Web 端与桌面端同一条实现。
+///
+/// 外部页的「重新检查」走这条。缺了它，网页与 VS Code 侧边栏会拿到
+/// `method not found`，界面上就是「读取模型失败」——模型选择器整条用不了。
+async fn ide_chat_refresh_external_agent_models_for_web_settings(
+    state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<ListExternalAgentModelsInput>(params, "input")?;
+    let discovery = refresh_external_agent_models_inner(state, &input.backend, &input.program).await;
+    ide_chat_serialize(discovery)
+}
+
+/// 改某个外部智能体用的模型与思考档位：Web 端与桌面端同一条实现。
+fn ide_chat_set_external_agent_model_for_web_settings(
+    state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<SetExternalAgentModelInput>(params, "input")?;
+    set_external_agent_model_inner(
+        state,
+        &input.agent_id,
+        input.model.as_deref(),
+        input.thinking_level.as_deref(),
+    )?;
+    ide_chat_serialize(())
+}
+
+/// 改某条会话用的模型与思考档位：Web 端与桌面端同一条实现。
+///
+/// 外部智能体的模型属于会话，这条命令只动这一条会话的记录；智能体上那份是默认值。
+fn ide_chat_set_conversation_external_model_for_web_settings(
+    state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let input = ide_chat_parse_param_field::<SetConversationExternalModelInput>(params, "input")?;
+    set_conversation_external_model_inner(
+        state,
+        &input.conversation_id,
+        input.model.as_deref(),
+        input.thinking_level.as_deref(),
+        input.update_thinking_level,
+    )?;
+    ide_chat_serialize(())
+}
+
 fn ide_chat_load_chat_settings_for_web_settings(state: &AppState) -> Result<Value, String> {
     ide_chat_serialize(load_chat_settings_inner(state)?)
 }

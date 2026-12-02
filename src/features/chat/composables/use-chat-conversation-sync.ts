@@ -577,6 +577,13 @@ export function useChatConversationSync(bindings: Record<string, any>) {
       JSON.stringify(item.wheelchairSuggestion || null),
       // 招募/请离只改子会话集合，不带动 updatedAt；漏判会让追问磁贴不即时出现
       JSON.stringify(item.childConversations || []),
+      // 会话里换模型/档位只写 external_agent，不带动 updatedAt；
+      // 漏判会让这条推送被当成无变化丢掉，切走再切回时显示的是切换前的模型
+      JSON.stringify([
+        item.externalModel ?? null,
+        item.externalThinkingLevel ?? null,
+        !!item.externalBindingPresent,
+      ]),
     ].join("|");
   }
 

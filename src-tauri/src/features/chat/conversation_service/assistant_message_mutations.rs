@@ -12,6 +12,34 @@ impl ConversationServiceV2 {
         if assistant_message_id.is_empty() {
             return Err("assistantMessageId is required.".to_string());
         }
+        // 委托线程的会话只在委托运行时里：找到目标消息、并进这组工具事件、整份写回。
+        if conversation_id.starts_with(DELEGATE_CONVERSATION_ID_PREFIX) {
+            let mut conversation =
+                delegate_runtime_thread_conversation_get(state, conversation_id)?.ok_or_else(
+                    || format!("委托会话不存在，conversationId={conversation_id}"),
+                )?;
+            let agent_id = conversation
+                .messages
+                .iter()
+                .rev()
+                .find(|message| message.id.trim() == assistant_message_id)
+                .and_then(|message| message.speaker_agent_id.clone())
+                .unwrap_or_default();
+            let tool_event_count = crate::message_store::append_tool_group_result_into_conversation(
+                &mut conversation,
+                &agent_id,
+                input.assistant_tool_event.clone(),
+                input.tool_result_event.clone(),
+                assistant_message_id,
+            )?;
+            delegate_runtime_thread_conversation_update(state, conversation_id, conversation)?;
+            return Ok(AssistantMessageToolAppendResult {
+                conversation_id: conversation_id.to_string(),
+                assistant_message_id: assistant_message_id.to_string(),
+                tool_event_count,
+                tool_append_closed: false,
+            });
+        }
         let target_message = self.read_current_writable_assistant_message(
             state,
             conversation_id,
@@ -102,6 +130,93 @@ impl ConversationServiceV2 {
         )
     }
 
+    /// 追一条工具历史事件：调用或结果，原样并进本轮 assistant 消息。
+    ///
+    /// 两条分路与成对入口一致（委托会话整份写回、普通会话在锁内改消息），差别只在于这一次
+    /// 只并一条事件、且按 assistant id 找一次就够：目标是本轮自己建的那条壳，不需要先读
+    /// 一遍再拿它和自己比。成对入口一个字没动——内置通路的调用与结果是同一次产生的。
+    fn append_single_tool_event_to_assistant_message(
+        &self,
+        state: &AppState,
+        input: &AssistantMessageToolEventAppendInput,
+    ) -> Result<AssistantMessageToolAppendResult, String> {
+        let conversation_id = input.conversation_id.trim();
+        let assistant_message_id = input.assistant_message_id.trim();
+        if conversation_id.is_empty() {
+            return Err("conversationId is required.".to_string());
+        }
+        if assistant_message_id.is_empty() {
+            return Err("assistantMessageId is required.".to_string());
+        }
+        // 委托线程的会话只在委托运行时里：并进快照后整份写回。
+        if conversation_id.starts_with(DELEGATE_CONVERSATION_ID_PREFIX) {
+            let mut conversation =
+                delegate_runtime_thread_conversation_get(state, conversation_id)?.ok_or_else(
+                    || format!("委托会话不存在，conversationId={conversation_id}"),
+                )?;
+            let tool_event_count =
+                crate::message_store::append_single_tool_event_into_conversation(
+                    &mut conversation,
+                    input.tool_event.clone(),
+                    assistant_message_id,
+                )?;
+            delegate_runtime_thread_conversation_update(state, conversation_id, conversation)?;
+            return Ok(AssistantMessageToolAppendResult {
+                conversation_id: conversation_id.to_string(),
+                assistant_message_id: assistant_message_id.to_string(),
+                tool_event_count,
+                tool_append_closed: false,
+            });
+        }
+        with_conversation_mutation(
+            state,
+            conversation_id,
+            "append_single_tool_event_to_assistant_message",
+            || {
+                // 只读一次。`read_current_writable_assistant_message` 自带「必须是 assistant」
+                // 的判定，那就是这层的 role 边界；再单独取一次 speaker 拿它和自己比较，
+                // 是把同一个前提判两遍，也把「本轮目标」这件事怀疑了两遍。
+                let mut target_message = self.read_current_writable_assistant_message(
+                    state,
+                    conversation_id,
+                    assistant_message_id,
+                )?;
+                if assistant_message_tool_append_closed(&target_message) {
+                    return Err(
+                        ConversationServiceV2Error::new(
+                            ConversationServiceV2ErrorCode::ToolAppendClosed,
+                            format!(
+                                "目标 assistant message 已关闭 tool append，conversationId={}，assistantMessageId={}",
+                                conversation_id, assistant_message_id
+                            ),
+                        )
+                        .into_string(),
+                    );
+                }
+                crate::message_store::append_single_tool_event_to_message(
+                    &mut target_message,
+                    input.tool_event.clone(),
+                )?;
+                if target_message.created_at.trim().is_empty() {
+                    target_message.created_at = now_iso();
+                }
+                let tool_event_count =
+                    target_message.tool_call.as_ref().map(Vec::len).unwrap_or(0);
+                self.persist_appended_ready_message_locked(
+                    state,
+                    conversation_id,
+                    &target_message,
+                )?;
+                Ok(AssistantMessageToolAppendResult {
+                    conversation_id: conversation_id.to_string(),
+                    assistant_message_id: assistant_message_id.to_string(),
+                    tool_event_count,
+                    tool_append_closed: false,
+                })
+            },
+        )
+    }
+
     fn append_final_text_to_assistant_message(
         &self,
         state: &AppState,
@@ -116,6 +231,52 @@ impl ConversationServiceV2 {
             return Err("assistantMessageId is required.".to_string());
         }
         let final_text = input.final_text.as_str();
+        // 委托线程：正文与思考直接写进那份会话快照，再由委托运行时整份写回。
+        if conversation_id.starts_with(DELEGATE_CONVERSATION_ID_PREFIX) {
+            let mut conversation =
+                delegate_runtime_thread_conversation_get(state, conversation_id)?.ok_or_else(
+                    || format!("委托会话不存在，conversationId={conversation_id}"),
+                )?;
+            let target = conversation
+                .messages
+                .iter_mut()
+                .rev()
+                .find(|message| message.id.trim() == assistant_message_id)
+                .ok_or_else(|| {
+                    format!(
+                        "委托会话里找不到本轮 assistant 消息，conversationId={conversation_id}，assistantMessageId={assistant_message_id}"
+                    )
+                })?;
+            let mut text_written = false;
+            for part in &mut target.parts {
+                if let MessagePart::Text {
+                    text,
+                    reasoning_content,
+                } = part
+                {
+                    *text = final_text.to_string();
+                    merge_optional_text_block_v2(reasoning_content, input.reasoning_text.clone());
+                    text_written = true;
+                    break;
+                }
+            }
+            if !text_written {
+                target.parts.push(MessagePart::Text {
+                    text: final_text.to_string(),
+                    reasoning_content: input.reasoning_text.clone(),
+                });
+            }
+            let now = now_iso();
+            conversation.updated_at = now.clone();
+            conversation.last_assistant_at = Some(now);
+            delegate_runtime_thread_conversation_update(state, conversation_id, conversation)?;
+            return Ok(AssistantMessageFinalTextAppendResult {
+                conversation_id: conversation_id.to_string(),
+                assistant_message_id: assistant_message_id.to_string(),
+                final_text_committed: true,
+                tool_append_closed: true,
+            });
+        }
         let target_message = with_conversation_mutation(
             state,
             conversation_id,
@@ -281,7 +442,7 @@ impl ConversationServiceV2 {
 
         // 委托线程的 conversation_id 固定等于 delegate_id（delegate-<UUID>），
         // 只能写入委托存储；缺失时不可回退到正式会话存储。
-        if conversation_id.starts_with("delegate-") {
+        if conversation_id.starts_with(DELEGATE_CONVERSATION_ID_PREFIX) {
             let mut conversation = delegate_runtime_thread_conversation_get(state, conversation_id)?
                 .ok_or_else(|| format!("委托会话不存在，conversationId={conversation_id}"))?;
             if conversation

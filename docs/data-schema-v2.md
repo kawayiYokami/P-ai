@@ -28,6 +28,7 @@
 | `config/providers/` | 目录 | 模型供应商，一供应商一文件（`<供应商id>.json`）；只读 `kind` 区分 api / image / search，`models` 以模型名为键 |
 | `config/remote_contacts/` | 目录 | 远程 IM 联系人，一渠道一文件（`<渠道id>.json`） |
 | `config/agents/` | 目录 | 人格定义，一人格一文件（`<id>.json`） |
+| `config/external_agents/` | 目录 | 外部智能体，一人一文件（`<id>.json`）；形状与人格文件相同，但 `external` 必须有值。读出来与 `config/agents/` 合成同一份名单（存储分家、视图合一），写盘时按 `external` 有无自动分流 |
 | `state/state.sqlite` | SQLite | 全局状态总库（V4，runtime_state 表为现役落点；定时器在 `timers` 表，会话激活令牌在 `activation_tokens` 表） |
 | `chat/chat_metadata.sqlite` | SQLite | 聊天元数据、消息定位索引、用量统计 |
 | `chat/conversations/<id>/` | 分片目录 | 会话正文（见下文） |
@@ -100,6 +101,8 @@
 V9 之前是单文件 `config/agents.json`（`AgentsFile { agents: [AgentProfile] }`），V9 迁移把它按 id 拆过来，旧文件留在原地不再被读写。
 
 文件名由人格 id 安全化而来（只保留字母、数字、`-`、`_`，其余换成 `_`）。
+
+外部智能体不在这里：它们各自一个文件放在平级的 `config/external_agents/`。形状完全相同，唯一区别是 `external` 必须有值。读取时两个目录合成一份名单，`config check -agent` 也同时覆盖两个目录，并对「同一个 id 出现在两个目录」报错——运行时按 id 合并，重复会让其中一个被静默丢弃。
 
 `AgentProfile` 字段（`types_chat.rs`）：`id`、`name`、`systemPrompt`、`tools[]`（ApiToolConfig）、`createdAt`、`updatedAt`、`avatarPath`、`avatarUpdatedAt`、`isBuiltInUser`、`isBuiltInSystem`、`privateMemoryEnabled`、`memoryRecallMode`、`source`、`scope`、`summary`、`residentSkillNames`、`optionalSkillNames`、`includeSystemRules`、`apiConfigIds`、`apiConfigId`、`modelFailureFallbackEnabled`、`permissionControl`、`childAgentIds`。
 

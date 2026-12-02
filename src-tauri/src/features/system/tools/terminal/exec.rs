@@ -1516,6 +1516,7 @@ mod terminal_exec_tests {
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         });
         state_write_app_data_cached(state, &data)

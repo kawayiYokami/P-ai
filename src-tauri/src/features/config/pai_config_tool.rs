@@ -68,6 +68,21 @@ struct AgentProfile {
     permission_control: Option<JsonValue>,
     #[serde(default)]
     child_agent_ids: Vec<String>,
+    /// 外部执行者。这里只需要能校验形状（`{"backend": 123}` 必须在 check 就报出来），
+    /// 语义（空白 backend 归一成内置、未知 backend 保留）在主程序那边做。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    external: Option<ExternalAgentSpecFile>,
+}
+
+/// `external` 的形状：字段与主程序一致，缺项按空值收（主程序那边会归一成内置智能体）。
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct ExternalAgentSpecFile {
+    backend: String,
+    program: Option<String>,
+    cwd: Option<String>,
+    model: Option<String>,
+    thinking_level: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -343,9 +358,9 @@ fn removed_command_hint(command: &str) -> Option<String> {
     let hint = match command {
         "agent" => {
             "agent 系列命令已废除。人格定义现在直接改文件：\n\
-             1. config \"help\" -agent 看 config/agents/<id>.json 的字段清单；\n\
+             1. config \"help\" -agent 看 config/agents/<id>.json 的字段清单（外部智能体在 config/external_agents/，形状相同）；\n\
              2. 按字段直接编辑 config/agents/<id>.json，一人格一个文件；\n\
-             3. config \"check\" -agent 校验，通过后 config \"reload\" 生效。"
+             3. config \"check\" -agent 校验（两个目录都校验），通过后 config \"reload\" 生效。"
         }
         "mcp" => {
             "mcp 系列命令已废除。MCP 服务现在直接改文件：\n\
@@ -407,6 +422,10 @@ const LAYOUT: &[LayoutEntry] = &[
     LayoutEntry {
         path: "config/agents/",
         desc: "智能体定义与组织关系，一个智能体一文件（<id>.json），父子边写在 childAgentIds 里。",
+    },
+    LayoutEntry {
+        path: "config/external_agents/",
+        desc: "外部智能体，一人一文件（<id>.json），形状与人格文件相同、external 必须有值；读出来与人格合成同一份名单。",
     },
     LayoutEntry {
         path: "config/llm-workspace/",
@@ -500,7 +519,7 @@ fn render_directory_map(ctx: &CliContext) -> String {
     out.push_str("其余目录（state/runtime_state.json、avatars/ media/ exports/ auth/ indexes/ remote-im/\n");
     out.push_str("web-access/ temp/ tool-review-reports/ delegate-conversations/）是运行时产物，与改配置无关，\n");
     out.push_str("不在地图里，完整清单见 docs/data-schema-v2.md。\n");
-    out.push_str("\n核心文件：config/app_config.json、config/providers/<供应商id>.json、config/agents/<id>.json\n");
+    out.push_str("\n核心文件：config/app_config.json、config/providers/<供应商id>.json、config/agents/<id>.json、config/external_agents/<id>.json\n");
     out.push_str(
         "改法：直接编辑上面的文件，改完 config \"check\" 校验，再 config \"reload\" 让运行中的应用重新加载内存态。\n",
     );
@@ -524,7 +543,7 @@ fn layout_entry_exists(app_root: &Path, entry_path: &str) -> bool {
 }
 
 fn available_topics_line() -> String {
-    "主题参数（可一次给多个）：\n  -app    config/app_config.json 与 config/providers/<供应商id>.json\n  -agent  config/agents/<id>.json\n  -mcp    llm-workspace/mcp/servers/<id>.json 与 policies/<id>.json\n  -skill  llm-workspace/skills/<name>/SKILL.md 的 frontmatter".to_string()
+    "主题参数（可一次给多个）：\n  -app    config/app_config.json 与 config/providers/<供应商id>.json\n  -agent  config/agents/<id>.json 与 config/external_agents/<id>.json\n  -mcp    llm-workspace/mcp/servers/<id>.json 与 policies/<id>.json\n  -skill  llm-workspace/skills/<name>/SKILL.md 的 frontmatter".to_string()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -638,6 +657,7 @@ const AGENT_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "apiConfigId", ty: "string", required: false, desc: "主模型 id。" },
     FieldSpec { name: "permissionControl", ty: "object | null", required: false, desc: "智能体权限：工具 / 技能 / MCP 可见性，结构见下；null 表示不限制。" },
     FieldSpec { name: "childAgentIds", ty: "array<string>", required: false, desc: "下级智能体 id：组织树父子边，语义为可直接委托。" },
+    FieldSpec { name: "external", ty: "object | null", required: false, desc: "外部执行者：{ \"backend\": \"claude|codex|acp|qoder|agy\", \"program\"?, \"cwd\"?, \"model\"?, \"thinkingLevel\"? }；null 表示内置智能体。" },
     // 以下四项是元数据，渲染时单独归纳成一行，不占字段表篇幅；保留在清单里是为了让
     // `topic_field_lists_match_structs` 继续钉住「清单 = AgentProfile 序列化字段集合」。
     FieldSpec { name: "createdAt", ty: "string", required: false, desc: "创建时间，应用维护。" },
@@ -753,6 +773,15 @@ fn render_topic(ctx: &CliContext, request: &TopicRequest) -> Result<String, Stri
                 "目录: {}\n",
                 ctx.app_root().join("config").join("agents").display()
             ));
+            out.push_str("外部智能体放在平级的 config/external_agents/<id>.json：形状相同，external 必须有值。\n");
+            out.push_str(&format!(
+                "外部智能体目录: {}\n",
+                ctx.app_root()
+                    .join("config")
+                    .join("external_agents")
+                    .display()
+            ));
+            out.push_str("check -agent 同时校验两个目录。\n");
             out.push_str("每个 *.json 文件就是一个智能体对象，字段直接写在顶层。\n");
             out.push_str("智能体字段（JSON，camelCase）：\n");
             let editable = AGENT_FIELDS
@@ -1150,28 +1179,18 @@ fn validate_app_config_probe(probe: &AppConfigProbe) -> Result<(), String> {
 }
 
 fn check_agents(ctx: &CliContext, report: &mut CheckReport) {
-    let dir = ctx.app_root().join("config").join("agents");
-    if !dir.is_dir() {
-        return;
-    }
-    let paths = match json_files(&dir) {
-        Ok(paths) => paths,
-        Err(err) => {
-            report.errors.push(format!("{}: {err}", dir.display()));
-            return;
-        }
-    };
+    let config_dir = ctx.app_root().join("config");
     let mut parsed = Vec::<(PathBuf, AgentProfile)>::new();
-    for path in paths {
-        match read_agent_file(&path) {
-            Ok(agent) => {
-                report.record("agent", &path, validate_agent_fields(&agent));
-                parsed.push((path, agent));
-            }
-            Err(err) => report.errors.push(format!("{}: {err}", path.display())),
-        }
-    }
+    check_agents_in_dir(report, &config_dir.join("agents"), false, &mut parsed);
+    // 外部智能体住在平级的另一个目录，形状相同；不一起校验的话，手改坏那边的文件没人报。
+    check_agents_in_dir(
+        report,
+        &config_dir.join("external_agents"),
+        true,
+        &mut parsed,
+    );
     // 同一个 id 出现在两个文件里：运行时按 id 合并，后一个会静默覆盖前一个。
+    // 跨目录也算——两个目录合成同一份名单，重名同样是丢一个。
     let mut seen_ids = HashMap::<String, &Path>::new();
     for (path, agent) in &parsed {
         let id = agent.id.trim();
@@ -1195,6 +1214,44 @@ fn check_agents(ctx: &CliContext, report: &mut CheckReport) {
     // 这个工具跑在 lib 侧，看不到 bin 侧的内置人格名单，也没有可靠办法补上。
 }
 
+/// 校验一个目录里的全部人格文件。
+///
+/// `only_external` 表示这个目录只装外部智能体：读侧会跳过 `external` 为空的条目，
+/// 但 check 要把它报成错误——那个目录里出现不带 `external` 的文件，说明放错了地方，
+/// 静默跳过会让人以为「文件没问题，只是没生效」。
+fn check_agents_in_dir(
+    report: &mut CheckReport,
+    dir: &Path,
+    only_external: bool,
+    parsed: &mut Vec<(PathBuf, AgentProfile)>,
+) {
+    if !dir.is_dir() {
+        return;
+    }
+    let paths = match json_files(dir) {
+        Ok(paths) => paths,
+        Err(err) => {
+            report.errors.push(format!("{}: {err}", dir.display()));
+            return;
+        }
+    };
+    for path in paths {
+        match read_agent_file(&path) {
+            Ok(agent) => {
+                report.record("agent", &path, validate_agent_fields(&agent));
+                if only_external && agent.external.is_none() {
+                    report.errors.push(format!(
+                        "{}: 外部智能体目录里的人格必须有 external，这一份没有（放错地方了？）",
+                        path.display()
+                    ));
+                }
+                parsed.push((path, agent));
+            }
+            Err(err) => report.errors.push(format!("{}: {err}", path.display())),
+        }
+    }
+}
+
 fn read_agent_file(path: &Path) -> Result<AgentProfile, String> {
     let text = fs::read_to_string(path).map_err(|err| format!("读取失败: {err}"))?;
     serde_json::from_str::<AgentProfile>(&text).map_err(|err| format!("JSON 解析失败: {err}"))
@@ -1208,7 +1265,9 @@ fn validate_agent_fields(agent: &AgentProfile) -> Result<(), String> {
     if agent.name.trim().is_empty() {
         return Err(format!("name 不能为空（id: {}）", agent.id));
     }
-    if agent.system_prompt.trim().is_empty() {
+    // 外部智能体自带提示词体系，`systemPrompt` 空串是它的正常状态（启用命令造出来就是空的），
+    // 这里不能按内置人格的规矩要求非空，否则 `check` 会把每一条正常的外部智能体都判成错。
+    if agent.external.is_none() && agent.system_prompt.trim().is_empty() {
         return Err(format!("systemPrompt 不能为空（id: {}）", agent.id));
     }
     if agent.child_agent_ids.iter().any(|child| child == &agent.id) {
@@ -2018,7 +2077,7 @@ mod tests {
     fn topic_field_lists_match_structs() {
         // agents.json：字段清单与 AgentProfile 的反序列化字段集合一致。
         let probe: AgentProfile =
-            serde_json::from_str("{\"id\":\"a\",\"name\":\"A\",\"systemPrompt\":\"p\",\"permissionControl\":{}}")
+            serde_json::from_str("{\"id\":\"a\",\"name\":\"A\",\"systemPrompt\":\"p\",\"permissionControl\":{},\"external\":{\"backend\":\"acp\"}}")
                 .expect("parse agent");
         let keys = serde_json::to_value(&probe)
             .expect("serialize agent")
@@ -2272,8 +2331,92 @@ mod tests {
         assert!(err.contains("不一致"), "{err}");
     }
 
-    /// 阻断 2 的守门用例：商店装出来的 MCP 文件（name + definitionJson）必须能过，
-    /// 且 id 是文件名 stem —— 用显示名去找必须失败。
+    /// 人格上的外部执行者：`external` 的形状错必须在这一屏就报出来。
+    ///
+    /// 不报的后果是「手写类型错的字段 → check 通过 → 加载时整条人格被当成坏条静默跳过」，
+    /// 而用户不会去看加载日志。
+    #[test]
+    fn check_rejects_agent_with_wrong_typed_external() {
+        let root = test_root();
+        seed_valid(&root);
+        let agent_path = root
+            .join("config")
+            .join("agents")
+            .join("agent-external.json");
+        let mut agent = serde_json::json!({
+            "id": "agent-external",
+            "name": "外部执行者",
+            "systemPrompt": "p",
+        });
+
+        // 形状正确必须先通过：这道门要拦坏配置，不能顺手误伤好配置。
+        agent["external"] = serde_json::json!({ "backend": "acp", "program": "gemini" });
+        write_json(&agent_path, &agent);
+        run(&root, "check -agent").expect("形状正确的外部执行者必须通过");
+
+        // 空对象也是合法形状：主程序把「没有 backend」归一成内置智能体。
+        agent["external"] = serde_json::json!({});
+        write_json(&agent_path, &agent);
+        run(&root, "check -agent").expect("空 external 等于内置智能体，不该报错");
+
+        // backend 写成数字：形状错，必须在这一屏报出来。
+        agent["external"] = serde_json::json!({ "backend": 123 });
+        write_json(&agent_path, &agent);
+        let err = run(&root, "check -agent").expect_err("类型错的 external 必须让 check 失败");
+        assert!(err.contains("external"), "{err}");
+        assert!(err.contains("agent-external.json"), "{err}");
+    }
+
+    /// 外部智能体住在 `config/external_agents/`：check 必须一起校验。
+    /// 不覆盖那个目录的话，手改坏了没人报，而读侧只是静默跳过——用户会以为「文件在、只是没生效」。
+    #[test]
+    fn check_covers_external_agents_dir() {
+        let root = test_root();
+        seed_valid(&root);
+        let external_dir = root.join("config").join("external_agents");
+        fs::create_dir_all(&external_dir).expect("create external dir");
+
+        // 正常的外部智能体必须通过：这道门拦坏配置，不能误伤好配置。
+        write_json(
+            &external_dir.join("agent-ext.json"),
+            &serde_json::json!({
+                "id": "agent-ext",
+                "name": "外部",
+                "systemPrompt": "",
+                "external": { "backend": "acp", "program": "gemini" },
+            }),
+        );
+        run(&root, "check -agent").expect("外部智能体目录里的正常条目必须通过");
+
+        // 缺 external 的条目：读侧会静默跳过，check 必须报出来。
+        write_json(
+            &external_dir.join("agent-misplaced.json"),
+            &serde_json::json!({
+                "id": "agent-misplaced",
+                "name": "放错了",
+                "systemPrompt": "p",
+            }),
+        );
+        let err = run(&root, "check -agent").expect_err("外部智能体目录里缺 external 必须报");
+        assert!(err.contains("agent-misplaced.json"), "{err}");
+        assert!(err.contains("external"), "{err}");
+        fs::remove_file(external_dir.join("agent-misplaced.json")).expect("清理放错的条目");
+
+        // 同一个 id 同时出现在两个目录：运行时按 id 合并，会静默丢掉一个。
+        write_json(
+            &external_dir.join("a.json"),
+            &serde_json::json!({
+                "id": "a",
+                "name": "外部 A",
+                "systemPrompt": "",
+                "external": { "backend": "acp" },
+            }),
+        );
+        let err = run(&root, "check -agent").expect_err("跨目录重复 id 必须报");
+        assert!(err.contains("重复"), "{err}");
+    }
+
+    /// 阻断 2 的守门用例：商店装出来的 MCP 文件（name + definitionJson）必须能过，    /// 且 id 是文件名 stem —— 用显示名去找必须失败。
     #[test]
     fn check_accepts_store_installed_mcp_file_by_file_stem() {
         let root = test_root();

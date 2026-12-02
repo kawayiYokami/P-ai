@@ -681,6 +681,8 @@ fn deep_recall_delegate_args(query: &str) -> DelegateToolArgs {
     DelegateToolArgs {
         work_type: None,
         mode: Some("wait".to_string()),
+        // 目标由内部代码指定（发起者自己），不经模型选择。
+        target_agent: None,
         prompt,
     }
 }

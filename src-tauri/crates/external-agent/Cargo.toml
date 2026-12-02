@@ -1,0 +1,17 @@
+[package]
+name = "external-agent"
+version = "0.1.0"
+edition = "2021"
+description = "外部 agent 适配器的门面：按协议族 re-export，主 crate 的引用路径保持不变"
+publish = false
+
+[dependencies]
+external-agent-core = { path = "../external-agent-core" }
+external-agent-process = { path = "../external-agent-process" }
+external-agent-acp = { path = "../external-agent-acp" }
+external-agent-claude = { path = "../external-agent-claude" }
+external-agent-codex = { path = "../external-agent-codex" }
+external-agent-pi = { path = "../external-agent-pi" }
+external-agent-dsh = { path = "../external-agent-dsh" }
+external-agent-copilot = { path = "../external-agent-copilot" }
+external-agent-muse = { path = "../external-agent-muse" }

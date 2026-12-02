@@ -1,0 +1,4 @@
+<!-- 品牌图标：Anthropic（Claude Code 的出品方）。来源 https://cdn.jsdelivr.net/npm/simple-icons@latest/icons/anthropic.svg
+     白版：单色标记放到深色槽位（会话头像的底是 color-neutral 变量给的颜色，三套主题下都深。注释里别写双短横开头的 CSS 变量名：XML 注释不允许连续两个短横，写了整份 SVG 会解析失败、浏览器显示裂图）时用，几何与 claude.svg 完全一致，只把描边色改成白。
+     换图标时两份一起换。 -->
+<svg role="img" viewBox="0 0 24 24" fill="#FFFFFF" xmlns="http://www.w3.org/2000/svg"><title>Anthropic</title><path d="M17.3041 3.541h-3.6718l6.696 16.918H24Zm-10.6082 0L0 20.459h3.7442l1.3693-3.5527h7.0052l1.3693 3.5528h3.7442L10.5363 3.5409Zm-.3712 10.2232 2.2914-5.9456 2.2914 5.9456Z"/></svg>

@@ -12,6 +12,48 @@ function bindingsWith(remoteImContactConversations: unknown[]) {
   };
 }
 
+describe("未归档会话项的字段投影", () => {
+  it("会话记录的外部模型、档位与绑定标记必须被投影保留", () => {
+    // 逐字段重建的投影漏列一个字段就等于丢掉；主聊天窗口的模型行读的正是这份投影，
+    // 漏了会让「会话里换过的模型」在刷新后回弹成人物默认值。
+    const state = useChatConversationItemsDerivedState({
+      trimmingConversationId: ref(""),
+      compactingConversationId: ref(""),
+      unarchivedConversations: ref([
+        {
+          conversationId: "conv-ext",
+          title: "外部会话",
+          agentId: "synth-external-a",
+          externalModel: "claude-synth-sonnet",
+          externalThinkingLevel: "high",
+          externalBindingPresent: true,
+        },
+      ]),
+      remoteImContactConversations: ref([]),
+      backgroundConversationBadgeMap: ref({}),
+    });
+    const mapped = state.chatUnarchivedConversationItems.value[0];
+    expect(mapped.externalModel).toBe("claude-synth-sonnet");
+    expect(mapped.externalThinkingLevel).toBe("high");
+    expect(mapped.externalBindingPresent).toBe(true);
+  });
+
+  it("没有外部绑定记录的会话投影出来是未绑定，不会凭空带上模型", () => {
+    const state = useChatConversationItemsDerivedState({
+      trimmingConversationId: ref(""),
+      compactingConversationId: ref(""),
+      unarchivedConversations: ref([
+        { conversationId: "conv-builtin", title: "内置会话", agentId: "agent-a" },
+      ]),
+      remoteImContactConversations: ref([]),
+      backgroundConversationBadgeMap: ref({}),
+    });
+    const mapped = state.chatUnarchivedConversationItems.value[0];
+    expect(mapped.externalModel).toBeUndefined();
+    expect(mapped.externalBindingPresent).toBe(false);
+  });
+});
+
 describe("远程会话概述项的时间口径", () => {
   it("保留后端给的 updatedAt，不被最后一次外发时间顶掉", () => {
     // 后端当前 lastMessageAt = 最后一次 assistant 外发；updatedAt = 会话最后一次写入

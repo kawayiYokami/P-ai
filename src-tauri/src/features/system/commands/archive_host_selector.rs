@@ -49,6 +49,7 @@ mod archive_host_selection_tests {
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         }
     }
 
@@ -115,6 +116,7 @@ mod archive_host_selection_tests {
             team: TeamState::default(),
             last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }

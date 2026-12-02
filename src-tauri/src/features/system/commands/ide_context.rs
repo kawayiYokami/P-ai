@@ -564,6 +564,7 @@ fn ide_chat_conversation_from_meta_view(conversation_meta: &ConversationMetaView
         issue_next_number: conversation_meta.issue_next_number,
         loaded_mcp_tools: Vec::new(),
         last_error: conversation_meta.last_error.clone(),
+        external_agent: conversation_meta.external_agent.clone(),
     }
 }
 

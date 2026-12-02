@@ -1225,6 +1225,7 @@ async fn prepare_chat_dispatch(
             issue_next_number: 0,
             loaded_mcp_tools: Vec::new(),
             last_error: None,
+            external_agent: None,
         }
     };
     let requested_conversation_id_for_prepare = requested_conversation_id.clone();
@@ -1645,6 +1646,21 @@ async fn send_chat_message_inner(
     // 外层调度轮次：chat 入口由 scheduler 传进来；其余入口传 None。
     parent: Option<&mut DispatchRound>,
 ) -> Result<SendChatResult, String> {
+    // 分派是会话级的：会话身份是外部队员就走外部通道；普通会话永远走内置调度。
+    if let Some(conversation_id) = input
+        .session
+        .as_ref()
+        .and_then(|session| session.conversation_id.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        // 外部执行者由会话身份决定（队员会话），不看请求里点名的人格，也不看会话上的旧快照。
+        // 判据只有一处（`read_conversation_external_binding`），这里不另判一遍。
+        // 委托有自己的执行路径（`delegate_runtime` 按目标人格直读 spec），不从这道门进来。
+        if let Some(binding) = read_conversation_external_binding(state, conversation_id) {
+            return run_external_turn(&input, &binding, state, on_delta).await;
+        }
+    }
     match prepare_chat_dispatch(&input, state, on_delta).await? {
         ChatPrepareOutcome::StoppedBeforeStart(result) => Ok(result),
         ChatPrepareOutcome::Ready(prepared) => {
@@ -2917,6 +2933,7 @@ mod core_send_inner_tests {
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }
@@ -3676,6 +3693,7 @@ mod core_send_inner_tests {
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         };
         let final_message = build_assistant_message_from_request_sequence(

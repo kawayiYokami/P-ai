@@ -1,0 +1,1152 @@
+// ==================== 外部 CLI 流式通道 ====================
+//
+// 与 `send_chat_message_inner` 平行的一条通道：这一轮不走 PAI 调度，把用户原话
+// 交给一个外部 CLI（Claude Code、Codex 等），收它的流，落成一条 assistant 消息。
+//
+// 外部 CLI 自带内部调度与工具循环，这一层只做四件事：
+// 落用户消息 → 建 assistant 空壳 → 把事件转成 `AssistantDeltaEvent` 推给前端 → 收尾写最终正文。
+// 轮次、队列、引导、什么时候发下一条，全部归 PAI 调度层，这里不判断。
+//
+// 会话续接靠会话绑定里的 `session_id`：它写回会话元数据，跟着会话走，不跟着消息走。
+
+use external_agent::acp::{acp_launch, AcpClient};
+use external_agent::claude::ClaudeClient;
+use external_agent::codex::CodexClient;
+use external_agent::copilot::CopilotClient;
+use external_agent::dsh::DshClient;
+use external_agent::muse::MuseClient;
+use external_agent::pi::PiClient;
+use external_agent::{
+    ExternalAgentClient, ExternalStreamEvent, ExternalStopReason, ExternalTurnOutput,
+    ExternalTurnRequest,
+};
+
+/// 停止信号的轮询间隔：外部 CLI 不主动问我们「要不要停」，只能我们自己看。
+const EXTERNAL_STOP_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// 一轮外部执行的请求：把这一轮的执行配置（模型与档位）一并交给 CLI。
+///
+/// 这两项来自人格上的 `external`，不来自会话快照（见 `read_conversation_external_binding`）。
+/// ACP 一类不用命令行参数表达模型，它靠会话建好之后的配置项，
+/// 所以这两项必须一路带到请求上，不能停在配置里。
+fn external_turn_request(
+    binding: &ExternalAgentBinding,
+    prompt: String,
+    cwd: String,
+    resume_session_id: Option<String>,
+    cancel: tokio_util::sync::CancellationToken,
+) -> ExternalTurnRequest {
+    ExternalTurnRequest {
+        prompt,
+        cwd,
+        resume_session_id,
+        model: binding.model.clone(),
+        thinking_level: binding.thinking_level.clone(),
+        cancel,
+    }
+}
+
+/// 读这一轮该走哪个外部执行者。
+///
+/// 判据分四层，顺序不能换：
+///
+/// 1. **联调登记优先**（`dev_external_binding`，只由 `dev_bind_external_agent` 写在会话
+///    运行时槽里）。它只活在进程内、不落盘，是「把这一轮交给某个外部 CLI」的显式开关；
+///    正式分派不依赖它，它也不会被任何旧快照冒充。
+/// 2. **只有队员会话可能走外部**（`team.membership` 有值）。普通会话、队长会话、远程联系人
+///    会话永远内置——执行者由会话身份决定，不由「人格上有没有 external」决定。否则用户把某个
+///    人格配成外部之后，所有用到它的普通会话都会被换成外部 CLI 执行。
+/// 3. **执行身份**（backend、program、cwd）从队员人格的 `external` 现读：人格上换了程序，
+///    下一轮就按新的起，不在会话上留副本。
+/// 4. **模型与档位属于会话**：这条会话选过就以会话记录为准；没选过（首轮）才用智能体上那份
+///    默认值，并在写回时落到会话。智能体上那份只是「新建时的默认值」。
+/// 5. 会话绑定里的 `session_id` 只在这一轮实际要起的可执行体与写回那一刻相同时采纳
+///    （`same_external_cli_identity`）——换模型或档位不算换 CLI，续接照旧；换了程序就是另一个
+///    可执行体，宁可新建。
+///
+/// 委托线程不在这里判：委托有自己的一条路径，按目标人格直读 spec
+/// （`delegate_runtime::delegate_external_spec`），不走本函数。
+///
+/// 人格不是外部智能体（含已撤销、已删除、查不到名单）时返回 `None`，这一轮落回内置执行。
+/// 会话元数据里的旧绑定只当续接 id 的存放处，**绝不作为执行配置**——否则人格删了之后，
+/// 这个会话会一直按旧 backend、旧 program 起 CLI。
+fn read_conversation_external_binding(
+    state: &AppState,
+    conversation_id: &str,
+) -> Option<ExternalAgentBinding> {
+    // 联调登记是显式来源，排在最前：它只活在进程内，由 `dev_bind_external_agent` 写入，
+    // 正式分派不依赖它，也不会被任何旧快照冒充。
+    if let Some(dev) = read_dev_external_binding(state, conversation_id) {
+        return Some(dev);
+    }
+
+    let Ok(meta) = conversation_service_v2().get_conversation_meta(state, conversation_id) else {
+        // 会话不在会话库里 = 委托线程。委托的执行者由它的目标人格决定，
+        // 那条路径不经过这里，也就不该在这里替它猜一个。
+        return None;
+    };
+
+    if meta.team.membership.is_none() {
+        // 普通会话永远内置：执行者由会话身份决定，不由人格上有没有 external 决定。
+        return None;
+    }
+
+    let agent_id = meta.agent_id.trim().to_string();
+    if agent_id.is_empty() {
+        return None;
+    }
+
+    let agents = state_read_agents_cached(state).ok();
+    let fresh = agents
+        .as_ref()
+        .and_then(|agents| {
+            agents
+                .iter()
+                .find(|agent| agent.id.trim() == agent_id.as_str())
+        })
+        .and_then(|agent| agent.external.as_ref())
+        .map(binding_from_spec);
+    let Some(mut fresh) = fresh else {
+        // 人格撤销或查不到：会话上的旧绑定只是续接 id 的存放处，不能当执行配置用。
+        return None;
+    };
+
+    // 续接 id 跟着会话走，但只在「这一轮实际要起的可执行体」没变时接上；
+    // 换了程序就是换了一个 CLI，旧会话 id 在它上面没有意义。
+    let session_id = meta
+        .external_agent
+        .as_ref()
+        .filter(|stored| same_external_cli_identity(stored, &fresh))
+        .and_then(|stored| stored.session_id.clone())
+        .filter(|session_id| !session_id.trim().is_empty());
+    fresh.session_id = session_id;
+
+    // 模型与档位属于会话：这条会话里选过就以会话为准；没选过（首轮）才用智能体上那份，
+    // 并在写回时落到会话上。智能体上那份只是「新建时的默认值」，不再回头覆盖已有会话。
+    //
+    // 两项的判据不一样，别合并：
+    // - 模型：会话记录为空是有意义的「用 CLI 自己的默认」，所以无条件覆盖。
+    // - 档位：输入区没有档位入口，会话上出现空值只可能是「还没记过」，
+    //   这时必须让人格上的默认继续生效，否则人物配的 high 会在首轮之后凭空消失。
+    if let Some(stored) = meta
+        .external_agent
+        .as_ref()
+        .filter(|stored| same_external_cli_identity(stored, &fresh))
+    {
+        fresh.model = stored.model.clone();
+        if stored.thinking_level.is_some() {
+            fresh.thinking_level = stored.thinking_level.clone();
+        }
+    }
+    Some(fresh)
+}
+
+/// 人格上的执行配置转成这一轮要用的绑定。
+///
+/// 只服务队员会话：模型与档位带的是**智能体上的默认值**，会话里选过的话会被
+/// `read_conversation_external_binding` 用会话记录覆盖。`session_id` 留空，由读路径从会话上接。
+pub(crate) fn binding_from_spec(spec: &ExternalAgentSpec) -> ExternalAgentBinding {
+    let trimmed = |value: &Option<String>| {
+        value
+            .clone()
+            .filter(|item| !item.trim().is_empty())
+            .map(|item| item.trim().to_string())
+    };
+    ExternalAgentBinding {
+        backend: spec.backend.clone(),
+        program: trimmed(&spec.program),
+        cwd: trimmed(&spec.cwd),
+        // 续接 id 跟着会话元数据走，这里从零开始
+        session_id: None,
+        model: trimmed(&spec.model),
+        thinking_level: trimmed(&spec.thinking_level),
+    }
+}
+
+/// 会话上留着的绑定与这一轮要起的 CLI 是不是同一个可执行体。
+///
+/// 按「实际会起的程序」比，不按文件名主干：`tools/a/codex.cmd` 与 `tools/b/codex.cmd` 是两个
+/// 不同的可执行体，同名不代表同一个——有差异就宁可新建会话，不拿旧 id 去续别人的会话。
+/// 缺省 program 归到适配器的默认程序名，与 `external_client_for` 的选择一致。
+/// 模型与档位不参与比较：换模型或档位仍然续接。
+pub(crate) fn same_external_cli_identity(
+    stored: &ExternalAgentBinding,
+    fresh: &ExternalAgentBinding,
+) -> bool {
+    match (
+        external_cli_target(&stored.backend, stored.program.as_deref()),
+        external_cli_target(&fresh.backend, fresh.program.as_deref()),
+    ) {
+        (Some(stored_target), Some(fresh_target)) => stored_target == fresh_target,
+        // 有一侧根本起不了：不是「同一个 CLI」，不续接。
+        _ => false,
+    }
+}
+
+/// 这一轮实际会起的可执行体：`(家族, 程序)`。
+///
+/// 选择逻辑与 `external_client_for` 同一套：`claude` / `codex` 走各自适配器，缺省用适配器
+/// 自带的默认程序名（`claude` / `codex`）；其余 backend 走 `acp_launch`，起不了就是起不了。
+///
+/// backend 名先归一化成小写再比较（认人、写入、模型发现三处都做了归一化，分派不做会让
+/// 手写成 `Claude` 的配置在扫描页显示「已启用」、发消息却报「不认识的后端」）；
+/// 程序名保持原样——不同目录下的同名文件本来就是两个不同的可执行体。
+pub(crate) fn external_cli_target(backend: &str, program: Option<&str>) -> Option<(String, String)> {
+    // backend 大小写不敏感：认人、写入、模型发现三处都做了归一化（`eq_ignore_ascii_case` /
+    // `to_ascii_lowercase`），唯独分派精确匹配，会让手写成 `Claude` 的配置在扫描页
+    // 显示「已启用」、发消息却报「不认识的后端」。
+    let backend = backend.trim().to_ascii_lowercase();
+    let explicit = program.map(str::trim).filter(|value| !value.is_empty());
+    // codebuddy 是 Claude Code 的 fork：`codebuddy --help` 与实跑波形都核过，`--print`、
+    // `--output-format stream-json`、`--input-format stream-json`、`--model`、`--effort`、
+    // `--resume` 这一组参数与事件形状和 claude 一致，所以复用 claude 适配器。
+    //
+    // 家族记 "claude" 而不是 "codebuddy"：续接判据比的是 `(家族, 程序)`（见
+    // `same_external_cli`），家族相同、程序不同就已经区分开了；把 codebuddy 记成自己的
+    // 家族反而会让「同一份 claude 适配器」在两条族名下各存一份判断。
+    let (family, default_program) = match backend.as_str() {
+        "claude" => ("claude".to_string(), "claude".to_string()),
+        "codebuddy" => ("claude".to_string(), "codebuddy".to_string()),
+        "codex" => ("codex".to_string(), "codex".to_string()),
+        // dsh 有自己的 headless NDJSON 协议（不是 ACP、也不是 claude 的 stream-json），
+        // 单独一族；程序名就是 `dsh`。
+        "dsh" => ("dsh".to_string(), "dsh".to_string()),
+        // pi 走 headless JSON 事件流（`pi -p --mode json`，提示词写 stdin、读到 EOF 才开工），
+        // 同样既不是 ACP 也不是 claude 的 stream-json，单独一族；程序名就是 `pi`。
+        "pi" => ("pi".to_string(), "pi".to_string()),
+        // copilot 走 `--output-format json` 的 NDJSON 事件流，自成一族。Windows 上它还牵
+        // 涉 npm `.cmd` 垫片会重新分词 argv 的问题（见 copilot.rs 的 shim 反推）。
+        "copilot" => ("copilot".to_string(), "copilot".to_string()),
+        // muse 走 MSP 协议（JSON-RPC over stdio，`muse serve` 起进程），与 ACP 同族不同
+        // 词汇，不能落进下面的 ACP 兜底——`acp_launch("muse")` 给的是 ACP 参数，起不来。
+        "muse" => ("muse".to_string(), "muse".to_string()),
+        other => {
+            let (default_program, _) = acp_launch(other)?;
+            (format!("acp:{other}"), default_program.to_string())
+        }
+    };
+    Some((family, explicit.map(str::to_string).unwrap_or(default_program)))
+}
+
+/// 联调登记的外部执行者：只在开发构建里可能非空，进程内有效、重启即失效。
+fn read_dev_external_binding(
+    state: &AppState,
+    conversation_id: &str,
+) -> Option<ExternalAgentBinding> {
+    let slots = lock_conversation_runtime_slots(state).ok()?;
+    slots
+        .get(conversation_id)
+        .and_then(|slot| slot.dev_external_binding.clone())
+}
+
+/// 写入联调登记（`dev_bind_external_agent` 与联调续接写回共用）。
+///
+/// 正式构建里没有调用点能走到这里：`dev_bind_external_agent` 先拒绝，写回也只在这条登记
+/// 已存在时回写它。登记不落盘，所以生产分派既读不到它，也不会被残留数据带走。
+fn write_dev_external_binding(
+    state: &AppState,
+    conversation_id: &str,
+    binding: ExternalAgentBinding,
+) -> Result<(), String> {
+    let mut slots = lock_conversation_runtime_slots(state)?;
+    conversation_slot_mut(&mut slots, conversation_id).dev_external_binding = Some(binding);
+    Ok(())
+}
+
+/// 联调登记的续接写回：**身份比较与更新在同一把槽锁内完成**。
+///
+/// 分两次取锁会留一个窗口：这次比完身份、还没写回时，`dev_bind_external_agent` 把会话重绑成
+/// 另一个 CLI，写回就会把那条新登记覆盖成「旧绑定 + 旧 session」——正是要防的混账。
+///
+/// 返回 `true` 表示这条会话有联调登记、写回已在本函数内处理完（身份不同则不写，让旧 session
+/// 作废）；`false` 表示没有登记，调用方继续走会话元数据。
+fn write_back_dev_external_session_id(
+    state: &AppState,
+    conversation_id: &str,
+    binding: &ExternalAgentBinding,
+    session_id: &str,
+) -> Result<bool, String> {
+    let mut slots = lock_conversation_runtime_slots(state)?;
+    // 用 `get_mut` 而不是 `conversation_slot_mut`：没有登记就不该为它造一条空槽。
+    let Some(slot) = slots.get_mut(conversation_id) else {
+        return Ok(false);
+    };
+    let Some(dev) = slot.dev_external_binding.as_mut() else {
+        return Ok(false);
+    };
+    // 本轮执行期间可能被重绑成另一个 CLI：旧轮的 session id 属于旧 CLI，写进新绑定
+    // 就成了两边的乱账。身份同一才续写，不同就让这条 session 作废，下一轮按新绑定新建。
+    if !same_external_cli_identity(dev, binding) {
+        return Ok(true);
+    }
+    dev.session_id = Some(session_id.to_string());
+    Ok(true)
+}
+
+/// 把这一轮拿到的续接 id 写回会话绑定，下一次执行从这里续上。
+///
+/// `is_delegate_conversation` 由调用方从本轮开头已经取到的委托快照给出，这里不再整读一次。
+/// 委托线程不续接：一次委托只跑一次，跑完即归档，没有第二轮；它的会话也不在正式库里，
+/// 读 binding 那条路径根本不会经过它。写进去没有读取方，所以直接跳过。
+fn write_back_external_session_id(
+    state: &AppState,
+    conversation_id: &str,
+    binding: &ExternalAgentBinding,
+    session_id: Option<&str>,
+    is_delegate_conversation: bool,
+) -> Result<(), String> {
+    if is_delegate_conversation {
+        return Ok(());
+    }
+    let Some(session_id) = session_id.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(());
+    };
+    if binding.session_id.as_deref() == Some(session_id) {
+        return Ok(());
+    }
+    // 联调登记的执行者只活在进程内：续接 id 也写回槽里，会话元数据里没有它的副本，
+    // 也就不会留下一个「谁都读不到、却还在数据里」的旧快照。
+    if write_back_dev_external_session_id(state, conversation_id, binding, session_id)? {
+        return Ok(());
+    }
+    let mut next = binding.clone();
+    next.session_id = Some(session_id.to_string());
+    // 模型与档位跟续接 id 一起留在会话上：它们本来就是这条会话的选择。
+    // 智能体上那份是新建时的默认值，不再回头覆盖已有会话。
+    conversation_service_v2().apply_external_metadata_patch(
+        state,
+        conversation_id,
+        "external_turn_session_id",
+        ConversationExternalMetadataPatch {
+            external_agent: Some(Some(next)),
+            ..Default::default()
+        },
+    )?;
+    Ok(())
+}
+
+/// 按 backend 名字取一个适配器。不认识的 backend 返回 `None`，由调用方报错。
+fn external_client_for(
+    backend: &str,
+    program: Option<&str>,
+) -> Option<Box<dyn ExternalAgentClient>> {
+    let program = program.map(str::trim).filter(|value| !value.is_empty());
+    let backend = backend.trim().to_ascii_lowercase();
+    match backend.as_str() {
+        // codebuddy 与 claude 同协议，共用这一个适配器。缺省程序名取 backend 自己：
+        // 人格里没写 program 时，codebuddy 必须起 `codebuddy`，不能落回适配器默认的
+        // `claude`——那会安静地跑错一家 CLI。
+        "claude" | "codebuddy" => {
+            let client = ClaudeClient::new().with_program(program.unwrap_or(backend.as_str()));
+            Some(Box::new(client))
+        }
+        "codex" => {
+            let mut client = CodexClient::new();
+            if let Some(program) = program {
+                client = client.with_program(program);
+            }
+            Some(Box::new(client))
+        }
+        // dsh 走自己的 headless NDJSON 协议：起 `dsh --profile headless --json -`，
+        // 任务写 stdin、读到 EOF 才开工（见 `dsh.rs` 模块文档）。
+        "dsh" => {
+            let mut client = DshClient::new();
+            if let Some(program) = program {
+                client = client.with_program(program);
+            }
+            Some(Box::new(client))
+        }
+        // pi 走自己的 headless JSON 事件流：起 `pi -p --mode json`，提示词写 stdin、
+        // 读到 EOF 才开工（见 `pi.rs` 模块文档）。
+        "pi" => {
+            let mut client = PiClient::new();
+            if let Some(program) = program {
+                client = client.with_program(program);
+            }
+            Some(Box::new(client))
+        }
+        // copilot 走 `--output-format json` 的 NDJSON 事件流（见 `copilot.rs` 模块文档）。
+        "copilot" => {
+            let mut client = CopilotClient::new();
+            if let Some(program) = program {
+                client = client.with_program(program);
+            }
+            Some(Box::new(client))
+        }
+        // muse 走 MSP 协议（见 `muse.rs` 模块文档）。它和 ACP 都是 JSON-RPC over stdio，
+        // 但方法词汇不同，不能落进下面的 ACP 兜底。
+        "muse" => {
+            let mut client = MuseClient::new();
+            if let Some(program) = program {
+                client = client.with_program(program);
+            }
+            Some(Box::new(client))
+        }
+        // 走 ACP 的家共用这一份底座，差别只在于可执行文件与启动参数（口径见 `acp_launch`）。
+        other => {
+            let (default_program, args) = acp_launch(other)?;
+            let program = program.unwrap_or(default_program);
+            Some(Box::new(AcpClient::new(program).with_args(
+                args.iter().map(|arg| arg.to_string()).collect(),
+            )))
+        }
+    }
+}
+
+/// 这一轮的会话是不是委托线程。
+///
+/// 委托线程的消息不在正式会话库里，只在委托运行时里；判据用「能不能从委托运行时取到
+/// 这份会话」，不去认 `delegate-` 前缀——前缀是存储实现的细节，改一次这里就漏判。
+/// 取到的是快照，后续每一步写入都重新取一次，避免拿着旧快照覆盖别的写入。
+fn resolve_delegate_conversation(state: &AppState, conversation_id: &str) -> Option<Conversation> {
+    delegate_runtime_thread_conversation_get(state, conversation_id)
+        .ok()
+        .flatten()
+}
+
+/// 工作目录：显式给了就用；否则取会话的工作区路径；再否则取进程当前目录。
+///
+/// 委托会话的工作区只存在于委托运行时快照里，`get_conversation_meta` 查不到它；
+/// 少了这一路，外部 CLI 会落到 PAI 进程自己的当前目录里跑，改错的地方都不知道在哪。
+fn resolve_external_cwd(
+    state: &AppState,
+    conversation_id: &str,
+    explicit: Option<&str>,
+    delegate_conversation: Option<&Conversation>,
+) -> String {
+    if let Some(value) = explicit.map(str::trim).filter(|value| !value.is_empty()) {
+        return value.to_string();
+    }
+    let from_delegate = delegate_conversation
+        .and_then(|conversation| conversation.shell_workspace_path.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if let Some(value) = from_delegate {
+        return value.to_string();
+    }
+    if let Ok(meta) = conversation_service_v2().get_conversation_meta(state, conversation_id) {
+        if let Some(value) = meta
+            .shell_workspace_path
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return value.to_string();
+        }
+    }
+    std::env::current_dir()
+        .map(|path| path.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// 正文增量。
+fn push_text_delta(
+    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+    request_id: &str,
+    text: String,
+) {
+    let _ = on_delta.send(AssistantDeltaEvent {
+        delta: text,
+        kind: None,
+        request_id: Some(request_id.to_string()),
+        activation_id: Some(request_id.to_string()),
+        phase_id: None,
+        reason: None,
+        tool_name: None,
+        tool_call_id: None,
+        tool_status: None,
+        tool_args: None,
+        message: None,
+        stream_cache: None,
+    });
+}
+
+/// 思考增量。
+fn push_thinking_delta(
+    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+    request_id: &str,
+    text: String,
+) {
+    let _ = on_delta.send(AssistantDeltaEvent {
+        delta: text,
+        kind: Some("activity_reasoning_delta".to_string()),
+        request_id: Some(request_id.to_string()),
+        activation_id: Some(request_id.to_string()),
+        phase_id: None,
+        reason: None,
+        tool_name: None,
+        tool_call_id: None,
+        tool_status: None,
+        tool_args: None,
+        message: None,
+        stream_cache: None,
+    });
+}
+
+/// 收尾：告诉前端这一轮结束了。
+fn push_round_completed(
+    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+    conversation_id: &str,
+    request_id: &str,
+    assistant_text: &str,
+    failed: Option<&str>,
+) {
+    let message = serde_json::json!({
+        "conversationId": conversation_id.trim(),
+        "activationId": request_id,
+        "requestId": request_id,
+        "assistantText": assistant_text,
+        "archivedBeforeSend": false,
+        "error": failed,
+    })
+    .to_string();
+    let _ = on_delta.send(AssistantDeltaEvent {
+        delta: String::new(),
+        kind: Some("round_completed".to_string()),
+        request_id: Some(request_id.to_string()),
+        activation_id: Some(request_id.to_string()),
+        phase_id: None,
+        reason: failed.map(|_| "external_failed".to_string()),
+        tool_name: None,
+        tool_call_id: None,
+        tool_status: None,
+        tool_args: None,
+        message: Some(message),
+        stream_cache: None,
+    });
+}
+
+/// 跑一轮外部执行：落用户消息、建 assistant 空壳、收流推给前端、收尾落最终正文。
+/// 这一轮要发给外部 CLI 的正文。
+///
+/// 四个来源按优先级取：`text` → `displayText` → `parts` 里的文本块 → `extra_text_blocks`。
+/// 前端发消息时正文通常走第三个，前两个都是空的——只读前两个就会得到「正文为空」。
+///
+/// 判空用 `trim`，交付用原文：首尾空行、段首缩进、多段之间的空行都是用户写下的东西，
+/// 提示词在 CLI 那边会被原样读进去，这里替它裁一刀，等于悄悄改了用户的话。
+fn external_turn_user_text(input: &SendChatRequest) -> String {
+    let payload = &input.payload;
+    let non_blank = |value: &&str| !value.trim().is_empty();
+    if let Some(text) = payload.text.as_deref().filter(non_blank) {
+        return text.to_string();
+    }
+    if let Some(text) = payload.display_text.as_deref().filter(non_blank) {
+        return text.to_string();
+    }
+    if let Some(parts) = payload.parts.as_ref() {
+        let from_parts = parts
+            .iter()
+            .filter_map(|part| match part {
+                crate::ChatIngressPart::Text { text } => Some(text.as_str()),
+                crate::ChatIngressPart::Attachment { .. } => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        if !from_parts.trim().is_empty() {
+            return from_parts;
+        }
+    }
+    // 带系统块发送时正文只在这些块里：前端允许 `text` 为空、只要块不为空。
+    // 少了这一路，外部通道会把一条本来有内容的消息判成空正文并直接报错。
+    let from_blocks = payload
+        .extra_text_blocks
+        .as_ref()
+        .map(|blocks| {
+            blocks
+                .iter()
+                .map(String::as_str)
+                // 纯空白块只是排版残留：留着会在正文里插一行空行，前端也已经把它们标成无内容的块。
+                .filter(|block| !block.trim().is_empty())
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    if from_blocks.trim().is_empty() {
+        String::new()
+    } else {
+        from_blocks
+    }
+}
+
+/// 通道先关时怎么定这一轮的终态。
+///
+/// 执行任务的结论优先：通道关闭只说明「发不出去了」，不等于对端正常答完。
+/// 把这两件事混为一谈，起进程失败会被读成「跑完了、什么都没说」——界面上
+/// 只剩一条空回复，连错误都拿不到。
+fn resolve_closed_channel_stop(
+    outcome: Result<Result<ExternalTurnOutput, String>, String>,
+) -> (Option<String>, ExternalStopReason) {
+    match outcome {
+        Ok(Ok(output)) => (output.session_id, output.stop_reason),
+        Ok(Err(reason)) => (None, ExternalStopReason::Failed(reason)),
+        Err(reason) => (None, ExternalStopReason::Failed(reason)),
+    }
+}
+
+/// 一条工具事件落盘：交给会话服务，它按 `conversation_id` 决定落普通会话库还是委托运行时。
+///
+/// 单条事件一条一条写：调用到了存调用，结果到了存结果。成对入口不在这里用——外部事件
+/// 天然会缺一半（尾帧、取消、对端只发了一半），成对写入要么失败、要么逼我们编另一条。
+fn persist_external_tool_event(
+    state: &AppState,
+    conversation_id: &str,
+    assistant_message_id: &str,
+    tool_event: serde_json::Value,
+) -> Result<(), String> {
+    conversation_service_v2()
+        .append_single_tool_event_to_assistant_message(
+            state,
+            &AssistantMessageToolEventAppendInput {
+                conversation_id: conversation_id.to_string(),
+                assistant_message_id: assistant_message_id.to_string(),
+                tool_event,
+            },
+        )
+        .map(|_| ())
+}
+
+/// 最终正文落盘：同样交给会话服务分路。
+fn persist_external_final_text(
+    state: &AppState,
+    conversation_id: &str,
+    assistant_message_id: &str,
+    final_text: &str,
+    reasoning_text: Option<&str>,
+) -> Result<(), String> {
+    conversation_service_v2()
+        .append_final_text_to_assistant_message(
+            state,
+            &AssistantMessageFinalTextAppendInput {
+                conversation_id: conversation_id.to_string(),
+                assistant_message_id: assistant_message_id.to_string(),
+                final_text: final_text.to_string(),
+                reasoning_text: reasoning_text.map(ToOwned::to_owned),
+                provider_meta_patch: None,
+                meme_annotations: None,
+            },
+        )
+        .map(|_| ())
+}
+
+/// 一条工具调用的助手事件。
+///
+/// 上屏与落盘共用这一份形状：两处各拼一次，迟早会分叉，最后表现为「界面上有、历史里没有」。
+fn external_tool_call_event(id: &str, name: &str, input: &serde_json::Value) -> serde_json::Value {
+    serde_json::json!({
+        "role": "assistant",
+        "content": serde_json::Value::Null,
+        "tool_calls": [{
+            "id": id,
+            "call_id": id,
+            "type": "function",
+            "function": {
+                "name": name,
+                "arguments": input.to_string(),
+            },
+        }],
+    })
+}
+
+fn external_tool_result_event(id: &str, output: &str, is_error: bool) -> serde_json::Value {
+    serde_json::json!({
+        "role": "tool",
+        "tool_call_id": id,
+        "content": output,
+        "isError": is_error,
+    })
+}
+
+/// 一轮外部执行的事件累计器。
+///
+/// 流循环与收尾排空共用这一个消费口。两处各写一遍 match，尾帧就会被漏掉一半：
+/// 上一版收尾排空只处理文本增量，思考与工具事件静默消失。新增事件类型也只改这里。
+struct ExternalTurnCollector<'a> {
+    state: &'a AppState,
+    on_delta: &'a tauri::ipc::Channel<AssistantDeltaEvent>,
+    conversation_id: &'a str,
+    assistant_message_id: &'a str,
+    request_id: &'a str,
+    text: String,
+    thinking: String,
+    session_id: Option<String>,
+    /// 工具事件落盘遇到的第一处失败。
+    ///
+    /// 不能就地返回：正文才是这一轮的产物，一条工具记录失败不该把正文一起丢掉。
+    /// 也不能只打一行日志——那样用户看不见，历史里就静默少一段。收尾时它要变成
+    /// 用户看得见的错误（见 `run_external_turn` 末尾的错误汇总）。
+    persist_error: Option<String>,
+}
+
+impl ExternalTurnCollector<'_> {
+    fn consume(&mut self, event: ExternalStreamEvent) {
+        match event {
+            ExternalStreamEvent::SessionId(id) => self.session_id = Some(id),
+            ExternalStreamEvent::TextDelta(delta) => {
+                self.text.push_str(&delta);
+                push_text_delta(self.on_delta, self.request_id, delta);
+            }
+            ExternalStreamEvent::ThinkingDelta(delta) => {
+                self.thinking.push_str(&delta);
+                push_thinking_delta(self.on_delta, self.request_id, delta);
+            }
+            // 调用一到达就上屏、当场落盘：等结果才显示，慢工具期间界面上什么都看不到；
+            // 等结果才落盘，结果没来这一条调用就永远不在历史里。
+            ExternalStreamEvent::ToolCall { id, name, input } => {
+                let call_event = external_tool_call_event(&id, &name, &input);
+                send_assistant_tool_event(self.on_delta, &call_event);
+                self.persist_tool_event(call_event);
+            }
+            ExternalStreamEvent::ToolResult {
+                id,
+                output,
+                is_error,
+            } => {
+                // 只存真的结果。调用帧没到时**不**补一条「unknown 调用」：那会把 CLI
+                // 没发生过的事写进历史；前端对没有对应块的结果本来就静默跳过
+                // （`stream_runtime` 的结果投影找不到工具块时什么都不做），补推一帧
+                // 只会让人在界面上看到一个不存在的工具。宁可这条结果暂不显示，
+                // 也不在历史和界面上各造一次。
+                let result_event = external_tool_result_event(&id, &output, is_error);
+                send_assistant_tool_result_event(self.on_delta, &result_event);
+                self.persist_tool_event(result_event);
+            }
+        }
+    }
+
+    /// 一条工具事件落盘。失败只记第一处，收尾时变成可见错误。
+    fn persist_tool_event(&mut self, tool_event: serde_json::Value) {
+        if let Err(err) = persist_external_tool_event(
+            self.state,
+            self.conversation_id,
+            self.assistant_message_id,
+            tool_event,
+        ) {
+            if self.persist_error.is_none() {
+                self.persist_error = Some(format!("外部执行工具事件落盘失败：{err}"));
+            }
+            runtime_log_warn(format!(
+                "[聊天] 失败 任务=外部执行工具事件落盘 会话={} 原因={err}",
+                self.conversation_id
+            ));
+        }
+    }
+}
+
+async fn run_external_turn(
+    input: &SendChatRequest,
+    binding: &ExternalAgentBinding,
+    state: &AppState,
+    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
+) -> Result<SendChatResult, String> {
+    let conversation_id = input
+        .session
+        .as_ref()
+        .and_then(|session| session.conversation_id.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "外部执行需要 conversationId。".to_string())?
+        .to_string();
+    let user_text = external_turn_user_text(input);
+    if user_text.is_empty() {
+        // trigger_only 的用户消息由调用方落库，正文也只能由调用方带过来。
+        // 少带这一项时要说清是哪一侧缺了，别让后来人猜「是不是 CLI 没回话」。
+        return Err(if input.trigger_only {
+            "外部执行需要非空消息正文：trigger_only 路径由调用方落用户消息，必须同时把本轮原话放进 payload.text。".to_string()
+        } else {
+            "外部执行需要非空消息正文。".to_string()
+        });
+    }
+    let request_id = input
+        .trace_id
+        .clone()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| format!("ext-{}", Uuid::new_v4()));
+
+    // 委托线程的会话只存在于委托运行时里：这一步先判它，后面每一次写入都要按它分路。
+    let delegate_conversation = resolve_delegate_conversation(state, &conversation_id);
+
+    // 两个口径分别来自调用方，不能合成一个字段：
+    // - `trigger_only = true`：本轮用户原话已由调用方落库（调度器、远程入站、headless 都先落），
+    //   这里只负责 assistant 侧；
+    // - `assistant_message_id` 非空：本轮空壳已建好（调度器先建壳再触发），空则本轮自己建。
+    //   内置通路判「要不要建壳」用的也是这个字段。
+    let reuse_user_message = input.trigger_only;
+    let provided_assistant_message_id = input
+        .assistant_message_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    let reuse_assistant_shell = provided_assistant_message_id.is_some();
+
+    // 1. 用户消息：调用方已落就复用，不再写一条。重复写会在历史里留下两条一样的问句。
+    if !reuse_user_message {
+        let user_message = ChatMessage {
+            id: format!("msg-{}", Uuid::new_v4()),
+            role: "user".to_string(),
+            created_at: now_iso(),
+            speaker_agent_id: input.speaker_agent_id.clone(),
+            parts: vec![MessagePart::Text {
+                text: user_text.clone(),
+                reasoning_content: None,
+            }],
+            extra_text_blocks: Vec::new(),
+            provider_meta: None,
+            tool_call: None,
+            mcp_call: None,
+            meme_annotations: None,
+        };
+        // 委托会话与普通会话都在会话服务里写：它按 conversation_id 决定落哪份存储。
+        conversation_service_v2()
+            .append_user_message(
+                state,
+                &UserMessageAppendInput {
+                    conversation_id: conversation_id.clone(),
+                    message: user_message,
+                    memory_recall_ids: Vec::new(),
+                },
+            )
+            .await?;
+    }
+
+    // 2. assistant 空壳：前端靠它的 id 把流式正文拼到同一张卡片上。已有壳就复用。
+    let assistant_message_id = provided_assistant_message_id
+        .unwrap_or_else(|| format!("msg-{}", Uuid::new_v4()));
+    if !reuse_assistant_shell {
+        // 空壳的署名是「这一轮谁在执行」，不是「谁发起的」：独立委托里
+        // `input.speaker_agent_id` 是发起者（源人格），执行者是 `session.agent_id`
+        // （外部智能体）。用错会把回复挂到发起者名下。
+        let speaker_agent_id = input
+            .session
+            .as_ref()
+            .map(|session| session.agent_id.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .or_else(|| input.speaker_agent_id.clone())
+            .unwrap_or_default();
+        conversation_service_v2().bootstrap_streaming_assistant_message(
+            state,
+            &AssistantMessageBootstrapInput {
+                conversation_id: conversation_id.clone(),
+                assistant_message_id: assistant_message_id.clone(),
+                speaker_agent_id,
+                created_at: Some(now_iso()),
+                provider_meta_patch: None,
+                compaction_preserved_messages: None,
+            },
+        )?;
+    }
+
+    // 3. 起外部 CLI，边收边推。
+    let backend = binding.backend.trim();
+    let client = external_client_for(backend, binding.program.as_deref()).ok_or_else(|| {
+        format!("不认识的外部执行后端：{backend}")
+    })?;
+    let cwd = resolve_external_cwd(
+        state,
+        &conversation_id,
+        binding.cwd.as_deref(),
+        delegate_conversation.as_ref(),
+    );
+    let resume_session_id = binding
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    let cancel = tokio_util::sync::CancellationToken::new();
+    // 父 future 被丢弃时（上游 abort、同步委托超时掐掉），下面 spawn 出去的 stop_watch
+    // 与 runner 不随它消失：它们会继续等一个永远不会来的停止信号，CLI 进程也就一直跑。
+    // drop_guard 在这种情况下取消令牌，两条任务自己收口，进程树跟着被杀。
+    // 正常返回时它也触发，但那时 runner 已经结束，没有副作用。
+    let _cancel_guard = cancel.clone().drop_guard();
+
+    // 停止信号：外部 CLI 不会自己问我们要不要停，只能我们自己盯。
+    // 盯的是本轮 request_id，不是会话——同一会话里上一轮的停止信号不该落到这一轮头上。
+    let stop_watch = {
+        let state = state.clone();
+        let cancel = cancel.clone();
+        let request_id = request_id.clone();
+        tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(EXTERNAL_STOP_POLL_INTERVAL).await;
+                if cancel.is_cancelled() {
+                    return;
+                }
+                if round_stop_requested(&state, &[request_id.clone()]) {
+                    cancel.cancel();
+                    return;
+                }
+            }
+        })
+    };
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<ExternalStreamEvent>(64);
+    let turn = external_turn_request(binding, user_text.clone(), cwd, resume_session_id, cancel.clone());
+    let mut runner = tokio::spawn(async move { client.run_turn(turn, tx).await });
+
+    // 这一轮的累计状态只有一个持有者：流循环与收尾排空都走它。
+    let mut collector = ExternalTurnCollector {
+        state,
+        on_delta,
+        conversation_id: &conversation_id,
+        assistant_message_id: &assistant_message_id,
+        request_id: &request_id,
+        text: String::new(),
+        thinking: String::new(),
+        session_id: None,
+        persist_error: None,
+    };
+    // 循环的出口就是这一轮的终态：两个分支各自 break 出结论，不存在「先给个默认值再被覆盖」。
+    let stop_reason: ExternalStopReason = loop {
+        tokio::select! {
+            event = rx.recv() => {
+                match event {
+                    // 所有事件都从这一个口进去：文本、思考、会话 id、工具调用与结果。
+                    Some(event) => collector.consume(event),
+                    // 通道先关不等于这一轮正常结束：起进程失败、进程秒退，都会让
+                    // 发送端先被丢掉，而两个分支此时同时就绪。这里必须去问执行任务的
+                    // 结论，否则失败会被当成「跑完了、什么都没说」，界面上只剩空回复。
+                    None => {
+                        let outcome = match (&mut runner).await {
+                            Ok(Ok(output)) => Ok(Ok(output)),
+                            Ok(Err(err)) => Ok(Err(err.to_string())),
+                            Err(err) => Err(format!("外部执行任务异常：{err}")),
+                        };
+                        let (closed_session_id, reason) = resolve_closed_channel_stop(outcome);
+                        if let Some(id) = closed_session_id {
+                            collector.session_id = Some(id);
+                        }
+                        break reason;
+                    }
+                }
+            }
+            result = &mut runner => {
+                let reason = match result {
+                    Ok(Ok(output)) => {
+                        if let Some(id) = output.session_id {
+                            collector.session_id = Some(id);
+                        }
+                        output.stop_reason
+                    }
+                    Ok(Err(err)) => ExternalStopReason::Failed(err.to_string()),
+                    Err(err) => ExternalStopReason::Failed(format!("外部执行任务异常：{err}")),
+                };
+                // 进程已经收口，通道里可能还压着最后一帧：文本、思考、工具事件全部走
+                // 同一个消费口排空。只处理文本的话，尾帧的思考与工具事件会静默消失。
+                while let Ok(event) = rx.try_recv() {
+                    collector.consume(event);
+                }
+                break reason;
+            }
+        }
+    };
+    stop_watch.abort();
+
+    // 4. 收尾：正文落库 → 续接写回 → 告诉前端。工具事件在到达时就已逐条落盘，
+    //    这里不需要再补写任何一条——补写就是在猜 CLI 没说过的话。
+    let ExternalTurnCollector {
+        text,
+        thinking,
+        session_id,
+        persist_error,
+        ..
+    } = collector;
+
+    let failed_message = match &stop_reason {
+        ExternalStopReason::Failed(reason) => Some(reason.clone()),
+        _ => None,
+    };
+    // 正文落盘失败在这里记账，不在现场返回：后面还有续接与可见收尾要走。
+    let mut finalize_error: Option<String> = None;
+    // 只有思考也算产出：CLI 只回了推理、或者正文被取消而思考已经产出时，那一份思考
+    // 同样要留在历史里，否则重进会话就什么都没了。
+    if text.is_empty()
+        && thinking.is_empty()
+        && failed_message.is_none()
+        && stop_reason == ExternalStopReason::Cancelled
+    {
+        // 取消且一个字都没产出：assistant 空壳留着，正文为空，由前端显示成「已停止」。
+        runtime_log_info(format!(
+            "[聊天] 跳过 任务=外部执行收尾写正文 原因=被取消且无正文无思考 会话={conversation_id}"
+        ));
+    } else {
+        let final_text = match &failed_message {
+            Some(reason) if text.is_empty() => format!("外部执行失败：{reason}"),
+            _ => text.clone(),
+        };
+        // 正文落盘失败不在这里返回：把续接写回、可见收尾都走完，再统一报错。
+        // 提前 `?` 出去会让后面每一步都跳过，用户只看到一条 Err，界面停在流式中。
+        if let Err(err) = persist_external_final_text(
+            state,
+            &conversation_id,
+            &assistant_message_id,
+            &final_text,
+            if thinking.is_empty() {
+                None
+            } else {
+                Some(thinking.as_str())
+            },
+        ) {
+            runtime_log_warn(format!(
+                "[聊天] 失败 任务=外部执行收尾写正文 会话={conversation_id} 原因={err}"
+            ));
+            finalize_error = Some(format!("外部执行正文落盘失败：{err}"));
+        }
+    }
+
+    // 续接写回排在正文之后：正文是这一轮的产物，先保住它。
+    // 委托线程不写（一次委托只跑一次，没有第二轮可续）。
+    let continuation_error = match write_back_external_session_id(
+        state,
+        &conversation_id,
+        binding,
+        session_id.as_deref(),
+        delegate_conversation.is_some(),
+    ) {
+        Ok(()) => None,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[聊天] 失败 任务=写回外部续接会话 会话={conversation_id} 原因={err}"
+            ));
+            // 下一轮会新开一个外部会话，界面上看不出来，必须走既有报错出口说明。
+            Some(format!("外部执行续接信息写回失败，下一轮将新开会话：{err}"))
+        }
+    };
+    // 报错只报最要紧的那一条，顺序是「根因 → 产物 → 部分历史 → 下一轮」：
+    // CLI 自己失败是根因；正文没落盘等于这一轮白跑；工具事件缺一段是历史不全；
+    // 续接失败只决定下一轮要不要新开会话。
+    let visible_error = failed_message
+        .clone()
+        .or_else(|| finalize_error.clone())
+        .or_else(|| persist_error.clone())
+        .or_else(|| continuation_error.clone());
+
+    // trigger_only 的终态由调度器发（它已经发过 roundStarted），这里再发一次会多出一条终态。
+    // 独立委托的通道是 noop，推了也没人收。
+    if !input.trigger_only {
+        push_round_completed(
+            on_delta,
+            &conversation_id,
+            &request_id,
+            &text,
+            visible_error.as_deref(),
+        );
+    }
+
+    // 委托一次只跑一次：用户打断要按既有取消语义返回，否则上游把「空正文 + Ok」
+    // 填成「已处理完成」。前台会话保持原样，它的停止由调度层收口。
+    if delegate_conversation.is_some() && stop_reason == ExternalStopReason::Cancelled {
+        return Err(CHAT_ABORTED_BY_USER_ERROR.to_string());
+    }
+
+    if let Some(reason) = failed_message {
+        return Err(reason);
+    }
+
+    // 正文没落盘：这一轮最要紧的产物没保住，必须让用户看到，不能只留一行日志。
+    if let Some(err) = finalize_error {
+        return Err(err);
+    }
+
+    // 工具事件落盘失败：历史缺了一段。正文已经写进去了，报错只用来告诉用户缺了什么。
+    if let Some(err) = persist_error {
+        return Err(err);
+    }
+
+    // 没有更严重的失败时，续接失败才作为这一轮的报错出去：trigger_only 由调度器
+    // 用同一个 Err 发 round_failed，界面可见。正文已经落盘，不会因此丢。
+    if let Some(err) = continuation_error {
+        return Err(err);
+    }
+
+    let assistant_message = match delegate_conversation {
+        Some(_) => resolve_delegate_conversation(state, &conversation_id).and_then(|conversation| {
+            conversation
+                .messages
+                .into_iter()
+                .find(|message| message.id.trim() == assistant_message_id)
+        }),
+        None => conversation_service_v2()
+            .get_raw_message_by_id(state, &conversation_id, &assistant_message_id)
+            .ok(),
+    };
+    Ok(SendChatResult {
+        conversation_id: conversation_id.clone(),
+        latest_user_text: user_text,
+        assistant_text: text.clone(),
+        final_response_text: text,
+        archived_before_send: false,
+        assistant_message,
+        provider_prompt_tokens: None,
+        estimated_prompt_tokens: None,
+        effective_prompt_tokens: None,
+        effective_prompt_source: None,
+        context_window_tokens: None,
+        max_output_tokens: None,
+        context_usage_percent: None,
+        remote_im_reply_decision: None,
+        remote_im_reply_target: None,
+        usage: None,
+        activation_request_id: Some(request_id),
+    })
+}
+
+#[cfg(test)]
+mod external_cli_target_tests {
+    use super::*;
+
+    /// codebuddy 走 claude 那条通道，默认程序名是它自己。
+    ///
+    /// 两半一起才成立：家族决定用哪个适配器（claude → `ClaudeClient`，参数组是
+    /// stream-json 双向），程序名决定起哪个可执行体。只对一半就会错配——家族对了但
+    /// 程序名落回适配器默认的 `claude`，就是安静地跑错一家 CLI。
+    #[test]
+    fn codebuddy_runs_through_the_claude_family() {
+        assert_eq!(
+            external_cli_target("codebuddy", None),
+            Some(("claude".to_string(), "codebuddy".to_string()))
+        );
+        // 人格里显式写了程序名时以它为准（换了安装路径或别名）。
+        assert_eq!(
+            external_cli_target("codebuddy", Some(r"D:\tools\codebuddy.cmd")),
+            Some(("claude".to_string(), r"D:\tools\codebuddy.cmd".to_string()))
+        );
+    }
+
+    /// 续接判据比的是 (家族, 程序)：同家族不同程序算两家，不能互相续接。
+    #[test]
+    fn codebuddy_and_claude_are_not_the_same_cli() {
+        let claude = external_cli_target("claude", None).expect("claude 可起");
+        let codebuddy = external_cli_target("codebuddy", None).expect("codebuddy 可起");
+        assert_ne!(
+            claude, codebuddy,
+            "同一个家族也得靠程序名区分，否则改一家会续接到另一家的会话"
+        );
+    }
+
+    /// codex 是自己那条通道，别被顺手并进 claude 家族。
+    #[test]
+    fn codex_keeps_its_own_family() {
+        assert_eq!(
+            external_cli_target("codex", None),
+            Some(("codex".to_string(), "codex".to_string()))
+        );
+    }
+
+    /// pi 也有自己一族：它走 headless JSON 事件流，不能落进 ACP 那条兜底分支。
+    ///
+    /// 漏了这条分派时 `external_cli_target("pi", …)` 会去 `acp_launch("pi")` 要参数、
+    /// 拿到 None，界面上就是「扫描得到、点开起不了」。
+    #[test]
+    fn pi_keeps_its_own_family() {
+        assert_eq!(
+            external_cli_target("pi", None),
+            Some(("pi".to_string(), "pi".to_string()))
+        );
+        assert_eq!(
+            external_cli_target("pi", Some(r"D:\tools\pi.cmd")),
+            Some(("pi".to_string(), r"D:\tools\pi.cmd".to_string()))
+        );
+    }
+}

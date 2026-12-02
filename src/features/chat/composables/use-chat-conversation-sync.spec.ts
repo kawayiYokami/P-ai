@@ -126,6 +126,60 @@ describe("applyConversationOverviewItemUpdated", () => {
     expect(bindings.unarchivedConversations.value[0].childConversations).toHaveLength(1);
   });
 
+  it("仅 externalModel 变化（会话里换模型）时必须替换列表项", () => {
+    const bindings = createBindings();
+    // 后端换模型只写 external_agent、不动 updatedAt：除外部字段外其余签名全一致
+    bindings.unarchivedConversations.value = [
+      {
+        ...overviewItem("a", "2026-08-09T11:00:00"),
+        externalModel: "claude-synth-sonnet",
+        externalThinkingLevel: "high",
+        externalBindingPresent: true,
+      },
+    ];
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+    const before = bindings.unarchivedConversations.value;
+
+    applyConversationOverviewItemUpdated({
+      conversation: {
+        ...overviewItem("a", "2026-08-09T11:00:00"),
+        externalModel: "claude-synth-opus",
+        externalThinkingLevel: "high",
+        externalBindingPresent: true,
+      },
+    });
+
+    // 被丢掉的话，切走再切回会显示切换前的模型
+    expect(bindings.unarchivedConversations.value).not.toBe(before);
+    expect(bindings.unarchivedConversations.value[0].externalModel).toBe("claude-synth-opus");
+  });
+
+  it("仅 externalBindingPresent 变化（会话不再绑外部 CLI）时必须替换列表项", () => {
+    const bindings = createBindings();
+    bindings.unarchivedConversations.value = [
+      {
+        ...overviewItem("a", "2026-08-09T11:00:00"),
+        externalModel: "claude-synth-sonnet",
+        externalThinkingLevel: null,
+        externalBindingPresent: true,
+      },
+    ];
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+    const before = bindings.unarchivedConversations.value;
+
+    applyConversationOverviewItemUpdated({
+      conversation: {
+        ...overviewItem("a", "2026-08-09T11:00:00"),
+        externalModel: null,
+        externalThinkingLevel: null,
+        externalBindingPresent: false,
+      },
+    });
+
+    expect(bindings.unarchivedConversations.value).not.toBe(before);
+    expect(bindings.unarchivedConversations.value[0].externalBindingPresent).toBe(false);
+  });
+
   it("lastError 变化时同步到会话错误文本，为空时清除", () => {
     const bindings = createBindings();
     bindings.unarchivedConversations.value = [

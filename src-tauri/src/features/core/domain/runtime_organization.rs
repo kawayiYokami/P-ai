@@ -118,15 +118,26 @@ fn available_delegate_teammates<'a>(
         .collect()
 }
 
-/// 摘要只展示人格名：一人一项，去重后保持原序。
+/// 摘要展示项：一人一项，去重后保持原序。
+///
+/// 外部智能体额外标出 id：它们与内置人格在同一份名单里，模型只有拿到 id（或唯一名称）
+/// 才能用 delegate.targetAgent 点名；内置人格不标，避免看起来也能被指定。
 fn available_delegate_teammate_names(agents: &[AgentProfile], current_agent_id: &str) -> Vec<String> {
     let mut seen = std::collections::HashSet::<String>::new();
     available_delegate_teammates(agents, current_agent_id)
         .into_iter()
-        .filter_map(|agent| {
+        .map(|agent| {
             let name = agent.name.trim().to_string();
-            seen.insert(name.clone()).then_some(name)
+            if agent.external.is_some() {
+                format!(
+                    "{name}（外部执行者，delegate.targetAgent 用 id：{}）",
+                    agent.id.trim()
+                )
+            } else {
+                name
+            }
         })
+        .filter(|label| seen.insert(label.clone()))
         .collect()
 }
 
@@ -190,6 +201,7 @@ mod runtime_organization_tests {
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         }
     }
 
@@ -206,6 +218,27 @@ mod runtime_organization_tests {
         let names = available_delegate_teammate_names(&agents, "leader");
 
         assert_eq!(names, vec!["副手".to_string()]);
+    }
+
+    /// 外部执行者在名单里带 id：模型只有拿到 id 才能用 targetAgent 点名；内置人格不带。
+    #[test]
+    fn available_delegate_teammates_should_mark_external_agents_with_id() {
+        let source = agent_profile("source", "发起者");
+        let internal = agent_profile("internal", "内置队友");
+        let mut external = agent_profile("ext-codex", "小码");
+        external.external = Some(ExternalAgentSpec {
+            backend: "codex".to_string(),
+            ..ExternalAgentSpec::default()
+        });
+
+        let agents = vec![source, internal, external];
+        let labels = available_delegate_teammate_names(&agents, "source");
+
+        assert_eq!(labels[0], "内置队友");
+        assert_eq!(
+            labels[1],
+            "小码（外部执行者，delegate.targetAgent 用 id：ext-codex）"
+        );
     }
 
     #[test]

@@ -82,6 +82,7 @@
             issues: Vec::new(),
             issue_next_number: 0,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }
@@ -419,6 +420,1037 @@
             !round_stop_requested(&state, &round_ids),
             "别人的号不许命中这一轮"
         );
+    }
+
+    /// 外部通道：会话绑定了外部执行者，这一轮就不进 PAI 调度，交给外部 CLI 跑完落盘。
+    ///
+    /// **开发专用**：这里绑的是「显式绑定」那条通道（`dev_bind_external_agent` 写的那种），
+    /// 它只存在于开发构建里；正式构建没有这条路径，普通会话永远走内置分派。这条用例钉的是
+    /// 「显式绑定能把一轮交给外部 CLI，并把续接 id 写回会话」，不作为生产分派的验收依据。
+    #[test]
+    fn external_bound_conversation_runs_through_the_external_channel() {
+        let runtime = test_runtime();
+        runtime.block_on(async {
+            let state = test_chat_runtime_state();
+            let now = now_iso();
+            let conversation = test_chat_conversation("conversation-external-turn", "active", &now);
+            state_schedule_conversation_persist(&state, &conversation)
+                .expect("persist conversation");
+
+            // 假 CLI：吐一条会话 id、一条带工具调用的正文、一条工具结果，最后收尾。
+            let dir = std::env::temp_dir().join(format!("pai-external-{}", Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("建临时目录");
+            let script = dir.join("fake-claude.cmd");
+            let body = concat!(
+                "@echo off\n",
+                "echo {\"type\":\"system\",\"session_id\":\"ses-9\"}\n",
+                "echo {\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[",
+                "{\"type\":\"text\",\"text\":\"hello\"},",
+                "{\"type\":\"tool_use\",\"id\":\"call-1\",\"name\":\"Bash\",\"input\":{\"command\":\"pwd\"}}]}}\n",
+                "echo {\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[",
+                "{\"type\":\"tool_result\",\"tool_use_id\":\"call-1\",\"content\":\"C:/work\",\"is_error\":false}]}}\n",
+                "echo {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"ses-9\",\"result\":\"done\"}\n",
+            );
+            // `.cmd` 必须 CRLF，否则 cmd.exe 会把续行符吃掉。
+            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假 CLI");
+
+            // 联调登记只放进程内（正式分派不看它）：这里显式登记这一轮交给外部 CLI。
+            write_dev_external_binding(
+                &state,
+                &conversation.id,
+                ExternalAgentBinding {
+                    backend: "claude".to_string(),
+                    program: Some(script.to_string_lossy().into_owned()),
+                    cwd: Some(dir.to_string_lossy().into_owned()),
+                    session_id: None,
+                    model: None,
+                    thinking_level: None,
+                },
+            )
+            .expect("登记外部执行者");
+
+            let channel = tauri::ipc::Channel::new(|_| Ok(()));
+            let request = SendChatRequest {
+                trigger_only: false,
+                session: Some(SessionSelector {
+                    api_config_id: None,
+                    agent_id: DEFAULT_AGENT_ID.to_string(),
+                    conversation_id: Some(conversation.id.clone()),
+                }),
+                payload: ChatInputPayload {
+                    text: Some("hi".to_string()),
+                    display_text: None,
+                    parts: None,
+                    images: None,
+                    audios: None,
+                    attachments: None,
+                    model: None,
+                    extra_text_blocks: None,
+                    mentions: None,
+                    provider_meta: None,
+                },
+                speaker_agent_id: None,
+                trace_id: Some("req-external-turn".to_string()),
+                assistant_message_id: None,
+                oldest_queue_created_at: None,
+                remote_im_activation_sources: Vec::new(),
+                runtime_context: None,
+            };
+
+            let result = send_chat_message_inner(request, &state, &channel, None)
+                .await
+                .expect("外部通道应当跑完一轮");
+            assert_eq!(
+                result.assistant_text, "hello",
+                "正文必须来自外部 CLI 的流，而不是 PAI 调度"
+            );
+
+            // 续接 id 写回会话绑定，下一次执行从它续上。
+            let binding = read_conversation_external_binding(&state, &conversation.id)
+                .expect("会话应当仍绑着外部执行者");
+            assert_eq!(binding.session_id.as_deref(), Some("ses-9"));
+
+            // 工具调用与结果按事件原样追加到这条 assistant 消息上。
+            let assistant_message = conversation_service_v2()
+                .get_raw_message_by_id(&state, &conversation.id, result
+                    .assistant_message
+                    .as_ref()
+                    .expect("应当带回 assistant 消息")
+                    .id
+                    .as_str())
+                .expect("读回 assistant 消息");
+            let tool_events = assistant_message.tool_call.unwrap_or_default();
+            assert_eq!(tool_events.len(), 2, "一条 tool_call + 一条 tool result");
+            assert_eq!(
+                tool_events[0]["tool_calls"][0]["id"].as_str(),
+                Some("call-1"),
+                "工具调用按原样落盘"
+            );
+            assert_eq!(
+                tool_events[1]["tool_call_id"].as_str(),
+                Some("call-1"),
+                "工具结果挂在同一个 call id 上"
+            );
+        });
+    }
+
+    /// 队员会话的智能体本身就是外部智能体：不需要在会话上再手动绑一次执行者，
+    /// 也不该因此退回内置调度。同时钉住「正文在 parts 里」这个前端真实形态。
+    ///
+    /// 前提是这确实是一条队员会话（`team.membership` 有值）：普通会话即使人格配了 external
+    /// 也永远走内置，见 `plain_conversation_is_never_dispatched_to_external`。
+    #[test]
+    fn conversation_whose_agent_is_external_should_use_the_external_channel() {
+        let runtime = test_runtime();
+        runtime.block_on(async {
+            let state = test_chat_runtime_state();
+            let now = now_iso();
+
+            let dir = std::env::temp_dir().join(format!("pai-ext-persona-{}", Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("建临时目录");
+            let script = dir.join("fake-claude.cmd");
+            let body = concat!(
+                "@echo off\n",
+                "echo {\"type\":\"system\",\"session_id\":\"ses-77\"}\n",
+                "echo {\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[",
+                "{\"type\":\"text\",\"text\":\"external-ok\"}]}}\n",
+                "echo {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"ses-77\",\"result\":\"done\"}\n",
+            );
+            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假 CLI");
+
+            let mut agents = state_read_agents_cached(&state).expect("读人格列表");
+            let mut external_agent = agents
+                .iter()
+                .find(|agent| agent.id == DEFAULT_AGENT_ID)
+                .or_else(|| agents.first())
+                .cloned()
+                .expect("至少有一个内置人格");
+            external_agent.id = "agent-external-by-persona".to_string();
+            external_agent.name = "外部测试".to_string();
+            external_agent.system_prompt = String::new();
+            external_agent.external = Some(ExternalAgentSpec {
+                backend: "claude".to_string(),
+                program: Some(script.to_string_lossy().into_owned()),
+                cwd: Some(dir.to_string_lossy().into_owned()),
+                model: None,
+                thinking_level: None,
+                models: Vec::new(),
+            });
+            agents.push(external_agent);
+            state_write_agents_cached(&state, &agents).expect("写入外部智能体");
+
+            let mut conversation =
+                test_chat_conversation("conversation-external-by-persona", "active", &now);
+            conversation.agent_id = "agent-external-by-persona".to_string();
+            // 队员会话才可能走外部：执行者由会话身份决定，不由人格上有没有 external 决定。
+            conversation.team.membership = Some(TeamMembership {
+                leader_conversation_id: "conversation-external-by-persona-leader".to_string(),
+                number: 1,
+                name: "外部队员".to_string(),
+                duty: String::new(),
+                pending_report: false,
+                pending_report_anchor: None,
+            });
+            state_schedule_conversation_persist(&state, &conversation)
+                .expect("persist conversation");
+
+            let channel = tauri::ipc::Channel::new(|_| Ok(()));
+            let request = SendChatRequest {
+                trigger_only: false,
+                session: Some(SessionSelector {
+                    api_config_id: None,
+                    agent_id: "agent-external-by-persona".to_string(),
+                    conversation_id: Some(conversation.id.clone()),
+                }),
+                // 前端真实形态：正文在 parts 里，text / displayText 都是空的。
+                payload: ChatInputPayload {
+                    text: None,
+                    display_text: None,
+                    parts: Some(vec![ChatIngressPart::Text {
+                        text: "盘点一下能力".to_string(),
+                    }]),
+                    images: None,
+                    audios: None,
+                    attachments: None,
+                    model: None,
+                    extra_text_blocks: None,
+                    mentions: None,
+                    provider_meta: None,
+                },
+                speaker_agent_id: None,
+                trace_id: Some("req-external-by-persona".to_string()),
+                assistant_message_id: None,
+                oldest_queue_created_at: None,
+                remote_im_activation_sources: Vec::new(),
+                runtime_context: None,
+            };
+
+            let result = send_chat_message_inner(request, &state, &channel, None)
+                .await
+                .expect("人格是外部智能体时应当走外部通道");
+            assert_eq!(
+                result.assistant_text, "external-ok",
+                "正文必须来自外部 CLI，而不是内置调度"
+            );
+
+            let binding = read_conversation_external_binding(&state, &conversation.id)
+                .expect("跑完一轮后会话应当带上外部绑定");
+            assert_eq!(
+                binding.session_id.as_deref(),
+                Some("ses-77"),
+                "续接 id 要写回会话，下一次从这里续上"
+            );
+        });
+    }
+
+    /// 续接身份按「实际会起的可执行体」判，不按文件名主干。
+    ///
+    /// 场景清单对应 `same_external_cli_identity` 的四种取舍：不同目录的同名程序不算同一个、
+    /// 缺省与显式默认名算同一个、换模型/档位不影响、换 backend 或换了起不了的 backend
+    /// 都不续接。
+    #[test]
+    fn external_resume_identity_follows_the_actual_program() {
+        let binding = |backend: &str, program: Option<&str>| ExternalAgentBinding {
+            backend: backend.to_string(),
+            program: program.map(str::to_string),
+            cwd: None,
+            session_id: None,
+            model: None,
+            thinking_level: None,
+        };
+
+        // 不同目录下的同名可执行体不是同一个 CLI：宁可新建，不拿旧 id 去续别人的会话。
+        assert!(
+            !same_external_cli_identity(
+                &binding("codex", Some("tools/a/codex.cmd")),
+                &binding("codex", Some("tools/b/codex.cmd")),
+            ),
+            "同名不同目录不算同一个可执行体"
+        );
+
+        // 缺省 program 归到适配器默认名：缺省与显式写同一个名字是同一个程序。
+        assert!(
+            same_external_cli_identity(&binding("claude", None), &binding("claude", Some("claude"))),
+            "缺省与显式默认名应当续接"
+        );
+        assert!(
+            same_external_cli_identity(&binding("qoder", None), &binding("qoder", Some("qodercli"))),
+            "ACP 家族的缺省程序名来自 acp_launch"
+        );
+
+        // 换模型或档位不影响续接身份。
+        let mut with_selection = binding("claude", None);
+        with_selection.model = Some("claude-sonnet-4-5".to_string());
+        with_selection.thinking_level = Some("high".to_string());
+        assert!(
+            same_external_cli_identity(&binding("claude", None), &with_selection),
+            "换模型不该重置外部会话"
+        );
+
+        // 换 backend 就是换 CLI。
+        assert!(
+            !same_external_cli_identity(&binding("claude", None), &binding("codex", None)),
+            "换 backend 不续接"
+        );
+
+        // backend 大小写不影响续接身份：归一化之后 `Claude` 与 `claude` 是同一个程序。
+        //
+        // 旧实现让大写那一侧落进 ACP 兜底、起不来，于是「配置把 backend 写成大写」被
+        // 变成了「悄悄丢掉续接，每轮都新建会话」——这正是归一化要修的那另一半。
+        assert!(
+            same_external_cli_identity(&binding("claude", None), &binding("Claude", None)),
+            "backend 大小写不影响续接身份"
+        );
+    }
+
+    /// 本轮执行期间被 dev 命令重绑到另一个 CLI 时，旧轮的 session id 不能写进新绑定。
+    ///
+    /// 这是 `write_back_external_session_id` 的槽分路：身份同一才续写，不同就让这条 session
+    /// 作废。否则下一轮新 CLI 会拿着一个属于别人家的会话 id 去 resume。
+    #[test]
+    fn dev_rebind_mid_round_does_not_mix_the_old_session_into_the_new_binding() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let conversation = test_chat_conversation("conversation-dev-rebind", "active", &now);
+        state_schedule_conversation_persist(&state, &conversation)
+            .expect("persist conversation");
+
+        let round_binding = |backend: &str| ExternalAgentBinding {
+            backend: backend.to_string(),
+            program: Some(backend.to_string()),
+            cwd: None,
+            session_id: None,
+            model: None,
+            thinking_level: None,
+        };
+
+        // 本轮按 claude 起跑，跑的过程中被重绑成 codex。
+        write_dev_external_binding(&state, &conversation.id, round_binding("codex"))
+            .expect("轮中重绑");
+        write_back_external_session_id(
+            &state,
+            &conversation.id,
+            &round_binding("claude"),
+            Some("ses-claude"),
+            false,
+        )
+        .expect("写回");
+
+        let binding =
+            read_conversation_external_binding(&state, &conversation.id).expect("登记仍在");
+        assert_eq!(binding.backend, "codex", "新绑定不该被换回去");
+        assert_eq!(
+            binding.session_id, None,
+            "旧轮的 session 属于另一个 CLI，不能写进新绑定"
+        );
+
+        // 同一身份下（哪怕重绑过一次）续接 id 照写。
+        write_back_external_session_id(
+            &state,
+            &conversation.id,
+            &round_binding("codex"),
+            Some("ses-codex"),
+            false,
+        )
+        .expect("写回");
+        let binding =
+            read_conversation_external_binding(&state, &conversation.id).expect("登记仍在");
+        assert_eq!(binding.session_id.as_deref(), Some("ses-codex"));
+    }
+
+    /// 换模型不得顺手把会话的思考档位抹掉。
+    ///
+    /// 输入区没有档位入口，切换模型时 `thinking_level` 恒为 `None`。早先实现无条件覆盖，
+    /// 于是人物上配的 `high` 会在换模型那一刻被静默清空、下一轮退回 CLI 默认。
+    /// 这条守卫锁住「只换模型时档位保持原样」，也锁住「显式要求改档位时才真的改」。
+    #[test]
+    fn switching_external_model_keeps_the_conversation_thinking_level() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let mut agents = state_read_agents_cached(&state).expect("读人格列表");
+        let mut external_agent = agents.first().cloned().expect("至少有一个内置人格");
+        external_agent.id = "agent-switch-model".to_string();
+        external_agent.name = "换模型测试".to_string();
+        external_agent.system_prompt = String::new();
+        external_agent.external = Some(ExternalAgentSpec {
+            backend: "claude".to_string(),
+            program: Some("claude".to_string()),
+            cwd: None,
+            model: Some("persona-default".to_string()),
+            thinking_level: Some("high".to_string()),
+            models: Vec::new(),
+        });
+        agents.push(external_agent);
+        state_write_agents_cached(&state, &agents).expect("写入外部智能体");
+
+        let mut conversation =
+            test_chat_conversation("conversation-switch-model", "active", &now);
+        conversation.agent_id = "agent-switch-model".to_string();
+        conversation.team.membership = Some(TeamMembership {
+            leader_conversation_id: "conversation-switch-model-leader".to_string(),
+            number: 1,
+            name: "换模型队员".to_string(),
+            duty: String::new(),
+            pending_report: false,
+            pending_report_anchor: None,
+        });
+        conversation.external_agent = Some(ExternalAgentBinding {
+            backend: "claude".to_string(),
+            program: Some("claude".to_string()),
+            cwd: None,
+            session_id: Some("ses-keep".to_string()),
+            model: Some("old-model".to_string()),
+            thinking_level: Some("high".to_string()),
+        });
+        state_schedule_conversation_persist(&state, &conversation)
+            .expect("persist conversation");
+
+        // 只换模型：档位不动。
+        set_conversation_external_model_inner(&state, &conversation.id, Some("new-model"), None, false)
+            .expect("写会话模型");
+        let binding =
+            read_conversation_external_binding(&state, &conversation.id).expect("仍是外部会话");
+        assert_eq!(binding.model.as_deref(), Some("new-model"), "模型要换成新的");
+        assert_eq!(
+            binding.thinking_level.as_deref(),
+            Some("high"),
+            "只换模型时档位必须保持原样，不能被顺手清空"
+        );
+        assert_eq!(
+            binding.session_id.as_deref(),
+            Some("ses-keep"),
+            "换模型不算换 CLI，续接 id 要留住"
+        );
+
+        // 显式要求改档位：这次才真的写进去。
+        set_conversation_external_model_inner(
+            &state,
+            &conversation.id,
+            Some("new-model"),
+            Some("low"),
+            true,
+        )
+        .expect("写会话档位");
+        let binding =
+            read_conversation_external_binding(&state, &conversation.id).expect("仍是外部会话");
+        assert_eq!(
+            binding.thinking_level.as_deref(),
+            Some("low"),
+            "显式要求改档位时才覆盖"
+        );
+    }
+
+    /// 队员人格撤销之后，会话上的旧绑定不再被当成执行配置。
+    ///
+    /// 元数据里的旧 binding 只是续接 id 的存放处：人格不再提供外部配置，它就不能继续指挥
+    /// CLI，也不能把旧模型带回来。
+    #[test]
+    fn revoked_team_member_agent_stops_external_dispatch() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let mut agents = state_read_agents_cached(&state).expect("读人格列表");
+        let mut external_agent = agents.first().cloned().expect("至少有一个内置人格");
+        external_agent.id = "agent-team-external-revoked".to_string();
+        external_agent.name = "撤外部测试".to_string();
+        external_agent.system_prompt = String::new();
+        external_agent.external = Some(ExternalAgentSpec {
+            backend: "claude".to_string(),
+            program: Some("claude".to_string()),
+            cwd: None,
+            model: Some("claude-sonnet-4-5".to_string()),
+            thinking_level: Some("high".to_string()),
+            models: Vec::new(),
+        });
+        agents.push(external_agent);
+        state_write_agents_cached(&state, &agents).expect("写入外部智能体");
+
+        let mut conversation =
+            test_chat_conversation("conversation-team-member-revoked", "active", &now);
+        conversation.agent_id = "agent-team-external-revoked".to_string();
+        conversation.team.membership = Some(TeamMembership {
+            leader_conversation_id: "conversation-team-member-revoked-leader".to_string(),
+            number: 1,
+            name: "撤外部队员".to_string(),
+            duty: String::new(),
+            pending_report: false,
+            pending_report_anchor: None,
+        });
+        // 历史数据：上一轮写回留下的旧绑定，模型还是那时候的值。
+        conversation.external_agent = Some(ExternalAgentBinding {
+            backend: "claude".to_string(),
+            program: Some("claude".to_string()),
+            cwd: None,
+            session_id: Some("ses-old".to_string()),
+            model: Some("old-model".to_string()),
+            thinking_level: Some("low".to_string()),
+        });
+        state_schedule_conversation_persist(&state, &conversation)
+            .expect("persist conversation");
+
+        let binding = read_conversation_external_binding(&state, &conversation.id)
+            .expect("人格在的时候应当认外部执行者");
+        // 模型与档位属于会话：这条会话上记过模型就以会话为准，
+        // 人格上那份只是新建会话时的默认值，不回头覆盖已有会话。
+        assert_eq!(
+            binding.model.as_deref(),
+            Some("old-model"),
+            "模型来自会话记录，不是人格上的默认值"
+        );
+        assert_eq!(
+            binding.thinking_level.as_deref(),
+            Some("low"),
+            "档位同样来自会话记录"
+        );
+        assert_eq!(binding.session_id.as_deref(), Some("ses-old"), "同一 CLI 续接旧会话");
+
+        // 撤销外部配置：人格不再提供 external，等同于停用之后拿不到执行配置。
+        let mut agents = state_read_agents_cached(&state).expect("读人格列表");
+        if let Some(agent) = agents
+            .iter_mut()
+            .find(|agent| agent.id == "agent-team-external-revoked")
+        {
+            agent.external = None;
+        }
+        state_write_agents_cached(&state, &agents).expect("撤掉外部配置");
+
+        assert!(
+            read_conversation_external_binding(&state, &conversation.id).is_none(),
+            "人格不再提供外部配置后，旧快照不能把这个会话拽回外部"
+        );
+    }
+
+    /// 普通会话永远内置：人格上配了 external 也不算。
+    ///
+    /// 判据是会话身份（`team.membership`），不是人格配置。否则用户把某个内置人格配成外部
+    /// 之后，所有用到它的普通会话都会换成外部 CLI 执行，远程联系人应答也会被一起带走。
+    #[test]
+    fn plain_conversation_is_never_dispatched_to_external() {
+        let state = test_chat_runtime_state();
+        let mut agents = state_read_agents_cached(&state).expect("读人格列表");
+        let mut external_agent = agents.first().cloned().expect("至少有一个内置人格");
+        external_agent.id = "agent-external-for-plain".to_string();
+        external_agent.name = "普通会话外部测试".to_string();
+        external_agent.system_prompt = String::new();
+        external_agent.external = Some(ExternalAgentSpec {
+            backend: "claude".to_string(),
+            program: Some("pai-local-agent.cmd".to_string()),
+            cwd: None,
+            model: Some("claude-sonnet-4-5".to_string()),
+            thinking_level: Some("high".to_string()),
+            models: Vec::new(),
+        });
+        agents.push(external_agent);
+        state_write_agents_cached(&state, &agents).expect("写入外部智能体");
+
+        let now = now_iso();
+        let mut conversation =
+            test_chat_conversation("conversation-plain-with-external-agent", "active", &now);
+        conversation.agent_id = "agent-external-for-plain".to_string();
+        // 历史数据里留着旧绑定也一样：普通会话不看它，也不拿它续接。
+        conversation.external_agent = Some(ExternalAgentBinding {
+            backend: "claude".to_string(),
+            program: Some("claude".to_string()),
+            cwd: None,
+            session_id: Some("ses-plain".to_string()),
+            model: Some("old-model".to_string()),
+            thinking_level: None,
+        });
+        state_schedule_conversation_persist(&state, &conversation)
+            .expect("persist conversation");
+
+        assert!(
+            read_conversation_external_binding(&state, &conversation.id).is_none(),
+            "普通会话没有 membership，不该因为人格配了 external 就走外部"
+        );
+    }
+
+    /// 委托线程不经过这条路径。
+    ///
+    /// 委托会话不在会话库里，它的执行者由委托自己的路径按目标人格直读 spec
+    /// （`delegate_runtime::delegate_external_spec`），不走会话绑定判定。这里钉住的是
+    /// 「本函数对外部人格已经没有任何入口」：签名单上就没有「请求里点名的人格」这个来源，
+    /// 普通会话与远程应答也就不可能靠一次请求参数被偷成外部执行。
+    #[test]
+    fn delegate_conversations_are_not_resolved_by_conversation_binding() {
+        let state = test_chat_runtime_state();
+        let mut agents = state_read_agents_cached(&state).expect("读人格列表");
+        let mut external_agent = agents.first().cloned().expect("至少有一个内置人格");
+        external_agent.id = "agent-delegate-external".to_string();
+        external_agent.name = "委托外部测试".to_string();
+        external_agent.system_prompt = String::new();
+        external_agent.external = Some(ExternalAgentSpec {
+            backend: "claude".to_string(),
+            program: Some("pai-local-agent.cmd".to_string()),
+            cwd: None,
+            model: None,
+            thinking_level: None,
+            models: Vec::new(),
+        });
+        agents.push(external_agent);
+        state_write_agents_cached(&state, &agents).expect("写入外部智能体");
+
+        // 会话 id 在会话库里根本不存在，模拟委托线程；即使人格里挂着 external，本函数也不接管。
+        assert!(
+            read_conversation_external_binding(&state, "delegate-not-in-conversation-store")
+                .is_none(),
+            "委托会话的执行者由委托路径解析，不从会话绑定取"
+        );
+    }
+
+    /// 委托会话的消息只能落进委托存储：走会话库会直接报「会话不存在」。
+    #[test]
+    fn delegate_conversation_accepts_appended_user_message() {
+        let runtime = test_runtime();
+        runtime.block_on(async {
+            let state = test_chat_runtime_state();
+            let now = now_iso();
+            let entry = delegate_store_create_delegate(
+                &state.data_path,
+                &DelegateCreateInput {
+                    kind: "delegate".to_string(),
+                    conversation_id: "root-conversation".to_string(),
+                    parent_delegate_id: None,
+                    source_agent_id: "source-agent".to_string(),
+                    target_agent_id: DEFAULT_AGENT_ID.to_string(),
+                    title: "委托存储守卫".to_string(),
+                    why: "验证委托会话收得下用户消息".to_string(),
+                    goal: "验证委托会话写入".to_string(),
+                    todo: String::new(),
+                    prompt: String::new(),
+                    notify_assistant_when_done: false,
+                    call_stack: Vec::new(),
+                },
+            )
+            .expect("create delegate record");
+            let mut conversation = test_chat_conversation(&entry.delegate_id, "active", &now);
+            conversation.conversation_kind = CONVERSATION_KIND_DELEGATE.to_string();
+            conversation.root_conversation_id = Some(entry.conversation_id.clone());
+            conversation.delegate_id = Some(entry.delegate_id.clone());
+            conversation.messages.push(ChatMessage {
+                id: "msg-seed".to_string(),
+                role: "user".to_string(),
+                created_at: now.clone(),
+                speaker_agent_id: None,
+                parts: vec![MessagePart::Text {
+                    text: "开场".to_string(),
+                    reasoning_content: None,
+                }],
+                extra_text_blocks: Vec::new(),
+                provider_meta: None,
+                tool_call: None,
+                mcp_call: None,
+                meme_annotations: None,
+            });
+            delegate_conversation_store_write(&state.data_path, &conversation)
+                .expect("写委托会话");
+
+            conversation_service_v2()
+                .append_user_message(
+                    &state,
+                    &UserMessageAppendInput {
+                        conversation_id: conversation.id.clone(),
+                        message: ChatMessage {
+                            id: "msg-guard".to_string(),
+                            role: "user".to_string(),
+                            created_at: now.clone(),
+                            speaker_agent_id: None,
+                            parts: vec![MessagePart::Text {
+                                text: "委托里的这一句".to_string(),
+                                reasoning_content: None,
+                            }],
+                            extra_text_blocks: Vec::new(),
+                            provider_meta: None,
+                            tool_call: None,
+                            mcp_call: None,
+                            meme_annotations: None,
+                        },
+                        memory_recall_ids: Vec::new(),
+                    },
+                )
+                .await
+                .expect("委托会话必须收得下用户消息");
+
+            let stored = delegate_runtime_thread_conversation_get(&state, &conversation.id)
+                .expect("读回委托会话")
+                .expect("委托会话应当存在");
+            assert!(
+                stored.messages.iter().any(|message| message.id == "msg-guard"),
+                "用户消息要落进委托存储"
+            );
+        });
+    }
+
+    /// 人格上的模型与档位必须带到执行绑定上。
+    ///
+    /// 只存在配置里、执行时不传，就是「界面上能选，跑起来还是 CLI 自己的默认」——
+    /// 这条通道断在哪一环都看不出来，所以钉住这一段映射。
+    #[test]
+    fn external_binding_carries_model_and_thinking_level_from_spec() {
+        let spec = ExternalAgentSpec {
+            backend: "acp".to_string(),
+            program: Some("opencode".to_string()),
+            cwd: Some("   ".to_string()),
+            model: Some("anthropic/claude-x".to_string()),
+            thinking_level: Some("high".to_string()),
+            models: Vec::new(),
+        };
+
+        let binding = binding_from_spec(&spec);
+        assert_eq!(binding.backend, "acp");
+        assert_eq!(binding.program.as_deref(), Some("opencode"));
+        assert_eq!(binding.model.as_deref(), Some("anthropic/claude-x"));
+        assert_eq!(binding.thinking_level.as_deref(), Some("high"));
+        assert_eq!(binding.cwd, None, "空白目录等于没填");
+        assert!(
+            binding.session_id.is_none(),
+            "续接 id 只从会话元数据来，不该由人格配置提供"
+        );
+    }
+
+    /// 外部执行取正文：`text` → `parts` → 系统文本块，逐级兜底。
+    ///
+    /// 前端允许「正文为空、只带系统块」发送（输入框空着但有上下文注入）。
+    /// 少读一路，那条本来有内容的消息就会被判成空正文并报错。
+    #[test]
+    fn external_turn_text_falls_back_through_parts_and_extra_blocks() {
+        let request = |payload: ChatInputPayload| SendChatRequest {
+            trigger_only: false,
+            session: Some(SessionSelector {
+                api_config_id: None,
+                agent_id: DEFAULT_AGENT_ID.to_string(),
+                conversation_id: Some("conversation-text".to_string()),
+            }),
+            payload,
+            speaker_agent_id: None,
+            trace_id: None,
+            assistant_message_id: None,
+            oldest_queue_created_at: None,
+            remote_im_activation_sources: Vec::new(),
+            runtime_context: None,
+        };
+        let empty_payload = |text: Option<&str>, parts: Option<Vec<ChatIngressPart>>, blocks: Option<Vec<&str>>| {
+            ChatInputPayload {
+                text: text.map(str::to_string),
+                display_text: None,
+                parts,
+                images: None,
+                audios: None,
+                attachments: None,
+                model: None,
+                extra_text_blocks: blocks.map(|items| items.into_iter().map(str::to_string).collect()),
+                mentions: None,
+                provider_meta: None,
+            }
+        };
+
+        assert_eq!(
+            external_turn_user_text(&request(empty_payload(Some("原话"), None, None))),
+            "原话"
+        );
+        assert_eq!(
+            external_turn_user_text(&request(empty_payload(
+                None,
+                Some(vec![ChatIngressPart::Text {
+                    text: "分片正文".to_string()
+                }]),
+                None
+            ))),
+            "分片正文"
+        );
+        assert_eq!(
+            external_turn_user_text(&request(empty_payload(
+                Some("   "),
+                Some(Vec::new()),
+                Some(vec!["系统块一", "  ", "系统块二"])
+            ))),
+            "系统块一
+系统块二",
+            "正文为空时系统块也要能当正文发出去"
+        );
+    }
+
+    /// 绑定上的模型与档位必须出现在这一轮的请求里，否则 ACP 那边永远拿不到。
+    #[test]
+    fn external_turn_request_carries_the_binding_selection() {
+        let binding = ExternalAgentBinding {
+            backend: "acp".to_string(),
+            program: Some("opencode".to_string()),
+            cwd: None,
+            session_id: Some("s-1".to_string()),
+            model: Some("anthropic/claude-x".to_string()),
+            thinking_level: Some("high".to_string()),
+        };
+
+        let turn = external_turn_request(
+            &binding,
+            "hi".to_string(),
+            ".".to_string(),
+            binding.session_id.clone(),
+            tokio_util::sync::CancellationToken::new(),
+        );
+        assert_eq!(turn.model.as_deref(), Some("anthropic/claude-x"));
+        assert_eq!(turn.thinking_level.as_deref(), Some("high"));
+        assert_eq!(turn.resume_session_id.as_deref(), Some("s-1"));
+    }
+
+    /// 通道先关时必须去问执行任务的结论。
+    ///
+    /// 起进程失败、进程秒退，都会让发送端先被丢掉；此时 `rx.recv()` 直接给出
+    /// `None`，而执行任务的失败结论同样已经就绪。把通道关闭读成「跑完了」，
+    /// 用户就只看到一条空回复，连「为什么失败」都拿不到。
+    #[test]
+    fn external_turn_channel_close_keeps_the_failure_reason() {
+        let (session_id, stop) =
+            resolve_closed_channel_stop(Ok(Err("启动 opencode 失败（实际执行 opencode）: 不是有效的 Win32 应用".to_string())));
+        assert!(session_id.is_none());
+        match stop {
+            ExternalStopReason::Failed(reason) => {
+                assert!(
+                    reason.contains("启动 opencode 失败"),
+                    "失败原因要原样带到终态，实际: {reason}"
+                );
+            }
+            other => panic!("通道关闭不该被当成正常完成，实际: {other:?}"),
+        }
+    }
+
+    /// 通道关闭时，对端已经报出来的续接 id 仍要留下。
+    #[test]
+    fn external_turn_channel_close_keeps_peer_session_id() {
+        let (session_id, stop) = resolve_closed_channel_stop(Ok(Ok(ExternalTurnOutput {
+            session_id: Some("peer-session-1".to_string()),
+            stop_reason: ExternalStopReason::Completed,
+        })));
+        assert_eq!(session_id.as_deref(), Some("peer-session-1"));
+        assert_eq!(stop, ExternalStopReason::Completed);
+    }
+
+    /// 执行任务本身崩了，也要变成这一轮可读的失败原因。
+    #[test]
+    fn external_turn_channel_close_reports_runner_crash() {
+        let (_, stop) = resolve_closed_channel_stop(Err("外部执行任务异常：join error".to_string()));
+        match stop {
+            ExternalStopReason::Failed(reason) => assert!(reason.contains("外部执行任务异常")),
+            other => panic!("任务异常必须落成失败，实际: {other:?}"),
+        }
+    }
+
+    /// 外部通道续接：第二次执行必须把上一次拿到的 session id 带回去。
+    ///
+    /// **开发专用**：走的仍是显式绑定通道（`dev_bind_external_agent` 写的那种），只在开发
+    /// 构建里成立。它钉的是「同一个 CLI 身份下续接 id 会被带回命令行」，续接判定本身的
+    /// 生产契约见 `read_conversation_external_binding`。
+    #[test]
+    fn external_channel_resumes_the_previous_session() {
+        let runtime = test_runtime();
+        runtime.block_on(async {
+            let state = test_chat_runtime_state();
+            let now = now_iso();
+            let conversation = test_chat_conversation("conversation-external-resume", "active", &now);
+            state_schedule_conversation_persist(&state, &conversation)
+                .expect("persist conversation");
+
+            let dir = std::env::temp_dir().join(format!("pai-external-resume-{}", Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("建临时目录");
+            let script = dir.join("fake-claude.cmd");
+            // 把收到的参数原样吐进正文：这一轮带没带 --resume，一眼看得见。
+            let body = concat!(
+                "@echo off\n",
+                "echo {\"type\":\"system\",\"session_id\":\"ses-r\"}\n",
+                "echo {\"type\":\"assistant\",\"message\":{\"role\":\"assistant\",\"content\":[",
+                "{\"type\":\"text\",\"text\":\"args:%*\"}]}}\n",
+                "echo {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"ses-r\",\"result\":\"done\"}\n",
+            );
+            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假 CLI");
+
+            // 联调登记只放进程内（正式分派不看它）：这里显式登记这一轮交给外部 CLI。
+            write_dev_external_binding(
+                &state,
+                &conversation.id,
+                ExternalAgentBinding {
+                    backend: "claude".to_string(),
+                    program: Some(script.to_string_lossy().into_owned()),
+                    cwd: Some(dir.to_string_lossy().into_owned()),
+                    session_id: None,
+                    model: None,
+                    thinking_level: None,
+                },
+            )
+            .expect("登记外部执行者");
+
+            let send = |trace: &'static str| {
+                let state = state.clone();
+                let conversation_id = conversation.id.clone();
+                async move {
+                    let channel = tauri::ipc::Channel::new(|_| Ok(()));
+                    send_chat_message_inner(
+                        SendChatRequest {
+                            trigger_only: false,
+                            session: Some(SessionSelector {
+                                api_config_id: None,
+                                agent_id: DEFAULT_AGENT_ID.to_string(),
+                                conversation_id: Some(conversation_id),
+                            }),
+                            payload: ChatInputPayload {
+                                text: Some("hi".to_string()),
+                                display_text: None,
+                                parts: None,
+                                images: None,
+                                audios: None,
+                                attachments: None,
+                                model: None,
+                                extra_text_blocks: None,
+                                mentions: None,
+                                provider_meta: None,
+                            },
+                            speaker_agent_id: None,
+                            trace_id: Some(trace.to_string()),
+                            assistant_message_id: None,
+                            oldest_queue_created_at: None,
+                            remote_im_activation_sources: Vec::new(),
+                            runtime_context: None,
+                        },
+                        &state,
+                        &channel,
+                        None,
+                    )
+                    .await
+                }
+            };
+
+            let first = send("req-ext-resume-1").await.expect("第一轮应当跑完");
+            assert!(
+                !first.assistant_text.contains("--resume"),
+                "首次执行不该带续接参数，实际正文={}",
+                first.assistant_text
+            );
+            let binding = read_conversation_external_binding(&state, &conversation.id)
+                .expect("绑定应当还在");
+            assert_eq!(binding.session_id.as_deref(), Some("ses-r"));
+
+            let second = send("req-ext-resume-2").await.expect("第二轮应当跑完");
+            assert!(
+                second.assistant_text.contains("--resume") && second.assistant_text.contains("ses-r"),
+                "第二轮必须带着上一次的 session id 续接，实际正文={}",
+                second.assistant_text
+            );
+        });
+    }
+
+    /// 外部通道中途停止：按本轮 request_id 命中就杀进程树，已产出的正文保留。
+    ///
+    /// **开发专用**：同样依赖显式绑定通道，只在开发构建里成立。
+    #[test]
+    fn external_channel_stops_the_running_cli() {
+        let runtime = test_runtime();
+        runtime.block_on(async {
+            let state = test_chat_runtime_state();
+            let now = now_iso();
+            let conversation = test_chat_conversation("conversation-external-stop", "active", &now);
+            state_schedule_conversation_persist(&state, &conversation)
+                .expect("persist conversation");
+
+            let dir = std::env::temp_dir().join(format!("pai-external-stop-{}", Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("建临时目录");
+            let script = dir.join("fake-claude.cmd");
+            // 正文写完后落一个标记文件，测试等它出现再发停止——不用固定 sleep 赌进程
+            // 启动够快。并发跑测试时 `sleep(600ms)` 会被 CPU 抢占拖穿，正文还没吐出来
+            // 停止信号就到了，表现为「已产出的正文为空」。
+            let ready_marker = dir.join("body-ready.txt");
+            let body = format!(
+                "@echo off\n\
+                 echo {{\"type\":\"assistant\",\"message\":{{\"role\":\"assistant\",\"content\":[\
+                 {{\"type\":\"text\",\"text\":\"half\"}}]}}}}\n\
+                 echo ready> \"{}\"\n\
+                 ping -n 11 127.0.0.1 > nul\n\
+                 echo {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"ses-s\",\"result\":\"done\"}}\n",
+                ready_marker.display()
+            );
+            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假 CLI");
+
+            // 联调登记只放进程内（正式分派不看它）：这里显式登记这一轮交给外部 CLI。
+            write_dev_external_binding(
+                &state,
+                &conversation.id,
+                ExternalAgentBinding {
+                    backend: "claude".to_string(),
+                    program: Some(script.to_string_lossy().into_owned()),
+                    cwd: Some(dir.to_string_lossy().into_owned()),
+                    session_id: None,
+                    model: None,
+                    thinking_level: None,
+                },
+            )
+            .expect("登记外部执行者");
+
+            let stop_state = state.clone();
+            let stop_marker = ready_marker.clone();
+            let stop_task = tokio::spawn(async move {
+                // 等假 CLI 真的把正文吐出来，而不是赌一个固定时长。上限 10 秒是兜底：
+                // 超时说明脚本压根没跑起来，让后面的断言去报真正的原因。
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while !stop_marker.exists() {
+                    if std::time::Instant::now() > deadline {
+                        break;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                }
+                // 标记文件出现只说明脚本写过正文，读端把那几行消化成事件还需要一点时间。
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                mark_round_stop_requested(&stop_state, &["req-ext-stop".to_string()])
+                    .expect("mark stop");
+            });
+
+            let channel = tauri::ipc::Channel::new(|_| Ok(()));
+            let started_at = std::time::Instant::now();
+            let result = send_chat_message_inner(
+                SendChatRequest {
+                    trigger_only: false,
+                    session: Some(SessionSelector {
+                        api_config_id: None,
+                        agent_id: DEFAULT_AGENT_ID.to_string(),
+                        conversation_id: Some(conversation.id.clone()),
+                    }),
+                    payload: ChatInputPayload {
+                        text: Some("hi".to_string()),
+                        display_text: None,
+                        parts: None,
+                        images: None,
+                        audios: None,
+                        attachments: None,
+                        model: None,
+                        extra_text_blocks: None,
+                        mentions: None,
+                        provider_meta: None,
+                    },
+                    speaker_agent_id: None,
+                    trace_id: Some("req-ext-stop".to_string()),
+                    assistant_message_id: None,
+                    oldest_queue_created_at: None,
+                    remote_im_activation_sources: Vec::new(),
+                    runtime_context: None,
+                },
+                &state,
+                &channel,
+                None,
+            )
+            .await
+            .expect("停止不是错误：这一轮要正常收口");
+
+            stop_task.await.expect("停止任务");
+            clear_round_stop_requested(&state, &["req-ext-stop".to_string()]);
+
+            assert!(
+                started_at.elapsed() < std::time::Duration::from_secs(10),
+                "进程树必须被真的杀掉，而不是等它自己跑完，实际耗时={:?}",
+                started_at.elapsed()
+            );
+            assert!(
+                result.assistant_text.contains("half"),
+                "停止前已产出的正文要保留，实际正文={}",
+                result.assistant_text
+            );
+        });
     }
 
     /// 端到端时序：主助理确权（T1）→ 中途被打断 → 旧协程继续走进 send_chat_message_inner，
@@ -1804,3 +2836,5 @@
             Some(9)
         );
     }
+
+

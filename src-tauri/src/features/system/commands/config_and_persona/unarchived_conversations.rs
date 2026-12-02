@@ -4469,6 +4469,7 @@ mod unarchived_conversations_tests {
             auto_push_remote_contact_id: None,
             active_goal: None, team: TeamState::default(), last_error: None,
             cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
             is_draft: false,
         }
     }
@@ -4804,6 +4805,7 @@ mod unarchived_conversations_tests {
             model_failure_fallback_enabled: false,
             permission_control: AgentPermissionControl::default(),
             child_agent_ids: Vec::new(),
+            external: None,
         });
         let source = Conversation {
             messages: vec![

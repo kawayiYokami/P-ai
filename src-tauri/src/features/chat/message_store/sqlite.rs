@@ -3018,6 +3018,7 @@ fn remote_wake_splice_should_preserve_trigger_in_new_block_and_slim_old_block() 
         auto_push_remote_contact_id: None,
         active_goal: None, team: TeamState::default(), last_error: None,
         cumulative_usage: ConversationCumulativeUsage::default(),
+        external_agent: None,
         is_draft: false,
     };
     let paths = message_store_paths(&data_path, &conversation.id).expect("paths");
@@ -4153,6 +4154,7 @@ fn v3_chat_metadata_migration_should_import_v2_metadata_without_removing_v2_file
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     conversation.messages.push(ChatMessage {
@@ -4366,6 +4368,7 @@ fn v3_chat_metadata_migration_should_skip_building_conversation_without_writing_
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     let paths = message_store_paths(&data_path, &conversation.id).expect("paths");
@@ -4419,6 +4422,7 @@ fn v3_chat_metadata_block_reader_should_stop_at_block_boundary() {
         shell_recorded_branch: String::new(),
         messages: vec![message("old", "user"), compaction, message("current-1", "user"), message("current-2", "assistant")],
         fast_request_turns: Vec::new(), current_todos: Vec::new(), memory_recall_table: Vec::new(), preferred_api_config_id: None, auto_push_remote_contact_id: None, active_goal: None, team: TeamState::default(), last_error: None, cumulative_usage: ConversationCumulativeUsage::default(),
+        external_agent: None,
         is_draft: false,
     };
     let paths = message_store_paths(&data_path, &conversation.id).expect("paths");
@@ -4469,6 +4473,7 @@ fn v3_chat_metadata_physical_append_should_append_bytes_without_rebuilding() {
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     conversation.messages.push(message("m1", "user"));
@@ -4555,6 +4560,7 @@ fn v3_chat_metadata_append_should_open_store_constant_times() {
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     let paths = message_store_paths(&data_path, &conversation.id).expect("paths");
@@ -4663,6 +4669,7 @@ fn v3_chat_metadata_physical_append_should_truncate_orphan_tail_bytes() {
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     conversation.messages.push(message("m1", "user"));
@@ -4724,6 +4731,7 @@ fn v3_chat_metadata_mutations_should_publish_only_sql_locator_and_blocks() {
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     let message = |id: &str, role: &str| ChatMessage {
@@ -4946,6 +4954,7 @@ fn v3_chat_metadata_snapshot_should_wait_for_same_conversation_writer() {
         auto_push_remote_contact_id: None,
         active_goal: None, team: TeamState::default(), last_error: None,
         cumulative_usage: ConversationCumulativeUsage::default(),
+        external_agent: None,
         is_draft: false,
     };
     let paths = message_store_paths(&data_path, &conversation.id).expect("paths");
@@ -5087,6 +5096,7 @@ fn block_publication_failure_should_restore_replaced_block_file() {
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     conversation.messages.push(message("m1", "user"));
@@ -5234,6 +5244,7 @@ fn block_page_boundaries_should_match_per_block_full_read() {
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     conversation.messages = vec![
@@ -5298,6 +5309,7 @@ fn block_page_should_stay_empty_for_conversation_without_blocks() {
         shell_work_branch: String::new(),
         shell_worktree_path: String::new(),
         shell_recorded_branch: String::new(),
+        external_agent: None,
         is_draft: false,
     };
     let paths = message_store_paths(&data_path, &conversation.id).expect("paths");

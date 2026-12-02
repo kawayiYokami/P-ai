@@ -1,0 +1,24 @@
+[package]
+name = "external-agent-process"
+version = "0.1.0"
+edition = "2021"
+description = "外部 agent 的进程底座：起进程、读行、取消时收掉整棵进程树"
+publish = false
+
+[dependencies]
+external-agent-core = { path = "../external-agent-core" }
+async-trait = "=0.1.92"
+tokio = { version = "=1.54.1", features = ["sync", "process", "io-util", "rt", "time", "macros"] }
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+log = "=0.4.35"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"

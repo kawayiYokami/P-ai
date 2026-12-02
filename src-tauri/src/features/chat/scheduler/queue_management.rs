@@ -260,13 +260,18 @@ fn claim_guided_queue_events_for_conversation(
     state: &AppState,
     conversation_id: &str,
 ) -> Result<Vec<ChatPendingEvent>, String> {
+    let trimmed_conversation_id = conversation_id.trim();
+    // 外部执行者一次只消费一条引导：一个批次只会把最后一条用户消息交给 CLI，
+    // 合批等于把前面几条悄悄丢掉。判据在拿队列锁之前算——它读的是会话元数据、人格与
+    // 联调登记，不进队列锁的临界段，两把锁的持有时序不交叉。
+    let external_executor =
+        read_conversation_external_binding(state, trimmed_conversation_id).is_some();
     let _dequeue_guard = state
         .dequeue_lock
         .lock()
         .map_err(|_| "Failed to lock dequeue lock".to_string())?;
     let mut claims = lock_conversation_processing_claims(state)?;
     let mut slots = lock_conversation_runtime_slots(state)?;
-    let trimmed_conversation_id = conversation_id.trim();
     let slot = conversation_slot_mut(&mut slots, trimmed_conversation_id);
     let has_guided = slot
         .pending_queue
@@ -285,8 +290,14 @@ fn claim_guided_queue_events_for_conversation(
 
     let mut guided_events = Vec::<ChatPendingEvent>::new();
     let mut remaining_queue = std::collections::VecDeque::<ChatPendingEvent>::new();
+    // 内置：队列里的引导一次全取走（原行为不变）。
+    // 外部：只取队头那一条，剩下的引导按原顺序留在队列里——这一轮收尾后会由真实入口
+    // （`process_guided_queue_after_round` 之后或空闲触发）再取一条，逐条往下走。
+    let mut consumed_guided = 0usize;
     while let Some(mut event) = slot.pending_queue.pop_front() {
-        if event.queue_mode == ChatQueueMode::Guided {
+        let take_guided = event.queue_mode == ChatQueueMode::Guided
+            && (!external_executor || consumed_guided == 0);
+        if take_guided {
             event.activate_assistant = true;
             if let Some(runtime_context) = event.runtime_context.as_mut() {
                 runtime_context.dispatch_reason = Some("guided_queue".to_string());
@@ -294,6 +305,7 @@ fn claim_guided_queue_events_for_conversation(
                 event.runtime_context = Some(runtime_context_new("user_message", "guided_queue"));
             }
             guided_events.push(event);
+            consumed_guided += 1;
         } else {
             remaining_queue.push_back(event);
         }

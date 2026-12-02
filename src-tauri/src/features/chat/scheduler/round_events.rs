@@ -15,6 +15,35 @@ fn latest_user_text_from_events(events: &[ChatPendingEvent]) -> String {
         .unwrap_or_default()
 }
 
+/// 这一条用户消息要交给外部 CLI 的原话。
+///
+/// 与 `latest_user_text_from_events` 刻意分开：那个是全项目共用的「本轮用户说了什么」
+/// （只取第一条文本、且 trim），内置提示词依赖它，语义不能动；外部 CLI 收到的是用户
+/// 敲的那句话本身，同一条消息里多个 text 部分一个都不能丢。
+///
+/// 拼法：各 text 部分按原顺序、各自保留原有空白，段间补一个换行；不 trim 整体，
+/// 也不带 `extra_text_blocks`（系统块不是用户原话）。纯附件消息没有 text 部分，
+/// 返回 `None`，由调用方按既有「外部执行需要非空消息正文」报错——这里不猜它的语义。
+fn external_turn_prompt_from_events(events: &[ChatPendingEvent]) -> Option<String> {
+    let message = events
+        .iter()
+        .flat_map(|event| event.messages.iter())
+        .rev()
+        .find(|message| message.role.trim() == "user")?;
+    let text_parts = message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            MessagePart::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    if text_parts.is_empty() {
+        return None;
+    }
+    Some(text_parts.join("\n"))
+}
+
 fn emit_history_flushed_event(
     state: &AppState,
     payload: &serde_json::Value,

@@ -1,0 +1,15 @@
+[package]
+name = "external-agent-copilot"
+version = "0.1.0"
+edition = "2021"
+description = "GitHub Copilot CLI 适配器：headless NDJSON 事件流"
+publish = false
+
+[dependencies]
+external-agent-core = { path = "../external-agent-core" }
+external-agent-process = { path = "../external-agent-process" }
+serde_json = "=1.0.154"
+async-trait = "=0.1.92"
+tokio = { version = "=1.54.1", features = ["sync", "io-util", "rt", "time", "macros"] }
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+log = "=0.4.35"
