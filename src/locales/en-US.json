@@ -780,7 +780,7 @@
       "external": {
         "summaryFailed": "Scan failed",
         "scanDone": "Scanned the local PATH",
-        "scanSummary": "{detected} detected · {total} supported",
+        "nativeHarnessNotice": "External agents keep their own harness; PAI never modifies it. Still, check the terms of the service you point it at and the risks they carry.",
         "scanning": "Scanning external CLIs on this machine",
         "rescan": "Rescan",
         "retry": "Retry",

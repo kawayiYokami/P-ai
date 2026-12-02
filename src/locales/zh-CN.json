@@ -780,7 +780,7 @@
       "external": {
         "summaryFailed": "扫描失败",
         "scanDone": "已扫描本机 PATH",
-        "scanSummary": "已检测到 {detected} 个 · 共 {total} 个候选",
+        "nativeHarnessNotice": "外部智能体有自己的 harness，PAI 不会修改；但仍请充分了解目标服务的协议的风险",
         "scanning": "正在扫描本机已安装的外部 CLI",
         "rescan": "重新扫描",
         "retry": "重试",
@@ -2611,7 +2611,7 @@
       "status": {
         "discussing": "待议",
         "todo": "待办",
-        "in_progress": "解决中",
+        "in_progress": "进行",
         "in_review": "待审",
         "blocked": "阻塞",
         "done": "已完成"

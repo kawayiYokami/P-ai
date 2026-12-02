@@ -143,7 +143,6 @@ const { t } = useI18n();
 const availableItems = computed(() => props.items.filter((item) => item.available));
 const unavailableItems = computed(() => props.items.filter((item) => item.detected && !item.available));
 const undetectedItems = computed(() => props.items.filter((item) => !item.detected));
-const detectedCount = computed(() => props.items.filter((item) => item.detected).length);
 
 // 模型发现统一在这里发起并缓存，卡片只负责渲染与 emit key
 const itemsByCacheKey = computed(() => {
@@ -184,10 +183,8 @@ const summaryText = computed(() => {
   // 失败时摘要不能宣称扫描成功：没有结果就直说失败，有结果则照旧报条数。
   if (props.error && props.items.length === 0) return t("config.persona.external.summaryFailed");
   if (props.items.length === 0) return t("config.persona.external.scanDone");
-  // 分母是候选表（PAI 支持的全部），分子是本机真有的：只报分子会让人以为支持就这几家
-  return t("config.persona.external.scanSummary", {
-    detected: detectedCount.value,
-    total: props.items.length,
-  });
+  // 有结果时这行不讲条数：下面每个分组标题后面已经带了数量，重复报一遍只是噪音。
+  // 这里留给真正需要读的那件事——PAI 只是驱动这些 CLI，不往里塞任何东西。
+  return t("config.persona.external.nativeHarnessNotice");
 });
 </script>
