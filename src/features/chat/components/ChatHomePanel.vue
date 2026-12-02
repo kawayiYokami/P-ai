@@ -467,10 +467,19 @@ onBeforeUnmount(() => {
   --ecall-home-card-shadow:
     inset -1px 0 0 var(--color-base-300),
     inset 0 -1px 0 var(--color-base-300);
-  --ecall-home-layer: color-mix(in oklab, var(--color-base-100) 70%, transparent);
-  --ecall-home-layer-hover: var(--color-base-100);
+  /* 卡内按钮/胶囊（.ecall-home-chip、环境卡行按钮）：卡面是 base-100 到半透明的渐变，
+     底色再取 base-100 系就等于没有，所以这两档取比卡面深的 base-300 系。 */
+  --ecall-home-layer: color-mix(in oklab, var(--color-base-300) 55%, transparent);
+  --ecall-home-layer-hover: color-mix(in oklab, var(--color-base-300) 85%, transparent);
+  /* 议题条走自己的两档，不跟着卡内按钮走。 */
+  --ecall-issue-bg: color-mix(in oklab, var(--color-base-200) 55%, transparent);
+  --ecall-issue-bg-hover: color-mix(in oklab, var(--color-base-200) 85%, transparent);
   /* 网格态：议题条目不再各自画框，改用条目之间的分割线分区——
-     这点跟整面墙的自洽方式一致：无缝、直角、靠线分区。 */
+     这点跟整面墙的自洽方式一致：无缝、直角、靠线分区。
+     条目本身不再压一层底色（压了会看见方块），所以议题条的两档在这里是透明的，
+     跟卡内按钮那两档分开写，互不影响。 */
+  --ecall-issue-bg: transparent;
+  --ecall-issue-bg-hover: color-mix(in oklab, var(--color-base-100) 45%, transparent);
   --ecall-issue-border: transparent;
   --ecall-issue-border-hover: transparent;
   --ecall-issue-border-review: transparent;
@@ -480,9 +489,6 @@ onBeforeUnmount(() => {
   --ecall-kanban-divider-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   --ecall-kanban-divider-gap: 0.625rem;
   --ecall-kanban-item-gap: 0px;
-  /* 条目本身透明：底下一层是磁贴卡面，条目再压一层底色就会看见方块 */
-  --ecall-home-layer: transparent;
-  --ecall-home-layer-hover: color-mix(in oklab, var(--color-base-100) 45%, transparent);
 }
 
 </style>

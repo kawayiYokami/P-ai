@@ -207,14 +207,16 @@ function handleReference(): void {
 </script>
 
 <style scoped>
-/* 磁贴密度的议题条：底色取与磁贴卡面相反的那一档，悬停再推一格。
+/* 磁贴密度的议题条：只认议题卡自己的 --ecall-issue-bg，不复用卡内按钮的
+   --ecall-home-layer——那是 chip 与环境卡行按钮的底，两处需求相反，共用一个变量
+   就会出现「按钮刚能看见、议题条被一起染灰」。
    磁贴墙没下发变量时退回原来的 base-200/50，看板页那套密度不受影响。 */
 .ecall-issue-tile {
-  background-color: var(--ecall-home-layer, color-mix(in oklab, var(--color-base-200) 50%, transparent));
+  background-color: var(--ecall-issue-bg, color-mix(in oklab, var(--color-base-200) 50%, transparent));
 }
 
 .ecall-issue-tile:hover {
-  background-color: var(--ecall-home-layer-hover, color-mix(in oklab, var(--color-base-200) 80%, transparent));
+  background-color: var(--ecall-issue-bg-hover, color-mix(in oklab, var(--color-base-200) 80%, transparent));
 }
 
 /* 议题条目的框与圆角：默认与全屏看板一致，网格态由磁贴墙把
