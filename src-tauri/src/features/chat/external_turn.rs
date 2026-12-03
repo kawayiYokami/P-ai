@@ -404,10 +404,12 @@ fn resolve_delegate_conversation(state: &AppState, conversation_id: &str) -> Opt
         .flatten()
 }
 
-/// 工作目录：显式给了就用；否则取会话的工作区路径；再否则取进程当前目录。
+/// 工作目录：显式给了就用；否则取会话的主工作区；再否则取锁定根；最后落进程当前目录。
 ///
-/// 委托会话的工作区只存在于委托运行时快照里，`get_conversation_meta` 查不到它；
-/// 少了这一路，外部 CLI 会落到 PAI 进程自己的当前目录里跑，改错的地方都不知道在哪。
+/// 会话工作区在 `shell_workspaces` 里（主项 `level == main`），与终端、计划工具同一口径；
+/// `shell_workspace_path` 只是锁定根，常态为空。委托会话的工作区只在委托运行时快照里，
+/// `get_conversation_meta` 查不到它；少了这两路，外部 CLI 会落到 PAI 进程自己的当前目录里跑，
+/// 改错的地方都不知道在哪。
 fn resolve_external_cwd(
     state: &AppState,
     conversation_id: &str,
@@ -417,14 +419,19 @@ fn resolve_external_cwd(
     if let Some(value) = explicit.map(str::trim).filter(|value| !value.is_empty()) {
         return value.to_string();
     }
-    let from_delegate = delegate_conversation
-        .and_then(|conversation| conversation.shell_workspace_path.as_deref())
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    if let Some(value) = from_delegate {
-        return value.to_string();
+    let from_delegate_conversation = delegate_conversation
+        .and_then(|conversation| {
+            terminal_primary_workspace_path_for_shell_workspaces(state, &conversation.shell_workspaces)
+        });
+    if let Some(value) = from_delegate_conversation {
+        return value;
     }
     if let Ok(meta) = conversation_service_v2().get_conversation_meta(state, conversation_id) {
+        if let Some(value) =
+            terminal_primary_workspace_path_for_shell_workspaces(state, &meta.shell_workspaces)
+        {
+            return value;
+        }
         if let Some(value) = meta
             .shell_workspace_path
             .as_deref()
@@ -433,6 +440,13 @@ fn resolve_external_cwd(
         {
             return value.to_string();
         }
+    }
+    let from_delegate_locked_root = delegate_conversation
+        .and_then(|conversation| conversation.shell_workspace_path.as_deref())
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    if let Some(value) = from_delegate_locked_root {
+        return value.to_string();
     }
     std::env::current_dir()
         .map(|path| path.to_string_lossy().into_owned())

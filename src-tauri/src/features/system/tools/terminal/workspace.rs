@@ -854,6 +854,27 @@ fn terminal_default_workspace_for_conversation_resolved(
         .ok_or_else(|| "No default workspace available".to_string())
 }
 
+/// 只持有会话工作区字段（元数据快照）的调用方取主工作区路径。
+///
+/// 外部执行拿不到完整 `Conversation`，但它跑 CLI 的目录必须与终端、计划工具看到的是同一个：
+/// 会话真正的工作区在 `shell_workspaces` 里，主项由 `level == main` 判定，
+/// `shell_workspace_path`（锁定根）通常是空的。这里复用同一套规范化与级别判定，
+/// 只读 `shell_workspace_path` 会让 CLI 落到 PAI 进程自己的目录里。
+fn terminal_primary_workspace_path_for_shell_workspaces(
+    state: &AppState,
+    shell_workspaces: &[ShellWorkspaceConfig],
+) -> Option<String> {
+    let normalized = normalize_conversation_shell_workspaces(state, shell_workspaces);
+    let main = normalized
+        .iter()
+        .find(|workspace| workspace.level == SHELL_WORKSPACE_LEVEL_MAIN)?;
+    let path = PathBuf::from(main.path.trim());
+    if !path.is_absolute() || !path.is_dir() {
+        return None;
+    }
+    Some(main.path.trim().to_string())
+}
+
 /// 本会话的权限白名单：读、写、执行 cwd、补丁目标统一以它为准，判定口径唯一。
 /// - 工作树模式且已绑定有效工作树：只放行「主工作区/.pai」资产目录与「绑定的工作树」，
 ///   两者都继承会话主工作区的访问级别；
@@ -1398,6 +1419,65 @@ mod terminal_workspace_tests {
         assert_eq!(config.shell_workspaces[0].level, SHELL_WORKSPACE_LEVEL_SYSTEM);
         assert_eq!(config.shell_workspaces[0].access, SHELL_WORKSPACE_ACCESS_FULL_ACCESS);
         assert!(!changed);
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn terminal_primary_workspace_path_should_pick_main_level_workspace() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let secondary_path = temp_root.join("scratch");
+        let main_path = temp_root.join("project-alpha");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&secondary_path).expect("create secondary workspace");
+        std::fs::create_dir_all(&main_path).expect("create main workspace");
+        let state = build_test_state(llm_workspace_path);
+
+        let resolved = terminal_primary_workspace_path_for_shell_workspaces(
+            &state,
+            &[
+                ShellWorkspaceConfig {
+                    id: "secondary".to_string(),
+                    name: "草稿".to_string(),
+                    path: terminal_path_for_user(&secondary_path),
+                    level: SHELL_WORKSPACE_LEVEL_SECONDARY.to_string(),
+                    access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+                    built_in: false,
+                },
+                ShellWorkspaceConfig {
+                    id: "main".to_string(),
+                    name: "仓库".to_string(),
+                    path: terminal_path_for_user(&main_path),
+                    level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+                    access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+                    built_in: false,
+                },
+            ],
+        );
+
+        assert_eq!(resolved, Some(terminal_path_for_user(&main_path)));
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn terminal_primary_workspace_path_should_be_none_without_workspaces() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        let state = build_test_state(llm_workspace_path);
+
+        assert_eq!(
+            terminal_primary_workspace_path_for_shell_workspaces(&state, &[]),
+            None
+        );
 
         let _ = std::fs::remove_dir_all(temp_root);
     }
