@@ -1131,6 +1131,9 @@ fn grok_auth_import_command(app: AppHandle, input: GrokImportInput) -> Result<Gr
 }
 
 fn main() {
+    // 记录主线程（OS 消息循环线程）：`offload_blocking` 的运行时守卫靠它判定。
+    // 必须最先做——任何一次迁移错漏都要能在 debug 构建里当场报出命令名。
+    record_main_thread();
     // rustls 0.23 在 ring 与 aws-lc-rs 双 provider 编译进进程时无法自动抉择默认，
     // 首次 TLS 建连即 panic（`Could not automatically determine the process-level CryptoProvider`）。
     // 进程启动即固定用 ring，后续所有 reqwest / tungstenite 共用该默认，不再走自动推导分支。

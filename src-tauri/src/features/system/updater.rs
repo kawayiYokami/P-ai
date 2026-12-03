@@ -921,9 +921,18 @@ fn build_skipped_auto_update_result(runtime_kind: UpdateRuntimeKind) -> GithubUp
 }
 
 #[tauri::command]
-fn get_github_update_state(app: AppHandle) -> Result<GithubUpdateState, String> {
+async fn get_github_update_state(app: AppHandle) -> Result<GithubUpdateState, String> {
+    // 命中=state_read_config_cached 经=current_skipped_update_version：冷缓存时读一份
+    // 配置文件，外加 current_exe/目录探测的几次 stat；余下只有内存锁。
+    offload_blocking("get_github_update_state", move || {
+        get_github_update_state_inner(&app)
+    })
+    .await
+}
+
+fn get_github_update_state_inner(app: &AppHandle) -> Result<GithubUpdateState, String> {
     let runtime = detect_update_runtime_paths()?;
-    let skipped_version = current_skipped_update_version(&app);
+    let skipped_version = current_skipped_update_version(app);
     update_github_update_state(|state| {
         if state.current_version.trim().is_empty() {
             state.current_version = env!("CARGO_PKG_VERSION").to_string();

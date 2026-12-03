@@ -1963,11 +1963,16 @@ fn cleanup_storage_image_text_cache(state: &AppState) -> Result<StorageCleanupRe
 }
 
 #[tauri::command]
-fn cleanup_storage_legacy_items(
+async fn cleanup_storage_legacy_items(
     state: State<'_, AppState>,
     input: CleanupStorageLegacyItemsInput,
 ) -> Result<StorageCleanupResult, String> {
-    cleanup_storage_legacy_items_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    // 命中=fs::read/read_dir + .lock()：扫旧格式会话 JSON 并逐个删除，文件多时是成串磁盘操作。
+    offload_blocking("cleanup_storage_legacy_items", move || {
+        cleanup_storage_legacy_items_inner(&app_state, input)
+    })
+    .await
 }
 
 fn cleanup_storage_legacy_items_inner(

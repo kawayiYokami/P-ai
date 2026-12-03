@@ -295,37 +295,63 @@ struct IdeChatConversationInput {
 // tauri-api.ts 适配器处理，不能让前端维护“Web 专用方法”。
 
 #[tauri::command]
-fn list_transport_conversations(state: State<'_, AppState>) -> Result<Value, String> {
-    ide_chat_conversation_list(state.inner(), "desktop")
+async fn list_transport_conversations(state: State<'_, AppState>) -> Result<Value, String> {
+    let app_state = state.inner().clone();
+    // 命中=conversation_service_v2：读会话列表。
+    offload_blocking("list_transport_conversations", move || {
+        ide_chat_conversation_list(&app_state, "desktop")
+    })
+    .await
 }
 
 #[tauri::command]
-fn list_conversation_create_options(state: State<'_, AppState>) -> Result<Value, String> {
-    ide_chat_create_conversation_options(state.inner())
+async fn list_conversation_create_options(state: State<'_, AppState>) -> Result<Value, String> {
+    let app_state = state.inner().clone();
+    // 命中=state_read_config_cached：新建会话选项要读配置与人格。
+    offload_blocking("list_conversation_create_options", move || {
+        ide_chat_create_conversation_options(&app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn get_conversation_workspace_permission(
+async fn get_conversation_workspace_permission(
     input: Value,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
-    ide_chat_workspace_permission(state.inner(), input)
+    let app_state = state.inner().clone();
+    // 命中=conversation_service_v2：读会话元数据里的工作区权限。
+    offload_blocking("get_conversation_workspace_permission", move || {
+        ide_chat_workspace_permission(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
-fn select_conversation_workspace_permission(
+async fn select_conversation_workspace_permission(
     input: Value,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
-    ide_chat_select_workspace_permission(state.inner(), input)
+    let app_state = state.inner().clone();
+    // 命中=conversation_service_v2：读改写会话元数据（落盘）。
+    offload_blocking("select_conversation_workspace_permission", move || {
+        ide_chat_select_workspace_permission(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
-fn save_conversation_workspace_layout(
+async fn save_conversation_workspace_layout(
     input: Value,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
-    ide_chat_workspace_layout_save(state.inner(), input)
+    let app_state = state.inner().clone();
+    // 命中跨文件：经 ide_chat_workspace_layout_save → update_chat_shell_workspace_layout_inner
+    // 把工作区布局写进配置，守卫在跨文件处断链，这里是真落盘。
+    offload_blocking("save_conversation_workspace_layout", move || {
+        ide_chat_workspace_layout_save(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -342,13 +368,18 @@ async fn list_conversation_workspaces(
 }
 
 #[tauri::command]
-fn record_conversation_workspace_branch(
+async fn record_conversation_workspace_branch(
     input: Value,
     state: State<'_, AppState>,
 ) -> Result<Value, String> {
     let parsed: RecordConversationWorkspaceBranchInput =
         serde_json::from_value(input).map_err(|err| format!("解析记录会话分支参数失败：{err}"))?;
-    let output = record_conversation_workspace_branch_inner(parsed, state.inner())?;
+    let app_state = state.inner().clone();
+    // 命中=conversation_service_v2：把分支写进会话元数据。
+    let output = offload_blocking("record_conversation_workspace_branch", move || {
+        record_conversation_workspace_branch_inner(parsed, &app_state)
+    })
+    .await?;
     serde_json::to_value(output).map_err(|err| format!("序列化记录会话分支结果失败：{err}"))
 }
 

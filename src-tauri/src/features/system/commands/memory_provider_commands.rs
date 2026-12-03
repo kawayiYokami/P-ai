@@ -120,9 +120,21 @@ struct MemoryRestoreInput {
 }
 
 #[tauri::command]
-fn sync_memory_embedding_provider(
+async fn sync_memory_embedding_provider(
     input: SyncMemoryEmbeddingProviderInput,
     state: State<'_, AppState>,
+) -> Result<MemoryStoreProviderSyncReport, String> {
+    let app_state = state.inner().clone();
+    // 命中=rusqlite（memory_store_open）+ 读配置 + embed_batch 网络请求，整段可能跑几分钟。
+    offload_blocking("sync_memory_embedding_provider", move || {
+        sync_memory_embedding_provider_inner(input, &app_state)
+    })
+    .await
+}
+
+fn sync_memory_embedding_provider_inner(
+    input: SyncMemoryEmbeddingProviderInput,
+    state: &AppState,
 ) -> Result<MemoryStoreProviderSyncReport, String> {
     let provider_id = input.provider_id.trim();
     if provider_id.is_empty() {
@@ -479,84 +491,129 @@ fn save_memory_rerank_binding_inner(
 }
 
 #[tauri::command]
-fn test_memory_embedding_provider(
+async fn test_memory_embedding_provider(
     input: TestMemoryEmbeddingProviderInput,
     state: State<'_, AppState>,
 ) -> Result<TestMemoryEmbeddingProviderResult, String> {
-    test_memory_embedding_provider_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中跨文件：读配置 + embed 网络请求，秒级。
+    offload_blocking("test_memory_embedding_provider", move || {
+        test_memory_embedding_provider_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn test_memory_rerank_provider(
+async fn test_memory_rerank_provider(
     input: TestMemoryRerankProviderInput,
     state: State<'_, AppState>,
 ) -> Result<TestMemoryRerankProviderResult, String> {
-    test_memory_rerank_provider_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中跨文件：与 embedding 同族，读配置 + rerank 网络请求。
+    offload_blocking("test_memory_rerank_provider", move || {
+        test_memory_rerank_provider_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn get_memory_provider_bindings(
+async fn get_memory_provider_bindings(
     state: State<'_, AppState>,
 ) -> Result<MemoryProviderBindings, String> {
-    get_memory_provider_bindings_inner(state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("get_memory_provider_bindings", move || {
+        get_memory_provider_bindings_inner(&app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn get_memory_embedding_sync_progress(
+async fn get_memory_embedding_sync_progress(
     state: State<'_, AppState>,
 ) -> Result<MemoryEmbeddingSyncProgress, String> {
-    get_memory_embedding_sync_progress_inner(state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("get_memory_embedding_sync_progress", move || {
+        get_memory_embedding_sync_progress_inner(&app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn save_memory_embedding_binding(
+async fn save_memory_embedding_binding(
     input: SaveMemoryEmbeddingBindingInput,
     state: State<'_, AppState>,
 ) -> Result<MemoryStoreProviderSyncReport, String> {
-    save_memory_embedding_binding_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=rusqlite 写绑定；非空 api_config_id 时还会走 embed_batch 同步索引。
+    offload_blocking("save_memory_embedding_binding", move || {
+        save_memory_embedding_binding_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn save_memory_rerank_binding(
+async fn save_memory_rerank_binding(
     input: SaveMemoryRerankBindingInput,
     state: State<'_, AppState>,
 ) -> Result<SaveMemoryRerankBindingResult, String> {
-    save_memory_rerank_binding_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("save_memory_rerank_binding", move || {
+        save_memory_rerank_binding_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn memory_rebuild_indexes(state: State<'_, AppState>) -> Result<MemoryStoreRebuildReport, String> {
-    memory_store_rebuild_indexes(&state.data_path)
+async fn memory_rebuild_indexes(
+    state: State<'_, AppState>,
+) -> Result<MemoryStoreRebuildReport, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("memory_rebuild_indexes", move || {
+        memory_store_rebuild_indexes(&app_state.data_path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn memory_health_check(
+async fn memory_health_check(
     input: MemoryHealthCheckInput,
     state: State<'_, AppState>,
 ) -> Result<MemoryStoreHealthReport, String> {
-    memory_store_health_check(&state.data_path, input.auto_repair)
+    let app_state = state.inner().clone();
+    offload_blocking("memory_health_check", move || {
+        memory_store_health_check(&app_state.data_path, input.auto_repair)
+    })
+    .await
 }
 
 #[tauri::command]
-fn memory_backup_db(
+async fn memory_backup_db(
     input: MemoryBackupInput,
     state: State<'_, AppState>,
 ) -> Result<MemoryStoreBackupResult, String> {
-    let path = PathBuf::from(input.path.trim());
-    if input.path.trim().is_empty() {
-        return Err("backup path is empty".to_string());
-    }
-    memory_store_backup_db(&state.data_path, &path)
+    let app_state = state.inner().clone();
+    offload_blocking("memory_backup_db", move || {
+        let path = PathBuf::from(input.path.trim());
+        if input.path.trim().is_empty() {
+            return Err("backup path is empty".to_string());
+        }
+        memory_store_backup_db(&app_state.data_path, &path)
+    })
+    .await
 }
 
 #[tauri::command]
-fn memory_restore_db(
+async fn memory_restore_db(
     input: MemoryRestoreInput,
     state: State<'_, AppState>,
 ) -> Result<MemoryStoreBackupResult, String> {
-    let path = PathBuf::from(input.path.trim());
-    if input.path.trim().is_empty() {
-        return Err("restore path is empty".to_string());
-    }
-    memory_store_restore_db(&state.data_path, &path)
+    let app_state = state.inner().clone();
+    offload_blocking("memory_restore_db", move || {
+        let path = PathBuf::from(input.path.trim());
+        if input.path.trim().is_empty() {
+            return Err("restore path is empty".to_string());
+        }
+        memory_store_restore_db(&app_state.data_path, &path)
+    })
+    .await
 }

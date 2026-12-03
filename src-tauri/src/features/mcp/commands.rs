@@ -407,8 +407,13 @@ async fn mcp_probe_server_tools_background(
 }
 
 #[tauri::command]
-fn mcp_list_servers(state: State<'_, AppState>) -> Result<Vec<McpServerConfig>, String> {
-    mcp_list_servers_inner(state.inner())
+async fn mcp_list_servers(state: State<'_, AppState>) -> Result<Vec<McpServerConfig>, String> {
+    let app_state = state.inner().clone();
+    // 读 defs 目录 + 运行态缓存：整目录扫描是磁盘 IO，不能在主线程做。
+    offload_blocking("mcp_list_servers", move || {
+        mcp_list_servers_inner(&app_state)
+    })
+    .await
 }
 
 fn mcp_list_servers_inner(state: &AppState) -> Result<Vec<McpServerConfig>, String> {
@@ -469,11 +474,16 @@ fn mcp_validate_definition_inner(
 }
 
 #[tauri::command]
-fn mcp_save_server(
+async fn mcp_save_server(
     input: McpServerInput,
     state: State<'_, AppState>,
 ) -> Result<McpServerConfig, String> {
-    mcp_save_server_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 落盘 definition 文件 + 写短 ID 台账（rusqlite），主线程不能等这两件事。
+    offload_blocking("mcp_save_server", move || {
+        mcp_save_server_inner(input, &app_state)
+    })
+    .await
 }
 
 fn mcp_save_server_inner(
@@ -599,11 +609,16 @@ async fn mcp_list_server_tools_inner(
 }
 
 #[tauri::command]
-fn mcp_list_server_tools_cached(
+async fn mcp_list_server_tools_cached(
     input: McpServerIdInput,
     state: State<'_, AppState>,
 ) -> Result<McpListServerToolsResult, String> {
-    mcp_list_server_tools_cached_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // load_server_by_id 会读 definition 文件（带缓存失效判断），属于磁盘 IO。
+    offload_blocking("mcp_list_server_tools_cached", move || {
+        mcp_list_server_tools_cached_inner(input, &app_state)
+    })
+    .await
 }
 
 fn mcp_list_server_tools_cached_inner(
@@ -693,11 +708,16 @@ async fn mcp_undeploy_server_inner(
 }
 
 #[tauri::command]
-fn mcp_set_tool_enabled(
+async fn mcp_set_tool_enabled(
     input: McpSetToolEnabledInput,
     state: State<'_, AppState>,
 ) -> Result<McpServerConfig, String> {
-    mcp_set_tool_enabled_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 读策略 → 改 → 写回，三步都是文件 IO。
+    offload_blocking("mcp_set_tool_enabled", move || {
+        mcp_set_tool_enabled_inner(input, &app_state)
+    })
+    .await
 }
 
 fn mcp_set_tool_enabled_inner(
@@ -738,8 +758,13 @@ fn mcp_set_tool_enabled_inner(
 }
 
 #[tauri::command]
-fn mcp_open_workspace_dir(state: State<'_, AppState>) -> Result<String, String> {
-    open_mcp_workspace_dir(&state)
+async fn mcp_open_workspace_dir(state: State<'_, AppState>) -> Result<String, String> {
+    let app_state = state.inner().clone();
+    // 建目录布局（写盘）+ ShellExecute 拉起文件管理器，后者最忌在主线程等。
+    offload_blocking("mcp_open_workspace_dir", move || {
+        open_mcp_workspace_dir(&app_state)
+    })
+    .await
 }
 
 // ========== AI 修复 MCP 格式（专家模型 + 脱敏还原） ==========

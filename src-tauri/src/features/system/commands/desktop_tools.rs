@@ -616,14 +616,21 @@ async fn terminal_self_check(state: State<'_, AppState>) -> Result<Value, String
 }
 
 #[tauri::command]
-fn list_terminal_shell_candidates(state: State<'_, AppState>) -> Result<Value, String> {
-    let (preferred_kind, current, options) = terminal_shell_candidates_for_ui(&state);
-    Ok(serde_json::json!({
-        "preferredKind": preferred_kind,
-        "currentKind": current.kind,
-        "currentPath": current.path,
-        "options": options,
-    }))
+async fn list_terminal_shell_candidates(
+    state: State<'_, AppState>,
+) -> Result<Value, String> {
+    let app_state = state.inner().clone();
+    // 探测候选 shell 时要做文件存在性检查与 shell 类型判断，属于磁盘 IO。
+    offload_blocking("list_terminal_shell_candidates", move || {
+        let (preferred_kind, current, options) = terminal_shell_candidates_for_ui(&app_state);
+        Ok(serde_json::json!({
+            "preferredKind": preferred_kind,
+            "currentKind": current.kind,
+            "currentPath": current.path,
+            "options": options,
+        }))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1401,19 +1408,24 @@ struct OpenFileInVscodeInput {
 /// 在 VS Code 中打开文件。
 /// 与目录版共用 `launch_in_vscode`，这里只多一层「必须是文件」的校验。
 #[tauri::command]
-fn open_file_in_vscode(input: OpenFileInVscodeInput) -> Result<(), String> {
-    let raw_path = input.path.trim();
-    if raw_path.is_empty() {
-        return Err("path is required".to_string());
-    }
-    let file_path = PathBuf::from(raw_path);
-    if !file_path.is_file() {
-        return Err(format!("不是文件：{raw_path}"));
-    }
-    let canonical = file_path
-        .canonicalize()
-        .map_err(|err| format!("解析文件路径失败（{raw_path}）：{err}"))?;
-    launch_in_vscode(&canonical)
+async fn open_file_in_vscode(input: OpenFileInVscodeInput) -> Result<(), String> {
+    // is_file + canonicalize 是两次磁盘访问，launch_in_vscode 还要拉起外部进程：
+    // 三件都不该在主线程等。
+    offload_blocking("open_file_in_vscode", move || {
+        let raw_path = input.path.trim();
+        if raw_path.is_empty() {
+            return Err("path is required".to_string());
+        }
+        let file_path = PathBuf::from(raw_path);
+        if !file_path.is_file() {
+            return Err(format!("不是文件：{raw_path}"));
+        }
+        let canonical = file_path
+            .canonicalize()
+            .map_err(|err| format!("解析文件路径失败（{raw_path}）：{err}"))?;
+        launch_in_vscode(&canonical)
+    })
+    .await
 }
 
 /// 通用「另存为」：系统保存对话框选目标，再把文件复制过去。
@@ -1741,17 +1753,22 @@ fn remove_workspace_entry_recursive(
 }
 
 #[tauri::command]
-fn open_chat_shell_workspace_dir(
+async fn open_chat_shell_workspace_dir(
     input: Option<ShellWorkspacePathInput>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let root = resolve_requested_shell_workspace_root(
-        &state,
-        input.as_ref().and_then(|value| value.workspace_path.as_deref()),
-        true,
-    )?;
-    open_shell_path_in_file_manager(&root)?;
-    Ok(shell_workspace_display_path(&root))
+    let app_state = state.inner().clone();
+    // 解析工作区要读配置（含目录布局确认），再 ShellExecute 拉起文件管理器。
+    offload_blocking("open_chat_shell_workspace_dir", move || {
+        let root = resolve_requested_shell_workspace_root(
+            &app_state,
+            input.as_ref().and_then(|value| value.workspace_path.as_deref()),
+            true,
+        )?;
+        open_shell_path_in_file_manager(&root)?;
+        Ok(shell_workspace_display_path(&root))
+    })
+    .await
 }
 
 fn shell_workspace_display_path(path: &Path) -> String {
@@ -1773,18 +1790,23 @@ fn shell_workspace_display_path(path: &Path) -> String {
 }
 
 #[tauri::command]
-fn reset_chat_shell_workspace(
+async fn reset_chat_shell_workspace(
     input: Option<ShellWorkspacePathInput>,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    let root = resolve_requested_shell_workspace_root(
-        &state,
-        input.as_ref().and_then(|value| value.workspace_path.as_deref()),
-        true,
-    )?;
-    ensure_workspace_mcp_layout_at_root(&root)?;
-    ensure_workspace_skills_layout_at_root(&root)?;
-    Ok(shell_workspace_display_path(&root))
+    let app_state = state.inner().clone();
+    // 解析根目录 + 重建 MCP/skills 目录布局，都是磁盘操作。
+    offload_blocking("reset_chat_shell_workspace", move || {
+        let root = resolve_requested_shell_workspace_root(
+            &app_state,
+            input.as_ref().and_then(|value| value.workspace_path.as_deref()),
+            true,
+        )?;
+        ensure_workspace_mcp_layout_at_root(&root)?;
+        ensure_workspace_skills_layout_at_root(&root)?;
+        Ok(shell_workspace_display_path(&root))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1969,11 +1991,15 @@ async fn check_git_workspace_root(
 }
 
 #[tauri::command]
-fn get_chat_shell_workspace(
+async fn get_chat_shell_workspace(
     input: ChatShellWorkspaceInput,
     state: State<'_, AppState>,
 ) -> Result<ChatShellWorkspaceOutput, String> {
-    get_chat_shell_workspace_inner(input, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("get_chat_shell_workspace", move || {
+        get_chat_shell_workspace_inner(input, &app_state)
+    })
+    .await
 }
 
 fn get_chat_shell_workspace_inner(
@@ -1998,11 +2024,16 @@ fn get_chat_shell_workspace_inner(
 }
 
 #[tauri::command]
-fn update_chat_shell_workspace_layout(
+async fn update_chat_shell_workspace_layout(
     input: SaveChatShellWorkspacesInput,
     state: State<'_, AppState>,
 ) -> Result<ChatShellWorkspaceOutput, String> {
-    update_chat_shell_workspace_layout_inner(input, &state)
+    let app_state = state.inner().clone();
+    // 写回会话工作区布局会落元数据（磁盘），并重新解析根目录。
+    offload_blocking("update_chat_shell_workspace_layout", move || {
+        update_chat_shell_workspace_layout_inner(input, &app_state)
+    })
+    .await
 }
 
 fn update_chat_shell_workspace_layout_inner(
@@ -2134,30 +2165,48 @@ fn record_conversation_workspace_branch_inner(
 }
 
 #[tauri::command]
-fn resolve_terminal_approval(
+async fn resolve_terminal_approval(
     input: ResolveTerminalApprovalInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let _ = resolve_terminal_approval_request(&state, &input.request_id, input.approved, input.reason.as_deref())?;
-    Ok(())
+    let app_state = state.inner().clone();
+    // 同意/拒绝会写回会话元数据（自治模式开关），属于落盘。
+    offload_blocking("resolve_terminal_approval", move || {
+        let _ = resolve_terminal_approval_request(
+            &app_state,
+            &input.request_id,
+            input.approved,
+            input.reason.as_deref(),
+        )?;
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-fn approve_terminal_approval_for_session(
+async fn approve_terminal_approval_for_session(
     input: TerminalApprovalRequestIdInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let _ = approve_terminal_approval_for_session_request(&state, &input.request_id)?;
-    Ok(())
+    let app_state = state.inner().clone();
+    offload_blocking("approve_terminal_approval_for_session", move || {
+        let _ = approve_terminal_approval_for_session_request(&app_state, &input.request_id)?;
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
-fn approve_terminal_approval_for_workspace(
+async fn approve_terminal_approval_for_workspace(
     input: TerminalApprovalRequestIdInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    let _ = approve_terminal_approval_for_workspace_request(&state, &input.request_id)?;
-    Ok(())
+    let app_state = state.inner().clone();
+    offload_blocking("approve_terminal_approval_for_workspace", move || {
+        let _ = approve_terminal_approval_for_workspace_request(&app_state, &input.request_id)?;
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]
@@ -2501,52 +2550,59 @@ fn start_file_reader_watch_polling(app: AppHandle) {
 }
 
 #[tauri::command]
-fn update_file_reader_watch_targets(
+async fn update_file_reader_watch_targets(
     app: AppHandle,
     input: FileReaderWatchTargetsInput,
 ) -> Result<(), String> {
-    let session_id = input.session_id.trim().to_string();
-    if session_id.is_empty() {
-        return Err("sessionId is required".to_string());
-    }
-    start_file_reader_watch_polling(app);
-    let mut seen = std::collections::HashSet::new();
-    let mut targets = Vec::new();
-    for target in input.targets.into_iter().take(FILE_READER_WATCH_MAX_TARGETS) {
-        let raw_path = target.path.trim();
-        if raw_path.is_empty() {
-            continue;
+    // 每个目标都要 canonicalize + 取指纹（文件/目录各一次 stat，目录还要读一层），
+    // 监听目标可达上限时就是一串磁盘 IO。轮询线程本身是 spawn 出来的，不受影响。
+    offload_blocking("update_file_reader_watch_targets", move || {
+        let session_id = input.session_id.trim().to_string();
+        if session_id.is_empty() {
+            return Err("sessionId is required".to_string());
         }
-        let normalized_path = PathBuf::from(raw_path)
-            .canonicalize()
-            .unwrap_or_else(|_| PathBuf::from(raw_path))
-            .to_string_lossy()
-            .replace('\\', "/");
-        if is_file_reader_watch_git_internal_path(&normalized_path) {
-            continue;
+        start_file_reader_watch_polling(app);
+        let mut seen = std::collections::HashSet::new();
+        let mut targets = Vec::new();
+        for target in input.targets.into_iter().take(FILE_READER_WATCH_MAX_TARGETS) {
+            let raw_path = target.path.trim();
+            if raw_path.is_empty() {
+                continue;
+            }
+            let normalized_path = PathBuf::from(raw_path)
+                .canonicalize()
+                .unwrap_or_else(|_| PathBuf::from(raw_path))
+                .to_string_lossy()
+                .replace('\\', "/");
+            if is_file_reader_watch_git_internal_path(&normalized_path) {
+                continue;
+            }
+            if !seen.insert(normalized_path.clone()) {
+                continue;
+            }
+            let kind = match target.kind.trim() {
+                "directory" => "directory",
+                _ => "file",
+            }
+            .to_string();
+            targets.push(FileReaderWatchTrackedTarget {
+                fingerprint: file_reader_watch_fingerprint(&normalized_path),
+                path: normalized_path,
+                kind,
+            });
         }
-        if !seen.insert(normalized_path.clone()) {
-            continue;
+        let store = file_reader_watch_targets_store();
+        let mut targets_by_session = store
+            .lock()
+            .map_err(|_| "文件阅读器监听状态锁定失败".to_string())?;
+        if targets.is_empty() {
+            targets_by_session.remove(&session_id);
+        } else {
+            targets_by_session.insert(session_id, targets);
         }
-        let kind = match target.kind.trim() {
-            "directory" => "directory",
-            _ => "file",
-        }
-        .to_string();
-        targets.push(FileReaderWatchTrackedTarget {
-            fingerprint: file_reader_watch_fingerprint(&normalized_path),
-            path: normalized_path,
-            kind,
-        });
-    }
-    let store = file_reader_watch_targets_store();
-    let mut targets_by_session = store.lock().map_err(|_| "文件阅读器监听状态锁定失败".to_string())?;
-    if targets.is_empty() {
-        targets_by_session.remove(&session_id);
-    } else {
-        targets_by_session.insert(session_id, targets);
-    }
-    Ok(())
+        Ok(())
+    })
+    .await
 }
 
 fn log_file_reader_read_burst(window_label: &str, path: &str) {
@@ -2974,30 +3030,50 @@ fn list_windows_drives_payload() -> FileReaderDirectoryPayload {
 }
 
 #[tauri::command]
-fn open_file_reader_directory_target(input: OpenFileReaderDirectoryTargetInput, state: State<'_, AppState>) -> Result<(), String> {
-    let raw_path = input.path.trim();
-    if raw_path.is_empty() {
-        return Err("path is required".to_string());
-    }
-    let target_kind = input.target_kind.trim();
-    let path = PathBuf::from(raw_path);
-    if let Some(shell_kind) = target_kind.strip_prefix("shell:") {
-        return open_shell_terminal_at_path(&state, &path, Some(shell_kind));
-    }
-    match target_kind {
-        "vscode" => open_directory_in_vscode(&path),
-        "explorer" | "file-manager" => open_local_file_directory(raw_path.to_string()),
-        _ => Err(format!("Unsupported open target: {target_kind}")),
-    }
+async fn open_file_reader_directory_target(
+    input: OpenFileReaderDirectoryTargetInput,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let app_state = state.inner().clone();
+    // 三个分支都会落一次 canonicalize + 拉起外部进程（vscode / 资源管理器 / 终端），
+    // 进程创建本身是阻塞调用，不能留在主线程。
+    offload_blocking("open_file_reader_directory_target", move || {
+        let raw_path = input.path.trim();
+        if raw_path.is_empty() {
+            return Err("path is required".to_string());
+        }
+        let target_kind = input.target_kind.trim();
+        let path = PathBuf::from(raw_path);
+        if let Some(shell_kind) = target_kind.strip_prefix("shell:") {
+            return open_shell_terminal_at_path(&app_state, &path, Some(shell_kind));
+        }
+        match target_kind {
+            "vscode" => open_directory_in_vscode(&path),
+            "explorer" | "file-manager" => open_local_file_directory(raw_path.to_string()),
+            _ => Err(format!("Unsupported open target: {target_kind}")),
+        }
+    })
+    .await
 }
 
 #[tauri::command]
-fn open_file_reader_directory_shell(input: OpenFileReaderDirectoryShellInput, state: State<'_, AppState>) -> Result<(), String> {
-    let raw_path = input.path.trim();
-    if raw_path.is_empty() {
-        return Err("path is required".to_string());
-    }
-    open_shell_terminal_at_path(&state, &PathBuf::from(raw_path), input.preferred_kind.as_deref())
+async fn open_file_reader_directory_shell(
+    input: OpenFileReaderDirectoryShellInput,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let app_state = state.inner().clone();
+    offload_blocking("open_file_reader_directory_shell", move || {
+        let raw_path = input.path.trim();
+        if raw_path.is_empty() {
+            return Err("path is required".to_string());
+        }
+        open_shell_terminal_at_path(
+            &app_state,
+            &PathBuf::from(raw_path),
+            input.preferred_kind.as_deref(),
+        )
+    })
+    .await
 }
 
 #[tauri::command]

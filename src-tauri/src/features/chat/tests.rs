@@ -12829,9 +12829,10 @@
                 .map(|offset| start + offset + 3)
                 .unwrap_or(unarchived_content.len());
             let section = &unarchived_content[start..next_fn_offset];
+            // 允许两种写法：迁移期保留裸 spawn_blocking，新命令统一走 offload_blocking。
             assert!(
-                section.contains("spawn_blocking"),
-                "{name} 必须使用 spawn_blocking 移出主线程"
+                section.contains("spawn_blocking") || section.contains("offload_blocking"),
+                "{name} 必须移出主线程（spawn_blocking 或 offload_blocking）"
             );
         }
 

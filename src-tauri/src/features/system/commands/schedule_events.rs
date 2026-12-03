@@ -1121,12 +1121,18 @@ fn schedule_event_clear_all(state: &AppState) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn list_schedule_runs(
+async fn list_schedule_runs(
     state: State<'_, AppState>,
     conversation_id: String,
     delegate_id: Option<String>,
 ) -> Result<Vec<ScheduleRun>, String> {
-    schedule_event_list_runs_inner(state.inner(), &conversation_id, delegate_id.as_deref())
+    let app_state = state.inner().clone();
+    // 内存查空后的冷路径要读整份委托会话（`delegate_conversation_store_read`），
+    // 重启后第一次打开日程面板就走这里，不能在主线程读。
+    offload_blocking("list_schedule_runs", move || {
+        schedule_event_list_runs_inner(&app_state, &conversation_id, delegate_id.as_deref())
+    })
+    .await
 }
 
 fn schedule_event_estimated_json_bytes(store: &ScheduleEventStore) -> usize {

@@ -1191,10 +1191,16 @@ fn conversation_automation_describe(
 }
 
 /// 前端读取当前会话的自动化任务列表：就是 describe 的那份，不做任何加工。
+///
+/// describe 要读该会话的自动化配置文件（IO），留给 blocking 线程，主线程只等结果。
 #[tauri::command]
-fn automation_list_tasks(
+async fn automation_list_tasks(
     conversation_id: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<serde_json::Value>, String> {
-    conversation_automation_describe(state.inner(), &conversation_id)
+    let app_state = state.inner().clone();
+    offload_blocking("automation_list_tasks", move || {
+        conversation_automation_describe(&app_state, &conversation_id)
+    })
+    .await
 }

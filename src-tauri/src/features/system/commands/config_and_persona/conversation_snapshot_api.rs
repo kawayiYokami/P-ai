@@ -1812,13 +1812,18 @@ fn emit_unarchived_conversation_overview_updated_from_state(state: &AppState) ->
 }
 
 #[tauri::command]
-fn set_active_unarchived_conversation(
+async fn set_active_unarchived_conversation(
     input: SetActiveUnarchivedConversationInput,
     state: State<'_, AppState>,
 ) -> Result<SetActiveUnarchivedConversationOutput, String> {
-    let conversation_id =
-        conversation_service_v2().set_active_conversation(state.inner(), &input)?;
-    Ok(SetActiveUnarchivedConversationOutput { conversation_id })
+    let app_state = state.inner().clone();
+    // 命中=conversation_service_v2：改会话「当前活跃」标记并落盘。
+    offload_blocking("set_active_unarchived_conversation", move || {
+        let conversation_id =
+            conversation_service_v2().set_active_conversation(&app_state, &input)?;
+        Ok(SetActiveUnarchivedConversationOutput { conversation_id })
+    })
+    .await
 }
 
 #[cfg(test)]

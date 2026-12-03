@@ -1,11 +1,42 @@
+/// 远程联系人写入门闩。
+///
+/// 联系人的写命令今天都是同步命令，靠「主线程串行执行」顺带互斥。命令壳改 async 之后，
+/// `remote_im_mutate_contact` 这种「读一条 → 改 → upsert」会被别的写命令插进来，
+/// 表现为后写者用更旧的整条快照覆盖前写者的字段。`state_service_upsert_remote_im_contact`
+/// 只保证单事务，管不到这一整段。
+///
+/// 只包「整条写命令」：锁在各写命令的 `_inner` 入口取，覆盖「读-改-写 + 后续会话绑定同步」
+/// 整段。`remote_im_mutate_contact` 自己**不取锁**——它是所有写命令的公共内核，若它再取一次，
+/// std 锁不可重入，立刻自锁死。调用方在返回之后跑的 CAS 解析
+/// （`remote_im_resolve_contact_session_target_atomic` 自带基线比对重试）仍在同一把锁内，不重入。
+static CONTACT_MUTATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock_contact_mutation() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    CONTACT_MUTATION_LOCK.lock().map_err(|err| {
+        named_lock_error(
+            "CONTACT_MUTATION_LOCK",
+            file!(),
+            line!(),
+            module_path!(),
+            &err,
+        )
+    })
+}
+
 fn remote_im_list_channels_inner(state: &AppState) -> Result<Vec<RemoteImChannelConfig>, String> {
     let config = state_read_config_cached(state)?;
     Ok(config.remote_im_channels)
 }
 
 #[tauri::command]
-fn remote_im_list_channels(state: State<'_, AppState>) -> Result<Vec<RemoteImChannelConfig>, String> {
-    remote_im_list_channels_inner(state.inner())
+async fn remote_im_list_channels(
+    state: State<'_, AppState>,
+) -> Result<Vec<RemoteImChannelConfig>, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_list_channels", move || {
+        remote_im_list_channels_inner(&app_state)
+    })
+    .await
 }
 
 fn remote_im_list_contacts_inner(state: &AppState) -> Result<Vec<RemoteImContact>, String> {
@@ -24,6 +55,7 @@ fn remote_im_mutate_contact<T>(
     contact_id: &str,
     mutate: impl FnOnce(&mut RemoteImContact) -> Result<T, String>,
 ) -> Result<T, String> {
+    // 不取 CONTACT_MUTATION_LOCK：由调用它的写命令在入口持有，这里再取一次就是自锁死。
     let mut contact = state_service_get_remote_im_contact(state, contact_id)?
         .ok_or_else(|| format!("未找到远程联系人：{contact_id}"))?;
     let output = mutate(&mut contact)?;
@@ -686,8 +718,14 @@ fn remote_im_resolve_contact_session_target_fail_soft(
 }
 
 #[tauri::command]
-fn remote_im_list_contacts(state: State<'_, AppState>) -> Result<Vec<RemoteImContact>, String> {
-    remote_im_list_contacts_inner(state.inner())
+async fn remote_im_list_contacts(
+    state: State<'_, AppState>,
+) -> Result<Vec<RemoteImContact>, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_list_contacts", move || {
+        remote_im_list_contacts_inner(&app_state)
+    })
+    .await
 }
 
 /// 联系人处理模型存在哪：模型挂在联系人的会话上（会话 preferred_api_config_id），
@@ -706,6 +744,8 @@ fn remote_im_get_contact_conversation_model_inner(
         conversation_exists: false,
         preferred_api_config_id: None,
     };
+    // 这个命令名为读、实为写：会补会话 id 并把联系人 upsert 回去。
+    let _contact_guard = lock_contact_mutation()?;
     let Some(mut contact) = state_service_get_remote_im_contact(state, contact_id)? else {
         return Ok(empty_output);
     };
@@ -738,11 +778,15 @@ fn remote_im_get_contact_conversation_model_inner(
 }
 
 #[tauri::command]
-fn remote_im_get_contact_conversation_model(
+async fn remote_im_get_contact_conversation_model(
     input: RemoteImContactConversationModelInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContactConversationModelOutput, String> {
-    remote_im_get_contact_conversation_model_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_get_contact_conversation_model", move || {
+        remote_im_get_contact_conversation_model_inner(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -754,6 +798,7 @@ fn remote_im_update_contact_allow_send_inner(
     state: &AppState,
     input: RemoteImContactAllowSendUpdateInput,
 ) -> Result<RemoteImContact, String> {
+    let _contact_guard = lock_contact_mutation()?;
     remote_im_mutate_contact(state, &input.contact_id, |contact| {
         contact.allow_send = input.allow_send;
         contact.allow_receive = input.allow_send;
@@ -762,17 +807,22 @@ fn remote_im_update_contact_allow_send_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_allow_send(
+async fn remote_im_update_contact_allow_send(
     input: RemoteImContactAllowSendUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_allow_send_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_allow_send", move || {
+        remote_im_update_contact_allow_send_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_update_contact_allow_send_files_inner(
     state: &AppState,
     input: RemoteImContactAllowSendFilesUpdateInput,
 ) -> Result<RemoteImContact, String> {
+    let _contact_guard = lock_contact_mutation()?;
     remote_im_mutate_contact(state, &input.contact_id, |contact| {
         contact.allow_send_files = input.allow_send_files;
         Ok(contact.clone())
@@ -780,11 +830,15 @@ fn remote_im_update_contact_allow_send_files_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_allow_send_files(
+async fn remote_im_update_contact_allow_send_files(
     input: RemoteImContactAllowSendFilesUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_allow_send_files_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_allow_send_files", move || {
+        remote_im_update_contact_allow_send_files_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_update_contact_blocked_message_prefixes_inner(
@@ -799,11 +853,15 @@ fn remote_im_update_contact_blocked_message_prefixes_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_blocked_message_prefixes(
+async fn remote_im_update_contact_blocked_message_prefixes(
     input: RemoteImContactBlockedMessagePrefixesUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_blocked_message_prefixes_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_blocked_message_prefixes", move || {
+        remote_im_update_contact_blocked_message_prefixes_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_update_contact_behavior_inner(
@@ -818,11 +876,15 @@ fn remote_im_update_contact_behavior_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_behavior(
+async fn remote_im_update_contact_behavior(
     input: RemoteImContactBehaviorUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_behavior_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_behavior", move || {
+        remote_im_update_contact_behavior_inner(&app_state, input)
+    })
+    .await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -844,6 +906,19 @@ fn remote_im_reconfigure_channel_behavior_inner(
             skipped_contacts: 0,
         };
     }
+    // 重排会逐个改联系人记录，与单条写命令抢同一批行，必须走同一把门闩。
+    let _contact_guard = match lock_contact_mutation() {
+        Ok(guard) => guard,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[远程IM] 渠道行为重排跳过 原因=联系人写锁不可用 {err}"
+            ));
+            return RemoteImChannelBehaviorReconfigureResult {
+                reconfigured_contacts: 0,
+                skipped_contacts: 0,
+            };
+        }
+    };
     let contacts = match state_service_list_remote_im_contacts(state, Some(channel_id)) {
         Ok(contacts) => contacts,
         Err(err) => {
@@ -886,17 +961,36 @@ fn remote_im_reconfigure_channel_behavior_inner(
 }
 
 #[tauri::command]
-fn remote_im_reconfigure_channel_behavior(
+async fn remote_im_reconfigure_channel_behavior(
     channel_id: String,
     state: State<'_, AppState>,
-) -> RemoteImChannelBehaviorReconfigureResult {
-    remote_im_reconfigure_channel_behavior_inner(state.inner(), &channel_id)
+) -> Result<RemoteImChannelBehaviorReconfigureResult, String> {
+    let app_state = state.inner().clone();
+    // 原命令永不失败：任务异常时也返回零，不把内部错误抛给界面。
+    match offload_blocking("remote_im_reconfigure_channel_behavior", move || {
+        Ok(remote_im_reconfigure_channel_behavior_inner(
+            &app_state,
+            &channel_id,
+        ))
+    })
+    .await
+    {
+        Ok(result) => Ok(result),
+        Err(err) => {
+            runtime_log_warn(format!("[远程IM] 渠道行为重排任务异常 原因={err}"));
+            Ok(RemoteImChannelBehaviorReconfigureResult {
+                reconfigured_contacts: 0,
+                skipped_contacts: 0,
+            })
+        }
+    }
 }
 
 fn remote_im_patch_contact_settings_inner(
     state: &AppState,
     input: RemoteImContactSettingsPatchInput,
 ) -> Result<RemoteImContact, String> {
+    let _contact_guard = lock_contact_mutation()?;
     let runtime_snapshot = match load_runtime_organization_snapshot(state) {
         Ok(snapshot) => Some(snapshot),
         Err(err) => {
@@ -986,11 +1080,15 @@ fn remote_im_patch_contact_settings_inner(
 }
 
 #[tauri::command]
-fn remote_im_patch_contact_settings(
+async fn remote_im_patch_contact_settings(
     input: RemoteImContactSettingsPatchInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_patch_contact_settings_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_patch_contact_settings", move || {
+        remote_im_patch_contact_settings_inner(&app_state, input)
+    })
+    .await
 }
 
 // ==================== 联系人自定义分组 ====================
@@ -1041,17 +1139,22 @@ fn remote_im_list_contact_groups_inner(
 }
 
 #[tauri::command]
-fn remote_im_list_contact_groups(
+async fn remote_im_list_contact_groups(
     channel_id: String,
     state: State<'_, AppState>,
 ) -> Result<Vec<RemoteImContactGroup>, String> {
-    remote_im_list_contact_groups_inner(state.inner(), &channel_id)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_list_contact_groups", move || {
+        remote_im_list_contact_groups_inner(&app_state, &channel_id)
+    })
+    .await
 }
 
 fn remote_im_create_contact_group_inner(
     state: &AppState,
     input: RemoteImContactGroupCreateInput,
 ) -> Result<RemoteImContactGroup, String> {
+    let _contact_guard = lock_contact_mutation()?;
     let channel_id = input.channel_id.trim();
     if channel_id.is_empty() {
         return Err("channelId 不能为空".to_string());
@@ -1078,17 +1181,22 @@ fn remote_im_create_contact_group_inner(
 }
 
 #[tauri::command]
-fn remote_im_create_contact_group(
+async fn remote_im_create_contact_group(
     input: RemoteImContactGroupCreateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContactGroup, String> {
-    remote_im_create_contact_group_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_create_contact_group", move || {
+        remote_im_create_contact_group_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_rename_contact_group_inner(
     state: &AppState,
     input: RemoteImContactGroupRenameInput,
 ) -> Result<(), String> {
+    let _contact_guard = lock_contact_mutation()?;
     let group_id = input.group_id.trim();
     if group_id.is_empty() {
         return Err("groupId 不能为空".to_string());
@@ -1109,17 +1217,22 @@ fn remote_im_rename_contact_group_inner(
 }
 
 #[tauri::command]
-fn remote_im_rename_contact_group(
+async fn remote_im_rename_contact_group(
     input: RemoteImContactGroupRenameInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    remote_im_rename_contact_group_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_rename_contact_group", move || {
+        remote_im_rename_contact_group_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_delete_contact_group_inner(
     state: &AppState,
     input: RemoteImContactGroupDeleteInput,
 ) -> Result<RemoteImContactGroupDeleteResult, String> {
+    let _contact_guard = lock_contact_mutation()?;
     let group_id = input.group_id.trim();
     if group_id.is_empty() {
         return Err("groupId 不能为空".to_string());
@@ -1137,17 +1250,22 @@ fn remote_im_delete_contact_group_inner(
 }
 
 #[tauri::command]
-fn remote_im_delete_contact_group(
+async fn remote_im_delete_contact_group(
     input: RemoteImContactGroupDeleteInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContactGroupDeleteResult, String> {
-    remote_im_delete_contact_group_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_delete_contact_group", move || {
+        remote_im_delete_contact_group_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_set_contact_group_inner(
     state: &AppState,
     input: RemoteImSetContactGroupInput,
 ) -> Result<RemoteImSetContactGroupResult, String> {
+    let _contact_guard = lock_contact_mutation()?;
     let channel_id = input.channel_id.trim();
     if channel_id.is_empty() {
         return Err("channelId 不能为空".to_string());
@@ -1177,11 +1295,15 @@ fn remote_im_set_contact_group_inner(
 }
 
 #[tauri::command]
-fn remote_im_set_contact_group(
+async fn remote_im_set_contact_group(
     input: RemoteImSetContactGroupInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImSetContactGroupResult, String> {
-    remote_im_set_contact_group_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_set_contact_group", move || {
+        remote_im_set_contact_group_inner(&app_state, input)
+    })
+    .await
 }
 
 // ==================== 联系人批量设置 ====================
@@ -1202,6 +1324,7 @@ fn remote_im_batch_patch_contact_settings_inner(
         return Err("批量设置至少要包含一项变更".to_string());
     }
     let contact_ids = normalize_remote_im_contact_ids(&input.contact_ids)?;
+    let _contact_guard = lock_contact_mutation()?;
     let runtime_snapshot = match load_runtime_organization_snapshot(state) {
         Ok(snapshot) => Some(snapshot),
         Err(err) => {
@@ -1332,29 +1455,47 @@ fn remote_im_batch_patch_contact_settings_inner(
 }
 
 #[tauri::command]
-fn remote_im_batch_patch_contact_settings(
+async fn remote_im_batch_patch_contact_settings(
     input: RemoteImBatchContactSettingsInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImBatchContactSettingsResult, String> {
-    remote_im_batch_patch_contact_settings_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_batch_patch_contact_settings", move || {
+        remote_im_batch_patch_contact_settings_inner(&app_state, input)
+    })
+    .await
 }
 
-#[tauri::command]
-fn remote_im_update_contact_allow_receive(
+/// 单条开关：原来直接写在命令体里，迁出主线程后要有个能在 blocking 线程跑的内核。
+fn remote_im_update_contact_allow_receive_inner(
+    state: &AppState,
     input: RemoteImContactAllowReceiveUpdateInput,
-    state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_mutate_contact(state.inner(), &input.contact_id, |contact| {
+    let _contact_guard = lock_contact_mutation()?;
+    remote_im_mutate_contact(state, &input.contact_id, |contact| {
         contact.allow_receive = input.allow_receive;
         contact.allow_send = input.allow_receive;
         Ok(contact.clone())
     })
 }
 
+#[tauri::command]
+async fn remote_im_update_contact_allow_receive(
+    input: RemoteImContactAllowReceiveUpdateInput,
+    state: State<'_, AppState>,
+) -> Result<RemoteImContact, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_allow_receive", move || {
+        remote_im_update_contact_allow_receive_inner(&app_state, input)
+    })
+    .await
+}
+
 fn remote_im_update_contact_activation_inner(
     state: &AppState,
     input: RemoteImContactActivationUpdateInput,
 ) -> Result<RemoteImContact, String> {
+    let _contact_guard = lock_contact_mutation()?;
     remote_im_mutate_contact(state, &input.contact_id, |contact| {
         contact.activation_mode = normalize_contact_activation_mode(&input.activation_mode);
         contact.activation_keywords =
@@ -1370,31 +1511,48 @@ fn remote_im_update_contact_activation_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_activation(
+async fn remote_im_update_contact_activation(
     input: RemoteImContactActivationUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_activation_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_activation", move || {
+        remote_im_update_contact_activation_inner(&app_state, input)
+    })
+    .await
 }
 
-#[tauri::command]
-fn remote_im_update_contact_remark(
+fn remote_im_update_contact_remark_inner(
+    state: &AppState,
     input: RemoteImContactRemarkUpdateInput,
-    state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_mutate_contact(state.inner(), &input.contact_id, |contact| {
+    let _contact_guard = lock_contact_mutation()?;
+    remote_im_mutate_contact(state, &input.contact_id, |contact| {
         contact.remark_name = input.remark_name.trim().to_string();
         Ok(contact.clone())
     })
 }
 
 #[tauri::command]
-fn remote_im_update_contact_route_mode(
-    input: RemoteImContactRouteModeUpdateInput,
+async fn remote_im_update_contact_remark(
+    input: RemoteImContactRemarkUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    let config = state_read_config_cached(&state)?;
-    remote_im_mutate_contact(state.inner(), &input.contact_id, |contact| {
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_remark", move || {
+        remote_im_update_contact_remark_inner(&app_state, input)
+    })
+    .await
+}
+
+fn remote_im_update_contact_route_mode_inner(
+    state: &AppState,
+    input: RemoteImContactRouteModeUpdateInput,
+) -> Result<RemoteImContact, String> {
+    // 读配置要放在取锁之前：配置侧与联系人侧是两把锁，别在持联系人锁时去等配置。
+    let config = state_read_config_cached(state)?;
+    let _contact_guard = lock_contact_mutation()?;
+    remote_im_mutate_contact(state, &input.contact_id, |contact| {
         let requested_mode = normalize_contact_route_mode(&input.route_mode);
         let final_mode = remote_im_resolve_effective_route_mode(&config, contact);
         if requested_mode != final_mode {
@@ -1408,10 +1566,23 @@ fn remote_im_update_contact_route_mode(
     })
 }
 
+#[tauri::command]
+async fn remote_im_update_contact_route_mode(
+    input: RemoteImContactRouteModeUpdateInput,
+    state: State<'_, AppState>,
+) -> Result<RemoteImContact, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_route_mode", move || {
+        remote_im_update_contact_route_mode_inner(&app_state, input)
+    })
+    .await
+}
+
 fn remote_im_update_contact_agent_binding_inner(
     state: &AppState,
     input: RemoteImContactAgentBindingUpdateInput,
 ) -> Result<RemoteImContact, String> {
+    let _contact_guard = lock_contact_mutation()?;
     let runtime_snapshot = match load_runtime_organization_snapshot(state) {
         Ok(snapshot) => Some(snapshot),
         Err(err) => {
@@ -1464,17 +1635,22 @@ fn remote_im_update_contact_agent_binding_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_agent_binding(
+async fn remote_im_update_contact_agent_binding(
     input: RemoteImContactAgentBindingUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_agent_binding_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_agent_binding", move || {
+        remote_im_update_contact_agent_binding_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_update_contact_processing_mode_inner(
     state: &AppState,
     input: RemoteImContactProcessingModeUpdateInput,
 ) -> Result<RemoteImContact, String> {
+    let _contact_guard = lock_contact_mutation()?;
     remote_im_mutate_contact(state, &input.contact_id, |contact| {
         contact.processing_mode = normalize_contact_processing_mode(&input.processing_mode);
         Ok(contact.clone())
@@ -1482,17 +1658,22 @@ fn remote_im_update_contact_processing_mode_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_processing_mode(
+async fn remote_im_update_contact_processing_mode(
     input: RemoteImContactProcessingModeUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_processing_mode_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_processing_mode", move || {
+        remote_im_update_contact_processing_mode_inner(&app_state, input)
+    })
+    .await
 }
 
 fn remote_im_update_contact_workspace_inner(
     state: &AppState,
     input: RemoteImContactWorkspaceUpdateInput,
 ) -> Result<RemoteImContact, String> {
+    let _contact_guard = lock_contact_mutation()?;
     let output = remote_im_mutate_contact(state, &input.contact_id, |contact| {
         contact.shell_workspaces = input.shell_workspaces;
         Ok(contact.clone())
@@ -1509,26 +1690,35 @@ fn remote_im_update_contact_workspace_inner(
 }
 
 #[tauri::command]
-fn remote_im_update_contact_workspace(
+async fn remote_im_update_contact_workspace(
     input: RemoteImContactWorkspaceUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<RemoteImContact, String> {
-    remote_im_update_contact_workspace_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_update_contact_workspace", move || {
+        remote_im_update_contact_workspace_inner(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
-fn remote_im_list_contact_conversations(
+async fn remote_im_list_contact_conversations(
     state: State<'_, AppState>,
 ) -> Result<Vec<RemoteImContactConversationSummary>, String> {
-    let started_at = std::time::Instant::now();
-    runtime_log_debug("[远程IM] 联系人会话列表开始".to_string());
-    let items = conversation_service_v2().list_remote_im_contact_conversations(state.inner())?;
-    runtime_log_debug(format!(
-        "[远程IM] 联系人会话列表完成 联系人数量={} 耗时={}ms",
-        items.len(),
-        started_at.elapsed().as_millis()
-    ));
-    Ok(items)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_list_contact_conversations", move || {
+        let started_at = std::time::Instant::now();
+        runtime_log_debug("[远程IM] 联系人会话列表开始".to_string());
+        let items =
+            conversation_service_v2().list_remote_im_contact_conversations(&app_state)?;
+        runtime_log_debug(format!(
+            "[远程IM] 联系人会话列表完成 联系人数量={} 耗时={}ms",
+            items.len(),
+            started_at.elapsed().as_millis()
+        ));
+        Ok(items)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1657,6 +1847,7 @@ fn remote_im_delete_contact_inner(
     if contact_id.is_empty() {
         return Err("contact_id 为必填项。".to_string());
     }
+    let _contact_guard = lock_contact_mutation()?;
     let removed = state_service_remove_remote_im_contact(state, contact_id)?;
     if removed {
         if let Err(err) = clear_remote_im_debounces_for_contact(state, contact_id) {
@@ -1680,19 +1871,27 @@ fn remote_im_delete_contact_inner(
 }
 
 #[tauri::command]
-fn remote_im_delete_contact(
+async fn remote_im_delete_contact(
     input: RemoteImContactDeleteInput,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
-    remote_im_delete_contact_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_delete_contact", move || {
+        remote_im_delete_contact_inner(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
-fn remote_im_clear_contact_conversation(
+async fn remote_im_clear_contact_conversation(
     input: RemoteImContactDeleteInput,
     state: State<'_, AppState>,
 ) -> Result<bool, String> {
-    remote_im_clear_contact_conversation_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("remote_im_clear_contact_conversation", move || {
+        remote_im_clear_contact_conversation_inner(input, &app_state)
+    })
+    .await
 }
 
 fn remote_im_clear_contact_conversation_inner(
@@ -1703,6 +1902,7 @@ fn remote_im_clear_contact_conversation_inner(
     if contact_id.is_empty() {
         return Err("contact_id 为必填项。".to_string());
     }
+    let _contact_guard = lock_contact_mutation()?;
     let started_at = std::time::Instant::now();
     runtime_log_info(format!(
         "[远程IM] 联系人会话清空开始"

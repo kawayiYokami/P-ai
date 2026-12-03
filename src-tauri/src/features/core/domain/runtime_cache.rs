@@ -101,26 +101,24 @@ fn state_read_config_cached(state: &AppState) -> Result<AppConfig, String> {
     state_read_config_cached_with_detail(state).map(|(config, _detail)| config)
 }
 
-fn state_write_config_cached(state: &AppState, config: &AppConfig) -> Result<(), String> {
-    // 与其它 app-data 落盘路径共用同一把写锁。这把锁保证的是「同一时刻只有一个写者处在
-    // 读原文 → 改差异键 → 临时文件 → rename 这一段里」，不让两个写者的这几步交错执行。
-    //
-    // 它**不保证不丢写**：调用方手里拿的是自己的内存快照，A 先写、B 用更旧的快照后写，
-    // B 的差异仍会把 A 刚写进去的字段改回旧值（最后写者胜）。真要防丢写，得靠字段级合并，
-    // 或者调用方读盘后合并再写——那是调用方的责任，不是这把锁能覆盖的。这里只解决
-    // 「并发写交错」与「文件已换、mtime/缓存仍是旧的」两类问题，锁覆盖到内存缓存更新为止。
-    let _write_guard = state
-        .app_data_persist_write_lock
-        .lock()
-        .map_err(|err| {
-            named_lock_error(
-                "app_data_persist_write_lock",
-                file!(),
-                line!(),
-                module_path!(),
-                &err,
-            )
-        })?;
+/// 取 app-data 落盘写锁。所有「读原文 → 改 → 落盘」的写者共用这一把。
+fn lock_app_data_persist_write(state: &AppState) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+    state.app_data_persist_write_lock.lock().map_err(|err| {
+        named_lock_error(
+            "app_data_persist_write_lock",
+            file!(),
+            line!(),
+            module_path!(),
+            &err,
+        )
+    })
+}
+
+/// 无锁内核：把一份配置写下去，并同步内存缓存与 mtime。
+///
+/// 调用方必须已经持有 `app_data_persist_write_lock`。没有这层前提时，「读原文 → 改字段 →
+/// 落盘」的几段会和别的写者交错，表现为丢写（后写者用更旧的快照把先写者的字段改回去）。
+fn write_config_cached_locked(state: &AppState, config: &AppConfig) -> Result<(), String> {
     write_config(&state.config_path, config)?;
     let disk_signature = config_files_signature(&state.config_path);
     *state
@@ -133,6 +131,36 @@ fn state_write_config_cached(state: &AppState, config: &AppConfig) -> Result<(),
         .map_err(|_| "Failed to lock cached config mtime".to_string())? = Some(disk_signature);
     clear_terminal_config_allowed_workspaces_cache_for_state(state);
     Ok(())
+}
+
+fn state_write_config_cached(state: &AppState, config: &AppConfig) -> Result<(), String> {
+    // 与其它 app-data 落盘路径共用同一把写锁。这把锁保证的是「同一时刻只有一个写者处在
+    // 读原文 → 改差异键 → 临时文件 → rename 这一段里」，不让两个写者的这几步交错执行。
+    //
+    // 它**不保证不丢写**：调用方手里拿的是自己的内存快照，A 先写、B 用更旧的快照后写，
+    // B 的差异仍会把 A 刚写进去的字段改回旧值（最后写者胜）。真要防丢写，得靠字段级合并，
+    // 或者调用方读盘后合并再写——那是调用方的责任，不是这把锁能覆盖的。这里只解决
+    // 「并发写交错」与「文件已换、mtime/缓存仍是旧的」两类问题，锁覆盖到内存缓存更新为止。
+    let _write_guard = lock_app_data_persist_write(state)?;
+    write_config_cached_locked(state, config)
+}
+
+/// 字段级改配置：同一把锁内完成「读原文 → mutate → 落盘 → 更新缓存与 mtime」。
+///
+/// 这是防丢写的唯一正确入口。`state_write_config_cached` 收的是一份调用方自己攒的快照，
+/// 两个 setter 并发时后写者会把先写者的字段覆盖回旧值；走这里则每次都在锁内重新读原文，
+/// 只把 mutate 改动的字段带下去。
+///
+/// 落盘本身走 `write_json_value_if_changed`，mutate 没改出差异时不会碰磁盘，所以闭包里
+/// 不需要自己判断「值变了没」——但保留判断能让日志只在真的变更时出现。
+fn state_mutate_config_cached(
+    state: &AppState,
+    mutate: impl FnOnce(&mut AppConfig) -> Result<(), String>,
+) -> Result<(), String> {
+    let _write_guard = lock_app_data_persist_write(state)?;
+    let mut config = state_read_config_cached(state)?;
+    mutate(&mut config)?;
+    write_config_cached_locked(state, &config)
 }
 
 fn sync_cached_app_data_signature(state: &AppState) -> Result<(), String> {

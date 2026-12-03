@@ -220,35 +220,55 @@ fn rename_agent_meme_inner(input: AgentMemeRenameInput, state: &AppState) -> Res
 }
 
 #[tauri::command]
-fn list_agent_memes(
+async fn list_agent_memes(
     input: AgentMemeListInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentMemeItemView>, String> {
-    list_agent_memes_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=std::fs,fs::read,read_dir：列素材还要逐个读文件转 data_url，图多时是成串磁盘读。
+    offload_blocking("list_agent_memes", move || {
+        list_agent_memes_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn add_agent_meme(
+async fn add_agent_meme(
     input: AgentMemeAddInput,
     state: State<'_, AppState>,
 ) -> Result<AgentMemeItemView, String> {
-    add_agent_meme_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=std::fs,fs::write：建目录 + 落文件（base64 解码写盘）。
+    offload_blocking("add_agent_meme", move || {
+        add_agent_meme_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn delete_agent_meme(
+async fn delete_agent_meme(
     input: AgentMemeDeleteInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    delete_agent_meme_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=std::fs：删文件。
+    offload_blocking("delete_agent_meme", move || {
+        delete_agent_meme_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn rename_agent_meme(
+async fn rename_agent_meme(
     input: AgentMemeRenameInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    rename_agent_meme_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=std::fs：重命名文件。
+    offload_blocking("rename_agent_meme", move || {
+        rename_agent_meme_inner(input, &app_state)
+    })
+    .await
 }
 
 #[cfg(test)]

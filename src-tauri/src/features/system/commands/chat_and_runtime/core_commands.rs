@@ -413,12 +413,17 @@ async fn confirm_plan_and_continue(
 }
 
 #[tauri::command]
-fn read_plan_file_content(
+async fn read_plan_file_content(
     conversation_id: String,
     path: String,
     state: State<'_, AppState>,
 ) -> Result<String, String> {
-    read_plan_file_content_inner(&conversation_id, &path, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=std::fs：读计划文件正文。
+    offload_blocking("read_plan_file_content", move || {
+        read_plan_file_content_inner(&conversation_id, &path, &app_state)
+    })
+    .await
 }
 
 fn read_plan_file_content_inner(
@@ -2510,12 +2515,16 @@ struct GetConversationFastRequestTurnsInput {
 }
 
 #[tauri::command]
-fn get_conversation_fast_request_turns(
+async fn get_conversation_fast_request_turns(
     input: GetConversationFastRequestTurnsInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<FastRequestTurn>, String> {
-    conversation_service_v2()
-        .get_conversation_fast_request_turns(state.inner(), &input.conversation_id)
+    let app_state = state.inner().clone();
+    // 命中=conversation_service_v2：读会话消息仓库。
+    offload_blocking("get_conversation_fast_request_turns", move || {
+        conversation_service_v2().get_conversation_fast_request_turns(&app_state, &input.conversation_id)
+    })
+    .await
 }
 
 #[tauri::command]

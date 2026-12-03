@@ -160,14 +160,14 @@ fn chat_metadata_store_open_counters(
 }
 
 #[cfg(test)]
-fn chat_metadata_store_reset_open_count(data_path: &PathBuf) {
+pub(crate) fn chat_metadata_store_reset_open_count(data_path: &PathBuf) {
     if let Ok(mut counters) = chat_metadata_store_open_counters().lock() {
         counters.insert(data_path.clone(), 0);
     }
 }
 
 #[cfg(test)]
-fn chat_metadata_store_open_count(data_path: &PathBuf) -> usize {
+pub(crate) fn chat_metadata_store_open_count(data_path: &PathBuf) -> usize {
     chat_metadata_store_open_counters()
         .lock()
         .ok()

@@ -1,25 +1,42 @@
 // ==================== 定时器命令层 ====================
 
+// 四条命令都会落盘（`timer_store_*`）并可能触发事件推送，全部交给 blocking 线程池，
+// 主线程只等结果：读一次定时器要扫目录并校验会话归属，放主线程会卡住消息循环。
+
 #[tauri::command]
-fn timer_list_timers(
+async fn timer_list_timers(
     conversation_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<TimerRecord>, String> {
-    let timers = timer_list_timers_inner(state.inner())?;
-    Ok(timer_store_filter_by_conversation(timers, conversation_id.as_deref()))
+    let app_state = state.inner().clone();
+    offload_blocking("timer_list_timers", move || {
+        let timers = timer_list_timers_inner(&app_state)?;
+        Ok(timer_store_filter_by_conversation(
+            timers,
+            conversation_id.as_deref(),
+        ))
+    })
+    .await
 }
 
 fn timer_list_timers_inner(state: &AppState) -> Result<Vec<TimerRecord>, String> {
     let timers = timer_store_list(&state.data_path)?;
-    Ok(timer_store_filter_unknown_conversations(&state.data_path, timers))
+    Ok(timer_store_filter_unknown_conversations(
+        &state.data_path,
+        timers,
+    ))
 }
 
 #[tauri::command]
-fn timer_create_timer(
+async fn timer_create_timer(
     input: TimerCreateInput,
     state: State<'_, AppState>,
 ) -> Result<TimerRecord, String> {
-    timer_create_timer_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("timer_create_timer", move || {
+        timer_create_timer_inner(input, &app_state)
+    })
+    .await
 }
 
 fn timer_create_timer_inner(
@@ -33,11 +50,15 @@ fn timer_create_timer_inner(
 }
 
 #[tauri::command]
-fn timer_update_timer(
+async fn timer_update_timer(
     input: TimerUpdateInput,
     state: State<'_, AppState>,
 ) -> Result<TimerRecord, String> {
-    timer_update_timer_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("timer_update_timer", move || {
+        timer_update_timer_inner(input, &app_state)
+    })
+    .await
 }
 
 fn timer_update_timer_inner(
@@ -51,11 +72,15 @@ fn timer_update_timer_inner(
 }
 
 #[tauri::command]
-fn timer_delete_timer(
+async fn timer_delete_timer(
     input: TimerDeleteInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    timer_delete_timer_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("timer_delete_timer", move || {
+        timer_delete_timer_inner(input, &app_state)
+    })
+    .await
 }
 
 fn timer_delete_timer_inner(input: TimerDeleteInput, state: &AppState) -> Result<(), String> {

@@ -1288,8 +1288,16 @@ fn llm_round_log_capacity_for_state(state: &AppState) -> usize {
 
 
 #[tauri::command]
-fn list_recent_llm_round_logs(state: State<'_, AppState>) -> Result<Vec<LlmRoundLogEntry>, String> {
-    list_recent_llm_round_logs_inner(state.inner())
+async fn list_recent_llm_round_logs(
+    state: State<'_, AppState>,
+) -> Result<Vec<LlmRoundLogEntry>, String> {
+    let app_state = state.inner().clone();
+    // 读配置容量 + 遍历全部 Run 构造 entry 再排序压缩：条目数随会话数增长，
+    // 内存拷贝量可观，不放主线程。
+    offload_blocking("list_recent_llm_round_logs", move || {
+        list_recent_llm_round_logs_inner(&app_state)
+    })
+    .await
 }
 
 fn list_recent_llm_round_logs_inner(state: &AppState) -> Result<Vec<LlmRoundLogEntry>, String> {
@@ -1402,12 +1410,17 @@ fn llm_round_log_section_value(entry: &LlmRoundLogEntry, section: &str) -> Optio
 }
 
 #[tauri::command]
-fn get_recent_llm_round_log_section(
+async fn get_recent_llm_round_log_section(
     state: State<'_, AppState>,
     id: String,
     section: String,
 ) -> Result<Option<Value>, String> {
-    get_recent_llm_round_log_section_inner(state.inner(), id, section)
+    let app_state = state.inner().clone();
+    // 按 id 找条目时要遍历全部 Run 且每个都构造一次 entry，属于大对象拷贝。
+    offload_blocking("get_recent_llm_round_log_section", move || {
+        get_recent_llm_round_log_section_inner(&app_state, id, section)
+    })
+    .await
 }
 
 fn get_recent_llm_round_log_section_inner(
@@ -1438,8 +1451,13 @@ fn get_recent_llm_round_log_section_inner(
 }
 
 #[tauri::command]
-fn clear_recent_llm_round_logs(state: State<'_, AppState>) -> Result<bool, String> {
-    clear_recent_llm_round_logs_inner(state.inner())
+async fn clear_recent_llm_round_logs(state: State<'_, AppState>) -> Result<bool, String> {
+    let app_state = state.inner().clone();
+    // 清空会把全部 Run 一起 drop，条目多时是一次可观的内存回收，不留在主线程。
+    offload_blocking("clear_recent_llm_round_logs", move || {
+        clear_recent_llm_round_logs_inner(&app_state)
+    })
+    .await
 }
 
 fn clear_recent_llm_round_logs_inner(state: &AppState) -> Result<bool, String> {
@@ -1449,11 +1467,15 @@ fn clear_recent_llm_round_logs_inner(state: &AppState) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn list_recent_runtime_logs() -> Result<Vec<RuntimeLogEntry>, String> {
-    let logs = runtime_log_buffer()
-        .lock()
-        .map_err(|_| "Failed to lock runtime logs".to_string())?;
-    Ok(logs.entries.iter().cloned().collect::<Vec<_>>())
+async fn list_recent_runtime_logs() -> Result<Vec<RuntimeLogEntry>, String> {
+    // 日志缓冲可能有上千条，全量 clone 是实打实的内存拷贝，交给 blocking 线程。
+    offload_blocking("list_recent_runtime_logs", || {
+        let logs = runtime_log_buffer()
+            .lock()
+            .map_err(|_| "Failed to lock runtime logs".to_string())?;
+        Ok(logs.entries.iter().cloned().collect::<Vec<_>>())
+    })
+    .await
 }
 
 /// 某个联系人的全部日志：按条目上的 contact_id 字段过滤，不靠正文里出现 id。
@@ -1506,34 +1528,44 @@ pub(crate) fn runtime_log_entries_containing(needle: &str) -> Vec<(String, Strin
 }
 
 #[tauri::command]
-fn list_runtime_logs_since(since_created_at: Option<String>) -> Result<Vec<RuntimeLogEntry>, String> {
-    let logs = runtime_log_buffer()
-        .lock()
-        .map_err(|_| "Failed to lock runtime logs".to_string())?;
-    let anchor = since_created_at
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-        .unwrap_or("");
-    if anchor.is_empty() {
-        return Ok(logs.entries.iter().cloned().collect());
-    }
-    Ok(logs
-        .entries
-        .iter()
-        .filter(|entry| entry.created_at.as_str() > anchor)
-        .cloned()
-        .collect())
+async fn list_runtime_logs_since(
+    since_created_at: Option<String>,
+) -> Result<Vec<RuntimeLogEntry>, String> {
+    // 与 list_recent_runtime_logs 同源：过滤后仍是全量 clone。
+    offload_blocking("list_runtime_logs_since", move || {
+        let logs = runtime_log_buffer()
+            .lock()
+            .map_err(|_| "Failed to lock runtime logs".to_string())?;
+        let anchor = since_created_at
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or("");
+        if anchor.is_empty() {
+            return Ok(logs.entries.iter().cloned().collect());
+        }
+        Ok(logs
+            .entries
+            .iter()
+            .filter(|entry| entry.created_at.as_str() > anchor)
+            .cloned()
+            .collect())
+    })
+    .await
 }
 
 #[tauri::command]
-fn clear_recent_runtime_logs() -> Result<bool, String> {
-    let mut logs = runtime_log_buffer()
-        .lock()
-        .map_err(|_| "Failed to lock runtime logs".to_string())?;
-    logs.entries.clear();
-    logs.total_bytes = 0;
-    Ok(true)
+async fn clear_recent_runtime_logs() -> Result<bool, String> {
+    // 清空会一次性 drop 整个日志缓冲，量大时同样是主线程上的停顿。
+    offload_blocking("clear_recent_runtime_logs", || {
+        let mut logs = runtime_log_buffer()
+            .lock()
+            .map_err(|_| "Failed to lock runtime logs".to_string())?;
+        logs.entries.clear();
+        logs.total_bytes = 0;
+        Ok(true)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1603,8 +1635,16 @@ where
 }
 
 #[tauri::command]
-fn dump_memory_cache_stats(state: State<'_, AppState>) -> Result<MemoryCacheStats, String> {
-    dump_memory_cache_stats_inner(state.inner())
+async fn dump_memory_cache_stats(
+    state: State<'_, AppState>,
+) -> Result<MemoryCacheStats, String> {
+    let app_state = state.inner().clone();
+    // 这里会 `blocking_lock()` 好几个缓存锁，其中 terminal_live_sessions 是 tokio 锁：
+    // 在主线程上阻塞等它，若持锁的 async 任务正等着主线程推进就是死锁。
+    offload_blocking("dump_memory_cache_stats", move || {
+        dump_memory_cache_stats_inner(&app_state)
+    })
+    .await
 }
 
 fn dump_memory_cache_stats_inner(state: &AppState) -> Result<MemoryCacheStats, String> {
@@ -2045,7 +2085,14 @@ mod runtime_log_pipeline_tests {
             Some("warn".to_string()),
         )
         .expect("probe");
-        let logs = list_recent_runtime_logs().expect("list recent runtime logs");
+        // 读取命令已迁到 blocking 线程池，测试里自建一个当前线程运行时来驱动。
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build tokio runtime");
+        let logs = runtime
+            .block_on(list_recent_runtime_logs())
+            .expect("list recent runtime logs");
         assert!(logs
             .iter()
             .any(|entry| entry.level == "warn" && entry.message.contains("日志窗口探针")));

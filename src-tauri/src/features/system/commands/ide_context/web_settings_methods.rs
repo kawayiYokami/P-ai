@@ -115,8 +115,16 @@ fn ide_chat_set_external_agent_enabled_for_web_settings(
 }
 
 /// 扫描本机已安装的外部 CLI：Web 端与桌面端同一条实现。
-fn ide_chat_scan_external_agents_for_web_settings(state: &AppState) -> Result<Value, String> {
-    ide_chat_serialize(scan_external_agents_inner(state))
+///
+/// 与桌面命令一样要卸载：每个候选都把 PATH 逐目录 read_dir 找可执行文件，
+/// 留在 tokio worker 上会堵住同一批调度。
+async fn ide_chat_scan_external_agents_for_web_settings(state: &AppState) -> Result<Value, String> {
+    let app_state = state.clone();
+    let found = offload_blocking("scan_external_agents", move || {
+        Ok(scan_external_agents_inner(&app_state))
+    })
+    .await?;
+    ide_chat_serialize(found)
 }
 
 /// 模型清单发现：Web 端与桌面端同一条实现。
@@ -637,9 +645,11 @@ async fn ide_chat_codex_consume_rate_limit_reset_credit_for_web_settings(
     ide_chat_serialize(codex_consume_rate_limit_reset_credit(input).await?)
 }
 
-fn ide_chat_codex_logout_for_web_settings(params: Value) -> Result<Value, String> {
+async fn ide_chat_codex_logout_for_web_settings(params: Value) -> Result<Value, String> {
     let input = ide_chat_parse_param_field::<CodexLogoutInput>(params, "input")?;
-    ide_chat_serialize(codex_logout(input)?)
+    // 与桌面命令同一条实现，命令内部已经卸载到 blocking 线程，这里只驱动它。
+    let logged_out = codex_logout(input).await?;
+    ide_chat_serialize(logged_out)
 }
 
 async fn ide_chat_codex_get_builtin_models_for_web_settings(

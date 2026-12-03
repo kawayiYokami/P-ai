@@ -1,6 +1,7 @@
 #[tauri::command]
-fn list_memories(state: State<'_, AppState>) -> Result<Vec<MemoryEntry>, String> {
-    list_memories_inner(state.inner())
+async fn list_memories(state: State<'_, AppState>) -> Result<Vec<MemoryEntry>, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("list_memories", move || list_memories_inner(&app_state)).await
 }
 
 fn list_memories_inner(state: &AppState) -> Result<Vec<MemoryEntry>, String> {
@@ -878,11 +879,15 @@ struct DeleteMemoryResult {
 }
 
 #[tauri::command]
-fn delete_memory(
+async fn delete_memory(
     input: DeleteMemoryInput,
     state: State<'_, AppState>,
 ) -> Result<DeleteMemoryResult, String> {
-    delete_memory_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("delete_memory", move || {
+        delete_memory_inner(&app_state, input)
+    })
+    .await
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1069,106 +1074,141 @@ fn search_memories_mixed_inner(
 }
 
 #[tauri::command]
-fn export_memories(state: State<'_, AppState>) -> Result<AngelMemoryExportPayload, String> {
-    export_memories_inner(state.inner(), None)
+async fn export_memories(state: State<'_, AppState>) -> Result<AngelMemoryExportPayload, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("export_memories", move || {
+        export_memories_inner(&app_state, None)
+    })
+    .await
 }
 
 #[tauri::command]
-fn preview_export_memories(state: State<'_, AppState>) -> Result<PreviewExportMemoriesResult, String> {
-    preview_export_memories_inner(state.inner())
+async fn preview_export_memories(
+    state: State<'_, AppState>,
+) -> Result<PreviewExportMemoriesResult, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("preview_export_memories", move || {
+        preview_export_memories_inner(&app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn export_memories_to_file(
+async fn export_memories_to_file(
     app: AppHandle,
     state: State<'_, AppState>,
     input: ExportMemoriesToPathInput,
 ) -> Result<ExportMemoriesFileResult, String> {
-    let selected_scopes = normalize_selected_export_scopes(&input.scopes)?;
-    let owner_scope_by_agent = load_importable_agent_scope_labels(state.inner())?;
-    let payload = build_memory_exchange_payload(
-        &state.data_path,
-        &owner_scope_by_agent,
-        Some(&selected_scopes),
-    )?;
-    let selected = app
-        .dialog()
-        .file()
-        .add_filter("JSON", &["json"])
-        .blocking_save_file();
-    let file_path = selected
-        .and_then(|fp| fp.as_path().map(ToOwned::to_owned))
-        .ok_or_else(|| "已取消导出".to_string())?;
-    let body = serde_json::to_string_pretty(&payload)
-        .map_err(|err| format!("序列化导出记忆备份失败: {err}"))?;
-    fs::write(&file_path, body).map_err(|err| format!("写入导出记忆备份失败: {err}"))?;
+    let app_state = state.inner().clone();
+    // `blocking_save_file` 会阻塞到用户选完路径，可能停留数分钟；放 blocking 池正好，
+    // 只占一个线程，不在消息循环线程上等对话框。
+    offload_blocking("export_memories_to_file", move || {
+        let selected_scopes = normalize_selected_export_scopes(&input.scopes)?;
+        let owner_scope_by_agent = load_importable_agent_scope_labels(&app_state)?;
+        let payload = build_memory_exchange_payload(
+            &app_state.data_path,
+            &owner_scope_by_agent,
+            Some(&selected_scopes),
+        )?;
+        let selected = app
+            .dialog()
+            .file()
+            .add_filter("JSON", &["json"])
+            .blocking_save_file();
+        let file_path = selected
+            .and_then(|fp| fp.as_path().map(ToOwned::to_owned))
+            .ok_or_else(|| "已取消导出".to_string())?;
+        let body = serde_json::to_string_pretty(&payload)
+            .map_err(|err| format!("序列化导出记忆备份失败: {err}"))?;
+        fs::write(&file_path, body).map_err(|err| format!("写入导出记忆备份失败: {err}"))?;
 
-    Ok(ExportMemoriesFileResult {
-        path: file_path.to_string_lossy().to_string(),
-        count: payload.records.len(),
+        Ok(ExportMemoriesFileResult {
+            path: file_path.to_string_lossy().to_string(),
+            count: payload.records.len(),
+        })
     })
+    .await
 }
 
 #[tauri::command]
-fn export_memories_to_path(
+async fn export_memories_to_path(
     input: ExportMemoriesToPathInput,
     state: State<'_, AppState>,
 ) -> Result<ExportMemoriesFileResult, String> {
-    let target = PathBuf::from(input.path.trim());
-    if input.path.trim().is_empty() {
-        return Err("导出路径不能为空".to_string());
-    }
-    let parent = target
-        .parent()
-        .ok_or_else(|| "导出路径缺少父目录".to_string())?;
-    fs::create_dir_all(parent).map_err(|err| format!("创建导出目录失败: {err}"))?;
+    let app_state = state.inner().clone();
+    offload_blocking("export_memories_to_path", move || {
+        let target = PathBuf::from(input.path.trim());
+        if input.path.trim().is_empty() {
+            return Err("导出路径不能为空".to_string());
+        }
+        let parent = target
+            .parent()
+            .ok_or_else(|| "导出路径缺少父目录".to_string())?;
+        fs::create_dir_all(parent).map_err(|err| format!("创建导出目录失败: {err}"))?;
 
-    let selected_scopes = normalize_selected_export_scopes(&input.scopes)?;
-    let owner_scope_by_agent = load_importable_agent_scope_labels(state.inner())?;
-    let payload = build_memory_exchange_payload(
-        &state.data_path,
-        &owner_scope_by_agent,
-        Some(&selected_scopes),
-    )?;
-    let body = serde_json::to_string_pretty(&payload)
-        .map_err(|err| format!("序列化导出记忆备份失败: {err}"))?;
-    fs::write(&target, body).map_err(|err| format!("写入导出记忆备份失败: {err}"))?;
+        let selected_scopes = normalize_selected_export_scopes(&input.scopes)?;
+        let owner_scope_by_agent = load_importable_agent_scope_labels(&app_state)?;
+        let payload = build_memory_exchange_payload(
+            &app_state.data_path,
+            &owner_scope_by_agent,
+            Some(&selected_scopes),
+        )?;
+        let body = serde_json::to_string_pretty(&payload)
+            .map_err(|err| format!("序列化导出记忆备份失败: {err}"))?;
+        fs::write(&target, body).map_err(|err| format!("写入导出记忆备份失败: {err}"))?;
 
-    Ok(ExportMemoriesFileResult {
-        path: target.to_string_lossy().to_string(),
-        count: payload.records.len(),
+        Ok(ExportMemoriesFileResult {
+            path: target.to_string_lossy().to_string(),
+            count: payload.records.len(),
+        })
     })
+    .await
 }
 
 #[tauri::command]
-fn import_memories(
+async fn import_memories(
     input: ImportMemoriesInput,
     state: State<'_, AppState>,
 ) -> Result<ImportMemoriesResult, String> {
-    import_memories_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("import_memories", move || {
+        import_memories_inner(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
-fn preview_import_angel_memories(
+async fn preview_import_angel_memories(
     input: PreviewImportAngelMemoriesInput,
 ) -> Result<PreviewImportAngelMemoriesResult, String> {
-    preview_import_angel_memories_inner(input)
+    offload_blocking("preview_import_angel_memories", move || {
+        preview_import_angel_memories_inner(input)
+    })
+    .await
 }
 
 #[tauri::command]
-fn import_angel_memories(
+async fn import_angel_memories(
     input: ImportAngelMemoriesInput,
     state: State<'_, AppState>,
 ) -> Result<ImportMemoriesResult, String> {
-    import_angel_memories_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("import_angel_memories", move || {
+        import_angel_memories_inner(&app_state, input)
+    })
+    .await
 }
 
 #[tauri::command]
-fn search_memories_mixed(
+async fn search_memories_mixed(
     input: SearchMemoriesMixedInput,
     state: State<'_, AppState>,
 ) -> Result<SearchMemoriesMixedResult, String> {
-    search_memories_mixed_inner(state.inner(), input)
+    let app_state = state.inner().clone();
+    offload_blocking("search_memories_mixed", move || {
+        search_memories_mixed_inner(&app_state, input)
+    })
+    .await
 }
 
 // ==================== 召回诊断（工具召回 / RAG 召换双模式） ====================
@@ -1205,11 +1245,15 @@ struct SearchMemoriesRecallResult {
 }
 
 #[tauri::command]
-fn search_memories_recall(
+async fn search_memories_recall(
     input: SearchMemoriesRecallInput,
     state: State<'_, AppState>,
 ) -> Result<SearchMemoriesRecallResult, String> {
-    search_memories_recall_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("search_memories_recall", move || {
+        search_memories_recall_inner(input, &app_state)
+    })
+    .await
 }
 
 fn search_memories_recall_inner(
@@ -1371,11 +1415,15 @@ fn search_memories_recall_inner(
 }
 
 #[tauri::command]
-fn search_chat_history_slices(
+async fn search_chat_history_slices(
     input: ChatHistorySearchInput,
     state: State<'_, AppState>,
 ) -> Result<ChatHistorySearchResult, String> {
-    chat_history_search_slices(state.inner(), &input)
+    let app_state = state.inner().clone();
+    offload_blocking("search_chat_history_slices", move || {
+        chat_history_search_slices(&app_state, &input)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -1389,12 +1437,24 @@ fn open_external_url(url: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn open_workspace_file(relative_path: String, state: State<'_, AppState>) -> Result<(), String> {
+async fn open_workspace_file(
+    relative_path: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let app_state = state.inner().clone();
+    // 命中=配置读取 + canonicalize + spawn explorer：路径解析要 stat，拉起外部程序是阻塞调用。
+    offload_blocking("open_workspace_file", move || {
+        open_workspace_file_inner(relative_path, &app_state)
+    })
+    .await
+}
+
+fn open_workspace_file_inner(relative_path: String, state: &AppState) -> Result<(), String> {
     let trimmed = relative_path.trim().replace('\\', "/");
     if trimmed.is_empty() {
         return Err("文件路径不能为空".to_string());
     }
-    let workspace_root = configured_workspace_root_path(&state)?;
+    let workspace_root = configured_workspace_root_path(state)?;
     let target = workspace_root.join(&trimmed);
     let canonical = target
         .canonicalize()

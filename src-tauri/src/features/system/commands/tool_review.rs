@@ -679,11 +679,16 @@ fn tool_review_normalize_review_value(raw: Option<Value>) -> Option<Value> {
 }
 
 #[tauri::command]
-fn delete_tool_review_report(
+async fn delete_tool_review_report(
     input: DeleteToolReviewReportInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    delete_tool_review_report_internal(input, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=fs::read/read_to_string + delegate_store_ + 写盘：读报告、可能连带打断委托、再删记录。
+    offload_blocking("delete_tool_review_report", move || {
+        delete_tool_review_report_internal(input, &app_state)
+    })
+    .await
 }
 
 fn delete_tool_review_report_internal(

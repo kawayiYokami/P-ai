@@ -139,18 +139,23 @@ async fn refresh_external_agent_models(
 ///
 /// `model` 传空表示回到 CLI 自己的默认；`thinking_level` 传空表示不覆盖。
 #[tauri::command]
-fn set_external_agent_model(
+async fn set_external_agent_model(
     agent_id: String,
     model: Option<String>,
     thinking_level: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    set_external_agent_model_inner(
-        &state,
-        &agent_id,
-        model.as_deref(),
-        thinking_level.as_deref(),
-    )
+    let app_state = state.inner().clone();
+    // 命中=写人格配置（state_write_agents_cached 落盘）。
+    offload_blocking("set_external_agent_model", move || {
+        set_external_agent_model_inner(
+            &app_state,
+            &agent_id,
+            model.as_deref(),
+            thinking_level.as_deref(),
+        )
+    })
+    .await
 }
 
 fn set_external_agent_model_inner(
@@ -195,20 +200,25 @@ fn set_external_agent_model_inner(
 /// 模型属于会话：这里只动这一条会话的记录，智能体上那份是「新建会话时的默认值」，不改。
 /// 换模型不是换执行者——backend / program / 续接 id 原样保留，所以下一句仍续原来的会话。
 #[tauri::command]
-fn set_conversation_external_model(
+async fn set_conversation_external_model(
     conversation_id: String,
     model: Option<String>,
     thinking_level: Option<String>,
     update_thinking_level: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    set_conversation_external_model_inner(
-        &state,
-        &conversation_id,
-        model.as_deref(),
-        thinking_level.as_deref(),
-        update_thinking_level.unwrap_or(false),
-    )
+    let app_state = state.inner().clone();
+    // 命中=conversation_service_v2：读会话元数据再写回（落盘）。
+    offload_blocking("set_conversation_external_model", move || {
+        set_conversation_external_model_inner(
+            &app_state,
+            &conversation_id,
+            model.as_deref(),
+            thinking_level.as_deref(),
+            update_thinking_level.unwrap_or(false),
+        )
+    })
+    .await
 }
 
 /// Web 端入参。

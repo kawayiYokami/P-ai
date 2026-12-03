@@ -188,9 +188,18 @@ struct DetectedExternalAgent {
 /// 整轮只做 LookPath，不启动任何候选进程：一轮是几条 PATH 查找与 `is_file` 检查，
 /// 毫秒级。版本要真跑一次才知道，不在点一下的路径上。
 #[tauri::command]
-fn scan_external_agents(app: AppHandle) -> Vec<DetectedExternalAgent> {
-    let state = app.state::<AppState>();
-    scan_external_agents_inner(&state)
+async fn scan_external_agents(app: AppHandle) -> Vec<DetectedExternalAgent> {
+    // 命中=fs::read_dir/read_to_string 经=resolve_program_path：每个候选都要把 PATH 逐目录
+    // read_dir 找可执行文件，再读人格配置比对，是成串磁盘遍历。
+    let found = offload_blocking("scan_external_agents", move || {
+        let state = app.state::<AppState>();
+        Ok(scan_external_agents_inner(&state))
+    })
+    .await;
+    found.unwrap_or_else(|err| {
+        runtime_log_error(format!("[外部agent] 失败 任务=扫描外部CLI 异常={err}"));
+        Vec::new()
+    })
 }
 
 /// 命令体：桌面端命令与 Web 端 JSON-RPC 共用这一份。

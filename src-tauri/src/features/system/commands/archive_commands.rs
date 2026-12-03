@@ -465,8 +465,12 @@ fn get_archive_block_page_inner(
 }
 
 #[tauri::command]
-fn delete_archive(archive_id: String, state: State<'_, AppState>) -> Result<(), String> {
-    delete_archive_inner(state.inner(), &archive_id)
+async fn delete_archive(archive_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let app_state = state.inner().clone();
+    offload_blocking("delete_archive", move || {
+        delete_archive_inner(&app_state, &archive_id)
+    })
+    .await
 }
 
 fn delete_archive_inner(state: &AppState, archive_id: &str) -> Result<(), String> {
@@ -474,8 +478,12 @@ fn delete_archive_inner(state: &AppState, archive_id: &str) -> Result<(), String
 }
 
 #[tauri::command]
-fn unarchive_archive(archive_id: String, state: State<'_, AppState>) -> Result<(), String> {
-    unarchive_archive_inner(state.inner(), &archive_id)
+async fn unarchive_archive(archive_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    let app_state = state.inner().clone();
+    offload_blocking("unarchive_archive", move || {
+        unarchive_archive_inner(&app_state, &archive_id)
+    })
+    .await
 }
 
 fn unarchive_archive_inner(state: &AppState, archive_id: &str) -> Result<(), String> {

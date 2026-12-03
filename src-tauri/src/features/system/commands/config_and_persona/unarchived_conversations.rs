@@ -332,11 +332,15 @@ async fn mark_conversation_read(
 }
 
 #[tauri::command]
-fn set_conversation_plan_mode(
+async fn set_conversation_plan_mode(
     input: SetConversationPlanModeInput,
     state: State<'_, AppState>,
 ) -> Result<SetConversationPlanModeOutput, String> {
-    set_conversation_plan_mode_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_conversation_plan_mode", move || {
+        set_conversation_plan_mode_inner(input, &app_state)
+    })
+    .await
 }
 
 fn set_conversation_plan_mode_inner(
@@ -384,15 +388,26 @@ fn set_conversation_plan_mode_inner(
 /// 前端「进入另一个草稿」时调用：点击侧栏打开旧草稿不走 open_draft_conversation 的
 /// 复用分支，后端 reset_draft_team_state 兜不到那条路径，需要前端主动清后端残留。
 #[tauri::command]
-fn reset_draft_team_members(
+async fn reset_draft_team_members(
     input: ResetDraftTeamMembersInput,
     state: State<'_, AppState>,
+) -> Result<(), String> {
+    let app_state = state.inner().clone();
+    offload_blocking("reset_draft_team_members", move || {
+        reset_draft_team_members_inner(input, &app_state)
+    })
+    .await
+}
+
+fn reset_draft_team_members_inner(
+    input: ResetDraftTeamMembersInput,
+    state: &AppState,
 ) -> Result<(), String> {
     let conversation_id = input.conversation_id.trim();
     if conversation_id.is_empty() {
         return Err("conversationId 不能为空".to_string());
     }
-    reset_draft_team_state(state.inner(), conversation_id)
+    reset_draft_team_state(state, conversation_id)
 }
 
 /// 用户在队伍管理页主动招募：随时可招，与 LLM 的 team_recruit 工具入口相互独立。
@@ -454,11 +469,15 @@ async fn team_recruit_conversation_inner(
 }
 
 #[tauri::command]
-fn set_conversation_wheelchair_mode(
+async fn set_conversation_wheelchair_mode(
     input: SetConversationWheelchairModeInput,
     state: State<'_, AppState>,
 ) -> Result<SetConversationWheelchairModeOutput, String> {
-    set_conversation_wheelchair_mode_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_conversation_wheelchair_mode", move || {
+        set_conversation_wheelchair_mode_inner(input, &app_state)
+    })
+    .await
 }
 
 fn set_conversation_wheelchair_mode_inner(
@@ -515,11 +534,15 @@ struct DismissConversationWheelchairSuggestionOutput {
 }
 
 #[tauri::command]
-fn dismiss_conversation_wheelchair_suggestion(
+async fn dismiss_conversation_wheelchair_suggestion(
     input: DismissConversationWheelchairSuggestionInput,
     state: State<'_, AppState>,
 ) -> Result<DismissConversationWheelchairSuggestionOutput, String> {
-    dismiss_conversation_wheelchair_suggestion_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("dismiss_conversation_wheelchair_suggestion", move || {
+        dismiss_conversation_wheelchair_suggestion_inner(input, &app_state)
+    })
+    .await
 }
 
 /// 清掉建议条：点选项填入或用户直接发言都会走这里。这是建议唯一会消失的途径。
@@ -547,11 +570,15 @@ fn dismiss_conversation_wheelchair_suggestion_inner(
 }
 
 #[tauri::command]
-fn set_conversation_preferred_model(
+async fn set_conversation_preferred_model(
     input: SetConversationPreferredModelInput,
     state: State<'_, AppState>,
 ) -> Result<SetConversationPreferredModelOutput, String> {
-    set_conversation_preferred_model_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_conversation_preferred_model", move || {
+        set_conversation_preferred_model_inner(input, &app_state)
+    })
+    .await
 }
 
 /// 会话模型写入的共用校验：角色可解析、模型存在、非哨兵、是聊天文本模型。
@@ -643,11 +670,15 @@ fn set_conversation_preferred_model_inner(
 }
 
 #[tauri::command]
-fn set_conversation_auto_push_remote_contact(
+async fn set_conversation_auto_push_remote_contact(
     input: SetConversationAutoPushRemoteContactInput,
     state: State<'_, AppState>,
 ) -> Result<SetConversationAutoPushRemoteContactOutput, String> {
-    set_conversation_auto_push_remote_contact_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_conversation_auto_push_remote_contact", move || {
+        set_conversation_auto_push_remote_contact_inner(input, &app_state)
+    })
+    .await
 }
 
 fn set_conversation_auto_push_remote_contact_inner(
@@ -1752,11 +1783,15 @@ fn create_unarchived_conversation_blocking(
 }
 
 #[tauri::command]
-fn export_conversation_share_json(
+async fn export_conversation_share_json(
     input: ExportConversationShareInput,
     state: State<'_, AppState>,
 ) -> Result<ExportConversationShareOutput, String> {
-    export_conversation_share_json_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("export_conversation_share_json", move || {
+        export_conversation_share_json_inner(input, &app_state)
+    })
+    .await
 }
 
 fn export_conversation_share_json_inner(
@@ -1801,9 +1836,20 @@ fn export_conversation_share_json_inner(
 }
 
 #[tauri::command]
-fn import_conversation_share_from_file(
+async fn import_conversation_share_from_file(
     input: ImportConversationShareFromFileInput,
     state: State<'_, AppState>,
+) -> Result<CreateUnarchivedConversationOutput, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("import_conversation_share_from_file", move || {
+        import_conversation_share_from_file_inner(input, &app_state)
+    })
+    .await
+}
+
+fn import_conversation_share_from_file_inner(
+    input: ImportConversationShareFromFileInput,
+    state: &AppState,
 ) -> Result<CreateUnarchivedConversationOutput, String> {
     let path = input.path.trim();
     if path.is_empty() {
@@ -1845,10 +1891,10 @@ fn import_conversation_share_from_file(
         shell_autonomous_mode: input.shell_autonomous_mode,
         is_draft: None, conversation_kind: None,
     };
-    let result = conversation_service_v2().create_conversation(state.inner(), &create_input)?;
+    let result = conversation_service_v2().create_conversation(state, &create_input)?;
     let conversation_id = result.conversation_id.clone();
     let mut conversation = conversation_service_v2()
-        .get_conversation_snapshot(state.inner(), &conversation_id)
+        .get_conversation_snapshot(state, &conversation_id)
         .map_err(|_| "新建导入会话后读取失败".to_string())?;
     let target_agent_id = conversation.agent_id.clone();
     conversation.messages = payload
@@ -1876,7 +1922,7 @@ fn import_conversation_share_from_file(
     let import_job_id = format!("conversation-share-import-{conversation_id}");
     let import_reason = format!("从会话分享文件导入，path={path}");
     conversation_service_v2().import_conversation_snapshot(
-        state.inner(),
+        state,
         &import_job_id,
         "conversation_share_import",
         &import_reason,
@@ -1886,12 +1932,12 @@ fn import_conversation_share_from_file(
     let overview_payload = UnarchivedConversationOverviewUpdatedPayload {
         preferred_conversation_id: Some(conversation_id.clone()),
         unarchived_conversations: conversation_service_v2()
-            .read_unarchived_conversation_summary(state.inner(), &conversation_id)?
+            .read_unarchived_conversation_summary(state, &conversation_id)?
             .map(|conversation| vec![conversation])
             .unwrap_or_default(),
     };
     let _ = emit_unarchived_conversation_overview_item_updated_from_state(
-        state.inner(),
+        state,
         &conversation_id,
     );
     runtime_log_info(format!(
@@ -2203,11 +2249,15 @@ async fn forward_unarchived_conversation_selection_inner(
 }
 
 #[tauri::command]
-fn forward_selection_to_remote_im_contact(
+async fn forward_selection_to_remote_im_contact(
     input: ForwardSelectionToRemoteImContactInput,
     state: State<'_, AppState>,
 ) -> Result<ForwardSelectionToRemoteImContactOutput, String> {
-    forward_selection_to_remote_im_contact_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("forward_selection_to_remote_im_contact", move || {
+        forward_selection_to_remote_im_contact_inner(input, &app_state)
+    })
+    .await
 }
 
 fn forward_selection_to_remote_im_contact_inner(
@@ -2264,11 +2314,15 @@ fn forward_selection_to_remote_im_contact_inner(
 }
 
 #[tauri::command]
-fn rename_unarchived_conversation(
+async fn rename_unarchived_conversation(
     input: RenameUnarchivedConversationInput,
     state: State<'_, AppState>,
 ) -> Result<RenameUnarchivedConversationOutput, String> {
-    rename_unarchived_conversation_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("rename_unarchived_conversation", move || {
+        rename_unarchived_conversation_inner(input, &app_state)
+    })
+    .await
 }
 
 fn rename_unarchived_conversation_inner(
@@ -2372,11 +2426,15 @@ async fn rebind_unarchived_conversation_recipient(
 }
 
 #[tauri::command]
-fn toggle_unarchived_conversation_pin(
+async fn toggle_unarchived_conversation_pin(
     input: ToggleUnarchivedConversationPinInput,
     state: State<'_, AppState>,
 ) -> Result<ToggleUnarchivedConversationPinOutput, String> {
-    toggle_unarchived_conversation_pin_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("toggle_unarchived_conversation_pin", move || {
+        toggle_unarchived_conversation_pin_inner(input, &app_state)
+    })
+    .await
 }
 
 fn toggle_unarchived_conversation_pin_inner(
@@ -2452,10 +2510,14 @@ fn save_conversation_section_order_inner(
 }
 
 #[tauri::command]
-fn list_delegate_conversations(
+async fn list_delegate_conversations(
     state: State<'_, AppState>,
 ) -> Result<Vec<DelegateConversationSummary>, String> {
-    list_delegate_conversations_inner(state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("list_delegate_conversations", move || {
+        list_delegate_conversations_inner(&app_state)
+    })
+    .await
 }
 
 fn list_delegate_conversations_inner(
@@ -2959,11 +3021,15 @@ fn conversation_delegate_summary_from_snapshot(
 }
 
 #[tauri::command]
-fn list_conversation_delegate_statuses(
+async fn list_conversation_delegate_statuses(
     input: ListConversationDelegateStatusesInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<ConversationDelegateStatusSummary>, String> {
-    list_conversation_delegate_statuses_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("list_conversation_delegate_statuses", move || {
+        list_conversation_delegate_statuses_inner(input, &app_state)
+    })
+    .await
 }
 
 fn list_conversation_delegate_statuses_inner(
@@ -3056,11 +3122,15 @@ struct AbortDelegateConversationResult {
 }
 
 #[tauri::command]
-fn abort_delegate_conversation(
+async fn abort_delegate_conversation(
     input: AbortDelegateConversationInput,
     state: State<'_, AppState>,
 ) -> Result<AbortDelegateConversationResult, String> {
-    abort_delegate_conversation_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("abort_delegate_conversation", move || {
+        abort_delegate_conversation_inner(input, &app_state)
+    })
+    .await
 }
 
 fn abort_delegate_conversation_inner(
@@ -3345,22 +3415,27 @@ async fn get_delegate_conversation_messages(
     input: GetDelegateConversationMessagesInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<ChatMessage>, String> {
-    let conversation_id = input.conversation_id.trim().to_string();
+    let app_state = state.inner().clone();
+    offload_blocking("get_delegate_conversation_messages", move || {
+        get_delegate_conversation_messages_inner(&app_state, input.conversation_id.trim())
+    })
+    .await
+}
+
+fn get_delegate_conversation_messages_inner(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<Vec<ChatMessage>, String> {
     if conversation_id.is_empty() {
         return Err("conversationId is required.".to_string());
     }
-    let app_state = state.inner().clone();
-    tokio::task::spawn_blocking(move || {
-        let mut messages = match delegate_runtime_thread_conversation_get_any(&app_state, &conversation_id)? {
-            Some(conversation) => conversation.messages.clone(),
-            None => delegate_remote_reply_process_messages(&app_state, &conversation_id)?,
-        };
-        materialize_chat_message_parts_from_media_refs(&mut messages, &app_state.data_path);
-        messages.retain(|message| !remote_im_delegate_message_is_internal(message));
-        Ok(project_messages_for_frontend_display_only(messages))
-    })
-    .await
-    .map_err(|err| format!("读取委托会话消息任务异常：{err}"))?
+    let mut messages = match delegate_runtime_thread_conversation_get_any(state, conversation_id)? {
+        Some(conversation) => conversation.messages.clone(),
+        None => delegate_remote_reply_process_messages(state, conversation_id)?,
+    };
+    materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
+    messages.retain(|message| !remote_im_delegate_message_is_internal(message));
+    Ok(project_messages_for_frontend_display_only(messages))
 }
 
 fn remote_im_delegate_message_is_internal(message: &ChatMessage) -> bool {
@@ -3378,11 +3453,10 @@ async fn get_delegate_conversation_block_page(
     state: State<'_, AppState>,
 ) -> Result<ConversationBlockPageOutput, String> {
     let app_state = state.inner().clone();
-    tokio::task::spawn_blocking(move || {
+    offload_blocking("get_delegate_conversation_block_page", move || {
         get_delegate_conversation_block_page_inner(input, &app_state)
     })
     .await
-    .map_err(|err| format!("读取委托会话块分页任务异常：{err}"))?
 }
 
 fn get_delegate_conversation_block_page_inner(
@@ -3486,11 +3560,15 @@ struct DelegateProcessMessagesInput {
 ///
 /// 过程只存在联系人会话里，索引就是定位手段：不整读联系人会话，也不在别处留副本。
 #[tauri::command]
-fn read_delegate_process_messages(
+async fn read_delegate_process_messages(
     input: DelegateProcessMessagesInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<ChatMessage>, String> {
-    read_delegate_process_messages_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("read_delegate_process_messages", move || {
+        read_delegate_process_messages_inner(input, &app_state)
+    })
+    .await
 }
 
 fn read_delegate_process_messages_inner(
@@ -3527,11 +3605,15 @@ struct DelegateMessagesAfterInput {
 /// 委托每轮都把整份会话写回磁盘，读到的就是最新状态；出口只返回那条之后新增的，
 /// 前端收到工具执行推送后调一次，把新消息并进列表即可，不轮询、不整块重拉。
 #[tauri::command]
-fn read_delegate_messages_after(
+async fn read_delegate_messages_after(
     input: DelegateMessagesAfterInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<ChatMessage>, String> {
-    read_delegate_messages_after_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("read_delegate_messages_after", move || {
+        read_delegate_messages_after_inner(input, &app_state)
+    })
+    .await
 }
 
 fn read_delegate_messages_after_inner(
@@ -3553,11 +3635,15 @@ fn read_delegate_messages_after_inner(
 }
 
 #[tauri::command]
-fn delete_delegate_conversation(
+async fn delete_delegate_conversation(
     input: DeleteDelegateConversationInput,
     state: State<'_, AppState>,
 ) -> Result<DeleteDelegateConversationOutput, String> {
-    delete_delegate_conversation_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("delete_delegate_conversation", move || {
+        delete_delegate_conversation_inner(input, &app_state)
+    })
+    .await
 }
 
 fn delete_delegate_conversation_inner(

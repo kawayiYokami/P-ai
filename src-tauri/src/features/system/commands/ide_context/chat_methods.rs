@@ -1291,9 +1291,14 @@ fn ide_chat_app_handle(state: &AppState) -> Result<AppHandle, String> {
 }
 
 /// Web 宿主的更新状态：与桌面命令 `get_github_update_state` 同源。
-fn ide_chat_github_update_state(state: &AppState) -> Result<Value, String> {
+async fn ide_chat_github_update_state(state: &AppState) -> Result<Value, String> {
     let app_handle = ide_chat_app_handle(state)?;
-    ide_chat_serialize(get_github_update_state(app_handle)?)
+    // 与桌面命令同一条实现，读配置的那几次磁盘访问不能留在 tokio worker 上。
+    let snapshot = offload_blocking("get_github_update_state", move || {
+        get_github_update_state_inner(&app_handle)
+    })
+    .await?;
+    ide_chat_serialize(snapshot)
 }
 
 /// Web 宿主的更新下载：下载与替换都在后端执行，与桌面命令同一份实现。

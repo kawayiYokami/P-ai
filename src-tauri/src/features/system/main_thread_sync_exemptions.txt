@@ -1,0 +1,32 @@
+# 主线程同步命令豁免基线
+#
+# 每行：相对仓库路径:函数名  # 理由
+# 规则：
+#   - 条目必须当前仍被守卫命中，否则守卫报「死豁免」并失败。
+#   - 某批迁移完成后，在同一次提交里删掉该批条目；回退提交会连带恢复，守卫不会误伤回退。
+#   - 新增条目必须写清「为什么现在允许它在主线程」。
+#   - 带「人工确认」标记的条目：守卫追不到跨文件调用链时用，正则不命中也不判死豁免；
+#     其函数名必须能在源码里找到，否则报错——堵住「key 打错后静默失效」。
+#
+# 守卫的真实边界：调用链分析只在本文件内追同名定义，跨文件的阻塞点靠「人工确认」登记。
+# 另：守卫只扫同步 #[tauri::command]，Web/IDE 桥里在 tokio worker 上做阻塞的路径它看不见，
+# 那条需要人工在改动时一并核对（例：ide_chat_scan_external_agents_for_web_settings）。
+#
+# 生成：node scripts/check-main-thread-io.mjs --emit-exemptions
+# 校验：node scripts/check-main-thread-io.mjs
+
+# ── 窗口 / 托盘原语：成本是消息投递，不是 IO（计划 §2.4 要求保持同步） ──
+src-tauri/src/features/system/commands/config_and_persona/window_and_update.rs:show_main_window  # 窗口原语：投递到消息循环，按计划 §2.4 保持同步
+src-tauri/src/features/system/commands/config_and_persona/window_and_update.rs:show_chat_window  # 窗口原语：投递到消息循环，按计划 §2.4 保持同步
+src-tauri/src/features/system/commands/config_and_persona/window_and_update.rs:show_archives_window  # 窗口原语：投递到消息循环，按计划 §2.4 保持同步
+src-tauri/src/features/system/commands/config_and_persona/window_and_update.rs:toggle_current_window_maximize  # 窗口原语：投递到消息循环，按计划 §2.4 保持同步
+src-tauri/src/features/system/commands/config_and_persona/window_and_update.rs:start_current_window_drag  # 窗口原语：投递到消息循环，按计划 §2.4 保持同步
+src-tauri/src/features/system/commands/config_and_persona/window_and_update.rs:set_chat_window_active  # 纯 AtomicBool::swap，零 IO；只剩窗口前台语义
+src-tauri/src/features/system/windowing.rs:set_chat_window_side_expanded  # 纯内存 Mutex<ChatWindowSideExpansion> 快照，零落盘（旧注写的「轻量快照写盘」是错的）；剩余为窗口几何原语，不能离开主线程
+
+# ── 已确认为假阳性：命中来自内存锁 / 名称撞车，无 IO ──
+src-tauri/src/features/system/commands/config_and_persona/message_store_migration.rs:get_message_store_migration_runtime_status  # 只锁内存 Mutex<Status> 读快照
+src-tauri/src/features/system/commands/config_and_persona/message_store_migration.rs:confirm_message_store_migration_summary  # 只锁内存 Mutex<Status> 读写快照
+src-tauri/src/features/system/commands/config_and_persona/message_store_migration.rs:run_message_store_migration  # 壳只做内存锁 + async_runtime::spawn，真正迁移已在 message_store_migration.rs:669-681 的 spawn_blocking 里
+src-tauri/src/features/system/commands/config_and_persona/unarchived_conversations.rs:request_conversation_messages_after_async  # 命令体只做校验 + spawn，守卫命中的 .lock() 在 spawn 出去的 future 内，不在消息循环线程
+src-tauri/src/features/system/commands/desktop_tools.rs:open_file_reader_window_command  # open_file_reader_window 只向运行时投递建窗请求，不阻塞

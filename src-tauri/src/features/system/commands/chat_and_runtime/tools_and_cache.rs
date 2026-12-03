@@ -1,9 +1,14 @@
 #[tauri::command]
-fn check_tools_status(
+async fn check_tools_status(
     input: CheckToolsStatusInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<ToolLoadStatus>, String> {
-    check_tools_status_inner(input, &state)
+    let app_state = state.inner().clone();
+    // 命中=load_runtime_organization_snapshot → 读配置与人格快照（磁盘，冷缓存时是真读）。
+    offload_blocking("check_tools_status", move || {
+        check_tools_status_inner(input, &app_state)
+    })
+    .await
 }
 
 fn check_tools_status_inner(
@@ -171,8 +176,15 @@ fn check_tools_status_inner(
 }
 
 #[tauri::command]
-fn get_image_text_cache_stats(state: State<'_, AppState>) -> Result<ImageTextCacheStats, String> {
-    get_image_text_cache_stats_inner(&state)
+async fn get_image_text_cache_stats(
+    state: State<'_, AppState>,
+) -> Result<ImageTextCacheStats, String> {
+    let app_state = state.inner().clone();
+    // 命中=state_service_list_image_text_cache → SQLite 读全表。
+    offload_blocking("get_image_text_cache_stats", move || {
+        get_image_text_cache_stats_inner(&app_state)
+    })
+    .await
 }
 
 fn get_image_text_cache_stats_inner(state: &AppState) -> Result<ImageTextCacheStats, String> {
@@ -192,8 +204,15 @@ fn get_image_text_cache_stats_inner(state: &AppState) -> Result<ImageTextCacheSt
 }
 
 #[tauri::command]
-fn clear_image_text_cache(state: State<'_, AppState>) -> Result<ImageTextCacheStats, String> {
-    clear_image_text_cache_inner(&state)
+async fn clear_image_text_cache(
+    state: State<'_, AppState>,
+) -> Result<ImageTextCacheStats, String> {
+    let app_state = state.inner().clone();
+    // 命中=state_service_clear_image_text_cache → SQLite 写。
+    offload_blocking("clear_image_text_cache", move || {
+        clear_image_text_cache_inner(&app_state)
+    })
+    .await
 }
 
 fn clear_image_text_cache_inner(state: &AppState) -> Result<ImageTextCacheStats, String> {

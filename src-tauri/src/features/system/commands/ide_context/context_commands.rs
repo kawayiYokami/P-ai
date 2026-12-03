@@ -257,14 +257,21 @@ async fn ide_chat_file_reader_read_block(params: Value) -> Result<Value, String>
 }
 
 #[tauri::command]
-fn upsert_ide_context_snapshot(
+async fn upsert_ide_context_snapshot(
     input: UpsertIdeContextSnapshotInput,
     state: State<'_, AppState>,
     ide_context_runtime: State<'_, IdeContextRuntime>,
 ) -> Result<(), String> {
-    let (client_id, updated_at) =
-        upsert_ide_context_snapshot_internal(input, ide_context_runtime.inner())?;
-    emit_ide_context_updated(&state, &client_id, &updated_at);
+    let app_state = state.inner().clone();
+    let runtime = ide_context_runtime.inner().clone();
+    // 命中=.lock()：真正贵的是按引用把 IDE 传来的正文（references[].content）逐个
+    // 归一化再整份克隆进 HashMap，体积随编辑器上下文走，可能上兆字节。
+    // emit 不进闭包：事件仍由命令的异步上下文投递，与原来在主线程投递的效果一致。
+    let (client_id, updated_at) = offload_blocking("upsert_ide_context_snapshot", move || {
+        upsert_ide_context_snapshot_internal(input, &runtime)
+    })
+    .await?;
+    emit_ide_context_updated(&app_state, &client_id, &updated_at);
     Ok(())
 }
 

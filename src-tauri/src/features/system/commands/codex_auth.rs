@@ -1205,15 +1205,19 @@ async fn codex_start_oauth_login(input: CodexStartOAuthLoginInput) -> Result<Cod
 }
 
 #[tauri::command]
-fn codex_logout(input: CodexLogoutInput) -> Result<bool, String> {
-    let provider_id = input.provider_id.trim();
-    if provider_id.is_empty() {
-        return Err("providerId 不能为空".to_string());
-    }
-    delete_managed_codex_auth(provider_id)?;
-    codex_session_remove(provider_id);
-    codex_auth_log_info("logout", "user_action", provider_id, "done", 0, &[]);
-    Ok(true)
+async fn codex_logout(input: CodexLogoutInput) -> Result<bool, String> {
+    // 命中=删除受管 Codex 凭据文件（fs 删除 + 会话表清理），是落盘动作。
+    offload_blocking("codex_logout", move || {
+        let provider_id = input.provider_id.trim();
+        if provider_id.is_empty() {
+            return Err("providerId 不能为空".to_string());
+        }
+        delete_managed_codex_auth(provider_id)?;
+        codex_session_remove(provider_id);
+        codex_auth_log_info("logout", "user_action", provider_id, "done", 0, &[]);
+        Ok(true)
+    })
+    .await
 }
 
 #[cfg(test)]

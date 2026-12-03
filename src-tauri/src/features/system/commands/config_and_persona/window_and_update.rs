@@ -14,8 +14,11 @@ fn show_archives_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn open_runtime_logs_window(app: AppHandle) -> Result<(), String> {
-    show_runtime_logs_window(&app)
+async fn open_runtime_logs_window(app: AppHandle) -> Result<(), String> {
+    offload_blocking("open_runtime_logs_window", move || {
+        show_runtime_logs_window(&app)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -79,17 +82,22 @@ struct AppRuntimeInfo {
 }
 
 #[tauri::command]
-fn get_app_runtime_info(state: State<'_, AppState>) -> Result<AppRuntimeInfo, String> {
-    let data_path = state.data_path.clone();
-    let config_path = state.config_path.clone();
-    let app_root = app_root_from_data_path(&data_path);
-    let is_portable = detect_portable_runtime_root().is_some();
-    Ok(AppRuntimeInfo {
-        app_root: app_root.to_string_lossy().to_string(),
-        data_path: data_path.to_string_lossy().to_string(),
-        config_path: config_path.to_string_lossy().to_string(),
-        is_portable,
+async fn get_app_runtime_info(state: State<'_, AppState>) -> Result<AppRuntimeInfo, String> {
+    let app_state = state.inner().clone();
+    // 探测便携运行根要探文件系统，不能留在消息循环线程上。
+    offload_blocking("get_app_runtime_info", move || {
+        let data_path = app_state.data_path.clone();
+        let config_path = app_state.config_path.clone();
+        let app_root = app_root_from_data_path(&data_path);
+        let is_portable = detect_portable_runtime_root().is_some();
+        Ok(AppRuntimeInfo {
+            app_root: app_root.to_string_lossy().to_string(),
+            data_path: data_path.to_string_lossy().to_string(),
+            config_path: config_path.to_string_lossy().to_string(),
+            is_portable,
+        })
     })
+    .await
 }
 
 fn parse_version_parts(input: &str) -> Vec<u64> {
@@ -234,12 +242,16 @@ fn get_project_repository_url(_state: State<'_, AppState>) -> String {
 }
 
 #[tauri::command]
-fn set_github_update_method(
+async fn set_github_update_method(
     update_method: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AppConfig, String> {
-    set_github_update_method_inner(update_method, &app, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_github_update_method", move || {
+        set_github_update_method_inner(update_method, &app, &app_state)
+    })
+    .await
 }
 
 fn set_github_update_method_inner(
@@ -248,25 +260,34 @@ fn set_github_update_method_inner(
     state: &AppState,
 ) -> Result<AppConfig, String> {
     let normalized = normalize_github_update_method(&update_method);
-    let mut config = state_read_config_cached(state)?;
-    normalize_app_config(&mut config);
-    if config.github_update_method != normalized {
-        config.github_update_method = normalized.clone();
-        state_write_config_cached(state, &config)?;
-        runtime_log_info(format!("[系统] 更新方式偏好已保存 方式={normalized}"));
-    }
-    let runtime_config = runtime_config_for_transport(&config);
+    let mut runtime_config: Option<AppConfig> = None;
+    // 字段级 mutate：锁内读原文再改，防止与其它配置 setter 并发时互相覆盖。
+    state_mutate_config_cached(state, |config| {
+        normalize_app_config(config);
+        if config.github_update_method != normalized {
+            config.github_update_method = normalized.clone();
+            runtime_log_info(format!("[系统] 更新方式偏好已保存 方式={normalized}"));
+        }
+        runtime_config = Some(runtime_config_for_transport(config));
+        Ok(())
+    })?;
+    let runtime_config = runtime_config
+        .ok_or_else(|| "保存更新方式失败：配置未读取".to_string())?;
     let _ = app.emit("easy-call:config-updated", &runtime_config);
     Ok(runtime_config)
 }
 
 #[tauri::command]
-fn set_skipped_github_update_version(
+async fn set_skipped_github_update_version(
     version: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AppConfig, String> {
-    set_skipped_github_update_version_inner(version, &app, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_skipped_github_update_version", move || {
+        set_skipped_github_update_version_inner(version, &app, &app_state)
+    })
+    .await
 }
 
 fn set_skipped_github_update_version_inner(
@@ -275,15 +296,21 @@ fn set_skipped_github_update_version_inner(
     state: &AppState,
 ) -> Result<AppConfig, String> {
     let normalized = normalize_skipped_github_update_version(&version);
-    let mut config = state_read_config_cached(state)?;
-    normalize_app_config(&mut config);
-    if config.skipped_github_update_version != normalized {
-        config.skipped_github_update_version = normalized.clone();
-        state_write_config_cached(state, &config)?;
-        runtime_log_info(format!("[系统] 已保存跳过版本 版本={normalized}"));
-    }
+    let mut runtime_config: Option<AppConfig> = None;
+    // 字段级 mutate：锁内读原文再改，防止与其它配置 setter 并发时互相覆盖。
+    state_mutate_config_cached(state, |config| {
+        normalize_app_config(config);
+        if config.skipped_github_update_version != normalized {
+            config.skipped_github_update_version = normalized.clone();
+            runtime_log_info(format!("[系统] 已保存跳过版本 版本={normalized}"));
+        }
+        runtime_config = Some(runtime_config_for_transport(config));
+        Ok(())
+    })?;
+    // 更新器状态用的是自己的锁，放在配置锁外同步，避免两把锁嵌套。
     sync_update_state_from_skip_version(app, &normalized);
-    let runtime_config = runtime_config_for_transport(&config);
+    let runtime_config = runtime_config
+        .ok_or_else(|| "保存跳过版本失败：配置未读取".to_string())?;
     let _ = app.emit("easy-call:config-updated", &runtime_config);
     Ok(runtime_config)
 }
@@ -297,12 +324,16 @@ fn normalize_ui_language(value: &str) -> String {
 }
 
 #[tauri::command]
-fn set_ui_language(
+async fn set_ui_language(
     ui_language: String,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AppConfig, String> {
-    set_ui_language_inner(ui_language, &app, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_ui_language", move || {
+        set_ui_language_inner(ui_language, &app, &app_state)
+    })
+    .await
 }
 
 fn set_ui_language_inner(
@@ -311,21 +342,27 @@ fn set_ui_language_inner(
     state: &AppState,
 ) -> Result<AppConfig, String> {
     let normalized = normalize_ui_language(&ui_language);
-    let mut config = state_read_config_cached(state)?;
-    normalize_app_config(&mut config);
-    if config.ui_language != normalized {
-        config.ui_language = normalized.clone();
-        state_write_config_cached(state, &config)?;
-        runtime_log_info(format!("[系统] 界面语言已保存 界面语言={normalized}"));
-    }
-    let runtime_config = runtime_config_for_transport(&config);
+    let mut runtime_config: Option<AppConfig> = None;
+    // 走字段级 mutate：锁内重新读原文再改，避免与其它 setter 并发时互相覆盖。
+    state_mutate_config_cached(state, |config| {
+        normalize_app_config(config);
+        if config.ui_language != normalized {
+            config.ui_language = normalized.clone();
+            runtime_log_info(format!("[系统] 界面语言已保存 界面语言={normalized}"));
+        }
+        runtime_config = Some(runtime_config_for_transport(config));
+        Ok(())
+    })?;
+    let runtime_config = runtime_config
+        .ok_or_else(|| "保存界面语言失败：配置未读取".to_string())?;
     let _ = app.emit("easy-call:config-updated", &runtime_config);
     Ok(runtime_config)
 }
 
 #[tauri::command]
-fn load_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
-    load_config_inner(&state)
+async fn load_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("load_config", move || load_config_inner(&app_state)).await
 }
 
 fn load_config_inner(state: &AppState) -> Result<AppConfig, String> {
@@ -358,6 +395,9 @@ fn load_config_inner(state: &AppState) -> Result<AppConfig, String> {
 
 fn read_app_bootstrap_snapshot(state: &AppState) -> Result<AppBootstrapSnapshot, String> {
     require_message_store_migration_completed_for_runtime(state, "加载应用启动快照")?;
+    // 快照 = 配置 + 人格表 + 聊天设置拼出来的视图，今天靠「同步命令在主线程串行执行」保证
+    // 读不到半更新状态。取写侧同一把人格锁，替代那份串行。
+    let _agents_guard = lock_agents_mutation()?;
     let mut config = state_read_config_cached(state)?;
     normalize_app_config(&mut config);
     // 同 load_config_inner：迁移必须早于任何配置落盘，否则旧键与旧 departments 会被新快照抹掉。
@@ -400,8 +440,14 @@ fn read_app_bootstrap_snapshot(state: &AppState) -> Result<AppBootstrapSnapshot,
 }
 
 #[tauri::command]
-fn load_app_bootstrap_snapshot(state: State<'_, AppState>) -> Result<AppBootstrapSnapshot, String> {
-    read_app_bootstrap_snapshot(&state)
+async fn load_app_bootstrap_snapshot(
+    state: State<'_, AppState>,
+) -> Result<AppBootstrapSnapshot, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("load_app_bootstrap_snapshot", move || {
+        read_app_bootstrap_snapshot(&app_state)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -485,83 +531,133 @@ fn validate_record_hotkey_available(config: &AppConfig) -> Result<String, String
 }
 
 #[tauri::command]
-fn update_record_hotkey(
+async fn update_record_hotkey(
     input: UpdateRecordHotkeyInput,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RecordHotkeyUpdateResult, String> {
-    let mut config = state_read_config_cached(&state)?;
-    normalize_app_config(&mut config);
-    let candidate = input.record_hotkey.trim();
-    if config.record_hotkey.trim() == candidate {
-        let normalized = normalize_record_hotkey_label(&config.record_hotkey)?;
-        if normalized != config.record_hotkey {
+    let app_state = state.inner().clone();
+    offload_blocking("update_record_hotkey", move || {
+        update_record_hotkey_inner(input, &app, &app_state)
+    })
+    .await
+}
+
+fn update_record_hotkey_inner(
+    input: UpdateRecordHotkeyInput,
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<RecordHotkeyUpdateResult, String> {
+    let candidate = input.record_hotkey.trim().to_string();
+    let mut saved_config: Option<AppConfig> = None;
+    let mut transport_config: Option<AppConfig> = None;
+    let mut hotkey_changed = false;
+    let mut probe_target: Option<String> = None;
+    // 字段级 mutate：锁内读原文再改，防止与其它配置 setter 并发时互相覆盖。
+    state_mutate_config_cached(state, |config| {
+        normalize_app_config(config);
+        if config.record_hotkey.trim() == candidate.as_str() {
+            let normalized = normalize_record_hotkey_label(&config.record_hotkey)?;
+            if normalized != config.record_hotkey {
+                config.record_hotkey = normalized;
+                hotkey_changed = true;
+            }
+        } else {
+            let normalized = {
+                let mut next = config.clone();
+                next.record_hotkey = candidate.clone();
+                validate_record_hotkey_available(&next)?
+            };
             config.record_hotkey = normalized.clone();
-            state_write_config_cached(&state, &config)?;
-            let runtime_config = runtime_config_for_transport(&config);
-            let _ = app.emit("easy-call:config-updated", &runtime_config);
+            probe_target = Some(normalized);
+            hotkey_changed = true;
         }
-        return Ok(RecordHotkeyUpdateResult {
-            record_hotkey: config.record_hotkey.clone(),
-            record_background_wake_enabled: config.record_background_wake_enabled,
-            min_record_seconds: config.min_record_seconds,
-            max_record_seconds: config.max_record_seconds,
-        });
+        transport_config = Some(runtime_config_for_transport(config));
+        saved_config = Some(config.clone());
+        Ok(())
+    })?;
+    let saved_config =
+        saved_config.ok_or_else(|| "更新录音热键失败：配置未读取".to_string())?;
+    let transport_config =
+        transport_config.ok_or_else(|| "更新录音热键失败：配置未读取".to_string())?;
+    // 热键探针与事件广播都放在配置锁外，避免持锁回调外部状态。
+    if let Some(normalized) = probe_target {
+        set_record_hotkey_probe_hotkey(&normalized)?;
     }
-    let normalized = {
-        let mut next = config.clone();
-        next.record_hotkey = candidate.to_string();
-        validate_record_hotkey_available(&next)?
-    };
-    config.record_hotkey = normalized.clone();
-    state_write_config_cached(&state, &config)?;
-    set_record_hotkey_probe_hotkey(&normalized)?;
-    let runtime_config = runtime_config_for_transport(&config);
-    let _ = app.emit("easy-call:config-updated", &runtime_config);
+    if hotkey_changed {
+        let _ = app.emit("easy-call:config-updated", &transport_config);
+    }
     Ok(RecordHotkeyUpdateResult {
-        record_hotkey: normalized,
-        record_background_wake_enabled: config.record_background_wake_enabled,
-        min_record_seconds: config.min_record_seconds,
-        max_record_seconds: config.max_record_seconds,
+        record_hotkey: saved_config.record_hotkey,
+        record_background_wake_enabled: saved_config.record_background_wake_enabled,
+        min_record_seconds: saved_config.min_record_seconds,
+        max_record_seconds: saved_config.max_record_seconds,
     })
 }
 
 #[tauri::command]
-fn update_record_background_wake(
+async fn update_record_background_wake(
     input: UpdateRecordBackgroundWakeInput,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<RecordHotkeyUpdateResult, String> {
-    let mut config = state_read_config_cached(&state)?;
-    normalize_app_config(&mut config);
+    let app_state = state.inner().clone();
+    offload_blocking("update_record_background_wake", move || {
+        update_record_background_wake_inner(input, &app, &app_state)
+    })
+    .await
+}
+
+fn update_record_background_wake_inner(
+    input: UpdateRecordBackgroundWakeInput,
+    app: &AppHandle,
+    state: &AppState,
+) -> Result<RecordHotkeyUpdateResult, String> {
     let next_enabled = input.enabled;
-    if config.record_background_wake_enabled != next_enabled {
-        config.record_background_wake_enabled = next_enabled;
-        state_write_config_cached(&state, &config)?;
-    }
-    set_record_hotkey_probe_background_wake_enabled(config.record_background_wake_enabled);
+    let mut saved_config: Option<AppConfig> = None;
+    let mut transport_config: Option<AppConfig> = None;
+    // 字段级 mutate：锁内读原文再改，防止与其它配置 setter 并发时互相覆盖。
+    state_mutate_config_cached(state, |config| {
+        normalize_app_config(config);
+        if config.record_background_wake_enabled != next_enabled {
+            config.record_background_wake_enabled = next_enabled;
+        }
+        transport_config = Some(runtime_config_for_transport(config));
+        saved_config = Some(config.clone());
+        Ok(())
+    })?;
+    let saved_config =
+        saved_config.ok_or_else(|| "更新后台唤醒失败：配置未读取".to_string())?;
+    let transport_config =
+        transport_config.ok_or_else(|| "更新后台唤醒失败：配置未读取".to_string())?;
+    // 探针开关与事件广播都放在配置锁外，避免持锁回调外部状态。
+    set_record_hotkey_probe_background_wake_enabled(saved_config.record_background_wake_enabled);
     runtime_log_info(format!(
         "[系统] 完成 任务=后台唤醒切换 已启用={}",
-        config.record_background_wake_enabled
+        saved_config.record_background_wake_enabled
     ));
-    let runtime_config = runtime_config_for_transport(&config);
-    let _ = app.emit("easy-call:config-updated", &runtime_config);
+    let _ = app.emit("easy-call:config-updated", &transport_config);
     Ok(RecordHotkeyUpdateResult {
-        record_hotkey: config.record_hotkey.clone(),
-        record_background_wake_enabled: config.record_background_wake_enabled,
-        min_record_seconds: config.min_record_seconds,
-        max_record_seconds: config.max_record_seconds,
+        record_hotkey: saved_config.record_hotkey,
+        record_background_wake_enabled: saved_config.record_background_wake_enabled,
+        min_record_seconds: saved_config.min_record_seconds,
+        max_record_seconds: saved_config.max_record_seconds,
     })
 }
 
 #[tauri::command]
-fn save_config(
+async fn save_config(
     config: AppConfig,
     app: AppHandle,
     state: State<'_, AppState>,
     ide_context_runtime: State<'_, IdeContextRuntime>,
 ) -> Result<SaveConfigOutput, String> {
-    save_config_inner(config, &app, &state, &ide_context_runtime)
+    let app_state = state.inner().clone();
+    let runtime = ide_context_runtime.inner().clone();
+    offload_blocking("save_config", move || {
+        save_config_inner(config, &app, &app_state, &runtime)
+    })
+    .await
 }
 
 fn removed_remote_im_channels(

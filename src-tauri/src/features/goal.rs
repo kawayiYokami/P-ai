@@ -366,22 +366,31 @@ async fn goal_get_current(
 }
 
 #[tauri::command]
-fn goal_create_goal(
+async fn goal_create_goal(
     input: GoalCreateInput,
     state: State<'_, AppState>,
 ) -> Result<GoalMutationOutput, String> {
     runtime_log_info("[目标] 收到 任务=创建目标命令".to_string());
-    let result = goal_create_goal_inner(&state, &input.conversation_id, &input.objective);
+    let app_state = state.inner().clone();
+    // 目标写入要落会话元数据（磁盘），不能在主线程做。
+    let result = offload_blocking("goal_create_goal", move || {
+        goal_create_goal_inner(&app_state, &input.conversation_id, &input.objective)
+    })
+    .await;
     runtime_log_info("[目标] 返回 任务=创建目标命令".to_string());
     result
 }
 
 #[tauri::command]
-fn goal_cancel_goal(
+async fn goal_cancel_goal(
     input: GoalCancelInput,
     state: State<'_, AppState>,
 ) -> Result<GoalMutationOutput, String> {
-    goal_cancel_goal_inner(&state, &input.conversation_id)
+    let app_state = state.inner().clone();
+    offload_blocking("goal_cancel_goal", move || {
+        goal_cancel_goal_inner(&app_state, &input.conversation_id)
+    })
+    .await
 }
 
 #[cfg(test)]

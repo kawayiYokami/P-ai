@@ -1140,10 +1140,25 @@ fn apply_import_config_migration_package_inner(
 }
 
 #[tauri::command]
-fn apply_import_config_migration_package(
+async fn apply_import_config_migration_package(
     input: ApplyImportConfigMigrationPackageInput,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ApplyImportConfigMigrationPackageResult, MigrationCommandError> {
-    apply_import_config_migration_package_inner(input, &app, state.inner())
+    let app_state = state.inner().clone();
+    // 命中=读预检包 + 备份现有目标 + 写配置/人格 + SQLite 导入记忆库 + 删预检目录。
+    // 这里没有走 offload_blocking：本命令的错误类型是结构化的 MigrationCommandError
+    // （前端靠 code 字段区分「需要密码」），而 offload_blocking 只承载 Result<_, String>，
+    // 强行改签会把 code 丢掉。阻塞卸载与 JoinError 映射与它保持一致。
+    // 另外：命令体里那个 `thread::sleep(300ms)` 不在主线程上——它在末尾
+    // `std::thread::spawn` 出来的线程里，用来错开 graceful_restart_app，没有动它。
+    tokio::task::spawn_blocking(move || {
+        apply_import_config_migration_package_inner(input, &app, &app_state)
+    })
+    .await
+    .map_err(|err| {
+        MigrationCommandError::message(format!(
+            "导入配置迁移包任务异常终止：{err}"
+        ))
+    })?
 }

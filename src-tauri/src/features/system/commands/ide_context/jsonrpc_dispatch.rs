@@ -344,7 +344,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "timer.list" => ide_chat_timer_list(state, request.params),
         "automation_list_tasks" => ide_chat_automation_list_tasks(state, request.params),
         "githubUpdate.check" => ide_chat_github_update_check(state, request.params).await,
-        "githubUpdate.state" => ide_chat_github_update_state(state),
+        "githubUpdate.state" => ide_chat_github_update_state(state).await,
         "githubUpdate.start" => ide_chat_github_update_start(state, request.params).await,
         "githubUpdate.cancel" => ide_chat_github_update_cancel().await,
         "githubUpdate.apply" => ide_chat_github_update_apply(state).await,
@@ -446,7 +446,7 @@ async fn ide_chat_handle_jsonrpc_request(
             ide_chat_set_external_agent_enabled_for_web_settings(state, request.params)
         }
         "scan_external_agents" => {
-            ide_chat_scan_external_agents_for_web_settings(state)
+            ide_chat_scan_external_agents_for_web_settings(state).await
         }
         "list_external_agent_models" => {
             ide_chat_list_external_agent_models_for_web_settings(request.params).await
@@ -488,7 +488,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "fetch_project_changelog_markdown" => fetch_project_changelog_markdown().await.and_then(ide_chat_serialize),
         "get_web_access_info" => ide_chat_web_access_info_for_web_settings(app, state, ide_context_runtime).await,
         "transport.accessInfo" => ide_chat_web_access_info_for_web_settings(app, state, ide_context_runtime).await,
-        "list_recent_runtime_logs" => list_recent_runtime_logs().and_then(ide_chat_serialize),
+        "list_recent_runtime_logs" => list_recent_runtime_logs().await.and_then(ide_chat_serialize),
         "list_client_user_agents" => ide_chat_serialize(list_client_user_agents()),
         "list_runtime_logs_since" => {
             let since_created_at = request
@@ -496,7 +496,7 @@ async fn ide_chat_handle_jsonrpc_request(
                 .get("sinceCreatedAt")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_string);
-            list_runtime_logs_since(since_created_at).and_then(ide_chat_serialize)
+            list_runtime_logs_since(since_created_at).await.and_then(ide_chat_serialize)
         }
         "append_runtime_log_probe" => {
             let message = request
@@ -511,7 +511,7 @@ async fn ide_chat_handle_jsonrpc_request(
                 .map(str::to_string);
             append_runtime_log_probe(message, level).and_then(ide_chat_serialize)
         }
-        "clear_recent_runtime_logs" => clear_recent_runtime_logs().and_then(ide_chat_serialize),
+        "clear_recent_runtime_logs" => clear_recent_runtime_logs().await.and_then(ide_chat_serialize),
         "set_github_update_method" => ide_chat_set_github_update_method_for_web_settings(state, app, request.params),
         "set_skipped_github_update_version" => {
             ide_chat_set_skipped_github_update_version_for_web_settings(state, app, request.params)
@@ -564,7 +564,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "codex_consume_rate_limit_reset_credit" => {
             ide_chat_codex_consume_rate_limit_reset_credit_for_web_settings(request.params).await
         }
-        "codex_logout" => ide_chat_codex_logout_for_web_settings(request.params),
+        "codex_logout" => ide_chat_codex_logout_for_web_settings(request.params).await,
         "grok_auth_status" => ide_chat_grok_auth_status_for_web_settings(app, request.params),
         "grok_auth_login" => ide_chat_grok_auth_login_for_web_settings(app, request.params).await,
         "grok_auth_refresh" => ide_chat_grok_auth_refresh_for_web_settings(app, request.params).await,

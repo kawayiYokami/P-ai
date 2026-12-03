@@ -5908,3 +5908,44 @@
             None
         );
     }
+
+    /// 写命令必须在联系人门闩上排队：门闩被占用时，另起线程的写命令不得越过它完成。
+    ///
+    /// 反向变异可咬：把 `remote_im_update_contact_remark_inner` 入口的
+    /// `lock_contact_mutation()` 去掉，本用例会在「200ms 内已返回」处失败。
+    #[test]
+    fn remote_im_contact_write_should_queue_on_contact_mutation_gate() {
+        let state = remote_im_test_state();
+        let contact = remote_im_test_contact("contact-gate", "conversation-gate");
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+
+        let gate = lock_contact_mutation().expect("acquire contact gate");
+        let (started_tx, started_rx) = std::sync::mpsc::channel();
+        let (done_tx, done_rx) = std::sync::mpsc::channel();
+        let worker_state = state.clone();
+        let worker = std::thread::spawn(move || {
+            started_tx.send(()).expect("signal worker start");
+            let result = remote_im_update_contact_remark_inner(
+                &worker_state,
+                RemoteImContactRemarkUpdateInput {
+                    contact_id: "contact-gate".to_string(),
+                    remark_name: "并发备注".to_string(),
+                },
+            );
+            done_tx.send(result.is_ok()).expect("signal worker done");
+        });
+
+        started_rx.recv().expect("worker started");
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        match done_rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            other => panic!("写命令没有在联系人门闩上排队，提前返回：{other:?}"),
+        }
+
+        drop(gate);
+        assert!(
+            done_rx.recv().expect("worker finished after gate released"),
+            "释放门闩后写命令应成功"
+        );
+        worker.join().expect("worker join");
+    }

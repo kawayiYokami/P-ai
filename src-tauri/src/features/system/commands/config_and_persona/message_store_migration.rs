@@ -574,10 +574,16 @@ fn record_discarded_message_store_migration_item(
 }
 
 #[tauri::command]
-fn check_message_store_migration(
+async fn check_message_store_migration(
     state: State<'_, AppState>,
 ) -> Result<MessageStoreMigrationPreflightReport, String> {
-    check_message_store_migration_inner(&state)
+    let app_state = state.inner().clone();
+    // 命中=锁 + fs::read/read_dir：持迁移锁做预检，迁移任务跑着时这里会干等，
+    // 加上逐会话扫旧文件，必须离开主线程。
+    offload_blocking("check_message_store_migration", move || {
+        check_message_store_migration_inner(&app_state)
+    })
+    .await
 }
 
 fn check_message_store_migration_inner(

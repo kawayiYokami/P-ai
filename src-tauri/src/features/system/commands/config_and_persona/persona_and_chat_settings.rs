@@ -1,14 +1,44 @@
+/// 人格表（`config/agents/`）与聊天设置的写入门闩。
+///
+/// 这批 `_inner` 今天靠「同步命令在主线程串行执行」顺带获得互斥。命令壳一旦改成 async，
+/// 「读整表 → 改一条 → 写整表」的几条路径就会互相覆盖：后写者手里是更旧的快照，会把先写者
+/// 刚改的字段带回旧值。`state_write_agents_cached` 自己那把写锁只防写交错，不防这种丢写。
+///
+/// 锁序：本锁在外，`app_data_persist_write_lock` 在内（`state_write_agents_cached` 里取）；
+/// 反向不存在——配置写者不会在持写锁时取本锁。
+static AGENTS_MUTATION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn lock_agents_mutation() -> Result<std::sync::MutexGuard<'static, ()>, String> {
+    AGENTS_MUTATION_LOCK.lock().map_err(|err| {
+        named_lock_error(
+            "AGENTS_MUTATION_LOCK",
+            file!(),
+            line!(),
+            module_path!(),
+            &err,
+        )
+    })
+}
+
 #[tauri::command]
-fn load_agents(state: State<'_, AppState>) -> Result<Vec<AgentProfile>, String> {
-    load_agents_inner(&state)
+async fn load_agents(state: State<'_, AppState>) -> Result<Vec<AgentProfile>, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("load_agents", move || load_agents_inner(&app_state)).await
 }
 
 /// 人格文件最近一次读取的诊断信息（内置兜底、坏条被跳过）。
 ///
 /// 界面用它给出「哪个文件、第几行、跳过了什么」的可见提示——内置兜底不能静默发生。
 #[tauri::command]
-fn load_agents_diagnostics(state: State<'_, AppState>) -> Vec<String> {
-    agents_load_diagnostics(&state.data_path)
+async fn load_agents_diagnostics(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    let app_state = state.inner().clone();
+    // 诊断要扫人格目录并读文件，不能在消息循环线程上做。
+    // 失败按空清单返回：这个命令原本就没有错误通道，界面只是少一条提示，不该变成 reject。
+    Ok(offload_blocking("load_agents_diagnostics", move || {
+        Ok(agents_load_diagnostics(&app_state.data_path))
+    })
+    .await
+    .unwrap_or_default())
 }
 
 fn load_agents_inner(state: &AppState) -> Result<Vec<AgentProfile>, String> {
@@ -19,17 +49,22 @@ fn load_agents_inner(state: &AppState) -> Result<Vec<AgentProfile>, String> {
 }
 
 #[tauri::command]
-fn save_agents(
+async fn save_agents(
     input: SaveAgentsInput,
     state: State<'_, AppState>,
 ) -> Result<Vec<AgentProfile>, String> {
-    save_agents_inner(input, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("save_agents", move || {
+        save_agents_inner(input, &app_state)
+    })
+    .await
 }
 
 fn save_agents_inner(
     input: SaveAgentsInput,
     state: &AppState,
 ) -> Result<Vec<AgentProfile>, String> {
+    let _agents_guard = lock_agents_mutation()?;
     if input.agents.is_empty() {
         return Err("At least one agent is required.".to_string());
     }
@@ -189,6 +224,8 @@ fn save_agents_inner(
     for agent_id in agent_avatar_generation_pending_ids(desired_agents.iter(), &previous_by_id) {
         enqueue_agent_avatar_generation(state, &agent_id, AgentAvatarGenerationOrigin::Config);
     }
+    // 广播必须在释放人格锁之后：接收方会回读人格表，持锁发等于让它们的回读排队等自己。
+    drop(_agents_guard);
     broadcast_sidebar_persona_changed();
     // 人格表已经写盘，通知应用内各窗口就地重拉，气泡署名才不会停在旧名字或 agent-id。
     broadcast_personas_updated(&state, "settings");
@@ -309,6 +346,7 @@ fn set_agent_memory_recall_mode_inner(
         _ => return Err("memoryRecallMode must be auto, manual, or off".to_string()),
     };
 
+    let _agents_guard = lock_agents_mutation()?;
     let mut agents = state_read_agents_cached(&state)?;
 
     let agent_idx = agents
@@ -338,6 +376,7 @@ fn set_agent_private_memory_enabled_inner(
         return Err("agentId is required".to_string());
     }
 
+    let _agents_guard = lock_agents_mutation()?;
     let mut agents = state_read_agents_cached(&state)?;
 
     let agent_idx = agents
@@ -406,6 +445,7 @@ fn disable_agent_private_memory_inner(
         return Err("agentId is required".to_string());
     }
 
+    let _agents_guard = lock_agents_mutation()?;
     let mut agents = state_read_agents_cached(&state)?;
 
     let agent_idx = agents
@@ -433,51 +473,75 @@ fn disable_agent_private_memory_inner(
 }
 
 #[tauri::command]
-fn get_agent_private_memory_count(
+async fn get_agent_private_memory_count(
     input: AgentPrivateMemoryCountInput,
     state: State<'_, AppState>,
 ) -> Result<AgentPrivateMemoryCountResult, String> {
-    get_agent_private_memory_count_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("get_agent_private_memory_count", move || {
+        get_agent_private_memory_count_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn set_agent_memory_recall_mode(
+async fn set_agent_memory_recall_mode(
     input: SetAgentMemoryRecallModeInput,
     state: State<'_, AppState>,
 ) -> Result<SetAgentMemoryRecallModeResult, String> {
-    set_agent_memory_recall_mode_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_agent_memory_recall_mode", move || {
+        set_agent_memory_recall_mode_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn set_agent_private_memory_enabled(
+async fn set_agent_private_memory_enabled(
     input: SetAgentPrivateMemoryEnabledInput,
     state: State<'_, AppState>,
 ) -> Result<SetAgentPrivateMemoryEnabledResult, String> {
-    set_agent_private_memory_enabled_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_agent_private_memory_enabled", move || {
+        set_agent_private_memory_enabled_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn export_agent_private_memories(
+async fn export_agent_private_memories(
     input: ExportAgentPrivateMemoriesInput,
     state: State<'_, AppState>,
 ) -> Result<ExportAgentPrivateMemoriesResult, String> {
-    export_agent_private_memories_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("export_agent_private_memories", move || {
+        export_agent_private_memories_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn disable_agent_private_memory(
+async fn disable_agent_private_memory(
     input: DisableAgentPrivateMemoryInput,
     state: State<'_, AppState>,
 ) -> Result<DisableAgentPrivateMemoryResult, String> {
-    disable_agent_private_memory_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("disable_agent_private_memory", move || {
+        disable_agent_private_memory_inner(input, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn import_agent_memories(
+async fn import_agent_memories(
     input: ImportAgentMemoriesInput,
     state: State<'_, AppState>,
 ) -> Result<ImportAgentMemoriesResult, String> {
-    import_agent_memories_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("import_agent_memories", move || {
+        import_agent_memories_inner(input, &app_state)
+    })
+    .await
 }
 
 fn import_agent_memories_inner(
@@ -489,6 +553,7 @@ fn import_agent_memories_inner(
         return Err("agentId is required".to_string());
     }
 
+    let _agents_guard = lock_agents_mutation()?;
     let agents = state_read_agents_cached(state)?;
     if !agents
         .iter()
@@ -507,11 +572,17 @@ fn import_agent_memories_inner(
 }
 
 #[tauri::command]
-fn load_chat_settings(state: State<'_, AppState>) -> Result<ChatSettings, String> {
-    load_chat_settings_inner(&state)
+async fn load_chat_settings(state: State<'_, AppState>) -> Result<ChatSettings, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("load_chat_settings", move || {
+        load_chat_settings_inner(&app_state)
+    })
+    .await
 }
 
 fn load_chat_settings_inner(state: &AppState) -> Result<ChatSettings, String> {
+    // 与写侧同一把锁：聊天设置 = 配置 + 人格表拼出来的视图，读到半更新会给出旧名字或旧开关。
+    let _agents_guard = lock_agents_mutation()?;
     let config = read_config(&state.config_path)?;
     let agents = state_read_agents_cached(state)?;
     let runtime_snapshot =
@@ -636,33 +707,38 @@ fn apply_chat_settings_patch(
 }
 
 #[tauri::command]
-fn save_chat_settings(
+async fn save_chat_settings(
     input: ChatSettings,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ChatSettings, String> {
-    patch_chat_settings_inner(
-        ChatSettingsPatch {
-            assistant_agent_id: Some(input.assistant_agent_id),
-            user_alias: Some(input.user_alias),
-            response_style_id: Some(input.response_style_id),
-            pdf_read_mode: Some(input.pdf_read_mode),
-            background_voice_screenshot_keywords: Some(input.background_voice_screenshot_keywords),
-            background_voice_screenshot_mode: Some(input.background_voice_screenshot_mode),
-            instruction_presets: Some(input.instruction_presets),
-        },
-        &app,
-        &state,
-    )
+    let patch = ChatSettingsPatch {
+        assistant_agent_id: Some(input.assistant_agent_id),
+        user_alias: Some(input.user_alias),
+        response_style_id: Some(input.response_style_id),
+        pdf_read_mode: Some(input.pdf_read_mode),
+        background_voice_screenshot_keywords: Some(input.background_voice_screenshot_keywords),
+        background_voice_screenshot_mode: Some(input.background_voice_screenshot_mode),
+        instruction_presets: Some(input.instruction_presets),
+    };
+    let app_state = state.inner().clone();
+    offload_blocking("save_chat_settings", move || {
+        patch_chat_settings_inner(patch, &app, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn patch_chat_settings(
+async fn patch_chat_settings(
     input: ChatSettingsPatch,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ChatSettings, String> {
-    patch_chat_settings_inner(input, &app, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("patch_chat_settings", move || {
+        patch_chat_settings_inner(input, &app, &app_state)
+    })
+    .await
 }
 
 fn patch_chat_settings_inner(
@@ -670,10 +746,14 @@ fn patch_chat_settings_inner(
     app: &AppHandle,
     state: &AppState,
 ) -> Result<ChatSettings, String> {
-    let mut agents = state_read_agents_cached(state)?;
-    let config = read_config(&state.config_path)?;
-    let payload = apply_chat_settings_patch(state, &mut agents, &config, input)?;
+    let payload = {
+        let _agents_guard = lock_agents_mutation()?;
+        let mut agents = state_read_agents_cached(state)?;
+        let config = read_config(&state.config_path)?;
+        apply_chat_settings_patch(state, &mut agents, &config, input)?
+    };
 
+    // 事件在锁外发：前端收到后会立刻回读设置，持锁发等于让它的回读排队等自己。
     let _ = app.emit("easy-call:chat-settings-updated", &payload);
     ide_chat_broadcast_notification("chat.settingsUpdated", serde_json::json!(payload));
     broadcast_sidebar_persona_changed();
@@ -756,11 +836,15 @@ fn normalize_avatar_bytes_to_webp(raw: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 #[tauri::command]
-fn save_agent_avatar(
+async fn save_agent_avatar(
     input: SaveAgentAvatarInput,
     state: State<'_, AppState>,
 ) -> Result<AvatarMeta, String> {
-    save_agent_avatar_inner(input, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("save_agent_avatar", move || {
+        save_agent_avatar_inner(input, &app_state)
+    })
+    .await
 }
 
 fn save_agent_avatar_inner(
@@ -777,6 +861,7 @@ fn save_agent_avatar_inner(
         return Err("avatar mime must be image/*".to_string());
     }
 
+    let _agents_guard = lock_agents_mutation()?;
     let mut agents = state_read_agents_cached(&state)?;
     let raw = B64
         .decode(input.bytes_base64.trim())
@@ -809,11 +894,15 @@ fn save_agent_avatar_inner(
 }
 
 #[tauri::command]
-fn clear_agent_avatar(
+async fn clear_agent_avatar(
     input: ClearAgentAvatarInput,
     state: State<'_, AppState>,
 ) -> Result<(), String> {
-    clear_agent_avatar_inner(input, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("clear_agent_avatar", move || {
+        clear_agent_avatar_inner(input, &app_state)
+    })
+    .await
 }
 
 fn clear_agent_avatar_inner(
@@ -824,6 +913,7 @@ fn clear_agent_avatar_inner(
         return Err("agentId is required".to_string());
     }
 
+    let _agents_guard = lock_agents_mutation()?;
     let mut agents = state_read_agents_cached(&state)?;
     let target = agents
         .iter()
@@ -849,11 +939,15 @@ fn clear_agent_avatar_inner(
 }
 
 #[tauri::command]
-fn read_avatar_data_url(
+async fn read_avatar_data_url(
     input: AvatarDataPathInput,
     state: State<'_, AppState>,
 ) -> Result<AvatarDataUrlOutput, String> {
-    read_avatar_data_url_inner(input, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("read_avatar_data_url", move || {
+        read_avatar_data_url_inner(input, &app_state)
+    })
+    .await
 }
 
 fn read_avatar_data_url_inner(
@@ -935,11 +1029,15 @@ struct ChatImageDataUrlOutput {
 }
 
 #[tauri::command]
-fn read_chat_image_data_url(
+async fn read_chat_image_data_url(
     input: ChatImageDataUrlInput,
     state: State<'_, AppState>,
 ) -> Result<ChatImageDataUrlOutput, String> {
-    read_chat_image_data_url_inner(input, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("read_chat_image_data_url", move || {
+        read_chat_image_data_url_inner(input, &app_state)
+    })
+    .await
 }
 
 fn read_chat_image_data_url_inner(
@@ -1084,31 +1182,36 @@ fn apply_conversation_api_settings_patch(config: &mut AppConfig, input: Conversa
 }
 
 #[tauri::command]
-fn save_conversation_api_settings(
+async fn save_conversation_api_settings(
     input: ConversationApiSettings,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ConversationApiSettings, String> {
-    patch_conversation_api_settings_inner(
-        ConversationApiSettingsPatch {
-            expert_api_config_id: Some(input.expert_api_config_id),
-            vision_api_config_id: Some(input.vision_api_config_id),
-            tool_review_api_config_id: Some(input.tool_review_api_config_id),
-            stt_api_config_id: Some(input.stt_api_config_id),
-            stt_auto_send: Some(input.stt_auto_send),
-        },
-        &app,
-        &state,
-    )
+    let patch = ConversationApiSettingsPatch {
+        expert_api_config_id: Some(input.expert_api_config_id),
+        vision_api_config_id: Some(input.vision_api_config_id),
+        tool_review_api_config_id: Some(input.tool_review_api_config_id),
+        stt_api_config_id: Some(input.stt_api_config_id),
+        stt_auto_send: Some(input.stt_auto_send),
+    };
+    let app_state = state.inner().clone();
+    offload_blocking("save_conversation_api_settings", move || {
+        patch_conversation_api_settings_inner(patch, &app, &app_state)
+    })
+    .await
 }
 
 #[tauri::command]
-fn patch_conversation_api_settings(
+async fn patch_conversation_api_settings(
     input: ConversationApiSettingsPatch,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<ConversationApiSettings, String> {
-    patch_conversation_api_settings_inner(input, &app, &state)
+    let app_state = state.inner().clone();
+    offload_blocking("patch_conversation_api_settings", move || {
+        patch_conversation_api_settings_inner(input, &app, &app_state)
+    })
+    .await
 }
 
 fn patch_conversation_api_settings_inner(
@@ -1116,12 +1219,16 @@ fn patch_conversation_api_settings_inner(
     app: &AppHandle,
     state: &AppState,
 ) -> Result<ConversationApiSettings, String> {
-    let mut config = state_read_config_cached(&state)?;
-    apply_conversation_api_settings_patch(&mut config, input);
-    normalize_app_config(&mut config);
-    state_write_config_cached(&state, &config)?;
-
-    let payload = build_conversation_api_settings_payload(&config);
+    let mut payload_slot: Option<ConversationApiSettings> = None;
+    // 字段级 mutate：锁内读原文再改，防止与其它配置 setter 并发时互相覆盖。
+    state_mutate_config_cached(state, |config| {
+        apply_conversation_api_settings_patch(config, input);
+        normalize_app_config(config);
+        payload_slot = Some(build_conversation_api_settings_payload(config));
+        Ok(())
+    })?;
+    let payload = payload_slot
+        .ok_or_else(|| "保存对话模型设置失败：配置未读取".to_string())?;
 
     let _ = app.emit("easy-call:conversation-api-updated", &payload);
     ide_chat_broadcast_notification("conversation.apiUpdated", serde_json::json!(payload));
@@ -1131,12 +1238,16 @@ fn patch_conversation_api_settings_inner(
 }
 
 #[tauri::command]
-fn set_agent_primary_api_config(
+async fn set_agent_primary_api_config(
     input: SetAgentPrimaryApiConfigInput,
     app: AppHandle,
     state: State<'_, AppState>,
 ) -> Result<AppConfig, String> {
-    set_agent_primary_api_config_inner(input, &app, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("set_agent_primary_api_config", move || {
+        set_agent_primary_api_config_inner(input, &app, &app_state)
+    })
+    .await
 }
 
 fn set_agent_primary_api_config_inner(
@@ -1153,6 +1264,7 @@ fn set_agent_primary_api_config_inner(
         return Err("API config ID is required.".to_string());
     }
 
+    let _agents_guard = lock_agents_mutation()?;
     let config = state_read_config_cached(state)?;
     let selected_api = config
         .api_configs
@@ -1204,6 +1316,8 @@ fn set_agent_primary_api_config_inner(
     state_write_agents_cached(state, &agents)?;
     let runtime_config = runtime_config_for_transport(&config);
 
+    // 广播必须在释放人格锁之后：接收方会回读人格表，持锁发等于让它们的回读排队等自己。
+    drop(_agents_guard);
     let _ = app.emit("easy-call:config-updated", &runtime_config);
     broadcast_sidebar_persona_changed();
     broadcast_sidebar_provider_changed();
@@ -1322,6 +1436,7 @@ fn set_external_agent_enabled_inner(
         .filter(|value| !value.is_empty())
         .map(str::to_string);
 
+    let _agents_guard = lock_agents_mutation()?;
     let mut agents = state_read_agents_cached(state)?;
     // 认人只有一套实现：扫描回填与启用命令都走 find_enabled_external_agent_id，
     // 口径（backend 忽略大小写、program 比文件名主干）收敛在那一处。
