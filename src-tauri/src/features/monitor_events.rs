@@ -21,18 +21,27 @@ impl MonitorDomain {
     }
 }
 
-fn monitor_changed_payload(
+fn monitor_changed_payload_with_active_timers(
     domain: MonitorDomain,
     kind: &str,
     conversation_id: &str,
     entity_id: &str,
+    active_timers: Option<&[TimerActivePushEntry]>,
 ) -> serde_json::Value {
-    serde_json::json!({
+    let mut payload = serde_json::json!({
         "domain": domain.as_str(),
         "kind": kind,
         "conversationId": conversation_id,
         "entityId": entity_id,
-    })
+    });
+    if let Some(active_timers) = active_timers {
+        if let Some(object) = payload.as_object_mut() {
+            if let Ok(value) = serde_json::to_value(active_timers) {
+                object.insert("activeTimers".to_string(), value);
+            }
+        }
+    }
+    payload
 }
 
 fn monitor_publish_changed(
@@ -42,7 +51,31 @@ fn monitor_publish_changed(
     conversation_id: &str,
     entity_id: &str,
 ) {
-    let payload = monitor_changed_payload(domain, kind, conversation_id, entity_id);
+    monitor_publish_changed_with_active_timers(
+        state,
+        domain,
+        kind,
+        conversation_id,
+        entity_id,
+        None,
+    );
+}
+
+fn monitor_publish_changed_with_active_timers(
+    state: &AppState,
+    domain: MonitorDomain,
+    kind: &str,
+    conversation_id: &str,
+    entity_id: &str,
+    active_timers: Option<&[TimerActivePushEntry]>,
+) {
+    let payload = monitor_changed_payload_with_active_timers(
+        domain,
+        kind,
+        conversation_id,
+        entity_id,
+        active_timers,
+    );
     if let Ok(guard) = state.app_handle.lock() {
         if let Some(app_handle) = guard.as_ref() {
             // 只被对话页消费，定向投递避免唤醒隐藏窗口
@@ -72,22 +105,56 @@ mod monitor_events_tests {
 
     #[test]
     fn monitor_changed_payload_keeps_dirty_marker_fields_only() {
-        let payload = monitor_changed_payload(
+        let payload = monitor_changed_payload_with_active_timers(
             MonitorDomain::BackgroundShell,
             "started",
             "conv-1",
             "bg-shell-1",
+            None,
         );
         assert_eq!(payload["domain"], "backgroundShell");
         assert_eq!(payload["kind"], "started");
         assert_eq!(payload["conversationId"], "conv-1");
         assert_eq!(payload["entityId"], "bg-shell-1");
-        // 事件只允许这四个字段，禁止夹带业务快照
+        // 非 timer 域只允许这四个字段
         assert_eq!(
             payload.as_object().map(|obj| obj.len()),
             Some(4),
-            "监控事件禁止携带快照内容"
+            "非 timer 监控事件禁止携带快照内容"
         );
+    }
+
+    #[test]
+    fn timer_monitor_payload_carries_active_timers() {
+        let timer = TimerActivePushEntry::from(TimerRecord {
+            id: "7".to_string(),
+            message: "提醒喝水".to_string(),
+            conversation_id: Some("conv-1".to_string()),
+            dispatch_mode: TimerDispatchMode::Direct,
+            enabled: true,
+            run_at: "2026-03-01T09:00:00+08:00".to_string(),
+            cron: Some("0 9 * * *".to_string()),
+            end_at: None,
+            last_triggered_at: None,
+            next_run_at: Some("2026-03-02T09:00:00+08:00".to_string()),
+            created_at: "2026-03-01T09:00:00+08:00".to_string(),
+        });
+        let payload = monitor_changed_payload_with_active_timers(
+            MonitorDomain::Timer,
+            "triggered",
+            "conv-1",
+            "7",
+            Some(&[timer]),
+        );
+        assert_eq!(payload["domain"], "timer");
+        assert_eq!(payload["activeTimers"][0]["id"], "7");
+        assert_eq!(payload["activeTimers"][0]["conversationId"], "conv-1");
+        assert_eq!(payload["activeTimers"][0]["messagePreview"], "提醒喝水");
+        assert_eq!(
+            payload["activeTimers"][0]["nextRunAt"],
+            "2026-03-02T09:00:00+08:00"
+        );
+        assert_eq!(payload.as_object().map(|obj| obj.len()), Some(5));
     }
 
     #[test]

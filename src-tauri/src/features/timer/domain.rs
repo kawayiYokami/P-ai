@@ -63,6 +63,27 @@ struct TimerRecord {
     created_at: String,
 }
 
+/// 随 `monitor.changed` 下发的活跃定时器条目。
+///
+/// 除展示所需的 `messagePreview` 外保留完整 `TimerRecord`，侧栏点击编辑无需再请求详情。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TimerActivePushEntry {
+    #[serde(flatten)]
+    timer: TimerRecord,
+    message_preview: String,
+}
+
+impl From<TimerRecord> for TimerActivePushEntry {
+    fn from(timer: TimerRecord) -> Self {
+        let message_preview = timer.message.trim().to_string();
+        Self {
+            timer,
+            message_preview,
+        }
+    }
+}
+
 /// 定时器在库里的原始形态：时间都是 UTC 存储串，直接对应表列。
 #[derive(Debug, Clone)]
 struct TimerRecordStored {

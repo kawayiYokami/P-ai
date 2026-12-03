@@ -337,7 +337,11 @@ async fn ide_chat_web_access_info_for_web_settings(
 include!("memory_methods.rs");
 
 fn ide_chat_timer_list_timers_for_web_settings(state: &AppState) -> Result<Value, String> {
-    ide_chat_serialize(timer_list_timers_inner(state)?)
+    ide_chat_serialize(timer_list_timers_inner(state, None)?)
+}
+
+fn ide_chat_timer_list_active_for_web_settings(state: &AppState) -> Result<Value, String> {
+    ide_chat_serialize(timer_store_list_active_push_entries(&state.data_path)?)
 }
 
 fn ide_chat_kanban_get_board_for_web_settings(

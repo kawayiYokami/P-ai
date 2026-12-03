@@ -287,64 +287,6 @@ fn timer_tool_should_only_touch_current_conversation() {
 }
 
 #[test]
-fn timer_list_should_drop_timers_whose_conversation_is_gone() {
-    let data_path = timer_test_sandbox_data_path("filter-unknown-conversation");
-
-    // 全局定时器不绑会话，永远保留。
-    let global = timer_test_stored("1", "2026-03-01T01:00:00Z", Some("0 9 * * *"));
-    // 目标会话在会话库里不存在：它已经没有地方可投递。
-    let mut orphan = timer_test_stored("2", "2026-03-01T01:00:00Z", Some("0 9 * * *"));
-    orphan.conversation_id = Some("conversation-that-does-not-exist".to_string());
-    // 目标会话已归档：同样不投递，也不该在列表里露头。
-    let mut archived = timer_test_stored("3", "2026-03-01T01:00:00Z", Some("0 9 * * *"));
-    archived.conversation_id = Some("conversation-archived".to_string());
-    // 目标会话还在用：必须保留。
-    let mut active = timer_test_stored("4", "2026-03-01T01:00:00Z", Some("0 9 * * *"));
-    active.conversation_id = Some("conversation-active".to_string());
-
-    timer_store_write_records(&data_path, &global).expect("写入全局定时器");
-    timer_store_write_records(&data_path, &orphan).expect("写入孤儿定时器");
-    timer_store_write_records(&data_path, &archived).expect("写入归档会话定时器");
-    timer_store_write_records(&data_path, &active).expect("写入有效会话定时器");
-
-    let conn = crate::message_store::chat_metadata_store_open(&data_path).expect("打开会话元数据库");
-    for (conversation_id, status) in [
-        ("conversation-archived", "archived"),
-        ("conversation-active", "active"),
-    ] {
-        conn.execute(
-            "INSERT INTO conversation_metadata (conversation_id, metadata_json, updated_at, status) \
-             VALUES (?1, '{}', '2026-03-01T00:00:00Z', ?2)",
-            rusqlite::params![conversation_id, status],
-        )
-        .expect("写入会话元数据");
-    }
-    drop(conn);
-
-    assert_eq!(
-        timer_store_list(&data_path).expect("读取定时器列表").len(),
-        4,
-        "过滤前四条都在库里"
-    );
-
-    let visible = timer_store_filter_unknown_conversations(
-        &data_path,
-        timer_store_list(&data_path).expect("读取定时器列表"),
-    );
-
-    let mut ids: Vec<&str> = visible.iter().map(|timer| timer.id.as_str()).collect();
-    ids.sort_unstable();
-    assert_eq!(ids, vec!["1", "4"], "只保留全局与仍在使用中的会话");
-
-    let _ = fs::remove_dir_all(
-        data_path
-            .parent()
-            .and_then(|path| path.parent())
-            .unwrap_or(&data_path),
-    );
-}
-
-#[test]
 fn timer_list_should_only_return_requested_conversation() {
     // 会话侧栏的定时器页只该看到本会话的定时器：
     // 全局定时器没有会话归属，不属于任何会话侧栏。
@@ -360,30 +302,109 @@ fn timer_list_should_only_return_requested_conversation() {
     timer_store_write_records(&data_path, &mine).expect("写入本会话定时器");
     timer_store_write_records(&data_path, &other).expect("写入其他会话定时器");
 
-    let all = timer_store_list(&data_path).expect("读取定时器列表");
+    crate::message_store::chat_metadata_store_reset_open_count(&data_path);
+
+    let all = timer_store_list_by_conversation(&data_path, None).expect("读取定时器列表");
     assert_eq!(all.len(), 3, "库里有三条");
 
-    let scoped = timer_store_filter_by_conversation(all.clone(), Some("conversation-a"));
+    let scoped = timer_store_list_by_conversation(&data_path, Some("conversation-a"))
+        .expect("按会话读取定时器");
     assert_eq!(
         scoped.iter().map(|timer| timer.id.as_str()).collect::<Vec<_>>(),
         vec!["2"],
         "只返回本会话那一条"
     );
     assert_eq!(
-        timer_store_filter_by_conversation(all.clone(), Some("  conversation-a  ")).len(),
+        timer_store_list_by_conversation(&data_path, Some("  conversation-a  "))
+            .expect("两侧空白应被裁剪")
+            .len(),
         1,
         "会话 id 两端空白不影响匹配"
     );
     assert_eq!(
-        timer_store_filter_by_conversation(all.clone(), None).len(),
-        3,
-        "不传会话即全量，设置页与左栏总览依赖这个口径"
-    );
-    assert_eq!(
-        timer_store_filter_by_conversation(all, Some("")).len(),
+        timer_store_list_by_conversation(&data_path, Some("")).expect("空串全量").len(),
         3,
         "空串按未指定处理"
     );
+    assert_eq!(
+        crate::message_store::chat_metadata_store_open_count(&data_path),
+        0,
+        "按会话读取不得打开会话元数据库"
+    );
+
+    let _ = fs::remove_dir_all(
+        data_path
+            .parent()
+            .and_then(|path| path.parent())
+            .unwrap_or(&data_path),
+    );
+}
+
+#[test]
+fn timer_list_by_conversation_should_not_grow_metadata_reads_with_timer_count() {
+    let data_path = timer_test_sandbox_data_path("scoped-open-count");
+    for index in 0..100 {
+        let mut record = timer_test_stored(&index.to_string(), "2026-03-01T01:00:00Z", Some("0 9 * * *"));
+        record.conversation_id = Some(if index % 2 == 0 { "conversation-a" } else { "conversation-b" }.to_string());
+        record.enabled = index % 5 != 0;
+        timer_store_write_records(&data_path, &record).expect("写入合成定时器");
+    }
+
+    crate::message_store::chat_metadata_store_reset_open_count(&data_path);
+    let scoped = timer_store_list_by_conversation(&data_path, Some("conversation-a"))
+        .expect("按会话读取合成定时器");
+    assert_eq!(scoped.len(), 50, "合成数据里一半属于目标会话");
+    assert_eq!(
+        crate::message_store::chat_metadata_store_open_count(&data_path),
+        0,
+        "100 条合成数据不得触发逐条会话校验"
+    );
+
+    let all = timer_store_list_by_conversation(&data_path, None).expect("读取全量合成定时器");
+    assert_eq!(all.len(), 100, "全表读取包含停用项");
+    assert_eq!(
+        crate::message_store::chat_metadata_store_open_count(&data_path),
+        0,
+        "全表读取同样不碰会话元数据库"
+    );
+
+    let _ = fs::remove_dir_all(
+        data_path
+            .parent()
+            .and_then(|path| path.parent())
+            .unwrap_or(&data_path),
+    );
+}
+
+#[test]
+fn timer_active_push_entries_should_only_include_enabled_timers() {
+    let data_path = timer_test_sandbox_data_path("active-push-entries");
+
+    let mut enabled = timer_test_stored("1", "2026-03-01T01:00:00Z", Some("0 9 * * *"));
+    enabled.conversation_id = Some("conversation-a".to_string());
+    let mut disabled = timer_test_stored("2", "2026-03-01T01:00:00Z", Some("0 9 * * *"));
+    disabled.enabled = false;
+    disabled.next_run_at_utc = None;
+    let global = timer_test_stored("3", "2026-03-01T01:00:00Z", Some("0 9 * * *"));
+
+    timer_store_write_records(&data_path, &enabled).expect("写入启用定时器");
+    timer_store_write_records(&data_path, &disabled).expect("写入停用定时器");
+    timer_store_write_records(&data_path, &global).expect("写入全局定时器");
+
+    let entries =
+        timer_store_list_active_push_entries(&data_path).expect("读取活跃定时器推送条目");
+    let mut ids: Vec<&str> = entries
+        .iter()
+        .map(|entry| entry.timer.id.as_str())
+        .collect();
+    ids.sort_unstable();
+    assert_eq!(ids, vec!["1", "3"], "只下发启用中的定时器");
+    let global_entry = entries
+        .iter()
+        .find(|entry| entry.timer.id == "3")
+        .expect("全局定时器应在结果里");
+    assert!(global_entry.timer.conversation_id.is_none());
+    assert_eq!(global_entry.message_preview, "测试定时器 3");
 
     let _ = fs::remove_dir_all(
         data_path

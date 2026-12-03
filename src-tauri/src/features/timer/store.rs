@@ -46,61 +46,53 @@ fn timer_store_list(data_path: &PathBuf) -> Result<Vec<TimerRecord>, String> {
         .collect())
 }
 
-/// 目标会话已经不可投递（不存在、或已归档）的定时器不再返回：
-/// 它没有地方可去，留在界面上只会显示成一条「未知会话」的僵尸记录。
+/// 按会话读取定时器；未指定会话时返回全量。
 ///
-/// 判定失败（读不到会话库）时保留原记录——一次读取失败不该把整个列表清空。
-fn timer_store_filter_unknown_conversations(
+/// 过滤只做一次 SQL：读路径不再逐条跨库校验会话状态，
+/// 无效会话由调度器到点时停用。
+fn timer_store_list_by_conversation(
     data_path: &PathBuf,
-    timers: Vec<TimerRecord>,
-) -> Vec<TimerRecord> {
-    timers
-        .into_iter()
-        .filter(|timer| {
-            let conversation_id = timer
-                .conversation_id
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or_default();
-            if conversation_id.is_empty() {
-                return true;
-            }
-            match message_store::chat_metadata_store_conversation_status(data_path, conversation_id) {
-                Ok(Some(status)) => status.trim() == "active",
-                Ok(None) => false,
-                Err(err) => {
-                    runtime_log_warn(format!(
-                        "[定时器] 会话状态判定失败 定时器={} 会话={} 错误={err}",
-                        timer.id, conversation_id
-                    ));
-                    true
-                }
-            }
-        })
-        .collect()
+    conversation_id: Option<&str>,
+) -> Result<Vec<TimerRecord>, String> {
+    let conversation_id = conversation_id.map(str::trim).unwrap_or_default();
+    if conversation_id.is_empty() {
+        return timer_store_list(data_path);
+    }
+    let conn = timer_store_connection(data_path)?;
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {TIMER_STORE_COLUMNS} FROM timers \
+             WHERE conversation_id = ?1 ORDER BY created_at_utc ASC, timer_id ASC"
+        ))
+        .map_err(|err| format!("准备读取会话定时器列表失败：{err}"))?;
+    let rows = stmt
+        .query_map(rusqlite::params![conversation_id], timer_record_from_row)
+        .map_err(|err| format!("查询会话定时器列表失败：{err}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| format!("解析会话定时器列表失败：{err}"))?;
+    Ok(rows.iter().map(timer_record_view_from_stored).collect())
 }
 
-/// 只保留属于指定会话的定时器；未指定会话时原样返回全量。
-/// 无会话归属的全局定时器不属于任何会话，按会话筛选时不会返回。
-fn timer_store_filter_by_conversation(
-    timers: Vec<TimerRecord>,
-    conversation_id: Option<&str>,
-) -> Vec<TimerRecord> {
-    let target = conversation_id.map(str::trim).unwrap_or_default();
-    if target.is_empty() {
-        return timers;
-    }
-    timers
-        .into_iter()
-        .filter(|timer| {
-            timer
-                .conversation_id
-                .as_deref()
-                .map(str::trim)
-                .unwrap_or_default()
-                == target
-        })
-        .collect()
+/// 活跃定时器推送条目：一次开库，按下一次触发时间排序。
+fn timer_store_list_active_push_entries(
+    data_path: &PathBuf,
+) -> Result<Vec<TimerActivePushEntry>, String> {
+    let conn = timer_store_connection(data_path)?;
+    let mut stmt = conn
+        .prepare(&format!(
+            "SELECT {TIMER_STORE_COLUMNS} FROM timers \
+             WHERE enabled <> 0 ORDER BY next_run_at_utc ASC, timer_id ASC"
+        ))
+        .map_err(|err| format!("准备读取活跃定时器列表失败：{err}"))?;
+    let rows = stmt
+        .query_map([], timer_record_from_row)
+        .map_err(|err| format!("查询活跃定时器列表失败：{err}"))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| format!("解析活跃定时器列表失败：{err}"))?;
+    Ok(rows
+        .iter()
+        .map(|record| TimerActivePushEntry::from(timer_record_view_from_stored(record)))
+        .collect())
 }
 
 fn timer_store_get_record(

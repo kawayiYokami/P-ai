@@ -30,6 +30,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import {
   formatTimerTime,
+  timerEntryMessage,
   timerIsFinished,
   timerScheduleDescription,
   type TimerEntry,
@@ -46,8 +47,8 @@ defineEmits<{
 
 const { t } = useI18n();
 
-/** 定时器只有一句话，行首行尾都用它；这里只是收敛空白，不做二次加工 */
-const message = computed(() => String(props.timer.message || "").trim());
+/** 定时器只有一句话，行首行尾都用它；推送带预览就用预览，只收敛空白，不做二次加工 */
+const message = computed(() => timerEntryMessage(props.timer));
 
 const finished = computed(() => timerIsFinished(props.timer));
 

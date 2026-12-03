@@ -10,21 +10,27 @@ async fn timer_list_timers(
 ) -> Result<Vec<TimerRecord>, String> {
     let app_state = state.inner().clone();
     offload_blocking("timer_list_timers", move || {
-        let timers = timer_list_timers_inner(&app_state)?;
-        Ok(timer_store_filter_by_conversation(
-            timers,
-            conversation_id.as_deref(),
-        ))
+        timer_list_timers_inner(&app_state, conversation_id.as_deref())
     })
     .await
 }
 
-fn timer_list_timers_inner(state: &AppState) -> Result<Vec<TimerRecord>, String> {
-    let timers = timer_store_list(&state.data_path)?;
-    Ok(timer_store_filter_unknown_conversations(
-        &state.data_path,
-        timers,
-    ))
+fn timer_list_timers_inner(
+    state: &AppState,
+    conversation_id: Option<&str>,
+) -> Result<Vec<TimerRecord>, String> {
+    timer_store_list_by_conversation(&state.data_path, conversation_id)
+}
+
+#[tauri::command]
+async fn timer_list_active(
+    state: State<'_, AppState>,
+) -> Result<Vec<TimerActivePushEntry>, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("timer_list_active", move || {
+        timer_store_list_active_push_entries(&app_state.data_path)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -45,7 +51,14 @@ fn timer_create_timer_inner(
 ) -> Result<TimerRecord, String> {
     let timer = timer_store_create(state, &input)?;
     timer_scheduler_notify_changed(state);
-    timer_publish_changed_event(state, "created", &timer.id, Some(&timer));
+    let active_timers = timer_active_push_entries_snapshot(state);
+    timer_publish_changed_event(
+        state,
+        "created",
+        &timer.id,
+        Some(&timer),
+        active_timers.as_deref(),
+    );
     Ok(timer)
 }
 
@@ -67,7 +80,14 @@ fn timer_update_timer_inner(
 ) -> Result<TimerRecord, String> {
     let timer = timer_store_update(state, &input)?;
     timer_scheduler_notify_changed(state);
-    timer_publish_changed_event(state, "updated", &timer.id, Some(&timer));
+    let active_timers = timer_active_push_entries_snapshot(state);
+    timer_publish_changed_event(
+        state,
+        "updated",
+        &timer.id,
+        Some(&timer),
+        active_timers.as_deref(),
+    );
     Ok(timer)
 }
 
@@ -86,6 +106,13 @@ async fn timer_delete_timer(
 fn timer_delete_timer_inner(input: TimerDeleteInput, state: &AppState) -> Result<(), String> {
     timer_store_delete(&state.data_path, &input.timer_id)?;
     timer_scheduler_notify_changed(state);
-    timer_publish_changed_event(state, "deleted", input.timer_id.trim(), None);
+    let active_timers = timer_active_push_entries_snapshot(state);
+    timer_publish_changed_event(
+        state,
+        "deleted",
+        input.timer_id.trim(),
+        None,
+        active_timers.as_deref(),
+    );
     Ok(())
 }

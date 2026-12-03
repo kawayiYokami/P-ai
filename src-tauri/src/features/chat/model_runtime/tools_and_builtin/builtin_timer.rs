@@ -118,7 +118,14 @@ async fn builtin_timer(
                 timer.next_run_at.as_deref().unwrap_or("<无>"),
             ));
             timer_scheduler_notify_changed(app_state);
-            timer_publish_changed_event(app_state, "created", &timer.id, Some(&timer));
+            let active_timers = timer_active_push_entries_snapshot(app_state);
+            timer_publish_changed_event(
+                app_state,
+                "created",
+                &timer.id,
+                Some(&timer),
+                active_timers.as_deref(),
+            );
             serde_json::to_value(timer).map_err(|err| format!("序列化定时器失败：{err}"))
         }
         "update" => {
@@ -149,7 +156,14 @@ async fn builtin_timer(
                 timer.next_run_at.as_deref().unwrap_or("<无>"),
             ));
             timer_scheduler_notify_changed(app_state);
-            timer_publish_changed_event(app_state, "updated", &timer.id, Some(&timer));
+            let active_timers = timer_active_push_entries_snapshot(app_state);
+            timer_publish_changed_event(
+                app_state,
+                "updated",
+                &timer.id,
+                Some(&timer),
+                active_timers.as_deref(),
+            );
             serde_json::to_value(timer).map_err(|err| format!("序列化定时器失败：{err}"))
         }
         "delete" => {
@@ -164,7 +178,14 @@ async fn builtin_timer(
             timer_store_delete(&app_state.data_path, timer_id)?;
             runtime_log_info(format!("[工具] 状态=完成 动作=timer.delete 定时器={timer_id}"));
             timer_scheduler_notify_changed(app_state);
-            timer_publish_changed_event(app_state, "deleted", timer_id, None);
+            let active_timers = timer_active_push_entries_snapshot(app_state);
+            timer_publish_changed_event(
+                app_state,
+                "deleted",
+                timer_id,
+                None,
+                active_timers.as_deref(),
+            );
             Ok(serde_json::json!({ "deleted": timer_id }))
         }
         _ => Err("timer.action must be one of: list, create, update, delete".to_string()),

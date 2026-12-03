@@ -1344,10 +1344,7 @@ fn ide_chat_timer_list(state: &AppState, params: Value) -> Result<Value, String>
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|id| !id.is_empty());
-    ide_chat_serialize(timer_store_filter_by_conversation(
-        timer_list_timers_inner(state)?,
-        conversation_id,
-    ))
+    ide_chat_serialize(timer_list_timers_inner(state, conversation_id)?)
 }
 
 fn ide_chat_timer_create(state: &AppState, params: Value) -> Result<Value, String> {

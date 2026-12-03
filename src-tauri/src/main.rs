@@ -1743,6 +1743,7 @@ fn main() {
             query_ide_context_references,
             get_web_access_info,
             timer_list_timers,
+            timer_list_active,
             timer_create_timer,
             timer_update_timer,
             timer_delete_timer,

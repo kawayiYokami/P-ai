@@ -25,6 +25,22 @@ export type TimerEntry = {
   createdAt: string;
 };
 
+/**
+ * 活跃定时器条目：推送与首帧快照里多带一句预览。
+ *
+ * 预览只去首尾空白、不截断；行内文案优先用它，老数据没有时回落到 `message`。
+ */
+export type TimerActiveEntry = TimerEntry & { messagePreview: string };
+
+/** 列表与搜索共用的行内文案：优先预览，回落到原文。 */
+export function timerEntryMessage(timer: TimerEntry & { messagePreview?: string }): string {
+  const preview = String(timer.messagePreview ?? "").trim();
+  if (preview) {
+    return preview;
+  }
+  return String(timer.message ?? "").trim();
+}
+
 export type TimerCreateInput = {
   message: string;
   /** 目标会话；省略或空串＝全局定时器（没有前台会话可激活，后端只允许 delegate）。 */

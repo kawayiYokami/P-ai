@@ -1129,6 +1129,7 @@ import type { ToolReviewCodeReviewScope, ToolReviewCommitOption } from "../compo
 import type { ChatMonitorPanelMode, ChatRightPanelMode } from "../composables/chat-ui-layout-storage";
 import { useChatBlockTracking } from "../composables/use-chat-block-tracking";
 import type { TimerEntry } from "../utils/timer-entry";
+import { applyTimerActivePush } from "../composables/use-timer-active-cache";
 import type { AgentPersonaOption } from "../../shared/agent-persona-options";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import { clearNativeTextSelection } from "../../../utils/native-selection";
@@ -4141,12 +4142,11 @@ async function refreshRunningTimerCount() {
   const seq = ++runningTimerRequestSeq;
   runningTimerRequestConversationId = conversationId;
   try {
-    const timers = await invokeTauri<TimerEntry[]>("timer.list", { conversationId: null });
+    // 后端已按 conversation_id 过滤，不再拉全表也不再按会话复查；
+    // 但 `timer.list` 是全量含停用的，运行中计数必须自己筛 enabled
+    const timers = await invokeTauri<TimerEntry[]>("timer.list", { conversationId });
     if (seq !== runningTimerRequestSeq || runningTimerRequestConversationId !== String(props.activeConversationId || "").trim()) return;
-    const activeTimers = (Array.isArray(timers) ? timers : []).filter((timer) =>
-      isTimerActive(timer)
-      && String(timer?.conversationId || "").trim() === conversationId,
-    );
+    const activeTimers = (Array.isArray(timers) ? timers : []).filter(isTimerActive);
     runningTimerCount.value = activeTimers.length;
     homePanelRunningTimers.value = activeTimers;
   } catch {
@@ -4156,10 +4156,22 @@ async function refreshRunningTimerCount() {
   }
 }
 
-type TimerChangedMonitorPayload = { domain?: string };
+type TimerChangedMonitorPayload = { domain?: string; activeTimers?: unknown };
+
+/** 侧栏首帧：读一次活跃定时器快照，之后完全跟随 timer 域的推送 */
+async function refreshTimerActiveSnapshot() {
+  try {
+    applyTimerActivePush(await invokeTauri<unknown[]>("timer_list_active"));
+  } catch (error) {
+    // 快照失败就保持缓存原样，等下一次 timer 事件；侧栏不会因此变空白
+    console.warn("[侧栏定时器列表] 首帧快照失败", error);
+  }
+}
 
 function handleRunningTimerRefreshEvent(payload: TimerChangedMonitorPayload | null | undefined) {
   if (String(payload?.domain || "").trim() !== "timer") return;
+  // 推送带了活跃列表就整体替换缓存（没带字段时 applyTimerActivePush 会保留旧缓存）
+  applyTimerActivePush(payload?.activeTimers);
   void refreshRunningTimerCount();
 }
 
@@ -4207,7 +4219,9 @@ onMounted(() => {
   unlistenRoundFinished = onTransportNotification("chat.roundFinished", () => {
     void refreshRunningTimerCount();
   });
+  void refreshTimerActiveSnapshot();
   unlistenTimerRecovered = onTransportRecovered(() => {
+    void refreshTimerActiveSnapshot();
     void refreshRunningTimerCount();
   });
 });

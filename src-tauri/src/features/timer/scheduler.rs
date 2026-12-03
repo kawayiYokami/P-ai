@@ -14,18 +14,49 @@ fn timer_publish_changed_event(
     kind: &str,
     timer_id: &str,
     timer: Option<&TimerRecord>,
+    active_timers: Option<&[TimerActivePushEntry]>,
 ) {
     // 业务只更新运行时；事件发布收敛在监控总线，payload 仅脏标记，前端按需拉快照
     let conversation_id = timer
         .and_then(|entry| entry.conversation_id.clone())
         .unwrap_or_default();
-    monitor_publish_changed(
+    monitor_publish_changed_with_active_timers(
         state,
         MonitorDomain::Timer,
         kind,
         &conversation_id,
         timer_id,
+        active_timers,
     );
+}
+
+fn timer_active_push_entries_from_records(
+    records: &[TimerRecordStored],
+) -> Vec<TimerActivePushEntry> {
+    records
+        .iter()
+        .filter(|record| record.enabled)
+        .map(|record| TimerActivePushEntry::from(timer_record_view_from_stored(record)))
+        .collect()
+}
+
+/// 命令/工具写路径手头没有全量记录，写完后取一次活跃快照；
+/// 失败时省略字段，前端保留旧缓存。
+fn timer_active_push_entries_snapshot(state: &AppState) -> Option<Vec<TimerActivePushEntry>> {
+    match timer_store_list_active_push_entries(&state.data_path) {
+        Ok(entries) => Some(entries),
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[定时器] 跳过 任务=读取活跃定时器快照 原因={err}"
+            ));
+            None
+        }
+    }
+}
+
+enum TimerDispatchOutcome {
+    Updated(TimerRecordStored),
+    Triggered(TimerRecordStored),
 }
 
 /// 目标会话是否还能收这次触发：归档、删除、委托会话都不再投递。
@@ -167,7 +198,7 @@ fn timer_dispatch_delegate(
 async fn timer_dispatch_due(
     state: &AppState,
     record: &TimerRecordStored,
-) -> Result<(), String> {
+) -> Result<TimerDispatchOutcome, String> {
     let started_at = std::time::Instant::now();
     let conversation_id = record.conversation_id.clone();
     if let Some(conversation_id) = conversation_id.as_deref() {
@@ -181,13 +212,7 @@ async fn timer_dispatch_due(
                 "[定时器] 停止 任务=目标会话不可用 定时器={} 会话={conversation_id}",
                 record.timer_id
             ));
-            timer_publish_changed_event(
-                state,
-                "updated",
-                &record.timer_id,
-                Some(&timer_record_view_from_stored(&disabled)),
-            );
-            return Ok(());
+            return Ok(TimerDispatchOutcome::Updated(disabled));
         }
     }
     let model_config_id = {
@@ -198,17 +223,12 @@ async fn timer_dispatch_due(
             .ok_or_else(|| format!("定时器 {}= 没有可用模型，人格={agent_id}", record.timer_id))?
     };
 
-    match (record.dispatch_mode, conversation_id.as_deref()) {
+    let outcome = match (record.dispatch_mode, conversation_id.as_deref()) {
         (TimerDispatchMode::Direct, Some(conversation_id)) => {
             let ingress = timer_dispatch_direct(state, record, conversation_id, &model_config_id)?;
             let updated = timer_store_mark_triggered(&state.data_path, record)?;
             trigger_chat_event_after_ingress(state, ingress);
-            timer_publish_changed_event(
-                state,
-                "triggered",
-                &record.timer_id,
-                Some(&timer_record_view_from_stored(&updated)),
-            );
+            TimerDispatchOutcome::Triggered(updated)
         }
         (_, Some(conversation_id)) => {
             let delegate_id = timer_dispatch_delegate(state, record, conversation_id)?;
@@ -217,12 +237,7 @@ async fn timer_dispatch_due(
                 "[定时器] 完成 任务=到点发起委托 定时器={} 会话={conversation_id} 委托={delegate_id}",
                 record.timer_id
             ));
-            timer_publish_changed_event(
-                state,
-                "triggered",
-                &record.timer_id,
-                Some(&timer_record_view_from_stored(&updated)),
-            );
+            TimerDispatchOutcome::Triggered(updated)
         }
         (_, None) => {
             // 全局定时器：在系统通知会话里起委托。
@@ -234,34 +249,33 @@ async fn timer_dispatch_due(
                 "[定时器] 完成 任务=全局定时器发起委托 定时器={} 委托={delegate_id}",
                 record.timer_id
             ));
-            timer_publish_changed_event(
-                state,
-                "triggered",
-                &record.timer_id,
-                Some(&timer_record_view_from_stored(&updated)),
-            );
+            TimerDispatchOutcome::Triggered(updated)
         }
-    }
+    };
     runtime_log_debug(format!(
         "[定时器] 触发 定时器={} 模式={} 耗时={}ms",
         record.timer_id,
         record.dispatch_mode.as_str(),
         started_at.elapsed().as_millis()
     ));
-    Ok(())
+    Ok(outcome)
 }
 
 async fn timer_scheduler_tick(state: &AppState) -> Result<(), String> {
-    let records = timer_store_list_records(&state.data_path)?;
+    let mut records = timer_store_list_records(&state.data_path)?;
     let now = now_utc();
-    for record in records {
+    for index in 0..records.len() {
+        let record = records[index].clone();
         if !record.enabled {
             continue;
         }
         // 缺 next_run_at 的行（迁移来的老数据）先补算，再判到点。
         let record = if record.next_run_at_utc.is_none() {
             match timer_store_recompute_next_run(&state.data_path, &record) {
-                Ok(updated) => updated,
+                Ok(updated) => {
+                    records[index] = updated.clone();
+                    updated
+                }
                 Err(err) => {
                     runtime_log_warn(format!(
                         "[定时器] 跳过 任务=补算下一次触发 定时器={} 原因={err}",
@@ -276,23 +290,45 @@ async fn timer_scheduler_tick(state: &AppState) -> Result<(), String> {
         if !timer_is_due(&record, now) {
             continue;
         }
-        if let Err(err) = timer_dispatch_due(state, &record).await {
-            runtime_log_error(format!(
-                "[定时器] 失败 任务=到点触发 定时器={} 原因={err}",
-                record.timer_id
-            ));
-            // 失败行不能停在过去：推到退避窗口之后，否则下一拍又是同一个到点判定。
-            match timer_store_mark_dispatch_failure(&state.data_path, &record) {
-                Ok(updated) => timer_publish_changed_event(
+        match timer_dispatch_due(state, &record).await {
+            Ok(outcome) => {
+                let (kind, updated) = match outcome {
+                    TimerDispatchOutcome::Updated(updated) => ("updated", updated),
+                    TimerDispatchOutcome::Triggered(updated) => ("triggered", updated),
+                };
+                records[index] = updated.clone();
+                let active_timers = timer_active_push_entries_from_records(&records);
+                timer_publish_changed_event(
                     state,
-                    "updated",
+                    kind,
                     &record.timer_id,
                     Some(&timer_record_view_from_stored(&updated)),
-                ),
-                Err(backoff_err) => runtime_log_warn(format!(
-                    "[定时器] 跳过 任务=派发失败退避 定时器={} 原因={backoff_err}",
+                    Some(&active_timers),
+                );
+            }
+            Err(err) => {
+                runtime_log_error(format!(
+                    "[定时器] 失败 任务=到点触发 定时器={} 原因={err}",
                     record.timer_id
-                )),
+                ));
+                // 失败行不能停在过去：推到退避窗口之后，否则下一拍又是同一个到点判定。
+                match timer_store_mark_dispatch_failure(&state.data_path, &record) {
+                    Ok(updated) => {
+                        records[index] = updated.clone();
+                        let active_timers = timer_active_push_entries_from_records(&records);
+                        timer_publish_changed_event(
+                            state,
+                            "updated",
+                            &record.timer_id,
+                            Some(&timer_record_view_from_stored(&updated)),
+                            Some(&active_timers),
+                        );
+                    }
+                    Err(backoff_err) => runtime_log_warn(format!(
+                        "[定时器] 跳过 任务=派发失败退避 定时器={} 原因={backoff_err}",
+                        record.timer_id
+                    )),
+                }
             }
         }
     }

@@ -1,46 +1,36 @@
 <template>
   <div class="conversation-tab-panel">
-    <div v-if="loading && groupedTimerSections.length === 0" class="flex justify-center px-3 py-6">
-      <AppLoading size="sm" class="text-base-content/45" />
+    <CollapsibleGroup
+      head-opaque
+      v-for="section in groupedTimerSections"
+      :key="section.key"
+      :title="section.title"
+      :count="section.items.length"
+      :model-value="isTimerSectionCollapsed(section.key)"
+      @update:model-value="toggleTimerSection(section.key)"
+      @collapse-all="collapseAllTimerSections"
+      @after-enter="emit('layoutChange')"
+      @after-leave="emit('layoutChange')"
+    >
+      <TimerListItem
+        v-for="timer in section.items"
+        :key="timer.id"
+        :timer="timer"
+        @click="emit('editTimer', timer)"
+      />
+    </CollapsibleGroup>
+    <div v-if="groupedTimerSections.length === 0" class="px-3 py-4 text-center text-sm text-base-content/60">
+      {{ normalizedSearchQuery ? t("chat.timerSidebar.searchEmpty") : t("chat.timerSidebar.empty") }}
     </div>
-    <div v-else-if="errorText" class="px-3 py-4 text-center text-sm text-error">
-      {{ errorText }}
-    </div>
-    <template v-else>
-      <CollapsibleGroup
-        head-opaque
-        v-for="section in groupedTimerSections"
-        :key="section.key"
-        :title="section.title"
-        :count="section.items.length"
-        :model-value="isTimerSectionCollapsed(section.key)"
-        @update:model-value="toggleTimerSection(section.key)"
-        @collapse-all="collapseAllTimerSections"
-        @after-enter="emit('layoutChange')"
-        @after-leave="emit('layoutChange')"
-      >
-        <TimerListItem
-          v-for="timer in section.items"
-          :key="timer.id"
-          :timer="timer"
-          @click="emit('editTimer', timer)"
-        />
-      </CollapsibleGroup>
-      <div v-if="groupedTimerSections.length === 0" class="px-3 py-4 text-center text-sm text-base-content/60">
-        {{ normalizedSearchQuery ? t("chat.timerSidebar.searchEmpty") : t("chat.timerSidebar.empty") }}
-      </div>
-    </template>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import AppLoading from "../../shared/components/AppLoading.vue";
-import { invokeTauri, onTransportNotification, onTransportRecovered } from "../../../services/tauri-api";
 import type { ChatConversationOverviewItem } from "../../../types/app";
-import type { TimerEntry } from "../utils/timer-entry";
-import { toErrorMessage } from "../../../utils/error";
+import { timerEntryMessage, type TimerEntry } from "../utils/timer-entry";
+import { timerActiveEntries } from "../composables/use-timer-active-cache";
 import CollapsibleGroup from "./CollapsibleGroup.vue";
 import TimerListItem from "./TimerListItem.vue";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
@@ -63,10 +53,15 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
-const timers = ref<TimerEntry[]>([]);
-const loading = ref(false);
-const errorText = ref("");
 const collapsedTimerSectionKeys = ref<Record<string, boolean>>({});
+
+/**
+ * 定时器数据不在本组件里拉：活跃列表由外部在首帧填一次，之后跟随定时器域的变更推送整体替换。组件只读这份缓存，挂载与切页签都不发请求。
+ */
+const timers = timerActiveEntries;
+
+/** 缓存异步到达会改变高度，面板要量一次滚动几何 */
+watch(timers, () => emit("layoutChange"), { flush: "post" });
 
 const normalizedSearchQuery = computed(() =>
   String(props.searchQuery || "").trim().toLocaleLowerCase(),
@@ -106,6 +101,7 @@ const groupedTimerSections = computed<TimerSection[]>(() => {
   for (const timer of timers.value) {
     const conversationId = String(timer.conversationId || "").trim();
     const sectionKey = conversationId ? `conversation:${conversationId}` : GLOBAL_SECTION_KEY;
+    // 全局组标题固定取文案，不查会话标题：系统通知会话不在列表里时这一段照样要有名字
     const title = conversationId
       ? conversationTitleById.value.get(conversationId) || t("chat.timerSidebar.unknownConversation")
       : t("chat.timerSidebar.systemConversation");
@@ -128,8 +124,9 @@ const groupedTimerSections = computed<TimerSection[]>(() => {
     .sort((left, right) => left.order - right.order || left.title.localeCompare(right.title, locale.value));
 });
 
+/** 搜索同时匹配分组标题与行内文案（推送带预览就用预览） */
 function timerMatchesSearch(timer: TimerEntry, sectionTitle: string, query: string): boolean {
-  return [sectionTitle, timer.message].some((value) =>
+  return [sectionTitle, timerEntryMessage(timer)].some((value) =>
     String(value || "").toLocaleLowerCase().includes(query),
   );
 }
@@ -166,46 +163,4 @@ function collapseAllTimerSections() {
   }, { ...collapsedTimerSectionKeys.value } as Record<string, boolean>);
   emit("layoutChange");
 }
-
-async function loadTimers() {
-  loading.value = true;
-  errorText.value = "";
-  try {
-    timers.value = await invokeTauri<TimerEntry[]>("timer.list", { conversationId: null });
-    console.info("[侧栏定时器列表] 完成", {
-      total: timers.value.length,
-      enabled: timers.value.filter((timer) => timer.enabled).length,
-    });
-  } catch (error) {
-    errorText.value = `${t("config.timer.listLoadFailed")}: ${toErrorMessage(error)}`;
-  } finally {
-    loading.value = false;
-    emit("layoutChange");
-  }
-}
-
-type MonitorChangedPayload = { domain?: string };
-
-function handleTimerRefreshEvent(payload: MonitorChangedPayload | null | undefined) {
-  if (String(payload?.domain || "").trim() !== "timer") return;
-  void loadTimers();
-}
-
-let unlistenTimerChanged: (() => void) | null = null;
-let unlistenTimerRecovered: (() => void) | null = null;
-
-onMounted(() => {
-  void loadTimers();
-  unlistenTimerChanged = onTransportNotification("monitor.changed", handleTimerRefreshEvent);
-  unlistenTimerRecovered = onTransportRecovered(() => {
-    void loadTimers();
-  });
-});
-
-onBeforeUnmount(() => {
-  unlistenTimerChanged?.();
-  unlistenTimerChanged = null;
-  unlistenTimerRecovered?.();
-  unlistenTimerRecovered = null;
-});
 </script>

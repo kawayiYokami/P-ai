@@ -593,6 +593,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "preview_import_angel_memories" => ide_chat_preview_import_angel_memories_for_web_settings(request.params),
         "import_angel_memories" => ide_chat_import_angel_memories_for_web_settings(state, request.params),
         "timer_list_timers" => ide_chat_timer_list_timers_for_web_settings(state),
+        "timer_list_active" => ide_chat_timer_list_active_for_web_settings(state),
         "kanban_get_board" => ide_chat_kanban_get_board_for_web_settings(state, request.params),
         "kanban_approve_issue" => ide_chat_kanban_approve_issue_for_web_settings(state, request.params),
         "timer_create_timer" => ide_chat_timer_create_timer_for_web_settings(state, request.params),
