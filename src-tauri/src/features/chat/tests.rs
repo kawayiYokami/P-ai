@@ -18650,6 +18650,7 @@
         }
     }
 
+    include!("tests_external_turn_prompt.rs");
     include!("automation_tests.rs");
     include!("active_dispatch_tests.rs");
     include!("tests_fsm_instance.rs");
