@@ -376,21 +376,109 @@ fn ide_context_web_html_with_bridge(asset_bytes: &[u8], host: &str) -> Vec<u8> {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum IdeContextHttpCacheControl {
+    NoStore,
+    ImmutableAsset,
+    Favicon,
+}
+
+impl IdeContextHttpCacheControl {
+    fn as_header_value(self) -> &'static str {
+        match self {
+            Self::NoStore => "no-store",
+            Self::ImmutableAsset => "public, max-age=31536000, immutable",
+            Self::Favicon => "public, max-age=86400",
+        }
+    }
+}
+
+fn ide_context_web_request_cache_control(request_path: &str) -> IdeContextHttpCacheControl {
+    let trimmed = request_path.trim();
+    if trimmed.starts_with("/assets/") && !trimmed.contains("..") {
+        IdeContextHttpCacheControl::ImmutableAsset
+    } else if ide_context_web_icon_bytes(trimmed).is_some() {
+        IdeContextHttpCacheControl::Favicon
+    } else {
+        IdeContextHttpCacheControl::NoStore
+    }
+}
+
+fn ide_context_http_resolve_get_response<F>(
+    path: &str,
+    host: &str,
+    resolve_asset: F,
+) -> (u16, String, Vec<u8>, IdeContextHttpCacheControl)
+where
+    F: FnOnce(&str) -> Option<(String, Vec<u8>)>,
+{
+    let cache_control = ide_context_web_request_cache_control(path);
+    if path == IDE_CONTEXT_BRIDGE_PATH || path == IDE_CONTEXT_CHAT_BRIDGE_PATH {
+        return (
+            426,
+            "text/plain; charset=utf-8".to_string(),
+            b"WebSocket upgrade required".to_vec(),
+            IdeContextHttpCacheControl::NoStore,
+        );
+    }
+    if let Some(icon) = ide_context_web_icon_bytes(path) {
+        return (
+            200,
+            "image/png".to_string(),
+            icon.to_vec(),
+            cache_control,
+        );
+    }
+    let Some(asset_path) = ide_context_web_asset_path(path) else {
+        return (
+            404,
+            "text/plain; charset=utf-8".to_string(),
+            b"Not Found".to_vec(),
+            IdeContextHttpCacheControl::NoStore,
+        );
+    };
+    let Some((mime_type, asset_bytes)) = resolve_asset(&asset_path) else {
+        return (
+            404,
+            "text/plain; charset=utf-8".to_string(),
+            b"Asset Not Found".to_vec(),
+            IdeContextHttpCacheControl::NoStore,
+        );
+    };
+    let body = if asset_path == "sidebar.html" || asset_path == "settings.html" {
+        ide_context_web_html_with_bridge(&asset_bytes, host)
+    } else {
+        asset_bytes
+    };
+    (200, mime_type, body, cache_control)
+}
+
+fn ide_context_http_build_headers(
+    status: u16,
+    content_type: &str,
+    content_length: usize,
+    cache_control: IdeContextHttpCacheControl,
+) -> String {
+    format!(
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: {}\r\n\r\n",
+        status,
+        ide_context_http_status_text(status),
+        content_type,
+        content_length,
+        cache_control.as_header_value()
+    )
+}
+
 async fn ide_context_http_write_response(
     stream: &mut tokio::net::TcpStream,
     status: u16,
     content_type: &str,
     body: Vec<u8>,
+    cache_control: IdeContextHttpCacheControl,
 ) {
     use tokio::io::AsyncWriteExt;
 
-    let headers = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n",
-        status,
-        ide_context_http_status_text(status),
-        content_type,
-        body.len()
-    );
+    let headers = ide_context_http_build_headers(status, content_type, body.len(), cache_control);
     let _ = stream.write_all(headers.as_bytes()).await;
     let _ = stream.write_all(&body).await;
     let _ = stream.shutdown().await;
@@ -436,6 +524,7 @@ async fn ide_context_http_handle_connection(
                 400,
                 "text/plain; charset=utf-8",
                 err.into_bytes(),
+                IdeContextHttpCacheControl::NoStore,
             )
             .await;
             return;
@@ -455,65 +544,21 @@ async fn ide_context_http_handle_connection(
             405,
             "text/plain; charset=utf-8",
             b"Method Not Allowed".to_vec(),
+            IdeContextHttpCacheControl::NoStore,
         )
         .await;
         return;
     }
-    if path == IDE_CONTEXT_BRIDGE_PATH || path == IDE_CONTEXT_CHAT_BRIDGE_PATH {
-        ide_context_http_write_response(
-            &mut stream,
-            426,
-            "text/plain; charset=utf-8",
-            b"WebSocket upgrade required".to_vec(),
-        )
-        .await;
-        return;
-    }
-    if let Some(icon) = ide_context_web_icon_bytes(path) {
-        ide_context_http_write_response(
-            &mut stream,
-            200,
-            "image/png",
-            icon.to_vec(),
-        )
-        .await;
-        return;
-    }
-    let Some(asset_path) = ide_context_web_asset_path(path) else {
-        ide_context_http_write_response(
-            &mut stream,
-            404,
-            "text/plain; charset=utf-8",
-            b"Not Found".to_vec(),
-        )
-        .await;
-        return;
-    };
-    let Some(asset) = app.asset_resolver().get(asset_path.clone()) else {
-        ide_context_http_write_response(
-            &mut stream,
-            404,
-            "text/plain; charset=utf-8",
-            b"Asset Not Found".to_vec(),
-        )
-        .await;
-        return;
-    };
     let host = ide_context_http_header_value(&headers, "host")
         .filter(|value| !value.is_empty())
         .unwrap_or("127.0.0.1");
-    let body = if asset_path == "sidebar.html" || asset_path == "settings.html" {
-        ide_context_web_html_with_bridge(asset.bytes(), host)
-    } else {
-        asset.bytes().to_vec()
-    };
-    ide_context_http_write_response(
-        &mut stream,
-        200,
-        asset.mime_type(),
-        body,
-    )
-    .await;
+    let (status, content_type, body, cache_control) =
+        ide_context_http_resolve_get_response(path, host, |asset_path| {
+            app.asset_resolver()
+                .get(asset_path.to_string())
+                .map(|asset| (asset.mime_type().to_string(), asset.bytes().to_vec()))
+        });
+    ide_context_http_write_response(&mut stream, status, &content_type, body, cache_control).await;
 }
 
 // ==================== 外部激活端点 ====================
@@ -542,7 +587,14 @@ async fn activation_http_json_response(
     payload: serde_json::Value,
 ) {
     let body = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-    ide_context_http_write_response(stream, status, "application/json; charset=utf-8", body).await;
+    ide_context_http_write_response(
+        stream,
+        status,
+        "application/json; charset=utf-8",
+        body,
+        IdeContextHttpCacheControl::NoStore,
+    )
+    .await;
 }
 
 fn activation_http_find_header_end(raw: &[u8]) -> Option<usize> {
@@ -740,5 +792,98 @@ async fn activation_http_handle_request(
             )
             .await;
         }
+    }
+}
+
+#[cfg(test)]
+mod bridge_http_tests {
+    use super::*;
+
+    fn test_resolve_headers(request_path: &str) -> (u16, String) {
+        let (status, content_type, body, cache_control) =
+            ide_context_http_resolve_get_response(request_path, "127.0.0.1:8429", |asset_path| {
+                let mime = if asset_path.ends_with(".html") {
+                    "text/html; charset=utf-8"
+                } else {
+                    "application/javascript"
+                };
+                Some((mime.to_string(), b"<html><head></head></html>".to_vec()))
+            });
+        let headers = ide_context_http_build_headers(status, &content_type, body.len(), cache_control);
+        (status, headers)
+    }
+
+    #[test]
+    fn bridge_http_response_headers_should_split_cache_control_by_request_path() {
+        let (status, asset_headers) = test_resolve_headers("/assets/x.js");
+        assert_eq!(status, 200);
+        assert!(
+            asset_headers.contains("Cache-Control: public, max-age=31536000, immutable\r\n"),
+            "/assets/x.js 响应头应包含 immutable，实际: {asset_headers}"
+        );
+        assert!(
+            !asset_headers.contains("no-store"),
+            "/assets/x.js 响应头不应包含 no-store，实际: {asset_headers}"
+        );
+
+        for icon_req in ["/favicon.png", "/favicon.ico"] {
+            let (icon_status, icon_headers) = test_resolve_headers(icon_req);
+            assert_eq!(icon_status, 200);
+            assert!(
+                icon_headers.contains("Cache-Control: public, max-age=86400\r\n"),
+                "{icon_req} 响应头应为 86400s 缓存，实际: {icon_headers}"
+            );
+        }
+
+        for html_req in ["/", "/sidebar", "/sidebar.html", "/settings", "/settings.html"] {
+            let (html_status, html_headers) = test_resolve_headers(html_req);
+            assert_eq!(html_status, 200);
+            assert!(
+                html_headers.contains("Cache-Control: no-store\r\n"),
+                "{html_req} 响应头应保持 no-store，实际: {html_headers}"
+            );
+        }
+
+        let (invalid_status, invalid_headers) = test_resolve_headers("/assets/../secret");
+        assert_eq!(invalid_status, 404);
+        assert!(
+            invalid_headers.contains("Cache-Control: no-store\r\n"),
+            "非法路径应保持 no-store，实际: {invalid_headers}"
+        );
+    }
+
+    #[test]
+    fn bridge_http_write_response_should_emit_actual_cache_control_header_over_tcp() {
+        let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+        rt.block_on(async {
+            use tokio::io::AsyncReadExt;
+
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind");
+            let addr = listener.local_addr().expect("addr");
+            let client = tokio::spawn(async move {
+                let mut stream = tokio::net::TcpStream::connect(addr).await.expect("connect");
+                let mut raw = Vec::new();
+                stream.read_to_end(&mut raw).await.expect("read");
+                String::from_utf8_lossy(&raw).into_owned()
+            });
+            let (mut server_stream, _) = listener.accept().await.expect("accept");
+            let (status, content_type, body, cache_control) =
+                ide_context_http_resolve_get_response("/assets/x.js", "127.0.0.1:8429", |_| {
+                    Some(("application/javascript".to_string(), b"console.log(1);".to_vec()))
+                });
+            ide_context_http_write_response(&mut server_stream, status, &content_type, body, cache_control)
+                .await;
+            let response = client.await.expect("join client");
+            assert!(
+                response.contains("Cache-Control: public, max-age=31536000, immutable\r\n"),
+                "实际写出响应头应含 immutable: {response}"
+            );
+            assert!(
+                !response.contains("no-store"),
+                "实际写出响应头不应含 no-store: {response}"
+            );
+        });
     }
 }
