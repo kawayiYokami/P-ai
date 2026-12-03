@@ -436,12 +436,17 @@ fn focus_file_reader_window(app: &AppHandle) -> Result<(), String> {
 }
 
 fn emit_file_reader_open_path(app: &AppHandle, path: &str) -> Result<(), String> {
-    app.emit_to(
-        FILE_READER_WINDOW_LABEL,
+    // 只有独立文件阅读窗口消费这条事件
+    match window_event_routing::emit_to_audience(
+        app,
         "file-reader-open-path",
         serde_json::json!({ "path": path }),
-    )
-    .map_err(|err| format!("投递文件阅读请求失败：{err}"))
+    ) {
+        window_event_routing::RouteOutcome::Delivered => Ok(()),
+        window_event_routing::RouteOutcome::Undelivered => {
+            Err("投递文件阅读请求失败：阅读窗口未就绪".to_string())
+        }
+    }
 }
 
 fn open_file_reader_window(app: &AppHandle, path: String) -> Result<String, String> {

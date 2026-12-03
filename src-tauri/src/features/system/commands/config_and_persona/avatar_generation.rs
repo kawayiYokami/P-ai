@@ -86,11 +86,8 @@ fn emit_agent_avatar_generated(state: &AppState, payload: AgentAvatarGeneratedPa
     let Some(app_handle) = app_handle else {
         return;
     };
-    if let Err(err) = app_handle.emit(AGENT_AVATAR_GENERATED_EVENT, &payload) {
-        runtime_log_warn(format!(
-            "[系统] 失败 阶段=广播 错误={err}"
-        ));
-    }
+    // 头像生成完成：config 的人格页与 chat 的头像位都要当场换图，archives 不显示头像
+    window_event_routing::emit_to_audience(&app_handle, AGENT_AVATAR_GENERATED_EVENT, &payload);
 }
 
 fn agent_avatar_generation_inflight() -> &'static Mutex<std::collections::HashSet<String>> {

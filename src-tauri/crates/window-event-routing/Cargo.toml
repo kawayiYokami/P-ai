@@ -1,0 +1,11 @@
+[package]
+name = "window-event-routing"
+version = "0.1.0"
+edition = "2021"
+description = "窗口事件定向投递：事件到受众窗口的单一声明处"
+publish = false
+
+[dependencies]
+serde = { version = "=1.0.229", features = ["derive"] }
+tauri = { version = "=2.12.7", features = [] }
+log = "=0.4.35"

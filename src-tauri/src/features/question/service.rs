@@ -29,9 +29,8 @@ fn question_emit_items_updated(
     let Some(app_handle) = app_handle else {
         return;
     };
-    if let Err(err) = app_handle.emit("easy-call:conversation-question-updated", payload) {
-        runtime_log_error(format!("[聊天] 会话提问 推送失败 错误={}", err));
-    }
+    // 待答问题：对话页的提问卡 + 归档页的会话行计数都要刷
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:conversation-question-updated", payload);
     let _ = emit_unarchived_conversation_overview_item_updated_from_state(state, conversation_id);
 }
 

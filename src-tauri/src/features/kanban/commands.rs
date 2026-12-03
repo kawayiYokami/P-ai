@@ -2,7 +2,7 @@
 // 与 task 命令同形：outer 命令只做 State 拆包，逻辑在 _inner，
 // 这样 Web 端（jsonrpc dispatch）能复用同一份实现。
 
-const KANBAN_UPDATED_EVENT: &str = "easy-call:kanban-updated";
+pub(crate) const KANBAN_UPDATED_EVENT: &str = "easy-call:kanban-updated";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,11 +39,8 @@ fn kanban_emit_updated(state: &AppState, leader_conversation_id: &str) {
         return;
     };
     let payload = serde_json::json!({ "conversationId": leader_conversation_id });
-    if let Err(err) = app_handle.emit(KANBAN_UPDATED_EVENT, payload) {
-        runtime_log_error(format!(
-            "[系统] 议题看板 广播失败 错误={err}"
-        ));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, KANBAN_UPDATED_EVENT, payload);
 }
 
 #[tauri::command]

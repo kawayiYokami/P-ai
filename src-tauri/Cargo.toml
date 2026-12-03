@@ -1,6 +1,7 @@
 # 外部 agent 执行者是独立 crate（AGENTS.md R1：新功能域不并进主编译单元）。
 [workspace]
 members = [
+    "crates/window-event-routing",
     "crates/external-agent",
     "crates/external-agent-core",
     "crates/external-agent-process",
@@ -115,6 +116,9 @@ bstr = "=1.14.0"
 trash = "=5.4.0"
 agent-client-protocol = { version = "=5.5.1", features = ["stdio"] }
 external-agent = { path = "crates/external-agent" }
+# 窗口事件定向投递：事件到受众窗口的单一声明处。放独立 crate 而不是并进
+# main.rs 的 include! 单元（R1），路由表随批次增长，不该拖主编译单元一起重编。
+window-event-routing = { path = "crates/window-event-routing" }
 jsonc-parser = { version = "=0.34.0", features = ["serde", "serde_json"] }
 
 [features]

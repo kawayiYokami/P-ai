@@ -150,11 +150,8 @@ fn broadcast_personas_updated(state: &AppState, reason: &str) {
     let Some(app_handle) = app_handle else {
         return;
     };
-    if let Err(err) = app_handle.emit(PERSONAS_UPDATED_EVENT, &payload) {
-        runtime_log_warn(format!(
-            "[系统] 失败 任务=广播人格列表变更 原因={reason} 错误={err}"
-        ));
-    }
+    // 人格表变更：三处都要就地重拉名字
+    window_event_routing::emit_to_audience(&app_handle, PERSONAS_UPDATED_EVENT, &payload);
 }
 
 const RELOAD_REQUESTED_EVENT: &str = "easy-call:config-reload-requested";
@@ -174,11 +171,8 @@ fn broadcast_reload_requested(state: &AppState, reason: &str) {
     let Some(app_handle) = app_handle else {
         return;
     };
-    if let Err(err) = app_handle.emit(RELOAD_REQUESTED_EVENT, &payload) {
-        runtime_log_warn(format!(
-            "[系统] 失败 任务=广播 reload 刷新请求 原因={reason} 错误={err}"
-        ));
-    }
+    // reload 请求：各窗口收到都重载页面，让新配置整体生效
+    window_event_routing::emit_to_audience(&app_handle, RELOAD_REQUESTED_EVENT, &payload);
 }
 
 fn broadcast_sidebar_provider_changed() {
@@ -273,7 +267,7 @@ fn set_github_update_method_inner(
     })?;
     let runtime_config = runtime_config
         .ok_or_else(|| "保存更新方式失败：配置未读取".to_string())?;
-    let _ = app.emit("easy-call:config-updated", &runtime_config);
+    window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &runtime_config);
     Ok(runtime_config)
 }
 
@@ -311,7 +305,7 @@ fn set_skipped_github_update_version_inner(
     sync_update_state_from_skip_version(app, &normalized);
     let runtime_config = runtime_config
         .ok_or_else(|| "保存跳过版本失败：配置未读取".to_string())?;
-    let _ = app.emit("easy-call:config-updated", &runtime_config);
+    window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &runtime_config);
     Ok(runtime_config)
 }
 
@@ -355,7 +349,7 @@ fn set_ui_language_inner(
     })?;
     let runtime_config = runtime_config
         .ok_or_else(|| "保存界面语言失败：配置未读取".to_string())?;
-    let _ = app.emit("easy-call:config-updated", &runtime_config);
+    window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &runtime_config);
     Ok(runtime_config)
 }
 
@@ -585,7 +579,7 @@ fn update_record_hotkey_inner(
         set_record_hotkey_probe_hotkey(&normalized)?;
     }
     if hotkey_changed {
-        let _ = app.emit("easy-call:config-updated", &transport_config);
+        window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &transport_config);
     }
     Ok(RecordHotkeyUpdateResult {
         record_hotkey: saved_config.record_hotkey,
@@ -636,7 +630,7 @@ fn update_record_background_wake_inner(
         "[系统] 完成 任务=后台唤醒切换 已启用={}",
         saved_config.record_background_wake_enabled
     ));
-    let _ = app.emit("easy-call:config-updated", &transport_config);
+    window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &transport_config);
     Ok(RecordHotkeyUpdateResult {
         record_hotkey: saved_config.record_hotkey,
         record_background_wake_enabled: saved_config.record_background_wake_enabled,
@@ -818,7 +812,7 @@ fn save_config_inner(
         });
     }
     let runtime_config = runtime_config_for_transport(&main_config);
-    let _ = app.emit("easy-call:config-updated", &runtime_config);
+    window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &runtime_config);
     if assistant_workspace_label_synced > 0 {
         emit_unarchived_conversation_overview_updated_from_state(&state)?;
     }

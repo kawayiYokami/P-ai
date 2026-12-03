@@ -1173,3 +1173,33 @@
             "扩展名错误应在扩展名层报出：{extension_error}"
         );
     }
+
+    /// 事件常量与路由表必须一一对上：改名常量而不改表，会让查表落空、事件静默回退广播。
+    /// 这条测试是唯一把「调度侧常量」和「路由侧声明」焊在一起的地方。
+    #[test]
+    fn chat_window_events_should_be_declared_in_routing_table() {
+        for (constant_name, event) in [
+            // 第 1 批：流式与轮次
+            ("CHAT_ASSISTANT_DELTA_EVENT", CHAT_ASSISTANT_DELTA_EVENT),
+            ("CHAT_STREAM_REBIND_REQUIRED_EVENT", CHAT_STREAM_REBIND_REQUIRED_EVENT),
+            ("CHAT_QUEUE_SNAPSHOT_EVENT", CHAT_QUEUE_SNAPSHOT_EVENT),
+            ("CHAT_ROUND_STARTED_EVENT", CHAT_ROUND_STARTED_EVENT),
+            ("CHAT_ROUND_COMPLETED_EVENT", CHAT_ROUND_COMPLETED_EVENT),
+            ("CHAT_ROUND_FAILED_EVENT", CHAT_ROUND_FAILED_EVENT),
+            ("CHAT_HISTORY_FLUSHED_EVENT", CHAT_HISTORY_FLUSHED_EVENT),
+            // 第 2 批：对话页中频事件
+            ("MONITOR_CHANGED_EVENT", MONITOR_CHANGED_EVENT),
+            ("GOAL_UPDATED_EVENT", GOAL_UPDATED_EVENT),
+            ("KANBAN_UPDATED_EVENT", crate::kanban::KANBAN_UPDATED_EVENT),
+            ("AGENT_WORK_EVENT_START", AGENT_WORK_EVENT_START),
+            ("AGENT_WORK_EVENT_STOP", AGENT_WORK_EVENT_STOP),
+            ("CHAT_CONVERSATION_MESSAGE_APPENDED_EVENT", CHAT_CONVERSATION_MESSAGE_APPENDED_EVENT),
+            ("CHAT_REWIND_COMPLETED_EVENT", CHAT_REWIND_COMPLETED_EVENT),
+        ] {
+            assert_eq!(
+                window_event_routing::audience_for_event(event),
+                Some(window_event_routing::WindowAudience::Chat),
+                "{constant_name}（{event}）没有在 window-event-routing 的事件表里声明 Chat 受众"
+            );
+        }
+    }

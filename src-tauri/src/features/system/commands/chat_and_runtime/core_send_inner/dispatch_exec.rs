@@ -279,7 +279,8 @@ impl DispatchExec {
             .ok()
             .and_then(|guard| guard.clone())
         {
-            let _ = app_handle.emit("conversation_work_status", serde_json::json!({
+            // 表头运行态徽标三个窗口都显示，三个常驻窗口都要收
+            window_event_routing::emit_to_audience(&app_handle, "conversation_work_status", serde_json::json!({
                 "conversationId": conversation_id,
                 "requestId": self.request_id_for_work_status,
                 "status": status

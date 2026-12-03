@@ -45,14 +45,8 @@ fn monitor_publish_changed(
     let payload = monitor_changed_payload(domain, kind, conversation_id, entity_id);
     if let Ok(guard) = state.app_handle.lock() {
         if let Some(app_handle) = guard.as_ref() {
-            if let Err(err) = app_handle.emit(MONITOR_CHANGED_EVENT, &payload) {
-                runtime_log_warn(format!(
-                    "[系统] 监控 事件推送失败 领域={} 类型={} 实体编号={} 错误={err}",
-                    domain.as_str(),
-                    kind,
-                    entity_id
-                ));
-            }
+            // 只被对话页消费，定向投递避免唤醒隐藏窗口
+            window_event_routing::emit_to_audience(app_handle, MONITOR_CHANGED_EVENT, &payload);
         }
     }
     ide_chat_broadcast_notification(MONITOR_CHANGED_NOTIFICATION_METHOD, payload);

@@ -1085,12 +1085,8 @@ fn overview_register_item_broadcast(
         ));
         return;
     };
-    if let Err(err) = app_handle.emit("easy-call:conversation-overview-item-updated", &emitted_payload) {
-        runtime_log_error(format!(
-            "[聊天] 失败 任务=推送单会话概览 错误={}",
-            err
-        ));
-    }
+    // 单会话概览：对话页列表 + 归档页未归档列表都要刷
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:conversation-overview-item-updated", &emitted_payload);
 }
 
 fn overview_register_missing_item(conversation_id: &str) {
@@ -1594,11 +1590,17 @@ fn emit_unarchived_conversation_overview_updated_payload(
         runtime_log_debug("[聊天] 跳过 任务=推送未归档会话概览 原因=app_handle_missing".to_string());
         return;
     };
-    if let Err(err) = app_handle.emit(CHAT_CONVERSATION_OVERVIEW_UPDATED_EVENT, &event_payload) {
-        runtime_log_error(format!(
-            "[聊天] 失败 任务=推送未归档会话概览 事件={} 错误={} 耗时={}",
+    // 会话概览：对话页列表 + 归档页未归档列表都要刷
+    let outcome = window_event_routing::emit_to_audience(
+        &app_handle,
+        CHAT_CONVERSATION_OVERVIEW_UPDATED_EVENT,
+        &event_payload,
+    );
+    // 定向投递后「目标窗口都没建」是常态，只记 debug；但没送到就不能打「完成」。
+    if outcome == window_event_routing::RouteOutcome::Undelivered {
+        runtime_log_debug(format!(
+            "[聊天] 跳过 任务=推送未归档会话概览 事件={} 原因=目标窗口均未就绪 耗时={}",
             CHAT_CONVERSATION_OVERVIEW_UPDATED_EVENT,
-            err,
             started_at.elapsed().as_millis()
         ));
         return;
@@ -1662,9 +1664,8 @@ fn emit_conversation_todos_updated_payload(
         runtime_log_debug(format!("[系统] 推送跳过：无法获取 app_handle"));
         return;
     };
-    if let Err(err) = app_handle.emit("easy-call:conversation-todos-updated", payload) {
-        runtime_log_error(format!("[系统] 推送失败 错误={}", err));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:conversation-todos-updated", payload);
 }
 
 fn emit_conversation_pin_updated_payload(
@@ -1682,9 +1683,8 @@ fn emit_conversation_pin_updated_payload(
         runtime_log_debug(format!("[聊天] 推送跳过：无法获取 app_handle"));
         return;
     };
-    if let Err(err) = app_handle.emit("easy-call:conversation-pin-updated", payload) {
-        runtime_log_error(format!("[聊天] 推送失败 错误={}", err));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:conversation-pin-updated", payload);
 }
 
 fn emit_conversation_runtime_state_updated_payload(
@@ -1709,15 +1709,8 @@ fn emit_conversation_runtime_state_updated_payload(
         ));
         return;
     };
-    if let Err(err) = app_handle.emit("easy-call:conversation-runtime-state-updated", payload) {
-        runtime_log_error(format!(
-            "[聊天] 失败 任务=推送会话运行态 状态={} 错误={} 耗时={}",
-            payload.runtime_state.as_str(),
-            err,
-            started_at.elapsed().as_millis()
-        ));
-        return;
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:conversation-runtime-state-updated", payload);
     runtime_log_debug(format!(
         "[聊天] 完成 任务=推送会话运行态 状态={} 耗时={}",
         payload.runtime_state.as_str(),

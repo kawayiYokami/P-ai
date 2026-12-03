@@ -799,7 +799,9 @@ fn emit_round_work_status(
         return;
     }
     if let Some(app_handle) = state.app_handle.lock().ok().and_then(|guard| guard.clone()) {
-        let _ = app_handle.emit(
+        // 表头运行态徽标三个窗口都显示，三个常驻窗口都要收
+        window_event_routing::emit_to_audience(
+            &app_handle,
             "conversation_work_status",
             serde_json::json!({
                 "conversationId": conversation_id,

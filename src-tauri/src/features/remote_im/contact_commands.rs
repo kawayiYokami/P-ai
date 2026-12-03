@@ -329,12 +329,12 @@ fn remote_im_emit_contact_dashboard_snapshot(state: &AppState, contact_id: &str)
     }
     if let Ok(guard) = state.app_handle.lock() {
         if let Some(app_handle) = guard.as_ref() {
-            if let Err(err) = app_handle.emit(REMOTE_IM_CONTACT_DASHBOARD_UPDATED_EVENT, snapshot) {
-                runtime_log_debug(format!(
-                    "[远程IM] 跳过 任务=推送快照 原因={}",
-                    err
-                ));
-            }
+            // 远程 IM 仪表盘的唯一消费者在对话页侧栏
+            window_event_routing::emit_to_audience(
+                app_handle,
+                REMOTE_IM_CONTACT_DASHBOARD_UPDATED_EVENT,
+                snapshot,
+            );
         }
     }
 }

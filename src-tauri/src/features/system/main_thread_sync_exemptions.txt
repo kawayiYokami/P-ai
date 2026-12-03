@@ -30,3 +30,10 @@ src-tauri/src/features/system/commands/config_and_persona/message_store_migratio
 src-tauri/src/features/system/commands/config_and_persona/message_store_migration.rs:run_message_store_migration  # 壳只做内存锁 + async_runtime::spawn，真正迁移已在 message_store_migration.rs:669-681 的 spawn_blocking 里
 src-tauri/src/features/system/commands/config_and_persona/unarchived_conversations.rs:request_conversation_messages_after_async  # 命令体只做校验 + spawn，守卫命中的 .lock() 在 spawn 出去的 future 内，不在消息循环线程
 src-tauri/src/features/system/commands/desktop_tools.rs:open_file_reader_window_command  # open_file_reader_window 只向运行时投递建窗请求，不阻塞
+
+# ── 主线程回调（key 形如 文件:on_window_event@2，@N 是该文件里同类回调的序号）──
+# 这些闭包跑在消息循环线程上，守卫按同一份 BLOCKING_MARKERS 扫；
+# 这里只收「用户主动关闭 / 退出时各落一次盘」，按帧触发的那类一律不许进表。
+src-tauri/src/features/system/windowing.rs:on_window_event@1  # 关窗与销毁时各写一次布局快照（persist_window_layout_snapshot）；Resized/Moved 分支只发脏标记，真正的落盘走 400ms 防抖线程
+src-tauri/src/features/system/windowing.rs:on_menu_event@1  # 托盘「退出」：先写 restart_reason 再 graceful_exit_app，每个进程生命周期一次，且是退出路径必须落的那一笔
+src-tauri/src/features/system/windowing.rs:on_window_event@4  # 仅非 Windows（#[cfg(not(target_os = "windows"))]）：无托盘环境下关闭即退出，先写 restart_reason 再退出，一次性

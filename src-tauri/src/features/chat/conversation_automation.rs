@@ -1081,9 +1081,8 @@ fn conversation_automation_broadcast_updated(state: &AppState, conversation_id: 
     let Some(app_handle) = app_handle else {
         return;
     };
-    if let Err(err) = app_handle.emit("easy-call:automation-updated", payload) {
-        runtime_log_error(format!("[自动化] 推送失败 错误={err}"));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:automation-updated", payload);
 }
 
 /// 只重读当前会话的清单：其他会话的任务一个都不碰。

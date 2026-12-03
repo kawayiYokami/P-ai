@@ -315,7 +315,8 @@ async fn git_panel_watch_consumer(
             GIT_PANEL_WATCH_EVENT,
             client_ids.len()
         ));
-        let _ = app.emit(GIT_PANEL_WATCH_EVENT, payload.clone());
+        // 对话页内嵌阅读器与独立阅读窗共用这份订阅
+        window_event_routing::emit_to_audience(&app, GIT_PANEL_WATCH_EVENT, payload.clone());
         // Web/VS Code 客户端经 WS bridge 收不到 Tauri 原生事件，必须主动广播
         // notification（method 与前端 onTransportNotification 的 canonical 名一致）。
         ide_chat_broadcast_notification(

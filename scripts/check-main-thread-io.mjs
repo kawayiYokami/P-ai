@@ -238,6 +238,165 @@ function maskNonCode(src) {
   return chars.join("");
 }
 
+// ── 主线程回调（on_window_event / on_tray_icon_event / on_menu_event / setup）──
+//
+// 这些闭包不带 #[tauri::command]，但同样跑在消息循环线程上：在里面写一句 `fs::read`
+// 或 `.lock()`，与同步命令里写是同一个病。判定沿用同一份 BLOCKING_MARKERS 与调用链。
+
+// 关掉「交给别的线程跑」的闭包体：`std::thread::spawn(move || { … })`、
+// `std::thread::Builder::new().name(..).spawn(move || { … })`。
+// 这些体里的磁盘访问发生在那个线程上，不算主线程阻塞——托盘动作正是这么做的。
+function blankThreadSpawnClosures(masked) {
+  const chars = masked.split("");
+  const blank = (from, to) => {
+    for (let k = from; k < to && k < chars.length; k++) {
+      if (chars[k] !== "\n") chars[k] = " ";
+    }
+  };
+  const spawnRe = /\bspawn\s*\(/g;
+  let match;
+  while ((match = spawnRe.exec(masked)) !== null) {
+    // 只认 std::thread 的 spawn：往前看一小段有没有 thread（Builder::new()...spawn 也算）。
+    const lookback = masked.slice(Math.max(0, match.index - 200), match.index);
+    if (!/thread/.test(lookback)) continue;
+    const open = masked.indexOf("(", match.index);
+    const close = matchingDelimiter(masked, open, "(", ")");
+    if (close < 0) continue;
+    for (let i = open; i < close; i++) {
+      if (masked[i] !== "{") continue;
+      const end = matchingDelimiter(masked, i, "{", "}");
+      if (end < 0 || end > close) continue;
+      blank(i + 1, end); // 保留花括号本身，括号计数才不会错位
+      i = end;
+    }
+  }
+  return chars.join("");
+}
+
+// 窗口原语：改窗口自身状态，不碰磁盘/数据库/长锁。
+// 名字被抹掉后，即使将来某个方法名与某个读文件的自由函数重名，也不会被算成命中。
+const WINDOW_PRIMITIVE_CALLS = new Set([
+  "hide",
+  "show",
+  "set_visible",
+  "set_focus",
+  "set_size",
+  "set_position",
+  "set_min_size",
+  "set_max_size",
+  "set_resizable",
+  "set_always_on_top",
+  "set_skip_taskbar",
+  "set_decorations",
+  "set_shadow",
+  "set_ignore_cursor_events",
+  "set_title",
+  "set_fullscreen",
+  "is_fullscreen",
+  "is_maximized",
+  "is_minimized",
+  "is_visible",
+  "maximize",
+  "minimize",
+  "unminimize",
+  "center",
+  "start_dragging",
+  "prevent_close",
+  "inner_size",
+  "outer_size",
+  "outer_position",
+  "inner_position",
+  "scale_factor",
+  "current_monitor",
+  "primary_monitor",
+  "available_monitors",
+  "get_webview_window",
+]);
+
+function blankWindowPrimitives(masked) {
+  const names = [...WINDOW_PRIMITIVE_CALLS].join("|");
+  return masked.replace(new RegExp(`\\b(${names})\\s*\\(`, "g"), (full, name) =>
+    " ".repeat(name.length) + full.slice(name.length),
+  );
+}
+
+// 四类跑在消息循环线程上的回调注册点。
+const CALLBACK_PATTERNS = [
+  { kind: "on_window_event", re: /\.on_window_event\s*\(/g },
+  { kind: "on_tray_icon_event", re: /\.on_tray_icon_event\s*\(/g },
+  { kind: "on_menu_event", re: /\.on_menu_event\s*\(/g },
+  { kind: "setup", re: /\.setup\s*\(/g },
+];
+
+// 找到与 openIndex 处定界符配对的那个（源码已 mask 过字符串与注释，直接数即可）。
+function matchingDelimiter(src, openIndex, open, close) {
+  if (openIndex < 0 || src[openIndex] !== open) return -1;
+  let depth = 0;
+  for (let i = openIndex; i < src.length; i++) {
+    if (src[i] === open) depth++;
+    else if (src[i] === close) {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+// 从注册点的 `(` 起找闭包体起点：第一个 `{` 就是闭包体
+// （`.setup(move |app| {`、`.on_menu_event(|app, event| {`、`move |event| match event {`）。
+function findClosureBodyStart(src, parenIndex) {
+  let i = parenIndex;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === '"') {
+      i = skipString(src, i);
+      continue;
+    }
+    if (ch === "'") {
+      i = skipCharOrLifetime(src, i);
+      continue;
+    }
+    if (ch === "/" && src[i + 1] === "/") {
+      const nl = src.indexOf("\n", i);
+      i = nl < 0 ? src.length : nl + 1;
+      continue;
+    }
+    if (ch === "/" && src[i + 1] === "*") {
+      const end = src.indexOf("*/", i + 2);
+      i = end < 0 ? src.length : end + 2;
+      continue;
+    }
+    if (ch === "{") return i;
+    if (ch === ")") return -1; // 参数列表都收尾了还没见到闭包体
+    i++;
+  }
+  return -1;
+}
+
+// 解析一个文件里四类回调，返回 [{kind, seq, line, body}]。
+// seq 是该文件里同类回调的序号（从 1 起），豁免 key 用它定位：`path:on_window_event@2`。
+function scanMainThreadCallbacks(src) {
+  const found = [];
+  const counts = new Map();
+  for (const { kind, re } of CALLBACK_PATTERNS) {
+    re.lastIndex = 0;
+    let match;
+    while ((match = re.exec(src)) !== null) {
+      const parenIndex = match.index + match[0].length - 1;
+      const bodyStart = findClosureBodyStart(src, parenIndex);
+      if (bodyStart < 0) continue;
+      const body = extractBody(src, bodyStart);
+      if (body === null) continue;
+      const seq = (counts.get(kind) ?? 0) + 1;
+      counts.set(kind, seq);
+      found.push({ kind, seq, line: lineOf(src, match.index), body });
+    }
+  }
+  return found;
+}
+
+const CALLBACK_HINTS = CALLBACK_PATTERNS.map(({ kind }) => `.${kind}(`);
+
 // 解析一个文件里所有 fn（含 async），返回 [{name, line, isAsync, body}]。
 function scanAllFunctions(src) {
   const functions = [];
@@ -333,8 +492,15 @@ function buildFunctionIndex(files) {
     for (const fn of scanAllFunctions(src)) {
       definedNames.add(fn.name);
       if (LIGHTWEIGHT_INFRA_FUNCTIONS.has(fn.name)) continue;
+      const masked = maskNonCode(fn.body);
       if (!index.has(fn.name)) index.set(fn.name, []);
-      index.get(fn.name).push({ isAsync: fn.isAsync, masked: maskNonCode(fn.body) });
+      index.get(fn.name).push({
+        isAsync: fn.isAsync,
+        masked,
+        // 回调扫描专用：把 std::thread::spawn 出去的闭包体抹掉，
+        // 「命令只投递、真正干活在线程里」这类函数才不会沿链误报。
+        maskedOffThread: blankThreadSpawnClosures(masked),
+      });
     }
   }
   return { index, definedNames };
@@ -359,7 +525,9 @@ function directMarkers(masked) {
 }
 
 // 沿调用链判断：命令体直接命中，或它调用的同步函数命中（深度上限）。
-function resolveBlocking(masked, index, depth, visited) {
+// bodyKey 让调用方选择用哪一版函数体：命令扫描用 `masked`，
+// 回调扫描用 `maskedOffThread`（std::thread::spawn 出去的闭包体已抹掉）。
+function resolveBlocking(masked, index, depth, visited, bodyKey = "masked") {
   const own = directMarkers(masked);
   if (own.length > 0) return { markers: own, via: [] };
   if (depth <= 0) return { markers: [], via: [] };
@@ -377,7 +545,7 @@ function resolveBlocking(masked, index, depth, visited) {
     visited.add(callee);
     for (const def of defs) {
       if (def.isAsync) continue; // 调用异步函数不构成主线程阻塞
-      const result = resolveBlocking(def.masked, index, depth - 1, visited);
+      const result = resolveBlocking(def[bodyKey], index, depth - 1, visited, bodyKey);
       if (result.markers.length > 0) {
         result.markers.forEach((m) => markers.add(m));
         via.add(callee);
@@ -421,6 +589,33 @@ function checkSource(file, src, index) {
       name: command.name,
       markers,
       via,
+    });
+  }
+  return hits;
+}
+
+// 回调扫描：同一套标记与调用链，但函数体用「已抹掉 spawn 闭包」的那一版，
+// 并把窗口原语的名字抹掉（改窗口状态不是阻塞）。
+function checkCallbacks(file, src, index) {
+  const hits = [];
+  for (const cb of scanMainThreadCallbacks(src)) {
+    const masked = blankWindowPrimitives(blankThreadSpawnClosures(maskNonCode(cb.body)));
+    const { markers, via } = resolveBlocking(
+      masked,
+      index,
+      MAX_CALL_DEPTH,
+      new Set(),
+      "maskedOffThread",
+    );
+    if (markers.length === 0) continue;
+    hits.push({
+      key: relativeKey(file, `${cb.kind}@${cb.seq}`),
+      file: path.relative(rootDir, file).replace(/\\/g, "/"),
+      line: cb.line,
+      name: `${cb.kind}@${cb.seq}`,
+      markers,
+      via,
+      callback: true,
     });
   }
   return hits;
@@ -470,7 +665,11 @@ fn atomic_getter(probe: &AtomicProbe) -> bool {
   const index = new Map();
   for (const fn of scanAllFunctions(sample)) {
     if (!index.has(fn.name)) index.set(fn.name, []);
-    index.get(fn.name).push({ isAsync: fn.isAsync, masked: maskNonCode(fn.body) });
+    index.get(fn.name).push({
+      isAsync: fn.isAsync,
+      masked: maskNonCode(fn.body),
+      maskedOffThread: blankThreadSpawnClosures(maskNonCode(fn.body)),
+    });
   }
   const hits = checkSource(
     path.join(rootDir, "src-tauri", "src", "features", "__selftest__.rs"),
@@ -486,12 +685,84 @@ fn atomic_getter(probe: &AtomicProbe) -> bool {
     !hits.some((h) => h.name === "good" || h.name === "pure_getter") &&
     // 方法调用不进调用链：`.load(` 不能被当成对同名函数 `load` 的调用。
     !hits.some((h) => h.name === "atomic_getter");
-  if (!ok) {
-    console.error("[main-thread-guard] self-test 失败，解析器或标记表不可信：", hits);
+
+  // 主线程回调样例：菜单回调里读文件必须报红；托盘经 std::thread 投递、
+  // 窗口回调只用窗口原语、setup 只显示窗口，都不许报。
+  const callbackSample = `
+fn mark_dirty(label: &str) {
+    let _ = label;
+}
+
+fn dispatch_off_thread(action: &str) {
+    let _ = std::thread::Builder::new()
+        .name("tray".to_string())
+        .spawn(move || {
+            let _ = std::fs::read_to_string("/tmp/tray").unwrap();
+        });
+}
+
+fn attach(window: &tauri::WebviewWindow) {
+    let _ = window.on_window_event(move |event| match event {
+        tauri::WindowEvent::Resized(_) | tauri::WindowEvent::Moved(_) => {
+            mark_dirty(window.label());
+        }
+        tauri::WindowEvent::CloseRequested { api, .. } => {
+            api.prevent_close();
+            let _ = window.hide();
+        }
+        _ => {}
+    });
+}
+
+fn build_tray() {
+    TrayIconBuilder::with_id("main")
+        .on_tray_icon_event(|tray, event| {
+            let _ = event;
+            dispatch_off_thread("left_click");
+        })
+        .on_menu_event(|app, event| {
+            let _ = app;
+            let _ = std::fs::read_to_string("/tmp/menu").unwrap();
+        });
+}
+
+fn bootstrap() {
+    tauri::Builder::default()
+        .setup(move |app| {
+            let _ = app.get_webview_window("main").map(|window| {
+                let _ = window.show();
+            });
+            Ok(())
+        });
+}
+`;
+  const callbackIndex = new Map();
+  for (const fn of scanAllFunctions(callbackSample)) {
+    if (!callbackIndex.has(fn.name)) callbackIndex.set(fn.name, []);
+    callbackIndex.get(fn.name).push({
+      isAsync: fn.isAsync,
+      masked: maskNonCode(fn.body),
+      maskedOffThread: blankThreadSpawnClosures(maskNonCode(fn.body)),
+    });
+  }
+  const callbackHits = checkCallbacks(
+    path.join(rootDir, "src-tauri", "src", "features", "__selftest_callbacks__.rs"),
+    callbackSample,
+    callbackIndex,
+  );
+  const callbackNames = callbackHits.map((h) => h.name).sort();
+  const callbacksOk =
+    callbackNames.length === 1 && callbackNames[0] === "on_menu_event@1";
+
+  if (!ok || !callbacksOk) {
+    console.error(
+      "[main-thread-guard] self-test 失败，解析器或标记表不可信：",
+      { commandHits: hits, callbackHits },
+    );
     process.exit(1);
   }
   console.log(
-    "[main-thread-guard] self-test 通过：直接命中 1 处（leaky）、经 _inner 间接命中 1 处（shell_only）；async 命令、字符串与注释、方法调用（.load）均未误报",
+    "[main-thread-guard] self-test 通过：直接命中 1 处（leaky）、经 _inner 间接命中 1 处（shell_only）；async 命令、字符串与注释、方法调用（.load）均未误报。回调侧：菜单回调读文件被抓（on_menu_event@1），托盘经 std::thread 投递、窗口原语、setup 显示窗口均未误报",
   );
 }
 
@@ -510,10 +781,16 @@ function main() {
   const allHits = [];
   for (const file of files) {
     const src = fs.readFileSync(file, "utf8");
-    if (!src.includes("#[tauri::command]")) continue;
-    allHits.push(...checkSource(file, src, index));
+    if (src.includes("#[tauri::command]")) {
+      allHits.push(...checkSource(file, src, index));
+    }
+    if (CALLBACK_HINTS.some((hint) => src.includes(hint))) {
+      allHits.push(...checkCallbacks(file, src, index));
+    }
   }
 
+  const commandHits = allHits.filter((hit) => !hit.callback);
+  const callbackHits = allHits.filter((hit) => hit.callback);
   const violations = allHits.filter((hit) => !exemptions.has(hit.key));
 
   if (emitExemptions) {
@@ -548,7 +825,7 @@ function main() {
   }
 
   console.log(
-    `[main-thread-guard] 扫描 ${files.length} 个文件；同步 #[tauri::command] 违规 ${violations.length} 处（已豁免 ${exemptions.size - deadExemptions.length} 条，其中人工确认 ${manualExemptions.length} 条，死豁免 ${deadExemptions.length} 条）`,
+    `[main-thread-guard] 扫描 ${files.length} 个文件；同步 #[tauri::command] 违规 ${violations.filter((hit) => !hit.callback).length} 处（已豁免 ${commandHits.filter((hit) => exemptions.has(hit.key)).length} 条，其中人工确认 ${manualExemptions.length} 条，死豁免 ${deadExemptions.length} 条）；主线程回调（on_window_event / on_tray_icon_event / on_menu_event / setup）${callbackHits.length} 处命中，未豁免 ${violations.filter((hit) => hit.callback).length} 处`,
   );
   if (byFile.size > 0) {
     console.log("按文件：");

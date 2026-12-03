@@ -962,12 +962,12 @@ fn emit_conversation_message_appended_event(
         message: project_message_for_frontend_display_only(message.clone()),
     };
     ide_chat_broadcast_notification("conversation.messageAppended", serde_json::json!(&payload));
-    if let Err(err) = app_handle.emit(CHAT_CONVERSATION_MESSAGE_APPENDED_EVENT, payload) {
-        runtime_log_error(format!(
-            "[聊天] append 消息事件发送失败 错误={}",
-            err
-        ));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(
+        &app_handle,
+        CHAT_CONVERSATION_MESSAGE_APPENDED_EVENT,
+        payload,
+    );
 }
 
 async fn append_delegate_result_message(

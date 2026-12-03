@@ -1752,7 +1752,8 @@ fn emit_tool_review_reports_updated(state: &AppState, conversation_id: &str, rep
         "[工具] 事件 推送 reports-updated 报告={} 状态={}",
         report_id, status
     ));
-    let _ = app_handle.emit("easy-call:tool-review-reports-updated", payload);
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:tool-review-reports-updated", payload);
 }
 
 fn tool_review_read_report_records(

@@ -754,7 +754,8 @@ fn patch_chat_settings_inner(
     };
 
     // 事件在锁外发：前端收到后会立刻回读设置，持锁发等于让它的回读排队等自己。
-    let _ = app.emit("easy-call:chat-settings-updated", &payload);
+    // 三窗口各有一份设置视图（archives 用它更新 userAlias），都要收
+    window_event_routing::emit_to_audience(&app, "easy-call:chat-settings-updated", &payload);
     ide_chat_broadcast_notification("chat.settingsUpdated", serde_json::json!(payload));
     broadcast_sidebar_persona_changed();
 
@@ -1230,7 +1231,8 @@ fn patch_conversation_api_settings_inner(
     let payload = payload_slot
         .ok_or_else(|| "保存对话模型设置失败：配置未读取".to_string())?;
 
-    let _ = app.emit("easy-call:conversation-api-updated", &payload);
+    // 会话接口设置：只有 config 与 chat 各有一份视图
+    window_event_routing::emit_to_audience(&app, "easy-call:conversation-api-updated", &payload);
     ide_chat_broadcast_notification("conversation.apiUpdated", serde_json::json!(payload));
     broadcast_sidebar_provider_changed();
 
@@ -1318,7 +1320,8 @@ fn set_agent_primary_api_config_inner(
 
     // 广播必须在释放人格锁之后：接收方会回读人格表，持锁发等于让它们的回读排队等自己。
     drop(_agents_guard);
-    let _ = app.emit("easy-call:config-updated", &runtime_config);
+    // 全局配置变更：archives 按 uiFont / uiSizeScale 调整自身排版，三个常驻窗口都要收
+    window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &runtime_config);
     broadcast_sidebar_persona_changed();
     broadcast_sidebar_provider_changed();
 

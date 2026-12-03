@@ -109,7 +109,8 @@ fn emit_goal_updated(state: &AppState, conversation_id: &str, goal: Option<&Conv
         Err(_) => None,
     };
     if let Some(app_handle) = app_handle {
-        let _ = app_handle.emit(GOAL_UPDATED_EVENT, payload);
+        // 只被对话页消费，定向投递避免唤醒隐藏窗口
+        window_event_routing::emit_to_audience(&app_handle, GOAL_UPDATED_EVENT, payload);
     }
 }
 

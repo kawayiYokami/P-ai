@@ -81,16 +81,8 @@ fn emit_history_flushed_event(
         ));
         return;
     };
-    match app_handle.emit(CHAT_HISTORY_FLUSHED_EVENT, payload) {
-        Ok(_) => {}
-        Err(err) => {
-            runtime_log_error(format!(
-                "[聊天] history_flushed emit 失败 事件编号={} 原因={}",
-                event_ids.join("、"),
-                err
-            ));
-        }
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_HISTORY_FLUSHED_EVENT, payload);
 }
 
 fn emit_round_started_event(
@@ -125,13 +117,8 @@ fn emit_round_started_event(
         "startedAtMs": started_at_ms,
     });
     ide_chat_broadcast_notification("chat.roundStarted", payload.clone());
-    match app_handle.emit(CHAT_ROUND_STARTED_EVENT, payload) {
-        Ok(_) => {}
-        Err(err) => runtime_log_error(format!(
-            "[聊天] emit round_started 失败 原因={}",
-            err
-        )),
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_ROUND_STARTED_EVENT, payload);
 }
 
 fn emit_round_completed_event(
@@ -165,13 +152,8 @@ fn emit_round_completed_event(
             .map(project_message_for_frontend_display_only),
     });
     ide_chat_broadcast_notification("chat.roundFinished", payload.clone());
-    match app_handle.emit(CHAT_ROUND_COMPLETED_EVENT, payload) {
-        Ok(_) => {}
-        Err(err) => runtime_log_error(format!(
-            "[聊天] emit round_completed 失败 原因={}",
-            err
-        )),
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_ROUND_COMPLETED_EVENT, payload);
 }
 
 /// 会话相关的活（队员 / 委托）是否都收摊了。
@@ -578,13 +560,8 @@ fn emit_round_failed_event(
         "error": error_text,
     });
     ide_chat_broadcast_notification("chat.roundFinished", payload.clone());
-    match app_handle.emit(CHAT_ROUND_FAILED_EVENT, payload) {
-        Ok(_) => {}
-        Err(err) => runtime_log_error(format!(
-            "[聊天] emit round_failed 失败 原因={}",
-            err
-        )),
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_ROUND_FAILED_EVENT, payload);
 }
 
 fn notify_local_chat_round_failed(state: &AppState, conversation_id: &str, error_text: &str) {

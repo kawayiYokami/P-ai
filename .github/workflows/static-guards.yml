@@ -65,3 +65,14 @@ jobs:
       - name: Block pub mod without a landing file
         shell: pwsh
         run: ./scripts/static-guards/guard-module-registry.ps1
+
+  guard-event-routing:
+    name: Guard window event routing audience table
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Block bare emit / emit_to outside the audience table
+        shell: pwsh
+        run: ./scripts/static-guards/guard-event-routing.ps1

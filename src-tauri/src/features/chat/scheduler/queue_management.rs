@@ -110,7 +110,8 @@ pub(crate) fn emit_chat_queue_snapshot(state: &AppState) {
         Err(_) => None,
     };
     if let Some(app_handle) = app_handle {
-        let _ = app_handle.emit(CHAT_QUEUE_SNAPSHOT_EVENT, &payload);
+        // 只被对话页消费，定向投递避免唤醒隐藏窗口
+        window_event_routing::emit_to_audience(&app_handle, CHAT_QUEUE_SNAPSHOT_EVENT, &payload);
     }
     if let Ok(value) = serde_json::to_value(&payload) {
         ide_chat_broadcast_notification("chat.queueSnapshotUpdated", value);

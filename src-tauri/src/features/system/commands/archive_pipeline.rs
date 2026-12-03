@@ -838,17 +838,9 @@ fn emit_archive_history_flushed_event(
         "archiveReason": archive_reason,
         "sourceConversationId": source_conversation_id,
     });
-    if let Err(err) = app_handle.emit(CHAT_HISTORY_FLUSHED_EVENT, payload) {
-        runtime_log_error(format!(
-            "[存储] history_flushed 事件发送失败 归档={} 错误={}",
-            archive_id, err
-        ));
-    } else {
-        runtime_log_info(format!(
-            "[存储] history_flushed 事件发送完成 归档={}",
-            archive_id
-        ));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_HISTORY_FLUSHED_EVENT, payload);
+    runtime_log_info(format!("[存储] history_flushed 投递完成 归档={}", archive_id));
     if let Err(err) = emit_unarchived_conversation_overview_updated_from_state(state) {
         runtime_log_error(format!(
             "[聊天] archive_history_flushed 后推送失败 错误={}",
@@ -883,17 +875,12 @@ fn emit_compaction_history_flushed_event(
         "activateAssistant": activate_after_flush,
         "compactionApplied": true,
     });
-    if let Err(err) = app_handle.emit(CHAT_HISTORY_FLUSHED_EVENT, payload) {
-        runtime_log_error(format!(
-            "[存储] 上下文整理 history_flushed 发送失败 错误={}",
-            err
-        ));
-    } else {
-        runtime_log_info(format!(
-            "[存储] 上下文整理 history_flushed 已发送 消息数={}",
-            message_count
-        ));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_HISTORY_FLUSHED_EVENT, payload);
+    runtime_log_info(format!(
+        "[存储] 上下文整理 history_flushed 投递完成 消息数={}",
+        message_count
+    ));
     if let Err(err) = emit_unarchived_conversation_overview_updated_from_state(state) {
         runtime_log_error(format!(
             "[聊天] compaction_history_flushed 后推送失败 错误={}",
@@ -946,14 +933,9 @@ fn emit_deleted_history_flushed_event(
         "deletedConversationId": deleted_conversation_id,
         "deleteReason": delete_reason,
     });
-    if let Err(err) = app_handle.emit(CHAT_HISTORY_FLUSHED_EVENT, payload) {
-        runtime_log_error(format!(
-            "[存储] 删除 history_flushed 发送失败 错误={}",
-            err
-        ));
-    } else {
-        runtime_log_info("[存储] 删除 history_flushed 已发送".to_string());
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_HISTORY_FLUSHED_EVENT, payload);
+    runtime_log_info("[存储] 删除 history_flushed 投递完成".to_string());
 }
 
 fn delete_main_conversation_and_activate_latest(

@@ -352,7 +352,8 @@ fn emit_record_hotkey_probe_event(app: &AppHandle, state: &'static str) {
     let seq = seq_counter.fetch_add(1, std::sync::atomic::Ordering::AcqRel) + 1;
     runtime_log_debug(format!("[系统] 上报 {state} 序号={seq}"));
     let payload = RecordHotkeyProbeEventPayload { state, seq };
-    let _ = app.emit("easy-call:record-hotkey-probe", payload);
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(app, "easy-call:record-hotkey-probe", payload);
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]

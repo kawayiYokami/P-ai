@@ -1617,7 +1617,8 @@ fn emit_workspace_migration_progress(
     app: &AppHandle,
     payload: &WorkspaceMigrationProgressPayload,
 ) {
-    let _ = app.emit(WORKSPACE_MIGRATION_EVENT, payload);
+    // 迁移进度条只在配置页的聊天设置里，主窗口一个窗口就够
+    window_event_routing::emit_to_audience(app, WORKSPACE_MIGRATION_EVENT, payload);
 }
 
 fn collect_workspace_entries(path: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
@@ -2543,7 +2544,8 @@ fn start_file_reader_watch_polling(app: AppHandle) {
                 ));
             }
             for payload in events {
-                let _ = app.emit("easy-call:file-reader-watch-changed", payload);
+                // 对话页内嵌阅读器与独立阅读窗共用这份订阅
+                window_event_routing::emit_to_audience(&app, "easy-call:file-reader-watch-changed", payload);
             }
         });
     });

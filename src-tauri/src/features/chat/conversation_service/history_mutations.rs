@@ -599,10 +599,6 @@ fn emit_rewind_completed_event(
         runtime_log_debug("[聊天] 广播 rewind_completed 跳过: app_handle unavailable".to_string());
         return;
     };
-    if let Err(err) = app_handle.emit(CHAT_REWIND_COMPLETED_EVENT, payload) {
-        runtime_log_error(format!(
-            "[聊天] 广播 rewind_completed 失败 原因={}",
-            err
-        ));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_REWIND_COMPLETED_EVENT, payload);
 }

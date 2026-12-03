@@ -171,16 +171,22 @@ fn emit_agent_work_signal(
             .cloned()
             .ok_or_else(|| "App handle is not ready".to_string())?
     };
-    app_handle
-        .emit(
-            event_name,
-            AgentWorkSignalPayload {
-                conversation_id: conversation_id.to_string(),
-                agent_id: agent_id.to_string(),
-                delegate_id: delegate_id.to_string(),
-            },
-        )
-        .map_err(|err| format!("Emit agent work signal failed: {err}"))
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    let outcome = window_event_routing::emit_to_audience(
+        &app_handle,
+        event_name,
+        AgentWorkSignalPayload {
+            conversation_id: conversation_id.to_string(),
+            agent_id: agent_id.to_string(),
+            delegate_id: delegate_id.to_string(),
+        },
+    );
+    match outcome {
+        window_event_routing::RouteOutcome::Delivered => Ok(()),
+        window_event_routing::RouteOutcome::Undelivered => {
+            Err("Emit agent work signal failed: no chat window delivered".to_string())
+        }
+    }
 }
 
 /// 委托线程进入时将 conversation_id 插入全局活跃表，离开时自动移除。

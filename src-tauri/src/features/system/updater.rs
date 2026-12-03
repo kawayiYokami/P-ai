@@ -582,7 +582,8 @@ fn current_portable_target() -> String {
 
 fn emit_update_progress(app: &AppHandle, payload: UpdateProgressPayload) {
     sync_update_state_from_progress(app, &payload);
-    let _ = app.emit(PORTABLE_UPDATE_EVENT_NAME, payload.clone());
+    // 更新进度：配置页设置页与对话页关于页各有一份视图
+    window_event_routing::emit_to_audience(app, PORTABLE_UPDATE_EVENT_NAME, payload.clone());
     match serde_json::to_value(payload) {
         Ok(value) => ide_chat_broadcast_notification(PORTABLE_UPDATE_EVENT_NAME, value),
         Err(err) => runtime_log_error(format!("[系统] 广播 Web 更新进度失败：{}", err)),

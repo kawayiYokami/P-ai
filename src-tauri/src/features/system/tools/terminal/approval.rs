@@ -317,8 +317,12 @@ async fn terminal_request_user_approval(
         request_id: request_id.clone(),
     };
 
-    if let Err(err) = app_handle.emit("easy-call:terminal-approval-request", &payload) {
-        return Err(format!("Emit terminal approval request failed: {err}"));
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口。
+    // 一个窗口都没送到就当场失败：没有界面能弹这张审批，工具会一直等一个不会来的决定。
+    if window_event_routing::emit_to_audience(&app_handle, "easy-call:terminal-approval-request", &payload)
+        == window_event_routing::RouteOutcome::Undelivered
+    {
+        return Err("Emit terminal approval request failed: no chat window to show the request".to_string());
     }
     if let Ok(value) = serde_json::to_value(&payload) {
         ide_chat_broadcast_notification("terminalApproval.requested", value);
@@ -434,9 +438,8 @@ fn broadcast_terminal_approval_resolved(
         "approved": approved,
         "reason": reason,
     });
-    if let Err(err) = app_handle.emit("easy-call:terminal-approval-resolved", &payload) {
-        runtime_log_warn(format!("[工具] 广播已处理事件失败: {err}"));
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:terminal-approval-resolved", &payload);
     ide_chat_broadcast_notification("terminalApproval.resolved", payload);
 }
 

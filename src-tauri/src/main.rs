@@ -19,7 +19,7 @@ use serde_json::Value;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    AppHandle, Emitter, Manager, PhysicalPosition, Position, State,
+    AppHandle, Manager, PhysicalPosition, Position, State,
 };
 use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_autostart::MacosLauncher;
@@ -1130,6 +1130,15 @@ fn grok_auth_import_command(app: AppHandle, input: GrokImportInput) -> Result<Gr
     grok_auth_import(app, input)
 }
 
+/// 窗口事件路由的日志落点：路由 crate 不认识应用的运行时日志，由这里注入，
+/// 让「事件未声明受众」这类提示照样进应用内日志面板与落盘文件。
+fn route_window_event_log(level: window_event_routing::RouteLogLevel, message: &str) {
+    match level {
+        window_event_routing::RouteLogLevel::Warn => runtime_log_warn(message.to_string()),
+        window_event_routing::RouteLogLevel::Debug => runtime_log_debug(message.to_string()),
+    }
+}
+
 fn main() {
     // 记录主线程（OS 消息循环线程）：`offload_blocking` 的运行时守卫靠它判定。
     // 必须最先做——任何一次迁移错漏都要能在 debug 构建里当场报出命令名。
@@ -1161,6 +1170,8 @@ fn main() {
     // 日志写入层是 tauri-plugin-log：桌面路径的 logger 在 app 构建期安装，
     // 这里只装 panic hook。启动期日志先进内存队列，setup 里 flush 并画启动分隔线。
     install_runtime_log_panic_hook();
+    // 窗口事件路由的日志落点尽早装好：任何一次投递都可能用到它。
+    window_event_routing::install_log_sink(route_window_event_log);
     unix_extend_process_path_from_login_shell();
 
     if argv.iter().any(|arg| arg.as_str() == MCP_SCREENSHOT_SERVER_FLAG) {

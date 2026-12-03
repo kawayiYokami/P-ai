@@ -110,7 +110,9 @@ fn emit_ide_context_updated(state: &AppState, client_id: &str, updated_at: &str)
         Err(_) => None,
     };
     if let Some(app_handle) = app_handle {
-        let _ = app_handle.emit(
+        // 只被对话页消费，定向投递避免唤醒隐藏窗口
+        window_event_routing::emit_to_audience(
+            &app_handle,
             "ide-context-updated",
             IdeContextUpdatedEvent {
                 client_id: client_id.to_string(),

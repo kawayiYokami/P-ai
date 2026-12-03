@@ -173,7 +173,8 @@ fn emit_assistant_delta_app_event(
         Err(_) => None,
     };
     if let Some(app_handle) = app_handle {
-        let _ = app_handle.emit(CHAT_ASSISTANT_DELTA_EVENT, payload);
+        // 只被对话页消费，定向投递避免唤醒隐藏窗口
+        window_event_routing::emit_to_audience(&app_handle, CHAT_ASSISTANT_DELTA_EVENT, payload);
     }
 }
 
@@ -1304,7 +1305,8 @@ fn emit_stream_rebind_required_event(
         "phaseId": phase_id.map(str::trim).filter(|value| !value.is_empty()),
         "reason": reason.trim(),
     });
-    let _ = app_handle.emit(CHAT_STREAM_REBIND_REQUIRED_EVENT, &payload);
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, CHAT_STREAM_REBIND_REQUIRED_EVENT, &payload);
     ide_chat_broadcast_notification("chat.streamRebindRequired", payload);
 }
 

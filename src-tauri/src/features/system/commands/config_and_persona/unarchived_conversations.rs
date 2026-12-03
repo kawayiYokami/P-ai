@@ -1686,13 +1686,8 @@ fn emit_chat_error_cleared_event(state: &AppState, conversation_id: &str) {
         runtime_log_debug("[聊天] chatErrorCleared emit 跳过: app_handle unavailable".to_string());
         return;
     };
-    match app_handle.emit("easy-call:chat-error-cleared", payload) {
-        Ok(_) => {}
-        Err(err) => runtime_log_error(format!(
-            "[聊天] chatErrorCleared emit 失败 错误={}",
-            err
-        )),
-    }
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:chat-error-cleared", payload);
 }
 
 fn validate_draft_agent(state: &AppState, agent_id: &str) -> Result<(), String> {
@@ -4107,13 +4102,12 @@ fn request_conversation_messages_after_async_inner(
             );
             return;
         };
-        match app_handle.emit("easy-call:conversation-messages-after-synced", &payload) {
-            Ok(_) => runtime_log_info("[聊天] 异步补消息 emit 成功".to_string()),
-            Err(err) => runtime_log_error(format!(
-                "[聊天] 异步补消息 emit 失败 错误={}",
-                err
-            )),
-        }
+        // 只被对话页消费，定向投递避免唤醒隐藏窗口
+        window_event_routing::emit_to_audience(
+            &app_handle,
+            "easy-call:conversation-messages-after-synced",
+            &payload,
+        );
     });
 
     Ok(RequestConversationMessagesAfterAsyncOutput {
