@@ -404,11 +404,11 @@ fn resolve_delegate_conversation(state: &AppState, conversation_id: &str) -> Opt
         .flatten()
 }
 
-/// 工作目录：显式给了就用；否则取会话的主工作区；再否则取锁定根；最后落进程当前目录。
+/// 工作目录：显式给了就用；否则取会话的默认工作区；再否则取锁定根；最后落进程当前目录。
 ///
-/// 会话工作区在 `shell_workspaces` 里（主项 `level == main`），与终端、计划工具同一口径；
-/// `shell_workspace_path` 只是锁定根，常态为空。委托会话的工作区只在委托运行时快照里，
-/// `get_conversation_meta` 查不到它；少了这两路，外部 CLI 会落到 PAI 进程自己的当前目录里跑，
+/// 前两级复用终端、计划工具、工具审查都在用的 `terminal_default_workspace_for_conversation_resolved`：
+/// 它取会话 `shell_workspaces` 里的主项、处理远程联系人会话的自有工作区、没有主工作区时落到助手空间。
+/// 只读 `shell_workspace_path`（锁定根，常态为空）会让 CLI 落到 PAI 进程自己的目录里跑，
 /// 改错的地方都不知道在哪。
 fn resolve_external_cwd(
     state: &AppState,
@@ -419,33 +419,36 @@ fn resolve_external_cwd(
     if let Some(value) = explicit.map(str::trim).filter(|value| !value.is_empty()) {
         return value.to_string();
     }
-    let from_delegate_conversation = delegate_conversation
+    // 委托会话的工作区只在委托运行时快照里，`get_conversation_meta` 查不到它；
+    // 它本身已是完整 `Conversation`，直接按同一口径解析。
+    if let Some(path) = delegate_conversation
         .and_then(|conversation| {
-            terminal_primary_workspace_path_for_shell_workspaces(state, &conversation.shell_workspaces)
-        });
-    if let Some(value) = from_delegate_conversation {
-        return value;
+            terminal_default_workspace_for_conversation_resolved(state, Some(conversation)).ok()
+        })
+        .map(|workspace| workspace.path.to_string_lossy().into_owned())
+    {
+        return path;
     }
-    if let Ok(meta) = conversation_service_v2().get_conversation_meta(state, conversation_id) {
-        if let Some(value) =
-            terminal_primary_workspace_path_for_shell_workspaces(state, &meta.shell_workspaces)
-        {
-            return value;
-        }
-        if let Some(value) = meta
-            .shell_workspace_path
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-        {
-            return value.to_string();
-        }
+    let conversation_record = conversation_service_v2()
+        .get_conversation_metadata_record(state, conversation_id)
+        .ok();
+    if let Some(path) = conversation_record
+        .as_ref()
+        .and_then(|conversation| {
+            terminal_default_workspace_for_conversation_resolved(state, Some(conversation)).ok()
+        })
+        .map(|workspace| workspace.path.to_string_lossy().into_owned())
+    {
+        return path;
     }
-    let from_delegate_locked_root = delegate_conversation
+    // 锁定根只在目录确实存在时用：配置指向已删目录会让 spawn 直接失败。
+    let locked_root = conversation_record
+        .as_ref()
         .and_then(|conversation| conversation.shell_workspace_path.as_deref())
+        .or_else(|| delegate_conversation.and_then(|conversation| conversation.shell_workspace_path.as_deref()))
         .map(str::trim)
-        .filter(|value| !value.is_empty());
-    if let Some(value) = from_delegate_locked_root {
+        .filter(|value| !value.is_empty() && Path::new(value).is_dir());
+    if let Some(value) = locked_root {
         return value.to_string();
     }
     std::env::current_dir()
