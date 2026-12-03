@@ -1,5 +1,5 @@
 import { ref, computed, watch, onMounted, onBeforeUnmount, type Ref } from "vue";
-import { invokeTauri, onTransportNotification } from "../../../services/tauri-api";
+import { invokeTauri, isDesktopTauriHost, isVsCodeHost, onTransportNotification } from "../../../services/tauri-api";
 import type { IdeContextQueryResult, IdeContextReferenceItem, IdeContextWorkspaceGroup, IdeContextWorkspaceInput, ShellWorkspace } from "../../../types/app";
 
 interface UseIdeContextOptions {
@@ -16,6 +16,10 @@ export function useIdeContext(options: UseIdeContextOptions) {
   const ideContextGroups = ref<IdeContextWorkspaceGroup[]>([]);
   const attachedIdeContextReferences = ref<IdeContextReferenceItem[]>([]);
   const enabled = computed(() => {
+    // IDE 上下文查询只服务桌面宿主与 VS Code 侧边栏：VS Code 侧由扩展就地读文件后上报快照，
+    // 侧边栏的 IDE 文件标签要回读这份快照才显示得出来。纯浏览器宿主没有 IDE 也没有本机工作区，
+    // 不该轮询它拿不到也用不上的数据。
+    if (!isDesktopTauriHost() && !isVsCodeHost()) return false;
     const configured = options.enabled;
     const configuredValue = typeof configured === "object" && configured && "value" in configured
       ? configured.value

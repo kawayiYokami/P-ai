@@ -518,6 +518,11 @@ function getVsCodeHostApi(): VsCodeHostApi | null {
   return cachedVsCodeHostApi;
 }
 
+/** 是否运行在 VS Code 侧边栏 webview（走 acquireVsCodeApi）。桌面宿主与纯浏览器宿主都为 false。 */
+export function isVsCodeHost(): boolean {
+  return getVsCodeHostApi() !== null;
+}
+
 function postTransportHostMessage(message: unknown): boolean {
   if (typeof window === "undefined") return false;
   const vscodeApi = getVsCodeHostApi();
