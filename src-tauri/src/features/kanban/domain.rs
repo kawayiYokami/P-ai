@@ -77,20 +77,20 @@ pub(crate) struct KanbanActiveIssueSummary {
     pub(crate) status: String,
 }
 
-/// 一块看板的成员视角：名册编号 ⇄ 角色名。
+/// 一块看板的成员视角：名册编号 ⇄ 对外显示名。
 ///
-/// 角色名不是存下来的，是运行时按「该队员会话当前绑定的人格」推出来的
-/// （人格改了名就是新名字，人格被删才退回名册里那份旧名字）。
+/// 显示名不是存下来的角色名，而是名册条目按 seq 渲染出来的（外部智能体 `莫娜 #1`）；
 /// 所以议题只存编号，收发边界上才翻译成名字；翻译必须带着名册走，
-/// 不能指望议题自己能说出「5 号现在叫什么」。
+/// 不能指望议题自己能说出「5 号现在叫什么」。按显示名而不是裸人格名做 key，
+/// 同一外部智能体的多个实例才不会互相覆盖。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct KanbanBoardRoster {
-    /// 名册编号 -> 角色名。含已请离的队员：历史议题还挂着当年的负责人，
+    /// 名册编号 -> 对外显示名。含已请离的队员：历史议题还挂着当年的负责人，
     /// 显示上要能说出那是谁，不能因为人走了就变成 `none`。
     roles_by_number: std::collections::HashMap<u32, String>,
-    /// 在队队员的角色名 -> 编号。写入时按角色名找编号，请离的人不能再被指派。
+    /// 在队队员的显示名 -> 编号。写入时按显示名找编号，请离的人不能再被指派。
     numbers_by_active_role: std::collections::HashMap<String, u32>,
-    /// 在队角色名，按名册顺序。报错时告诉模型「可选角色有哪些」。
+    /// 在队显示名，按名册顺序。报错时告诉模型「可选角色有哪些」。
     active_roles: Vec<String>,
 }
 
@@ -127,7 +127,7 @@ impl KanbanBoardRoster {
             .unwrap_or_else(|| format!("{number} 号队员"))
     }
 
-    /// 在队角色名对应的名册编号。过滤与指派都从这里过一道。
+    /// 在队显示名对应的名册编号。过滤与指派都从这里过一道。
     pub(crate) fn member_number_of_role(&self, role: &str) -> Option<u32> {
         self.numbers_by_active_role
             .get(role.trim())

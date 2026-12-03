@@ -1036,11 +1036,12 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
   const isTeamMember = panel === "teamMember";
   // 所有追问都优先用会话自己的人格头像；没头像时队员退回队员图标、普通追问保持对话图标。
   const teamAgentId = String(conversation.agentId || "").trim();
-  // 队员名从会话绑定的 agent 取：会话标题已改为自动生成的内容标题，不再承载名字。
+  // 队员名用后端算好的名册显示名（teamName，如「莫娜 #1」）；人格名只是兜底，
+  // 一旦优先取人格名就会把多实例编号覆盖掉。会话标题已改为自动生成的内容标题，不再承载名字。
   const teamPersonaName = teamAgentId
     ? String(props.chatPersonaNameMap?.[teamAgentId] || "").trim()
     : "";
-  const teamDisplayName = teamPersonaName || teamName;
+  const teamDisplayName = teamName || teamPersonaName;
   let teamAgentAvatarUrl = teamAgentId
     ? String(props.chatPersonaAvatarUrlMap?.[teamAgentId] || "").trim()
     : "";
@@ -1061,7 +1062,7 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
   return {
     key: String(conversation.conversationId || "").trim(),
     // 标题统一走降级链（标题 → 摘要标题 → 时间 → 人格名），不在调用侧自己拼。
-    // 队员会话例外：标签上写的是「这是谁的会话」，名字从 agent 取，
+    // 队员会话例外：标签上写的是「这是谁的会话」，名字优先用名册显示名，
     // 会话标题留给自动生成的内容标题，不拿来当队员名。
     label: isTeamMember && teamDisplayName
       ? teamDisplayName
@@ -1073,7 +1074,7 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
     summaryTitle: String((conversation as { summaryTitle?: string }).summaryTitle || "").trim(),
     updatedAt: String(conversation.updatedAt || "").trim(),
     lastMessageAt: String((conversation as { lastMessageAt?: string }).lastMessageAt || "").trim(),
-    // 队员的卡片头标直接写队员名（从 agent 取），不再统一叫「追问」；普通追问保持原样。
+    // 队员的卡片头标直接写队员名（优先名册显示名），不再统一叫「追问」；普通追问保持原样。
     cardLabel: teamName ? teamDisplayName || teamName : props.t("chat.sideChat.title"),
     // 队员会话的归属人格：首页队员磁贴按它取头像
     agentId: teamAgentId,

@@ -98,18 +98,18 @@ describe("TeamMemberTileGrid 状态口径", () => {
     expect(html).toContain("app-loading");
   });
 
-  it("队员名取会话绑定的 agent，不取会话标题", async () => {
+  it("队员名优先取名册显示名（含多实例编号），不取会话标题", async () => {
     const html = visibleHtml(
-      await render([member({ agentName: "李工", teamName: "李工", title: "修复登录超时" })]),
+      await render([member({ agentName: "莫娜", teamName: "莫娜 #2", title: "修复登录超时" })]),
     );
-    expect(html).toContain("李工");
+    expect(html).toContain("莫娜 #2");
     // 标题是内容标题，拿来当名字会让队员名随话题变
     expect(html).not.toContain("修复登录超时");
   });
 
-  it("agent 名缺失时退回名册角色名", async () => {
+  it("名册显示名缺失时退回 agent 名", async () => {
     const html = visibleHtml(
-      await render([member({ agentName: "", teamName: "王工", title: "补文档" })]),
+      await render([member({ agentName: "王工", teamName: "", title: "补文档" })]),
     );
     expect(html).toContain("王工");
     expect(html).not.toContain("补文档");

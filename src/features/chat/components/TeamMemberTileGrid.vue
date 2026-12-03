@@ -50,7 +50,7 @@
         </div>
 
         <!--
-          队员名：从会话绑定的 agent 取，不读会话标题。
+          队员名：优先取名册显示名（teamName，外部智能体带 `#N`），人格名兜底，不读会话标题。
           标题现在归自动标题生成（和主会话一样是内容标题），拿它当名字会让队员名随话题变。
         -->
         <div class="max-w-[40%] shrink-0 truncate text-sm text-base-content/85">
@@ -131,15 +131,15 @@ function memberId(member: TeamMemberTileItem): string {
 }
 
 /**
- * 磁贴上的队员名：从会话绑定的 agent 取。
- * 会话标题现在是自动生成的内容标题，不再承载队员名；agent 名拿不到时退名册角色名，
- * 两者都没有才走会话标题链兜底（此时磁贴本来也没有可显示的名字）。
+ * 磁贴上的队员名：优先用队长名册下发的名字（teamName），同一智能体招多人时
+ * 这里带编号（`莫娜 #2`）；没有时退回会话绑定的人格名，再退回会话标题链兜底。
+ * 名字只有名册一处来源，前端不另存。
  */
 function memberLabel(member: TeamMemberTileItem): string {
-  const personaName = String(member.agentName || "").trim();
-  if (personaName) return personaName;
   const rosterName = String(member.teamName || "").trim();
   if (rosterName) return rosterName;
+  const personaName = String(member.agentName || "").trim();
+  if (personaName) return personaName;
   return resolveConversationDisplayTitle(
     {
       conversationId: member.conversationId,

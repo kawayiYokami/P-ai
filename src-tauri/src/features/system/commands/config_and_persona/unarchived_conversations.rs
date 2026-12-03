@@ -439,12 +439,12 @@ async fn team_recruit_conversation_inner(
     if agent_name.is_empty() {
         return Err("队员人格缺少名字".to_string());
     }
-    // 队伍里每个人必须是不同的人格：队长自己占一个角色，同一个人格也不能招两次。
-    team_ensure_role_available(state, &leader, &agent_id, &agent_name)?;
+    // 队长不能把自己招成队员；外部智能体可多实例（seq 区分），内置人格一人一席。
+    team_ensure_can_recruit(state, &leader, &agent_id, &agent_name)?;
     let member = team_create_member(state, &leader, &agent_name, "", &agent_id).await?;
     runtime_log_info(format!(
         "[聊天] 完成 任务=用户招募队员 角色={}",
-        member.role
+        member.display_name
     ));
     Ok(TeamRecruitConversationOutput {
         conversation_id: member.conversation_id,

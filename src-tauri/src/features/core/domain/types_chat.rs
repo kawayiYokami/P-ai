@@ -547,7 +547,21 @@ struct TeamState {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TeamMemberEntry {
+    /// 旧的全队流水号，内部唯一键（回滚、议题归属靠它）。不是对外编号，
+    /// 也不表示「同一智能体的第几个」——那个在 `seq`。
     number: u32,
+    /// 队伍内同一智能体的第几个队员，按 agent 计，单调递增、不回收。
+    /// 0 表示旧数据（本字段引入前的条目），显示时按第 1 个处理。
+    #[serde(default)]
+    seq: u32,
+    /// 对外显示名：外部智能体从第一个起就带「人格名 #N」（`莫娜 #1`）；
+    /// 内置人格一人一席，用裸人格名。旧数据为空，读时按名册里的人格名
+    /// （去历史编号前缀）再按当前渲染规则兜底。
+    #[serde(default)]
+    display_name: String,
+    /// 招募时的人格 id。旧数据为空，需要时按会话绑定的人格反查。
+    #[serde(default)]
+    agent_id: String,
     conversation_id: String,
     name: String,
     #[serde(default)]

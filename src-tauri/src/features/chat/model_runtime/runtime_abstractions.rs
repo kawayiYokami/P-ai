@@ -289,7 +289,12 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 lines.push(receipt_plural(members.len(), "teammate", "teammates"));
             }
             for member in members {
-                let role = value_string(member, "role").unwrap_or_else(|| "unknown".to_string());
+                // 名册上认人靠 displayName（外部智能体带 `#N`）；`role` 是裸人格名，
+                // 同 agent 多实例时会重名，只能在缺 displayName 的老回执里兜底。
+                let role = value_string(member, "displayName")
+                    .filter(|value| !value.trim().is_empty())
+                    .or_else(|| value_string(member, "role"))
+                    .unwrap_or_else(|| "unknown".to_string());
                 let status = value_string(member, "status").unwrap_or_default();
                 let state = value_string(member, "state").unwrap_or_default();
                 let duty = value_string(member, "duty").unwrap_or_default();
@@ -733,7 +738,11 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             Some(format!("recruited {role} — not activated yet, use team_send"))
         }
         "team_send" => {
-            let role = value_string(value, "role").unwrap_or_default();
+            // 回执里点名用显示名（外部智能体带 `#N`）；`role` 是裸人格名，多实例时分不清。
+            let role = value_string(value, "displayName")
+                .filter(|value| !value.trim().is_empty())
+                .or_else(|| value_string(value, "role"))
+                .unwrap_or_default();
             let issue = value
                 .get("issueNumber")
                 .and_then(Value::as_u64)
@@ -1046,6 +1055,69 @@ impl ProviderToolResult {
 #[cfg(test)]
 mod runtime_tool_result_tests {
     use super::*;
+
+    #[test]
+    fn team_info_receipt_should_name_members_by_display_name() {
+        // 名册上认人靠 displayName：同 agent 多实例只有它带 `#N`。
+        // 回执同时带 role（裸人格名）与 displayName，压缩视图必须取后者。
+        let text = tool_receipt_text(
+            "team_info",
+            &serde_json::json!({
+                "ok": true,
+                "scope": "active",
+                "activeMemberCount": 2,
+                "members": [
+                    {
+                        "role": "莫娜",
+                        "displayName": "莫娜 #1",
+                        "seq": 1,
+                        "duty": "查资料",
+                        "status": "active",
+                        "state": "idle",
+                        "conversationId": "c1",
+                        "shortId": 763
+                    },
+                    {
+                        "role": "莫娜",
+                        "displayName": "莫娜 #2",
+                        "seq": 2,
+                        "duty": "写文档",
+                        "status": "active",
+                        "state": "idle",
+                        "conversationId": "c2",
+                        "shortId": 764
+                    }
+                ],
+                "hasActiveMember": true
+            }),
+        )
+        .expect("team_info receipt");
+
+        assert!(text.contains("莫娜 #1"), "名册要带实例编号：{text}");
+        assert!(text.contains("莫娜 #2"), "名册要带实例编号：{text}");
+        assert_eq!(text.matches("莫娜 #").count(), 2, "两个实例各出现一次：{text}");
+    }
+
+    #[test]
+    fn team_info_receipt_should_fall_back_to_role_without_display_name() {
+        // 老回执（或别的调用方）只给 role 时，名册不能变成 unknown。
+        let text = tool_receipt_text(
+            "team_info",
+            &serde_json::json!({
+                "ok": true,
+                "members": [{
+                    "role": "李工",
+                    "duty": "查资料",
+                    "status": "active",
+                    "state": "idle",
+                    "conversationId": "c1"
+                }]
+            }),
+        )
+        .expect("team_info receipt");
+
+        assert!(text.contains("李工"), "{text}");
+    }
 
     #[test]
     fn structured_tool_result_is_readable_text_not_json() {

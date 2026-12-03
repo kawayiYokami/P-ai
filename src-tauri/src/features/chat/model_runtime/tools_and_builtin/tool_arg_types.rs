@@ -116,7 +116,8 @@ struct TeamInfoToolArgs {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamRecruitToolArgs {
-    /// 队员的人格：填人格名，也兼容智能体 id。同一支队伍里一个角色只能有一名队员。
+    /// 队员的人格：填人格名，也兼容智能体 id。外部智能体可招多次，从第一个起带编号
+    /// （`莫娜 #1`）；内置人格一人一席。
     role: String,
     #[serde(default)]
     duty: Option<String>,
@@ -124,14 +125,14 @@ struct TeamRecruitToolArgs {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamSendToolArgs {
-    /// 队员的角色（人格名，也兼容人格 id）。
+    /// 队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
     role: String,
     /// 邮件标题，必填。它就是正文第一行（`# 标题`），同时单列进 meta 供 `team_read` 回报。
     title: String,
     content: String,
     /// 这封信对应的议题编号。有看板的会话里必须挂议题；没有看板（远程私聊）填 0。
     issue: u32,
-    /// 可选。仅在同一角色有多名在队队员（历史数据）时用来精确定位。
+    /// 可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,
 }
@@ -146,10 +147,10 @@ struct TeamReportToolArgs {
 /// 队长查队员最近的发言。`role` 与 `conversation_id` 二选一。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamReadToolArgs {
-    /// 队员的角色（人格名，也兼容人格 id）。
+    /// 队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
     #[serde(default)]
     role: Option<String>,
-    /// 可选。仅在同一角色有多名在队队员（历史数据）时用来精确定位。
+    /// 可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,
     /// 想读几条有正文的消息，默认 1，上限 10；超上限按上限返回并说明。
@@ -162,14 +163,14 @@ struct TeamReadToolArgs {
 struct TeamModelToolArgs {
     /// `list` 查推荐列表，`share` 推给队员。
     action: String,
-    /// `share` 必填：队员的角色（人格名，也兼容人格 id）。
+    /// `share` 必填：队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
     #[serde(default)]
     role: Option<String>,
     /// `share` 可选：模型在 `api_config` 域里的短 ID（数字，或数字字符串）。
     /// 留空就是推队长自己此刻在用的那个模型。
     #[serde(default, deserialize_with = "deserialize_optional_short_id")]
     model_short_id: Option<u64>,
-    /// `share` 可选：仅在同一角色有多名在队队员（历史数据）时用来精确定位。
+    /// `share` 可选：用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,
 }

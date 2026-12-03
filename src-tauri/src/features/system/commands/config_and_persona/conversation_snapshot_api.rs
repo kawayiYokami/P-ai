@@ -692,8 +692,17 @@ fn build_unarchived_conversation_summary_with_kanban(
         })
         .map(|child| {
             let membership = child.team.membership.as_ref();
-            let team_name =
-                membership.map(|entry| strip_legacy_member_number_prefix(&entry.name));
+            // 队员显示名以队长名册那条为准（外部智能体一律「名字 #N」，内置人格裸名）；
+            // 名册里翻不到时退回队员会话自己的身份名（去历史编号前缀）。
+            let team_name = membership.map(|entry| {
+                conversation_meta
+                    .team
+                    .members
+                    .iter()
+                    .find(|member| member.number == entry.number)
+                    .map(|member| team_member_display_name_for(state, member))
+                    .unwrap_or_else(|| strip_legacy_member_number_prefix(&entry.name))
+            });
             // 队员身上本来就带着名册编号，按编号直接比对即可，
             // 不必为每名队员各读一次队长会话去把名字换成编号。
             let active_issue = membership.and_then(|entry| {
@@ -1470,7 +1479,7 @@ struct TeamRecruitConversationInput {
 struct TeamRecruitConversationOutput {
     conversation_id: String,
     parent_conversation_id: String,
-    /// 队员的角色（人格名）。编号只在内部当主键，不对外。
+    /// 队员的角色（人格名）。
     role: String,
 }
 
