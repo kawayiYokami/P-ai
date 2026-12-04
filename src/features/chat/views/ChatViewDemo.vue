@@ -120,6 +120,8 @@ const chatViewProps = computed<ChatViewProps>(
       toolReviewApiConfigId: "",
       toolReviewRefreshTick: 0,
       chatModelOptions: [],
+      // ChatView 的必填契约：模型选择器读的嵌套配置。demo 不连真实供应商，给空数组。
+      apiProviders: [],
       planModeEnabled: false,
       chatUsagePercent: 0,
       wheelchairModeEnabled: false,
