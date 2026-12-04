@@ -61,7 +61,7 @@ fn remote_im_mark_contact_present_and_schedule_after_entry_compaction(
         conversation_id,
         trigger_message_id,
         cursor.as_deref(),
-        true,
+        RemoteImWakeCompactionMode::EntryWithHistory,
     ) {
         Ok(RemoteImDynamicWakeCompactionOutcome::Applied) => {
             runtime_log_info("[远程IM] 压缩完成 任务=入场整理".to_string());
@@ -74,6 +74,7 @@ fn remote_im_mark_contact_present_and_schedule_after_entry_compaction(
                 block_message_count
             ));
         }
+        Ok(RemoteImDynamicWakeCompactionOutcome::SkippedBelowThreshold) => {}
         Err(primary_err) => {
             runtime_log_error(format!(
                 "[远程IM] 压缩失败 任务=入场整理 原因={}",
@@ -86,7 +87,7 @@ fn remote_im_mark_contact_present_and_schedule_after_entry_compaction(
                     conversation_id,
                     trigger_message_id,
                     cursor.as_deref(),
-                    false,
+                    RemoteImWakeCompactionMode::EmptyFallback,
                 )
             {
                 runtime_log_error(format!(

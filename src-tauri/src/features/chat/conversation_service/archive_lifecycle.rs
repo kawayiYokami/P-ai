@@ -1,12 +1,28 @@
 const REMOTE_IM_WAKE_COMPACTION_MIN_BLOCK_MESSAGE_COUNT: usize = 14;
+/// 远程群聊专家取货兜底压缩阈值：占模型上下文窗口的比例。
+/// 独立于全局 `FORCE_CONTEXT_USAGE_RATIO`（0.90），仅用于 `FallbackIfDue`。
+const REMOTE_IM_DELEGATE_COMPACTION_USAGE_RATIO: f64 = 0.70;
+/// 远程群聊专家取货兜底空闲时长阈值（小时）：距上次压缩/活动超过 24 小时强制压一次。
+const REMOTE_IM_DELEGATE_COMPACTION_IDLE_HOURS: i64 = 24;
 /// 压缩收尾清附件时，最近这么多秒内改动过的文件一律不删。
 /// 入站附件先落盘、消息后入库，窗口期内文件还没进任何 block，删了就是丢附件。
 const REMOTE_IM_ATTACHMENT_PRUNE_MIN_AGE_SECONDS: u64 = 60;
+
+#[derive(Debug, Clone, Copy)]
+enum RemoteImWakeCompactionMode {
+    /// 离场转在场入场整理：保留 14 条低频门禁。
+    EntryWithHistory,
+    /// 专家取货超长/超时兜底：满足「70% token 阈值」或「24h 空闲超时」任一即压，不走 14 条门禁。
+    FallbackIfDue { context_window_tokens: u32 },
+    /// 入场空摘要降级：不保留历史原文，不走低频门禁。
+    EmptyFallback,
+}
 
 #[derive(Debug, Clone)]
 enum RemoteImDynamicWakeCompactionOutcome {
     Applied,
     SkippedLowFrequency { block_message_count: usize },
+    SkippedBelowThreshold,
 }
 
 fn remote_im_wake_compaction_should_skip_for_low_frequency(block_message_count: usize) -> bool {
@@ -533,8 +549,9 @@ impl ConversationServiceV2 {
         conversation_id: &str,
         trigger_message_id: &str,
         boundary_message_id: Option<&str>,
-        include_history: bool,
+        mode: RemoteImWakeCompactionMode,
     ) -> Result<RemoteImDynamicWakeCompactionOutcome, String> {
+        let include_history = !matches!(mode, RemoteImWakeCompactionMode::EmptyFallback);
         let conversation_id = conversation_id.trim();
         let trigger_message_id = trigger_message_id.trim();
         if conversation_id.is_empty() || trigger_message_id.is_empty() {
@@ -583,36 +600,89 @@ impl ConversationServiceV2 {
                         "远程唤醒压缩失败：压缩边界消息缺少序号，message_id={boundary_message_id}"
                     )
                 })?;
-        if include_history {
-            match message_store::chat_store_read_block_message_count(
-                &store_paths,
-                trigger_message_id,
-            ) {
-                Ok(Some(block_message_count)) => {
-                    runtime_log_info(format!(
-                        "[聊天] 跳过 任务=低频群入场 当前块消息数={} 最小块消息数={}",
-                        block_message_count,
-                        REMOTE_IM_WAKE_COMPACTION_MIN_BLOCK_MESSAGE_COUNT
-                    ));
-                    if remote_im_wake_compaction_should_skip_for_low_frequency(block_message_count) {
+        match mode {
+            RemoteImWakeCompactionMode::FallbackIfDue {
+                context_window_tokens,
+            } => {
+                let mut block_messages =
+                    message_store::chat_store_read_current_compaction_segment(&store_paths)?
+                        .map(|segment| segment.messages)
+                        .unwrap_or_default();
+                if let Some(end_pos) = block_messages
+                    .iter()
+                    .position(|message| message.id == trigger_message_id)
+                {
+                    block_messages.truncate(end_pos.saturating_add(1));
+                }
+                let used_tokens: f64 = block_messages
+                    .iter()
+                    .map(|message| {
+                        estimated_tokens_for_text(&render_prompt_message_text(message)) + 4.0
+                    })
+                    .sum();
+                let usage_ratio = if context_window_tokens > 0 {
+                    used_tokens / f64::from(context_window_tokens)
+                } else {
+                    0.0
+                };
+                let token_exceeded = context_window_tokens > 0
+                    && usage_ratio >= REMOTE_IM_DELEGATE_COMPACTION_USAGE_RATIO;
+                let mut probe_conversation =
+                    self.build_conversation_record_from_meta_view(&conversation_meta);
+                probe_conversation.messages = block_messages;
+                let idle_hours_due =
+                    remote_im_auto_compaction_idle_hours_if_due(&probe_conversation, true)
+                        .filter(|hours| *hours >= REMOTE_IM_DELEGATE_COMPACTION_IDLE_HOURS);
+                if !token_exceeded && idle_hours_due.is_none() {
+                    return Ok(RemoteImDynamicWakeCompactionOutcome::SkippedBelowThreshold);
+                }
+                runtime_log_info(format!(
+                    "[库房] 压缩开始，任务=专家取货兜底，conversation_id={}，used_tokens={:.0}，context_window_tokens={}，usage_ratio={:.2}，idle_hours={}",
+                    conversation_id,
+                    used_tokens,
+                    context_window_tokens,
+                    usage_ratio,
+                    idle_hours_due
+                        .map(|hours| hours.to_string())
+                        .unwrap_or_else(|| "未到".to_string())
+                ));
+            }
+            RemoteImWakeCompactionMode::EntryWithHistory => {
+                match message_store::chat_store_read_block_message_count(
+                    &store_paths,
+                    trigger_message_id,
+                ) {
+                    Ok(Some(block_message_count)) => {
                         runtime_log_info(format!(
-                            "[聊天] 跳过 任务=低频群入场 块消息数={} 最小块消息数={}",
+                            "[聊天] 跳过 任务=低频群入场 当前块消息数={} 最小块消息数={}",
                             block_message_count,
                             REMOTE_IM_WAKE_COMPACTION_MIN_BLOCK_MESSAGE_COUNT
                         ));
-                        return Ok(RemoteImDynamicWakeCompactionOutcome::SkippedLowFrequency {
+                        if remote_im_wake_compaction_should_skip_for_low_frequency(
                             block_message_count,
-                        });
+                        ) {
+                            runtime_log_info(format!(
+                                "[聊天] 跳过 任务=低频群入场 块消息数={} 最小块消息数={}",
+                                block_message_count,
+                                REMOTE_IM_WAKE_COMPACTION_MIN_BLOCK_MESSAGE_COUNT
+                            ));
+                            return Ok(
+                                RemoteImDynamicWakeCompactionOutcome::SkippedLowFrequency {
+                                    block_message_count,
+                                },
+                            );
+                        }
                     }
+                    Ok(None) => runtime_log_warn(format!(
+                        "[聊天] 降级 任务=入场 block 计数 原因=消息存储未就绪，继续压缩路径"
+                    )),
+                    Err(err) => runtime_log_warn(format!(
+                        "[聊天] 降级 任务=入场 block 计数 原因={}，继续压缩路径",
+                        err
+                    )),
                 }
-                Ok(None) => runtime_log_warn(format!(
-                    "[聊天] 降级 任务=入场 block 计数 原因=消息存储未就绪，继续压缩路径"
-                )),
-                Err(err) => runtime_log_warn(format!(
-                    "[聊天] 降级 任务=入场 block 计数 原因={}，继续压缩路径",
-                    err
-                )),
             }
+            RemoteImWakeCompactionMode::EmptyFallback => {}
         }
         // 第二段：游标之前最后 26 KiB 的原文。压缩后它跟着第三段一起进新 block，
         // 旧 block 只剩第一段。计费口径是整条消息 render_prompt_message_text 的字节数，

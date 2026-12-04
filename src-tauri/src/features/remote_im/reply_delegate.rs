@@ -38,6 +38,104 @@ fn remote_im_reply_delegate_title(contact_id: &str, trigger_message: &ChatMessag
     format!("远程应答 · {snippet}{ellipsis}")
 }
 
+fn read_remote_im_reply_delegate_snapshot_messages(
+    state: &AppState,
+    conversation_id: &str,
+    trigger_message: &ChatMessage,
+) -> Vec<ChatMessage> {
+    let trigger_message_id = trigger_message.id.trim();
+    let mut prompt_snapshot_messages = match conversation_service_v2()
+        .get_current_compaction_segment_messages_through(state, conversation_id, trigger_message_id)
+    {
+        Ok(messages) => messages,
+        Err(err) => {
+            runtime_log_error(format!(
+                "[远程IM] 失败 任务=读取启动块，改用触发消息内存快照 原因={}",
+                err
+            ));
+            vec![trigger_message.clone()]
+        }
+    };
+    let trigger_position = prompt_snapshot_messages
+        .iter()
+        .position(|message| message.id == trigger_message_id);
+    if let Some(trigger_position) = trigger_position {
+        // 同批后续事件已经先落库时，快照仍必须止于本委托的触发消息。
+        prompt_snapshot_messages.truncate(trigger_position.saturating_add(1));
+    } else if prompt_snapshot_messages.len() != 1
+        || prompt_snapshot_messages.first().map(|message| message.id.as_str())
+            != Some(trigger_message_id)
+    {
+        runtime_log_error(format!(
+            "[远程IM] 失败 任务=触发消息不在启动块，改用触发消息内存快照"
+        ));
+        prompt_snapshot_messages = vec![trigger_message.clone()];
+    }
+    prompt_snapshot_messages
+}
+
+fn remote_im_reply_delegate_resolve_context_window_tokens(
+    state: &AppState,
+    preferred_api_config_id: Option<&str>,
+) -> Result<u32, String> {
+    let app_config = state_read_config_cached(state)?;
+    Ok(
+        resolve_selected_api_config(&app_config, preferred_api_config_id)
+            .map(|api| api.context_window_tokens)
+            .unwrap_or(0),
+    )
+}
+
+/// 专家取货兜底：冻结快照前进入统一唤醒压缩门禁，满足「超 70% token」或「空闲超 24 小时」
+/// 任一条件即就地摘要，压缩边界严格止步于已处理游标；失败只记日志不阻断委托。返回是否真的压了。
+fn remote_im_reply_delegate_compress_if_exceeded(
+    state: &AppState,
+    contact_id: &str,
+    conversation_id: &str,
+    trigger_message_id: &str,
+    context_window_tokens: u32,
+) -> bool {
+    let boundary_message_id = match remote_im_contact_processed_cursor(state, contact_id) {
+        Ok(cursor) => cursor,
+        Err(err) => {
+            runtime_log_error(format!(
+                "[库房] 压缩失败，任务=专家取货兜底，conversation_id={}，contact_id={}，error={}",
+                conversation_id, contact_id, err
+            ));
+            return false;
+        }
+    };
+    match conversation_service_v2().remote_im_apply_dynamic_wake_compaction(
+        state,
+        conversation_id,
+        trigger_message_id,
+        boundary_message_id.as_deref(),
+        RemoteImWakeCompactionMode::FallbackIfDue {
+            context_window_tokens,
+        },
+    ) {
+        Ok(RemoteImDynamicWakeCompactionOutcome::Applied) => {
+            runtime_log_info(format!(
+                "[库房] 压缩完成，任务=专家取货兜底，conversation_id={}，contact_id={}",
+                conversation_id, contact_id
+            ));
+            true
+        }
+        Ok(
+            RemoteImDynamicWakeCompactionOutcome::SkippedLowFrequency { .. }
+            | RemoteImDynamicWakeCompactionOutcome::SkippedBelowThreshold,
+        ) => false,
+        Err(err) => {
+            // 兜底失败不阻断委托：只记日志，按未压缩的上下文继续冻结快照。
+            runtime_log_error(format!(
+                "[库房] 压缩失败，任务=专家取货兜底，conversation_id={}，contact_id={}，error={}",
+                conversation_id, contact_id, err
+            ));
+            false
+        }
+    }
+}
+
 fn remote_im_reply_delegate_register(
     state: &AppState,
     contact_id: &str,
@@ -56,38 +154,29 @@ fn remote_im_reply_delegate_register(
             "[远程IM] 跳过 任务=读取启动块 原因=唤醒持久化失败"
         ));
         vec![trigger_message.clone()]
-    } else { match conversation_service_v2()
-        .get_current_compaction_segment_messages_through(
+    } else {
+        read_remote_im_reply_delegate_snapshot_messages(state, conversation_id, trigger_message)
+    };
+    let root_meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
+    if !force_memory_prompt_snapshot {
+        let context_window_tokens = remote_im_reply_delegate_resolve_context_window_tokens(
             state,
+            root_meta.preferred_api_config_id.as_deref(),
+        )?;
+        if remote_im_reply_delegate_compress_if_exceeded(
+            state,
+            contact_id,
             conversation_id,
             trigger_message_id,
-        )
-    {
-        Ok(messages) => messages,
-        Err(err) => {
-            runtime_log_error(format!(
-                "[远程IM] 失败 任务=读取启动块，改用触发消息内存快照 原因={}",
-                err
-            ));
-            vec![trigger_message.clone()]
+            context_window_tokens,
+        ) {
+            prompt_snapshot_messages = read_remote_im_reply_delegate_snapshot_messages(
+                state,
+                conversation_id,
+                trigger_message,
+            );
         }
-    }};
-    let trigger_position = prompt_snapshot_messages
-        .iter()
-        .position(|message| message.id == trigger_message_id);
-    if let Some(trigger_position) = trigger_position {
-        // 同批后续事件已经先落库时，快照仍必须止于本委托的触发消息。
-        prompt_snapshot_messages.truncate(trigger_position.saturating_add(1));
-    } else if prompt_snapshot_messages.len() != 1
-        || prompt_snapshot_messages.first().map(|message| message.id.as_str())
-            != Some(trigger_message_id)
-    {
-        runtime_log_error(format!(
-            "[远程IM] 失败 任务=触发消息不在启动块，改用触发消息内存快照"
-        ));
-        prompt_snapshot_messages = vec![trigger_message.clone()];
     }
-    let root_meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
     let delegate = delegate_store_create_delegate(
         &state.data_path,
         &DelegateCreateInput {
