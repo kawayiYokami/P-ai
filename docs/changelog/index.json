@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-04T09:40:22.376Z",
-  "latestVersion": "v0.99.5",
+  "generatedAt": "2026-12-04T11:59:14.005Z",
+  "latestVersion": "v0.99.6",
   "releases": [
+    {
+      "version": "v0.99.6",
+      "path": "docs/changelog/releases/v0.99.6.md",
+      "summary": "远程群聊（微信、飞书等）里对话攒久了，AI 回复会被服务端以「上下文过长」拒绝。现在它在取上下文之前先检查长度，并把更早的对话整理成摘要再发出去"
+    },
     {
       "version": "v0.99.5",
       "path": "docs/changelog/releases/v0.99.5.md",
