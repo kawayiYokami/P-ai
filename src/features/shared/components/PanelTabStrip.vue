@@ -609,13 +609,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* 菜单比面板宽，EcallDropdown 的 left 全靠「超没超视口」夹出来，而它监听所有 scroll（capture），
-   菜单内部一滚就重算一次，测量值一抖就横向跳。改成右边钉死视口右侧，不再依赖重算。 */
-:global(.overflow-menu-panel) {
-  left: auto !important;
-  right: 0.75rem !important;
-}
-
 .panel-tab-strip-icon {
   filter:
     drop-shadow(0 0 0.35px rgb(255 255 255 / 0.45))

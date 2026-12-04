@@ -127,6 +127,20 @@ describe("PanelTabStrip 溢出面板", () => {
     expect(SFC_SOURCE).toContain("activeInOverflow");
     expect(SFC_SOURCE).toContain("ring-base-content/15");
   });
+
+  /**
+   * 2026-12-04 回归：手搓定位时代在组件里留过
+   * `.overflow-menu-panel { left: auto !important; right: .75rem !important }`
+   * （选择器实际写成 `:global(.overflow-menu-panel)`）。
+   * floating-ui 改用 `transform: translate(x, y)` 定位后，这条 `!important` 把面板按视口右缘摆好，
+   * 再被 translate 叠一次 x：面板整体右移「触发点到视口左边的距离」。
+   * 900 宽窗口下 544 宽面板有 301px 落在视口外，表现就是「更多点了没反应」。
+   * 定位只允许由 floating-ui 给，组件样式不得再点名这个面板。
+   */
+  it("溢出面板的定位只由 floating-ui 提供，组件样式不再点名它", () => {
+    const styleBlock = SFC_SOURCE.slice(SFC_SOURCE.indexOf("<style"));
+    expect(styleBlock).not.toContain("overflow-menu-panel");
+  });
 });
 
 describe("PanelTabStrip 忙碌态", () => {
