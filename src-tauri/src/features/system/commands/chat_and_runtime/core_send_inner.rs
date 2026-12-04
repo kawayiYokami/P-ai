@@ -1660,7 +1660,12 @@ async fn send_chat_message_inner(
         // 判据只有一处（`read_conversation_external_binding`），这里不另判一遍。
         // 委托有自己的执行路径（`delegate_runtime` 按目标人格直读 spec），不从这道门进来。
         if let Some(binding) = read_conversation_external_binding(state, conversation_id) {
-            return run_external_turn(&input, &binding, state, on_delta).await;
+            // 附件只从本轮事件里取；payload 不走附件（调度器的 trigger_only 请求是空的）。
+            let round_attachments = parent
+                .as_ref()
+                .map(|round| external_turn_attachments_from_events(&round.events))
+                .unwrap_or_default();
+            return run_external_turn(&input, &round_attachments, &binding, state, on_delta).await;
         }
     }
     match prepare_chat_dispatch(&input, state, on_delta).await? {

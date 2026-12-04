@@ -512,7 +512,7 @@ fn external_turn_user_text(input: &SendChatRequest) -> String {
     }
 }
 
-/// 一条待发送的附件（`parts` 里的 `Attachment` 原样拆出来）。
+/// 一条待发送的附件（用户消息 `parts` 里的图片 / 音频 / 文件拆出来）。
 struct RawAttachment {
     path: Option<String>,
     bytes_base64: Option<String>,
@@ -530,44 +530,6 @@ struct RawAttachment {
 struct ExternalTurnAttachments {
     blocks: Vec<AcpPromptAttachment>,
     fallback_lines: Vec<String>,
-}
-
-/// 从 `parts` 里取出全部附件。文本块与其它块不参与。
-fn external_turn_attachments(input: &SendChatRequest) -> Vec<RawAttachment> {
-    input
-        .payload
-        .parts
-        .as_ref()
-        .into_iter()
-        .flatten()
-        .filter_map(|part| match part {
-            crate::ChatIngressPart::Attachment {
-                path,
-                bytes_base64,
-                mime,
-                name,
-            } => {
-                let path = path
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(ToOwned::to_owned);
-                // 有的前端会带 `data:image/png;base64,` 前缀，统一剥成裸 base64。
-                let bytes_base64 = bytes_base64
-                    .as_deref()
-                    .map(strip_base64_data_url)
-                    .filter(|value| !value.is_empty())
-                    .map(ToOwned::to_owned);
-                Some(RawAttachment {
-                    path,
-                    bytes_base64,
-                    mime: mime.trim().to_string(),
-                    name: name.trim().to_string(),
-                })
-            }
-            _ => None,
-        })
-        .collect()
 }
 
 /// `data:...;base64,xxxx` → `xxxx`；本来就是裸 base64 时原样返回。
@@ -598,11 +560,11 @@ fn backend_uses_acp(backend: &str, program: Option<&str>) -> bool {
 /// 都发不了时退回正文路径行。
 /// 非 ACP：一律正文路径行（纯文本 stdin / 结构化文本帧都没有内容块）。
 async fn collect_external_attachments(
-    input: &SendChatRequest,
+    attachments: &[RawAttachment],
     acp: bool,
 ) -> ExternalTurnAttachments {
     let mut collected = ExternalTurnAttachments::default();
-    for raw in external_turn_attachments(input) {
+    for raw in attachments {
         if raw.path.is_none() && raw.bytes_base64.is_none() {
             runtime_log_warn(format!(
                 "[聊天] 跳过 任务=外部执行附件 原因=既无路径也无 base64 附件={}",
@@ -1045,6 +1007,7 @@ impl ExternalTurnCollector<'_> {
 
 async fn run_external_turn(
     input: &SendChatRequest,
+    round_attachments: &[RawAttachment],
     binding: &ExternalAgentBinding,
     state: &AppState,
     on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
@@ -1060,7 +1023,7 @@ async fn run_external_turn(
     let user_text = external_turn_user_text(input);
     // 附件只有 ACP 通道能当内容块发；其余通道一律落到正文路径行。
     let acp_channel = backend_uses_acp(binding.backend.trim(), binding.program.as_deref());
-    let attachments = collect_external_attachments(input, acp_channel).await;
+    let attachments = collect_external_attachments(round_attachments, acp_channel).await;
     let request_text = prompt_text_with_attachments(&user_text, &attachments.fallback_lines);
     if request_text.trim().is_empty() && attachments.blocks.is_empty() {
         // trigger_only 的用户消息由调用方落库，正文也只能由调用方带过来。

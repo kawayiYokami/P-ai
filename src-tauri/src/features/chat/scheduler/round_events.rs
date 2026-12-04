@@ -34,6 +34,32 @@ fn message_text_parts(message: &ChatMessage) -> Option<String> {
     Some(text_parts.join("\n"))
 }
 
+/// 本轮外部执行对应的那条消息。
+///
+/// 优先最后一条带 `parts` 的 `user` 消息；没有时退到本轮最后一条带文本的消息。
+///
+/// `user` 只要求 `parts` 非空：纯图片 / 纯文件消息没有文本块，但仍是这一轮的输入。
+/// 非 `user` 的消息（团队来信按发件人身份写成 `assistant`）仍只按文本选取，
+/// 避免把一条没有正文的历史消息当成本轮输入。
+fn external_turn_source_message(events: &[ChatPendingEvent]) -> Option<&ChatMessage> {
+    let messages = events
+        .iter()
+        .flat_map(|event| event.messages.iter())
+        .collect::<Vec<_>>();
+    messages
+        .iter()
+        .rev()
+        .copied()
+        .find(|message| message.role.trim() == "user" && !message.parts.is_empty())
+        .or_else(|| {
+            messages
+                .iter()
+                .rev()
+                .copied()
+                .find(|message| message_text_parts(message).is_some())
+        })
+}
+
 /// 本轮投递进来、要交给外部 CLI 的正文。
 ///
 /// 与 `latest_user_text_from_events` 刻意分开：那个是全项目共用的「本轮用户说了什么」
@@ -45,22 +71,58 @@ fn message_text_parts(message: &ChatMessage) -> Option<String> {
 /// `assistant` 角色（`team_system_message`），对外部 CLI 来说这就是本轮的输入。
 /// 只看 `user` 会让每一封来信都落到「外部执行需要非空消息正文」，外部队员一封也收不到。
 fn external_turn_prompt_from_events(events: &[ChatPendingEvent]) -> Option<String> {
-    let messages = events
+    external_turn_source_message(events).and_then(message_text_parts)
+}
+
+/// 本轮要交给外部执行器的图片 / 音频 / 文件附件。
+///
+/// 外部路径的请求是 `trigger_only`、payload 全空，附件不在 payload 里，只在已落库
+/// 用户消息的 `parts` 里。这里与正文取同一条消息，避免正文和附件对不上。
+fn external_turn_attachments_from_events(events: &[ChatPendingEvent]) -> Vec<RawAttachment> {
+    let Some(message) = external_turn_source_message(events) else {
+        return Vec::new();
+    };
+    message
+        .parts
         .iter()
-        .flat_map(|event| event.messages.iter())
-        .collect::<Vec<_>>();
-    if let Some(text) = messages
-        .iter()
-        .rev()
-        .find(|message| message.role.trim() == "user")
-        .and_then(|message| message_text_parts(message))
-    {
-        return Some(text);
-    }
-    messages
-        .iter()
-        .rev()
-        .find_map(|message| message_text_parts(message))
+        .filter_map(|part| match part {
+            MessagePart::Image {
+                mime,
+                bytes_base64,
+                name,
+                ..
+            } => Some(RawAttachment {
+                path: None,
+                bytes_base64: non_empty(strip_base64_data_url(bytes_base64)),
+                mime: mime.trim().to_string(),
+                name: name.as_deref().and_then(non_empty).unwrap_or_default(),
+            }),
+            MessagePart::Audio {
+                mime,
+                bytes_base64,
+                name,
+                ..
+            } => Some(RawAttachment {
+                path: None,
+                bytes_base64: non_empty(strip_base64_data_url(bytes_base64)),
+                mime: mime.trim().to_string(),
+                name: name.as_deref().and_then(non_empty).unwrap_or_default(),
+            }),
+            MessagePart::Attachment { path, mime, name } => Some(RawAttachment {
+                path: non_empty(path),
+                bytes_base64: None,
+                mime: mime.trim().to_string(),
+                name: name.trim().to_string(),
+            }),
+            MessagePart::Text { .. } => None,
+        })
+        .collect()
+}
+
+/// 去空白后非空才算有值，避免把空串当成可发送的内容。
+fn non_empty(value: &str) -> Option<String> {
+    let value = value.trim();
+    (!value.is_empty()).then(|| value.to_string())
 }
 
 fn emit_history_flushed_event(

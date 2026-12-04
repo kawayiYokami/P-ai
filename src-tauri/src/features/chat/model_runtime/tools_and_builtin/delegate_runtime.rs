@@ -350,7 +350,8 @@ async fn delegate_execute_agent_prompt_limited(
         DelegateExecutionTarget::External { binding } => {
             // 停止登记只有运行器一个所有者（`delegate_run_thread_to_completion`）：它必须在
             // 「开工」通知之前登记，否则级联停止按线程键取不到号。这里只管执行，不登记不摘除。
-            run_external_turn(&request, binding, app_state, &noop_channel).await
+            // 委托请求只有文本 prompt，没有用户消息 parts 可提附件。
+            run_external_turn(&request, &[], binding, app_state, &noop_channel).await
         }
         DelegateExecutionTarget::Builtin { .. } => {
             send_chat_message_inner(request, app_state, &noop_channel, None).await

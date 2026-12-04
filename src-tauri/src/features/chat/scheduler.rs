@@ -1866,6 +1866,16 @@ async fn activate_main_assistant(
             .as_ref()
             .and_then(|round| external_turn_prompt_from_events(&round.events))
     });
+    // 附件与正文同源：这条 trigger_only 请求的 payload 是有意全空的，附件只在这条
+    // 用户消息的 parts 里。取数入口只有 round_events 这一处，不再看 payload。
+    let external_attachments = external_binding
+        .as_ref()
+        .and_then(|_| {
+            parent
+                .as_ref()
+                .map(|round| external_turn_attachments_from_events(&round.events))
+        })
+        .unwrap_or_default();
     // 外部轮次的收尾不经过内置入口：那边的「摘本轮登记」写在发送入口收尾段里，
     // 外部在准备之前就转走了，登记会一直挂在表上——下一次调度看上去就像上一轮还活着。
     let external_round_ownership = external_binding.as_ref().and_then(|_| {
@@ -1986,7 +1996,9 @@ async fn activate_main_assistant(
     // 同级分派：外部直接进外部执行器（它自己起进程、收流、落盘、写回 session_id），
     // 内置才进发送入口并透传本轮状态机。
     let result = match external_binding.as_ref() {
-        Some(binding) => run_external_turn(&request, binding, state, &active_channel).await,
+        Some(binding) => {
+            run_external_turn(&request, &external_attachments, binding, state, &active_channel).await
+        }
         None => send_chat_message_inner(request, state, &active_channel, parent).await,
     };
 

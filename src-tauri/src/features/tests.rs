@@ -1051,64 +1051,6 @@
         assert_eq!(turn.resume_session_id.as_deref(), Some("s-1"));
     }
 
-    /// 附件能从 `parts` 里拆出来，path 与纯 base64 两种来源都不丢。
-    #[test]
-    fn external_turn_attachments_keep_path_and_base64_sources() {
-        let request = SendChatRequest {
-            trigger_only: false,
-            session: Some(SessionSelector {
-                api_config_id: None,
-                agent_id: DEFAULT_AGENT_ID.to_string(),
-                conversation_id: Some("conversation-attach".to_string()),
-            }),
-            payload: ChatInputPayload {
-                text: Some("看图".to_string()),
-                display_text: None,
-                parts: Some(vec![
-                    ChatIngressPart::Text {
-                        text: "看图".to_string(),
-                    },
-                    ChatIngressPart::Attachment {
-                        path: Some(r"E:\shots\a.png".to_string()),
-                        bytes_base64: None,
-                        mime: "image/png".to_string(),
-                        name: "a.png".to_string(),
-                    },
-                    ChatIngressPart::Attachment {
-                        path: None,
-                        bytes_base64: Some("data:image/jpeg;base64,QUJD".to_string()),
-                        mime: "image/jpeg".to_string(),
-                        name: "b.jpg".to_string(),
-                    },
-                ]),
-                images: None,
-                audios: None,
-                attachments: None,
-                model: None,
-                extra_text_blocks: None,
-                mentions: None,
-                provider_meta: None,
-            },
-            speaker_agent_id: None,
-            trace_id: None,
-            assistant_message_id: None,
-            oldest_queue_created_at: None,
-            remote_im_activation_sources: Vec::new(),
-            runtime_context: None,
-        };
-
-        let attachments = external_turn_attachments(&request);
-        assert_eq!(attachments.len(), 2, "文本块不参与附件提取");
-        assert_eq!(attachments[0].path.as_deref(), Some(r"E:\shots\a.png"));
-        assert_eq!(attachments[0].mime, "image/png");
-        assert!(attachments[0].bytes_base64.is_none());
-        assert_eq!(
-            attachments[1].bytes_base64.as_deref(),
-            Some("QUJD"),
-            "data URL 前缀必须剥掉，否则 base64 解码必失败"
-        );
-    }
-
     /// 附件路径行拼在正文末尾；正文为空时它就是正文。
     #[test]
     fn prompt_text_appends_attachment_lines_without_touching_the_original() {

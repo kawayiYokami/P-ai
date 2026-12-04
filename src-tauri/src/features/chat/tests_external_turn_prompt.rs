@@ -62,3 +62,82 @@ fn external_turn_prompt_joins_every_text_part() {
         "同一条消息的多段文本一段都不能丢，原有空白也不裁"
     );
 }
+
+/// 链路级：用户消息里的图片与文件 → round events 提取 → ACP 块 / 正文路径行。
+///
+/// 调度器构造的是 trigger_only 请求，payload 全空；附件只能从这条消息的 `parts` 取。
+/// 这个测试走的就是那条真实取数路径，避免再出现「函数本身能跑、数据根本没进来」。
+#[test]
+fn external_turn_round_events_attachments_reach_the_prompt() {
+    let created_at = now_iso();
+    let mut message = test_text_message("user", "看图", &created_at);
+    message.parts.push(MessagePart::Image {
+        mime: "image/jpeg".to_string(),
+        bytes_base64: "data:image/jpeg;base64,QUJD".to_string(),
+        name: Some("截图.jpg".to_string()),
+        compressed: false,
+    });
+    message.parts.push(MessagePart::Attachment {
+        path: r"E:\docs\合同.pdf".to_string(),
+        mime: "application/pdf".to_string(),
+        name: "合同.pdf".to_string(),
+    });
+    let mut event = test_pending_event("conversation-external-attachment-chain");
+    event.messages = vec![message];
+
+    let prompt = external_turn_prompt_from_events(&[event.clone()]).expect("正文从同一条消息取");
+    assert_eq!(prompt, "看图");
+
+    let extracted = external_turn_attachments_from_events(&[event]);
+    assert_eq!(extracted.len(), 2, "文本块不参与附件提取");
+    assert_eq!(
+        extracted[0].bytes_base64.as_deref(),
+        Some("QUJD"),
+        "图片的 data URL 前缀必须剥掉，否则 base64 解码必失败"
+    );
+    assert_eq!(extracted[0].mime, "image/jpeg");
+    assert_eq!(extracted[1].path.as_deref(), Some(r"E:\docs\合同.pdf"));
+
+    let runtime = test_runtime();
+    let acp = runtime.block_on(collect_external_attachments(&extracted, true));
+    assert!(acp.fallback_lines.is_empty(), "ACP 通道不应再落正文路径行");
+    assert_eq!(acp.blocks.len(), 2);
+    match &acp.blocks[0] {
+        AcpPromptAttachment::Image {
+            mime_type,
+            data_base64,
+            path,
+        } => {
+            assert_eq!(mime_type, "image/jpeg");
+            assert_eq!(data_base64, "QUJD", "图片内容必须真的进了 image 块");
+            if let Some(path) = path {
+                let _ = std::fs::remove_file(path);
+            }
+        }
+        other => panic!("第一块应是 image，实际 {other:?}"),
+    }
+    match &acp.blocks[1] {
+        AcpPromptAttachment::ResourceLink { path, .. } => {
+            assert_eq!(path, r"E:\docs\合同.pdf", "非图片文件走资源链接")
+        }
+        other => panic!("第二块应是 resource_link，实际 {other:?}"),
+    }
+
+    let fallback = runtime.block_on(collect_external_attachments(&extracted, false));
+    assert!(fallback.blocks.is_empty(), "非 ACP 通道没有内容块");
+    let request_text = prompt_text_with_attachments(&prompt, &fallback.fallback_lines);
+    assert!(
+        request_text.contains("[附件图片]"),
+        "图片必须留下可读路径行，实际: {request_text}"
+    );
+    assert!(
+        request_text.contains(r"[附件文件] E:\docs\合同.pdf（application/pdf）"),
+        "文件路径必须原样落到正文，实际: {request_text}"
+    );
+    for line in &fallback.fallback_lines {
+        if let Some(rest) = line.strip_prefix("[附件图片] ") {
+            let path = rest.split('（').next().unwrap_or(rest);
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
