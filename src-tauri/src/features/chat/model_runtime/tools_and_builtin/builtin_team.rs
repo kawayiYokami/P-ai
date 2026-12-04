@@ -869,6 +869,8 @@ fn team_enqueue_message(
 /// 判据只有一条：出错了没有。拿会话自己的 `team.membership`——有就是队员，发给它的
 /// 队长；没有就什么都不做。不做计数、不做节流、不加任何按时间或按进度的判断。
 /// 用户主动中断不算出错，不通知。
+/// 投递形态是引导：这条回执是「请求已经失败」的实时事实，排队会让队长在整轮收口前
+/// 一直把它当一个还在跑的队员看。
 fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, error: &str) {
     let conversation_id = conversation_id.trim();
     let error = error.trim();
@@ -911,7 +913,8 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
             title,
         }),
     );
-    match team_enqueue_message(state, &leader_conversation_id, message, "queue") {
+    // 投递形态取引导：队员这一轮已经挂了，队长此刻就该知道，排队会等到本轮收口之后才被消费。
+    match team_enqueue_message(state, &leader_conversation_id, message, "guided") {
         Ok(()) => runtime_log_info(format!(
             "[工具] 完成 任务=队员出错通知 智能体={display_name} 会话={}",
             meta.title

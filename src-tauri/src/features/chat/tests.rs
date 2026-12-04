@@ -15436,6 +15436,29 @@
     }
 
     #[test]
+    fn team_member_failure_should_enqueue_guided_message_to_leader() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-leader");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        // 队长正忙：失败回执进队列，形态必须是引导。
+        set_conversation_runtime_state_and_emit(&state, &leader.id, MainSessionState::AssistantStreaming)
+            .expect("mark leader busy");
+
+        team_notify_leader_member_failed(&state, &member_id, "HTTP 401：鉴权失败");
+
+        let slots = lock_conversation_runtime_slots(&state).expect("slots");
+        let slot = slots.get(&leader.id).expect("leader slot");
+        let event = slot.pending_queue.back().expect("queued event");
+        // 队员这一轮已经挂了，队长此刻就该知道；排队会等到本轮收口之后才被消费。
+        assert_eq!(event.queue_mode, ChatQueueMode::Guided);
+        assert!(event.activate_assistant);
+        let text = message_text_content(&event.messages[0]);
+        assert!(text.contains("请求失败"), "标题应说清是队员失败：{text}");
+        assert!(text.contains("HTTP 401"), "回执正文应保留原始报错：{text}");
+    }
+
+    #[test]
     fn team_send_mail_should_carry_title() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-mail-leader");
