@@ -9755,6 +9755,129 @@
     }
 
     #[test]
+    fn guided_queue_should_not_claim_while_round_still_running_after_cancel_reply() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let ingress =
+            ingress_chat_event(&state, test_pending_event("conversation-a")).expect("queue guided");
+        let event_id = match ingress {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected guided event queued"),
+        };
+        mark_queue_event_guided(&state, &event_id).expect("mark guided");
+
+        // cancel 请求已发出（对端甚至已应答），但这一轮流还没收尾：
+        // 停止标记只负责打断，不负责出队；引导事件必须继续留在队列里。
+        mark_round_stop_requested(&state, &["request-running".to_string()]).expect("mark stop");
+        let claimed = claim_guided_queue_events_for_conversation(&state, "conversation-a")
+            .expect("claim while running");
+        assert!(claimed.is_empty(), "流未收尾时引导事件不得出队");
+        let slots = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots");
+        let slot = slots.get("conversation-a").expect("conversation slot");
+        assert_eq!(slot.pending_queue.len(), 1);
+        assert_eq!(slot.pending_queue[0].id, event_id);
+        assert_eq!(slot.pending_queue[0].queue_mode, ChatQueueMode::Guided);
+        drop(slots);
+
+        // 流真正收尾后（run_external_turn 返回、会话回到 Idle），才轮到出队重发。
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("round finished");
+        let claimed = claim_guided_queue_events_for_conversation(&state, "conversation-a")
+            .expect("claim after round end");
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].id, event_id);
+    }
+
+    #[test]
+    fn guided_enqueue_should_not_stop_builtin_conversation_round() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-builtin", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        register_inflight_chat_abort_handle(
+            &state,
+            "agent::conversation-builtin",
+            "request-builtin",
+            "",
+        )
+        .expect("register running round");
+
+        // 内置模型的轮次由工具切点收口，引导入队不应写入停止标记。
+        let ingress =
+            ingress_chat_event(&state, test_pending_event("conversation-builtin")).expect("queue");
+        let event_id = match ingress {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected guided event queued"),
+        };
+        mark_queue_event_guided(&state, &event_id).expect("mark guided");
+
+        let stopped = state
+            .stopped_request_ids
+            .lock()
+            .expect("lock stopped request ids");
+        assert!(
+            stopped.is_empty(),
+            "内置会话的引导入队不得触发对外部执行器的打断"
+        );
+    }
+
+    #[test]
+    fn guided_enqueue_should_stop_running_external_round() {
+        let state = team_test_state();
+        persist_team_leader(&state, "team-leader-guided-ext");
+        recruit_member(&state, "team-leader-guided-ext", "莫娜");
+        flush_pending_persists_blocking(&state).expect("flush team conversations");
+
+        let leader = team_leader_meta_for_roster(&state, &team_session_id("team-leader-guided-ext"))
+            .expect("leader roster");
+        let member_conversation_id = leader
+            .team
+            .members
+            .iter()
+            .find(|member| member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE)
+            .map(|member| member.conversation_id.trim().to_string())
+            .expect("有在队外部队员");
+        assert!(
+            read_conversation_external_binding(&state, &member_conversation_id).is_some(),
+            "外部队员会话必须解析出外部执行绑定"
+        );
+
+        // 正在跑的这一轮：登记在飞请求号，会话处于流式中。
+        set_conversation_runtime_state(
+            &state,
+            &member_conversation_id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set streaming state");
+        register_inflight_chat_abort_handle(
+            &state,
+            &format!("agent::{member_conversation_id}"),
+            "request-external",
+            "",
+        )
+        .expect("register running external round");
+
+        // 引导事件直接入队（团队来信 / 定时任务等路径），必须当场打断外部轮次。
+        let mut event = test_pending_event(&member_conversation_id);
+        event.queue_mode = ChatQueueMode::Guided;
+        event.activate_assistant = true;
+        let ingress = ingress_chat_event(&state, event).expect("queue guided");
+        assert!(matches!(ingress, ChatEventIngress::Queued { .. }));
+
+        let stopped = state
+            .stopped_request_ids
+            .lock()
+            .expect("lock stopped request ids");
+        assert!(
+            stopped.contains("request-external"),
+            "外部队员会话的引导入队必须给正在跑的轮次写入停止请求"
+        );
+    }
+
+    #[test]
     fn process_guided_queue_when_idle_should_remove_claimed_guided_event_after_failure() {
         let state = test_chat_runtime_state();
         set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)

@@ -9,7 +9,7 @@
 //
 // 会话续接靠会话绑定里的 `session_id`：它写回会话元数据，跟着会话走，不跟着消息走。
 
-use external_agent::acp::{acp_launch, AcpClient};
+use external_agent::acp::{acp_launch, AcpClient, AcpPromptAttachment};
 use external_agent::claude::ClaudeClient;
 use external_agent::codex::CodexClient;
 use external_agent::copilot::CopilotClient;
@@ -256,9 +256,12 @@ fn write_back_external_session_id(
 }
 
 /// 按 backend 名字取一个适配器。不认识的 backend 返回 `None`，由调用方报错。
+///
+/// `attachments` 只被 ACP 分支消费：其余通道没有内容块，附件在调用方已落到正文里。
 fn external_client_for(
     backend: &str,
     program: Option<&str>,
+    attachments: Vec<AcpPromptAttachment>,
 ) -> Option<Box<dyn ExternalAgentClient>> {
     let program = program.map(str::trim).filter(|value| !value.is_empty());
     let backend = backend.trim().to_ascii_lowercase();
@@ -316,9 +319,11 @@ fn external_client_for(
         other => {
             let (default_program, args) = acp_launch(other)?;
             let program = program.unwrap_or(default_program);
-            Some(Box::new(AcpClient::new(program).with_args(
-                args.iter().map(|arg| arg.to_string()).collect(),
-            )))
+            Some(Box::new(
+                AcpClient::new(program)
+                    .with_args(args.iter().map(|arg| arg.to_string()).collect())
+                    .with_attachments(attachments),
+            ))
         }
     }
 }
@@ -507,6 +512,353 @@ fn external_turn_user_text(input: &SendChatRequest) -> String {
     }
 }
 
+/// 一条待发送的附件（`parts` 里的 `Attachment` 原样拆出来）。
+struct RawAttachment {
+    path: Option<String>,
+    bytes_base64: Option<String>,
+    mime: String,
+    name: String,
+}
+
+/// 这一轮外部执行要带出去的附件，分两路：
+///
+/// - `blocks`：ACP 通道能直接作为内容块发送的部分（图片 / 资源链接）；
+/// - `fallback_lines`：正文末尾要追加的路径行（非 ACP 通道的全部附件、以及 ACP 发不了块的附件）。
+///
+/// 两条路都走不到的情况只剩「附件既无路径也无内容」，此时也留一行可见说明，不静默丢。
+#[derive(Default)]
+struct ExternalTurnAttachments {
+    blocks: Vec<AcpPromptAttachment>,
+    fallback_lines: Vec<String>,
+}
+
+/// 从 `parts` 里取出全部附件。文本块与其它块不参与。
+fn external_turn_attachments(input: &SendChatRequest) -> Vec<RawAttachment> {
+    input
+        .payload
+        .parts
+        .as_ref()
+        .into_iter()
+        .flatten()
+        .filter_map(|part| match part {
+            crate::ChatIngressPart::Attachment {
+                path,
+                bytes_base64,
+                mime,
+                name,
+            } => {
+                let path = path
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned);
+                // 有的前端会带 `data:image/png;base64,` 前缀，统一剥成裸 base64。
+                let bytes_base64 = bytes_base64
+                    .as_deref()
+                    .map(strip_base64_data_url)
+                    .filter(|value| !value.is_empty())
+                    .map(ToOwned::to_owned);
+                Some(RawAttachment {
+                    path,
+                    bytes_base64,
+                    mime: mime.trim().to_string(),
+                    name: name.trim().to_string(),
+                })
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// `data:...;base64,xxxx` → `xxxx`；本来就是裸 base64 时原样返回。
+fn strip_base64_data_url(value: &str) -> &str {
+    let value = value.trim();
+    if value
+        .get(..5)
+        .map(|prefix| prefix.eq_ignore_ascii_case("data:"))
+        .unwrap_or(false)
+    {
+        if let Some(index) = value.find(";base64,") {
+            return value[index + ";base64,".len()..].trim();
+        }
+    }
+    value
+}
+
+/// 这个 backend 是不是走 ACP 通道（决定附件能不能作为内容块发出去）。
+fn backend_uses_acp(backend: &str, program: Option<&str>) -> bool {
+    external_cli_target(backend, program)
+        .map(|(family, _)| family.starts_with("acp:"))
+        .unwrap_or(false)
+}
+
+/// 把附件分成「ACP 块」与「正文路径行」。
+///
+/// ACP：图片读成 base64 走 `image` 块；其余文件走 `resource_link` 让对端自己读；
+/// 都发不了时退回正文路径行。
+/// 非 ACP：一律正文路径行（纯文本 stdin / 结构化文本帧都没有内容块）。
+async fn collect_external_attachments(
+    input: &SendChatRequest,
+    acp: bool,
+) -> ExternalTurnAttachments {
+    let mut collected = ExternalTurnAttachments::default();
+    for raw in external_turn_attachments(input) {
+        if raw.path.is_none() && raw.bytes_base64.is_none() {
+            runtime_log_warn(format!(
+                "[聊天] 跳过 任务=外部执行附件 原因=既无路径也无 base64 附件={}",
+                display_attachment_name(&raw)
+            ));
+            collected.fallback_lines.push(format!(
+                "[附件] {}（附件既无路径也无内容，无法发送）",
+                display_attachment_name(&raw)
+            ));
+            continue;
+        }
+
+        let is_image = raw.mime.to_ascii_lowercase().starts_with("image/");
+        if acp {
+            if is_image {
+                let data = if let Some(bytes) = raw.bytes_base64.clone() {
+                    Some(bytes)
+                } else if let Some(path) = raw.path.as_deref() {
+                    read_attachment_base64(path).await.ok()
+                } else {
+                    None
+                };
+                // mimeType 是 image 块的必填项；附件没带 mime 时不猜扩展名，直接退资源链接。
+                if let Some(data) = data.filter(|_| !raw.mime.is_empty()) {
+                    // 图片块同时带一份可读落点：对端没报 image 能力时降级成 resource_link。
+                    let path = match raw.path.clone() {
+                        Some(path) => Some(path),
+                        None => materialize_attachment_path(&raw).await,
+                    };
+                    collected.blocks.push(AcpPromptAttachment::Image {
+                        mime_type: raw.mime.clone(),
+                        data_base64: data,
+                        path,
+                    });
+                    continue;
+                }
+                match materialize_attachment_path(&raw).await {
+                    Some(path) => collected.blocks.push(AcpPromptAttachment::ResourceLink {
+                        path,
+                        name: display_attachment_name(&raw),
+                        mime_type: raw.mime.clone(),
+                    }),
+                    None => collected.fallback_lines.push(attachment_unreadable_line(
+                        is_image,
+                        &display_attachment_name(&raw),
+                        &raw.mime,
+                    )),
+                }
+                continue;
+            }
+
+            match materialize_attachment_path(&raw).await {
+                Some(path) => collected.blocks.push(AcpPromptAttachment::ResourceLink {
+                    path,
+                    name: display_attachment_name(&raw),
+                    mime_type: raw.mime.clone(),
+                }),
+                None => collected.fallback_lines.push(attachment_unreadable_line(
+                    is_image,
+                    &display_attachment_name(&raw),
+                    &raw.mime,
+                )),
+            }
+            continue;
+        }
+
+        // 非 ACP：没有内容块可发，所有附件都落到正文路径行。
+        match materialize_attachment_path(&raw).await {
+            Some(path) => collected
+                .fallback_lines
+                .push(attachment_path_line(is_image, &path, &raw.mime).await),
+            None => collected.fallback_lines.push(attachment_unreadable_line(
+                is_image,
+                &display_attachment_name(&raw),
+                &raw.mime,
+            )),
+        }
+    }
+    collected
+}
+
+/// 附件的可读落点：原路径，或 base64-only 现场落盘的临时文件。
+async fn materialize_attachment_path(raw: &RawAttachment) -> Option<String> {
+    if let Some(path) = raw.path.clone() {
+        return Some(path);
+    }
+    let bytes = raw.bytes_base64.as_deref()?;
+    match write_attachment_temp_file(&raw.name, &raw.mime, bytes).await {
+        Ok(path) => Some(path),
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[聊天] 失败 任务=外部执行附件落盘 附件={} 原因={err}",
+                display_attachment_name(raw)
+            ));
+            None
+        }
+    }
+}
+
+/// 图片按路径读成 base64；读取失败由调用方退到资源链接/正文路径。
+async fn read_attachment_base64(path: &str) -> Result<String, String> {
+    use base64::Engine as _;
+    let path = path.to_string();
+    offload_blocking("external_attachment_read_image", move || {
+        std::fs::read(&path)
+            .map(|bytes| base64::engine::general_purpose::STANDARD.encode(bytes))
+            .map_err(|err| format!("读取失败：{err}"))
+    })
+    .await
+}
+
+/// 把只有 base64 的附件落成一个可读临时文件，供外部 agent 按路径读取。
+async fn write_attachment_temp_file(
+    name: &str,
+    mime: &str,
+    bytes_base64: &str,
+) -> Result<String, String> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(bytes_base64)
+        .map_err(|err| format!("base64 解码失败：{err}"))?;
+    let path = attachment_temp_path(name, mime);
+    let write_path = path.clone();
+    offload_blocking("external_attachment_temp_file", move || {
+        std::fs::write(&write_path, bytes).map_err(|err| format!("写入失败：{err}"))
+    })
+    .await?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+fn attachment_temp_path(name: &str, mime: &str) -> std::path::PathBuf {
+    let base = sanitize_attachment_name(name).unwrap_or_else(|| "attachment".to_string());
+    std::env::temp_dir().join(format!(
+        "pai-external-{}-{}{}",
+        Uuid::new_v4(),
+        base,
+        attachment_extension(name, mime)
+    ))
+}
+
+/// 去掉路径分隔符与 Windows 保留字符，避免临时文件名把目录撑开。
+fn sanitize_attachment_name(name: &str) -> Option<String> {
+    let trimmed = name.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let file_name = Path::new(trimmed).file_name()?.to_string_lossy().to_string();
+    let cleaned: String = file_name
+        .chars()
+        .map(|character| match character {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            other => other,
+        })
+        .collect();
+    let cleaned = cleaned.trim_matches(['.', ' ']).to_string();
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+/// 优先沿用附件名自带的扩展名，没有才按 mime 推导（不猜未知 mime）。
+fn attachment_extension(name: &str, mime: &str) -> String {
+    if let Some((_, extension)) = name.rsplit_once('.') {
+        let extension = extension.trim();
+        if !extension.is_empty()
+            && extension.len() <= 8
+            && extension.chars().all(|character| character.is_ascii_alphanumeric())
+        {
+            return format!(".{extension}");
+        }
+    }
+    match mime.trim().to_ascii_lowercase().as_str() {
+        "image/png" => ".png".to_string(),
+        "image/jpeg" | "image/jpg" => ".jpg".to_string(),
+        "image/gif" => ".gif".to_string(),
+        "image/webp" => ".webp".to_string(),
+        "image/bmp" => ".bmp".to_string(),
+        "application/pdf" => ".pdf".to_string(),
+        "text/plain" => ".txt".to_string(),
+        "text/markdown" => ".md".to_string(),
+        "application/json" => ".json".to_string(),
+        "text/csv" => ".csv".to_string(),
+        _ => String::new(),
+    }
+}
+
+fn display_attachment_name(raw: &RawAttachment) -> String {
+    if !raw.name.is_empty() {
+        return raw.name.clone();
+    }
+    if let Some(path) = raw.path.as_deref() {
+        if let Some(name) = Path::new(path)
+            .file_name()
+            .map(|name| name.to_string_lossy().trim().to_string())
+            .filter(|name| !name.is_empty())
+        {
+            return name;
+        }
+        return path.to_string();
+    }
+    "attachment".to_string()
+}
+
+/// 正文兜底行：`[附件图片] path（WxH）` / `[附件文件] path（mime）`。
+async fn attachment_path_line(is_image: bool, path: &str, mime: &str) -> String {
+    if is_image {
+        return match image_dimension_label(path).await {
+            Some(dimensions) => format!("[附件图片] {path}（{dimensions}）"),
+            None => format!("[附件图片] {path}"),
+        };
+    }
+    if mime.is_empty() {
+        format!("[附件文件] {path}")
+    } else {
+        format!("[附件文件] {path}（{mime}）")
+    }
+}
+
+/// 图片尺寸只用于把路径行写得更可读；读不出来就不写，不影响附件本身。
+async fn image_dimension_label(path: &str) -> Option<String> {
+    let path = path.to_string();
+    offload_blocking("external_attachment_image_dimensions", move || {
+        Ok(image::image_dimensions(&path)
+            .ok()
+            .map(|(width, height)| format!("{width}x{height}")))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// 连可读落点都造不出来时的可见说明：宁可让用户看到「读不到」，也不要静默丢。
+fn attachment_unreadable_line(is_image: bool, name: &str, mime: &str) -> String {
+    let kind = if is_image { "附件图片" } else { "附件文件" };
+    if mime.is_empty() {
+        format!("[{kind}] {name}（无法落盘，外部 agent 读不到）")
+    } else {
+        format!("[{kind}] {name}（{mime}，无法落盘，外部 agent 读不到）")
+    }
+}
+
+/// 把附件路径行拼到正文末尾：正文为空时它就是正文。
+fn prompt_text_with_attachments(user_text: &str, fallback_lines: &[String]) -> String {
+    if fallback_lines.is_empty() {
+        return user_text.to_string();
+    }
+    let appended = fallback_lines.join("\n");
+    if user_text.trim().is_empty() {
+        appended
+    } else {
+        format!("{user_text}\n\n{appended}")
+    }
+}
+
 /// 通道先关时怎么定这一轮的终态。
 ///
 /// 执行任务的结论优先：通道关闭只说明「发不出去了」，不等于对端正常答完。
@@ -526,45 +878,59 @@ fn resolve_closed_channel_stop(
 ///
 /// 单条事件一条一条写：调用到了存调用，结果到了存结果。成对入口不在这里用——外部事件
 /// 天然会缺一半（尾帧、取消、对端只发了一半），成对写入要么失败、要么逼我们编另一条。
-fn persist_external_tool_event(
+async fn persist_external_tool_event(
     state: &AppState,
     conversation_id: &str,
     assistant_message_id: &str,
     tool_event: serde_json::Value,
 ) -> Result<(), String> {
-    conversation_service_v2()
-        .append_single_tool_event_to_assistant_message(
-            state,
-            &AssistantMessageToolEventAppendInput {
-                conversation_id: conversation_id.to_string(),
-                assistant_message_id: assistant_message_id.to_string(),
-                tool_event,
-            },
-        )
-        .map(|_| ())
+    let state = state.clone();
+    let conversation_id = conversation_id.to_string();
+    let assistant_message_id = assistant_message_id.to_string();
+    offload_blocking("persist_external_tool_event", move || {
+        conversation_service_v2()
+            .append_single_tool_event_to_assistant_message(
+                &state,
+                &AssistantMessageToolEventAppendInput {
+                    conversation_id,
+                    assistant_message_id,
+                    tool_event,
+                },
+            )
+            .map(|_| ())
+    })
+    .await
 }
 
 /// 最终正文落盘：同样交给会话服务分路。
-fn persist_external_final_text(
+async fn persist_external_final_text(
     state: &AppState,
     conversation_id: &str,
     assistant_message_id: &str,
     final_text: &str,
     reasoning_text: Option<&str>,
 ) -> Result<(), String> {
-    conversation_service_v2()
-        .append_final_text_to_assistant_message(
-            state,
-            &AssistantMessageFinalTextAppendInput {
-                conversation_id: conversation_id.to_string(),
-                assistant_message_id: assistant_message_id.to_string(),
-                final_text: final_text.to_string(),
-                reasoning_text: reasoning_text.map(ToOwned::to_owned),
-                provider_meta_patch: None,
-                meme_annotations: None,
-            },
-        )
-        .map(|_| ())
+    let state = state.clone();
+    let conversation_id = conversation_id.to_string();
+    let assistant_message_id = assistant_message_id.to_string();
+    let final_text = final_text.to_string();
+    let reasoning_text = reasoning_text.map(ToOwned::to_owned);
+    offload_blocking("persist_external_final_text", move || {
+        conversation_service_v2()
+            .append_final_text_to_assistant_message(
+                &state,
+                &AssistantMessageFinalTextAppendInput {
+                    conversation_id,
+                    assistant_message_id,
+                    final_text,
+                    reasoning_text,
+                    provider_meta_patch: None,
+                    meme_annotations: None,
+                },
+            )
+            .map(|_| ())
+    })
+    .await
 }
 
 /// 一条工具调用的助手事件。
@@ -618,7 +984,7 @@ struct ExternalTurnCollector<'a> {
 }
 
 impl ExternalTurnCollector<'_> {
-    fn consume(&mut self, event: ExternalStreamEvent) {
+    async fn consume(&mut self, event: ExternalStreamEvent) {
         match event {
             ExternalStreamEvent::SessionId(id) => self.session_id = Some(id),
             ExternalStreamEvent::TextDelta(delta) => {
@@ -636,7 +1002,7 @@ impl ExternalTurnCollector<'_> {
                 self.batcher.flush();
                 let call_event = external_tool_call_event(&id, &name, &input);
                 send_assistant_tool_event(self.on_delta, &call_event);
-                self.persist_tool_event(call_event);
+                self.persist_tool_event(call_event).await;
             }
             ExternalStreamEvent::ToolResult {
                 id,
@@ -651,19 +1017,21 @@ impl ExternalTurnCollector<'_> {
                 let result_event = external_tool_result_event(&id, &output, is_error);
                 self.batcher.flush();
                 send_assistant_tool_result_event(self.on_delta, &result_event);
-                self.persist_tool_event(result_event);
+                self.persist_tool_event(result_event).await;
             }
         }
     }
 
     /// 一条工具事件落盘。失败只记第一处，收尾时变成可见错误。
-    fn persist_tool_event(&mut self, tool_event: serde_json::Value) {
+    async fn persist_tool_event(&mut self, tool_event: serde_json::Value) {
         if let Err(err) = persist_external_tool_event(
             self.state,
             self.conversation_id,
             self.assistant_message_id,
             tool_event,
-        ) {
+        )
+        .await
+        {
             if self.persist_error.is_none() {
                 self.persist_error = Some(format!("外部执行工具事件落盘失败：{err}"));
             }
@@ -690,7 +1058,11 @@ async fn run_external_turn(
         .ok_or_else(|| "外部执行需要 conversationId。".to_string())?
         .to_string();
     let user_text = external_turn_user_text(input);
-    if user_text.is_empty() {
+    // 附件只有 ACP 通道能当内容块发；其余通道一律落到正文路径行。
+    let acp_channel = backend_uses_acp(binding.backend.trim(), binding.program.as_deref());
+    let attachments = collect_external_attachments(input, acp_channel).await;
+    let request_text = prompt_text_with_attachments(&user_text, &attachments.fallback_lines);
+    if request_text.trim().is_empty() && attachments.blocks.is_empty() {
         // trigger_only 的用户消息由调用方落库，正文也只能由调用方带过来。
         // 少带这一项时要说清是哪一侧缺了，别让后来人猜「是不是 CLI 没回话」。
         return Err(if input.trigger_only {
@@ -699,6 +1071,12 @@ async fn run_external_turn(
             "外部执行需要非空消息正文。".to_string()
         });
     }
+    // 只有附件、没有正文时，历史里也别留一条空消息：用带附件路径的那份当正文。
+    let user_message_text = if user_text.trim().is_empty() {
+        request_text.clone()
+    } else {
+        user_text.clone()
+    };
     let request_id = input
         .trace_id
         .clone()
@@ -731,7 +1109,7 @@ async fn run_external_turn(
             created_at: now_iso(),
             speaker_agent_id: input.speaker_agent_id.clone(),
             parts: vec![MessagePart::Text {
-                text: user_text.clone(),
+                text: user_message_text.clone(),
                 reasoning_content: None,
             }],
             extra_text_blocks: Vec::new(),
@@ -782,9 +1160,8 @@ async fn run_external_turn(
 
     // 3. 起外部 CLI，边收边推。
     let backend = binding.backend.trim();
-    let client = external_client_for(backend, binding.program.as_deref()).ok_or_else(|| {
-        format!("不认识的外部执行后端：{backend}")
-    })?;
+    let client = external_client_for(backend, binding.program.as_deref(), attachments.blocks)
+        .ok_or_else(|| format!("不认识的外部执行后端：{backend}"))?;
     let cwd = resolve_external_cwd(
         state,
         &conversation_id,
@@ -812,7 +1189,11 @@ async fn run_external_turn(
         let request_id = request_id.clone();
         tokio::spawn(async move {
             loop {
-                tokio::time::sleep(EXTERNAL_STOP_POLL_INTERVAL).await;
+                // 停止请求会 notify 唤醒；200ms 轮询只是兜底（信号早于等待器注册时）。
+                tokio::select! {
+                    _ = tokio::time::sleep(EXTERNAL_STOP_POLL_INTERVAL) => {}
+                    _ = state.chat_stop_notify.notified() => {}
+                }
                 if cancel.is_cancelled() {
                     return;
                 }
@@ -825,7 +1206,13 @@ async fn run_external_turn(
     };
 
     let (tx, mut rx) = tokio::sync::mpsc::channel::<ExternalStreamEvent>(64);
-    let turn = external_turn_request(binding, user_text.clone(), cwd, resume_session_id, cancel.clone());
+    let turn = external_turn_request(
+        binding,
+        request_text.clone(),
+        cwd,
+        resume_session_id,
+        cancel.clone(),
+    );
     let mut runner = tokio::spawn(async move { client.run_turn(turn, tx).await });
 
     // 这一轮的累计状态只有一个持有者：流循环与收尾排空都走它。
@@ -849,7 +1236,7 @@ async fn run_external_turn(
             event = tokio::time::timeout(DELTA_FLUSH_WINDOW, rx.recv()) => {
                 match event {
                     // 所有事件都从这一个口进去：文本、思考、会话 id、工具调用与结果。
-                    Ok(Some(event)) => collector.consume(event),
+                    Ok(Some(event)) => collector.consume(event).await,
                     // 通道先关不等于这一轮正常结束：起进程失败、进程秒退，都会让
                     // 发送端先被丢掉，而两个分支此时同时就绪。这里必须去问执行任务的
                     // 结论，否则失败会被当成「跑完了、什么都没说」，界面上只剩空回复。
@@ -882,7 +1269,7 @@ async fn run_external_turn(
                 // 进程已经收口，通道里可能还压着最后一帧：文本、思考、工具事件全部走
                 // 同一个消费口排空。只处理文本的话，尾帧的思考与工具事件会静默消失。
                 while let Ok(event) = rx.try_recv() {
-                    collector.consume(event);
+                    collector.consume(event).await;
                 }
                 break reason;
             }
@@ -934,7 +1321,9 @@ async fn run_external_turn(
             } else {
                 Some(thinking.as_str())
             },
-        ) {
+        )
+        .await
+        {
             runtime_log_warn(format!(
                 "[聊天] 失败 任务=外部执行收尾写正文 会话={conversation_id} 原因={err}"
             ));
@@ -1022,7 +1411,7 @@ async fn run_external_turn(
     };
     Ok(SendChatResult {
         conversation_id: conversation_id.clone(),
-        latest_user_text: user_text,
+        latest_user_text: user_message_text,
         assistant_text: text.clone(),
         final_response_text: text,
         archived_before_send: false,

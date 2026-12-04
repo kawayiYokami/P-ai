@@ -47,6 +47,28 @@ const PROTOCOL_VERSION: u64 = 1;
 /// 取消后默认给对端收尾的宽限。
 pub const DEFAULT_CANCEL_GRACE: Duration = Duration::from_secs(2);
 
+/// `session/prompt` 里随正文一起发送的附件块。
+///
+/// 只描述「怎么作为块发出去」：图片带现成的 base64；其余文件交给对端按 `file://` URI
+/// 自己读。正文路径兜底由非 ACP 通道在调用方完成，不在这里造第二套文案。
+#[derive(Debug, Clone)]
+pub enum AcpPromptAttachment {
+    /// 直接内联的图片块（ACP `image`，要求对端 `promptCapabilities.image = true`）。
+    ///
+    /// 对端没报这项能力时降级成 `resource_link`，所以这里带一份可读落点。
+    Image {
+        mime_type: String,
+        data_base64: String,
+        path: Option<String>,
+    },
+    /// 资源链接块：对端按 URI 自己读取文件（ACP 要求所有 agent 必须支持）。
+    ResourceLink {
+        path: String,
+        name: String,
+        mime_type: String,
+    },
+}
+
 /// ACP 客户端。所有走 `--acp` 的 CLI 共用这一份，只换可执行文件与启动参数。
 pub struct AcpClient {
     /// CLI 可执行文件。
@@ -57,6 +79,8 @@ pub struct AcpClient {
     pub env: Vec<(String, String)>,
     /// 发出 `session/cancel` 之后等对端自己收尾的宽限。
     pub cancel_grace: Duration,
+    /// 这一轮随正文一起发的附件块。
+    pub attachments: Vec<AcpPromptAttachment>,
 }
 
 impl AcpClient {
@@ -66,11 +90,18 @@ impl AcpClient {
             args: Vec::new(),
             env: Vec::new(),
             cancel_grace: DEFAULT_CANCEL_GRACE,
+            attachments: Vec::new(),
         }
     }
 
     pub fn with_args(mut self, args: Vec<String>) -> Self {
         self.args = args;
+        self
+    }
+
+    /// 这一轮随正文一起发的附件块。
+    pub fn with_attachments(mut self, attachments: Vec<AcpPromptAttachment>) -> Self {
+        self.attachments = attachments;
         self
     }
 
@@ -107,6 +138,9 @@ impl AcpClient {
             Err(stop) => return Ok(conn.finish(stop)),
         };
         check_protocol_version(&initialized);
+        // 规范要求 `image` 块只在 `promptCapabilities.image = true` 时发；没报就当不支持，
+        // 图片降级成 `resource_link`，由对端自己读文件，不猜也不硬塞。
+        let image_supported = agent_capability_flag(&initialized, &["image"]);
 
         if let Err(stop) = open_session(&mut conn, &req).await {
             return Ok(conn.finish(stop));
@@ -119,7 +153,15 @@ impl AcpClient {
         // 从这里开始收到的 update 才是这一轮的产物，之前的一律当历史重放丢弃。
         conn.handler.prompt_sent = true;
         let prompt = match conn
-            .call("session/prompt", prompt_params(&session_id, &req.prompt))
+            .call(
+                "session/prompt",
+                prompt_params(
+                    &session_id,
+                    &req.prompt,
+                    &self.attachments,
+                    image_supported,
+                ),
+            )
             .await
         {
             Ok(result) => result,
@@ -462,11 +504,113 @@ fn check_protocol_version(result: &Value) {
 }
 
 /// `session/prompt` 的参数：一条 user 消息。
-fn prompt_params(session_id: &str, prompt: &str) -> Value {
+///
+/// 正文为空时不出 text 块（只带图片的一轮就是这种情况），附件块按顺序跟在正文之后。
+/// 对端没报 `image` 能力时，图片块降级成 `resource_link`；连路径都没有才退化成一行说明，
+/// 保证附件不会既不发送也不留痕。
+fn prompt_params(
+    session_id: &str,
+    prompt: &str,
+    attachments: &[AcpPromptAttachment],
+    image_supported: bool,
+) -> Value {
+    let mut blocks = Vec::with_capacity(1 + attachments.len());
+    if !prompt.is_empty() {
+        blocks.push(json!({ "type": "text", "text": prompt }));
+    }
+    for attachment in attachments {
+        match attachment {
+            AcpPromptAttachment::Image {
+                mime_type,
+                data_base64,
+                path,
+            } => {
+                if image_supported {
+                    blocks.push(json!({
+                        "type": "image",
+                        "mimeType": mime_type,
+                        "data": data_base64,
+                    }));
+                } else if let Some(path) = path {
+                    blocks.push(resource_link_block(path, path, mime_type));
+                } else {
+                    blocks.push(json!({
+                        "type": "text",
+                        "text": "[附件图片] 对端不支持图片块，且没有可读路径",
+                    }));
+                }
+            }
+            AcpPromptAttachment::ResourceLink {
+                path,
+                name,
+                mime_type,
+            } => blocks.push(resource_link_block(path, name, mime_type)),
+        }
+    }
     json!({
         "sessionId": session_id,
-        "prompt": [{ "type": "text", "text": prompt }],
+        "prompt": blocks,
     })
+}
+
+/// `resource_link` 块。URI 一律从本地路径推导，`name` 为空时退回路径本身。
+fn resource_link_block(path: &str, name: &str, mime_type: &str) -> Value {
+    let mut block = json!({
+        "type": "resource_link",
+        "uri": file_uri(path),
+        "name": if name.trim().is_empty() { path } else { name },
+    });
+    if !mime_type.trim().is_empty() {
+        block["mimeType"] = Value::String(mime_type.to_string());
+    }
+    block
+}
+
+/// 读 `agentCapabilities.promptCapabilities.<flag>`，缺省按 `false` 处理。
+///
+/// `initialize` 的结果形状见 ACP 规范；对端没报某项能力就不能假定它支持。
+fn agent_capability_flag(initialized: &Value, path: &[&str]) -> bool {
+    let Some(mut node) = initialized
+        .get("agentCapabilities")
+        .and_then(|caps| caps.get("promptCapabilities"))
+    else {
+        return false;
+    };
+    for key in path {
+        let Some(next) = node.get(key) else {
+            return false;
+        };
+        node = next;
+    }
+    node.as_bool().unwrap_or(false)
+}
+
+/// 本地路径 → `file://` URI。
+///
+/// Windows 盘符路径 `E:\a\b.png` 变成 `file:///E:/a/b.png`；反斜杠先归一成 `/`。
+/// 空格与非 ASCII 字符必须百分号编码，否则 URI 在严格的客户端上解析失败。
+fn file_uri(path: &str) -> String {
+    let normalized = path.trim().replace('\\', "/");
+    let absolute = if normalized.starts_with('/') {
+        normalized
+    } else {
+        format!("/{normalized}")
+    };
+    format!("file://{}", percent_encode_path(&absolute))
+}
+
+/// 路径的百分号编码：保留 URI 允许的字面量，其余按字节编码。
+fn percent_encode_path(path: &str) -> String {
+    let mut encoded = String::with_capacity(path.len());
+    for byte in path.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' | b':' => {
+                encoded.push(byte as char)
+            }
+            other => encoded.push_str(&format!("%{other:02X}")),
+        }
+    }
+    encoded
 }
 
 /// `stopReason` → 终局。
@@ -1588,6 +1732,103 @@ mod tests {
             stop_reason_from(&json!({})),
             ExternalStopReason::Completed
         );
+    }
+
+    #[test]
+    fn prompt_carries_image_and_resource_blocks_after_the_text() {
+        let attachments = vec![
+            AcpPromptAttachment::Image {
+                mime_type: "image/png".to_string(),
+                data_base64: "AAAA".to_string(),
+                path: Some(r"E:\截图 1.png".to_string()),
+            },
+            AcpPromptAttachment::ResourceLink {
+                path: r"E:\截图 1.pdf".to_string(),
+                name: "截图.pdf".to_string(),
+                mime_type: "application/pdf".to_string(),
+            },
+        ];
+        let params = prompt_params("s-1", "看图", &attachments, true);
+        assert_eq!(params["sessionId"], "s-1");
+        let blocks = params["prompt"].as_array().expect("prompt 是块数组");
+        assert_eq!(blocks.len(), 3);
+        assert_eq!(blocks[0]["type"], "text");
+        assert_eq!(blocks[0]["text"], "看图");
+        assert_eq!(blocks[1]["type"], "image");
+        assert_eq!(blocks[1]["mimeType"], "image/png");
+        assert_eq!(blocks[1]["data"], "AAAA");
+        assert_eq!(blocks[2]["type"], "resource_link");
+        assert_eq!(blocks[2]["name"], "截图.pdf");
+        assert_eq!(blocks[2]["mimeType"], "application/pdf");
+        assert_eq!(
+            blocks[2]["uri"], "file:///E:/%E6%88%AA%E5%9B%BE%201.pdf",
+            "Windows 反斜杠与空格/中文都要归一成合法 URI"
+        );
+    }
+
+    #[test]
+    fn prompt_omits_the_text_block_when_only_an_image_is_sent() {
+        let attachments = vec![AcpPromptAttachment::Image {
+            mime_type: "image/jpeg".to_string(),
+            data_base64: "BBBB".to_string(),
+            path: None,
+        }];
+        let params = prompt_params("s-2", "", &attachments, true);
+        let blocks = params["prompt"].as_array().expect("prompt 是块数组");
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0]["type"], "image");
+    }
+
+    #[test]
+    fn image_degrades_to_resource_link_without_peer_image_capability() {
+        let attachments = vec![AcpPromptAttachment::Image {
+            mime_type: "image/png".to_string(),
+            data_base64: "CCCC".to_string(),
+            path: Some(r"E:\a\shot.png".to_string()),
+        }];
+        let params = prompt_params("s-3", "", &attachments, false);
+        let blocks = params["prompt"].as_array().expect("prompt 是块数组");
+        assert_eq!(blocks.len(), 1, "不支持 image 时不能硬塞 image 块");
+        assert_eq!(blocks[0]["type"], "resource_link");
+        assert_eq!(blocks[0]["uri"], "file:///E:/a/shot.png");
+        assert_eq!(blocks[0]["mimeType"], "image/png");
+    }
+
+    #[test]
+    fn image_without_capability_or_path_still_leaves_a_visible_line() {
+        let attachments = vec![AcpPromptAttachment::Image {
+            mime_type: "image/png".to_string(),
+            data_base64: "DDDD".to_string(),
+            path: None,
+        }];
+        let params = prompt_params("s-4", "看图", &attachments, false);
+        let blocks = params["prompt"].as_array().expect("prompt 是块数组");
+        assert_eq!(blocks.len(), 2);
+        assert_eq!(blocks[0]["type"], "text");
+        assert_eq!(blocks[1]["type"], "text");
+        assert!(blocks[1]["text"]
+            .as_str()
+            .expect("说明是文本")
+            .contains("不支持图片块"));
+    }
+
+    #[test]
+    fn reads_the_peer_image_capability_flag() {
+        let supported = json!({
+            "agentCapabilities": { "promptCapabilities": { "image": true } }
+        });
+        assert!(agent_capability_flag(&supported, &["image"]));
+        let missing = json!({ "agentCapabilities": { "promptCapabilities": {} } });
+        assert!(!agent_capability_flag(&missing, &["image"]));
+        let absent = json!({});
+        assert!(!agent_capability_flag(&absent, &["image"]));
+    }
+
+    #[test]
+    fn file_uri_normalizes_windows_and_unix_paths() {
+        assert_eq!(file_uri(r"E:\a\b.png"), "file:///E:/a/b.png");
+        assert_eq!(file_uri("/home/me/b.png"), "file:///home/me/b.png");
+        assert_eq!(file_uri("C:\\A B\\c.txt"), "file:///C:/A%20B/c.txt");
     }
 
     #[test]

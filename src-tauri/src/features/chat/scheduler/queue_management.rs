@@ -174,6 +174,7 @@ pub(crate) fn mark_queue_event_guided_with_log(
         .map_err(|_| "Failed to lock dequeue lock".to_string())?;
     let mut slots = lock_conversation_runtime_slots(state)?;
     let mut updated_conversation_id = None::<String>;
+    let mut newly_guided = false;
     for slot in slots.values_mut() {
         if let Some(event) = slot.pending_queue.iter_mut().find(|item| item.id == event_id) {
             if !matches!(event.source, ChatEventSource::User | ChatEventSource::RemoteIm) {
@@ -185,6 +186,7 @@ pub(crate) fn mark_queue_event_guided_with_log(
             }
             event.queue_mode = ChatQueueMode::Guided;
             event.activate_assistant = true;
+            newly_guided = true;
             let guided_event_source = match event.source {
                 ChatEventSource::RemoteIm => "remote_im",
                 _ => "user_message",
@@ -201,6 +203,9 @@ pub(crate) fn mark_queue_event_guided_with_log(
     drop(slots);
     drop(_dequeue_guard);
     if let Some(conversation_id) = updated_conversation_id.as_deref() {
+        if newly_guided {
+            interrupt_external_round_for_guided_enqueue(state, conversation_id);
+        }
         sync_active_dispatch(state, conversation_id);
         if emit_log {
             runtime_log_info(format!(
@@ -217,6 +222,43 @@ pub(crate) fn mark_queue_event_guided(
     event_id: &str,
 ) -> Result<Option<String>, String> {
     mark_queue_event_guided_with_log(state, event_id, true)
+}
+
+/// 引导消息一入队就打断正在跑的外部轮次。
+///
+/// 外部执行器没有内置模型的「工具切点」，只能借 `run_external_turn` 的 stop_watch：
+/// 它盯本轮 request_id，命中后 cancel 令牌触发（ACP 先发 `session/cancel`，
+/// CLI 直接杀进程树）。注意打断不等于出队——引导事件仍留在队列里，
+/// 必须等这一轮流真正收尾（`run_external_turn` 返回、会话回到 Idle、
+/// claim 释放）后，才由 `dispatch_hook_chat_check_continuation` 里的
+/// `claim_guided_queue_events_for_conversation` 取走重发。
+fn interrupt_external_round_for_guided_enqueue(state: &AppState, conversation_id: &str) {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return;
+    }
+    if read_conversation_external_binding(state, conversation_id).is_none() {
+        return;
+    }
+    let request_ids = inflight_round_request_ids_by_conversation(state, conversation_id);
+    if request_ids.is_empty() {
+        return;
+    }
+    match mark_round_stop_requested(state, &request_ids) {
+        Ok(marked) if marked > 0 => {
+            runtime_log_info(format!(
+                "[聊天] 开始 任务=引导打断外部轮次 会话={} 请求数={}",
+                conversation_id, marked
+            ));
+        }
+        Ok(_) => {}
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[聊天] 失败 任务=引导打断外部轮次 会话={} 错误={}",
+                conversation_id, err
+            ));
+        }
+    }
 }
 
 pub(crate) fn clear_conversation_queue(
@@ -576,6 +618,7 @@ pub(crate) fn ingress_chat_event(
     if blocked {
         let event_id = event.id.clone();
         let conversation_id = event.conversation_id.clone();
+        let guided_enqueued = event.queue_mode == ChatQueueMode::Guided;
         {
             let slot = conversation_slot_mut(&mut slots, &conversation_id);
             slot.pending_queue.push_back(event);
@@ -583,6 +626,9 @@ pub(crate) fn ingress_chat_event(
         drop(slots);
         drop(claims);
         drop(_dequeue_guard);
+        if guided_enqueued {
+            interrupt_external_round_for_guided_enqueue(state, &conversation_id);
+        }
         sync_active_dispatch(state, &conversation_id);
         return Ok(ChatEventIngress::Queued { event_id });
     }
