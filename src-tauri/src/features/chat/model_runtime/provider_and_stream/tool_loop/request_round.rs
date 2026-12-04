@@ -147,13 +147,24 @@ async fn request_round_stream(
                     };
                     connected.map_err(build_stream_error)?.stream
                 };
+                let batcher = DeltaBatcher::new(ctx.on_delta);
 
                 // 结束信号：读到就按「流已结束」处理，已收到的增量就是本轮正文。
                 let stop_check_conversation_id = ctx
                     .usage_conversation_id
                     .map(str::trim)
                     .filter(|value| !value.is_empty());
-                while let Some(chunk) = stream.next().await {
+                loop {
+                    // 模型停顿时分片的增量不能一直卡在缓冲里：等下一个分片超时就先发出去。
+                    let chunk = match tokio::time::timeout(DELTA_FLUSH_WINDOW, stream.next()).await
+                    {
+                        Ok(Some(chunk)) => chunk,
+                        Ok(None) => break,
+                        Err(_) => {
+                            batcher.flush();
+                            continue;
+                        }
+                    };
                     if let (Some(app_state), Some(stop_cid)) =
                         (ctx.tool_abort_state, stop_check_conversation_id)
                     {
@@ -170,16 +181,16 @@ async fn request_round_stream(
                         Ok(genai::chat::ChatStreamEvent::Heartbeat) => {}
                         Ok(genai::chat::ChatStreamEvent::Chunk(text)) => {
                             if emit_text_boundary_before_next_chunk && !text.content.is_empty() {
-                                send_text_delta_event(ctx.on_delta, "\n");
+                                push_text_delta_event(&batcher, "\n");
                                 emit_text_boundary_before_next_chunk = false;
                             }
-                            send_text_delta_event(ctx.on_delta, &text.content);
+                            push_text_delta_event(&batcher, &text.content);
                             turn_text.push_str(&text.content);
                         }
                         Ok(genai::chat::ChatStreamEvent::ReasoningChunk(reasoning)) => {
                             if !reasoning.content.is_empty() {
                                 turn_reasoning.push_str(&reasoning.content);
-                                send_reasoning_delta_event(ctx.on_delta, &reasoning.content);
+                                push_reasoning_delta_event(&batcher, &reasoning.content);
                                 reasoning_delta_emitted = true;
                             }
                         }
@@ -218,10 +229,10 @@ async fn request_round_stream(
                                     let joined = join_model_text_blocks(captured_texts);
                                     turn_text = joined.clone();
                                     if emit_text_boundary_before_next_chunk && !joined.is_empty() {
-                                        send_text_delta_event(ctx.on_delta, "\n");
+                                        push_text_delta_event(&batcher, "\n");
                                         emit_text_boundary_before_next_chunk = false;
                                     }
-                                    send_text_delta_event(ctx.on_delta, &joined);
+                                    push_text_delta_event(&batcher, &joined);
                                 }
                             }
                             if turn_reasoning.is_empty() {
@@ -232,7 +243,7 @@ async fn request_round_stream(
                                     .filter(|value| !value.is_empty())
                                 {
                                     turn_reasoning = captured_reasoning.to_string();
-                                    send_reasoning_delta_event(ctx.on_delta, captured_reasoning);
+                                    push_reasoning_delta_event(&batcher, captured_reasoning);
                                     reasoning_delta_emitted = true;
                                 }
                             }
@@ -247,13 +258,14 @@ async fn request_round_stream(
                         Err(err) => {
                             stream_guard.note_stream_error(&err);
                             // 零 delta 门禁上报：本闭包只在 turn 非空或推理已推时才真正
-                            // send 过（send_*_delta_event 内部过滤空内容），派生值精确。
+                            // 推过（推正文/思考时内部过滤空内容），派生值精确。
                             pushed_any =
                                 tool_loop_round_pushed_any(&turn_text, reasoning_delta_emitted);
                             return Err(format!("GenAI 流式处理失败：{err}"));
                         }
                     }
                 }
+                batcher.flush();
                 pushed_any = tool_loop_round_pushed_any(&turn_text, reasoning_delta_emitted);
                 Ok::<GenaiToolLoopRoundOutput, String>(GenaiToolLoopRoundOutput {
                     turn_text,

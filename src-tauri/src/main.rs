@@ -67,6 +67,7 @@ include!("features/chat/message_attachment_projection.rs");
 include!("features/chat/prompt_manager.rs");
 include!("features/chat/conversation_prompt_service.rs");
 include!("features/chat/conversation_service/mod.rs");
+include!("features/chat/delta_batcher.rs");
 include!("features/chat/model_runtime.rs");
 include!("features/chat/scheduler.rs");
 include!("features/chat/external_turn.rs");

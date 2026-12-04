@@ -60,6 +60,7 @@ where
     let mut trusted_input_tokens: Option<u64> = None;
     let mut usage = None;
     let mut assistant_provider_meta = None::<Value>;
+    let batcher = on_delta.map(DeltaBatcher::new);
     // 这一轮是否已被要求停止。命中就按「流已结束」处理：已收到的增量就是本轮正文，
     // 继续往下走，不抛错、不取消。
     //
@@ -74,7 +75,18 @@ where
         .and(usage_conversation_id)
         .map(str::trim)
         .filter(|value| !value.is_empty());
-    while let Some(chunk) = stream.next().await {
+    loop {
+        // 模型停顿时分片的增量不能一直卡在缓冲里：等下一个分片超时就先发出去。
+        let chunk = match tokio::time::timeout(DELTA_FLUSH_WINDOW, stream.next()).await {
+            Ok(Some(chunk)) => chunk,
+            Ok(None) => break,
+            Err(_) => {
+                if let Some(batcher) = batcher.as_ref() {
+                    batcher.flush();
+                }
+                continue;
+            }
+        };
         if let (Some(state), Some(conversation_id)) = (app_state, stop_check_conversation_id) {
             if round_stop_requested(state, &stop_request_ids) {
                 runtime_log_info(format!(
@@ -89,31 +101,18 @@ where
             Ok(genai::chat::ChatStreamEvent::Heartbeat) => {}
             Ok(genai::chat::ChatStreamEvent::Chunk(text)) => {
                 assistant_text.push_str(&text.content);
-                if let Some(channel) = on_delta {
-                    // 文本块不过滤空内容：只要 send 过就算推过（零 delta 门禁看推送动作本身）。
+                if let Some(batcher) = batcher.as_ref() {
+                    // 文本块不过滤空内容：只要推过就算推过（零 delta 门禁看推送动作本身）。
                     *pushed_any = true;
-                    let _ = channel.send(AssistantDeltaEvent {
-                        delta: text.content,
-                        kind: None,
-                        request_id: None,
-                        activation_id: None,
-                        phase_id: None,
-                        reason: None,
-                        tool_name: None,
-                        tool_call_id: None,
-                        tool_status: None,
-                        tool_args: None,
-                        message: None,
-                        stream_cache: None,
-                    });
+                    batcher.push(text_delta_event(text.content));
                 }
             }
             Ok(genai::chat::ChatStreamEvent::ReasoningChunk(reasoning)) => {
                 if !reasoning.content.is_empty() {
                     activity_reasoning_text.push_str(&reasoning.content);
-                    if let Some(channel) = on_delta {
+                    if let Some(batcher) = batcher.as_ref() {
                         *pushed_any = true;
-                        send_reasoning_delta_event(channel, &reasoning.content);
+                        push_reasoning_delta_event(batcher, &reasoning.content);
                     }
                 }
             }
@@ -129,22 +128,9 @@ where
                     {
                         let joined = join_model_text_blocks(captured_texts);
                         assistant_text = joined.clone();
-                        if let Some(channel) = on_delta {
+                        if let Some(batcher) = batcher.as_ref() {
                             *pushed_any = true;
-                            let _ = channel.send(AssistantDeltaEvent {
-                                delta: joined,
-                                kind: None,
-                                request_id: None,
-                                activation_id: None,
-                                phase_id: None,
-                                reason: None,
-                                tool_name: None,
-                                tool_call_id: None,
-                                tool_status: None,
-                                tool_args: None,
-                                message: None,
-                                stream_cache: None,
-                            });
+                            batcher.push(text_delta_event(joined));
                         }
                     }
                 }
@@ -156,9 +142,9 @@ where
                         .filter(|value| !value.is_empty())
                     {
                         activity_reasoning_text = captured_reasoning.to_string();
-                        if let Some(channel) = on_delta {
+                        if let Some(batcher) = batcher.as_ref() {
                             *pushed_any = true;
-                            send_reasoning_delta_event(channel, captured_reasoning);
+                            push_reasoning_delta_event(batcher, captured_reasoning);
                         }
                     }
                 }
@@ -192,6 +178,9 @@ where
                 return Err(format!("GenAI 流式收集失败：{:?}", err));
             }
         }
+    }
+    if let Some(batcher) = batcher.as_ref() {
+        batcher.flush();
     }
     Ok(ModelReply {
         assistant_text: assistant_text.clone(),
@@ -358,5 +347,143 @@ mod stream_collect_tests {
             Some("activity_reasoning_delta")
         );
         assert_eq!(guard[0].delta, "先判断工具是否需要执行");
+    }
+
+    /// 链路验收：多个文本块必须攒成一条事件发出去。
+    ///
+    /// 只测 `DeltaBatcher` 自己不够——攒批器写得再对，链路里只要有一处绕开它直接 send，
+    /// 单测照样全绿，而线上仍是一条 token 一个事件。这条断的是「接进链路之后事件数真的降了」：
+    /// 把 `is_batchable_delta` 强制返回 false 时它会变红，光靠 batcher 的单测不会。
+    #[test]
+    fn many_text_chunks_should_arrive_as_one_batched_event() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build tokio runtime");
+
+        runtime.block_on(async {
+            let events = std::sync::Arc::new(std::sync::Mutex::new(
+                Vec::<AssistantDeltaEvent>::new(),
+            ));
+            let events_for_channel = events.clone();
+            let channel = tauri::ipc::Channel::new(move |body| {
+                let parsed_event = match body {
+                    tauri::ipc::InvokeResponseBody::Json(json) => {
+                        serde_json::from_str::<AssistantDeltaEvent>(&json).ok()
+                    }
+                    tauri::ipc::InvokeResponseBody::Raw(bytes) => {
+                        serde_json::from_slice::<AssistantDeltaEvent>(&bytes).ok()
+                    }
+                };
+                if let Some(event) = parsed_event {
+                    if let Ok(mut guard) = events_for_channel.lock() {
+                        guard.push(event);
+                    }
+                }
+                Ok(())
+            });
+
+            let expected_text: String = (0..50).map(|index| format!("块{index}")).collect();
+            let mut chunks: Vec<Result<genai::chat::ChatStreamEvent, genai::Error>> =
+                (0..50)
+                    .map(|index| {
+                        Ok(genai::chat::ChatStreamEvent::Chunk(
+                            genai::chat::StreamChunk {
+                                content: format!("块{index}"),
+                            },
+                        ))
+                    })
+                    .collect();
+            chunks.push(Ok(genai::chat::ChatStreamEvent::End(
+                genai::chat::StreamEnd::default(),
+            )));
+
+            let mut pushed_any = false;
+            let reply = collect_streaming_model_reply_genai(
+                futures_util::stream::iter(chunks),
+                Some(&channel),
+                None,
+                None,
+                None,
+                None,
+                None,
+                &mut pushed_any,
+            )
+            .await
+            .expect("stream collection should succeed");
+
+            assert_eq!(reply.assistant_text, expected_text, "正文不许被攒批改坏");
+            assert!(pushed_any, "推过事件，零 delta 门禁要放行");
+            let guard = events.lock().expect("events should be readable");
+            assert_eq!(
+                guard.len(),
+                1,
+                "50 个文本块必须攒成 1 条事件，实际 {} 条",
+                guard.len()
+            );
+            assert_eq!(guard[0].delta, expected_text, "合并后的正文要完整且有序");
+        });
+    }
+
+    /// 空文本块不许在攒批里被吃掉：零 delta 门禁看的是「推过」这个动作本身。
+    #[test]
+    fn empty_text_chunk_should_still_count_as_pushed() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build tokio runtime");
+
+        runtime.block_on(async {
+            let events = std::sync::Arc::new(std::sync::Mutex::new(
+                Vec::<AssistantDeltaEvent>::new(),
+            ));
+            let events_for_channel = events.clone();
+            let channel = tauri::ipc::Channel::new(move |body| {
+                let parsed_event = match body {
+                    tauri::ipc::InvokeResponseBody::Json(json) => {
+                        serde_json::from_str::<AssistantDeltaEvent>(&json).ok()
+                    }
+                    tauri::ipc::InvokeResponseBody::Raw(bytes) => {
+                        serde_json::from_slice::<AssistantDeltaEvent>(&bytes).ok()
+                    }
+                };
+                if let Some(event) = parsed_event {
+                    if let Ok(mut guard) = events_for_channel.lock() {
+                        guard.push(event);
+                    }
+                }
+                Ok(())
+            });
+
+            let chunks: Vec<Result<genai::chat::ChatStreamEvent, genai::Error>> = vec![
+                Ok(genai::chat::ChatStreamEvent::Chunk(
+                    genai::chat::StreamChunk {
+                        content: String::new(),
+                    },
+                )),
+                Ok(genai::chat::ChatStreamEvent::End(
+                    genai::chat::StreamEnd::default(),
+                )),
+            ];
+
+            let mut pushed_any = false;
+            let _ = collect_streaming_model_reply_genai(
+                futures_util::stream::iter(chunks),
+                Some(&channel),
+                None,
+                None,
+                None,
+                None,
+                None,
+                &mut pushed_any,
+            )
+            .await
+            .expect("stream collection should succeed");
+
+            assert!(
+                pushed_any,
+                "空文本块也是「推过」：门禁只看动作，不看内容"
+            );
+        });
     }
 }

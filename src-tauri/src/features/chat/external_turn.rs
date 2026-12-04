@@ -387,12 +387,8 @@ fn resolve_external_cwd(
 }
 
 /// 正文增量。
-fn push_text_delta(
-    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
-    request_id: &str,
-    text: String,
-) {
-    let _ = on_delta.send(AssistantDeltaEvent {
+fn push_text_delta(batcher: &DeltaBatcher<'_>, request_id: &str, text: String) {
+    batcher.push(AssistantDeltaEvent {
         delta: text,
         kind: None,
         request_id: Some(request_id.to_string()),
@@ -409,12 +405,8 @@ fn push_text_delta(
 }
 
 /// 思考增量。
-fn push_thinking_delta(
-    on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
-    request_id: &str,
-    text: String,
-) {
-    let _ = on_delta.send(AssistantDeltaEvent {
+fn push_thinking_delta(batcher: &DeltaBatcher<'_>, request_id: &str, text: String) {
+    batcher.push(AssistantDeltaEvent {
         delta: text,
         kind: Some("activity_reasoning_delta".to_string()),
         request_id: Some(request_id.to_string()),
@@ -610,6 +602,7 @@ fn external_tool_result_event(id: &str, output: &str, is_error: bool) -> serde_j
 struct ExternalTurnCollector<'a> {
     state: &'a AppState,
     on_delta: &'a tauri::ipc::Channel<AssistantDeltaEvent>,
+    batcher: &'a DeltaBatcher<'a>,
     conversation_id: &'a str,
     assistant_message_id: &'a str,
     request_id: &'a str,
@@ -630,15 +623,17 @@ impl ExternalTurnCollector<'_> {
             ExternalStreamEvent::SessionId(id) => self.session_id = Some(id),
             ExternalStreamEvent::TextDelta(delta) => {
                 self.text.push_str(&delta);
-                push_text_delta(self.on_delta, self.request_id, delta);
+                push_text_delta(self.batcher, self.request_id, delta);
             }
             ExternalStreamEvent::ThinkingDelta(delta) => {
                 self.thinking.push_str(&delta);
-                push_thinking_delta(self.on_delta, self.request_id, delta);
+                push_thinking_delta(self.batcher, self.request_id, delta);
             }
             // 调用一到达就上屏、当场落盘：等结果才显示，慢工具期间界面上什么都看不到；
             // 等结果才落盘，结果没来这一条调用就永远不在历史里。
             ExternalStreamEvent::ToolCall { id, name, input } => {
+                // 控制事件之前先把攒着的正文发出去，顺序只能靠这一条。
+                self.batcher.flush();
                 let call_event = external_tool_call_event(&id, &name, &input);
                 send_assistant_tool_event(self.on_delta, &call_event);
                 self.persist_tool_event(call_event);
@@ -654,6 +649,7 @@ impl ExternalTurnCollector<'_> {
                 // 只会让人在界面上看到一个不存在的工具。宁可这条结果暂不显示，
                 // 也不在历史和界面上各造一次。
                 let result_event = external_tool_result_event(&id, &output, is_error);
+                self.batcher.flush();
                 send_assistant_tool_result_event(self.on_delta, &result_event);
                 self.persist_tool_event(result_event);
             }
@@ -833,9 +829,11 @@ async fn run_external_turn(
     let mut runner = tokio::spawn(async move { client.run_turn(turn, tx).await });
 
     // 这一轮的累计状态只有一个持有者：流循环与收尾排空都走它。
+    let batcher = DeltaBatcher::new(on_delta);
     let mut collector = ExternalTurnCollector {
         state,
         on_delta,
+        batcher: &batcher,
         conversation_id: &conversation_id,
         assistant_message_id: &assistant_message_id,
         request_id: &request_id,
@@ -847,14 +845,15 @@ async fn run_external_turn(
     // 循环的出口就是这一轮的终态：两个分支各自 break 出结论，不存在「先给个默认值再被覆盖」。
     let stop_reason: ExternalStopReason = loop {
         tokio::select! {
-            event = rx.recv() => {
+            // CLI 停顿时已攒的正文不能一直卡着：等下一个事件超时就先发出去。
+            event = tokio::time::timeout(DELTA_FLUSH_WINDOW, rx.recv()) => {
                 match event {
                     // 所有事件都从这一个口进去：文本、思考、会话 id、工具调用与结果。
-                    Some(event) => collector.consume(event),
+                    Ok(Some(event)) => collector.consume(event),
                     // 通道先关不等于这一轮正常结束：起进程失败、进程秒退，都会让
                     // 发送端先被丢掉，而两个分支此时同时就绪。这里必须去问执行任务的
                     // 结论，否则失败会被当成「跑完了、什么都没说」，界面上只剩空回复。
-                    None => {
+                    Ok(None) => {
                         let outcome = match (&mut runner).await {
                             Ok(Ok(output)) => Ok(Ok(output)),
                             Ok(Err(err)) => Ok(Err(err.to_string())),
@@ -866,6 +865,7 @@ async fn run_external_turn(
                         }
                         break reason;
                     }
+                    Err(_) => batcher.flush(),
                 }
             }
             result = &mut runner => {
@@ -969,6 +969,8 @@ async fn run_external_turn(
         .or_else(|| persist_error.clone())
         .or_else(|| continuation_error.clone());
 
+    // 收尾前先把攒着的正文全部发出去：round_completed / trigger_only 的终态都不能越过它。
+    batcher.flush();
     // trigger_only 的终态由调度器发（它已经发过 roundStarted），这里再发一次会多出一条终态。
     // 独立委托的通道是 noop，推了也没人收。
     if !input.trigger_only {
