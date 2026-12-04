@@ -407,10 +407,12 @@ function handleReject() {
   <!-- 提问卡：装在双层卡的露头层——底卡多出来的那一截，面卡仍是输入面板，
        所以答题时上面是问题、下面是照旧可用的输入框。
        自身不画卡片和外框，露头本身就是底卡区域。 -->
-  <div class="mx-auto my-2 flex w-[calc(100%-1rem)] max-w-2xl flex-col gap-2 rounded-lg bg-base-100 p-4">
-    <div v-if="total === 0" class="py-6 text-center text-sm text-base-content/50">
-      {{ t("chat.questionPanel.empty") }}
-    </div>
+  <div class="mx-auto my-2 w-[calc(100%-1rem)] max-w-2xl rounded-lg bg-base-100">
+    <OverlayScrollArea scroller-class="max-h-[55dvh]">
+      <div class="flex flex-col gap-2 p-4">
+        <div v-if="total === 0" class="py-6 text-center text-sm text-base-content/50">
+          {{ t("chat.questionPanel.empty") }}
+        </div>
 
     <!-- ========== 预览：核对与提交 ========== -->
     <template v-else-if="previewStep">
@@ -557,7 +559,7 @@ function handleReject() {
           variant="document"
         />
 
-        <OverlayScrollArea v-if="hasPreviewText" scroller-class="max-h-36 overscroll-contain">
+        <div v-if="hasPreviewText">
           <TerminalApprovalPatchSample
             v-if="isPreviewPatch"
             :lines="previewLines"
@@ -568,7 +570,7 @@ function handleReject() {
             :embedded="true"
           />
           <pre v-else class="whitespace-pre-wrap break-words text-xs leading-5 text-base-content/70">{{ currentItem.previewText }}</pre>
-        </OverlayScrollArea>
+        </div>
 
         <!-- 选项：一题一组按钮，选中那条实心带勾 -->
         <template
@@ -688,6 +690,8 @@ function handleReject() {
         </div>
       </template>
     </template>
+      </div>
+    </OverlayScrollArea>
   </div>
 </template>
 
