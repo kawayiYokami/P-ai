@@ -76,3 +76,25 @@ jobs:
       - name: Block bare emit / emit_to outside the audience table
         shell: pwsh
         run: ./scripts/static-guards/guard-event-routing.ps1
+
+  guard-main-thread-io:
+    name: Guard blocking IO on the main thread (R11)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      # 先自测解析器：解析器一旦悄悄失效，后面那步会「零违规」通过，
+      # 变成守护了个寂寞。自测失败时它自己退出码非零。
+      - name: Self-test the guard parser
+        run: node scripts/check-main-thread-io.mjs --self-test
+
+      # 扫两类主线程入口：同步 #[tauri::command]，以及 on_window_event /
+      # on_tray_icon_event / on_menu_event / setup 四类回调。
+      - name: Block blocking IO on the main thread
+        run: node scripts/check-main-thread-io.mjs
