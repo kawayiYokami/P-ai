@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-04T05:38:16.061Z",
-  "latestVersion": "v0.99.4",
+  "generatedAt": "2026-12-04T09:40:22.376Z",
+  "latestVersion": "v0.99.5",
   "releases": [
+    {
+      "version": "v0.99.5",
+      "path": "docs/changelog/releases/v0.99.5.md",
+      "summary": "外部智能体现在能收到图片和文件附件：能看图的执行器直接看图，不能看图的会把文件路径交给它自己读，不再出现「发了图但对面说没收到」的情况"
+    },
     {
       "version": "v0.99.4",
       "path": "docs/changelog/releases/v0.99.4.md",
