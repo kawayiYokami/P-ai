@@ -84,7 +84,7 @@
                 </template>
                 <!-- 完成后：回到原来的过程条，形态不变 -->
                 <template v-else>
-                  <span v-if="hasActivityReasoning(block)" class="shrink-0">
+                  <span v-if="hasActivityReasoning(block)" class="shrink-0 tabular-nums">
                     {{ t("chat.messageItem.thought") }} <AnimatedCountText :target="block.activityReasoningCharCount || 0" />
                   </span>
                   <span v-else-if="!activityToolCountsLabel(block)" class="shrink-0">
@@ -2057,6 +2057,8 @@ function openAttachmentPath(path: string) {
   align-self: center;
   gap: 0.2rem;
   line-height: 1;
+  /* 数字等宽：已思考(N)、用时 N 秒都在变，比例数字每变一次就左右横跳 */
+  font-variant-numeric: tabular-nums;
   padding: 0.1rem 0.45rem;
   border-radius: 999px;
   background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
