@@ -16776,13 +16776,13 @@
     }
 
     #[test]
-    fn team_send_should_reject_zero_issue_on_kanban_session() {
+    fn team_send_without_issue_should_still_deliver_with_a_note() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-send-zero-issue");
         let output = recruit_member(&state, &leader.id, "李工");
         let member_id = output["conversationId"].as_str().expect("member id").to_string();
 
-        let err = builtin_team_send(
+        let sent = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -16793,35 +16793,36 @@
                 conversation_id: None,
             },
         )
-        .expect_err("有看板的会话里派活必须挂议题");
-        assert!(err.contains("议题"), "报错要点明议题：{err}");
+        .expect("没挂议题是提议不是门槛，信要照发");
+
+        // 提示必须真的回到回执里：光「不拦」不够，队长得知道自己漏了一件事。
+        let note = sent["note"].as_str().unwrap_or_default();
+        assert!(note.contains("议题"), "提示要点明议题：{note}");
         assert!(
-            err.contains("kanban"),
-            "报错要指路到 kanban 建议题：{err}"
+            note.contains("只是沟通请忽略"),
+            "提示要说清什么情况下可以不管：{note}"
         );
 
-        // 被拒时不能有任何入队副作用，队长不能以为活已经派出去了。
-        // 队员是空闲态时根本没有运行时槽，没有槽同样等于队列为空。
-        let slots = lock_conversation_runtime_slots(&state).expect("slots");
+        // 信必须真的送到队员那一轮。队员空闲时事件是直投开跑的（不进 pending_queue），
+        // 所以证据看受理凭据，不看队列——看队列会得到 0 条，那是投递方式，不是没送到。
+        let claims = lock_conversation_processing_claims(&state).expect("claims");
         assert!(
-            slots
-                .get(&member_id)
-                .is_none_or(|slot| slot.pending_queue.is_empty()),
-            "派活被拒时不该往队员队列里投任何消息"
+            conversation_running_slot_count(&claims, &member_id) > 0,
+            "没挂议题的信也要真的送到队员那一轮"
         );
     }
 
     #[test]
-    fn team_send_should_reject_unknown_issue_number() {
+    fn team_send_with_unknown_issue_should_still_deliver_with_a_note() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-send-unknown-issue");
         let output = recruit_member(&state, &leader.id, "李工");
         let member_id = output["conversationId"].as_str().expect("member id").to_string();
-        // 看板上只有 #1，却拿 #99 派活：编号不存在要直接拒。
+        // 看板上只有 #1，却拿 #99 派活：编号不存在同样只提示、不拦。
         let issue = seed_kanban_issue(&state, &leader.id, "开工");
         assert_eq!(issue, 1, "第一条议题编号应为 1");
 
-        let err = builtin_team_send(
+        let sent = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -16832,16 +16833,45 @@
                 conversation_id: None,
             },
         )
-        .expect_err("议题不存在时应拒绝派活");
-        assert!(err.contains("99"), "报错要带上不存在的编号：{err}");
+        .expect("议题不存在也要把信发出去");
 
-        let slots = lock_conversation_runtime_slots(&state).expect("slots");
+        let note = sent["note"].as_str().unwrap_or_default();
+        assert!(note.contains("99"), "提示要带上不存在的编号：{note}");
+
+        let claims = lock_conversation_processing_claims(&state).expect("claims");
         assert!(
-            slots
-                .get(&member_id)
-                .is_none_or(|slot| slot.pending_queue.is_empty()),
-            "派活被拒时不该往队员队列里投任何消息"
+            conversation_running_slot_count(&claims, &member_id) > 0,
+            "议题编号不存在时信也要真的送到"
         );
+    }
+
+    #[test]
+    fn team_send_with_a_real_issue_should_carry_no_note() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-send-valid-issue");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let issue = seed_kanban_issue(&state, &leader.id, "开工");
+
+        let sent = builtin_team_send(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue,
+                role: "李工".to_string(),
+                title: "开工".to_string(),
+                content: "开工".to_string(),
+                conversation_id: None,
+            },
+        )
+        .expect("挂对了议题当然照发");
+
+        // 挂对了就不该有提示：无差别提示等于把提示变成噪音，队长下次会无视它。
+        assert!(
+            sent["note"].is_null(),
+            "议题挂对了不该有提示，实际 {:?}",
+            sent["note"]
+        );
+        assert_eq!(sent["issueNumber"], serde_json::json!(issue));
     }
 
     #[test]

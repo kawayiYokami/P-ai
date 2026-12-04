@@ -1692,7 +1692,7 @@ impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
               "type": "object",
               "properties": {
                 "role": { "type": "string", "description": "队员的智能体名，也兼容智能体 id。同一智能体可招多次，编号由系统分配，不用自己写。" },
-                "duty": { "type": "string", "description": "这名队员的职责，写清它负责干什么。" }
+                "duty": { "type": "string", "description": "什么时候该把活派给这名队员：写触发条件或场景，例如「需要改前端组件、调界面样式时」。不写能力标签，不写具体议题或任务，可留空。" }
               },
               "required": ["role"],
               "additionalProperties": false
@@ -1730,7 +1730,7 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
                 "role": { "type": "string", "description": "队员的显示名（如 `莫娜 #2`，按 team_info 的 displayName 填），也兼容智能体名或 id；显示名精确命中，智能体名/裸名仅在队内该智能体只有一名在队队员时生效，多名时报歧义。" },
                 "title": { "type": "string", "description": "邮件标题，必填。它在界面上是折叠块的那一行、始终露在外面，也是对方扫历史时最先看到的那句。要短到一行能读完，并写清这封信要他做什么。例如「把登录鉴权改成 session 表」。不要写成「关于 XX 的通知」这种没有信息量的标题。" },
                 "content": { "type": "string", "description": "邮件正文，可以长。界面上在折叠块里、默认收起，点开即全文；对方模型读得到全文，细节放这里，别靠标题承载。" },
-                "issue": { "type": "integer", "minimum": 0, "description": "这封信对应的议题编号（议题看板上的 #N）。派活必须在看板上挂议题：还没有对应议题就先调 kanban 新建一条，拿到编号再发这封信。本会话没有议题看板的场景（例如远程私聊）填 0。" },
+                "issue": { "type": "integer", "minimum": 0, "description": "这封信对应的议题编号（议题看板上的 #N）。派活建议在看板上挂议题：还没有对应议题就先调 kanban 新建一条，拿到编号再发这封信。不挂也能发，回执里会提一句；只是沟通不必挂。本会话没有议题看板的场景（例如远程私聊）填 0。" },
                 "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。" }
               },
               "required": ["role", "title", "content", "issue"],

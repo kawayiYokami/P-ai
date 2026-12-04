@@ -26,6 +26,12 @@ const TEAM_NOTICE_KIND: &str = "team_notice";
 /// 邮件标题的字符上限：超长不报错，截到上限。
 /// 标题现在同时是正文第一行（`# 标题`）与 `team_read` 单列返回的标题字段，两处都不该太长。
 const TEAM_MAIL_TITLE_MAX_CHARS: usize = 40;
+/// 发信没挂议题时的回执提示。
+///
+/// 挂议题是提议不是门槛：强制拦截会让「只是沟通」的邮件发不出去，也会把没有看板的
+/// 远程派活整条废掉。所以只在回执里提一句，由队长自己决定要不要补一条。
+const TEAM_SEND_ISSUE_NOTE: &str =
+    "当前智能体没有绑定的议题，如果派活了记得绑定议题，如果只是沟通请忽略";
 /// `team_read` 的条数：默认只读最近一条，上限 10。
 /// 上限是防后门用的——没有它，这条轻量路径就能被大 limit 用成整读入口。
 const TEAM_READ_LIMIT_DEFAULT: usize = 1;
@@ -1815,17 +1821,15 @@ fn builtin_team_send(
     if member_conversation_id.trim().is_empty() {
         return Err(format!("「{display_name}」还没有可用的会话"));
     }
-    // 派活必须挂议题：有看板的会话里，编号为 0 或议题不存在都直接拒，不让活落在看板之外。
-    // 没有看板的会话（远程私聊也能当队长）不校验——这条分支要是报错，远程派活整条就废了。
+    // 派活挂议题是提议不是门槛：没挂（编号 0 或议题不存在）照样发信，只在回执里提一句。
+    // 强制拦截会让「只是沟通」的邮件发不出去，也会让没有看板的远程派活整条废掉。
     let issue_number = args.issue;
+    let mut issue_note: Option<String> = None;
     if team_session_allows_kanban(state, session_id) {
         if issue_number == 0 {
-            return Err(
-                "派活必须挂议题：先用 kanban_upsert 新建一条，把编号填进 issue".to_string(),
-            );
-        }
-        if !kanban::kanban_issue_exists(state, &leader.id, issue_number)? {
-            return Err(format!("议题 #{issue_number} 不存在，先建议题再派活"));
+            issue_note = Some(TEAM_SEND_ISSUE_NOTE.to_string());
+        } else if !kanban::kanban_issue_exists(state, &leader.id, issue_number)? {
+            issue_note = Some(format!("议题 #{issue_number} 不存在。{TEAM_SEND_ISSUE_NOTE}"));
         }
     }
     let body = content.to_string();
@@ -1854,6 +1858,7 @@ fn builtin_team_send(
         "issueNumber": issue_number,
         "conversationId": member_conversation_id,
         "messageId": message_id,
+        "note": issue_note,
     }))
 }
 
