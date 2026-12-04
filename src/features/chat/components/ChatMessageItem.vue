@@ -69,9 +69,14 @@
             >
               <!-- 内容不设 flex-1：箭头要紧跟文字后面，而不是被推到行尾 -->
               <span class="flex min-w-0 items-center gap-1.5">
-                <!-- 流式中：已思考（X）· 用时 N · 当前状态，三段固定在一行，只有第三段随状态换 -->
-                <template v-if="block.isStreaming">
-                  <span class="ecall-status-capsule">
+                <!-- 外壳常驻：盒子几何与字体度量全在外壳上，只有「运行中」挂胶囊修饰类。
+                     两态共用同一套度量，所以从运行中切到完成时高度不变、下面的正文不跳。 -->
+                <span
+                  class="ecall-status-capsule"
+                  :class="{ 'ecall-status-capsule--streaming': block.isStreaming }"
+                >
+                  <!-- 流式中：已思考（X）· 用时 N · 当前状态，三段固定在一行，只有第三段随状态换 -->
+                  <template v-if="block.isStreaming">
                     <AppLoading size="0.62rem" />
                     <span class="ecall-status-capsule-text shrink-0">{{ t("chat.messageItem.thought") }}{{ streamingReasoningText }}</span>
                     <span v-if="statusElapsedText" class="ecall-status-capsule-text shrink-0">·</span>
@@ -80,24 +85,24 @@
                     <span v-if="streamingStepText" class="ecall-status-capsule-text shrink-0">{{ streamingStepText }}</span>
                     <span v-if="statusMainText" class="ecall-status-capsule-text shrink-0">·</span>
                     <span v-if="statusMainText" class="ecall-status-capsule-text">{{ statusMainText }}</span>
-                  </span>
-                </template>
-                <!-- 完成后：回到原来的过程条，形态不变 -->
-                <template v-else>
-                  <span v-if="hasActivityReasoning(block)" class="shrink-0 tabular-nums">
-                    {{ t("chat.messageItem.thought") }} <AnimatedCountText :target="block.activityReasoningCharCount || 0" />
-                  </span>
-                  <span v-else-if="!activityToolCountsLabel(block)" class="shrink-0">
-                    {{ t("chat.messageItem.notThought") }}
-                  </span>
-                  <span v-if="hasActivityReasoning(block) && activityToolCountsLabel(block)" class="inline-flex h-3 items-center text-base-content/40">·</span>
-                  <span
-                    v-if="activityToolCountsLabel(block)"
-                    class="min-w-0 truncate text-base-content/55"
-                  >
-                    {{ activityToolCountsLabel(block) }}
-                  </span>
-                </template>
+                  </template>
+                  <!-- 完成后：回到原来的过程条，形态不变 -->
+                  <template v-else>
+                    <span v-if="hasActivityReasoning(block)" class="shrink-0 tabular-nums">
+                      {{ t("chat.messageItem.thought") }} <AnimatedCountText :target="block.activityReasoningCharCount || 0" />
+                    </span>
+                    <span v-else-if="!activityToolCountsLabel(block)" class="shrink-0">
+                      {{ t("chat.messageItem.notThought") }}
+                    </span>
+                    <span v-if="hasActivityReasoning(block) && activityToolCountsLabel(block)" class="shrink-0 text-base-content/40">·</span>
+                    <span
+                      v-if="activityToolCountsLabel(block)"
+                      class="ecall-status-capsule-text text-base-content/55"
+                    >
+                      {{ activityToolCountsLabel(block) }}
+                    </span>
+                  </template>
+                </span>
               </span>
               <AppLoading
                 v-if="activityExpanding"
@@ -2052,20 +2057,27 @@ function openAttachmentPath(path: string) {
 /* 流式状态胶囊：与 ChatBubbleShell 原气泡头那颗完全同源（中性底、caption 字号、全圆角），
    只是位置从名字右边挪到了第二行，样式一个值都不改 */
 .ecall-status-capsule {
+  /* 外壳常驻两态：盒子几何与字体度量都在这里，只有「运行中」挂修饰类。
+     两态共用同一套度量，谁改 --app-text-xs-size 都同比例缩放，不会一边改一边失配。 */
   display: inline-flex;
   align-items: center;
   align-self: center;
   gap: 0.2rem;
-  line-height: 1;
+  line-height: 1.25;
   /* 数字等宽：已思考(N)、用时 N 秒都在变，比例数字每变一次就左右横跳 */
   font-variant-numeric: tabular-nums;
-  padding: 0.1rem 0.45rem;
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-  color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
+  padding-block: 0.1rem;
   font-size: var(--app-text-xs-size);
   min-width: 0;
   overflow: hidden;
+}
+
+/* 「运行中」才有的胶囊外观。只写装饰，绝不覆盖外壳的几何与字体度量。 */
+.ecall-status-capsule--streaming {
+  padding-inline: 0.45rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
 }
 
 .ecall-status-capsule-text {
