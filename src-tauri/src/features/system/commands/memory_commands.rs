@@ -1427,13 +1427,16 @@ async fn search_chat_history_slices(
 }
 
 #[tauri::command]
-fn open_external_url(url: String) -> Result<(), String> {
-    let trimmed = url.trim();
-    if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
-        return Err("Only http/https URLs are allowed.".to_string());
-    }
-    webbrowser::open(trimmed).map_err(|err| format!("Open browser failed: {err}"))?;
-    Ok(())
+async fn open_external_url(url: String) -> Result<(), String> {
+    offload_blocking("open_external_url", move || {
+        let trimmed = url.trim();
+        if !trimmed.starts_with("http://") && !trimmed.starts_with("https://") {
+            return Err("Only http/https URLs are allowed.".to_string());
+        }
+        webbrowser::open(trimmed).map_err(|err| format!("Open browser failed: {err}"))?;
+        Ok(())
+    })
+    .await
 }
 
 #[tauri::command]

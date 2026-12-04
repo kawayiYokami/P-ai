@@ -2460,10 +2460,14 @@ fn toggle_unarchived_conversation_pin_inner(
 }
 
 #[tauri::command]
-fn get_conversation_section_orders(
+async fn get_conversation_section_orders(
     state: State<'_, AppState>,
 ) -> Result<ConversationSectionOrders, String> {
-    get_conversation_section_orders_inner(state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("get_conversation_section_orders", move || {
+        get_conversation_section_orders_inner(&app_state)
+    })
+    .await
 }
 
 fn get_conversation_section_orders_inner(
@@ -2473,11 +2477,15 @@ fn get_conversation_section_orders_inner(
 }
 
 #[tauri::command]
-fn save_conversation_section_order(
+async fn save_conversation_section_order(
     input: SaveConversationSectionOrderInput,
     state: State<'_, AppState>,
 ) -> Result<SaveConversationSectionOrderOutput, String> {
-    save_conversation_section_order_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("save_conversation_section_order", move || {
+        save_conversation_section_order_inner(input, &app_state)
+    })
+    .await
 }
 
 fn save_conversation_section_order_inner(

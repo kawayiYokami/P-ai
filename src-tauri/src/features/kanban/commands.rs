@@ -44,11 +44,15 @@ fn kanban_emit_updated(state: &AppState, leader_conversation_id: &str) {
 }
 
 #[tauri::command]
-pub(crate) fn kanban_get_board(
+pub(crate) async fn kanban_get_board(
     input: KanbanBoardRequest,
     state: State<'_, AppState>,
 ) -> Result<KanbanBoardView, String> {
-    kanban_get_board_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("kanban_get_board", move || {
+        kanban_get_board_inner(input, &app_state)
+    })
+    .await
 }
 
 pub(crate) fn kanban_get_board_inner(
@@ -64,11 +68,15 @@ pub(crate) fn kanban_get_board_inner(
 }
 
 #[tauri::command]
-pub(crate) fn kanban_approve_issue(
+pub(crate) async fn kanban_approve_issue(
     input: KanbanApproveIssueRequest,
     state: State<'_, AppState>,
 ) -> Result<KanbanIssueView, String> {
-    kanban_approve_issue_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("kanban_approve_issue", move || {
+        kanban_approve_issue_inner(input, &app_state)
+    })
+    .await
 }
 
 pub(crate) fn kanban_approve_issue_inner(

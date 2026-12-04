@@ -1871,24 +1871,28 @@ fn storage_existing_directory_for_open(path: &PathBuf) -> Result<PathBuf, String
 }
 
 #[tauri::command]
-fn open_storage_usage_item_directory(
+async fn open_storage_usage_item_directory(
     state: State<'_, AppState>,
     input: OpenStorageUsageItemDirectoryInput,
 ) -> Result<(), String> {
-    let item_id = input.item_id.trim();
-    let target = storage_usage_target_path(&state, item_id)
-        .ok_or_else(|| format!("未知存储分类：{item_id}"))?;
-    let app_root = app_root_from_data_path(&state.data_path);
-    let open_dir = storage_existing_directory_for_open(&target)?;
-    let canonical_root = app_root.canonicalize().unwrap_or(app_root);
-    let canonical_open_dir = open_dir.canonicalize().unwrap_or(open_dir.clone());
-    if !canonical_open_dir.starts_with(&canonical_root) {
-        return Err(format!(
-            "拒绝打开应用私有目录之外的路径，path={}",
-            canonical_open_dir.display()
-        ));
-    }
-    open_shell_path_in_file_manager(&canonical_open_dir)
+    let app_state = state.inner().clone();
+    offload_blocking("open_storage_usage_item_directory", move || {
+        let item_id = input.item_id.trim();
+        let target = storage_usage_target_path(&app_state, item_id)
+            .ok_or_else(|| format!("未知存储分类：{item_id}"))?;
+        let app_root = app_root_from_data_path(&app_state.data_path);
+        let open_dir = storage_existing_directory_for_open(&target)?;
+        let canonical_root = app_root.canonicalize().unwrap_or(app_root);
+        let canonical_open_dir = open_dir.canonicalize().unwrap_or(open_dir.clone());
+        if !canonical_open_dir.starts_with(&canonical_root) {
+            return Err(format!(
+                "拒绝打开应用私有目录之外的路径，path={}",
+                canonical_open_dir.display()
+            ));
+        }
+        open_shell_path_in_file_manager(&canonical_open_dir)
+    })
+    .await
 }
 
 fn cleanup_storage_legacy_scope(

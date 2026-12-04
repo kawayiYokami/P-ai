@@ -10,28 +10,34 @@ const AUTOSTART_LAUNCH_FLAG: &str = "--autostart";
 
 /// 读取当前是否已注册开机自启。
 #[tauri::command]
-fn get_autostart_enabled(app: AppHandle) -> Result<bool, String> {
-    app.autolaunch()
-        .is_enabled()
-        .map_err(|err| format!("读取开机自启状态失败：{err}"))
+async fn get_autostart_enabled(app: AppHandle) -> Result<bool, String> {
+    offload_blocking("get_autostart_enabled", move || {
+        app.autolaunch()
+            .is_enabled()
+            .map_err(|err| format!("读取开机自启状态失败：{err}"))
+    })
+    .await
 }
 
 /// 开启 / 关闭开机自启，返回落定后的实际状态。
 #[tauri::command]
-fn set_autostart_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
-    let manager = app.autolaunch();
-    if enabled {
+async fn set_autostart_enabled(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    offload_blocking("set_autostart_enabled", move || {
+        let manager = app.autolaunch();
+        if enabled {
+            manager
+                .enable()
+                .map_err(|err| format!("开启开机自启失败：{err}"))?;
+        } else {
+            manager
+                .disable()
+                .map_err(|err| format!("关闭开机自启失败：{err}"))?;
+        }
         manager
-            .enable()
-            .map_err(|err| format!("开启开机自启失败：{err}"))?;
-    } else {
-        manager
-            .disable()
-            .map_err(|err| format!("关闭开机自启失败：{err}"))?;
-    }
-    manager
-        .is_enabled()
-        .map_err(|err| format!("读取开机自启状态失败：{err}"))
+            .is_enabled()
+            .map_err(|err| format!("读取开机自启状态失败：{err}"))
+    })
+    .await
 }
 
 /// 启动期自愈：已开启自启时按当前可执行文件路径重写一次注册项。

@@ -952,11 +952,15 @@ fn mcp_oauth_cancel_inner(input: McpServerIdInput) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn mcp_oauth_status(
+async fn mcp_oauth_status(
     input: McpServerIdInput,
     state: State<'_, AppState>,
 ) -> Result<McpOAuthStatusResult, String> {
-    mcp_oauth_status_inner(input, state.inner())
+    let app_state = state.inner().clone();
+    offload_blocking("mcp_oauth_status", move || {
+        mcp_oauth_status_inner(input, &app_state)
+    })
+    .await
 }
 
 fn mcp_oauth_status_inner(

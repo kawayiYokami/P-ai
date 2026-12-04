@@ -1569,21 +1569,27 @@ async fn clear_recent_runtime_logs() -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn append_runtime_log_probe(message: Option<String>, level: Option<String>) -> Result<bool, String> {
-    let msg = message
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or("运行日志窗口已打开");
-    // 探针按调用方声明的级别落盘：排障链路需要和同链路的后端日志落在同一级别，
-    // 否则用户得在日志窗口的级别过滤器之间来回切。
-    match level.as_deref().map(str::trim) {
-        Some("debug") => runtime_log_debug(format!("[系统] {}", msg)),
-        Some("warn") => runtime_log_warn(format!("[系统] {}", msg)),
-        Some("error") => runtime_log_error(format!("[系统] {}", msg)),
-        _ => runtime_log_info(format!("[系统] {}", msg)),
-    }
-    Ok(true)
+async fn append_runtime_log_probe(
+    message: Option<String>,
+    level: Option<String>,
+) -> Result<bool, String> {
+    offload_blocking("append_runtime_log_probe", move || {
+        let msg = message
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("运行日志窗口已打开");
+        // 探针按调用方声明的级别落盘：排障链路需要和同链路的后端日志落在同一级别，
+        // 否则用户得在日志窗口的级别过滤器之间来回切。
+        match level.as_deref().map(str::trim) {
+            Some("debug") => runtime_log_debug(format!("[系统] {}", msg)),
+            Some("warn") => runtime_log_warn(format!("[系统] {}", msg)),
+            Some("error") => runtime_log_error(format!("[系统] {}", msg)),
+            _ => runtime_log_info(format!("[系统] {}", msg)),
+        }
+        Ok(true)
+    })
+    .await
 }
 
 fn estimate_json_bytes<T: Serialize>(value: &T) -> usize {
@@ -2080,16 +2086,17 @@ mod runtime_log_pipeline_tests {
             logs.entries.clear();
             logs.total_bytes = 0;
         }
-        append_runtime_log_probe(
-            Some("日志窗口探针".to_string()),
-            Some("warn".to_string()),
-        )
-        .expect("probe");
-        // 读取命令已迁到 blocking 线程池，测试里自建一个当前线程运行时来驱动。
+        // 探针与读取命令都已迁到 blocking 线程池，测试里自建一个当前线程运行时来驱动。
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .expect("build tokio runtime");
+        runtime
+            .block_on(append_runtime_log_probe(
+                Some("日志窗口探针".to_string()),
+                Some("warn".to_string()),
+            ))
+            .expect("probe");
         let logs = runtime
             .block_on(list_recent_runtime_logs())
             .expect("list recent runtime logs");

@@ -91,36 +91,39 @@ struct NativeNotificationDemoResult {
 }
 
 #[tauri::command]
-fn demo_send_native_notification(app: AppHandle) -> Result<NativeNotificationDemoResult, String> {
-    use tauri_plugin_notification::NotificationExt;
+async fn demo_send_native_notification(app: AppHandle) -> Result<NativeNotificationDemoResult, String> {
+    offload_blocking("demo_send_native_notification", move || {
+        use tauri_plugin_notification::NotificationExt;
 
-    let sent_at = now_local_rfc3339();
-    let title = "PAI Demo 原生通知".to_string();
-    let body = format!("这是从 Demo 页发出的测试通知。时间：{sent_at}");
-    let permission_before = app
-        .notification()
-        .permission_state()
-        .map_err(|err| format!("读取通知权限失败：{err}"))?;
-    send_native_notification(&app, &title, &body, true)?;
-    let permission_after = app
-        .notification()
-        .permission_state()
-        .map_err(|err| format!("读取通知权限失败：{err}"))?;
+        let sent_at = now_local_rfc3339();
+        let title = "PAI Demo 原生通知".to_string();
+        let body = format!("这是从 Demo 页发出的测试通知。时间：{sent_at}");
+        let permission_before = app
+            .notification()
+            .permission_state()
+            .map_err(|err| format!("读取通知权限失败：{err}"))?;
+        send_native_notification(&app, &title, &body, true)?;
+        let permission_after = app
+            .notification()
+            .permission_state()
+            .map_err(|err| format!("读取通知权限失败：{err}"))?;
 
-    runtime_log_info(format!(
-        "[系统] 完成 之前权限={} 之后权限={} 发送时间={}",
-        permission_before,
-        permission_after,
-        sent_at
-    ));
+        runtime_log_info(format!(
+            "[系统] 完成 之前权限={} 之后权限={} 发送时间={}",
+            permission_before,
+            permission_after,
+            sent_at
+        ));
 
-    Ok(NativeNotificationDemoResult {
-        permission_before: permission_before.to_string(),
-        permission_after: permission_after.to_string(),
-        title,
-        body,
-        sent_at,
+        Ok(NativeNotificationDemoResult {
+            permission_before: permission_before.to_string(),
+            permission_after: permission_after.to_string(),
+            title,
+            body,
+            sent_at,
+        })
     })
+    .await
 }
 
 
@@ -403,12 +406,20 @@ fn host_runtime_prerequisite_installed(kind: &str) -> Result<bool, String> {
 }
 
 #[tauri::command]
-fn get_host_runtime_prerequisites() -> HostRuntimePrerequisites {
-    HostRuntimePrerequisites {
-        git_installed: host_runtime_prerequisite_installed("git").unwrap_or(false),
-        node_installed: host_runtime_prerequisite_installed("node").unwrap_or(false),
-        rg_installed: host_runtime_prerequisite_installed("rg").unwrap_or(false),
-    }
+async fn get_host_runtime_prerequisites() -> HostRuntimePrerequisites {
+    offload_blocking("get_host_runtime_prerequisites", move || {
+        Ok(HostRuntimePrerequisites {
+            git_installed: host_runtime_prerequisite_installed("git").unwrap_or(false),
+            node_installed: host_runtime_prerequisite_installed("node").unwrap_or(false),
+            rg_installed: host_runtime_prerequisite_installed("rg").unwrap_or(false),
+        })
+    })
+    .await
+    .unwrap_or(HostRuntimePrerequisites {
+        git_installed: false,
+        node_installed: false,
+        rg_installed: false,
+    })
 }
 
 #[cfg(target_os = "windows")]
@@ -1811,9 +1822,15 @@ async fn reset_chat_shell_workspace(
 }
 
 #[tauri::command]
-fn get_default_chat_shell_workspace_path(state: State<'_, AppState>) -> Result<String, String> {
-    let root = terminal_default_session_root_canonical(&state)?;
-    Ok(shell_workspace_display_path(&root))
+async fn get_default_chat_shell_workspace_path(
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let app_state = state.inner().clone();
+    offload_blocking("get_default_chat_shell_workspace_path", move || {
+        let root = terminal_default_session_root_canonical(&app_state)?;
+        Ok(shell_workspace_display_path(&root))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -3051,7 +3068,7 @@ async fn open_file_reader_directory_target(
         }
         match target_kind {
             "vscode" => open_directory_in_vscode(&path),
-            "explorer" | "file-manager" => open_local_file_directory(raw_path.to_string()),
+            "explorer" | "file-manager" => open_local_file_directory_inner(raw_path.to_string()),
             _ => Err(format!("Unsupported open target: {target_kind}")),
         }
     })
@@ -3079,7 +3096,14 @@ async fn open_file_reader_directory_shell(
 }
 
 #[tauri::command]
-fn open_local_file_directory(path: String) -> Result<(), String> {
+async fn open_local_file_directory(path: String) -> Result<(), String> {
+    offload_blocking("open_local_file_directory", move || {
+        open_local_file_directory_inner(path)
+    })
+    .await
+}
+
+fn open_local_file_directory_inner(path: String) -> Result<(), String> {
     let raw_path = path.trim();
     if raw_path.is_empty() {
         return Err("path is required".to_string());
@@ -3116,17 +3140,20 @@ fn open_local_file_directory(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn open_file_with_default_program(path: String) -> Result<(), String> {
-    let raw_path = path.trim();
-    if raw_path.is_empty() {
-        return Err("path is required".to_string());
-    }
-    let file_path = PathBuf::from(raw_path);
-    if !file_path.exists() {
-        return Err(format!("File not found: {raw_path}"));
-    }
-    tauri_plugin_opener::open_path(raw_path, None::<&str>)
-        .map_err(|err| format!("Failed to open file: {err}"))
+async fn open_file_with_default_program(path: String) -> Result<(), String> {
+    offload_blocking("open_file_with_default_program", move || {
+        let raw_path = path.trim();
+        if raw_path.is_empty() {
+            return Err("path is required".to_string());
+        }
+        let file_path = PathBuf::from(raw_path);
+        if !file_path.exists() {
+            return Err(format!("File not found: {raw_path}"));
+        }
+        tauri_plugin_opener::open_path(raw_path, None::<&str>)
+            .map_err(|err| format!("Failed to open file: {err}"))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -3146,7 +3173,7 @@ mod opener_source_guard_tests {
             .expect("open_local_file_directory 存在");
         let tail = &SOURCE[start..];
         let end = tail
-            .find("\n#[tauri::command]\nfn open_file_with_default_program")
+            .find("\n#[tauri::command]\nasync fn open_file_with_default_program")
             .expect("下一命令边界存在");
         let body = &tail[..end];
 
@@ -3171,7 +3198,7 @@ mod opener_source_guard_tests {
             .expect("open_local_file_directory 存在");
         let tail = &SOURCE[start..];
         let end = tail
-            .find("\n#[tauri::command]\nfn open_file_with_default_program")
+            .find("\n#[tauri::command]\nasync fn open_file_with_default_program")
             .expect("下一命令边界存在");
         let body = &tail[..end];
 
