@@ -142,7 +142,21 @@ const statusText = computed(() => {
   return props.item.available ? version : `${version} · ${t("config.persona.external.unavailableHint")}`;
 });
 
+// 后端外部智能体命令已迁结构化错误：失败值形如 { kind, ... }，展示层按 kind 出文案。
+const EXTERNAL_AGENT_ERROR_TEXT: Record<string, string> = {
+  missingAgentId: "缺少智能体标识。",
+  agentNotFound: "找不到这个智能体。",
+  notExternalAgent: "这个智能体不是外部执行者。",
+  cliNotFound: "找不到这条 CLI。",
+  agentInUse: "这个人格正在被会话使用，不能停用。",
+  storage: "读写外部智能体配置失败。",
+};
+
 function errorMessage(error: unknown): string {
+  if (error && typeof error === "object" && !(error instanceof Error)) {
+    const kind = String((error as { kind?: unknown }).kind || "").trim();
+    if (kind) return EXTERNAL_AGENT_ERROR_TEXT[kind] || kind;
+  }
   return error instanceof Error ? error.message : String(error);
 }
 

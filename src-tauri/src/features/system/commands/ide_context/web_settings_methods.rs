@@ -162,7 +162,8 @@ fn ide_chat_set_external_agent_model_for_web_settings(
         &input.agent_id,
         input.model.as_deref(),
         input.thinking_level.as_deref(),
-    )?;
+    )
+    .map_err(|err| err.to_string())?;
     ide_chat_serialize(())
 }
 
@@ -180,7 +181,8 @@ fn ide_chat_set_conversation_external_model_for_web_settings(
         input.model.as_deref(),
         input.thinking_level.as_deref(),
         input.update_thinking_level,
-    )?;
+    )
+    .map_err(|err| err.to_string())?;
     ide_chat_serialize(())
 }
 

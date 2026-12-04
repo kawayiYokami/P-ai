@@ -1662,41 +1662,6 @@ async fn submit_chat_message(
     submit_chat_message_inner(input, state.inner(), Some(on_delta)).await
 }
 
-/// 联调用：把一个会话临时登记成外部会话。
-///
-/// 正式的入口应当是「新建队员会话时指定外部智能体」；这条命令是让链路能被打通、
-/// 能真机验证的一次性手段，**不是**「切换执行者」的能力——release 构建里它直接拒绝。
-///
-/// 登记进会话运行时槽，不写会话元数据：元数据是落盘的长期数据，联调绑定写进去之后，
-/// 人格撤销了它还在，下一轮会被当成执行配置。槽只在进程内，重启即失效，也不会被别的
-/// 调试实例看到。
-#[tauri::command]
-async fn dev_bind_external_agent(
-    conversation_id: String,
-    backend: String,
-    program: Option<String>,
-    cwd: Option<String>,
-    state: State<'_, AppState>,
-) -> Result<(), String> {
-    if !cfg!(debug_assertions) {
-        return Err("dev_bind_external_agent 只在开发构建里可用。".to_string());
-    }
-    let normalize = |value: Option<String>| {
-        value
-            .map(|item| item.trim().to_string())
-            .filter(|item| !item.is_empty())
-    };
-    let binding = ExternalAgentBinding {
-        backend: backend.trim().to_string(),
-        program: normalize(program),
-        cwd: normalize(cwd),
-        session_id: None,
-        model: None,
-        thinking_level: None,
-    };
-    write_dev_external_binding(state.inner(), &conversation_id, binding)
-}
-
 #[tauri::command]
 async fn send_chat_message(
     input: SendChatRequest,

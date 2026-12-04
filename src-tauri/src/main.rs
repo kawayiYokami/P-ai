@@ -1599,7 +1599,6 @@ fn main() {
             confirm_plan_and_continue,
             submit_chat_message,
             send_chat_message,
-            dev_bind_external_agent,
             automation_list_tasks,
             send_user_mention_message,
             submit_user_async_delegate,

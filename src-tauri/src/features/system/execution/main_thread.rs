@@ -22,6 +22,19 @@ where
     T: Send + 'static,
     F: FnOnce() -> Result<T, String> + Send + 'static,
 {
+    offload_blocking_with_error(name, f).await
+}
+
+/// 同 `offload_blocking`，但错误类型由调用方指定。
+///
+/// 结构化错误命令走这里：`offload_blocking` 把错误固定成 `String`，结构化错误为了穿过
+/// 这层只能先转成文案、分类随之丢失。线程守卫与 `JoinError` 映射仍只维护在这一处。
+async fn offload_blocking_with_error<T, E, F>(name: &'static str, f: F) -> Result<T, E>
+where
+    T: Send + 'static,
+    E: Send + 'static + From<String>,
+    F: FnOnce() -> Result<T, E> + Send + 'static,
+{
     tokio::task::spawn_blocking(move || {
         // 运行时正证：debug 构建下一次错漏调用即报出命令名，验收时 grep 该关键字必须为 0。
         if let Some(main_thread) = MAIN_THREAD_ID.get() {
@@ -39,6 +52,6 @@ where
         f()
     })
     .await
-    // panic 被限制在 blocking 线程，错误形状仍保持 `Result<_, String>`，前端零感知。
-    .map_err(|err| format!("{name} 任务异常：{err}"))?
+    // panic 被限制在 blocking 线程，任务异常归到调用方错误类型的内部缺陷一类。
+    .map_err(|err| E::from(format!("{name} 任务异常：{err}")))?
 }

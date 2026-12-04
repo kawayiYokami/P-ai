@@ -48,21 +48,17 @@ fn external_turn_request(
 
 /// 读这一轮该走哪个外部执行者。
 ///
-/// 判据分四层，顺序不能换：
+/// 判据分三层，顺序不能换：
 ///
-/// 1. **联调登记优先**（`dev_external_binding`，只由 `dev_bind_external_agent` 写在会话
-///    运行时槽里）。它只活在进程内、不落盘，是「把这一轮交给某个外部 CLI」的显式开关；
-///    正式分派不依赖它，它也不会被任何旧快照冒充。
-/// 2. **只有队员会话可能走外部**（`team.membership` 有值）。普通会话、队长会话、远程联系人
+/// 1. **只有队员会话可能走外部**（`team.membership` 有值）。普通会话、队长会话、远程联系人
 ///    会话永远内置——执行者由会话身份决定，不由「人格上有没有 external」决定。否则用户把某个
 ///    人格配成外部之后，所有用到它的普通会话都会被换成外部 CLI 执行。
-/// 3. **执行身份**（backend、program、cwd）从队员人格的 `external` 现读：人格上换了程序，
-///    下一轮就按新的起，不在会话上留副本。
-/// 4. **模型与档位属于会话**：这条会话选过就以会话记录为准；没选过（首轮）才用智能体上那份
+/// 2. **执行身份**（backend、program、cwd）从队员人格的 `external` 现读：人格上换了程序，
+///    下一轮就按新的起，不在会话上留副本。会话绑定里的 `session_id` 只在这一轮实际要起的
+///    可执行体与写回那一刻相同时采纳（`same_external_cli_identity`）——换模型或档位不算换
+///    CLI，续接照旧；换了程序就是另一个可执行体，宁可新建。
+/// 3. **模型与档位属于会话**：这条会话选过就以会话记录为准；没选过（首轮）才用智能体上那份
 ///    默认值，并在写回时落到会话。智能体上那份只是「新建时的默认值」。
-/// 5. 会话绑定里的 `session_id` 只在这一轮实际要起的可执行体与写回那一刻相同时采纳
-///    （`same_external_cli_identity`）——换模型或档位不算换 CLI，续接照旧；换了程序就是另一个
-///    可执行体，宁可新建。
 ///
 /// 委托线程不在这里判：委托有自己的一条路径，按目标人格直读 spec
 /// （`delegate_runtime::delegate_external_spec`），不走本函数。
@@ -74,12 +70,6 @@ fn read_conversation_external_binding(
     state: &AppState,
     conversation_id: &str,
 ) -> Option<ExternalAgentBinding> {
-    // 联调登记是显式来源，排在最前：它只活在进程内，由 `dev_bind_external_agent` 写入，
-    // 正式分派不依赖它，也不会被任何旧快照冒充。
-    if let Some(dev) = read_dev_external_binding(state, conversation_id) {
-        return Some(dev);
-    }
-
     let Ok(meta) = conversation_service_v2().get_conversation_meta(state, conversation_id) else {
         // 会话不在会话库里 = 委托线程。委托的执行者由它的目标人格决定，
         // 那条路径不经过这里，也就不该在这里替它猜一个。
@@ -228,61 +218,6 @@ pub(crate) fn external_cli_target(backend: &str, program: Option<&str>) -> Optio
     Some((family, explicit.map(str::to_string).unwrap_or(default_program)))
 }
 
-/// 联调登记的外部执行者：只在开发构建里可能非空，进程内有效、重启即失效。
-fn read_dev_external_binding(
-    state: &AppState,
-    conversation_id: &str,
-) -> Option<ExternalAgentBinding> {
-    let slots = lock_conversation_runtime_slots(state).ok()?;
-    slots
-        .get(conversation_id)
-        .and_then(|slot| slot.dev_external_binding.clone())
-}
-
-/// 写入联调登记（`dev_bind_external_agent` 与联调续接写回共用）。
-///
-/// 正式构建里没有调用点能走到这里：`dev_bind_external_agent` 先拒绝，写回也只在这条登记
-/// 已存在时回写它。登记不落盘，所以生产分派既读不到它，也不会被残留数据带走。
-fn write_dev_external_binding(
-    state: &AppState,
-    conversation_id: &str,
-    binding: ExternalAgentBinding,
-) -> Result<(), String> {
-    let mut slots = lock_conversation_runtime_slots(state)?;
-    conversation_slot_mut(&mut slots, conversation_id).dev_external_binding = Some(binding);
-    Ok(())
-}
-
-/// 联调登记的续接写回：**身份比较与更新在同一把槽锁内完成**。
-///
-/// 分两次取锁会留一个窗口：这次比完身份、还没写回时，`dev_bind_external_agent` 把会话重绑成
-/// 另一个 CLI，写回就会把那条新登记覆盖成「旧绑定 + 旧 session」——正是要防的混账。
-///
-/// 返回 `true` 表示这条会话有联调登记、写回已在本函数内处理完（身份不同则不写，让旧 session
-/// 作废）；`false` 表示没有登记，调用方继续走会话元数据。
-fn write_back_dev_external_session_id(
-    state: &AppState,
-    conversation_id: &str,
-    binding: &ExternalAgentBinding,
-    session_id: &str,
-) -> Result<bool, String> {
-    let mut slots = lock_conversation_runtime_slots(state)?;
-    // 用 `get_mut` 而不是 `conversation_slot_mut`：没有登记就不该为它造一条空槽。
-    let Some(slot) = slots.get_mut(conversation_id) else {
-        return Ok(false);
-    };
-    let Some(dev) = slot.dev_external_binding.as_mut() else {
-        return Ok(false);
-    };
-    // 本轮执行期间可能被重绑成另一个 CLI：旧轮的 session id 属于旧 CLI，写进新绑定
-    // 就成了两边的乱账。身份同一才续写，不同就让这条 session 作废，下一轮按新绑定新建。
-    if !same_external_cli_identity(dev, binding) {
-        return Ok(true);
-    }
-    dev.session_id = Some(session_id.to_string());
-    Ok(true)
-}
-
 /// 把这一轮拿到的续接 id 写回会话绑定，下一次执行从这里续上。
 ///
 /// `is_delegate_conversation` 由调用方从本轮开头已经取到的委托快照给出，这里不再整读一次。
@@ -302,11 +237,6 @@ fn write_back_external_session_id(
         return Ok(());
     };
     if binding.session_id.as_deref() == Some(session_id) {
-        return Ok(());
-    }
-    // 联调登记的执行者只活在进程内：续接 id 也写回槽里，会话元数据里没有它的副本，
-    // 也就不会留下一个「谁都读不到、却还在数据里」的旧快照。
-    if write_back_dev_external_session_id(state, conversation_id, binding, session_id)? {
         return Ok(());
     }
     let mut next = binding.clone();

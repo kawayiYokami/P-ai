@@ -910,12 +910,6 @@ struct ConversationRuntimeSlot {
     /// 收尾环节只认自己的令牌——认不上就说明这一轮已被用户紧接着发起的新一轮接管，
     /// 此时必须静默退出。
     round_owner: String,
-    /// 联调期显式登录的外部执行者，由 `dev_bind_external_agent` 写入。
-    ///
-    /// 只活在进程内：重启即失效，不落盘、不进会话元数据。正式分派不看它——会话外部执行
-    /// 由队员身份决定（`read_conversation_external_binding`），这里只是开发构建里把一轮
-    /// 交给外部 CLI 的显式开关。
-    dev_external_binding: Option<ExternalAgentBinding>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -983,7 +977,6 @@ impl Default for ConversationRuntimeSlot {
             wheelchair_suggestion: None,
             last_activity_at: String::new(),
             round_owner: String::new(),
-            dev_external_binding: None,
         }
     }
 }

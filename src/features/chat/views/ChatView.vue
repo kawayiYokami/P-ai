@@ -2939,6 +2939,21 @@ const currentSessionExternalModel = computed<string | null>(() =>
   }).model,
 );
 
+// 后端外部智能体命令已迁结构化错误：失败值形如 { kind, ... }，展示层按 kind 出文案。
+const EXTERNAL_MODEL_ERROR_TEXT: Record<string, string> = {
+  missingConversationId: "缺少会话标识。",
+  notExternalAgent: "当前智能体不是外部执行者。",
+  storage: "读写会话记录失败。",
+};
+
+function externalModelErrorMessage(error: unknown): string {
+  if (error && typeof error === "object" && !(error instanceof Error)) {
+    const kind = String((error as { kind?: unknown }).kind || "").trim();
+    if (kind) return EXTERNAL_MODEL_ERROR_TEXT[kind] || kind;
+  }
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * 换模型：写在这条会话上，下一轮就按新模型跑。
  *
@@ -2969,8 +2984,7 @@ async function commitExternalModel(value: string | null, thinkingLevel: string |
       thinkingLevel: updateThinkingLevel ? nextThinkingLevel : undefined,
     };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    showTransientNotice(`切换模型失败：${message}`, "error");
+    showTransientNotice(`切换模型失败：${externalModelErrorMessage(error)}`, "error");
   }
 }
 

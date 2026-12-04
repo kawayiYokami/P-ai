@@ -93,6 +93,47 @@ impl ExternalAgentModels {
     }
 }
 
+/// 改外部智能体模型时的失败分类。
+///
+/// 前四类需要展示给用户（缺参、找不到人格、不是外部执行者），最后一类是内部缺陷：读写人格
+/// 配置或会话记录失败。不用 `String` 承载，是因为调用方要按类别决定提示与能否重试，而不是
+/// 解析文本。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum ExternalAgentModelError {
+    /// 入参没给 agentId。
+    MissingAgentId,
+    /// 入参没给 conversationId。
+    MissingConversationId,
+    /// 按 id 找不到这个人格。
+    AgentNotFound { agent_id: String },
+    /// 人格存在但不是外部执行者，改模型没有意义。
+    NotExternalAgent { agent_id: String },
+    /// 读写人格配置或会话记录失败（内部缺陷）。
+    Storage { message: String },
+}
+
+impl std::fmt::Display for ExternalAgentModelError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingAgentId => write!(f, "改模型需要 agentId。"),
+            Self::MissingConversationId => write!(f, "改会话模型需要 conversationId。"),
+            Self::AgentNotFound { agent_id } => write!(f, "找不到智能体 {agent_id}。"),
+            Self::NotExternalAgent { agent_id } => {
+                write!(f, "智能体 {agent_id} 不是外部执行者。")
+            }
+            Self::Storage { message } => write!(f, "读写外部智能体配置失败：{message}"),
+        }
+    }
+}
+
+/// 配置与会话读写的既有失败都是 `String`，统一归到内部缺陷那一类。
+impl From<String> for ExternalAgentModelError {
+    fn from(message: String) -> Self {
+        Self::Storage { message }
+    }
+}
+
 /// 问一条外部 CLI 它支持哪些模型。
 ///
 /// `program` 为空时按 `backend` 同名可执行文件去找（`external.program` 就是这么存的）。
@@ -127,7 +168,7 @@ async fn refresh_external_agent_models(
     backend: String,
     program: String,
     state: State<'_, AppState>,
-) -> Result<ExternalAgentModels, String> {
+) -> Result<ExternalAgentModels, ExternalAgentModelError> {
     Ok(refresh_external_agent_models_inner(&state, &backend, &program).await)
 }
 
@@ -144,10 +185,10 @@ async fn set_external_agent_model(
     model: Option<String>,
     thinking_level: Option<String>,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<(), ExternalAgentModelError> {
     let app_state = state.inner().clone();
     // 命中=写人格配置（state_write_agents_cached 落盘）。
-    offload_blocking("set_external_agent_model", move || {
+    offload_blocking_with_error("set_external_agent_model", move || {
         set_external_agent_model_inner(
             &app_state,
             &agent_id,
@@ -163,10 +204,10 @@ fn set_external_agent_model_inner(
     agent_id: &str,
     model: Option<&str>,
     thinking_level: Option<&str>,
-) -> Result<(), String> {
+) -> Result<(), ExternalAgentModelError> {
     let agent_id = agent_id.trim().to_string();
     if agent_id.is_empty() {
-        return Err("改模型需要 agentId。".to_string());
+        return Err(ExternalAgentModelError::MissingAgentId);
     }
     let normalize = |value: Option<&str>| {
         value
@@ -179,10 +220,10 @@ fn set_external_agent_model_inner(
 
     let mut agents = state_read_agents_cached(state)?;
     let Some(index) = agents.iter().position(|agent| agent.id.trim() == agent_id) else {
-        return Err(format!("找不到智能体 {agent_id}。"));
+        return Err(ExternalAgentModelError::AgentNotFound { agent_id });
     };
     let Some(spec) = agents[index].external.as_mut() else {
-        return Err(format!("智能体 {agent_id} 不是外部执行者。"));
+        return Err(ExternalAgentModelError::NotExternalAgent { agent_id });
     };
     spec.model = model.clone();
     spec.thinking_level = thinking_level.clone();
@@ -206,10 +247,10 @@ async fn set_conversation_external_model(
     thinking_level: Option<String>,
     update_thinking_level: Option<bool>,
     state: State<'_, AppState>,
-) -> Result<(), String> {
+) -> Result<(), ExternalAgentModelError> {
     let app_state = state.inner().clone();
     // 命中=conversation_service_v2：读会话元数据再写回（落盘）。
-    offload_blocking("set_conversation_external_model", move || {
+    offload_blocking_with_error("set_conversation_external_model", move || {
         set_conversation_external_model_inner(
             &app_state,
             &conversation_id,
@@ -246,10 +287,10 @@ fn set_conversation_external_model_inner(
     model: Option<&str>,
     thinking_level: Option<&str>,
     update_thinking_level: bool,
-) -> Result<(), String> {
+) -> Result<(), ExternalAgentModelError> {
     let conversation_id = conversation_id.trim();
     if conversation_id.is_empty() {
-        return Err("改会话模型需要 conversationId。".to_string());
+        return Err(ExternalAgentModelError::MissingConversationId);
     }
     let normalize = |value: Option<&str>| {
         value
@@ -268,7 +309,7 @@ fn set_conversation_external_model_inner(
         .find(|agent| agent.id.trim() == agent_id)
         .and_then(|agent| agent.external.as_ref())
     else {
-        return Err(format!("智能体 {agent_id} 不是外部执行者。"));
+        return Err(ExternalAgentModelError::NotExternalAgent { agent_id });
     };
     let fresh = binding_from_spec(spec);
     // 会话上记的执行者与人格现配是同一个 CLI 才沿用那份快照（续接 id 在里面）；
