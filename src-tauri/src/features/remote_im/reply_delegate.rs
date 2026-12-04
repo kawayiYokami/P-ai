@@ -76,23 +76,40 @@ fn read_remote_im_reply_delegate_snapshot_messages(
 
 fn remote_im_reply_delegate_resolve_context_window_tokens(
     state: &AppState,
+    conversation_id: &str,
     preferred_api_config_id: Option<&str>,
-) -> Result<u32, String> {
-    let app_config = state_read_config_cached(state)?;
-    Ok(
-        resolve_selected_api_config(&app_config, preferred_api_config_id)
-            .map(|api| api.context_window_tokens)
-            .unwrap_or(0),
-    )
+) -> u32 {
+    let app_config = match state_read_config_cached(state) {
+        Ok(config) => config,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[库房] 读取配置失败，token 门禁本次不生效，conversation_id={}，原因={}",
+                conversation_id, err
+            ));
+            return 0;
+        }
+    };
+    match resolve_selected_api_config(&app_config, preferred_api_config_id) {
+        Some(api) => api.context_window_tokens,
+        None => {
+            runtime_log_warn(format!(
+                "[库房] 未解析到模型上下文窗口，token 门禁本次不生效，conversation_id={}",
+                conversation_id
+            ));
+            0
+        }
+    }
 }
 
-/// 专家取货兜底：冻结快照前进入统一唤醒压缩门禁，满足「超 70% token」或「空闲超 24 小时」
-/// 任一条件即就地摘要，压缩边界严格止步于已处理游标；失败只记日志不阻断委托。返回是否真的压了。
+/// 专家取货兜底：冻结快照前进入统一唤醒压缩门禁，满足「超 70% token」或「最后一条助理消息
+/// 距今 ≥ 24 小时（上下文缓存失效）」任一条件即就地摘要，压缩边界严格止步于已处理游标；
+/// 失败只记日志不阻断委托。返回是否真的压了。
 fn remote_im_reply_delegate_compress_if_exceeded(
     state: &AppState,
     contact_id: &str,
     conversation_id: &str,
     trigger_message_id: &str,
+    snapshot_messages: &[ChatMessage],
     context_window_tokens: u32,
 ) -> bool {
     let boundary_message_id = match remote_im_contact_processed_cursor(state, contact_id) {
@@ -112,6 +129,7 @@ fn remote_im_reply_delegate_compress_if_exceeded(
         boundary_message_id.as_deref(),
         RemoteImWakeCompactionMode::FallbackIfDue {
             context_window_tokens,
+            snapshot_messages,
         },
     ) {
         Ok(RemoteImDynamicWakeCompactionOutcome::Applied) => {
@@ -161,13 +179,15 @@ fn remote_im_reply_delegate_register(
     if !force_memory_prompt_snapshot {
         let context_window_tokens = remote_im_reply_delegate_resolve_context_window_tokens(
             state,
+            conversation_id,
             root_meta.preferred_api_config_id.as_deref(),
-        )?;
+        );
         if remote_im_reply_delegate_compress_if_exceeded(
             state,
             contact_id,
             conversation_id,
             trigger_message_id,
+            &prompt_snapshot_messages,
             context_window_tokens,
         ) {
             prompt_snapshot_messages = read_remote_im_reply_delegate_snapshot_messages(

@@ -2,18 +2,23 @@ const REMOTE_IM_WAKE_COMPACTION_MIN_BLOCK_MESSAGE_COUNT: usize = 14;
 /// 远程群聊专家取货兜底压缩阈值：占模型上下文窗口的比例。
 /// 独立于全局 `FORCE_CONTEXT_USAGE_RATIO`（0.90），仅用于 `FallbackIfDue`。
 const REMOTE_IM_DELEGATE_COMPACTION_USAGE_RATIO: f64 = 0.70;
-/// 远程群聊专家取货兜底空闲时长阈值（小时）：距上次压缩/活动超过 24 小时强制压一次。
+/// 远程群聊专家取货兜底上下文缓存新鲜度阈值（小时）：
+/// 最后一条助理消息即最后一次模型命中上下文缓存的时间点；距今超过 24 小时意味着缓存已失效，
+/// 继续保留原文的缓存复用收益归零，直接触发兜底压缩。
 const REMOTE_IM_DELEGATE_COMPACTION_IDLE_HOURS: i64 = 24;
 /// 压缩收尾清附件时，最近这么多秒内改动过的文件一律不删。
 /// 入站附件先落盘、消息后入库，窗口期内文件还没进任何 block，删了就是丢附件。
 const REMOTE_IM_ATTACHMENT_PRUNE_MIN_AGE_SECONDS: u64 = 60;
 
 #[derive(Debug, Clone, Copy)]
-enum RemoteImWakeCompactionMode {
+enum RemoteImWakeCompactionMode<'a> {
     /// 离场转在场入场整理：保留 14 条低频门禁。
     EntryWithHistory,
-    /// 专家取货超长/超时兜底：满足「70% token 阈值」或「24h 空闲超时」任一即压，不走 14 条门禁。
-    FallbackIfDue { context_window_tokens: u32 },
+    /// 专家取货超长/缓存失效兜底：满足「70% token 阈值」或「最后一条助理消息距今 ≥ 24 小时（缓存失效）」任一即压，不走 14 条门禁。
+    FallbackIfDue {
+        context_window_tokens: u32,
+        snapshot_messages: &'a [ChatMessage],
+    },
     /// 入场空摘要降级：不保留历史原文，不走低频门禁。
     EmptyFallback,
 }
@@ -543,13 +548,13 @@ impl ConversationServiceV2 {
         Ok(active_conversation_id)
     }
 
-    fn remote_im_apply_dynamic_wake_compaction(
+    fn remote_im_apply_dynamic_wake_compaction<'a>(
         &self,
         state: &AppState,
         conversation_id: &str,
         trigger_message_id: &str,
         boundary_message_id: Option<&str>,
-        mode: RemoteImWakeCompactionMode,
+        mode: RemoteImWakeCompactionMode<'a>,
     ) -> Result<RemoteImDynamicWakeCompactionOutcome, String> {
         let include_history = !matches!(mode, RemoteImWakeCompactionMode::EmptyFallback);
         let conversation_id = conversation_id.trim();
@@ -603,18 +608,9 @@ impl ConversationServiceV2 {
         match mode {
             RemoteImWakeCompactionMode::FallbackIfDue {
                 context_window_tokens,
+                snapshot_messages,
             } => {
-                let mut block_messages =
-                    message_store::chat_store_read_current_compaction_segment(&store_paths)?
-                        .map(|segment| segment.messages)
-                        .unwrap_or_default();
-                if let Some(end_pos) = block_messages
-                    .iter()
-                    .position(|message| message.id == trigger_message_id)
-                {
-                    block_messages.truncate(end_pos.saturating_add(1));
-                }
-                let used_tokens: f64 = block_messages
+                let used_tokens: f64 = snapshot_messages
                     .iter()
                     .map(|message| {
                         estimated_tokens_for_text(&render_prompt_message_text(message)) + 4.0
@@ -627,24 +623,31 @@ impl ConversationServiceV2 {
                 };
                 let token_exceeded = context_window_tokens > 0
                     && usage_ratio >= REMOTE_IM_DELEGATE_COMPACTION_USAGE_RATIO;
-                let mut probe_conversation =
-                    self.build_conversation_record_from_meta_view(&conversation_meta);
-                probe_conversation.messages = block_messages;
-                let idle_hours_due =
-                    remote_im_auto_compaction_idle_hours_if_due(&probe_conversation, true)
-                        .filter(|hours| *hours >= REMOTE_IM_DELEGATE_COMPACTION_IDLE_HOURS);
-                if !token_exceeded && idle_hours_due.is_none() {
+                // 上下文缓存新鲜度判据：从当前段尾部向前找最后一条 role == "assistant" 的消息，
+                // 该时间即最后一次模型命中上下文缓存的时间点；距今 >= 24 小时说明缓存已失效，
+                // 保留原文收益归零，直接触发压缩；找不到助理消息说明从未命中过缓存，条件不成立。
+                let last_assistant_idle_hours = snapshot_messages
+                    .iter()
+                    .rev()
+                    .find(|message| message.role.trim() == "assistant")
+                    .and_then(|message| parse_iso(message.created_at.trim()))
+                    .and_then(|last_assistant_at| {
+                        let elapsed_seconds = (now_utc() - last_assistant_at).whole_seconds();
+                        (elapsed_seconds >= REMOTE_IM_DELEGATE_COMPACTION_IDLE_HOURS * 3600)
+                            .then_some(elapsed_seconds / 3600)
+                    });
+                if !token_exceeded && last_assistant_idle_hours.is_none() {
                     return Ok(RemoteImDynamicWakeCompactionOutcome::SkippedBelowThreshold);
                 }
                 runtime_log_info(format!(
-                    "[库房] 压缩开始，任务=专家取货兜底，conversation_id={}，used_tokens={:.0}，context_window_tokens={}，usage_ratio={:.2}，idle_hours={}",
+                    "[库房] 压缩开始，任务=专家取货兜底，conversation_id={}，used_tokens={:.0}，context_window_tokens={}，usage_ratio={:.2}，最后一条助理消息距今小时数(idle_hours)={}",
                     conversation_id,
                     used_tokens,
                     context_window_tokens,
                     usage_ratio,
-                    idle_hours_due
+                    last_assistant_idle_hours
                         .map(|hours| hours.to_string())
-                        .unwrap_or_else(|| "未到".to_string())
+                        .unwrap_or_else(|| "未到或无助理消息".to_string())
                 ));
             }
             RemoteImWakeCompactionMode::EntryWithHistory => {

@@ -6110,6 +6110,24 @@
         );
 
         let trigger = messages.last().expect("trigger").clone();
+        // 先直接验证门禁确实命中并进入压缩分支（返回 Err 而非 SkippedBelowThreshold）。
+        let direct_err = conversation_service_v2()
+            .remote_im_apply_dynamic_wake_compaction(
+                &state,
+                "conv-fail-nonblock",
+                &trigger.id,
+                None,
+                RemoteImWakeCompactionMode::FallbackIfDue {
+                    context_window_tokens: 1_000,
+                    snapshot_messages: &messages,
+                },
+            )
+            .expect_err("超 70% 阈值后应命中压缩并因非远程会话而返回 Err");
+        assert!(
+            direct_err.contains("目标不是远程联系人会话"),
+            "应真正走到压缩执行失败，实际：{direct_err}"
+        );
+
         let delegate_id = remote_im_reply_delegate_register(
             &state,
             &contact.id,
@@ -6210,9 +6228,8 @@
     #[test]
     fn remote_im_reply_delegate_register_compacts_when_idle_over_24_hours_even_below_token_threshold() {
         let state = remote_im_test_state();
-        // 8 条短消息（满足 >= 7 条空闲最小消息数、少于 14 条低频门禁），
-        // 窗口设 10_000（总 token 远低于 70%），但前 7 条距今已 25 小时（> 24 小时）：
-        // 必须触发超时兜底压缩，且游标及之后消息完整保留。
+        // 最后一条 assistant 消息在 25 小时前（>= 24 小时），token 远低于 70%，消息数少于 14：
+        // 必须触发超时兜底压缩（生成新摘要），且游标及之后消息完整保留。
         let (contact, mut messages) = seed_remote_im_compaction_test_fixture(
             &state,
             "contact-idle-24h",
@@ -6231,7 +6248,7 @@
         messages[6].role = "assistant".to_string();
         let mut conv = state_read_conversation_cached(&state, "conv-idle-24h").expect("read conv");
         conv.messages = messages.clone();
-        state_schedule_conversation_persist(&state, &conv).expect("persist stale timestamps");
+        state_schedule_conversation_persist(&state, &conv).expect("persist stale assistant");
         remote_im_reset_contact_cursor(&state, &contact, &messages[6].id).expect("set cursor");
 
         let trigger = messages.last().expect("trigger").clone();
@@ -6250,13 +6267,13 @@
 
         let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
         let runtime = runtimes.get(&delegate_id).expect("runtime exists");
+        let first = runtime
+            .prompt_snapshot_messages
+            .first()
+            .expect("first message exists");
         assert!(
-            runtime
-                .prompt_snapshot_messages
-                .first()
-                .map(|m| is_context_compaction_message(m, m.role.trim()))
-                .unwrap_or(false),
-            "token 未超但距上次压缩超过 24 小时时必须触发兜底压缩"
+            is_context_compaction_message(first, first.role.trim()),
+            "token 未超但最后一条 assistant 消息超过 24 小时时必须触发兜底压缩"
         );
         let tail_ids: Vec<&str> = runtime
             .prompt_snapshot_messages
@@ -6270,4 +6287,117 @@
             .collect();
         let expected_tail_ids: Vec<&str> = messages[6..].iter().map(|m| m.id.as_str()).collect();
         assert_eq!(tail_ids, expected_tail_ids, "游标及之后消息必须保留");
+    }
+
+    #[test]
+    fn remote_im_reply_delegate_register_skips_when_last_assistant_within_23_hours() {
+        let state = remote_im_test_state();
+        // 最后一条 assistant 消息在 23 小时前（< 24 小时），token 远低于 70%：不应触发压缩。
+        let (contact, mut messages) = seed_remote_im_compaction_test_fixture(
+            &state,
+            "contact-idle-23h",
+            "conv-idle-23h",
+            true,
+            10_000,
+            8,
+            2,
+        );
+        let within_23h = (now_utc() - time::Duration::hours(23))
+            .format(&time::format_description::well_known::Rfc3339)
+            .expect("format rfc3339");
+        for msg in &mut messages[..7] {
+            msg.created_at = within_23h.clone();
+        }
+        messages[6].role = "assistant".to_string();
+        let mut conv = state_read_conversation_cached(&state, "conv-idle-23h").expect("read conv");
+        conv.messages = messages.clone();
+        state_schedule_conversation_persist(&state, &conv).expect("persist 23h assistant");
+        remote_im_reset_contact_cursor(&state, &contact, &messages[6].id).expect("set cursor");
+
+        let trigger = messages.last().expect("trigger").clone();
+        let delegate_id = remote_im_reply_delegate_register(
+            &state,
+            &contact.id,
+            "conv-idle-23h",
+            &trigger,
+            &ChatSessionInfo {
+                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
+            },
+            false,
+            None,
+        )
+        .expect("register delegate");
+
+        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
+        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
+        assert_eq!(runtime.prompt_snapshot_messages.len(), 8);
+        assert!(
+            !runtime
+                .prompt_snapshot_messages
+                .iter()
+                .any(|m| is_context_compaction_message(m, m.role.trim())),
+            "最后一条 assistant 仅 23 小时前且 token 未超时不应触发压缩"
+        );
+    }
+
+    #[test]
+    fn remote_im_reply_delegate_register_evicts_old_messages_beyond_26kib_before_cursor() {
+        let state = remote_im_test_state();
+        // 18 条消息，每条约 3 KiB（游标 m-16 之前共 16 条 ≈ 48 KiB > 26 KiB 保留窗口），
+        // 压缩后必须真正删掉最旧的游标前消息，新块呈「摘要 + 保留窗口 + 游标及之后原样」。
+        let (contact, messages) = seed_remote_im_compaction_test_fixture(
+            &state,
+            "contact-evict-26kib",
+            "conv-evict-26kib",
+            true,
+            1_000,
+            18,
+            250,
+        );
+        remote_im_reset_contact_cursor(&state, &contact, &messages[16].id).expect("set cursor");
+
+        let trigger = messages.last().expect("trigger").clone();
+        let delegate_id = remote_im_reply_delegate_register(
+            &state,
+            &contact.id,
+            "conv-evict-26kib",
+            &trigger,
+            &ChatSessionInfo {
+                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
+            },
+            false,
+            None,
+        )
+        .expect("register delegate");
+
+        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
+        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
+        let snap = &runtime.prompt_snapshot_messages;
+        assert!(
+            snap.first()
+                .map(|m| is_context_compaction_message(m, m.role.trim()))
+                .unwrap_or(false),
+            "首条应为新摘要"
+        );
+        assert!(
+            snap.len() < messages.len(),
+            "超出 26KiB 的旧消息必须被真正删掉（压缩前 {} 条，压缩后 {} 条）",
+            messages.len(),
+            snap.len()
+        );
+        assert!(
+            !snap.iter().any(|m| m.id == messages[0].id),
+            "最旧消息 m-00 必须已从新块消失"
+        );
+        let tail_ids: Vec<&str> = snap
+            .iter()
+            .rev()
+            .take(2)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .map(|m| m.id.as_str())
+            .collect();
+        let expected_tail_ids: Vec<&str> = messages[16..].iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(tail_ids, expected_tail_ids, "游标 m-16 及之后 m-17 必须原样保留");
     }
