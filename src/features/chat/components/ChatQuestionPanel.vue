@@ -6,6 +6,7 @@ import AppMarkdownRenderer from "../markdown/AppMarkdownRenderer.vue";
 import { isDarkAppTheme, useAppTheme } from "../../shell/composables/use-app-theme";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import TerminalApprovalPatchSample from "../../shell/components/TerminalApprovalPatchSample.vue";
+import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import type {
   QuestionAnswer,
   QuestionItem,
@@ -296,6 +297,16 @@ function questionNavClass(index: number, answered: boolean): string {
   return "text-base-content hover:bg-base-200";
 }
 
+const scrollAreaRef = ref<InstanceType<typeof OverlayScrollArea> | null>(null);
+const isTouchScrollbarPersistent = isMobileTouchViewport();
+
+function resetScrollTop() {
+  nextTick(() => {
+    const scroller = scrollAreaRef.value?.scrollerRef;
+    if (scroller) scroller.scrollTop = 0;
+  });
+}
+
 function goTo(index: number) {
   if (total.value === 0) return;
   const clamped = Math.max(0, Math.min(index, total.value - 1));
@@ -303,7 +314,7 @@ function goTo(index: number) {
   confirmStep.value = false;
   previewStep.value = false;
   shakeOptionId.value = "";
-  nextTick(() => {});
+  resetScrollTop();
 }
 
 /**
@@ -369,6 +380,11 @@ function handleOpenPreview() {
   previewStep.value = true;
 }
 
+function handleBackFromPreview() {
+  previewStep.value = false;
+  resetScrollTop();
+}
+
 /** 预览页提交：只交已答的题，补充说明随答案一起交给调用方。 */
 function handleSubmitFromPreview() {
   if (props.submitting) return;
@@ -380,6 +396,7 @@ function handleSubmitFromPreview() {
   previewStep.value = false;
   confirmStep.value = false;
   supplementText.value = "";
+  resetScrollTop();
   emit("submit", payload, supplement || undefined);
 }
 
@@ -408,7 +425,11 @@ function handleReject() {
        所以答题时上面是问题、下面是照旧可用的输入框。
        自身不画卡片和外框，露头本身就是底卡区域。 -->
   <div class="mx-auto my-2 w-[calc(100%-1rem)] max-w-2xl rounded-lg bg-base-100">
-    <OverlayScrollArea scroller-class="max-h-[55dvh]">
+    <OverlayScrollArea
+      ref="scrollAreaRef"
+      scroller-class="max-h-[55dvh]"
+      :persistent="isTouchScrollbarPersistent"
+    >
       <div class="flex flex-col gap-2 p-4">
         <div v-if="total === 0" class="py-6 text-center text-sm text-base-content/50">
           {{ t("chat.questionPanel.empty") }}
@@ -460,7 +481,7 @@ function handleReject() {
       </label>
 
       <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-ghost btn-sm" :disabled="submitting" @click="previewStep = false">
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="submitting" @click="handleBackFromPreview">
           {{ t("chat.questionPanel.backToEdit") }}
         </button>
         <button type="button" class="btn btn-primary btn-sm" :disabled="submitting" @click="handleSubmitFromPreview">
@@ -559,7 +580,11 @@ function handleReject() {
           variant="document"
         />
 
-        <div v-if="hasPreviewText">
+        <OverlayScrollArea
+          v-if="hasPreviewText"
+          scroller-class="pointer-fine:max-h-36"
+          :persistent="isTouchScrollbarPersistent"
+        >
           <TerminalApprovalPatchSample
             v-if="isPreviewPatch"
             :lines="previewLines"
@@ -570,7 +595,7 @@ function handleReject() {
             :embedded="true"
           />
           <pre v-else class="whitespace-pre-wrap break-words text-xs leading-5 text-base-content/70">{{ currentItem.previewText }}</pre>
-        </div>
+        </OverlayScrollArea>
 
         <!-- 选项：一题一组按钮，选中那条实心带勾 -->
         <template
