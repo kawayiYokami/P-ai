@@ -89,6 +89,18 @@ impl FinalSystemPromptDirtyState {
     }
 }
 
+/// 会话最终 system prompt 文本的缓存。
+///
+/// **不检测源文件变化是设计，不是漏检。** 命中即返回，不会去 stat 工作区的 AGENTS.md、
+/// 人格文件、配置文件，也不比对 mtime。理由：每次准备上下文都探一遍文件，等于用「零缓存」
+/// 换「改了立刻生效」；而「改了立刻生效」只在重建那一刻才有意义，平时每轮都探是纯浪费。
+///
+/// 失效靠显式标脏：`mark_prompt_cache_rebuild_*` 系列在真正需要重算的时刻（人格列表变更、
+/// 会话环境变更、上下文压缩）把对应条目标脏，下次取用时看到 `dirty_state` 不干净就重建。
+///
+/// 由此得到一个预期中的现象，别把它当 bug 修：**改了 AGENTS.md，但这条会话既没重启、
+/// 也没触发压缩，那么缓存里的 prompt 仍是旧的**，要等下一次标脏才更新。
+/// 在这里加 stat 会同时破坏两件事——缓存的存在意义，以及「只在确定时刻重建」这个语义。
 fn system_prompt_text_cache(
 ) -> &'static Mutex<std::collections::HashMap<String, FinalSystemPromptCacheEntry>> {
     static CACHE: OnceLock<Mutex<std::collections::HashMap<String, FinalSystemPromptCacheEntry>>> =

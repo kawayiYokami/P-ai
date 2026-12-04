@@ -1161,6 +1161,9 @@ impl ConversationPromptService {
         overrides: &ChatPromptOverrides,
         stage_logger: Option<&dyn Fn(&str)>,
     ) -> String {
+        // key 故意不含工作区文件的状态（AGENTS.md 的 mtime / 大小等）：缓存不在每轮检测
+        // 文件变化，只在 `mark_prompt_cache_rebuild_*` 标脏时重建。往这个 key 里塞文件状态
+        // 等于每轮都 stat 一遍，那就没有缓存了。详见 `system_prompt_text_cache` 的注释。
         let final_cache_key = format!(
             "scope={}|conversation_id={}|agent={}|model={}",
             prompt_cache_scope_key(state),
