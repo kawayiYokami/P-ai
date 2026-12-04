@@ -5,6 +5,7 @@
 
 ## 最近版本
 
+- [v0.99.3](docs/changelog/releases/v0.99.3.md) - 后端读取文件、数据库和日志时可能卡住界面输入的问题做了集中处理：这类操作以前直接占用界面线程，一个慢盘或大文件就能让整个窗口失去响应，连打字都卡。已知的一百多条已全部移出界面线程，界面只等结果。是否还有没覆盖到的入口，仍需继续观察。
 - [v0.99.2](docs/changelog/releases/v0.99.2.md) - 外部智能体现在可以在同一支队伍里招募多名队员，用编号区分：第一个是「名字 #1」，第二个「名字 #2」，名册、磁贴、会话标签、看板指派、派活回执、队员汇报与失败通知都会带上这个编号。点名时写全「名字 #2」就只投给那一个；只写人格名而队里有两个同名队员时，会告诉你分不清并列出候选，不会随便挑一个投。内置人格仍然一人一席。
 - [v0.99.1](docs/changelog/releases/v0.99.1.md) - 修复把外部 CLI 招募成队员后，队长发给它的信一封都收不到：每封信都报「外部执行需要非空消息正文」。团队来信按发件人身份落成助理角色，而交给 CLI 的正文只从用户消息里取，于是取不到就整封失败。现在来信照常交给它执行。
 - [v0.99.0](docs/changelog/releases/v0.99.0.md) - 外部智能体：PAI 可以把活交给本机已装的外部 CLI 执行。配置页新增「外部」页签，自动扫描本机 PATH，支持 Claude Code、Codex CLI、GitHub Copilot CLI、opencode、Qoder CLI、Antigravity、Pi、Kimi Code CLI、Kiro CLI、Trae CLI、Grok CLI、Devin CLI、DeepSeek Harness、Muse Code、CodeBuddy 共 15 家；没装的也列出来并标明未检测到，开关不可用。

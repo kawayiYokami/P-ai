@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-03T02:53:51.843Z",
-  "latestVersion": "v0.99.2",
+  "generatedAt": "2026-12-04T04:19:18.772Z",
+  "latestVersion": "v0.99.3",
   "releases": [
+    {
+      "version": "v0.99.3",
+      "path": "docs/changelog/releases/v0.99.3.md",
+      "summary": "后端读取文件、数据库和日志时可能卡住界面输入的问题做了集中处理：这类操作以前直接占用界面线程，一个慢盘或大文件就能让整个窗口失去响应，连打字都卡。已知的一百多条已全部移出界面线程，界面只等结果。是否还有没覆盖到的入口，仍需继续观察。"
+    },
     {
       "version": "v0.99.2",
       "path": "docs/changelog/releases/v0.99.2.md",
