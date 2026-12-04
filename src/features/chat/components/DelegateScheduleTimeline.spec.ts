@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import DelegateScheduleTimeline from "./DelegateScheduleTimeline.vue";
+import {
+  applyDelegateCursorUpdate,
+  buildDelegateCursorPollQuery,
+  createDelegateTimelineCursor,
+} from "./delegate-timeline-cursor";
 import { i18n } from "../../../i18n";
 import type { ArchiveBlockPage, ConversationDelegateStatusSummary, ScheduleRun } from "../../../types/app";
 
@@ -227,5 +232,160 @@ describe("DelegateScheduleTimeline", () => {
 
     expect(html).toContain("本轮写回的答复。");
     expect(html).not.toContain("上一个轮次残留的调度事件");
+  });
+
+  it("跑 200 条事件时只按游标增量投影，不再全量重算", () => {
+    const cursor = createDelegateTimelineCursor();
+    let totalProcessedEvents = 0;
+
+    // 1. 首次无基线建立基线（含 0 条事件）
+    const initQuery = buildDelegateCursorPollQuery(cursor);
+    expect(initQuery).toEqual({ afterEventIndex: null, afterMessageId: "" });
+
+    const baseRun: ScheduleRun = {
+      runId: "run-200",
+      conversationId: "delegate-200",
+      status: "running",
+      startedAt: "2026-12-04T07:00:00Z",
+      updatedAt: "2026-12-04T07:00:00Z",
+      elapsedMs: 0,
+      requestCount: 1,
+      toolCallCount: 0,
+      events: [],
+    };
+    const initRes = applyDelegateCursorUpdate(cursor, {
+      runsResult: [baseRun],
+      freshMessages: [],
+      useProcessMessages: false,
+      isRemoteReply: false,
+      requestedAfterEventIndex: initQuery.afterEventIndex,
+      requestedAfterMessageId: initQuery.afterMessageId,
+    });
+    expect(cursor.phase).toBe("running_incremental");
+    expect(initRes.processedEventCount).toBe(0);
+
+    // 2. 连续推入 200 条增量事件（100 次 tool_call + 100 次 tool_result）
+    let latestResult = initRes;
+    for (let i = 0; i < 200; i++) {
+      const q = buildDelegateCursorPollQuery(cursor);
+      expect(q.afterEventIndex).toBe(i);
+
+      const pairIdx = Math.floor(i / 2);
+      const isCall = i % 2 === 0;
+      const ev = {
+        id: `ev-${i}`,
+        runId: "run-200",
+        conversationId: "delegate-200",
+        phase: isCall ? "tool_call" : "tool_result",
+        createdAt: "2026-12-04T07:00:01Z",
+        elapsedMs: i * 10,
+        detail: isCall
+          ? { toolName: "read_file", callId: `call-${pairIdx}`, argPreview: `file-${pairIdx}.ts` }
+          : { toolName: "read_file", callId: `call-${pairIdx}`, textPreview: `ok-${pairIdx}`, isError: false },
+      };
+
+      latestResult = applyDelegateCursorUpdate(cursor, {
+        runsResult: [{ ...baseRun, events: [ev] }],
+        freshMessages: [],
+        useProcessMessages: false,
+        isRemoteReply: false,
+        requestedAfterEventIndex: q.afterEventIndex,
+        requestedAfterMessageId: q.afterMessageId,
+      });
+      totalProcessedEvents += latestResult.processedEventCount;
+    }
+
+    // 累计只处理了 200 条事件（O(1) 单次增量），而非 O(N^2) 的 20100 条
+    expect(totalProcessedEvents).toBe(200);
+    expect(cursor.lastEventCount).toBe(200);
+    expect(latestResult.activityItems.length).toBe(100);
+    expect(latestResult.activityItems[0]).toMatchObject({
+      kind: "tool",
+      name: "read_file",
+      status: "done",
+      resultText: "ok-0",
+    });
+    expect(latestResult.activityItems[99]).toMatchObject({
+      kind: "tool",
+      name: "read_file",
+      status: "done",
+      resultText: "ok-99",
+    });
+  });
+
+  it("空委托启动时先建基线，不卡在空面板，且完成态自动换源对齐", async () => {
+    const emptyRunningRun: ScheduleRun = {
+      runId: "run-empty",
+      conversationId: "delegate-empty",
+      status: "running",
+      startedAt: "2026-12-04T07:00:00Z",
+      updatedAt: "2026-12-04T07:00:00Z",
+      elapsedMs: 0,
+      requestCount: 1,
+      toolCallCount: 0,
+      model: "gpt-test",
+      events: [],
+    };
+
+    // 1. SSR 渲染空事件 running run：应显示「进行中」与概要，而非「暂无调度记录与内容」
+    const app = createSSRApp({
+      render: () =>
+        h(DelegateScheduleTimeline, {
+          conversationId: "delegate-empty",
+          initialRuns: [emptyRunningRun],
+        }),
+    });
+    app.use(i18n);
+    const html = await renderToString(app);
+    expect(html).toContain("进行中");
+    expect(html).not.toContain("暂无调度记录与内容");
+
+    // 2. 状态机：无基线收到 0 条事件也必须建立基线，随后运行转完成时触发换源对齐
+    const cursor = createDelegateTimelineCursor();
+    const res1 = applyDelegateCursorUpdate(cursor, {
+      runsResult: [emptyRunningRun],
+      freshMessages: [],
+      useProcessMessages: false,
+      isRemoteReply: false,
+      requestedAfterEventIndex: null,
+      requestedAfterMessageId: "",
+    });
+    expect(res1.runs.length).toBe(1);
+    expect(cursor.phase).toBe("running_incremental");
+
+    // 模拟运行期间推进了一条消息游标
+    cursor.lastMessageId = "msg-temp-1";
+
+    // 状态转为 completed，触发主动换源对齐
+    const completedRun: ScheduleRun = { ...emptyRunningRun, status: "completed", events: [] };
+    const res2 = applyDelegateCursorUpdate(cursor, {
+      runsResult: [completedRun],
+      freshMessages: [],
+      useProcessMessages: false,
+      isRemoteReply: false,
+      requestedAfterEventIndex: 0,
+      requestedAfterMessageId: "msg-temp-1",
+    });
+    expect(res2.needFullMessageRealign).toBe(true);
+    expect(cursor.lastMessageId).toBe("");
+
+    // 对齐请求拉回完整完成态消息
+    const res3 = applyDelegateCursorUpdate(cursor, {
+      runsResult: [completedRun],
+      freshMessages: [
+        {
+          id: "msg-final",
+          role: "assistant",
+          parts: [{ type: "text", text: "全部完成。" }],
+        },
+      ],
+      useProcessMessages: false,
+      isRemoteReply: false,
+      requestedAfterEventIndex: null,
+      requestedAfterMessageId: "",
+    });
+    expect(res3.needFullMessageRealign).toBe(false);
+    expect(res3.lastAssistantText).toBe("全部完成。");
+    expect(cursor.phase).toBe("completed_aligned");
   });
 });

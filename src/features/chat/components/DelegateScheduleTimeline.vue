@@ -106,10 +106,15 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import { invokeTauri, writeTransportClipboardText } from "../../../services/tauri-api";
 import { isDarkAppTheme, useAppTheme } from "../../shell/composables/use-app-theme";
-import type { ArchiveBlockPage, ChatActivityItem, ChatMessage, ConversationDelegateStatusSummary, ScheduleEvent, ScheduleRun } from "../../../types/app";
+import type { ArchiveBlockPage, ChatActivityItem, ChatMessage, ConversationDelegateStatusSummary, ScheduleRun } from "../../../types/app";
 import { AppMarkdownRenderer, initKatex } from "../markdown";
-import { projectChatActivityForDisplay } from "../../../utils/chat-message-semantics";
 import ActivityTimeline from "./ActivityTimeline.vue";
+import {
+  applyDelegateCursorUpdate,
+  buildDelegateCursorPollQuery,
+  createDelegateTimelineCursor,
+  resetDelegateTimelineCursor,
+} from "./delegate-timeline-cursor";
 
 initKatex();
 
@@ -146,8 +151,10 @@ const errorText = ref("");
 const copied = ref(false);
 
 let fetchToken = 0;
-let pollTimer: ReturnType<typeof window.setInterval> | null = null;
+let pollTimer: ReturnType<typeof window.setTimeout> | null = null;
 let copyResetTimer: ReturnType<typeof window.setTimeout> | null = null;
+let fetchInFlight = false;
+const cursor = createDelegateTimelineCursor();
 
 const currentRun = computed(() => runs.value[0] || null);
 
@@ -239,156 +246,100 @@ async function copyFinalText() {
   }
 }
 
-/**
- * 当委托会话尚在流式或刚派发、数据库消息未落盘时，从 ScheduleEvent[] 提取 fallback 活动项
- */
-function buildActivityFromRunEvents(events: ScheduleEvent[]): ChatActivityItem[] {
-  const items: ChatActivityItem[] = [];
-  const toolCallPending = new Map<string, { id: string; name: string; argsText: string }>();
-
-  for (let idx = 0; idx < events.length; idx++) {
-    const ev = events[idx];
-    const detail = (ev.detail ?? {}) as Record<string, any>;
-
-    if (ev.phase === "model_round_end") {
-      const reasoning = String(detail.reasoningPreview || "").trim();
-      if (reasoning) {
-        items.push({
-          kind: "reasoning",
-          id: `run-reasoning-${ev.id || idx}`,
-          text: reasoning,
-        });
-      }
-    } else if (ev.phase === "tool_call") {
-      const name = String(detail.toolName || "tool");
-      const argsText = String(detail.argPreview || "");
-      toolCallPending.set(name, {
-        id: `run-tool-${ev.id || idx}`,
-        name,
-        argsText,
-      });
-    } else if (ev.phase === "tool_result") {
-      const name = String(detail.toolName || "tool");
-      const pending = toolCallPending.get(name);
-      const isError = detail.isError === true;
-      const rawText = String(detail.textPreview || "");
-      const resultText = isError ? (rawText.startsWith("失败") || rawText.startsWith("错误") ? rawText : `[失败] ${rawText}`) : rawText;
-      if (pending) {
-        items.push({
-          kind: "tool",
-          id: pending.id,
-          name: pending.name,
-          argsText: pending.argsText,
-          resultText,
-          status: "done",
-        });
-        toolCallPending.delete(name);
-      } else {
-        items.push({
-          kind: "tool",
-          id: `run-tool-res-${ev.id || idx}`,
-          name,
-          argsText: "",
-          resultText,
-          status: "done",
-        });
-      }
-    }
+function applySnapshot(
+  runsResult: ScheduleRun[],
+  freshMessages: ChatMessage[] | null,
+  options: {
+    useProcessMessages: boolean;
+    isRemoteReply: boolean;
+    requestedAfterEventIndex: number | null;
+    requestedAfterMessageId: string;
+  },
+): boolean {
+  const updated = applyDelegateCursorUpdate(cursor, {
+    runsResult,
+    freshMessages,
+    useProcessMessages: options.useProcessMessages,
+    isRemoteReply: options.isRemoteReply,
+    requestedAfterEventIndex: options.requestedAfterEventIndex,
+    requestedAfterMessageId: options.requestedAfterMessageId,
+  });
+  runs.value = updated.runs;
+  if (updated.activitiesChanged) {
+    activityItems.value = updated.activityItems;
   }
-
-  for (const pending of toolCallPending.values()) {
-    items.push({
-      kind: "tool",
-      id: pending.id,
-      name: pending.name,
-      argsText: pending.argsText,
-      status: "doing",
-    });
+  const nextFinalText = formatDelegateResultText(updated.lastAssistantText);
+  if (nextFinalText !== finalText.value) {
+    finalText.value = nextFinalText;
   }
-
-  return items;
-}
-
-function applyData(runsResult: ScheduleRun[], blockPageResult: { messages?: ChatMessage[] } | null) {
-  runs.value = Array.isArray(runsResult) ? runsResult : [];
-
-  const messages = Array.isArray(blockPageResult?.messages) ? blockPageResult.messages : [];
-  const extractedActivities: ChatActivityItem[] = [];
-  let lastAssistantText = "";
-
-  for (let i = 0; i < messages.length; i++) {
-    const msg = messages[i];
-    if (msg.role !== "assistant") continue;
-
-    const text = (msg.parts || [])
-      .filter((part) => part.type === "text")
-      .map((part) => part.text)
-      .join("\n")
-      .trim();
-    if (text) {
-      lastAssistantText = text;
-    }
-
-    const proj = projectChatActivityForDisplay(msg);
-    for (let j = 0; j < proj.items.length; j++) {
-      const it = proj.items[j];
-      if (it.kind === "content" && it.text.trim() === lastAssistantText) {
-        continue;
-      }
-      extractedActivities.push({
-        ...it,
-        id: it.id || `msg-${i}-act-${j}`,
-      });
-    }
-  }
-
-  // 运行中的过程只认本轮 run 的内存事件（这轮还没写完，盘上没有可读的消息）；
-  // 完成态的过程只认那组写回消息。两边不是互为兜底的关系。
-  const runningEvents = runs.value[0]?.status === "running" ? (runs.value[0]?.events ?? []) : null;
-  activityItems.value = runningEvents ? buildActivityFromRunEvents(runningEvents) : extractedActivities;
-
-  finalText.value = formatDelegateResultText(lastAssistantText);
+  return updated.needFullMessageRealign;
 }
 
 if (props.initialRuns || props.initialBlockPage) {
-  applyData(props.initialRuns || [], props.initialBlockPage || null);
+  applySnapshot(
+    props.initialRuns || [],
+    Array.isArray(props.initialBlockPage?.messages) ? props.initialBlockPage.messages : [],
+    {
+      useProcessMessages: true,
+      isRemoteReply: false,
+      requestedAfterEventIndex: null,
+      requestedAfterMessageId: "",
+    },
+  );
 }
 
-/// 应答委托的过程是写回联系人会话的那组消息，索引由委托记录下发，照 id 直接取；
-/// 普通委托的过程在委托会话里，按游标增量取。
-let allMessages: ChatMessage[] = [];
-let lastMessageId = "";
+function clearPollTimer() {
+  if (pollTimer != null) {
+    window.clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function scheduleNextPoll() {
+  clearPollTimer();
+  if (isRunning.value || liveStatus.value?.active) {
+    pollTimer = window.setTimeout(() => {
+      pollTimer = null;
+      void fetchData(true);
+    }, 1500);
+  }
+}
 
 async function fetchData(silent = false) {
   const conversationId = props.conversationId.trim();
   const delegateId = String(
     props.statusSnapshot?.delegateId || liveStatus.value?.delegateId || "",
   ).trim();
+  if (silent && fetchInFlight) {
+    return;
+  }
   const token = ++fetchToken;
   if (!conversationId) {
+    resetDelegateTimelineCursor(cursor);
     runs.value = [];
     activityItems.value = [];
     finalText.value = "";
     errorText.value = "";
     loading.value = false;
+    clearPollTimer();
     return;
   }
 
   if (!silent) {
+    clearPollTimer();
+    resetDelegateTimelineCursor(cursor);
     loading.value = true;
-    allMessages = [];
-    lastMessageId = "";
   }
   if (token === fetchToken) errorText.value = "";
 
+  fetchInFlight = true;
   try {
-    // 本轮的状态由面板自己取：侧栏没打开时上层不会刷新列表，靠 props 的旧快照
-    // 会把跑完的委托一直显示成运行中的空面板。
+    const query = buildDelegateCursorPollQuery(cursor);
     const [runsResult, statusesResult] = await Promise.all([
-      // 委托详情按 delegateId 精确读本轮 run；只有普通会话才按会话键取。
       invokeTauri<ScheduleRun[]>("list_schedule_runs", {
         conversationId,
         delegateId: delegateId || null,
+        afterEventIndex: query.afterEventIndex,
       }).catch((err) => {
         console.warn("[DelegateScheduleTimeline] list_schedule_runs 失败:", err);
         return [] as ScheduleRun[];
@@ -418,28 +369,27 @@ async function fetchData(silent = false) {
     const messageIds = (effective?.processMessageIds || [])
       .map((id) => String(id || "").trim())
       .filter((id) => id.length > 0);
+    const useProcessMessages = messageIds.length > 0;
 
-    // 应答委托的过程就是那组写回消息；那组 id 还没定稿时这轮就没写完，不读会话游标。
-    const freshMessages: ChatMessage[] | null =
-      messageIds.length > 0
-        ? await invokeTauri<ChatMessage[]>(
-            "delegate.processMessages",
-            { input: { conversationId, messageIds } },
+    const freshMessages: ChatMessage[] | null = useProcessMessages
+      ? await invokeTauri<ChatMessage[]>(
+          "delegate.processMessages",
+          { input: { conversationId, messageIds } },
+          10000,
+        ).catch((err) => {
+          console.warn("[DelegateScheduleTimeline] delegate.processMessages 失败:", err);
+          return [] as ChatMessage[];
+        })
+      : isRemoteReply
+        ? []
+        : await invokeTauri<ChatMessage[]>(
+            "delegate.messagesAfter",
+            { input: { conversationId, afterMessageId: query.afterMessageId } },
             10000,
           ).catch((err) => {
-            console.warn("[DelegateScheduleTimeline] delegate.processMessages 失败:", err);
-            return [] as ChatMessage[];
-          })
-        : isRemoteReply
-          ? []
-          : await invokeTauri<ChatMessage[]>(
-              "delegate.messagesAfter",
-              { input: { conversationId, afterMessageId: lastMessageId } },
-              10000,
-            ).catch((err) => {
-              console.warn("[DelegateScheduleTimeline] delegate.messagesAfter 失败:", err);
-              return null;
-            });
+            console.warn("[DelegateScheduleTimeline] delegate.messagesAfter 失败:", err);
+            return null;
+          });
 
     if (token !== fetchToken || conversationId !== props.conversationId.trim()) return;
 
@@ -447,45 +397,50 @@ async function fetchData(silent = false) {
       ? runsResult.filter((run) => String(run.delegateId || "").trim() === delegateId)
       : runsResult;
 
-    let messages: ChatMessage[] = [];
-    if (messageIds.length > 0) {
-      messages = freshMessages || [];
-    } else if (isRemoteReply) {
-      messages = [];
-    } else {
-      if (freshMessages === null) {
-        allMessages = [];
-        lastMessageId = "";
-        return;
-      }
-      if (freshMessages.length > 0) {
-        allMessages = [...allMessages, ...freshMessages];
-        lastMessageId = String(freshMessages[freshMessages.length - 1]?.id || "").trim();
-      }
-      messages = allMessages;
-    }
+    const needRealign = applySnapshot(scopedRuns, freshMessages, {
+      useProcessMessages,
+      isRemoteReply,
+      requestedAfterEventIndex: query.afterEventIndex,
+      requestedAfterMessageId: query.afterMessageId,
+    });
 
-    applyData(scopedRuns, { messages });
+    // 运行转完成那一刻主动换源对齐：清掉运行期游标后按消息源全量重建一次基线
+    if (needRealign) {
+      const fullMessages = await invokeTauri<ChatMessage[]>(
+        "delegate.messagesAfter",
+        { input: { conversationId, afterMessageId: "" } },
+        10000,
+      ).catch((err) => {
+        console.warn("[DelegateScheduleTimeline] delegate.messagesAfter 换源对齐失败:", err);
+        return null;
+      });
+      if (token !== fetchToken || conversationId !== props.conversationId.trim()) return;
+      applySnapshot(scopedRuns, fullMessages, {
+        useProcessMessages: false,
+        isRemoteReply: false,
+        requestedAfterEventIndex: null,
+        requestedAfterMessageId: "",
+      });
+    }
   } catch (err) {
     if (token !== fetchToken || conversationId !== props.conversationId.trim()) return;
     if (!silent) errorText.value = String(err);
   } finally {
+    fetchInFlight = false;
     if (token === fetchToken && conversationId === props.conversationId.trim()) {
       loading.value = false;
+      scheduleNextPoll();
     }
   }
 }
 
 function syncPolling() {
-  if (pollTimer != null) {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
-  }
-  // run 缺失时也要靠这条轮询把「跑完了」这一刻抓回来。
   if (isRunning.value || liveStatus.value?.active) {
-    pollTimer = window.setInterval(() => {
-      void fetchData(true);
-    }, 1500);
+    if (!fetchInFlight && pollTimer == null) {
+      scheduleNextPoll();
+    }
+  } else {
+    clearPollTimer();
   }
 }
 
@@ -507,10 +462,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
-  if (pollTimer != null) {
-    window.clearInterval(pollTimer);
-    pollTimer = null;
-  }
+  clearPollTimer();
   if (copyResetTimer != null) {
     window.clearTimeout(copyResetTimer);
     copyResetTimer = null;

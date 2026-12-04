@@ -508,10 +508,53 @@ fn schedule_event_push_if_delegate(
     Ok(true)
 }
 
+fn clone_schedule_run_with_events_after(
+    run: &ScheduleRun,
+    after_event_index: Option<usize>,
+) -> ScheduleRun {
+    let sliced_events = match after_event_index {
+        Some(idx) if idx <= run.events.len() => run.events[idx..].to_vec(),
+        _ => run.events.clone(),
+    };
+    ScheduleRun {
+        run_id: run.run_id.clone(),
+        conversation_id: run.conversation_id.clone(),
+        delegate_id: run.delegate_id.clone(),
+        root_conversation_id: run.root_conversation_id.clone(),
+        trace_id: run.trace_id.clone(),
+        scene: run.scene.clone(),
+        request_format: run.request_format.clone(),
+        provider: run.provider.clone(),
+        model: run.model.clone(),
+        base_url: run.base_url.clone(),
+        headers: run.headers.clone(),
+        tools: run.tools.clone(),
+        status: run.status.clone(),
+        started_at: run.started_at.clone(),
+        updated_at: run.updated_at.clone(),
+        elapsed_ms: run.elapsed_ms,
+        request_count: run.request_count,
+        tool_call_count: run.tool_call_count,
+        last_tool_name: run.last_tool_name.clone(),
+        last_model_name: run.last_model_name.clone(),
+        events: sliced_events,
+        started_instant: run.started_instant,
+    }
+}
+
 fn schedule_event_list_runs_inner(
     state: &AppState,
     conversation_id: &str,
     delegate_id: Option<&str>,
+) -> Result<Vec<ScheduleRun>, String> {
+    schedule_event_list_runs_after_inner(state, conversation_id, delegate_id, None)
+}
+
+fn schedule_event_list_runs_after_inner(
+    state: &AppState,
+    conversation_id: &str,
+    delegate_id: Option<&str>,
+    after_event_index: Option<usize>,
 ) -> Result<Vec<ScheduleRun>, String> {
     let conversation_key = conversation_id.trim();
     let delegate_key = delegate_id.map(str::trim).filter(|value| !value.is_empty());
@@ -526,20 +569,38 @@ fn schedule_event_list_runs_inner(
     // 委托详情给了 delegateId 就只认 delegate_id，不按会话聚合，否则会读到别人的轮次。
     let in_memory: Vec<ScheduleRun> = match delegate_key {
         Some(delegate_key) => {
-            let mut runs: Vec<ScheduleRun> = store
+            let mut refs: Vec<&ScheduleRun> = store
                 .runs_by_conversation
                 .values()
                 .flatten()
                 .filter(|run| run.delegate_id.as_deref() == Some(delegate_key))
-                .cloned()
                 .collect();
-            runs.sort_by(|a, b| b.started_at.cmp(&a.started_at));
-            runs
+            refs.sort_by(|a, b| b.started_at.cmp(&a.started_at));
+            refs.into_iter()
+                .enumerate()
+                .map(|(idx, run)| {
+                    clone_schedule_run_with_events_after(
+                        run,
+                        if idx == 0 { after_event_index } else { None },
+                    )
+                })
+                .collect()
         }
         None => store
             .runs_by_conversation
             .get(conversation_key)
-            .map(|deque| deque.iter().cloned().collect())
+            .map(|deque| {
+                deque
+                    .iter()
+                    .enumerate()
+                    .map(|(idx, run)| {
+                        clone_schedule_run_with_events_after(
+                            run,
+                            if idx == 0 { after_event_index } else { None },
+                        )
+                    })
+                    .collect()
+            })
             .unwrap_or_default(),
     };
     if !in_memory.is_empty() {
@@ -554,7 +615,12 @@ fn schedule_event_list_runs_inner(
         if let Ok(Some(conversation)) =
             delegate_conversation_store_read(&state.data_path, persisted_key)
         {
-            if let Some(run) = schedule_run_from_persisted_conversation(&conversation) {
+            if let Some(mut run) = schedule_run_from_persisted_conversation(&conversation) {
+                if let Some(idx) = after_event_index {
+                    if idx <= run.events.len() {
+                        run.events = run.events.split_off(idx);
+                    }
+                }
                 return Ok(vec![run]);
             }
         }
@@ -1125,16 +1191,87 @@ async fn list_schedule_runs(
     state: State<'_, AppState>,
     conversation_id: String,
     delegate_id: Option<String>,
+    after_event_index: Option<usize>,
 ) -> Result<Vec<ScheduleRun>, String> {
     let app_state = state.inner().clone();
     // 内存查空后的冷路径要读整份委托会话（`delegate_conversation_store_read`），
     // 重启后第一次打开日程面板就走这里，不能在主线程读。
     offload_blocking("list_schedule_runs", move || {
-        schedule_event_list_runs_inner(&app_state, &conversation_id, delegate_id.as_deref())
+        schedule_event_list_runs_after_inner(
+            &app_state,
+            &conversation_id,
+            delegate_id.as_deref(),
+            after_event_index,
+        )
     })
     .await
 }
 
 fn schedule_event_estimated_json_bytes(store: &ScheduleEventStore) -> usize {
     estimate_json_bytes(&store.runs_by_conversation)
+}
+
+#[cfg(test)]
+mod schedule_events_slice_tests {
+    use super::*;
+
+    fn sample_schedule_run(event_count: usize) -> ScheduleRun {
+        let events = (0..event_count)
+            .map(|idx| ScheduleEvent {
+                id: format!("ev-{idx}"),
+                run_id: "run-1".to_string(),
+                conversation_id: "delegate-1".to_string(),
+                delegate_id: Some("delegate-1".to_string()),
+                root_conversation_id: Some("root-1".to_string()),
+                phase: "tool_call".to_string(),
+                created_at: "2026-12-04T07:00:00Z".to_string(),
+                elapsed_ms: idx as u64,
+                success: None,
+                detail: serde_json::json!({ "idx": idx }),
+            })
+            .collect();
+        ScheduleRun {
+            run_id: "run-1".to_string(),
+            conversation_id: "delegate-1".to_string(),
+            delegate_id: Some("delegate-1".to_string()),
+            root_conversation_id: Some("root-1".to_string()),
+            trace_id: None,
+            scene: "delegate".to_string(),
+            request_format: String::new(),
+            provider: String::new(),
+            model: "test-model".to_string(),
+            base_url: String::new(),
+            headers: Vec::new(),
+            tools: None,
+            status: "running".to_string(),
+            started_at: "2026-12-04T07:00:00Z".to_string(),
+            updated_at: "2026-12-04T07:00:01Z".to_string(),
+            elapsed_ms: 1000,
+            request_count: 1,
+            tool_call_count: event_count,
+            last_tool_name: None,
+            last_model_name: None,
+            events,
+            started_instant: None,
+        }
+    }
+
+    #[test]
+    fn clone_schedule_run_with_events_after_should_return_requested_slice() {
+        let run = sample_schedule_run(5);
+
+        let full = clone_schedule_run_with_events_after(&run, None);
+        assert_eq!(full.events.len(), 5);
+
+        let tail = clone_schedule_run_with_events_after(&run, Some(3));
+        assert_eq!(tail.events.len(), 2);
+        assert_eq!(tail.events[0].id, "ev-3");
+        assert_eq!(tail.events[1].id, "ev-4");
+
+        let empty_tail = clone_schedule_run_with_events_after(&run, Some(5));
+        assert!(empty_tail.events.is_empty());
+
+        let reset_fallback = clone_schedule_run_with_events_after(&run, Some(9));
+        assert_eq!(reset_fallback.events.len(), 5);
+    }
 }

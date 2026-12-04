@@ -36,6 +36,8 @@ export function useDelegateStatus(options: UseDelegateStatusOptions) {
   let disposed = false;
   let hydrateRequestSeq = 0;
   let hydratedConversationId = "";
+  let hydrateInFlight = false;
+  let hydrateQueued = false;
 
   function payloadMatchesActiveConversation(payload: MonitorChangedPayload | null | undefined) {
     const activeId = String(activeConversationId.value || "").trim();
@@ -54,6 +56,11 @@ export function useDelegateStatus(options: UseDelegateStatusOptions) {
   async function hydrateStatusesWhenPanelOpens() {
     const conversationId = String(activeConversationId.value || "").trim();
     if (!enabled() || !panelOpen.value || !conversationId || hydratedConversationId === conversationId) return;
+    if (hydrateInFlight) {
+      hydrateQueued = true;
+      return;
+    }
+    hydrateInFlight = true;
     const seq = ++hydrateRequestSeq;
     try {
       const statuses = await invokeTauri<ConversationDelegateStatusSummary[]>(
@@ -69,6 +76,12 @@ export function useDelegateStatus(options: UseDelegateStatusOptions) {
     } catch (error) {
       if (seq !== hydrateRequestSeq) return;
       delegateStatusesErrorText.value = `委托状态加载失败：${String(error)}`;
+    } finally {
+      hydrateInFlight = false;
+      if (hydrateQueued && !disposed) {
+        hydrateQueued = false;
+        void hydrateStatusesWhenPanelOpens();
+      }
     }
   }
 
