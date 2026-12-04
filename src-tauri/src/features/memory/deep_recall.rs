@@ -29,7 +29,6 @@ struct DeepRecallMessage {
 struct DeepRecallConversation {
     index: usize,
     title: String,
-    source_kind: String,
     messages: Vec<DeepRecallMessage>,
     /// 会话归属人格：人格只能回忆起归属自己的会话，会话内所有人的发言都算它的记忆。
     owner_agent_id: String,
@@ -72,7 +71,6 @@ struct DeepRecallCandidate {
     created_at: String,
     id: String,
     title: String,
-    source_kind: String,
     owner_agent_id: String,
 }
 
@@ -118,10 +116,10 @@ fn deep_recall_collect_conversations(
         else {
             continue;
         };
-        let Some(source_kind) = chat_history_source_kind_from_meta(&conversation_meta) else {
+        if chat_history_source_kind_from_meta(&conversation_meta).is_none() {
             // 委托会话不是主人的记忆，跳过。
             continue;
-        };
+        }
         let owner_agent_id = conversation_meta.agent_id.trim().to_string();
         if owner_agent_id.is_empty() {
             // 孤儿会话（归属为空）：不属于任何人格的记忆，需先指定接管人。
@@ -137,7 +135,6 @@ fn deep_recall_collect_conversations(
             created_at: conversation_meta.created_at.clone(),
             id: conversation_meta.id.clone(),
             title: conversation_meta.title.clone(),
-            source_kind: source_kind.to_string(),
             owner_agent_id,
         });
     }
@@ -240,7 +237,6 @@ fn deep_recall_collect_conversations(
         conversations.push(DeepRecallConversation {
             index: conversations.len() + 1,
             title: candidate.title.clone(),
-            source_kind: candidate.source_kind.clone(),
             messages: item.messages,
             owner_agent_id: candidate.owner_agent_id.clone(),
         });
@@ -502,6 +498,26 @@ fn deep_recall_snippet(text: &str) -> String {
     snippet
 }
 
+/// 深度回忆回执时间格式压缩：将 ISO 时间戳（`YYYY-MM-DDTHH:MM...`）裁剪为 `YYYY-MM-DD HH:MM`。
+fn deep_recall_compact_time(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 16
+        && bytes[0..4].iter().all(u8::is_ascii_digit)
+        && bytes[4] == b'-'
+        && bytes[5..7].iter().all(u8::is_ascii_digit)
+        && bytes[7] == b'-'
+        && bytes[8..10].iter().all(u8::is_ascii_digit)
+        && (bytes[10] == b'T' || bytes[10] == b' ')
+        && bytes[11..13].iter().all(u8::is_ascii_digit)
+        && bytes[13] == b':'
+        && bytes[14..16].iter().all(u8::is_ascii_digit)
+    {
+        return format!("{} {}", &trimmed[0..10], &trimmed[11..16]);
+    }
+    trimmed.to_string()
+}
+
 /// 深度回忆检索：返回命中消息的会话序号 / 消息序号与正文片段（只做定位，不搬上下文）。
 fn deep_recall_search(
     state: &AppState,
@@ -517,19 +533,16 @@ fn deep_recall_search(
     let limit = limit
         .unwrap_or(DEEP_RECALL_SEARCH_DEFAULT_LIMIT)
         .clamp(1, DEEP_RECALL_SEARCH_MAX_LIMIT);
-    let started = std::time::Instant::now();
     let cached = deep_recall_index_for_key(state, owner_key, agent_id)?;
 
     let mut hits = Vec::<Value>::new();
     if query.trim().is_empty() {
         return Ok(serde_json::json!({
             "hits": hits,
-            "totalConversations": cached.conversations.len(),
-            "elapsedMs": started.elapsed().as_millis(),
         }));
     }
     let hit_limit = limit.saturating_mul(4).max(limit);
-    for (conv_idx, msg_idx, _raw, normalized) in
+    for (conv_idx, msg_idx, _raw, _normalized) in
         deep_recall_tantivy_search(&cached, agent_id, query, hit_limit)?
     {
         let Some(conversation) = cached
@@ -550,11 +563,9 @@ fn deep_recall_search(
             "conversationIndex": conversation.index,
             "messageIndex": message.index,
             "conversationTitle": conversation.title,
-            "sourceKind": conversation.source_kind,
-            "time": message.time,
+            "time": deep_recall_compact_time(&message.time),
             "speaker": message.speaker,
             "snippet": deep_recall_snippet(&message.text),
-            "score": normalized,
         }));
         if hits.len() >= limit {
             break;
@@ -562,8 +573,6 @@ fn deep_recall_search(
     }
     Ok(serde_json::json!({
         "hits": hits,
-        "totalConversations": cached.conversations.len(),
-        "elapsedMs": started.elapsed().as_millis(),
     }))
 }
 
@@ -621,7 +630,7 @@ fn deep_recall_context(
             serde_json::json!({
                 "index": message.index,
                 "speaker": message.speaker,
-                "time": message.time,
+                "time": deep_recall_compact_time(&message.time),
                 "text": message.text,
             })
         })
@@ -726,7 +735,7 @@ async fn builtin_deep_recall(
         Some(source_agent_id),
     )
     .await;
-    // 委托已结束，按本次委托会话释放它占用的内存索引；归属不明时兜底清理。
+    // 委托已结束，先按本次委托会话释放它占用的内存索引，再裁剪回执（模型侧无任何工具消费委托 UUID）。
     match deep_recall_result_delegate_id(&result) {
         Some(delegate_id) => {
             deep_recall_index_release(&delegate_id);
@@ -735,7 +744,34 @@ async fn builtin_deep_recall(
             deep_recall_index_clear_all();
         }
     }
-    result
+    result.map(deep_recall_slim_delegate_result)
+}
+
+/// 裁剪 `delegate_execute_sync` 透传给主模型的深度回忆回执：
+/// 成功只留 `{ ok, status, assistantText }`，失败保留 `{ ok, status, reason, message }`，
+/// 剥除无人消费的内部委托 UUID、重复会话 ID 与 `verifyReminder`。
+fn deep_recall_slim_delegate_result(value: Value) -> Value {
+    if value.get("ok").and_then(Value::as_bool) == Some(true) {
+        return serde_json::json!({
+            "ok": true,
+            "status": value
+                .get("status")
+                .cloned()
+                .unwrap_or_else(|| Value::String("委托完成".to_string())),
+            "assistantText": value
+                .get("assistantText")
+                .cloned()
+                .unwrap_or_else(|| Value::String(String::new())),
+        });
+    }
+    let mut out = serde_json::Map::new();
+    out.insert("ok".to_string(), Value::Bool(false));
+    for key in ["status", "reason", "message"] {
+        if let Some(field) = value.get(key) {
+            out.insert(key.to_string(), field.clone());
+        }
+    }
+    Value::Object(out)
 }
 
 /// 从同步委托返回值里取本次委托 id（等于委托会话 id），用于精确释放内存索引。
@@ -775,7 +811,6 @@ mod deep_recall_tests {
         DeepRecallConversation {
             index,
             title: format!("会话{index}"),
-            source_kind: "localConversation".to_string(),
             messages,
             owner_agent_id: owner_agent_id.to_string(),
         }
@@ -1004,6 +1039,65 @@ mod deep_recall_tests {
             false
         )
         .is_some());
+    }
+
+    #[test]
+    fn deep_recall_compact_time_should_trim_iso_to_minute() {
+        assert_eq!(deep_recall_compact_time("2026-12-01T10:15:30Z"), "2026-12-01 10:15");
+        assert_eq!(deep_recall_compact_time("2026-12-01T10:15:30+08:00"), "2026-12-01 10:15");
+        assert_eq!(deep_recall_compact_time("2026-12-01 10:15"), "2026-12-01 10:15");
+        assert_eq!(deep_recall_compact_time("未知时间"), "未知时间");
+    }
+
+    #[test]
+    fn deep_recall_slim_delegate_result_should_strip_delegate_metadata_and_keep_report() {
+        let raw = serde_json::json!({
+            "ok": true,
+            "status": "委托完成",
+            "delegate": {
+                "delegateId": "del-1",
+                "kind": "deep_recall",
+                "conversationId": "conv-2",
+                "sourceAgentId": "agent-1",
+                "targetAgentId": "agent-1",
+                "callStack": ["agent-1"],
+                "status": "completed",
+            },
+            "conversationId": "conv-1",
+            "assistantText": "回忆报告正文",
+            "targetAgentId": "agent-1",
+            "verifyReminder": "核实提醒",
+        });
+        assert_eq!(
+            deep_recall_result_delegate_id(&Ok(raw.clone())).as_deref(),
+            Some("del-1")
+        );
+        let slim = deep_recall_slim_delegate_result(raw);
+        assert_eq!(
+            slim,
+            serde_json::json!({
+                "ok": true,
+                "status": "委托完成",
+                "assistantText": "回忆报告正文",
+            })
+        );
+
+        let failed = serde_json::json!({
+            "ok": false,
+            "status": "委托无法送达",
+            "delegate": {"delegateId": "del-2"},
+            "reason": "超时",
+            "message": "委托工具执行失败",
+        });
+        assert_eq!(
+            deep_recall_slim_delegate_result(failed),
+            serde_json::json!({
+                "ok": false,
+                "status": "委托无法送达",
+                "reason": "超时",
+                "message": "委托工具执行失败",
+            })
+        );
     }
 
     /// 手动基准：并行收集与建索引各自的耗时。
