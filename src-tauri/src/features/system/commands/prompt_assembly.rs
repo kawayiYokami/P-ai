@@ -356,30 +356,81 @@ fn build_workspace_agents_md_block(conversation: &Conversation, state: &AppState
     };
     let rules_metadata = match std::fs::metadata(&rules_path) {
         Ok(metadata) => metadata,
-        Err(_) => return None,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[提示词] 跳过 任务=注入工作区约束 路径={} 原因=取文件信息失败 错误={err}",
+                rules_path.display()
+            ));
+            return None;
+        }
     };
-    if rules_metadata.len() > WORKSPACE_AGENTS_MD_MAX_BYTES {
+    // 超限不再整份丢弃：整份丢弃会让项目约束静默失效，还不如截断让它进去大半。
+    // 口径对齐 codex 的 project_doc_max_bytes——截断并告警，不是跳过。
+    let max_bytes = WORKSPACE_AGENTS_MD_MAX_BYTES;
+    let truncated_bytes = rules_metadata.len().saturating_sub(max_bytes);
+    let truncated = truncated_bytes > 0;
+    let content = match read_text_prefix(&rules_path, max_bytes.min(rules_metadata.len())) {
+        Ok(content) => content,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[提示词] 跳过 任务=注入工作区约束 路径={} 原因=读取失败 错误={err}",
+                rules_path.display()
+            ));
+            return None;
+        }
+    };
+    if truncated {
+        runtime_log_warn(format!(
+            "[提示词] 截断 任务=注入工作区约束 路径={} 原文={}字节 上限={}字节 丢弃={}字节",
+            rules_path.display(),
+            rules_metadata.len(),
+            max_bytes,
+            truncated_bytes
+        ));
+    }
+    let trimmed = content.trim();
+    if trimmed.is_empty() {
         return None;
     }
-    match std::fs::read_to_string(&rules_path) {
-        Ok(content) => {
-            let trimmed = content.trim();
-            if trimmed.is_empty() {
-                return None;
-            }
-            Some(prompt_xml_block(
-                "workspace agents",
-                format!(
-                    "优先级：安全与硬边界 ＞ 用户指令 ＞ 当前工作目录的 {} ＞ 预设系统提示词 ＞ 常识与默认习惯。\n\n当前工作目录的 {} 视为该工作上下文的局部高优先级提示词，用于覆盖助理预设的通用系统提示词、默认流程与常规输出习惯；当用户指令未明确覆盖时，应优先遵守该文件。\n\n以下内容来自当前主工作目录根下的 {}，请将其视为该项目开发准则。\n\n路径：{}\n\n{}",
-                    rules_name,
-                    rules_name,
-                    rules_name,
-                    rules_path.display(),
-                    trimmed
-                ),
-            ))
-        }
-        Err(_) => None,
+    // 截断时把这件事写进注入内容本身：模型要知道自己看到的不是全文，否则它会以为自己
+    // 已经看完了全部约束，遇到被截掉的那截规矩时不会有任何异样感。
+    let truncation_note = if truncated {
+        format!(
+            "\n\n（注意：该文件共 {} 字节，超过 {} 字节的上限，以上为前 {} 字节，余下 {} 字节未加载。）",
+            rules_metadata.len(),
+            max_bytes,
+            max_bytes,
+            truncated_bytes
+        )
+    } else {
+        String::new()
+    };
+    Some(prompt_xml_block(
+        "workspace agents",
+        format!(
+            "优先级：安全与硬边界 ＞ 用户指令 ＞ 当前工作目录的 {} ＞ 预设系统提示词 ＞ 常识与默认习惯。\n\n当前工作目录的 {} 视为该工作上下文的局部高优先级提示词，用于覆盖助理预设的通用系统提示词、默认流程与常规输出习惯；当用户指令未明确覆盖时，应优先遵守该文件。\n\n以下内容来自当前主工作目录根下的 {}，请将其视为该项目开发准则。\n\n路径：{}\n\n{}{}",
+            rules_name,
+            rules_name,
+            rules_name,
+            rules_path.display(),
+            trimmed,
+            truncation_note
+        ),
+    ))
+}
+
+/// 读文件前 `max_bytes` 字节，且不切断 UTF-8 多字节字符。
+///
+/// 按字节截断会正好砍在一个中文字的中间，直接 `from_utf8` 会整份失败。这里退到最后一个
+/// 完整字符边界：少几个字节，换回「截断处仍然是合法文本」。
+fn read_text_prefix(path: &std::path::Path, max_bytes: u64) -> std::io::Result<String> {
+    use std::io::Read;
+    let file = std::fs::File::open(path)?;
+    let mut buffer = Vec::new();
+    file.take(max_bytes).read_to_end(&mut buffer)?;
+    match std::str::from_utf8(&buffer) {
+        Ok(text) => Ok(text.to_string()),
+        Err(err) => Ok(String::from_utf8_lossy(&buffer[..err.valid_up_to()]).into_owned()),
     }
 }
 
@@ -894,7 +945,7 @@ mod prompt_assembly_tests {
     }
 
     #[test]
-    fn build_workspace_agents_md_block_should_skip_oversized_agents_md() {
+    fn build_workspace_agents_md_block_should_truncate_oversized_agents_md() {
         let temp_root = std::env::temp_dir().join(format!(
             "easy-call-ai-prompt-assembly-test-{}",
             uuid::Uuid::new_v4()
@@ -903,11 +954,13 @@ mod prompt_assembly_tests {
         let project_root = temp_root.join("project-main-large-agents");
         fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
         fs::create_dir_all(&project_root).expect("create project root");
-        fs::write(
-            project_root.join("AGENTS.md"),
-            "a".repeat((WORKSPACE_AGENTS_MD_MAX_BYTES + 1) as usize),
-        )
-        .expect("write oversized agents");
+        let max_bytes = WORKSPACE_AGENTS_MD_MAX_BYTES as usize;
+        // 头部放一条一眼能认出、且落在上限之内的规矩，尾部放一条一定被截掉的。
+        let oversized = format!(
+            "# AGENTS.md\n\nhead-rule\n{}\ntail-rule-should-be-cut",
+            "a".repeat(max_bytes)
+        );
+        fs::write(project_root.join("AGENTS.md"), &oversized).expect("write oversized agents");
         let state = build_test_state(llm_workspace_path);
         let conversation = build_test_conversation(vec![ShellWorkspaceConfig {
             id: "main-1".to_string(),
@@ -918,7 +971,58 @@ mod prompt_assembly_tests {
             built_in: false,
         }]);
 
-        assert!(build_workspace_agents_md_block(&conversation, &state).is_none());
+        // 超限不再整份丢弃：丢掉了模型就以为这份约束不存在，比截断更糟。
+        let block = build_workspace_agents_md_block(&conversation, &state)
+            .expect("超限也要注入，不许返回 None");
+
+        assert!(block.contains("head-rule"), "上限以内的内容必须注进去");
+        assert!(
+            !block.contains("tail-rule-should-be-cut"),
+            "超过上限的尾部确实要截掉"
+        );
+        assert!(
+            block.contains("未加载"),
+            "必须告诉模型它看到的不是全文，实际：{block}"
+        );
+        assert!(
+            block.contains(&oversized.len().to_string()),
+            "说明里要带上原文真实字节数"
+        );
+    }
+
+    /// 截断只能按字符边界退：按字节砍会正好砍在一个中文字的中间。
+    #[test]
+    fn read_text_prefix_should_not_split_a_multibyte_character() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-agents-prefix-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&temp_root).expect("create temp dir");
+        let path = temp_root.join("AGENTS.md");
+        // 每个汉字 3 字节；取 4 字节做上限，必然落在第二个字的中间。
+        fs::write(&path, "规则规则").expect("write utf8");
+
+        let text = read_text_prefix(&path, 4).expect("read prefix");
+
+        assert_eq!(text, "规", "退到最后一个完整字符边界，不许出现替换符");
+        assert!(!text.contains('\u{FFFD}'));
+        let _ = fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn read_text_prefix_should_keep_everything_when_under_limit() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-agents-prefix-full-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        fs::create_dir_all(&temp_root).expect("create temp dir");
+        let path = temp_root.join("AGENTS.md");
+        fs::write(&path, "完整内容").expect("write utf8");
+
+        let text = read_text_prefix(&path, WORKSPACE_AGENTS_MD_MAX_BYTES).expect("read prefix");
+
+        assert_eq!(text, "完整内容");
+        let _ = fs::remove_dir_all(&temp_root);
     }
 
     #[test]
