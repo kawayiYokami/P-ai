@@ -211,35 +211,100 @@ fn terminal_read_whitelist_diagnostics_value(
     })
 }
 
+enum TerminalReadWhitelistBlockContext<'a> {
+    ReadOnlyWorkspace,
+    AbsolutePathNotGranted {
+        ungranted_paths: &'a [String],
+        allowed_roots: &'a [String],
+    },
+}
+
+fn terminal_read_whitelist_command_label(
+    simple: &TerminalSimpleCommand,
+    family: TerminalShellFamily,
+) -> Option<String> {
+    let (base_cmd, arg_start_idx) = terminal_read_whitelist_base_command(simple, family)?;
+    if base_cmd == "git" {
+        let sub = simple
+            .argv
+            .get(arg_start_idx)
+            .map(|item| terminal_unquote_token(item))
+            .filter(|item| !item.is_empty());
+        if let Some(sub) = sub {
+            return Some(format!("git {sub}"));
+        }
+    }
+    Some(base_cmd)
+}
+
 fn terminal_read_whitelist_diagnostics_message(
     command: &str,
     shell_kind: &str,
     analysis: &TerminalCommandAnalysis,
+    context: TerminalReadWhitelistBlockContext<'_>,
 ) -> String {
     let commands = terminal_read_whitelist_simple_commands(command, shell_kind, analysis);
-    let whitelisted = commands
-        .iter()
-        .filter(|item| item.allowed)
-        .map(|item| format!("- {}", item.command))
-        .collect::<Vec<_>>();
+    let family = terminal_shell_family(shell_kind);
+    let mut whitelisted_labels = Vec::<String>::new();
+    if commands.iter().any(|item| item.allowed) {
+        for simple in terminal_split_simple_commands(command) {
+            if !terminal_simple_command_read_whitelist_allowed(&simple, family) {
+                continue;
+            }
+            if let Some(label) = terminal_read_whitelist_command_label(&simple, family) {
+                if !whitelisted_labels.contains(&label) {
+                    whitelisted_labels.push(label);
+                }
+            }
+        }
+    }
     let non_whitelisted = commands
         .iter()
         .filter(|item| !item.allowed)
-        .map(|item| format!("- {}：{}", item.command, item.reason))
+        .map(|item| item.command.clone())
         .collect::<Vec<_>>();
-    let mut lines = vec!["当前路径权限为只读权限，你使用了白名单以外的指令。".to_string()];
-    lines.push("下面是非白名单指令：".to_string());
-    if non_whitelisted.is_empty() {
-        lines.push("- 无".to_string());
-    } else {
-        lines.extend(non_whitelisted);
-    }
-    lines.push("下面是白名单指令：".to_string());
-    if whitelisted.is_empty() {
-        lines.push("- 无".to_string());
-    } else {
-        lines.extend(whitelisted);
-    }
+
+    let mut lines = match context {
+        TerminalReadWhitelistBlockContext::ReadOnlyWorkspace => {
+            vec!["拦截：当前目录为只读权限（命令未全通过只读校验）".to_string()]
+        }
+        TerminalReadWhitelistBlockContext::AbsolutePathNotGranted {
+            ungranted_paths,
+            allowed_roots,
+        } => {
+            let ungranted = if ungranted_paths.is_empty() {
+                "无".to_string()
+            } else {
+                ungranted_paths.join("、")
+            };
+            let allowed = if allowed_roots.is_empty() {
+                "无".to_string()
+            } else {
+                allowed_roots.join("、")
+            };
+            vec![
+                "拦截：访问未授权绝对路径（含非只读命令，无法走只读豁免）".to_string(),
+                format!("未授权路径：{}", ungranted),
+                format!("已授权目录：{}", allowed),
+            ]
+        }
+    };
+    lines.push(format!(
+        "非只读命令：{}",
+        if non_whitelisted.is_empty() {
+            "无".to_string()
+        } else {
+            non_whitelisted.join("、")
+        }
+    ));
+    lines.push(format!(
+        "只读安全命令（仅限命令本身，不代表路径已授权）：{}",
+        if whitelisted_labels.is_empty() {
+            "无".to_string()
+        } else {
+            whitelisted_labels.join("、")
+        }
+    ));
     lines.join("\n")
 }
 
@@ -954,15 +1019,6 @@ async fn builtin_shell_exec(
             &command_analysis,
         ))
     };
-    let read_whitelist_diagnostics_message = if is_read_whitelist {
-        None
-    } else {
-        Some(terminal_read_whitelist_diagnostics_message(
-            cmd,
-            &runtime_shell.kind,
-            &command_analysis,
-        ))
-    };
     let execution_cwd = if is_read_whitelist {
         terminal_read_whitelist_cwd_for_execution(cmd, &runtime_shell.kind, &cwd)
     } else {
@@ -1036,9 +1092,15 @@ async fn builtin_shell_exec(
             .map(|item| terminal_path_for_user(&item.path))
             .collect::<Vec<_>>();
         if !absolute_unmatched_paths.is_empty() {
-            let message = read_whitelist_diagnostics_message.clone().unwrap_or_else(|| {
-                "非读取类命令不能访问未纳管的绝对路径，请改用已授权工作目录内路径。".to_string()
-            });
+            let message = terminal_read_whitelist_diagnostics_message(
+                cmd,
+                &runtime_shell.kind,
+                &command_analysis,
+                TerminalReadWhitelistBlockContext::AbsolutePathNotGranted {
+                    ungranted_paths: &absolute_unmatched_paths,
+                    allowed_roots: &allowed_project_roots,
+                },
+            );
             let review = terminal_local_review_value(
                 &ui_language,
                 "命令试图访问未纳管的绝对路径，本地规则已直接拦截；非读取类操作只能作用于已授权工作目录。",
@@ -1082,9 +1144,12 @@ async fn builtin_shell_exec(
             }));
         }
     } else if !is_read_whitelist && effective_access == SHELL_WORKSPACE_ACCESS_READ_ONLY {
-        let message = read_whitelist_diagnostics_message.clone().unwrap_or_else(|| {
-            "当前目录权限为只读，仅允许读取类白名单命令。".to_string()
-        });
+        let message = terminal_read_whitelist_diagnostics_message(
+            cmd,
+            &runtime_shell.kind,
+            &command_analysis,
+            TerminalReadWhitelistBlockContext::ReadOnlyWorkspace,
+        );
         let review = terminal_local_review_value(
             &ui_language,
             "当前目录权限为只读，本地规则只允许读取类白名单命令，已直接拦截本次执行。",
@@ -2188,6 +2253,38 @@ mod terminal_exec_tests {
         assert!(non_whitelisted.iter().any(|item| {
             item.get("command").and_then(Value::as_str) == Some("foo-review-helper")
         }));
+    }
+
+    #[test]
+    fn read_whitelist_diagnostics_message_should_distinguish_ungranted_path_and_readonly() {
+        let cwd = PathBuf::from("repo");
+        let command = "cd repo && git status --short && sed -n '1,10p' a.cpp && ls -l /d/Game/UnityPlayer.dll";
+        let analysis = terminal_analyze_command(&cwd, command, "git-bash");
+
+        let ungranted_msg = terminal_read_whitelist_diagnostics_message(
+            command,
+            "git-bash",
+            &analysis,
+            TerminalReadWhitelistBlockContext::AbsolutePathNotGranted {
+                ungranted_paths: &["/d/Game/UnityPlayer.dll".to_string()],
+                allowed_roots: &["repo".to_string()],
+            },
+        );
+        assert!(ungranted_msg.contains("拦截：访问未授权绝对路径"));
+        assert!(!ungranted_msg.contains("当前目录为只读权限"));
+        assert!(ungranted_msg.contains("未授权路径：/d/Game/UnityPlayer.dll"));
+        assert!(ungranted_msg.contains("已授权目录：repo"));
+        assert!(ungranted_msg.contains("非只读命令：sed -n 1,10p a.cpp"));
+        assert!(ungranted_msg.contains("只读安全命令（仅限命令本身，不代表路径已授权）：cd、git status、ls"));
+
+        let readonly_msg = terminal_read_whitelist_diagnostics_message(
+            command,
+            "git-bash",
+            &analysis,
+            TerminalReadWhitelistBlockContext::ReadOnlyWorkspace,
+        );
+        assert!(readonly_msg.contains("拦截：当前目录为只读权限"));
+        assert!(!readonly_msg.contains("未授权路径"));
     }
 
     #[test]
