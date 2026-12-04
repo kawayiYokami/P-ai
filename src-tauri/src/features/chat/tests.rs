@@ -19099,6 +19099,7 @@
             ("automation", json!({"automationDir": "/data/chat/conversations/c1/automations", "token": "pai_act_x", "endpoint": "http://127.0.0.1:8790/api/v1/sessions/activate", "guide": "automationDir: /data/chat/conversations/c1/automations", "tasks": [{"id": "check", "command": "python poll.py", "intervalSeconds": 300, "running": true}]})),
             ("team_info", json!({"ok": true, "scope": "active", "activeMemberCount": 1, "members": [{"role": "r", "duty": "d", "status": "active", "conversationId": "c", "recruitedAt": "t", "dismissedAt": null, "worktreePath": "", "workBranch": "", "state": "idle"}], "hasActiveMember": true})),
             ("team_recruit", json!({"ok": true, "role": "r", "duty": "d", "conversationId": "c", "note": "n"})),
+            ("team_dismiss_member", json!({"ok": true, "displayName": "莫娜 #2", "conversationId": "c"})),
             ("team_send", json!({"role": "r", "issueNumber": null, "conversationId": "c", "messageId": "m"})),
             ("team_report", json!({"leaderConversationId": "c", "messageId": "m"})),
             ("team_model", json!({"ok": true, "role": "r", "conversationId": "c", "previousModelApiConfigId": null, "modelApiConfigId": "m", "effectiveTiming": "next_dispatch"})),
