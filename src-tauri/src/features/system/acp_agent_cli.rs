@@ -1827,6 +1827,7 @@ fn acp_tool_title(tool_name: &str) -> String {
         "websearch" | "fetch" => "检索资料",
         "meme" => "发送表情",
         "team_send" | "team_report" => "联系队员",
+        "team_dismiss_member" => "请离队员",
         "question" => "发起提问",
         _ => "",
     };

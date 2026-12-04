@@ -170,6 +170,13 @@ async fn builtin_tool_definitions_for_frontend(
             .provider_tool_definition(),
         ),
         frontend_tool_definition(
+            BuiltinTeamDismissMemberTool {
+                app_state: state.clone(),
+                session_id: preview_session_id.clone(),
+            }
+            .provider_tool_definition(),
+        ),
+        frontend_tool_definition(
             BuiltinTeamReadTool {
                 app_state: state.clone(),
                 session_id: preview_session_id.clone(),

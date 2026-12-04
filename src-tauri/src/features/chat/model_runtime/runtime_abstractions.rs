@@ -737,6 +737,14 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             let role = value_string(value, "role").unwrap_or_default();
             Some(format!("recruited {role} — not activated yet, use team_send"))
         }
+        "team_dismiss_member" => {
+            let role = value_string(value, "displayName").unwrap_or_default();
+            Some(if role.is_empty() {
+                "dismissed member".to_string()
+            } else {
+                format!("dismissed {role}")
+            })
+        }
         "team_send" => {
             // 回执里点名用显示名（外部智能体带 `#N`）；`role` 是裸人格名，多实例时分不清。
             let role = value_string(value, "displayName")

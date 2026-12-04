@@ -138,6 +138,16 @@ struct TeamSendToolArgs {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
+struct TeamDismissMemberToolArgs {
+    /// 队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
+    #[serde(default, rename = "displayName", alias = "role", alias = "display_name")]
+    display_name: String,
+    /// 可选。用 team_info 给出的 conversationId 精确定位。
+    #[serde(default)]
+    conversation_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamReportToolArgs {
     /// 邮件标题，必填。它就是正文第一行（`# 标题`），同时单列进 meta 供 `team_read` 回报。
     title: String,

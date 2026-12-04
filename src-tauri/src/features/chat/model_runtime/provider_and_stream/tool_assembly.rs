@@ -398,6 +398,11 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
             session_id: preview_session_id.clone(),
         }
         .provider_tool_definition(),
+        BuiltinTeamDismissMemberTool {
+            app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+        }
+        .provider_tool_definition(),
         BuiltinTeamReadTool {
             app_state: state.clone(),
             session_id: preview_session_id.clone(),
@@ -1015,6 +1020,7 @@ fn discoverable_runtime_tools_for_session(
                     if name.eq_ignore_ascii_case("team_send")
                         || name.eq_ignore_ascii_case("team_read")
                         || name.eq_ignore_ascii_case("team_model")
+                        || name.eq_ignore_ascii_case("team_dismiss_member")
                     {
                         return flags.has_active_member;
                     }
@@ -1346,6 +1352,10 @@ fn build_builtin_runtime_tool_executor(
             session_id: tool_session_id.to_string(),
         }),
         "team_send" => Box::new(BuiltinTeamSendTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+        }),
+        "team_dismiss_member" => Box::new(BuiltinTeamDismissMemberTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
@@ -2180,6 +2190,7 @@ mod tool_assembly_permission_tests {
             "team_read",
             "team_report",
             "team_model",
+            "team_dismiss_member",
         ] {
             assert!(
                 names.iter().any(|item| item == name),

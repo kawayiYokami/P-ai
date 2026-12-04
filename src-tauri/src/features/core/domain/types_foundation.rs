@@ -493,6 +493,13 @@ fn default_api_tools() -> Vec<ApiToolConfig> {
             values: serde_json::json!({}),
         },
         ApiToolConfig {
+            id: "team_dismiss_member".to_string(),
+            command: "builtin".to_string(),
+            args: vec!["team_dismiss_member".to_string()],
+            enabled: true,
+            values: serde_json::json!({}),
+        },
+        ApiToolConfig {
             id: "team_report".to_string(),
             command: "builtin".to_string(),
             args: vec!["team_report".to_string()],

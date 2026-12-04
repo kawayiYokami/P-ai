@@ -7,12 +7,13 @@
 // 名册落队长会话的 team 字段，成员身份落队员会话自己的 team 字段；两处同写、以队长为准。
 // 通讯一律以系统身份投递到目标会话：引导或排队由发信方选择。
 
-const TEAM_LEADER_TOOL_NAMES: [&str; 8] = [
+const TEAM_LEADER_TOOL_NAMES: [&str; 9] = [
     "team_info",
     "team_recruit",
     "team_send",
     "team_read",
     "team_model",
+    "team_dismiss_member",
     "kanban_list",
     "kanban_upsert",
     "kanban_set_plan",
@@ -1755,6 +1756,33 @@ fn builtin_team_model_share(
         "previousModelApiConfigId": previous_model,
         "modelApiConfigId": target_model,
         "effectiveTiming": effective_timing,
+    }))
+}
+
+fn builtin_team_dismiss_member(
+    state: &AppState,
+    session_id: &str,
+    args: TeamDismissMemberToolArgs,
+) -> Result<Value, String> {
+    let leader = team_leader_meta_for_roster(state, session_id)?;
+    let persona_names = TeamPersonaNames::load(state);
+    let member = team_find_active_member_by_role(
+        state,
+        &leader.team,
+        &persona_names,
+        &args.display_name,
+        args.conversation_id.as_deref(),
+    )?;
+    let display_name = team_member_display_name_for(state, &member);
+    let member_conversation_id = member.conversation_id.trim();
+    if member_conversation_id.is_empty() {
+        return Err(format!("「{display_name}」还没有可用的会话"));
+    }
+    conversation_service_v2().delete_conversation(state, member_conversation_id)?;
+    Ok(serde_json::json!({
+        "ok": true,
+        "displayName": display_name,
+        "conversationId": member_conversation_id,
     }))
 }
 

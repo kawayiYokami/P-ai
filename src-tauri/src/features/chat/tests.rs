@@ -14562,6 +14562,33 @@
     }
 
     #[test]
+    fn team_dismiss_member_should_delete_member_conversation_and_return_ok() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-leader");
+        let recruited = recruit_member(&state, &leader.id, "李工");
+        let display_name = recruited["displayName"].as_str().expect("displayName").to_string();
+        let member_id = recruited["conversationId"].as_str().expect("member id").to_string();
+
+        let leader_session_id = format!("{}::{}", leader.agent_id, leader.id);
+        let result = builtin_team_dismiss_member(
+            &state,
+            &leader_session_id,
+            TeamDismissMemberToolArgs {
+                display_name,
+                conversation_id: None,
+            },
+        )
+        .expect("dismiss member");
+        assert_eq!(result["ok"].as_bool(), Some(true));
+        assert!(
+            conversation_service_v2()
+                .get_conversation_meta(&state, &member_id)
+                .is_err(),
+            "请离后队员会话应已不可读"
+        );
+    }
+
+    #[test]
     fn team_recruit_should_register_member_without_activation() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-leader");

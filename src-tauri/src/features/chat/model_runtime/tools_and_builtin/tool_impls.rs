@@ -1128,6 +1128,12 @@ struct BuiltinTeamSendTool {
 }
 
 #[derive(Debug, Clone)]
+struct BuiltinTeamDismissMemberTool {
+    app_state: AppState,
+    session_id: String,
+}
+
+#[derive(Debug, Clone)]
 struct BuiltinTeamReadTool {
     app_state: AppState,
     session_id: String,
@@ -1695,6 +1701,24 @@ impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
     }
 }
 
+impl RuntimeToolMetadata for BuiltinTeamDismissMemberTool {
+    fn provider_tool_definition(&self) -> ProviderToolDefinition {
+        ProviderToolDefinition::new(
+            "team_dismiss_member",
+            "当目标队员的会话损坏，推模型也无法救活的时候，请离目标队员。",
+            serde_json::json!({
+              "type": "object",
+              "properties": {
+                "displayName": { "type": "string", "description": "队员的显示名（如 `莫娜 #2`，按 team_info 的 displayName 填），也兼容智能体名或 id。" },
+                "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位。" }
+              },
+              "required": ["displayName"],
+              "additionalProperties": false
+            }),
+        )
+    }
+}
+
 impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
@@ -1821,6 +1845,25 @@ impl RuntimeValueTool for BuiltinTeamRecruitTool {
                 .map_err(ToolInvokeError::from);
             if let Err(err) = &result {
                 runtime_log_error(format!("[工具] 内置工具 team_recruit 执行失败 错误={err}"));
+            }
+            result
+        })
+    }
+}
+
+impl RuntimeValueTool for BuiltinTeamDismissMemberTool {
+    const NAME: &'static str = "team_dismiss_member";
+    type Args = TeamDismissMemberToolArgs;
+    type Error = ToolInvokeError;
+
+    fn call_typed(&self, args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
+        Box::pin(async move {
+            let result = builtin_team_dismiss_member(&self.app_state, &self.session_id, args)
+                .map_err(ToolInvokeError::from);
+            if let Err(err) = &result {
+                runtime_log_error(format!(
+                    "[工具] 内置工具 team_dismiss_member 执行失败 错误={err}"
+                ));
             }
             result
         })
