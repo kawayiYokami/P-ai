@@ -57,6 +57,7 @@ function createPresentation(agentNames: Record<string, string> = {}) {
     "status.toolTimeline.actionTeamRead": "读队员消息",
     "status.toolTimeline.actionTeamRecruit": "招募队员",
     "status.toolTimeline.actionTeamReport": "汇报队长",
+    "status.toolTimeline.actionTeamDismissMember": "请离队员",
     "status.toolTimeline.actionTeamSend": "发送给队员",
     "status.toolTimeline.teamScopeActive": "当前队员",
     "status.toolTimeline.teamScopeHistory": "历史队员",
@@ -512,6 +513,19 @@ describe("createToolCallPresentation", () => {
     });
     expect(report.action).toBe("汇报队长");
     expect(report.summary).toContain("已完成测试");
+
+    // 请离自成一个语义：曾经的漏网之鱼，落到「链接到 team_dismiss_member displayName: xxx」兜底。
+    const dismiss = presentation.toolCallSemanticPresentation({
+      name: "team_dismiss_member",
+      argsText: JSON.stringify({ displayName: "莫娜 #2" }),
+    });
+    expect(dismiss.action).toBe("请离队员");
+    expect(dismiss.summary).toBe("莫娜 #2");
+    expect(dismiss.text).toBe("请离队员 莫娜 #2");
+    // 界面上那一行「连接 · team_dismiss_member displayName: xxx」来自 displayName 的兜底分支，
+    // 所以必须断言这里不再落到兜底，而不是只断言语义呈现。
+    expect(presentation.toolCallDisplayName("team_dismiss_member")).toBe("请离队员");
+    expect(presentation.toolCallDisplayName("team_dismiss_member")).not.toContain("team_dismiss_member");
 
     expect(presentation.toolCallDisplayName("team_info")).toBe("查看队伍");
     expect(presentation.toolCallDisplayName("team_recruit")).toBe("招募队员");

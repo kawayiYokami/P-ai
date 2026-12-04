@@ -710,6 +710,7 @@ const TOOL_ICON_BY_NAME: Record<string, AppIconName> = {
   team_send: "users",
   team_report: "users",
   team_model: "users",
+  team_dismiss_member: "users",
   // 计划、待办与看板
   plan: "clipboard-list",
   todo: "list-todo",

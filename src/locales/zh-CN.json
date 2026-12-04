@@ -2787,6 +2787,7 @@
       "actionTeamModelList": "查询列表",
       "actionTeamModelShare": "推模型",
       "actionTeamSend": "传信",
+      "actionTeamDismissMember": "请离",
       "teamScopeActive": "当前队员",
       "teamScopeHistory": "历史队员",
       "actionTodo": "待办",

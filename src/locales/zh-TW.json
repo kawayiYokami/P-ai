@@ -2778,6 +2778,7 @@
       "actionTeamModelList": "查詢列表",
       "actionTeamModelShare": "推模型",
       "actionTeamSend": "傳信",
+      "actionTeamDismissMember": "請離",
       "teamScopeActive": "當前隊員",
       "teamScopeHistory": "歷史隊員",
       "actionTodo": "待辦",

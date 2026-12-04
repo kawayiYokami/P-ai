@@ -2787,6 +2787,7 @@
       "actionTeamModelList": "Query list",
       "actionTeamModelShare": "Push model",
       "actionTeamSend": "Send to member",
+      "actionTeamDismissMember": "Dismiss member",
       "teamScopeActive": "active members",
       "teamScopeHistory": "past members",
       "actionTodo": "Todos",

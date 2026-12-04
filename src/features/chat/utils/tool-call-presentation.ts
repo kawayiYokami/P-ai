@@ -79,6 +79,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "team_read",
     "team_model",
     "team_report",
+    "team_dismiss_member",
     "config",
     "pai_config",
     "configure_pai",
@@ -984,6 +985,17 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       };
     }
 
+    if (toolName === "team_dismiss_member") {
+      const action = toolTimelineText("actionTeamDismissMember");
+      const displayName = compactText(safeStringValue(obj, "displayName"), 40);
+      const target = displayName || toCompactValue(args);
+      return {
+        action,
+        summary: target,
+        text: formatFullText(action, target),
+      };
+    }
+
     // 25b. 队伍议题看板 (kanban_upsert / kanban_list / kanban_set_plan)
     if (toolName === "kanban_upsert") {
       const issues = Array.isArray(obj.issues) ? obj.issues : [];
@@ -1148,6 +1160,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (raw === "team_read") return toolTimelineText("actionTeamRead");
     if (raw === "team_model") return toolTimelineText("actionTeamModel");
     if (raw === "team_report") return toolTimelineText("actionTeamReport");
+    if (raw === "team_dismiss_member") return toolTimelineText("actionTeamDismissMember");
 
     // 外部 / MCP 工具：统一使用「链接到 {toolName}」
     return `${toolTimelineText("actionConnectMcp")} ${raw}`;
