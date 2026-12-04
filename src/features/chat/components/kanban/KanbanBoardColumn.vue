@@ -28,9 +28,11 @@
           :assignee-name="resolveAssigneeName(issue.assignee)"
           :avatar-url="resolveAvatar(issue.assignee)"
           :approving-number="approvingNumber"
+          :highlighted="highlightedNumber === issue.number"
           @approve="emit('approve', $event)"
           @open-plan="emit('openPlan', $event)"
           @reference="emit('reference', $event)"
+          @jump-to-issue="emit('jumpToIssue', $event)"
         />
       </template>
       <div
@@ -58,6 +60,8 @@ const props = defineProps<{
   status: KanbanStageStatus;
   issues: KanbanIssue[];
   approvingNumber?: number | null;
+  /** 刚被跳转过来的议题编号：闪一下高亮，让眼睛找到落点。 */
+  highlightedNumber?: number | null;
   resolveAssigneeName: (raw: string) => string;
   resolveAvatar: (raw: string) => string;
 }>();
@@ -66,6 +70,7 @@ const emit = defineEmits<{
   (e: "approve", number: number): void;
   (e: "openPlan", path: string): void;
   (e: "reference", issue: KanbanIssue): void;
+  (e: "jumpToIssue", number: number): void;
 }>();
 
 const { t } = useI18n();

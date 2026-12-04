@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full min-h-0 w-full flex-col bg-base-200 text-base-content select-none">
+  <div ref="boardRootRef" class="flex h-full min-h-0 w-full flex-col bg-base-200 text-base-content select-none">
     <!-- 标签、计数与刷新都由右面板通用标题栏提供，这里不再自绘第二条标题条 -->
 
     <!-- 错误横条 -->
@@ -32,12 +32,14 @@
           :status="col.status"
           :issues="col.issues"
           :approving-number="approvingNumber"
+          :highlighted-number="highlightedIssueNumber"
           :resolve-assignee-name="resolveAssigneeName"
           :resolve-avatar="resolveAvatar"
           :class="activeColumns.length === 1 ? 'max-w-[340px]' : ''"
           @approve="emit('approve', $event)"
           @open-plan="emit('openPlan', $event)"
           @reference="emit('reference', $event)"
+          @jump-to-issue="jumpToIssue"
         />
       </OverlayScrollArea>
     </div>
@@ -45,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
 import KanbanBoardColumn from "./KanbanBoardColumn.vue";
@@ -82,6 +84,33 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+
+// ==================== 关联议题跳转 ====================
+//
+// 卡片上的「↳ #N」胶囊在首页磁贴里能跳（切分组 + 滚到卡 + 高亮），看板页原先没人接这个事件，
+// 点了是一次空击。两个容器是同一份卡片实现，行为不该随形态分叉。
+const boardRootRef = ref<HTMLElement | null>(null);
+const highlightedIssueNumber = ref<number | null>(null);
+let highlightTimer: ReturnType<typeof setTimeout> | null = null;
+
+async function jumpToIssue(targetNumber: number) {
+  if (!props.issues.some((item) => item.number === targetNumber)) return;
+  await nextTick();
+  const el = boardRootRef.value?.querySelector<HTMLElement>(
+    `[data-issue-number="${targetNumber}"]`,
+  );
+  el?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
+  highlightedIssueNumber.value = targetNumber;
+  if (highlightTimer) clearTimeout(highlightTimer);
+  highlightTimer = setTimeout(() => {
+    highlightedIssueNumber.value = null;
+    highlightTimer = null;
+  }, 1600);
+}
+
+onBeforeUnmount(() => {
+  if (highlightTimer) clearTimeout(highlightTimer);
+});
 
 /**
  * 遵循项目既有看板核心规则：空分类不显示，泳道仅保留有实际议题的状态分类。
