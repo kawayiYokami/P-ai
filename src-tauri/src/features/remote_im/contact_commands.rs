@@ -967,6 +967,8 @@ async fn remote_im_reconfigure_channel_behavior(
 ) -> Result<RemoteImChannelBehaviorReconfigureResult, String> {
     let app_state = state.inner().clone();
     // 原命令永不失败：任务异常时也返回零，不把内部错误抛给界面。
+    // 外层 Result 是 Tauri 的硬性要求（带 State 引用的 async 命令必须返回 Result），
+    // 不是这层要表达什么错误分类：Err 分支永远不会走到，去掉它会让 tauri 直接拒绝编译。
     match offload_blocking("remote_im_reconfigure_channel_behavior", move || {
         Ok(remote_im_reconfigure_channel_behavior_inner(
             &app_state,

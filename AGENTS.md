@@ -32,7 +32,7 @@ PAI 是 Windows 优先的桌面 AI 助手（全局热键呼出/隐藏，常驻�
 
 - **多窗口**：`main`（配置，900×900）、`chat`（对话，618×1000）、`archives`（归档，900×900），`App.vue` 按窗口 label 切换视图。
 - **发布产物**：Windows（NSIS 安装版 + zip/`PORTABLE` 便携版，仅此两类支持应用内自动更新）、Linux（`.deb` / `AppImage`）、macOS（Universal DMG）。
-- **静态守卫现状**：CI 当前仅运行 `.github/workflows/static-guards.yml`（拦截新增 `write_app_data` 调用点）与前端 `streaming-parse-complexity.spec.ts`，尚未接入全量 clippy/test 门禁。
+- **静态守卫现状**：`.github/workflows/static-guards.yml` 当前跑六个 job——`write_app_data` 调用点、`utils/common/helpers` 目录、`pub mod` 落地文件、窗口事件受众表、主线程阻塞 IO，以及前端 `streaming-parse-complexity.spec.ts`；尚未接入全量 clippy/test 门禁。
 
 ## 构建与验证命令
 
@@ -179,8 +179,8 @@ pnpm publish:vscode-sidebar
 
 ## 守卫与文档
 
-**G1. 任何可能被后续改动悄悄退化的规范，必须在同一次提交里附上会失败的守卫（单测 / 静态检查脚本 / CI job），失败输出指名它防的是哪次退化。没有守卫的红线等于没有。**
-理由：AI 只能从报错里知道自己改坏了，不能从条款里。
+**G1. 只有会直接造成数据损坏、用户可见故障或界面卡死的规范才配设 CI 守卫（单测 / 静态检查脚本 / CI job），失败输出要指名它防的是哪次退化。形态偏好类规则（命名、错误类型、模块接法）写在本文件里由 review 把关，禁止再设「只许减不许增」的存量清单。**
+理由：清单把每一次正常推进都换成一次人肉登记，却从未拦住过任何事故；报错回路要留给真会造成损失的那几条。
 
 **D1. 同一事实只允许一处权威来源。代码与文档冲突时以代码为准，并当场把该文档标注为过期（`> 已过期：见 <新位置>`）或删除；禁止两处并行维护同一规则清单。**
 理由：旧规范被当真用了半年才发现已废，代价是整条链路返工。
