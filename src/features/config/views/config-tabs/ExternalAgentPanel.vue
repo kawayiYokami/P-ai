@@ -19,7 +19,7 @@
 
     <!-- 首次扫描：骨架占位，不改变已有内容 -->
     <div v-if="scanning && items.length === 0" class="config-grid-auto-sm">
-      <div v-for="slot in SKELETON_SLOTS" :key="slot" class="skeleton h-28 rounded-box"></div>
+      <div v-for="slot in SKELETON_SLOTS" :key="slot" class="h-28 rounded-box bg-base-300/60"></div>
     </div>
 
     <!-- 失败且没有任何结果：整块换成错误卡，给重试入口 -->

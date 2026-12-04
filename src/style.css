@@ -43,36 +43,17 @@
   color: currentColor;
 }
 
-.ecall-reasoning-shimmer::after {
-  content: attr(data-shimmer-text);
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  color: transparent;
-  background-image: linear-gradient(
-    90deg,
-    transparent 0%,
-    transparent 44%,
-    rgb(255 255 255 / 0.92) 50%,
-    transparent 56%,
-    transparent 100%
-  );
-  background-size: 200% 100%;
-  background-repeat: no-repeat;
-  will-change: background-position;
-  transform: translateZ(0);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: ecall-reasoning-shimmer 2s linear infinite;
+.ecall-reasoning-shimmer {
+  animation: ecall-reasoning-shimmer 1.8s ease-in-out infinite;
 }
 
 @keyframes ecall-reasoning-shimmer {
-  from {
-    background-position: 150% center;
+  0%,
+  100% {
+    opacity: 1;
   }
-  to {
-    background-position: -50% center;
+  50% {
+    opacity: 0.52;
   }
 }
 

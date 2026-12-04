@@ -164,7 +164,7 @@ export default defineComponent({
       }, [
         !imageLoaded.value && !imageErrored.value
           ? h("span", {
-            class: "ecall-md-image-skeleton skeleton inline-flex aspect-video w-64 max-w-full items-center justify-center rounded-lg",
+            class: "ecall-md-image-skeleton inline-flex aspect-video w-64 max-w-full items-center justify-center rounded-lg bg-base-300/60",
             "aria-hidden": "true",
           }, [h(AppIcon, { name: "image", class: "h-8 w-8 text-base-content/20" })])
           : null,

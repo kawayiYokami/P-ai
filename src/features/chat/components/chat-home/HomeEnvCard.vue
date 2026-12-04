@@ -17,7 +17,7 @@
       >
         <span class="ecall-env-icon ecall-env-icon-warning"><AppIcon name="file-diff" class="size-3.5" /></span>
         <span class="ecall-env-label">{{ t("chat.homePanel.changesLabel") }}</span>
-        <span v-if="loading" class="ecall-env-value"><span class="skeleton inline-block h-2.5 rounded-full w-14" /></span>
+        <span v-if="loading" class="ecall-env-value"><span class="inline-block h-2.5 w-14 rounded-full bg-base-300/60" /></span>
         <span v-else class="ecall-env-value" :class="changeCount > 0 ? 'text-warning' : 'opacity-45'">{{ changeText }}</span>
       </button>
 
@@ -39,7 +39,7 @@
           >
             <span class="ecall-env-icon ecall-env-icon-primary"><AppIcon name="git-branch" class="size-3.5" /></span>
             <span class="ecall-env-label">{{ t("chat.homePanel.branchLabel") }}</span>
-            <span v-if="loading" class="ecall-env-value"><span class="skeleton inline-block h-2.5 rounded-full w-10" /></span>
+            <span v-if="loading" class="ecall-env-value"><span class="inline-block h-2.5 w-10 rounded-full bg-base-300/60" /></span>
             <span v-else class="ecall-env-value min-w-0 truncate">{{ branchDisplay }}</span>
             <AppIcon name="chevron-down"
               class="size-3 shrink-0 opacity-45 transition-transform"
@@ -69,7 +69,7 @@
       >
         <span class="ecall-env-icon ecall-env-icon-info"><AppIcon name="history" class="size-3.5" /></span>
         <span class="ecall-env-label">{{ t("chat.homePanel.latestCommitLabel") }}</span>
-        <span v-if="loading" class="ecall-env-value"><span class="skeleton inline-block h-2.5 rounded-full w-24" /></span>
+        <span v-if="loading" class="ecall-env-value"><span class="inline-block h-2.5 w-24 rounded-full bg-base-300/60" /></span>
         <span v-else class="ecall-env-value min-w-0 truncate">{{ latestCommitSubject || t("chat.homePanel.noCommits") }}</span>
       </button>
     </div>

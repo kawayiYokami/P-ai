@@ -204,7 +204,7 @@
           <div v-if="testError" class="rounded-box border border-error/30 bg-error/5 px-3 py-2 text-xs text-error">{{ testError }}</div>
 
           <div class="overflow-hidden rounded-box border border-base-300 bg-base-200/40">
-            <div v-if="testingImage" class="skeleton h-72 w-full rounded-none" />
+            <div v-if="testingImage" class="h-72 w-full rounded-none bg-base-300/60" />
             <template v-else-if="testOperation === 'video'">
               <video v-if="testVideoUrl" :src="testVideoUrl" class="mx-auto block max-h-96" controls />
               <div v-else class="flex h-48 flex-col items-center justify-center gap-2 text-xs text-base-content/45">
