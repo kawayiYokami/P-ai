@@ -123,11 +123,16 @@ export function useKanbanBoard(conversationId: Ref<string>) {
     const target = String(conversationId.value || "").trim();
     if (!target) return;
     approvingNumber.value = number;
+    errorText.value = "";
     try {
       await invokeTauri<KanbanIssue>("kanban_approve_issue", {
         input: { conversationId: target, number, note },
       });
       await reload();
+    } catch (error: any) {
+      // 通过会被后端拒绝：还有未完成的子议题、状态不是待审。拒绝理由必须露出来，
+      // 否则用户看到的就是「点了没反应」。
+      errorText.value = String(error?.message || error || "通过议题失败");
     } finally {
       approvingNumber.value = null;
     }
