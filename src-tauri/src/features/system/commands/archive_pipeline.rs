@@ -367,6 +367,13 @@ fn resolve_archive_request_conversation_by_id(
     conversation_service_v2().resolve_archive_request_conversation_by_id(state, conversation_id)
 }
 
+fn resolve_compaction_request_conversation_by_id(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<(ApiConfig, ResolvedApiConfig, Conversation, String), String> {
+    conversation_service_v2().resolve_compaction_request_conversation_by_id(state, conversation_id)
+}
+
 fn log_manual_archive_failure(_conversation_id: &str, reason: String) -> String {
     let reason = decorate_manual_archive_failure_reason(reason);
     runtime_log_warn(format!(

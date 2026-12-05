@@ -15,7 +15,7 @@ fn compact_conversation_preview_inner(
         return Err("conversationId is required".to_string());
     }
     let (selected_api, _resolved_api, source, _effective_agent_id) =
-        resolve_archive_request_conversation_by_id(state, requested_conversation_id)?;
+        resolve_compaction_request_conversation_by_id(state, requested_conversation_id)?;
     if conversation_is_archived(&source) {
         return Err("当前没有可压缩的活动对话。".to_string());
     }
@@ -31,7 +31,7 @@ async fn compact_conversation_inner(
         return Err("conversationId is required".to_string());
     }
     let (selected_api, resolved_api, source, effective_agent_id) =
-        resolve_archive_request_conversation_by_id(state, requested_conversation_id)?;
+        resolve_compaction_request_conversation_by_id(state, requested_conversation_id)?;
     if conversation_is_archived(&source) {
         return Err("当前没有可压缩的活动对话。".to_string());
     }

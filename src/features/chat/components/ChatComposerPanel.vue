@@ -77,15 +77,18 @@
         <AppIcon name="clipboard-list" class="h-3.5 w-3.5" />
         {{ t("chat.conversationMenu.groupDelegate") }}
       </button>
-      <button
-        type="button"
-        class="btn btn-sm gap-2"
-        :disabled="frozen || busy"
-        @click="emit('openTimerCreate')"
-      >
-        <AppIcon name="clock" class="h-3.5 w-3.5" />
-        {{ t("chat.newTimer") }}
-      </button>
+      <ChatContextUsageRing
+        :chat-usage-percent="props.chatUsagePercent"
+        :active-conversation-id="props.activeConversationId"
+        :conversation-call-primary-api-config-id="props.conversationCallPrimaryApiConfigId"
+        :active-model-id="activeModelDisplayId"
+        :chat-model-options="props.chatModelOptions"
+        :unarchived-conversation-items="props.unarchivedConversationItems"
+        :default-create-conversation-agent-id="props.defaultCreateConversationAgentId"
+        :persona-name="props.personaName"
+        :preview-prompt-disabled="externalAgentActive"
+        @trim-conversation="forwardTrimConversation"
+      />
     </div>
     <template v-else>
     <InputPanelDock

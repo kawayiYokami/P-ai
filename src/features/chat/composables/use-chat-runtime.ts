@@ -70,13 +70,20 @@ export function useChatRuntime(options: UseChatRuntimeOptions) {
       });
       return;
     }
-    if (targetIsForeground && options.compactingConversation.value) {
+    // 互斥只按「同一个会话」判：A 会话在压缩时，B 会话的操作不受影响。
+    // 早先这里只看全局布尔，导致任一会话在压就把所有会话的门都关了。
+    const compactingConversationId = String(options.compactingConversationId?.value || "").trim();
+    const trimmingConversationId = String(options.trimmingConversationId?.value || "").trim();
+    if (
+      options.compactingConversation.value
+      && compactingConversationId === sourceConversationId
+    ) {
       const text = options.t("status.conversationActionInProgress");
       options.setStatus(text);
       options.setChatError(text);
       return;
     }
-    if (targetIsForeground && options.trimming.value) {
+    if (options.trimming.value && trimmingConversationId === sourceConversationId) {
       const text = options.t("status.conversationActionInProgress");
       options.setStatus(text);
       options.setChatError(text);
@@ -89,7 +96,8 @@ export function useChatRuntime(options: UseChatRuntimeOptions) {
       return;
     }
 
-    options.setStatus(instantArchiveAction ? options.t(action.runningKey) : "");
+    // 压缩是多秒级操作，界面上必须立刻可见「正在整理」，否则点了什么反应都没有。
+    options.setStatus(options.t(action.runningKey));
     options.setChatError("");
     console.info("[会话归档] 开始执行会话维护", {
       command: action.command,

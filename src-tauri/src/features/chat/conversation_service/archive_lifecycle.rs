@@ -224,6 +224,22 @@ impl ConversationServiceV2 {
             state,
             conversation_id,
             "resolve_archive_request_conversation_by_id",
+            "当前没有可归档的活动对话。",
+            true,
+        )
+    }
+
+    fn resolve_compaction_request_conversation_by_id(
+        &self,
+        state: &AppState,
+        conversation_id: &str,
+    ) -> Result<(ApiConfig, ResolvedApiConfig, Conversation, String), String> {
+        self.resolve_request_conversation_by_id(
+            state,
+            conversation_id,
+            "resolve_compaction_request_conversation_by_id",
+            "当前没有可压缩的活动对话。",
+            false,
         )
     }
 
@@ -232,19 +248,23 @@ impl ConversationServiceV2 {
         state: &AppState,
         conversation_id: &str,
         trace_task: &str,
+        reject_reason: &str,
+        require_local_normal_chat: bool,
     ) -> Result<(ApiConfig, ResolvedApiConfig, Conversation, String), String> {
         let normalized_conversation_id = conversation_id.trim();
         if normalized_conversation_id.is_empty() {
             return Err("conversationId is required".to_string());
         }
-        let unavailable_reason = "当前没有可归档的活动对话。";
+        let unavailable_reason = reject_reason;
         let guard = lock_conversation_with_metrics(state, trace_task)?;
         let runtime_snapshot = load_runtime_organization_snapshot(state)?;
         let app_config = &runtime_snapshot.config;
         let source_meta = self
             .get_conversation_meta(state, normalized_conversation_id)
             .map_err(|_| unavailable_reason.to_string())?;
-        let kind_allowed = self.conversation_meta_is_local_normal_chat_meta_view(&source_meta);
+        // 归档只接受本地普通会话；压缩对联系人会话、专家会话一视同仁，任何未归档会话都能压。
+        let kind_allowed =
+            !require_local_normal_chat || self.conversation_meta_is_local_normal_chat_meta_view(&source_meta);
         if !kind_allowed && source_meta.status.trim() != "archived" {
             drop(guard);
             return Err(unavailable_reason.to_string());
