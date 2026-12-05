@@ -2344,11 +2344,6 @@ fn remote_im_origin_canonical_user_id<'a>(origin: &'a Value) -> Option<&'a str> 
         .or_else(|| remote_im_origin_string(origin, "contact_id"))
 }
 
-fn remote_im_message_canonical_user_id(message: &ChatMessage) -> Option<String> {
-    let origin = remote_im_origin_from_message(message)?;
-    remote_im_origin_canonical_user_id(origin).map(ToOwned::to_owned)
-}
-
 fn remote_im_contact_key_from_message(message: &ChatMessage) -> Option<String> {
     let origin = remote_im_origin_from_message(message)?;
     let channel_id = remote_im_origin_string(origin, "channel_id").unwrap_or("");

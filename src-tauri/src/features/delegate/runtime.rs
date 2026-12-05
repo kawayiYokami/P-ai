@@ -668,7 +668,14 @@ fn delegate_runtime_thread_conversation_update(
     delegate_runtime_thread_conversation_update_unlocked(app_state, delegate_id, conversation)
 }
 
-// 群聊长度门改写（默认禁用，由 `remote_im_auto_send` 在决策处调用）。
+// 委托杂务记录的通用入口：应答委托改写下线后暂无生产调用方，仅由单测覆盖。
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "应答委托改写下线后暂无生产调用方；保留通用委托杂务记录能力，待后续有实际调用时接入"
+    )
+)]
 fn delegate_runtime_thread_append_fast_request(
     app_state: &AppState,
     delegate_id: &str,
@@ -729,36 +736,6 @@ fn delegate_runtime_thread_append_fast_request(
         }
     }
     Ok(false)
-}
-
-fn delegate_runtime_thread_conversation_append_if_absent(
-    app_state: &AppState,
-    delegate_id: &str,
-    message: ChatMessage,
-) -> Result<bool, String> {
-    // 委托线程当前以单个 Conversation 文档持久化，没有独立消息仓库可做 message-by-id append。
-    // 所有 update/append 共享同一个 per-delegate 变更锁，避免并发读改写互相覆盖。
-    let mutation_lock = delegate_runtime_thread_conversation_mutation_lock(app_state, delegate_id);
-    let _guard = match mutation_lock.lock() {
-        Ok(guard) => guard,
-        Err(poisoned) => {
-            runtime_log_warn(format!(
-                "[委托] 会话 追加锁中毒，已恢复"
-            ));
-            poisoned.into_inner()
-        }
-    };
-    let Some(mut conversation) = delegate_runtime_thread_conversation_get_any(app_state, delegate_id)?
-    else {
-        return Err(format!("委托会话不存在，delegate_id={delegate_id}"));
-    };
-    if conversation.messages.iter().any(|item| item.id == message.id) {
-        return Ok(false);
-    }
-    conversation.messages.push(message);
-    conversation.updated_at = now_iso();
-    delegate_runtime_thread_conversation_update_unlocked(app_state, delegate_id, conversation)?;
-    Ok(true)
 }
 
 fn delegate_runtime_thread_conversation_delete(

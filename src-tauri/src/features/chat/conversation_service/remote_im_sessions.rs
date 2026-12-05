@@ -243,9 +243,29 @@ impl ConversationServiceV2 {
             }
         }
         let mut items = Vec::<RemoteImContactConversationSummary>::new();
+        let mut kanban = crate::kanban::KanbanSession::new();
         for (contact, conversation_id) in resolved_pairs {
             let store_paths = message_store::message_store_paths(&state.data_path, &conversation_id)?;
             let channel = remote_im_channel_by_id(&config, &contact.channel_id);
+            // 群会话存在，秘书子会话就必须存在：先保证它已挂在父会话下，再取刷新后的父会话
+            // 元数据装配子会话列表——`side_chat_persist_record` 会把新子会话 push 进父会话，
+            // 用旧 meta 装出来照样缺磁贴。建不出来就往上报，不跳过。
+            let child_conversations = if contact
+                .remote_contact_type
+                .trim()
+                .eq_ignore_ascii_case("group")
+            {
+                remote_im_resolve_or_create_secretary_conversation(
+                    state,
+                    &conversation_id,
+                    &contact,
+                )?;
+                let group_meta =
+                    conversation_service_v2().get_conversation_meta(state, &conversation_id)?;
+                build_child_conversation_summaries(state, &group_meta, &mut kanban)
+            } else {
+                Vec::new()
+            };
             let summary = if let Some(meta) = message_store::chat_store_read_meta(&store_paths)? {
                 let current_store_status = message_store::chat_store_read_status(&store_paths)?
                     .ok_or_else(|| format!("联系人会话缺少消息存储状态：{conversation_id}"))?;
@@ -285,6 +305,7 @@ impl ConversationServiceV2 {
                         })
                         .collect(),
                     preview_messages,
+                    child_conversations,
                 })
             } else {
                 let conversation = match self.try_read_unarchived_conversation(state, &conversation_id)? {
@@ -321,6 +342,7 @@ impl ConversationServiceV2 {
                         })
                         .collect(),
                     preview_messages: build_conversation_preview_messages(&conversation, 2),
+                    child_conversations,
                 })
             };
             if let Some(item) = summary {

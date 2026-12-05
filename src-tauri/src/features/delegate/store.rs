@@ -597,31 +597,6 @@ fn delegate_snapshot_stats_from_conversation(
     (request_count, tool_call_count, last_tool_name, cumulative_usage)
 }
 
-/// 用调度收口那一刻的真实数字覆盖快照统计。
-///
-/// 委托会话里混着冻结的联系人历史，事后按消息数会把它算进来；写回时手上才是本轮真实值。
-fn delegate_snapshot_apply_round_stats(
-    data_path: &PathBuf,
-    delegate_id: &str,
-    step_count: usize,
-    tool_call_count: usize,
-    last_tool_name: &str,
-    output_tokens: u64,
-    process_message_ids: &[String],
-) -> Result<(), String> {
-    let Some(mut snapshot) = delegate_snapshot_store_read(data_path, delegate_id)? else {
-        return Ok(());
-    };
-    snapshot.step_count = step_count;
-    snapshot.tool_call_count = tool_call_count;
-    snapshot.last_tool_name = last_tool_name.to_string();
-    if output_tokens > 0 {
-        snapshot.cumulative_usage.output_tokens = output_tokens;
-    }
-    snapshot.process_message_ids = process_message_ids.to_vec();
-    delegate_snapshot_cache_write(data_path, snapshot)
-}
-
 fn delegate_snapshot_message_is_internal(message: &ChatMessage) -> bool {
     message
         .provider_meta
@@ -691,23 +666,8 @@ fn delegate_snapshot_from_entry_and_conversation(
         .delegate_id
         .clone()
         .unwrap_or_else(|| conversation.id.clone());
-    // 应答委托的过程与统计只在写回联系人会话那一刻定稿，这里只同步会话元信息；
-    // 其他委托照旧按委托会话推算。
     let (step_count, tool_call_count, last_tool_name, cumulative_usage) =
-        if entry.kind.trim() == "remote_im_reply" {
-            existing
-                .map(|value| {
-                    (
-                        value.step_count,
-                        value.tool_call_count,
-                        value.last_tool_name.clone(),
-                        value.cumulative_usage.clone(),
-                    )
-                })
-                .unwrap_or_default()
-        } else {
-            delegate_snapshot_stats_from_conversation(conversation)
-        };
+        delegate_snapshot_stats_from_conversation(conversation);
     DelegateConversationSnapshot {
         delegate_id: delegate_id.clone(),
         kind: entry.kind.clone(),
@@ -1191,9 +1151,7 @@ fn delegate_store_create_delegate(
 /// 那个会跑建表与迁移，而这里处在轮次收口的通知路径上。
 /// 库文件还不存在、或表还没建时，一律当作没有委托。
 ///
-/// 不做「失联超时」兜底：委托有上下文长度上限，一定会结束；
-/// 进程异常退出时启动期 `delegate_store_interrupt_unfinished_remote_replies`
-/// 也会把未完成的委托收口，不存在无限期挂着的情况。
+/// 不做「失联超时」兜底：委托有上下文长度上限，一定会结束，不存在无限期挂着的情况。
 fn delegate_store_conversation_has_unfinished(
     data_path: &PathBuf,
     conversation_id: &str,
@@ -1294,38 +1252,6 @@ fn delegate_store_update_status(
     let entry = delegate_store_get_delegate(data_path, delegate_id)?;
     delegate_snapshot_store_sync_from_entry(data_path, &entry)?;
     Ok(entry)
-}
-
-fn delegate_store_interrupt_unfinished_remote_replies(data_path: &PathBuf) -> Result<Vec<String>, String> {
-    let conn = delegate_store_open(data_path)?;
-    let mut statement = conn
-        .prepare(
-            "SELECT delegate_id FROM delegate_record
-             WHERE kind IN ('remote_im_reply', 'remote_im_departure_reflection') AND status = ?1",
-        )
-        .map_err(|err| format!("读取未完成远程委托失败: {err}"))?;
-    let delegate_ids = statement
-        .query_map(params![DELEGATE_STATUS_DELIVERED], |row| row.get::<_, String>(0))
-        .map_err(|err| format!("读取未完成远程委托失败: {err}"))?
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|err| format!("读取未完成远程委托失败: {err}"))?;
-    drop(statement);
-    if delegate_ids.is_empty() {
-        return Ok(delegate_ids);
-    }
-    let now = now_iso();
-    conn.execute(
-            "UPDATE delegate_record
-             SET status = ?1, updated_at = ?2, completed_at = COALESCE(completed_at, ?2)
-             WHERE kind IN ('remote_im_reply', 'remote_im_departure_reflection') AND status = ?3",
-            params![DELEGATE_STATUS_FAILED, now, DELEGATE_STATUS_DELIVERED],
-        )
-        .map_err(|err| format!("恢复远程委托状态失败: {err}"))?;
-    for delegate_id in &delegate_ids {
-        let entry = delegate_store_get_delegate(data_path, delegate_id)?;
-        delegate_snapshot_store_sync_from_entry(data_path, &entry)?;
-    }
-    Ok(delegate_ids)
 }
 
 #[cfg(test)]
@@ -1535,36 +1461,6 @@ mod delegate_store_tests {
 
         assert_eq!(snapshot.delegate_id, entry.delegate_id);
         assert_eq!(snapshot.status, DELEGATE_STATUS_DELIVERED);
-        let _ = fs::remove_dir_all(root);
-    }
-
-    #[test]
-    fn unfinished_remote_delegate_recovery_should_include_departure_reflection() {
-        let root = std::env::temp_dir().join(format!(
-            "easy-call-delegate-remote-recovery-{}",
-            Uuid::new_v4()
-        ));
-        let data_path = root.join("config_mark");
-        let mut reply_input = test_delegate_input();
-        reply_input.kind = "remote_im_reply".to_string();
-        let reply = delegate_store_create_delegate(&data_path, &reply_input)
-            .expect("create remote reply");
-        let mut reflection_input = test_delegate_input();
-        reflection_input.kind = "remote_im_departure_reflection".to_string();
-        let reflection = delegate_store_create_delegate(&data_path, &reflection_input)
-            .expect("create departure reflection");
-
-        let interrupted = delegate_store_interrupt_unfinished_remote_replies(&data_path)
-            .expect("interrupt unfinished remote delegates");
-
-        assert!(interrupted.contains(&reply.delegate_id));
-        assert!(interrupted.contains(&reflection.delegate_id));
-        assert_eq!(
-            delegate_store_get_delegate(&data_path, &reflection.delegate_id)
-                .expect("read reflection")
-                .status,
-            DELEGATE_STATUS_FAILED
-        );
         let _ = fs::remove_dir_all(root);
     }
 

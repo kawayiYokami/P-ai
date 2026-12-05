@@ -29,9 +29,6 @@ fn round_started_by_context_compaction(dispatch_reason: Option<&str>) -> bool {
     )
 }
 
-const REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS: i64 = 10;
-const REMOTE_IM_AUTO_COMPACTION_MIN_MESSAGES: usize = 7;
-
 fn plan_mode_prompt_block() -> &'static str {
     include_str!("../../../../../resources/prompts/plan-mode.md").trim()
 }
@@ -294,8 +291,6 @@ pub(crate) struct DispatchExec {
     pub(crate) request_id_for_work_status: String,
     /// 状态 3 算好后待写库的用户消息；调用方在状态 3 结束后取走并落库。
     pub(crate) pending_user_message_append: Option<UserMessageAppendInput>,
-    /// 远程联系人空闲压缩要不要忽略末尾这条用户消息：状态 3 定，状态 4 读。
-    pub(crate) ignore_trailing_user_message_for_idle_compaction: bool,
     /// 工具循环运行时：状态 5（发起流式）与状态 6（工具执行）归它。
     ///
     /// core 层对它的接触面只有「持有」与「整块传入/取出」：不读它的任何字段、
@@ -933,7 +928,6 @@ async fn prepare_chat_dispatch(
     // ========== 提前初始化流式缓存 ==========
     // 在调度开始时就创建后端流式缓存，避免首回还没开始就切换会话导致丢失流式草稿。
     // 后续 delta 事件到达后会通过 update_conversation_stream_runtime_cache 持续更新缓存内容。
-    if runtime_context.remote_im_reply_delegate_id.is_none() {
     if let Some(ref session) = input.session {
         if let Some(cid) = session
             .conversation_id
@@ -1038,37 +1032,6 @@ async fn prepare_chat_dispatch(
                     cid,
                     &assistant_delta_broadcast_event(&tool_status_event),
                 );
-            }
-        }
-    }
-    }
-    if runtime_context.remote_im_reply_delegate_id.is_some() {
-        if let Some(ref session) = input.session {
-            if let Some(cid) = session
-                .conversation_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-            {
-                let speaker_agent_id = runtime_context
-                    .executor_agent_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .unwrap_or_else(|| session.agent_id.trim());
-                if !speaker_agent_id.is_empty() {
-                    conversation_service_v2().bootstrap_streaming_assistant_message(
-                        state,
-                        &AssistantMessageBootstrapInput {
-                            conversation_id: cid.to_string(),
-                            assistant_message_id: dispatch_assistant_message_id.clone(),
-                            speaker_agent_id: speaker_agent_id.to_string(),
-                            created_at: Some(now_iso()),
-                            provider_meta_patch: None,
-                            compaction_preserved_messages: None,
-                        },
-                    )?;
-                }
             }
         }
     }
@@ -1535,30 +1498,7 @@ async fn prepare_chat_dispatch(
     }
 
     // 一次调度只有一个身份串：聊天中止句柄、工具中止句柄、已完成工具历史共用它。
-    //
-    // 远程应答委托原先走的是另一个形态（remote-im-reply-delegate::<id>），与工具句柄
-    // 登记用的会话形态不同形，于是停止按这个 key 既杀不到工具，也关联不到委托的取消通道。
-    // 这里统一成会话形态：`{agent}::{conversation}::remote_reply_delegate:{delegate_id}`。
-    let chat_key = runtime_context
-        .remote_im_reply_delegate_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .and_then(|delegate_id| {
-            requested_conversation_id
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(|conversation_id| {
-                    format!(
-                        "{}::{}::remote_reply_delegate:{}",
-                        effective_agent_id, conversation_id, delegate_id
-                    )
-                })
-        })
-        .unwrap_or_else(|| {
-            inflight_chat_key(&effective_agent_id, requested_conversation_id.as_deref())
-        });
+    let chat_key = inflight_chat_key(&effective_agent_id, requested_conversation_id.as_deref());
     let chat_session_key = chat_key.clone();
     // 发请求前最后一道自检：这一轮还没开始生成时就已经被要求停止，就按「这次提交自己收尾」
     // 处理——不生成、不发请求，直接走完结路线，不报错。
@@ -1648,6 +1588,8 @@ async fn send_chat_message_inner(
     // 外层调度轮次：chat 入口由 scheduler 传进来；其余入口传 None。
     parent: Option<&mut DispatchRound>,
 ) -> Result<SendChatResult, String> {
+    // 调度目标入口：秘书会话只读，任何把它的 id 当调度目标的路径都在这里拒掉。
+    remote_im_reject_secretary_send_request(state, input.session.as_ref())?;
     // 分派是会话级的：会话身份是外部队员就走外部通道；普通会话永远走内置调度。
     if let Some(conversation_id) = input
         .session
@@ -1836,7 +1778,6 @@ async fn drive_chat_dispatch(
         conversation_id_for_work_status: conversation_id_for_work_status_for_exec.clone(),
         request_id_for_work_status: request_id_for_work_status_for_exec.clone(),
         pending_user_message_append: None,
-        ignore_trailing_user_message_for_idle_compaction: false,
         // 工具循环运行时由工具循环入口装入（进状态 5 之前），这里只占位。
         tool_loop: None,
         // 候选轮转从第一个候选起，失败栈与致命错误由状态 5 累积。
@@ -1947,48 +1888,11 @@ async fn drive_chat_dispatch(
     let activity_reasoning_text = model_reply.activity_reasoning_text;
     let assistant_provider_meta_override = model_reply.assistant_provider_meta;
     let tool_history_events = model_reply.tool_history_events;
-    let suppress_assistant_message = model_reply.suppress_assistant_message
-        || runtime_context
-            .remote_im_reply_delegate_id
-            .as_deref()
-            .map(|delegate_id| !remote_im_reply_delegate_is_active(&state, delegate_id))
-            .unwrap_or(false);
-    // 群聊长度门二次改写默认禁用：模型回复完成后直接使用原始 assistant_text/final_response_text。
-    // 这段逻辑保留在 remote_im_reply_delegate_finalize_group_reply_draft(...)，但不再在默认发送路径调用，
-    // 避免在 model_request.finish 之后额外触发一次 30 秒快速模型请求。
-    // if !suppress_assistant_message {
-    //     if let Some(delegate_id) = runtime_context
-    //         .remote_im_reply_delegate_id
-    //         .as_deref()
-    //         .map(str::trim)
-    //         .filter(|value| !value.is_empty())
-    //     {
-    //         if let Some((_contact_id, dispatch_policy)) =
-    //             remote_im_reply_delegate_group_policy(&state, delegate_id)
-    //         {
-    //             let draft = if assistant_text.trim().is_empty() {
-    //                 final_response_text.clone()
-    //             } else {
-    //                 assistant_text.clone()
-    //             };
-    //             let final_text = remote_im_reply_delegate_finalize_group_reply_draft(
-    //                 &state,
-    //                 delegate_id,
-    //                 &draft,
-    //                 dispatch_policy.max_chars,
-    //             )
-    //             .await;
-    //             assistant_text = final_text.clone();
-    //             final_response_text = final_text;
-    //         }
-    //     }
-    // }
+    let suppress_assistant_message = model_reply.suppress_assistant_message;
     let remote_im_auto_send_source = match resolve_remote_im_auto_send_source(
         &state,
         &conversation_id,
         is_remote_im_contact_conversation,
-        &runtime_context,
-        &remote_im_activation_sources,
     ) {
         Ok(value) => value,
         Err(err) => {
@@ -2155,34 +2059,6 @@ async fn drive_chat_dispatch(
         }
         provider_meta = Some(merged);
     }
-    if let Some(delegate_id) = runtime_context
-        .remote_im_reply_delegate_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        let trigger_message_id = runtime_context
-            .remote_im_reply_trigger_message_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .unwrap_or_default();
-        let mut meta = provider_meta.take().unwrap_or_else(|| serde_json::json!({}));
-        if !meta.is_object() {
-            meta = serde_json::json!({});
-        }
-        if let Some(object) = meta.as_object_mut() {
-            object.insert(
-                "remoteImReplyDelegate".to_string(),
-                serde_json::json!({
-                    "delegateId": delegate_id,
-                    "triggerMessageId": trigger_message_id,
-                    "outputStage": "final"
-                }),
-            );
-        }
-        provider_meta = Some(meta);
-    }
     let assistant_message_id = dispatch_assistant_message_id.clone();
     log_run_stage("model_reply_ready");
 
@@ -2219,38 +2095,6 @@ async fn drive_chat_dispatch(
                     final_text.replace('\n', "\\n")
                 ));
                 log_run_stage("assistant_final_append.start");
-                // 远程应答委托：tool loop 因 dynamic_boundary 跳过工具结果写历史（context=None），
-                // 最终落账时把完整一组（工具行们 + 正文行）一次性补进历史会话，
-                // 使下次应答委托读历史能拿到上次工具结果，不必从 0 开始。
-                // 中间正文已中途外发不落账；此处只补工具事件对，正文行由 append_final_text 写入。
-                if let Some(_delegate_id) = runtime_context
-                    .remote_im_reply_delegate_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                {
-                    // 联系人会话的历史要带工具行，下次应答委托读历史才知道上次跑过什么。
-                    match append_remote_im_delegate_tool_events_to_history(
-                        &state,
-                        &conversation_id,
-                        &assistant_message_id,
-                        &tool_history_events,
-                    ) {
-                        Ok(tool_event_count) => {
-                            runtime_log_info(format!(
-                                "[委托] 最终落账补写工具行 工具事件数={}",
-                                tool_event_count
-                            ));
-                        }
-                        Err(err) => {
-                            runtime_log_warn(format!(
-                                "[委托] 补写工具行失败，继续正文落账 错误={}",
-                                err
-                            ));
-                        }
-                    }
-                    // 过程由下面那条最终消息整体镜像进委托会话，这里不再另存一份工具行。
-                }
                 let append_final_result = conversation_service_v2().append_final_text_to_assistant_message(
                     &state,
                     &AssistantMessageFinalTextAppendInput {
@@ -2270,53 +2114,6 @@ async fn drive_chat_dispatch(
                 persisted_assistant_message = conversation_service_v2()
                     .get_raw_message_by_id(&state, &conversation_id, &assistant_message_id)
                     .ok();
-                if let (Some(delegate_id), Some(message)) = (
-                    runtime_context.remote_im_reply_delegate_id.as_deref(),
-                    persisted_assistant_message.as_ref(),
-                ) {
-                    // 远程应答不向普通聊天 Channel 推送 delta，最终正文须显式广播。
-                    emit_conversation_message_appended_event(&state, &conversation_id, message);
-                    // 统计覆盖必须排在所有委托会话写入之后：每次写会话都会按消息重算快照，
-                    // 早写会被冲掉。这里用本轮真实值定稿。
-                    let mut round_tool_calls = 0usize;
-                    let mut round_last_tool_name = String::new();
-                    for event in &tool_history_events {
-                        let Some(calls) = event.get("tool_calls").and_then(Value::as_array) else {
-                            continue;
-                        };
-                        round_tool_calls = round_tool_calls.saturating_add(calls.len());
-                        if let Some(name) = calls
-                            .last()
-                            .and_then(|call| call.get("function"))
-                            .and_then(|func| func.get("name"))
-                            .and_then(Value::as_str)
-                            .map(str::trim)
-                            .filter(|value| !value.is_empty())
-                        {
-                            round_last_tool_name = name.to_string();
-                        }
-                    }
-                    let round_output_tokens = message
-                        .provider_meta
-                        .as_ref()
-                        .and_then(|meta| meta.get("completionTokens"))
-                        .and_then(Value::as_u64)
-                        .unwrap_or(0);
-                    if let Err(err) = delegate_snapshot_apply_round_stats(
-                        &state.data_path,
-                        delegate_id,
-                        round_tool_calls,
-                        round_tool_calls,
-                        &round_last_tool_name,
-                        round_output_tokens,
-                        &[assistant_message_id.clone()],
-                    ) {
-                        runtime_log_warn(format!(
-                            "[委托] 失败 任务=覆盖本轮统计 委托={} 错误={}",
-                            delegate_id, err
-                        ));
-                    }
-                }
                 runtime_log_debug(format!(
                     "[聊天] 提交后 落盘标注数={} 落盘词元=[{}]",
                     persisted_assistant_message
@@ -2788,14 +2585,6 @@ mod core_send_inner_tests {
         agent
     }
 
-    fn test_rfc3339_hours_ago(hours: i64) -> String {
-        (now_utc() - time::Duration::hours(hours))
-            .replace_nanosecond(0)
-            .expect("strip nanos")
-            .format(&Rfc3339)
-            .expect("format test timestamp")
-    }
-
     fn test_message_at(id: &str, role: &str, created_at: &str) -> ChatMessage {
         ChatMessage {
             id: id.to_string(),
@@ -2812,17 +2601,6 @@ mod core_send_inner_tests {
             mcp_call: None,
             meme_annotations: None,
         }
-    }
-
-    fn test_compaction_message_at(id: &str, created_at: &str) -> ChatMessage {
-        let mut message = test_message_at(id, "user", created_at);
-        message.provider_meta = Some(serde_json::json!({
-            "message_meta": {
-                "kind": "context_compaction",
-                "scene": "compaction"
-            }
-        }));
-        message
     }
 
     #[test]
@@ -3116,73 +2894,6 @@ mod core_send_inner_tests {
             "[图片#1]\npath: C:/attachments/legacy-repeated.png"
         ));
         assert_eq!(canonical_text.matches("path: ").count(), 1);
-    }
-
-    #[test]
-    fn remote_im_auto_compaction_should_skip_when_message_count_below_minimum() {
-        let old_time = test_rfc3339_hours_ago(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS + 1);
-        let messages = (0..REMOTE_IM_AUTO_COMPACTION_MIN_MESSAGES - 1)
-            .map(|idx| test_message_at(&format!("m-{idx}"), "user", &old_time))
-            .collect::<Vec<_>>();
-        let conversation = test_remote_im_conversation_with_messages(messages);
-
-        assert!(remote_im_auto_compaction_idle_hours_if_due(&conversation, false).is_none());
-    }
-
-    #[test]
-    fn remote_im_auto_compaction_should_use_latest_message_as_idle_boundary_without_new_user() {
-        let old_time = test_rfc3339_hours_ago(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS + 1);
-        let recent_time = test_rfc3339_hours_ago(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS - 1);
-        let mut messages = (0..REMOTE_IM_AUTO_COMPACTION_MIN_MESSAGES - 1)
-            .map(|idx| test_message_at(&format!("m-{idx}"), "assistant", &old_time))
-            .collect::<Vec<_>>();
-        messages.push(test_message_at("latest-user", "user", &recent_time));
-        let conversation = test_remote_im_conversation_with_messages(messages);
-
-        assert!(remote_im_auto_compaction_idle_hours_if_due(&conversation, false).is_none());
-    }
-
-    #[test]
-    fn remote_im_auto_compaction_should_ignore_new_trailing_user_messages() {
-        let old_time = test_rfc3339_hours_ago(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS + 1);
-        let recent_time = test_rfc3339_hours_ago(0);
-        let mut messages = (0..REMOTE_IM_AUTO_COMPACTION_MIN_MESSAGES - 1)
-            .map(|idx| test_message_at(&format!("m-{idx}"), "assistant", &old_time))
-            .collect::<Vec<_>>();
-        messages.push(test_message_at("current-user", "user", &recent_time));
-        let conversation = test_remote_im_conversation_with_messages(messages);
-
-        assert_eq!(
-            remote_im_auto_compaction_idle_hours_if_due(&conversation, true),
-            Some(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS + 1)
-        );
-    }
-
-    #[test]
-    fn remote_im_auto_compaction_should_not_ignore_trailing_compaction_message() {
-        let old_time = test_rfc3339_hours_ago(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS + 1);
-        let recent_time = test_rfc3339_hours_ago(0);
-        let mut messages = (0..REMOTE_IM_AUTO_COMPACTION_MIN_MESSAGES - 1)
-            .map(|idx| test_message_at(&format!("m-{idx}"), "assistant", &old_time))
-            .collect::<Vec<_>>();
-        messages.push(test_compaction_message_at("latest-compaction", &recent_time));
-        let conversation = test_remote_im_conversation_with_messages(messages);
-
-        assert!(remote_im_auto_compaction_idle_hours_if_due(&conversation, true).is_none());
-    }
-
-    #[test]
-    fn remote_im_auto_compaction_should_be_due_after_latest_message_idle_threshold() {
-        let old_time = test_rfc3339_hours_ago(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS + 1);
-        let messages = (0..REMOTE_IM_AUTO_COMPACTION_MIN_MESSAGES)
-            .map(|idx| test_message_at(&format!("m-{idx}"), "user", &old_time))
-            .collect::<Vec<_>>();
-        let conversation = test_remote_im_conversation_with_messages(messages);
-
-        assert_eq!(
-            remote_im_auto_compaction_idle_hours_if_due(&conversation, false),
-            Some(REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS + 1)
-        );
     }
 
     #[test]

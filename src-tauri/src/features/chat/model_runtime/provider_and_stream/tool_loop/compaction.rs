@@ -119,12 +119,6 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
     let Some(context) = context else {
         return Ok(ToolContinueCompactionGate::Continue);
     };
-    if context.remote_im_reply_delegate_id.is_some() {
-        runtime_log_warn(format!(
-            "[聊天] 跳过 任务=工具续调前自动整理 原因=frozen_delegate_snapshot"
-        ));
-        return Ok(ToolContinueCompactionGate::Continue);
-    }
     if transient_tool_history.is_empty() {
         return Ok(ToolContinueCompactionGate::Continue);
     }

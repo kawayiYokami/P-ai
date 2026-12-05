@@ -11,8 +11,6 @@ struct RemoteImSecretaryMessageDigest {
 struct RemoteImSecretaryDecisionReply {
     #[serde(default, alias = "should_reply")]
     should_reply: bool,
-    #[serde(default, alias = "target_delegate_id")]
-    target_delegate_id: Option<String>,
     #[serde(default)]
     reason: String,
 }
@@ -20,10 +18,8 @@ struct RemoteImSecretaryDecisionReply {
 #[derive(Debug, Clone)]
 struct RemoteImSecretaryDecision {
     should_reply: bool,
-    target_delegate_id: Option<String>,
     reason: String,
     model_name: String,
-    emit_log: bool,
 }
 
 fn remote_im_secretary_contact_type_label(contact_type: &str) -> &str {
@@ -86,14 +82,6 @@ fn remote_im_secretary_named_label(
     } else {
         base_label
     }
-}
-
-fn remote_im_secretary_current_assistant_context(
-    state: &AppState,
-    conversation_id: &str,
-) -> Result<RemoteImConversationAssistantContext, String> {
-    get_conversation_remote_im_assistant_context(state, conversation_id)?
-        .ok_or_else(|| format!("缺少当前助理上下文: conversation_id={}", conversation_id.trim()))
 }
 
 fn remote_im_resolve_contact_assistant_context(
@@ -415,15 +403,12 @@ async fn run_remote_im_secretary_decision(
     history_messages: &[RemoteImSecretaryMessageDigest],
     new_batch_messages: &[RemoteImSecretaryMessageDigest],
     work_ledger: &str,
-    active_delegate_ids: &[String],
 ) -> Result<RemoteImSecretaryDecision, String> {
     if effective_remote_im_contact_response_strategy(contact) == "always_reply" {
         return Ok(RemoteImSecretaryDecision {
             should_reply: true,
-            target_delegate_id: None,
             reason: String::new(),
             model_name: String::new(),
-            emit_log: false,
         });
     }
 
@@ -436,10 +421,8 @@ async fn run_remote_im_secretary_decision(
         );
         return Ok(RemoteImSecretaryDecision {
             should_reply: true,
-            target_delegate_id: None,
             reason: "未配置快速模型，已跳过智能判断，按每条都回复处理".to_string(),
             model_name: String::new(),
-            emit_log: false,
         });
     };
     let app_config = state_read_config_cached(state)?;
@@ -556,12 +539,7 @@ async fn run_remote_im_secretary_decision(
     };
     Ok(RemoteImSecretaryDecision {
         should_reply: parsed.should_reply,
-        target_delegate_id: parsed
-            .target_delegate_id
-            .map(|value| value.trim().to_string())
-            .filter(|value| active_delegate_ids.iter().any(|item| item == value)),
         reason: parsed.reason.trim().to_string(),
         model_name,
-        emit_log: true,
     })
 }

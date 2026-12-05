@@ -35,6 +35,8 @@ fn activation_deliver_event(
     conversation_id: &str,
     text: &str,
 ) -> Result<String, String> {
+    // 外部激活也是调度目标入口：秘书会话只读，不许被激活。
+    remote_im_reject_secretary_write_target(state, conversation_id)?;
     let conversation = conversation_service_v2()
         .get_conversation_metadata_record(state, conversation_id)?;
     let mut runtime_context = runtime_context_new("activation_event", "activation_event");

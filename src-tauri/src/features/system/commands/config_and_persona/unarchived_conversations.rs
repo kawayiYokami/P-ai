@@ -3140,12 +3140,8 @@ fn abort_delegate_conversation_inner(
     input: AbortDelegateConversationInput,
     state: &AppState,
 ) -> Result<AbortDelegateConversationResult, String> {
-    let entry = delegate_store_get_delegate(&state.data_path, &input.delegate_id)?;
-    let aborted = if entry.kind == "remote_im_reply" {
-        abort_remote_im_reply_delegate(state, &input.delegate_id, "用户从委托状态卡片打断")?
-    } else {
-        abort_delegate_runtime_thread(state, &input.delegate_id, "用户从委托状态卡片打断")?
-    };
+    let aborted =
+        abort_delegate_runtime_thread(state, &input.delegate_id, "用户从委托状态卡片打断")?;
     Ok(AbortDelegateConversationResult { aborted })
 }
 

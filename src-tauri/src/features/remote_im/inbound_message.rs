@@ -155,7 +155,7 @@ fn ensure_remote_im_contact_conversation_id(
     if let Some(agent_id) = binding_agent_id.as_ref() {
         contact.bound_agent_id = Some(agent_id.clone());
     }
-    if let Some(bound_conversation_id) = contact
+    let conversation_id = if let Some(bound_conversation_id) = contact
         .bound_conversation_id
         .as_deref()
         .map(str::trim)
@@ -170,34 +170,34 @@ fn ensure_remote_im_contact_conversation_id(
                 .map(|conversation_meta| conversation_meta.id.to_string())
         })
     {
-        contact.bound_conversation_id = Some(bound_conversation_id.clone());
-        return Ok(bound_conversation_id);
-    }
-
-    let target_key = remote_im_contact_conversation_key(contact);
-    if let Some(found_id) = state_read_chat_index_cached(state)?
-        .conversations
-        .iter()
-        .filter_map(|item| conversation_service_v2().get_conversation_meta(state, item.id.as_str()).ok())
-        .find(|conversation_meta| {
-            remote_im_meta_is_reusable_active_contact_conversation(conversation_meta)
-                && conversation_meta.root_conversation_id.as_deref() == Some(target_key.as_str())
-        })
-        .map(|conversation_meta| conversation_meta.id.to_string())
-    {
-        contact.bound_conversation_id = Some(found_id.clone());
-        return Ok(found_id);
-    }
-
-    let agent_id = binding_agent_id.unwrap_or_default();
-    let conversation = conversation_service_v2().create_remote_im_contact_conversation(
-        state,
-        &remote_im_contact_conversation_title(contact),
-        &agent_id,
-        &target_key,
-    )?;
-    let conversation_id = conversation.id.clone();
+        bound_conversation_id
+    } else {
+        let target_key = remote_im_contact_conversation_key(contact);
+        if let Some(found_id) = state_read_chat_index_cached(state)?
+            .conversations
+            .iter()
+            .filter_map(|item| conversation_service_v2().get_conversation_meta(state, item.id.as_str()).ok())
+            .find(|conversation_meta| {
+                remote_im_meta_is_reusable_active_contact_conversation(conversation_meta)
+                    && conversation_meta.root_conversation_id.as_deref() == Some(target_key.as_str())
+            })
+            .map(|conversation_meta| conversation_meta.id.to_string())
+        {
+            found_id
+        } else {
+            let agent_id = binding_agent_id.unwrap_or_default();
+            conversation_service_v2()
+                .create_remote_im_contact_conversation(
+                    state,
+                    &remote_im_contact_conversation_title(contact),
+                    &agent_id,
+                    &target_key,
+                )?
+                .id
+        }
+    };
     contact.bound_conversation_id = Some(conversation_id.clone());
+    // 秘书会话只由「群消息来时没有就创建」产生：读取绑定路径不建、不补。
     Ok(conversation_id)
 }
 

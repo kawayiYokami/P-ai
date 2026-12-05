@@ -153,10 +153,21 @@ struct RemoteImContactDashboardSnapshot {
     next_inspection_remaining_seconds: Option<f64>,
     #[serde(default)]
     next_inspection_kind: Option<String>,
-    /// 前端胶囊用的「正在忙」类型集合：`replyDelegate`（应答委托运行中）、
-    /// `inspection`（巡检执行中）。空数组表示空闲，顺序固定先把委托摆在前面。
+    /// 前端胶囊用的「正在忙」类型集合：`inspection`（巡检执行中）、
+    /// `expertReply`（专家会话正在应答）。空数组表示空闲。
     #[serde(default)]
     busy_kinds: Vec<String>,
+    /// 最近一条需要让用户看见的提示：未触发原因（如「已入库、未触发」）或失败原因。
+    #[serde(default)]
+    notice: Option<RemoteImContactDashboardNotice>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteImContactDashboardNotice {
+    level: String,
+    text: String,
+    at: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -181,25 +192,18 @@ fn remote_im_contact_dashboard_presence_label(state: RemoteImPresenceState) -> &
     }
 }
 
-/// 仪表盘「正在忙」的类型集合。只做展示，任何一路读失败都按空闲处理，
-/// 不能因为一个状态位把能量与在场信息一起带走。
+/// 仪表盘「正在忙」的类型集合。只做展示。
 fn remote_im_contact_dashboard_busy_kinds(
     state: &AppState,
-    contact_id: &str,
+    contact: &RemoteImContact,
     work_state: RemoteImWorkState,
 ) -> Vec<String> {
     let mut busy_kinds = Vec::new();
-    match remote_im_reply_delegate_active_ids_for_contact(state, contact_id) {
-        Ok(active_ids) if !active_ids.is_empty() => {
-            busy_kinds.push("replyDelegate".to_string());
-        }
-        Ok(_) => {}
-        Err(err) => runtime_log_warn(format!(
-            "[远程IM] 降级 任务=读取应答委托忙状态 联系人={contact_id} 按空闲处理 原因={err}"
-        )),
-    }
     if work_state == RemoteImWorkState::Busy {
         busy_kinds.push("inspection".to_string());
+    }
+    if remote_im_contact_expert_is_replaying(state, contact) {
+        busy_kinds.push("expertReply".to_string());
     }
     busy_kinds
 }
@@ -226,15 +230,24 @@ fn remote_im_contact_dashboard_snapshot_inner(
     let last_presence_at = presence_runtime.last_presence_at.clone();
     let busy_kinds = remote_im_contact_dashboard_busy_kinds(
         state,
-        contact_id,
+        &contact,
         presence_runtime.work_state,
     );
+    let notice = presence_runtime.notice.as_ref().map(|notice| {
+        RemoteImContactDashboardNotice {
+            level: notice.level.as_str().to_string(),
+            text: notice.text.clone(),
+            at: notice.at.clone(),
+        }
+    });
     let watermark = format!(
-        "checkpoint:{checkpoint_revision}|presence:{presence}|at:{}|work:{:?}|busy:{}|pending:{}",
+        "checkpoint:{checkpoint_revision}|presence:{presence}|at:{}|work:{:?}|busy:{}|pending:{}|notice:{}:{}",
         last_presence_at.as_deref().unwrap_or(""),
         presence_runtime.work_state,
         busy_kinds.join(","),
         presence_runtime.has_pending,
+        notice.as_ref().map(|item| item.level.as_str()).unwrap_or(""),
+        notice.as_ref().map(|item| item.text.as_str()).unwrap_or(""),
     );
     // 巡检排期：观察员正等着看群时，把剩余时间和这一轮的用途一并给前端。
     let inspection_key = remote_im_group_reply_state_key(state, contact_id);
@@ -280,7 +293,56 @@ fn remote_im_contact_dashboard_snapshot_inner(
         next_inspection_remaining_seconds,
         next_inspection_kind,
         busy_kinds,
+        notice,
     })
+}
+
+/// 面板提示的唯一写入口：写入后立刻推一次快照，前端无需另开通道。
+fn remote_im_set_contact_activity_notice(
+    state: &AppState,
+    contact_id: &str,
+    level: RemoteImContactNoticeLevel,
+    text: String,
+) {
+    let contact_id = contact_id.trim();
+    let text = text.trim();
+    if contact_id.is_empty() || text.is_empty() {
+        return;
+    }
+    match lock_remote_im_contact_runtime_states(state) {
+        Ok(mut runtime_states) => {
+            let runtime = remote_im_contact_runtime_state_mut(&mut runtime_states, contact_id);
+            runtime.notice = Some(RemoteImContactNotice {
+                level,
+                text: text.to_string(),
+                at: now_iso(),
+            });
+        }
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[远程IM] 失败 任务=写入联系人面板提示 联系人={contact_id} 原因={err}"
+            ));
+            return;
+        }
+    }
+    remote_im_emit_contact_dashboard_snapshot(state, contact_id);
+}
+
+fn remote_im_clear_contact_activity_notice(state: &AppState, contact_id: &str) {
+    let contact_id = contact_id.trim();
+    if contact_id.is_empty() {
+        return;
+    }
+    let removed = match lock_remote_im_contact_runtime_states(state) {
+        Ok(mut runtime_states) => runtime_states
+            .get_mut(contact_id)
+            .and_then(|runtime| runtime.notice.take())
+            .is_some(),
+        Err(_) => false,
+    };
+    if removed {
+        remote_im_emit_contact_dashboard_snapshot(state, contact_id);
+    }
 }
 
 fn remote_im_emit_contact_dashboard_snapshot(state: &AppState, contact_id: &str) {
@@ -1858,16 +1920,6 @@ fn remote_im_delete_contact_inner(
                 err
             ));
         }
-        if let Err(err) = abort_remote_im_reply_delegates_for_contact(
-            state,
-            contact_id,
-            "远程联系人已删除",
-        ) {
-            runtime_log_warn(format!(
-                "[远程IM] 删除联系人后终止委托失败 原因={}",
-                err
-            ));
-        }
     }
     Ok(removed)
 }
@@ -2323,10 +2375,24 @@ async fn remote_im_enqueue_message_direct(
             extras_text
         ),
     );
+    let group_inbound = input
+        .remote_contact_type
+        .trim()
+        .eq_ignore_ascii_case("group");
+    // 群聊全量流水落秘书子会话，专家会话只接收搬运来的片段；其他类型仍直接进绑定会话。
+    let storage_conversation_id = if group_inbound {
+        remote_im_resolve_or_create_secretary_conversation(
+            state,
+            &conversation_id,
+            &contact_for_log,
+        )?
+    } else {
+        conversation_id.clone()
+    };
     let message = build_chat_message_from_input(
         state,
         &input,
-        &conversation_id,
+        &storage_conversation_id,
         &contact_for_log,
         &now,
         &text,
@@ -2334,7 +2400,10 @@ async fn remote_im_enqueue_message_direct(
         &audios,
         &attachments,
     );
-
+    let event_id = Uuid::new_v4().to_string();
+    let session_info = ChatSessionInfo {
+                agent_id,
+    };
     let sender_info = RemoteImMessageSource {
         channel_id: input.channel_id.trim().to_string(),
         platform: input.platform,
@@ -2347,21 +2416,13 @@ async fn remote_im_enqueue_message_direct(
         sender_avatar_url: input.sender_avatar_url,
         platform_message_id: input.platform_message_id,
     };
-    let event_id = Uuid::new_v4().to_string();
-    let session_info = ChatSessionInfo {
-                agent_id,
-    };
-    if sender_info
-        .remote_contact_type
-        .trim()
-        .eq_ignore_ascii_case("group")
-    {
+    if group_inbound {
         let mut persisted_message = message.clone();
         if let Err(err) =
             externalize_message_parts_to_media_refs(
                 &mut persisted_message.parts,
                 &state.data_path,
-                &conversation_id,
+                &storage_conversation_id,
             )
         {
             runtime_log_warn(format!(
@@ -2370,7 +2431,7 @@ async fn remote_im_enqueue_message_direct(
             ));
         }
         let persisted_message = conversation_service_v2()
-            .append_remote_im_user_message(state, &conversation_id, &persisted_message)
+            .append_remote_im_user_message(state, &storage_conversation_id, &persisted_message)
             .await?;
         // 入库完成要留痕：消息到底进没进来，这是排查整条链的第一个锚点。
         remote_im_append_contact_log(
@@ -2402,7 +2463,7 @@ async fn remote_im_enqueue_message_direct(
                 err
             ));
         }
-        let (activate_assistant, _entry_reason) = match remote_im_prepare_enqueue_runtime_state(
+        let (activate_assistant, entry_reason) = match remote_im_prepare_enqueue_runtime_state(
             state,
             &contact_for_log,
             &text,
@@ -2416,6 +2477,17 @@ async fn remote_im_enqueue_message_direct(
                 (false, "入场判定失败，仅保留已入库消息".to_string())
             }
         };
+        // 面板要能回答「消息进没进来、为什么没触发」，不能是一片空白。
+        if activate_assistant {
+            remote_im_clear_contact_activity_notice(state, &contact_for_log.id);
+        } else {
+            remote_im_set_contact_activity_notice(
+                state,
+                &contact_for_log.id,
+                RemoteImContactNoticeLevel::Info,
+                format!("已入库、未触发：{entry_reason}"),
+            );
+        }
         // 环节 2：巡检判定。入场判定只回答「这条消息要不要交给观察员」，
         // 观察员自己决定起新一轮还是静默入库，并把自己的当前状态写进联系人日志。
         if activate_assistant {

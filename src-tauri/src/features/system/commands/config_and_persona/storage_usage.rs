@@ -2140,8 +2140,6 @@ mod storage_usage_tests {
             provider_system_message_user_fallback_keys: Arc::new(Mutex::new(std::collections::HashSet::new())),
             provider_request_gates: Arc::new(tokio::sync::Mutex::new(std::collections::HashMap::new())),
             remote_im_contact_runtime_states: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            remote_im_reply_delegate_runtimes: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            remote_im_reply_delegate_semaphore: Arc::new(tokio::sync::Semaphore::new(8)),
             remote_im_channel_state_write_locks: Arc::new(Mutex::new(std::collections::HashMap::new())),
             hidden_skill_snapshot_cache: Arc::new(Mutex::new(String::new())),
             conversation_project_skills_cache: Arc::new(Mutex::new(

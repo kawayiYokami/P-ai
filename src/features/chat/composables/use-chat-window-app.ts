@@ -756,8 +756,13 @@ export function useChatWindowApp() {
   }
   const sideConversations = computed<ChildConversationSummary[]>(() => {
     const parentId = String(currentChatConversationId.value || "").trim();
-    const parent = unarchivedConversations.value
-      .find((item) => String(item?.conversationId || "").trim() === parentId);
+    const parent =
+      unarchivedConversations.value.find(
+        (item) => String(item?.conversationId || "").trim() === parentId,
+      )
+      || remoteImContactConversations.value.find(
+        (item) => String(item?.conversationId || "").trim() === parentId,
+      );
     const closingIds = new Set(closingSideConversationIds.value);
     const liveRuntimeMap = sideConversationRuntimeMap.value;
     return (Array.isArray(parent?.childConversations) ? parent.childConversations : [])

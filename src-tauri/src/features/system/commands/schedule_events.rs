@@ -444,22 +444,16 @@ fn schedule_event_run_start_with_instant(
     detail: Value,
 ) -> Result<bool, String> {
     // 已全量接入：不再按 is_delegate 过滤，普通会话与委托会话均落库，容量由 llmRoundLogCapacity 统一控制
-    let delegate_id = runtime_context
-        .remote_im_reply_delegate_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-        .or_else(|| {
-            let trimmed = conversation_id.trim();
-            if trimmed.is_empty() {
-                None
-            } else if let Ok(Some(_)) = delegate_runtime_thread_get(state, trimmed) {
-                Some(trimmed.to_string())
-            } else {
-                None
-            }
-        });
+    let delegate_id = {
+        let trimmed = conversation_id.trim();
+        if trimmed.is_empty() {
+            None
+        } else if let Ok(Some(_)) = delegate_runtime_thread_get(state, trimmed) {
+            Some(trimmed.to_string())
+        } else {
+            None
+        }
+    };
     let root_conversation_id = runtime_context
         .root_conversation_id
         .as_deref()

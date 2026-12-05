@@ -195,7 +195,7 @@ impl ConversationServiceV2 {
                     Some(DESKTOP_CHAT_VIEWER_ID),
                 )
             })
-            .collect::<Vec<_>>();
+            .collect::<Result<Vec<_>, String>>()?;
         Ok(sort_unarchived_conversation_summaries(summaries))
     }
 

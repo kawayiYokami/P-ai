@@ -1395,6 +1395,8 @@ async fn submit_chat_message_inner(
     if input.trigger_only {
         return Err("submit_chat_message 不支持 trigger_only".to_string());
     }
+    // 用户写入入口：秘书会话只读，拒绝把用户消息提交进去。
+    remote_im_reject_secretary_send_request(state, input.session.as_ref())?;
 
     let images = input.payload.images.as_ref().map(|v| v.as_slice()).unwrap_or(&[]);
     let attachments = input
@@ -1668,6 +1670,11 @@ async fn send_chat_message(
     state: State<'_, AppState>,
     on_delta: tauri::ipc::Channel<AssistantDeltaEvent>,
 ) -> Result<SendChatResult, String> {
+    // 用户写入入口：秘书会话只读，先拒再入队，避免先落用户消息再在调度段失败。
+    // trigger_only 由调度器发起，统一在 `send_chat_message_inner` 的目标入口拦。
+    if !input.trigger_only {
+        remote_im_reject_secretary_send_request(state.inner(), input.session.as_ref())?;
+    }
     if input
         .payload
         .mentions
@@ -1888,6 +1895,8 @@ async fn send_user_mention_message_inner(
     state: &AppState,
     on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
 ) -> Result<SendChatResult, String> {
+    // 用户写入入口：秘书会话只读，@ 派发同样不许把用户消息写进去。
+    remote_im_reject_secretary_send_request(state, input.session.as_ref())?;
     let mention_count = input
         .payload
         .mentions

@@ -644,6 +644,7 @@ async fn builtin_contact_send_files(
     }
     let mut result =
         remote_im_send_content_payload(state, &channel, &contact, content, false, "send_files").await?;
+    remote_im_writeback_group_files_to_secretary(state, &contact, &file_paths).await;
     if let Some(obj) = result.as_object_mut() {
         obj.insert("file_count".to_string(), serde_json::json!(file_paths.len()));
     }

@@ -184,9 +184,6 @@ async fn apply_compaction_preserved_gate_after_tool_round(
     // 超限：本轮结果已经写进当前消息，再把这组工具事件交给压缩后的新调度继承。
     let state = state.ok_or_else(|| "缺少应用状态，无法整理上下文。".to_string())?;
     let context = context.ok_or_else(|| "缺少当前调度上下文，无法整理上下文。".to_string())?;
-    if context.remote_im_reply_delegate_id.is_some() {
-        return Err("远程应答委托冻结快照期间不允许自动压缩重启。".to_string());
-    }
     if let Ok(mut guard) = context.compaction_preserved_messages.lock() {
         *guard = Some(preserved);
     }
@@ -578,13 +575,11 @@ fn persist_completed_tool_group_result(
 
     match append_result {
         Ok(result) => {
-            if context.remote_im_reply_delegate_id.is_none() {
-                set_stream_cache_persisted_assistant_message_id(
-                    state,
-                    &context.conversation_id,
-                    &result.0,
-                );
-            }
+            set_stream_cache_persisted_assistant_message_id(
+                state,
+                &context.conversation_id,
+                &result.0,
+            );
             // 工具结果落盘时把上下文用量写进流式缓存：前端随后续 delta 的
             // stream_cache 拿到最新占用率，切屏恢复也直接来自缓存，无需旁路广播。
             if let Some(tokens) = trusted_input_tokens.filter(|value| *value > 0) {

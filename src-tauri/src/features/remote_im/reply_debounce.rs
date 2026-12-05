@@ -22,6 +22,10 @@ enum RemoteImReplyInspectionPath {
 /// 一次巡检的输入：区间、长度上限、路径。
 ///
 /// 区间两端都来自游标与消息库，不含任何批次状态；处理完就丢弃。
+#[expect(
+    dead_code,
+    reason = "切片 1 起巡检只把片段搬成 Guided 事件，不再据此拼委托派发策略；长度与关注度约束随委托链路在切片 3 一起下线"
+)]
 #[derive(Clone)]
 struct RemoteImReplyDebounceReady {
     start_message_id: String,
@@ -29,6 +33,8 @@ struct RemoteImReplyDebounceReady {
     focus: bool,
     max_chars: u32,
     path: RemoteImReplyInspectionPath,
+    /// 流水仓（秘书子会话）：区间与游标都锚在这里。
+    secretary_conversation_id: String,
     event: ChatPendingEvent,
 }
 
@@ -263,19 +269,9 @@ fn remote_im_enforce_mute_side_effects(
             err
         ));
     }
-    let aborted = match abort_remote_im_reply_delegates_for_contact(state, contact_id, reason) {
-        Ok(aborted) => aborted,
-        Err(err) => {
-            runtime_log_warn(format!(
-                "[远程IM] 闭嘴终止委托降级 原因={} 详情={}",
-                reason, err
-            ));
-            0
-        }
-    };
     runtime_log_info(format!(
-        "[远程IM] 闭嘴善后完成 中止委托={} 原因={}",
-        aborted, reason
+        "[远程IM] 闭嘴善后完成 原因={}",
+        reason
     ));
 }
 
@@ -572,6 +568,28 @@ async fn remote_im_group_reply_handle_timer(
         }
     };
     let conversation_id = entry.event.conversation_id.clone();
+    // 巡检读流水仓：入口只拿得到专家会话 id，真正的消息与游标在秘书子会话。
+    let secretary_conversation_id =
+        match remote_im_secretary_storage_conversation_id(state, &conversation_id, &contact) {
+            Ok(secretary_conversation_id) => secretary_conversation_id,
+            Err(err) => {
+                remote_im_finish_inspection(
+                    state,
+                    Some(&contact),
+                    &contact.id,
+                    &format!("定位秘书会话失败，重排下一次看群：{err}"),
+                );
+                remote_im_group_reply_reset_countdown(
+                    state,
+                    &contact,
+                    RemoteImGroupReplyTimerKind::NonMention,
+                    &entry.anchor_message_id,
+                    entry.event.clone(),
+                    "定位秘书会话失败",
+                );
+                return;
+            }
+        };
     // 取旧游标：游标为空时用入场起点当区间起点（游标唯一写入口负责落库）。
     let mut previous = match remote_im_contact_processed_cursor(state, &contact.id) {
         Ok(value) => value,
@@ -597,7 +615,7 @@ async fn remote_im_group_reply_handle_timer(
         match remote_im_advance_contact_cursor(
             state,
             &contact,
-            &conversation_id,
+            &secretary_conversation_id,
             &entry.anchor_message_id,
         ) {
             Ok(_) => previous = Some(entry.anchor_message_id.clone()),
@@ -614,7 +632,7 @@ async fn remote_im_group_reply_handle_timer(
     let origin = match remote_im_cursor_read_origin_sequence(
         state,
         &contact,
-        &conversation_id,
+        &secretary_conversation_id,
         previous.as_deref(),
     ) {
         Ok(value) => value,
@@ -637,7 +655,12 @@ async fn remote_im_group_reply_handle_timer(
         }
     };
     let (range, end_message_id, focus) =
-        match read_remote_im_group_reply_range_to_latest(state, &contact, &conversation_id, origin) {
+        match read_remote_im_group_reply_range_to_latest(
+            state,
+            &contact,
+            &secretary_conversation_id,
+            origin,
+        ) {
             Ok(value) => value,
             Err(err) => {
                 remote_im_finish_inspection(
@@ -668,7 +691,12 @@ async fn remote_im_group_reply_handle_timer(
         return;
     };
     // 推进游标：内部扫区间结算正负词，外部看不到也不参与。
-    match remote_im_advance_contact_cursor(state, &contact, &conversation_id, &end_message_id) {
+    match remote_im_advance_contact_cursor(
+        state,
+        &contact,
+        &secretary_conversation_id,
+        &end_message_id,
+    ) {
         Ok(true) => {}
         Ok(false) => {
             remote_im_finish_inspection(
@@ -728,6 +756,7 @@ async fn remote_im_group_reply_handle_timer(
             RemoteImGroupReplyTimerKind::Mention => RemoteImReplyInspectionPath::Mention,
             RemoteImGroupReplyTimerKind::NonMention => RemoteImReplyInspectionPath::NonMention,
         },
+        secretary_conversation_id,
         event: entry.event,
     };
     // 判断结果不决定巡检是否继续：这一轮在推进游标、交付判断之后已经结束。
@@ -740,6 +769,18 @@ async fn remote_im_group_reply_handle_timer(
                 "[远程IM] 巡检降级：判断环节失败 原因={}",
                 err
             ));
+            // 失败不能只留在后台日志里：联系人日志与面板都要看见，本轮照常收口。
+            remote_im_append_contact_log(
+                &contact,
+                "warn",
+                format!("[远程IM] 巡检 失败：交付判断失败 原因={err}；本轮不中断，等下一轮"),
+            );
+            remote_im_set_contact_activity_notice(
+                state,
+                &contact.id,
+                RemoteImContactNoticeLevel::Warn,
+                format!("交付判断失败：{err}"),
+            );
         }
     }
     remote_im_finish_inspection(

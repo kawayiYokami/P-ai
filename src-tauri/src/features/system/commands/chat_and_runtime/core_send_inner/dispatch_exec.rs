@@ -426,17 +426,6 @@ impl DispatchExec {
             ));
             return Err("缺少 conversation_id".to_string());
         };
-        let remote_im_reply_prompt_snapshot_messages = self
-            .runtime_context
-            .remote_im_reply_prompt_snapshot_messages
-            .as_ref()
-            .filter(|messages| !messages.is_empty())
-            .cloned();
-        if let Some(messages) = remote_im_reply_prompt_snapshot_messages.as_ref() {
-            // 远程应答委托使用启动时冻结的 block（加上已消费引导），不能因并发
-            // 委托或后续入站消息重新读取会话当前 block。
-            snapshot.prompt_conversation_before.messages = messages.clone();
-        }
         self.log_run_stage("prepare_context.conversation_snapshot_ready");
         if !self.trigger_only
             && conversation_is_system_notification(&snapshot.prompt_conversation_before)
@@ -464,13 +453,7 @@ impl DispatchExec {
             get_conversation_plan_mode_enabled(&self.state, &snapshot.prompt_conversation_before.id)
                 .unwrap_or(false);
         let storage_conversation = if self.trigger_only {
-            if let Some(messages) = remote_im_reply_prompt_snapshot_messages {
-                let mut conversation = snapshot.storage_conversation_before.clone();
-                conversation.messages = messages;
-                conversation
-            } else {
-                snapshot.storage_conversation_before.clone()
-            }
+            snapshot.storage_conversation_before.clone()
         } else if !persist_user_message {
             snapshot.storage_conversation_before.clone()
         } else {
@@ -783,8 +766,6 @@ impl DispatchExec {
             &self.state,
             &conversation.id,
             snapshot.is_remote_im_contact_conversation,
-            &self.runtime_context,
-            &self.remote_im_activation_sources,
         )?;
         // 正文产出即发：无论群聊应答委托还是联系人绑定会话，有激活来源就有发送目标。
         // 单独构造、不挂压缩上下文：动态边界下压缩被禁用，正文仍要每轮发出。
@@ -806,13 +787,6 @@ impl DispatchExec {
                     .filter(|value| !value.is_empty())
                     .map(ToOwned::to_owned),
                 assistant_message_id: Some(self.dispatch_assistant_message_id.clone()),
-                remote_im_reply_delegate_id: self
-                    .runtime_context
-                    .remote_im_reply_delegate_id
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|value| !value.is_empty())
-                    .map(ToOwned::to_owned),
                 prompt_mode,
                 agent: current_agent.clone(),
                 agents: snapshot.agents.clone(),
@@ -877,8 +851,6 @@ impl DispatchExec {
                 .append_user_message(&self.state, &append_input)
                 .await?;
         }
-        self.ignore_trailing_user_message_for_idle_compaction =
-            persist_user_message && !self.trigger_only;
         let prompt_media_changed = apply_prompt_image_fallbacks_to_prepared(
             &self.state,
             &bundle.2,
@@ -927,103 +899,10 @@ impl DispatchExec {
                 );
             }
         } else {
-            if self.runtime_context.remote_im_reply_delegate_id.is_none() {
-                if let Some(elapsed_hours) = remote_im_auto_compaction_idle_hours_if_due(
-                    &conversation_for_compaction,
-                    self.ignore_trailing_user_message_for_idle_compaction,
-                ) {
-                    runtime_log_info(format!(
-                        "[远程IM] 开始 任务=发送前自动压缩 消息数={} 空闲小时={} 阈值小时={}",
-                        conversation_for_compaction.messages.len(),
-                        elapsed_hours,
-                        REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS
-                    ));
-                    let _ = self.on_delta.send(round_completed_delta_event(
-                        &conversation_for_compaction.id,
-                        self.runtime_context.request_id.as_deref(),
-                        "",
-                        None,
-                    ));
-                    if let Err(err) = clear_conversation_stream_runtime_cache(
-                        &self.state,
-                        &conversation_for_compaction.id,
-                    ) {
-                        runtime_log_warn(format!(
-                            "[聊天] 远程联系人发送前自动压缩清理失败 错误={}",
-                            err
-                        ));
-                    }
-                    let archive_res = run_context_compaction_pipeline(
-                        &self.state,
-                        &self.selected_api,
-                        &self.resolved_api,
-                        &conversation_for_compaction,
-                        &current_agent_id_for_compaction,
-                        "remote_im_idle_10h",
-                        "COMPACTION-AUTO",
-                        &[],
-                        false,
-                    )
-                    .await;
-                    match archive_res {
-                        Ok(result) => {
-                            self.archived_before_send_any =
-                                self.archived_before_send_any || result.archived;
-                            let done_message = if result
-                                .warning
-                                .as_deref()
-                                .unwrap_or("")
-                                .trim()
-                                .is_empty()
-                            {
-                                "远程联系人会话已自动整理，正在重新开始当前调度...".to_string()
-                            } else {
-                                format!(
-                                    "远程联系人会话自动整理完成（{}），正在重新开始当前调度...",
-                                    result.warning.unwrap_or_default()
-                                )
-                            };
-                            let _ = self.on_delta.send(round_completed_delta_event(
-                                &conversation_for_compaction.id,
-                                self.runtime_context.request_id.as_deref(),
-                                &done_message,
-                                None,
-                            ));
-                            self.dispatch_assistant_message_id =
-                                restart_dispatch_round_after_context_compaction(
-                                    &self.state,
-                                    &mut self.runtime_context,
-                                    &conversation_for_compaction.id,
-                                    &current_agent_id_for_compaction,
-                                    "after_auto_compaction",
-                                    &self.chat_session_key,
-                                )?;
-                            self.preloaded_prepare_snapshot = None;
-                            self.persist_user_message_on_next_prepare = false;
-                            return Ok(CompactOutcome::Restarted);
-                        }
-                        Err(err) => {
-                            runtime_log_error(format!(
-                                "[远程IM] 失败 任务=发送前自动压缩 空闲小时={} 错误={}",
-                                elapsed_hours, err
-                            ));
-                        }
-                    }
-                }
-            }
-            if self.runtime_context.remote_im_dynamic_boundary
-                || self.runtime_context.remote_im_reply_delegate_id.is_some()
-            {
-                runtime_log_warn(format!(
-                    "[远程IM] 跳过 任务=发送前自动整理 原因={}",
-                    if self.runtime_context.remote_im_dynamic_boundary {
-                        "dynamic_boundary"
-                    } else {
-                        // 普通 A 不能在委托冻结后再以全局 block 执行：并发消息可在
-                        // 任意时刻落库。远程应答委托的启动/续调始终以私有快照为准。
-                        "remote_reply_delegate_frozen_snapshot"
-                    }
-                ));
+            if self.runtime_context.remote_im_dynamic_boundary {
+                runtime_log_warn(
+                    "[远程IM] 跳过 任务=发送前自动整理 原因=dynamic_boundary".to_string(),
+                );
             } else {
                 let usage_resolution =
                     conversation_prompt_service().prime_runtime_trusted_prompt_usage(

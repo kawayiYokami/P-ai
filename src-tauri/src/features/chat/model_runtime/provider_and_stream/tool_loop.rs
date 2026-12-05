@@ -379,9 +379,7 @@ fn push_tool_loop_round_log(
 struct ToolLoopAutoCompactionContext {
     conversation_id: String,
     request_id: Option<String>,
-    /// 不能从会话级流缓存回读：远程应答委托允许同会话并发。
     assistant_message_id: Option<String>,
-    remote_im_reply_delegate_id: Option<String>,
     prompt_mode: PromptBuildMode,
     agent: AgentProfile,
     agents: Vec<AgentProfile>,

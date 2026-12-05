@@ -190,69 +190,6 @@
     }
 
     #[test]
-    fn assistant_work_ledger_should_only_project_active_remote_reply_delegates() {
-        let state = remote_im_test_state();
-        let message = |id: &str, text: &str| ChatMessage {
-            id: id.to_string(),
-            role: "user".to_string(),
-            created_at: now_iso(),
-            speaker_agent_id: None,
-            parts: vec![MessagePart::Text {
-                text: text.to_string(),
-                reasoning_content: None,
-            }],
-            extra_text_blocks: Vec::new(),
-            provider_meta: None,
-            tool_call: None,
-            mcp_call: None,
-            meme_annotations: None,
-        };
-        let active_trigger = message("trigger-active", "查看当前图片内容");
-        let completed_trigger = message("trigger-completed", "历史报价是多少");
-        let other_contact_trigger = message("trigger-other", "其他联系人任务");
-        let mut runtimes = lock_remote_im_reply_delegate_runtimes(&state)
-            .expect("lock delegate runtimes");
-        for (delegate_id, contact_id, trigger, terminal) in [
-            ("delegate-active", "contact-a", active_trigger, false),
-            ("delegate-completed", "contact-a", completed_trigger, true),
-            ("delegate-other", "contact-b", other_contact_trigger, false),
-        ] {
-            runtimes.insert(
-                delegate_id.to_string(),
-                RemoteImReplyDelegateRuntime {
-                    delegate_id: delegate_id.to_string(),
-                    contact_id: contact_id.to_string(),
-                    conversation_id: "conversation-a".to_string(),
-                    trigger_message_id: trigger.id.clone(),
-                    started_at: now_iso(),
-                    prompt_snapshot_messages: vec![trigger],
-                    guidance_messages: std::collections::VecDeque::new(),
-                    consumed_guidance_messages: Vec::new(),
-                    cancelled: false,
-                    terminal,
-                    session_agent_id: "agent-a".to_string(),
-                    group_reply_focus: false,
-                    group_reply_max_chars: None,
-                },
-            );
-        }
-        drop(runtimes);
-
-        let ledger = build_remote_im_assistant_work_ledger(
-            &state,
-            "contact-a",
-            "conversation-a",
-        )
-        .expect("build ledger");
-        assert!(ledger.contains("[运行中]"));
-        assert!(ledger.contains("delegate-active"));
-        assert!(ledger.contains("查看当前图片内容"));
-        assert!(!ledger.contains("delegate-completed"));
-        assert!(!ledger.contains("历史报价是多少"));
-        assert!(!ledger.contains("delegate-other"));
-    }
-
-    #[test]
     fn create_pending_event_should_guide_only_activated_private_messages() {
         let sender = |remote_contact_type: &str| RemoteImMessageSource {
             channel_id: "channel-a".to_string(),
@@ -294,7 +231,6 @@
             session_info(),
             sender("group"),
         );
-
         assert_eq!(private_event.queue_mode, ChatQueueMode::Guided);
         assert_eq!(inactive_private_event.queue_mode, ChatQueueMode::Normal);
         assert_eq!(group_event.queue_mode, ChatQueueMode::Normal);
@@ -1191,8 +1127,6 @@
                 std::collections::HashMap::new(),
             )),
             remote_im_contact_runtime_states: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            remote_im_reply_delegate_runtimes: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            remote_im_reply_delegate_semaphore: Arc::new(tokio::sync::Semaphore::new(8)),
             remote_im_channel_state_write_locks: Arc::new(Mutex::new(std::collections::HashMap::new())),
             hidden_skill_snapshot_cache: Arc::new(Mutex::new(String::new())),
             conversation_project_skills_cache: Arc::new(Mutex::new(
@@ -1686,25 +1620,6 @@
     }
 
     #[test]
-    fn remote_im_secretary_current_assistant_context_should_read_from_runtime_slot() {
-        let state = remote_im_test_state();
-        let assistant = remote_im_test_secretary_assistant_context();
-
-        set_conversation_remote_im_assistant_context(
-            &state,
-            "conversation-a",
-            Some(assistant.clone()),
-        )
-        .expect("set runtime assistant");
-
-        let resolved = remote_im_secretary_current_assistant_context(&state, "conversation-a")
-            .expect("resolve runtime assistant");
-
-        assert_eq!(resolved.agent_id, assistant.agent_id);
-        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
-    }
-
-    #[test]
     fn remote_im_resolve_contact_assistant_context_should_require_bound_agent() {
         let state = remote_im_test_state();
         write_config(&state.config_path, &AppConfig::default()).expect("write config");
@@ -1789,6 +1704,90 @@
             MessagePart::Text { text, .. } => assert!(text.contains("这是新会话的初始背景")),
             _ => panic!("expected text message"),
         }
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 存量群：读取绑定不建秘书会话——秘书会话只由「群消息来时没有就创建」产生。
+    ///
+    /// 钉住的退化：读取路径顺手补建空壳，会让「读一次」凭空多出一个会话。
+    #[test]
+    fn remote_im_ensure_group_contact_conversation_should_not_create_secretary() {
+        let state = remote_im_test_state();
+        write_config(&state.config_path, &AppConfig::default()).expect("write config");
+        state_write_agents_cached(
+            &state,
+            &[remote_im_test_agent(DEFAULT_AGENT_ID, "主助理"), default_user_persona()],
+        )
+        .expect("write agents");
+        let expert = conversation_service_v2()
+            .create_remote_im_contact_conversation(
+                &state,
+                "补建秘书测试群",
+                DEFAULT_AGENT_ID,
+                "remote_im_contact:channel-a:group:group-backfill-secretary",
+            )
+            .expect("create expert conversation");
+        let expert_id = expert.id.clone();
+        assert_eq!(
+            remote_im_find_secretary_conversation(&state, &expert_id)
+                .expect("find secretary before backfill"),
+            None,
+            "前置条件：存量群库里不应有秘书会话"
+        );
+        let seeded_id = expert
+            .messages
+            .last()
+            .expect("expert conversation seeded message")
+            .id
+            .clone();
+        let mut contact = remote_im_test_contact("contact-backfill-secretary", &expert_id);
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-backfill-secretary".to_string();
+        contact.remote_contact_name = "补建秘书测试群".to_string();
+        contact.bound_agent_id = Some(DEFAULT_AGENT_ID.to_string());
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        state_service_set_remote_im_contact_checkpoint(
+            &state,
+            &RemoteImContactCheckpoint {
+                contact_id: contact.id.clone(),
+                processed_cursor_message_id: Some(seeded_id.clone()),
+                ..RemoteImContactCheckpoint::default()
+            },
+        )
+        .expect("write cursor");
+
+        let resolved = ensure_remote_im_contact_conversation_id(&state, &mut contact)
+            .expect("ensure contact conversation");
+        assert_eq!(resolved, expert_id);
+        assert_eq!(
+            remote_im_find_secretary_conversation(&state, &expert_id)
+                .expect("find secretary after ensure"),
+            None,
+            "读取绑定不得创建秘书会话"
+        );
+
+        let expert_after = state_read_conversation_cached(&state, &expert_id)
+            .expect("read expert conversation after ensure");
+        assert_eq!(expert_after.messages.len(), 1, "读取绑定不得搬走或复制专家会话消息");
+        assert_eq!(expert_after.messages[0].id, seeded_id);
+        let cursor = remote_im_contact_processed_cursor(&state, &contact.id)
+            .expect("read cursor after ensure");
+        assert_eq!(
+            cursor.as_deref(),
+            Some(seeded_id.as_str()),
+            "读取绑定不得移动游标"
+        );
+
+        let again = ensure_remote_im_contact_conversation_id(&state, &mut contact)
+            .expect("ensure contact conversation again");
+        assert_eq!(again, expert_id);
+        assert_eq!(
+            remote_im_find_secretary_conversation(&state, &expert_id)
+                .expect("find secretary again"),
+            None,
+            "重复读取绑定同样不得创建秘书会话"
+        );
+
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
 
@@ -1911,152 +1910,6 @@
             Some("售前助理")
         );
         assert!(digests.iter().all(|item| item.text.chars().count() <= 100));
-    }
-
-    #[test]
-    fn remote_reply_delegate_should_not_inject_busy_reminder_without_processing_messages() {
-        let reminder = build_remote_im_reply_delegate_processing_reminder(&[]);
-
-        assert!(reminder.is_none());
-    }
-
-    #[test]
-    fn remote_reply_delegate_busy_reminder_should_keep_original_sender_name() {
-        let message = ChatMessage {
-            id: "message-route".to_string(),
-            role: "user".to_string(),
-            created_at: now_iso(),
-            speaker_agent_id: None,
-            parts: vec![MessagePart::Text {
-                text: "帮我规划从上海到杭州的路线".to_string(),
-                reasoning_content: None,
-            }],
-            extra_text_blocks: Vec::new(),
-            provider_meta: Some(serde_json::json!({
-                "origin": {
-                    "kind": "remote_im",
-                    "contact_type": "group",
-                    "contact_id": "group-42",
-                    "contact_name": "项目群",
-                    "sender_id": "user-7",
-                    "sender_name": "用户甲"
-                }
-            })),
-            tool_call: None,
-            mcp_call: None,
-            meme_annotations: None,
-        };
-        let speaker = remote_im_reply_delegate_processing_message_speaker(&message, "contact-a");
-        let line = format!(
-            "- [{speaker}]：{}",
-            remote_im_secretary_truncate_text(&render_message_content_for_model(&message), 100)
-        );
-        let reminder = build_remote_im_reply_delegate_processing_reminder(&[line])
-            .expect("processing reminder should exist");
-
-        assert!(reminder.contains("- [用户甲]：帮我规划从上海到杭州的路线"));
-        assert!(!reminder.contains("- [contact-a]"));
-        assert!(reminder.contains("请你假装你正在忙于工作，忙里偷闲回答，而不是暴露内部机制"));
-    }
-
-    #[test]
-    fn remote_reply_delegate_second_round_should_prepend_reminder_before_metadata() {
-        let mut trigger_message = ChatMessage {
-            id: "message-weather".to_string(),
-            role: "user".to_string(),
-            created_at: now_iso(),
-            speaker_agent_id: None,
-            parts: vec![MessagePart::Text {
-                text: "今天天气怎么样？".to_string(),
-                reasoning_content: None,
-            }],
-            extra_text_blocks: vec!["[用户甲] 2026-07-17T10:01".to_string()],
-            provider_meta: None,
-            tool_call: None,
-            mcp_call: None,
-            meme_annotations: None,
-        };
-
-        remote_im_reply_delegate_prepend_system_reminder(
-            &mut trigger_message,
-            "[以下消息已经在委托处理中，请不要重复处理]".to_string(),
-        );
-
-        assert_eq!(
-            trigger_message.extra_text_blocks,
-            vec![
-                "[以下消息已经在委托处理中，请不要重复处理]".to_string(),
-                "[用户甲] 2026-07-17T10:01".to_string(),
-            ]
-        );
-        assert_eq!(
-            render_message_content_for_model(&trigger_message),
-            "今天天气怎么样？"
-        );
-    }
-
-    #[test]
-    fn departure_reflection_delegate_should_bind_contact_conversation_and_owner() {
-        let mut contact = remote_im_test_contact("contact-a", "conversation-a");
-        contact.remote_contact_type = "group".to_string();
-        let conversation = Conversation {
-            short_id: None,
-            questions: Vec::new(),
-            question_next_number: 0,
-            issues: Vec::new(),
-            issue_next_number: 0,
-            loaded_mcp_tools: Vec::new(),
-            id: "conversation-a".to_string(),
-            title: "群会话".to_string(),
-            agent_id: "agent-a".to_string(),
-            bound_conversation_id: None,
-            parent_conversation_id: None,
-            child_conversation_ids: Vec::new(),
-            fork_message_cursor: None,
-            unread_count: 0,
-            conversation_kind: CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string(),
-            root_conversation_id: None,
-            delegate_id: None,
-            created_at: now_iso(),
-            updated_at: now_iso(),
-            last_user_at: None,
-            last_assistant_at: None,
-            status: "active".to_string(),
-            user_profile_snapshot: String::new(),
-            shell_workspace_path: None,
-            shell_workspaces: Vec::new(),
-            shell_autonomous_mode: false,
-            shell_work_mode: default_shell_work_mode(),
-            shell_work_branch: String::new(),
-            shell_worktree_path: String::new(),
-            shell_recorded_branch: String::new(),
-            archived_at: None,
-            messages: Vec::new(),
-            fast_request_turns: Vec::new(),
-            current_todos: Vec::new(),
-            memory_recall_table: Vec::new(),
-            preferred_api_config_id: None,
-            auto_push_remote_contact_id: None,
-            active_goal: None, team: TeamState::default(), last_error: None,
-            cumulative_usage: ConversationCumulativeUsage::default(),
-            external_agent: None,
-            is_draft: false,
-        };
-        let assistant = RemoteImConversationAssistantContext {
-            agent_id: "agent-a".to_string(),
-            agent_name: "客服".to_string(),
-        };
-
-        let input = remote_im_departure_reflection_delegate_input(
-            &contact,
-            &conversation,
-            &assistant,
-        );
-
-        assert_eq!(input.kind, "remote_im_departure_reflection");
-        assert_eq!(input.conversation_id, "conversation-a");
-        assert_eq!(input.target_agent_id, "agent-a");
-        assert!(!input.notify_assistant_when_done);
     }
 
     #[test]
@@ -2313,6 +2166,519 @@
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
 
+    fn remote_im_test_group_enqueue_input(
+        remote_contact_id: &str,
+        remote_contact_name: &str,
+        platform_message_id: &str,
+        text: &str,
+    ) -> RemoteImEnqueueInput {
+        RemoteImEnqueueInput {
+            channel_id: "channel-a".to_string(),
+            platform: RemoteImPlatform::OnebotV11,
+            im_name: "QQ".to_string(),
+            remote_contact_type: "group".to_string(),
+            remote_contact_id: remote_contact_id.to_string(),
+            remote_contact_name: Some(remote_contact_name.to_string()),
+            sender_id: "member-a".to_string(),
+            sender_name: "群友".to_string(),
+            sender_avatar_url: None,
+            platform_message_id: Some(platform_message_id.to_string()),
+            dingtalk_session_webhook: None,
+            dingtalk_session_webhook_expired_time: None,
+            session: SessionSelector {
+                api_config_id: None,
+                agent_id: String::new(),
+                conversation_id: None,
+            },
+            payload: ChatInputPayload {
+                text: Some(text.to_string()),
+                display_text: None,
+                parts: None,
+                images: None,
+                audios: None,
+                attachments: None,
+                model: None,
+                extra_text_blocks: None,
+                mentions: None,
+                provider_meta: None,
+            },
+        }
+    }
+
+    fn remote_im_test_count_delegate_records(state: &AppState, kind: &str) -> i64 {
+        let path = delegate_store_db_path(&state.data_path);
+        if !path.exists() {
+            return 0;
+        }
+        let conn = rusqlite::Connection::open(&path).expect("open delegate db");
+        conn.query_row(
+            "SELECT COUNT(*) FROM delegate_record WHERE kind = ?1",
+            [kind],
+            |row| row.get::<_, i64>(0),
+        )
+        .expect("count delegate records")
+    }
+
+    /// 切片 1：群聊闲聊只进秘书子会话的流水，不许惊动专家会话。
+    ///
+    /// 钉住的退化：入站落盘目标退回专家会话、或巡检对未点名消息也发起调度。
+    #[tokio::test]
+    async fn remote_im_group_chitchat_should_only_land_in_secretary_conversation() {
+        let state = remote_im_test_state();
+        let config = AppConfig {
+            remote_im_channels: vec![remote_im_test_channel(
+                "channel-a",
+                RemoteImChannelBehaviorSettings::default(),
+            )],
+            ..AppConfig::default()
+        };
+        write_config(&state.config_path, &config).expect("write config");
+
+        let mut contact = remote_im_test_contact("contact-secretary-chat", "");
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-secretary-chat".to_string();
+        contact.remote_contact_name = "秘书流水测试群".to_string();
+        contact.activation_mode = "keyword".to_string();
+        contact.activation_keywords = vec!["fairy".to_string()];
+        contact.bound_conversation_id = None;
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+
+        let result = remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-secretary-chat",
+                "秘书流水测试群",
+                &format!("chitchat-{}", Uuid::new_v4()),
+                "今天天气不错，大家随便聊",
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue group chitchat");
+
+        assert!(!result.activate_assistant, "未点名闲聊不应触发入场");
+        let notice = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
+            .expect("read dashboard snapshot")
+            .notice
+            .expect("未触发必须在面板留下提示");
+        assert_eq!(notice.level, "info");
+        assert!(
+            notice.text.contains("已入库、未触发"),
+            "面板提示应说明已入库未触发，实际={}",
+            notice.text
+        );
+        assert!(
+            !result.conversation_id.is_empty(),
+            "群聊入站必须落到会话里，结果={result:?}"
+        );
+        let expert_conversation_id = result.conversation_id.clone();
+
+        let secretary_conversation_id =
+            remote_im_find_secretary_conversation(&state, &expert_conversation_id)
+                .expect("find secretary")
+                .expect("群聊入站应挂出秘书子会话");
+        let secretary_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_conversation_id, 10)
+            .expect("read secretary messages");
+        assert_eq!(
+            secretary_messages.len(),
+            1,
+            "秘书流水应恰好有这一条消息，实际={secretary_messages:?}"
+        );
+        let landed = &secretary_messages[0];
+        assert_eq!(message_origin_string(landed, "kind"), Some("remote_im"));
+        assert_eq!(message_origin_string(landed, "contact_type"), Some("group"));
+        assert!(
+            render_message_content_for_model(landed).contains("今天天气不错"),
+            "秘书流水里应是原始入站正文"
+        );
+
+        let expert_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &expert_conversation_id, 10)
+            .expect("read expert messages");
+        assert!(
+            expert_messages
+                .iter()
+                .all(|message| remote_im_origin_from_message(message).is_none()),
+            "闲聊不许直接落专家会话，实际={expert_messages:?}"
+        );
+        let expert_queue_len = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&expert_conversation_id)
+            .map(|slot| slot.pending_queue.len())
+            .unwrap_or(0);
+        assert_eq!(expert_queue_len, 0, "专家会话待办队列必须为空");
+        assert_eq!(
+            get_conversation_runtime_state(&state, &expert_conversation_id)
+                .expect("read expert runtime state"),
+            MainSessionState::Idle,
+            "专家会话必须保持闲置（本轮没有模型调度）"
+        );
+        let key = remote_im_group_reply_state_key(&state, &contact.id);
+        assert!(
+            !lock_remote_im_inspection_schedule_store()
+                .next_inspection
+                .contains_key(&key),
+            "未点名闲聊不应排巡检、更不应触发模型调度"
+        );
+        assert_eq!(
+            remote_im_test_count_delegate_records(&state, "remote_im_reply"),
+            0
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 切片 1：点名后由巡检把秘书流水里的待处理片段搬成专家会话的 1 条 Guided 事件，
+    /// 不再创建 `remote_im_reply` 应答委托。
+    ///
+    /// 钉住的退化：群聊点名仍走 Normal、或仍然起应答委托。
+    #[test]
+    fn remote_im_group_mention_should_hand_pending_slice_to_expert_as_guided_event() {
+        let state = remote_im_test_state();
+        // 定时器参数取自渠道行为设置（不是联系人字段）：点到 300 秒，
+        // 测试内不会有真定时器抢跑，唯一的巡检由下面手动触发。
+        let mut behavior = RemoteImChannelBehaviorSettings::default();
+        behavior.group_reply_pacing.assistant_debounce_seconds = 300;
+        behavior.group_reply_pacing.secretary_inspection_seconds = 300;
+        let config = AppConfig {
+            remote_im_channels: vec![remote_im_test_channel("channel-a", behavior)],
+            ..AppConfig::default()
+        };
+        write_config(&state.config_path, &config).expect("write config");
+        state_write_agents_cached(
+            &state,
+            &[remote_im_test_agent(DEFAULT_AGENT_ID, "主助理"), default_user_persona()],
+        )
+        .expect("write agents");
+
+        let mut contact = remote_im_test_contact("contact-guided-handoff", "");
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-guided-handoff".to_string();
+        contact.remote_contact_name = "点名移交测试群".to_string();
+        contact.activation_mode = "keyword".to_string();
+        contact.activation_keywords = vec!["fairy".to_string()];
+        contact.bound_conversation_id = None;
+        contact.bound_agent_id = Some(DEFAULT_AGENT_ID.to_string());
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+
+        let runtime = test_runtime();
+        let (first, second) = runtime.block_on(async {
+            let first = remote_im_enqueue_message_internal(
+                remote_im_test_group_enqueue_input(
+                    "group-guided-handoff",
+                    "点名移交测试群",
+                    &format!("guided-mention-1-{}", Uuid::new_v4()),
+                    "fairy 在吗",
+                ),
+                &state,
+            )
+            .await
+            .expect("enqueue first mention");
+            let second = remote_im_enqueue_message_internal(
+                remote_im_test_group_enqueue_input(
+                    "group-guided-handoff",
+                    "点名移交测试群",
+                    &format!("guided-mention-2-{}", Uuid::new_v4()),
+                    "fairy 你看一下这条",
+                ),
+                &state,
+            )
+            .await
+            .expect("enqueue second mention");
+            (first, second)
+        });
+        assert!(first.activate_assistant, "点名必须入场");
+        assert!(second.activate_assistant, "已在场时后续消息仍应交巡检");
+        assert_eq!(first.conversation_id, second.conversation_id);
+        let expert_conversation_id = first.conversation_id.clone();
+        let secretary_conversation_id =
+            remote_im_find_secretary_conversation(&state, &expert_conversation_id)
+                .expect("find secretary")
+                .expect("群聊点名也应只把流水落进秘书子会话");
+
+        let key = remote_im_group_reply_state_key(&state, &contact.id);
+        let scheduled = lock_remote_im_inspection_schedule_store()
+            .next_inspection
+            .get(&key)
+            .cloned()
+            .expect("group inspection scheduled");
+        assert_eq!(scheduled.kind, RemoteImGroupReplyTimerKind::Mention);
+        assert_eq!(
+            scheduled.event.conversation_id, expert_conversation_id,
+            "巡检排期挂在专家会话上，片段从秘书子会话读"
+        );
+
+        // 专家会话故意置为「正在跑一轮」：引导消息进待办队列，测试不真的跑模型。
+        set_conversation_runtime_state(
+            &state,
+            &expert_conversation_id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set expert streaming");
+
+        runtime.block_on(remote_im_group_reply_handle_timer(
+            &state,
+            RemoteImGroupReplyTimerAction {
+                state_key: key.clone(),
+                contact_id: contact.id.clone(),
+                kind: scheduled.kind,
+                due_at: scheduled.due_at,
+                delay: std::time::Duration::ZERO,
+            },
+        ));
+
+        let guided_events = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&expert_conversation_id)
+            .map(|slot| slot.pending_queue.iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        assert_eq!(
+            guided_events.len(),
+            1,
+            "专家会话队列应恰好收到 1 条引导事件，实际={guided_events:?}"
+        );
+        let event = &guided_events[0];
+        assert_eq!(event.conversation_id, expert_conversation_id);
+        assert_eq!(event.queue_mode, ChatQueueMode::Guided);
+        assert!(matches!(&event.source, ChatEventSource::RemoteIm));
+        assert!(event.activate_assistant);
+        let sender = event.sender_info.as_ref().expect("guided event sender");
+        assert_eq!(sender.remote_contact_type, "group");
+        assert_eq!(sender.remote_contact_id, "group-guided-handoff");
+        assert!(
+            event
+                .messages
+                .iter()
+                .any(|message| render_message_content_for_model(message).contains("你看一下这条")),
+            "搬运的片段必须来自秘书子会话的新消息，实际={:?}",
+            event.messages
+        );
+
+        // 旧委托入口保持没有被调用。
+        assert_eq!(
+            remote_im_test_count_delegate_records(&state, "remote_im_reply"),
+            0,
+            "点名后不许再生成 remote_im_reply 委托记录"
+        );
+
+        // 引导片段仍在队列，专家会话历史此刻不应有群聊流水。
+        let expert_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &expert_conversation_id, 10)
+            .expect("read expert messages");
+        assert!(
+            expert_messages
+                .iter()
+                .all(|message| remote_im_origin_from_message(message).is_none()),
+            "专家会话历史只能等引导轮次跑起来后再落片段"
+        );
+        let secretary_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_conversation_id, 10)
+            .expect("read secretary messages");
+        assert_eq!(
+            secretary_messages.len(),
+            2,
+            "两条群聊流水都应留在秘书子会话"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 切片 2b：群聊外发成功后，同一段正文要同步追加进秘书流水（assistant）。
+    ///
+    /// 钉住的退化：外发成功只更新群内状态、不回写秘书，导致秘书流水只有入站没有出站；
+    /// 或秘书会话不存在时跳过不建；或回写顺带入队/触发调度，把只读流水仓变成第二个前台会话。
+    #[tokio::test]
+    async fn remote_im_group_outbound_should_writeback_sent_text_to_secretary() {
+        let state = remote_im_test_state();
+        let mut channel = remote_im_test_channel(
+            "channel-a",
+            RemoteImChannelBehaviorSettings::default(),
+        );
+        channel.credentials = serde_json::json!({ "mockSend": true });
+        write_config(
+            &state.config_path,
+            &AppConfig {
+                remote_im_channels: vec![channel],
+                ..AppConfig::default()
+            },
+        )
+        .expect("write config");
+
+        let expert_conversation_id = "conversation-group-outbound";
+        persist_session_with_model(
+            &state,
+            expert_conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
+        );
+        let mut contact = remote_im_test_contact("contact-group-outbound", expert_conversation_id);
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-outbound".to_string();
+        contact.remote_contact_name = "外发回写测试群".to_string();
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        assert_eq!(
+            remote_im_find_secretary_conversation(&state, expert_conversation_id)
+                .expect("find secretary before outbound"),
+            None,
+            "前置条件：外发前不得预置秘书会话"
+        );
+
+        let channel = remote_im_channel_by_id(
+            &state_read_config_cached(&state).expect("read config"),
+            "channel-a",
+        )
+        .cloned()
+        .expect("channel exists");
+        let sent_text = "这句话已经发到群里";
+        remote_im_writeback_group_intermediate_to_secretary(
+            &state,
+            &RemoteImActivationSource {
+                channel_id: contact.channel_id.clone(),
+                platform: RemoteImPlatform::OnebotV11,
+                remote_contact_type: "group".to_string(),
+                remote_contact_id: contact.remote_contact_id.clone(),
+                remote_contact_name: contact.remote_contact_name.clone(),
+            },
+            sent_text,
+        )
+        .await;
+        remote_im_send_content_payload(
+            &state,
+            &channel,
+            &contact,
+            vec![serde_json::json!({ "type": "text", "text": sent_text })],
+            false,
+            "reply_async",
+        )
+        .await
+        .expect("group outbound succeeds");
+
+        let secretary_id = remote_im_find_secretary_conversation(&state, expert_conversation_id)
+            .expect("find secretary after outbound")
+            .expect("外发回写在没有秘书会话时要创建出来");
+        let secretary_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_id, 10)
+            .expect("read secretary messages");
+        assert_eq!(
+            secretary_messages.len(),
+            1,
+            "外发回写应恰好追加一条 assistant 消息，实际={secretary_messages:?}"
+        );
+        let outbound = &secretary_messages[0];
+        assert_eq!(outbound.role.trim(), "assistant");
+        let outbound_text = outbound
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                MessagePart::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert_eq!(
+            outbound_text.trim(),
+            sent_text,
+            "回写只记发到群里的那段文本，不带工具细节"
+        );
+
+        // 纯追加：秘书会话与专家会话都不得因此进入调度。
+        assert_eq!(
+            get_conversation_runtime_state(&state, &secretary_id).expect("secretary runtime"),
+            MainSessionState::Idle,
+            "回写不许触发秘书会话调度"
+        );
+        let secretary_queue_len = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&secretary_id)
+            .map(|slot| slot.pending_queue.len())
+            .unwrap_or(0);
+        assert_eq!(secretary_queue_len, 0, "回写不许入队");
+        assert_eq!(
+            get_conversation_runtime_state(&state, expert_conversation_id).expect("expert runtime"),
+            MainSessionState::Idle,
+            "回写不许惊动专家会话"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 切片 2b：私聊外发不触发回写——私聊入站本来就落专家会话，再写一遍就是重复；
+    /// 更不许为了回写凭空创建秘书会话。
+    #[tokio::test]
+    async fn remote_im_private_outbound_should_not_create_or_write_secretary() {
+        let state = remote_im_test_state();
+        let mut channel = remote_im_test_channel(
+            "channel-a",
+            RemoteImChannelBehaviorSettings::default(),
+        );
+        channel.credentials = serde_json::json!({ "mockSend": true });
+        write_config(
+            &state.config_path,
+            &AppConfig {
+                remote_im_channels: vec![channel],
+                ..AppConfig::default()
+            },
+        )
+        .expect("write config");
+
+        let expert_conversation_id = "conversation-private-outbound";
+        persist_session_with_model(
+            &state,
+            expert_conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
+        );
+        let contact = remote_im_test_contact("contact-private-outbound", expert_conversation_id);
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        assert!(
+            remote_im_find_secretary_conversation(&state, expert_conversation_id)
+                .expect("find secretary before outbound")
+                .is_none(),
+            "私聊场景不应预先存在秘书会话"
+        );
+
+        let channel = remote_im_channel_by_id(
+            &state_read_config_cached(&state).expect("read config"),
+            "channel-a",
+        )
+        .cloned()
+        .expect("channel exists");
+        let sent_text = "私聊直接回复";
+        remote_im_send_content_payload(
+            &state,
+            &channel,
+            &contact,
+            vec![serde_json::json!({ "type": "text", "text": sent_text })],
+            false,
+            "reply_async",
+        )
+        .await
+        .expect("private outbound succeeds");
+
+        assert!(
+            remote_im_find_secretary_conversation(&state, expert_conversation_id)
+                .expect("find secretary after outbound")
+                .is_none(),
+            "私聊外发不许为了回写创建秘书会话"
+        );
+        let expert_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, expert_conversation_id, 10)
+            .expect("read expert messages");
+        assert!(
+            expert_messages.iter().all(|message| !render_message_content_for_model(message)
+                .contains(sent_text)),
+            "私聊外发不许回写到任何会话，实际={expert_messages:?}"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
     /// 群聊入站带着未物化媒体引用时，持久化后必须仍是 `@remote:<地址>`。
     ///
     /// 事故形态：外部化函数把 `@remote:` 当内联 base64 解释，解码失败后写成
@@ -2386,8 +2752,12 @@
             !result.conversation_id.is_empty(),
             "群聊入站必须落到会话里，结果={result:?}"
         );
+        let secretary_conversation_id =
+            remote_im_find_secretary_conversation(&state, &result.conversation_id)
+                .expect("定位秘书子会话")
+                .unwrap_or_else(|| panic!("群聊入站必须落在秘书子会话，专家会话={}", result.conversation_id));
         let messages = conversation_service_v2()
-            .get_raw_recent_messages(&state, &result.conversation_id, 10)
+            .get_raw_recent_messages(&state, &secretary_conversation_id, 10)
             .expect("read recent messages");
         let stored_image = messages
             .iter()
@@ -2403,6 +2773,15 @@
             stored_image,
             format!("@remote:{remote_url}"),
             "未物化引用必须在持久化后原样留着，不许换成任何本地路径"
+        );
+        let expert_messages = conversation_service_v2()
+            .get_raw_recent_messages(&state, &result.conversation_id, 10)
+            .expect("read expert messages");
+        assert!(
+            expert_messages
+                .iter()
+                .all(|message| remote_im_origin_from_message(message).is_none()),
+            "群聊流水只落秘书子会话，专家会话不该有这条群消息，实际={expert_messages:?}"
         );
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
@@ -3646,48 +4025,6 @@
     }
 
     #[test]
-    fn mute_keyword_should_abort_active_reply_delegates_for_contact() {
-        let state = remote_im_test_state();
-        let mut contact = remote_im_test_contact("contact-a", "conversation-a");
-        contact.remote_contact_type = "group".to_string();
-        contact.mute_keywords = vec!["闭嘴".to_string()];
-        contact.mute_duration_seconds = 600;
-        lock_remote_im_reply_delegate_runtimes(&state)
-            .expect("lock delegate runtimes")
-            .insert(
-                "delegate-muted".to_string(),
-                RemoteImReplyDelegateRuntime {
-                    delegate_id: "delegate-muted".to_string(),
-                    contact_id: contact.id.clone(),
-                    conversation_id: "conversation-a".to_string(),
-                    trigger_message_id: "trigger-a".to_string(),
-                    started_at: now_iso(),
-                    prompt_snapshot_messages: vec![remote_im_test_group_user_message("user-a")],
-                    guidance_messages: std::collections::VecDeque::new(),
-                    consumed_guidance_messages: Vec::new(),
-                    cancelled: false,
-                    terminal: false,
-                    session_agent_id: "agent-a".to_string(),
-                    group_reply_focus: false,
-                    group_reply_max_chars: None,
-                },
-            );
-
-        let (activate_assistant, reason) =
-            remote_im_prepare_enqueue_runtime_state(&state, &contact, "现在闭嘴")
-                .expect("prepare runtime state");
-
-        assert!(!activate_assistant);
-        assert!(reason.contains("闭嘴词"));
-        assert!(!remote_im_reply_delegate_is_active(&state, "delegate-muted"));
-        assert!(
-            remote_im_reply_delegate_active_ids_for_contact(&state, &contact.id)
-                .expect("list active delegates")
-                .is_empty()
-        );
-    }
-
-    #[test]
     fn remote_im_contact_is_muted_should_expire_and_clear_mute_until() {
         let state = remote_im_test_state();
         let contact = remote_im_test_contact("contact-a", "conversation-a");
@@ -3788,243 +4125,6 @@
         assert!(!lock_remote_im_contact_runtime_states(&state)
             .expect("lock runtime states")
             .contains_key(&contact.id));
-    }
-
-    #[tokio::test]
-    async fn remote_reply_delegate_should_finish_atomically_with_empty_guidance_queue() {
-        let state = remote_im_test_state();
-        let register = |delegate_id: &str| {
-            lock_remote_im_reply_delegate_runtimes(&state)
-                .expect("lock delegate runtimes")
-                .insert(
-                    delegate_id.to_string(),
-                    RemoteImReplyDelegateRuntime {
-                        delegate_id: delegate_id.to_string(),
-                        contact_id: "contact-a".to_string(),
-                        conversation_id: "conversation-a".to_string(),
-                        trigger_message_id: "trigger-a".to_string(),
-                        started_at: now_iso(),
-                        prompt_snapshot_messages: vec![remote_im_test_group_user_message("user-a")],
-                        guidance_messages: std::collections::VecDeque::new(),
-                        consumed_guidance_messages: Vec::new(),
-                        cancelled: false,
-                        terminal: false,
-                        session_agent_id: "agent-a".to_string(),
-                        group_reply_focus: false,
-                        group_reply_max_chars: None,
-                    },
-                );
-            delegate_id.to_string()
-        };
-        let delegate_id = register("delegate-a");
-        assert_eq!(
-            remote_im_reply_delegate_prompt_messages(&state, &delegate_id)
-                .await
-                .expect("read frozen prompt")
-                .len(),
-            1
-        );
-
-        let first_take = remote_im_reply_delegate_take_guidance_or_finish(&state, &delegate_id)
-            .expect("take empty guidance");
-        assert!(matches!(
-            first_take,
-            RemoteImReplyDelegateNext::Completed(runtime) if runtime.delegate_id == delegate_id
-        ));
-        assert!(!remote_im_reply_delegate_is_active(&state, &delegate_id));
-        assert!(remote_im_reply_delegate_enqueue_guidance(
-            &state,
-            &delegate_id,
-            remote_im_test_group_user_message("user-a"),
-            None,
-        )
-        .is_err());
-
-        let next_delegate_id = register("delegate-b");
-        remote_im_reply_delegate_enqueue_guidance(
-            &state,
-            &next_delegate_id,
-            remote_im_test_group_user_message("user-b"),
-            Some(RemoteImGroupReplyDispatchPolicy {
-                focus: false,
-                max_chars: 33,
-            }),
-        )
-        .expect("enqueue guidance before finish");
-        let guidance = remote_im_reply_delegate_take_guidance_or_finish(&state, &next_delegate_id)
-            .expect("take queued guidance");
-        let guidance = match guidance {
-            RemoteImReplyDelegateNext::Guidance(messages) => messages,
-            _ => panic!("delegate should remain active for queued guidance"),
-        };
-        assert_eq!(guidance.len(), 1);
-        assert!(guidance[0]
-            .extra_text_blocks
-            .first()
-            .map(|block| block.contains("33"))
-            .unwrap_or(false));
-        assert!(guidance[0].extra_text_blocks.len() >= 2);
-        let policy_max_chars = lock_remote_im_reply_delegate_runtimes(&state)
-            .expect("lock runtimes")
-            .get(&next_delegate_id)
-            .and_then(|runtime| runtime.group_reply_max_chars);
-        assert_eq!(policy_max_chars, Some(33));
-        assert_eq!(
-            remote_im_reply_delegate_prompt_messages(&state, &next_delegate_id)
-                .await
-                .expect("read prompt with consumed guidance")
-                .len(),
-            2
-        );
-        assert!(matches!(
-            remote_im_reply_delegate_take_guidance_or_finish(&state, &next_delegate_id)
-                .expect("finish after guidance"),
-            RemoteImReplyDelegateNext::Completed(runtime) if runtime.delegate_id == next_delegate_id
-        ));
-    }
-
-    /// 委托快照生成前必须把本轮未物化媒体落地：成功换落盘形态，失败标注不可用但本轮照常。
-    #[tokio::test]
-    async fn reply_delegate_prompt_should_materialize_remote_media_parts() {
-        use httpmock::{Method::GET, MockServer};
-        let server = MockServer::start();
-        let ok_mock = server.mock(|when, then| {
-            when.method(GET).path("/ok.png");
-            then.status(200)
-                .header("content-type", "image/png")
-                .body("IMG-BYTES");
-        });
-        server.mock(|when, then| {
-            when.method(GET).path("/gone.png");
-            then.status(404);
-        });
-        let ok_url = format!("{}/ok.png", server.base_url());
-        let gone_url = format!("{}/gone.png", server.base_url());
-
-        let state = remote_im_test_state();
-        let mut message = remote_im_test_group_user_message("user-a");
-        let base_len = message.parts.len();
-        message.parts.push(MessagePart::Image {
-            mime: "image/png".to_string(),
-            bytes_base64: format!("@remote:{ok_url}"),
-            name: Some("好图.png".to_string()),
-            compressed: false,
-        });
-        message.parts.push(MessagePart::Image {
-            mime: "image/png".to_string(),
-            bytes_base64: format!("@remote:{gone_url}"),
-            name: Some("过期图.png".to_string()),
-            compressed: false,
-        });
-        let delegate_id = "delegate-media".to_string();
-        lock_remote_im_reply_delegate_runtimes(&state)
-            .expect("lock delegate runtimes")
-            .insert(
-                delegate_id.clone(),
-                RemoteImReplyDelegateRuntime {
-                    delegate_id: delegate_id.clone(),
-                    contact_id: "contact-missing".to_string(),
-                    conversation_id: "conversation-a".to_string(),
-                    trigger_message_id: message.id.clone(),
-                    started_at: now_iso(),
-                    prompt_snapshot_messages: vec![message],
-                    guidance_messages: std::collections::VecDeque::new(),
-                    consumed_guidance_messages: Vec::new(),
-                    cancelled: false,
-                    terminal: false,
-                    session_agent_id: "agent-a".to_string(),
-                    group_reply_focus: false,
-                    group_reply_max_chars: None,
-                },
-            );
-
-        let messages = remote_im_reply_delegate_prompt_messages(&state, &delegate_id)
-            .await
-            .expect("read prompt");
-        let parts = &messages[0].parts;
-        assert_eq!(ok_mock.calls(), 1, "可用的那一张必须真的下载一次");
-        match &parts[base_len] {
-            MessagePart::Attachment { path, mime, .. } => {
-                assert_eq!(mime, "image/png");
-                assert!(std::path::Path::new(path).is_file(), "必须换成落盘形态，实际={path}");
-                assert_eq!(
-                    std::fs::read(path).expect("read materialized media"),
-                    b"IMG-BYTES".to_vec()
-                );
-            }
-            other => panic!("可用的图片必须换成 Attachment，实际={other:?}"),
-        }
-        match parts.last().expect("必须有追加的文本") {
-            MessagePart::Text { text, .. } => {
-                assert!(text.contains("图片不可用"), "失败必须标注图片不可用，实际={text}");
-            }
-            other => panic!("失败原因必须写成文本，实际={other:?}"),
-        }
-
-        // 物化结果回写运行态快照：快照里再点一次不该重下同一张图，否则多轮委托每轮重下一遍。
-        let snapshot_part = lock_remote_im_reply_delegate_runtimes(&state)
-            .expect("lock runtimes")
-            .get(&delegate_id)
-            .and_then(|runtime| runtime.prompt_snapshot_messages.first().cloned())
-            .and_then(|message| message.parts.get(base_len).cloned())
-            .expect("运行态快照必须还在");
-        match snapshot_part {
-            MessagePart::Attachment { path, .. } => assert!(
-                std::path::Path::new(&path).is_file(),
-                "运行态快照必须回写成落盘形态，实际={path}"
-            ),
-            other => panic!("运行态快照必须回写成 Attachment，实际={other:?}"),
-        }
-        let _ = remote_im_reply_delegate_prompt_messages(&state, &delegate_id)
-            .await
-            .expect("read prompt again");
-        assert_eq!(
-            ok_mock.calls(),
-            1,
-            "回写之后同一张图不许按轮次再下一遍"
-        );
-    }
-
-    #[tokio::test]
-    async fn presence_timeout_should_not_depart_while_reply_delegate_is_active() {
-        let state = remote_im_test_state();
-        let presence_at = now_iso();
-        lock_remote_im_contact_runtime_states(&state)
-            .expect("lock contact states")
-            .insert(
-                "contact-a".to_string(),
-                RemoteImContactRuntimeState {
-                    presence_state: RemoteImPresenceState::Present,
-                    last_presence_at: Some(presence_at),
-                    ..RemoteImContactRuntimeState::default()
-                },
-            );
-        lock_remote_im_reply_delegate_runtimes(&state)
-            .expect("lock delegate runtimes")
-            .insert(
-                "delegate-a".to_string(),
-                RemoteImReplyDelegateRuntime {
-                    delegate_id: "delegate-a".to_string(),
-                    contact_id: "contact-a".to_string(),
-                    conversation_id: "conversation-a".to_string(),
-                    trigger_message_id: "trigger-a".to_string(),
-                    started_at: now_iso(),
-                    prompt_snapshot_messages: vec![remote_im_test_group_user_message("user-a")],
-                    guidance_messages: std::collections::VecDeque::new(),
-                    consumed_guidance_messages: Vec::new(),
-                    cancelled: false,
-                    terminal: false,
-                    session_agent_id: "agent-a".to_string(),
-                    group_reply_focus: false,
-                    group_reply_max_chars: None,
-                },
-            );
-
-        remote_im_schedule_presence_timeout(&state, "contact-a", 0)
-            .expect("schedule timeout");
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
-
-        assert!(!remote_im_contact_is_away(&state, "contact-a").expect("read presence"));
     }
 
     #[test]
@@ -4556,42 +4656,6 @@
         (state, contact)
     }
 
-    fn remote_im_dashboard_busy_test_register_delegate(state: &AppState, contact_id: &str) {
-        lock_remote_im_reply_delegate_runtimes(state)
-            .expect("lock delegate runtimes")
-            .insert(
-                "delegate-busy".to_string(),
-                RemoteImReplyDelegateRuntime {
-                    delegate_id: "delegate-busy".to_string(),
-                    contact_id: contact_id.to_string(),
-                    conversation_id: "conversation-busy".to_string(),
-                    trigger_message_id: "trigger-busy".to_string(),
-                    started_at: now_iso(),
-                    prompt_snapshot_messages: vec![remote_im_test_group_user_message("user-busy")],
-                    guidance_messages: std::collections::VecDeque::new(),
-                    consumed_guidance_messages: Vec::new(),
-                    cancelled: false,
-                    terminal: false,
-                    session_agent_id: "agent-busy".to_string(),
-                    group_reply_focus: false,
-                    group_reply_max_chars: None,
-                },
-            );
-    }
-
-    #[test]
-    fn contact_dashboard_busy_kinds_should_report_running_reply_delegate() {
-        let (state, contact) = remote_im_dashboard_busy_test_state();
-        remote_im_dashboard_busy_test_register_delegate(&state, &contact.id);
-
-        let snapshot = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
-            .expect("read dashboard snapshot");
-        assert_eq!(snapshot.busy_kinds, vec!["replyDelegate".to_string()]);
-        assert!(snapshot.watermark.contains("busy:replyDelegate"));
-
-        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
-    }
-
     #[test]
     fn contact_dashboard_busy_kinds_should_follow_inspection_work_state() {
         let (state, contact) = remote_im_dashboard_busy_test_state();
@@ -4612,17 +4676,29 @@
     }
 
     #[test]
-    fn contact_dashboard_busy_kinds_should_order_delegate_before_inspection() {
+    fn contact_dashboard_busy_kinds_should_report_expert_reply_while_conversation_is_running() {
         let (state, contact) = remote_im_dashboard_busy_test_state();
-        remote_im_dashboard_busy_test_register_delegate(&state, &contact.id);
-        remote_im_apply_inspection_work_state(&state, &contact.id, RemoteImWorkState::Busy);
+        let conversation_id = contact
+            .bound_conversation_id
+            .clone()
+            .expect("busy contact bound conversation");
+        set_conversation_runtime_state(
+            &state,
+            &conversation_id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark expert conversation running");
 
         let snapshot = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
-            .expect("read dashboard snapshot");
-        assert_eq!(
-            snapshot.busy_kinds,
-            vec!["replyDelegate".to_string(), "inspection".to_string()]
-        );
+            .expect("read replaying dashboard snapshot");
+        assert_eq!(snapshot.busy_kinds, vec!["expertReply".to_string()]);
+        assert!(snapshot.watermark.contains("busy:expertReply"));
+
+        set_conversation_runtime_state(&state, &conversation_id, MainSessionState::Idle)
+            .expect("mark expert conversation idle");
+        let idle_snapshot = remote_im_contact_dashboard_snapshot_inner(&state, &contact.id)
+            .expect("read idle dashboard snapshot");
+        assert!(idle_snapshot.busy_kinds.is_empty());
 
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
@@ -4702,26 +4778,6 @@
         assert_eq!(reconfigured.kind, RemoteImGroupReplyTimerKind::NonMention);
         store.next_inspection.remove(&key);
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
-    }
-
-    #[test]
-    fn remote_im_reply_delegate_title_should_use_trigger_message_snippet() {
-        let now = now_iso();
-        let message = test_text_message("user", "  fairy，今天有什么新闻  ", &now);
-        let title = remote_im_reply_delegate_title("contact-uuid", &message);
-        assert_eq!(title, "远程应答 · fairy，今天有什么新闻");
-    }
-
-    #[test]
-    fn remote_im_reply_delegate_title_should_truncate_and_fall_back_to_contact_id() {
-        let now = now_iso();
-        let long = test_text_message("user", &"字".repeat(40), &now);
-        let title = remote_im_reply_delegate_title("contact-uuid", &long);
-        assert_eq!(title, format!("远程应答 · {}…", "字".repeat(24)));
-
-        let blank = test_text_message("user", "   ", &now);
-        let fallback = remote_im_reply_delegate_title("contact-uuid", &blank);
-        assert_eq!(fallback, "远程应答 · contact-uuid");
     }
 
     // ==================== 联系人自定义分组与批量设置 ====================
@@ -5950,454 +6006,1173 @@
         worker.join().expect("worker join");
     }
 
-    fn seed_remote_im_compaction_test_fixture(
-        state: &AppState,
-        contact_id: &str,
-        conversation_id: &str,
-        is_remote_im_contact: bool,
-        context_window_tokens: u32,
-        message_count: usize,
-        message_text_repeat: usize,
-    ) -> (RemoteImContact, Vec<ChatMessage>) {
-        let mut config = state_read_config_cached(state).expect("read config");
-        config.api_configs = vec![ApiConfig {
-            id: "api-remote-70".to_string(),
-            name: "remote-70".to_string(),
-            context_window_tokens,
-            ..ApiConfig::default()
-        }];
-        config.expert_api_config_id = "api-remote-70".to_string();
-        state_write_config_cached(state, &config).expect("write config");
-
-        let contact = remote_im_test_contact(contact_id, conversation_id);
-        state_service_upsert_remote_im_contact(state, &contact).expect("write contact");
-
-        let now = now_iso();
-        let messages: Vec<ChatMessage> = (0..message_count)
-            .map(|idx| {
-                let mut msg = test_text_message(
-                    "user",
-                    &format!("msg-{idx:02} {}", "hello world ".repeat(message_text_repeat)),
-                    &now,
-                );
-                msg.id = format!("{conversation_id}-m-{idx:02}");
-                msg
-            })
-            .collect();
-        let mut conv = test_chat_conversation(conversation_id, "active", &now);
-        conv.conversation_kind = if is_remote_im_contact {
-            CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string()
-        } else {
-            CONVERSATION_KIND_CHAT.to_string()
-        };
-        conv.preferred_api_config_id = Some("api-remote-70".to_string());
-        conv.messages = messages.clone();
-        state_schedule_conversation_persist(state, &conv).expect("persist conversation");
-        (contact, messages)
-    }
-
-    #[test]
-    fn remote_im_reply_delegate_register_compacts_at_70_percent_and_preserves_post_cursor_messages() {
-        let state = remote_im_test_state();
-        // 18 条消息，每条约 45 token（共 ~810 token），窗口设 1_000：
-        // 810 / 1000 = 0.81（已过 70%，未到全局 90%）。
-        let (contact, messages) = seed_remote_im_compaction_test_fixture(
-            &state,
-            "contact-compact-70",
-            "conv-compact-70",
-            true,
-            1_000,
-            18,
-            20,
-        );
-        // 游标设在 m-14；m-14..=m-17 属于游标及之后的新鲜消息，压缩后必须原样保留。
-        remote_im_reset_contact_cursor(&state, &contact, &messages[14].id).expect("set cursor");
-
-        let trigger = messages.last().expect("trigger").clone();
-        let delegate_id = remote_im_reply_delegate_register(
-            &state,
-            &contact.id,
-            "conv-compact-70",
-            &trigger,
-            &ChatSessionInfo {
-                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
-            },
-            false,
-            None,
-        )
-        .expect("register delegate");
-
-        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
-        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
-        assert!(
-            runtime
-                .prompt_snapshot_messages
-                .first()
-                .map(|m| is_context_compaction_message(m, m.role.trim()))
-                .unwrap_or(false),
-            "超过 70% 阈值后，冻结快照首条应为压缩摘要消息"
-        );
-        let tail_ids: Vec<&str> = runtime
-            .prompt_snapshot_messages
+    fn remote_im_test_message_text(message: &ChatMessage) -> String {
+        message
+            .parts
             .iter()
-            .rev()
-            .take(4)
+            .filter_map(|part| match part {
+                MessagePart::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
             .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|m| m.id.as_str())
-            .collect();
-        let expected_tail_ids: Vec<&str> = messages[14..].iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(
-            tail_ids, expected_tail_ids,
-            "游标（m-14）及之后的 4 条消息必须原封不动保留在末尾"
-        );
+            .join("\n")
     }
 
-    #[test]
-    fn remote_im_reply_delegate_register_skips_compaction_below_70_percent() {
+    /// 群聊 + 秘书子会话的外发验收底座：渠道、专家会话、联系人、秘书会话各就位。
+    fn remote_im_group_secretary_outbound_test_state(
+        channel_id: &str,
+        channel_credentials: Value,
+        contact_id: &str,
+        group_id: &str,
+    ) -> (AppState, RemoteImContact, String, String) {
         let state = remote_im_test_state();
-        let (contact, messages) = seed_remote_im_compaction_test_fixture(
-            &state,
-            "contact-below-70",
-            "conv-below-70",
-            true,
-            10_000,
-            18,
-            20,
+        let mut channel = remote_im_test_channel(
+            channel_id,
+            RemoteImChannelBehaviorSettings::default(),
         );
-        remote_im_reset_contact_cursor(&state, &contact, &messages[14].id).expect("set cursor");
-
-        let trigger = messages.last().expect("trigger").clone();
-        let delegate_id = remote_im_reply_delegate_register(
-            &state,
-            &contact.id,
-            "conv-below-70",
-            &trigger,
-            &ChatSessionInfo {
-                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
+        channel.credentials = channel_credentials;
+        write_config(
+            &state.config_path,
+            &AppConfig {
+                remote_im_channels: vec![channel],
+                ..AppConfig::default()
             },
-            false,
-            None,
         )
-        .expect("register delegate");
+        .expect("write config");
 
-        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
-        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
-        assert_eq!(runtime.prompt_snapshot_messages.len(), 18);
-        assert!(
-            !runtime
-                .prompt_snapshot_messages
-                .iter()
-                .any(|m| is_context_compaction_message(m, m.role.trim())),
-            "未达 70% 阈值时不应插入压缩摘要"
+        let expert_conversation_id = format!("conversation-{contact_id}");
+        persist_session_with_model(
+            &state,
+            &expert_conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
         );
+        let mut contact = remote_im_test_contact(contact_id, &expert_conversation_id);
+        contact.channel_id = channel_id.to_string();
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = group_id.to_string();
+        contact.remote_contact_name = "外发验收群".to_string();
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        let secretary_id = remote_im_resolve_or_create_secretary_conversation(
+            &state,
+            &expert_conversation_id,
+            &contact,
+        )
+        .expect("create secretary");
+        (state, contact, expert_conversation_id, secretary_id)
     }
 
-    #[test]
-    fn remote_im_reply_delegate_register_does_not_block_when_compaction_fails() {
+    /// 设计 5.1：两个群各自点名时，流水、引导队列、游标必须各自归位，不许串到对方会话。
+    ///
+    /// 钉住的退化：巡检用错秘书会话、引导事件带错 sender、游标写进别人的流。
+    #[tokio::test]
+    async fn remote_im_two_groups_should_not_cross_contaminate() {
         let state = remote_im_test_state();
-        // is_remote_im_contact = false 会让 remote_im_apply_dynamic_wake_compaction 返回 Err，
-        // 但兜底压缩失败不能阻断委托创建。
-        let (contact, messages) = seed_remote_im_compaction_test_fixture(
+        let mut behavior = RemoteImChannelBehaviorSettings::default();
+        behavior.group_reply_pacing.assistant_debounce_seconds = 300;
+        behavior.group_reply_pacing.secretary_inspection_seconds = 300;
+        write_config(
+            &state.config_path,
+            &AppConfig {
+                remote_im_channels: vec![remote_im_test_channel("channel-a", behavior)],
+                ..AppConfig::default()
+            },
+        )
+        .expect("write config");
+        state_write_agents_cached(
             &state,
-            "contact-fail-nonblock",
-            "conv-fail-nonblock",
-            false,
-            1_000,
-            18,
-            20,
-        );
+            &[remote_im_test_agent(DEFAULT_AGENT_ID, "主助理"), default_user_persona()],
+        )
+        .expect("write agents");
 
-        let trigger = messages.last().expect("trigger").clone();
-        // 先直接验证门禁确实命中并进入压缩分支（返回 Err 而非 SkippedBelowThreshold）。
-        let direct_err = conversation_service_v2()
-            .remote_im_apply_dynamic_wake_compaction(
+        let contact_for = |contact_id: &str, group_id: &str, group_name: &str, keyword: &str| {
+            let mut contact = remote_im_test_contact(contact_id, "");
+            contact.remote_contact_type = "group".to_string();
+            contact.remote_contact_id = group_id.to_string();
+            contact.remote_contact_name = group_name.to_string();
+            contact.activation_mode = "keyword".to_string();
+            contact.activation_keywords = vec![keyword.to_string()];
+            contact.bound_conversation_id = None;
+            contact.bound_agent_id = Some(DEFAULT_AGENT_ID.to_string());
+            contact
+        };
+        let contact_a = contact_for("contact-cross-a", "group-cross-a", "交叉测试群甲", "fairy");
+        let contact_b = contact_for("contact-cross-b", "group-cross-b", "交叉测试群乙", "muse");
+        state_service_upsert_remote_im_contact(&state, &contact_a).expect("write contact a");
+        state_service_upsert_remote_im_contact(&state, &contact_b).expect("write contact b");
+
+        // 每个群两条：第一条当巡检锚点，第二条才是要搬运的片段。
+        // 两个群交叉入站，专门检查流水与引导片段不会串仓。
+        let anchor_a = "fairy 甲群第一条";
+        let text_a = "fairy 甲群只该进甲群";
+        let anchor_b = "muse 乙群第一条";
+        let text_b = "muse 乙群只该进乙群";
+        let first = remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-cross-a",
+                "交叉测试群甲",
+                &format!("cross-a-1-{}", Uuid::new_v4()),
+                anchor_a,
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue group a anchor");
+        let second = remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-cross-b",
+                "交叉测试群乙",
+                &format!("cross-b-1-{}", Uuid::new_v4()),
+                anchor_b,
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue group b anchor");
+        let third = remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-cross-a",
+                "交叉测试群甲",
+                &format!("cross-a-2-{}", Uuid::new_v4()),
+                text_a,
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue group a slice");
+        let fourth = remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-cross-b",
+                "交叉测试群乙",
+                &format!("cross-b-2-{}", Uuid::new_v4()),
+                text_b,
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue group b slice");
+        assert!(
+            first.activate_assistant
+                && second.activate_assistant
+                && third.activate_assistant
+                && fourth.activate_assistant,
+            "四条点名都应入场"
+        );
+        assert_eq!(third.conversation_id, first.conversation_id);
+        assert_eq!(fourth.conversation_id, second.conversation_id);
+        assert_ne!(
+            first.conversation_id, second.conversation_id,
+            "两个群的专家会话不得复用"
+        );
+        let expert_a = first.conversation_id.clone();
+        let expert_b = second.conversation_id.clone();
+        let secretary_a = remote_im_find_secretary_conversation(&state, &expert_a)
+            .expect("find secretary a")
+            .expect("secretary a exists");
+        let secretary_b = remote_im_find_secretary_conversation(&state, &expert_b)
+            .expect("find secretary b")
+            .expect("secretary b exists");
+        assert_ne!(secretary_a, secretary_b, "两个群的秘书流水不得同仓");
+
+        set_conversation_runtime_state(&state, &expert_a, MainSessionState::AssistantStreaming)
+            .expect("mark expert a streaming");
+        set_conversation_runtime_state(&state, &expert_b, MainSessionState::AssistantStreaming)
+            .expect("mark expert b streaming");
+
+        for contact in [&contact_a, &contact_b] {
+            let key = remote_im_group_reply_state_key(&state, &contact.id);
+            let scheduled = lock_remote_im_inspection_schedule_store()
+                .next_inspection
+                .get(&key)
+                .cloned()
+                .expect("group inspection scheduled");
+            remote_im_group_reply_handle_timer(
                 &state,
-                "conv-fail-nonblock",
-                &trigger.id,
-                None,
-                RemoteImWakeCompactionMode::FallbackIfDue {
-                    context_window_tokens: 1_000,
-                    snapshot_messages: &messages,
+                RemoteImGroupReplyTimerAction {
+                    state_key: key,
+                    contact_id: contact.id.clone(),
+                    kind: scheduled.kind,
+                    due_at: scheduled.due_at,
+                    delay: std::time::Duration::ZERO,
                 },
             )
-            .expect_err("超 70% 阈值后应命中压缩并因非远程会话而返回 Err");
-        assert!(
-            direct_err.contains("目标不是远程联系人会话"),
-            "应真正走到压缩执行失败，实际：{direct_err}"
-        );
-
-        let delegate_id = remote_im_reply_delegate_register(
-            &state,
-            &contact.id,
-            "conv-fail-nonblock",
-            &trigger,
-            &ChatSessionInfo {
-                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
-            },
-            false,
-            None,
-        )
-        .expect("压缩失败时委托仍应正常创建");
-
-        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
-        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
-        assert_eq!(
-            runtime.prompt_snapshot_messages.len(),
-            18,
-            "压缩失败时应沿用未压缩的原始快照继续执行"
-        );
-    }
-
-    #[test]
-    fn remote_im_reply_delegate_register_compacts_below_14_messages_when_tokens_exceed_70_percent() {
-        let state = remote_im_test_state();
-        // 仅 6 条消息（远少于 14 条低频门禁），但每条约 140 token（共 ~840 token），
-        // 窗口设 1_000（占比 0.84 >= 0.70）：条数保底不得否决超 token 的兜底压缩。
-        let (contact, messages) = seed_remote_im_compaction_test_fixture(
-            &state,
-            "contact-low-count-high-token",
-            "conv-low-count-high-token",
-            true,
-            1_000,
-            6,
-            65,
-        );
-        // 游标设在 m-04；m-04、m-05 必须原样保留。
-        remote_im_reset_contact_cursor(&state, &contact, &messages[4].id).expect("set cursor");
-
-        // 同批对比：正常入场整理（EntryWithHistory）在 < 14 条时仍应受低频门禁保护跳过。
-        let entry_outcome = conversation_service_v2()
-            .remote_im_apply_dynamic_wake_compaction(
-                &state,
-                "conv-low-count-high-token",
-                &messages[5].id,
-                Some(&messages[4].id),
-                RemoteImWakeCompactionMode::EntryWithHistory,
-            )
-            .expect("entry check");
-        assert!(
-            matches!(
-                entry_outcome,
-                RemoteImDynamicWakeCompactionOutcome::SkippedLowFrequency {
-                    block_message_count: 6
-                }
-            ),
-            "正常入场整理仍应受 14 条保底保护，实际：{entry_outcome:?}"
-        );
-
-        let trigger = messages.last().expect("trigger").clone();
-        let delegate_id = remote_im_reply_delegate_register(
-            &state,
-            &contact.id,
-            "conv-low-count-high-token",
-            &trigger,
-            &ChatSessionInfo {
-                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
-            },
-            false,
-            None,
-        )
-        .expect("register delegate");
-
-        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
-        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
-        assert!(
-            runtime
-                .prompt_snapshot_messages
-                .first()
-                .map(|m| is_context_compaction_message(m, m.role.trim()))
-                .unwrap_or(false),
-            "少于 14 条但超过 70% token 时必须压缩"
-        );
-        let tail_ids: Vec<&str> = runtime
-            .prompt_snapshot_messages
-            .iter()
-            .rev()
-            .take(2)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|m| m.id.as_str())
-            .collect();
-        let expected_tail_ids: Vec<&str> = messages[4..].iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(tail_ids, expected_tail_ids, "游标及之后消息必须保留");
-    }
-
-    #[test]
-    fn remote_im_reply_delegate_register_compacts_when_idle_over_24_hours_even_below_token_threshold() {
-        let state = remote_im_test_state();
-        // 最后一条 assistant 消息在 25 小时前（>= 24 小时），token 远低于 70%，消息数少于 14：
-        // 必须触发超时兜底压缩（生成新摘要），且游标及之后消息完整保留。
-        let (contact, mut messages) = seed_remote_im_compaction_test_fixture(
-            &state,
-            "contact-idle-24h",
-            "conv-idle-24h",
-            true,
-            10_000,
-            8,
-            2,
-        );
-        let stale_at = (now_utc() - time::Duration::hours(25))
-            .format(&time::format_description::well_known::Rfc3339)
-            .expect("format rfc3339");
-        for msg in &mut messages[..7] {
-            msg.created_at = stale_at.clone();
+            .await;
         }
-        messages[6].role = "assistant".to_string();
-        let mut conv = state_read_conversation_cached(&state, "conv-idle-24h").expect("read conv");
-        conv.messages = messages.clone();
-        state_schedule_conversation_persist(&state, &conv).expect("persist stale assistant");
-        remote_im_reset_contact_cursor(&state, &contact, &messages[6].id).expect("set cursor");
 
-        let trigger = messages.last().expect("trigger").clone();
-        let delegate_id = remote_im_reply_delegate_register(
-            &state,
-            &contact.id,
-            "conv-idle-24h",
-            &trigger,
-            &ChatSessionInfo {
-                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
-            },
-            false,
-            None,
-        )
-        .expect("register delegate");
-
-        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
-        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
-        let first = runtime
-            .prompt_snapshot_messages
-            .first()
-            .expect("first message exists");
+        let queue_a = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&expert_a)
+            .map(|slot| slot.pending_queue.iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        let queue_b = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&expert_b)
+            .map(|slot| slot.pending_queue.iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        assert_eq!(queue_a.len(), 1, "甲群专家队列应恰好 1 条，实际={queue_a:?}");
+        assert_eq!(queue_b.len(), 1, "乙群专家队列应恰好 1 条，实际={queue_b:?}");
+        let event_a = &queue_a[0];
+        let event_b = &queue_b[0];
+        assert_eq!(event_a.queue_mode, ChatQueueMode::Guided);
+        assert_eq!(event_b.queue_mode, ChatQueueMode::Guided);
+        let sender_a = event_a.sender_info.as_ref().expect("event a sender");
+        let sender_b = event_b.sender_info.as_ref().expect("event b sender");
+        assert_eq!(sender_a.remote_contact_id, "group-cross-a");
+        assert_eq!(sender_b.remote_contact_id, "group-cross-b");
         assert!(
-            is_context_compaction_message(first, first.role.trim()),
-            "token 未超但最后一条 assistant 消息超过 24 小时时必须触发兜底压缩"
-        );
-        let tail_ids: Vec<&str> = runtime
-            .prompt_snapshot_messages
-            .iter()
-            .rev()
-            .take(2)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .map(|m| m.id.as_str())
-            .collect();
-        let expected_tail_ids: Vec<&str> = messages[6..].iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(tail_ids, expected_tail_ids, "游标及之后消息必须保留");
-    }
-
-    #[test]
-    fn remote_im_reply_delegate_register_skips_when_last_assistant_within_23_hours() {
-        let state = remote_im_test_state();
-        // 最后一条 assistant 消息在 23 小时前（< 24 小时），token 远低于 70%：不应触发压缩。
-        let (contact, mut messages) = seed_remote_im_compaction_test_fixture(
-            &state,
-            "contact-idle-23h",
-            "conv-idle-23h",
-            true,
-            10_000,
-            8,
-            2,
-        );
-        let within_23h = (now_utc() - time::Duration::hours(23))
-            .format(&time::format_description::well_known::Rfc3339)
-            .expect("format rfc3339");
-        for msg in &mut messages[..7] {
-            msg.created_at = within_23h.clone();
-        }
-        messages[6].role = "assistant".to_string();
-        let mut conv = state_read_conversation_cached(&state, "conv-idle-23h").expect("read conv");
-        conv.messages = messages.clone();
-        state_schedule_conversation_persist(&state, &conv).expect("persist 23h assistant");
-        remote_im_reset_contact_cursor(&state, &contact, &messages[6].id).expect("set cursor");
-
-        let trigger = messages.last().expect("trigger").clone();
-        let delegate_id = remote_im_reply_delegate_register(
-            &state,
-            &contact.id,
-            "conv-idle-23h",
-            &trigger,
-            &ChatSessionInfo {
-                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
-            },
-            false,
-            None,
-        )
-        .expect("register delegate");
-
-        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
-        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
-        assert_eq!(runtime.prompt_snapshot_messages.len(), 8);
-        assert!(
-            !runtime
-                .prompt_snapshot_messages
+            event_a
+                .messages
                 .iter()
-                .any(|m| is_context_compaction_message(m, m.role.trim())),
-            "最后一条 assistant 仅 23 小时前且 token 未超时不应触发压缩"
+                .any(|message| render_message_content_for_model(message).contains("甲群只该进甲群")),
+            "甲群引导片段应来自甲群流水"
         );
+        assert!(
+            event_a
+                .messages
+                .iter()
+                .all(|message| !render_message_content_for_model(message).contains("乙群只该进乙群")),
+            "甲群引导片段不得混入乙群消息"
+        );
+        assert!(
+            event_b
+                .messages
+                .iter()
+                .any(|message| render_message_content_for_model(message).contains("乙群只该进乙群")),
+            "乙群引导片段应来自乙群流水"
+        );
+        assert!(
+            event_b
+                .messages
+                .iter()
+                .all(|message| !render_message_content_for_model(message).contains("甲群只该进甲群")),
+            "乙群引导片段不得混入甲群消息"
+        );
+
+        let secretary_a_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_a, 10)
+            .expect("read secretary a messages");
+        let secretary_b_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_b, 10)
+            .expect("read secretary b messages");
+        assert_eq!(secretary_a_messages.len(), 2, "甲群秘书流水应只有甲群这两条");
+        assert_eq!(secretary_b_messages.len(), 2, "乙群秘书流水应只有乙群这两条");
+        let secretary_a_text = secretary_a_messages
+            .iter()
+            .map(remote_im_test_message_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let secretary_b_text = secretary_b_messages
+            .iter()
+            .map(remote_im_test_message_text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(secretary_a_text.contains(anchor_a) && secretary_a_text.contains(text_a));
+        assert!(!secretary_a_text.contains(anchor_b) && !secretary_a_text.contains(text_b));
+        assert!(secretary_b_text.contains(anchor_b) && secretary_b_text.contains(text_b));
+        assert!(!secretary_b_text.contains(anchor_a) && !secretary_b_text.contains(text_a));
+
+        let cursor_a = remote_im_contact_processed_cursor(&state, &contact_a.id)
+            .expect("read cursor a")
+            .expect("cursor a set");
+        let cursor_b = remote_im_contact_processed_cursor(&state, &contact_b.id)
+            .expect("read cursor b")
+            .expect("cursor b set");
+        assert_eq!(cursor_a, secretary_a_messages[1].id, "甲群游标应停在甲群消息");
+        assert_eq!(cursor_b, secretary_b_messages[1].id, "乙群游标应停在乙群消息");
+        assert_ne!(cursor_a, cursor_b, "两个群的游标不得指向同一条消息");
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
 
-    #[test]
-    fn remote_im_reply_delegate_register_evicts_old_messages_beyond_26kib_before_cursor() {
+    /// 设计 5.2：专家会话仍在应答时，耐心超时不得把联系人置为离场；专家收口后才离场。
+    ///
+    /// 钉住的退化：2a 之前超时无条件置 Away，专家还在流式就被判成离场。
+    #[tokio::test]
+    async fn remote_im_presence_timeout_should_not_depart_while_expert_is_replaying() {
         let state = remote_im_test_state();
-        // 18 条消息，每条约 3 KiB（游标 m-16 之前共 16 条 ≈ 48 KiB > 26 KiB 保留窗口），
-        // 压缩后必须真正删掉最旧的游标前消息，新块呈「摘要 + 保留窗口 + 游标及之后原样」。
-        let (contact, messages) = seed_remote_im_compaction_test_fixture(
-            &state,
-            "contact-evict-26kib",
-            "conv-evict-26kib",
-            true,
-            1_000,
-            18,
-            250,
+        let contact = remote_im_test_contact(
+            "contact-presence-timeout",
+            "conversation-presence-timeout",
         );
-        remote_im_reset_contact_cursor(&state, &contact, &messages[16].id).expect("set cursor");
-
-        let trigger = messages.last().expect("trigger").clone();
-        let delegate_id = remote_im_reply_delegate_register(
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        let expert_conversation_id = contact
+            .bound_conversation_id
+            .clone()
+            .expect("bound conversation");
+        set_conversation_runtime_state(
             &state,
-            &contact.id,
-            "conv-evict-26kib",
-            &trigger,
-            &ChatSessionInfo {
-                agent_id: contact.bound_agent_id.clone().unwrap_or_else(|| "agent-a".to_string()),
+            &expert_conversation_id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark expert streaming");
+        state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .entry(expert_conversation_id.clone())
+            .or_default()
+            .pending_queue
+            .push_back(test_pending_event(&expert_conversation_id));
+
+        remote_im_mark_contact_present_and_schedule(&state, &contact.id, 0, "离场超时测试")
+            .expect("mark present");
+
+        let skip_log = format!(
+            "[远程IM] 离场跳过 原因=专家会话仍在应答 会话={expert_conversation_id}"
+        );
+        let mut skip_seen = false;
+        for _ in 0..100 {
+            if runtime_log_messages_snapshot()
+                .iter()
+                .any(|message| message.contains(&skip_log))
+            {
+                skip_seen = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(skip_seen, "专家会话仍在应答时必须命中「离场跳过」分支，日志={skip_log}");
+
+        let presence = lock_remote_im_contact_runtime_states(&state)
+            .expect("lock runtime states")
+            .get(&contact.id)
+            .map(|runtime| runtime.presence_state.clone());
+        assert_eq!(
+            presence,
+            Some(RemoteImPresenceState::Present),
+            "专家仍在应答时超时不得把联系人置为离场"
+        );
+        assert_eq!(
+            get_conversation_runtime_state(&state, &expert_conversation_id)
+                .expect("expert runtime state"),
+            MainSessionState::AssistantStreaming,
+            "超时不得改动专家会话运行态"
+        );
+        let queue_len = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&expert_conversation_id)
+            .map(|slot| slot.pending_queue.len())
+            .unwrap_or(0);
+        assert_eq!(queue_len, 1, "超时不得清掉专家会话待办队列");
+
+        set_conversation_runtime_state(&state, &expert_conversation_id, MainSessionState::Idle)
+            .expect("mark expert idle");
+        state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get_mut(&expert_conversation_id)
+            .expect("expert slot")
+            .pending_queue
+            .clear();
+        remote_im_mark_contact_present_and_schedule(&state, &contact.id, 0, "专家已收口")
+            .expect("mark present again");
+
+        let mut departed = false;
+        for _ in 0..100 {
+            let presence = lock_remote_im_contact_runtime_states(&state)
+                .expect("lock runtime states")
+                .get(&contact.id)
+                .map(|runtime| runtime.presence_state.clone());
+            if presence == Some(RemoteImPresenceState::Away) {
+                departed = true;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(departed, "专家会话收口后耐心超时必须把联系人置为离场");
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 设计 5.2：专家会话整理上下文时，群聊 Guided 只能排队；收口后必须能正常出队。
+    ///
+    /// 钉住的退化：整理上下文期间引导消息被立即执行、或被「远程会话禁止压缩」一类旧门槛直接拒掉。
+    #[tokio::test]
+    async fn remote_im_guided_event_should_queue_while_expert_is_compacting() {
+        let state = remote_im_test_state();
+        let conversation_id = "conversation-guided-organizing";
+        set_conversation_runtime_state(
+            &state,
+            conversation_id,
+            MainSessionState::OrganizingContext,
+        )
+        .expect("mark organizing");
+
+        let created_at = now_iso();
+        let event = ChatPendingEvent {
+            id: Uuid::new_v4().to_string(),
+            conversation_id: conversation_id.to_string(),
+            created_at: created_at.clone(),
+            created_at_ms: now_unix_ms(),
+            source: ChatEventSource::RemoteIm,
+            queue_mode: ChatQueueMode::Guided,
+            messages: vec![test_text_message("user", "整理上下文期间的群聊引导", &created_at)],
+            activate_assistant: true,
+            assistant_message_id: None,
+            session_info: ChatSessionInfo {
+                agent_id: DEFAULT_AGENT_ID.to_string(),
             },
-            false,
+            runtime_context: None,
+            sender_info: Some(RemoteImMessageSource {
+                channel_id: "channel-a".to_string(),
+                platform: RemoteImPlatform::OnebotV11,
+                im_name: "QQ".to_string(),
+                remote_contact_type: "group".to_string(),
+                remote_contact_id: "group-guided-organizing".to_string(),
+                remote_contact_name: "整理上下文测试群".to_string(),
+                sender_id: "member-a".to_string(),
+                sender_name: "群友".to_string(),
+                sender_avatar_url: None,
+                platform_message_id: None,
+            }),
+        };
+        let ingress = ingress_chat_event(&state, event.clone()).expect("ingress guided event");
+        assert!(
+            matches!(ingress, ChatEventIngress::Queued { .. }),
+            "专家会话忙时引导消息必须入队"
+        );
+
+        // 直接调用生产触发器内部同一个函数：整理上下文时它必须原地返回，不拿队列。
+        process_guided_queue_when_idle(&state, conversation_id)
+            .await
+            .expect("organizing 时引导出队应安全返回");
+        assert_eq!(
+            get_conversation_runtime_state(&state, conversation_id).expect("runtime state"),
+            MainSessionState::OrganizingContext,
+            "整理上下文时不得被引导消息改写成别的运行态"
+        );
+        let queue_len = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(conversation_id)
+            .map(|slot| slot.pending_queue.len())
+            .unwrap_or(0);
+        assert_eq!(queue_len, 1, "整理上下文期间引导消息必须留在队列里");
+        assert!(
+            !state
+                .conversation_processing_claims
+                .lock()
+                .expect("lock claims")
+                .contains(conversation_id),
+            "整理上下文期间不得领取会话处理权"
+        );
+        assert!(
+            !runtime_log_messages_snapshot()
+                .iter()
+                .any(|message| message.contains("远程会话禁止压缩")),
+            "群聊引导不得被「远程会话禁止压缩」这类旧门槛拒掉"
+        );
+
+        set_conversation_runtime_state(&state, conversation_id, MainSessionState::Idle)
+            .expect("mark idle");
+        let claimed = claim_guided_queue_events_for_conversation(&state, conversation_id)
+            .expect("claim guided after idle");
+        assert_eq!(claimed.len(), 1, "专家会话收口后引导消息应正常出队");
+        assert_eq!(claimed[0].id, event.id);
+        assert_eq!(claimed[0].queue_mode, ChatQueueMode::Guided);
+        let queue_len = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(conversation_id)
+            .map(|slot| slot.pending_queue.len())
+            .unwrap_or(0);
+        assert_eq!(queue_len, 0, "出队后队列应清空");
+        assert!(
+            state
+                .conversation_processing_claims
+                .lock()
+                .expect("lock claims")
+                .contains(conversation_id),
+            "出队即领取会话处理权"
+        );
+        release_conversation_processing_claim(&state, conversation_id).expect("release claim");
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 设计 5.1 第 4 步：工具中间正文外发成功后，秘书流水收到同文 assistant 记录，且不生成应答委托。
+    ///
+    /// 中间发言不记成功时间戳，它由最终答复路径记录。
+    ///
+    /// 钉住的退化：中间外发只发不回写、或回写顺带创建 `remote_im_reply` 委托。
+    #[tokio::test]
+    async fn remote_im_tool_intermediate_reply_should_send_and_writeback_secretary() {
+        let channel_id = "channel-intermediate";
+        let (state, contact, expert, secretary_id) =
+            remote_im_group_secretary_outbound_test_state(
+                channel_id,
+                serde_json::json!({ "mockSend": true }),
+                "contact-intermediate",
+                "group-intermediate",
+            );
+        let sent_text = "工具中间先说一句";
+        spawn_remote_im_auto_send_intermediate_text(
+            state.clone(),
+            RemoteImActivationSource {
+                channel_id: channel_id.to_string(),
+                platform: RemoteImPlatform::OnebotV11,
+                remote_contact_type: "group".to_string(),
+                remote_contact_id: "group-intermediate".to_string(),
+                remote_contact_name: contact.remote_contact_name.clone(),
+            },
+            sent_text.to_string(),
+        );
+
+        let mut secretary_messages = Vec::new();
+        for _ in 0..150 {
+            secretary_messages = conversation_service_v2()
+                .get_conversation_recent_messages(&state, &secretary_id, 10)
+                .expect("read secretary messages");
+            if !secretary_messages.is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            secretary_messages.len(),
+            1,
+            "工具中间外发成功必须回写一条秘书记录，实际={secretary_messages:?}"
+        );
+        let written = &secretary_messages[0];
+        assert_eq!(written.role.trim(), "assistant");
+        assert_eq!(
+            remote_im_test_message_text(written).trim(),
+            sent_text,
+            "秘书流水必须原样记录实际发出的正文"
+        );
+        assert!(written.tool_call.is_none(), "回写不得携带 tool_call");
+        assert!(written.mcp_call.is_none(), "回写不得携带 mcp_call");
+        assert!(written.provider_meta.is_none(), "回写不得携带 provider_meta");
+        assert_eq!(
+            remote_im_test_count_delegate_records(&state, "remote_im_reply"),
+            0,
+            "中间外发不得生成 remote_im_reply 委托"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 设计 5.2：最终回复回写只记正文，工具细节（tool_call / mcp_call / 工具标识）一律不得进秘书流水。
+    ///
+    /// 钉住的退化：回写直接序列化 assistant 消息，把工具事件与内部字段一起搬进只读流水仓。
+    #[tokio::test]
+    async fn remote_im_final_reply_writeback_should_exclude_tool_details() {
+        let channel_id = "channel-final";
+        let (state, contact, expert, secretary_id) =
+            remote_im_group_secretary_outbound_test_state(
+                channel_id,
+                serde_json::json!({ "mockSend": true }),
+                "contact-final",
+                "group-final",
+            );
+        let body = "最终回复只写正文";
+        let tool_marker = "call-final-tool-marker";
+        let assistant_message = ChatMessage {
+            id: Uuid::new_v4().to_string(),
+            role: "assistant".to_string(),
+            created_at: now_iso(),
+            speaker_agent_id: Some(DEFAULT_AGENT_ID.to_string()),
+            parts: vec![MessagePart::Text {
+                text: body.to_string(),
+                reasoning_content: None,
+            }],
+            extra_text_blocks: Vec::new(),
+            provider_meta: Some(serde_json::json!({
+                "remoteImDecision": { "action": "reply_async" }
+            })),
+            tool_call: Some(vec![serde_json::json!({
+                "role": "assistant",
+                "content": Value::Null,
+                "tool_calls": [{
+                    "id": tool_marker,
+                    "type": "function",
+                    "function": {
+                        "name": "remote_im_auto_send",
+                        "arguments": { "text": "内部工具参数" }
+                    }
+                }]
+            })]),
+            mcp_call: Some(vec![serde_json::json!({
+                "server": "secret-server",
+                "tool": "secret-tool"
+            })]),
+            meme_annotations: None,
+        };
+
+        let source = RemoteImActivationSource {
+            channel_id: channel_id.to_string(),
+            platform: RemoteImPlatform::OnebotV11,
+            remote_contact_type: "group".to_string(),
+            remote_contact_id: "group-final".to_string(),
+            remote_contact_name: "外发验收群".to_string(),
+        };
+        remote_im_writeback_group_intermediate_to_secretary(&state, &source, body).await;
+        let outcome = remote_im_auto_send_assistant_reply_to_source(
+            &state,
+            &source,
+            body,
+            Some(&assistant_message),
+        )
+        .await
+        .expect("最终回复外发应成功")
+        .expect("最终回复应有外发结果");
+        assert_eq!(outcome.0, "reply_async");
+
+        let secretary_messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_id, 10)
+            .expect("read secretary messages");
+        assert_eq!(secretary_messages.len(), 1, "最终回复应回写一条秘书记录");
+        let written = &secretary_messages[0];
+        assert_eq!(written.role.trim(), "assistant");
+        assert_eq!(remote_im_test_message_text(written).trim(), body);
+        assert!(written.tool_call.is_none(), "回写不得携带 tool_call");
+        assert!(written.mcp_call.is_none(), "回写不得携带 mcp_call");
+        assert!(written.provider_meta.is_none(), "回写不得携带 provider_meta");
+        let serialized = serde_json::to_string(written).expect("serialize secretary message");
+        assert!(
+            !serialized.contains(tool_marker),
+            "回写不得包含任何工具事件标识，实际={serialized}"
+        );
+        assert!(
+            !serialized.contains("secret-server") && !serialized.contains("secret-tool"),
+            "回写不得包含 MCP 工具标识，实际={serialized}"
+        );
+        let checkpoint = state_service_get_remote_im_contact_checkpoint(&state, &contact.id)
+            .expect("read checkpoint")
+            .expect("checkpoint exists");
+        assert!(
+            checkpoint.last_success_reply_at.is_some(),
+            "最终答复发送成功后必须写入成功时间戳"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 设计 5.2：外发失败不落秘书流水、不写成功标记，也不会被自动重试。
+    ///
+    /// 钉住的退化：失败也回写（把没发出去的话记成已发），或失败后后台自动重发。
+    #[tokio::test]
+    async fn remote_im_failed_outbound_should_not_writeback_secretary() {
+        let marker = format!(
+            "mock-send-failure-{}",
+            &Uuid::new_v4().simple().to_string()[..8]
+        );
+        let channel_id = "channel-fail-noretry";
+        let (state, contact, expert, secretary_id) =
+            remote_im_group_secretary_outbound_test_state(
+                channel_id,
+                serde_json::json!({ "mockSendError": marker.clone() }),
+                "contact-fail",
+                "group-fail",
+            );
+        let err = remote_im_auto_send_assistant_reply_to_source(
+            &state,
+            &RemoteImActivationSource {
+                channel_id: channel_id.to_string(),
+                platform: RemoteImPlatform::OnebotV11,
+                remote_contact_type: "group".to_string(),
+                remote_contact_id: "group-fail".to_string(),
+                remote_contact_name: "外发验收群".to_string(),
+            },
+            "这条发不出去",
             None,
         )
-        .expect("register delegate");
+        .await
+        .expect_err("外发失败必须如实返回错误");
+        assert!(err.contains(&marker), "actual={err}");
 
-        let runtimes = lock_remote_im_reply_delegate_runtimes(&state).expect("lock runtimes");
-        let runtime = runtimes.get(&delegate_id).expect("runtime exists");
-        let snap = &runtime.prompt_snapshot_messages;
+        let messages = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_id, 10)
+            .expect("read secretary messages");
+        assert!(messages.is_empty(), "外发失败不得回写秘书，实际={messages:?}");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        let messages_after = conversation_service_v2()
+            .get_conversation_recent_messages(&state, &secretary_id, 10)
+            .expect("read secretary messages after grace");
         assert!(
-            snap.first()
-                .map(|m| is_context_compaction_message(m, m.role.trim()))
-                .unwrap_or(false),
-            "首条应为新摘要"
+            messages_after.is_empty(),
+            "外发失败后不得出现延迟回写（重试）记录，实际={messages_after:?}"
+        );
+
+        let no_retry_logged = runtime_log_messages_snapshot().iter().any(|message| {
+            message.contains("自动发送 外发失败，只记日志不重试") && message.contains(&marker)
+        });
+        assert!(
+            no_retry_logged,
+            "失败必须走「只记日志不重试」分支，日志={marker}"
+        );
+        let checkpoint = state_service_get_remote_im_contact_checkpoint(&state, &contact.id)
+            .expect("read checkpoint")
+            .expect("checkpoint exists");
+        assert_eq!(
+            checkpoint.last_success_reply_at, None,
+            "外发失败不得写成功时间戳"
         );
         assert!(
-            snap.len() < messages.len(),
-            "超出 26KiB 的旧消息必须被真正删掉（压缩前 {} 条，压缩后 {} 条）",
-            messages.len(),
-            snap.len()
+            checkpoint.group_reply_delivery.is_none(),
+            "外发失败不得写发送完成标记"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 设计 5.2：调度判据必须把「群聊 + Guided」放行到激活侧，「群聊 + Normal」留在观察侧。
+    ///
+    /// 钉住的退化：群聊引导又被当成观察事件二次巡检，或群聊 Normal 直接激活专家会话。
+    #[test]
+    fn remote_im_guided_group_event_should_activate_expert_not_observe() {
+        let event_for = |contact_type: &str,
+                         queue_mode: ChatQueueMode,
+                         source: ChatEventSource| {
+            let created_at = now_iso();
+            let sender_info = matches!(source, ChatEventSource::RemoteIm).then(|| {
+                RemoteImMessageSource {
+                    channel_id: "channel-a".to_string(),
+                    platform: RemoteImPlatform::OnebotV11,
+                    im_name: "QQ".to_string(),
+                    remote_contact_type: contact_type.to_string(),
+                    remote_contact_id: "group-dispatch".to_string(),
+                    remote_contact_name: "判据测试群".to_string(),
+                    sender_id: "member-a".to_string(),
+                    sender_name: "群友".to_string(),
+                    sender_avatar_url: None,
+                    platform_message_id: None,
+                }
+            });
+            ChatPendingEvent {
+                id: Uuid::new_v4().to_string(),
+                conversation_id: "conversation-dispatch-predicate".to_string(),
+                created_at: created_at.clone(),
+                created_at_ms: now_unix_ms(),
+                source,
+                queue_mode,
+                messages: vec![test_text_message("user", "判据消息", &created_at)],
+                activate_assistant: true,
+                assistant_message_id: None,
+                session_info: ChatSessionInfo {
+                    agent_id: DEFAULT_AGENT_ID.to_string(),
+                },
+                runtime_context: None,
+                sender_info,
+            }
+        };
+
+        let group_guided = event_for("group", ChatQueueMode::Guided, ChatEventSource::RemoteIm);
+        assert!(remote_im_event_requires_reply_delegate(&group_guided));
+        assert!(remote_im_event_is_guided_direct_dispatch(&group_guided));
+        assert!(
+            remote_im_event_allows_assistant_activation(&group_guided, true),
+            "群聊 Guided 必须落在激活侧"
         );
         assert!(
-            !snap.iter().any(|m| m.id == messages[0].id),
-            "最旧消息 m-00 必须已从新块消失"
+            !remote_im_event_should_observe_after_persistence(&group_guided, true),
+            "群聊 Guided 不得再走观察侧"
         );
-        let tail_ids: Vec<&str> = snap
+        assert!(!remote_im_event_allows_assistant_activation(&group_guided, false));
+
+        let group_normal = event_for("group", ChatQueueMode::Normal, ChatEventSource::RemoteIm);
+        assert!(remote_im_event_requires_reply_delegate(&group_normal));
+        assert!(!remote_im_event_is_guided_direct_dispatch(&group_normal));
+        assert!(
+            !remote_im_event_allows_assistant_activation(&group_normal, true),
+            "群聊 Normal 不得直接激活专家会话"
+        );
+        assert!(
+            remote_im_event_should_observe_after_persistence(&group_normal, true),
+            "群聊 Normal 必须留在观察侧"
+        );
+
+        let private_guided = event_for("private", ChatQueueMode::Guided, ChatEventSource::RemoteIm);
+        assert!(!remote_im_event_requires_reply_delegate(&private_guided));
+        assert!(!remote_im_event_is_guided_direct_dispatch(&private_guided));
+        assert!(
+            remote_im_event_allows_assistant_activation(&private_guided, true),
+            "私聊沿用原行为，必须允许激活"
+        );
+        assert!(!remote_im_event_should_observe_after_persistence(&private_guided, true));
+
+        let user_event = event_for("group", ChatQueueMode::Normal, ChatEventSource::User);
+        assert!(!remote_im_event_requires_reply_delegate(&user_event));
+        assert!(
+            remote_im_event_allows_assistant_activation(&user_event, true),
+            "非远程来源不受群聊判据影响"
+        );
+        assert!(!remote_im_event_should_observe_after_persistence(&user_event, true));
+    }
+
+    /// 秘书流水仓挂在远程联系人会话下时照常可读：快照能装配，子会话列表带 `read_only`，
+    /// 对它的发送被明确拒绝。
+    ///
+    /// 钉住的退化：只读流水仓要么被藏起来读不到，要么被当成可对话会话接受写入。
+    #[test]
+    fn secretary_side_chat_should_be_visible_read_only_and_reject_send() {
+        let state = remote_im_test_state();
+        let expert_conversation_id = "conversation-secretary-snapshot";
+        persist_session_with_model(
+            &state,
+            expert_conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
+        );
+        let mut contact =
+            remote_im_test_contact("contact-secretary-snapshot", expert_conversation_id);
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-secretary-snapshot".to_string();
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        let secretary_id = remote_im_resolve_or_create_secretary_conversation(
+            &state,
+            expert_conversation_id,
+            &contact,
+        )
+        .expect("create secretary");
+
+        let agents = vec![
+            remote_im_test_agent(DEFAULT_AGENT_ID, "主助理"),
+            default_user_persona(),
+        ];
+        let selected_api = ApiConfig::default();
+        let runtime_conversation =
+            test_chat_conversation("conversation-runtime-placeholder", "active", &now_iso());
+
+        // 读：秘书会话的快照照常装配，挂在它自己身上。
+        let secretary_snapshot = read_prepare_snapshot_for_requested_conversation(
+            &state,
+            &secretary_id,
+            &agents,
+            &selected_api,
+            DEFAULT_AGENT_ID,
+            None,
+            &runtime_conversation,
+            Some(&secretary_id),
+        )
+        .expect("secretary snapshot request should not error")
+        .expect("秘书会话必须能正常装配只读快照");
+        assert_eq!(
+            secretary_snapshot.storage_conversation_before.id.trim(),
+            secretary_id,
+            "快照必须挂在秘书会话自己身上"
+        );
+
+        let expert_snapshot = read_prepare_snapshot_for_requested_conversation(
+            &state,
+            expert_conversation_id,
+            &agents,
+            &selected_api,
+            DEFAULT_AGENT_ID,
+            None,
+            &runtime_conversation,
+            Some(expert_conversation_id),
+        )
+        .expect("expert snapshot request should not error")
+        .expect("专家会话自身快照仍应构建成功");
+        assert!(expert_snapshot.is_remote_im_contact_conversation);
+        assert_eq!(
+            expert_snapshot.storage_conversation_before.id.trim(),
+            expert_conversation_id
+        );
+
+        // 列表：秘书会话作为子会话下发，并带只读标记。
+        let expert_meta = conversation_service_v2()
+            .get_conversation_meta(&state, expert_conversation_id)
+            .expect("read expert meta");
+        let expert_summary = build_unarchived_conversation_summary_from_meta_view(
+            &state,
+            expert_conversation_id,
+            &[],
+            &expert_meta,
+            None,
+        )
+        .expect("assemble expert overview summary");
+        assert!(
+            expert_summary
+                .child_conversation_ids
+                .iter()
+                .any(|id| id == &secretary_id),
+            "秘书会话 id 必须留在专家的子会话 id 列表里"
+        );
+        let secretary_summary = expert_summary
+            .child_conversations
             .iter()
-            .rev()
-            .take(2)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
+            .find(|child| child.conversation_id == secretary_id)
+            .expect("秘书会话必须出现在专家的子会话列表");
+        assert!(secretary_summary.read_only, "秘书会话必须标记为只读");
+        assert!(
+            secretary_summary.team_name.is_none(),
+            "秘书会话没有队伍身份"
+        );
+
+        // 写：对秘书会话发送被拒，错误文案可直接展示。
+        let channel = tauri::ipc::Channel::new(|_| Ok(()));
+        let request = SendChatRequest {
+            trigger_only: false,
+            session: Some(SessionSelector {
+                api_config_id: None,
+                agent_id: DEFAULT_AGENT_ID.to_string(),
+                conversation_id: Some(secretary_id.clone()),
+            }),
+            payload: ChatInputPayload {
+                text: Some("你好".to_string()),
+                display_text: None,
+                parts: None,
+                images: None,
+                audios: None,
+                attachments: None,
+                model: None,
+                extra_text_blocks: None,
+                mentions: None,
+                provider_meta: None,
+            },
+            speaker_agent_id: None,
+            trace_id: Some("req-secretary-read-only".to_string()),
+            assistant_message_id: None,
+            oldest_queue_created_at: None,
+            remote_im_activation_sources: Vec::new(),
+            runtime_context: None,
+        };
+        let send_err = test_runtime()
+            .block_on(send_chat_message_inner(request, &state, &channel, None))
+            .expect_err("秘书会话只读，发送必须被拒绝");
+        assert_eq!(send_err, REMOTE_IM_SECRETARY_READ_ONLY_MESSAGE);
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 群聊会话存在，秘书磁贴就必须存在：哪怕这个群从没收到过任何群消息。
+    ///
+    /// 钉住的退化：磁贴等「有消息才出现」——存量群、刚建的群打开时缺秘书磁贴。
+    #[test]
+    fn remote_im_group_overview_assembly_should_always_include_secretary_child() {
+        let state = remote_im_test_state();
+        let expert_conversation_id = "conversation-secretary-on-assembly";
+        persist_session_with_model(
+            &state,
+            expert_conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
+        );
+        let mut contact =
+            remote_im_test_contact("contact-secretary-on-assembly", expert_conversation_id);
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-secretary-on-assembly".to_string();
+        contact.remote_contact_name = "装配期秘书测试群".to_string();
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        assert_eq!(
+            remote_im_find_secretary_conversation(&state, expert_conversation_id)
+                .expect("find secretary before assembly"),
+            None,
+            "前置条件：从没来过群消息的群不应已有秘书会话"
+        );
+
+        let expert_meta = conversation_service_v2()
+            .get_conversation_meta(&state, expert_conversation_id)
+            .expect("read expert meta");
+        let expert_summary = build_unarchived_conversation_summary_from_meta_view(
+            &state,
+            expert_conversation_id,
+            &[],
+            &expert_meta,
+            None,
+        )
+        .expect("assemble group overview summary");
+
+        let secretary_id = remote_im_find_secretary_conversation(&state, expert_conversation_id)
+            .expect("find secretary after assembly")
+            .expect("装配群会话概览时必须把秘书子会话建出来");
+        assert!(
+            expert_summary
+                .child_conversation_ids
+                .iter()
+                .any(|id| id == &secretary_id),
+            "秘书子会话 id 必须出现在本次下发的子会话 id 列表里"
+        );
+        let secretary_summary = expert_summary
+            .child_conversations
+            .iter()
+            .find(|child| child.conversation_id == secretary_id)
+            .expect("秘书子会话必须出现在本次下发的子会话列表里");
+        assert!(secretary_summary.read_only, "秘书磁贴必须是只读形态");
+
+        // 幂等：再次装配不得多建一个秘书会话。
+        let expert_meta = conversation_service_v2()
+            .get_conversation_meta(&state, expert_conversation_id)
+            .expect("read expert meta again");
+        let second_summary = build_unarchived_conversation_summary_from_meta_view(
+            &state,
+            expert_conversation_id,
+            &[],
+            &expert_meta,
+            None,
+        )
+        .expect("assemble group overview summary again");
+        assert_eq!(
+            second_summary
+                .child_conversations
+                .iter()
+                .filter(|child| child.read_only)
+                .count(),
+            1,
+            "重复装配不得多建秘书会话"
+        );
+        assert!(
+            conversation_service_v2()
+                .get_conversation_recent_messages(&state, &secretary_id, 10)
+                .expect("read secretary messages")
+                .is_empty(),
+            "只凭装配建档，不得凭空写入流水消息"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 群联系人会话列表必须带子会话：前端靠 `childConversations` 渲染秘书磁贴。
+    ///
+    /// 钉住的退化：远程联系人会话不走前台概览，摘要里没有 `childConversations`，
+    /// 群会话的磁贴一律渲染不出来。
+    #[test]
+    fn remote_im_contact_conversation_list_should_include_secretary_child() {
+        let state = remote_im_test_state();
+        let config = AppConfig {
+            remote_im_channels: vec![remote_im_test_channel(
+                "channel-a",
+                RemoteImChannelBehaviorSettings::default(),
+            )],
+            ..AppConfig::default()
+        };
+        write_config(&state.config_path, &config).expect("write config");
+        let expert_conversation_id = "conversation-secretary-in-contact-list";
+        persist_session_with_model(
+            &state,
+            expert_conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
+        );
+        let mut contact =
+            remote_im_test_contact("contact-secretary-in-list", expert_conversation_id);
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-secretary-in-list".to_string();
+        contact.remote_contact_name = "列表秘书测试群".to_string();
+        contact.bound_agent_id = None;
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        assert_eq!(
+            remote_im_find_secretary_conversation(&state, expert_conversation_id)
+                .expect("find secretary before list"),
+            None,
+            "前置条件：还没来过群消息时库里不该有秘书会话"
+        );
+
+        let items = conversation_service_v2()
+            .list_remote_im_contact_conversations(&state)
+            .expect("list remote im contact conversations");
+        let item = items
+            .iter()
+            .find(|item| item.conversation_id == expert_conversation_id)
+            .expect("群联系人会话必须在列表里");
+        let secretary_id = remote_im_find_secretary_conversation(&state, expert_conversation_id)
+            .expect("find secretary after list")
+            .expect("列表装配时必须把秘书子会话建出来");
+        assert!(
+            item.child_conversations
+                .iter()
+                .any(|child| child.conversation_id == secretary_id),
+            "列表项必须带秘书子会话，实际={:?}",
+            item.child_conversations
+                .iter()
+                .map(|child| child.conversation_id.as_str())
+                .collect::<Vec<_>>()
+        );
+        let secretary_child = item
+            .child_conversations
+            .iter()
+            .find(|child| child.conversation_id == secretary_id)
+            .expect("秘书子会话必须在列表项里");
+        assert!(secretary_child.read_only, "秘书子会话必须是只读形态");
+        assert_eq!(
+            secretary_child.parent_conversation_id.as_deref(),
+            Some(expert_conversation_id),
+            "秘书子会话必须挂在群联系人会话下"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    /// 钉住的退化：秘书子会话同时存群友消息与助手回写；搬运区间回专家会话时若不过滤
+    /// `role == "assistant"`，会把助手自己的回复再次搬回专家会话造成重复气泡。
+    #[tokio::test]
+    async fn remote_im_debounce_secretary_messages_should_exclude_assistant_replies() {
+        let state = remote_im_test_state();
+        let expert_conversation_id = "conversation-debounce-exclude-assistant";
+        persist_session_with_model(
+            &state,
+            expert_conversation_id,
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+            "mock::gpt-4o-mini",
+        );
+        let mut contact = remote_im_test_contact("contact-debounce-filter", expert_conversation_id);
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-debounce-filter".to_string();
+        contact.remote_contact_name = "防抖过滤测试群".to_string();
+        state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        let secretary_id =
+            remote_im_resolve_or_create_secretary_conversation(&state, expert_conversation_id, &contact)
+                .expect("create secretary conversation");
+
+        let make_msg = |id: &str, role: &str, text: &str| ChatMessage {
+            id: id.to_string(),
+            role: role.to_string(),
+            created_at: now_iso(),
+            speaker_agent_id: (role == "assistant").then(|| DEFAULT_AGENT_ID.to_string()),
+            parts: vec![MessagePart::Text {
+                text: text.to_string(),
+                reasoning_content: None,
+            }],
+            extra_text_blocks: Vec::new(),
+            provider_meta: None,
+            tool_call: None,
+            mcp_call: None,
+            meme_annotations: None,
+        };
+        let u1 = make_msg("msg-u1", "user", "第一句群友消息");
+        let a1 = make_msg("msg-a1", "assistant", "助手回复不应被搬回专家");
+        let u2 = make_msg("msg-u2", "user", "第二句群友消息");
+        for msg in [&u1, &a1, &u2] {
+            conversation_service_v2()
+                .append_message(&state, &secretary_id, msg)
+                .await
+                .expect("append secretary message");
+        }
+
+        let (_history, batch) = read_remote_im_debounce_secretary_messages(
+            &state,
+            &secretary_id,
+            &u1.id,
+            &u2.id,
+        )
+        .expect("read debounce range");
+        let batch_ids = batch.iter().map(|m| m.id.as_str()).collect::<Vec<_>>();
+        assert_eq!(batch_ids, vec!["msg-u1", "msg-u2"]);
+
+        // 起点本身若恰好落到 assistant 消息上，也不得搬运该 assistant 消息
+        let (_history2, batch_from_assistant) = read_remote_im_debounce_secretary_messages(
+            &state,
+            &secretary_id,
+            &a1.id,
+            &u2.id,
+        )
+        .expect("read debounce range starting at assistant");
+        let batch_ids_2 = batch_from_assistant
+            .iter()
             .map(|m| m.id.as_str())
-            .collect();
-        let expected_tail_ids: Vec<&str> = messages[16..].iter().map(|m| m.id.as_str()).collect();
-        assert_eq!(tail_ids, expected_tail_ids, "游标 m-16 及之后 m-17 必须原样保留");
+            .collect::<Vec<_>>();
+        assert_eq!(batch_ids_2, vec!["msg-u2"]);
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }

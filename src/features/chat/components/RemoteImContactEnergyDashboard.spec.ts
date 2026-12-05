@@ -47,8 +47,16 @@ describe("RemoteImContactEnergyDashboard 忙碌指示", () => {
     const html = await render({});
     expect(html).toContain("在场");
     expect(html).not.toContain("应答中");
-    expect(html).not.toContain("巡检中");
+    expect(html).not.toContain("秘书调度中");
     expect(html).not.toContain("loading-spinner");
+  });
+
+  it("有巡检倒计时时胶囊显示巡检中与秒数", async () => {
+    const html = await render({
+      nextInspectionRemainingSeconds: 8.2,
+      nextInspectionKind: "常规巡检",
+    });
+    expect(html).toContain("巡检中 · 9s");
   });
 
   it("busyKinds 为空数组时同空闲", async () => {
@@ -56,33 +64,33 @@ describe("RemoteImContactEnergyDashboard 忙碌指示", () => {
     expect(html).not.toContain("loading-spinner");
   });
 
-  it("只有 replyDelegate 时显示应答中，无计数标记", async () => {
-    const html = await render({ busyKinds: ["replyDelegate"] });
+  it("只有 expertReply 时显示应答中，无计数标记", async () => {
+    const html = await render({ busyKinds: ["expertReply"] });
     expect(html).toContain("应答中");
     expect(html).toContain("loading-spinner");
-    expect(html).not.toContain("巡检中");
+    expect(html).not.toContain("秘书调度中");
     expect(html).not.toMatch(/\+\d/);
     expect(html).toContain("在场，能量 84.3/100，应答中");
   });
 
-  it("只有 inspection 时显示巡检中", async () => {
+  it("只有 inspection 时显示秘书调度中", async () => {
     const html = await render({ busyKinds: ["inspection"] });
-    expect(html).toContain("巡检中");
+    expect(html).toContain("秘书调度中");
     expect(html).not.toContain("应答中");
     expect(html).not.toMatch(/\+\d/);
   });
 
   it("两种都有时胶囊只显示应答中并带 +1 计数，title 列出全部", async () => {
-    const html = await render({ busyKinds: ["inspection", "replyDelegate"] });
+    const html = await render({ busyKinds: ["inspection", "expertReply"] });
     expect(html).toContain("应答中");
     expect(html).toContain("+1");
     // 胶囊内部不出现第二个完整文案（展开卡默认收起，SSR 不渲染）；title 属性里仍会带上
-    expect(html).not.toMatch(/>巡检中</);
-    expect(html).toContain("应答中、巡检中");
+    expect(html).not.toMatch(/>秘书调度中</);
+    expect(html).toContain("应答中、秘书调度中");
   });
 
   it("忙碌时在场绿点仍在", async () => {
-    const html = await render({ busyKinds: ["replyDelegate"] });
+    const html = await render({ busyKinds: ["expertReply"] });
     expect(html).toContain("bg-success");
   });
 });
@@ -94,17 +102,17 @@ describe("RemoteImContactEnergyDashboard 展开卡进行中", () => {
     expect(text).not.toContain("进行中");
   });
 
-  it("只有 inspection 时列出「巡检执行中」", async () => {
+  it("只有 inspection 时列出「秘书判断调度中」", async () => {
     const text = await mountExpanded({ busyKinds: ["inspection"] });
     expect(text).toContain("进行中");
-    expect(text).toContain("巡检执行中");
-    expect(text).not.toContain("应答委托运行中");
+    expect(text).toContain("秘书判断调度中");
+    expect(text).not.toContain("专家会话应答中");
   });
 
-  it("两种都有时按应答委托在前的顺序列出", async () => {
-    const text = await mountExpanded({ busyKinds: ["inspection", "replyDelegate"] });
+  it("两种都有时按专家会话应答在前的顺序列出", async () => {
+    const text = await mountExpanded({ busyKinds: ["inspection", "expertReply"] });
     expect(text).toContain("进行中");
-    expect(text.indexOf("应答委托运行中")).toBeGreaterThan(-1);
-    expect(text.indexOf("应答委托运行中")).toBeLessThan(text.indexOf("巡检执行中"));
+    expect(text.indexOf("专家会话应答中")).toBeGreaterThan(-1);
+    expect(text.indexOf("专家会话应答中")).toBeLessThan(text.indexOf("秘书判断调度中"));
   });
 });

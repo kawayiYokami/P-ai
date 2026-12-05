@@ -201,24 +201,6 @@ fn build_user_profile_memory_board_for_user(
     ))
 }
 
-fn build_transient_user_profile_snapshot_block_for_user(
-    data_path: &PathBuf,
-    agent: &AgentProfile,
-    user_id: &str,
-    display_name: &str,
-    limit: usize,
-) -> Result<Option<String>, String> {
-    let memories = memory_store_list_profile_memories_by_user_id_visible_for_agent(
-        data_path,
-        user_id,
-        &agent.id,
-        agent.private_memory_enabled,
-        limit,
-    )?;
-    let _ = display_name;
-    Ok(render_user_profile_memory_context_block(&memories))
-}
-
 fn conversation_user_main_workspace_root(conversation: &Conversation, state: &AppState) -> Option<PathBuf> {
     // 联系人会话：从联系人配置中查找 main workspace
     if conversation.conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT {
@@ -550,53 +532,6 @@ mod prompt_assembly_tests {
     }
 
     #[test]
-    fn transient_profile_snapshot_should_match_complex_user_id_exactly() {
-        let data_path = temp_data_path("prompt_profile_complex_user_id");
-        let remote_user_id = "remote-user-Alpha@im.test";
-        let drafts = vec![
-            MemoryDraftInput {
-                memory_type: "knowledge".to_string(),
-                judgment: "远程用户（remote-user-Alpha@im.test）长期使用简洁回复".to_string(),
-                reasoning: "本轮明确说明".to_string(),
-                tags: vec![
-                    "远程用户".to_string(),
-                    remote_user_id.to_string(),
-                    "用户要求".to_string(),
-                ],
-                owner_agent_id: None,
-            },
-            MemoryDraftInput {
-                memory_type: "knowledge".to_string(),
-                judgment: "本地用户（user-persona）长期在深圳".to_string(),
-                reasoning: "历史画像".to_string(),
-                tags: vec![
-                    "本地用户".to_string(),
-                    USER_PERSONA_ID.to_string(),
-                    "事实属性".to_string(),
-                ],
-                owner_agent_id: None,
-            },
-        ];
-        memory_store_upsert_drafts(&data_path, &drafts).expect("seed memories");
-
-        let block = build_transient_user_profile_snapshot_block_for_user(
-            &data_path,
-            &default_agent(),
-            remote_user_id,
-            "远程用户",
-            4,
-        )
-        .expect("build transient profile block")
-        .expect("transient profile block should exist");
-        assert!(block.starts_with("<user_profile_snapshot>"));
-        assert!(!block.contains("<user profile snapshot>"));
-        assert!(block.contains("远程用户"));
-        assert!(block.contains(remote_user_id));
-        assert!(block.contains("远程用户（remote-user-Alpha@im.test）长期使用简洁回复"));
-        assert!(!block.contains("本地用户长期在深圳"));
-    }
-
-    #[test]
     fn common_preamble_should_allow_profile_without_archive_summary() {
         let prepared = PreparedPrompt {
             preamble: "系统前言".to_string(),
@@ -677,8 +612,6 @@ mod prompt_assembly_tests {
             provider_system_message_user_fallback_keys: Arc::new(Mutex::new(HashSet::new())),
             provider_request_gates: Arc::new(tokio::sync::Mutex::new(HashMap::new())),
             remote_im_contact_runtime_states: Arc::new(Mutex::new(HashMap::new())),
-            remote_im_reply_delegate_runtimes: Arc::new(Mutex::new(HashMap::new())),
-            remote_im_reply_delegate_semaphore: Arc::new(tokio::sync::Semaphore::new(8)),
             remote_im_channel_state_write_locks: Arc::new(Mutex::new(HashMap::new())),
             hidden_skill_snapshot_cache: Arc::new(Mutex::new(String::new())),
             conversation_project_skills_cache: Arc::new(Mutex::new(

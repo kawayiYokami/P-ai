@@ -37,52 +37,6 @@ fn remote_im_message_has_reply_decision(message: &ChatMessage) -> bool {
         .is_some()
 }
 
-fn remote_im_latest_idle_boundary_message_at(
-    conversation: &Conversation,
-    ignore_trailing_user_message: bool,
-) -> Option<&str> {
-    conversation
-        .messages
-        .iter()
-        .rev()
-        .skip_while(|message| {
-            ignore_trailing_user_message
-                && message.role.trim() == "user"
-                && !is_context_compaction_message(message, message.role.trim())
-        })
-        .map(|message| message.created_at.trim())
-        .find(|value| !value.is_empty())
-}
-
-fn remote_im_idle_seconds_since_latest_message(
-    conversation: &Conversation,
-    ignore_trailing_user_message: bool,
-) -> Option<i64> {
-    if !conversation_is_remote_im_contact(conversation)
-        || conversation.messages.len() < REMOTE_IM_AUTO_COMPACTION_MIN_MESSAGES
-    {
-        return None;
-    }
-    let latest_message_at =
-        remote_im_latest_idle_boundary_message_at(conversation, ignore_trailing_user_message)?;
-    let latest_message_at = parse_iso(latest_message_at)?;
-    let elapsed_seconds = (now_utc() - latest_message_at).whole_seconds();
-    (elapsed_seconds >= 0).then_some(elapsed_seconds)
-}
-
-fn remote_im_auto_compaction_idle_hours_if_due(
-    conversation: &Conversation,
-    ignore_trailing_user_message: bool,
-) -> Option<i64> {
-    let elapsed_seconds =
-        remote_im_idle_seconds_since_latest_message(conversation, ignore_trailing_user_message)?;
-    let threshold_seconds = REMOTE_IM_AUTO_COMPACTION_IDLE_HOURS * 3600;
-    if elapsed_seconds < threshold_seconds {
-        return None;
-    }
-    Some(elapsed_seconds / 3600)
-}
-
 fn remote_im_activation_source_summary_line(source: &RemoteImActivationSource) -> String {
     let mut parts = vec![
         format!("channel_id={}", source.channel_id.trim()),
@@ -284,21 +238,7 @@ fn resolve_remote_im_auto_send_source(
     state: &AppState,
     conversation_id: &str,
     is_remote_im_contact_conversation: bool,
-    runtime_context: &RuntimeContext,
-    activation_sources: &[RemoteImActivationSource],
 ) -> Result<Option<RemoteImActivationSource>, String> {
-    if runtime_context
-        .remote_im_reply_delegate_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .is_some()
-    {
-        return Ok(effective_bound_remote_im_activation_source(
-            Some(runtime_context),
-            activation_sources,
-        ));
-    }
     if is_remote_im_contact_conversation {
         return remote_im_auto_send_source_for_contact_conversation(state, conversation_id);
     }
@@ -335,202 +275,6 @@ fn remote_im_contact_tool_history_events(
 // ==================== 图像回退 ====================
 
 const IMAGE_FALLBACK_RECENT_USER_MESSAGE_LIMIT: usize = 7;
-
-// 群聊长度门改写（默认禁用，保留待重新启用）。
-fn remote_im_record_reply_rewrite_fast_request(
-    state: &AppState,
-    delegate_id: &str,
-    request_text: &str,
-    response_text: &str,
-    success: bool,
-    error: Option<String>,
-    model_name: Option<String>,
-    duration_ms: Option<u64>,
-) {
-    let turn = build_fast_request_turn(
-        FAST_REQUEST_KIND_REMOTE_IM_REPLY_REWRITE,
-        request_text,
-        response_text,
-        success,
-        error,
-        model_name,
-        duration_ms,
-    );
-    match delegate_runtime_thread_append_fast_request(state, delegate_id, turn) {
-        Ok(true) => {}
-        Ok(false) => runtime_log_info("[委托] 杂务记录跳过 原因=应答委托会话不存在".to_string()),
-        Err(err) => runtime_log_warn(format!(
-            "[委托] 杂务记录失败 错误={}",
-            err
-        )),
-    }
-}
-
-// 群聊长度门改写（默认禁用，保留待重新启用）。
-fn remote_im_group_reply_rewrite_prompt(text: &str, max_units: u32) -> PreparedPrompt {
-    let count = count_remote_im_multilingual_text_units(text);
-    let preamble = if count.contains_japanese_kana {
-        format!(
-            "グループチャットの返信を短く書き直してください。最終本文だけを出力し、必要な情報と自然な文意を保ってください。日本語・中国語・韓国語は書記素単位、英語などは単語単位、絵文字は1個を1単位として、必ず {max_units} 単位以内にしてください。説明やMarkdownは不要です。"
-        )
-    } else if count.east_asian_graphemes > 0 {
-        format!(
-            "你负责压缩一条群聊回复。只输出最终正文，保留必要信息和完整自然的语义。中文、日文、韩文按可见字形计数，英文等按单词计数，Emoji 每个计 1 个单位；严格不超过 {max_units} 个有效文本单位。不要解释，不要使用 Markdown。"
-        )
-    } else {
-        format!(
-            "Rewrite this group-chat reply concisely. Output only the final reply and preserve the necessary meaning. Count Unicode words and emoji as one unit each, and count each CJK grapheme as one unit. Stay within {max_units} effective text units. Do not explain or use Markdown."
-        )
-    };
-    PreparedPrompt {
-        preamble,
-        history_messages: Vec::new(),
-        latest_user_text: text.to_string(),
-        latest_user_meta_text: String::new(),
-        latest_user_extra_text: String::new(),
-        latest_user_extra_blocks: Vec::new(),
-        latest_user_trailing_blocks: Vec::new(),
-        latest_images: Vec::new(),
-        latest_audios: Vec::new(),
-    }
-}
-
-// 群聊长度门改写（默认禁用，保留待重新启用）。
-#[expect(dead_code)]
-async fn remote_im_reply_delegate_finalize_group_reply_draft(
-    state: &AppState,
-    delegate_id: &str,
-    text: &str,
-    max_units: u32,
-) -> String {
-    let draft = text.trim().to_string();
-    let original_units = remote_im_multilingual_text_units(&draft);
-    if draft.is_empty()
-        || !remote_im_multilingual_text_units_exceed_ratio(&draft, max_units, 2, 1)
-    {
-        return draft;
-    }
-    if !remote_im_reply_delegate_is_active(state, delegate_id) {
-        runtime_log_warn("[委托] 跳过 任务=应答委托杂务改写 原因=应答委托已结束".to_string());
-        return draft;
-    }
-    let prepared = remote_im_group_reply_rewrite_prompt(&draft, max_units);
-    let request_text = prepared_prompt_to_fast_request_text(&prepared);
-    let api_config_id = match current_tool_review_api_config_id(state) {
-        Ok(Some(value)) => value,
-        // 未配置＝禁用快速请求：直接用原草稿，不记失败、不消耗额度。
-        Ok(None) => {
-            runtime_log_info(format!(
-                "[委托] 跳过 任务=应答委托杂务改写 原字数={} 上限字数={} 原因=未配置快速模型",
-                original_units, max_units
-            ));
-            return draft;
-        }
-        Err(err) => {
-            remote_im_record_reply_rewrite_fast_request(
-                state,
-                delegate_id,
-                &request_text,
-                "",
-                false,
-                Some(err.clone()),
-                None,
-                None,
-            );
-            runtime_log_warn(format!(
-                "[委托] 失败 任务=应答委托杂务改写 原字数={} 上限字数={} 错误={}",
-                original_units, max_units, err
-            ));
-            return draft;
-        }
-    };
-    let model_name = state_read_config_cached(state)
-        .ok()
-        .and_then(|config| {
-            let selected = resolve_selected_api_config(&config, Some(&api_config_id))?;
-            let resolved = resolve_api_config(&config, Some(&api_config_id)).ok()?;
-            Some(resolved_model_name_for_quick_request(&selected, &resolved))
-        });
-    let started = std::time::Instant::now();
-    match invoke_quick_model_reply_with_prepared_prompt(
-        state,
-        &api_config_id,
-        prepared,
-        Some(30),
-    )
-    .await
-    {
-        Ok(reply) => {
-            let candidate = if reply.final_response_text.trim().is_empty() {
-                reply.assistant_text
-            } else {
-                reply.final_response_text
-            };
-            let candidate = candidate.trim().to_string();
-            let duration_ms = elapsed_ms_u64(started);
-            let final_units = remote_im_multilingual_text_units(&candidate);
-            if !candidate.is_empty() && final_units <= max_units as usize {
-                remote_im_record_reply_rewrite_fast_request(
-                    state,
-                    delegate_id,
-                    &request_text,
-                    &candidate,
-                    true,
-                    None,
-                    model_name,
-                    Some(duration_ms),
-                );
-                runtime_log_info(format!(
-                    "[委托] 完成 任务=应答委托杂务改写 原字数={} 上限字数={} 最终字数={} 耗时={}",
-                    original_units, max_units, final_units, duration_ms
-                ));
-                candidate
-            } else {
-                let error = if candidate.is_empty() {
-                    "杂务改写返回空正文".to_string()
-                } else {
-                    format!(
-                        "杂务改写仍超出长度要求：final_units={}，max_units={}",
-                        final_units, max_units
-                    )
-                };
-                remote_im_record_reply_rewrite_fast_request(
-                    state,
-                    delegate_id,
-                    &request_text,
-                    &candidate,
-                    false,
-                    Some(error.clone()),
-                    model_name,
-                    Some(duration_ms),
-                );
-                runtime_log_warn(format!(
-                    "[委托] 失败 任务=应答委托杂务改写 原字数={} 上限字数={} 错误={}",
-                    original_units, max_units, error
-                ));
-                draft
-            }
-        }
-        Err(err) => {
-            let duration_ms = elapsed_ms_u64(started);
-            remote_im_record_reply_rewrite_fast_request(
-                state,
-                delegate_id,
-                &request_text,
-                "",
-                false,
-                Some(err.clone()),
-                model_name,
-                Some(duration_ms),
-            );
-            runtime_log_warn(format!(
-                "[委托] 失败 任务=应答委托杂务改写 原字数={} 上限字数={} 错误={}",
-                original_units, max_units, err
-            ));
-            draft
-        }
-    }
-}
 
 /// 外发正文的表情库归属人格：优先取消息说话人，取不到时退回联系人会话的当前人格。
 ///
@@ -736,6 +480,12 @@ fn spawn_remote_im_auto_send_intermediate_text(
     assistant_text: String,
 ) {
     tauri::async_runtime::spawn(async move {
+        remote_im_writeback_group_intermediate_to_secretary(
+            &state,
+            &activation_source,
+            &assistant_text,
+        )
+        .await;
         let (channel_label, contact_label) =
             remote_im_auto_send_log_labels(&state, &activation_source);
         let reply_preview = remote_im_preview_text(&assistant_text, 100);
@@ -763,47 +513,5 @@ fn spawn_remote_im_auto_send_intermediate_text(
             }
         }
     });
-}
-
-/// 远程应答委托最终落账：把本次调度的工具事件对补写进历史会话（V4 工具行）。
-/// 工具事件按序排列：assistant tool_calls 事件 + 对应 tool 结果事件成对出现；
-/// 逐对调用 append_tool_event_to_assistant_message，服务内部按 tool_call_id 去重。
-/// 返回写入的事件对数。
-fn append_remote_im_delegate_tool_events_to_history(
-    state: &AppState,
-    conversation_id: &str,
-    assistant_message_id: &str,
-    tool_history_events: &[Value],
-) -> Result<usize, String> {
-    let mut written = 0usize;
-    let mut pending_assistant_event: Option<Value> = None;
-    for event in tool_history_events {
-        let role = event
-            .get("role")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or_default();
-        if role.eq_ignore_ascii_case("assistant") {
-            pending_assistant_event = Some(event.clone());
-            continue;
-        }
-        if role.eq_ignore_ascii_case("tool") {
-            let Some(assistant_event) = pending_assistant_event.as_ref() else {
-                runtime_log_debug("[委托] 跳过无配对 assistant 的工具事件".to_string());
-                continue;
-            };
-            conversation_service_v2().append_tool_event_to_assistant_message(
-                state,
-                &AssistantMessageToolAppendInput {
-                    conversation_id: conversation_id.to_string(),
-                    assistant_message_id: assistant_message_id.to_string(),
-                    assistant_tool_event: assistant_event.clone(),
-                    tool_result_event: event.clone(),
-                },
-            )?;
-            written += 1;
-        }
-    }
-    Ok(written)
 }
 

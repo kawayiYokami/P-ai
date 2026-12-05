@@ -209,12 +209,15 @@
         :side-chat-tabs="sideChatTabs"
         :team-member-tabs="teamMemberTabs"
         :active-side-conversation-id="sideConversationId || ''"
+        :active-side-conversation-read-only="Boolean(activeSideConversation?.readOnly)"
         :side-chat-panel-enabled="true"
+        :secretary-tile="secretaryTile"
         :show-attach-action="true"
         :team-visible="teamManageVisible"
         :team-members="teamMemberStatusItems"
         :team-member-avatar-url-map="chatPersonaAvatarUrlMap"
         @open-side-chat-panel="openSideChatPanel"
+        @open-secretary-tile="openSecretaryFromHome"
         @open-team-member="openTeamMemberFromHome"
         @open-team-management="openTeamManagement"
         @update:chat-input="updateChatInput"
@@ -321,6 +324,7 @@
               :approve-terminal-approval-for-session="(requestId) => approveTerminalApprovalForSession(requestId)"
               :approve-terminal-approval-for-workspace="(requestId) => approveTerminalApprovalForWorkspace(requestId)"
               :request-recall-mode="requestRecallMode"
+              :read-only="Boolean(activeSideConversation?.readOnly)"
               :create-conversation-branch-from-turn="(payload) => createSideConversationBranchFromTurn?.({ ...payload, sourceConversationId: sideChatPanelConversationId })"
               @open-chat-reader-file="openChatReaderFile"
               @open-chat-reader-directory="openChatReaderDirectory"
@@ -1034,6 +1038,7 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
   // 队员标签不挂胶囊；普通追问保持对话图标。
   const panel = resolveSideConversationPanel(teamName);
   const isTeamMember = panel === "teamMember";
+  const isSecretary = !isTeamMember && Boolean(conversation.readOnly);
   // 所有追问都优先用会话自己的人格头像；没头像时队员退回队员图标、普通追问保持对话图标。
   const teamAgentId = String(conversation.agentId || "").trim();
   // 队员名用后端算好的名册显示名（teamName，如「莫娜 #1」）；人格名只是兜底，
@@ -1087,12 +1092,14 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
     // 不用 memberState——那份是父概览快照里的值，子会话（追问与队员同属 side_chat）
     // 不进概览广播，跑完了它也不会回落，转圈会一直挂着。
     busy: conversationRuntimeBusy(conversation.runtimeState as Parameters<typeof conversationRuntimeBusy>[0]),
-    icon: teamAgentAvatarUrl
-      ? undefined
-      : isTeamMember
-        ? ("user-round" as const)
-        : ("message-square-more" as const),
-    iconSrc: teamAgentAvatarUrl || undefined,
+    icon: isSecretary
+      ? ("scroll-text" as const)
+      : teamAgentAvatarUrl
+        ? undefined
+        : isTeamMember
+          ? ("user-round" as const)
+          : ("message-square-more" as const),
+    iconSrc: isSecretary ? undefined : teamAgentAvatarUrl || undefined,
     // 溢出卡片里放的是最近两条消息；这一页是谁在跑由图标表达，不再单独占一行文字。
     previewMessages: conversation.previewMessages || [],
     // 溢出卡片上的标题：会话有真标题就用它，没有就写「未命名会话」。
@@ -1100,9 +1107,8 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
     cardTitle: isTeamMember
       ? teamDisplayName || teamName || ""
       : String(conversation.title || "").trim() || props.t("chat.untitledConversation"),
-    // 队员标签不给关闭入口：关标签走的就是「整条会话不要了」，删掉后队长名册里那条
-    // conversationId 会指向不存在的会话。追问标签保持可关闭。
-    closeable: !isTeamMember,
+    // 队员与秘书标签不给关闭入口
+    closeable: !isTeamMember && !isSecretary,
     // 归属判据只有一条：角色名有没有值。两个面板各自按它过滤，不再共用一个列表。
     panel,
   };
@@ -1171,6 +1177,52 @@ const teamMemberStatusItems = computed(() => {
 /** 首页「追问」入口磁贴：只切面板，新建入口留在追问面板里（右上角 ＋ 与空态两个按钮） */
 function openSideChatPanel() {
   props.updateChatRightPanelMode("sideChat");
+}
+
+const currentRemoteContactConversation = computed(() =>
+  (props.remoteImContactConversations || []).find(
+    (item) => String(item?.conversationId || "").trim() === String(props.currentChatConversationId || "").trim(),
+  ) || null,
+);
+
+const isGroupChatConversation = computed(() =>
+  String(
+    currentRemoteContactConversation.value?.remoteContactType
+    || (currentOverviewItem.value as any)?.remoteContactType
+    || "",
+  ).trim().toLowerCase() === "group",
+);
+
+const secretarySideConversation = computed(() =>
+  (props.sideConversations || []).find(
+    (item) => !String(item.teamName || "").trim() && Boolean(item.readOnly),
+  ) || null,
+);
+
+const secretaryTile = computed(() => {
+  const sec = secretarySideConversation.value;
+  if (!isGroupChatConversation.value && !sec) return null;
+  const contactName = String(
+    currentRemoteContactConversation.value?.contactDisplayName
+    || currentRemoteContactConversation.value?.title
+    || "",
+  ).trim();
+  const title = String(sec?.title || "").trim() || (contactName ? `秘书 · ${contactName}` : "秘书");
+  return {
+    conversationId: String(sec?.conversationId || "").trim(),
+    label: title,
+    unreadCount: Number(sec?.unreadCount || 0) || 0,
+    busy: conversationRuntimeBusy(sec?.runtimeState as Parameters<typeof conversationRuntimeBusy>[0]),
+  };
+});
+
+/** 首页「秘书」磁贴：切到追问面板并直接激活秘书会话 */
+function openSecretaryFromHome() {
+  props.updateChatRightPanelMode("sideChat");
+  const id = String(secretarySideConversation.value?.conversationId || "").trim();
+  if (id) {
+    props.selectSideChatConversation?.(id);
+  }
 }
 
 /** 首页队员状态表点某一格：切到队员面板并激活该队员会话（列会话、点会话、开会话） */

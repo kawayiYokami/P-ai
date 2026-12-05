@@ -112,7 +112,7 @@ struct UnarchivedConversationSummary {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct ChildConversationSummary {
+pub(crate) struct ChildConversationSummary {
     conversation_id: String,
     title: String,
     status: String,
@@ -145,6 +145,10 @@ struct ChildConversationSummary {
     /// 复用会话 meta 里已有的 preview_messages，不额外读消息。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     preview_messages: Vec<ChildConversationPreviewMessage>,
+    /// 只读子会话：远程联系人会话下没有队伍身份的子会话（秘书流水仓）。
+    /// 前端据此隐藏输入框；写入侧由发送入口统一拒绝。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    read_only: bool,
 }
 
 /// 溢出标签卡片里显示的最近两条消息：角色只用来分深浅，不显示说话人头衔。
@@ -580,7 +584,7 @@ fn build_unarchived_conversation_summary_from_meta_view(
     pinned_conversation_ids: &[String],
     conversation_meta: &ConversationMetaView,
     current_viewer_id: Option<&str>,
-) -> UnarchivedConversationSummary {
+) -> Result<UnarchivedConversationSummary, String> {
     // 单条路径：本次只构建一个概览，复用会话与现开等价，直接给一个临时会话即可。
     let mut kanban = crate::kanban::KanbanSession::new();
     build_unarchived_conversation_summary_with_kanban(
@@ -636,6 +640,81 @@ impl LiveExternalBindings {
     }
 }
 
+/// 装配一条会话的子会话列表：可见性判据、队伍身份、只读标记都只在这一处定义。
+///
+/// 前台概览（`build_unarchived_conversation_summary_with_kanban`）与远程联系人会话列表
+/// （`list_remote_im_contact_conversations`）共用这一份，禁止另写一套。
+/// 远程联系人会话下的秘书流水仓按普通子会话下发，由 `read_only` 标记只读；
+/// 可见性只看类型与归档状态。
+pub(crate) fn build_child_conversation_summaries(
+    state: &AppState,
+    conversation_meta: &ConversationMetaView,
+    kanban: &mut crate::kanban::KanbanSession,
+) -> Vec<ChildConversationSummary> {
+    conversation_meta
+        .child_conversation_ids
+        .iter()
+        .filter_map(|child_id| conversation_service_v2().get_conversation_meta(state, child_id).ok())
+        .filter(|child| {
+            child.conversation_kind.trim() == CONVERSATION_KIND_SIDE_CHAT
+                && child.status.trim() != "archived"
+        })
+        .map(|child| {
+            let membership = child.team.membership.as_ref();
+            // 队员显示名以队长名册那条为准（外部智能体一律「名字 #N」，内置人格裸名）；
+            // 名册里翻不到时退回队员会话自己的身份名（去历史编号前缀）。
+            let team_name = membership.map(|entry| {
+                conversation_meta
+                    .team
+                    .members
+                    .iter()
+                    .find(|member| member.number == entry.number)
+                    .map(|member| team_member_display_name_for(state, member))
+                    .unwrap_or_else(|| strip_legacy_member_number_prefix(&entry.name))
+            });
+            // 队员身上本来就带着名册编号，按编号直接比对即可，
+            // 不必为每名队员各读一次队长会话去把名字换成编号。
+            let active_issue = membership.and_then(|entry| {
+                let leader = entry.leader_conversation_id.trim();
+                if leader.is_empty() {
+                    return None;
+                }
+                kanban.active_issue_for_member(state, leader, entry.number)
+            });
+            // 复用队伍工具那侧的判定（运行态 + 待处理队列 + 活动标记），
+            // 不在概览项里重写一套「忙不忙」的规则。
+            let member_state = membership.map(|_| team_member_state(state, &child.id).0);
+            let read_only = conversation_meta.conversation_kind.trim()
+                == CONVERSATION_KIND_REMOTE_IM_CONTACT
+                && membership.is_none();
+            ChildConversationSummary {
+                conversation_id: child.id.clone(),
+                title: child.title.clone(),
+                status: child.status.clone(),
+                conversation_kind: child.conversation_kind.clone(),
+                parent_conversation_id: child.parent_conversation_id.clone(),
+                updated_at: child.updated_at.clone(),
+                agent_id: child.agent_id.clone(),
+                team_name,
+                active_issue,
+                member_state,
+                unread_count: child.unread_count,
+                runtime_state: unarchived_conversation_runtime_state(state, &child.id),
+                last_error: child.last_error.clone(),
+                preview_messages: child
+                    .preview_messages
+                    .iter()
+                    .map(|item| ChildConversationPreviewMessage {
+                        role: item.role.trim().to_string(),
+                        text_preview: item.text_preview.trim().to_string(),
+                    })
+                    .collect(),
+                read_only,
+            }
+        })
+        .collect()
+}
+
 /// 构建概览项。看板读取走调用方传进来的会话，批量路径据此在整批里同一块板只读一次；
 /// 人格外部绑定同理走 `live_bindings`，整批只扫一次目录。
 fn build_unarchived_conversation_summary_with_kanban(
@@ -646,7 +725,22 @@ fn build_unarchived_conversation_summary_with_kanban(
     current_viewer_id: Option<&str>,
     kanban: &mut crate::kanban::KanbanSession,
     live_bindings: &LiveExternalBindings,
-) -> UnarchivedConversationSummary {
+) -> Result<UnarchivedConversationSummary, String> {
+    // 群聊会话存在，秘书子会话就必须存在：装配前先把它建/查出来。
+    // `side_chat_persist_record` 会把新子会话 push 进父会话元数据，所以装列表必须用刷新后的
+    // 那份 meta，不能用进来时的旧拷贝——否则本次装配照样缺秘书磁贴。
+    // 建不出来就往上报，不跳过：磁贴缺失不许被静默吞掉。
+    let ensured_meta = remote_im_group_contact_by_conversation(state, conversation_meta)?
+        .map(|contact| -> Result<ConversationMetaView, String> {
+            remote_im_resolve_or_create_secretary_conversation(
+                state,
+                conversation_meta.id.trim(),
+                &contact,
+            )?;
+            conversation_service_v2().get_conversation_meta(state, conversation_meta.id.trim())
+        })
+        .transpose()?;
+    let conversation_meta = ensured_meta.as_ref().unwrap_or(conversation_meta);
     let conversation_id = conversation_meta.id.trim();
     let question_count = conversation_meta.questions.len();
     let is_system_notification_conversation = conversation_id == main_conversation_id
@@ -682,65 +776,14 @@ fn build_unarchived_conversation_summary_with_kanban(
     let trusted_external_binding = conversation_meta.external_agent.as_ref().filter(|stored| {
         live_external_binding.is_some_and(|fresh| same_external_cli_identity(stored, fresh))
     });
-    let child_conversations = conversation_meta
-        .child_conversation_ids
+    // 列表与 id 列表必须同一判据：子会话由 `build_child_conversation_summaries` 统一装配，
+    // id 列表直接取自同一份结果，不另写一套可见性过滤。
+    let child_conversations = build_child_conversation_summaries(state, conversation_meta, kanban);
+    let child_conversation_ids = child_conversations
         .iter()
-        .filter_map(|child_id| conversation_service_v2().get_conversation_meta(state, child_id).ok())
-        .filter(|child| {
-            child.conversation_kind.trim() == CONVERSATION_KIND_SIDE_CHAT
-                && child.status.trim() != "archived"
-        })
-        .map(|child| {
-            let membership = child.team.membership.as_ref();
-            // 队员显示名以队长名册那条为准（外部智能体一律「名字 #N」，内置人格裸名）；
-            // 名册里翻不到时退回队员会话自己的身份名（去历史编号前缀）。
-            let team_name = membership.map(|entry| {
-                conversation_meta
-                    .team
-                    .members
-                    .iter()
-                    .find(|member| member.number == entry.number)
-                    .map(|member| team_member_display_name_for(state, member))
-                    .unwrap_or_else(|| strip_legacy_member_number_prefix(&entry.name))
-            });
-            // 队员身上本来就带着名册编号，按编号直接比对即可，
-            // 不必为每名队员各读一次队长会话去把名字换成编号。
-            let active_issue = membership.and_then(|entry| {
-                let leader = entry.leader_conversation_id.trim();
-                if leader.is_empty() {
-                    return None;
-                }
-                kanban.active_issue_for_member(state, leader, entry.number)
-            });
-            // 复用队伍工具那侧的判定（运行态 + 待处理队列 + 活动标记），
-            // 不在概览项里重写一套「忙不忙」的规则。
-            let member_state = membership.map(|_| team_member_state(state, &child.id).0);
-            ChildConversationSummary {
-                conversation_id: child.id.clone(),
-                title: child.title.clone(),
-                status: child.status.clone(),
-                conversation_kind: child.conversation_kind.clone(),
-                parent_conversation_id: child.parent_conversation_id.clone(),
-                updated_at: child.updated_at.clone(),
-                agent_id: child.agent_id.clone(),
-                team_name,
-                active_issue,
-                member_state,
-                unread_count: child.unread_count,
-                runtime_state: unarchived_conversation_runtime_state(state, &child.id),
-                last_error: child.last_error.clone(),
-                preview_messages: child
-                    .preview_messages
-                    .iter()
-                    .map(|item| ChildConversationPreviewMessage {
-                        role: item.role.trim().to_string(),
-                        text_preview: item.text_preview.trim().to_string(),
-                    })
-                    .collect(),
-            }
-        })
+        .map(|child| child.conversation_id.clone())
         .collect::<Vec<_>>();
-    UnarchivedConversationSummary {
+    Ok(UnarchivedConversationSummary {
         conversation_id: conversation_meta.id.clone(),
         title: conversation_meta.title.clone(),
         summary_title: conversation_meta.latest_summary_title.clone(),
@@ -754,7 +797,7 @@ fn build_unarchived_conversation_summary_with_kanban(
         question_count,
         agent_id: conversation_meta.agent_id.clone(),
         conversation_kind: conversation_meta.conversation_kind.clone(),
-        child_conversation_ids: conversation_meta.child_conversation_ids.clone(),
+        child_conversation_ids,
         child_conversations,
         parent_conversation_id: conversation_meta
             .parent_conversation_id
@@ -806,7 +849,7 @@ fn build_unarchived_conversation_summary_with_kanban(
         external_thinking_level: trusted_external_binding
             .and_then(|binding| binding.thinking_level.clone()),
         external_binding_present: trusted_external_binding.is_some(),
-    }
+    })
 }
 
 fn conversation_body_text_length(conversation: &Conversation) -> usize {

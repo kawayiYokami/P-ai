@@ -535,7 +535,9 @@ export type RemoteImContactConversationSummary = {
   contactDisplayName: string;
   boundAgentId?: string;
   processingMode: "qa" | "continuous";
+  remoteContactType?: string;
   previewMessages?: ConversationPreviewMessage[];
+  childConversations?: ChildConversationSummary[];
 };
 
 export type RemoteImContactConversationOption = {
@@ -560,7 +562,13 @@ export type RemoteImContactDashboardSnapshot = {
   /** 下一次巡检的类型，后端给的是给人看的说法（点名 / 常规巡检）；没有排期时下发 null。 */
   nextInspectionKind?: string | null;
   /** 正在忙的类型；空数组或缺失 = 空闲。 */
-  busyKinds?: Array<"replyDelegate" | "inspection">;
+  busyKinds?: Array<"expertReply" | "inspection">;
+  /** 最近一条需要让用户看见的提示：未触发原因或失败原因；缺失表示没有。 */
+  notice?: {
+    level: "info" | "warn" | "error";
+    text: string;
+    at: string;
+  } | null;
   watermark: string;
   updatedAt: string;
 };
@@ -1291,6 +1299,8 @@ export type ChildConversationSummary = {
   unreadCount?: number;
   runtimeState?: string;
   lastError?: string;
+  /** 秘书会话等只读流水仓：前端禁用输入与发送，只读查看 */
+  readOnly?: boolean;
   /** 最近两条消息的纯文本预览，溢出标签卡片用它显示摘要与发言人左右 */
   previewMessages?: ConversationPreviewMessage[];
 };

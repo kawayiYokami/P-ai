@@ -579,7 +579,7 @@
             </div>
           </div>
           <ChatComposerPanel
-            v-else ref="composerPanelRef" :selection-mode-enabled="messageSelectionModeEnabled"
+            v-else-if="!props.readOnly" ref="composerPanelRef" :selection-mode-enabled="messageSelectionModeEnabled"
             :composer-scope="composerScope"
             :question-active="hasPendingQuestion"
             :question-pending-count="pendingQuestionCount"
@@ -621,6 +621,7 @@
             :current-theme="currentTheme"
             :show-conversation-actions="showConversationActions"
             :show-attach-action="props.showAttachAction"
+            :read-only="Boolean(props.readOnly)"
             @update:chat-input="forwardUpdateChatInput" @add-mention="forwardAddMention"
             @remove-mention="forwardRemoveMention" @remove-clipboard-image="forwardRemoveClipboardImage"
             @remove-queued-attachment-notice="forwardRemoveQueuedAttachmentNotice"
@@ -824,7 +825,7 @@
                 @select-home="selectChatRightPanelMode('home')"
               />
             </template>
-            <template v-if="chatRightPanelMode === 'sideChat' || chatRightPanelMode === 'teamMember'" #tabTrailing>
+            <template v-if="(chatRightPanelMode === 'sideChat' || chatRightPanelMode === 'teamMember') && !activeSideConversationReadOnly" #tabTrailing>
               <button
                 type="button"
                 class="btn btn-ghost btn-sm btn-circle"
@@ -889,6 +890,7 @@
           :env-loading="homeGitLoading"
           :open-files="homeFilePreview.openFiles"
           :side-chat-enabled="Boolean(sideChatPanelEnabled)"
+          :secretary-tile="secretaryTile"
           :team-visible="Boolean(props.teamVisible)"
           :team-members="teamMembers"
           :team-member-avatar-url-map="props.personaAvatarUrlMap"
@@ -911,6 +913,7 @@
           @open-file="openHomeFile"
           @close-file="closeHomeFile"
           @open-side-chat-panel="emit('openSideChatPanel')"
+          @open-secretary-tile="emit('openSecretaryTile')"
           @open-team-member="emit('openTeamMember', $event)"
           @open-team-management="emit('openTeamManagement')"
           @open-workspace="openHomeWorkspaceDirectory"
@@ -1230,8 +1233,15 @@ const props = defineProps<{
   sideChatTabs?: PanelTabStripItem[];
   teamMemberTabs?: PanelTabStripItem[];
   activeSideConversationId?: string;
+  activeSideConversationReadOnly?: boolean;
   chatMonitorPanelMode: ChatMonitorPanelMode;
   sideChatPanelEnabled?: boolean;
+  secretaryTile?: {
+    conversationId: string;
+    label: string;
+    unreadCount?: number;
+    busy?: boolean;
+  } | null;
   teamVisible?: boolean;
   /** 首页队员状态表数据：字段形状对齐队员磁贴，头像由磁贴按 agentId 查下表 */
   teamMembers?: Array<{
@@ -1265,6 +1275,7 @@ const props = defineProps<{
   systemNotificationMode?: boolean;
   hideWorkspaceButton?: boolean;
   workspaceAccess?: "approval" | "full_access" | "";
+  readOnly?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -1276,6 +1287,7 @@ const emit = defineEmits<{
   (e: "openChatReaderFile", path: string, line?: number): void;
   (e: "openChatReaderDirectory", path: string, line?: number): void;
   (e: "openSideChatPanel"): void;
+  (e: "openSecretaryTile"): void;
   (e: "openTeamMember", conversationId: string): void;
   (e: "openTeamManagement"): void;
   (e: "sidePanelWidthsChange", value: { leftWidth: number; rightWidth: number }): void;

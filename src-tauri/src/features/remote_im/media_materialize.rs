@@ -2,7 +2,6 @@
 //
 // 入站只带地址（`@remote:<地址>`），字节只在这里落地：
 // - `download_chat_remote_media`：用户在前端点草稿时由前端触发。
-// - `remote_media_materialize_message_parts`：远程应答委托生成快照前由系统触发。
 //
 // 失败一律如实报错，绝不回落到任何本地近似文件。
 
@@ -94,14 +93,6 @@ fn remote_media_ref_payload(payload: &str) -> Option<&str> {
         .strip_prefix(REMOTE_MEDIA_REF_PREFIX)
         .map(str::trim)
         .filter(|value| !value.is_empty())
-}
-
-fn remote_media_ref_label(part: &MessagePart) -> &'static str {
-    match part {
-        MessagePart::Image { .. } => "图片",
-        MessagePart::Audio { .. } => "语音",
-        _ => "附件",
-    }
 }
 
 /// 未物化媒体的三要素（mime、引用本身、展示名）；已物化或非媒体 part 返回 `None`。
@@ -208,67 +199,6 @@ async fn remote_media_materialize_ref(
         mime,
         name: suggested_name,
     })
-}
-
-/// 逐条消息把未物化媒体换成落盘形态；失败在该消息正文后补一行原因，不中断本轮。
-///
-/// 每个内容项都取与前端下载相同的一把锁（会话 + 消息 + 序号），
-/// 避免用户点击与委托轮次同时各下一份。
-async fn remote_media_materialize_message_parts(
-    state: &AppState,
-    conversation_id: &str,
-    storage_subdir: Option<&str>,
-    messages: &mut [ChatMessage],
-) -> Vec<String> {
-    let mut failures = Vec::<String>::new();
-    for message in messages.iter_mut() {
-        let mut index = 0;
-        while index < message.parts.len() {
-            let pending = remote_media_unmaterialized_fields(&message.parts[index])
-                .map(|(mime, payload, name)| {
-                    (mime.to_string(), payload.to_string(), name.map(ToOwned::to_owned))
-                });
-            let Some((mime, payload, name)) = pending else {
-                index += 1;
-                continue;
-            };
-            let label = remote_media_ref_label(&message.parts[index]);
-            let lock = remote_media_download_lock(&remote_media_download_lock_key(
-                conversation_id,
-                message.id.as_str(),
-                index,
-            ));
-            let part = {
-                let _guard = lock.lock().await;
-                remote_media_materialize_ref(
-                    state,
-                    storage_subdir,
-                    &mime,
-                    name.as_deref(),
-                    &payload,
-                )
-                .await
-            };
-            match part {
-                Ok(part) => {
-                    message.parts[index] = part;
-                }
-                Err(err) => {
-                    runtime_log_warn(format!(
-                        "[远程IM] 媒体物化失败 消息={} 位置={} 原因={}",
-                        message.id, index, err
-                    ));
-                    failures.push(format!("{label}不可用（{err}）"));
-                    message.parts.push(MessagePart::Text {
-                        text: format!("{label}不可用（{err}）"),
-                        reasoning_content: None,
-                    });
-                }
-            }
-            index += 1;
-        }
-    }
-    failures
 }
 
 /// 下载锁的键：同一附件（会话 + 消息 + 序号）在前端点草稿与委托轮次之间共用同一把锁。
@@ -549,40 +479,6 @@ mod remote_media_materialize_tests {
             downloads_files(&state).is_empty(),
             "失败时不许回落成任何本地文件"
         );
-    }
-
-    /// 委托轮次里物化失败：该消息正文后补一行原因，本轮消息照常在。
-    #[tokio::test]
-    async fn message_parts_materialize_should_append_reason_on_failure() {
-        let server = MockServer::start();
-        server.mock(|when, then| {
-            when.method(GET).path("/gone.png");
-            then.status(404).body("gone");
-        });
-        let url = format!("{}/gone.png", server.base_url());
-        let state = crate::tests::test_chat_runtime_state();
-        let mut messages = vec![test_message("message-a", vec![remote_image_part(&url)])];
-
-        let failures = remote_media_materialize_message_parts(
-            &state,
-            "conversation-media-failure",
-            None,
-            &mut messages,
-        )
-        .await;
-
-        assert_eq!(failures.len(), 1, "必须报出一条失败，实际={failures:?}");
-        let parts = &messages[0].parts;
-        assert!(
-            matches!(parts.first(), Some(MessagePart::Image { .. })),
-            "失败不该替换掉原 part"
-        );
-        match parts.last().expect("必须有追加的文本") {
-            MessagePart::Text { text, .. } => {
-                assert!(text.contains("图片不可用"), "必须标注图片不可用，实际={text}");
-            }
-            other => panic!("失败原因必须写成文本，实际={other:?}"),
-        }
     }
 
     /// 同一附件并发物化只下一次：锁按会话+消息+序号串行。

@@ -567,16 +567,6 @@ async fn run_deferred_setup(app_handle: AppHandle) {
         if let Err(err) = delegate_snapshot_cache_ensure_loaded(&app_state.data_path) {
             runtime_log_error(format!("[系统] 启动延迟 初始化委托快照失败：{err}"));
         }
-        match delegate_store_interrupt_unfinished_remote_replies(&app_state.data_path) {
-            Ok(delegate_ids) => {
-                for delegate_id in delegate_ids {
-                    if let Err(err) = delegate_runtime_thread_archive(app_state.inner(), &delegate_id, &now_iso()) {
-                        runtime_log_error(format!("[系统] 启动延迟 归档中断远程委托失败 错误={err}"));
-                    }
-                }
-            }
-            Err(err) => runtime_log_error(format!("[系统] 启动延迟 收口未完成远程委托失败：{err}")),
-        }
     }
     let ide_context_runtime = app_handle.state::<IdeContextRuntime>().inner().clone();
     start_web_access_server(

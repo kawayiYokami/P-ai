@@ -22,7 +22,7 @@
       <template v-if="inspectionText">
         <span class="h-4 w-px bg-base-300"></span>
         <AppIcon name="clock" class="size-3.5 text-base-content/55" aria-hidden="true" />
-        <span class="text-xs tabular-nums text-base-content/70">{{ inspectionText }}</span>
+        <span class="text-xs tabular-nums text-base-content/70">巡检中 · {{ inspectionText }}</span>
       </template>
     </button>
 
@@ -117,14 +117,14 @@ const inspectionDetailText = computed(() =>
   inspectionKindText.value ? `${inspectionKindText.value} · ${inspectionText.value}` : inspectionText.value,
 );
 
-type BusyKind = "replyDelegate" | "inspection";
+type BusyKind = "expertReply" | "inspection";
 
 /** 展示优先级：胶囊只显示第一个，展开卡按这个顺序列全部。 */
-const BUSY_KIND_ORDER: readonly BusyKind[] = ["replyDelegate", "inspection"];
-const BUSY_SHORT_TEXT: Record<BusyKind, string> = { replyDelegate: "应答中", inspection: "巡检中" };
+const BUSY_KIND_ORDER: readonly BusyKind[] = ["expertReply", "inspection"];
+const BUSY_SHORT_TEXT: Record<BusyKind, string> = { expertReply: "应答中", inspection: "秘书调度中" };
 const BUSY_DETAIL_TEXT: Record<BusyKind, string> = {
-  replyDelegate: "应答委托运行中",
-  inspection: "巡检执行中",
+  expertReply: "专家会话应答中",
+  inspection: "秘书判断调度中",
 };
 
 /** 后端字段可能缺失，也可能带未知取值；只保留认识的类型并按固定顺序归一。 */

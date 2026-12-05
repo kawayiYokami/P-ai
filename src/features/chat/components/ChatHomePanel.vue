@@ -56,6 +56,19 @@
           v-if="sideChatEnabled"
           @open="emit('openSideChatPanel')"
         />
+        <CardShell
+          v-if="secretaryTile"
+          layout="tile"
+          :col-span="1"
+          :row-span="1"
+          tone="info"
+          icon="scroll-text"
+          :label="secretaryTile.label"
+          :unread-count="secretaryTile.unreadCount || 0"
+          :busy="Boolean(secretaryTile.busy)"
+          interactive
+          @select="emit('openSecretaryTile')"
+        />
         <!-- 队员状态表：整块收在 HomeTeamMemberBlock 里，占几行几列由这里算好下发
              （demo 页渲染同一个组件，不再各抄一份样式）。点某一格打开该队员会话，走队员面板 -->
         <HomeTeamMemberBlock
@@ -178,6 +191,7 @@ import HomeKanbanCard from "./chat-home/HomeKanbanCard.vue";
 import HomeFileCard from "./chat-home/HomeFileCard.vue";
 import HomeWorkspaceCard from "./chat-home/HomeWorkspaceCard.vue";
 import HomeSideChatCreateCard from "./chat-home/HomeSideChatCreateCard.vue";
+import CardShell from "./chat-home/CardShell.vue";
 import HomeTileFlow from "./chat-home/HomeTileFlow.vue";
 import HomeTeamMemberBlock from "./chat-home/HomeTeamMemberBlock.vue";
 import HomeToolCard from "./chat-home/HomeToolCard.vue";
@@ -207,6 +221,13 @@ const props = withDefaults(defineProps<{
   openFiles?: Array<{ path: string; label: string }>;
   /** 追问能力是否可用；不可用时首页不出现「追问」入口磁贴 */
   sideChatEnabled?: boolean;
+  /** 群聊秘书会话磁贴：群聊会话始终显示 */
+  secretaryTile?: {
+    conversationId: string;
+    label: string;
+    unreadCount?: number;
+    busy?: boolean;
+  } | null;
   /** 队伍状态表是否可见；只有能拥有名册的会话（chat / 远程私聊）才显示 */
   teamVisible?: boolean;
   /** 队员状态表数据：字段形状对齐队员磁贴 */
@@ -254,6 +275,7 @@ const props = withDefaults(defineProps<{
   envLoading: false,
   openFiles: () => [],
   sideChatEnabled: false,
+  secretaryTile: null,
   teamVisible: false,
   teamMembers: () => [],
   teamMemberAvatarUrlMap: () => ({}),
@@ -277,6 +299,8 @@ const emit = defineEmits<{
   (e: "closeFile", path: string): void;
   /** 追问入口磁贴：只切面板，新建留在追问面板里 */
   (e: "openSideChatPanel"): void;
+  /** 群聊秘书磁贴：打开秘书只读会话 */
+  (e: "openSecretaryTile"): void;
   /** 队员状态表点某一格：打开该队员会话（切队员面板 + 激活会话） */
   (e: "openTeamMember", conversationId: string): void;
   /** 队员状态表右上角「更多」：打开队员页 */
@@ -385,6 +409,7 @@ const hasAnyCard = computed(
     Boolean(String(props.workspaceRootPath || "").trim())
     || Boolean(props.latestPlan)
     || props.sideChatEnabled
+    || Boolean(props.secretaryTile)
     || Boolean(props.teamVisible)
     || Boolean(props.kanbanVisible)
     || props.openFiles.length > 0

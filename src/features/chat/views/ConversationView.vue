@@ -77,6 +77,7 @@
     :hide-conversation-control-panel="true"
     :show-attach-action="true"
     :hide-workspace-button="true"
+    :read-only="Boolean(props.readOnly)"
     :workspace-access="workspaceAccess"
     @update:chat-input="updateChatInput"
     @send-chat="runtime.send"
@@ -174,6 +175,7 @@ const props = defineProps<{
     conversationId?: string;
   }) => Promise<"with_patch" | "message_only" | "cancel">;
   createConversationBranchFromTurn?: (payload: { turnId: string }) => Promise<void> | void;
+  readOnly?: boolean;
 }>();
 
 const { t } = useI18n();

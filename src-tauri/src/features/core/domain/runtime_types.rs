@@ -152,25 +152,30 @@ enum RemoteImWorkState {
     Busy,
 }
 
-#[derive(Debug, Clone)]
-struct RemoteImReplyDelegateRuntime {
-    delegate_id: String,
-    contact_id: String,
-    conversation_id: String,
-    trigger_message_id: String,
-    started_at: String,
-    /// 委托启动瞬间冻结的在场 block 快照；之后绝不从全局当前 block 重读。
-    prompt_snapshot_messages: Vec<ChatMessage>,
-    guidance_messages: std::collections::VecDeque<ChatMessage>,
-    /// 已消费的引导会累积到后续委托轮次的私有提示词中，但不写回初始快照。
-    consumed_guidance_messages: Vec<ChatMessage>,
-    /// 取消后禁止排队任务或已返回的模型结果继续写入联系人会话。
-    cancelled: bool,
-    /// 已开始终结，不再接收秘书引导。
-    terminal: bool,
-    session_agent_id: String,
-    group_reply_focus: bool,
-    group_reply_max_chars: Option<u32>,
+/// 面板提示级别：只决定前端展示样式，不参与任何业务判定。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RemoteImContactNoticeLevel {
+    Info,
+    Warn,
+    Error,
+}
+
+impl RemoteImContactNoticeLevel {
+    fn as_str(&self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+        }
+    }
+}
+
+/// 联系人最近一条需要让用户看见的提示：只进仪表盘快照，不落盘。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RemoteImContactNotice {
+    level: RemoteImContactNoticeLevel,
+    text: String,
+    at: String,
 }
 
 #[derive(Debug, Clone)]
@@ -183,6 +188,7 @@ struct RemoteImContactRuntimeState {
     last_success_reply_at: Option<String>,
     mute_until: Option<String>,
     consecutive_no_reply_count: u32,
+    notice: Option<RemoteImContactNotice>,
 }
 
 impl Default for RemoteImContactRuntimeState {
@@ -195,6 +201,7 @@ impl Default for RemoteImContactRuntimeState {
             last_success_reply_at: None,
             mute_until: None,
             consecutive_no_reply_count: 0,
+            notice: None,
         }
     }
 }

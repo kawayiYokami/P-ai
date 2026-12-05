@@ -23,8 +23,6 @@ struct RemoteImEnqueueInput {
 }
 
 const FAST_REQUEST_KIND_REMOTE_IM_REPLY_DECISION: &str = "remote_im_reply_decision";
-// 群聊长度门改写（默认禁用，保留待重新启用）。
-const FAST_REQUEST_KIND_REMOTE_IM_REPLY_REWRITE: &str = "remote_im_reply_rewrite";
 
 fn provider_meta_string(meta: &Option<Value>, key: &str) -> Option<String> {
     meta.as_ref()
@@ -360,6 +358,9 @@ struct RemoteImContactConversationSummary {
     team_members: Vec<RemoteImContactTeamMemberSummary>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     preview_messages: Vec<ConversationPreviewMessage>,
+    /// 群会话下的子会话（秘书流水仓等）。前端据此渲染侧栏磁贴。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    child_conversations: Vec<ChildConversationSummary>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -659,8 +660,6 @@ fn effective_remote_im_channel_response_guidance(
 
 include!("remote_im/group_reply_focus.rs");
 
-include!("remote_im/multilingual_text_units.rs");
-
 include!("remote_im/group_reply_energy.rs");
 
 include!("remote_im/cursor.rs");
@@ -669,7 +668,6 @@ include!("remote_im/group_reply_state.rs");
 
 include!("remote_im/reply_debounce.rs");
 
-include!("remote_im/reply_delegate.rs");
 include!("remote_im/media_materialize.rs");
 
 include!("remote_im/presence_lifecycle.rs");
@@ -939,6 +937,8 @@ include!("remote_im/secretary_decision.rs");
 include!("remote_im/round_completion.rs");
 
 include!("remote_im/message_routing.rs");
+
+include!("remote_im/secretary_conversation.rs");
 
 include!("remote_im/inbound_message.rs");
 

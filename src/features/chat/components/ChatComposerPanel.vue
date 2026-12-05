@@ -343,11 +343,16 @@
                 </div>
               </div>
             </Transition>
+            <div v-if="readOnly" class="px-2 pt-1 text-xs text-base-content/55">
+              秘书会话只读，只记录群聊流水
+            </div>
             <textarea
               ref="chatInputRef"
               v-model="localChatInput"
               class="ecall-chat-composer-input block w-full resize-none bg-transparent px-2 py-1 text-sm leading-6 outline-none chat-input-no-focus"
             rows="1"
+            :disabled="frozen || readOnly"
+            :readonly="readOnly"
             :placeholder="effectiveChatInputPlaceholder"
             @input="handleChatInputInput"
             @compositionstart="handleChatInputCompositionStart"
@@ -587,13 +592,13 @@
                 <button
                   type="button"
                   class="btn btn-sm btn-circle shrink-0 transition-transform duration-150 ease-out active:scale-90"
-                  :class="composerInputBlank ? 'bg-base-300' : 'btn-success'"
-                  :disabled="!composerInputBlank && (frozen || busy)"
-                  :title="composerInputBlank ? t('chat.sendModeMenu') : t('chat.send')"
+                  :class="composerInputBlank || readOnly ? 'bg-base-300' : 'btn-success'"
+                  :disabled="readOnly || (!composerInputBlank && (frozen || busy))"
+                  :title="readOnly ? '秘书会话只读，只记录群聊流水' : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
                   @pointerdown.prevent
                   @mousedown.prevent
-                  @click="composerInputBlank ? (sendModeMenuOpen = !sendModeMenuOpen) : handleSendChat()"
-                  @contextmenu.prevent="sendModeMenuOpen = !sendModeMenuOpen"
+                  @click="readOnly ? undefined : (composerInputBlank ? (sendModeMenuOpen = !sendModeMenuOpen) : handleSendChat())"
+                  @contextmenu.prevent="readOnly ? undefined : (sendModeMenuOpen = !sendModeMenuOpen)"
                 >
                   <AppIcon name="arrow-up" class="h-3.5 w-3.5" />
                 </button>
@@ -745,6 +750,8 @@ const props = withDefaults(defineProps<{
   questionPendingCount?: number;
   /** 输入卡内部当前显示的是提问内容还是普通输入 */
   questionExpanded?: boolean;
+  /** 秘书会话只读态：禁用输入与发送，并提示只记录群聊流水 */
+  readOnly?: boolean;
 }>(), {
   /** Vue 会把未传的可选布尔 prop 转成 false 而不是 undefined，必须显式默认显示，否则生产面板队列永远隐藏 */
   queueVisible: true,
@@ -924,6 +931,9 @@ const queueUserPersonaName = computed(() =>
 
 /** 输入框占位文案：按忙碌/队列/引导状态切换，忙碌态嵌入人格名。 */
 const effectiveChatInputPlaceholder = computed(() => {
+  if (props.readOnly) {
+    return "秘书会话只读，只记录群聊流水";
+  }
   const personaName = String(props.personaName || "").trim();
   if (visibleQueueEvents.value.some((event) => event.queueMode === "guided")) {
     return t("chat.placeholderGuided", { personaName });
@@ -1722,6 +1732,7 @@ function recordSentTextIfNeeded(rawText: string) {
 }
 
 function handleSendChat() {
+  if (props.readOnly) return;
   const plainText = String(localChatInput.value || "").trim();
   emit("sendChat");
   recordSentTextIfNeeded(plainText);

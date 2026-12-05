@@ -456,7 +456,7 @@ impl ConversationServiceV2 {
                 Some(DESKTOP_CHAT_VIEWER_ID),
                 &mut kanban,
                 &live_bindings,
-            ));
+            )?);
         }
         Ok(summaries)
     }

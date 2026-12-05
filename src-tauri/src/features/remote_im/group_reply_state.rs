@@ -24,12 +24,6 @@ struct RemoteImInspectionScheduleStore {
     next_inspection: std::collections::HashMap<String, RemoteImInspectionSchedule>,
 }
 
-#[derive(Debug, Clone, Copy)]
-struct RemoteImGroupReplyDispatchPolicy {
-    focus: bool,
-    max_chars: u32,
-}
-
 #[derive(Clone)]
 struct RemoteImGroupReplyTimerAction {
     state_key: String,

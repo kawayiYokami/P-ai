@@ -1673,7 +1673,7 @@
         let err = resolve_conversation_bound_agent(&conv, &agents)
             .expect_err("missing bound agent should fail");
 
-        assert!(err.contains("会话绑定人格不存在或不可用"));
+        assert!(err.contains("会话绑定智能体不存在或不可用"));
     }
 
     #[test]
@@ -1689,7 +1689,7 @@
         )
         .expect_err("missing agent and department should fail");
 
-        assert!(err.contains("会话绑定人格不存在或不可用"));
+        assert!(err.contains("会话绑定智能体不存在或不可用"));
     }
 
     #[test]
@@ -2346,7 +2346,7 @@
     }
 
     #[test]
-    fn collect_activated_remote_im_sources_should_dedup_same_contact_and_ignore_inactive_events() {
+    fn collect_remote_im_sources_matching_should_dedup_same_contact_and_ignore_inactive_events() {
         let created_at = now_iso();
         let remote_sender_a = RemoteImMessageSource {
             channel_id: "remote-im-a".to_string(),
@@ -2440,14 +2440,14 @@
         ];
 
         let sources =
-            collect_activated_remote_im_sources(&events, &[true, true, false, true]);
+            collect_remote_im_sources_matching(&events, &[true, true, false, true], |_| true);
 
         assert_eq!(sources.len(), 1);
         assert_eq!(sources[0].channel_id, "remote-im-a");
         assert_eq!(sources[0].remote_contact_id, "contact-a");
 
         let all_sources =
-            collect_activated_remote_im_sources(&events, &[true, true, true, true]);
+            collect_remote_im_sources_matching(&events, &[true, true, true, true], |_| true);
         assert_eq!(all_sources.len(), 2);
         assert_eq!(all_sources[0].channel_id, "remote-im-a");
         assert_eq!(all_sources[1].channel_id, "remote-im-b");
@@ -3758,8 +3758,6 @@
             remote_im_contact_runtime_states: Arc::new(Mutex::new(
                 std::collections::HashMap::new(),
             )),
-            remote_im_reply_delegate_runtimes: Arc::new(Mutex::new(std::collections::HashMap::new())),
-            remote_im_reply_delegate_semaphore: Arc::new(tokio::sync::Semaphore::new(8)),
             remote_im_channel_state_write_locks: Arc::new(Mutex::new(
                 std::collections::HashMap::new(),
             )),
@@ -4038,7 +4036,7 @@
             latest_user_meta_text: "meta".to_string(),
             latest_user_extra_text: String::new(),
             latest_user_extra_blocks: vec![
-                build_remote_im_group_reply_length_reminder(false, 20),
+                "[系统提醒]\n长度提醒样例".to_string(),
                 "[系统提醒]\n固定快照".to_string(),
                 "普通附加块".to_string(),
             ],
@@ -4050,7 +4048,7 @@
         let expected = vec![
             format!(
                 "<system-reminder>\n{}\n{}\n{}\n</system-reminder>",
-                build_remote_im_group_reply_length_reminder(false, 20),
+                "[系统提醒]\n长度提醒样例",
                 "[系统提醒]\n固定快照",
                 "普通附加块"
             ),
@@ -7077,14 +7075,8 @@
         .expect("create delegate record");
         delegate_runtime_thread_create(&state, &delegate, None, None, None, None)
             .expect("create delegate runtime thread");
-        delegate_runtime_thread_conversation_append_if_absent(
-            &state,
-            &delegate.delegate_id,
-            test_text_message("user", "执行远程应答", &now),
-        )
-        .expect("append delegate message");
         let turn = build_fast_request_turn(
-            FAST_REQUEST_KIND_REMOTE_IM_REPLY_REWRITE,
+            FAST_REQUEST_KIND_REMOTE_IM_REPLY_DECISION,
             "压缩请求",
             "压缩结果",
             true,
@@ -7104,7 +7096,7 @@
             .get_conversation_fast_request_turns(&state, &delegate.delegate_id)
             .expect("read delegate fast requests");
         assert_eq!(turns.len(), 1);
-        assert_eq!(turns[0].kind, FAST_REQUEST_KIND_REMOTE_IM_REPLY_REWRITE);
+        assert_eq!(turns[0].kind, FAST_REQUEST_KIND_REMOTE_IM_REPLY_DECISION);
         assert_eq!(turns[0].response_text, "压缩结果");
     }
 
@@ -12593,12 +12585,7 @@
             if text.contains("broken.png") && text.contains("已跳过该附件并继续")));
     }
 
-    #[test]
-    fn remote_wake_compaction_should_skip_only_below_fourteen_block_messages() {
-        assert!(remote_im_wake_compaction_should_skip_for_low_frequency(0));
-        assert!(remote_im_wake_compaction_should_skip_for_low_frequency(13));
-        assert!(!remote_im_wake_compaction_should_skip_for_low_frequency(14));
-    }
+    // 这条测的代码已经不存在：remote_im_wake_compaction_should_skip_for_low_frequency 随远程唤醒压缩一起下线。
 
     fn collect_rs_files(root: &std::path::Path) -> Vec<std::path::PathBuf> {
         let mut out = Vec::new();
@@ -13238,27 +13225,14 @@
             !unarchive_section.contains("conversation_mutation_gate("),
             "unarchive_archive 必须走 with_conversation_mutation，禁止重新裸用 conversation_mutation_gate"
         );
-        let wake_start = content
-            .find("fn remote_im_apply_dynamic_wake_compaction")
-            .expect("remote_im_apply_dynamic_wake_compaction exists");
-        let wake_end = content
+        let compaction_start = content
             .find("fn persist_compaction_message")
             .expect("persist_compaction_message exists");
-        let compaction_start = wake_end;
         let compaction_end = content
             .find("fn import_archives")
             .expect("import_archives exists");
-        let wake_section = &content[wake_start..wake_end];
         let compaction_section = &content[compaction_start..compaction_end];
 
-        assert!(
-            wake_section.contains("with_conversation_mutation"),
-            "remote_im_apply_dynamic_wake_compaction 应保留统一会话 mutation 入口"
-        );
-        assert!(
-            !wake_section.contains("conversation_mutation_gate("),
-            "remote_im_apply_dynamic_wake_compaction 必须走 with_conversation_mutation，禁止重新裸用 conversation_mutation_gate"
-        );
         assert!(
             compaction_section.contains("with_conversation_mutation"),
             "persist_compaction_message 应保留统一会话 mutation 入口"
@@ -13543,75 +13517,7 @@
         assert!(schedule_run_from_persisted_conversation(&conversation).is_none());
     }
 
-    #[test]
-    fn schedule_run_should_be_queryable_by_remote_reply_delegate_id() {
-        let state = test_chat_runtime_state();
-        let contact_conversation_id = "conversation-remote-contact";
-        let delegate_id = "delegate-remote-reply";
-        let mut runtime_context = RuntimeContext::default();
-        runtime_context.remote_im_reply_delegate_id = Some(delegate_id.to_string());
-        schedule_event_run_start_with_instant(
-            &state,
-            &runtime_context,
-            contact_conversation_id,
-            "run-remote-1",
-            "2026-08-28T13:00:00Z",
-            None,
-            0,
-            serde_json::json!({"traceId": "run-remote-1"}),
-        )
-        .expect("start run");
-        schedule_event_push_if_delegate(
-            &state,
-            &runtime_context,
-            contact_conversation_id,
-            "run-remote-1",
-            "tool_call",
-            0,
-            None,
-            serde_json::json!({"toolName": "exec"}),
-        )
-        .expect("push tool call");
-        let runs = schedule_event_list_runs_inner(&state, contact_conversation_id, Some(delegate_id))
-            .expect("list by delegate id");
-        assert_eq!(runs.len(), 1, "按 delegateId 必须查得到远程应答委托的 run");
-        assert!(
-            !runs[0].events.is_empty(),
-            "查到的 run 必须带过程事件"
-        );
-    }
-
-    #[test]
-    fn schedule_runs_by_delegate_should_not_leak_other_delegates_in_same_conversation() {
-        let state = test_chat_runtime_state();
-        let contact_conversation_id = "conversation-remote-contact";
-        for (delegate_id, run_id) in [
-            ("delegate-round-one", "run-1"),
-            ("delegate-round-two", "run-2"),
-        ] {
-            let mut runtime_context = RuntimeContext::default();
-            runtime_context.remote_im_reply_delegate_id = Some(delegate_id.to_string());
-            schedule_event_run_start_with_instant(
-                &state,
-                &runtime_context,
-                contact_conversation_id,
-                run_id,
-                "2026-08-28T13:00:00Z",
-                None,
-                0,
-                serde_json::json!({"traceId": run_id}),
-            )
-            .expect("start run");
-        }
-        let runs = schedule_event_list_runs_inner(
-            &state,
-            contact_conversation_id,
-            Some("delegate-round-two"),
-        )
-        .expect("list by delegate id");
-        assert_eq!(runs.len(), 1, "同一联系人会话下只认本委托的 run");
-        assert_eq!(runs[0].run_id, "run-2");
-    }
+    // 这条测的代码已经不存在：remote_im_reply_delegate_id 字段随应答委托下线，run 的 delegate_id 改由委托运行时线程会话判定。
 
     #[test]
     fn list_schedule_runs_should_stay_empty_when_memory_and_disk_have_no_delegate_events() {

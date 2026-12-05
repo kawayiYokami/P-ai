@@ -68,28 +68,18 @@ pub(crate) fn set_conversation_remote_im_assistant_context(
     Ok(())
 }
 
-pub(crate) fn get_conversation_remote_im_assistant_context(
-    state: &AppState,
-    conversation_id: &str,
-) -> Result<Option<RemoteImConversationAssistantContext>, String> {
-    let normalized_conversation_id = conversation_id.trim();
-    if normalized_conversation_id.is_empty() {
-        return Ok(None);
-    }
-    let slots = lock_conversation_runtime_slots(state)?;
-    Ok(slots
-        .get(normalized_conversation_id)
-        .and_then(|slot| slot.active_remote_im_assistant_context.clone()))
-}
-
-fn collect_activated_remote_im_sources(
+fn collect_remote_im_sources_matching(
     events: &[ChatPendingEvent],
     event_activate_flags: &[bool],
+    matches: impl Fn(&ChatPendingEvent) -> bool,
 ) -> Vec<RemoteImActivationSource> {
     let mut activated_remote_im_sources = Vec::<RemoteImActivationSource>::new();
     let mut activated_remote_im_source_keys = std::collections::HashSet::<String>::new();
     for (event, should_activate) in events.iter().zip(event_activate_flags.iter().copied()) {
-        if !should_activate || !matches!(event.source, ChatEventSource::RemoteIm) {
+        if !should_activate
+            || !matches!(event.source, ChatEventSource::RemoteIm)
+            || !matches(event)
+        {
             continue;
         }
         let Some(sender) = event.sender_info.as_ref() else {
@@ -113,11 +103,30 @@ fn remote_im_event_requires_reply_delegate(event: &ChatPendingEvent) -> bool {
         .unwrap_or(false)
 }
 
+/// 秘书巡检搬运过来的群聊引导消息：由专家会话直接跑标准轮次，
+/// 不再进入「历史落地后二次入场判定 / 观察 / 委托」那条旧链路。
+fn remote_im_event_is_guided_direct_dispatch(event: &ChatPendingEvent) -> bool {
+    remote_im_event_requires_reply_delegate(event) && event.queue_mode == ChatQueueMode::Guided
+}
+
 fn remote_im_event_should_observe_after_persistence(
     event: &ChatPendingEvent,
     should_activate: bool,
 ) -> bool {
-    should_activate && remote_im_event_requires_reply_delegate(event)
+    should_activate
+        && remote_im_event_requires_reply_delegate(event)
+        && !remote_im_event_is_guided_direct_dispatch(event)
+}
+
+/// 该事件是否允许激活主助理：非远程 IM、非群聊、或群聊 Guided（秘书搬运）才允许。
+fn remote_im_event_allows_assistant_activation(
+    event: &ChatPendingEvent,
+    should_activate: bool,
+) -> bool {
+    should_activate
+        && (!matches!(event.source, ChatEventSource::RemoteIm)
+            || !remote_im_event_requires_reply_delegate(event)
+            || remote_im_event_is_guided_direct_dispatch(event))
 }
 
 /// 远程消息已经先统一落库，但不能把同一批的多条消息合并成一次秘书判断。
@@ -132,7 +141,6 @@ async fn process_persisted_remote_im_events_individually_now(
     persisted_batch_messages: &[ChatMessage],
     scheduler_agents: &[AgentProfile],
     must_reply_override: bool,
-    inspection: Option<&RemoteImReplyDebounceReady>,
 ) -> Result<RemoteImReplyDispatchOutcome, String> {
     let mut outcome = RemoteImReplyDispatchOutcome::NoReply;
     for (event, should_consult_secretary) in events.iter().zip(event_activate_flags.iter().copied()) {
@@ -156,6 +164,21 @@ async fn process_persisted_remote_im_events_individually_now(
                     "[聊天] 失败 任务=解析助理上下文 原因={}",
                     err
                 ));
+                remote_im_append_contact_log(
+                    &contact,
+                    "error",
+                    format!(
+                        "[远程IM] 失败 任务=解析应答智能体 联系人={} 原因={}；本条不回复，等待联系人重新绑定",
+                        remote_im_contact_log_label(&contact),
+                        err
+                    ),
+                );
+                remote_im_set_contact_activity_notice(
+                    state,
+                    &contact.id,
+                    RemoteImContactNoticeLevel::Error,
+                    format!("解析应答智能体失败：{err}"),
+                );
                 continue;
             }
         };
@@ -180,17 +203,12 @@ async fn process_persisted_remote_im_events_individually_now(
             .iter()
             .filter_map(|index| persisted_batch_messages.get(*index).cloned())
             .collect::<Vec<_>>();
-        let Some(trigger_message) = event_messages
-            .iter()
-            .rev()
-            .find(|message| message.role.trim().eq_ignore_ascii_case("user"))
-            .cloned()
-        else {
+        if event_messages.is_empty() {
             runtime_log_info(format!(
-                "[聊天] 跳过 任务=事件没有用户消息"
+                "[聊天] 跳过 任务=事件没有可搬运消息"
             ));
             continue;
-        };
+        }
 
         let mut history_before_event = persisted_recent_messages_before_flush.to_vec();
         history_before_event.extend_from_slice(&persisted_batch_messages[..first_event_message_index]);
@@ -208,16 +226,7 @@ async fn process_persisted_remote_im_events_individually_now(
             scheduler_agents,
             &current_assistant,
         );
-        let work_ledger = build_remote_im_assistant_work_ledger(state, &contact.id, conversation_id)
-            .unwrap_or_else(|err| {
-                runtime_log_warn(format!(
-                    "[聊天] 降级 任务=秘书单事件判断 联系人={} 原因={}",
-                    remote_im_contact_log_label(&contact), err
-                ));
-                "（无）".to_string()
-            });
-        let active_delegate_ids =
-            remote_im_reply_delegate_active_ids_for_contact(state, &contact.id)?;
+        let work_ledger = "（无）".to_string();
         // 环节 3：应答判断。点名直接放行，其余交给快速模型；开始与结束各一条，结论不在这里展开。
         runtime_log_info(format!(
             "[聊天] 开始 联系人={} 方式={}",
@@ -227,10 +236,8 @@ async fn process_persisted_remote_im_events_individually_now(
         let decision = if must_reply_override {
             RemoteImSecretaryDecision {
                 should_reply: true,
-                target_delegate_id: active_delegate_ids.first().cloned(),
                 reason: "明确点名助理，跳过秘书判断".to_string(),
                 model_name: String::new(),
-                emit_log: true,
             }
         } else {
             match run_remote_im_secretary_decision(
@@ -240,7 +247,6 @@ async fn process_persisted_remote_im_events_individually_now(
                 &secretary_recent_history,
                 &secretary_current_messages,
                 &work_ledger,
-                &active_delegate_ids,
             )
             .await
             {
@@ -257,10 +263,8 @@ async fn process_persisted_remote_im_events_individually_now(
                     ));
                     RemoteImSecretaryDecision {
                         should_reply: false,
-                        target_delegate_id: None,
                         reason: format!("秘书判断失败，已降级为不回复：{err}"),
                         model_name: String::new(),
-                        emit_log: true,
                     }
                 }
             }
@@ -290,91 +294,59 @@ async fn process_persisted_remote_im_events_individually_now(
             continue;
         }
 
-        if let Some(target_delegate_id) = decision.target_delegate_id.as_deref() {
-            let policy = inspection.map(|entry| RemoteImGroupReplyDispatchPolicy {
-                focus: entry.focus,
-                max_chars: entry.max_chars,
-            });
-            match remote_im_reply_delegate_enqueue_guidance(
-                state,
-                target_delegate_id,
-                trigger_message.clone(),
-                policy,
-            ) {
-                Ok(()) => {
-                    outcome = RemoteImReplyDispatchOutcome::DispatchStarted;
-                    runtime_log_info(format!(
-                        "[聊天] 引导已投递"
-                    ));
-                    continue;
-                }
-                Err(err) => runtime_log_warn(format!(
-                    "[聊天] 跳过：目标委托已结束，改为新建委托 原因={}",
-                    err
-                )),
-            }
-        }
-
-        let should_apply_dynamic_wake = effective_remote_im_contact_response_strategy(&contact)
-            == "smart_judge";
+        // 切片 1：不再创建或续用应答委托，统一把待处理片段作为 Guided 引导消息
+        // 搬运给专家会话（不冻结快照）；委托入口保留，本轮只是不再走它。
         let patience_seconds = remote_im_channel_behavior_settings_for_contact(state, &contact)
             .patience_seconds;
-        let mut force_memory_prompt_snapshot = false;
-        if should_apply_dynamic_wake {
-            if let Err(err) = remote_im_mark_contact_present_and_schedule_after_entry_compaction(
-                state,
-                &contact.id,
-                conversation_id,
-                &trigger_message.id,
-                patience_seconds,
-                "巡检决定通知远程应答委托",
-            ) {
-                force_memory_prompt_snapshot = true;
-                runtime_log_warn(format!(
-                    "[聊天] 在场状态、压缩或计时刷新降级 联系人={} 原因={}",
-                    remote_im_contact_log_label(&contact), err
-                ));
-            }
-        } else if let Err(err) = remote_im_mark_contact_present_and_schedule(
+        if let Err(err) = remote_im_mark_contact_present_and_schedule(
             state,
             &contact.id,
             patience_seconds,
-            "巡检决定通知远程应答委托",
+            "巡检决定搬运待处理片段到专家会话",
         ) {
             runtime_log_warn(format!(
                 "[聊天] 在场状态或计时刷新降级 联系人={} 原因={}",
                 remote_im_contact_log_label(&contact), err
             ));
         }
-        let dispatch_policy = inspection.map(|entry| RemoteImGroupReplyDispatchPolicy {
-            focus: entry.focus,
-            max_chars: entry.max_chars,
-        });
-        match spawn_remote_im_reply_delegate(
-            state,
-            &contact.id,
-            conversation_id,
-            &trigger_message,
-            &ChatSessionInfo {
+        let guided_event = ChatPendingEvent {
+            id: Uuid::new_v4().to_string(),
+            conversation_id: conversation_id.to_string(),
+            created_at: now_iso(),
+            created_at_ms: now_unix_ms(),
+            source: ChatEventSource::RemoteIm,
+            queue_mode: ChatQueueMode::Guided,
+            messages: event_messages,
+            activate_assistant: true,
+            assistant_message_id: None,
+            session_info: ChatSessionInfo {
                 agent_id: current_assistant.agent_id.clone(),
             },
-            source,
-            patience_seconds,
-            effective_remote_im_contact_response_strategy(&contact) == "smart_judge",
-            force_memory_prompt_snapshot,
-            dispatch_policy,
-        ) {
-            Ok(_delegate_id) => {
+            runtime_context: None,
+            sender_info: Some(sender.clone()),
+        };
+        match ingress_chat_event(state, guided_event) {
+            Ok(ChatEventIngress::Queued { .. }) => {
+                trigger_guided_queue_processing(state, conversation_id);
                 outcome = RemoteImReplyDispatchOutcome::DispatchStarted;
                 remote_im_append_contact_log(
                     &contact,
                     "info",
-                    "[应答委托] 已转交应答".to_string(),
+                    "[专家会话] 已搬运为引导消息，等待当前轮次收口".to_string(),
                 );
             }
-            Err(err) => return Err(format!(
-                "创建远程应答委托失败，conversation_id={}，contact_id={}，event_id={}，error={}",
-                conversation_id, contact.id, event.id, err
+            Ok(ingress) => {
+                trigger_chat_event_after_ingress(state, ingress);
+                outcome = RemoteImReplyDispatchOutcome::DispatchStarted;
+                remote_im_append_contact_log(
+                    &contact,
+                    "info",
+                    "[专家会话] 已搬运为引导消息，直接开跑".to_string(),
+                );
+            }
+            Err(err) => runtime_log_error(format!(
+                "[聊天] 失败 任务=搬运引导消息到专家会话 联系人={} 原因={}",
+                remote_im_contact_log_label(&contact), err
             )),
         }
     }
@@ -485,14 +457,15 @@ async fn process_remote_im_reply_debounce(
     let conversation_id = entry.event.conversation_id.clone();
     let (history, batch) = {
         let state_for_blocking = state.clone();
-        let conversation_id_for_blocking = conversation_id.clone();
+        let secretary_conversation_id = entry.secretary_conversation_id.clone();
         let start_message_id = entry.start_message_id.clone();
         let end_message_id = entry.end_message_id.clone();
         tokio::task::spawn_blocking(move || {
             // 点名与非点名读同一个完整区间：严禁只读最后一条点名消息。
+            // 区间来自秘书子会话的流水，专家会话只负责接收搬运结果。
             read_remote_im_debounce_secretary_messages(
                 &state_for_blocking,
-                &conversation_id_for_blocking,
+                &secretary_conversation_id,
                 &start_message_id,
                 &end_message_id,
             )
@@ -512,7 +485,6 @@ async fn process_remote_im_reply_debounce(
         &batch,
         &agents,
         entry.path == RemoteImReplyInspectionPath::Mention,
-        Some(&entry),
     )
     .await
 }
@@ -536,7 +508,13 @@ fn read_remote_im_debounce_secretary_messages(
     )?
     .map(|page| page.messages)
     .unwrap_or_default();
-    let mut batch = vec![start];
+    // 秘书子会话同时存放用户与助手流水；搬运回专家会话的区间只收非 assistant 消息，
+    // 防止专家自己发出的回复从秘书会话再次被搬回专家会话造成重复气泡。
+    let mut batch = if start.role.trim() != "assistant" {
+        vec![start]
+    } else {
+        Vec::new()
+    };
     if start_message_id == end_message_id {
         return Ok((history, batch));
     }
@@ -556,7 +534,9 @@ fn read_remote_im_debounce_secretary_messages(
         for message in page.messages {
             after_message_id = message.id.clone();
             reached_end = message.id == end_message_id;
-            batch.push(message);
+            if message.role.trim() != "assistant" {
+                batch.push(message);
+            }
             if reached_end {
                 break;
             }

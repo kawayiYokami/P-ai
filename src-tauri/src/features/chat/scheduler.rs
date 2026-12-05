@@ -983,24 +983,21 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
     // 2. 判断是否需要激活主助理。
     // 这一步故意放在“写历史之后”，避免出现前端先开流式、
     // 但本批消息还没正式落入历史的时序错乱。
-    let all_activated_remote_im_sources =
-        collect_activated_remote_im_sources(&events, &event_activate_flags);
-    let mut secretary_remote_im_sources = all_activated_remote_im_sources
-        .iter()
-        .filter(|source| source.remote_contact_type.trim().eq_ignore_ascii_case("group"))
-        .cloned()
-        .collect::<Vec<_>>();
-    // 私聊直接进入绑定会话的主助理串行轮次；群聊才由秘书独立判断，并创建或续用远程应答委托。
-    let activated_remote_im_sources = all_activated_remote_im_sources
-        .into_iter()
-        .filter(|source| !source.remote_contact_type.trim().eq_ignore_ascii_case("group"))
-        .collect::<Vec<_>>();
+    //
+    // 群聊事件的归属由队列模式决定：Guided 是秘书搬运来的待处理片段，直接激活专家会话。
+    let activated_remote_im_sources = collect_remote_im_sources_matching(
+        &events,
+        &event_activate_flags,
+        |event| {
+            !remote_im_event_requires_reply_delegate(event)
+                || remote_im_event_is_guided_direct_dispatch(event)
+        },
+    );
     let mut should_activate = events
         .iter()
         .zip(event_activate_flags.iter().copied())
         .any(|(event, should_activate)| {
-            should_activate && (!matches!(event.source, ChatEventSource::RemoteIm)
-                || !remote_im_event_requires_reply_delegate(event))
+            remote_im_event_allows_assistant_activation(event, should_activate)
         });
     // 写历史是 worker 第一步；写完再看要不要激活。
     // 读到结束信号就不激活：不建轮次、不装配上下文、不发请求，直接落到下面的非激活收尾
@@ -1014,7 +1011,10 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
             conversation_id
         ));
     }
-    let has_remote_group_messages = events.iter().any(remote_im_event_requires_reply_delegate);
+    let has_remote_group_messages = events.iter().any(|event| {
+        remote_im_event_requires_reply_delegate(event)
+            && !remote_im_event_is_guided_direct_dispatch(event)
+    });
     if has_remote_group_messages {
         process_persisted_remote_im_events_individually(
             state,
@@ -1026,285 +1026,9 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
             &scheduler_agents,
         )
         .await;
-        // 远程应答委托不参与主轮次收尾。
-        if !secretary_remote_im_sources.is_empty() {
-            secretary_remote_im_sources.clear();
-        }
     }
-    let mut remote_im_skip_decision = None::<String>;
-    let mut activating_session_info = events.first().map(|event| event.session_info.clone());
-    if should_activate && !secretary_remote_im_sources.is_empty() {
-        if let Some(contact) = remote_im_resolve_secretary_contact(state, &activated_remote_im_sources)? {
-            match remote_im_resolve_contact_assistant_context(state, &contact) {
-                Ok(resolved_assistant) => {
-                    set_conversation_remote_im_assistant_context(
-                        state,
-                        conversation_id,
-                        Some(resolved_assistant),
-                    )?;
-                }
-                Err(err) => {
-                    should_activate = false;
-                    remote_im_skip_decision = Some("no_reply".to_string());
-                    set_conversation_remote_im_assistant_context(state, conversation_id, None)?;
-                    runtime_log_warn(format!(
-                        "[聊天] 跳过：当前助理上下文非法 原因={}",
-                        err
-                    ));
-                    remote_im_append_contact_log(
-                        &contact,
-                        "warn",
-                        format!(
-                            "[联系人入场] 跳过: contact={}, reason={}",
-                            remote_im_contact_log_label(&contact),
-                            err
-                        ),
-                    );
-                    let follow_up_sources = remote_im_finalize_round_completion(
-                        state,
-                        &activated_remote_im_sources,
-                        Some("no_reply"),
-                        None,
-                        None,
-                        &history_flush_time,
-                    )?;
-                    if !follow_up_sources.is_empty() {
-                        runtime_log_warn(format!(
-                            "[聊天] 跳过：激活被跳过但仍有待办续跑，当前先不续 待办数={}",
-                            follow_up_sources.len()
-                        ));
-                    }
-                }
-            }
-            if should_activate {
-                let current_assistant =
-                    remote_im_secretary_current_assistant_context(state, conversation_id)?;
-                activating_session_info = Some(ChatSessionInfo {
-                    agent_id: current_assistant.agent_id.clone(),
-                });
-                let previous_history_messages = persisted_recent_messages_before_flush.as_slice();
-                let secretary_recent_history = remote_im_collect_secretary_recent_messages(
-                    previous_history_messages,
-                    7,
-                    &contact,
-                    &scheduler_agents,
-                    &current_assistant,
-                );
-                let secretary_new_batch_messages = remote_im_collect_secretary_recent_messages(
-                    &persisted_batch_messages,
-                    persisted_batch_messages.len(),
-                    &contact,
-                    &scheduler_agents,
-                    &current_assistant,
-                );
-                let work_ledger = build_remote_im_assistant_work_ledger(
-                    state,
-                    &contact.id,
-                    &conversation_id,
-                )
-                .unwrap_or_else(|err| {
-                    runtime_log_warn(format!(
-                        "[聊天] 降级：工作账本读取失败 原因={}",
-                        err
-                    ));
-                    "（无）".to_string()
-                });
-                let active_remote_reply_delegate_ids =
-                    remote_im_reply_delegate_active_ids_for_contact(state, &contact.id)?;
-                // 环节 3：应答判断。本批消息交给快速模型；开始与结束各一条，结论不在这里展开。
-                runtime_log_info(format!(
-                    "[聊天] 开始 联系人={} 方式=快速模型",
-                    remote_im_contact_log_label(&contact)
-                ));
-                let decision = match run_remote_im_secretary_decision(
-                    state,
-                    &contact,
-                    &current_assistant,
-                    &secretary_recent_history,
-                    &secretary_new_batch_messages,
-                    &work_ledger,
-                    &active_remote_reply_delegate_ids,
-                )
-                .await
-                {
-                    Ok(result) => result,
-                    Err(err) => {
-                        runtime_log_warn(format!(
-                            "[聊天] 降级：快速模型失败，按不回处理 原因={}",
-                            err
-                        ));
-                        remote_im_append_contact_log(
-                            &contact,
-                            "warn",
-                            format!(
-                                "[应答判断] 失败: contact={}, 原因=快速模型调用失败, error={}",
-                                remote_im_contact_log_label(&contact),
-                                err
-                            ),
-                        );
-                        RemoteImSecretaryDecision {
-                            should_reply: false,
-                            target_delegate_id: None,
-                            reason: format!("秘书判断失败，已降级为不回复：{err}"),
-                            model_name: String::new(),
-                            emit_log: true,
-                        }
-                    }
-                };
-                if decision.emit_log {
-                    runtime_log_info(format!(
-                        "[聊天] 结束 联系人={} 应回={} 模型={} 原因={}",
-                        remote_im_contact_log_label(&contact),
-                        remote_im_yes_no(decision.should_reply),
-                        if decision.model_name.trim().is_empty() {
-                            "未调用"
-                        } else {
-                            decision.model_name.as_str()
-                        },
-                        decision.reason
-                    ));
-                    remote_im_append_contact_log(
-                        &contact,
-                        "info",
-                        format!(
-                            "[应答判断] 结束: contact={}, 应回={}, 模型={}, 原因={}",
-                            remote_im_contact_log_label(&contact),
-                            remote_im_yes_no(decision.should_reply),
-                            if decision.model_name.trim().is_empty() {
-                                "未调用"
-                            } else {
-                                decision.model_name.as_str()
-                            },
-                            decision.reason
-                        ),
-                    );
-                }
-                if !decision.should_reply {
-                    should_activate = false;
-                    remote_im_skip_decision = Some("no_reply".to_string());
-                    let follow_up_sources = remote_im_finalize_round_completion(
-                        state,
-                        &activated_remote_im_sources,
-                        Some("no_reply"),
-                        None,
-                        None,
-                        &history_flush_time,
-                    )?;
-                    if !follow_up_sources.is_empty() {
-                        runtime_log_warn(format!(
-                            "[聊天] 跳过：判定不回复后仍有待办续跑，当前先不续 待办数={}",
-                            follow_up_sources.len()
-                        ));
-                    }
-                } else if let (Some(target_delegate_id), Some(guidance_message)) = (
-                    decision.target_delegate_id.as_deref(),
-                    persisted_batch_messages
-                        .iter()
-                        .rev()
-                        .find(|message| message.role.trim().eq_ignore_ascii_case("user"))
-                        .cloned(),
-                ) {
-                    match remote_im_reply_delegate_enqueue_guidance(
-                        state,
-                        target_delegate_id,
-                        guidance_message,
-                        None,
-                    ) {
-                        Ok(()) => {
-                            should_activate = false;
-                            remote_im_skip_decision =
-                                Some("remote_reply_delegate_guidance".to_string());
-                            runtime_log_info(format!(
-                                "[聊天] 引导已投递 联系人={}",
-                                remote_im_contact_log_label(&contact)
-                            ));
-                        }
-                        Err(err) => runtime_log_warn(format!(
-                            "[聊天] 引导投递降级：保留当前批次改走新委托 原因={}",
-                            err
-                        )),
-                    }
-                } else if let (Some(source), Some(trigger_message_id)) = (
-                    activated_remote_im_sources.first().cloned(),
-                    persisted_batch_messages
-                        .iter()
-                        .rev()
-                        .find(|message| message.role.trim().eq_ignore_ascii_case("user"))
-                        .map(|message| message.id.clone()),
-                ) {
-                    let should_apply_dynamic_wake =
-                        effective_remote_im_contact_response_strategy(&contact) == "smart_judge";
-                    let patience_seconds = remote_im_channel_behavior_settings_for_contact(state, &contact)
-                        .patience_seconds;
-                    if should_apply_dynamic_wake {
-                        if let Err(err) = remote_im_mark_contact_present_and_schedule_after_entry_compaction(
-                            state,
-                            &contact.id,
-                            conversation_id,
-                            &trigger_message_id,
-                            patience_seconds,
-                            "应答判断决定发起答复",
-                        ) {
-                            runtime_log_warn(format!(
-                                "[聊天] 降级：应答判断后刷新在场状态、压缩或计时失败 原因={}",
-                                err
-                            ));
-                        }
-                    } else {
-                        remote_im_mark_contact_present_and_schedule(
-                            state,
-                            &contact.id,
-                            patience_seconds,
-                            "应答判断决定发起答复",
-                        )?;
-                    }
-                    // 未来的自己请停手：这里会把触发消息塞进远程应答委托，
-                    // 属于后端生成链路。绝对不能读取 frontend_display_only，
-                    // 否则工具历史会被展示投影污染后继续进模型/持久化流程。
-                    let trigger_message = conversation_service_v2().get_raw_message_by_id(
-                        state,
-                        conversation_id,
-                        &trigger_message_id,
-                    )?;
-                    match spawn_remote_im_reply_delegate(
-                        state,
-                        &contact.id,
-                        conversation_id,
-                        &trigger_message,
-                        &ChatSessionInfo {
-                            agent_id: current_assistant.agent_id.clone(),
-                        },
-                        source,
-                        remote_im_channel_behavior_settings_for_contact(state, &contact)
-                            .patience_seconds,
-                        effective_remote_im_contact_response_strategy(&contact) == "smart_judge",
-                        false,
-                        None,
-                    ) {
-                        Ok(_delegate_id) => {
-                            should_activate = false;
-                            remote_im_skip_decision = Some("remote_reply_delegate".to_string());
-                            remote_im_append_contact_log(
-                                &contact,
-                                "info",
-                                "[应答委托] 已转交应答".to_string(),
-                            );
-                        }
-                        Err(err) => {
-                            should_activate = false;
-                            remote_im_skip_decision = Some("remote_reply_delegate_start_failed".to_string());
-                            runtime_log_error(format!(
-                                "[聊天] 失败：创建失败 原因={}",
-                                err
-                            ));
-                        }
-                    }
-                }
-            }
-        } else {
-            set_conversation_remote_im_assistant_context(state, conversation_id, None)?;
-        }
-    }
+    let remote_im_skip_decision = None::<String>;
+    let activating_session_info = events.first().map(|event| event.session_info.clone());
     let guided_event_ids = events
         .iter()
         .filter(|event| event.queue_mode == ChatQueueMode::Guided)
