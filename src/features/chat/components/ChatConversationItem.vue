@@ -112,7 +112,7 @@
                 class="ecall-conv-dot shrink-0 rounded-full bg-base-content"
                 aria-hidden="true"
               ></span>
-              <span class="min-w-0 truncate" :class="busy ? 'ecall-conv-typing' : 'opacity-60'">
+              <span class="min-w-0 truncate" :class="isTypingHeadline ? 'ecall-conv-typing' : 'opacity-60'">
                 {{ latestPreviewLine }}
               </span>
             </div>
@@ -121,7 +121,6 @@
                  两者语义无关，所以不合并、不为了省位置改写未读的既有形态。 -->
             <div class="ecall-conv-tail flex shrink-0 items-center gap-3">
               <span v-if="pipelineStatus === 'error'" class="badge badge-error badge-xs">{{ t("common.failed") }}</span>
-              <span v-else-if="busyDetailText" class="text-xs text-base-content/60">{{ busyDetailText }}</span>
               <!-- 待定问题数：提醒，不是警报。info 色填充 + 问号图标，
                    形状与未读红圆明确不同，避免又一次「两个数字挨着被读成一个量词」。 -->
               <span
@@ -341,14 +340,7 @@ function runtimeStateText(runtimeState?: ChatConversationOverviewItem["runtimeSt
   return t("chat.runtimeIdle");
 }
 
-// 运行中：通用流式由摘要行的「正在输入…」承担，这里只补充更具体的阶段
-const busyDetailText = computed(() => {
-  const runtimeState = props.item.runtimeState;
-  if (runtimeState && runtimeState !== "idle" && runtimeState !== "assistant_streaming") {
-    return runtimeStateText(runtimeState);
-  }
-  return "";
-});
+// 运行中：主行已经说明是哪件事（整理中/归档中/压缩中），右端不再重复一遍阶段。
 
 const unreadBadge = computed(() =>
   conversationUnreadBadge(props.item, props.activeConversationId),
@@ -361,8 +353,20 @@ const pendingQuestionTitle = computed(() =>
   t("chat.pendingQuestionsTooltip", { count: pendingQuestionBadge.value }),
 );
 
+// 运行中：主行按 runtimeState 说清是哪件事，压缩/归档不冒充「正在输入」。
+// 真正流式才是「正在输入......」并带闪烁；整理上下文/归档/压缩各有自己的词。
+const busyHeadline = computed(() => {
+  const runtimeState = props.item.runtimeState;
+  if (runtimeState === "organizing_context" || runtimeState === "archiving" || runtimeState === "compacting") {
+    return runtimeStateText(runtimeState);
+  }
+  return t("chat.runtimeTyping");
+});
+
+const isTypingHeadline = computed(() => busy.value && busyHeadline.value === t("chat.runtimeTyping"));
+
 const latestPreviewLine = computed(() => {
-  if (busy.value) return t("chat.runtimeTyping");
+  if (busy.value) return busyHeadline.value;
   const previews = normalizedPreviewMessages.value;
   const latestPreview = [...previews].reverse().find(hasVisiblePreview);
   if (!latestPreview) return t("chat.conversationNoPreview");
