@@ -226,7 +226,6 @@ function todoTextClass(status: NormalizedTodo["status"]): string {
   height: 0.5rem;
   border-radius: 9999px;
   background: var(--color-primary);
-  animation: todo-dot-pulse 1.8s ease-in-out infinite;
 }
 
 .todo-dot-idle {
@@ -235,15 +234,5 @@ function todoTextClass(status: NormalizedTodo["status"]): string {
   border-radius: 9999px;
   background: var(--color-base-content);
   opacity: 0.4;
-}
-
-@keyframes todo-dot-pulse {
-  0%,
-  100% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--color-primary) 45%, transparent);
-  }
-  60% {
-    box-shadow: 0 0 0 6px transparent;
-  }
 }
 </style>
