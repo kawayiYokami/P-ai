@@ -294,15 +294,15 @@ async fn process_persisted_remote_im_events_individually_now(
             continue;
         }
 
-        // 切片 1：不再创建或续用应答委托，统一把待处理片段作为 Guided 引导消息
-        // 搬运给专家会话（不冻结快照）；委托入口保留，本轮只是不再走它。
+        // 巡检决定回应后，将待回应片段封装为 Guided 引导消息一次性搬运给专家会话；
+        // 未触发回应的流水留在秘书仓，不扰动专家会话上下文前缀以保持缓存命中稳定。
         let patience_seconds = remote_im_channel_behavior_settings_for_contact(state, &contact)
             .patience_seconds;
         if let Err(err) = remote_im_mark_contact_present_and_schedule(
             state,
             &contact.id,
             patience_seconds,
-            "巡检决定搬运待处理片段到专家会话",
+            "巡检决定搬运待回应片段到专家会话",
         ) {
             runtime_log_warn(format!(
                 "[聊天] 在场状态或计时刷新降级 联系人={} 原因={}",
@@ -489,6 +489,29 @@ async fn process_remote_im_reply_debounce(
     .await
 }
 
+fn trim_remote_im_inspection_batch_to_limits(batch: Vec<ChatMessage>) -> Vec<ChatMessage> {
+    const MAX_INSPECTION_BATCH_MESSAGES: usize = 50;
+    const MAX_INSPECTION_BATCH_BYTES: usize = 10 * 1024;
+    if batch.is_empty() {
+        return batch;
+    }
+    let mut kept_rev = Vec::with_capacity(batch.len().min(MAX_INSPECTION_BATCH_MESSAGES));
+    let mut total_bytes = 0usize;
+    for message in batch.into_iter().rev() {
+        let msg_bytes = serde_json::to_vec(&message).map(|bytes| bytes.len()).unwrap_or(0);
+        if !kept_rev.is_empty()
+            && (kept_rev.len() >= MAX_INSPECTION_BATCH_MESSAGES
+                || total_bytes.saturating_add(msg_bytes) > MAX_INSPECTION_BATCH_BYTES)
+        {
+            break;
+        }
+        total_bytes = total_bytes.saturating_add(msg_bytes);
+        kept_rev.push(message);
+    }
+    kept_rev.reverse();
+    kept_rev
+}
+
 fn read_remote_im_debounce_secretary_messages(
     state: &AppState,
     conversation_id: &str,
@@ -508,15 +531,15 @@ fn read_remote_im_debounce_secretary_messages(
     )?
     .map(|page| page.messages)
     .unwrap_or_default();
-    // 秘书子会话同时存放用户与助手流水；搬运回专家会话的区间只收非 assistant 消息，
-    // 防止专家自己发出的回复从秘书会话再次被搬回专家会话造成重复气泡。
+    // 秘书子会话同时存放用户与助手流水；巡检批（搬运到主/专家会话的待回应片段）只收非 assistant 消息，
+    // 并限制在 50 条 / 10 KiB 内（超限时保留最新尾部消息），防止一次性灌入过多冗余上下文。
     let mut batch = if start.role.trim() != "assistant" {
         vec![start]
     } else {
         Vec::new()
     };
     if start_message_id == end_message_id {
-        return Ok((history, batch));
+        return Ok((history, trim_remote_im_inspection_batch_to_limits(batch)));
     }
     let mut after_message_id = start_message_id.to_string();
     loop {
@@ -542,7 +565,7 @@ fn read_remote_im_debounce_secretary_messages(
             }
         }
         if reached_end {
-            return Ok((history, batch));
+            return Ok((history, trim_remote_im_inspection_batch_to_limits(batch)));
         }
         if !has_more {
             return Err(format!("防抖终点消息不存在：{end_message_id}"));

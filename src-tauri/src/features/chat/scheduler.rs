@@ -984,7 +984,7 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
     // 这一步故意放在“写历史之后”，避免出现前端先开流式、
     // 但本批消息还没正式落入历史的时序错乱。
     //
-    // 群聊事件的归属由队列模式决定：Guided 是秘书搬运来的待处理片段，直接激活专家会话。
+    // 群聊事件的归属由队列模式决定：Guided 是秘书搬运来的待回应片段，直接激活专家会话。
     let activated_remote_im_sources = collect_remote_im_sources_matching(
         &events,
         &event_activate_flags,

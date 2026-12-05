@@ -2330,7 +2330,7 @@
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
 
-    /// 切片 1：点名后由巡检把秘书流水里的待处理片段搬成专家会话的 1 条 Guided 事件，
+    /// 点名后由巡检把秘书流水里的待回应片段搬成专家会话的 1 条 Guided 事件，
     /// 不再创建 `remote_im_reply` 应答委托。
     ///
     /// 钉住的退化：群聊点名仍走 Normal、或仍然起应答委托。
@@ -7175,4 +7175,45 @@
         assert_eq!(batch_ids_2, vec!["msg-u2"]);
 
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    #[test]
+    fn remote_im_inspection_batch_should_cap_at_50_messages_and_10kib() {
+        let make_msg = |id: String, text: String| ChatMessage {
+            id,
+            role: "user".to_string(),
+            created_at: now_iso(),
+            speaker_agent_id: None,
+            parts: vec![MessagePart::Text {
+                text,
+                reasoning_content: None,
+            }],
+            extra_text_blocks: Vec::new(),
+            provider_meta: None,
+            tool_call: None,
+            mcp_call: None,
+            meme_annotations: None,
+        };
+
+        // 超过 50 条时保留最新 50 条
+        let many = (0..65)
+            .map(|i| make_msg(format!("m-{i}"), format!("msg-{i}")))
+            .collect::<Vec<_>>();
+        let capped_count = trim_remote_im_inspection_batch_to_limits(many);
+        assert_eq!(capped_count.len(), 50);
+        assert_eq!(capped_count.first().map(|m| m.id.as_str()), Some("m-15"));
+        assert_eq!(capped_count.last().map(|m| m.id.as_str()), Some("m-64"));
+
+        // 超过 10 KiB 时保留不超过 10 KiB 的最新消息
+        let heavy = (0..10)
+            .map(|i| make_msg(format!("h-{i}"), "a".repeat(2500)))
+            .collect::<Vec<_>>();
+        let capped_bytes = trim_remote_im_inspection_batch_to_limits(heavy);
+        assert!(capped_bytes.len() < 10);
+        let total_bytes: usize = capped_bytes
+            .iter()
+            .map(|m| serde_json::to_vec(m).expect("serialize").len())
+            .sum();
+        assert!(total_bytes <= 10 * 1024);
+        assert_eq!(capped_bytes.last().map(|m| m.id.as_str()), Some("h-9"));
     }
