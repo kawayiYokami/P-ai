@@ -23,6 +23,7 @@
 - **委托（delegate）**：独立委托会话中执行的子任务，默认将 `delegate_result` 回写根会话。
 - **待回应片段（巡检批）**：同一实体在不同角色视角下的命名——秘书巡检视角称「巡检批」，主/专家会话视角称「待回应片段」。指巡检判定需要回应时从秘书子会话游标之后截取并一次性搬运到主/专家会话的非助手消息片段（单批上限 **50 条 / 10 KiB**，超限保留最新尾部；落盘后成为引导消息）。巡检读取但未投放的区间仅称「未巡检流水」。
 - **会话运行时槽（`ConversationRuntimeSlot`）**：会话级纯内存账本，不落盘，重启清空。
+- **工具会话键（`chat_session_key` / `tool_session_id` / 工具层的 `session_id`）**：`agent_id::conversation_id`，远端回复委托还会多出第三段 `remote_reply_delegate:xxx`。它不等于 `conversation_id`；需要会话 id 时用 `delegate_session_conversation_id()` 解析，禁止把复合键直接当会话 id 传递。
 - **概览项（overview item）**：未归档会话列表行；会话级内存态字段统一随概览项下发前端，禁止另建推送通道。
 
 # 一、事实
