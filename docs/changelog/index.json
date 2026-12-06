@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-04T11:59:14.005Z",
-  "latestVersion": "v0.99.6",
+  "generatedAt": "2026-12-06T02:34:11.696Z",
+  "latestVersion": "v0.99.7",
   "releases": [
+    {
+      "version": "v0.99.7",
+      "path": "docs/changelog/releases/v0.99.7.md",
+      "summary": "远程群聊现在把每条群消息完整记进侧栏的「秘书会话」：那一页只读、只记流水，助手不会把回复写回去；应答仍由原会话按正常流程执行。首页多了秘书磁贴，随时可以翻"
+    },
     {
       "version": "v0.99.6",
       "path": "docs/changelog/releases/v0.99.6.md",
