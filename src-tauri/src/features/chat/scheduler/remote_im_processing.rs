@@ -481,7 +481,7 @@ async fn process_remote_im_reply_debounce(
     }?;
     let mut event = entry.event.clone();
     event.messages = batch.clone();
-    let reply_length_constraint = (entry.max_chars > 0).then_some(RemoteImReplyLengthConstraint {
+    let reply_length_constraint = Some(RemoteImReplyLengthConstraint {
         mode: if entry.focus {
             RemoteImReplyLengthMode::Focus
         } else {

@@ -201,16 +201,63 @@ struct RemoteImReplyLengthConstraint {
     max_chars: u32,
 }
 
-/// 生成注入到当轮用户元信息层的远程群聊回复长度提醒文案。
-fn remote_im_reply_length_prompt_block(constraint: RemoteImReplyLengthConstraint) -> String {
-    let max_chars = constraint.max_chars.max(1);
-    match constraint.mode {
-        RemoteImReplyLengthMode::Normal => {
-            format!("请在 {max_chars} 个字内进行回应。")
+/// 生成注入到当轮用户元信息层的远程群聊回复长度提醒文案；`max_chars == 0` 时返回 `None` 表示不注入。
+fn remote_im_reply_length_prompt_block(
+    constraint: RemoteImReplyLengthConstraint,
+    ui_language: &str,
+) -> Option<String> {
+    if constraint.max_chars == 0 {
+        return None;
+    }
+    let max_chars = constraint.max_chars;
+    let lang = ui_language.trim().to_ascii_lowercase();
+    let text = if lang.starts_with("en") {
+        match constraint.mode {
+            RemoteImReplyLengthMode::Normal => {
+                format!("Reply within {max_chars} characters.")
+            }
+            RemoteImReplyLengthMode::Focus => {
+                format!("Answer carefully in at most {max_chars} characters.")
+            }
         }
-        RemoteImReplyLengthMode::Focus => {
-            format!("请认真回答，最多 {max_chars} 字。")
+    } else if lang == "zh-tw" || lang == "zh-hant" {
+        match constraint.mode {
+            RemoteImReplyLengthMode::Normal => {
+                format!("請在 {max_chars} 個字內進行回應。")
+            }
+            RemoteImReplyLengthMode::Focus => {
+                format!("請認真回答，最多 {max_chars} 字。")
+            }
         }
+    } else {
+        match constraint.mode {
+            RemoteImReplyLengthMode::Normal => {
+                format!("请在 {max_chars} 个字内进行回应。")
+            }
+            RemoteImReplyLengthMode::Focus => {
+                format!("请认真回答，最多 {max_chars} 字。")
+            }
+        }
+    };
+    Some(text)
+}
+
+/// 将远程群聊回复长度提醒（若有效）追加到当轮用户元信息文本末尾。
+fn append_remote_im_reply_length_to_meta_text(
+    existing_meta: &str,
+    constraint: Option<RemoteImReplyLengthConstraint>,
+    ui_language: &str,
+) -> String {
+    let trimmed_existing = existing_meta.trim();
+    let Some(length_block) = constraint
+        .and_then(|item| remote_im_reply_length_prompt_block(item, ui_language))
+    else {
+        return existing_meta.to_string();
+    };
+    if trimmed_existing.is_empty() {
+        length_block
+    } else {
+        format!("{trimmed_existing}\n{length_block}")
     }
 }
 

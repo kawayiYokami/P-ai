@@ -7220,15 +7220,272 @@
 
     #[test]
     fn remote_im_reply_length_prompt_block_should_render_normal_and_focus_reminders() {
-        let normal = remote_im_reply_length_prompt_block(RemoteImReplyLengthConstraint {
+        assert_eq!(
+            remote_im_reply_length_prompt_block(
+                RemoteImReplyLengthConstraint {
+                    mode: RemoteImReplyLengthMode::Normal,
+                    max_chars: 20,
+                },
+                "zh-CN",
+            )
+            .as_deref(),
+            Some("请在 20 个字内进行回应。")
+        );
+        assert_eq!(
+            remote_im_reply_length_prompt_block(
+                RemoteImReplyLengthConstraint {
+                    mode: RemoteImReplyLengthMode::Focus,
+                    max_chars: 200,
+                },
+                "zh-CN",
+            )
+            .as_deref(),
+            Some("请认真回答，最多 200 字。")
+        );
+        assert_eq!(
+            remote_im_reply_length_prompt_block(
+                RemoteImReplyLengthConstraint {
+                    mode: RemoteImReplyLengthMode::Normal,
+                    max_chars: 30,
+                },
+                "en-US",
+            )
+            .as_deref(),
+            Some("Reply within 30 characters.")
+        );
+        assert_eq!(
+            remote_im_reply_length_prompt_block(
+                RemoteImReplyLengthConstraint {
+                    mode: RemoteImReplyLengthMode::Focus,
+                    max_chars: 120,
+                },
+                "en-US",
+            )
+            .as_deref(),
+            Some("Answer carefully in at most 120 characters.")
+        );
+        // max_chars = 0 不注入，保留原有 meta_text。
+        let zero = RemoteImReplyLengthConstraint {
             mode: RemoteImReplyLengthMode::Normal,
-            max_chars: 20,
-        });
-        assert_eq!(normal, "请在 20 个字内进行回应。");
+            max_chars: 0,
+        };
+        assert_eq!(remote_im_reply_length_prompt_block(zero, "zh-CN"), None);
+        assert_eq!(
+            append_remote_im_reply_length_to_meta_text("existing-meta", Some(zero), "zh-CN"),
+            "existing-meta"
+        );
+    }
 
-        let focus = remote_im_reply_length_prompt_block(RemoteImReplyLengthConstraint {
-            mode: RemoteImReplyLengthMode::Focus,
-            max_chars: 200,
-        });
-        assert_eq!(focus, "请认真回答，最多 200 字。");
+    #[test]
+    fn remote_im_group_reply_batch_focus_should_only_inspect_trimmed_batch() {
+        let state = remote_im_test_state();
+        let mut contact = remote_im_test_contact("contact-trimmed-focus", "");
+        contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-trimmed-focus".to_string();
+
+        let make_group_msg = |id: &str, text: &str| ChatMessage {
+            id: id.to_string(),
+            role: "user".to_string(),
+            created_at: now_iso(),
+            speaker_agent_id: None,
+            parts: vec![MessagePart::Text {
+                text: text.to_string(),
+                reasoning_content: None,
+            }],
+            extra_text_blocks: vec![format!(
+                "[远程IM] 渠道=test 联系人类型=group 联系人ID={}",
+                contact.remote_contact_id
+            )],
+            provider_meta: None,
+            tool_call: None,
+            mcp_call: None,
+            meme_annotations: None,
+        };
+
+        // 头部第 1 条含焦点词「分析」，但超过 50 条后会被裁剪掉，尾部 50 条无焦点词 → false。
+        let mut head_only_range = vec![make_group_msg("msg-0", "请分析一下这个问题")];
+        for i in 1..60 {
+            head_only_range.push(make_group_msg(&format!("msg-{i}"), "普通闲聊"));
+        }
+        assert!(!remote_im_group_reply_batch_focus(
+            &state,
+            &contact,
+            &head_only_range,
+            Some("msg-59"),
+        ));
+
+        // 尾部 50 条内出现焦点词「分析」 → true。
+        let mut tail_hit_range = head_only_range;
+        tail_hit_range[55] = make_group_msg("msg-55", "请分析一下尾部的这个问题");
+        assert!(remote_im_group_reply_batch_focus(
+            &state,
+            &contact,
+            &tail_hit_range,
+            Some("msg-59"),
+        ));
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
+    }
+
+    #[tokio::test]
+    async fn remote_im_reply_length_chain_should_propagate_from_debounce_to_guided_event_and_meta_text() {
+        let state = remote_im_test_state();
+        let mut behavior = RemoteImChannelBehaviorSettings::default();
+        behavior.group_reply_pacing.assistant_debounce_seconds = 300;
+        behavior.group_reply_pacing.secretary_inspection_seconds = 300;
+        write_config(
+            &state.config_path,
+            &AppConfig {
+                remote_im_channels: vec![remote_im_test_channel("channel-a", behavior)],
+                ..AppConfig::default()
+            },
+        )
+        .expect("write config");
+        state_write_agents_cached(
+            &state,
+            &[remote_im_test_agent(DEFAULT_AGENT_ID, "主助理"), default_user_persona()],
+        )
+        .expect("write agents");
+
+        let contact_for = |contact_id: &str, group_id: &str, keyword: &str| {
+            let mut contact = remote_im_test_contact(contact_id, "");
+            contact.remote_contact_type = "group".to_string();
+            contact.remote_contact_id = group_id.to_string();
+            contact.remote_contact_name = group_id.to_string();
+            contact.activation_mode = "keyword".to_string();
+            contact.activation_keywords = vec![keyword.to_string()];
+            contact.bound_conversation_id = None;
+            contact.bound_agent_id = Some(DEFAULT_AGENT_ID.to_string());
+            contact
+        };
+        let contact_normal = contact_for("contact-len-normal", "group-len-normal", "fairy");
+        let contact_focus = contact_for("contact-len-focus", "group-len-focus", "muse");
+        state_service_upsert_remote_im_contact(&state, &contact_normal)
+            .expect("write normal contact");
+        state_service_upsert_remote_im_contact(&state, &contact_focus)
+            .expect("write focus contact");
+
+        // 群 A：点名但无焦点词 -> 仍走常规档 20。
+        let enq_a1 = remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-len-normal",
+                "常规测试群",
+                &format!("len-a-1-{}", Uuid::new_v4()),
+                "fairy 锚点",
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue normal anchor");
+        remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-len-normal",
+                "常规测试群",
+                &format!("len-a-2-{}", Uuid::new_v4()),
+                "fairy 看看今天天气",
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue normal msg");
+
+        // 群 B：点名且含焦点词「分析」 -> 走焦点档 200。
+        let enq_b1 = remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-len-focus",
+                "焦点测试群",
+                &format!("len-b-1-{}", Uuid::new_v4()),
+                "muse 锚点",
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue focus anchor");
+        remote_im_enqueue_message_internal(
+            remote_im_test_group_enqueue_input(
+                "group-len-focus",
+                "焦点测试群",
+                &format!("len-b-2-{}", Uuid::new_v4()),
+                "muse 分析一下这个方案",
+            ),
+            &state,
+        )
+        .await
+        .expect("enqueue focus msg");
+
+        let expert_normal = enq_a1.conversation_id;
+        let expert_focus = enq_b1.conversation_id;
+        set_conversation_runtime_state(&state, &expert_normal, MainSessionState::AssistantStreaming)
+            .expect("mark normal expert streaming");
+        set_conversation_runtime_state(&state, &expert_focus, MainSessionState::AssistantStreaming)
+            .expect("mark focus expert streaming");
+
+        for contact in [&contact_normal, &contact_focus] {
+            let key = remote_im_group_reply_state_key(&state, &contact.id);
+            let scheduled = lock_remote_im_inspection_schedule_store()
+                .next_inspection
+                .get(&key)
+                .cloned()
+                .expect("group inspection scheduled");
+            remote_im_group_reply_handle_timer(
+                &state,
+                RemoteImGroupReplyTimerAction {
+                    state_key: key,
+                    contact_id: contact.id.clone(),
+                    kind: scheduled.kind,
+                    due_at: scheduled.due_at,
+                    delay: std::time::Duration::ZERO,
+                },
+            )
+            .await;
+        }
+
+        let normal_event = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&expert_normal)
+            .and_then(|slot| slot.pending_queue.front().cloned())
+            .expect("normal guided event enqueued");
+        let focus_event = state
+            .conversation_runtime_slots
+            .lock()
+            .expect("lock slots")
+            .get(&expert_focus)
+            .and_then(|slot| slot.pending_queue.front().cloned())
+            .expect("focus guided event enqueued");
+
+        let normal_constraint = normal_event
+            .runtime_context
+            .as_ref()
+            .and_then(|ctx| ctx.remote_im_reply_length_constraint);
+        assert_eq!(
+            normal_constraint,
+            Some(RemoteImReplyLengthConstraint {
+                mode: RemoteImReplyLengthMode::Normal,
+                max_chars: 20,
+            })
+        );
+        assert_eq!(
+            append_remote_im_reply_length_to_meta_text("user-meta", normal_constraint, "zh-CN"),
+            "user-meta\n请在 20 个字内进行回应。"
+        );
+
+        let focus_constraint = focus_event
+            .runtime_context
+            .as_ref()
+            .and_then(|ctx| ctx.remote_im_reply_length_constraint);
+        assert_eq!(
+            focus_constraint,
+            Some(RemoteImReplyLengthConstraint {
+                mode: RemoteImReplyLengthMode::Focus,
+                max_chars: 200,
+            })
+        );
+        assert_eq!(
+            append_remote_im_reply_length_to_meta_text("user-meta", focus_constraint, "zh-CN"),
+            "user-meta\n请认真回答，最多 200 字。"
+        );
+
+        let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }

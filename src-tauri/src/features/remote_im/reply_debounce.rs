@@ -347,12 +347,40 @@ fn read_remote_im_group_reply_range_to_latest(
         .rev()
         .find(|message| remote_im_group_reply_message_matches_contact(message, contact))
         .map(|message| message.id.clone());
-    let focus = range
+    let focus = remote_im_group_reply_batch_focus(
+        state,
+        contact,
+        &range,
+        end_message_id.as_deref(),
+    );
+    Ok((range, end_message_id, focus))
+}
+
+/// 仅对裁剪后真正会送进模型的待处理批消息判定是否命中焦点词。
+fn remote_im_group_reply_batch_focus(
+    state: &AppState,
+    contact: &RemoteImContact,
+    range: &[ChatMessage],
+    end_message_id: Option<&str>,
+) -> bool {
+    let Some(end_id) = end_message_id else {
+        return false;
+    };
+    let mut batch = Vec::<ChatMessage>::new();
+    for message in range {
+        if message.role.trim() != "assistant" {
+            batch.push(message.clone());
+        }
+        if message.id == end_id {
+            break;
+        }
+    }
+    let trimmed_batch = trim_remote_im_inspection_batch_to_limits(batch);
+    trimmed_batch
         .iter()
         .filter(|message| remote_im_group_reply_message_matches_contact(message, contact))
         .map(render_message_content_for_model)
-        .any(|text| remote_im_group_reply_focus_matches(state, contact, &text));
-    Ok((range, end_message_id, focus))
+        .any(|text| remote_im_group_reply_focus_matches(state, contact, &text))
 }
 
 /// 巡检起止的唯一做法：改运行态 `work_state` 并立刻推一次仪表盘快照。
