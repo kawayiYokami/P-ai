@@ -345,7 +345,14 @@ async fn terminal_request_user_approval(
         "PAI 正在等待你的審批，請開啟應用程式檢視並決定是否允許。",
         "PAI is waiting for your approval. Open the app to review and decide.",
     );
-    if let Err(err) = send_native_notification(&app_handle, &notify_title, &notify_body, true) {
+    let approval_conversation_id = terminal_session_conversation_id(session_id);
+    if let Err(err) = send_native_notification(
+        &app_handle,
+        &notify_title,
+        &notify_body,
+        true,
+        approval_conversation_id.as_deref(),
+    ) {
         runtime_log_warn(format!("[工具] 发送失败: {err}"));
     }
 

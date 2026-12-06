@@ -8,6 +8,11 @@ async fn desktop_screenshot(input: ScreenshotRequest) -> Result<ScreenshotRespon
 const NATIVE_NOTIFICATION_BODY_MAX_CHARS: usize = 180;
 #[cfg(target_os = "windows")]
 const NATIVE_NOTIFICATION_SOUND_DEFAULT: &str = "Default";
+/// 通知 payload 里携带目标会话 id 的键：发送端写入、点击端读出，两侧共用这一个常量。
+const NATIVE_NOTIFICATION_CONVERSATION_ID_KEY: &str = "conversationId";
+/// 点击通知后请求前端切到目标会话的窗口事件名。
+const NOTIFICATION_ACTIVATE_CONVERSATION_EVENT: &str =
+    "easy-call:notification-activate-conversation";
 
 fn native_notification_text_excerpt(raw: &str, max_chars: usize) -> String {
     let normalized = raw
@@ -31,11 +36,16 @@ fn native_notification_text_excerpt(raw: &str, max_chars: usize) -> String {
     out
 }
 
+/// 发送一条系统通知。
+///
+/// `conversation_id` 有值时，它会被写进通知 payload：用户点击通知时，点击处理器
+/// 据此把对话窗口叫到前台并切到该会话。不传则点击只唤起窗口。
 fn send_native_notification(
     app: &AppHandle,
     title: &str,
     body: &str,
     play_sound: bool,
+    conversation_id: Option<&str>,
 ) -> Result<(), String> {
     use tauri_plugin_notification::{NotificationExt, PermissionState};
 
@@ -75,9 +85,98 @@ fn send_native_notification(
         }
     }
 
+    if let Some(conversation_id) = conversation_id.map(str::trim).filter(|id| !id.is_empty()) {
+        builder = builder.extra(NATIVE_NOTIFICATION_CONVERSATION_ID_KEY, conversation_id);
+    }
+
     builder
         .show()
         .map_err(|err| format!("发送原生通知失败：{err}"))
+}
+
+/// 注册「点击系统通知」的唯一处理器。
+///
+/// 通知插件只在上报有好接收方时才进入等待点击的模式（`has_listeners`）；不注册这处
+/// 处理器，点击就是一个没有接收方的事件，窗口不会跳出来。
+pub(crate) fn install_native_notification_action_handler(app: &AppHandle) {
+    use tauri_plugin_notification::NotificationExt;
+
+    let action_app = app.clone();
+    let registered = app.notification().on_action(move |performed| {
+        if performed.action_id() != "tap" {
+            return;
+        }
+        let conversation_id = performed
+            .notification()
+            .and_then(|notification| {
+                notification
+                    .extra()
+                    .get(NATIVE_NOTIFICATION_CONVERSATION_ID_KEY)
+            })
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(ToString::to_string);
+        let app = action_app.clone();
+        tauri::async_runtime::spawn(async move {
+            open_conversation_from_notification_click(&app, conversation_id).await;
+        });
+    });
+    match registered {
+        Ok(()) => runtime_log_info("[系统] 完成 任务=注册系统通知点击处理器".to_string()),
+        Err(err) => runtime_log_warn(format!(
+            "[系统] 失败 任务=注册系统通知点击处理器 原因={err}"
+        )),
+    }
+}
+
+/// 通知被点击：先叫出对话窗口，再按通知携带的会话 id 请前端切过去。
+///
+/// 会话类型要读元信息才知道用哪条切换链路，读盘不能在异步上下文里阻塞，走阻塞池。
+async fn open_conversation_from_notification_click(
+    app: &AppHandle,
+    conversation_id: Option<String>,
+) {
+    if let Err(err) = show_window(app, "chat") {
+        runtime_log_warn(format!(
+            "[系统] 失败 任务=通知点击唤起对话窗口 原因={err}"
+        ));
+        return;
+    }
+    let Some(conversation_id) = conversation_id else {
+        runtime_log_info("[系统] 完成 任务=通知点击唤起对话窗口 会话=未携带".to_string());
+        return;
+    };
+    let state = app.state::<AppState>().inner().clone();
+    let lookup_id = conversation_id.clone();
+    let resolved = offload_blocking("notification_activate_conversation", move || {
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &lookup_id)
+            .map_err(|err| format!("读取会话元信息失败：{err}"))?;
+        Ok((
+            meta.is_remote_im_contact,
+            meta.auto_push_remote_contact_id.clone().unwrap_or_default(),
+        ))
+    })
+    .await;
+    let (is_remote_contact, remote_contact_id) = match resolved {
+        Ok(resolved) => resolved,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[系统] 跳过 任务=通知点击切换会话 会话编号={conversation_id} 原因={err}"
+            ));
+            return;
+        }
+    };
+    let payload = serde_json::json!({
+        "conversationId": conversation_id,
+        "kind": if is_remote_contact { "remote_im_contact" } else { "local_unarchived" },
+        "remoteContactId": remote_contact_id,
+    });
+    window_event_routing::emit_to_audience(app, NOTIFICATION_ACTIVATE_CONVERSATION_EVENT, payload);
+    runtime_log_info(format!(
+        "[系统] 完成 任务=通知点击切换会话 会话编号={conversation_id} 远端联系人={is_remote_contact}"
+    ));
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -102,7 +201,7 @@ async fn demo_send_native_notification(app: AppHandle) -> Result<NativeNotificat
             .notification()
             .permission_state()
             .map_err(|err| format!("读取通知权限失败：{err}"))?;
-        send_native_notification(&app, &title, &body, true)?;
+        send_native_notification(&app, &title, &body, true, None)?;
         let permission_after = app
             .notification()
             .permission_state()

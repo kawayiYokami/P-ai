@@ -106,7 +106,7 @@ async fn run_tool_execution_round(
                 if let Some(state) = tool_abort_state {
                     if let Ok(args) = serde_json::from_str::<Value>(&call.tool_args) {
                         if let Some(script) = args.get("script").and_then(Value::as_str) {
-                            notify_desktop_operation_started(state, script);
+                            notify_desktop_operation_started(state, script, usage_conversation_id);
                         }
                     }
                 }

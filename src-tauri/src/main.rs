@@ -1337,6 +1337,10 @@ fn main() {
                 runtime_log_error(format!("[系统] 启动 创建主窗口失败: {err}"));
             }
 
+            // 系统通知的点击处理器：没有这一处注册，点击通知只是一个无人接收的事件，
+            // 窗口不会跳出来、也切不到对应会话。窗口已建好，处理器随时可用。
+            install_native_notification_action_handler(&app_handle);
+
             // ========== 阶段 1：最小启动，尽快让前端可见 ==========
             let app_state = app_handle.state::<AppState>();
             // 旧配置键（`assistantDepartmentApiConfigId`）现在由 V11 迁移步骤收口，

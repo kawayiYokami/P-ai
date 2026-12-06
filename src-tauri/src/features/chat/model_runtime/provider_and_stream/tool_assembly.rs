@@ -1460,7 +1460,7 @@ fn build_cached_mcp_runtime_tool_executor(
 /// 模型即将操作电脑（operate 工具）时，发送一条系统通知提醒用户。
 /// 每轮调度内最多提醒一次由调度器（tool_loop）控制，本函数只负责发通知；
 /// 通知异步发出，不等待提交确认，不阻塞工具执行。
-fn notify_desktop_operation_started(state: &AppState, script: &str) {
+fn notify_desktop_operation_started(state: &AppState, script: &str, conversation_id: Option<&str>) {
     let enabled = match state_read_config_cached(state) {
         Ok(config) => config.desktop_operation_notice_enabled,
         Err(err) => {
@@ -1485,10 +1485,16 @@ fn notify_desktop_operation_started(state: &AppState, script: &str) {
         .filter(|line| !line.trim().is_empty())
         .count();
     let body = format!("模型即将模拟鼠标/键盘操作你的电脑（脚本共 {action_count} 步），请注意不要与它同时操作。");
+    let conversation_id = conversation_id.map(ToString::to_string);
     // 异步发送，不等待通知提交，不阻塞工具执行；发送失败仅记录日志。
     tauri::async_runtime::spawn(async move {
-        if let Err(err) = send_native_notification(&app_handle, "PAI 正在操作你的电脑", &body, false)
-        {
+        if let Err(err) = send_native_notification(
+            &app_handle,
+            "PAI 正在操作你的电脑",
+            &body,
+            false,
+            conversation_id.as_deref(),
+        ) {
             runtime_log_warn(format!("[工具] 通知发送失败：{err}"));
         }
     });

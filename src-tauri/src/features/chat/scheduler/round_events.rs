@@ -357,6 +357,7 @@ fn notify_local_chat_round_completed(
         &title,
         &final_body,
         notification_settings.sound_enabled,
+        Some(conversation_id),
     ) {
         runtime_log_warn(format!(
             "[聊天] 失败 任务=发送本地会话完成通知 原因={}",
@@ -696,6 +697,7 @@ fn notify_local_chat_round_failed(state: &AppState, conversation_id: &str, error
         &title,
         &final_body,
         notification_settings.sound_enabled,
+        Some(conversation_id),
     ) {
         runtime_log_warn(format!(
             "[聊天] 失败 任务=发送本地会话失败通知 原因={}",

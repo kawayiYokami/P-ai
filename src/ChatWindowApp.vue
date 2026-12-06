@@ -502,7 +502,7 @@ import AppWindowHeader from "./features/shell/components/AppWindowHeader.vue";
 import ShellDialogsHost from "./features/shell/components/ShellDialogsHost.vue";
 import StartupOverlay from "./features/shell/components/StartupOverlay.vue";
 import { useChatWindowApp } from "./features/chat/composables/use-chat-window-app";
-import { onTransportRemoteChatCommand, transportDraftHostWorkspaces } from "./services/tauri-api";
+import { onTransportNotification, onTransportRemoteChatCommand, transportDraftHostWorkspaces } from "./services/tauri-api";
 
 /** iframe 嵌入且非 VSCode 宿主时隐藏窗口栏：远程前端模式下由宿主壳层提供 header。 */
 function isEmbeddedWebHost(): boolean {
@@ -612,6 +612,23 @@ export default defineComponent({
       });
       onBeforeUnmount(stopRemoteCommands);
     }
+
+    // 点击系统通知：后端负责把对话窗口叫到前台，这里负责切到通知携带的那个会话。
+    // kind 决定切换链路：远端联系人会话要带回 remoteContactId，其余走本地未归档。
+    const stopNotificationActivate = onTransportNotification<{
+      conversationId?: string;
+      kind?: string;
+      remoteContactId?: string;
+    }>("notification.activateConversation", (payload) => {
+      const conversationId = String(payload?.conversationId || "").trim();
+      if (!conversationId) return;
+      void app.switchChatConversation({
+        conversationId,
+        kind: payload?.kind === "remote_im_contact" ? "remote_im_contact" : "local_unarchived",
+        remoteContactId: String(payload?.remoteContactId || "").trim() || undefined,
+      });
+    });
+    onBeforeUnmount(stopNotificationActivate);
 
     // 索引修复完成后重读当前会话，避免「报错卡片消失但内容还是旧的」。
     function refreshConversationAfterStorageRepair() {

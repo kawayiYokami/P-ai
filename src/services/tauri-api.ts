@@ -2474,6 +2474,8 @@ const TRANSPORT_NOTIFICATION_EVENT_ALIASES: Record<string, string | string[]> = 
   "locale.changed": "easy-call:locale-changed",
   "terminalApproval.requested": "easy-call:terminal-approval-request",
   "terminalApproval.resolved": "easy-call:terminal-approval-resolved",
+  // 点击系统通知：后端把通知携带的会话 id 送来，对话页据此打开对应会话
+  "notification.activateConversation": "easy-call:notification-activate-conversation",
   "conversation.apiUpdated": "easy-call:conversation-api-updated",
   "chat.settingsUpdated": "easy-call:chat-settings-updated",
   "config.updated": "easy-call:config-updated",

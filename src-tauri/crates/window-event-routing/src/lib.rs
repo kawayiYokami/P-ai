@@ -71,6 +71,8 @@ const EVENT_AUDIENCES: &[(&str, WindowAudience)] = &[
     ("easy-call:tool-review-reports-updated", WindowAudience::Chat),
     ("easy-call:terminal-approval-request", WindowAudience::Chat),
     ("easy-call:terminal-approval-resolved", WindowAudience::Chat),
+    // 点击系统通知：只有对话页有会话切换能力，收到就打开该通知对应的会话。
+    ("easy-call:notification-activate-conversation", WindowAudience::Chat),
     ("easy-call:record-hotkey-probe", WindowAudience::Chat),
     ("ide-context-updated", WindowAudience::Chat),
     ("easy-call:conversation-message-appended", WindowAudience::Chat),
