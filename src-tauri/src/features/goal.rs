@@ -177,7 +177,26 @@ fn goal_create_goal_inner(
             err
         ));
     }
-    // 创建目标只写状态，不投递续跑、不发起任何一轮对话。
+    // 显式创建目标即用户要求继续推进：清掉上一轮用户中断留下的暂停标记，
+    // 否则首轮续跑会被静默跳过，又回到「不发消息就不动」。
+    if let Err(err) =
+        clear_goal_continue_suppression(state, normalized_conversation_id, "goal_created")
+    {
+        runtime_log_warn(format!(
+            "[目标] 跳过 任务=清除续跑暂停 会话编号={normalized_conversation_id} 原因={err}"
+        ));
+    }
+    // 会话空闲时立刻踢出第一轮目标续跑：否则启动 goal 之后必须再发一条消息，
+    // 那一轮收尾才会接上第一次跟进。忙的会话不动，收尾的续调度会照常接上。
+    match maybe_enqueue_goal_continue_after_idle(state, normalized_conversation_id) {
+        Ok(true) => runtime_log_info(format!(
+            "[目标] 开始 任务=首轮目标续跑 会话编号={normalized_conversation_id}"
+        )),
+        Ok(false) => {}
+        Err(err) => runtime_log_warn(format!(
+            "[目标] 跳过 任务=首轮目标续跑 会话编号={normalized_conversation_id} 原因={err}"
+        )),
+    }
     runtime_log_info("[目标] 完成 任务=创建目标".to_string());
     Ok(goal_output(normalized_conversation_id, goal))
 }

@@ -3837,6 +3837,33 @@
             .expect("read group queue"));
     }
 
+    /// 回归：启动 goal 后必须立刻跑第一轮，而不是等用户再发一条消息才被收尾续上。
+    ///
+    /// 空闲会话的首轮续跑是直投（Direct）——它当场占用处理声明开跑，不进待处理队列，
+    /// 所以证据看受理凭据而不是队列。
+    #[test]
+    fn idle_goal_creation_should_start_first_goal_round_immediately() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let conversation =
+            test_chat_conversation("conversation-goal-kickoff", "active", &now);
+        state_schedule_conversation_persist(&state, &conversation).expect("persist conversation");
+        flush_pending_persists_blocking(&state).expect("flush conversation");
+
+        let output = goal_create_goal_inner(&state, &conversation.id, "整理季度报告")
+            .expect("create goal");
+        assert_eq!(output.goal.objective, "整理季度报告");
+
+        let claims = lock_conversation_processing_claims(&state).expect("claims");
+        assert!(
+            conversation_running_slot_count(&claims, &conversation.id) > 0,
+            "空闲会话创建 goal 后应立刻开跑首轮，而不是等下一次用户消息"
+        );
+        drop(claims);
+        assert!(!conversation_has_pending_queue_events(&state, &conversation.id)
+            .expect("read queue"));
+    }
+
     pub(crate) fn test_chat_conversation(conversation_id: &str, status: &str, updated_at: &str) -> Conversation {
         Conversation {
             short_id: None,
