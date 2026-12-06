@@ -8,6 +8,9 @@ const AUTHORITATIVE_PROVIDER_META_KEYS = [
   "providerPromptTokens",
   "contextWindowTokens",
   "planCard",
+  // 用量四元组只在「流式 → 持久化」之间补写；冻结正文的消息靠这条合并收下它，
+  // 否则尾巴的输入/输出/命中率会一直空着。
+  "u",
 ];
 
 function messageIsStreaming(message: any): boolean {

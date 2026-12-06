@@ -25,8 +25,7 @@ fn assistant_tool_group_history_event_value(
     turn_text: &str,
     tool_calls: &[genai::chat::ToolCall],
     turn_reasoning: &str,
-    trusted_input_tokens: Option<u64>,
-    context_window_tokens: u32,
+    usage: Option<&Value>,
 ) -> Value {
     let tool_call_values = tool_loop_round_tool_calls_json(tool_calls);
     let content = turn_text
@@ -47,17 +46,10 @@ fn assistant_tool_group_history_event_value(
                 Value::String(reasoning.to_string()),
             );
         }
-        // 本轮 LLM 响应的真实用量随工具调用事件落盘（与 metadata 先例同层），
-        // 聚合侧直接取事件用量，不再另行在 provider_meta 补写。
-        // context_window 归一化到 >=1，与 meta 写入口径一致，避免聚合侧把 0 当 1 造成不一致。
-        if let Some(prompt_tokens) = trusted_input_tokens.filter(|value| *value > 0) {
-            object.insert(
-                "usage".to_string(),
-                serde_json::json!({
-                    "promptTokens": prompt_tokens,
-                    "contextWindowTokens": context_window_tokens.max(1),
-                }),
-            );
+        // 本轮模型请求的用量四元组随工具调用事件落盘；顺序固定 [输入, 输出, 缓存读, 缓存写]，
+        // 与前端 `use-chat-turns.ts` 的读取顺序共享同一契约。
+        if let Some(usage) = usage {
+            object.insert("u".to_string(), usage_value_to_usage_quad(usage));
         }
     }
     assistant_tool_event

@@ -46,13 +46,12 @@ async fn run_tool_execution_round(
     turn_text: &str,
     turn_tool_calls: Vec<genai::chat::ToolCall>,
     turn_reasoning: &str,
-    round_trusted_input_tokens: Option<u64>,
+    round_usage: Option<&Value>,
     reasoning_delta_emitted: bool,
     full_assistant_text: &mut String,
     full_activity_reasoning_text: &mut String,
     final_assistant_provider_meta_override: &mut Option<Value>,
     trusted_input_tokens: Option<u64>,
-    latest_usage: &mut Option<Value>,
     streaming: bool,
 ) -> Result<ToolExecutionRoundOutcome, String> {
     let mut deferred_outcome = None::<DeferredToolLoopOutcome>;
@@ -62,8 +61,7 @@ async fn run_tool_execution_round(
         &turn_text,
         &turn_tool_calls,
         &turn_reasoning,
-        round_trusted_input_tokens,
-        selected_api.context_window_tokens,
+        round_usage,
     );
     let assistant_tool_group_stream_event =
         assistant_tool_group_stream_event_value(&turn_text, &turn_tool_calls);
@@ -374,7 +372,8 @@ async fn run_tool_execution_round(
             tool_history_events: std::mem::take(tool_history_events),
             suppress_assistant_message: false,
             trusted_input_tokens,
-            usage: latest_usage.clone(),
+            // 本轮用量已随上面的工具事件落盘（u），正文再写会与本组尾巴的求和重复。
+            usage: None,
         }));
     }
 
@@ -455,7 +454,6 @@ async fn run_tool_execution_round(
                 final_assistant_provider_meta_override.clone(),
                 std::mem::take(tool_history_events),
                 trusted_input_tokens,
-                latest_usage.clone(),
             ),
         ));
     }

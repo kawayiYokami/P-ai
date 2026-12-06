@@ -69,6 +69,45 @@ function positiveNumberFromProviderMeta(meta: Record<string, unknown>, key: stri
   return Math.round(value);
 }
 
+function usageQuadCount(raw: unknown): number {
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+}
+
+// u 顺序固定 [输入, 输出, 缓存读, 缓存写]，与后端 `usage_value_to_usage_quad` 共享同一契约。
+function readUsageQuad(raw: unknown): [number, number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length < 4) return undefined;
+  return [usageQuadCount(raw[0]), usageQuadCount(raw[1]), usageQuadCount(raw[2])];
+}
+
+function buildTurnUsage(message: ChatMessage): ChatMessageBlock["turnUsage"] {
+  if (message.role !== "assistant") return undefined;
+  const quads: Array<[number, number, number]> = [];
+  for (const event of Array.isArray(message.toolCall) ? message.toolCall : []) {
+    const quad = readUsageQuad(event?.u);
+    if (quad) quads.push(quad);
+  }
+  const meta = (message.providerMeta || {}) as Record<string, unknown>;
+  const bodyQuad = readUsageQuad(meta.u);
+  if (bodyQuad) quads.push(bodyQuad);
+  if (quads.length === 0) return undefined;
+  let input = 0;
+  let output = 0;
+  let cacheRead = 0;
+  for (const [quadInput, quadOutput, quadCacheRead] of quads) {
+    input += quadInput;
+    output += quadOutput;
+    cacheRead += quadCacheRead;
+  }
+  return {
+    input,
+    output,
+    cacheRead,
+    // 命中率 = 缓存读 / 输入；输入为 0 时不给值，展示层据此隐藏。
+    cacheHitRate: input > 0 ? cacheRead / input : undefined,
+  };
+}
+
 function extraTextReferenceLabel(text: string): string {
   return displayLabelFromExtraTextReference(text);
 }
@@ -140,6 +179,8 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
       String(meta.taskTrigger ? "1" : "0"),
       streamBlocksSignature,
       memeAnnotations,
+      // 用量四元组在「流式 → 持久化」之间补写，必须进签名，否则块缓存会把旧尾巴冻住。
+      JSON.stringify(meta.u ?? null),
     ].join("|");
   }
 
@@ -160,6 +201,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
               ? call.function.arguments.length
               : JSON.stringify(call?.function?.arguments || {}).length,
           ].join(":")),
+          JSON.stringify(event?.u ?? null),
           index,
         ].join("|");
       })
@@ -344,6 +386,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
     );
     const dispatchElapsedMs = positiveNumberFromProviderMeta(meta, "dispatchElapsedMs");
     const frontendDispatchElapsedMs = positiveNumberFromProviderMeta(meta, "_frontendDispatchElapsedMs");
+    const turnUsage = buildTurnUsage(message);
     const extraTextReferences = buildExtraTextReferences(message);
     const baseBlock = {
       id: message.id,
@@ -372,6 +415,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
       remoteImOrigin: projection.remoteImOrigin,
       dispatchElapsedMs,
       frontendDispatchElapsedMs,
+      turnUsage,
       toolCallCount: displayToolCalls.length,
       lastToolName: lastDisplayToolName,
       toolCalls: displayToolCalls,

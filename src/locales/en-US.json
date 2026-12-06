@@ -2137,7 +2137,10 @@
       "durationHours": "{hours}h{minutes}m{seconds}s",
       "durationMinutes": "{minutes}m{seconds}s",
       "durationSeconds": "{seconds}s",
-      "stepCount": "{count} steps"
+      "stepCount": "{count} steps",
+      "usageInput": "Input {count}",
+      "usageOutput": "Output {count}",
+      "usageCacheHit": "Cache hit {rate}%"
     },
     "foregroundOrchestrator": {
       "defaultWorkspace": "Default session directory"

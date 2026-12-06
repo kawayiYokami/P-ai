@@ -55,7 +55,6 @@ fn finalize_remote_im_stop_model_reply(
     final_assistant_provider_meta_override: Option<Value>,
     tool_history_events: Vec<Value>,
     trusted_input_tokens: Option<u64>,
-    latest_usage: Option<Value>,
 ) -> ModelReply {
     let final_text = if full_assistant_text.trim().is_empty() {
         "已发送完成。".to_string()
@@ -71,7 +70,8 @@ fn finalize_remote_im_stop_model_reply(
         tool_history_events,
         suppress_assistant_message: false,
         trusted_input_tokens,
-        usage: latest_usage,
+        // 本轮用量已随工具事件落盘（u），正文再写会与本组尾巴的求和重复。
+        usage: None,
     }
 }
 

@@ -1878,7 +1878,10 @@
       "durationHours": "{hours}小時{minutes}分{seconds}秒",
       "durationMinutes": "{minutes}分{seconds}秒",
       "durationSeconds": "{seconds}秒",
-      "stepCount": "{count} 步"
+      "stepCount": "{count} 步",
+      "usageInput": "輸入 {count}",
+      "usageOutput": "輸出 {count}",
+      "usageCacheHit": "快取命中 {rate}%"
     },
     "foregroundOrchestrator": {
       "defaultWorkspace": "默認會話目錄"

@@ -1934,6 +1934,7 @@ async fn drive_chat_dispatch(
         }
     }
     let trusted_input_tokens = model_reply.trusted_input_tokens;
+    let model_reply_usage = model_reply.usage;
     let estimated_prompt_tokens = estimated_prompt_tokens.unwrap_or_else(|| {
         if trusted_input_tokens.is_some() {
             0
@@ -2058,6 +2059,14 @@ async fn drive_chat_dispatch(
             );
         }
         provider_meta = Some(merged);
+    }
+    if let Some(usage) = model_reply_usage.as_ref() {
+        // 本组末尾回显用量：四元组顺序固定 [输入, 输出, 缓存读, 缓存写]，
+        // 与前端 `use-chat-turns.ts` 的读取顺序共享同一契约。
+        merge_assistant_provider_meta_patch(
+            &mut provider_meta,
+            Some(serde_json::json!({ "u": usage_value_to_usage_quad(usage) })),
+        );
     }
     let assistant_message_id = dispatch_assistant_message_id.clone();
     log_run_stage("model_reply_ready");

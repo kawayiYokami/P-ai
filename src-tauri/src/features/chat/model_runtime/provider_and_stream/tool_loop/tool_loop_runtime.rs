@@ -52,7 +52,8 @@ struct PendingToolRound {
     turn_text: String,
     turn_reasoning: String,
     turn_tool_calls: Vec<genai::chat::ToolCall>,
-    round_trusted_input_tokens: Option<u64>,
+    /// 本轮请求自身的用量（不取 latest_usage，避免本轮无用量时误用上一轮）。
+    round_usage: Option<Value>,
     reasoning_delta_emitted: bool,
 }
 
@@ -254,7 +255,9 @@ impl ToolLoopRuntime {
                 None,
                 "工具循环触发内部安全上限，停止继续调用并立刻汇报。",
             );
-            let reply = self.take_finished_reply(String::new(), false);
+            let mut reply = self.take_finished_reply(String::new(), false);
+            // 这里没有发新请求，latest_usage 仍是上一轮的；该轮用量已随工具事件落盘（u），正文再写会重复。
+            reply.usage = None;
             self.finished = Some(reply);
             return Ok(ToolLoopRequestStep::Finished);
         }
@@ -343,9 +346,8 @@ impl ToolLoopRuntime {
             .as_millis()
             .min(u128::from(u64::MAX)) as u64;
         self.state.trusted_input_tokens = round_trusted_input_tokens;
-        if let Some(usage) = round_usage.as_ref() {
-            self.state.latest_usage = Some(usage.clone());
-        }
+        // 正文行只回显本轮自己的用量：本轮没返回就清空，不沿用上一轮（否则与工具事件重复计数）。
+        self.state.latest_usage = round_usage.clone();
         merge_assistant_provider_meta_patch(
             &mut self.state.final_assistant_provider_meta_override,
             round_assistant_provider_meta,
@@ -447,7 +449,7 @@ impl ToolLoopRuntime {
             turn_text,
             turn_reasoning,
             turn_tool_calls,
-            round_trusted_input_tokens,
+            round_usage,
             reasoning_delta_emitted,
         });
         Ok(ToolLoopRequestStep::NeedTools)
@@ -462,7 +464,7 @@ impl ToolLoopRuntime {
             turn_text,
             turn_reasoning,
             turn_tool_calls,
-            round_trusted_input_tokens,
+            round_usage,
             reasoning_delta_emitted,
         } = pending;
         match run_tool_execution_round(
@@ -484,13 +486,12 @@ impl ToolLoopRuntime {
             &turn_text,
             turn_tool_calls,
             &turn_reasoning,
-            round_trusted_input_tokens,
+            round_usage.as_ref(),
             reasoning_delta_emitted,
             &mut self.state.full_assistant_text,
             &mut self.state.full_activity_reasoning_text,
             &mut self.state.final_assistant_provider_meta_override,
             self.state.trusted_input_tokens,
-            &mut self.state.latest_usage,
             true,
         )
         .await?

@@ -938,6 +938,8 @@ export type ToolCallMessage = {
   tool_call_id?: string;
   tool_calls?: ToolCallItem[];
   metadata?: Record<string, unknown>;
+  /** 本轮模型请求的用量四元组 [输入, 输出, 缓存读, 缓存写]；旧消息没有该字段。 */
+  u?: number[];
 };
 
 export type TaskTriggerMessageCard = {
@@ -1133,6 +1135,14 @@ export type ChatMessageBlock = {
   };
   dispatchElapsedMs?: number;
   frontendDispatchElapsedMs?: number;
+  /** 本条消息组的用量汇总；旧消息没有该字段（前端不显示用量）。 */
+  turnUsage?: {
+    input: number;
+    output: number;
+    cacheRead: number;
+    /** 缓存读 / 输入；输入为 0 时缺省（不显示命中率）。 */
+    cacheHitRate?: number;
+  };
   toolCallCount: number;
   lastToolName: string;
   toolCalls: Array<{ toolCallId?: string; name: string; argsText: string; status?: "doing" | "done" }>;

@@ -1448,12 +1448,12 @@ mod tool_loop_tests {
                 "content": "{\"ok\":true,\"action\":\"send\"}"
             })],
             None,
-            None,
         );
 
         assert!(!reply.suppress_assistant_message);
         assert_eq!(reply.assistant_text, "已发送完成。");
         assert_eq!(reply.final_response_text, "已发送完成。");
+        assert!(reply.usage.is_none(), "工具轮收口不写正文用量，避免与工具事件重复");
     }
 
     #[test]
@@ -1621,7 +1621,6 @@ mod tool_loop_tests {
             &tool_calls,
             "先同时读取两个文件",
             None,
-            0,
         );
 
         assert_eq!(event["role"].as_str(), Some("assistant"));
@@ -1633,48 +1632,65 @@ mod tool_loop_tests {
         assert_eq!(event["tool_calls"].as_array().map(Vec::len), Some(2));
         assert_eq!(event["tool_calls"][0]["id"].as_str(), Some("call-a"));
         assert_eq!(event["tool_calls"][1]["id"].as_str(), Some("call-b"));
-        assert!(event.get("usage").is_none(), "无真实用量时不挂 usage");
+        assert!(event.get("u").is_none(), "无真实用量时不挂 u");
     }
 
     #[test]
-    fn assistant_tool_group_history_event_value_should_carry_real_usage() {
+    fn assistant_tool_group_history_event_value_should_carry_usage_quad() {
         let tool_calls = vec![genai::chat::ToolCall {
             call_id: "call-a".to_string(),
             fn_name: "read".to_string(),
             fn_arguments: serde_json::json!({"path": "a.rs"}),
             thought_signatures: None,
         }];
+        let usage = serde_json::json!({
+            "promptTokens": 4200,
+            "completionTokens": 150,
+            "totalTokens": 4350,
+            "cachedTokens": 3000,
+            "cacheCreationTokens": 5000,
+            "cacheCreation5mTokens": 200,
+            "cacheCreation1hTokens": 100,
+            "reasoningTokens": 40,
+        });
         let event = assistant_tool_group_history_event_value(
             "",
             &tool_calls,
             "",
-            Some(4200),
-            128000,
+            Some(&usage),
         );
-        assert_eq!(event["usage"]["promptTokens"].as_u64(), Some(4200));
-        assert_eq!(event["usage"]["contextWindowTokens"].as_u64(), Some(128000));
-    }
-
-    #[test]
-    fn assistant_tool_group_history_event_value_should_normalize_zero_context_window() {
-        let tool_calls = vec![genai::chat::ToolCall {
-            call_id: "call-a".to_string(),
-            fn_name: "read".to_string(),
-            fn_arguments: serde_json::json!({"path": "a.rs"}),
-            thought_signatures: None,
-        }];
-        let event = assistant_tool_group_history_event_value(
-            "",
-            &tool_calls,
-            "",
-            Some(4200),
-            0,
-        );
-        assert_eq!(event["usage"]["promptTokens"].as_u64(), Some(4200));
         assert_eq!(
-            event["usage"]["contextWindowTokens"].as_u64(),
-            Some(1),
-            "context_window=0 时归一化为 1，与 meta 写入口径一致"
+            event["u"],
+            serde_json::json!([4200, 150, 3000, 5000]),
+            "u 顺序固定 [输入, 输出, 缓存读, 缓存写]；总量与 TTL 细分同时存在时只取总量"
+        );
+        assert!(event.get("usage").is_none(), "旧的 usage 形状已被 u 取代");
+    }
+
+    #[test]
+    fn usage_value_to_usage_quad_should_use_zero_for_missing_fields() {
+        let usage = serde_json::json!({
+            "promptTokens": 10,
+            "completionTokens": null,
+        });
+        assert_eq!(
+            usage_value_to_usage_quad(&usage),
+            serde_json::json!([10, 0, 0, 0])
+        );
+    }
+
+    #[test]
+    fn usage_value_to_usage_quad_should_fall_back_to_ttl_breakdown_without_total() {
+        let usage = serde_json::json!({
+            "promptTokens": 10,
+            "cacheCreationTokens": null,
+            "cacheCreation5mTokens": 200,
+            "cacheCreation1hTokens": 100,
+        });
+        assert_eq!(
+            usage_value_to_usage_quad(&usage),
+            serde_json::json!([10, 0, 0, 300]),
+            "总量缺失时才退回 5m+1h 之和"
         );
     }
 

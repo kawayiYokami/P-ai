@@ -101,6 +101,13 @@
                     >
                       {{ activityToolCountsLabel(block) }}
                     </span>
+                    <!-- 本消息组末尾回显用量：输入 · 输出 · 缓存命中率；旧消息没有用量则整段不出现 -->
+                    <template v-if="turnUsageLabel(block)">
+                      <span class="ecall-status-capsule-text shrink-0 text-base-content/40">·</span>
+                      <span class="ecall-status-capsule-text shrink-0 tabular-nums text-base-content/55">
+                        {{ turnUsageLabel(block) }}
+                      </span>
+                    </template>
                   </template>
                 </span>
               </span>
@@ -1333,6 +1340,20 @@ function activityReasoningCountLabel(block: ChatMessageBlock): string {
   return `（${count.toLocaleString("zh-CN")}）`;
 }
 
+function turnUsageLabel(block: ChatMessageBlock): string {
+  const usage = block.turnUsage;
+  if (!usage) return "";
+  const parts = [
+    t("chat.messageItem.usageInput", { count: String(Math.max(0, Math.round(usage.input))) }),
+    t("chat.messageItem.usageOutput", { count: String(Math.max(0, Math.round(usage.output))) }),
+  ];
+  // 命中率 = 缓存读 / 输入；输入为 0 时不显示。
+  if (usage.input > 0 && usage.cacheHitRate !== undefined) {
+    parts.push(t("chat.messageItem.usageCacheHit", { rate: Math.round(usage.cacheHitRate * 100) }));
+  }
+  return parts.join(" · ");
+}
+
 function activityToolCountsLabel(block: ChatMessageBlock): string {
   const counts = new Map<string, number>();
   const order: string[] = [];
@@ -1403,6 +1424,7 @@ function activityPanelMemoKey(block: ChatMessageBlock): unknown[] {
     streamingStepText.value,
     activityReasoningCountLabel(block),
     activityToolCountsLabel(block),
+    turnUsageLabel(block),
     activityOpenPanelSignature(presentedActivityItems.value),
   ];
 }
