@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-06T02:34:11.696Z",
-  "latestVersion": "v0.99.7",
+  "generatedAt": "2026-12-06T12:48:00.035Z",
+  "latestVersion": "v0.99.8",
   "releases": [
+    {
+      "version": "v0.99.8",
+      "path": "docs/changelog/releases/v0.99.8.md",
+      "summary": "每条回答完成后能看见这一轮到底花了多少：鼠标移到消息上，操作按钮旁会显示「输入 · 输出 · 缓存命中率」，数字过千自动缩成 K/M；PAI 自己的模型和外部智能体都算在内"
+    },
     {
       "version": "v0.99.7",
       "path": "docs/changelog/releases/v0.99.7.md",
