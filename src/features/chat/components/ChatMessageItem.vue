@@ -5,7 +5,7 @@
     :data-message-role="isOwnMessage(block) ? 'user' : block.role"
     :data-active-turn-user="activeTurnUser ? 'true' : undefined"
     :class="[
-      'ecall-chat-message-row group/user-turn relative rounded-2xl px-4 transition-colors',
+      'ecall-chat-message-row group/user-turn relative rounded-2xl px-6 transition-colors',
       isOwnMessage(block) ? 'ecall-chat-message-row-own' : 'ecall-chat-message-row-other',
       isOwnMessage(block) && compactWithPrevious ? 'ecall-message-continued' : '',
       selectionModeEnabled ? 'ecall-chat-message-row-selectable' : '',
