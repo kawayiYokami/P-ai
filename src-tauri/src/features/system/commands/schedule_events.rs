@@ -1065,6 +1065,7 @@ fn schedule_run_to_llm_entry(run: &ScheduleRun) -> LlmRoundLogEntry {
                 resp_obj.insert("reasoningContentLength".to_string(), serde_json::json!(reasoning_len));
                 resp_obj.insert("toolCallCount".to_string(), serde_json::json!(tool_count));
                 if !tool_names.is_empty() { resp_obj.insert("toolCallNames".to_string(), log_tool_call_names_value(tool_names.clone())); }
+                if let Some(v) = end.detail.get("usage") { resp_obj.insert("usage".to_string(), v.clone()); }
                 let round_tools = start
                     .detail
                     .get("availableTools")
