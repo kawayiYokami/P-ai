@@ -1719,6 +1719,7 @@ fn main() {
             refresh_external_agent_models,
             set_external_agent_model,
             set_conversation_external_model,
+            clear_external_agent_context,
             xcap,
             demo_send_native_notification,
             demo_restart_app,

@@ -74,37 +74,46 @@ function usageQuadCount(raw: unknown): number {
   return Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
 }
 
-// u 顺序固定 [输入, 输出, 缓存读, 缓存写]，与后端 `usage_value_to_usage_quad` 共享同一契约。
-function readUsageQuad(raw: unknown): [number, number, number] | undefined {
-  if (!Array.isArray(raw) || raw.length < 4) return undefined;
-  return [usageQuadCount(raw[0]), usageQuadCount(raw[1]), usageQuadCount(raw[2])];
+// 8 元组顺序固定 [promptTokens, completionTokens, totalTokens, cachedTokens, cacheCreationTokens, cacheCreation5mTokens, cacheCreation1hTokens, reasoningTokens]，
+// 与后端 `usage_value_to_usage_octuple` / `external_usage_octuple` 共享同一契约。
+function readUsageTuple(raw: unknown): [number, number, number] | undefined {
+  if (!Array.isArray(raw) || raw.length < 8) return undefined;
+  const input = usageQuadCount(raw[0]);
+  const output = usageQuadCount(raw[1]);
+  const cacheRead = usageQuadCount(raw[3]);
+  // 供应商只回了 reasoningTokens 之类字段时后端会产生全 0 用量，那不是可用量。
+  // 当「没有」处理，否则尾巴会显示「输入 0 · 输出 0」。
+  if (input + output === 0) return undefined;
+  return [input, output, cacheRead];
 }
 
 function buildTurnUsage(message: ChatMessage): ChatMessageBlock["turnUsage"] {
   if (message.role !== "assistant") return undefined;
-  const quads: Array<[number, number, number]> = [];
+  const tuples: Array<[number, number, number]> = [];
   for (const event of Array.isArray(message.toolCall) ? message.toolCall : []) {
-    const quad = readUsageQuad(event?.u);
-    if (quad) quads.push(quad);
+    const tuple = readUsageTuple(event?.u);
+    if (tuple) tuples.push(tuple);
   }
   const meta = (message.providerMeta || {}) as Record<string, unknown>;
-  const bodyQuad = readUsageQuad(meta.u);
-  if (bodyQuad) quads.push(bodyQuad);
-  if (quads.length === 0) return undefined;
+  const bodyTuple = readUsageTuple(meta.u);
+  if (bodyTuple) tuples.push(bodyTuple);
+  if (tuples.length === 0) return undefined;
   let input = 0;
   let output = 0;
   let cacheRead = 0;
-  for (const [quadInput, quadOutput, quadCacheRead] of quads) {
-    input += quadInput;
-    output += quadOutput;
-    cacheRead += quadCacheRead;
+  for (const [tupleInput, tupleOutput, tupleCacheRead] of tuples) {
+    input += tupleInput;
+    output += tupleOutput;
+    cacheRead += tupleCacheRead;
   }
+  const isExternalInputSeparated =
+    meta.effectivePromptSource === "external_usage_update" || cacheRead > input;
+  const hitDenominator = isExternalInputSeparated ? input + cacheRead : input;
   return {
     input,
     output,
     cacheRead,
-    // 命中率 = 缓存读 / 输入；输入为 0 时不给值，展示层据此隐藏。
-    cacheHitRate: input > 0 ? cacheRead / input : undefined,
+    cacheHitRate: hitDenominator > 0 ? cacheRead / hitDenominator : undefined,
   };
 }
 
@@ -255,7 +264,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
   // 避免从尾部回退到压缩前旧消息的高占用率，导致标题栏上下文圆环不归零。
   const COMPACTION_FALLBACK_CONTEXT_TOKENS = 20000;
 
-  function isCompactionMessage(message: ChatMessage | undefined): boolean {
+  function compactionMessageKind(message: ChatMessage | undefined): string {
     const providerMeta = (message?.providerMeta || {}) as Record<string, unknown>;
     const messageMeta = (
       providerMeta.message_meta
@@ -263,7 +272,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
       || {}
     ) as Record<string, unknown>;
     const kind = String(messageMeta.kind || providerMeta.messageKind || "").trim();
-    return kind === "context_compaction" || kind === "summary_context_seed";
+    return kind === "context_compaction" || kind === "summary_context_seed" ? kind : "";
   }
 
   function latestBackendContextUsageRatio(
@@ -272,8 +281,20 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
   ): number | null {
     for (let idx = messages.length - 1; idx >= 0; idx -= 1) {
       const message = messages[idx];
-      if (isCompactionMessage(message)) {
-        return Math.max(0, COMPACTION_FALLBACK_CONTEXT_TOKENS / Math.max(1, fallbackContextWindowTokens));
+      const boundaryKind = compactionMessageKind(message);
+      if (boundaryKind) {
+        const providerMeta = (message?.providerMeta || {}) as Record<string, unknown>;
+        const messageMeta = (
+          providerMeta.message_meta
+          || providerMeta.messageMeta
+          || {}
+        ) as Record<string, unknown>;
+        // 种子边界或外部会话清空边界后面还没有任何一轮产生用量，直接归零；
+        // 压缩消息本身不携带 usage，但压缩后仍有系统提示词与工具，按 20k 兜底。
+        // 两者不能合并：未选内置模型的会话里 20000/window 会退化成满格。
+        return boundaryKind === "summary_context_seed" || messageMeta.externalContextCleared === true
+          ? 0
+          : Math.max(0, COMPACTION_FALLBACK_CONTEXT_TOKENS / Math.max(1, fallbackContextWindowTokens));
       }
       if (message.role !== "assistant") continue;
       const ratio = readContextUsageRatioFromRecord(

@@ -3227,13 +3227,13 @@
                 serde_json::json!({
                     "role": "assistant",
                     "tool_calls": [],
-                    "usage": {"promptTokens": 1200, "contextWindowTokens": 10000},
+                    "u": [1200, 40, 0, 0],
                 }),
                 serde_json::json!({"role": "tool", "tool_call_id": "a"}),
                 serde_json::json!({
                     "role": "assistant",
                     "tool_calls": [],
-                    "usage": {"promptTokens": 3200, "contextWindowTokens": 10000},
+                    "u": [3200, 55, 0, 0],
                 }),
             ]),
             mcp_call: None,
@@ -6558,17 +6558,17 @@
             serde_json::json!({
                 "role": "assistant",
                 "tool_calls": [],
-                "usage": {"promptTokens": 1000, "contextWindowTokens": 10000},
+                "u": [1000, 30, 0, 0],
             }),
             serde_json::json!({"role": "tool", "tool_call_id": "a"}),
             serde_json::json!({
                 "role": "assistant",
                 "tool_calls": [],
-                "usage": {"promptTokens": 2500, "contextWindowTokens": 10000},
+                "u": [2500, 45, 800, 0],
             }),
         ]);
         let mut meta = Some(serde_json::json!({"dispatchElapsedMs": 12}));
-        merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call);
+        merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call, Some(10000));
         let merged = meta.expect("meta present");
         assert_eq!(merged["providerPromptTokens"].as_u64(), Some(2500), "取最后一个带用量的事件");
         assert_eq!(merged["effectivePromptTokens"].as_u64(), Some(2500));
@@ -6577,11 +6577,15 @@
             Some("provider_tool_round")
         );
         assert_eq!(merged["contextUsagePercent"].as_u64(), Some(25));
-        assert_eq!(merged["contextWindowTokens"].as_u64(), Some(10000));
+        assert_eq!(
+            merged["contextWindowTokens"].as_u64(),
+            Some(10000),
+            "u 里没有窗口，窗口由调用方给的兜底值补齐"
+        );
 
         // 已有真实用量（最终 call 写入）时不覆盖
         let mut meta = Some(serde_json::json!({"providerPromptTokens": 999}));
-        merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call);
+        merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call, Some(10000));
         assert_eq!(
             meta.unwrap()["providerPromptTokens"].as_u64(),
             Some(999),
@@ -6595,7 +6599,7 @@
             serde_json::json!({"providerPromptTokens": "not-a-number"}),
         ] {
             let mut meta = Some(stale_meta);
-            merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call);
+            merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call, Some(10000));
             let merged = meta.expect("meta present");
             assert_eq!(
                 merged["providerPromptTokens"].as_u64(),
@@ -6608,21 +6612,33 @@
             );
         }
 
-        // 事件缺 contextWindowTokens：占用率无法正确计算，应跳过而不是退化为 prompt_tokens
-        let tool_call_missing_window = Some(vec![serde_json::json!({
+        // 事件只有 u、也没有兜底窗口：占用率算不出真值，跳过而不是派生出错误比例。
+        let tool_call_u_only = Some(vec![serde_json::json!({
             "role": "assistant",
             "tool_calls": [],
-            "usage": {"promptTokens": 1200},
+            "u": [1200, 30, 0, 0],
         })]);
         let mut meta = Some(serde_json::json!({}));
-        merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call_missing_window);
+        merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call_u_only, None);
         assert!(
             meta.as_ref().and_then(|m| m.get("contextUsageRatio")).is_none(),
-            "缺 contextWindowTokens 时不写入 contextUsageRatio"
+            "拿不到窗口时不写入 contextUsageRatio"
         );
         assert!(
             meta.as_ref().and_then(|m| m.get("providerPromptTokens")).is_none(),
-            "缺 contextWindowTokens 时不写入 providerPromptTokens"
+            "拿不到窗口时不写入 providerPromptTokens（不留下半套字段）"
+        );
+
+        // 同一份 u，给了兜底窗口就必须全写：中断收尾走的就是这条。
+        let mut meta = Some(serde_json::json!({}));
+        merge_last_tool_call_usage_into_provider_meta(&mut meta, &tool_call_u_only, Some(128000));
+        let merged = meta.expect("meta present");
+        assert_eq!(merged["providerPromptTokens"].as_u64(), Some(1200));
+        assert_eq!(merged["contextWindowTokens"].as_u64(), Some(128000));
+        assert_eq!(
+            merged["contextUsagePercent"].as_u64(),
+            Some(1),
+            "1200/128000 = 0.9375%，四舍五入为 1"
         );
     }
 
@@ -6726,6 +6742,106 @@
             _ => None,
         });
         assert_eq!(after_text, Some(partial_text), "正文取自流式缓存那部分");
+    }
+
+    /// 中断收尾（`PersistedRef` → `provider_meta_patch: None`）只能靠工具事件回填用量。
+    ///
+    /// 工具事件现在只落 `u = [输入, 输出, 缓存读, 缓存写]`，没有 `usage` 对象、
+    /// 也没有窗口。这条测试锁的就是：只带 `u` 时用量仍然能取到，
+    /// 窗口由会话选中 API 配置补齐，占用率算得出来。
+    #[test]
+    fn stop_chat_partial_should_recover_usage_from_u_only_tool_events() {
+        let state = test_chat_runtime_state();
+        let mut config = AppConfig::default();
+        config.expert_api_config_id = "provider-a::model-a".to_string();
+        // 测试用配置的窗口是 128_000。
+        config.api_configs = vec![test_model_api_config("provider-a::model-a")];
+        state_write_config_cached(&state, &config).expect("write config");
+
+        let now = now_iso();
+        let mut conversation =
+            test_chat_conversation("conversation-stop-u-only", "active", &now);
+        conversation.preferred_api_config_id = Some("provider-a::model-a".to_string());
+        state_schedule_conversation_persist(&state, &conversation).expect("persist conversation");
+
+        conversation_service_v2()
+            .bootstrap_streaming_assistant_message(
+                &state,
+                &AssistantMessageBootstrapInput {
+                    conversation_id: conversation.id.clone(),
+                    assistant_message_id: "assistant-u-only".to_string(),
+                    speaker_agent_id: DEFAULT_AGENT_ID.to_string(),
+                    created_at: Some(now.clone()),
+                    provider_meta_patch: None,
+                    compaction_preserved_messages: None,
+                },
+            )
+            .expect("bootstrap assistant should succeed");
+
+        // 工具轮用量：只有四元组，形状与 `tool_event_projection` 落的完全一致。
+        let assistant_tool_event = serde_json::json!({
+            "role": "assistant",
+            "content": Value::Null,
+            "u": [1200, 30, 0, 0],
+            "tool_calls": [{
+                "id": "call-u-only",
+                "type": "function",
+                "function": { "name": "read_file", "arguments": "{\"path\":\"README.md\"}" }
+            }]
+        });
+        let tool_result_event = serde_json::json!({
+            "role": "tool",
+            "tool_call_id": "call-u-only",
+            "content": "tool result"
+        });
+        conversation_service_v2()
+            .append_tool_event_to_assistant_message(
+                &state,
+                &AssistantMessageToolAppendInput {
+                    conversation_id: conversation.id.clone(),
+                    assistant_message_id: "assistant-u-only".to_string(),
+                    assistant_tool_event,
+                    tool_result_event,
+                },
+            )
+            .expect("tool append should succeed");
+
+        // 中断：正文只写半截，provider_meta_patch 为 None——用量只能从工具事件回填。
+        conversation_service_v2()
+            .persist_stop_chat_partial_message(
+                &state,
+                Some(conversation.id.as_str()),
+                DEFAULT_AGENT_ID,
+                "写到一半被打断",
+                "",
+                "",
+                &[],
+                Some("assistant-u-only"),
+            )
+            .expect("stop chat partial should succeed");
+
+        let message = conversation_service_v2()
+            .read_message_by_id(&state, &conversation.id, "assistant-u-only")
+            .expect("read message after stop");
+        let meta = message
+            .provider_meta
+            .as_ref()
+            .expect("中断后必须留下 provider_meta");
+        assert_eq!(
+            meta["providerPromptTokens"].as_u64(),
+            Some(1200),
+            "只带 u 的工具事件必须能把输入用量回填出来，实际 meta: {meta}"
+        );
+        assert_eq!(
+            meta["contextWindowTokens"].as_u64(),
+            Some(128_000),
+            "u 里没有窗口，必须回落到会话选中 API 配置的窗口"
+        );
+        assert_eq!(
+            meta["contextUsagePercent"].as_u64(),
+            Some(1),
+            "1200/128000 = 0.9375%，四舍五入为 1"
+        );
     }
 
     #[test]

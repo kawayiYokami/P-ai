@@ -46,10 +46,10 @@ fn assistant_tool_group_history_event_value(
                 Value::String(reasoning.to_string()),
             );
         }
-        // 本轮模型请求的用量四元组随工具调用事件落盘；顺序固定 [输入, 输出, 缓存读, 缓存写]，
-        // 与前端 `use-chat-turns.ts` 的读取顺序共享同一契约。
+        // 本轮模型请求的用量 8 元组随工具调用事件落盘；顺序与 `core_provider_calls.rs`
+        // 的 `usage_value_to_usage_octuple` 共享同一契约。
         if let Some(usage) = usage {
-            object.insert("u".to_string(), usage_value_to_usage_quad(usage));
+            object.insert("u".to_string(), usage_value_to_usage_octuple(usage));
         }
     }
     assistant_tool_event

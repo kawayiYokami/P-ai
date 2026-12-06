@@ -175,21 +175,22 @@ fn prompt_usage_resolution_from_provider_meta(
 }
 
 /// 从最新一组消息的工具事件倒序取最后一个带真实用量的调用事件。
-/// 与 meta 同口径：只有来源是 API 的调用事件才带 usage，非 API 事件（工具结果等）不写。
-/// 返回 (prompt_tokens, context_window)；context_window 缺失时由调用方决定回退策略
-/// （落盘侧跳过以保护占用率口径，展示侧用 API 配置窗口兜底）。
+///
+/// 用量 8 元组与 `core_provider_calls.rs` 的 `usage_value_to_usage_octuple` 同一契约（`u[0]` 为输入）。
+/// 工具事件不再写 `usage` 对象——两套并行口径早晚会打架，所以这里只认 `u`。
+///
+/// 返回 (prompt_tokens, context_window)；`u` 里没有窗口，第二个恒为 `None`，
+/// 由调用方决定回退（展示侧用 API 配置窗口，落盘侧用会话选中配置的窗口）。
+/// 这里不猜窗口：猜出来的占用率比没有更糟。
 fn resolve_tool_call_usage(tool_call: &[Value]) -> Option<(u64, Option<u64>)> {
     tool_call.iter().rev().find_map(|event| {
-        let usage = event.get("usage")?;
-        let prompt_tokens = usage
-            .get("promptTokens")
+        let prompt_tokens = event
+            .get("u")
+            .and_then(Value::as_array)
+            .and_then(|quad| quad.first())
             .and_then(Value::as_u64)
             .filter(|value| *value > 0)?;
-        let context_window = usage
-            .get("contextWindowTokens")
-            .and_then(Value::as_u64)
-            .filter(|value| *value > 0);
-        Some((prompt_tokens, context_window))
+        Some((prompt_tokens, None))
     })
 }
 

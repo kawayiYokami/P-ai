@@ -68,12 +68,12 @@ function summaryBlocks(messages: ChatMessage[]) {
 describe("消息组末尾用量汇总", () => {
   it("逐条相加工具事件与正文的 u，命中率 = 缓存读 / 输入", () => {
     const message = assistantMessage("m1", [
-      { ...assistantToolEvent("", ["call_1"]), u: [1000, 100, 400, 0] },
+      { ...assistantToolEvent("", ["call_1"]), u: [1000, 100, 1100, 400, 0, 0, 0, 0] },
       toolResultEvent("call_1", "ok"),
-      { ...assistantToolEvent("", ["call_2"]), u: [2000, 200, 1000, 50] },
+      { ...assistantToolEvent("", ["call_2"]), u: [2000, 200, 2200, 1000, 50, 0, 0, 0] },
       toolResultEvent("call_2", "ok"),
     ]);
-    message.providerMeta = { u: [500, 50, 250, 0] };
+    message.providerMeta = { u: [500, 50, 550, 250, 0, 0, 0, 0] };
 
     const [block] = summaryBlocks([message]);
 
@@ -87,7 +87,7 @@ describe("消息组末尾用量汇总", () => {
 
   it("输入为 0 时不给命中率", () => {
     const message = assistantMessage("m1", [
-      { ...assistantToolEvent("", ["call_1"]), u: [0, 10, 0, 0] },
+      { ...assistantToolEvent("", ["call_1"]), u: [0, 10, 10, 0, 0, 0, 0, 0] },
       toolResultEvent("call_1", "ok"),
     ]);
 
@@ -137,5 +137,93 @@ describe("工具调用展示层消解重复", () => {
 
     expect(items.length).toBe(1);
     expect(items[0].blockId).toBe("m1");
+  });
+});
+
+describe("上下文占用边界", () => {
+  it("种子边界之后从 0 起算，不回退到边界前的旧用量", () => {
+    const previous = assistantMessage("m1", []);
+    previous.providerMeta = { contextUsageRatio: 0.82 };
+    const seed = {
+      id: "seed",
+      role: "user",
+      createdAt: "2026-01-02T00:00:00Z",
+      parts: [],
+      speakerAgentId: "system",
+      providerMeta: { message_meta: { kind: "summary_context_seed" } },
+    } as ChatMessage;
+    const allMessages = shallowRef<ChatMessage[]>([previous, seed]);
+    const api = useChatMessageBlocks({
+      allMessages,
+      activeChatApiConfig: computed(() => null),
+      perfDebug: false,
+      perfNow: () => 0,
+    });
+
+    // 外部会话没有内置模型配置（窗口取不到）时，旧的 20k 兜底会折成满格。
+    expect(api.chatUsagePercent.value).toBe(0);
+  });
+
+  it("外部会话清空上下文边界（context_compaction + externalContextCleared）按时间线落在末尾且水位线归零", () => {
+    const previous = assistantMessage("m1", []);
+    previous.createdAt = "2026-12-06T12:00:00Z";
+    previous.providerMeta = { contextUsageRatio: 0.42 };
+    const cleared = {
+      id: "cleared-1",
+      role: "user",
+      createdAt: "2026-12-06T12:05:00Z",
+      parts: [{ type: "text", text: "## 上下文已清空" }],
+      speakerAgentId: "system",
+      providerMeta: {
+        message_meta: {
+          kind: "context_compaction",
+          externalContextCleared: true,
+        },
+      },
+    } as ChatMessage;
+    const allMessages = shallowRef<ChatMessage[]>([previous, cleared]);
+    const api = useChatMessageBlocks({
+      allMessages,
+      activeChatApiConfig: computed(() => null),
+      perfDebug: false,
+      perfNow: () => 0,
+    });
+
+    expect(api.chatUsagePercent.value).toBe(0);
+  });
+
+  it("用量 8 元组支持内部与外部口径，且外部不再把 cachedReadTokens 合成进 input", () => {
+    const internalMsg = assistantMessage("m-internal", []);
+    internalMsg.parts = [{ type: "text", text: "ok" }];
+    internalMsg.providerMeta = {
+      u: [4200, 150, 4350, 2100, 500, 0, 0, 40],
+    };
+    const externalMsg = assistantMessage("m-external", []);
+    externalMsg.parts = [{ type: "text", text: "ok" }];
+    externalMsg.providerMeta = {
+      effectivePromptSource: "external_usage_update",
+      u: [2160, 493, 15070, 12417, 0, 0, 0, 451],
+    };
+    const allMessages = shallowRef<ChatMessage[]>([internalMsg, externalMsg]);
+    const api = useChatMessageBlocks({
+      allMessages,
+      activeChatApiConfig: computed(() => null),
+      perfDebug: false,
+      perfNow: () => 0,
+    });
+
+    const blocks = api.visibleMessageBlocks.value;
+    expect(blocks[0]?.turnUsage).toEqual({
+      input: 4200,
+      output: 150,
+      cacheRead: 2100,
+      cacheHitRate: 0.5,
+    });
+    expect(blocks[1]?.turnUsage).toEqual({
+      input: 2160,
+      output: 493,
+      cacheRead: 12417,
+      cacheHitRate: 12417 / (2160 + 12417),
+    });
   });
 });

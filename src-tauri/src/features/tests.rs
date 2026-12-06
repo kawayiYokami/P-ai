@@ -1126,13 +1126,9 @@
         );
     }
 
-    /// 对端应答的 `usage` → 落盘四元组 `u:[输入, 输出, 缓存读, 缓存写]`。
-    ///
-    /// 帧原文取自本机 agy 1.5.16 实测：`inputTokens` **不含**缓存读
-    /// （`totalTokens = input + output + cachedRead + cachedWrite`），而 `u` 的「输入」含缓存读，
-    /// 所以这里把缓存读并进输入——直接用 inputTokens 会让命中率算出 454%。
+    /// ACP 用量原值无损落盘为 8 元组：不把 `cachedReadTokens` 合成进 `inputTokens`。
     #[test]
-    fn external_usage_maps_to_quadruple_with_cache_folded_into_input() {
+    fn external_usage_maps_to_octuple_without_mutating_input() {
         let usage = serde_json::json!({
             "inputTokens": 2160,
             "outputTokens": 493,
@@ -1141,13 +1137,8 @@
             "thoughtTokens": 451,
             "totalTokens": 15070,
         });
-        let quadruple = external_usage_quadruple(&usage).expect("有输入就必须给得出四元组");
-        assert_eq!(quadruple, [14577, 493, 12417, 0]);
-        assert_eq!(
-            quadruple[0] + quadruple[1],
-            15070,
-            "输入含缓存读之后，输入+输出应当等于对端自己报的 totalTokens"
-        );
+        let octuple = external_usage_octuple(&usage).expect("有输入就必须给得出 8 元组");
+        assert_eq!(octuple, [2160, 493, 15070, 12417, 0, 0, 0, 451]);
 
         // snake_case 也认：换一家 CLI 不能整轮用量静默消失。
         let snake = serde_json::json!({
@@ -1156,11 +1147,14 @@
             "cached_read_tokens": 5,
             "cached_write_tokens": 1,
         });
-        assert_eq!(external_usage_quadruple(&snake), Some([15, 2, 5, 1]));
+        assert_eq!(
+            external_usage_octuple(&snake),
+            Some([10, 2, 0, 5, 1, 0, 0, 0])
+        );
 
         // 没有输入就当没收到用量：不写全 0 的假数据。缺其它分项按 0 算，0 本身是真值。
         assert_eq!(
-            external_usage_quadruple(&serde_json::json!({ "outputTokens": 7 })),
+            external_usage_octuple(&serde_json::json!({ "outputTokens": 7 })),
             None
         );
     }
@@ -1172,9 +1166,15 @@
     #[test]
     fn external_provider_meta_patch_writes_usage_and_context_windows() {
         // 实测帧：`usage_update` 的 used/size + prompt 应答的分项。
-        let patch = external_provider_meta_patch(Some([14577, 493, 12417, 0]), Some((14491, 1048576)))
-            .expect("两块量都有就必须给得出 patch");
-        assert_eq!(patch["u"], serde_json::json!([14577, 493, 12417, 0]));
+        let patch = external_provider_meta_patch(
+            Some([2160, 493, 15070, 12417, 0, 0, 0, 451]),
+            Some((14491, 1048576)),
+        )
+        .expect("两块量都有就必须给得出 patch");
+        assert_eq!(
+            patch["u"],
+            serde_json::json!([2160, 493, 15070, 12417, 0, 0, 0, 451])
+        );
         assert_eq!(patch["providerPromptTokens"], serde_json::json!(14491));
         assert_eq!(patch["effectivePromptTokens"], serde_json::json!(14491));
         assert_eq!(
@@ -1199,9 +1199,12 @@
         );
 
         // 半场：只有应答用量，没有 usage_update——不写占用键，也不补 0。
-        let usage_only = external_provider_meta_patch(Some([10, 2, 5, 0]), None)
+        let usage_only = external_provider_meta_patch(Some([10, 2, 0, 5, 0, 0, 0, 0]), None)
             .expect("有 u 就要落 u");
-        assert_eq!(usage_only, serde_json::json!({ "u": [10, 2, 5, 0] }));
+        assert_eq!(
+            usage_only,
+            serde_json::json!({ "u": [10, 2, 0, 5, 0, 0, 0, 0] })
+        );
 
         // 半场：只有 usage_update，没有应答用量——不写 u。
         let context_only = external_provider_meta_patch(None, Some((524288, 1048576)))
@@ -1214,8 +1217,8 @@
 
         // 窗口为 0 算不出占用率：只留 u，交给前端按「无数据」处理。
         assert_eq!(
-            external_provider_meta_patch(Some([1, 1, 0, 0]), Some((500, 0))),
-            Some(serde_json::json!({ "u": [1, 1, 0, 0] }))
+            external_provider_meta_patch(Some([1, 1, 0, 0, 0, 0, 0, 0]), Some((500, 0))),
+            Some(serde_json::json!({ "u": [1, 1, 0, 0, 0, 0, 0, 0] }))
         );
 
         // 两块都没有（没收过 Usage 事件）：什么都不写，不写空对象。

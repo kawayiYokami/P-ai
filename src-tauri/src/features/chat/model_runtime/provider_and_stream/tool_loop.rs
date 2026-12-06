@@ -1661,26 +1661,26 @@ mod tool_loop_tests {
         );
         assert_eq!(
             event["u"],
-            serde_json::json!([4200, 150, 3000, 5000]),
-            "u 顺序固定 [输入, 输出, 缓存读, 缓存写]；总量与 TTL 细分同时存在时只取总量"
+            serde_json::json!([4200, 150, 4350, 3000, 5000, 200, 100, 40]),
+            "u 必须原样保留 genai 的 8 个固定字段，不做合成或丢弃"
         );
         assert!(event.get("usage").is_none(), "旧的 usage 形状已被 u 取代");
     }
 
     #[test]
-    fn usage_value_to_usage_quad_should_use_zero_for_missing_fields() {
+    fn usage_value_to_usage_octuple_should_use_zero_for_missing_fields() {
         let usage = serde_json::json!({
             "promptTokens": 10,
             "completionTokens": null,
         });
         assert_eq!(
-            usage_value_to_usage_quad(&usage),
-            serde_json::json!([10, 0, 0, 0])
+            usage_value_to_usage_octuple(&usage),
+            serde_json::json!([10, 0, 0, 0, 0, 0, 0, 0])
         );
     }
 
     #[test]
-    fn usage_value_to_usage_quad_should_fall_back_to_ttl_breakdown_without_total() {
+    fn usage_value_to_usage_octuple_should_preserve_ttl_breakdown_independently() {
         let usage = serde_json::json!({
             "promptTokens": 10,
             "cacheCreationTokens": null,
@@ -1688,9 +1688,9 @@ mod tool_loop_tests {
             "cacheCreation1hTokens": 100,
         });
         assert_eq!(
-            usage_value_to_usage_quad(&usage),
-            serde_json::json!([10, 0, 0, 300]),
-            "总量缺失时才退回 5m+1h 之和"
+            usage_value_to_usage_octuple(&usage),
+            serde_json::json!([10, 0, 0, 0, 0, 200, 100, 0]),
+            "8 元组原样保留各字段，不做加法合成"
         );
     }
 

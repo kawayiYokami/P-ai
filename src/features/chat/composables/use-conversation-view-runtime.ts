@@ -30,6 +30,7 @@ import {
 } from "./chat-foreground-coordinator";
 import { reconcileForegroundRuntime } from "./foreground-recovery-state-machine";
 import { useChatFlow } from "./use-chat-flow";
+import type { ContextUsageUpdatePayload } from "./use-chat-flow-events";
 import { useChatScrollCoordinator } from "./use-chat-scroll-coordinator";
 import { useChatRewindActions } from "./use-chat-rewind-actions";
 import { DRAFT_USER_ID_PREFIX } from "./use-chat-flow-drafts";
@@ -112,12 +113,14 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
   const externalSessionModel = ref<string | null>(null);
   const externalSessionThinkingLevel = ref<string | null>(null);
   const externalSessionBindingPresent = ref<boolean | undefined>(undefined);
+  const latestContextUsagePreview = ref<ContextUsageUpdatePayload | null>(null);
 
   /** 会话级外部显示的清理：换会话、空会话、快照失败都要回到「不知道」，不能留着上一条会话的值。 */
   function resetExternalSessionDisplay() {
     externalSessionModel.value = null;
     externalSessionThinkingLevel.value = null;
     externalSessionBindingPresent.value = undefined;
+    latestContextUsagePreview.value = null;
   }
 
   /** 交给视图的一句会话级结论：`undefined` 表示快照还没回来，此时不该替会话作判断。 */
@@ -401,6 +404,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     queuedAttachmentNotices,
     latestUserText,
     latestUserImages,
+    contextUsagePreview: latestContextUsagePreview,
     subscribeExternalEvents: (method, handler) => onTransportNotification(method, (payload) => {
       if (method === "chat.roundStarted") runtimeState.value = "assistant_streaming";
       if (PROBE_NOTIFICATION_METHODS.has(method)) {
@@ -831,6 +835,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     currentTodos,
     currentQuestions,
     externalSession,
+    latestContextUsagePreview,
     planModeEnabled,
     send: (overrides?: { text?: string; extraTextBlocks?: string[] }) => flow.sendChat(overrides),
     stop: () => flow.stopChat(),

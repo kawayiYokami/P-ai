@@ -2061,11 +2061,11 @@ async fn drive_chat_dispatch(
         provider_meta = Some(merged);
     }
     if let Some(usage) = model_reply_usage.as_ref() {
-        // 本组末尾回显用量：四元组顺序固定 [输入, 输出, 缓存读, 缓存写]，
+        // 本组末尾回显用量：8 元组顺序与 `usage_value_to_usage_octuple` 一致，
         // 与前端 `use-chat-turns.ts` 的读取顺序共享同一契约。
         merge_assistant_provider_meta_patch(
             &mut provider_meta,
-            Some(serde_json::json!({ "u": usage_value_to_usage_quad(usage) })),
+            Some(serde_json::json!({ "u": usage_value_to_usage_octuple(usage) })),
         );
     }
     let assistant_message_id = dispatch_assistant_message_id.clone();

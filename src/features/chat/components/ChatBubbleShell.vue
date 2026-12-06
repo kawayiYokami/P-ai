@@ -310,6 +310,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 }
 
 .ecall-chat-bubble-footer {
+  align-items: center;
   color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
   font-size: var(--app-text-xs-size);
   line-height: 1.2;

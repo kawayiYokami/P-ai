@@ -86,7 +86,8 @@
         :unarchived-conversation-items="props.unarchivedConversationItems"
         :default-create-conversation-agent-id="props.defaultCreateConversationAgentId"
         :persona-name="props.personaName"
-        :preview-prompt-disabled="externalAgentActive"
+        :external-agent-session="externalAgentActive"
+        :clear-context-disabled="frozen || busy"
         @trim-conversation="forwardTrimConversation"
       />
     </div>
@@ -576,7 +577,8 @@
                 :unarchived-conversation-items="props.unarchivedConversationItems"
                 :default-create-conversation-agent-id="props.defaultCreateConversationAgentId"
                 :persona-name="props.personaName"
-                :preview-prompt-disabled="externalAgentActive"
+                :external-agent-session="externalAgentActive"
+                :clear-context-disabled="frozen || busy"
                 @trim-conversation="forwardTrimConversation"
               />
               <button

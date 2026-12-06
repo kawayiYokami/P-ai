@@ -845,7 +845,8 @@ fn emit_archive_history_flushed_event(
         "archiveReason": archive_reason,
         "sourceConversationId": source_conversation_id,
     });
-    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口；同时广播到 Web/IDE 订阅端
+    ide_chat_broadcast_notification("chat.historyFlushed", payload.clone());
     window_event_routing::emit_to_audience(&app_handle, CHAT_HISTORY_FLUSHED_EVENT, payload);
     runtime_log_info(format!("[存储] history_flushed 投递完成 归档={}", archive_id));
     if let Err(err) = emit_unarchived_conversation_overview_updated_from_state(state) {
@@ -882,7 +883,8 @@ fn emit_compaction_history_flushed_event(
         "activateAssistant": activate_after_flush,
         "compactionApplied": true,
     });
-    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口；同时广播到 Web/IDE 订阅端
+    ide_chat_broadcast_notification("chat.historyFlushed", payload.clone());
     window_event_routing::emit_to_audience(&app_handle, CHAT_HISTORY_FLUSHED_EVENT, payload);
     runtime_log_info(format!(
         "[存储] 上下文整理 history_flushed 投递完成 消息数={}",
@@ -940,7 +942,8 @@ fn emit_deleted_history_flushed_event(
         "deletedConversationId": deleted_conversation_id,
         "deleteReason": delete_reason,
     });
-    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口；同时广播到 Web/IDE 订阅端
+    ide_chat_broadcast_notification("chat.historyFlushed", payload.clone());
     window_event_routing::emit_to_audience(&app_handle, CHAT_HISTORY_FLUSHED_EVENT, payload);
     runtime_log_info("[存储] 删除 history_flushed 投递完成".to_string());
 }
@@ -1123,6 +1126,34 @@ fn build_initial_summary_context_message(
                 "scene": "seed",
                 "schemaVersion": SUMMARY_CONTEXT_MESSAGE_SCHEMA_VERSION,
                 "title": normalized_title,
+            }
+        })),
+        tool_call: None,
+        mcp_call: None,
+        meme_annotations: None,
+    }
+}
+
+/// 构造外部会话「清空上下文」边界消息：作为新 `.jsonl.zstd` 块的首条消息落盘并推送前端，
+/// `kind = "context_compaction"` 确保前端按时间线插入末尾而非置顶，并由 `externalContextCleared` 触发归零。
+fn build_external_context_cleared_message() -> ChatMessage {
+    ChatMessage {
+        id: Uuid::new_v4().to_string(),
+        role: "user".to_string(),
+        created_at: now_iso(),
+        speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
+        parts: vec![MessagePart::Text {
+            text: "## 上下文已清空\n\n- 下一轮将在 CLI 侧开启新会话，不再携带此前对话记忆。"
+                .to_string(),
+            reasoning_content: None,
+        }],
+        extra_text_blocks: Vec::new(),
+        provider_meta: Some(serde_json::json!({
+            "message_meta": {
+                "kind": "context_compaction",
+                "scene": "external_context_clear",
+                "externalContextCleared": true,
+                "schemaVersion": SUMMARY_CONTEXT_MESSAGE_SCHEMA_VERSION,
             }
         })),
         tool_call: None,

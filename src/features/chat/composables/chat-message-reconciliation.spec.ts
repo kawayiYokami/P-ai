@@ -34,11 +34,11 @@ describe("reconcileAuthoritativeConversationMessage", () => {
   it("冻结正文仍可接收持久化补写的用量四元组", () => {
     const result = reconcileAuthoritativeConversationMessage(
       message("stopped", { contextUsagePercent: 10 }),
-      message("later", { contextUsagePercent: 10, u: [3500, 350, 1650, 0] }),
+      message("later", { contextUsagePercent: 10, u: [3500, 350, 3850, 1650, 0, 0, 0, 0] }),
     );
 
     expect(result.parts[0].text).toBe("stopped");
-    expect(result.providerMeta?.u).toEqual([3500, 350, 1650, 0]);
+    expect(result.providerMeta?.u).toEqual([3500, 350, 3850, 1650, 0, 0, 0, 0]);
   });
 
   it("冻结正文仍可接收权威 planCard 元数据", () => {

@@ -504,6 +504,50 @@ impl ConversationServiceV2 {
         })
     }
 
+    /// 外部会话「清空上下文」：摘掉续接 id + 切出新块（`kind = "context_compaction"`, `externalContextCleared = true`），
+    /// 同一把会话锁内完成，随后由上层发 `history_flushed` 同步前端。
+    fn clear_external_turn_context(
+        &self,
+        state: &AppState,
+        conversation_id: &str,
+    ) -> Result<ChatMessage, String> {
+        let boundary_message = build_external_context_cleared_message();
+        with_conversation_mutation(
+            state,
+            conversation_id,
+            "clear_external_turn_context",
+            || {
+                let conversation_meta = self.get_conversation_meta(state, conversation_id)?;
+                if !self.conversation_meta_is_unarchived_meta_view(&conversation_meta) {
+                    return Err("未找到可清空上下文的活动会话。".to_string());
+                }
+                // 保留程序 / 模型 / 档位这些会话选择，只摘续接 id。
+                if let Some(mut binding) = conversation_meta.external_agent.clone() {
+                    if binding.session_id.take().is_some() {
+                        self.apply_external_metadata_patch(
+                            state,
+                            conversation_id,
+                            "external_turn_clear_session_id",
+                            ConversationExternalMetadataPatch {
+                                external_agent: Some(Some(binding)),
+                                ..Default::default()
+                            },
+                        )?;
+                    }
+                }
+                let source = self.build_conversation_record_from_meta_view(&conversation_meta);
+                // 画像快照原样带回：压缩写盘路径会用它覆盖 meta，传 None 会把画像清空。
+                self.persist_compaction_message(
+                    state,
+                    &source,
+                    &boundary_message,
+                    Some(conversation_meta.user_profile_snapshot.clone()),
+                )?;
+                Ok(boundary_message.clone())
+            },
+        )
+    }
+
     fn import_archives(
         &self,
         state: &AppState,

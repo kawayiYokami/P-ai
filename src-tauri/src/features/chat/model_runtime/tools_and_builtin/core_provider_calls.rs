@@ -38,23 +38,20 @@ fn genai_usage_to_log_value(usage: &genai::chat::Usage) -> Option<Value> {
     }))
 }
 
-/// 把完整用量对象裁成四元组；顺序固定为 [输入, 输出, 缓存读, 缓存写]，
-/// 与前端 `use-chat-turns.ts` 的读取顺序共享同一契约，改动必须两边同步。
-fn usage_value_to_usage_quad(usage: &Value) -> Value {
+/// 把完整用量对象转成紧凑 8 元组；顺序与 `genai` 固定字段一一对应，原值落盘不做合成：
+/// `[promptTokens, completionTokens, totalTokens, cachedTokens, cacheCreationTokens, cacheCreation5mTokens, cacheCreation1hTokens, reasoningTokens]`。
+/// 与前端 `use-chat-turns.ts` 共享同一契约，改动必须两边同步。
+fn usage_value_to_usage_octuple(usage: &Value) -> Value {
     let read_u64 = |key: &str| -> u64 { usage.get(key).and_then(Value::as_u64).unwrap_or(0) };
-    // `cacheCreationTokens` 是总量，5m/1h 只是同一笔的 TTL 拆分（同时出现时相加会翻倍）；
-    // 优先取总量，缺失或为 0 时才退回细分之和，与 ACP server 的 `acp_usage_from_value` 同口径。
-    let cache_creation = read_u64("cacheCreationTokens");
-    let cache_write = if cache_creation > 0 {
-        cache_creation
-    } else {
-        read_u64("cacheCreation5mTokens").saturating_add(read_u64("cacheCreation1hTokens"))
-    };
     serde_json::json!([
         read_u64("promptTokens"),
         read_u64("completionTokens"),
+        read_u64("totalTokens"),
         read_u64("cachedTokens"),
-        cache_write,
+        read_u64("cacheCreationTokens"),
+        read_u64("cacheCreation5mTokens"),
+        read_u64("cacheCreation1hTokens"),
+        read_u64("reasoningTokens"),
     ])
 }
 

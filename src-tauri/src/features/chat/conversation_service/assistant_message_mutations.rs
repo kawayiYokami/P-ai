@@ -318,6 +318,13 @@ impl ConversationServiceV2 {
                         reasoning_content: input.reasoning_text.clone(),
                     });
                 }
+                // 兜底窗口只在真要靠工具事件回填时才需要（调用方已带用量补丁时用不上），
+                // 免得每条正文收尾都多读一次会话。
+                let fallback_context_window_tokens = if input.provider_meta_patch.is_none() {
+                    conversation_context_window_tokens(state, conversation_id)
+                } else {
+                    None
+                };
                 merge_provider_meta_patch_v2(
                     &mut target_message.provider_meta,
                     input.provider_meta_patch.clone(),
@@ -327,6 +334,7 @@ impl ConversationServiceV2 {
                 merge_last_tool_call_usage_into_provider_meta(
                     &mut target_message.provider_meta,
                     &target_message.tool_call,
+                    fallback_context_window_tokens,
                 );
                 runtime_log_debug(format!(
                     "[聊天] FinalAppend开始 已有标注数={} 传入标注数={} 传入标记=[{}]",

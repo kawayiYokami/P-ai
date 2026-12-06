@@ -842,18 +842,12 @@ fn resolve_closed_channel_stop(
 
 /// 对端应答里的 `usage` → 落盘用的四元组 `u:[输入, 输出, 缓存读, 缓存写]`。
 ///
-/// 口径对齐内部那一份：`u` 的「输入」含缓存读，命中率 = 缓存读 / 输入。
-///
-/// ACP 协议的 `Usage` 不是这个口径——本机 agy 1.5.16 实测
-/// `totalTokens = inputTokens + outputTokens + cachedReadTokens + cachedWriteTokens`，
-/// 也就是 `inputTokens` **不含**缓存读（一轮里 cachedReadTokens 12528 > inputTokens 2757）。
-/// 所以这里把缓存读并进输入，再单独留一份缓存读：直接用 inputTokens 会让命中率算出 454%。
-///
-/// `thoughtTokens` 不并进输出：协议里它既不算进 `outputTokens` 也不算进 `totalTokens`，
-/// 并进去等于替对端改账。
+/// 外部轮次用量原值落盘成 8 元组，顺序与 `usage_value_to_usage_octuple` 一致：
+/// `[inputTokens, outputTokens, totalTokens, cachedReadTokens, cachedWriteTokens, 0, 0, thoughtTokens]`。
+/// 绝不在存储层把 `cachedReadTokens` 加进 `inputTokens`；命中率口径由前端展示计算层处理。
 ///
 /// 读不到输入就算「没收到用量」，不写全 0 的假数据；`0` 本身是合法的真值。
-fn external_usage_quadruple(usage: &serde_json::Value) -> Option<[u64; 4]> {
+fn external_usage_octuple(usage: &serde_json::Value) -> Option<[u64; 8]> {
     // 各家字段命名不一定一致：ACP 规范用 camelCase，这里顺手认 snake_case，
     // 免得换一家 CLI 就整轮用量静默消失。
     let read = |camel: &str, snake: &str| {
@@ -864,9 +858,13 @@ fn external_usage_quadruple(usage: &serde_json::Value) -> Option<[u64; 4]> {
     };
     let input = read("inputTokens", "input_tokens")?;
     let output = read("outputTokens", "output_tokens").unwrap_or(0);
+    let total = read("totalTokens", "total_tokens").unwrap_or(0);
     let cache_read = read("cachedReadTokens", "cached_read_tokens").unwrap_or(0);
     let cache_write = read("cachedWriteTokens", "cached_write_tokens").unwrap_or(0);
-    Some([input + cache_read, output, cache_read, cache_write])
+    let thought = read("thoughtTokens", "thought_tokens")
+        .or_else(|| read("reasoningTokens", "reasoning_tokens"))
+        .unwrap_or(0);
+    Some([input, output, total, cache_read, cache_write, 0, 0, thought])
 }
 
 /// 一条工具事件落盘：交给会话服务，它按 `conversation_id` 决定落普通会话库还是委托运行时。
@@ -904,7 +902,7 @@ async fn persist_external_final_text(
     assistant_message_id: &str,
     final_text: &str,
     reasoning_text: Option<&str>,
-    usage_quadruple: Option<[u64; 4]>,
+    usage_octuple: Option<[u64; 8]>,
     context_usage: Option<(u64, u64)>,
 ) -> Result<(), String> {
     let state = state.clone();
@@ -912,7 +910,7 @@ async fn persist_external_final_text(
     let assistant_message_id = assistant_message_id.to_string();
     let final_text = final_text.to_string();
     let reasoning_text = reasoning_text.map(ToOwned::to_owned);
-    let provider_meta_patch = external_provider_meta_patch(usage_quadruple, context_usage);
+    let provider_meta_patch = external_provider_meta_patch(usage_octuple, context_usage);
     offload_blocking("persist_external_final_text", move || {
         conversation_service_v2()
             .append_final_text_to_assistant_message(
@@ -943,14 +941,13 @@ async fn persist_external_final_text(
 /// 窗口用的是**对端自己报的** `size`，不是本会话选中的 API 配置那份：外部模型的窗口
 /// 与 `resolve_selected_api_config` 里的数字是两个来源，借用后者会算出与用户所见不符的占用率。
 fn external_provider_meta_patch(
-    usage_quadruple: Option<[u64; 4]>,
+    usage_octuple: Option<[u64; 8]>,
     context_usage: Option<(u64, u64)>,
 ) -> Option<serde_json::Value> {
     let mut patch = serde_json::Map::new();
-    // 用量四元组 `u:[输入, 输出, 缓存读, 缓存写]`：位置有含义，前端按同一顺序读
-    // （见 `use-chat-turns.ts` 的 `turnUsage`）。改顺序必须同时改写入与读取两处。
-    if let Some(quadruple) = usage_quadruple {
-        patch.insert("u".to_string(), serde_json::json!(quadruple));
+    // 用量 8 元组 `u`：与 `usage_value_to_usage_octuple` 同一顺序，原值落盘不做合成。
+    if let Some(octuple) = usage_octuple {
+        patch.insert("u".to_string(), serde_json::json!(octuple));
     }
     // 窗口为 0 时算不出占用率，这一块就不写（其余字段照旧）。
     if let Some((used, size)) = context_usage.filter(|(_, size)| *size > 0) {
@@ -1386,7 +1383,7 @@ async fn run_external_turn(
             } else {
                 Some(thinking.as_str())
             },
-            turn_usage.as_ref().and_then(external_usage_quadruple),
+            turn_usage.as_ref().and_then(external_usage_octuple),
             context_usage,
         )
         .await
@@ -1502,6 +1499,109 @@ async fn run_external_turn(
         usage: None,
         activation_request_id: Some(request_id),
     })
+}
+
+/// 清空外部会话上下文时的失败分类。
+///
+/// 前两类需要展示给用户（缺参、不是外部会话），最后一类是内部缺陷（读写会话记录失败）。
+/// 不用 `String` 承载，是因为调用方要按类别决定提示，而不是解析文本。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+enum ExternalAgentClearContextError {
+    MissingConversationId,
+    /// 不是外部会话：本地会话没有续接 id 可摘，插边界只会把本地调度切块。
+    NotExternalSession,
+    Storage { message: String },
+}
+
+impl std::fmt::Display for ExternalAgentClearContextError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::MissingConversationId => write!(f, "清空上下文需要 conversationId。"),
+            Self::NotExternalSession => write!(f, "这条会话不是外部智能体会话。"),
+            Self::Storage { message } => write!(f, "读写会话记录失败：{message}"),
+        }
+    }
+}
+
+impl From<String> for ExternalAgentClearContextError {
+    fn from(message: String) -> Self {
+        Self::Storage { message }
+    }
+}
+
+/// 清空外部会话的上下文：摘掉续接 id，下一轮重新 `session/new`。
+///
+/// 只动会话绑定与消息历史，不起进程、不调 `session/close`：清空时手上没有进程，
+/// 断开就是摘掉引用；新会话由下一轮发消息时自然建立。
+#[tauri::command]
+async fn clear_external_agent_context(
+    conversation_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), ExternalAgentClearContextError> {
+    let app_state = state.inner().clone();
+    offload_blocking_with_error("clear_external_agent_context", move || {
+        clear_external_agent_context_inner(&app_state, &conversation_id)
+    })
+    .await
+}
+
+fn clear_external_agent_context_inner(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<(), ExternalAgentClearContextError> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err(ExternalAgentClearContextError::MissingConversationId);
+    }
+    // 判据与真实执行同一套：只有「队员会话 + 人格上仍是外部执行者」才配清空。
+    if read_conversation_external_binding(state, conversation_id).is_none() {
+        return Err(ExternalAgentClearContextError::NotExternalSession);
+    }
+    let boundary_message = conversation_service_v2().clear_external_turn_context(state, conversation_id)?;
+    emit_compaction_history_flushed_event(state, conversation_id, &[], &boundary_message, false);
+    emit_external_context_cleared_usage(state, conversation_id);
+    if let Err(err) =
+        emit_unarchived_conversation_overview_item_updated_from_state(state, conversation_id)
+    {
+        runtime_log_warn(format!(
+            "[外部agent] 清空上下文后列表项刷新失败 会话={conversation_id} 原因={err}"
+        ));
+    }
+    runtime_log_info(format!(
+        "[外部agent] 完成 任务=清空上下文 会话={conversation_id}"
+    ));
+    Ok(())
+}
+
+/// 清空后的占用口径：新会话还没有任何对端用量，圆环直接归零。
+///
+/// 不能复用 `emit_context_usage_update`——它在 tokens 为 0 时主动跳过，
+/// 用来防止「拿不到用量」被误报成 0%。
+fn emit_external_context_cleared_usage(state: &AppState, conversation_id: &str) {
+    let message = serde_json::json!({
+        "conversationId": conversation_id,
+        "contextUsagePercent": 0,
+        "contextUsageRatio": 0,
+        "source": "external_agent_clear_context",
+        "eventReason": "external_agent_context_cleared",
+    })
+    .to_string();
+    let event = AssistantDeltaEvent {
+        delta: String::new(),
+        kind: Some("context_usage_update".to_string()),
+        request_id: None,
+        activation_id: None,
+        phase_id: None,
+        reason: Some("external_agent_context_cleared".to_string()),
+        tool_name: None,
+        tool_call_id: None,
+        tool_status: None,
+        tool_args: None,
+        message: Some(message),
+        stream_cache: None,
+    };
+    emit_assistant_delta_app_event(state, conversation_id, &event);
 }
 
 #[cfg(test)]

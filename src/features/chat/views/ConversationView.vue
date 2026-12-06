@@ -253,6 +253,7 @@ const messageBlocks = useChatMessageBlocks({
   allMessages: runtime.allMessages,
   activeChatApiConfig: activeApiConfig,
   currentConversationId: conversationId,
+  contextUsagePreview: runtime.latestContextUsagePreview,
   perfDebug: false,
   perfNow: () => performance.now(),
   taskTriggerLabels: { goal: t("common.goal"), todo: t("common.todo") },

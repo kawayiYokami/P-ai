@@ -40,6 +40,8 @@ export type TrimCompactionPreviewResult = {
     toolsTokens?: number;
     messageTokens?: number;
     contextWindowTokens?: number;
+    /** 外部智能体没有分项，只有这一轮实际占用的总量（ACP 的 used） */
+    providerPromptTokens?: number;
   };
 };
 
@@ -113,6 +115,7 @@ export function useConversationMaintenanceDialog(options: UseConversationMainten
     };
     let meta: Record<string, unknown> | undefined;
     let contextWindowTokens: number | undefined;
+    let providerPromptTokens: number | undefined;
     let sawCompactionBoundary = false;
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
@@ -133,10 +136,15 @@ export function useConversationMaintenanceDialog(options: UseConversationMainten
       if (contextWindowTokens == null && providerMeta.contextWindowTokens != null) {
         contextWindowTokens = readTokens(providerMeta.contextWindowTokens);
       }
+      // 外部智能体只有 ACP `usage_update` 的 used，没有分项；单独取，别和压缩账单混用。
+      const rawPromptTokens = providerMeta.providerPromptTokens ?? providerMeta.effectivePromptTokens;
+      if (providerPromptTokens == null && rawPromptTokens != null) {
+        providerPromptTokens = readTokens(rawPromptTokens);
+      }
       if (meta && contextWindowTokens != null) break;
     }
     // 压缩之后尚未产生新账单：宁可不展示，也不回退旧值造成与占用率对不上。
-    if (!meta && sawCompactionBoundary) return undefined;
+    if (!meta && providerPromptTokens == null && sawCompactionBoundary) return undefined;
     const backendMessageTokens = readTokens(meta?.messageTokens);
     const breakdown: NonNullable<TrimCompactionPreviewResult["tokenBreakdown"]> = {
       systemTokens: readTokens(meta?.systemTokens),
@@ -146,6 +154,9 @@ export function useConversationMaintenanceDialog(options: UseConversationMainten
     };
     if (contextWindowTokens != null) {
       breakdown.contextWindowTokens = contextWindowTokens;
+    }
+    if (providerPromptTokens != null) {
+      breakdown.providerPromptTokens = providerPromptTokens;
     }
     return breakdown;
   }

@@ -156,9 +156,9 @@ describe("外部 CLI 会话里输入面板的功能禁用", () => {
 
     await openDropdown(panel.query<HTMLButtonElement>("[data-usage-ring-trigger]"));
     expect(
-      panel.outerQuery<HTMLButtonElement>("[data-preview-prompt]")?.disabled,
-      "外部会话不该能预览 PAI 拼的提示词",
-    ).toBe(true);
+      panel.outerQuery<HTMLButtonElement>("[data-preview-prompt]"),
+      "外部会话不该渲染预览提示词按钮",
+    ).toBeNull();
 
     panel.unmount();
   });

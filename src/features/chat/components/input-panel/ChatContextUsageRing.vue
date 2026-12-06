@@ -53,27 +53,40 @@
           <li v-for="row in usageRows" :key="row.key" class="flex items-center gap-2 text-xs">
             <span class="h-2 w-2 shrink-0 rounded-full" :style="{ backgroundColor: row.color }" />
             <span class="min-w-0 flex-1 truncate">{{ row.label }}</span>
-            <span class="shrink-0 tabular-nums text-base-content/70">{{ formatUsageTokens(row.tokens) }}</span>
+            <span class="shrink-0 tabular-nums text-base-content/70">{{ formatPanelTokens(row.tokens) }}</span>
             <span class="w-9 shrink-0 text-right tabular-nums text-base-content/50">{{ usagePercentOf(row.tokens) }}%</span>
           </li>
         </ul>
         <div class="flex items-center justify-between text-xs text-base-content/70">
           <span>{{ t("dialogs.trim.breakdownContextWindow") }}</span>
-          <span class="tabular-nums">{{ formatUsageTokens(usageWindowTokens) }}</span>
+          <span class="tabular-nums">{{ formatPanelTokens(usageWindowTokens) }}</span>
         </div>
         <div class="flex items-center justify-between gap-2">
           <button
+            v-if="!externalAgentSession"
             type="button"
             data-preview-prompt
             class="btn btn-sm btn-ghost btn-square"
-            :disabled="previewPromptDisabled"
-            :title="previewPromptDisabled ? t('chat.externalAgentUnsupported') : t('chat.contextUsagePreviewPrompt')"
+            :title="t('chat.contextUsagePreviewPrompt')"
             :aria-label="t('chat.contextUsagePreviewPrompt')"
             @click="close(); openPromptPreview()"
           >
             <AppIcon name="search" class="h-4 w-4" />
           </button>
           <button
+            v-if="externalAgentSession"
+            type="button"
+            class="btn btn-sm gap-1 ml-auto"
+            :disabled="clearContextDisabled || clearing"
+            :title="t('chat.contextClearTitle')"
+            @click="close(); handleClearExternalContext()"
+          >
+            <AppIcon name="rotate-ccw" class="h-3.5 w-3.5" />
+            {{ t("chat.contextClear") }}
+          </button>
+          <!-- 整理会话走的是本地压缩链路，外部智能体没有这条链路，入口随模式一并收起 -->
+          <button
+            v-if="!externalAgentSession"
             type="button"
             class="btn btn-sm gap-1"
             @click="close(); emit('trim-conversation')"
@@ -86,6 +99,7 @@
     </template>
   </EcallDropdown>
   <PromptPreviewDialog
+    v-if="!externalAgentSession"
     :open="promptPreviewOpen"
     :title="personaName"
     :model="promptPreviewModelLabel"
@@ -107,6 +121,7 @@ import EcallDropdown from "../../../shared/components/EcallDropdown.vue";
 import PromptPreviewDialog from "../prompt-preview/PromptPreviewDialog.vue";
 import { parseJsonLoosely, parseRequestPreview, type PreviewMessage, type PreviewTool } from "../prompt-preview/prompt-preview";
 import { useConversationMaintenanceDialog } from "../../composables/use-conversation-maintenance-dialog";
+import { useExternalContextClear } from "../../composables/use-external-context-clear";
 import { formatApiConfigOptionLabel } from "../../../config/utils/api-config-display";
 import { invokeTauri } from "../../../../services/tauri-api";
 import type { ApiConfigItem, ChatConversationOverviewItem } from "../../../../types/app";
@@ -121,8 +136,11 @@ const props = withDefaults(defineProps<{
   unarchivedConversationItems?: ChatConversationOverviewItem[];
   defaultCreateConversationAgentId?: string;
   personaName?: string;
-  /** 外部 CLI 会话：提示词预览没有意义，这个会话的提示词不归 PAI 拼 */
-  previewPromptDisabled?: boolean;
+  /** 外部 CLI 会话：提示词由 CLI 自己拼，预览与本地压缩都不适用，整组入口随模式切换。
+   *  必填：漏传会直接编译报错，而不是静默走本地分支。 */
+  externalAgentSession: boolean;
+  /** 会话忙（流式中 / 冻结）时清空会与写回抢同一把锁，入口置灰 */
+  clearContextDisabled?: boolean;
 }>(), {
   chatUsagePercent: 0,
   activeConversationId: "",
@@ -132,7 +150,7 @@ const props = withDefaults(defineProps<{
   unarchivedConversationItems: () => [],
   defaultCreateConversationAgentId: "",
   personaName: "",
-  previewPromptDisabled: false,
+  clearContextDisabled: false,
 });
 
 const emit = defineEmits<{
@@ -162,7 +180,7 @@ const ringDashoffset = computed(
 const usageMaintenance = useConversationMaintenanceDialog({
   t,
   currentConversationId: computed(() => String(props.activeConversationId || "").trim()),
-  conversationSummaries: computed(() => [] as const),
+  conversationSummaries: computed(() => props.unarchivedConversationItems || []),
   chatUsagePercent: effectiveChatUsagePercent,
   trimCompactNow: async () => {
     emit("trim-conversation");
@@ -188,6 +206,26 @@ type UsageRow = { key: string; label: string; tokens: number | undefined; color:
 
 const usageRows = computed<UsageRow[]>(() => {
   const breakdown = usageBreakdown.value;
+  // 外部智能体：ACP 只给 used / size，没有系统提示词、工具 schema、正文这些分项。
+  // 整块换成总量与剩余，不显示任何一个拿不到数的分项行。
+  if (props.externalAgentSession) {
+    const windowTokens = usageWindowTokens.value;
+    const usedTokens = Math.max(0, Number(breakdown?.providerPromptTokens) || 0);
+    return [
+      {
+        key: "used",
+        label: t("dialogs.trim.breakdownUsed"),
+        tokens: usedTokens,
+        color: "var(--color-primary)",
+      },
+      {
+        key: "available",
+        label: t("dialogs.trim.breakdownAvailable"),
+        tokens: Math.max(0, windowTokens - usedTokens),
+        color: "var(--color-base-300)",
+      },
+    ];
+  }
   const rows: UsageRow[] = [
     {
       key: "system",
@@ -237,6 +275,24 @@ function formatUsageTokens(value: number | undefined): string {
   return `~${rounded.toLocaleString("en-US")}`;
 }
 
+function formatExternalUsageTokens(value: number | undefined): string {
+  if (value === undefined || !Number.isFinite(value)) return "—";
+  const rounded = Math.round(value);
+  if (rounded >= 1024 * 1000) {
+    const m = rounded / (1024 * 1024);
+    return `~${Number.isInteger(m) ? String(m) : m.toFixed(1).replace(/\.0$/, "")}M`;
+  }
+  if (rounded >= 1024) {
+    const k = rounded / 1024;
+    return `~${Number.isInteger(k) ? String(k) : k.toFixed(1).replace(/\.0$/, "")}K`;
+  }
+  return `~${rounded.toLocaleString("en-US")}`;
+}
+
+function formatPanelTokens(value: number | undefined): string {
+  return props.externalAgentSession ? formatExternalUsageTokens(value) : formatUsageTokens(value);
+}
+
 function usagePercentOf(value: number | undefined): number {
   const windowTokens = usageWindowTokens.value;
   if (windowTokens <= 0) return 0;
@@ -246,6 +302,18 @@ function usagePercentOf(value: number | undefined): number {
 watch(usagePanelOpen, async (open) => {
   if (open) await usageMaintenance.openTrimActionDialog();
 });
+
+const { clearing, clearExternalContext } = useExternalContextClear({
+  t,
+  currentConversationId: computed(() => String(props.activeConversationId || "").trim()),
+});
+
+async function handleClearExternalContext() {
+  const cleared = await clearExternalContext();
+  if (cleared) {
+    usageMaintenance.closeTrimActionDialog();
+  }
+}
 
 const promptPreviewOpen = ref(false);
 const promptPreviewLoading = ref(false);

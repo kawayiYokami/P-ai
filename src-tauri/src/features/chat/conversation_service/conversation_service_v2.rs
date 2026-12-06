@@ -509,9 +509,14 @@ fn merge_provider_meta_patch_v2(target: &mut Option<Value>, patch: Option<Value>
 
 /// 用量聚合：meta 尚无真实用量时，取最后一个自带真实用量的工具调用事件派生展示字段。
 /// 工具轮的用量随工具调用事件落盘（出生点挂载），此处只兜底、不覆盖最终 call 写入的真实用量。
+///
+/// 工具事件只落 `u = [输入, 输出, 缓存读, 缓存写]`，里面没有上下文窗口。
+/// 窗口缺失时用 `fallback_context_window_tokens`（会话选中 API 配置的窗口）补齐：
+/// 中断收尾（`provider_meta_patch: None`）完全靠这条路，缺窗口就等于占用率回不到环上。
 fn merge_last_tool_call_usage_into_provider_meta(
     target: &mut Option<Value>,
     tool_call: &Option<Vec<Value>>,
+    fallback_context_window_tokens: Option<u64>,
 ) {
     if target
         .as_ref()
@@ -524,8 +529,14 @@ fn merge_last_tool_call_usage_into_provider_meta(
     let Some(events) = tool_call.as_deref() else {
         return;
     };
-    let Some((prompt_tokens, Some(context_window))) = resolve_tool_call_usage(events) else {
-        // 事件缺 contextWindowTokens：占用率无法正确计算，跳过（不派生出错误的占用率）
+    let Some((prompt_tokens, event_window)) = resolve_tool_call_usage(events) else {
+        return;
+    };
+    let Some(context_window) = event_window
+        .or(fallback_context_window_tokens)
+        .filter(|value| *value > 0)
+    else {
+        // 事件与配置两处都拿不到窗口：占用率无法正确计算，跳过（不派生出错误的占用率）
         return;
     };
     let usage_ratio = prompt_tokens as f64 / context_window as f64;
@@ -554,6 +565,23 @@ fn merge_last_tool_call_usage_into_provider_meta(
         );
     }
     *target = Some(current);
+}
+
+/// 兜底用的上下文窗口：本会话选中 API 配置里那份。
+///
+/// 工具事件只落 `u`，没有窗口；中断收尾（`provider_meta_patch: None`）完全靠工具事件
+/// 回填用量，窗口只能回落到会话自己选中的配置。解析不出就返回 `None`，
+/// 由 `merge_last_tool_call_usage_into_provider_meta` 跳过占用率——不猜窗口。
+fn conversation_context_window_tokens(state: &AppState, conversation_id: &str) -> Option<u64> {
+    let conversation = conversation_service_v2()
+        .get_conversation_metadata_record(state, conversation_id)
+        .ok()?;
+    let app_config = state_read_config_cached(state).ok()?;
+    let api_config = resolve_selected_api_config(
+        &app_config,
+        conversation.preferred_api_config_id.as_deref(),
+    )?;
+    Some(u64::from(api_config.context_window_tokens.max(1)))
 }
 
 fn mark_stream_final_committed_v2(target: &mut Option<Value>) {

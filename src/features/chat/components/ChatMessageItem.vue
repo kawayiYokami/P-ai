@@ -101,13 +101,6 @@
                     >
                       {{ activityToolCountsLabel(block) }}
                     </span>
-                    <!-- 本消息组末尾回显用量：输入 · 输出 · 缓存命中率；旧消息没有用量则整段不出现 -->
-                    <template v-if="turnUsageLabel(block)">
-                      <span class="ecall-status-capsule-text shrink-0 text-base-content/40">·</span>
-                      <span class="ecall-status-capsule-text shrink-0 tabular-nums text-base-content/55">
-                        {{ turnUsageLabel(block) }}
-                      </span>
-                    </template>
                   </template>
                 </span>
               </span>
@@ -452,6 +445,13 @@
         >
           <AppIcon name="undo" class="h-3.5 w-3.5" />
         </button>
+        <!-- 用量回显就排在按钮后面：同色、同基线、同隐身，不单独占一层 -->
+        <span
+          v-if="turnUsageLabel(block)"
+          class="inline-flex h-6 items-center leading-none tabular-nums text-base-content/55"
+        >
+          {{ turnUsageLabel(block) }}
+        </span>
       </template>
     </ChatBubbleShell>
 
@@ -1340,16 +1340,28 @@ function activityReasoningCountLabel(block: ChatMessageBlock): string {
   return `（${count.toLocaleString("zh-CN")}）`;
 }
 
+// 用量数字：四位数以上换 K/M，避免尾巴被一长串数字撑长；3.0K 这种整数值省掉小数位。
+function formatUsageCount(value: number): string {
+  const count = Math.max(0, Math.round(value));
+  if (count < 1000) return String(count);
+  const scale = count < 1_000_000 ? 1000 : 1_000_000;
+  const suffix = scale === 1000 ? "K" : "M";
+  const scaled = Math.round((count / scale) * 10) / 10;
+  return `${scaled}${suffix}`;
+}
+
 function turnUsageLabel(block: ChatMessageBlock): string {
   const usage = block.turnUsage;
   if (!usage) return "";
   const parts = [
-    t("chat.messageItem.usageInput", { count: String(Math.max(0, Math.round(usage.input))) }),
-    t("chat.messageItem.usageOutput", { count: String(Math.max(0, Math.round(usage.output))) }),
+    t("chat.messageItem.usageInput", { count: formatUsageCount(usage.input) }),
+    t("chat.messageItem.usageOutput", { count: formatUsageCount(usage.output) }),
   ];
-  // 命中率 = 缓存读 / 输入；输入为 0 时不显示。
+  // 命中率 = 缓存读 / 输入；输入为 0 时不显示。向下取整并封顶 99：
+  // 缓存读略小于输入时四舍五入会显示「命中 100%」，那是在说一次都没漏，不成立。
   if (usage.input > 0 && usage.cacheHitRate !== undefined) {
-    parts.push(t("chat.messageItem.usageCacheHit", { rate: Math.round(usage.cacheHitRate * 100) }));
+    const percent = Math.min(99, Math.floor(usage.cacheHitRate * 100));
+    parts.push(t("chat.messageItem.usageCacheHit", { rate: percent }));
   }
   return parts.join(" · ");
 }
