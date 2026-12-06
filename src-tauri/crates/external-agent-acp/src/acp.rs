@@ -16,8 +16,10 @@
 //! - `session/request_permission` 反向请求 → 自动批准，不打断这一轮。
 //! - 取消：先发 `session/cancel` 请对端自己收尾，宽限 [`AcpClient::cancel_grace`] 到点再杀
 //!   整棵进程树；终局固定是 [`ExternalStopReason::Cancelled`]。
-//! - `usage_update` 与 `turn_end` 不产生事件：`ExternalStreamEvent` 没有对应变体，用量归 PAI
-//!   自己的记账，`turn_end` 的信息由 prompt 应答里的 `stopReason` 承载。
+//! - `usage_update` 通知 → [`ExternalStreamEvent::Usage`]（对端的上下文占用水位）；
+//!   这一轮的输入 / 输出 / 缓存分项在 `session/prompt` 应答的 `usage` 里，随
+//!   [`ExternalTurnOutput::usage`] 原样带走。`turn_end` 不产生事件，它的信息由应答里的
+//!   `stopReason` 承载。
 //!
 //! # 协议字段的出处
 //!
@@ -169,7 +171,10 @@ impl AcpClient {
         };
 
         let stop = stop_reason_from(&prompt);
-        Ok(conn.finish(stop))
+        let mut output = conn.finish(stop);
+        // 应答里的 `usage` 原样带走：字段各家不同，解释权归调用方（见 `ExternalTurnOutput`）。
+        output.usage = prompt.get("usage").cloned().filter(|value| !value.is_null());
+        Ok(output)
     }
 }
 
@@ -679,6 +684,16 @@ fn update_events(update: &Value) -> Vec<ExternalStreamEvent> {
                     output: tool_output(object),
                     is_error: status == "failed",
                 });
+            }
+        }
+        // 上下文占用水位：对手每轮发两次（开始 used=0、收尾 used=本轮累计），两份都是真的，
+        // 消费端按「最后一次」取即可。两个数缺一个就不发——半个水位画不出占用率。
+        "usage_update" => {
+            if let (Some(used), Some(size)) = (
+                object.get("used").and_then(Value::as_u64),
+                object.get("size").and_then(Value::as_u64),
+            ) {
+                events.push(ExternalStreamEvent::Usage { used, size });
             }
         }
         _ => {}
@@ -1202,6 +1217,10 @@ mod tests {
 
         assert_eq!(output.session_id.as_deref(), Some("s-1"));
         assert_eq!(output.stop_reason, ExternalStopReason::Completed);
+        assert!(
+            output.usage.is_none(),
+            "应答没带 usage 时必须留空，不许补 0"
+        );
         assert!(killed.load(Ordering::SeqCst), "收尾必须杀树");
 
         let events = drain(rx);
@@ -1229,6 +1248,68 @@ mod tests {
             }
             other => panic!("期望 ToolResult，实际 {other:?}"),
         }
+    }
+
+    /// 应答里的 `usage` 必须原样带走：这一轮的用量只有这里给，丢了就再也拿不回来。
+    ///
+    /// 帧形状取自本机 agy 1.5.16 实测原文（camelCase，且 `inputTokens` 不含缓存读：
+    /// `totalTokens = input + output + cachedRead + cachedWrite`）。
+    #[tokio::test]
+    async fn prompt_response_usage_is_carried_out_verbatim() {
+        let (wire, mut peer, _killed) = pair();
+        let peer_task = tokio::spawn(async move {
+            let frame = peer.recv().await;
+            assert_eq!(frame["method"], "initialize");
+            peer.send(json!({
+                "jsonrpc": "2.0",
+                "id": frame["id"],
+                "result": { "protocolVersion": 1 },
+            }))
+            .await;
+
+            let frame = peer.recv().await;
+            assert_eq!(frame["method"], "session/new");
+            peer.send(json!({
+                "jsonrpc": "2.0",
+                "id": frame["id"],
+                "result": { "sessionId": "s-usage" },
+            }))
+            .await;
+
+            let frame = peer.recv().await;
+            assert_eq!(frame["method"], "session/prompt");
+            peer.send(json!({
+                "jsonrpc": "2.0",
+                "id": frame["id"],
+                "result": {
+                    "stopReason": "end_turn",
+                    "usage": {
+                        "inputTokens": 2160,
+                        "outputTokens": 493,
+                        "cachedReadTokens": 12417,
+                        "cachedWriteTokens": 0,
+                        "thoughtTokens": 451,
+                        "totalTokens": 15070,
+                    },
+                },
+            }))
+            .await;
+        });
+
+        let (tx, _rx) = mpsc::channel(64);
+        let client = AcpClient::new("fake-acp");
+        let output = client
+            .drive(wire, request("你好", None), tx)
+            .await
+            .expect("这条路径不该返 Err");
+        peer_task.await.expect("假对端任务失败");
+
+        let usage = output.usage.expect("应答带 usage 时必须带走");
+        assert_eq!(usage["inputTokens"], 2160);
+        assert_eq!(usage["outputTokens"], 493);
+        assert_eq!(usage["cachedReadTokens"], 12417);
+        assert_eq!(usage["cachedWriteTokens"], 0);
+        assert_eq!(usage["totalTokens"], 15070);
     }
 
     /// `session/load` 会把历史逐条重放一遍（含 `agent_message_chunk`）。那些正文属于
@@ -1929,7 +2010,20 @@ mod tests {
             "status": "in_progress",
         }))
         .is_empty());
-        assert!(update_events(&json!({ "sessionUpdate": "usage_update" })).is_empty());
+        // usage_update 现在是一条事件。原文取自本机 agy 1.5.16 实测帧。
+        let usage = update_events(&json!({
+            "sessionUpdate": "usage_update",
+            "used": 15070,
+            "size": 1048576,
+        }));
+        match usage.as_slice() {
+            [ExternalStreamEvent::Usage { used, size }] => {
+                assert_eq!( (*used, *size), (15070, 1048576));
+            }
+            other => panic!("期望单条 Usage，实际 {other:?}"),
+        }
+        // 少一个数就不发：半个水位画不出占用率，也拼不出错误的读数。
+        assert!(update_events(&json!({ "sessionUpdate": "usage_update", "used": 10 })).is_empty());
         assert!(update_events(&json!({ "sessionUpdate": "想不到的类型" })).is_empty());
     }
 

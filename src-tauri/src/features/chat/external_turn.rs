@@ -828,12 +828,45 @@ fn prompt_text_with_attachments(user_text: &str, fallback_lines: &[String]) -> S
 /// 只剩一条空回复，连错误都拿不到。
 fn resolve_closed_channel_stop(
     outcome: Result<Result<ExternalTurnOutput, String>, String>,
-) -> (Option<String>, ExternalStopReason) {
+) -> (
+    Option<String>,
+    ExternalStopReason,
+    Option<serde_json::Value>,
+) {
     match outcome {
-        Ok(Ok(output)) => (output.session_id, output.stop_reason),
-        Ok(Err(reason)) => (None, ExternalStopReason::Failed(reason)),
-        Err(reason) => (None, ExternalStopReason::Failed(reason)),
+        Ok(Ok(output)) => (output.session_id, output.stop_reason, output.usage),
+        Ok(Err(reason)) => (None, ExternalStopReason::Failed(reason), None),
+        Err(reason) => (None, ExternalStopReason::Failed(reason), None),
     }
+}
+
+/// 对端应答里的 `usage` → 落盘用的四元组 `u:[输入, 输出, 缓存读, 缓存写]`。
+///
+/// 口径对齐内部那一份：`u` 的「输入」含缓存读，命中率 = 缓存读 / 输入。
+///
+/// ACP 协议的 `Usage` 不是这个口径——本机 agy 1.5.16 实测
+/// `totalTokens = inputTokens + outputTokens + cachedReadTokens + cachedWriteTokens`，
+/// 也就是 `inputTokens` **不含**缓存读（一轮里 cachedReadTokens 12528 > inputTokens 2757）。
+/// 所以这里把缓存读并进输入，再单独留一份缓存读：直接用 inputTokens 会让命中率算出 454%。
+///
+/// `thoughtTokens` 不并进输出：协议里它既不算进 `outputTokens` 也不算进 `totalTokens`，
+/// 并进去等于替对端改账。
+///
+/// 读不到输入就算「没收到用量」，不写全 0 的假数据；`0` 本身是合法的真值。
+fn external_usage_quadruple(usage: &serde_json::Value) -> Option<[u64; 4]> {
+    // 各家字段命名不一定一致：ACP 规范用 camelCase，这里顺手认 snake_case，
+    // 免得换一家 CLI 就整轮用量静默消失。
+    let read = |camel: &str, snake: &str| {
+        usage
+            .get(camel)
+            .and_then(serde_json::Value::as_u64)
+            .or_else(|| usage.get(snake).and_then(serde_json::Value::as_u64))
+    };
+    let input = read("inputTokens", "input_tokens")?;
+    let output = read("outputTokens", "output_tokens").unwrap_or(0);
+    let cache_read = read("cachedReadTokens", "cached_read_tokens").unwrap_or(0);
+    let cache_write = read("cachedWriteTokens", "cached_write_tokens").unwrap_or(0);
+    Some([input + cache_read, output, cache_read, cache_write])
 }
 
 /// 一条工具事件落盘：交给会话服务，它按 `conversation_id` 决定落普通会话库还是委托运行时。
@@ -871,12 +904,15 @@ async fn persist_external_final_text(
     assistant_message_id: &str,
     final_text: &str,
     reasoning_text: Option<&str>,
+    usage_quadruple: Option<[u64; 4]>,
+    context_usage: Option<(u64, u64)>,
 ) -> Result<(), String> {
     let state = state.clone();
     let conversation_id = conversation_id.to_string();
     let assistant_message_id = assistant_message_id.to_string();
     let final_text = final_text.to_string();
     let reasoning_text = reasoning_text.map(ToOwned::to_owned);
+    let provider_meta_patch = external_provider_meta_patch(usage_quadruple, context_usage);
     offload_blocking("persist_external_final_text", move || {
         conversation_service_v2()
             .append_final_text_to_assistant_message(
@@ -886,13 +922,57 @@ async fn persist_external_final_text(
                     assistant_message_id,
                     final_text,
                     reasoning_text,
-                    provider_meta_patch: None,
+                    provider_meta_patch,
                     meme_annotations: None,
                 },
             )
             .map(|_| ())
     })
     .await
+}
+
+/// 一轮外部执行要落进 `provider_meta` 的两块量：分项四元组 `u` 与上下文占用水位。
+///
+/// 两块都可能没有：应答没带 `usage` 就没有 `u`，一轮里没收到 `usage_update` 就没有水位。
+/// 都拿不到时返回 `None`——不写任何字段，也不补 0。
+///
+/// 占用键沿用内部那一份（`merge_last_tool_call_usage_into_provider_meta` 写的同一组）：
+/// `providerPromptTokens` / `effectivePromptTokens` / `effectivePromptSource` /
+/// `contextWindowTokens` / `contextUsageRatio` / `contextUsagePercent`。
+///
+/// 窗口用的是**对端自己报的** `size`，不是本会话选中的 API 配置那份：外部模型的窗口
+/// 与 `resolve_selected_api_config` 里的数字是两个来源，借用后者会算出与用户所见不符的占用率。
+fn external_provider_meta_patch(
+    usage_quadruple: Option<[u64; 4]>,
+    context_usage: Option<(u64, u64)>,
+) -> Option<serde_json::Value> {
+    let mut patch = serde_json::Map::new();
+    // 用量四元组 `u:[输入, 输出, 缓存读, 缓存写]`：位置有含义，前端按同一顺序读
+    // （见 `use-chat-turns.ts` 的 `turnUsage`）。改顺序必须同时改写入与读取两处。
+    if let Some(quadruple) = usage_quadruple {
+        patch.insert("u".to_string(), serde_json::json!(quadruple));
+    }
+    // 窗口为 0 时算不出占用率，这一块就不写（其余字段照旧）。
+    if let Some((used, size)) = context_usage.filter(|(_, size)| *size > 0) {
+        let ratio = used as f64 / size as f64;
+        let percent = (ratio * 100.0).round().clamp(0.0, 100.0) as u32;
+        patch.insert("providerPromptTokens".to_string(), serde_json::json!(used));
+        patch.insert("effectivePromptTokens".to_string(), serde_json::json!(used));
+        patch.insert(
+            "effectivePromptSource".to_string(),
+            serde_json::json!("external_usage_update"),
+        );
+        patch.insert("contextWindowTokens".to_string(), serde_json::json!(size));
+        patch.insert("contextUsageRatio".to_string(), serde_json::json!(ratio));
+        patch.insert(
+            "contextUsagePercent".to_string(),
+            serde_json::json!(percent),
+        );
+    }
+    if patch.is_empty() {
+        return None;
+    }
+    Some(serde_json::Value::Object(patch))
 }
 
 /// 一条工具调用的助手事件。
@@ -937,6 +1017,14 @@ struct ExternalTurnCollector<'a> {
     text: String,
     thinking: String,
     session_id: Option<String>,
+    /// 对端 `session/prompt` 应答里的原始 `usage`：这一轮的输入/输出/缓存分项。
+    /// 只有能把用量读出来的协议族会给；拿不到就是 `None`，不补 0。
+    turn_usage: Option<serde_json::Value>,
+    /// 对端最后一帧 `usage_update` 的（已用 token，上下文窗口）。
+    ///
+    /// 一轮会发两帧：开始那帧 `used=0`、收尾那帧才是真值。后到的覆盖前到的，
+    /// 收尾用的就是最后一帧。没收到过就是 `None`，什么都不写。
+    context_usage: Option<(u64, u64)>,
     /// 工具事件落盘遇到的第一处失败。
     ///
     /// 不能就地返回：正文才是这一轮的产物，一条工具记录失败不该把正文一起丢掉。
@@ -980,6 +1068,12 @@ impl ExternalTurnCollector<'_> {
                 self.batcher.flush();
                 send_assistant_tool_result_event(self.on_delta, &result_event);
                 self.persist_tool_event(result_event).await;
+            }
+            // 上下文占用水位：ACP 的 `usage_update` 只给「已用 token / 窗口大小」，没有
+            // 输入/输出/缓存分项。这里按到达顺序覆盖，收尾时用的就是最后一帧真值，
+            // 不会被开头那帧 `used=0` 顶掉；落盘见 `external_provider_meta_patch`。
+            ExternalStreamEvent::Usage { used, size } => {
+                self.context_usage = Some((used, size));
             }
         }
     }
@@ -1190,6 +1284,8 @@ async fn run_external_turn(
         text: String::new(),
         thinking: String::new(),
         session_id: None,
+        turn_usage: None,
+        context_usage: None,
         persist_error: None,
     };
     // 循环的出口就是这一轮的终态：两个分支各自 break 出结论，不存在「先给个默认值再被覆盖」。
@@ -1209,10 +1305,12 @@ async fn run_external_turn(
                             Ok(Err(err)) => Ok(Err(err.to_string())),
                             Err(err) => Err(format!("外部执行任务异常：{err}")),
                         };
-                        let (closed_session_id, reason) = resolve_closed_channel_stop(outcome);
+                        let (closed_session_id, reason, closed_usage) =
+                            resolve_closed_channel_stop(outcome);
                         if let Some(id) = closed_session_id {
                             collector.session_id = Some(id);
                         }
+                        collector.turn_usage = closed_usage;
                         break reason;
                     }
                     Err(_) => batcher.flush(),
@@ -1224,6 +1322,8 @@ async fn run_external_turn(
                         if let Some(id) = output.session_id {
                             collector.session_id = Some(id);
                         }
+                        // 这一轮的真实用量只在这里给：应答回来才有，取消就没有。
+                        collector.turn_usage = output.usage;
                         output.stop_reason
                     }
                     Ok(Err(err)) => ExternalStopReason::Failed(err.to_string()),
@@ -1246,6 +1346,8 @@ async fn run_external_turn(
         text,
         thinking,
         session_id,
+        turn_usage,
+        context_usage,
         persist_error,
         ..
     } = collector;
@@ -1284,6 +1386,8 @@ async fn run_external_turn(
             } else {
                 Some(thinking.as_str())
             },
+            turn_usage.as_ref().and_then(external_usage_quadruple),
+            context_usage,
         )
         .await
         {
@@ -1292,6 +1396,13 @@ async fn run_external_turn(
             ));
             finalize_error = Some(format!("外部执行正文落盘失败：{err}"));
         }
+    }
+
+    // 占用环当场跳：`used` / `size` 都是对端这一轮报的真值，窗口用对端自己那份，
+    // 不走 `resolve_selected_api_config`（那是本会话选中模型的窗口，两个来源会打架）。
+    // 一轮里没收到过 `usage_update` 就是 `None`，不推、不补数。
+    if let Some((used, size)) = context_usage {
+        emit_context_usage_update(state, &conversation_id, used, size);
     }
 
     // 续接写回排在正文之后：正文是这一轮的产物，先保住它。

@@ -207,7 +207,12 @@ fn headless_cli_shell_workspaces() -> Result<Vec<ShellWorkspaceConfig>, String> 
     }])
 }
 
-/// 单轮调度装配：追加用户消息 → 构造 SendChatRequest → 跑完整轮 → 返回最终文本。
+struct HeadlessCliTurnOutput {
+    final_text: String,
+    usage: Option<Value>,
+}
+
+/// 单轮调度装配：追加用户消息 → 构造 SendChatRequest → 跑完整轮 → 返回最终文本与本轮用量。
 ///
 /// `p-ai run` 与 `p-ai acp` 共用这一段，避免两个入口各维护一份请求装配。
 /// 差异只有三处：`request_id` 前缀、运行时上下文来源标签、流式通道。
@@ -222,7 +227,7 @@ async fn headless_cli_run_turn(
     dispatch_source: &str,
     dispatch_action: &str,
     channel: &tauri::ipc::Channel<AssistantDeltaEvent>,
-) -> Result<String, String> {
+) -> Result<HeadlessCliTurnOutput, String> {
     let conversation_id = conversation_id.trim().to_string();
     // 请求号由调用方给：停止链路靠它指认要终止的那一轮，调用方必须自己也持有同一个号。
     let request_id = request_id.trim().to_string();
@@ -289,10 +294,14 @@ async fn headless_cli_run_turn(
     };
 
     let result = send_chat_message_inner(request, state, channel, None).await?;
-    Ok(if result.final_response_text.trim().is_empty() {
+    let final_text = if result.final_response_text.trim().is_empty() {
         result.assistant_text
     } else {
         result.final_response_text
+    };
+    Ok(HeadlessCliTurnOutput {
+        final_text,
+        usage: result.usage,
     })
 }
 
@@ -369,7 +378,7 @@ async fn headless_cli_run_internal_chat(
     let conversation_id = conversation.conversation_id;
 
     let channel = tauri::ipc::Channel::<AssistantDeltaEvent>::new(|_| Ok(()));
-    let final_text = headless_cli_run_turn(
+    let turn_output = headless_cli_run_turn(
         state,
         &conversation_id,
         &agent_id,
@@ -382,7 +391,7 @@ async fn headless_cli_run_internal_chat(
     )
     .await?;
     // 先落 stdout 再等后台：调用方稍后用 timeout 收尾时，回答已经交付出去。
-    println!("{}", final_text.trim());
+    println!("{}", turn_output.final_text.trim());
     headless_cli_wait_background_tasks(state, &conversation_id).await;
     Ok(())
 }

@@ -61,6 +61,14 @@ pub enum ExternalStreamEvent {
         output: String,
         is_error: bool,
     },
+    /// 对端上报的上下文占用：`used` 已用 token、`size` 上下文窗口。
+    ///
+    /// 与 `session/prompt` 应答里的 `usage` 是两回事：后者是这一轮的
+    /// 输入 / 输出 / 缓存分项，这里只有一个累计水位。别拿它当本轮用量。
+    Usage {
+        used: u64,
+        size: u64,
+    },
 }
 
 /// 一次执行怎么结束的。
@@ -79,6 +87,12 @@ pub enum ExternalStopReason {
 pub struct ExternalTurnOutput {
     pub session_id: Option<String>,
     pub stop_reason: ExternalStopReason,
+    /// `session/prompt` 应答里的原始 `usage`。
+    ///
+    /// 各家字段名与分项口径不一定一致（ACP 是 `inputTokens` / `outputTokens` /
+    /// `cachedReadTokens` / `cachedWriteTokens`，且输入不含缓存读），解释权在调用方，
+    /// 这里原样带走、不猜也不改。
+    pub usage: Option<Value>,
 }
 
 impl ExternalTurnOutput {
@@ -86,6 +100,8 @@ impl ExternalTurnOutput {
         Self {
             session_id,
             stop_reason,
+            // 只有能把用量读出来的协议族才填；读不出来就是没有，不补 0。
+            usage: None,
         }
     }
 }

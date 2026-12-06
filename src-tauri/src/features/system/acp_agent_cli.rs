@@ -1143,9 +1143,12 @@ async fn acp_handle_prompt(
         runtime_log_warn(format!(
             "[系统] 跳过 任务=处理轮次 原因=提示词没有文本内容"
         ));
-        return responder.respond(agent_client_protocol::v1::schema::PromptResponse::new(
-            agent_client_protocol::v1::schema::StopReason::EndTurn,
-        ));
+        return responder.respond(
+            agent_client_protocol::v1::schema::PromptResponse::new(
+                agent_client_protocol::v1::schema::StopReason::EndTurn,
+            )
+            .usage(None),
+        );
     }
 
     let session_id = req.session_id;
@@ -1260,27 +1263,36 @@ async fn acp_run_prompt_turn(
 
     if stop_requested {
         // 被打断的一轮一律回 cancelled：协议对 `session/cancel` 的回应就是它。
-        match &result {
-            Ok(_) => runtime_log_info(format!(
-                "[系统] 完成 任务=取消轮次 轮次={} 结果=已中止",
-                turn.turn_id
-            )),
-            Err(err) => runtime_log_info(format!(
-                "[系统] 完成 任务=取消轮次 轮次={} 结果=已中止（轮次返回错误：{err}）",
-                turn.turn_id
-            )),
-        }
-        return responder.respond(agent_client_protocol::v1::schema::PromptResponse::new(
-            agent_client_protocol::v1::schema::StopReason::Cancelled,
-        ));
+        let usage = match &result {
+            Ok(output) => {
+                runtime_log_info(format!(
+                    "[系统] 完成 任务=取消轮次 轮次={} 结果=已中止",
+                    turn.turn_id
+                ));
+                acp_usage_from_value(output.usage.as_ref())
+            }
+            Err(err) => {
+                runtime_log_info(format!(
+                    "[系统] 完成 任务=取消轮次 轮次={} 结果=已中止（轮次返回错误：{err}）",
+                    turn.turn_id
+                ));
+                None
+            }
+        };
+        return responder.respond(
+            agent_client_protocol::v1::schema::PromptResponse::new(
+                agent_client_protocol::v1::schema::StopReason::Cancelled,
+            )
+            .usage(usage),
+        );
     }
 
     match result {
-        Ok(final_text) => {
+        Ok(output) => {
             // 非流式路径不会产生文本增量。若整轮一条文本 chunk 都没发出去，
             // 这里补一整段，避免客户端看到「有工具调用、没有回答」。
             let already_sent = sent_chars.load(std::sync::atomic::Ordering::Relaxed);
-            let trimmed = final_text.trim();
+            let trimmed = output.final_text.trim();
             if already_sent == 0 && !trimmed.is_empty() {
                 let update = agent_client_protocol::v1::schema::SessionUpdate::AgentMessageChunk(
                     agent_client_protocol::v1::schema::ContentChunk::new(
@@ -1297,13 +1309,17 @@ async fn acp_run_prompt_turn(
                     runtime_log_warn(format!("[系统] 补发回答失败：{err}"));
                 }
             }
+            let usage = acp_usage_from_value(output.usage.as_ref());
             runtime_log_info(format!(
                 "[系统] 完成 任务=处理轮次 发送字数={already_sent} 最终字数={}",
                 trimmed.chars().count()
             ));
-            responder.respond(agent_client_protocol::v1::schema::PromptResponse::new(
-                agent_client_protocol::v1::schema::StopReason::EndTurn,
-            ))
+            responder.respond(
+                agent_client_protocol::v1::schema::PromptResponse::new(
+                    agent_client_protocol::v1::schema::StopReason::EndTurn,
+                )
+                .usage(usage),
+            )
         }
         Err(err) => {
             runtime_log_error(format!(
@@ -1312,6 +1328,41 @@ async fn acp_run_prompt_turn(
             responder.respond_with_error(acp_internal_error(err))
         }
     }
+}
+
+/// 将内部模型收口产出的 usage JSON 映射为 ACP `PromptResponse.usage`；缺少 token 字段时返回 `None`。
+fn acp_usage_from_value(
+    value: Option<&serde_json::Value>,
+) -> Option<agent_client_protocol::v1::schema::Usage> {
+    let value = value?;
+    let input_tokens = value.get("promptTokens").and_then(serde_json::Value::as_u64);
+    let output_tokens = value.get("completionTokens").and_then(serde_json::Value::as_u64);
+    let total_tokens = value.get("totalTokens").and_then(serde_json::Value::as_u64);
+    if input_tokens.is_none() && output_tokens.is_none() && total_tokens.is_none() {
+        return None;
+    }
+    let input = input_tokens.unwrap_or(0);
+    let output = output_tokens.unwrap_or(0);
+    let total = total_tokens.unwrap_or_else(|| input.saturating_add(output));
+    let thought = value.get("reasoningTokens").and_then(serde_json::Value::as_u64);
+    let cached_read = value.get("cachedTokens").and_then(serde_json::Value::as_u64);
+    let cached_write = value
+        .get("cacheCreationTokens")
+        .and_then(serde_json::Value::as_u64)
+        .or_else(|| {
+            let m5 = value.get("cacheCreation5mTokens").and_then(serde_json::Value::as_u64);
+            let h1 = value.get("cacheCreation1hTokens").and_then(serde_json::Value::as_u64);
+            match (m5, h1) {
+                (None, None) => None,
+                _ => Some(m5.unwrap_or(0).saturating_add(h1.unwrap_or(0))),
+            }
+        });
+    Some(
+        agent_client_protocol::v1::schema::Usage::new(total, input, output)
+            .thought_tokens(thought)
+            .cached_read_tokens(cached_read)
+            .cached_write_tokens(cached_write),
+    )
 }
 
 /// 会话模型：用用户最后使用的模型（`expert_api_config_id` 承载，由用户亲手选模型时跟随写入）；

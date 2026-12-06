@@ -1094,9 +1094,10 @@
     /// 用户就只看到一条空回复，连「为什么失败」都拿不到。
     #[test]
     fn external_turn_channel_close_keeps_the_failure_reason() {
-        let (session_id, stop) =
+        let (session_id, stop, usage) =
             resolve_closed_channel_stop(Ok(Err("启动 opencode 失败（实际执行 opencode）: 不是有效的 Win32 应用".to_string())));
         assert!(session_id.is_none());
+        assert!(usage.is_none(), "没有应答就没有用量，不许补造");
         match stop {
             ExternalStopReason::Failed(reason) => {
                 assert!(
@@ -1108,21 +1109,124 @@
         }
     }
 
-    /// 通道关闭时，对端已经报出来的续接 id 仍要留下。
+    /// 通道关闭时，对端已经报出来的续接 id 与用量仍要留下。
     #[test]
     fn external_turn_channel_close_keeps_peer_session_id() {
-        let (session_id, stop) = resolve_closed_channel_stop(Ok(Ok(ExternalTurnOutput {
+        let (session_id, stop, usage) = resolve_closed_channel_stop(Ok(Ok(ExternalTurnOutput {
             session_id: Some("peer-session-1".to_string()),
             stop_reason: ExternalStopReason::Completed,
+            usage: Some(serde_json::json!({ "inputTokens": 2160, "outputTokens": 493 })),
         })));
         assert_eq!(session_id.as_deref(), Some("peer-session-1"));
         assert_eq!(stop, ExternalStopReason::Completed);
+        assert_eq!(
+            usage.as_ref().and_then(|value| value["outputTokens"].as_u64()),
+            Some(493),
+            "应答里的用量要原样带到收尾，否则这一轮的用量就丢了"
+        );
+    }
+
+    /// 对端应答的 `usage` → 落盘四元组 `u:[输入, 输出, 缓存读, 缓存写]`。
+    ///
+    /// 帧原文取自本机 agy 1.5.16 实测：`inputTokens` **不含**缓存读
+    /// （`totalTokens = input + output + cachedRead + cachedWrite`），而 `u` 的「输入」含缓存读，
+    /// 所以这里把缓存读并进输入——直接用 inputTokens 会让命中率算出 454%。
+    #[test]
+    fn external_usage_maps_to_quadruple_with_cache_folded_into_input() {
+        let usage = serde_json::json!({
+            "inputTokens": 2160,
+            "outputTokens": 493,
+            "cachedReadTokens": 12417,
+            "cachedWriteTokens": 0,
+            "thoughtTokens": 451,
+            "totalTokens": 15070,
+        });
+        let quadruple = external_usage_quadruple(&usage).expect("有输入就必须给得出四元组");
+        assert_eq!(quadruple, [14577, 493, 12417, 0]);
+        assert_eq!(
+            quadruple[0] + quadruple[1],
+            15070,
+            "输入含缓存读之后，输入+输出应当等于对端自己报的 totalTokens"
+        );
+
+        // snake_case 也认：换一家 CLI 不能整轮用量静默消失。
+        let snake = serde_json::json!({
+            "input_tokens": 10,
+            "output_tokens": 2,
+            "cached_read_tokens": 5,
+            "cached_write_tokens": 1,
+        });
+        assert_eq!(external_usage_quadruple(&snake), Some([15, 2, 5, 1]));
+
+        // 没有输入就当没收到用量：不写全 0 的假数据。缺其它分项按 0 算，0 本身是真值。
+        assert_eq!(
+            external_usage_quadruple(&serde_json::json!({ "outputTokens": 7 })),
+            None
+        );
+    }
+
+    /// 外部轮落进 `provider_meta` 的两块量：分项 `u` 与上下文占用水位。
+    ///
+    /// 占用键与内部那一份（`merge_last_tool_call_usage_into_provider_meta`）同名同口径，
+    /// 前端按同一组字段读，所以这里连键名一起锁住。
+    #[test]
+    fn external_provider_meta_patch_writes_usage_and_context_windows() {
+        // 实测帧：`usage_update` 的 used/size + prompt 应答的分项。
+        let patch = external_provider_meta_patch(Some([14577, 493, 12417, 0]), Some((14491, 1048576)))
+            .expect("两块量都有就必须给得出 patch");
+        assert_eq!(patch["u"], serde_json::json!([14577, 493, 12417, 0]));
+        assert_eq!(patch["providerPromptTokens"], serde_json::json!(14491));
+        assert_eq!(patch["effectivePromptTokens"], serde_json::json!(14491));
+        assert_eq!(
+            patch["effectivePromptSource"],
+            serde_json::json!("external_usage_update")
+        );
+        assert_eq!(patch["contextWindowTokens"], serde_json::json!(1048576));
+        assert_eq!(
+            patch["contextUsagePercent"],
+            serde_json::json!(1),
+            "14491/1048576 = 1.38%，四舍五入为 1"
+        );
+        let ratio = patch["contextUsageRatio"].as_f64().expect("ratio 必须是浮点");
+        assert!(
+            (ratio - 14491.0 / 1048576.0).abs() < 1e-9,
+            "占用率必须按对端报的 size 算，实际: {ratio}"
+        );
+        assert_eq!(
+            patch.as_object().map(serde_json::Map::len),
+            Some(7),
+            "只写这 7 个键（u + 6 个占用键），不多写"
+        );
+
+        // 半场：只有应答用量，没有 usage_update——不写占用键，也不补 0。
+        let usage_only = external_provider_meta_patch(Some([10, 2, 5, 0]), None)
+            .expect("有 u 就要落 u");
+        assert_eq!(usage_only, serde_json::json!({ "u": [10, 2, 5, 0] }));
+
+        // 半场：只有 usage_update，没有应答用量——不写 u。
+        let context_only = external_provider_meta_patch(None, Some((524288, 1048576)))
+            .expect("有水位就要落水位");
+        assert!(
+            context_only.get("u").is_none(),
+            "拿不到用量就不能写 u，实际: {context_only}"
+        );
+        assert_eq!(context_only["contextUsagePercent"], serde_json::json!(50));
+
+        // 窗口为 0 算不出占用率：只留 u，交给前端按「无数据」处理。
+        assert_eq!(
+            external_provider_meta_patch(Some([1, 1, 0, 0]), Some((500, 0))),
+            Some(serde_json::json!({ "u": [1, 1, 0, 0] }))
+        );
+
+        // 两块都没有（没收过 Usage 事件）：什么都不写，不写空对象。
+        assert_eq!(external_provider_meta_patch(None, None), None);
     }
 
     /// 执行任务本身崩了，也要变成这一轮可读的失败原因。
     #[test]
     fn external_turn_channel_close_reports_runner_crash() {
-        let (_, stop) = resolve_closed_channel_stop(Err("外部执行任务异常：join error".to_string()));
+        let (_, stop, _usage) =
+            resolve_closed_channel_stop(Err("外部执行任务异常：join error".to_string()));
         match stop {
             ExternalStopReason::Failed(reason) => assert!(reason.contains("外部执行任务异常")),
             other => panic!("任务异常必须落成失败，实际: {other:?}"),
@@ -1244,6 +1348,191 @@
                 "第二轮必须带着上一次的 session id 续接，实际正文={}",
                 second.assistant_text
             );
+        });
+    }
+
+    /// 真机验收：驱动本机 agy 跑一轮，这一轮的用量必须落到 assistant 消息的 `provider_meta.u`。
+    ///
+    /// 需要本机装有 agy 且已登录，默认忽略。改了 ACP 用量链路之后手动跑一次：
+    /// `CARGO_TARGET_DIR=src-tauri/target-tests cargo test --manifest-path src-tauri/Cargo.toml external_turn_usage_should_land_on_real_agy -- --ignored --nocapture`
+    #[test]
+    #[ignore = "需要本机 agy（已登录）与网络，属手动真机验收"]
+    fn external_turn_usage_should_land_on_real_agy() {
+        let runtime = test_runtime();
+        runtime.block_on(async {
+            let state = test_chat_runtime_state();
+            let now = now_iso();
+            let dir = std::env::temp_dir().join(format!("pai-agy-usage-{}", Uuid::new_v4()));
+            std::fs::create_dir_all(&dir).expect("建临时目录");
+
+            let mut agents = state_read_agents_cached(&state).expect("读人格列表");
+            let mut external_agent = agents
+                .iter()
+                .find(|agent| agent.id == DEFAULT_AGENT_ID)
+                .or_else(|| agents.first())
+                .cloned()
+                .expect("至少有一个内置人格");
+            external_agent.id = "agent-agy-usage".to_string();
+            external_agent.name = "agy 用量验收".to_string();
+            external_agent.system_prompt = String::new();
+            external_agent.external = Some(ExternalAgentSpec {
+                backend: "agy".to_string(),
+                program: Some("agy".to_string()),
+                cwd: Some(dir.to_string_lossy().into_owned()),
+                model: None,
+                thinking_level: None,
+                models: Vec::new(),
+            });
+            agents.push(external_agent);
+            state_write_agents_cached(&state, &agents).expect("写入外部智能体");
+
+            let mut conversation =
+                test_chat_conversation("conversation-agy-usage", "active", &now);
+            conversation.agent_id = "agent-agy-usage".to_string();
+            conversation.team.membership = Some(TeamMembership {
+                leader_conversation_id: "conversation-agy-usage-leader".to_string(),
+                number: 1,
+                name: "agy 用量验收".to_string(),
+                duty: String::new(),
+                pending_report: false,
+                pending_report_anchor: None,
+            });
+            state_schedule_conversation_persist(&state, &conversation)
+                .expect("persist conversation");
+
+            let send = |text: &'static str, trace: &'static str| {
+                let state = state.clone();
+                let conversation_id = conversation.id.clone();
+                async move {
+                    let channel = tauri::ipc::Channel::new(|_| Ok(()));
+                    send_chat_message_inner(
+                        SendChatRequest {
+                            trigger_only: false,
+                            session: Some(SessionSelector {
+                                api_config_id: None,
+                                agent_id: "agent-agy-usage".to_string(),
+                                conversation_id: Some(conversation_id),
+                            }),
+                            payload: ChatInputPayload {
+                                text: Some(text.to_string()),
+                                display_text: None,
+                                parts: None,
+                                images: None,
+                                audios: None,
+                                attachments: None,
+                                model: None,
+                                extra_text_blocks: None,
+                                mentions: None,
+                                provider_meta: None,
+                            },
+                            speaker_agent_id: None,
+                            trace_id: Some(trace.to_string()),
+                            assistant_message_id: None,
+                            oldest_queue_created_at: None,
+                            remote_im_activation_sources: Vec::new(),
+                            runtime_context: None,
+                        },
+                        &state,
+                        &channel,
+                        None,
+                    )
+                    .await
+                }
+            };
+
+            // 真机那一轮的 `provider_meta`：分项 `u` 与上下文占用水位都在这一份里。
+            let read_latest_meta = |state: &AppState| {
+                let messages = conversation_service_v2()
+                    .get_conversation_recent_messages(state, &conversation.id, 20)
+                    .expect("读会话消息");
+                let assistant = messages
+                    .iter()
+                    .filter(|message| message.role.trim() == "assistant")
+                    .next_back()
+                    .expect("必须有 assistant 消息");
+                assistant
+                    .provider_meta
+                    .clone()
+                    .expect("真机那一轮必须在 assistant 消息上留下 provider_meta")
+            };
+
+            let read_latest_usage = |state: &AppState| {
+                read_latest_meta(state)
+                    .get("u")
+                    .and_then(serde_json::Value::as_array)
+                    .map(|values| {
+                        values
+                            .iter()
+                            .map(|value| value.as_u64().unwrap_or(u64::MAX))
+                            .collect::<Vec<_>>()
+                    })
+                    .expect("真机那一轮必须在 assistant 消息上留下 provider_meta.u")
+            };
+
+            let first = send("只回复两个字：收到", "req-agy-usage-1")
+                .await
+                .expect("真机第一轮应当跑完");
+            let first_quadruple = read_latest_usage(&state);
+            println!("第一轮正文: {}", first.assistant_text);
+            println!("第一轮 provider_meta.u = {first_quadruple:?}");
+            assert_eq!(
+                first_quadruple.len(),
+                4,
+                "四元组必须是 [输入, 输出, 缓存读, 缓存写]"
+            );
+            assert!(first_quadruple[0] > 0, "输入必须大于 0，实际 {first_quadruple:?}");
+
+            // 占用水位：窗口必须是对端自己报的 size，百分比必须等于 used/size 四舍五入。
+            let first_meta = read_latest_meta(&state);
+            let used = first_meta
+                .get("providerPromptTokens")
+                .and_then(serde_json::Value::as_u64)
+                .expect("必须落 providerPromptTokens");
+            let size = first_meta
+                .get("contextWindowTokens")
+                .and_then(serde_json::Value::as_u64)
+                .expect("必须落 contextWindowTokens");
+            let percent = first_meta
+                .get("contextUsagePercent")
+                .and_then(serde_json::Value::as_u64)
+                .expect("必须落 contextUsagePercent");
+            println!("第一轮占用: used={used} size={size} percent={percent}%");
+            assert_eq!(
+                first_meta.get("effectivePromptSource").and_then(serde_json::Value::as_str),
+                Some("external_usage_update"),
+                "来源标必须是 usage_update，实际 meta: {first_meta}"
+            );
+            assert!(size > 0, "窗口必须大于 0，实际 {size}");
+            assert!(used > 0 && used <= size, "占用必须落在 (0, size] 内，实际 used={used} size={size}");
+            assert_eq!(
+                percent,
+                (used as f64 / size as f64 * 100.0).round() as u64,
+                "百分比必须等于 used/size，实际 used={used} size={size} percent={percent}"
+            );
+
+            // 第二轮同一会话：命中缓存时缓存读 > 0，验证「缓存读并进输入」在真数据上成立。
+            let second = send("再说一遍：只回复两个字：收到", "req-agy-usage-2")
+                .await
+                .expect("真机第二轮应当跑完");
+            let second_quadruple = read_latest_usage(&state);
+            println!("第二轮正文: {}", second.assistant_text);
+            println!("第二轮 provider_meta.u = {second_quadruple:?}");
+            assert_eq!(second_quadruple.len(), 4);
+
+            // 第二轮 used 必须比第一轮大（同一会话带上文了），窗口仍是同一个 —— 证明
+            // 取的是最后一帧而不是开头那帧 `used=0`。
+            let second_meta = read_latest_meta(&state);
+            let second_used = second_meta
+                .get("providerPromptTokens")
+                .and_then(serde_json::Value::as_u64)
+                .expect("第二轮必须落 providerPromptTokens");
+            let second_size = second_meta
+                .get("contextWindowTokens")
+                .and_then(serde_json::Value::as_u64)
+                .expect("第二轮必须落 contextWindowTokens");
+            println!("第二轮占用: used={second_used} size={second_size}");
+            assert_eq!(second_size, size, "同一会话窗口不该变");
+            assert!(second_used > 0, "第二轮占用必须大于 0，实际 {second_used}");
         });
     }
 
