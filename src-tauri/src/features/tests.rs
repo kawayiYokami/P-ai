@@ -1222,6 +1222,53 @@
         assert_eq!(external_provider_meta_patch(None, None), None);
     }
 
+    /// 占用率事件：拆出投递层之后，内部那一套字段名、公式、clamp 必须一个字节不变。
+    ///
+    /// 这条锁的是「非外部会话表现与拆分前一致」——拆分最容易改坏的就是这里：
+    /// 窗口改成外部那份、percent 换成别的取整方式，内部会话的环就会跟着变。
+    #[test]
+    fn context_usage_update_event_keeps_provider_fields_and_percent() {
+        let event = context_usage_update_event("conversation-1", 64000, 128000)
+            .expect("有用量就必须造得出事件");
+        assert_eq!(event.kind.as_deref(), Some("context_usage_update"));
+        assert_eq!(event.reason.as_deref(), Some("provider_request_usage"));
+        assert!(event.delta.is_empty(), "占用事件不带正文增量");
+        let message: serde_json::Value =
+            serde_json::from_str(event.message.as_deref().expect("必须带 message")).expect("message 是 JSON");
+        assert_eq!(message["conversationId"], serde_json::json!("conversation-1"));
+        assert_eq!(message["providerPromptTokens"], serde_json::json!(64000));
+        assert_eq!(message["contextWindowTokens"], serde_json::json!(128000));
+        assert_eq!(message["contextUsagePercent"], serde_json::json!(50));
+        assert_eq!(message["contextUsageRatio"], serde_json::json!(0.5));
+        assert_eq!(
+            message["source"],
+            serde_json::json!("provider_prompt_tokens"),
+            "来源标必须与内部既有约定一致，前端按它判断这是真的用量"
+        );
+        assert_eq!(message["eventReason"], serde_json::json!("provider_request_usage"));
+
+        // 溢出窗口：percent 封顶 100，ratio 不封顶（前端按 ratio 自己算展示）。
+        let overflow = context_usage_update_event("conversation-1", 200000, 128000)
+            .expect("超出窗口也要给出事件");
+        let overflow_message: serde_json::Value =
+            serde_json::from_str(overflow.message.as_deref().expect("必须带 message")).expect("message 是 JSON");
+        assert_eq!(overflow_message["contextUsagePercent"], serde_json::json!(100));
+
+        // 窗口为 0 按 1 处理：沿用拆分前 `.max(1)` 的行为，不能让 ratio 变成 inf。
+        let zero_window =
+            context_usage_update_event("conversation-1", 10, 0).expect("窗口 0 也要给出事件");
+        let zero_message: serde_json::Value =
+            serde_json::from_str(zero_window.message.as_deref().expect("必须带 message")).expect("message 是 JSON");
+        assert_eq!(zero_message["contextWindowTokens"], serde_json::json!(1));
+        assert_eq!(zero_message["contextUsagePercent"], serde_json::json!(100));
+
+        // 没有真实用量就不推：不推 0%，也不推空窗口。
+        assert!(
+            context_usage_update_event("conversation-1", 0, 128000).is_none(),
+            "拿不到用量就什么都不推"
+        );
+    }
+
     /// 执行任务本身崩了，也要变成这一轮可读的失败原因。
     #[test]
     fn external_turn_channel_close_reports_runner_crash() {
@@ -1469,6 +1516,14 @@
                     .expect("真机那一轮必须在 assistant 消息上留下 provider_meta.u")
             };
 
+            // 环「当场跳」靠的就是这条事件：注册一个 IDE 桥接客户端当探针，收这一轮推出来的
+            // `context_usage_update`，用它证明推送真的发出去了、数值就是 `used / size`。
+            let (probe_tx, mut probe_rx) = tokio::sync::mpsc::unbounded_channel();
+            let probe_id = format!("agy-usage-probe-{}", Uuid::new_v4());
+            if let Ok(mut clients) = ide_context_chat_clients().lock() {
+                clients.insert(probe_id.clone(), probe_tx);
+            }
+
             let first = send("只回复两个字：收到", "req-agy-usage-1")
                 .await
                 .expect("真机第一轮应当跑完");
@@ -1510,6 +1565,37 @@
                 "百分比必须等于 used/size，实际 used={used} size={size} percent={percent}"
             );
 
+            // 推送侧：一轮结束必须当场推一条 `context_usage_update`，数值与落盘那份一致。
+            // 环的实时跳动没有别的来源，这条事件到了环就会动。
+            let mut pushed = Vec::new();
+            while let Ok(message) = probe_rx.try_recv() {
+                let params = &message["params"];
+                if message["method"].as_str() != Some("chat.assistantDelta")
+                    || params["event"]["kind"].as_str() != Some("context_usage_update")
+                {
+                    continue;
+                }
+                let raw = params["event"]["message"]
+                    .as_str()
+                    .expect("占用事件必须带 message");
+                pushed.push(serde_json::from_str::<serde_json::Value>(raw).expect("message 是 JSON"));
+            }
+            println!("第一轮推送: {pushed:?}");
+            assert_eq!(
+                pushed.len(),
+                1,
+                "一轮结束必须推恰好一条占用事件，实际 {} 条: {pushed:?}",
+                pushed.len()
+            );
+            assert_eq!(pushed[0]["providerPromptTokens"].as_u64(), Some(used));
+            assert_eq!(pushed[0]["contextWindowTokens"].as_u64(), Some(size));
+            assert_eq!(pushed[0]["contextUsagePercent"].as_u64(), Some(percent));
+            assert_eq!(
+                pushed[0]["source"].as_str(),
+                Some("provider_prompt_tokens"),
+                "事件形状必须与内部那条一致，前端才不用改"
+            );
+
             // 第二轮同一会话：命中缓存时缓存读 > 0，验证「缓存读并进输入」在真数据上成立。
             let second = send("再说一遍：只回复两个字：收到", "req-agy-usage-2")
                 .await
@@ -1533,6 +1619,10 @@
             println!("第二轮占用: used={second_used} size={second_size}");
             assert_eq!(second_size, size, "同一会话窗口不该变");
             assert!(second_used > 0, "第二轮占用必须大于 0，实际 {second_used}");
+
+            if let Ok(mut clients) = ide_context_chat_clients().lock() {
+                clients.remove(&probe_id);
+            }
         });
     }
 

@@ -183,6 +183,68 @@ fn provider_usage_prompt_tokens(usage: &Value) -> u64 {
         .unwrap_or(0)
 }
 
+/// 占用率投递层：窗口已由调用方定好，这里只负责算比例、组事件、推给前端。
+///
+/// 窗口不在这里解析，是因为窗口有两个来源：内部调度要用本会话选中的 API 配置，
+/// 外部智能体只能用对端 `usage_update` 自己报的 `size`（1M）。把解析留在这一层，
+/// 外部轮就会被套上内部模型的窗口，推出去一个与用户所见不符的占用率。
+fn emit_context_usage_update(
+    state: &AppState,
+    conversation_id: &str,
+    prompt_tokens: u64,
+    context_window_tokens: u64,
+) {
+    let Some(event) =
+        context_usage_update_event(conversation_id, prompt_tokens, context_window_tokens)
+    else {
+        return;
+    };
+    emit_assistant_delta_app_event(state, conversation_id, &event);
+}
+
+/// 占用率事件本体。字段名与前端约定的一整套照旧，只有数值由调用方给定。
+///
+/// 拿不到真实用量（`prompt_tokens == 0`）时返回 `None`：不推 0%，也不推空窗口。
+fn context_usage_update_event(
+    conversation_id: &str,
+    prompt_tokens: u64,
+    context_window_tokens: u64,
+) -> Option<AssistantDeltaEvent> {
+    if prompt_tokens == 0 {
+        return None;
+    }
+    let context_window_tokens = context_window_tokens.max(1);
+    let context_usage_ratio = prompt_tokens as f64 / context_window_tokens as f64;
+    let context_usage_percent = context_usage_ratio
+        .mul_add(100.0, 0.0)
+        .round()
+        .clamp(0.0, 100.0) as u32;
+    let message = serde_json::json!({
+        "conversationId": conversation_id,
+        "providerPromptTokens": prompt_tokens,
+        "contextUsagePercent": context_usage_percent,
+        "contextUsageRatio": context_usage_ratio,
+        "contextWindowTokens": context_window_tokens,
+        "source": "provider_prompt_tokens",
+        "eventReason": "provider_request_usage",
+    })
+    .to_string();
+    Some(AssistantDeltaEvent {
+        delta: String::new(),
+        kind: Some("context_usage_update".to_string()),
+        request_id: None,
+        activation_id: None,
+        phase_id: None,
+        reason: Some("provider_request_usage".to_string()),
+        tool_name: None,
+        tool_call_id: None,
+        tool_status: None,
+        tool_args: None,
+        message: Some(message),
+        stream_cache: None,
+    })
+}
+
 fn emit_provider_context_usage_update_from_conversation(
     state: &AppState,
     conversation: &Conversation,
@@ -208,38 +270,10 @@ fn emit_provider_context_usage_update_from_conversation(
     else {
         return;
     };
-    let context_window_tokens = api_config.context_window_tokens.max(1);
-    let context_usage_ratio = prompt_tokens as f64 / f64::from(context_window_tokens);
-    let context_usage_percent = context_usage_ratio
-        .mul_add(100.0, 0.0)
-        .round()
-        .clamp(0.0, 100.0) as u32;
-    let message = serde_json::json!({
-        "conversationId": conversation.id,
-        "providerPromptTokens": prompt_tokens,
-        "contextUsagePercent": context_usage_percent,
-        "contextUsageRatio": context_usage_ratio,
-        "contextWindowTokens": context_window_tokens,
-        "source": "provider_prompt_tokens",
-        "eventReason": "provider_request_usage",
-    })
-    .to_string();
-    emit_assistant_delta_app_event(
+    emit_context_usage_update(
         state,
         &conversation.id,
-        &AssistantDeltaEvent {
-            delta: String::new(),
-            kind: Some("context_usage_update".to_string()),
-            request_id: None,
-            activation_id: None,
-            phase_id: None,
-            reason: Some("provider_request_usage".to_string()),
-            tool_name: None,
-            tool_call_id: None,
-            tool_status: None,
-            tool_args: None,
-            message: Some(message),
-            stream_cache: None,
-        },
+        prompt_tokens,
+        u64::from(api_config.context_window_tokens),
     );
 }
