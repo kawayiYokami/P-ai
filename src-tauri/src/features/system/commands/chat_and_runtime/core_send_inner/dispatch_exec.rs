@@ -761,6 +761,15 @@ impl DispatchExec {
                 format!("{plan_block}\n{existing_meta}")
             };
         }
+        if let Some(constraint) = self.runtime_context.remote_im_reply_length_constraint {
+            let length_block = remote_im_reply_length_prompt_block(constraint);
+            let existing_meta = prepared_prompt.latest_user_meta_text.trim();
+            prepared_prompt.latest_user_meta_text = if existing_meta.is_empty() {
+                length_block
+            } else {
+                format!("{existing_meta}\n{length_block}")
+            };
+        }
         self.log_run_stage("prepare_context.prompt_built");
         let remote_im_auto_send_source = resolve_remote_im_auto_send_source(
             &self.state,

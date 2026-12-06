@@ -4431,21 +4431,22 @@
         .expect("write contact energy");
 
         // 非点名：能量为 0 且刚回复过，拒绝。
-        let blocked = remote_im_group_reply_gate(&state, &contact, false, false)
+        let blocked = remote_im_group_reply_gate(&state, &contact, false)
             .expect("read non-mention gate");
         assert!(!blocked.allowed);
 
-        // 点名：跳过能量与回复冷却，放行。
-        // 点名走焦点档，字数上限取 focus_reply_max_chars（默认 200）；常规档才是 20。
-        let mention = remote_im_group_reply_gate(&state, &contact, true, true)
+        // 点名：只跳过能量与回复冷却，放行；是否焦点仍只看焦点词判定。
+        let mention = remote_im_group_reply_gate(&state, &contact, true)
             .expect("read mention gate");
         assert!(mention.allowed);
-        assert_eq!(mention.max_chars, 200);
+        let pacing = effective_remote_im_group_reply_pacing(&state, &contact);
+        assert_eq!(effective_remote_im_group_reply_max_chars(&pacing, false), 20);
+        assert_eq!(effective_remote_im_group_reply_max_chars(&pacing, true), 200);
 
         // 点名也不能绕过收发许可。
         let mut denied_contact = contact.clone();
         denied_contact.allow_send = false;
-        let denied = remote_im_group_reply_gate(&state, &denied_contact, true, true)
+        let denied = remote_im_group_reply_gate(&state, &denied_contact, true)
             .expect("read denied mention gate");
         assert!(!denied.allowed);
 
@@ -4481,10 +4482,9 @@
         )
         .expect("write contact energy");
 
-        let gate = remote_im_group_reply_gate(&state, &contact, false, false)
+        let gate = remote_im_group_reply_gate(&state, &contact, false)
             .expect("read reply gate");
         assert!(gate.allowed);
-        assert_eq!(gate.max_chars, 20);
         assert!((gate.energy - 0.01).abs() < 0.01);
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));
     }
@@ -7216,4 +7216,19 @@
             .sum();
         assert!(total_bytes <= 10 * 1024);
         assert_eq!(capped_bytes.last().map(|m| m.id.as_str()), Some("h-9"));
+    }
+
+    #[test]
+    fn remote_im_reply_length_prompt_block_should_render_normal_and_focus_reminders() {
+        let normal = remote_im_reply_length_prompt_block(RemoteImReplyLengthConstraint {
+            mode: RemoteImReplyLengthMode::Normal,
+            max_chars: 20,
+        });
+        assert_eq!(normal, "请在 20 个字内进行回应。");
+
+        let focus = remote_im_reply_length_prompt_block(RemoteImReplyLengthConstraint {
+            mode: RemoteImReplyLengthMode::Focus,
+            max_chars: 200,
+        });
+        assert_eq!(focus, "请认真回答，最多 200 字。");
     }

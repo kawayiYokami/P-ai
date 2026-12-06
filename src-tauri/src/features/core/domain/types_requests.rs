@@ -186,6 +186,34 @@ struct SessionSelector {
     conversation_id: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum RemoteImReplyLengthMode {
+    Normal,
+    Focus,
+}
+
+/// 远程群聊当轮回复长度约束（仅进程内透传，不落盘）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RemoteImReplyLengthConstraint {
+    mode: RemoteImReplyLengthMode,
+    max_chars: u32,
+}
+
+/// 生成注入到当轮用户元信息层的远程群聊回复长度提醒文案。
+fn remote_im_reply_length_prompt_block(constraint: RemoteImReplyLengthConstraint) -> String {
+    let max_chars = constraint.max_chars.max(1);
+    match constraint.mode {
+        RemoteImReplyLengthMode::Normal => {
+            format!("请在 {max_chars} 个字内进行回应。")
+        }
+        RemoteImReplyLengthMode::Focus => {
+            format!("请认真回答，最多 {max_chars} 字。")
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct RuntimeContext {
@@ -228,6 +256,9 @@ struct RuntimeContext {
     /// 或被新一轮接管，必须短路。
     #[serde(skip)]
     round_owner: Option<String>,
+    /// 远程群聊当轮回复长度软约束（仅进程内传递，不进请求日志、不落盘）。
+    #[serde(skip)]
+    remote_im_reply_length_constraint: Option<RemoteImReplyLengthConstraint>,
 }
 
 /// 剥掉工具事件里的 usage：压缩前那次请求的用量不属于新会话，

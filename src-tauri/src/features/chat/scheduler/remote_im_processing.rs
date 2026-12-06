@@ -141,6 +141,7 @@ async fn process_persisted_remote_im_events_individually_now(
     persisted_batch_messages: &[ChatMessage],
     scheduler_agents: &[AgentProfile],
     must_reply_override: bool,
+    reply_length_constraint: Option<RemoteImReplyLengthConstraint>,
 ) -> Result<RemoteImReplyDispatchOutcome, String> {
     let mut outcome = RemoteImReplyDispatchOutcome::NoReply;
     for (event, should_consult_secretary) in events.iter().zip(event_activate_flags.iter().copied()) {
@@ -309,6 +310,11 @@ async fn process_persisted_remote_im_events_individually_now(
                 remote_im_contact_log_label(&contact), err
             ));
         }
+        let guided_runtime_context = reply_length_constraint.map(|constraint| {
+            let mut context = runtime_context_new("remote_im", "guided_queue");
+            context.remote_im_reply_length_constraint = Some(constraint);
+            context
+        });
         let guided_event = ChatPendingEvent {
             id: Uuid::new_v4().to_string(),
             conversation_id: conversation_id.to_string(),
@@ -322,7 +328,7 @@ async fn process_persisted_remote_im_events_individually_now(
             session_info: ChatSessionInfo {
                 agent_id: current_assistant.agent_id.clone(),
             },
-            runtime_context: None,
+            runtime_context: guided_runtime_context,
             sender_info: Some(sender.clone()),
         };
         match ingress_chat_event(state, guided_event) {
@@ -475,6 +481,14 @@ async fn process_remote_im_reply_debounce(
     }?;
     let mut event = entry.event.clone();
     event.messages = batch.clone();
+    let reply_length_constraint = (entry.max_chars > 0).then_some(RemoteImReplyLengthConstraint {
+        mode: if entry.focus {
+            RemoteImReplyLengthMode::Focus
+        } else {
+            RemoteImReplyLengthMode::Normal
+        },
+        max_chars: entry.max_chars,
+    });
     let agents = state_read_agents_cached(state).unwrap_or_default();
     process_persisted_remote_im_events_individually_now(
         state,
@@ -485,6 +499,7 @@ async fn process_remote_im_reply_debounce(
         &batch,
         &agents,
         entry.path == RemoteImReplyInspectionPath::Mention,
+        reply_length_constraint,
     )
     .await
 }

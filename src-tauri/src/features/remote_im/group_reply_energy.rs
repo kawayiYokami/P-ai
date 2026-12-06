@@ -1,7 +1,6 @@
 #[derive(Debug, Clone)]
 struct RemoteImGroupReplyGate {
     allowed: bool,
-    max_chars: u32,
     energy: f64,
     reason: String,
 }
@@ -73,6 +72,18 @@ fn remote_im_bump_checkpoint_atomic_revision(checkpoint: &mut RemoteImContactChe
     checkpoint.atomic_revision = checkpoint.atomic_revision.saturating_add(1).max(1);
 }
 
+/// 根据是否命中焦点词，从群聊节奏配置中选择对应的回复字数上限。
+fn effective_remote_im_group_reply_max_chars(
+    pacing: &RemoteImGroupReplyPacing,
+    focus: bool,
+) -> u32 {
+    if focus {
+        pacing.focus_reply_max_chars
+    } else {
+        pacing.normal_reply_max_chars
+    }
+}
+
 fn remote_im_group_energy_can_reply(energy: f64) -> bool {
     energy.is_finite() && energy > 0.0
 }
@@ -80,13 +91,11 @@ fn remote_im_group_energy_can_reply(energy: f64) -> bool {
 fn remote_im_group_reply_gate(
     state: &AppState,
     contact: &RemoteImContact,
-    focus: bool,
     skip_energy_and_cooldown: bool,
 ) -> Result<RemoteImGroupReplyGate, String> {
     if !contact.allow_receive || !contact.allow_send {
         return Ok(RemoteImGroupReplyGate {
             allowed: false,
-            max_chars: 0,
             energy: 0.0,
             reason: "联系人未同时允许收发".to_string(),
         });
@@ -95,7 +104,6 @@ fn remote_im_group_reply_gate(
     let Some(channel) = remote_im_channel_by_id(&config, &contact.channel_id) else {
         return Ok(RemoteImGroupReplyGate {
             allowed: false,
-            max_chars: 0,
             energy: 0.0,
             reason: "联系人渠道不存在".to_string(),
         });
@@ -103,7 +111,6 @@ fn remote_im_group_reply_gate(
     if !channel.enabled {
         return Ok(RemoteImGroupReplyGate {
             allowed: false,
-            max_chars: 0,
             energy: 0.0,
             reason: "联系人渠道未启用".to_string(),
         });
@@ -111,7 +118,6 @@ fn remote_im_group_reply_gate(
     if remote_im_contact_is_muted(state, &contact.id)? {
         return Ok(RemoteImGroupReplyGate {
             allowed: false,
-            max_chars: 0,
             energy: 0.0,
             reason: "联系人处于闭嘴状态".to_string(),
         });
@@ -131,7 +137,6 @@ fn remote_im_group_reply_gate(
             if elapsed < pacing.reply_cooldown_seconds {
                 return Ok(RemoteImGroupReplyGate {
                     allowed: false,
-                    max_chars: 0,
                     energy,
                     reason: format!(
                         "回复冷却中，剩余约 {} 秒",
@@ -143,20 +148,13 @@ fn remote_im_group_reply_gate(
         if !remote_im_group_energy_can_reply(energy) {
             return Ok(RemoteImGroupReplyGate {
                 allowed: false,
-                max_chars: 0,
                 energy,
                 reason: "当前能量小于或等于 0".to_string(),
             });
         }
     }
-    let configured_limit = if focus {
-        pacing.focus_reply_max_chars
-    } else {
-        pacing.normal_reply_max_chars
-    };
     Ok(RemoteImGroupReplyGate {
         allowed: true,
-        max_chars: configured_limit,
         energy,
         reason: String::new(),
     })

@@ -22,10 +22,6 @@ enum RemoteImReplyInspectionPath {
 /// 一次巡检的输入：区间、长度上限、路径。
 ///
 /// 区间两端都来自游标与消息库，不含任何批次状态；处理完就丢弃。
-#[expect(
-    dead_code,
-    reason = "切片 1 起巡检只把片段搬成 Guided 事件，不再据此拼委托派发策略；长度与关注度约束随委托链路在切片 3 一起下线"
-)]
 #[derive(Clone)]
 struct RemoteImReplyDebounceReady {
     start_message_id: String,
@@ -488,14 +484,13 @@ async fn remote_im_group_reply_handle_timer(
     // 能量门在读范围之前：点名只跳过能量与回复冷却（收发许可、渠道、闭嘴照旧），
     // 非点名不足只重置巡检时间，游标与消息都不动。
     let mention_path = action.kind == RemoteImGroupReplyTimerKind::Mention;
-    let (max_chars, energy_label) = {
+    let energy_label = {
         let state_for_blocking = state.clone();
         let contact_for_blocking = contact.clone();
         let gate = match tokio::task::spawn_blocking(move || {
             remote_im_group_reply_gate(
                 &state_for_blocking,
                 &contact_for_blocking,
-                mention_path,
                 mention_path,
             )
         })
@@ -540,14 +535,13 @@ async fn remote_im_group_reply_handle_timer(
                 );
                 return;
             }
-            Ok(gate) => (
-                gate.max_chars,
+            Ok(_gate) => {
                 if mention_path {
                     "跳过".to_string()
                 } else {
-                    format!("{:.2}", gate.energy)
-                },
-            ),
+                    format!("{:.2}", _gate.energy)
+                }
+            }
             Err(err) => {
                 remote_im_finish_inspection(
                     state,
@@ -747,6 +741,9 @@ async fn remote_im_group_reply_handle_timer(
             batch_preview
         ),
     );
+    // 是否焦点仅看当前待处理批消息是否命中焦点词，与是否点名无关。
+    let pacing = effective_remote_im_group_reply_pacing(state, &contact);
+    let max_chars = effective_remote_im_group_reply_max_chars(&pacing, focus);
     let ready = RemoteImReplyDebounceReady {
         start_message_id,
         end_message_id,
