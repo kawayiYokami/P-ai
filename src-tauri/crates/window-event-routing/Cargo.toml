@@ -7,5 +7,5 @@ publish = false
 
 [dependencies]
 serde = { version = "=1.0.229", features = ["derive"] }
-tauri = { version = "=2.12.7", features = [] }
+tauri = { version = "=2.13.0", features = [] }
 log = "=0.4.35"
