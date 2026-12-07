@@ -104,7 +104,7 @@ async fn request_round_stream(
                 let round_options = stream_guard.attach(ctx.options.clone());
                 let mut stream = {
                     let request =
-                        round_request_chat_request(state, shape, "genai_tool_loop_stream");
+                        round_request_chat_request(state, shape, ctx.adapter_kind, "genai_tool_loop_stream");
                     let exec_stream = ctx.client.exec_chat_stream(
                         attempt_model_spec.clone(),
                         request,
@@ -345,6 +345,7 @@ enum RoundRequestShape {
 fn round_request_chat_request(
     state: &ToolLoopState,
     shape: RoundRequestShape,
+    adapter_kind: genai::adapter::AdapterKind,
     log_tag: &str,
 ) -> genai::chat::ChatRequest {
     let mut messages = state.messages.clone();
@@ -389,7 +390,111 @@ fn round_request_chat_request(
     if !state.tools_disabled_for_context_exhaustion && !state.genai_tools.is_empty() {
         request = request.with_tools(state.genai_tools.clone());
     }
+    // 断点必须打在最终形态上：降级变换与 sanitize 之后再打，否则会被后面的
+    // 消息重排冲掉。非 Anthropic 协议在这里直接返回，请求一字不改。
+    apply_anthropic_cache_breakpoints(&mut request, adapter_kind);
     request
+}
+
+/// Anthropic 显式缓存断点的硬上限：一次请求最多 4 个，超了 API 直接 400。
+const ANTHROPIC_MAX_CACHE_BREAKPOINTS: usize = 4;
+
+/// 给 Anthropic 请求打显式缓存断点：tools 末尾 → system 末尾 → messages 末尾。
+///
+/// 为什么必须显式打：Anthropic 的 Messages API 不做隐式缓存，没有 `cache_control`
+/// 就每轮按全价重算几十 K 的 system 与工具定义。请求级 `ChatOptions::with_cache_control`
+/// 不能用——适配器只在「没有任何消息级/工具级断点」时才落一个点，且只落 system 末尾
+/// （`adapter_shared.rs:414`），历史消息依然进不了缓存。
+///
+/// 顺序固定 tools → system → messages，按顺序扣预算：tools 独立布点，system 缺失
+/// （`SystemMovedToUser` 降级）时不浪费预算，最后的 messages 断点覆盖对话增量。
+///
+/// 只认 `AdapterKind::Anthropic`，其余协议一个字节不动。
+fn apply_anthropic_cache_breakpoints(
+    request: &mut genai::chat::ChatRequest,
+    adapter_kind: genai::adapter::AdapterKind,
+) {
+    if !matches!(adapter_kind, genai::adapter::AdapterKind::Anthropic) {
+        return;
+    }
+    let mut used = anthropic_cache_breakpoint_count(request);
+    if used >= ANTHROPIC_MAX_CACHE_BREAKPOINTS {
+        runtime_log_warn(format!(
+            "[聊天] 跳过 任务=Anthropic缓存断点 原因=调用方已用满上限 {} 个",
+            ANTHROPIC_MAX_CACHE_BREAKPOINTS
+        ));
+        return;
+    }
+
+    // 1. tools 末尾：工具 schema 稳定且体积大，单独布一个点，system 缺失或降级时
+    //    工具定义也不会掉出缓存。
+    if used < ANTHROPIC_MAX_CACHE_BREAKPOINTS {
+        if let Some(last_tool) = request.tools.as_mut().and_then(|tools| tools.last_mut()) {
+            last_tool.cache_control = Some(genai::chat::CacheControl::Ephemeral);
+            used += 1;
+        }
+    }
+
+    // 2. system 末尾。Anthropic 的 system 断点只认消息级 `MessageOptions`：顶层
+    //    `ChatRequest.system` 在适配器里固定不带 cache_control（`adapter_shared.rs:135`
+    //    的 NOTE），所以把顶层 system 转成一条 System 角色消息再打点，由适配器收进
+    //    `systems` 并序列化成带断点的 text block。
+    if used < ANTHROPIC_MAX_CACHE_BREAKPOINTS {
+        if let Some(system) = request
+            .system
+            .take()
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+        {
+            let mut message = genai::chat::ChatMessage::system(system);
+            message.options = Some(
+                genai::chat::MessageOptions::default()
+                    .with_cache_control(genai::chat::CacheControl::Ephemeral),
+            );
+            request.messages.insert(0, message);
+            used += 1;
+        }
+    }
+
+    // 3. messages 末尾：打在最后一条会真的进 Anthropic `messages` 数组的消息上。
+    //    System 角色会被适配器归到 systems，不算历史；空内容打点会生成空块，跳过。
+    if used < ANTHROPIC_MAX_CACHE_BREAKPOINTS {
+        let target = request.messages.iter_mut().rev().find(|message| {
+            !matches!(message.role, genai::chat::ChatRole::System)
+                && !message.content.parts().is_empty()
+        });
+        if let Some(message) = target {
+            message.options = Some(
+                genai::chat::MessageOptions::default()
+                    .with_cache_control(genai::chat::CacheControl::Ephemeral),
+            );
+        }
+    }
+}
+
+/// 数一遍请求里已经存在的断点，避免叠加超出上限。
+fn anthropic_cache_breakpoint_count(request: &genai::chat::ChatRequest) -> usize {
+    let tool_breakpoints = request
+        .tools
+        .as_ref()
+        .map(|tools| {
+            tools
+                .iter()
+                .filter(|tool| tool.cache_control.is_some())
+                .count()
+        })
+        .unwrap_or(0);
+    let message_breakpoints = request
+        .messages
+        .iter()
+        .filter(|message| {
+            message
+                .options
+                .as_ref()
+                .is_some_and(|options| options.cache_control.is_some())
+        })
+        .count();
+    tool_breakpoints + message_breakpoints
 }
 
 fn is_image_content_part(part: &genai::chat::ContentPart) -> bool {
@@ -480,7 +585,7 @@ async fn request_round_non_stream(
             request_api_key,
             service_target,
         )?;
-        let request = round_request_chat_request(state, shape, "genai_tool_loop_non_stream");
+        let request = round_request_chat_request(state, shape, ctx.adapter_kind, "genai_tool_loop_non_stream");
         let options = build_provider_genai_chat_options(
             &api_config,
             ctx.adapter_kind,
@@ -709,4 +814,234 @@ async fn request_round(
     }
 
     Err(err)
+}
+
+#[cfg(test)]
+mod anthropic_cache_breakpoint_tests {
+    use super::*;
+    use genai::adapter::AdapterKind;
+    use genai::chat::{ChatMessage, ChatRole, Tool};
+
+    fn cache_control_of(message: &ChatMessage) -> Option<genai::chat::CacheControl> {
+        message
+            .options
+            .as_ref()
+            .and_then(|options| options.cache_control.clone())
+    }
+
+    fn tool_with_cache(name: &str, cached: bool) -> Tool {
+        let mut tool = Tool::new(name);
+        if cached {
+            tool.cache_control = Some(genai::chat::CacheControl::Ephemeral);
+        }
+        tool
+    }
+
+    fn sample_messages() -> Vec<ChatMessage> {
+        vec![
+            ChatMessage::user("第一个问题"),
+            ChatMessage::assistant("第一个回答"),
+            ChatMessage::user("第二个问题"),
+        ]
+    }
+
+    /// Anthropic 下三个断点按 tools → system → messages 落位，总数不超过上限。
+    ///
+    /// 断言停在 `ChatRequest` 结构层：真实请求体里那三个 `{"type":"ephemeral"}`
+    /// 由适配器私有函数 `cache_control_to_json`（`adapter_shared.rs:859`）生成，
+    /// PAI 侧调不到它，最终请求体只能靠抓包复核。
+    #[test]
+    fn anthropic_request_should_cache_tools_system_and_message_tail() {
+        let mut request = genai::chat::ChatRequest::from_messages(sample_messages())
+            .with_system("系统提示正文".to_string())
+            .with_tools(vec![
+                tool_with_cache("first_tool", false),
+                tool_with_cache("last_tool", false),
+            ]);
+
+        apply_anthropic_cache_breakpoints(&mut request, AdapterKind::Anthropic);
+
+        // tools 末尾：只有最后一个工具带断点，缓存整段工具前缀。
+        let tools = request.tools.as_ref().expect("tools 仍在");
+        assert_eq!(tools.len(), 2);
+        assert!(
+            tools[0].cache_control.is_none(),
+            "断点只打在工具列表末尾，中间的工具不加"
+        );
+        assert_eq!(
+            tools[1].cache_control,
+            Some(genai::chat::CacheControl::Ephemeral)
+        );
+
+        // system 末尾：顶层 system 被搬成首条 System 消息，且带断点。
+        assert!(
+            request.system.is_none(),
+            "顶层 system 若还留着，适配器会给它一个不带断点的块，等于少一个断点"
+        );
+        assert_eq!(request.messages[0].role, ChatRole::System);
+        assert_eq!(
+            request.messages[0].content.joined_texts().as_deref(),
+            Some("系统提示正文")
+        );
+        assert_eq!(
+            cache_control_of(&request.messages[0]),
+            Some(genai::chat::CacheControl::Ephemeral)
+        );
+
+        // messages 末尾：打在最后一条真实历史消息上。
+        let last = request.messages.last().expect("最后一条消息");
+        assert_eq!(last.role, ChatRole::User);
+        assert_eq!(
+            cache_control_of(last),
+            Some(genai::chat::CacheControl::Ephemeral)
+        );
+
+        // 总数 = 3，且不超过硬上限。
+        let total = anthropic_cache_breakpoint_count(&request);
+        assert_eq!(total, 3, "三个断点：tools / system / messages 各一个");
+        assert!(
+            total <= ANTHROPIC_MAX_CACHE_BREAKPOINTS,
+            "超出上限会被 Anthropic 直接 400"
+        );
+    }
+
+    /// 非 Anthropic 协议一个断点都不许有。
+    #[test]
+    fn non_anthropic_request_should_carry_no_cache_breakpoints() {
+        for adapter_kind in [
+            AdapterKind::OpenAI,
+            AdapterKind::OpenAIResp,
+            AdapterKind::Gemini,
+            AdapterKind::Ollama,
+        ] {
+            let mut request = genai::chat::ChatRequest::from_messages(sample_messages())
+                .with_system("系统提示正文".to_string())
+                .with_tools(vec![tool_with_cache("only_tool", false)]);
+            apply_anthropic_cache_breakpoints(&mut request, adapter_kind);
+
+            assert_eq!(
+                anthropic_cache_breakpoint_count(&request),
+                0,
+                "{adapter_kind:?} 下不能出现任何 cache_control"
+            );
+            assert!(
+                request.system.is_some(),
+                "{adapter_kind:?} 下顶层 system 必须原样保留"
+            );
+        }
+    }
+
+    /// `SystemMovedToUser` 降级后 system 为 `None`：预算只落 tools 与 messages。
+    #[test]
+    fn system_moved_to_user_should_only_cache_tools_and_messages() {
+        let messages = vec![
+            ChatMessage::user("系统提示正文\n\n第一个问题"),
+            ChatMessage::assistant("第一个回答"),
+            ChatMessage::user("第二个问题"),
+        ];
+        let mut request = genai::chat::ChatRequest::from_messages(messages)
+            .with_tools(vec![tool_with_cache("only_tool", false)]);
+
+        apply_anthropic_cache_breakpoints(&mut request, AdapterKind::Anthropic);
+
+        assert!(request.system.is_none(), "降级形态本来就没有顶层 system");
+        assert_eq!(
+            request
+                .messages
+                .iter()
+                .filter(|message| matches!(message.role, ChatRole::System))
+                .count(),
+            0,
+            "不能凭空造出一条 System 消息"
+        );
+        assert_eq!(
+            request
+                .tools
+                .as_ref()
+                .and_then(|tools| tools.last())
+                .and_then(|tool| tool.cache_control.clone()),
+            Some(genai::chat::CacheControl::Ephemeral)
+        );
+        assert_eq!(
+            cache_control_of(request.messages.last().expect("最后一条")),
+            Some(genai::chat::CacheControl::Ephemeral)
+        );
+        assert_eq!(anthropic_cache_breakpoint_count(&request), 2);
+    }
+
+    /// 没有工具、没有历史消息时只打能得到的那几个点，不 panic、不造空块。
+    #[test]
+    fn empty_tools_or_messages_should_not_produce_breakpoints_or_empty_blocks() {
+        // 只有 system：tools 与 messages 都缺席，只能打 system 一个点。
+        let mut only_system = genai::chat::ChatRequest::from_messages(Vec::new())
+            .with_system("系统提示正文".to_string());
+        apply_anthropic_cache_breakpoints(&mut only_system, AdapterKind::Anthropic);
+        assert_eq!(anthropic_cache_breakpoint_count(&only_system), 1);
+        assert_eq!(
+            only_system.messages.len(),
+            1,
+            "只多出 system 那一条，不补空消息"
+        );
+        assert!(only_system
+            .messages
+            .iter()
+            .all(|message| !message.content.parts().is_empty()));
+
+        // 只有工具：system 与 messages 缺席。
+        let mut only_tools = genai::chat::ChatRequest::from_messages(Vec::new())
+            .with_tools(vec![tool_with_cache("only_tool", false)]);
+        apply_anthropic_cache_breakpoints(&mut only_tools, AdapterKind::Anthropic);
+        assert_eq!(anthropic_cache_breakpoint_count(&only_tools), 1);
+        assert!(only_tools.messages.is_empty(), "历史为空时不能凭空插消息");
+
+        // 全空：什么都不打，也不 panic。
+        let mut empty = genai::chat::ChatRequest::from_messages(Vec::new());
+        apply_anthropic_cache_breakpoints(&mut empty, AdapterKind::Anthropic);
+        assert_eq!(anthropic_cache_breakpoint_count(&empty), 0);
+        assert!(empty.messages.is_empty());
+
+        // 末尾是一条空内容的消息：跳过它，把点打在前一条有内容的消息上。
+        let mut trailing_empty = genai::chat::ChatRequest::from_messages(vec![
+            ChatMessage::user("有内容的问题"),
+            ChatMessage::assistant(genai::chat::MessageContent::from_parts(Vec::new())),
+        ]);
+        apply_anthropic_cache_breakpoints(&mut trailing_empty, AdapterKind::Anthropic);
+        assert_eq!(
+            cache_control_of(&trailing_empty.messages[0]),
+            Some(genai::chat::CacheControl::Ephemeral),
+            "空内容消息不能承接断点，否则会生成空 text block"
+        );
+        assert!(
+            cache_control_of(&trailing_empty.messages[1]).is_none(),
+            "空内容消息本身不打点"
+        );
+    }
+
+    /// 调用方已经用满上限时不再叠加，避免超过 4 个被 API 拒绝。
+    #[test]
+    fn existing_breakpoints_at_limit_should_not_be_exceeded() {
+        let mut request = genai::chat::ChatRequest::from_messages(vec![
+            ChatMessage::user("问题一").with_options(
+                genai::chat::MessageOptions::default()
+                    .with_cache_control(genai::chat::CacheControl::Ephemeral),
+            ),
+            ChatMessage::user("问题二").with_options(
+                genai::chat::MessageOptions::default()
+                    .with_cache_control(genai::chat::CacheControl::Ephemeral),
+            ),
+        ])
+        .with_tools(vec![
+            tool_with_cache("tool_a", true),
+            tool_with_cache("tool_b", true),
+        ]);
+
+        apply_anthropic_cache_breakpoints(&mut request, AdapterKind::Anthropic);
+
+        assert_eq!(
+            anthropic_cache_breakpoint_count(&request),
+            4,
+            "已有 4 个断点时不得再加，超上限会被 API 400"
+        );
+        assert_eq!(request.messages.len(), 2, "也不许为了打点插新消息");
+    }
 }
