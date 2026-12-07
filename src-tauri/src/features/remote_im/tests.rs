@@ -5460,9 +5460,46 @@
             },
         )
         .expect("write channel config");
-        let mut contact = remote_im_test_contact("contact-alarm", "conversation-alarm");
+        // 真建专家会话与秘书会话：巡检读的是秘书会话的流水，会话不存在时读区间会失败，
+        // 走的是「重排下一次看群」那条分支，测不到本用例要锁的正常出口。
+        state_write_agents_cached(
+            &state,
+            &[remote_im_test_agent(DEFAULT_AGENT_ID, "主助理"), default_user_persona()],
+        )
+        .expect("write agents");
+        let expert = conversation_service_v2()
+            .create_remote_im_contact_conversation(
+                &state,
+                "闹钟测试群",
+                DEFAULT_AGENT_ID,
+                "remote_im_contact:channel-a:group:group-alarm",
+            )
+            .expect("create expert conversation");
+        let expert_id = expert.id.clone();
+        let seeded_id = expert
+            .messages
+            .last()
+            .expect("expert conversation seeded message")
+            .id
+            .clone();
+        let mut contact = remote_im_test_contact("contact-alarm", &expert_id);
         contact.remote_contact_type = "group".to_string();
+        contact.remote_contact_id = "group-alarm".to_string();
+        contact.remote_contact_name = "闹钟测试群".to_string();
+        contact.bound_agent_id = Some(DEFAULT_AGENT_ID.to_string());
         state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
+        // 游标落在已有消息上：起止点读得出来，秘书会话之后是空区间 → 没有新的群友消息。
+        state_service_set_remote_im_contact_checkpoint(
+            &state,
+            &RemoteImContactCheckpoint {
+                contact_id: contact.id.clone(),
+                processed_cursor_message_id: Some(seeded_id),
+                ..RemoteImContactCheckpoint::default()
+            },
+        )
+        .expect("write cursor");
+        remote_im_resolve_or_create_secretary_conversation(&state, &expert_id, &contact)
+            .expect("create secretary conversation");
         let key = remote_im_group_reply_state_key(&state, &contact.id);
         let due_at = std::time::Instant::now();
         lock_remote_im_inspection_schedule_store().next_inspection.insert(
@@ -5472,7 +5509,7 @@
                 kind: RemoteImGroupReplyTimerKind::Mention,
                 due_at,
                 anchor_message_id: "alarm-1".to_string(),
-                event: chain_test_event("alarm-event", "conversation-alarm", &contact, "alarm-1"),
+                event: chain_test_event("alarm-event", &expert_id, &contact, "alarm-1"),
             },
         );
 
@@ -7296,7 +7333,16 @@
                 "[远程IM] 渠道=test 联系人类型=group 联系人ID={}",
                 contact.remote_contact_id
             )],
-            provider_meta: None,
+            // 巡检按 origin 的 kind / channel_id / contact_type / contact_id 四项判定「这条是不是本联系人发来的」，
+            // 留空会让整批消息被过滤掉，焦点词永远匹配不到。
+            provider_meta: Some(serde_json::json!({
+                "origin": {
+                    "kind": "remote_im",
+                    "channel_id": contact.channel_id,
+                    "contact_type": contact.remote_contact_type,
+                    "contact_id": contact.remote_contact_id,
+                }
+            })),
             tool_call: None,
             mcp_call: None,
             meme_annotations: None,
