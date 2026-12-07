@@ -460,6 +460,9 @@ async fn ide_chat_handle_jsonrpc_request(
         "set_conversation_external_model" => {
             ide_chat_set_conversation_external_model_for_web_settings(state, request.params)
         }
+        "clear_external_agent_context" => {
+            ide_chat_clear_external_agent_context_for_web_settings(state, request.params)
+        }
         "load_chat_settings" => ide_chat_load_chat_settings_for_web_settings(state),
         "save_chat_settings" => ide_chat_save_chat_settings_for_web_settings(state, app, request.params),
         "patch_chat_settings" => ide_chat_patch_chat_settings_for_web_settings(state, app, request.params),
@@ -1147,6 +1150,7 @@ mod web_native_capability_tests {
             "conversation.rewindPreview",
             "conversation.archive",
             "conversation.compact",
+            "clear_external_agent_context",
             "conversation.foregroundLightSnapshot",
             "chat.send",
             "remote_im_list_contacts",

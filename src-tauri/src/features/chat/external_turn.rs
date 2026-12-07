@@ -1507,7 +1507,7 @@ async fn run_external_turn(
 /// 不用 `String` 承载，是因为调用方要按类别决定提示，而不是解析文本。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
-enum ExternalAgentClearContextError {
+pub(crate) enum ExternalAgentClearContextError {
     MissingConversationId,
     /// 不是外部会话：本地会话没有续接 id 可摘，插边界只会把本地调度切块。
     NotExternalSession,
@@ -1546,7 +1546,7 @@ async fn clear_external_agent_context(
     .await
 }
 
-fn clear_external_agent_context_inner(
+pub(crate) fn clear_external_agent_context_inner(
     state: &AppState,
     conversation_id: &str,
 ) -> Result<(), ExternalAgentClearContextError> {

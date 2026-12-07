@@ -186,6 +186,16 @@ fn ide_chat_set_conversation_external_model_for_web_settings(
     ide_chat_serialize(())
 }
 
+/// 清空外部会话上下文：Web 端与桌面走同一条业务逻辑（摘续接 id、插空摘要边界、广播用量归零）。
+fn ide_chat_clear_external_agent_context_for_web_settings(
+    state: &AppState,
+    params: Value,
+) -> Result<Value, String> {
+    let conversation_id = ide_chat_parse_param_field::<String>(params, "conversationId")?;
+    clear_external_agent_context_inner(state, &conversation_id).map_err(|err| err.to_string())?;
+    ide_chat_serialize(())
+}
+
 fn ide_chat_load_chat_settings_for_web_settings(state: &AppState) -> Result<Value, String> {
     ide_chat_serialize(load_chat_settings_inner(state)?)
 }
