@@ -723,4 +723,44 @@ describe("useConversationViewRuntime", () => {
     expect(runtime.scrollToBottomBehavior.value).toBe("follow");
     scope.stop();
   });
+
+  it("初始快照与向上翻页均按 4 条拉取，对齐主会话分页档位", async () => {
+    invokeTauriMock.mockImplementation((command: string) => {
+      if (command === "conversation.foregroundLightSnapshot") {
+        return Promise.resolve({
+          conversationId: "conversation-a",
+          messages: [message("assistant-1", "最近一条")],
+          hasMoreHistory: true,
+          runtimeState: "idle",
+          shouldBindStream: false,
+        });
+      }
+      if (command === "conversation.messagesBefore") {
+        return Promise.resolve({
+          messages: [message("user-0", "更早一条")],
+          hasMore: false,
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    const { runtime, scope } = await createRuntime("conversation-a");
+    await vi.waitFor(() => expect(runtime.allMessages.value).toHaveLength(1));
+
+    const snapshotCall = invokeTauriMock.mock.calls.find(
+      ([command]) => command === "conversation.foregroundLightSnapshot",
+    );
+    expect(snapshotCall?.[1]).toMatchObject({
+      input: { conversationId: "conversation-a", limit: 4 },
+    });
+
+    await runtime.loadOlderHistory();
+    const beforeCall = invokeTauriMock.mock.calls.find(
+      ([command]) => command === "conversation.messagesBefore",
+    );
+    expect(beforeCall?.[1]).toMatchObject({
+      input: { conversationId: "conversation-a", beforeMessageId: "assistant-1", limit: 4 },
+    });
+    scope.stop();
+  });
 });
