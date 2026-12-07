@@ -45,7 +45,7 @@
     "vue-i18n": "^11.4.25"
   },
   "devDependencies": {
-    "@intlify/devtools-types": "^11.4.23",
+    "@intlify/devtools-types": "^11.4.25",
     "@tailwindcss/postcss": "^4.3.5",
     "@tailwindcss/typography": "^0.5.20",
     "@tauri-apps/cli": "^2.12.6",
