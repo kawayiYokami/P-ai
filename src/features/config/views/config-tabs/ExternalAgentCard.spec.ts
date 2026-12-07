@@ -7,7 +7,6 @@ import type {
   ExternalAgentScanItem,
   ExternalAgentThinkingLevel,
 } from "../../../../types/app";
-import { sortReasoningEffortValues } from "../../utils/api-config-display";
 
 vi.mock("../../../../services/tauri-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../services/tauri-api")>();
@@ -83,6 +82,12 @@ const THINKING_DISCOVERY: ExternalAgentModelDiscovery = {
 /** opus 的档位清单：档位条按这份清单推出滑块上的档位顺序 */
 const opusLevels = () =>
   THINKING_DISCOVERY.models.find((option) => option.id === "opus")?.thinkingLevels ?? [];
+
+/**
+ * 档位强度顺序由用例自己维护，不引用生产的 `sortReasoningEffortValues`：
+ * 引用它会让「实现改了排序 → 测试跟着一起改 → 两边一起变绿」，等于没锁住。
+ */
+const EFFORT_ORDER = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 /** 往模块级缓存里塞一条发现结果，走的是面板同一条入口 */
 async function seedDiscovery(item: ExternalAgentScanItem, discovery: ExternalAgentModelDiscovery): Promise<void> {
@@ -173,18 +178,19 @@ async function mountCard(
     },
     /**
      * 在已经打开的下拉里把底部档位条推到某一档。
-     * 档位条是滑块（AppRangeSlider），不是按钮行：按档位值在排序后的清单里定位索引再推过去。
+     * 档位条是滑块（AppRangeSlider），不是按钮行：按档位值在「不覆盖 + 各档」里定位索引再推过去；
+     * 推完按 `aria-valuetext` 核对确实落在目标档位，而不是只信自己算出来的索引。
      */
     async chooseEffort(levels: ExternalAgentThinkingLevel[], value: string) {
       const slider = document.querySelector<HTMLInputElement>("input[type='range']");
       if (!slider) throw new Error("effort slider not found");
-      // 选择器把档位摊成「不覆盖 + 各档」，滑块上的顺序与它一致
-      const ordered = sortReasoningEffortValues([
-        "default",
-        ...levels.map((level) => String(level.value || "")),
-      ]);
+      const ordered = Array.from(
+        new Set(["default", ...levels.map((level) => String(level.value || ""))]),
+      ).sort((left, right) => EFFORT_ORDER.indexOf(left) - EFFORT_ORDER.indexOf(right));
       const index = ordered.indexOf(value);
       if (index < 0) throw new Error(`effort option ${value} not found`);
+      // 档位数必须与清单一致：少一档就会把目标推到相邻档位上
+      expect(slider.max).toBe(String(ordered.length - 1));
       slider.value = String(index);
       slider.dispatchEvent(new Event("input"));
       await nextTick();
@@ -427,6 +433,8 @@ describe("外部智能体卡片的开关与模型行", () => {
       model: "opus",
       thinkingLevel: "high",
     });
+    // 触发器上的档位段跟着变：滑块推到的位置确实是最强档，而不是只信算出来的索引
+    expect(view.modelPickerText()).toContain("高");
 
     view.unmount();
   });
