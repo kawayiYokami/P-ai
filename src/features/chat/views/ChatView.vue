@@ -242,12 +242,12 @@
             <ChatWorkspaceToolbar
                   :chatting="chatting" :frozen="frozen" :conversation-busy="conversationInteractionBusy"
                   :workspace-button-label="t('chat.allowedWorkspaceButton')" :workspace-button-name="currentWorkspaceName"
-                  :workspace-button-disabled="!activeConversationId || activeConversationSummary?.kind === 'remote_im_contact'"
+                  :workspace-button-disabled="!activeConversationId"
                   :workspace-work-mode="currentWorkspaceWorkMode || 'directory'"
                   :workspace-permission-kind="currentWorkspacePermissionKind"
                   :auto-push-active="!!String(activeConversationSummary?.autoPushRemoteContactId || '').trim()"
                   :hide-menu-button="activeConversationSummary?.kind === 'remote_im_contact'"
-                  :hide-workspace-button="hideWorkspaceButton || activeConversationSummary?.kind === 'remote_im_contact'"
+                  :hide-workspace-button="hideWorkspaceButton"
               :show-timer-create-menu-item="showConversationActions && !activeConversationIsRemoteContact && !activeConversationIsSystemNotification"
               :show-forward-menu-item="showConversationActions"
               :show-auto-push-menu-item="showConversationActions && !activeConversationIsRemoteContact && !activeConversationIsSystemNotification"
@@ -3461,8 +3461,7 @@ const currentWorkspaceAccess = computed<"approval" | "full_access">(() => {
 
 const supportsFloatingSessionToolbar = computed(() =>
   !props.hideConversationControlPanel
-  && !activeConversationIsSystemNotification.value
-  && !activeConversationIsRemoteContact.value,
+  && !activeConversationIsSystemNotification.value,
 );
 
 const sessionToolbarBehindElasticSpace = computed(() => false);
