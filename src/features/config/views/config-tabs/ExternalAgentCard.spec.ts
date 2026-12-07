@@ -2,7 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, h, nextTick, reactive } from "vue";
 import { i18n } from "../../../../i18n";
-import type { ExternalAgentModelDiscovery, ExternalAgentScanItem } from "../../../../types/app";
+import type {
+  ExternalAgentModelDiscovery,
+  ExternalAgentScanItem,
+  ExternalAgentThinkingLevel,
+} from "../../../../types/app";
+import { sortReasoningEffortValues } from "../../utils/api-config-display";
 
 vi.mock("../../../../services/tauri-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../services/tauri-api")>();
@@ -74,6 +79,10 @@ const THINKING_DISCOVERY: ExternalAgentModelDiscovery = {
     { id: "sonnet", label: "Sonnet", thinkingLevels: [{ value: "low", label: "低" }] },
   ],
 };
+
+/** opus 的档位清单：档位条按这份清单推出滑块上的档位顺序 */
+const opusLevels = () =>
+  THINKING_DISCOVERY.models.find((option) => option.id === "opus")?.thinkingLevels ?? [];
 
 /** 往模块级缓存里塞一条发现结果，走的是面板同一条入口 */
 async function seedDiscovery(item: ExternalAgentScanItem, discovery: ExternalAgentModelDiscovery): Promise<void> {
@@ -163,14 +172,21 @@ async function mountCard(
       await nextTick();
     },
     /**
-     * 在已经打开的下拉里点底部档位条上的某一档。
-     * 档位不再是独立下拉：切到多档模型时面板保持打开，紧接着在这里选。
+     * 在已经打开的下拉里把底部档位条推到某一档。
+     * 档位条是滑块（AppRangeSlider），不是按钮行：按档位值在排序后的清单里定位索引再推过去。
      */
-    async chooseEffort(label: string) {
-      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>("button"));
-      const target = buttons.find((node) => String(node.textContent || "").trim() === label);
-      if (!target) throw new Error(`effort option ${label} not found`);
-      target.click();
+    async chooseEffort(levels: ExternalAgentThinkingLevel[], value: string) {
+      const slider = document.querySelector<HTMLInputElement>("input[type='range']");
+      if (!slider) throw new Error("effort slider not found");
+      // 选择器把档位摊成「不覆盖 + 各档」，滑块上的顺序与它一致
+      const ordered = sortReasoningEffortValues([
+        "default",
+        ...levels.map((level) => String(level.value || "")),
+      ]);
+      const index = ordered.indexOf(value);
+      if (index < 0) throw new Error(`effort option ${value} not found`);
+      slider.value = String(index);
+      slider.dispatchEvent(new Event("input"));
       await nextTick();
       await nextTick();
     },
@@ -402,7 +418,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     await view.chooseModel("opus");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
-    await view.chooseEffort("高");
+    await view.chooseEffort(opusLevels(), "high");
     await waitFor(() => setModelMock.mock.calls.length >= 2);
 
     // 只写这条智能体的默认值：带 agentId、不带启用参数，也就不会碰程序路径
@@ -421,7 +437,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     const view = await mountCard(item);
 
     await view.openModelPicker();
-    await view.chooseEffort("高");
+    await view.chooseEffort(opusLevels(), "high");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
     // sonnet 只有 low 一档：opus 记下的 high 在它身上不成立，落回「不覆盖」
@@ -443,7 +459,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     const view = await mountCard(item);
 
     await view.openModelPicker();
-    await view.chooseEffort("高");
+    await view.chooseEffort(opusLevels(), "high");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
     setModelMock.mockRejectedValueOnce(new Error("save boom"));
