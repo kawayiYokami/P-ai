@@ -27,7 +27,7 @@
     "@hugeicons/vue": "1.0.8",
     "@shikijs/stream": "^4.6.0",
     "@tauri-apps/api": "^2.13.0",
-    "@tauri-apps/plugin-dialog": "^2.8.4",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
     "@terrastruct/d2": "^0.1.33",
     "@vue-flow/background": "^1.3.2",
     "@vue-flow/controls": "^1.1.3",
