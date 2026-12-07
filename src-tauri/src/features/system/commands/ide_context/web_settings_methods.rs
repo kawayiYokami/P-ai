@@ -187,6 +187,9 @@ fn ide_chat_set_conversation_external_model_for_web_settings(
 }
 
 /// 清空外部会话上下文：Web 端与桌面走同一条业务逻辑（摘续接 id、插空摘要边界、广播用量归零）。
+///
+/// 错误在 Web 通道上直接取 `Display` 文案、不序列化结构：前端把这段文字原样弹给用户
+/// （`use-external-context-clear.ts` 取 `message ?? error`），序列化后用户会看到一段 JSON。
 fn ide_chat_clear_external_agent_context_for_web_settings(
     state: &AppState,
     params: Value,

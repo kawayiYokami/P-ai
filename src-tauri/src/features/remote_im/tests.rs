@@ -5488,7 +5488,11 @@
         contact.remote_contact_name = "闹钟测试群".to_string();
         contact.bound_agent_id = Some(DEFAULT_AGENT_ID.to_string());
         state_service_upsert_remote_im_contact(&state, &contact).expect("write contact");
-        // 游标落在已有消息上：起止点读得出来，秘书会话之后是空区间 → 没有新的群友消息。
+        // 游标指向专家会话的种子消息：它只存在于专家会话，巡检按秘书会话读游标时查不到，
+        // 走 cursor.rs 的「原游标消息已不存在 → 从会话开头读」兜底；秘书会话零消息，
+        // 于是区间为空，到点处理走到「区间内没有新的联系人消息」这条出口。
+        // 本用例锁的是「到点之后不留闹钟项」：失败分支会重排并重新插入闹钟项，这里必须没有。
+        // 边界：联系人不匹配、联系人闭嘴这两条早退同样不留闹钟项，本用例不区分它们。
         state_service_set_remote_im_contact_checkpoint(
             &state,
             &RemoteImContactCheckpoint {
