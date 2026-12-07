@@ -162,4 +162,27 @@ describe("useChatForegroundOrchestrator", () => {
       );
     });
   });
+
+  it("切换当前会话工作区时同步更新 workspaceRootPath 与 workspaceLabel，不误改同文件夹其他会话标题", () => {
+    const order: string[] = [];
+    const { bindings } = createBindings(false, order);
+    bindings.currentChatConversationId.value = "conv-1";
+    bindings.chatWorkspaceStateConversationId = ref("conv-1");
+    bindings.chatWorkspaceName = ref("proj-b");
+    bindings.chatWorkspaceRootPath = ref("E:/github/proj-b");
+    bindings.unarchivedConversations.value = [
+      { conversationId: "conv-1", workspaceLabel: "proj-a", workspaceRootPath: "E:/github/proj-a" },
+      { conversationId: "conv-2", workspaceLabel: "proj-a", workspaceRootPath: "E:/github/proj-a" },
+      { conversationId: "conv-3", workspaceLabel: "proj-a", workspaceRootPath: "E:/github/proj-a" },
+    ];
+    const orchestrator = useChatForegroundOrchestrator(bindings);
+
+    orchestrator.syncCurrentConversationWorkspaceLabel();
+
+    expect(bindings.unarchivedConversations.value).toEqual([
+      { conversationId: "conv-1", workspaceLabel: "proj-b", workspaceRootPath: "E:/github/proj-b" },
+      { conversationId: "conv-2", workspaceLabel: "proj-a", workspaceRootPath: "E:/github/proj-a" },
+      { conversationId: "conv-3", workspaceLabel: "proj-a", workspaceRootPath: "E:/github/proj-a" },
+    ]);
+  });
 });

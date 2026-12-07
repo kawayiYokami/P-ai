@@ -66,6 +66,7 @@ export function useChatWindowWatchersGlue(bindings: Record<string, any>) {
     () => ({
       mode: bindings.viewMode.value,
       workspaceName: bindings.chatWorkspaceName.value,
+      workspaceRootPath: bindings.chatWorkspaceRootPath?.value,
     }),
     ({ mode }) => {
       if (mode !== "chat") return;

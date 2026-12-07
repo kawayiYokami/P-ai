@@ -332,19 +332,30 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
   function syncCurrentConversationWorkspaceLabel() {
     const currentConversationId = String(bindings.currentChatConversationId.value || "").trim();
     if (!currentConversationId) return;
+    const workspaceStateCid = String(bindings.chatWorkspaceStateConversationId?.value || "").trim();
+    if (workspaceStateCid && workspaceStateCid !== currentConversationId) {
+      return;
+    }
     const nextLabel = String(bindings.chatWorkspaceName.value || "").trim() || t('chat.foregroundOrchestrator.defaultWorkspace');
+    const hasRootPathBinding = !!bindings.chatWorkspaceRootPath;
+    const nextRootPath = String(bindings.chatWorkspaceRootPath?.value || "").trim();
     let changed = false;
     const nextItems = bindings.unarchivedConversations.value.map((item: any) => {
       if (String(item.conversationId || "").trim() !== currentConversationId) {
         return item;
       }
-      if (String(item.workspaceLabel || "").trim() === nextLabel) {
+      const currentLabel = String(item.workspaceLabel || "").trim();
+      const currentRootPath = String(item.workspaceRootPath || "").trim();
+      const labelChanged = currentLabel !== nextLabel;
+      const rootChanged = hasRootPathBinding && currentRootPath !== nextRootPath;
+      if (!labelChanged && !rootChanged) {
         return item;
       }
       changed = true;
       return {
         ...item,
         workspaceLabel: nextLabel,
+        ...(hasRootPathBinding ? { workspaceRootPath: nextRootPath || undefined } : {}),
       };
     });
     if (changed) {

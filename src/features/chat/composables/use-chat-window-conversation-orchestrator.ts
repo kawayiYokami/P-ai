@@ -76,6 +76,8 @@ export function useChatWindowConversationOrchestrator(bindings: Record<string, a
     hasMoreBackendHistory: bindings.hasMoreBackendHistory,
     foregroundTailLatestReady: bindings.foregroundTailLatestReady,
     chatWorkspaceName: bindings.chatWorkspaceName,
+    chatWorkspaceRootPath: bindings.chatWorkspaceRootPath,
+    chatWorkspaceStateConversationId: bindings.chatWorkspaceStateConversationId,
     cacheConversationMessages,
     clearConversationBadge,
     markConversationReadPersisted,

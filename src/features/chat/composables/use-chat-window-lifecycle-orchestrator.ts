@@ -135,6 +135,7 @@ export function useChatWindowLifecycleOrchestrator(bindings: Record<string, any>
     remoteImContactConversations: bindings.remoteImContactConversations,
     startupDataReady: bindings.startupDataReady,
     chatWorkspaceName: bindings.chatWorkspaceName,
+    chatWorkspaceRootPath: bindings.chatWorkspaceRootPath,
     scheduleChatWindowActiveStateSync: bindings.scheduleChatWindowActiveStateSync,
     scheduleChatWindowActiveStateRecheck: bindings.scheduleChatWindowActiveStateRecheck,
     handleGoalConversationChanged: bindings.handleGoalConversationChanged,

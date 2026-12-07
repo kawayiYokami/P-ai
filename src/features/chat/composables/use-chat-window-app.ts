@@ -669,6 +669,8 @@ export function useChatWindowApp() {
     foregroundTailLatestReady,
     chatWorkspaceName,
     chatWorkspaceDisplayName,
+    chatWorkspaceRootPath: workspaceOrchestrator.chatWorkspaceRootPath,
+    chatWorkspaceStateConversationId: workspaceOrchestrator.chatWorkspaceStateConversationId,
     viewMode,
     chatWindowActiveSynced,
     applyConversationRuntimeStateUpdated,
