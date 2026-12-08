@@ -1174,6 +1174,7 @@ import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors
 import { CHAT_HTML_READER_KEY, type ChatHtmlReaderRequest } from "../utils/chat-html-reader";
 import { CHAT_USAGE_PERCENT_KEY } from "../components/input-panel/chat-context-usage-key";
 import { isSessionPersonaBlock as isSessionPersonaBlockShared, isUserBlock, TIMELINE_TOOL_BREAK, buildTimelineAnchors, type TimelineAnchor } from "../utils/timeline-anchors";
+import { isSystemSpeakerId } from "../../shared/builtin-persona-ids";
 import { isExternalAgentSession } from "../utils/external-agent-session";
 import { resolveExternalModelDisplay } from "../utils/external-agent-model-display";
 import { computeTimelineSegmentStarts, resolveTimelineVisibleStartIndex } from "../utils/timeline-segments";
@@ -3249,6 +3250,8 @@ const timelineEntries = computed<TimelineEntry[]>(() => {
     if (block.isStreaming) continue;
     if (block.isExtraTextBlock || block.remoteImOrigin) continue;
     const compaction = isCompactionBlock(block);
+    // 系统人格的普通发言不进时间线与概览面板；整理块保留，它还要当分段边界
+    if (!compaction && isSystemSpeakerId(block.speakerAgentId)) continue;
     const text = cleanTimelineText(String(block.text || ""));
     const index = idToVirtual.get(String(block.id || ""));
     // 压缩块即使正文空也要留下分段边界，否则会把它后面一段并进上一段

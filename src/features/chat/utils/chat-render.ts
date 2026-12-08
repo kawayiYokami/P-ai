@@ -1,5 +1,6 @@
 import type { ChatMessageBlock, ConversationChapterMark } from "../../../types/app";
 import { textContentSignature } from "./text-signature";
+import { isSystemSpeakerId } from "../../shared/builtin-persona-ids";
 
 // ==================== 类型 ====================
 
@@ -201,6 +202,10 @@ export function buildChatRenderTimeline(
         });
       });
     }
+    // 系统人格的普通发言只作为模型上下文投递，不在会话视图里出现。
+    // 整理块、计划分隔与章节标记已经在上面各自分支处理完，仍照常显示为分隔；
+    // 保留原 blockIndex 跳过，避免 canRegenerateBlock 等按下标取块的逻辑错位。
+    if (isSystemSpeakerId(block.speakerAgentId)) return;
     const compactWithPrevious = isCompactUserContinuation(block, previousMessageBlock);
     items.push({ kind: "message", id: `message-${renderId}`, renderId, block, blockIndex, compactWithPrevious });
     previousMessageBlock = block;
