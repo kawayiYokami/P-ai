@@ -3318,19 +3318,19 @@ type HybridOverviewNode =
 
 const hybridOverviewEntries = computed<HybridOverviewNode[]>(() => {
   if (!hasChapterMarks.value) return [];
-  const nodes: HybridOverviewNode[] = effectiveChapters.value.map((chapter, chapterIdx) => ({
-    key: `ch:${chapter.id}`,
-    kind: "chapter",
-    chapter,
-    anchorIndex: chapterIdx,
-  }));
   const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
-  const tailStart = lastChapterBlockIndex.value >= 0 ? lastChapterBlockIndex.value + 1 : 0;
-  const tailBlockIds = new Set<string>();
-  for (let i = tailStart; i < blocks.length; i += 1) {
-    const bid = String(blocks[i]?.id || "").trim();
-    if (bid) tailBlockIds.add(bid);
-  }
+  const blockIndexById = new Map<string, number>();
+  blocks.forEach((block, idx) => {
+    const id = String(block?.id || "").trim();
+    const srcId = String(block?.sourceMessageId || "").trim();
+    if (id) blockIndexById.set(id, idx);
+    if (srcId && !blockIndexById.has(srcId)) blockIndexById.set(srcId, idx);
+  });
+
+  const entries = visibleTimelineEntries.value;
+  const entryBlockIndices = entries.map((entry) => blockIndexById.get(entry.id) ?? -1);
+  const firstVisibleBlockIndex = entryBlockIndices.find((idx) => idx >= 0) ?? Number.POSITIVE_INFINITY;
+
   const snakeTargets = hybridSnakeModel.value.targets;
   const blockIdToSnakeIdx = new Map<string, number>();
   snakeTargets.forEach((target, idx) => {
@@ -3338,15 +3338,47 @@ const hybridOverviewEntries = computed<HybridOverviewNode[]>(() => {
       blockIdToSnakeIdx.set(target.blockId, idx);
     }
   });
-  for (const entry of timelineEntries.value) {
-    if (!tailBlockIds.has(entry.id)) continue;
+
+  const leadingChapters: HybridOverviewNode[] = [];
+  const chaptersBeforeEntry = new Map<number, HybridOverviewNode[]>();
+  const trailingChapters: HybridOverviewNode[] = [];
+
+  effectiveChapters.value.forEach((chapter, chapterIdx) => {
+    const node: HybridOverviewNode = {
+      key: `ch:${chapter.id}`,
+      kind: "chapter",
+      chapter,
+      anchorIndex: chapterIdx,
+    };
+    const msgId = String(chapter.messageId || "").trim();
+    const chapterBlockIdx = msgId ? (blockIndexById.get(msgId) ?? -1) : -1;
+    // 目标消息未加载，或落在尚未展开的更早分段里：放在顶部便于一键加载跳转
+    if (chapterBlockIdx < 0 || chapterBlockIdx < firstVisibleBlockIndex) {
+      leadingChapters.push(node);
+      return;
+    }
+    const targetEntryIdx = entryBlockIndices.findIndex((idx) => idx >= chapterBlockIdx);
+    if (targetEntryIdx >= 0) {
+      const bucket = chaptersBeforeEntry.get(targetEntryIdx) || [];
+      bucket.push(node);
+      chaptersBeforeEntry.set(targetEntryIdx, bucket);
+    } else {
+      trailingChapters.push(node);
+    }
+  });
+
+  const nodes: HybridOverviewNode[] = [...leadingChapters];
+  entries.forEach((entry, entryIdx) => {
+    const before = chaptersBeforeEntry.get(entryIdx);
+    if (before) nodes.push(...before);
     nodes.push({
       key: `msg:${entry.id}`,
       kind: "message",
       entry,
       anchorIndex: blockIdToSnakeIdx.get(entry.id) ?? null,
     });
-  }
+  });
+  nodes.push(...trailingChapters);
   return nodes;
 });
 
@@ -3641,7 +3673,6 @@ async function revealTimelineSegments(count: number, options?: { stickToBottom?:
 }
 
 async function revealEarlierTimelineBlock() {
-  if (hasChapterMarks.value) return;
   if (timelineRevealBusy || timelinePendingRevealMode || !timelinePanelOpen.value) return;
   if (revealedTimelineSegmentCount.value < timelineSegmentStarts.value.length) {
     await revealTimelineSegments(1);
@@ -3656,7 +3687,7 @@ async function revealEarlierTimelineBlock() {
 // 面板内容还撑不满可视区时，滚动事件永远不会触发，只能自己往前补齐；
 // 补到能滚动为止，或者更早的内容取空了为止。
 async function fillTimelineIfNotScrollable() {
-  if (hasChapterMarks.value || !timelinePanelOpen.value) return;
+  if (!timelinePanelOpen.value) return;
   for (let guard = 0; guard < 50; guard += 1) {
     await nextTick();
     await waitTimelineFrame();
