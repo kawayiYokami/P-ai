@@ -181,10 +181,10 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
         visible_in_permission_lists: false,
     },
     BuiltinToolPolicy {
-        id: "todo",
+        id: "update_todo",
         permission_class: BuiltinToolPermissionClass::SystemExempt,
         runtime_scope: BuiltinToolRuntimeScope::Any,
-        prompt_rule_id: Some("todo"),
+        prompt_rule_id: Some("update_todo"),
         visible_in_permission_lists: false,
     },
     // 队伍议题看板：队长专属，编译期不可关；挂载与否由装配期的队伍角色二次筛选
@@ -217,6 +217,14 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
     // 使用说明写在工具描述里，不注入系统提示词。
     BuiltinToolPolicy {
         id: "question",
+        permission_class: BuiltinToolPermissionClass::SystemExempt,
+        runtime_scope: BuiltinToolRuntimeScope::LocalMainChatOnly,
+        prompt_rule_id: None,
+        visible_in_permission_lists: false,
+    },
+    // 回合收尾工具：只给本地主会话（chat），与 update_todo 配合完成闭环并渲染下一步卡片。
+    BuiltinToolPolicy {
+        id: "wrap_up",
         permission_class: BuiltinToolPermissionClass::SystemExempt,
         runtime_scope: BuiltinToolRuntimeScope::LocalMainChatOnly,
         prompt_rule_id: None,

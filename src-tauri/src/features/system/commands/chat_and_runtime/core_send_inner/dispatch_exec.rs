@@ -700,7 +700,7 @@ impl DispatchExec {
         }
         let todo_enabled = self.selected_api.enable_tools
             && builtin_tool_prompt_rule_allowed_in_origin(
-                "todo",
+                "update_todo",
                 RuntimeToolOriginScope::Unknown,
             );
         let attachment_relative_paths = legacy_attachment_relative_paths_for_prompt(

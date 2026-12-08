@@ -595,9 +595,9 @@ fn default_agent_tools() -> Vec<ApiToolConfig> {
     tools.insert(
         11,
         ApiToolConfig {
-            id: "todo".to_string(),
+            id: "update_todo".to_string(),
             command: "builtin".to_string(),
-            args: vec!["todo".to_string()],
+            args: vec!["update_todo".to_string()],
             enabled: true,
             values: serde_json::json!({}),
         },

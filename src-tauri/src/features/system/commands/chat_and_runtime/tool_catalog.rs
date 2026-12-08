@@ -518,7 +518,7 @@ mod tool_catalog_tests {
             .map(|item| item.name.as_str())
             .collect::<std::collections::HashSet<_>>();
 
-        for hidden_name in ["todo", "progress", "plan", "task", "create_goal", "update_goal", "get_session", "inform_session"] {
+        for hidden_name in ["update_todo", "progress", "plan", "task", "create_goal", "update_goal", "get_session", "inform_session"] {
             assert!(
                 !builtin_names.contains(hidden_name),
                 "permission catalog should hide fixed session tool {hidden_name}"

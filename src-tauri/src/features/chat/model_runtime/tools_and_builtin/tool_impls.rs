@@ -1080,6 +1080,12 @@ struct BuiltinQuestionTool {
 }
 
 #[derive(Debug, Clone)]
+struct BuiltinWrapUpTool {
+    app_state: AppState,
+    session_id: String,
+}
+
+#[derive(Debug, Clone)]
 struct BuiltinCreateGoalTool {
     app_state: AppState,
     session_id: String,
@@ -1160,6 +1166,41 @@ impl RuntimeToolMetadata for BuiltinTodoTool {
 impl RuntimeToolMetadata for BuiltinQuestionTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         question_provider_tool_definition()
+    }
+}
+
+impl RuntimeToolMetadata for BuiltinWrapUpTool {
+    fn provider_tool_definition(&self) -> ProviderToolDefinition {
+        wrap_up_provider_tool_definition()
+    }
+}
+
+impl RuntimeToolDyn for BuiltinWrapUpTool {
+    fn name(&self) -> String {
+        WRAP_UP_TOOL_NAME.to_string()
+    }
+
+    fn call_json(&self, args_json: String) -> RuntimeToolCallFuture<'_> {
+        Box::pin(async move {
+            let args = parse_runtime_tool_args::<WrapUpRequest>(&args_json)?;
+            let args_value = serde_json::to_value(&args).unwrap_or(Value::Null);
+            runtime_log_debug(format!(
+                "[工具] 内置工具执行开始 工具=wrap_up 参数={}",
+                debug_value_snippet(&args_value, 240)
+            ));
+            let result = builtin_wrap_up(&self.app_state, &self.session_id, args)
+                .map(ProviderToolResult::text);
+            match &result {
+                Ok(v) => runtime_log_debug(format!(
+                    "[工具] 内置工具执行完成 工具=wrap_up 结果={}",
+                    debug_text_snippet(&v.output, 240)
+                )),
+                Err(err) => runtime_log_error(format!(
+                    "[工具] 内置工具 wrap_up 执行失败 错误={err}"
+                )),
+            }
+            result
+        })
     }
 }
 

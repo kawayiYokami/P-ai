@@ -820,7 +820,9 @@ fn build_unarchived_conversation_summary_with_kanban(
         is_draft: conversation_meta.is_draft,
         pin_index,
         runtime_state: unarchived_conversation_runtime_state(state, &conversation_meta.id),
-        current_todo: conversation_current_todo_text_from_items(&conversation_meta.current_todos),
+        current_todo: conversation_current_todo_text_from_items(
+            &get_conversation_runtime_todos(state, conversation_id).unwrap_or_default(),
+        ),
         wheelchair_mode_enabled: get_conversation_wheelchair_mode_enabled(state, conversation_id).unwrap_or(false),
         wheelchair_suggestion: get_conversation_wheelchair_suggestion(state, conversation_id)
             .unwrap_or(None),
@@ -1814,16 +1816,15 @@ fn update_conversation_todos_and_emit(
         emit_conversation_todos_updated_payload(state, &todo_payload);
         return Ok(());
     }
-    let Some(todo_update) = conversation_service_v2().update_conversation_todos(
-        state,
-        cid,
-        &stored_todos,
-    )? else {
+    // Todo 已改为纯内存态，只写 ConversationRuntimeSlot，不再持久化到 SQLite。
+    let changed = set_conversation_runtime_todos(state, cid, stored_todos.clone())?;
+    if !changed {
         return Ok(());
-    };
+    }
+    let current_todo = conversation_current_todo_text_from_items(&stored_todos);
     let todo_payload = ConversationTodosUpdatedPayload {
         conversation_id: cid.to_string(),
-        current_todo: todo_update.current_todo,
+        current_todo,
         current_todos: stored_todos,
     };
     emit_conversation_todos_updated_payload(state, &todo_payload);

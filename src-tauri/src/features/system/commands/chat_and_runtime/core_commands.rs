@@ -2457,6 +2457,14 @@ async fn stop_chat_message_inner(
             // 不挂在调度收口上：用户停下后紧接着发新消息时那一批会转去处理队列，
             // 收口不会执行，标记就带着旧锚点留给了下一轮。
             team_clear_member_pending_report_on_user_interrupt(state, conversation_id);
+            // Todo 为纯内存态，调度被打断立即清空，避免旧计划残留到下一轮。
+            if let Err(err) = update_conversation_todos_and_emit(state, conversation_id, Vec::new())
+            {
+                runtime_log_warn(format!(
+                    "[聊天] 打断后清空 todo 失败 会话={} 错误={}",
+                    conversation_id, err
+                ));
+            }
         }
     }
 

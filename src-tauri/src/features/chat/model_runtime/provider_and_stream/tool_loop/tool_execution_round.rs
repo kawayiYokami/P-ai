@@ -426,6 +426,15 @@ async fn run_tool_execution_round(
     );
 
     if guided_close_requested {
+        if let (Some(state), Some(cid)) = (tool_abort_state, usage_conversation_id) {
+            if let Err(err) = update_conversation_todos_and_emit(state, cid, Vec::new())
+            {
+                runtime_log_warn(format!(
+                    "[工具循环] 引导打断清空 todo 失败 会话={} 错误={}",
+                    cid, err
+                ));
+            }
+        }
         return Ok(ToolExecutionRoundOutcome::Finished(
             tool_loop_guided_close_reply(
                 std::mem::take(full_activity_reasoning_text),

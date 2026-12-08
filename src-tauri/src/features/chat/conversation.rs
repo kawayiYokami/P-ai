@@ -3103,18 +3103,45 @@ fn tool_rule_lines(body: &str) -> Vec<String> {
         .collect()
 }
 
-/// 把这一轮要注入的工具陈列拼成唯一的 `<tools>` 容器：一行一条，容器从第一条陈列开始。
-fn build_tools_container_block(entries: &[String]) -> Option<String> {
-    let lines = entries
-        .iter()
-        .map(|entry| entry.trim())
-        .filter(|entry| !entry.is_empty())
-        .collect::<Vec<_>>();
-    if lines.is_empty() {
+fn tool_rule_section_title(rule_id: &str) -> String {
+    match rule_id.trim() {
+        "clarify" => "question".to_string(),
+        "contact_tools" => "contact_send_files".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// 把这一轮要注入的工具说明按工具名分组，用 Markdown 二级标题分割，拼成唯一的 `<tools>` 容器。
+fn build_tools_container_block(entries: &[(String, String)]) -> Option<String> {
+    let mut sections = Vec::<(String, Vec<String>)>::new();
+    for (rule_id, raw_line) in entries {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let title = tool_rule_section_title(rule_id);
+        if let Some((_, lines)) = sections.iter_mut().find(|(existing, _)| existing == &title) {
+            lines.push(line.to_string());
+        } else {
+            sections.push((title, vec![line.to_string()]));
+        }
+    }
+    if sections.is_empty() {
         // 一条工具都没有时不留空壳容器。
         return None;
     }
-    Some(format!("<tools>\n{}\n</tools>", lines.join("\n")))
+    let rendered = sections
+        .into_iter()
+        .map(|(title, lines)| {
+            if title.is_empty() {
+                lines.join("\n")
+            } else {
+                format!("## {title}\n{}", lines.join("\n"))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    Some(format!("<tools>\n{rendered}\n</tools>"))
 }
 
 fn build_builtin_tool_rule_block(tool_id: &str, options: ToolRuleOptions) -> Vec<String> {
@@ -3127,7 +3154,7 @@ fn build_builtin_tool_rule_block(tool_id: &str, options: ToolRuleOptions) -> Vec
             lines
         }
         "deeprecall" => tool_rule_lines(TOOL_RULE_DEEP_RECALL_MD),
-        "todo" => tool_rule_lines(TOOL_RULE_TODO_MD),
+        "update_todo" => tool_rule_lines(TOOL_RULE_TODO_MD),
         "kanban" => tool_rule_lines(TOOL_RULE_KANBAN_MD),
         "goal" => tool_rule_lines(TOOL_RULE_GOAL_MD),
         "get_session" | "inform_session" => tool_rule_lines(TOOL_RULE_CONTACT_MD),

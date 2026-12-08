@@ -786,15 +786,15 @@ impl ConversationPromptService {
         let mut prompt_rule_blocks = Vec::<String>::new();
         prompt_rule_blocks.push(build_system_reminder_rule_block());
         prompt_rule_blocks.push(build_memory_rag_rule_block());
-        let mut tool_lines = Vec::<String>::new();
-        let mut deferred_tool_lines = Vec::<String>::new();
-        let mut timer_lines = Vec::<String>::new();
+        let mut tool_entries = Vec::<(String, String)>::new();
+        let mut deferred_tool_entries = Vec::<(String, String)>::new();
+        let mut timer_entries = Vec::<(String, String)>::new();
         for (rule_id, text) in agent_snapshot.agent_tool_rule_blocks.iter().cloned() {
             if rule_id == "timer" {
                 // timer 还要按会话运行态再筛一次，先单独收着；它可能有多条陈列。
-                timer_lines.push(text);
+                timer_entries.push((rule_id, text));
             } else {
-                deferred_tool_lines.push(text);
+                deferred_tool_entries.push((rule_id, text));
             }
         }
         if builtin_tool_prompt_rule_allowed_in_runtime(
@@ -807,7 +807,7 @@ impl ConversationPromptService {
             prompt_runtime_policy.contact_send_files_allowed,
             prompt_runtime_policy.deep_recall_delegate,
         ) {
-            tool_lines.extend(timer_lines);
+            tool_entries.extend(timer_entries);
         }
         if builtin_tool_prompt_rule_allowed_in_runtime(
             "deeprecall",
@@ -819,16 +819,14 @@ impl ConversationPromptService {
             prompt_runtime_policy.contact_send_files_allowed,
             prompt_runtime_policy.deep_recall_delegate,
         ) {
-            tool_lines.extend(build_builtin_tool_rule_block(
-                "deeprecall",
-                ToolRuleOptions::default(),
-            ));
+            for text in build_builtin_tool_rule_block("deeprecall", ToolRuleOptions::default()) {
+                tool_entries.push(("deeprecall".to_string(), text));
+            }
         }
         if builtin_tool_prompt_rule_allowed_in_origin("goal", prompt_origin_scope) {
-            tool_lines.extend(build_builtin_tool_rule_block(
-                "goal",
-                ToolRuleOptions::default(),
-            ));
+            for text in build_builtin_tool_rule_block("goal", ToolRuleOptions::default()) {
+                tool_entries.push(("goal".to_string(), text));
+            }
         }
         let plan_tool_enabled = builtin_tool_prompt_rule_allowed_in_runtime(
             "plan",
@@ -840,16 +838,15 @@ impl ConversationPromptService {
             prompt_runtime_policy.contact_send_files_allowed,
             prompt_runtime_policy.deep_recall_delegate,
         );
-        tool_lines.extend(
-            build_question_and_planning_rule_blocks(state, conversation, plan_tool_enabled)
-                .into_iter()
-                .map(|(_, text)| text),
-        );
-        if builtin_tool_prompt_rule_allowed_in_origin("todo", prompt_origin_scope) {
-            tool_lines.extend(build_builtin_tool_rule_block(
-                "todo",
-                ToolRuleOptions::default(),
-            ));
+        tool_entries.extend(build_question_and_planning_rule_blocks(
+            state,
+            conversation,
+            plan_tool_enabled,
+        ));
+        if builtin_tool_prompt_rule_allowed_in_origin("update_todo", prompt_origin_scope) {
+            for text in build_builtin_tool_rule_block("update_todo", ToolRuleOptions::default()) {
+                tool_entries.push(("update_todo".to_string(), text));
+            }
         }
         // 看板只在本地主会话挂载，规则块跟着同一判据走：
         // 远程会话虽然也可能是队长，但它没有本地看板，不该背这套规则。
@@ -857,12 +854,11 @@ impl ConversationPromptService {
             && !conversation_is_remote_im_contact(conversation)
             && builtin_tool_prompt_rule_allowed_in_origin("kanban", prompt_origin_scope)
         {
-            tool_lines.extend(build_builtin_tool_rule_block(
-                "kanban",
-                ToolRuleOptions::default(),
-            ));
+            for text in build_builtin_tool_rule_block("kanban", ToolRuleOptions::default()) {
+                tool_entries.push(("kanban".to_string(), text));
+            }
         }
-        tool_lines.extend(deferred_tool_lines);
+        tool_entries.extend(deferred_tool_entries);
         let meme_rule_enabled = builtin_tool_ids_for_prompt_rule("meme")
             .into_iter()
             .any(|tool_id| {
@@ -871,7 +867,9 @@ impl ConversationPromptService {
         if meme_rule_enabled
             && builtin_tool_prompt_rule_allowed_in_origin("meme", prompt_origin_scope)
         {
-            tool_lines.extend(meme_prompt_rule_block(state, agent.id.trim()));
+            for text in meme_prompt_rule_block(state, agent.id.trim()) {
+                tool_entries.push(("meme".to_string(), text));
+            }
         }
         let contact_prompt_rule_enabled = (conversation_is_remote_im_contact(conversation)
             || chat_overrides
@@ -881,15 +879,17 @@ impl ConversationPromptService {
                 .is_some())
             && builtin_tool_prompt_rule_allowed_in_origin("contact_tools", prompt_origin_scope);
         if contact_prompt_rule_enabled {
-            tool_lines.extend(tool_rule_lines(
+            for text in tool_rule_lines(
                 "本轮绑定了联系人、要给他回文字、发本地图片或发非图片文件时用。不要把本地路径、文件链接、工具调用描述或「是否回复」的判断写进给联系人的正文。非图片文件要走 contact_send_files，把真实本地路径或 HTTP(S) URL 放进 file_paths；图片用 ![简述](绝对路径)，系统会识别并发送。普通文字答复直接写在本轮最终回复里，系统会在本轮结束后自动发给绑定联系人。",
-            ));
+            ) {
+                tool_entries.push(("contact_tools".to_string(), text));
+            }
         }
         let (tool_rule_extra_blocks, runtime_extra_blocks, im_extra_blocks) =
             split_system_preamble_blocks(system_preamble_blocks);
         // 工具陈列拼成唯一的 <tools> 容器，插在系统提醒与记忆块之后（此时前面只有这两块）；
         // 队伍身份、技能索引等段落仍排在容器后面。
-        if let Some(container) = build_tools_container_block(&tool_lines) {
+        if let Some(container) = build_tools_container_block(&tool_entries) {
             prompt_rule_blocks.push(container);
         }
         // 队伍身份只注入一份：队员拿自己的规则块，其余会话才拿队长块，两者互斥。

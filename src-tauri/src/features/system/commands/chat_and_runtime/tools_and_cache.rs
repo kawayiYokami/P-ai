@@ -122,7 +122,8 @@ fn check_tools_status_inner(
             ),
             "plan" => ("loaded".to_string(), "计划协议工具可用".to_string()),
             "timer" => ("loaded".to_string(), "定时器工具可用".to_string()),
-            "todo" => ("loaded".to_string(), "会话内 Todo 步骤追踪工具可用".to_string()),
+            "update_todo" => ("loaded".to_string(), "会话内 Todo 步骤追踪工具可用".to_string()),
+            "wrap_up" => ("loaded".to_string(), "回合收尾与下一步卡片工具可用".to_string()),
             "delegate" => ("loaded".to_string(), "委托工具可用".to_string()),
             "meme" => (
                 "loaded".to_string(),

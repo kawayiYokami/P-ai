@@ -905,6 +905,8 @@ struct ConversationRuntimeSlot {
     wheelchair_delegate_id: Option<String>,
     /// 待用户处理的建议条。用户不选也不发言就一直留着，切走会话再回来仍可读。
     wheelchair_suggestion: Option<WheelchairSuggestion>,
+    /// 会话内运行态 Todo 清单（纯内存，不落盘，重启或调度被打断时清空）。
+    current_todos: Vec<ConversationTodoItem>,
     last_activity_at: String,
     /// 本轮所有权令牌：激活新一轮时换成新值，压缩重启属于同一轮、不动它。
     /// 收尾环节只认自己的令牌——认不上就说明这一轮已被用户紧接着发起的新一轮接管，
@@ -975,6 +977,7 @@ impl Default for ConversationRuntimeSlot {
             goal_mode: false,
             wheelchair_delegate_id: None,
             wheelchair_suggestion: None,
+            current_todos: Vec::new(),
             last_activity_at: String::new(),
             round_owner: String::new(),
         }

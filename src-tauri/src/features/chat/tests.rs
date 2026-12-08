@@ -11861,38 +11861,24 @@
     }
 
     #[test]
-    fn tools_container_should_list_one_line_per_rule_without_tags() {
-        let mut entries = build_builtin_tool_rule_block("exec", ToolRuleOptions { rg_installed: true });
-        let todo_lines = build_builtin_tool_rule_block("todo", ToolRuleOptions::default());
-        let expected_count = entries.len() + todo_lines.len();
-        entries.extend(todo_lines);
+    fn tools_container_should_group_rules_under_tool_headings() {
+        let mut entries = build_builtin_tool_rule_block("exec", ToolRuleOptions { rg_installed: true })
+            .into_iter()
+            .map(|line| ("exec".to_string(), line))
+            .collect::<Vec<_>>();
+        entries.extend(
+            build_builtin_tool_rule_block("update_todo", ToolRuleOptions::default())
+                .into_iter()
+                .map(|line| ("update_todo".to_string(), line)),
+        );
         let container = build_tools_container_block(&entries).expect("tools container");
 
         assert!(container.starts_with("<tools>\n"));
         assert!(container.ends_with("\n</tools>"));
+        assert!(container.contains("## exec\n"));
+        assert!(container.contains("\n\n## update_todo\n"));
 
-        let inner = container
-            .trim_start_matches("<tools>\n")
-            .trim_end_matches("\n</tools>");
-        let lines = inner.lines().collect::<Vec<_>>();
-        // 容器里就是一行一条陈列：一条只讲一点，工具之间也不留分隔行。
-        assert_eq!(lines.len(), expected_count, "容器内行数不对：{container}");
-        for line in &lines {
-            assert!(!line.trim().is_empty());
-            // 纯陈列：不带子标签，不带列表符号，也不带工具名前缀。
-            assert!(!line.contains('<'), "陈列行不该带标签：{line}");
-            assert!(
-                !line.starts_with('-') && !line.starts_with('*') && !line.starts_with('#'),
-                "陈列行不该带列表符号：{line}"
-            );
-            let starts_with_ordered_marker = line
-                .chars()
-                .next()
-                .map(|value| value.is_ascii_digit())
-                .unwrap_or(false);
-            assert!(!starts_with_ordered_marker, "陈列行不该带编号：{line}");
-        }
-        // 整个容器里不存在第二层标签。
+        // 整个容器里不存在第二层 XML 标签。
         for tag in ["<exec>", "<todo>", "<when>", "<instead>", "<pitfall>", "<principle>", "<must>"] {
             assert!(!container.contains(tag), "容器里不该出现 {tag}：{container}");
         }
@@ -12084,17 +12070,21 @@
         )
         .expect("update conversation todos");
 
-        let conversation = state_read_conversation_cached(&state, "conversation-main")
-            .expect("read conversation");
-        assert_eq!(conversation.current_todos.len(), 2);
-        assert_eq!(conversation.current_todos[0].content, "第一步");
-        assert_eq!(conversation.current_todos[0].status, "completed");
-        assert_eq!(conversation.current_todos[1].content, "第二步");
-        assert_eq!(conversation.current_todos[1].status, "in_progress");
+        let runtime_todos = get_conversation_runtime_todos(&state, "conversation-main")
+            .expect("read runtime todos");
+        assert_eq!(runtime_todos.len(), 2);
+        assert_eq!(runtime_todos[0].content, "第一步");
+        assert_eq!(runtime_todos[0].status, "completed");
+        assert_eq!(runtime_todos[1].content, "第二步");
+        assert_eq!(runtime_todos[1].status, "in_progress");
         assert_eq!(
-            conversation_current_todo_text(&conversation).as_deref(),
+            conversation_current_todo_text_from_items(&runtime_todos).as_deref(),
             Some("第二步")
         );
+        // 确认不再落盘写入持久化会话元数据
+        let conversation = state_read_conversation_cached(&state, "conversation-main")
+            .expect("read conversation");
+        assert!(conversation.current_todos.is_empty());
     }
 
     #[test]
@@ -12150,6 +12140,16 @@
         });
         state_write_app_data_cached(&state, &data).expect("write app data");
 
+        set_conversation_runtime_todos(
+            &state,
+            "conversation-main",
+            vec![ConversationTodoItem {
+                content: "旧步骤".to_string(),
+                status: "in_progress".to_string(),
+            }],
+        )
+        .expect("seed runtime todos");
+
         update_conversation_todos_and_emit(
             &state,
             "conversation-main",
@@ -12166,10 +12166,10 @@
         )
         .expect("update completed conversation todos");
 
-        let conversation = state_read_conversation_cached(&state, "conversation-main")
-            .expect("read conversation");
-        assert!(conversation.current_todos.is_empty());
-        assert_eq!(conversation_current_todo_text(&conversation), None);
+        let runtime_todos = get_conversation_runtime_todos(&state, "conversation-main")
+            .expect("read runtime todos");
+        assert!(runtime_todos.is_empty());
+        assert_eq!(conversation_current_todo_text_from_items(&runtime_todos), None);
     }
 
     #[test]
@@ -13258,33 +13258,6 @@
         assert!(
             !metadata_section.contains("conversation_mutation_gate("),
             "apply_external_metadata_patch 必须走 with_conversation_mutation，禁止重新裸用 conversation_mutation_gate"
-        );
-    }
-
-    #[test]
-    fn metadata_todo_update_should_use_unified_conversation_mutation_entry() {
-        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("src")
-            .join("features")
-            .join("chat")
-            .join("conversation_service")
-            .join("metadata_mutations.rs");
-        let content = std::fs::read_to_string(&file).expect("read metadata mutations");
-        let todos_start = content
-            .find("fn update_conversation_todos")
-            .expect("update_conversation_todos exists");
-        let todos_end = content
-            .find("fn read_unarchived_conversation_summary")
-            .expect("read_unarchived_conversation_summary exists");
-        let todos_section = &content[todos_start..todos_end];
-
-        assert!(
-            todos_section.contains("with_conversation_mutation"),
-            "update_conversation_todos 应保留统一会话 mutation 入口"
-        );
-        assert!(
-            !todos_section.contains("conversation_mutation_gate("),
-            "update_conversation_todos 必须走 with_conversation_mutation，禁止重新裸用 conversation_mutation_gate"
         );
     }
 

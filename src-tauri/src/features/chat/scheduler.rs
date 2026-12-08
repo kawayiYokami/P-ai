@@ -540,6 +540,36 @@ pub(crate) fn get_conversation_wheelchair_suggestion(
         .and_then(|slot| slot.wheelchair_suggestion.clone()))
 }
 
+pub(crate) fn set_conversation_runtime_todos(
+    state: &AppState,
+    conversation_id: &str,
+    todos: Vec<ConversationTodoItem>,
+) -> Result<bool, String> {
+    let normalized_conversation_id = conversation_id.trim();
+    if normalized_conversation_id.is_empty() {
+        return Ok(false);
+    }
+    let mut slots = lock_conversation_runtime_slots(state)?;
+    let slot = conversation_slot_mut(&mut slots, normalized_conversation_id);
+    if slot.current_todos == todos {
+        return Ok(false);
+    }
+    slot.current_todos = todos;
+    slot.last_activity_at = now_iso();
+    Ok(true)
+}
+
+pub(crate) fn get_conversation_runtime_todos(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<Vec<ConversationTodoItem>, String> {
+    let slots = lock_conversation_runtime_slots(state)?;
+    Ok(slots
+        .get(conversation_id.trim())
+        .map(|slot| slot.current_todos.clone())
+        .unwrap_or_default())
+}
+
 fn release_conversation_processing_claim(
     state: &AppState,
     conversation_id: &str,

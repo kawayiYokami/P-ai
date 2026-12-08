@@ -373,10 +373,9 @@
         .expect("store todos");
 
         assert_eq!(stored.len(), 2);
-        assert_eq!(
-            todo_response_text(&stored),
-            "→ Add todo MCP server\n○ Run cargo check"
-        );
+        let receipt = todo_response_text(&stored);
+        assert!(receipt.starts_with("→ Add todo MCP server\n○ Run cargo check"));
+        assert!(receipt.contains("清单已更新（已完成 0/2，当前进行中：第 1 步「Add todo MCP server」）"));
         assert_eq!(
             conversation_todo_list(&state, &conversation_id)
                 .expect("read todos")
@@ -401,24 +400,117 @@
         .expect("clear todos");
 
         assert!(cleared.is_empty());
-        assert_eq!(
-            todo_response_text(&[
-                ConversationTodoItem {
-                    content: "Add todo MCP server".to_string(),
-                    status: "completed".to_string(),
-                },
-                ConversationTodoItem {
-                    content: "Run cargo check".to_string(),
-                    status: "completed".to_string(),
-                },
-            ]),
-            "✓ Add todo MCP server\n✓ Run cargo check\n\nall todos done"
-        );
+        let done_receipt = todo_response_text(&[
+            ConversationTodoItem {
+                content: "Add todo MCP server".to_string(),
+                status: "completed".to_string(),
+            },
+            ConversationTodoItem {
+                content: "Run cargo check".to_string(),
+                status: "completed".to_string(),
+            },
+        ]);
+        assert!(done_receipt.starts_with("✓ Add todo MCP server\n✓ Run cargo check"));
+        assert!(done_receipt.contains("清单已全部完成并收起（2/2）"));
         assert!(
             conversation_todo_list(&state, &conversation_id)
                 .expect("read cleared todos")
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn builtin_wrap_up_should_clear_runtime_todos_and_return_card_receipt() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conv-wrap-up".to_string();
+        let now = now_iso();
+        let mut data = AppData::default();
+        data.conversations.push(Conversation {
+            short_id: None,
+            questions: Vec::new(),
+            question_next_number: 0,
+            issues: Vec::new(),
+            issue_next_number: 0,
+            loaded_mcp_tools: Vec::new(),
+            id: conversation_id.clone(),
+            title: "wrap_up".to_string(),
+            agent_id: DEFAULT_AGENT_ID.to_string(),
+            bound_conversation_id: None,
+            parent_conversation_id: None,
+            child_conversation_ids: Vec::new(),
+            fork_message_cursor: None,
+            unread_count: 0,
+            conversation_kind: CONVERSATION_KIND_CHAT.to_string(),
+            root_conversation_id: None,
+            delegate_id: None,
+            created_at: now.clone(),
+            updated_at: now,
+            last_user_at: None,
+            last_assistant_at: None,
+            status: "active".to_string(),
+            user_profile_snapshot: String::new(),
+            shell_workspace_path: None,
+            shell_workspaces: Vec::new(),
+            shell_autonomous_mode: false,
+            shell_work_mode: default_shell_work_mode(),
+            shell_work_branch: String::new(),
+            shell_worktree_path: String::new(),
+            shell_recorded_branch: String::new(),
+            archived_at: None,
+            messages: Vec::new(),
+            fast_request_turns: Vec::new(),
+            current_todos: Vec::new(),
+            memory_recall_table: Vec::new(),
+            preferred_api_config_id: None,
+            auto_push_remote_contact_id: None,
+            active_goal: None,
+            team: TeamState::default(),
+            last_error: None,
+            cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
+            is_draft: false,
+        });
+        state_write_app_data_cached(&state, &data).expect("write app data");
+
+        set_conversation_runtime_todos(
+            &state,
+            &conversation_id,
+            vec![ConversationTodoItem {
+                content: "检查改动".to_string(),
+                status: "in_progress".to_string(),
+            }],
+        )
+        .expect("seed runtime todos");
+
+        let session_id = format!("{DEFAULT_AGENT_ID}::{conversation_id}");
+        let card_receipt = builtin_wrap_up(
+            &state,
+            &session_id,
+            WrapUpRequest {
+                recap: "已完成检查，还有 2 条分支待处理。".to_string(),
+                ask: Some("先处理哪一条？".to_string()),
+                actions: Some(vec!["先看 A".to_string(), "先看 B".to_string()]),
+            },
+        )
+        .expect("wrap_up with card");
+        assert!(card_receipt.contains("收尾卡片已展示"));
+        assert!(
+            get_conversation_runtime_todos(&state, &conversation_id)
+                .expect("read todos after wrap_up")
+                .is_empty()
+        );
+
+        let status_only_receipt = builtin_wrap_up(
+            &state,
+            &session_id,
+            WrapUpRequest {
+                recap: "全部完成并验证通过。".to_string(),
+                ask: None,
+                actions: None,
+            },
+        )
+        .expect("wrap_up without card");
+        assert!(status_only_receipt.contains("不绘制操作卡片"));
     }
 
     #[test]

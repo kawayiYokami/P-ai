@@ -199,8 +199,10 @@ fn get_foreground_conversation_light_snapshot_blocking(
         snapshot.preferred_api_config_id =
             repair_conversation_preferred_model_for_snapshot(state, &conversation)?;
         snapshot.runtime_state = unarchived_conversation_runtime_state(state, &conversation.id);
-        snapshot.current_todo = conversation_current_todo_text(&conversation);
-        snapshot.current_todos = conversation.current_todos.clone();
+        let runtime_todos =
+            get_conversation_runtime_todos(state, &conversation.id).unwrap_or_default();
+        snapshot.current_todo = conversation_current_todo_text_from_items(&runtime_todos);
+        snapshot.current_todos = runtime_todos;
         snapshot.active_goal = goal_active_goal_from_conversation(&conversation);
     }
     let mut stream_cache = None;
@@ -4220,7 +4222,10 @@ fn latest_todos_from_message_tool_history(
             continue;
         }
         for call in event.tool_calls.into_iter().rev() {
-            if call.tool_name.as_deref().map(str::trim) != Some("todo") {
+            if !matches!(
+                call.tool_name.as_deref().map(str::trim),
+                Some("update_todo" | "todo")
+            ) {
                 continue;
             }
             let raw_arguments = match &call.raw_arguments {
@@ -4378,18 +4383,17 @@ async fn rewind_conversation_from_message_inner(
     let conversation_id = result.conversation_id;
     let removed_count = result.removed_count;
     let remaining_count = result.remaining_count;
-    let current_todo = result.current_todo;
-    let current_todos = result.current_todos;
     let mut recalled_user_message = result.recalled_user_message;
     let git_snapshot = result.git_snapshot;
 
     if removed_count > 0 {
+        let _ = set_conversation_runtime_todos(state, &conversation_id, Vec::new());
         emit_conversation_todos_updated_payload(
             state,
             &ConversationTodosUpdatedPayload {
                 conversation_id: conversation_id.clone(),
-                current_todo,
-                current_todos,
+                current_todo: None,
+                current_todos: Vec::new(),
             },
         );
     }

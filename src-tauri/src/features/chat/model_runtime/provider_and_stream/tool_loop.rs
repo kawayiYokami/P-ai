@@ -1225,7 +1225,7 @@ mod tool_loop_tests {
             test_tool("delete", false),
             test_tool("update", false),
             test_tool("move", false),
-            test_tool("todo", false),
+            test_tool("update_todo", false),
             test_tool("timer", false),
             test_tool("progress", false),
             test_tool("remember", false),
@@ -1248,7 +1248,7 @@ mod tool_loop_tests {
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "delete"));
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "update"));
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "move"));
-        assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "todo"));
+        assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "update_todo"));
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "timer"));
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "progress"));
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "remember"));
@@ -1277,7 +1277,7 @@ mod tool_loop_tests {
             test_tool("read", false),
             test_tool("fetch", false),
             test_tool("exec", false),
-            test_tool("todo", false),
+            test_tool("update_todo", false),
             test_tool("mcp_lookup", true),
             test_tool("recall", false),
         ];
@@ -1294,7 +1294,7 @@ mod tool_loop_tests {
                 prepared_test_call("1", "read"),
                 prepared_test_call("2", "fetch"),
                 prepared_test_call("3", "exec"),
-                prepared_test_call("4", "todo"),
+                prepared_test_call("4", "update_todo"),
                 prepared_test_call("5", "mcp_lookup"),
                 prepared_test_call("6", "recall"),
             ],

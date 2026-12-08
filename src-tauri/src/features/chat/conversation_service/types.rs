@@ -8,10 +8,6 @@ fn goal_active_goal_from_conversation(
         .cloned()
 }
 
-struct ConversationTodosUpdateResult {
-    current_todo: Option<String>,
-}
-
 struct CreateUnarchivedConversationMutationResult {
     conversation_id: String,
     overview_payload: UnarchivedConversationOverviewUpdatedPayload,

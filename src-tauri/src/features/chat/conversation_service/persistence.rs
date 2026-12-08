@@ -135,14 +135,15 @@ fn build_foreground_conversation_snapshot_from_meta_view(
         .last_message_id
         .clone()
         .or_else(|| messages.last().map(|message| message.id.clone()));
+    let runtime_todos = get_conversation_runtime_todos(state, &conversation_id).unwrap_or_default();
     Ok(ForegroundConversationSnapshotCore {
         conversation_id: conversation_id.clone(),
         messages,
         last_message_id,
         has_more_history,
         runtime_state: unarchived_conversation_runtime_state(state, &conversation_id),
-        current_todo: conversation_current_todo_text_from_items(&conversation_meta.current_todos),
-        current_todos: conversation_meta.current_todos.clone(),
+        current_todo: conversation_current_todo_text_from_items(&runtime_todos),
+        current_todos: runtime_todos,
         preferred_api_config_id: conversation_meta.preferred_api_config_id.clone(),
         active_goal: conversation_meta.active_goal.clone(),
     })

@@ -358,6 +358,11 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
             session_id: preview_session_id.clone(),
         }
         .provider_tool_definition(),
+        BuiltinWrapUpTool {
+            app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+        }
+        .provider_tool_definition(),
         BuiltinCreateGoalTool {
             app_state: state.clone(),
             session_id: preview_session_id.clone(),
@@ -1303,7 +1308,7 @@ fn build_builtin_runtime_tool_executor(
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
-        "todo" => Box::new(BuiltinTodoTool {
+        "update_todo" => Box::new(BuiltinTodoTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
@@ -1320,6 +1325,10 @@ fn build_builtin_runtime_tool_executor(
             session_id: tool_session_id.to_string(),
         }),
         "question" => Box::new(BuiltinQuestionTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+        }),
+        "wrap_up" => Box::new(BuiltinWrapUpTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
@@ -2303,7 +2312,7 @@ mod tool_assembly_permission_tests {
         let tools = vec![
             CachedRuntimeToolSchema::builtin(test_definition("config")),
             CachedRuntimeToolSchema::builtin(test_definition("delegate")),
-            CachedRuntimeToolSchema::builtin(test_definition("todo")),
+            CachedRuntimeToolSchema::builtin(test_definition("update_todo")),
         ];
         let memory = test_memory_context(true);
         let resolved = resolve_legal_runtime_tools(
@@ -2319,7 +2328,7 @@ mod tool_assembly_permission_tests {
             .iter()
             .map(|tool| tool.definition.name.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(names, vec!["delegate", "todo"]);
+        assert_eq!(names, vec!["delegate", "update_todo"]);
         assert!(resolved.manifest.iter().any(|item| {
             item.get("name").and_then(Value::as_str) == Some("config")
                 && item.get("attached").and_then(Value::as_bool) == Some(false)
@@ -2463,7 +2472,7 @@ mod tool_assembly_permission_tests {
         };
         let tools = vec![
             CachedRuntimeToolSchema::builtin(test_definition("config")),
-            CachedRuntimeToolSchema::builtin(test_definition("todo")),
+            CachedRuntimeToolSchema::builtin(test_definition("update_todo")),
             CachedRuntimeToolSchema::mcp(
                 "server-id",
                 "server-name",
@@ -2486,7 +2495,7 @@ mod tool_assembly_permission_tests {
             .iter()
             .map(|tool| tool.definition.name.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(names, vec!["todo"]);
+        assert_eq!(names, vec!["update_todo"]);
     }
 
     #[test]
@@ -2743,7 +2752,7 @@ mod tool_assembly_permission_tests {
         let tools = vec![
             CachedRuntimeToolSchema::builtin(test_definition("timer")),
             CachedRuntimeToolSchema::builtin(test_definition("plan")),
-            CachedRuntimeToolSchema::builtin(test_definition("todo")),
+            CachedRuntimeToolSchema::builtin(test_definition("update_todo")),
         ];
         let memory = test_memory_context(true);
         let resolved = resolve_legal_runtime_tools(
@@ -2759,6 +2768,6 @@ mod tool_assembly_permission_tests {
             .iter()
             .map(|tool| tool.definition.name.as_str())
             .collect::<Vec<_>>();
-        assert_eq!(names, vec!["todo"]);
+        assert_eq!(names, vec!["update_todo"]);
     }
 }

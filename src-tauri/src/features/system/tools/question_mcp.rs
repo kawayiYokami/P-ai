@@ -86,7 +86,7 @@ fn builtin_question(
     if is_update {
         // 回执不复述刚提交的 title / background / options：那是入参原文，模型自己刚写过。
         return Ok(format!(
-            "updated, {} question{}",
+            "updated, {} question{}. 问题面板已展示当前问题，不要在回复正文里重复罗列这些问题。",
             views.len(),
             if views.len() == 1 { "" } else { "s" }
         ));

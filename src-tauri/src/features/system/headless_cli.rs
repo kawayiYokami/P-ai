@@ -24,7 +24,7 @@ const HEADLESS_CLI_PROGRAMMING_TOOLS: &[&str] = &[
     "delete",
     "move",
     "plan",
-    "todo",
+    "update_todo",
 ];
 
 #[derive(Clone, Copy)]
@@ -660,7 +660,7 @@ mod headless_cli_tests {
     #[test]
     fn minimal_preset_keeps_only_programming_tools() {
         let preset = Some(HeadlessCliToolPreset { minimal: true });
-        for tool in ["exec", "read", "write", "update", "delete", "move", "plan", "todo", "background"] {
+        for tool in ["exec", "read", "write", "update", "delete", "move", "plan", "update_todo", "background"] {
             assert!(
                 headless_cli_tool_denied_reason_for(preset, tool).is_none(),
                 "工具 {tool} 不应被最小档拒绝"

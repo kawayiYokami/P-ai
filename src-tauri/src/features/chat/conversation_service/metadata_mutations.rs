@@ -315,49 +315,6 @@ impl ConversationServiceV2 {
         Ok(conversation_id)
     }
 
-    fn update_conversation_todos(
-        &self,
-        state: &AppState,
-        conversation_id: &str,
-        stored_todos: &[ConversationTodoItem],
-    ) -> Result<Option<ConversationTodosUpdateResult>, String> {
-        let normalized_conversation_id = conversation_id.trim();
-        if normalized_conversation_id.is_empty() {
-            return Ok(None);
-        }
-        let should_update = with_conversation_mutation(
-            state,
-            normalized_conversation_id,
-            "update_conversation_todos",
-            || {
-                let conversation_meta = match self.get_conversation_meta(state, normalized_conversation_id) {
-                    Ok(conversation) => conversation,
-                    Err(err) => {
-                        runtime_log_debug(format!(
-                            "[聊天] 读取会话失败 函数=update_conversation_todos 原因={}",
-                            err
-                        ));
-                        return Ok(false);
-                    }
-                };
-                if !self.conversation_meta_is_unarchived_meta_view(&conversation_meta) {
-                    return Ok(false);
-                }
-                Ok(conversation_meta.current_todos != stored_todos)
-            },
-        )?;
-        if !should_update {
-            return Ok(None);
-        }
-        let updated = self.set_current_todos(
-            state,
-            normalized_conversation_id,
-            stored_todos.to_vec(),
-        )?;
-        let current_todo = conversation_current_todo_text_from_items(&updated.current_todos);
-        Ok(Some(ConversationTodosUpdateResult { current_todo }))
-    }
-
     fn read_unarchived_conversation_summary(
         &self,
         state: &AppState,
