@@ -664,7 +664,8 @@ mod prompt_assembly_tests {
         let group = build_human_interface_environment_block(Some("group"), true);
 
         assert!(local.contains("桌面应用的本地 WebUI"));
-        assert!(local.contains("调用工具、研读文件"));
+        assert!(local.contains("排版与呈现能力"));
+        assert!(!local.contains("调用工具、研读文件"));
         assert!(private.contains("Todo 发生实质变化"));
         assert!(private.contains("后台发生即可"));
         assert!(group.contains("群友和正在解决的问题永远是重点"));
@@ -1522,11 +1523,11 @@ mod prompt_assembly_tests {
 
         let fixed_index = prompt.find("固定系统块").expect("fixed block");
         let tools_index = prompt.find("<tools>").expect("tools container");
-        let task_index = prompt.find("用户给出明确的延后执行").expect("task rule line");
+        let task_index = prompt.find("## timer").expect("task rule line");
         let clarify_index = prompt
-            .find("在需要用户做出关键决策时")
+            .find("## question")
             .expect("question rule line");
-        let todo_index = prompt.find("这一轮要动手").expect("todo rule line");
+        let todo_index = prompt.find("## update_todo").expect("todo rule line");
         let runtime_index = prompt.find("运行环境块").expect("runtime block");
         let remote_contact_index = prompt
             .find("联系人是特殊用户")
@@ -1615,7 +1616,7 @@ mod prompt_assembly_tests {
             None,
         );
 
-        assert!(prompt.contains("这一轮要动手"));
+        assert!(prompt.contains("## update_todo"));
         assert!(prompt.contains("<tools>"));
         assert!(!prompt.contains("<apply_patch>"));
     }
