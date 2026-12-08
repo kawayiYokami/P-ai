@@ -202,24 +202,11 @@ fn build_user_profile_memory_board_for_user(
 }
 
 fn conversation_user_main_workspace_root(conversation: &Conversation, state: &AppState) -> Option<PathBuf> {
-    // 联系人会话：从联系人配置中查找 main workspace
+    // 远程联系人会话不注入本项目工作区约定（旧行为恒为 None）：它们的默认工作区在
+    // 助理空间的隔离目录里，`AGENTS.md` / `CLAUDE.md` 属于本机项目，与联系人无关。
     if conversation.conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT {
-        if let Ok(contacts) = state_service_list_remote_im_contacts(state, None) {
-            let conversation_id = conversation.id.trim();
-            if let Some(contact) = contacts.iter().find(|c| {
-                c.bound_conversation_id.as_deref().map(str::trim) == Some(conversation_id)
-            }) {
-                if let Some(ws) = contact.shell_workspaces.iter().find(|workspace| {
-                    !workspace.built_in
-                        && normalize_shell_workspace_level_text(&workspace.level) == SHELL_WORKSPACE_LEVEL_MAIN
-                }) {
-                    return shell_workspace_resolve_path_candidate(state, ws);
-                }
-            }
-        }
         return None;
     }
-
     conversation
         .shell_workspaces
         .iter()

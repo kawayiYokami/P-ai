@@ -621,6 +621,11 @@ fn run_app_data_migrations_with_state(
                     migrate_v10_to_v11(&context),
                 )
             }
+            11 => (
+                "v11_to_v12",
+                DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
+                migrate_v11_to_v12(&context),
+            ),
             // 不在表里的版本＝数据异常，直接退出，不做任何猜测。
             _ => break,
         };
@@ -3363,5 +3368,573 @@ mod task_to_timer_migration_tests {
         assert_eq!(rows[0].2, "迁移后改过的正文", "重跑绝不能覆盖已有定时器");
 
         let _ = fs::remove_dir_all(sandbox_root(&data_path));
+    }
+}
+
+// ==================== V12：远程联系人工作区唯一化 ====================
+//
+// `RemoteImContact.shell_workspaces` 是待废弃的历史字段：本步只直读一次，
+// 非空就原样搬到 `boundConversationId` 对应会话的 `conversation_metadata.metadata_json`
+// （`shellWorkspaces` 键），随后清空联系人旧字段；空就留空，不生成任何默认工作区。
+// 空会话自动补独立空间属于路径侧职责，不在这里做。
+
+fn migrate_v11_to_v12(context: &DataMigrationContext<'_>) -> bool {
+    let data_path = &context.state.data_path;
+    let llm_workspace_path = &context.state.llm_workspace_path;
+    let state_db_path = app_layout_state_dir(data_path).join(STATE_DB_FILE_NAME);
+    let chat_db_path = app_layout_chat_dir(data_path).join("chat_metadata.sqlite");
+    if !state_db_path.exists() || !chat_db_path.exists() {
+        return false;
+    }
+    let state_conn = match rusqlite::Connection::open(&state_db_path) {
+        Ok(conn) => conn,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 原因=打开状态库失败 错误={err}"
+            ));
+            return false;
+        }
+    };
+    let chat_conn = match rusqlite::Connection::open(&chat_db_path) {
+        Ok(conn) => conn,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 原因=打开会话元数据库失败 错误={err}"
+            ));
+            return false;
+        }
+    };
+    let contacts = {
+        let mut statement = match state_conn.prepare("SELECT id, config_json FROM remote_im_contacts") {
+            Ok(statement) => statement,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 原因=准备联系人查询失败 错误={err}"
+                ));
+                return false;
+            }
+        };
+        let mapped = match statement.query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        }) {
+            Ok(rows) => rows.filter_map(Result::ok).collect::<Vec<_>>(),
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 原因=查询联系人失败 错误={err}"
+                ));
+                return false;
+            }
+        };
+        mapped
+    };
+    let mut conversations_written = 0usize;
+    let mut contacts_cleared = 0usize;
+    for (contact_id, config_json) in contacts {
+        let mut config = match serde_json::from_str::<Value>(&config_json) {
+            Ok(value) => value,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 原因=配置JSON无效 错误={err}"
+                ));
+                continue;
+            }
+        };
+        let legacy_items = config
+            .get("shellWorkspaces")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
+        if legacy_items.is_empty() {
+            continue;
+        }
+        let bound_conversation_id = config
+            .get("boundConversationId")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string();
+        if bound_conversation_id.is_empty() {
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 原因=未绑定会话"
+            ));
+            continue;
+        }
+        let (meta_raw, conversation_kind) = match chat_conn.query_row(
+            "SELECT metadata_json, conversation_kind FROM conversation_metadata WHERE conversation_id=?1",
+            rusqlite::params![bound_conversation_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        ) {
+            Ok(row) => row,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 会话={bound_conversation_id} 原因=读取绑定会话失败 错误={err}"
+                ));
+                continue;
+            }
+        };
+        let mut meta = match serde_json::from_str::<Value>(&meta_raw) {
+            Ok(value) => value,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 会话={bound_conversation_id} 原因=会话元数据JSON无效 错误={err}"
+                ));
+                continue;
+            }
+        };
+        let remote_conversation = conversation_kind.trim().is_empty()
+            || conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT;
+        let mut workspaces = legacy_items
+            .iter()
+            .filter_map(migration_v12_workspace_from_legacy)
+            .filter(|workspace| {
+                !migration_v12_workspace_is_assistant_space(workspace, llm_workspace_path)
+            })
+            .collect::<Vec<_>>();
+        for workspace in workspaces.iter_mut() {
+            workspace.access =
+                migration_v12_converge_access(remote_conversation, &workspace.access);
+        }
+        if !workspaces
+            .iter()
+            .any(|workspace| workspace.level == SHELL_WORKSPACE_LEVEL_MAIN)
+        {
+            if let Some(first) = workspaces.first_mut() {
+                first.level = SHELL_WORKSPACE_LEVEL_MAIN.to_string();
+            }
+        }
+        let had_locked_path = meta
+            .get("shellWorkspacePath")
+            .is_some_and(|value| !value.is_null());
+        if workspaces.is_empty() {
+            if !had_locked_path {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 会话={bound_conversation_id} 原因=过滤助理空间后无可迁移工作区，保留联系人旧字段"
+                ));
+                continue;
+            }
+            runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 会话={bound_conversation_id} 原因=过滤助理空间后无可迁移工作区，保留联系人旧字段 动作=仅清会话旧锁定根"
+            ));
+        } else {
+            let workspaces_value = match serde_json::to_value(&workspaces) {
+                Ok(value) => value,
+                Err(err) => {
+                    runtime_log_warn(format!(
+                        "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 原因=序列化工作区失败 错误={err}"
+                    ));
+                    continue;
+                }
+            };
+            meta["shellWorkspaces"] = workspaces_value;
+        }
+        // 旧版单值锁定根一律清掉：否则 external_turn 的锁定根兜底还会读到旧路径。
+        meta["shellWorkspacePath"] = Value::Null;
+        let updated = match serde_json::to_string(&meta) {
+            Ok(value) => value,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 会话={bound_conversation_id} 原因=序列化会话元数据失败 错误={err}"
+                ));
+                continue;
+            }
+        };
+        match chat_conn.execute(
+            "UPDATE conversation_metadata SET metadata_json=?1 WHERE conversation_id=?2",
+            rusqlite::params![updated, bound_conversation_id],
+        ) {
+            Ok(1) => conversations_written += 1,
+            Ok(_) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 会话={bound_conversation_id} 原因=绑定会话不存在"
+                ));
+                continue;
+            }
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 会话={bound_conversation_id} 原因=写回会话工作区失败 错误={err}"
+                ));
+                continue;
+            }
+        }
+        if workspaces.is_empty() {
+            // 只有会话清掉旧锁定根，联系人旧字段保持原样，等后续重跑或人工处理。
+            continue;
+        }
+        config["shellWorkspaces"] = Value::Array(Vec::new());
+        let updated = match serde_json::to_string(&config) {
+            Ok(value) => value,
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 原因=序列化联系人配置失败 错误={err}"
+                ));
+                continue;
+            }
+        };
+        match state_conn.execute(
+            "UPDATE remote_im_contacts SET config_json=?1 WHERE id=?2",
+            rusqlite::params![updated, contact_id],
+        ) {
+            Ok(1) => contacts_cleared += 1,
+            Ok(_) => runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 原因=清空旧字段未命中"
+            )),
+            Err(err) => runtime_log_warn(format!(
+                "[存储] 应用数据迁移 跳过 任务=v12远程联系人工作区 联系人={contact_id} 原因=清空旧字段失败 错误={err}"
+            )),
+        }
+    }
+    if conversations_written > 0 || contacts_cleared > 0 {
+        runtime_log_info(format!(
+            "[存储] 应用数据迁移 工作区迁移完成 任务=v12远程联系人工作区 写入会话={conversations_written} 清空旧字段={contacts_cleared}"
+        ));
+    }
+    conversations_written > 0 || contacts_cleared > 0
+}
+
+fn migration_v12_workspace_from_legacy(item: &Value) -> Option<ShellWorkspaceConfig> {
+    let text = |key: &str| {
+        item.get(key)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .to_string()
+    };
+    let path = text("path");
+    if path.is_empty() {
+        return None;
+    }
+    let raw_level = text("level");
+    // 空或未知 level 一律落 secondary：`main` 只允许由「整组没有 main 时提升第一条」产生，
+    // 否则旧数据里多条缺 level 的条目会同时变成 main。
+    let level = match raw_level.as_str() {
+        value
+            if value == SHELL_WORKSPACE_LEVEL_MAIN
+                || value == SHELL_WORKSPACE_LEVEL_SECONDARY
+                || value == SHELL_WORKSPACE_LEVEL_SYSTEM =>
+        {
+            value.to_string()
+        }
+        _ => SHELL_WORKSPACE_LEVEL_SECONDARY.to_string(),
+    };
+    let name = {
+        let name = text("name");
+        if name.is_empty() {
+            path.clone()
+        } else {
+            name
+        }
+    };
+    let id = {
+        let id = text("id");
+        if id.is_empty() {
+            format!("workspace-{path}")
+        } else {
+            id
+        }
+    };
+    Some(ShellWorkspaceConfig {
+        id,
+        name,
+        path,
+        level,
+        access: text("access"),
+        built_in: item.get("builtIn").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn migration_v12_workspace_is_assistant_space(
+    workspace: &ShellWorkspaceConfig,
+    llm_workspace_path: &PathBuf,
+) -> bool {
+    if workspace.level == SHELL_WORKSPACE_LEVEL_SYSTEM {
+        return true;
+    }
+    migration_v12_path_within_assistant_space(&workspace.path, llm_workspace_path)
+}
+
+fn migration_v12_path_within_assistant_space(
+    raw_path: &str,
+    llm_workspace_path: &PathBuf,
+) -> bool {
+    let trimmed = raw_path.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let path = PathBuf::from(trimmed);
+    let absolute = if path.is_absolute() {
+        path
+    } else {
+        llm_workspace_path.join(path)
+    };
+    let candidate = std::fs::canonicalize(&absolute).unwrap_or(absolute);
+    let root =
+        std::fs::canonicalize(llm_workspace_path).unwrap_or_else(|_| llm_workspace_path.clone());
+    candidate == root || candidate.starts_with(&root)
+}
+
+fn migration_v12_converge_access(remote_conversation: bool, raw_access: &str) -> String {
+    let access = raw_access.trim();
+    let converged = if remote_conversation {
+        if access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS {
+            SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+        } else {
+            SHELL_WORKSPACE_ACCESS_READ_ONLY
+        }
+    } else if access == SHELL_WORKSPACE_ACCESS_READ_ONLY {
+        SHELL_WORKSPACE_ACCESS_APPROVAL
+    } else if access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS {
+        SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+    } else {
+        SHELL_WORKSPACE_ACCESS_APPROVAL
+    };
+    converged.to_string()
+}
+
+#[cfg(test)]
+mod remote_contact_workspace_migration_tests {
+    use super::*;
+
+    fn sandbox_state() -> AppState {
+        crate::tests::test_chat_runtime_state()
+    }
+
+    fn init_dbs(root: &PathBuf) {
+        std::fs::create_dir_all(root.join("state")).expect("创建沙盒 state 目录");
+        std::fs::create_dir_all(root.join("chat")).expect("创建沙盒 chat 目录");
+        let state_conn = rusqlite::Connection::open(root.join("state").join(STATE_DB_FILE_NAME))
+            .expect("打开沙盒状态库");
+        state_conn
+            .execute_batch(
+                "CREATE TABLE remote_im_contacts(id TEXT PRIMARY KEY, config_json TEXT NOT NULL);",
+            )
+            .expect("建沙盒联系人表");
+        let chat_conn = rusqlite::Connection::open(root.join("chat").join("chat_metadata.sqlite"))
+            .expect("打开沙盒会话元数据库");
+        chat_conn
+            .execute_batch(
+                "CREATE TABLE conversation_metadata(
+                    conversation_id TEXT PRIMARY KEY,
+                    metadata_json TEXT NOT NULL,
+                    conversation_kind TEXT NOT NULL DEFAULT ''
+                );",
+            )
+            .expect("建沙盒会话元数据表");
+    }
+
+    fn insert_contact(root: &PathBuf, id: &str, bound: &str, workspaces: Value) {
+        let config = serde_json::json!({
+            "id": id,
+            "boundConversationId": bound,
+            "shellWorkspaces": workspaces,
+        });
+        let conn = rusqlite::Connection::open(root.join("state").join(STATE_DB_FILE_NAME))
+            .expect("打开沙盒状态库");
+        conn.execute(
+            "INSERT INTO remote_im_contacts(id, config_json) VALUES(?1, ?2)",
+            rusqlite::params![id, config.to_string()],
+        )
+        .expect("写入沙盒联系人");
+    }
+
+    fn insert_conversation(root: &PathBuf, id: &str, workspaces: Value) {
+        insert_conversation_meta(
+            root,
+            id,
+            serde_json::json!({ "id": id, "shellWorkspaces": workspaces }),
+        );
+    }
+
+    fn insert_conversation_meta(root: &PathBuf, id: &str, meta: Value) {
+        let conn = rusqlite::Connection::open(root.join("chat").join("chat_metadata.sqlite"))
+            .expect("打开沙盒会话元数据库");
+        conn.execute(
+            "INSERT INTO conversation_metadata(conversation_id, metadata_json, conversation_kind)
+             VALUES(?1, ?2, ?3)",
+            rusqlite::params![id, meta.to_string(), CONVERSATION_KIND_REMOTE_IM_CONTACT],
+        )
+        .expect("写入沙盒会话元数据");
+    }
+
+    fn read_contact(root: &PathBuf, id: &str) -> Value {
+        let conn = rusqlite::Connection::open(root.join("state").join(STATE_DB_FILE_NAME))
+            .expect("打开沙盒状态库");
+        let raw: String = conn
+            .query_row(
+                "SELECT config_json FROM remote_im_contacts WHERE id=?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .expect("读取沙盒联系人");
+        serde_json::from_str(&raw).expect("解析沙盒联系人")
+    }
+
+    fn read_conversation(root: &PathBuf, id: &str) -> Value {
+        let conn = rusqlite::Connection::open(root.join("chat").join("chat_metadata.sqlite"))
+            .expect("打开沙盒会话元数据库");
+        let raw: String = conn
+            .query_row(
+                "SELECT metadata_json FROM conversation_metadata WHERE conversation_id=?1",
+                rusqlite::params![id],
+                |row| row.get(0),
+            )
+            .expect("读取沙盒会话元数据");
+        serde_json::from_str(&raw).expect("解析沙盒会话元数据")
+    }
+
+    fn workspace_value(id: &str, path: &PathBuf, access: &str) -> Value {
+        serde_json::json!({
+            "id": id,
+            "name": id,
+            "path": path.to_string_lossy(),
+            "level": SHELL_WORKSPACE_LEVEL_MAIN,
+            "access": access,
+            "builtIn": false,
+        })
+    }
+
+    #[test]
+    fn v12_should_move_non_empty_contact_workspaces_and_clear_legacy_field() {
+        let state = sandbox_state();
+        let root = app_root_from_data_path(&state.data_path);
+        init_dbs(&root);
+        let project = root.join("projects").join("a");
+        insert_contact(
+            &root,
+            "c1",
+            "conv-c1",
+            serde_json::json!([
+                workspace_value("ws-a", &project, SHELL_WORKSPACE_ACCESS_APPROVAL),
+                workspace_value(
+                    "ws-b",
+                    &root.join("projects").join("b"),
+                    SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+                ),
+            ]),
+        );
+        insert_conversation(&root, "conv-c1", serde_json::json!([]));
+        let config = AppConfig::default();
+        let context = DataMigrationContext {
+            state: &state,
+            config: &config,
+        };
+
+        assert!(migrate_v11_to_v12(&context), "非空联系人旧字段必须迁入会话");
+
+        let meta = read_conversation(&root, "conv-c1");
+        let workspaces = meta["shellWorkspaces"]
+            .as_array()
+            .expect("会话工作区应为数组");
+        assert_eq!(workspaces.len(), 2);
+        assert_eq!(workspaces[0]["id"], "ws-a");
+        assert_eq!(
+            workspaces[0]["path"].as_str(),
+            Some(project.to_string_lossy().as_ref())
+        );
+        assert_eq!(
+            workspaces[0]["access"], SHELL_WORKSPACE_ACCESS_READ_ONLY,
+            "远程会话的 approval 必须收敛为 read_only"
+        );
+        assert_eq!(workspaces[1]["id"], "ws-b");
+        assert_eq!(
+            workspaces[1]["access"], SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+            "显式 full_access 必须原样保留"
+        );
+        assert!(
+            read_contact(&root, "c1")["shellWorkspaces"]
+                .as_array()
+                .expect("联系人旧字段应为数组")
+                .is_empty(),
+            "迁完必须清空联系人旧字段"
+        );
+    }
+
+    #[test]
+    fn v12_should_leave_empty_contact_workspaces_untouched() {
+        let state = sandbox_state();
+        let root = app_root_from_data_path(&state.data_path);
+        init_dbs(&root);
+        insert_contact(&root, "c2", "conv-c2", serde_json::json!([]));
+        insert_conversation(&root, "conv-c2", serde_json::json!([]));
+        let config = AppConfig::default();
+        let context = DataMigrationContext {
+            state: &state,
+            config: &config,
+        };
+
+        assert!(!migrate_v11_to_v12(&context), "空联系人工作区不应产生任何迁移");
+
+        let meta = read_conversation(&root, "conv-c2");
+        assert!(
+            meta["shellWorkspaces"]
+                .as_array()
+                .expect("会话工作区应为数组")
+                .is_empty(),
+            "空就是空，迁移不得生成默认工作区"
+        );
+        assert!(
+            !state.llm_workspace_path.join("remote-contacts").exists(),
+            "迁移里不得 create_dir_all 或生成独立空间"
+        );
+        assert!(read_contact(&root, "c2")["shellWorkspaces"]
+            .as_array()
+            .expect("联系人旧字段应为数组")
+            .is_empty());
+    }
+
+    #[test]
+    fn v12_should_keep_contact_workspaces_when_all_filtered_as_assistant_space() {
+        let state = sandbox_state();
+        let root = app_root_from_data_path(&state.data_path);
+        init_dbs(&root);
+        let assistant_root = state.llm_workspace_path.clone();
+        insert_contact(
+            &root,
+            "c3",
+            "conv-c3",
+            serde_json::json!([workspace_value(
+                "ws-inside",
+                &assistant_root,
+                SHELL_WORKSPACE_ACCESS_APPROVAL
+            )]),
+        );
+        let legacy_lock = root.join("legacy-lock");
+        insert_conversation_meta(
+            &root,
+            "conv-c3",
+            serde_json::json!({
+                "id": "conv-c3",
+                "shellWorkspaces": [],
+                "shellWorkspacePath": legacy_lock.to_string_lossy(),
+            }),
+        );
+        let config = AppConfig::default();
+        let context = DataMigrationContext {
+            state: &state,
+            config: &config,
+        };
+
+        assert!(
+            migrate_v11_to_v12(&context),
+            "只清会话旧锁定根也算改动"
+        );
+
+        let kept = read_contact(&root, "c3");
+        assert_eq!(
+            kept["shellWorkspaces"].as_array().expect("联系人旧字段应为数组").len(),
+            1,
+            "过滤后为空必须原样保留联系人旧字段"
+        );
+        let meta = read_conversation(&root, "conv-c3");
+        assert!(
+            meta["shellWorkspaces"]
+                .as_array()
+                .expect("会话工作区应为数组")
+                .is_empty(),
+            "助理空间本体不得搬进会话工作区"
+        );
+        assert!(
+            meta["shellWorkspacePath"].is_null(),
+            "过滤后为空的分支也要清掉旧锁定根"
+        );
     }
 }

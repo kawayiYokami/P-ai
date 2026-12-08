@@ -424,19 +424,6 @@ fn assistant_workspace_as_conversation_main_workspace(
     }
 }
 
-fn normalize_conversation_shell_workspaces_or_assistant_default(
-    state: &AppState,
-    config: &AppConfig,
-    raw_entries: &[ShellWorkspaceConfig],
-) -> Vec<ShellWorkspaceConfig> {
-    let normalized = normalize_conversation_shell_workspaces(state, raw_entries);
-    if normalized.is_empty() {
-        vec![assistant_workspace_as_conversation_main_workspace(state, config)]
-    } else {
-        normalized
-    }
-}
-
 fn normalize_conversation_shell_workspaces(
     state: &AppState,
     raw_entries: &[ShellWorkspaceConfig],
@@ -646,30 +633,134 @@ fn terminal_config_allowed_workspaces_canonical(
     Ok(out)
 }
 
-/// 从联系人配置中解析该联系人会话对应的工作区列表。
-/// 通过 conversation.id 反查 bound_conversation_id == conversation.id 的联系人。
-fn resolve_contact_workspaces_for_conversation(
+/// 沿 parent/root 会话链判定远程归属、取最近远程祖先的工作区。
+///
+/// 只读会话元数据，绝不打开 `state.sqlite` 查联系人：`Contact.shell_workspaces`
+/// 是待迁移的历史字段，`Conversation.shell_workspaces` 才是唯一执行依据。
+/// 委托 / 追问 / 秘书等派生子会话的 `conversation_kind` 不是 `remote_im_contact`，
+/// 只能靠这条链找回远程归属；漏判会让它们落进本地分支拿到助理空间。
+///
+/// `root_conversation_id` 在联系人会话上存的是联系人身份键（不是会话 id），
+/// 解析不到就跳过继续上溯；环与异常深度由 visited + 上限兜住。
+fn terminal_remote_workspace_scope(
     state: &AppState,
     conversation: &Conversation,
-) -> Vec<ShellWorkspaceConfig> {
-    let conversation_id = conversation.id.trim();
-    if conversation_id.is_empty() {
-        return Vec::new();
+) -> (bool, Vec<ShellWorkspaceConfig>) {
+    let own_is_remote =
+        conversation.conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT;
+    if own_is_remote {
+        return (true, Vec::new());
     }
-    let Ok(contacts) = state_service_list_remote_im_contacts(state, None) else {
-        return Vec::new();
+    const MAX_ANCESTOR_NODES: usize = 16;
+    let mut is_remote = false;
+    let mut inherited = Vec::<ShellWorkspaceConfig>::new();
+    let mut visited = std::collections::HashSet::<String>::new();
+    let mut pending = std::collections::VecDeque::<String>::new();
+    for candidate in [
+        conversation.parent_conversation_id.as_deref(),
+        conversation.root_conversation_id.as_deref(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let id = candidate.trim();
+        if !id.is_empty() {
+            pending.push_back(id.to_string());
+        }
+    }
+    while let Some(ancestor_id) = pending.pop_front() {
+        if !visited.insert(ancestor_id.clone()) || visited.len() > MAX_ANCESTOR_NODES {
+            continue;
+        }
+        let Ok(meta) = conversation_service_v2().get_conversation_meta(state, &ancestor_id) else {
+            continue;
+        };
+        if meta.conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT {
+            is_remote = true;
+            if inherited.is_empty() && !meta.shell_workspaces.is_empty() {
+                inherited = meta.shell_workspaces.clone();
+            }
+        }
+        for candidate in [meta.parent_conversation_id.as_deref(), meta.root_conversation_id.as_deref()]
+            .into_iter()
+            .flatten()
+        {
+            let id = candidate.trim();
+            if !id.is_empty() && !visited.contains(id) {
+                pending.push_back(id.to_string());
+            }
+        }
+    }
+    (is_remote, inherited)
+}
+
+fn terminal_conversation_is_remote_im(state: &AppState, conversation: &Conversation) -> bool {
+    terminal_remote_workspace_scope(state, conversation).0
+}
+
+/// 助理空间本体：`level = system` 或路径恰为助理空间根目录。助理空间下的隔离子目录
+/// （如 `remote-contacts/<id>`）是合法工作区，不算本体。只给写入侧门闩与路径侧补齐用。
+fn terminal_workspace_is_assistant_space(state: &AppState, workspace: &ShellWorkspaceConfig) -> bool {
+    if normalize_shell_workspace_level_text(&workspace.level) == SHELL_WORKSPACE_LEVEL_SYSTEM {
+        return true;
+    }
+    let raw_path = workspace.path.trim();
+    if raw_path.is_empty() {
+        return false;
+    }
+    let path = PathBuf::from(raw_path);
+    let absolute = if path.is_absolute() {
+        path
+    } else {
+        state.llm_workspace_path.join(path)
     };
-    contacts
+    let candidate = absolute
+        .canonicalize()
+        .unwrap_or_else(|_| absolute.clone());
+    let root = state
+        .llm_workspace_path
+        .canonicalize()
+        .unwrap_or_else(|_| state.llm_workspace_path.clone());
+    candidate == root
+}
+
+/// 工作区写入门闩：远程会话不允许把助理空间本体写进会话；本地会话不受限。
+/// 读取侧不做剔除，唯一拦截点就是写入与迁移入口。
+fn terminal_validate_conversation_workspaces_write(
+    state: &AppState,
+    conversation_kind: &str,
+    workspaces: &[ShellWorkspaceConfig],
+) -> Result<(), String> {
+    if conversation_kind.trim() != CONVERSATION_KIND_REMOTE_IM_CONTACT {
+        return Ok(());
+    }
+    if let Some(workspace) = workspaces
         .iter()
-        .find(|contact| {
-            contact
-                .bound_conversation_id
-                .as_deref()
-                .map(str::trim)
-                == Some(conversation_id)
-        })
-        .map(|contact| contact.shell_workspaces.clone())
-        .unwrap_or_default()
+        .find(|workspace| terminal_workspace_is_assistant_space(state, workspace))
+    {
+        return Err(format!(
+            "远程会话不能把助理空间本体作为工作区：{}",
+            workspace.path.trim()
+        ));
+    }
+    Ok(())
+}
+
+/// 会话工作区的权限档收敛：远程会话只有只读 / 完全，本地会话只有审批 / 完全。
+/// 只降不升——任何情况下都不会把非 `full_access` 提成 `full_access`。
+fn terminal_converge_conversation_workspace_access(remote_session: bool, raw: &str) -> String {
+    let access = normalize_shell_workspace_access_text(raw);
+    if remote_session {
+        if access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS {
+            SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string()
+        } else {
+            SHELL_WORKSPACE_ACCESS_READ_ONLY.to_string()
+        }
+    } else if access == SHELL_WORKSPACE_ACCESS_READ_ONLY {
+        SHELL_WORKSPACE_ACCESS_APPROVAL.to_string()
+    } else {
+        access
+    }
 }
 
 fn terminal_allowed_workspaces_for_conversation_canonical(
@@ -678,90 +769,61 @@ fn terminal_allowed_workspaces_for_conversation_canonical(
 ) -> Result<Vec<TerminalWorkspaceResolved>, String> {
     let config_workspaces = terminal_config_allowed_workspaces_canonical(state)?;
     let system_workspace = config_workspaces
-        .iter()
+        .into_iter()
         .find(|workspace| workspace.level == SHELL_WORKSPACE_LEVEL_SYSTEM)
-        .cloned()
-        .or_else(|| config_workspaces.first().cloned())
         .ok_or_else(|| "No assistant space available".to_string())?;
 
-    // 判断是否为联系人会话，若是则使用联系人配置的工作区，系统目录降为 read_only
-    let is_contact_conversation = conversation
-        .map(|c| c.conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT)
-        .unwrap_or(false);
+    let (remote_session, inherited_workspaces) = conversation
+        .map(|item| terminal_remote_workspace_scope(state, item))
+        .unwrap_or((false, Vec::new()));
+    let raw_workspaces = conversation
+        .map(|item| item.shell_workspaces.as_slice())
+        .filter(|items| !items.is_empty())
+        .map(<[ShellWorkspaceConfig]>::to_vec)
+        .unwrap_or(inherited_workspaces);
 
     let mut out = Vec::<TerminalWorkspaceResolved>::new();
     let mut seen_paths = std::collections::HashSet::<String>::new();
-
-    if is_contact_conversation {
-        // 联系人会话：系统目录强制 read_only
-        let mut forced_system = system_workspace.clone();
-        forced_system.access = SHELL_WORKSPACE_ACCESS_READ_ONLY.to_string();
-        out.push(forced_system);
-        seen_paths.insert(normalize_terminal_path_for_compare(&out[0].path));
-
-        // 从联系人配置中加载工作区
-        if let Some(conversation) = conversation {
-            let contact_workspaces = resolve_contact_workspaces_for_conversation(state, conversation);
-            for raw in normalize_conversation_shell_workspaces(state, &contact_workspaces) {
-                let canonical = match PathBuf::from(raw.path.trim()).canonicalize() {
-                    Ok(value) if value.is_dir() => value,
-                    _ => continue,
-                };
-                let key = normalize_terminal_path_for_compare(&canonical);
-                if !seen_paths.insert(key.clone()) {
-                    continue;
-                }
-                let mut name = raw.name.trim().to_string();
-                if name.is_empty() {
-                    name = shell_workspace_display_name_fallback(&canonical);
-                }
-                out.push(TerminalWorkspaceResolved {
-                    id: if raw.id.trim().is_empty() {
-                        format!("contact-{}", key)
-                    } else {
-                        raw.id.trim().to_string()
-                    },
-                    name,
-                    level: raw.level.trim().to_string(),
-                    access: raw.access.trim().to_string(),
-                    built_in: false,
-                    path: canonical,
-                });
-            }
-        }
-    } else {
-        // 普通会话：原有逻辑
+    // 读取侧只做一件事：远程会话不 push 助理空间本体。会话自带条目一律按普通工作区处理，
+    // 助理空间本体由写入与迁移入口拦截，这里不再二次判定。
+    if !remote_session {
+        seen_paths.insert(normalize_terminal_path_for_compare(&system_workspace.path));
         out.push(system_workspace);
-        seen_paths.insert(normalize_terminal_path_for_compare(&out[0].path));
-
-        if let Some(conversation) = conversation {
-            for raw in normalize_conversation_shell_workspaces(state, &conversation.shell_workspaces) {
-                let canonical = match PathBuf::from(raw.path.trim()).canonicalize() {
-                    Ok(value) if value.is_dir() => value,
-                    _ => continue,
-                };
-                let key = normalize_terminal_path_for_compare(&canonical);
-                if !seen_paths.insert(key.clone()) {
-                    continue;
-                }
-                let mut name = raw.name.trim().to_string();
-                if name.is_empty() {
-                    name = shell_workspace_display_name_fallback(&canonical);
-                }
-                out.push(TerminalWorkspaceResolved {
-                    id: if raw.id.trim().is_empty() {
-                        format!("conversation-{}", key)
-                    } else {
-                        raw.id.trim().to_string()
-                    },
-                    name,
-                    level: raw.level.trim().to_string(),
-                    access: raw.access.trim().to_string(),
-                    built_in: false,
-                    path: canonical,
-                });
+    }
+    for mut raw in normalize_conversation_shell_workspaces(state, &raw_workspaces) {
+        raw.access = terminal_converge_conversation_workspace_access(remote_session, &raw.access);
+        let canonical = match PathBuf::from(raw.path.trim()).canonicalize() {
+            Ok(value) if value.is_dir() => value,
+            _ => {
+                runtime_log_warn(format!(
+                    "[终端] 工作区 跳过 原因=路径不可用 conversation={} workspace={} path={}",
+                    conversation.map(|item| item.id.as_str()).unwrap_or("<none>"),
+                    raw.id,
+                    raw.path
+                ));
+                continue;
             }
+        };
+        let key = normalize_terminal_path_for_compare(&canonical);
+        if !seen_paths.insert(key.clone()) {
+            continue;
         }
+        let mut name = raw.name.trim().to_string();
+        if name.is_empty() {
+            name = shell_workspace_display_name_fallback(&canonical);
+        }
+        out.push(TerminalWorkspaceResolved {
+            id: if raw.id.trim().is_empty() {
+                format!("conversation-{}", key)
+            } else {
+                raw.id.trim().to_string()
+            },
+            name,
+            level: raw.level.trim().to_string(),
+            access: raw.access,
+            built_in: false,
+            path: canonical,
+        });
     }
 
     out.sort_by(|left, right| {
@@ -789,10 +851,6 @@ fn terminal_allowed_project_roots_canonical(state: &AppState) -> Result<Vec<Path
         }
     }
 
-    if roots.is_empty() {
-        roots.push(terminal_workspace_canonical(state)?);
-    }
-
     Ok(roots)
 }
 
@@ -809,9 +867,6 @@ fn terminal_allowed_project_roots_for_session_canonical(
         if seen.insert(key) {
             roots.push(canonical);
         }
-    }
-    if roots.is_empty() {
-        roots.push(terminal_workspace_canonical(state)?);
     }
     Ok(roots)
 }
@@ -949,7 +1004,10 @@ fn terminal_prompt_trusted_roots_block(
         .unwrap_or_else(|| terminal_default_workspace_resolved(state))
         .ok();
     let include_assistant_space = conversation
-        .map(|value| value.conversation_kind.trim() != CONVERSATION_KIND_DELEGATE)
+        .map(|value| {
+            value.conversation_kind.trim() != CONVERSATION_KIND_DELEGATE
+                && !terminal_conversation_is_remote_im(state, value)
+        })
         .unwrap_or(true);
     let assistant_space = if include_assistant_space {
         terminal_system_workspace_resolved(state).ok()
@@ -2613,6 +2671,337 @@ mod terminal_workspace_tests {
             std::fs::canonicalize(&bound_dir).expect("工作树目录应存在"),
             "正斜杠绑定工作树的默认 cwd 应指向工作树"
         );
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    fn workspace_test_system_config(llm_workspace_path: &std::path::Path) -> AppConfig {
+        let mut config = AppConfig::default();
+        config.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "system-workspace".to_string(),
+            name: "助理空间".to_string(),
+            path: llm_workspace_path.to_string_lossy().to_string(),
+            level: SHELL_WORKSPACE_LEVEL_SYSTEM.to_string(),
+            access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+            built_in: true,
+        }];
+        config
+    }
+
+    fn workspace_test_entry(
+        id: &str,
+        name: &str,
+        path: &std::path::Path,
+        level: &str,
+        access: &str,
+    ) -> ShellWorkspaceConfig {
+        ShellWorkspaceConfig {
+            id: id.to_string(),
+            name: name.to_string(),
+            path: path.to_string_lossy().to_string(),
+            level: level.to_string(),
+            access: access.to_string(),
+            built_in: false,
+        }
+    }
+
+    fn workspace_test_remote_conversation(
+        conversation_id: &str,
+        path: &std::path::Path,
+        access: &str,
+    ) -> Conversation {
+        let mut conversation = build_workspace_test_conversation(conversation_id);
+        conversation.conversation_kind = CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string();
+        conversation.shell_workspaces =
+            vec![workspace_test_entry("remote-main", "remote-main", path, SHELL_WORKSPACE_LEVEL_MAIN, access)];
+        conversation
+    }
+
+    #[test]
+    fn remote_conversation_workspace_list_should_keep_own_entries_without_filtering() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let remote_dir = llm_workspace_path.join("remote-contacts").join("contact-a");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&remote_dir).expect("create remote dir");
+        let state = build_test_state(llm_workspace_path.clone());
+        state_write_config_cached(&state, &workspace_test_system_config(&llm_workspace_path))
+            .expect("写入配置失败");
+
+        let mut conversation = workspace_test_remote_conversation(
+            "conv-remote",
+            &remote_dir,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY,
+        );
+        // 读取侧不再剔除：助理空间本体条目也按普通工作区原样带出。
+        conversation.shell_workspaces.push(workspace_test_entry(
+            "assistant-root",
+            "assistant-root",
+            &llm_workspace_path,
+            SHELL_WORKSPACE_LEVEL_MAIN,
+            SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+        ));
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&conversation))
+            .expect("远程会话工作区列表");
+
+        assert_eq!(list.len(), 2, "远程会话自带条目必须原样带出，不做任何剔除");
+        let remote_canonical = std::fs::canonicalize(&remote_dir).expect("canonical");
+        let root_canonical = std::fs::canonicalize(&llm_workspace_path).expect("canonical");
+        assert!(list.iter().any(|workspace| {
+            workspace.path == remote_canonical
+                && workspace.access == SHELL_WORKSPACE_ACCESS_READ_ONLY
+        }));
+        assert!(list.iter().any(|workspace| {
+            workspace.path == root_canonical
+                && workspace.access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+        }));
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn remote_conversation_should_keep_workspace_entries_pointing_at_assistant_space() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let outside_dir = temp_root.join("projects").join("remote");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&outside_dir).expect("create remote dir");
+        let state = build_test_state(llm_workspace_path.clone());
+        state_write_config_cached(&state, &workspace_test_system_config(&llm_workspace_path))
+            .expect("写入配置失败");
+
+        let mut conversation = build_workspace_test_conversation("conv-remote-filter");
+        conversation.conversation_kind = CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string();
+        conversation.shell_workspaces = vec![
+            workspace_test_entry(
+                "assistant-root",
+                "assistant-root",
+                &llm_workspace_path,
+                SHELL_WORKSPACE_LEVEL_MAIN,
+                SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+            ),
+            workspace_test_entry(
+                "outside",
+                "outside",
+                &outside_dir,
+                SHELL_WORKSPACE_LEVEL_MAIN,
+                SHELL_WORKSPACE_ACCESS_READ_ONLY,
+            ),
+        ];
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&conversation))
+            .expect("远程会话工作区列表");
+
+        assert_eq!(list.len(), 2, "读取侧不再剔除助理空间条目");
+        assert!(list.iter().any(|workspace| {
+            workspace.path == std::fs::canonicalize(&llm_workspace_path).expect("canonical")
+                && workspace.access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+        }));
+        assert!(list.iter().any(|workspace| {
+            workspace.path == std::fs::canonicalize(&outside_dir).expect("canonical")
+                && workspace.access == SHELL_WORKSPACE_ACCESS_READ_ONLY
+        }));
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn remote_conversation_should_converge_access_without_escalation() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let approval_dir = temp_root.join("remote-a");
+        let full_dir = temp_root.join("remote-b");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&approval_dir).expect("create approval dir");
+        std::fs::create_dir_all(&full_dir).expect("create full dir");
+        let state = build_test_state(llm_workspace_path.clone());
+        state_write_config_cached(&state, &workspace_test_system_config(&llm_workspace_path))
+            .expect("写入配置失败");
+
+        let mut conversation = build_workspace_test_conversation("conv-remote-mixed");
+        conversation.conversation_kind = CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string();
+        conversation.shell_workspaces = vec![
+            workspace_test_entry("remote-a", "remote-a", &approval_dir, SHELL_WORKSPACE_LEVEL_MAIN, SHELL_WORKSPACE_ACCESS_APPROVAL),
+            workspace_test_entry("remote-b", "remote-b", &full_dir, SHELL_WORKSPACE_LEVEL_SECONDARY, SHELL_WORKSPACE_ACCESS_FULL_ACCESS),
+        ];
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&conversation))
+            .expect("远程会话工作区列表");
+
+        assert_eq!(list.len(), 2);
+        let by_key = |path: &std::path::Path| {
+            list.iter()
+                .find(|workspace| workspace.path == std::fs::canonicalize(path).expect("canonical"))
+                .cloned()
+                .expect("工作区应存在")
+        };
+        assert_eq!(by_key(&approval_dir).access, SHELL_WORKSPACE_ACCESS_READ_ONLY);
+        assert_eq!(by_key(&full_dir).access, SHELL_WORKSPACE_ACCESS_FULL_ACCESS);
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn remote_delegate_should_inherit_ancestor_workspace_without_assistant_space() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let remote_dir = llm_workspace_path.join("remote-contacts").join("contact-b");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&remote_dir).expect("create remote dir");
+        let state = build_test_state(llm_workspace_path.clone());
+        state_write_config_cached(&state, &workspace_test_system_config(&llm_workspace_path))
+            .expect("写入配置失败");
+
+        let parent = workspace_test_remote_conversation(
+            "conv-remote-parent",
+            &remote_dir,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY,
+        );
+        write_conversation_shard(&state.data_path, &parent).expect("写入远程父会话");
+
+        let mut delegate = build_workspace_test_conversation("conv-remote-delegate");
+        delegate.conversation_kind = CONVERSATION_KIND_DELEGATE.to_string();
+        delegate.parent_conversation_id = Some(parent.id.clone());
+        delegate.root_conversation_id = Some(parent.id.clone());
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&delegate))
+            .expect("远程委托工作区列表");
+
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].path, std::fs::canonicalize(&remote_dir).expect("canonical"));
+        assert_eq!(list[0].access, SHELL_WORKSPACE_ACCESS_READ_ONLY);
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn remote_side_chat_with_own_workspace_should_stay_remote_domain() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let remote_dir = llm_workspace_path.join("remote-contacts").join("contact-c");
+        let side_dir = temp_root.join("side-project");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&remote_dir).expect("create remote dir");
+        std::fs::create_dir_all(&side_dir).expect("create side dir");
+        let state = build_test_state(llm_workspace_path.clone());
+        state_write_config_cached(&state, &workspace_test_system_config(&llm_workspace_path))
+            .expect("写入配置失败");
+
+        let parent = workspace_test_remote_conversation(
+            "conv-remote-parent-2",
+            &remote_dir,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY,
+        );
+        write_conversation_shard(&state.data_path, &parent).expect("写入远程父会话");
+
+        let mut side_chat = build_workspace_test_conversation("conv-remote-side");
+        side_chat.conversation_kind = CONVERSATION_KIND_SIDE_CHAT.to_string();
+        side_chat.parent_conversation_id = Some(parent.id.clone());
+        side_chat.root_conversation_id = Some(parent.id.clone());
+        side_chat.shell_workspaces = vec![workspace_test_entry(
+            "side-main",
+            "side-main",
+            &side_dir,
+            SHELL_WORKSPACE_LEVEL_MAIN,
+            SHELL_WORKSPACE_ACCESS_APPROVAL,
+        )];
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&side_chat))
+            .expect("远程追问工作区列表");
+
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].path, std::fs::canonicalize(&side_dir).expect("canonical"));
+        assert_eq!(list[0].access, SHELL_WORKSPACE_ACCESS_READ_ONLY);
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn remote_empty_workspaces_should_not_fall_back_to_assistant_space() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        let state = build_test_state(llm_workspace_path.clone());
+        state_write_config_cached(&state, &workspace_test_system_config(&llm_workspace_path))
+            .expect("写入配置失败");
+
+        let mut conversation = build_workspace_test_conversation("conv-remote-empty");
+        conversation.conversation_kind = CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string();
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&conversation))
+            .expect("远程空工作区列表");
+        assert!(list.is_empty(), "远程空工作区不应兜底到任何目录");
+
+        // 坏路径只跳过，不回落默认目录。
+        conversation.shell_workspaces = vec![workspace_test_entry(
+            "bad",
+            "bad",
+            &temp_root.join("does-not-exist"),
+            SHELL_WORKSPACE_LEVEL_MAIN,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY,
+        )];
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&conversation))
+            .expect("远程坏路径列表");
+        assert!(list.is_empty(), "坏路径应跳过而不是回落默认目录");
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn local_conversation_should_keep_assistant_space_and_converge_read_only() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let project_dir = temp_root.join("local-project");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&project_dir).expect("create project dir");
+        let state = build_test_state(llm_workspace_path.clone());
+        state_write_config_cached(&state, &workspace_test_system_config(&llm_workspace_path))
+            .expect("写入配置失败");
+
+        let mut conversation = build_workspace_test_conversation("conv-local");
+        conversation.shell_workspaces = vec![workspace_test_entry(
+            "local-main",
+            "local-main",
+            &project_dir,
+            SHELL_WORKSPACE_LEVEL_MAIN,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY,
+        )];
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&conversation))
+            .expect("本地会话工作区列表");
+
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].level, SHELL_WORKSPACE_LEVEL_SYSTEM);
+        assert_eq!(
+            list[0].path,
+            std::fs::canonicalize(&llm_workspace_path).expect("canonical")
+        );
+        let project = list
+            .iter()
+            .find(|workspace| workspace.level == SHELL_WORKSPACE_LEVEL_MAIN)
+            .expect("本地项目工作区");
+        assert_eq!(project.access, SHELL_WORKSPACE_ACCESS_APPROVAL, "本地历史 read_only 收敛为 approval");
+
+        conversation.shell_workspaces.clear();
+        let list = terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&conversation))
+            .expect("本地空工作区列表");
+        assert_eq!(list.len(), 1, "本地空工作区只剩助理空间，不再写入默认主工作区");
+        assert_eq!(list[0].level, SHELL_WORKSPACE_LEVEL_SYSTEM);
 
         let _ = std::fs::remove_dir_all(temp_root);
     }

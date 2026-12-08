@@ -5060,13 +5060,166 @@
     }
 
     #[test]
+    fn ensure_remote_im_contact_conversation_id_should_seed_independent_workspace() {
+        let state = remote_im_test_state();
+        let contact_id = seed_remote_im_test_contact(&state, "c1", "group", "g1");
+        let mut contact = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+
+        let conversation_id = ensure_remote_im_contact_conversation_id(&state, &mut contact)
+            .expect("ensure contact conversation");
+        let expected_dir = state
+            .llm_workspace_path
+            .join("remote-contacts")
+            .join(&contact_id);
+        assert!(expected_dir.is_dir(), "独立工作区目录应被创建");
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(meta.shell_workspaces.len(), 1);
+        assert_eq!(meta.shell_workspaces[0].level, SHELL_WORKSPACE_LEVEL_MAIN);
+        assert_eq!(meta.shell_workspaces[0].access, SHELL_WORKSPACE_ACCESS_READ_ONLY);
+        assert_eq!(
+            std::fs::canonicalize(&meta.shell_workspaces[0].path).expect("canonical workspace"),
+            std::fs::canonicalize(&expected_dir).expect("canonical expected dir")
+        );
+        assert!(contact.shell_workspaces.is_empty(), "联系人旧字段不应写入");
+
+        state_service_upsert_remote_im_contact(&state, &contact).expect("persist contact binding");
+        let mut again = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        let again_conversation_id = ensure_remote_im_contact_conversation_id(&state, &mut again)
+            .expect("ensure contact conversation again");
+        assert_eq!(again_conversation_id, conversation_id, "重入不应新建会话");
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(meta.shell_workspaces.len(), 1, "重入不应追加工作区");
+
+        // 路径侧补齐：已有会话的工作区被清空后，下一次初始化必须重新落盘默认独立空间。
+        conversation_service_v2()
+            .update_shell_workspace(
+                &state,
+                &conversation_id,
+                None,
+                Some(Vec::new()),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("clear conversation workspaces");
+        let mut emptied = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        let refilled_conversation_id = ensure_remote_im_contact_conversation_id(&state, &mut emptied)
+            .expect("ensure contact conversation after clear");
+        assert_eq!(refilled_conversation_id, conversation_id);
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(meta.shell_workspaces.len(), 1, "空会话必须自动补回独立空间");
+        assert_eq!(meta.shell_workspaces[0].level, SHELL_WORKSPACE_LEVEL_MAIN);
+        assert_eq!(
+            meta.shell_workspaces[0].access,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY
+        );
+        assert!(emptied.shell_workspaces.is_empty(), "联系人旧字段不应写入");
+    }
+
+    #[test]
+    fn remote_im_update_contact_workspace_should_write_bound_conversation() {
+        let state = remote_im_test_state();
+        let contact_id = seed_remote_im_test_contact(&state, "c1", "group", "g1");
+        let mut contact = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        let conversation_id = ensure_remote_im_contact_conversation_id(&state, &mut contact)
+            .expect("bind contact conversation");
+        state_service_upsert_remote_im_contact(&state, &contact).expect("persist contact binding");
+
+        let workspace_dir = state.llm_workspace_path.join("shared-project");
+        std::fs::create_dir_all(&workspace_dir).expect("create workspace dir");
+        let output = remote_im_update_contact_workspace_inner(
+            &state,
+            RemoteImContactWorkspaceUpdateInput {
+                contact_id: contact_id.clone(),
+                shell_workspaces: vec![ShellWorkspaceConfig {
+                    id: "shared".to_string(),
+                    name: "shared".to_string(),
+                    path: workspace_dir.to_string_lossy().to_string(),
+                    level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+                    access: SHELL_WORKSPACE_ACCESS_APPROVAL.to_string(),
+                    built_in: false,
+                }],
+            },
+        )
+        .expect("save contact workspace");
+
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(meta.shell_workspaces.len(), 1);
+        assert_eq!(meta.shell_workspaces[0].path, workspace_dir.to_string_lossy().to_string());
+        assert_eq!(output.shell_workspaces.len(), 1, "返回值应带出绑定会话的工作区");
+        let contact_after = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        assert!(contact_after.shell_workspaces.is_empty(), "联系人旧字段不再写入");
+    }
+
+    #[test]
+    fn remote_im_update_contact_workspace_should_reject_assistant_space_body() {
+        let state = remote_im_test_state();
+        let contact_id = seed_remote_im_test_contact(&state, "c1", "group", "g1");
+        let mut contact = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        let conversation_id = ensure_remote_im_contact_conversation_id(&state, &mut contact)
+            .expect("bind contact conversation");
+        state_service_upsert_remote_im_contact(&state, &contact).expect("persist contact binding");
+
+        let assistant_root = state.llm_workspace_path.clone();
+        let error = remote_im_update_contact_workspace_inner(
+            &state,
+            RemoteImContactWorkspaceUpdateInput {
+                contact_id: contact_id.clone(),
+                shell_workspaces: vec![ShellWorkspaceConfig {
+                    id: "assistant-root".to_string(),
+                    name: "assistant-root".to_string(),
+                    path: assistant_root.to_string_lossy().to_string(),
+                    level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+                    access: SHELL_WORKSPACE_ACCESS_APPROVAL.to_string(),
+                    built_in: false,
+                }],
+            },
+        )
+        .expect_err("远程会话必须拒绝写入助理空间本体");
+        assert!(
+            error.contains("助理空间本体"),
+            "错误信息应说明拒绝原因：{error}"
+        );
+
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(meta.shell_workspaces.len(), 1, "拒绝写入后会话工作区保持不变");
+    }
+
+    #[test]
     fn remote_im_batch_patch_contact_settings_should_unify_workspace_access() {
         let state = remote_im_test_state();
         let contact_id = seed_remote_im_test_contact(&state, "c1", "group", "g1");
         let mut contact = state_service_get_remote_im_contact(&state, &contact_id)
             .expect("read contact")
             .expect("contact exists");
-        contact.shell_workspaces = vec![
+        let conversation_id = ensure_remote_im_contact_conversation_id(&state, &mut contact)
+            .expect("bind contact conversation");
+        state_service_upsert_remote_im_contact(&state, &contact).expect("persist contact binding");
+        let custom_workspaces = vec![
             ShellWorkspaceConfig {
                 id: "ws-1".to_string(),
                 name: "story".to_string(),
@@ -5084,7 +5237,19 @@
                 built_in: false,
             },
         ];
-        state_service_upsert_remote_im_contact(&state, &contact).expect("seed workspaces");
+        conversation_service_v2()
+            .update_shell_workspace(
+                &state,
+                &conversation_id,
+                None,
+                Some(custom_workspaces),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("seed conversation workspaces");
 
         let result = remote_im_batch_patch_contact_settings_inner(
             &state,
@@ -5103,17 +5268,22 @@
         .expect("batch patch workspaces");
         assert_eq!(result.updated_workspace_contact_count, 1);
 
-        let after = state_service_get_remote_im_contact(&state, &contact_id)
-            .expect("read contact")
-            .expect("contact exists");
-        assert_eq!(after.shell_workspaces.len(), 2);
-        assert!(after
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(meta.shell_workspaces.len(), 2);
+        assert!(meta
             .shell_workspaces
             .iter()
             .all(|workspace| workspace.access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS));
         // 路径与层级不能被改动
-        assert_eq!(after.shell_workspaces[0].path, "E:/github/story");
-        assert_eq!(after.shell_workspaces[0].level, SHELL_WORKSPACE_LEVEL_MAIN);
+        assert_eq!(meta.shell_workspaces[0].path, "E:/github/story");
+        assert_eq!(meta.shell_workspaces[0].level, SHELL_WORKSPACE_LEVEL_MAIN);
+        // 联系人自身字段不再写入
+        let contact_after = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        assert!(contact_after.shell_workspaces.is_empty());
     }
 
     #[test]

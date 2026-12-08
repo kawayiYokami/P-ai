@@ -41,6 +41,9 @@ async fn remote_im_list_channels(
 
 fn remote_im_list_contacts_inner(state: &AppState) -> Result<Vec<RemoteImContact>, String> {
     let mut contacts = state_service_list_remote_im_contacts(state, None)?;
+    for contact in contacts.iter_mut() {
+        remote_im_hydrate_contact_workspaces_from_conversation(state, contact);
+    }
     contacts.sort_by(|a, b| {
         a.channel_id
             .cmp(&b.channel_id)
@@ -48,6 +51,99 @@ fn remote_im_list_contacts_inner(state: &AppState) -> Result<Vec<RemoteImContact
             .then_with(|| a.id.cmp(&b.id))
     });
     Ok(contacts)
+}
+
+fn remote_im_hydrate_contact_workspaces_from_conversation(
+    state: &AppState,
+    contact: &mut RemoteImContact,
+) {
+    let Some(conversation_id) = contact
+        .bound_conversation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return;
+    };
+    match conversation_service_v2().get_conversation_meta(state, conversation_id) {
+        Ok(meta) => contact.shell_workspaces = meta.shell_workspaces.clone(),
+        Err(err) => runtime_log_warn(format!(
+            "[远程IM] 联系人工作区读取失败 联系人={} 会话={} 原因={err}",
+            contact.id, conversation_id
+        )),
+    }
+}
+
+/// 联系人工作区的唯一落点是绑定会话：设置页保存与批量改权限都走这里，
+/// 联系人自身的 `shell_workspaces` 不再写入。
+fn remote_im_write_contact_conversation_workspaces(
+    state: &AppState,
+    contact: &RemoteImContact,
+    shell_workspaces: Vec<ShellWorkspaceConfig>,
+) -> Result<(), String> {
+    let conversation_id = contact
+        .bound_conversation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| format!("联系人尚未绑定会话，无法保存工作区：{}", contact.id))?;
+    terminal_validate_conversation_workspaces_write(
+        state,
+        CONVERSATION_KIND_REMOTE_IM_CONTACT,
+        &shell_workspaces,
+    )?;
+    conversation_service_v2().update_shell_workspace(
+        state,
+        conversation_id,
+        None,
+        Some(shell_workspaces),
+        None,
+        None,
+        None,
+        None,
+        None,
+    )?;
+    mark_prompt_cache_rebuild_for_system_environment_by_conversation(state, conversation_id);
+    Ok(())
+}
+
+/// 批量统一权限档：只改绑定会话；远程会话只有只读 / 完全，非 `full_access` 一律按只读写。
+fn remote_im_apply_contact_workspace_access(
+    state: &AppState,
+    contact: &RemoteImContact,
+    access: &str,
+) -> Result<bool, String> {
+    let Some(conversation_id) = contact
+        .bound_conversation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return Ok(false);
+    };
+    let meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
+    if meta.shell_workspaces.is_empty() {
+        return Ok(false);
+    }
+    let target = if normalize_shell_workspace_access_text(access) == SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+    {
+        SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string()
+    } else {
+        SHELL_WORKSPACE_ACCESS_READ_ONLY.to_string()
+    };
+    let mut workspaces = meta.shell_workspaces.clone();
+    let mut changed = false;
+    for workspace in workspaces.iter_mut() {
+        if workspace.access != target {
+            workspace.access = target.clone();
+            changed = true;
+        }
+    }
+    if !changed {
+        return Ok(false);
+    }
+    remote_im_write_contact_conversation_workspaces(state, contact, workspaces)?;
+    Ok(true)
 }
 
 fn remote_im_mutate_contact<T>(
@@ -1475,15 +1571,16 @@ fn remote_im_batch_patch_contact_settings_inner(
             contact.allow_send_files = allow_send_files;
         }
         if let Some(access) = &next_workspace_access {
-            let mut changed = false;
-            for workspace in contact.shell_workspaces.iter_mut() {
-                if workspace.access != *access {
-                    workspace.access = access.clone();
-                    changed = true;
+            match remote_im_apply_contact_workspace_access(state, &contact, access) {
+                Ok(true) => {
+                    updated_workspace_contact_count =
+                        updated_workspace_contact_count.saturating_add(1);
                 }
-            }
-            if changed {
-                updated_workspace_contact_count = updated_workspace_contact_count.saturating_add(1);
+                Ok(false) => {}
+                Err(err) => runtime_log_warn(format!(
+                    "[远程IM] 联系人批量设置工作区权限降级 联系人={} 原因={err}",
+                    contact.id
+                )),
             }
         }
         contacts.push(contact);
@@ -1738,18 +1835,10 @@ fn remote_im_update_contact_workspace_inner(
     input: RemoteImContactWorkspaceUpdateInput,
 ) -> Result<RemoteImContact, String> {
     let _contact_guard = lock_contact_mutation()?;
-    let output = remote_im_mutate_contact(state, &input.contact_id, |contact| {
-        contact.shell_workspaces = input.shell_workspaces;
-        Ok(contact.clone())
-    })?;
-    if let Some(conversation_id) = output
-        .bound_conversation_id
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-    {
-        mark_prompt_cache_rebuild_for_system_environment_by_conversation(state, conversation_id);
-    }
+    let contact = remote_im_get_contact_by_id(state, &input.contact_id)?;
+    remote_im_write_contact_conversation_workspaces(state, &contact, input.shell_workspaces)?;
+    let mut output = contact;
+    remote_im_hydrate_contact_workspaces_from_conversation(state, &mut output);
     Ok(output)
 }
 

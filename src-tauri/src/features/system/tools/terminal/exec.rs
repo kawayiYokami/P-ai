@@ -2008,6 +2008,12 @@ mod terminal_exec_tests {
             SHELL_WORKSPACE_ACCESS_READ_ONLY,
         )
         .expect("configure conversation workspaces");
+        // 只读档只在远程会话里合法；本地会话的历史 read_only 会收敛为 approval。
+        state_update_conversation_metadata_cached(&state, "conv-read-only", |conversation| {
+            conversation.conversation_kind = CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string();
+            Ok(())
+        })
+        .expect("mark remote conversation");
 
         let result = builtin_shell_exec(&state,
             &session_id,

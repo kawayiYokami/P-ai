@@ -409,9 +409,8 @@ fn create_unarchived_conversation_shared(
     } else {
         Some(api_config_id.trim().to_string())
     };
-    conversation.shell_workspaces = normalize_conversation_shell_workspaces_or_assistant_default(
+    conversation.shell_workspaces = normalize_conversation_shell_workspaces(
         state,
-        &app_config,
         input.shell_workspaces.as_deref().unwrap_or(&conversation.shell_workspaces),
     );
     conversation.shell_workspace_path = None;
@@ -419,6 +418,13 @@ fn create_unarchived_conversation_shared(
         if let Some(shell_work_mode) = input.shell_work_mode.as_deref() {
             conversation.shell_work_mode = normalize_shell_work_mode_text(shell_work_mode);
             if shell_work_mode_requires_git_root(&conversation.shell_work_mode) {
+                // 工作树必须从一个具体仓库根拉出来；空工作区时用助理空间当仓库根。
+                // 普通新建会话不做这层兜底：本地会话空工作区就是空，执行侧只看助理空间。
+                if conversation.shell_workspaces.is_empty() {
+                    conversation.shell_workspaces = vec![
+                        assistant_workspace_as_conversation_main_workspace(state, &app_config),
+                    ];
+                }
                 let workspace = conversation
                     .shell_workspaces
                     .iter()

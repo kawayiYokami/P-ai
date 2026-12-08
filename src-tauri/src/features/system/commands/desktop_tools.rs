@@ -2170,6 +2170,15 @@ fn update_chat_shell_workspace_layout_inner(
         input.conversation_id.as_deref(),
     )?;
     let normalized_workspaces = normalize_conversation_shell_workspaces(state, &input.workspaces);
+    let conversation_kind = conversation_service_v2()
+        .get_conversation_meta(state, &conversation_id)
+        .map(|meta| meta.conversation_kind)
+        .unwrap_or_default();
+    terminal_validate_conversation_workspaces_write(
+        state,
+        &conversation_kind,
+        &normalized_workspaces,
+    )?;
     let normalized_branch = input
         .shell_work_branch
         .as_deref()

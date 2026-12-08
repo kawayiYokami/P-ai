@@ -138,6 +138,75 @@ fn validate_enqueue_input(
     })
 }
 
+/// 远程联系人独立空间：`<助理空间>/remote-contacts/<联系人 id>`，路径不写中文。
+fn remote_im_contact_independent_workspace(
+    state: &AppState,
+    contact: &RemoteImContact,
+) -> Result<ShellWorkspaceConfig, String> {
+    let contact_id = contact.id.trim();
+    if contact_id.is_empty() {
+        return Err("联系人 id 为空，无法创建独立工作区".to_string());
+    }
+    let dir = state
+        .llm_workspace_path
+        .join("remote-contacts")
+        .join(contact_id);
+    std::fs::create_dir_all(&dir).map_err(|err| {
+        format!(
+            "创建远程联系人独立工作区失败 contact={contact_id} path={} error={err}",
+            dir.display()
+        )
+    })?;
+    Ok(ShellWorkspaceConfig {
+        id: format!("remote-contacts-{contact_id}"),
+        name: format!("remote-contacts/{contact_id}"),
+        path: dir.to_string_lossy().to_string(),
+        level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+        access: SHELL_WORKSPACE_ACCESS_READ_ONLY.to_string(),
+        built_in: false,
+    })
+}
+
+/// 新建联系人会话时把独立空间直接写进会话：`Conversation.shell_workspaces` 是唯一存储，
+/// 联系人旧字段只在数据迁移里读一次，业务代码不再写它。
+fn remote_im_initialize_contact_conversation_workspaces(
+    state: &AppState,
+    contact: &RemoteImContact,
+    conversation_id: &str,
+) -> Result<(), String> {
+    let workspace = remote_im_contact_independent_workspace(state, contact)?;
+    conversation_service_v2().update_shell_workspace(
+        state,
+        conversation_id,
+        None,
+        Some(vec![workspace]),
+        None,
+        None,
+        None,
+        None,
+        None,
+    )?;
+    Ok(())
+}
+
+/// 路径侧补齐：远程主会话没有可用工作区（空，或过滤掉助理空间本体后为空）时，
+/// 自动创建并落盘一条默认独立空间。迁移只搬历史，空会话的默认值归这里管。
+fn remote_im_ensure_contact_conversation_workspaces(
+    state: &AppState,
+    contact: &RemoteImContact,
+    conversation_id: &str,
+) -> Result<(), String> {
+    let meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
+    if meta
+        .shell_workspaces
+        .iter()
+        .any(|workspace| !terminal_workspace_is_assistant_space(state, workspace))
+    {
+        return Ok(());
+    }
+    remote_im_initialize_contact_conversation_workspaces(state, contact, conversation_id)
+}
+
 fn ensure_remote_im_contact_conversation_id(
     state: &AppState,
     contact: &mut RemoteImContact,
@@ -170,6 +239,16 @@ fn ensure_remote_im_contact_conversation_id(
                 .map(|conversation_meta| conversation_meta.id.to_string())
         })
     {
+        if let Err(err) = remote_im_ensure_contact_conversation_workspaces(
+            state,
+            contact,
+            &bound_conversation_id,
+        ) {
+            runtime_log_warn(format!(
+                "[远程IM] 跳过 任务=补齐联系人会话工作区 联系人={} 会话={} 原因={err}",
+                contact.id, bound_conversation_id
+            ));
+        }
         bound_conversation_id
     } else {
         let target_key = remote_im_contact_conversation_key(contact);
@@ -183,17 +262,30 @@ fn ensure_remote_im_contact_conversation_id(
             })
             .map(|conversation_meta| conversation_meta.id.to_string())
         {
+            if let Err(err) =
+                remote_im_ensure_contact_conversation_workspaces(state, contact, &found_id)
+            {
+                runtime_log_warn(format!(
+                    "[远程IM] 跳过 任务=补齐联系人会话工作区 联系人={} 会话={} 原因={err}",
+                    contact.id, found_id
+                ));
+            }
             found_id
         } else {
             let agent_id = binding_agent_id.unwrap_or_default();
-            conversation_service_v2()
+            let conversation = conversation_service_v2()
                 .create_remote_im_contact_conversation(
                     state,
                     &remote_im_contact_conversation_title(contact),
                     &agent_id,
                     &target_key,
-                )?
-                .id
+                )?;
+            remote_im_initialize_contact_conversation_workspaces(
+                state,
+                contact,
+                &conversation.id,
+            )?;
+            conversation.id
         }
     };
     contact.bound_conversation_id = Some(conversation_id.clone());

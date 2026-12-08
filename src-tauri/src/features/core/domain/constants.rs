@@ -39,7 +39,10 @@ const DATA_MIGRATION_VERSION_V10_TASK_TO_TIMER: u32 = 10;
 /// 并把所有已存的 `供应商::模型id` 引用改写成 `供应商::模型名::思考等级`。
 /// 两件事同属一次配置布局切换，且 V11 从未发布过，所以只占一个版本号、一次跑完。
 const DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS: u32 = 11;
-const DATA_MIGRATION_CURRENT_VERSION: u32 = DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS;
+/// V12：远程联系人工作区唯一化。`Contact.shell_workspaces` 只在本步被读一次，
+/// 迁到其绑定会话的 `Conversation.shell_workspaces` 后清空，业务侧不再读写联系人字段。
+const DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES: u32 = 12;
+const DATA_MIGRATION_CURRENT_VERSION: u32 = DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES;
 const MAX_MULTIMODAL_BYTES: usize = 10 * 1024 * 1024;
 const DEFAULT_AGENT_ID: &str = "default-agent";
 const DEPUTY_AGENT_ID: &str = "deputy-agent";
