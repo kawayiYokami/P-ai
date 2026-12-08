@@ -12,16 +12,18 @@
       :key="`activity-${activityItemKey(item)}`"
       v-memo="activityItemMemo(item, itemIndex === items.length - 1)"
       :data-kind="item.kind"
-      class="ecall-activity-row relative grid min-w-0 grid-cols-[1rem_minmax(0,1fr)] gap-x-1.5"
+      class="ecall-activity-row relative grid min-w-0 grid-cols-[1rem_minmax(0,1fr)]"
     >
       <!-- 左列：图标落在标题行、竖线落在内容行。两列同一套网格行，行高一致才对得上 -->
       <div class="ecall-activity-rail-col relative flex flex-col items-center">
         <div
-          class="ecall-fold-node flex h-6 shrink-0 items-center justify-center"
+          class="ecall-fold-node flex h-6 w-full shrink-0 items-center justify-center"
           :class="{
             'is-expanded': activityItemFoldOpen(item),
             'is-collapsible': activityItemFoldable(item),
           }"
+          data-selection-ignore="true"
+          @click="handleFoldNodeClick(item, $event)"
         >
           <AppLoading
             v-if="item.kind === 'tool' && item.status === 'doing'"
@@ -84,6 +86,14 @@
         :class="{ 'is-open': reasoningCollapseOpen(item) }"
       >
         <InlineMarkdownText :text="activityItemText(item)" />
+        <button
+          v-if="!reasoningCollapseOpen(item)"
+          type="button"
+          class="ecall-reasoning-fade-hit"
+          data-selection-ignore="true"
+          :aria-label="t('common.expand')"
+          @click.stop="handleReasoningToggle(item, $event)"
+        />
       </div>
 
       <!-- 标题行（工具）：可展开时整行可点，其余情况只作展示 -->
@@ -579,6 +589,17 @@ function toggleToolItem(item: ChatActivityItem): void {
   applyExpandedChange(item, false);
 }
 
+/** 左侧图标格与右侧标题行共用同一套展开/收起动作，整行从左到右无缝可点 */
+function handleFoldNodeClick(item: ChatActivityItem, event: MouseEvent): void {
+  if (item.kind === "reasoning") {
+    handleReasoningToggle(item, event);
+    return;
+  }
+  if (item.kind === "tool" && activityItemCanExpand(item)) {
+    toggleToolItem(item);
+  }
+}
+
 function handleToolFoldEnd(item: ChatActivityItem, event: TransitionEvent): void {
   // 只认外壳自己的 height 过渡：内层按钮的 hover 过渡也会冒泡上来
   if (event.target !== event.currentTarget || event.propertyName !== "height") return;
@@ -1035,6 +1056,9 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    整行悬停换成右折箭头提示可展开，展开后换成下折箭头提示可收起。
    三个图标叠在同一格内，只显示当前那一个，不额外占位。
    思维链节点与工具条目都挂这张表，只认 .is-collapsible 标记。 */
+.ecall-fold-node.is-collapsible {
+  cursor: pointer;
+}
 .ecall-fold-hover,
 .ecall-fold-open {
   display: none;
@@ -1067,7 +1091,8 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
   .ecall-fold-hover {
   display: none;
 }
-.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])) .ecall-reasoning-head {
+.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])) .ecall-reasoning-head,
+.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])) .ecall-fold-node {
   cursor: default;
 }
 
@@ -1082,7 +1107,8 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 /* ===== 两行网格 =====
    每个条目是两行：左列图标 / 右列标题行在上，左列竖线 / 右列内容行在下。
    两列共用同一套网格行，图标与标题行天然同高，不靠各写各的 padding 对齐。
-   左列跨两行，竖线从图标下沿一直画到条目底部，负 bottom 吃掉 ul 的 0.5rem 间距。 */
+   左列跨两行，竖线从图标下沿一直画到条目底部，负 bottom 吃掉 ul 的 0.5rem 间距。
+   两列之间不留 column-gap，间距改由右列 padding-left 提供，避免图标与标题之间出现点击与吸顶缝隙。 */
 .ecall-activity-rail-col {
   grid-column: 1;
   grid-row: 1 / span 2;
@@ -1091,11 +1117,13 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 .ecall-activity-title {
   grid-column: 2;
   grid-row: 1;
+  padding-left: 0.375rem;
 }
 
 .ecall-activity-body {
   grid-column: 2;
   grid-row: 2;
+  padding-left: 0.375rem;
 }
 
 .ecall-activity-rail {
@@ -1139,6 +1167,7 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 
 /* 内容行与标题行相隔 8px，和其它条目之间的一致；间距只由列的 pt-2 出，不再叠 margin */
 .ecall-reasoning-text {
+  position: relative;
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -1158,6 +1187,23 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 .ecall-reasoning-text:not(.is-open)[data-faded="1"] {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent 100%);
+}
+
+/* 收起态底部 2rem 淡出区兼作点击展开热区，只在确实被裁掉（data-faded="1"）时启用 */
+.ecall-reasoning-fade-hit {
+  display: none;
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  height: 2rem;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.ecall-reasoning-text:not(.is-open)[data-faded="1"] .ecall-reasoning-fade-hit {
+  display: block;
 }
 
 /* 工具详情：外壳常驻、高度 0 起，靠关键字插值在 0 与 auto 之间过渡。

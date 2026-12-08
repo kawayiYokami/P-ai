@@ -175,4 +175,19 @@ describe("ActivityTimeline 两行网格", () => {
     expect(source).not.toContain("@enter=\"handleToolFoldEnter\"");
     expect(source).not.toContain("<Transition\n        :css=\"false\"");
   });
+
+  it("思考与工具标题行整行无缝可点，左列图标与右列标题之间不留点击缝隙", async () => {
+    const html = await renderTimeline([reasoningItem, toolItem]);
+    // 去掉 grid 的 gap-x-1.5，改由右列 padding-left 撑间距，避免图标与标题之间出现点击缝隙
+    expect(html).not.toContain("gap-x-1.5");
+    expect(ACTIVITY_TIMELINE_SOURCE).toContain('@click="handleFoldNodeClick(item, $event)"');
+    expect(ACTIVITY_TIMELINE_SOURCE).toContain(".ecall-fold-node.is-collapsible {\n  cursor: pointer;\n}");
+  });
+
+  it("思考正文收起态底部淡出遮罩区域可点击展开", () => {
+    const source = ACTIVITY_TIMELINE_SOURCE;
+    expect(source).toContain('class="ecall-reasoning-fade-hit"');
+    expect(source).toContain('@click.stop="handleReasoningToggle(item, $event)"');
+    expect(source).toContain('.ecall-reasoning-text:not(.is-open)[data-faded="1"] .ecall-reasoning-fade-hit');
+  });
 });
