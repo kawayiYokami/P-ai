@@ -1289,7 +1289,6 @@
       "responseGuidanceHint": "僅在「智能判斷」時生效。秘書會把最近 7 條訊息和本批新訊息交給快速模型，並參考這裡的規則判斷是否需要回覆。",
       "patienceExit": "耐心離場",
       "workspace": "工作目錄",
-      "systemWorkspaceReadonly": "系統目錄始終存在且只讀",
       "noCustomWorkspace": "未配置自訂工作目錄，聯絡人會話僅有系統目錄（只讀）",
       "logModeDirect": "直接入隊",
       "logModeQueued": "排隊入隊",

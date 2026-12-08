@@ -5,8 +5,12 @@ import { isRepoInWorkspace, useChatBranchGuard } from "./use-chat-branch-guard";
 import { useWorkspaceGitStatus } from "../../file-reader/composables/use-workspace-git-status";
 
 export function useChatWindowWorkspaceOrchestrator(bindings: Record<string, any>) {
+  const isRemoteConversation = computed(() =>
+    Boolean(bindings.currentConversationIsRemoteContact?.value),
+  );
   const workspace = useChatWorkspace({
     activeConversationId: computed(() => bindings.currentChatConversationId.value),
+    isRemoteConversation,
     setStatus: bindings.setStatus,
     setStatusError: bindings.setStatusError,
   });
@@ -35,6 +39,7 @@ export function useChatWindowWorkspaceOrchestrator(bindings: Record<string, any>
     chatWorkspaceBranch: workspace.chatWorkspaceBranch,
     chatWorkspaceWorktreePath: workspace.chatWorkspaceWorktreePath,
     chatWorkspaceWorktreeExists: workspace.chatWorkspaceWorktreeExists,
+    isRemoteConversation,
     openChatWorkspacePickerBase: workspace.openChatWorkspacePicker,
     closeChatWorkspacePickerBase: workspace.closeChatWorkspacePicker,
     saveChatWorkspaces: workspace.saveChatWorkspaces,

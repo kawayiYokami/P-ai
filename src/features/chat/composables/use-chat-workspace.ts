@@ -10,7 +10,11 @@ import {
   normalizeWorkspaceLevel,
   workspaceLevelRank,
 } from "../../../utils/shell-workspaces";
-import { normalizeShellWorkMode, normalizeWorkspaceAccess } from "../../../utils/shell-workspaces";
+import {
+  normalizeRemoteWorkspaceAccess,
+  normalizeShellWorkMode,
+  normalizeWorkspaceAccess,
+} from "../../../utils/shell-workspaces";
 
 export type ChatWorkspaceChoice = {
   id: string;
@@ -22,12 +26,22 @@ export type ChatWorkspaceChoice = {
 
 type UseChatWorkspaceOptions = {
   activeConversationId: ComputedRef<string>;
+  /** 远程会话权限档只有只读 / 完全；本地会话只有审批 / 完全 */
+  isRemoteConversation: ComputedRef<boolean>;
   setStatus: (text: string) => void;
   setStatusError: (key: string, error: unknown) => void;
 };
 
 export function useChatWorkspace(options: UseChatWorkspaceOptions) {
   const { t } = useI18n();
+  function resolveWorkspaceAccess(raw: string): ShellWorkspace["access"] {
+    return options.isRemoteConversation.value
+      ? normalizeRemoteWorkspaceAccess(raw)
+      : normalizeWorkspaceAccess(raw);
+  }
+  function defaultWorkspaceAccess(): ShellWorkspace["access"] {
+    return options.isRemoteConversation.value ? "read_only" : "approval";
+  }
   const DEFAULT_CHAT_WORKSPACE_NAME = t("chat.defaultWorkspace");
   const chatWorkspaceName = ref(DEFAULT_CHAT_WORKSPACE_NAME);
   const chatWorkspacePath = ref("");
@@ -64,7 +78,7 @@ export function useChatWorkspace(options: UseChatWorkspaceOptions) {
       name,
       path,
       level,
-      access: normalizeWorkspaceAccess(String(item.access || "")),
+      access: resolveWorkspaceAccess(String(item.access || "")),
     };
   }
 
@@ -95,11 +109,12 @@ export function useChatWorkspace(options: UseChatWorkspaceOptions) {
     if (matched) return matched.access;
     const mainWorkspace = chatWorkspaceChoices.value.find((item) => item.level === "main");
     if (mainWorkspace) return mainWorkspace.access;
-    return "approval";
+    return defaultWorkspaceAccess();
   });
   const chatWorkspacePermissionLabel = computed(() => {
     if (chatWorkspaceAutonomousMode.value) return t("chat.workspaceStatusPermissionAutonomous");
     if (chatWorkspaceEffectiveAccess.value === "full_access") return t("chat.workspaceStatusPermissionFull");
+    if (chatWorkspaceEffectiveAccess.value === "read_only") return t("chat.workspaceStatusPermissionReadOnly");
     return t("chat.workspaceStatusPermissionApproval");
   });
   const chatWorkspaceWorkModeLabel = computed(() => {
@@ -230,7 +245,8 @@ export function useChatWorkspace(options: UseChatWorkspaceOptions) {
 
   function openChatWorkspacePicker() {
     chatWorkspacePickerOpen.value = true;
-    // Git 探测只允许由用户显式打开工作目录面板触发，不能跟随前端刷新或会话切换。
+    // 远程联系人没有本地仓库可切，不发起 git 探测；本地会话的探测只允许由显式打开面板触发。
+    if (options.isRemoteConversation.value) return;
     void checkChatWorkspaceGitRoot(chatWorkspaceRootPath.value);
   }
 
@@ -319,7 +335,9 @@ export function useChatWorkspace(options: UseChatWorkspaceOptions) {
     const previousBranch = chatWorkspaceBranch.value;
     const previousRecordedBranch = chatWorkspaceRecordedBranch.value;
     // 统一权限：全部目录共享同一 access（取主目录或首个），避免旧按目录分离
-    const unifiedAccess = normalizeWorkspaceAccess(String(workspaces.find((w) => w.level === "main")?.access || workspaces[0]?.access || "approval"));
+    const unifiedAccess = resolveWorkspaceAccess(
+      String(workspaces.find((w) => w.level === "main")?.access || workspaces[0]?.access || ""),
+    );
     const normalizedWorkspaces = workspaces.map((w) => ({ ...w, access: unifiedAccess as ChatWorkspaceChoice["access"] }));
     applyChatWorkspaceDraft(normalizedWorkspaces);
     chatWorkspaceAutonomousMode.value = Boolean(autonomousMode);

@@ -1,11 +1,17 @@
 import { ref } from "vue";
 import { describe, expect, it, vi } from "vitest";
-import type { ShellWorkMode } from "../../../types/app";
+import type { ShellWorkMode, ShellWorkspaceAccess } from "../../../types/app";
 import { useChatWorkspacePickerFlow } from "./use-chat-workspace-picker-flow";
 
-function createFlow(access: "approval" | "full_access" = "approval", mode: ShellWorkMode = "worktree", gitRootOk = true) {
+function createFlow(
+  access: ShellWorkspaceAccess = "approval",
+  mode: ShellWorkMode = "worktree",
+  gitRootOk = true,
+  remote = false,
+) {
   const saveChatWorkspaces = vi.fn(async () => undefined);
   const setStatus = vi.fn();
+  const checkChatWorkspaceGitRoot = vi.fn(async () => gitRootOk);
   const flow = useChatWorkspacePickerFlow({
     chatWorkspaceChoices: ref([{
       id: "main-workspace",
@@ -19,6 +25,7 @@ function createFlow(access: "approval" | "full_access" = "approval", mode: Shell
     chatWorkspaceBranch: ref(""),
     chatWorkspaceWorktreePath: ref(""),
     chatWorkspaceWorktreeExists: ref(false),
+    isRemoteConversation: ref(remote),
     openChatWorkspacePickerBase: vi.fn(),
     closeChatWorkspacePickerBase: vi.fn(),
     saveChatWorkspaces,
@@ -27,10 +34,10 @@ function createFlow(access: "approval" | "full_access" = "approval", mode: Shell
     workspaceAlreadyExistsText: "目录已存在",
     worktreeRequiresApprovalText: "工作树模式至少需要审批权限。",
     worktreeUnavailableText: "目录不是 Git 根目录",
-    checkChatWorkspaceGitRoot: vi.fn(async () => gitRootOk),
+    checkChatWorkspaceGitRoot,
   });
   flow.openChatWorkspacePicker();
-  return { flow, saveChatWorkspaces, setStatus };
+  return { flow, saveChatWorkspaces, setStatus, checkChatWorkspaceGitRoot };
 }
 
 describe("useChatWorkspacePickerFlow", () => {
@@ -63,6 +70,21 @@ describe("useChatWorkspacePickerFlow", () => {
       "feat/relay",
       "E:/repo/.pai/.worktree/20260921-a1b2c3d4",
     );
+  });
+  it("远程会话保留 read_only，不收敛成审批", async () => {
+    const { flow, saveChatWorkspaces } = createFlow("read_only", "directory", true, true);
+    flow.setChatWorkspaceAccess("read_only");
+    await flow.saveChatWorkspacePicker();
+    const firstCall = saveChatWorkspaces.mock.calls[0] as unknown as [Array<{ access: string }>];
+    expect(firstCall?.[0]?.[0]?.access).toBe("read_only");
+  });
+  it("远程会话不进入工作树模式，也不查 git 根", async () => {
+    const { flow, saveChatWorkspaces, checkChatWorkspaceGitRoot } = createFlow("read_only", "worktree", true, true);
+    flow.setChatWorkspaceWorkMode("worktree");
+    expect(flow.chatWorkspaceDraftWorkMode.value).toBe("directory");
+    await flow.saveChatWorkspacePicker();
+    expect(checkChatWorkspaceGitRoot).not.toHaveBeenCalled();
+    expect(saveChatWorkspaces).toHaveBeenCalledWith(expect.any(Array), false, "directory", "", "");
   });
   it("keeps the worktree binding when the branch is checked out in-place", async () => {
     const { flow, saveChatWorkspaces } = createFlow("approval", "worktree", true);

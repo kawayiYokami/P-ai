@@ -355,6 +355,15 @@ export function useChatWindowApp() {
       if (isRemoteContactConversation) updateChatLeftPanelMode("contact");
     },
   );
+  // 远程会话的权限档只有只读 / 完全；工作区面板与设置页都按这个归属切换选项。
+  const currentConversationIsRemoteContact = computed(() => {
+    const conversationId = String(currentChatConversationId.value || "").trim();
+    if (!conversationId) return false;
+    return remoteImContactConversations.value.some(
+      (item: { conversationId?: string }) =>
+        String(item?.conversationId || "").trim() === conversationId,
+    );
+  });
   const { setConversationPlanMode } = shellData.conversationPlanMode;
   const {
     refreshActiveGoalTask,
@@ -529,6 +538,7 @@ export function useChatWindowApp() {
     currentForegroundApiConfigId,
     currentForegroundAgentId,
     currentChatConversationId,
+    currentConversationIsRemoteContact,
     setStatus,
     setStatusError,
     tr,
@@ -643,6 +653,7 @@ export function useChatWindowApp() {
     currentForegroundAgentId,
     currentForegroundConversationSummary,
     currentChatConversationId,
+    currentConversationIsRemoteContact,
     currentChatPreferredApiConfigId,
     currentChatTodos,
     currentChatQuestions,
@@ -1190,6 +1201,7 @@ export function useChatWindowApp() {
     resetGeneratedTheme,
     config,
     currentChatConversationId,
+    currentConversationIsRemoteContact,
     currentChatPreferredApiConfigId,
     personas,
     assistantAgentId,

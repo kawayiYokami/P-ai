@@ -553,14 +553,15 @@
                       <div class="pt-3 border-t border-base-200 space-y-2.5">
                         <div class="flex items-center justify-between px-1">
                           <div class="font-medium text-xs">{{ t("config.remoteIm.workspace") }}</div>
-                          <span class="text-caption opacity-50">{{ t("config.remoteIm.systemWorkspaceReadonly") }}</span>
                         </div>
                         <div class="space-y-2">
                           <WorkspaceConfigCard
                             :main-path="contactMainPath"
                             :secondary-paths="contactSecondaryPaths"
                             :access="contactUnifiedAccess"
+                            :access-options="REMOTE_WORKSPACE_ACCESS_OPTIONS"
                             :available-workspaces="contactAvailableWorkspaces"
+                            :show-git-features="false"
                             @update:main-path="onContactMainPathUpdate"
                             @update:access="onContactAccessUpdate"
                             @add-secondary="onContactAddSecondary"
@@ -1353,7 +1354,6 @@
                 :disabled="!batchSettingsWizard.fields.workspaceAccess"
               >
                 <option value="read_only">{{ t("config.tools.workspaceAccessReadOnly") }}</option>
-                <option value="approval">{{ t("config.tools.workspaceAccessApproval") }}</option>
                 <option value="full_access">{{ t("config.tools.workspaceAccessFullAccess") }}</option>
               </select>
             </div>
@@ -1684,6 +1684,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import { invokeTauri, openTransportFileDialog } from "../../../../services/tauri-api";
 import type { AppConfig, LegacyShellWorkspaceAccess, PersonaProfile, RemoteImChannelConfig, RemoteImContact, RemoteImContactGroup, RemoteImPlatform, ShellWorkspace, ShellWorkspaceAccess } from "../../../../types/app";
+import { normalizeRemoteWorkspaceAccess } from "../../../../utils/shell-workspaces";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import type { SettingsBreadcrumbBadge, SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
 import AgentPersonaSelect from "../../../shared/components/AgentPersonaSelect.vue";
@@ -2322,15 +2323,17 @@ function buildContactDraftFromContact(item: RemoteImContact): ContactEditDraft {
   return {
     boundAgentId: String(item.boundAgentId || "").trim() || "support",
     activationKeywordsText: item.activationKeywords.join(", "),
-    shellWorkspaces: (item as any).shellWorkspaces
-      ? (item as any).shellWorkspaces.filter((ws: any) => ws.level !== "system").map((ws: any) => ({
-          id: ws.id || crypto.randomUUID(),
-          name: ws.name || "",
-          path: ws.path || "",
-          level: ws.level || "secondary",
-          access: ws.access || "full_access",
-        }))
-      : [],
+    // 列表接口已把绑定会话的 Conversation.shell_workspaces 回填到此字段；
+    // Contact 旧字段只供数据迁移读取，业务侧不再使用。远程会话权限档只保留只读 / 完全。
+    shellWorkspaces: (item.shellWorkspaces || [])
+      .filter((ws) => ws.level !== "system")
+      .map((ws) => ({
+        id: ws.id || crypto.randomUUID(),
+        name: ws.name || "",
+        path: ws.path || "",
+        level: ws.level || "secondary",
+        access: normalizeRemoteWorkspaceAccess(String(ws.access || "")),
+      })),
   };
 }
 
@@ -3448,11 +3451,14 @@ const contactSecondaryPaths = computed(() => {
     .filter(Boolean);
 });
 
+/** 远程联系人会话的合法权限档：只读 / 完全，绝不出现审批 */
+const REMOTE_WORKSPACE_ACCESS_OPTIONS: ShellWorkspaceAccess[] = ["read_only", "full_access"];
+
 const contactUnifiedAccess = computed<ShellWorkspaceAccess>(() => {
-  if (!contactDraft.value?.shellWorkspaces?.length) return "approval";
+  if (!contactDraft.value?.shellWorkspaces?.length) return "read_only";
   const main = contactDraft.value.shellWorkspaces.find((ws) => ws.level === "main");
-  const raw = String(main?.access || contactDraft.value.shellWorkspaces[0]?.access || "approval").trim();
-  return (raw === "full_access" ? "full_access" : "approval") as ShellWorkspaceAccess;
+  const raw = String(main?.access || contactDraft.value.shellWorkspaces[0]?.access || "");
+  return normalizeRemoteWorkspaceAccess(raw);
 });
 
 const contactAvailableWorkspaces = computed(() => {
@@ -3473,8 +3479,9 @@ const contactAvailableWorkspaces = computed(() => {
     }
   }
 
-  // 2. 全局配置里的工作区供联系人挑选
+  // 2. 全局配置里的非助理空间工作区供联系人挑选（助理空间本体禁止进入远程会话视野）
   for (const ws of props.config.shellWorkspaces || []) {
+    if (ws.level === "system") continue;
     const p = String(ws.path || "").trim();
     if (p && !seenPaths.has(p.toLowerCase())) {
       seenPaths.add(p.toLowerCase());
@@ -3482,7 +3489,7 @@ const contactAvailableWorkspaces = computed(() => {
         id: ws.id || p,
         name: ws.name || p.replace(/[/\\]+$/, "").split(/[/\\]/).pop() || p,
         path: ws.path,
-        access: (ws.access || "approval") as ShellWorkspaceAccess,
+        access: normalizeRemoteWorkspaceAccess(String(ws.access || "")),
       });
     }
   }
@@ -4518,7 +4525,6 @@ function apiConfigLabelById(apiConfigId: string): string {
 
 function workspaceAccessLabel(access: string): string {
   if (access === "full_access") return t("config.tools.workspaceAccessFullAccess");
-  if (access === "approval") return t("config.tools.workspaceAccessApproval");
   return t("config.tools.workspaceAccessReadOnly");
 }
 

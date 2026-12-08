@@ -1290,7 +1290,6 @@
       "responseGuidanceHint": "仅在“智能判断”时生效。秘书会把最近 7 条消息和本批新消息交给快速模型，并参考这里的规则判断是否需要回复。",
       "patienceExit": "耐心离场",
       "workspace": "工作目录",
-      "systemWorkspaceReadonly": "系统目录始终存在且只读",
       "noCustomWorkspace": "未配置自定义工作目录，联系人会话仅有系统目录（只读）",
       "logModeDirect": "直接入队",
       "logModeQueued": "排队入队",

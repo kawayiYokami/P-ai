@@ -53,9 +53,9 @@
         </template>
       </EcallDropdown>
 
-      <!-- 工作树与分支一体化双段胶囊：非 git 目录整块不渲染 -->
+      <!-- 工作树与分支一体化双段胶囊：非 git 目录或远程联系人会话整块不渲染 -->
       <div
-        v-if="gitRootAvailable"
+        v-if="showGitFeatures && gitRootAvailable"
         class="flex h-9 shrink-0 items-stretch overflow-hidden rounded-field border border-base-content/10 bg-base-100 transition-colors"
       >
         <!-- 左段：工作树下拉 -->
@@ -209,7 +209,7 @@
     <div class="flex w-full flex-wrap items-center justify-center gap-2">
       <div class="flex shrink-0 items-center rounded-selector border border-base-content/10 bg-base-content/5 p-0.5">
         <button
-          v-for="accessOption in ACCESS_OPTIONS"
+          v-for="accessOption in accessOptions"
           :key="accessOption"
           type="button"
           class="rounded-selector px-3.5 py-2 text-xs font-medium leading-none transition-colors"
@@ -411,9 +411,9 @@ type WorkspaceOption = {
   access: ShellWorkspaceAccess;
 };
 
-const ACCESS_OPTIONS = ["approval", "full_access"] as const;
 const ACCESS_LABEL_KEY: Record<ShellWorkspaceAccess, string> = {
   approval: "Approval",
+  read_only: "ReadOnly",
   full_access: "FullAccess",
 };
 
@@ -421,6 +421,8 @@ const props = withDefaults(defineProps<{
   mainPath: string;
   secondaryPaths?: string[];
   access: ShellWorkspaceAccess;
+  /** 可选权限档：本地会话给审计/完全，远程会话给只读/完全 */
+  accessOptions?: ShellWorkspaceAccess[];
   workMode?: ShellWorkMode;
   selectedBranch?: string;
   /** 当前选中的工作树路径（主树=仓库根/空串）；空串表示跟随主工作树 */
@@ -432,8 +434,11 @@ const props = withDefaults(defineProps<{
   /** 检出分支后同步「本会话工作分支」记录 */
   syncWorkspaceBranch?: (workspacePath: string) => Promise<void>;
   gitRootCheck?: (path: string) => Promise<boolean>;
+  /** 远程联系人会话没有本地仓库可切：不渲染工作树/分支选择器，也不发起 git 查询 */
+  showGitFeatures?: boolean;
 }>(), {
   secondaryPaths: () => [],
+  accessOptions: () => ["approval", "full_access"],
   workMode: "directory",
   selectedBranch: "",
   selectedWorktreePath: "",
@@ -441,6 +446,7 @@ const props = withDefaults(defineProps<{
   hideAddWorkspace: false,
   dropdownTeleport: true,
   dropdownTeleportTo: "body",
+  showGitFeatures: true,
 });
 
 const emit = defineEmits<{
@@ -665,12 +671,13 @@ let gitCheckSeq = 0;
 async function runGitRootCheck(main: string) {
   const seq = ++gitCheckSeq;
   const normalized = stripExtendedPathPrefix(String(main || "").trim());
-  if (!normalized) {
+  if (!normalized || !props.showGitFeatures) {
     gitRootAvailable.value = false;
     gitCheckMessage.value = "";
     checkoutError.value = "";
     worktreeEntries.value = [];
     branchEntries.value = [];
+    worktreeBranchMap.value = {};
     return;
   }
   checkoutError.value = "";
@@ -992,10 +999,17 @@ watch(
 );
 
 watch(
+  () => props.showGitFeatures,
+  () => {
+    void runGitRootCheck(props.mainPath);
+  },
+);
+
+watch(
   () => effectiveTargetWorktreePath.value,
   (nextTarget, prevTarget) => {
     worktreeDropdownOpen.value = false;
-    if (gitRootAvailable.value && nextTarget && !isSamePath(nextTarget, prevTarget)) {
+    if (props.showGitFeatures && gitRootAvailable.value && nextTarget && !isSamePath(nextTarget, prevTarget)) {
       void loadBranches(nextTarget);
     }
   },

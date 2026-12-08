@@ -1290,7 +1290,6 @@
       "responseGuidanceHint": "Only applies to Smart Judge. The secretary sends the latest 7 messages and this batch to the fast model, then uses these rules to decide whether to reply.",
       "patienceExit": "Patient Exit",
       "workspace": "Workspace",
-      "systemWorkspaceReadonly": "The system workspace always exists and is read-only",
       "noCustomWorkspace": "No custom workspace configured. Contact conversations only have the system workspace (read-only).",
       "logModeDirect": "Direct Queue",
       "logModeQueued": "Queued",

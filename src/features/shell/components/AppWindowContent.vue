@@ -315,7 +315,7 @@
               :workspace-name="currentChatWorkspaceDisplayName"
               :workspace-root-path="currentChatWorkspaceRootPath"
               :workspaces="currentChatWorkspaces"
-              :workspace-access="currentChatWorkspaces.find((item) => item.level === 'main')?.access || 'approval'"
+              :workspace-access="currentChatSideWorkspaceAccess"
               :current-theme="currentTheme"
               :terminal-approvals="terminalApprovals"
               :terminal-approval-resolving="terminalApprovalResolving"
@@ -380,7 +380,7 @@
               :workspace-name="currentChatWorkspaceDisplayName"
               :workspace-root-path="currentChatWorkspaceRootPath"
               :workspaces="currentChatWorkspaces"
-              :workspace-access="currentChatWorkspaces.find((item) => item.level === 'main')?.access || 'approval'"
+              :workspace-access="currentChatSideWorkspaceAccess"
               :current-theme="currentTheme"
               :terminal-approvals="terminalApprovals"
               :terminal-approval-resolving="terminalApprovalResolving"
@@ -1183,6 +1183,13 @@ const currentRemoteContactConversation = computed(() =>
   (props.remoteImContactConversations || []).find(
     (item) => String(item?.conversationId || "").trim() === String(props.currentChatConversationId || "").trim(),
   ) || null,
+);
+
+// 侧聊/组员面板的输入区只承载本地权限档；远程只读在工作区面板单独展示，这里不引入第三档。
+const currentChatSideWorkspaceAccess = computed<"approval" | "full_access">(() =>
+  (props.currentChatWorkspaces || []).find((item) => item.level === "main")?.access === "full_access"
+    ? "full_access"
+    : "approval",
 );
 
 const isGroupChatConversation = computed(() =>

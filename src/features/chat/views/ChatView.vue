@@ -3429,32 +3429,33 @@ watch(
 
 
 
-const currentWorkspacePermissionKind = computed<"approval" | "full_access" | "autonomous">(() => {
+const currentWorkspacePermissionKind = computed<"approval" | "read_only" | "full_access" | "autonomous">(() => {
   if (props.currentWorkspaceAutonomousMode) return "autonomous";
   const targetPath = String(props.currentWorkspaceRootPath || "").trim().toLowerCase();
   const workspaceList = Array.isArray(props.workspaces) ? props.workspaces : [];
   const matched = workspaceList.find((item) => String(item.path || "").trim().toLowerCase() === targetPath);
-  if (matched?.access === "approval" || matched?.access === "full_access") {
+  if (matched?.access === "approval" || matched?.access === "read_only" || matched?.access === "full_access") {
     return matched.access;
   }
   const mainWorkspace = workspaceList.find((item) => String(item.level || "").trim() === "main");
-  if (mainWorkspace?.access === "approval" || mainWorkspace?.access === "full_access") {
+  if (mainWorkspace?.access === "approval" || mainWorkspace?.access === "read_only" || mainWorkspace?.access === "full_access") {
     return mainWorkspace.access;
   }
-  return "approval";
+  return activeConversationIsRemoteContact.value ? "read_only" : "approval";
 });
 
-// 草稿卡片回显用：不含 autonomous 分支的纯权限值
+// 草稿卡片回显用：草稿只可能是本地会话，权限档保持审批 / 完全。
+// 远程会话的只读档由 currentWorkspacePermissionKind 负责展示，不进入草稿卡片。
 const currentWorkspaceAccess = computed<"approval" | "full_access">(() => {
   const targetPath = String(props.currentWorkspaceRootPath || "").trim().toLowerCase();
   const workspaceList = Array.isArray(props.workspaces) ? props.workspaces : [];
   const matched = workspaceList.find((item) => String(item.path || "").trim().toLowerCase() === targetPath);
-  if (matched?.access === "approval" || matched?.access === "full_access") {
-    return matched.access;
+  if (matched?.access === "full_access") {
+    return "full_access";
   }
   const mainWorkspace = workspaceList.find((item) => String(item.level || "").trim() === "main");
-  if (mainWorkspace?.access === "approval" || mainWorkspace?.access === "full_access") {
-    return mainWorkspace.access;
+  if (mainWorkspace?.access === "full_access") {
+    return "full_access";
   }
   return "approval";
 });
@@ -5029,11 +5030,11 @@ const conversationDisplaySections = computed<ConversationSection[]>(() => {
 });
 
 // 草稿下拉唯一真相源：持久化 recent + 侧边栏全量分组，去重合并纯函数，永久只增不减
-const draftWorkspaceOptions = computed<Array<{ id: string; name: string; path: string; access: ShellWorkspace["access"] }>>(() => {
+const draftWorkspaceOptions = computed<Array<{ id: string; name: string; path: string; access: "approval" | "full_access" }>>(() => {
   const allItems = (props.conversationItems || props.unarchivedConversationItems || []) as ChatConversationOverviewItem[];
   const sidebarPaths = buildWorkspaceConversationSections(allItems, { defaultWorkspaceTitle: t("chat.defaultWorkspace"), locale: locale.value }).map((s) => String(s.workspaceRootPath || "").trim()).filter(Boolean);
   const merged = [...recentWorkspacePaths.value, ...sidebarPaths];
-  const deduped = new Map<string, { id: string; name: string; path: string; access: ShellWorkspace["access"] }>();
+  const deduped = new Map<string, { id: string; name: string; path: string; access: "approval" | "full_access" }>();
   for (const rawPath of merged) {
     const path = stripExtendedPathPrefix(String(rawPath || "").trim()).replace(/\/+$/, "");
     if (!path) continue;

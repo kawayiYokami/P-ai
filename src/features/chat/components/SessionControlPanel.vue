@@ -101,7 +101,7 @@ const props = defineProps<{
   workspaceButtonLabel: string;
   workspaceButtonName: string;
   workspaceButtonDisabled?: boolean;
-  workspacePermissionKind?: "approval" | "full_access" | "autonomous";
+  workspacePermissionKind?: "approval" | "read_only" | "full_access" | "autonomous";
   autoPushActive?: boolean;
   delegates: ConversationDelegateStatusSummary[];
   runningTimerCount?: number;

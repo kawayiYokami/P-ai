@@ -400,7 +400,7 @@ const props = withDefaults(defineProps<{
   workspaceButtonLabel: string;
   workspaceButtonName: string;
   workspaceButtonDisabled?: boolean;
-  workspacePermissionKind?: "approval" | "full_access" | "autonomous";
+  workspacePermissionKind?: "approval" | "read_only" | "full_access" | "autonomous";
   autoPushActive?: boolean;
   mentionEntries: ChatMentionEntry[];
   selectedMentionKeys: string[];

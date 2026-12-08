@@ -2,7 +2,11 @@ import { ref, type Ref } from "vue";
 import { openTransportWorkspaceDirectory } from "../../../services/tauri-api";
 import type { ChatWorkspaceChoice } from "./use-chat-workspace";
 import type { ShellWorkMode } from "../../../types/app";
-import { normalizeShellWorkMode, normalizeWorkspaceAccess } from "../../../utils/shell-workspaces";
+import {
+  normalizeRemoteWorkspaceAccess,
+  normalizeShellWorkMode,
+  normalizeWorkspaceAccess,
+} from "../../../utils/shell-workspaces";
 
 type UseChatWorkspacePickerFlowOptions = {
   chatWorkspaceChoices: Ref<ChatWorkspaceChoice[]>;
@@ -11,6 +15,8 @@ type UseChatWorkspacePickerFlowOptions = {
   chatWorkspaceBranch: Ref<string>;
   chatWorkspaceWorktreePath: Ref<string>;
   chatWorkspaceWorktreeExists: Ref<boolean>;
+  /** 远程会话权限档只有只读 / 完全；本地会话只有审批 / 完全 */
+  isRemoteConversation: Ref<boolean>;
   openChatWorkspacePickerBase: () => void;
   closeChatWorkspacePickerBase: () => void;
   saveChatWorkspaces: (items: ChatWorkspaceChoice[], autonomousMode?: boolean, workMode?: ShellWorkMode, shellWorkBranch?: string, shellWorktreePath?: string) => Promise<void>;
@@ -23,6 +29,14 @@ type UseChatWorkspacePickerFlowOptions = {
 };
 
 export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOptions) {
+  function normalizeAccess(raw: string): ChatWorkspaceChoice["access"] {
+    return options.isRemoteConversation.value
+      ? normalizeRemoteWorkspaceAccess(raw)
+      : normalizeWorkspaceAccess(raw);
+  }
+  function defaultAccess(): ChatWorkspaceChoice["access"] {
+    return options.isRemoteConversation.value ? "read_only" : "approval";
+  }
   const chatWorkspaceDraftChoices = ref<ChatWorkspaceChoice[]>([]);
   const chatWorkspaceDraftAutonomousMode = ref(false);
   const chatWorkspaceDraftWorkMode = ref<ShellWorkMode>("directory");
@@ -45,7 +59,10 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
   function syncChatWorkspaceDraftFromCurrentState() {
     chatWorkspaceDraftChoices.value = cloneChatWorkspaceChoices(options.chatWorkspaceChoices.value);
     chatWorkspaceDraftAutonomousMode.value = Boolean(options.chatWorkspaceAutonomousMode.value);
-    chatWorkspaceDraftWorkMode.value = normalizeShellWorkMode(String(options.chatWorkspaceWorkMode.value || ""));
+    // 远程联系人没有本地仓库，强制回到目录模式，避免残留的工作树意图进入保存链路。
+    chatWorkspaceDraftWorkMode.value = options.isRemoteConversation.value
+      ? "directory"
+      : normalizeShellWorkMode(String(options.chatWorkspaceWorkMode.value || ""));
     const persistedBranch = String(options.chatWorkspaceBranch.value || "").trim();
     chatWorkspaceDraftWorktreePath.value = String(options.chatWorkspaceWorktreePath.value || "").trim();
     chatWorkspaceDraftError.value = "";
@@ -86,7 +103,7 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
       return;
     }
     const hasMain = draft.some((item) => item.level === "main");
-    const unifiedAccess = normalizeWorkspaceAccess(String(draft.find((w) => w.level === "main")?.access || draft[0]?.access || "approval"));
+    const unifiedAccess = normalizeAccess(String(draft.find((w) => w.level === "main")?.access || draft[0]?.access || ""));
     draft.push({
       id: `conversation-workspace-${Math.random().toString(36).slice(2, 8)}`,
       name: normalized.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || normalized,
@@ -102,7 +119,7 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
     const draft: ChatWorkspaceChoice[] = cloneChatWorkspaceChoices(chatWorkspaceDraftChoices.value).map((item): ChatWorkspaceChoice => {
       if (item.level === "system") return item;
       if (item.id === workspaceId) {
-        return { ...item, level: "main", access: item.access || "approval" };
+        return { ...item, level: "main", access: item.access || defaultAccess() };
       }
       if (item.level === "main") {
         return { ...item, level: "secondary" };
@@ -114,7 +131,7 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
 
   function setChatWorkspaceAccess(access: ChatWorkspaceChoice["access"]) {
     chatWorkspaceDraftError.value = "";
-    const normalized = normalizeWorkspaceAccess(String(access || ""));
+    const normalized = normalizeAccess(String(access || ""));
     const draft = cloneChatWorkspaceChoices(chatWorkspaceDraftChoices.value).map((item) => {
       if (item.level === "system") return item;
       return { ...item, access: normalized as ChatWorkspaceChoice["access"] };
@@ -159,6 +176,10 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
 
   function setChatWorkspaceWorkMode(mode: ShellWorkMode) {
     chatWorkspaceDraftError.value = "";
+    if (options.isRemoteConversation.value) {
+      chatWorkspaceDraftWorkMode.value = "directory";
+      return;
+    }
     const next = normalizeShellWorkMode(String(mode || ""));
     chatWorkspaceDraftWorkMode.value = next;
   }
@@ -198,7 +219,7 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
     const hasMain = draft.some((item) => item.level === "main");
     if (hasMain) {
       const newDraft = draft.map((item) => item.level === "main" ? { ...item, level: "secondary" as const } : item);
-      const unifiedAccess = normalizeWorkspaceAccess(String(newDraft.find((w) => w.level === "secondary")?.access || newDraft[0]?.access || "approval"));
+      const unifiedAccess = normalizeAccess(String(newDraft.find((w) => w.level === "secondary")?.access || newDraft[0]?.access || ""));
       newDraft.push({
         id: `conversation-workspace-${Math.random().toString(36).slice(2, 8)}`,
         name: normalized.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || normalized,
@@ -208,7 +229,7 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
       });
       chatWorkspaceDraftChoices.value = newDraft;
     } else {
-      const unifiedAccess = normalizeWorkspaceAccess(String(draft[0]?.access || "approval"));
+      const unifiedAccess = normalizeAccess(String(draft[0]?.access || ""));
       draft.push({
         id: `conversation-workspace-${Math.random().toString(36).slice(2, 8)}`,
         name: normalized.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || normalized,
@@ -230,7 +251,7 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
       options.setStatus(options.workspaceAlreadyExistsText);
       return;
     }
-    const unifiedAccess = normalizeWorkspaceAccess(String(draft.find((w) => w.level === "main")?.access || draft[0]?.access || "approval"));
+    const unifiedAccess = normalizeAccess(String(draft.find((w) => w.level === "main")?.access || draft[0]?.access || ""));
     draft.push({
       id: `conversation-workspace-${Math.random().toString(36).slice(2, 8)}`,
       name: normalized.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || normalized,
@@ -252,7 +273,10 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
     if (chatWorkspacePickerSaving.value) return;
     chatWorkspacePickerSaving.value = true;
     try {
-      const normalizedMode = normalizeShellWorkMode(String(chatWorkspaceDraftWorkMode.value || ""));
+      // 远程联系人只有目录模式：不查 git 根，也不落分支/工作树。
+      const normalizedMode = options.isRemoteConversation.value
+        ? "directory"
+        : normalizeShellWorkMode(String(chatWorkspaceDraftWorkMode.value || ""));
       const draft = cloneChatWorkspaceChoices(chatWorkspaceDraftChoices.value);
       // 旧 read_only 已迁移为 approval，此处仅保留 Git 根校验提示，worktree 不再阻断
       if (normalizedMode === "worktree") {

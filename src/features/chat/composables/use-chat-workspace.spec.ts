@@ -47,14 +47,28 @@ async function flush() {
   for (let i = 0; i < 5; i += 1) await Promise.resolve();
 }
 
-function createWorkspace(conversationId: string) {
+function createWorkspace(conversationId: string, remote = false) {
   const activeConversationId = ref(conversationId);
   const workspace = useChatWorkspace({
     activeConversationId: computed(() => activeConversationId.value),
+    isRemoteConversation: computed(() => remote),
     setStatus: vi.fn(),
     setStatusError: vi.fn(),
   });
   return { activeConversationId, workspace };
+}
+
+function workspaceWithAccess(rootPath: string, access: "approval" | "read_only" | "full_access") {
+  return {
+    ...workspaceState(rootPath),
+    workspaces: [{
+      id: "workspace-under-test",
+      name: "workspace-under-test",
+      path: rootPath,
+      level: "main",
+      access,
+    }],
+  };
 }
 
 describe("useChatWorkspace 工作区刷新竞态", () => {
@@ -125,6 +139,58 @@ describe("useChatWorkspace 工作区刷新竞态", () => {
     await Promise.all([first, second]);
 
     expect(workspace.chatWorkspaceRootPath.value).toBe("E:/repo-new");
+  });
+});
+
+describe("useChatWorkspace 权限档归属", () => {
+  beforeEach(() => {
+    invokeTauriMock.mockReset();
+    gitPanelBranchMock.mockReset();
+  });
+
+  it("远程会话保留 read_only，不收敛成审批", async () => {
+    const { workspace } = createWorkspace("conv-remote", true);
+    invokeTauriMock.mockResolvedValueOnce(workspaceWithAccess("E:/remote-contacts/c1", "read_only"));
+
+    await workspace.refreshChatWorkspaceState();
+
+    expect(workspace.chatWorkspaceChoices.value[0]?.access).toBe("read_only");
+    expect(workspace.chatWorkspacePermissionLabel.value).toBe("chat.workspaceStatusPermissionReadOnly");
+  });
+
+  it("本地会话历史 read_only 收敛为审批", async () => {
+    const { workspace } = createWorkspace("conv-local", false);
+    invokeTauriMock.mockResolvedValueOnce(workspaceWithAccess("E:/repo-local", "read_only"));
+
+    await workspace.refreshChatWorkspaceState();
+
+    expect(workspace.chatWorkspaceChoices.value[0]?.access).toBe("approval");
+    expect(workspace.chatWorkspacePermissionLabel.value).toBe("chat.workspaceStatusPermissionApproval");
+  });
+
+  it("远程会话打开面板不发起 git 探测", async () => {
+    const { workspace } = createWorkspace("conv-remote", true);
+    invokeTauriMock.mockResolvedValueOnce(workspaceState("E:/remote-contacts/c1"));
+    await workspace.refreshChatWorkspaceState();
+    invokeTauriMock.mockClear();
+
+    workspace.openChatWorkspacePicker();
+    await flush();
+
+    expect(invokeTauriMock).not.toHaveBeenCalledWith("workspace.gitRootCheck", expect.anything());
+  });
+
+  it("本地会话打开面板仍发起 git 探测", async () => {
+    const { workspace } = createWorkspace("conv-local", false);
+    invokeTauriMock.mockResolvedValueOnce(workspaceState("E:/repo-local"));
+    await workspace.refreshChatWorkspaceState();
+    invokeTauriMock.mockClear();
+    invokeTauriMock.mockResolvedValueOnce({ isGitRoot: true, checked: true });
+
+    workspace.openChatWorkspacePicker();
+    await flush();
+
+    expect(invokeTauriMock).toHaveBeenCalledWith("workspace.gitRootCheck", { workspacePath: "E:/repo-local" });
   });
 });
 

@@ -61,7 +61,7 @@ const props = defineProps<{
   showWorkspaceButton?: boolean;
   workspaceButtonDisabled?: boolean;
   workspaceWorkMode?: ShellWorkMode;
-  workspacePermissionKind?: "approval" | "full_access" | "autonomous";
+  workspacePermissionKind?: "approval" | "read_only" | "full_access" | "autonomous";
   autoPushActive?: boolean;
 }>();
 
@@ -83,6 +83,7 @@ const workspaceModeText = computed(() =>
 const workspacePermissionText = computed(() => {
   if (props.workspacePermissionKind === "autonomous") return t("chat.workspaceStatusPermissionAutonomous");
   if (props.workspacePermissionKind === "full_access") return t("chat.workspaceStatusPermissionFull");
+  if (props.workspacePermissionKind === "read_only") return t("chat.workspaceStatusPermissionReadOnly");
   return t("chat.workspaceStatusPermissionApproval");
 });
 const autoPushTitle = computed(() => t("chat.autoPush.activeHint"));

@@ -13,11 +13,13 @@
           :main-path="mainPath"
           :secondary-paths="secondaryPaths"
           :access="unifiedAccess"
+          :access-options="accessOptions"
           :work-mode="workMode"
           :selected-branch="selectedBranch"
           :selected-worktree-path="worktreePath"
           :available-workspaces="availableWorkspaceOptions"
           :hide-add-workspace="hideAddWorkspace"
+          :show-git-features="showGitFeatures"
           :sync-workspace-branch="syncWorkspaceBranch"
           @update:main-path="onMainPathUpdate"
           @update:access="onAccessUpdate"
@@ -66,13 +68,18 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import WorkspaceConfigCard from "../../../shared/components/WorkspaceConfigCard.vue";
 import type { ChatWorkspaceChoice } from "../../composables/use-chat-workspace";
-import type { ShellWorkMode } from "../../../../types/app";
-import { normalizeWorkspaceAccess } from "../../../../utils/shell-workspaces";
+import type { ShellWorkspaceAccess, ShellWorkMode } from "../../../../types/app";
+import {
+  normalizeRemoteWorkspaceAccess,
+  normalizeWorkspaceAccess,
+} from "../../../../utils/shell-workspaces";
 
 const props = withDefaults(defineProps<{
   open: boolean;
   saving: boolean;
   workspaces: ChatWorkspaceChoice[];
+  /** 可选权限档：本地给审批/完全，远程给只读/完全 */
+  accessOptions?: ShellWorkspaceAccess[];
   autonomousMode: boolean;
   workMode: ShellWorkMode;
   worktreePath?: string;
@@ -81,11 +88,15 @@ const props = withDefaults(defineProps<{
   worktreeCheckMessage?: string;
   validationMessage?: string;
   hideAddWorkspace?: boolean;
+  /** 远程联系人会话不渲染工作树/分支选择器，也不发起 git 查询 */
+  showGitFeatures?: boolean;
   selectedBranch?: string;
   /** 对话框内切换分支成功后按目标目录同步「本会话工作分支」记录 */
   syncWorkspaceBranch?: (workspacePath: string) => Promise<void>;
 }>(), {
+  accessOptions: () => ["approval", "full_access"],
   hideAddWorkspace: false,
+  showGitFeatures: true,
   selectedBranch: "",
   worktreePath: "",
   worktreeExists: false,
@@ -127,10 +138,13 @@ const secondaryPaths = computed(() => {
     .filter(Boolean);
 });
 
+const allowReadOnlyAccess = computed(() => props.accessOptions.includes("read_only"));
 const unifiedAccess = computed<ChatWorkspaceChoice["access"]>(() => {
   const main = props.workspaces.find((w) => w.level === "main");
-  const raw = String(main?.access || props.workspaces[0]?.access || "approval").trim();
-  return normalizeWorkspaceAccess(raw) as ChatWorkspaceChoice["access"];
+  const raw = String(main?.access || props.workspaces[0]?.access || "").trim();
+  return (allowReadOnlyAccess.value
+    ? normalizeRemoteWorkspaceAccess(raw)
+    : normalizeWorkspaceAccess(raw)) as ChatWorkspaceChoice["access"];
 });
 
 const availableWorkspaceOptions = computed(() => {
@@ -159,7 +173,10 @@ function onMainPathUpdate(path: string) {
 }
 
 function onAccessUpdate(access: ChatWorkspaceChoice["access"]) {
-  const normalized = normalizeWorkspaceAccess(String(access || ""));
+  const raw = String(access || "");
+  const normalized = allowReadOnlyAccess.value
+    ? normalizeRemoteWorkspaceAccess(raw)
+    : normalizeWorkspaceAccess(raw);
   emit("setAccessUnified", normalized as ChatWorkspaceChoice["access"]);
   const main = props.workspaces.find((w) => w.level === "main") || props.workspaces[0];
   if (main) emit("setAccess", main.id, normalized as ChatWorkspaceChoice["access"]);

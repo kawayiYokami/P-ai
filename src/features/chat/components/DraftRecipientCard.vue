@@ -487,7 +487,7 @@ function handleMainPathUpdate(path: string) {
   void commitSave();
 }
 
-function handleAccessUpdate(access: ShellWorkspaceAccess) {
+function handleAccessUpdate(access: ShellWorkspace["access"]) {
   const normalized = normalizeAccess(access);
   if (selectedAccess.value === normalized) return;
   selectedAccess.value = normalized;

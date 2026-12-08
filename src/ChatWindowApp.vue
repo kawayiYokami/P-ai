@@ -419,6 +419,8 @@
       :open="chatWorkspacePickerOpen"
       :saving="chatWorkspacePickerSaving"
       :workspaces="chatWorkspaceDraftChoices"
+      :access-options="chatWorkspaceAccessOptions"
+      :show-git-features="chatWorkspaceShowGitFeatures"
       :autonomous-mode="chatWorkspaceDraftAutonomousMode"
       :work-mode="chatWorkspaceDraftWorkMode"
       :selected-branch="chatWorkspaceDraftBranch"
@@ -492,7 +494,7 @@
 </template>
 
 <script lang="ts">
-import { defineComponent, onBeforeUnmount } from "vue";
+import { computed, defineComponent, onBeforeUnmount } from "vue";
 import ConfigStatusToast from "./features/config/components/ConfigStatusToast.vue";
 import QuickModelUnavailableCard from "./features/config/components/QuickModelUnavailableCard.vue";
 import Win10ResizeHandles from "./features/shell/components/Win10ResizeHandles.vue";
@@ -503,6 +505,7 @@ import ShellDialogsHost from "./features/shell/components/ShellDialogsHost.vue";
 import StartupOverlay from "./features/shell/components/StartupOverlay.vue";
 import { useChatWindowApp } from "./features/chat/composables/use-chat-window-app";
 import { onTransportNotification, onTransportRemoteChatCommand, transportDraftHostWorkspaces } from "./services/tauri-api";
+import type { ShellWorkspaceAccess } from "./types/app";
 
 /** iframe 嵌入且非 VSCode 宿主时隐藏窗口栏：远程前端模式下由宿主壳层提供 header。 */
 function isEmbeddedWebHost(): boolean {
@@ -530,6 +533,13 @@ export default defineComponent({
   setup() {
     const app = useChatWindowApp();
     const embedded = isEmbeddedWebHost();
+    const chatWorkspaceAccessOptions = computed<ShellWorkspaceAccess[]>(() =>
+      app.currentConversationIsRemoteContact?.value
+        ? ["read_only", "full_access"]
+        : ["approval", "full_access"],
+    );
+    // 远程联系人没有本地仓库可切：面板不渲染工作树/分支，也不查 git。
+    const chatWorkspaceShowGitFeatures = computed(() => !app.currentConversationIsRemoteContact?.value);
 
     // 新建草稿继承「当前会话人格」：与工作区同口径，把当前会话的人格直接传给后端。
     // 仅当当前是普通未归档本地会话时继承；系统通知会话、草稿自身、远程联系人会话都返回空串，
@@ -647,6 +657,8 @@ export default defineComponent({
 
     return {
       ...app,
+      chatWorkspaceAccessOptions,
+      chatWorkspaceShowGitFeatures,
       quickModelUnavailableState,
       quickModelUnavailableModelId,
       selectQuickModelUnavailable,

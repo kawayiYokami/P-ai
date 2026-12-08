@@ -252,11 +252,12 @@ export type ImageGenerationResult = {
 
 export type ShellWorkspaceLevel = "system" | "main" | "secondary";
 
-export type ShellWorkspaceAccess = "approval" | "full_access";
+/** 本地会话：审批 / 完全；远程会话：只读 / 完全。两套权限档互不越界。 */
+export type ShellWorkspaceAccess = "approval" | "read_only" | "full_access";
 export type ShellWorkMode = "directory" | "worktree";
 /** 兼容旧数据的读写宽松类型，迁移后均归一为新枚举 */
 export type LegacyShellWorkMode = ShellWorkMode | "isolated_worktree" | "independent_worktree";
-export type LegacyShellWorkspaceAccess = ShellWorkspaceAccess | "read_only";
+export type LegacyShellWorkspaceAccess = ShellWorkspaceAccess;
 export type GithubUpdateMethod = "auto" | "direct" | "proxy";
 
 export type ShellWorkspace = {

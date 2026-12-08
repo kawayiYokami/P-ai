@@ -32,11 +32,17 @@ const LEGACY_SECONDARY_NAMES = [
 
 export const WORKSPACE_ACCESS_ORDER: ShellWorkspaceAccess[] = ["approval", "full_access"];
 
+/** 本地会话权限档：历史 read_only 收敛为 approval。 */
 export function normalizeWorkspaceAccess(value: string): ShellWorkspaceAccess {
   const normalized = String(value || "").trim().toLowerCase();
   if (normalized === "full_access") return "full_access";
-  // 旧 read_only 已废弃，统一迁移为 approval
   return "approval";
+}
+
+/** 远程会话权限档：只有显式 full_access 保留，其余（含历史 approval）一律收敛为 read_only。 */
+export function normalizeRemoteWorkspaceAccess(value: string): ShellWorkspaceAccess {
+  const normalized = String(value || "").trim().toLowerCase();
+  return normalized === "full_access" ? "full_access" : "read_only";
 }
 
 export function normalizeShellWorkMode(value: string): import("../types/app").ShellWorkMode {
