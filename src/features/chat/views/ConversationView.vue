@@ -98,7 +98,6 @@
     @approve-terminal-approval-for-session="approveTerminalApprovalForSession?.($event)"
     @approve-terminal-approval-for-workspace="approveTerminalApprovalForWorkspace?.($event)"
     :goal-active="goalActive"
-    :goal-title="goalTitleText"
     :goal-dialog-open="goalDialogOpen"
     :goal-saving="goalSaving"
     :goal-error="goalErrorText"
@@ -218,7 +217,6 @@ const {
   activeGoalTask,
   recentGoalTaskHistory,
   chatGoalActive: goalActive,
-  chatGoalTitle: goalTitleText,
   openGoalTaskDialog,
   startGoalTaskWithObjective,
   closeGoalTaskDialog,

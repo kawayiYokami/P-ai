@@ -2310,9 +2310,6 @@
     },
     "localImageUnavailable": "图片不可用",
     "goal": {
-      "buttonTitle": "启动目标",
-      "activeButtonTitle": "当前会话已有活跃目标，点击查看或停止",
-      "buttonHint": "启动一个绑定当前会话的目标",
       "activeHintShort": "目标进行中：{goal}",
       "createTitle": "启动目标",
       "updateTitle": "重新启动目标",

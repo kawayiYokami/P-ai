@@ -29,7 +29,6 @@ async function render(extra: Record<string, unknown>): Promise<string> {
       busy: false,
       frozen: false,
       goalActive: false,
-      goalTitle: "",
       showSideConversationList: false,
       activeConversationId: "conv-external",
       unarchivedConversationItems: [],

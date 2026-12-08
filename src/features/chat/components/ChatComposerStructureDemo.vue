@@ -85,7 +85,6 @@
           :busy="demoBusy"
           :frozen="false"
           :goal-active="goalActive"
-          goal-title="演示目标"
           :goal-disabled="false"
           :system-notification-mode="false"
           :remote-contact-mode="remoteContactMode"

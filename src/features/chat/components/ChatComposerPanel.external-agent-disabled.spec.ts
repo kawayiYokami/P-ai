@@ -60,7 +60,6 @@ function mountComposer(extra: Record<string, unknown> = {}) {
         busy: false,
         frozen: false,
         goalActive: false,
-        goalTitle: "",
         showSideConversationList: false,
         activeConversationId: "conv-external",
         unarchivedConversationItems: [],

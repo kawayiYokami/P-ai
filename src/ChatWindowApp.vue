@@ -175,7 +175,6 @@
       :current-chat-todos="currentChatTodos"
       :current-chat-questions="currentChatQuestions"
       :chat-goal-active="chatGoalActive"
-      :chat-goal-title="chatGoalTitle"
       :goal-dialog-open="goalDialogOpen"
       :goal-saving="goalSaving"
       :goal-error="goalError"

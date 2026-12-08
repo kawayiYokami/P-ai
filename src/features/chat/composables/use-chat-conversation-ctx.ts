@@ -18,8 +18,6 @@ export function useChatConversationCtx(
     trimmingConversationId?: string;
     terminalApprovals?: TerminalApprovalConversationItem[];
     terminalApprovalResolving?: boolean;
-    goalActive: boolean;
-    goalTitle: string;
     chatErrorText: string;
     selectedMentions: ChatMentionTarget[];
     messageBlocks: Array<{
@@ -96,12 +94,6 @@ export function useChatConversationCtx(
       .filter((item) => String(item.conversationId || item.sessionId || "").trim() === conversationId);
     // 审批卡绝不能因为会话映射暂时没挂上就直接消失；命中当前会话就显示当前会话，否则回退显示全局待审批队列。
     return conversationApprovals.length > 0 ? conversationApprovals : allApprovals;
-  });
-
-  const goalButtonTitle = computed(() => {
-    const base = props.goalActive ? t("chat.goal.activeButtonTitle") : t("chat.goal.buttonTitle");
-    const detail = String(props.goalTitle || "").trim();
-    return detail ? `${base}\n${detail}` : base;
   });
 
   // 工具状态不再由全局 refs 传入，从流式消息块 providerMeta 派生
@@ -191,7 +183,6 @@ export function useChatConversationCtx(
     activeConversationSummary,
     isCurrentConversationCompacting,
     activeConversationTerminalApprovals,
-    goalButtonTitle,
     isOrganizingContextBusy,
     chatStatusBanner,
     selectedMentionKeys,

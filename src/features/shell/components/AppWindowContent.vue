@@ -185,7 +185,6 @@
         :current-todos="currentChatTodos"
         :conversation-question-snapshot="currentChatQuestions"
         :goal-active="chatGoalActive"
-        :goal-title="chatGoalTitle"
         :goal-dialog-open="goalDialogOpen"
         :goal-saving="goalSaving"
         :goal-error="goalError"
@@ -764,7 +763,6 @@ const props = defineProps<{
   /** 当前会话的待答题目快照：来源是会话 meta 的 `questions_json` 列 */
   currentChatQuestions?: ConversationQuestionView[];
   chatGoalActive: boolean;
-  chatGoalTitle: string;
   goalDialogOpen: boolean;
   goalSaving: boolean;
   goalError: string;

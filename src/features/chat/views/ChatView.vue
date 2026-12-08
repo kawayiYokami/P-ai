@@ -608,7 +608,6 @@
             :submit-pending="submitPending"
             :frozen="frozen"
             :goal-active="goalActive"
-            :goal-title="goalButtonTitle"
             :goal-disabled="activeConversationSummary?.kind === 'remote_im_contact'"
             :system-notification-mode="activeConversationIsSystemNotification"
             :remote-contact-mode="activeConversationIsRemoteContact"
@@ -1218,7 +1217,7 @@ const props = defineProps<{
    * 切会话时随快照一次到位，推送时由窗口层刷新。视图层不自己再拉一次。
    */
   conversationQuestionSnapshot?: ConversationQuestionView[];
-  goalActive: boolean; goalTitle: string; goalDialogOpen: boolean;
+  goalActive: boolean; goalDialogOpen: boolean;
   goalSaving: boolean; goalError: string;
   activeGoalTask: { taskId: string; goal: string; why: string; todo: string; endAtLocal: string; remainingHours: number } | null;
   recentGoalTaskHistory: Array<{ goal: string; why: string; todo: string; durationHours: number }>;
@@ -1676,7 +1675,7 @@ function handleSelectionCopyFailed() {
 const {
   markdownIsDark, normalizedConversationTodos,
   activeConversationSummary, isCurrentConversationCompacting,
-  activeConversationTerminalApprovals, goalButtonTitle,
+  activeConversationTerminalApprovals,
   isOrganizingContextBusy, chatStatusBanner: baseChatStatusBanner,
   latestPendingPlanMessageId,
 } = useChatConversationCtx(props, isDarkAppTheme, t);

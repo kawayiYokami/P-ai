@@ -527,8 +527,7 @@
                   >
                     <div class="min-h-0 overflow-hidden">
                       <div class="px-2 pb-2">
-                        <div v-if="goalActive" class="flex items-center gap-2">
-                          <span class="min-w-0 flex-1 truncate text-caption text-base-content/70">{{ goalTitle }}</span>
+                        <div v-if="goalActive" class="flex justify-end">
                           <button
                             type="button"
                             class="btn btn-xs btn-error shrink-0"
@@ -738,7 +737,6 @@ const props = withDefaults(defineProps<{
   busy: boolean;
   frozen: boolean;
   goalActive: boolean;
-  goalTitle: string;
   goalDisabled?: boolean;
   systemNotificationMode?: boolean;
   remoteContactMode?: boolean;

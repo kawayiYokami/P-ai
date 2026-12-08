@@ -146,7 +146,6 @@ const chatViewProps = computed<ChatViewProps>(
       activeConversationId: "demo-conversation",
       currentTodos: [],
       goalActive: false,
-      goalTitle: "",
       goalDialogOpen: false,
       goalSaving: false,
       goalError: "",

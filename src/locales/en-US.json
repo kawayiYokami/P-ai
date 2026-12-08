@@ -2333,9 +2333,6 @@
     },
     "localImageUnavailable": "Image unavailable",
     "goal": {
-      "buttonTitle": "Start Goal",
-      "activeButtonTitle": "This conversation already has an active goal. Click to view or stop it.",
-      "buttonHint": "Start a goal bound to this conversation",
       "activeHintShort": "Goal active: {goal}",
       "createTitle": "Start Goal",
       "updateTitle": "Restart Goal",

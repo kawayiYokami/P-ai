@@ -133,13 +133,6 @@ export function useGoalTask(options: UseGoalTaskOptions) {
   }
 
   const chatGoalActive = computed(() => !!activeGoalTask.value);
-  const chatGoalTitle = computed(() => {
-    const task = activeGoalTask.value;
-    if (!task) {
-      return options.t("chat.goal.buttonHint");
-    }
-    return options.t("chat.goal.activeHintShort", { goal: task.goal });
-  });
 
   async function refreshActiveGoalTask(params: { silent?: boolean } = {}) {
     const conversationId = String(options.currentConversationId.value || "").trim();
@@ -306,7 +299,6 @@ export function useGoalTask(options: UseGoalTaskOptions) {
     activeGoalTask,
     recentGoalTaskHistory,
     chatGoalActive,
-    chatGoalTitle,
     openGoalTaskDialog,
     closeGoalTaskDialog,
     saveGoalTask,
