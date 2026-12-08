@@ -240,6 +240,48 @@
               <div class="text-xs opacity-60">{{ t("chat.plan.confirmHint") }}</div>
             </div>
           </div>
+          <div
+            v-if="block.wrapUpCard && (block.wrapUpCard.answered || !wrapUpCardDismissed)"
+            class="ecall-wrap-up-card mt-3 rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
+          >
+            <div class="flex items-start justify-between gap-3">
+              <p class="min-w-0 flex-1 text-sm leading-6 text-base-content/70 whitespace-pre-wrap break-words">
+                {{ block.wrapUpCard.recap }}
+              </p>
+              <button
+                v-if="!block.wrapUpCard.answered"
+                type="button"
+                class="btn btn-ghost btn-xs btn-circle shrink-0 text-base-content/50 hover:text-base-content"
+                :title="t('common.close')"
+                :aria-label="t('common.close')"
+                @click="dismissWrapUpCard"
+              >
+                <AppIcon name="close" class="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div v-if="block.wrapUpCard.ask" class="mt-3 text-sm font-medium text-base-content">
+              {{ block.wrapUpCard.ask }}
+            </div>
+            <div
+              v-if="block.wrapUpCard.answered"
+              class="mt-1.5 text-sm text-base-content/55 whitespace-pre-wrap break-words line-clamp-3"
+            >
+              {{ block.wrapUpCard.answeredText }}
+            </div>
+            <div v-else-if="block.wrapUpCard.actions?.length" class="mt-3 flex flex-wrap items-center gap-2">
+              <button
+                v-for="(actionText, idx) in block.wrapUpCard.actions"
+                :key="`${idx}-${actionText}`"
+                type="button"
+                class="btn btn-sm h-8 min-h-8 rounded-lg px-3.5 font-medium"
+                :class="idx === 0 ? 'btn-neutral' : 'btn-ghost bg-base-200/80 hover:bg-base-300/80'"
+                :disabled="chatting || busy || frozen"
+                @click="handleWrapUpActionClick(actionText)"
+              >
+                {{ actionText }}
+              </button>
+            </div>
+          </div>
           <div v-if="block.images.length > 0" :class="block.taskTrigger || block.text ? 'mt-2 grid gap-1' : 'grid gap-1'">
             <template v-for="(img, idx) in effectiveImages" :key="`${block.id}-img-${idx}`">
               <img
@@ -613,6 +655,7 @@ const emit = defineEmits<{
   (e: "createConversationBranchFromTurn", payload: { turnId: string }): void;
   (e: "regenerateTurn", payload: { turnId: string }): void;
   (e: "confirmPlan", payload: { messageId: string }): void;
+  (e: "wrapUpAction", payload: { text: string }): void;
   (e: "copyMessage", block: ChatMessageBlock): void;
   (e: "copyMessageImageDone"): void;
   (e: "copyMessageImageFailed"): void;
@@ -623,6 +666,18 @@ const emit = defineEmits<{
 }>();
 
 const { t } = useI18n();
+const wrapUpCardDismissed = ref(false);
+watch(() => props.block.id, () => {
+  wrapUpCardDismissed.value = false;
+});
+function dismissWrapUpCard() {
+  wrapUpCardDismissed.value = true;
+}
+function handleWrapUpActionClick(actionText: string) {
+  const text = String(actionText || "").trim();
+  if (!text) return;
+  emit("wrapUpAction", { text });
+}
 const { animateEnter, animateLeave, cleanupAnimation } = useCollapseTransition();
 const {
   assistantBubbleBackgroundEnabled,
@@ -1173,6 +1228,7 @@ function ownBubbleHasContent(block: ChatMessageBlock): boolean {
 function assistantBubbleHasContent(block: ChatMessageBlock): boolean {
   return hasStreamingSpeechContent(block)
     || !!block.planCard
+    || !!block.wrapUpCard
     || block.images.length > 0
     || block.audios.length > 0
     || block.attachmentFiles.length > 0;

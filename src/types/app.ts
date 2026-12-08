@@ -960,6 +960,14 @@ export type PlanMessageCard = {
   context?: string;
 };
 
+export type WrapUpMessageCard = {
+  recap: string;
+  ask?: string;
+  actions?: string[];
+  answered?: boolean;
+  answeredText?: string;
+};
+
 export type MemeMessageSegment =
   | { type: "text"; text: string }
   | {
@@ -1044,6 +1052,7 @@ export type ChatMessage = {
     attachments?: Array<{ fileName: string; relativePath: string; mime?: string }>;
     taskTrigger?: TaskTriggerMessageCard;
     planCard?: PlanMessageCard;
+    wrapUpCard?: WrapUpMessageCard;
     [key: string]: unknown;
   };
   toolCall?: ToolCallMessage[];
@@ -1127,6 +1136,7 @@ export type ChatMessageBlock = {
   extraTextReferences?: Array<{ label: string; text: string }>;
   taskTrigger?: TaskTriggerMessageCard;
   planCard?: PlanMessageCard;
+  wrapUpCard?: WrapUpMessageCard;
   remoteImOrigin?: {
     senderName: string;
     remoteContactName?: string;

@@ -652,7 +652,7 @@ describe("createToolCallPresentation", () => {
     expect(multiWindows.summary).toBe("列举窗口 · 激活窗口 42 · 另 1 步");
 
     // 六个工具都不该再落到 MCP 兜底
-    for (const toolName of ["kanban_list", "kanban_upsert", "kanban_set_plan", "get_tool", "contact_reply", "contact_no_reply", "windows", "todo", "question", "automation"]) {
+    for (const toolName of ["kanban_list", "kanban_upsert", "kanban_set_plan", "get_tool", "contact_reply", "contact_no_reply", "windows", "update_todo", "todo", "wrap_up", "question", "automation"]) {
       expect(presentation.toolCallSemanticPresentation({ name: toolName, argsText: "{}" }).action).not.toBe("链接到");
       expect(presentation.toolCallDisplayName(toolName)).not.toContain("链接到");
     }

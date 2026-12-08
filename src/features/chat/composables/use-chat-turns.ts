@@ -433,6 +433,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
       extraTextReferences: message.role === "user" ? extraTextReferences : [],
       taskTrigger: projection.taskTrigger,
       planCard: projection.planCard,
+      wrapUpCard: projection.wrapUpCard,
       remoteImOrigin: projection.remoteImOrigin,
       dispatchElapsedMs,
       frontendDispatchElapsedMs,
@@ -456,6 +457,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
       || (baseBlock.extraTextReferences || []).length > 0
       || !!baseBlock.taskTrigger
       || !!baseBlock.planCard
+      || !!baseBlock.wrapUpCard
       || baseBlock.activityItems.length > 0
       || baseBlock.activityRunning
     ) {
@@ -573,6 +575,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
         || (block.extraTextReferences || []).length > 0
         || !!block.taskTrigger
         || !!block.planCard
+        || !!block.wrapUpCard
         || nextActivityItems.length > 0;
       if (!stillHasBody) continue;
       const activityToolCountsByName: Record<string, number> = {};
@@ -600,6 +603,37 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
     return result;
   }
 
+  function attachWrapUpAnswers(blocks: ChatMessageBlock[]): ChatMessageBlock[] {
+    let changed = false;
+    const next = blocks.map((block, index) => {
+      if (block.role !== "assistant" || !block.wrapUpCard) return block;
+      let nextUserBlock: ChatMessageBlock | undefined;
+      for (let j = index + 1; j < blocks.length; j += 1) {
+        const candidate = blocks[j];
+        if (candidate.dividerKind || candidate.isExtraTextBlock) continue;
+        if (candidate.role === "user") {
+          nextUserBlock = candidate;
+          break;
+        }
+        if (candidate.role === "assistant") {
+          break;
+        }
+      }
+      if (!nextUserBlock) return block;
+      changed = true;
+      const answeredText = String(nextUserBlock.text || "").trim();
+      return {
+        ...block,
+        wrapUpCard: {
+          ...block.wrapUpCard,
+          answered: true,
+          answeredText: answeredText || undefined,
+        },
+      };
+    });
+    return changed ? next : blocks;
+  }
+
   const allMessageBlocks = computed<ChatMessageBlock[]>(() => {
     const messages = options.allMessages.value;
     const signature = messages.map((message) => messageSignature(message)).join("||");
@@ -608,7 +642,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
     }
     const blocks = messages
       .flatMap((message) => buildMessageBlocks(message));
-    const dedupedBlocks = dedupeInheritedToolCalls(blocks);
+    const dedupedBlocks = attachWrapUpAnswers(dedupeInheritedToolCalls(blocks));
     lastMessageBlockSignature = signature;
     lastMessageBlocks = dedupedBlocks;
     return dedupedBlocks;

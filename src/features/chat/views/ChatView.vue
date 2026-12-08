@@ -195,7 +195,9 @@
                           :disable-recall-and-branch-actions="activeConversationIsSystemNotification"
                           @create-conversation-branch-from-turn="$emit('createConversationBranchFromTurn', $event)"
                           @recall-turn="$emit('recallTurn', $event)" @regenerate-turn="$emit('regenerateTurn', $event)"
-                          @confirm-plan="$emit('confirmPlan', $event)" @enter-selection-mode="handleEnterMessageSelectionMode"
+                          @confirm-plan="$emit('confirmPlan', $event)"
+                          @wrap-up-action="handleWrapUpAction"
+                          @enter-selection-mode="handleEnterMessageSelectionMode"
                           @toggle-message-selected="toggleMessageSelected"
                           @copy-message="handleCopyMessage"
                           @copy-message-image-done="handleCopyMessageImageDone"
@@ -1354,6 +1356,11 @@ const emit = defineEmits<{
 // ==================== basic state ====================
 
 const { t, locale } = useI18n();
+function handleWrapUpAction(payload: { text: string }) {
+  const text = String(payload?.text || "").trim();
+  if (!text) return;
+  emit("sendChat", { text });
+}
 const chatReaderPanelRef = ref<InstanceType<typeof FileReaderPanel> | null>(null);
 const chatScrollbarRef = ref<InstanceType<typeof FloatingScrollbar> | null>(null);
 const linkOpenErrorText = ref("");

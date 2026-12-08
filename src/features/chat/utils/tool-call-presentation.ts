@@ -42,7 +42,9 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "read_dir",
     "find",
     "search",
+    "update_todo",
     "todo",
+    "wrap_up",
     "progress",
     "plan",
     "create_goal",
@@ -539,8 +541,8 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       };
     }
 
-    // 11. 待办清单 (todo)
-    if (toolName === "todo") {
+    // 11. 待办清单 (update_todo / 兼容历史 todo)
+    if (toolName === "update_todo" || toolName === "todo") {
       const action = toolTimelineText("actionTodo");
       const todos = obj.todos;
       if (Array.isArray(todos)) {
@@ -564,6 +566,20 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
         action,
         summary: compactSingleLineJson(args, 40),
         text: formatFullText(action, compactSingleLineJson(args, 40)),
+      };
+    }
+
+    // 11b. 回合收尾 (wrap_up)
+    if (toolName === "wrap_up") {
+      const action = toolTimelineText("actionWrapUp");
+      const ask = String(obj.ask || "").trim();
+      const recap = String(obj.recap || "").trim();
+      const rawSummary = ask || recap;
+      const summary = rawSummary.length > 48 ? `${rawSummary.slice(0, 48)}…` : rawSummary;
+      return {
+        action,
+        summary,
+        text: formatFullText(action, summary),
       };
     }
 
@@ -1126,7 +1142,8 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (raw === "plan") return toolTimelineText("actionPlan");
     if (raw === "list_dir" || raw === "read_dir") return toolTimelineText("actionListDir");
     if (raw === "find" || raw === "search") return toolTimelineText("actionSearch");
-    if (raw === "todo") return toolTimelineText("actionTodo");
+    if (raw === "update_todo" || raw === "todo") return toolTimelineText("actionTodo");
+    if (raw === "wrap_up") return toolTimelineText("actionWrapUp");
     if (raw === "question") return toolTimelineText("actionQuestion");
     if (raw === "create_goal" || raw === "update_goal") return toolTimelineText("actionGoal");
     if (raw === "get_session") return toolTimelineText("actionGetSession");

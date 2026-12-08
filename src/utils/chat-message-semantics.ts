@@ -9,6 +9,7 @@ import type {
   ChatMessageImageEntry,
   MemeAnnotation,
   PlanMessageCard,
+  WrapUpMessageCard,
   TaskTriggerMessageCard,
 } from "../types/app";
 import {
@@ -74,6 +75,7 @@ export type ChatMessageDisplayProjection = {
   attachmentFiles: Array<{ fileName: string; path: string; mime?: string }>;
   taskTrigger?: TaskTriggerMessageCard;
   planCard?: PlanMessageCard;
+  wrapUpCard?: WrapUpMessageCard;
   remoteImOrigin?: {
     senderName: string;
     remoteContactName?: string;
@@ -1328,6 +1330,74 @@ function resolvePlanCard(message: ChatMessage): PlanMessageCard | undefined {
   };
 }
 
+function parseWrapUpCardArgs(rawArgs: unknown): WrapUpMessageCard | undefined {
+  let obj: Record<string, unknown> | null = null;
+  if (typeof rawArgs === "string") {
+    const trimmed = rawArgs.trim();
+    if (!trimmed) return undefined;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return undefined;
+    }
+  } else if (rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)) {
+    obj = rawArgs as Record<string, unknown>;
+  }
+  if (!obj) return undefined;
+  const recap = String(obj.recap || "").trim();
+  if (!recap) return undefined;
+  const ask = String(obj.ask || "").trim() || undefined;
+  const actions = Array.isArray(obj.actions)
+    ? obj.actions
+        .map((item) => String(item || "").trim())
+        .filter(Boolean)
+        .slice(0, 2)
+    : [];
+  // 无待决问题与快捷按钮时不绘制卡片（recap 仅作会话状态）
+  if (!ask && actions.length === 0) return undefined;
+  return {
+    recap,
+    ask,
+    actions: actions.length > 0 ? actions : undefined,
+  };
+}
+
+function resolveWrapUpCard(message: ChatMessage): WrapUpMessageCard | undefined {
+  if (message.role !== "assistant") return undefined;
+  const meta = (message.providerMeta || {}) as Record<string, unknown>;
+  const fromMeta = parseWrapUpCardArgs(meta.wrapUpCard);
+  if (fromMeta) return fromMeta;
+
+  // 流式阶段从 contentBlocks 的工具块提取（取最后一次 wrap_up 调用）
+  const contentBlocks = Array.isArray(message.contentBlocks) ? message.contentBlocks : [];
+  for (let i = contentBlocks.length - 1; i >= 0; i -= 1) {
+    const tools = Array.isArray(contentBlocks[i]?.tools) ? contentBlocks[i].tools! : [];
+    for (let j = tools.length - 1; j >= 0; j -= 1) {
+      if (String(tools[j]?.name || "").trim().toLowerCase() !== "wrap_up") continue;
+      const parsed = parseWrapUpCardArgs(tools[j]?.argsText);
+      if (parsed) return parsed;
+    }
+  }
+
+  // 持久化消息从 toolCall 历史提取（取最后一次 wrap_up 调用）
+  const events = Array.isArray(message.toolCall) ? message.toolCall : [];
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    const role = String(events[i]?.role || "").trim().toLowerCase();
+    if (role !== "assistant") continue;
+    const calls = Array.isArray(events[i]?.tool_calls) ? events[i].tool_calls! : [];
+    for (let j = calls.length - 1; j >= 0; j -= 1) {
+      const func = (calls[j]?.function || {}) as Record<string, unknown>;
+      if (String(func.name || "").trim().toLowerCase() !== "wrap_up") continue;
+      const parsed = parseWrapUpCardArgs(func.arguments);
+      if (parsed) return parsed;
+    }
+  }
+  return undefined;
+}
+
 function resolveSpeakerAgentId(message: ChatMessage): string {
   const meta = (message.providerMeta || {}) as Record<string, unknown>;
   const origin = meta.origin as Record<string, unknown> | undefined;
@@ -1444,6 +1514,7 @@ export function projectMessageForDisplay(
   const activity = projectChatActivityForDisplay(message);
   const taskTrigger = resolveTaskTrigger(message);
   const planCard = resolvePlanCard(message);
+  const wrapUpCard = resolveWrapUpCard(message);
   const origin = meta.origin as Record<string, unknown> | undefined;
   const senderName = String(origin?.sender_name || "").trim();
   const remoteContactName = String(origin?.contact_name || "").trim();
@@ -1477,6 +1548,7 @@ export function projectMessageForDisplay(
     attachmentFiles: extractMessageAttachmentFiles(message),
     taskTrigger,
     planCard,
+    wrapUpCard,
     remoteImOrigin:
       origin && origin.kind === "remote_im" && (senderName || remoteContactName || channelId || contactId)
         ? {

@@ -64,6 +64,9 @@ export function estimateMessageBlockHeight(block: ChatMessageBlock, isOwn: boole
   if (block.planCard) {
     estimate += block.planCard.action === "present" ? 144 : 84;
   }
+  if (block.wrapUpCard) {
+    estimate += 160;
+  }
   if (block.taskTrigger) estimate += 120;
   if (block.activityItems.length > 0 || block.activityRunning) estimate += 42;
   estimate += block.images.length * 120;
@@ -158,6 +161,9 @@ export function blockSizeDependencies(block: ChatMessageBlock): unknown[] {
     block.toolCalls.length,
     block.planCard?.action || "",
     block.planCard?.path || "",
+    block.wrapUpCard
+      ? `${block.wrapUpCard.recap}|${block.wrapUpCard.ask || ""}|${(block.wrapUpCard.actions || []).join(",")}|${block.wrapUpCard.answered ? "1" : "0"}|${block.wrapUpCard.answeredText || ""}`
+      : "",
     String(block.taskTrigger ? JSON.stringify(block.taskTrigger) : ""),
   ];
 }
