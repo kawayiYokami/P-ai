@@ -191,24 +191,61 @@ fn remote_im_initialize_contact_conversation_workspaces(
 
 /// 路径侧补齐：远程主会话没有可用工作区（空，或过滤掉助理空间本体后为空）时，
 /// 自动创建并落盘一条默认独立空间。迁移只搬历史，空会话的默认值归这里管。
+///
+/// 判空与写入必须落在同一把会话写锁内：读取入口可能与用户保存设置并发，锁外看到的
+/// 「空」在锁内可能已被填满，再写一次就会覆盖用户刚保存的条目。
 fn remote_im_ensure_contact_conversation_workspaces(
     state: &AppState,
     contact: &RemoteImContact,
     conversation_id: &str,
-) -> Result<(), String> {
-    let meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
-    if meta
-        .shell_workspaces
-        .iter()
-        .any(|workspace| !terminal_workspace_is_assistant_space(state, workspace))
-    {
-        return Ok(());
+) -> Result<bool, String> {
+    let normalized_conversation_id = conversation_id.trim();
+    if normalized_conversation_id.is_empty() {
+        return Err("conversationId is required".to_string());
     }
-    remote_im_initialize_contact_conversation_workspaces(state, contact, conversation_id)
+    let (_, changed, _) = with_conversation_mutation(
+        state,
+        normalized_conversation_id,
+        "remote_im_refill_contact_workspace",
+        || {
+            state_update_conversation_metadata_cached_unlocked(
+                state,
+                normalized_conversation_id,
+                |conversation| {
+                    if conversation
+                        .shell_workspaces
+                        .iter()
+                        .any(|workspace| !terminal_workspace_is_assistant_space(state, workspace))
+                    {
+                        return Ok(false);
+                    }
+                    let workspace =
+                        remote_im_contact_independent_workspace(state, contact)?;
+                    conversation.shell_workspaces = vec![workspace];
+                    Ok(true)
+                },
+            )
+        },
+    )?;
+    if changed {
+        invalidate_conversation_project_skills(state, normalized_conversation_id);
+        if let Err(err) =
+            emit_unarchived_conversation_overview_item_updated_from_state(
+                state,
+                normalized_conversation_id,
+            )
+        {
+            runtime_log_debug(format!(
+                "[远程IM] 跳过 任务=补齐工作区后推送单会话 原因={err}"
+            ));
+        }
+    }
+    Ok(changed)
 }
 
 /// 路径侧补齐（按会话）：工作区读取入口（`workspace.list` / 面板打开）与入站链路共用。
 /// 远程联系人主会话工作区为空时补默认独立空间并落盘；本地会话直接跳过。
+/// 联系人已删除的孤儿会话不再有任何可补内容：静默跳过，不报错也不留下告警噪音。
 fn remote_im_ensure_conversation_workspaces(
     state: &AppState,
     conversation_id: &str,
@@ -224,7 +261,7 @@ fn remote_im_ensure_conversation_workspaces(
     {
         return Ok(false);
     }
-    let contact = state_service_list_remote_im_contacts(state, None)?
+    let Some(contact) = state_service_list_remote_im_contacts(state, None)?
         .into_iter()
         .find(|contact| {
             if contact.bound_conversation_id.as_deref().map(str::trim)
@@ -235,9 +272,10 @@ fn remote_im_ensure_conversation_workspaces(
             meta.root_conversation_id.as_deref()
                 == Some(remote_im_contact_conversation_key(contact).as_str())
         })
-        .ok_or_else(|| format!("未找到绑定会话 {conversation_id} 的远程联系人"))?;
-    remote_im_initialize_contact_conversation_workspaces(state, &contact, conversation_id)?;
-    Ok(true)
+    else {
+        return Ok(false);
+    };
+    remote_im_ensure_contact_conversation_workspaces(state, &contact, conversation_id)
 }
 
 fn ensure_remote_im_contact_conversation_id(

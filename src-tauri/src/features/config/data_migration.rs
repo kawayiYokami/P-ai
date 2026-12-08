@@ -3604,17 +3604,15 @@ fn migration_v12_workspace_from_legacy(item: &Value) -> Option<ShellWorkspaceCon
         return None;
     }
     let raw_level = text("level");
-    // 空或未知 level 一律落 secondary：`main` 只允许由「整组没有 main 时提升第一条」产生，
-    // 否则旧数据里多条缺 level 的条目会同时变成 main。
-    let level = match raw_level.as_str() {
-        value
-            if value == SHELL_WORKSPACE_LEVEL_MAIN
-                || value == SHELL_WORKSPACE_LEVEL_SECONDARY
-                || value == SHELL_WORKSPACE_LEVEL_SYSTEM =>
-        {
-            value.to_string()
+    // 空或未知 level 一律落 secondary：`main` 只允许旧数据显式声明，否则旧数据里多条
+    // 缺 level 的条目会同时变成 main。大小写差异按执行侧同一套归一处理。
+    let level = {
+        let normalized = normalize_shell_workspace_level_text(&raw_level);
+        if normalized.is_empty() {
+            SHELL_WORKSPACE_LEVEL_SECONDARY.to_string()
+        } else {
+            normalized
         }
-        _ => SHELL_WORKSPACE_LEVEL_SECONDARY.to_string(),
     };
     let name = {
         let name = text("name");
@@ -3646,7 +3644,7 @@ fn migration_v12_workspace_is_assistant_space(
     workspace: &ShellWorkspaceConfig,
     llm_workspace_path: &PathBuf,
 ) -> bool {
-    if workspace.level == SHELL_WORKSPACE_LEVEL_SYSTEM {
+    if normalize_shell_workspace_level_text(&workspace.level) == SHELL_WORKSPACE_LEVEL_SYSTEM {
         return true;
     }
     migration_v12_path_is_assistant_space(&workspace.path, llm_workspace_path)
@@ -3654,6 +3652,8 @@ fn migration_v12_workspace_is_assistant_space(
 
 /// 只认助理空间本体：路径恰等于根目录。根下的隔离子目录（如 `remote-contacts/<id>`）
 /// 是合法工作区，与执行侧 `terminal_workspace_is_assistant_space` 判据一致。
+/// 不能只比 `PathBuf` 字面量：`llm-workspace` 不存在时 canonicalize 失败，尾部斜杠、
+/// 斜杠混写、盘符大小写都会漏判。
 fn migration_v12_path_is_assistant_space(
     raw_path: &str,
     llm_workspace_path: &PathBuf,
@@ -3671,7 +3671,23 @@ fn migration_v12_path_is_assistant_space(
     let candidate = std::fs::canonicalize(&absolute).unwrap_or(absolute);
     let root =
         std::fs::canonicalize(llm_workspace_path).unwrap_or_else(|_| llm_workspace_path.clone());
-    candidate == root
+    migration_v12_path_key(&candidate.to_string_lossy()) == migration_v12_path_key(&root.to_string_lossy())
+}
+
+/// 统一分隔符、去尾部斜杠；Windows 上再小写（盘符与大小写不敏感）。
+fn migration_v12_path_key(text: &str) -> String {
+    let without_extended = text.strip_prefix(r"\\?\").unwrap_or(text);
+    let unified = without_extended.replace('\\', "/");
+    let trimmed = unified.trim_end_matches('/');
+    let trimmed = if trimmed.is_empty() { "/" } else { trimmed };
+    #[cfg(target_os = "windows")]
+    {
+        trimmed.to_ascii_lowercase()
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        trimmed.to_string()
+    }
 }
 
 fn migration_v12_converge_access(remote_conversation: bool, raw_access: &str) -> String {
@@ -3979,5 +3995,69 @@ mod remote_contact_workspace_migration_tests {
             workspaces[0]["access"], SHELL_WORKSPACE_ACCESS_READ_ONLY,
             "远程会话的 approval 必须收敛为 read_only"
         );
+    }
+
+    #[test]
+    fn v12_should_filter_assistant_space_body_with_path_and_level_variants() {
+        let state = sandbox_state();
+        let root = app_root_from_data_path(&state.data_path);
+        init_dbs(&root);
+        let assistant_root = state.llm_workspace_path.clone();
+        let subdir = assistant_root.join("remote-contacts").join("contact-b");
+
+        let mut body_with_separator =
+            workspace_value("ws-sep", &assistant_root, SHELL_WORKSPACE_ACCESS_APPROVAL);
+        body_with_separator["path"] = serde_json::json!(format!(
+            "{}{}",
+            assistant_root.to_string_lossy(),
+            std::path::MAIN_SEPARATOR
+        ));
+        let mut body_with_level_case =
+            workspace_value("ws-level", &root.join("projects").join("x"), SHELL_WORKSPACE_ACCESS_APPROVAL);
+        body_with_level_case["level"] = serde_json::json!("System");
+
+        let mut legacy = vec![body_with_separator, body_with_level_case];
+        let verbatim_body: Option<serde_json::Value> = {
+            #[cfg(target_os = "windows")]
+            {
+                // 助理空间根不存在时 canonicalize 失败，只能靠字符串归一识别逐字路径前缀。
+                Some(serde_json::json!({
+                    "id": "ws-verbatim",
+                    "name": "ws-verbatim",
+                    "path": format!(r"\\?\{}", assistant_root.to_string_lossy()),
+                    "level": SHELL_WORKSPACE_LEVEL_MAIN,
+                    "access": SHELL_WORKSPACE_ACCESS_APPROVAL,
+                    "builtIn": false,
+                }))
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                None
+            }
+        };
+        legacy.extend(verbatim_body);
+        legacy.push(workspace_value("ws-sub", &subdir, SHELL_WORKSPACE_ACCESS_APPROVAL));
+        std::fs::remove_dir_all(&assistant_root).expect("删除沙盒助理空间根，制造 canonicalize 失败");
+
+        insert_contact(&root, "c6", "conv-c6", serde_json::json!(legacy));
+        insert_conversation(&root, "conv-c6", serde_json::json!([]));
+        let config = AppConfig::default();
+        let context = DataMigrationContext {
+            state: &state,
+            config: &config,
+        };
+
+        assert!(migrate_v11_to_v12(&context), "只保留子目录工作区也算改动");
+
+        let meta = read_conversation(&root, "conv-c6");
+        let workspaces = meta["shellWorkspaces"]
+            .as_array()
+            .expect("会话工作区应为数组");
+        assert_eq!(
+            workspaces.len(),
+            1,
+            "尾部斜杠、level 大小写、逐字前缀变体都必须识别为本体后过滤"
+        );
+        assert_eq!(workspaces[0]["id"], "ws-sub");
     }
 }

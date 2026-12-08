@@ -76,6 +76,9 @@ fn ide_chat_ensure_sidebar_workspace(
     _workspace_name: Option<&str>,
 ) -> Result<(), String> {
     let conversation_meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
+    if terminal_conversation_is_remote_im(state, &ide_chat_conversation_from_meta_view(&conversation_meta)) {
+        return Err("远程联系人会话不支持从侧边栏设置工作区".to_string());
+    }
     let mut workspaces = conversation_meta.shell_workspaces.clone();
     let has_main = workspaces.iter().any(|ws| {
         normalize_shell_workspace_level_text(&ws.level) == SHELL_WORKSPACE_LEVEL_MAIN

@@ -5226,6 +5226,149 @@
         );
     }
 
+    fn seed_bound_contact_conversation(state: &AppState) -> (String, String) {
+        let contact_id = seed_remote_im_test_contact(state, "c1", "group", "g1");
+        let mut contact = state_service_get_remote_im_contact(state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        let conversation_id = ensure_remote_im_contact_conversation_id(state, &mut contact)
+            .expect("bind contact conversation");
+        state_service_upsert_remote_im_contact(state, &contact).expect("persist contact binding");
+        (contact_id, conversation_id)
+    }
+
+    #[test]
+    fn ide_sidebar_ensure_workspace_should_reject_remote_contact_conversation() {
+        let state = remote_im_test_state();
+        let (_, conversation_id) = seed_bound_contact_conversation(&state);
+        let before = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+
+        let err = ide_chat_ensure_sidebar_workspace(
+            &state,
+            &conversation_id,
+            &state.llm_workspace_path.to_string_lossy(),
+            None,
+        )
+        .expect_err("远程联系人会话必须拒绝侧边栏写入");
+        assert_eq!(err, "远程联系人会话不支持从侧边栏设置工作区");
+
+        let after = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(after.shell_workspaces, before.shell_workspaces, "拒绝后不得写入任何工作区");
+    }
+
+    #[test]
+    fn ide_sidebar_select_workspace_permission_should_reject_remote_contact_conversation() {
+        let state = remote_im_test_state();
+        let (_, conversation_id) = seed_bound_contact_conversation(&state);
+        let before = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+
+        let err = ide_chat_select_workspace_permission(
+            &state,
+            serde_json::json!({
+                "conversationId": conversation_id,
+                "access": SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+                "workspacePath": state.llm_workspace_path.to_string_lossy(),
+            }),
+        )
+        .expect_err("远程联系人会话必须拒绝侧边栏提权");
+        assert_eq!(err, "远程联系人会话不支持从侧边栏设置工作区");
+
+        let after = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(after.shell_workspaces, before.shell_workspaces, "拒绝后不得写入任何工作区");
+    }
+
+    #[test]
+    fn remote_im_refill_should_recheck_under_lock_and_keep_user_workspaces() {
+        let state = remote_im_test_state();
+        let (contact_id, conversation_id) = seed_bound_contact_conversation(&state);
+        let contact = state_service_get_remote_im_contact(&state, &contact_id)
+            .expect("read contact")
+            .expect("contact exists");
+        let saved = vec![ShellWorkspaceConfig {
+            id: "user-saved".to_string(),
+            name: "user-saved".to_string(),
+            path: state
+                .llm_workspace_path
+                .join("projects")
+                .join("saved")
+                .to_string_lossy()
+                .to_string(),
+            level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+            access: SHELL_WORKSPACE_ACCESS_APPROVAL.to_string(),
+            built_in: false,
+        }];
+        conversation_service_v2()
+            .update_shell_workspace(
+                &state,
+                &conversation_id,
+                None,
+                Some(saved),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("save user workspaces");
+
+        assert!(
+            !remote_im_ensure_contact_conversation_workspaces(&state, &contact, &conversation_id)
+                .expect("refill after user save"),
+            "锁内复检发现已有用户条目时必须放弃写入"
+        );
+        assert!(
+            !remote_im_ensure_conversation_workspaces(&state, &conversation_id)
+                .expect("read entry ensure after user save"),
+            "读取入口同样不得覆盖用户已保存的条目"
+        );
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert_eq!(meta.shell_workspaces.len(), 1, "补齐不得追加或覆盖用户条目");
+        assert_eq!(meta.shell_workspaces[0].id, "user-saved");
+    }
+
+    #[test]
+    fn remote_im_ensure_conversation_workspaces_should_skip_missing_contact_silently() {
+        let state = remote_im_test_state();
+        let (contact_id, conversation_id) = seed_bound_contact_conversation(&state);
+        conversation_service_v2()
+            .update_shell_workspace(
+                &state,
+                &conversation_id,
+                None,
+                Some(Vec::new()),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("clear conversation workspaces");
+        assert!(
+            state_service_remove_remote_im_contact(&state, &contact_id).expect("remove contact"),
+            "测试准备：联系人必须被删除"
+        );
+
+        assert!(
+            !remote_im_ensure_conversation_workspaces(&state, &conversation_id)
+                .expect("orphan conversation ensure must not fail"),
+            "联系人已删除的孤儿会话应静默跳过"
+        );
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read conversation meta");
+        assert!(meta.shell_workspaces.is_empty(), "孤儿会话不得被补出默认工作区");
+    }
+
     #[test]
     fn remote_im_batch_patch_contact_settings_should_unify_workspace_access() {
         let state = remote_im_test_state();
