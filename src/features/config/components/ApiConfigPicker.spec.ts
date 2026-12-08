@@ -155,4 +155,64 @@ describe("ApiConfigPicker 两档高度菜单", () => {
     app.unmount();
     host.remove();
   });
+
+  it("搜索同时认备注名与模型键：输入内部 id 也能搜到那条模型", async () => {
+    const labeledModels = [
+      // 备注名（displayName）与模型键刻意不同：CLI 自报的商品名 vs 驱动参数里的 id
+      { model: "qmodel_latest", displayName: "Qwen4-Max", enableImage: false, enableTools: true, temperature: 0.7, contextWindowTokens: 32000 },
+      ...Array.from({ length: 10 }, (_, idx) => ({
+        model: `filler-${idx}`,
+        enableImage: false,
+        enableTools: true,
+        temperature: 0.7,
+        contextWindowTokens: 128000,
+      })),
+    ];
+    const providers: ApiProviderConfigItem[] = [{ ...PROVIDERS[0], models: labeledModels }, PROVIDERS[1]];
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const modelValue = ref("p2::claude-sonnet-4::default");
+    const app = createApp({
+      components: { ApiConfigPicker },
+      setup() {
+        return { modelValue, providers };
+      },
+      template: `<ApiConfigPicker v-model="modelValue" :api-providers="providers" />`,
+    });
+    app.use(i18n);
+    app.mount(host);
+
+    const trigger = host.querySelector("button")!;
+    trigger.click();
+    await nextTick();
+    await nextTick();
+    (document.body.querySelector("[data-picker-expand-prev]") as HTMLButtonElement).click();
+    await nextTick();
+    await nextTick();
+
+    const search = document.body.querySelector('input[type="text"]') as HTMLInputElement;
+    expect(search).not.toBeNull();
+
+    const typeQuery = async (query: string) => {
+      search.value = query;
+      search.dispatchEvent(new Event("input"));
+      await nextTick();
+      await nextTick();
+    };
+
+    // 按模型键搜：界面显示的是备注名，但键名一样要能命中，否则记住 id 的人只能滚动翻
+    await typeQuery("qmodel_latest");
+    let bodyText = document.body.textContent || "";
+    expect(bodyText).toContain("Qwen4-Max");
+    expect(bodyText).not.toContain("filler-0");
+
+    // 按备注名搜照旧命中
+    await typeQuery("Qwen4-Max");
+    bodyText = document.body.textContent || "";
+    expect(bodyText).toContain("Qwen4-Max");
+    expect(bodyText).not.toContain("filler-0");
+
+    app.unmount();
+    host.remove();
+  });
 });

@@ -76,6 +76,20 @@ describe("resolveModelEffortSelection 思维等级记忆与降级", () => {
     expect(resolveModelEffortSelection(entry!.items, entry!.groupKey, "prov::t1", other)?.leafId).toBe("prov::t1");
   });
 
+  it("备注名（displayName）变化不影响分组键，改名后档位记忆仍命中", () => {
+    // 备注名只是展示文案：CLI 升级后换了商品名，用户记住的档位不该跟着失配回落
+    const named = (id: string, effort: string, displayName: string): ApiConfigItem =>
+      ({ ...item(id, effort), displayName } as ApiConfigItem);
+    const before = [named("d", "default", "Qwen4-Max"), named("h", "high", "Qwen4-Max")];
+    const renamed = [named("d", "default", "Qwen4-Plus"), named("h", "high", "Qwen4-Plus")];
+
+    expect(apiConfigModelGroupKey(renamed[0])).toBe(apiConfigModelGroupKey(before[0]));
+
+    const memory = { [apiConfigModelGroupKey(before[0])]: "high" };
+    const entry = entryOf(renamed, "d");
+    expect(resolveModelEffortSelection(entry!.items, entry!.groupKey, "prov::d", memory)?.effort).toBe("high");
+  });
+
   it("未知档位值：记忆命中未知档时仍能解析出叶子", () => {
     const options = [item("u", "turbo"), item("d", "default")];
     const memory = { [groupKeyOf(options)]: "turbo" };

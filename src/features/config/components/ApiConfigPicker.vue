@@ -407,7 +407,13 @@ const filteredTree = computed(() => {
   return modelTree.value
     .map((provider) => {
       if (provider.name.toLowerCase().includes(q)) return provider;
-      const models = provider.models.filter((model) => model.name.toLowerCase().includes(q));
+      // 备注名与模型键都要能搜到：备注名只是展示层（`Qwen4-Max`），用户手里拿到的
+      // 往往是模型键（`qmodel_latest`）；只匹配备注名的话，记住键名的人搜索会得到空列表。
+      const models = provider.models.filter(
+        (model) => model.name.toLowerCase().includes(q)
+          || model.leaves.some((leaf) => [leaf.item.model, leaf.item.name]
+            .some((text) => String(text || "").toLowerCase().includes(q))),
+      );
       return models.length > 0 ? { ...provider, models } : null;
     })
     .filter((provider): provider is NonNullable<typeof provider> => provider !== null);
