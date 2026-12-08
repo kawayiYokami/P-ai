@@ -365,7 +365,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 }
 
 .ecall-chat-bubble-shell:hover .ecall-chat-bubble-footer,
-.ecall-chat-bubble-shell:focus-within .ecall-chat-bubble-footer {
+.ecall-chat-bubble-footer:has(:focus-visible) {
   opacity: 1;
   pointer-events: auto;
 }
