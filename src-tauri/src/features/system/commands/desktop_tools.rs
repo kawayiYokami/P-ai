@@ -686,7 +686,7 @@ async fn terminal_self_check(state: State<'_, AppState>) -> Result<Value, String
 
     let mut results = Vec::<TerminalSelfCheckStepResult>::new();
     for step in steps {
-        match run_command_in_workspace(&state, &session_id, step, &cwd, 15_000, false).await {
+        match run_command_in_workspace(&state, &session_id, step, &cwd, 15_000, false, Vec::new()).await {
             Ok(execution) => {
                 let (stdout, _) = truncate_terminal_output(&execution.stdout);
                 let (stderr, _) = truncate_terminal_output(&execution.stderr);

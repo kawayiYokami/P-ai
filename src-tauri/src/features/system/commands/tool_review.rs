@@ -1685,8 +1685,16 @@ async fn tool_review_exec_git_readonly(
     .await
     .map_err(|err| format!("tool-review 工作区校验任务执行失败：{err}"))??;
     let execution =
-        run_command_in_workspace(state, &session_id, command, &normalized_cwd, timeout_ms, false)
-            .await?;
+        run_command_in_workspace(
+            state,
+            &session_id,
+            command,
+            &normalized_cwd,
+            timeout_ms,
+            false,
+            Vec::new(),
+        )
+        .await?;
     let stdout = terminal_decode_output_bytes(&execution.stdout);
     let stderr = terminal_decode_output_bytes(&execution.stderr);
     if !execution.ok {

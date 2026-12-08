@@ -1321,9 +1321,31 @@ async fn builtin_shell_exec(
         }));
     }
 
-    let execution_result = run_command_in_workspace(state, &normalized_session, cmd, &execution_cwd, timeout_ms, is_read_whitelist).await;
+    // 前台 exec 的停止判据：启动时把本轮自己的请求号带走，交给阻塞后端随身比对。
+    // 不能只带会话 id 让后端反查——轮次收尾会摘掉在跑登记，那时再查就什么也查不到。
+    let mut stop_request_ids = inflight_round_request_ids(state, &normalized_session);
+    if stop_request_ids.is_empty() {
+        // 兜底：会话键与登记键不一致时按会话找（三段键走上一条即命中，这里只兜普通情形）。
+        if let Some(conversation_id) = delegate_session_conversation_id(&normalized_session) {
+            stop_request_ids = inflight_round_request_ids_by_conversation(state, &conversation_id);
+        }
+    }
+    let execution_result = run_command_in_workspace(
+        state,
+        &normalized_session,
+        cmd,
+        &execution_cwd,
+        timeout_ms,
+        is_read_whitelist,
+        stop_request_ids,
+    )
+    .await;
     let execution = match execution_result {
         Ok(execution) => execution,
+        Err(err) if err == TERMINAL_EXEC_ABORTED => {
+            // 用户打断：交上层按「被打断」收口，不当作工具失败。
+            return Err(CHAT_ABORTED_BY_USER_ERROR.to_string());
+        }
         Err(err) if terminal_is_timeout_error(&err) => {
             let stderr_truncated = err.len() > DEFAULT_OUTPUT_BYTES_CAP;
             let stderr_bytes = prefix_cap(err.into_bytes(), Some(DEFAULT_OUTPUT_BYTES_CAP));

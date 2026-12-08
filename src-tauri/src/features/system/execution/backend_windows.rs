@@ -273,6 +273,7 @@ fn exec_windows_finish_normal_exit(
 fn exec_run_with_windows_job_backend_blocking(
     shell: &TerminalShellProfile,
     request: &ExecutionRequest,
+    state: &AppState,
 ) -> Result<ExecutionResult, String> {
     let mut spawned = exec_windows_spawn_and_assign_job(shell, request)?;
     let timeout_ms = request.timeout_ms.max(1);
@@ -283,6 +284,14 @@ fn exec_run_with_windows_job_backend_blocking(
             .map_err(|err| format!("terminal_exec try_wait failed: {err}"))?
         {
             break;
+        }
+        // 用户打断：阻塞循环自己比对本轮号。spawn_blocking 不可取消，轮次侧的赛跑
+        // 只能丢弃 JoinHandle，停不了这里；号是启动时随身带走的，轮次收尾摘登记也不影响。
+        if !request.stop_request_ids.is_empty()
+            && round_stop_requested(state, &request.stop_request_ids)
+        {
+            let _ = exec_windows_kill_and_collect_readers(spawned, timeout_ms);
+            return Err(TERMINAL_EXEC_ABORTED.to_string());
         }
         if spawned.started.elapsed().as_millis() >= timeout_ms as u128 {
             return Err(match exec_windows_kill_and_collect_readers(spawned, timeout_ms) {
@@ -299,11 +308,12 @@ fn exec_run_with_windows_job_backend_blocking(
 async fn exec_run_with_windows_job_backend(
     shell: &TerminalShellProfile,
     request: &ExecutionRequest,
+    state: AppState,
 ) -> Result<ExecutionResult, String> {
     let shell = shell.clone();
     let request = request.clone();
     tokio::task::spawn_blocking(move || {
-        exec_run_with_windows_job_backend_blocking(&shell, &request)
+        exec_run_with_windows_job_backend_blocking(&shell, &request, &state)
     })
     .await
     .map_err(|err| format!("Join windows command backend worker failed: {err}"))?
@@ -343,5 +353,129 @@ mod exec_windows_backend_tests {
         assert!(wrapped.contains("PYTHONUTF8=1"));
         assert!(wrapped.contains("PYTHONIOENCODING=utf-8"));
         assert!(wrapped.ends_with("echo hi"));
+    }
+
+    #[tokio::test]
+    async fn user_interrupt_kills_exec_child_and_returns_promptly() {
+        // 回归：前台 exec 跑在不可取消的 spawn_blocking 里，轮次赛跑丢弃 JoinHandle
+        // 停不了它。后端阻塞循环必须自己查停止信号，命中即 kill 进程树并立刻返回，
+        // 绝不等命令跑到 timeout。
+        let state = crate::tests::test_chat_runtime_state();
+        let conversation_id = "conversation-exec-abort";
+        let chat_key = format!("agent-exec::{conversation_id}");
+        register_inflight_chat_abort_handle(
+            &state,
+            &chat_key,
+            "req-exec-abort",
+            "assistant-exec-abort",
+        )
+        .expect("登记本轮");
+
+        // 命令若跑完会写 marker；打断必须让进程在写出它之前就被杀。
+        let marker =
+            std::env::temp_dir().join(format!("pai-exec-abort-marker-{}.txt", std::process::id()));
+        let _ = std::fs::remove_file(&marker);
+
+        let stop_state = state.clone();
+        let stop_key = chat_key.clone();
+        let stop_conversation = conversation_id.to_string();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+            request_stop_inflight_chat_round(&stop_state, &stop_key, &stop_conversation)
+                .expect("发送结束信号");
+        });
+
+        let shell = TerminalShellProfile {
+            kind: "cmd".to_string(),
+            path: "cmd.exe".to_string(),
+            args_prefix: vec!["/C".to_string()],
+        };
+        // ping -n 4 制造约 3 秒阻塞；结束后才写 marker。
+        let request = ExecutionRequest {
+            session_id: chat_key.clone(),
+            command: format!(
+                "ping -n 4 127.0.0.1 >nul & echo done > \"{}\"",
+                marker.to_string_lossy()
+            ),
+            cwd: std::env::temp_dir(),
+            timeout_ms: 60_000,
+            cwd_policy_exempt: true,
+            stop_request_ids: vec!["req-exec-abort".to_string()],
+        };
+
+        let started = std::time::Instant::now();
+        let result = exec_run_with_windows_job_backend(&shell, &request, state.clone()).await;
+        let elapsed = started.elapsed();
+
+        let err = result.expect_err("打断必须提前返回错误");
+        assert_eq!(err, TERMINAL_EXEC_ABORTED, "必须返回打断哨兵，实际: {err}");
+        assert!(
+            elapsed < std::time::Duration::from_secs(2),
+            "打断应在 2 秒内生效，实际 {elapsed:?}"
+        );
+
+        // 必须等 ping 自然跑完的时间再断言，否则「命令还在跑」与「命令已被杀」都看不到 marker。
+        tokio::time::sleep(std::time::Duration::from_millis(3_500)).await;
+        assert!(!marker.exists(), "命令不应跑到写出 marker");
+        let _ = std::fs::remove_file(&marker);
+    }
+
+    #[tokio::test]
+    async fn interrupt_still_works_after_round_is_unregistered() {
+        // 回归：判据必须是「本轮自己带的号」，不能按会话反查在跑登记。
+        // 轮次收尾会先摘登记再走完收尾，那之后按会话已经查不到任何号——
+        // 旧写法在这里恒为「没被要求停」，命令一路跑到超时。
+        let state = crate::tests::test_chat_runtime_state();
+        let chat_key = "agent-exec::conv-unregistered";
+        register_inflight_chat_abort_handle(&state, chat_key, "req-u1", "assistant-u1")
+            .expect("登记本轮");
+        let round_ids = inflight_round_request_ids(&state, chat_key);
+        assert!(!round_ids.is_empty(), "必须取到本轮号");
+
+        // 模拟轮次收尾：摘掉在跑登记（收尾不再清停号），此后按会话反查必为空。
+        unregister_inflight_chat_round(&state, chat_key, &round_ids);
+        assert!(
+            inflight_round_request_ids_by_conversation(&state, "conv-unregistered").is_empty(),
+            "前提：摘登记后按会话已查不到号"
+        );
+
+        // 停止方仍然把这一轮的号记进待停列表。
+        mark_round_stop_requested(&state, &round_ids).expect("记下停止号");
+
+        let marker = std::env::temp_dir().join(format!(
+            "pai-exec-abort-unregistered-{}.txt",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_file(&marker);
+        let shell = TerminalShellProfile {
+            kind: "cmd".to_string(),
+            path: "cmd.exe".to_string(),
+            args_prefix: vec!["/C".to_string()],
+        };
+        let request = ExecutionRequest {
+            session_id: chat_key.to_string(),
+            command: format!(
+                "ping -n 4 127.0.0.1 >nul & echo done > \"{}\"",
+                marker.to_string_lossy()
+            ),
+            cwd: std::env::temp_dir(),
+            timeout_ms: 60_000,
+            cwd_policy_exempt: true,
+            stop_request_ids: round_ids,
+        };
+
+        let started = std::time::Instant::now();
+        let err = exec_run_with_windows_job_backend(&shell, &request, state.clone())
+            .await
+            .expect_err("摘登记之后仍然必须能打断");
+        assert_eq!(err, TERMINAL_EXEC_ABORTED, "实际: {err}");
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "应在 2 秒内生效，实际 {:?}",
+            started.elapsed()
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(3_500)).await;
+        assert!(!marker.exists(), "命令不应跑到写出 marker");
+        let _ = std::fs::remove_file(&marker);
     }
 }

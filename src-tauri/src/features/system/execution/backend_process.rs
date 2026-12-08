@@ -217,6 +217,7 @@ mod exec_process_backend_tests {
             cwd: std::env::temp_dir(),
             timeout_ms: 5_000,
             cwd_policy_exempt: true,
+            stop_conversation_id: None,
         };
         let rt = tokio::runtime::Runtime::new().expect("runtime");
         let execution = rt
@@ -263,6 +264,7 @@ mod exec_process_backend_tests {
             cwd: std::env::temp_dir(),
             timeout_ms: 500,
             cwd_policy_exempt: true,
+            stop_conversation_id: None,
         };
         let rt = tokio::runtime::Runtime::new().expect("runtime");
         let result =

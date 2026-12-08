@@ -42,7 +42,7 @@ impl ExecutionManager {
         match self.backend {
             #[cfg(target_os = "windows")]
             ExecutionBackendKind::WindowsJobBackend => {
-                exec_run_with_windows_job_backend(&runtime_shell, &request).await
+                exec_run_with_windows_job_backend(&runtime_shell, &request, state.clone()).await
             }
             #[cfg(not(target_os = "windows"))]
             ExecutionBackendKind::ProcessBackend => {
@@ -59,6 +59,7 @@ async fn run_command_in_workspace(
     cwd: &std::path::Path,
     timeout_ms: u64,
     cwd_policy_exempt: bool,
+    stop_request_ids: Vec<String>,
 ) -> Result<ExecutionResult, String> {
     let manager = ExecutionManager::from_state(state);
     let request = ExecutionRequest {
@@ -67,6 +68,7 @@ async fn run_command_in_workspace(
         cwd: cwd.to_path_buf(),
         timeout_ms,
         cwd_policy_exempt,
+        stop_request_ids,
     };
     manager.run(state, request).await
 }

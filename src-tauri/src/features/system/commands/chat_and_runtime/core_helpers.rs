@@ -81,24 +81,19 @@ fn register_inflight_chat_abort_handle(
 /// 这一轮收尾时摘掉自己的登记（按本轮用过的任一请求号认领）。
 ///
 /// 摘掉之后停止方就找不到这条通道了——这一轮已经不需要被停止。
+///
+/// **不在这里清待停号列表。** 阻塞型工具（exec）在启动时把本轮号随身带走，收尾摘登记
+/// 与它无关；若这里顺手把号清空，那条已经跑到一半的命令就再也查不到自己被叫停，
+/// 只能一路跑到超时。留下的号是死号：新一轮的号天生不同，比对不到它。
 fn unregister_inflight_chat_round(state: &AppState, chat_key: &str, request_ids: &[String]) {
-    let removed = {
-        let Ok(mut inflight) = state.inflight_chat_abort_handles.lock() else {
-            return;
-        };
-        let ours = request_ids
-            .iter()
-            .any(|id| inflight_entry_is_ours(inflight.get(chat_key), id));
-        if ours {
-            inflight.remove(chat_key);
-            true
-        } else {
-            false
-        }
+    let Ok(mut inflight) = state.inflight_chat_abort_handles.lock() else {
+        return;
     };
-    if removed {
-        // 收口顺便把本轮自己的号从待停列表里清掉。漏清也无害，这里只是不留垃圾。
-        clear_round_stop_requested(state, request_ids);
+    let ours = request_ids
+        .iter()
+        .any(|id| inflight_entry_is_ours(inflight.get(chat_key), id));
+    if ours {
+        inflight.remove(chat_key);
     }
 }
 
@@ -186,7 +181,10 @@ fn inflight_entry_is_ours(entry: Option<&InflightChatAbortEntry>, trace_id: &str
 /// 这一轮用过的全部请求号：登记时的号，加上上下文压缩重启换掉的旧号。
 ///
 /// 找不到在跑的轮次就返回空：调用方按「这一轮不会被打断」处理。
-fn inflight_round_request_ids(state: &AppState, chat_key: &str) -> Vec<String> {
+///
+/// 阻塞型工具（exec）在启动时按自己的会话键取一次这份号随身带走——它跑在不可取消的
+/// 阻塞线程里，醒来时轮次可能早已收尾摘了登记，届时再按会话反查就什么也查不到。
+pub(crate) fn inflight_round_request_ids(state: &AppState, chat_key: &str) -> Vec<String> {
     let Ok(inflight) = state.inflight_chat_abort_handles.lock() else {
         return Vec::new();
     };
@@ -205,7 +203,10 @@ fn inflight_round_request_ids(state: &AppState, chat_key: &str) -> Vec<String> {
 }
 
 /// 按会话 id 取那一轮用过的号（给不在 worker 调用链上的路径用，例如离场反思）。
-fn inflight_round_request_ids_by_conversation(
+///
+/// 只在「拿不到自己的会话键」时才用它。`ends_with("::会话")` 匹配不到
+/// `agent::会话::remote_reply_delegate:x` 这类三段键，那段路径会取到空号。
+pub(crate) fn inflight_round_request_ids_by_conversation(
     state: &AppState,
     conversation_id: &str,
 ) -> Vec<String> {
@@ -240,7 +241,7 @@ fn inflight_round_request_ids_by_conversation(
 }
 
 /// 本轮是否已被要求停止：这一轮用过的任一请求号出现在待停列表里。
-fn round_stop_requested(state: &AppState, request_ids: &[String]) -> bool {
+pub(crate) fn round_stop_requested(state: &AppState, request_ids: &[String]) -> bool {
     if request_ids.is_empty() {
         return false;
     }
@@ -280,9 +281,14 @@ fn mark_round_stop_requested(state: &AppState, request_ids: &[String]) -> Result
     Ok(marked)
 }
 
-/// 收尾时把本轮用过的号从待停列表里删掉。
+/// 把本轮用过的号从待停列表里删掉。
 ///
-/// 漏清也无害：留下的是死号，新一轮的号天生不同，匹配不到它。清理只是卫生。
+/// **生产路径不再调用它。** 阻塞型工具随时可能还在用这些号判停，收尾时就清会把那条命令
+/// 变成「查不到自己被叫停」。留下的是死号：新一轮的号天生不同，比对不到它，集合只增不减
+/// 也在可接受范围（每次停止加几个几十字节的字符串）。
+///
+/// 现仅测试用于清夹具。
+#[cfg(test)]
 fn clear_round_stop_requested(state: &AppState, request_ids: &[String]) {
     let Ok(mut stopped) = state.stopped_request_ids.lock() else {
         return;
