@@ -174,10 +174,8 @@
           class="assistant-markdown ecall-assistant-bubble max-w-full"
           :class="{ 'ecall-assistant-bubble-wide': assistantNeedsWideBubble }"
           :data-bubble-background="assistantBubbleBackgroundEnabled ? 'on' : 'off'"
-          :data-segmented-markdown="segmentedMarkdownEnabled ? 'on' : 'off'"
-          :data-process-folded="processSegmentsFolded ? 'on' : 'off'"
         >
-          <div v-if="block.text">
+          <div v-if="assistantRenderedText">
             <div
               v-if="plainMarkdownDebugEnabled"
               @click="emit('assistantLinkClick', $event)"
@@ -186,31 +184,13 @@
             </div>
             <div v-else ref="markdownContainerRef">
               <div class="ecall-assistant-segment-list">
-                <button
-                  v-if="processFoldToggleVisible"
-                  type="button"
-                  class="ecall-process-fold"
-                  @click.stop="toggleProcessSegments"
-                >
-                  <span>{{ processSegmentsFolded ? t("chat.previousProcessMessages", { count: collapsibleProcessPieceCount }) : t("common.collapse") }}</span>
-                  <AppIcon name="chevron-right"
-                    class="h-3.5 w-3.5 shrink-0 transition-transform duration-200"
-                    :class="processSegmentsFolded ? '' : 'rotate-90'"
-                  />
-                </button>
-                <div
-                  v-for="(piece, visibleIndex) in visibleAssistantPieces"
-                  :key="piece.key"
-                  class="ecall-assistant-segment ecall-assistant-segment-text"
-                  :data-segment-divider="visibleIndex === visibleAssistantPieces.length - 1 && (visibleAssistantPieces.length > 1 || processSegmentsFolded) ? 'last' : undefined"
-                >
+                <div class="ecall-assistant-segment ecall-assistant-segment-text">
                   <AppMarkdownRenderer
                     class="ecall-markdown-content max-w-none"
-                    :text="piece.text"
+                    :text="assistantRenderedText"
                     :is-dark="markdownIsDark"
-                    :streaming="!!block.isStreaming && piece.index === assistantMarkdownPieces.length - 1"
+                    :streaming="!!block.isStreaming"
                     :local-image-base-path="currentWorkspaceRootPath"
-                    :toolcall-preview-map="toolcallPreviewMap"
                     @math-context-menu="openMathContextMenu"
                     @open-image-preview="handleOpenImagePreview"
                     @click="handleAssistantLinkClick"
@@ -583,25 +563,14 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import { downloadChatRemoteMedia, invokeTauri, openTransportWorkspaceFile, readTransportChatImage, writeTransportClipboardImage, writeTransportClipboardText } from "../../../services/tauri-api";
 import type { ChatActivityItem, ChatMessageAudioEntry, ChatMessageBlock, ChatMessageImageEntry } from "../../../types/app";
-import {
-  normalizeAssistantStreamBlocks,
-  assistantContentBlocksFromMessage,
-  streamBlocksToActivityItems,
-  TOOL_TEXT_BREAK_PLACEHOLDER,
-} from "../../../utils/chat-message-semantics";
 import { formatIsoToLocalDateTime } from "../../../utils/time";
 import { textContentSignature } from "../utils/text-signature";
 import { createStatusLabelQueue, type StatusLabelEntry } from "../utils/status-label-queue";
 import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
 import { AppMarkdownRenderer, initKatex } from "../markdown";
 import { normalizeLocalLinkHref } from "../utils/local-link";
-import {
-  resolveVisibleProcessSegmentIndexes,
-  shouldFoldProcessSegments,
-  type ProcessSegmentFoldIntent,
-} from "../utils/process-segment-fold";
 import { createToolCallPresentation } from "../utils/tool-call-presentation";
-import { buildToolcallPreviewMap, parseToolCallResultStatus, type ToolcallPreviewEntry } from "../utils/toolcall-preview";
+import { parseToolCallResultStatus } from "../utils/toolcall-preview";
 import { generateShareFromMessageIds } from "../utils/share-generator";
 import { frontendDispatchElapsedByMessageId } from "../composables/use-chat-flow-frontend-dispatch";
 import { useCollapseTransition } from "../composables/use-collapse-transition";
@@ -681,15 +650,10 @@ function handleWrapUpActionClick(actionText: string) {
 const { animateEnter, animateLeave, cleanupAnimation } = useCollapseTransition();
 const {
   assistantBubbleBackgroundEnabled,
-  processMessagesFolded,
-  segmentedMarkdownEnabled,
   chatTimeDisplayMode,
 } = useChatMessageAppearance();
 const {
-  joinNonEmpty,
-  normalizeToolCallArgs,
   toolCallDisplayName,
-  toolCallSemanticPresentation,
   toolCallSummaryText,
   toolTimelineText,
 } = createToolCallPresentation({
@@ -815,64 +779,8 @@ const planMarkdownText = ref("");
 const planMarkdownError = ref("");
 const planMarkdownLoading = ref(false);
 const plainMarkdownDebugEnabled = debugPlainMarkdownRender;
-const assistantRawRenderedText = computed(() => formatAssistantStreamingText(props.block));
-const assistantNeedsWideBubble = computed(() => textNeedsWideBubble(assistantRawRenderedText.value));
-const assistantRenderedText = computed(() =>
-  assistantRawRenderedText.value.split(TOOL_TEXT_BREAK_PLACEHOLDER).join("\n\n"),
-);
-// 一段正文（工具调用之间的整段）即一个气泡；代码块 / 表格 / 图表内嵌其中，不切开气泡
-// 渲染器只吃文本：增量解析与块身份由 AppMarkdownRenderer 内部负责
-const assistantMarkdownPieces = computed<Array<{ key: string; text: string }>>(() => {
-  if (plainMarkdownDebugEnabled) return [];
-  const text = assistantRawRenderedText.value;
-  if (!text) return [];
-  const segmented = segmentedMarkdownEnabled.value;
-  const pieces = segmented
-    ? text.split(TOOL_TEXT_BREAK_PLACEHOLDER)
-    : [assistantRenderedText.value];
-  const result: Array<{ key: string; text: string }> = [];
-  pieces.forEach((piece, pieceIndex) => {
-    if (!piece.trim()) return;
-    result.push({ key: `piece-${pieceIndex}`, text: piece });
-  });
-  return result;
-});
-/** auto 走默认；点过之后记成 expanded / collapsed，避免流式结束把手动展开收回去。 */
-const processSegmentFoldIntent = ref<ProcessSegmentFoldIntent>("auto");
-watch(() => props.block.id, () => {
-  processSegmentFoldIntent.value = "auto";
-});
-const processSegmentsFolded = computed(() => shouldFoldProcessSegments({
-  foldEnabled: processMessagesFolded.value,
-  pieceCount: assistantMarkdownPieces.value.length,
-  bubbleBackground: assistantBubbleBackgroundEnabled.value,
-  streaming: !!props.block.isStreaming,
-  intent: processSegmentFoldIntent.value,
-}));
-/** 折叠只收短段：200 字以上的长段与最后一段始终展开。 */
-const visibleProcessSegmentIndexes = computed(() => resolveVisibleProcessSegmentIndexes({
-  pieces: assistantMarkdownPieces.value,
-  folded: processSegmentsFolded.value,
-}));
-const collapsibleProcessPieceCount = computed(() => {
-  if (!processMessagesFolded.value) return 0;
-  return Math.max(0, assistantMarkdownPieces.value.length - visibleProcessSegmentIndexes.value.length);
-});
-/** 折叠开关开着、有多段、且确实折得动东西时，才给「上 N 条 / 收起」这一个切换按钮。 */
-const processFoldToggleVisible = computed(() =>
-  processMessagesFolded.value
-  && assistantMarkdownPieces.value.length > 1
-  && (!processSegmentsFolded.value || collapsibleProcessPieceCount.value > 0),
-);
-function toggleProcessSegments() {
-  processSegmentFoldIntent.value = processSegmentsFolded.value ? "expanded" : "collapsed";
-}
-const visibleAssistantPieces = computed(() => {
-  const visible = new Set(visibleProcessSegmentIndexes.value);
-  return assistantMarkdownPieces.value
-    .map((piece, index) => ({ ...piece, index }))
-    .filter((piece) => visible.has(piece.index));
-});
+const assistantRenderedText = computed(() => formatAssistantStreamingText(props.block));
+const assistantNeedsWideBubble = computed(() => textNeedsWideBubble(assistantRenderedText.value));
 
 const teleportTheme = computed(() => {
   const documentTheme = typeof document === "undefined" ? "" : document.documentElement.getAttribute("data-theme");
@@ -965,41 +873,6 @@ const assistantCreatedAtText = computed(() => {
 const remoteImHeaderStatusText = computed(() => (
   props.block.remoteImOrigin ? assistantStreamingHeaderStatus(props.block) : ""
 ));
-
-/**
- * 工具调用预览气泡上的标题。与活动时间线同一套语义（摘要 + 状态后缀），
- * 但预览条不参与条目展开，因此不共享条目级状态。
- */
-function toolCallPreviewTitle(item: Extract<ChatActivityItem, { kind: "tool" }>): string {
-  const baseTitle = toolCallSummaryText(item);
-  if (!item.resultText) return baseTitle;
-  const status = parseToolCallResultStatus(item.resultText);
-  const suffix = status.isDenied
-    ? `(${t("chat.toolReview.denied") || "已拒绝"})`
-    : status.isFailed
-      ? `(${t("chat.toolReview.failed") || "失败"})`
-      : "";
-  return suffix ? `${baseTitle} ${suffix}` : baseTitle;
-}
-
-const toolcallPreviewMap = computed<Record<string, ToolcallPreviewEntry>>(() => {
-  const previews = buildToolcallPreviewMap(props.block.activityItems, toolTimelineText("noArgs"));
-  for (const item of props.block.activityItems) {
-    if (item.kind !== "tool") continue;
-    const toolCallId = String(item.toolCallId || "").trim();
-    if (!toolCallId || !previews[toolCallId]) continue;
-    previews[toolCallId].title = toolCallPreviewTitle(item);
-    const semantic = toolCallSemanticPresentation(item);
-    if (semantic) {
-      previews[toolCallId].action = semantic.action;
-      const targetWithRange = [semantic.summary, semantic.lineRange].filter(Boolean).join(" ");
-      previews[toolCallId].target = targetWithRange;
-      previews[toolCallId].fileLabel = targetWithRange;
-      previews[toolCallId].extra = semantic.extra;
-    }
-  }
-  return previews;
-});
 
 function detailsOpenFromEvent(event: Event): boolean {
   const target = event.target;
@@ -1249,17 +1122,6 @@ function toolCallsForBlock(block: ChatMessageBlock): Array<{ name: string; argsT
 
 function showActivityPanel(block: ChatMessageBlock): boolean {
   if (isOwnMessage(block) || block.remoteImOrigin) return false;
-  const streamBlocks = assistantContentBlocksFromMessage(block);
-  if (streamBlocks.length > 0) {
-    const hasTrueContent = streamBlocks.some((b) => {
-      if (String(b.reasoning || "").trim()) return true;
-      if (Array.isArray(b.tools) && b.tools.some((t) => String(t.name || t.argsText || t.resultText || "").trim())) return true;
-      return false;
-    });
-    if (hasTrueContent) return true;
-    // 真块为空或仅纯文本时不抢跑，调度阶段仅由上面一行承接
-    return false;
-  }
   return block.activityItems.some((item) => hasExpandableActivityItem(item));
 }
 
@@ -1281,27 +1143,17 @@ function hasExpandableActivityItem(item: ChatActivityItem): boolean {
 }
 
 function resolvedActivityItems(block: ChatMessageBlock): ChatActivityItem[] {
-  if (!activityPanelOpen(block)) return block.activityItems;
-  // 展开圆点明细时读取正式助理内容块，避免继续使用空参 summary。
-  const streamBlocks = assistantContentBlocksFromMessage(block);
-  if (streamBlocks.length <= 0) return block.activityItems;
-  return streamBlocksToActivityItems(streamBlocks, !!block.activityRunning);
+  return block.activityItems;
 }
 
 /**
  * 转换层把同一批 running 标到每条上，不能据此区分已闭合与正在生长。
- * 只有最后一条思维或正文还可能继续变长，前面的条目一律视为已闭合。
+ * 只有最后一条思维还可能继续变长，前面的条目一律视为已闭合。
  */
 const presentedActivityItems = computed(() => {
   const items = resolvedActivityItems(props.block);
   if (!props.block.isStreaming) {
-    // 流式中分不出「工具之间的一段正文」和「最终答复」，只能等这一轮落定：
-    // 落定后末尾那条正文已经作为气泡显示了，时间轴里再留一条就是双显。
-    const lastContent = items.reduce(
-      (found, item, index) => (item.kind === "content" ? index : found),
-      -1,
-    );
-    return lastContent < 0 ? items : items.filter((_, index) => index !== lastContent);
+    return items.filter((item) => item.kind !== "content");
   }
   if (items.length === 0) return items;
   let liveIndex = -1;
@@ -1773,7 +1625,7 @@ function formatThinkAsMarkdown(raw: string): string {
 }
 
 function formatAssistantStreamingText(block: ChatMessageBlock): string {
-  return formatThinkAsMarkdown(String(block.text || ""));
+  return formatThinkAsMarkdown(stripToolcallMarkers(String(block.text || "")));
 }
 
 
@@ -2442,11 +2294,6 @@ function openAttachmentPath(path: string) {
   --ecall-chat-rich-block-bg: var(--color-base-100);
 }
 
-/* 有气泡背景且不分段：表格单元格 / 引用块 / 折叠块用 base-200 拉开层次；其余场景一律 base-100 */
-.assistant-markdown[data-bubble-background="on"][data-segmented-markdown="off"] {
-  --ecall-chat-rich-block-bg: var(--color-base-200);
-}
-
 .assistant-markdown :deep(.ecall-markdown-content :where(blockquote,.blockquote)) {
   background: var(--ecall-chat-rich-block-bg);
 }
@@ -2463,32 +2310,7 @@ function openAttachmentPath(path: string) {
   gap: 0.5rem;
 }
 
-.ecall-process-fold {
-  display: inline-flex;
-  align-self: flex-start;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0.125rem 0;
-  border: 0;
-  background: transparent;
-  color: color-mix(in srgb, var(--color-base-content) 45%, transparent);
-  font-size: 0.875rem;
-  line-height: 1.25rem;
-  cursor: pointer;
-}
-
-.ecall-process-fold:hover {
-  color: var(--color-base-content);
-}
-
-.ecall-assistant-bubble[data-bubble-background="on"] .ecall-process-fold {
-  gap: 0.375rem;
-  padding: 0.45rem 0.8rem;
-  border-radius: var(--radius-box, 1rem);
-  background: var(--color-base-100);
-}
-
-/* 无气泡模式：去掉气泡内边距，正文左缘直接与消息头/折叠按钮/底栏对齐 */
+/* 无气泡模式：去掉气泡内边距，正文左缘直接与消息头/底栏对齐 */
 .ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment-list {
   gap: 0.375rem;
 }
@@ -2507,32 +2329,6 @@ function openAttachmentPath(path: string) {
   display: block;
   width: 100%;
   padding: 0;
-}
-
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment::before {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
-  height: 1px;
-  background: color-mix(in srgb, var(--color-base-content) 10%, transparent);
-  content: "";
-  pointer-events: none;
-  transform: scaleY(0.5);
-  transform-origin: center;
-}
-
-/* 展开时只在最后一段前面留线；折叠后页面上只剩一段，线留在「上 N 条」和这段之间 */
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment[data-segment-divider="last"] {
-  margin-top: 0.625rem;
-}
-
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment[data-segment-divider="last"]::before {
-  top: -0.35rem;
-}
-
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment:not([data-segment-divider="last"])::before {
-  display: none;
 }
 
 /* 段即一个气泡（计划卡等列表外的段也走这里） */

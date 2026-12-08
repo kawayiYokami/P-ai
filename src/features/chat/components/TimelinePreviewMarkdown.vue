@@ -13,11 +13,8 @@ const props = defineProps<{
   clamp?: number;
 }>();
 
-const TOOL_BREAK = "\uE000TOOLBREAK\uE000";
-
 function stripHeavyBlocks(raw: string): string {
   const normalized = String(raw || "")
-    .split(TOOL_BREAK).join("\n\n")
     .replace(/\s*\[toolcall:[^\]\n]+\]/g, "")
     .replace(/\r\n?/g, "\n");
   const lines = normalized.split("\n");
@@ -103,7 +100,7 @@ const Inline = defineComponent({
       if (seg.type === "link" || seg.type === "imageLink") return (seg as any).text || (seg as any).href || "";
       if (seg.type === "image") return (seg as any).alt || "";
       if (seg.type === "math") return seg.text;
-      if (seg.type === "toolcall_ref" || seg.type === "footnote_ref") return "";
+      if (seg.type === "footnote_ref") return "";
       return "";
     }
     return () => h("span", { class: "ecall-timeline-preview-inline" }, p.segments.map(renderSeg));

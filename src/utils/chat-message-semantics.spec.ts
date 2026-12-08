@@ -1,16 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  appendReasoningDeltaToStreamBlocks,
   appendTextDeltaToStreamBlocks,
   applyAssistantToolEventToStreamBlocks,
+  applyAssistantToolResultToStreamBlocks,
   assistantTextFromStreamBlocks,
+  projectAssistantBubbleSegments,
   projectMessageForDisplay,
   streamBlocksToActivityItems,
   streamBlocksToActivitySummaryItems,
-  TOOL_TEXT_BREAK_PLACEHOLDER,
 } from "./chat-message-semantics";
 import type { ChatMessage, ToolCallMessage } from "../types/app";
 
-const MARK = TOOL_TEXT_BREAK_PLACEHOLDER;
 const CALL_A = "call_a";
 const CALL_B = "call_b";
 
@@ -19,10 +20,12 @@ function makeToolCallEvent(
   content: string,
   toolCallIds: string[] = [],
   toolCallId?: string,
+  reasoningContent?: string,
 ): ToolCallMessage {
   return {
     role,
     content,
+    reasoning_content: reasoningContent,
     tool_calls: toolCallIds.map((id) => ({
       id,
       type: "function",
@@ -44,107 +47,118 @@ function makeAssistantMessage(
   };
 }
 
-describe("projectMessageForDisplay 分段占位符一致性", () => {
-  it("分支4：工具标记后紧邻正文时插入占位符（完成态与流式一致分段）", () => {
-    const msg = makeAssistantMessage(
-      `正文1 [toolcall:${CALL_A}]正文2`,
-      [
-        makeToolCallEvent("assistant", "正文1", [CALL_A]),
-        makeToolCallEvent("tool", "结果", [], CALL_A),
-        makeToolCallEvent("assistant", "正文2"),
-      ],
-    );
-    const projection = projectMessageForDisplay(msg);
-    const segments = projection.text.split(MARK);
-    expect(segments.length).toBe(2);
-    expect(segments[0]).toBe(`正文1 [toolcall:${CALL_A}]`);
-    expect(segments[1]).toBe("正文2");
+describe("projectAssistantBubbleSegments 一气泡一正文", () => {
+  it("单段正文（思考 + 若干工具 + 正文）合并为一个气泡且不出现 toolcall 标记", () => {
+    const msg = makeAssistantMessage("最终回答", [
+      makeToolCallEvent("assistant", "", [CALL_A], undefined, "思考1"),
+      makeToolCallEvent("tool", "结果A", [], CALL_A),
+      makeToolCallEvent("assistant", "", [CALL_B], undefined, "思考2"),
+      makeToolCallEvent("tool", "结果B", [], CALL_B),
+    ]);
+    const segments = projectAssistantBubbleSegments(msg);
+    expect(segments).toHaveLength(1);
+    expect(segments[0]?.text).toBe("最终回答");
+    expect(segments[0]?.text).not.toContain("[toolcall:");
+    expect(segments[0]?.activityItems.map((item) => item.kind)).toEqual([
+      "reasoning",
+      "tool",
+      "reasoning",
+      "tool",
+    ]);
+    expect(segments[0]?.toolCalls.map((call) => call.toolCallId)).toEqual([CALL_A, CALL_B]);
   });
 
-  it("分支4：纯标记事件后的正文边界也插入占位符（连续标记合并为前段）", () => {
+  it("多段正文拆为对应数量气泡，每段正文上方仅包含本段之前的思考与工具", () => {
+    const msg = makeAssistantMessage("正文2", [
+      makeToolCallEvent("assistant", "正文1", [CALL_A], undefined, "思考1"),
+      makeToolCallEvent("tool", "结果A", [], CALL_A),
+      makeToolCallEvent("assistant", "", [CALL_B], undefined, "思考2"),
+      makeToolCallEvent("tool", "结果B", [], CALL_B),
+    ]);
+    const segments = projectAssistantBubbleSegments(msg);
+    expect(segments).toHaveLength(2);
+    expect(segments[0]?.text).toBe("正文1");
+    expect(segments[0]?.activityItems.map((item) => item.kind)).toEqual(["reasoning"]);
+    expect(segments[1]?.text).toBe("正文2");
+    expect(segments[1]?.activityItems.map((item) => item.kind)).toEqual(["tool", "reasoning", "tool"]);
+    expect(segments[1]?.toolCalls.map((call) => call.toolCallId)).toEqual([CALL_A, CALL_B]);
+  });
+
+  it("历史消息残留 [toolcall:...] 标记一律剥离", () => {
     const msg = makeAssistantMessage(
       `正文1 [toolcall:${CALL_A}][toolcall:${CALL_B}]正文2`,
       [
-        makeToolCallEvent("assistant", "正文1", [CALL_A]),
+        makeToolCallEvent("assistant", `正文1 [toolcall:${CALL_A}]`, [CALL_A]),
         makeToolCallEvent("tool", "结果", [], CALL_A),
         makeToolCallEvent("assistant", "", [CALL_B]),
         makeToolCallEvent("tool", "结果2", [], CALL_B),
         makeToolCallEvent("assistant", "正文2"),
       ],
     );
-    const projection = projectMessageForDisplay(msg);
-    const segments = projection.text.split(MARK);
-    expect(segments.length).toBe(2);
-    expect(segments[0]).toBe(`正文1 [toolcall:${CALL_A}][toolcall:${CALL_B}]`);
-    expect(segments[1]).toBe("正文2");
+    const segments = projectAssistantBubbleSegments(msg);
+    expect(segments.map((item) => item.text)).toEqual(["正文1", "正文2"]);
+    expect(projectMessageForDisplay(msg).text).toBe("正文1\n\n正文2");
   });
 
-  it("分支4：工具标记后无正文时不插入占位符", () => {
-    const msg = makeAssistantMessage(
-      `正文1 [toolcall:${CALL_A}]`,
-      [
-        makeToolCallEvent("assistant", "正文1", [CALL_A]),
-        makeToolCallEvent("tool", "结果", [], CALL_A),
-      ],
+  it("调度停在工具执行中、末尾无新正文时，残余思考与工具保留为可见气泡", () => {
+    const msg = makeAssistantMessage("", [
+      makeToolCallEvent("assistant", "正文1", [CALL_A]),
+      makeToolCallEvent("tool", "结果A", [], CALL_A),
+    ]);
+    const segments = projectAssistantBubbleSegments(msg);
+    expect(segments).toHaveLength(2);
+    expect(segments[0]?.text).toBe("正文1");
+    expect(segments[0]?.activityItems).toEqual([]);
+    expect(segments[1]?.text).toBe("");
+    expect(segments[1]?.activityItems.map((item) => item.kind)).toEqual(["tool"]);
+  });
+
+  it("流式路径与落盘路径产出一致的气泡结构", () => {
+    let blocks = appendReasoningDeltaToStreamBlocks([], "思考1");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "正文1");
+    blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: CALL_A, type: "function", function: { name: "toolA", arguments: "{}" } }],
+    }));
+    blocks = applyAssistantToolResultToStreamBlocks(blocks, JSON.stringify({
+      role: "tool",
+      tool_call_id: CALL_A,
+      content: "结果A",
+    }));
+    blocks = appendReasoningDeltaToStreamBlocks(blocks, "思考2");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "正文2");
+
+    const streamingMsg: ChatMessage = {
+      id: "m-stream",
+      role: "assistant",
+      parts: [{ type: "text", text: "" }],
+      contentBlocks: blocks,
+    };
+    const persistedMsg = makeAssistantMessage("正文2", [
+      makeToolCallEvent("assistant", "正文1", [CALL_A], undefined, "思考1"),
+      makeToolCallEvent("tool", "结果A", [], CALL_A),
+    ]);
+    persistedMsg.parts = [{ type: "text", text: "正文2", reasoningContent: "思考2" }];
+
+    const streamSegments = projectAssistantBubbleSegments(streamingMsg, { isStreaming: false });
+    const persistedSegments = projectAssistantBubbleSegments(persistedMsg, { isStreaming: false });
+
+    expect(streamSegments.map((s) => s.text)).toEqual(persistedSegments.map((s) => s.text));
+    expect(streamSegments.map((s) => s.activityItems.map((i) => i.kind))).toEqual(
+      persistedSegments.map((s) => s.activityItems.map((i) => i.kind)),
     );
-    const projection = projectMessageForDisplay(msg);
-    expect(projection.text).not.toContain(MARK);
   });
 
-  it("分支4：已含占位符（流式缓存文本）时不重复插入", () => {
-    const msg = makeAssistantMessage(
-      `正文1 [toolcall:${CALL_A}]${MARK}正文2`,
-      [
-        makeToolCallEvent("assistant", "正文1", [CALL_A]),
-        makeToolCallEvent("tool", "结果", [], CALL_A),
-        makeToolCallEvent("assistant", "正文2"),
-      ],
-    );
-    const projection = projectMessageForDisplay(msg);
-    const segments = projection.text.split(MARK);
-    expect(segments.length).toBe(2);
-    expect(projection.text).toBe(`正文1 [toolcall:${CALL_A}]${MARK}正文2`);
-  });
-
-  it("无工具调用消息不产生占位符（现状回归）", () => {
+  it("无工具调用消息仅产出一个气泡且保持纯正文", () => {
     const msg = makeAssistantMessage("纯正文文本", []);
-    const projection = projectMessageForDisplay(msg);
-    expect(projection.text).toBe("纯正文文本");
-    expect(projection.text).not.toContain(MARK);
-  });
-
-  it("分支4：事件文本已含同名工具标记时，占位符插在追加标记（最后位置）后", () => {
-    const msg = makeAssistantMessage(
-      `开场 [toolcall:${CALL_A}] 过渡正文2`,
-      [
-        makeToolCallEvent("assistant", `开场 [toolcall:${CALL_A}] 过渡`, [CALL_A]),
-        makeToolCallEvent("tool", "结果", [], CALL_A),
-        makeToolCallEvent("assistant", "正文2"),
-      ],
-    );
-    const projection = projectMessageForDisplay(msg);
-    const segments = projection.text.split(MARK);
-    expect(segments.length).toBe(2);
-    // 事件文本自带的 [toolcall:call_a] 保持原样，占位符只出现在事件追加的标记（最后一个）之后
-    expect(segments[0]).toBe(`开场 [toolcall:${CALL_A}] 过渡 [toolcall:${CALL_A}]`);
-    expect(segments[1]).toBe("正文2");
-  });
-
-  it("分支5（join 路径）行为不变：事件正文不在 parts 时仍按旧规则分段", () => {
-    const msg = makeAssistantMessage(
-      "最终答案正文",
-      [
-        makeToolCallEvent("assistant", "过渡语", [CALL_A]),
-        makeToolCallEvent("tool", "结果", [], CALL_A),
-        makeToolCallEvent("assistant", "最终答案正文"),
-      ],
-    );
-    const projection = projectMessageForDisplay(msg);
-    const segments = projection.text.split(MARK);
-    expect(segments.length).toBe(2);
-    expect(segments[0]).toContain(`[toolcall:${CALL_A}]`);
+    const segments = projectAssistantBubbleSegments(msg);
+    expect(segments).toHaveLength(1);
+    expect(segments[0]?.text).toBe("纯正文文本");
+    expect(projectMessageForDisplay(msg).text).toBe("纯正文文本");
   });
 });
+
 describe("streamBlocksToActivityItems 按事件切块后的块粒度出条目", () => {
   const blocks = [
     {
@@ -163,16 +177,12 @@ describe("streamBlocksToActivityItems 按事件切块后的块粒度出条目", 
     },
   ];
 
-  it("展开明细：每块一个 content item，工具紧随其后，块间天然交错", () => {
+  it("展开明细：每块一个 content item，自动剥离残留 toolcall 标记", () => {
     const items = streamBlocksToActivityItems(blocks);
     const kinds = items.map((item) => item.kind);
     expect(kinds).toEqual(["reasoning", "content", "tool", "content", "tool"]);
     const contents = items.filter((item) => item.kind === "content");
-    // 每段保留各自的工具标记，渲染侧 activityItemText 再剥离
-    expect(contents.map((item) => item.text)).toEqual([
-      `正文1 [toolcall:${CALL_A}]`,
-      `正文2 [toolcall:${CALL_B}]`,
-    ]);
+    expect(contents.map((item) => item.text)).toEqual(["正文1", "正文2"]);
     const tools = items.filter((item) => item.kind === "tool");
     expect(tools.map((item) => item.name)).toEqual(["toolA", "toolB"]);
   });
@@ -200,8 +210,8 @@ describe("streamBlocksToActivityItems 按事件切块后的块粒度出条目", 
   });
 });
 
-describe("appendTextDeltaToStreamBlocks 工具标记后切新块", () => {
-  it("pendingTextBreak 时正文 delta 开新块，不再拼占位符进原块", () => {
+describe("appendTextDeltaToStreamBlocks 工具后切新块且不写入 toolcall 标记", () => {
+  it("工具事件后正文 delta 开新块，不写入 [toolcall:*] 标记", () => {
     const blocks = appendTextDeltaToStreamBlocks([], "正文1。");
     const withTool = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
       role: "assistant",
@@ -218,7 +228,7 @@ describe("appendTextDeltaToStreamBlocks 工具标记后切新块", () => {
       {
         reasoning: "",
         reasoningCharCount: 0,
-        text: `正文1。 [toolcall:${CALL_A}]`,
+        text: "正文1。",
         tools: [{
           toolCallId: CALL_A,
           name: "toolA",
@@ -236,55 +246,7 @@ describe("appendTextDeltaToStreamBlocks 工具标记后切新块", () => {
         pendingTextBreak: false,
       },
     ]);
-  });
-
-  it("切块后气泡渲染文本仍注入占位符（joinAssistantHistoryTexts）", () => {
-    const blocks = appendTextDeltaToStreamBlocks([], "正文1。");
-    const withTool = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
-      role: "assistant",
-      content: null,
-      tool_calls: [{
-        id: CALL_A,
-        type: "function",
-        function: { name: "toolA", arguments: "{}" },
-      }],
-    }));
-    const next = appendTextDeltaToStreamBlocks(withTool, "正文2。");
-    const text = assistantTextFromStreamBlocks(next);
-    expect(text).toBe(`正文1。 [toolcall:${CALL_A}]${MARK}正文2。`);
-  });
-
-  it("块文本尾带换行时拼接工具标记先清理尾随空白", () => {
-    const blocks = appendTextDeltaToStreamBlocks([], "正文1。\n");
-    const withTool = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
-      role: "assistant",
-      content: null,
-      tool_calls: [{
-        id: CALL_A,
-        type: "function",
-        function: { name: "toolA", arguments: "{}" },
-      }],
-    }));
-
-    expect(withTool[0]?.text).toBe(`正文1。 [toolcall:${CALL_A}]`);
-    expect(assistantTextFromStreamBlocks(withTool)).toBe(`正文1。 [toolcall:${CALL_A}]`);
-  });
-
-  it("流式块文本尾带换行时补插 done 标记先清理尾随空白", () => {
-    const text = assistantTextFromStreamBlocks([{
-      reasoning: "",
-      reasoningCharCount: 0,
-      text: "正文1。\n",
-      tools: [{
-        toolCallId: CALL_A,
-        name: "toolA",
-        argsText: "{}",
-        resultText: "结果",
-        status: "done",
-      }],
-      pendingTextBreak: false,
-    }]);
-    expect(text).toBe(`正文1。 [toolcall:${CALL_A}]`);
+    expect(assistantTextFromStreamBlocks(next)).toBe("正文1。\n\n正文2。");
   });
 });
 

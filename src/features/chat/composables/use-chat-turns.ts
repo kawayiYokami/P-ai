@@ -9,59 +9,15 @@ import {
 } from "../../../utils/chat-message";
 import {
   applyMemeAnnotationReplacements,
-  assistantTextFromStreamBlocks,
   assistantContentBlocksFromMessage,
-  normalizeAssistantStreamBlocks,
   normalizeChatActivityItems,
+  projectAssistantBubbleSegments,
   projectMessageForDisplay,
-  projectStreamingChatActivityForDisplay,
   streamBlocksActivitySignature,
   streamBlocksToActivityItems,
   streamBlocksToToolCalls,
 } from "../../../utils/chat-message-semantics";
 import { displayLabelFromExtraTextReference } from "../utils/chat-attachment-display";
-
-function baseActivityForMessage(
-  projection: ReturnType<typeof projectMessageForDisplay>,
-  isStreaming: boolean,
-  streamBlocks: ReturnType<typeof normalizeAssistantStreamBlocks>,
-) {
-  if (isStreaming) {
-    return projectStreamingChatActivityForDisplay({
-      activityItems: projection.activityItems,
-      streamBlocks,
-      running: true,
-    });
-  }
-  if (streamBlocks.length > 0) {
-    const items = streamBlocksToActivityItems(streamBlocks, false)
-      .filter((item) => item.kind === "reasoning" || item.kind === "tool");
-    const activityToolCountsByName: Record<string, number> = {};
-    let activityReasoningCharCount = 0;
-    for (const item of items) {
-      if (item.kind === "reasoning") {
-        activityReasoningCharCount += String(item.text || "").length;
-        continue;
-      }
-      const name = String(item.name || "").trim() || "unknown";
-      activityToolCountsByName[name] = (activityToolCountsByName[name] || 0) + 1;
-    }
-    return {
-      items,
-      activityReasoningCharCount,
-      activityToolCountsByName,
-      activityRunning: false,
-      activityStatus: items.length > 0 ? "complete" as const : "idle" as const,
-    };
-  }
-  return {
-    items: projection.activityItems,
-    activityReasoningCharCount: projection.activityReasoningCharCount,
-    activityToolCountsByName: projection.activityToolCountsByName,
-    activityRunning: projection.activityRunning,
-    activityStatus: projection.activityStatus,
-  };
-}
 
 function positiveNumberFromProviderMeta(meta: Record<string, unknown>, key: string): number | undefined {
   const value = Number(meta[key]);
@@ -366,103 +322,183 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
 
     const meta = (message.providerMeta || {}) as Record<string, unknown>;
     const projection = projectMessageForDisplay(message, options.taskTriggerLabels);
-    // 分段键已收敛：_streamSegments/_streamTail/_streamAnimatedDelta 不再写入，
-    // 分段由渲染层从 contentBlocks 全量重算（乐观渲染 chunks=[全量文本]）。
     const streamSegments: string[] = [];
     const streamTail = "";
     const streamAnimatedDelta = "";
     const streamBlocks = assistantContentBlocksFromMessage(message);
-    const streamingDisplayTextRaw = assistantTextFromStreamBlocks(streamBlocks);
-    const streamingDisplayText = applyMemeAnnotationReplacements(
-      streamingDisplayTextRaw,
-      message.memeAnnotations,
-    );
-    const streamBlockToolCalls = streamBlocksToToolCalls(streamBlocks);
-    const streamBlockActivityItems = streamBlocksToActivityItems(streamBlocks, false);
-    if (
-      !meta._streaming
-      && streamBlocks.length > 0
-      && (streamBlockToolCalls.length > 0 || streamBlockActivityItems.length > 0 || !!streamingDisplayText.trim())
-      && projection.toolCalls.length === 0
-      && projection.activityItems.length === 0
-    ) {
-      console.warn("[聊天] 检测到停止后消息投影缺失，streamBlocks 有内容但投影为空", {
-        conversationId: String(options.currentConversationId?.value || "").trim(),
-        messageId: String(message.id || "").trim(),
-        streamBlockCount: streamBlocks.length,
-        streamToolCallCount: streamBlockToolCalls.length,
-        streamActivityCount: streamBlockActivityItems.length,
-        streamTextLength: streamingDisplayText.length,
-        projectionTextLength: String(projection.text || "").length,
-      });
-    }
-    const displayToolCalls = !!meta._streaming && streamBlockToolCalls.length > 0
-      ? streamBlockToolCalls
-      : (projection.toolCalls.length > 0 ? projection.toolCalls : streamBlockToolCalls);
-    const lastDisplayToolName = displayToolCalls[displayToolCalls.length - 1]?.name || "";
-    const activity = baseActivityForMessage(
-      projection,
-      !!meta._streaming,
-      streamBlocks,
-    );
     const dispatchElapsedMs = positiveNumberFromProviderMeta(meta, "dispatchElapsedMs");
     const frontendDispatchElapsedMs = positiveNumberFromProviderMeta(meta, "_frontendDispatchElapsedMs");
     const turnUsage = buildTurnUsage(message);
     const extraTextReferences = buildExtraTextReferences(message);
-    const baseBlock = {
-      id: message.id,
-      rawMessage: message,
-      sourceMessageId: message.id,
-      isExtraTextBlock: false,
-      role: message.role,
-      isStreaming: !!meta._streaming,
-      streamSegments,
-      streamTail,
-      streamAnimatedDelta,
-      speakerAgentId: projection.speakerAgentId,
-      createdAt: String(message.createdAt || "").trim() || undefined,
-      providerMeta: message.providerMeta,
-      contentBlocks: message.contentBlocks,
-      mentions: projection.mentions,
-      text: streamBlocks.length > 0
-        ? streamingDisplayText
-        : projection.text,
-      images: projection.images,
-      audios: projection.audios,
-      attachmentFiles: projection.attachmentFiles,
-      extraTextReferences: message.role === "user" ? extraTextReferences : [],
-      taskTrigger: projection.taskTrigger,
-      planCard: projection.planCard,
-      wrapUpCard: projection.wrapUpCard,
-      chapterMarks: projection.chapterMarks,
-      remoteImOrigin: projection.remoteImOrigin,
-      dispatchElapsedMs,
-      frontendDispatchElapsedMs,
-      turnUsage,
-      toolCallCount: displayToolCalls.length,
-      lastToolName: lastDisplayToolName,
-      toolCalls: displayToolCalls,
-      activityItems: activity.items,
-      activityReasoningCharCount: activity.activityReasoningCharCount,
-      activityToolCountsByName: activity.activityToolCountsByName,
-      activityRunning: activity.activityRunning,
-      activityStatus: activity.activityStatus,
-    } satisfies ChatMessageBlock;
     const blocks: ChatMessageBlock[] = [];
-    if (
-      baseBlock.text
-      || !!baseBlock.isStreaming
-      || baseBlock.images.length > 0
-      || baseBlock.audios.length > 0
-      || baseBlock.attachmentFiles.length > 0
-      || (baseBlock.extraTextReferences || []).length > 0
-      || !!baseBlock.taskTrigger
-      || !!baseBlock.planCard
-      || !!baseBlock.wrapUpCard
-      || baseBlock.activityItems.length > 0
-      || baseBlock.activityRunning
-    ) {
-      blocks.push(baseBlock);
+
+    if (message.role === "assistant" && !(projection.taskTrigger && messageKind === "task_trigger")) {
+      const bubbleSegments = projectAssistantBubbleSegments(message, { isStreaming: !!meta._streaming });
+      const streamBlockToolCalls = streamBlocksToToolCalls(streamBlocks);
+      const streamBlockActivityItems = streamBlocksToActivityItems(streamBlocks, false);
+      if (
+        !meta._streaming
+        && streamBlocks.length > 0
+        && (streamBlockToolCalls.length > 0 || streamBlockActivityItems.length > 0)
+        && bubbleSegments.length === 0
+      ) {
+        console.warn("[聊天] 检测到停止后消息投影缺失，streamBlocks 有内容但投影为空", {
+          conversationId: String(options.currentConversationId?.value || "").trim(),
+          messageId: String(message.id || "").trim(),
+          streamBlockCount: streamBlocks.length,
+          streamToolCallCount: streamBlockToolCalls.length,
+          streamActivityCount: streamBlockActivityItems.length,
+        });
+      }
+
+      if (bubbleSegments.length > 0) {
+        const lastSegmentIndex = bubbleSegments.length - 1;
+        bubbleSegments.forEach((segment, segmentIndex) => {
+          const isFirst = segmentIndex === 0;
+          const isLast = segmentIndex === lastSegmentIndex;
+          const segmentText = applyMemeAnnotationReplacements(segment.text, message.memeAnnotations);
+          blocks.push({
+            id: isFirst ? message.id : `${message.id}::seg:${segmentIndex}`,
+            rawMessage: message,
+            sourceMessageId: message.id,
+            segmentIndex,
+            isExtraTextBlock: false,
+            role: message.role,
+            isStreaming: !!meta._streaming && isLast,
+            streamSegments,
+            streamTail,
+            streamAnimatedDelta,
+            speakerAgentId: projection.speakerAgentId,
+            createdAt: String(message.createdAt || "").trim() || undefined,
+            providerMeta: message.providerMeta,
+            contentBlocks: isLast ? message.contentBlocks : undefined,
+            mentions: projection.mentions,
+            text: segmentText,
+            images: isLast ? projection.images : [],
+            audios: isLast ? projection.audios : [],
+            attachmentFiles: isLast ? projection.attachmentFiles : [],
+            extraTextReferences: [],
+            taskTrigger: isLast ? projection.taskTrigger : undefined,
+            planCard: isLast ? projection.planCard : undefined,
+            wrapUpCard: isLast ? projection.wrapUpCard : undefined,
+            chapterMarks: isFirst ? projection.chapterMarks : undefined,
+            remoteImOrigin: projection.remoteImOrigin,
+            dispatchElapsedMs: isLast ? dispatchElapsedMs : undefined,
+            frontendDispatchElapsedMs: isLast ? frontendDispatchElapsedMs : undefined,
+            turnUsage: isLast ? turnUsage : undefined,
+            toolCallCount: segment.toolCalls.length,
+            lastToolName: segment.toolCalls[segment.toolCalls.length - 1]?.name || "",
+            toolCalls: segment.toolCalls,
+            activityItems: segment.activityItems,
+            activityReasoningCharCount: segment.activityReasoningCharCount,
+            activityToolCountsByName: segment.activityToolCountsByName,
+            activityRunning: segment.activityRunning,
+            activityStatus: segment.activityStatus,
+          } satisfies ChatMessageBlock);
+        });
+      } else if (
+        !!meta._streaming
+        || projection.images.length > 0
+        || projection.audios.length > 0
+        || projection.attachmentFiles.length > 0
+        || !!projection.taskTrigger
+        || !!projection.planCard
+        || !!projection.wrapUpCard
+        || projection.activityItems.length > 0
+        || projection.activityRunning
+      ) {
+        blocks.push({
+          id: message.id,
+          rawMessage: message,
+          sourceMessageId: message.id,
+          segmentIndex: 0,
+          isExtraTextBlock: false,
+          role: message.role,
+          isStreaming: !!meta._streaming,
+          streamSegments,
+          streamTail,
+          streamAnimatedDelta,
+          speakerAgentId: projection.speakerAgentId,
+          createdAt: String(message.createdAt || "").trim() || undefined,
+          providerMeta: message.providerMeta,
+          contentBlocks: message.contentBlocks,
+          mentions: projection.mentions,
+          text: "",
+          images: projection.images,
+          audios: projection.audios,
+          attachmentFiles: projection.attachmentFiles,
+          extraTextReferences: [],
+          taskTrigger: projection.taskTrigger,
+          planCard: projection.planCard,
+          wrapUpCard: projection.wrapUpCard,
+          chapterMarks: projection.chapterMarks,
+          remoteImOrigin: projection.remoteImOrigin,
+          dispatchElapsedMs,
+          frontendDispatchElapsedMs,
+          turnUsage,
+          toolCallCount: projection.toolCalls.length,
+          lastToolName: projection.lastToolName,
+          toolCalls: projection.toolCalls,
+          activityItems: projection.activityItems,
+          activityReasoningCharCount: projection.activityReasoningCharCount,
+          activityToolCountsByName: projection.activityToolCountsByName,
+          activityRunning: !!meta._streaming || projection.activityRunning,
+          activityStatus: !!meta._streaming ? "requesting" : projection.activityStatus,
+        } satisfies ChatMessageBlock);
+      }
+    } else {
+      const baseBlock = {
+        id: message.id,
+        rawMessage: message,
+        sourceMessageId: message.id,
+        isExtraTextBlock: false,
+        role: message.role,
+        isStreaming: !!meta._streaming,
+        streamSegments,
+        streamTail,
+        streamAnimatedDelta,
+        speakerAgentId: projection.speakerAgentId,
+        createdAt: String(message.createdAt || "").trim() || undefined,
+        providerMeta: message.providerMeta,
+        contentBlocks: message.contentBlocks,
+        mentions: projection.mentions,
+        text: projection.text,
+        images: projection.images,
+        audios: projection.audios,
+        attachmentFiles: projection.attachmentFiles,
+        extraTextReferences: message.role === "user" ? extraTextReferences : [],
+        taskTrigger: projection.taskTrigger,
+        planCard: projection.planCard,
+        wrapUpCard: projection.wrapUpCard,
+        chapterMarks: projection.chapterMarks,
+        remoteImOrigin: projection.remoteImOrigin,
+        dispatchElapsedMs,
+        frontendDispatchElapsedMs,
+        turnUsage,
+        toolCallCount: projection.toolCalls.length,
+        lastToolName: projection.lastToolName,
+        toolCalls: projection.toolCalls,
+        activityItems: projection.activityItems,
+        activityReasoningCharCount: projection.activityReasoningCharCount,
+        activityToolCountsByName: projection.activityToolCountsByName,
+        activityRunning: projection.activityRunning,
+        activityStatus: projection.activityStatus,
+      } satisfies ChatMessageBlock;
+      if (
+        baseBlock.text
+        || !!baseBlock.isStreaming
+        || baseBlock.images.length > 0
+        || baseBlock.audios.length > 0
+        || baseBlock.attachmentFiles.length > 0
+        || (baseBlock.extraTextReferences || []).length > 0
+        || !!baseBlock.taskTrigger
+        || !!baseBlock.planCard
+        || !!baseBlock.wrapUpCard
+        || baseBlock.activityItems.length > 0
+        || baseBlock.activityRunning
+      ) {
+        blocks.push(baseBlock);
+      }
     }
 
     if (message.role !== "user" && Array.isArray(message.extraTextBlocks)) {

@@ -1,6 +1,6 @@
 # 聊天 UI 数据流说明
 
-> 更新于 2026-10-26（核对照代码，映射关系仍成立；不重写结构）
+> 已过期：见 [chat-message-semantics.ts](../src/utils/chat-message-semantics.ts)（`projectAssistantBubbleSegments`）与 [use-chat-turns.ts](../src/features/chat/composables/use-chat-turns.ts)。本文原先描述的「占位符分段 + 过程段折叠 + 正文内 `[toolcall:*]` 工具引用小图标」口径已废止，现改为投影层按「一气泡一正文」拆分为多个气泡，工具统一由各气泡的活动面板承载。
 
 ## 目的
 

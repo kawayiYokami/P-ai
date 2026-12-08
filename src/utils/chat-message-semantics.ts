@@ -21,13 +21,15 @@ import {
 
 type ToolHistoryView = "display" | "prompt";
 
-/**
- * 「工具后新正文」分段占位符。
- * 流式累积按事件切块（appendTextDeltaToStreamBlocks 在 pendingTextBreak 时开新块），
- * 块间边界由 joinAssistantHistoryTexts 按「前段含工具标记」注入本占位符；
- * 正式/历史消息投影同样注入。渲染层按分段开关决定：开启时按占位符切段，关闭时还原为换行。
- */
-export const TOOL_TEXT_BREAK_PLACEHOLDER = "\uE000TOOLBREAK\uE000";
+export type AssistantBubbleSegment = {
+  text: string;
+  activityItems: ChatActivityItem[];
+  toolCalls: Array<{ toolCallId?: string; name: string; argsText: string; status?: "doing" | "done" }>;
+  activityReasoningCharCount: number;
+  activityToolCountsByName: Record<string, number>;
+  activityRunning: boolean;
+  activityStatus: ChatActivityStatus;
+};
 
 export type NormalizedToolCall = {
   invocationId: string;
@@ -318,110 +320,18 @@ export function summarizeToolActivityForDisplay(
   };
 }
 
-function isToolCallAssistantTextEvent(event: NormalizedToolHistoryEvent): boolean {
-  return event.role === "assistant"
-    && event.toolCalls.length > 0
-    && !!String(event.text || "").trim();
-}
-
-function toolCallInlineSuffix(event: NormalizedToolHistoryEvent): string {
-  const suffix = event.toolCalls
-    .map((call) => String(call.invocationId || call.providerCallId || "").trim())
-    .filter(Boolean)
-    .map((id) => `[toolcall:${id}]`)
-    .join("");
-  return suffix ? ` ${suffix}` : "";
-}
-
-function hasInlineToolMarker(text: string, toolCallId: string): boolean {
-  return !!toolCallId && text.includes(`[toolcall:${toolCallId}]`);
-}
-
-function injectMissingDoneToolMarkersIntoStreamText(text: string, block: AssistantStreamBlock): string {
-  let output = String(text || "");
-  if (!output.trim()) return output;
-  for (const tool of (block.tools || [])) {
-    if (tool.status !== "done") continue;
-    const toolCallId = String(tool.toolCallId || "").trim();
-    if (!toolCallId || hasInlineToolMarker(output, toolCallId)) continue;
-    // 模型 delta 常以换行结尾；尾随空白会让渲染层 pre-wrap 段落把标记徽章顶到下一行
-    output = `${output.trimEnd()} [toolcall:${toolCallId}]`;
-  }
-  return output;
-}
-
 function assistantEventDisplayText(event: NormalizedToolHistoryEvent): string {
-  const text = String(event.text || "").trim();
-  if (event.role !== "assistant" || event.toolCalls.length === 0) return text;
-  if (!text) return toolCallInlineSuffix(event).trim();
-  let output = text;
-  for (const call of event.toolCalls) {
-    const toolCallId = String(call.invocationId || call.providerCallId || "").trim();
-    if (!toolCallId || hasInlineToolMarker(output, toolCallId)) continue;
-    output = `${output} [toolcall:${toolCallId}]`;
-  }
-  return output;
-}
-
-function injectToolInlineMarkersIntoMergedText(text: string, events: NormalizedToolHistoryEvent[]): string {
-  let output = String(text || "");
-  for (const event of events) {
-    if (!isToolCallAssistantTextEvent(event)) continue;
-    const raw = String(event.text || "").trim();
-    if (!raw) continue;
-    const marked = `${raw}${toolCallInlineSuffix(event)}`;
-    if (output.includes(marked)) continue;
-    const index = output.indexOf(raw);
-    if (index < 0) continue;
-    output = `${output.slice(0, index)}${marked}${output.slice(index + raw.length)}`;
-  }
-  // 事件驱动就地插占位符：工具调用事件（含纯标记事件）的标记串之后紧接正文内容时，
-  // 在边界插入 TOOL_TEXT_BREAK_PLACEHOLDER，与 joinAssistantHistoryTexts 的
-  // 「前段含工具标记 && 后段有正文」规则对齐。已有占位符或后接另一标记时不插。
-  for (const event of events) {
-    if (event.toolCalls.length === 0) continue;
-    const markerText = toolCallInlineSuffix(event).trim();
-    if (!markerText) continue;
-    // 用 lastIndexOf 定位「该事件追加/自带于最晚位置」的标记串：
-    // 事件文本本身可能已含同名 [toolcall:id]，indexOf 会命中文本中更早的自带标记，
-    // 导致把「事件文本内容」误判为工具后新正文边界。
-    const markerIndex = output.lastIndexOf(markerText);
-    if (markerIndex < 0) continue;
-    const markerEnd = markerIndex + markerText.length;
-    const after = output.slice(markerEnd);
-    const nextBody = after.search(/\S/);
-    if (nextBody < 0) continue;
-    const rest = after.slice(nextBody);
-    if (rest.startsWith(TOOL_TEXT_BREAK_PLACEHOLDER) || rest.startsWith("[toolcall:")) continue;
-    output = `${output.slice(0, markerEnd)}${TOOL_TEXT_BREAK_PLACEHOLDER}${after.slice(nextBody)}`;
-  }
-  return output;
-}
-
-/**
- * 正式/历史消息投影时，把「工具后新正文」边界写成占位符。
- * 规则：相邻两段中，前一段含工具标记、后一段是含正文的新段时用占位符连接；
- * 其余情况保持 `\n\n`，与非分段渲染现状一致。
- */
-function joinAssistantHistoryTexts(texts: string[]): string {
-  const parts: string[] = [];
-  for (let index = 0; index < texts.length; index += 1) {
-    const text = String(texts[index] || "");
-    if (index === 0) {
-      parts.push(text);
-      continue;
-    }
-    const previous = String(texts[index - 1] || "");
-    const previousHasToolMarker = /\[toolcall:[^\]\n]+\]/.test(previous);
-    const currentHasBody = !!stripToolcallMarkers(text);
-    parts.push(previousHasToolMarker && currentHasBody ? TOOL_TEXT_BREAK_PLACEHOLDER : "\n\n");
-    parts.push(text);
-  }
-  return parts.join("");
+  return stripToolcallMarkers(String(event.text || ""));
 }
 
 export function stripToolcallMarkers(text: string): string {
   return String(text || "").replace(/\s*\[toolcall:[^\]\n]+\]/g, "").trim();
+}
+
+function stripToolcallMarkersPreserveWhitespace(text: string): string {
+  const raw = String(text || "");
+  if (!raw.includes("[toolcall:")) return raw;
+  return raw.replace(/[ \t]*\[toolcall:[^\]\n]+\]/g, "");
 }
 
 /**
@@ -454,16 +364,6 @@ export function stripPreviewMarkdown(text: string): string {
     .replace(/^\s{0,3}(?:[-*_]\s*){3,}$/gm, "")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-/**
- * 把旧协议（后端 streamCache 快照）里「工具标记后正文边界」的真实换行
- * 归一化为分段占位符。本地流式追加与正式消息投影已直接写占位符，
- * 只有刷新恢复路径的 streamBlocks 仍是 `\n\n`，渲染层无法据此分段。
- */
-export function normalizeLegacyToolBreakToPlaceholder(text: string): string {
-  return String(text || "")
-    .replace(/(\[toolcall:[^\]\n]+\])\n\n(?=\S)/g, `$1${TOOL_TEXT_BREAK_PLACEHOLDER}`);
 }
 
 function chatActivityStats(
@@ -706,15 +606,10 @@ export function assistantContentBlocksFromMessage(message: unknown): AssistantSt
 }
 
 export function assistantTextFromStreamBlocks(rawBlocks: unknown): string {
-  return joinAssistantHistoryTexts(
-    normalizeAssistantStreamBlocks(rawBlocks)
-      .map((block) => {
-        const text = String(block.text || "");
-        if (!text.trim()) return "";
-        return injectMissingDoneToolMarkersIntoStreamText(text, block);
-      })
-      .filter((text) => text.length > 0),
-  );
+  return normalizeAssistantStreamBlocks(rawBlocks)
+    .map((block) => stripToolcallMarkersPreserveWhitespace(String(block.text || "")))
+    .filter((text) => text.trim().length > 0)
+    .join("\n\n");
 }
 
 export function assistantStreamBlocksFromMessageForDisplay(
@@ -772,51 +667,282 @@ export function assistantStreamBlocksFromMessageForDisplay(
   ));
 }
 
-function mergedAssistantDisplayText(message: ChatMessage, fallbackText: string): string {
-  const finalText = String(fallbackText || "");
-  const assistantEvents = normalizeMessageToolHistoryEvents(message, "display")
-    .filter((event) => event.role === "assistant");
-  const assistantHistoryTexts: string[] = [];
-  let pendingMarkerOnlyText = "";
-  for (const event of assistantEvents) {
-    const displayText = assistantEventDisplayText(event);
-    if (!displayText) continue;
-    if (!String(event.text || "").trim()) {
-      pendingMarkerOnlyText = pendingMarkerOnlyText
-        ? `${pendingMarkerOnlyText} ${displayText}`
-        : displayText;
+type BubbleTimelineStep =
+  | { kind: "reasoning"; id: string; text: string; charCount: number; running: boolean }
+  | {
+    kind: "tool";
+    id: string;
+    toolCallId?: string;
+    name: string;
+    argsText: string;
+    resultText?: string;
+    resultMetadata?: Record<string, unknown>;
+    contentOmitted?: boolean;
+    status: "doing" | "done";
+  }
+  | { kind: "body"; text: string };
+
+function buildBubbleSegmentFromSteps(
+  text: string,
+  activityItems: ChatActivityItem[],
+  reasoningCharCount: number,
+  isRunningSegment: boolean,
+): AssistantBubbleSegment {
+  const toolCalls: AssistantBubbleSegment["toolCalls"] = [];
+  const activityToolCountsByName: Record<string, number> = {};
+  for (const item of activityItems) {
+    if (item.kind !== "tool") continue;
+    toolCalls.push({
+      toolCallId: item.toolCallId,
+      name: item.name,
+      argsText: item.argsText,
+      status: item.status,
+    });
+    const name = String(item.name || "").trim() || "unknown";
+    activityToolCountsByName[name] = (activityToolCountsByName[name] || 0) + 1;
+  }
+  const hasDoingTool = toolCalls.some((call) => call.status === "doing");
+  const hasReasoning = reasoningCharCount > 0
+    || activityItems.some((item) => item.kind === "reasoning" && !!String(item.text || "").trim());
+  const hasBody = !!String(text || "").trim();
+  const activityStatus: ChatActivityStatus = hasDoingTool
+    ? "running_tool"
+    : isRunningSegment
+      ? (hasReasoning ? "thinking" : hasBody ? "thinking" : "requesting")
+      : (activityItems.length > 0 ? "complete" : "idle");
+  return {
+    text,
+    activityItems: isRunningSegment
+      ? activityItems
+      : activityItems.map((item) => (item.kind === "reasoning" && item.running ? { ...item, running: false } : item)),
+    toolCalls,
+    activityReasoningCharCount: reasoningCharCount,
+    activityToolCountsByName,
+    activityRunning: isRunningSegment,
+    activityStatus,
+  };
+}
+
+function groupTimelineStepsIntoBubbleSegments(
+  steps: BubbleTimelineStep[],
+  isStreaming: boolean,
+): AssistantBubbleSegment[] {
+  const rawSegments: Array<{
+    text: string;
+    activityItems: ChatActivityItem[];
+    reasoningCharCount: number;
+  }> = [];
+  let pendingActivity: ChatActivityItem[] = [];
+  let pendingReasoningChars = 0;
+
+  for (const step of steps) {
+    if (step.kind === "reasoning") {
+      pendingActivity.push({
+        kind: "reasoning",
+        id: step.id,
+        text: step.text,
+        running: step.running,
+      });
+      pendingReasoningChars += step.charCount;
       continue;
     }
-    if (pendingMarkerOnlyText) {
-      assistantHistoryTexts.push(pendingMarkerOnlyText);
-      pendingMarkerOnlyText = "";
+    if (step.kind === "tool") {
+      pendingActivity.push({
+        kind: "tool",
+        id: step.id,
+        toolCallId: step.toolCallId,
+        name: step.name,
+        argsText: step.argsText,
+        resultText: step.resultText,
+        resultMetadata: step.resultMetadata,
+        contentOmitted: step.contentOmitted,
+        status: step.status,
+      });
+      continue;
     }
-    assistantHistoryTexts.push(displayText);
+    rawSegments.push({
+      text: step.text,
+      activityItems: pendingActivity,
+      reasoningCharCount: pendingReasoningChars,
+    });
+    pendingActivity = [];
+    pendingReasoningChars = 0;
   }
-  if (pendingMarkerOnlyText) {
-    assistantHistoryTexts.push(pendingMarkerOnlyText);
+
+  // 无正文残余（例如调度停在工具执行中或尚未产出新正文）：保留为独立可见气泡
+  if (pendingActivity.length > 0) {
+    rawSegments.push({
+      text: "",
+      activityItems: pendingActivity,
+      reasoningCharCount: pendingReasoningChars,
+    });
   }
-  if (assistantHistoryTexts.length === 0) return finalText;
-  if (!finalText.trim()) return joinAssistantHistoryTexts(assistantHistoryTexts);
-  const assistantHistoryTextsWithoutRawText = assistantHistoryTexts.filter((text) => !stripToolcallMarkers(text));
-  if (
-    assistantHistoryTextsWithoutRawText.length === assistantHistoryTexts.length
-    && assistantHistoryTexts.every((text) => finalText.includes(text))
-  ) {
-    return finalText;
+
+  const lastIndex = rawSegments.length - 1;
+  return rawSegments.map((seg, index) => buildBubbleSegmentFromSteps(
+    seg.text,
+    seg.activityItems,
+    seg.reasoningCharCount,
+    isStreaming && index === lastIndex,
+  ));
+}
+
+function timelineStepsFromStreamBlocks(
+  rawBlocks: AssistantStreamBlock[],
+  isStreaming: boolean,
+): BubbleTimelineStep[] {
+  const steps: BubbleTimelineStep[] = [];
+  for (const [blockIndex, block] of rawBlocks.entries()) {
+    const reasoning = String(block.reasoning || "");
+    const reasoningChars = assistantStreamBlockReasoningCharCount(block);
+    if (reasoning.trim() || reasoningChars > 0) {
+      steps.push({
+        kind: "reasoning",
+        id: `stream-block-${blockIndex}-reasoning`,
+        text: reasoning,
+        charCount: reasoningChars,
+        running: isStreaming,
+      });
+    }
+    const cleanText = stripToolcallMarkersPreserveWhitespace(String(block.text || ""));
+    if (cleanText.trim()) {
+      steps.push({
+        kind: "body",
+        text: cleanText,
+      });
+    }
+    for (const [toolIndex, tool] of (block.tools || []).entries()) {
+      steps.push({
+        kind: "tool",
+        id: tool.toolCallId || `stream-block-${blockIndex}-tool-${toolIndex}`,
+        toolCallId: tool.toolCallId || undefined,
+        name: tool.name,
+        argsText: tool.argsText || "",
+        resultText: tool.resultText,
+        resultMetadata: tool.resultMetadata,
+        contentOmitted: tool.contentOmitted,
+        status: tool.status === "doing" ? "doing" : "done",
+      });
+    }
   }
-  const rawAssistantTexts = assistantEvents
-    .map((event) => String(event.text || "").trim())
+  return steps;
+}
+
+function timelineStepsFromPersistedMessage(message: ChatMessage): BubbleTimelineStep[] {
+  const events = normalizeMessageToolHistoryEvents(message, "display");
+  const steps: BubbleTimelineStep[] = [];
+  const eventBodyStepIndexes: number[] = [];
+  const eventBodyTexts: string[] = [];
+
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+    const event = events[eventIndex];
+    if (event.role !== "assistant") continue;
+    const thinkingText = String(event.reasoningContent || "").trim();
+    if (thinkingText) {
+      steps.push({
+        kind: "reasoning",
+        id: `reasoning-${eventIndex}-${steps.length}`,
+        text: thinkingText,
+        charCount: thinkingText.length,
+        running: false,
+      });
+    }
+    const bodyText = stripToolcallMarkers(String(event.text || ""));
+    if (bodyText) {
+      eventBodyStepIndexes.push(steps.length);
+      eventBodyTexts.push(bodyText);
+      steps.push({
+        kind: "body",
+        text: bodyText,
+      });
+    }
+    for (const call of event.toolCalls) {
+      const result = findAdjacentToolResult(events, eventIndex, call.invocationId);
+      steps.push({
+        kind: "tool",
+        id: call.invocationId || call.providerCallId || `tool-${eventIndex}-${steps.length}`,
+        toolCallId: call.invocationId || undefined,
+        name: call.toolName,
+        argsText: call.argumentsText,
+        resultText: result ? result.text : undefined,
+        resultMetadata: result?.metadata,
+        contentOmitted: result?.contentOmitted,
+        status: "done",
+      });
+    }
+  }
+
+  const finalReasoning = Array.isArray(message.parts)
+    ? message.parts
+      .filter((part): part is Extract<ChatMessage["parts"][number], { type: "text" }> => part?.type === "text")
+      .map((part) => textPartReasoning(part))
+      .filter(Boolean)
+      .join("\n")
+    : "";
+  if (finalReasoning) {
+    steps.push({
+      kind: "reasoning",
+      id: `final-reasoning-${steps.length}`,
+      text: finalReasoning,
+      charCount: finalReasoning.length,
+      running: false,
+    });
+  }
+
+  const finalText = stripToolcallMarkers(messageText(message));
+  if (finalText) {
+    const coveredByEvents = eventBodyTexts.length > 0 && (
+      eventBodyTexts[eventBodyTexts.length - 1] === finalText
+      || eventBodyTexts.every((body) => finalText.includes(body))
+    );
+    if (!coveredByEvents) {
+      steps.push({
+        kind: "body",
+        text: finalText,
+      });
+    } else if (eventBodyTexts.length === 1 && finalText.length > eventBodyTexts[0].length) {
+      // 旧数据兼容：parts 已把工具前后的正文合为一段且比单条事件文本更完整
+      const targetStep = steps[eventBodyStepIndexes[0]];
+      if (targetStep && targetStep.kind === "body") {
+        targetStep.text = finalText;
+      }
+    }
+  }
+
+  return steps;
+}
+
+/**
+ * 统一投影入口：将一条聚合助理消息按「一气泡一正文」拆分为有序气泡段。
+ * 流式路径（contentBlocks）与落盘/历史路径（toolCall + parts）走同一套分组规则，
+ * 保证流式结束与刷新重载后的气泡结构完全一致。
+ */
+export function projectAssistantBubbleSegments(
+  message: ChatMessage,
+  options?: { isStreaming?: boolean },
+): AssistantBubbleSegment[] {
+  const isStreaming = Boolean(
+    options?.isStreaming ?? (message.providerMeta as Record<string, unknown> | undefined)?._streaming,
+  );
+  const canonicalBlocks = assistantContentBlocksFromMessage(message);
+  if (canonicalBlocks.length > 0) {
+    return groupTimelineStepsIntoBubbleSegments(
+      timelineStepsFromStreamBlocks(canonicalBlocks, isStreaming),
+      isStreaming,
+    );
+  }
+  return groupTimelineStepsIntoBubbleSegments(
+    timelineStepsFromPersistedMessage(message),
+    isStreaming,
+  );
+}
+
+function mergedAssistantDisplayText(message: ChatMessage, fallbackText: string): string {
+  const segments = projectAssistantBubbleSegments(message, { isStreaming: false })
+    .map((segment) => stripToolcallMarkers(segment.text))
     .filter(Boolean);
-  if (rawAssistantTexts.length > 0 && rawAssistantTexts.every((text) => finalText.includes(text))) {
-    const injected = injectToolInlineMarkersIntoMergedText(finalText, assistantEvents);
-    const missingMarkerOnlyTexts = assistantHistoryTextsWithoutRawText
-      .filter((text) => !injected.includes(text));
-    return missingMarkerOnlyTexts.length > 0
-      ? joinAssistantHistoryTexts([...missingMarkerOnlyTexts, injected])
-      : injected;
-  }
-  return joinAssistantHistoryTexts([...assistantHistoryTexts, finalText]);
+  if (segments.length > 0) return segments.join("\n\n");
+  return stripToolcallMarkers(fallbackText);
 }
 
 export function streamBlocksToActivityItems(rawBlocks: unknown, running = false): ChatActivityItem[] {
@@ -831,12 +957,12 @@ export function streamBlocksToActivityItems(rawBlocks: unknown, running = false)
         running,
       });
     }
-    const text = String(block.text || "").trim();
-    if (stripToolcallMarkers(text)) {
+    const text = stripToolcallMarkers(String(block.text || ""));
+    if (text) {
       items.push({
         kind: "content",
         id: `stream-block-${blockIndex}-content`,
-        text: injectMissingDoneToolMarkersIntoStreamText(text, block),
+        text,
         running,
       });
     }
@@ -977,34 +1103,6 @@ function ensureAssistantStreamBlock(blocks: AssistantStreamBlock[]): AssistantSt
   return last;
 }
 
-function attachInlineToolMarkerToStreamBlock(
-  blocks: AssistantStreamBlock[],
-  blockIndex: number,
-  toolCallId: string,
-): boolean {
-  const normalizedToolCallId = String(toolCallId || "").trim();
-  if (!normalizedToolCallId) return false;
-  if (blocks.some((block) => hasInlineToolMarker(String(block.text || ""), normalizedToolCallId))) {
-    return false;
-  }
-  let targetBlock = blocks[blockIndex];
-  if (!targetBlock) return false;
-  if (!String(targetBlock.text || "").trim()) {
-    for (let index = blockIndex - 1; index >= 0; index -= 1) {
-      if (!String(blocks[index].text || "").trim()) continue;
-      targetBlock = blocks[index];
-      break;
-    }
-  }
-  const currentText = String(targetBlock.text || "");
-  // 模型 delta 常以换行结尾；尾随空白会让渲染层 pre-wrap 段落把标记徽章顶到下一行
-  targetBlock.text = currentText.trim()
-    ? `${currentText.trimEnd()} [toolcall:${normalizedToolCallId}]`
-    : `[toolcall:${normalizedToolCallId}]`;
-  targetBlock.pendingTextBreak = true;
-  return true;
-}
-
 export function appendReasoningDeltaToStreamBlocks(rawBlocks: unknown, delta: string): AssistantStreamBlock[] {
   const text = String(delta || "");
   const blocks = copyAssistantStreamBlocksForAppend(rawBlocks);
@@ -1029,10 +1127,10 @@ export function appendTextDeltaToStreamBlocks(rawBlocks: unknown, delta: string)
     || assistantStreamBlockReasoningCharCount(block) > 0;
   const needNewBlockForReasoning = lastHasReasoning && !String(block.text || "").trim()
     && (block.tools || []).length === 0;
+  const needNewBlockForTools = (block.tools || []).length > 0;
   const needNewBlockForPendingBreak = !!block.pendingTextBreak && !!String(block.text || "").trim();
-  if (needNewBlockForReasoning || needNewBlockForPendingBreak) {
-    // 思维链块与正文块分离：reasoning-only 块后必切新块，避免“末尾正文”被吸到第0块
-    // 贴在思维链后；工具标记后同理。块间边界由 joinAssistantHistoryTexts 按工具标记注入占位符。
+  if (needNewBlockForReasoning || needNewBlockForTools || needNewBlockForPendingBreak) {
+    // 思维链块与正文块分离，工具块与后续正文块分离，确保按时间顺序拆分为独立气泡
     blocks.push({ reasoning: "", reasoningCharCount: 0, text: "", tools: [], pendingTextBreak: false });
   }
   const target = ensureAssistantStreamBlock(blocks);
@@ -1056,7 +1154,7 @@ export function applyAssistantToolEventToStreamBlocks(
   } catch {
     return normalizeAssistantStreamBlocks(blocks);
   }
-  const assistantText = String(event.content || "").trim();
+  const assistantText = stripToolcallMarkers(String(event.content || ""));
   const reasoning = String(event.reasoning_content || "").trim();
   const tools = (Array.isArray(event.tool_calls) ? event.tool_calls : [])
     .map((raw) => {
@@ -1077,7 +1175,10 @@ export function applyAssistantToolEventToStreamBlocks(
     })
     .filter((tool): tool is { toolCallId: string; name: string; argsText: string; status: "doing" } => !!tool);
   if (!assistantText && !reasoning && tools.length === 0) return normalizeAssistantStreamBlocks(blocks);
-  if ((assistantText || reasoning) && blocks[blocks.length - 1]?.text?.trim()) {
+  const lastBlock = blocks[blocks.length - 1];
+  const lastTextTrimmed = stripToolcallMarkers(String(lastBlock?.text || ""));
+  const duplicatesLastText = !!assistantText && lastTextTrimmed === assistantText;
+  if (((assistantText && !duplicatesLastText) || reasoning) && lastTextTrimmed) {
     blocks.push({ reasoning: "", text: "", tools: [], pendingTextBreak: false });
   }
   const block = ensureAssistantStreamBlock(blocks);
@@ -1087,7 +1188,6 @@ export function applyAssistantToolEventToStreamBlocks(
   if (reasoning && !String(block.reasoning || "").trim()) {
     block.reasoning = reasoning;
   }
-  const blockIndex = blocks.indexOf(block);
   for (const tool of tools) {
     const existing = blocks
       .flatMap((item) => item.tools || [])
@@ -1099,7 +1199,7 @@ export function applyAssistantToolEventToStreamBlocks(
       continue;
     }
     block.tools = [...(block.tools || []), tool];
-    attachInlineToolMarkerToStreamBlock(blocks, blockIndex, tool.toolCallId);
+    block.pendingTextBreak = true;
   }
   return normalizeAssistantStreamBlocks(blocks);
 }
@@ -1137,7 +1237,7 @@ export function applyAssistantToolResultToStreamBlocks(
     tool.resultMetadata = resultMetadata;
     tool.contentOmitted = contentOmitted;
     tool.status = "done";
-    attachInlineToolMarkerToStreamBlock(blocks, blockIndex, toolCallId);
+    block.pendingTextBreak = true;
     return normalizeAssistantStreamBlocks(blocks);
   }
   return normalizeAssistantStreamBlocks(blocks);

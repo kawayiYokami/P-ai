@@ -1,6 +1,6 @@
 import { ref } from "vue";
 import type { ChatMessageAudioEntry, ChatMessageBlock } from "../../../types/app";
-import { stripToolcallMarkers } from "../../../utils/chat-message-semantics";
+import { projectMessageForDisplay, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
 import { readTransportLocalBinaryFile, resolveLocalFileUrl, writeTransportClipboardText } from "../../../services/tauri-api";
 
 export function useChatMessageActions() {
@@ -8,9 +8,12 @@ export function useChatMessageActions() {
   let activeAudio: HTMLAudioElement | null = null;
 
   async function copyMessage(block: ChatMessageBlock): Promise<boolean> {
-    // 纯附件消息 text 为空，回退到附件文件名，与批量复制的 attachmentList 同口径，避免点复制弹失败。
-    const copyText = stripToolcallMarkers(block.text || "").trim()
-      || (block.attachmentFiles || []).map((item) => String(item.fileName || "").trim()).filter(Boolean).join("、");
+    // 拆分后的气泡复制仍以聚合消息为单位；纯附件消息回退到附件文件名。
+    const projected = block.rawMessage ? projectMessageForDisplay(block.rawMessage) : null;
+    const rawText = projected ? projected.text : (block.text || "");
+    const attachments = projected ? projected.attachmentFiles : (block.attachmentFiles || []);
+    const copyText = stripToolcallMarkers(rawText).trim()
+      || attachments.map((item) => String(item.fileName || "").trim()).filter(Boolean).join("、");
     if (!copyText) return false;
     try {
       await writeTransportClipboardText(copyText);

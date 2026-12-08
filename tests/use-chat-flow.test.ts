@@ -1524,7 +1524,7 @@ describe("useChatFlow stream isolation", () => {
     const projection = projectMessageForDisplay(draft as ChatMessage);
     expect(projection.activityItems).toMatchObject([
       { kind: "reasoning", text: "先等一下。" },
-      { kind: "content", text: "等待完成，现在汇报。 [toolcall:tool-1]" },
+      { kind: "content", text: "等待完成，现在汇报。" },
       { kind: "tool", name: "operate", status: "done", resultText: "等待完成" },
     ]);
 
@@ -1534,16 +1534,20 @@ describe("useChatFlow stream isolation", () => {
       perfDebug: false,
       perfNow: () => 0,
     });
-    const draftBlock = visibleMessageBlocks.value.find((block) => String(block.id || "").startsWith("stream-assistant-"));
-    expect(draftBlock?.toolCalls).toEqual([{
+    const draftBlocks = visibleMessageBlocks.value.filter((block) => String(block.id || "").startsWith("stream-assistant-"));
+    expect(draftBlocks).toHaveLength(2);
+    expect(draftBlocks[0]?.text).toBe("等待完成，现在汇报。");
+    expect(draftBlocks[0]?.activityItems).toMatchObject([
+      { kind: "reasoning", text: "先等一下。" },
+    ]);
+    expect(draftBlocks[1]?.text).toBe("");
+    expect(draftBlocks[1]?.toolCalls).toEqual([{
       toolCallId: "tool-1",
       name: "operate",
       argsText: "{\"action\":\"wait\"}",
       status: "done",
     }]);
-    expect(draftBlock?.activityItems).toMatchObject([
-      { kind: "reasoning", text: "" },
-      { kind: "content", text: "" },
+    expect(draftBlocks[1]?.activityItems).toMatchObject([
       { kind: "tool", name: "operate", status: "done" },
     ]);
   });

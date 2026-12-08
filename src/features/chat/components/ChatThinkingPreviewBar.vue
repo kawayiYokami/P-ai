@@ -109,18 +109,8 @@ function lastNonEmptyLine(text: string): string {
   return lines.length > 0 ? lines[lines.length - 1] : "";
 }
 
-// 「工具后新正文」分段占位符，与 chat-message-semantics 的时间线预览口径一致
-const TOOL_TEXT_BREAK = "\uE000TOOLBREAK\uE000";
-
-// 一条消息的正文可能由多段「工具后新正文」拼接（段间是占位符、不是换行），
-// 照抄时间线预览：按占位符切段取最后一段，再剥工具标记、取末行，才是真正的最终正文。
 function finalBodyLine(text: string): string {
-  const segments = String(text || "")
-    .split(TOOL_TEXT_BREAK)
-    .map((segment) => segment.trim())
-    .filter(Boolean);
-  const tail = segments.length > 0 ? segments[segments.length - 1] : "";
-  return lastNonEmptyLine(stripToolcallMarkers(tail));
+  return lastNonEmptyLine(stripToolcallMarkers(text));
 }
 
 // 单行过长只保留末尾，保证看到的永远是"最新"

@@ -21,8 +21,6 @@ function compact(segments: InlineSegment[]): string {
           return `i:${segment.alt}>${segment.src}`;
         case "imageLink":
           return `il:${segment.alt}>${segment.src}>${segment.href}`;
-        case "toolcall_ref":
-          return `tc:${segment.id}|${segment.label}`;
         case "footnote_ref":
           return `fn:${segment.id}`;
         default:
@@ -66,6 +64,7 @@ const CASES: Array<{ input: string; expected: string }> = [
     expected: "t:纯文本  ¶ m:x|$x$|0 ¶ t: 纯文本  ¶ m:y|$y$|0 ¶ t: 纯文本  ¶ m:z|$z$|0 ¶ t: 纯文本",
   },
   { input: "1. `a` **b** 2. `c` **d**", expected: "t:1.  ¶ c:a ¶ t:  ¶ strong[t:b] ¶ t: 2.  ¶ c:c ¶ t:  ¶ strong[t:d]" },
+  { input: "前文 [toolcall:a] 后文", expected: "t:前文 [toolcall:a] 后文" },
 ];
 
 describe("parseInlineSegments", () => {

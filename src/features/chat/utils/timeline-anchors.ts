@@ -8,8 +8,6 @@ import { USER_PERSONA_ID, isSystemSpeakerId } from "../../shared/builtin-persona
  * `role: "user"` 入库，如果拿 `role === "user"` 当用户，队员提问会被算成自己提问。
  */
 
-export const TIMELINE_TOOL_BREAK = "\uE000TOOLBREAK\uE000";
-
 export type TimelineAnchor = {
   id: string;
   userText: string;
@@ -54,13 +52,12 @@ export function isTimelineAnchorBlock(block: ChatMessageBlock, sessionAgentId: s
     || (block.attachmentFiles?.length || 0) > 0;
 }
 
-/** 取一段工具调用文本的最后一段可读内容，用作悬停预览里的回复尾段。 */
+/** 取一段回复的干净文本，用作悬停预览里的回复尾段。 */
 export function timelineAssistantTail(raw: string): string {
-  const parts = String(raw || "")
-    .split(TIMELINE_TOOL_BREAK)
-    .map((part) => part.replace(/\[toolcall:[^\]\n]+\]/g, "").replace(/\s+/g, " ").trim())
-    .filter(Boolean);
-  return parts.length > 0 ? parts[parts.length - 1]! : "";
+  return String(raw || "")
+    .replace(/\[toolcall:[^\]\n]+\]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /**
@@ -92,7 +89,6 @@ export function buildTimelineAnchors(
       if (tail) {
         assistantTail = tail;
         assistantSpeaker = resolveSpeakerName ? String(resolveSpeakerName(next) || "").trim() : "";
-        break;
       }
     }
     const userSpeaker = resolveSpeakerName ? String(resolveSpeakerName(block) || "").trim() : "";

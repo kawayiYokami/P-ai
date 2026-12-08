@@ -1,6 +1,6 @@
 # Markdown 渲染架构与样式覆盖说明
 
-PAI 的 Markdown 渲染采用「自研渲染器 + 语义样式全局化 + 场景排版局部化」的架构。渲染器已替代早期 markstream-vue 方案，支持流式增量渲染、shiki 高亮、KaTeX 数学、Mermaid、toolcall 引用组等复杂节点。
+PAI 的 Markdown 渲染采用「自研渲染器 + 语义样式全局化 + 场景排版局部化」的架构。渲染器已替代早期 markstream-vue 方案，支持流式增量渲染、shiki 高亮、KaTeX 数学、Mermaid 等复杂节点。
 
 ## 渲染器架构
 
@@ -9,7 +9,7 @@ PAI 的 Markdown 渲染采用「自研渲染器 + 语义样式全局化 + 场景
 核心组件：[AppMarkdownRenderer.vue](../src/features/chat/markdown/AppMarkdownRenderer.vue)
 
 - 统一导出入口：[index.ts](../src/features/chat/markdown/index.ts)
-- Props：`text` / `blocks`（二选一输入）、`isDark`、`streaming`、`variant`（`chat` / `document`）、`localImageBasePath`、`toolcallPreviewMap`
+- Props：`text`、`isDark`、`streaming`、`variant`（`chat` / `document`）、`localImageBasePath`
 - 渲染根节点挂 `ecall-markdown-content` 类，即可复用共享语义样式
 
 ### 块解析与流式增量
@@ -19,7 +19,7 @@ PAI 的 Markdown 渲染采用「自研渲染器 + 语义样式全局化 + 场景
 
 支持的块类型：`paragraph` / `heading`(1-4) / `quote` / `list`(ordered) / `table` / `code` / `math` / `details` / `footnotes` / `hr`
 
-支持的行内段：`text` / `html_br` / `toolcall_ref` / `footnote_ref` / `code` / `math`(display) / `link` / `image` / `imageLink` / `html_sub` / `html_sup` / `html_kbd` / `html_mark` / `strong` / `em`
+支持的行内段：`text` / `html_br` / `footnote_ref` / `code` / `math`(display) / `link` / `image` / `imageLink` / `html_sub` / `html_sup` / `html_kbd` / `html_mark` / `strong` / `em`
 
 ### 特殊节点组件
 
@@ -29,7 +29,6 @@ PAI 的 Markdown 渲染采用「自研渲染器 + 语义样式全局化 + 场景
 | Mermaid | [MermaidBlock.ts](../src/features/chat/markdown/MermaidBlock.ts) | 独立 mermaid 渲染 |
 | 数学 | [init-katex.ts](../src/features/chat/markdown/init-katex.ts) + [streaming-math.ts](../src/features/chat/markdown/streaming-math.ts) | KaTeX 渲染，流式数学支持 |
 | 图片 | [MarkdownImage.ts](../src/features/chat/markdown/MarkdownImage.ts) + [LazyMarkdownImage.ts](../src/features/chat/markdown/LazyMarkdownImage.ts) | 懒加载、本地图片 base path、图片预览弹窗 |
-| toolcall 引用 | [toolcall-ref-group.ts](../src/features/chat/markdown/toolcall-ref-group.ts) | 跨段落 toolcall 引用聚合、预览（经 `toolcallPreviewMap`） |
 | 自动链接 | [markdown-auto-link.ts](../src/features/chat/markdown/markdown-auto-link.ts) | 链接识别 |
 | 代码块预览 | [CodeBlockPreviewDialog.vue](../src/features/chat/components/dialogs/CodeBlockPreviewDialog.vue) | 大代码块弹窗 |
 

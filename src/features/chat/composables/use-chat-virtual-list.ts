@@ -31,12 +31,22 @@ interface UseChatVirtualListOptions {
 // 注意：ephemeral map 由调用方（composable 实例）持有，避免多实例共享
 export function blockRenderId(block: ChatMessageBlock, ephemeralMap?: WeakMap<ChatMessageBlock, string>, ephemeralSeqRef?: { value: number }): string {
   const stableRenderId = stableRenderIdFromBlock(block);
-  if (stableRenderId) return block.isExtraTextBlock ? `${stableRenderId}::extra` : stableRenderId;
+  if (stableRenderId) {
+    if (block.isExtraTextBlock) return `${stableRenderId}::extra`;
+    if (typeof block.segmentIndex === "number" && block.segmentIndex > 0) {
+      return `${stableRenderId}::seg:${block.segmentIndex}`;
+    }
+    return stableRenderId;
+  }
   const rawId = String(block.id || "").trim();
   if (rawId) return rawId;
   const sourceMessageId = String(block.sourceMessageId || "").trim();
   if (sourceMessageId) {
-    return block.isExtraTextBlock ? `${sourceMessageId}::extra` : sourceMessageId;
+    if (block.isExtraTextBlock) return `${sourceMessageId}::extra`;
+    if (typeof block.segmentIndex === "number" && block.segmentIndex > 0) {
+      return `${sourceMessageId}::seg:${block.segmentIndex}`;
+    }
+    return sourceMessageId;
   }
   const createdAt = String(block.createdAt || "").trim();
   const speakerAgentId = String(block.speakerAgentId || "").trim();
@@ -52,6 +62,15 @@ export function blockRenderId(block: ChatMessageBlock, ephemeralMap?: WeakMap<Ch
   const nextId = `block-ephemeral-${ephemeralSeqRef.value}`;
   ephemeralMap.set(block, nextId);
   return nextId;
+}
+
+/** 聚合消息级选择键：同一条聚合消息拆分出的多个气泡共享同一选择键。 */
+export function blockSelectionKey(block: ChatMessageBlock): string {
+  const stableRenderId = stableRenderIdFromBlock(block);
+  if (stableRenderId) return block.isExtraTextBlock ? `${stableRenderId}::extra` : stableRenderId;
+  const sourceMessageId = String(block.sourceMessageId || block.id || "").trim();
+  if (sourceMessageId) return block.isExtraTextBlock ? `${sourceMessageId}::extra` : sourceMessageId;
+  return blockRenderId(block);
 }
 
 // ==================== 高度估算 ====================
@@ -87,7 +106,8 @@ export function useChatVirtualList(options: UseChatVirtualListOptions) {
   });
 
   function messageMemoKey(block: ChatMessageBlock, renderId: string, blockIndex: number, compactWithPrevious = false) {
-    const selected = selectedMessageRenderIdSet.value.has(renderId);
+    const selectionKey = blockSelectionKey(block);
+    const selected = selectedMessageRenderIdSet.value.has(selectionKey) || selectedMessageRenderIdSet.value.has(renderId);
     const canRegenerate = canRegenerateBlock(block, blockIndex);
     const canConfirm = canConfirmPlan(block);
     const requiresInteractionState = canRegenerate || canConfirm;

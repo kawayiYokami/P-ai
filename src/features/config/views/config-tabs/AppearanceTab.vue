@@ -63,17 +63,6 @@
         />
       </label>
     </template>
-    <template #row-chat-process-messages-folded>
-      <label class="flex min-w-0 cursor-pointer items-center justify-between gap-4">
-        <span class="text-sm">{{ t("appearance.chatProcessMessagesFolded") }}</span>
-        <input
-          :checked="processMessagesFolded"
-          type="checkbox"
-          class="toggle toggle-sm toggle-primary shrink-0"
-          @change="setProcessMessagesFolded(($event.target as HTMLInputElement).checked)"
-        />
-      </label>
-    </template>
     <template #row-chat-bubble-time>
       <label class="flex min-w-0 cursor-pointer items-center justify-between gap-4">
         <span class="text-sm">{{ t("appearance.chatBubbleFullTime") }}</span>
@@ -285,7 +274,6 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
     title: t("appearance.chatBubble"),
     rows: [
       { key: "chat-bubble-background", items: [] },
-      { key: "chat-process-messages-folded", items: [] },
       { key: "chat-bubble-time", items: [] },
       { key: "chat-bubble-markdown-layout", items: [] },
     ],
@@ -365,11 +353,9 @@ const {
 } = useMarkdownAppearance();
 const {
   assistantBubbleBackgroundEnabled,
-  processMessagesFolded,
   chatTimeDisplayMode,
   markdownLayout,
   setAssistantBubbleBackgroundEnabled,
-  setProcessMessagesFolded,
   setChatTimeDisplayMode,
   setChatMarkdownLayout,
 } = useChatMessageAppearance();

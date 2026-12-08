@@ -26,7 +26,6 @@ export type MarkdownBlock =
 export type InlineSegment =
   | { type: "text"; text: string }
   | { type: "html_br" }
-  | { type: "toolcall_ref"; id: string; label: string }
   | { type: "footnote_ref"; id: string }
   | { type: "code"; text: string }
   | { type: "math"; text: string; raw: string; display: boolean }
@@ -598,7 +597,6 @@ export function parseMarkdownBlocks(input: string, streaming = false, spans?: Ma
 
 const MARKDOWN_IMAGE_LINK_PATTERN = /\[!\[([^\]\n]*)\]\(([^)\n]+)\)\]\(([^)\n]+)\)/g;
 const MARKDOWN_LINK_PATTERN = /!?\[([^\]\n]*)\]\(([^)\n]+)\)/g;
-const TOOLCALL_REF_PATTERN = /\[toolcall:([^\]\n]+)\]/g;
 const FOOTNOTE_REF_PATTERN = /\[\^([^\]\n]+)\]/g;
 // 行内扫描是逐游标调用，正则提到模块级，避免每轮重新构造
 const INLINE_CODE_PATTERN = /`([^`]+)`/g;
@@ -629,7 +627,6 @@ type LinkMatch =
   | { kind: "image_link"; start: number; end: number; raw: string; alt: string; src: string; href: string }
   | { kind: "markdown"; start: number; end: number; raw: string; text: string; href: string; image: boolean }
   | { kind: "auto"; start: number; end: number; href: string }
-  | { kind: "toolcall_ref"; start: number; end: number; raw: string; id: string }
   | { kind: "footnote_ref"; start: number; end: number; raw: string; id: string };
 
 function pickEarlierLink(left: LinkMatch | null, right: LinkMatch | null): LinkMatch | null {
@@ -689,23 +686,6 @@ function nextAutoLink(input: string, from: number, state?: InlineScanState): Lin
   };
 }
 
-function nextToolcallRef(input: string, from: number, state?: InlineScanState): LinkMatch | null {
-  if (isScanMiss(state, "toolcallRef", from)) return null;
-  TOOLCALL_REF_PATTERN.lastIndex = from;
-  const match = TOOLCALL_REF_PATTERN.exec(input);
-  if (!match) {
-    markScanMiss(state, "toolcallRef", from);
-    return null;
-  }
-  return {
-    kind: "toolcall_ref",
-    start: match.index,
-    end: match.index + match[0].length,
-    raw: match[0],
-    id: String(match[1] || "").trim(),
-  };
-}
-
 function nextFootnoteRef(input: string, from: number, state?: InlineScanState): LinkMatch | null {
   if (isScanMiss(state, "footnoteRef", from)) return null;
   FOOTNOTE_REF_PATTERN.lastIndex = from;
@@ -721,13 +701,6 @@ function nextFootnoteRef(input: string, from: number, state?: InlineScanState): 
     raw: match[0],
     id: String(match[1] || "").trim(),
   };
-}
-
-function toolcallRefLabel(id: string): string {
-  const normalized = String(id || "").trim();
-  if (!normalized) return "?";
-  const numericSuffix = normalized.match(/(\d+)(?!.*\d)/);
-  return numericSuffix?.[1] || normalized;
 }
 
 function normalizeMarkdownHref(rawHref: string): string {
@@ -996,10 +969,9 @@ function nextLinkLike(input: string, from: number, state?: InlineScanState): Lin
   const imageLink = nextMarkdownImageLink(input, from, state);
   const markdownLink = nextMarkdownLink(input, from, state);
   const autoLink = nextAutoLink(input, from, state);
-  const toolcallRef = nextToolcallRef(input, from, state);
   const footnoteRef = nextFootnoteRef(input, from, state);
   return pickEarlierLink(
-    pickEarlierLink(pickEarlierLink(pickEarlierLink(imageLink, markdownLink), autoLink), toolcallRef),
+    pickEarlierLink(pickEarlierLink(imageLink, markdownLink), autoLink),
     footnoteRef,
   );
 }
@@ -1080,14 +1052,6 @@ function emitInlineSyntaxMatch(match: InlineSyntaxMatch, segments: InlineSegment
     const { href, trailing } = trimTrailingUrlPunctuation(match.href);
     if (href) segments.push({ type: "link", href, text: href });
     pushTextSegment(segments, trailing);
-    return;
-  }
-  if (match.kind === "toolcall_ref") {
-    segments.push({
-      type: "toolcall_ref",
-      id: match.id,
-      label: toolcallRefLabel(match.id),
-    });
     return;
   }
   if (match.id) {

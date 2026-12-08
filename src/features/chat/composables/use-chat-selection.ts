@@ -1,7 +1,8 @@
 import { computed, watch, type Ref } from "vue";
 import { writeTransportClipboardText } from "../../../services/tauri-api";
 import type { ChatMessageBlock, ConversationForwardTarget } from "../../../types/app";
-import { stripToolcallMarkers } from "../../../utils/chat-message-semantics";
+import { projectMessageForDisplay, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
+import { blockSelectionKey } from "./use-chat-virtual-list";
 
 export interface UseChatSelectionOptions {
   chatRenderItems: Ref<{ renderId: string; block: ChatMessageBlock }[]>;
@@ -42,7 +43,10 @@ export function useChatSelection(options: UseChatSelectionOptions) {
   );
 
   const selectedMessageBlocks = computed(() =>
-    renderedMessageItems.value.filter((item) => selectedMessageRenderIdSet.value.has(item.renderId)),
+    renderedMessageItems.value.filter((item) => (
+      selectedMessageRenderIdSet.value.has(blockSelectionKey(item.block))
+      || selectedMessageRenderIdSet.value.has(item.renderId)
+    )),
   );
 
   function enterMessageSelectionMode(selectionKey: string) {
@@ -74,13 +78,25 @@ export function useChatSelection(options: UseChatSelectionOptions) {
   }
 
   function selectionPayload() {
-    const blocks = selectedMessageBlocks.value.map((item) => item.block);
+    // 同一聚合消息拆分出的多个气泡在多选、复制、分支、转发、分享时按聚合消息去重
+    const blocks: ChatMessageBlock[] = [];
+    const seenKeys = new Set<string>();
+    const messageIds: string[] = [];
+    for (const item of selectedMessageBlocks.value) {
+      const block = item.block;
+      const dedupeKey = blockSelectionKey(block);
+      if (dedupeKey && seenKeys.has(dedupeKey)) continue;
+      if (dedupeKey) seenKeys.add(dedupeKey);
+      blocks.push(block);
+      const messageId = String(block.sourceMessageId || block.id || "").trim();
+      if (messageId) messageIds.push(messageId);
+    }
     const cid = typeof conversationId === "string"
       ? conversationId
       : String(conversationId?.value || "").trim();
     return {
       count: blocks.length,
-      messageIds: blocks.map((block) => String(block.sourceMessageId || block.id || "").trim()).filter(Boolean),
+      messageIds,
       blocks,
       conversationId: cid || undefined,
     };
@@ -100,11 +116,17 @@ export function useChatSelection(options: UseChatSelectionOptions) {
 
   function selectionBlockSummary(block: ChatMessageBlock): string {
     const parts: string[] = [];
-    const text = stripToolcallMarkers(block.text || "");
+    const rawText = block.rawMessage
+      ? projectMessageForDisplay(block.rawMessage).text
+      : (block.text || "");
+    const text = stripToolcallMarkers(rawText);
     if (text) parts.push(text);
-    if (block.images.length > 0) parts.push(t("chat.imageCount", { count: block.images.length }));
-    if (block.audios.length > 0) parts.push(t("chat.audioCount", { count: block.audios.length }));
-    if (block.attachmentFiles.length > 0) parts.push(t("chat.attachmentList", { names: block.attachmentFiles.map((item) => item.fileName).join("、") }));
+    const images = block.rawMessage ? projectMessageForDisplay(block.rawMessage).images : block.images;
+    const audios = block.rawMessage ? projectMessageForDisplay(block.rawMessage).audios : block.audios;
+    const attachmentFiles = block.rawMessage ? projectMessageForDisplay(block.rawMessage).attachmentFiles : block.attachmentFiles;
+    if (images.length > 0) parts.push(t("chat.imageCount", { count: images.length }));
+    if (audios.length > 0) parts.push(t("chat.audioCount", { count: audios.length }));
+    if (attachmentFiles.length > 0) parts.push(t("chat.attachmentList", { names: attachmentFiles.map((item) => item.fileName).join("、") }));
     return parts.join("\n").trim();
   }
 

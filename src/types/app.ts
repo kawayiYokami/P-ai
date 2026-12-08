@@ -1125,6 +1125,8 @@ export type ChatMessageBlock = {
   /** 仅供开发诊断使用：生成展示块时对应的原始 ChatMessage。 */
   rawMessage?: ChatMessage;
   sourceMessageId?: string;
+  /** 一条聚合助理消息按正文拆分为多个气泡时的分段序号（0 为首个气泡）。 */
+  segmentIndex?: number;
   isExtraTextBlock?: boolean;
   role: ChatRole;
   dividerKind?: "plan_started";

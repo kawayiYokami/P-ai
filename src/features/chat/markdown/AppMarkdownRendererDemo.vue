@@ -50,7 +50,7 @@ const markdownText = computed(() =>
     "还有 <mark>高亮 mark</mark>、<kbd>Ctrl</kbd> + <kbd>K</kbd>、下标 H<sub>2</sub>O、上标 E = mc<sup>2</sup>、",
     "以及行内换行（本行末尾有 br）<br>换行之后还在同一段。",
     "",
-    "工具引用标记：[toolcall:demo-call-1] 和连续三个 [toolcall:demo-call-2][toolcall:demo-call-3]。脚注引用在这里[^note1]，第二个[^note2]。",
+    "脚注引用在这里[^note1]，第二个[^note2]。",
     "",
     "## 二级标题",
     "",
@@ -184,12 +184,6 @@ const markdownText = computed(() =>
     "[^note2]: 第二条脚注，稍微长一点，用来验证脚注区的换行与缩进。",
   ].join("\n"),
 );
-
-const toolcallPreviewMap = {
-  "demo-call-1": { title: "exec", target: "pnpm typecheck", body: "命令执行完成，退出码 0" },
-  "demo-call-2": { title: "read", target: "src/App.vue", body: "读取了 120 行" },
-  "demo-call-3": { title: "rg", target: "markdown-content.css", body: "命中 3 处" },
-};
 </script>
 
 <template>
@@ -235,7 +229,6 @@ const toolcallPreviewMap = {
             :is-dark="isDark"
             :streaming="streaming"
             :variant="variant"
-            :toolcall-preview-map="toolcallPreviewMap"
           />
         </div>
       </div>
@@ -244,7 +237,7 @@ const toolcallPreviewMap = {
     <p class="max-w-[760px] text-xs leading-relaxed text-base-content/60">
       喂的是真实 <code>AppMarkdownRenderer</code>，文本覆盖解析器全部块类型与行内类型：标题 1-4、段落、引用（含嵌套）、
       无序/有序/嵌套/任务列表、三向对齐表格、五种代码块、行内与块级数学、两种 mermaid、details（开合两态）、
-      脚注、分割线、文件嵌入、粗斜体/删除线/行内码/链接/自动链接/图片/图片链接/上下标/kbd/mark/换行/工具引用/脚注引用。
+      脚注、分割线、文件嵌入、粗斜体/删除线/行内码/链接/自动链接/图片/图片链接/上下标/kbd/mark/换行/脚注引用。
       顶部切档位走 <code>ecall-md-layout-*</code> 类，与真机同一条链路。图片用 data URI，嵌入标签指向不存在的文件以展示兜底。
       已知边界：解析器不支持列表嵌套层级（<code>MarkdownListItem</code> 只有 text/marker/value），缩进写法的子项会与父项平铺同级；
       任务列表的 <code>[x]</code> 不渲染勾选框，按普通列表项原样显示。

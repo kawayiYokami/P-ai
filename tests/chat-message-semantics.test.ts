@@ -10,18 +10,16 @@ import {
   assistantStreamBlocksFromMessageForDisplay,
   inspectUndoablePatchCalls,
   normalizeMessageToolHistoryEvents,
-  normalizeLegacyToolBreakToPlaceholder,
+  projectAssistantBubbleSegments,
   projectChatActivityForDisplay,
   projectMessageForDisplay,
   projectStreamingChatActivityForDisplay,
   streamBlocksActivitySignature,
   streamBlocksToToolHistoryEvents,
-  TOOL_TEXT_BREAK_PLACEHOLDER,
 } from "../src/utils/chat-message-semantics";
 
-/** 与 UI 渲染/导出一致：占位符是分段边界，展示时转成可见换行 */
 function displayText(text: string): string {
-  return String(text || "").split(TOOL_TEXT_BREAK_PLACEHOLDER).join("\n\n");
+  return String(text || "");
 }
 
 function textMessage(id: string, role: ChatMessage["role"], text: string): ChatMessage {
@@ -66,7 +64,7 @@ describe("chat-message semantics", () => {
 
     const projection = projectMessageForDisplay(message);
 
-    expect(displayText(projection.text)).toBe("[toolcall:fc_1]\n\n我查好了");
+    expect(displayText(projection.text)).toBe("我查好了");
     expect(projection.activityItems[0]).toMatchObject({ kind: "reasoning", text: "先检查上下文" });
     expect(projection.toolCallCount).toBe(1);
     expect(projection.lastToolName).toBe("remote_im_send");
@@ -234,7 +232,7 @@ describe("chat-message semantics", () => {
     const blocks = assistantStreamBlocksFromMessageForDisplay(message, "最终回答");
 
     expect(blocks).toHaveLength(2);
-    expect(blocks[0]).toMatchObject({ reasoning: "工具思考", text: "[toolcall:fc_final]" });
+    expect(blocks[0]).toMatchObject({ reasoning: "工具思考", text: "" });
     expect(blocks[0]?.tools).toHaveLength(1);
     expect(blocks[1]).toMatchObject({ reasoning: "最终思考", text: "最终回答", tools: [] });
   });
@@ -323,7 +321,7 @@ describe("chat-message semantics", () => {
       ],
     };
 
-    expect(displayText(projectMessageForDisplay(message).text)).toBe("先说明第一步 [toolcall:call_1]\n\n再说明第二步 [toolcall:call_2]\n\n最后汇总");
+    expect(displayText(projectMessageForDisplay(message).text)).toBe("先说明第一步\n\n再说明第二步\n\n最后汇总");
   });
 
   it("does not duplicate assistant history text when final text already contains it", () => {
@@ -351,7 +349,7 @@ describe("chat-message semantics", () => {
       ],
     };
 
-    expect(projectMessageForDisplay(message).text).toBe("先说明我要等待。等待完成，现在汇报。 [toolcall:call_wait]");
+    expect(projectMessageForDisplay(message).text).toBe("先说明我要等待。等待完成，现在汇报。");
   });
 
   it("inspects undoable patch calls through normalized tool history", () => {
@@ -623,7 +621,7 @@ describe("chat-message semantics", () => {
     ]);
     expect(persisted.activityItems.map((item) => item.kind === "tool" ? item.name : item.text)).toEqual([
       "先看文件。",
-      "结论 [toolcall:tool-1]",
+      "结论",
       "read_file",
     ]);
   });
@@ -677,7 +675,7 @@ describe("chat-message semantics", () => {
     }]));
   });
 
-  it("joins streaming assistant text blocks without trimming block text", () => {
+  it("joins streaming assistant text blocks without trimming block text and strips legacy toolcall markers", () => {
     expect(assistantTextFromStreamBlocks([
       { text: "先说明我要等待。", tools: [] },
       {
@@ -690,10 +688,10 @@ describe("chat-message semantics", () => {
           status: "done" as const,
         }],
       },
-    ])).toBe("先说明我要等待。\n\n  - **优先级本来就有**\n- 现在要做的是...\n [toolcall:tool-1]");
+    ])).toBe("先说明我要等待。\n\n  - **优先级本来就有**\n- 现在要做的是...\n");
   });
 
-  it("reconstructs assistant display blocks from persisted tool history", () => {
+  it("reconstructs assistant display blocks from persisted tool history without toolcall markers", () => {
     const streamBlocks = [{
       text: "先说明我要等待。",
     }, {
@@ -719,7 +717,7 @@ describe("chat-message semantics", () => {
     expect(assistantStreamBlocksFromMessageForDisplay(message, "先说明我要等待。等待完成，现在汇报。")).toEqual([{
       reasoning: "准备调用等待工具。",
       reasoningCharCount: "准备调用等待工具。".length,
-      text: "等待完成，现在汇报。 [toolcall:tool-1]",
+      text: "等待完成，现在汇报。",
       tools: [{
         toolCallId: "tool-1",
         name: "operate",
@@ -731,7 +729,7 @@ describe("chat-message semantics", () => {
     }]);
   });
 
-  it("folds local streaming deltas into ordered assistant stream blocks", () => {
+  it("folds local streaming deltas into ordered assistant stream blocks without toolcall markers", () => {
     let blocks = appendReasoningDeltaToStreamBlocks([], "先想。");
     blocks = appendTextDeltaToStreamBlocks(blocks, "正文");
     blocks = appendReasoningDeltaToStreamBlocks(blocks, "后续思考。");
@@ -751,7 +749,7 @@ describe("chat-message semantics", () => {
     // 线性单队列：reasoning -> text -> reasoning 必须分块，text 不再被吸到首个 reasoning 块内
     expect(blocks).toEqual([
       { reasoning: "先想。", reasoningCharCount: "先想。".length, text: "", tools: [], pendingTextBreak: false },
-      { reasoning: "", reasoningCharCount: 0, text: "正文 [toolcall:tool-1]", tools: [], pendingTextBreak: true },
+      { reasoning: "", reasoningCharCount: 0, text: "正文", tools: [], pendingTextBreak: false },
       {
         reasoning: "后续思考。",
         reasoningCharCount: "后续思考。".length,
@@ -763,12 +761,12 @@ describe("chat-message semantics", () => {
           resultText: undefined,
           status: "doing",
         }],
-        pendingTextBreak: false,
+        pendingTextBreak: true,
       },
     ]);
   });
 
-  it("pins a tool marker before later streaming text instead of pushing it to the tail", () => {
+  it("splits text before and after a tool call into separate bubble segments", () => {
     let blocks = appendTextDeltaToStreamBlocks([], "正文1。");
     blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
       role: "assistant",
@@ -784,12 +782,19 @@ describe("chat-message semantics", () => {
     }));
     blocks = appendTextDeltaToStreamBlocks(blocks, "正文2。");
 
-    expect(displayText(assistantTextFromStreamBlocks(blocks))).toBe(
-      "正文1。 [toolcall:tool-middle]\n\n正文2。",
-    );
+    expect(assistantTextFromStreamBlocks(blocks)).toBe("正文1。\n\n正文2。");
+    const segments = projectAssistantBubbleSegments({
+      id: "a-split",
+      role: "assistant",
+      parts: [{ type: "text", text: "" }],
+      contentBlocks: blocks,
+    });
+    expect(segments.map((s) => s.text)).toEqual(["正文1。", "正文2。"]);
+    expect(segments[0]?.toolCalls).toEqual([]);
+    expect(segments[1]?.toolCalls.map((t) => t.toolCallId)).toEqual(["tool-middle"]);
   });
 
-  it("keeps a tool marker outside a later streamed code block", () => {
+  it("splits text before a tool call and a later streamed code block cleanly", () => {
     let blocks = appendTextDeltaToStreamBlocks([], "先说明。");
     blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
       role: "assistant",
@@ -805,14 +810,12 @@ describe("chat-message semantics", () => {
     }));
     blocks = appendTextDeltaToStreamBlocks(blocks, "```ts\nconsole.log(1);\n```");
 
-    expect(displayText(assistantTextFromStreamBlocks(blocks))).toBe(
-      "先说明。 [toolcall:tool-before-code]\n\n```ts\nconsole.log(1);\n```",
+    expect(assistantTextFromStreamBlocks(blocks)).toBe(
+      "先说明。\n\n```ts\nconsole.log(1);\n```",
     );
   });
 
-  it("writes a placeholder between blocks when a tool event opens a new block before later text", () => {
-    // 工具事件带 content/reasoning 会 push 新 block；后续正文 delta 追加到新 block。
-    // 跨 block 边界时 join 必须写占位符，否则渲染层无法按工具边界分段。
+  it("opens a new block when a tool event carries distinct content before later text", () => {
     let blocks = appendTextDeltaToStreamBlocks([], "正文1。");
     blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
       role: "assistant",
@@ -828,13 +831,13 @@ describe("chat-message semantics", () => {
     }));
     blocks = appendTextDeltaToStreamBlocks(blocks, "正文2。");
 
-    expect(blocks.some((block) => block.text.includes("[toolcall:tool-new-block]"))).toBe(true);
-    expect(displayText(assistantTextFromStreamBlocks(blocks))).toBe(
-      "正文1。\n\n工具说明。 [toolcall:tool-new-block]\n\n正文2。",
+    expect(blocks.some((block) => String(block.text || "").includes("[toolcall:"))).toBe(false);
+    expect(assistantTextFromStreamBlocks(blocks)).toBe(
+      "正文1。\n\n工具说明。\n\n正文2。",
     );
   });
 
-  it("writes multiple completed tool markers into streaming text and breaks before later text", () => {
+  it("breaks before later text after multiple completed tools without writing markers", () => {
     let blocks = appendTextDeltaToStreamBlocks([], "先说明要并发读取。");
     blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
       role: "assistant",
@@ -867,14 +870,14 @@ describe("chat-message semantics", () => {
     }));
     blocks = appendTextDeltaToStreamBlocks(blocks, "下面继续正文。");
 
-    expect(displayText(assistantTextFromStreamBlocks(blocks))).toBe(
-      "先说明要并发读取。 [toolcall:tool-a] [toolcall:tool-b]\n\n下面继续正文。",
+    expect(assistantTextFromStreamBlocks(blocks)).toBe(
+      "先说明要并发读取。\n\n下面继续正文。",
     );
     expect(blocks).toEqual([
       {
         reasoning: "",
         reasoningCharCount: 0,
-        text: "先说明要并发读取。 [toolcall:tool-a] [toolcall:tool-b]",
+        text: "先说明要并发读取。",
         tools: [{
           toolCallId: "tool-a",
           name: "read",
@@ -900,7 +903,7 @@ describe("chat-message semantics", () => {
     ]);
   });
 
-  it("shows a tool marker even when the tool finishes before any visible text", () => {
+  it("keeps tools before first visible text in the same bubble without emitting markers", () => {
     let blocks = applyAssistantToolEventToStreamBlocks([], JSON.stringify({
       role: "assistant",
       content: null,
@@ -920,14 +923,12 @@ describe("chat-message semantics", () => {
     }));
     blocks = appendTextDeltaToStreamBlocks(blocks, "后面才开始正文。");
 
-    expect(displayText(assistantTextFromStreamBlocks(blocks))).toBe(
-      "[toolcall:tool-first]\n\n后面才开始正文。",
-    );
+    expect(assistantTextFromStreamBlocks(blocks)).toBe("后面才开始正文。");
     expect(blocks).toEqual([
       {
         reasoning: "",
         reasoningCharCount: 0,
-        text: "[toolcall:tool-first]",
+        text: "",
         tools: [{
           toolCallId: "tool-first",
           name: "read",
@@ -947,7 +948,7 @@ describe("chat-message semantics", () => {
     ]);
   });
 
-  it("keeps marker-only tool rounds in completed display text when final text exists", () => {
+  it("omits toolcall markers from completed display text when final text exists", () => {
     const message: ChatMessage = {
       ...textMessage("a-marker-only", "assistant", "最后汇总"),
       parts: [{ type: "text", text: "最后汇总" }],
@@ -989,12 +990,10 @@ describe("chat-message semantics", () => {
       ],
     };
 
-    expect(displayText(projectMessageForDisplay(message).text)).toBe(
-      "[toolcall:call_a] [toolcall:call_b]\n\n最后汇总",
-    );
+    expect(projectMessageForDisplay(message).text).toBe("最后汇总");
   });
 
-  it("does not duplicate marker-only tool rounds when final text already contains them", () => {
+  it("strips legacy toolcall markers when persisted final text still contains them", () => {
     const message: ChatMessage = {
       ...textMessage("a-marker-dedup", "assistant", "[toolcall:call_a] [toolcall:call_b]\n\n最后汇总"),
       parts: [{ type: "text", text: "[toolcall:call_a] [toolcall:call_b]\n\n最后汇总" }],
@@ -1036,32 +1035,6 @@ describe("chat-message semantics", () => {
       ],
     };
 
-    expect(projectMessageForDisplay(message).text).toBe(
-      "[toolcall:call_a] [toolcall:call_b]\n\n最后汇总",
-    );
-  });
-
-  it("normalizes legacy backend tool-break newlines into the segment placeholder", () => {
-    expect(normalizeLegacyToolBreakToPlaceholder(
-      "先说明要并发读取。 [toolcall:call-a] [toolcall:call-b]\n\n下面继续正文。",
-    )).toBe(
-      `先说明要并发读取。 [toolcall:call-a] [toolcall:call-b]${TOOL_TEXT_BREAK_PLACEHOLDER}下面继续正文。`,
-    );
-    // 单工具标记：工具先完成、正文后才开始的场景
-    expect(normalizeLegacyToolBreakToPlaceholder(
-      "[toolcall:tool-first]\n\n后面才开始正文。",
-    )).toBe(
-      `[toolcall:tool-first]${TOOL_TEXT_BREAK_PLACEHOLDER}后面才开始正文。`,
-    );
-  });
-
-  it("keeps legacy normalization idempotent and leaves non-tool breaks untouched", () => {
-    // 已是占位符的文本不得二次转换
-    const alreadyNormalized = `先说明。 [toolcall:done]${TOOL_TEXT_BREAK_PLACEHOLDER}正文。`;
-    expect(normalizeLegacyToolBreakToPlaceholder(alreadyNormalized)).toBe(alreadyNormalized);
-    // 无工具标记的正文换行保持原样
-    expect(normalizeLegacyToolBreakToPlaceholder("普通正文\n\n第二段")).toBe("普通正文\n\n第二段");
-    // 工具标记后无正文（段落结尾）不转换
-    expect(normalizeLegacyToolBreakToPlaceholder("[toolcall:done]\n\n")).toBe("[toolcall:done]\n\n");
+    expect(projectMessageForDisplay(message).text).toBe("最后汇总");
   });
 });

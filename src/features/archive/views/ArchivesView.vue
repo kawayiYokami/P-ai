@@ -301,6 +301,7 @@ import {
   resolveLocalFileUrl,
 } from "../../../services/tauri-api";
 import { extractMessageAttachmentFiles, extractMessageAudios, extractMessageImages } from "../../../utils/chat-message";
+import { stripToolcallMarkers } from "../../../utils/chat-message-semantics";
 import { resolveConversationDisplayTitle } from "../../chat/utils/conversation-title";
 import type {
   ArchiveSummary,
@@ -704,11 +705,12 @@ function messageText(msg: ChatMessage): string {
     .map((p) => p.text)
     .join("\n");
   const extraBlocks = Array.isArray(msg.extraTextBlocks) ? msg.extraTextBlocks.join("\n") : "";
-  return [partText, extraBlocks]
-    .map((item) => String(item || "").trim())
-    .filter((item) => item.length > 0)
-    .join("\n")
-    .trim();
+  return stripToolcallMarkers(
+    [partText, extraBlocks]
+      .map((item) => String(item || "").trim())
+      .filter((item) => item.length > 0)
+      .join("\n"),
+  );
 }
 
 function isContextOrganizationMessage(msg: ChatMessage): boolean {

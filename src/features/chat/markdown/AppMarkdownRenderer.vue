@@ -15,76 +15,14 @@
       :on-image-preview="handleImagePreview"
     />
   </div>
-  <Teleport to="body">
-    <div
-      v-if="activeToolcallPreviews.length > 0"
-      ref="toolcallPopupRef"
-      class="ecall-md-toolcall-popup fixed z-1200 w-max min-w-[18rem] rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
-      :style="toolcallPopupStyle"
-      data-toolcall-popup="true"
-    >
-      <div class="border-b border-base-300 px-2 py-1.5 text-xs font-semibold text-base-content/80">
-        {{ activeToolcallPopupTitle }}
-      </div>
-      <div
-        class="relative overflow-hidden"
-        @mouseenter="toolcallScrollbarRef?.reveal()"
-        @mouseleave="toolcallScrollbarRef?.hide()"
-      >
-        <div
-          ref="toolcallScrollerRef"
-          class="ecall-md-toolcall-scroll max-h-80 overflow-y-auto"
-        >
-          <div v-if="activeToolcallPreviews.length > 0" class="py-1">
-            <div
-              v-for="(preview, index) in activeToolcallPreviews"
-              :key="preview.id"
-              class="px-2 py-1"
-              :class="index > 0 ? 'border-t border-base-300' : ''"
-            >
-              <div class="grid grid-cols-[1.1rem_minmax(0,1fr)] items-start gap-x-1.5 text-xs leading-relaxed text-base-content/75">
-                <span class="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-base-200 text-caption font-medium leading-none text-base-content/65">
-                  {{ index + 1 }}
-                </span>
-                <div class="min-w-0 whitespace-normal break-all font-normal leading-relaxed">
-                  <span v-if="splitToolcallPreviewTitle(preview).name" class="font-medium mr-1.5">{{ splitToolcallPreviewTitle(preview).name }}</span>
-                  <a
-                    v-if="preview.filePath"
-                    href="#"
-                    class="ecall-md-link"
-                    :data-href="preview.filePath"
-                    :title="preview.filePath"
-                    @click="handleToolcallFileLinkClick($event, preview.filePath)"
-                  >{{ splitToolcallPreviewTitle(preview).pathText }}</a>
-                  <span v-else>{{ splitToolcallPreviewTitle(preview).pathText }}</span>
-                  <span v-if="splitToolcallPreviewTitle(preview).rest" class="opacity-75"> · {{ splitToolcallPreviewTitle(preview).rest }}</span>
-                </div>
-              </div>
-              <pre
-                v-if="preview.body"
-                class="ml-[1.6rem] mt-1 m-0 whitespace-pre-wrap break-all rounded bg-base-200/50 p-1 text-xs leading-4 text-base-content/75"
-              ><code>{{ preview.body }}</code></pre>
-            </div>
-          </div>
-        </div>
-        <FloatingScrollbar ref="toolcallScrollbarRef" :target="toolcallScrollerRef" />
-      </div>
-    </div>
-  </Teleport>
 </template>
 
 <script setup lang="ts">
-import { Teleport, computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, useAttrs, watch, type PropType, type VNodeChild } from "vue";
+import { computed, defineComponent, h, onBeforeUnmount, ref, useAttrs, watch, type PropType, type VNodeChild } from "vue";
 import { useI18n } from "vue-i18n";
-import AppIcon from "../../shared/components/AppIcon.vue";
-import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import { looksLikeInlineCodeFileHref, normalizeLocalLinkHref, parseLocalFileReference } from "../utils/local-link";
 import { parseInlineSegments, normalizedTableRow, type MarkdownBlock, type InlineSegment } from "./parse-markdown";
 import { IncrementalMarkdownBlockParser, UNSTABLE_TAIL_BLOCKS } from "./incremental-markdown";
-import {
-  consumeCrossParagraphToolGroup,
-  consumeGroupedToolcallRefs,
-} from "./toolcall-ref-group";
 import CodeBlock from "./CodeBlock";
 import AgentEmbedSandbox from "../components/AgentEmbedSandbox.vue";
 import LazyMarkdownImage from "./LazyMarkdownImage";
@@ -129,15 +67,6 @@ const props = defineProps<{
   streaming?: boolean;
   variant?: "chat" | "document";
   localImageBasePath?: string;
-  toolcallPreviewMap?: Record<string, {
-    title?: string;
-    body?: string;
-    filePath?: string;
-    fileLabel?: string;
-    action?: string;
-    target?: string;
-    extra?: string;
-  }>;
 }>();
 const emit = defineEmits<{
   (e: "click", event: MouseEvent): void;
@@ -154,11 +83,6 @@ function handleImagePreview(payload: MarkdownImagePreviewPayload): void {
 
 const { t } = useI18n();
 const rendererRootRef = ref<HTMLElement | null>(null);
-const activeToolcallIds = ref<string[]>([]);
-const activeToolcallAnchorEl = ref<HTMLButtonElement | null>(null);
-const toolcallPopupRef = ref<HTMLElement | null>(null);
-const toolcallScrollerRef = ref<HTMLElement | null>(null);
-const toolcallScrollbarRef = ref<InstanceType<typeof FloatingScrollbar> | null>(null);
 const rendererInstanceId = `md-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 // dev 下统计块组件被重渲染的次数：流式期间若只有尾部块在涨，说明块级边界生效；
@@ -169,220 +93,11 @@ if (import.meta.env.DEV && typeof window !== "undefined") {
 }
 const activeFootnoteId = ref("");
 let activeFootnoteTimer = 0;
-const toolcallPopupStyle = ref<Record<string, string>>({
-  left: "0px",
-  top: "0px",
-});
-
-const activeToolcallPreviews = computed(() => {
-  return activeToolcallIds.value
-    .map((rawId) => String(rawId || "").trim())
-    .filter(Boolean)
-    .map((id) => {
-      const preview = props.toolcallPreviewMap?.[id];
-      if (!preview) return null;
-      return {
-        id,
-        label: `toolcall:${id}`,
-        title: String(preview.title || "").trim(),
-        body: String(preview.body || "").trim(),
-        filePath: String(preview.filePath || "").trim(),
-        fileLabel: String(preview.fileLabel || preview.filePath || "").trim(),
-        action: String(preview.action || "").trim(),
-        target: String(preview.target || "").trim(),
-        extra: String(preview.extra || "").trim(),
-      };
-    })
-    .filter((preview): preview is {
-      id: string;
-      label: string;
-      title: string;
-      body: string;
-      filePath: string;
-      fileLabel: string;
-      action: string;
-      target: string;
-      extra: string;
-    } => !!preview);
-});
 
 function resolveMathCopyText(text: string, raw: string, display: boolean): string {
   const normalizedRaw = String(raw || "").trim();
   if (normalizedRaw) return normalizedRaw;
   return display ? `$$\n${text}\n$$` : `$${text}$`;
-}
-
-const activeToolcallPopupTitle = computed(() => {
-  const count = activeToolcallPreviews.value.length;
-  if (count <= 0) return t("chat.shareExport.toolLabel");
-  if (count === 1) return t("chat.shareExport.toolLabel");
-  return `${t("chat.shareExport.toolLabel")} +${count}`;
-});
-
-function closeToolcallPreview() {
-  activeToolcallIds.value = [];
-  activeToolcallAnchorEl.value = null;
-}
-
-function splitToolcallPreviewTitle(preview: {
-  title?: string;
-  filePath?: string;
-  fileLabel?: string;
-  action?: string;
-  target?: string;
-  extra?: string;
-}): { name: string; rest: string; pathText: string } {
-  if (preview.action && preview.target) {
-    return {
-      name: preview.action,
-      pathText: preview.target,
-      rest: preview.extra || "",
-    };
-  }
-
-  const title = String(preview.title || "").trim();
-  const filePath = String(preview.filePath || "").trim();
-  const fileLabel = String(preview.fileLabel || filePath).trim();
-  if (!title) {
-    return { name: "", rest: "", pathText: fileLabel };
-  }
-
-  // 若标题类似 "阅读 agentStore.ts #1210-1260"，以首个空格拆分动作动词与目标文本
-  const spaceIndex = title.indexOf(" ");
-  if (spaceIndex > 0) {
-    const action = title.slice(0, spaceIndex).trim();
-    const target = title.slice(spaceIndex + 1).trim();
-    return {
-      name: action,
-      pathText: target || fileLabel,
-      rest: preview.extra || "",
-    };
-  }
-
-  return {
-    name: title,
-    pathText: fileLabel,
-    rest: preview.extra || "",
-  };
-}
-
-function handleToolcallFileLinkClick(event: MouseEvent, filePath: string) {
-  event.preventDefault();
-  event.stopPropagation();
-  const path = String(filePath || "").trim();
-  if (!path) return;
-  // 复用正文链接点击链路：ChatMessageItem -> ChatView.assistantLinkClick
-  emit("click", event);
-  closeToolcallPreview();
-}
-
-function resolveToolcallPopupContainer(anchor: HTMLElement | null): HTMLElement | null {
-  if (!(anchor instanceof HTMLElement)) return null;
-  return anchor.closest("[data-chat-center-pane]")
-    ?? anchor.closest(".ecall-chat-message-row")
-    ?? null;
-}
-
-function resolveToolcallPopupMaxWidth(anchor: HTMLElement | null): number {
-  // 以中间对话区域为基准：弹窗宽度不超过其 92%
-  const container = resolveToolcallPopupContainer(anchor);
-  const baseWidth = container instanceof HTMLElement
-    ? container.getBoundingClientRect().width
-    : (window.innerWidth || 0);
-  return Math.max(288, Math.round(baseWidth * 0.92));
-}
-
-async function positionToolcallPopup() {
-  const anchor = activeToolcallAnchorEl.value;
-  const popup = toolcallPopupRef.value;
-  if (!(anchor instanceof HTMLElement) || !(popup instanceof HTMLElement)) return;
-  const margin = 8;
-  const anchorRect = anchor.getBoundingClientRect();
-  const popupRect = popup.getBoundingClientRect();
-  const viewportWidth = window.innerWidth || document.documentElement.clientWidth || 0;
-  const viewportHeight = window.innerHeight || document.documentElement.clientHeight || 0;
-  // 弹窗不允许超出中间对话区域（找不到时退回视口边界）
-  const container = resolveToolcallPopupContainer(anchor);
-  let leftMin = margin;
-  let leftMax = Math.max(margin, viewportWidth - popupRect.width - margin);
-  if (container instanceof HTMLElement) {
-    const paneRect = container.getBoundingClientRect();
-    leftMin = Math.max(margin, paneRect.left + margin);
-    leftMax = Math.min(leftMax, paneRect.right - popupRect.width - margin);
-  }
-  const left = Math.min(
-    Math.max(leftMin, anchorRect.left),
-    Math.max(leftMin, leftMax),
-  );
-  const belowTop = anchorRect.bottom + 8;
-  const aboveTop = anchorRect.top - popupRect.height - 8;
-  const top = belowTop + popupRect.height + margin <= viewportHeight
-    ? belowTop
-    : Math.max(margin, aboveTop);
-  toolcallPopupStyle.value = {
-    ...toolcallPopupStyle.value,
-    left: `${Math.round(left)}px`,
-    top: `${Math.round(top)}px`,
-  };
-}
-
-async function openToolcallPreview(ids: string[], anchorEl: HTMLButtonElement | null) {
-  const normalizedIds = ids
-    .map((id) => String(id || "").trim())
-    .filter(Boolean);
-  const availableIds = normalizedIds.filter((id) => {
-    const preview = props.toolcallPreviewMap?.[id];
-    return !!preview && (!!String(preview.title || "").trim() || !!String(preview.body || "").trim());
-  });
-  if (availableIds.length === 0) return;
-  activeToolcallIds.value = availableIds;
-  activeToolcallAnchorEl.value = anchorEl;
-  toolcallPopupStyle.value.maxWidth = `${resolveToolcallPopupMaxWidth(anchorEl)}px`;
-  await nextTick();
-  toolcallScrollbarRef.value?.updateThumb();
-  await positionToolcallPopup();
-}
-
-function sameToolcallGroup(left: string[], right: string[]): boolean {
-  if (left.length !== right.length) return false;
-  return left.every((id, index) => id === right[index]);
-}
-
-function toggleToolcallPreview(ids: string[], anchorEl: HTMLButtonElement | null) {
-  const normalizedIds = ids
-    .map((id) => String(id || "").trim())
-    .filter(Boolean);
-  if (normalizedIds.length === 0) return;
-  if (sameToolcallGroup(activeToolcallIds.value, normalizedIds)) {
-    closeToolcallPreview();
-    return;
-  }
-  void openToolcallPreview(normalizedIds, anchorEl);
-}
-
-function handleDocumentPointerDown(event: PointerEvent) {
-  if (activeToolcallIds.value.length === 0) return;
-  const target = event.target;
-  if (!(target instanceof Node)) {
-    closeToolcallPreview();
-    return;
-  }
-  // 判定归属必须按本实例：同一份渲染器可能同时存在多份（主会话 + 追问面板），
-  // 用文档级 class 判会把别的实例的气泡/浮层当成自己的，导致点别处关不掉、点这里被误豁免。
-  if (target instanceof HTMLElement
-    && target.closest('[data-toolcall-pill="true"]')
-    && rendererRootRef.value?.contains(target)) return;
-  if (toolcallPopupRef.value?.contains(target)) return;
-  closeToolcallPreview();
-}
-
-function handleWindowResizeOrScroll() {
-  if (activeToolcallIds.value.length === 0) return;
-  if (!(activeToolcallAnchorEl.value instanceof HTMLButtonElement) || !activeToolcallAnchorEl.value.isConnected) {
-    closeToolcallPreview();
-    return;
-  }
-  void nextTick(() => positionToolcallPopup());
 }
 
 // ==================== Streaming rAF 合批 ====================
@@ -611,19 +326,10 @@ onBeforeUnmount(() => {
     parseState.batchTimer = 0;
   }
   clearNestedCaches();
-  document.removeEventListener("pointerdown", handleDocumentPointerDown, true);
-  window.removeEventListener("resize", handleWindowResizeOrScroll, true);
-  document.removeEventListener("scroll", handleWindowResizeOrScroll, true);
   if (activeFootnoteTimer) {
     clearTimeout(activeFootnoteTimer);
     activeFootnoteTimer = 0;
   }
-});
-
-onMounted(() => {
-  document.addEventListener("pointerdown", handleDocumentPointerDown, true);
-  window.addEventListener("resize", handleWindowResizeOrScroll, true);
-  document.addEventListener("scroll", handleWindowResizeOrScroll, true);
 });
 
 // ==================== Heading Tag Helper ====================
@@ -685,7 +391,6 @@ const InlineRenderer = defineComponent({
       "root",
       inlineProps.localImageBasePath,
       {
-        onToolcallClick: toggleToolcallPreview,
         footnoteIndexMap: inlineProps.footnoteIndexMap,
         onImagePreview: inlineProps.onImagePreview,
       },
@@ -722,31 +427,6 @@ const BlockRenderer = defineComponent({
     },
   },
   setup(blockProps) {
-    const renderToolcallPill = (
-      ids: string[],
-      key: string,
-    ): VNodeChild => {
-      const count = ids.length;
-      return h("button", {
-        key,
-        type: "button",
-        class: "ecall-md-toolcall-ref",
-        title: count > 1 ? ids.map((id) => `toolcall:${id}`).join("\n") : `toolcall:${ids[0]}`,
-        "data-toolcall-id": ids[0],
-        "data-toolcall-pill": "true",
-        onClick: (event: MouseEvent) => {
-          event.preventDefault();
-          event.stopPropagation();
-          toggleToolcallPreview(ids, event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null);
-        },
-      }, [
-        h(AppIcon, { name: "wrench", class: "ecall-md-toolcall-ref-icon" }),
-        count > 1
-          ? h("span", { class: "ecall-md-toolcall-ref-count" }, `+${count}`)
-          : null,
-      ]);
-    };
-
     const isLastBlock = (idx: number) => idx === blockProps.blocks.length - 1;
     // 只有尾部不稳定区里的块才算「还在增长」：冻结块的内容不会再变，
     // 给它传 streaming 会让全局的流式状态漏进它的 props——收尾那一帧所有块一起
@@ -958,88 +638,6 @@ const BlockRenderer = defineComponent({
       const nodes: VNodeChild[] = [];
       for (let index = 0; index < blockProps.blocks.length; index += 1) {
         const block = blockProps.blocks[index];
-        const grouped = consumeCrossParagraphToolGroup(blockProps.blocks, index);
-        if (grouped && grouped.ids.length > 0) {
-          const pill = renderToolcallPill(
-            grouped.ids,
-            `toolcall-group-pill-${index}-${grouped.endIndex}`,
-          );
-
-          if (grouped.mode === "replace") {
-            // marker-only 起点：整段替换为一个合并扳手；若终点带正文，紧跟其后渲染剩余正文
-            if (!grouped.stripLeadingOnEnd || grouped.endIndex === index) {
-              nodes.push(h("p", {
-                key: `toolcall-group-${index}-${grouped.endIndex}`,
-                class: "ecall-md-paragraph",
-              }, [pill]));
-            } else {
-              nodes.push(h("p", {
-                key: `toolcall-group-${index}-${grouped.endIndex}`,
-                class: "ecall-md-paragraph",
-              }, [
-                pill,
-                ...(grouped.endBodySegments.length > 0
-                  ? renderSegments(
-                    grouped.endBodySegments,
-                    `toolcall-group-end-${index}`,
-                    blockProps.localImageBasePath,
-                    {
-                      onToolcallClick: toggleToolcallPreview,
-                      footnoteIndexMap: blockProps.footnoteIndexMap,
-                      onImagePreview: blockProps.onImagePreview,
-                    },
-                  )
-                  : []),
-              ]));
-            }
-            index = grouped.endIndex;
-            continue;
-          }
-
-          // trailing 模式：保留起始正文，尾部 tools 换成合并扳手
-          const startChildren: VNodeChild[] = [];
-          if (grouped.startBodySegments.length > 0) {
-            startChildren.push(...renderSegments(
-              grouped.startBodySegments,
-              `toolcall-group-start-${index}`,
-              blockProps.localImageBasePath,
-              {
-                onToolcallClick: toggleToolcallPreview,
-                footnoteIndexMap: blockProps.footnoteIndexMap,
-                onImagePreview: blockProps.onImagePreview,
-              },
-            ));
-          }
-          startChildren.push(pill);
-          nodes.push(h("p", {
-            key: `toolcall-group-start-${index}`,
-            class: "ecall-md-paragraph",
-          }, startChildren));
-
-          // 中间 marker-only 段落已被吞掉；终点若有正文（strip leading 后），单独输出
-          if (grouped.endIndex > index && grouped.stripLeadingOnEnd && grouped.endBodySegments.length > 0) {
-            nodes.push(h("p", {
-              key: `toolcall-group-end-${grouped.endIndex}`,
-              class: "ecall-md-paragraph",
-            }, renderSegments(
-              grouped.endBodySegments,
-              `toolcall-group-end-body-${grouped.endIndex}`,
-              blockProps.localImageBasePath,
-              {
-                onToolcallClick: toggleToolcallPreview,
-                footnoteIndexMap: blockProps.footnoteIndexMap,
-                onImagePreview: blockProps.onImagePreview,
-              },
-            )));
-          } else if (grouped.endIndex > index && !grouped.stripLeadingOnEnd) {
-            // 终点是 marker-only，已并入 pill，无需再画
-          } else if (grouped.endIndex > index && grouped.stripLeadingOnEnd && grouped.endBodySegments.length === 0) {
-            // 终点只剩 leading tools，已并入 pill
-          }
-
-          index = grouped.endIndex;
-          continue;
-        }
         nodes.push(h(MarkdownBlockView, {
           key: `${block.type}-${block.key}`,
           block,
@@ -1058,7 +656,6 @@ const BlockRenderer = defineComponent({
 });
 
 type RenderSegmentOptions = {
-  onToolcallClick?: (ids: string[], anchorEl: HTMLButtonElement | null) => void;
   footnoteIndexMap?: Record<string, number>;
   onImagePreview?: (payload: MarkdownImagePreviewPayload) => void;
 };
@@ -1113,31 +710,6 @@ function renderSegments(
     }
     if (segment.type === "html_br") {
       nodes.push(h("br", { key: `${keyPrefix}-br-${index}` }));
-      continue;
-    }
-    if (segment.type === "toolcall_ref") {
-      const grouped = consumeGroupedToolcallRefs(segments, index);
-      const ids = grouped?.ids || [segment.id];
-      index = grouped?.endIndex ?? index;
-      const count = ids.length;
-      nodes.push(h("button", {
-        key: `${keyPrefix}-toolcall-${index}`,
-        type: "button",
-        class: "ecall-md-toolcall-ref",
-        title: count > 1 ? ids.map((id) => `toolcall:${id}`).join("\n") : `toolcall:${ids[0]}`,
-        "data-toolcall-id": ids[0],
-        "data-toolcall-pill": "true",
-        onClick: (event: MouseEvent) => {
-          event.preventDefault();
-          event.stopPropagation();
-          options.onToolcallClick?.(ids, event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : null);
-        },
-      }, [
-        h(AppIcon, { name: "wrench", class: "ecall-md-toolcall-ref-icon" }),
-        count > 1
-          ? h("span", { class: "ecall-md-toolcall-ref-count" }, `+${count}`)
-          : null,
-      ]));
       continue;
     }
     if (segment.type === "footnote_ref") {
@@ -1417,54 +989,6 @@ h4.ecall-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
 .ecall-md-paragraph {
   margin: 0.25rem 0;
   white-space: pre-wrap;
-}
-
-.ecall-md-toolcall-ref {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.15rem;
-  min-width: 1.15rem;
-  height: 1.15rem;
-  padding: 0 0.34rem;
-  margin-left: 0.18rem;
-  border: 0;
-  border-radius: 999px;
-  background: var(--color-base-300);
-  color: color-mix(in srgb, currentColor 72%, transparent);
-  cursor: pointer;
-  line-height: 1;
-  vertical-align: text-top;
-  white-space: nowrap;
-}
-
-.ecall-md-toolcall-ref:hover {
-  background: color-mix(in srgb, var(--color-base-content) 10%, var(--color-base-300));
-  color: currentColor;
-}
-
-.ecall-md-toolcall-ref-icon {
-  width: 0.72rem;
-  height: 0.72rem;
-  pointer-events: none;
-}
-
-.ecall-md-toolcall-ref-count {
-  font-size: var(--app-text-micro-size);
-  font-weight: 700;
-  line-height: 1;
-  pointer-events: none;
-}
-
-.ecall-md-toolcall-scroll {
-  scrollbar-gutter: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.ecall-md-toolcall-scroll::-webkit-scrollbar {
-  width: 0;
-  height: 0;
 }
 
 /* ==================== Footnotes ==================== */

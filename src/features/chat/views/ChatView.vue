@@ -191,8 +191,8 @@
                       <div class="ecall-elastic-item-shell">
                         <ChatMessageItem
                           :active-conversation-id="activeConversationId" :block="item.block"
-                          :selection-key="item.renderId" :selection-mode-enabled="messageSelectionModeEnabled"
-                          :selected="selectedMessageRenderIdSet.has(item.renderId)"
+                          :selection-key="blockSelectionKey(item.block)" :selection-mode-enabled="messageSelectionModeEnabled"
+                          :selected="selectedMessageRenderIdSet.has(blockSelectionKey(item.block))"
                           :chatting="chatting" :busy="conversationInteractionBusy" :frozen="frozen"
                           :user-alias="userAlias" :user-avatar-url="userAvatarUrl"
                           :persona-name-map="personaNameMap" :persona-avatar-url-map="personaAvatarUrlMap"
@@ -1173,7 +1173,7 @@ import { type ChatRenderItem, isRightAlignedMessage, isCompactionBlock, canOpenI
 import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import { CHAT_HTML_READER_KEY, type ChatHtmlReaderRequest } from "../utils/chat-html-reader";
 import { CHAT_USAGE_PERCENT_KEY } from "../components/input-panel/chat-context-usage-key";
-import { isSessionPersonaBlock as isSessionPersonaBlockShared, isUserBlock, TIMELINE_TOOL_BREAK, buildTimelineAnchors, type TimelineAnchor } from "../utils/timeline-anchors";
+import { isSessionPersonaBlock as isSessionPersonaBlockShared, isUserBlock, buildTimelineAnchors, type TimelineAnchor } from "../utils/timeline-anchors";
 import { isSystemSpeakerId } from "../../shared/builtin-persona-ids";
 import { isExternalAgentSession } from "../utils/external-agent-session";
 import { resolveExternalModelDisplay } from "../utils/external-agent-model-display";
@@ -1194,7 +1194,7 @@ import { useIdeContext } from "../composables/use-ide-context";
 import { useDelegateStatus } from "../composables/use-delegate-status";
 import { useBackgroundShell } from "../composables/use-background-shell";
 import { useRemoteImContactDashboard } from "../composables/use-remote-im-contact-dashboard";
-import { useChatVirtualList } from "../composables/use-chat-virtual-list";
+import { blockSelectionKey, useChatVirtualList } from "../composables/use-chat-virtual-list";
 import { Virtualizer } from "virtua/vue";
 import { useChatPanes, PANE_WIDTH_LIMITS, type UseChatPanesOptions } from "../composables/use-chat-panes";
 import { useChatSelection } from "../composables/use-chat-selection";
@@ -2929,7 +2929,6 @@ const TIMELINE_TEXT_HEAD_RATIO = 0.3;
 
 function cleanTimelineText(raw: string): string {
   return String(raw || "")
-    .split(TIMELINE_TOOL_BREAK).join(" ")
     .replace(/\s*\[toolcall:[^\]\n]+\]/g, "")
     .replace(/\s+/g, " ")
     .trim();

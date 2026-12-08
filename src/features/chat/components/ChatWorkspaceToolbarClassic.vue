@@ -143,17 +143,6 @@
               </li>
               <li>
                 <label class="flex cursor-pointer items-center justify-between gap-3 px-2 py-1.5">
-                  <span class="text-sm">{{ t("appearance.chatProcessMessagesFolded") }}</span>
-                  <input
-                    :checked="processMessagesFolded"
-                    type="checkbox"
-                    class="toggle toggle-sm"
-                    @change="setProcessMessagesFolded(($event.target as HTMLInputElement).checked)"
-                  />
-                </label>
-              </li>
-              <li>
-                <label class="flex cursor-pointer items-center justify-between gap-3 px-2 py-1.5">
                   <span class="text-sm">{{ t("appearance.chatBubbleFullTime") }}</span>
                   <input
                     :checked="chatTimeDisplayMode === 'absolute'"
@@ -453,11 +442,9 @@ const { t } = useI18n();
 const { ideBridgeFileTagsEnabled, setIdeBridgeFileTagsEnabled } = useChatComposerAppearance();
 const {
   assistantBubbleBackgroundEnabled,
-  processMessagesFolded,
   chatTimeDisplayMode,
   markdownLayout,
   setAssistantBubbleBackgroundEnabled,
-  setProcessMessagesFolded,
   setChatTimeDisplayMode,
   setChatMarkdownLayout,
 } = useChatMessageAppearance();
