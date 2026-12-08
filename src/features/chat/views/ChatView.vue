@@ -162,27 +162,31 @@
                   >
                     <div
                       v-if="item.kind === 'compaction'"
-                      class="divider mt-4 mb-0 text-xs text-base-content/45"
+                      class="ecall-chat-divider"
                     >
-                      <button type="button" class="btn btn-ghost btn-xs shrink-0 gap-1.5 px-2 text-base-content/60 hover:text-base-content"
-                        :title="t('chat.viewSummary')" @click="openConversationSummary(item.block, $event)"
-                        @contextmenu.prevent.stop="openCompactionSummaryContextMenu(item.block, $event)">
-                        <AppIcon name="history" class="h-3.5 w-3.5" />
+                      <button
+                        type="button"
+                        class="ecall-chat-divider-action"
+                        :title="t('chat.viewSummary')"
+                        @click="openConversationSummary(item.block, $event)"
+                        @contextmenu.prevent.stop="openCompactionSummaryContextMenu(item.block, $event)"
+                      >
+                        <AppIcon name="history" class="ecall-chat-divider-icon h-3 w-3 shrink-0" />
                         <span>{{ t("chat.viewSummary") }}</span>
                       </button>
                     </div>
-                    <div v-else-if="item.kind === 'plan_started'" class="divider mt-4 mb-0 text-xs text-base-content/45">
-                      <span class="shrink-0 rounded-full border border-base-300 bg-base-100 px-3 py-1 text-base-content/55">{{ t("chat.planStartedDivider") }}</span>
+                    <div v-else-if="item.kind === 'plan_started'" class="ecall-chat-divider">
+                      <span class="ecall-chat-divider-pill">{{ t("chat.planStartedDivider") }}</span>
                     </div>
                     <div
                       v-else-if="item.kind === 'chapter_divider'"
-                      class="divider mt-4 mb-0 text-xs text-base-content/45"
+                      class="ecall-chat-divider"
                     >
                       <span
-                        class="inline-flex max-w-full items-center gap-1.5 px-1 text-base-content/50"
+                        class="ecall-chat-divider-label"
                         :title="item.chapter.summary || item.chapter.title"
                       >
-                        <AppIcon name="route" class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                        <AppIcon name="route" class="ecall-chat-divider-icon h-3 w-3 shrink-0" aria-hidden="true" />
                         <span class="truncate">{{ item.chapter.title }}</span>
                       </span>
                     </div>
@@ -5675,6 +5679,132 @@ onBeforeUnmount(() => {
 /* 消息项作为宽度容器：气泡与正文据此决定是贴头像左缘（窄屏）还是让出头像列、对齐名字（宽屏） */
 .ecall-elastic-item-shell {
   container-type: inline-size;
+}
+
+/* 会话内分割线：1px 双向柔化渐变细线 + 与消息行对称的上下留白 */
+.ecall-chat-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.25rem;
+  margin-bottom: 1.125rem;
+  padding-inline: 1.5rem;
+  font-size: 0.75rem;
+  line-height: 1;
+  user-select: none;
+}
+
+.ecall-chat-divider::before,
+.ecall-chat-divider::after {
+  content: "";
+  flex: 1 1 0%;
+  height: 1px;
+  min-width: 1.5rem;
+}
+
+.ecall-chat-divider::before {
+  background: linear-gradient(
+    to right,
+    transparent 0%,
+    color-mix(in oklab, var(--color-base-content) 10%, transparent) 38%,
+    color-mix(in oklab, var(--color-base-content) 14%, transparent) 82%,
+    transparent 100%
+  );
+}
+
+.ecall-chat-divider::after {
+  background: linear-gradient(
+    to left,
+    transparent 0%,
+    color-mix(in oklab, var(--color-base-content) 10%, transparent) 38%,
+    color-mix(in oklab, var(--color-base-content) 14%, transparent) 82%,
+    transparent 100%
+  );
+}
+
+.ecall-chat-divider-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  height: 1.625rem;
+  padding-inline: 0.7rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  background-color: color-mix(in oklab, var(--color-base-200) 45%, var(--color-base-100));
+  color: color-mix(in oklab, var(--color-base-content) 56%, transparent);
+  font-size: 0.75rem;
+  font-weight: 450;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease,
+    transform 120ms ease;
+}
+
+.ecall-chat-divider-action:hover {
+  border-color: color-mix(in oklab, var(--color-base-content) 15%, transparent);
+  background-color: color-mix(in oklab, var(--color-base-200) 78%, var(--color-base-100));
+  color: color-mix(in oklab, var(--color-base-content) 85%, transparent);
+  box-shadow: 0 1px 2px color-mix(in oklab, var(--color-base-content) 6%, transparent);
+}
+
+.ecall-chat-divider-action:active {
+  transform: scale(0.98);
+}
+
+.ecall-chat-divider-action:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--color-primary) 45%, transparent);
+  outline-offset: 2px;
+}
+
+.ecall-chat-divider-icon {
+  opacity: 0.72;
+  transition: opacity 160ms ease;
+}
+
+.ecall-chat-divider-action:hover .ecall-chat-divider-icon {
+  opacity: 1;
+}
+
+.ecall-chat-divider-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 1.5rem;
+  padding-inline: 0.65rem;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  border: 1px solid color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  background-color: color-mix(in oklab, var(--color-base-200) 35%, var(--color-base-100));
+  color: color-mix(in oklab, var(--color-base-content) 52%, transparent);
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+}
+
+.ecall-chat-divider-label {
+  display: inline-flex;
+  max-width: min(70%, 24rem);
+  align-items: center;
+  gap: 0.375rem;
+  padding-inline: 0.25rem;
+  color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+  font-size: 0.75rem;
+  letter-spacing: 0.01em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ecall-chat-divider-action,
+  .ecall-chat-divider-icon {
+    transition: none;
+  }
+
+  .ecall-chat-divider-action:active {
+    transform: none;
+  }
 }
 
 /* 切页进入动画已提到全局样式（src/style.css 的 .ecall-panel-enter）：
