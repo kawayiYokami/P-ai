@@ -699,7 +699,7 @@ fn terminal_conversation_is_remote_im(state: &AppState, conversation: &Conversat
 }
 
 /// 助理空间本体：`level = system` 或路径恰为助理空间根目录。助理空间下的隔离子目录
-/// （如 `remote-contacts/<id>`）是合法工作区，不算本体。只给写入侧门闩与路径侧补齐用。
+/// （如 `remote-contacts/<id>`）是合法工作区，不算本体。只给路径侧补齐判重使用。
 fn terminal_workspace_is_assistant_space(state: &AppState, workspace: &ShellWorkspaceConfig) -> bool {
     if normalize_shell_workspace_level_text(&workspace.level) == SHELL_WORKSPACE_LEVEL_SYSTEM {
         return true;
@@ -722,28 +722,6 @@ fn terminal_workspace_is_assistant_space(state: &AppState, workspace: &ShellWork
         .canonicalize()
         .unwrap_or_else(|_| state.llm_workspace_path.clone());
     candidate == root
-}
-
-/// 工作区写入门闩：远程会话不允许把助理空间本体写进会话；本地会话不受限。
-/// 读取侧不做剔除，唯一拦截点就是写入与迁移入口。
-fn terminal_validate_conversation_workspaces_write(
-    state: &AppState,
-    conversation_kind: &str,
-    workspaces: &[ShellWorkspaceConfig],
-) -> Result<(), String> {
-    if conversation_kind.trim() != CONVERSATION_KIND_REMOTE_IM_CONTACT {
-        return Ok(());
-    }
-    if let Some(workspace) = workspaces
-        .iter()
-        .find(|workspace| terminal_workspace_is_assistant_space(state, workspace))
-    {
-        return Err(format!(
-            "远程会话不能把助理空间本体作为工作区：{}",
-            workspace.path.trim()
-        ));
-    }
-    Ok(())
 }
 
 /// 会话工作区的权限档收敛：远程会话只有只读 / 完全，本地会话只有审批 / 完全。
@@ -785,7 +763,7 @@ fn terminal_allowed_workspaces_for_conversation_canonical(
     let mut out = Vec::<TerminalWorkspaceResolved>::new();
     let mut seen_paths = std::collections::HashSet::<String>::new();
     // 读取侧只做一件事：远程会话不 push 助理空间本体。会话自带条目一律按普通工作区处理，
-    // 助理空间本体由写入与迁移入口拦截，这里不再二次判定。
+    // 迁移已过滤旧数据，这里不做二次判定。
     if !remote_session {
         seen_paths.insert(normalize_terminal_path_for_compare(&system_workspace.path));
         out.push(system_workspace);

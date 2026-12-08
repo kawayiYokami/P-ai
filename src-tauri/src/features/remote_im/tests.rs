@@ -5172,7 +5172,7 @@
     }
 
     #[test]
-    fn remote_im_update_contact_workspace_should_reject_assistant_space_body() {
+    fn remote_im_ensure_conversation_workspaces_should_refill_for_read_entry() {
         let state = remote_im_test_state();
         let contact_id = seed_remote_im_test_contact(&state, "c1", "group", "g1");
         let mut contact = state_service_get_remote_im_contact(&state, &contact_id)
@@ -5181,32 +5181,49 @@
         let conversation_id = ensure_remote_im_contact_conversation_id(&state, &mut contact)
             .expect("bind contact conversation");
         state_service_upsert_remote_im_contact(&state, &contact).expect("persist contact binding");
+        conversation_service_v2()
+            .update_shell_workspace(
+                &state,
+                &conversation_id,
+                None,
+                Some(Vec::new()),
+                None,
+                None,
+                None,
+                None,
+                None,
+            )
+            .expect("clear conversation workspaces");
 
-        let assistant_root = state.llm_workspace_path.clone();
-        let error = remote_im_update_contact_workspace_inner(
-            &state,
-            RemoteImContactWorkspaceUpdateInput {
-                contact_id: contact_id.clone(),
-                shell_workspaces: vec![ShellWorkspaceConfig {
-                    id: "assistant-root".to_string(),
-                    name: "assistant-root".to_string(),
-                    path: assistant_root.to_string_lossy().to_string(),
-                    level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
-                    access: SHELL_WORKSPACE_ACCESS_APPROVAL.to_string(),
-                    built_in: false,
-                }],
-            },
-        )
-        .expect_err("远程会话必须拒绝写入助理空间本体");
         assert!(
-            error.contains("助理空间本体"),
-            "错误信息应说明拒绝原因：{error}"
+            remote_im_ensure_conversation_workspaces(&state, &conversation_id)
+                .expect("refill conversation workspaces"),
+            "空工作区的远程会话必须补默认独立空间"
         );
-
         let meta = conversation_service_v2()
             .get_conversation_meta(&state, &conversation_id)
             .expect("read conversation meta");
-        assert_eq!(meta.shell_workspaces.len(), 1, "拒绝写入后会话工作区保持不变");
+        assert_eq!(meta.shell_workspaces.len(), 1, "补齐后只应有一条默认工作区");
+        assert_eq!(meta.shell_workspaces[0].level, SHELL_WORKSPACE_LEVEL_MAIN);
+        assert_eq!(
+            meta.shell_workspaces[0].access,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY
+        );
+        assert_eq!(
+            std::fs::canonicalize(&meta.shell_workspaces[0].path).expect("canonical workspace"),
+            std::fs::canonicalize(
+                state
+                    .llm_workspace_path
+                    .join("remote-contacts")
+                    .join(&contact_id)
+            )
+            .expect("canonical expected dir")
+        );
+        assert!(
+            !remote_im_ensure_conversation_workspaces(&state, &conversation_id)
+                .expect("second ensure"),
+            "已有可用工作区时不应重复补"
+        );
     }
 
     #[test]

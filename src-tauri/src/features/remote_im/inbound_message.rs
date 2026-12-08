@@ -207,6 +207,39 @@ fn remote_im_ensure_contact_conversation_workspaces(
     remote_im_initialize_contact_conversation_workspaces(state, contact, conversation_id)
 }
 
+/// 路径侧补齐（按会话）：工作区读取入口（`workspace.list` / 面板打开）与入站链路共用。
+/// 远程联系人主会话工作区为空时补默认独立空间并落盘；本地会话直接跳过。
+fn remote_im_ensure_conversation_workspaces(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<bool, String> {
+    let meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
+    if meta.conversation_kind.trim() != CONVERSATION_KIND_REMOTE_IM_CONTACT {
+        return Ok(false);
+    }
+    if meta
+        .shell_workspaces
+        .iter()
+        .any(|workspace| !terminal_workspace_is_assistant_space(state, workspace))
+    {
+        return Ok(false);
+    }
+    let contact = state_service_list_remote_im_contacts(state, None)?
+        .into_iter()
+        .find(|contact| {
+            if contact.bound_conversation_id.as_deref().map(str::trim)
+                == Some(conversation_id.trim())
+            {
+                return true;
+            }
+            meta.root_conversation_id.as_deref()
+                == Some(remote_im_contact_conversation_key(contact).as_str())
+        })
+        .ok_or_else(|| format!("未找到绑定会话 {conversation_id} 的远程联系人"))?;
+    remote_im_initialize_contact_conversation_workspaces(state, &contact, conversation_id)?;
+    Ok(true)
+}
+
 fn ensure_remote_im_contact_conversation_id(
     state: &AppState,
     contact: &mut RemoteImContact,

@@ -2131,6 +2131,25 @@ fn get_chat_shell_workspace_inner(
             input.conversation_id.as_deref(),
         )?;
     let conversation = terminal_session_conversation_meta(state, &session_id)?;
+    // 远程联系人主会话工作区为空时，读取入口先走路径侧补齐再解析根目录，
+    // 否则升级后到下次入站消息之前，面板与 workspace.list 会因没有主工作区而失败。
+    let conversation = match conversation {
+        Some(current)
+            if current.conversation_kind.trim() == CONVERSATION_KIND_REMOTE_IM_CONTACT =>
+        {
+            match remote_im_ensure_conversation_workspaces(state, &current.id) {
+                Ok(_) => terminal_session_conversation_meta(state, &session_id)?,
+                Err(err) => {
+                    runtime_log_warn(format!(
+                        "[系统] 会话工作区 补齐失败 会话={} 原因={err}",
+                        current.id
+                    ));
+                    Some(current)
+                }
+            }
+        }
+        other => other,
+    };
     let root = terminal_session_root_canonical(state, &session_id)?;
     Ok(build_chat_shell_workspace_output(
         state,
@@ -2170,15 +2189,6 @@ fn update_chat_shell_workspace_layout_inner(
         input.conversation_id.as_deref(),
     )?;
     let normalized_workspaces = normalize_conversation_shell_workspaces(state, &input.workspaces);
-    let conversation_kind = conversation_service_v2()
-        .get_conversation_meta(state, &conversation_id)
-        .map(|meta| meta.conversation_kind)
-        .unwrap_or_default();
-    terminal_validate_conversation_workspaces_write(
-        state,
-        &conversation_kind,
-        &normalized_workspaces,
-    )?;
     let normalized_branch = input
         .shell_work_branch
         .as_deref()

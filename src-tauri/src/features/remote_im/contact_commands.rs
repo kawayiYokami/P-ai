@@ -87,11 +87,6 @@ fn remote_im_write_contact_conversation_workspaces(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| format!("联系人尚未绑定会话，无法保存工作区：{}", contact.id))?;
-    terminal_validate_conversation_workspaces_write(
-        state,
-        CONVERSATION_KIND_REMOTE_IM_CONTACT,
-        &shell_workspaces,
-    )?;
     conversation_service_v2().update_shell_workspace(
         state,
         conversation_id,

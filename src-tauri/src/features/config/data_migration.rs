@@ -3649,10 +3649,12 @@ fn migration_v12_workspace_is_assistant_space(
     if workspace.level == SHELL_WORKSPACE_LEVEL_SYSTEM {
         return true;
     }
-    migration_v12_path_within_assistant_space(&workspace.path, llm_workspace_path)
+    migration_v12_path_is_assistant_space(&workspace.path, llm_workspace_path)
 }
 
-fn migration_v12_path_within_assistant_space(
+/// 只认助理空间本体：路径恰等于根目录。根下的隔离子目录（如 `remote-contacts/<id>`）
+/// 是合法工作区，与执行侧 `terminal_workspace_is_assistant_space` 判据一致。
+fn migration_v12_path_is_assistant_space(
     raw_path: &str,
     llm_workspace_path: &PathBuf,
 ) -> bool {
@@ -3669,7 +3671,7 @@ fn migration_v12_path_within_assistant_space(
     let candidate = std::fs::canonicalize(&absolute).unwrap_or(absolute);
     let root =
         std::fs::canonicalize(llm_workspace_path).unwrap_or_else(|_| llm_workspace_path.clone());
-    candidate == root || candidate.starts_with(&root)
+    candidate == root
 }
 
 fn migration_v12_converge_access(remote_conversation: bool, raw_access: &str) -> String {
@@ -3935,6 +3937,47 @@ mod remote_contact_workspace_migration_tests {
         assert!(
             meta["shellWorkspacePath"].is_null(),
             "过滤后为空的分支也要清掉旧锁定根"
+        );
+    }
+
+    #[test]
+    fn v12_should_keep_workspace_under_assistant_space_subdirectory() {
+        let state = sandbox_state();
+        let root = app_root_from_data_path(&state.data_path);
+        init_dbs(&root);
+        let subdir = state.llm_workspace_path.join("remote-contacts").join("contact-a");
+        insert_contact(
+            &root,
+            "c5",
+            "conv-c5",
+            serde_json::json!([workspace_value(
+                "ws-sub",
+                &subdir,
+                SHELL_WORKSPACE_ACCESS_APPROVAL
+            )]),
+        );
+        insert_conversation(&root, "conv-c5", serde_json::json!([]));
+        let config = AppConfig::default();
+        let context = DataMigrationContext {
+            state: &state,
+            config: &config,
+        };
+
+        assert!(
+            migrate_v11_to_v12(&context),
+            "助理空间子目录是合法工作区，必须迁入会话"
+        );
+
+        let meta = read_conversation(&root, "conv-c5");
+        let workspaces = meta["shellWorkspaces"]
+            .as_array()
+            .expect("会话工作区应为数组");
+        assert_eq!(workspaces.len(), 1, "子目录工作区不得被误判为本体");
+        assert_eq!(workspaces[0]["id"], "ws-sub");
+        assert_eq!(workspaces[0]["level"], SHELL_WORKSPACE_LEVEL_MAIN);
+        assert_eq!(
+            workspaces[0]["access"], SHELL_WORKSPACE_ACCESS_READ_ONLY,
+            "远程会话的 approval 必须收敛为 read_only"
         );
     }
 }
