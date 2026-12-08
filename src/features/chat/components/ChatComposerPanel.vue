@@ -43,54 +43,69 @@
         {{ t("chat.newConversation") }}
       </button>
     </div>
-    <div v-else-if="remoteContactMode" class="flex flex-wrap items-center justify-center gap-2">
-      <template v-if="externalAgentActive">
-        <ChatModelPicker
-          v-if="externalModelProviders.length > 0"
-          variant="chip"
-          class="min-w-0 max-w-full"
-          :model-value="externalPickerModelValue"
-          :api-providers="externalModelProviders"
-          :theme="teleportTheme"
-          :placeholder="t('chat.externalAgentModelCliDefault')"
-          @update:model-value="onExternalModelPicked"
-        />
-        <span v-else class="badge badge-ghost badge-sm">
-          {{ externalModelLoading ? t("chat.externalAgentModelLoading") : t("chat.externalAgentModelUnavailable") }}
-        </span>
+    <DoubleDeckCard
+      v-else-if="remoteContactMode"
+      :extra-visible="false"
+      :is-rounded="!!isRounded"
+      bg="base-200"
+    >
+      <template #main>
+        <InputPanelToolbar>
+          <template #left>
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <template v-if="externalAgentActive">
+                <ChatModelPicker
+                  v-if="externalModelProviders.length > 0"
+                  variant="chip"
+                  class="min-w-0 max-w-full"
+                  :model-value="externalPickerModelValue"
+                  :api-providers="externalModelProviders"
+                  :theme="teleportTheme"
+                  :placeholder="t('chat.externalAgentModelCliDefault')"
+                  @update:model-value="onExternalModelPicked"
+                />
+                <span v-else class="badge badge-ghost badge-sm">
+                  {{ externalModelLoading ? t("chat.externalAgentModelLoading") : t("chat.externalAgentModelUnavailable") }}
+                </span>
+              </template>
+              <ChatModelPicker
+                v-else
+                variant="chip"
+                class="min-w-0 max-w-full"
+                :model-value="activeModelDisplayId"
+                :api-providers="apiProviders"
+                :theme="teleportTheme"
+                @update:model-value="selectConversationPreferredModel"
+              />
+              <button
+                type="button"
+                class="btn btn-sm gap-2"
+                :disabled="frozen || busy"
+                @click="emit('openDelegateSelection')"
+              >
+                <AppIcon name="clipboard-list" class="h-3.5 w-3.5" />
+                {{ t("chat.conversationMenu.groupDelegate") }}
+              </button>
+            </div>
+          </template>
+          <template #right>
+            <ChatContextUsageRing
+              :chat-usage-percent="props.chatUsagePercent"
+              :active-conversation-id="props.activeConversationId"
+              :conversation-call-primary-api-config-id="props.conversationCallPrimaryApiConfigId"
+              :active-model-id="activeModelDisplayId"
+              :chat-model-options="props.chatModelOptions"
+              :unarchived-conversation-items="props.unarchivedConversationItems"
+              :default-create-conversation-agent-id="props.defaultCreateConversationAgentId"
+              :persona-name="props.personaName"
+              :external-agent-session="externalAgentActive"
+              :clear-context-disabled="frozen || busy"
+              @trim-conversation="forwardTrimConversation"
+            />
+          </template>
+        </InputPanelToolbar>
       </template>
-      <ChatModelPicker
-        v-else
-        variant="chip"
-        class="min-w-0 max-w-full"
-        :model-value="activeModelDisplayId"
-        :api-providers="apiProviders"
-        :theme="teleportTheme"
-        @update:model-value="selectConversationPreferredModel"
-      />
-      <button
-        type="button"
-        class="btn btn-sm gap-2"
-        :disabled="frozen || busy"
-        @click="emit('openDelegateSelection')"
-      >
-        <AppIcon name="clipboard-list" class="h-3.5 w-3.5" />
-        {{ t("chat.conversationMenu.groupDelegate") }}
-      </button>
-      <ChatContextUsageRing
-        :chat-usage-percent="props.chatUsagePercent"
-        :active-conversation-id="props.activeConversationId"
-        :conversation-call-primary-api-config-id="props.conversationCallPrimaryApiConfigId"
-        :active-model-id="activeModelDisplayId"
-        :chat-model-options="props.chatModelOptions"
-        :unarchived-conversation-items="props.unarchivedConversationItems"
-        :default-create-conversation-agent-id="props.defaultCreateConversationAgentId"
-        :persona-name="props.personaName"
-        :external-agent-session="externalAgentActive"
-        :clear-context-disabled="frozen || busy"
-        @trim-conversation="forwardTrimConversation"
-      />
-    </div>
+    </DoubleDeckCard>
     <template v-else>
     <InputPanelDock
       :deck-extra-visible="!!wheelchairSuggestion || !!questionActive"
@@ -655,6 +670,7 @@ import ChatModelPicker from "../../config/components/ApiConfigPicker.vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import ChatContextUsageRing from "./input-panel/ChatContextUsageRing.vue";
 import InputPanelAttachments from "./input-panel/InputPanelAttachments.vue";
+import DoubleDeckCard from "./input-panel/DoubleDeckCard.vue";
 import InputPanelDock from "./input-panel/InputPanelDock.vue";
 import InputPanelToolbar from "./input-panel/InputPanelToolbar.vue";
 import { useChatQueue, type ChatQueueEvent } from "../composables/use-chat-queue";

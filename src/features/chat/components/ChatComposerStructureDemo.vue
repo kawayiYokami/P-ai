@@ -6,6 +6,7 @@
         <span class="text-xs text-base-content/60">容器：</span>
         <button type="button" class="btn btn-xs" :class="isFilled ? 'btn-primary' : 'btn-ghost'" @click="isFilled = !isFilled">{{ isFilled ? '灌满' : '悬浮' }}</button>
         <button type="button" class="btn btn-xs btn-primary" @click="cycleDemoContainerBg">{{ demoContainerBgLabel }}</button>
+        <button id="demo-remote-contact-mode" type="button" class="btn btn-xs" :class="remoteContactMode ? 'btn-primary' : 'btn-ghost'" @click="remoteContactMode = !remoteContactMode">远程会话</button>
         <span class="text-xs text-base-content/40">模拟窗口矩形容器 · 底色 {{ demoContainerBgLabel }}（100→200→300 循环，底盘固定 base200）</span>
       </GalleryControls>
       <GalleryControls>
@@ -87,7 +88,7 @@
           goal-title="演示目标"
           :goal-disabled="false"
           :system-notification-mode="false"
-          :remote-contact-mode="false"
+          :remote-contact-mode="remoteContactMode"
           :show-side-conversation-list="false"
           active-conversation-id="demo"
           :unarchived-conversation-items="[]"
@@ -287,6 +288,7 @@ function cycleDemoWheelchairSuggestion(): void {
   demoWheelchairModeEnabled.value = next !== "off";
 }
 const demoPreferredModelId = ref("demo-model");
+const remoteContactMode = ref(false);
 const demoWorkspaceAccess = ref<"approval" | "full_access">("approval");
 const demoPersonaNameMap = ref<Record<string, string>>({ "user-persona": "红豆" });
 const demoInstructions = ref([
