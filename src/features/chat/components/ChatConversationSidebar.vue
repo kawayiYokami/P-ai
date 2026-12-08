@@ -115,49 +115,71 @@
                           <AppIcon name="square-pen" class="h-3.5 w-3.5" />
                         </button>
                       </template>
-                      <template v-for="item in section.visibleItems" :key="item.conversationId">
-                        <ChatConversationItem
-                          :item="item"
-                          :level="recentItemLevel(item)"
-                          :active-conversation-id="props.activeConversationId"
-                          :user-alias="props.userAlias"
-                          :user-avatar-url="props.userAvatarUrl"
-                          :persona-name-map="props.personaNameMap"
-                          :persona-avatar-url-map="props.personaAvatarUrlMap"
-                          :pipeline-status-by-id="conversationStatusById"
-                          :show-source-badge="false"
-                          :show-jump-to-section="true"
-                          :compact-indicator="isSimpleConversationRows"
-                          @select="(payload) => emit('select', payload)"
-                          @rename="(payload) => emit('rename', payload)"
-                          @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
-                          @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
-                          @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
-                          @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
-                          @reveal-section="revealConversationSection(item)"
-                        />
-                        <template v-if="(section.simpleFollowers[String(item.conversationId || '').trim()] || []).length > 0">
+                      <template v-if="activeConversationTab === 'local'">
+                        <template v-for="(branchRow, rowIndex) in branchRowsOf(section)" :key="branchRowShellKey(section.key, branchRow)">
+                          <div
+                            class="conv-branch-shell"
+                            :class="{ 'is-collapsed': isBranchRowCollapsed(section.key, branchRow) }"
+                            :inert="isBranchRowCollapsed(section.key, branchRow) || undefined"
+                          >
+                            <div class="conv-branch-shell-inner">
                           <ChatConversationItem
-                            v-for="simpleItem in (section.simpleFollowers[String(item.conversationId || '').trim()] || [])"
-                            :key="`simple-${simpleItem.conversationId}`"
-                            :item="simpleItem"
-                            :level="simpleItemLevel(simpleItem)"
+                            :item="branchRow.item"
+                            level="single"
+                            :show-avatar="conversationGrouping === 'mixed'"
+                            :avatar-visible="shouldShowRowAvatar(branchRowsOf(section), rowIndex)"
+                            :show-summary-row="conversationGrouping === 'mixed'"
+                            :branch-depth="branchRow.depth"
+                            :has-children="branchRow.hasChildren"
+                            :branch-collapsed="isBranchCollapsed(branchRow.item.conversationId)"
                             :active-conversation-id="props.activeConversationId"
                             :user-alias="props.userAlias"
                             :user-avatar-url="props.userAvatarUrl"
                             :persona-name-map="props.personaNameMap"
                             :persona-avatar-url-map="props.personaAvatarUrlMap"
                             :pipeline-status-by-id="conversationStatusById"
+                            :pending-approval="hasPendingApproval(branchRow.item)"
+                            :show-source-badge="false"
                             :show-jump-to-section="true"
                             @select="(payload) => emit('select', payload)"
                             @rename="(payload) => emit('rename', payload)"
                             @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                             @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                             @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
+                            @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
                             @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
-                            @reveal-section="revealConversationSection(simpleItem)"
+                            @reveal-section="revealConversationSection(branchRow.item)"
+                            @toggle-branch-collapse="toggleBranchCollapse"
                           />
+                            </div>
+                          </div>
                         </template>
+                      </template>
+                      <template v-else>
+                        <ChatConversationItem
+                          v-for="item in section.visibleItems"
+                          :key="item.conversationId"
+                          :item="item"
+                          level="remote"
+                          compact-indicator
+                          :active-conversation-id="props.activeConversationId"
+                          :user-alias="props.userAlias"
+                          :user-avatar-url="props.userAvatarUrl"
+                          :persona-name-map="props.personaNameMap"
+                          :persona-avatar-url-map="props.personaAvatarUrlMap"
+                          :pipeline-status-by-id="conversationStatusById"
+                          :pending-approval="hasPendingApproval(item)"
+                          :show-source-badge="false"
+                          :show-jump-to-section="true"
+                          @select="(payload) => emit('select', payload)"
+                          @rename="(payload) => emit('rename', payload)"
+                          @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
+                          @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
+                          @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
+                          @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
+                          @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
+                          @reveal-section="revealConversationSection(item)"
+                        />
                       </template>
                     </CollapsibleGroup>
                   </template>
@@ -227,14 +249,15 @@
                     <ChatConversationItem
                       :item="item"
                       level="remote"
+                      compact-indicator
                       :active-conversation-id="props.activeConversationId"
                       :user-alias="props.userAlias"
                       :user-avatar-url="props.userAvatarUrl"
                       :persona-name-map="props.personaNameMap"
                       :persona-avatar-url-map="props.personaAvatarUrlMap"
                       :pipeline-status-by-id="conversationStatusById"
+                      :pending-approval="hasPendingApproval(item)"
                       :show-source-badge="false"
-                      :compact-indicator="isSimpleConversationRows"
                       @select="(payload) => emit('select', payload)"
                       @rename="(payload) => emit('rename', payload)"
                       @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
@@ -361,46 +384,42 @@
                           <AppIcon name="square-pen" class="h-3.5 w-3.5" />
                         </button>
                       </template>
-                      <template v-for="item in section.visibleItems" :key="item.conversationId">
+                      <template v-for="(branchRow, rowIndex) in branchRowsOf(section)" :key="branchRowShellKey(section.key, branchRow)">
+                        <div
+                          class="conv-branch-shell"
+                          :class="{ 'is-collapsed': isBranchRowCollapsed(section.key, branchRow) }"
+                          :inert="isBranchRowCollapsed(section.key, branchRow) || undefined"
+                        >
+                          <div class="conv-branch-shell-inner">
                         <ChatConversationItem
-                          :item="item"
-                          :level="isSimpleConversationRows ? simpleConversationItemLevel(item) : 'full'"
+                          :item="branchRow.item"
+                          level="single"
+                          :show-avatar="conversationGrouping === 'mixed'"
+                          :avatar-visible="shouldShowRowAvatar(branchRowsOf(section), rowIndex)"
+                          :show-summary-row="conversationGrouping === 'mixed'"
+                          :branch-depth="branchRow.depth"
+                          :has-children="branchRow.hasChildren"
+                          :branch-collapsed="isBranchCollapsed(branchRow.item.conversationId)"
                           :active-conversation-id="props.activeConversationId"
                           :user-alias="props.userAlias"
                           :user-avatar-url="props.userAvatarUrl"
                           :persona-name-map="props.personaNameMap"
                           :persona-avatar-url-map="props.personaAvatarUrlMap"
                           :pipeline-status-by-id="conversationStatusById"
+                          :pending-approval="hasPendingApproval(branchRow.item)"
                           :show-source-badge="false"
-                          :compact-indicator="isSimpleConversationRows"
                           @select="(payload) => emit('select', payload)"
                           @rename="(payload) => emit('rename', payload)"
                           @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                           @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                           @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
+                          @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
                           @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
-                          @reveal-section="revealConversationSection(item)"
+                          @reveal-section="revealConversationSection(branchRow.item)"
+                          @toggle-branch-collapse="toggleBranchCollapse"
                         />
-                        <template v-if="(section.simpleFollowers[String(item.conversationId || '').trim()] || []).length > 0">
-                          <ChatConversationItem
-                            v-for="simpleItem in (section.simpleFollowers[String(item.conversationId || '').trim()] || [])"
-                            :key="`simple-${simpleItem.conversationId}`"
-                            :item="simpleItem"
-                            :level="simpleItemLevel(simpleItem)"
-                            :active-conversation-id="props.activeConversationId"
-                            :user-alias="props.userAlias"
-                            :user-avatar-url="props.userAvatarUrl"
-                            :persona-name-map="props.personaNameMap"
-                            :persona-avatar-url-map="props.personaAvatarUrlMap"
-                            :pipeline-status-by-id="conversationStatusById"
-                            @select="(payload) => emit('select', payload)"
-                            @rename="(payload) => emit('rename', payload)"
-                            @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
-                            @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
-                            @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
-                            @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
-                          />
-                        </template>
+                          </div>
+                        </div>
                       </template>
                       <div
                         v-if="section.hiddenItemCount > 0 || conversationSectionHasExtraItems(section.key)"
@@ -673,7 +692,6 @@ import { useAppTheme } from "../../shell/composables/use-app-theme";
 import ApiConfigPicker from "../../config/components/ApiConfigPicker.vue";
 import { formatConversationListTime } from "../utils/conversation-time";
 import {
-  aggregateConversationItems,
   conversationLastUsedMs,
 } from "../utils/conversation-aggregation";
 import {
@@ -685,6 +703,10 @@ import {
   canonicalWorkspaceRootForComparison,
   conversationCountWithinHours,
   CURRENT_PROJECT_SECTION_KEY,
+  flattenConversationBranchItems,
+  activeBranchAncestorIds as activeBranchAncestorIdsOf,
+  hiddenBranchRowIndexes,
+  normalizeConversationGroupingPreference,
   RECENT_CANDIDATE_KINDS,
   recentCandidateItemsForTab,
   recentLoadMoreCount,
@@ -693,13 +715,13 @@ import {
   setRecentLoadMoreCount,
   RECENT_CONVERSATION_SECTION_KEY,
   workspaceNameFromPath,
+  type ConversationBranchRow,
   type ConversationSection,
   type ConversationSectionGrouping,
   type ConversationSectionOrderState,
   type ConversationSidebarTab,
 } from "../utils/conversation-sections";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
-import { simpleConversationItemLevel, type ConversationItemLevel } from "../utils/conversation-item-display";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
 import ChatTimerSidebarPanel from "./ChatTimerSidebarPanel.vue";
 import SegmentedControl, { type SegmentedControlOption } from "../../config/components/SegmentedControl.vue";
@@ -707,8 +729,7 @@ import EcallDropdown from "../../shared/components/EcallDropdown.vue";
 
 type DisplayConversationSection = ConversationSection & {
   visibleItems: ChatConversationOverviewItem[];
-  /** full 会话 id → 聚合其后的简单条目（同人格旧会话，按更新时间倒序） */
-  simpleFollowers: Record<string, ChatConversationOverviewItem[]>;
+  branchRows?: ConversationBranchRow[];
   visibleCount: number;
   hiddenItemCount: number;
   totalItemCount: number;
@@ -727,17 +748,17 @@ const CONVERSATION_SECTION_RESET_DELAY_MS = 30_000;
 const CONVERSATION_GROUPING_STORAGE_KEY = "easy-call.chat.conversation-grouping.v1";
 const LEGACY_COMPACT_VIEW_STORAGE_KEY = "easy-call.chat.conversation-compact-view.v1";
 
-/** 读分组依据偏好：优先新键；无新键时迁移旧「精简视图」布尔键（1→工作目录，其余→混合） */
+/** 读分组依据偏好：优先新键；旧值 mixed/workspace/读坏 归一到 project，persona 归一到 agent */
 function readConversationGroupingPreference(): ConversationSectionGrouping {
-  if (typeof window === "undefined") return "mixed";
+  if (typeof window === "undefined") return "project";
   try {
     const stored = window.localStorage.getItem(CONVERSATION_GROUPING_STORAGE_KEY);
-    if (stored === "persona" || stored === "workspace" || stored === "mixed") return stored;
-    if (window.localStorage.getItem(LEGACY_COMPACT_VIEW_STORAGE_KEY) === "1") return "workspace";
+    const legacyCompact = window.localStorage.getItem(LEGACY_COMPACT_VIEW_STORAGE_KEY);
+    return normalizeConversationGroupingPreference(stored, legacyCompact);
   } catch {
     // 存储不可用（如隐私模式）时用默认值
   }
-  return "mixed";
+  return "project";
 }
 
 const props = defineProps<{
@@ -753,6 +774,8 @@ const props = defineProps<{
   apiProviders: ApiProviderConfigItem[];
   toolReviewApiConfigId?: string;
   currentWorkspaceRootPath?: string;
+  /** 当前有待审批工具请求的会话集合：用于指示位点灯 */
+  pendingApprovalConversationIds?: Set<string>;
 }>();
 
 const emit = defineEmits<{
@@ -761,6 +784,7 @@ const emit = defineEmits<{
   (e: "togglePinConversation", conversationId: string): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
+  (e: "branchConversation", conversationId: string): void;
   (e: "deleteConversation", conversationId: string): void;
   (e: "update:activeTab", value: ConversationSidebarTab): void;
   (e: "editTimer", timer: TimerEntry): void;
@@ -806,12 +830,12 @@ function handleOpenBatchArchive(event: MouseEvent) {
 const conversationSearchQuery = ref("");
 const showSearch = ref(false);
 const conversationGrouping = ref<ConversationSectionGrouping>(readConversationGroupingPreference());
-/** 人格 / 工作目录模式用简单行渲染；混合模式用富卡片 + 人格头像聚合 */
+/** 综合分组走双行富卡片，项目与智能体走单行 */
 const isSimpleConversationRows = computed(() => conversationGrouping.value !== "mixed");
-/** 人格分组依据：置顶会话留在所属人格分组内并排最前 */
-const isPersonaGrouping = computed(() => conversationGrouping.value === "persona");
+/** 智能体分组依据：置顶会话留在所属智能体分组内并排最前 */
+const isPersonaGrouping = computed(() => conversationGrouping.value === "agent");
 
-/** 分组依据下拉：EcallDropdown 自带点击外部关闭 */
+/** 分组依据下拉：综合、项目、智能体三档 */
 const groupingMenuOpen = ref(false);
 const conversationGroupingOptions = computed<Array<{
   value: ConversationSectionGrouping;
@@ -819,14 +843,14 @@ const conversationGroupingOptions = computed<Array<{
   icon: AppIconName;
 }>>(() => [
   { value: "mixed", label: t("chat.groupingByMixed"), icon: "layout-list" },
-  { value: "workspace", label: t("chat.groupingByWorkspace"), icon: "folder" },
-  { value: "persona", label: t("chat.groupingByPersona"), icon: "user-round" },
+  { value: "project", label: t("chat.groupingByWorkspace"), icon: "folder" },
+  { value: "agent", label: t("chat.groupingByPersona"), icon: "user-round" },
 ]);
 const conversationGroupingLabel = computed(() =>
   conversationGroupingOptions.value.find((option) => option.value === conversationGrouping.value)?.label || "",
 );
 const currentGroupingIcon = computed(() =>
-  conversationGroupingOptions.value.find((option) => option.value === conversationGrouping.value)?.icon || "layout-list",
+  conversationGroupingOptions.value.find((option) => option.value === conversationGrouping.value)?.icon || "folder",
 );
 
 const RECENT_TIME_FILTER_KEY = "easy-call.chat.recent-time-filter.v1";
@@ -1196,10 +1220,11 @@ function filterSectionBySearch(section: ConversationSection, query: string): Con
 
 const displayedRecentSections = computed<DisplayConversationSection[]>(() => {
   const query = normalizedConversationSearchQuery.value;
+  const isLocal = activeConversationTab.value === "local";
   return rawRecentSections.value
     .map((s) => (query ? filterSectionBySearch(s, query) : s))
     .filter((s): s is ConversationSection => s !== null)
-    .map((s) => buildDisplayedConversationSection(s));
+    .map((s) => buildDisplayedConversationSection(s, { buildBranches: isLocal }));
 });
 
 const displayedCategorySections = computed<DisplayConversationSection[]>(() => {
@@ -1207,7 +1232,7 @@ const displayedCategorySections = computed<DisplayConversationSection[]>(() => {
   return rawCategorySections.value
     .map((s) => (query ? filterSectionBySearch(s, query) : s))
     .filter((s): s is ConversationSection => s !== null)
-    .map((s) => buildDisplayedConversationSection(s));
+    .map((s) => buildDisplayedConversationSection(s, { buildBranches: true }));
 });
 
 const displayedContactSections = computed<DisplayConversationSection[]>(() => {
@@ -1215,7 +1240,7 @@ const displayedContactSections = computed<DisplayConversationSection[]>(() => {
   return rawContactSections.value
     .map((s) => (query ? filterSectionBySearch(s, query) : s))
     .filter((s): s is ConversationSection => s !== null)
-    .map((s) => buildDisplayedConversationSection(s, { aggregate: false }));
+    .map((s) => buildDisplayedConversationSection(s, {}));
 });
 
 /** 区块是否渲染：有该 tab 的会话就渲染；搜索无命中时按原样隐藏 */
@@ -1465,9 +1490,101 @@ function conversationSectionAvatarUrl(section: ConversationSection): string | un
   return String(props.personaAvatarUrlMap?.[personaId] || "").trim() || undefined;
 }
 
+/** 分支折叠默认收起：集合里存的是「用户主动展开过」的会话 id */
+const expandedBranchIds = ref<Set<string>>(new Set());
+
+/** 当前打开会话的祖先链：这条被切进来时必须看得见，所以它的祖先一律算展开 */
+/** 当前打开会话的祖先链：切到深层会话时并进展开集合，用户之后仍可手动收起 */
+const activeBranchAncestorIds = computed(() =>
+  activeBranchAncestorIdsOf(
+    [...displayedRecentSections.value, ...displayedCategorySections.value].map((section) => section.branchRows || []),
+    props.activeConversationId,
+  ),
+);
+
+watch(
+  activeBranchAncestorIds,
+  (ids) => {
+    if (ids.size === 0) return;
+    const next = new Set(expandedBranchIds.value);
+    let changed = false;
+    for (const id of ids) {
+      if (!next.has(id)) {
+        next.add(id);
+        changed = true;
+      }
+    }
+    if (!changed) return;
+    expandedBranchIds.value = next;
+    scheduleConversationListScrollbarUpdate();
+  },
+  { immediate: true },
+);
+
+function isBranchCollapsed(conversationId: string): boolean {
+  return !expandedBranchIds.value.has(String(conversationId || "").trim());
+}
+
+function toggleBranchCollapse(conversationId: string) {
+  const id = String(conversationId || "").trim();
+  if (!id) return;
+  const next = new Set(expandedBranchIds.value);
+  if (next.has(id)) {
+    next.delete(id);
+  } else {
+    next.add(id);
+  }
+  expandedBranchIds.value = next;
+  scheduleConversationListScrollbarUpdate();
+}
+
+/** 该会话此刻是否在等工具审批 */
+function hasPendingApproval(item: ChatConversationOverviewItem): boolean {
+  const id = String(item.conversationId || "").trim();
+  return !!id && props.pendingApprovalConversationIds?.has(id) === true;
+}
+
+function shouldShowRowAvatar(rows: ConversationBranchRow[], index: number): boolean {
+  if (conversationGrouping.value === "agent") return false;
+  const current = rows[index];
+  if (!current || current.depth > 0) return false;
+  const currentAgentId = String(current.item.agentId || "").trim();
+  for (let i = index - 1; i >= 0; i--) {
+    if (rows[i].depth === 0) {
+      return String(rows[i].item.agentId || "").trim() !== currentAgentId;
+    }
+  }
+  return true;
+}
+
+/** 分支行全量渲染，收起交给高度动画，不再从 DOM 里裁剪 */
+function branchRowsOf(section: DisplayConversationSection): ConversationBranchRow[] {
+  return section.branchRows || [];
+}
+
+function branchRowShellKey(sectionKey: string, row: ConversationBranchRow): string {
+  return `${sectionKey}::${String(row.item.conversationId || "").trim()}`;
+}
+
+/** 折叠改成动画后子树仍留在 DOM，这里按祖先链算出「因祖先收起而收起」的行 */
+const collapsedBranchRows = computed(() => {
+  const collapsed = new Set<string>();
+  for (const section of [...displayedRecentSections.value, ...displayedCategorySections.value]) {
+    const rows = section.branchRows || [];
+    for (const index of hiddenBranchRowIndexes(rows, isBranchCollapsed)) {
+      collapsed.add(branchRowShellKey(section.key, rows[index]));
+    }
+  }
+  return collapsed;
+});
+
+function isBranchRowCollapsed(sectionKey: string, row: ConversationBranchRow): boolean {
+  return collapsedBranchRows.value.has(branchRowShellKey(sectionKey, row));
+}
+
 function buildDisplayedConversationSection(
   section: ConversationSection,
-  options?: { aggregate?: boolean },
+  options?: { buildBranches?: boolean },
 ): DisplayConversationSection {
   const items = Array.isArray(section.items) ? section.items : [];
   const stateKey = conversationSectionLoadMoreKey(section.key);
@@ -1476,18 +1593,11 @@ function buildDisplayedConversationSection(
   const visibleCount = Math.min(items.length, baseVisibleCount + extraVisibleCount);
   const sliced = items.slice(0, visibleCount);
 
-  // 精简模式与联系人页都不做 full 聚合，条目统一为简单行，但仍按同样规则截断并支持「加载更多」。
-  // 联系人页（IM 渠道段 / ACP 工作目录段）每一行是一个联系人或一个会话；按 agentId 聚合会把
-  // 同一人格接管的联系人折叠进 simpleFollowers，而联系人页模板不渲染 followers，
-  // 折叠掉的联系人既不可见，也放不出来——「加载更多」点了只会变「收起」。
-  const { reorderedItems, simpleFollowers } = aggregateConversationItems(sliced, {
-    searchActive: !!normalizedConversationSearchQuery.value,
-    aggregate: options?.aggregate !== false && !isSimpleConversationRows.value,
-  });
+  const branchRows = options?.buildBranches ? flattenConversationBranchItems(sliced) : undefined;
   return {
     ...section,
-    visibleItems: reorderedItems,
-    simpleFollowers,
+    visibleItems: sliced,
+    branchRows,
     visibleCount: visibleCount,
     hiddenItemCount: Math.max(0, items.length - visibleCount),
     totalItemCount: items.length,
@@ -1719,20 +1829,6 @@ function isRecentConversationSection(sectionKey: string): boolean {
   return sectionKey === RECENT_CONVERSATION_SECTION_KEY;
 }
 
-/** 简单项等级：未读或 7 天内有更新 → sim（摘要常显）；否则 → mini（摘要折叠、hover 展开） */
-function simpleItemLevel(item: ChatConversationOverviewItem): "sim" | "mini" {
-  return simpleConversationItemLevel(item);
-}
-
-/**
- * 「最近」超级区块的行样式随 tab 走：远程 tab 用 remote 行（负责人头像、无摘要行），
- * 与下方渠道分组保持一致；本地 tab 仍是原来的 full / 简单项。
- */
-function recentItemLevel(item: ChatConversationOverviewItem): ConversationItemLevel {
-  if (isSimpleConversationRows.value) return simpleConversationItemLevel(item);
-  return activeConversationTab.value === "contact" ? "remote" : "full";
-}
-
 function openBatchArchiveCard() {
   batchArchiveCardOpen.value = true;
   selectAllBatchArchiveCandidates();
@@ -1841,6 +1937,38 @@ function formatConversationTime(value?: string): string {
 </script>
 
 <style scoped>
+/* 分支子树收起/展开走 grid 行轨道过渡，与 CollapsibleGroup 同款：快速连点只改目标值，
+   浏览器从当前计算值接着过渡，不会吞点击也不会留中间态 */
+.conv-branch-shell {
+  display: grid;
+  grid-template-rows: 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  transition: grid-template-rows 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.conv-branch-shell.is-collapsed {
+  grid-template-rows: 0fr;
+}
+
+.conv-branch-shell-inner {
+  min-height: 0;
+  min-width: 0;
+  overflow: clip;
+  visibility: visible;
+  transition: visibility 180ms;
+}
+
+.conv-branch-shell.is-collapsed .conv-branch-shell-inner {
+  visibility: hidden;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conv-branch-shell {
+    transition: none;
+  }
+}
+
 .conversation-tab-panel {
   min-height: 100%;
 }

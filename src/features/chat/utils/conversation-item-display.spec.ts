@@ -5,6 +5,7 @@ import {
   conversationRuntimeBusy,
   conversationUnreadBadge,
   hasUnreadOrRecentActivity,
+  resolveConversationSignalLamp,
   simpleConversationItemLevel,
 } from "./conversation-item-display";
 
@@ -121,5 +122,20 @@ describe("conversationRuntimeBusy", () => {
   it("idle 与空值不忙碌", () => {
     expect(conversationRuntimeBusy("idle")).toBe(false);
     expect(conversationRuntimeBusy(undefined)).toBe(false);
+  });
+});
+
+describe("resolveConversationSignalLamp", () => {
+  it("按执行中 > 错误 > 待审查 > 未读的优先级返回四态", () => {
+    expect(resolveConversationSignalLamp(item({ runtimeState: "assistant_streaming", questionCount: 2, unreadCount: 3 }), "", "error")).toBe("busy");
+    expect(resolveConversationSignalLamp(item({ questionCount: 2, unreadCount: 3 }), "", "error")).toBe("error");
+    expect(resolveConversationSignalLamp(item({ questionCount: 1, unreadCount: 3 }), "", "")).toBe("review");
+    expect(resolveConversationSignalLamp(item({ questionCount: 0, unreadCount: 3 }), "", "")).toBe("unread");
+    expect(resolveConversationSignalLamp(item({ unreadCount: 0 }), "", "")).toBe("none");
+  });
+
+  it("当前激活会话不亮未读灯；无待答问题不亮待审查灯", () => {
+    expect(resolveConversationSignalLamp(item({ conversationId: "conv-1", unreadCount: 5 }), "conv-1", "")).toBe("none");
+    expect(resolveConversationSignalLamp(item({}), "", "")).toBe("none");
   });
 });

@@ -183,7 +183,8 @@ struct ConversationListItemState {
 const DESKTOP_CHAT_VIEWER_ID: &str = "desktop:chat";
 const VSCODE_SIDEBAR_WINDOW_LABEL_PREFIX: &str = "vscode-sidebar:";
 const LEGACY_IDE_CHAT_SIDEBAR_WINDOW_LABEL_PREFIX: &str = "ide-chat-sidebar-";
-const CONVERSATION_PREVIEW_TEXT_CHAR_LIMIT: usize = 20;
+/// 会话概览项里每条消息的摘要字数上限，写入会话 meta 与下发概览项共用。
+const CONVERSATION_PREVIEW_TEXT_CHAR_LIMIT: usize = 100;
 
 fn chat_viewer_id_for_window_label(label: &str) -> Option<String> {
     let window_label = label.trim();

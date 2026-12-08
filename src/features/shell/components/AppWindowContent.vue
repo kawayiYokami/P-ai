@@ -134,6 +134,7 @@
         :tool-review-api-config-id="config.toolReviewApiConfigId || ''"
         :tool-review-refresh-tick="toolReviewRefreshTick"
         :terminal-approvals="terminalApprovals"
+        :terminal-approval-conversation-ids="terminalApprovalConversationIds"
         :terminal-approval-resolving="terminalApprovalResolving"
         :chat-model-options="textCapableApiConfigs"
         :plan-mode-enabled="planModeEnabled"
@@ -283,6 +284,7 @@
         @toggle-pin-conversation="onToggleConversationPin"
         @archive-conversation="onArchiveConversation"
         @export-conversation="exportConversationShare"
+        @branch-conversation="onBranchConversationFromCurrent"
         @delete-conversation="onDeleteConversation"
         @rebind-conversation-recipient="onRebindConversationRecipient"
         @update-draft-conversation="onUpdateDraftConversation"
@@ -317,7 +319,7 @@
               :workspaces="currentChatWorkspaces"
               :workspace-access="currentChatSideWorkspaceAccess"
               :current-theme="currentTheme"
-              :terminal-approvals="terminalApprovals"
+              :terminal-approvals="listConversationTerminalApprovals?.(sideChatPanelConversationId) ?? []"
               :terminal-approval-resolving="terminalApprovalResolving"
               :approve-terminal-approval="(requestId: string, reason?: string) => approveTerminalApproval(requestId, reason)"
               :deny-terminal-approval="(requestId: string, reason?: string) => denyTerminalApproval(requestId, reason)"
@@ -382,7 +384,7 @@
               :workspaces="currentChatWorkspaces"
               :workspace-access="currentChatSideWorkspaceAccess"
               :current-theme="currentTheme"
-              :terminal-approvals="terminalApprovals"
+              :terminal-approvals="listConversationTerminalApprovals?.(teamMemberPanelConversationId) ?? []"
               :terminal-approval-resolving="terminalApprovalResolving"
               :approve-terminal-approval="(requestId: string, reason?: string) => approveTerminalApproval(requestId, reason)"
               :deny-terminal-approval="(requestId: string, reason?: string) => denyTerminalApproval(requestId, reason)"
@@ -704,6 +706,9 @@ const props = defineProps<{
   preferredChatModelId?: string;
   toolReviewRefreshTick: number;
   terminalApprovals?: TerminalApprovalConversationItem[];
+  terminalApprovalConversationIds?: Set<string>;
+  /** 按会话取审批请求：侧边/追问面板必须用它取自己会话的，不能复用主会话那份 */
+  listConversationTerminalApprovals?: (conversationId: string) => TerminalApprovalConversationItem[];
   terminalApprovalResolving?: boolean;
   approveTerminalApproval: (requestId?: string, reason?: string) => void;
   denyTerminalApproval: (requestId?: string, reason?: string) => void;
@@ -929,7 +934,7 @@ const props = defineProps<{
   onUpdateDraftConversation: (payload: { conversationId: string; agentId?: string; preferredApiConfigId?: string | null; title?: string | null }) => void;
   onCreateConversation: (input?: { title?: string; agentId?: string; copyCurrent?: boolean; importPath?: string; shellWorkspaces?: ShellWorkspace[]; shellAutonomousMode?: boolean }) => void;
   onBranchConversationFromSelection: (payload: { count: number; messageIds: string[] }) => void;
-  onBranchConversationFromCurrent: () => void;
+  onBranchConversationFromCurrent: (sourceConversationId?: string) => void;
   onForwardConversationFromSelection: (payload: { count: number; messageIds: string[]; target: { kind: "local_unarchived" | "remote_im_contact"; conversationId: string; remoteContactId?: string } }) => void;
   onUserAsyncDelegateFromSelection: (payload: { count: number; messageIds: string[]; agentId: string; presetId: string; why: string; goal: string; todo: string; apiConfigId?: string }) => Promise<boolean> | boolean;
   loadArchives: () => void;

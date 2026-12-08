@@ -1955,7 +1955,7 @@
     "conversationSearchPlaceholder": "Search title or last two messages",
     "unknownPersona": "Unknown persona",
     "systemPersona": "System Notification",
-    "groupingByPersona": "Persona",
+    "groupingByPersona": "Agent",
     "groupingByWorkspace": "Project",
     "groupingByMixed": "Combined",
     "conversationSearchEmpty": "No matching conversations",

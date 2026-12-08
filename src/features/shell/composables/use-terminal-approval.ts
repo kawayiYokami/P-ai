@@ -28,6 +28,17 @@ export type TerminalApprovalConversationItem = TerminalApprovalRequestPayload & 
   conversationId: string;
 };
 
+/** 审批请求的 sessionId 是 `agent_id::conversation_id`（远端回复还多一段），最后一段就是会话 id */
+export function terminalApprovalConversationId(sessionId?: string): string {
+  const value = String(sessionId || "").trim();
+  if (!value) return "";
+  const parts = value.split("::");
+  if (parts.length >= 2) {
+    return String(parts[parts.length - 1] || "").trim();
+  }
+  return value;
+}
+
 type UseTerminalApprovalOptions = {
   queue: Ref<TerminalApprovalRequestPayload[]>;
   resolving: Ref<boolean>;
@@ -41,6 +52,15 @@ type UseTerminalApprovalOptions = {
 
 export function useTerminalApproval(options: UseTerminalApprovalOptions) {
   const terminalApprovalCurrent = computed(() => options.queue.value[0] ?? null);
+  /** 当前有待审批请求的会话 id 集合：侧边栏据此点亮指示位，不必逐会话查询 */
+  const pendingConversationIds = computed(() => {
+    const ids = new Set<string>();
+    for (const item of options.queue.value) {
+      const id = terminalApprovalConversationId(item?.sessionId);
+      if (id) ids.add(id);
+    }
+    return ids;
+  });
   const terminalApprovalDialogOpen = computed(() => !!terminalApprovalCurrent.value);
   const terminalApprovalDialogTitle = computed(
     () => terminalApprovalCurrent.value?.title || "终端审批",
@@ -57,13 +77,7 @@ export function useTerminalApproval(options: UseTerminalApprovalOptions) {
   }
 
   function normalizeTerminalApprovalConversationId(payload: Pick<TerminalApprovalRequestPayload, "sessionId"> | null | undefined): string {
-    const sessionId = String(payload?.sessionId || "").trim();
-    if (!sessionId) return "";
-    const parts = sessionId.split("::");
-    if (parts.length >= 2) {
-      return String(parts[parts.length - 1] || "").trim();
-    }
-    return sessionId;
+    return terminalApprovalConversationId(payload?.sessionId);
   }
 
   function listConversationTerminalApprovals(conversationId: string): TerminalApprovalConversationItem[] {
@@ -226,6 +240,7 @@ export function useTerminalApproval(options: UseTerminalApprovalOptions) {
   return {
     terminalApprovalCurrent,
     terminalApprovalDialogOpen,
+    pendingConversationIds,
     terminalApprovalDialogTitle,
     terminalApprovalDialogBody,
     listConversationTerminalApprovals,

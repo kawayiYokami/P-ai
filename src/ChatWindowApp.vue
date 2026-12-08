@@ -147,6 +147,8 @@
       :preferred-chat-model-id="currentConversationPreferredApiConfigId"
       :tool-review-refresh-tick="toolReviewRefreshTick"
       :terminal-approvals="terminalApprovalConversationItems"
+      :terminal-approval-conversation-ids="pendingApprovalConversationIds"
+      :list-conversation-terminal-approvals="listConversationTerminalApprovals"
       :terminal-approval-resolving="terminalApprovalResolving"
       :approve-terminal-approval="approveTerminalApproval"
       :deny-terminal-approval="denyTerminalApproval"
@@ -657,6 +659,8 @@ export default defineComponent({
 
     return {
       ...app,
+      // 有待审批工具请求的会话集合：侧边栏指示位用它点灯
+      pendingApprovalConversationIds: computed<Set<string>>(() => app.pendingConversationIds?.value ?? new Set<string>()),
       chatWorkspaceAccessOptions,
       chatWorkspaceShowGitFeatures,
       quickModelUnavailableState,

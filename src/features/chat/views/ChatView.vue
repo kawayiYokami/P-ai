@@ -30,6 +30,7 @@
           :api-providers="apiProviders"
           :tool-review-api-config-id="toolReviewApiConfigId"
           :current-workspace-root-path="currentProjectWorkspaceRoot"
+          :pending-approval-conversation-ids="terminalApprovalConversationIds"
           @update:active-tab="$emit('update:conversation-list-tab', $event)"
           @edit-timer="openTimerEditDialog"
           @select="handleConversationListSelect"
@@ -37,6 +38,7 @@
           @toggle-pin-conversation="handleConversationPinToggle"
           @archive-conversation="handleConversationArchive"
           @export-conversation="handleConversationExport"
+          @branch-conversation="handleConversationBranch"
           @delete-conversation="handleConversationDelete"
           @batch-archive-completed="handleBatchArchiveCompleted"
           @open-settings="$emit('openSettings')"
@@ -1267,6 +1269,7 @@ const props = defineProps<{
   defaultCreateConversationAgentId: string;
   ideContextGroups: IdeContextWorkspaceGroup[];
   terminalApprovals?: TerminalApprovalConversationItem[];
+  terminalApprovalConversationIds?: Set<string>;
   terminalApprovalResolving?: boolean;
   hideConversationControlPanel?: boolean;
   /** 追问面板没有会话操作，但仍要能添加附件；不传则跟随会话操作开关。 */
@@ -1329,6 +1332,7 @@ const emit = defineEmits<{
   (e: "togglePinConversation", conversationId: string): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
+  (e: "branchConversation", conversationId: string): void;
   (e: "deleteConversation", conversationId: string): void;
   (e: "rebindConversationRecipient", payload: { conversationId: string; agentId: string }): void;
   (e: "updateDraftConversation", payload: { conversationId: string; agentId?: string; preferredApiConfigId?: string | null; title?: string | null }): void;
@@ -4976,6 +4980,7 @@ function handleConversationRename(payload: { conversationId: string; title: stri
 function handleConversationPinToggle(id: string) { emit("togglePinConversation", String(id || "").trim()); }
 function handleConversationArchive(id: string) { emit("archiveConversation", String(id || "").trim()); }
 function handleConversationExport(id: string) { emit("exportConversation", String(id || "").trim()); }
+function handleConversationBranch(id: string) { emit("branchConversation", String(id || "").trim()); }
 function handleConversationDelete(id: string) { emit("deleteConversation", String(id || "").trim()); }
 function handleBatchArchiveCompleted(payload: { archivedConversationIds: string[]; activeConversationId?: string }) {
   const currentId = String(props.activeConversationId || "").trim();

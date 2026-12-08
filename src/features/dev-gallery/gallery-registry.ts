@@ -129,6 +129,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("conversation-list", "ChatConversationList", "会话列表", "chat/components/ChatConversationListGalleryDemo.vue", () =>
         import("../chat/components/ChatConversationListGalleryDemo.vue"),
       ),
+      entry("conversation-sidebar", "ChatConversationSidebar", "侧边会话栏", "chat/components/ChatConversationSidebarDemo.vue", () =>
+        import("../chat/components/ChatConversationSidebarDemo.vue"),
+      ),
       entry("conversation-item", "ChatConversationItem", "会话条目", "chat/components/ChatConversationItemDemo.vue", () =>
         import("../chat/components/ChatConversationItemDemo.vue"),
       ),

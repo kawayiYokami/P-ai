@@ -5,6 +5,7 @@ export type ConversationSection = {
   key: string;
   title: string;
   items: ChatConversationOverviewItem[];
+  branchRows?: ConversationBranchRow[];
   workspaceRootPath?: string;
   /** 人格分组的 agentId，用于取人格头像；非人格分组为空 */
   personaId?: string;
@@ -19,8 +20,22 @@ export type ConversationSectionOrderState = {
 
 export type ConversationSidebarTab = "local" | "contact" | "timer";
 
-/** 侧边栏第三个父节点的分组依据：人格 / 工作目录 / 混合（= 工作目录 + 富卡片渲染） */
-export type ConversationSectionGrouping = "persona" | "workspace" | "mixed";
+/** 侧边栏分组依据：智能体（agent）或项目（project） */
+/** 侧边栏分组依据：综合（按项目分组 + 双行富卡片）、智能体、项目 */
+export type ConversationSectionGrouping = "mixed" | "agent" | "project";
+
+/** 旧偏好归一：persona→agent、workspace→project，mixed 原样保留，读坏落 project */
+export function normalizeConversationGroupingPreference(
+  stored: string | null | undefined,
+  legacyCompact?: string | null,
+): ConversationSectionGrouping {
+  const normalized = String(stored || "").trim();
+  if (normalized === "mixed") return "mixed";
+  if (normalized === "agent" || normalized === "persona") return "agent";
+  if (normalized === "project" || normalized === "workspace") return "project";
+  if (String(legacyCompact || "").trim() === "1") return "project";
+  return "project";
+}
 
 export type ConversationSectionTitles = {
   recent: string;
@@ -46,8 +61,8 @@ export function buildConversationSections(
   },
 ): ConversationSection[] {
   const { tab, titles, locale } = options;
-  const grouping = options.grouping ?? "mixed";
-  const isPersonaGrouping = grouping === "persona";
+  const grouping = options.grouping ?? "project";
+  const isPersonaGrouping = grouping === "agent";
   const normalizedActiveId = String(options.activeConversationId || "").trim();
   const visibleItems = items.filter((item) => {
     const kind = String(item.kind || "local_unarchived").trim();
@@ -152,7 +167,7 @@ export function buildRecentConversationSections(
   },
 ): ConversationSection[] {
   const { titles, locale } = options;
-  const isPersonaGrouping = options.grouping === "persona";
+  const isPersonaGrouping = options.grouping === "agent";
   const normalizedActiveId = String(options.activeConversationId || "").trim();
   const includeKinds = new Set<string>(
     (Array.isArray(options.includeKinds) ? options.includeKinds : []).map((kind) => String(kind || "").trim()),
@@ -199,13 +214,17 @@ export function buildRecentConversationSections(
       }
     }
     return Array.from(byPersona.entries())
-      .map(([key, group]) => ({
-        key,
-        title: group.title,
-        personaId: group.personaId,
-        items: sortConversationItemsPinnedFirst(group.items),
-        recency: group.items.reduce((max, entry) => Math.max(max, conversationRecencyMs(entry)), 0),
-      }))
+      .map(([key, group]) => {
+        const branchRows = flattenConversationBranchItems(sortConversationItemsPinnedFirst(group.items));
+        return {
+          key,
+          title: group.title,
+          personaId: group.personaId,
+          items: branchRows.map((row) => row.item),
+          branchRows,
+          recency: group.items.reduce((max, entry) => Math.max(max, conversationRecencyMs(entry)), 0),
+        };
+      })
       .sort((left, right) => right.recency - left.recency)
       .map(({ recency: _recency, ...section }) => section);
   }
@@ -238,14 +257,18 @@ export function buildRecentConversationSections(
     }
   }
 
-  const sectionsWithRecency = Array.from(byWorkspace.entries()).map(([key, group]) => ({
-    key,
-    title: group.title,
-    workspaceRootPath: group.workspaceRootPath,
-    items: sortConversationItemsPinnedFirst(group.items),
-    isCurrent: group.isCurrent,
-    recency: group.items.reduce((max, entry) => Math.max(max, conversationRecencyMs(entry)), 0),
-  }));
+  const sectionsWithRecency = Array.from(byWorkspace.entries()).map(([key, group]) => {
+    const branchRows = flattenConversationBranchItems(sortConversationItemsPinnedFirst(group.items));
+    return {
+      key,
+      title: group.title,
+      workspaceRootPath: group.workspaceRootPath,
+      items: branchRows.map((row) => row.item),
+      branchRows,
+      isCurrent: group.isCurrent,
+      recency: group.items.reduce((max, entry) => Math.max(max, conversationRecencyMs(entry)), 0),
+    };
+  });
 
   return sectionsWithRecency
     .sort((left, right) => {
@@ -253,6 +276,195 @@ export function buildRecentConversationSections(
       return right.recency - left.recency;
     })
     .map(({ recency: _recency, isCurrent: _isCurrent, ...section }) => section);
+}
+
+export type ConversationBranchRow = {
+  item: ChatConversationOverviewItem;
+  depth: number;
+  hasChildren: boolean;
+  isBranch: boolean;
+};
+
+type CategoryTreeNode = {
+  item: ChatConversationOverviewItem;
+  children: CategoryTreeNode[];
+};
+
+/**
+ * 组内建分支树（以本组内存在的 parentConversationId 为准，成环或父不在组内时按根节点处理）。
+ * 使用显式队列/栈，避免外部数据深度触发递归栈溢出。
+ */
+function buildCategoryBranchForest(items: ChatConversationOverviewItem[]): CategoryTreeNode[] {
+  const nodeById = new Map<string, CategoryTreeNode>();
+  const orderedNodes: CategoryTreeNode[] = [];
+  for (const item of items) {
+    const id = String(item.conversationId || "").trim();
+    const node: CategoryTreeNode = { item, children: [] };
+    orderedNodes.push(node);
+    if (id && !nodeById.has(id)) {
+      nodeById.set(id, node);
+    }
+  }
+
+  const parentOf = new Map<CategoryTreeNode, CategoryTreeNode>();
+  for (const node of orderedNodes) {
+    const id = String(node.item.conversationId || "").trim();
+    const parentId = String(node.item.parentConversationId || "").trim();
+    if (!parentId || parentId === id) continue;
+    const parentNode = nodeById.get(parentId);
+    if (!parentNode) continue;
+    // 检测环：沿已有父链向上走，若遇自身则断开该边
+    let cursor: CategoryTreeNode | undefined = parentNode;
+    let cyclic = false;
+    const seen = new Set<CategoryTreeNode>([node]);
+    while (cursor) {
+      if (seen.has(cursor)) {
+        cyclic = true;
+        break;
+      }
+      seen.add(cursor);
+      cursor = parentOf.get(cursor);
+    }
+    if (cyclic) continue;
+    parentOf.set(node, parentNode);
+    parentNode.children.push(node);
+  }
+
+  // 每层子节点按置顶优先 + 最近活跃时间倒序排列
+  for (const node of orderedNodes) {
+    if (node.children.length > 1) {
+      node.children.sort((left, right) => {
+        const lp = left.item.isPinned ? 1 : 0;
+        const rp = right.item.isPinned ? 1 : 0;
+        if (lp !== rp) return rp - lp;
+        return conversationRecencyMs(right.item) - conversationRecencyMs(left.item);
+      });
+    }
+  }
+
+  return orderedNodes.filter((node) => !parentOf.has(node));
+}
+
+function flattenCategoryForest(roots: CategoryTreeNode[]): ConversationBranchRow[] {
+  const rows: ConversationBranchRow[] = [];
+  const stack: Array<{ node: CategoryTreeNode; depth: number }> = [];
+  for (let i = roots.length - 1; i >= 0; i--) {
+    stack.push({ node: roots[i], depth: 0 });
+  }
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const { node, depth } = current;
+    rows.push({
+      item: node.item,
+      depth,
+      hasChildren: node.children.length > 0,
+      isBranch: depth > 0,
+    });
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      stack.push({ node: node.children[i], depth: depth + 1 });
+    }
+  }
+  return rows;
+}
+
+/** 将组内会话按 parentConversationId 展平为带深度与子项标记的行序列（找不到父会话则独立为 depth 0） */
+export function flattenConversationBranchItems(items: ChatConversationOverviewItem[]): ConversationBranchRow[] {
+  return flattenCategoryForest(buildCategoryBranchForest(items));
+}
+
+/**
+ * 当前打开会话的祖先链：把它的视觉父行一路收集出来。
+ * 用于「切到深层会话时先把祖先展开」，避免用户看到的当前会话藏在收起的子树里。
+ */
+export function activeBranchAncestorIds(
+  rowGroups: ConversationBranchRow[][],
+  targetConversationId: string,
+): Set<string> {
+  const ids = new Set<string>();
+  const target = String(targetConversationId || "").trim();
+  if (!target) return ids;
+  for (const rows of rowGroups) {
+    const stack: { depth: number; id: string }[] = [];
+    for (const row of rows) {
+      const id = String(row.item.conversationId || "").trim();
+      const depth = Math.max(0, Number(row.depth || 0));
+      while (stack.length > 0 && stack[stack.length - 1].depth >= depth) {
+        stack.pop();
+      }
+      if (id === target) {
+        for (const ancestor of stack) ids.add(ancestor.id);
+        return ids;
+      }
+      if (id) stack.push({ depth, id });
+    }
+  }
+  return ids;
+}
+
+/**
+ * 折叠后哪些行要被藏起来：一行可见的前提是它自己不是收起状态，且它最近的更浅祖先也没被藏。
+ * 返回被祖先连累隐藏的行索引，供渲染层直接套收起样式。深度跳跃、多级嵌套都在这里统一处理。
+ */
+export function hiddenBranchRowIndexes(
+  rows: ConversationBranchRow[],
+  isCollapsed: (conversationId: string) => boolean,
+): Set<number> {
+  const hidden = new Set<number>();
+  const ancestorIndexAtDepth: number[] = [];
+  const collapsedAt: boolean[] = [];
+  for (let i = 0; i < rows.length; i++) {
+    const depth = Math.max(0, Number(rows[i].depth || 0));
+    let hiddenByAncestor = false;
+    const startDepth = Math.min(depth, ancestorIndexAtDepth.length) - 1;
+    for (let k = startDepth; k >= 0; k--) {
+      const ancestorIndex = ancestorIndexAtDepth[k];
+      if (ancestorIndex >= 0) {
+        hiddenByAncestor = collapsedAt[ancestorIndex] === true;
+        break;
+      }
+    }
+    const id = String(rows[i].item.conversationId || "").trim();
+    const selfCollapsed = rows[i].hasChildren && id.length > 0 ? isCollapsed(id) : false;
+    collapsedAt[i] = hiddenByAncestor || selfCollapsed;
+    // 只追加缺失的深度并清掉更深的旧记录，绝不能碰更浅的祖先索引
+    while (ancestorIndexAtDepth.length < depth + 1) ancestorIndexAtDepth.push(-1);
+    ancestorIndexAtDepth.fill(-1, depth + 1);
+    ancestorIndexAtDepth[depth] = i;
+    if (hiddenByAncestor) hidden.add(i);
+  }
+  return hidden;
+}
+
+function clusterRootsByAttribute(
+  roots: CategoryTreeNode[],
+  clusterBy: "agent" | "project",
+): CategoryTreeNode[] {
+  const buckets = new Map<string, CategoryTreeNode[]>();
+  for (const root of roots) {
+    const key = clusterBy === "project"
+      ? `project:${normalizeWorkspaceSectionPath(String(root.item.workspaceRootPath || "").trim()) || "__default__"}`
+      : `agent:${String(root.item.agentId || "").trim() || "__unknown__"}`;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.push(root);
+    else buckets.set(key, [root]);
+  }
+  const orderedBuckets = Array.from(buckets.entries()).map(([key, nodes]) => {
+    const sorted = [...nodes].sort((left, right) => {
+      const lp = left.item.isPinned ? 1 : 0;
+      const rp = right.item.isPinned ? 1 : 0;
+      if (lp !== rp) return rp - lp;
+      return conversationRecencyMs(right.item) - conversationRecencyMs(left.item);
+    });
+    const hasPinned = sorted.some((n) => !!n.item.isPinned);
+    const maxRecency = sorted.reduce((max, n) => Math.max(max, conversationRecencyMs(n.item)), 0);
+    return { key, sorted, hasPinned, maxRecency };
+  });
+  orderedBuckets.sort((left, right) => {
+    if (left.hasPinned !== right.hasPinned) return left.hasPinned ? -1 : 1;
+    if (left.maxRecency !== right.maxRecency) return right.maxRecency - left.maxRecency;
+    return left.key.localeCompare(right.key);
+  });
+  return orderedBuckets.flatMap((bucket) => bucket.sorted);
 }
 
 export function buildCategoryConversationSections(
@@ -265,7 +477,7 @@ export function buildCategoryConversationSections(
   },
 ): ConversationSection[] {
   const { titles, locale } = options;
-  const isPersonaGrouping = options.grouping === "persona";
+  const isAgentGrouping = options.grouping === "agent";
 
   const regularItems = items.filter((item) => {
     const itemKind = String(item.kind || "local_unarchived").trim();
@@ -274,18 +486,27 @@ export function buildCategoryConversationSections(
     return true;
   });
 
-  if (isPersonaGrouping) {
-    return buildPersonaConversationSections(regularItems, {
-      fallbackTitle: titles.unknownPersona,
-      personaNameMap: options.personaNameMap,
-      locale,
-    });
-  }
+  const sections = isAgentGrouping
+    ? buildPersonaConversationSections(regularItems, {
+        fallbackTitle: titles.unknownPersona,
+        personaNameMap: options.personaNameMap,
+        locale,
+      })
+    : buildWorkspaceConversationSections(regularItems, {
+        defaultWorkspaceTitle: titles.defaultWorkspace,
+        locale,
+        pinnedFirst: true,
+      });
 
-  return buildWorkspaceConversationSections(regularItems, {
-    defaultWorkspaceTitle: titles.defaultWorkspace,
-    locale,
-    pinnedFirst: true,
+  // 组内：同属性（agent 模式聚同项目，project 模式聚同智能体）相邻成段，并把分支挂在父会话后
+  const clusterBy = isAgentGrouping ? "project" : "agent";
+  return sections.map((section) => {
+    const roots = buildCategoryBranchForest(section.items);
+    const clusteredRoots = clusterRootsByAttribute(roots, clusterBy);
+    return {
+      ...section,
+      items: flattenCategoryForest(clusteredRoots).map((row) => row.item),
+    };
   });
 }
 

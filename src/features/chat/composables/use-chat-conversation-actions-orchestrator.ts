@@ -176,8 +176,10 @@ export function useChatConversationActionsOrchestrator(bindings: Record<string, 
     }
   }
 
-  async function branchConversationFromCurrent() {
-    const sourceConversationId = String(bindings.currentChatConversationId.value || "").trim();
+  async function branchConversationFromCurrent(sourceConversationIdOverride?: string) {
+    const sourceConversationId = String(
+      sourceConversationIdOverride || bindings.currentChatConversationId.value || "",
+    ).trim();
     if (!sourceConversationId || bindings.branchingConversation.value) return;
     bindings.branchingConversation.value = true;
     try {

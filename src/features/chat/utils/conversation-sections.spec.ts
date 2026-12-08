@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
   applyConversationSectionOrder,
+  activeBranchAncestorIds,
   buildCategoryConversationSections,
   buildConversationSections,
   buildRecentConversationSections,
   canonicalWorkspaceRootForComparison,
   conversationCountWithinHours,
   filterConversationsWithinHours,
+  flattenConversationBranchItems,
+  hiddenBranchRowIndexes,
+  normalizeConversationGroupingPreference,
   recentCandidateItemsForTab,
   recentLoadMoreCount,
   setRecentLoadMoreCount,
@@ -39,6 +43,66 @@ function item(overrides: Partial<ChatConversationOverviewItem> & { conversationI
 function ids(sections: ReturnType<typeof buildConversationSections>): string[] {
   return sections.flatMap((section) => section.items.map((entry) => entry.conversationId));
 }
+
+function branchRow(conversationId: string, depth: number, hasChildren = true) {
+  return { item: item({ conversationId }), depth, hasChildren, isBranch: depth > 0 };
+}
+
+describe("activeBranchAncestorIds", () => {
+  it("多级嵌套时返回整条祖先链", () => {
+    const rows = [branchRow("a", 0), branchRow("b", 1), branchRow("c", 2)];
+    expect([...activeBranchAncestorIds([rows], "c")].sort()).toEqual(["a", "b"]);
+  });
+
+  it("目标不在第一个分组时继续往后找", () => {
+    const first = [branchRow("a", 0), branchRow("b", 1)];
+    const second = [branchRow("x", 0), branchRow("y", 1)];
+    expect([...activeBranchAncestorIds([first, second], "y")]).toEqual(["x"]);
+  });
+
+  it("目标是根行或不存在时返回空集合", () => {
+    const rows = [branchRow("a", 0), branchRow("b", 1)];
+    expect([...activeBranchAncestorIds([rows], "a")]).toEqual([]);
+    expect([...activeBranchAncestorIds([rows], "")]).toEqual([]);
+    expect([...activeBranchAncestorIds([rows], "missing")]).toEqual([]);
+  });
+
+  it("上一条根行不会被当成下一条根行的祖先", () => {
+    const rows = [branchRow("a", 0), branchRow("b", 1), branchRow("c", 0), branchRow("d", 1)];
+    expect([...activeBranchAncestorIds([rows], "d")]).toEqual(["c"]);
+  });
+});
+
+describe("hiddenBranchRowIndexes", () => {
+  it("收起中间层时，它下面所有后代都跟着隐藏（含同层兄弟）", () => {
+    // A(0,收起) ← B(1,展开) ← C(2) / D(2)
+    const rows = [branchRow("a", 0), branchRow("b", 1), branchRow("c", 2), branchRow("d", 2)];
+    const hidden = hiddenBranchRowIndexes(rows, (id) => id === "a");
+    expect([...hidden].sort()).toEqual([1, 2, 3]);
+  });
+
+  it("祖先收着、子层也收着时，后代仍被隐藏（重叠收起不互相抵消）", () => {
+    const rows = [branchRow("a", 0), branchRow("b", 1), branchRow("c", 2)];
+    const hidden = hiddenBranchRowIndexes(rows, (id) => id === "a" || id === "b");
+    expect([...hidden].sort()).toEqual([1, 2]);
+  });
+
+  it("全部展开时一行都不隐藏", () => {
+    const rows = [branchRow("a", 0), branchRow("b", 1), branchRow("c", 2)];
+    expect([...hiddenBranchRowIndexes(rows, () => false)]).toEqual([]);
+  });
+
+  it("上一棵子树的收起状态不会传染给下一条根行", () => {
+    const rows = [
+      branchRow("a", 0),
+      branchRow("b", 1),
+      branchRow("c", 0),
+      branchRow("d", 1),
+    ];
+    const hidden = hiddenBranchRowIndexes(rows, (id) => id === "a");
+    expect([...hidden]).toEqual([1]);
+  });
+});
 
 describe("buildConversationSections", () => {
   it("置顶会话排在最前，其次最近会话，最后按工作区分组", () => {
@@ -418,7 +482,7 @@ describe("人格分组模式", () => {
       item({ conversationId: "a2", agentId: "persona-nahida", lastMessageAt: "2026-08-02T00:00:00Z", updatedAt: "2026-08-02T00:00:00Z" }),
       item({ conversationId: "b1", agentId: "persona-x", lastMessageAt: "2026-08-03T00:00:00Z", updatedAt: "2026-08-03T00:00:00Z" }),
     ];
-    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "persona", personaNameMap });
+    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "agent", personaNameMap });
     const byTitle = new Map(
       sections
         .filter((section) => section.key.startsWith("persona:"))
@@ -432,7 +496,7 @@ describe("人格分组模式", () => {
     const items = [
       item({ conversationId: "n1", lastMessageAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z" }),
     ];
-    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "persona", personaNameMap });
+    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "agent", personaNameMap });
     const unknown = sections.find((section) => section.key === "persona:__unknown__");
     expect(unknown?.title).toBe("未指定人格");
     expect(unknown?.items.map((entry) => entry.conversationId)).toEqual(["n1"]);
@@ -447,7 +511,7 @@ describe("人格分组模式", () => {
       tab: "local",
       titles,
       locale: "zh-CN",
-      grouping: "persona",
+      grouping: "agent",
       personaNameMap,
       currentWorkspaceRootPath: "E:/work/proj",
     });
@@ -463,7 +527,7 @@ describe("人格分组模式", () => {
       item({ conversationId: "sys", isSystemNotificationConversation: true, lastMessageAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z" }),
       item({ conversationId: "pinned", isPinned: true, agentId: "persona-x", lastMessageAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }),
     ];
-    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "persona", personaNameMap });
+    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "agent", personaNameMap });
     const pinned = sections.find((section) => section.key === "pinned");
     expect(pinned?.items.map((entry) => entry.conversationId)).toEqual(["sys"]);
     expect(sections.find((section) => section.key === "persona:persona-x")?.items.map((entry) => entry.conversationId)).toEqual(["pinned"]);
@@ -475,7 +539,7 @@ describe("人格分组模式", () => {
       item({ conversationId: "new", agentId: "persona-x", lastMessageAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z" }),
       item({ conversationId: "mid", agentId: "persona-x", lastMessageAt: "2026-05-01T00:00:00Z", updatedAt: "2026-05-01T00:00:00Z" }),
     ];
-    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "persona", personaNameMap });
+    const sections = buildConversationSections(items, { tab: "local", titles, locale: "zh-CN", grouping: "agent", personaNameMap });
     expect(sections.find((section) => section.key === "persona:persona-x")?.items.map((entry) => entry.conversationId))
       .toEqual(["new", "mid", "old"]);
   });
@@ -488,7 +552,7 @@ describe("人格分组模式", () => {
       tab: "local",
       titles,
       locale: "zh-CN",
-      grouping: "persona",
+      grouping: "agent",
       personaNameMap,
       activeConversationId: "draft-active",
     });
@@ -502,14 +566,14 @@ describe("人格分组模式", () => {
       item({ conversationId: "r2", kind: "remote_im_contact", channelName: "频道A", isSystemNotificationConversation: true, lastMessageAt: "2026-08-03T00:00:00Z", updatedAt: "2026-08-03T00:00:00Z" }),
       item({ conversationId: "r3", kind: "remote_im_contact", channelName: "频道B", lastMessageAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z" }),
     ];
-    const sections = buildConversationSections(items, { tab: "contact", titles, locale: "zh-CN", grouping: "persona", personaNameMap, currentWorkspaceRootPath: "E:/work/proj" });
+    const sections = buildConversationSections(items, { tab: "contact", titles, locale: "zh-CN", grouping: "agent", personaNameMap, currentWorkspaceRootPath: "E:/work/proj" });
     expect(sections.map((section) => section.key)).toEqual(["channel:频道A", "channel:频道B"]);
     expect(sections.every((section) => section.key.startsWith("channel:"))).toBe(true);
     expect(sections.some((section) => section.key === "recent" || section.key === "current-project")).toBe(false);
     expect(sections.find((section) => section.key === "channel:频道A")?.items.map((entry) => entry.conversationId)).toEqual(["r2", "r1"]);
   });
 
-  it("默认 mixed 模式不产生人格分组", () => {
+  it("默认 project 模式不产生智能体分组", () => {
     const items = [
       item({ conversationId: "a1", agentId: "persona-nahida", lastMessageAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z" }),
     ];
@@ -530,7 +594,7 @@ describe("buildRecentConversationSections", () => {
       includeKinds: ["local_unarchived"],
       titles,
       currentWorkspaceRootPath: "E:/work/current",
-      grouping: "workspace",
+      grouping: "project",
     });
     expect(sections.map((s) => s.key)).toEqual([
       "recent:current-project",
@@ -549,24 +613,91 @@ describe("buildRecentConversationSections", () => {
     const sections = buildRecentConversationSections(items, {
       includeKinds: ["local_unarchived"],
       titles,
-      grouping: "persona",
+      grouping: "agent",
       personaNameMap: { "agent-a": "助手A", "agent-b": "助手B" },
     });
     expect(sections.map((s) => s.key)).toEqual(["recent:persona:agent-b", "recent:persona:agent-a"]);
     expect(sections[0].title).toBe("助手B");
   });
+
+  it("最近会话区产出 branchRows，父在前子紧随其后，父不在本组则独立成行", () => {
+    const items = [
+      item({ conversationId: "root", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-05T00:00:00Z" }),
+      item({ conversationId: "child", parentConversationId: "root", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-01T00:00:00Z" }),
+      item({ conversationId: "mid", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-04T00:00:00Z" }),
+      item({ conversationId: "orphan", parentConversationId: "outside-group", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-03T00:00:00Z" }),
+    ];
+    const sections = buildRecentConversationSections(items, {
+      includeKinds: ["local_unarchived"],
+      titles,
+      grouping: "project",
+    });
+    expect(sections[0].branchRows?.map((r) => [r.item.conversationId, r.depth, r.hasChildren])).toEqual([
+      ["root", 0, true],
+      ["child", 1, false],
+      ["mid", 0, false],
+      ["orphan", 0, false],
+    ]);
+  });
 });
 
 describe("buildCategoryConversationSections", () => {
-  it("工作区模式生成工作区分组，过滤草稿与系统通知", () => {
+  it("项目模式生成项目分组，过滤草稿与系统通知，并聚合同智能体", () => {
     const items = [
-      item({ conversationId: "w1", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-01T00:00:00Z" }),
+      item({ conversationId: "w1", agentId: "a", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-05T00:00:00Z" }),
+      item({ conversationId: "w2", agentId: "b", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-03T00:00:00Z" }),
+      item({ conversationId: "w3", agentId: "a", workspaceRootPath: "E:/work/a", lastMessageAt: "2026-08-01T00:00:00Z" }),
       item({ conversationId: "draft", isDraft: true, workspaceRootPath: "E:/work/a" }),
       item({ conversationId: "sys", isSystemNotificationConversation: true }),
     ];
-    const sections = buildCategoryConversationSections(items, { titles, grouping: "workspace" });
+    const sections = buildCategoryConversationSections(items, { titles, grouping: "project" });
     expect(sections.map((s) => s.key)).toEqual(["workspace:e:/work/a"]);
-    expect(sections[0].items.map((i) => i.conversationId)).toEqual(["w1"]);
+    expect(sections[0].items.map((i) => i.conversationId)).toEqual(["w1", "w3", "w2"]);
+  });
+
+  it("智能体模式生成智能体分组，并聚合同项目", () => {
+    const items = [
+      item({ conversationId: "p1", agentId: "a", workspaceRootPath: "E:/work/x", lastMessageAt: "2026-08-05T00:00:00Z" }),
+      item({ conversationId: "p2", agentId: "a", workspaceRootPath: "E:/work/y", lastMessageAt: "2026-08-03T00:00:00Z" }),
+      item({ conversationId: "p3", agentId: "a", workspaceRootPath: "E:/work/x", lastMessageAt: "2026-08-01T00:00:00Z" }),
+    ];
+    const sections = buildCategoryConversationSections(items, { titles, grouping: "agent", personaNameMap: { a: "大黑塔" } });
+    expect(sections[0].items.map((i) => i.conversationId)).toEqual(["p1", "p3", "p2"]);
+  });
+});
+
+describe("normalizeConversationGroupingPreference", () => {
+  it("旧偏好值归一：mixed 原样保留，workspace 落 project，persona 落 agent", () => {
+    expect(normalizeConversationGroupingPreference("mixed")).toBe("mixed");
+    expect(normalizeConversationGroupingPreference("workspace")).toBe("project");
+    expect(normalizeConversationGroupingPreference("persona")).toBe("agent");
+    expect(normalizeConversationGroupingPreference("agent")).toBe("agent");
+    expect(normalizeConversationGroupingPreference("project")).toBe("project");
+    expect(normalizeConversationGroupingPreference("invalid_value")).toBe("project");
+    expect(normalizeConversationGroupingPreference(null)).toBe("project");
+    expect(normalizeConversationGroupingPreference(undefined, "1")).toBe("project");
+  });
+});
+
+describe("flattenConversationBranchItems", () => {
+  it("分支挂在父会话后并逐级递增深度，找不到父会话则独立为 0 级", () => {
+    const items = [
+      item({ conversationId: "root", lastMessageAt: "2026-08-05T00:00:00Z" }),
+      item({ conversationId: "c1", parentConversationId: "root", lastMessageAt: "2026-08-04T00:00:00Z" }),
+      item({ conversationId: "c2", parentConversationId: "c1", lastMessageAt: "2026-08-03T00:00:00Z" }),
+      item({ conversationId: "c3", parentConversationId: "c2", lastMessageAt: "2026-08-02T00:00:00Z" }),
+      item({ conversationId: "c4", parentConversationId: "c3", lastMessageAt: "2026-08-01T00:00:00Z" }),
+      item({ conversationId: "orphan", parentConversationId: "missing-parent", lastMessageAt: "2026-08-01T00:00:00Z" }),
+    ];
+    const rows = flattenConversationBranchItems(items);
+    expect(rows.map((r) => [r.item.conversationId, r.depth, r.hasChildren])).toEqual([
+      ["root", 0, true],
+      ["c1", 1, true],
+      ["c2", 2, true],
+      ["c3", 3, true],
+      ["c4", 4, false],
+      ["orphan", 0, false],
+    ]);
   });
 });
 
@@ -657,7 +788,7 @@ describe("buildRecentConversationSections 的 kind 白名单", () => {
     const sections = buildRecentConversationSections(items, {
       includeKinds: ["remote_im_contact", "acp_session"],
       titles,
-      grouping: "workspace",
+      grouping: "project",
     });
     // 远程会话没有 workspaceRootPath，集中落在默认会话目录桶，按消息时间倒序
     expect(sections.map((section) => section.key)).toEqual(["recent:workspace:__default__"]);
@@ -674,7 +805,7 @@ describe("buildRecentConversationSections 的 kind 白名单", () => {
     const sections = buildRecentConversationSections(items, {
       includeKinds: ["local_unarchived"],
       titles,
-      grouping: "workspace",
+      grouping: "project",
     });
     expect(sections.flatMap((section) => section.items.map((entry) => entry.conversationId))).toEqual(["local-1"]);
   });
@@ -692,7 +823,7 @@ describe("buildRecentConversationSections 的 kind 白名单", () => {
     const remoteSections = buildRecentConversationSections(items, {
       includeKinds: ["remote_im_contact", "acp_session"],
       titles,
-      grouping: "workspace",
+      grouping: "project",
     });
     expect(remoteSections.flatMap((section) => section.items.map((entry) => entry.conversationId))).toEqual(["acp-1"]);
 
@@ -700,7 +831,7 @@ describe("buildRecentConversationSections 的 kind 白名单", () => {
     const localSections = buildRecentConversationSections(items, {
       includeKinds: ["local_unarchived"],
       titles,
-      grouping: "workspace",
+      grouping: "project",
     });
     expect(localSections.flatMap((section) => section.items.map((entry) => entry.conversationId))).toEqual(["no-kind"]);
   });
@@ -711,7 +842,7 @@ describe("buildRecentConversationSections 的 kind 白名单", () => {
     ], {
       includeKinds: ["remote_im_contact", "acp_session"],
       titles,
-      grouping: "workspace",
+      grouping: "project",
     })).toEqual([]);
 
     const sections = buildRecentConversationSections([
@@ -721,7 +852,7 @@ describe("buildRecentConversationSections 的 kind 白名单", () => {
     ], {
       includeKinds: ["remote_im_contact", "acp_session"],
       titles,
-      grouping: "workspace",
+      grouping: "project",
       maxCount: 1,
     });
     expect(sections[0].items.map((entry) => entry.conversationId)).toEqual(["b"]);

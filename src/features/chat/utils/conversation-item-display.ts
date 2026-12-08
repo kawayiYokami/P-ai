@@ -8,8 +8,9 @@ import type { ChatConversationOverviewItem, ConversationPreviewMessage } from ".
  *   sim    简单两行——无头像，标题 + 摘要
  *   mini   简单一行——无头像，只有标题
  *   remote 远程视图——负责人头像 + 标题，单行，不带摘要
+ *   single 新单行——缩进/头像 → 标题 → 折叠按钮 → 四态信号灯
  */
-export type ConversationItemLevel = "full" | "sim" | "mini" | "remote";
+export type ConversationItemLevel = "full" | "sim" | "mini" | "remote" | "single";
 
 /**
  * 天起点：凌晨 4 点。当前时刻未到 4 点时，天起点回退到前一天 4 点。
@@ -79,4 +80,38 @@ export function conversationRuntimeBusy(runtimeState?: ChatConversationOverviewI
     || runtimeState === "organizing_context"
     || runtimeState === "archiving"
     || runtimeState === "compacting";
+}
+
+export type ConversationSignalLamp = "approval" | "busy" | "error" | "review" | "unread" | "none";
+
+/**
+ * 单行行尾信号灯五态（优先级：待审批 > 执行中 > 错误 > 待审查 > 未读）。
+ * 待审批来自工具审批队列（等人放行，最该先看到）；待审查使用概览项现成的 questionCount > 0；
+ * 当前激活会话不亮未读灯。
+ */
+export function resolveConversationSignalLamp(
+  item: ChatConversationOverviewItem,
+  activeConversationId: string,
+  pipelineStatus?: string,
+  pendingApproval?: boolean,
+): ConversationSignalLamp {
+  if (pendingApproval) {
+    return "approval";
+  }
+  if (pipelineStatus === "busy" || conversationRuntimeBusy(item.runtimeState)) {
+    return "busy";
+  }
+  if (pipelineStatus === "error") {
+    return "error";
+  }
+  if (Number(item.questionCount || 0) > 0) {
+    return "review";
+  }
+  const unread = Math.max(0, Number(item.unreadCount || 0));
+  const isCurrentActive =
+    String(item.conversationId || "").trim() === String(activeConversationId || "").trim();
+  if (unread > 0 && !isCurrentActive) {
+    return "unread";
+  }
+  return "none";
 }
