@@ -45,15 +45,16 @@ const toolItem: ChatActivityItem = {
   status: "done",
 };
 
-describe("ActivityTimeline 两行网格", () => {
-  it("左列跨两行、右列标题行与内容行各自成格", async () => {
-    const html = await renderTimeline([reasoningItem]);
-    // 表格结构：一条 li 就是一张两行两列的表，左列跨两行
-    expect(html).toContain("grid-cols-[1rem_minmax(0,1fr)]");
-    expect(html).toContain("ecall-activity-rail-col");
+describe("ActivityTimeline 时间轴结构", () => {
+  it("图标与标题共属同一标题行，竖线挂在条目上、内容行左缩进对齐", async () => {
+    const html = await renderTimeline([reasoningItem, toolItem]);
     expect(html).toContain("ecall-activity-rail");
     expect(html).toContain("ecall-activity-title");
+    expect(html).toContain("ecall-fold-node");
     expect(html).toContain("ecall-activity-body");
+    // 图标节点直接落在标题行内部，不再拆成独立左列
+    expect(html).not.toContain("ecall-activity-rail-col");
+    expect(html).not.toContain("grid-cols-[1rem_minmax(0,1fr)]");
   });
 
   it("条目外层不带任何颜色类，只用 data-kind 给数据", async () => {
@@ -176,12 +177,12 @@ describe("ActivityTimeline 两行网格", () => {
     expect(source).not.toContain("<Transition\n        :css=\"false\"");
   });
 
-  it("思考与工具标题行整行无缝可点，左列图标与右列标题之间不留点击缝隙", async () => {
+  it("思考与工具标题行整行统一点击，图标与文案同属一个容器", async () => {
     const html = await renderTimeline([reasoningItem, toolItem]);
-    // 去掉 grid 的 gap-x-1.5，改由右列 padding-left 撑间距，避免图标与标题之间出现点击缝隙
-    expect(html).not.toContain("gap-x-1.5");
-    expect(ACTIVITY_TIMELINE_SOURCE).toContain('@click="handleFoldNodeClick(item, $event)"');
-    expect(ACTIVITY_TIMELINE_SOURCE).toContain(".ecall-fold-node.is-collapsible {\n  cursor: pointer;\n}");
+    // 图标与文案共用同一个标题行与点击入口，不再拆成两处事件绑定
+    expect(html).toMatch(/<div[^>]*ecall-activity-title[^>]*>[\s\S]*?ecall-fold-node/);
+    expect(ACTIVITY_TIMELINE_SOURCE).toContain('@click="handleActivityHeadClick(item, $event)"');
+    expect(ACTIVITY_TIMELINE_SOURCE).not.toContain("handleFoldNodeClick");
   });
 
   it("思考正文收起态底部淡出遮罩区域可点击展开", () => {

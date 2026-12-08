@@ -12,18 +12,36 @@
       :key="`activity-${activityItemKey(item)}`"
       v-memo="activityItemMemo(item, itemIndex === items.length - 1)"
       :data-kind="item.kind"
-      class="ecall-activity-row relative grid min-w-0 grid-cols-[1rem_minmax(0,1fr)]"
+      class="ecall-activity-row relative min-w-0"
     >
-      <!-- 左列：图标落在标题行、竖线落在内容行。两列同一套网格行，行高一致才对得上 -->
-      <div class="ecall-activity-rail-col relative flex flex-col items-center">
+      <!-- 竖线：直接挂在 li 上、落于左列中线（0.5rem），从图标下沿（1.5rem）画到下条顶边 -->
+      <span
+        v-if="itemIndex !== items.length - 1"
+        class="ecall-activity-rail pointer-events-none absolute w-px bg-current opacity-30"
+      />
+
+      <!-- 标题行：图标与文案共属同一元素，整行天然是一个连续点击区与吸顶单元 -->
+      <div
+        class="ecall-activity-title flex min-h-6 gap-1.5 pr-1"
+        :class="[
+          item.kind === 'content' ? 'items-start' : 'items-center',
+          item.kind === 'reasoning' ? ['ecall-reasoning-head cursor-pointer', { 'ecall-reasoning-stuck': reasoningCollapseOpen(item) }] : '',
+          item.kind === 'tool' ? [{ 'cursor-pointer hover:bg-base-200': activityItemCanExpand(item) }, activityItemTitleClass(item)] : '',
+        ]"
+        :data-selection-ignore="item.kind !== 'content' ? 'true' : undefined"
+        :role="activityItemHeadInteractive(item) ? 'button' : undefined"
+        :tabindex="activityItemHeadInteractive(item) ? 0 : undefined"
+        :aria-expanded="activityItemHeadInteractive(item) ? activityItemFoldOpen(item) : undefined"
+        @click="handleActivityHeadClick(item, $event)"
+        @keydown.enter.prevent="handleActivityHeadClick(item, $event)"
+        @keydown.space.prevent="handleActivityHeadClick(item, $event)"
+      >
         <div
-          class="ecall-fold-node flex h-6 w-full shrink-0 items-center justify-center"
+          class="ecall-fold-node flex h-6 w-4 shrink-0 items-center justify-center"
           :class="{
             'is-expanded': activityItemFoldOpen(item),
             'is-collapsible': activityItemFoldable(item),
           }"
-          data-selection-ignore="true"
-          @click="handleFoldNodeClick(item, $event)"
         >
           <AppLoading
             v-if="item.kind === 'tool' && item.status === 'doing'"
@@ -52,31 +70,52 @@
           <AppIcon name="chevron-right" :stroke-width="TIMELINE_ICON_STROKE" class="ecall-fold-hover h-4 w-4" />
           <AppIcon name="chevron-down" :stroke-width="TIMELINE_ICON_STROKE" class="ecall-fold-open h-4 w-4" />
         </div>
-        <!-- 竖线：从图标下沿（1.5rem）画到条目底部，负 bottom 吃掉 ul 的 0.5rem 间距 -->
-        <span
-          v-if="itemIndex !== items.length - 1"
-          class="ecall-activity-rail absolute w-px bg-current opacity-30"
-        />
-      </div>
 
-      <!-- 标题行（思考）：固定「思考」二字，点它开合 -->
-      <div
-        v-if="item.kind === 'reasoning'"
-        class="ecall-activity-title ecall-reasoning-head flex min-h-6 cursor-pointer items-center gap-1.5 pr-1"
-        data-selection-ignore="true"
-        :class="{ 'ecall-reasoning-stuck': reasoningCollapseOpen(item) }"
-        role="button"
-        tabindex="0"
-        :aria-expanded="reasoningCollapseOpen(item)"
-        @click="handleReasoningToggle(item, $event)"
-        @keydown.enter.prevent="handleReasoningToggle(item, $event)"
-        @keydown.space.prevent="handleReasoningToggle(item, $event)"
-      >
-        <span>{{ activityItemTitle(item) }}</span>
-        <template v-if="reasoningCharCount(item) > 0">
-          <span class="opacity-30">·</span>
-          <span class="ecall-activity-title-meta font-normal">{{ reasoningCharCount(item) }}</span>
+        <template v-if="item.kind === 'reasoning'">
+          <span>{{ activityItemTitle(item) }}</span>
+          <template v-if="reasoningCharCount(item) > 0">
+            <span class="opacity-30">·</span>
+            <span class="ecall-activity-title-meta font-normal">{{ reasoningCharCount(item) }}</span>
+          </template>
         </template>
+
+        <span
+          v-else-if="item.kind === 'tool'"
+          class="ecall-activity-item-summary min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap"
+        >
+          <template v-if="activityItemSemantic(item)">
+            <span class="font-medium shrink-0 ecall-activity-action">{{ activityItemSemantic(item)!.action }}</span>
+            <span class="opacity-30 shrink-0">·</span>
+            <span class="truncate">{{ activityItemSemantic(item)!.summary }}</span>
+            <span
+              v-if="activityItemSemantic(item)!.lineRange"
+              class="font-mono shrink-0"
+            >{{ activityItemSemantic(item)!.lineRange }}</span>
+            <span
+              v-if="activityItemSemantic(item)!.extra"
+              class="shrink-0 truncate"
+            >{{ activityItemSemantic(item)!.extra }}</span>
+            <span
+              v-if="activityItemStatusSuffix(item)"
+              class="shrink-0 font-normal"
+            >{{ activityItemStatusSuffix(item) }}</span>
+          </template>
+          <template v-else>
+            <span class="ecall-activity-action">{{ activityItemDisplay(item).text }}</span>
+          </template>
+          <span
+            v-if="activityItemDisplay(item).adds > 0"
+            class="ml-1 shrink-0 font-mono text-success"
+          >+{{ activityItemDisplay(item).adds }}</span>
+          <span
+            v-if="activityItemDisplay(item).removes > 0"
+            class="ml-1 shrink-0 font-mono text-error"
+          >-{{ activityItemDisplay(item).removes }}</span>
+        </span>
+
+        <div v-else class="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word leading-relaxed">
+          <PlainMarkdownRenderer :text="activityItemContentText(item)" />
+        </div>
       </div>
 
       <!-- 内容行（思考）：收起裁四行，展开后全文，不设滚动区 -->
@@ -94,53 +133,6 @@
           :aria-label="t('common.expand')"
           @click.stop="handleReasoningToggle(item, $event)"
         />
-      </div>
-
-      <!-- 标题行（工具）：可展开时整行可点，其余情况只作展示 -->
-      <div
-        v-if="item.kind === 'tool'"
-        class="ecall-activity-title flex min-h-6 items-center gap-1.5 pr-1"
-        :class="[{ 'cursor-pointer hover:bg-base-200': activityItemCanExpand(item) }, activityItemTitleClass(item)]"
-        data-selection-ignore="true"
-        :role="activityItemCanExpand(item) ? 'button' : undefined"
-        :tabindex="activityItemCanExpand(item) ? 0 : undefined"
-        :aria-expanded="activityItemCanExpand(item) ? activityItemExpanded(item) : undefined"
-        @click="activityItemCanExpand(item) && toggleToolItem(item)"
-        @keydown.enter.prevent="activityItemCanExpand(item) && toggleToolItem(item)"
-        @keydown.space.prevent="activityItemCanExpand(item) && toggleToolItem(item)"
-      >
-              <span
-                class="ecall-activity-item-summary min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap"
-              >
-                <template v-if="activityItemSemantic(item)">
-                  <span class="font-medium shrink-0 ecall-activity-action">{{ activityItemSemantic(item)!.action }}</span>
-                  <span class="opacity-30 shrink-0">·</span>
-                  <span class="truncate">{{ activityItemSemantic(item)!.summary }}</span>
-                  <span
-                    v-if="activityItemSemantic(item)!.lineRange"
-                    class="font-mono shrink-0"
-                  >{{ activityItemSemantic(item)!.lineRange }}</span>
-                  <span
-                    v-if="activityItemSemantic(item)!.extra"
-                    class="shrink-0 truncate"
-                  >{{ activityItemSemantic(item)!.extra }}</span>
-                  <span
-                    v-if="activityItemStatusSuffix(item)"
-                    class="shrink-0 font-normal"
-                  >{{ activityItemStatusSuffix(item) }}</span>
-                </template>
-                <template v-else>
-                  <span class="ecall-activity-action">{{ activityItemDisplay(item).text }}</span>
-                </template>
-                <span
-                  v-if="activityItemDisplay(item).adds > 0"
-                  class="ml-1 shrink-0 font-mono text-success"
-                >+{{ activityItemDisplay(item).adds }}</span>
-                <span
-                  v-if="activityItemDisplay(item).removes > 0"
-                  class="ml-1 shrink-0 font-mono text-error"
-                >-{{ activityItemDisplay(item).removes }}</span>
-              </span>
       </div>
 
       <!-- 内容行（工具）：外壳常驻，高度 0 ↔ auto 交给 CSS 关键字插值，内层 v-if 懒渲染。
@@ -212,13 +204,6 @@
                   class="ecall-activity-fade-bottom absolute inset-x-0 bottom-0 h-2 bg-base-200 pointer-events-none"
                 />
               </div>
-      </div>
-
-      <!-- 标题行（正文）：只露一小截预览，没有内容行 -->
-      <div v-if="item.kind === 'content'" class="ecall-activity-title flex min-h-6 items-center pr-1">
-        <div class="min-w-0 flex-1 whitespace-pre-wrap wrap-break-word leading-relaxed">
-          <PlainMarkdownRenderer :text="activityItemContentText(item)" />
-        </div>
       </div>
     </li>
   </TransitionGroup>
@@ -589,8 +574,15 @@ function toggleToolItem(item: ChatActivityItem): void {
   applyExpandedChange(item, false);
 }
 
-/** 左侧图标格与右侧标题行共用同一套展开/收起动作，整行从左到右无缝可点 */
-function handleFoldNodeClick(item: ChatActivityItem, event: MouseEvent): void {
+/** 标题行是否可交互：思考行与可展开的工具行具备按钮语义与点击响应 */
+function activityItemHeadInteractive(item: ChatActivityItem): boolean {
+  if (item.kind === "reasoning") return true;
+  if (item.kind === "tool") return activityItemCanExpand(item);
+  return false;
+}
+
+/** 标题行统一点击/键盘入口：图标与文案同属一行，不再分开绑定 */
+function handleActivityHeadClick(item: ChatActivityItem, event: Event): void {
   if (item.kind === "reasoning") {
     handleReasoningToggle(item, event);
     return;
@@ -1056,9 +1048,6 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    整行悬停换成右折箭头提示可展开，展开后换成下折箭头提示可收起。
    三个图标叠在同一格内，只显示当前那一个，不额外占位。
    思维链节点与工具条目都挂这张表，只认 .is-collapsible 标记。 */
-.ecall-fold-node.is-collapsible {
-  cursor: pointer;
-}
 .ecall-fold-hover,
 .ecall-fold-open {
   display: none;
@@ -1091,8 +1080,7 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
   .ecall-fold-hover {
   display: none;
 }
-.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])) .ecall-reasoning-head,
-.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])) .ecall-fold-node {
+.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])) .ecall-reasoning-head {
   cursor: default;
 }
 
@@ -1104,38 +1092,24 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
   text-overflow: ellipsis;
 }
 
-/* ===== 两行网格 =====
-   每个条目是两行：左列图标 / 右列标题行在上，左列竖线 / 右列内容行在下。
-   两列共用同一套网格行，图标与标题行天然同高，不靠各写各的 padding 对齐。
-   左列跨两行，竖线从图标下沿一直画到条目底部，负 bottom 吃掉 ul 的 0.5rem 间距。
-   两列之间不留 column-gap，间距改由右列 padding-left 提供，避免图标与标题之间出现点击与吸顶缝隙。 */
-.ecall-activity-rail-col {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-}
-
-.ecall-activity-title {
-  grid-column: 2;
-  grid-row: 1;
-  padding-left: 0.375rem;
-}
-
+/* ===== 时间轴结构 =====
+   标题行自带左端 1rem 图标 + 0.375rem 间距，整行是同一个容器；
+   内容行左缩进 1.375rem 与标题文案左缘对齐；
+   竖线直接挂在 li 上、落于 0.5rem 图标中线，从图标下沿（1.5rem）画到下条顶边（负 bottom 吃掉 ul 的 0.5rem 间距）。 */
 .ecall-activity-body {
-  grid-column: 2;
-  grid-row: 2;
-  padding-left: 0.375rem;
+  padding-left: 1.375rem;
 }
 
 .ecall-activity-rail {
   top: 1.5rem;
   bottom: -0.5rem;
-  left: 50%;
+  left: 0.5rem;
   transform: translateX(-50%);
 }
 
 /* ===== 思考折叠块 =====
    标题行 + 正文。收起时正文裁四行并淡出，展开后全文，不设滚动区。
-   点击入口就是标题行本身；展开后标题行吸附在滚动区顶部。
+   点击入口就是标题行本身；展开后标题行（含左端图标）整体吸附在滚动区顶部。
    颜色不在这里定：由上面那张 6 色表按 data-kind 给。 */
 /* 标题行：颜色由 .ecall-activity-title 的变量给，这里只管行高与手型 */
 .ecall-reasoning-head {
@@ -1150,15 +1124,6 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    于是没贴顶的时候也压在正文上，看着像无端发白。内容从标题底下穿过时，
    标题自身的不透明底色已经挡住了。 */
 .ecall-reasoning-head.ecall-reasoning-stuck {
-  position: sticky;
-  top: 0;
-  z-index: 12;
-  background-color: var(--color-base-200);
-}
-
-/* 图标那一格跟着一起吸附，否则标题吸住了、图标还跟着内容往上跑，看着像标题悬空。
-   top 与标题行保持一致，两格才不会一上一下。 */
-.ecall-activity-row:has(.ecall-reasoning-stuck) .ecall-fold-node {
   position: sticky;
   top: 0;
   z-index: 12;
