@@ -37,7 +37,6 @@
     <ChatBubbleShell
       :tone="messageShellTone(block)"
       :name="displayName"
-      :meta="assistantCreatedAtText"
       :avatar-url="avatarUrl"
       :avatar-placeholder="!!block.remoteImOrigin"
       :streaming="!!remoteImHeaderStatusText"
@@ -467,6 +466,13 @@
         >
           <AppIcon name="undo" class="h-3.5 w-3.5" />
         </button>
+        <!-- 时间与用量同排：时间在前、用量在后，同色同基线 -->
+        <span
+          v-if="assistantCreatedAtText"
+          class="inline-flex h-6 items-center leading-none text-base-content/55"
+        >
+          {{ assistantCreatedAtText }}
+        </span>
         <!-- 用量回显就排在按钮后面：同色、同基线、同隐身，不单独占一层 -->
         <span
           v-if="turnUsageLabel(block)"
