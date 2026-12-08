@@ -382,8 +382,50 @@ describe("外部智能体卡片的开关与模型行", () => {
     const view = await mountCard(item);
 
     const options = (await view.openModelPicker()).map((node) => String(node.textContent || "").trim());
-    expect(options).toContain("opus");
-    expect(options).toContain("sonnet");
+    // 下拉里摆的是 CLI 自报的备注名（`name`），不是驱动参数里的模型键
+    expect(options).toContain("Opus");
+    expect(options).toContain("Sonnet");
+
+    view.unmount();
+  });
+
+  it("备注名取 CLI 自报的 name：界面显示商品名，提交与缓存仍用模型键", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedDiscovery(item, {
+      supported: true,
+      models: [{ id: "qmodel_latest", label: "Qwen4-Max", thinkingLevels: [] }],
+    });
+    const view = await mountCard(item);
+
+    const options = (await view.openModelPicker()).map((node) => String(node.textContent || "").trim());
+    expect(options).toContain("Qwen4-Max");
+    expect(options, "模型内部键不该露到界面上").not.toContain("qmodel_latest");
+
+    await view.chooseModel("Qwen4-Max");
+    await waitFor(() => setModelMock.mock.calls.length >= 1);
+    // 备注名只用于展示：落盘的必须是 CLI 认的那个模型 id，换成名字它会认不出来
+    expect(setModelMock).toHaveBeenLastCalledWith({
+      agentId: "agent-1",
+      model: "qmodel_latest",
+      thinkingLevel: null,
+    });
+    expect(view.modelPickerText()).toContain("Qwen4-Max");
+    expect(view.modelPickerText(), "触发器里也不许出现模型键").not.toContain("qmodel_latest");
+
+    view.unmount();
+  });
+
+  it("CLI 没报 name（label 回退成 id）时不写备注名，界面照旧按模型键显示", async () => {
+    const item = claudeItem({ enabledAgentId: "agent-1" });
+    await seedDiscovery(item, {
+      supported: true,
+      models: [{ id: "gemini-3-pro-preview", label: "gemini-3-pro-preview", thinkingLevels: [] }],
+    });
+    const view = await mountCard(item);
+
+    const options = (await view.openModelPicker()).map((node) => String(node.textContent || "").trim());
+    // 没有真名字就按 id 显示一次，不许把同一个 id 再抄成「备注名」重复一遍
+    expect(options).toContain("gemini-3-pro-preview");
 
     view.unmount();
   });
@@ -421,7 +463,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     const view = await mountCard(item);
 
     // 切到多档模型时面板保持打开，档位就在同一个下拉的底部选
-    await view.chooseModel("opus");
+    await view.chooseModel("Opus");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
     await view.chooseEffort(opusLevels(), "high");
@@ -449,7 +491,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
     // sonnet 只有 low 一档：opus 记下的 high 在它身上不成立，落回「不覆盖」
-    await view.chooseModel("sonnet");
+    await view.chooseModel("Sonnet");
     await waitFor(() => setModelMock.mock.calls.length >= 2);
     expect(setModelMock).toHaveBeenLastCalledWith({
       agentId: "agent-1",
@@ -471,11 +513,11 @@ describe("外部智能体卡片的开关与模型行", () => {
     await waitFor(() => setModelMock.mock.calls.length >= 1);
 
     setModelMock.mockRejectedValueOnce(new Error("save boom"));
-    await view.chooseModel("sonnet");
+    await view.chooseModel("Sonnet");
     await waitFor(() => view.text().includes("save boom"));
 
     expect(setModelMock).toHaveBeenCalledTimes(2);
-    expect(view.modelPickerText()).toContain("opus");
+    expect(view.modelPickerText()).toContain("Opus");
     // 触发器上的档位段回到 high：档位和模型是同一个端点 id 的两段，一起回滚
     expect(view.modelPickerText()).toContain("高");
     // 缓存也跟着回滚：否则面板重挂会显示一个没存进去的选择
@@ -491,7 +533,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     const key = externalAgentCacheKey(item);
 
     const first = await mountCard(item);
-    await first.chooseModel("sonnet");
+    await first.chooseModel("Sonnet");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
     first.unmount();
 
@@ -499,7 +541,7 @@ describe("外部智能体卡片的开关与模型行", () => {
 
     // 面板随分类切换整块卸载后重挂：不能显示成「CLI 默认」
     const second = await mountCard(item);
-    expect(second.modelPickerText()).toContain("sonnet");
+    expect(second.modelPickerText()).toContain("Sonnet");
     second.unmount();
   });
 
@@ -509,9 +551,9 @@ describe("外部智能体卡片的开关与模型行", () => {
     const key = externalAgentCacheKey(item);
     const view = await mountCard(item);
 
-    await view.chooseModel("sonnet");
+    await view.chooseModel("Sonnet");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
-    expect(view.modelPickerText()).toContain("sonnet");
+    expect(view.modelPickerText()).toContain("Sonnet");
     expect(peekModelSelection(key)).toBe("sonnet");
 
     // 新版本 = 新 key = 新缓存条目：旧版本的发现结论与选择都不该被沿用
@@ -521,7 +563,7 @@ describe("外部智能体卡片的开关与模型行", () => {
 
     await loadModelEntry(nextKey, { backend: item.backend, program: item.program }, async () => THINKING_DISCOVERY);
     await nextTick();
-    expect(view.modelPickerText()).toContain("opus");
+    expect(view.modelPickerText()).toContain("Opus");
 
     view.unmount();
   });

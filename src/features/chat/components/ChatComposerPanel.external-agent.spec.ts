@@ -72,7 +72,18 @@ describe("ChatComposerPanel 外部智能体会话用自己的模型清单", () =
       ],
       externalModelValue: "openai/gpt-5",
     });
-    expect(html).toContain("gpt-5");
+    // 选中项显示 CLI 自报的备注名，不是驱动参数里的模型键
+    expect(html).toContain("GPT-5");
+    expect(html, "模型键不该出现在界面上").not.toContain("openai/gpt-5");
     expect(html, "外部会话里不许再出现 PAI 的模型").not.toContain("internal-model-marker");
+  });
+
+  it("CLI 没报 name（label 回退成 id）时照旧显示模型键，不重复写一遍", async () => {
+    const html = await render({
+      externalAgentActive: true,
+      externalModelOptions: [{ id: "gemini-3-pro-preview", label: "gemini-3-pro-preview" }],
+      externalModelValue: "gemini-3-pro-preview",
+    });
+    expect(html).toContain("gemini-3-pro-preview");
   });
 });

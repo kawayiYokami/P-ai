@@ -181,17 +181,36 @@ function splitModelId(id: string): { group: string; name: string } {
  * 一个模型项。档位是模型自己的属性：选择器把它们摊成同一模型下的多个端点，
  * 选中后档位跟着端点 id 一起回来，不再单独给一个下拉。
  * `default` = 不覆盖 CLI 自己的配置。
+ *
+ * `displayName` 是备注名（CLI 自报的商品名，如 `Qwen4-Max`）：选择器的模型名与触发器
+ * 一律优先用它，否则界面上露出来的是 `qmodel_latest` 这类内部键名。
  */
-function pickerModelItem(name: string, levels: ExternalAgentThinkingLevel[]): ApiModelConfigItem {
+function pickerModelItem(
+  name: string,
+  levels: ExternalAgentThinkingLevel[],
+  displayName?: string,
+): ApiModelConfigItem {
   const efforts = (levels || []).map((level) => String(level?.value || "").trim()).filter(Boolean);
   return {
     model: name,
+    displayName,
     enableImage: false,
     enableTools: false,
     temperature: 0,
     contextWindowTokens: 0,
     reasoningEfforts: [NO_EFFORT, ...efforts],
   };
+}
+
+/**
+ * 备注名只在 CLI 真的报了名字时才写：`label` 与 `id` 相同说明对端没给 `name`
+ * （后端已按 id 回退，见 `parse_acp_models_block`），这种情况下没有备注名，
+ * 留空让选择器按模型 id 显示，别把 id 原样再抄一遍当名字。
+ */
+function modelDisplayName(option: { id: string; label?: string }): string | undefined {
+  const label = String(option?.label || "").trim();
+  const id = String(option?.id || "").trim();
+  return label && label !== id ? label : undefined;
 }
 
 /**
@@ -217,7 +236,7 @@ const pickerProviders = computed<ApiProviderConfigItem[]>(() => {
     if (!id) continue;
     const { group, name } = splitModelId(id);
     const list = buckets.get(group) ?? [];
-    list.push(pickerModelItem(name, option.thinkingLevels));
+    list.push(pickerModelItem(name, option.thinkingLevels, modelDisplayName({ id, label: option.label })));
     buckets.set(group, list);
   }
 

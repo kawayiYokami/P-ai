@@ -1074,22 +1074,32 @@ function splitExternalModelId(id: string): { providerId: string; modelName: stri
 }
 
 /**
+ * 备注名只在 CLI 真的报了名字时才带：`label` 与 `id` 相同说明对端没给 `name`，
+ * 后端已按 id 回退，这时没有备注名，留空让选择器按模型 id 显示。
+ */
+function externalModelDisplayName(option: { id: string; label?: string }): string | undefined {
+  const label = String(option?.label || "").trim();
+  const id = String(option?.id || "").trim();
+  return label && label !== id ? label : undefined;
+}
+
+/**
  * 把 CLI 自报的清单包成模型选择器吃的那棵树：按 `provider/model` 的前缀分供应商。
  *
  * 复用同一个 `ChatModelPicker`，不另造控件——外部会话的模型选择与内置会话
  * 在交互上该是同一个东西，只换数据来源。
  */
 const externalModelProviders = computed<ApiProviderConfigItem[]>(() => {
-  const groups = new Map<string, string[]>();
+  const groups = new Map<string, Array<{ modelName: string; displayName?: string }>>();
   for (const option of props.externalModelOptions || []) {
     const id = String(option?.id || "").trim();
     if (!id) continue;
     const { providerId, modelName } = splitExternalModelId(id);
     const bucket = groups.get(providerId) ?? [];
-    bucket.push(modelName);
+    bucket.push({ modelName, displayName: externalModelDisplayName({ id, label: option?.label }) });
     groups.set(providerId, bucket);
   }
-  return [...groups.entries()].map(([providerId, modelNames]) => ({
+  return [...groups.entries()].map(([providerId, modelEntries]) => ({
     id: `${EXTERNAL_PICKER_PROVIDER_PREFIX}-${providerId}`,
     name: providerId,
     requestFormat: "openai" as const,
@@ -1100,8 +1110,10 @@ const externalModelProviders = computed<ApiProviderConfigItem[]>(() => {
     baseUrl: "",
     apiKeys: [],
     cachedModelOptions: [],
-    models: modelNames.map((modelName) => ({
+    models: modelEntries.map(({ modelName, displayName }) => ({
       model: modelName,
+      // 备注名：CLI 自报的商品名（如 `Qwen4-Max`），选择器优先显示它而不是内部模型键
+      displayName,
       enableImage: false,
       enableTools: false,
       temperature: 0,
