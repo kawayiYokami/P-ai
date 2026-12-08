@@ -444,13 +444,13 @@
           <div
             v-for="(line, index) in peekLines"
             :key="index"
-            class="line-clamp-3 whitespace-pre-wrap break-words text-caption leading-relaxed text-base-content/75"
+            class="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-base-content/75"
             :class="index > 0 ? 'mt-1.5' : ''"
           >
             <strong v-if="line.speaker" class="font-medium text-base-content/55">{{ line.speaker }}：</strong>{{ line.text }}
           </div>
         </template>
-        <div v-else class="text-caption leading-relaxed text-base-content/55">
+        <div v-else class="text-sm leading-relaxed text-base-content/55">
           {{ t("chat.conversationNoPreview") }}
         </div>
       </div>
