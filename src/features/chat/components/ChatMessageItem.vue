@@ -55,17 +55,14 @@
           v-memo="activityPanelMemoKey(block)"
           class="flex flex-col opacity-90"
         >
-          <details
-            ref="activityDetailsRef"
-            class="collapse rounded-none min-w-55"
-            :class="{ 'pointer-events-none': !showActivityPanel(block) }"
-            :open="activityPanelOpen(block)"
-            @toggle="onActivityToggle"
+          <button
+            type="button"
+            class="group flex min-h-0 w-full items-center gap-1.5 px-0 py-0.5 text-left text-xs font-normal text-base-content/55"
+            :class="showActivityPanel(block) ? 'hover:bg-base-200 cursor-pointer' : 'cursor-default pointer-events-none'"
+            :aria-expanded="showActivityPanel(block) ? activityPanelOpen(block) : undefined"
+            data-selection-ignore="true"
+            @click="toggleActivityPanel(block)"
           >
-            <summary
-              class="collapse-title group px-0 py-0.5 min-h-0 text-xs font-normal flex items-center gap-1.5 text-base-content/55"
-              :class="showActivityPanel(block) ? 'hover:bg-base-200 cursor-pointer' : 'cursor-default'"
-            >
               <!-- 内容不设 flex-1：箭头要紧跟文字后面，而不是被推到行尾 -->
               <span class="flex min-w-0 items-center gap-1.5">
                 <!-- 外壳常驻：盒子几何与字体度量全在外壳上，只有「运行中」挂胶囊修饰类。
@@ -103,66 +100,64 @@
                   </template>
                 </span>
               </span>
-              <AppLoading
-                v-if="activityExpanding"
-                size="xs"
-                class="text-base-content/60 shrink-0"
-              />
               <!-- 箭头只在悬停这一行时露出来，平时不占视觉 -->
-              <AppIcon name="chevron-right"
-                v-else-if="showActivityPanel(block)"
+              <AppIcon
+                name="chevron-right"
+                v-if="showActivityPanel(block)"
                 class="h-3.5 w-3.5 shrink-0 opacity-0 transition-all duration-150 group-hover:opacity-60"
                 :class="{ 'rotate-90': activityPanelOpen(block) }"
               />
-            </summary>
-          </details>
+          </button>
         </div>
       </template>
       <template #activity-panel>
         <div v-memo="activityPanelMemoKey(block)" class="min-w-0">
-          <Transition
-            :css="false"
-            @enter="handleAnimateEnter"
-            @leave="animateLeave"
-            @enter-cancelled="handleCleanupAnimation"
-            @leave-cancelled="handleCleanupAnimation"
+          <!-- 展开/收起走纯 CSS grid 行轨道过渡（与 CollapsibleGroup 同款）：
+               快速连点只切换目标类，浏览器从当前帧原地反转，不需要 rAF 或定时器兜底。 -->
+          <div
+            v-if="showActivityPanel(block)"
+            class="ecall-activity-panel-shell"
+            :class="{ 'is-open': activityPanelOpen(block) }"
+            @transitionend="onActivityPanelTransitionEnd"
           >
-            <div
-              v-if="showActivityPanel(block) && activityPanelOpen(block)"
-              class="px-0 pb-1 text-xs text-base-content"
-            >
-              <!-- 按钮锚在这块盒子底部（absolute），不再 sticky 到外层滚动容器：
-                   流式期间盒子高度、贴底滚动、虚拟列表每帧都在变，sticky 的参照每帧重算，按钮就跟着跳。
-                   盒子加 relative 提供定位参照；`span` 里的变量既给时间线留出按钮高度的底部留白，
-                   也保证「留白 = 按钮实际高」只有一个数字。 -->
-              <div class="relative flex flex-col [--ecall-activity-collapse-h:2rem]" data-activity-panel-box>
-                <ActivityTimeline
-                  class="pb-[var(--ecall-activity-collapse-h)]"
-                  :style="activityMaskStyle"
-                  :items="presentedActivityItems"
-                  :dark="markdownIsDark"
-                  :state="activityTimelineState"
-                  :selection-mode="props.selectionModeEnabled"
-                  :conversation-id="props.activeConversationId"
-                  :message-id="activityMessageId"
-                  :agent-name-map="props.agentNameMap"
-                  :follow-height="props.block.isStreaming === true"
-                  @item-expanded="onTimelineItemExpanded"
-                />
-                <div class="absolute inset-x-0 bottom-0 z-10 px-1">
-                  <button
-                    type="button"
-                    class="flex h-7 w-full items-center justify-center rounded-full border border-base-content/10 bg-base-200 text-xs text-base-content/60 transition-colors hover:border-base-content/20 hover:bg-base-300 hover:text-base-content"
-                    data-selection-ignore="true"
-                    @pointerdown.stop.prevent="closeActivityDetails(true)"
-                    @click.stop
-                  >
-                    {{ t("common.collapse") }}
-                  </button>
+            <div class="ecall-activity-panel-inner">
+              <div
+                v-if="activityPanelOpen(block) || activityClosing"
+                class="px-0 pb-1 text-xs text-base-content"
+              >
+                <!-- 按钮锚在这块盒子底部（absolute），不再 sticky 到外层滚动容器：
+                     流式期间盒子高度、贴底滚动、虚拟列表每帧都在变，sticky 的参照每帧重算，按钮就跟着跳。
+                     盒子加 relative 提供定位参照；`span` 里的变量既给时间线留出按钮高度的底部留白，
+                     也保证「留白 = 按钮实际高」只有一个数字。 -->
+                <div class="relative flex flex-col [--ecall-activity-collapse-h:2rem]" data-activity-panel-box>
+                  <ActivityTimeline
+                    class="pb-[var(--ecall-activity-collapse-h)]"
+                    :style="activityMaskStyle"
+                    :items="presentedActivityItems"
+                    :dark="markdownIsDark"
+                    :state="activityTimelineState"
+                    :selection-mode="props.selectionModeEnabled"
+                    :conversation-id="props.activeConversationId"
+                    :message-id="activityMessageId"
+                    :agent-name-map="props.agentNameMap"
+                    :follow-height="props.block.isStreaming === true"
+                    @item-expanded="onTimelineItemExpanded"
+                  />
+                  <div class="absolute inset-x-0 bottom-0 z-10 px-1">
+                    <button
+                      type="button"
+                      class="flex h-7 w-full items-center justify-center rounded-full border border-base-content/10 bg-base-200 text-xs text-base-content/60 transition-colors hover:border-base-content/20 hover:bg-base-300 hover:text-base-content"
+                      data-selection-ignore="true"
+                      @pointerdown.stop.prevent="closeActivityPanel"
+                      @click.stop
+                    >
+                      {{ t("common.collapse") }}
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
-          </Transition>
+          </div>
         </div>
       </template>
 
@@ -579,7 +574,6 @@ import { createToolCallPresentation } from "../utils/tool-call-presentation";
 import { parseToolCallResultStatus } from "../utils/toolcall-preview";
 import { generateShareFromMessageIds } from "../utils/share-generator";
 import { frontendDispatchElapsedByMessageId } from "../composables/use-chat-flow-frontend-dispatch";
-import { useCollapseTransition } from "../composables/use-collapse-transition";
 import { createGradualHeight, observeGradualContent } from "../composables/use-gradual-height";
 import { displayFileName, extraTextReferenceDisplayParts } from "../utils/chat-attachment-display";
 import { formatRecentRelativeTime } from "../../shared/utils/relative-time";
@@ -653,7 +647,6 @@ function handleWrapUpActionClick(actionText: string) {
   if (!text) return;
   emit("wrapUpAction", { text });
 }
-const { animateEnter, animateLeave, cleanupAnimation } = useCollapseTransition();
 const {
   assistantBubbleBackgroundEnabled,
   chatTimeDisplayMode,
@@ -668,9 +661,8 @@ const {
 });
 const resolvedImageSrcMap = ref<Record<string, string>>({});
 const markdownContainerRef = ref<HTMLElement | null>(null);
-const activityDetailsRef = ref<HTMLDetailsElement | null>(null);
 const activityExpanded = ref(false);
-const activityExpanding = ref(false);
+const activityClosing = ref(false);
 
 // ── 第二行「更新条」：状态条与过程条共用一个出口，FIFO 顺序播放 ──
 // 队列本身不依赖 Vue（纯模块，可单测），这里只做接线与渲染。
@@ -879,11 +871,6 @@ const assistantCreatedAtText = computed(() => {
 const remoteImHeaderStatusText = computed(() => (
   props.block.remoteImOrigin ? assistantStreamingHeaderStatus(props.block) : ""
 ));
-
-function detailsOpenFromEvent(event: Event): boolean {
-  const target = event.target;
-  return target instanceof HTMLDetailsElement ? target.open : false;
-}
 
 function messageName(block: ChatMessageBlock): string {
   if (block.remoteImOrigin) {
@@ -1185,62 +1172,37 @@ function activityPanelOpen(block: ChatMessageBlock): boolean {
   return activityExpanded.value || activityShouldAutoExpand(block);
 }
 
-function onActivityToggle(event: Event): void {
-  const nextOpen = detailsOpenFromEvent(event);
-  if (nextOpen && !activityExpanded.value) {
-    activityExpanding.value = true;
-    requestAnimationFrame(() => {
-      activityExpanded.value = true;
-      emit("activityToggle", { blockId: String(props.block.id || ""), open: true });
-    });
+function prefersReducedMotion(): boolean {
+  return typeof window !== "undefined"
+    && typeof window.matchMedia === "function"
+    && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function toggleActivityPanel(block: ChatMessageBlock): void {
+  if (!showActivityPanel(block)) return;
+  if (activityExpanded.value) {
+    closeActivityPanel();
     return;
   }
-  if (!nextOpen && activityExpanded.value) {
-    activityExpanding.value = false;
-    activityExpanded.value = false;
-    resetTimelineItemExpansion();
-    emit("activityToggle", { blockId: String(props.block.id || ""), open: false });
-  }
+  activityClosing.value = false;
+  activityExpanded.value = true;
+  emit("activityToggle", { blockId: String(props.block.id || ""), open: true });
 }
 
-function handleAnimateEnter(element: Element, done: () => void): void {
-  const el = element as HTMLElement;
-  // 内容挂载与首帧渲染（每条思考都要解析 markdown）都挤在这一帧里，展开动画若同帧起跑，
-  // 观感就是「点一下、卡住、然后突然跳出来」。先把面板按住两帧：这期间标题行在转圈，
-  // 内容已在高度 0 下建完并完成布局，之后再开始展开。
-  el.style.height = "0px";
-  el.style.overflow = "hidden";
-  el.style.opacity = "0";
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      if (!el.isConnected) {
-        activityExpanding.value = false;
-        done();
-        return;
-      }
-      animateEnter(el, () => {
-        activityExpanding.value = false;
-        done();
-      });
-    });
-  });
-}
-
-function handleCleanupAnimation(element: Element): void {
-  activityExpanding.value = false;
-  cleanupAnimation(element);
-}
-
-function closeActivityDetails(silent = false): void {
-  const details = activityDetailsRef.value;
-  if (details instanceof HTMLDetailsElement) {
-    details.open = false;
-  }
-  activityExpanding.value = false;
+function closeActivityPanel(): void {
+  if (!activityExpanded.value) return;
+  // 收起过渡期间保留内层 DOM，transitionend 结束后再卸载；降级无动画时直接卸载
+  activityClosing.value = !prefersReducedMotion();
   activityExpanded.value = false;
   resetTimelineItemExpansion();
-  if (silent) return;
   emit("activityToggle", { blockId: String(props.block.id || ""), open: false });
+}
+
+function onActivityPanelTransitionEnd(event: TransitionEvent): void {
+  if (event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") return;
+  if (!activityExpanded.value) {
+    activityClosing.value = false;
+  }
 }
 
 function hasActivityReasoning(block: ChatMessageBlock): boolean {
@@ -1341,7 +1303,7 @@ function activityPanelMemoKey(block: ChatMessageBlock): unknown[] {
     showActivityPanel(block),
     activityExpanded.value,
     activityPanelOpen(block),
-    activityExpanding.value,
+    activityClosing.value,
     // 第二行现在是队列驱动的一个出口：不纳入它，流式中摘要行会冻在首帧
     displayedStatusEntry.value?.kind || "",
     displayedStatusText.value,
@@ -2544,6 +2506,36 @@ function openAttachmentPath(path: string) {
   display: block;
   width: 100%;
   max-width: none;
+}
+
+/* 活动面板展开/收起：纯 CSS grid 行轨道过渡，可任意连点原地反转；
+   内层用 overflow: clip 裁切 0fr 溢出而不创建滚动容器，保证内部思考标题 sticky 吸顶正常生效。 */
+.ecall-activity-panel-shell {
+  display: grid;
+  grid-template-rows: 0fr;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  opacity: 0;
+  transition:
+    grid-template-rows 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 140ms ease-out;
+}
+
+.ecall-activity-panel-shell.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.ecall-activity-panel-inner {
+  min-height: 0;
+  min-width: 0;
+  overflow: clip;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ecall-activity-panel-shell {
+    transition: none;
+  }
 }
 
 </style>

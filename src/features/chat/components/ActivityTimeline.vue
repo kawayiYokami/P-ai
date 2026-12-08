@@ -340,23 +340,40 @@ function markFoldTransition(): void {
   foldReleaseUntil = performance.now() + FOLD_MS + 100;
 }
 
-/** 过渡结束清内联高度，交回布局。只认 transitionend，不用定时器。 */
+const activeFoldSettleListeners = new WeakMap<HTMLElement, (e: TransitionEvent) => void>();
+
+/** 取消该元素上未落定的旧折叠监听与过渡，避免连点时新旧 transitionend 互相打架。 */
+function cancelFoldSettle(el: HTMLElement): void {
+  const prev = activeFoldSettleListeners.get(el);
+  if (prev) {
+    el.removeEventListener("transitionend", prev);
+    activeFoldSettleListeners.delete(el);
+  }
+  el.style.transition = "";
+}
+
+/** 过渡结束清内联高度，交回布局。只认自身 height 的 transitionend，不用定时器。 */
 function settleHeight(el: HTMLElement): void {
-  el.addEventListener("transitionend", () => {
-    el.style.transition = "";
+  const onEnd = (e: TransitionEvent) => {
+    if (e.target !== el || e.propertyName !== "height") return;
+    cancelFoldSettle(el);
     el.style.maxHeight = "";
     el.style.height = "";
-  }, { once: true });
+  };
+  activeFoldSettleListeners.set(el, onEnd);
+  el.addEventListener("transitionend", onEnd);
 }
 
 /** 收起 → 展开：钉住当前高，读全文高，切到展开态，再过渡过去。 */
 function expandFold(el: HTMLElement, applyOpen: () => void): void {
   markFoldTransition();
+  cancelFoldSettle(el);
   const rect = el.getBoundingClientRect();
   const start = rect.height;
   // 与整体面板同一口径：长思考只展开到露出为止，超出屏幕的部分不参与过渡，
   // 否则同样的 200ms 里要冲过上千像素，看上去就是直接跳出来。
   const target = Math.min(el.scrollHeight, Math.max(0, window.innerHeight - rect.top));
+  el.style.maxHeight = "";
   el.style.height = `${start}px`;
   applyOpen();
   // 高度没变就没有过渡可等，内联高度也别留着
@@ -378,10 +395,13 @@ function expandFold(el: HTMLElement, applyOpen: () => void): void {
  */
 function collapseFold(el: HTMLElement, applyClosed: () => void): void {
   markFoldTransition();
+  cancelFoldSettle(el);
   const current = el.getBoundingClientRect().height;
   // 短思考的自然高比收起档还矮，取小的那个，落定后不会被撑到四行
   const target = Math.min(reasoningCollapsedLimit(el), el.scrollHeight);
   if (Math.abs(target - current) < 1) {
+    el.style.maxHeight = "";
+    el.style.height = "";
     applyClosed();
     return;
   }
