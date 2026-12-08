@@ -3570,7 +3570,7 @@ maxOutputTokens = 8192
         assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
             "版本必须推进到 12"
         );
 
@@ -3757,7 +3757,7 @@ platform = "feishu"
         assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS
+            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES
         );
 
         let providers = state.config_path.with_file_name("providers");
@@ -4125,7 +4125,7 @@ model = "grok-5"
 
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
             "读不出来也照常推进版本：迁移不允许失败，也没有『下次重试』这条出路"
         );
         assert_eq!(
@@ -4201,7 +4201,7 @@ model = "grok-4"
         assert!(legacy_toml.exists(), "旧 TOML 留在原地，迁移不删不改");
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS
+            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES
         );
     }
 
@@ -4667,7 +4667,7 @@ maxOutputTokens = 8192
         assert!(run_app_data_migrations_with_state(&state, &AppConfig::default()));
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
             "版本必须推进到 12"
         );
 
@@ -4801,7 +4801,7 @@ maxOutputTokens = 8192
         let _ = run_app_data_migrations_with_state(&state, &AppConfig::default());
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
             "读不出来也照常推进版本"
         );
         assert!(legacy_path.is_dir(), "迁移不许动旧数据");
@@ -4934,7 +4934,7 @@ maxOutputTokens = 8192
         );
         assert_eq!(
             state_service_get_data_migration_version(&state).expect("读迁移版本"),
-            DATA_MIGRATION_VERSION_V11_CONFIG_IMPLICIT_MIGRATIONS,
+            DATA_MIGRATION_VERSION_V12_REMOTE_CONTACT_WORKSPACES,
             "写失败也照常推进版本：迁移不允许失败，也没有『下次重试』"
         );
     }
