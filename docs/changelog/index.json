@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-06T12:48:00.035Z",
-  "latestVersion": "v0.99.8",
+  "generatedAt": "2026-12-08T11:32:00.385Z",
+  "latestVersion": "v0.99.9",
   "releases": [
+    {
+      "version": "v0.99.9",
+      "path": "docs/changelog/releases/v0.99.9.md",
+      "summary": "远程联系人的工作区改成跟着会话走：以前工作区挂在联系人身上，现在每个会话各有一份，权限只有「只读」和「完全」两档、新建时一律只读，不会自己提权；远程会话的工作区面板里不再出现工作树与分支选择器，从侧边栏给远程会话设工作区会直接提示不支持；这类会话也不再套用当前项目的 `AGENTS.md` / `CLAUDE.md`。升级时旧的工作区会自动搬到对应会话，搬完不再保留旧数据"
+    },
     {
       "version": "v0.99.8",
       "path": "docs/changelog/releases/v0.99.8.md",
