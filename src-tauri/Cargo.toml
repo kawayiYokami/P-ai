@@ -1,6 +1,7 @@
 # 外部 agent 执行者是独立 crate（AGENTS.md R1：新功能域不并进主编译单元）。
 [workspace]
 members = [
+    "crates/pai-exec",
     "crates/window-event-routing",
     "crates/external-agent",
     "crates/external-agent-core",
@@ -59,6 +60,7 @@ tauri-plugin-log = "=2.10.2"
 time = { version = "=0.3.55", features = ["local-offset"] }
 rmcp = { version = "=3.11.0", features = ["auth", "client", "macros", "transport-child-process", "transport-io", "transport-streamable-http-client", "transport-streamable-http-client-reqwest"] }
 async-trait = "=0.1.92"
+pai-exec = { path = "crates/pai-exec" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "process", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
 tokio-tungstenite = { version = "=0.30.0", features = ["rustls-tls-webpki-roots"] }

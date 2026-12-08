@@ -868,6 +868,37 @@ async fn run_tool_smart_review(
     }))
 }
 
+/// 执行层错误 → 工具结果。三条对外语义只在这里落地（R6）：
+///
+/// - `Cancelled`：交上层按「被打断」收口，不当作工具失败；
+/// - `TimedOut`：如实回报成 `timedOut: true` 的结果（输出为空，stderr 带清理细节）；
+/// - 其余：按普通失败上抛，文案由执行层生成。
+fn terminal_exec_error_outcome(
+    error: ExecutionError,
+) -> Result<serde_json::Value, String> {
+    match error {
+        ExecutionError::Cancelled => Err(CHAT_ABORTED_BY_USER_ERROR.to_string()),
+        ExecutionError::TimedOut { duration_ms } => {
+            let message = ExecutionError::TimedOut { duration_ms }.message();
+            let stderr_truncated = message.len() > DEFAULT_OUTPUT_BYTES_CAP;
+            let stderr_bytes = prefix_cap(message.into_bytes(), Some(DEFAULT_OUTPUT_BYTES_CAP));
+            Ok(serde_json::json!({
+                "ok": false,
+                "exitCode": -1,
+                "stdout": "",
+                "stderr": terminal_decode_output_bytes(&stderr_bytes),
+                "aggregatedOutput": "",
+                "durationMs": duration_ms,
+                "timedOut": true,
+                "truncated": stderr_truncated,
+                "stdoutTruncated": false,
+                "stderrTruncated": stderr_truncated
+            }))
+        }
+        other => Err(other.message()),
+    }
+}
+
 async fn builtin_shell_exec(
     state: &AppState,
     session_id: &str,
@@ -1321,48 +1352,27 @@ async fn builtin_shell_exec(
         }));
     }
 
-    // 前台 exec 的停止判据：启动时把本轮自己的请求号带走，交给阻塞后端随身比对。
-    // 不能只带会话 id 让后端反查——轮次收尾会摘掉在跑登记，那时再查就什么也查不到。
-    let mut stop_request_ids = inflight_round_request_ids(state, &normalized_session);
-    if stop_request_ids.is_empty() {
-        // 兜底：会话键与登记键不一致时按会话找（三段键走上一条即命中，这里只兜普通情形）。
-        if let Some(conversation_id) = delegate_session_conversation_id(&normalized_session) {
-            stop_request_ids = inflight_round_request_ids_by_conversation(state, &conversation_id);
-        }
-    }
+    // 终止条件：超时 + 本调用作用域的取消令牌。令牌由工具循环下发（task_local），
+    // 取不到就退化成纯超时——内部 helper 调用本来就没有取消语义。
+    let expiration = match current_exec_cancellation_token() {
+        Some(cancellation) => pai_exec::ExecExpiration::TimeoutOrCancellation {
+            timeout: std::time::Duration::from_millis(timeout_ms),
+            cancellation,
+        },
+        None => pai_exec::ExecExpiration::Timeout(std::time::Duration::from_millis(timeout_ms)),
+    };
     let execution_result = run_command_in_workspace(
         state,
         &normalized_session,
         cmd,
         &execution_cwd,
-        timeout_ms,
+        expiration,
         is_read_whitelist,
-        stop_request_ids,
     )
     .await;
     let execution = match execution_result {
         Ok(execution) => execution,
-        Err(err) if err == TERMINAL_EXEC_ABORTED => {
-            // 用户打断：交上层按「被打断」收口，不当作工具失败。
-            return Err(CHAT_ABORTED_BY_USER_ERROR.to_string());
-        }
-        Err(err) if terminal_is_timeout_error(&err) => {
-            let stderr_truncated = err.len() > DEFAULT_OUTPUT_BYTES_CAP;
-            let stderr_bytes = prefix_cap(err.into_bytes(), Some(DEFAULT_OUTPUT_BYTES_CAP));
-            return Ok(serde_json::json!({
-                "ok": false,
-                "exitCode": -1,
-                "stdout": "",
-                "stderr": terminal_decode_output_bytes(&stderr_bytes),
-                "aggregatedOutput": "",
-                "durationMs": timeout_ms,
-                "timedOut": true,
-                "truncated": stderr_truncated,
-                "stdoutTruncated": false,
-                "stderrTruncated": stderr_truncated
-            }));
-        }
-        Err(err) => return Err(err),
+        Err(error) => return terminal_exec_error_outcome(error),
     };
     let ExecutionResult {
         ok,
@@ -1415,6 +1425,33 @@ mod terminal_exec_tests {
     use std::path::PathBuf;
     use std::sync::{Arc, Mutex};
     use tokio::time::{timeout, Duration};
+
+    #[test]
+    fn exec_error_outcome_should_keep_cancelled_and_timed_out_apart() {
+        // 工具层只有这一处把执行层错误翻成对外结果，三条语义必须各自站得住：
+        // 取消交上层收口、超时如实回报成 timedOut 结果、其余按普通失败上抛。
+        let cancelled = terminal_exec_error_outcome(ExecutionError::Cancelled)
+            .expect_err("取消不是工具失败，必须走「被打断」收口");
+        assert_eq!(cancelled, CHAT_ABORTED_BY_USER_ERROR);
+
+        let timed_out = terminal_exec_error_outcome(ExecutionError::TimedOut { duration_ms: 5_000 })
+            .expect("超时必须以结果形式回报，不能上抛成错误");
+        assert_eq!(timed_out["ok"], serde_json::json!(false));
+        assert_eq!(timed_out["exitCode"], serde_json::json!(-1));
+        assert_eq!(timed_out["timedOut"], serde_json::json!(true));
+        assert_eq!(timed_out["durationMs"], serde_json::json!(5_000));
+        assert_eq!(timed_out["stdout"], serde_json::json!(""));
+        assert_eq!(timed_out["stdoutTruncated"], serde_json::json!(false));
+        assert_eq!(timed_out["truncated"], serde_json::json!(false));
+        let stderr = timed_out["stderr"]
+            .as_str()
+            .expect("超时结果必须带 stderr 文案");
+        assert!(stderr.contains("timed out after 5000ms"), "实际: {stderr}");
+
+        let failed = terminal_exec_error_outcome(ExecutionError::Failed("拉起失败".to_string()))
+            .expect_err("执行失败必须上抛");
+        assert_eq!(failed, "拉起失败");
+    }
 
     #[test]
     fn background_shell_id_should_be_short_and_increasing() {

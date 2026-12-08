@@ -1,74 +1,74 @@
 #[derive(Debug, Clone, Copy)]
-enum ExecutionBackendKind {
-    #[cfg(target_os = "windows")]
-    WindowsJobBackend,
-    #[cfg(not(target_os = "windows"))]
-    ProcessBackend,
-}
-
-#[derive(Debug, Clone, Copy)]
-struct ExecutionManager {
-    backend: ExecutionBackendKind,
-}
+struct ExecutionManager;
 
 impl ExecutionManager {
     fn from_state(_state: &AppState) -> Self {
-        #[cfg(target_os = "windows")]
-        {
-            return Self {
-                backend: ExecutionBackendKind::WindowsJobBackend,
-            };
-        }
-
-        #[cfg(not(target_os = "windows"))]
-        Self {
-            backend: ExecutionBackendKind::ProcessBackend,
-        }
+        Self
     }
 
     async fn run(
         &self,
         state: &AppState,
         request: ExecutionRequest,
-    ) -> Result<ExecutionResult, String> {
+    ) -> Result<ExecutionResult, ExecutionError> {
         // Defense in depth: backend entrance re-checks cwd policy unless the
         // request is explicitly exempt. The exempt path is for trusted callers
         // that already resolved cwd through their own workspace checks.
         if !request.cwd_policy_exempt {
             assert_cwd_allowed(state.clone(), request.session_id.clone(), request.cwd.clone())
-                .await?;
+                .await
+                .map_err(ExecutionError::Failed)?;
         }
         let runtime_shell = terminal_shell_for_state(state);
-        match self.backend {
-            #[cfg(target_os = "windows")]
-            ExecutionBackendKind::WindowsJobBackend => {
-                exec_run_with_windows_job_backend(&runtime_shell, &request, state.clone()).await
-            }
-            #[cfg(not(target_os = "windows"))]
-            ExecutionBackendKind::ProcessBackend => {
-                exec_run_with_process_backend(&runtime_shell, &request).await
-            }
-        }
+        let command = exec_build_command(&runtime_shell, &request);
+        pai_exec::run(command, request.expiration)
+            .await
+            .map_err(execution_error_from)
     }
 }
 
+/// 按 shell 类型备好命令行；起进程、等退出、杀树都交给 `pai_exec`。
+fn exec_build_command(
+    shell: &TerminalShellProfile,
+    request: &ExecutionRequest,
+) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(&shell.path);
+    for arg in &shell.args_prefix {
+        command.arg(arg);
+    }
+    #[cfg(target_os = "windows")]
+    {
+        command.current_dir(exec_windows_process_compatible_path(&request.cwd));
+        terminal_apply_windows_utf8_env(&mut command);
+        command.arg(exec_windows_wrap_command_for_shell(shell, &request.command));
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        command.current_dir(&request.cwd);
+        command.arg(&request.command);
+    }
+    command
+}
+
+/// 在会话工作区里跑一条命令。
+///
+/// `expiration` 是唯一的终止条件：调用方给纯超时（内部 helper）或超时+取消令牌（前台 exec）。
+/// 执行层不认识会话、轮次、请求号，也不查任何登记表。
 async fn run_command_in_workspace(
     state: &AppState,
     session_id: &str,
     command: &str,
     cwd: &std::path::Path,
-    timeout_ms: u64,
+    expiration: pai_exec::ExecExpiration,
     cwd_policy_exempt: bool,
-    stop_request_ids: Vec<String>,
-) -> Result<ExecutionResult, String> {
+) -> Result<ExecutionResult, ExecutionError> {
     let manager = ExecutionManager::from_state(state);
     let request = ExecutionRequest {
         session_id: session_id.to_string(),
         command: command.to_string(),
         cwd: cwd.to_path_buf(),
-        timeout_ms,
+        expiration,
         cwd_policy_exempt,
-        stop_request_ids,
     };
     manager.run(state, request).await
 }

@@ -579,7 +579,7 @@ fn automation_spawn(
                 )),
             }
             // 无论入 job 成功与否都必须恢复：进程是以挂起态创建的。
-            if let Err(err) = exec_windows_resume_primary_thread(pid) {
+            if let Err(err) = exec_windows_resume_process(pid) {
                 return Err(format!("恢复挂起的自动化进程失败，id={task_id}，error={err}"));
             }
         }

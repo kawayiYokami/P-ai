@@ -238,10 +238,6 @@ fn truncate_terminal_output(bytes: &[u8]) -> (String, bool) {
     )
 }
 
-fn terminal_is_timeout_error(err: &str) -> bool {
-    err.to_ascii_lowercase().contains("timed out after")
-}
-
 #[cfg(test)]
 mod terminal_output_decode_tests {
     use super::*;

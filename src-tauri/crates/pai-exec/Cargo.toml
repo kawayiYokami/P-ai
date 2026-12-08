@@ -1,0 +1,29 @@
+[package]
+name = "pai-exec"
+version = "0.1.0"
+edition = "2021"
+description = "前台命令执行：起进程、等退出，超时或取消时杀掉整棵进程树"
+
+[dependencies]
+tokio = { version = "=1.54.1", features = ["process", "io-util", "time", "sync"] }
+tokio-util = { version = "=0.7.20", features = ["rt"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
+[dev-dependencies]
+tokio = { version = "=1.54.1", features = [
+  "rt-multi-thread",
+  "macros",
+  "process",
+  "io-util",
+  "time",
+  "sync",
+] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = [
+  "Win32_Foundation",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }

@@ -1690,11 +1690,18 @@ async fn tool_review_exec_git_readonly(
             &session_id,
             command,
             &normalized_cwd,
-            timeout_ms,
+            exec_expiration_timeout_ms(timeout_ms),
             false,
-            Vec::new(),
         )
-        .await?;
+        .await
+        .map_err(|err| err.message())?;
+    // 读链路按 DEFAULT_OUTPUT_BYTES_CAP 保留前缀、其余丢弃。审查基于被截断的 diff/log
+    // 会给出错结论，这里显式失败，不静默继续。
+    if execution.stdout.len() > DEFAULT_OUTPUT_BYTES_CAP {
+        return Err(format!(
+            "git 输出超过 {DEFAULT_OUTPUT_BYTES_CAP} 字节上限，已被截断；拒绝以不完整内容继续审查：{command}"
+        ));
+    }
     let stdout = terminal_decode_output_bytes(&execution.stdout);
     let stderr = terminal_decode_output_bytes(&execution.stderr);
     if !execution.ok {

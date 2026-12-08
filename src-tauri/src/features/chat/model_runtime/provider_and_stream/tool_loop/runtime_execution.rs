@@ -401,6 +401,43 @@ fn collect_group_outcomes(
     }
 }
 
+/// 命中停止后给工具调用的收尾窗口。
+///
+/// 执行层的取消分支是同步的（杀树 + 返回 `Cancelled`），一次 poll 就够；这个窗口是给
+/// 「压根不认令牌的工具」的上限——不能让用户点了停止还被它拖住。
+const TOOL_CALL_CANCEL_WINDOW: std::time::Duration = std::time::Duration::from_millis(50);
+
+/// 让一次工具调用与「本轮被要求停止」赛跑：命中停止就先点亮取消令牌，再给工作一个极短的
+/// 收尾窗口，让它真的在 `select!` 里认到取消、杀进程树并返回 `Cancelled`。
+///
+/// **顺序不能反**：令牌必须在工作 Future 被丢弃之前点亮。先丢弃再点亮，执行层那条取消
+/// 分支在生产上一次都跑不到，只剩 Drop 兜底——测试覆盖的路径与生产走的路径就分家了。
+/// 窗口用完仍没结束的调用按「被打断」丢弃，Drop 仍然兜底杀树。
+async fn race_tool_call_with_stop<T>(
+    state: &AppState,
+    request_ids: &[String],
+    cancellation: &tokio_util::sync::CancellationToken,
+    work: impl std::future::Future<Output = T>,
+) -> Option<T> {
+    if request_ids.is_empty() {
+        return Some(work.await);
+    }
+    let mut work = std::pin::pin!(work);
+    loop {
+        if round_stop_requested(state, request_ids) {
+            cancellation.cancel();
+            let _ = tokio::time::timeout(TOOL_CALL_CANCEL_WINDOW, &mut work).await;
+            return None;
+        }
+        let notified = state.chat_stop_notify.notified();
+        tokio::select! {
+            biased;
+            _ = notified => {}
+            value = &mut work => return Some(value),
+        }
+    }
+}
+
 /// 执行一组工具。返回结构里始终带着已经跑完的结果，错误只是其中一个字段。
 async fn execute_prepared_tool_call_group(
     tool_abort_state: Option<&AppState>,
@@ -470,13 +507,19 @@ async fn execute_prepared_tool_call_group(
             .map(|call| {
                 let stop_ids = stop_request_ids.clone();
                 async move {
-                    let execution = execute_prepared_tool_call(tools, on_delta, call);
+                    // 取消令牌按调用作用域下发：执行层（前台 exec）用它在 select 里
+                    // 立刻杀进程树，不必等外层把 Future 丢掉。
+                    let cancellation = tokio_util::sync::CancellationToken::new();
+                    let execution = EXEC_CANCELLATION_TOKEN.scope(
+                        cancellation.clone(),
+                        execute_prepared_tool_call(tools, on_delta, call),
+                    );
                     let Some(state) = tool_abort_state else {
                         return GroupCallOutcome::Finished(execution.await);
                     };
                     // 工具跑完交付结果；本轮被点名就交付「被用户打断」——
                     // 不等那个工具，它跑完跑不完都不关这一轮的事了。
-                    match race_with_chat_stop(state, &stop_ids, execution).await {
+                    match race_tool_call_with_stop(state, &stop_ids, &cancellation, execution).await {
                         Some(result) => GroupCallOutcome::Finished(result),
                         None => GroupCallOutcome::Aborted,
                     }

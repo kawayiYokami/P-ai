@@ -1317,6 +1317,8 @@ fn main() {
             // 再画启动分隔线（它是区分两次启动的判据）。
             runtime_log_flush_pending();
             runtime_log_write_startup_banner();
+            // 执行层 crate 的告警接到同一条日志出口，进程组/作业对象清理失败才有记录。
+            pai_exec::set_warn_handler(|message| runtime_log_warn(message.to_string()));
             match app_handle.state::<AppState>().app_handle.lock() {
                 Ok(mut handle_slot) => {
                     *handle_slot = Some(app_handle.clone());

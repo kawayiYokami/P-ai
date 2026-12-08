@@ -2690,6 +2690,60 @@
         });
     }
 
+    /// 停止信号必须点亮工具调用的取消令牌，而且**要在工作 Future 被丢弃之前**点亮。
+    ///
+    /// 这条用例锁的正是这个顺序：工作体只在令牌被点亮后才收口，并留下「我看到了取消」
+    /// 的标记。若实现退回「先丢 Future 再 cancel()」，标记永远不会被写下——执行层那条
+    /// 取消分支在生产上也就一次都跑不到。
+    #[test]
+    fn stop_signal_cancels_running_tool_call_token() {
+        let state = test_chat_runtime_state();
+        let chat_key = "agent-1::conversation-tool-cancel";
+        test_runtime().block_on(async {
+            register_inflight_chat_abort_handle(&state, chat_key, "req-1", "assistant-1")
+                .expect("register");
+            let round_ids = inflight_round_request_ids(&state, chat_key);
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let work_token = cancellation.clone();
+            let observed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let observed_in_work = observed.clone();
+            let stopper = {
+                let stopper_state = state.clone();
+                let stopper_ids = round_ids.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+                    mark_round_stop_requested(&stopper_state, &stopper_ids).expect("mark stop");
+                })
+            };
+
+            let started = std::time::Instant::now();
+            let outcome = race_tool_call_with_stop(&state, &round_ids, &cancellation, async move {
+                // 模拟执行层：只在令牌被点亮时才收口，并留下「看到了取消」的痕迹。
+                work_token.cancelled().await;
+                observed_in_work.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+            .await;
+            let elapsed = started.elapsed();
+            stopper.await.expect("stopper");
+
+            assert!(outcome.is_none(), "信号先到时必须放弃这次调用");
+            assert!(
+                cancellation.is_cancelled(),
+                "停止信号必须点亮执行层的取消令牌"
+            );
+            assert!(
+                observed.load(std::sync::atomic::Ordering::SeqCst),
+                "工作 Future 必须在被丢弃之前看到取消，否则执行层的取消分支在生产上跑不到"
+            );
+            assert!(
+                // 判据是「没等工具自己返回」：工作体本身是等令牌的，永远等不到就挂到超时。
+                // 上限按调度抖动给足，不贴 20ms 定时器。
+                elapsed < std::time::Duration::from_millis(500),
+                "点亮令牌不许等到工具自己返回，实测 {elapsed:?}"
+            );
+        });
+    }
+
     /// 阶段八（空闲时被停止）：没有任何活可停，也不许写库、不许拖时间。
     #[test]
     fn stop_after_idle_is_noop() {

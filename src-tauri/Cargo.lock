@@ -2051,6 +2051,7 @@ dependencies = [
  "objc2-core-foundation",
  "once_cell",
  "os_info",
+ "pai-exec",
  "parking_lot 0.13.0",
  "pdf_oxide",
  "qrcode",
@@ -5735,6 +5736,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2fbd56f7631767e61784dc43f8580f403f4475bd4aaa4da003e6295e1bab4a7e"
 dependencies = [
  "stable_deref_trait",
+]
+
+[[package]]
+name = "pai-exec"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "tokio-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
