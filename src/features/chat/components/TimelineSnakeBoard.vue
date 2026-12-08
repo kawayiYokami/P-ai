@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import ConversationPeekCard, { type ConversationPeekLine } from "./ConversationPeekCard.vue";
 import TimelinePreviewMarkdown from "./TimelinePreviewMarkdown.vue";
+import { stripPreviewMarkdown, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
 
 type TimelineAnchor = {
   id: string;
   userText: string;
   assistantTail: string;
+  userSpeaker?: string;
+  assistantSpeaker?: string;
   index: number;
   kind?: "message" | "chapter";
 };
@@ -474,6 +478,27 @@ const previewAnchor = computed(() => {
   return props.anchors.find((a) => a.index === idx) ?? null;
 });
 
+const previewMessagePeekLines = computed<ConversationPeekLine[]>(() => {
+  const anchor = previewAnchor.value;
+  if (!anchor || anchor.kind === "chapter") return [];
+  const lines: ConversationPeekLine[] = [];
+  const userText = stripPreviewMarkdown(stripToolcallMarkers(anchor.userText || ""));
+  if (userText) {
+    lines.push({
+      speaker: String(anchor.userSpeaker || "").trim() || undefined,
+      text: userText,
+    });
+  }
+  const assistantText = stripPreviewMarkdown(stripToolcallMarkers(anchor.assistantTail || ""));
+  if (assistantText) {
+    lines.push({
+      speaker: String(anchor.assistantSpeaker || "").trim() || undefined,
+      text: assistantText,
+    });
+  }
+  return lines;
+});
+
 const tooltipW = computed(() => {
   const cardW = layout.value?.cardW ?? PREVIEW_MAX_W;
   return Math.min(PREVIEW_MAX_W, Math.max(280, cardW - PREVIEW_PAD * 2 - 8));
@@ -653,7 +678,11 @@ defineExpose({ containsNode });
         :style="tooltipStyle"
       >
         <div v-if="tooltipBelow" class="mx-auto h-2 w-2 -translate-y-[1px] rotate-45 border-t border-l border-base-300 bg-base-100" />
-        <div class="overflow-hidden rounded-xl border border-base-300 bg-base-100/95 shadow-xl backdrop-blur-md" :style="{ padding: `${PREVIEW_PAD}px` }">
+        <div
+          v-if="previewAnchor.kind === 'chapter'"
+          class="overflow-hidden rounded-xl border border-base-300 bg-base-100/95 shadow-xl backdrop-blur-md"
+          :style="{ padding: `${PREVIEW_PAD}px` }"
+        >
           <div class="flex min-w-0 flex-col overflow-hidden" :style="{ maxHeight: `calc(5 * 1.25rem + ${PREVIEW_GAP}px)` }">
             <span class="block shrink-0 truncate font-semibold leading-5 text-base-content" style="height: 1.25rem; line-height: 1.25rem">
               <TimelinePreviewMarkdown :text="previewAnchor.userText" :clamp="80" />
@@ -667,6 +696,10 @@ defineExpose({ containsNode });
             </span>
           </div>
         </div>
+        <ConversationPeekCard
+          v-else
+          :lines="previewMessagePeekLines"
+        />
         <div v-if="!tooltipBelow" class="mx-auto h-2 w-2 -translate-y-[1px] rotate-45 border-b border-r border-base-300 bg-base-100" />
       </div>
     </Transition>

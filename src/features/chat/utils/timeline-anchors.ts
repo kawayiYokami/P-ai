@@ -14,6 +14,8 @@ export type TimelineAnchor = {
   id: string;
   userText: string;
   assistantTail: string;
+  userSpeaker?: string;
+  assistantSpeaker?: string;
   index: number;
   kind?: "message" | "chapter";
 };
@@ -71,6 +73,7 @@ export function buildTimelineAnchors(
   blocks: ChatMessageBlock[],
   virtualIndexById: Map<string, number>,
   sessionAgentId: string,
+  resolveSpeakerName?: (block: ChatMessageBlock) => string,
 ): TimelineAnchor[] {
   const anchors: TimelineAnchor[] = [];
   for (let i = 0; i < blocks.length; i++) {
@@ -79,6 +82,7 @@ export function buildTimelineAnchors(
     const index = virtualIndexById.get(String(block.id || ""));
     if (index === undefined) continue;
     let assistantTail = "";
+    let assistantSpeaker = "";
     for (let j = i + 1; j < blocks.length; j++) {
       const next = blocks[j]!;
       if (next.isStreaming) continue;
@@ -87,15 +91,19 @@ export function buildTimelineAnchors(
       const tail = timelineAssistantTail(String(next.text || ""));
       if (tail) {
         assistantTail = tail;
+        assistantSpeaker = resolveSpeakerName ? String(resolveSpeakerName(next) || "").trim() : "";
         break;
       }
     }
+    const userSpeaker = resolveSpeakerName ? String(resolveSpeakerName(block) || "").trim() : "";
     anchors.push({
       id: String(block.id || `timeline-${i}`),
       // 纯附件消息 text 为空，时间线预览与无障碍标签回退到附件文件名，避免空白节点。
       userText: String(block.text || "").trim()
         || (block.attachmentFiles || []).map((item) => String(item.fileName || "").trim()).filter(Boolean).join("、"),
       assistantTail,
+      userSpeaker: userSpeaker || undefined,
+      assistantSpeaker: assistantSpeaker || undefined,
       index,
     });
   }

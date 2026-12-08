@@ -3190,7 +3190,7 @@ const hybridSnakeModel = computed<{ anchors: TimelineAnchor[]; targets: HybridSn
   });
   const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
   if (!hasChapterMarks.value) {
-    const anchors = buildTimelineAnchors(blocks, idToVirtual, currentSessionAgentId.value);
+    const anchors = buildTimelineAnchors(blocks, idToVirtual, currentSessionAgentId.value, timelineSpeakerName);
     return {
       anchors,
       targets: anchors.map((anchor) => ({ kind: "message", virtualIndex: anchor.index, blockId: anchor.id })),
@@ -3212,13 +3212,15 @@ const hybridSnakeModel = computed<{ anchors: TimelineAnchor[]; targets: HybridSn
   // 最后一个章节标记之后已加载的消息继续作为节点展示
   const tailStart = lastChapterBlockIndex.value >= 0 ? lastChapterBlockIndex.value + 1 : 0;
   const tailBlocks = blocks.slice(tailStart);
-  const tailAnchors = buildTimelineAnchors(tailBlocks, idToVirtual, currentSessionAgentId.value);
+  const tailAnchors = buildTimelineAnchors(tailBlocks, idToVirtual, currentSessionAgentId.value, timelineSpeakerName);
   for (const tail of tailAnchors) {
     const index = anchors.length;
     anchors.push({
       id: `tail-msg:${tail.id}`,
       userText: tail.userText,
       assistantTail: tail.assistantTail,
+      userSpeaker: tail.userSpeaker,
+      assistantSpeaker: tail.assistantSpeaker,
       index,
       kind: "message",
     });

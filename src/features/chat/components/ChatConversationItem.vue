@@ -435,25 +435,12 @@
 
     <!-- 悬停摘要窗：单行模式停顿 ~180ms 后在行右侧弹出，右侧放不下翻到左侧 -->
     <Teleport to="body">
-      <div
+      <ConversationPeekCard
         v-if="level === 'single' && peekVisible"
-        class="ecall-conv-peek pointer-events-none fixed z-50 w-[260px] rounded-box border border-base-300 bg-base-100 px-3 py-2 text-base-content shadow-lg"
+        class="ecall-conv-peek pointer-events-none fixed z-50 w-[260px]"
         :style="peekStyle"
-      >
-        <template v-if="peekLines.length > 0">
-          <div
-            v-for="(line, index) in peekLines"
-            :key="index"
-            class="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-base-content/75"
-            :class="index > 0 ? 'mt-1.5' : ''"
-          >
-            <strong v-if="line.speaker" class="font-medium text-base-content/55">{{ line.speaker }}：</strong>{{ line.text }}
-          </div>
-        </template>
-        <div v-else class="text-sm leading-relaxed text-base-content/55">
-          {{ t("chat.conversationNoPreview") }}
-        </div>
-      </div>
+        :lines="peekLines"
+      />
     </Teleport>
   </div>
 </template>
@@ -462,6 +449,7 @@
 import { computed, nextTick, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import ConversationPeekCard from "./ConversationPeekCard.vue";
 import FloatingConversationMenu from "./FloatingConversationMenu.vue";
 import type { ChatConversationOverviewItem, ConversationPreviewMessage } from "../../../types/app";
 import type { ConversationPipelineStatus } from "../../shell/composables/use-pipeline-status";
