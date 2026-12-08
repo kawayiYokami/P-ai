@@ -237,6 +237,7 @@ fn runtime_tool_call_requires_serial_execution(
             | "progress"
             | "question"
             | "wrap_up"
+            | "mark_chapter"
             | "remember"
             | "plan"
             | "image_generate"

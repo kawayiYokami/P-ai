@@ -566,6 +566,21 @@ pub(super) fn chat_store_read_messages_before(
     )?))
 }
 
+pub(super) fn chat_store_read_messages_before_until_target(
+    paths: &MessageStorePaths,
+    before_message_id: &str,
+    target_message_id: &str,
+) -> Result<Option<MessageStoreLimitPage>, String> {
+    if !chat_store_exists(paths)? {
+        return Ok(None);
+    }
+    Ok(Some(chat_metadata_store_read_messages_before_until_target(
+        paths,
+        before_message_id,
+        target_message_id,
+    )?))
+}
+
 pub(super) fn chat_store_read_messages_after(
     paths: &MessageStorePaths,
     after_message_id: &str,

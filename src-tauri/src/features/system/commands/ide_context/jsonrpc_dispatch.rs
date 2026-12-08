@@ -168,6 +168,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "conversation.toolResultContent" => ide_chat_tool_result_content_command(state, request.params).await,
         "conversation.messagesBefore" => ide_chat_conversation_messages_before_command(state, request.params).await,
         "conversation.compactionSegmentBefore" => ide_chat_conversation_compaction_segment_before_command(state, request.params).await,
+        "conversation.messagesUntil" => ide_chat_conversation_messages_until_command(state, request.params).await,
         "conversation.messagesAfterAsync" =>
             ide_chat_parse_param_field::<RequestConversationMessagesAfterAsyncInput>(
                 request.params,
@@ -728,6 +729,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "get_tool_result_content" => ide_chat_tool_result_content_command(state, request.params).await,
         "get_active_conversation_messages_before" => ide_chat_conversation_messages_before_command(state, request.params).await,
         "get_active_conversation_compaction_segment_before" => ide_chat_conversation_compaction_segment_before_command(state, request.params).await,
+        "get_active_conversation_messages_until" => ide_chat_conversation_messages_until_command(state, request.params).await,
         "request_conversation_messages_after_async" =>
             ide_chat_parse_param_field::<RequestConversationMessagesAfterAsyncInput>(
                 request.params,
@@ -1188,6 +1190,7 @@ mod web_native_capability_tests {
             "get_tool_result_content",
             "get_active_conversation_messages_before",
             "get_active_conversation_compaction_segment_before",
+            "get_active_conversation_messages_until",
             "conversation.compactionSegmentBefore",
             "request_conversation_messages_after_async",
             "mark_conversation_read",

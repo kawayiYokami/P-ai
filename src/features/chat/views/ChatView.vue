@@ -174,6 +174,18 @@
                     <div v-else-if="item.kind === 'plan_started'" class="divider mt-4 mb-0 text-xs text-base-content/45">
                       <span class="shrink-0 rounded-full border border-base-300 bg-base-100 px-3 py-1 text-base-content/55">{{ t("chat.planStartedDivider") }}</span>
                     </div>
+                    <div
+                      v-else-if="item.kind === 'chapter_divider'"
+                      class="divider mt-4 mb-0 text-xs text-base-content/45"
+                    >
+                      <span
+                        class="inline-flex max-w-full items-center gap-1.5 px-1 text-base-content/50"
+                        :title="item.chapter.summary || item.chapter.title"
+                      >
+                        <AppIcon name="route" class="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+                        <span class="truncate">{{ item.chapter.title }}</span>
+                      </span>
+                    </div>
                     <div v-else-if="item.kind === 'message'"
                       v-memo="[...messageMemoKey(item.block, item.renderId, item.blockIndex, item.compactWithPrevious), agentNameMapSignature]">
                       <div class="ecall-elastic-item-shell">
@@ -370,7 +382,64 @@
               @click.stop
             >
               <OverlayScrollArea ref="timelineScrollerRef" class="min-h-0 flex-1" scroller-class="h-full px-4 py-4">
-              <ul class="timeline timeline-snap-icon max-md:timeline-compact timeline-vertical">
+              <ul v-if="hasChapterMarks" class="timeline timeline-snap-icon max-md:timeline-compact timeline-vertical">
+                <li v-for="(node, nodeIdx) in hybridOverviewEntries" :key="node.key">
+                  <hr v-if="nodeIdx > 0" class="bg-base-300" />
+                  <div class="timeline-middle">
+                    <span
+                      v-if="node.kind === 'chapter'"
+                      class="flex h-6 w-6 items-center justify-center rounded-md border transition-shadow"
+                      :class="node.anchorIndex === activeTimelineIndex
+                        ? 'border-primary bg-primary/15 text-primary ring-2 ring-primary'
+                        : 'border-base-300 bg-base-200 text-base-content/65'"
+                    >
+                      <AppIcon name="route" class="h-3.5 w-3.5" aria-hidden="true" />
+                    </span>
+                    <img
+                      v-else-if="node.entry.avatarUrl"
+                      :src="node.entry.avatarUrl"
+                      alt=""
+                      class="h-6 w-6 rounded-full object-cover transition-shadow"
+                      :class="node.anchorIndex != null && node.anchorIndex === activeTimelineIndex ? 'ring-2 ring-primary' : ''"
+                    />
+                    <span
+                      v-else
+                      class="block h-6 w-6 rounded-full bg-base-300 transition-shadow"
+                      :class="node.anchorIndex != null && node.anchorIndex === activeTimelineIndex ? 'ring-2 ring-primary' : ''"
+                    ></span>
+                  </div>
+                  <button
+                    v-if="node.kind === 'chapter'"
+                    type="button"
+                    class="cursor-pointer rounded-box px-2 py-1 transition-colors hover:bg-base-200/70 hover:text-primary"
+                    :class="nodeIdx % 2 === 1 ? 'timeline-end text-start md:mb-10' : 'timeline-start mb-10 text-start md:text-end'"
+                    @click="handleChapterEntryJump(node.chapter)"
+                  >
+                    <time v-if="formatTimelineTime(node.chapter.createdAt)" class="font-mono text-xs italic opacity-50">{{ formatTimelineTime(node.chapter.createdAt) }}</time>
+                    <div class="text-sm font-medium text-base-content">{{ node.chapter.title }}</div>
+                    <div v-if="node.chapter.summary" class="mt-0.5 text-xs text-base-content/65">{{ node.chapter.summary }}</div>
+                  </button>
+                  <button
+                    v-else
+                    type="button"
+                    class="cursor-pointer rounded-box px-2 py-1 transition-colors hover:bg-base-200/70 hover:text-primary"
+                    :class="node.entry.isOwn ? 'timeline-end text-start md:mb-10' : 'timeline-start mb-10 text-start md:text-end'"
+                    @click="handleTimelineEntryJump(node.entry)"
+                  >
+                    <time v-if="node.entry.time" class="font-mono text-xs italic opacity-50">{{ node.entry.time }}</time>
+                    <div class="text-sm text-base-content/70">{{ node.entry.speaker }}</div>
+                    <div class="text-xs">
+                      <InlineMarkdownText
+                        :text="node.entry.text"
+                        :limit="TIMELINE_TEXT_LIMIT"
+                        :head-ratio="TIMELINE_TEXT_HEAD_RATIO"
+                      />
+                    </div>
+                  </button>
+                  <hr v-if="nodeIdx < hybridOverviewEntries.length - 1" class="bg-base-300" />
+                </li>
+              </ul>
+              <ul v-else class="timeline timeline-snap-icon max-md:timeline-compact timeline-vertical">
                 <li v-for="(entry, index) in visibleTimelineEntries" :key="entry.id">
                   <hr v-if="index > 0" class="bg-base-300" />
                   <div class="timeline-middle">
@@ -1184,6 +1253,8 @@ const props = defineProps<{
   syncWorkspaceBranch?: (workspacePath: string) => Promise<void>;
   draftWorkspaceGitRootCheck?: (path: string) => Promise<boolean>;
   activeAgentId: string; activeConversationId: string; currentTodos: ChatTodoItem[];
+  /** 独立/追问会话宿主直接传入的章节标记（主窗口缺省，从会话列表投影中读取）。 */
+  conversationChapters?: import("../../../types/app").ConversationChapterMark[];
   /** 外部 CLI 执行者的智能体 id：当前会话属于其中之一时，输入区不摆内部模型选择器 */
   externalAgentIds?: string[];
   /**
@@ -1338,7 +1409,7 @@ const emit = defineEmits<{
   (e: "rebindConversationRecipient", payload: { conversationId: string; agentId: string }): void;
   (e: "updateDraftConversation", payload: { conversationId: string; agentId?: string; preferredApiConfigId?: string | null; title?: string | null }): void;
   (e: "createConversation", input?: { title?: string; agentId?: string; copyCurrent?: boolean; importPath?: string; shellWorkspaces?: ShellWorkspace[]; shellWorkMode?: ShellWorkMode; shellAutonomousMode?: boolean }): void;
-  (e: "loadOlderHistory"): void; (e: "loadOlderCompactionSegment"): void; (e: "reachedBottom"): void;
+  (e: "loadOlderHistory"): void; (e: "loadOlderCompactionSegment"): void; (e: "loadOlderUntilMessage", targetMessageId: string): void; (e: "reachedBottom"): void;
   (e: "jumpToConversationBottom"): void;
   (e: "refreshToolReviewMessage", payload: { conversationId: string; messageId: string }): void;
   (e: "selectionActionCopy", payload: { count: number; messageIds: string[]; blocks: ChatMessageBlock[]; conversationId?: string }): void;
@@ -3037,8 +3108,79 @@ function formatTimelineTime(value?: string): string {
 }
 
 // 蛇形时间线锚点：每条「当前会话人格之外的发言」一个点，附上紧随其后的人格回复尾段，供悬停预览卡显示。
-// 与上面按「每条消息一个节点」的垂直时间线各管一摊：蛇板负责定位与挪动，垂直面板负责逐条浏览。
-const timelineAnchors = computed<TimelineAnchor[]>(() => {
+// 章节标记列表：优先使用会话 metadata 中持久化的完整目录（包含尚未加载到内存的更早消息），
+// 并合并当前流式消息里刚产生、尚未随概览项推回的章节标记。
+const effectiveChapters = computed<import("../../../types/app").ConversationChapterMark[]>(() => {
+  const convId = String(props.activeConversationId || "").trim();
+  const listItems = props.conversationItems || props.unarchivedConversationItems || [];
+  const direct = listItems.find((item) => String(item.conversationId || "").trim() === convId);
+  const metadataChapters = Array.isArray(props.conversationChapters)
+    ? props.conversationChapters
+    : Array.isArray(direct?.chapters)
+      ? direct.chapters
+      : Array.isArray(activeConversationSummary.value?.chapters)
+        ? activeConversationSummary.value.chapters
+        : [];
+  const merged: import("../../../types/app").ConversationChapterMark[] = [];
+  const seenIds = new Set<string>();
+  for (const chapter of metadataChapters) {
+    const id = String(chapter?.id || "").trim();
+    const title = String(chapter?.title || "").trim();
+    const messageId = String(chapter?.messageId || "").trim();
+    if (!id || !title || !messageId || seenIds.has(id)) continue;
+    seenIds.add(id);
+    merged.push({
+      id,
+      messageId,
+      title,
+      summary: String(chapter?.summary || "").trim() || undefined,
+      createdAt: String(chapter?.createdAt || "").trim(),
+    });
+  }
+  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
+  for (const block of blocks) {
+    const blockMarks = Array.isArray(block.chapterMarks) ? block.chapterMarks : [];
+    for (const chapter of blockMarks) {
+      const id = String(chapter?.id || "").trim();
+      const title = String(chapter?.title || "").trim();
+      const messageId = String(chapter?.messageId || block.sourceMessageId || block.id || "").trim();
+      if (!id || !title || !messageId || seenIds.has(id)) continue;
+      seenIds.add(id);
+      merged.push({
+        id,
+        messageId,
+        title,
+        summary: String(chapter?.summary || "").trim() || undefined,
+        createdAt: String(chapter?.createdAt || block.createdAt || "").trim(),
+      });
+    }
+  }
+  return merged;
+});
+
+const hasChapterMarks = computed(() => effectiveChapters.value.length > 0);
+
+const lastChapterBlockIndex = computed<number>(() => {
+  const chapters = effectiveChapters.value;
+  if (chapters.length === 0) return -1;
+  const lastChapter = chapters[chapters.length - 1]!;
+  const targetMsgId = String(lastChapter.messageId || "").trim();
+  if (!targetMsgId) return -1;
+  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i]!;
+    if (String(block.sourceMessageId || "").trim() === targetMsgId || String(block.id || "").trim() === targetMsgId) {
+      return i;
+    }
+  }
+  return -1;
+});
+
+type HybridSnakeJumpTarget =
+  | { kind: "chapter"; chapter: import("../../../types/app").ConversationChapterMark }
+  | { kind: "message"; virtualIndex: number; blockId: string };
+
+const hybridSnakeModel = computed<{ anchors: TimelineAnchor[]; targets: HybridSnakeJumpTarget[] }>(() => {
   const idToVirtual = new Map<string, number>();
   virtualRenderItems.value.forEach((item, idx) => {
     if (item.kind === "message" && item.block) {
@@ -3046,8 +3188,48 @@ const timelineAnchors = computed<TimelineAnchor[]>(() => {
       if (bid) idToVirtual.set(bid, idx);
     }
   });
-  return buildTimelineAnchors((props.messageBlocks || []) as ChatMessageBlock[], idToVirtual, currentSessionAgentId.value);
+  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
+  if (!hasChapterMarks.value) {
+    const anchors = buildTimelineAnchors(blocks, idToVirtual, currentSessionAgentId.value);
+    return {
+      anchors,
+      targets: anchors.map((anchor) => ({ kind: "message", virtualIndex: anchor.index, blockId: anchor.id })),
+    };
+  }
+  const anchors: TimelineAnchor[] = [];
+  const targets: HybridSnakeJumpTarget[] = [];
+  effectiveChapters.value.forEach((chapter) => {
+    const index = anchors.length;
+    anchors.push({
+      id: chapter.id,
+      userText: chapter.title,
+      assistantTail: chapter.summary || "",
+      index,
+      kind: "chapter",
+    });
+    targets.push({ kind: "chapter", chapter });
+  });
+  // 最后一个章节标记之后已加载的消息继续作为节点展示
+  const tailStart = lastChapterBlockIndex.value >= 0 ? lastChapterBlockIndex.value + 1 : 0;
+  const tailBlocks = blocks.slice(tailStart);
+  const tailAnchors = buildTimelineAnchors(tailBlocks, idToVirtual, currentSessionAgentId.value);
+  for (const tail of tailAnchors) {
+    const index = anchors.length;
+    anchors.push({
+      id: `tail-msg:${tail.id}`,
+      userText: tail.userText,
+      assistantTail: tail.assistantTail,
+      index,
+      kind: "message",
+    });
+    targets.push({ kind: "message", virtualIndex: tail.index, blockId: tail.id });
+  }
+  return { anchors, targets };
 });
+
+// 与上面按「每条消息一个节点」的垂直时间线各管一摊：蛇板负责定位与挪动，垂直面板负责逐条浏览。
+// 有章节标记时展示「全部章节 + 最后一个章节之后的已加载消息」；无章节标记时保持原有消息模式。
+const timelineAnchors = computed<TimelineAnchor[]>(() => hybridSnakeModel.value.anchors);
 
 const timelineEntries = computed<TimelineEntry[]>(() => {
   const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
@@ -3088,9 +3270,8 @@ const timelineEntries = computed<TimelineEntry[]>(() => {
   return entries;
 });
 
-// 按钮显隐必须与蛇形时间线浮层同源：浮层渲染靠 timelineAnchors，按钮就不能只看逐条时间线的条目数，
-// 否则会出现「按钮在、浮层算不出节点」，悬停瞬间按钮即被置为不可见而消失。
-const canShowTimeline = computed(() => timelineAnchors.value.length >= 2);
+// 按钮显隐必须与蛇形时间线浮层同源：有章节标记时始终可展示；无章节标记时沿用 ≥2 条消息锚点规则。
+const canShowTimeline = computed(() => hasChapterMarks.value || timelineAnchors.value.length >= 2);
 
 const prefersReducedMotionTimeline = ref(false);
 onMounted(() => {
@@ -3103,12 +3284,76 @@ onMounted(() => {
   } catch {}
 });
 
+function findChapterVirtualIndex(chapter: import("../../../types/app").ConversationChapterMark): number {
+  const chapterId = String(chapter.id || "").trim();
+  const messageId = String(chapter.messageId || "").trim();
+  const items = virtualRenderItems.value;
+  if (chapterId) {
+    const byDivider = items.findIndex((item) => item.kind === "chapter_divider" && item.chapter.id === chapterId);
+    if (byDivider >= 0) return byDivider;
+  }
+  if (messageId) {
+    const byDividerMsg = items.findIndex((item) =>
+      item.kind === "chapter_divider"
+      && (item.chapter.messageId === messageId || item.block.sourceMessageId === messageId || item.block.id === messageId),
+    );
+    if (byDividerMsg >= 0) return byDividerMsg;
+    const byCompaction = items.findIndex((item) =>
+      item.kind === "compaction"
+      && (item.block.sourceMessageId === messageId || item.block.id === messageId),
+    );
+    if (byCompaction >= 0) return byCompaction;
+    const byMessage = items.findIndex((item) =>
+      item.kind === "message"
+      && (item.block.sourceMessageId === messageId || item.block.id === messageId),
+    );
+    if (byMessage >= 0) return byMessage;
+  }
+  return -1;
+}
+
+type HybridOverviewNode =
+  | { key: string; kind: "chapter"; chapter: import("../../../types/app").ConversationChapterMark; anchorIndex: number }
+  | { key: string; kind: "message"; entry: TimelineEntry; anchorIndex: number | null };
+
+const hybridOverviewEntries = computed<HybridOverviewNode[]>(() => {
+  if (!hasChapterMarks.value) return [];
+  const nodes: HybridOverviewNode[] = effectiveChapters.value.map((chapter, chapterIdx) => ({
+    key: `ch:${chapter.id}`,
+    kind: "chapter",
+    chapter,
+    anchorIndex: chapterIdx,
+  }));
+  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
+  const tailStart = lastChapterBlockIndex.value >= 0 ? lastChapterBlockIndex.value + 1 : 0;
+  const tailBlockIds = new Set<string>();
+  for (let i = tailStart; i < blocks.length; i += 1) {
+    const bid = String(blocks[i]?.id || "").trim();
+    if (bid) tailBlockIds.add(bid);
+  }
+  const snakeTargets = hybridSnakeModel.value.targets;
+  const blockIdToSnakeIdx = new Map<string, number>();
+  snakeTargets.forEach((target, idx) => {
+    if (target.kind === "message") {
+      blockIdToSnakeIdx.set(target.blockId, idx);
+    }
+  });
+  for (const entry of timelineEntries.value) {
+    if (!tailBlockIds.has(entry.id)) continue;
+    nodes.push({
+      key: `msg:${entry.id}`,
+      kind: "message",
+      entry,
+      anchorIndex: blockIdToSnakeIdx.get(entry.id) ?? null,
+    });
+  }
+  return nodes;
+});
+
 const activeTimelineIndex = computed<number | null>(() => {
-  const entries = timelineEntries.value;
-  if (entries.length === 0) return null;
   const scrollEl = scrollContainer.value;
   const top = scrollEl ? scrollEl.scrollTop : 0;
-  let firstVisible = entries[0]!.index;
+  let firstVisible = 0;
   // virtua 提供 findItemIndex，可直接定位顶部可见索引
   if (virtuaRef.value && typeof (virtuaRef.value as any).findItemIndex === "function") {
     try {
@@ -3119,6 +3364,32 @@ const activeTimelineIndex = computed<number | null>(() => {
     // 回退：线性查找近似
     firstVisible = Math.max(0, Math.floor(top / 300));
   }
+  if (hasChapterMarks.value) {
+    const targets = hybridSnakeModel.value.targets;
+    const items = virtualRenderItems.value;
+    const turns = turnContainers.value;
+    let activeIdx: number | null = null;
+    for (let i = 0; i < targets.length; i += 1) {
+      const target = targets[i]!;
+      const virtualIdx = target.kind === "chapter"
+        ? findChapterVirtualIndex(target.chapter)
+        : target.virtualIndex;
+      if (virtualIdx < 0) continue;
+      const targetItem = items[virtualIdx];
+      const turnIdx = targetItem
+        ? turns.findIndex((t) => t.items.some((it) => it.id === targetItem.id))
+        : -1;
+      const compareIdx = turnIdx >= 0 ? turnIdx : virtualIdx;
+      if (compareIdx <= firstVisible + 1) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+    return activeIdx;
+  }
+  const entries = timelineEntries.value;
+  if (entries.length === 0) return null;
   // 找到最后一个 index <= firstVisible 的节点
   let active = entries[0]!.index;
   for (const entry of entries) {
@@ -3128,9 +3399,54 @@ const activeTimelineIndex = computed<number | null>(() => {
   return active;
 });
 
-function handleTimelineJump(virtualIndex: number) {
-  if (virtualIndex < 0) return;
-  scrollVirtualizerToIndex(virtualIndex, { align: "start", behavior: prefersReducedMotionTimeline.value ? "auto" : "smooth" });
+const pendingChapterJump = ref<import("../../../types/app").ConversationChapterMark | null>(null);
+
+watch(
+  () => props.activeConversationId,
+  () => {
+    pendingChapterJump.value = null;
+  },
+);
+
+function jumpToChapter(chapter: import("../../../types/app").ConversationChapterMark) {
+  const virtualIndex = findChapterVirtualIndex(chapter);
+  if (virtualIndex >= 0) {
+    pendingChapterJump.value = null;
+    scrollVirtualizerToIndex(virtualIndex, { align: "start", behavior: prefersReducedMotionTimeline.value ? "auto" : "smooth" });
+    return;
+  }
+  const targetMessageId = String(chapter.messageId || "").trim();
+  if (!targetMessageId) return;
+  pendingChapterJump.value = chapter;
+  if (!props.loadingOlderHistory) {
+    emit("loadOlderUntilMessage", targetMessageId);
+  }
+}
+
+async function continuePendingChapterJump() {
+  const chapter = pendingChapterJump.value;
+  if (!chapter || props.loadingOlderHistory) return;
+  await nextTick();
+  const virtualIndex = findChapterVirtualIndex(chapter);
+  pendingChapterJump.value = null;
+  if (virtualIndex >= 0) {
+    scrollVirtualizerToIndex(virtualIndex, { align: "start", behavior: prefersReducedMotionTimeline.value ? "auto" : "smooth" });
+  }
+}
+
+function handleTimelineJump(targetIndex: number) {
+  if (targetIndex < 0) return;
+  if (hasChapterMarks.value) {
+    const target = hybridSnakeModel.value.targets[targetIndex];
+    if (!target) return;
+    if (target.kind === "chapter") {
+      jumpToChapter(target.chapter);
+    } else {
+      scrollVirtualizerToIndex(target.virtualIndex, { align: "start", behavior: prefersReducedMotionTimeline.value ? "auto" : "smooth" });
+    }
+    return;
+  }
+  scrollVirtualizerToIndex(targetIndex, { align: "start", behavior: prefersReducedMotionTimeline.value ? "auto" : "smooth" });
 }
 
 // 蛇形时间线：按钮悬停即在原位向上展开；展开期间按钮位置换成「预览」按钮，点它才打开垂直面板。
@@ -3259,8 +3575,12 @@ function closeTimelinePanel() {
   timelinePanelOpen.value = false;
 }
 function handleTimelineEntryJump(entry: TimelineEntry) {
-  handleTimelineJump(entry.index);
+  scrollVirtualizerToIndex(entry.index, { align: "start", behavior: prefersReducedMotionTimeline.value ? "auto" : "smooth" });
   timelinePanelOpen.value = false;
+}
+function handleChapterEntryJump(chapter: import("../../../types/app").ConversationChapterMark) {
+  timelinePanelOpen.value = false;
+  jumpToChapter(chapter);
 }
 
 // ========== 时间线分段加载 ==========
@@ -3321,6 +3641,7 @@ async function revealTimelineSegments(count: number, options?: { stickToBottom?:
 }
 
 async function revealEarlierTimelineBlock() {
+  if (hasChapterMarks.value) return;
   if (timelineRevealBusy || timelinePendingRevealMode || !timelinePanelOpen.value) return;
   if (revealedTimelineSegmentCount.value < timelineSegmentStarts.value.length) {
     await revealTimelineSegments(1);
@@ -3335,7 +3656,7 @@ async function revealEarlierTimelineBlock() {
 // 面板内容还撑不满可视区时，滚动事件永远不会触发，只能自己往前补齐；
 // 补到能滚动为止，或者更早的内容取空了为止。
 async function fillTimelineIfNotScrollable() {
-  if (!timelinePanelOpen.value) return;
+  if (hasChapterMarks.value || !timelinePanelOpen.value) return;
   for (let guard = 0; guard < 50; guard += 1) {
     await nextTick();
     await waitTimelineFrame();
@@ -4670,6 +4991,7 @@ watch(
   (loading, wasLoading) => {
     if (loading || !wasLoading) return;
     void continuePendingPreviousUserMessageJump();
+    void continuePendingChapterJump();
   },
 );
 

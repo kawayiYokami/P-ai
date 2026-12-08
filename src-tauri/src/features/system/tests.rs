@@ -514,6 +514,195 @@
     }
 
     #[test]
+    fn builtin_mark_chapter_should_validate_persist_metadata_and_load_until_target() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conv-mark-chapter".to_string();
+        let mut data = AppData::default();
+        let messages = (1..=6)
+            .map(|idx| ChatMessage {
+                id: format!("msg-{idx}"),
+                role: if idx % 2 == 1 { "user" } else { "assistant" }.to_string(),
+                created_at: format!("2026-04-16T00:00:0{idx}Z"),
+                speaker_agent_id: None,
+                parts: vec![MessagePart::Text {
+                    text: format!("message {idx}"),
+                    reasoning_content: None,
+                }],
+                extra_text_blocks: Vec::new(),
+                provider_meta: None,
+                tool_call: None,
+                mcp_call: None,
+                meme_annotations: None,
+            })
+            .collect::<Vec<_>>();
+        data.conversations.push(Conversation {
+            id: conversation_id.clone(),
+            short_id: None,
+            title: "mark_chapter".to_string(),
+            agent_id: DEFAULT_AGENT_ID.to_string(),
+            bound_conversation_id: None,
+            parent_conversation_id: None,
+            child_conversation_ids: Vec::new(),
+            fork_message_cursor: None,
+            unread_count: 0,
+            conversation_kind: CONVERSATION_KIND_CHAT.to_string(),
+            root_conversation_id: None,
+            delegate_id: None,
+            created_at: now_iso(),
+            updated_at: now_iso(),
+            last_user_at: None,
+            last_assistant_at: None,
+            status: "active".to_string(),
+            user_profile_snapshot: String::new(),
+            shell_workspace_path: None,
+            shell_workspaces: Vec::new(),
+            shell_autonomous_mode: false,
+            shell_work_mode: default_shell_work_mode(),
+            shell_work_branch: String::new(),
+            shell_worktree_path: String::new(),
+            shell_recorded_branch: String::new(),
+            archived_at: None,
+            messages,
+            fast_request_turns: Vec::new(),
+            current_todos: Vec::new(),
+            memory_recall_table: Vec::new(),
+            preferred_api_config_id: None,
+            auto_push_remote_contact_id: None,
+            cumulative_usage: ConversationCumulativeUsage::default(),
+            active_goal: None,
+            team: TeamState::default(),
+            questions: Vec::new(),
+            question_next_number: 0,
+            issues: Vec::new(),
+            issue_next_number: 0,
+            loaded_mcp_tools: Vec::new(),
+            last_error: None,
+            external_agent: None,
+            is_draft: false,
+        });
+        state_write_app_data_cached(&state, &data).expect("write app data");
+
+        let session_id = format!("{DEFAULT_AGENT_ID}::{conversation_id}");
+        let ok = builtin_mark_chapter(
+            &state,
+            &session_id,
+            MarkChapterRequest {
+                title: "代码调研".to_string(),
+                summary: Some("定位时间线与元数据读写路径".to_string()),
+            },
+        )
+        .expect("valid mark_chapter");
+        assert_eq!(ok, "ok");
+
+        assert!(builtin_mark_chapter(
+            &state,
+            &session_id,
+            MarkChapterRequest {
+                title: "   ".to_string(),
+                summary: None,
+            },
+        )
+        .is_err());
+
+        assert!(builtin_mark_chapter(
+            &state,
+            &session_id,
+            MarkChapterRequest {
+                title: "a".repeat(41),
+                summary: None,
+            },
+        )
+        .is_err());
+
+        let persisted = conversation_service_v2()
+            .append_conversation_chapter_mark(
+                &state,
+                &conversation_id,
+                ConversationChapterMark {
+                    id: "call-ch-1".to_string(),
+                    message_id: "msg-2".to_string(),
+                    title: "代码调研".to_string(),
+                    summary: Some("定位时间线与元数据读写路径".to_string()),
+                    created_at: "2026-04-16T00:00:02Z".to_string(),
+                },
+            )
+            .expect("append chapter mark");
+        assert_eq!(persisted.len(), 1);
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read meta");
+        assert_eq!(meta.chapters.len(), 1);
+        assert_eq!(meta.chapters[0].title, "代码调研");
+        assert_eq!(meta.chapters[0].message_id, "msg-2");
+
+        let page = conversation_service_v2()
+            .get_messages_before_until_target(&state, &conversation_id, "msg-5", "msg-2")
+            .expect("load until msg-2");
+        let loaded_ids: Vec<&str> = page.messages.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(loaded_ids, vec!["msg-2", "msg-3", "msg-4"]);
+        assert!(page.has_more);
+
+        let page_to_first = conversation_service_v2()
+            .get_messages_before_until_target(&state, &conversation_id, "msg-5", "msg-1")
+            .expect("load until msg-1");
+        let first_ids: Vec<&str> = page_to_first.messages.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(first_ids, vec!["msg-1", "msg-2", "msg-3", "msg-4"]);
+        assert!(!page_to_first.has_more);
+
+        // 压缩消息自动生成指向压缩条的章节标记，摘要正文作为 summary
+        let compaction_msg = ChatMessage {
+            id: "msg-compaction-1".to_string(),
+            role: "user".to_string(),
+            created_at: "2026-04-16T00:01:00Z".to_string(),
+            speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
+            parts: vec![MessagePart::Text {
+                text: "## 摘要说明\n\n- 自动整理\n\n## 摘要正文\n\n已完成时间线与章节目录接入。".to_string(),
+                reasoning_content: None,
+            }],
+            extra_text_blocks: Vec::new(),
+            provider_meta: Some(serde_json::json!({
+                "message_meta": {
+                    "kind": "context_compaction",
+                    "title": "阶段一整理"
+                }
+            })),
+            tool_call: None,
+            mcp_call: None,
+            meme_annotations: None,
+        };
+        let extracted = extract_chapter_marks_from_message(&compaction_msg);
+        assert_eq!(extracted.len(), 1);
+        assert_eq!(extracted[0].message_id, "msg-compaction-1");
+        assert_eq!(extracted[0].title, "阶段一整理");
+        assert_eq!(
+            extracted[0].summary.as_deref(),
+            Some("已完成时间线与章节目录接入。")
+        );
+
+        // 撤回 msg-2 及之后的消息后，锚定在 msg-2 的章节标记应被清理
+        let _ = conversation_service_v2()
+            .rewind_conversation_from_message(
+                &state,
+                &RewindConversationInput {
+                    session: SessionSelector {
+                        api_config_id: None,
+                        agent_id: DEFAULT_AGENT_ID.to_string(),
+                        conversation_id: Some(conversation_id.clone()),
+                    },
+                    message_id: "msg-2".to_string(),
+                    undo_apply_patch: false,
+                },
+                "msg-2",
+                &std::time::Instant::now(),
+            )
+            .expect("rewind from msg-2");
+        let meta_after_rewind = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read meta after rewind");
+        assert!(meta_after_rewind.chapters.is_empty());
+    }
+
+    #[test]
     fn todo_items_normalized_from_tool_args_should_trim_and_validate() {
         let items = todo_items_normalized_from_tool_args(
             r#"{

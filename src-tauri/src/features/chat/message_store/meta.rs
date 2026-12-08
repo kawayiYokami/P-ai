@@ -411,6 +411,9 @@ pub(super) struct ConversationShardMeta {
     latest_summary_title: Option<String>,
     #[serde(default)]
     preview_messages: Vec<ConversationShardPreviewMessage>,
+    /// 章节标记列表（由 mark_chapter 工具写入，随会话元数据落盘与下发）。
+    #[serde(default)]
+    chapters: Vec<ConversationChapterMark>,
     /// 外部执行者绑定：非空表示这个会话走外部 CLI 通道。
     #[serde(default)]
     external_agent: Option<ExternalAgentBinding>,
@@ -693,6 +696,61 @@ impl ConversationShardMeta {
         self.preview_messages.as_slice()
     }
 
+    pub(super) fn chapters(&self) -> &[ConversationChapterMark] {
+        self.chapters.as_slice()
+    }
+
+    pub(super) fn append_chapter_mark(&mut self, mark: ConversationChapterMark) -> bool {
+        let normalized_id = mark.id.trim();
+        let normalized_message_id = mark.message_id.trim();
+        let normalized_title = mark.title.trim();
+        if normalized_id.is_empty()
+            || normalized_message_id.is_empty()
+            || normalized_title.is_empty()
+        {
+            return false;
+        }
+        if let Some(existing) = self
+            .chapters
+            .iter_mut()
+            .find(|item| item.id.trim() == normalized_id)
+        {
+            existing.message_id = normalized_message_id.to_string();
+            existing.title = normalized_title.to_string();
+            existing.summary = mark
+                .summary
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(ToOwned::to_owned);
+            return true;
+        }
+        self.chapters.push(ConversationChapterMark {
+            id: normalized_id.to_string(),
+            message_id: normalized_message_id.to_string(),
+            title: normalized_title.to_string(),
+            summary: mark
+                .summary
+                .as_deref()
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+                .map(ToOwned::to_owned),
+            created_at: mark.created_at.trim().to_string(),
+        });
+        true
+    }
+
+    pub(super) fn remove_chapters_for_message_ids(
+        &mut self,
+        removed_ids: &std::collections::HashSet<&str>,
+    ) {
+        if removed_ids.is_empty() {
+            return;
+        }
+        self.chapters
+            .retain(|chapter| !removed_ids.contains(chapter.message_id.trim()));
+    }
+
     pub(super) fn apply_to_conversation(&self, target: &mut Conversation) {
         // 骨字段（status / created_at / agent_id / kind / 拓扑 / short_id）不在这里，
         // 由 ConversationBackbone 铺；这里只铺 metadata_json 里的肉（含标题）。
@@ -836,6 +894,7 @@ impl ConversationShardMeta {
         self.has_context_compaction_message = source.has_context_compaction_message;
         self.latest_summary_title = source.latest_summary_title.clone();
         self.preview_messages = source.preview_messages.clone();
+        self.chapters = source.chapters.clone();
     }
 
     pub(super) fn apply_appended_messages(&mut self, messages: &[ChatMessage]) {
@@ -897,6 +956,11 @@ impl ConversationShardMeta {
             preview_messages = preview_messages[keep_from..].to_vec();
         }
         self.preview_messages = preview_messages;
+        for message in messages {
+            for mark in super::extract_chapter_marks_from_message(message) {
+                self.append_chapter_mark(mark);
+            }
+        }
     }
 
     /// 统一 replace 派生更新：按位置一一对应的前后消息对，更新计数以外的缓存派生字段。
@@ -1030,6 +1094,20 @@ impl ConversationShardMeta {
         {
             self.latest_summary_title = Some(last_title);
         }
+        if !removed_messages.is_empty() {
+            let removed_ids: std::collections::HashSet<&str> = removed_messages
+                .iter()
+                .map(|m| m.id.trim())
+                .filter(|id| !id.is_empty())
+                .collect();
+            self.chapters
+                .retain(|chapter| !removed_ids.contains(chapter.message_id.trim()));
+        }
+        for message in inserted_messages {
+            for mark in super::extract_chapter_marks_from_message(message) {
+                self.append_chapter_mark(mark);
+            }
+        }
     }
 
     pub(super) fn apply_truncated_rewind_state(
@@ -1113,6 +1191,11 @@ impl ConversationShardMeta {
                 .iter()
                 .any(|message| super::is_context_compaction_message(message, message.role.trim())),
             latest_summary_title: super::conversation_latest_summary_title(conversation),
+            chapters: conversation
+                .messages
+                .iter()
+                .flat_map(super::extract_chapter_marks_from_message)
+                .collect(),
             preview_messages: conversation
                 .messages
                 .iter()

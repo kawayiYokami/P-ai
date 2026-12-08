@@ -8,6 +8,7 @@ type TimelineAnchor = {
   userText: string;
   assistantTail: string;
   index: number;
+  kind?: "message" | "chapter";
 };
 
 const props = withDefaults(defineProps<{
@@ -572,18 +573,37 @@ defineExpose({ containsNode });
             @focus="emit('hover', anchor.index)"
             @click.stop="handleDotClick(anchor)"
           >
-            <!-- 当前激活锚点：双层脉冲光环定位标 -->
+            <!-- 当前激活锚点：章节用菱形双环，普通消息用圆形双环 -->
             <span
               v-if="isActive(anchor.index)"
               class="relative flex items-center justify-center pointer-events-none transition-transform duration-150"
               :style="isFocused(anchor.index) ? 'transform: scale(1.18)' : ''"
               :aria-hidden="true"
             >
-              <span class="absolute h-5 w-5 rounded-full bg-primary/20 animate-ping opacity-60 pointer-events-none" style="animation-duration: 2.4s" />
-              <span class="absolute h-4 w-4 rounded-full border-2 border-primary bg-primary/10 shadow-sm" />
-              <span class="h-1.5 w-1.5 rounded-full bg-primary shadow" />
+              <template v-if="anchor.kind === 'chapter'">
+                <span class="absolute h-4 w-4 rotate-45 rounded-[3px] bg-primary/20 animate-ping opacity-60 pointer-events-none" style="animation-duration: 2.4s" />
+                <span class="absolute h-3.5 w-3.5 rotate-45 rounded-[2px] border-2 border-primary bg-primary/10 shadow-sm" />
+                <span class="h-1.5 w-1.5 rotate-45 rounded-[1px] bg-primary shadow" />
+              </template>
+              <template v-else>
+                <span class="absolute h-5 w-5 rounded-full bg-primary/20 animate-ping opacity-60 pointer-events-none" style="animation-duration: 2.4s" />
+                <span class="absolute h-4 w-4 rounded-full border-2 border-primary bg-primary/10 shadow-sm" />
+                <span class="h-1.5 w-1.5 rounded-full bg-primary shadow" />
+              </template>
             </span>
-            <!-- 其他普通/悬停锚点 -->
+            <!-- 章节标记点：空心菱形，与圆形消息点区分 -->
+            <span
+              v-else-if="anchor.kind === 'chapter'"
+              class="rotate-45 rounded-[2px] transition-all duration-150"
+              :class="isFocused(anchor.index)
+                ? 'border-2 border-primary bg-primary shadow-sm ring-4 ring-primary/25 scale-110'
+                : 'border-[1.5px] border-base-content/65 bg-base-100 hover:border-base-content'"
+              :style="{
+                width: isFocused(anchor.index) ? '11px' : '9px',
+                height: isFocused(anchor.index) ? '11px' : '9px',
+              }"
+            />
+            <!-- 普通消息点：实心圆点 -->
             <span
               v-else
               class="rounded-full transition-all duration-150"

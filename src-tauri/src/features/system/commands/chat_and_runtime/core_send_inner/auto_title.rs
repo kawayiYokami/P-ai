@@ -219,6 +219,24 @@ fn spawn_conversation_auto_title_generation(
                     {
                         Ok(changed) => {
                             if changed {
+                                if let Ok(meta) = conversation_service_v2()
+                                    .get_conversation_meta(&state, &conversation_id)
+                                {
+                                    if let Some(seed_chapter) = meta
+                                        .chapters
+                                        .iter()
+                                        .find(|chapter| chapter.id.starts_with("chapter:seed:"))
+                                    {
+                                        let mut updated_mark = seed_chapter.clone();
+                                        updated_mark.title = truncate_chapter_title(&title, "会话开始");
+                                        let _ = conversation_service_v2()
+                                            .append_conversation_chapter_mark(
+                                                &state,
+                                                &conversation_id,
+                                                updated_mark,
+                                            );
+                                    }
+                                }
                                 if let Err(err) =
                                     emit_unarchived_conversation_overview_item_updated_from_state(
                                         &state,

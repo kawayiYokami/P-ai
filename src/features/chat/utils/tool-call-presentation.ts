@@ -45,6 +45,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "update_todo",
     "todo",
     "wrap_up",
+    "mark_chapter",
     "progress",
     "plan",
     "create_goal",
@@ -580,6 +581,17 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
         action,
         summary,
         text: formatFullText(action, summary),
+      };
+    }
+
+    // 11c. 章节标记 (mark_chapter)
+    if (toolName === "mark_chapter") {
+      const action = toolTimelineText("actionMarkChapter");
+      const title = String(obj.title || "").trim();
+      return {
+        action,
+        summary: title,
+        text: formatFullText(action, title),
       };
     }
 
@@ -1144,6 +1156,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (raw === "find" || raw === "search") return toolTimelineText("actionSearch");
     if (raw === "update_todo" || raw === "todo") return toolTimelineText("actionTodo");
     if (raw === "wrap_up") return toolTimelineText("actionWrapUp");
+    if (raw === "mark_chapter") return toolTimelineText("actionMarkChapter");
     if (raw === "question") return toolTimelineText("actionQuestion");
     if (raw === "create_goal" || raw === "update_goal") return toolTimelineText("actionGoal");
     if (raw === "get_session") return toolTimelineText("actionGetSession");

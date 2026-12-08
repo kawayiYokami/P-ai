@@ -943,6 +943,7 @@ mod branch_todos_tests {
             last_message_id: None,
             last_error: None,
             preview_messages: Vec::new(),
+            chapters: Vec::new(),
             external_agent: None,
         };
 

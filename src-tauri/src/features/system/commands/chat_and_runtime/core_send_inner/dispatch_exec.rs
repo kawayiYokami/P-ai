@@ -635,6 +635,40 @@ impl DispatchExec {
                 .into_iter()
                 .last()
                 .unwrap_or_default();
+        if conversation_kind_is_local_main_chat(&storage_conversation.conversation_kind)
+            && !conversation_is_remote_im_contact(&storage_conversation)
+            && !latest_user_message_for_title.trim().is_empty()
+        {
+            let chapters_empty = conversation_service_v2()
+                .get_conversation_meta(&self.state, &storage_conversation.id)
+                .map(|meta| meta.chapters.is_empty())
+                .unwrap_or(false);
+            if chapters_empty {
+                if let Some(seed_message) = storage_conversation.messages.iter().find(|message| {
+                    summary_context_message_kind(message)
+                        .map(is_summary_context_message_kind)
+                        .unwrap_or(false)
+                }) {
+                    let seed_title = summary_context_message_title(seed_message)
+                        .unwrap_or_else(|| latest_user_message_for_title.clone());
+                    let mark = build_first_summary_chapter_mark(
+                        seed_message,
+                        &seed_title,
+                        Some(latest_user_message_for_title.as_str()),
+                    );
+                    if let Err(err) = conversation_service_v2().append_conversation_chapter_mark(
+                        &self.state,
+                        &storage_conversation.id,
+                        mark,
+                    ) {
+                        runtime_log_warn(format!(
+                            "[聊天] 写入首条摘要章节标记失败 conversation_id={} 错误={}",
+                            storage_conversation.id, err
+                        ));
+                    }
+                }
+            }
+        }
         if should_schedule_conversation_auto_title_generation(
             &storage_conversation,
             &latest_user_message_for_title,

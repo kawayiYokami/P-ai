@@ -143,6 +143,9 @@ struct ConversationMetaView {
     last_message_id: Option<String>,
     last_error: Option<String>,
     preview_messages: Vec<ConversationMetaPreviewMessage>,
+    /// 章节标记列表（mark_chapter 工具写入的会话级导航目录）。
+    #[serde(default)]
+    chapters: Vec<ConversationChapterMark>,
     /// 外部执行者绑定：承载续接 id 与写回那一刻的 CLI 身份。
     ///
     /// **非空不等于走外部**：走不走外部由会话身份与当前人格决定
@@ -348,6 +351,7 @@ impl ConversationMetaView {
             last_message_id,
             last_error: meta.last_error().map(ToOwned::to_owned),
             preview_messages,
+            chapters: meta.chapters().to_vec(),
             external_agent: meta.external_agent().cloned(),
         }
     }
@@ -1341,6 +1345,54 @@ impl ConversationServiceV2 {
             ));
         }
         Ok(conversation)
+    }
+
+    /// 向会话元数据追加一条章节标记，落盘至 `chat_metadata.sqlite` 并通过概览项推送前端。
+    fn append_conversation_chapter_mark(
+        &self,
+        state: &AppState,
+        conversation_id: &str,
+        mark: ConversationChapterMark,
+    ) -> Result<Vec<ConversationChapterMark>, String> {
+        let normalized_conversation_id = conversation_id.trim();
+        if normalized_conversation_id.is_empty() {
+            return Err("conversationId is required.".to_string());
+        }
+        let chapters = with_conversation_mutation(
+            state,
+            normalized_conversation_id,
+            "append_conversation_chapter_mark",
+            || {
+                let mut stored_meta = self.ensure_appendable_ready_message_store(
+                    state,
+                    normalized_conversation_id,
+                )?;
+                if !stored_meta.append_chapter_mark(mark) {
+                    return Ok(stored_meta.chapters().to_vec());
+                }
+                let store_paths = message_store::message_store_paths(
+                    &state.data_path,
+                    normalized_conversation_id,
+                )?;
+                message_store::chat_store_write_meta(&store_paths, &stored_meta)?;
+                state
+                    .cached_conversation_metadata
+                    .lock()
+                    .map_err(|_| "Failed to lock cached conversation metadata".to_string())?
+                    .insert(normalized_conversation_id.to_string(), stored_meta.clone());
+                Ok(stored_meta.chapters().to_vec())
+            },
+        )?;
+        if let Err(err) = emit_unarchived_conversation_overview_item_updated_from_state(
+            state,
+            normalized_conversation_id,
+        ) {
+            runtime_log_debug(format!(
+                "[聊天] 跳过 任务=章节标记更新后推送单会话 原因={}",
+                err
+            ));
+        }
+        Ok(chapters)
     }
 
     fn get_conversation_meta(

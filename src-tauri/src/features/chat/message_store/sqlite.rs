@@ -807,6 +807,51 @@ fn chat_metadata_store_read_messages_after_all(
     })
 }
 
+/// 一次性读取 `[target_message_id, before_message_id)` 区间内的消息，用于章节目录跳转时一次性加载至目标消息。
+fn chat_metadata_store_read_messages_before_until_target(
+    paths: &MessageStorePaths,
+    before_message_id: &str,
+    target_message_id: &str,
+) -> Result<MessageStoreLimitPage, String> {
+    chat_metadata_store_with_read_snapshot(paths, || {
+        let before = chat_metadata_store_read_locator_by_id(paths, before_message_id)?
+            .ok_or_else(|| format!("Message not found: {}", before_message_id.trim()))?;
+        let target = chat_metadata_store_read_locator_by_id(paths, target_message_id)?
+            .ok_or_else(|| format!("Target message not found: {}", target_message_id.trim()))?;
+        let conn = chat_metadata_store_open(&paths.data_path)?;
+        if target.sequence >= before.sequence {
+            let has_more: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM message_locator WHERE conversation_id=?1 AND sequence<?2)",
+                    rusqlite::params![paths.conversation_id, before.sequence],
+                    |row| row.get::<_, i64>(0),
+                )
+                .map(|flag| flag != 0)
+                .map_err(|err| format!("查询更早历史标记失败: {err}"))?;
+            return Ok(MessageStoreLimitPage {
+                messages: Vec::new(),
+                has_more,
+            });
+        }
+        let locators = chat_metadata_store_query_locators(
+            &conn,
+            &paths.conversation_id,
+            "AND sequence>=?2 AND sequence<?3",
+            &[&target.sequence, &before.sequence],
+        )?;
+        let messages = chat_metadata_store_read_messages_for_locators(paths, &locators, false)?;
+        let has_more: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM message_locator WHERE conversation_id=?1 AND sequence<?2)",
+                rusqlite::params![paths.conversation_id, target.sequence],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|flag| flag != 0)
+            .map_err(|err| format!("查询更早历史标记失败: {err}"))?;
+        Ok(MessageStoreLimitPage { messages, has_more })
+    })
+}
+
 fn chat_metadata_store_latest_block_paths(
     paths: &MessageStorePaths,
     limit: usize,

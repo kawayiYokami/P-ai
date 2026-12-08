@@ -1,5 +1,15 @@
 const TODO_TOOL_NAME: &str = "update_todo";
 const WRAP_UP_TOOL_NAME: &str = "wrap_up";
+const MARK_CHAPTER_TOOL_NAME: &str = "mark_chapter";
+const MARK_CHAPTER_TITLE_MAX_CHARS: usize = 40;
+
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct MarkChapterRequest {
+    title: String,
+    #[serde(default)]
+    summary: Option<String>,
+}
 
 #[derive(Debug, Clone, serde::Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -247,6 +257,57 @@ fn builtin_wrap_up(
     } else {
         Ok("本轮收尾状态已记录，任务清单已自动收起（无待决事项，界面不绘制操作卡片）。请紧接着输出简短的收尾正文。".to_string())
     }
+}
+
+fn mark_chapter_provider_tool_definition() -> ProviderToolDefinition {
+    ProviderToolDefinition::new(
+        MARK_CHAPTER_TOOL_NAME,
+        "Call this when the work shifts to a meaningfully different phase — e.g. after finishing exploration and starting implementation, after a fix lands and you move to verification, or when the user pivots to an unrelated request. The user sees a divider in the transcript and a floating table of contents for jumping between chapters.\n\
+         Use sparingly: a chapter should cover a coherent stretch of work, not every tool call. A typical session has 3–8 chapters. Do not mark a chapter for the very first message — the session start is implicit.\n\
+         The title is a short noun phrase (\"Codebase exploration\", \"Auth bug fix\", \"Test verification\"), not a sentence.",
+        serde_json::json!({
+            "type": "object",
+            "properties": {
+                "title": {
+                    "type": "string",
+                    "maxLength": MARK_CHAPTER_TITLE_MAX_CHARS,
+                    "description": "短名词短语（≤40 字符），用于转录分隔条与浮动目录标题，不要写成完整句子。"
+                },
+                "summary": {
+                    "type": "string",
+                    "description": "可选的一句话摘要，用于目录悬停提示与时间线概览展示。"
+                }
+            },
+            "required": ["title"]
+        }),
+    )
+}
+
+fn builtin_mark_chapter(
+    app_state: &AppState,
+    session_id: &str,
+    args: MarkChapterRequest,
+) -> Result<String, String> {
+    let conversation_id = todo_target_conversation_id(session_id)?;
+    let meta = conversation_service_v2()
+        .get_conversation_meta(app_state, &conversation_id)
+        .map_err(|_| format!("mark_chapter 工具无法定位会话：{conversation_id}"))?;
+    if !conversation_kind_is_local_main_chat(&meta.conversation_kind) {
+        return Err(format!(
+            "mark_chapter 工具仅在本地主会话中可用，当前会话类型为 {}",
+            meta.conversation_kind.trim()
+        ));
+    }
+    let title = args.title.trim();
+    if title.is_empty() {
+        return Err("mark_chapter.title 不能为空".to_string());
+    }
+    if title.chars().count() > MARK_CHAPTER_TITLE_MAX_CHARS {
+        return Err(format!(
+            "mark_chapter.title 不能超过 {MARK_CHAPTER_TITLE_MAX_CHARS} 个字符"
+        ));
+    }
+    Ok("ok".to_string())
 }
 
 fn todo_target_conversation_id(session_id: &str) -> Result<String, String> {

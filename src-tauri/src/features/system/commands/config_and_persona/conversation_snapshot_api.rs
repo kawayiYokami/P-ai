@@ -93,6 +93,9 @@ struct UnarchivedConversationSummary {
     state: ConversationListItemState,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     preview_messages: Vec<ConversationPreviewMessage>,
+    /// 章节标记列表（mark_chapter 工具写入，随概览项实时同步前端）。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    chapters: Vec<ConversationChapterMark>,
     /// 会话上记录的外部模型：这条会话里选过的模型，空表示这条会话没选过、用人格默认。
     ///
     /// 与人格上的 `external.model` 是两件事：人格那份只是新建会话时的默认值。
@@ -846,6 +849,7 @@ fn build_unarchived_conversation_summary_with_kanban(
                 has_attachment: message.has_attachment,
             })
             .collect(),
+        chapters: conversation_meta.chapters.clone(),
         // 模型与档位读会话上那份：人格上的 `external.model` 只是新建会话时的默认值，
         // 会话里选过以后这两项就以会话为准（与 `read_conversation_external_binding` 同一口径）。
         external_model: trusted_external_binding.and_then(|binding| binding.model.clone()),
@@ -1918,6 +1922,7 @@ mod conversation_snapshot_api_tests {
                 completed_at: None,
             },
             preview_messages: Vec::new(),
+            chapters: Vec::new(),
             is_draft: false,
             external_model: None,
             external_thinking_level: None,

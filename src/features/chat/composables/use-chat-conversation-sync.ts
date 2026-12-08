@@ -351,6 +351,52 @@ export function useChatConversationSync(bindings: Record<string, any>) {
     }
   }
 
+  // 章节目录跳转：一次把 `[targetMessageId, oldestMessageId)` 之间的历史消息全部补齐到前端。
+  async function loadOlderHistoryUntilMessage(targetMessageId: string) {
+    const conversationId = String(bindings.currentChatConversationId.value || "").trim();
+    const normalizedTarget = String(targetMessageId || "").trim();
+    if (!conversationId || !normalizedTarget || bindings.loadingOlderConversationHistory.value) {
+      return;
+    }
+    const formalMessages = formalizeConversationMessages(bindings.allMessages.value);
+    if (formalMessages.some((m) => String(m?.id || "").trim() === normalizedTarget)) {
+      return;
+    }
+    const oldestMessageId = String(formalMessages[0]?.id || "").trim();
+    if (!oldestMessageId) {
+      return;
+    }
+
+    bindings.loadingOlderConversationHistory.value = true;
+    try {
+      const result = await invokeTauri("conversation.messagesUntil", {
+        input: { conversationId, beforeMessageId: oldestMessageId, targetMessageId: normalizedTarget },
+      }) as { messages?: any[]; hasMore?: boolean };
+      if (String(bindings.currentChatConversationId.value || "").trim() !== conversationId) {
+        return;
+      }
+      const previousMessages = Array.isArray(bindings.allMessages.value) ? bindings.allMessages.value : [];
+      const incomingMessages = freezeConversationMessages(Array.isArray(result?.messages) ? result.messages : []);
+      if (incomingMessages.length > 0) {
+        const nextMessages = mergeMessagesIntoTimeline(previousMessages, incomingMessages, {
+          prependMessages: true,
+        });
+        bindings.allMessages.value = nextMessages;
+        cacheConversationMessages(conversationId, nextMessages);
+      }
+      bindings.hasMoreBackendHistory.value = !!result?.hasMore;
+    } catch (error) {
+      console.warn("[会话缓存] 按目标消息一次性补历史失败", {
+        conversationId,
+        targetMessageId: normalizedTarget,
+        error,
+      });
+      bindings.setStatusError("status.loadMessagesFailed", error);
+    } finally {
+      bindings.loadingOlderConversationHistory.value = false;
+    }
+  }
+
   function mergeConversationMessagesFromSyncPayload(
     conversationId: string,
     payloadMessages: any[],
@@ -743,6 +789,7 @@ export function useChatConversationSync(bindings: Record<string, any>) {
     refreshForegroundConversationMessageById,
     loadOlderConversationHistory,
     loadOlderCompactionSegmentHistory,
+    loadOlderHistoryUntilMessage,
     mergeConversationMessagesFromSyncPayload,
     applyConversationMessagesAfterSynced,
     applyConversationMessageAppended,

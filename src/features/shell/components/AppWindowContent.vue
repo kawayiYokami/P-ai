@@ -252,6 +252,7 @@
         @refresh-conversation-after-storage-repair="refreshConversationAfterStorageRepair"
         @load-older-history="onLoadOlderChatHistory"
         @load-older-compaction-segment="onLoadOlderCompactionSegment"
+        @load-older-until-message="onLoadOlderUntilMessage"
         @reached-bottom="onReachedChatBottom"
         @jump-to-conversation-bottom="onJumpToConversationBottom"
         @create-conversation-branch-from-turn="onCreateConversationBranchFromTurn"
@@ -905,6 +906,7 @@ const props = defineProps<{
   refreshConversationAfterStorageRepair: () => void;
   onLoadOlderChatHistory: () => void;
   onLoadOlderCompactionSegment: () => void;
+  onLoadOlderUntilMessage: (targetMessageId: string) => void;
   onReachedChatBottom: () => void;
   onJumpToConversationBottom: () => void;
   onCreateConversationBranchFromTurn: (payload: { turnId: string }) => void;

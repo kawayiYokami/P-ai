@@ -542,6 +542,55 @@ impl ConversationServiceV2 {
         Ok(build_message_page_view_v2(projected, segment.has_previous_segment, false))
     }
 
+    fn get_messages_before_until_target(
+        &self,
+        state: &AppState,
+        conversation_id: &str,
+        before_message_id: &str,
+        target_message_id: &str,
+    ) -> Result<ConversationMessagePageView, String> {
+        let normalized_before = before_message_id.trim();
+        if normalized_before.is_empty() {
+            return Err("beforeMessageId is required.".to_string());
+        }
+        let normalized_target = target_message_id.trim();
+        if normalized_target.is_empty() {
+            return Err("targetMessageId is required.".to_string());
+        }
+        let normalized_conversation_id = conversation_id.trim();
+        if normalized_conversation_id.is_empty() {
+            return Err("conversationId is required.".to_string());
+        }
+        let store_paths = message_store::message_store_paths(&state.data_path, normalized_conversation_id)?;
+        let (mut messages, has_more) = if let Some(page) = message_store::chat_store_read_messages_before_until_target(
+            &store_paths,
+            normalized_before,
+            normalized_target,
+        )? {
+            (page.messages, page.has_more)
+        } else {
+            self.with_unarchived_conversation_by_id_fast(state, normalized_conversation_id, |conversation| {
+                let before_idx = conversation
+                    .messages
+                    .iter()
+                    .position(|m| m.id.trim() == normalized_before)
+                    .ok_or_else(|| format!("Message not found: {normalized_before}"))?;
+                let target_idx = conversation
+                    .messages
+                    .iter()
+                    .position(|m| m.id.trim() == normalized_target)
+                    .ok_or_else(|| format!("Target message not found: {normalized_target}"))?;
+                if target_idx >= before_idx {
+                    return Ok((Vec::new(), before_idx > 0));
+                }
+                Ok((conversation.messages[target_idx..before_idx].to_vec(), target_idx > 0))
+            })?
+        };
+        materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
+        let projected = project_messages_for_frontend_display_only(messages);
+        Ok(build_message_page_view_v2(projected, has_more, false))
+    }
+
     fn get_messages_after(
         &self,
         state: &AppState,

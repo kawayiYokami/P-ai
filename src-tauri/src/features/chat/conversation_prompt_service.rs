@@ -848,6 +848,15 @@ impl ConversationPromptService {
                 tool_entries.push(("update_todo".to_string(), text));
             }
         }
+        // 章节标记只在本地主会话挂载，规则块跟着同一判据走。
+        if conversation.conversation_kind.trim() == CONVERSATION_KIND_CHAT
+            && !conversation_is_remote_im_contact(conversation)
+            && builtin_tool_prompt_rule_allowed_in_origin("mark_chapter", prompt_origin_scope)
+        {
+            for text in build_builtin_tool_rule_block("mark_chapter", ToolRuleOptions::default()) {
+                tool_entries.push(("mark_chapter".to_string(), text));
+            }
+        }
         // 看板只在本地主会话挂载，规则块跟着同一判据走：
         // 远程会话虽然也可能是队长，但它没有本地看板，不该背这套规则。
         if conversation.conversation_kind.trim() == CONVERSATION_KIND_CHAT

@@ -746,6 +746,266 @@ fn conversation_cumulative_usage_weighted_tokens(
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ConversationChapterMark {
+    /// 章节唯一标识（优先使用 tool_call_id，回退 UUID）。
+    id: String,
+    /// 锚定的消息 ID（调用 mark_chapter 的那条消息）。
+    message_id: String,
+    /// 章节标题（短名词短语，≤40 字符）。
+    title: String,
+    /// 可选的一句话摘要（目录悬停与概览显示）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    /// 创建时间（ISO-8601）。
+    created_at: String,
+}
+
+fn parse_chapter_mark_from_tool_call_args(
+    tool_call_id: &str,
+    message_id: &str,
+    arguments_raw: &str,
+    created_at: &str,
+) -> Option<ConversationChapterMark> {
+    let parsed = serde_json::from_str::<Value>(arguments_raw).ok()?;
+    let title = parsed
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())?;
+    let summary = parsed
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    let normalized_id = tool_call_id.trim();
+    let id = if normalized_id.is_empty() {
+        format!("chapter:{message_id}:{title}")
+    } else {
+        normalized_id.to_string()
+    };
+    Some(ConversationChapterMark {
+        id,
+        message_id: message_id.trim().to_string(),
+        title: title.to_string(),
+        summary,
+        created_at: created_at.trim().to_string(),
+    })
+}
+
+fn extract_compaction_summary_snippet(message: &ChatMessage) -> Option<String> {
+    let raw_text = message
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            MessagePart::Text { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let body = if let Some((_, after)) = raw_text.split_once("## 摘要正文") {
+        let after = after.trim_start();
+        match after.find("\n## ") {
+            Some(next_heading) => &after[..next_heading],
+            None => after,
+        }
+    } else {
+        raw_text.as_str()
+    };
+    let collapsed = body
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let trimmed = collapsed.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let max_chars = 240;
+    if trimmed.chars().count() > max_chars {
+        let prefix: String = trimmed.chars().take(max_chars).collect();
+        Some(format!("{}…", prefix.trim_end()))
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn truncate_chapter_title(raw: &str, fallback: &str) -> String {
+    let first_line = raw
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .trim();
+    if first_line.is_empty() {
+        return fallback.to_string();
+    }
+    if first_line.chars().count() > 40 {
+        let prefix: String = first_line.chars().take(39).collect();
+        format!("{}…", prefix.trim_end())
+    } else {
+        first_line.to_string()
+    }
+}
+
+fn build_first_summary_chapter_mark(
+    seed_message: &ChatMessage,
+    title_candidate: &str,
+    summary_candidate: Option<&str>,
+) -> ConversationChapterMark {
+    let title = truncate_chapter_title(title_candidate, "会话开始");
+    let summary = summary_candidate
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != title)
+        .map(|value| {
+            let collapsed = value
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if collapsed.chars().count() > 200 {
+                let prefix: String = collapsed.chars().take(200).collect();
+                format!("{}…", prefix.trim_end())
+            } else {
+                collapsed
+            }
+        })
+        .filter(|value| !value.is_empty() && value != &title);
+    ConversationChapterMark {
+        id: format!("chapter:seed:{}", seed_message.id.trim()),
+        message_id: seed_message.id.trim().to_string(),
+        title,
+        summary,
+        created_at: seed_message.created_at.trim().to_string(),
+    }
+}
+
+fn extract_chapter_marks_from_message(message: &ChatMessage) -> Vec<ConversationChapterMark> {
+    let message_id = message.id.trim();
+    if message_id.is_empty() {
+        return Vec::new();
+    }
+    let message_meta = message
+        .provider_meta
+        .as_ref()
+        .and_then(|meta| meta.get("message_meta").or_else(|| meta.get("messageMeta")));
+    let message_kind = message_meta
+        .and_then(|meta| meta.get("kind"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default();
+    if message_kind == "context_compaction" {
+        let title_raw = message_meta
+            .and_then(|meta| meta.get("title"))
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .unwrap_or("上下文整理");
+        let summary = extract_compaction_summary_snippet(message);
+        return vec![ConversationChapterMark {
+            id: format!("chapter:compaction:{message_id}"),
+            message_id: message_id.to_string(),
+            title: truncate_chapter_title(title_raw, "上下文整理"),
+            summary,
+            created_at: message.created_at.trim().to_string(),
+        }];
+    }
+    let Some(events) = message.tool_call.as_ref() else {
+        return Vec::new();
+    };
+    let mut failed_call_ids = std::collections::HashSet::<String>::new();
+    for event in events {
+        let Some(obj) = event.as_object() else {
+            continue;
+        };
+        let role = obj
+            .get("role")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+        if !role.eq_ignore_ascii_case("tool") {
+            continue;
+        }
+        let is_error = obj
+            .get("is_error")
+            .and_then(Value::as_bool)
+            .or_else(|| {
+                obj.get("metadata")
+                    .and_then(|meta| meta.get("is_error"))
+                    .and_then(Value::as_bool)
+            })
+            .unwrap_or(false);
+        if is_error {
+            if let Some(call_id) = obj
+                .get("tool_call_id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|v| !v.is_empty())
+            {
+                failed_call_ids.insert(call_id.to_string());
+            }
+        }
+    }
+    let mut marks = Vec::<ConversationChapterMark>::new();
+    let mut seen_ids = std::collections::HashSet::<String>::new();
+    for event in events {
+        let Some(obj) = event.as_object() else {
+            continue;
+        };
+        let role = obj
+            .get("role")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default();
+        if !role.eq_ignore_ascii_case("assistant") {
+            continue;
+        }
+        let Some(calls) = obj.get("tool_calls").and_then(Value::as_array) else {
+            continue;
+        };
+        for call in calls {
+            let call_id = call
+                .get("id")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            if !call_id.is_empty() && failed_call_ids.contains(call_id) {
+                continue;
+            }
+            let Some(function) = call.get("function") else {
+                continue;
+            };
+            let name = function
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or_default();
+            if !name.eq_ignore_ascii_case("mark_chapter") {
+                continue;
+            }
+            let arguments = function
+                .get("arguments")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if let Some(mark) = parse_chapter_mark_from_tool_call_args(
+                call_id,
+                message_id,
+                arguments,
+                &message.created_at,
+            ) {
+                if seen_ids.insert(mark.id.clone()) {
+                    marks.push(mark);
+                }
+            }
+        }
+    }
+    marks
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ExternalAgentBinding {
     /// 用哪一家 CLI，如 `claude`。
     backend: String,

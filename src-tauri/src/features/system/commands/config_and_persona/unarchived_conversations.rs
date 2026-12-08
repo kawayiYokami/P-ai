@@ -4034,6 +4034,67 @@ async fn get_active_conversation_compaction_segment_before(
     .map_err(|err| format!("读取压缩段分页任务异常：{err}"))?
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GetActiveConversationMessagesUntilInput {
+    #[serde(default)]
+    conversation_id: Option<String>,
+    #[serde(default)]
+    session: Option<SessionSelector>,
+    before_message_id: String,
+    target_message_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GetActiveConversationMessagesUntilOutput {
+    messages: Vec<ChatMessage>,
+    has_more: bool,
+}
+
+#[tauri::command]
+async fn get_active_conversation_messages_until(
+    input: GetActiveConversationMessagesUntilInput,
+    state: State<'_, AppState>,
+) -> Result<GetActiveConversationMessagesUntilOutput, String> {
+    let before_message_id = input.before_message_id.trim().to_string();
+    if before_message_id.is_empty() {
+        return Err("beforeMessageId is required.".to_string());
+    }
+    let target_message_id = input.target_message_id.trim().to_string();
+    if target_message_id.is_empty() {
+        return Err("targetMessageId is required.".to_string());
+    }
+    let conversation_id = input
+        .conversation_id
+        .as_deref()
+        .or_else(|| {
+            input
+                .session
+                .as_ref()
+                .and_then(|session| session.conversation_id.as_deref())
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "conversationId is required.".to_string())?;
+    let app_state = state.inner().clone();
+    tokio::task::spawn_blocking(move || {
+        let page = conversation_service_v2().get_messages_before_until_target(
+            &app_state,
+            &conversation_id,
+            &before_message_id,
+            &target_message_id,
+        )?;
+        Ok(GetActiveConversationMessagesUntilOutput {
+            messages: page.messages,
+            has_more: page.has_more,
+        })
+    })
+    .await
+    .map_err(|err| format!("读取目标消息区间分页任务异常：{err}"))?
+}
+
 
 fn request_conversation_messages_after_async_inner(
     input: RequestConversationMessagesAfterAsyncInput,

@@ -652,10 +652,16 @@ describe("createToolCallPresentation", () => {
     expect(multiWindows.summary).toBe("列举窗口 · 激活窗口 42 · 另 1 步");
 
     // 六个工具都不该再落到 MCP 兜底
-    for (const toolName of ["kanban_list", "kanban_upsert", "kanban_set_plan", "get_tool", "contact_reply", "contact_no_reply", "windows", "update_todo", "todo", "wrap_up", "question", "automation"]) {
+    for (const toolName of ["kanban_list", "kanban_upsert", "kanban_set_plan", "get_tool", "contact_reply", "contact_no_reply", "windows", "update_todo", "todo", "wrap_up", "mark_chapter", "question", "automation"]) {
       expect(presentation.toolCallSemanticPresentation({ name: toolName, argsText: "{}" }).action).not.toBe("链接到");
       expect(presentation.toolCallDisplayName(toolName)).not.toContain("链接到");
     }
+
+    const chapter = presentation.toolCallSemanticPresentation({
+      name: "mark_chapter",
+      argsText: JSON.stringify({ title: "代码调研", summary: "定位时间线与元数据读写路径" }),
+    });
+    expect(chapter.summary).toBe("代码调研");
   });
 
   it("会话提问：list 只报动作，update 报条数", () => {

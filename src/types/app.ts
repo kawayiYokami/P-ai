@@ -968,6 +968,14 @@ export type WrapUpMessageCard = {
   answeredText?: string;
 };
 
+export type ConversationChapterMark = {
+  id: string;
+  messageId: string;
+  title: string;
+  summary?: string;
+  createdAt: string;
+};
+
 export type MemeMessageSegment =
   | { type: "text"; text: string }
   | {
@@ -1137,6 +1145,7 @@ export type ChatMessageBlock = {
   taskTrigger?: TaskTriggerMessageCard;
   planCard?: PlanMessageCard;
   wrapUpCard?: WrapUpMessageCard;
+  chapterMarks?: ConversationChapterMark[];
   remoteImOrigin?: {
     senderName: string;
     remoteContactName?: string;
@@ -1286,6 +1295,7 @@ export type UnarchivedConversationSummary = {
   detachedWindowOpen?: boolean;
   detachedWindowLabel?: string;
   previewMessages?: ConversationPreviewMessage[];
+  chapters?: ConversationChapterMark[];
   state?: ConversationListItemState;
   /** 会话上记录的外部模型：这条会话里选过的模型。空表示没选过。
    *  与人格上的 `external.model` 是两件事——人格那份只是新建会话时的默认值。 */
@@ -1402,6 +1412,7 @@ export type ChatConversationOverviewItem = {
   canCreateNew?: boolean;
   backgroundStatus?: "completed" | "failed";
   previewMessages?: ConversationPreviewMessage[];
+  chapters?: ConversationChapterMark[];
   state?: ConversationListItemState;
   /** 会话上记录的外部模型：这条会话里选过的模型。空表示没选过。
    *  与人格上的 `external.model` 是两件事——人格那份只是新建会话时的默认值。 */

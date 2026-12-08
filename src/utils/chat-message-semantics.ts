@@ -76,6 +76,7 @@ export type ChatMessageDisplayProjection = {
   taskTrigger?: TaskTriggerMessageCard;
   planCard?: PlanMessageCard;
   wrapUpCard?: WrapUpMessageCard;
+  chapterMarks?: import("../types/app").ConversationChapterMark[];
   remoteImOrigin?: {
     senderName: string;
     remoteContactName?: string;
@@ -1398,6 +1399,93 @@ function resolveWrapUpCard(message: ChatMessage): WrapUpMessageCard | undefined 
   return undefined;
 }
 
+function parseChapterMarkArgs(
+  rawArgs: unknown,
+  callId: string,
+  messageId: string,
+  createdAt: string,
+): import("../types/app").ConversationChapterMark | undefined {
+  let obj: Record<string, unknown> | null = null;
+  if (typeof rawArgs === "string") {
+    const trimmed = rawArgs.trim();
+    if (!trimmed) return undefined;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+        obj = parsed as Record<string, unknown>;
+      }
+    } catch {
+      return undefined;
+    }
+  } else if (rawArgs && typeof rawArgs === "object" && !Array.isArray(rawArgs)) {
+    obj = rawArgs as Record<string, unknown>;
+  }
+  if (!obj) return undefined;
+  const title = String(obj.title || "").trim();
+  if (!title) return undefined;
+  const summary = String(obj.summary || "").trim() || undefined;
+  const normalizedId = String(callId || "").trim() || `chapter:${messageId}:${title}`;
+  return {
+    id: normalizedId,
+    messageId,
+    title,
+    summary,
+    createdAt,
+  };
+}
+
+function resolveChapterMarks(message: ChatMessage): import("../types/app").ConversationChapterMark[] {
+  if (message.role !== "assistant") return [];
+  const messageId = String(message.id || "").trim();
+  const createdAt = String(message.createdAt || "").trim();
+  const marks: import("../types/app").ConversationChapterMark[] = [];
+  const seenIds = new Set<string>();
+
+  // 流式阶段从 contentBlocks 提取
+  const contentBlocks = Array.isArray(message.contentBlocks) ? message.contentBlocks : [];
+  for (const block of contentBlocks) {
+    const tools = Array.isArray(block?.tools) ? block.tools : [];
+    for (const tool of tools) {
+      if (String(tool?.name || "").trim().toLowerCase() !== "mark_chapter") continue;
+      if (Boolean(tool?.resultMetadata?.is_error)) continue;
+      const parsed = parseChapterMarkArgs(tool?.argsText, String(tool?.toolCallId || ""), messageId, createdAt);
+      if (parsed && !seenIds.has(parsed.id)) {
+        seenIds.add(parsed.id);
+        marks.push(parsed);
+      }
+    }
+  }
+
+  // 持久化消息从 toolCall 历史提取
+  const events = Array.isArray(message.toolCall) ? message.toolCall : [];
+  const failedIds = new Set<string>();
+  for (const event of events) {
+    if (String(event?.role || "").trim().toLowerCase() !== "tool") continue;
+    const isError = Boolean((event as Record<string, unknown>)?.is_error)
+      || Boolean(((event as Record<string, unknown>)?.metadata as Record<string, unknown> | undefined)?.is_error);
+    if (isError) {
+      const cid = String((event as Record<string, unknown>)?.tool_call_id || "").trim();
+      if (cid) failedIds.add(cid);
+    }
+  }
+  for (const event of events) {
+    if (String(event?.role || "").trim().toLowerCase() !== "assistant") continue;
+    const calls = Array.isArray(event?.tool_calls) ? event.tool_calls : [];
+    for (const call of calls) {
+      const cid = String(call?.id || "").trim();
+      if (cid && failedIds.has(cid)) continue;
+      const func = (call?.function || {}) as Record<string, unknown>;
+      if (String(func.name || "").trim().toLowerCase() !== "mark_chapter") continue;
+      const parsed = parseChapterMarkArgs(func.arguments, cid, messageId, createdAt);
+      if (parsed && !seenIds.has(parsed.id)) {
+        seenIds.add(parsed.id);
+        marks.push(parsed);
+      }
+    }
+  }
+  return marks;
+}
+
 function resolveSpeakerAgentId(message: ChatMessage): string {
   const meta = (message.providerMeta || {}) as Record<string, unknown>;
   const origin = meta.origin as Record<string, unknown> | undefined;
@@ -1515,6 +1603,7 @@ export function projectMessageForDisplay(
   const taskTrigger = resolveTaskTrigger(message);
   const planCard = resolvePlanCard(message);
   const wrapUpCard = resolveWrapUpCard(message);
+  const chapterMarks = resolveChapterMarks(message);
   const origin = meta.origin as Record<string, unknown> | undefined;
   const senderName = String(origin?.sender_name || "").trim();
   const remoteContactName = String(origin?.contact_name || "").trim();
@@ -1549,6 +1638,7 @@ export function projectMessageForDisplay(
     taskTrigger,
     planCard,
     wrapUpCard,
+    chapterMarks: chapterMarks.length > 0 ? chapterMarks : undefined,
     remoteImOrigin:
       origin && origin.kind === "remote_im" && (senderName || remoteContactName || channelId || contactId)
         ? {

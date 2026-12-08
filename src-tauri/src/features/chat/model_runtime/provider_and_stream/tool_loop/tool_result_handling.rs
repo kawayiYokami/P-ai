@@ -591,6 +591,54 @@ fn persist_completed_tool_group_result(
                 );
             }
             if kind == ToolResultPersistKind::Completed {
+                if tool_name.eq_ignore_ascii_case(MARK_CHAPTER_TOOL_NAME) {
+                    let is_error = tool_result_event
+                        .get("is_error")
+                        .and_then(Value::as_bool)
+                        .or_else(|| {
+                            tool_result_event
+                                .get("metadata")
+                                .and_then(|meta| meta.get("is_error"))
+                                .and_then(Value::as_bool)
+                        })
+                        .unwrap_or(false);
+                    if !is_error {
+                        if let Some(first_call) = assistant_tool_call_event
+                            .get("tool_calls")
+                            .and_then(Value::as_array)
+                            .and_then(|calls| calls.first())
+                        {
+                            let call_id = first_call
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default();
+                            let arguments = first_call
+                                .get("function")
+                                .and_then(|func| func.get("arguments"))
+                                .and_then(Value::as_str)
+                                .unwrap_or_default();
+                            if let Some(mark) = parse_chapter_mark_from_tool_call_args(
+                                call_id,
+                                &result.0,
+                                arguments,
+                                &now_iso(),
+                            ) {
+                                if let Err(err) = conversation_service_v2()
+                                    .append_conversation_chapter_mark(
+                                        state,
+                                        &context.conversation_id,
+                                        mark,
+                                    )
+                                {
+                                    runtime_log_warn(format!(
+                                        "[聊天] 写入章节标记到会话元数据失败 conversation_id={} 错误={}",
+                                        context.conversation_id, err
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
                 maybe_spawn_remote_im_tool_persist_auto_send(
                     state,
                     context,

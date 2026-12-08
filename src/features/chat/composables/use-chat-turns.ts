@@ -434,6 +434,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
       taskTrigger: projection.taskTrigger,
       planCard: projection.planCard,
       wrapUpCard: projection.wrapUpCard,
+      chapterMarks: projection.chapterMarks,
       remoteImOrigin: projection.remoteImOrigin,
       dispatchElapsedMs,
       frontendDispatchElapsedMs,

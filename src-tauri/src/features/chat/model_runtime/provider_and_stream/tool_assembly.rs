@@ -462,6 +462,11 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
         BuiltinImageToVideoTool { app_state: state.clone() }.provider_tool_definition(),
         BuiltinContactSendFilesTool {
             app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+        }
+        .provider_tool_definition(),
+        BuiltinMarkChapterTool {
+            app_state: state.clone(),
             session_id: preview_session_id,
         }
         .provider_tool_definition(),
@@ -1329,6 +1334,10 @@ fn build_builtin_runtime_tool_executor(
             session_id: tool_session_id.to_string(),
         }),
         "wrap_up" => Box::new(BuiltinWrapUpTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+        }),
+        "mark_chapter" => Box::new(BuiltinMarkChapterTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),

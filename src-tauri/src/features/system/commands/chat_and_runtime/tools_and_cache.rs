@@ -124,6 +124,7 @@ fn check_tools_status_inner(
             "timer" => ("loaded".to_string(), "定时器工具可用".to_string()),
             "update_todo" => ("loaded".to_string(), "会话内 Todo 步骤追踪工具可用".to_string()),
             "wrap_up" => ("loaded".to_string(), "回合收尾与下一步卡片工具可用".to_string()),
+            "mark_chapter" => ("loaded".to_string(), "章节标记与时间线目录工具可用".to_string()),
             "delegate" => ("loaded".to_string(), "委托工具可用".to_string()),
             "meme" => (
                 "loaded".to_string(),

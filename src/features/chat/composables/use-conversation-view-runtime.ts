@@ -81,6 +81,7 @@ type ConversationLightSnapshot = {
   /** 整份会话 meta：题目条目从它的 `questions` 读出，与主窗口同一来源。 */
   conversationMeta?: {
     questions?: ConversationQuestionView[];
+    chapters?: import("../../../types/app").ConversationChapterMark[];
     /** 会话上记录的外部执行绑定：模型与档位以它为准（人格上那份只是新建时的默认值）。 */
     externalAgent?: {
       model?: string | null;
@@ -116,6 +117,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
   const loadingOlderHistory = ref(false);
   const currentTodos = ref<ChatTodoItem[]>([]);
   const currentQuestions = ref<ConversationQuestionView[]>([]);
+  const currentChapters = ref<import("../../../types/app").ConversationChapterMark[]>([]);
   /** 这条会话记录的外部模型与档位：模型行要读它，不能回落到人格上的默认值。
    *  `bindingPresent` 用 `undefined` 表示「快照还没回来」，此时无从判断，交给下游回退。 */
   const externalSessionModel = ref<string | null>(null);
@@ -212,6 +214,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     currentTodos.value = Array.isArray(snapshot?.currentTodos) ? snapshot.currentTodos : [];
     // 快照带的就是权威清单：切会话一次到位，不需要推送水位也不需要补拉。
     currentQuestions.value = normalizeConversationQuestions(snapshot?.conversationMeta?.questions);
+    currentChapters.value = Array.isArray(snapshot?.conversationMeta?.chapters) ? snapshot.conversationMeta.chapters : [];
     // 外部模型与档位跟着会话走：这条会话上记过就以它为准，没记过（没跑过外部执行）
     // 才回落到人格上的默认值。面板里的模型行据此回显，选完不会弹回旧值。
     const externalBinding = snapshot?.conversationMeta?.externalAgent || null;
@@ -233,6 +236,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
       allMessages.value = [];
       currentTodos.value = [];
       currentQuestions.value = [];
+      currentChapters.value = [];
       resetExternalSessionDisplay();
       planModeEnabled.value = false;
       runtimeState.value = "idle";
@@ -317,6 +321,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
       allMessages.value = [];
       currentTodos.value = [];
       currentQuestions.value = [];
+      currentChapters.value = [];
       resetExternalSessionDisplay();
       planModeEnabled.value = false;
       runtimeState.value = "idle";
@@ -358,6 +363,30 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     try {
       const result = await invokeTauri<{ messages?: ChatMessage[]; hasMore?: boolean }>("conversation.compactionSegmentBefore", {
         input: { conversationId, anchorMessageId: oldestMessageId },
+      });
+      if (conversationId !== currentConversationId()) return;
+      const incoming = ensureConversationMessageIds(Array.isArray(result?.messages) ? result.messages : []);
+      if (incoming.length > 0) {
+        allMessages.value = mergeAuthoritativeMessages(allMessages.value, incoming, {
+          prependMessages: true,
+        });
+      }
+      hasMoreHistory.value = !!result?.hasMore;
+    } finally {
+      loadingOlderHistory.value = false;
+    }
+  }
+
+  async function loadOlderUntilMessage(targetMessageId: string) {
+    const conversationId = currentConversationId();
+    const normalizedTarget = String(targetMessageId || "").trim();
+    const oldestMessageId = String(allMessages.value[0]?.id || "").trim();
+    if (!conversationId || !normalizedTarget || !oldestMessageId || loadingOlderHistory.value) return;
+    if (allMessages.value.some((m) => String(m?.id || "").trim() === normalizedTarget)) return;
+    loadingOlderHistory.value = true;
+    try {
+      const result = await invokeTauri<{ messages?: ChatMessage[]; hasMore?: boolean }>("conversation.messagesUntil", {
+        input: { conversationId, beforeMessageId: oldestMessageId, targetMessageId: normalizedTarget },
       });
       if (conversationId !== currentConversationId()) return;
       const incoming = ensureConversationMessageIds(Array.isArray(result?.messages) ? result.messages : []);
@@ -842,6 +871,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     loadingOlderHistory,
     currentTodos,
     currentQuestions,
+    currentChapters,
     externalSession,
     latestContextUsagePreview,
     planModeEnabled,
@@ -862,5 +892,6 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     loadSnapshot,
     loadOlderHistory,
     loadOlderCompactionSegment,
+    loadOlderUntilMessage,
   };
 }

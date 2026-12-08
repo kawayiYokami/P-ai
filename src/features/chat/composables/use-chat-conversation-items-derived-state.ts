@@ -62,6 +62,7 @@ export function useChatConversationItemsDerivedState(bindings: Record<string, an
         updatedAt: item.lastMessageAt || item.updatedAt || "",
         lastMessageAt: item.lastMessageAt || item.updatedAt || "",
         previewMessages: Array.isArray(item.previewMessages) ? item.previewMessages : [],
+        chapters: Array.isArray(item.chapters) ? item.chapters : [],
         // 会话记录的外部模型与档位：逐字段重建的投影不列出就等于丢掉，
         // 主聊天窗口的模型行会因此永远回落到人格默认值（写会话、读人格的错位）。
         externalModel: String(item.externalModel || "").trim() || undefined,

@@ -217,6 +217,7 @@
       :extract-message-images="extractMessageImages"
       :on-load-older-chat-history="loadOlderConversationHistory"
       :on-load-older-compaction-segment="loadOlderCompactionSegmentHistory"
+      :on-load-older-until-message="loadOlderHistoryUntilMessage"
       :memory-list="memoryList"
       :memory-page="memoryPage"
       :memory-page-count="memoryPageCount"

@@ -230,6 +230,12 @@ impl ConversationServiceV2 {
                     started_at,
                 )?;
                 let updated_at = now_iso();
+                let removed_ids: std::collections::HashSet<&str> = rewind_state
+                    .removed_messages
+                    .iter()
+                    .map(|m| m.id.trim())
+                    .filter(|id| !id.is_empty())
+                    .collect();
                 let (updated_meta, (), _) = state_update_conversation_meta_cached_unlocked(
                     state,
                     &conversation_id,
@@ -249,6 +255,7 @@ impl ConversationServiceV2 {
                             rewind_state.remaining_latest_summary_title.clone(),
                             rewind_state.remaining_preview_messages.clone(),
                         );
+                        cached.remove_chapters_for_message_ids(&removed_ids);
                         Ok(())
                     },
                 )?;
@@ -270,6 +277,15 @@ impl ConversationServiceV2 {
                     rewind_state.removed_messages.len(),
                     rewind_state.keep_count,
                 );
+                if let Err(err) = emit_unarchived_conversation_overview_item_updated_from_state(
+                    state,
+                    &conversation_id,
+                ) {
+                    runtime_log_debug(format!(
+                        "[聊天] 跳过 任务=撤回后推送会话概览 原因={}",
+                        err
+                    ));
+                }
                 Ok(RewindConversationMutationResult {
                     conversation_id,
                     removed_count: rewind_state.removed_messages.len(),

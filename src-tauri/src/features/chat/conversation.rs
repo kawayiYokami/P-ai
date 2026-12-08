@@ -3078,6 +3078,8 @@ fn build_system_reminder_rule_block() -> String {
 const TOOL_RULE_EXEC_MD: &str = include_str!("../../../resources/prompts/tools/exec.md");
 const TOOL_RULE_DEEP_RECALL_MD: &str = include_str!("../../../resources/prompts/tools/deep-recall.md");
 const TOOL_RULE_TODO_MD: &str = include_str!("../../../resources/prompts/tools/todo.md");
+const TOOL_RULE_MARK_CHAPTER_MD: &str =
+    include_str!("../../../resources/prompts/tools/mark_chapter.md");
 const TOOL_RULE_KANBAN_MD: &str = include_str!("../../../resources/prompts/tools/kanban.md");
 const TOOL_RULE_GOAL_MD: &str = include_str!("../../../resources/prompts/tools/goal.md");
 const TOOL_RULE_DELEGATE_MD: &str = include_str!("../../../resources/prompts/tools/delegate.md");
@@ -3155,6 +3157,7 @@ fn build_builtin_tool_rule_block(tool_id: &str, options: ToolRuleOptions) -> Vec
         }
         "deeprecall" => tool_rule_lines(TOOL_RULE_DEEP_RECALL_MD),
         "update_todo" => tool_rule_lines(TOOL_RULE_TODO_MD),
+        "mark_chapter" => tool_rule_lines(TOOL_RULE_MARK_CHAPTER_MD),
         "kanban" => tool_rule_lines(TOOL_RULE_KANBAN_MD),
         "goal" => tool_rule_lines(TOOL_RULE_GOAL_MD),
         "get_session" | "inform_session" => tool_rule_lines(TOOL_RULE_CONTACT_MD),

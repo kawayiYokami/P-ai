@@ -15,6 +15,7 @@ export type TimelineAnchor = {
   userText: string;
   assistantTail: string;
   index: number;
+  kind?: "message" | "chapter";
 };
 
 /**

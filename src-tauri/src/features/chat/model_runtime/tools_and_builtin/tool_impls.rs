@@ -1086,6 +1086,12 @@ struct BuiltinWrapUpTool {
 }
 
 #[derive(Debug, Clone)]
+struct BuiltinMarkChapterTool {
+    app_state: AppState,
+    session_id: String,
+}
+
+#[derive(Debug, Clone)]
 struct BuiltinCreateGoalTool {
     app_state: AppState,
     session_id: String,
@@ -1172,6 +1178,41 @@ impl RuntimeToolMetadata for BuiltinQuestionTool {
 impl RuntimeToolMetadata for BuiltinWrapUpTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         wrap_up_provider_tool_definition()
+    }
+}
+
+impl RuntimeToolMetadata for BuiltinMarkChapterTool {
+    fn provider_tool_definition(&self) -> ProviderToolDefinition {
+        mark_chapter_provider_tool_definition()
+    }
+}
+
+impl RuntimeToolDyn for BuiltinMarkChapterTool {
+    fn name(&self) -> String {
+        MARK_CHAPTER_TOOL_NAME.to_string()
+    }
+
+    fn call_json(&self, args_json: String) -> RuntimeToolCallFuture<'_> {
+        Box::pin(async move {
+            let args = parse_runtime_tool_args::<MarkChapterRequest>(&args_json)?;
+            let args_value = serde_json::to_value(&args).unwrap_or(Value::Null);
+            runtime_log_debug(format!(
+                "[工具] 内置工具执行开始 工具=mark_chapter 参数={}",
+                debug_value_snippet(&args_value, 240)
+            ));
+            let result = builtin_mark_chapter(&self.app_state, &self.session_id, args)
+                .map(ProviderToolResult::text);
+            match &result {
+                Ok(v) => runtime_log_debug(format!(
+                    "[工具] 内置工具执行完成 工具=mark_chapter 结果={}",
+                    debug_text_snippet(&v.output, 240)
+                )),
+                Err(err) => runtime_log_error(format!(
+                    "[工具] 内置工具 mark_chapter 执行失败 错误={err}"
+                )),
+            }
+            result
+        })
     }
 }
 

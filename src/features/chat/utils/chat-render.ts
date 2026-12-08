@@ -1,4 +1,4 @@
-import type { ChatMessageBlock } from "../../../types/app";
+import type { ChatMessageBlock, ConversationChapterMark } from "../../../types/app";
 import { textContentSignature } from "./text-signature";
 
 // ==================== 类型 ====================
@@ -6,6 +6,7 @@ import { textContentSignature } from "./text-signature";
 export type ChatRenderItem =
   | { kind: "compaction"; id: string; renderId: string; block: ChatMessageBlock; blockIndex: number }
   | { kind: "plan_started"; id: string; renderId: string; block: ChatMessageBlock; blockIndex: number }
+  | { kind: "chapter_divider"; id: string; renderId: string; chapter: ConversationChapterMark; block: ChatMessageBlock; blockIndex: number }
   | { kind: "message"; id: string; renderId: string; block: ChatMessageBlock; blockIndex: number; compactWithPrevious: boolean };
 
 // ==================== 常量 ====================
@@ -186,6 +187,19 @@ export function buildChatRenderTimeline(
       previousMessageBlock = null;
       items.push({ kind: "compaction", id: `compaction-${renderId}`, renderId, block, blockIndex });
       return;
+    }
+    if (Array.isArray(block.chapterMarks) && block.chapterMarks.length > 0) {
+      previousMessageBlock = null;
+      block.chapterMarks.forEach((chapter, chapterIndex) => {
+        items.push({
+          kind: "chapter_divider",
+          id: `chapter-divider-${chapter.id || `${renderId}-${chapterIndex}`}`,
+          renderId,
+          chapter,
+          block,
+          blockIndex,
+        });
+      });
     }
     const compactWithPrevious = isCompactUserContinuation(block, previousMessageBlock);
     items.push({ kind: "message", id: `message-${renderId}`, renderId, block, blockIndex, compactWithPrevious });

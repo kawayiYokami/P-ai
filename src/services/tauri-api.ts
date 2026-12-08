@@ -2026,6 +2026,7 @@ const TAURI_COMMAND_ALIASES: Record<string, string> = {
   "conversation.toolResultContent": "get_tool_result_content",
   "conversation.messagesBefore": "get_active_conversation_messages_before",
   "conversation.compactionSegmentBefore": "get_active_conversation_compaction_segment_before",
+  "conversation.messagesUntil": "get_active_conversation_messages_until",
   "conversation.messagesAfterAsync": "request_conversation_messages_after_async",
   "conversation.setActive": "set_active_unarchived_conversation",
   "conversation.delete": "delete_unarchived_conversation",
