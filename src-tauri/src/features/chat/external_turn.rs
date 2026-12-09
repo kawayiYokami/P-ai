@@ -1107,19 +1107,12 @@ fn external_agent_todo_items(
 /// 把对端待办工具的这一次调用同步进会话待办，让界面清单跟着对端进度走。
 ///
 /// 失败只记日志：待办渲染不上不该把这一轮的工具事件和正文一起拖下水。
-///
-/// PAI 自己的 `update_todo`（经 MCP 端点调用）让位给执行器本身：它已经把清单写了，
-/// 旁路再写同一份就是重复写。对方自带的 `TodoWrite` / `update_steps` 没有对应的
-/// PAI 执行器，仍走旁路——关掉整条旁路会让非 ACP 通道的待办进度直接没了。
 fn sync_external_agent_todos(
     state: &AppState,
     conversation_id: &str,
     name: &str,
     input: &serde_json::Value,
 ) {
-    if pai_mcp_is_pai_update_todo(name) {
-        return;
-    }
     let Some(items) = external_agent_todo_items(name, input) else {
         return;
     };

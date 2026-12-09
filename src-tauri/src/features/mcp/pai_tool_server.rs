@@ -22,8 +22,10 @@ fn pai_mcp_endpoint() -> Option<&'static PaiMcpEndpoint> {
 }
 
 /// 共用组：队长与队员都给的 interface 工具。
-const PAI_MCP_COMMON_TOOLS: [&str; 8] = [
-    "update_todo",
+///
+/// `update_todo` 不在此列：外部智能体自带待办机制（TodoWrite / update_plan / update_steps），
+/// PAI 这边已经能把它们显示到会话清单上，再挂一份本地的只会让模型在两个地方挑一个。
+const PAI_MCP_COMMON_TOOLS: [&str; 7] = [
     "wrap_up",
     "mark_chapter",
     "question",
@@ -60,17 +62,6 @@ fn pai_mcp_tool_allowed(role: TeamToolRole, tool_name: &str) -> bool {
 /// 队员直呼队长工具时的拒绝文案。与内置队员路径逐字一致（`team_leader_session_meta`）。
 const PAI_MCP_MEMBER_LEADER_DENIED: &str =
     "这是队员会话，不能使用队长的队伍工具；要汇报请用 team_report";
-
-/// 这次工具调用走的是不是 PAI 自己的 `update_todo`（含对端加的前缀写法）。
-///
-/// 待办旁路让位判据用它：名字认出来源，执行器已经把清单写了，旁路再写同一份就是重复写。
-fn pai_mcp_is_pai_update_todo(name: &str) -> bool {
-    let name = name.trim();
-    name == "update_todo"
-        || name.ends_with("_update_todo")
-        || name.ends_with(":update_todo")
-        || name.ends_with("/update_todo")
-}
 
 /// 起端点：绑回环随机端口，生成一次性 token，登记坐标后在后台任务里 serve。
 ///
@@ -489,7 +480,7 @@ mod pai_mcp_tool_server_tests {
     #[test]
     fn pai_mcp_filter_should_keep_only_whitelisted_definitions() {
         let definitions = vec![
-            fake_definition("update_todo"),
+            fake_definition("question"),
             fake_definition("team_recruit"),
             fake_definition("team_report"),
             fake_definition("read"),
@@ -502,7 +493,7 @@ mod pai_mcp_tool_server_tests {
                 .collect();
         assert_eq!(
             leader,
-            vec!["update_todo".to_string(), "team_recruit".to_string()]
+            vec!["question".to_string(), "team_recruit".to_string()]
         );
 
         let member: Vec<String> = pai_mcp_filter_definitions(definitions, TeamToolRole::Member)
@@ -511,17 +502,17 @@ mod pai_mcp_tool_server_tests {
             .collect();
         assert_eq!(
             member,
-            vec!["update_todo".to_string(), "team_report".to_string()]
+            vec!["question".to_string(), "team_report".to_string()]
         );
     }
 
     #[test]
     fn pai_mcp_tools_list_result_should_have_mcp_shape() {
         let result =
-            pai_mcp_tools_list_result(&[fake_definition("update_todo"), fake_definition("plan")]);
+            pai_mcp_tools_list_result(&[fake_definition("question"), fake_definition("plan")]);
         let tools = result["tools"].as_array().expect("tools 必须是数组");
         assert_eq!(tools.len(), 2);
-        assert_eq!(tools[0]["name"], serde_json::json!("update_todo"));
+        assert_eq!(tools[0]["name"], serde_json::json!("question"));
         assert!(tools[0]["description"]
             .as_str()
             .is_some_and(|text| !text.is_empty()));
@@ -551,12 +542,15 @@ mod pai_mcp_tool_server_tests {
     }
 
     #[test]
-    fn pai_mcp_update_todo_detection_should_cover_prefixed_names() {
-        assert!(pai_mcp_is_pai_update_todo("update_todo"));
-        assert!(pai_mcp_is_pai_update_todo("pai__update_todo"));
-        assert!(pai_mcp_is_pai_update_todo("mcp:pai/update_todo"));
-        assert!(!pai_mcp_is_pai_update_todo("TodoWrite"));
-        assert!(!pai_mcp_is_pai_update_todo("update_steps"));
+    fn pai_mcp_whitelist_should_exclude_tools_the_peer_already_has() {
+        let names = pai_mcp_allowed_tool_names(TeamToolRole::Leader);
+        assert!(
+            !names.contains(&"update_todo"),
+            "外部智能体自带待办机制，不能再挂一份 PAI 的: {names:?}"
+        );
+        for denied in ["read", "exec", "remember", "delegate", "config"] {
+            assert!(!names.contains(&denied), "不该挂 {denied}: {names:?}");
+        }
     }
 
     /// 端点测试的队长会话夹具：人格 + 供应商 + 一条普通会话。
@@ -783,7 +777,11 @@ mod pai_mcp_tool_server_tests {
             .iter()
             .filter_map(|tool| tool["name"].as_str())
             .collect();
-        assert!(names.contains(&"update_todo"), "应包含共用工具: {names:?}");
+        assert!(names.contains(&"question"), "应包含共用工具: {names:?}");
+        assert!(
+            !names.contains(&"update_todo"),
+            "外部智能体自带待办机制，不能再挂一份 PAI 的: {names:?}"
+        );
         assert!(
             names.contains(&"team_info"),
             "队长会话应包含 team_info: {names:?}"
@@ -841,9 +839,9 @@ mod pai_mcp_tool_server_tests {
     }
 
     /// 这条锁的是「挂上去真的能改到会话」：白名单和应答形状对，但执行不通的话
-    /// 外部智能体调完 update_todo，界面清单纹丝不动——那是这整条通路唯一的价值所在。
+    /// 外部智能体调完工具、界面纹丝不动——那是这整条通路唯一的价值所在。
     #[tokio::test]
-    async fn pai_mcp_http_tools_call_update_todo_should_write_conversation_todos() {
+    async fn pai_mcp_http_tools_call_should_reach_the_real_executor() {
         let state = pai_mcp_leader_fixture().await;
         let (port, handle) = spawn_pai_mcp_test_server_with_state(state.clone()).await;
         let (status, body) = post_mcp(
@@ -854,9 +852,13 @@ mod pai_mcp_tool_server_tests {
                 "id": 6,
                 "method": "tools/call",
                 "params": {
-                    "name": "update_todo",
+                    "name": "question",
                     "arguments": {
-                        "todos": [{ "content": "写一条清单", "status": "in_progress" }],
+                        "action": "update",
+                        "items": [{
+                            "title": "这条会写进问题面板吗",
+                            "options": ["会", "不会"],
+                        }],
                     },
                 },
             }),
@@ -870,9 +872,9 @@ mod pai_mcp_tool_server_tests {
             serde_json::json!(true),
             "工具执行不应失败: {body}"
         );
-        let record = get_conversation_runtime_todos(&state, "pai-mcp-conversation")
-            .expect("读回运行态清单");
-        assert_eq!(record.len(), 1, "清单必须真的写进会话");
-        assert_eq!(record[0].content, "写一条清单");
+        let record = conversation_service_v2()
+            .get_conversation_metadata_record(&state, "pai-mcp-conversation")
+            .expect("读回会话");
+        assert_eq!(record.questions.len(), 1, "问题必须真的写进会话");
     }
 }
