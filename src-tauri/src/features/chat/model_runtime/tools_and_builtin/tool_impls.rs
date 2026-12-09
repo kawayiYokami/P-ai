@@ -57,7 +57,7 @@ impl RuntimeToolMetadata for BuiltinWebSearchTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "websearch",
-            "搜索互联网内容。优先使用其他可用的联网搜索或抓取工具；仅在没有其他网络搜索或抓取能力时再使用。结果里会标明来源搜索引擎。",
+            "搜索互联网内容。已知具体网址、只要读某一页正文时用 fetch；需要按关键词找资料时用本工具。结果里会标明来源搜索引擎。",
             serde_json::json!({
               "type": "object",
               "properties": {
