@@ -202,7 +202,7 @@ fn read_provider_tool_definition() -> ProviderToolDefinition {
 fn read_media_provider_tool_definition() -> ProviderToolDefinition {
     ProviderToolDefinition::new(
         READ_MEDIA_TOOL_NAME,
-        "解析本地图片、音频或视频。图片在当前模型支持图片输入时始终直接返回原图（图片随结果一起提供给当前模型观察）；音频、视频始终返回由多模态分析模型生成的文字描述，必须用 description 说明解析侧重点。",
+        "解析本地图片、音频或视频。图片在当前模型支持图片输入时始终直接返回原图（图片随结果一起提供给当前模型观察）；音频、视频不直接返回文件，而是由多模态分析模型生成文字描述，description 决定这次分析看什么、听什么——不填就退成通用概括，结果往往不对题。",
         serde_json::json!({
             "type": "object",
             "properties": {
@@ -212,7 +212,7 @@ fn read_media_provider_tool_definition() -> ProviderToolDefinition {
                 },
                 "description": {
                     "type": "string",
-                    "description": "解析侧重点，例如要看什么、听什么、提取什么。图片会随原图一并作为提示透传；音频、视频必须填写，用于引导多模态分析模型生成描述。"
+                    "description": "解析侧重点，例如要看什么、听什么、提取什么。图片会随原图一并作为提示透传；音频、视频靠它引导分析模型，留空时只给通用提示、结果常常不对题。除非用户没给任何线索，否则应当填写。"
                 }
             },
             "required": ["path"]
