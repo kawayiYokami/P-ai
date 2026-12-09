@@ -62,6 +62,8 @@ function createPresentation(agentNames: Record<string, string> = {}) {
     "status.toolTimeline.teamScopeActive": "当前队员",
     "status.toolTimeline.teamScopeHistory": "历史队员",
     "status.toolTimeline.actionTodo": "待办清单",
+    "status.toolTimeline.actionWrapUp": "收尾",
+    "status.toolTimeline.actionMarkChapter": "章节标记",
     "status.toolTimeline.actionQuestion": "会话提问",
     "status.toolTimeline.todoAdvance": "推进下一步",
     "status.toolTimeline.todoDoneSteps": "完成第 {steps} 步",
@@ -849,5 +851,204 @@ describe("外置智能体的工具方言（agy / qoder）", () => {
     expect(presentation.toolCallDisplayName("find")).toBe("搜索文件");
     expect(presentation.toolCallDisplayName("fetch")).toBe("访问网页");
     expect(presentation.toolCallDisplayName("write")).toBe("写入文件");
+  });
+});
+
+describe("Claude Code 方言（PascalCase）", () => {
+  it("名字不带参数时按 Pascal 表认，参数仍从 args 读", () => {
+    const presentation = createPresentation();
+
+    expect(presentation.toolCallDisplayName("Read")).toBe("阅读");
+    expect(presentation.toolCallDisplayName("Edit")).toBe("更新");
+    expect(presentation.toolCallDisplayName("Write")).toBe("写入文件");
+    expect(presentation.toolCallDisplayName("Bash")).toBe("执行命令");
+    expect(presentation.toolCallDisplayName("Grep")).toBe("搜索文件");
+    expect(presentation.toolCallDisplayName("Glob")).toBe("搜索文件");
+
+    const read = presentation.toolCallSemanticPresentation({
+      name: "Read",
+      argsText: JSON.stringify({ file_path: "E:\\repo\\src\\a.ts", offset: 10, limit: 40 }),
+    });
+    expect(read.text).toBe("阅读 a.ts #10-50");
+
+    const edit = presentation.toolCallSemanticPresentation({
+      name: "Edit",
+      argsText: JSON.stringify({ file_path: "E:\\repo\\src\\a.ts", old_string: "a", new_string: "b\nc" }),
+    });
+    expect(edit.action).toBe("更新");
+    expect(edit.summary).toBe("a.ts");
+    expect(edit.adds).toBe(2);
+    expect(edit.removes).toBe(1);
+
+    const bash = presentation.toolCallSemanticPresentation({
+      name: "Bash",
+      argsText: JSON.stringify({ command: "pnpm typecheck", description: "跑前端类型检查" }),
+    });
+    expect(bash.action).toBe("执行命令");
+    expect(bash.text).toBe("执行命令（跑前端类型检查）");
+  });
+
+  it("Agent / TodoWrite / EnterPlanMode 各归其位", () => {
+    const presentation = createPresentation();
+
+    const agent = presentation.toolCallSemanticPresentation({
+      name: "Agent",
+      argsText: JSON.stringify({
+        description: "查调度状态机",
+        subagent_type: "Explore",
+        prompt: "在仓库里找打断与取消的实现",
+      }),
+    });
+    expect(agent.action).toBe("委托");
+    expect(agent.summary).toBe("查调度状态机");
+
+    expect(presentation.toolCallDisplayName("TodoWrite")).toBe("待办清单");
+
+    const todo = presentation.toolCallSemanticPresentation({
+      name: "TodoWrite",
+      argsText: JSON.stringify({
+        todos: [
+          { content: "改渲染层", status: "completed" },
+          { content: "跑测试", status: "in_progress" },
+        ],
+      }),
+    });
+    expect(todo.action).toBe("待办清单");
+    expect(todo.summary).toContain("共 2 项");
+
+    expect(presentation.toolCallDisplayName("EnterPlanMode")).toBe("计划");
+  });
+});
+
+describe("codex 方言", () => {
+  it("shell_command / update_plan / apply_patch 各归其位", () => {
+    const presentation = createPresentation();
+
+    const shell = presentation.toolCallSemanticPresentation({
+      name: "shell_command",
+      argsText: JSON.stringify({
+        command: "Get-Location; Get-Command python",
+        workdir: "E:\\repo",
+        timeout_ms: 20000,
+      }),
+    });
+    expect(shell.action).toBe("执行命令");
+    expect(shell.summary).toBe("Get-Location; Get-Command python");
+
+    const plan = presentation.toolCallSemanticPresentation({
+      name: "update_plan",
+      argsText: JSON.stringify({
+        explanation: "先统一客户端",
+        plan: [
+          { step: "梳理创建点", status: "in_progress" },
+          { step: "实现共享 client", status: "pending" },
+        ],
+      }),
+    });
+    expect(plan.action).toBe("待办清单");
+    expect(plan.summary).toContain("共 2 项");
+
+    // apply_patch 的入参是补丁正文本身，不是 JSON。
+    const patch = presentation.toolCallSemanticPresentation({
+      name: "apply_patch",
+      argsText: "*** Begin Patch\n*** Update File: E:\\repo\\src\\a.ts\n@@\n-a\n+b\n*** End Patch",
+    });
+    expect(patch.action).toBe("应用补丁");
+    expect(patch.text).toContain("a.ts");
+  });
+});
+
+describe("agy 冷门工具（报告四、五类）", () => {
+  it("manage_task / run_workflow / invoke_subagent / ask_question 都不落兜底", () => {
+    const presentation = createPresentation();
+
+    const manage = presentation.toolCallSemanticPresentation({
+      name: "manage_task",
+      argsText: JSON.stringify({ Action: "status", TaskId: "task-1" }),
+    });
+    expect(manage.action).toBe("后台任务");
+
+    const workflow = presentation.toolCallSemanticPresentation({
+      name: "run_workflow",
+      argsText: JSON.stringify({ ScriptPath: "tools/auto/drive.py" }),
+    });
+    expect(workflow.action).toBe("执行命令");
+
+    const subagent = presentation.toolCallSemanticPresentation({
+      name: "invoke_subagent",
+      argsText: JSON.stringify({ Prompt: "数一下技能数量", Role: "explore" }),
+    });
+    expect(subagent.action).toBe("委托");
+
+    expect(presentation.toolCallDisplayName("ask_question")).toBe("会话提问");
+  });
+});
+
+describe("qoder 把命令整行当工具名上报", () => {
+  it("环境变量开头的命令不能被当成 Pascal 工具名", () => {
+    const presentation = createPresentation();
+
+    const withEnv = presentation.toolCallSemanticPresentation({
+      name: "CARGO_TARGET_DIR=src-tauri/target-tests cargo check --manifest-path src-tauri/Cargo.toml",
+      argsText: "{}",
+    });
+    expect(withEnv.action).toBe("执行命令");
+
+    const chained = presentation.toolCallSemanticPresentation({
+      name: "pwd; ls -la .pai/game | head",
+      argsText: "{}",
+    });
+    expect(chained.action).toBe("执行命令");
+
+    const relativeBin = presentation.toolCallSemanticPresentation({
+      name: "tools/uv run python tools/cea/cea-to-scp.py x.json",
+      argsText: "{}",
+    });
+    expect(relativeBin.action).toBe("执行命令");
+  });
+});
+
+describe("Claude Code Desktop 方言（mcp__ 前缀的回合工具）", () => {
+  it("ccd_turn / ccd_session 的回合工具归一到内置口径", () => {
+    const presentation = createPresentation();
+
+    expect(presentation.toolCallDisplayName("mcp__ccd_turn__update_plan")).toBe("待办清单");
+    expect(presentation.toolCallDisplayName("mcp__ccd_turn__wrap_up")).toBe("收尾");
+    expect(presentation.toolCallDisplayName("mcp__ccd_session__mark_chapter")).toBe("章节标记");
+
+    const plan = presentation.toolCallSemanticPresentation({
+      name: "mcp__ccd_turn__update_plan",
+      argsText: JSON.stringify({
+        items: [
+          { content: "查看 preview 启动配置", status: "in_progress" },
+          { content: "后台起前端 dev 服务", status: "pending" },
+        ],
+      }),
+    });
+    expect(plan.action).toBe("待办清单");
+    expect(plan.summary).toContain("共 2 项");
+  });
+
+  it("其余 mcp__ 工具保持原样，继续显示成「链接到」", () => {
+    const presentation = createPresentation();
+
+    const browser = presentation.toolCallSemanticPresentation({
+      name: "mcp__Claude_Browser__preview_start",
+      argsText: JSON.stringify({ url: "http://localhost:1420" }),
+    });
+    expect(browser.summary).toBe("mcp__Claude_Browser__preview_start");
+
+    const sessionMgmt = presentation.toolCallSemanticPresentation({
+      name: "mcp__ccd_session_mgmt__list_sessions",
+      argsText: "{}",
+    });
+    expect(sessionMgmt.summary).toBe("mcp__ccd_session_mgmt__list_sessions");
+  });
+
+  it("TaskStop 归到后台，小写 edit 归到更新", () => {
+    const presentation = createPresentation();
+
+    expect(presentation.toolCallDisplayName("TaskStop")).toBe("后台任务");
+    expect(presentation.toolCallDisplayName("edit")).toBe("更新");
   });
 });

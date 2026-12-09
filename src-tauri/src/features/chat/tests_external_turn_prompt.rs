@@ -188,6 +188,40 @@ fn external_agent_todo_items_reads_todowrite_and_ignores_file_tools() {
 }
 
 #[test]
+fn external_agent_todo_items_reads_codex_update_plan() {
+    let input = serde_json::json!({
+        "explanation": "先统一客户端与连接策略",
+        "plan": [
+            { "step": "梳理 fetch 与 websearch 的 Client 创建点", "status": "in_progress" },
+            { "step": "实现共享 client", "status": "pending" },
+        ]
+    });
+    let items =
+        external_agent_todo_items("update_plan", &input).expect("codex 的 update_plan 应被认成待办工具");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].content, "梳理 fetch 与 websearch 的 Client 创建点");
+    assert_eq!(items[0].status, "in_progress");
+    assert_eq!(items[1].status, "pending");
+}
+
+#[test]
+fn external_agent_todo_items_reads_claude_desktop_update_plan() {
+    // Claude Code Desktop 的待办工具带命名空间，数组叫 items。
+    let input = serde_json::json!({
+        "items": [
+            { "content": "查看 preview 启动配置", "status": "in_progress" },
+            { "content": "后台起前端 dev 服务", "status": "pending" },
+        ]
+    });
+    let items = external_agent_todo_items("mcp__ccd_turn__update_plan", &input)
+        .expect("ccd_turn 的 update_plan 应被认成待办工具");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].content, "查看 preview 启动配置");
+    assert_eq!(items[0].status, "in_progress");
+    assert_eq!(items[1].status, "pending");
+}
+
+#[test]
 fn external_agent_todo_items_skips_items_without_text() {
     let input = serde_json::json!({
         "steps": [

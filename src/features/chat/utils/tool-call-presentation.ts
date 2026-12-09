@@ -100,12 +100,15 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     }
   }
 
-  // 外置智能体（agy / qoder 等）各带一套工具方言：名字里可能直接带路径，键名可能是 PascalCase。
-  // 这里只把它们化成内置口径，存储里的原始调用一个字都不动。
+  // 外置智能体各带一套工具方言：Claude Code / Qoder 是 PascalCase，agy 是 snake 小写，
+  // codex 混着用。这里只把它们化成内置口径，存储里的原始调用一个字都不动。
   //
-  // 两张表分开：带空格的（`Read D:\a\b.ts`）用通用首词表，不带空格的（`edit_file`）只认
-  // 外置专属名——否则内置的 `find` / `read` / `write` 会被误判成别的东西。
-  const externalToolHeadAliases: Record<string, { name: string; inline?: "path" | "pattern" | "url" }> = {
+  // 两张表分开：首字母大写的（`Read`、`Read D:\a\b.ts`）走 Pascal 表，小写的（`edit_file`、
+  // `shell_command`）只认外置专属名——否则内置的 `find` / `read` / `write` 会被误判成别的东西。
+  const externalToolPascalAliases: Record<
+    string,
+    { name: string; inline?: "path" | "pattern" | "url" }
+  > = {
     read: { name: "read", inline: "path" },
     write: { name: "write", inline: "path" },
     edit: { name: "update", inline: "path" },
@@ -114,8 +117,25 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     glob: { name: "search", inline: "pattern" },
     find: { name: "search", inline: "pattern" },
     fetch: { name: "fetch", inline: "url" },
+    webfetch: { name: "fetch", inline: "url" },
     bash: { name: "exec" },
     shell: { name: "exec" },
+    agent: { name: "delegate" },
+    todowrite: { name: "update_todo" },
+    askuserquestion: { name: "question" },
+    enterplanmode: { name: "plan" },
+    exitplanmode: { name: "plan" },
+    taskstop: { name: "background" },
+    taskget: { name: "background" },
+  };
+
+  // Claude Code Desktop 自带的回合工具走 `mcp__` 前缀（`mcp__ccd_turn__update_plan`），
+  // 名字里带命名空间，首词是 `mcp` 而不是工具名。只归一到真实出现过的这几个；
+  // 其余 `mcp__` 工具（浏览器预览、会话管理等）保持原样，继续按 MCP 工具显示。
+  const externalQualifiedAliases: Record<string, string> = {
+    "mcp__ccd_turn__update_plan": "update_todo",
+    "mcp__ccd_turn__wrap_up": "wrap_up",
+    "mcp__ccd_session__mark_chapter": "mark_chapter",
   };
 
   const externalToolStandaloneAliases: Record<
@@ -125,13 +145,24 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     readfile: { name: "read" },
     writefile: { name: "write" },
     editfile: { name: "update" },
+    edit: { name: "update" },
     runcommand: { name: "exec" },
     run: { name: "exec" },
+    runworkflow: { name: "exec" },
+    invokesubagent: { name: "delegate" },
+    managetask: { name: "background" },
+    askquestion: { name: "question" },
     updatesteps: { name: "update_todo" },
     updatetodo: { name: "update_todo" },
     updatetodos: { name: "update_todo" },
     todowrite: { name: "update_todo" },
     writetodos: { name: "update_todo" },
+    // codex 方言
+    shellcommand: { name: "exec" },
+    updateplan: { name: "update_todo" },
+    requestuserinput: { name: "question" },
+    requestuserinputasync: { name: "question" },
+    js: { name: "exec" },
   };
 
   // 名字首词是这些时，整条名字就是一条命令行：qoder 会把命令本身当工具名上报。
@@ -162,6 +193,27 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "echo",
     "sleep",
     "cargo",
+    "for",
+    "while",
+    "if",
+    "until",
+    "do",
+    "source",
+    "sh",
+    "bash",
+    "powershell",
+    "env",
+    "xargs",
+    "diff",
+    "sort",
+    "uniq",
+    "tee",
+    "kill",
+    "ps",
+    "printf",
+    "export",
+    "pwd",
+    "r2",
   ]);
 
   // 参数键归一：`Path` → `path`、`CommandLine` → `command`、`Target`/`Replacement` → 旧/新文本。
@@ -194,7 +246,8 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
   }
 
   function squeezeKey(text: string): string {
-    return text.toLowerCase().replace(/[-_\s]/g, "");
+    // 命令行名字里可能带 `;` `|` `&`（`pwd; ls ...`），一并去掉才认得出首个命令词。
+    return text.toLowerCase().replace(/[-_\s;|&]/g, "");
   }
 
   function normalizeExternalArgs(obj: Record<string, unknown>): Record<string, unknown> {
@@ -218,16 +271,24 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
   } {
     const text = String(rawName ?? "").trim();
     if (!text) return { name: "" };
+    const qualified = externalQualifiedAliases[text.toLowerCase()];
+    if (qualified) return { name: qualified };
     const spaceAt = text.indexOf(" ");
     const head = spaceAt > 0 ? text.slice(0, spaceAt) : text;
     const rest = spaceAt > 0 ? text.slice(spaceAt + 1).trim() : "";
     const squeezed = squeezeKey(head);
-    if (spaceAt > 0) {
+    const pascal = /^[A-Z]/.test(head);
+    // 环境变量赋值开头（`CARGO_TARGET_DIR=x cargo check`）整行是一条命令。
+    // 这一条必须在 PascalCase 判断之前：全大写变量名首字母也是大写，会被误认成工具名。
+    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(head)) return { name: "exec" };
+    // 小写首词带空格的，多半是一条命令行（qoder 会把命令本身当工具名上报）。
+    if (!pascal && spaceAt > 0) {
       if (externalShellHeads.has(squeezed)) return { name: "exec" };
-      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(head)) return { name: "exec" };
+      // 首词带路径分隔符（`tools/uv`、`./script.sh`）是命令本体，不是工具名。
+      if (/[\\/]/.test(head) && !squeezed.startsWith("mcp")) return { name: "exec" };
     }
-    const alias = spaceAt > 0
-      ? externalToolHeadAliases[squeezed]
+    const alias = pascal
+      ? externalToolPascalAliases[squeezed]
       : externalToolStandaloneAliases[squeezed];
     if (!alias) return { name: text };
     if (!rest || !alias.inline) return { name: alias.name };
@@ -704,8 +765,15 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     // 11. 待办清单 (update_todo / 兼容历史 todo)
     if (toolName === "update_todo" || toolName === "todo") {
       const action = toolTimelineText("actionTodo");
-      // 外置智能体（agy 的 update_steps）用 steps，键名归一后仍叫 steps，这里一并认。
-      const todos = Array.isArray(obj.todos) ? obj.todos : (Array.isArray(obj.steps) ? obj.steps : undefined);
+      // 外置智能体的待办：agy 用 steps，codex 用 plan（元素是 {step, status}），
+      // Claude Code Desktop 的 mcp__ccd_turn__update_plan 用 items（元素是 {content, status}）。
+      const todos = Array.isArray(obj.todos)
+        ? obj.todos
+        : (Array.isArray(obj.steps)
+          ? obj.steps
+          : (Array.isArray(obj.plan)
+            ? obj.plan
+            : (Array.isArray(obj.items) ? obj.items : undefined)));
       if (Array.isArray(todos)) {
         const counts = todos.reduce((acc, item) => {
           const status = typeof item === "object" && item !== null ? String((item as Record<string, unknown>).status || "pending") : "pending";
@@ -896,7 +964,9 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
           || safeStringValue(obj, "task_name")
           || safeStringValue(obj, "question")
           || safeStringValue(obj, "specific_goal")
-          || safeStringValue(obj, "instruction"),
+          || safeStringValue(obj, "instruction")
+          // Claude Code 的 Agent 把子任务写成 description，正文在 prompt 里。
+          || safeStringValue(obj, "description"),
         40,
       );
       const target = targetAgent || content || toCompactValue(args);

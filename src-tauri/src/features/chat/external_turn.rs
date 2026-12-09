@@ -1016,14 +1016,20 @@ fn external_agent_todo_items(
         .collect();
     let is_todo_tool = matches!(
         squeezed.as_str(),
-        "updatesteps" | "updatetodo" | "updatetodos" | "todowrite" | "writetodos"
-    ) || squeezed.contains("todo");
+        "updatesteps" | "updatetodo" | "updatetodos" | "todowrite" | "writetodos" | "updateplan"
+    ) || squeezed.contains("todo")
+        // Claude Code Desktop 的待办工具带命名空间：`mcp__ccd_turn__update_plan`
+        // 去掉分隔符后是 `mcpccdturnupdateplan`，只能按后缀认。
+        || squeezed.ends_with("updateplan");
     if !is_todo_tool {
         return None;
     }
     let steps = input
         .get("steps")
         .or_else(|| input.get("todos"))
+        .or_else(|| input.get("plan"))
+        // Claude Code Desktop 的 `mcp__ccd_turn__update_plan` 把数组叫 items。
+        .or_else(|| input.get("items"))
         .and_then(|value| value.as_array())?;
     let items: Vec<ConversationTodoItem> = steps
         .iter()
@@ -1032,6 +1038,8 @@ fn external_agent_todo_items(
             let content = object
                 .get("content")
                 .or_else(|| object.get("title"))
+                // codex 的 update_plan 把这一项叫 step。
+                .or_else(|| object.get("step"))
                 .and_then(|value| value.as_str())
                 .map(str::trim)
                 .filter(|text| !text.is_empty())?;
