@@ -250,6 +250,13 @@ fn handle_conversation_stopped(
 ) {
     if conversation_is_stopped(state, conversation_id) {
         team_forward_member_stop_report(state, conversation_id, round_ok);
+        // 调度停下进入空闲后兜底清空残留的内存态 todo，防止末轮未调 wrap_up/complete 时界面一直转圈。
+        if let Err(err) = update_conversation_todos_and_emit(state, conversation_id, Vec::new()) {
+            runtime_log_warn(format!(
+                "[聊天] 调度停下后清空 todo 失败 会话={} 错误={}",
+                conversation_id, err
+            ));
+        }
     }
     trigger_wheelchair_after_idle(state, conversation_id, round_completed, agent_id);
     trigger_chat_queue_processing(state);

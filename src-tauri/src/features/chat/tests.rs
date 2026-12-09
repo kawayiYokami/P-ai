@@ -12181,6 +12181,88 @@
     }
 
     #[test]
+    fn handle_conversation_stopped_should_clear_residual_runtime_todos_when_idle() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let mut data = AppData::default();
+        data.conversations.push(Conversation {
+            short_id: None,
+            questions: Vec::new(),
+            question_next_number: 0,
+            issues: Vec::new(),
+            issue_next_number: 0,
+            loaded_mcp_tools: Vec::new(),
+            id: "conversation-main".to_string(),
+            title: "主会话".to_string(),
+            agent_id: DEFAULT_AGENT_ID.to_string(),
+            bound_conversation_id: None,
+            parent_conversation_id: None,
+            child_conversation_ids: Vec::new(),
+            fork_message_cursor: None,
+            unread_count: 0,
+            conversation_kind: CONVERSATION_KIND_CHAT.to_string(),
+            root_conversation_id: None,
+            delegate_id: None,
+            created_at: now.clone(),
+            updated_at: now,
+            last_user_at: None,
+            last_assistant_at: None,
+            status: "active".to_string(),
+            user_profile_snapshot: String::new(),
+            shell_workspace_path: None,
+            shell_workspaces: Vec::new(),
+            shell_autonomous_mode: false,
+            shell_work_mode: default_shell_work_mode(),
+            shell_work_branch: String::new(),
+            shell_worktree_path: String::new(),
+            shell_recorded_branch: String::new(),
+            archived_at: None,
+            messages: Vec::new(),
+            fast_request_turns: Vec::new(),
+            current_todos: Vec::new(),
+            memory_recall_table: Vec::new(),
+            preferred_api_config_id: None,
+            auto_push_remote_contact_id: None,
+            active_goal: None,
+            team: TeamState::default(),
+            last_error: None,
+            cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
+            is_draft: false,
+        });
+        state_write_app_data_cached(&state, &data).expect("write app data");
+
+        set_conversation_runtime_todos(
+            &state,
+            "conversation-main",
+            vec![
+                ConversationTodoItem {
+                    content: "步骤一".to_string(),
+                    status: "completed".to_string(),
+                },
+                ConversationTodoItem {
+                    content: "步骤二".to_string(),
+                    status: "in_progress".to_string(),
+                },
+            ],
+        )
+        .expect("seed runtime todos");
+
+        handle_conversation_stopped(
+            &state,
+            "conversation-main",
+            true,
+            true,
+            Some(DEFAULT_AGENT_ID.to_string()),
+        );
+
+        let runtime_todos = get_conversation_runtime_todos(&state, "conversation-main")
+            .expect("read runtime todos after stopped");
+        assert!(runtime_todos.is_empty());
+        assert_eq!(conversation_current_todo_text_from_items(&runtime_todos), None);
+    }
+
+    #[test]
     fn runtime_context_request_id_or_new_should_prefer_runtime_context() {
         let runtime_context = RuntimeContext {
             request_id: Some("request-from-context".to_string()),
