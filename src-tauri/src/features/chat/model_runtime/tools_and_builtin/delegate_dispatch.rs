@@ -64,13 +64,52 @@ fn delegate_create_record(
     )
 }
 
+fn delegate_failure_message(reason: &str) -> &'static str {
+    let lower = reason.to_ascii_lowercase();
+    if reason == CHAT_ABORTED_BY_USER_ERROR
+        || reason.contains("拒绝")
+        || reason.contains("拦截")
+        || reason.contains("取消")
+        || lower.contains("denied")
+        || lower.contains("rejected")
+    {
+        return "委托失败：操作已被用户拒绝、拦截或取消。本轮停止继续委托该任务，向用户说明现状并等待下一步指示，不要原样重试。";
+    }
+    if reason.contains("超时") || lower.contains("timeout") {
+        return "委托失败：执行超时。请缩小任务范围后改用 mode=\"background\" 重试，或由当前会话直接分步处理，不要原样重复同步等待。";
+    }
+    if reason.contains("只能使用 wait") {
+        return "委托失败：当前上下文不允许 background 模式。请将 mode 改为 \"wait\" 后重试，或由当前会话直接处理。";
+    }
+    if reason.contains("已在当前调用链中") {
+        return "委托失败：目标智能体已在当前调用链中。请勿循环委托，改由当前会话直接完成或更换其他 targetAgent。";
+    }
+    if reason.contains("delegate.") {
+        return "委托失败：参数不合法。请修正参数（type 填 explore/review/work，prompt 非空，mode 填 background 或 wait，targetAgent 勿传空白）后重试。";
+    }
+    if reason.contains("副手")
+        || reason.contains("目标智能体")
+        || reason.contains("委托目标人格")
+        || reason.contains("智能体名称")
+        || reason.contains("外部智能体")
+        || reason.contains("可委托名单")
+        || reason.contains("发起智能体")
+        || reason.contains("来源会话")
+        || reason.contains("当前会话 ID")
+    {
+        return "委托失败：目标智能体或会话上下文不可用。请改用「当前可用智能体」名单中的有效 targetAgent（或省略 targetAgent 使用默认副手）；若副手不存在，请提示用户在设置中恢复副手后再试。";
+    }
+    "委托失败：子任务执行异常。请检查 reason 后决定缩小任务、切换 targetAgent 或改由当前会话直接处理；无法恢复时如实向用户报告。"
+}
+
 fn delegate_failed_result(reason: impl Into<String>) -> Value {
     let reason = reason.into();
+    let message = delegate_failure_message(&reason);
     serde_json::json!({
         "ok": false,
         "status": "委托无法送达",
         "reason": reason,
-        "message": "委托工具执行失败"
+        "message": message
     })
 }
 
@@ -1044,12 +1083,15 @@ async fn delegate_execute_sync(
             "targetAgentId": preflight.target_agent.id,
             "verifyReminder": DELEGATE_RESULT_VERIFY_REMINDER.trim(),
         })),
-        Err(err) => Ok(serde_json::json!({
-            "ok": false,
-            "status": "委托无法送达",
-            "delegate": delegate_tool_entry(delegate),
-            "reason": err,
-            "message": "委托工具执行失败"
-        })),
+        Err(err) => {
+            let message = delegate_failure_message(&err);
+            Ok(serde_json::json!({
+                "ok": false,
+                "status": "委托无法送达",
+                "delegate": delegate_tool_entry(delegate),
+                "reason": err,
+                "message": message
+            }))
+        }
     }
 }
