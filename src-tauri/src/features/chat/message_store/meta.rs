@@ -700,6 +700,14 @@ impl ConversationShardMeta {
         self.chapters.as_slice()
     }
 
+    pub(super) fn chapters_mut(&mut self) -> &mut Vec<ConversationChapterMark> {
+        &mut self.chapters
+    }
+
+    pub(super) fn sort_chapters_by_sequence(&mut self) {
+        super::sort_chapter_marks_by_message_sequence(&mut self.chapters);
+    }
+
     pub(super) fn append_chapter_mark(&mut self, mark: ConversationChapterMark) -> bool {
         let normalized_id = mark.id.trim();
         let normalized_message_id = mark.message_id.trim();
@@ -723,6 +731,10 @@ impl ConversationShardMeta {
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
                 .map(ToOwned::to_owned);
+            if mark.message_sequence.is_some() {
+                existing.message_sequence = mark.message_sequence;
+            }
+            self.sort_chapters_by_sequence();
             return true;
         }
         self.chapters.push(ConversationChapterMark {
@@ -736,7 +748,9 @@ impl ConversationShardMeta {
                 .filter(|v| !v.is_empty())
                 .map(ToOwned::to_owned),
             created_at: mark.created_at.trim().to_string(),
+            message_sequence: mark.message_sequence,
         });
+        self.sort_chapters_by_sequence();
         true
     }
 
@@ -901,6 +915,7 @@ impl ConversationShardMeta {
         if messages.is_empty() {
             return;
         }
+        let base_sequence = self.message_count as u64;
         self.message_count = self.message_count.saturating_add(messages.len());
         self.body_message_count = self
             .body_message_count
@@ -956,8 +971,10 @@ impl ConversationShardMeta {
             preview_messages = preview_messages[keep_from..].to_vec();
         }
         self.preview_messages = preview_messages;
-        for message in messages {
-            for mark in super::extract_chapter_marks_from_message(message) {
+        for (offset, message) in messages.iter().enumerate() {
+            let message_sequence = base_sequence.saturating_add(offset as u64);
+            for mut mark in super::extract_chapter_marks_from_message(message) {
+                mark.message_sequence = Some(message_sequence);
                 self.append_chapter_mark(mark);
             }
         }
@@ -1103,6 +1120,12 @@ impl ConversationShardMeta {
             self.chapters
                 .retain(|chapter| !removed_ids.contains(chapter.message_id.trim()));
         }
+        if !removed_messages.is_empty() || !inserted_messages.is_empty() {
+            // 历史消息区间发生拼接后，已有序号可能整体偏移，交由读取/追加路径从 message_locator 回填最新序号。
+            for chapter in &mut self.chapters {
+                chapter.message_sequence = None;
+            }
+        }
         for message in inserted_messages {
             for mark in super::extract_chapter_marks_from_message(message) {
                 self.append_chapter_mark(mark);
@@ -1194,7 +1217,16 @@ impl ConversationShardMeta {
             chapters: conversation
                 .messages
                 .iter()
-                .flat_map(super::extract_chapter_marks_from_message)
+                .enumerate()
+                .flat_map(|(idx, message)| {
+                    let message_sequence = idx as u64;
+                    super::extract_chapter_marks_from_message(message)
+                        .into_iter()
+                        .map(move |mut mark| {
+                            mark.message_sequence = Some(message_sequence);
+                            mark
+                        })
+                })
                 .collect(),
             preview_messages: conversation
                 .messages

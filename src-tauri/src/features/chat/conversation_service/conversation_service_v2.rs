@@ -1347,12 +1347,54 @@ impl ConversationServiceV2 {
         Ok(conversation)
     }
 
+    /// 按 `message_locator.sequence` 补齐缺失的消息序号，并按消息在会话中的顺序稳定重排章节目录。
+    fn resolve_and_sort_chapter_marks(
+        &self,
+        store_paths: &message_store::MessageStorePaths,
+        chapters: &mut [ConversationChapterMark],
+    ) -> bool {
+        if chapters.is_empty() {
+            return false;
+        }
+        let mut changed = false;
+        let missing_ids: Vec<&str> = chapters
+            .iter()
+            .filter(|chapter| chapter.message_sequence.is_none())
+            .map(|chapter| chapter.message_id.trim())
+            .filter(|id| !id.is_empty())
+            .collect();
+        if !missing_ids.is_empty() {
+            if let Ok(sequences) =
+                message_store::chat_store_read_message_sequences(store_paths, &missing_ids)
+            {
+                for chapter in chapters.iter_mut() {
+                    if chapter.message_sequence.is_some() {
+                        continue;
+                    }
+                    if let Some(&seq) = sequences.get(chapter.message_id.trim()) {
+                        chapter.message_sequence = Some(seq);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        let is_sorted = chapters.windows(2).all(|pair| {
+            pair[0].message_sequence.unwrap_or(u64::MAX)
+                <= pair[1].message_sequence.unwrap_or(u64::MAX)
+        });
+        if !is_sorted {
+            sort_chapter_marks_by_message_sequence(chapters);
+            changed = true;
+        }
+        changed
+    }
+
     /// 向会话元数据追加一条章节标记，落盘至 `chat_metadata.sqlite` 并通过概览项推送前端。
     fn append_conversation_chapter_mark(
         &self,
         state: &AppState,
         conversation_id: &str,
-        mark: ConversationChapterMark,
+        mut mark: ConversationChapterMark,
     ) -> Result<Vec<ConversationChapterMark>, String> {
         let normalized_conversation_id = conversation_id.trim();
         if normalized_conversation_id.is_empty() {
@@ -1367,13 +1409,26 @@ impl ConversationServiceV2 {
                     state,
                     normalized_conversation_id,
                 )?;
-                if !stored_meta.append_chapter_mark(mark) {
-                    return Ok(stored_meta.chapters().to_vec());
-                }
                 let store_paths = message_store::message_store_paths(
                     &state.data_path,
                     normalized_conversation_id,
                 )?;
+                if mark.message_sequence.is_none() {
+                    let msg_id = mark.message_id.trim();
+                    if !msg_id.is_empty() {
+                        if let Ok(Some(seq)) =
+                            message_store::chat_store_read_message_sequence(&store_paths, msg_id)
+                        {
+                            mark.message_sequence = u64::try_from(seq).ok();
+                        }
+                    }
+                }
+                let legacy_repaired = self
+                    .resolve_and_sort_chapter_marks(&store_paths, stored_meta.chapters_mut());
+                let appended = stored_meta.append_chapter_mark(mark);
+                if !appended && !legacy_repaired {
+                    return Ok(stored_meta.chapters().to_vec());
+                }
                 message_store::chat_store_write_meta(&store_paths, &stored_meta)?;
                 state
                     .cached_conversation_metadata
@@ -1400,7 +1455,16 @@ impl ConversationServiceV2 {
         state: &AppState,
         conversation_id: &str,
     ) -> Result<ConversationMetaView, String> {
-        let meta = state_read_conversation_metadata_cached(state, conversation_id)?;
+        let mut meta = state_read_conversation_metadata_cached(state, conversation_id)?;
+        if !meta.chapters().is_empty() {
+            if let Ok(store_paths) =
+                message_store::message_store_paths(&state.data_path, conversation_id)
+            {
+                self.resolve_and_sort_chapter_marks(&store_paths, meta.chapters_mut());
+            } else {
+                meta.sort_chapters_by_sequence();
+            }
+        }
         Ok(ConversationMetaView::from_meta(&meta))
     }
 

@@ -620,6 +620,61 @@ fn chat_metadata_store_read_message_sequence(
     })
 }
 
+fn chat_metadata_store_read_message_sequences(
+    paths: &MessageStorePaths,
+    message_ids: &[&str],
+) -> Result<std::collections::HashMap<String, u64>, String> {
+    let mut normalized_ids = Vec::<String>::new();
+    let mut seen = std::collections::HashSet::<String>::new();
+    for raw in message_ids {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || !seen.insert(trimmed.to_string()) {
+            continue;
+        }
+        normalized_ids.push(trimmed.to_string());
+    }
+    if normalized_ids.is_empty() {
+        return Ok(std::collections::HashMap::new());
+    }
+    chat_metadata_store_with_read_snapshot(paths, || {
+        let conn = chat_metadata_store_open(&paths.data_path)?;
+        let placeholders = (0..normalized_ids.len())
+            .map(|idx| format!("?{}", idx + 2))
+            .collect::<Vec<_>>()
+            .join(",");
+        let sql = format!(
+            "SELECT message_id, sequence FROM message_locator WHERE conversation_id=?1 AND message_id IN ({placeholders})"
+        );
+        let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(normalized_ids.len() + 1);
+        params.push(&paths.conversation_id);
+        for id in &normalized_ids {
+            params.push(id);
+        }
+        let mut statement = conn
+            .prepare(&sql)
+            .map_err(|err| format!("准备 SQLite 批量读取消息序号失败: {err}"))?;
+        let mut rows = statement
+            .query(params.as_slice())
+            .map_err(|err| format!("执行 SQLite 批量读取消息序号失败: {err}"))?;
+        let mut result = std::collections::HashMap::with_capacity(normalized_ids.len());
+        while let Some(row) = rows
+            .next()
+            .map_err(|err| format!("读取 SQLite 消息序号行失败: {err}"))?
+        {
+            let msg_id: String = row
+                .get(0)
+                .map_err(|err| format!("解析 SQLite message_id 失败: {err}"))?;
+            let sequence: i64 = row
+                .get(1)
+                .map_err(|err| format!("解析 SQLite sequence 失败: {err}"))?;
+            let sequence = u64::try_from(sequence)
+                .map_err(|_| "SQLite 消息序号无效".to_string())?;
+            result.insert(msg_id, sequence);
+        }
+        Ok(result)
+    })
+}
+
 fn chat_metadata_store_read_latest_compaction_message(
     paths: &MessageStorePaths,
 ) -> Result<Option<ChatMessage>, String> {

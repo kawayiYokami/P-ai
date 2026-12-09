@@ -758,6 +758,13 @@ struct ConversationChapterMark {
     summary: Option<String>,
     /// 创建时间（ISO-8601）。
     created_at: String,
+    /// 锚定消息在会话中的顺序索引（来自 `message_locator.sequence`，用于稳定排序；兼容旧数据时为 None）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    message_sequence: Option<u64>,
+}
+
+fn sort_chapter_marks_by_message_sequence(chapters: &mut [ConversationChapterMark]) {
+    chapters.sort_by_key(|chapter| chapter.message_sequence.unwrap_or(u64::MAX));
 }
 
 fn parse_chapter_mark_from_tool_call_args(
@@ -790,6 +797,7 @@ fn parse_chapter_mark_from_tool_call_args(
         title: title.to_string(),
         summary,
         created_at: created_at.trim().to_string(),
+        message_sequence: None,
     })
 }
 
@@ -879,6 +887,7 @@ fn build_first_summary_chapter_mark(
         title,
         summary,
         created_at: seed_message.created_at.trim().to_string(),
+        message_sequence: None,
     }
 }
 
@@ -910,6 +919,7 @@ fn extract_chapter_marks_from_message(message: &ChatMessage) -> Vec<Conversation
             title: truncate_chapter_title(title_raw, "上下文整理"),
             summary,
             created_at: message.created_at.trim().to_string(),
+            message_sequence: None,
         }];
     }
     let Some(events) = message.tool_call.as_ref() else {

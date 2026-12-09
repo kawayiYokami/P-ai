@@ -1,4 +1,4 @@
-import type { ChatMessageBlock } from "../../../types/app";
+import type { ChatMessageBlock, ConversationChapterMark } from "../../../types/app";
 import { USER_PERSONA_ID, isSystemSpeakerId } from "../../shared/builtin-persona-ids";
 
 /**
@@ -104,4 +104,131 @@ export function buildTimelineAnchors(
     });
   }
   return anchors;
+}
+
+function buildMessageBlockIndexBounds(blocks: ChatMessageBlock[]): {
+  firstByMessageId: Map<string, number>;
+  lastByMessageId: Map<string, number>;
+} {
+  const firstByMessageId = new Map<string, number>();
+  const lastByMessageId = new Map<string, number>();
+  blocks.forEach((block, idx) => {
+    const sourceId = String(block?.sourceMessageId || "").trim();
+    const blockId = String(block?.id || "").trim();
+    if (sourceId) {
+      if (!firstByMessageId.has(sourceId)) firstByMessageId.set(sourceId, idx);
+      lastByMessageId.set(sourceId, idx);
+    }
+    if (blockId) {
+      if (!firstByMessageId.has(blockId)) firstByMessageId.set(blockId, idx);
+      lastByMessageId.set(blockId, idx);
+    }
+  });
+  return { firstByMessageId, lastByMessageId };
+}
+
+/**
+ * 合并元数据章节目录与已加载消息块里的章节标记，并严格按消息顺序重排：
+ * 1) 优先按后端 `message_locator.sequence`（`messageSequence`）排序；
+ * 2) 未加载的历史章节排在已加载消息之前，保持各自序；
+ * 3) 已加载消息按 `messageBlocks` 下标排序，同消息多章节保持原提取顺序。
+ */
+export function mergeAndSortChapterMarks(
+  metadataChapters: ConversationChapterMark[],
+  blocks: ChatMessageBlock[],
+): ConversationChapterMark[] {
+  const merged: ConversationChapterMark[] = [];
+  const indexById = new Map<string, number>();
+
+  const pushOrUpdate = (raw: ConversationChapterMark, fallbackCreatedAt?: string) => {
+    const id = String(raw?.id || "").trim();
+    const title = String(raw?.title || "").trim();
+    const messageId = String(raw?.messageId || "").trim();
+    if (!id || !title || !messageId) return;
+    const sequence = typeof raw?.messageSequence === "number" && Number.isFinite(raw.messageSequence)
+      ? raw.messageSequence
+      : undefined;
+    const summary = String(raw?.summary || "").trim() || undefined;
+    const createdAt = String(raw?.createdAt || fallbackCreatedAt || "").trim();
+    const existingIdx = indexById.get(id);
+    if (existingIdx !== undefined) {
+      const existing = merged[existingIdx]!;
+      if (existing.messageSequence === undefined && sequence !== undefined) {
+        existing.messageSequence = sequence;
+      }
+      return;
+    }
+    indexById.set(id, merged.length);
+    merged.push({
+      id,
+      messageId,
+      title,
+      summary,
+      createdAt,
+      ...(sequence !== undefined ? { messageSequence: sequence } : {}),
+    });
+  };
+
+  for (const chapter of metadataChapters) {
+    pushOrUpdate(chapter);
+  }
+  for (const block of blocks) {
+    const blockMarks = Array.isArray(block.chapterMarks) ? block.chapterMarks : [];
+    const fallbackMessageId = String(block.sourceMessageId || block.id || "").trim();
+    for (const chapter of blockMarks) {
+      pushOrUpdate(
+        {
+          ...chapter,
+          messageId: String(chapter?.messageId || fallbackMessageId).trim(),
+        },
+        block.createdAt,
+      );
+    }
+  }
+
+  if (merged.length <= 1) return merged;
+
+  const { firstByMessageId } = buildMessageBlockIndexBounds(blocks);
+  const annotated = merged.map((chapter, order) => ({
+    chapter,
+    order,
+    sequence: typeof chapter.messageSequence === "number" && Number.isFinite(chapter.messageSequence)
+      ? chapter.messageSequence
+      : null,
+    blockIdx: firstByMessageId.get(chapter.messageId) ?? -1,
+  }));
+
+  annotated.sort((a, b) => {
+    if (a.sequence !== null && b.sequence !== null && a.sequence !== b.sequence) {
+      return a.sequence - b.sequence;
+    }
+    const aLoaded = a.blockIdx >= 0;
+    const bLoaded = b.blockIdx >= 0;
+    if (aLoaded !== bLoaded) {
+      return aLoaded ? 1 : -1;
+    }
+    if (aLoaded && bLoaded && a.blockIdx !== b.blockIdx) {
+      return a.blockIdx - b.blockIdx;
+    }
+    return a.order - b.order;
+  });
+
+  return annotated.map((item) => item.chapter);
+}
+
+/** 取已加载消息块中所有章节对应的最大块下标，避免只看最后一项导致尾部消息截断错位。 */
+export function findLastLoadedChapterBlockIndex(
+  chapters: ConversationChapterMark[],
+  blocks: ChatMessageBlock[],
+): number {
+  if (chapters.length === 0 || blocks.length === 0) return -1;
+  const { lastByMessageId } = buildMessageBlockIndexBounds(blocks);
+  let maxBlockIndex = -1;
+  for (const chapter of chapters) {
+    const blockIdx = lastByMessageId.get(String(chapter.messageId || "").trim()) ?? -1;
+    if (blockIdx > maxBlockIndex) {
+      maxBlockIndex = blockIdx;
+    }
+  }
+  return maxBlockIndex;
 }

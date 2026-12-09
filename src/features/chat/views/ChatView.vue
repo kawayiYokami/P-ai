@@ -150,6 +150,7 @@
                   <div
                     v-for="item in turn.items"
                     :key="item.id"
+                    :data-render-item-id="item.id"
                     class="w-full ecall-chat-virtual-item"
                   >
                     <div
@@ -1170,7 +1171,14 @@ import { type ChatRenderItem, isRightAlignedMessage, isCompactionBlock, canOpenI
 import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import { CHAT_HTML_READER_KEY, type ChatHtmlReaderRequest } from "../utils/chat-html-reader";
 import { CHAT_USAGE_PERCENT_KEY } from "../components/input-panel/chat-context-usage-key";
-import { isSessionPersonaBlock as isSessionPersonaBlockShared, isUserBlock, buildTimelineAnchors, type TimelineAnchor } from "../utils/timeline-anchors";
+import {
+  isSessionPersonaBlock as isSessionPersonaBlockShared,
+  isUserBlock,
+  buildTimelineAnchors,
+  mergeAndSortChapterMarks,
+  findLastLoadedChapterBlockIndex,
+  type TimelineAnchor,
+} from "../utils/timeline-anchors";
 import { isSystemSpeakerId } from "../../shared/builtin-persona-ids";
 import { isExternalAgentSession } from "../utils/external-agent-session";
 import { resolveExternalModelDisplay } from "../utils/external-agent-model-display";
@@ -3111,66 +3119,22 @@ const effectiveChapters = computed<import("../../../types/app").ConversationChap
   const convId = String(props.activeConversationId || "").trim();
   const listItems = props.conversationItems || props.unarchivedConversationItems || [];
   const direct = listItems.find((item) => String(item.conversationId || "").trim() === convId);
-  const metadataChapters = Array.isArray(props.conversationChapters)
+  const metadataChapters = Array.isArray(props.conversationChapters) && props.conversationChapters.length > 0
     ? props.conversationChapters
     : Array.isArray(direct?.chapters)
       ? direct.chapters
       : Array.isArray(activeConversationSummary.value?.chapters)
         ? activeConversationSummary.value.chapters
         : [];
-  const merged: import("../../../types/app").ConversationChapterMark[] = [];
-  const seenIds = new Set<string>();
-  for (const chapter of metadataChapters) {
-    const id = String(chapter?.id || "").trim();
-    const title = String(chapter?.title || "").trim();
-    const messageId = String(chapter?.messageId || "").trim();
-    if (!id || !title || !messageId || seenIds.has(id)) continue;
-    seenIds.add(id);
-    merged.push({
-      id,
-      messageId,
-      title,
-      summary: String(chapter?.summary || "").trim() || undefined,
-      createdAt: String(chapter?.createdAt || "").trim(),
-    });
-  }
   const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
-  for (const block of blocks) {
-    const blockMarks = Array.isArray(block.chapterMarks) ? block.chapterMarks : [];
-    for (const chapter of blockMarks) {
-      const id = String(chapter?.id || "").trim();
-      const title = String(chapter?.title || "").trim();
-      const messageId = String(chapter?.messageId || block.sourceMessageId || block.id || "").trim();
-      if (!id || !title || !messageId || seenIds.has(id)) continue;
-      seenIds.add(id);
-      merged.push({
-        id,
-        messageId,
-        title,
-        summary: String(chapter?.summary || "").trim() || undefined,
-        createdAt: String(chapter?.createdAt || block.createdAt || "").trim(),
-      });
-    }
-  }
-  return merged;
+  return mergeAndSortChapterMarks(metadataChapters, blocks);
 });
 
 const hasChapterMarks = computed(() => effectiveChapters.value.length > 0);
 
 const lastChapterBlockIndex = computed<number>(() => {
-  const chapters = effectiveChapters.value;
-  if (chapters.length === 0) return -1;
-  const lastChapter = chapters[chapters.length - 1]!;
-  const targetMsgId = String(lastChapter.messageId || "").trim();
-  if (!targetMsgId) return -1;
   const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) {
-    const block = blocks[i]!;
-    if (String(block.sourceMessageId || "").trim() === targetMsgId || String(block.id || "").trim() === targetMsgId) {
-      return i;
-    }
-  }
-  return -1;
+  return findLastLoadedChapterBlockIndex(effectiveChapters.value, blocks);
 });
 
 type HybridSnakeJumpTarget =
@@ -3384,50 +3348,98 @@ const hybridOverviewEntries = computed<HybridOverviewNode[]>(() => {
 });
 
 const activeTimelineIndex = computed<number | null>(() => {
+  // 显式订阅滚动计数与贴底态，确保滚动聊天区时高亮锚点实时重算。
+  scrollNavigationTick.value;
+  const atBottom = atConversationBottom.value;
   const scrollEl = scrollContainer.value;
   const top = scrollEl ? scrollEl.scrollTop : 0;
   let firstVisible = 0;
-  // virtua 提供 findItemIndex，可直接定位顶部可见索引
+  // virtua 提供 findItemIndex，可直接定位顶部可见回合索引
   if (virtuaRef.value && typeof (virtuaRef.value as any).findItemIndex === "function") {
     try {
-      const idx = (virtuaRef.value as any).findItemIndex(top);
+      const idx = (virtuaRef.value as any).findItemIndex(top + 2);
       if (Number.isFinite(idx) && idx >= 0) firstVisible = idx;
     } catch {}
   } else if (scrollEl) {
-    // 回退：线性查找近似
     firstVisible = Math.max(0, Math.floor(top / 300));
   }
+
+  const items = virtualRenderItems.value;
+  const turns = turnContainers.value;
+  const itemIdToTurnIdx = new Map<string, number>();
+  turns.forEach((turn, turnIdx) => {
+    for (const it of turn.items) {
+      itemIdToTurnIdx.set(it.id, turnIdx);
+    }
+  });
+
+  const scrollRectTop = scrollEl ? scrollEl.getBoundingClientRect().top : 0;
+  const domTopByRenderItemId = new Map<string, number>();
+  if (scrollEl) {
+    const renderedNodes = scrollEl.querySelectorAll<HTMLElement>("[data-render-item-id]");
+    for (const node of renderedNodes) {
+      const renderItemId = node.dataset.renderItemId;
+      if (renderItemId) {
+        domTopByRenderItemId.set(renderItemId, node.getBoundingClientRect().top);
+      }
+    }
+  }
+
+  const isRenderItemReached = (virtualIdx: number): boolean => {
+    const item = items[virtualIdx];
+    const turnIdx = item ? itemIdToTurnIdx.get(item.id) : undefined;
+    if (turnIdx === undefined) return virtualIdx <= firstVisible;
+    if (turnIdx < firstVisible) return true;
+    if (turnIdx > firstVisible + 1) return false;
+    const domTop = item ? domTopByRenderItemId.get(item.id) : undefined;
+    if (domTop !== undefined) {
+      return domTop <= scrollRectTop + 80;
+    }
+    return turnIdx <= firstVisible;
+  };
+
   if (hasChapterMarks.value) {
     const targets = hybridSnakeModel.value.targets;
-    const items = virtualRenderItems.value;
-    const turns = turnContainers.value;
     let activeIdx: number | null = null;
+    let bestVirtualIdx = -1;
+    let fallbackIdx: number | null = null;
+    let fallbackVirtualIdx = -1;
     for (let i = 0; i < targets.length; i += 1) {
       const target = targets[i]!;
       const virtualIdx = target.kind === "chapter"
         ? findChapterVirtualIndex(target.chapter)
         : target.virtualIndex;
       if (virtualIdx < 0) continue;
-      const targetItem = items[virtualIdx];
-      const turnIdx = targetItem
-        ? turns.findIndex((t) => t.items.some((it) => it.id === targetItem.id))
-        : -1;
-      const compareIdx = turnIdx >= 0 ? turnIdx : virtualIdx;
-      if (compareIdx <= firstVisible + 1) {
+      if (virtualIdx >= fallbackVirtualIdx) {
+        fallbackVirtualIdx = virtualIdx;
+        fallbackIdx = i;
+      }
+      if (!atBottom && isRenderItemReached(virtualIdx) && virtualIdx >= bestVirtualIdx) {
+        bestVirtualIdx = virtualIdx;
         activeIdx = i;
-      } else {
-        break;
       }
     }
-    return activeIdx;
+    if (atBottom) return fallbackIdx;
+    if (activeIdx !== null) return activeIdx;
+    // 顶部尚未跨过任何已加载锚点时，落到第一个已加载锚点
+    for (let i = 0; i < targets.length; i += 1) {
+      const target = targets[i]!;
+      const virtualIdx = target.kind === "chapter"
+        ? findChapterVirtualIndex(target.chapter)
+        : target.virtualIndex;
+      if (virtualIdx >= 0) return i;
+    }
+    return null;
   }
+
   const entries = timelineEntries.value;
   if (entries.length === 0) return null;
-  // 找到最后一个 index <= firstVisible 的节点
+  if (atBottom) return entries[entries.length - 1]!.index;
   let active = entries[0]!.index;
   for (const entry of entries) {
-    if (entry.index <= firstVisible + 1) active = entry.index;
-    else break;
+    if (isRenderItemReached(entry.index)) {
+      active = entry.index;
+    }
   }
   return active;
 });

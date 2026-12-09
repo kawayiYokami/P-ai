@@ -449,6 +449,16 @@ pub(super) fn chat_store_read_message_sequence(
     chat_metadata_store_read_message_sequence(paths, message_id)
 }
 
+pub(super) fn chat_store_read_message_sequences(
+    paths: &MessageStorePaths,
+    message_ids: &[&str],
+) -> Result<std::collections::HashMap<String, u64>, String> {
+    if message_ids.is_empty() || !chat_store_exists(paths)? {
+        return Ok(std::collections::HashMap::new());
+    }
+    chat_metadata_store_read_message_sequences(paths, message_ids)
+}
+
 pub(super) fn chat_store_read_messages_after_all(
     paths: &MessageStorePaths,
     after_message_id: &str,

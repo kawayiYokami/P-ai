@@ -974,6 +974,7 @@ export type ConversationChapterMark = {
   title: string;
   summary?: string;
   createdAt: string;
+  messageSequence?: number;
 };
 
 export type MemeMessageSegment =

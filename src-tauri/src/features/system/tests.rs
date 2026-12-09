@@ -770,21 +770,43 @@
                 &state,
                 &conversation_id,
                 ConversationChapterMark {
+                    id: "call-ch-4".to_string(),
+                    message_id: "msg-4".to_string(),
+                    title: "收口验证".to_string(),
+                    summary: None,
+                    created_at: "2026-04-16T00:00:04Z".to_string(),
+                    message_sequence: None,
+                },
+            )
+            .expect("append later chapter mark first");
+        assert_eq!(persisted.len(), 1);
+        assert_eq!(persisted[0].message_sequence, Some(3));
+
+        let persisted = conversation_service_v2()
+            .append_conversation_chapter_mark(
+                &state,
+                &conversation_id,
+                ConversationChapterMark {
                     id: "call-ch-1".to_string(),
                     message_id: "msg-2".to_string(),
                     title: "代码调研".to_string(),
                     summary: Some("定位时间线与元数据读写路径".to_string()),
                     created_at: "2026-04-16T00:00:02Z".to_string(),
+                    message_sequence: None,
                 },
             )
-            .expect("append chapter mark");
-        assert_eq!(persisted.len(), 1);
+            .expect("append earlier chapter mark second");
+        assert_eq!(persisted.len(), 2);
         let meta = conversation_service_v2()
             .get_conversation_meta(&state, &conversation_id)
             .expect("read meta");
-        assert_eq!(meta.chapters.len(), 1);
+        assert_eq!(meta.chapters.len(), 2);
         assert_eq!(meta.chapters[0].title, "代码调研");
         assert_eq!(meta.chapters[0].message_id, "msg-2");
+        assert_eq!(meta.chapters[0].message_sequence, Some(1));
+        assert_eq!(meta.chapters[1].title, "收口验证");
+        assert_eq!(meta.chapters[1].message_id, "msg-4");
+        assert_eq!(meta.chapters[1].message_sequence, Some(3));
 
         let page = conversation_service_v2()
             .get_messages_before_until_target(&state, &conversation_id, "msg-5", "msg-2")
