@@ -29,6 +29,7 @@ export type AssistantBubbleSegment = {
   activityToolCountsByName: Record<string, number>;
   activityRunning: boolean;
   activityStatus: ChatActivityStatus;
+  usageTuples: number[][];
 };
 
 export type NormalizedToolCall = {
@@ -48,6 +49,7 @@ export type NormalizedToolHistoryEvent = {
   toolCallId?: string;
   metadata?: Record<string, unknown>;
   contentOmitted?: boolean;
+  usage?: number[];
 };
 
 function textPartReasoning(part: ChatMessage["parts"][number]): string {
@@ -288,6 +290,7 @@ export function normalizeMessageToolHistoryEvents(
               argumentsValue,
             } satisfies NormalizedToolCall;
           }),
+        usage: Array.isArray(event.u) ? (event.u as number[]) : undefined,
       });
       continue;
     }
@@ -680,13 +683,15 @@ type BubbleTimelineStep =
     contentOmitted?: boolean;
     status: "doing" | "done";
   }
-  | { kind: "body"; text: string };
+  | { kind: "body"; text: string }
+  | { kind: "usage"; usage: number[] };
 
 function buildBubbleSegmentFromSteps(
   text: string,
   activityItems: ChatActivityItem[],
   reasoningCharCount: number,
   isRunningSegment: boolean,
+  usageTuples: number[][],
 ): AssistantBubbleSegment {
   const toolCalls: AssistantBubbleSegment["toolCalls"] = [];
   const activityToolCountsByName: Record<string, number> = {};
@@ -720,6 +725,7 @@ function buildBubbleSegmentFromSteps(
     activityToolCountsByName,
     activityRunning: isRunningSegment,
     activityStatus,
+    usageTuples,
   };
 }
 
@@ -737,12 +743,22 @@ function groupTimelineStepsIntoBubbleSegments(
     text: string;
     activityItems: ChatActivityItem[];
     reasoningCharCount: number;
+    usageTuples: number[][];
   }> = [];
   let pendingActivity: ChatActivityItem[] = [];
   let pendingReasoningChars = 0;
+  let pendingUsage: number[][] = [];
   let mergeNextBodyIntoLastSegment = false;
 
   for (const step of steps) {
+    if (step.kind === "usage") {
+      if (mergeNextBodyIntoLastSegment && rawSegments.length > 0 && pendingActivity.length === 0) {
+        rawSegments[rawSegments.length - 1].usageTuples.push(step.usage);
+      } else {
+        pendingUsage.push(step.usage);
+      }
+      continue;
+    }
     if (step.kind === "reasoning") {
       const reasoningItem: ChatActivityItem = {
         kind: "reasoning",
@@ -785,6 +801,10 @@ function groupTimelineStepsIntoBubbleSegments(
     if (mergeNextBodyIntoLastSegment && rawSegments.length > 0 && pendingActivity.length === 0) {
       const last = rawSegments[rawSegments.length - 1];
       last.text = last.text && step.text ? `${last.text}\n\n${step.text}` : (last.text || step.text);
+      if (pendingUsage.length > 0) {
+        last.usageTuples.push(...pendingUsage);
+        pendingUsage = [];
+      }
       mergeNextBodyIntoLastSegment = false;
       continue;
     }
@@ -793,9 +813,11 @@ function groupTimelineStepsIntoBubbleSegments(
       text: step.text,
       activityItems: pendingActivity,
       reasoningCharCount: pendingReasoningChars,
+      usageTuples: pendingUsage,
     });
     pendingActivity = [];
     pendingReasoningChars = 0;
+    pendingUsage = [];
   }
 
   // 无正文残余（例如调度停在工具执行中或尚未产出新正文）：保留为独立可见气泡
@@ -804,7 +826,10 @@ function groupTimelineStepsIntoBubbleSegments(
       text: "",
       activityItems: pendingActivity,
       reasoningCharCount: pendingReasoningChars,
+      usageTuples: pendingUsage,
     });
+  } else if (pendingUsage.length > 0 && rawSegments.length > 0) {
+    rawSegments[rawSegments.length - 1].usageTuples.push(...pendingUsage);
   }
 
   const lastIndex = rawSegments.length - 1;
@@ -813,13 +838,34 @@ function groupTimelineStepsIntoBubbleSegments(
     seg.activityItems,
     seg.reasoningCharCount,
     isStreaming && index === lastIndex,
+    seg.usageTuples,
   ));
+}
+
+function messageBodyUsageTuple(message?: ChatMessage): number[] | undefined {
+  const meta = (message?.providerMeta || {}) as Record<string, unknown>;
+  return Array.isArray(meta.u) ? (meta.u as number[]) : undefined;
 }
 
 function timelineStepsFromStreamBlocks(
   rawBlocks: AssistantStreamBlock[],
   isStreaming: boolean,
+  message?: ChatMessage,
 ): BubbleTimelineStep[] {
+  const events = message ? normalizeMessageToolHistoryEvents(message, "display") : [];
+  const eventByToolCallId = new Map<string, { eventIndex: number; event: NormalizedToolHistoryEvent }>();
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+    const event = events[eventIndex];
+    if (event.role !== "assistant") continue;
+    for (const call of event.toolCalls) {
+      const id = String(call.invocationId || call.providerCallId || "").trim();
+      if (id && !eventByToolCallId.has(id)) {
+        eventByToolCallId.set(id, { eventIndex, event });
+      }
+    }
+  }
+  const consumedEventIndexes = new Set<number>();
+
   const steps: BubbleTimelineStep[] = [];
   for (const [blockIndex, block] of rawBlocks.entries()) {
     const reasoning = String(block.reasoning || "");
@@ -833,12 +879,36 @@ function timelineStepsFromStreamBlocks(
         running: isStreaming,
       });
     }
+    const matchingEvents: Array<{ eventIndex: number; event: NormalizedToolHistoryEvent }> = [];
+    const seenInBlock = new Set<number>();
+    for (const tool of block.tools || []) {
+      const toolId = String(tool.toolCallId || "").trim();
+      if (!toolId) continue;
+      const entry = eventByToolCallId.get(toolId);
+      if (!entry || consumedEventIndexes.has(entry.eventIndex) || seenInBlock.has(entry.eventIndex)) {
+        continue;
+      }
+      seenInBlock.add(entry.eventIndex);
+      matchingEvents.push(entry);
+    }
+
     const cleanText = stripToolcallMarkersPreserveWhitespace(String(block.text || ""));
-    if (cleanText.trim()) {
+    const hasBody = !!cleanText.trim();
+    if (hasBody) {
+      for (const entry of matchingEvents) {
+        if (!entry.event.usage || !stripToolcallMarkers(String(entry.event.text || ""))) continue;
+        steps.push({ kind: "usage", usage: entry.event.usage });
+        consumedEventIndexes.add(entry.eventIndex);
+      }
       steps.push({
         kind: "body",
         text: cleanText,
       });
+    }
+    for (const entry of matchingEvents) {
+      if (consumedEventIndexes.has(entry.eventIndex) || !entry.event.usage) continue;
+      steps.push({ kind: "usage", usage: entry.event.usage });
+      consumedEventIndexes.add(entry.eventIndex);
     }
     for (const [toolIndex, tool] of (block.tools || []).entries()) {
       steps.push({
@@ -853,6 +923,16 @@ function timelineStepsFromStreamBlocks(
         status: tool.status === "doing" ? "doing" : "done",
       });
     }
+  }
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex += 1) {
+    const event = events[eventIndex];
+    if (event.role !== "assistant" || consumedEventIndexes.has(eventIndex) || !event.usage) continue;
+    steps.push({ kind: "usage", usage: event.usage });
+    consumedEventIndexes.add(eventIndex);
+  }
+  const bodyUsage = messageBodyUsageTuple(message);
+  if (bodyUsage) {
+    steps.push({ kind: "usage", usage: bodyUsage });
   }
   return steps;
 }
@@ -878,12 +958,17 @@ function timelineStepsFromPersistedMessage(message: ChatMessage): BubbleTimeline
     }
     const bodyText = stripToolcallMarkers(String(event.text || ""));
     if (bodyText) {
+      if (event.usage) {
+        steps.push({ kind: "usage", usage: event.usage });
+      }
       eventBodyStepIndexes.push(steps.length);
       eventBodyTexts.push(bodyText);
       steps.push({
         kind: "body",
         text: bodyText,
       });
+    } else if (event.usage) {
+      steps.push({ kind: "usage", usage: event.usage });
     }
     for (const call of event.toolCalls) {
       const result = findAdjacentToolResult(events, eventIndex, call.invocationId);
@@ -919,23 +1004,34 @@ function timelineStepsFromPersistedMessage(message: ChatMessage): BubbleTimeline
   }
 
   const finalText = stripToolcallMarkers(messageText(message));
+  const bodyUsage = messageBodyUsageTuple(message);
   if (finalText) {
     const coveredByEvents = eventBodyTexts.length > 0 && (
       eventBodyTexts[eventBodyTexts.length - 1] === finalText
       || eventBodyTexts.every((body) => finalText.includes(body))
     );
     if (!coveredByEvents) {
+      if (bodyUsage) {
+        steps.push({ kind: "usage", usage: bodyUsage });
+      }
       steps.push({
         kind: "body",
         text: finalText,
       });
-    } else if (eventBodyTexts.length === 1 && finalText.length > eventBodyTexts[0].length) {
-      // 旧数据兼容：parts 已把工具前后的正文合为一段且比单条事件文本更完整
-      const targetStep = steps[eventBodyStepIndexes[0]];
-      if (targetStep && targetStep.kind === "body") {
-        targetStep.text = finalText;
+    } else {
+      if (eventBodyTexts.length === 1 && finalText.length > eventBodyTexts[0].length) {
+        // 旧数据兼容：parts 已把工具前后的正文合为一段且比单条事件文本更完整
+        const targetStep = steps[eventBodyStepIndexes[0]];
+        if (targetStep && targetStep.kind === "body") {
+          targetStep.text = finalText;
+        }
+      }
+      if (bodyUsage) {
+        steps.push({ kind: "usage", usage: bodyUsage });
       }
     }
+  } else if (bodyUsage) {
+    steps.push({ kind: "usage", usage: bodyUsage });
   }
 
   return steps;
@@ -956,7 +1052,7 @@ export function projectAssistantBubbleSegments(
   const canonicalBlocks = assistantContentBlocksFromMessage(message);
   if (canonicalBlocks.length > 0) {
     return groupTimelineStepsIntoBubbleSegments(
-      timelineStepsFromStreamBlocks(canonicalBlocks, isStreaming),
+      timelineStepsFromStreamBlocks(canonicalBlocks, isStreaming, message),
       isStreaming,
     );
   }

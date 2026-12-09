@@ -194,6 +194,77 @@ describe("projectAssistantBubbleSegments 一气泡一正文", () => {
     expect(afterSegments[0]?.text).toBe("先给出结论\n\n补充一句收尾");
     expect(afterSegments[0]?.toolCalls.map((c) => c.name)).toEqual(["wrap_up"]);
   });
+
+  it("拆分为多气泡时按气泡归属各自轮次的用量 u（流式收口与重载一致）", () => {
+    const uRound1 = [1000, 50, 1050, 800, 0, 0, 0, 0];
+    const uRound2 = [1200, 80, 1280, 900, 0, 0, 0, 0];
+    const uRound3 = [1500, 120, 1620, 1200, 0, 0, 0, 0];
+
+    const toolCall: ToolCallMessage[] = [
+      {
+        ...makeToolCallEvent("assistant", "", [CALL_A], undefined, "思考1"),
+        u: uRound1,
+      },
+      makeToolCallEvent("tool", "结果A", [], CALL_A),
+      {
+        ...makeToolCallEvent("assistant", "正文1", [CALL_B], undefined, "思考2"),
+        u: uRound2,
+      },
+      makeToolCallEvent("tool", "结果B", [], CALL_B),
+    ];
+
+    const persistedMsg: ChatMessage = {
+      id: "m-usage-persisted",
+      role: "assistant",
+      parts: [{ type: "text", text: "正文2" }],
+      toolCall,
+      providerMeta: { u: uRound3 },
+    };
+    const persistedSegments = projectAssistantBubbleSegments(persistedMsg, { isStreaming: false });
+    expect(persistedSegments).toHaveLength(2);
+    expect(persistedSegments[0]?.text).toBe("正文1");
+    expect(persistedSegments[0]?.usageTuples).toEqual([uRound1, uRound2]);
+    expect(persistedSegments[1]?.text).toBe("正文2");
+    expect(persistedSegments[1]?.usageTuples).toEqual([uRound3]);
+
+    let blocks = appendReasoningDeltaToStreamBlocks([], "思考1");
+    blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: CALL_A, type: "function", function: { name: "toolA", arguments: "{}" } }],
+    }));
+    blocks = applyAssistantToolResultToStreamBlocks(blocks, JSON.stringify({
+      role: "tool",
+      tool_call_id: CALL_A,
+      content: "结果A",
+    }));
+    blocks = appendReasoningDeltaToStreamBlocks(blocks, "思考2");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "正文1");
+    blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
+      role: "assistant",
+      content: "正文1",
+      tool_calls: [{ id: CALL_B, type: "function", function: { name: "toolA", arguments: "{}" } }],
+    }));
+    blocks = applyAssistantToolResultToStreamBlocks(blocks, JSON.stringify({
+      role: "tool",
+      tool_call_id: CALL_B,
+      content: "结果B",
+    }));
+    blocks = appendTextDeltaToStreamBlocks(blocks, "正文2");
+
+    const completedStreamMsg: ChatMessage = {
+      id: "m-usage-stream",
+      role: "assistant",
+      parts: [{ type: "text", text: "正文2" }],
+      contentBlocks: blocks,
+      toolCall,
+      providerMeta: { u: uRound3 },
+    };
+    const streamSegments = projectAssistantBubbleSegments(completedStreamMsg, { isStreaming: false });
+    expect(streamSegments).toHaveLength(2);
+    expect(streamSegments[0]?.usageTuples).toEqual([uRound1, uRound2]);
+    expect(streamSegments[1]?.usageTuples).toEqual([uRound3]);
+  });
 });
 
 describe("streamBlocksToActivityItems 按事件切块后的块粒度出条目", () => {

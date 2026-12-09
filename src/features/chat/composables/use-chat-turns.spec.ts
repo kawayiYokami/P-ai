@@ -114,4 +114,53 @@ describe("useChatMessageBlocks 按正文拆分气泡", () => {
     expect(visibleMessageBlocks.value[0]?.activityItems.map((i) => i.kind)).toEqual(["reasoning"]);
     expect(visibleMessageBlocks.value[1]?.activityItems.map((i) => i.kind)).toEqual(["tool"]);
   });
+
+  it("多段气泡各自计算并展示本气泡 token 统计，而非只挂在最后一条并汇总整条消息", () => {
+    const u1 = [1000, 100, 1100, 800, 0, 0, 0, 0];
+    const u2 = [2000, 200, 2200, 1000, 0, 0, 0, 0];
+    const allMessages = shallowRef<ChatMessage[]>([
+      {
+        id: "msg-usage-1",
+        role: "assistant",
+        parts: [{ type: "text", text: "第二段正文" }],
+        toolCall: [
+          {
+            role: "assistant",
+            content: "第一段正文",
+            tool_calls: [{ id: "call-1", type: "function", function: { name: "read", arguments: "{\"path\":\"a.ts\"}" } }],
+            u: u1,
+          },
+          {
+            role: "tool",
+            tool_call_id: "call-1",
+            content: "ok",
+          },
+        ],
+        providerMeta: {
+          u: u2,
+        },
+      },
+    ]);
+
+    const { visibleMessageBlocks } = useChatMessageBlocks({
+      allMessages,
+      activeChatApiConfig: computed(() => null),
+      perfDebug: false,
+      perfNow: () => 0,
+    });
+
+    expect(visibleMessageBlocks.value).toHaveLength(2);
+    expect(visibleMessageBlocks.value[0]?.turnUsage).toEqual({
+      input: 1000,
+      output: 100,
+      cacheRead: 800,
+      cacheHitRate: 0.8,
+    });
+    expect(visibleMessageBlocks.value[1]?.turnUsage).toEqual({
+      input: 2000,
+      output: 200,
+      cacheRead: 1000,
+      cacheHitRate: 0.5,
+    });
+  });
 });

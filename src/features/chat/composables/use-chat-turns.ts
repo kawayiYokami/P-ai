@@ -43,16 +43,15 @@ function readUsageTuple(raw: unknown): [number, number, number] | undefined {
   return [input, output, cacheRead];
 }
 
-function buildTurnUsage(message: ChatMessage): ChatMessageBlock["turnUsage"] {
-  if (message.role !== "assistant") return undefined;
+function buildTurnUsageFromTuples(
+  rawTuples: unknown[],
+  meta: Record<string, unknown>,
+): ChatMessageBlock["turnUsage"] {
   const tuples: Array<[number, number, number]> = [];
-  for (const event of Array.isArray(message.toolCall) ? message.toolCall : []) {
-    const tuple = readUsageTuple(event?.u);
+  for (const raw of rawTuples) {
+    const tuple = readUsageTuple(raw);
     if (tuple) tuples.push(tuple);
   }
-  const meta = (message.providerMeta || {}) as Record<string, unknown>;
-  const bodyTuple = readUsageTuple(meta.u);
-  if (bodyTuple) tuples.push(bodyTuple);
   if (tuples.length === 0) return undefined;
   let input = 0;
   let output = 0;
@@ -71,6 +70,17 @@ function buildTurnUsage(message: ChatMessage): ChatMessageBlock["turnUsage"] {
     cacheRead,
     cacheHitRate: hitDenominator > 0 ? cacheRead / hitDenominator : undefined,
   };
+}
+
+function buildTurnUsage(message: ChatMessage): ChatMessageBlock["turnUsage"] {
+  if (message.role !== "assistant") return undefined;
+  const rawTuples: unknown[] = [];
+  for (const event of Array.isArray(message.toolCall) ? message.toolCall : []) {
+    if (event?.u !== undefined) rawTuples.push(event.u);
+  }
+  const meta = (message.providerMeta || {}) as Record<string, unknown>;
+  if (meta.u !== undefined) rawTuples.push(meta.u);
+  return buildTurnUsageFromTuples(rawTuples, meta);
 }
 
 function extraTextReferenceLabel(text: string): string {
@@ -385,7 +395,7 @@ export function useChatMessageBlocks(options: UseChatMessageBlocksOptions) {
             remoteImOrigin: projection.remoteImOrigin,
             dispatchElapsedMs: isLast ? dispatchElapsedMs : undefined,
             frontendDispatchElapsedMs: isLast ? frontendDispatchElapsedMs : undefined,
-            turnUsage: isLast ? turnUsage : undefined,
+            turnUsage: buildTurnUsageFromTuples(segment.usageTuples, meta),
             toolCallCount: segment.toolCalls.length,
             lastToolName: segment.toolCalls[segment.toolCalls.length - 1]?.name || "",
             toolCalls: segment.toolCalls,
