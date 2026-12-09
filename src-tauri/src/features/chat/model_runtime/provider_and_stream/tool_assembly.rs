@@ -117,7 +117,7 @@ fn runtime_tool_names_for_log(tool_assembly: &RuntimeToolAssembly) -> Option<Val
 fn windows_provider_tool_definition() -> ProviderToolDefinition {
     ProviderToolDefinition::new(
         WINDOWS_TOOL_NAME,
-        "窗口管理工具。入参只有 script:string，一行一个动作。\n可用语法：\nlist windows\nactivate window id=<windowId>\n参数说明：id 支持十进制或 0x 前缀十六进制（与控件树返回的 windowId 一致）。\n规则：list windows 返回全部可见顶层窗口（含当前应用自身，标题/进程ID/位置/最小化/聚焦状态）；activate window 会把目标窗口还原并切换到前台（激活失败时 ok=false 并在 summary 说明），切换后可配合 operate 的 screenshot focused_window 截取该窗口。\n平台说明：Windows 全量枚举可见窗口（windowId 是窗口句柄）；Linux（X11）经 EWMH 枚举、xcb 激活，Wayland 下原生窗口不可见、激活不生效；macOS 经 CGWindowList 枚举、AXUIElement+NSRunningApplication 激活，控件树与激活需在系统设置中授予辅助功能权限，窗口标题需屏幕录制权限。",
+        "窗口管理工具。入参只有 script:string，一行一个动作。\n可用语法：\nlist windows\nactivate window id=<windowId>\n参数说明：id 支持十进制或 0x 前缀十六进制（与控件树返回的 windowId 一致）。\n规则：list windows 返回全部可见顶层窗口（含当前应用自身，标题/进程ID/位置/最小化/聚焦状态）；activate window 会把目标窗口还原并切换到前台（ok=false 表示未激活，可先 list windows 复核 windowId 与窗口状态再重试，或改用聚焦方式），切换后可配合 operate 的 screenshot focused_window 截取该窗口。\n平台说明：Windows 全量枚举可见窗口（windowId 是窗口句柄）；Linux（X11）经 EWMH 枚举、xcb 激活，Wayland 下原生窗口不可见、激活不生效；macOS 经 CGWindowList 枚举、AXUIElement+NSRunningApplication 激活，控件树与激活需在系统设置中授予辅助功能权限，窗口标题需屏幕录制权限。",
         serde_json::json!({
             "type": "object",
             "properties": {
