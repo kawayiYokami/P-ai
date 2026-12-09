@@ -100,6 +100,160 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     }
   }
 
+  // 外置智能体（agy / qoder 等）各带一套工具方言：名字里可能直接带路径，键名可能是 PascalCase。
+  // 这里只把它们化成内置口径，存储里的原始调用一个字都不动。
+  //
+  // 两张表分开：带空格的（`Read D:\a\b.ts`）用通用首词表，不带空格的（`edit_file`）只认
+  // 外置专属名——否则内置的 `find` / `read` / `write` 会被误判成别的东西。
+  const externalToolHeadAliases: Record<string, { name: string; inline?: "path" | "pattern" | "url" }> = {
+    read: { name: "read", inline: "path" },
+    write: { name: "write", inline: "path" },
+    edit: { name: "update", inline: "path" },
+    search: { name: "search", inline: "pattern" },
+    grep: { name: "search", inline: "pattern" },
+    glob: { name: "search", inline: "pattern" },
+    find: { name: "search", inline: "pattern" },
+    fetch: { name: "fetch", inline: "url" },
+    bash: { name: "exec" },
+    shell: { name: "exec" },
+  };
+
+  const externalToolStandaloneAliases: Record<
+    string,
+    { name: string; inline?: "path" | "pattern" | "url" }
+  > = {
+    readfile: { name: "read" },
+    writefile: { name: "write" },
+    editfile: { name: "update" },
+    runcommand: { name: "exec" },
+    run: { name: "exec" },
+    updatesteps: { name: "update_todo" },
+    updatetodo: { name: "update_todo" },
+    updatetodos: { name: "update_todo" },
+    todowrite: { name: "update_todo" },
+    writetodos: { name: "update_todo" },
+  };
+
+  // 名字首词是这些时，整条名字就是一条命令行：qoder 会把命令本身当工具名上报。
+  const externalShellHeads = new Set<string>([
+    "cd",
+    "ls",
+    "git",
+    "rg",
+    "grep",
+    "sed",
+    "awk",
+    "cat",
+    "head",
+    "tail",
+    "wc",
+    "find",
+    "python",
+    "node",
+    "pnpm",
+    "npm",
+    "mkdir",
+    "rm",
+    "cp",
+    "mv",
+    "which",
+    "df",
+    "curl",
+    "echo",
+    "sleep",
+    "cargo",
+  ]);
+
+  // 参数键归一：`Path` → `path`、`CommandLine` → `command`、`Target`/`Replacement` → 旧/新文本。
+  const externalArgKeyAliases: Record<string, string> = {
+    path: "path",
+    filepath: "path",
+    filename: "path",
+    file: "path",
+    commandline: "command",
+    content: "content",
+    steps: "steps",
+    todos: "todos",
+    pattern: "pattern",
+    query: "query",
+    url: "url",
+    description: "description",
+    prompt: "prompt",
+    action: "action",
+    status: "status",
+    title: "title",
+    taskid: "taskId",
+  };
+
+  function looksLikePath(text: string): boolean {
+    return /[\\/]/.test(text) || /\.\w{1,8}$/.test(text);
+  }
+
+  function lowerFirst(text: string): string {
+    return text ? text.charAt(0).toLowerCase() + text.slice(1) : text;
+  }
+
+  function squeezeKey(text: string): string {
+    return text.toLowerCase().replace(/[-_\s]/g, "");
+  }
+
+  function normalizeExternalArgs(obj: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const [rawKey, value] of Object.entries(obj)) {
+      // 命令行 flag（`-n` / `-C`）不是语义键，原样留着。
+      if (rawKey.startsWith("-")) {
+        out[rawKey] = value;
+        continue;
+      }
+      const camelKey = lowerFirst(rawKey.trim());
+      out[externalArgKeyAliases[squeezeKey(camelKey)] ?? camelKey] = value;
+    }
+    return out;
+  }
+
+  // 外置工具名 → 内置口径。参数被拼在名字里的，拆出来当缺省参数。
+  function normalizeExternalToolName(rawName: string): {
+    name: string;
+    inlineArg?: { key: string; value: string };
+  } {
+    const text = String(rawName ?? "").trim();
+    if (!text) return { name: "" };
+    const spaceAt = text.indexOf(" ");
+    const head = spaceAt > 0 ? text.slice(0, spaceAt) : text;
+    const rest = spaceAt > 0 ? text.slice(spaceAt + 1).trim() : "";
+    const squeezed = squeezeKey(head);
+    if (spaceAt > 0) {
+      if (externalShellHeads.has(squeezed)) return { name: "exec" };
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(head)) return { name: "exec" };
+    }
+    const alias = spaceAt > 0
+      ? externalToolHeadAliases[squeezed]
+      : externalToolStandaloneAliases[squeezed];
+    if (!alias) return { name: text };
+    if (!rest || !alias.inline) return { name: alias.name };
+    // `Edit file` 这类短语里的 rest 不是参数，别把它当路径。
+    if (alias.inline === "path" && !looksLikePath(rest)) return { name: alias.name };
+    return { name: alias.name, inlineArg: { key: alias.inline, value: rest } };
+  }
+
+  function normalizeExternalToolCall(toolCall: { name: string; argsText: string }): {
+    name: string;
+    argsText: string;
+  } {
+    const { name, inlineArg } = normalizeExternalToolName(toolCall.name);
+    if (!inlineArg) return { name, argsText: toolCall.argsText };
+    const parsed = normalizeToolCallArgs(toolCall.argsText);
+    const base =
+      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : {};
+    const existing = base[inlineArg.key];
+    if (existing !== undefined && existing !== null && String(existing).trim() !== "") {
+      return { name, argsText: toolCall.argsText };
+    }
+    return { name, argsText: JSON.stringify({ ...base, [inlineArg.key]: inlineArg.value }) };
+  }
+
   function toolTimelineText(key: string, params?: Record<string, string | number>): string {
     return String(t(`status.toolTimeline.${key}`, params ?? {}));
   }
@@ -350,9 +504,13 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     argsText: string;
     status?: "doing" | "done";
   }): SemanticToolPresentation {
-    const toolName = String(toolCall.name || "").trim() || "unknown";
-    const args = normalizeToolCallArgs(toolCall.argsText);
-    const obj = (typeof args === "object" && args !== null ? args : {}) as Record<string, unknown>;
+    // 先过一遍外置方言归一：名字里带的参数拆出来，PascalCase 键化成内置口径。
+    const normalizedCall = normalizeExternalToolCall(toolCall);
+    const toolName = String(normalizedCall.name || "").trim() || "unknown";
+    const args = normalizeToolCallArgs(normalizedCall.argsText);
+    const obj = normalizeExternalArgs(
+      (typeof args === "object" && args !== null && !Array.isArray(args) ? args : {}) as Record<string, unknown>,
+    );
 
     // 1. 阅读文件 (read / read_file)
     if (toolName === "read" || toolName === "read_file") {
@@ -394,8 +552,9 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (toolName === "update") {
       const rawPath = safeTextFromRecord(obj, ["path", "file", "absolute_path", "absolutePath", "target"]);
       const target = compactFileName(fileNameFromPath(rawPath) || toolTimelineText("missingArgs"));
-      const oldLines = countTextLines(String(obj.oldString || obj.old_string || ""));
-      const newLines = countTextLines(String(obj.newString || obj.new_string || ""));
+      // 外置智能体把旧/新文本放在 target / replacement（agy 的 edit_file），一并认。
+      const oldLines = countTextLines(String(obj.oldString || obj.old_string || obj.target || ""));
+      const newLines = countTextLines(String(obj.newString || obj.new_string || obj.replacement || ""));
       const action = toolTimelineText("actionUpdate");
       return {
         action,
@@ -545,7 +704,8 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     // 11. 待办清单 (update_todo / 兼容历史 todo)
     if (toolName === "update_todo" || toolName === "todo") {
       const action = toolTimelineText("actionTodo");
-      const todos = obj.todos;
+      // 外置智能体（agy 的 update_steps）用 steps，键名归一后仍叫 steps，这里一并认。
+      const todos = Array.isArray(obj.todos) ? obj.todos : (Array.isArray(obj.steps) ? obj.steps : undefined);
       if (Array.isArray(todos)) {
         const counts = todos.reduce((acc, item) => {
           const status = typeof item === "object" && item !== null ? String((item as Record<string, unknown>).status || "pending") : "pending";
@@ -1164,7 +1324,8 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
   }
 
   function toolCallDisplayName(toolName: string): string {
-    const raw = String(toolName || "").trim();
+    // 外置方言先在名字层归一：`Read D:\a\b.ts` 要按「阅读」显示，不能把路径当工具名。
+    const raw = normalizeExternalToolName(String(toolName || "").trim()).name;
     if (!raw) return toolTimelineText("unknownTool");
 
     if (raw === "read" || raw === "read_file" || raw === "read_media") return toolTimelineText("actionRead");

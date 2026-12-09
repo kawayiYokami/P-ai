@@ -141,3 +141,61 @@ fn external_turn_round_events_attachments_reach_the_prompt() {
         }
     }
 }
+
+// ==================== 外置智能体的待办工具 ====================
+//
+// 对端（agy 用 `update_steps`、其它 CLI 用 TodoWrite 一类）自己的待办才是这一轮进度的真值。
+// 认法必须按语义，不按后端写死；认不出来就不碰会话清单。
+
+#[test]
+fn external_agent_todo_items_reads_agy_update_steps() {
+    let input = serde_json::json!({
+        "steps": [
+            { "status": "done", "title": "核查计划文档" },
+            { "status": "in_progress", "title": "写单测" },
+            { "status": "pending", "title": "跑 typecheck" },
+        ]
+    });
+    let items = external_agent_todo_items("update_steps", &input)
+        .expect("update_steps 应被认成待办工具");
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0].content, "核查计划文档");
+    assert_eq!(
+        items[0].status, "completed",
+        "对端的 done 在 PAI 三态里就是 completed"
+    );
+    assert_eq!(items[1].status, "in_progress");
+    assert_eq!(items[2].status, "pending");
+}
+
+#[test]
+fn external_agent_todo_items_reads_todowrite_and_ignores_file_tools() {
+    let todo_input = serde_json::json!({
+        "todos": [{ "status": "completed", "content": "改渲染层" }]
+    });
+    let items = external_agent_todo_items("TodoWrite", &todo_input)
+        .expect("TodoWrite 这类型号应被认成待办工具");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].content, "改渲染层");
+    assert_eq!(items[0].status, "completed");
+
+    let read_input = serde_json::json!({ "Path": "D:/x/a.rs", "StartLine": 1 });
+    assert!(
+        external_agent_todo_items("read_file", &read_input).is_none(),
+        "读文件不是待办工具，不能改会议清单"
+    );
+    assert!(external_agent_todo_items("run_command", &read_input).is_none());
+}
+
+#[test]
+fn external_agent_todo_items_skips_items_without_text() {
+    let input = serde_json::json!({
+        "steps": [
+            { "status": "pending", "title": "   " },
+            { "status": "pending", "title": "留下我" },
+        ]
+    });
+    let items = external_agent_todo_items("update_steps", &input).expect("应被认成待办工具");
+    assert_eq!(items.len(), 1, "没有正文的项不能变成一条空待办");
+    assert_eq!(items[0].content, "留下我");
+}

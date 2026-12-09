@@ -738,3 +738,116 @@ describe("createToolCallPresentation", () => {
     expect(presentation.toolCallDisplayName("image_generate")).toBe("生成图片");
   });
 });
+
+describe("外置智能体的工具方言（agy / qoder）", () => {
+  it("agy：PascalCase 参数键按内置语义读出", () => {
+    const presentation = createPresentation();
+
+    const read = presentation.toolCallSemanticPresentation({
+      name: "read_file",
+      argsText: JSON.stringify({ Path: "D:/x/sire.py", StartLine: "450", EndLine: "580" }),
+    });
+    expect(read.text).toBe("阅读 sire.py #450-580");
+
+    const edit = presentation.toolCallSemanticPresentation({
+      name: "edit_file",
+      argsText: JSON.stringify({ Path: "D:/x/face.ts", Target: "旧的一行\n旧的两行", Replacement: "新的一行" }),
+    });
+    expect(edit.action).toBe("更新");
+    expect(edit.summary).toBe("face.ts");
+    expect(edit.adds).toBe(1);
+    expect(edit.removes).toBe(2);
+
+    const run = presentation.toolCallSemanticPresentation({
+      name: "run_command",
+      argsText: JSON.stringify({ CommandLine: "ls .pai/skills/", WaitMsBeforeAsync: 5000 }),
+    });
+    expect(run.action).toBe("执行命令");
+    expect(run.summary).toBe("ls .pai/skills/");
+
+    const write = presentation.toolCallSemanticPresentation({
+      name: "write_file",
+      argsText: JSON.stringify({ Path: "D:/x/AGENTS.md", Content: "a\nb\nc" }),
+    });
+    expect(write.action).toBe("写入文件");
+    expect(write.summary).toBe("AGENTS.md");
+  });
+
+  it("agy：update_steps 当待办工具，不落进「链接到」", () => {
+    const presentation = createPresentation();
+    expect(presentation.toolCallDisplayName("update_steps")).toBe("待办清单");
+
+    const result = presentation.toolCallSemanticPresentation({
+      name: "update_steps",
+      argsText: JSON.stringify({
+        steps: [
+          { status: "in_progress", title: "核查计划文档" },
+          { status: "pending", title: "写单测" },
+        ],
+      }),
+    });
+    expect(result.action).toBe("待办清单");
+    expect(result.summary).toContain("共 2 项");
+  });
+
+  it("qoder：路径被拼在工具名里时按内置语义显示，不把路径当工具名", () => {
+    const presentation = createPresentation();
+
+    const read = presentation.toolCallSemanticPresentation({
+      name: "Read E:\\repo\\src\\a.ts",
+      argsText: JSON.stringify({ file_path: "E:\\repo\\src\\a.ts", offset: 300, limit: 240 }),
+    });
+    expect(read.action).toBe("阅读");
+    expect(read.summary).toBe("a.ts");
+    expect(read.lineRange).toBe("#300-540");
+
+    const search = presentation.toolCallSemanticPresentation({
+      name: "Search fn conversation_delegate_source_agent_id",
+      argsText: JSON.stringify({ pattern: "fn conversation_delegate_source_agent_id", path: "E:\\repo\\src" }),
+    });
+    expect(search.action).toBe("搜索文件");
+    expect(search.text).toContain("fn conversation_delegate_source_agent_id");
+
+    // 名字里只有短语、没有参数时，参数照旧从 args 里取。
+    const edit = presentation.toolCallSemanticPresentation({
+      name: "Edit file",
+      argsText: JSON.stringify({ file_path: "E:\\repo\\src\\a.ts", old_string: "a", new_string: "b" }),
+    });
+    expect(edit.action).toBe("更新");
+    expect(edit.summary).toBe("a.ts");
+
+    expect(presentation.toolCallDisplayName("Read E:\\repo\\src\\a.ts")).toBe("阅读");
+  });
+
+  it("qoder：把命令本身当工具名时按执行命令显示", () => {
+    const presentation = createPresentation();
+    const result = presentation.toolCallSemanticPresentation({
+      name: 'cd "E:/repo" && git status --short',
+      argsText: JSON.stringify({ command: 'cd "E:/repo" && git status --short', description: "看工作区状态" }),
+    });
+    expect(result.action).toBe("执行命令");
+    expect(result.text).toBe("执行命令（看工作区状态）");
+    expect(presentation.toolCallDisplayName('cd "E:/repo" && git status --short')).toBe("执行命令");
+  });
+
+  it("真 MCP 工具与内置工具都不受归一影响", () => {
+    const presentation = createPresentation();
+    const mcp = presentation.toolCallSemanticPresentation({
+      name: "playwright_browser_navigate",
+      argsText: JSON.stringify({ url: "http://127.0.0.1:8123/" }),
+    });
+    expect(mcp.action).toBe("链接到");
+    expect(mcp.summary).toBe("playwright_browser_navigate");
+
+    const inner = presentation.toolCallSemanticPresentation({
+      name: "read",
+      argsText: JSON.stringify({ path: "src/a.ts", offset: 10, limit: 40 }),
+    });
+    expect(inner.text).toBe("阅读 a.ts #10-50");
+
+    // 内置工具名与「命令行首词」重名（find / fetch）时也不能被当成命令。
+    expect(presentation.toolCallDisplayName("find")).toBe("搜索文件");
+    expect(presentation.toolCallDisplayName("fetch")).toBe("访问网页");
+    expect(presentation.toolCallDisplayName("write")).toBe("写入文件");
+  });
+});

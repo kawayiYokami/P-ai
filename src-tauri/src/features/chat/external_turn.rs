@@ -1000,6 +1000,83 @@ fn external_tool_result_event(id: &str, output: &str, is_error: bool) -> serde_j
     })
 }
 
+/// 外置智能体的待办工具名与步骤数组。
+///
+/// agy 用 `update_steps`、参数是 `steps[{status, title}]`；其它 CLI 的 TodoWrite 一类是
+/// `todos[{status, content}]`。这里按语义认，不按后端写死：名字去掉分隔符后含 `todo`，
+/// 或正好是 `update_steps` 这几种，就算待办工具。认不出来返回 `None`，什么都不做。
+fn external_agent_todo_items(
+    name: &str,
+    input: &serde_json::Value,
+) -> Option<Vec<ConversationTodoItem>> {
+    let squeezed: String = name
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_' | ' ') && c.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    let is_todo_tool = matches!(
+        squeezed.as_str(),
+        "updatesteps" | "updatetodo" | "updatetodos" | "todowrite" | "writetodos"
+    ) || squeezed.contains("todo");
+    if !is_todo_tool {
+        return None;
+    }
+    let steps = input
+        .get("steps")
+        .or_else(|| input.get("todos"))
+        .and_then(|value| value.as_array())?;
+    let items: Vec<ConversationTodoItem> = steps
+        .iter()
+        .filter_map(|step| {
+            let object = step.as_object()?;
+            let content = object
+                .get("content")
+                .or_else(|| object.get("title"))
+                .and_then(|value| value.as_str())
+                .map(str::trim)
+                .filter(|text| !text.is_empty())?;
+            // 对端的状态比 PAI 多（agy 会给 done / failed / cancelled）。PAI 只有三态，
+            // 三态之外一律算已结束：宁可显示成完成，也不要让这一项从清单里消失。
+            let status = match object
+                .get("status")
+                .and_then(|value| value.as_str())
+                .unwrap_or("pending")
+                .trim()
+                .to_ascii_lowercase()
+                .as_str()
+            {
+                "in_progress" | "inprogress" | "running" => "in_progress",
+                "pending" | "todo" => "pending",
+                _ => "completed",
+            };
+            Some(ConversationTodoItem {
+                content: content.to_string(),
+                status: status.to_string(),
+            })
+        })
+        .collect();
+    Some(items)
+}
+
+/// 把对端待办工具的这一次调用同步进会话待办，让界面清单跟着对端进度走。
+///
+/// 失败只记日志：待办渲染不上不该把这一轮的工具事件和正文一起拖下水。
+fn sync_external_agent_todos(
+    state: &AppState,
+    conversation_id: &str,
+    name: &str,
+    input: &serde_json::Value,
+) {
+    let Some(items) = external_agent_todo_items(name, input) else {
+        return;
+    };
+    if let Err(err) = update_conversation_todos_and_emit(state, conversation_id, items) {
+        runtime_log_warn(format!(
+            "[聊天] 失败 任务=同步外置智能体待办 会话={conversation_id} 工具={name} 原因={err}"
+        ));
+    }
+}
+
 /// 一轮外部执行的事件累计器。
 ///
 /// 流循环与收尾排空共用这一个消费口。两处各写一遍 match，尾帧就会被漏掉一半：
@@ -1047,6 +1124,8 @@ impl ExternalTurnCollector<'_> {
             ExternalStreamEvent::ToolCall { id, name, input } => {
                 // 控制事件之前先把攒着的正文发出去，顺序只能靠这一条。
                 self.batcher.flush();
+                // 对端的待办工具才是这一轮进度的真值，先同步进会话清单再上屏。
+                sync_external_agent_todos(self.state, self.conversation_id, &name, &input);
                 let call_event = external_tool_call_event(&id, &name, &input);
                 send_assistant_tool_event(self.on_delta, &call_event);
                 self.persist_tool_event(call_event).await;
