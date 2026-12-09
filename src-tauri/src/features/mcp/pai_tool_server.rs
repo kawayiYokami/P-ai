@@ -38,6 +38,12 @@ const PAI_MCP_COMMON_TOOLS: [&str; 7] = [
 /// 队员组：只有队员身份能拿。
 const PAI_MCP_MEMBER_TOOLS: [&str; 1] = ["team_report"];
 
+/// 队员不能拿的共用工具：收尾工具。
+///
+/// 队员的收口是 `team_report`——把结果写回队长会话，不是直接向用户收尾。
+/// 给它 `wrap_up` 等于让它越过队长自己结束一轮，那两边的进度就对不上了。
+const PAI_MCP_MEMBER_DENIED_TOOLS: [&str; 1] = ["wrap_up"];
+
 /// 某角色在本端点能看到的工具名全集（白名单）。
 ///
 /// 队长组直接复用 `TEAM_LEADER_TOOL_NAMES`（内置门控同一份名单），不另抄一份，
@@ -46,7 +52,10 @@ fn pai_mcp_allowed_tool_names(role: TeamToolRole) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = PAI_MCP_COMMON_TOOLS.to_vec();
     match role {
         TeamToolRole::Leader => names.extend(TEAM_LEADER_TOOL_NAMES.iter().copied()),
-        TeamToolRole::Member => names.extend(PAI_MCP_MEMBER_TOOLS.iter().copied()),
+        TeamToolRole::Member => {
+            names.retain(|name| !PAI_MCP_MEMBER_DENIED_TOOLS.contains(name));
+            names.extend(PAI_MCP_MEMBER_TOOLS.iter().copied());
+        }
         TeamToolRole::None => {}
     }
     names
@@ -450,9 +459,17 @@ mod pai_mcp_tool_server_tests {
         assert!(!leader.contains(&"team_report"), "队长不应拿到队员组");
 
         let member = pai_mcp_allowed_tool_names(TeamToolRole::Member);
-        for expected in PAI_MCP_COMMON_TOOLS.iter().copied() {
+        for expected in PAI_MCP_COMMON_TOOLS
+            .iter()
+            .copied()
+            .filter(|name| *name != "wrap_up")
+        {
             assert!(member.contains(&expected), "队员应拿到共用组 {expected}");
         }
+        assert!(
+            !member.contains(&"wrap_up"),
+            "收尾工具只给队长与普通会话，队员不该有: {member:?}"
+        );
         assert!(member.contains(&"team_report"), "队员应拿到 team_report");
         assert!(
             !member
