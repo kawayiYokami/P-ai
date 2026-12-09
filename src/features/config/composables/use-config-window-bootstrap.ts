@@ -33,7 +33,6 @@ export function useConfigWindowBootstrap(bindings: Record<string, any>) {
         selectedPdfReadMode: bindings.selectedPdfReadMode,
         backgroundVoiceScreenshotKeywords: bindings.backgroundVoiceScreenshotKeywords,
         backgroundVoiceScreenshotMode: bindings.backgroundVoiceScreenshotMode,
-        instructionPresets: bindings.instructionPresets,
       }, payload);
     },
     onConfigUpdated: (payload) => {

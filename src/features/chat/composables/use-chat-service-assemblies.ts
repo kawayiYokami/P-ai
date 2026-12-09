@@ -50,7 +50,6 @@ export function useChatServiceAssemblies(bindings: Record<string, any>) {
     selectedPdfReadMode: bindings.selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords: bindings.backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode: bindings.backgroundVoiceScreenshotMode,
-    instructionPresets: bindings.instructionPresets,
     responseStyleIds: bindings.responseStyleIds,
     createApiConfig: bindings.createApiConfig,
     normalizeApiBindingsLocal: bindings.normalizeApiBindingsLocal,

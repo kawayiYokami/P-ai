@@ -82,7 +82,6 @@
         :pdf-read-mode="selectedPdfReadMode"
         :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
         :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
-        :instruction-presets="instructionPresets"
         :stt-capable-api-configs="sttCapableApiConfigs"
         :avatar-saving="avatarSaving"
         :avatar-error="avatarError"
@@ -114,7 +113,6 @@
         @update:pdf-read-mode="(value) => { selectedPdfReadMode = value; }"
         @update:background-voice-screenshot-keywords="(value) => { backgroundVoiceScreenshotKeywords = String(value || '').replace(/，/g, ','); }"
         @update:background-voice-screenshot-mode="(value) => { backgroundVoiceScreenshotMode = value; }"
-        @update:instruction-presets="updateInstructionPresets"
         @patch-conversation-api-settings="patchConversationApiSettings"
         @patch-chat-settings="patchChatSettings"
         @update:ui-size-scale="config.uiSizeScale = setUiSizeScale($event)"
@@ -329,7 +327,7 @@ import PromptPreviewDialog from "./features/chat/components/dialogs/PromptPrevie
 import { getTransportCapabilities, invokeTauri, openTransportWindow } from "./services/tauri-api";
 import FileLinkContextMenu from "./features/shared/components/FileLinkContextMenu.vue";
 import { useFileLinkContextMenu } from "./features/shared/composables/use-file-link-context-menu";
-import type { AppConfig, PromptCommandPreset } from "./types/app";
+import type { AppConfig } from "./types/app";
 import { normalizeLocale } from "./i18n";
 import { MODEL_ROLE_EXPERT_API_CONFIG_ID, resolveModelRoleApiConfigId } from "./features/config/utils/model-role-options";
 import { useWindowShell } from "./features/shell/composables/use-window-shell";
@@ -448,7 +446,6 @@ const selectedResponseStyleId = ref("concise");
 const selectedPdfReadMode = ref<"text" | "image">("image");
 const backgroundVoiceScreenshotKeywords = ref("");
 const backgroundVoiceScreenshotMode = ref<"desktop" | "focused_window">("focused_window");
-const instructionPresets = ref<PromptCommandPreset[]>([]);
 const configTab = ref<ConfigTab>("welcome");
 const configSearchQuery = ref("");
 
@@ -722,7 +719,6 @@ const configPersistence = useConfigPersistence({
   selectedPdfReadMode,
   backgroundVoiceScreenshotKeywords,
   backgroundVoiceScreenshotMode,
-  instructionPresets,
   responseStyleIds,
   createApiConfig,
   normalizeApiBindingsLocal,
@@ -942,18 +938,6 @@ async function updatePersonaEditorIdWithNotice(value: string) {
   personaEditorId.value = nextId;
 }
 
-function updateInstructionPresets(value: PromptCommandPreset[]) {
-  instructionPresets.value = Array.isArray(value)
-    ? value
-      .map((item) => ({
-        id: String(item?.id || "").trim(),
-        name: String(item?.prompt || item?.name || "").trim(),
-        prompt: String(item?.prompt || item?.name || "").trim(),
-      }))
-      .filter((item) => !!item.id && !!item.prompt)
-    : [];
-}
-
 async function openConversationList() {
   try {
     await openTransportWindow("archives");
@@ -1003,7 +987,6 @@ const appBootstrap = useConfigWindowBootstrap({
   selectedPdfReadMode,
   backgroundVoiceScreenshotKeywords,
   backgroundVoiceScreenshotMode,
-  instructionPresets,
   createApiConfig,
   buildConfigSnapshotJson,
   lastSavedConfigJson,

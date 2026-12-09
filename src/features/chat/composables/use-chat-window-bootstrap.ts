@@ -49,7 +49,6 @@ export function useChatWindowBootstrap(bindings: Record<string, any>) {
         selectedPdfReadMode: bindings.selectedPdfReadMode,
         backgroundVoiceScreenshotKeywords: bindings.backgroundVoiceScreenshotKeywords,
         backgroundVoiceScreenshotMode: bindings.backgroundVoiceScreenshotMode,
-        instructionPresets: bindings.instructionPresets,
       }, payload);
       if (bindings.viewMode.value === "chat") {
         await bindings.refreshConversationHistory();

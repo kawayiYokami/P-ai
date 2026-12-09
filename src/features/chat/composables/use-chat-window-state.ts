@@ -5,7 +5,6 @@ import type {
   ChatMessage,
   ChatTodoItem,
   PersonaProfile,
-  PromptCommandPreset,
   ToolLoadStatus,
 } from "../../../types/app";
 import type { ContextUsageUpdatePayload } from "./use-chat-flow-events";
@@ -84,7 +83,6 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
   const selectedPdfReadMode = ref<"text" | "image">("image");
   const backgroundVoiceScreenshotKeywords = ref("");
   const backgroundVoiceScreenshotMode = ref<"desktop" | "focused_window">("focused_window");
-  const instructionPresets = ref<PromptCommandPreset[]>([]);
   const conversationForegroundSyncing = ref(false);
   const lastOverviewSyncAt = ref("");
   const backgroundConversationBadgeMap = ref<Record<string, BackgroundConversationBadgeState>>({});
@@ -186,7 +184,6 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
     selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode,
-    instructionPresets,
     conversationForegroundSyncing,
     lastOverviewSyncAt,
     backgroundConversationBadgeMap,

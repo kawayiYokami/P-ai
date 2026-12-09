@@ -16,7 +16,6 @@ async function render(extra: Record<string, unknown>): Promise<string> {
       selectionModeEnabled: false,
       selectedMessageCount: 0,
       chatInput: "",
-      instructionPresets: [],
       mentionEntries: [],
       selectedMentions: [],
       clipboardImages: [],

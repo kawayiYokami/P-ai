@@ -424,7 +424,6 @@ fn read_app_bootstrap_snapshot(state: &AppState) -> Result<AppBootstrapSnapshot,
         pdf_read_mode: state_service_get_pdf_read_mode(state)?,
         background_voice_screenshot_keywords: state_service_get_background_voice_screenshot_keywords(state)?,
         background_voice_screenshot_mode: state_service_get_background_voice_screenshot_mode(state)?,
-        instruction_presets: state_service_get_instruction_presets(state)?,
     };
     Ok(AppBootstrapSnapshot {
         config,

@@ -216,7 +216,6 @@ fn ide_chat_save_chat_settings_for_web_settings(
         pdf_read_mode: Some(input.pdf_read_mode),
         background_voice_screenshot_keywords: Some(input.background_voice_screenshot_keywords),
         background_voice_screenshot_mode: Some(input.background_voice_screenshot_mode),
-        instruction_presets: Some(input.instruction_presets),
     };
     ide_chat_serialize(patch_chat_settings_inner(patch, app, state)?)
 }

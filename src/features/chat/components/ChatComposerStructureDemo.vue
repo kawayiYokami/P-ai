@@ -66,7 +66,8 @@
           :selection-mode-enabled="false"
           :selected-message-count="0"
           :chat-input="inputText"
-          :instruction-presets="demoInstructionPresets"
+          :slash-commands="demoSlashCommands"
+          :attached-slash-commands="demoAttachedSlashCommands"
           :mention-entries="demoMentionEntries"
           :selected-mentions="demoMentions"
           :clipboard-images="demoClipboardImages"
@@ -127,6 +128,8 @@
           @remove-ide-context-reference="detachDemoBridge($event)"
           @attach-kanban-issue-reference="attachKanbanIssueReference"
           @remove-kanban-issue-reference="removeKanbanIssueReference"
+          @attach-slash-command="handleDemoAttachSlashCommand"
+          @remove-slash-command="handleDemoRemoveSlashCommand"
           @send-chat="handleDemoSend"
           @stop-chat="demoBusy = false"
           @open-goal-task="goalActive = !goalActive"
@@ -164,6 +167,11 @@ import InputPanelCanvas from "./input-panel/InputPanelCanvas.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import { useKanbanIssueReferences } from "../composables/use-kanban-issue-references";
+import {
+  CHAT_SLASH_BUILTIN_COMMANDS,
+  buildSkillSlashCommandPrompt,
+  type ChatSlashCommand,
+} from "../composables/use-chat-slash-commands";
 import type { KanbanIssue } from "../composables/use-kanban-board";
 import type {
   ApiConfigItem,
@@ -290,20 +298,32 @@ const demoPreferredModelId = ref("demo-model");
 const remoteContactMode = ref(false);
 const demoWorkspaceAccess = ref<"approval" | "full_access">("approval");
 const demoPersonaNameMap = ref<Record<string, string>>({ "user-persona": "红豆" });
-const demoInstructions = ref([
-  { id: "p1", prompt: "帮我 review 这段 diff，列风险点" },
-  { id: "p2", prompt: "把这段需求拆成可执行的 todo" },
-  { id: "p3", prompt: "用中文总结这段 changelog" },
-]);
 const mentionCandidates = ref([
   { agentId: "a1", agentName: "纳西妲" },
   { agentId: "a2", agentName: "红豆" },
   { agentId: "a3", agentName: "派蒙" },
 ]);
 
-const demoInstructionPresets = computed(() =>
-  demoInstructions.value.map((item) => ({ id: item.id, name: item.prompt, prompt: item.prompt })),
-);
+const demoSlashCommands = computed<ChatSlashCommand[]>(() => [
+  ...CHAT_SLASH_BUILTIN_COMMANDS,
+  {
+    key: "skill:code-review",
+    kind: "skill",
+    name: "code-review",
+    description: "审查当前工作区的代码改动",
+    prompt: buildSkillSlashCommandPrompt("code-review"),
+  },
+]);
+const demoAttachedSlashCommands = ref<ChatSlashCommand[]>([]);
+
+function handleDemoAttachSlashCommand(command: ChatSlashCommand) {
+  if (demoAttachedSlashCommands.value.some((item) => item.key === command.key)) return;
+  demoAttachedSlashCommands.value = [...demoAttachedSlashCommands.value, command];
+}
+
+function handleDemoRemoveSlashCommand(key: string) {
+  demoAttachedSlashCommands.value = demoAttachedSlashCommands.value.filter((item) => item.key !== key);
+}
 
 const demoMentionEntries = computed<ChatMentionEntry[]>(() =>
   mentionCandidates.value.map((item) => ({

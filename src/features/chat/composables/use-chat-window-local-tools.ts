@@ -28,7 +28,6 @@ type ChatWindowLocalToolsBindings = Record<string, any> & {
   selectedPdfReadMode: Ref<"text" | "image">;
   backgroundVoiceScreenshotKeywords: Ref<string>;
   backgroundVoiceScreenshotMode: Ref<"desktop" | "focused_window">;
-  instructionPresets: Ref<any[]>;
   currentForegroundApiConfig: Ref<any>;
   config: AppConfig;
 };
@@ -63,18 +62,6 @@ export function useChatWindowLocalTools(bindings: ChatWindowLocalToolsBindings) 
 
   function updateBackgroundVoiceScreenshotMode(value: "desktop" | "focused_window") {
     bindings.backgroundVoiceScreenshotMode.value = value;
-  }
-
-  function updateInstructionPresets(value: any[]) {
-    bindings.instructionPresets.value = Array.isArray(value)
-      ? value
-          .map((item) => ({
-            id: String(item?.id || "").trim(),
-            name: String(item?.prompt || item?.name || "").trim(),
-            prompt: String(item?.prompt || item?.name || "").trim(),
-          }))
-          .filter((item) => !!item.id && !!item.prompt)
-      : [];
   }
 
   function parseBackgroundVoiceScreenshotKeywords(raw: string): string[] {
@@ -198,7 +185,6 @@ export function useChatWindowLocalTools(bindings: ChatWindowLocalToolsBindings) 
     updateSelectedPdfReadMode,
     updateBackgroundVoiceScreenshotKeywords,
     updateBackgroundVoiceScreenshotMode,
-    updateInstructionPresets,
     parseBackgroundVoiceScreenshotKeywords,
     matchBackgroundVoiceScreenshotKeyword,
     queueAutoScreenshotFromVoice,

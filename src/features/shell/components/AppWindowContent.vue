@@ -43,7 +43,6 @@
       :pdf-read-mode="selectedPdfReadMode"
       :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
       :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
-      :instruction-presets="instructionPresets"
       :stt-capable-api-configs="sttCapableApiConfigs"
       :avatar-saving="avatarSaving"
       :avatar-error="avatarError"
@@ -72,7 +71,6 @@
       @update:pdf-read-mode="updateSelectedPdfReadMode"
       @update:background-voice-screenshot-keywords="updateBackgroundVoiceScreenshotKeywords"
       @update:background-voice-screenshot-mode="updateBackgroundVoiceScreenshotMode"
-      @update:instruction-presets="updateInstructionPresets"
       @patch-conversation-api-settings="patchConversationApiSettings"
       @patch-chat-settings="patchChatSettings"
       @update:ui-size-scale="updateUiSizeScale"
@@ -128,7 +126,6 @@
         :clipboard-images="clipboardImages"
         :queued-attachment-notices="queuedAttachmentNotices"
         :chat-input="chatInput"
-        :instruction-presets="instructionPresets"
         :conversation-call-primary-api-config-id="conversationCallPrimaryApiConfigId"
         :preferred-chat-model-id="preferredChatModelId"
         :tool-review-api-config-id="config.toolReviewApiConfigId || ''"
@@ -312,7 +309,6 @@
               :persona-name-map="chatPersonaNameMap"
               :persona-avatar-url-map="chatPersonaAvatarUrlMap"
               :chat-model-options="textCapableApiConfigs"
-              :instruction-presets="instructionPresets"
               :config="config"
               :workspace-name="currentChatWorkspaceDisplayName"
               :workspace-root-path="currentChatWorkspaceRootPath"
@@ -377,7 +373,6 @@
               :persona-name-map="chatPersonaNameMap"
               :persona-avatar-url-map="chatPersonaAvatarUrlMap"
               :chat-model-options="textCapableApiConfigs"
-              :instruction-presets="instructionPresets"
               :config="config"
               :workspace-name="currentChatWorkspaceDisplayName"
               :workspace-root-path="currentChatWorkspaceRootPath"
@@ -580,7 +575,6 @@ import type {
   DelegateConversationSummary,
   RemoteImContactConversationSummary,
   PersonaProfile,
-  PromptCommandPreset,
   ResponseStyleOption,
   ShellWorkMode,
   ShellWorkspace,
@@ -666,7 +660,6 @@ const props = defineProps<{
   selectedPdfReadMode: "text" | "image";
   backgroundVoiceScreenshotKeywords: string;
   backgroundVoiceScreenshotMode: "desktop" | "focused_window";
-  instructionPresets: PromptCommandPreset[];
   /** 文本对话模型（扁平，供 :chat-model-options 使用；模型选择器自己读 apiProviders） */
   textCapableApiConfigs: ApiConfigItem[];
   sttCapableApiConfigs: ApiConfigItem[];
@@ -843,7 +836,6 @@ const props = defineProps<{
   updateSelectedPdfReadMode: (value: "text" | "image") => void;
   updateBackgroundVoiceScreenshotKeywords: (value: string) => void;
   updateBackgroundVoiceScreenshotMode: (value: "desktop" | "focused_window") => void;
-  updateInstructionPresets: (value: PromptCommandPreset[]) => void;
   patchConversationApiSettings: (value: import("../../../types/app").ConversationApiSettingsPatch) => void;
   patchChatSettings: (value: import("../../../types/app").ChatSettingsPatch) => void;
   updateUiSizeScale: (value: number) => void;

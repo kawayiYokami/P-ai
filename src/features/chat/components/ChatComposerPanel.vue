@@ -194,6 +194,23 @@
           </div>
         </template>
         <template #attachments>
+          <div v-if="attachedSlashCommandList.length > 0" class="mb-2 flex flex-wrap gap-1">
+            <span
+              v-for="item in attachedSlashCommandList"
+              :key="`slash-command-${item.key}`"
+              class="badge gap-1 bg-base-300 px-3 py-3 text-sm text-base-content border-transparent"
+            >
+              <span class="max-w-56 truncate font-mono leading-none">/{{ item.name }}</span>
+              <button
+                type="button"
+                class="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
+                :title="t('chat.slashCommands.remove')"
+                @click.stop="removeSlashCommandChip(item.key)"
+              >
+                <AppIcon name="close" class="h-3 w-3" />
+              </button>
+            </span>
+          </div>
           <div v-if="attachedIssueReferences.length > 0" class="mb-2 flex flex-wrap gap-1">
             <span
               v-for="item in attachedIssueReferences"
@@ -241,23 +258,54 @@
           <div ref="composerRootRef" class="relative">
             <Transition name="ecall-dropdown-up">
               <div
-                v-if="instructionPanelOpen"
+                v-if="slashPanelOpen"
+                data-slash-panel
                 class="absolute bottom-full left-0 right-0 z-30 mb-1.5 overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
               >
-                <div class="flex flex-wrap content-start gap-2 max-h-48 overflow-y-auto p-2">
-                  <button
-                    v-for="(item, index) in normalizedInstructionPresets"
-                    :key="item.id"
-                    type="button"
-                    class="btn btn-sm min-h-0 max-w-full justify-start normal-case px-3"
-                    :class="instructionFocusIndex === index ? 'btn-primary' : 'btn-ghost'"
-                    :title="item.prompt"
-                    @click="applyInstructionPreset(item)"
+                <div
+                  ref="slashPanelScrollRef"
+                  class="max-h-64 overflow-y-auto overscroll-contain p-1"
+                >
+                  <div
+                    v-for="group in slashCommandGroups"
+                    :key="group.kind"
+                    class="flex flex-col gap-0.5"
                   >
-                    <span class="block max-w-64 truncate text-left text-sm sm:max-w-80">{{ item.prompt }}</span>
-                  </button>
-                  <div v-if="normalizedInstructionPresets.length === 0" class="w-full px-2 py-3 text-sm opacity-60">
-                    {{ t("chat.noInstructionPresets") }}
+                    <button
+                      v-for="row in group.items"
+                      :key="row.command.key"
+                      type="button"
+                      :data-slash-option-index="row.index"
+                      class="flex min-h-0 w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-base-content transition-colors"
+                      :class="slashFocusIndex === row.index ? 'bg-base-200' : 'hover:bg-base-200/80'"
+                      @click="applySlashCommand(row.command)"
+                    >
+                      <div class="min-w-0 flex-1">
+                        <div class="flex min-w-0 items-baseline gap-1.5">
+                          <span
+                            class="truncate text-sm leading-5"
+                            :class="row.command.kind === 'skill' ? 'font-mono' : ''"
+                          >{{ slashCommandLabel(row.command) }}</span>
+                          <span
+                            v-if="row.command.kind === 'builtin'"
+                            class="shrink-0 font-mono text-xs leading-4 text-base-content/50"
+                          >/{{ row.command.name }}</span>
+                        </div>
+                        <div
+                          v-if="slashCommandDescription(row.command)"
+                          class="truncate text-xs leading-4 text-base-content/60"
+                        >
+                          {{ slashCommandDescription(row.command) }}
+                        </div>
+                      </div>
+                      <span
+                        v-if="row.command.kind === 'skill'"
+                        class="badge badge-ghost badge-sm shrink-0 opacity-70"
+                      >{{ t("chat.slashCommands.skillBadge") }}</span>
+                    </button>
+                  </div>
+                  <div v-if="filteredSlashCommands.length === 0" class="px-2.5 py-2 text-sm opacity-60">
+                    {{ t("chat.slashCommands.empty") }}
                   </div>
                 </div>
               </div>
@@ -663,7 +711,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, ExternalAgentModelOption, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, ExternalAgentModelOption, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption } from "../../../types/app";
 import ChatSelectionActionPanel from "./ChatSelectionActionPanel.vue";
 import ChatModelPicker from "../../config/components/ApiConfigPicker.vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
@@ -689,6 +737,12 @@ import {
   type KanbanIssueReference,
 } from "../composables/use-kanban-issue-references";
 import type { KanbanIssue } from "../composables/use-kanban-board";
+import {
+  filterSlashCommands,
+  findSlashCommandTrigger,
+  groupSlashCommands,
+  type ChatSlashCommand,
+} from "../composables/use-chat-slash-commands";
 
 type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string };
 type QueuedAttachmentNotice = { id: string; fileName: string; path: string; mime: string; pending?: boolean };
@@ -706,7 +760,10 @@ const props = withDefaults(defineProps<{
   selectionModeEnabled: boolean;
   selectedMessageCount: number;
   chatInput: string;
-  instructionPresets: PromptCommandPreset[];
+  /** `/` 菜单候选：内置 8 项在前、skill 在后；空数组时敲 `/` 不弹面板 */
+  slashCommands?: ChatSlashCommand[];
+  /** 已挂成文本附件的指令；只有上层那一份是真源，发送时并进 extraTextBlocks */
+  attachedSlashCommands?: ChatSlashCommand[];
   mentionEntries: ChatMentionEntry[];
   selectedMentions: ChatMentionTarget[];
   clipboardImages: BinaryAttachment[];  queuedAttachmentNotices: QueuedAttachmentNotice[];
@@ -805,6 +862,11 @@ const emit = defineEmits<{
   /** 磁贴 `#N` 与 `#` 候选选中走同一个入口：只上报议题，引用由上层那份列表收口。 */
   (e: "attachKanbanIssueReference", issue: KanbanIssue): void;
   (e: "removeKanbanIssueReference", number: number): void;
+  /** `/` 菜单选中：只上报指令，输入框文本保持原样 */
+  (e: "attachSlashCommand", command: ChatSlashCommand): void;
+  (e: "removeSlashCommand", key: string): void;
+  /** 敲 `/` 时向上层要一次 skill 列表；已取到过就不再要 */
+  (e: "requestSlashCommands"): void;
   (e: "sendChat"): void;
   (e: "stopChat"): void;
   (e: "openDelegateSelection"): void;
@@ -890,10 +952,10 @@ function onMenuOutsideClick(event: MouseEvent) {
     if (sendModeRoot && sendModeRoot.contains(target)) return;
     sendModeMenuOpen.value = false;
   }
-  if (instructionPanelOpen.value) {
+  if (slashPanelOpen.value) {
     const root = composerRootRef.value;
     if (!root || !root.contains(target)) {
-      closeInstructionPanel();
+      closeSlashPanel();
     }
   }
   if (mentionPanelOpen.value) {
@@ -1012,8 +1074,11 @@ const chatInputHistoryCursor = ref(-1);
 const chatInputHistoryDraft = ref("");
 const chatInputHistoryApplying = ref(false);
 
-const instructionPanelOpen = ref(false);
-const instructionFocusIndex = ref(0);
+const slashPanelOpen = ref(false);
+const slashFocusIndex = ref(0);
+const slashQuery = ref("");
+const slashRange = ref<{ start: number; end: number } | null>(null);
+const slashPanelScrollRef = ref<HTMLDivElement | null>(null);
 const modePanelOpen = ref(false);
 const plusPanelOpen = ref(false);
 
@@ -1036,15 +1101,29 @@ const issueFocusIndex = ref(0);
 const issueRange = ref<{ start: number; end: number } | null>(null);
 const issuePanelScrollRef = ref<HTMLDivElement | null>(null);
 
-const normalizedInstructionPresets = computed(() =>
-  (Array.isArray(props.instructionPresets) ? props.instructionPresets : [])
-    .map((item) => ({
-      id: String(item?.id || "").trim(),
-      name: String(item?.prompt || item?.name || "").trim(),
-      prompt: String(item?.prompt || item?.name || "").trim(),
-    }))
-    .filter((item) => !!item.id && !!item.prompt),
+const slashCommandList = computed<ChatSlashCommand[]>(() =>
+  Array.isArray(props.slashCommands) ? props.slashCommands : [],
 );
+const attachedSlashCommandList = computed<ChatSlashCommand[]>(() =>
+  Array.isArray(props.attachedSlashCommands) ? props.attachedSlashCommands : [],
+);
+const filteredSlashCommands = computed(() =>
+  filterSlashCommands(slashCommandList.value, slashQuery.value),
+);
+/** 渲染用分组：内置一段、skill 一段；键盘导航走 filteredSlashCommands 的扁平下标。 */
+const slashCommandGroups = computed(() => groupSlashCommands(filteredSlashCommands.value));
+
+/** 内置项显示 i18n 名，skill 只显示英文命令名。 */
+function slashCommandLabel(command: ChatSlashCommand): string {
+  if (command.kind === "builtin" && command.labelKey) return t(command.labelKey);
+  return `/${command.name}`;
+}
+
+function slashCommandDescription(command: ChatSlashCommand): string {
+  if (command.kind === "builtin" && command.descriptionKey) return t(command.descriptionKey);
+  return String(command.description || "").trim();
+}
+
 const localModelOptionId = ref("");
 
 function modelOptionIdFromProps(): string {
@@ -1350,15 +1429,10 @@ function pushChatInputHistory(rawText: string) {
   chatInputHistoryDraft.value = "";
 }
 
-function openInstructionPanel() {
-  instructionPanelOpen.value = true;
-  if (instructionFocusIndex.value >= normalizedInstructionPresets.value.length) {
-    instructionFocusIndex.value = Math.max(0, normalizedInstructionPresets.value.length - 1);
-  }
-}
-
-function closeInstructionPanel() {
-  instructionPanelOpen.value = false;
+function closeSlashPanel() {
+  slashPanelOpen.value = false;
+  slashQuery.value = "";
+  slashRange.value = null;
 }
 
 function closeMentionPanel() {
@@ -1368,53 +1442,81 @@ function closeMentionPanel() {
   mentionRange.value = null;
 }
 
-function toggleInstructionPanel() {
-  if (instructionPanelOpen.value) {
-    closeInstructionPanel();
-    return;
-  }
-  openInstructionPanel();
+function removeSlashCommandChip(key: string) {
+  emit("removeSlashCommand", String(key || "").trim());
 }
 
-function buildInstructionPresetInput(currentText: string, prompt: string): string {
-  const current = String(currentText || "");
-  const nextPrompt = String(prompt || "").trim();
-  if (!nextPrompt) return current;
-  if (!current) return nextPrompt;
-  return `${current}\n\n${nextPrompt}`;
-}
-
-function applyInstructionPreset(item: PromptCommandPreset | undefined) {
-  if (!item) return;
-  const prompt = String(item.prompt || item.name || "").trim();
-  if (!prompt) return;
-  const nextValue = buildInstructionPresetInput(localChatInput.value, prompt);
-  localChatInput.value = nextValue;
-  closeInstructionPanel();
-  closeMentionPanel();
-  closeIssuePanel();
+/**
+ * `/` 选中：吃掉输入框里的 `/词元`，指令本身交给上层挂成文本附件。
+ * 指令不进输入框是口径——它是附件，不是草稿文本的一部分。
+ */
+function applySlashCommand(command: ChatSlashCommand | undefined) {
+  if (!command) return;
+  const range = slashRange.value;
+  const current = String(localChatInput.value || "");
+  const before = range ? current.slice(0, range.start) : current;
+  const after = range ? current.slice(range.end) : "";
+  const nextValue = `${before}${after}`;
+  if (range) localChatInput.value = nextValue;
+  emit("attachSlashCommand", command);
+  closeSlashPanel();
   nextTick(() => {
     const el = chatInputRef.value;
     if (!el) return;
     el.focus({ preventScroll: true });
-    const cursor = nextValue.length;
+    const cursor = Math.min(before.length, nextValue.length);
     el.setSelectionRange(cursor, cursor);
   });
 }
 
-function selectInstructionPresetByIndex(index: number) {
-  const list = normalizedInstructionPresets.value;
+function selectSlashCommandByIndex(index: number) {
+  const list = filteredSlashCommands.value;
   if (list.length === 0) return;
   const nextIndex = Math.max(0, Math.min(list.length - 1, index));
-  instructionFocusIndex.value = nextIndex;
-  applyInstructionPreset(list[nextIndex]);
+  slashFocusIndex.value = nextIndex;
+  applySlashCommand(list[nextIndex]);
 }
 
-function moveInstructionFocus(delta: number) {
-  const list = normalizedInstructionPresets.value;
+function moveSlashFocus(delta: number) {
+  const list = filteredSlashCommands.value;
   if (list.length === 0) return;
-  const next = instructionFocusIndex.value + delta;
-  instructionFocusIndex.value = Math.max(0, Math.min(list.length - 1, next));
+  const next = slashFocusIndex.value + delta;
+  slashFocusIndex.value = Math.max(0, Math.min(list.length - 1, next));
+  nextTick(() => {
+    const container = slashPanelScrollRef.value;
+    if (!container) return;
+    container
+      .querySelector<HTMLElement>(`[data-slash-option-index="${slashFocusIndex.value}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  });
+}
+
+/**
+ * `/` 触发：只在空行开头或空白之后算，路径与 URL 里的斜杠不弹面板。
+ * skill 段是异步的，敲 `/` 时向上层要一次清单，到货后菜单自然变长，输入不受阻。
+ */
+function updateSlashCommandState() {
+  const el = chatInputRef.value;
+  if (!el || el.selectionStart !== el.selectionEnd) {
+    closeSlashPanel();
+    return;
+  }
+  const value = String(localChatInput.value || "");
+  const cursor = el.selectionStart ?? value.length;
+  const trigger = findSlashCommandTrigger(value, cursor);
+  if (!trigger) {
+    closeSlashPanel();
+    return;
+  }
+  slashRange.value = { start: trigger.start, end: trigger.end };
+  slashQuery.value = trigger.query;
+  slashFocusIndex.value = 0;
+  if (filteredSlashCommands.value.length === 0) {
+    closeSlashPanel();
+    return;
+  }
+  slashPanelOpen.value = true;
+  emit("requestSlashCommands");
 }
 
 function removeSelectedMention(item: ChatMentionTarget | undefined) {
@@ -1620,7 +1722,7 @@ function togglePlanMode() {
     if (props.wheelchairModeEnabled) emit("update:wheelchairModeEnabled", false);
     if (props.goalActive) emit("stopGoalTask");
   }
-  closeInstructionPanel();
+  closeSlashPanel();
 }
 
 /** 模式按钮底色跟随当前生效的模式，没开模式时是普通幽灵按钮。 */
@@ -1659,7 +1761,7 @@ function toggleWheelchairMode() {
     if (props.planModeEnabled) emit("update:planModeEnabled", false);
     if (props.goalActive) emit("stopGoalTask");
   }
-  closeInstructionPanel();
+  closeSlashPanel();
 }
 
 function fillWheelchairSuggestion(text: string) {
@@ -1676,6 +1778,7 @@ function handleChatInputInput(event?: Event) {
   }
   updateMentionState();
   updateIssueState();
+  updateSlashCommandState();
 }
 
 /** 从加号菜单往输入框光标处插入触发字符（@ / #），复用已有输入处理流程 */
@@ -1767,7 +1870,7 @@ function handleSendChat() {
   const plainText = String(localChatInput.value || "").trim();
   emit("sendChat");
   recordSentTextIfNeeded(plainText);
-  closeInstructionPanel();
+  closeSlashPanel();
   closeMentionPanel();
   closeIssuePanel();
   // 手机端回车/点发送后收起软键盘：桌面端保持聚焦，方便连着打字。
@@ -1818,14 +1921,13 @@ function handleChatInputKeydown(event: KeyboardEvent) {
   if (event.key === "Escape") {
     const hadMention = mentionPanelOpen.value;
     const hadIssue = issuePanelOpen.value;
-    const hadInstruction = instructionPanelOpen.value;
+    const hadSlash = slashPanelOpen.value;
     const hadSendMode = sendModeMenuOpen.value;
-    if (hadMention || hadIssue || hadInstruction || hadSendMode) {
+    if (hadMention || hadIssue || hadSlash || hadSendMode) {
       event.preventDefault();
       if (hadMention) closeMentionPanel();
       if (hadIssue) closeIssuePanel();
-      if (hadInstruction) closeInstructionPanel();
-      else instructionPanelOpen.value = false;
+      if (hadSlash) closeSlashPanel();
       if (hadSendMode) sendModeMenuOpen.value = false;
       return;
     }
@@ -1851,7 +1953,7 @@ function handleChatInputKeydown(event: KeyboardEvent) {
     if (event.key === "Escape") {
       event.preventDefault();
       closeMentionPanel();
-      instructionPanelOpen.value = false;
+      closeSlashPanel();
       sendModeMenuOpen.value = false;
       return;
     }
@@ -1871,30 +1973,20 @@ function handleChatInputKeydown(event: KeyboardEvent) {
       return;
     }
   }
-  if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-    event.preventDefault();
-    toggleInstructionPanel();
-    return;
-  }
-  if (instructionPanelOpen.value) {
-    if (event.key === "Escape") {
+  if (slashPanelOpen.value) {
+    if (event.key === "ArrowUp") {
       event.preventDefault();
-      closeInstructionPanel();
+      moveSlashFocus(-1);
       return;
     }
-    if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
+    if (event.key === "ArrowDown") {
       event.preventDefault();
-      moveInstructionFocus(-1);
-      return;
-    }
-    if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-      event.preventDefault();
-      moveInstructionFocus(1);
+      moveSlashFocus(1);
       return;
     }
     if (event.key === "Enter" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
-      selectInstructionPresetByIndex(instructionFocusIndex.value);
+      selectSlashCommandByIndex(slashFocusIndex.value);
       return;
     }
   }
@@ -2044,21 +2136,22 @@ watch(
 watch(
   () => props.activeConversationId,
   () => {
-    closeInstructionPanel();
+    closeSlashPanel();
     closeMentionPanel();
   },
 );
 
 watch(
-  () => normalizedInstructionPresets.value,
-  (list) => {
+  () => slashCommandList.value.map((item) => item.key).join("|"),
+  () => {
+    const list = filteredSlashCommands.value;
     if (list.length === 0) {
-      instructionFocusIndex.value = 0;
-      instructionPanelOpen.value = false;
+      slashFocusIndex.value = 0;
+      slashPanelOpen.value = false;
       return;
     }
-    if (instructionFocusIndex.value >= list.length) {
-      instructionFocusIndex.value = list.length - 1;
+    if (slashFocusIndex.value >= list.length) {
+      slashFocusIndex.value = list.length - 1;
     }
   },
 );

@@ -51,7 +51,6 @@ export function useChatWindowLifecycleOrchestrator(bindings: Record<string, any>
     selectedPdfReadMode: bindings.selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords: bindings.backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode: bindings.backgroundVoiceScreenshotMode,
-    instructionPresets: bindings.instructionPresets,
     normalizeUiSizeScale: bindings.normalizeUiSizeScale,
     updateGithubUpdateMethod: bindings.updateGithubUpdateMethod,
     normalizeRuntimeConfigNumbers: bindings.normalizeRuntimeConfigNumbers,

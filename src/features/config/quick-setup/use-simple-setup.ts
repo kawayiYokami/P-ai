@@ -284,7 +284,6 @@ export function useSimpleSetup() {
       pdfReadMode: "text",
       backgroundVoiceScreenshotKeywords: "",
       backgroundVoiceScreenshotMode: "desktop",
-      instructionPresets: [],
     };
   }
 

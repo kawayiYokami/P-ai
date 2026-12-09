@@ -313,13 +313,11 @@
             :response-style-options="responseStyleOptions"
             :response-style-id="responseStyleId"
             :pdf-read-mode="pdfReadMode"
-            :instruction-presets="instructionPresets"
             :tool-statuses="toolStatuses"
             :saving-config="savingConfig"
             :save-config-action="saveConfigAction"
             @update:response-style-id="$emit('update:responseStyleId', $event)"
             @update:pdf-read-mode="$emit('update:pdfReadMode', $event)"
-            @update:instruction-presets="$emit('update:instructionPresets', $event)"
             @patch-conversation-api-settings="$emit('patchConversationApiSettings', $event)"
             @patch-chat-settings="$emit('patchChatSettings', $event)"
           />
@@ -460,7 +458,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { ApiConfigItem, ApiProviderConfigItem, AppConfig, ChatSettingsPatch, ConversationApiSettingsPatch, PersonaProfile, PromptCommandPreset, ResponseStyleOption, ToolLoadStatus } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, AppConfig, ChatSettingsPatch, ConversationApiSettingsPatch, PersonaProfile, ResponseStyleOption, ToolLoadStatus } from "../../../types/app";
 import type { GeneratedThemeControls, GeneratedThemeTokens, ThemeMode, ThemeModeKind, ThemeSourceKind } from "../../shell/theme/theme-types";
 import type { StatusTone } from "../../shell/composables/use-app-core";
 import SettingsStickyLayout from "../components/SettingsStickyLayout.vue";
@@ -642,7 +640,6 @@ const props = defineProps<{
   pdfReadMode: "text" | "image";
   backgroundVoiceScreenshotKeywords: string;
   backgroundVoiceScreenshotMode: "desktop" | "focused_window";
-  instructionPresets: PromptCommandPreset[];
   selectedPersona: PersonaProfile | null;
   toolPersona: PersonaProfile | null;
   selectedPersonaAvatarUrl: string;
@@ -685,7 +682,6 @@ const emit = defineEmits<{
   (e: "update:pdfReadMode", value: "text" | "image"): void;
   (e: "update:backgroundVoiceScreenshotKeywords", value: string): void;
   (e: "update:backgroundVoiceScreenshotMode", value: "desktop" | "focused_window"): void;
-  (e: "update:instructionPresets", value: PromptCommandPreset[]): void;
   (e: "patchConversationApiSettings", value: ConversationApiSettingsPatch): void;
   (e: "patchChatSettings", value: ChatSettingsPatch): void;
   (e: "setThemeMode", value: ThemeModeKind): void;

@@ -601,7 +601,6 @@ fn load_chat_settings_inner(state: &AppState) -> Result<ChatSettings, String> {
         background_voice_screenshot_keywords:
             state_service_get_background_voice_screenshot_keywords(state)?,
         background_voice_screenshot_mode: state_service_get_background_voice_screenshot_mode(state)?,
-        instruction_presets: state_service_get_instruction_presets(state)?,
     })
 }
 
@@ -620,8 +619,6 @@ struct ChatSettingsPatch {
     background_voice_screenshot_keywords: Option<String>,
     #[serde(default)]
     background_voice_screenshot_mode: Option<String>,
-    #[serde(default)]
-    instruction_presets: Option<Vec<PromptCommandPreset>>,
 }
 
 fn build_chat_settings_payload(state: &AppState, agents: &[AgentProfile], config: &AppConfig) -> Result<ChatSettings, String> {
@@ -640,7 +637,6 @@ fn build_chat_settings_payload(state: &AppState, agents: &[AgentProfile], config
             state,
         )?,
         background_voice_screenshot_mode: state_service_get_background_voice_screenshot_mode(state)?,
-        instruction_presets: state_service_get_instruction_presets(state)?,
     })
 }
 
@@ -676,20 +672,6 @@ fn apply_chat_settings_patch(
             state_service_set_background_voice_screenshot_mode(state, &next)?;
         }
     }
-    if let Some(instruction_presets) = input.instruction_presets {
-        let next = instruction_presets
-            .into_iter()
-            .map(|item| PromptCommandPreset {
-                id: item.id.trim().to_string(),
-                name: item.name.trim().to_string(),
-                prompt: item.prompt.trim().to_string(),
-            })
-            .filter(|item| !item.id.is_empty() && !item.name.is_empty() && !item.prompt.is_empty())
-            .collect::<Vec<_>>();
-        if state_service_get_instruction_presets(state)? != next {
-            state_service_set_instruction_presets(state, &next)?;
-        }
-    }
     if let Some(user_alias) = input.user_alias {
         let trimmed = user_alias.trim();
         if !trimmed.is_empty() {
@@ -719,7 +701,6 @@ async fn save_chat_settings(
         pdf_read_mode: Some(input.pdf_read_mode),
         background_voice_screenshot_keywords: Some(input.background_voice_screenshot_keywords),
         background_voice_screenshot_mode: Some(input.background_voice_screenshot_mode),
-        instruction_presets: Some(input.instruction_presets),
     };
     let app_state = state.inner().clone();
     offload_blocking("save_chat_settings", move || {

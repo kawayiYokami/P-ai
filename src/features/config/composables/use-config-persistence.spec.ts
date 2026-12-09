@@ -79,7 +79,6 @@ function createPersistence(config: AppConfig) {
     selectedPdfReadMode: ref<PdfReadMode>("text"),
     backgroundVoiceScreenshotKeywords: ref(""),
     backgroundVoiceScreenshotMode: ref("desktop"),
-    instructionPresets: ref([]),
     responseStyleIds: computed(() => []),
     createApiConfig: core.createApiConfig,
     normalizeApiBindingsLocal: noop,

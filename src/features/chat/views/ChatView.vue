@@ -657,7 +657,8 @@
             :question-expanded="questionExpanded"
             @toggle-question="handleToggleQuestionExpanded"
             :selected-message-count="selectedMessageBlocks.length"
-            :chat-input="chatInput" :instruction-presets="instructionPresets" :mention-entries="mentionEntries"
+            :chat-input="chatInput"
+            :slash-commands="slashCommandOptions" :attached-slash-commands="attachedSlashCommands" :mention-entries="mentionEntries"
             :selected-mentions="selectedMentions"
             :clipboard-images="clipboardImages" :queued-attachment-notices="queuedAttachmentNotices"
             :conversation-call-primary-api-config-id="conversationCallPrimaryApiConfigId"
@@ -705,6 +706,9 @@
             @remove-ide-context-reference="handleRemoveIdeContextReference"
             @attach-kanban-issue-reference="attachKanbanIssueReference"
             @remove-kanban-issue-reference="removeKanbanIssueReference"
+            @attach-slash-command="attachSlashCommand"
+            @remove-slash-command="removeSlashCommand"
+            @request-slash-commands="ensureSlashSkillsLoaded"
             @send-chat="handleSendChat" @stop-chat="forwardStopChat"
             @open-delegate-selection="openDelegateSelectionMenu"
             @open-timer-create="openTimerCreateDialog"
@@ -1110,7 +1114,7 @@ import {
   setConversationExternalModel,
   writeTransportClipboardText,
 } from "../../../services/tauri-api";
-import type { ApiConfigItem, ApiProviderConfigItem, AssistantStreamBlock, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, PromptCommandPreset, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, AssistantStreamBlock, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
 import ChatMessageItem from "../components/ChatMessageItem.vue";
 import ChatQuestionPanel from "../components/ChatQuestionPanel.vue";
 import ChatBranchGuardDialog from "../components/dialogs/ChatBranchGuardDialog.vue";
@@ -1218,6 +1222,7 @@ import ConversationSearchPanel from "../components/ConversationSearchPanel.vue";
 import KanbanBoardPanel from "../components/kanban/KanbanBoardPanel.vue";
 import { useKanbanBoard } from "../composables/use-kanban-board";
 import { useKanbanIssueReferences } from "../composables/use-kanban-issue-references";
+import { useChatSlashCommands } from "../composables/use-chat-slash-commands";
 
 // ==================== props / emits ====================
 
@@ -1231,7 +1236,7 @@ const props = defineProps<{
   submitPending?: boolean;
   chatErrorText: string; clipboardImages: Array<{ mime: string; bytesBase64: string; previewDataUrl?: string }>;
   queuedAttachmentNotices: Array<{ id: string; fileName: string; path: string; mime: string; pending?: boolean }>;
-  chatInput: string; instructionPresets: PromptCommandPreset[];
+  chatInput: string;
   conversationCallPrimaryApiConfigId: string; preferredChatModelId?: string; toolReviewApiConfigId?: string; toolReviewRefreshTick: number; chatModelOptions: ApiConfigItem[];
   /** 模型选择器读的嵌套配置：供应商可以直接给，模型按能力口径在组件内筛 */
   apiProviders: ApiProviderConfigItem[];
@@ -4160,6 +4165,17 @@ const {
   buildKanbanIssueReferenceBlocks,
 } = useKanbanIssueReferences();
 
+// `/` 指令：内置 8 项在前、可用 skill 在后。选中后挂成文本附件，不进输入框。
+const {
+  commands: slashCommandOptions,
+  attachedCommands: attachedSlashCommands,
+  ensureSkillsLoaded: ensureSlashSkillsLoaded,
+  attachSlashCommand,
+  removeSlashCommand,
+  clearSlashCommands,
+  buildSlashCommandBlocks,
+} = useChatSlashCommands();
+
 watch(
   () => [String(props.chatRightPanelMode || ""), kanbanConversationId.value] as const,
   ([mode, conversationId]) => {
@@ -5270,12 +5286,14 @@ function performSendChat() {
   const extraTextBlocks = [
     ...attachedIdeContextReferences.value.map((item) => String(item.textBlock || "").trim()),
     ...buildKanbanIssueReferenceBlocks(),
+    ...buildSlashCommandBlocks(),
   ].filter(Boolean);
   // 用户直接发言等于放弃护航建议：走到这一步才算真的发送，分支守卫拦下的那次不清。
   emit("dismissWheelchairSuggestion");
   emit("sendChat", extraTextBlocks.length > 0 ? { extraTextBlocks } : undefined);
   clearAttachedIdeContextReferences();
   clearKanbanIssueReferences();
+  clearSlashCommands();
 }
 /** 会话搜索页：由侧栏底部搜索按钮打开，覆盖在中间栏之上，不卸载聊天区。 */
 const conversationSearchOpen = ref(false);

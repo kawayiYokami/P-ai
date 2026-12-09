@@ -63,7 +63,6 @@ export function useChatWindowContentOrchestrator(bindings: ChatWindowContentOrch
     selectedPdfReadMode: bindings.selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords: bindings.backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode: bindings.backgroundVoiceScreenshotMode,
-    instructionPresets: bindings.instructionPresets,
     clipboardImages: bindings.clipboardImages,
     queuedAttachmentNotices: bindings.queuedAttachmentNotices,
     hasVisionFallback: configDerived.hasVisionFallback,

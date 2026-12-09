@@ -47,7 +47,6 @@ function mountComposer(extra: Record<string, unknown> = {}) {
         "onUpdate:chatInput": (value: string) => {
           state.chatInput = value;
         },
-        instructionPresets: [],
         mentionEntries: [],
         selectedMentions: [],
         clipboardImages: [],

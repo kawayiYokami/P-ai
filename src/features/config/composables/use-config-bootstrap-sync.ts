@@ -1,6 +1,6 @@
 import type { Ref } from "vue";
 import { applyUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
-import type { AppConfig, PersonaProfile, PromptCommandPreset } from "../../../types/app";
+import type { AppConfig, PersonaProfile } from "../../../types/app";
 import {
   normalizeImageGenerationModelId,
   normalizeImageGenerationProviders,
@@ -11,18 +11,6 @@ type RuntimeNumberNormalizer = (
   maxValue: unknown,
   fallback?: { minRecordSeconds?: number; maxRecordSeconds?: number },
 ) => { minRecordSeconds: number; maxRecordSeconds: number };
-
-function normalizeInstructionPresets(value: unknown): PromptCommandPreset[] {
-  return Array.isArray(value)
-    ? value
-      .map((item) => ({
-        id: String(item?.id || "").trim(),
-        name: String(item?.prompt || item?.name || "").trim(),
-        prompt: String(item?.prompt || item?.name || "").trim(),
-      }))
-      .filter((item) => !!item.id && !!item.prompt)
-    : [];
-}
 
 function normalizeWebAccessPort(value: unknown): number {
   const parsed = Math.round(Number(value));
@@ -50,7 +38,6 @@ export function applyChatSettingsBootstrapUpdate(bindings: {
   selectedPdfReadMode: Ref<"text" | "image">;
   backgroundVoiceScreenshotKeywords: Ref<string>;
   backgroundVoiceScreenshotMode: Ref<"desktop" | "focused_window">;
-  instructionPresets: Ref<PromptCommandPreset[]>;
 }, payload: Record<string, unknown>) {
   if ("assistantAgentId" in payload) {
     const nextAgentId = String(payload.assistantAgentId ?? "").trim();
@@ -67,9 +54,6 @@ export function applyChatSettingsBootstrapUpdate(bindings: {
   }
   if (payload.backgroundVoiceScreenshotMode === "desktop" || payload.backgroundVoiceScreenshotMode === "focused_window") {
     bindings.backgroundVoiceScreenshotMode.value = payload.backgroundVoiceScreenshotMode;
-  }
-  if (Array.isArray(payload.instructionPresets)) {
-    bindings.instructionPresets.value = normalizeInstructionPresets(payload.instructionPresets);
   }
 }
 

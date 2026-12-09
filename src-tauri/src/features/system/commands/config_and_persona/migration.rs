@@ -86,8 +86,6 @@ struct MigrationRuntimeData {
     #[serde(default)]
     background_voice_screenshot_mode: String,
     #[serde(default)]
-    instruction_presets: Vec<PromptCommandPreset>,
-    #[serde(default)]
     pinned_conversation_ids: Vec<String>,
     #[serde(default)]
     data_migration_version: u32,
@@ -489,7 +487,6 @@ fn build_export_payload(state: &AppState) -> Result<MigrationPayload, String> {
         state_service_get_background_voice_screenshot_keywords(state)?;
     runtime_data.background_voice_screenshot_mode =
         state_service_get_background_voice_screenshot_mode(state)?;
-    runtime_data.instruction_presets = state_service_get_instruction_presets(state)?;
     runtime_data.pinned_conversation_ids = state_service_get_pinned_conversation_ids(state)?;
     runtime_data.data_migration_version = state_service_get_data_migration_version(state)?;
     runtime_data.message_store_migration_version =
@@ -1099,7 +1096,6 @@ fn apply_import_config_migration_package_inner(
         state,
         &final_data.background_voice_screenshot_mode,
     )?;
-    state_service_set_instruction_presets(state, &final_data.instruction_presets)?;
     state_service_set_pinned_conversation_ids(state, &final_data.pinned_conversation_ids)?;
     if final_data.data_migration_version != 0 {
         state_service_set_data_migration_version(state, final_data.data_migration_version)?;

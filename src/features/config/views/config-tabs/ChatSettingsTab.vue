@@ -186,36 +186,6 @@
       </div>
     </template>
 
-    <template #row-instruction-presets>
-      <div class="grid min-w-0 gap-3">
-        <div v-if="instructionPresetsDraft.length === 0" class="text-sm opacity-60">
-          {{ t("config.chatSettings.noInstructionPresets") }}
-        </div>
-        <div v-else class="grid gap-2">
-          <div v-for="item in instructionPresetsDraft" :key="item.id" class="flex items-center gap-2">
-            <input
-              v-model="item.prompt"
-              type="text"
-              class="input input-bordered input-sm min-w-0 flex-1"
-              :placeholder="t('config.chatSettings.instructionPresetPlaceholder')"
-            />
-            <button class="btn btn-sm btn-ghost btn-square shrink-0" @click="removeInstructionPreset(item.id)">
-              <AppIcon name="trash" class="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-        <div class="flex items-center justify-between">
-          <button class="btn btn-sm btn-ghost shrink-0" @click="addInstructionPreset">
-            <AppIcon name="plus" class="h-4 w-4" />
-            <span>{{ t("config.chatSettings.addInstructionPreset") }}</span>
-          </button>
-          <button class="btn btn-sm btn-primary" :disabled="!instructionPresetsDirty" @click="saveInstructionPresets">
-            {{ t("config.chatSettings.saveInstructionPresets") }}
-          </button>
-        </div>
-      </div>
-    </template>
-
   </ConfigTemplate>
   <WorkspaceDirectoryPickerDialog
     :open="assistantSpacePickerOpen"
@@ -288,7 +258,7 @@ import ApiConfigPicker from "../../components/ApiConfigPicker.vue";
 import ConfigRowField from "../../components/ConfigRowField.vue";
 import ConfigValueSelect from "../../components/ConfigValueSelect.vue";
 import WorkspaceDirectoryPickerDialog from "../../../shared/components/WorkspaceDirectoryPickerDialog.vue";
-import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, PromptCommandPreset, ResponseStyleOption, ToolLoadStatus } from "../../../../types/app";
+import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, ResponseStyleOption, ToolLoadStatus } from "../../../../types/app";
 import {
   canUseTransportAutostart,
   getTransportAutostartEnabled,
@@ -322,7 +292,6 @@ const props = defineProps<{
   responseStyleOptions: ResponseStyleOption[];
   responseStyleId: string;
   pdfReadMode: "text" | "image";
-  instructionPresets: PromptCommandPreset[];
   toolStatuses: ToolLoadStatus[];
   savingConfig: boolean;
   saveConfigAction: () => Promise<boolean> | boolean;
@@ -660,11 +629,6 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
       { key: "assistant-space-dir", items: [] },
     ],
   },
-  {
-    key: "instruction-presets",
-    title: t("config.chatSettings.instructionPresetsTitle"),
-    rows: [{ key: "instruction-presets", items: [] }],
-  },
   // 开机自启仅桌面宿主可设，Web / VS Code 宿主整组隐藏
   ...(canAutostart
     ? [{
@@ -698,7 +662,6 @@ const sttSelectOptions = computed(() =>
 const emit = defineEmits<{
   (e: "update:responseStyleId", value: string): void;
   (e: "update:pdfReadMode", value: "text" | "image"): void;
-  (e: "update:instructionPresets", value: PromptCommandPreset[]): void;
   (e: "patchConversationApiSettings", value: ConversationApiSettingsPatch): void;
   (e: "patchChatSettings", value: ChatSettingsPatch): void;
 }>();
@@ -781,64 +744,6 @@ function onSttAutoSendChange(event: Event) {
   props.config.sttAutoSend = (event.target as HTMLInputElement).checked;
   emit("patchConversationApiSettings", {
     sttAutoSend: !!props.config.sttAutoSend,
-  });
-}
-
-function randomInstructionPresetId(): string {
-  return `instruction-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function normalizeInstructionPresets(value: PromptCommandPreset[]): PromptCommandPreset[] {
-  return (Array.isArray(value) ? value : [])
-    .map((item) => ({
-      id: String(item?.id || "").trim() || randomInstructionPresetId(),
-      name: String(item?.prompt || item?.name || "").trim(),
-      prompt: String(item?.prompt || item?.name || "").trim(),
-    }))
-    .filter((item) => !!item.prompt);
-}
-
-const instructionPresetsDraft = ref<PromptCommandPreset[]>(normalizeInstructionPresets(props.instructionPresets));
-
-watch(
-  () => props.instructionPresets,
-  (value) => {
-    instructionPresetsDraft.value = normalizeInstructionPresets(value);
-  },
-  { deep: true },
-);
-
-const instructionPresetsDirty = computed(() =>
-  JSON.stringify(instructionPresetsDraft.value) !== JSON.stringify(normalizeInstructionPresets(props.instructionPresets)),
-);
-
-function addInstructionPreset() {
-  instructionPresetsDraft.value = [
-    ...instructionPresetsDraft.value,
-    {
-      id: randomInstructionPresetId(),
-      name: "",
-      prompt: "",
-    },
-  ];
-}
-
-function removeInstructionPreset(id: string) {
-  instructionPresetsDraft.value = instructionPresetsDraft.value.filter((item) => item.id !== id);
-}
-
-function saveInstructionPresets() {
-  const normalized = instructionPresetsDraft.value
-    .map((item) => ({
-      id: String(item.id || "").trim() || randomInstructionPresetId(),
-      name: String(item.prompt || item.name || "").trim(),
-      prompt: String(item.prompt || item.name || "").trim(),
-    }))
-    .filter((item) => !!item.prompt);
-  instructionPresetsDraft.value = normalized;
-  emit("update:instructionPresets", normalized);
-  emit("patchChatSettings", {
-    instructionPresets: normalized,
   });
 }
 </script>

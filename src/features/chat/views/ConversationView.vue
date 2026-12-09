@@ -21,7 +21,6 @@
     :clipboard-images="runtime.clipboardImages.value"
     :queued-attachment-notices="runtime.queuedAttachmentNotices.value"
     :chat-input="runtime.chatInput.value"
-    :instruction-presets="instructionPresets"
     :conversation-call-primary-api-config-id="runtime.preferredApiConfigId.value"
     :preferred-chat-model-id="runtime.preferredApiConfigId.value"
     tool-review-api-config-id=""
@@ -117,7 +116,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, toRef } from "vue";
-import type { ApiConfigItem, AppConfig, PromptCommandPreset, ShellWorkspace } from "../../../types/app";
+import type { ApiConfigItem, AppConfig, ShellWorkspace } from "../../../types/app";
 import ChatView from "./ChatView.vue";
 import { useChatMessageBlocks } from "../composables/use-chat-turns";
 import { useConversationViewRuntime } from "../composables/use-conversation-view-runtime";
@@ -157,7 +156,6 @@ const props = defineProps<{
     models?: Array<{ id: string; label: string; isDefault?: boolean; thinkingLevels?: Array<{ value: string; label: string }> }>;
   }>;
   chatModelOptions: ApiConfigItem[];
-  instructionPresets: PromptCommandPreset[];
   workspaceName: string;
   workspaceRootPath: string;
   workspaces: ShellWorkspace[];

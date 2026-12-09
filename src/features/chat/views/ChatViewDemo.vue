@@ -114,7 +114,6 @@ const chatViewProps = computed<ChatViewProps>(
       clipboardImages: [],
       queuedAttachmentNotices: [],
       chatInput: "",
-      instructionPresets: [],
       conversationCallPrimaryApiConfigId: "",
       preferredChatModelId: "",
       toolReviewApiConfigId: "",

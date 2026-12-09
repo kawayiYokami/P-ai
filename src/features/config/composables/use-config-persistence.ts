@@ -16,7 +16,6 @@ import type {
   ConversationApiSettingsPatch,
   PdfReadMode,
   PersonaProfile,
-  PromptCommandPreset,
   RemoteImChannelConfig,
   SearchEngineConfigItem,
 } from "../../../types/app";
@@ -100,7 +99,6 @@ type UseConfigPersistenceOptions = {
   selectedPdfReadMode: Ref<PdfReadMode>;
   backgroundVoiceScreenshotKeywords: Ref<string>;
   backgroundVoiceScreenshotMode: Ref<"desktop" | "focused_window">;
-  instructionPresets: Ref<PromptCommandPreset[]>;
   responseStyleIds: ComputedRef<string[]>;
   createApiConfig: (name?: string) => AppConfig["apiConfigs"][number];
   normalizeApiBindingsLocal: () => void;
@@ -492,15 +490,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
     ) {
       options.backgroundVoiceScreenshotMode.value = settings.backgroundVoiceScreenshotMode;
     }
-    options.instructionPresets.value = Array.isArray(settings.instructionPresets)
-      ? settings.instructionPresets
-          .map((item) => ({
-            id: String(item?.id || "").trim(),
-            name: String(item?.prompt || item?.name || "").trim(),
-            prompt: String(item?.prompt || item?.name || "").trim(),
-          }))
-          .filter((item) => !!item.id && !!item.prompt)
-      : [];
   }
 
   async function loadConfig() {
@@ -798,7 +787,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
         pdfReadMode: options.selectedPdfReadMode.value,
         backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
         backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,
-        instructionPresets: options.instructionPresets.value,
       });
       await options.syncTrayIcon(options.assistantAgentId.value);
     } catch (e) {
@@ -841,7 +829,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
         pdfReadMode: options.selectedPdfReadMode.value,
         backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
         backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,
-        instructionPresets: options.instructionPresets.value,
       });
       lastConversationApiSettingsJson = JSON.stringify({
         expertApiConfigId: options.config.expertApiConfigId,
@@ -904,7 +891,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       pdfReadMode: options.selectedPdfReadMode.value,
       backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
       backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,
-      instructionPresets: options.instructionPresets.value,
     });
   }
 
@@ -944,15 +930,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
     if (Object.prototype.hasOwnProperty.call(patch, "backgroundVoiceScreenshotMode")) {
       normalizedPatch.backgroundVoiceScreenshotMode = patch.backgroundVoiceScreenshotMode;
     }
-    if (Object.prototype.hasOwnProperty.call(patch, "instructionPresets")) {
-      normalizedPatch.instructionPresets = Array.isArray(patch.instructionPresets)
-        ? patch.instructionPresets.map((item) => ({
-            id: String(item?.id || "").trim(),
-            name: String(item?.prompt || item?.name || "").trim(),
-            prompt: String(item?.prompt || item?.name || "").trim(),
-          })).filter((item) => !!item.id && !!item.prompt)
-        : [];
-    }
     if (Object.keys(normalizedPatch).length === 0) return;
     const nextChatSettingsJson = JSON.stringify({
       assistantAgentId: Object.prototype.hasOwnProperty.call(normalizedPatch, "assistantAgentId")
@@ -973,9 +950,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       backgroundVoiceScreenshotMode: Object.prototype.hasOwnProperty.call(normalizedPatch, "backgroundVoiceScreenshotMode")
         ? normalizedPatch.backgroundVoiceScreenshotMode
         : options.backgroundVoiceScreenshotMode.value,
-      instructionPresets: Object.prototype.hasOwnProperty.call(normalizedPatch, "instructionPresets")
-        ? normalizedPatch.instructionPresets
-        : options.instructionPresets.value,
     });
     if (chatSettingsSaving || nextChatSettingsJson === lastChatSettingsJson) return;
     chatSettingsSaving = true;
@@ -991,7 +965,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
         pdfReadMode: options.selectedPdfReadMode.value,
         backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
         backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,
-        instructionPresets: options.instructionPresets.value,
       });
       options.setStatus(options.t("status.chatSettingsSaved"));
       await options.syncTrayIcon(options.assistantAgentId.value);

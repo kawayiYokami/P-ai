@@ -186,21 +186,6 @@ fn state_service_set_background_voice_screenshot_mode(
     state_service_set_kv(state, "background_voice_screenshot_mode", value)
 }
 
-// ---------- instruction_presets ----------
-
-fn state_service_get_instruction_presets(
-    state: &AppState,
-) -> Result<Vec<PromptCommandPreset>, String> {
-    state_service_get_kv_json::<Vec<PromptCommandPreset>>(state, "instruction_presets")
-}
-
-fn state_service_set_instruction_presets(
-    state: &AppState,
-    presets: &[PromptCommandPreset],
-) -> Result<(), String> {
-    state_service_set_kv_json(state, "instruction_presets", &presets.to_vec())
-}
-
 // ========== 图片/PDF 文本缓存 ==========
 
 fn state_service_find_image_text_cache(
