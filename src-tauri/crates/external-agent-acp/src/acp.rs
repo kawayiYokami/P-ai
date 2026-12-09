@@ -286,7 +286,7 @@ async fn open_session<W: JsonRpcWire>(
                 "session/load",
                 json!({
                     "cwd": cwd,
-                    "mcpServers": [],
+                    "mcpServers": req.mcp_servers,
                     "sessionId": session_id,
                 }),
             )
@@ -295,7 +295,7 @@ async fn open_session<W: JsonRpcWire>(
         }
         _ => {
             let result = conn
-                .call("session/new", json!({ "cwd": cwd, "mcpServers": [] }))
+                .call("session/new", json!({ "cwd": cwd, "mcpServers": req.mcp_servers }))
                 .await?;
             let session_id = result
                 .get("sessionId")
@@ -467,6 +467,7 @@ pub async fn discover_session_config_options(
         conn.call("initialize", initialize_params())
             .await
             .map_err(stop_reason_text)?;
+        // 探针只问模型清单：这里不挂 MCP 服务，免得对端为了一个转瞬即弃的会话多绕一圈还连回主进程。
         let result = conn
             .call("session/new", json!({ "cwd": cwd, "mcpServers": [] }))
             .await
@@ -1077,6 +1078,7 @@ mod tests {
 
     fn request(prompt: &str, resume_session_id: Option<&str>) -> ExternalTurnRequest {
         ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: prompt.to_string(),
             cwd: ".".to_string(),
             resume_session_id: resume_session_id.map(str::to_string),
@@ -1093,6 +1095,7 @@ mod tests {
         thinking_level: Option<&str>,
     ) -> ExternalTurnRequest {
         ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             model: model.map(str::to_string),
             thinking_level: thinking_level.map(str::to_string),
             ..request(prompt, None)
@@ -1631,6 +1634,7 @@ mod tests {
         let client = AcpClient::new("fake-acp").with_cancel_grace(Duration::from_secs(30));
         let cancel = CancellationToken::new();
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             cancel: cancel.clone(),
             ..request("停一下", None)
         };
@@ -1693,6 +1697,7 @@ mod tests {
         let client = AcpClient::new("fake-acp").with_cancel_grace(grace);
         let cancel = CancellationToken::new();
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             cancel: cancel.clone(),
             ..request("停一下", None)
         };

@@ -423,6 +423,7 @@ mod tests {
     #[test]
     fn build_args_is_the_stream_json_pair() {
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: "hi".to_string(),
             cwd: ".".to_string(),
             resume_session_id: None,
@@ -450,6 +451,7 @@ mod tests {
     #[test]
     fn build_args_carries_model_and_effort_only_when_set() {
         let base = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: "hi".to_string(),
             cwd: ".".to_string(),
             resume_session_id: None,
@@ -463,6 +465,7 @@ mod tests {
         assert!(!args.iter().any(|arg| arg == "--effort"));
 
         let selected = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             model: Some("claude-sonnet-4-5".to_string()),
             thinking_level: Some("high".to_string()),
             ..base
@@ -484,6 +487,7 @@ mod tests {
     #[test]
     fn build_args_skips_blank_model_and_effort() {
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: "hi".to_string(),
             cwd: ".".to_string(),
             resume_session_id: None,
@@ -499,6 +503,7 @@ mod tests {
     #[test]
     fn build_args_appends_resume_only_when_present() {
         let base = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: "hi".to_string(),
             cwd: ".".to_string(),
             resume_session_id: None,
@@ -509,6 +514,7 @@ mod tests {
         assert!(!build_args(&base).iter().any(|arg| arg == "--resume"));
 
         let resumed = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             resume_session_id: Some("ses-9".to_string()),
             ..base
         };
@@ -540,6 +546,7 @@ mod tests {
         let result = client
             .run_turn(
                 ExternalTurnRequest {
+                    mcp_servers: Vec::new(),
                     prompt: "你好".to_string(),
                     cwd: dir.to_string_lossy().to_string(),
                     resume_session_id: None,

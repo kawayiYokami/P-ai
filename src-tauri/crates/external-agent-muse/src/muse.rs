@@ -1267,6 +1267,7 @@ mod tests {
 
     fn request(prompt: &str, resume_session_id: Option<&str>) -> ExternalTurnRequest {
         ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: prompt.to_string(),
             cwd: "/w".to_string(),
             resume_session_id: resume_session_id.map(str::to_string),
@@ -1429,6 +1430,7 @@ mod tests {
 
         let (tx, rx) = mpsc::channel(32);
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             model: Some("muse-wonder-full-1.0".to_string()),
             thinking_level: Some("high".to_string()),
             ..request("你好", None)
@@ -1669,6 +1671,7 @@ mod tests {
 
         let (tx, rx) = mpsc::channel(32);
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             model: Some("new-model".to_string()),
             ..request("接着说", Some("s-9"))
         };
@@ -2072,6 +2075,7 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(8);
         let cancel = CancellationToken::new();
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             cancel: cancel.clone(),
             ..request("停一下", None)
         };
@@ -2125,6 +2129,7 @@ mod tests {
         let (tx, mut rx) = mpsc::channel(8);
         let cancel = CancellationToken::new();
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             cancel: cancel.clone(),
             ..request("停一下", None)
         };

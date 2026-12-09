@@ -1,0 +1,878 @@
+// 本文件被 `mcp.rs` 以 include! 拼进 main.rs 同一作用域，不要再重复 `use`
+// 已在 crate 根导入的类型。
+
+/// PAI 工具的 HTTP 形态 MCP 端点：主进程内起 axum，只监听回环，随机端口 + 一次性 token。
+///
+/// 外部智能体（ACP 对端）建会话时拿到 `http://127.0.0.1:<port>/mcp/<token>/<conversation_id>`，
+/// 请求进来按 URL 里的会话 id 直接执行现成的运行时工具，不另起子进程、不写回环。
+/// 工具面按会话角色白名单封死（见 20261207 需求第四节），角色门控复用内置那一套，
+/// 这里只做转发与白名单收口，不写第二套规则。
+
+/// 端点坐标：进程启动时生成一次，随进程存活。组装侧读它拼 URL。
+struct PaiMcpEndpoint {
+    port: u16,
+    token: String,
+}
+
+static PAI_MCP_ENDPOINT: std::sync::OnceLock<PaiMcpEndpoint> = std::sync::OnceLock::new();
+
+/// 取端点坐标；端点没就绪（启动失败或还没起来）返回 `None`，调用方按「本轮不挂」处理。
+fn pai_mcp_endpoint() -> Option<&'static PaiMcpEndpoint> {
+    PAI_MCP_ENDPOINT.get()
+}
+
+/// 共用组：队长与队员都给的 interface 工具。
+const PAI_MCP_COMMON_TOOLS: [&str; 8] = [
+    "update_todo",
+    "wrap_up",
+    "mark_chapter",
+    "question",
+    "plan",
+    "background",
+    "operate",
+    "windows",
+];
+
+/// 队员组：只有队员身份能拿。
+const PAI_MCP_MEMBER_TOOLS: [&str; 1] = ["team_report"];
+
+/// 某角色在本端点能看到的工具名全集（白名单）。
+///
+/// 队长组直接复用 `TEAM_LEADER_TOOL_NAMES`（内置门控同一份名单），不另抄一份，
+/// 免得两边名单漂移。普通会话（`TeamToolRole::None`）只给共用组。
+fn pai_mcp_allowed_tool_names(role: TeamToolRole) -> Vec<&'static str> {
+    let mut names: Vec<&'static str> = PAI_MCP_COMMON_TOOLS.to_vec();
+    match role {
+        TeamToolRole::Leader => names.extend(TEAM_LEADER_TOOL_NAMES.iter().copied()),
+        TeamToolRole::Member => names.extend(PAI_MCP_MEMBER_TOOLS.iter().copied()),
+        TeamToolRole::None => {}
+    }
+    names
+}
+
+fn pai_mcp_tool_allowed(role: TeamToolRole, tool_name: &str) -> bool {
+    let tool_name = tool_name.trim();
+    pai_mcp_allowed_tool_names(role)
+        .iter()
+        .any(|allowed| allowed.eq_ignore_ascii_case(tool_name))
+}
+
+/// 队员直呼队长工具时的拒绝文案。与内置队员路径逐字一致（`team_leader_session_meta`）。
+const PAI_MCP_MEMBER_LEADER_DENIED: &str =
+    "这是队员会话，不能使用队长的队伍工具；要汇报请用 team_report";
+
+/// 这次工具调用走的是不是 PAI 自己的 `update_todo`（含对端加的前缀写法）。
+///
+/// 待办旁路让位判据用它：名字认出来源，执行器已经把清单写了，旁路再写同一份就是重复写。
+fn pai_mcp_is_pai_update_todo(name: &str) -> bool {
+    let name = name.trim();
+    name == "update_todo"
+        || name.ends_with("_update_todo")
+        || name.ends_with(":update_todo")
+        || name.ends_with("/update_todo")
+}
+
+/// 起端点：绑回环随机端口，生成一次性 token，登记坐标后在后台任务里 serve。
+///
+/// 绑定失败只记日志、端点保持未就绪（`pai_mcp_servers_for_turn` 会按空数组收口），
+/// 不阻断主进程启动——工具挂不上最多是外部智能体没有队伍工具，不能拖垮整个应用。
+async fn pai_mcp_start(state: AppState) {
+    let token = Uuid::new_v4().to_string();
+    let listener = match tokio::net::TcpListener::bind("127.0.0.1:0").await {
+        Ok(listener) => listener,
+        Err(err) => {
+            runtime_log_error(format!(
+                "[外部智能体] 失败 任务=启动PAI工具MCP端点 原因=绑定回环端口失败: {err}"
+            ));
+            return;
+        }
+    };
+    let port = match listener.local_addr() {
+        Ok(addr) => addr.port(),
+        Err(err) => {
+            runtime_log_error(format!(
+                "[外部智能体] 失败 任务=启动PAI工具MCP端点 原因=读取监听地址失败: {err}"
+            ));
+            return;
+        }
+    };
+    if port == 0 {
+        runtime_log_error("[外部智能体] 失败 任务=启动PAI工具MCP端点 原因=监听端口为0".to_string());
+        return;
+    }
+    if PAI_MCP_ENDPOINT
+        .set(PaiMcpEndpoint {
+            port,
+            token: token.clone(),
+        })
+        .is_err()
+    {
+        runtime_log_warn("[外部智能体] 跳过 任务=启动PAI工具MCP端点 原因=端点已就绪".to_string());
+        return;
+    }
+    let app = pai_mcp_router(state, token);
+    tokio::spawn(async move {
+        if let Err(err) = axum::serve(listener, app).await {
+            runtime_log_error(format!(
+                "[外部智能体] 失败 任务=PAI工具MCP端点退出 原因={err}"
+            ));
+        }
+    });
+    runtime_log_info(format!(
+        "[外部智能体] 完成 任务=启动PAI工具MCP端点 地址=127.0.0.1:{port}"
+    ));
+}
+
+#[derive(Clone)]
+struct PaiMcpServerState {
+    app_state: AppState,
+    token: String,
+}
+
+fn pai_mcp_router(state: AppState, token: String) -> axum::Router {
+    axum::Router::new()
+        .route(
+            "/mcp/{token}/{conversation_id}",
+            axum::routing::post(pai_mcp_handler),
+        )
+        .with_state(PaiMcpServerState {
+            app_state: state,
+            token,
+        })
+}
+
+/// 单帧 JSON-RPC 的入口。token 不匹配直接 404、不回原因：
+/// 不区分「路径不存在」与「token 错」，免得给扫端口的人留判据。只监听回环已是另一道门。
+async fn pai_mcp_handler(
+    axum::extract::Path((token, conversation_id)): axum::extract::Path<(String, String)>,
+    axum::extract::State(server_state): axum::extract::State<PaiMcpServerState>,
+    body: axum::body::Bytes,
+) -> axum::response::Response {
+    use axum::response::IntoResponse as _;
+
+    if token.trim() != server_state.token {
+        return axum::response::Response::builder()
+            .status(axum::http::StatusCode::NOT_FOUND)
+            .body(axum::body::Body::empty())
+            .expect("空 404 响应必然能构造");
+    }
+    let request: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(err) => {
+            return pai_mcp_error_response(
+                serde_json::Value::Null,
+                -32700,
+                format!("请求不是合法 JSON: {err}"),
+            )
+            .into_response();
+        }
+    };
+    // 无 id 即通知（`notifications/initialized` 一类）：收下即已读，不回帧、不打日志。
+    let Some(id) = request.get("id").cloned() else {
+        return axum::response::Response::builder()
+            .status(axum::http::StatusCode::ACCEPTED)
+            .body(axum::body::Body::empty())
+            .expect("空 202 响应必然能构造");
+    };
+    let method = request
+        .get("method")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let params = request
+        .get("params")
+        .cloned()
+        .unwrap_or(serde_json::Value::Null);
+    match method.as_str() {
+        "initialize" => pai_mcp_ok_response(id, pai_mcp_initialize_result(&params)).into_response(),
+        "ping" => pai_mcp_ok_response(id, serde_json::json!({})).into_response(),
+        "tools/list" => {
+            match pai_mcp_tools_list_result_for_session(&server_state.app_state, &conversation_id) {
+                Ok(result) => pai_mcp_ok_response(id, result).into_response(),
+                Err(message) => pai_mcp_error_response(id, -32602, message).into_response(),
+            }
+        }
+        "tools/call" => {
+            match pai_mcp_tools_call_for_session(&server_state.app_state, &conversation_id, &params)
+                .await
+            {
+                Ok(result) => pai_mcp_ok_response(id, result).into_response(),
+                Err(message) => pai_mcp_error_response(id, -32602, message).into_response(),
+            }
+        }
+        // `server/discover` 不是正式方法（agy 首帧就发它）：容忍它、回标准错误帧，
+        // 对端随后照走 `initialize`。其余未知方法同理。
+        other => {
+            pai_mcp_error_response(id, -32601, format!("Method not found: {other}")).into_response()
+        }
+    }
+}
+
+fn pai_mcp_ok_response(
+    id: serde_json::Value,
+    result: serde_json::Value,
+) -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": result,
+    }))
+}
+
+fn pai_mcp_error_response(
+    id: serde_json::Value,
+    code: i64,
+    message: String,
+) -> axum::Json<serde_json::Value> {
+    axum::Json(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": { "code": code, "message": message },
+    }))
+}
+
+/// `initialize` 应答：协议版本照抄请求里的（对端报什么就认什么），
+/// 请求没带版本号才回落到一个通用的默认值。
+fn pai_mcp_initialize_result(params: &serde_json::Value) -> serde_json::Value {
+    let version = params
+        .get("protocolVersion")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("2025-03-26");
+    serde_json::json!({
+        "protocolVersion": version,
+        "capabilities": { "tools": {} },
+        "serverInfo": { "name": "pai", "version": env!("CARGO_PKG_VERSION") },
+    })
+}
+
+/// 一次 MCP 会话解析的结果：会话元数据定人格，人格定工具政策，角色定白名单。
+struct PaiMcpSession {
+    agent: AgentProfile,
+    app_config: AppConfig,
+    selected_api: ApiConfig,
+    tool_session_id: String,
+    role: TeamToolRole,
+}
+
+/// 按 conversation_id 解析出本端点的执行上下文。
+///
+/// 人格只认会话元数据里的 `agent_id`，查不到就报错——禁止用默认人格顶替，
+/// 那会把甲会话的工具面安到乙会话头上。`selected_api` 取会话默认出口：
+/// 它只决定「工具总开关与许可策略」这一层，执行体本身不需要真的调模型。
+fn pai_mcp_resolve_session(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<PaiMcpSession, String> {
+    let conversation_id = conversation_id.trim();
+    let meta = conversation_service_v2()
+        .get_conversation_meta(state, conversation_id)
+        .map_err(|err| format!("会话不存在: {conversation_id}（{err}）"))?;
+    let agent_id = meta.agent_id.trim().to_string();
+    if agent_id.is_empty() {
+        return Err(format!(
+            "会话未绑定智能体，无法挂载 PAI 工具: {conversation_id}"
+        ));
+    }
+    let agents =
+        state_read_agents_cached(state).map_err(|err| format!("读取智能体清单失败: {err}"))?;
+    let agent = agents
+        .into_iter()
+        .find(|agent| agent.id.trim() == agent_id)
+        .ok_or_else(|| format!("智能体不存在: {agent_id}"))?;
+    let app_config =
+        state_read_config_cached(state).map_err(|err| format!("读取配置失败: {err}"))?;
+    let selected_api = resolve_selected_api_config(&app_config, None)
+        .ok_or_else(|| "未配置可用模型，PAI 工具暂不可用".to_string())?;
+    let tool_session_id = format!("{agent_id}::{conversation_id}");
+    let role = team_role_for_session(state, &tool_session_id);
+    Ok(PaiMcpSession {
+        agent,
+        app_config,
+        selected_api,
+        tool_session_id,
+        role,
+    })
+}
+
+/// 取定义 → 按角色白名单收口 → 拼 MCP 的 `tools/list` 应答。
+///
+/// 定义来源是内置生产路径那一份（`resolve_runtime_tool_definitions`，已含退役过滤、
+/// 角色门控与许可策略），这里只再叠一层白名单：PAI 自己的工具面比本端点的大得多。
+fn pai_mcp_tools_list_result_for_session(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<serde_json::Value, String> {
+    let session = pai_mcp_resolve_session(state, conversation_id)?;
+    let definitions = resolve_runtime_tool_definitions(
+        &session.app_config,
+        &session.selected_api,
+        &session.agent,
+        Some(state),
+        &session.tool_session_id,
+    );
+    let definitions = pai_mcp_filter_definitions(definitions, session.role);
+    Ok(pai_mcp_tools_list_result(&definitions))
+}
+
+fn pai_mcp_filter_definitions(
+    definitions: Vec<ProviderToolDefinition>,
+    role: TeamToolRole,
+) -> Vec<ProviderToolDefinition> {
+    definitions
+        .into_iter()
+        .filter(|definition| pai_mcp_tool_allowed(role, &definition.name))
+        .collect()
+}
+
+fn pai_mcp_tools_list_result(definitions: &[ProviderToolDefinition]) -> serde_json::Value {
+    let tools: Vec<serde_json::Value> = definitions
+        .iter()
+        .map(|definition| {
+            let input_schema = if definition.parameters.is_null() {
+                serde_json::json!({ "type": "object" })
+            } else {
+                definition.parameters.clone()
+            };
+            serde_json::json!({
+                "name": definition.name,
+                "description": definition.description,
+                "inputSchema": input_schema,
+            })
+        })
+        .collect();
+    serde_json::json!({ "tools": tools })
+}
+
+/// `tools/call`：按名字在装配好的执行体里找工具并执行，回执原文进 `content[0].text`。
+///
+/// 白名单之外的名字一律回「工具不存在」——它压根没挂给这个会话，不存在比被拒更準确。
+/// 例外只有队员直呼队长工具：回内置那句逐字拒绝文案（`isError` 结果），与内置队员一致。
+async fn pai_mcp_tools_call_for_session(
+    state: &AppState,
+    conversation_id: &str,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let tool_name = params
+        .get("name")
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "tools/call 缺少工具名".to_string())?
+        .to_string();
+    let session = pai_mcp_resolve_session(state, conversation_id)?;
+
+    if matches!(session.role, TeamToolRole::Member) && team_tool_is_leader_tool(&tool_name) {
+        return Ok(pai_mcp_tool_error_result(PAI_MCP_MEMBER_LEADER_DENIED));
+    }
+    if !pai_mcp_tool_allowed(session.role, &tool_name) {
+        return Ok(pai_mcp_tool_error_result(&format!(
+            "工具不存在: {tool_name}"
+        )));
+    }
+
+    let arguments = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    let args_json =
+        serde_json::to_string(&arguments).map_err(|err| format!("工具参数序列化失败: {err}"))?;
+
+    // 每次调用重新装配一次：装配走现成缓存，调用频率低，不值得为它留一份长活的执行体。
+    let assembly = assemble_runtime_tools(
+        &session.app_config,
+        &session.selected_api,
+        &session.agent,
+        Some(state),
+        &session.tool_session_id,
+    )
+    .await;
+    let Some(tool) = assembly.tools.iter().find(|tool| tool.name() == tool_name) else {
+        return Ok(pai_mcp_tool_error_result(&format!(
+            "工具不存在: {tool_name}"
+        )));
+    };
+    match tool.call_json(args_json).await {
+        Ok(result) => Ok(pai_mcp_tool_result(&result)),
+        // 错误文案原样带上，不加前缀：对端看到的文案必须与内置路径一致。
+        Err(err) => Ok(pai_mcp_tool_error_result(&err)),
+    }
+}
+
+fn pai_mcp_tool_error_result(text: &str) -> serde_json::Value {
+    serde_json::json!({
+        "content": [{ "type": "text", "text": text }],
+        "isError": true,
+    })
+}
+
+fn pai_mcp_tool_result(result: &ProviderToolResult) -> serde_json::Value {
+    let mut value = serde_json::json!({
+        "content": [{ "type": "text", "text": pai_mcp_result_text(result) }],
+    });
+    if result.is_error {
+        value["isError"] = serde_json::json!(true);
+    }
+    value
+}
+
+/// 回执文本：优先 `output`（生产路径推给模型的同一份文本），空了才回落到文本片段拼装。
+fn pai_mcp_result_text(result: &ProviderToolResult) -> String {
+    if !result.output.is_empty() {
+        return result.output.clone();
+    }
+    result
+        .parts
+        .iter()
+        .filter_map(|part| match part {
+            ProviderToolResultPart::Text { text } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod pai_mcp_tool_server_tests {
+    use super::*;
+
+    fn fake_definition(name: &str) -> ProviderToolDefinition {
+        ProviderToolDefinition {
+            name: name.to_string(),
+            description: format!("{name} 的说明"),
+            parameters: serde_json::json!({ "type": "object" }),
+        }
+    }
+
+    #[test]
+    fn pai_mcp_whitelist_should_follow_role() {
+        let leader = pai_mcp_allowed_tool_names(TeamToolRole::Leader);
+        for expected in PAI_MCP_COMMON_TOOLS
+            .iter()
+            .copied()
+            .chain(TEAM_LEADER_TOOL_NAMES.iter().copied())
+        {
+            assert!(leader.contains(&expected), "队长应拿到 {expected}");
+        }
+        assert!(!leader.contains(&"team_report"), "队长不应拿到队员组");
+
+        let member = pai_mcp_allowed_tool_names(TeamToolRole::Member);
+        for expected in PAI_MCP_COMMON_TOOLS.iter().copied() {
+            assert!(member.contains(&expected), "队员应拿到共用组 {expected}");
+        }
+        assert!(member.contains(&"team_report"), "队员应拿到 team_report");
+        assert!(
+            !member
+                .iter()
+                .any(|name| TEAM_LEADER_TOOL_NAMES.contains(name)),
+            "队员不应拿到任何队长工具"
+        );
+
+        let plain = pai_mcp_allowed_tool_names(TeamToolRole::None);
+        assert_eq!(plain, PAI_MCP_COMMON_TOOLS.to_vec(), "普通会话只给共用组");
+
+        // 白名单外的名字两种身份都拿不到（code 工具、记忆、内部机制都在此列）。
+        for denied in ["read", "exec", "remember", "recall", "config", "delegate"] {
+            assert!(
+                !pai_mcp_tool_allowed(TeamToolRole::Leader, denied),
+                "{denied} 不应放行"
+            );
+            assert!(
+                !pai_mcp_tool_allowed(TeamToolRole::Member, denied),
+                "{denied} 不应放行"
+            );
+        }
+    }
+
+    #[test]
+    fn pai_mcp_filter_should_keep_only_whitelisted_definitions() {
+        let definitions = vec![
+            fake_definition("update_todo"),
+            fake_definition("team_recruit"),
+            fake_definition("team_report"),
+            fake_definition("read"),
+            fake_definition("remember"),
+        ];
+        let leader: Vec<String> =
+            pai_mcp_filter_definitions(definitions.clone(), TeamToolRole::Leader)
+                .into_iter()
+                .map(|definition| definition.name)
+                .collect();
+        assert_eq!(
+            leader,
+            vec!["update_todo".to_string(), "team_recruit".to_string()]
+        );
+
+        let member: Vec<String> = pai_mcp_filter_definitions(definitions, TeamToolRole::Member)
+            .into_iter()
+            .map(|definition| definition.name)
+            .collect();
+        assert_eq!(
+            member,
+            vec!["update_todo".to_string(), "team_report".to_string()]
+        );
+    }
+
+    #[test]
+    fn pai_mcp_tools_list_result_should_have_mcp_shape() {
+        let result =
+            pai_mcp_tools_list_result(&[fake_definition("update_todo"), fake_definition("plan")]);
+        let tools = result["tools"].as_array().expect("tools 必须是数组");
+        assert_eq!(tools.len(), 2);
+        assert_eq!(tools[0]["name"], serde_json::json!("update_todo"));
+        assert!(tools[0]["description"]
+            .as_str()
+            .is_some_and(|text| !text.is_empty()));
+        assert_eq!(tools[0]["inputSchema"]["type"], serde_json::json!("object"));
+    }
+
+    #[test]
+    fn pai_mcp_initialize_result_should_echo_protocol_version() {
+        let echoed = pai_mcp_initialize_result(&serde_json::json!({
+            "protocolVersion": "2025-06-18",
+        }));
+        assert_eq!(echoed["protocolVersion"], serde_json::json!("2025-06-18"));
+        assert_eq!(echoed["serverInfo"]["name"], serde_json::json!("pai"));
+        assert!(
+            echoed["serverInfo"]["version"]
+                .as_str()
+                .is_some_and(|text| !text.is_empty()),
+            "serverInfo.version 必须是包版本: {echoed}"
+        );
+        assert!(
+            echoed["capabilities"]["tools"].is_object(),
+            "capabilities.tools 必须是对象"
+        );
+
+        let fallback = pai_mcp_initialize_result(&serde_json::Value::Null);
+        assert_eq!(fallback["protocolVersion"], serde_json::json!("2025-03-26"));
+    }
+
+    #[test]
+    fn pai_mcp_update_todo_detection_should_cover_prefixed_names() {
+        assert!(pai_mcp_is_pai_update_todo("update_todo"));
+        assert!(pai_mcp_is_pai_update_todo("pai__update_todo"));
+        assert!(pai_mcp_is_pai_update_todo("mcp:pai/update_todo"));
+        assert!(!pai_mcp_is_pai_update_todo("TodoWrite"));
+        assert!(!pai_mcp_is_pai_update_todo("update_steps"));
+    }
+
+    /// 端点测试的队长会话夹具：人格 + 供应商 + 一条普通会话。
+    ///
+    /// 端点每次调用都要解析执行上下文（会话元数据定人格、人格定工具政策、配置定模型），
+    /// 三样缺一就走不到 `tools/list`，所以固定夹具而不是每个用例现搭。
+    async fn pai_mcp_leader_fixture() -> AppState {
+        let state = crate::tests::test_chat_runtime_state();
+        let mut agent = default_agent();
+        agent.id = "pai-mcp-agent".to_string();
+        agent.name = "MCP 测试人格".to_string();
+        agent.child_agent_ids = Vec::new();
+
+        let mut selected_api = ApiConfig::default();
+        selected_api.id = api_endpoint_id(
+            "pai-mcp-provider",
+            "gpt-4o-mini",
+            &default_reasoning_effort(),
+        );
+        selected_api.name = "MCP 测试模型".to_string();
+        selected_api.enable_tools = true;
+
+        // api_configs 是派生数据、不落盘；端点必须经 api_providers 造，读回才重算得出来。
+        let mut config = AppConfig::default();
+        config.api_providers = vec![ApiProviderConfig {
+            id: "pai-mcp-provider".to_string(),
+            name: "MCP 测试供应商".to_string(),
+            base_url: "https://api.openai.com/v1".to_string(),
+            api_keys: vec!["k".to_string()],
+            models: vec![ApiModelConfig {
+                model: "gpt-4o-mini".to_string(),
+                ..ApiModelConfig::default()
+            }],
+            ..ApiProviderConfig::default()
+        }];
+        config.expert_api_config_id = selected_api.id.clone();
+        write_config(&state.config_path, &config).expect("write config");
+        state_write_agents_cached(&state, &[agent.clone(), default_user_persona()])
+            .expect("write agents");
+
+        let mut conversation = build_conversation_record(
+            &selected_api.id,
+            &agent.id,
+            "MCP 测试会话",
+            CONVERSATION_KIND_CHAT,
+            None,
+            None,
+        );
+        conversation.id = "pai-mcp-conversation".to_string();
+        state_schedule_conversation_persist(&state, &conversation).expect("persist conversation");
+        refresh_global_tool_schema_cache(&state);
+        state
+    }
+
+    async fn spawn_pai_mcp_test_server() -> (u16, tokio::task::JoinHandle<()>) {
+        spawn_pai_mcp_test_server_with_state(crate::tests::test_chat_runtime_state()).await
+    }
+
+    async fn spawn_pai_mcp_test_server_with_state(
+        state: AppState,
+    ) -> (u16, tokio::task::JoinHandle<()>) {
+        let router = pai_mcp_router(state, "test-token-123".to_string());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("绑定测试端口");
+        let port = listener.local_addr().expect("监听地址").port();
+        let handle = tokio::spawn(async move {
+            axum::serve(listener, router).await.expect("测试服务");
+        });
+        (port, handle)
+    }
+
+    async fn post_mcp(
+        port: u16,
+        path: &str,
+        body: serde_json::Value,
+    ) -> (reqwest::StatusCode, Option<serde_json::Value>) {
+        let url = format!("http://127.0.0.1:{port}{path}");
+        let response = reqwest::Client::new()
+            .post(&url)
+            .json(&body)
+            .send()
+            .await
+            .expect("MCP 请求");
+        let status = response.status();
+        let text = response.text().await.unwrap_or_default();
+        let parsed = serde_json::from_str(&text).ok();
+        (status, parsed)
+    }
+
+    #[tokio::test]
+    async fn pai_mcp_http_token_mismatch_should_return_404() {
+        let (port, handle) = spawn_pai_mcp_test_server().await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/wrong-token/conv-1",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": { "protocolVersion": "2025-06-18" },
+            }),
+        )
+        .await;
+        handle.abort();
+        assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "token 错必须 404");
+        assert!(body.is_none(), "404 不回任何解释: {body:?}");
+    }
+
+    #[tokio::test]
+    async fn pai_mcp_http_initialize_notifications_and_discover() {
+        let (port, handle) = spawn_pai_mcp_test_server().await;
+
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/conv-1",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": "init-1",
+                "method": "initialize",
+                "params": { "protocolVersion": "2025-06-18" },
+            }),
+        )
+        .await;
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("initialize 应答必须是 JSON");
+        assert_eq!(body["id"], serde_json::json!("init-1"));
+        assert_eq!(
+            body["result"]["protocolVersion"],
+            serde_json::json!("2025-06-18")
+        );
+        assert_eq!(
+            body["result"]["serverInfo"]["name"],
+            serde_json::json!("pai")
+        );
+
+        // 通知（无 id）：202 空响应。
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/conv-1",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "method": "notifications/initialized",
+            }),
+        )
+        .await;
+        assert_eq!(status, reqwest::StatusCode::ACCEPTED);
+        assert!(body.is_none(), "通知应答必须为空: {body:?}");
+
+        // 非正式方法 `server/discover`（agy 首帧）：标准错误帧，随后对端照走 initialize。
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/conv-1",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "server/discover",
+                "params": {},
+            }),
+        )
+        .await;
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("未知方法应答必须是 JSON");
+        assert_eq!(body["error"]["code"], serde_json::json!(-32601));
+
+        handle.abort();
+    }
+
+    #[tokio::test]
+    async fn pai_mcp_http_tools_list_unknown_conversation_should_return_rpc_error() {
+        let (port, handle) = spawn_pai_mcp_test_server().await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/no-such-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 3,
+                "method": "tools/list",
+                "params": {},
+            }),
+        )
+        .await;
+        handle.abort();
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/list 错误应答必须是 JSON");
+        assert_eq!(
+            body["error"]["code"],
+            serde_json::json!(-32602),
+            "会话解析失败必须走 JSON-RPC 错误帧: {body}"
+        );
+        assert!(
+            body["error"]["message"]
+                .as_str()
+                .is_some_and(|text| text.contains("会话不存在")),
+            "错误文案必须说清是会话不存在: {body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn pai_mcp_http_tools_list_should_only_expose_whitelisted_leader_tools() {
+        let state = pai_mcp_leader_fixture().await;
+
+        let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 4,
+                "method": "tools/list",
+                "params": {},
+            }),
+        )
+        .await;
+
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/list 应答必须是 JSON");
+        assert!(
+            body["result"]["tools"].is_array(),
+            "result.tools 必须是数组，实际响应: {body}"
+        );
+        let tools = body["result"]["tools"].as_array().expect("已断言为数组");
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(names.contains(&"update_todo"), "应包含共用工具: {names:?}");
+        assert!(
+            names.contains(&"team_info"),
+            "队长会话应包含 team_info: {names:?}"
+        );
+        assert!(
+            names.contains(&"team_recruit"),
+            "队长会话应包含 team_recruit: {names:?}"
+        );
+        for denied in [
+            "team_report",
+            "read",
+            "exec",
+            "remember",
+            "recall",
+            "config",
+            "delegate",
+            "get_session",
+            "inform_session",
+        ] {
+            assert!(!names.contains(&denied), "不应暴露 {denied}: {names:?}");
+        }
+        for tool in tools {
+            assert!(
+                tool["description"]
+                    .as_str()
+                    .is_some_and(|text| !text.is_empty()),
+                "每个工具都必须带说明: {tool}"
+            );
+            assert!(
+                tool["inputSchema"].is_object(),
+                "每个工具都必须带 inputSchema 对象: {tool}"
+            );
+        }
+
+        // 白名单外工具不是被拒，是压根不存在：回 isError 结果而不是 JSON-RPC 错误帧。
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 5,
+                "method": "tools/call",
+                "params": { "name": "remember", "arguments": { "text": "不应写入" } },
+            }),
+        )
+        .await;
+        handle.abort();
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/call 应答必须是 JSON");
+        assert_eq!(body["result"]["isError"], serde_json::json!(true));
+        assert_eq!(
+            body["result"]["content"][0]["text"],
+            serde_json::json!("工具不存在: remember")
+        );
+    }
+
+    /// 这条锁的是「挂上去真的能改到会话」：白名单和应答形状对，但执行不通的话
+    /// 外部智能体调完 update_todo，界面清单纹丝不动——那是这整条通路唯一的价值所在。
+    #[tokio::test]
+    async fn pai_mcp_http_tools_call_update_todo_should_write_conversation_todos() {
+        let state = pai_mcp_leader_fixture().await;
+        let (port, handle) = spawn_pai_mcp_test_server_with_state(state.clone()).await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 6,
+                "method": "tools/call",
+                "params": {
+                    "name": "update_todo",
+                    "arguments": {
+                        "todos": [{ "content": "写一条清单", "status": "in_progress" }],
+                    },
+                },
+            }),
+        )
+        .await;
+        handle.abort();
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/call 应答必须是 JSON");
+        assert_ne!(
+            body["result"]["isError"],
+            serde_json::json!(true),
+            "工具执行不应失败: {body}"
+        );
+        let record = get_conversation_runtime_todos(&state, "pai-mcp-conversation")
+            .expect("读回运行态清单");
+        assert_eq!(record.len(), 1, "清单必须真的写进会话");
+        assert_eq!(record[0].content, "写一条清单");
+    }
+}

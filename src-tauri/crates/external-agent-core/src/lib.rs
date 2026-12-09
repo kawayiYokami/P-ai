@@ -38,6 +38,11 @@ pub struct ExternalTurnRequest {
     pub thinking_level: Option<String>,
     /// 取消信号：触发时强杀整个进程树，已推出的事件保留。
     pub cancel: CancellationToken,
+    /// 挂给对端的 MCP 服务条目（ACP 的 `session/new` / `session/load` 参数 `mcpServers`）。
+    ///
+    /// 只对 ACP 一类生效：其余适配器根本没有这个参数通道，带了也只是空转。
+    /// 空数组表示这一轮不挂任何 MCP 服务。
+    pub mcp_servers: Vec<Value>,
 }
 
 /// 执行过程中推出的事件。

@@ -402,6 +402,7 @@ mod tests {
 
     fn request(resume: Option<&str>) -> ExternalTurnRequest {
         ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: "你好".to_string(),
             cwd: ".".to_string(),
             resume_session_id: resume.map(str::to_string),

@@ -1394,6 +1394,13 @@ fn main() {
                 .store(true, std::sync::atomic::Ordering::Release);
             runtime_log_info(format!("[系统] 启动 后端已就绪（阶段 1 完成）"));
 
+            // PAI 工具的 HTTP MCP 端点：进程内起、只监听回环，坐标登记后供外部智能体那一轮拼 URL。
+            // 起不来只影响队伍工具挂载，不阻断启动，所以单独一个任务、失败只记日志。
+            let pai_mcp_state = app_handle.state::<AppState>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                pai_mcp_start(pai_mcp_state).await;
+            });
+
             start_github_auto_update_worker(app_handle.clone());
 
             // ========== 阶段 2：异步完成剩余初始化 ==========

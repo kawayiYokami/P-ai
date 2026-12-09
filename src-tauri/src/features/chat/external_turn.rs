@@ -29,12 +29,16 @@ const EXTERNAL_STOP_POLL_INTERVAL: std::time::Duration = std::time::Duration::fr
 /// 这两项来自人格上的 `external`，不来自会话快照（见 `read_conversation_external_binding`）。
 /// ACP 一类不用命令行参数表达模型，它靠会话建好之后的配置项，
 /// 所以这两项必须一路带到请求上，不能停在配置里。
+///
+/// `mcp_servers` 同理一路带到请求上：只有 ACP 通道有参数位置（`session/new` 的
+/// `mcpServers`），其余适配器不消费这个字段。
 fn external_turn_request(
     binding: &ExternalAgentBinding,
     prompt: String,
     cwd: String,
     resume_session_id: Option<String>,
     cancel: tokio_util::sync::CancellationToken,
+    mcp_servers: Vec<serde_json::Value>,
 ) -> ExternalTurnRequest {
     ExternalTurnRequest {
         prompt,
@@ -43,6 +47,40 @@ fn external_turn_request(
         model: binding.model.clone(),
         thinking_level: binding.thinking_level.clone(),
         cancel,
+        mcp_servers,
+    }
+}
+
+/// 本轮要挂给对端的 PAI MCP 服务条目：HTTP 形态、按会话 id 分流。
+///
+/// 非 ACP 通道没有 `mcpServers` 参数位置，直接返回空数组（不打日志，那是常态不是故障）。
+/// 端点没就绪（启动失败）同样返回空数组，但打一条 warn——对端这一轮只是没有队伍工具，
+/// 不能因为挂不上就整轮失败。
+fn pai_mcp_servers_for_turn(
+    binding: &ExternalAgentBinding,
+    conversation_id: &str,
+) -> Vec<serde_json::Value> {
+    if !backend_uses_acp(binding.backend.trim(), binding.program.as_deref()) {
+        return Vec::new();
+    }
+    match pai_mcp_endpoint() {
+        Some(endpoint) => vec![serde_json::json!({
+            "type": "http",
+            "name": "pai",
+            "url": format!(
+                "http://127.0.0.1:{}/mcp/{}/{}",
+                endpoint.port,
+                endpoint.token,
+                conversation_id.trim(),
+            ),
+            "headers": [],
+        })],
+        None => {
+            runtime_log_warn(format!(
+                "[外部智能体] 跳过 任务=挂载PAI工具 会话={conversation_id} 原因=PAI MCP端点未就绪，本轮不挂载队伍工具"
+            ));
+            Vec::new()
+        }
     }
 }
 
@@ -1069,12 +1107,19 @@ fn external_agent_todo_items(
 /// 把对端待办工具的这一次调用同步进会话待办，让界面清单跟着对端进度走。
 ///
 /// 失败只记日志：待办渲染不上不该把这一轮的工具事件和正文一起拖下水。
+///
+/// PAI 自己的 `update_todo`（经 MCP 端点调用）让位给执行器本身：它已经把清单写了，
+/// 旁路再写同一份就是重复写。对方自带的 `TodoWrite` / `update_steps` 没有对应的
+/// PAI 执行器，仍走旁路——关掉整条旁路会让非 ACP 通道的待办进度直接没了。
 fn sync_external_agent_todos(
     state: &AppState,
     conversation_id: &str,
     name: &str,
     input: &serde_json::Value,
 ) {
+    if pai_mcp_is_pai_update_todo(name) {
+        return;
+    }
     let Some(items) = external_agent_todo_items(name, input) else {
         return;
     };
@@ -1353,6 +1398,7 @@ async fn run_external_turn(
         cwd,
         resume_session_id,
         cancel.clone(),
+        pai_mcp_servers_for_turn(binding, &conversation_id),
     );
     let mut runner = tokio::spawn(async move { client.run_turn(turn, tx).await });
 
