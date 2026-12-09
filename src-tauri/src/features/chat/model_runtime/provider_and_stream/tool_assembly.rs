@@ -964,6 +964,16 @@ fn discoverable_runtime_tools_for_session(
         runtime_log_debug("[工具] Schema缓存为空，尝试按当前可发现能力重建".to_string());
         discoverable_tools = refresh_global_tool_schema_cache(state);
     }
+    // 已退役工具：全局撤下，任何身份都拿不到。
+    // `get_session` / `inform_session` 是「跨会话查询与投递」时代的产物，现在会话间
+    // 协作走队伍（team_send / team_report），对外投递走远程渠道，留着只会让模型在
+    // 「往哪个会话发」上做无意义的选择。
+    const RETIRED_TOOL_NAMES: [&str; 2] = ["get_session", "inform_session"];
+    discoverable_tools.retain(|tool| {
+        !RETIRED_TOOL_NAMES
+            .iter()
+            .any(|name| tool.definition.name.trim().eq_ignore_ascii_case(name))
+    });
     // 电脑使用总开关：关闭时不提供 operate 工具（模型看不到、调不了）
     let desktop_operate_enabled = state_read_config_cached(state)
         .map(|config| config.desktop_operate_enabled)

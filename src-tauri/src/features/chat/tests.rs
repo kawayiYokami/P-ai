@@ -8666,14 +8666,17 @@
     }
 
     #[test]
-    fn team_member_session_should_not_mount_inform_session() {
+    fn retired_session_tools_should_not_mount_for_any_role() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-leader");
-        // 对照面：队长会话确实挂得到这个工具，否则下面的负面断言没有意义。
         let leader_tools = mounted_all_tools(&team_assembly(&state, &team_session_id(&leader.id)));
         assert!(
-            leader_tools.iter().any(|name| name == "inform_session"),
-            "队长会话应挂载 inform_session：{leader_tools:?}"
+            !leader_tools.iter().any(|name| name == "inform_session"),
+            "队长会话也不该挂已退役的 inform_session：{leader_tools:?}"
+        );
+        assert!(
+            !leader_tools.iter().any(|name| name == "get_session"),
+            "队长会话也不该挂已退役的 get_session：{leader_tools:?}"
         );
 
         let output = recruit_member(&state, &leader.id, "李工");
@@ -8688,7 +8691,11 @@
         );
         assert!(
             !member_tools.iter().any(|name| name == "inform_session"),
-            "队员会话不该挂会话间通知工具：{member_tools:?}"
+            "队员会话不该挂已退役的 inform_session：{member_tools:?}"
+        );
+        assert!(
+            !member_tools.iter().any(|name| name == "get_session"),
+            "队员会话不该挂已退役的 get_session：{member_tools:?}"
         );
     }
 
@@ -11844,18 +11851,19 @@
     #[test]
     fn empty_tool_rule_file_should_produce_no_line() {
         // 内容文件留空，就代表这个工具不注入任何陈列。
-        for tool_id in [
-            "file_edit",
-            "write",
-            "update",
-            "delete",
-            "move",
-            "get_session",
-            "inform_session",
-        ] {
+        for tool_id in ["get_session", "inform_session"] {
             assert!(
                 build_builtin_tool_rule_block(tool_id, ToolRuleOptions::default()).is_empty(),
                 "{tool_id} 不该产出陈列"
+            );
+        }
+        // 对照组：file-edit.md 已有内容，且 write / update / delete / move 四个工具
+        // 共用这一份规则文件，必须都产出陈列——否则上面那条「空文件」断言可能只是
+        // 因为装载路径断了，而不是文件真的空。
+        for tool_id in ["file_edit", "write", "update", "delete", "move"] {
+            assert!(
+                !build_builtin_tool_rule_block(tool_id, ToolRuleOptions::default()).is_empty(),
+                "{tool_id} 共用已有内容的 file-edit.md，不该是空陈列"
             );
         }
     }
