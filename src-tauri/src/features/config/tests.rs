@@ -3302,7 +3302,7 @@ maxOutputTokens = 8192
     }
 
     #[test]
-    fn disabling_external_agent_in_use_is_refused_and_keeps_the_file() {
+    fn disabling_external_agent_in_use_is_allowed() {
         let state = config_test_state();
         let program = fake_external_cli("claude");
         crate::set_external_agent_enabled_inner(&state, "claude", &program, "外部 C", None, None, true)
@@ -3315,22 +3315,17 @@ maxOutputTokens = 8192
         conversation.agent_id = agent.id.clone();
         state_write_conversation_cached(&state, &conversation).expect("写会话");
 
-        let err = crate::set_external_agent_enabled_inner(
+        // 会话引用不再挡停用：会话端会自己显示「接管人不可用」并给出换人入口，
+        // 拦住只会让会话删不掉、智能体也永远停不掉。
+        crate::set_external_agent_enabled_inner(
             &state, "claude", &program, "外部 C", None, None, false,
         )
-        .expect_err("被会话引用必须拒绝停用");
-        match err {
-            crate::ExternalAgentToggleError::AgentInUse {
-                agent_id,
-                conversation_ids,
-            } => {
-                assert_eq!(agent_id, agent.id);
-                assert_eq!(conversation_ids, vec!["conv-uses-external".to_string()]);
-            }
-            other => panic!("期望 AgentInUse，实际 {other:?}"),
-        }
-        assert!(file_path.is_file(), "拒绝停用时文件不能被删");
-        assert_eq!(agents_by_program(&state, &program).len(), 1);
+        .expect("有会话引用也要能停用");
+        assert!(!file_path.is_file(), "停用后人格文件应当一起删掉");
+        assert!(
+            agents_by_program(&state, &program).is_empty(),
+            "停用后不该再有这份人格"
+        );
     }
 
     #[test]

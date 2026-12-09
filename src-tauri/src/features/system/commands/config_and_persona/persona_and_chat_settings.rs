@@ -1332,18 +1332,13 @@ fn set_agent_primary_api_config_inner(
 
 /// 启用 / 停用外部智能体时的失败分类。
 ///
-/// 前两类需要展示给用户（找不到 CLI、正被会话使用），第三类是内部缺陷：读写人格配置失败。
+/// 第一类需要展示给用户（找不到 CLI），第二类是内部缺陷：读写人格配置失败。
 /// 不用 `String` 承载，是因为调用方要按类别决定提示文案与能否重试，而不是解析文本。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 enum ExternalAgentToggleError {
     /// 找不到这条 CLI：名字在 PATH 上解析不到，也不是一个存在的绝对路径。
     CliNotFound { backend: String, program: String },
-    /// 这个人格正被会话使用。删掉会让那些会话指向一个不存在的人格，所以拒绝停用。
-    AgentInUse {
-        agent_id: String,
-        conversation_ids: Vec<String>,
-    },
     /// 读写人格配置失败（内部缺陷）。
     Storage { message: String },
 }
@@ -1354,14 +1349,6 @@ impl std::fmt::Display for ExternalAgentToggleError {
             Self::CliNotFound { backend, program } => {
                 write!(f, "找不到外部 CLI：backend={backend} program={program}")
             }
-            Self::AgentInUse {
-                agent_id,
-                conversation_ids,
-            } => write!(
-                f,
-                "人格 {agent_id} 正被 {} 个会话使用，不能停用",
-                conversation_ids.len()
-            ),
             Self::Storage { message } => write!(f, "读写人格配置失败：{message}"),
         }
     }
@@ -1508,12 +1495,17 @@ fn set_external_agent_enabled_inner(
             return Ok(());
         };
         let agent_id = agents[index].id.trim().to_string();
-        let in_use = conversations_using_agent(state, &agent_id)?;
-        if !in_use.is_empty() {
-            return Err(ExternalAgentToggleError::AgentInUse {
-                agent_id,
-                conversation_ids: in_use,
-            });
+        // 停用不拦：仍有会话挂在这个智能体下时，会话端会自己显示「接管人不可用」并给出换人入口。
+        // 拦住停用只会把人卡进死结——会话删不掉，智能体也就永远停不掉。这里只留痕备查。
+        match conversations_using_agent(state, &agent_id) {
+            Ok(in_use) if !in_use.is_empty() => runtime_log_warn(format!(
+                "[外部智能体] 完成 任务=停用 状态=仍有会话挂在该智能体下 数量={} agent={agent_id}",
+                in_use.len()
+            )),
+            Ok(_) => {}
+            Err(err) => runtime_log_warn(format!(
+                "[外部智能体] 失败 任务=停用前统计占用 原因={err} agent={agent_id}"
+            )),
         }
         agents.remove(index);
         // 落盘走既有路径：write_agents_dir 会把这个 id 的文件一起清掉。

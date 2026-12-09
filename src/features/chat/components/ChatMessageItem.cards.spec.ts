@@ -3,8 +3,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, nextTick } from "vue";
 import { i18n } from "../../../i18n";
 import type { ChatMessageBlock } from "../../../types/app";
-import type { NormalizedTodo } from "./ConversationTodoDropdown.vue";
 import ChatMessageItem from "./ChatMessageItem.vue";
+
+// 与 ConversationTodoDropdown.vue 里的 NormalizedTodo 同形。
+// 不能写成 `import type { NormalizedTodo } from "./ConversationTodoDropdown.vue"`：
+// 纯 tsc 走 `*.vue` 的通配声明，那里只有 default 导出，取名会在 `pnpm build` 阶段报 TS2614。
+type NormalizedTodo = { content: string; status: "pending" | "in_progress" | "completed" };
 
 vi.setConfig({ testTimeout: 30000 });
 

@@ -148,7 +148,6 @@ const EXTERNAL_AGENT_ERROR_TEXT: Record<string, string> = {
   agentNotFound: "找不到这个智能体。",
   notExternalAgent: "这个智能体不是外部执行者。",
   cliNotFound: "找不到这条 CLI。",
-  agentInUse: "这个智能体还有会话挂在名下，不能停用。",
   storage: "读写外部智能体配置失败。",
 };
 
