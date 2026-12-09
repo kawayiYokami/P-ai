@@ -303,20 +303,21 @@ fn stream_cache_current_block_mut(cache: &mut ConversationStreamRuntimeCache) ->
     &mut cache.stream_blocks[index]
 }
 
-fn stream_block_has_inline_tool_marker(text: &str, tool_call_id: &str) -> bool {
-    !tool_call_id.trim().is_empty() && text.contains(&format!("[toolcall:{}]", tool_call_id.trim()))
-}
-
 fn append_stream_text_block(cache: &mut ConversationStreamRuntimeCache, delta: &str) {
     if delta.is_empty() {
         return;
     }
-    // 工具标记后的新正文：切新块，与前端 appendTextDeltaToStreamBlocks 一致。
-    // 块间边界由前端拼接层按「前段含工具标记」注入占位符。
-    let should_break = cache
-        .stream_blocks
-        .last()
-        .is_some_and(|block| block.pending_text_break && !block.text.trim().is_empty());
+    // 思维链块与正文块分离，工具块与后续正文块分离，确保按时间顺序拆分为独立气泡
+    // （与前端 appendTextDeltaToStreamBlocks 保持同一语义，不再注入已废弃的 [toolcall:*] 标记）。
+    let should_break = cache.stream_blocks.last().is_some_and(|block| {
+        let need_new_block_for_reasoning = !block.reasoning.trim().is_empty()
+            && block.text.trim().is_empty()
+            && block.tools.is_empty();
+        let need_new_block_for_tools = !block.tools.is_empty();
+        let need_new_block_for_pending_break =
+            block.pending_text_break && !block.text.trim().is_empty();
+        need_new_block_for_reasoning || need_new_block_for_tools || need_new_block_for_pending_break
+    });
     if should_break {
         cache.stream_blocks.push(AssistantStreamBlock::default());
     }
@@ -368,43 +369,17 @@ fn apply_tool_result_to_stream_blocks(
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
-    for block_index in 0..cache.stream_blocks.len() {
-        let Some(tool_index) = cache.stream_blocks[block_index]
+    for block in &mut cache.stream_blocks {
+        let Some(tool) = block
             .tools
-            .iter()
+            .iter_mut()
             .find(|tool| tool.tool_call_id.trim() == tool_call_id)
-            .map(|tool| {
-                cache.stream_blocks[block_index]
-                    .tools
-                    .iter()
-                    .position(|item| item.tool_call_id.trim() == tool.tool_call_id.trim())
-                    .unwrap_or(0)
-            }) else {
+        else {
             continue;
         };
-        cache.stream_blocks[block_index].tools[tool_index].result_text = result_text.clone();
-        cache.stream_blocks[block_index].tools[tool_index].status = "done".to_string();
-
-        let mut target_index = block_index;
-        if cache.stream_blocks[target_index].text.trim().is_empty() {
-            for index in (0..block_index).rev() {
-                if cache.stream_blocks[index].text.trim().is_empty() {
-                    continue;
-                }
-                target_index = index;
-                break;
-            }
-        }
-        let current_text = cache.stream_blocks[target_index].text.clone();
-        if !stream_block_has_inline_tool_marker(&current_text, tool_call_id) {
-            // 模型 delta 常以换行结尾；尾随空白会让渲染层 pre-wrap 段落把标记徽章顶到下一行
-            cache.stream_blocks[target_index].text = if current_text.trim().is_empty() {
-                format!("[toolcall:{}]", tool_call_id)
-            } else {
-                format!("{} [toolcall:{}]", current_text.trim_end(), tool_call_id)
-            };
-            cache.stream_blocks[target_index].pending_text_break = true;
-        }
+        tool.result_text = result_text;
+        tool.status = "done".to_string();
+        block.pending_text_break = true;
         return;
     }
 }
@@ -454,20 +429,32 @@ fn apply_assistant_tool_event_to_stream_blocks(
     let Ok(event) = serde_json::from_str::<Value>(message) else {
         return;
     };
+    let assistant_text_raw = event
+        .get("content")
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    let assistant_text = assistant_text_raw.trim();
     let reasoning = event
         .get("reasoning_content")
         .and_then(Value::as_str)
         .map(str::trim)
         .unwrap_or("");
     let tools = assistant_tool_event_calls(&event);
-    if reasoning.is_empty() && tools.is_empty() {
+    if assistant_text.is_empty() && reasoning.is_empty() && tools.is_empty() {
         return;
     }
-    if (!reasoning.is_empty())
-        && cache
-            .stream_blocks
-            .last()
-            .is_some_and(|block| !block.text.trim().is_empty())
+    let last_text_trimmed = cache
+        .stream_blocks
+        .last()
+        .map(|block| block.text.trim())
+        .unwrap_or("");
+    let last_has_tools = cache
+        .stream_blocks
+        .last()
+        .is_some_and(|block| !block.tools.is_empty());
+    let duplicates_last_text = !assistant_text.is_empty() && last_text_trimmed == assistant_text;
+    if ((!assistant_text.is_empty() && !duplicates_last_text) || !reasoning.is_empty())
+        && (!last_text_trimmed.is_empty() || last_has_tools)
     {
         cache.stream_blocks.push(AssistantStreamBlock::default());
     }
@@ -476,6 +463,9 @@ fn apply_assistant_tool_event_to_stream_blocks(
     }
     let target_index = {
         let block = stream_cache_current_block_mut(cache);
+        if !assistant_text.is_empty() && block.text.trim().is_empty() {
+            block.text.push_str(assistant_text_raw);
+        }
         if !reasoning.is_empty() && block.reasoning.trim().is_empty() {
             block.reasoning.push_str(reasoning);
         }
@@ -497,6 +487,7 @@ fn apply_assistant_tool_event_to_stream_blocks(
         }
         if let Some(block) = cache.stream_blocks.get_mut(target_index) {
             block.tools.push(tool);
+            block.pending_text_break = true;
         }
     }
 }
@@ -678,7 +669,7 @@ mod scheduler_stream_block_tests {
     }
 
     #[test]
-    fn assistant_tool_result_should_complete_existing_stream_tool() {
+    fn assistant_tool_result_should_complete_existing_stream_tool_without_inline_marker() {
         let mut cache = ConversationStreamRuntimeCache::default();
         append_stream_text_block(&mut cache, "先说明要等待。");
         apply_assistant_tool_event_to_stream_blocks(
@@ -711,47 +702,25 @@ mod scheduler_stream_block_tests {
         assert_eq!(cache.stream_blocks[0].tools.len(), 1);
         assert_eq!(cache.stream_blocks[0].tools[0].result_text, "等待完成");
         assert_eq!(cache.stream_blocks[0].tools[0].status, "done");
-        assert_eq!(cache.stream_blocks[0].text, "先说明要等待。 [toolcall:call-wait]");
+        assert_eq!(cache.stream_blocks[0].text, "先说明要等待。");
         assert!(cache.stream_blocks[0].pending_text_break);
     }
 
     #[test]
-    fn assistant_tool_result_should_trim_trailing_whitespace_before_inline_marker() {
+    fn reasoning_followed_by_text_should_split_into_separate_stream_blocks() {
         let mut cache = ConversationStreamRuntimeCache::default();
-        append_stream_text_block(&mut cache, "先说明要等待。\n");
-        apply_assistant_tool_event_to_stream_blocks(
-            &mut cache,
-            &serde_json::json!({
-                "role": "assistant",
-                "content": Value::Null,
-                "tool_calls": [{
-                    "id": "call-wait",
-                    "type": "function",
-                    "function": {
-                        "name": "operate",
-                        "arguments": "{\"method\":\"wait3\"}"
-                    }
-                }]
-            })
-            .to_string(),
-        );
-        apply_tool_result_to_stream_blocks(
-            &mut cache,
-            &serde_json::json!({
-                "role": "tool",
-                "tool_call_id": "call-wait",
-                "content": "等待完成"
-            })
-            .to_string(),
-        );
+        append_stream_reasoning_block(&mut cache, "先思考一下。");
+        append_stream_text_block(&mut cache, "再输出正文。");
 
-        assert_eq!(cache.stream_blocks.len(), 1);
-        assert_eq!(cache.stream_blocks[0].text, "先说明要等待。 [toolcall:call-wait]");
-        assert!(cache.stream_blocks[0].pending_text_break);
+        assert_eq!(cache.stream_blocks.len(), 2);
+        assert_eq!(cache.stream_blocks[0].reasoning, "先思考一下。");
+        assert!(cache.stream_blocks[0].text.is_empty());
+        assert_eq!(cache.stream_blocks[1].text, "再输出正文。");
+        assert!(!cache.stream_blocks[1].pending_text_break);
     }
 
     #[test]
-    fn multiple_tool_results_should_keep_multiple_inline_markers_and_following_text_break() {
+    fn multiple_tool_results_should_break_following_text_into_new_block() {
         let mut cache = ConversationStreamRuntimeCache::default();
         append_stream_text_block(&mut cache, "先说明要并发读取。");
         apply_assistant_tool_event_to_stream_blocks(
@@ -798,17 +767,14 @@ mod scheduler_stream_block_tests {
         append_stream_text_block(&mut cache, "下面继续正文。");
 
         assert_eq!(cache.stream_blocks.len(), 2);
-        assert_eq!(
-            cache.stream_blocks[0].text,
-            "先说明要并发读取。 [toolcall:call-a] [toolcall:call-b]"
-        );
+        assert_eq!(cache.stream_blocks[0].text, "先说明要并发读取。");
         assert!(cache.stream_blocks[0].pending_text_break);
         assert_eq!(cache.stream_blocks[1].text, "下面继续正文。");
         assert!(!cache.stream_blocks[1].pending_text_break);
     }
 
     #[test]
-    fn tool_result_without_prior_text_should_still_render_marker_before_later_text() {
+    fn tool_result_without_prior_text_should_start_new_block_for_later_text() {
         let mut cache = ConversationStreamRuntimeCache::default();
         apply_assistant_tool_event_to_stream_blocks(
             &mut cache,
@@ -838,10 +804,82 @@ mod scheduler_stream_block_tests {
         append_stream_text_block(&mut cache, "后面才开始正文。");
 
         assert_eq!(cache.stream_blocks.len(), 2);
-        assert_eq!(cache.stream_blocks[0].text, "[toolcall:call-first]");
+        assert!(cache.stream_blocks[0].text.is_empty());
         assert!(cache.stream_blocks[0].pending_text_break);
         assert_eq!(cache.stream_blocks[1].text, "后面才开始正文。");
         assert!(!cache.stream_blocks[1].pending_text_break);
+    }
+
+    #[test]
+    fn post_tool_text_after_earlier_text_block_must_not_leak_into_tool_block() {
+        let mut cache = ConversationStreamRuntimeCache::default();
+        append_stream_text_block(&mut cache, "前序正文");
+        apply_assistant_tool_event_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "assistant",
+                "content": Value::Null,
+                "tool_calls": [{
+                    "id": "call-1",
+                    "type": "function",
+                    "function": {
+                        "name": "read",
+                        "arguments": "{\"path\":\"a.ts\"}"
+                    }
+                }]
+            })
+            .to_string(),
+        );
+        apply_tool_result_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "tool",
+                "tool_call_id": "call-1",
+                "content": "ok"
+            })
+            .to_string(),
+        );
+
+        append_stream_reasoning_block(&mut cache, "Inspecting required shot args");
+        apply_assistant_tool_event_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "assistant",
+                "content": Value::Null,
+                "tool_calls": [{
+                    "id": "call-2",
+                    "type": "function",
+                    "function": {
+                        "name": "exec",
+                        "arguments": "{\"cmd\":\"shot\"}"
+                    }
+                }]
+            })
+            .to_string(),
+        );
+        apply_tool_result_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "tool",
+                "tool_call_id": "call-2",
+                "content": "done"
+            })
+            .to_string(),
+        );
+
+        append_stream_text_block(&mut cache, "**你看到的是对");
+        append_stream_text_block(&mut cache, "的，当前这局没有加载新版扩展。**");
+
+        assert_eq!(cache.stream_blocks.len(), 3);
+        assert_eq!(cache.stream_blocks[0].text, "前序正文");
+        assert_eq!(cache.stream_blocks[1].reasoning, "Inspecting required shot args");
+        assert!(cache.stream_blocks[1].text.is_empty());
+        assert_eq!(cache.stream_blocks[1].tools.len(), 1);
+        assert_eq!(
+            cache.stream_blocks[2].text,
+            "**你看到的是对的，当前这局没有加载新版扩展。**"
+        );
+        assert!(cache.stream_blocks[2].tools.is_empty());
     }
 
     #[test]
