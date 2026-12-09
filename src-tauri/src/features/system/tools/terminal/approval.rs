@@ -370,10 +370,11 @@ fn normalize_terminal_approval_reason(reason: Option<&str>) -> Option<String> {
 }
 
 fn format_terminal_denied_message(base: &str, decision: &TerminalApprovalDecision) -> String {
+    let stop = "本轮停止执行该命令，等待用户下一步指示，不要自动重试。";
     if let Some(reason) = decision.reason.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-        format!("{base} 拒绝原因：{reason}")
+        format!("{base} 拒绝原因：{reason} {stop}")
     } else {
-        base.to_string()
+        format!("{base} {stop}")
     }
 }
 
