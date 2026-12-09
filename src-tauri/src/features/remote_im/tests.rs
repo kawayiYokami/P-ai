@@ -7600,7 +7600,7 @@
                 "zh-CN",
             )
             .as_deref(),
-            Some("请在 20 个字内进行回应。")
+            Some("<system-reminder>\n尽量简短，通常一两句话、约 20 字说清；复杂或用户要求展开时可适当超出，以讲清为准。直接给最佳结论，不讲正反面，省去推理。\n</system-reminder>")
         );
         assert_eq!(
             remote_im_reply_length_prompt_block(
@@ -7611,7 +7611,7 @@
                 "zh-CN",
             )
             .as_deref(),
-            Some("请认真回答，最多 200 字。")
+            Some("<system-reminder>\n先给结论，再给必要依据，约 200 字为宜；确需展开可超出，讲清即可，不注水、不重复。分析类直接给最佳结论与关键推理，不讲正反面。\n</system-reminder>")
         );
         assert_eq!(
             remote_im_reply_length_prompt_block(
@@ -7622,7 +7622,7 @@
                 "en-US",
             )
             .as_deref(),
-            Some("Reply within 30 characters.")
+            Some("<system-reminder>\nKeep it short — usually one or two sentences, about 30 characters; go longer when it's genuinely complex or the user asks for more, as long as it stays clear. Give the best conclusion you hold, don't argue both sides, skip the reasoning.\n</system-reminder>")
         );
         assert_eq!(
             remote_im_reply_length_prompt_block(
@@ -7633,7 +7633,7 @@
                 "en-US",
             )
             .as_deref(),
-            Some("Answer carefully in at most 120 characters.")
+            Some("<system-reminder>\nStart with the conclusion, then only the necessary evidence, about 120 characters; expand if it genuinely needs more, keep it clear, don't pad or repeat. For analysis, give the best conclusion and the key reasoning, don't argue both sides.\n</system-reminder>")
         );
         // max_chars = 0 不注入，保留原有 meta_text。
         let zero = RemoteImReplyLengthConstraint {
@@ -7848,7 +7848,7 @@
         );
         assert_eq!(
             append_remote_im_reply_length_to_meta_text("user-meta", normal_constraint, "zh-CN"),
-            "user-meta\n请在 20 个字内进行回应。"
+            "<system-reminder>\n尽量简短，通常一两句话、约 20 字说清；复杂或用户要求展开时可适当超出，以讲清为准。直接给最佳结论，不讲正反面，省去推理。\n</system-reminder>\nuser-meta"
         );
 
         let focus_constraint = focus_event
@@ -7864,7 +7864,7 @@
         );
         assert_eq!(
             append_remote_im_reply_length_to_meta_text("user-meta", focus_constraint, "zh-CN"),
-            "user-meta\n请认真回答，最多 200 字。"
+            "<system-reminder>\n先给结论，再给必要依据，约 200 字为宜；确需展开可超出，讲清即可，不注水、不重复。分析类直接给最佳结论与关键推理，不讲正反面。\n</system-reminder>\nuser-meta"
         );
 
         let _ = std::fs::remove_dir_all(app_root_from_data_path(&state.data_path));

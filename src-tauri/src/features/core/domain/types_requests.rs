@@ -202,6 +202,10 @@ struct RemoteImReplyLengthConstraint {
 }
 
 /// 生成注入到当轮用户元信息层的远程群聊回复长度提醒文案；`max_chars == 0` 时返回 `None` 表示不注入。
+///
+/// 文案与天使之心的焦点/常规档对齐：字数只是目标量级，明确允许复杂问题适度超出，
+/// 同时带上「先结论再依据、不要正反面讲解」这类行为指令——只给硬上限会让模型在字数处
+/// 截断一个本该展开的分析。
 fn remote_im_reply_length_prompt_block(
     constraint: RemoteImReplyLengthConstraint,
     ui_language: &str,
@@ -213,36 +217,47 @@ fn remote_im_reply_length_prompt_block(
     let lang = ui_language.trim().to_ascii_lowercase();
     let text = if lang.starts_with("en") {
         match constraint.mode {
-            RemoteImReplyLengthMode::Normal => {
-                format!("Reply within {max_chars} characters.")
-            }
-            RemoteImReplyLengthMode::Focus => {
-                format!("Answer carefully in at most {max_chars} characters.")
-            }
+            RemoteImReplyLengthMode::Normal => format!(
+                "Keep it short — usually one or two sentences, about {max_chars} characters; go longer when it's \
+genuinely complex or the user asks for more, as long as it stays clear. Give the best conclusion you hold, \
+don't argue both sides, skip the reasoning."
+            ),
+            RemoteImReplyLengthMode::Focus => format!(
+                "Start with the conclusion, then only the necessary evidence, about {max_chars} characters; expand \
+if it genuinely needs more, keep it clear, don't pad or repeat. For analysis, give the best conclusion and the \
+key reasoning, don't argue both sides."
+            ),
         }
     } else if lang == "zh-tw" || lang == "zh-hant" {
         match constraint.mode {
-            RemoteImReplyLengthMode::Normal => {
-                format!("請在 {max_chars} 個字內進行回應。")
-            }
-            RemoteImReplyLengthMode::Focus => {
-                format!("請認真回答，最多 {max_chars} 字。")
-            }
+            RemoteImReplyLengthMode::Normal => format!(
+                "盡量簡短，通常一兩句話、約 {max_chars} 字說清；複雜或使用者要求展開時可適當超出，以講清為準。\
+直接給最佳結論，不講正反面，省去推理。"
+            ),
+            RemoteImReplyLengthMode::Focus => format!(
+                "先給結論，再給必要依據，約 {max_chars} 字為宜；確需展開可超出，講清即可，不注水、不重複。\
+分析類直接給最佳結論與關鍵推理，不講正反面。"
+            ),
         }
     } else {
         match constraint.mode {
-            RemoteImReplyLengthMode::Normal => {
-                format!("请在 {max_chars} 个字内进行回应。")
-            }
-            RemoteImReplyLengthMode::Focus => {
-                format!("请认真回答，最多 {max_chars} 字。")
-            }
+            RemoteImReplyLengthMode::Normal => format!(
+                "尽量简短，通常一两句话、约 {max_chars} 字说清；复杂或用户要求展开时可适当超出，以讲清为准。\
+直接给最佳结论，不讲正反面，省去推理。"
+            ),
+            RemoteImReplyLengthMode::Focus => format!(
+                "先给结论，再给必要依据，约 {max_chars} 字为宜；确需展开可超出，讲清即可，不注水、不重复。\
+分析类直接给最佳结论与关键推理，不讲正反面。"
+            ),
         }
     };
-    Some(text)
+    Some(format!("<system-reminder>\n{text}\n</system-reminder>"))
 }
 
-/// 将远程群聊回复长度提醒（若有效）追加到当轮用户元信息文本末尾。
+/// 将远程群聊回复长度提醒（若有效）放到当轮用户元信息文本前面。
+///
+/// 放前面是因为提醒约束的是「怎么回话」，元信息描述的是「这是谁在什么时候说的」；
+/// 两者顺序颠倒时，模型会先读到一堆身份信息才看到要求，容易把提醒当成正文的一部分。
 fn append_remote_im_reply_length_to_meta_text(
     existing_meta: &str,
     constraint: Option<RemoteImReplyLengthConstraint>,
@@ -257,7 +272,7 @@ fn append_remote_im_reply_length_to_meta_text(
     if trimmed_existing.is_empty() {
         length_block
     } else {
-        format!("{trimmed_existing}\n{length_block}")
+        format!("{length_block}\n{trimmed_existing}")
     }
 }
 
