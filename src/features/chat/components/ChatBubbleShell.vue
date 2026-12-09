@@ -6,6 +6,14 @@
           <slot />
         </div>
 
+        <div
+          v-if="$slots.cards"
+          class="ecall-chat-bubble-cards"
+          :class="{ 'ecall-chat-bubble-cards-with-content': !contentEmpty }"
+        >
+          <slot name="cards" />
+        </div>
+
         <div v-if="$slots.footer" class="ecall-chat-bubble-footer">
           <slot name="footer" />
         </div>
@@ -47,6 +55,14 @@
       <div class="ecall-chat-bubble-body">
         <div class="ecall-chat-bubble-surface" :style="surfaceStyle">
           <slot />
+        </div>
+
+        <div
+          v-if="$slots.cards"
+          class="ecall-chat-bubble-cards"
+          :class="{ 'ecall-chat-bubble-cards-with-content': !contentEmpty }"
+        >
+          <slot name="cards" />
         </div>
 
         <div v-if="$slots.footer" class="ecall-chat-bubble-footer">
@@ -353,6 +369,18 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 
 .ecall-chat-bubble-activity {
   width: 100%;
+}
+
+.ecall-chat-bubble-cards {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.ecall-chat-bubble-cards-with-content {
+  margin-top: 0.5rem;
 }
 
 /* 展开区与气泡左缘对齐，无额外偏移 */

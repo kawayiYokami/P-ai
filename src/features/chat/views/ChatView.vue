@@ -87,14 +87,6 @@
 
         <div class="relative flex min-h-0 flex-1 overflow-hidden">
           <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" @mouseenter="chatScrollbarRef?.reveal()" @mouseleave="chatScrollbarRef?.hide()">
-          <Transition name="todo-bar-slide">
-            <div
-              v-if="showConversationTodoBar"
-              class="pointer-events-none absolute inset-x-0 top-0 z-20 flex justify-center px-3 pt-0"
-            >
-              <ConversationTodoDropdown :todos="normalizedConversationTodos" :persona-name="personaName" />
-            </div>
-          </Transition>
           <div
             ref="scrollContainer"
             class="ecall-chat-scroll-container relative flex flex-1 min-h-0 flex-col overflow-x-hidden overflow-y-auto px-0"
@@ -191,7 +183,7 @@
                       </span>
                     </div>
                     <div v-else-if="item.kind === 'message'"
-                      v-memo="[...messageMemoKey(item.block, item.renderId, item.blockIndex, item.compactWithPrevious), agentNameMapSignature]">
+                      v-memo="[...messageMemoKey(item.block, item.renderId, item.blockIndex, item.compactWithPrevious), agentNameMapSignature, item.id === lastMessageRenderItemId, item.id === lastMessageRenderItemId ? normalizedConversationTodos : EMPTY_TODOS]">
                       <div class="ecall-elastic-item-shell">
                         <ChatMessageItem
                           :active-conversation-id="activeConversationId" :block="item.block"
@@ -209,6 +201,7 @@
                           :current-workspace-root-path="currentWorkspaceRootPath"
                           :current-theme="currentTheme"
                           :disable-recall-and-branch-actions="activeConversationIsSystemNotification"
+                          :conversation-todos="item.id === lastMessageRenderItemId ? normalizedConversationTodos : EMPTY_TODOS"
                           @create-conversation-branch-from-turn="$emit('createConversationBranchFromTurn', $event)"
                           @recall-turn="$emit('recallTurn', $event)" @regenerate-turn="$emit('regenerateTurn', $event)"
                           @confirm-plan="$emit('confirmPlan', $event)"
@@ -1159,7 +1152,7 @@ import {
 import ChatImagePreviewDialog from "../components/dialogs/ChatImagePreviewDialog.vue";
 import ChatGoalTaskDialog from "../components/dialogs/ChatGoalTaskDialog.vue";
 import TimerCreateCard from "../components/dialogs/TimerCreateCard.vue";
-import ConversationTodoDropdown from "../components/ConversationTodoDropdown.vue";
+import type { NormalizedTodo } from "../components/ConversationTodoDropdown.vue";
 import CompactionSummaryCard from "../components/CompactionSummaryCard.vue";
 import ConversationAutoPushCard from "../components/ConversationAutoPushCard.vue";
 import { useChatImagePreview } from "../composables/use-chat-image-preview";
@@ -3957,10 +3950,16 @@ onBeforeUnmount(() => {
 // 上下两排不会同时出现（贴底出下排、离底出上排），不需要为上排预留下排的高度；
 // 上排时间线按钮靠 sessionTopColumnOffset 与下排操作条里的那个对齐。
 
-const showConversationTodoBar = computed(() => {
-  const hasActiveOrPending = normalizedConversationTodos.value.some((item) => item.status === "pending" || item.status === "in_progress");
-  if (!hasActiveOrPending) return false;
-  return atConversationBottom.value;
+const EMPTY_TODOS: ReadonlyArray<NormalizedTodo> = Object.freeze([]);
+
+const lastMessageRenderItemId = computed(() => {
+  const list = chatRenderItems.value;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    if (list[i]?.kind === "message") {
+      return list[i].id;
+    }
+  }
+  return "";
 });
 
 // ==================== previous user message jump ====================
@@ -5809,30 +5808,6 @@ onBeforeUnmount(() => {
 
 /* 切页进入动画已提到全局样式（src/style.css 的 .ecall-panel-enter）：
    它只该作用在内容区，作用在整块面板上会把标签条一起缩放淡入。 */
-
-.todo-bar-slide-enter-active,
-.todo-bar-slide-leave-active {
-  transition: opacity 200ms ease, transform 200ms ease;
-}
-
-.todo-bar-slide-enter-from,
-.todo-bar-slide-leave-to {
-  opacity: 0;
-  transform: translateY(-8px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .todo-bar-slide-enter-active,
-  .todo-bar-slide-leave-active {
-    transition: none;
-  }
-
-  .todo-bar-slide-enter-from,
-  .todo-bar-slide-leave-to {
-    opacity: 1;
-    transform: none;
-  }
-}
 
 .chat-status-banner-enter-active,
 .chat-status-banner-leave-active {

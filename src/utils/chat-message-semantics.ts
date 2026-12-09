@@ -723,6 +723,12 @@ function buildBubbleSegmentFromSteps(
   };
 }
 
+const NON_SPLITTING_CARD_TOOL_NAMES = new Set(["wrap_up", "plan"]);
+
+function isNonSplittingCardTool(name: string): boolean {
+  return NON_SPLITTING_CARD_TOOL_NAMES.has(String(name || "").trim().toLowerCase());
+}
+
 function groupTimelineStepsIntoBubbleSegments(
   steps: BubbleTimelineStep[],
   isStreaming: boolean,
@@ -734,20 +740,28 @@ function groupTimelineStepsIntoBubbleSegments(
   }> = [];
   let pendingActivity: ChatActivityItem[] = [];
   let pendingReasoningChars = 0;
+  let mergeNextBodyIntoLastSegment = false;
 
   for (const step of steps) {
     if (step.kind === "reasoning") {
-      pendingActivity.push({
+      const reasoningItem: ChatActivityItem = {
         kind: "reasoning",
         id: step.id,
         text: step.text,
         running: step.running,
-      });
-      pendingReasoningChars += step.charCount;
+      };
+      if (mergeNextBodyIntoLastSegment && rawSegments.length > 0) {
+        const last = rawSegments[rawSegments.length - 1];
+        last.activityItems.push(reasoningItem);
+        last.reasoningCharCount += step.charCount;
+      } else {
+        pendingActivity.push(reasoningItem);
+        pendingReasoningChars += step.charCount;
+      }
       continue;
     }
     if (step.kind === "tool") {
-      pendingActivity.push({
+      const toolItem: ChatActivityItem = {
         kind: "tool",
         id: step.id,
         toolCallId: step.toolCallId,
@@ -757,9 +771,24 @@ function groupTimelineStepsIntoBubbleSegments(
         resultMetadata: step.resultMetadata,
         contentOmitted: step.contentOmitted,
         status: step.status,
-      });
+      };
+      // 卡片型收尾/计划工具只向当前消息挂卡片，不拆开已有的正文气泡
+      if (isNonSplittingCardTool(step.name) && rawSegments.length > 0 && pendingActivity.length === 0) {
+        rawSegments[rawSegments.length - 1].activityItems.push(toolItem);
+        mergeNextBodyIntoLastSegment = true;
+        continue;
+      }
+      mergeNextBodyIntoLastSegment = false;
+      pendingActivity.push(toolItem);
       continue;
     }
+    if (mergeNextBodyIntoLastSegment && rawSegments.length > 0 && pendingActivity.length === 0) {
+      const last = rawSegments[rawSegments.length - 1];
+      last.text = last.text && step.text ? `${last.text}\n\n${step.text}` : (last.text || step.text);
+      mergeNextBodyIntoLastSegment = false;
+      continue;
+    }
+    mergeNextBodyIntoLastSegment = false;
     rawSegments.push({
       text: step.text,
       activityItems: pendingActivity,

@@ -2810,10 +2810,13 @@
       "patchDelete": "删除",
       "patchMove": "移动",
       "patchUpdate": "更新",
+      "todoAdvance": "推进下一步",
       "todoCompleted": "已完成 {count} 项",
+      "todoDoneSteps": "完成第 {steps} 步",
       "todoInProgress": "进行中 {count} 项",
       "todoItems": "共 {count} 项",
       "todoPending": "待处理 {count} 项",
+      "todoStartStep": "开始第 {step} 步",
       "unknownTool": "未知工具",
       "until": "截止到 {time}"
     },

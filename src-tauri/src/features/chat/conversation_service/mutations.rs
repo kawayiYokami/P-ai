@@ -704,7 +704,7 @@ fn read_chat_store_rewind_state_meta_view(
     let mut remaining_last_message_at = None::<String>;
     let mut remaining_last_user_at = None::<String>;
     let mut remaining_last_assistant_at = None::<String>;
-    let mut remaining_todos = None::<Vec<ConversationTodoItem>>;
+    let mut remaining_todos_collector = TodoHistoryCollector::default();
     let mut remaining_body_message_count = 0usize;
     let mut remaining_body_text_length = 0usize;
     let mut remaining_has_context_compaction_message = false;
@@ -751,10 +751,8 @@ fn read_chat_store_rewind_state_meta_view(
             {
                 remaining_last_assistant_at = Some(message.created_at.clone());
             }
-            if remaining_todos.is_none() {
-                if let Some(todos) = latest_todos_from_message_tool_history(message)? {
-                    remaining_todos = Some(todos);
-                }
+            if !remaining_todos_collector.is_resolved() {
+                remaining_todos_collector.feed_message_reversed(message)?;
             }
             if !remaining_has_context_compaction_message
                 && is_context_compaction_message(message, message.role.trim())
@@ -807,8 +805,9 @@ fn read_chat_store_rewind_state_meta_view(
     }
 
     preview_messages_latest_first.reverse();
-    let remaining_todos =
-        remaining_todos.unwrap_or_else(|| conversation_meta.current_todos.clone());
+    let remaining_todos = remaining_todos_collector
+        .finish()?
+        .unwrap_or_else(|| conversation_meta.current_todos.clone());
 
     Ok(ChatStoreRewindState {
         keep_count: rewind_slice.keep_count,

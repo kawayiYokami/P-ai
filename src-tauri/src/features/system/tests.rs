@@ -373,9 +373,9 @@
         .expect("store todos");
 
         assert_eq!(stored.len(), 2);
-        let receipt = todo_response_text(&stored);
-        assert!(receipt.starts_with("→ Add todo MCP server\n○ Run cargo check"));
-        assert!(receipt.contains("清单已更新（已完成 0/2，当前进行中：第 1 步「Add todo MCP server」）"));
+        let receipt = todo_response_text(&stored, true, true);
+        assert_eq!(receipt, "任务清单已展示（共 2 步）。");
+        assert!(!receipt.contains("Add todo MCP server"));
         assert_eq!(
             conversation_todo_list(&state, &conversation_id)
                 .expect("read todos")
@@ -400,21 +400,169 @@
         .expect("clear todos");
 
         assert!(cleared.is_empty());
-        let done_receipt = todo_response_text(&[
-            ConversationTodoItem {
-                content: "Add todo MCP server".to_string(),
-                status: "completed".to_string(),
-            },
-            ConversationTodoItem {
-                content: "Run cargo check".to_string(),
-                status: "completed".to_string(),
-            },
-        ]);
-        assert!(done_receipt.starts_with("✓ Add todo MCP server\n✓ Run cargo check"));
-        assert!(done_receipt.contains("清单已全部完成并收起（2/2）"));
+        let done_receipt = todo_response_text(
+            &[
+                ConversationTodoItem {
+                    content: "Add todo MCP server".to_string(),
+                    status: "completed".to_string(),
+                },
+                ConversationTodoItem {
+                    content: "Run cargo check".to_string(),
+                    status: "completed".to_string(),
+                },
+            ],
+            false,
+            true,
+        );
+        assert!(done_receipt.contains("清单已全部完成（2/2），界面已收起"));
+        assert!(done_receipt.contains("wrap_up"));
         assert!(
             conversation_todo_list(&state, &conversation_id)
                 .expect("read cleared todos")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn builtin_todo_should_support_create_advance_done_start_and_finish_receipts() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conv-todo-lifecycle".to_string();
+        let now = now_iso();
+        let mut data = AppData::default();
+        data.conversations.push(Conversation {
+            short_id: None,
+            questions: Vec::new(),
+            question_next_number: 0,
+            issues: Vec::new(),
+            issue_next_number: 0,
+            loaded_mcp_tools: Vec::new(),
+            id: conversation_id.clone(),
+            title: "todo-lifecycle".to_string(),
+            agent_id: DEFAULT_AGENT_ID.to_string(),
+            bound_conversation_id: None,
+            parent_conversation_id: None,
+            child_conversation_ids: Vec::new(),
+            fork_message_cursor: None,
+            unread_count: 0,
+            conversation_kind: CONVERSATION_KIND_CHAT.to_string(),
+            root_conversation_id: None,
+            delegate_id: None,
+            created_at: now.clone(),
+            updated_at: now,
+            last_user_at: None,
+            last_assistant_at: None,
+            status: "active".to_string(),
+            user_profile_snapshot: String::new(),
+            shell_workspace_path: None,
+            shell_workspaces: Vec::new(),
+            shell_autonomous_mode: false,
+            shell_work_mode: default_shell_work_mode(),
+            shell_work_branch: String::new(),
+            shell_worktree_path: String::new(),
+            shell_recorded_branch: String::new(),
+            archived_at: None,
+            messages: Vec::new(),
+            fast_request_turns: Vec::new(),
+            current_todos: Vec::new(),
+            memory_recall_table: Vec::new(),
+            preferred_api_config_id: None,
+            auto_push_remote_contact_id: None,
+            active_goal: None,
+            team: TeamState::default(),
+            last_error: None,
+            cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
+            is_draft: false,
+        });
+        state_write_app_data_cached(&state, &data).expect("write app data");
+
+        let session_id = format!("{DEFAULT_AGENT_ID}::{conversation_id}");
+        let empty_advance_err = builtin_todo(
+            &state,
+            &session_id,
+            TodoWriteRequest {
+                todos: None,
+                advance: Some(true),
+                done: None,
+                start: None,
+            },
+        )
+        .expect_err("advance without list must fail");
+        assert!(empty_advance_err.contains("请先传入 todos"));
+
+        let create_receipt = builtin_todo(
+            &state,
+            &session_id,
+            TodoWriteRequest {
+                todos: Some(vec![
+                    TodoWireItem {
+                        content: "读取配置".to_string(),
+                        status: "in_progress".to_string(),
+                    },
+                    TodoWireItem {
+                        content: "修改逻辑".to_string(),
+                        status: "pending".to_string(),
+                    },
+                    TodoWireItem {
+                        content: "运行测试".to_string(),
+                        status: "pending".to_string(),
+                    },
+                ]),
+                advance: None,
+                done: None,
+                start: None,
+            },
+        )
+        .expect("create todo list");
+        assert_eq!(create_receipt, "任务清单已展示（共 3 步）。");
+
+        let advance_receipt = builtin_todo(
+            &state,
+            &session_id,
+            TodoWriteRequest {
+                todos: None,
+                advance: Some(true),
+                done: None,
+                start: None,
+            },
+        )
+        .expect("advance to step 2");
+        assert_eq!(advance_receipt, "清单已更新：第 2/3 步进行中（已完成 1/3）。");
+
+        let stored_step2 = get_conversation_runtime_todos(&state, &conversation_id)
+            .expect("read step 2 todos");
+        assert_eq!(stored_step2[0].status, "completed");
+        assert_eq!(stored_step2[1].status, "in_progress");
+        assert_eq!(stored_step2[2].status, "pending");
+
+        let jump_receipt = builtin_todo(
+            &state,
+            &session_id,
+            TodoWriteRequest {
+                todos: None,
+                advance: None,
+                done: Some(vec![2]),
+                start: Some(3),
+            },
+        )
+        .expect("jump to step 3");
+        assert_eq!(jump_receipt, "清单已更新：第 3/3 步进行中（已完成 2/3）。");
+
+        let finish_receipt = builtin_todo(
+            &state,
+            &session_id,
+            TodoWriteRequest {
+                todos: None,
+                advance: Some(true),
+                done: None,
+                start: None,
+            },
+        )
+        .expect("advance final step to completion");
+        assert!(finish_receipt.contains("清单已全部完成（3/3），界面已收起"));
+        assert!(
+            get_conversation_runtime_todos(&state, &conversation_id)
+                .expect("read completed todos")
                 .is_empty()
         );
     }
@@ -493,7 +641,9 @@
             },
         )
         .expect("wrap_up with card");
-        assert!(card_receipt.contains("收尾卡片已展示"));
+        assert!(card_receipt.contains("已展示在下一步卡片中"));
+        assert!(card_receipt.contains("不要在正文里重复提问或复述选项"));
+        assert!(card_receipt.contains("最后一段话写出它"));
         assert!(
             get_conversation_runtime_todos(&state, &conversation_id)
                 .expect("read todos after wrap_up")
@@ -510,7 +660,8 @@
             },
         )
         .expect("wrap_up without card");
-        assert!(status_only_receipt.contains("不绘制操作卡片"));
+        assert!(status_only_receipt.contains("界面不绘制下一步卡片"));
+        assert!(status_only_receipt.contains("最后一段话写出它"));
     }
 
     #[test]

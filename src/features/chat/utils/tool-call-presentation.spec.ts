@@ -63,7 +63,10 @@ function createPresentation(agentNames: Record<string, string> = {}) {
     "status.toolTimeline.teamScopeHistory": "历史队员",
     "status.toolTimeline.actionTodo": "待办清单",
     "status.toolTimeline.actionQuestion": "会话提问",
+    "status.toolTimeline.todoAdvance": "推进下一步",
+    "status.toolTimeline.todoDoneSteps": "完成第 {steps} 步",
     "status.toolTimeline.todoItems": "共 {count} 项",
+    "status.toolTimeline.todoStartStep": "开始第 {step} 步",
     "status.toolTimeline.actionUpdate": "更新",
     "status.toolTimeline.actionWait": "等待",
     "status.toolTimeline.actionWebSearch": "搜索网页",
@@ -662,6 +665,18 @@ describe("createToolCallPresentation", () => {
       argsText: JSON.stringify({ title: "代码调研", summary: "定位时间线与元数据读写路径" }),
     });
     expect(chapter.summary).toBe("代码调研");
+
+    const advanceTodo = presentation.toolCallSemanticPresentation({
+      name: "update_todo",
+      argsText: JSON.stringify({ advance: true }),
+    });
+    expect(advanceTodo.summary).toBe("推进下一步");
+
+    const jumpTodo = presentation.toolCallSemanticPresentation({
+      name: "update_todo",
+      argsText: JSON.stringify({ done: [2], start: 4 }),
+    });
+    expect(jumpTodo.summary).toBe("完成第 2 步 · 开始第 4 步");
   });
 
   it("会话提问：list 只报动作，update 报条数", () => {

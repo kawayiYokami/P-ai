@@ -157,6 +157,43 @@ describe("projectAssistantBubbleSegments 一气泡一正文", () => {
     expect(segments[0]?.text).toBe("纯正文文本");
     expect(projectMessageForDisplay(msg).text).toBe("纯正文文本");
   });
+
+  it("流式期间调用 wrap_up 不拆开当前正文气泡，后续收尾正文合并在同一气泡内", () => {
+    let blocks = appendReasoningDeltaToStreamBlocks([], "思考1");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "先给出结论");
+    blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
+      role: "assistant",
+      content: null,
+      tool_calls: [{
+        id: CALL_A,
+        type: "function",
+        function: { name: "wrap_up", arguments: JSON.stringify({ recap: "已完成", ask: "下一步？", actions: ["继续"] }) },
+      }],
+    }));
+    blocks = applyAssistantToolResultToStreamBlocks(blocks, JSON.stringify({
+      role: "tool",
+      tool_call_id: CALL_A,
+      content: "收尾卡片已展示",
+    }));
+
+    const midStreamMsg: ChatMessage = {
+      id: "m-wrap-stream",
+      role: "assistant",
+      parts: [{ type: "text", text: "" }],
+      contentBlocks: blocks,
+    };
+    const midSegments = projectAssistantBubbleSegments(midStreamMsg, { isStreaming: true });
+    expect(midSegments).toHaveLength(1);
+    expect(midSegments[0]?.text).toBe("先给出结论");
+    expect(midSegments[0]?.toolCalls.map((c) => c.name)).toEqual(["wrap_up"]);
+
+    blocks = appendTextDeltaToStreamBlocks(blocks, "补充一句收尾");
+    const afterStreamMsg: ChatMessage = { ...midStreamMsg, contentBlocks: blocks };
+    const afterSegments = projectAssistantBubbleSegments(afterStreamMsg, { isStreaming: false });
+    expect(afterSegments).toHaveLength(1);
+    expect(afterSegments[0]?.text).toBe("先给出结论\n\n补充一句收尾");
+    expect(afterSegments[0]?.toolCalls.map((c) => c.name)).toEqual(["wrap_up"]);
+  });
 });
 
 describe("streamBlocksToActivityItems 按事件切块后的块粒度出条目", () => {

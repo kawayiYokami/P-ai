@@ -563,6 +563,30 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
           text: formatFullText(action, target),
         };
       }
+      if (obj.advance === true) {
+        const target = toolTimelineText("todoAdvance");
+        return {
+          action,
+          summary: target,
+          text: formatFullText(action, target),
+        };
+      }
+      const doneSteps = Array.isArray(obj.done)
+        ? obj.done.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+        : [];
+      const startStep = Number(obj.start);
+      if (doneSteps.length > 0 || (Number.isInteger(startStep) && startStep > 0)) {
+        const parts = [
+          doneSteps.length > 0 ? toolTimelineText("todoDoneSteps", { steps: doneSteps.join(", ") }) : "",
+          Number.isInteger(startStep) && startStep > 0 ? toolTimelineText("todoStartStep", { step: startStep }) : "",
+        ].filter(Boolean);
+        const target = parts.join(" · ");
+        return {
+          action,
+          summary: target,
+          text: formatFullText(action, target),
+        };
+      }
       return {
         action,
         summary: compactSingleLineJson(args, 40),

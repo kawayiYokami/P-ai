@@ -1051,7 +1051,10 @@ impl ConversationPromptService {
                 log_stage("prepare_context.remote_im_contact_downloads_ready");
             }
             if overrides.todo_tool_enabled {
-                blocks.push(build_todo_guide_block());
+                let wrap_up_enabled = RuntimeToolPolicy::from_conversation(Some(conversation))
+                    .tool_unavailable_reason("wrap_up")
+                    .is_none();
+                blocks.push(build_todo_guide_block(wrap_up_enabled));
             }
             if let Some(log_stage) = stage_logger {
                 log_stage("prepare_context.todo_guide_ready");

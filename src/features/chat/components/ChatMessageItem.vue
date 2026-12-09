@@ -193,69 +193,6 @@
               </div>
             </div>
           </div>
-          <div
-            v-if="block.planCard"
-            class="ecall-assistant-segment ecall-assistant-segment-text space-y-3"
-            :class="block.text ? 'mt-3' : ''"
-          >
-            <div class="text-xs italic opacity-60 mb-1">{{ t("chat.plan.sidebarHint") }}</div>
-            <div @click="emit('assistantLinkClick', $event)">
-              <a :href="block.planCard.path" class="link link-primary text-sm" :title="block.planCard.path">{{ t("chat.plan.linkLabel") }}{{ block.planCard.path.split(/[/\\]/).filter(Boolean).pop() }}</a>
-            </div>
-            <div v-if="block.providerMeta?.planCard && block.planCard.action === 'present'" class="space-y-2">
-              <button
-                type="button"
-                class="ecall-plan-confirm-action btn btn-sm btn-primary"
-                :disabled="chatting || busy || frozen || !canConfirmPlan"
-                @click="emit('confirmPlan', { messageId: block.sourceMessageId || block.id })"
-              >
-                {{ t("chat.plan.confirmAction") }}
-              </button>
-              <div class="text-xs opacity-60">{{ t("chat.plan.confirmHint") }}</div>
-            </div>
-          </div>
-          <div
-            v-if="block.wrapUpCard && (block.wrapUpCard.answered || !wrapUpCardDismissed)"
-            class="ecall-wrap-up-card mt-3 rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
-          >
-            <div class="flex items-start justify-between gap-3">
-              <p class="min-w-0 flex-1 text-sm leading-6 text-base-content/70 whitespace-pre-wrap break-words">
-                {{ block.wrapUpCard.recap }}
-              </p>
-              <button
-                v-if="!block.wrapUpCard.answered"
-                type="button"
-                class="btn btn-ghost btn-xs btn-circle shrink-0 text-base-content/50 hover:text-base-content"
-                :title="t('common.close')"
-                :aria-label="t('common.close')"
-                @click="dismissWrapUpCard"
-              >
-                <AppIcon name="close" class="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div v-if="block.wrapUpCard.ask" class="mt-3 text-sm font-medium text-base-content">
-              {{ block.wrapUpCard.ask }}
-            </div>
-            <div
-              v-if="block.wrapUpCard.answered"
-              class="mt-1.5 text-sm text-base-content/55 whitespace-pre-wrap break-words line-clamp-3"
-            >
-              {{ block.wrapUpCard.answeredText }}
-            </div>
-            <div v-else-if="block.wrapUpCard.actions?.length" class="mt-3 flex flex-wrap items-center gap-2">
-              <button
-                v-for="(actionText, idx) in block.wrapUpCard.actions"
-                :key="`${idx}-${actionText}`"
-                type="button"
-                class="btn btn-sm h-8 min-h-8 rounded-lg px-3.5 font-medium"
-                :class="idx === 0 ? 'btn-neutral' : 'btn-ghost bg-base-200/80 hover:bg-base-300/80'"
-                :disabled="chatting || busy || frozen"
-                @click="handleWrapUpActionClick(actionText)"
-              >
-                {{ actionText }}
-              </button>
-            </div>
-          </div>
           <div v-if="block.images.length > 0" :class="block.taskTrigger || block.text ? 'mt-2 grid gap-1' : 'grid gap-1'">
             <template v-for="(img, idx) in effectiveImages" :key="`${block.id}-img-${idx}`">
               <img
@@ -433,6 +370,86 @@
         </div>
       </template>
 
+      <template v-if="hasMessageCards" #cards>
+        <div
+          v-if="showPlanCard && block.planCard"
+          class="ecall-message-card ecall-plan-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
+          data-selection-ignore="true"
+        >
+          <p class="text-sm leading-6 text-base-content/70">
+            {{ t("chat.plan.sidebarHint") }}
+          </p>
+          <div class="mt-2" @click="emit('assistantLinkClick', $event)">
+            <a
+              :href="block.planCard.path"
+              class="link link-primary text-sm font-medium break-all"
+              :title="block.planCard.path"
+            >{{ t("chat.plan.linkLabel") }}{{ block.planCard.path.split(/[/\\]/).filter(Boolean).pop() }}</a>
+          </div>
+          <div
+            v-if="block.providerMeta?.planCard && block.planCard.action === 'present'"
+            class="mt-3 flex flex-wrap items-center gap-2.5"
+          >
+            <button
+              type="button"
+              class="ecall-plan-confirm-action btn btn-sm btn-neutral h-8 min-h-8 rounded-lg px-3.5 font-medium"
+              :disabled="chatting || busy || frozen || !canConfirmPlan"
+              @click="emit('confirmPlan', { messageId: block.sourceMessageId || block.id })"
+            >
+              {{ t("chat.plan.confirmAction") }}
+            </button>
+            <span class="text-xs text-base-content/55">{{ t("chat.plan.confirmHint") }}</span>
+          </div>
+        </div>
+        <div
+          v-if="showWrapUpCard && block.wrapUpCard"
+          class="ecall-message-card ecall-wrap-up-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
+          data-selection-ignore="true"
+        >
+          <div class="flex items-start justify-between gap-3">
+            <p class="min-w-0 flex-1 text-sm leading-6 text-base-content/70 whitespace-pre-wrap break-words">
+              {{ block.wrapUpCard.recap }}
+            </p>
+            <button
+              v-if="!block.wrapUpCard.answered"
+              type="button"
+              class="btn btn-ghost btn-xs btn-circle shrink-0 text-base-content/50 hover:text-base-content"
+              :title="t('common.close')"
+              :aria-label="t('common.close')"
+              @click="dismissWrapUpCard"
+            >
+              <AppIcon name="close" class="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <div v-if="block.wrapUpCard.ask" class="mt-3 text-sm font-medium text-base-content">
+            {{ block.wrapUpCard.ask }}
+          </div>
+          <div
+            v-if="block.wrapUpCard.answered"
+            class="mt-1.5 text-sm text-base-content/55 whitespace-pre-wrap break-words line-clamp-3"
+          >
+            {{ block.wrapUpCard.answeredText }}
+          </div>
+          <div v-else-if="block.wrapUpCard.actions?.length" class="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              v-for="(actionText, idx) in block.wrapUpCard.actions"
+              :key="`${idx}-${actionText}`"
+              type="button"
+              class="btn btn-sm h-8 min-h-8 rounded-lg px-3.5 font-medium"
+              :class="idx === 0 ? 'btn-neutral' : 'btn-ghost bg-base-200/80 hover:bg-base-300/80'"
+              :disabled="chatting || busy || frozen"
+              @click="handleWrapUpActionClick(actionText)"
+            >
+              {{ actionText }}
+            </button>
+          </div>
+        </div>
+        <ConversationTodoDropdown
+          v-if="showTodoCard && conversationTodos"
+          :todos="conversationTodos"
+        />
+      </template>
+
       <template v-if="showMessageFooterActions(block)" #footer>
         <button
           type="button"
@@ -582,6 +599,7 @@ import ChatAttachmentItem from "./ChatAttachmentItem.vue";
 import ActivityTimeline from "./ActivityTimeline.vue";
 import PlainMarkdownRenderer from "./PlainMarkdownRenderer.vue";
 import AnimatedCountText from "./AnimatedCountText.vue";
+import ConversationTodoDropdown, { type NormalizedTodo } from "./ConversationTodoDropdown.vue";
 
 initKatex();
 
@@ -615,6 +633,7 @@ const props = defineProps<{
   disableRecallAndBranchActions?: boolean;
   isLastUserMessage?: boolean;
   isLastAssistantMessage?: boolean;
+  conversationTodos?: ReadonlyArray<NormalizedTodo>;
 }>();
 
 const emit = defineEmits<{
@@ -647,6 +666,17 @@ function handleWrapUpActionClick(actionText: string) {
   if (!text) return;
   emit("wrapUpAction", { text });
 }
+const showPlanCard = computed(() => !isOwnMessage(props.block) && !!props.block.planCard);
+const showWrapUpCard = computed(
+  () => !isOwnMessage(props.block)
+    && !!props.block.wrapUpCard
+    && (props.block.wrapUpCard.answered || !wrapUpCardDismissed.value),
+);
+const showTodoCard = computed(
+  () => (props.conversationTodos?.length ?? 0) > 0
+    && props.conversationTodos!.some((item) => item.status === "pending" || item.status === "in_progress"),
+);
+const hasMessageCards = computed(() => showPlanCard.value || showWrapUpCard.value || showTodoCard.value);
 const {
   assistantBubbleBackgroundEnabled,
   chatTimeDisplayMode,
@@ -1093,8 +1123,6 @@ function ownBubbleHasContent(block: ChatMessageBlock): boolean {
 
 function assistantBubbleHasContent(block: ChatMessageBlock): boolean {
   return hasStreamingSpeechContent(block)
-    || !!block.planCard
-    || !!block.wrapUpCard
     || block.images.length > 0
     || block.audios.length > 0
     || block.attachmentFiles.length > 0;
@@ -2299,7 +2327,7 @@ function openAttachmentPath(path: string) {
   padding: 0;
 }
 
-/* 段即一个气泡（计划卡等列表外的段也走这里） */
+/* 段即一个气泡 */
 .ecall-assistant-segment-text {
   display: inline-block;
   width: fit-content;

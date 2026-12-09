@@ -371,6 +371,7 @@ fn classify_system_prompt_extra_block(block: &str) -> SystemPromptExtraBlockGrou
     if trimmed.contains("<skill usage>")
         || trimmed.contains("<skill index>")
         || trimmed.contains("<todo guide>")
+        || trimmed.contains("<task_list_and_wrap_up>")
     {
         return SystemPromptExtraBlockGroup::ToolRules;
     }

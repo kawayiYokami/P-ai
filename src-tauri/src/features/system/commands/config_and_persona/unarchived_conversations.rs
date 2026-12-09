@@ -4272,53 +4272,83 @@ fn persist_rewind_conversation_state(
     ))
 }
 
-fn latest_todos_from_message_tool_history(
-    message: &ChatMessage,
-) -> Result<Option<Vec<ConversationTodoItem>>, String> {
-    for event in normalize_message_tool_history_events(message, MessageToolHistoryView::Display)
-        .into_iter()
-        .rev()
-    {
-        if event.role != "assistant" {
-            continue;
+#[derive(Default)]
+struct TodoHistoryCollector {
+    trailing_incremental_reversed: Vec<TodoWriteRequest>,
+    resolved_base: Option<Vec<ConversationTodoItem>>,
+}
+
+impl TodoHistoryCollector {
+    fn is_resolved(&self) -> bool {
+        self.resolved_base.is_some()
+    }
+
+    fn feed_message_reversed(&mut self, message: &ChatMessage) -> Result<bool, String> {
+        if self.is_resolved() {
+            return Ok(true);
         }
-        for call in event.tool_calls.into_iter().rev() {
-            if !matches!(
-                call.tool_name.as_deref().map(str::trim),
-                Some("update_todo" | "todo")
-            ) {
+        for event in normalize_message_tool_history_events(message, MessageToolHistoryView::Display)
+            .into_iter()
+            .rev()
+        {
+            if event.role != "assistant" {
                 continue;
             }
-            let raw_arguments = match &call.raw_arguments {
-                Value::String(text) => text.clone(),
-                other => other.to_string(),
-            };
-            let request = serde_json::from_str::<TodoWriteRequest>(&raw_arguments)
-                .map_err(|err| format!("todo 参数不是合法 JSON：{err}"))?;
-            let normalized = todo_items_normalized(&request.todos)?;
-            let stored = if !normalized.is_empty()
-                && normalized.iter().all(|item| item.status == "completed")
-            {
-                Vec::new()
-            } else {
-                normalized
-            };
-            return Ok(Some(stored));
+            for call in event.tool_calls.into_iter().rev() {
+                let Some(tool_name) = call.tool_name.as_deref().map(str::trim) else {
+                    continue;
+                };
+                if tool_name == WRAP_UP_TOOL_NAME {
+                    self.resolved_base = Some(Vec::new());
+                    return Ok(true);
+                }
+                if !matches!(tool_name, "update_todo" | "todo") {
+                    continue;
+                }
+                let raw_arguments = match &call.raw_arguments {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                let request = serde_json::from_str::<TodoWriteRequest>(&raw_arguments)
+                    .map_err(|err| format!("todo 参数不是合法 JSON：{err}"))?;
+                if request.todos.is_some() {
+                    let (base, _) = todo_apply_write_request(&[], &request)?;
+                    self.resolved_base = Some(base);
+                    return Ok(true);
+                }
+                self.trailing_incremental_reversed.push(request);
+            }
         }
+        Ok(false)
     }
-    Ok(None)
+
+    fn finish(self) -> Result<Option<Vec<ConversationTodoItem>>, String> {
+        let Some(mut state) = self.resolved_base else {
+            return Ok(None);
+        };
+        for req in self.trailing_incremental_reversed.into_iter().rev() {
+            if let Ok((next, _)) = todo_apply_write_request(&state, &req) {
+                state = next;
+            }
+        }
+        let stored = if todo_items_all_completed(&state) {
+            Vec::new()
+        } else {
+            state
+        };
+        Ok(Some(stored))
+    }
 }
 
 #[cfg(test)]
 fn restore_conversation_todos_after_rewind(conversation: &mut Conversation) -> Result<(), String> {
-    let mut restored = None::<Vec<ConversationTodoItem>>;
+    let mut collector = TodoHistoryCollector::default();
     for message in conversation.messages.iter().rev() {
-        if let Some(todos) = latest_todos_from_message_tool_history(message)? {
-            restored = Some(todos);
+        if collector.feed_message_reversed(message)? {
             break;
         }
     }
-    conversation.current_todos = restored.unwrap_or_default();
+    conversation.current_todos = collector.finish()?.unwrap_or_default();
     Ok(())
 }
 

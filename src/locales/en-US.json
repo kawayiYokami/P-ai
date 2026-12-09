@@ -2810,10 +2810,13 @@
       "patchDelete": "Delete",
       "patchMove": "Move",
       "patchUpdate": "Update",
+      "todoAdvance": "Advance step",
       "todoCompleted": "{count} completed",
+      "todoDoneSteps": "Done {steps}",
       "todoInProgress": "{count} in progress",
       "todoItems": "{count} items",
       "todoPending": "{count} pending",
+      "todoStartStep": "Start #{step}",
       "unknownTool": "Unknown tool",
       "until": "Until {time}"
     },
