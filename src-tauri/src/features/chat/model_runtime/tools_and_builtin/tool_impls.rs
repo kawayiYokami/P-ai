@@ -980,7 +980,7 @@ impl RuntimeToolMetadata for BuiltinMoveFileTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "move",
-            "移动或重命名整个文件。",
+            "移动或重命名整个文件。\n何时不用：只需修改文件内容而不改路径时，改用 update 或 write；需要删除文件而非归档迁移时，改用 delete；未确认源路径与目标路径是否冲突前，先检查目录结构再移动。",
             serde_json::json!({
               "type": "object",
               "properties": {
