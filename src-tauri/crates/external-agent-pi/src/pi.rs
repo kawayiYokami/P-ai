@@ -349,6 +349,7 @@ mod tests {
 
     fn empty_request() -> ExternalTurnRequest {
         ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: "hi".to_string(),
             cwd: ".".to_string(),
             resume_session_id: None,
@@ -395,6 +396,7 @@ mod tests {
     #[test]
     fn build_args_resumes_with_session_id_not_session() {
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             resume_session_id: Some("probe-a".to_string()),
             ..empty_request()
         };
@@ -418,6 +420,7 @@ mod tests {
         assert!(!args.iter().any(|arg| arg == "--session-id"));
 
         let selected = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             model: Some("sensenova-6.8-flash-lite".to_string()),
             thinking_level: Some("high".to_string()),
             resume_session_id: Some("probe-a".to_string()),
@@ -440,6 +443,7 @@ mod tests {
     #[test]
     fn build_args_skips_blank_values() {
         let req = ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             model: Some("   ".to_string()),
             thinking_level: Some("".to_string()),
             resume_session_id: Some("\t".to_string()),

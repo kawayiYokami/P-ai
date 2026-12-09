@@ -42,6 +42,7 @@ fn write_fake_cmd(dir: &Path, body: &str) -> PathBuf {
 
 fn request(dir: &Path, cancel: CancellationToken) -> ExternalTurnRequest {
     ExternalTurnRequest {
+        mcp_servers: Vec::new(),
         prompt: "hi".to_string(),
         cwd: dir.to_string_lossy().into_owned(),
         resume_session_id: None,

@@ -564,6 +564,7 @@ mod tests {
 
     fn request() -> ExternalTurnRequest {
         ExternalTurnRequest {
+            mcp_servers: Vec::new(),
             prompt: "你好".to_string(),
             cwd: ".".to_string(),
             resume_session_id: None,

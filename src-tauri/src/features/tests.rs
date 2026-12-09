@@ -1045,10 +1045,12 @@
             ".".to_string(),
             binding.session_id.clone(),
             tokio_util::sync::CancellationToken::new(),
+            Vec::new(),
         );
         assert_eq!(turn.model.as_deref(), Some("anthropic/claude-x"));
         assert_eq!(turn.thinking_level.as_deref(), Some("high"));
         assert_eq!(turn.resume_session_id.as_deref(), Some("s-1"));
+        assert!(turn.mcp_servers.is_empty());
     }
 
     /// 附件路径行拼在正文末尾；正文为空时它就是正文。
