@@ -21,8 +21,12 @@
           @open-plan="(path) => emit('openFile', path)"
           @reference="(issue) => emit('referenceKanbanIssue', issue)"
         />
-        <HomeEnvCard
+        <HomeWorkspaceCard
           v-if="workspaceRootPath"
+          :workspace-root-path="workspaceRootPath"
+          :worktree-path="worktreePath"
+          :worktree-branch="worktreeBranch"
+          :work-mode="workMode"
           :repo-root="gitRepoRoot || workspaceRootPath"
           :branch="branch"
           :change-count="changeCount"
@@ -30,6 +34,7 @@
           :loading="envLoading"
           :col-span="2"
           :row-span="1"
+          @open="(path) => emit('openWorkspace', path)"
           @open-changes="emit('openGitChanges')"
           @open-commits="emit('openGitCommits')"
           @branch-switched="emit('branchSwitched', gitRepoRoot || workspaceRootPath)"
@@ -42,15 +47,6 @@
           :col-span="2"
           :row-span="1"
           @open="(path) => emit('openFile', path)"
-        />
-        <HomeWorkspaceCard
-          v-if="workspaceRootPath"
-          :workspace-root-path="workspaceRootPath"
-          :worktree-path="worktreePath"
-          :worktree-branch="worktreeBranch"
-          :work-mode="workMode"
-          @open="(path) => emit('openWorkspace', path)"
-          @error="(message) => emit('gitError', message)"
         />
         <HomeSideChatCreateCard
           v-if="sideChatEnabled"
@@ -186,7 +182,6 @@ import type { ToolReviewBatchSummary } from "../composables/use-chat-tool-review
 import type { ChatMonitorPanelMode } from "../composables/chat-ui-layout-storage";
 import { KANBAN_STAGE_ORDER, kanbanIssuesByStatus, type KanbanIssue } from "../composables/use-kanban-board";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
-import HomeEnvCard from "./chat-home/HomeEnvCard.vue";
 import HomeKanbanCard from "./chat-home/HomeKanbanCard.vue";
 import HomeFileCard from "./chat-home/HomeFileCard.vue";
 import HomeWorkspaceCard from "./chat-home/HomeWorkspaceCard.vue";

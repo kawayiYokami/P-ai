@@ -9,18 +9,18 @@
     @select="emit('open')"
   >
     <template #leading>
-      <div class="flex min-w-0 flex-1 items-center gap-1.5">
+      <div class="flex min-w-0 flex-1 items-center gap-2">
         <span class="flex size-6 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
-          <AppIcon name="call-02" class="size-3.5" />
+          <AppIcon name="call-02" class="size-3.5" aria-hidden="true" />
         </span>
         <img
           v-if="starterAvatarUrl"
           :src="starterAvatarUrl"
           :alt="starterDisplayName"
           :title="starterDisplayName"
-          class="size-5 shrink-0 rounded-full object-cover ring-1 ring-base-content/10"
+          class="size-4 shrink-0 rounded-full object-cover ring-1 ring-base-content/10"
         />
-        <span class="truncate text-xs font-semibold text-base-content/80" :title="starterDisplayName">
+        <span class="truncate text-[13px] font-medium text-base-content/90" :title="starterDisplayName">
           {{ starterDisplayName }}
         </span>
       </div>

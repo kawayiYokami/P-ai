@@ -11,23 +11,22 @@
     <template #trailing>
       <span
         v-if="taskProgress"
-        class="shrink-0 text-xs font-mono font-medium px-1.5 py-0.5 rounded-full"
-        :class="taskProgress.isDone ? 'bg-success/15 text-success' : 'bg-primary/15 text-primary'"
+        class="shrink-0 rounded-full bg-base-content/6 px-1.5 py-0.5 font-mono text-xs font-normal text-base-content/55"
       >
         {{ taskProgress.done }}/{{ taskProgress.total }}
       </span>
     </template>
-    <div class="flex min-w-0 flex-col gap-1.5">
-      <!-- 计划标题行 -->
-      <div class="flex items-center justify-between gap-1 min-w-0">
-        <span class="truncate text-xs font-semibold text-base-content/90" :title="outline.title">
+    <div class="flex min-w-0 flex-col gap-0.5">
+      <!-- 计划标题行（28px 标准行高） -->
+      <div class="flex h-7 min-w-0 items-center justify-between gap-2">
+        <span class="truncate text-xs font-medium text-base-content/85" :title="outline.title">
           {{ outline.title }}
         </span>
         <AppIcon name="arrow-up-right" class="size-3 shrink-0 text-base-content/35" aria-hidden="true" />
       </div>
 
       <!-- 加载中状态 -->
-      <div v-if="loading && !outline.items.length" class="flex items-center gap-1.5 py-1 text-xs text-base-content/40">
+      <div v-if="loading && !outline.items.length" class="flex h-7 items-center gap-1.5 text-xs text-base-content/40">
         <AppLoading size="xs" />
         <span>{{ t("chat.homePanel.planLoading") }}</span>
       </div>
@@ -37,36 +36,35 @@
         {{ t("chat.messageItem.readPlanFailed") }}
       </div>
 
-      <!-- 条目列表 -->
-      <ul v-else-if="visibleItems.length" class="menu menu-xs w-full gap-0.5 p-0">
+      <!-- 条目列表（最多 3 条，与计划标题共 4 条标准行） -->
+      <ul v-else-if="visibleItems.length" class="flex w-full flex-col gap-0.5">
         <li v-for="(item, idx) in visibleItems" :key="`${idx}-${item.text}`">
-          <div class="min-w-0 gap-1.5 py-0.5 px-1 font-normal" :title="item.text">
+          <div class="flex h-7 min-w-0 items-center gap-2 font-normal" :title="item.text">
             <!-- checklist item -->
-            <template v-if="item.kind === 'checkbox'">
+            <span v-if="item.kind === 'checkbox'" class="grid w-6 shrink-0 place-items-center" aria-hidden="true">
               <AppIcon name="check"
                 v-if="item.status === 'completed'"
-                class="size-3 shrink-0 text-success"
-                aria-hidden="true"
+                class="size-3 text-base-content/45"
               />
               <span
                 v-else
-                class="ecall-plan-bullet-empty shrink-0 border border-base-content/30 rounded-xs"
-                aria-hidden="true"
+                class="ecall-plan-bullet-empty border border-base-content/30 rounded-xs"
               ></span>
-            </template>
+            </span>
             <!-- 编号项 -->
             <span
               v-else-if="item.kind === 'numbered'"
-              class="ecall-home-num shrink-0 text-2xs font-mono text-base-content/50"
+              class="ecall-home-num w-6 shrink-0 text-center text-2xs font-mono text-base-content/45"
             >
               {{ idx + 1 }}.
             </span>
             <!-- 标题或圆点项 -->
-            <span
-              v-else
-              class="ecall-plan-dot shrink-0"
-              :class="item.kind === 'heading' ? 'bg-primary/70' : 'bg-base-content/30'"
-            ></span>
+            <span v-else class="grid w-6 shrink-0 place-items-center" aria-hidden="true">
+              <span
+                class="ecall-plan-dot"
+                :class="item.kind === 'heading' ? 'bg-base-content/45' : 'bg-base-content/25'"
+              ></span>
+            </span>
 
             <!-- 文字 -->
             <span
@@ -100,7 +98,7 @@ import CardShell from "./CardShell.vue";
 import { invokeTauri } from "../../../../services/tauri-api";
 import { parsePlanMarkdown, type ParsedPlanItem } from "../../utils/plan-card-parser";
 
-const MAX_VISIBLE_ITEMS = 4;
+const MAX_VISIBLE_ITEMS = 3;
 
 export interface LatestPlanSummary {
   path: string;

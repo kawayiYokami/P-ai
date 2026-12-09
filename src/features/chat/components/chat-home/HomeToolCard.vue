@@ -11,15 +11,15 @@
     <template #trailing>
       <span class="ecall-home-num shrink-0 text-xs text-base-content/45">{{ t("chat.homePanel.toolChangedFiles", { n: totalFileCount }) }}</span>
     </template>
-    <ul v-if="visibleFiles.length" class="flex w-full flex-col text-xs">
+    <ul v-if="visibleFiles.length" class="flex w-full flex-col gap-0.5 text-xs">
       <li
         v-for="(file, index) in visibleFiles"
         :key="file.path"
-        class="flex min-w-0 items-center gap-2 p-1"
+        class="flex h-7 min-w-0 items-center gap-2"
         :title="file.path"
       >
-        <span class="ecall-home-num shrink-0 text-base-content/45">{{ index + 1 }}</span>
-        <span class="min-w-0 flex-1 truncate text-base-content/80">{{ file.label }}</span>
+        <span class="ecall-home-num w-6 shrink-0 text-center font-mono text-base-content/40">{{ index + 1 }}</span>
+        <span class="min-w-0 flex-1 truncate text-base-content/85">{{ file.label }}</span>
         <span class="ecall-home-num shrink-0 font-mono text-xs">
           <span class="text-success">+{{ file.added }}</span>
           <span class="ml-1 text-error">-{{ file.deleted }}</span>

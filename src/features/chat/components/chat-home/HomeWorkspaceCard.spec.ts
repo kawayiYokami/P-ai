@@ -56,7 +56,7 @@ describe("HomeWorkspaceCard", () => {
     const html = await renderToString(app);
 
     expect(html).toContain("easy_call_ai");
-    expect(html).toContain("工作目录");
+    expect(html).toContain("环境");
   });
 
   it("renders open target trigger buttons when workspaceRootPath exists on desktop", async () => {
@@ -98,7 +98,7 @@ describe("HomeWorkspaceCard", () => {
     const html = await renderToString(app);
 
     expect(html).toContain("easy_call_ai");
-    expect(html).toContain("工作目录");
+    expect(html).toContain("环境");
     expect(html).not.toContain("切换打开目标");
     expect(html).not.toContain("打开当前目录");
   });
@@ -135,7 +135,28 @@ describe("HomeWorkspaceCard", () => {
     app.use(i18n);
     const html = await renderToString(app);
 
-    expect(html).toContain("工作目录");
+    expect(html).toContain("环境");
     expect(html).not.toContain("ecall-home-workspace-toggle");
+  });
+
+  it("renders merged git environment summary (branch, changes, latest commit)", async () => {
+    const app = createSSRApp({
+      render: () =>
+        h(HomeWorkspaceCard, {
+          workspaceRootPath: "\\\\?\\E:\\github\\easy_call_ai",
+          branch: "main",
+          changeCount: 3,
+          commits: [{ hash: "ec9ca43", message: "feat(chat): 优化会话内分割线\n\ndetails" }],
+        }),
+    });
+    app.use(i18n);
+    const html = await renderToString(app);
+
+    expect(html).toContain("easy_call_ai");
+    expect(html).toContain("E:\\github");
+    expect(html).not.toContain("\\\\?\\");
+    expect(html).toContain("main");
+    expect(html).toContain("3");
+    expect(html).toContain("feat(chat): 优化会话内分割线");
   });
 });

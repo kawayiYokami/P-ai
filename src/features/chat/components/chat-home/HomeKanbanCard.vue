@@ -19,7 +19,7 @@
             role="tab"
             class="tab h-7 whitespace-nowrap px-2 text-xs"
             :class="[
-              group.status === activeGroupStatus ? 'tab-active font-semibold' : '',
+              group.status === activeGroupStatus ? 'tab-active font-medium text-base-content/90' : 'text-base-content/50',
               group.total === 0 ? 'tab-disabled opacity-40 cursor-not-allowed' : '',
             ]"
             :disabled="group.total === 0"
@@ -31,7 +31,7 @@
           </button>
         </div>
       </div>
-      <span v-else class="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/85">
+      <span v-else class="min-w-0 flex-1 truncate text-[13px] font-medium text-base-content/90">
         {{ t("chat.kanban.cardTitle") }}
       </span>
     </template>

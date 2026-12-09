@@ -23,7 +23,7 @@
       >{{ unreadCount > 99 ? "99+" : unreadCount }}</span>
     </span>
     <div
-      class="ecall-home-card flex h-full w-full min-w-0 flex-col gap-1 overflow-hidden p-3.5 transition-all duration-150"
+      class="ecall-home-card flex h-full w-full min-w-0 flex-col gap-2 overflow-hidden px-4 py-3 transition-all duration-150"
       :class="[
         layout === 'tile' ? 'ecall-home-card-tile' : '',
         interactive
@@ -47,11 +47,11 @@
         <img v-else-if="iconSrc" :src="iconSrc" alt="" class="size-5 object-contain" />
         <AppIcon v-else :name="icon" class="size-5" aria-hidden="true" />
       </span>
-      <span class="line-clamp-2 min-w-0 max-w-full text-sm font-medium text-base-content/85">{{ label }}</span>
+      <span class="line-clamp-2 min-w-0 max-w-full text-xs font-medium text-base-content/85">{{ label }}</span>
       <slot />
     </template>
     <template v-else>
-      <div class="flex min-w-0 shrink-0 items-center gap-2">
+      <div class="flex h-6 min-w-0 shrink-0 items-center gap-2">
         <!-- 标题行内容可由插槽整体替换：磁贴用它把「图标 + 标题」换成切换按钮 -->
         <slot name="leading">
           <span class="ecall-home-card-icon shrink-0" :class="toneRowClass">
@@ -68,7 +68,7 @@
             <span class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75" :class="toneDot.ping"></span>
             <span class="relative inline-flex h-1.5 w-1.5 rounded-full" :class="toneDot.core"></span>
           </span>
-          <span class="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/80">{{ label }}</span>
+          <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-base-content/90">{{ label }}</span>
         </slot>
         <slot name="trailing" />
       </div>
@@ -130,35 +130,26 @@ const emit = defineEmits<{
   (e: "select"): void;
 }>();
 
-const toneMap: Record<string, { tile: string; row: string }> = {
-  primary: {
-    tile: "bg-primary/15 text-primary",
-    row: "bg-primary/10 text-primary",
-  },
-  secondary: {
-    tile: "bg-secondary/15 text-secondary",
-    row: "bg-secondary/10 text-secondary",
-  },
-  info: {
-    tile: "bg-info/15 text-info",
-    row: "bg-info/10 text-info",
-  },
-  success: {
-    tile: "bg-success/15 text-success",
-    row: "bg-success/10 text-success",
-  },
-  warning: {
-    tile: "bg-warning/15 text-warning",
-    row: "bg-warning/10 text-warning",
-  },
-  neutral: {
-    tile: "bg-base-content/10 text-base-content/75",
-    row: "bg-base-content/8 text-base-content/65",
-  },
+const toneTileMap: Record<string, string> = {
+  primary: "bg-primary/15 text-primary",
+  secondary: "bg-secondary/15 text-secondary",
+  info: "bg-info/15 text-info",
+  success: "bg-success/15 text-success",
+  warning: "bg-warning/15 text-warning",
+  neutral: "bg-base-content/10 text-base-content/75",
 };
 
-const toneTileClass = computed(() => toneMap[props.tone]?.tile || toneMap.neutral.tile);
-const toneRowClass = computed(() => toneMap[props.tone]?.row || toneMap.neutral.row);
+const toneRowMap: Record<string, string> = {
+  primary: "bg-primary/10 text-primary",
+  secondary: "bg-secondary/10 text-secondary",
+  info: "bg-info/10 text-info",
+  success: "bg-success/10 text-success",
+  warning: "bg-warning/10 text-warning",
+  neutral: "bg-base-content/8 text-base-content/65",
+};
+
+const toneTileClass = computed(() => toneTileMap[props.tone] || toneTileMap.neutral);
+const toneRowClass = computed(() => toneRowMap[props.tone] || toneRowMap.neutral);
 
 // 脉冲点取卡片色调；有运行时另行指定取指定色。三张运行卡刻意分色：委托＝primary、任务＝warning、终端＝success
 const toneDotMap: Record<string, { ping: string; core: string }> = {
