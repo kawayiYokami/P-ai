@@ -877,7 +877,7 @@ impl RuntimeToolMetadata for BuiltinDeleteFileTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "delete",
-            "删除整个文件。",
+            "删除整个文件。删除不可恢复；能通过 update 局部删除内容或 move 归档时，不要用 delete。",
             serde_json::json!({
               "type": "object",
               "properties": {
