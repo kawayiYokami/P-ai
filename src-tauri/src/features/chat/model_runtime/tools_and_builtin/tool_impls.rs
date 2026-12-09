@@ -927,7 +927,7 @@ impl RuntimeToolMetadata for BuiltinUpdateFileTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "update",
-            "修改已有文件中的局部内容，通过 oldString 做精确子串替换。",
+            "修改已有文件中的局部内容，通过 oldString 做精确子串替换。\n何时不用：需要新建文件或几乎重写整份文件时不要用 update，改用 write；只是移动或重命名文件而不改内容时，改用 move；未读过目标文件且不确定精确原文时，先 read 再替换。",
             serde_json::json!({
               "type": "object",
               "properties": {
