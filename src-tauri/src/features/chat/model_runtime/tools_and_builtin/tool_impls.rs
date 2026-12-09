@@ -825,7 +825,7 @@ impl RuntimeToolMetadata for BuiltinWriteFileTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "write",
-            "新增文件或整写一个完整文件。",
+            "新增文件或整写一个完整文件。\n何时不用：已有文件只需局部修改几行时不要整写，改用 update；只是移动或重命名路径时不要重写，改用 move；目标路径尚未确认时先用 read 或搜索查清再写。",
             serde_json::json!({
               "type": "object",
               "properties": {
