@@ -88,10 +88,10 @@ fn pai_mcp_servers_for_turn(
 ///
 /// 判据分三层，顺序不能换：
 ///
-/// 1. **只有队员会话可能走外部**（`team.membership` 有值）。普通会话、队长会话、远程联系人
-///    会话永远内置——执行者由会话身份决定，不由「人格上有没有 external」决定。否则用户把某个
-///    人格配成外部之后，所有用到它的普通会话都会被换成外部 CLI 执行。
-/// 2. **执行身份**（backend、program、cwd）从队员人格的 `external` 现读：人格上换了程序，
+/// 1. **执行者由人格决定**：会话绑定的那个人格带 `external` 且后端可用，这一轮就走外部 CLI；
+///    否则内置。不再按「是不是队员会话」分流——用户在主会话里选中外部智能体，就是要求它来跑，
+///    静默降级成「内置模型扮演它」等于让界面和日志一起说假话。
+/// 2. **执行身份**（backend、program、cwd）从人格的 `external` 现读：人格上换了程序，
 ///    下一轮就按新的起，不在会话上留副本。会话绑定里的 `session_id` 只在这一轮实际要起的
 ///    可执行体与写回那一刻相同时采纳（`same_external_cli_identity`）——换模型或档位不算换
 ///    CLI，续接照旧；换了程序就是另一个可执行体，宁可新建。
@@ -113,11 +113,6 @@ fn read_conversation_external_binding(
         // 那条路径不经过这里，也就不该在这里替它猜一个。
         return None;
     };
-
-    if meta.team.membership.is_none() {
-        // 普通会话永远内置：执行者由会话身份决定，不由人格上有没有 external 决定。
-        return None;
-    }
 
     let agent_id = meta.agent_id.trim().to_string();
     if agent_id.is_empty() {
@@ -1680,7 +1675,7 @@ pub(crate) fn clear_external_agent_context_inner(
     if conversation_id.is_empty() {
         return Err(ExternalAgentClearContextError::MissingConversationId);
     }
-    // 判据与真实执行同一套：只有「队员会话 + 人格上仍是外部执行者」才配清空。
+    // 判据与真实执行同一套：人格上仍是外部执行者才配清空。
     if read_conversation_external_binding(state, conversation_id).is_none() {
         return Err(ExternalAgentClearContextError::NotExternalSession);
     }

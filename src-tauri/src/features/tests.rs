@@ -777,12 +777,13 @@
         );
     }
 
-    /// 普通会话永远内置：人格上配了 external 也不算。
+    /// 普通会话绑定外部人格时就走外部：执行者由人格决定，不由「是不是队员会话」决定。
     ///
-    /// 判据是会话身份（`team.membership`），不是人格配置。否则用户把某个内置人格配成外部
-    /// 之后，所有用到它的普通会话都会换成外部 CLI 执行，远程联系人应答也会被一起带走。
+    /// 用户在主会话里选中外部智能体，就是要求它来跑。若在这里静默落回内置模型，
+    /// 界面上会挂着外部 CLI 的名字和头像、日志里写着它在思考，实际烧的是 PAI 自己的模型——
+    /// 那是把用户骗在明处。
     #[test]
-    fn plain_conversation_is_never_dispatched_to_external() {
+    fn plain_conversation_with_external_agent_should_dispatch_to_external() {
         let state = test_chat_runtime_state();
         let mut agents = state_read_agents_cached(&state).expect("读人格列表");
         let mut external_agent = agents.first().cloned().expect("至少有一个内置人格");
@@ -804,10 +805,11 @@
         let mut conversation =
             test_chat_conversation("conversation-plain-with-external-agent", "active", &now);
         conversation.agent_id = "agent-external-for-plain".to_string();
-        // 历史数据里留着旧绑定也一样：普通会话不看它，也不拿它续接。
+        // 历史数据里留着的旧绑定只当续接 id 的存放处，执行配置一律从人格现读。
         conversation.external_agent = Some(ExternalAgentBinding {
             backend: "claude".to_string(),
-            program: Some("claude".to_string()),
+            // 程序与人格上的一致，才谈得上续接；换成别的可执行体就不该接这条 id。
+            program: Some("pai-local-agent.cmd".to_string()),
             cwd: None,
             session_id: Some("ses-plain".to_string()),
             model: Some("old-model".to_string()),
@@ -816,9 +818,17 @@
         state_schedule_conversation_persist(&state, &conversation)
             .expect("persist conversation");
 
-        assert!(
-            read_conversation_external_binding(&state, &conversation.id).is_none(),
-            "普通会话没有 membership，不该因为人格配了 external 就走外部"
+        let binding = read_conversation_external_binding(&state, &conversation.id)
+            .expect("人格带 external 的普通会话必须走外部通道");
+        assert_eq!(
+            binding.program.as_deref(),
+            Some("pai-local-agent.cmd"),
+            "执行身份必须从人格现读，不用会话上的旧快照"
+        );
+        assert_eq!(
+            binding.session_id.as_deref(),
+            Some("ses-plain"),
+            "程序没变时续接 id 照旧沿用"
         );
     }
 
