@@ -2206,6 +2206,33 @@ mod archive_pipeline_tests {
         assert!(!text.contains("agent-"), "名字能点名时不该把 id 铺进名单：{text}");
     }
 
+    /// 三组分账钉死：普通内置人格进「智能体」组、子智能体进 subagents 组且不拼进文本、
+    /// 外部智能体进「外部智能体」组。数据源必须是全量口径，只给可委托者会把普通人格筛掉。
+    #[test]
+    fn summary_seed_should_keep_subagents_out_of_visible_list() {
+        let mut entries = internal_teammates(&["副手", "莫娜"]);
+        entries.push(DelegateTeammateEntry {
+            name: "worker-子智能体".to_string(),
+            external_agent_id: None,
+            subagent: true,
+        });
+        entries.push(external_teammate("Qoder CLI", "agent-qoder"));
+
+        let groups = delegate_teammate_groups(&entries);
+        assert_eq!(groups.agents, vec!["副手".to_string(), "莫娜".to_string()]);
+        assert_eq!(groups.subagents, vec!["worker-子智能体".to_string()]);
+        assert_eq!(groups.external, vec!["Qoder CLI".to_string()]);
+
+        let message = build_initial_summary_context_message(None, None, &entries);
+        let text = render_message_content_for_model(&message);
+        assert!(text.contains("**智能体**：副手、莫娜"), "{text}");
+        assert!(text.contains("**外部智能体**：Qoder CLI"), "{text}");
+        assert!(
+            !text.contains("worker-子智能体"),
+            "子智能体不该出现在可见名单：{text}"
+        );
+    }
+
     /// 两个外部智能体重名时才补 id：那种情况下名字已经指不清是谁。
     #[test]
     fn summary_seed_should_fall_back_to_id_when_external_names_collide() {

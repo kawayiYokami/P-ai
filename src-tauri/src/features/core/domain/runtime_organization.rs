@@ -103,8 +103,8 @@ fn runtime_agent_is_available(agent: &AgentProfile) -> bool {
 
 /// 招募候选队友：人格库里除用户人格、系统播报人格、当前人格自己之外的全部人格。
 /// 队友不看组织关系，队长、队员、毫无组织关系的人格一律算在内；顺序沿用 `agents` 原序。
-/// 这份名单只管「谁能被招募」，不代表「谁能被直接委托」——能否被委托还要过
-/// `is_subagent || external.is_some()`（见 `available_delegable_target_entries`）。
+/// 这份名单只管「谁能被招募」，不代表「谁能被直接委托」——能否被直接委托是另一条判据
+/// （`is_subagent || external.is_some()` 且名字与职责写好），不要在这里顺手收紧。
 /// 不要在这里收紧，那会把招募候选一起砍掉。
 fn available_delegate_teammates<'a>(
     agents: &'a [AgentProfile],
@@ -203,34 +203,6 @@ fn available_delegate_teammate_entries(
         })
         .filter(|entry| seen.insert((entry.name.clone(), entry.external_agent_id.clone())))
         .collect()
-}
-
-/// 委托上下文用的队友名单：只含可被委托者（子智能体 ∪ 外部智能体）。
-///
-/// 摘要项现在带 `subagent`，但筛人仍要在 `agents` 侧先做：委托候选与招募候选范围不同，
-/// 靠摘要项自己过滤会把草稿态子智能体也放进来。
-/// 排除 user / system / 自己与去重保持原序全部沿用原函数。
-/// 招募提示仍用 `available_delegate_teammate_entries` 的全量版本——那里候选范围不同。
-fn available_delegable_target_entries(
-    agents: &[AgentProfile],
-    current_agent_id: &str,
-) -> Vec<DelegateTeammateEntry> {
-    let delegable: Vec<AgentProfile> = agents
-        .iter()
-        .filter(|agent| {
-            // 外部智能体走自己的提示词，没有本地职责字段，不参与草稿判定。
-            if agent.external.is_some() {
-                return true;
-            }
-            // 草稿态不可被委托：名字或职责还空着的子智能体没写完，
-            // 派活过去只会拿到一个没有提示词的目标。
-            agent.is_subagent
-                && !agent.name.trim().is_empty()
-                && !agent.system_prompt.trim().is_empty()
-        })
-        .cloned()
-        .collect();
-    available_delegate_teammate_entries(&delegable, current_agent_id)
 }
 
 fn runtime_available_agent<'a>(
@@ -381,10 +353,10 @@ mod runtime_organization_tests {
         );
     }
 
-    /// 用途分账：委托上下文只列子智能体与外部智能体；原函数（招募候选）仍列全员。
-    /// 两边各钉一条，防止有人图省事把原函数收紧、把招募候选一起砍掉。
+    /// 招募候选口径钉死：全量名单列普通人格、子智能体、外部；分组只认
+    /// `subagent` 与 `external_agent_id`，谁能被委托是调用方的另一条判据，不在这里收紧。
     #[test]
-    fn delegable_target_entries_should_only_list_subagents_and_external() {
+    fn delegate_teammate_entries_should_list_all_kinds_without_tightening() {
         let source = agent_profile("source", "发起者");
         let support = agent_profile("support", "support");
         let custom = agent_profile("custom-agent", "自定义人格");
@@ -398,17 +370,9 @@ mod runtime_organization_tests {
         });
 
         let agents = vec![source, support, custom, worker, external];
-
-        let delegable = available_delegable_target_entries(&agents, "source");
+        let entries = available_delegate_teammate_entries(&agents, "source");
         assert_eq!(
-            entry_names(&delegable),
-            vec!["worker".to_string(), "小码".to_string()],
-            "委托上下文只能列子智能体与外部智能体"
-        );
-
-        let recruitable = available_delegate_teammate_entries(&agents, "source");
-        assert_eq!(
-            entry_names(&recruitable),
+            entry_names(&entries),
             vec![
                 "support".to_string(),
                 "自定义人格".to_string(),
@@ -417,28 +381,11 @@ mod runtime_organization_tests {
             ],
             "原函数是招募候选口径，不能顺手收紧"
         );
-    }
 
-    /// 草稿态（名字或职责为空）不可被委托：派过去只会得到一个没有提示词的执行者。
-    #[test]
-    fn draft_subagent_should_be_excluded_from_delegable_targets() {
-        let source = agent_profile("source", "发起者");
-        let mut named_only = agent_profile("draft-no-prompt", "只有名字");
-        named_only.is_subagent = true;
-        let mut prompt_only = agent_profile("draft-no-name", "");
-        prompt_only.is_subagent = true;
-        prompt_only.system_prompt = "职责写了但名字还空着".to_string();
-        let mut ready = agent_profile("ready-agent", "写完了");
-        ready.is_subagent = true;
-        ready.system_prompt = "执行委托".to_string();
-
-        let agents = vec![source, named_only, prompt_only, ready];
-
-        assert_eq!(
-            entry_names(&available_delegable_target_entries(&agents, "source")),
-            vec!["写完了".to_string()],
-            "名字与职责都写好的子智能体才进可委托名单"
-        );
+        let groups = delegate_teammate_groups(&entries);
+        assert_eq!(groups.agents, vec!["support".to_string(), "自定义人格".to_string()]);
+        assert_eq!(groups.subagents, vec!["worker".to_string()]);
+        assert_eq!(groups.external, vec!["小码".to_string()]);
     }
 
     fn entry_names(entries: &[DelegateTeammateEntry]) -> Vec<String> {

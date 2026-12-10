@@ -39,7 +39,7 @@ impl ConversationServiceV2 {
                 &state_read_config_cached(state)?,
                 normalized_root_conversation_id,
             );
-            let teammate_entries = available_delegable_target_entries(
+            let teammate_entries = available_delegate_teammate_entries(
                 &state_read_agents_cached(state)?,
                 normalized_agent_id,
             );

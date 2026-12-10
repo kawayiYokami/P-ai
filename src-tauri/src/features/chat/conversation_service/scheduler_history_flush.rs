@@ -202,7 +202,7 @@ impl ConversationServiceV2 {
             && !has_summary_context
             && !conversation_is_delegate(conversation)
         {
-            let teammate_entries = available_delegable_target_entries(
+            let teammate_entries = available_delegate_teammate_entries(
                 &state_read_agents_cached(state).unwrap_or_default(),
                 &conversation.agent_id,
             );
