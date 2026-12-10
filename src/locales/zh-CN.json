@@ -1821,7 +1821,7 @@
       "compact": { "label": "压缩上下文", "description": "先压缩本轮上下文再继续，丢掉不再需要的内容" },
       "teamwork": { "label": "组队协作", "description": "按需要招募队员，分工推进并逐人汇报" },
       "automation": { "label": "后台自动化", "description": "交代一件要等的事，它在后台定时查看，一满足就主动来叫你" },
-      "paiGuide": { "label": "PAI 使用说明", "description": "不知道怎么用 PAI 就选它：能做什么、概念怎么理解、下一步该点哪" },
+      "paiGuide": { "label": "怎么用 PAI", "description": "不知道怎么用 PAI 就选它：能做什么、概念怎么理解、下一步该点哪" },
       "skillBadge": "技能",
       "empty": "没有匹配的指令",
       "remove": "移除指令"
