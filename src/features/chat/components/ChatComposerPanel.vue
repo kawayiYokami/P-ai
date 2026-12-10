@@ -198,13 +198,13 @@
             <span
               v-for="item in attachedSlashCommandList"
               :key="`slash-command-${item.key}`"
-              class="badge gap-1 bg-base-300 px-3 py-3 text-sm text-base-content border-transparent"
+              class="badge badge-sm gap-1 border-transparent bg-base-300 px-2 text-xs text-base-content"
             >
-              <AppIcon :name="item.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <AppIcon :name="item.icon" class="h-3 w-3 shrink-0" aria-hidden="true" />
               <span class="max-w-56 truncate font-mono leading-none">/{{ item.name }}</span>
               <button
                 type="button"
-                class="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
+                class="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
                 :title="t('chat.slashCommands.remove')"
                 @click.stop="removeSlashCommandChip(item.key)"
               >
@@ -216,12 +216,12 @@
             <span
               v-for="item in attachedIssueReferences"
               :key="`issue-ref-${item.number}`"
-              class="badge gap-1 bg-base-300 px-3 py-3 text-sm text-base-content border-transparent"
+              class="badge badge-sm gap-1 border-transparent bg-base-300 px-2 text-xs text-base-content"
             >
               <span class="max-w-56 truncate leading-none">{{ buildKanbanIssueReferenceLabel(item) }}</span>
               <button
                 type="button"
-                class="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
+                class="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
                 :title="t('chat.kanban.removeIssueReference')"
                 @click.stop="removeIssueReference(item.number)"
               >
@@ -233,12 +233,12 @@
             <span
               v-for="item in selectedMentions"
               :key="item.agentId"
-              class="badge gap-1 bg-base-300 px-3 py-3 text-sm text-base-content border-transparent"
+              class="badge badge-sm gap-1 border-transparent bg-base-300 px-2 text-xs text-base-content"
             >
               <span class="max-w-40 truncate leading-none">@{{ mentionDisplayLabel(item) }}</span>
               <button
                 type="button"
-                class="ml-0.5 inline-flex h-5 w-5 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
+                class="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
                 @click.stop="removeSelectedMention(item)"
               >
                 <AppIcon name="close" class="h-3 w-3" />
