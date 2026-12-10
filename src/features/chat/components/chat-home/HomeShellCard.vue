@@ -8,13 +8,6 @@
     pulsing
   >
     <template #trailing>
-      <img
-        v-if="starterAvatarUrl"
-        :src="starterAvatarUrl"
-        :alt="starterName"
-        :title="starterName"
-        class="h-5 w-5 shrink-0 rounded-full object-cover"
-      />
       <button
         v-if="interruptible"
         type="button"
@@ -28,6 +21,22 @@
       <span class="shrink-0 text-xs text-base-content/45">{{ elapsedText }}</span>
     </template>
     <span class="line-clamp-2 text-sm leading-snug text-base-content/85">{{ description || command }}</span>
+    <span
+      v-if="starterAvatarUrl || starterName"
+      class="mt-1 flex min-w-0 items-center gap-1.5"
+    >
+      <img
+        v-if="starterAvatarUrl && starterName"
+        :src="starterAvatarUrl"
+        :alt="starterName"
+        class="h-3.5 w-3.5 shrink-0 rounded-full object-cover"
+      />
+      <span
+        v-if="starterName"
+        class="min-w-0 truncate text-xs text-base-content/45"
+        :title="starterName"
+      >{{ starterName }}</span>
+    </span>
     <span class="mt-auto truncate font-mono text-xs text-base-content/35" :title="command">{{ command }}</span>
   </CardShell>
 </template>
@@ -52,7 +61,7 @@ const props = withDefaults(defineProps<{
   rowSpan?: number;
   /** 发起这条后台命令的人格头像；系统发起的任务没有，就不渲染 */
   starterAvatarUrl?: string;
-  /** 发起者角色名，只用于头像的 hover 提示与 alt */
+  /** 发起者角色名，在内容区第二行可见展示（小头像旁的昵称） */
   starterName?: string;
 }>(), {
   description: "",
