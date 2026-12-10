@@ -12,6 +12,15 @@ import type { AppIconName } from "../../shared/icons/icon-map";
  */
 export type ChatSlashCommandKind = "builtin" | "skill";
 
+/**
+ * 内置指令里能直接做掉的那两条：不挂文本，点下就执行。
+ *
+ * `compact` = 立刻压缩本会话；`planMode` = 打开计划模式。
+ * 其余内置项（goal / wheel / teamwork / swarm / automation / pai-guide）都需要模型
+ * 从对话里提炼参数或约束行为，只能挂成正文。
+ */
+export type ChatSlashCommandAction = "compact" | "planMode";
+
 export type ChatSlashCommand = {
   /** 菜单项唯一键：`builtin:plan` / `skill:code-review` */
   key: string;
@@ -26,8 +35,10 @@ export type ChatSlashCommand = {
   descriptionKey?: string;
   /** skill 项自己的描述（来自技能元数据，不翻译） */
   description?: string;
-  /** 注入模型的英文正文，首行是 `/名称` */
-  prompt: string;
+  /** 直接做掉的动作；有它就不挂正文，也不出现在附件区 */
+  action?: ChatSlashCommandAction;
+  /** 注入模型的英文正文，首行是 `/名称`；直接动作类指令没有正文 */
+  prompt?: string;
 };
 
 /** `#` 风格的触发词元：start 是 `/` 的位置，end 是光标位置。 */
@@ -46,10 +57,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     icon: "quill-write-02",
     labelKey: "chat.slashCommands.plan.label",
     descriptionKey: "chat.slashCommands.plan.description",
-    prompt: [
-      "/plan",
-      "Plan before acting: write the plan into a Markdown file, then wait for my confirmation before you change any code.",
-    ].join("\n"),
+    action: "planMode",
   },
   {
     key: "builtin:goal",
@@ -82,10 +90,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     icon: "history",
     labelKey: "chat.slashCommands.compact.label",
     descriptionKey: "chat.slashCommands.compact.description",
-    prompt: [
-      "/compact",
-      "Compact the conversation context first: keep what still matters for the task, drop the rest, then continue from the compacted state.",
-    ].join("\n"),
+    action: "compact",
   },
   {
     key: "builtin:teamwork",

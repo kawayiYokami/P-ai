@@ -1470,7 +1470,15 @@ function applySlashCommand(command: ChatSlashCommand | undefined) {
   const after = range ? current.slice(range.end) : "";
   const nextValue = `${before}${after}`;
   if (range) localChatInput.value = nextValue;
-  emit("attachSlashCommand", command);
+  // 直接动作类指令点下就发生，不挂附件：挂上去反而要用户再点一次发送才会执行。
+  if (command.action === "compact") {
+    emit("trim-conversation");
+  } else if (command.action === "planMode") {
+    // 切换而不是打开：已经是计划模式时再选一次就是退出。
+    emit("update:planModeEnabled", !props.planModeEnabled);
+  } else {
+    emit("attachSlashCommand", command);
+  }
   closeSlashPanel();
   nextTick(() => {
     const el = chatInputRef.value;

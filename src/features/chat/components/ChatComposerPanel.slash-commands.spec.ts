@@ -179,19 +179,61 @@ describe("输入框斜杠指令", () => {
     panel.unmount();
   });
 
-  it("选中后指令挂成附件、输入框文本不动", async () => {
+  it("选中文本类指令后挂成附件、输入框文本不动", async () => {
     const panel = mountComposer();
-    await typeInto(panel, "/pl");
+    await typeInto(panel, "/go");
 
     panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
     await nextTick();
     await nextTick();
 
-    expect(panel.attached.value.map((item) => item.name)).toEqual(["plan"]);
+    expect(panel.attached.value.map((item) => item.name)).toEqual(["goal"]);
     expect(panel.textarea().value, "选中指令不该往输入框里写正文").toBe("");
     const chip = panel.container.querySelector(".badge");
-    expect(chip?.textContent).toContain("/plan");
+    expect(chip?.textContent).toContain("/goal");
     expect(chip?.querySelector("svg"), "附件区的指令标签也要带图标").not.toBeNull();
+
+    panel.unmount();
+  });
+
+  it("直接动作类指令点下就执行，不挂附件", async () => {
+    const trimmed: string[] = [];
+    const planMode: boolean[] = [];
+    const panel = mountComposer({
+      onTrimConversation: () => trimmed.push("trim"),
+      "onUpdate:planModeEnabled": (value: boolean) => planMode.push(value),
+    });
+
+    await typeInto(panel, "/compact");
+    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
+    await nextTick();
+    await nextTick();
+    expect(trimmed, "选中 /compact 必须立刻触发压缩").toEqual(["trim"]);
+    expect(panel.attached.value, "直接动作不该留下附件").toHaveLength(0);
+
+    await typeInto(panel, "/plan");
+    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
+    await nextTick();
+    await nextTick();
+    expect(planMode, "选中 /plan 必须打开计划模式").toEqual([true]);
+    expect(panel.attached.value, "直接动作不该留下附件").toHaveLength(0);
+
+    panel.unmount();
+  });
+
+  it("/plan 是切换：已经开着就关掉", async () => {
+    const planMode: boolean[] = [];
+    const panel = mountComposer({
+      planModeEnabled: true,
+      "onUpdate:planModeEnabled": (value: boolean) => planMode.push(value),
+    });
+
+    await typeInto(panel, "/plan");
+    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
+    await nextTick();
+    await nextTick();
+
+    expect(planMode, "计划模式已开着时再选一次要关掉").toEqual([false]);
 
     panel.unmount();
   });
