@@ -118,6 +118,7 @@ fn maybe_enqueue_goal_continue_after_idle(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::System,
         queue_mode: ChatQueueMode::Normal,
+        held: false,
         messages: vec![message],
         activate_assistant: true,
         assistant_message_id: None,
@@ -216,7 +217,7 @@ fn conversation_is_stopped(state: &AppState, conversation_id: &str) -> bool {
                 if slot.state != MainSessionState::Idle {
                     return false;
                 }
-                if !slot.pending_queue.is_empty() {
+                if slot.pending_queue.iter().any(queue_event_is_pending_work) {
                     return false;
                 }
             }

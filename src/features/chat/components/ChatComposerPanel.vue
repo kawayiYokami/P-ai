@@ -113,10 +113,12 @@
       :user-persona-name="queueUserPersonaName"
       :queue-visible="props.queueVisible ?? true"
       :queue-actions-disabled="externalAgentActive"
+      :held-action-error="heldActionError"
       :is-rounded="!!isRounded"
       dock-bg="chat-surface"
       @recall-to-input="handleRecallToInput"
       @mark-guided="handleQueueMarkGuided"
+      @set-held="handleQueueSetHeld"
     >
         <template #deck-extra>
           <!-- 提问卡：放在底盘露头层，底卡多出来的这一截装问题，面卡仍是输入面板。
@@ -889,6 +891,7 @@ const emit = defineEmits<{
   (e: "trim-conversation"): void;
   (e: "queueRecall", event: ChatQueueEvent): void;
   (e: "queueMarkGuided", eventId: string): void;
+  (e: "queueSetHeld", payload: { eventId: string; held: boolean }): void;
   (e: "createConversation", input?: { agentId?: string }): void;
   /** 点输入卡右下角的问题图标：在提问内容与普通输入之间切换 */
   (e: "toggleQuestion"): void;
@@ -991,7 +994,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onMenuOutsideClick);
 });
 
-const { queueEvents, refreshQueue, recallQueueEvent, markGuided } = useChatQueue({
+const { queueEvents, refreshQueue, recallQueueEvent, markGuided, setHeld, heldActionError } = useChatQueue({
   enabled: queueEnabled,
 });
 
@@ -2141,6 +2144,18 @@ function handleQueueMarkGuided(eventId: string) {
     return;
   }
   markGuided(eventId);
+  nextTick(() => focusInput({ preventScroll: true }));
+}
+
+function handleQueueSetHeld(payload: { eventId: string; held: boolean }) {
+  const eventId = String(payload?.eventId || "").trim();
+  if (!eventId) return;
+  if (props.queueEventsOverride !== undefined && props.queueEventsOverride !== null) {
+    emit("queueSetHeld", { eventId, held: payload.held });
+    nextTick(() => focusInput({ preventScroll: true }));
+    return;
+  }
+  setHeld(eventId, payload.held);
   nextTick(() => focusInput({ preventScroll: true }));
 }
 

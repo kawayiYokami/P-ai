@@ -135,6 +135,7 @@
           @open-goal-task="goalActive = !goalActive"
           @queue-recall="handleDemoRecall"
           @queue-mark-guided="handleDemoMarkGuided"
+          @queue-set-held="handleDemoSetHeld"
         >
           <template #question>
             <ChatQuestionPanel
@@ -605,6 +606,12 @@ function handleDemoRecall(event: ChatQueueEvent): void {
 function handleDemoMarkGuided(eventId: string): void {
   demoQueueEvents.value = demoQueueEvents.value.map((item) =>
     item.id === eventId ? { ...item, queueMode: "guided" } : item,
+  );
+}
+
+function handleDemoSetHeld(payload: { eventId: string; held: boolean }): void {
+  demoQueueEvents.value = demoQueueEvents.value.map((item) =>
+    item.id === payload.eventId ? { ...item, held: payload.held } : item,
   );
 }
 

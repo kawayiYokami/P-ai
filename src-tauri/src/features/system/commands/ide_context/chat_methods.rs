@@ -903,7 +903,7 @@ async fn ide_chat_create_side_chat_conversation(
         create_side_chat_conversation_blocking(input, &app_state)
     })
     .await
-    .map_err(|err| format!("创建追问会话任务异常：{err}"))??;
+    .map_err(|err| format!("创建讨论会话任务异常：{err}"))??;
     ide_chat_serialize(output)
 }
 
@@ -989,6 +989,8 @@ async fn ide_chat_send_message(state: &AppState, params: Value) -> Result<Value,
 #[serde(rename_all = "camelCase")]
 struct IdeChatQueueEventInput {
     event_id: String,
+    #[serde(default)]
+    held: bool,
 }
 
 fn ide_chat_queue_snapshot(state: &AppState) -> Result<Value, String> {
@@ -1017,6 +1019,15 @@ fn ide_chat_mark_queue_event_guided(state: &AppState, params: Value) -> Result<V
         return Err("eventId is required".to_string());
     }
     ide_chat_serialize(mark_chat_queue_event_guided_inner(event_id, state)?)
+}
+
+fn ide_chat_set_queue_event_held(state: &AppState, params: Value) -> Result<Value, String> {
+    let input = ide_chat_parse_params::<IdeChatQueueEventInput>(params)?;
+    let event_id = input.event_id.trim();
+    if event_id.is_empty() {
+        return Err("eventId is required".to_string());
+    }
+    ide_chat_serialize(set_chat_queue_event_held_inner(event_id, input.held, state)?)
 }
 
 async fn ide_chat_stop_conversation(state: &AppState, params: Value) -> Result<Value, String> {

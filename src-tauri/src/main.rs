@@ -1616,6 +1616,7 @@ fn main() {
              get_conversation_fast_request_turns,
              recall_chat_queue_event,
              mark_chat_queue_event_guided,
+             set_chat_queue_event_held,
              interrupt_conversation_runtime,
              get_main_session_state_snapshot,
              get_conversation_runtime_snapshot,

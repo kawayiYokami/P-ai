@@ -322,6 +322,7 @@ async fn process_persisted_remote_im_events_individually_now(
             created_at_ms: now_unix_ms(),
             source: ChatEventSource::RemoteIm,
             queue_mode: ChatQueueMode::Guided,
+            held: false,
             messages: event_messages,
             activate_assistant: true,
             assistant_message_id: None,

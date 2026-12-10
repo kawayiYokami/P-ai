@@ -121,6 +121,9 @@ pub(crate) struct ChatPendingEvent {
     /// 队列模式
     #[serde(default = "default_chat_queue_mode")]
     pub queue_mode: ChatQueueMode,
+    /// 是否留中（认领跳过，不计入「待处理」判空；落盘例外见 sync_active_dispatch）
+    #[serde(default)]
+    pub held: bool,
     /// 要写入的消息集合
     pub messages: Vec<ChatMessage>,
     /// 是否在本批消息写入历史后激活主助理
@@ -165,6 +168,7 @@ pub(crate) struct ChatQueueEventSummary {
     pub id: String,
     pub source: ChatEventSource,
     pub queue_mode: ChatQueueMode,
+    pub held: bool,
     pub created_at: String,
     pub message_preview: String,
     pub message_text: String,
@@ -185,6 +189,13 @@ pub(crate) struct ChatQueueRecallResult {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ChatQueueMarkGuidedResult {
+    pub updated: bool,
+    pub not_in_queue: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChatQueueSetHeldResult {
     pub updated: bool,
     pub not_in_queue: bool,
 }
@@ -603,9 +614,9 @@ fn claim_queued_conversation_batches(
             let has_guided = slot
                 .pending_queue
                 .iter()
-                .any(|event| event.queue_mode == ChatQueueMode::Guided);
+                .any(|event| event.queue_mode == ChatQueueMode::Guided && !event.held);
             if slot.state != MainSessionState::Idle
-                || slot.pending_queue.is_empty()
+                || !slot.pending_queue.iter().any(|event| !event.held)
                 || has_guided
                 || claims.contains(conversation_id)
             {
@@ -613,7 +624,8 @@ fn claim_queued_conversation_batches(
             }
             let created_at = slot
                 .pending_queue
-                .front()
+                .iter()
+                .find(|event| !event.held)
                 .map(|event| event.created_at.clone())
                 .unwrap_or_default();
             Some((conversation_id.clone(), created_at))
@@ -626,7 +638,11 @@ fn claim_queued_conversation_batches(
     for (conversation_id, _) in eligible.into_iter().take(available_slots) {
         let slot = conversation_slot_mut(&mut slots, &conversation_id);
         // 出队发生在打断之后：这条消息是用户在停止之后仍然要发的，照常认领。
-        let Some(event) = slot.pending_queue.pop_front() else {
+        // 留中跳过：取第一个非留中事件按位置移除，留中原位不动。
+        let Some(pos) = slot.pending_queue.iter().position(|event| !event.held) else {
+            continue;
+        };
+        let Some(event) = slot.pending_queue.remove(pos) else {
             continue;
         };
         slot.last_activity_at = now_iso();
@@ -666,11 +682,17 @@ fn claim_next_event_for_conversation(
     let has_guided = slot
         .pending_queue
         .iter()
-        .any(|event| event.queue_mode == ChatQueueMode::Guided);
-    if slot.state != MainSessionState::Idle || slot.pending_queue.is_empty() || has_guided {
+        .any(|event| event.queue_mode == ChatQueueMode::Guided && !event.held);
+    if slot.state != MainSessionState::Idle
+        || !slot.pending_queue.iter().any(|event| !event.held)
+        || has_guided
+    {
         return Ok(None);
     }
-    let Some(event) = slot.pending_queue.pop_front() else {
+    let Some(pos) = slot.pending_queue.iter().position(|event| !event.held) else {
+        return Ok(None);
+    };
+    let Some(event) = slot.pending_queue.remove(pos) else {
         return Ok(None);
     };
     slot.last_activity_at = now_iso();
@@ -2152,6 +2174,7 @@ fn build_recovery_system_guided_event(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::System,
         queue_mode: ChatQueueMode::Guided,
+        held: false,
         messages: vec![message],
         activate_assistant: true,
         assistant_message_id: None,

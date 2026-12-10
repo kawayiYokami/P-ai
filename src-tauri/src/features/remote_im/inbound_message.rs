@@ -855,6 +855,7 @@ fn create_pending_event(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::RemoteIm,
         queue_mode,
+        held: false,
         messages,
         activate_assistant,
         assistant_message_id: None,

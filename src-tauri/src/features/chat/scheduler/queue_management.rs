@@ -73,6 +73,7 @@ pub(crate) fn get_queue_snapshot(state: &AppState) -> Result<Vec<ChatQueueEventS
                 id: event.id.clone(),
                 source: event.source.clone(),
                 queue_mode: event.queue_mode.clone(),
+                held: event.held,
                 created_at: event.created_at.clone(),
                 message_preview: preview,
                 message_text: message_preview,
@@ -183,6 +184,9 @@ pub(crate) fn mark_queue_event_guided_with_log(
             if event.queue_mode == ChatQueueMode::Reminder {
                 return Err("提醒消息不能改成引导".to_string());
             }
+            if event.held {
+                return Err("留中消息不能改成引导，请先解除留中".to_string());
+            }
             if event.queue_mode == ChatQueueMode::Guided {
                 updated_conversation_id = Some(event.conversation_id.clone());
                 break;
@@ -225,6 +229,66 @@ pub(crate) fn mark_queue_event_guided(
     event_id: &str,
 ) -> Result<Option<String>, String> {
     mark_queue_event_guided_with_log(state, event_id, true)
+}
+
+/// 事件是否算「待处理工作」：留中事件不算，它只是留在队列里等用户放行。
+fn queue_event_is_pending_work(event: &ChatPendingEvent) -> bool {
+    !event.held
+}
+
+pub(crate) fn set_queue_event_held_with_log(
+    state: &AppState,
+    event_id: &str,
+    held: bool,
+    emit_log: bool,
+) -> Result<Option<String>, String> {
+    let _dequeue_guard = state
+        .dequeue_lock
+        .lock()
+        .map_err(|_| "Failed to lock dequeue lock".to_string())?;
+    let mut slots = lock_conversation_runtime_slots(state)?;
+    let mut updated_conversation_id = None::<String>;
+    for slot in slots.values_mut() {
+        if let Some(event) = slot.pending_queue.iter_mut().find(|item| item.id == event_id) {
+            if !matches!(event.source, ChatEventSource::User) {
+                return Err("只有用户消息可以留中".to_string());
+            }
+            if held && event.queue_mode == ChatQueueMode::Guided {
+                return Err("引导消息不能留中".to_string());
+            }
+            if held && event.queue_mode == ChatQueueMode::Reminder {
+                return Err("提醒消息不能留中".to_string());
+            }
+            event.held = held;
+            let conversation_id = event.conversation_id.clone();
+            updated_conversation_id = Some(conversation_id);
+            break;
+        }
+    }
+    drop(slots);
+    drop(_dequeue_guard);
+    if let Some(conversation_id) = updated_conversation_id.as_deref() {
+        sync_active_dispatch(state, conversation_id);
+        if emit_log {
+            runtime_log_info(format!(
+                "[聊天] 开始 任务=set_queue_event_held held={}",
+                held
+            ));
+        }
+        if !held {
+            trigger_chat_queue_processing(state);
+        }
+        emit_chat_queue_snapshot(state);
+    }
+    Ok(updated_conversation_id)
+}
+
+pub(crate) fn set_queue_event_held(
+    state: &AppState,
+    event_id: &str,
+    held: bool,
+) -> Result<Option<String>, String> {
+    set_queue_event_held_with_log(state, event_id, held, true)
 }
 
 /// 引导消息一入队就打断正在跑的外部轮次。
@@ -324,11 +388,11 @@ fn claim_guided_queue_events_for_conversation(
     let has_guided = slot
         .pending_queue
         .iter()
-        .any(|event| event.queue_mode == ChatQueueMode::Guided);
+        .any(|event| event.queue_mode == ChatQueueMode::Guided && !event.held);
     let has_reminder = slot
         .pending_queue
         .iter()
-        .any(|event| event.queue_mode == ChatQueueMode::Reminder);
+        .any(|event| event.queue_mode == ChatQueueMode::Reminder && !event.held);
     if slot.state != MainSessionState::Idle
         || !(has_guided || has_reminder)
         || claims.contains(trimmed_conversation_id)
@@ -354,10 +418,12 @@ fn claim_guided_queue_events_for_conversation(
     let mut plan_barrier_hit = false;
     while let Some(mut event) = slot.pending_queue.pop_front() {
         let take_guided = !plan_barrier_hit
+            && !event.held
             && event.queue_mode == ChatQueueMode::Guided
             && (!external_executor || consumed_guided == 0);
         // 只有提醒时也取：外部智能体一批取一条引导时，提醒照常随批（仍不激活）。
-        let take_reminder = !plan_barrier_hit && event.queue_mode == ChatQueueMode::Reminder;
+        let take_reminder =
+            !plan_barrier_hit && !event.held && event.queue_mode == ChatQueueMode::Reminder;
         if take_guided {
             event.activate_assistant = true;
             if let Some(runtime_context) = event.runtime_context.as_mut() {
@@ -383,7 +449,7 @@ fn claim_guided_queue_events_for_conversation(
 
     if guided_events.is_empty() {
         claims.remove(trimmed_conversation_id);
-        if slot.pending_queue.is_empty() {
+        if !slot.pending_queue.iter().any(queue_event_is_pending_work) {
             slot.state = MainSessionState::Idle;
         }
     }
@@ -438,7 +504,7 @@ fn conversation_has_guided_queue_events(
         .map(|slot| {
             slot.pending_queue
                 .iter()
-                .any(|event| event.queue_mode == ChatQueueMode::Guided)
+                .any(|event| event.queue_mode == ChatQueueMode::Guided && !event.held)
         })
         .unwrap_or(false))
 }
@@ -465,7 +531,7 @@ fn conversation_has_pending_queue_events(
     let slots = lock_conversation_runtime_slots(state)?;
     Ok(slots
         .get(conversation_id.trim())
-        .map(|slot| !slot.pending_queue.is_empty())
+        .map(|slot| slot.pending_queue.iter().any(queue_event_is_pending_work))
         .unwrap_or(false))
 }
 
@@ -481,7 +547,10 @@ fn conversation_is_idle_for_goal_fallback(
     let slots = lock_conversation_runtime_slots(state)?;
     Ok(slots
         .get(conversation_id)
-        .map(|slot| slot.state == MainSessionState::Idle && slot.pending_queue.is_empty())
+        .map(|slot| {
+            slot.state == MainSessionState::Idle
+                && !slot.pending_queue.iter().any(queue_event_is_pending_work)
+        })
         .unwrap_or(true))
 }
 
@@ -590,7 +659,10 @@ fn tool_loop_should_close_for_guided_queue(
 /// 调度运行态以内存为准：队列在内存里改，写盘由运行态自己按快照补上。
 ///
 /// 调用方只管改内存、报一个会话 id，不拼 JSON、不碰表、不等磁盘。判据是
-/// 「正在跑」或「还有排队」——两者都不成立才删行。只在进调度与队列变动时调用；
+/// 「正在跑」或「还有排队」——两者都不成立才删行。
+/// 例外：这里故意用原始判空而非「非留中」判空——只剩留中时队列行仍须落盘，
+/// 否则重启会丢掉留中条目（留中不算待处理，但仍是待用户放行的排队行）。
+/// 只在进调度与队列变动时调用；
 /// 执行过程（流式、工具、整理上下文）一律不碰。
 fn sync_active_dispatch(state: &AppState, conversation_id: &str) {
     let conversation_id = conversation_id.trim();
@@ -658,6 +730,7 @@ pub(crate) fn enqueue_reminder_message(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::System,
         queue_mode: ChatQueueMode::Reminder,
+        held: false,
         messages: vec![message],
         activate_assistant: false,
         assistant_message_id: None,
@@ -704,7 +777,7 @@ pub(crate) fn ingress_chat_event(
     let blocked = {
         let slot = conversation_slot_mut(&mut slots, &event.conversation_id);
         let blocked = slot.state != MainSessionState::Idle
-            || !slot.pending_queue.is_empty()
+            || slot.pending_queue.iter().any(queue_event_is_pending_work)
             || conversation_running_slot_count(&claims, &event.conversation_id) > 0
             || running_count >= CHAT_CONCURRENCY_LIMIT;
         slot.last_activity_at = now_iso();

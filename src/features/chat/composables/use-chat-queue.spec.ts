@@ -186,4 +186,136 @@ describe("useChatQueue 失配准确反馈", () => {
     queue.stopPolling();
     scope.stop();
   });
+
+  it("留中命中只刷队列不广播失配，且把 held 带给后端", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueSetHeld") return { updated: true, notInQueue: false };
+      if (method === "chat.queueSnapshot") return [];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    const dispatched = stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+    const snapshotBefore = snapshotCalls().length;
+
+    const result = await queue.setHeld("event-1", true);
+    await nextTick();
+
+    expect(result.updated).toBe(true);
+    expect(result.notInQueue).toBe(false);
+    expect(snapshotCalls().length).toBeGreaterThan(snapshotBefore);
+    expect(outOfSyncEvents(dispatched)).toHaveLength(0);
+    const setHeldCalls = invokeTauriMock.mock.calls.filter(([method]) => method === "chat.queueSetHeld");
+    expect(setHeldCalls).toHaveLength(1);
+    expect(setHeldCalls[0][1]).toEqual({ eventId: "event-1", held: true });
+    queue.stopPolling();
+    scope.stop();
+  });
+
+  it("解除留中拿到准确不在队列时刷队列并广播失配", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueSetHeld") return { updated: false, notInQueue: true };
+      if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    const dispatched = stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+    await nextTick();
+    const snapshotBefore = snapshotCalls().length;
+
+    const result = await queue.setHeld("event-1", false);
+    await nextTick();
+
+    expect(result.updated).toBe(false);
+    expect(result.notInQueue).toBe(true);
+    expect(snapshotCalls().length).toBeGreaterThan(snapshotBefore);
+    const syncs = outOfSyncEvents(dispatched);
+    expect(syncs).toHaveLength(1);
+    expect((syncs[0] as CustomEvent).detail).toEqual({
+      eventId: "event-1",
+      conversationId: "conversation-a",
+      reason: "not_in_queue",
+    });
+    queue.stopPolling();
+    scope.stop();
+  });
+
+  it("留中失败无准确码时不刷队列不广播（后端未落地时前端保持静默）", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueSetHeld") return { updated: false, notInQueue: false };
+      if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    const dispatched = stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+    await nextTick();
+    const snapshotBefore = snapshotCalls().length;
+
+    const result = await queue.setHeld("event-1", true);
+    await nextTick();
+
+    expect(result.updated).toBe(false);
+    expect(result.notInQueue).toBe(false);
+    expect(snapshotCalls().length).toBe(snapshotBefore);
+    expect(outOfSyncEvents(dispatched)).toHaveLength(0);
+    queue.stopPolling();
+    scope.stop();
+  });
+
+  it("后端 Err 真拒绝不再静默：原文进结果与 heldActionError", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueSetHeld") throw new Error("只有用户消息可以留中");
+      if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    const dispatched = stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+    await nextTick();
+
+    const result = await queue.setHeld("event-1", true);
+    await nextTick();
+
+    // 不再是静默的 {updated:false}：拒绝原文必须带出来，且存进给队列上方错误条读的状态
+    expect(result).toEqual({ updated: false, notInQueue: false, error: "只有用户消息可以留中" });
+    expect(queue.heldActionError.value).toBe("只有用户消息可以留中");
+    expect(outOfSyncEvents(dispatched)).toHaveLength(0);
+    queue.stopPolling();
+    scope.stop();
+  });
+
+  it("命令未实现（旧后端）继续静默：不带 error、不亮错误条", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueSetHeld") throw new Error("Command set_chat_queue_event_held not found");
+      if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    const dispatched = stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+    await nextTick();
+    const snapshotBefore = snapshotCalls().length;
+
+    const result = await queue.setHeld("event-1", true);
+    await nextTick();
+
+    expect(result).toEqual({ updated: false, notInQueue: false });
+    expect(result.error).toBeUndefined();
+    expect(queue.heldActionError.value).toBe("");
+    expect(snapshotCalls().length).toBe(snapshotBefore);
+    queue.stopPolling();
+    scope.stop();
+  });
 });

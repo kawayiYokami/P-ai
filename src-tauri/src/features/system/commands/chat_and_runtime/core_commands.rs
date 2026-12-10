@@ -383,6 +383,7 @@ async fn confirm_plan_and_continue_inner(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::System,
         queue_mode: ChatQueueMode::Normal,
+        held: false,
         messages: vec![plan_continue_confirmation_message(&resolved_plan_path.display_path)],
         activate_assistant: true,
         assistant_message_id: Some(assistant_message_id),
@@ -1600,6 +1601,7 @@ async fn submit_chat_message_inner(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::User,
         queue_mode: ChatQueueMode::Normal,
+        held: false,
         messages: vec![user_message],
         activate_assistant: !has_user_mentions,
         assistant_message_id: assistant_message_id.clone(),
@@ -1861,6 +1863,7 @@ async fn send_chat_message(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::User,
         queue_mode: ChatQueueMode::Normal,
+        held: false,
         messages: vec![user_message],
         activate_assistant: !has_user_mentions,
         assistant_message_id: None,
@@ -2070,6 +2073,7 @@ async fn send_user_mention_message_inner(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::User,
         queue_mode: ChatQueueMode::Normal,
+        held: false,
         messages: vec![user_message],
         activate_assistant: false,
         assistant_message_id: None,
@@ -2579,6 +2583,33 @@ fn mark_chat_queue_event_guided_inner(
         });
     }
     Ok(ChatQueueMarkGuidedResult {
+        updated: false,
+        not_in_queue: true,
+    })
+}
+
+#[tauri::command]
+async fn set_chat_queue_event_held(
+    event_id: String,
+    held: bool,
+    state: State<'_, AppState>,
+) -> Result<ChatQueueSetHeldResult, String> {
+    set_chat_queue_event_held_inner(&event_id, held, state.inner())
+}
+
+fn set_chat_queue_event_held_inner(
+    event_id: &str,
+    held: bool,
+    state: &AppState,
+) -> Result<ChatQueueSetHeldResult, String> {
+    let conversation_id = set_queue_event_held(state, event_id, held)?;
+    if conversation_id.is_some() {
+        return Ok(ChatQueueSetHeldResult {
+            updated: true,
+            not_in_queue: false,
+        });
+    }
+    Ok(ChatQueueSetHeldResult {
         updated: false,
         not_in_queue: true,
     })

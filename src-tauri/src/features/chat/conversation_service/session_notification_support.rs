@@ -410,6 +410,7 @@ async fn process_session_notification_dispatch_request(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::System,
         queue_mode: ChatQueueMode::Guided,
+        held: false,
         messages: vec![request.message.clone()],
         activate_assistant: true,
         assistant_message_id: None,

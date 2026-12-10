@@ -5,6 +5,8 @@ export type ChatQueueEvent = {
   id: string;
   source: "user" | "task" | "delegate" | "system" | "remote_im" | "team";
   queueMode: "normal" | "guided" | "reminder";
+  /** 留中：压住不发，用户手动解除前不参与调度；与 queueMode 正交（后端 held 字段） */
+  held?: boolean;
   createdAt: string;
   messagePreview: string;
   messageText?: string;
@@ -23,6 +25,13 @@ export type ChatQueueMarkGuidedResult = {
   notInQueue?: boolean;
 };
 
+export type ChatQueueSetHeldResult = {
+  updated: boolean;
+  notInQueue?: boolean;
+  /** 后端 Err 的原文（真拒绝，如来源/互斥守卫）：非空表示这次点击被明确拒绝，不再静默 */
+  error?: string;
+};
+
 export const CHAT_QUEUE_OUT_OF_SYNC_EVENT = "easy-call:chat-queue-out-of-sync";
 
 export type ChatQueueOutOfSyncDetail = {
@@ -38,6 +47,24 @@ export function broadcastChatQueueOutOfSync(detail: ChatQueueOutOfSyncDetail) {
   } catch (error) {
     console.error("[聊天队列] Failed to broadcast out-of-sync:", error);
   }
+}
+
+/**
+ * 「命令不存在 / 未实现」类错误的判据：旧版本后端没有这条命令时，IPC 层抛的是这类文案。
+ * 命中它们继续静默（等快照纠正）；不命中的一律当后端真拒绝，把原文摊给用户看。
+ * 后端真拒绝目前都是中文短句（来源校验、引导/提醒互斥），不会撞上这些英文模式。
+ */
+const QUEUE_COMMAND_UNAVAILABLE_PATTERNS = [
+  /not found/i,
+  /not implemented/i,
+  /unknown command/i,
+  /no such command/i,
+  /method not found/i,
+  /WEB_NATIVE_CAPABILITY_UNAVAILABLE/,
+];
+
+function isQueueCommandUnavailable(message: string): boolean {
+  return QUEUE_COMMAND_UNAVAILABLE_PATTERNS.some((pattern) => pattern.test(message));
 }
 
 export type MainSessionState = "idle" | "assistant_streaming" | "organizing_context";
@@ -59,6 +86,8 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
   const queueEvents = ref<ChatQueueEvent[]>([]);
   const sessionState = ref<MainSessionState>("idle");
   const polling = ref(false);
+  /** 上一次留中被后端拒绝的原文：非空时由队列上方的一行错误条显示，下一次 setHeld 时清掉 */
+  const heldActionError = ref("");
   const unlisteners: Array<() => void> = [];
   const enabled = computed(() => {
     const configured = options.enabled;
@@ -150,6 +179,41 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
     }
   }
 
+  async function setHeld(eventId: string, held: boolean): Promise<ChatQueueSetHeldResult> {
+    heldActionError.value = "";
+    if (!enabled.value) return { updated: false, notInQueue: false };
+    try {
+      const raw = await invokeTauri<ChatQueueSetHeldResult | boolean>("chat.queueSetHeld", { eventId, held }, 10000);
+      const normalized: ChatQueueSetHeldResult = typeof raw === "boolean"
+        ? { updated: raw, notInQueue: !raw }
+        : { updated: !!raw?.updated, notInQueue: raw?.notInQueue === true };
+      if (normalized.updated) {
+        await refreshQueue();
+        return normalized;
+      }
+      // 仅当后端准确反馈不在队列时才做失配双刷，其他失败保持静默。
+      if (normalized.notInQueue) {
+        const conversationId = findQueuedConversationId(eventId);
+        await refreshQueue();
+        broadcastChatQueueOutOfSync({ eventId, conversationId, reason: "not_in_queue" });
+      }
+      return normalized;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error || "");
+      // 命令未实现 = 旧后端：继续静默等快照，这是预期行为，不打扰用户。
+      if (isQueueCommandUnavailable(message)) {
+        console.warn("[聊天队列] 留中命令后端未提供，本次操作已忽略:", message);
+        return { updated: false, notInQueue: false };
+      }
+      // 其余是后端真拒绝（来源校验 / 与引导互斥等）：原文存下来摊到队列上方，
+      // 一次点击只显示这一条，不弹窗、不重复轰炸。
+      const rejection = message.trim() || "留中操作失败";
+      console.error("[聊天队列] Failed to set queue event held:", error);
+      heldActionError.value = rejection;
+      return { updated: false, notInQueue: false, error: rejection };
+    }
+  }
+
   async function startPolling() {
     if (polling.value || !enabled.value) return;
     polling.value = true;
@@ -228,6 +292,8 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
     refreshSessionState,
     recallQueueEvent,
     markGuided,
+    setHeld,
+    heldActionError,
     startPolling,
     stopPolling,
   };

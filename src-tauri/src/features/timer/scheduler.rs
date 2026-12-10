@@ -135,6 +135,7 @@ fn timer_dispatch_direct(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::System,
         queue_mode: ChatQueueMode::Guided,
+        held: false,
         messages: vec![timer_build_direct_message(record)],
         activate_assistant: true,
         assistant_message_id: None,
