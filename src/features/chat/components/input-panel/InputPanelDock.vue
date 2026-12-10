@@ -40,7 +40,7 @@ const props = withDefaults(defineProps<{
   queueVisible?: boolean;
   deckExtraVisible?: boolean;
   isRounded?: boolean;
-  dockBg?: "base-100" | "base-200" | "base-300";
+  dockBg?: "base-100" | "base-200" | "base-300" | "chat-surface";
   /** 外部 CLI 会话：队列上的撤回与引导都不适用 */
   queueActionsDisabled?: boolean;
 }>(), {

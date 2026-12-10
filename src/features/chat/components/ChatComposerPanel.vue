@@ -47,7 +47,7 @@
       v-else-if="remoteContactMode"
       :extra-visible="false"
       :is-rounded="!!isRounded"
-      bg="base-200"
+      bg="chat-surface"
     >
       <template #main>
         <InputPanelToolbar>
@@ -114,7 +114,7 @@
       :queue-visible="props.queueVisible ?? true"
       :queue-actions-disabled="externalAgentActive"
       :is-rounded="!!isRounded"
-      dock-bg="base-200"
+      dock-bg="chat-surface"
       @recall-to-input="handleRecallToInput"
       @mark-guided="handleQueueMarkGuided"
     >

@@ -60,11 +60,17 @@
       </div>
     </Transition>
 
-    <div class="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+    <div
+      class="ecall-chat-surface flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      :class="{
+        'rounded-tl-2xl': leftPaneLayoutSnapshot,
+        'border border-base-300': composerScope === 'main',
+      }"
+      :data-bubble-background="assistantBubbleBackgroundEnabled ? 'on' : 'off'"
+    >
       <div
         data-chat-center-pane="true"
-        class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-base-200"
-        :class="{ 'rounded-tl-2xl': leftPaneLayoutSnapshot }"
+        class="relative flex min-h-0 min-w-0 flex-1 flex-col"
       >
         <div
           v-if="mediaDragActive && !chatting && !frozen && !conversationInteractionBusy"
@@ -532,7 +538,7 @@
         />
         <div
           ref="composerContainer"
-          class="relative shrink-0 bg-base-200 p-0"
+          class="relative shrink-0 p-0"
         >
           <div class="w-full">
           <div
@@ -1118,6 +1124,7 @@ import {
   useChatComposerAppearance,
   visibleChatComposerContextGroups,
 } from "../../shell/composables/use-chat-composer-appearance";
+import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import {
   copyTransportChatImageToClipboard,
@@ -2423,6 +2430,7 @@ const {
   sideFileTagsEnabled,
   ideBridgeFileTagsEnabled,
 } = useChatComposerAppearance();
+const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
 const mergedVisibleIdeContextGroups = computed<IdeContextWorkspaceGroup[]>(() => {
   const propGroups = Array.isArray(props.ideContextGroups) ? props.ideContextGroups : [];
   const baseGroups = propGroups.length > 0 ? propGroups : visibleIdeContextGroups.value;
@@ -5738,6 +5746,16 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* 聊天区底色：有气泡模式用 --app-chat-surface，无气泡模式整块降为 base-100。
+   变量挂在内容容器（中容器 + 右容器）上，聊天区与输入区都继承它，不必各自判断模式。 */
+.ecall-chat-surface {
+  background-color: var(--ecall-chat-surface-color, var(--app-chat-surface));
+}
+
+.ecall-chat-surface[data-bubble-background="off"] {
+  --ecall-chat-surface-color: var(--app-chat-surface-plain);
+}
+
 .ecall-chat-scroll-container {
   overflow-anchor: none;
 }

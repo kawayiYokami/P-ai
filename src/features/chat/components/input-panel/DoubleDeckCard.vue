@@ -41,7 +41,7 @@ import { computed } from "vue";
 const props = withDefaults(defineProps<{
   extraVisible?: boolean;
   isRounded?: boolean;
-  bg?: "base-100" | "base-200" | "base-300";
+  bg?: "base-100" | "base-200" | "base-300" | "chat-surface";
   /** 圆角卡但不画描边与投影：问题卡本身就在底卡区域内，不需要再围一圈线 */
   frameless?: boolean;
 }>(), {
@@ -54,6 +54,7 @@ const props = withDefaults(defineProps<{
 const bgClass = computed(() => {
   if (props.bg === "base-100") return "double-deck-bg-base-100";
   if (props.bg === "base-300") return "double-deck-bg-base-300";
+  if (props.bg === "chat-surface") return "double-deck-bg-chat-surface";
   return "double-deck-bg-base-200";
 });
 
@@ -72,6 +73,16 @@ const mainClass = computed(() => {
 </script>
 
 <style scoped>
+/* 跟着聊天区当前底色走：有气泡模式是 --app-chat-surface（base-200），
+   无气泡模式由 .ecall-chat-surface 把 --ecall-chat-surface-color 覆写成 base-100。
+   掺 2% 主色保持输入面板比周围略偏主题色。 */
+.double-deck-bg-chat-surface {
+  background-color: color-mix(
+    in srgb,
+    var(--color-primary) 2%,
+    var(--ecall-chat-surface-color, var(--app-chat-surface))
+  );
+}
 .double-deck-bg-base-100 {
   background-color: color-mix(in srgb, var(--color-primary) 2%, var(--color-base-100));
 }

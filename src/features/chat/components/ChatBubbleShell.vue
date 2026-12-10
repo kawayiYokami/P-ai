@@ -1,5 +1,5 @@
 <template>
-  <div :class="['ecall-chat-bubble-shell', `ecall-chat-bubble-tone-${tone}`, { 'ecall-chat-bubble-separated': separated, 'ecall-chat-bubble-wide': wide, 'ecall-chat-bubble-no-avatar': !avatarUrl && !avatarPlaceholder }]">
+  <div :class="['ecall-chat-bubble-shell', `ecall-chat-bubble-tone-${tone}`, { 'ecall-chat-bubble-separated': separated, 'ecall-chat-bubble-wide': wide, 'ecall-chat-bubble-no-avatar': !avatarUrl && !avatarPlaceholder, 'ecall-chat-bubble-plain-body': plainBody }]">
     <template v-if="tone === 'user'">
       <div class="ecall-chat-bubble-body">
         <div class="ecall-chat-bubble-surface" :style="surfaceStyle">
@@ -91,6 +91,8 @@ const props = withDefaults(defineProps<{
   bubbleBackground?: boolean;
   contentEmpty?: boolean;
   showActivity?: boolean;
+  /** 无气泡模式：正文左缘固定贴头像左缘，用户气泡改用更浅的一档底色 */
+  plainBody?: boolean;
 }>(), {
   tone: "assistant",
   meta: "",
@@ -103,6 +105,7 @@ const props = withDefaults(defineProps<{
   bubbleBackground: false,
   contentEmpty: false,
   showActivity: true,
+  plainBody: false,
 });
 
 const surfaceStyle = computed<StyleValue | undefined>(() => {
@@ -115,7 +118,11 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   if (props.tone === "user") {
     return {
       borderRadius: "var(--radius-box, 1rem)",
-      backgroundColor: "var(--color-base-300)",
+      // 无气泡模式下聊天区底色是 base-100，气泡用 base-200 才分得出来；
+      // 有气泡模式底色是 base-200，气泡用 base-300 的 80% 半透明叠上去。
+      backgroundColor: props.plainBody
+        ? "var(--color-base-200)"
+        : "color-mix(in srgb, var(--color-base-300) 80%, transparent)",
       padding: "0.68rem 1rem",
     };
   }
@@ -222,6 +229,13 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 .ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-activity-panel {
   padding-left: clamp(0px, calc((100cqw - 720px) * 0.5), calc(var(--ecall-bubble-avatar-size) + var(--ecall-bubble-gap)));
   padding-right: clamp(0px, calc((100cqw - 720px) * 0.5), calc(var(--ecall-bubble-avatar-size) + var(--ecall-bubble-gap)));
+}
+
+/* 无气泡模式：正文与思考/工具区左缘固定贴头像左缘，不再按容器宽度让出头像列。
+   上面那条 clamp 是为气泡模式准备的——气泡右缘贴着头像列时正文才需要对齐名字。 */
+.ecall-chat-bubble-shell.ecall-chat-bubble-plain-body:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-body,
+.ecall-chat-bubble-shell.ecall-chat-bubble-plain-body:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-activity-panel {
+  padding-left: 0;
 }
 
 /* ---------- user：右对齐，无头像 ---------- */

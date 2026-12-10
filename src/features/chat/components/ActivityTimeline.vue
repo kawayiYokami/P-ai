@@ -26,7 +26,7 @@
         :class="[
           item.kind === 'content' ? 'items-start' : 'items-center',
           item.kind === 'reasoning' ? ['ecall-reasoning-head cursor-pointer', { 'ecall-reasoning-stuck': reasoningCollapseOpen(item) }] : '',
-          item.kind === 'tool' ? [{ 'cursor-pointer hover:bg-base-200': activityItemCanExpand(item) }, activityItemTitleClass(item)] : '',
+          item.kind === 'tool' ? [{ 'cursor-pointer': activityItemCanExpand(item) }, activityItemTitleClass(item)] : '',
         ]"
         :data-selection-ignore="item.kind !== 'content' ? 'true' : undefined"
         :role="activityItemHeadInteractive(item) ? 'button' : undefined"
@@ -145,7 +145,7 @@
         :class="{ 'is-open': activityItemExpanded(item) }"
         @transitionend="handleToolFoldEnd(item, $event)"
       >
-        <div v-if="activityItemExpanded(item) || toolFoldClosing[activityItemKey(item)]" class="relative pt-2">
+        <div v-if="activityItemExpanded(item) || toolFoldClosing[activityItemKey(item)]" class="ecall-tool-scroll-mask relative pt-2">
                 <OverlayScrollArea scroller-class="max-h-72 py-2 pr-2" overscroll="auto">
                   <!-- 一张卡装输入与输出：同一次工具调用的两半，中间用一条分割线分开。
                        两块各自再套圆角边框会被看成两件事，连线都断开。 -->
@@ -196,13 +196,6 @@
                     </div>
                   </div>
                 </OverlayScrollArea>
-                <!-- 滚动区上下边缘各 0.5rem 淡出 -->
-                <div
-                  class="ecall-activity-fade-top absolute inset-x-0 top-0 h-2 bg-base-200 pointer-events-none"
-                />
-                <div
-                  class="ecall-activity-fade-bottom absolute inset-x-0 bottom-0 h-2 bg-base-200 pointer-events-none"
-                />
               </div>
       </div>
     </li>
@@ -1139,15 +1132,15 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 
 /* 思维链展开后标题吸附：内容再长也能随时点回收起。
    吸附范围被这一条 li 框住，滚到条目末尾自动脱离，不会压住后面的工具行。
-   底色是固定的聊天区底色，和工具详情区那两条渐隐同一档。
    标题下方不留渐变：那条渐隐只能跟着展开态一起出现，无法只在真的贴住时出现，
    于是没贴顶的时候也压在正文上，看着像无端发白。内容从标题底下穿过时，
-   标题自身的不透明底色已经挡住了。 */
+   标题自身的不透明底色已经挡住了。
+   底色必须跟着聊天区当前底色走：无气泡模式是 base-100，有气泡模式是 base-200。 */
 .ecall-reasoning-head.ecall-reasoning-stuck {
   position: sticky;
   top: 0;
   z-index: 12;
-  background-color: var(--color-base-200);
+  background-color: var(--ecall-chat-surface-color, var(--app-chat-surface));
 }
 
 /* 内容行与标题行相隔 8px，和其它条目之间的一致；间距只由列的 pt-2 出，不再叠 margin */
@@ -1232,16 +1225,23 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
   }
 }
 
-/* 工具参数区滚动边缘淡出：只做 mask 渐变，底色由 Tailwind 类给，
-   跟着参数区那层半透明底走，不硬塞实色 base-200 */
-.ecall-activity-fade-top {
-  -webkit-mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
-  mask-image: linear-gradient(to bottom, #000 0%, transparent 100%);
-}
-
-.ecall-activity-fade-bottom {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0%, #000 100%);
+/* 工具详情滚动边缘淡出：用 mask 挖透明，不盖色块。
+   与思维链收起档同一手法，底色换成 base-100 或自定义气泡都不会露馅。 */
+.ecall-tool-scroll-mask {
+  -webkit-mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 0.5rem,
+    #000 calc(100% - 0.5rem),
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to bottom,
+    transparent 0,
+    #000 0.5rem,
+    #000 calc(100% - 0.5rem),
+    transparent 100%
+  );
 }
 
 /* :deep 只留子组件内部那一层。不能再带 .ecall-activity-timeline：那是本组件自己的 ul，

@@ -5,7 +5,8 @@
     :data-message-role="isOwnMessage(block) ? 'user' : block.role"
     :data-active-turn-user="activeTurnUser ? 'true' : undefined"
     :class="[
-      'ecall-chat-message-row group/user-turn relative rounded-2xl px-6 transition-colors',
+      'ecall-chat-message-row group/user-turn relative rounded-2xl transition-colors',
+      assistantBubbleBackgroundEnabled ? 'px-5' : 'px-8',
       isOwnMessage(block) ? 'ecall-chat-message-row-own' : 'ecall-chat-message-row-other',
       isOwnMessage(block) && compactWithPrevious ? 'ecall-message-continued' : '',
       selectionModeEnabled ? 'ecall-chat-message-row-selectable' : '',
@@ -44,6 +45,7 @@
       :wide="assistantNeedsWideBubble"
       :content-empty="bubbleContentEmpty(block)"
       :show-activity="showActivitySummary(block)"
+      :plain-body="!assistantBubbleBackgroundEnabled"
     >
       <!-- activity 插槽必须常驻。流式结束那一帧 showActivitySummary 会从 false 翻 true
            （纯正文回答没有思考与工具，走的是 `return !block.isStreaming` 分支），
@@ -58,7 +60,7 @@
           <button
             type="button"
             class="group flex min-h-0 w-full items-center gap-1.5 px-0 py-0.5 text-left text-xs font-normal text-base-content/55"
-            :class="showActivityPanel(block) ? 'hover:bg-base-200 cursor-pointer' : 'cursor-default pointer-events-none'"
+            :class="showActivityPanel(block) ? 'cursor-pointer' : 'cursor-default pointer-events-none'"
             :aria-expanded="showActivityPanel(block) ? activityPanelOpen(block) : undefined"
             data-selection-ignore="true"
             @click="toggleActivityPanel(block)"
@@ -2358,7 +2360,7 @@ function openAttachmentPath(path: string) {
 
 .ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text {
   border-radius: var(--radius-box, 1rem);
-  background: var(--color-base-100);
+  background: var(--app-chat-message-surface);
   overflow: hidden; /* 保证抵边楼层的负 margin 被气泡圆角自然裁切 */
 }
 
