@@ -77,7 +77,7 @@ describe("PanelTabStrip 布局", () => {
   });
 
   it("单行恒定高度：tablist 不换行，也不设多行高度", () => {
-    expect(SFC_SOURCE).toContain('class="flex w-full min-w-0 items-center"');
+    expect(SFC_SOURCE).toContain('class="flex w-full min-w-0 items-center overflow-hidden"');
     expect(SFC_SOURCE).not.toContain("flex-wrap");
     expect(SFC_SOURCE).not.toContain("max-height: calc(");
   });
@@ -88,7 +88,7 @@ describe("PanelTabStrip 激活项底色", () => {
     const html = await render([tab("对话"), tab("设置")], { activeKey: "设置" });
     const active = tabButtons(html).filter((button) => button.includes('aria-selected="true"'));
     expect(active).toHaveLength(1);
-    expect(active[0]).toContain("bg-base-100/60");
+    expect(active[0]).toContain("bg-base-300");
     expect(active[0]).not.toContain("ring-1");
     const inactive = tabButtons(html).filter((button) => button.includes('aria-selected="false"'));
     expect(inactive[0]).not.toContain("bg-base-100");
@@ -97,7 +97,7 @@ describe("PanelTabStrip 激活项底色", () => {
   it("文件档激活项只加底色，不加描边与阴影", async () => {
     const html = await render([tab("a"), tab("b")], { activeKey: "b", variant: "file" });
     // 文件档的底色铺在标签外壳上，按钮本身保持透明
-    expect(html).toContain("cursor-pointer bg-base-100 group relative");
+    expect(html).toContain("cursor-pointer bg-base-300 group relative");
     expect(html).not.toContain("shadow-sm");
   });
 });
@@ -124,9 +124,9 @@ describe("PanelTabStrip 溢出面板", () => {
   });
 
   it("溢出面板是竖向列表，不再是卡片网格，也不渲染摘要", () => {
-    expect(SFC_SOURCE).toContain('class="flex flex-col gap-1"');
+    expect(SFC_SOURCE).toContain('class="flex flex-col gap-0.5"');
     expect(SFC_SOURCE).toContain("<PanelTabOverflowRow");
-    expect(SFC_SOURCE).toContain("w-[15rem]");
+    expect(SFC_SOURCE).toContain("w-52");
     expect(SFC_SOURCE).not.toContain("w-[34rem]");
     expect(SFC_SOURCE).not.toContain("grid-cols-[repeat(auto-fill,15.625rem)]");
     expect(ROW_SOURCE).not.toContain("textPreview");

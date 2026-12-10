@@ -66,7 +66,7 @@ function mountToolbar(props: Record<string, unknown> = {}) {
       await nextTick();
       await nextTick();
     },
-    memberRows: () => Array.from(document.body.querySelectorAll<HTMLElement>(".team-member-tile-grid [role='button']")),
+    memberRows: () => Array.from(document.body.querySelectorAll<HTMLElement>("[data-panel-list-row]")),
     unmount: () => {
       app.unmount();
       container.remove();

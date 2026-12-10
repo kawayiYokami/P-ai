@@ -214,7 +214,7 @@
           placement="top"
           :match-trigger-width="false"
           root-class="w-auto min-w-0 shrink-0"
-          panel-class="w-64"
+          panel-class="w-64 max-w-[calc(100vw-1rem)]"
         >
           <template #trigger="{ toggle }">
             <HoverTip :text="t('chat.teamMember.listHint')">
@@ -232,24 +232,22 @@
           <template #default="{ close }">
             <!-- 高度上限跟着面板可用空间走，短视口下列表在内部滚，不让面板的 overflow-hidden 切掉最后一行 -->
             <div
-              class="flex flex-col"
-              style="max-height: min(16rem, calc(var(--ecall-dropdown-available-height, 20rem) - 2.25rem))"
+              class="flex min-h-0 flex-col"
+              style="max-height: min(16rem, var(--ecall-dropdown-available-height, 20rem))"
             >
-              <div class="shrink-0 truncate border-b border-base-300 px-2.5 py-1.5 text-xs font-medium text-base-content/60">
+              <div class="shrink-0 truncate border-b border-base-300 px-2.5 py-1.5 text-xs text-base-content/60">
                 {{ t("chat.teamMember.title") }}
               </div>
               <OverlayScrollArea
                 v-if="teamMemberList.length"
                 class="min-h-0 flex-1"
-                scroller-class="ecall-toolbar-team-scroller"
+                scroller-class="min-h-0 flex-1 px-1.5 py-1 ecall-toolbar-team-scroller"
               >
-                <div class="px-1.5 py-1">
-                  <TeamMemberTileGrid
-                    :members="teamMemberList"
-                    :avatar-url-map="teamMemberAvatarUrlMap"
-                    @select-member="handleSelectTeamMember(close, $event)"
-                  />
-                </div>
+                <TeamMemberListRows
+                  :members="teamMemberList"
+                  :avatar-url-map="teamMemberAvatarUrlMap"
+                  @select-member="handleSelectTeamMember(close, $event)"
+                />
               </OverlayScrollArea>
               <div v-else class="px-2.5 py-3 text-center text-xs text-base-content/50">
                 {{ t("chat.teamMember.empty") }}
@@ -296,7 +294,7 @@ import {
 import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
 import SessionControlItems from "./SessionControlItems.vue";
 import SessionMonitorPill from "./SessionMonitorPill.vue";
-import TeamMemberTileGrid from "./TeamMemberTileGrid.vue";
+import TeamMemberListRows from "./TeamMemberListRows.vue";
 import { teamMemberWorkRank, type TeamMemberTileItem } from "./team-member-tile";
 import SegmentedControl from "../../config/components/SegmentedControl.vue";
 

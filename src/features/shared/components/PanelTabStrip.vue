@@ -4,24 +4,25 @@
       <slot name="leading" />
     </div>
 
-    <div ref="tabListHostRef" class="min-w-0 flex-1" :class="fileVariant ? '' : 'overflow-hidden'">
+    <div ref="tabListHostRef" class="min-w-0 flex-1 overflow-hidden">
       <div
         role="tablist"
-        class="flex w-full min-w-0 items-center"
+        class="flex w-full min-w-0 items-center overflow-hidden"
         :class="fileVariant ? 'gap-1' : 'gap-0.5'"
         :aria-label="ariaLabel"
       >
         <!-- 可见标签页列表：均分可用宽度，但每个不低于 minTabWidth（和溢出计算同一个值），
-             宽度不够的标签进数字框，不会把数字框挤出容器 -->
+             宽度不够的标签进数字框，不会把数字框挤出容器。
+             标签区 host 只放标签；两个固定按钮在 host 外的独立容器里，量宽时再扣它的实际宽度。 -->
         <div
           v-for="tab in visibleTabs"
           :key="tab.key"
           class="group relative flex flex-1 basis-0"
           :style="{ minWidth: `${effectiveMinTabWidth}px` }"
           :class="[
-            fileVariant ? 'max-w-44 rounded-lg' : 'max-w-40 overflow-hidden',
+            fileVariant ? 'max-w-44 rounded-lg' : 'max-w-40',
             tab.disabled ? 'pointer-events-none opacity-45' : 'cursor-pointer',
-            fileVariant && tab.key === activeKey ? 'bg-base-100' : '',
+            fileVariant && tab.key === activeKey ? 'bg-base-300' : '',
             fileVariant && tab.key !== activeKey ? 'hover:bg-base-300/60' : '',
           ]"
           :title="tab.title || tab.label"
@@ -35,12 +36,12 @@
           <button
             type="button"
             role="tab"
-            class="min-w-0 flex-nowrap overflow-hidden"
+            class="min-w-0 flex-nowrap"
             :class="[
               fileVariant
                 ? 'flex h-auto min-h-7 flex-1 cursor-pointer items-center justify-start gap-1.5 rounded-lg bg-transparent px-2 py-1 text-left'
                 : 'btn btn-ghost btn-sm w-full',
-              !fileVariant && tab.key === activeKey ? 'bg-base-100/60' : '',
+              !fileVariant && tab.key === activeKey ? 'bg-base-300 text-base-content' : '',
               fileVariant && tab.key === activeKey ? 'text-base-content' : '',
               fileVariant && tab.key !== activeKey ? 'text-base-content/65 hover:text-base-content' : '',
               !fileVariant && (tab.iconSrc || tab.icon) ? 'gap-1.5' : '',
@@ -57,12 +58,14 @@
                   v-if="tab.iconSrc"
                   :src="tab.iconSrc"
                   alt=""
-                  class="panel-tab-strip-icon absolute size-4 object-contain transition-opacity group-hover:opacity-0"
+                  class="panel-tab-strip-icon absolute size-4 object-contain transition-opacity scale-125"
+                  :class="(tab.closeable && !tab.disabled) ? 'group-hover:opacity-0' : ''"
                 />
                 <AppIcon
                   v-else-if="tab.icon"
                   :name="tab.icon"
-                  class="absolute size-4 transition-opacity group-hover:opacity-0"
+                  class="absolute size-4 transition-opacity scale-125"
+                  :class="(tab.closeable && !tab.disabled) ? 'group-hover:opacity-0' : ''"
                   aria-hidden="true"
                 />
                 <span
@@ -82,12 +85,14 @@
                   v-if="tab.iconSrc"
                   :src="tab.iconSrc"
                   alt=""
-                  class="panel-tab-strip-icon absolute size-4 rounded-full object-cover transition-opacity group-hover:opacity-0"
+                  class="panel-tab-strip-icon absolute size-4 rounded-full object-cover transition-opacity scale-125"
+                  :class="overlayCloseEnabled(tab) ? 'group-hover:opacity-0' : ''"
                 />
                 <AppIcon
                   v-else-if="tab.icon"
                   :name="tab.icon"
-                  class="absolute size-4 transition-opacity group-hover:opacity-0"
+                  class="absolute size-4 transition-opacity scale-125"
+                  :class="overlayCloseEnabled(tab) ? 'group-hover:opacity-0' : ''"
                   aria-hidden="true"
                 />
                 <!-- 关闭按钮和图标占同一格：悬停时图标淡出、关闭浮上来，跟文件标签同一套手感 -->
@@ -136,57 +141,63 @@
           </button>
         </div>
 
-        <!-- 溢出：数字框点开（或悬停展开）项目统一的下拉菜单，毛玻璃、定位、点外部关闭、开合动画都由 EcallDropdown 提供 -->
-        <div v-if="hasOverflow" class="flex shrink-0 items-center pl-0.5">
-          <EcallDropdown
-            v-model="overflowPanelOpen"
-            :open-on-hover="openMoreOnHover"
-            teleport
-            :match-trigger-width="false"
-            placement="bottom"
-            :max-height="overflowMenuMaxHeight"
-            panel-class="overflow-menu-panel w-[15rem] max-w-[calc(100vw-1rem)]"
-          >
-            <template #trigger="{ toggle }">
-              <button
-                type="button"
-                class="btn btn-ghost btn-xs h-6 min-h-6 min-w-6 rounded-lg border-2 border-base-content/80 px-1 text-xs font-semibold tabular-nums leading-none transition-colors"
-                :class="[
-                  overflowPanelOpen ? 'bg-base-300 text-base-content' : 'text-base-content/75 hover:bg-base-300/60 hover:text-base-content',
-                  activeInOverflow ? 'bg-base-100/80 shadow-xs ring-1 ring-base-content/15' : '',
-                ]"
-                :title="overflowButtonTitle"
-                @click.stop="toggle"
-              >
-                {{ overflowTabs.length }}
-              </button>
-            </template>
-
-            <div class="flex max-h-[inherit] flex-col overflow-hidden">
-              <OverlayScrollArea class="flex min-h-0 flex-1 flex-col" scroller-class="min-h-0 flex-1 p-2">
-                <!-- 列表形态：一行一项（头像 + 名字），一屏能看清明显更多的溢出标签 -->
-                <div class="flex flex-col gap-1">
-                  <PanelTabOverflowRow
-                    v-for="tab in overflowTabs"
-                    :key="tab.key"
-                    :tab="tab"
-                    :active="tab.key === activeKey"
-                    :close-title="closeTitle"
-                    :file-variant="fileVariant"
-                    @select="handleOverflowRowSelect"
-                    @close="handleOverflowRowClose"
-                    @contextmenu="handleTabContextMenu"
-                  />
-                </div>
-              </OverlayScrollArea>
-            </div>
-          </EcallDropdown>
-        </div>
-
-        <div v-if="$slots.tabTrailing" class="flex shrink-0 items-center pl-1">
-          <slot name="tabTrailing" />
-        </div>
       </div>
+    </div>
+
+    <div
+      v-if="hasOverflow || $slots.tabTrailing"
+      ref="fixedControlsRef"
+      class="flex shrink-0 items-center gap-1"
+      data-panel-fixed-controls
+    >
+      <!-- 溢出：数字框点开（或悬停展开）项目统一的下拉菜单，毛玻璃、定位、点外部关闭、开合动画都由 EcallDropdown 提供 -->
+      <div v-if="hasOverflow" class="flex shrink-0 items-center">
+        <EcallDropdown
+          v-model="overflowPanelOpen"
+          :open-on-hover="openMoreOnHover"
+          teleport
+          :match-trigger-width="false"
+          placement="bottom"
+          :max-height="overflowMenuMaxHeight"
+          panel-class="overflow-menu-panel w-52 max-w-[calc(100vw-1rem)]"
+        >
+          <template #trigger="{ toggle }">
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs h-6 min-h-6 min-w-6 rounded-lg border-2 border-base-content/80 px-1 text-xs font-semibold tabular-nums leading-none transition-colors"
+              :class="[
+                overflowPanelOpen ? 'bg-base-300 text-base-content' : 'text-base-content/75 hover:bg-base-300/60 hover:text-base-content',
+                activeInOverflow ? 'bg-base-100/80 shadow-xs ring-1 ring-base-content/15' : '',
+              ]"
+              :title="overflowButtonTitle"
+              @click.stop="toggle"
+            >
+              {{ overflowTabs.length }}
+            </button>
+          </template>
+
+          <div class="flex max-h-[inherit] flex-col overflow-hidden">
+            <OverlayScrollArea class="flex min-h-0 flex-1 flex-col" scroller-class="min-h-0 flex-1 p-2">
+              <!-- 列表形态：一行一项（头像 + 名字），一屏能看清明显更多的溢出标签 -->
+              <div class="flex flex-col gap-0.5">
+                <PanelTabOverflowRow
+                  v-for="tab in overflowTabs"
+                  :key="tab.key"
+                  :tab="tab"
+                  :active="tab.key === activeKey"
+                  :close-title="closeTitle"
+                  :file-variant="fileVariant"
+                  @select="handleOverflowRowSelect"
+                  @close="handleOverflowRowClose"
+                  @contextmenu="handleTabContextMenu"
+                />
+              </div>
+            </OverlayScrollArea>
+          </div>
+        </EcallDropdown>
+      </div>
+
+      <slot v-if="$slots.tabTrailing" name="tabTrailing" />
     </div>
 
     <div v-if="$slots.actions" class="flex shrink-0 items-center gap-1">
@@ -335,9 +346,15 @@ const effectiveMinTabWidth = computed(() => {
 });
 
 // ==================== 自适应溢出计算 ====================
+const fixedControlsRef = ref<HTMLElement | null>(null);
+const fixedControlsWidth = ref(0);
+
 const { visibleTabs, overflowTabs, hasOverflow, activeInOverflow } = usePanelTabOverflow({
   tabs: toRef(props, "tabs"),
   activeKey: toRef(props, "activeKey"),
+  // hostWidth 只量标签区；固定容器宽只决定「溢出按钮是否已预留」。
+  // overflowButtonWidth 仍按按钮自身宽传入：无溢出时标签可吃满 host，
+  // 进入溢出态后再从同一 host 里扣按钮宽，避免固定容器反向挤掉刚算出的可见标签数。
   containerWidth: hostWidth,
   minTabWidth: effectiveMinTabWidth,
   overflowButtonWidth: 32,
@@ -440,6 +457,7 @@ function clearLongPress() {
 
 function syncHostWidth() {
   hostWidth.value = tabListHostRef.value?.clientWidth ?? 0;
+  fixedControlsWidth.value = fixedControlsRef.value?.getBoundingClientRect().width ?? 0;
 }
 
 function observeTabListHost() {
@@ -456,6 +474,7 @@ function observeTabListHost() {
     syncHostWidth();
   });
   hostResizeObserver.observe(host);
+  if (fixedControlsRef.value) hostResizeObserver.observe(fixedControlsRef.value);
 }
 
 function menuPosition(x: number, y: number) {
