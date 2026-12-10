@@ -328,6 +328,13 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
         visible_in_permission_lists: false,
     },
     BuiltinToolPolicy {
+        id: "submit_discussion",
+        permission_class: BuiltinToolPermissionClass::SystemExempt,
+        runtime_scope: BuiltinToolRuntimeScope::Any,
+        prompt_rule_id: None,
+        visible_in_permission_lists: false,
+    },
+    BuiltinToolPolicy {
         id: "team_model",
         permission_class: BuiltinToolPermissionClass::SystemExempt,
         runtime_scope: BuiltinToolRuntimeScope::Any,

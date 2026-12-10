@@ -2091,12 +2091,12 @@
       "emptyAllHint": "绑定工作区或在对话中产出代码、任务与工具后，此处将自动聚合展示实时看板。"
     },
     "sideChat": {
-      "title": "追问",
-      "create": "新建追问",
-      "close": "关闭追问",
-      "emptyTitle": "还没有追问",
-      "newPageInContext": "在原会话追问「{persona}」",
-      "newPageBlank": "在空白会话追问「{persona}」"
+      "title": "讨论",
+      "create": "新建讨论",
+      "close": "关闭讨论",
+      "emptyTitle": "还没有讨论",
+      "newPageInContext": "在原会话开启讨论「{persona}」",
+      "newPageBlank": "在空白会话开启讨论「{persona}」"
     },
     "teamMember": {
       "title": "队员",
@@ -2237,7 +2237,7 @@
       "groupInteraction": "会话互动",
       "groupAppearance": "消息外观",
       "branchFromCurrent": "从当前会话创建分支",
-      "sideChatFollowUp": "在侧边追问",
+      "sideChatFollowUp": "在侧边开启讨论",
       "autoPushToContact": "创建自动推送到指定会话",
       "forwardToContact": "选择消息转发到指定会话"
     },

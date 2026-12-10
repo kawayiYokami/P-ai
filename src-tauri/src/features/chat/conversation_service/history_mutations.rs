@@ -136,7 +136,7 @@ impl ConversationServiceV2 {
             }
             if let Err(err) = state_schedule_conversation_delete(state, &child_conversation_id) {
                 runtime_log_warn(format!(
-                    "[聊天] 跳过 任务=级联删除追问会话 原因={}",
+                    "[聊天] 跳过 任务=级联删除讨论会话 原因={}",
                     err
                 ));
             }

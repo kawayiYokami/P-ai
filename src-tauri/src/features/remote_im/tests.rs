@@ -183,7 +183,7 @@
         assert!(guidance.contains("`shouldReply` 默认 `false`"));
         assert!(guidance.contains("必要且有变化"));
         assert!(guidance.contains("明确叫到助理的昵称"));
-        assert!(guidance.contains("追问助理刚才的回答"));
+        assert!(guidance.contains("就助理刚才的回答"));
         assert!(guidance.contains("无论首次还是后续"));
         assert!(guidance.contains("实质相近的问题"));
         assert!(!guidance.contains("有人首次点评、质疑、纠正、评价或反馈"));
@@ -6786,6 +6786,7 @@
             created_at_ms: now_unix_ms(),
             source: ChatEventSource::RemoteIm,
             queue_mode: ChatQueueMode::Guided,
+            held: false,
             messages: vec![test_text_message("user", "整理上下文期间的群聊引导", &created_at)],
             activate_assistant: true,
             assistant_message_id: None,
@@ -7128,6 +7129,7 @@
                 created_at_ms: now_unix_ms(),
                 source,
                 queue_mode,
+                held: false,
                 messages: vec![test_text_message("user", "判据消息", &created_at)],
                 activate_assistant: true,
                 assistant_message_id: None,

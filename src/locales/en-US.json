@@ -1945,12 +1945,12 @@
       "emptyAllHint": "Bind a workspace, or produce code, tasks and tools in a conversation, and the live board will be aggregated here automatically."
     },
     "sideChat": {
-      "title": "Follow-up",
-      "create": "New follow-up",
-      "close": "Close follow-up",
-      "emptyTitle": "No follow-ups yet",
-      "newPageInContext": "Follow up in this conversation with {persona}",
-      "newPageBlank": "Follow up in a blank conversation with {persona}"
+      "title": "Discussion",
+      "create": "New discussion",
+      "close": "Close discussion",
+      "emptyTitle": "No discussions yet",
+      "newPageInContext": "Start a discussion in this conversation with {persona}",
+      "newPageBlank": "Start a discussion in a blank conversation with {persona}"
     },
     "teamMember": {
       "title": "Team members",
@@ -2091,7 +2091,7 @@
       "groupInteraction": "Interaction",
       "groupAppearance": "Message Appearance",
       "branchFromCurrent": "Create Branch from Current Session",
-      "sideChatFollowUp": "Follow Up in Side Panel",
+      "sideChatFollowUp": "Start Discussion in Side Panel",
       "autoPushToContact": "Auto Push to a Contact",
       "forwardToContact": "Forward Selected Messages to a Contact"
     },

@@ -107,6 +107,16 @@ struct InformSessionToolArgs {
     content: String,
 }
 
+/// 讨论会话向主会话提交讨论结论。目标会话固定为讨论会话的父会话，不接受任意投递。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+struct SubmitDiscussionToolArgs {
+    /// 讨论结论正文，必填：结论句打头，后面是依据与未验证项。
+    conclusion: String,
+    /// 这次讨论实际围绕的议题编号，只填有把握的；没有关联议题就留空，不编造编号。
+    #[serde(default)]
+    issue_numbers: Vec<u32>,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamInfoToolArgs {
     /// active = 当前在队的队员；history = 含已请离的历史名册。

@@ -902,6 +902,8 @@ impl ConversationPromptService {
             prompt_rule_blocks.push(container);
         }
         // 队伍身份只注入一份：队员拿自己的规则块，其余会话才拿队长块，两者互斥。
+        // 讨论会话没有独立提示词块（会破坏本地会话共享前缀缓存）：其说明只写在
+        // 本地会话既有的 interface 文件里，与主会话共用同一份文本。
         let team_block = state.and_then(|app_state| {
             team_member_prompt_rule_block(app_state, conversation)
                 .or_else(|| team_leader_prompt_rule_block(app_state, conversation))

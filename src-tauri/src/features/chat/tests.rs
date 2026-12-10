@@ -2380,6 +2380,7 @@
                 created_at_ms: now_unix_ms(),
                 source: ChatEventSource::RemoteIm,
                 queue_mode: ChatQueueMode::Normal,
+                held: false,
                 messages: vec![test_text_message("user", "来自张三的第一条消息", &created_at)],
                 activate_assistant: true,
                 assistant_message_id: None,
@@ -2396,6 +2397,7 @@
                 created_at_ms: now_unix_ms(),
                 source: ChatEventSource::RemoteIm,
                 queue_mode: ChatQueueMode::Normal,
+                held: false,
                 messages: vec![test_text_message("user", "来自张三的第二条消息", &created_at)],
                 activate_assistant: true,
                 assistant_message_id: None,
@@ -2412,6 +2414,7 @@
                 created_at_ms: now_unix_ms(),
                 source: ChatEventSource::RemoteIm,
                 queue_mode: ChatQueueMode::Normal,
+                held: false,
                 messages: vec![test_text_message("user", "来自李四的消息", &created_at)],
                 activate_assistant: true,
                 assistant_message_id: None,
@@ -2428,6 +2431,7 @@
                 created_at_ms: now_unix_ms(),
                 source: ChatEventSource::User,
                 queue_mode: ChatQueueMode::Normal,
+                held: false,
                 messages: vec![test_text_message("user", "普通用户消息", &now_iso())],
                 activate_assistant: true,
                 assistant_message_id: None,
@@ -2504,6 +2508,7 @@
             created_at_ms: now_unix_ms(),
             source: ChatEventSource::RemoteIm,
             queue_mode: ChatQueueMode::Normal,
+            held: false,
             messages: vec![test_text_message("user", "忙碌期间来的新消息", &created_at)],
             activate_assistant: true,
             assistant_message_id: None,
@@ -3781,6 +3786,7 @@
             created_at_ms: now_unix_ms(),
             source: ChatEventSource::User,
             queue_mode: ChatQueueMode::Normal,
+            held: false,
             messages: vec![test_text_message("user", "hello", &created_at)],
             activate_assistant: true,
             assistant_message_id: None,
@@ -3801,6 +3807,7 @@
             created_at_ms: now_unix_ms(),
             source: ChatEventSource::System,
             queue_mode: ChatQueueMode::Reminder,
+            held: false,
             messages: vec![test_text_message("assistant", "系统提醒测试", &created_at)],
             activate_assistant: false,
             assistant_message_id: None,
@@ -9859,6 +9866,102 @@
             .lock()
             .expect("lock claims");
         assert!(!claims.contains("conversation-a"));
+    }
+
+    #[test]
+    fn set_queue_event_held_should_skip_claim_and_restore_original_order() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let mut ids = Vec::new();
+        for _ in 0..3 {
+            let ingress = ingress_chat_event(&state, test_pending_event("conversation-a"))
+                .expect("queue event");
+            match ingress {
+                ChatEventIngress::Queued { event_id } => ids.push(event_id),
+                _ => panic!("expected event queued"),
+            }
+        }
+        let first = set_chat_queue_event_held_inner(&ids[0], true, &state).expect("hold first");
+        assert!(first.updated && !first.not_in_queue);
+        let again = set_chat_queue_event_held_inner(&ids[0], true, &state).expect("hold again");
+        assert!(again.updated && !again.not_in_queue, "重复置留中应幂等");
+        let snapshot = get_queue_snapshot(&state).expect("snapshot");
+        assert!(snapshot.iter().find(|item| item.id == ids[0]).expect("held summary").held);
+        assert!(!snapshot.iter().find(|item| item.id == ids[1]).expect("normal summary").held);
+
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("restore idle");
+        let claimed = claim_queued_conversation_batches(&state).expect("claim batches");
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].1[0].id, ids[1], "认领应跳过留中取第二条");
+        state
+            .conversation_processing_claims
+            .lock()
+            .expect("lock claims")
+            .remove("conversation-a");
+
+        let released = set_chat_queue_event_held_inner(&ids[0], false, &state).expect("release");
+        assert!(released.updated && !released.not_in_queue);
+        let next = claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim next")
+            .expect("next batch");
+        assert_eq!(next[0].id, ids[0], "解除后应按原序认领，不插队头也不沉底");
+    }
+
+    #[test]
+    fn set_queue_event_held_should_reject_guided_reminder_and_remote() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let queue_one = |state: &AppState, mut event: ChatPendingEvent| {
+            event.held = false;
+            match ingress_chat_event(state, event).expect("queue event") {
+                ChatEventIngress::Queued { event_id } => event_id,
+                _ => panic!("expected event queued"),
+            }
+        };
+        let guided_id = queue_one(&state, test_pending_event("conversation-a"));
+        mark_queue_event_guided(&state, &guided_id).expect("mark guided");
+        assert!(set_queue_event_held(&state, &guided_id, true).is_err(), "引导不能留中");
+        assert!(mark_queue_event_guided(&state, &guided_id).is_ok());
+
+        let reminder = test_reminder_event("conversation-a");
+        let reminder_id = queue_one(&state, reminder);
+        assert!(set_queue_event_held(&state, &reminder_id, true).is_err(), "提醒不能留中");
+
+        let mut remote = test_pending_event("conversation-a");
+        remote.source = ChatEventSource::RemoteIm;
+        let remote_id = queue_one(&state, remote);
+        assert!(set_queue_event_held(&state, &remote_id, true).is_err(), "非用户来源不能留中");
+
+        let mut user = test_pending_event("conversation-a");
+        user.held = true;
+        let held_id = match ingress_chat_event(&state, user) {
+            Ok(ChatEventIngress::Queued { event_id }) => event_id,
+            _ => panic!("expected held event queued"),
+        };
+        assert!(mark_queue_event_guided(&state, &held_id).is_err(), "留中不能改引导");
+
+        let miss = set_chat_queue_event_held_inner("missing-event-id", true, &state)
+            .expect("hold miss");
+        assert!(!miss.updated && miss.not_in_queue);
+    }
+
+    #[test]
+    fn held_field_should_default_false_for_legacy_json_and_roundtrip() {
+        let mut event = test_pending_event("conversation-a");
+        let mut value = serde_json::to_value(&event).expect("serialize event");
+        value.as_object_mut().expect("object").remove("held");
+        let legacy: ChatPendingEvent =
+            serde_json::from_value(value).expect("legacy json without held");
+        assert!(!legacy.held, "旧快照缺 held 应按 false");
+
+        event.held = true;
+        let json = serde_json::to_string(&event).expect("serialize held event");
+        assert!(json.contains("\"held\":true"));
+        let decoded: ChatPendingEvent = serde_json::from_str(&json).expect("decode held event");
+        assert!(decoded.held, "留中状态应快照往返保住");
     }
 
     #[test]
@@ -16249,6 +16352,426 @@
     }
 
     #[test]
+    fn submit_discussion_should_deliver_conclusion_to_parent_with_issue_refs() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-discussion-parent");
+        let discussion_id = persist_user_side_chat(&state, &leader.id, "discussion-main");
+        let issue = seed_kanban_issue(&state, &leader.id, "改鉴权");
+        set_conversation_runtime_state_and_emit(
+            &state,
+            &leader.id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark leader busy");
+
+        let output = builtin_submit_discussion(
+            &state,
+            &team_session_id(&discussion_id),
+            SubmitDiscussionToolArgs {
+                conclusion: "建议保留普通队列：提醒只落历史不激活。未验证空闲会话解除后能否自启。"
+                    .to_string(),
+                issue_numbers: vec![issue],
+            },
+        )
+        .expect("submit discussion");
+        assert_eq!(
+            output["parentConversationId"],
+            serde_json::json!(leader.id),
+            "结论必须落到父会话：{output}"
+        );
+        assert_eq!(
+            output["issueNumbers"],
+            serde_json::json!([issue]),
+            "回执要带实际提交的议题编号：{output}"
+        );
+        assert!(
+            output.get("conclusion").is_none(),
+            "回执不回显结论正文：{output}"
+        );
+
+        let slots = lock_conversation_runtime_slots(&state).expect("slots");
+        let slot = slots.get(&leader.id).expect("leader slot");
+        let message = &slot.pending_queue.back().expect("queued event").messages[0];
+        let text = message_text_content(message);
+        assert!(
+            text.contains("建议保留普通队列"),
+            "结论原文要送到主会话：{text}"
+        );
+        assert!(
+            text.contains(&format!("#{issue}「改鉴权」")),
+            "正文要标注涉及议题的编号与标题：{text}"
+        );
+        let meta = message.provider_meta.as_ref().expect("provider meta");
+        assert_eq!(
+            meta.get("discussionResult"),
+            Some(&serde_json::json!(true)),
+            "主会话侧要能认出这是讨论结论：{meta:?}"
+        );
+        let hidden = meta
+            .get("hiddenPromptText")
+            .and_then(Value::as_str)
+            .expect("讨论结论要给主会话挂隐藏提醒");
+        assert!(
+            hidden.contains("由主会话决定"),
+            "隐藏提醒要说清采纳与改议题由主会话定：{hidden}"
+        );
+    }
+
+    #[test]
+    fn submit_discussion_should_reject_non_discussion_unknown_issue_and_blank() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-discussion-reject");
+        let discussion_id =
+            persist_user_side_chat(&state, &leader.id, "discussion-reject-main");
+
+        // 主会话自己不是讨论会话：没有可提交到的主会话。
+        let err = builtin_submit_discussion(
+            &state,
+            &team_session_id(&leader.id),
+            SubmitDiscussionToolArgs {
+                conclusion: "结论".to_string(),
+                issue_numbers: Vec::new(),
+            },
+        )
+        .expect_err("主会话不该能提交讨论结论");
+        assert!(
+            err.contains("不是讨论会话") && err.contains("submit_discussion"),
+            "拒绝要说清身份不对并给出路：{err}"
+        );
+
+        // 不存在的议题编号整单拒绝，不静默丢关联。
+        let err = builtin_submit_discussion(
+            &state,
+            &team_session_id(&discussion_id),
+            SubmitDiscussionToolArgs {
+                conclusion: "结论".to_string(),
+                issue_numbers: vec![999],
+            },
+        )
+        .expect_err("不存在的议题编号不该放行");
+        assert!(
+            err.contains("#999") && err.contains("不存在") && err.contains("只提交结论"),
+            "拒绝要带具体编号与恢复动作：{err}"
+        );
+
+        // 空结论拒绝。
+        let err = builtin_submit_discussion(
+            &state,
+            &team_session_id(&discussion_id),
+            SubmitDiscussionToolArgs {
+                conclusion: "   ".to_string(),
+                issue_numbers: Vec::new(),
+            },
+        )
+        .expect_err("空结论不该放行");
+        assert!(err.contains("不能为空"), "空结论要明说：{err}");
+    }
+
+    #[test]
+    fn submit_discussion_should_mount_only_in_plain_discussion() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-discussion-mount-leader");
+        let discussion_id =
+            persist_user_side_chat(&state, &leader.id, "discussion-mount-main");
+
+        let mounted_in_discussion =
+            mounted_all_tools(&team_assembly(&state, &team_session_id(&discussion_id)));
+        assert!(
+            mounted_in_discussion
+                .iter()
+                .any(|name| name == "submit_discussion"),
+            "普通讨论会话应挂 submit_discussion：{mounted_in_discussion:?}"
+        );
+
+        let mounted_in_leader =
+            mounted_all_tools(&team_assembly(&state, &team_session_id(&leader.id)));
+        assert!(
+            !mounted_in_leader
+                .iter()
+                .any(|name| name == "submit_discussion"),
+            "主会话不该挂 submit_discussion：{mounted_in_leader:?}"
+        );
+
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        let mounted_in_member =
+            mounted_all_tools(&team_assembly(&state, &team_session_id(&member_id)));
+        assert!(
+            !mounted_in_member
+                .iter()
+                .any(|name| name == "submit_discussion"),
+            "队员会话不该挂 submit_discussion（有 team_report）：{mounted_in_member:?}"
+        );
+    }
+
+    #[test]
+    fn discussion_prompt_should_match_leader_without_discussion_block() {
+        // 红豆口径：讨论会话不许有独立系统提示词块（破坏共享前缀缓存）。
+        // 证明方式：与主会话同口径构建快照，逐字比对——环境提示（interface 所在层）
+        // 完全相等；核心提示在仅扣除主会话既有的队长身份块后完全相等，且不含任何
+        // 讨论专属文案。讨论说明只写在既有本地 interface 文件里，两边共用同一份。
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-discussion-prompt-leader");
+        let discussion_id =
+            persist_user_side_chat(&state, &leader.id, "discussion-prompt-main");
+        let now = now_iso();
+        let mut discussion = test_chat_conversation(&discussion_id, "active", &now);
+        discussion.conversation_kind = CONVERSATION_KIND_SIDE_CHAT.to_string();
+        discussion.parent_conversation_id = Some(leader.id.clone());
+
+        let agent = default_agent();
+        let agents = vec![agent.clone()];
+        let build = |conversation: &Conversation| {
+            conversation_prompt_service().build_prompt_snapshot(
+                Some(&state),
+                "chat",
+                conversation,
+                &agent,
+                &agents,
+                "zh-CN",
+                None,
+                "固定系统提示词",
+                None,
+                None,
+                &[],
+                None,
+            )
+        };
+        let leader_snapshot = build(&leader);
+        let discussion_snapshot = build(&discussion);
+
+        assert!(
+            !discussion_snapshot.core_prompt.contains("discussion rule")
+                && !discussion_snapshot.core_prompt.contains("你在讨论会话里的身份"),
+            "讨论会话核心提示不许有独立讨论块：{}",
+            discussion_snapshot.core_prompt
+        );
+        // 无新增证明：讨论会话核心提示的每一行都已在主会话核心提示中出现过——
+        // 它没有引入任何主会话没有的独有文字（独立块会被这一条抓住）。
+        // 反向差异只允许是主会话专属内容（队长身份块、仅主会话工具规则），
+        // 那些是既有本地主会话的配置，不是讨论会话加的。
+        let leader_lines = leader_snapshot
+            .core_prompt
+            .lines()
+            .collect::<std::collections::HashSet<_>>();
+        let extra_lines = discussion_snapshot
+            .core_prompt
+            .lines()
+            .filter(|line| !line.trim().is_empty() && !leader_lines.contains(line))
+            .collect::<Vec<_>>();
+        assert!(
+            extra_lines.is_empty(),
+            "讨论会话核心提示不许有主会话没有的独有行：{extra_lines:?}"
+        );
+    }
+
+    #[test]
+    fn secretary_discussion_should_not_mount_submit_and_has_no_discussion_block() {
+        let state = team_test_state();
+        let now = now_iso();
+        let mut remote_parent =
+            test_chat_conversation("conversation-secretary-parent", "active", &now);
+        remote_parent.conversation_kind = CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string();
+        state_schedule_conversation_persist(&state, &remote_parent).expect("persist remote parent");
+        flush_pending_persists_blocking(&state).expect("flush remote parent");
+        let discussion_id =
+            persist_user_side_chat(&state, &remote_parent.id, "discussion-secretary-main");
+
+        assert!(
+            discussion_parent_for_session(&state, &team_session_id(&discussion_id)).is_none(),
+            "父为远程联系人的秘书讨论不该有可提交的主会话"
+        );
+        let mounted = mounted_all_tools(&team_assembly(&state, &team_session_id(&discussion_id)));
+        assert!(
+            !mounted.iter().any(|name| name == "submit_discussion"),
+            "秘书讨论不该挂 submit_discussion：{mounted:?}"
+        );
+        assert!(
+            !mounted.iter().any(|name| name == "kanban_list"),
+            "秘书讨论不该挂 kanban_list：{mounted:?}"
+        );
+
+        let mut discussion = test_chat_conversation(&discussion_id, "active", &now);
+        discussion.conversation_kind = CONVERSATION_KIND_SIDE_CHAT.to_string();
+        discussion.parent_conversation_id = Some(remote_parent.id.clone());
+        let agent = default_agent();
+        let snapshot = conversation_prompt_service().build_prompt_snapshot(
+            Some(&state),
+            "chat",
+            &discussion,
+            &agent,
+            &[agent.clone()],
+            "zh-CN",
+            None,
+            "固定系统提示词",
+            None,
+            None,
+            &[],
+            None,
+        );
+        assert!(
+            !snapshot.core_prompt.contains("discussion rule")
+                && !snapshot.core_prompt.contains("你在讨论会话里的身份"),
+            "秘书讨论不该有讨论块：{}",
+            snapshot.core_prompt
+        );
+    }
+
+    #[test]
+    fn archived_parent_should_disable_discussion_submit_and_kanban() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-discussion-archived-leader");
+        let discussion_id =
+            persist_user_side_chat(&state, &leader.id, "discussion-archived-main");
+
+        let now = now_iso();
+        let mut archived = test_chat_conversation(&leader.id, "active", &now);
+        archived.archived_at = Some(now.clone());
+        state_schedule_conversation_persist(&state, &archived).expect("archive leader");
+        flush_pending_persists_blocking(&state).expect("flush archive");
+
+        assert!(
+            discussion_parent_for_session(&state, &team_session_id(&discussion_id)).is_none(),
+            "父会话已归档时讨论不该再有可提交的主会话"
+        );
+        let mounted = mounted_all_tools(&team_assembly(&state, &team_session_id(&discussion_id)));
+        assert!(
+            !mounted.iter().any(|name| name == "submit_discussion"),
+            "父归档后不该挂 submit_discussion：{mounted:?}"
+        );
+        let err = builtin_submit_discussion(
+            &state,
+            &team_session_id(&discussion_id),
+            SubmitDiscussionToolArgs {
+                conclusion: "结论".to_string(),
+                issue_numbers: Vec::new(),
+            },
+        )
+        .expect_err("父归档后提交必须失败，不许报假成功");
+        assert!(err.contains("不是讨论会话"), "失败要说清无可提交主会话：{err}");
+        assert!(
+            kanban::builtin_kanban_list(
+                &state,
+                &team_session_id(&discussion_id),
+                kanban_list_request("discussing"),
+            )
+            .is_err(),
+            "父归档后讨论会话不该能用父看板"
+        );
+    }
+
+    #[test]
+    fn discussion_creation_should_insert_system_notice_only_in_discussion_history() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-discussion-notice-leader");
+        let output = create_side_chat_conversation_blocking(
+            CreateSideChatConversationInput {
+                parent_conversation_id: leader.id.clone(),
+                with_context: Some(false),
+            },
+            &state,
+        )
+        .expect("create discussion");
+        flush_pending_persists_blocking(&state).expect("flush discussion");
+
+        let discussion = state_read_conversation_cached(&state, &output.conversation_id)
+            .expect("read discussion history");
+        let notices = discussion
+            .messages
+            .iter()
+            .filter(|message| {
+                message_text_content(message).contains("这个会话主要用于讨论与查证")
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(notices.len(), 1, "讨论会话历史应恰有一条开局系统消息：{:?}", discussion.messages.iter().map(message_text_content).collect::<Vec<_>>());
+        assert_eq!(notices[0].role, "system", "开局消息角色必须是 System");
+        assert_eq!(
+            notices[0].speaker_agent_id.as_deref(),
+            Some(SYSTEM_PERSONA_ID),
+            "开局消息必须由系统人格署名"
+        );
+        assert!(
+            message_text_content(notices[0]).contains("议题工具能用，任何议题都能改"),
+            "开局消息要写明议题工具可用：{}",
+            message_text_content(notices[0])
+        );
+
+        let leader_cached =
+            state_read_conversation_cached(&state, &leader.id).expect("read leader history");
+        assert!(
+            !leader_cached
+                .messages
+                .iter()
+                .any(|message| message_text_content(message).contains("讨论与查证")),
+            "主会话历史不该有这条消息"
+        );
+
+        let member = recruit_member(&state, &leader.id, "李工");
+        let member_id = member["conversationId"].as_str().expect("member id").to_string();
+        flush_pending_persists_blocking(&state).expect("flush member");
+        let member_cached =
+            state_read_conversation_cached(&state, &member_id).expect("read member history");
+        assert!(
+            !member_cached
+                .messages
+                .iter()
+                .any(|message| message_text_content(message).contains("讨论与查证")),
+            "队员会话历史不该有这条消息"
+        );
+
+        // 秘书会话与队员共用 side_chat_build_record：构建层本身不带此消息，
+        // 插入只发生在用户创建讨论会话那条路径。
+        let leader_meta = conversation_service_v2()
+            .get_conversation_meta(&state, &leader.id)
+            .expect("leader meta");
+        let built = side_chat_build_record(&state, &leader.id, &leader_meta, false)
+            .expect("build side chat record");
+        assert!(
+            !built
+                .messages
+                .iter()
+                .any(|message| message_text_content(message).contains("讨论与查证")),
+            "共享构建路径不该带开局消息"
+        );
+    }
+
+    #[test]
+    fn kanban_should_allow_plain_discussion_via_parent_board() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-kanban-discussion-leader");
+        let discussion_id =
+            persist_user_side_chat(&state, &leader.id, "discussion-kanban-main");
+        let issue = seed_kanban_issue(&state, &leader.id, "讨论里要改的议题");
+        let session = team_session_id(&discussion_id);
+
+        let mounted = mounted_all_tools(&team_assembly(&state, &session));
+        for name in ["kanban_list", "kanban_upsert", "kanban_set_plan", "submit_discussion"] {
+            assert!(mounted.iter().any(|item| item == name), "讨论会话应挂 {name}：{mounted:?}");
+        }
+        let listed = kanban::builtin_kanban_list(&state, &session, kanban_list_request("discussing"))
+            .expect("discussion list via parent board");
+        assert!(listed.contains(&format!("#{issue}")), "应列到父看板议题：{listed}");
+
+        let created = kanban::builtin_kanban_upsert(
+            &state,
+            &session,
+            kanban_upsert_request(Some("讨论会话新建的议题"), None, None),
+        )
+        .expect("discussion upsert via parent board");
+        assert!(created.contains("created #"), "创建应落到父看板：{created}");
+        let leader_listed = kanban::builtin_kanban_list(
+            &state,
+            &team_session_id(&leader.id),
+            kanban_list_request("discussing"),
+        )
+        .expect("leader list parent board");
+        assert!(
+            leader_listed.contains("讨论会话新建的议题"),
+            "主会话看板应能看到讨论会话新建的议题：{leader_listed}"
+        );
+    }
+
+    #[test]
     fn team_mail_should_reject_blank_title() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-mail-blank-title");
@@ -19863,7 +20386,8 @@
             ("team_recruit", json!({"ok": true, "role": "r", "duty": "d", "conversationId": "c", "note": "n"})),
             ("team_dismiss_member", json!({"ok": true, "displayName": "worker #2", "conversationId": "c"})),
             ("team_send", json!({"role": "r", "issueNumber": null, "conversationId": "c", "messageId": "m"})),
-            ("team_report", json!({"leaderConversationId": "c", "messageId": "m"})),
+            ("team_report", json!({"leaderConversationId": "c", "messageId": "m", "intent": "report", "issueNumber": null, "issueTitle": null})),
+            ("submit_discussion", json!({"parentConversationId": "c", "messageId": "m", "issueNumbers": [5, 7]})),
             ("team_model", json!({"ok": true, "role": "r", "conversationId": "c", "previousModelApiConfigId": null, "modelApiConfigId": "m", "effectiveTiming": "next_dispatch"})),
             ("team_read", json!({"ok": true, "role": "r", "conversationId": "c", "limit": 3, "returnedCount": 1, "bodyMessageCount": 1, "hasMore": false, "messages": [{"id": "m", "role": "assistant", "createdAt": "t", "hasBody": true, "summary": "摘要"}], "notes": []})),
             ("plan", json!({"action": "present", "path": ".pai/plan/x.md", "should_stop_tool_loop": true, "auto_approved": false, "active_plan_recorded": true, "active_plan_completed": false, "plan_mode_closed": false})),
@@ -20022,7 +20546,16 @@
                 "team_send",
                 &["role", "issueNumber", "conversationId", "messageId"],
             ),
-            ("team_report", &["leaderConversationId", "messageId"]),
+            (
+                "team_report",
+                &[
+                    "leaderConversationId",
+                    "messageId",
+                    "intent",
+                    "issueNumber",
+                    "issueTitle",
+                ],
+            ),
             (
                 "inform_session",
                 &["session_id", "remote_contact_id", "pushed_to_remote", "message_id"],

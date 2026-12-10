@@ -423,6 +423,11 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
             session_id: preview_session_id.clone(),
         }
         .provider_tool_definition(),
+        BuiltinSubmitDiscussionTool {
+            app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+        }
+        .provider_tool_definition(),
         BuiltinTimerTool {
             app_state: state.clone(),
             session_id: preview_session_id.clone(),
@@ -602,7 +607,7 @@ impl RuntimeToolPolicy {
             && !self.main_chat_conversation
         {
             return Some(format!(
-                "`{}` 仅在本地主会话中可用，追问会话、队员会话与远程会话不可用",
+                "`{}` 仅在本地主会话中可用，讨论会话、队员会话与远程会话不可用",
                 tool_name.trim()
             ));
         }
@@ -1020,6 +1025,10 @@ fn discoverable_runtime_tools_for_session(
     // 队伍工具按拆分门控挂载：队长会话 team_info / team_recruit 只看队长身份、
     // team_send / team_model 只看到名册里还有没有在队队员；
     // 队员会话剔除队长工具与会话间通知工具，非队伍工具按各自策略保留。
+    // 讨论提交工具只给普通讨论会话（无队员身份的 side_chat 且父会话是本地主会话）；
+    // 其余身份一律撤下，执行函数内还有同一判定的硬校验兜底。
+    let discussion_submit_allowed =
+        discussion_parent_for_session(state, tool_session_id).is_some();
     match team_role_for_session(state, tool_session_id) {
         TeamToolRole::Leader => {
             // 看板与名册开关无关，只看会话本身是不是本地主会话。
@@ -1027,6 +1036,9 @@ fn discoverable_runtime_tools_for_session(
             if let Some(flags) = team_leader_mount_flags(state, tool_session_id) {
                 discoverable_tools.retain(|tool| {
                     let name = tool.definition.name.trim();
+                    if name.eq_ignore_ascii_case("submit_discussion") {
+                        return discussion_submit_allowed;
+                    }
                     if name.eq_ignore_ascii_case(kanban::KANBAN_LIST_TOOL_NAME)
                         || name.eq_ignore_ascii_case(kanban::KANBAN_UPSERT_TOOL_NAME)
                         || name.eq_ignore_ascii_case(kanban::KANBAN_SET_PLAN_TOOL_NAME)
@@ -1053,6 +1065,9 @@ fn discoverable_runtime_tools_for_session(
             } else {
                 discoverable_tools.retain(|tool| {
                     let name = tool.definition.name.trim();
+                    if name.eq_ignore_ascii_case("submit_discussion") {
+                        return discussion_submit_allowed;
+                    }
                     !team_tool_is_leader_tool(name)
                         && !name.eq_ignore_ascii_case(TEAM_MEMBER_TOOL_NAME)
                 });
@@ -1064,12 +1079,26 @@ fn discoverable_runtime_tools_for_session(
             // 因为本分支依赖 team_role_for_session 的成功读取，读不到会退化到 None。
             discoverable_tools.retain(|tool| {
                 let name = tool.definition.name.trim();
+                if name.eq_ignore_ascii_case("submit_discussion") {
+                    return discussion_submit_allowed;
+                }
                 !team_tool_is_leader_tool(name) && !name.eq_ignore_ascii_case("inform_session")
             });
         }
         TeamToolRole::None => {
             discoverable_tools.retain(|tool| {
                 let name = tool.definition.name.trim();
+                if name.eq_ignore_ascii_case("submit_discussion") {
+                    return discussion_submit_allowed;
+                }
+                if name.eq_ignore_ascii_case(kanban::KANBAN_LIST_TOOL_NAME)
+                    || name.eq_ignore_ascii_case(kanban::KANBAN_UPSERT_TOOL_NAME)
+                    || name.eq_ignore_ascii_case(kanban::KANBAN_SET_PLAN_TOOL_NAME)
+                {
+                    // 普通讨论会话经父主会话看板使用议题工具（执行期定位父看板）；
+                    // 秘书等非普通讨论会话的 discussion_submit_allowed 为 false，仍撤下。
+                    return discussion_submit_allowed;
+                }
                 !team_tool_is_leader_tool(name) && !name.eq_ignore_ascii_case(TEAM_MEMBER_TOOL_NAME)
             });
         }
@@ -1400,6 +1429,10 @@ fn build_builtin_runtime_tool_executor(
             session_id: tool_session_id.to_string(),
         }),
         "team_report" => Box::new(BuiltinTeamReportTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+        }),
+        "submit_discussion" => Box::new(BuiltinSubmitDiscussionTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),

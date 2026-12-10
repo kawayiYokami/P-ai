@@ -828,6 +828,31 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 "{head}\nno shell wait needed, done/fail auto-notifies and activates you\n{detail}"
             ))
         }
+        "submit_discussion" => {
+            let issue_numbers = value
+                .get("issueNumbers")
+                .and_then(Value::as_array)
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(Value::as_u64)
+                        .filter(|number| *number > 0)
+                        .map(|number| format!("#{number}"))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let issue_segment = if issue_numbers.is_empty() {
+                "并唤醒主会话处理".to_string()
+            } else {
+                format!(
+                    "涉及议题 {}，主会话将被唤醒处理",
+                    issue_numbers.join("、")
+                )
+            };
+            Some(format!(
+                "讨论结论已提交到主会话，{issue_segment}。下一步停在这里，不要重复提交同一份结论，也不要把结论当成已执行结果。"
+            ))
+        }
         "team_report" => {
             // intent 只在内部 JSON 里路由分支，不外显成字段名，落在句意里：
             // 提问是把问题抛上来等定夺，不能让队员当成已完成去收尾总结。
@@ -1340,6 +1365,33 @@ mod runtime_tool_result_tests {
         .expect("team_info receipt");
 
         assert!(text.contains("李工"), "{text}");
+    }
+
+    #[test]
+    fn submit_discussion_receipt_should_report_state_without_echoing_ids() {
+        let text = tool_receipt_text(
+            "submit_discussion",
+            &serde_json::json!({
+                "parentConversationId": "parent-conv-1",
+                "messageId": "msg-1",
+                "issueNumbers": [5, 7]
+            }),
+        )
+        .expect("submit_discussion receipt");
+
+        assert!(text.contains("已提交到主会话"), "{text}");
+        assert!(
+            text.contains("#5") && text.contains("#7"),
+            "涉及议题要带编号：{text}"
+        );
+        assert!(
+            text.contains("不要重复提交同一份结论"),
+            "下一步要说清别重提：{text}"
+        );
+        assert!(
+            !text.contains("parent-conv-1") && !text.contains("msg-1"),
+            "回执不回显会话与消息 id：{text}"
+        );
     }
 
     #[test]

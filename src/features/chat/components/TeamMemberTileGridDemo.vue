@@ -24,14 +24,14 @@
          手抄一份样式只会在改参数时两边不一致 -->
     <div class="rounded-box border border-base-300 bg-base-100 p-3" :style="{ width: `min(${demoWidth}px, 100%)` }">
       <HomeTileFlow>
-        <div class="demo-home-card">追问入口（占位）</div>
+        <div class="demo-home-card">讨论入口（占位）</div>
         <HomeTeamMemberBlock :members="members" :avatar-url-map="avatarUrlMap" />
       </HomeTileFlow>
     </div>
 
     <div class="demo-notes rounded-box border border-base-300 bg-base-200/40 p-3 text-xs leading-relaxed text-base-content/60">
       <div>数据是 mock，交互一律不写库。当前档位：{{ presetLabel }}。</div>
-      <div>「追问入口（占位）」是磁贴墙里相邻的另一块，用来看跨列块和它的对齐关系，不是本次组件。</div>
+      <div>「讨论入口（占位）」是磁贴墙里相邻的另一块，用来看跨列块和它的对齐关系，不是本次组件。</div>
       <div>这里渲染的就是首页那两个组件：磁贴墙用 HomeTileFlow，队员状态表用 HomeTeamMemberBlock，不另写样式。</div>
       <div>头像三级兜底：有缓存头像用图 → 无人格头像用名字首字 → 连名字都没有才退回图标。</div>
     </div>

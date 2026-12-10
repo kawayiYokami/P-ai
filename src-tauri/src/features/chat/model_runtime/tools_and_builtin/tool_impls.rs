@@ -1163,6 +1163,12 @@ struct BuiltinTeamReportTool {
     session_id: String,
 }
 
+#[derive(Debug, Clone)]
+struct BuiltinSubmitDiscussionTool {
+    app_state: AppState,
+    session_id: String,
+}
+
 impl RuntimeToolMetadata for BuiltinTodoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         todo_provider_tool_definition()
@@ -1861,6 +1867,24 @@ impl RuntimeToolMetadata for BuiltinTeamReportTool {
     }
 }
 
+impl RuntimeToolMetadata for BuiltinSubmitDiscussionTool {
+    fn provider_tool_definition(&self) -> ProviderToolDefinition {
+        ProviderToolDefinition::new(
+            "submit_discussion",
+            "讨论结论的回程通道：讨论得出结论、且用户已同意提交时，用它把结论送回主会话并唤醒主会话处理；代价是主会话会立刻在当前轮次收到这条结论。何时不用：结论还没形成（还在讨论中）不要调用；用户还没同意提交时不要调用，先按讨论会话的规则在正文问一句；想改代码或改议题时不要在这里做，本工具只提交结论，执行与改议题都是主会话的事。用户在主会话能看到折叠消息（标题为结论首行），讨论会话这边只收到回执、不回显正文。",
+            serde_json::json!({
+              "type": "object",
+              "properties": {
+                "conclusion": { "type": "string", "description": "结论正文，必填：结论句打头，后面放依据与未验证项。正例：\"建议保留普通队列，提醒消息只落历史不激活，因为全队只剩提醒时空转不起调度。未验证：空闲会话下解除留中能否自启流程。\"；反例：\"\"（空结论会被拒）。" },
+                "issue_numbers": { "type": "array", "items": { "type": "integer" }, "description": "可选：这次讨论实际围绕的议题编号，只填主会话看板上确实存在的编号；没有关联议题就留空，不要编造编号（不存在的编号会被整单拒绝）。正例：[5, 7]；反例：[\"#5\"]（字符串带 # 不是编号）。" }
+              },
+              "required": ["conclusion"],
+              "additionalProperties": false
+            }),
+        )
+    }
+}
+
 impl RuntimeToolMetadata for BuiltinTeamModelTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
@@ -2000,6 +2024,25 @@ impl RuntimeValueTool for BuiltinTeamReportTool {
                 .map_err(ToolInvokeError::from);
             if let Err(err) = &result {
                 runtime_log_error(format!("[工具] 内置工具 team_report 执行失败 错误={err}"));
+            }
+            result
+        })
+    }
+}
+
+impl RuntimeValueTool for BuiltinSubmitDiscussionTool {
+    const NAME: &'static str = "submit_discussion";
+    type Args = SubmitDiscussionToolArgs;
+    type Error = ToolInvokeError;
+
+    fn call_typed(&self, args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
+        Box::pin(async move {
+            let result = builtin_submit_discussion(&self.app_state, &self.session_id, args)
+                .map_err(ToolInvokeError::from);
+            if let Err(err) = &result {
+                runtime_log_error(format!(
+                    "[工具] 内置工具 submit_discussion 执行失败 错误={err}"
+                ));
             }
             result
         })

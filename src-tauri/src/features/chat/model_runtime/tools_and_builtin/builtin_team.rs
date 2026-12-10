@@ -132,6 +132,49 @@ pub(crate) fn team_member_prompt_rule_block(
     Some(prompt_xml_block("team member rule", body))
 }
 
+/// 讨论会话的目标主会话：普通讨论会话（side_chat、无队员身份）且父会话是本地主会话。
+/// 秘书会话的父会话是远程联系人会话，在这里被排除——讨论结论不往联系人会话投。
+/// 父会话已归档时同样排除：结论投不进已归档会话，工具不许报假成功（口径同名册判据的 archived_at）。
+pub(crate) fn discussion_parent_from_meta(
+    state: &AppState,
+    meta: &ConversationMetaView,
+) -> Option<String> {
+    if meta.conversation_kind.trim() != CONVERSATION_KIND_SIDE_CHAT {
+        return None;
+    }
+    if meta.team.membership.is_some() {
+        return None;
+    }
+    let parent_id = meta.parent_conversation_id.as_deref()?.trim();
+    if parent_id.is_empty() {
+        return None;
+    }
+    let parent = conversation_service_v2()
+        .get_conversation_meta(state, parent_id)
+        .ok()?;
+    if parent.conversation_kind.trim() != CONVERSATION_KIND_CHAT {
+        return None;
+    }
+    if parent.archived_at.is_some() {
+        return None;
+    }
+    Some(parent_id.to_string())
+}
+
+/// 按工具会话键取讨论会话的目标主会话_id。装配门控与执行共用这一份判定。
+pub(crate) fn discussion_parent_for_session(
+    state: &AppState,
+    session_id: &str,
+) -> Option<String> {
+    let conversation_id = team_session_conversation_id(session_id).ok()?;
+    let meta = conversation_service_v2()
+        .get_conversation_meta(state, &conversation_id)
+        .ok()?;
+    discussion_parent_from_meta(state, &meta)
+}
+
+
+
 /// 能不能拥有队伍名册：前台普通会话、非草稿、未归档；远程联系人仅私聊。
 /// 这是队伍策略（权限边界），不是「本地会话」运行时事实；放开或收紧队长范围只改这里。
 /// 队员身份（membership）判定刻意留在调用方：执行期要给出「这是队员会话」的具体报错，
@@ -841,6 +884,7 @@ fn team_enqueue_message_with_plan_compaction(
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::Team,
         queue_mode,
+        held: false,
         messages: vec![message],
         activate_assistant: activates_assistant,
         assistant_message_id: None,
@@ -1626,6 +1670,107 @@ fn builtin_team_report(
         "intent": args.intent.as_str(),
         "issueNumber": active_issue.as_ref().map(|issue| issue.number),
         "issueTitle": active_issue.as_ref().map(|issue| issue.title.trim().to_string()),
+    }))
+}
+
+/// 讨论会话把结论提交回主会话：目标固定为父会话（本地主会话），不接受任意投递。
+///
+/// 主会话侧的形态与队员汇报同源：折叠邮件（标题为结论首行）、引导入队并唤醒处理，
+/// 外加 `discussionResult` 标记与一段隐藏提醒说清「采纳与否由主会话定」。
+/// 涉及议题在这里只做校验与标注：编号必须在主会话看板上存在，不存在整单拒绝，
+/// 宁可让讨论方改对了再提，也不静默丢掉议题关联。
+fn builtin_submit_discussion(
+    state: &AppState,
+    session_id: &str,
+    args: SubmitDiscussionToolArgs,
+) -> Result<Value, String> {
+    let conversation_id = team_session_conversation_id(session_id)?;
+    let meta = conversation_service_v2().get_conversation_meta(state, &conversation_id)?;
+    let parent_id = discussion_parent_from_meta(state, &meta).ok_or_else(|| {
+        "提交未送达：当前会话不是讨论会话，没有可提交到的主会话，结论仍留在这段讨论里没有丢；请在讨论会话（从主会话开启的侧边会话）里调用 submit_discussion，主会话与队员会话不要调用本工具。"
+            .to_string()
+    })?;
+    let conclusion = args.conclusion.trim();
+    if conclusion.is_empty() {
+        return Err("结论不能为空，提交未送达主会话，讨论内容仍留在这边；请填写结论正文（结论句打头）后重新调用 submit_discussion。".to_string());
+    }
+    // 议题编号去重保序；0 是「未挂」的哨兵值，直接丢掉不当真实编号。
+    let mut issue_numbers: Vec<u32> = Vec::new();
+    for number in &args.issue_numbers {
+        if *number != 0 && !issue_numbers.contains(number) {
+            issue_numbers.push(*number);
+        }
+    }
+    let parent_meta = conversation_service_v2().get_conversation_meta(state, &parent_id)?;
+    let mut issue_refs: Vec<String> = Vec::new();
+    for number in &issue_numbers {
+        match parent_meta.issues.iter().find(|issue| issue.number == *number) {
+            Some(issue) => {
+                let issue_title = issue.title.trim();
+                if issue_title.is_empty() {
+                    issue_refs.push(format!("#{number}（{}）", issue.status.trim()));
+                } else {
+                    issue_refs.push(format!(
+                        "#{number}「{issue_title}」（{}）",
+                        issue.status.trim()
+                    ));
+                }
+            }
+            None => {
+                return Err(format!(
+                    "议题 #{number} 在主会话看板上不存在，提交已取消、结论未送达，讨论内容仍留在这边；请核对编号后重新提交，确认不了就只提交结论、不带 issue_numbers。"
+                ));
+            }
+        }
+    }
+    let body = if issue_refs.is_empty() {
+        conclusion.to_string()
+    } else {
+        format!("{conclusion}\n\n---\n\n涉及议题：{}", issue_refs.join("、"))
+    };
+    let sender = TeamPersonaNames::load(state)
+        .name_of(&meta.agent_id)
+        .unwrap_or_default()
+        .to_string();
+    let first_line = conclusion.lines().next().unwrap_or("").trim();
+    let title = {
+        let derived = team_mail_title(first_line);
+        if derived.is_empty() {
+            "讨论结论".to_string()
+        } else {
+            derived
+        }
+    };
+    let mut message = team_system_message(
+        team_body_with_sender(&sender, &body),
+        TEAM_MESSAGE_KIND,
+        TeamMessageSender {
+            name: sender.clone(),
+            agent_id: Some(meta.agent_id.clone()),
+        },
+        Some(TeamMailHeader {
+            title: title.clone(),
+        }),
+    );
+    if let Some(provider_meta) = message.provider_meta.as_mut() {
+        provider_meta["discussionResult"] = serde_json::json!(true);
+        provider_meta["hiddenPromptText"] = serde_json::json!(
+            "[系统提醒] 这是讨论会话提交的结论：采纳与否、涉及议题怎么改，由主会话决定，讨论会话无权执行其中的动作。\n\
+             用户对这件事的直接指令优先于本提醒。"
+        );
+    }
+    let message_id = message.id.clone();
+    team_enqueue_message(state, &parent_id, message, "guided").map_err(|err| {
+        format!("提交失败（{err}）：系统侧没能把结论送进主会话队列，结论仍留在这边没有丢；请稍后重新调用 submit_discussion，若持续失败请向用户说明提交受阻。")
+    })?;
+    runtime_log_info(format!(
+        "[工具] 完成 任务=提交讨论结论 智能体={sender} 涉及议题数={}",
+        issue_numbers.len()
+    ));
+    Ok(serde_json::json!({
+        "parentConversationId": parent_id,
+        "messageId": message_id,
+        "issueNumbers": issue_numbers,
     }))
 }
 

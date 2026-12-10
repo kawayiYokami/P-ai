@@ -85,17 +85,22 @@ fn kanban_session_conversation_id(session_id: &str) -> Result<String, String> {
 }
 
 /// 定位当前会话所属的看板。
-/// 看板挂在本地普通会话（kind == chat）上：追问会话、队员会话、委托会话、
-/// 远程联系人一律不属于主会话，直接拒绝——它们没有独立看板，议题记在队长那块板上。
+/// 看板挂在本地普通会话（kind == chat）上。
+/// 普通讨论会话没有独立看板、议题记在父主会话那块板上：经父会话定位到同一块板放行，
+/// 判据与讨论提交工具共用 discussion_parent_from_meta 一份（父须为未归档主会话）。
+/// 队员会话（带 membership）、秘书会话（父为远程联系人）、委托与远程会话一律不放行。
 fn kanban_leader_conversation_id(state: &AppState, session_id: &str) -> Result<String, String> {
     let conversation_id = kanban_session_conversation_id(session_id)?;
     let meta = conversation_service_v2().get_conversation_meta(state, &conversation_id)?;
+    if let Some(parent_id) = discussion_parent_from_meta(state, &meta) {
+        return Ok(parent_id);
+    }
     if meta.conversation_kind.trim() != CONVERSATION_KIND_CHAT
         || meta.is_delegate
         || meta.is_remote_im_contact
         || meta.team.membership.is_some()
     {
-        return Err("kanban 只能在主会话使用：队员会话与追问会话没有独立看板，请让队长维护议题"
+        return Err("kanban 只能在主会话使用：队员会话、秘书会话与远程会话没有独立看板，请让队长维护议题"
             .to_string());
     }
     Ok(meta.id.trim().to_string())

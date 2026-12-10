@@ -820,7 +820,35 @@ async fn create_side_chat_conversation(
         create_side_chat_conversation_blocking(input, &app_state)
     })
     .await
-    .map_err(|err| format!("创建追问会话任务异常：{err}"))?
+    .map_err(|err| format!("创建讨论会话任务异常：{err}"))?
+}
+
+/// 讨论会话开局的系统消息正文：只写边界，不走系统提示词（提示词文件保持不动）。
+const DISCUSSION_NOTICE_TEXT: &str =
+    "这个会话主要用于讨论与查证，结论交回主会话执行，不在本会话改工作区。\n\n议题工具能用，任何议题都能改。";
+
+/// 讨论会话开局系统消息：系统角色 + 系统人格署名（与本文件导入归一化口径一致），
+/// 只进会话历史、不入队、不触发任何轮次。只在用户创建讨论会话这条路径插入；
+/// 队员招募与秘书会话共用 side_chat_build_record，不经这里，不带此消息。
+fn discussion_notice_message() -> ChatMessage {
+    ChatMessage {
+        id: Uuid::new_v4().to_string(),
+        role: "system".to_string(),
+        created_at: now_iso(),
+        speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
+        parts: vec![MessagePart::Text {
+            text: DISCUSSION_NOTICE_TEXT.to_string(),
+            reasoning_content: None,
+        }],
+        extra_text_blocks: Vec::new(),
+        provider_meta: Some(serde_json::json!({
+            "messageKind": "discussion_notice",
+            "discussionNotice": true,
+        })),
+        tool_call: None,
+        mcp_call: None,
+        meme_annotations: None,
+    }
 }
 
 fn create_side_chat_conversation_blocking(
@@ -837,11 +865,14 @@ fn create_side_chat_conversation_blocking(
     if parent.status.trim() == "archived"
         || parent.conversation_kind.trim() != CONVERSATION_KIND_CHAT
     {
-        return Err("只能从普通会话创建追问会话".to_string());
+        return Err("只能从普通会话创建讨论会话".to_string());
     }
 
     let with_context = input.with_context.unwrap_or(true);
-    let side_chat = side_chat_build_record(state, parent_id, &parent, with_context)?;
+    let mut side_chat = side_chat_build_record(state, parent_id, &parent, with_context)?;
+    let notice = discussion_notice_message();
+    side_chat.updated_at = notice.created_at.clone();
+    side_chat.messages.push(notice);
     let side_chat_id = side_chat.id.clone();
     let title = side_chat.title.clone();
     side_chat_persist_record(state, parent_id, &side_chat)?;

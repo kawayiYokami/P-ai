@@ -159,7 +159,7 @@ const blocks = computed<ChatMessageBlock[]>(() => [
     id: "notice",
     speakerAgentId: "system-persona",
     providerMeta: { messageKind: "team_notice", teamMessage: true },
-    text: "你已经完成了你的职责，队长决定把你移出队伍。此后你是一个普通的追问会话，不用再等队长的指示。",
+    text: "你已经完成了你的职责，队长决定把你移出队伍。此后你是一个普通的讨论会话，不用再等队长的指示。",
   }),
   // 队员停下后自动投给队长的单行产出：没有邮件头、不折叠，正文就是那一行原文。
   // 折叠的意义是「标题在外、内容点开看」，一行字折起来只会把同一句话写两遍。
