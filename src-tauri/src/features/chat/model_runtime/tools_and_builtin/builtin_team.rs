@@ -2785,7 +2785,7 @@ async fn team_save_agents_list(
         save_agents_inner(SaveAgentsInput { agents }, &state).map(|_| ())
     })
     .await
-    .map_err(|err| format!("人格保存任务失败（{err}）"))?
+    .map_err(|err| format!("智能体保存任务失败（{err}）"))?
 }
 
 /// 新建人格并立刻落盘：先落盘后招募，招募失败由调用方按返回的旧名单补偿删除，
@@ -2796,7 +2796,7 @@ async fn team_create_recruit_persona(
     system_prompt: &str,
 ) -> Result<(String, Vec<AgentProfile>), String> {
     let previous_agents = state_read_agents_cached(state)
-        .map_err(|err| format!("读取现有人格失败（{err}），未创建人格，对用户无影响。"))?;
+        .map_err(|err| format!("读取现有智能体失败（{err}），未创建智能体，对用户无影响。"))?;
     if previous_agents.iter().any(|agent| {
         agent.id.trim() == name.trim() || agent.name.trim() == name.trim()
     }) {
@@ -2810,7 +2810,7 @@ async fn team_create_recruit_persona(
     next_agents.push(new_agent);
     team_save_agents_list(state, next_agents)
         .await
-        .map_err(|err| format!("新建人格失败（{err}），本次没有创建任何东西。"))?;
+        .map_err(|err| format!("新建智能体失败（{err}），本次没有创建任何东西。"))?;
     runtime_log_info(format!(
         "[工具] 完成 任务=新建人格 人格={} 智能体={agent_id}",
         name.trim()
@@ -2862,7 +2862,7 @@ fn team_similar_candidates_error(
         lines.push(format!("- 另有 {omitted} 条相近候选未列出"));
     }
     format!(
-        "没有精确命中「{role}」这个智能体，以下是最相近的候选（本次没有创建任何东西，也没有招募队员）：\n{}\n请先确认准确的名字（或智能体 id）再重发招募；若确实需要一个全新人格，请换一个与现有名字不相近的 role，再按需传入 persona。",
+        "没有精确命中「{role}」这个智能体，以下是最相近的候选（本次没有创建任何东西，也没有招募队员）：\n{}\n请先确认准确的名字（或智能体 id）再重发招募；若确实需要一个全新的智能体，请换一个与现有名字不相近的 role，再按需传入 persona。",
         lines.join("\n")
     )
 }
@@ -2874,7 +2874,7 @@ async fn builtin_team_recruit(
 ) -> Result<Value, String> {
     let leader = team_leader_session_meta(state, session_id)?;
     let runtime_org = load_runtime_organization_snapshot(state).map_err(|err| {
-        format!("招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用人格或调整参数后重试。")
+        format!("招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用智能体或调整参数后重试。")
     })?;
     let role = args.role.trim().to_string();
     if role.is_empty() {
@@ -2901,7 +2901,7 @@ async fn builtin_team_recruit(
             ));
         }
         if persona.is_built_in_user || persona.is_built_in_system {
-            return Err("目标对象为用户或系统智能体，不能作为队员，未创建新会话；请改选普通智能体人格或外部智能体。".to_string());
+            return Err("目标对象为用户或系统智能体，不能作为队员，未创建新会话；请改选普通智能体或外部智能体。".to_string());
         }
         let persona_id = persona.id.trim().to_string();
         let persona_name = persona.name.trim().to_string();
@@ -2951,13 +2951,13 @@ async fn builtin_team_recruit(
             };
             return match rollback {
                 Ok(()) if created_persona => Err(format!(
-                    "招募队员失败（{err}）；本次新建的人格「{persona_name}」已回滚，没有留下孤儿人格。"
+                    "招募队员失败（{err}）；本次新建的智能体「{persona_name}」已回滚，没有留下孤儿智能体。"
                 )),
                 Ok(()) => Err(format!(
-                    "招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用人格或调整参数后重试。"
+                    "招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用智能体或调整参数后重试。"
                 )),
                 Err(rollback_err) => Err(format!(
-                    "招募队员失败（{err}）；同时回滚新建人格失败（{rollback_err}），请到配置里手动删除「{persona_name}」，避免留下孤儿人格。"
+                    "招募队员失败（{err}）；同时回滚新建智能体失败（{rollback_err}），请到配置里手动删除「{persona_name}」，避免留下孤儿智能体。"
                 )),
             };
         }

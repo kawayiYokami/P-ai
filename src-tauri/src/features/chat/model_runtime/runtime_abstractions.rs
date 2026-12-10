@@ -351,16 +351,16 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             let in_roster = receipt_array(value, "inRoster");
             let mut lines = vec![
                 format!(
-                    "可招募候选：内置人格 {} 人 / 外部执行者 {} 人",
+                    "可招募候选：智能体 {} 个 / 外部智能体 {} 个",
                     internal.len(),
                     external.len()
                 ),
                 String::new(),
-                "【内置人格】".to_string(),
+                "【智能体】".to_string(),
             ];
             lines.extend(team_candidate_receipt_lines(internal));
             lines.push(String::new());
-            lines.push("【外部执行者】".to_string());
+            lines.push("【外部智能体】".to_string());
             lines.extend(team_candidate_receipt_lines(external));
             lines.push(String::new());
             let roster = in_roster
