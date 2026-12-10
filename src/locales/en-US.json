@@ -1817,7 +1817,7 @@
     "slashCommands": {
       "plan": { "label": "Plan first", "description": "Write a plan file, then start coding after you confirm" },
       "goal": { "label": "Goal run", "description": "Run until the goal is done or strictly blocked, without asking between steps" },
-      "wheel": { "label": "Wheelchair coaching", "description": "Add one communication suggestion at the end of every reply" },
+      "wheel": { "label": "Wheelchair coaching", "description": "Appoint a hidden agent to help push this conversation forward" },
       "compact": { "label": "Compact context", "description": "Compact this conversation now (summarize history to free the context window)" },
       "teamwork": { "label": "Teamwork", "description": "Invoke a team of teammates to split the work and finish it together" },
       "automation": { "label": "Background automation", "description": "Watch one thing you are waiting for in the background and ping you when it happens" },

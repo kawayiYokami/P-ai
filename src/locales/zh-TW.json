@@ -1816,7 +1816,7 @@
     "slashCommands": {
       "plan": { "label": "制定計劃", "description": "先寫計劃檔案，你確認後再動程式碼" },
       "goal": { "label": "持續目標", "description": "一路跑到目標完成，或卡住為止，中途不來回問" },
-      "wheel": { "label": "護航建議", "description": "每輪回覆末尾補一條溝通建議" },
+      "wheel": { "label": "護航建議", "description": "委任一位隱藏智能體幫你推進會話" },
       "compact": { "label": "壓縮上下文", "description": "立刻壓縮本會話（用摘要騰出上下文）" },
       "teamwork": { "label": "組隊協作", "description": "召集隊友分工，協同完成整件任務" },
       "automation": { "label": "背景自動化", "description": "背景盯著你交代的一件事，滿足條件就來叫你" },

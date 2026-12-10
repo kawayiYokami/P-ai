@@ -1817,7 +1817,7 @@
     "slashCommands": {
       "plan": { "label": "制定计划", "description": "先写计划文件，你确认后再动代码" },
       "goal": { "label": "持续目标", "description": "一路跑到目标完成，或卡住为止，中途不来回问" },
-      "wheel": { "label": "护航建议", "description": "每轮回复末尾补一条沟通建议" },
+      "wheel": { "label": "护航建议", "description": "委任一位隐藏智能体帮你推进会话" },
       "compact": { "label": "压缩上下文", "description": "立刻压缩本会话（用摘要腾出上下文）" },
       "teamwork": { "label": "组队协作", "description": "召集队友分工，协同完成整件任务" },
       "automation": { "label": "后台自动化", "description": "后台盯着你交代的一件事，满足条件就来叫你" },
