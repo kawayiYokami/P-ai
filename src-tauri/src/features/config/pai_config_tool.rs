@@ -1125,7 +1125,7 @@ fn validate_provider_probe(path: &Path, probe: &ProviderFileProbe) -> Result<(),
         other => return Err(format!("kind 只能是 api / image / search，当前是 {other}")),
     }
     validate_id_matches_file_name(path, &probe.id)?;
-    if probe.name.trim().is_empty() {
+    if probe.kind.trim() != "search" && probe.name.trim().is_empty() {
         return Err("缺少 name：供应商显示名".to_string());
     }
     if probe.kind.trim() != "search" && probe.base_url.trim().is_empty() {
@@ -1916,7 +1916,6 @@ mod tests {
                 serde_json::json!({
                     "kind": "search",
                     "id": "exa",
-                    "name": "Exa",
                     "apiKeys": []
                 }),
             ),
@@ -2331,6 +2330,46 @@ mod tests {
         write_json(&root.join("providers").join("provider-a.json"), &broken);
         let err = run(&root, "check").expect_err("id mismatch must fail");
         assert!(err.contains("不一致"), "{err}");
+    }
+
+    /// search 供应商的身份是 id：`SearchEngineConfig` 只有 id / api_keys / api_key，
+    /// 没有 name 也没有 baseUrl。reload 校验必须放行这种真实文件，否则五份搜索
+    /// 引擎全被「缺少 name」拦下。
+    #[test]
+    fn search_provider_without_name_or_base_url_should_pass_probe() {
+        let root = test_root();
+        seed_valid(&root);
+        let search = serde_json::json!({
+            "kind": "search",
+            "id": "exa",
+            "apiKeys": []
+        });
+        write_json(&root.join("providers").join("exa.json"), &search);
+        run(&root, "check").expect("search provider without name/baseUrl must pass");
+    }
+
+    /// search 的豁免不能扩散：api / image 没有 name 仍然要报。
+    #[test]
+    fn api_and_image_provider_without_name_should_fail_probe() {
+        for (file, kind) in [("provider-a", "api"), ("image-provider", "image")] {
+            let root = test_root();
+            seed_valid(&root);
+            let mut broken = valid_provider_files()
+                .into_iter()
+                .find(|(id, _)| *id == file)
+                .expect("provider seed")
+                .1;
+            broken
+                .as_object_mut()
+                .expect("provider object")
+                .remove("name");
+            write_json(&root.join("providers").join(format!("{file}.json")), &broken);
+            let err = run(&root, "check").expect_err("missing name must fail");
+            assert!(
+                err.contains("name"),
+                "{kind} 供应商缺 name 必须报：{err}"
+            );
+        }
     }
 
     /// 人格上的外部智能体：`external` 的形状错必须在这一屏就报出来。
