@@ -1893,9 +1893,12 @@
       "durationMinutes": "{minutes}分{seconds}秒",
       "durationSeconds": "{seconds}秒",
       "stepCount": "{count} 步",
-      "usageInput": "輸入 {count}",
-      "usageOutput": "輸出 {count}",
-      "usageCacheHit": "快取命中 {rate}%"
+      "usageButtonLabel": "用量",
+      "usagePanelTitle": "本輪用量",
+      "usagePanelCacheHit": "快取命中",
+      "usagePanelCacheRead": "快取讀取",
+      "usagePanelCacheWrite": "快取寫入",
+      "usagePanelOutput": "輸出"
     },
     "foregroundOrchestrator": {
       "defaultWorkspace": "默認會話目錄"

@@ -487,13 +487,43 @@
         >
           {{ assistantCreatedAtText }}
         </span>
-        <!-- 用量回显就排在按钮后面：同色、同基线、同隐身，不单独占一层 -->
-        <span
-          v-if="turnUsageLabel(block)"
-          class="inline-flex h-6 items-center leading-none tabular-nums text-base-content/55"
+        <!-- 用量回显就排在按钮后面：同色、同基线、同隐身，不单独占一层。
+             默认不铺底色，只在悬停时出一层浅底，跟 footer 其它交互项同口径。
+             按钮只写「用量」两个字，明细与总数全部在展开的浮层里。 -->
+        <EcallDropdown
+          v-if="block.turnUsage"
+          v-model="usagePanelOpen"
+          class="inline-flex"
+          teleport
+          placement="top"
+          :match-trigger-width="false"
+          panel-class="w-64 p-4"
         >
-          {{ turnUsageLabel(block) }}
-        </span>
+          <template #trigger="{ toggle }">
+            <button
+              type="button"
+              class="inline-flex h-6 items-center rounded px-1.5 leading-none text-base-content/55 transition-colors hover:bg-base-300/60"
+              @click="toggle"
+            >
+              {{ t("chat.messageItem.usageButtonLabel") }}
+            </button>
+          </template>
+          <div class="flex flex-col gap-1.5">
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-xs font-medium text-base-content/80">{{ t("chat.messageItem.usagePanelTitle") }}</span>
+              <span class="text-xs font-medium tabular-nums text-base-content/80">{{ usageTotalTokens(block) }}</span>
+            </div>
+            <div class="border-t border-base-300/60" />
+            <div
+              v-for="row in usageDetailRows(block)"
+              :key="row.label"
+              class="flex items-center justify-between gap-3 text-xs"
+            >
+              <span class="text-base-content/55">{{ row.label }}</span>
+              <span class="tabular-nums text-base-content/80">{{ row.value }}</span>
+            </div>
+          </div>
+        </EcallDropdown>
       </template>
     </ChatBubbleShell>
 
@@ -603,6 +633,7 @@ import ActivityTimeline from "./ActivityTimeline.vue";
 import PlainMarkdownRenderer from "./PlainMarkdownRenderer.vue";
 import AnimatedCountText from "./AnimatedCountText.vue";
 import ConversationTodoDropdown, { type NormalizedTodo } from "./ConversationTodoDropdown.vue";
+import EcallDropdown from "../../shared/components/EcallDropdown.vue";
 
 initKatex();
 
@@ -1247,30 +1278,39 @@ function activityReasoningCountLabel(block: ChatMessageBlock): string {
   return `（${count.toLocaleString("zh-CN")}）`;
 }
 
-// 用量数字：四位数以上换 K/M，避免尾巴被一长串数字撑长；3.0K 这种整数值省掉小数位。
-function formatUsageCount(value: number): string {
-  const count = Math.max(0, Math.round(value));
-  if (count < 1000) return String(count);
-  const scale = count < 1_000_000 ? 1000 : 1_000_000;
-  const suffix = scale === 1000 ? "K" : "M";
-  const scaled = Math.round((count / scale) * 10) / 10;
-  return `${scaled}${suffix}`;
+/** 用量浮层的开关；一条消息一个实例，互不干扰。 */
+const usagePanelOpen = ref(false);
+
+/** 浮层里给完整数字：22,470 比 22.5K 精确，展开后也没有长度压力。 */
+function usageTokenText(value: number): string {
+  return `${Math.max(0, Math.round(value)).toLocaleString("zh-CN")} token`;
 }
 
-function turnUsageLabel(block: ChatMessageBlock): string {
+function usageTotalTokens(block: ChatMessageBlock): string {
   const usage = block.turnUsage;
   if (!usage) return "";
-  const parts = [
-    t("chat.messageItem.usageInput", { count: formatUsageCount(usage.input) }),
-    t("chat.messageItem.usageOutput", { count: formatUsageCount(usage.output) }),
+  return usageTokenText(usage.input + usage.output);
+}
+
+/**
+ * 用量明细，行序与参考图一致。缓存读取是输入里已经命中缓存的部分，
+ * 剩下没命中的那 305 tok 就是这一轮写进缓存的部分——同一个数，只报一次。
+ */
+function usageDetailRows(block: ChatMessageBlock): Array<{ label: string; value: string }> {
+  const usage = block.turnUsage;
+  if (!usage) return [];
+  const input = Math.max(0, usage.input);
+  const cacheRead = Math.max(0, usage.cacheRead || 0);
+  const cacheWrite = Math.max(0, input - cacheRead);
+  return [
+    {
+      label: t("chat.messageItem.usagePanelCacheHit"),
+      value: usage.cacheHitRate === undefined ? "—" : `${Math.min(99, Math.floor(usage.cacheHitRate * 100))}%`,
+    },
+    { label: t("chat.messageItem.usagePanelCacheRead"), value: usageTokenText(cacheRead) },
+    { label: t("chat.messageItem.usagePanelCacheWrite"), value: usageTokenText(cacheWrite) },
+    { label: t("chat.messageItem.usagePanelOutput"), value: usageTokenText(usage.output) },
   ];
-  // 命中率 = 缓存读 / 输入；输入为 0 时不显示。向下取整并封顶 99：
-  // 缓存读略小于输入时四舍五入会显示「命中 100%」，那是在说一次都没漏，不成立。
-  if (usage.input > 0 && usage.cacheHitRate !== undefined) {
-    const percent = Math.min(99, Math.floor(usage.cacheHitRate * 100));
-    parts.push(t("chat.messageItem.usageCacheHit", { rate: percent }));
-  }
-  return parts.join(" · ");
 }
 
 function activityToolCountsLabel(block: ChatMessageBlock): string {
@@ -1343,7 +1383,8 @@ function activityPanelMemoKey(block: ChatMessageBlock): unknown[] {
     streamingStepText.value,
     activityReasoningCountLabel(block),
     activityToolCountsLabel(block),
-    turnUsageLabel(block),
+    // 用量进 key：流式中数字一直在变，漏了它浮层会冻在首帧
+    block.turnUsage ? `${block.turnUsage.input}:${block.turnUsage.output}:${block.turnUsage.cacheRead}` : "",
     activityOpenPanelSignature(presentedActivityItems.value),
   ];
 }

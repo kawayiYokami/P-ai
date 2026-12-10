@@ -2161,9 +2161,12 @@
       "durationMinutes": "{minutes}m{seconds}s",
       "durationSeconds": "{seconds}s",
       "stepCount": "{count} steps",
-      "usageInput": "Input {count}",
-      "usageOutput": "Output {count}",
-      "usageCacheHit": "Cache hit {rate}%"
+      "usageButtonLabel": "Usage",
+      "usagePanelTitle": "Turn usage",
+      "usagePanelCacheHit": "Cache hit",
+      "usagePanelCacheRead": "Cache read",
+      "usagePanelCacheWrite": "Cache write",
+      "usagePanelOutput": "Output"
     },
     "foregroundOrchestrator": {
       "defaultWorkspace": "Default session directory"

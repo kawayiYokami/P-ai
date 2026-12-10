@@ -1894,9 +1894,12 @@
       "durationMinutes": "{minutes}分{seconds}秒",
       "durationSeconds": "{seconds}秒",
       "stepCount": "{count} 步",
-      "usageInput": "输入 {count}",
-      "usageOutput": "输出 {count}",
-      "usageCacheHit": "缓存命中 {rate}%"
+      "usageButtonLabel": "用量",
+      "usagePanelTitle": "本轮用量",
+      "usagePanelCacheHit": "缓存命中",
+      "usagePanelCacheRead": "缓存读取",
+      "usagePanelCacheWrite": "缓存写入",
+      "usagePanelOutput": "输出"
     },
     "foregroundOrchestrator": {
       "defaultWorkspace": "默认会话目录"
