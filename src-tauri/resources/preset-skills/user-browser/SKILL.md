@@ -140,43 +140,56 @@ obu cdp --tab-id <id> --method Runtime.evaluate --params "$(cat params.json)"
 - 关标签前按 `user-tabs` 返回的实际 id 和 URL 核对，不要凭记忆猜 id。
 - 临时脚本文件清掉。
 
-## 首次接入：引导用户启用扩展
+## 首次接入：装好并启用扩展
 
-只有当 `obu` 不存在或 `obu ping` 连不上时才走这里。**安装和注册可以由你做，启用扩展必须用户自己点。**
+只在 `obu` 不存在或 `obu ping` 连不上时走这里。Chrome、Chromium、Edge 三者都可用。先自己查，别先问用户：
 
-1. 装命令行与原生宿主（会写注册表，需要用户知情）：
+```bash
+obu version
+obu                 # 未安装 / 已安装未连接 / 已连接，会直接打印
+obu ping            # JSON 里 result 为 pong 才算通
+obu info            # 看 extensionId 与版本
+obu profiles        # 只列 Chrome / Chrome Beta；Edge、Chromium 以 ping/info 为准
+```
+
+`obu` 显示 `Ready, installed and connected` 就到此为止，不要重复 setup、不要重装。
+
+**本机侧由你做**
 
 ```bash
 npm i -g open-browser-use
 obu setup --no-open
 ```
 
-2. 告诉用户下一步要他做什么，把话说全，一次说清：
-
-> 扩展已经装进你的 Chrome 了，但 Chrome 默认把它标成禁用。请打开 `chrome://extensions`，找到 Open Browser Use，把右下角的开关打开。
-> 如果列表里没有它，点「加载已解压的扩展程序」，选 `open-browser-use setup beta` 生成的目录。
-> 它申请的权限包括读取所有网站、调试器、下载、历史记录，启用前请先看清楚。
-
-3. 用户说启用好了之后，再验证：
+运行前告诉用户：这会在当前用户下登记浏览器集成，并让 Chrome 自动装好扩展。装完让用户完全退出浏览器再重开（不是只关窗口），然后重跑上面的检查。Chrome 把自动装上的扩展标成「已停用」是正常的，只差打开开关。商店条目不可用、或列表里始终没有扩展时：
 
 ```bash
-obu ping      # 期望 pong
-obu info      # 期望看到 extensionId 与版本
+obu setup beta --no-open
 ```
 
-`obu ping` 仍然失败时，按这个顺序查，**不要靠猜**：
+按它输出的目录/压缩包，在扩展页用「加载已解压的扩展程序」装上。
+
+**只有浏览器里的确认和开关必须用户点**
+
+安装确认与启用开关受浏览器安全策略保护，命令行和页面脚本都绕不过去。不要只说「你去装一下」，把页面、位置、开关长什么样一次说清，并让用户看清它要读取所有网站、调试器、下载、历史记录：
+
+- **Chrome / Chrome Beta**：打开 `chrome://extensions`，找「Open Browser Use」卡片，点**卡片右下角**的开关（灰=关、圆点在左；蓝=开、圆点在右）。弹出「启用扩展程序」提示就点确认。
+- **Chromium**：同样打开 `chrome://extensions`，卡片右下角开关打开；商店装不上就用上面的 beta 本地加载。
+- **Edge**：打开 `edge://extensions`，先开**左侧栏最下方**的「允许来自其他商店的扩展」，弹窗点「允许」（找不到时，Chrome 商店页顶部横幅或安装弹窗里的「允许」是同一个开关）。再从 Chrome 商店的 Open Browser Use 页面（`https://chromewebstore.google.com/detail/open-browser-use/bgjoihaepiejlfjinojjfgokghnodnhd`）点「获取」/「Add to Chrome」，权限弹窗点「添加扩展」。卡片右下角开关没开就点开。Edge 自身没有登记时会回退读 Chromium、Chrome 的登记，所以 `obu setup` 跑一次就能连上，不用重复 setup；连不上时先看 `obu` 状态和扩展卡片。
+
+**装完自己验，不要让用户回报**
 
 ```bash
-obu                          # 无参数会打印扩展状态与下一步命令
-obu profiles                 # 能看到装了扩展的 Chrome profile 才说明宿主注册对了
+obu ping      # 预期 JSON 里 "result": "pong"
+obu info      # extensionId 与安装来源一致（商店版 bgjoihaepiejlfjinojjfgokghnodnhd；beta 版以 setup beta 输出的 Extension id 为准），version 与 obu version 一致
+obu profiles  # 预期至少一个 profile
 ```
 
-- `obu` 报「no connectable socket」：扩展没启用，或 Chrome 需要重启。
-- `obu profiles` 能看到 profile 但 `ping` 失败：Chrome 开着但没让扩展启动，重启 Chrome。
-- 注册表项在 `HKCU\Software\Google\Chrome\NativeMessagingHosts\com.ifuryst.open_browser_use.extension`，值指向宿主清单 json。
-- 扩展被 Chrome 标记 `disable_reasons: [8192]` 表示「未在设置中启用」，只能是用户手动打开，没有命令行绕过。
+`ping` 仍失败时按顺序查，不要猜：
 
-不要在用户没同意的情况下用窗口自动化去替他点那个开关。
+- 状态 `Installed v…, but not connected`：扩展在但没启用，回去只点开关。
+- 状态 `Not installed`：回安装步骤；Chrome 商店不可用就走 beta 本地加载。
+- 不要用窗口自动化替用户点开关，也不要在用户没同意时重装或清扩展。
 
 ## 不做
 
