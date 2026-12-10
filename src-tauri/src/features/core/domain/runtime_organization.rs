@@ -120,20 +120,26 @@ fn available_delegate_teammates<'a>(
         .collect()
 }
 
-/// 可委托名单里的一项。`external_agent_id` 是 `Some` 表示这是外部执行者
-/// （值是 `delegate.targetAgent` 认的 id），`None` 表示内置人格。
+/// 可委托名单里的一项。`external_agent_id` 是 `Some` 表示这是外部智能体
+/// （值是 `delegate.targetAgent` 认的 id），`None` 表示内置智能体；
+/// `subagent` 再把它分成子智能体（只能委托）与普通智能体（只能招募）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DelegateTeammateEntry {
     name: String,
     external_agent_id: Option<String>,
+    subagent: bool,
 }
 
-/// 可委托名单的两组展示名：内置人格一组，外部执行者一组，各自保持原序。
+/// 可委托名单的三组展示名：智能体、子智能体、外部智能体，各自保持原序。
+///
+/// 三组的用法不同，所以必须分开：智能体只能招成队员，子智能体只能当委托对象，
+/// 外部智能体两样都行。混成一组会让模型拿着子智能体的名字去招募。
 ///
 /// 名字唯一就只写名字——解析器本来就接受按名字点名，露 id 只是噪音。
 /// 只有同一个名字被两项以上占用时，id 才是唯一的区分手段，那时才补在名字后面。
 struct DelegateTeammateGroups {
-    internal: Vec<String>,
+    agents: Vec<String>,
+    subagents: Vec<String>,
     external: Vec<String>,
 }
 
@@ -146,7 +152,8 @@ fn delegate_teammate_groups(entries: &[DelegateTeammateEntry]) -> DelegateTeamma
         }
     }
     let mut groups = DelegateTeammateGroups {
-        internal: Vec::new(),
+        agents: Vec::new(),
+        subagents: Vec::new(),
         external: Vec::new(),
     };
     for entry in entries {
@@ -163,7 +170,8 @@ fn delegate_teammate_groups(entries: &[DelegateTeammateEntry]) -> DelegateTeamma
         match id {
             Some(id) if needs_id => groups.external.push(format!("{name}（id：{id}）")),
             Some(_) => groups.external.push(name.to_string()),
-            None => groups.internal.push(name.to_string()),
+            None if entry.subagent => groups.subagents.push(name.to_string()),
+            None => groups.agents.push(name.to_string()),
         }
     }
     groups
@@ -171,7 +179,7 @@ fn delegate_teammate_groups(entries: &[DelegateTeammateEntry]) -> DelegateTeamma
 
 /// 摘要展示项：一人一项，去重后保持原序。
 ///
-/// 外部执行者带 id，内置人格只留名字：这份名单既给人看也进模型上下文，
+/// 外部智能体带 id，内置人格只留名字：这份名单既给人看也进模型上下文，
 /// 所以「谁可以点谁不可以」必须由结构区分，不能靠标签里的括号去猜。
 fn available_delegate_teammate_entries(
     agents: &[AgentProfile],
@@ -190,6 +198,7 @@ fn available_delegate_teammate_entries(
             DelegateTeammateEntry {
                 name,
                 external_agent_id,
+                subagent: agent.is_subagent,
             }
         })
         .filter(|entry| seen.insert((entry.name.clone(), entry.external_agent_id.clone())))
@@ -198,8 +207,8 @@ fn available_delegate_teammate_entries(
 
 /// 委托上下文用的队友名单：只含可被委托者（子智能体 ∪ 外部智能体）。
 ///
-/// `DelegateTeammateEntry` 只有名字与 `external_agent_id`、不带 `is_subagent`，
-/// 所以先在 `agents` 侧筛人再生成摘要项，别给摘要项加字段去波及渲染点。
+/// 摘要项现在带 `subagent`，但筛人仍要在 `agents` 侧先做：委托候选与招募候选范围不同，
+/// 靠摘要项自己过滤会把草稿态子智能体也放进来。
 /// 排除 user / system / 自己与去重保持原序全部沿用原函数。
 /// 招募提示仍用 `available_delegate_teammate_entries` 的全量版本——那里候选范围不同。
 fn available_delegable_target_entries(
@@ -304,7 +313,7 @@ mod runtime_organization_tests {
         assert_eq!(entry_names(&entries), vec!["副手".to_string()]);
     }
 
-    /// 外部执行者在名单里带 id：模型只有拿到 id 才能用 targetAgent 点名；内置人格不带。
+    /// 外部智能体在名单里带 id：模型只有拿到 id 才能用 targetAgent 点名；内置人格不带。
     #[test]
     fn available_delegate_teammates_should_mark_external_agents_with_id() {
         let source = agent_profile("source", "发起者");
@@ -324,10 +333,12 @@ mod runtime_organization_tests {
                 DelegateTeammateEntry {
                     name: "内置队友".to_string(),
                     external_agent_id: None,
+                    subagent: false,
                 },
                 DelegateTeammateEntry {
                     name: "小码".to_string(),
                     external_agent_id: Some("ext-codex".to_string()),
+                    subagent: false,
                 },
             ]
         );

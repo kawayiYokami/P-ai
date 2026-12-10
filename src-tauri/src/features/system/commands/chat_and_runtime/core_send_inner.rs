@@ -1598,7 +1598,7 @@ async fn send_chat_message_inner(
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
-        // 外部执行者由人格决定，不看请求里点名的人格，也不看会话上的旧快照。
+        // 外部智能体由人格决定，不看请求里点名的人格，也不看会话上的旧快照。
         // 判据只有一处（`read_conversation_external_binding`），这里不另判一遍。
         // 委托有自己的执行路径（`delegate_runtime` 按目标人格直读 spec），不从这道门进来。
         if let Some(binding) = read_conversation_external_binding(state, conversation_id) {

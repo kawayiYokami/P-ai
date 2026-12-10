@@ -1297,7 +1297,7 @@ const props = defineProps<{
   /** 外部 CLI 执行者的智能体 id：当前会话属于其中之一时，输入区不摆内部模型选择器 */
   externalAgentIds?: string[];
   /**
-   * 外部执行者配置，按智能体 id 索引。
+   * 外部智能体配置，按智能体 id 索引。
    * 模型清单就存在这份配置里（`external.models`），输入区直接读，不必每次起 CLI。
    */
   /** 配置写完后重载智能体名单：外部模型选择器的受控值取自这份快照 */
@@ -3024,7 +3024,7 @@ const currentSessionIsExternalAgent = computed(() =>
     externalAgentIds: props.externalAgentIds,
   }));
 
-/** 当前会话绑定的外部执行者配置；不是外部会话就是 null。 */
+/** 当前会话绑定的外部智能体配置；不是外部会话就是 null。 */
 const currentSessionExternalSpec = computed(() => {
   const agentId = currentSessionAgentId.value;
   if (!agentId) return null;
@@ -3080,7 +3080,7 @@ const currentSessionExternalModel = computed<string | null>(() =>
 // 后端外部智能体命令已迁结构化错误：失败值形如 { kind, ... }，展示层按 kind 出文案。
 const EXTERNAL_MODEL_ERROR_TEXT: Record<string, string> = {
   missingConversationId: "缺少会话标识。",
-  notExternalAgent: "当前智能体不是外部执行者。",
+  notExternalAgent: "当前智能体不是外部智能体。",
   storage: "读写会话记录失败。",
 };
 

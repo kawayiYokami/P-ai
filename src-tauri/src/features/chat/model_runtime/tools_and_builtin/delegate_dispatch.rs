@@ -616,7 +616,7 @@ fn resolve_delegate_target_teammate<'a>(
                 }
                 (None, _) => {
                     return Err(format!(
-                        "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，targetAgent={agent_ref}；请照抄「当前可用智能体」名单里子智能体或外部执行者的名字"
+                        "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，targetAgent={agent_ref}；请照抄「当前可用智能体」名单里子智能体或外部智能体的名字"
                     ))
                 }
             }

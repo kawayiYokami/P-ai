@@ -201,7 +201,7 @@
         .expect_err("外部 CLI 队员不接受全新上下文分界");
         assert!(
             err.contains("外部 CLI") && err.contains("context=keep"),
-            "错误要说明外部执行者自管上下文并指出改用 context=keep：{err}"
+            "错误要说明外部智能体自管上下文并指出改用 context=keep：{err}"
         );
 
         // 不带计划文件也一样被拒：分界本身就落不下去，与有没有计划文件无关。
@@ -213,7 +213,7 @@
         .expect_err("外部 CLI 队员不接受不带计划文件的 fresh");
         assert!(
             err.contains("外部 CLI") && err.contains("context=keep"),
-            "错误要说明外部执行者自管上下文并指出改用 context=keep：{err}"
+            "错误要说明外部智能体自管上下文并指出改用 context=keep：{err}"
         );
     }
 

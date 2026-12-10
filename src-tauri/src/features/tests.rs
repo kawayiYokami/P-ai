@@ -746,7 +746,7 @@
             .expect("persist conversation");
 
         let binding = read_conversation_external_binding(&state, &conversation.id)
-            .expect("人格在的时候应当认外部执行者");
+            .expect("人格在的时候应当认外部智能体");
         // 模型与档位属于会话：这条会话上记过模型就以会话为准，
         // 人格上那份只是新建会话时的默认值，不回头覆盖已有会话。
         assert_eq!(

@@ -146,7 +146,7 @@ const statusText = computed(() => {
 const EXTERNAL_AGENT_ERROR_TEXT: Record<string, string> = {
   missingAgentId: "缺少智能体标识。",
   agentNotFound: "找不到这个智能体。",
-  notExternalAgent: "这个智能体不是外部执行者。",
+  notExternalAgent: "这个智能体不是外部智能体。",
   cliNotFound: "找不到这条 CLI。",
   storage: "读写外部智能体配置失败。",
 };

@@ -921,10 +921,10 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
     }
 }
 
-/// 空名册时的回执正文：把可用人格与外部执行者摆出来，并说清「先招募才能派活」。
+/// 空名册时的回执正文：把可用智能体按「能拿它做什么」分组摆出来，并说清先招募才能派活。
 ///
-/// 这份名单和委托摘要同源，既能直接 delegate 也能招进来当队员，所以两组分开说，
-/// 免得模型把外部执行者当成可以招募的队员。
+/// 只列智能体与外部智能体两组：内置子智能体（worker / reviewer / explore）名字固定、
+/// 本来就能直接委托，铺进名单只会让模型以为它们要先招募。
 fn team_info_empty_roster_note(value: &Value) -> String {
     let names_of = |key: &str| -> Vec<String> {
         receipt_array(value, key)
@@ -938,16 +938,16 @@ fn team_info_empty_roster_note(value: &Value) -> String {
             .collect()
     };
     let mut parts = Vec::<String>::new();
-    let internal = names_of("availableTeammates");
-    if !internal.is_empty() {
-        parts.push(format!("可用人格：{}", internal.join("、")));
+    let agents = names_of("availableTeammates");
+    if !agents.is_empty() {
+        parts.push(format!("智能体（可招募为队员）：{}", agents.join("、")));
     }
     let external = names_of("availableExternalTeammates");
     if !external.is_empty() {
-        parts.push(format!("外部执行者（可直接 delegate）：{}", external.join("、")));
+        parts.push(format!("外部智能体（可招募也可委托）：{}", external.join("、")));
     }
     let available = if parts.is_empty() {
-        "当前没有可用人格，请先用 config 工具新建人格再招募".to_string()
+        "当前没有可用智能体，请先用 config 工具新建一个再招募".to_string()
     } else {
         parts.join("；")
     };

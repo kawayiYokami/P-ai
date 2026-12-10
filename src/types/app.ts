@@ -888,7 +888,7 @@ export type PersonaProfile = {
   source?: string;
   scope?: string;
   /**
-   * 外部执行者：存在表示这个智能体的「执行那一步」交给外部 CLI，模型与档位由该 CLI 决定，
+   * 外部智能体：存在表示这个智能体的「执行那一步」交给外部 CLI，模型与档位由该 CLI 决定，
    * 界面不得再摆 PAI 内部模型选择器。
    */
   external?: {

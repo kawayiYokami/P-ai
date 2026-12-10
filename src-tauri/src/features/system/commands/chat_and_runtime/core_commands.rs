@@ -1532,7 +1532,7 @@ async fn submit_chat_message_inner(
         // 会话首选为空时走兜底找默认；有值但不可用时报错，不许替换。
         // 所以这里取的是本轮真正会用的模型；取不到才算「一个可用聊天模型都没有」。
         //
-        // 外部执行者没有 PAI 内置模型可挑：它跑的是 CLI，模型记在人格的 external 段里。
+        // 外部智能体没有 PAI 内置模型可挑：它跑的是 CLI，模型记在人格的 external 段里。
         // 判据用发送入口那一份（`read_conversation_external_binding`），不另抄一份；
         // 普通会话仍照上面那套取，取不到照旧报错。终局是 Option：外部是 None，不是空串。
         let api_config_id =
@@ -1591,7 +1591,7 @@ async fn submit_chat_message_inner(
     runtime_context.target_conversation_id = Some(conversation_id.clone());
     runtime_context.root_conversation_id = Some(conversation_id.clone());
     runtime_context.executor_agent_id = Some(agent_id.clone());
-    // 外部执行者本轮没有内置模型（None），内置会话仍写实际模型。
+    // 外部智能体本轮没有内置模型（None），内置会话仍写实际模型。
     runtime_context.model_config_id = model_config_id.clone();
     let event = ChatPendingEvent {
         id: event_id.clone(),

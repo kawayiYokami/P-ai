@@ -147,7 +147,7 @@ const props = defineProps<{
   /** 外部 CLI 执行者的智能体 id：命中时输入区不摆内部模型选择器 */
   /** 配置写完后重载智能体名单：外部模型选择器的受控值取自这份快照 */
   externalAgentIds?: string[];
-  /** 外部执行者配置（含已发现的模型清单），按智能体 id 索引 */
+  /** 外部智能体配置（含已发现的模型清单），按智能体 id 索引 */
   externalAgentSpecs?: Record<string, {
     backend: string;
     program?: string | null;

@@ -1624,7 +1624,7 @@ async fn activate_main_assistant(
             .await;
     }
 
-    // 外部执行者与内置调度同级：这里拿到 binding 就直接进外部执行器，不再透传内置轮次。
+    // 外部智能体与内置调度同级：这里拿到 binding 就直接进外部执行器，不再透传内置轮次。
     // 判据用发送入口那一份（`read_conversation_external_binding`），不另抄一份。
     let external_binding = read_conversation_external_binding(state, conversation_id);
     // 外部路径要的是这一条用户原话：队列入口已经把用户消息落库了，请求本身是
@@ -1663,7 +1663,7 @@ async fn activate_main_assistant(
             conversation_id: Some(conversation_id.to_string()),
         }),
         payload: ChatInputPayload {
-            // 外部执行者要的是这一条用户原话（全部文本块）；内置路径保持 None。
+            // 外部智能体要的是这一条用户原话（全部文本块）；内置路径保持 None。
             text: external_prompt.clone(),
             display_text: None,
             parts: None,

@@ -2779,7 +2779,7 @@ maxOutputTokens = 8192
         write_agent_file(
             &data_path,
             "agent-external",
-            "{\"id\": \"agent-external\", \"name\": \"外部执行者\", \"systemPrompt\": \"p\", \
+            "{\"id\": \"agent-external\", \"name\": \"外部智能体\", \"systemPrompt\": \"p\", \
              \"external\": {\"backend\": \"acp\", \"program\": \"gemini\", \"model\": \"gemini-2.5-pro\", \
              \"thinkingLevel\": \"high\"}}",
         );
@@ -2845,7 +2845,7 @@ maxOutputTokens = 8192
         let value = serde_json::to_value(&agent).expect("serialize agent");
         let external = value
             .get("external")
-            .expect("带外部执行者的人格，序列化输出里必须有 external");
+            .expect("带外部智能体的人格，序列化输出里必须有 external");
         assert_eq!(external["backend"], "codex");
         assert_eq!(external["program"], "codex.cmd");
         assert_eq!(external["cwd"], "D:/work");
@@ -3087,7 +3087,7 @@ maxOutputTokens = 8192
 
     #[test]
     fn external_agent_spec_should_reach_the_frontend() {
-        // 界面靠 `external` 认「这是外部执行者」：序列化时丢了它，前端永远认不出来，
+        // 界面靠 `external` 认「这是外部智能体」：序列化时丢了它，前端永远认不出来，
         // 表现就是外部会话照旧摆着内部模型选择器。
         let data_path = agents_test_data_path();
         let external_path = app_layout_external_agent_file_path(&data_path, "agent-ext");

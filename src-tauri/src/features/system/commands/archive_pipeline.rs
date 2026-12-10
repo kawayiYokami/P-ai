@@ -1151,9 +1151,11 @@ fn clean_compaction_summary_text(input: &str) -> String {
 
 /// 摘要里的「当前可用智能体」一节：一句用途说明 + 分组名单。
 ///
-/// 分成「内置人格」与「外部执行者」两组，因为两组的可指定方式不同：
-/// 内置人格在这里只能按名字认，外部执行者要按 `delegate.targetAgent` 的 id 认。
-/// 名单为空时整节不出现。
+/// 只列两组：智能体（只能招成队友）与外部智能体（既能招成队友也能直接委托）。
+/// 内置子智能体不列——worker / reviewer / explore 的名字是固定的，模型从 delegate
+/// 的描述里就知道，铺进名单只会让「能招谁」和「能委托谁」混成一团。
+///
+/// 外部智能体要按 `delegate.targetAgent` 的 id 认，重名时名字后面跟 id。名单为空时整节不出现。
 ///
 /// 名单口径与「谁已经在本会话队伍里」无关：这里取的是可以被委托、也可以被招募的那批智能体。
 /// 写死在队状态没有意义——这段文本会进历史，招人、请离都不会回头改写它；
@@ -1162,18 +1164,18 @@ fn clean_compaction_summary_text(input: &str) -> String {
 fn available_teammates_section(teammates: &[DelegateTeammateEntry]) -> Option<String> {
     let groups = delegate_teammate_groups(teammates);
     let mut lines = Vec::<String>::new();
-    if !groups.internal.is_empty() {
-        lines.push(format!("**内置人格**：{}", groups.internal.join("、")));
+    if !groups.agents.is_empty() {
+        lines.push(format!("**智能体**：{}", groups.agents.join("、")));
     }
     if !groups.external.is_empty() {
-        lines.push(format!("**外部执行者**：{}", groups.external.join("、")));
+        lines.push(format!("**外部智能体**：{}", groups.external.join("、")));
     }
     if lines.is_empty() {
         return None;
     }
     Some(format!(
         "## 当前可用智能体\n\n\
-         你可以给他们发委托，也可以招募为队员。\
+         智能体可以作为队友招募；外部智能体既可以招募也可以委托。\
          这份名单不是本会话的队伍名册——谁已经在队，用 team_info 查。\n\n\
          {}",
         lines.join("\n\n")
@@ -1674,13 +1676,14 @@ async fn summarize_compaction_with_fallback(
 mod archive_pipeline_tests {
     use super::*;
 
-    /// 摘要名单的统一构造：内置人格只给名字，外部执行者给名字 + id。
+    /// 摘要名单的统一构造：内置人格只给名字，外部智能体给名字 + id。
     fn internal_teammates(names: &[&str]) -> Vec<DelegateTeammateEntry> {
         names
             .iter()
             .map(|name| DelegateTeammateEntry {
                 name: (*name).to_string(),
                 external_agent_id: None,
+                subagent: false,
             })
             .collect()
     }
@@ -1689,6 +1692,7 @@ mod archive_pipeline_tests {
         DelegateTeammateEntry {
             name: name.to_string(),
             external_agent_id: Some(id.to_string()),
+            subagent: false,
         }
     }
 
@@ -2171,18 +2175,21 @@ mod archive_pipeline_tests {
 
         assert!(text.contains("## 摘要说明"));
         assert!(text.contains("## 当前可用智能体"));
-        assert!(text.contains("**内置人格**：副手、审阅者"));
-        // 没有外部执行者时不许出现外部那一组：空组会让人以为还有别的没列出来。
-        assert!(!text.contains("**外部执行者**"));
-        // 这一节必须自己说清两件事：有什么用、以及「谁在队」要去 team_info 查。
-        // 少了这两句，模型会把这批人当成已经入队的队员，于是既不去招募也不去发委托。
-        assert!(text.contains("你可以给他们发委托，也可以招募为队员"));
+        assert!(text.contains("**智能体**：副手、审阅者"));
+        // 没有外部智能体时不许出现外部那一组：空组会让人以为还有别的没列出来。
+        assert!(!text.contains("**外部智能体**"));
+        // 这一节必须自己说清两组各自的用法，以及「谁在队」要去 team_info 查。
+        // 少了这几句，模型会把这批人当成已经入队的队员，于是既不去招募也不去发委托。
+        assert!(text.contains("智能体可以作为队友招募"));
+        assert!(text.contains("外部智能体既可以招募也可以委托"));
+        // 内置子智能体不铺进名单：名字固定，模型从 delegate 描述里就知道。
+        assert!(!text.contains("子智能体"), "{text}");
         assert!(text.contains("用 team_info 查"));
     }
 
-    /// 外部执行者与内置人格分组显示，两组都只写名字。
+    /// 外部智能体与内置人格分组显示，两组都只写名字。
     ///
-    /// 曾经是平铺一人一行、每个外部执行者都挂一遍「（外部执行者，delegate.targetAgent 用 id：…）」，
+    /// 曾经是平铺一人一行、每个外部智能体都挂一遍「（外部智能体，delegate.targetAgent 用 id：…）」，
     /// 十几个人排下来半屏都是重复说明。名字本来就能直接点名（解析器先认 id 再认名字），
     /// 所以 id 只留作重名时的区分手段，名单上默认不出现。
     #[test]
@@ -2194,12 +2201,12 @@ mod archive_pipeline_tests {
         let message = build_initial_summary_context_message(None, None, &entries);
         let text = render_message_content_for_model(&message);
 
-        assert!(text.contains("**内置人格**：副手、审阅者"));
-        assert!(text.contains("**外部执行者**：Qoder CLI、opencode"));
+        assert!(text.contains("**智能体**：副手、审阅者"));
+        assert!(text.contains("**外部智能体**：Qoder CLI、opencode"));
         assert!(!text.contains("agent-"), "名字能点名时不该把 id 铺进名单：{text}");
     }
 
-    /// 两个外部执行者重名时才补 id：那种情况下名字已经指不清是谁。
+    /// 两个外部智能体重名时才补 id：那种情况下名字已经指不清是谁。
     #[test]
     fn summary_seed_should_fall_back_to_id_when_external_names_collide() {
         let entries = vec![
@@ -2210,7 +2217,7 @@ mod archive_pipeline_tests {
         let message = build_initial_summary_context_message(None, None, &entries);
         let text = render_message_content_for_model(&message);
 
-        assert!(text.contains("**外部执行者**：opencode（id：agent-aaa）、opencode（id：agent-bbb）"));
+        assert!(text.contains("**外部智能体**：opencode（id：agent-aaa）、opencode（id：agent-bbb）"));
     }
 
     #[test]
@@ -2263,7 +2270,7 @@ mod archive_pipeline_tests {
         assert!(!text.contains("## 保留对话"));
         assert!(text.contains("## 运行中的后台任务"));
         assert!(text.contains("## 当前可用智能体"));
-        assert!(text.ends_with("**内置人格**：副手"));
+        assert!(text.ends_with("**智能体**：副手"));
     }
 
     #[test]

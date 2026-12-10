@@ -1371,18 +1371,18 @@ fn team_member_number_roles(
 /// 分两支写：有名单时点明「上面的名字既能直接委托、也能招成队员」；
 /// 一个都不剩时只剩「用 config 工具新建人格」这一条路，不能还叫它去看上面。
 ///
-/// 名单分两组下发：内置人格按名字认，外部执行者要按 `delegate.targetAgent` 的 id 认，
-/// 所以外部那一组带 id，不靠名字里拼括号来说明。
+/// 名单分三组下发：智能体只能招成队友，子智能体只能当委托对象，外部智能体两样都行。
+/// 内置两组按名字认，外部智能体要按 `delegate.targetAgent` 的 id 认，所以外部那组带 id。
 fn empty_roster_hint(teammate_entries: Vec<DelegateTeammateEntry>) -> Vec<(&'static str, Value)> {
-    const NOTICE_WITH_NAMES: &str = "No teammates on this roster yet. Only subagents and external executors above can take a delegate directly; every other persona above must be recruited as a teammate first. If none of them fits the task, create a new persona with the config tool and recruit it.";
-    const NOTICE_WITHOUT_NAMES: &str = "No teammates on this roster yet, and no other persona is available. Create a new persona with the config tool, then recruit it.";
+    const NOTICE_WITH_NAMES: &str = "No teammates on this roster yet. Only subagents and external executors above can take a delegate directly; every other agent above must be recruited as a teammate first. If none of them fits the task, create a new agent with the config tool and recruit it.";
+    const NOTICE_WITHOUT_NAMES: &str = "No teammates on this roster yet, and no other agent is available. Create a new agent with the config tool, then recruit it.";
     let groups = delegate_teammate_groups(&teammate_entries);
-    if groups.internal.is_empty() && groups.external.is_empty() {
+    if groups.agents.is_empty() && groups.subagents.is_empty() && groups.external.is_empty() {
         return vec![("notice", serde_json::json!(NOTICE_WITHOUT_NAMES))];
     }
     let mut hints = Vec::<(&'static str, Value)>::new();
-    if !groups.internal.is_empty() {
-        hints.push(("availableTeammates", serde_json::json!(groups.internal)));
+    if !groups.agents.is_empty() {
+        hints.push(("availableTeammates", serde_json::json!(groups.agents)));
     }
     if !groups.external.is_empty() {
         hints.push((
@@ -2323,7 +2323,7 @@ async fn builtin_team_recruit(
     })?;
     let persona = team_resolve_persona(&runtime_org, &args.role)?;
     if persona.is_built_in_user || persona.is_built_in_system {
-        return Err("目标对象为用户或系统智能体，不能作为队员，未创建新会话；请改选普通智能体人格或外部执行者。".to_string());
+        return Err("目标对象为用户或系统智能体，不能作为队员，未创建新会话；请改选普通智能体人格或外部智能体。".to_string());
     }
     let persona_id = persona.id.trim().to_string();
     let persona_name = persona.name.trim().to_string();

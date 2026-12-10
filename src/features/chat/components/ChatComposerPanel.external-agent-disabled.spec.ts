@@ -65,7 +65,7 @@ function mountComposer(extra: Record<string, unknown> = {}) {
         remoteImContactConversations: [],
         userAlias: "红豆",
         userAvatarUrl: "",
-        personaName: "外部执行者",
+        personaName: "外部智能体",
         personaNameMap: {},
         defaultCreateConversationAgentId: "",
         ideContextGroups: [],

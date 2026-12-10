@@ -144,7 +144,7 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
         next[id] = url;
         continue;
       }
-      // 外部执行者还没上传头像时，用它自己 CLI 的图标：那是它本来的标志，
+      // 外部智能体还没上传头像时，用它自己 CLI 的图标：那是它本来的标志，
       // 拿 PAI 的品牌 logo 顶上等于给它换了个身份。
       const program = String(persona.external?.program || "").trim();
       const cliIcon = program ? String(externalAgentIconMap.value[program] || "").trim() : "";

@@ -191,7 +191,7 @@ fn normalize_agent(agent: &mut AgentProfile) -> bool {
         changed = true;
     }
 
-    // 外部执行者：`backend` 去空白后为空就是内置智能体，归一成 `None`。
+    // 外部智能体：`backend` 去空白后为空就是内置智能体，归一成 `None`。
     // 未知 `backend` 原样保留——认不认得是执行那一步的事，这里不拦。
     let external = match agent.external.take() {
         Some(spec) => {

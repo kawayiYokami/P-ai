@@ -631,7 +631,7 @@ impl LiveExternalBindings {
         Self { by_agent_id }
     }
 
-    /// 该人格当前生效的外部执行绑定；人格不是外部执行者、或查不到时返回 `None`。
+    /// 该人格当前生效的外部执行绑定；人格不是外部智能体、或查不到时返回 `None`。
     ///
     /// 概览项下发会话记录的模型前要拿它做身份校验：人格换了程序，会话里的旧绑定就作废，
     /// 与执行侧 `read_conversation_external_binding` 同一套判据。

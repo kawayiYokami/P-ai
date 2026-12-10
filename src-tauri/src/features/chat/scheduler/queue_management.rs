@@ -307,7 +307,7 @@ fn claim_guided_queue_events_for_conversation(
     conversation_id: &str,
 ) -> Result<Vec<ChatPendingEvent>, String> {
     let trimmed_conversation_id = conversation_id.trim();
-    // 外部执行者一次只消费一条引导：一个批次只会把最后一条用户消息交给 CLI，
+    // 外部智能体一次只消费一条引导：一个批次只会把最后一条用户消息交给 CLI，
     // 合批等于把前面几条悄悄丢掉。判据在拿队列锁之前算——它读的是会话元数据、人格与
     // 联调登记，不进队列锁的临界段，两把锁的持有时序不交叉。
     let external_executor =
@@ -356,7 +356,7 @@ fn claim_guided_queue_events_for_conversation(
         let take_guided = !plan_barrier_hit
             && event.queue_mode == ChatQueueMode::Guided
             && (!external_executor || consumed_guided == 0);
-        // 只有提醒时也取：外部执行者一批取一条引导时，提醒照常随批（仍不激活）。
+        // 只有提醒时也取：外部智能体一批取一条引导时，提醒照常随批（仍不激活）。
         let take_reminder = !plan_barrier_hit && event.queue_mode == ChatQueueMode::Reminder;
         if take_guided {
             event.activate_assistant = true;

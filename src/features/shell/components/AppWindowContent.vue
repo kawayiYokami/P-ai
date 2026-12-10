@@ -976,7 +976,7 @@ const externalAgentIds = computed(() =>
     .filter(Boolean),
 );
 /**
- * 外部执行者配置，按智能体 id 索引。
+ * 外部智能体配置，按智能体 id 索引。
  *
  * 输入区要摆「这条 CLI 自己的模型清单」，清单就存在这份配置里（`external.models`），
  * 不必每次开会话再起一次 CLI 去问。

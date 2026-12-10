@@ -70,7 +70,7 @@ struct AgentProfile {
     permission_control: Option<JsonValue>,
     #[serde(default)]
     child_agent_ids: Vec<String>,
-    /// 外部执行者。这里只需要能校验形状（`{"backend": 123}` 必须在 check 就报出来），
+    /// 外部智能体。这里只需要能校验形状（`{"backend": 123}` 必须在 check 就报出来），
     /// 语义（空白 backend 归一成内置、未知 backend 保留）在主程序那边做。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     external: Option<ExternalAgentSpecFile>,
@@ -659,7 +659,7 @@ const AGENT_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "apiConfigId", ty: "string", required: false, desc: "主模型 id。" },
     FieldSpec { name: "permissionControl", ty: "object | null", required: false, desc: "智能体权限：工具 / 技能 / MCP 可见性，结构见下；null 表示不限制。" },
     FieldSpec { name: "childAgentIds", ty: "array<string>", required: false, desc: "下级智能体 id：组织树父子边，语义为可直接委托。" },
-    FieldSpec { name: "external", ty: "object | null", required: false, desc: "外部执行者：{ \"backend\": \"claude|codex|acp|qoder|agy\", \"program\"?, \"cwd\"?, \"model\"?, \"thinkingLevel\"? }；null 表示内置智能体。" },
+    FieldSpec { name: "external", ty: "object | null", required: false, desc: "外部智能体：{ \"backend\": \"claude|codex|acp|qoder|agy\", \"program\"?, \"cwd\"?, \"model\"?, \"thinkingLevel\"? }；null 表示内置智能体。" },
     // 以下四项是元数据，渲染时单独归纳成一行，不占字段表篇幅；保留在清单里是为了让
     // `topic_field_lists_match_structs` 继续钉住「清单 = AgentProfile 序列化字段集合」。
     FieldSpec { name: "createdAt", ty: "string", required: false, desc: "创建时间，应用维护。" },
@@ -2333,7 +2333,7 @@ mod tests {
         assert!(err.contains("不一致"), "{err}");
     }
 
-    /// 人格上的外部执行者：`external` 的形状错必须在这一屏就报出来。
+    /// 人格上的外部智能体：`external` 的形状错必须在这一屏就报出来。
     ///
     /// 不报的后果是「手写类型错的字段 → check 通过 → 加载时整条人格被当成坏条静默跳过」，
     /// 而用户不会去看加载日志。
@@ -2347,14 +2347,14 @@ mod tests {
             .join("agent-external.json");
         let mut agent = serde_json::json!({
             "id": "agent-external",
-            "name": "外部执行者",
+            "name": "外部智能体",
             "systemPrompt": "p",
         });
 
         // 形状正确必须先通过：这道门要拦坏配置，不能顺手误伤好配置。
         agent["external"] = serde_json::json!({ "backend": "acp", "program": "gemini" });
         write_json(&agent_path, &agent);
-        run(&root, "check -agent").expect("形状正确的外部执行者必须通过");
+        run(&root, "check -agent").expect("形状正确的外部智能体必须通过");
 
         // 空对象也是合法形状：主程序把「没有 backend」归一成内置智能体。
         agent["external"] = serde_json::json!({});

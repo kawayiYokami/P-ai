@@ -95,7 +95,7 @@ impl ExternalAgentModels {
 
 /// 改外部智能体模型时的失败分类。
 ///
-/// 前四类需要展示给用户（缺参、找不到人格、不是外部执行者），最后一类是内部缺陷：读写人格
+/// 前四类需要展示给用户（缺参、找不到人格、不是外部智能体），最后一类是内部缺陷：读写人格
 /// 配置或会话记录失败。不用 `String` 承载，是因为调用方要按类别决定提示与能否重试，而不是
 /// 解析文本。
 #[derive(Debug, Clone, serde::Serialize)]
@@ -107,7 +107,7 @@ enum ExternalAgentModelError {
     MissingConversationId,
     /// 按 id 找不到这个人格。
     AgentNotFound { agent_id: String },
-    /// 人格存在但不是外部执行者，改模型没有意义。
+    /// 人格存在但不是外部智能体，改模型没有意义。
     NotExternalAgent { agent_id: String },
     /// 读写人格配置或会话记录失败（内部缺陷）。
     Storage { message: String },
@@ -120,7 +120,7 @@ impl std::fmt::Display for ExternalAgentModelError {
             Self::MissingConversationId => write!(f, "改会话模型需要 conversationId。"),
             Self::AgentNotFound { agent_id } => write!(f, "找不到智能体 {agent_id}。"),
             Self::NotExternalAgent { agent_id } => {
-                write!(f, "智能体 {agent_id} 不是外部执行者。")
+                write!(f, "智能体 {agent_id} 不是外部智能体。")
             }
             Self::Storage { message } => write!(f, "读写外部智能体配置失败：{message}"),
         }

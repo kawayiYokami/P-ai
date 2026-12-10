@@ -84,7 +84,7 @@ fn pai_mcp_servers_for_turn(
     }
 }
 
-/// 读这一轮该走哪个外部执行者。
+/// 读这一轮该走哪个外部智能体。
 ///
 /// 判据分三层，顺序不能换：
 ///
@@ -1675,7 +1675,7 @@ pub(crate) fn clear_external_agent_context_inner(
     if conversation_id.is_empty() {
         return Err(ExternalAgentClearContextError::MissingConversationId);
     }
-    // 判据与真实执行同一套：人格上仍是外部执行者才配清空。
+    // 判据与真实执行同一套：人格上仍是外部智能体才配清空。
     if read_conversation_external_binding(state, conversation_id).is_none() {
         return Err(ExternalAgentClearContextError::NotExternalSession);
     }

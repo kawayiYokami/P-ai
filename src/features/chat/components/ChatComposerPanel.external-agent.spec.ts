@@ -34,7 +34,7 @@ async function render(extra: Record<string, unknown>): Promise<string> {
       remoteImContactConversations: [],
       userAlias: "红豆",
       userAvatarUrl: "",
-      personaName: "外部执行者",
+      personaName: "外部智能体",
       personaNameMap: {},
       defaultCreateConversationAgentId: "",
       ideContextGroups: [],

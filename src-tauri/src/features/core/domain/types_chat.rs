@@ -100,7 +100,7 @@ struct AgentProfile {
     /// 内置组织边里保留 support 是组织归属，不代表它能被 delegate 选中。
     #[serde(default)]
     child_agent_ids: Vec<String>,
-    /// 外部执行者：`Some` 表示这个智能体「执行那一步」交给外部 CLI，`None` 是内置。
+    /// 外部智能体：`Some` 表示这个智能体「执行那一步」交给外部 CLI，`None` 是内置。
     ///
     /// 标记挂在人格上而不是会话上：外部智能体就是一个智能体，区别只在执行者是谁。
     /// 序列化时省略 `None`，让老的人格文件在升级后一个字节都不用改。
@@ -108,7 +108,7 @@ struct AgentProfile {
     external: Option<ExternalAgentSpec>,
 }
 
-/// 人格的外部执行者配置。
+/// 人格的外部智能体配置。
 ///
 /// 宽进：缺失、`null`、`backend` 只有空白都等于内置智能体（归一交给 `normalize_agent`）；
 /// 未知 `backend` 原样保留，认不认得在执行那一步再说，不在这里报错。
@@ -1133,7 +1133,7 @@ struct Conversation {
     loaded_mcp_tools: Vec<String>,
     #[serde(default)]
     last_error: Option<String>,
-    /// 外部执行者绑定：非空表示这个会话走外部 CLI 通道，不走 PAI 调度。
+    /// 外部智能体绑定：非空表示这个会话走外部 CLI 通道，不走 PAI 调度。
     /// 普通会话恒为空——普通会话永远走 `send_chat_message_inner`。
     #[serde(default)]
     external_agent: Option<ExternalAgentBinding>,

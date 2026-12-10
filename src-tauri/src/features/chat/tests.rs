@@ -18793,8 +18793,8 @@
     fn empty_roster_hint_should_list_names_and_point_to_config_tool() {
         // 没队员时回执要同时给出「有哪些人格可用」和「不合适就自己造一个」这两件事。
         let hint = empty_roster_hint(vec![
-            DelegateTeammateEntry { name: "副手".to_string(), external_agent_id: None },
-            DelegateTeammateEntry { name: "甲".to_string(), external_agent_id: None },
+            DelegateTeammateEntry { name: "副手".to_string(), external_agent_id: None, subagent: false },
+            DelegateTeammateEntry { name: "甲".to_string(), external_agent_id: None, subagent: false },
         ])
             .into_iter()
             .collect::<std::collections::HashMap<_, _>>();
@@ -18811,7 +18811,7 @@
         assert!(notice.contains("recruit"), "提示要说明能被招募：{notice}");
         assert!(
             notice.contains("Only subagents and external executors"),
-            "提示必须说清只有子智能体与外部执行者能直接接受委托：{notice}"
+            "提示必须说清只有子智能体与外部智能体能直接接受委托：{notice}"
         );
         assert!(
             !notice.contains("Each persona above can take a delegate directly"),
@@ -18819,19 +18819,20 @@
         );
         assert!(
             hint.get("availableExternalTeammates").is_none(),
-            "没有外部执行者时不该出现外部那一组"
+            "没有外部智能体时不该出现外部那一组"
         );
     }
 
     #[test]
     fn empty_roster_hint_should_group_external_agents_separately() {
-        // 外部执行者单独一组，但只写名字：名字本来就能被 targetAgent 认，
+        // 外部智能体单独一组，但只写名字：名字本来就能被 targetAgent 认，
         // id 是重名时的区分手段，不该成为常态噪音。
         let hint = empty_roster_hint(vec![
-            DelegateTeammateEntry { name: "副手".to_string(), external_agent_id: None },
+            DelegateTeammateEntry { name: "副手".to_string(), external_agent_id: None, subagent: false },
             DelegateTeammateEntry {
                 name: "小码".to_string(),
                 external_agent_id: Some("ext-codex".to_string()),
+                subagent: false,
             },
         ])
         .into_iter()
