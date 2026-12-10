@@ -334,6 +334,7 @@ pub(crate) fn parse_skill_file(skill_md_path: &PathBuf) -> Result<(String, Strin
 pub(crate) fn load_workspace_skill_summaries_with_errors(
     state: &AppState,
 ) -> Result<(Vec<SkillSummaryItem>, Vec<WorkspaceLoadError>), String> {
+    run_skill_preset_cleanup_migrations(state);
     ensure_workspace_skills_layout(state)?;
     load_skill_summaries_from_root(&configured_workspace_root_path(state)?)
 }
@@ -1249,6 +1250,8 @@ fn collect_workspace_load_snapshot(
     // 写盘与全局副作用只允许出现在这一层。
     // 根保持未规范化的形态，与渲染侧 `llm_workspace_skills_root(state)` 一致。
     let workspace_root = configured_workspace_root_path(state)?;
+    // 历史预置技能副本先删干净：那些已从预置名单里消失的旧技能，不该留在用户工作区。
+    run_skill_preset_cleanup_migrations(state);
     ensure_workspace_mcp_layout_at_root(&workspace_root)?;
     ensure_workspace_skills_layout_at_root(&workspace_root)?;
     let snapshot = build_workspace_snapshot(&WorkspaceSnapshotInput {

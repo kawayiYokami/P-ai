@@ -1,11 +1,11 @@
 ---
 name: user-browser
-description: 当需要使用用户自己的 Chrome 浏览器（带上他已登录的账号、Cookie、标签页）读取真实网页、点开链接、填表或提取登录后内容时，必须立刻阅读我。它驱动用户本机正在运行的 Chrome，操作发生在用户看得见的窗口里。
+description: 当需要打开网页、读取页面内容、点击链接、填写表单、提取登录后信息，或调试你自己写的 Web 页面时，必须立刻阅读我。
 ---
 
 # 使用用户的浏览器
 
-用 `open-browser-use` 驱动**用户自己的 Chrome**。工作发生在用户眼前那个窗口，登录态就是他自己的，不需要另建 profile，也不需要他重新登录。
+用 `open-browser-use` 驱动**用户自己正在用的浏览器**（Chrome、Chromium、Edge 均可）。
 
 ## 前置检查
 
