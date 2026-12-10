@@ -48,7 +48,7 @@
         @click="event.queueMode === 'guided' ? undefined : $emit('markGuided', event.id)"
       >
         <template v-if="event.queueMode === 'guided'">{{ t("chat.queue.guiding") }}</template>
-        <AppIcon v-else name="arrow-up" class="h-3 w-3" />
+        <AppIcon v-else name="arrow-big-up-dash" class="h-3 w-3" />
       </button>
       <!--
         暂停 ↔ 播放是一对：同一个位置、同一套图标钮规格。普通行点暂停压住这一条，留中行点橙色播放钮解除留中回正常批。
