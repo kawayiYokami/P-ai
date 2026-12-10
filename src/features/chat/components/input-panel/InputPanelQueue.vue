@@ -40,14 +40,15 @@
         v-if="event.source === 'user'"
         data-queue-guide
         class="btn btn-ghost btn-xs shrink-0"
-        :class="event.queueMode === 'guided' ? 'pointer-events-none text-primary' : ''"
+        :class="event.queueMode === 'guided' ? 'pointer-events-none text-primary' : 'btn-square'"
         :title="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
         :disabled="event.queueMode === 'guided'"
         @pointerdown.prevent
         @mousedown.prevent
         @click="event.queueMode === 'guided' ? undefined : $emit('markGuided', event.id)"
       >
-        {{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.guide") }}
+        <template v-if="event.queueMode === 'guided'">{{ t("chat.queue.guiding") }}</template>
+        <AppIcon v-else name="arrow-up" class="h-3 w-3" />
       </button>
       <!--
         暂停 ↔ 播放是一对：同一个位置、同一套图标钮规格。普通行点暂停压住这一条，留中行点橙色播放钮解除留中回正常批。

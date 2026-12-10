@@ -9,8 +9,8 @@ import type { ChatQueueEvent } from "../../composables/use-chat-queue";
  * 守卫：留中是「压住这一条」，不是暂停整个队列，也不是引导的翻版。
  *
  * 钉五件事：
- * - 普通行：引导文字钮与暂停图标钮并存可选，暂停钮文案只在 title、无播放钮
- * - 留中行：播放图标钮（与暂停同位置同规格）在、引导钮恢复且可点、没有「解除留中」文字钮，撤回钮保留
+ * - 普通行：引导图标钮（arrow-up）与暂停图标钮并存可选，文案只在 title、无播放钮
+ * - 留中行：播放图标钮（与暂停同位置同规格）在、引导图标钮恢复且可点、没有「解除留中」文字钮，撤回钮保留
  * - 引导行：暂停/播放两个都不给，只剩「引导中」禁用钮；非 user 来源（远程等）一行动作都没有（D3）
  * - 可视顺序即优先级：引导置顶、正常居中按创建时间、留中沉底且同批按创建时间；解除后按创建时间落回正常批
  * 暂停/播放钮的文案只进 title，按钮里只有图标——断言里同时检查 title 与可见文字。
@@ -73,7 +73,14 @@ describe("队列行的留中", () => {
     const guide = queue.query("[data-queue-guide]");
     const hold = queue.query("[data-queue-hold]");
     expect(guide, "普通行必须有引导钮").not.toBeNull();
-    expect(guide!.textContent).toContain("引导");
+    expect(guide!.textContent?.trim(), "引导钮不铺可见文字").toBe("");
+    expect(guide!.getAttribute("title")).toBe("引导");
+    expect(guide!.classList.contains("btn-square"), "与撤回同一套方钮规格").toBe(true);
+    const guideIcon = guide!.querySelector("svg");
+    expect(guideIcon, "引导钮里要有 arrow-up 图标").not.toBeNull();
+    expect(guideIcon!.querySelector("path")?.getAttribute("d"), "arrow-up 图标路径").toBe(
+      "M17.9998 15C17.9998 15 13.5809 9.00001 11.9998 9C10.4187 8.99999 5.99985 15 5.99985 15",
+    );
     expect(hold, "普通行必须有留中钮").not.toBeNull();
     expect(hold!.getAttribute("title")).toBe("留中");
     expect(hold!.textContent?.trim(), "暂停钮里不铺文字").toBe("");
@@ -91,7 +98,14 @@ describe("队列行的留中", () => {
 
     const guide = queue.query("[data-queue-guide]");
     expect(guide, "留中行引导钮恢复渲染").not.toBeNull();
-    expect(guide!.textContent).toContain("引导");
+    expect(guide!.textContent?.trim(), "引导钮不铺可见文字").toBe("");
+    expect(guide!.getAttribute("title")).toBe("引导");
+    expect(guide!.classList.contains("btn-square"), "与撤回同一套方钮规格").toBe(true);
+    const heldGuideIcon = guide!.querySelector("svg");
+    expect(heldGuideIcon, "留中行引导钮里要有 arrow-up 图标").not.toBeNull();
+    expect(heldGuideIcon!.querySelector("path")?.getAttribute("d"), "arrow-up 图标路径").toBe(
+      "M17.9998 15C17.9998 15 13.5809 9.00001 11.9998 9C10.4187 8.99999 5.99985 15 5.99985 15",
+    );
     expect((guide as HTMLButtonElement).disabled, "留中行引导钮可点").toBe(false);
     expect(queue.query("[data-queue-held-badge]"), "留中行不再有 held 徽章").toBeNull();
 
