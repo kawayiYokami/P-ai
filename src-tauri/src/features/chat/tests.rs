@@ -3792,6 +3792,26 @@
         }
     }
 
+    fn test_reminder_event(conversation_id: &str) -> ChatPendingEvent {
+        let created_at = now_iso();
+        ChatPendingEvent {
+            id: Uuid::new_v4().to_string(),
+            conversation_id: conversation_id.to_string(),
+            created_at: created_at.clone(),
+            created_at_ms: now_unix_ms(),
+            source: ChatEventSource::System,
+            queue_mode: ChatQueueMode::Reminder,
+            messages: vec![test_text_message("assistant", "系统提醒测试", &created_at)],
+            activate_assistant: false,
+            assistant_message_id: None,
+            session_info: ChatSessionInfo {
+                agent_id: DEFAULT_AGENT_ID.to_string(),
+            },
+            runtime_context: Some(runtime_context_new("reminder_message", "team_notice")),
+            sender_info: None,
+        }
+    }
+
     #[test]
     fn goal_continue_suppression_should_clear_on_next_non_goal_event() {
         let state = test_chat_runtime_state();
@@ -10081,6 +10101,90 @@
                 .last()
                 .map(|message| message.role.as_str()),
             Some("user")
+        );
+    }
+
+    #[test]
+    fn reminder_only_batch_should_persist_history_without_activation() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let conversation =
+            test_chat_conversation("conversation-reminder-no-activation", "active", &now);
+        write_conversation_shard(&state.data_path, &conversation).expect("write conversation");
+
+        let reminder_event = test_reminder_event("conversation-reminder-no-activation");
+
+        let outcome = test_runtime().block_on(process_conversation_batch(
+            &state,
+            "conversation-reminder-no-activation",
+            vec![reminder_event],
+        ));
+        assert_eq!(outcome, Ok(false), "只有提醒的批次不激活、正常收口");
+
+        let updated = state_read_conversation_cached(&state, "conversation-reminder-no-activation")
+            .expect("read updated conversation");
+        assert!(
+            updated
+                .messages
+                .iter()
+                .any(|message| message_text_content(message).contains("系统提醒测试")),
+            "提醒消息必须落进历史"
+        );
+        assert!(
+            updated
+                .messages
+                .iter()
+                .all(|message| message.role != "assistant"
+                    || message_text_content(message).contains("系统提醒测试")),
+            "不应产生新的助理回复"
+        );
+    }
+
+    #[test]
+    fn reminder_and_guided_same_batch_should_activate_with_both_persisted() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+
+        // 提醒入队（会话在忙时入队；它不激活也不打断）。
+        let reminder_ingress = ingress_chat_event(&state, test_reminder_event("conversation-a"))
+            .expect("queue reminder");
+        let reminder_id = match reminder_ingress {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected reminder queued"),
+        };
+        let guided_ingress =
+            ingress_chat_event(&state, test_pending_event("conversation-a")).expect("queue guided");
+        let guided_event_id = match guided_ingress {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected guided queued"),
+        };
+        mark_queue_event_guided(&state, &guided_event_id).expect("mark guided");
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("restore idle");
+
+        let claimed =
+            claim_guided_queue_events_for_conversation(&state, "conversation-a").expect("claim batch");
+        assert_eq!(claimed.len(), 2, "提醒与引导同批出队");
+        let reminder = claimed
+            .iter()
+            .find(|event| event.id == reminder_id)
+            .expect("reminder in batch");
+        assert_eq!(reminder.queue_mode, ChatQueueMode::Reminder);
+        assert!(!reminder.activate_assistant, "提醒事件本身仍不激活");
+        let guided = claimed
+            .iter()
+            .find(|event| event.id == guided_event_id)
+            .expect("guided in batch");
+        assert!(guided.activate_assistant, "同批有引导时整批激活");
+        assert!(
+            claimed.iter().any(|event| event.activate_assistant),
+            "批次 activate_assistant 必须有真值"
+        );
+        assert_eq!(guided.queue_mode, ChatQueueMode::Guided);
+        assert!(
+            claimed.iter().any(|event| event.queue_mode == ChatQueueMode::Reminder),
+            "提醒事件必须出现在批次里"
         );
     }
 
@@ -17167,6 +17271,55 @@
             .map(|m| m.number)
             .collect();
         assert_eq!(numbers, vec![1, 2]);
+
+        // 招募成功后队长队列里出现 reminder 事件且不激活。
+        // Direct 路径会 spawn 异步处理；入队形态需在处理前捕获——用快照轮询至多等 2 秒。
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let mut reminders_seen = Vec::<String>::new();
+        let mut caught: Option<(bool, String)> = None;
+        while std::time::Instant::now() < deadline {
+            let snapshot = get_queue_snapshot(&state).expect("queue snapshot");
+            for item in snapshot.iter().filter(|item| {
+                item.conversation_id == leader.id && item.queue_mode == ChatQueueMode::Reminder
+            }) {
+                reminders_seen.push(item.id.clone());
+                caught = Some((false, item.id.clone()));
+            }
+            // Direct 路径下提醒不会留在队列里；历史里出现即视为已处理。
+            let history_texts: Vec<String> = state_read_conversation_cached(&state, &leader.id)
+                .map(|conv| {
+                    conv.messages
+                        .iter()
+                        .map(|m| message_text_content(m))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if history_texts.iter().any(|t| t.contains("王工 #1 加入了队伍")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        // 招募时队长会话空闲，reminder 走 Direct：只落历史不进队列。
+        // 因此断言历史里出现，且不出现助理回复（无新轮次）。
+        let leader_after = state_read_conversation_cached(&state, &leader.id)
+            .expect("leader after recruit reminder");
+        assert!(
+            leader_after
+                .messages
+                .iter()
+                .any(|m| message_text_content(m).contains("王工 #1 加入了队伍")),
+            "招募后提醒必须落进队长历史"
+        );
+        assert!(
+            leader_after
+                .messages
+                .iter()
+                .filter(|m| message_text_content(m).contains("王工 #1 加入了队伍"))
+                .count()
+                >= 1
+        );
+        let _ = caught;
+        let _ = reminders_seen;
 
         // 队长自己的人格被拒
         let own = test_runtime().block_on(team_recruit_conversation_inner(

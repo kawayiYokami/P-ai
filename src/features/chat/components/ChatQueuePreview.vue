@@ -8,9 +8,9 @@
       >
         <span
           class="badge badge-xs shrink-0"
-          :class="event.queueMode === 'guided' ? 'badge-primary' : 'badge-ghost'"
+          :class="event.queueMode === 'guided' ? 'badge-primary' : event.queueMode === 'reminder' ? 'badge-info' : 'badge-ghost'"
         >
-          {{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.queued") }}
+          {{ event.queueMode === "guided" ? t("chat.queue.guiding") : event.queueMode === "reminder" ? t("chat.queue.reminder") : t("chat.queue.queued") }}
         </span>
         <span
           class="badge badge-xs"

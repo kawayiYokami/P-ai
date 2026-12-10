@@ -437,7 +437,9 @@ async fn process_guided_queue_when_idle(
     }
     emit_chat_queue_snapshot(state);
     trigger_pending_guided_queue_processing(state);
-    if conversation_has_guided_queue_events(state, conversation_id).unwrap_or(false) {
+    if conversation_has_guided_queue_events(state, conversation_id).unwrap_or(false)
+        || conversation_has_reminder_queue_events(state, conversation_id).unwrap_or(false)
+    {
         trigger_guided_queue_processing(state, conversation_id);
     } else if conversation_has_pending_queue_events(state, conversation_id).unwrap_or(false) {
         trigger_chat_queue_processing(state);
@@ -475,7 +477,12 @@ fn trigger_pending_guided_queue_processing(state: &AppState) {
         .map(|slots| {
             slots
                 .iter()
-                .filter(|(_, slot)| slot.pending_queue.iter().any(|event| event.queue_mode == ChatQueueMode::Guided))
+                .filter(|(_, slot)| {
+                    slot.pending_queue.iter().any(|event| {
+                        event.queue_mode == ChatQueueMode::Guided
+                            || event.queue_mode == ChatQueueMode::Reminder
+                    })
+                })
                 .map(|(conversation_id, _)| conversation_id.clone())
                 .collect::<Vec<_>>()
         })

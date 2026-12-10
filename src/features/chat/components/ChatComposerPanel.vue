@@ -2116,7 +2116,7 @@ async function handleRecallToInput(event: {
   messagePreview?: string;
   messageText?: string;
   id?: string;
-  queueMode?: "normal" | "guided";
+  queueMode?: "normal" | "guided" | "reminder";
 }) {
   if (props.queueEventsOverride !== undefined && props.queueEventsOverride !== null) {
     emit("queueRecall", event as ChatQueueEvent);

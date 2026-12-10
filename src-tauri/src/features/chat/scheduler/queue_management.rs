@@ -180,6 +180,9 @@ pub(crate) fn mark_queue_event_guided_with_log(
             if !matches!(event.source, ChatEventSource::User | ChatEventSource::RemoteIm) {
                 return Err("只有用户或远程联系人队列消息可以设置为引导".to_string());
             }
+            if event.queue_mode == ChatQueueMode::Reminder {
+                return Err("提醒消息不能改成引导".to_string());
+            }
             if event.queue_mode == ChatQueueMode::Guided {
                 updated_conversation_id = Some(event.conversation_id.clone());
                 break;
@@ -316,12 +319,18 @@ fn claim_guided_queue_events_for_conversation(
     let mut claims = lock_conversation_processing_claims(state)?;
     let mut slots = lock_conversation_runtime_slots(state)?;
     let slot = conversation_slot_mut(&mut slots, trimmed_conversation_id);
+    // 提醒与引导同批：队列里只有提醒时也要能取走落历史（单独批，不激活）。
+    // 判据只看「有没有可取的事件」：有引导、或有提醒，才进认领。
     let has_guided = slot
         .pending_queue
         .iter()
         .any(|event| event.queue_mode == ChatQueueMode::Guided);
+    let has_reminder = slot
+        .pending_queue
+        .iter()
+        .any(|event| event.queue_mode == ChatQueueMode::Reminder);
     if slot.state != MainSessionState::Idle
-        || !has_guided
+        || !(has_guided || has_reminder)
         || claims.contains(trimmed_conversation_id)
         || claims.len() >= CHAT_CONCURRENCY_LIMIT
     {
@@ -336,6 +345,9 @@ fn claim_guided_queue_events_for_conversation(
     // 内置：队列里的引导一次全取走（原行为不变）。
     // 外部：只取队头那一条，剩下的引导按原顺序留在队列里——这一轮收尾后会由真实入口
     // （`process_guided_queue_after_round` 之后或空闲触发）再取一条，逐条往下走。
+    // 提醒：随同一批引导一起取走（`activate_assistant` 保持 false，靠批次里是否有引导
+    // 决定整批是否激活）；没有引导时单独成批落历史。排在计划分界之后的提醒留到下一批，
+    // 和其后邮件同理：分界之后的事件必须落到下一批。
     // 计划执行压缩：取到携带分界的引导即截断本批，剩余按原顺序留队——
     // 分界之后的邮件必须落到下一批，否则会被写进分界之前的历史，等于计划没有生效。
     let mut consumed_guided = 0usize;
@@ -344,6 +356,8 @@ fn claim_guided_queue_events_for_conversation(
         let take_guided = !plan_barrier_hit
             && event.queue_mode == ChatQueueMode::Guided
             && (!external_executor || consumed_guided == 0);
+        // 只有提醒时也取：外部执行者一批取一条引导时，提醒照常随批（仍不激活）。
+        let take_reminder = !plan_barrier_hit && event.queue_mode == ChatQueueMode::Reminder;
         if take_guided {
             event.activate_assistant = true;
             if let Some(runtime_context) = event.runtime_context.as_mut() {
@@ -358,6 +372,9 @@ fn claim_guided_queue_events_for_conversation(
                 .is_some();
             guided_events.push(event);
             consumed_guided += 1;
+        } else if take_reminder {
+            // activate_assistant 保持 false：同批有引导整批才激活，只有提醒则只落历史。
+            guided_events.push(event);
         } else {
             remaining_queue.push_back(event);
         }
@@ -422,6 +439,21 @@ fn conversation_has_guided_queue_events(
             slot.pending_queue
                 .iter()
                 .any(|event| event.queue_mode == ChatQueueMode::Guided)
+        })
+        .unwrap_or(false))
+}
+
+fn conversation_has_reminder_queue_events(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<bool, String> {
+    let slots = lock_conversation_runtime_slots(state)?;
+    Ok(slots
+        .get(conversation_id)
+        .map(|slot| {
+            slot.pending_queue
+                .iter()
+                .any(|event| event.queue_mode == ChatQueueMode::Reminder)
         })
         .unwrap_or(false))
 }
@@ -594,6 +626,60 @@ fn sync_active_dispatch(state: &AppState, conversation_id: &str) {
         }
         _ => schedule_active_dispatch_persist(state, conversation_id, None),
     }
+}
+
+/// 向目标会话投递一条 Reminder 事件：只留痕，不激活主助理，也不打断正在跑的轮次。
+///
+/// 走 ingress 同一入口（与引导同锁同队列）：会话空闲且队列为空时 ingress 直接返回
+/// Direct，由调用方按「只落历史」处理；会话在忙或队列非空时入队，等待与引导同批
+/// 出队（随引导一起注入）或空闲时单独成批落历史。触发空闲处理靠
+/// `trigger_guided_queue_processing`（同一入口同时认领引导与提醒）。
+pub(crate) fn enqueue_reminder_message(
+    state: &AppState,
+    target_conversation_id: &str,
+    message: ChatMessage,
+) -> Result<(), String> {
+    let target_meta =
+        conversation_service_v2().get_conversation_meta(state, target_conversation_id)?;
+    let mut runtime_context = runtime_context_new("reminder_message", TEAM_NOTICE_KIND);
+    runtime_context.request_id = Some(format!("reminder-message-request-{}", Uuid::new_v4()));
+    runtime_context.dispatch_id = Some(format!("reminder-message-dispatch-{}", Uuid::new_v4()));
+    runtime_context.target_conversation_id = Some(target_conversation_id.to_string());
+    runtime_context.root_conversation_id = target_meta
+        .root_conversation_id
+        .clone()
+        .or_else(|| Some(target_conversation_id.to_string()));
+    runtime_context.executor_agent_id = Some(target_meta.agent_id.clone());
+    runtime_context.dispatch_reason = Some("reminder_queue".to_string());
+    let event = ChatPendingEvent {
+        id: format!("reminder-message-{}", Uuid::new_v4()),
+        conversation_id: target_conversation_id.to_string(),
+        created_at: now_iso(),
+        created_at_ms: now_unix_ms(),
+        source: ChatEventSource::System,
+        queue_mode: ChatQueueMode::Reminder,
+        messages: vec![message],
+        activate_assistant: false,
+        assistant_message_id: None,
+        session_info: ChatSessionInfo {
+            agent_id: target_meta.agent_id.clone(),
+        },
+        runtime_context: Some(runtime_context),
+        sender_info: None,
+    };
+    let ingress = ingress_chat_event(state, event)?;
+    match ingress {
+        ChatEventIngress::Direct(event) => {
+            // 会话空闲、队列为空：直接落历史，不开轮次。
+            // process_claimed_conversation_batch 的 activate_flags 全 false 时只写历史。
+            trigger_chat_event_after_ingress(state, ChatEventIngress::Direct(event));
+        }
+        ChatEventIngress::Queued { .. } => {
+            // 会话在忙或队列非空：留队等待。引导同批注入或空闲单独成批落历史。
+            trigger_guided_queue_processing(state, target_conversation_id);
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn ingress_chat_event(

@@ -22,7 +22,7 @@ const TEAM_MEMBER_TOOL_NAME: &str = "team_report";
 const TEAM_MESSAGE_KIND: &str = "team_message";
 /// 兜底汇报扫锚点之后新增消息的条数上限：一次队长指示之后的产出不会比这更长。
 const TEAM_STOP_REPORT_SCAN_LIMIT: usize = 100;
-const TEAM_NOTICE_KIND: &str = "team_notice";
+pub(crate) const TEAM_NOTICE_KIND: &str = "team_notice";
 /// 邮件标题的字符上限：超长不报错，截到上限。
 /// 标题现在同时是正文第一行（`# 标题`）与 `team_read` 单列返回的标题字段，两处都不该太长。
 const TEAM_MAIL_TITLE_MAX_CHARS: usize = 40;
@@ -682,11 +682,11 @@ pub(crate) fn team_session_allows_kanban(state: &AppState, session_id: &str) -> 
 
 /// 队伍消息的发信方：署名与发件人本人格。谁发的由 speaker_agent_id 与 provider_meta.teamName
 /// 承载，正文不重复署名；这里只补人格名与发件人本人格，不另存角色标记。
-struct TeamMessageSender {
+pub(crate) struct TeamMessageSender {
     /// 发信方角色名（人格名）；系统口径的通知为空。
-    name: String,
+    pub(crate) name: String,
     /// 发件人本人格。邮件必须由人本人发出，只有通知类才留空走系统人格。
-    agent_id: Option<String>,
+    pub(crate) agent_id: Option<String>,
 }
 
 /// 队伍邮件的头：标题。
@@ -724,7 +724,7 @@ fn team_body_with_sender(display_name: &str, body: &str) -> String {
     format!("发件人：{display_name}\n\n{body}")
 }
 
-fn team_system_message(
+pub(crate) fn team_system_message(
     text: String,
     message_kind: &str,
     sender: TeamMessageSender,

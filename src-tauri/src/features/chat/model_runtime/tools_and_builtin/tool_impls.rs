@@ -1752,7 +1752,7 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_info",
-            "查看当前队伍名册：每个队员是哪个智能体、职责、对外显示名（displayName，如 `莫娜 #2`，命名规则是「人格名 #全队编号」：编号从第一名起就有、全队递增、请离后不复用），以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来——已请离的队员同样带着原来的编号，不会被后来的人冒名。派活前先看状态，别把新活塞给正在跑的队员。同一个智能体可以在队里有多名队员，靠 displayName（如 `莫娜 #1`、`莫娜 #2`）与编号区分；批量发信时直接用全队编号简写也很稳（`#2`，编号不重复也不回收，没有歧义）。拿不准就把 conversationId 记下来。",
+            "查看当前队伍名册：每个队员是哪个智能体、职责、对外显示名（displayName，如 `莫娜 #2`，命名规则是「人格名 #全队编号」：编号从第一名起就有、全队递增、请离后不复用），以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来——已请离的队员同样带着原来的编号，不会被后来的人冒名。派活前先看状态，别把新活塞给正在跑的队员。同一个智能体可以在队里有多名队员，靠 displayName（如 `莫娜 #1`、`莫娜 #2`）与编号区分；批量发信时直接用全队编号简写也很稳（`#2`，编号不重复也不回收，没有歧义）。拿不准就把 conversationId 记下来。新成员加入时队长会话里会留一条系统提醒，说明谁入队了——它只是留痕，不会让你立刻被叫醒说一句话，更不会替你决策，看到不用回。",
             serde_json::json!({
               "type": "object",
               "properties": {

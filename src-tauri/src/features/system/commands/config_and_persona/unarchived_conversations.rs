@@ -463,6 +463,22 @@ async fn team_recruit_conversation_inner(
         "[聊天] 完成 任务=用户招募队员 角色={}",
         member.display_name
     ));
+    // 招募成功后向队长会话推一条提醒：系统消息、不激活 LLM，只是留痕。
+    // 走 Reminder 队列模式，空闲时落历史，有引导同批时一起注入。
+    let reminder_message = team_system_message(
+        format!("{} 加入了队伍。", member.display_name),
+        TEAM_NOTICE_KIND,
+        TeamMessageSender {
+            name: String::new(),
+            agent_id: None,
+        },
+        None,
+    );
+    if let Err(err) = enqueue_reminder_message(state, &conversation_id, reminder_message) {
+        runtime_log_warn(format!(
+            "[聊天] 跳过 任务=招募提醒入队 原因={err}"
+        ));
+    }
     Ok(TeamRecruitConversationOutput {
         conversation_id: member.conversation_id,
         parent_conversation_id: conversation_id,

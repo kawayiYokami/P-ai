@@ -4,7 +4,7 @@ import { invokeTauri, onTransportNotification } from "../../../services/tauri-ap
 export type ChatQueueEvent = {
   id: string;
   source: "user" | "task" | "delegate" | "system" | "remote_im" | "team";
-  queueMode: "normal" | "guided";
+  queueMode: "normal" | "guided" | "reminder";
   createdAt: string;
   messagePreview: string;
   messageText?: string;

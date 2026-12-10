@@ -85,6 +85,8 @@ pub(crate) enum ChatEventSource {
 pub(crate) enum ChatQueueMode {
     Normal,
     Guided,
+    /// 提醒：与引导同形入队/落历史，但不激活主助理，也不参与打断与让位判据。
+    Reminder,
 }
 
 fn default_chat_queue_mode() -> ChatQueueMode {
@@ -1364,6 +1366,8 @@ fn dispatch_hook_chat_activate_round<'a>(round: &'a mut DispatchRound) -> Dispat
             complete_pending_chat_events_with_error(state, &event_ids, error_text)?;
             return Err(error_text.to_string());
         }
+        // 提醒批次（只有 Reminder、没有引导）走到这里是正常收口：历史已落、轮次未开，
+        // 不报错。批次里有引导时上面的守卫已经先拦了——有引导就必须激活。
         // 不激活时，本批消息依然已经是正式历史的一部分。
         // 这里只回传一个“已落地但未开启新轮次”的结果，前端应刷新历史，
         // 但不应启动新的主助理流式显示。
