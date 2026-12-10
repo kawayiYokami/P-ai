@@ -168,6 +168,24 @@ describe("输入框斜杠指令", () => {
     panel.unmount();
   });
 
+  it("输入法预输入时也能激活搜索", async () => {
+    const panel = mountComposer();
+    const el = panel.textarea();
+    el.focus();
+    // 预输入期间 Vue 的 v-model 不回流：受控 prop 还是空的，DOM 上已有「/计划」。
+    el.value = "/计划";
+    el.setSelectionRange(3, 3);
+    el.dispatchEvent(new InputEvent("input", { isComposing: true }));
+    await nextTick();
+    await nextTick();
+
+    expect(panel.query("[data-slash-panel]"), "预输入也要弹出菜单").not.toBeNull();
+    const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
+    expect(rows[0]?.textContent).toContain("/plan");
+
+    panel.unmount();
+  });
+
   it("继续输入按名称过滤", async () => {
     const panel = mountComposer();
     await typeInto(panel, "/co");

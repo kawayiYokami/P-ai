@@ -1536,7 +1536,9 @@ function updateSlashCommandState() {
     closeSlashPanel();
     return;
   }
-  const value = String(localChatInput.value || "");
+  // 读 DOM 上的值而不是受控 prop：输入法预输入期间 Vue 的 v-model 不回流，
+  // prop 还是上屏前的旧文本，按它匹配等于「中文一打预输入，菜单就死了」。
+  const value = String(el.value || "");
   const cursor = el.selectionStart ?? value.length;
   const trigger = findSlashCommandTrigger(value, cursor);
   if (!trigger) {
@@ -1634,7 +1636,7 @@ function updateMentionState() {
     closeMentionPanel();
     return;
   }
-  const value = String(localChatInput.value || "");
+  const value = String(el.value || "");
   const cursor = el.selectionStart ?? value.length;
   const beforeCursor = value.slice(0, cursor);
   const match = beforeCursor.match(/(?:^|\s)@([^\s@]*)$/);
@@ -1726,7 +1728,7 @@ function updateIssueState() {
     closeIssuePanel();
     return;
   }
-  const value = String(localChatInput.value || "");
+  const value = String(el.value || "");
   const cursor = el.selectionStart ?? value.length;
   const trigger = findKanbanIssueTrigger(value, cursor);
   if (!trigger) {
