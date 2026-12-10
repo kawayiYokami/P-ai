@@ -6468,7 +6468,6 @@
             "force_context_usage_90",
             Some("用户：连续检查两个目标\n助手：第一轮工具检查已经完成。"),
             &[],
-            &[],
         );
         conversation_service_v2()
             .persist_compaction_message(&state, &conversation, &compression_message, None)
@@ -20287,7 +20286,6 @@
             Some("压缩"),
             "force_context_usage_90",
             None,
-            &[],
             &[],
         );
         conversation_service_v2()
