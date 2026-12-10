@@ -145,7 +145,7 @@
             :match-trigger-width="false"
             placement="bottom"
             :max-height="overflowMenuMaxHeight"
-            panel-class="overflow-menu-panel w-[34rem]"
+            panel-class="overflow-menu-panel w-[15rem] max-w-[calc(100vw-1rem)]"
           >
             <template #trigger="{ toggle }">
               <button
@@ -163,18 +163,18 @@
             </template>
 
             <div class="flex max-h-[inherit] flex-col overflow-hidden">
-              <OverlayScrollArea class="flex min-h-0 flex-1 flex-col" scroller-class="min-h-0 flex-1 p-3">
-                <!-- 卡片固定 250×200：固定列宽 + auto-fill，列数只由菜单宽度决定，卡片本身不被拉伸 -->
-                <div class="grid grid-cols-[repeat(auto-fill,15.625rem)] gap-3">
-                  <PanelTabPreviewCard
+              <OverlayScrollArea class="flex min-h-0 flex-1 flex-col" scroller-class="min-h-0 flex-1 p-2">
+                <!-- 列表形态：一行一项（头像 + 名字），一屏能看清明显更多的溢出标签 -->
+                <div class="flex flex-col gap-1">
+                  <PanelTabOverflowRow
                     v-for="tab in overflowTabs"
                     :key="tab.key"
                     :tab="tab"
                     :active="tab.key === activeKey"
                     :close-title="closeTitle"
                     :file-variant="fileVariant"
-                    @select="handleOverflowCardSelect"
-                    @close="handleOverflowCardClose"
+                    @select="handleOverflowRowSelect"
+                    @close="handleOverflowRowClose"
                     @contextmenu="handleTabContextMenu"
                   />
                 </div>
@@ -256,7 +256,7 @@ import AppIcon from "./AppIcon.vue";
 import AppLoading from "./AppLoading.vue";
 import EcallDropdown from "./EcallDropdown.vue";
 import OverlayScrollArea from "./OverlayScrollArea.vue";
-import PanelTabPreviewCard from "./PanelTabPreviewCard.vue";
+import PanelTabOverflowRow from "./PanelTabOverflowRow.vue";
 import { usePanelTabOverflow } from "../composables/use-panel-tab-overflow";
 import type {
   PanelTabStripContextMenuItem,
@@ -393,13 +393,13 @@ function selectOverflowTab(tab: PanelTabStripItem) {
   selectTab(tab);
 }
 
-/** 预览卡只带 key 回来，这里按 key 找回标签再走原来的选中/关闭逻辑 */
-function handleOverflowCardSelect(key: string) {
+/** 溢出行只带 key 回来，这里按 key 找回标签再走原来的选中/关闭逻辑 */
+function handleOverflowRowSelect(key: string) {
   const tab = overflowTabs.value.find((item) => item.key === key);
   if (tab) selectOverflowTab(tab);
 }
 
-function handleOverflowCardClose(key: string) {
+function handleOverflowRowClose(key: string) {
   const tab = overflowTabs.value.find((item) => item.key === key);
   if (tab) closeOverflowTab(tab);
 }
