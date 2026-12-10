@@ -199,6 +199,7 @@
               v-for="item in attachedSlashCommandList"
               :key="`slash-command-${item.key}`"
               class="badge badge-sm gap-1 border-transparent bg-base-300 px-2 text-xs text-base-content"
+              :title="slashCommandChipTitle(item)"
             >
               <AppIcon :name="item.icon" class="h-3 w-3 shrink-0" aria-hidden="true" />
               <span class="max-w-56 truncate font-mono leading-none">/{{ item.name }}</span>
@@ -1462,6 +1463,18 @@ function removeSlashCommandChip(key: string) {
  * `/` 选中：吃掉输入框里的 `/词元`，指令本身交给上层挂成文本附件。
  * 指令不进输入框是口径——它是附件，不是草稿文本的一部分。
  */
+/**
+ * 胶囊的悬停提示：把这条指令真正要注入的正文原样摊开。
+ *
+ * 胶囊上只显示 `/名称`，用户没法判断这条到底会往对话里塞什么；
+ * 悬停就能看到原文，包括内置项的英文正文与 skill 的注入文本。
+ */
+function slashCommandChipTitle(command: ChatSlashCommand): string {
+  const prompt = String(command.prompt || "").trim();
+  const label = slashCommandLabel(command);
+  return prompt ? `${label}\n\n${prompt}` : label;
+}
+
 function applySlashCommand(command: ChatSlashCommand | undefined) {
   if (!command) return;
   const range = slashRange.value;

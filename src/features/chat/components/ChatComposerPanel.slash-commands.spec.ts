@@ -192,6 +192,10 @@ describe("输入框斜杠指令", () => {
     const chip = panel.container.querySelector(".badge");
     expect(chip?.textContent).toContain("/goal");
     expect(chip?.querySelector("svg"), "附件区的指令标签也要带图标").not.toBeNull();
+    // 胶囊只显示 /名称，具体注入什么得靠悬停看：title 里要有正文原文。
+    expect(chip?.getAttribute("title"), "悬停必须能看到这条指令真正要注入的正文").toContain(
+      "Pursue this as a goal",
+    );
 
     panel.unmount();
   });
