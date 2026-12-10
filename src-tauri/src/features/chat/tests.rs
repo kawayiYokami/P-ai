@@ -14456,7 +14456,7 @@
         agent
     }
 
-    /// 外部智能体：执行交给外部 CLI。同 agent 多实例只对外部智能体开放。
+    /// 外部智能体：执行交给外部智能体。同 agent 多实例只对外部智能体开放。
     fn team_test_external_persona(agent_id: &str, name: &str) -> AgentProfile {
         let mut agent = team_test_persona(agent_id, name);
         agent.external = Some(ExternalAgentSpec {
@@ -15530,6 +15530,7 @@
             TeamReportToolArgs {
                 title: "查完了".to_string(),
                 content: "结论 A".to_string(),
+                intent: TeamReportIntent::Report,
             },
         )
         .expect("team report");
@@ -15973,6 +15974,7 @@
             TeamReportToolArgs {
                 title: "查完了".to_string(),
                 content: "查完了".to_string(),
+                intent: TeamReportIntent::Report,
             },
         )
         .expect("team report");
@@ -16065,6 +16067,7 @@
             TeamReportToolArgs {
                 title: "查完了".to_string(),
                 content: "结论 A".to_string(),
+                intent: TeamReportIntent::Report,
             },
         )
         .expect("team report");
@@ -16098,6 +16101,7 @@
             TeamReportToolArgs {
                 title: "查完了".to_string(),
                 content: "结论 A".to_string(),
+                intent: TeamReportIntent::Report,
             },
         )
         .expect("team report");
@@ -16114,10 +16118,10 @@
             assert!(text.contains("结论 A"), "队员原文要原样保留：{text}");
             let meta = message.provider_meta.as_ref().expect("provider meta");
             let expected_hidden = format!(
-                "[系统提醒] 队员 李工 #1（{member_id}）刚发来汇报，标题是「查完了」。\n\
+                "[系统提醒] 队员 李工 #1（{member_id}）刚发来汇报，标题是「查完了」。这个队员已经完成工作 / 交回了阶段结论。\n\
                  他在等你处理这一步，不是给你参考。\n\
                  请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。\n\
-                 回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）。\n\
+                 该队员未绑定议题，没有议题状态需要更新。\n\
                  内容就在这条消息里，不要再用 `team_read` 复读同一封。\n\
                  用户对这件事的直接指令优先于本提醒。"
             );
@@ -16127,6 +16131,121 @@
                 "队员汇报要挂四行提醒加优先级声明，只进隐藏提示，模型读得到、前端读不到"
             );
         }
+    }
+
+    /// 把一条议题指派给在队队员（`member:<显示名>`），返回议题编号。
+    fn seed_issue_assigned_to_first_member(
+        state: &AppState,
+        leader_id: &str,
+        title: &str,
+    ) -> u32 {
+        let issue = seed_kanban_issue(state, leader_id, title);
+        let mut assign =
+            kanban_upsert_request(Some(title), Some(issue), Some("in_progress"));
+        assign.issues[0].assignee = Some("member:李工 #1".to_string());
+        kanban::builtin_kanban_upsert(state, &team_session_id(leader_id), assign)
+            .expect("把议题指派给队员");
+        issue
+    }
+
+    #[test]
+    fn team_report_intent_question_should_not_carry_issue_reminder() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-report-question");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        let issue = seed_issue_assigned_to_first_member(&state, &leader.id, "改鉴权");
+        set_conversation_runtime_state_and_emit(&state, &leader.id, MainSessionState::AssistantStreaming)
+            .expect("mark leader busy");
+
+        builtin_team_report(
+            &state,
+            &team_session_id(&member_id),
+            TeamReportToolArgs {
+                title: "要你定个改法".to_string(),
+                content: "卡在 A 和 B 之间".to_string(),
+                intent: TeamReportIntent::Question,
+            },
+        )
+        .expect("team question");
+
+        let slots = lock_conversation_runtime_slots(&state).expect("slots");
+        let slot = slots.get(&leader.id).expect("leader slot");
+        let message = &slot.pending_queue.back().expect("queued event").messages[0];
+        let text = message_text_content(message);
+        assert!(text.contains("卡在 A 和 B 之间"), "提问原文要原样保留：{text}");
+        assert!(
+            !text.contains("[系统提醒]") && !text.contains("请及时更新议题状态"),
+            "隐藏提醒不能进正文（界面渲染的就是正文）：{text}"
+        );
+        let hidden = message
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("提问也要挂处理提醒，只是不催议题");
+        assert!(
+            hidden.contains("刚发来提问") && hidden.contains("被卡住了，等你定夺"),
+            "提问首行要说清是来问的、等定夺：{hidden}"
+        );
+        assert!(
+            !hidden.contains("已经完成工作"),
+            "提问没干完，不能谎报已完成：{hidden}"
+        );
+        assert!(
+            !hidden.contains("请及时更新议题状态")
+                && !hidden.contains("绑定的议题是")
+                && !hidden.contains(&format!("#{issue}「")),
+            "即使队员名下绑着议题，提问也不催更新议题：{hidden}"
+        );
+    }
+
+    #[test]
+    fn team_report_without_intent_should_default_to_report_with_bound_issue() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-report-default-intent");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        let issue = seed_issue_assigned_to_first_member(&state, &leader.id, "改鉴权");
+        set_conversation_runtime_state_and_emit(&state, &leader.id, MainSessionState::AssistantStreaming)
+            .expect("mark leader busy");
+
+        // 不带 intent 的老调用：反序列化缺省成 report，行为与显式汇报一致。
+        let args: TeamReportToolArgs = serde_json::from_value(serde_json::json!({
+            "title": "改完了",
+            "content": "结论 B"
+        }))
+        .expect("缺省 intent 应能反序列化");
+        assert_eq!(args.intent, TeamReportIntent::Report, "缺省必须是汇报");
+
+        builtin_team_report(&state, &team_session_id(&member_id), args).expect("team report");
+
+        let slots = lock_conversation_runtime_slots(&state).expect("slots");
+        let slot = slots.get(&leader.id).expect("leader slot");
+        let message = &slot.pending_queue.back().expect("queued event").messages[0];
+        let text = message_text_content(message);
+        assert!(text.contains("结论 B"), "汇报原文要原样保留：{text}");
+        assert!(
+            !text.contains("[系统提醒]") && !text.contains("请及时更新议题状态"),
+            "议题提醒只进隐藏提示、不能进界面正文：{text}"
+        );
+        let hidden = message
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("汇报要挂隐藏提醒");
+        assert!(
+            hidden.contains("刚发来汇报")
+                && hidden.contains("已经完成工作 / 交回了阶段结论"),
+            "汇报首行要说清已完成：{hidden}"
+        );
+        assert!(
+            hidden.contains(&format!("#{issue}「改鉴权」"))
+                && hidden.contains("`in_progress`")
+                && hidden.contains("请及时更新议题状态"),
+            "汇报要带出绑定议题的编号、标题与当前状态，并催更新：{hidden}"
+        );
     }
 
     #[test]
@@ -16211,6 +16330,7 @@
             TeamReportToolArgs {
                 title: "查完了".to_string(),
                 content: "结论 A".to_string(),
+                intent: TeamReportIntent::Report,
             },
         )
         .expect("team report");
@@ -16985,6 +17105,7 @@
             TeamReportToolArgs {
                 title: "随口一说".to_string(),
                 content: "随口一说".to_string(),
+                intent: TeamReportIntent::Report,
             },
         )
         .is_err());
@@ -17722,6 +17843,7 @@
             TeamReportToolArgs {
                 title: "回归跑完".to_string(),
                 content: "三条都过了".to_string(),
+                intent: TeamReportIntent::Report,
             },
         )
         .expect("member report");
@@ -19338,7 +19460,7 @@
             "MCP 工具默认必须全折叠"
         );
 
-        let directory = build_mcp_directory_block(&state).expect("目录应常驻");
+        let directory = build_mcp_directory_block(&state, &agent).expect("目录应常驻");
         assert!(
             directory.lines().any(|line| line.trim() == "fold"),
             "目录缺少服名行：{directory}"
@@ -19360,7 +19482,7 @@
             ))
             .expect("拿取调用不应失败");
         assert!(!recorded.is_error, "拿取失败：{}", recorded.output);
-        assert!(recorded.output.contains("已记录"), "{}", recorded.output);
+        assert!(recorded.output.contains("已启用以下工具"), "{}", recorded.output);
 
         let loaded = state_read_conversation_metadata_cached(&state, &conversation.id)
             .expect("读会话元数据")
@@ -19389,10 +19511,10 @@
     #[test]
     fn mcp_directory_should_prefer_handshake_instructions() {
         let _guard = mcp_fold_test_guard();
-        let (state, _agent, _api, _config, _conversation) = mcp_fold_test_setup();
+        let (state, agent, _api, _config, _conversation) = mcp_fold_test_setup();
         mcp_server_instructions_set("mcp-fold", "官方握手说明：可以查询代码仓库文档。");
 
-        let directory = build_mcp_directory_block(&state).expect("目录应常驻");
+        let directory = build_mcp_directory_block(&state, &agent).expect("目录应常驻");
 
         assert!(
             directory.contains("fold：官方握手说明"),
@@ -19438,7 +19560,7 @@
         assert_eq!(
             loaded_now(),
             vec!["fold_search".to_string(), "fold_docs".to_string()],
-            "已记录的名单不应重复追加"
+            "已启用的名单不应重复追加"
         );
 
         let builtin = call(r#"{"tool_names":["fetch"]}"#);
@@ -19486,6 +19608,111 @@
             empty.output.contains("tool_names 为空"),
             "{}",
             empty.output
+        );
+    }
+
+    #[test]
+    fn mcp_directory_and_gettool_should_respect_agent_permission() {
+        let _guard = mcp_fold_test_guard();
+        let (state, _agent, api, config, _conversation) = mcp_fold_test_setup();
+        // 受限人格：黑名单方式禁掉 fold_search，fold_docs 仍可用。
+        let restricted = AgentProfile {
+            id: "agent-mcp-restricted".to_string(),
+            permission_control: AgentPermissionControl {
+                enabled: true,
+                mode: "blacklist".to_string(),
+                mcp_tool_names: vec!["fold_search".to_string()],
+                ..AgentPermissionControl::default()
+            },
+            ..default_agent()
+        };
+        state_write_agents_cached(&state, &[restricted.clone(), default_user_persona()])
+            .expect("write restricted agents");
+        let conversation = build_conversation_record(
+            &api.id,
+            &restricted.id,
+            "MCP 受限会话",
+            CONVERSATION_KIND_CHAT,
+            None,
+            None,
+        );
+        state_schedule_conversation_persist(&state, &conversation)
+            .expect("persist restricted conversation");
+        flush_pending_persists_blocking(&state).expect("flush restricted conversation");
+        refresh_global_tool_schema_cache(&state);
+
+        // 目录只列有权工具：fold_docs 在，fold_search 不在。
+        let directory = build_mcp_directory_block(&state, &restricted).expect("目录应常驻");
+        assert!(
+            directory.contains("- fold_docs"),
+            "有权工具应进目录：{directory}"
+        );
+        assert!(
+            !directory.contains("fold_search"),
+            "无权工具不该进目录：{directory}"
+        );
+
+        let session_id = format!("{}::{}", restricted.id, conversation.id);
+        let gettool = BuiltinGetMcpTool {
+            app_state: state.clone(),
+            session_id,
+        };
+        let loaded_now = || {
+            state_read_conversation_metadata_cached(&state, &conversation.id)
+                .expect("读会话元数据")
+                .loaded_mcp_tools()
+                .to_vec()
+        };
+
+        // 无权工具：明确拒绝，不混进成功回执，名单不落库。
+        let denied = test_runtime()
+            .block_on(
+                gettool.call_json(r#"{"tool_names":["fold_search"]}"#.to_string()),
+            )
+            .expect("拿取调用不应失败");
+        assert!(denied.is_error, "无权工具必须拒绝：{}", denied.output);
+        assert!(
+            denied.output.contains("不被权限允许"),
+            "拒绝文案要直说不被权限允许：{}",
+            denied.output
+        );
+        assert!(
+            !denied.output.contains("已启用"),
+            "拒绝不能混进成功回执：{}",
+            denied.output
+        );
+        assert!(
+            loaded_now().is_empty(),
+            "被拒后名单不应写入：{:?}",
+            loaded_now()
+        );
+
+        // 有权工具：取用照成。
+        let allowed = test_runtime()
+            .block_on(gettool.call_json(r#"{"tool_names":["fold_docs"]}"#.to_string()))
+            .expect("拿取调用不应失败");
+        assert!(!allowed.is_error, "有权工具应能拿取：{}", allowed.output);
+        assert!(
+            allowed.output.contains("已启用以下工具"),
+            "{}",
+            allowed.output
+        );
+        assert_eq!(loaded_now(), vec!["fold_docs".to_string()]);
+
+        // 装配终局：fold_docs 在、fold_search 不在。
+        let assembled = mcp_fold_assembly(&state, &restricted, &api, &config, &conversation.id);
+        let names: Vec<String> = assembled
+            .tool_definitions
+            .iter()
+            .map(|tool| tool.name.clone())
+            .collect();
+        assert!(
+            names.iter().any(|name| name == "fold_docs"),
+            "拿取后有权工具应挂载：{names:?}"
+        );
+        assert!(
+            !names.iter().any(|name| name == "fold_search"),
+            "无权工具永远不应挂载：{names:?}"
         );
     }
 
@@ -19625,7 +19852,7 @@
             ("kanban_upsert", json!({"issues": [{"number": 1, "title": "t", "status": "todo", "assignee": "李工", "note": "改理由", "planPath": null}]})),
             ("kanban_set_plan", json!({"number": 1, "planPath": ".pai/plan/x.md"})),
             ("question", json!("当前会话问题（共 1 条）：\n\n#1 t")),
-            ("get_tool", json!("已记录：read，下轮可用")),
+            ("get_tool", json!("已启用以下工具：read。")),
             ("timer", json!({"id": "1", "message": "每天早上九点提醒开会", "conversationId": null, "dispatchMode": "delegate", "enabled": true, "runAt": "2026-03-01T09:00:00+08:00", "cron": "0 9 * * *", "endAt": null, "lastTriggeredAt": null, "nextRunAt": "2026-03-02T09:00:00+08:00", "createdAt": "2026-02-28T10:00:00+08:00"})),
             ("create_goal", json!({"conversationId": "c", "goal": {"goalId": "goal-1", "status": "active", "startedAt": "t", "endedAt": null, "usageStart": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": 0, "byProviderModel": {}}, "usageEnd": null}, "usageDelta": {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0}})),
             ("update_goal", json!({"conversationId": "c", "goal": {"goalId": "goal-1", "status": "complete", "startedAt": "t", "endedAt": "t2", "usageStart": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": 0, "byProviderModel": {}}, "usageEnd": {"inputTokens": 0, "outputTokens": 0, "totalTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0, "reasoningTokens": 0, "byProviderModel": {}}}, "usageDelta": {"inputTokens": 0, "outputTokens": 0, "cacheReadTokens": 0, "cacheWriteTokens": 0}})),

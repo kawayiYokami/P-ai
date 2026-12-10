@@ -860,6 +860,10 @@ fn resolve_legal_runtime_tools(
             tool,
         ) {
             let manifest_source = tool.source_label();
+            runtime_log_warn(format!(
+                "[工具] 装配拦截 工具={} 来源={} 原因={}",
+                tool.definition.name, manifest_source, reason
+            ));
             manifest.push(tool_manifest_item(
                 &manifest_source,
                 &tool.definition.name,
@@ -1611,8 +1615,10 @@ fn mcp_loaded_tool_names_for_session(app_state: &AppState, tool_session_id: &str
         .unwrap_or_default()
 }
 
-fn build_mcp_directory_block(state: &AppState) -> Option<String> {
-    // 目录来源复用全局工具 schema 缓存：只在 MCP 部署变化时重建，平时复用。
+fn build_mcp_directory_block(state: &AppState, agent: &AgentProfile) -> Option<String> {
+    // 目录只列当前人格有权使用的工具，判据与装配阶段同用 agent_permission_allows_name(McpTool)：
+    // 目录列了、get_tool 回已启用、装配却剔掉时，模型永远等不到那个工具。
+    // 来源复用全局工具 schema 缓存：只在 MCP 部署变化时重建，平时复用。
     // 缓存为空时回退到运行时直读，避免首轮缓存未建时目录缺失。
     let cached = read_global_tool_schema_cache(Some(state));
     let mut ordered_servers = Vec::<(String, String)>::new();
@@ -1620,6 +1626,13 @@ fn build_mcp_directory_block(state: &AppState) -> Option<String> {
     for tool in cached.iter() {
         // 装配会跳过 schema 不兼容的 MCP 工具，目录不能把它们列出来，否则点了也拿不到。
         if tool.compatibility_error.is_some() {
+            continue;
+        }
+        if !agent_permission_allows_name(
+            Some(agent),
+            AgentPermissionCategory::McpTool,
+            tool.permission_name(),
+        ) {
             continue;
         }
         if let CachedRuntimeToolSource::Mcp {
@@ -1646,7 +1659,7 @@ fn build_mcp_directory_block(state: &AppState) -> Option<String> {
         }
     }
     if !ordered_servers.is_empty() {
-        let mut lines = vec!["[MCP工具目录] MCP 默认折叠，参数未下发，按名调 get_tool 后下轮可用。".to_string()];
+        let mut lines = vec!["[MCP工具目录] MCP 默认折叠，参数未下发，按名调 get_tool 启用。".to_string()];
         let mut any_tool = false;
         for (server_id, server_name) in &ordered_servers {
             let Some(list) = tools_by_server.get(server_id) else {
@@ -1684,12 +1697,20 @@ fn build_mcp_directory_block(state: &AppState) -> Option<String> {
     if enabled.is_empty() {
         return None;
     }
-    let mut lines = vec!["[MCP工具目录] MCP 默认折叠，参数未下发，按名调 get_tool 后下轮可用。".to_string()];
+    let mut lines = vec!["[MCP工具目录] MCP 默认折叠，参数未下发，按名调 get_tool 启用。".to_string()];
     let mut any_tool = false;
     for server in enabled {
         let tools = list_tools_from_runtime(&server)
             .into_iter()
-            .filter(|tool| tool.enabled && tool.compatibility_error.is_none())
+            .filter(|tool| {
+                tool.enabled
+                    && tool.compatibility_error.is_none()
+                    && agent_permission_allows_name(
+                        Some(agent),
+                        AgentPermissionCategory::McpTool,
+                        &tool.tool_name,
+                    )
+            })
             .collect::<Vec<_>>();
         if tools.is_empty() {
             continue;
@@ -1785,24 +1806,67 @@ impl RuntimeToolDyn for BuiltinGetMcpTool {
                     }
                 }
             }
+            // 权限与装配阶段同判据（agent_permission_allows_name 的 McpTool 分支）：
+            // 无权使用的 MCP 不进可拿取池，点了名明确拒绝，不回「已启用」假装拿到了。
+            // 拿不到当前人格就拒绝拿取，与装配的授权口径一致（fail-closed）。
+            let agents = state_read_agents_cached(&app_state).unwrap_or_default();
+            let mut current_agent = agents
+                .iter()
+                .find(|item| item.id.trim() == delegate_session_agent_id(&session_id).trim());
+            if current_agent.is_none() {
+                if let Ok(meta) =
+                    conversation_service_v2().get_conversation_meta(&app_state, &conversation_id)
+                {
+                    current_agent = agents
+                        .iter()
+                        .find(|item| item.id.trim() == meta.agent_id.trim());
+                }
+            }
+            let Some(current_agent) = current_agent else {
+                return Ok(ProviderToolResult::error(
+                    "无法确认当前人格权限，已取消拿取".to_string(),
+                ));
+            };
+            let allowed_mcp: Vec<String> = known_mcp
+                .iter()
+                .filter(|name| {
+                    agent_permission_allows_name(
+                        Some(current_agent),
+                        AgentPermissionCategory::McpTool,
+                        name,
+                    )
+                })
+                .cloned()
+                .collect();
+            let allowed_set: std::collections::HashSet<String> =
+                allowed_mcp.iter().cloned().collect();
             let known_set: std::collections::HashSet<String> =
                 known_mcp.iter().cloned().collect();
             let mut unknown = Vec::<String>::new();
+            let mut denied = Vec::<String>::new();
             let mut to_record = Vec::<String>::new();
             for name in &requested {
                 if builtin_set.contains(name) {
                     // 内置常驻已挂载，无需记录。
                     continue;
                 }
-                if known_set.contains(name) {
+                if allowed_set.contains(name) {
                     to_record.push(name.clone());
+                } else if known_set.contains(name) {
+                    denied.push(name.clone());
                 } else {
                     unknown.push(name.clone());
                 }
             }
+            if !denied.is_empty() {
+                return Ok(ProviderToolResult::error(format!(
+                    "拿取被拒绝：{} 不被权限允许。当前人格无权使用该 MCP 工具，不换人格或不开启对应权限就取不到，请勿重复尝试。",
+                    denied.join("、")
+                )));
+            }
             if !unknown.is_empty() {
                 let first = unknown[0].clone();
-                let suggestions = suggest_similar_mcp_tool_names(&first, &known_mcp);
+                let suggestions = suggest_similar_mcp_tool_names(&first, &allowed_mcp);
                 let mut message = format!("没有匹配到工具：{first}");
                 if !suggestions.is_empty() {
                     message.push_str(&format!("，你是否想要匹配{}？", suggestions.join("、")));
@@ -1835,7 +1899,7 @@ impl RuntimeToolDyn for BuiltinGetMcpTool {
                 return Ok(ProviderToolResult::error(format!("拿取失败，已取消：{err}")));
             }
             Ok(ProviderToolResult::text(format!(
-                "已记录：{}，下轮可用",
+                "已启用以下工具：{}。",
                 to_record.join("、")
             )))
         })
