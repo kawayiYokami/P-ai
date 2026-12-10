@@ -4,6 +4,9 @@ include!("config_and_persona/window_and_update.rs");
 // ==================== 人格与聊天设置 ====================
 include!("config_and_persona/persona_and_chat_settings.rs");
 
+// ==================== 人格摘要自动生成 ====================
+include!("config_and_persona/agent_summary_generation.rs");
+
 // ==================== 会话快照与API设置 ====================
 include!("config_and_persona/conversation_snapshot_api.rs");
 

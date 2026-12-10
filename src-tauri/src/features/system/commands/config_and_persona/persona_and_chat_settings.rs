@@ -216,6 +216,19 @@ fn save_agents_inner(
         Err(err) => runtime_log_warn(format!("[短ID] 失败 任务=保存人格时分配短ID 原因={err}")),
     }
     state_write_agents_cached(&state, &data.agents)?;
+    // 摘要重生成的目标按「落盘后实际生效的提示词」判断：内置子智能体的提示词被锁死，
+    // 前端整份回传也不会误触发；只有真正变了的自定义智能体（含新增）才排任务。
+    let summary_generation_targets = match state_read_agents_cached(state) {
+        Ok(effective_agents) => {
+            agent_summary_generation_targets(&effective_agents, &previous_agents)
+        }
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[聊天] 失败 任务=检查智能体摘要重生成 原因={err}"
+            ));
+            Vec::new()
+        }
+    };
     if !affected_agent_ids.is_empty() {
         mark_prompt_cache_rebuild_for_system_sources_by_agents(&state, &affected_agent_ids);
     }
@@ -229,6 +242,10 @@ fn save_agents_inner(
     broadcast_sidebar_persona_changed();
     // 人格表已经写盘，通知应用内各窗口就地重拉，气泡署名才不会停在旧名字或 agent-id。
     broadcast_personas_updated(&state, "settings");
+    // 摘要生成是纯后台任务：保存已经成功返回，模型失败也不影响这次保存。
+    for (agent_id, system_prompt) in summary_generation_targets {
+        schedule_agent_summary_generation(state, agent_id, system_prompt);
+    }
     Ok(data.agents)
 }
 

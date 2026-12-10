@@ -1413,6 +1413,271 @@
         );
     }
 
+    fn summary_test_agent(id: &str, system_prompt: &str, summary: &str) -> AgentProfile {
+        let mut agent = default_agent();
+        agent.id = id.to_string();
+        agent.name = id.to_string();
+        agent.system_prompt = system_prompt.to_string();
+        agent.summary = summary.to_string();
+        agent
+    }
+
+    fn scheduled_summary_generations(agent_id: &str) -> Vec<(String, String, u64)> {
+        agent_summary_generation_test_scheduled()
+            .lock()
+            .expect("lock summary queue")
+            .iter()
+            .filter(|(entry_id, _, _)| entry_id == agent_id)
+            .cloned()
+            .collect()
+    }
+
+    fn saved_agent_summary(state: &AppState, agent_id: &str) -> String {
+        state_read_agents_cached(state)
+            .expect("read agents")
+            .into_iter()
+            .find(|agent| agent.id == agent_id)
+            .expect("agent exists")
+            .summary
+    }
+
+    #[test]
+    fn save_agents_should_schedule_summary_generation_only_when_prompt_changes() {
+        let state = config_test_state();
+        let agent_id = format!("agent-summary-trigger-{}", Uuid::new_v4());
+
+        save_agents_inner(
+            SaveAgentsInput {
+                agents: vec![summary_test_agent(&agent_id, "旧提示词", "旧摘要")],
+            },
+            &state,
+        )
+        .expect("seed agent");
+        let queued = scheduled_summary_generations(&agent_id);
+        assert_eq!(queued.len(), 1, "新增智能体要排一次摘要生成");
+        assert_eq!(queued[0].1, "旧提示词");
+
+        save_agents_inner(
+            SaveAgentsInput {
+                agents: vec![summary_test_agent(&agent_id, "旧提示词", "旧摘要")],
+            },
+            &state,
+        )
+        .expect("save unchanged agent");
+        assert_eq!(
+            scheduled_summary_generations(&agent_id).len(),
+            1,
+            "提示词没变不该再排"
+        );
+
+        save_agents_inner(
+            SaveAgentsInput {
+                agents: vec![summary_test_agent(&agent_id, "新提示词", "旧摘要")],
+            },
+            &state,
+        )
+        .expect("save changed agent");
+        let queued = scheduled_summary_generations(&agent_id);
+        assert_eq!(queued.len(), 2, "提示词变了要再排一次");
+        assert_eq!(queued[1].1, "新提示词");
+    }
+
+    #[test]
+    fn agent_summary_generation_should_skip_within_24_hours() {
+        let state = config_test_state();
+        let agent_id = format!("agent-summary-throttle-recent-{}", Uuid::new_v4());
+        state_write_agents_cached(
+            &state,
+            &[summary_test_agent(&agent_id, "提示词", "旧摘要")],
+        )
+        .expect("seed agent");
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_reset_request_count();
+        agent_summary_generation_test_set_last_generated(
+            &agent_id,
+            std::time::Instant::now() - std::time::Duration::from_secs(60 * 60),
+        );
+        agent_summary_generation_test_set_response(Ok("不该出现的摘要".to_string()));
+
+        let token = agent_summary_generation_next_token(&agent_id).expect("token");
+        test_runtime().block_on(run_agent_summary_generation(
+            &state,
+            &agent_id,
+            "提示词",
+            token,
+        ));
+
+        assert_eq!(
+            agent_summary_generation_test_request_count(),
+            0,
+            "24 小时内连请求都不发"
+        );
+        assert_eq!(saved_agent_summary(&state, &agent_id), "旧摘要");
+
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_clear_last_generated(&agent_id);
+    }
+
+    #[test]
+    fn agent_summary_generation_should_send_after_24_hours() {
+        let state = config_test_state();
+        let agent_id = format!("agent-summary-throttle-expired-{}", Uuid::new_v4());
+        state_write_agents_cached(
+            &state,
+            &[summary_test_agent(&agent_id, "提示词", "旧摘要")],
+        )
+        .expect("seed agent");
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_reset_request_count();
+        agent_summary_generation_test_set_last_generated(
+            &agent_id,
+            std::time::Instant::now() - std::time::Duration::from_secs(25 * 60 * 60),
+        );
+        agent_summary_generation_test_set_response(Ok(
+            "负责整理文档并生成目录".to_string()
+        ));
+
+        let token = agent_summary_generation_next_token(&agent_id).expect("token");
+        test_runtime().block_on(run_agent_summary_generation(
+            &state,
+            &agent_id,
+            "提示词",
+            token,
+        ));
+
+        assert_eq!(
+            agent_summary_generation_test_request_count(),
+            1,
+            "超过 24 小时要重新请求"
+        );
+        assert_eq!(
+            saved_agent_summary(&state, &agent_id),
+            "负责整理文档并生成目录"
+        );
+        assert!(
+            agent_summary_generation_test_last_generated(&agent_id).is_some(),
+            "成功写回后要记节流时间"
+        );
+
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_clear_last_generated(&agent_id);
+    }
+
+    #[test]
+    fn agent_summary_generation_failure_should_keep_old_summary_and_retry() {
+        let state = config_test_state();
+        let agent_id = format!("agent-summary-failure-{}", Uuid::new_v4());
+        save_agents_inner(
+            SaveAgentsInput {
+                agents: vec![summary_test_agent(&agent_id, "旧提示词", "旧摘要")],
+            },
+            &state,
+        )
+        .expect("seed agent");
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_reset_request_count();
+        agent_summary_generation_test_clear_last_generated(&agent_id);
+        agent_summary_generation_test_set_response(Err("模拟模型失败".to_string()));
+
+        // 提示词改了，保存本身必须成功；模型失败只发生在后台摘要生成。
+        save_agents_inner(
+            SaveAgentsInput {
+                agents: vec![summary_test_agent(&agent_id, "新提示词", "旧摘要")],
+            },
+            &state,
+        )
+        .expect("save must succeed even if summary generation fails");
+        let token = scheduled_summary_generations(&agent_id)
+            .last()
+            .expect("changed prompt should be scheduled")
+            .2;
+        test_runtime().block_on(run_agent_summary_generation(
+            &state,
+            &agent_id,
+            "新提示词",
+            token,
+        ));
+
+        assert_eq!(agent_summary_generation_test_request_count(), 1);
+        assert_eq!(
+            saved_agent_summary(&state, &agent_id),
+            "旧摘要",
+            "失败必须保留旧摘要"
+        );
+        assert!(
+            agent_summary_generation_test_last_generated(&agent_id).is_none(),
+            "失败不记节流时间"
+        );
+
+        // 没有节流记录，下一次必须继续尝试。
+        agent_summary_generation_test_set_response(Ok("新摘要".to_string()));
+        test_runtime().block_on(run_agent_summary_generation(
+            &state,
+            &agent_id,
+            "新提示词",
+            token,
+        ));
+
+        assert_eq!(
+            agent_summary_generation_test_request_count(),
+            2,
+            "失败后下一次保存要重试"
+        );
+        assert_eq!(saved_agent_summary(&state, &agent_id), "新摘要");
+        assert!(
+            agent_summary_generation_test_last_generated(&agent_id).is_some(),
+            "成功后才记时间"
+        );
+
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_clear_last_generated(&agent_id);
+    }
+
+    #[test]
+    fn agent_summary_generation_should_drop_stale_result_after_newer_save() {
+        let state = config_test_state();
+        let agent_id = format!("agent-summary-stale-{}", Uuid::new_v4());
+        state_write_agents_cached(
+            &state,
+            &[summary_test_agent(&agent_id, "第二次提示词", "旧摘要")],
+        )
+        .expect("seed agent");
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_reset_request_count();
+        agent_summary_generation_test_clear_last_generated(&agent_id);
+        agent_summary_generation_test_set_response(Ok("过期摘要".to_string()));
+
+        let first_token = agent_summary_generation_next_token(&agent_id).expect("first token");
+        let second_token = agent_summary_generation_next_token(&agent_id).expect("second token");
+
+        // 第一次保存的请求晚回来：序号已被第二次保存顶掉，不许发请求、更不许落库。
+        test_runtime().block_on(run_agent_summary_generation(
+            &state,
+            &agent_id,
+            "第一次提示词",
+            first_token,
+        ));
+        assert_eq!(
+            agent_summary_generation_test_request_count(),
+            0,
+            "过期序号连请求都不发"
+        );
+        assert_eq!(saved_agent_summary(&state, &agent_id), "旧摘要");
+
+        agent_summary_generation_test_set_response(Ok("最新摘要".to_string()));
+        test_runtime().block_on(run_agent_summary_generation(
+            &state,
+            &agent_id,
+            "第二次提示词",
+            second_token,
+        ));
+        assert_eq!(agent_summary_generation_test_request_count(), 1);
+        assert_eq!(saved_agent_summary(&state, &agent_id), "最新摘要");
+
+        agent_summary_generation_test_clear_response();
+        agent_summary_generation_test_clear_last_generated(&agent_id);
+    }
+
     #[test]
     fn enqueue_should_drop_duplicate_while_still_running() {
         // 招募时工具排一次、随后的保存又排一次：第二次必须丢掉，
