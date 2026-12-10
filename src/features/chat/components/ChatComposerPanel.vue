@@ -1110,7 +1110,12 @@ const attachedSlashCommandList = computed<ChatSlashCommand[]>(() =>
   Array.isArray(props.attachedSlashCommands) ? props.attachedSlashCommands : [],
 );
 const filteredSlashCommands = computed(() =>
-  filterSlashCommands(slashCommandList.value, slashQuery.value),
+  filterSlashCommands(
+    slashCommandList.value,
+    slashQuery.value,
+    // 中英文都能搜：中文名与描述来自 i18n，只有界面这一层拿得到 `t()`。
+    (command) => `${slashCommandLabel(command)} ${slashCommandDescription(command)}`,
+  ),
 );
 /** 渲染用分组：内置一段、skill 一段；键盘导航走 filteredSlashCommands 的扁平下标。 */
 const slashCommandGroups = computed(() => groupSlashCommands(filteredSlashCommands.value));

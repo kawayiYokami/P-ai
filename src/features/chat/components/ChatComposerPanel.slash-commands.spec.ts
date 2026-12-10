@@ -157,6 +157,17 @@ describe("输入框斜杠指令", () => {
     panel.unmount();
   });
 
+  it("用中文名也能搜到内置指令", async () => {
+    const panel = mountComposer();
+    await typeInto(panel, "/计划");
+
+    const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
+    expect(rows.length, "输入 /计划 必须能筛出 plan 这一行").toBeGreaterThan(0);
+    expect(rows[0].textContent).toContain("/plan");
+
+    panel.unmount();
+  });
+
   it("继续输入按名称过滤", async () => {
     const panel = mountComposer();
     await typeInto(panel, "/co");

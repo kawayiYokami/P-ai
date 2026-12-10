@@ -85,6 +85,16 @@ describe("斜杠指令过滤与分组", () => {
     expect(filterSlashCommands(commands, "")).toHaveLength(commands.length);
   });
 
+  it("传了 searchTextOf 就能用中文搜到英文命令名", () => {
+    const labelOf = (command: ChatSlashCommand) =>
+      command.name === "plan" ? "制定计划 先写出计划文件" : command.name;
+    expect(filterSlashCommands(commands, "计划", labelOf).map((item) => item.name)).toEqual(["plan"]);
+    // 英文名匹配不能因为接了中文就失效。
+    expect(filterSlashCommands(commands, "PLAN", labelOf).map((item) => item.name)).toEqual(["plan"]);
+    // 不传就不搜显示名：纯函数本身不碰 i18n。
+    expect(filterSlashCommands(commands, "计划")).toHaveLength(0);
+  });
+
   it("分组只保留存在的段，行下标仍是扁平下标", () => {
     const groups = groupSlashCommands(filterSlashCommands(commands, "code"));
     expect(groups).toHaveLength(1);

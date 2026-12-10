@@ -203,15 +203,26 @@ export function findSlashCommandTrigger(
   };
 }
 
-/** 按名称过滤：空查询返回全量（内置在前，skill 在后）。 */
+/**
+ * 按关键词过滤：空查询返回全量（内置在前，skill 在后）。
+ *
+ * `searchTextOf` 由调用方给出「这一行还能被什么词搜到」——内置项的中文显示名与描述
+ * 只有界面层拿得到 `t()`，所以中英文搜索在这里靠它接进来：`/计划` 要能搜到 `plan`。
+ * 不传就只按英文命令名匹配（纯函数本身不碰 i18n）。
+ */
 export function filterSlashCommands(
   commands: ChatSlashCommand[],
   query: string,
+  searchTextOf?: (command: ChatSlashCommand) => string,
 ): ChatSlashCommand[] {
   const list = Array.isArray(commands) ? commands : [];
   const keyword = String(query || "").trim().toLowerCase();
   if (!keyword) return list;
-  return list.filter((item) => item.name.toLowerCase().includes(keyword));
+  return list.filter((item) => {
+    if (item.name.toLowerCase().includes(keyword)) return true;
+    if (!searchTextOf) return false;
+    return String(searchTextOf(item) || "").toLowerCase().includes(keyword);
+  });
 }
 
 /** 拆成「内置 / 技能」两段，各自保持传入顺序；空段不出现。 */
