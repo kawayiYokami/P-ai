@@ -684,7 +684,7 @@ const PERMISSION_CONTROL_FIELDS: &[FieldSpec] = &[
 const API_PROVIDER_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "kind", ty: "string", required: true, desc: "只读类型标记：api（对话 / 语音模型）/ image（图像生成）/ search（搜索引擎）。由应用写，改它等于换一个文件类型。" },
     FieldSpec { name: "id", ty: "string", required: true, desc: "供应商 id，与文件名（不含 .json）一致；端点 id 的第一段就是它。" },
-    FieldSpec { name: "name", ty: "string", required: true, desc: "供应商显示名。" },
+    FieldSpec { name: "name", ty: "string", required: true, desc: "供应商显示名（search 类没有这一项）。" },
     FieldSpec { name: "baseUrl", ty: "string", required: true, desc: "接口根地址（search 类没有这一项）。" },
     FieldSpec { name: "requestFormat", ty: "string", required: false, desc: "请求格式：openai / openai_responses / anthropic / gemini / deepseek 等。" },
     FieldSpec { name: "apiKeys", ty: "array<string>", required: false, desc: "密钥列表，轮换使用；明文。" },
@@ -2333,19 +2333,24 @@ mod tests {
     }
 
     /// search 供应商的身份是 id：`SearchEngineConfig` 只有 id / api_keys / api_key，
-    /// 没有 name 也没有 baseUrl。reload 校验必须放行这种真实文件，否则五份搜索
-    /// 引擎全被「缺少 name」拦下。
+    /// 没有 name。reload 校验必须放行这种真实文件，否则五份搜索引擎全被「缺少 name」拦下。
     #[test]
-    fn search_provider_without_name_or_base_url_should_pass_probe() {
+    fn search_provider_without_name_should_pass_probe() {
         let root = test_root();
-        seed_valid(&root);
-        let search = serde_json::json!({
-            "kind": "search",
-            "id": "exa",
-            "apiKeys": []
-        });
-        write_json(&root.join("providers").join("exa.json"), &search);
-        run(&root, "check").expect("search provider without name/baseUrl must pass");
+        // 不依赖通用种子里那份 exa：种子以后补字段时，这条用例不会跟着失效。
+        write_json(
+            &root.join("app_config.json"),
+            &valid_app_config(&root.join("llm-workspace")),
+        );
+        write_json(
+            &root.join("providers").join("exa.json"),
+            &serde_json::json!({
+                "kind": "search",
+                "id": "exa",
+                "apiKeys": []
+            }),
+        );
+        run(&root, "check").expect("search provider without name must pass");
     }
 
     /// search 的豁免不能扩散：api / image 没有 name 仍然要报。
