@@ -195,23 +195,27 @@
         </template>
         <template #attachments>
           <div v-if="attachedSlashCommandList.length > 0" class="mb-2 flex flex-wrap gap-1">
-            <span
+            <!-- 悬停看注入正文：Teleport 浮层，伪元素会被输入面板的裁剪容器吃掉 -->
+            <HoverTip
               v-for="item in attachedSlashCommandList"
               :key="`slash-command-${item.key}`"
-              class="badge badge-sm gap-1 border-transparent bg-base-300 px-2 text-xs text-base-content"
-              :title="slashCommandChipTitle(item)"
+              :text="slashCommandChipTip(item)"
             >
-              <AppIcon :name="item.icon" class="h-3 w-3 shrink-0" aria-hidden="true" />
-              <span class="max-w-56 truncate font-mono leading-none">/{{ item.name }}</span>
-              <button
-                type="button"
-                class="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
-                :title="t('chat.slashCommands.remove')"
-                @click.stop="removeSlashCommandChip(item.key)"
+              <span
+                class="badge badge-sm gap-1 border-transparent bg-base-300 px-2 text-xs text-base-content"
               >
-                <AppIcon name="close" class="h-3 w-3" />
-              </button>
-            </span>
+                <AppIcon :name="item.icon" class="h-3 w-3 shrink-0" aria-hidden="true" />
+                <span class="max-w-56 truncate font-mono leading-none">{{ item.name }}</span>
+                <button
+                  type="button"
+                  class="ml-0.5 inline-flex h-4 w-4 items-center justify-center rounded-full text-base-content transition hover:bg-error hover:text-error-content"
+                  :title="t('chat.slashCommands.remove')"
+                  @click.stop="removeSlashCommandChip(item.key)"
+                >
+                  <AppIcon name="close" class="h-3 w-3" />
+                </button>
+              </span>
+            </HoverTip>
           </div>
           <div v-if="attachedIssueReferences.length > 0" class="mb-2 flex flex-wrap gap-1">
             <span
@@ -288,13 +292,14 @@
                         aria-hidden="true"
                       />
                       <span
-                        class="max-w-[9rem] shrink-0 truncate text-xs leading-4"
-                        :class="row.command.kind === 'skill' ? 'font-mono' : ''"
-                      >{{ slashCommandLabel(row.command) }}</span>
-                      <span
-                        v-if="row.command.kind === 'builtin'"
-                        class="shrink-0 font-mono text-caption leading-4 text-base-content/50"
-                      >/{{ row.command.name }}</span>
+                        class="max-w-[9rem] shrink-0 truncate font-mono text-xs leading-4"
+                      >
+                        <span
+                          v-for="(part, partIndex) in slashCommandNameParts(row.command)"
+                          :key="partIndex"
+                          :class="part.hit ? 'text-primary' : ''"
+                        >{{ part.text }}</span>
+                      </span>
                       <span
                         v-if="slashCommandDescription(row.command)"
                         class="min-w-0 flex-1 truncate text-caption leading-4 text-base-content/60"
@@ -728,6 +733,7 @@ import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { chatInputEnterConfirmsComposition } from "../composables/chat-composer-ime";
 import { clearChatComposerFocus, registerChatComposerFocus } from "../composables/chat-composer-focus";
 import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import HoverTip from "../../shared/components/HoverTip.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import { ideContextReferenceDisplayParts } from "../utils/ide-context-reference-display";
 import { mergeComposerIdeContextGroups } from "../utils/ide-context-reference-groups";
@@ -744,6 +750,7 @@ import {
   filterSlashCommands,
   findSlashCommandTrigger,
   groupSlashCommands,
+  splitSlashCommandMatch,
   type ChatSlashCommand,
 } from "../composables/use-chat-slash-commands";
 
@@ -1137,6 +1144,11 @@ function slashCommandDescription(command: ChatSlashCommand): string {
   return String(command.description || "").trim();
 }
 
+/** 行首名称按当前输入拆段：命中的那几个字染主题色，内置与 skill 一律显示英文名。 */
+function slashCommandNameParts(command: ChatSlashCommand): { text: string; hit: boolean }[] {
+  return splitSlashCommandMatch(command.name, slashQuery.value);
+}
+
 const localModelOptionId = ref("");
 
 function modelOptionIdFromProps(): string {
@@ -1469,10 +1481,9 @@ function removeSlashCommandChip(key: string) {
  * 胶囊上只显示 `/名称`，用户没法判断这条到底会往对话里塞什么；
  * 悬停就能看到原文，包括内置项的英文正文与 skill 的注入文本。
  */
-function slashCommandChipTitle(command: ChatSlashCommand): string {
-  const prompt = String(command.prompt || "").trim();
-  const label = slashCommandLabel(command);
-  return prompt ? `${label}\n\n${prompt}` : label;
+function slashCommandChipTip(command: ChatSlashCommand): string {
+  // 悬停只看这条指令真正会附加进对话的正文，不再复述名字——胶囊里已经有名字了。
+  return String(command.prompt || "").trim();
 }
 
 function applySlashCommand(command: ChatSlashCommand | undefined) {
@@ -1483,7 +1494,17 @@ function applySlashCommand(command: ChatSlashCommand | undefined) {
   const after = range ? current.slice(range.end) : "";
   const nextValue = `${before}${after}`;
   if (range) localChatInput.value = nextValue;
-  emit("attachSlashCommand", command);
+  // 直接动作类指令点下就发生，不挂附件：挂上去反而要用户再点一次发送才会执行。
+  if (command.action === "compact") {
+    emit("trim-conversation");
+  } else if (command.action === "planMode") {
+    // 切换而不是打开：已经是计划模式时再选一次就是退出。
+    emit("update:planModeEnabled", !props.planModeEnabled);
+  } else if (command.action === "wheelchair") {
+    emit("update:wheelchairModeEnabled", !props.wheelchairModeEnabled);
+  } else {
+    emit("attachSlashCommand", command);
+  }
   closeSlashPanel();
   nextTick(() => {
     const el = chatInputRef.value;
@@ -2192,6 +2213,8 @@ watch(
 </script>
 
 <style scoped>
+/* 指令胶囊的悬停提示：正文是多行英文，daisyUI 默认 white-space: normal 会把换行压平，
+   这里放开换行并左对齐，长句才读得下去。 */
 /* 高度由浏览器在正常排版里算：不置 auto、不读 scrollHeight，
    打字时不再触发强制同步布局。上下限写死，超出在框内滚动。 */
 .ecall-chat-composer-input {

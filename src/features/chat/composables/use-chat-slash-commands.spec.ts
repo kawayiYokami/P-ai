@@ -45,9 +45,12 @@ describe("斜杠指令过滤与分组", () => {
     toSkillSlashCommand(skill("code-review")) as ChatSlashCommand,
   ];
 
-  it("内置 4 项按口径顺序排在前面", () => {
+  it("内置 7 项按口径顺序排在前面", () => {
     expect(CHAT_SLASH_BUILTIN_COMMANDS.map((item) => item.name)).toEqual([
+      "plan",
       "goal",
+      "wheel",
+      "compact",
       "teamwork",
       "automation",
       "pai-guide",
@@ -56,12 +59,28 @@ describe("斜杠指令过滤与分组", () => {
 
   it("内置项照搬各自功能在界面上用的图标，skill 统一通用图标", () => {
     expect(CHAT_SLASH_BUILTIN_COMMANDS.map((item) => [item.name, item.icon])).toEqual([
+      ["plan", "quill-write-02"],
       ["goal", "target"],
+      ["wheel", "wheelchair"],
+      ["compact", "history"],
       ["teamwork", "users"],
       ["automation", "refresh-cw"],
       ["pai-guide", "code"],
     ]);
     expect(toSkillSlashCommand(skill("code-review"))?.icon).toBe(SKILL_SLASH_COMMAND_ICON);
+  });
+
+  it("模式切换与压缩是直接动作，其余内置项才挂正文", () => {
+    const actionOf = (name: string) =>
+      CHAT_SLASH_BUILTIN_COMMANDS.find((item) => item.name === name)?.action;
+    expect(actionOf("plan")).toBe("planMode");
+    expect(actionOf("wheel")).toBe("wheelchair");
+    expect(actionOf("compact")).toBe("compact");
+    // 有 action 就不能再挂正文，否则点一下既切换又塞一段死文本。
+    for (const item of CHAT_SLASH_BUILTIN_COMMANDS) {
+      if (item.action) expect(item.prompt).toBeUndefined();
+      else expect(item.prompt).toBeTruthy();
+    }
   });
 
   it("已发送的指令块能反查图标，非指令块返回 undefined", () => {
@@ -73,8 +92,16 @@ describe("斜杠指令过滤与分组", () => {
 
   it("按名称包含匹配，大小写不敏感", () => {
     expect(filterSlashCommands(commands, "REV").map((item) => item.name)).toEqual(["code-review"]);
-    expect(filterSlashCommands(commands, "co").map((item) => item.name)).toEqual(["code-review"]);
+    expect(filterSlashCommands(commands, "co").map((item) => item.name)).toEqual(["compact", "code-review"]);
     expect(filterSlashCommands(commands, "")).toHaveLength(commands.length);
+  });
+
+  it("名称前缀命中排在包含命中前面", () => {
+    const names = filterSlashCommands(commands, "t").map((item) => item.name);
+    // 打 `/t` 想的是 teamwork，不能被只是名字里带 t 的 compact、automation 顶到第一行。
+    expect(names[0], "/t 第一个必须是 teamwork").toBe("teamwork");
+    expect(names.indexOf("compact")).toBeGreaterThan(0);
+    expect(names.indexOf("automation")).toBeGreaterThan(names.indexOf("teamwork"));
   });
 
   it("传了 searchTextOf 就能用中文搜到英文命令名", () => {
@@ -103,10 +130,22 @@ describe("斜杠指令过滤与分组", () => {
     expect(toSkillSlashCommand(skill("legacy"))?.name).toBe("legacy");
   });
 
-  it("skill 正文是英文且首行是命令名", () => {
+  it("skill 正文只有一句英文，不带首行命令名", () => {
+    // 附加进对话的正文不再重复指令名：名字在胶囊上，正文只讲要模型做什么。
     expect(buildSkillSlashCommandPrompt("code-review")).toBe(
-      "/code-review\nApply the `code-review` skill to this request.",
+      "Apply the `code-review` skill to this request.",
     );
     expect(buildSkillSlashCommandPrompt("  ")).toBe("");
+  });
+
+  it("内置指令正文不带首行命令名，反查图标仍认新老两种格式", () => {
+    for (const item of CHAT_SLASH_BUILTIN_COMMANDS) {
+      if (!item.prompt) continue;
+      expect(item.prompt.startsWith("/"), `${item.name} 的正文不该以斜杠开头`).toBe(false);
+      expect(slashCommandIconFromText(item.prompt), "按正文也要能反查到图标").toBe(item.icon);
+    }
+    // 老消息首行是 /名称，保留识别。
+    expect(slashCommandIconFromText("/goal\nCreate a goal for this task.")).toBe("target");
+    expect(slashCommandIconFromText("Apply the `code-review` skill to this request.")).toBe(SKILL_SLASH_COMMAND_ICON);
   });
 });

@@ -1815,7 +1815,10 @@
     "storageRepairPaused": "正在修复聊天索引，已暂停会话调度…",
     "command": "指令",
     "slashCommands": {
+      "plan": { "label": "制定计划", "description": "先写出计划文件，确认后再动手改代码" },
       "goal": { "label": "持续目标", "description": "少询问、勿打扰地跑到目标完成或严格阻塞" },
+      "wheel": { "label": "护航建议", "description": "每轮回复末尾加一条让双方沟通更顺的建议" },
+      "compact": { "label": "压缩上下文", "description": "先压缩本轮上下文再继续，丢掉不再需要的内容" },
       "teamwork": { "label": "组队协作", "description": "你当队长：招人、分活，活优先交给队友做，你只管管理" },
       "automation": { "label": "后台自动化", "description": "交代一件要等的事，它在后台定时查看，一满足就主动来叫你" },
       "paiGuide": { "label": "怎么用 PAI", "description": "不知道怎么用 PAI 就选它：能做什么、概念怎么理解、下一步该点哪" },

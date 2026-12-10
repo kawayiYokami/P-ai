@@ -14,6 +14,15 @@ import type { AppIconName } from "../../shared/icons/icon-map";
  */
 export type ChatSlashCommandKind = "builtin" | "skill";
 
+/**
+ * 内置指令里能直接做掉的那几条：不挂文本，点下就执行。
+ *
+ * `compact` = 立刻压缩本会话；`planMode` / `wheelchair` = 切换对应的模式开关。
+ * 其余内置项（goal / teamwork / automation / pai-guide）都需要模型
+ * 从对话里提炼参数或约束行为，只能挂成正文。
+ */
+export type ChatSlashCommandAction = "compact" | "planMode" | "wheelchair";
+
 export type ChatSlashCommand = {
   /** 菜单项唯一键：`builtin:plan` / `skill:code-review` */
   key: string;
@@ -28,7 +37,9 @@ export type ChatSlashCommand = {
   descriptionKey?: string;
   /** skill 项自己的描述（来自技能元数据，不翻译） */
   description?: string;
-  /** 注入模型的英文正文，首行是 `/名称` */
+  /** 直接做掉的动作；有它就不挂正文，也不出现在附件区 */
+  action?: ChatSlashCommandAction;
+  /** 注入模型的英文正文；直接动作类指令没有正文 */
   prompt?: string;
 };
 
@@ -42,16 +53,40 @@ export type ChatSlashCommandTrigger = {
 /** 内置指令顺序是口径的一部分，不要按字母重排。 */
 export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.freeze([
   {
+    key: "builtin:plan",
+    kind: "builtin",
+    name: "plan",
+    icon: "quill-write-02",
+    labelKey: "chat.slashCommands.plan.label",
+    descriptionKey: "chat.slashCommands.plan.description",
+    action: "planMode",
+  },
+  {
     key: "builtin:goal",
     kind: "builtin",
     name: "goal",
     icon: "target",
     labelKey: "chat.slashCommands.goal.label",
     descriptionKey: "chat.slashCommands.goal.description",
-    prompt: [
-      "/goal",
-      "Create a goal for this task and keep executing it continuously until it is complete.",
-    ].join("\n"),
+    prompt: "Create a goal for this task and keep executing it continuously until it is complete.",
+  },
+  {
+    key: "builtin:wheel",
+    kind: "builtin",
+    name: "wheel",
+    icon: "wheelchair",
+    labelKey: "chat.slashCommands.wheel.label",
+    descriptionKey: "chat.slashCommands.wheel.description",
+    action: "wheelchair",
+  },
+  {
+    key: "builtin:compact",
+    kind: "builtin",
+    name: "compact",
+    icon: "history",
+    labelKey: "chat.slashCommands.compact.label",
+    descriptionKey: "chat.slashCommands.compact.description",
+    action: "compact",
   },
   {
     key: "builtin:teamwork",
@@ -60,10 +95,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     icon: "users",
     labelKey: "chat.slashCommands.teamwork.label",
     descriptionKey: "chat.slashCommands.teamwork.description",
-    prompt: [
-      "/teamwork",
-      "You are the team lead: recruit teammates, assign each of them a share of the work, and complete the objective through teamwork. Let teammates do the work wherever possible — you only manage.",
-    ].join("\n"),
+    prompt: "You are the team lead: recruit teammates, assign each of them a share of the work, and complete the objective through teamwork. Let teammates do the work wherever possible — you only manage.",
   },
   {
     key: "builtin:automation",
@@ -72,10 +104,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     icon: "refresh-cw",
     labelKey: "chat.slashCommands.automation.label",
     descriptionKey: "chat.slashCommands.automation.description",
-    prompt: [
-      "/automation",
-      "Create an automation based on the description I give.",
-    ].join("\n"),
+    prompt: "Create an automation based on the description I give.",
   },
   {
     key: "builtin:pai-guide",
@@ -84,10 +113,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     icon: "code",
     labelKey: "chat.slashCommands.paiGuide.label",
     descriptionKey: "chat.slashCommands.paiGuide.description",
-    prompt: [
-      "/pai-guide",
-      "Using the pai-guide skill, teach me how to use PAI: explain one point at a time and guide me step by step.",
-    ].join("\n"),
+    prompt: "Using the pai-guide skill, teach me how to use PAI: explain one point at a time and guide me step by step.",
   },
 ]);
 
@@ -103,7 +129,7 @@ export const SKILL_SLASH_COMMAND_ICON: AppIconName = "code";
 export function buildSkillSlashCommandPrompt(name: string): string {
   const skillName = String(name || "").trim();
   if (!skillName) return "";
-  return [`/${skillName}`, `Apply the \`${skillName}\` skill to this request.`].join("\n");
+  return `Apply the \`${skillName}\` skill to this request.`;
 }
 
 export function toSkillSlashCommand(skill: SkillSummaryItem): ChatSlashCommand | null {
@@ -124,15 +150,24 @@ export function toSkillSlashCommand(skill: SkillSummaryItem): ChatSlashCommand |
 }
 
 /**
- * 从一条已发送的附加文本块反查图标：首行是 `/名称` 的才是指令块。
- * 内置项按名字查表，认不出的斜杠名按 skill 处理——额外文本块只有指令会以斜杠开头。
+ * 从一条已发送的附加文本块反查图标。
+ *
+ * 新格式的指令块只有正文，按正文比对内置项、按 `Apply the \`技能名\` skill`
+ * 这个固定句式认 skill；老消息的首行是 `/名称`，保留识别不吃历史。
  */
 export function slashCommandIconFromText(text: unknown): AppIconName | undefined {
-  const firstLine = String(text || "").trim().split("\n")[0].trim();
-  if (!/^\/[^\s/]+$/.test(firstLine)) return undefined;
-  const name = firstLine.slice(1);
-  const builtin = CHAT_SLASH_BUILTIN_COMMANDS.find((item) => item.name === name);
-  return builtin ? builtin.icon : SKILL_SLASH_COMMAND_ICON;
+  const content = String(text || "").trim();
+  if (!content) return undefined;
+  const firstLine = content.split("\n")[0].trim();
+  if (/^\/[^\s/]+$/.test(firstLine)) {
+    const name = firstLine.slice(1);
+    const builtin = CHAT_SLASH_BUILTIN_COMMANDS.find((item) => item.name === name);
+    return builtin ? builtin.icon : SKILL_SLASH_COMMAND_ICON;
+  }
+  const matched = CHAT_SLASH_BUILTIN_COMMANDS.find((item) => String(item.prompt || "").trim() === content);
+  if (matched) return matched.icon;
+  if (/^Apply the `[^`]+` skill to this request\.?$/.test(content)) return SKILL_SLASH_COMMAND_ICON;
+  return undefined;
 }
 
 /**
@@ -164,6 +199,51 @@ export function findSlashCommandTrigger(
  * 只有界面层拿得到 `t()`，所以中英文搜索在这里靠它接进来：`/计划` 要能搜到 `plan`。
  * 不传就只按英文命令名匹配（纯函数本身不碰 i18n）。
  */
+/** 拆成「命中前 / 命中段 / 命中后」三段，命中段在界面上染主题色。 */
+export function splitSlashCommandMatch(
+  text: string,
+  query: string,
+): { text: string; hit: boolean }[] {
+  const source = String(text || "");
+  const keyword = String(query || "").trim();
+  if (!source) return [];
+  if (!keyword) return [{ text: source, hit: false }];
+  const index = source.toLowerCase().indexOf(keyword.toLowerCase());
+  // 只命中中文描述时，名称整段照常显示，不高亮。
+  if (index < 0) return [{ text: source, hit: false }];
+  const parts: { text: string; hit: boolean }[] = [];
+  if (index > 0) parts.push({ text: source.slice(0, index), hit: false });
+  parts.push({ text: source.slice(index, index + keyword.length), hit: true });
+  if (index + keyword.length < source.length) {
+    parts.push({ text: source.slice(index + keyword.length), hit: false });
+  }
+  return parts;
+}
+
+/** 命中档位越小越靠前：名称前缀 > 名称包含 > 其他文本（中文名/描述）包含。 */
+const SLASH_MATCH_PREFIX = 0;
+const SLASH_MATCH_CONTAINS = 1;
+const SLASH_MATCH_TEXT = 2;
+
+function rankSlashCommand(
+  command: ChatSlashCommand,
+  keyword: string,
+  searchTextOf?: (command: ChatSlashCommand) => string,
+): number | null {
+  const name = command.name.toLowerCase();
+  // 打 `/t` 想的是 teamwork，不是 compact：前缀命中必须排在包含命中前面。
+  if (name.startsWith(keyword)) return SLASH_MATCH_PREFIX;
+  if (name.includes(keyword)) return SLASH_MATCH_CONTAINS;
+  if (!searchTextOf) return null;
+  return String(searchTextOf(command) || "").toLowerCase().includes(keyword)
+    ? SLASH_MATCH_TEXT
+    : null;
+}
+
+/**
+ * 过滤并排序：前缀命中的排最前，同档内保持传入顺序（内置在前、skill 在后）。
+ * 排序是稳定的，档位相同的两项不会被重排。
+ */
 export function filterSlashCommands(
   commands: ChatSlashCommand[],
   query: string,
@@ -172,11 +252,11 @@ export function filterSlashCommands(
   const list = Array.isArray(commands) ? commands : [];
   const keyword = String(query || "").trim().toLowerCase();
   if (!keyword) return list;
-  return list.filter((item) => {
-    if (item.name.toLowerCase().includes(keyword)) return true;
-    if (!searchTextOf) return false;
-    return String(searchTextOf(item) || "").toLowerCase().includes(keyword);
-  });
+  return list
+    .map((item) => ({ item, rank: rankSlashCommand(item, keyword, searchTextOf) }))
+    .filter((entry): entry is { item: ChatSlashCommand; rank: number } => entry.rank !== null)
+    .sort((left, right) => left.rank - right.rank)
+    .map((entry) => entry.item);
 }
 
 /** 拆成「内置 / 技能」两段，各自保持传入顺序；空段不出现。 */

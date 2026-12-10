@@ -163,7 +163,7 @@ describe("输入框斜杠指令", () => {
 
     const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
     expect(rows.length, "输入 /持续目标 必须能筛出 goal 这一行").toBeGreaterThan(0);
-    expect(rows[0].textContent).toContain("/goal");
+    expect(rows[0].textContent).toContain("goal");
 
     panel.unmount();
   });
@@ -181,7 +181,7 @@ describe("输入框斜杠指令", () => {
 
     expect(panel.query("[data-slash-panel]"), "预输入也要弹出菜单").not.toBeNull();
     const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
-    expect(rows[0]?.textContent).toContain("/goal");
+    expect(rows[0]?.textContent).toContain("goal");
 
     panel.unmount();
   });
@@ -192,7 +192,23 @@ describe("输入框斜杠指令", () => {
 
     const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
     expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toContain("/teamwork");
+    expect(rows[0].textContent).toContain("teamwork");
+
+    panel.unmount();
+  });
+
+  it("行内只有图标、英文指令名和描述，输入的字符染主题色", async () => {
+    const panel = mountComposer();
+    await typeInto(panel, "/go");
+
+    const row = panel.container.querySelector("[data-slash-option-index]");
+    expect(row?.querySelector("svg"), "行首是图标").not.toBeNull();
+    expect(row?.textContent).toContain("goal");
+    expect(row?.textContent, "名称后面不再挂一条 /goal 等宽标签").not.toContain("/goal");
+    const hit = Array.from(row?.querySelectorAll("span") ?? []).find(
+      (el) => el.textContent === "go" && el.classList.contains("text-primary"),
+    );
+    expect(hit, "输入的 go 必须染主题色").toBeTruthy();
 
     panel.unmount();
   });
@@ -208,13 +224,110 @@ describe("输入框斜杠指令", () => {
     expect(panel.attached.value.map((item) => item.name)).toEqual(["goal"]);
     expect(panel.textarea().value, "选中指令不该往输入框里写正文").toBe("");
     const chip = panel.container.querySelector(".badge");
-    expect(chip?.textContent).toContain("/goal");
+    expect(chip?.textContent, "胶囊里不写斜杠，斜杠是输入框的触发符").toContain("goal");
+    expect(chip?.textContent).not.toContain("/goal");
     expect(chip?.querySelector("svg"), "附件区的指令标签也要带图标").not.toBeNull();
-    // 胶囊只显示 /名称，具体注入什么得靠悬停看：title 里要有正文原文。
-    expect(chip?.getAttribute("title"), "悬停必须能看到这条指令真正要注入的正文").toContain(
+    expect(chip?.getAttribute("title"), "不许用原生 title 当提示").toBeNull();
+
+    panel.unmount();
+  });
+
+  it("悬停指令胶囊时弹出不被裁剪的浮层", async () => {
+    vi.useFakeTimers();
+    const panel = mountComposer();
+    await typeInto(panel, "/go");
+    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
+    await nextTick();
+    await nextTick();
+
+    const chip = panel.container.querySelector(".badge");
+    const anchor = chip?.parentElement;
+    expect(anchor, "胶囊必须挂在一个可悬停的锚点上").not.toBeNull();
+    anchor?.dispatchEvent(new Event("mouseenter"));
+    await vi.advanceTimersByTimeAsync(200);
+    await nextTick();
+
+    const tip = document.querySelector('[role="tooltip"]');
+    expect(tip, "悬停必须弹提示").not.toBeNull();
+    expect(tip?.textContent, "提示里是这条指令真正要注入的正文").toContain(
       "Create a goal for this task",
     );
+    // 名字与 /命令名 已经显示在胶囊上，提示里不再复述这两行。
+    expect(tip?.textContent).not.toContain("/goal");
+    expect(tip?.textContent).not.toContain("持续目标");
+    // 关键：伪元素提示会被输入面板的 overflow 容器整块裁掉，浮层必须 teleport 到 body 之外。
+    expect(panel.container.contains(tip), "浮层必须脱离输入面板的裁剪容器").toBe(false);
 
+    anchor?.dispatchEvent(new Event("mouseleave"));
+    await nextTick();
+    expect(document.querySelector('[role="tooltip"]'), "移开就收起").toBeNull();
+
+    panel.unmount();
+    vi.useRealTimers();
+  });
+
+  it("压缩指令点下就执行，不挂附件", async () => {
+    let trimmed = 0;
+    const panel = mountComposer({ onTrimConversation: () => (trimmed += 1) });
+    await typeInto(panel, "/com");
+
+    const row = Array.from(panel.container.querySelectorAll<HTMLButtonElement>("[data-slash-option-index]"))
+      .find((item) => item.textContent?.includes("compact"));
+    expect(row, "/com 要能筛出 compact").toBeTruthy();
+    row?.click();
+    await nextTick();
+    await nextTick();
+
+    expect(trimmed).toBe(1);
+    expect(panel.attached.value).toEqual([]);
+    expect(panel.textarea().value).toBe("");
+
+    panel.unmount();
+  });
+
+  it("计划模式指令是切换：关着点一下开，开着点一下关", async () => {
+    const toggles: boolean[] = [];
+    const offPanel = mountComposer({
+      planModeEnabled: false,
+      "onUpdate:planModeEnabled": (value: boolean) => toggles.push(value),
+    });
+    await typeInto(offPanel, "/pl");
+    const openRow = Array.from(offPanel.container.querySelectorAll<HTMLButtonElement>("[data-slash-option-index]"))
+      .find((item) => item.textContent?.includes("plan"));
+    openRow?.click();
+    await nextTick();
+    expect(toggles, "关着的时候点一下要打开").toEqual([true]);
+    expect(offPanel.attached.value).toEqual([]);
+    offPanel.unmount();
+
+    const onPanel = mountComposer({
+      planModeEnabled: true,
+      "onUpdate:planModeEnabled": (value: boolean) => toggles.push(value),
+    });
+    await typeInto(onPanel, "/pl");
+    const closeRow = Array.from(onPanel.container.querySelectorAll<HTMLButtonElement>("[data-slash-option-index]"))
+      .find((item) => item.textContent?.includes("plan"));
+    closeRow?.click();
+    await nextTick();
+    expect(toggles, "开着的时候点一下要关闭，不是再打开一次").toEqual([true, false]);
+    onPanel.unmount();
+  });
+
+  it("轮椅模式指令同样是切换", async () => {
+    const toggles: boolean[] = [];
+    const panel = mountComposer({
+      wheelchairModeEnabled: true,
+      "onUpdate:wheelchairModeEnabled": (value: boolean) => toggles.push(value),
+    });
+    await typeInto(panel, "/wh");
+    const row = Array.from(panel.container.querySelectorAll<HTMLButtonElement>("[data-slash-option-index]"))
+      .find((item) => item.textContent?.includes("wheel"));
+    expect(row, "/wh 要能筛出 wheel").toBeTruthy();
+    row?.click();
+    await nextTick();
+
+    expect(toggles).toEqual([false]);
+    expect(panel.attached.value).toEqual([]);
     panel.unmount();
   });
 
