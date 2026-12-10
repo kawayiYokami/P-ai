@@ -663,7 +663,7 @@ fn build_user_mention_dispatch_plans(
             });
             continue;
         }
-        // 外部智能体：执行那一步交给 CLI，PAI 侧没有模型可解析，跳过候选校验。
+        // 外部智能体：执行那一步交给外部智能体，PAI 侧没有模型可解析，跳过候选校验。
         // 内置目标的规则原样保留——空列表仍是一条可见的失败原因，不是静默跳过。
         let target_api_config_ids = if target_agent.external.is_some() {
             Vec::new()
@@ -880,7 +880,7 @@ fn resolve_user_async_delegate_plan(
             "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，agentId={target_agent_id}"
         ));
     }
-    // 外部智能体：执行那一步交给 CLI，PAI 侧没有模型可解析，跳过模型列表校验。
+    // 外部智能体：执行那一步交给外部智能体，PAI 侧没有模型可解析，跳过模型列表校验。
     // 这不是「没有模型也凑合跑」——内置智能体缺模型仍然是硬错误，规则原样保留。
     let target_api_config_ids = if target_agent.external.is_some() {
         Vec::new()
@@ -1532,7 +1532,7 @@ async fn submit_chat_message_inner(
         // 会话首选为空时走兜底找默认；有值但不可用时报错，不许替换。
         // 所以这里取的是本轮真正会用的模型；取不到才算「一个可用聊天模型都没有」。
         //
-        // 外部智能体没有 PAI 内置模型可挑：它跑的是 CLI，模型记在人格的 external 段里。
+        // 外部智能体没有 PAI 内置模型可挑：它跑的是外部智能体，模型记在人格的 external 段里。
         // 判据用发送入口那一份（`read_conversation_external_binding`），不另抄一份；
         // 普通会话仍照上面那套取，取不到照旧报错。终局是 Option：外部是 None，不是空串。
         let api_config_id =

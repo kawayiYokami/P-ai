@@ -31,7 +31,7 @@ import {
 
 /**
  * 卡片开关与模型行的守卫：
- * - 开关先能改动：模型发现没回来、或这条 CLI 已跑不起来但仍处于启用态，都要能操作；
+ * - 开关先能改动：模型发现没回来、或这个外部智能体已跑不起来但仍处于启用态，都要能操作；
  * - 开关与模型保存共用一道门闩，不许两个请求同时在途；
  * - 发现状态与已保存选择都在模块级缓存里：卡片只读缓存、emit 带 key，
  *   卡片自己不发起请求（删掉缓存读写或把请求搬回卡片必须红）；
@@ -121,7 +121,7 @@ async function mountCard(
   item: ExternalAgentScanItem,
   options: {
     listeners?: Record<string, (...args: unknown[]) => void>;
-    /** 允许用例改动 key（模拟重扫后 CLI 升级换了版本号） */
+    /** 允许用例改动 key（模拟重扫后外部智能体升级换了版本号） */
     handle?: { modelKey: string };
   } = {},
 ) {
@@ -262,11 +262,11 @@ describe("外部智能体卡片的开关与模型行", () => {
     view.unmount();
   });
 
-  it("已启用但跑不起来的 CLI 仍然能停用", async () => {
+  it("已启用但跑不起来的外部智能体仍然能停用", async () => {
     const view = await mountCard(claudeItem({ available: false, enabledAgentId: "agent-1" }));
 
     expect(view.toggle()?.disabled).toBe(false);
-    // 跑不起来的 CLI 不挂模型行，也就不会为它跑发现
+    // 跑不起来的外部智能体不挂模型行，也就不会为它跑发现
     expect(view.container.querySelector("[data-external-model-row]")).toBeNull();
     expect(view.text()).toContain(i18n.global.t("config.persona.external.unavailableEnabledHint"));
 
@@ -277,7 +277,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     view.unmount();
   });
 
-  it("未启用且跑不起来的 CLI 不能打开开关", async () => {
+  it("未启用且跑不起来的外部智能体不能打开开关", async () => {
     const view = await mountCard(claudeItem({ available: false }));
     expect(view.toggle()?.disabled).toBe(true);
     view.unmount();
@@ -347,7 +347,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     await seedDiscovery(item, { supported: false, models: [] });
     const view = await mountCard(item);
 
-    // 摆一个禁用的下拉是视觉噪音：用户会以为「以后能选」，而这个 CLI 根本没有模型这个概念
+    // 摆一个禁用的下拉是视觉噪音：用户会以为「以后能选」，而这个外部智能体根本没有模型这个概念
     expect(view.container.querySelector("select")).toBeNull();
     expect(view.container.querySelector("[data-model-input]")).toBeNull();
     expect(view.text()).toContain(i18n.global.t("config.persona.external.modelUnsupportedHint"));
@@ -361,7 +361,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     const retries: unknown[] = [];
     const view = await mountCard(item, { listeners: { "onRetry-models": (key: unknown) => retries.push(key) } });
 
-    // 结论是本地探测出来的，CLI 升级后可能变：没有这个按钮就只能重启应用
+    // 结论是本地探测出来的，外部智能体升级后可能变：没有这个按钮就只能重启应用
     const recheck = view.buttonByText(i18n.global.t("config.persona.external.recheckModels"));
     expect(recheck).toBeTruthy();
     recheck?.click();
@@ -370,7 +370,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     view.unmount();
   });
 
-  it("supported: true 且有模型时给下拉，列出 CLI 自报的模型", async () => {
+  it("supported: true 且有模型时给下拉，列出外部智能体自报的模型", async () => {
     const item = claudeItem({ enabledAgentId: "agent-1" });
     await seedDiscovery(item, {
       supported: true,
@@ -382,14 +382,14 @@ describe("外部智能体卡片的开关与模型行", () => {
     const view = await mountCard(item);
 
     const options = (await view.openModelPicker()).map((node) => String(node.textContent || "").trim());
-    // 下拉里摆的是 CLI 自报的备注名（`name`），不是驱动参数里的模型键
+    // 下拉里摆的是外部智能体自报的备注名（`name`），不是驱动参数里的模型键
     expect(options).toContain("Opus");
     expect(options).toContain("Sonnet");
 
     view.unmount();
   });
 
-  it("备注名取 CLI 自报的 name：界面显示商品名，提交与缓存仍用模型键", async () => {
+  it("备注名取外部智能体自报的 name：界面显示商品名，提交与缓存仍用模型键", async () => {
     const item = claudeItem({ enabledAgentId: "agent-1" });
     await seedDiscovery(item, {
       supported: true,
@@ -403,7 +403,7 @@ describe("外部智能体卡片的开关与模型行", () => {
 
     await view.chooseModel("Qwen4-Max");
     await waitFor(() => setModelMock.mock.calls.length >= 1);
-    // 备注名只用于展示：落盘的必须是 CLI 认的那个模型 id，换成名字它会认不出来
+    // 备注名只用于展示：落盘的必须是外部智能体认的那个模型 id，换成名字它会认不出来
     expect(setModelMock).toHaveBeenLastCalledWith({
       agentId: "agent-1",
       model: "qmodel_latest",
@@ -415,7 +415,7 @@ describe("外部智能体卡片的开关与模型行", () => {
     view.unmount();
   });
 
-  it("CLI 没报 name（label 回退成 id）时不写备注名，界面照旧按模型键显示", async () => {
+  it("外部智能体没报 name（label 回退成 id）时不写备注名，界面照旧按模型键显示", async () => {
     const item = claudeItem({ enabledAgentId: "agent-1" });
     await seedDiscovery(item, {
       supported: true,
@@ -539,7 +539,7 @@ describe("外部智能体卡片的开关与模型行", () => {
 
     expect(peekModelSelection(key)).toBe("sonnet");
 
-    // 面板随分类切换整块卸载后重挂：不能显示成「CLI 默认」
+    // 面板随分类切换整块卸载后重挂：不能显示成「外部智能体默认」
     const second = await mountCard(item);
     expect(second.modelPickerText()).toContain("Sonnet");
     second.unmount();

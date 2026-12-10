@@ -221,7 +221,7 @@ impl<'a> Drop for NoApprovalDialogGuard<'a> {
     }
 }
 
-/// 这一次委托由谁执行：内置候选模型，还是人格指定的外部 CLI。
+/// 这一次委托由谁执行：内置候选模型，还是人格指定的外部智能体。
 ///
 /// 在委托开始时判定一次（见 `delegate_run_thread_to_completion`），之后一路带到真正的
 /// 执行点（`send_chat_message_inner` / `run_external_turn`）与正文装配点。中途不再回读
@@ -232,7 +232,7 @@ enum DelegateExecutionTarget<'a> {
     /// 模型 id 用 owned：轮椅追问那条路径在 `spawn` 出来的 'static future 里构造它，
     /// 借用会活不过 spawn 边界。
     Builtin { api_config_id: String },
-    /// 外部：交给 CLI 跑一次，绑定里带着 backend / program / cwd。
+    /// 外部：交给外部智能体跑一次，绑定里带着 backend / program / cwd。
     External { binding: &'a ExternalAgentBinding },
 }
 
@@ -344,7 +344,7 @@ async fn delegate_execute_agent_prompt_limited(
     };
     let noop_channel = tauri::ipc::Channel::new(|_| Ok(()));
     let _guard = NoApprovalDialogGuard::enter(app_state, delegate_conversation_id.to_string());
-    // 外部智能体：执行那一步交给 CLI，不经过内置调度的模型解析与工具循环。
+    // 外部智能体：执行那一步交给外部智能体，不经过内置调度的模型解析与工具循环。
     // 线程创建、归档、状态与根回写仍在 `delegate_run_thread_to_completion` 里统一收口。
     match target {
         DelegateExecutionTarget::External { binding } => {
@@ -399,7 +399,7 @@ async fn delegate_execute_agent_initial_run(
     delegate_conversation_id: &str,
 ) -> Result<SendChatResult, String> {
     // 外部执行只送用户原话：任务书里的 [系统提醒] 段是写给内置子智能体的，
-    // 外部 CLI 自带系统提示，再塞一段等于二次注入。
+    // 外部智能体自带系统提示，再塞一段等于二次注入。
     let prompt_text = match &target {
         DelegateExecutionTarget::External { .. } => delegate.prompt.clone(),
         DelegateExecutionTarget::Builtin { .. } => {
@@ -433,7 +433,7 @@ fn delegate_runtime_thread_touch(
     })
 }
 
-/// 目标智能体的外部执行配置：`Some` 表示执行那一步交给外部 CLI。
+/// 目标智能体的外部执行配置：`Some` 表示执行那一步交给外部智能体。
 ///
 /// 判据取自人格本身，不看会话元数据：委托会话不在正式会话库里，从会话侧读绑定
 /// 只会永远读到 `None`。空 backend 已被 `normalize_agent` 归一成 `None`，
@@ -556,7 +556,7 @@ async fn delegate_run_thread_to_completion(
             ));
         }
     }
-    // 两种执行者显式分开：内置按候选模型逐个试，外部交给 CLI 跑且只跑一次
+    // 两种执行者显式分开：内置按候选模型逐个试，外部交给外部智能体跑且只跑一次
     // （一次委托 = 一条消息 = 一次进程生命周期，失败不换「下一个模型」重跑）。
     // 登记循环里的候选模型只服务内置执行者，外部那条不走它。
     let run_result = if let Some(err) = pre_run_failure {

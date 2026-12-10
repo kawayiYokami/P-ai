@@ -1,6 +1,6 @@
-//! 端到端：起一个假 CLI，跑一轮，验证事件流与取消。
+//! 端到端：起一个假程序，跑一轮，验证事件流与取消。
 //!
-//! 假 CLI 是平台脚本：Windows 用 `.cmd`，Unix 用 `sh`。它不认任何参数，只按行吐
+//! 假程序是平台脚本：Windows 用 `.cmd`，Unix 用 `sh`。它不认任何参数，只按行吐
 //! 预先写好的 stream-json，够验「起进程 → 读行 → 翻译 → 收尾」和「取消杀树」两件事。
 
 #![cfg(windows)]
@@ -34,9 +34,9 @@ fn temp_dir(tag: &str) -> PathBuf {
 /// `.cmd` 必须 CRLF，否则 cmd.exe 会把续行符吃掉。
 fn write_fake_cmd(dir: &Path, body: &str) -> PathBuf {
     let path = dir.join("fake-claude.cmd");
-    let mut file = std::fs::File::create(&path).expect("写假 CLI");
+    let mut file = std::fs::File::create(&path).expect("写假程序");
     file.write_all(body.replace('\n', "\r\n").as_bytes())
-        .expect("写假 CLI 内容");
+        .expect("写假程序内容");
     path
 }
 

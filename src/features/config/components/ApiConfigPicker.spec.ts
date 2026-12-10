@@ -158,7 +158,7 @@ describe("ApiConfigPicker 两档高度菜单", () => {
 
   it("搜索同时认备注名与模型键：输入内部 id 也能搜到那条模型", async () => {
     const labeledModels = [
-      // 备注名（displayName）与模型键刻意不同：CLI 自报的商品名 vs 驱动参数里的 id
+      // 备注名（displayName）与模型键刻意不同：外部智能体自报的商品名 vs 驱动参数里的 id
       { model: "qmodel_latest", displayName: "Qwen4-Max", enableImage: false, enableTools: true, temperature: 0.7, contextWindowTokens: 32000 },
       ...Array.from({ length: 10 }, (_, idx) => ({
         model: `filler-${idx}`,

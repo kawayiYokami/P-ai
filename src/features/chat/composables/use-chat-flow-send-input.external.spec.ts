@@ -6,7 +6,7 @@ import { useChatFlowSendInput } from "./use-chat-flow-send-input";
  * 发送前的本地校验。
  *
  * 这里守的是两句必须同时成立的规则：
- * 1. 外部会话的执行交给 CLI，它没有内部模型配置——不能因为 apiConfigId 为空就把消息吞掉；
+ * 1. 外部会话的执行交给外部智能体，它没有内部模型配置——不能因为 apiConfigId 为空就把消息吞掉；
  * 2. 内置会话缺模型、缺执行者时，必须把原因交回界面，不能静默 return null。
  */
 function setup(options: {

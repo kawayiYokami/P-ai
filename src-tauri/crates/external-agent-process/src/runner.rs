@@ -29,7 +29,7 @@ use external_agent_core::ExternalAgentError;
 #[cfg(windows)]
 use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
 
-/// 起一个 CLI 进程需要的东西。
+/// 起一个外部智能体进程需要的东西。
 #[derive(Debug, Clone)]
 pub struct ProcessSpec {
     pub program: String,
@@ -41,7 +41,7 @@ pub struct ProcessSpec {
 /// 把配置里写的程序名解析成系统真的能执行的东西：一个完整的程序路径。
 ///
 /// Windows 的 `Command` 走 `CreateProcessW`，它不按 `PATHEXT` 展开裸名。npm 全局装的
-/// CLI 在 PATH 里同时躺着 `opencode`（sh 脚本）、`opencode.cmd`、`opencode.ps1`：
+/// 外部智能体在 PATH 里同时躺着 `opencode`（sh 脚本）、`opencode.cmd`、`opencode.ps1`：
 /// 裸名会被命中成那个 sh 脚本，然后以「不是有效的 Win32 应用」失败，错误只指向程序名，
 /// 看不出是解析这一步的问题。所以裸名要自己按 PATH + PATHEXT 找一遍。
 ///
@@ -108,14 +108,14 @@ pub enum ProcessOutcome {
     Failed(String),
 }
 
-/// 一个正在跑的 CLI 进程。
+/// 一个正在运行的外部智能体进程。
 pub struct RunningProcess {
     child: Child,
     stdin: Option<ChildStdin>,
     stdout: BufReader<ChildStdout>,
     /// stderr 的最后若干行。
     ///
-    /// stderr 必须是 `piped`：CLI 启动期的失败（垫片坏了、node 版本不对、命令不存在、
+    /// stderr 必须是 `piped`：外部智能体启动期的失败（垫片坏了、node 版本不对、命令不存在、
     /// 权限被拒）只写在 stderr 里，退回 `null` 时收尾只剩「进程退出码 3」这种没有
     /// 信息量的话，查不出是哪一步没起来。
     ///
@@ -294,7 +294,7 @@ impl RunningProcess {
         }
     }
 
-    /// 关掉 stdin（很多 CLI 靠 stdin EOF 判断输入结束）。
+    /// 关掉 stdin（很多外部智能体靠 stdin EOF 判断输入结束）。
     pub fn close_stdin(&mut self) {
         self.stdin.take();
     }
@@ -370,7 +370,7 @@ impl RunningProcess {
 
 /// stderr 尾部能带进失败原因的总字节上限。
 ///
-/// 行数上限挡不住「把整段 JSON 打成一行」的 CLI：200 行照样能塞满会话正文与日志。
+/// 行数上限挡不住「把整段 JSON 打成一行」的外部智能体：200 行照样能塞满会话正文与日志。
 /// 超了从头部截断，并把省略的行数写出来。
 const STDERR_TAIL_BYTES: usize = 8 * 1024;
 
@@ -652,7 +652,7 @@ mod launch_tests {
         move |candidate: &str| files.iter().any(|file| *file == candidate)
     }
 
-    /// npm 全局装的 CLI 在 PATH 里同时躺着无扩展名垫片和 `.cmd`。
+    /// npm 全局装的程序在 PATH 里同时躺着无扩展名垫片和 `.cmd`。
     ///
     /// 裸名被命中成那个无扩展名文件时，系统只会回一句「不是有效的 Win32 应用」，
     /// 看不出是解析错了。这里钉住：跳过垫片，拿到 `.cmd` 的完整路径。

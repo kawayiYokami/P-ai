@@ -68,7 +68,7 @@ const EXIT_GRACE: Duration = Duration::from_secs(3);
 
 /// dsh 的适配器。
 pub struct DshClient {
-    /// CLI 可执行文件。默认 `dsh`。
+    /// 外部智能体可执行文件。默认 `dsh`。
     pub program: String,
     /// 追加的环境变量。
     pub env: Vec<(String, String)>,

@@ -68,7 +68,7 @@ const props = withDefaults(
   defineProps<{
     queueEvents?: ChatQueueEvent[];
     userPersonaName?: string;
-    /** 外部 CLI 会话：撤回/引导都由 CLI 那边决定，PAI 队列不提供这两个动作 */
+    /** 外部智能体会话：撤回/引导都由外部智能体那边决定，PAI 队列不提供这两个动作 */
     actionsDisabled?: boolean;
   }>(),
   {

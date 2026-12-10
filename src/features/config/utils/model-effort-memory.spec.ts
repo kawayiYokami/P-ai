@@ -77,7 +77,7 @@ describe("resolveModelEffortSelection 思维等级记忆与降级", () => {
   });
 
   it("备注名（displayName）变化不影响分组键，改名后档位记忆仍命中", () => {
-    // 备注名只是展示文案：CLI 升级后换了商品名，用户记住的档位不该跟着失配回落
+    // 备注名只是展示文案：外部智能体升级后换了商品名，用户记住的档位不该跟着失配回落
     const named = (id: string, effort: string, displayName: string): ApiConfigItem =>
       ({ ...item(id, effort), displayName } as ApiConfigItem);
     const before = [named("d", "default", "Qwen4-Max"), named("h", "high", "Qwen4-Max")];

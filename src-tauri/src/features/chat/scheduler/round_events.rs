@@ -60,15 +60,15 @@ fn external_turn_source_message(events: &[ChatPendingEvent]) -> Option<&ChatMess
         })
 }
 
-/// 本轮投递进来、要交给外部 CLI 的正文。
+/// 本轮投递进来、要交给外部智能体 的正文。
 ///
 /// 与 `latest_user_text_from_events` 刻意分开：那个是全项目共用的「本轮用户说了什么」
-/// （只取第一条文本、且 trim），内置提示词依赖它，语义不能动；外部 CLI 收到的是投递
+/// （只取第一条文本、且 trim），内置提示词依赖它，语义不能动；外部智能体 收到的是投递
 /// 进来的那句话本身，同一条消息里多个 text 部分一个都不能丢。
 ///
 /// 优先取最后一条 `user` 消息；没有 `user` 时退到本轮最后一条带文本的消息。
 /// 退这一步是必须的：队员会话里投递进来的是队长的团队来信，它按发件人身份写成
-/// `assistant` 角色（`team_system_message`），对外部 CLI 来说这就是本轮的输入。
+/// `assistant` 角色（`team_system_message`），对外部智能体 来说这就是本轮的输入。
 /// 只看 `user` 会让每一封来信都落到「外部执行需要非空消息正文」，外部队员一封也收不到。
 fn external_turn_prompt_from_events(events: &[ChatPendingEvent]) -> Option<String> {
     external_turn_source_message(events).and_then(message_text_parts)

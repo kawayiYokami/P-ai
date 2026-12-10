@@ -62,7 +62,7 @@ const EXIT_GRACE: Duration = Duration::from_secs(3);
 
 /// Copilot CLI 的适配器。
 pub struct CopilotClient {
-    /// CLI 可执行文件。默认 `copilot`。
+    /// 外部智能体可执行文件。默认 `copilot`。
     pub program: String,
     /// 追加的环境变量。
     pub env: Vec<(String, String)>,

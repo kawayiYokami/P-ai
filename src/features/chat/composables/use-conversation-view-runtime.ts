@@ -47,7 +47,7 @@ type ConversationViewRuntimeOptions = {
   conversationId: Ref<string>;
   apiConfigId: Ref<string>;
   agentId: Ref<string>;
-  /** 当前会话是否由外部 CLI 执行：外部会话没有内部 apiConfigId，发送时不能因此被拦。 */
+  /** 当前会话是否由外部智能体执行：外部会话没有内部 apiConfigId，发送时不能因此被拦。 */
   isExternalSession?: () => boolean;
   subscriptionSlot?: ExclusiveChatViewSubscriptionSlot;
   t: (key: string, params?: Record<string, unknown>) => string;

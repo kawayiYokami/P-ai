@@ -43,7 +43,7 @@ use external_agent_process::{ProcessOutcome, ProcessSpec, RunningProcess};
 
 /// pi 的适配器。
 pub struct PiClient {
-    /// CLI 可执行文件。默认 `pi`。
+    /// 外部智能体可执行文件。默认 `pi`。
     pub program: String,
     /// 追加的环境变量。
     pub env: Vec<(String, String)>,

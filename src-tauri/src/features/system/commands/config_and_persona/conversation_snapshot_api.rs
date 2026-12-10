@@ -107,7 +107,7 @@ struct UnarchivedConversationSummary {
     external_thinking_level: Option<String>,
     /// 这条会话有没有外部执行绑定记录。
     ///
-    /// 用来区分「会话里显式选了 CLI 默认模型」（有绑定、模型为空）与「从没选过」
+    /// 用来区分「会话里显式选了外部智能体默认模型」（有绑定、模型为空）与「从没选过」
     /// （没有绑定、该回落到人格默认值）——两者都表现为模型为空，不能只看模型。
     #[serde(default)]
     external_binding_present: bool,
@@ -773,7 +773,7 @@ fn build_unarchived_conversation_summary_with_kanban(
     );
     let (workspace_label, workspace_root_path) =
         conversation_default_workspace_summary_from_meta_view(state, conversation_meta);
-    // 会话记录的外部模型只有在「人格当前还指向同一个 CLI」时才作数：
+    // 会话记录的外部模型只有在「人格当前还指向同一个外部智能体」时才作数：
     // 人格换了程序，旧绑定就不该继续对外显摆那个模型（执行侧也是这么判的，
     // 见 `read_conversation_external_binding`）。两边口径不齐会让显示与执行再次错位。
     let live_external_binding = live_bindings.for_agent(&conversation_meta.agent_id);

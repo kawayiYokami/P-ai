@@ -153,7 +153,7 @@ const itemsByCacheKey = computed(() => {
 
 function loadModels(key: string, force: boolean) {
   const item = itemsByCacheKey.value.get(key);
-  // 跑不起来的 CLI 没必要为它跑一次最长 20 秒的发现
+  // 跑不起来的外部智能体没必要为它跑一次最长 20 秒的发现
   if (!item || !item.available) return;
   void loadModelEntry(key, { backend: item.backend, program: item.program }, refreshExternalAgentModels, { force });
 }
@@ -184,7 +184,7 @@ const summaryText = computed(() => {
   if (props.error && props.items.length === 0) return t("config.persona.external.summaryFailed");
   if (props.items.length === 0) return t("config.persona.external.scanDone");
   // 有结果时这行不讲条数：下面每个分组标题后面已经带了数量，重复报一遍只是噪音。
-  // 这里留给真正需要读的那件事——PAI 只是驱动这些 CLI，不往里塞任何东西。
+  // 这里留给真正需要读的那件事——PAI 只是驱动这些外部智能体，不往里塞任何东西。
   return t("config.persona.external.nativeHarnessNotice");
 });
 </script>

@@ -1,9 +1,9 @@
-// ==================== 外部 CLI 流式通道 ====================
+// ==================== 外部智能体 流式通道 ====================
 //
 // 与 `send_chat_message_inner` 平行的一条通道：这一轮不走 PAI 调度，把用户原话
-// 交给一个外部 CLI（Claude Code、Codex 等），收它的流，落成一条 assistant 消息。
+// 交给一个外部智能体（Claude Code、Codex 等），收它的流，落成一条 assistant 消息。
 //
-// 外部 CLI 自带内部调度与工具循环，这一层只做四件事：
+// 外部智能体 自带内部调度与工具循环，这一层只做四件事：
 // 落用户消息 → 建 assistant 空壳 → 把事件转成 `AssistantDeltaEvent` 推给前端 → 收尾写最终正文。
 // 轮次、队列、引导、什么时候发下一条，全部归 PAI 调度层，这里不判断。
 //
@@ -21,10 +21,10 @@ use external_agent::{
     ExternalTurnRequest,
 };
 
-/// 停止信号的轮询间隔：外部 CLI 不主动问我们「要不要停」，只能我们自己看。
+/// 停止信号的轮询间隔：外部智能体 不主动问我们「要不要停」，只能我们自己看。
 const EXTERNAL_STOP_POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(200);
 
-/// 一轮外部执行的请求：把这一轮的执行配置（模型与档位）一并交给 CLI。
+/// 一轮外部执行的请求：把这一轮的执行配置（模型与档位）一并交给 外部智能体。
 ///
 /// 这两项来自人格上的 `external`，不来自会话快照（见 `read_conversation_external_binding`）。
 /// ACP 一类不用命令行参数表达模型，它靠会话建好之后的配置项，
@@ -88,13 +88,13 @@ fn pai_mcp_servers_for_turn(
 ///
 /// 判据分三层，顺序不能换：
 ///
-/// 1. **执行者由人格决定**：会话绑定的那个人格带 `external` 且后端可用，这一轮就走外部 CLI；
+/// 1. **执行者由人格决定**：会话绑定的那个人格带 `external` 且后端可用，这一轮就走外部智能体；
 ///    否则内置。不再按「是不是队员会话」分流——用户在主会话里选中外部智能体，就是要求它来跑，
 ///    静默降级成「内置模型扮演它」等于让界面和日志一起说假话。
 /// 2. **执行身份**（backend、program、cwd）从人格的 `external` 现读：人格上换了程序，
 ///    下一轮就按新的起，不在会话上留副本。会话绑定里的 `session_id` 只在这一轮实际要起的
 ///    可执行体与写回那一刻相同时采纳（`same_external_cli_identity`）——换模型或档位不算换
-///    CLI，续接照旧；换了程序就是另一个可执行体，宁可新建。
+///    外部智能体，续接照旧；换了程序就是另一个可执行体，宁可新建。
 /// 3. **模型与档位属于会话**：这条会话选过就以会话记录为准；没选过（首轮）才用智能体上那份
 ///    默认值，并在写回时落到会话。智能体上那份只是「新建时的默认值」。
 ///
@@ -103,7 +103,7 @@ fn pai_mcp_servers_for_turn(
 ///
 /// 人格不是外部智能体（含已撤销、已删除、查不到名单）时返回 `None`，这一轮落回内置执行。
 /// 会话元数据里的旧绑定只当续接 id 的存放处，**绝不作为执行配置**——否则人格删了之后，
-/// 这个会话会一直按旧 backend、旧 program 起 CLI。
+/// 这个会话会一直按旧 backend、旧 program 起 外部智能体。
 fn read_conversation_external_binding(
     state: &AppState,
     conversation_id: &str,
@@ -135,7 +135,7 @@ fn read_conversation_external_binding(
     };
 
     // 续接 id 跟着会话走，但只在「这一轮实际要起的可执行体」没变时接上；
-    // 换了程序就是换了一个 CLI，旧会话 id 在它上面没有意义。
+    // 换了程序就是换了一个 外部智能体，旧会话 id 在它上面没有意义。
     let session_id = meta
         .external_agent
         .as_ref()
@@ -148,7 +148,7 @@ fn read_conversation_external_binding(
     // 并在写回时落到会话上。智能体上那份只是「新建时的默认值」，不再回头覆盖已有会话。
     //
     // 两项的判据不一样，别合并：
-    // - 模型：会话记录为空是有意义的「用 CLI 自己的默认」，所以无条件覆盖。
+    // - 模型：会话记录为空是有意义的「用 外部智能体 自己的默认」，所以无条件覆盖。
     // - 档位：输入区没有档位入口，会话上出现空值只可能是「还没记过」，
     //   这时必须让人格上的默认继续生效，否则人物配的 high 会在首轮之后凭空消失。
     if let Some(stored) = meta
@@ -186,7 +186,7 @@ pub(crate) fn binding_from_spec(spec: &ExternalAgentSpec) -> ExternalAgentBindin
     }
 }
 
-/// 会话上留着的绑定与这一轮要起的 CLI 是不是同一个可执行体。
+/// 会话上留着的绑定与这一轮要起的 外部智能体 是不是同一个可执行体。
 ///
 /// 按「实际会起的程序」比，不按文件名主干：`tools/a/codex.cmd` 与 `tools/b/codex.cmd` 是两个
 /// 不同的可执行体，同名不代表同一个——有差异就宁可新建会话，不拿旧 id 去续别人的会话。
@@ -201,7 +201,7 @@ pub(crate) fn same_external_cli_identity(
         external_cli_target(&fresh.backend, fresh.program.as_deref()),
     ) {
         (Some(stored_target), Some(fresh_target)) => stored_target == fresh_target,
-        // 有一侧根本起不了：不是「同一个 CLI」，不续接。
+        // 有一侧根本起不了：不是「同一个 外部智能体」，不续接。
         _ => false,
     }
 }
@@ -301,7 +301,7 @@ fn external_client_for(
     match backend.as_str() {
         // codebuddy 与 claude 同协议，共用这一个适配器。缺省程序名取 backend 自己：
         // 人格里没写 program 时，codebuddy 必须起 `codebuddy`，不能落回适配器默认的
-        // `claude`——那会安静地跑错一家 CLI。
+        // `claude`——那会安静地跑错一家 外部智能体。
         "claude" | "codebuddy" => {
             let client = ClaudeClient::new().with_program(program.unwrap_or(backend.as_str()));
             Some(Box::new(client))
@@ -376,7 +376,7 @@ fn resolve_delegate_conversation(state: &AppState, conversation_id: &str) -> Opt
 ///
 /// 前两级复用终端、计划工具、工具审查都在用的 `terminal_default_workspace_for_conversation_resolved`：
 /// 它取会话 `shell_workspaces` 里的主项、处理远程联系人会话的自有工作区、没有主工作区时落到助手空间。
-/// 只读 `shell_workspace_path`（锁定根，常态为空）会让 CLI 落到 PAI 进程自己的目录里跑，
+/// 只读 `shell_workspace_path`（锁定根，常态为空）会让 外部智能体 落到 PAI 进程自己的目录里跑，
 /// 改错的地方都不知道在哪。
 fn resolve_external_cwd(
     state: &AppState,
@@ -494,13 +494,13 @@ fn push_round_completed(
 }
 
 /// 跑一轮外部执行：落用户消息、建 assistant 空壳、收流推给前端、收尾落最终正文。
-/// 这一轮要发给外部 CLI 的正文。
+/// 这一轮要发给外部智能体 的正文。
 ///
 /// 四个来源按优先级取：`text` → `displayText` → `parts` 里的文本块 → `extra_text_blocks`。
 /// 前端发消息时正文通常走第三个，前两个都是空的——只读前两个就会得到「正文为空」。
 ///
 /// 判空用 `trim`，交付用原文：首尾空行、段首缩进、多段之间的空行都是用户写下的东西，
-/// 提示词在 CLI 那边会被原样读进去，这里替它裁一刀，等于悄悄改了用户的话。
+/// 提示词在 外部智能体 那边会被原样读进去，这里替它裁一刀，等于悄悄改了用户的话。
 fn external_turn_user_text(input: &SendChatRequest) -> String {
     let payload = &input.payload;
     let non_blank = |value: &&str| !value.trim().is_empty();
@@ -882,7 +882,7 @@ fn resolve_closed_channel_stop(
 /// 读不到输入就算「没收到用量」，不写全 0 的假数据；`0` 本身是合法的真值。
 fn external_usage_octuple(usage: &serde_json::Value) -> Option<[u64; 8]> {
     // 各家字段命名不一定一致：ACP 规范用 camelCase，这里顺手认 snake_case，
-    // 免得换一家 CLI 就整轮用量静默消失。
+    // 免得换一家 外部智能体 就整轮用量静默消失。
     let read = |camel: &str, snake: &str| {
         usage
             .get(camel)
@@ -1035,7 +1035,7 @@ fn external_tool_result_event(id: &str, output: &str, is_error: bool) -> serde_j
 
 /// 外置智能体的待办工具名与步骤数组。
 ///
-/// agy 用 `update_steps`、参数是 `steps[{status, title}]`；其它 CLI 的 TodoWrite 一类是
+/// agy 用 `update_steps`、参数是 `steps[{status, title}]`；其它 外部智能体 的 TodoWrite 一类是
 /// `todos[{status, content}]`。这里按语义认，不按后端写死：名字去掉分隔符后含 `todo`，
 /// 或正好是 `update_steps` 这几种，就算待办工具。认不出来返回 `None`，什么都不做。
 fn external_agent_todo_items(
@@ -1176,7 +1176,7 @@ impl ExternalTurnCollector<'_> {
                 output,
                 is_error,
             } => {
-                // 只存真的结果。调用帧没到时**不**补一条「unknown 调用」：那会把 CLI
+                // 只存真的结果。调用帧没到时**不**补一条「unknown 调用」：那会把 外部智能体
                 // 没发生过的事写进历史；前端对没有对应块的结果本来就静默跳过
                 // （`stream_runtime` 的结果投影找不到工具块时什么都不做），补推一帧
                 // 只会让人在界面上看到一个不存在的工具。宁可这条结果暂不显示，
@@ -1238,7 +1238,7 @@ async fn run_external_turn(
     let request_text = prompt_text_with_attachments(&user_text, &attachments.fallback_lines);
     if request_text.trim().is_empty() && attachments.blocks.is_empty() {
         // trigger_only 的用户消息由调用方落库，正文也只能由调用方带过来。
-        // 少带这一项时要说清是哪一侧缺了，别让后来人猜「是不是 CLI 没回话」。
+        // 少带这一项时要说清是哪一侧缺了，别让后来人猜「是不是 外部智能体 没回话」。
         return Err(if input.trigger_only {
             "外部执行需要非空消息正文：trigger_only 路径由调用方落用户消息，必须同时把本轮原话放进 payload.text。".to_string()
         } else {
@@ -1332,7 +1332,7 @@ async fn run_external_turn(
         )?;
     }
 
-    // 3. 起外部 CLI，边收边推。
+    // 3. 起外部智能体，边收边推。
     let backend = binding.backend.trim();
     let client = external_client_for(backend, binding.program.as_deref(), attachments.blocks)
         .ok_or_else(|| format!("不认识的外部执行后端：{backend}"))?;
@@ -1350,12 +1350,12 @@ async fn run_external_turn(
         .map(ToOwned::to_owned);
     let cancel = tokio_util::sync::CancellationToken::new();
     // 父 future 被丢弃时（上游 abort、同步委托超时掐掉），下面 spawn 出去的 stop_watch
-    // 与 runner 不随它消失：它们会继续等一个永远不会来的停止信号，CLI 进程也就一直跑。
+    // 与 runner 不随它消失：它们会继续等一个永远不会来的停止信号，外部智能体 进程也就一直跑。
     // drop_guard 在这种情况下取消令牌，两条任务自己收口，进程树跟着被杀。
     // 正常返回时它也触发，但那时 runner 已经结束，没有副作用。
     let _cancel_guard = cancel.clone().drop_guard();
 
-    // 停止信号：外部 CLI 不会自己问我们要不要停，只能我们自己盯。
+    // 停止信号：外部智能体 不会自己问我们要不要停，只能我们自己盯。
     // 盯的是本轮 request_id，不是会话——同一会话里上一轮的停止信号不该落到这一轮头上。
     let stop_watch = {
         let state = state.clone();
@@ -1409,7 +1409,7 @@ async fn run_external_turn(
     // 循环的出口就是这一轮的终态：两个分支各自 break 出结论，不存在「先给个默认值再被覆盖」。
     let stop_reason: ExternalStopReason = loop {
         tokio::select! {
-            // CLI 停顿时已攒的正文不能一直卡着：等下一个事件超时就先发出去。
+            // 外部智能体 停顿时已攒的正文不能一直卡着：等下一个事件超时就先发出去。
             event = tokio::time::timeout(DELTA_FLUSH_WINDOW, rx.recv()) => {
                 match event {
                     // 所有事件都从这一个口进去：文本、思考、会话 id、工具调用与结果。
@@ -1459,7 +1459,7 @@ async fn run_external_turn(
     stop_watch.abort();
 
     // 4. 收尾：正文落库 → 续接写回 → 告诉前端。工具事件在到达时就已逐条落盘，
-    //    这里不需要再补写任何一条——补写就是在猜 CLI 没说过的话。
+    //    这里不需要再补写任何一条——补写就是在猜 外部智能体 没说过的话。
     let ExternalTurnCollector {
         text,
         thinking,
@@ -1476,7 +1476,7 @@ async fn run_external_turn(
     };
     // 正文落盘失败在这里记账，不在现场返回：后面还有续接与可见收尾要走。
     let mut finalize_error: Option<String> = None;
-    // 只有思考也算产出：CLI 只回了推理、或者正文被取消而思考已经产出时，那一份思考
+    // 只有思考也算产出：外部智能体 只回了推理、或者正文被取消而思考已经产出时，那一份思考
     // 同样要留在历史里，否则重进会话就什么都没了。
     if text.is_empty()
         && thinking.is_empty()
@@ -1542,7 +1542,7 @@ async fn run_external_turn(
         }
     };
     // 报错只报最要紧的那一条，顺序是「根因 → 产物 → 部分历史 → 下一轮」：
-    // CLI 自己失败是根因；正文没落盘等于这一轮白跑；工具事件缺一段是历史不全；
+    // 外部智能体 自己失败是根因；正文没落盘等于这一轮白跑；工具事件缺一段是历史不全；
     // 续接失败只决定下一轮要不要新开会话。
     let visible_error = failed_message
         .clone()
@@ -1733,7 +1733,7 @@ mod external_cli_target_tests {
     ///
     /// 两半一起才成立：家族决定用哪个适配器（claude → `ClaudeClient`，参数组是
     /// stream-json 双向），程序名决定起哪个可执行体。只对一半就会错配——家族对了但
-    /// 程序名落回适配器默认的 `claude`，就是安静地跑错一家 CLI。
+    /// 程序名落回适配器默认的 `claude`，就是安静地跑错一家 外部智能体。
     #[test]
     fn codebuddy_runs_through_the_claude_family() {
         assert_eq!(

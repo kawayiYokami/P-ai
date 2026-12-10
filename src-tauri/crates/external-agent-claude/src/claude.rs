@@ -18,7 +18,7 @@ use external_agent_process::{ProcessOutcome, ProcessSpec, RunningProcess};
 
 /// Claude Code 的适配器。
 pub struct ClaudeClient {
-    /// CLI 可执行文件。默认 `claude`。
+    /// 外部智能体可执行文件。默认 `claude`。
     pub program: String,
     /// 追加的环境变量。
     pub env: Vec<(String, String)>,
@@ -125,9 +125,9 @@ impl ExternalAgentClient for ClaudeClient {
 
 /// 拼启动参数。续接时补 `--resume`。
 ///
-/// 模型与档位在这一层就交给 CLI：`--model` / `--effort` 只在明确非空时传，
-/// 空值一律不发，让 CLI 自己的默认配置（账号偏好、settings.json）继续生效。
-/// 不做探测、不做重试：取值是否被接受由 CLI 自己判，档位可选值由人格配置那侧收敛。
+/// 模型与档位在这一层就交给外部智能体：`--model` / `--effort` 只在明确非空时传，
+/// 空值一律不发，让外部智能体自己的默认配置（账号偏好、settings.json）继续生效。
+/// 不做探测、不做重试：取值是否被接受由外部智能体自己判，档位可选值由人格配置那侧收敛。
 fn build_args(req: &ExternalTurnRequest) -> Vec<String> {
     let mut args = vec![
         "--print".to_string(),
@@ -136,7 +136,7 @@ fn build_args(req: &ExternalTurnRequest) -> Vec<String> {
         "--input-format".to_string(),
         "stream-json".to_string(),
         "--verbose".to_string(),
-        // 不注入工具、不需要人工批准：外部 agent 只用 CLI 自己的能力。
+        // 不注入工具、不需要人工批准：外部智能体只用它自己的能力。
         "--dangerously-skip-permissions".to_string(),
     ];
     let trimmed = |value: &Option<String>| {
@@ -290,7 +290,7 @@ fn failure_reason(value: &Value) -> String {
             return text.to_string();
         }
     }
-    "外部 CLI 报告执行失败".to_string()
+    "外部智能体报告执行失败".to_string()
 }
 
 /// 工具结果的 `content` 可能是字符串，也可能是内容块数组。
@@ -459,7 +459,7 @@ mod tests {
             thinking_level: None,
             cancel: tokio_util::sync::CancellationToken::new(),
         };
-        // 都没选：命令行里不该出现这两个开关，CLI 自己的配置继续生效。
+        // 都没选：命令行里不该出现这两个开关，外部智能体自己的配置继续生效。
         let args = build_args(&base);
         assert!(!args.iter().any(|arg| arg == "--model"));
         assert!(!args.iter().any(|arg| arg == "--effort"));
@@ -526,7 +526,7 @@ mod tests {
     /// 对端起得来、却不吐终帧就退出，且退出码非 0 时，必须判失败。
     ///
     /// 这条守卫防的是：stdout 一关就当成「答完了、什么都没说」。那样秒退或崩溃的
-    /// 外部 CLI 会变成一条空回复的成功，委托被记成 completed，根会话回「已处理完成」。
+    /// 外部智能体会变成一条空回复的成功，委托被记成 completed，根会话回「已处理完成」。
     #[cfg(windows)]
     #[tokio::test]
     async fn failed_when_cli_exits_without_final_frame() {

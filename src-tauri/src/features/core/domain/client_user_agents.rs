@@ -19,7 +19,7 @@ struct ClientUserAgentPreset {
 
 /// Codex 预设的版本与 User-Agent：逐字对齐 magpie，不自己编。
 /// - 版本：magpie/internal/provider/codex_models.go:30 的 codexClientVersion = "0.159.0"。
-///   magpie 运行期用 newerVersion(本机 CLI 版本, 请求里的 version) 上调；PAI 拿不到
+///   magpie 运行期用 newerVersion(本机 Codex CLI 版本, 请求里的 version) 上调；PAI 拿不到
 ///   本机 Codex CLI 版本，故取该常量。
 /// - UA：magpie/internal/provider/codex_request.go:85-95 的 codexUserAgent .format，
 ///   Windows 形态样本见 magpie/internal/provider/codex_models_test.go:115。

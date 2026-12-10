@@ -1,7 +1,7 @@
 import { reactive } from "vue";
 import type { ExternalAgentBackend, ExternalAgentModelDiscovery } from "../../../../types/app";
 
-/** 一条 CLI 的模型发现状态（缓存条目） */
+/** 一个外部智能体的模型发现状态（缓存条目） */
 export type ExternalAgentModelEntry = {
   discovery: ExternalAgentModelDiscovery | null;
   loading: boolean;
@@ -21,11 +21,11 @@ const EMPTY_ENTRY: ExternalAgentModelEntry = Object.freeze({
  * 为什么放在模块而不是组件里：外部面板会随分类切换整块卸载，卡片更是每次重扫都重建；
  * 发现一次最多要 20 秒（后端超时），状态跟着组件走就等于每次切回来重扫一遍。
  *
- * 为什么 key 里带版本：模型清单本来就跟着 CLI 版本走。升级 CLI 后重扫会拿到新版本号，
+ * 为什么 key 里带版本：模型清单本来就跟着外部智能体版本走。升级外部智能体后重扫会拿到新版本号，
  * 旧 key 自然失配、自动重取；否则「不支持选择模型」这类结论会一直卡到重启应用。
  */
 const entries = reactive(new Map<string, ExternalAgentModelEntry>());
-// 已保存的选择：面板重挂后要能恢复，否则界面显示「CLI 默认」而库里存着别的值
+// 已保存的选择：面板重挂后要能恢复，否则界面显示「外部智能体默认」而库里存着别的值
 const models = reactive(new Map<string, string | null>());
 const thinkings = reactive(new Map<string, string | null>());
 

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isExternalAgentSession } from "./external-agent-session";
 
 /**
- * 守卫：外部 CLI 执行的会话不能再摆 PAI 内部模型选择器。
+ * 守卫：外部智能体执行的会话不能再摆 PAI 内部模型选择器。
  *
  * 判据只有一条——会话绑定的智能体在外部名单里。这条链断过的表现是
  * 「界面照旧显示内部模型」，所以这里的用例都钉住「什么时候必须为真、什么时候必须为假」，

@@ -27,7 +27,7 @@ import { resetExternalAgentModelCache } from "./external-agent-model-cache";
  *    `available: false` 只表示「装了但跑不起来」，前端永远看不到空的 `path`；
  * 3. 重扫失败把已有结果顶掉，界面变成「什么都没扫到」；
  * 4. 模型发现跟着组件走：跑不起来的条目也去发请求、失败的结论没法定点重查、
- *    CLI 升级后（key 里的版本变了）还在用旧结论。
+ *    外部智能体升级后（key 里的版本变了）还在用旧结论。
  */
 
 afterEach(() => {
@@ -193,7 +193,7 @@ describe("外部智能体面板", () => {
     expect(view.text()).toContain(i18n.global.t("config.persona.external.groupUndetected"));
     const undetected = view.cards().find((card) => card.dataset.program === "grok");
     const toggle = undetected?.querySelector<HTMLInputElement>("[data-enable-toggle]");
-    expect(toggle?.disabled, "未检测到的 CLI 不能被启用").toBe(true);
+    expect(toggle?.disabled, "未检测到的外部智能体不能被启用").toBe(true);
     view.unmount();
   });
 
@@ -216,7 +216,7 @@ describe("外部智能体面板", () => {
     const view = await mountPanel({
       items: [item({ program: "claude", backend: "claude", enabledAgentId: "agent-1", available: false })],
     });
-    // 最长 20 秒的发现命令不该花在一个跑不起来的 CLI 上
+    // 最长 20 秒的发现命令不该花在一个跑不起来的外部智能体上
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(refreshMock).not.toHaveBeenCalled();
     view.unmount();
@@ -237,7 +237,7 @@ describe("外部智能体面板", () => {
     view.unmount();
   });
 
-  it("重扫后 CLI 版本变了（缓存 key 变）会为新版本重新取模型", async () => {
+  it("重扫后外部智能体版本变了（缓存 key 变）会为新版本重新取模型", async () => {
     const view = await mountPanel({
       items: [item({ program: "claude", backend: "claude", enabledAgentId: "agent-1", version: "1.0.0" })],
     });
@@ -249,7 +249,7 @@ describe("外部智能体面板", () => {
     ]);
     await waitFor(() => refreshMock.mock.calls.length >= 2);
     expect(refreshMock).toHaveBeenCalledTimes(2);
-    // key 里带版本号就是为这一步：否则升级 CLI 后旧结论会一直卡到重启应用
+    // key 里带版本号就是为这一步：否则升级外部智能体后旧结论会一直卡到重启应用
     const oldKey = externalAgentCacheKey(item({ program: "claude", backend: "claude", version: "1.0.0" }));
     const newKey = externalAgentCacheKey(item({ program: "claude", backend: "claude", version: "2.0.0" }));
     expect(oldKey).not.toBe(newKey);

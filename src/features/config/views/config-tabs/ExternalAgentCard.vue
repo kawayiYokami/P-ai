@@ -10,7 +10,7 @@
         class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-field bg-base-200"
         :class="item.available ? 'text-base-content/70' : item.detected ? 'text-warning' : 'text-base-content/40'"
       >
-        <!-- 有自己品牌图标的就直接用它：这些 CLI 本来就有品牌标记，不另画也不近似 -->
+        <!-- 有自己品牌图标的就直接用它：这些外部智能体本来就有品牌标记，不另画也不近似 -->
         <img
           v-if="logoUrl"
           :src="logoUrl"
@@ -38,7 +38,7 @@
         </p>
       </div>
 
-      <!-- 开关只管「这条 CLI 是不是一个外部智能体」，模型后到 -->
+      <!-- 开关只管「这条扫描项是不是一个外部智能体」，模型后到 -->
       <div class="flex shrink-0 items-center gap-1.5 pt-0.5">
         <span v-if="pending" class="loading loading-spinner loading-xs text-base-content/50"></span>
         <input
@@ -54,7 +54,7 @@
       </div>
     </div>
 
-    <!-- 已启用但跑不起来的 CLI 只能停用：不给模型行，也就不会为它跑 20 秒发现 -->
+    <!-- 已启用但跑不起来的外部智能体只能停用：不给模型行，也就不会为它跑 20 秒发现 -->
     <p v-if="enabled && !item.available" class="text-caption text-warning">
       {{ t("config.persona.external.unavailableEnabledHint") }}
     </p>
@@ -109,7 +109,7 @@ const { t } = useI18n();
 
 const enabled = ref(!!props.item.enabledAgentId);
 const model = ref<string | null>(peekModelSelection(props.modelKey) ?? props.item.model ?? null);
-// 档位独立于 model；缓存与扫描项都没有时落 null = 不覆盖 CLI 自己的配置
+// 档位独立于 model；缓存与扫描项都没有时落 null = 不覆盖外部智能体自己的配置
 const thinking = ref<string | null>(
   peekThinkingSelection(props.modelKey) ?? props.item.thinkingLevel ?? null,
 );
@@ -147,7 +147,7 @@ const EXTERNAL_AGENT_ERROR_TEXT: Record<string, string> = {
   missingAgentId: "缺少智能体标识。",
   agentNotFound: "找不到这个智能体。",
   notExternalAgent: "这个智能体不是外部智能体。",
-  cliNotFound: "找不到这条 CLI。",
+  cliNotFound: "找不到这个外部智能体。",
   storage: "读写外部智能体配置失败。",
 };
 

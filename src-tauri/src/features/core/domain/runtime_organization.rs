@@ -218,7 +218,7 @@ fn available_delegable_target_entries(
     let delegable: Vec<AgentProfile> = agents
         .iter()
         .filter(|agent| {
-            // 外部智能体走自己的 CLI 提示词，没有本地职责字段，不参与草稿判定。
+            // 外部智能体走自己的提示词，没有本地职责字段，不参与草稿判定。
             if agent.external.is_some() {
                 return true;
             }

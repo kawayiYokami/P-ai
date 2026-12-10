@@ -846,7 +846,7 @@ describe("外部智能体设置命令", () => {
     });
   });
 
-  it("不选档位时 null 也要如实传出（后端靠 null 判定不覆盖 CLI 配置）", async () => {
+  it("不选档位时 null 也要如实传出（后端靠 null 判定不覆盖外部智能体配置）", async () => {
     installNativeRuntime();
     invokeMock.mockResolvedValue(undefined);
 

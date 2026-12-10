@@ -1,4 +1,4 @@
-//! ACP 底座：把走 `--acp`（JSON-RPC over stdio）的 CLI 当成一路流式请求来调。
+//! ACP 底座：把走 `--acp`（JSON-RPC over stdio）的外部智能体当成一路流式请求来调。
 //!
 //! 一次 `run_turn` = 一条消息 = 一次执行：
 //!
@@ -7,7 +7,7 @@
 //!        → session/prompt → 读通知直到 prompt 的应答 → 杀进程树
 //! ```
 //!
-//! 每家 CLI 只在 [`AcpClient`] 上填「可执行文件 + 启动参数」，协议收发共用这一份。
+//! 每个外部智能体只在 [`AcpClient`] 上填「可执行文件 + 启动参数」，协议收发共用这一份。
 //! 续接靠对端自己的会话存储（`resume_session_id`），进程关掉不影响下次续接。
 //!
 //! # 谁负责什么
@@ -71,9 +71,9 @@ pub enum AcpPromptAttachment {
     },
 }
 
-/// ACP 客户端。所有走 `--acp` 的 CLI 共用这一份，只换可执行文件与启动参数。
+/// ACP 客户端。所有走 `--acp` 的外部智能体共用这一份，只换可执行文件与启动参数。
 pub struct AcpClient {
-    /// CLI 可执行文件。
+    /// 外部智能体可执行文件。
     pub program: String,
     /// 启动参数，由调用方给全（含 `--acp`），这里不猜。
     pub args: Vec<String>,
@@ -420,7 +420,7 @@ pub fn acp_launch(backend: &str) -> Option<(&'static str, &'static [&'static str
         //
         // 它的 `--model` 不拼命令行，走 ACP 的 `model` 配置项。
         // 已知限制：对端不上报 `model` 配置项时，用户在 PAI 里选的那一档会静默失效、
-        // 退回 CLI 自己的默认。本机没有 devin 可验，兜一层也没法验，先按此口径；
+        // 退回它自己的默认。本机没有 devin 可验，兜一层也没法验，先按此口径；
         // 等真有人用 devin 再决定要不要在命令行兜 `--model`。
         "devin" => Some(("devin", &["acp"])),
         _ => None,
@@ -908,7 +908,7 @@ mod tests {
         assert_eq!(args, &["acp"], "ACP 入口是子命令，不是 --acp 开关");
         assert!(
             !args.iter().any(|arg| arg.starts_with("--acp")),
-            "写成开关会让 CLI 立刻退出"
+            "写成开关会让外部智能体立刻退出"
         );
     }
 

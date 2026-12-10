@@ -191,7 +191,7 @@ pub const CANCEL_GRACE: Duration = Duration::from_secs(2);
 /// 除 `drive` 之外，全部行为都是「拼参数 + 调骨架」；协议状态在
 /// `MuseHandler` 与 `ItemState` 里，与进程无关，因此可以在进程内假对端上测。
 pub struct MuseClient {
-    /// CLI 可执行文件。
+    /// 外部智能体可执行文件。
     pub program: String,
     /// 启动参数，默认 [`LAUNCH_ARGS`]。
     ///

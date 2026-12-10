@@ -29,12 +29,12 @@ pub struct ExternalTurnRequest {
     pub cwd: String,
     /// 非空表示续接这个会话。
     pub resume_session_id: Option<String>,
-    /// 用户在这条 CLI 的清单里选的模型；空表示用它自己的默认。
+    /// 用户在这个外部智能体的清单里选的模型；空表示用它自己的默认。
     ///
     /// 只对 ACP 一类生效：它在会话建立之后用 `session/set_config_option` 写进去，
     /// 不靠命令行参数，所以续接同一会话时也能改。
     pub model: Option<String>,
-    /// 用户选的思考档位；空表示**不覆盖**，让 CLI 自己的配置决定。
+    /// 用户选的思考档位；空表示**不覆盖**，让外部智能体自己的配置决定。
     pub thinking_level: Option<String>,
     /// 取消信号：触发时强杀整个进程树，已推出的事件保留。
     pub cancel: CancellationToken,
@@ -133,7 +133,7 @@ impl std::fmt::Display for ExternalAgentError {
 
 impl std::error::Error for ExternalAgentError {}
 
-/// 一家 CLI 的适配器。一次调用只处理一条消息。
+/// 一个外部智能体的适配器。一次调用只处理一条消息。
 #[async_trait]
 pub trait ExternalAgentClient: Send + Sync {
     /// 跑这一条消息。事件推到 `tx`，返回这次执行怎么结束的。

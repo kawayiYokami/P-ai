@@ -198,9 +198,9 @@
                 Some("plan/demo.md"),
             ),
         )
-        .expect_err("外部 CLI 队员不接受全新上下文分界");
+        .expect_err("外部智能体 队员不接受全新上下文分界");
         assert!(
-            err.contains("外部 CLI") && err.contains("context=keep"),
+            err.contains("外部智能体") && err.contains("context=keep"),
             "错误要说明外部智能体自管上下文并指出改用 context=keep：{err}"
         );
 
@@ -210,9 +210,9 @@
             &team_session_id(&leader.id),
             send_args("worker", "清上下文", TeamSendContext::Fresh, None),
         )
-        .expect_err("外部 CLI 队员不接受不带计划文件的 fresh");
+        .expect_err("外部智能体 队员不接受不带计划文件的 fresh");
         assert!(
-            err.contains("外部 CLI") && err.contains("context=keep"),
+            err.contains("外部智能体") && err.contains("context=keep"),
             "错误要说明外部智能体自管上下文并指出改用 context=keep：{err}"
         );
     }

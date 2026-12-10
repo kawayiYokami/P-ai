@@ -6,7 +6,7 @@ const LAYOUT_DIR_BACKUPS: &str = "backups";
 const LAYOUT_DIR_AGENTS: &str = "agents";
 /// 外部智能体的独立目录，与 `agents/` 平级。
 ///
-/// 外部智能体执行那一步走外部 CLI，和内置/自定义人格不是一类东西，所以磁盘上分家；
+/// 外部智能体执行那一步交给外部智能体，和内置/自定义人格不是一类东西，所以磁盘上分家；
 /// 但读出来仍然合成同一份名单（存储分家、视图合一），免得委托、会话 `agent_id`、
 /// 队员名册这些按 id 找人的地方全都得区分两种人格。
 const LAYOUT_DIR_EXTERNAL_AGENTS: &str = "external_agents";
@@ -1332,7 +1332,7 @@ fn external_program_key(raw: &str) -> String {
         .to_ascii_lowercase()
 }
 
-/// 在已读出的这些人格里，找「已经启用成这个 CLI 的外部智能体」，返回它的人格 id。
+/// 在已读出的这些人格里，找「已经启用成这个外部智能体的那份人格」，返回它的人格 id。
 ///
 /// 判定口径（扫描回填与启用命令共用，两边必须一致）：
 /// - `external.backend` 与传入 `backend` 相等，忽略大小写（手写的 `"ACP"` 与扫描出的
@@ -1341,7 +1341,7 @@ fn external_program_key(raw: &str) -> String {
 ///   人格里存成完整路径、扫描给的是裸文件名，都收敛到同一个键；为 `None` 时视作该
 ///   backend 的默认名，即 `program == backend`。
 ///
-/// 一份 CLI 对应多份人格（用户手工建了两条同 backend+program）时取第一份，并记一条
+/// 一个外部智能体对应多份人格（用户手工建了两条同 backend+program）时取第一份，并记一条
 /// warn——这是重复配置，不是错误，不能让扫描整个失败。
 fn find_enabled_external_agent_id(
     agents: &[AgentProfile],

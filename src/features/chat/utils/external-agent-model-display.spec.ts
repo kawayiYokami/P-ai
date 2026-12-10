@@ -19,7 +19,7 @@ describe("外部模型行显示取值", () => {
     expect(shown.thinkingLevel).toBe("high");
   });
 
-  it("会话里显式选了 CLI 默认模型时显示默认，不回落到人格默认值", () => {
+  it("会话里显式选了外部智能体默认模型时显示默认，不回落到人格默认值", () => {
     const shown = resolveExternalModelDisplay({
       conversationId: "conv-1",
       summaryBindingPresent: true,

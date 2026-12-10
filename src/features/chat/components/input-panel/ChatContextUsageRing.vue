@@ -136,7 +136,7 @@ const props = withDefaults(defineProps<{
   unarchivedConversationItems?: ChatConversationOverviewItem[];
   defaultCreateConversationAgentId?: string;
   personaName?: string;
-  /** 外部 CLI 会话：提示词由 CLI 自己拼，预览与本地压缩都不适用，整组入口随模式切换。
+  /** 外部智能体会话：提示词由外部智能体自己拼，预览与本地压缩都不适用，整组入口随模式切换。
    *  必填：漏传会直接编译报错，而不是静默走本地分支。 */
   externalAgentSession: boolean;
   /** 会话忙（流式中 / 冻结）时清空会与写回抢同一把锁，入口置灰 */

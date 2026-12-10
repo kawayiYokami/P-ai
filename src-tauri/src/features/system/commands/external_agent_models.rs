@@ -1,19 +1,19 @@
-// ==================== 外部 CLI 模型清单发现 ====================
+// ==================== 外部智能体模型清单发现 ====================
 //
-// 给定 backend + program，问那个 CLI「你支持哪些模型」。不写死清单：claude 与 codex
+// 给定 backend + program，问那个外部智能体「你支持哪些模型」。不写死清单：claude 与 codex
 // 都有自己的发现入口，照它们的话回答。
 //
 // # 两条协议
 //
 // - claude：`--print --input-format stream-json --output-format stream-json` 起一个只
-//   用于发现的会话，往 stdin 写一行 `control_request/list_models`，写完关 stdin。CLI 把
+//   用于发现的会话，往 stdin 写一行 `control_request/list_models`，写完关 stdin。外部智能体把
 //   EOF 当作会话结束，自己退出。
 // - codex：`codex debug models`。该子命令 0.122.0 起**默认就输出 JSON**，没有
 //   `--output json` 这个 flag（旧版本传它会在 0.131.0 上静默失败），所以只传两个词。
 //
 // # 为什么不进配置文件
 //
-// 发现只影响「能选什么」，用户选完存的是选中那一项。CLI 升级后清单变了不需要迁移。
+// 发现只影响「能选什么」，用户选完存的是选中那一项。外部智能体升级后清单变了不需要迁移。
 //
 // # 失败口径
 //
@@ -44,17 +44,17 @@ const CODEX_DISCOVERY_TIMEOUT: std::time::Duration = std::time::Duration::from_s
 /// 一个可选模型。
 ///
 /// 也 `Deserialize`：发现结果要落到外部智能体的配置文件里（`external.models`），
-/// 下次开界面直接读配置，不必再起一次 CLI。
+/// 下次开界面直接读配置，不必再启动一次外部智能体。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DiscoveredModel {
-    /// 传给 CLI 的标识。
+    /// 传给外部智能体的标识。
     pub id: String,
     /// 给用户看的名字。
     pub label: String,
-    /// 是不是这条 CLI 的默认模型。清单里最多一条为真。
+    /// 是不是这个外部智能体的默认模型。清单里最多一条为真。
     pub is_default: bool,
-    /// 该模型支持的思考档位；空数组表示这条 CLI 没报，或该模型不吃这个参数。
+    /// 该模型支持的思考档位；空数组表示这个外部智能体没报，或该模型不吃这个参数。
     pub thinking_levels: Vec<ThinkingLevel>,
 }
 
@@ -62,17 +62,17 @@ pub struct DiscoveredModel {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThinkingLevel {
-    /// 传给 CLI 的值（`low` / `high` / ...）。
+    /// 传给外部智能体的值（`low` / `high` / ...）。
     pub value: String,
     /// 给用户看的标签。
     pub label: String,
 }
 
-/// 一条 CLI 的模型清单。
+/// 一个外部智能体的模型清单。
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExternalAgentModels {
-    /// 这条 CLI 是否报告了模型清单。为假时 `models` 一定为空。
+    /// 这个外部智能体是否报告了模型清单。为假时 `models` 一定为空。
     pub supported: bool,
     pub models: Vec<DiscoveredModel>,
 }
@@ -134,7 +134,7 @@ impl From<String> for ExternalAgentModelError {
     }
 }
 
-/// 问一条外部 CLI 它支持哪些模型。
+/// 问一个外部智能体它支持哪些模型。
 ///
 /// `program` 为空时按 `backend` 同名可执行文件去找（`external.program` 就是这么存的）。
 ///
@@ -147,7 +147,7 @@ async fn list_external_agent_models(backend: String, program: String) -> Externa
 
 /// 重新发现一次，并把清单写回那份外部智能体的配置。
 ///
-/// 清单只随 CLI 升级变化，所以存下来之后界面直接读配置，不必每次打开会话都起一次 CLI。
+/// 清单只随外部智能体升级变化，所以存下来之后界面直接读配置，不必每次打开会话都启动一次外部智能体。
 /// 写配置失败不让这次发现失败：清单照样能显示出来，只是下次还得重新问。
 async fn refresh_external_agent_models_inner(
     state: &AppState,
@@ -175,10 +175,10 @@ async fn refresh_external_agent_models(
 /// 改某个外部智能体用的模型与思考档位。
 ///
 /// 按人格 id 精确定位，不靠 backend + program 反查身份：会话本来就知道自己在用哪个
-/// 人格，反查一旦对不上就会落到「新建」分支、或者报一个找不到 CLI 的错——
+/// 人格，反查一旦对不上就会落到「新建」分支、或者报一个找不到外部智能体的错——
 /// 两种结果在界面上都是「点了没反应」，而且看不出为什么。
 ///
-/// `model` 传空表示回到 CLI 自己的默认；`thinking_level` 传空表示不覆盖。
+/// `model` 传空表示回到外部智能体自己的默认；`thinking_level` 传空表示不覆盖。
 #[tauri::command]
 async fn set_external_agent_model(
     agent_id: String,
@@ -280,7 +280,7 @@ struct SetConversationExternalModelInput {
 ///
 /// 档位单独用一个开关控制：`update_thinking_level = false` 表示**不动**会话里现有的档位。
 /// 这条开关不是多余的——输入区的模型选择器不提供档位入口，切换模型时若把档位一并写成
-/// `None`，人物上配的档位（如 high）就会在换模型时被静默清掉，下一轮变成 CLI 默认。
+/// `None`，人物上配的档位（如 high）就会在换模型时被静默清掉，下一轮变成外部智能体默认。
 fn set_conversation_external_model_inner(
     state: &AppState,
     conversation_id: &str,
@@ -312,7 +312,7 @@ fn set_conversation_external_model_inner(
         return Err(ExternalAgentModelError::NotExternalAgent { agent_id });
     };
     let fresh = binding_from_spec(spec);
-    // 会话上记的执行者与人格现配是同一个 CLI 才沿用那份快照（续接 id 在里面）；
+    // 会话上记的执行者与人格现配是同一个外部智能体才沿用那份快照（续接 id 在里面）；
     // 人格上换过程序就按新配置重建，旧 session 在那个程序上没有意义。
     let mut next = match meta.external_agent.clone() {
         Some(stored) if same_external_cli_identity(&stored, &fresh) => stored,
@@ -339,7 +339,7 @@ fn set_conversation_external_model_inner(
 
 /// 把清单写进认人命中那份外部智能体的 `external.models`。
 ///
-/// 没命中就什么都不做：还没启用的 CLI 没有配置可写，发现结果只用于这一刻的展示。
+/// 没命中就什么都不做：还没启用的外部智能体没有配置可写，发现结果只用于这一刻的展示。
 fn write_external_agent_models(
     state: &AppState,
     backend: &str,
@@ -497,7 +497,7 @@ async fn discover_agy_models(program: &str) -> ExternalAgentModels {
 
 /// ACP 握手发现：起一个会话，只读 `session/new` 的应答。
 ///
-/// 这类 CLI 的清单既不在参数里也不在 `initialize` 里，只随会话下发。工作目录用临时目录，
+/// 这类外部智能体的清单既不在参数里也不在 `initialize` 里，只随会话下发。工作目录用临时目录，
 /// 避免在一个真实仓库里起会话时触发对端的工作区初始化。
 async fn discover_acp_handshake_models(program: &str, args: &[&str]) -> ExternalAgentModels {
     let Some(path) = resolve_program_path(program) else {
@@ -549,7 +549,7 @@ fn discovery_workdir(program: &str) -> String {
 /// 从 `session/new` 的应答里取模型清单：`models.availableModels` 优先，`configOptions` 兜底。
 ///
 /// 两种形状都有对端在发——前者是老牌 ACP agent 的口径，后者是新版把清单搬进配置项之后的口径。
-/// 只认一种，遇到另一种就整条 CLI 显示「不支持选模型」。
+/// 只认一种，遇到另一种就整个外部智能体显示「不支持选模型」。
 fn parse_acp_session_models(response: &serde_json::Value) -> Vec<DiscoveredModel> {
     let from_models_block = parse_acp_models_block(response);
     if !from_models_block.is_empty() {
@@ -754,7 +754,7 @@ fn parse_acp_config_models(response: &serde_json::Value) -> Vec<DiscoveredModel>
 
 /// 一次 claude 发现会话的解析结果。
 ///
-/// 分「不支持」与「其它失败」是因为处理方式不同：前者是这条 CLI 太老，记 info 就够；
+/// 分「不支持」与「其它失败」是因为处理方式不同：前者是这个外部智能体太老，记 info 就够；
 /// 后者是我们不认识它的回答，要 warn 出来。
 enum ClaudeAnswer {
     Models(Vec<DiscoveredModel>),
@@ -871,7 +871,7 @@ fn parse_claude_models(stdout: &str) -> ClaudeAnswer {
                 .map(str::trim)
                 .filter(|text| !text.is_empty())
                 .unwrap_or(subtype);
-            // 旧版 CLI 用它自己的话说明没这个 subtype，这与「回答坏了」不是一回事。
+            // 旧版外部智能体用它自己的话说明没这个 subtype，这与「回答坏了」不是一回事。
             if reason
                 .to_ascii_lowercase()
                 .contains("unsupported control request subtype")
@@ -1041,7 +1041,7 @@ async fn discover_codex_models(program: &str, timeout: std::time::Duration) -> E
         return ExternalAgentModels::unsupported();
     }
     if !run.exit_ok {
-        // 0.122.0 之前没有这个子命令，退出码非零是预期内的「这条 CLI 不报清单」。
+        // 0.122.0 之前没有这个子命令，退出码非零是预期内的「这个外部智能体不报清单」。
         runtime_log_info(format!(
             "[外部agent] codex 不报模型清单 program={program} stderr={}",
             head(&run.stderr, 200)
@@ -1070,7 +1070,7 @@ async fn discover_codex_models(program: &str, timeout: std::time::Duration) -> E
 /// 解析 `codex debug models` 的 JSON。
 ///
 /// 只认我们消费的字段，未知键忽略；`visibility: "hide"` 的模型不进清单，清单里第一个
-/// 可见项就是这条 CLI 的默认模型——codex 自己也是这么排的。
+/// 可见项就是这个外部智能体的默认模型——codex 自己也是这么排的。
 fn parse_codex_models(stdout: &str) -> Option<Vec<DiscoveredModel>> {
     let value: serde_json::Value = serde_json::from_str(stdout.trim()).ok()?;
     let rows = value.get("models")?.as_array()?;
@@ -1209,7 +1209,7 @@ async fn run_discovery(
     let job = job_marker(pid);
     let attached = job.is_attached();
 
-    // 请求写完就关 stdin（drop 掉句柄）：CLI 把 EOF 当成会话结束，自己退出，
+    // 请求写完就关 stdin（drop 掉句柄）：外部智能体把 EOF 当成会话结束，自己退出，
     // 不用额外催，也不会有挂着的会话。
     if let Some(payload) = stdin_payload {
         if let Some(mut handle) = child.stdin.take() {
@@ -1305,14 +1305,14 @@ mod external_agent_models_tests {
         dir
     }
 
-    /// 造一个假 CLI 垫片。
+    /// 造一个假程序垫片。
     ///
     /// `.cmd` 必须是 CRLF——LF 结尾的批处理在 cmd.exe 上会在最后一行直接断掉。
     #[cfg(windows)]
     fn stub_script(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
         let path = dir.join(name);
         let content = format!("@echo off\r\n{}\r\n", body.replace('\n', "\r\n"));
-        std::fs::write(&path, content).expect("造假 CLI");
+        std::fs::write(&path, content).expect("造假程序");
         path
     }
 
@@ -1320,7 +1320,7 @@ mod external_agent_models_tests {
     fn stub_script(dir: &std::path::Path, name: &str, body: &str) -> std::path::PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("造假 CLI");
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("造假程序");
         let mut perms = std::fs::metadata(&path).expect("读权限").permissions();
         perms.set_mode(0o755);
         std::fs::set_permissions(&path, perms).expect("加执行位");
@@ -1474,9 +1474,9 @@ mod external_agent_models_tests {
 
         match parse_claude_models(&stdout) {
             ClaudeAnswer::Unsupported(reason) => {
-                assert!(reason.contains("list_models"), "原因要带上 CLI 自己的话");
+                assert!(reason.contains("list_models"), "原因要带上外部智能体自己的话");
             }
-            _ => panic!("旧版 CLI 的「不支持」必须与「回答坏了」分开"),
+            _ => panic!("旧版外部智能体的「不支持」必须与「回答坏了」分开"),
         }
     }
 
@@ -1589,7 +1589,7 @@ mod external_agent_models_tests {
         let frame = claude_frame(serde_json::json!([
             claude_row("sonnet", "claude-sonnet-5", "Sonnet 5", Some(vec!["low"])),
         ]));
-        // 假 CLI 忽略 stdin，直接吐一行应答。
+        // 假程序忽略 stdin，直接吐一行应答。
         let script = stub_script(&dir, "claude.cmd", &format!("echo {frame}"));
 
         let runtime = test_runtime();
@@ -1666,7 +1666,7 @@ mod external_agent_models_tests {
 
     // ── acp 的模型清单 ──────────────────────────────────────────────
 
-    /// 假 ACP CLI：只回答 `initialize` 与 `session/new`，问完就等人关 stdin。
+    /// 假 ACP 程序：只回答 `initialize` 与 `session/new`，问完就等人关 stdin。
     const FAKE_ACP_SOURCE: &str = r#"
 import json
 import sys

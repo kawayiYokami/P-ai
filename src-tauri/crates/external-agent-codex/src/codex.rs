@@ -51,7 +51,7 @@ const INTERRUPT_GRACE: Duration = Duration::from_secs(2);
 
 /// Codex app-server 的适配器。
 pub struct CodexClient {
-    /// CLI 可执行文件。默认 `codex`。
+    /// 外部智能体可执行文件。默认 `codex`。
     pub program: String,
     /// 追加的环境变量。
     pub env: Vec<(String, String)>,

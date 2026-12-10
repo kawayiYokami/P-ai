@@ -323,7 +323,7 @@ mod delegate_dispatch_tests {
     /// 外部智能体传 `model` 必须报错（需求原文：不静默忽略）；不传时正常走外部空候选分支。
     ///
     /// 报错只差一个 `if`，删掉就退化成「假装生效」。所以两边都钉：
-    /// 传了报「外部智能体不接受 model」，不传则候选为空（由 CLI 自定、不是不可委派）。
+    /// 传了报「外部智能体不接受 model」，不传则候选为空（由外部智能体自定、不是不可委派）。
     #[test]
     fn external_delegate_target_model_should_reject_and_empty_without_model() {
         let state = crate::tests::test_chat_runtime_state();
@@ -338,7 +338,7 @@ mod delegate_dispatch_tests {
             current_thread: None,
         };
 
-        // 不传 model：外部目标不被拦死，候选为空（模型由 CLI 自定）。
+        // 不传 model：外部目标不被拦死，候选为空（模型由外部智能体自定）。
         let without_model = resolve_delegate_target_api_config_ids(&state, &preflight, None)
             .expect("不传 model 时外部目标应正常解析为空候选");
         assert!(without_model.is_empty(), "实际: {without_model:?}");
@@ -348,7 +348,7 @@ mod delegate_dispatch_tests {
             .expect("外部目标传 model 必须被拒");
         assert!(rejected.contains("外部智能体不接受 model"), "{rejected}");
 
-        // 不传 model + 外部目标：不拦（外部目标照常可委派，候选由 CLI 自定）。
+        // 不传 model + 外部目标：不拦（外部目标照常可委派，候选由外部智能体自定）。
         assert!(
             delegate_external_target_rejects_model(None, true).is_none(),
             "不传 model 时外部目标不能被拦死"
@@ -494,7 +494,7 @@ fn delegate_target_is_delegable(agent: &AgentProfile) -> bool {
     agent.is_subagent || agent.external.is_some()
 }
 
-/// 外部智能体不接受 `model`：模型由 CLI 自行决定，传了就报错，不静默忽略。
+/// 外部智能体不接受 `model`：模型由外部智能体自行决定，传了就报错，不静默忽略。
 ///
 /// 单源在这里：模型入口与单测都调这一个函数，删掉入口那句判断测试立刻红。
 /// 函数只判「传没传 × 是不是外部目标」两个输入，子智能体传 `model` 是合法用法（强制模型），
@@ -509,7 +509,7 @@ fn delegate_external_target_rejects_model(
     model
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .map(|_| "外部智能体不接受 model：模型由 CLI 自行决定，请去掉 model 参数".to_string())
+        .map(|_| "外部智能体不接受 model：模型由外部智能体自行决定，请去掉 model 参数".to_string())
 }
 
 fn check_and_push_call_stack(
@@ -663,7 +663,7 @@ fn resolve_delegate_target_api_config_ids(
     preflight: &DelegatePreflight,
     session_id: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    // 外部智能体：执行那一步交给 CLI，PAI 侧不需要候选模型。
+    // 外部智能体：执行那一步交给外部智能体，PAI 侧不需要候选模型。
     // 只跳过外部目标的解析；内置目标仍按原规则（非跟随走人格模型、跟随走会话模型兜底）。
     if preflight.target_agent.external.is_some() {
         return Ok(Vec::new());

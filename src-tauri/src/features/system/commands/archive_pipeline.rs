@@ -1231,7 +1231,7 @@ fn build_external_context_cleared_message() -> ChatMessage {
         created_at: now_iso(),
         speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
         parts: vec![MessagePart::Text {
-            text: "## 上下文已清空\n\n- 下一轮将在 CLI 侧开启新会话，不再携带此前对话记忆。"
+            text: "## 上下文已清空\n\n- 下一轮将在外部智能体侧开启新会话，不再携带此前对话记忆。"
                 .to_string(),
             reasoning_content: None,
         }],

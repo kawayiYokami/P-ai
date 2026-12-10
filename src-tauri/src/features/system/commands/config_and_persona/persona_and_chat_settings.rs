@@ -1313,12 +1313,12 @@ fn set_agent_primary_api_config_inner(
 
 /// 启用 / 停用外部智能体时的失败分类。
 ///
-/// 第一类需要展示给用户（找不到 CLI），第二类是内部缺陷：读写人格配置失败。
+/// 第一类需要展示给用户（找不到外部智能体），第二类是内部缺陷：读写人格配置失败。
 /// 不用 `String` 承载，是因为调用方要按类别决定提示文案与能否重试，而不是解析文本。
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase", tag = "kind")]
 enum ExternalAgentToggleError {
-    /// 找不到这条 CLI：名字在 PATH 上解析不到，也不是一个存在的绝对路径。
+    /// 找不到这个外部智能体：名字在 PATH 上解析不到，也不是一个存在的绝对路径。
     CliNotFound { backend: String, program: String },
     /// 读写人格配置失败（内部缺陷）。
     Storage { message: String },
@@ -1328,7 +1328,7 @@ impl std::fmt::Display for ExternalAgentToggleError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::CliNotFound { backend, program } => {
-                write!(f, "找不到外部 CLI：backend={backend} program={program}")
+                write!(f, "找不到外部智能体：backend={backend} program={program}")
             }
             Self::Storage { message } => write!(f, "读写人格配置失败：{message}"),
         }
@@ -1359,7 +1359,7 @@ struct SetExternalAgentEnabledInput {
     enabled: bool,
 }
 
-/// 启用或停用一条外部 CLI 对应的外部智能体。
+/// 启用或停用一条外部智能体对应的外部智能体。
 ///
 /// 外部智能体就是一个智能体：启用＝往 `config/external_agents/` 写一份 `external` 有值的
 /// `AgentProfile`，停用＝删掉那份。认人靠 `external.backend + external.program`，
@@ -1425,7 +1425,7 @@ fn set_external_agent_enabled_inner(
                 };
                 spec.model = model;
                 spec.thinking_level = thinking_level;
-                // 认人比的是文件名主干，所以同一 CLI 的两份安装（`…/npm/codex.cmd` 与
+                // 认人比的是文件名主干，所以同一个外部智能体的两份安装（`…/npm/codex.cmd` 与
                 // `C:\tools\codex\codex.cmd`）会被认成同一条。若不把 program 换成这次传入的
                 // 那个，启用第二份时会报成功而实际一直拉起第一份。
                 if !program.is_empty() {
@@ -1434,7 +1434,7 @@ fn set_external_agent_enabled_inner(
                 state_write_agents_cached(state, &agents)?;
             }
             None => {
-                // 只有新建才需要确认这条 CLI 真能跑。已经在用的那份往往只把可执行文件名
+                // 只有新建才需要确认这个外部智能体真能跑。已经在用的那份往往只把可执行文件名
                 // 记在 `program` 上（甚至没记），改个模型不该因为解析不到路径就失败——
                 // 那样界面点了保存什么都不会变，而且看不出为什么。
                 if resolve_program_path(&program).is_none() {
@@ -1532,7 +1532,7 @@ fn build_external_agent(
     let value = serde_json::json!({
         "id": format!("agent-{}", uuid::Uuid::new_v4()),
         "name": display_name,
-        // 外部 CLI 自带提示词体系，这里不塞东西。
+        // 外部智能体自带提示词体系，这里不塞东西。
         "systemPrompt": "",
         "external": {
             "backend": backend,

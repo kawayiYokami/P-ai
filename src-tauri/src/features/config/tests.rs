@@ -2853,7 +2853,7 @@ maxOutputTokens = 8192
         assert_eq!(external["thinkingLevel"], "medium");
 
         // 没设 model / thinkingLevel 就不该写出这两个键：读盘的人靠「键在不在」
-        // 判断是否覆盖 CLI 自己的默认，`null` 与「没写」的语义必须分得开。
+        // 判断是否覆盖外部智能体自己的默认，`null` 与「没写」的语义必须分得开。
         let without_overrides: AgentProfile = serde_json::from_str(
             "{\"id\":\"b\",\"name\":\"B\",\"systemPrompt\":\"p\",\
              \"external\":{\"backend\":\"codex\",\"program\":\"codex.cmd\"}}",
@@ -2901,7 +2901,7 @@ maxOutputTokens = 8192
             .count()
     }
 
-    /// 测试用假 CLI：绝对路径 + 真实存在的文件，`resolve_program_path` 对显式路径判存在。
+    /// 测试用假程序：绝对路径 + 真实存在的文件，`resolve_program_path` 对显式路径判存在。
     fn fake_external_cli(name: &str) -> String {
         let path = std::env::temp_dir().join(format!("eca-fake-cli-{}-{name}.exe", Uuid::new_v4()));
         std::fs::write(&path, b"fake cli").expect("write fake cli");
@@ -2965,7 +2965,7 @@ maxOutputTokens = 8192
 
     #[test]
     fn discovered_models_should_land_in_the_agent_config() {
-        // 清单存进配置文件：会话输入区直接读它渲染，不必每次开会话都起一次 CLI。
+        // 清单存进配置文件：会话输入区直接读它渲染，不必每次开会话都起一次外部智能体。
         let state = config_test_state();
         let program = fake_external_cli("acp");
         crate::set_external_agent_enabled_inner(&state, "acp", &program, "外部 M", None, None, true)
@@ -3377,7 +3377,7 @@ maxOutputTokens = 8192
         let program_path = fake_external_cli("codex");
         let program_name = std::path::Path::new(&program_path)
             .file_name()
-            .expect("假 CLI 有文件名")
+            .expect("假程序有文件名")
             .to_string_lossy()
             .to_string();
         let hand_written: AgentProfile = serde_json::from_value(serde_json::json!({
@@ -3411,10 +3411,10 @@ maxOutputTokens = 8192
                     .is_some_and(|spec| spec.backend.eq_ignore_ascii_case("codex"))
             })
             .collect();
-        assert_eq!(externals.len(), 1, "同一份 CLI 不该被认成两条");
+        assert_eq!(externals.len(), 1, "同一个外部智能体不该被认成两条");
         assert_eq!(externals[0].id, "agent-hand-written", "命中的必须是原来那份");
         assert_eq!(externals[0].name, "手写的 Codex", "名字是用户的编辑成果，不能被覆盖");
-        // 命中后要把 program 换成这次传入的那个：同一 CLI 装两份时，不换就一直拉起旧的。
+        // 命中后要把 program 换成这次传入的那个：同一个外部智能体装两份时，不换就一直拉起旧的。
         assert_eq!(
             externals[0]
                 .external
@@ -3444,7 +3444,7 @@ maxOutputTokens = 8192
             None,
             true,
         )
-        .expect_err("找不到 CLI 必须报错");
+        .expect_err("找不到外部智能体必须报错");
         assert!(
             matches!(err, crate::ExternalAgentToggleError::CliNotFound { .. }),
             "实际 {err:?}"

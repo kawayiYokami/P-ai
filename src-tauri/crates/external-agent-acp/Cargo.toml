@@ -2,7 +2,7 @@
 name = "external-agent-acp"
 version = "0.1.0"
 edition = "2021"
-description = "ACP 协议族适配器：一份实现覆盖所有走 ACP 的 CLI"
+description = "ACP 协议族适配器：一份实现覆盖所有走 ACP 的外部智能体"
 publish = false
 
 [dependencies]

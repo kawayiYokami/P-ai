@@ -114,7 +114,7 @@ fn ide_chat_set_external_agent_enabled_for_web_settings(
     ide_chat_serialize(())
 }
 
-/// 扫描本机已安装的外部 CLI：Web 端与桌面端同一条实现。
+/// 扫描本机已安装的外部智能体：Web 端与桌面端同一条实现。
 ///
 /// 与桌面命令一样要卸载：每个候选都把 PATH 逐目录 read_dir 找可执行文件，
 /// 留在 tokio worker 上会堵住同一批调度。

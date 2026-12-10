@@ -966,8 +966,8 @@ const sideChatSubscriptionSlot = createExclusiveChatViewSubscriptionSlot();
 // 队员面板是独立面板，需要自己的独占订阅槽；与追问面板共用会互相顶掉
 const teamMemberSubscriptionSlot = createExclusiveChatViewSubscriptionSlot();
 /**
- * 外部 CLI 执行者的智能体 id 集合。
- * 这些智能体的会话由 CLI 执行，模型与档位由 CLI 决定，输入区不摆内部模型选择器。
+ * 外部智能体执行者的智能体 id 集合。
+ * 这些智能体的会话由外部智能体执行，模型与档位由它决定，输入区不摆内部模型选择器。
  */
 const externalAgentIds = computed(() =>
   (props.personas || [])
@@ -978,8 +978,8 @@ const externalAgentIds = computed(() =>
 /**
  * 外部智能体配置，按智能体 id 索引。
  *
- * 输入区要摆「这条 CLI 自己的模型清单」，清单就存在这份配置里（`external.models`），
- * 不必每次开会话再起一次 CLI 去问。
+ * 输入区要摆「这个外部智能体自己的模型清单」，清单就存在这份配置里（`external.models`），
+ * 不必每次开会话再起一次外部智能体去问。
  */
 const externalAgentSpecs = computed(() => {
   const specs: Record<string, NonNullable<PersonaProfile["external"]>> = {};

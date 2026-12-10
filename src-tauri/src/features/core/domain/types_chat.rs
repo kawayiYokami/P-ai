@@ -100,7 +100,7 @@ struct AgentProfile {
     /// 内置组织边里保留 support 是组织归属，不代表它能被 delegate 选中。
     #[serde(default)]
     child_agent_ids: Vec<String>,
-    /// 外部智能体：`Some` 表示这个智能体「执行那一步」交给外部 CLI，`None` 是内置。
+    /// 外部智能体：`Some` 表示这个智能体「执行那一步」交给外部智能体，`None` 是内置。
     ///
     /// 标记挂在人格上而不是会话上：外部智能体就是一个智能体，区别只在执行者是谁。
     /// 序列化时省略 `None`，让老的人格文件在升级后一个字节都不用改。
@@ -117,23 +117,23 @@ struct AgentProfile {
 struct ExternalAgentSpec {
     /// claude | codex | acp
     backend: String,
-    /// CLI 可执行文件名；None 时用该 backend 的默认名
+    /// 外部智能体 可执行文件名；None 时用该 backend 的默认名
     program: Option<String>,
     /// 工作目录；None 时用会话工作区
     cwd: Option<String>,
-    /// 该智能体使用的模型；`None` 表示用 CLI 自己的默认。
+    /// 该智能体使用的模型；`None` 表示用 外部智能体 自己的默认。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
-    /// 该智能体使用的思考档位；`None` 表示**不覆盖**，让本地 CLI 自己配置决定用哪一档。
+    /// 该智能体使用的思考档位；`None` 表示**不覆盖**，让本地 外部智能体 自己配置决定用哪一档。
     ///
-    /// 不并进 `model`：`model` 要原样传给 CLI，拼成 `opus:high` 之后每个消费点都得拆一次，
+    /// 不并进 `model`：`model` 要原样传给 外部智能体，拼成 `opus:high` 之后每个消费点都得拆一次，
     /// 拆错还不报错。「不覆盖」与「显式指定某个默认档」是两件事，别归一成同一个值。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     thinking_level: Option<String>,
-    /// 这条 CLI 上次自报的可用模型清单。
+    /// 这条 外部智能体 上次自报的可用模型清单。
     ///
-    /// 落在这里而不是每次现问：清单只随 CLI 升级变化，界面每次打开都起一次 CLI 去问
-    /// 既慢又要求它当场可用。取不到时保持空，界面就只给「用 CLI 默认」这一项。
+    /// 落在这里而不是每次现问：清单只随 外部智能体 升级变化，界面每次打开都起一次 外部智能体 去问
+    /// 既慢又要求它当场可用。取不到时保持空，界面就只给「用 外部智能体 默认」这一项。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     models: Vec<DiscoveredModel>,
 }
@@ -1023,25 +1023,25 @@ fn extract_chapter_marks_from_message(message: &ChatMessage) -> Vec<Conversation
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExternalAgentBinding {
-    /// 用哪一家 CLI，如 `claude`。
+    /// 用哪一家 外部智能体，如 `claude`。
     backend: String,
-    /// CLI 可执行文件；空则用该家默认值。
+    /// 外部智能体 可执行文件；空则用该家默认值。
     #[serde(default)]
     program: Option<String>,
     /// 工作目录；空则取会话的工作区路径，再空则取进程当前目录。
     #[serde(default)]
     cwd: Option<String>,
-    /// 外部 CLI 那边记住的会话 id，用于下一次续接。
+    /// 外部智能体 那边记住的会话 id，用于下一次续接。
     #[serde(default)]
     session_id: Option<String>,
-    /// 这条会话要传给 CLI 的模型；空表示用它自己的默认。
+    /// 这条会话要传给 外部智能体 的模型；空表示用它自己的默认。
     ///
     /// 模型与档位都属于**会话**：这里记的是这条会话最近一次的选择，执行时以它为准；
     /// 人格上的 `external.model` 只是新建会话时的默认值，不回头覆盖已有会话。
-    /// 换模型不算换 CLI（见 `same_external_cli_identity`），续接 id 照旧。
+    /// 换模型不算换 外部智能体（见 `same_external_cli_identity`），续接 id 照旧。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model: Option<String>,
-    /// 这条会话要传给 CLI 的思考档位；空表示不覆盖。
+    /// 这条会话要传给 外部智能体 的思考档位；空表示不覆盖。
     ///
     /// 与 `model` 同一口径：会话级记录，人格上那份只是默认值。
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1133,7 +1133,7 @@ struct Conversation {
     loaded_mcp_tools: Vec<String>,
     #[serde(default)]
     last_error: Option<String>,
-    /// 外部智能体绑定：非空表示这个会话走外部 CLI 通道，不走 PAI 调度。
+    /// 外部智能体绑定：非空表示这个会话走外部智能体 通道，不走 PAI 调度。
     /// 普通会话恒为空——普通会话永远走 `send_chat_message_inner`。
     #[serde(default)]
     external_agent: Option<ExternalAgentBinding>,

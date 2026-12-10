@@ -231,7 +231,7 @@ pub(crate) fn mark_queue_event_guided(
 ///
 /// 外部执行器没有内置模型的「工具切点」，只能借 `run_external_turn` 的 stop_watch：
 /// 它盯本轮 request_id，命中后 cancel 令牌触发（ACP 先发 `session/cancel`，
-/// CLI 直接杀进程树）。注意打断不等于出队——引导事件仍留在队列里，
+/// 外部智能体直接杀进程树）。注意打断不等于出队——引导事件仍留在队列里，
 /// 必须等这一轮流真正收尾（`run_external_turn` 返回、会话回到 Idle、
 /// claim 释放）后，才由 `dispatch_hook_chat_check_continuation` 里的
 /// `claim_guided_queue_events_for_conversation` 取走重发。
@@ -307,7 +307,7 @@ fn claim_guided_queue_events_for_conversation(
     conversation_id: &str,
 ) -> Result<Vec<ChatPendingEvent>, String> {
     let trimmed_conversation_id = conversation_id.trim();
-    // 外部智能体一次只消费一条引导：一个批次只会把最后一条用户消息交给 CLI，
+    // 外部智能体一次只消费一条引导：一个批次只会把最后一条用户消息交给外部智能体，
     // 合批等于把前面几条悄悄丢掉。判据在拿队列锁之前算——它读的是会话元数据、人格与
     // 联调登记，不进队列锁的临界段，两把锁的持有时序不交叉。
     let external_executor =

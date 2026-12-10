@@ -592,7 +592,7 @@ export function useChatWindowApp() {
     setStatusError,
     personas,
     /**
-     * 当前会话是否由外部 CLI 执行。
+     * 当前会话是否由外部智能体执行。
      *
      * 判据和输入区一致：会话绑定的人格带 `external`。发送那一步要靠它放行
      * 「外部会话没有内部模型配置」这种情况，否则消息在本地就被拦掉，后端收不到。

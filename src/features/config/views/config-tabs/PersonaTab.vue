@@ -446,7 +446,7 @@ onMounted(() => {
 type PersonaCategoryTab = "custom" | "preset" | "external";
 const activeCategoryTab = ref<PersonaCategoryTab>("custom");
 
-// ==================== 外部智能体：本机 CLI 扫描 ====================
+// ==================== 外部智能体：本机扫描 ====================
 // 只在本页展示「本机有什么」，不提供任何绑定会话或切换执行者的入口。
 const externalAgents = ref<ExternalAgentScanItem[]>([]);
 const externalScanning = ref(false);

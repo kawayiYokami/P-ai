@@ -414,7 +414,7 @@ pub(super) struct ConversationShardMeta {
     /// 章节标记列表（由 mark_chapter 工具写入，随会话元数据落盘与下发）。
     #[serde(default)]
     chapters: Vec<ConversationChapterMark>,
-    /// 外部智能体绑定：非空表示这个会话走外部 CLI 通道。
+    /// 外部智能体绑定：非空表示这个会话走外部智能体通道。
     #[serde(default)]
     external_agent: Option<ExternalAgentBinding>,
 }

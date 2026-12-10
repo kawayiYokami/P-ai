@@ -1,6 +1,6 @@
-// ==================== 外部 CLI 扫描 ====================
+// ==================== 外部智能体扫描 ====================
 //
-// 扫出本机装了哪些外部 CLI，供前端「外部智能体」页展示。只读：不装、不写配置、
+// 扫出本机装了哪些外部智能体，供前端「外部智能体」页展示。只读：不装、不写配置、
 // 不持久化，每次调用现扫。
 //
 // # 为什么候选清单写死在后端
@@ -11,7 +11,7 @@
 // # 进程树
 //
 // 这一轮**不启动任何候选进程**，只做 PATH 解析：一次点击要过 5 条候选，而它们大多是
-// Node CLI（冷启动数秒到十几秒），绑在扫描链路上就是「点一下卡十几秒」。版本要真跑一次
+// Node 程序（冷启动数秒到十几秒），绑在扫描链路上就是「点一下卡十几秒」。版本要真跑一次
 // 才知道，不属于「本机装了什么」这个问题的答案。
 //
 // 收尸能力（`Reaped` / `kill_tree_after_timeout`）留在这里给真正起进程的地方用：
@@ -24,7 +24,7 @@
 // 但它们只回答「在不在」、且不解析 npm 垫片那一类 `.cmd`。这里需要「解析到绝对路径 +
 // 按 `program_extensions` 的白名单展开扩展名」，所以自带一份。这是一个已知的重复点。
 
-/// 一份外部 CLI 候选。
+/// 一份外部智能体候选。
 struct ExternalAgentCandidate {
     /// 对应的适配器：claude | codex | acp
     backend: &'static str,
@@ -147,7 +147,7 @@ const KILL_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 /// 收尸轮询的上限。超过这个时间还没归零就照实报数字，不假装干净。
 const KILL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
 
-/// 扫到的一份外部 CLI。
+/// 扫到的一份外部智能体。
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DetectedExternalAgent {
@@ -166,20 +166,20 @@ struct DetectedExternalAgent {
     /// 候选表列的是「PAI 支持什么」，这份结果列的是「本机有什么」：没装的也要返回，
     /// 前端把它们放进「未检测到」那一组，以禁用态显示，而不是整条不出现。
     detected: bool,
-    /// 这份 CLI 现在能不能用。扫描阶段等于 `detected`——只回答「路径解析到了没有」。
+    /// 这个外部智能体现在能不能用。扫描阶段等于 `detected`——只回答「路径解析到了没有」。
     ///
     /// 「装了但跑不起来」需要真跑一次才知道，那是版本探测那条慢速通道的结论，
     /// 不在一次点击的路径上。
     available: bool,
-    /// 如果本机已经有一条外部智能体对应这个 CLI，给它的人格 id；没有就是 None。
+    /// 如果本机已经有一个人格启用成这个外部智能体，给它的人格 id；没有就是 None。
     enabled_agent_id: Option<String>,
     /// 已启用时那份人格上绑定的模型，给模型行的初始值用；没启用或没绑就是 None。
     model: Option<String>,
-    /// 已启用时那份人格上绑定的思考档位；`None` 表示不覆盖，由 CLI 自己的配置决定。
+    /// 已启用时那份人格上绑定的思考档位；`None` 表示不覆盖，由外部智能体自己的配置决定。
     thinking_level: Option<String>,
 }
 
-/// 扫一遍本机的外部 CLI。
+/// 扫一遍本机的外部智能体。
 ///
 /// 返回**候选表里的全部条目**，本机没有的也在里面（`detected = false`、`path` 为空）。
 /// 这个页面既要回答「本机有什么」，也要让人看见「PAI 还支持什么、缺哪一家」——
@@ -197,7 +197,7 @@ async fn scan_external_agents(app: AppHandle) -> Vec<DetectedExternalAgent> {
     })
     .await;
     found.unwrap_or_else(|err| {
-        runtime_log_error(format!("[外部agent] 失败 任务=扫描外部CLI 异常={err}"));
+        runtime_log_error(format!("[外部agent] 失败 任务=扫描外部智能体 异常={err}"));
         Vec::new()
     })
 }
@@ -213,7 +213,7 @@ fn scan_external_agents_inner(state: &AppState) -> Vec<DetectedExternalAgent> {
         .collect();
 
     runtime_log_info(format!(
-        "[外部agent] 外部 CLI 扫描完成 候选数={} 命中数={} 耗时={}ms",
+        "[外部agent] 外部智能体扫描完成 候选数={} 命中数={} 耗时={}ms",
         EXTERNAL_AGENT_CANDIDATES.len(),
         found.iter().filter(|item| item.detected).count(),
         started.elapsed().as_millis()
@@ -252,7 +252,7 @@ fn apply_enabled_agent_values(detected: &mut [DetectedExternalAgent], agents: &[
 
 /// 探测一份候选。**只做 LookPath**，不启动对方的进程。
 ///
-/// 这里刻意不跑 `--version`：点一次「重新扫描」要过一遍候选，而它们大多是 Node CLI，
+/// 这里刻意不跑 `--version`：点一次「重新扫描」要过一遍候选，而它们大多是 Node 程序，
 /// 冷启动动辄数秒（本机实测 opencode 2489ms、codex 734ms），绑在扫描链路上就是
 /// 「点一下卡十几秒」。发现轮只回答「装了没有」，版本是另一条慢速通道的事。
 ///
@@ -540,7 +540,7 @@ fn quote_cmd_arg(arg: &str) -> String {
 /// 构造「用这个可执行文件跑这些参数」的命令。
 ///
 /// Windows 上只有 `.exe` 能直接 spawn。`.cmd` / `.bat` 要走 `cmd /S /C`——npm 分发的
-/// CLI 大多落在这两类上，直接 spawn 会报「不是有效的 Win32 应用」。模型发现走的是
+/// 程序大多落在这两类上，直接 spawn 会报「不是有效的 Win32 应用」。模型发现走的是
 /// 同一套可执行文件，所以共用这一处。
 #[cfg(windows)]
 fn cli_command(path: &std::path::Path, args: &[&str]) -> tokio::process::Command {
@@ -778,7 +778,7 @@ mod external_agent_scan_tests {
                 });
             assert!(
                 !args.is_empty(),
-                "候选 {} 的启动参数不能为空，空参数会让 CLI 退回交互模式",
+                "候选 {} 的启动参数不能为空，空参数会让外部智能体退回交互模式",
                 candidate.program
             );
             // 每一家都要比，不再给 `acp` 豁免：缺省程序名与候选表的 program 是同一个东西，
@@ -874,7 +874,7 @@ mod external_agent_scan_tests {
         assert_eq!(
             find_enabled_external_agent_id(&agents, "acp", "codex"),
             Some("a1".to_string()),
-            "backend 大小写不同、program 一边绝对路径一边裸名，仍是同一条 CLI"
+            "backend 大小写不同、program 一边绝对路径一边裸名，仍是同一个外部智能体"
         );
 
         assert_eq!(
@@ -911,12 +911,12 @@ mod external_agent_scan_tests {
     fn candidates_without_path_are_marked_undetected() {
         let candidate = ExternalAgentCandidate {
             backend: "acp",
-            display_name: "不存在的 CLI",
+            display_name: "不存在的外部智能体",
             program: "pai-definitely-not-a-real-binary-xyz",
         };
         let found = probe_candidate(&candidate);
         assert!(!found.detected, "解析不到路径必须标记成未检测到");
-        assert!(!found.available, "未检测到的 CLI 不可用");
+        assert!(!found.available, "未检测到的外部智能体不可用");
         assert!(found.path.is_empty(), "未检测到时不带路径");
         assert_eq!(found.program, candidate.program, "程序名照旧给出来");
         assert_eq!(found.display_name, candidate.display_name, "展示名照旧给出来");
@@ -925,7 +925,7 @@ mod external_agent_scan_tests {
     /// 扫描阶段不许启动候选进程，只做 LookPath。
     ///
     /// 桩脚本一旦被执行就会写出 marker 文件。扫完 marker 不存在，说明扫描没有把候选
-    /// 跑起来——这正是「点一次重新扫描不该等 5 个 Node CLI 冷启动」的那条线。
+    /// 跑起来——这正是「点一次重新扫描不该等 5 个 Node 程序冷启动」的那条线。
     #[cfg(windows)]
     #[test]
     fn scan_never_spawns_the_candidate_process() {
@@ -945,7 +945,7 @@ mod external_agent_scan_tests {
             Box::leak(script.to_string_lossy().into_owned().into_boxed_str());
         let candidate = ExternalAgentCandidate {
             backend: "claude",
-            display_name: "桩 CLI",
+            display_name: "桩程序",
             program,
         };
 

@@ -170,7 +170,7 @@ function stableValue(value: unknown): unknown {
 }
 
 function modelPublicConfiguration(item: ApiConfigItem): Record<string, unknown> {
-  // 备注名（`displayName`）只是展示文案：CLI 改名或升级都会换它，但它不影响任何行为。
+  // 备注名（`displayName`）只是展示文案：外部智能体改名或升级都会换它，但它不影响任何行为。
   // 放进分组键会让改名前记下的思考档位失配、静默回落到第一档，所以一并排除。
   const {
     id: _id,

@@ -109,7 +109,7 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
     return next;
   });
   /**
-   * 外部 CLI 自己的品牌图标（program → 内置静态资源 url）。
+   * 外部智能体自己的品牌图标（program → 内置静态资源 url）。
    *
    * 图标是前端静态资源，三端同一份，同步就能算出来：不调后端命令、不发请求，
    * 也就不会出现「头像先空一格再跳出来」。
@@ -144,7 +144,7 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
         next[id] = url;
         continue;
       }
-      // 外部智能体还没上传头像时，用它自己 CLI 的图标：那是它本来的标志，
+      // 外部智能体还没上传头像时，用它自己品牌的图标：那是它本来的标志，
       // 拿 PAI 的品牌 logo 顶上等于给它换了个身份。
       const program = String(persona.external?.program || "").trim();
       const cliIcon = program ? String(externalAgentIconMap.value[program] || "").trim() : "";

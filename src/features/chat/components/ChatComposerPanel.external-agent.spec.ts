@@ -5,7 +5,7 @@ import ChatComposerPanel from "./ChatComposerPanel.vue";
 import { i18n } from "../../../i18n";
 
 /**
- * 守卫：外部 CLI 执行的会话，输入区不得再出现 PAI 内部模型选择器。
+ * 守卫：外部智能体执行的会话，输入区不得再出现 PAI 内部模型选择器。
  *
  * 这条曾静默失效过——判定算对了、模板没接上，界面照旧显示内部模型。
  * 所以这里断言的是最终渲染出来的标记文本，而不是组件里有没有某个变量。
@@ -58,10 +58,10 @@ describe("ChatComposerPanel 外部智能体会话用自己的模型清单", () =
   it("外部智能体会话不显示 PAI 的内部模型", async () => {
     const html = await render({ externalAgentActive: true, externalModelOptions: [] });
     expect(html).not.toContain("internal-model-marker");
-    expect(html).toContain("此 CLI 未报可用模型");
+    expect(html).toContain("此外部智能体未报可用模型");
   });
 
-  it("外部智能体会话用同一个选择器摆该 CLI 的模型，选中项就是 CLI 认的模型", async () => {
+  it("外部智能体会话用同一个选择器摆该外部智能体的模型，选中项就是它认的模型", async () => {
     const html = await render({
       externalAgentActive: true,
       externalModelOptions: [
@@ -70,13 +70,13 @@ describe("ChatComposerPanel 外部智能体会话用自己的模型清单", () =
       ],
       externalModelValue: "openai/gpt-5",
     });
-    // 选中项显示 CLI 自报的备注名，不是驱动参数里的模型键
+    // 选中项显示外部智能体自报的备注名，不是驱动参数里的模型键
     expect(html).toContain("GPT-5");
     expect(html, "模型键不该出现在界面上").not.toContain("openai/gpt-5");
     expect(html, "外部会话里不许再出现 PAI 的模型").not.toContain("internal-model-marker");
   });
 
-  it("CLI 没报 name（label 回退成 id）时照旧显示模型键，不重复写一遍", async () => {
+  it("外部智能体没报 name（label 回退成 id）时照旧显示模型键，不重复写一遍", async () => {
     const html = await render({
       externalAgentActive: true,
       externalModelOptions: [{ id: "gemini-3-pro-preview", label: "gemini-3-pro-preview" }],

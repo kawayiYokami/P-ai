@@ -14,7 +14,7 @@ export type UseChatFlowOptions = {
   trimming: Ref<boolean>;
   isConversationBusy?: () => boolean;
   getSession: () => { apiConfigId: string; agentId: string } | null;
-  /** 当前会话是否由外部 CLI 执行；外部会话没有内部 apiConfigId，发送时不能因此被拦。 */
+  /** 当前会话是否由外部智能体执行；外部会话没有内部 apiConfigId，发送时不能因此被拦。 */
   isExternalSession?: () => boolean;
   /** 发送被拦下的原因。返回 null 之前必须走这里，否则界面上就是「点了没反应」。 */
   onSendBlocked?: (reason: string) => void;

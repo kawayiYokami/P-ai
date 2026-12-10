@@ -154,7 +154,7 @@ describe("applyConversationOverviewItemUpdated", () => {
     expect(bindings.unarchivedConversations.value[0].externalModel).toBe("claude-synth-opus");
   });
 
-  it("仅 externalBindingPresent 变化（会话不再绑外部 CLI）时必须替换列表项", () => {
+  it("仅 externalBindingPresent 变化（会话不再绑外部智能体）时必须替换列表项", () => {
     const bindings = createBindings();
     bindings.unarchivedConversations.value = [
       {

@@ -17,7 +17,7 @@ describe("外部智能体配置的传递链", () => {
     const passed = appWindowContentSource.split(PASSED_FROM_WINDOW).length - 1;
     expect(
       passed,
-      "AppWindowContent 里每一个聊天视图入口都要传 externalAgentSpecs；漏一个，那个入口就摆不出该 CLI 的模型",
+      "AppWindowContent 里每一个聊天视图入口都要传 externalAgentSpecs；漏一个，那个入口就摆不出该外部智能体的模型",
     ).toBe(3);
   });
 

@@ -1294,11 +1294,11 @@ const props = defineProps<{
   activeAgentId: string; activeConversationId: string; currentTodos: ChatTodoItem[];
   /** 独立/追问会话宿主直接传入的章节标记（主窗口缺省，从会话列表投影中读取）。 */
   conversationChapters?: import("../../../types/app").ConversationChapterMark[];
-  /** 外部 CLI 执行者的智能体 id：当前会话属于其中之一时，输入区不摆内部模型选择器 */
+  /** 外部智能体执行者的智能体 id：当前会话属于其中之一时，输入区不摆内部模型选择器 */
   externalAgentIds?: string[];
   /**
    * 外部智能体配置，按智能体 id 索引。
-   * 模型清单就存在这份配置里（`external.models`），输入区直接读，不必每次起 CLI。
+   * 模型清单就存在这份配置里（`external.models`），输入区直接读，不必每次起外部智能体。
    */
   /** 配置写完后重载智能体名单：外部模型选择器的受控值取自这份快照 */
   externalAgentSpecs?: Record<string, {
@@ -3014,8 +3014,8 @@ const currentSessionAgentId = computed(() =>
 );
 
 /**
- * 当前会话是否由外部 CLI 执行。
- * 判据挂在人格上：该智能体带 `external` 就把执行交给 CLI，模型与档位由 CLI 决定，
+ * 当前会话是否由外部智能体执行。
+ * 判据挂在人格上：该智能体带 `external` 就把执行交给外部智能体，模型与档位由它决定，
  * 输入区不该再出现 PAI 内部模型选择器。
  */
 const currentSessionIsExternalAgent = computed(() =>
@@ -3031,14 +3031,14 @@ const currentSessionExternalSpec = computed(() => {
   return (props.externalAgentSpecs || {})[agentId] || null;
 });
 
-/** 模型清单来自配置里存的那份发现结果：空数组表示这条 CLI 没报过清单。 */
+/** 模型清单来自配置里存的那份发现结果：空数组表示这个外部智能体没报过清单。 */
 const currentSessionExternalModels = computed(() => currentSessionExternalSpec.value?.models || []);
 
 /**
  * 当前会话实际生效的外部模型与档位。
  *
  * 口径与后端 `read_conversation_external_binding` 一致：会话上有绑定记录就以会话为准
- * （模型为空表示这条会话显式选了 CLI 默认），没有绑定记录才回落到人格上的默认值。
+ * （模型为空表示这条会话显式选了外部智能体默认），没有绑定记录才回落到人格上的默认值。
  * 只看人格配置会让「会话里换过模型」在界面上弹回旧值——后端已经在按会话跑，
  * 显示却还是人格那份，用户会以为没切成功。
  */

@@ -146,7 +146,7 @@ struct ConversationMetaView {
     /// 章节标记列表（mark_chapter 工具写入的会话级导航目录）。
     #[serde(default)]
     chapters: Vec<ConversationChapterMark>,
-    /// 外部智能体绑定：承载续接 id 与写回那一刻的 CLI 身份。
+    /// 外部智能体绑定：承载续接 id 与写回那一刻的外部智能体身份。
     ///
     /// **非空不等于走外部**：走不走外部由会话身份与当前人格决定
     /// （`read_conversation_external_binding`），这里只是续接 id 的存放处。

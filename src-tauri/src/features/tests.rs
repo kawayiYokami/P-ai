@@ -447,7 +447,7 @@
                 "{\"type\":\"tool_result\",\"tool_use_id\":\"call-1\",\"content\":\"C:/work\",\"is_error\":false}]}}\n",
                 "echo {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"ses-77\",\"result\":\"done\"}\n",
             );
-            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假 CLI");
+            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假程序");
 
             let mut agents = state_read_agents_cached(&state).expect("读人格列表");
             let mut external_agent = agents
@@ -521,7 +521,7 @@
                 .expect("人格是外部智能体时应当走外部通道");
             assert_eq!(
                 result.assistant_text, "external-ok",
-                "正文必须来自外部 CLI，而不是内置调度"
+                "正文必须来自外部智能体，而不是内置调度"
             );
 
             let binding = read_conversation_external_binding(&state, &conversation.id)
@@ -572,7 +572,7 @@
             thinking_level: None,
         };
 
-        // 不同目录下的同名可执行体不是同一个 CLI：宁可新建，不拿旧 id 去续别人的会话。
+        // 不同目录下的同名可执行体不是同一个外部智能体：宁可新建，不拿旧 id 去续别人的会话。
         assert!(
             !same_external_cli_identity(
                 &binding("codex", Some("tools/a/codex.cmd")),
@@ -600,7 +600,7 @@
             "换模型不该重置外部会话"
         );
 
-        // 换 backend 就是换 CLI。
+        // 换 backend 就是换外部智能体。
         assert!(
             !same_external_cli_identity(&binding("claude", None), &binding("codex", None)),
             "换 backend 不续接"
@@ -619,7 +619,7 @@
     /// 换模型不得顺手把会话的思考档位抹掉。
     ///
     /// 输入区没有档位入口，切换模型时 `thinking_level` 恒为 `None`。早先实现无条件覆盖，
-    /// 于是人物上配的 `high` 会在换模型那一刻被静默清空、下一轮退回 CLI 默认。
+    /// 于是人物上配的 `high` 会在换模型那一刻被静默清空、下一轮退回外部智能体默认。
     /// 这条守卫锁住「只换模型时档位保持原样」，也锁住「显式要求改档位时才真的改」。
     #[test]
     fn switching_external_model_keeps_the_conversation_thinking_level() {
@@ -677,7 +677,7 @@
         assert_eq!(
             binding.session_id.as_deref(),
             Some("ses-keep"),
-            "换模型不算换 CLI，续接 id 要留住"
+            "换模型不算换外部智能体，续接 id 要留住"
         );
 
         // 显式要求改档位：这次才真的写进去。
@@ -701,7 +701,7 @@
     /// 队员人格撤销之后，会话上的旧绑定不再被当成执行配置。
     ///
     /// 元数据里的旧 binding 只是续接 id 的存放处：人格不再提供外部配置，它就不能继续指挥
-    /// CLI，也不能把旧模型带回来。
+    /// 外部智能体，也不能把旧模型带回来。
     #[test]
     fn revoked_team_member_agent_stops_external_dispatch() {
         let state = test_chat_runtime_state();
@@ -759,7 +759,7 @@
             Some("low"),
             "档位同样来自会话记录"
         );
-        assert_eq!(binding.session_id.as_deref(), Some("ses-old"), "同一 CLI 续接旧会话");
+        assert_eq!(binding.session_id.as_deref(), Some("ses-old"), "同一外部智能体续接旧会话");
 
         // 撤销外部配置：人格不再提供 external，等同于停用之后拿不到执行配置。
         let mut agents = state_read_agents_cached(&state).expect("读人格列表");
@@ -780,7 +780,7 @@
     /// 普通会话绑定外部人格时就走外部：执行者由人格决定，不由「是不是队员会话」决定。
     ///
     /// 用户在主会话里选中外部智能体，就是要求它来跑。若在这里静默落回内置模型，
-    /// 界面上会挂着外部 CLI 的名字和头像、日志里写着它在思考，实际烧的是 PAI 自己的模型——
+    /// 界面上会挂着外部智能体 的名字和头像、日志里写着它在思考，实际烧的是 PAI 自己的模型——
     /// 那是把用户骗在明处。
     #[test]
     fn plain_conversation_with_external_agent_should_dispatch_to_external() {
@@ -950,7 +950,7 @@
 
     /// 人格上的模型与档位必须带到执行绑定上。
     ///
-    /// 只存在配置里、执行时不传，就是「界面上能选，跑起来还是 CLI 自己的默认」——
+    /// 只存在配置里、执行时不传，就是「界面上能选，跑起来还是外部智能体自己的默认」——
     /// 这条通道断在哪一环都看不出来，所以钉住这一段映射。
     #[test]
     fn external_binding_carries_model_and_thinking_level_from_spec() {
@@ -1152,7 +1152,7 @@
         let octuple = external_usage_octuple(&usage).expect("有输入就必须给得出 8 元组");
         assert_eq!(octuple, [2160, 493, 15070, 12417, 0, 0, 0, 451]);
 
-        // snake_case 也认：换一家 CLI 不能整轮用量静默消失。
+        // snake_case 也认：换一家外部智能体 不能整轮用量静默消失。
         let snake = serde_json::json!({
             "input_tokens": 10,
             "output_tokens": 2,
@@ -1317,7 +1317,7 @@
                 "{\"type\":\"text\",\"text\":\"args:%*\"}]}}\n",
                 "echo {\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"ses-r\",\"result\":\"done\"}\n",
             );
-            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假 CLI");
+            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假程序");
 
             let mut agents = state_read_agents_cached(&state).expect("读人格列表");
             let mut external_agent = agents
@@ -1667,7 +1667,7 @@
                  echo {{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"session_id\":\"ses-s\",\"result\":\"done\"}}\n",
                 ready_marker.display()
             );
-            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假 CLI");
+            std::fs::write(&script, body.replace('\n', "\r\n")).expect("写假程序");
 
             let mut agents = state_read_agents_cached(&state).expect("读人格列表");
             let mut external_agent = agents
@@ -1707,7 +1707,7 @@
             let stop_state = state.clone();
             let stop_marker = ready_marker.clone();
             let stop_task = tokio::spawn(async move {
-                // 等假 CLI 真的把正文吐出来，而不是赌一个固定时长。上限 10 秒是兜底：
+                // 等假程序真的把正文吐出来，而不是赌一个固定时长。上限 10 秒是兜底：
                 // 超时说明脚本压根没跑起来，让后面的断言去报真正的原因。
                 let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
                 while !stop_marker.exists() {

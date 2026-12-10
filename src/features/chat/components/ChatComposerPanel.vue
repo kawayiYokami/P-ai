@@ -781,13 +781,13 @@ const props = withDefaults(defineProps<{
   preferredChatModelId?: string;
   chatModelOptions: ApiConfigItem[];
   /**
-   * 当前会话的执行者是外部 CLI：模型由该 CLI 自己决定，
+   * 当前会话的执行者是外部智能体：模型由它自己决定，
    * 所以这里摆它自己的清单，而不是 PAI 内部模型。
    */
   externalAgentActive?: boolean;
-  /** 外部 CLI 自报的模型清单；空数组表示它没给出清单，此时不给控件 */
+  /** 外部智能体自报的模型清单；空数组表示它没给出清单，此时不给控件 */
   externalModelOptions?: Array<Pick<ExternalAgentModelOption, "id" | "label"> & { isDefault?: boolean }>;
-  /** 当前选中的外部模型 id；空串/null 表示用 CLI 自己的默认 */
+  /** 当前选中的外部模型 id；空串/null 表示用外部智能体自己的默认 */
   externalModelValue?: string | null;
   /** 清单正在取：先给一句进度，避免看起来像「不支持」 */
   externalModelLoading?: boolean;
@@ -859,7 +859,7 @@ const emit = defineEmits<{
   (e: "pickAttachments", kind?: "image" | "file"): void;
   (e: "update:conversationPreferredApiConfigId", value: string): void;
   /**
-   * 换了 CLI 的模型。第二个参数是档位：`null` 表示不覆盖、用 CLI 自己的默认。
+   * 换了外部智能体的模型。第二个参数是档位：`null` 表示不覆盖、用外部智能体自己的默认。
    * 两段一起给，因为选择器的端点 id 本来就是「供应商::模型::档位」三段。
    */
   (e: "update:externalModel", value: string | null, thinkingLevel: string | null): void;
@@ -1192,7 +1192,7 @@ function splitExternalModelId(id: string): { providerId: string; modelName: stri
 }
 
 /**
- * 备注名只在 CLI 真的报了名字时才带：`label` 与 `id` 相同说明对端没给 `name`，
+ * 备注名只在外部智能体真的报了名字时才带：`label` 与 `id` 相同说明对端没给 `name`，
  * 后端已按 id 回退，这时没有备注名，留空让选择器按模型 id 显示。
  */
 function externalModelDisplayName(option: { id: string; label?: string }): string | undefined {
@@ -1202,7 +1202,7 @@ function externalModelDisplayName(option: { id: string; label?: string }): strin
 }
 
 /**
- * 把 CLI 自报的清单包成模型选择器吃的那棵树：按 `provider/model` 的前缀分供应商。
+ * 把外部智能体自报的清单包成模型选择器吃的那棵树：按 `provider/model` 的前缀分供应商。
  *
  * 复用同一个 `ChatModelPicker`，不另造控件——外部会话的模型选择与内置会话
  * 在交互上该是同一个东西，只换数据来源。
@@ -1230,7 +1230,7 @@ const externalModelProviders = computed<ApiProviderConfigItem[]>(() => {
     cachedModelOptions: [],
     models: modelEntries.map(({ modelName, displayName }) => ({
       model: modelName,
-      // 备注名：CLI 自报的商品名（如 `Qwen4-Max`），选择器优先显示它而不是内部模型键
+      // 备注名：外部智能体自报的商品名（如 `Qwen4-Max`），选择器优先显示它而不是内部模型键
       displayName,
       enableImage: false,
       enableTools: false,
@@ -1242,11 +1242,11 @@ const externalModelProviders = computed<ApiProviderConfigItem[]>(() => {
 
 /**
  * 选择器的端点 id 是 `供应商::模型::档位` 三段，档位缺省是 `default`。
- * 外部 CLI 的档位由它自己的配置决定，这里统一按缺省段拼，保证能按 id 命中。
+ * 外部智能体的档位由它自己的配置决定，这里统一按缺省段拼，保证能按 id 命中。
  */
 const EXTERNAL_PICKER_DEFAULT_EFFORT = "default";
 
-/** 当前选中值在选择器里的端点 id；没选时留空，触发器显示「用 CLI 默认模型」。 */
+/** 当前选中值在选择器里的端点 id；没选时留空，触发器显示「用外部智能体默认模型」。 */
 const externalPickerModelValue = computed(() => {
   const selected = String(props.externalModelValue || "").trim();
   if (!selected) return "";
@@ -1259,7 +1259,7 @@ const externalPickerModelValue = computed(() => {
 });
 
 /**
- * 换外部 CLI 的模型：空值表示「用 CLI 自己的默认」，不是某个空模型。
+ * 换外部智能体的模型：空值表示「用外部智能体自己的默认」，不是某个空模型。
  * 选中值由上层写进该智能体的配置，这里只上报。
  */
 function onExternalModelPicked(value: string) {
@@ -1637,7 +1637,7 @@ function scrollMentionFocusIntoView() {
 }
 
 function updateMentionState() {
-  // 外部 CLI 会话里 @ 人格与引用议题都不适用：这套提示词由 CLI 自己拼，PAI 不参与
+  // 外部智能体会话里 @ 人格与引用议题都不适用：这套提示词由外部智能体自己拼，PAI 不参与
   if (props.externalAgentActive) {
     closeMentionPanel();
     return;
@@ -1728,7 +1728,7 @@ function moveIssueFocus(delta: number) {
 
 /** `#` 与 `@` 各按自己的词元判定，谁不匹配谁关面板，两个面板不会同时开着。 */
 function updateIssueState() {
-  // 外部 CLI 会话里不引用议题：那套上下文由 CLI 自己拼，PAI 议题传不进去
+  // 外部智能体会话里不引用议题：那套上下文由外部智能体自己拼，PAI 议题传不进去
   if (props.externalAgentActive) {
     closeIssuePanel();
     return;

@@ -15,11 +15,11 @@
     </div>
 
     <!-- 不支持按智能体选模型：不给控件。摆一个禁用的下拉只是视觉噪音，
-         用户会以为「以后能选」，其实这个 CLI 根本没有模型这个概念 -->
+         用户会以为「以后能选」，其实这个外部智能体根本没有模型这个概念 -->
     <div v-else-if="discovery && !discovery.supported" class="flex items-center gap-2">
       <span class="shrink-0 text-xs text-base-content/60">{{ t("config.persona.external.model") }}</span>
       <span class="min-w-0 flex-1 text-caption text-base-content/50">{{ t("config.persona.external.modelUnsupportedHint") }}</span>
-      <!-- 「不支持」是本地探测的结论，CLI 升级后可能变：留一个强制重查的出口，别让它卡到重启应用 -->
+      <!-- 「不支持」是本地探测的结论，外部智能体升级后可能变：留一个强制重查的出口，别让它卡到重启应用 -->
       <button
         class="btn btn-ghost btn-xs shrink-0"
         type="button"
@@ -53,7 +53,7 @@
 
         <template v-else>
           <!-- 与聊天面板、供应商配置共用同一个选择器：同一套搜索、键盘操作与主题跟随，
-               不另造原生 select。数据源换成本机 CLI 自报的模型清单（见 pickerProviders）。 -->
+               不另造原生 select。数据源换成外部智能体自报的模型清单（见 pickerProviders）。 -->
           <ApiConfigPicker
             data-model-select
             class="min-w-0 flex-1"
@@ -108,7 +108,7 @@ const props = defineProps<{
   thinking: string | null;
   thinkingLevels: ExternalAgentThinkingLevel[];
   discovery: ExternalAgentModelDiscovery | null;
-  /** CLI 的展示名：选择器里当供应商名，让模型项显示成「opencode/xxx」而不是一串裸 id。 */
+  /** 外部智能体的展示名：选择器里当供应商名，让模型项显示成「opencode/xxx」而不是一串裸 id。 */
   providerLabel: string;
   loading: boolean;
   error: string;
@@ -129,11 +129,11 @@ const draft = ref(props.model ?? "");
 const hasNoModels = computed(() => !!props.discovery && props.discovery.models.length === 0);
 
 /**
- * 选择器用的是端点 id（`供应商::模型::档位`），外部 CLI 的模型是裸 id。
- * 两边在这一层对齐：这一家 CLI 就是选择器里的唯一一个「供应商」。
+ * 选择器用的是端点 id（`供应商::模型::档位`），外部智能体的模型是裸 id。
+ * 两边在这一层对齐：这一个外部智能体就是选择器里的唯一一个「供应商」。
  */
 const PICKER_PROVIDER_ID = "external-agent";
-/** 端点 id 的档位段取这个值 = 不覆盖 CLI 自己的配置 */
+/** 端点 id 的档位段取这个值 = 不覆盖外部智能体自己的配置 */
 const NO_EFFORT = "default";
 
 const pickerValue = computed(() =>
@@ -180,9 +180,9 @@ function splitModelId(id: string): { group: string; name: string } {
 /**
  * 一个模型项。档位是模型自己的属性：选择器把它们摊成同一模型下的多个端点，
  * 选中后档位跟着端点 id 一起回来，不再单独给一个下拉。
- * `default` = 不覆盖 CLI 自己的配置。
+ * `default` = 不覆盖外部智能体自己的配置。
  *
- * `displayName` 是备注名（CLI 自报的商品名，如 `Qwen4-Max`）：选择器的模型名与触发器
+ * `displayName` 是备注名（外部智能体自报的商品名，如 `Qwen4-Max`）：选择器的模型名与触发器
  * 一律优先用它，否则界面上露出来的是 `qmodel_latest` 这类内部键名。
  */
 function pickerModelItem(
@@ -203,7 +203,7 @@ function pickerModelItem(
 }
 
 /**
- * 备注名只在 CLI 真的报了名字时才写：`label` 与 `id` 相同说明对端没给 `name`
+ * 备注名只在外部智能体真的报了名字时才写：`label` 与 `id` 相同说明对端没给 `name`
  * （后端已按 id 回退，见 `parse_acp_models_block`），这种情况下没有备注名，
  * 留空让选择器按模型 id 显示，别把 id 原样再抄一遍当名字。
  */
@@ -214,14 +214,14 @@ function modelDisplayName(option: { id: string; label?: string }): string | unde
 }
 
 /**
- * 把 CLI 自报的模型清单包成选择器要的「分组 → 模型」两层结构。
+ * 把外部智能体自报的模型清单包成选择器要的「分组 → 模型」两层结构。
  *
  * 分组来自模型 id 自带的斜杠：`google-vertex/claude-opus-5@default` 里
- * `google-vertex` 是分组名、斜杠后面才是模型名。这类 CLI（opencode 的
+ * `google-vertex` 是分组名、斜杠后面才是模型名。这类外部智能体（opencode 的
  * 供应商前缀就是这样）把分组信息编在 id 里，不额外提供供应商维度。
- * 不带斜杠的模型归到同一组，组名用 CLI 自己的展示名。
+ * 不带斜杠的模型归到同一组，组名用外部智能体自己的展示名。
  *
- * 当前选中的值不在候选里时（手填过、或 CLI 升级后清单变了）也要塞进去：
+ * 当前选中的值不在候选里时（手填过、或外部智能体升级后清单变了）也要塞进去：
  * 选择器的触发器在找不到对应项时会退回去显示原始 id，那串带 `::` 的端点 id
  * 不该出现在界面上。
  */
@@ -251,7 +251,7 @@ const pickerProviders = computed<ApiProviderConfigItem[]>(() => {
   const fallbackName = String(props.providerLabel || "").trim() || t("config.persona.external.model");
   return Array.from(buckets.entries()).map(([group, models]) => ({
     id: `${PICKER_PROVIDER_ID}:${group || "_"}`,
-    // 组名就是斜杠前缀本身；没有前缀的那一组用 CLI 展示名（空标题会让菜单退回去显示内部 id）
+    // 组名就是斜杠前缀本身；没有前缀的那一组用外部智能体展示名（空标题会让菜单退回去显示内部 id）
     name: group || fallbackName,
     requestFormat: "openai" as const,
     enableText: true,
@@ -275,7 +275,7 @@ watch(
 
 /**
  * 端点 id → 模型与档位。解析只有一处（`parseEndpointId`），这里不再手拼前缀。
- * 档位段为 `default` 时交 null，表示不覆盖 CLI 自己的配置。
+ * 档位段为 `default` 时交 null，表示不覆盖外部智能体自己的配置。
  */
 function onPickerChange(value: string) {
   const parsed = parseEndpointId(value);
@@ -294,7 +294,7 @@ function commitDraft() {
   emit("commit-selection", next, thinkingFor(next));
 }
 
-/** 换模型后档位可能不再适用：落回空值（不覆盖 CLI 配置）。 */
+/** 换模型后档位可能不再适用：落回空值（不覆盖外部智能体配置）。 */
 function thinkingFor(nextModel: string | null): string | null {
   if (!props.thinking) return null;
   const levels = props.discovery?.models.find((option) => option.id === nextModel)?.thinkingLevels ?? [];

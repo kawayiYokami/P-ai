@@ -16,9 +16,9 @@ import ChatComposerPanel from "./ChatComposerPanel.vue";
 import type { ChatQueueEvent } from "../composables/use-chat-queue";
 
 /**
- * 守卫：外部 CLI 执行的会话，输入面板里那几组「改 PAI 提示词/上下文」的动作必须关掉。
+ * 守卫：外部智能体执行的会话，输入面板里那几组「改 PAI 提示词/上下文」的动作必须关掉。
  *
- * 外部 CLI 自己拼提示词、自己管上下文，PAI 这边的三模式、@人格、引用议题、
+ * 外部智能体自己拼提示词、自己管上下文，PAI 这边的三模式、@人格、引用议题、
  * 队列撤回、预览提示词对它们全都不成立。禁不禁用是模板上的事，所以断言落在
  * 真实 DOM 的 disabled 与面板是否渲染，而不是组件里的某个变量。
  */
@@ -131,7 +131,7 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("外部 CLI 会话里输入面板的功能禁用", () => {
+describe("外部智能体会话里输入面板的功能禁用", () => {
   it("三模式、引用议题、队列撤回、预览提示词全部禁用", async () => {
     const panel = mountComposer({
       externalAgentActive: true,
