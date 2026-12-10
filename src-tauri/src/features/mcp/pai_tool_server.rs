@@ -23,14 +23,17 @@ fn pai_mcp_endpoint() -> Option<&'static PaiMcpEndpoint> {
 
 /// 共用组：队长与队员都给的 interface 工具。
 ///
-/// `update_todo` 不在此列：外部智能体自带待办机制（TodoWrite / update_plan / update_steps），
-/// PAI 这边已经能把它们显示到会话清单上，再挂一份本地的只会让模型在两个地方挑一个。
-const PAI_MCP_COMMON_TOOLS: [&str; 7] = [
+/// `update_todo` 也在此列：外部智能体虽然自带 TodoWrite / update_plan，但队长要按
+/// 同一份清单逐条回应队员消息（隐藏提醒里点名 `update_todo`），所以 MCP 端点也提供
+/// PAI 这一份；定义由 `resolve_runtime_tool_definitions` 给出（其策略档位是 `Any`，
+/// 且属系统豁免，不会因会话不是本地主会话被裁掉）。
+const PAI_MCP_COMMON_TOOLS: [&str; 8] = [
     "wrap_up",
     "mark_chapter",
     "question",
     "plan",
     "background",
+    "update_todo",
     "operate",
     "windows",
 ];
@@ -559,12 +562,19 @@ mod pai_mcp_tool_server_tests {
     }
 
     #[test]
-    fn pai_mcp_whitelist_should_exclude_tools_the_peer_already_has() {
+    fn pai_mcp_whitelist_should_include_update_todo_for_all_roles() {
+        for role in [TeamToolRole::Leader, TeamToolRole::Member, TeamToolRole::None] {
+            let names = pai_mcp_allowed_tool_names(role);
+            assert!(
+                names.contains(&"update_todo"),
+                "update_todo 属共用组，{role:?} 必须包含: {names:?}"
+            );
+            assert!(
+                pai_mcp_tool_allowed(role, "update_todo"),
+                "update_todo 对 {role:?} 必须放行"
+            );
+        }
         let names = pai_mcp_allowed_tool_names(TeamToolRole::Leader);
-        assert!(
-            !names.contains(&"update_todo"),
-            "外部智能体自带待办机制，不能再挂一份 PAI 的: {names:?}"
-        );
         for denied in ["read", "exec", "remember", "delegate", "config"] {
             assert!(!names.contains(&denied), "不该挂 {denied}: {names:?}");
         }
@@ -620,6 +630,24 @@ mod pai_mcp_tool_server_tests {
         state_schedule_conversation_persist(&state, &conversation).expect("persist conversation");
         refresh_global_tool_schema_cache(&state);
         state
+    }
+
+    /// 在队长夹具之上给同一会话挂上队员身份（`team.membership`），
+    /// 让角色判定走 Member 分支。只改元数据，不起真实招募流程——
+    /// 本节要验的是「队员经 MCP 也拿得到共用工具定义」，身份标记足够。
+    fn pai_mcp_mark_member(state: &AppState) {
+        state_update_conversation_metadata_cached(state, "pai-mcp-conversation", |conversation| {
+            conversation.team.membership = Some(TeamMembership {
+                leader_conversation_id: "pai-mcp-leader".to_string(),
+                number: 1,
+                name: "MCP 测试人格".to_string(),
+                duty: String::new(),
+                pending_report: false,
+                pending_report_anchor: None,
+            });
+            Ok(())
+        })
+        .expect("mark conversation as team member");
     }
 
     async fn spawn_pai_mcp_test_server() -> (u16, tokio::task::JoinHandle<()>) {
@@ -796,8 +824,8 @@ mod pai_mcp_tool_server_tests {
             .collect();
         assert!(names.contains(&"question"), "应包含共用工具: {names:?}");
         assert!(
-            !names.contains(&"update_todo"),
-            "外部智能体自带待办机制，不能再挂一份 PAI 的: {names:?}"
+            names.contains(&"update_todo"),
+            "队长经 MCP 应拿到 update_todo（定义须真来自 resolve 链）: {names:?}"
         );
         assert!(
             names.contains(&"team_info"),
@@ -852,6 +880,53 @@ mod pai_mcp_tool_server_tests {
         assert_eq!(
             body["result"]["content"][0]["text"],
             serde_json::json!("工具不存在: remember")
+        );
+    }
+
+    /// 共用组对队员同样成立：队员身份的 `tools/list` 里必须有 `update_todo`。
+    /// 光断言白名单函数不够——定义若被 resolve 链裁掉，白名单再对也是空的。
+    #[tokio::test]
+    async fn pai_mcp_http_tools_list_member_should_include_update_todo() {
+        let state = pai_mcp_leader_fixture().await;
+        pai_mcp_mark_member(&state);
+
+        let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/list",
+                "params": {},
+            }),
+        )
+        .await;
+        handle.abort();
+
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/list 应答必须是 JSON");
+        let names: Vec<&str> = body["result"]["tools"]
+            .as_array()
+            .expect("result.tools 必须是数组")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"update_todo"),
+            "队员经 MCP 应拿到共用组 update_todo: {names:?}"
+        );
+        assert!(
+            names.contains(&"team_report"),
+            "队员应拿到队员组 team_report: {names:?}"
+        );
+        assert!(
+            !names.contains(&"wrap_up"),
+            "队员不应拿到收尾工具 wrap_up: {names:?}"
+        );
+        assert!(
+            !names.contains(&"team_info"),
+            "队员不应拿到队长工具 team_info: {names:?}"
         );
     }
 
