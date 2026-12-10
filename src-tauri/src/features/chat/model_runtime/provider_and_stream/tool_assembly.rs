@@ -393,6 +393,11 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
             session_id: preview_session_id.clone(),
         }
         .provider_tool_definition(),
+        BuiltinTeamCandidatesTool {
+            app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+        }
+        .provider_tool_definition(),
         BuiltinTeamRecruitTool {
             app_state: state.clone(),
             session_id: preview_session_id.clone(),
@@ -1049,6 +1054,7 @@ fn discoverable_runtime_tools_for_session(
                         return false;
                     }
                     if name.eq_ignore_ascii_case("team_info")
+                        || name.eq_ignore_ascii_case("team_candidates")
                         || name.eq_ignore_ascii_case("team_recruit")
                     {
                         return true;
@@ -1405,6 +1411,10 @@ fn build_builtin_runtime_tool_executor(
             session_id: tool_session_id.to_string(),
         }),
         "team_info" => Box::new(BuiltinTeamInfoTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+        }),
+        "team_candidates" => Box::new(BuiltinTeamCandidatesTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
@@ -2316,6 +2326,7 @@ mod tool_assembly_permission_tests {
 
         for name in [
             "team_info",
+            "team_candidates",
             "team_recruit",
             "team_send",
             "team_read",

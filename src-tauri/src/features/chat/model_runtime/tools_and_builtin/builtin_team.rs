@@ -7,8 +7,9 @@
 // 名册落队长会话的 team 字段，成员身份落队员会话自己的 team 字段；两处同写、以队长为准。
 // 通讯一律以系统身份投递到目标会话：引导或排队由发信方选择。
 
-const TEAM_LEADER_TOOL_NAMES: [&str; 9] = [
+const TEAM_LEADER_TOOL_NAMES: [&str; 10] = [
     "team_info",
+    "team_candidates",
     "team_recruit",
     "team_send",
     "team_read",
@@ -20,6 +21,13 @@ const TEAM_LEADER_TOOL_NAMES: [&str; 9] = [
 ];
 const TEAM_MEMBER_TOOL_NAME: &str = "team_report";
 const TEAM_MESSAGE_KIND: &str = "team_message";
+
+#[cfg(test)]
+thread_local! {
+    /// 仅测试用：让下一次建队员直接失败，用来验证「新建人格后招募失败」的回滚路径。
+    static TEAM_CREATE_MEMBER_FAIL_ONCE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
 /// 兜底汇报扫锚点之后新增消息的条数上限：一次队长指示之后的产出不会比这更长。
 const TEAM_STOP_REPORT_SCAN_LIMIT: usize = 100;
 pub(crate) const TEAM_NOTICE_KIND: &str = "team_notice";
@@ -56,6 +64,10 @@ const TEAM_LEADER_RULE_REMOTE_MD: &str =
     include_str!("../../../../../resources/prompts/team-leader-rule-remote.md");
 const TEAM_MEMBER_GUIDE_MD: &str =
     include_str!("../../../../../resources/prompts/team-member-guide.md");
+/// 现场新建人格、调用方又没给 persona 时的缺省提示词。
+/// 占位文件名，待最终通用队员提示词交付后替换，内容只改资源文件。
+const TEAM_DEFAULT_PERSONA_MD: &str =
+    include_str!("../../../../../resources/prompts/default-teammate.md");
 
 fn team_session_conversation_id(session_id: &str) -> Result<String, String> {
     delegate_session_conversation_id(session_id)
@@ -294,6 +306,98 @@ fn team_resolve_persona<'a>(
             "有 {count} 个智能体都叫「{role}」；请改用其中一个智能体 id 指定"
         )),
     }
+}
+
+/// 名字编辑距离：只用短名字比较，按 Unicode 字符计算。
+fn team_name_edit_distance(left: &[char], right: &[char]) -> usize {
+    let mut previous = (0..=right.len()).collect::<Vec<_>>();
+    for (left_index, left_char) in left.iter().enumerate() {
+        let mut current = vec![left_index + 1];
+        for (right_index, right_char) in right.iter().enumerate() {
+            let substitution = previous[right_index] + usize::from(left_char != right_char);
+            current.push(
+                (previous[right_index + 1] + 1)
+                    .min(current[right_index] + 1)
+                    .min(substitution),
+            );
+        }
+        previous = current;
+    }
+    previous[right.len()]
+}
+
+/// 人格简介的第一句：只截取配置里已有的文本，不补写内容。
+fn team_summary_first_sentence(summary: &str) -> String {
+    let summary = summary.trim();
+    if summary.is_empty() {
+        return String::new();
+    }
+    let mut end = summary.len();
+    for (index, ch) in summary.char_indices() {
+        if matches!(ch, '。' | '！' | '？' | '!' | '?' | '\n') {
+            end = index + ch.len_utf8();
+            break;
+        }
+    }
+    let sentence = summary[..end].trim();
+    let mut chars = sentence.chars();
+    let head = chars.by_ref().take(60).collect::<String>();
+    if chars.next().is_some() {
+        format!("{head}…")
+    } else {
+        head
+    }
+}
+
+/// 未精确命中时的相近候选：返回（人格、匹配方式、接近度分）。分越小越像，同分按名字排序。
+///
+/// 相似不等于命中：调用方必须先让模型确认名字再重发，不能拿它直接招，
+/// 更不能因为「有点像」就现场造一个名字相近的新人格，否则同一职责会越造越多。
+fn team_similar_agents<'a>(
+    snapshot: &'a RuntimeOrganizationSnapshot,
+    role: &str,
+) -> Vec<(&'a AgentProfile, &'static str, u32)> {
+    let role_trimmed = role.trim();
+    let role_lower = role_trimmed.to_lowercase();
+    let role_chars = role_lower.chars().collect::<Vec<_>>();
+    let mut found = Vec::<(&AgentProfile, &'static str, u32)>::new();
+    let mut seen = std::collections::HashSet::<String>::new();
+    for agent in snapshot.agents.iter() {
+        if agent.is_built_in_user || agent.is_built_in_system {
+            continue;
+        }
+        let name = agent.name.trim();
+        if name.is_empty() || name == role_trimmed || !seen.insert(name.to_string()) {
+            continue;
+        }
+        let name_lower = name.to_lowercase();
+        let name_chars = name_lower.chars().collect::<Vec<_>>();
+        let min_chars = role_chars.len().min(name_chars.len());
+        // 包含关系先判：它比「差一个字」更能说明调用方想指的是谁。
+        let kind_and_score = if min_chars >= 2
+            && (name_lower.contains(&role_lower) || role_lower.contains(&name_lower))
+        {
+            Some(("包含关系", 10 + role_chars.len().max(name_chars.len()) - min_chars))
+        } else {
+            let distance = team_name_edit_distance(&role_chars, &name_chars);
+            if distance == 0 {
+                Some(("名字近似", 0))
+            } else if distance == 1 {
+                Some(("名字近似", 1))
+            } else {
+                None
+            }
+        };
+        if let Some((kind, score)) = kind_and_score {
+            found.push((agent, kind, score as u32));
+        }
+    }
+    found.sort_by(|left, right| {
+        left.2
+            .cmp(&right.2)
+            .then_with(|| left.0.name.trim().cmp(right.0.name.trim()))
+    });
+    found
 }
 
 /// 招募前置校验：队长不能把自己招成队员。
@@ -1494,6 +1598,85 @@ fn builtin_team_info(
     Ok(output)
 }
 
+/// 人格配置里的职责描述：外部执行者也取同一字段，没有就留空，不另行生成。
+fn candidate_entry_duty(agents: &[AgentProfile], entry: &DelegateTeammateEntry) -> String {
+    let matched = match entry.external_agent_id.as_deref() {
+        Some(agent_id) => agents
+            .iter()
+            .find(|agent| agent.id.trim() == agent_id.trim()),
+        None => agents
+            .iter()
+            .find(|agent| agent.name.trim() == entry.name.trim()),
+    };
+    matched
+        .map(|agent| agent.summary.trim().to_string())
+        .unwrap_or_default()
+}
+
+/// 可招募候选。数据源与空名册提示同源（`available_delegate_teammate_entries`），
+/// 分组也复用 `delegate_teammate_groups`，避免候选口径与摘要注入漂移。
+/// 子智能体只能委托、不能招募，故不进任何可见分组。
+fn builtin_team_candidates(state: &AppState, session_id: &str) -> Result<Value, String> {
+    let leader = team_leader_session_meta(state, session_id).map_err(|err| {
+        format!("无法读取队长会话元信息（{err}），当前未能获取可招募候选；请稍后重试，若持续失败则停止团队编排并向用户说明。")
+    })?;
+    let agents = state_read_agents_cached(state)?;
+    // 在队判定按显示名（`worker #N`）对照，不拿人格名对照：
+    // 同一人格可招多名，按人格名对照会把还能再招的同人格误判成已入队。
+    let roster_display_names = leader
+        .team
+        .members
+        .iter()
+        .filter(|member| member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE)
+        .map(team_member_display_name)
+        .collect::<Vec<_>>();
+    let roster_lookup = roster_display_names
+        .iter()
+        .map(|name| name.trim())
+        .collect::<std::collections::HashSet<_>>();
+    let entries = available_delegate_teammate_entries(&agents, &leader.agent_id)
+        .into_iter()
+        .filter(|entry| !roster_lookup.contains(entry.name.trim()))
+        .collect::<Vec<_>>();
+    let groups = delegate_teammate_groups(&entries);
+    // 两个分组与 entries 的分桶顺序一致，直接 zip 取职责描述。
+    let internal = groups
+        .agents
+        .iter()
+        .zip(
+            entries
+                .iter()
+                .filter(|entry| entry.external_agent_id.is_none() && !entry.subagent),
+        )
+        .map(|(name, entry)| {
+            serde_json::json!({
+                "name": name,
+                "duty": candidate_entry_duty(&agents, entry),
+            })
+        })
+        .collect::<Vec<_>>();
+    let external = groups
+        .external
+        .iter()
+        .zip(
+            entries
+                .iter()
+                .filter(|entry| entry.external_agent_id.is_some()),
+        )
+        .map(|(name, entry)| {
+            serde_json::json!({
+                "name": name,
+                "duty": candidate_entry_duty(&agents, entry),
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(serde_json::json!({
+        "internal": internal,
+        "external": external,
+        "inRoster": roster_display_names,
+    }))
+}
+
 /// 队员→队长这封信在队长侧的提醒形态。
 ///
 /// 系统兜底的两条路径（停下转发、失败通知）没有意图可选，保持原文不动——
@@ -2440,6 +2623,10 @@ async fn team_create_member(
     duty: &str,
     agent_id: &str,
 ) -> Result<TeamCreatedMember, String> {
+    #[cfg(test)]
+    if TEAM_CREATE_MEMBER_FAIL_ONCE.with(|flag| flag.replace(false)) {
+        return Err("测试注入：招募失败".to_string());
+    }
     let leader_conversation_id = leader.id.clone();
     let role = role.trim().to_string();
     if role.is_empty() {
@@ -2557,6 +2744,129 @@ async fn team_create_member(
     })
 }
 
+/// 现场新建人格时使用的完整人格结构：与配置页手建共用 `SaveAgentsInput` + `save_agents_inner`
+/// 这条落盘路径，所以建完就是一份普通人格，能在配置里看到、也能独立使用。
+fn team_recruit_new_persona(name: &str, system_prompt: &str) -> AgentProfile {
+    let now = now_iso();
+    AgentProfile {
+        short_id: None,
+        id: format!("agent-{}", Uuid::new_v4()),
+        name: name.trim().to_string(),
+        system_prompt: system_prompt.to_string(),
+        created_at: now.clone(),
+        updated_at: now,
+        avatar_path: None,
+        avatar_updated_at: None,
+        is_built_in_user: false,
+        is_built_in_system: false,
+        is_subagent: false,
+        private_memory_enabled: false,
+        memory_recall_mode: default_agent_memory_recall_mode(),
+        scope: default_global_scope(),
+        summary: String::new(),
+        resident_skill_names: Vec::new(),
+        optional_skill_names: Vec::new(),
+        include_system_rules: true,
+        api_config_ids: Vec::new(),
+        api_config_id: String::new(),
+        model_failure_fallback_enabled: false,
+        permission_control: AgentPermissionControl::default(),
+        child_agent_ids: Vec::new(),
+        external: None,
+    }
+}
+
+async fn team_save_agents_list(
+    state: &AppState,
+    agents: Vec<AgentProfile>,
+) -> Result<(), String> {
+    let state = state.clone();
+    tokio::task::spawn_blocking(move || {
+        save_agents_inner(SaveAgentsInput { agents }, &state).map(|_| ())
+    })
+    .await
+    .map_err(|err| format!("人格保存任务失败（{err}）"))?
+}
+
+/// 新建人格并立刻落盘：先落盘后招募，招募失败由调用方按返回的旧名单补偿删除，
+/// 这样招募时解析到的人格、以及界面回读的人格都是真实存在的，不会出现半截状态。
+async fn team_create_recruit_persona(
+    state: &AppState,
+    name: &str,
+    system_prompt: &str,
+) -> Result<(String, Vec<AgentProfile>), String> {
+    let previous_agents = state_read_agents_cached(state)
+        .map_err(|err| format!("读取现有人格失败（{err}），未创建人格，对用户无影响。"))?;
+    if previous_agents.iter().any(|agent| {
+        agent.id.trim() == name.trim() || agent.name.trim() == name.trim()
+    }) {
+        return Err(format!(
+            "智能体「{name}」已存在，不能用 persona 覆盖或重建已有智能体，本次没有创建任何东西；请去掉 persona 直接招募。"
+        ));
+    }
+    let new_agent = team_recruit_new_persona(name, system_prompt);
+    let agent_id = new_agent.id.clone();
+    let mut next_agents = previous_agents.clone();
+    next_agents.push(new_agent);
+    team_save_agents_list(state, next_agents)
+        .await
+        .map_err(|err| format!("新建人格失败（{err}），本次没有创建任何东西。"))?;
+    runtime_log_info(format!(
+        "[工具] 完成 任务=新建人格 人格={} 智能体={agent_id}",
+        name.trim()
+    ));
+    Ok((agent_id, previous_agents))
+}
+
+/// 回滚现场新建的人格：按创建前的完整名单重写一次，与手建删除走同一条路径。
+async fn team_rollback_recruit_persona(
+    state: &AppState,
+    name: &str,
+    previous_agents: Vec<AgentProfile>,
+) -> Result<(), String> {
+    let result = team_save_agents_list(state, previous_agents).await;
+    match &result {
+        Ok(()) => runtime_log_info(format!(
+            "[工具] 完成 任务=回滚新建人格 人格={}",
+            name.trim()
+        )),
+        Err(err) => runtime_log_error(format!(
+            "[工具] 失败 任务=回滚新建人格 人格={} 原因={err}",
+            name.trim()
+        )),
+    }
+    result
+}
+
+/// 未精确命中时的相近候选回执：列出为什么给这份名单，并明说没有创建任何东西。
+fn team_similar_candidates_error(
+    role: &str,
+    similar: &[(&AgentProfile, &'static str, u32)],
+) -> String {
+    const MAX_ITEMS: usize = 5;
+    let mut lines = Vec::<String>::new();
+    for (agent, kind, _) in similar.iter().take(MAX_ITEMS) {
+        let duty = team_summary_first_sentence(&agent.summary);
+        let duty = if duty.is_empty() {
+            "配置中未填写职责".to_string()
+        } else {
+            duty
+        };
+        lines.push(format!(
+            "- 「{}」（{kind}；职责：{duty}）",
+            agent.name.trim()
+        ));
+    }
+    let omitted = similar.len().saturating_sub(MAX_ITEMS);
+    if omitted > 0 {
+        lines.push(format!("- 另有 {omitted} 条相近候选未列出"));
+    }
+    format!(
+        "没有精确命中「{role}」这个智能体，以下是最相近的候选（本次没有创建任何东西，也没有招募队员）：\n{}\n请先确认准确的名字（或智能体 id）再重发招募；若确实需要一个全新人格，请换一个与现有名字不相近的 role，再按需传入 persona。",
+        lines.join("\n")
+    )
+}
+
 async fn builtin_team_recruit(
     state: &AppState,
     session_id: &str,
@@ -2566,27 +2876,92 @@ async fn builtin_team_recruit(
     let runtime_org = load_runtime_organization_snapshot(state).map_err(|err| {
         format!("招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用人格或调整参数后重试。")
     })?;
-    let persona = team_resolve_persona(&runtime_org, &args.role)?;
-    if persona.is_built_in_user || persona.is_built_in_system {
-        return Err("目标对象为用户或系统智能体，不能作为队员，未创建新会话；请改选普通智能体人格或外部智能体。".to_string());
+    let role = args.role.trim().to_string();
+    if role.is_empty() {
+        return Err("role 不能为空：填队员的智能体名".to_string());
     }
-    let persona_id = persona.id.trim().to_string();
-    let persona_name = persona.name.trim().to_string();
-    if persona_name.is_empty() {
-        return Err(format!("智能体 {persona_id} 缺少名称，无法创建队员，对用户会话无影响；请先用配置工具补全名称后再招募。"));
-    }
-    team_ensure_can_recruit(&leader, &persona_id, &persona_name)?;
-    let member = team_create_member(
-        state,
-        &leader,
-        &persona_name,
-        args.duty.as_deref().unwrap_or_default(),
-        &persona_id,
-    )
-    .await
-    .map_err(|err| {
-        format!("招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用人格或调整参数后重试。")
-    })?;
+    let persona_text = args
+        .persona
+        .as_deref()
+        .map(str::trim)
+        .filter(|text| !text.is_empty());
+    let exact_exists = runtime_org
+        .agents
+        .iter()
+        .any(|agent| agent.id.trim() == role || agent.name.trim() == role);
+
+    // 三级匹配：精确命中 → 直接招；有相近候选 → 只回名单让调用方确认；
+    // 连相近都没有 → 才允许现场新建，避免同一职责被反复造成名字相近的多个孤儿人格。
+    let (persona_id, persona_name, rollback_agents) = if exact_exists {
+        let persona = team_resolve_persona(&runtime_org, &role)?;
+        if persona_text.is_some() {
+            return Err(format!(
+                "role「{role}」已存在对应智能体「{}」，不能用 persona 覆盖或重建已有智能体，本次没有创建任何东西、也没有招募队员；请去掉 persona 直接招募，或换一个不冲突的 role 名字新建。",
+                persona.name.trim()
+            ));
+        }
+        if persona.is_built_in_user || persona.is_built_in_system {
+            return Err("目标对象为用户或系统智能体，不能作为队员，未创建新会话；请改选普通智能体人格或外部智能体。".to_string());
+        }
+        let persona_id = persona.id.trim().to_string();
+        let persona_name = persona.name.trim().to_string();
+        if persona_name.is_empty() {
+            return Err(format!("智能体 {persona_id} 缺少名称，无法创建队员，对用户会话无影响；请先用配置工具补全名称后再招募。"));
+        }
+        (persona_id, persona_name, None)
+    } else {
+        let similar = team_similar_agents(&runtime_org, &role);
+        if !similar.is_empty() {
+            return Err(team_similar_candidates_error(&role, &similar));
+        }
+        // 没给 persona 时用预置的通用队员提示词：它只做缺省值，不与调用方给的内容混用。
+        // 两条分支都在落盘前拼上名字，最终文本以 `You are {role}, ` 开头；不做语言判断。
+        let persona_content = match persona_text {
+            Some(text) => text.to_string(),
+            None => TEAM_DEFAULT_PERSONA_MD.trim().to_string(),
+        };
+        let system_prompt = format!("You are {role}, {persona_content}");
+        let (agent_id, previous_agents) =
+            team_create_recruit_persona(state, &role, &system_prompt).await?;
+        (agent_id, role.clone(), Some(previous_agents))
+    };
+
+    let created_persona = rollback_agents.is_some();
+    let recruit_result = match team_ensure_can_recruit(&leader, &persona_id, &persona_name) {
+        Ok(()) => {
+            team_create_member(
+                state,
+                &leader,
+                &persona_name,
+                args.duty.as_deref().unwrap_or_default(),
+                &persona_id,
+            )
+            .await
+        }
+        Err(err) => Err(err),
+    };
+    let member = match recruit_result {
+        Ok(member) => member,
+        Err(err) => {
+            let rollback = match rollback_agents {
+                Some(previous_agents) => {
+                    team_rollback_recruit_persona(state, &persona_name, previous_agents).await
+                }
+                None => Ok(()),
+            };
+            return match rollback {
+                Ok(()) if created_persona => Err(format!(
+                    "招募队员失败（{err}）；本次新建的人格「{persona_name}」已回滚，没有留下孤儿人格。"
+                )),
+                Ok(()) => Err(format!(
+                    "招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用人格或调整参数后重试。"
+                )),
+                Err(rollback_err) => Err(format!(
+                    "招募队员失败（{err}）；同时回滚新建人格失败（{rollback_err}），请到配置里手动删除「{persona_name}」，避免留下孤儿人格。"
+                )),
+            };
+        }
+    };
     Ok(serde_json::json!({
         "role": member.role,
         "displayName": member.display_name,

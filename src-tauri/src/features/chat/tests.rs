@@ -14663,6 +14663,7 @@
                 TeamRecruitToolArgs {
                     role: role.to_string(),
                     duty: Some("查资料".to_string()),
+                    persona: None,
                 },
             ))
             .expect("recruit member")
@@ -15243,6 +15244,7 @@
                 TeamRecruitToolArgs {
                     role: "agent-ext".to_string(),
                     duty: None,
+                    persona: None,
                 },
             ))
             .expect("按人格 id 再招一名");
@@ -15265,6 +15267,7 @@
                 TeamRecruitToolArgs {
                     role: "李工".to_string(),
                     duty: None,
+                    persona: None,
                 },
             ))
             .expect("内置人格招第二名应放行");
@@ -15278,6 +15281,7 @@
                 TeamRecruitToolArgs {
                     role: "agent-li".to_string(),
                     duty: None,
+                    persona: None,
                 },
             ))
             .expect("按人格 id 招内置人格第三名应放行");
@@ -15296,6 +15300,90 @@
             .find(|m| m.conversation_id.trim() == first_id.as_str())
             .expect("first entry");
         assert_eq!(active_first.number, 1, "第一名就是 1 号");
+    }
+
+    #[test]
+    fn team_candidates_should_group_candidates_and_skip_in_roster_names() {
+        use serde_json::json;
+
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-candidates");
+        let mut li = team_test_persona("agent-li", "李工");
+        li.summary = "负责接口联调".to_string();
+        let mut wang = team_test_persona("agent-wang", "王工");
+        wang.summary = "负责界面还原".to_string();
+        let mut external = team_test_external_persona("agent-ext", "小码");
+        external.summary = "外部执行器".to_string();
+        state_write_agents_cached(
+            &state,
+            &[default_agent(), li, wang, external, default_user_persona()],
+        )
+        .expect("write agents");
+
+        let view =
+            builtin_team_candidates(&state, &team_session_id(&leader.id)).expect("candidates");
+        let internal = view["internal"].as_array().expect("internal group");
+        assert!(internal
+            .iter()
+            .any(|item| item["name"] == json!("李工") && item["duty"] == json!("负责接口联调")));
+        assert!(internal
+            .iter()
+            .any(|item| item["name"] == json!("王工") && item["duty"] == json!("负责界面还原")));
+        let external_group = view["external"].as_array().expect("external group");
+        assert_eq!(external_group.len(), 1, "外部执行者单独成组：{view}");
+        assert_eq!(external_group[0]["name"], json!("小码"));
+        assert_eq!(external_group[0]["duty"], json!("外部执行器"));
+        // 子智能体（reviewer / explore / worker）只能委托、不能招募，不进可见候选分组。
+        for hidden in ["reviewer", "explore", "worker"] {
+            assert!(
+                !view.to_string().contains(&format!("\"{hidden}\"")),
+                "子智能体不应出现在候选分组：{view}"
+            );
+        }
+        assert!(view["inRoster"].as_array().expect("roster").is_empty());
+
+        // 招一名李工后显示名是「李工 #1」：与候选名不同，同人格仍可再招，不能按人格名误删。
+        recruit_member(&state, &leader.id, "李工");
+        let view =
+            builtin_team_candidates(&state, &team_session_id(&leader.id)).expect("candidates");
+        assert!(
+            view["internal"]
+                .as_array()
+                .expect("internal group")
+                .iter()
+                .any(|item| item["name"] == json!("李工")),
+            "同人格可招多名，显示名对照不应把它判成已入队：{view}"
+        );
+        assert_eq!(view["inRoster"], json!(["李工 #1"]));
+
+        // 无编号的占位显示名与候选同名时，才说明它已在队，候选列表不再重复列出。
+        state_update_conversation_metadata_cached(&state, &leader.id, |conversation| {
+            let member = conversation
+                .team
+                .members
+                .iter_mut()
+                .find(|member| member.name == "李工")
+                .expect("李工名册条目");
+            member.number = 0;
+            member.display_name = "李工".to_string();
+            Ok(())
+        })
+        .expect("rewrite roster display name");
+        let view =
+            builtin_team_candidates(&state, &team_session_id(&leader.id)).expect("candidates");
+        assert!(
+            !view["internal"]
+                .as_array()
+                .expect("internal group")
+                .iter()
+                .any(|item| item["name"] == json!("李工")),
+            "已在队的显示名不应重复出现在候选列表：{view}"
+        );
+        assert_eq!(view["inRoster"], json!(["李工"]));
+
+        // 打印真实调用的完整回执，供队长审阅（--nocapture）。
+        let receipt = provider_tool_result_from_value("team_candidates", view);
+        println!("===== team_candidates =====\n{}", receipt.output);
     }
 
     #[test]
@@ -15724,6 +15812,7 @@
             TeamRecruitToolArgs {
                 role: "Pai".to_string(),
                 duty: None,
+                persona: None,
             },
         ));
         let err = own.expect_err("队长自己的人格不能再招成队员");
@@ -15748,6 +15837,7 @@
                 TeamRecruitToolArgs {
                     role: "agent-wang".to_string(),
                     duty: Some("写代码".to_string()),
+                    persona: None,
                 },
             ))
             .expect("recruit by persona id");
@@ -15764,20 +15854,343 @@
             "队员会话标题应留空交给自动标题：{}",
             member_meta.title
         );
+    }
 
-        // 不存在的人格应被拒绝
-        let bad = test_runtime().block_on(builtin_team_recruit(
+    #[test]
+    fn team_recruit_should_reject_persona_for_existing_agent() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-persona-exists");
+        let before = load_agents_inner(&state)
+            .expect("agents before")
+            .into_iter()
+            .find(|agent| agent.name == "李工")
+            .expect("李工");
+        let err = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "李工".to_string(),
+                    duty: None,
+                    persona: Some("覆盖后的提示词".to_string()),
+                },
+            ))
+            .expect_err("已存在的智能体不许用 persona 覆盖");
+        assert!(
+            err.contains("已存在") && err.contains("没有创建任何东西"),
+            "报错要说明不会覆盖、也没有副作用：{err}"
+        );
+        let after = load_agents_inner(&state)
+            .expect("agents after")
+            .into_iter()
+            .find(|agent| agent.id == before.id)
+            .expect("李工仍在配置里");
+        assert_eq!(after.system_prompt, before.system_prompt, "已有智能体一个字都不许改");
+        let info = builtin_team_info(
             &state,
             &team_session_id(&leader.id),
-            TeamRecruitToolArgs {
-                role: "没有这个人格".to_string(),
-                duty: None,
-            },
-        ));
-        let bad = bad.expect_err("不存在的人格应被拒绝");
-        // 人格没有几个，输错就把整份名单摆出来，不要让人去猜「最像的那个」。
-        assert!(bad.contains("可用的智能体"), "错名要给出可选名单：{bad}");
-        assert!(bad.contains("李工") && bad.contains("王工"), "{bad}");
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        assert!(info["members"].as_array().expect("members").is_empty());
+    }
+
+    #[test]
+    fn team_recruit_should_list_similar_candidates_without_creating() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-persona-similar");
+        let mut li = team_test_persona("agent-li", "李工");
+        li.summary = "负责接口联调。这句不该出现。".to_string();
+        let mut wang = team_test_persona("agent-wang", "王工");
+        wang.summary = "负责界面还原".to_string();
+        state_write_agents_cached(
+            &state,
+            &[default_agent(), li, wang, default_user_persona()],
+        )
+        .expect("write agents");
+        let agents_before = load_agents_inner(&state).expect("agents before");
+
+        // 「李公」与「李工」只差一个字：有相近候选时只回名单，不新建、不招募。
+        let err = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "李公".to_string(),
+                    duty: None,
+                    persona: Some("不许用来新建".to_string()),
+                },
+            ))
+            .expect_err("相似候选存在时不许新建人格");
+        assert!(err.contains("没有精确命中「李公」"), "要写清是哪个输入：{err}");
+        assert!(
+            err.contains("李工") && err.contains("名字近似"),
+            "要标出相似的是谁、怎么个相似法：{err}"
+        );
+        assert!(err.contains("负责接口联调。"), "相似条目要附职责第一句：{err}");
+        assert!(!err.contains("这句不该出现"), "职责只取第一句：{err}");
+        assert!(
+            err.contains("本次没有创建任何东西，也没有招募队员"),
+            "回执要明说没有副作用：{err}"
+        );
+        let agents_after = load_agents_inner(&state).expect("agents after");
+        assert_eq!(
+            agents_after.len(),
+            agents_before.len(),
+            "相似分支不许创建任何人格：{err}"
+        );
+        assert!(!agents_after.iter().any(|agent| agent.name == "李公"));
+        let info = builtin_team_info(
+            &state,
+            &team_session_id(&leader.id),
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        assert!(info["members"].as_array().expect("members").is_empty());
+        println!("===== team_recruit 相似候选回执 =====\n{err}");
+    }
+
+    #[test]
+    fn team_recruit_similar_list_should_order_by_closeness_and_cap() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-persona-order");
+        let mut hong = team_test_persona("agent-hong", "小洪");
+        hong.summary = "负责校对。第二句不显示。".to_string();
+        let mut hat = team_test_persona("agent-hat", "小红帽工坊");
+        hat.summary = "负责排版。第二句也不显示。".to_string();
+        state_write_agents_cached(
+            &state,
+            &[default_agent(), hong, hat, default_user_persona()],
+        )
+        .expect("write agents");
+
+        // 差一个字比包含关系更近，必须排在前面。
+        let err = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "小红".to_string(),
+                    duty: None,
+                    persona: None,
+                },
+            ))
+            .expect_err("相似候选存在时不许新建");
+        let close_at = err.find("「小洪」（名字近似").expect("近名候选在前：{err}");
+        let contains_at = err
+            .find("「小红帽工坊」（包含关系")
+            .expect("包含关系要单列：{err}");
+        assert!(close_at < contains_at, "更近的候选必须排在前面：{err}");
+        assert!(err.contains("负责校对。") && !err.contains("第二句不显示"), "{err}");
+
+        // 超过 5 条时截断，并说明还有多少条没列。
+        let mut names = Vec::new();
+        for (index, suffix) in ["乙", "丙", "丁", "戊", "己", "庚"].iter().enumerate() {
+            names.push(team_test_persona(
+                &format!("agent-project-{index}"),
+                &format!("项目{suffix}"),
+            ));
+        }
+        let mut agents = vec![default_agent(), default_user_persona()];
+        agents.extend(names);
+        state_write_agents_cached(&state, &agents).expect("write cap agents");
+        let err = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "项目甲".to_string(),
+                    duty: None,
+                    persona: None,
+                },
+            ))
+            .expect_err("相似候选存在时不许新建");
+        assert_eq!(err.matches("（名字近似").count(), 5, "最多列 5 条：{err}");
+        assert!(err.contains("另有 1 条相近候选未列出"), "{err}");
+        assert!(!load_agents_inner(&state)
+            .expect("agents")
+            .iter()
+            .any(|agent| agent.name == "项目甲"));
+    }
+
+    #[test]
+    fn team_recruit_should_create_persona_with_given_prompt() {
+        use serde_json::json;
+
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-persona-given");
+        let output = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "文档整理员".to_string(),
+                    duty: Some("需要整理文档时".to_string()),
+                    persona: Some("负责整理文档并给出目录。".to_string()),
+                },
+            ))
+            .expect("新建人格并招募");
+        let agent_id = output["agentId"].as_str().expect("agent id").to_string();
+        let created = load_agents_inner(&state)
+            .expect("config agents")
+            .into_iter()
+            .find(|agent| agent.id == agent_id)
+            .expect("配置里能看到新人格");
+        assert_eq!(created.name, "文档整理员");
+        assert_eq!(
+            created.system_prompt,
+            "You are 文档整理员, 负责整理文档并给出目录。"
+        );
+        assert!(
+            !created.system_prompt.contains(TEAM_DEFAULT_PERSONA_MD.trim()),
+            "给了 persona 就不许再拼默认提示词：{}",
+            created.system_prompt
+        );
+        assert!(
+            !created.is_subagent && created.external.is_none(),
+            "新建出来必须是一份普通人格"
+        );
+        let snapshot = load_runtime_organization_snapshot(&state).expect("snapshot");
+        let resolved = team_resolve_persona(&snapshot, "文档整理员").expect("新人格可独立解析");
+        assert_eq!(resolved.id, agent_id);
+
+        let info = builtin_team_info(
+            &state,
+            &team_session_id(&leader.id),
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        let members = info["members"].as_array().expect("members");
+        assert!(
+            members
+                .iter()
+                .any(|member| member["agentId"] == json!(agent_id)),
+            "新人格要出现在名册里：{info}"
+        );
+        let receipt = provider_tool_result_from_value("team_info", info);
+        println!("===== team_info（team_recruit 新建人格后）=====\n{}", receipt.output);
+    }
+
+    #[test]
+    fn team_recruit_should_create_persona_with_default_teammate_prompt() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-persona-default");
+        let output = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "发布观察员".to_string(),
+                    duty: None,
+                    persona: None,
+                },
+            ))
+            .expect("未给 persona 时用默认通用队员提示词新建");
+        let agent_id = output["agentId"].as_str().expect("agent id").to_string();
+        let created = load_agents_inner(&state)
+            .expect("config agents")
+            .into_iter()
+            .find(|agent| agent.id == agent_id)
+            .expect("配置里能看到新人格");
+        assert_eq!(created.name, "发布观察员");
+        assert_eq!(
+            created.system_prompt,
+            format!("You are 发布观察员, {}", TEAM_DEFAULT_PERSONA_MD.trim()),
+            "缺省提示词必须来自资源文件，并在落盘前拼上名字"
+        );
+        assert_eq!(output["displayName"].as_str(), Some("发布观察员 #1"));
+    }
+
+    #[test]
+    fn team_recruit_should_prefix_role_into_persona_prompt() {
+        let state = team_test_state();
+
+        let given_leader = persist_team_leader(&state, "conversation-team-persona-prefix-given");
+        let given = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&given_leader.id),
+                TeamRecruitToolArgs {
+                    role: "数据校对员".to_string(),
+                    duty: None,
+                    persona: Some("擅长核对数据与表格。".to_string()),
+                },
+            ))
+            .expect("给定 persona 应新建成功");
+        let given_agent_id = given["agentId"].as_str().expect("agent id").to_string();
+        let given_prompt = load_agents_inner(&state)
+            .expect("agents")
+            .into_iter()
+            .find(|agent| agent.id == given_agent_id)
+            .expect("给定 persona 的人格")
+            .system_prompt;
+        assert_eq!(given_prompt, "You are 数据校对员, 擅长核对数据与表格。");
+        assert!(given_prompt.starts_with("You are 数据校对员, "), "{given_prompt}");
+
+        let default_leader = persist_team_leader(&state, "conversation-team-persona-prefix-default");
+        let default = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&default_leader.id),
+                TeamRecruitToolArgs {
+                    role: "夜间值守员".to_string(),
+                    duty: None,
+                    persona: None,
+                },
+            ))
+            .expect("缺省 persona 应新建成功");
+        let default_agent_id = default["agentId"].as_str().expect("agent id").to_string();
+        let default_prompt = load_agents_inner(&state)
+            .expect("agents")
+            .into_iter()
+            .find(|agent| agent.id == default_agent_id)
+            .expect("缺省 persona 的人格")
+            .system_prompt;
+        assert_eq!(
+            default_prompt,
+            format!("You are 夜间值守员, {}", TEAM_DEFAULT_PERSONA_MD.trim())
+        );
+        assert!(default_prompt.starts_with("You are 夜间值守员, "), "{default_prompt}");
+
+        println!(
+            "===== 给定 persona 完整文本 =====\n{given_prompt}\n===== 默认 persona 完整文本 =====\n{default_prompt}"
+        );
+    }
+
+    #[test]
+    fn team_recruit_should_roll_back_new_persona_when_recruit_fails() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-persona-rollback");
+        TEAM_CREATE_MEMBER_FAIL_ONCE.with(|flag| flag.set(true));
+        let err = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "回滚角色".to_string(),
+                    duty: None,
+                    persona: Some("用于验证回滚".to_string()),
+                },
+            ))
+            .expect_err("注入的招募失败必须返回错误");
+        assert!(err.contains("已回滚"), "{err}");
+        assert!(
+            !load_agents_inner(&state)
+                .expect("agents")
+                .iter()
+                .any(|agent| agent.name == "回滚角色"),
+            "招募失败后不许留下孤儿人格"
+        );
+        let info = builtin_team_info(
+            &state,
+            &team_session_id(&leader.id),
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        assert!(
+            info["members"].as_array().expect("members").is_empty(),
+            "也不许留下名册条目：{info}"
+        );
     }
 
     #[test]
@@ -18726,6 +19139,7 @@
                 TeamRecruitToolArgs {
                     role: role.to_string(),
                     duty: Some("查资料".to_string()),
+                    persona: None,
                 },
             ))
             .expect("recruit member")
@@ -20381,6 +20795,7 @@
             ("inform_session", json!({"session_id": "s1", "remote_contact_id": null, "pushed_to_remote": false, "message_id": "m1"})),
             ("automation", json!({"automationDir": "/data/chat/conversations/c1/automations", "token": "pai_act_x", "endpoint": "http://127.0.0.1:8790/api/v1/sessions/activate", "guide": "automationDir: /data/chat/conversations/c1/automations", "tasks": [{"id": "check", "command": "python poll.py", "intervalSeconds": 300, "running": true}]})),
             ("team_info", json!({"ok": true, "scope": "active", "activeMemberCount": 1, "members": [{"role": "r", "duty": "d", "status": "active", "conversationId": "c", "recruitedAt": "t", "dismissedAt": null, "worktreePath": "", "workBranch": "", "state": "idle"}], "hasActiveMember": true})),
+            ("team_candidates", json!({"internal": [{"name": "worker", "duty": "改前端组件"}], "external": [{"name": "小码", "duty": "外部执行"}], "inRoster": ["worker #1"]})),
             ("team_recruit", json!({"ok": true, "role": "r", "duty": "d", "conversationId": "c", "note": "n"})),
             ("team_dismiss_member", json!({"ok": true, "displayName": "worker #2", "conversationId": "c"})),
             ("team_send", json!({"role": "r", "issueNumber": null, "conversationId": "c", "messageId": "m"})),

@@ -124,6 +124,9 @@ struct TeamInfoToolArgs {
     scope: Option<String>,
 }
 
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+struct TeamCandidatesToolArgs {}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamRecruitToolArgs {
     /// 队员的人格：填人格名，也兼容智能体 id。同一智能体可招多名，编号是全队编号
@@ -131,6 +134,10 @@ struct TeamRecruitToolArgs {
     role: String,
     #[serde(default)]
     duty: Option<String>,
+    /// 可选：role 精确命中时不许填（不会覆盖已有智能体）；不精确命中时会先报相近候选，
+    /// 只有连相近候选都没有、确实要一个全新人格时才填，内容是新人格的系统提示词。
+    #[serde(default)]
+    persona: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]

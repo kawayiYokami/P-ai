@@ -479,6 +479,13 @@ fn default_api_tools() -> Vec<ApiToolConfig> {
             values: serde_json::json!({}),
         },
         ApiToolConfig {
+            id: "team_candidates".to_string(),
+            command: "builtin".to_string(),
+            args: vec!["team_candidates".to_string()],
+            enabled: true,
+            values: serde_json::json!({}),
+        },
+        ApiToolConfig {
             id: "team_recruit".to_string(),
             command: "builtin".to_string(),
             args: vec!["team_recruit".to_string()],

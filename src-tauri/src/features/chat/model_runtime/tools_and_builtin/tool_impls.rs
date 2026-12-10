@@ -1128,6 +1128,12 @@ struct BuiltinTeamInfoTool {
 }
 
 #[derive(Debug, Clone)]
+struct BuiltinTeamCandidatesTool {
+    app_state: AppState,
+    session_id: String,
+}
+
+#[derive(Debug, Clone)]
 struct BuiltinTeamRecruitTool {
     app_state: AppState,
     session_id: String,
@@ -1771,16 +1777,32 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     }
 }
 
+impl RuntimeToolMetadata for BuiltinTeamCandidatesTool {
+    fn provider_tool_definition(&self) -> ProviderToolDefinition {
+        ProviderToolDefinition::new(
+            "team_candidates",
+            "列出本会话可招募的候选：准备招募前、或想知道有哪些人格与外部执行者能进队时调用。返回按「内置人格 / 外部执行者」分组的候选名单，每人附人格配置里的职责描述；外部执行者没有会话与摘要，只给名字和配置描述。同时列出当前已在队成员的显示名（形如 `worker #1`）。它列的是候选，不是当前名册——查在队成员请用 team_info。无参数。",
+            serde_json::json!({
+              "type": "object",
+              "properties": {},
+              "required": [],
+              "additionalProperties": false
+            }),
+        )
+    }
+}
+
 impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_recruit",
-            "为需要持续跟进、多步推进的独立职责新建一个只属于它的队员会话并招募队员，会分配不可回收的全队编号但不会立即激活队员，之后需调用 team_send 派活；一次性、无需看过程的任务优先用 delegate。同一人格可招募多名，编号全队递增永不复用，请离后保留原编号不被冒名。队长不能招自己（同人格会被拒；若需同人格多人协作，应由其他智能体担任队长）。新成员入队留痕不会自动叫醒你替用户回复。",
+            "为需要持续跟进、多步推进的独立职责新建一个只属于它的队员会话并招募队员，会分配不可回收的全队编号但不会立即激活队员，之后需调用 team_send 派活；一次性、无需看过程的任务优先用 delegate。同一人格可招募多名，编号全队递增永不复用，请离后保留原编号不被冒名。队长不能招自己（同人格会被拒；若需同人格多人协作，应由其他智能体担任队长）。新成员入队留痕不会自动叫醒你替用户回复。role 先按名字或 id 精确匹配：命中就直接招；没命中但名字相近时会返回相近候选名单（附职责首句），此时不会创建任何东西，确认准确名字后重发；连相近候选都没有时，才用 role 作新人格名现场新建并招入队。新建时最终提示词统一为「You are {role}, {人格内容}」：内容取 persona，没给 persona 则用预置的通用队员提示词；名字只由 role 提供，persona 不写「你叫什么」，也不做中英文切换。role 已存在时传 persona 会被拒绝，绝不覆盖已有智能体。不确定有谁可招时，先调用 team_candidates 拿候选名单，再从名单里挑名字来招；不查名单直接猜名字是失败用法，只有明确要给队伍补一个名单里没有的全新能力时，才用新名字新建。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员智能体名或 id；同一智能体可招多次，编号由系统自动分配。正例：\"worker\"；反例：\"\" 或队长自身人格名。" },
-                "duty": { "type": "string", "description": "派活触发场景（≤30 字），不写能力标签或具体议题号，可留空。正例：\"需要改前端组件、调界面样式时\"；反例：\"擅长全栈开发，负责 #42 议题\"。" }
+                "role": { "type": "string", "description": "队员人格名或 id（优先取自 team_candidates 的候选名单）；精确命中直接招，名字相近会返回候选名单请确认，完全没有相近候选时按此名新建通用队员人格。同一智能体可招多次，编号由系统自动分配。正例：\"worker\"；反例：\"\" 或队长自身人格名。" },
+                "duty": { "type": "string", "description": "派活触发场景（≤30 字），不写能力标签或具体议题号，可留空。正例：\"需要改前端组件、调界面样式时\"；反例：\"擅长全栈开发，负责 #42 议题\"。" },
+                "persona": { "type": "string", "description": "可选，仅用于给队伍补一个现有名单里没有的全新能力：role 精确命中时会报错且不覆盖，名字与现有候选相近时也会报错；只有两者都不成立才以 role 为名新建人格。这段文本只描述「这个人是什么样」，最终提示词为「You are {role}, {这段文本}」，不要自带「你叫什么」。不传则用预置的通用队员提示词。正例：\"擅长把设计稿还原成 Vue 组件，改完自测并附截图。\"；反例：role 已存在时传入，或传空串。" }
               },
               "required": ["role"],
               "additionalProperties": false
@@ -1936,6 +1958,25 @@ impl RuntimeValueTool for BuiltinTeamInfoTool {
                 .map_err(ToolInvokeError::from);
             if let Err(err) = &result {
                 runtime_log_error(format!("[工具] 内置工具 team_info 执行失败 错误={err}"));
+            }
+            result
+        })
+    }
+}
+
+impl RuntimeValueTool for BuiltinTeamCandidatesTool {
+    const NAME: &'static str = "team_candidates";
+    type Args = TeamCandidatesToolArgs;
+    type Error = ToolInvokeError;
+
+    fn call_typed(&self, _args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
+        Box::pin(async move {
+            let result = builtin_team_candidates(&self.app_state, &self.session_id)
+                .map_err(ToolInvokeError::from);
+            if let Err(err) = &result {
+                runtime_log_error(format!(
+                    "[工具] 内置工具 team_candidates 执行失败 错误={err}"
+                ));
             }
             result
         })

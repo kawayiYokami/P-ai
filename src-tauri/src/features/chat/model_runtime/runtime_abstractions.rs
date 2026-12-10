@@ -345,6 +345,40 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             }
             Some(lines.join("\n"))
         }
+        "team_candidates" => {
+            let internal = receipt_array(value, "internal");
+            let external = receipt_array(value, "external");
+            let in_roster = receipt_array(value, "inRoster");
+            let mut lines = vec![
+                format!(
+                    "可招募候选：内置人格 {} 人 / 外部执行者 {} 人",
+                    internal.len(),
+                    external.len()
+                ),
+                String::new(),
+                "【内置人格】".to_string(),
+            ];
+            lines.extend(team_candidate_receipt_lines(internal));
+            lines.push(String::new());
+            lines.push("【外部执行者】".to_string());
+            lines.extend(team_candidate_receipt_lines(external));
+            lines.push(String::new());
+            let roster = in_roster
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .collect::<Vec<_>>();
+            lines.push(format!(
+                "已在队：{}",
+                if roster.is_empty() {
+                    "无".to_string()
+                } else {
+                    roster.join("、")
+                }
+            ));
+            Some(lines.join("\n"))
+        }
         "team_read" => {
             let messages = receipt_array(value, "messages");
             if messages.is_empty() {
@@ -983,6 +1017,25 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
 ///
 /// 只列智能体与外部智能体两组：内置子智能体（worker / reviewer / explore）名字固定、
 /// 本来就能直接委托，铺进名单只会让模型以为它们要先招募。
+/// 候选回执行：一人一行，职责描述为空时只写名字，不留孤立分隔符。
+fn team_candidate_receipt_lines(items: &[Value]) -> Vec<String> {
+    if items.is_empty() {
+        return vec!["（无）".to_string()];
+    }
+    items
+        .iter()
+        .map(|item| {
+            let name = value_string(item, "name").unwrap_or_default();
+            let duty = value_string(item, "duty").unwrap_or_default();
+            if duty.is_empty() {
+                format!("- {name}")
+            } else {
+                format!("- {name} — {duty}")
+            }
+        })
+        .collect()
+}
+
 fn team_info_empty_roster_note(value: &Value) -> String {
     let names_of = |key: &str| -> Vec<String> {
         receipt_array(value, key)

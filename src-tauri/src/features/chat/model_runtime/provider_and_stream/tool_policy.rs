@@ -300,6 +300,13 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
         visible_in_permission_lists: false,
     },
     BuiltinToolPolicy {
+        id: "team_candidates",
+        permission_class: BuiltinToolPermissionClass::SystemExempt,
+        runtime_scope: BuiltinToolRuntimeScope::Any,
+        prompt_rule_id: None,
+        visible_in_permission_lists: false,
+    },
+    BuiltinToolPolicy {
         id: "team_recruit",
         permission_class: BuiltinToolPermissionClass::SystemExempt,
         runtime_scope: BuiltinToolRuntimeScope::Any,
