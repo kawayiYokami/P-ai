@@ -424,14 +424,14 @@ function handleReject() {
   <!-- 提问卡：装在双层卡的露头层——底卡多出来的那一截，面卡仍是输入面板，
        所以答题时上面是问题、下面是照旧可用的输入框。
        自身不画卡片和外框，露头本身就是底卡区域。 -->
-  <div class="mx-auto my-2 w-[calc(100%-1rem)] max-w-2xl rounded-lg bg-base-100">
+  <div class="card card-sm mx-auto my-2 w-[calc(100%-1rem)] max-w-2xl bg-base-100">
     <OverlayScrollArea
       ref="scrollAreaRef"
       scroller-class="max-h-[55dvh]"
       :persistent="isTouchScrollbarPersistent"
     >
-      <div class="flex flex-col gap-2 p-4">
-        <div v-if="total === 0" class="py-6 text-center text-sm text-base-content/50">
+      <div class="card-body">
+        <div v-if="total === 0" class="py-6 text-center text-xs text-base-content/50">
           {{ t("chat.questionPanel.empty") }}
         </div>
 
@@ -449,15 +449,15 @@ function handleReject() {
               {{ questionNavLabel(entry.item, entry.index) }}
             </span>
             <AppMarkdownRenderer
-              class="ecall-markdown-content min-w-0 flex-1 truncate text-sm font-medium leading-6"
+              class="ecall-markdown-content min-w-0 flex-1 truncate text-xs font-medium leading-5"
               :text="displayTitle(entry.item)"
               :is-dark="markdownIsDark"
               variant="document"
             />
           </div>
-          <div class="rounded-lg bg-base-200 px-4 py-2">
+          <div class="rounded-box bg-base-200 px-3 py-2">
             <AppMarkdownRenderer
-              class="ecall-markdown-content text-sm leading-6"
+              class="ecall-markdown-content text-xs leading-5"
               :text="answerText(entry)"
               :is-dark="markdownIsDark"
               variant="document"
@@ -520,7 +520,7 @@ function handleReject() {
               <span class="badge badge-sm min-w-5 shrink-0 rounded-full border-0 bg-base-300 font-semibold">
                 {{ questionNavLabel(item, idx) }}
               </span>
-              <span class="min-w-0 flex-1 truncate text-sm">{{ displayTitle(item) }}</span>
+              <span class="min-w-0 flex-1 truncate text-xs">{{ displayTitle(item) }}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5 pl-7">
               <span class="badge badge-sm" :class="isDenyAnswer(item.id) ? 'badge-error badge-outline' : 'badge-success badge-outline'">
@@ -545,9 +545,9 @@ function handleReject() {
       <!-- 单题作答 -->
       <template v-else-if="currentItem">
         <div class="flex items-start gap-2">
-          <span class="shrink-0 text-sm font-semibold leading-6 tabular-nums">{{ questionNavLabel(currentItem, currentIndex) }}.</span>
+          <span class="shrink-0 text-xs font-semibold leading-5 tabular-nums">{{ questionNavLabel(currentItem, currentIndex) }}.</span>
           <AppMarkdownRenderer
-            class="ecall-markdown-content min-w-0 flex-1 text-sm font-semibold leading-6"
+            class="ecall-markdown-content min-w-0 flex-1 text-xs font-semibold leading-5"
             :text="displayTitle(currentItem)"
             :is-dark="markdownIsDark"
             variant="document"
@@ -609,7 +609,7 @@ function handleReject() {
           <button
             v-if="opt.kind === 'direct'"
             type="button"
-            class="btn btn-md ecall-question-option w-full justify-start gap-2 whitespace-normal px-3 text-left font-normal leading-5"
+            class="btn btn-sm ecall-question-option w-full justify-start gap-2 whitespace-normal px-3 text-left font-normal leading-5"
             :class="optionBtnClass(opt)"
             :disabled="submitting"
             @click="handleOptionSelect(opt)"
@@ -623,14 +623,14 @@ function handleReject() {
               :value="getDraft(currentItem!.id, opt.id)"
               type="text"
               :placeholder="opt.placeholder ?? (opt.inputRequired ? t('chat.questionPanel.optionPlaceholderRequired') : t('chat.questionPanel.optionPlaceholderOptional'))"
-              class="input input-bordered input-md join-item min-w-0 flex-1"
+              class="input input-bordered input-sm join-item min-w-0 flex-1"
               :class="shakeOptionId === opt.id ? 'input-error animate-[shake_0.42s_ease]' : ''"
               @input="setDraft(currentItem!.id, opt.id, ($event.target as HTMLInputElement).value)"
               @keydown.enter.prevent="handleOptionSelect(opt)"
             >
             <button
               type="button"
-              class="btn btn-md ecall-question-option join-item shrink-0 gap-1.5 px-3 font-normal"
+              class="btn btn-sm ecall-question-option join-item shrink-0 gap-1.5 px-3 font-normal"
               :class="optionBtnClass(opt)"
               :disabled="submitting"
               @click="handleOptionSelect(opt)"
@@ -646,7 +646,7 @@ function handleReject() {
           <button
             v-if="customAnswerText && !customAnswerEditing"
             type="button"
-            class="btn btn-md ecall-question-option w-full min-w-0 justify-center gap-1.5 px-3 font-normal btn-primary"
+            class="btn btn-sm ecall-question-option w-full min-w-0 justify-center gap-1.5 px-3 font-normal btn-primary"
             :title="customAnswerText"
             :disabled="submitting"
             @click="handleStartCustomAnswer"
@@ -656,7 +656,7 @@ function handleReject() {
           <button
             v-else-if="!customAnswerEditing"
             type="button"
-            class="btn btn-md ecall-question-option w-full justify-start gap-2 px-3 text-left font-normal"
+            class="btn btn-sm ecall-question-option w-full justify-start gap-2 px-3 text-left font-normal"
             :disabled="submitting"
             @click="handleStartCustomAnswer"
           >
@@ -669,14 +669,14 @@ function handleReject() {
               type="text"
               :maxlength="CUSTOM_ANSWER_MAX_CHARS"
               :placeholder="t('chat.questionPanel.customAnswerPlaceholder')"
-              class="input input-bordered input-md join-item min-w-0 flex-1"
+              class="input input-bordered input-sm join-item min-w-0 flex-1"
               :class="shakeOptionId === CUSTOM_ANSWER_OPTION_ID ? 'input-error animate-[shake_0.42s_ease]' : ''"
               @input="setCustomAnswerDraft(currentItem!.id, ($event.target as HTMLInputElement).value)"
               @keydown.enter.prevent="handleCustomAnswerConfirm"
             >
             <button
               type="button"
-              class="btn btn-md ecall-question-option join-item shrink-0 px-3 font-normal btn-primary"
+              class="btn btn-sm ecall-question-option join-item shrink-0 px-3 font-normal btn-primary"
               :disabled="submitting"
               @click="handleCustomAnswerConfirm"
             >
