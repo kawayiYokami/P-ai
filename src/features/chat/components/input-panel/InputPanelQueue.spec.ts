@@ -8,12 +8,12 @@ import type { ChatQueueEvent } from "../../composables/use-chat-queue";
 /**
  * 守卫：留中是「压住这一条」，不是暂停整个队列，也不是引导的翻版。
  *
- * 钉四件事：
- * - 普通行：引导文字钮与暂停图标钮并存可选（互斥不是藏按钮，是选了谁谁生效）
- * - 留中行：warning 徽章在、引导钮真的消失、只剩「解除留中」文字钮，撤回钮保留（D4/D5）
- * - 引导行：没有留中钮；非 user 来源（远程等）一行动作都没有（D3）
+ * 钉五件事：
+ * - 普通行：引导文字钮与暂停图标钮并存可选，暂停钮文案只在 title、无播放钮
+ * - 留中行：播放图标钮（与暂停同位置同规格）在、引导钮恢复且可点、没有「解除留中」文字钮，撤回钮保留
+ * - 引导行：暂停/播放两个都不给，只剩「引导中」禁用钮；非 user 来源（远程等）一行动作都没有（D3）
  * - 可视顺序即优先级：引导置顶、正常居中按创建时间、留中沉底且同批按创建时间；解除后按创建时间落回正常批
- * 暂停钮的文案只进 title，按钮里只有图标——断言里同时检查 title 与可见文字。
+ * 暂停/播放钮的文案只进 title，按钮里只有图标——断言里同时检查 title 与可见文字。
  */
 
 function queueEvent(overrides: Partial<ChatQueueEvent> = {}): ChatQueueEvent {
@@ -80,39 +80,43 @@ describe("队列行的留中", () => {
     expect(hold!.querySelector("svg"), "暂停钮里要有图标").not.toBeNull();
     expect(hold!.classList.contains("btn-square"), "与撤回同一套方钮规格").toBe(true);
     expect(queue.query("[data-queue-held-badge]")).toBeNull();
-    expect(queue.query("[data-queue-release-held]")).toBeNull();
+    expect(queue.query("[data-queue-play]"), "普通行没有播放钮").toBeNull();
 
     queue.unmount();
   });
 
-  it("留中行：引导钮消失，徽章与解除钮在，撤回钮保留", async () => {
+  it("留中行：播放钮在、引导钮恢复可点、没有解除留中文字钮，撤回钮保留", async () => {
     const queue = mountQueue([queueEvent({ held: true })]);
     await nextTick();
 
-    expect(queue.query("[data-queue-guide]"), "D5：留中时引导钮必须消失").toBeNull();
-    expect(queue.container.textContent).not.toContain("引导");
-    const badge = queue.query("[data-queue-held-badge]");
-    expect(badge, "留中行要有 held 徽章").not.toBeNull();
-    expect(badge!.textContent).toContain("留中");
-    expect(badge!.classList.contains("badge-warning")).toBe(true);
+    const guide = queue.query("[data-queue-guide]");
+    expect(guide, "留中行引导钮恢复渲染").not.toBeNull();
+    expect(guide!.textContent).toContain("引导");
+    expect((guide as HTMLButtonElement).disabled, "留中行引导钮可点").toBe(false);
+    expect(queue.query("[data-queue-held-badge]"), "留中行不再有 held 徽章").toBeNull();
 
-    const release = queue.query("[data-queue-release-held]");
-    expect(release, "留中行必须有解除留中钮").not.toBeNull();
-    expect(release!.textContent).toContain("解除留中");
+    const play = queue.query("[data-queue-play]");
+    expect(play, "留中行必须有播放钮").not.toBeNull();
+    expect(play!.getAttribute("title")).toBe("解除留中");
+    expect(play!.textContent?.trim(), "播放钮里不铺文字").toBe("");
+    expect(play!.querySelector("svg"), "播放钮里要有图标").not.toBeNull();
+    expect(play!.classList.contains("btn-square"), "与暂停钮同一套方钮规格").toBe(true);
+    expect(play!.classList.contains("btn-warning"), "播放钮染 warning 色").toBe(true);
+    expect(queue.container.textContent, "没有解除留中文字钮").not.toContain("解除留中");
     expect(queue.query("[data-queue-hold]"), "留中行不再给暂停钮").toBeNull();
-    expect(queue.query("[data-queue-recall]"), "D4：留中时撤回钮保留").not.toBeNull();
+    expect(queue.query("[data-queue-recall]"), "撤回钮保留").not.toBeNull();
 
     queue.unmount();
   });
 
-  it("引导行：只有引导中，没有留中钮也没有徽章", async () => {
+  it("引导行：只有引导中，暂停/播放两个都不给也没有徽章", async () => {
     const queue = mountQueue([queueEvent({ queueMode: "guided" })]);
     await nextTick();
 
     expect(queue.query("[data-queue-guide]")!.textContent).toContain("引导中");
     expect((queue.query("[data-queue-guide]") as HTMLButtonElement).disabled).toBe(true);
     expect(queue.query("[data-queue-hold]")).toBeNull();
-    expect(queue.query("[data-queue-release-held]")).toBeNull();
+    expect(queue.query("[data-queue-play]")).toBeNull();
     expect(queue.query("[data-queue-held-badge]")).toBeNull();
 
     queue.unmount();
@@ -125,12 +129,12 @@ describe("队列行的留中", () => {
     expect(queue.query("[data-queue-recall]")).toBeNull();
     expect(queue.query("[data-queue-guide]")).toBeNull();
     expect(queue.query("[data-queue-hold]")).toBeNull();
-    expect(queue.query("[data-queue-release-held]")).toBeNull();
+    expect(queue.query("[data-queue-play]")).toBeNull();
 
     queue.unmount();
   });
 
-  it("点暂停钮抛 setHeld(true)，点解除抛 setHeld(false)，点引导只抛 markGuided", async () => {
+  it("点暂停抛 setHeld(true)，点播放抛 setHeld(false)，留中行点引导只抛 markGuided 不抛 held", async () => {
     const normal = mountQueue([queueEvent()]);
     await nextTick();
     normal.query("[data-queue-hold]")!.click();
@@ -142,10 +146,13 @@ describe("队列行的留中", () => {
 
     const held = mountQueue([queueEvent({ held: true })]);
     await nextTick();
-    held.query("[data-queue-release-held]")!.click();
+    held.query("[data-queue-guide]")!.click();
+    await nextTick();
+    expect(held.guided).toEqual(["event-1"]);
+    expect(held.heldChanges, "点引导不抛 held").toEqual([]);
+    held.query("[data-queue-play]")!.click();
     await nextTick();
     expect(held.heldChanges).toEqual([{ eventId: "event-1", held: false }]);
-    expect(held.guided).toEqual([]);
     held.unmount();
   });
 
@@ -186,7 +193,7 @@ describe("队列行的留中", () => {
     released.unmount();
   });
 
-  it("外部会话禁用时暂停钮与解除钮不可点", async () => {
+  it("外部会话禁用时暂停钮与播放钮不可点", async () => {
     const normal = mountQueue([queueEvent()], { actionsDisabled: true });
     await nextTick();
     expect((normal.query("[data-queue-hold]") as HTMLButtonElement).disabled).toBe(true);
@@ -194,7 +201,7 @@ describe("队列行的留中", () => {
 
     const held = mountQueue([queueEvent({ held: true })], { actionsDisabled: true });
     await nextTick();
-    expect((held.query("[data-queue-release-held]") as HTMLButtonElement).disabled).toBe(true);
+    expect((held.query("[data-queue-play]") as HTMLButtonElement).disabled).toBe(true);
     held.unmount();
   });
 });

@@ -23,14 +23,6 @@
       >
         {{ sourceText(event.source) }}
       </span>
-      <!-- 留中徽章：压住不发，且整行沉到队列底部（见 orderedQueueEvents），不混在正常排队里 -->
-      <span
-        v-if="event.held"
-        data-queue-held-badge
-        class="badge badge-xs badge-warning shrink-0"
-      >
-        {{ t("chat.queue.held") }}
-      </span>
       <span data-queue-preview class="flex-1 truncate opacity-80">{{ event.messagePreview }}</span>
       <button
         v-if="event.source === 'user' && event.queueMode !== 'guided'"
@@ -45,7 +37,7 @@
         <AppIcon name="undo" class="h-3 w-3" />
       </button>
       <button
-        v-if="event.source === 'user' && !event.held"
+        v-if="event.source === 'user'"
         data-queue-guide
         class="btn btn-ghost btn-xs shrink-0"
         :class="event.queueMode === 'guided' ? 'pointer-events-none text-primary' : ''"
@@ -58,8 +50,8 @@
         {{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.guide") }}
       </button>
       <!--
-        留中与引导互斥：普通行可选引导或留中；留中行藏起引导钮只剩解除；引导行不给留中钮。
-        留中钮是暂停图标钮（与撤回 undo 同规格），文案只进 title / tooltip，不铺字面挤这一行。
+        暂停 ↔ 播放是一对：同一个位置、同一套图标钮规格。普通行点暂停压住这一条，留中行点橙色播放钮解除留中回正常批。
+        引导钮三态都在（留中行点了就是立刻插队引导），引导行只剩「引导中」禁用钮、不给暂停/播放。
         只对用户自己的消息开放，远程联系人等来源没有入口。后端还会再拒一遍非法组合。
       -->
       <button
@@ -76,15 +68,15 @@
       </button>
       <button
         v-if="event.source === 'user' && event.held"
-        data-queue-release-held
-        class="btn btn-ghost btn-xs shrink-0"
+        data-queue-play
+        class="btn btn-warning btn-xs btn-square shrink-0"
         :disabled="actionsDisabled"
         :title="t('chat.queue.releaseHold')"
         @pointerdown.prevent
         @mousedown.prevent
         @click="$emit('setHeld', { eventId: event.id, held: false })"
       >
-        {{ t("chat.queue.releaseHold") }}
+        <AppIcon name="play" class="h-3 w-3" />
       </button>
     </div>
   </TransitionGroup>
