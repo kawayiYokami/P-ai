@@ -159,11 +159,11 @@ describe("输入框斜杠指令", () => {
 
   it("用中文名也能搜到内置指令", async () => {
     const panel = mountComposer();
-    await typeInto(panel, "/计划");
+    await typeInto(panel, "/持续目标");
 
     const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
-    expect(rows.length, "输入 /计划 必须能筛出 plan 这一行").toBeGreaterThan(0);
-    expect(rows[0].textContent).toContain("/plan");
+    expect(rows.length, "输入 /持续目标 必须能筛出 goal 这一行").toBeGreaterThan(0);
+    expect(rows[0].textContent).toContain("/goal");
 
     panel.unmount();
   });
@@ -172,27 +172,27 @@ describe("输入框斜杠指令", () => {
     const panel = mountComposer();
     const el = panel.textarea();
     el.focus();
-    // 预输入期间 Vue 的 v-model 不回流：受控 prop 还是空的，DOM 上已有「/计划」。
-    el.value = "/计划";
-    el.setSelectionRange(3, 3);
+    // 预输入期间 Vue 的 v-model 不回流：受控 prop 还是空的，DOM 上已有「/持续目标」。
+    el.value = "/持续目标";
+    el.setSelectionRange(5, 5);
     el.dispatchEvent(new InputEvent("input", { isComposing: true }));
     await nextTick();
     await nextTick();
 
     expect(panel.query("[data-slash-panel]"), "预输入也要弹出菜单").not.toBeNull();
     const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
-    expect(rows[0]?.textContent).toContain("/plan");
+    expect(rows[0]?.textContent).toContain("/goal");
 
     panel.unmount();
   });
 
   it("继续输入按名称过滤", async () => {
     const panel = mountComposer();
-    await typeInto(panel, "/co");
+    await typeInto(panel, "/te");
 
     const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
     expect(rows).toHaveLength(1);
-    expect(rows[0].textContent).toContain("/compact");
+    expect(rows[0].textContent).toContain("/teamwork");
 
     panel.unmount();
   });
@@ -212,82 +212,10 @@ describe("输入框斜杠指令", () => {
     expect(chip?.querySelector("svg"), "附件区的指令标签也要带图标").not.toBeNull();
     // 胶囊只显示 /名称，具体注入什么得靠悬停看：title 里要有正文原文。
     expect(chip?.getAttribute("title"), "悬停必须能看到这条指令真正要注入的正文").toContain(
-      "Pursue this as a goal",
+      "Create a goal for this task",
     );
 
     panel.unmount();
-  });
-
-  it("直接动作类指令点下就执行，不挂附件", async () => {
-    const trimmed: string[] = [];
-    const planMode: boolean[] = [];
-    const panel = mountComposer({
-      onTrimConversation: () => trimmed.push("trim"),
-      "onUpdate:planModeEnabled": (value: boolean) => planMode.push(value),
-    });
-
-    await typeInto(panel, "/compact");
-    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
-    await nextTick();
-    await nextTick();
-    expect(trimmed, "选中 /compact 必须立刻触发压缩").toEqual(["trim"]);
-    expect(panel.attached.value, "直接动作不该留下附件").toHaveLength(0);
-
-    await typeInto(panel, "/plan");
-    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
-    await nextTick();
-    await nextTick();
-    expect(planMode, "选中 /plan 必须打开计划模式").toEqual([true]);
-    expect(panel.attached.value, "直接动作不该留下附件").toHaveLength(0);
-
-    panel.unmount();
-  });
-
-  it("/plan 是切换：已经开着就关掉", async () => {
-    const planMode: boolean[] = [];
-    const panel = mountComposer({
-      planModeEnabled: true,
-      "onUpdate:planModeEnabled": (value: boolean) => planMode.push(value),
-    });
-
-    await typeInto(panel, "/plan");
-    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
-    await nextTick();
-    await nextTick();
-
-    expect(planMode, "计划模式已开着时再选一次要关掉").toEqual([false]);
-
-    panel.unmount();
-  });
-
-  it("/wheel 也是切换：开着就关、关着就开", async () => {
-    const wheelchair: boolean[] = [];
-    const panel = mountComposer({
-      wheelchairModeEnabled: true,
-      "onUpdate:wheelchairModeEnabled": (value: boolean) => wheelchair.push(value),
-    });
-
-    await typeInto(panel, "/wheel");
-    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
-    await nextTick();
-    await nextTick();
-    expect(wheelchair, "轮椅模式已开着时再选一次要关掉").toEqual([false]);
-    expect(panel.attached.value, "直接动作不该留下附件").toHaveLength(0);
-
-    panel.unmount();
-
-    const off: boolean[] = [];
-    const panel2 = mountComposer({
-      wheelchairModeEnabled: false,
-      "onUpdate:wheelchairModeEnabled": (value: boolean) => off.push(value),
-    });
-    await typeInto(panel2, "/wheel");
-    panel2.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
-    await nextTick();
-    await nextTick();
-    expect(off, "关着时选中要打开").toEqual([true]);
-
-    panel2.unmount();
   });
 
   it("紧贴文字的斜杠不弹菜单", async () => {

@@ -7,19 +7,12 @@ import type { AppIconName } from "../../shared/icons/icon-map";
  * 输入框 `/` 指令。
  *
  * 一条指令 = 一段英文正文（发送时并进 `extraTextBlocks`），不写进输入框。
- * 内置 8 项的名字与正文都定在这里；显示名与描述走 i18n key，正文本身不跟界面语言走
+ * 内置 4 项的名字与正文都定在这里；显示名与描述走 i18n key，正文本身不跟界面语言走
  * ——模型读的是正文，界面语言一换就换一套正文会让同一段话在不同语言下行为不一致。
+ *
+ * 计划模式、轮椅模式、上下文压缩都有各自的界面开关，不再以指令形式重复一遍。
  */
 export type ChatSlashCommandKind = "builtin" | "skill";
-
-/**
- * 内置指令里能直接做掉的那几条：不挂文本，点下就执行。
- *
- * `compact` = 立刻压缩本会话；`planMode` / `wheelchair` = 切换对应的模式开关。
- * 其余内置项（goal / teamwork / automation / pai-guide）都需要模型
- * 从对话里提炼参数或约束行为，只能挂成正文。
- */
-export type ChatSlashCommandAction = "compact" | "planMode" | "wheelchair";
 
 export type ChatSlashCommand = {
   /** 菜单项唯一键：`builtin:plan` / `skill:code-review` */
@@ -35,9 +28,7 @@ export type ChatSlashCommand = {
   descriptionKey?: string;
   /** skill 项自己的描述（来自技能元数据，不翻译） */
   description?: string;
-  /** 直接做掉的动作；有它就不挂正文，也不出现在附件区 */
-  action?: ChatSlashCommandAction;
-  /** 注入模型的英文正文，首行是 `/名称`；直接动作类指令没有正文 */
+  /** 注入模型的英文正文，首行是 `/名称` */
   prompt?: string;
 };
 
@@ -51,15 +42,6 @@ export type ChatSlashCommandTrigger = {
 /** 内置指令顺序是口径的一部分，不要按字母重排。 */
 export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.freeze([
   {
-    key: "builtin:plan",
-    kind: "builtin",
-    name: "plan",
-    icon: "quill-write-02",
-    labelKey: "chat.slashCommands.plan.label",
-    descriptionKey: "chat.slashCommands.plan.description",
-    action: "planMode",
-  },
-  {
     key: "builtin:goal",
     kind: "builtin",
     name: "goal",
@@ -68,26 +50,8 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     descriptionKey: "chat.slashCommands.goal.description",
     prompt: [
       "/goal",
-      "Pursue this as a goal: keep working autonomously without asking me between steps, and stop only when the objective is complete or strictly blocked, then report back.",
+      "Create a goal for this task and keep executing it continuously until it is complete.",
     ].join("\n"),
-  },
-  {
-    key: "builtin:wheel",
-    kind: "builtin",
-    name: "wheel",
-    icon: "wheelchair",
-    labelKey: "chat.slashCommands.wheel.label",
-    descriptionKey: "chat.slashCommands.wheel.description",
-    action: "wheelchair",
-  },
-  {
-    key: "builtin:compact",
-    kind: "builtin",
-    name: "compact",
-    icon: "history",
-    labelKey: "chat.slashCommands.compact.label",
-    descriptionKey: "chat.slashCommands.compact.description",
-    action: "compact",
   },
   {
     key: "builtin:teamwork",
@@ -98,7 +62,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     descriptionKey: "chat.slashCommands.teamwork.description",
     prompt: [
       "/teamwork",
-      "Run this as teamwork: recruit the teammates you need, split the work between them, and report each teammate's result.",
+      "You are the team lead: recruit teammates, assign each of them a share of the work, and complete the objective through teamwork. Let teammates do the work wherever possible — you only manage.",
     ].join("\n"),
   },
   {
@@ -110,7 +74,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     descriptionKey: "chat.slashCommands.automation.description",
     prompt: [
       "/automation",
-      "Set up a background automation that watches the condition I describe and notifies this session when it fires.",
+      "Create an automation based on the description I give.",
     ].join("\n"),
   },
   {
@@ -122,7 +86,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     descriptionKey: "chat.slashCommands.paiGuide.description",
     prompt: [
       "/pai-guide",
-      "Read the pai-guide skill first, then answer and act strictly according to it.",
+      "Using the pai-guide skill, teach me how to use PAI: explain one point at a time and guide me step by step.",
     ].join("\n"),
   },
 ]);

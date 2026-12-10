@@ -45,12 +45,9 @@ describe("斜杠指令过滤与分组", () => {
     toSkillSlashCommand(skill("code-review")) as ChatSlashCommand,
   ];
 
-  it("内置 7 项按口径顺序排在前面", () => {
+  it("内置 4 项按口径顺序排在前面", () => {
     expect(CHAT_SLASH_BUILTIN_COMMANDS.map((item) => item.name)).toEqual([
-      "plan",
       "goal",
-      "wheel",
-      "compact",
       "teamwork",
       "automation",
       "pai-guide",
@@ -59,10 +56,7 @@ describe("斜杠指令过滤与分组", () => {
 
   it("内置项照搬各自功能在界面上用的图标，skill 统一通用图标", () => {
     expect(CHAT_SLASH_BUILTIN_COMMANDS.map((item) => [item.name, item.icon])).toEqual([
-      ["plan", "quill-write-02"],
       ["goal", "target"],
-      ["wheel", "wheelchair"],
-      ["compact", "history"],
       ["teamwork", "users"],
       ["automation", "refresh-cw"],
       ["pai-guide", "code"],
@@ -71,7 +65,7 @@ describe("斜杠指令过滤与分组", () => {
   });
 
   it("已发送的指令块能反查图标，非指令块返回 undefined", () => {
-    expect(slashCommandIconFromText("/plan\nPlan before acting.")).toBe("quill-write-02");
+    expect(slashCommandIconFromText("/goal\nCreate a goal for this task.")).toBe("target");
     expect(slashCommandIconFromText("/code-review\nApply it.")).toBe(SKILL_SLASH_COMMAND_ICON);
     expect(slashCommandIconFromText("文件: E:/repo/src/app.ts")).toBeUndefined();
     expect(slashCommandIconFromText("")).toBeUndefined();
@@ -79,18 +73,18 @@ describe("斜杠指令过滤与分组", () => {
 
   it("按名称包含匹配，大小写不敏感", () => {
     expect(filterSlashCommands(commands, "REV").map((item) => item.name)).toEqual(["code-review"]);
-    expect(filterSlashCommands(commands, "co").map((item) => item.name)).toEqual(["compact", "code-review"]);
+    expect(filterSlashCommands(commands, "co").map((item) => item.name)).toEqual(["code-review"]);
     expect(filterSlashCommands(commands, "")).toHaveLength(commands.length);
   });
 
   it("传了 searchTextOf 就能用中文搜到英文命令名", () => {
     const labelOf = (command: ChatSlashCommand) =>
-      command.name === "plan" ? "制定计划 先写出计划文件" : command.name;
-    expect(filterSlashCommands(commands, "计划", labelOf).map((item) => item.name)).toEqual(["plan"]);
+      command.name === "goal" ? "持续目标 少询问勿打扰" : command.name;
+    expect(filterSlashCommands(commands, "持续目标", labelOf).map((item) => item.name)).toEqual(["goal"]);
     // 英文名匹配不能因为接了中文就失效。
-    expect(filterSlashCommands(commands, "PLAN", labelOf).map((item) => item.name)).toEqual(["plan"]);
+    expect(filterSlashCommands(commands, "GOAL", labelOf).map((item) => item.name)).toEqual(["goal"]);
     // 不传就不搜显示名：纯函数本身不碰 i18n。
-    expect(filterSlashCommands(commands, "计划")).toHaveLength(0);
+    expect(filterSlashCommands(commands, "持续目标")).toHaveLength(0);
   });
 
   it("分组只保留存在的段，行下标仍是扁平下标", () => {
@@ -101,7 +95,7 @@ describe("斜杠指令过滤与分组", () => {
   });
 
   it("与内置项同名的 skill 不再重复列出，未启用的 skill 不列", () => {
-    expect(toSkillSlashCommand(skill("plan"))).toBeNull();
+    expect(toSkillSlashCommand(skill("goal"))).toBeNull();
     expect(toSkillSlashCommand(skill("pai-guide"))).toBeNull();
     expect(toSkillSlashCommand(skill("disabled-one", { enabled: false }))).toBeNull();
     expect(toSkillSlashCommand(skill("kept", { enabled: true }))?.name).toBe("kept");
