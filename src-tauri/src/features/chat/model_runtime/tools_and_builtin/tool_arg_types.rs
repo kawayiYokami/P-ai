@@ -150,7 +150,7 @@ impl TeamSendContext {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamSendToolArgs {
-    /// 队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
+    /// 队员的显示名（如 `worker #2`），也兼容人格名或 id。
     role: String,
     /// 邮件标题，必填。它就是正文第一行（`# 标题`），同时单列进 meta 供 `team_read` 回报。
     title: String,
@@ -171,7 +171,7 @@ struct TeamSendToolArgs {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamDismissMemberToolArgs {
-    /// 队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
+    /// 队员的显示名（如 `worker #2`），也兼容人格名或 id。
     #[serde(default, rename = "displayName", alias = "role", alias = "display_name")]
     display_name: String,
     /// 可选。用 team_info 给出的 conversationId 精确定位。
@@ -189,7 +189,7 @@ struct TeamReportToolArgs {
 /// 队长查队员最近的发言。`role` 与 `conversation_id` 二选一。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamReadToolArgs {
-    /// 队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
+    /// 队员的显示名（如 `worker #2`），也兼容人格名或 id。
     #[serde(default)]
     role: Option<String>,
     /// 可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
@@ -205,7 +205,7 @@ struct TeamReadToolArgs {
 struct TeamModelToolArgs {
     /// `list` 查推荐列表，`share` 推给队员。
     action: String,
-    /// `share` 必填：队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
+    /// `share` 必填：队员的显示名（如 `worker #2`），也兼容人格名或 id。
     #[serde(default)]
     role: Option<String>,
     /// `share` 可选：模型在 `api_config` 域里的短 ID（数字，或数字字符串）。

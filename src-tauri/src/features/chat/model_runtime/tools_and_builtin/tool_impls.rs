@@ -1752,11 +1752,11 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_info",
-            "查看当前队伍名册：每个队员是哪个智能体、职责、对外显示名（displayName，如 `莫娜 #2`，命名规则是「人格名 #全队编号」：编号从第一名起就有、全队递增、请离后不复用），以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来——已请离的队员同样带着原来的编号，不会被后来的人冒名。派活前先看状态，别把新活塞给正在跑的队员。同一个智能体可以在队里有多名队员，靠 displayName（如 `莫娜 #1`、`莫娜 #2`）与编号区分；批量发信时直接用全队编号简写也很稳（`#2`，编号不重复也不回收，没有歧义）。拿不准就把 conversationId 记下来。新成员加入时队长会话里会留一条系统提醒，说明谁入队了——它只是留痕，不会让你立刻被叫醒说一句话，更不会替你决策，看到不用回。",
+            "查看当前队伍名册与成员运行态（忙/闲/离）。对外显示名为「人格名 #全队编号」，编号从 1 起全队递增、请离后不复用。scope=active 只列在队成员；scope=history 含已请离成员（保留原编号，不会被后来者冒名）。state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），派活前注意避开正忙的队员。同一轮里刚查过名册、中间没派活也没请离，就不必重复查。新成员入队留痕的系统提醒仅作记录，不会唤醒你替用户说话，看到无需回复。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "scope": { "type": "string", "enum": ["active", "history"], "description": "active=当前在队队员（默认）；history=含已请离的历史名册。" }
+                "scope": { "type": "string", "enum": ["active", "history"], "description": "查询范围：active=仅当前在队队员（默认）；history=含已请离的历史名册。正例：\"active\"；反例：\"all\"。" }
               },
               "required": [],
               "additionalProperties": false
@@ -1769,12 +1769,12 @@ impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_recruit",
-            "招募一名队员：新建一个属于本会话的追问会话，并指定它的智能体。任何智能体都可以在队里有多名队员，从第一名起就带全队编号：第一名招进来就已经是 `#1`，编号全队递增、永不回收，请离后原样保留在名册里，不会被后来的人冒名。回执的 displayName 就是之后寻址用的名字。队长不能招自己（队长和队员是两类角色，同人格会被拒绝）——想让同一个人格多名在队，用另一个智能体当队长。招募不会激活队员，之后要用 team_send 发指示。适合把一整块需要持续跟进的活交给一个人；一次性、不需要看过程的活更适合用 delegate。",
+            "为需要持续跟进、多步推进的独立职责新建一个只属于它的队员会话并招募队员，会分配不可回收的全队编号但不会立即激活队员，之后需调用 team_send 派活；一次性、无需看过程的任务优先用 delegate。同一人格可招募多名，编号全队递增永不复用，请离后保留原编号不被冒名。队长不能招自己（同人格会被拒；若需同人格多人协作，应由其他智能体担任队长）。新成员入队留痕不会自动叫醒你替用户回复。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的智能体名，也兼容智能体 id。同一智能体可招多次，编号由系统分配，不用自己写。" },
-                "duty": { "type": "string", "description": "什么时候该把活派给这名队员：写触发条件或场景，例如「需要改前端组件、调界面样式时」。不写能力标签，不写具体议题或任务，可留空。" }
+                "role": { "type": "string", "description": "队员智能体名或 id；同一智能体可招多次，编号由系统自动分配。正例：\"worker\"；反例：\"\" 或队长自身人格名。" },
+                "duty": { "type": "string", "description": "派活触发场景（≤30 字），不写能力标签或具体议题号，可留空。正例：\"需要改前端组件、调界面样式时\"；反例：\"擅长全栈开发，负责 #42 议题\"。" }
               },
               "required": ["role"],
               "additionalProperties": false
@@ -1787,12 +1787,12 @@ impl RuntimeToolMetadata for BuiltinTeamDismissMemberTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_dismiss_member",
-            "当目标队员的会话损坏，推模型也无法救活的时候，请离目标队员。",
+            "仅在目标队员会话损坏且推模型也无法救活时请离该队员；队员只是暂时忙、需换模型（用 team_model）或需改方向/清上下文（用 team_send）时不要请离。请离会终止其在队状态并清理会话，停止后续派活，但历史编号永久保留不复用，历史记录仍可查阅。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "displayName": { "type": "string", "description": "队员的显示名（如 `莫娜 #2`，按 team_info 的 displayName 填），也兼容智能体名或 id。" },
-                "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位。" }
+                "displayName": { "type": "string", "description": "队员显示名（如 \"worker #2\"），也兼容智能体名或 id。正例：\"worker #2\"；反例：\"\"。" },
+                "conversation_id": { "type": "string", "description": "可选，用 team_info 给出的 conversationId 精确定位。正例：\"conv-abc123\"；反例：\"\"。" }
               },
               "required": ["displayName"],
               "additionalProperties": false
@@ -1805,17 +1805,17 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_send",
-            "给指定智能体的队员发一封邮件：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是对方扫历史时最先看到的那句，要写清这封信要他做什么；正文在折叠块里、默认收起，点开读得到全文，细节放这里。这封信会在对方执行完一个工具后立刻插入、当场改道。招募后第一件事通常就是用它把活交代清楚；队员中途需要改方向、补背景也靠它。\n\ncontext 决定这封信是否附带断代：\n- context=keep（默认）：只发信，目标会话继承此前上下文。用于日常派活、追问进度、补背景。\n- context=fresh：发信的同时在目标会话插入「全新上下文」分界，摘要就是这封邮件的标题与正文（带 plan_path 时再加计划文件路径），不调用 LLM；目标不再继承此前的任何对话，第一眼看到的就是这封信。带 plan_path 用于让队员从干净上下文开始执行一份已经写好的计划；不带 plan_path 就是单纯清空上下文、只留这封信当任务说明。\n\n何时不用 fresh：只想沟通或补背景；目标队员是外部 CLI 智能体（外部执行者自管上下文，该模式不适用，调用会直接报错）。\n\n代价：fresh 会清空目标会话的 todo 与已加载 MCP 工具名单，队员看不到此前的对话；同一批引导里，这封 fresh 邮件之后的消息会被推到下一轮执行。plan_path 只校验文件存在、扩展名与大小（≤512 KiB），不读正文；计划内容放进文件，不要用 content 代替文件。context=keep 时传 plan_path 会直接报错。\n\n失败处理：路径不存在或文件不合规会直接报错，不会半途发信；修正路径后重试；外部 CLI 目标请改用 context=keep。",
+            "向指定队员发送 Markdown 邮件（标题 + 正文）以派发任务、补充背景或纠偏，消息会在对方执行完当前工具后插入并生效；任务完成或失败会自动通知并唤醒你，不要用 shell 轮询等待。title 始终露在界面折叠块表头，扫一眼须知要做什么；content 默认收起可长写，细节放正文。context=keep（默认）继承原有上下文，此时禁止传 plan_path；context=fresh 会插入全新上下文分界并清空目标原有对话、todo 与已加载 MCP 工具名单，同批后续引导顺延至下一轮，仅适合按新计划或全新起点重做，严禁对外部 CLI 智能体使用（外部 CLI 自管上下文，传 fresh 会直接报错）。plan_path 仅校验文件存在、.md 后缀与 ≤512 KiB 大小，不读正文，计划内容应写进文件而非塞进 content。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的显示名（如 `莫娜 #2`，按 team_info 的 displayName 填），也兼容智能体名或 id；显示名精确命中，智能体名/裸名仅在队内该智能体只有一名在队队员时生效，多名时报歧义。" },
-                "title": { "type": "string", "description": "邮件标题，必填。它在界面上是折叠块的那一行、始终露在外面，也是对方扫历史时最先看到的那句。要短到一行能读完，并写清这封信要他做什么。例如「把登录鉴权改成 session 表」。不要写成「关于 XX 的通知」这种没有信息量的标题。" },
-                "content": { "type": "string", "description": "邮件正文，可以长。界面上在折叠块里、默认收起，点开即全文；对方模型读得到全文，细节放这里，别靠标题承载。" },
-                "issue": { "type": "integer", "minimum": 0, "description": "这封信对应的议题编号（议题看板上的 #N）。派活建议在看板上挂议题：还没有对应议题就先调 kanban 新建一条，拿到编号再发这封信。不挂也能发，回执里会提一句；只是沟通不必挂。本会话没有议题看板的场景（例如远程私聊）填 0。" },
-                "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。" },
-                "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文。keep = 普通邮件，目标继承上下文（例：补充登录模块的背景）。fresh = 发信同时在目标会话插入全新上下文分界，目标从干净上下文开始（例：按 .pai/plan/auth.md 重做鉴权，或不带路径直接清空上下文只留这封信）。" },
-                "plan_path": { "type": "string", "description": "可选，只有 context=fresh 能传；context=keep 传了会报错。计划 Markdown 文件路径：绝对路径，或相对目标队员工作区的路径；只接受 .md、≤512 KiB 的现有文件，不读正文。该文件必须让目标会话的工作区可读；计划正文不要塞进 content。context=fresh 不传它就是只清上下文、不带计划文件。" }
+                "role": { "type": "string", "description": "队员显示名（如 \"worker #2\"），兼容智能体名或 id；显示名精确命中，裸名仅在队内仅一名该智能体时生效，多名报歧义。正例：\"worker #2\"；反例：同名多人时的 \"worker\"。" },
+                "title": { "type": "string", "description": "邮件标题，必填。界面折叠块始终露出的首行，短到一行能读完并写清要做什么（建议 ≤20 字）。正例：\"把登录鉴权改成 session 表\"；反例：\"关于 XX 的通知\"。" },
+                "content": { "type": "string", "description": "邮件正文，必填，可长写。界面折叠块内默认收起，点开读全文，细节放这里。正例：\"请先排查 src/auth.rs 并给出迁移方案...\"；反例：\"\"。" },
+                "issue": { "type": "integer", "minimum": 0, "description": "关联议题编号（看板 #N）；无看板场景填 0。正例：12 或 0；反例：-1。" },
+                "conversation_id": { "type": "string", "description": "可选，用 team_info 给出的 conversationId 精确定位；同一智能体多名在队时最稳。正例：\"conv-abc123\"；反例：\"\"。" },
+                "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文：keep=继承原有上下文；fresh=插入全新上下文分界并清空原有上下文、todo 与已加载 MCP 工具。正例：\"keep\"；反例：\"reset\"。" },
+                "plan_path": { "type": "string", "description": "可选，仅 context=\"fresh\" 时允许传入；必须是目标工作区可读的现有 .md 文件且 ≤512 KiB，不读正文。正例：\".pai/plan/auth.md\"；反例：context=\"keep\" 时传入。" }
               },
               "required": ["role", "title", "content", "issue"],
               "additionalProperties": false
@@ -1828,13 +1828,13 @@ impl RuntimeToolMetadata for BuiltinTeamReadTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_read",
-            "读队员最近的发言（按显示名认人，如 `莫娜 #2`，也兼容智能体名/id 与 team_info 给出的 conversationId）。只能读你自己名册里的在队队员。默认只读最近 1 条，最多 10 条——它是摘要视图，不是把对方会话翻一遍的入口。队员会话尾部常是工具调用，没有正文的那些会标注「（工具调用，无正文）」，不会被当成空结果丢掉。想知道队员在干什么、为什么不吭声时用它。",
+            "查看在队队员最近发言摘要，用于了解进展或排查卡住、无声原因；默认只读最近 1 条（上限 10 条），属于轻量摘要视图，不拉取完整长正文，队员不在队时不可读取。role 与 conversation_id 都不填会直接失败。尾部纯工具调用条目无正文时会标为「（工具调用，无正文）」，不会被当成空结果丢弃；摘要单行上限 200 字符。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "role": { "type": "string", "description": "队员的显示名（如 `莫娜 #2`），也兼容智能体名或 id；智能体名/裸名在队内该智能体有多名在队队员时报歧义。与 conversation_id 二选一。" },
-                "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。" },
-                "limit": { "type": "integer", "minimum": 1, "maximum": 10, "description": "想读几条有正文的消息，默认 1，上限 10。超过上限按上限返回，返回值里会说明。" }
+                "role": { "type": "string", "description": "队员显示名（如 \"worker #2\"），兼容智能体名或 id；多名同人格在队时裸名报歧义，与 conversation_id 至少填一个。正例：\"worker #2\"；反例：\"\"。" },
+                "conversation_id": { "type": "string", "description": "可选，用 team_info 给出的 conversationId 精确定位；同一智能体多名在队时最稳，与 role 至少填一个。正例：\"conv-abc123\"；反例：\"\"。" },
+                "limit": { "type": "integer", "minimum": 1, "maximum": 10, "description": "读取有正文消息的条数，默认 1，上限 10；超上限会被截断并在回执说明。正例：1；反例：50。" }
               },
               "additionalProperties": false
             }),
@@ -1846,12 +1846,12 @@ impl RuntimeToolMetadata for BuiltinTeamReportTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_report",
-            "队员向队长发一封邮件汇报：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是队长扫历史时最先看到的那句，要写清结论；正文在折叠块里、默认收起，点开读得到全文，背景与细节放这里。这条汇报会立刻插入队长当前轮次。",
+            "队员向队长提交 Markdown 汇报（标题 + 正文），消息会立刻插入队长当前轮次并触发队长处理；尚无明确阶段结论时不要提前汇报。title 位于界面折叠块表头、始终可见，需一行写清结论，不要写成笼统的「汇报」；content 默认收起可长写，放背景、现状、结论与下一步计划。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "title": { "type": "string", "description": "邮件标题，必填。它在界面上是折叠块的那一行、始终露在外面，也是队长扫历史时最先看到的那句。要短到一行能读完，写清这条汇报的结论，例如「鉴权方案已定两份，等选」。不要写「汇报」两个字。" },
-                "content": { "type": "string", "description": "邮件正文，可以长：背景、现状、结论、接下来打算怎么走。界面上在折叠块里、默认收起，点开即全文；队长读得到全文，细节放这里。" }
+                "title": { "type": "string", "description": "汇报标题，必填。界面折叠块始终可见的首行，一行写清结论（建议 ≤20 字）。正例：\"鉴权方案已定两份，等选\"；反例：\"汇报\"。" },
+                "content": { "type": "string", "description": "汇报正文，必填，可长写。包含背景、现状、结论与下一步打算。正例：\"已完成调研，方案 A... 方案 B...\"；反例：\"\"。" }
               },
               "required": ["title", "content"],
               "additionalProperties": false
@@ -1864,14 +1864,14 @@ impl RuntimeToolMetadata for BuiltinTeamModelTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_model",
-            "队长专属的模型工具，两个动作。action=list：按最近成功率返回模型推荐列表（带短 ID、成功率、请求次数、token 量）；成功率只算真正属于模型的失败，鉴权/参数/上下文超长单列、不进评分。action=share：把某个模型推给指定队员；给了 model_short_id 就按短 ID 推那个，留空就推你自己此刻在用的模型。模型在调度准备阶段一次性快照，队员正在跑时改的是下一轮——返回值里的 effectiveTiming 说明生效时机。",
+            "队长专属模型工具，支持查询模型成功率统计（action=\"list\"）与向指定队员推送模型配置（action=\"share\"）；非队长角色不可调用，仅需派活或清上下文时请用 team_send。list 统计中鉴权、参数与上下文超长失败单列不计入模型成功率；share 未传 model_short_id 时默认推送队长当前生效模型。模型在调度准备阶段快照，队员正在跑时于 after_current_round 生效，空闲时于 next_dispatch 生效。",
             serde_json::json!({
               "type": "object",
               "properties": {
-                "action": { "type": "string", "enum": ["list", "share"], "description": "必填。list 查推荐列表；share 把模型推给队员。" },
-                "role": { "type": "string", "description": "action=share 时必填：队员的显示名（如 `莫娜 #2`），也兼容智能体名或 id；智能体名/裸名在队内该智能体有多名在队队员时报歧义。" },
-                "model_short_id": { "type": ["integer", "string"], "description": "action=share 时可选：要推给这名队员的模型短 ID（就是 list 返回的 shortId）。留空就推你自己当前生效的模型。" },
-                "conversation_id": { "type": "string", "description": "action=share 时可选：用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。" }
+                "action": { "type": "string", "enum": ["list", "share"], "description": "必填：list=查模型统计与短 ID；share=把模型推给队员。正例：\"list\"；反例：\"switch\"。" },
+                "role": { "type": "string", "description": "action=\"share\" 时必填：目标队员显示名（如 \"worker #2\"），兼容智能体名或 id。正例：\"worker #2\"；反例：\"\"。" },
+                "model_short_id": { "type": ["integer", "string"], "description": "action=\"share\" 时可选：list 返回的短 ID；留空则推送队长当前生效模型。正例：3；反例：\"nonexistent-id\"。" },
+                "conversation_id": { "type": "string", "description": "action=\"share\" 时可选，用 team_info 给出的 conversationId 精确定位。正例：\"conv-abc123\"；反例：\"\"。" }
               },
               "required": ["action"],
               "additionalProperties": false

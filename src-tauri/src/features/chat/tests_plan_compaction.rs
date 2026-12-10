@@ -67,7 +67,7 @@
         )
         .expect_err("context=keep 带 plan_path 必须拒绝");
         assert!(
-            misplaced.contains("不要传 plan_path") && misplaced.contains("设为 fresh"),
+            misplaced.contains("不支持传入 plan_path") && misplaced.contains("context=fresh"),
             "错误要说明是上下文不匹配：{misplaced}"
         );
     }
@@ -186,13 +186,13 @@
     fn team_send_fresh_should_reject_external_cli_member() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-plan-external");
-        recruit_member(&state, &leader.id, "莫娜");
+        recruit_member(&state, &leader.id, "agent-ext");
 
         let err = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
             send_args(
-                "莫娜",
+                "worker",
                 "执行计划",
                 TeamSendContext::Fresh,
                 Some("plan/demo.md"),
@@ -208,7 +208,7 @@
         let err = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
-            send_args("莫娜", "清上下文", TeamSendContext::Fresh, None),
+            send_args("worker", "清上下文", TeamSendContext::Fresh, None),
         )
         .expect_err("外部 CLI 队员不接受不带计划文件的 fresh");
         assert!(

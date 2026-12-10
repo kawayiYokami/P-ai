@@ -282,8 +282,14 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
         }
         "team_info" => {
             let members = receipt_array(value, "members");
+            let empty_roster = members.is_empty();
+            let has_departed = members.iter().any(|member| {
+                value_string(member, "status")
+                    .map(|status| status.trim() != "active")
+                    .unwrap_or(false)
+            });
             let mut lines = Vec::<String>::new();
-            if members.is_empty() {
+            if empty_roster {
                 lines.push("no teammates".to_string());
             } else {
                 lines.push(receipt_plural(members.len(), "teammate", "teammates"));
@@ -330,12 +336,22 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     closed
                 ));
             }
+            if empty_roster {
+                lines.push(team_info_empty_roster_note(value));
+            } else if has_departed {
+                lines.push(
+                    "（名册含已请离成员，其原编号永久保留不复用，且不再参与执行。）".to_string(),
+                );
+            }
             Some(lines.join("\n"))
         }
         "team_read" => {
             let messages = receipt_array(value, "messages");
             if messages.is_empty() {
-                return Some("no messages".to_string());
+                return Some(
+                    "no messages\n该队员当前暂无可展示的历史消息（未必出错，对用户无副作用）；请结合 team_info 查看其当前忙闲状态，必要时通过 team_send 补充指令或稍后再查。"
+                        .to_string(),
+                );
             }
             let mut header = receipt_plural(messages.len(), "message", "messages");
             if receipt_bool(value, "hasMore") {
@@ -359,6 +375,9 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     lines.push(format!("({text})"));
                 }
             }
+            lines.push(
+                "（仅读取历史摘要，未改变队员状态，无需把全部历史逐字搬运给用户；结合摘要判断进展，按需纠偏、继续分页或提炼结论回复用户。）".to_string(),
+            );
             Some(lines.join("\n"))
         }
         "timer" => {
@@ -735,15 +754,28 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
         }
         "team_recruit" => {
             let role = value_string(value, "role").unwrap_or_default();
-            Some(format!("recruited {role} — not activated yet, use team_send"))
+            let display = value_string(value, "displayName")
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| role.clone());
+            let head = if role.is_empty() || role == display {
+                format!("recruited {display} — not activated yet, use team_send")
+            } else {
+                format!("recruited {role} ({display}) — not activated yet, use team_send")
+            };
+            Some(format!(
+                "{head}\n已新建独立队员会话并分配永久编号 {display}（不复用），但队员尚未激活、尚未开始执行，且入队留痕不会自动唤醒你替用户答复；请立即调用 team_send 发送首条任务指令，若暂不派活则继续当前主线。"
+            ))
         }
         "team_dismiss_member" => {
             let role = value_string(value, "displayName").unwrap_or_default();
-            Some(if role.is_empty() {
+            let head = if role.is_empty() {
                 "dismissed member".to_string()
             } else {
                 format!("dismissed {role}")
-            })
+            };
+            Some(format!(
+                "{head}\n该队员已从在队名册请离并停止后续派活，其历史编号永久保留不复用，用户侧历史记录仍可查阅；请继续当前任务或调用 team_info 核对剩余在队队员，如需替补可重新调用 team_recruit。"
+            ))
         }
         "team_send" => {
             // 回执里点名用显示名（外部智能体带 `#N`）；`role` 是裸人格名，多实例时分不清。
@@ -756,22 +788,172 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 .and_then(Value::as_u64)
                 .or_else(|| value.get("issue").and_then(Value::as_u64))
                 .unwrap_or(0);
-            let head = if role.is_empty() {
+            let fresh = value_string(value, "context")
+                .map(|text| text.eq_ignore_ascii_case("fresh"))
+                .unwrap_or(false);
+            let plan_path = value_string(value, "planPath");
+            let head = if fresh {
+                let suffix = if plan_path.is_some() { " with plan" } else { "" };
+                if role.is_empty() {
+                    format!("sent (fresh{suffix})")
+                } else {
+                    format!("sent (fresh{suffix}) to {role}")
+                }
+            } else if role.is_empty() {
                 "sent".to_string()
             } else if issue == 0 {
                 format!("sent to {role}")
             } else {
                 format!("sent to {role} (issue #{issue})")
             };
+            // 两支共用的中间行保留：模型最容易犯的错就是发完去 shell 里等。
+            let detail = if fresh {
+                let start = match plan_path.as_deref() {
+                    Some(path) => format!("按计划文件 {path} 开始执行，未读正文"),
+                    None => "仅以本信为起点".to_string(),
+                };
+                format!(
+                    "已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；无需 shell 轮询，继续其余编排或等待回调即可。"
+                )
+            } else {
+                let note = match value_string(value, "note") {
+                    Some(note) => format!("（{note}）"),
+                    None => String::new(),
+                };
+                format!(
+                    "消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；无需 shell 轮询，也不要在正文重复粘贴整封邮件，继续其他无依赖编排或等待回调即可。"
+                )
+            };
             Some(format!(
-                "{head}\nno shell wait needed, done/fail auto-notifies and activates you"
+                "{head}\nno shell wait needed, done/fail auto-notifies and activates you\n{detail}"
             ))
+        }
+        "team_report" => {
+            let leader = value_string(value, "leaderConversationId").unwrap_or_default();
+            let message_id = value_string(value, "messageId").unwrap_or_default();
+            Some(format!(
+                "leaderConversationId: {leader}\nmessageId: {message_id}\n汇报已送达队长当前轮次，队长将结合结论决定后续安排；本轮汇报已完成，请向用户输出清晰、简洁的阶段进展或结论总结。"
+            ))
+        }
+        "team_model" => {
+            // list 有 window，share 有 ok：两套返回值的判据就在这一个字段上。
+            if value.get("window").is_some() {
+                let window = value_string(value, "window").unwrap_or_default();
+                let mut lines = vec![format!("window: {window}")];
+                let models = receipt_array(value, "models");
+                if models.is_empty() {
+                    lines.push("models: 无".to_string());
+                } else {
+                    lines.push("models:".to_string());
+                    for model in models {
+                        let short = model.get("shortId").and_then(Value::as_u64);
+                        let name = value_string(model, "modelName").unwrap_or_default();
+                        let provider = value_string(model, "provider").unwrap_or_default();
+                        let rate = model
+                            .get("successRate")
+                            .and_then(Value::as_f64)
+                            .unwrap_or(0.0);
+                        let requests = model.get("requests").and_then(Value::as_u64).unwrap_or(0);
+                        let scored = model
+                            .get("scoredRequests")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        let tokens = model.get("tokens").and_then(Value::as_u64).unwrap_or(0);
+                        let pushable = model
+                            .get("pushable")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false);
+                        let id = match short {
+                            Some(short) => format!("#{short}"),
+                            None => "#-".to_string(),
+                        };
+                        lines.push(format!(
+                            "- {id} {provider}/{name} 成功率 {:.1}%（{requests} 次请求，{scored} 次计分，{tokens} token）{}",
+                            rate * 100.0,
+                            if pushable { " 可推" } else { " 不可推" }
+                        ));
+                    }
+                }
+                let excluded = receipt_array(value, "excluded");
+                if !excluded.is_empty() {
+                    lines.push("excluded:".to_string());
+                    for item in excluded {
+                        let name = value_string(item, "modelName").unwrap_or_default();
+                        let provider = value_string(item, "provider").unwrap_or_default();
+                        let auth = item
+                            .get("authFailures")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        let param = item
+                            .get("paramFailures")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        let overflow = item
+                            .get("contextOverflowFailures")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0);
+                        lines.push(format!(
+                            "- {provider}/{name}: 鉴权 {auth}，参数 {param}，超长 {overflow}"
+                        ));
+                    }
+                }
+                if let Some(note) = value_string(value, "note") {
+                    lines.push(format!("note: {note}"));
+                }
+                lines.push(
+                    "（仅查询统计与可推状态，未修改队长或队员当前模型，对用户无副作用；请按需选用可用模型调用 team_model(action=share) 推送，若全空且需推送可直接不传 model_short_id 推队长当前生效模型或检查配置。）".to_string(),
+                );
+                Some(lines.join("\n"))
+            } else {
+                let display = value_string(value, "displayName").unwrap_or_default();
+                let previous = value_string(value, "previousModelApiConfigId").unwrap_or_default();
+                let current = value_string(value, "modelApiConfigId").unwrap_or_default();
+                let timing = value_string(value, "effectiveTiming").unwrap_or_default();
+                Some(format!(
+                    "ok: true\ndisplayName: {display}\npreviousModelApiConfigId: {previous}\nmodelApiConfigId: {current}\neffectiveTiming: {timing}\n目标队员模型配置已更新，将于 {timing} 生效（队员正忙则等当前轮次结束，空闲则下一轮调度生效），用户后续交互将使用新配置；请继续当前编排，无需在正文重复罗列配置 ID，若会话仍异常且推模型无效再考虑 team_dismiss_member。"
+                ))
+            }
         }
         "image_generate" | "image_edit" | "image_to_video" => {
             value_string(value, "message").map(|message| message)
         }
         _ => None,
     }
+}
+
+/// 空名册时的回执正文：把可用人格与外部执行者摆出来，并说清「先招募才能派活」。
+///
+/// 这份名单和委托摘要同源，既能直接 delegate 也能招进来当队员，所以两组分开说，
+/// 免得模型把外部执行者当成可以招募的队员。
+fn team_info_empty_roster_note(value: &Value) -> String {
+    let names_of = |key: &str| -> Vec<String> {
+        receipt_array(value, key)
+            .iter()
+            .filter_map(|item| {
+                item.as_str()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .map(ToOwned::to_owned)
+            })
+            .collect()
+    };
+    let mut parts = Vec::<String>::new();
+    let internal = names_of("availableTeammates");
+    if !internal.is_empty() {
+        parts.push(format!("可用人格：{}", internal.join("、")));
+    }
+    let external = names_of("availableExternalTeammates");
+    if !external.is_empty() {
+        parts.push(format!("外部执行者（可直接 delegate）：{}", external.join("、")));
+    }
+    let available = if parts.is_empty() {
+        "当前没有可用人格，请先用 config 工具新建人格再招募".to_string()
+    } else {
+        parts.join("；")
+    };
+    format!(
+        "当前队伍暂无在队队员，用户侧尚无队员接手任务（{available}）。如需分工协作，先调用 team_recruit 招募；无需组队则直接在当前会话处理并回复用户。"
+    )
 }
 
 fn value_string(value: &Value, key: &str) -> Option<String> {
@@ -1076,8 +1258,8 @@ mod runtime_tool_result_tests {
                 "activeMemberCount": 2,
                 "members": [
                     {
-                        "role": "莫娜",
-                        "displayName": "莫娜 #1",
+                        "role": "worker",
+                        "displayName": "worker #1",
                         "number": 1,
                         "duty": "查资料",
                         "status": "active",
@@ -1086,8 +1268,8 @@ mod runtime_tool_result_tests {
                         "shortId": 763
                     },
                     {
-                        "role": "莫娜",
-                        "displayName": "莫娜 #2",
+                        "role": "worker",
+                        "displayName": "worker #2",
                         "number": 2,
                         "duty": "写文档",
                         "status": "active",
@@ -1101,9 +1283,9 @@ mod runtime_tool_result_tests {
         )
         .expect("team_info receipt");
 
-        assert!(text.contains("莫娜 #1"), "名册要带实例编号：{text}");
-        assert!(text.contains("莫娜 #2"), "名册要带实例编号：{text}");
-        assert_eq!(text.matches("莫娜 #").count(), 2, "两个实例各出现一次：{text}");
+        assert!(text.contains("worker #1"), "名册要带实例编号：{text}");
+        assert!(text.contains("worker #2"), "名册要带实例编号：{text}");
+        assert_eq!(text.matches("worker #").count(), 2, "两个实例各出现一次：{text}");
     }
 
     #[test]

@@ -31,7 +31,7 @@ const TEAM_MAIL_TITLE_MAX_CHARS: usize = 40;
 /// 挂议题是提议不是门槛：强制拦截会让「只是沟通」的邮件发不出去，也会把没有看板的
 /// 远程派活整条废掉。所以只在回执里提一句，由队长自己决定要不要补一条。
 const TEAM_SEND_ISSUE_NOTE: &str =
-    "当前智能体没有绑定的议题，如果派活了记得绑定议题，如果只是沟通请忽略";
+    "当前未挂有效议题，正式派活建议先绑定议题以便用户追踪";
 /// `team_read` 的条数：默认只读最近一条，上限 10。
 /// 上限是防后门用的——没有它，这条轻量路径就能被大 limit 用成整读入口。
 const TEAM_READ_LIMIT_DEFAULT: usize = 1;
@@ -266,7 +266,7 @@ fn team_ensure_can_recruit(
     let persona_id = persona_id.trim();
     if !persona_id.is_empty() && leader.agent_id.trim() == persona_id {
         return Err(format!(
-            "你自己就是「{persona_name}」；队长不能把自己招成队员"
+            "当前会话即为「{persona_name}」，队长不能招募自己，未创建新会话；请改选其他智能体，或在当前会话直接执行。"
         ));
     }
     Ok(())
@@ -283,7 +283,7 @@ fn team_has_active_member(team: &TeamState) -> bool {
 // ==================== 角色：队员的对外身份 ====================
 //
 // 同一个智能体可以在同一支队伍里有多名队员。对外名字按「全队编号」加后缀：
-// 每名队员从第 1 名起就有号（`李工 #1`、`莫娜 #2`……），请离后编号原样保留、不复用。
+// 每名队员从第 1 名起就有号（`李工 #1`、`worker #2`……），请离后编号原样保留、不复用。
 // 编号在名册里就是 `number` 本身（全队单调递增、不回收）；身份主键始终是队员会话的 `conversation_id`。
 
 /// 人格名表：agent_id → 人格显示名。一次工具调用只读一次人格快照，队员逐个查表。
@@ -326,7 +326,7 @@ impl TeamPersonaNames {
     }
 }
 
-/// 历史数据把编号写进了名字（「3 号 · 莫娜」）。编号不再对外，
+/// 历史数据把编号写进了名字（「3 号 · worker」）。编号不再对外，
 /// 读出来时去掉这个前缀即可，库里的原值不动——不做数据迁移。
 fn strip_legacy_member_number_prefix(name: &str) -> String {
     let text = name.trim();
@@ -344,7 +344,7 @@ fn strip_legacy_member_number_prefix(name: &str) -> String {
     tail.to_string()
 }
 
-/// 按人格基名和全队编号拼对外名字：第 1 名起就带编号（`莫娜 #1`）。
+/// 按人格基名和全队编号拼对外名字：第 1 名起就带编号（`worker #1`）。
 /// number=0（未分配的占位/残缺条目）不拼后缀，只有裸人格名。
 fn team_display_name_with_number(base_name: &str, number: u32) -> String {
     let base_name = base_name.trim();
@@ -356,8 +356,8 @@ fn team_display_name_with_number(base_name: &str, number: u32) -> String {
 }
 
 /// 落库显示名去掉我们追加过的「 #N」，还原成人格基名。
-/// 存量条目的 display_name 是按 per-agent `seq` 写的（如 `莫娜 #1`），
-/// 跟当前全队 `number` 对不上时也不能原样拼，避免 `莫娜 #1 #2` 双编号：
+/// 存量条目的 display_name 是按 per-agent `seq` 写的（如 `worker #1`），
+/// 跟当前全队 `number` 对不上时也不能原样拼，避免 `worker #1 #2` 双编号：
 /// 只要尾部是「 #纯数字」，就剥掉它，显示层会按当前 number 重新拼
 /// （`display_name` 只在招募时写过，只是渲染缓存，用户没法在名册里编辑它）。
 fn team_display_base_name(member: &TeamMemberEntry) -> String {
@@ -448,7 +448,7 @@ fn team_ambiguity_error(candidates: &[(String, String)], role: &str) -> String {
         .collect::<Vec<_>>()
         .join("、");
     format!(
-        "队伍里有 {} 名在队队员都匹配「{role}」：{list}；请用完整显示名或 conversation_id 指定其中一个",
+        "当前有 {} 名在队队员匹配「{role}」（{list}），存在歧义且未执行任何操作；请改用完整显示名或 conversation_id 精确指定一名。",
         candidates.len()
     )
 }
@@ -456,7 +456,7 @@ fn team_ambiguity_error(candidates: &[(String, String)], role: &str) -> String {
 /// 按名字定位在队队员。解析顺序：
 /// 1. `conversation_id`（含数字短号）精确命中；
 /// 2. 全队编号简写（`#2` / `2`）：全队唯一，命中即返回；
-/// 3. 完整显示名（`莫娜 #2`）精确命中；
+/// 3. 完整显示名（`worker #2`）精确命中；
 /// 4. `agent_id` 或裸人格名：仅当队内该智能体只有一名在队实例时生效，多个实例判歧义、回候选，不猜。
 fn team_find_active_member_by_role(
     state: &AppState,
@@ -482,12 +482,12 @@ fn team_find_active_member_by_role(
             .find(|member| member.conversation_id.trim() == resolved.trim())
             .cloned()
             .ok_or_else(|| {
-                format!("会话 {conversation_id} 不是这支队伍的在队队员；用 team_info 查看名册")
+                format!("会话 {conversation_id} 不在当前在队名册中，未执行任何操作；请先调用 team_info 查看最新在队名册与 conversationId 后重试。")
             });
     }
     if role.is_empty() {
         return Err(
-            "role 不能为空：填队员的显示名（如「莫娜 #2」），也兼容智能体名或 id".to_string(),
+            "缺少队员标识，未执行任何操作；请传入队员显示名（如 worker #2）、conversationId，或在唯一匹配时传入智能体名/ID。".to_string(),
         );
     }
     // 裸编号（如「#2」/「2」）是全队编号的简写：全队编号唯一，命中即返回。
@@ -501,12 +501,12 @@ fn team_find_active_member_by_role(
                 .cloned()
                 .ok_or_else(|| {
                     format!(
-                        "{wanted} 号队员不在队里，用 team_info 查看名册"
+                        "{wanted} 号队员不在当前在队名册中，未执行任何操作；请先调用 team_info 核对在队编号与状态。"
                     )
                 });
         }
         return Err(format!(
-            "编号「{role}」无法解析：请用完整显示名（如「莫娜 #2」）或 team_info 给出的 conversationId"
+            "编号「{role}」无法解析为有效数字，未执行任何操作；请改用完整显示名（如 worker #2）或 team_info 返回的 conversationId。"
         ));
     }
 
@@ -1345,7 +1345,7 @@ fn team_close_missing_member_entries(
 
 /// 名册编号 -> 对外显示名。给议题归属用：议题只存编号，收发边界上才翻成名字。
 ///
-/// 显示名（`莫娜 #1` / `莫娜 #2`）而不是裸人格名：同一外部智能体多实例时，
+/// 显示名（`worker #1` / `worker #2`）而不是裸人格名：同一外部智能体多实例时，
 /// 按裸名做 key 会互相覆盖，议题既指派不到具体实例，回读也分不清是谁。
 /// `include_dismissed` 为真时连已请离的一起返回：历史议题还挂着当年的人，
 /// 显示上要能说出那是谁，不能因为人走了就变成无主。
@@ -1399,7 +1399,9 @@ fn builtin_team_info(
     session_id: &str,
     args: TeamInfoToolArgs,
 ) -> Result<Value, String> {
-    let mut leader = team_leader_session_meta(state, session_id)?;
+    let mut leader = team_leader_session_meta(state, session_id).map_err(|err| {
+        format!("无法读取队长会话元信息（{err}），当前未能获取队伍名册；请稍后重试，若持续失败则停止团队编排并向用户说明。")
+    })?;
     let persona_names = TeamPersonaNames::load(state);
     let closed_missing_members = team_close_missing_member_entries(state, &mut leader);
     let include_history = args
@@ -1488,13 +1490,13 @@ fn builtin_team_report(
     let (meta, membership) = team_member_meta(state, session_id)?;
     let content = args.content.trim();
     if content.is_empty() {
-        return Err("content 不能为空".to_string());
+        return Err("content 不能为空，汇报未送达队长，用户侧尚未收到本轮汇报；请填写完整汇报内容后重新调用 team_report。".to_string());
     }
     let title = team_mail_title(&args.title);
     if title.is_empty() {
-        return Err("title 不能为空：汇报要有个标题，它是界面上始终露出的那一行".to_string());
+        return Err("title 不能为空（界面列表依赖标题展示结论），汇报未送达队长，用户侧尚未收到本轮汇报；请补充明确结论标题后重新调用 team_report。".to_string());
     }
-    // 署名用对外显示名（`莫娜 #1` / `莫娜 #2`）：同一外部智能体多实例时裸名分不清是谁。
+    // 署名用对外显示名（`worker #1` / `worker #2`）：同一外部智能体多实例时裸名分不清是谁。
     let role = team_membership_display_name(state, &membership);
     // 署名写进正文：折叠体展开要能一眼看到这封信是谁发的，不能只靠消息头。
     let body = team_body_with_sender(&role, content);
@@ -1513,7 +1515,9 @@ fn builtin_team_report(
     );
     attach_team_member_report_hidden_prompt(&mut message, &role, &meta.id, &title);
     let message_id = message.id.clone();
-    team_enqueue_message(state, &membership.leader_conversation_id, message, "guided")?;
+    team_enqueue_message(state, &membership.leader_conversation_id, message, "guided").map_err(
+        |err| format!("提交汇报失败（{err}），汇报未送达队长，用户侧尚未收到本轮汇报；请稍后重试，若持续失败则向用户说明当前汇报受阻。"),
+    )?;
     // 队员已经自己汇报过：清掉待汇报标记，同一件事不再由兜底再投一遍。
     team_clear_member_pending_report(state, &meta.id);
     runtime_log_info(format!(
@@ -1685,11 +1689,13 @@ fn team_model_validate_pushable_model(
     } else {
         api.name.trim()
     };
-    resolve_api_config(config, Some(api.id.as_str()))
-        .map_err(|err| format!("模型「{label}」不可推：{err}"))?;
+    resolve_api_config(config, Some(api.id.as_str())).map_err(|err| {
+        format!("模型「{label}」不可推（{err}），未修改模型，对用户无影响；请先调用 team_model(action=list) 改选可推送模型。")
+    })?;
     // 会话模型的统一校验：存在、不是角色哨兵、enable_text 且可用于聊天文本。
-    resolve_validated_conversation_model_id(state, &api.id)
-        .map_err(|err| format!("模型「{label}」不可推：{err}"))
+    resolve_validated_conversation_model_id(state, &api.id).map_err(|err| {
+        format!("模型「{label}」不可推（{err}），未修改模型，对用户无影响；请先调用 team_model(action=list) 改选可推送模型。")
+    })
 }
 
 /// 队长查模型推荐列表，或把某个模型推给指定队员。
@@ -1717,7 +1723,7 @@ fn builtin_team_model_share(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "action=share 时必须给 role：要推给哪个队员".to_string())?;
+        .ok_or_else(|| "action=share 时必须传入 role，未修改队员模型，对用户无影响；请填入目标队员显示名、编号或 conversationId 后重试。".to_string())?;
     let leader = team_leader_meta_for_roster(state, session_id)?;
     let leader_conversation_id = leader.id.clone();
     let persona_names = TeamPersonaNames::load(state);
@@ -1733,13 +1739,13 @@ fn builtin_team_model_share(
     let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.trim().to_string();
     if member_conversation_id.is_empty() {
-        return Err(format!("「{display_name}」还没有可用的会话"));
+        return Err(format!("「{display_name}」尚无可用会话，未修改模型，对用户无影响；请先用 team_recruit 招募并激活队员后再推送。"));
     }
     if conversation_service_v2()
         .get_conversation_meta(state, &member_conversation_id)
         .is_err()
     {
-        return Err(format!("「{display_name}」的会话已不存在，无法推送模型"));
+        return Err(format!("「{display_name}」的会话已不存在，无法推送模型，对用户无影响；请先调用 team_info 刷新名册，必要时重新招募。"));
     }
     let config = state_read_config_cached(state)?;
     // 短 ID 留空就是推队长自己此刻在用的那个模型；有值就必须是能真的发出消息的模型。
@@ -1751,13 +1757,13 @@ fn builtin_team_model_share(
                 .find(|api| api.short_id == Some(short_id))
                 .ok_or_else(|| {
                     format!(
-                        "没有短 ID 为 {short_id} 的模型配置；先用 action=list 看可用列表"
+                        "没有短 ID 为 {short_id} 的模型配置，未修改模型，对用户无影响；请先调用 team_model(action=list) 查看有效短 ID 后重试。"
                     )
                 })?;
             team_model_validate_pushable_model(state, &config, api)?
         }
         None => resolve_effective_conversation_model(state, &config, &leader_conversation_id)
-            .ok_or_else(|| "队长当前没有可用模型，无法推送".to_string())?,
+            .ok_or_else(|| "队长当前没有可用模型，未修改队员模型，对用户无影响；请先为队长配置可用模型，或在 share 时显式传入有效 model_short_id。".to_string())?,
     };
     let previous_model = conversation_service_v2()
         .get_conversation_meta(state, &member_conversation_id)
@@ -1809,9 +1815,13 @@ fn builtin_team_dismiss_member(
     let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.trim();
     if member_conversation_id.is_empty() {
-        return Err(format!("「{display_name}」还没有可用的会话"));
+        return Err(format!("「{display_name}」尚无可用会话，未执行请离，对用户无影响；请先调用 team_info 查看名册状态，无需重复请离。"));
     }
-    conversation_service_v2().delete_conversation(state, member_conversation_id)?;
+    conversation_service_v2()
+        .delete_conversation(state, member_conversation_id)
+        .map_err(|err| {
+            format!("删除队员会话时出错（{err}），队员会话可能未完全清理，对用户对应会话状态尚不确定；请先调用 team_info 核对名册状态，必要时重试或向用户反馈。")
+        })?;
     Ok(serde_json::json!({
         "ok": true,
         "displayName": display_name,
@@ -1827,11 +1837,11 @@ fn builtin_team_send(
     let leader = team_leader_meta_for_roster(state, session_id)?;
     let content = args.content.trim();
     if content.is_empty() {
-        return Err("content 不能为空".to_string());
+        return Err("content 不能为空，未投递任何消息，对用户与队员会话无影响；请补充非空 content 后重新调用 team_send。".to_string());
     }
     let title = team_mail_title(&args.title);
     if title.is_empty() {
-        return Err("title 不能为空：邮件要有个标题，它是界面上始终露出的那一行".to_string());
+        return Err("title 不能为空（界面折叠块依赖标题作为表头），未投递消息，对用户与队员会话无影响；请补充简明 title 后重新调用 team_send。".to_string());
     }
     let plan_path_arg = args
         .plan_path
@@ -1840,7 +1850,7 @@ fn builtin_team_send(
         .filter(|value| !value.is_empty());
     if args.context == TeamSendContext::Keep && plan_path_arg.is_some() {
         return Err(
-            "context=keep 时不要传 plan_path：要在目标会话清空上下文并从计划文件开始执行，请把 context 设为 fresh"
+            "context=keep 时不支持传入 plan_path，未投递消息，对用户无影响；若需清空上下文并按计划执行请改用 context=fresh，否则移除 plan_path 后重试。"
                 .to_string(),
         );
     }
@@ -1857,7 +1867,7 @@ fn builtin_team_send(
     let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.clone();
     if member_conversation_id.trim().is_empty() {
-        return Err(format!("「{display_name}」还没有可用的会话"));
+        return Err(format!("「{display_name}」尚无可用会话，未投递消息，对用户无影响；请先调用 team_info 确认状态，必要时重新招募或改派其他在队队员。"));
     }
     // 派活挂议题是提议不是门槛：没挂（编号 0 或议题不存在）照样发信，只在回执里提一句。
     // 强制拦截会让「只是沟通」的邮件发不出去，也会让没有看板的远程派活整条废掉。
@@ -1880,7 +1890,7 @@ fn builtin_team_send(
         TeamSendContext::Fresh => {
             if read_conversation_external_binding(state, member_conversation_id.trim()).is_some() {
                 return Err(format!(
-                    "「{display_name}」所在的会话由外部 CLI 自管上下文，无法插入全新上下文分界；请改用 context=keep，或先在该会话内手动清空上下文。"
+                    "「{display_name}」由外部 CLI 自管上下文，无法插入全新上下文分界，未投递消息，对用户无影响；请改用 context=keep 发送，或引导用户在外部会话内手动清空上下文。"
                 ));
             }
             match plan_path_arg {
@@ -1891,7 +1901,9 @@ fn builtin_team_send(
                         terminal_default_workspace_for_conversation_resolved(state, Some(&target_conversation))
                             .map(|workspace| workspace.path)
                             .or_else(|_| plan_assistant_space_canonical(state))?;
-                    let resolved = resolve_plan_file_for_conversation(&base_root, plan_path)?;
+                    let resolved = resolve_plan_file_for_conversation(&base_root, plan_path).map_err(
+                        |err| format!("计划文件校验未通过（{err}），未投递消息，对用户无影响；请确认文件存在、为 .md 且不超过 512 KiB 后修正路径重试。"),
+                    )?;
                     plan_path_for_receipt = Some(resolved.display_path.clone());
                     Some(resolved)
                 }
@@ -1973,7 +1985,7 @@ fn builtin_team_read(
         .to_string();
     if role_arg.is_empty() && conversation_id_arg.is_empty() {
         return Err(
-            "role 与 conversation_id 至少填一个：填队员的智能体名，或 team_info 给出的 conversationId"
+            "缺少队员标识，未读取历史，对用户无影响；请传入队员显示名或 team_info 给出的 conversationId 后重试。"
                 .to_string(),
         );
     }
@@ -1990,7 +2002,7 @@ fn builtin_team_read(
     let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.trim().to_string();
     if member_conversation_id.is_empty() {
-        return Err(format!("「{display_name}」还没有可用的会话"));
+        return Err(format!("「{display_name}」尚无可用会话，未读取历史，对用户无影响；请先调用 team_info 确认队员状态。"));
     }
     let requested_limit = args.limit.unwrap_or(TEAM_READ_LIMIT_DEFAULT);
     let limit = requested_limit.clamp(1, TEAM_READ_LIMIT_MAX);
@@ -2034,14 +2046,16 @@ fn builtin_team_read(
         .collect::<Vec<_>>();
     let mut notes: Vec<String> = Vec::new();
     if requested_limit > TEAM_READ_LIMIT_MAX {
-        notes.push(format!("limit clamped to {TEAM_READ_LIMIT_MAX}"));
+        notes.push(format!("条数上限按 {TEAM_READ_LIMIT_MAX} 截断"));
     }
     if body_count < limit {
-        notes.push(format!("only {body_count} messages with body, rest are tool calls"));
+        notes.push(format!(
+            "只有 {body_count} 条带正文，其余都是工具调用"
+        ));
     }
     if scan_truncated {
         notes.push(format!(
-            "stopped at scan limit {TEAM_READ_SCAN_MAX_MESSAGES}"
+            "已扫到上限 {TEAM_READ_SCAN_MAX_MESSAGES} 条，更早的没读"
         ));
     }
     runtime_log_info(format!(
@@ -2171,7 +2185,7 @@ fn team_read_summary(text: &str) -> String {
 
 /// 建一名队员：占编号 → 建追问会话（带该角色的人格）→ 写成员身份 → 回填名册会话 id。
 /// `number` 是全队编号：招募时由 `next_number` 分配、分配后永不改变、请离后也不复用；
-/// 对外名字直接按它拼（`李工 #1`、`莫娜 #2`……）。
+/// 对外名字直接按它拼（`李工 #1`、`worker #2`……）。
 /// 招募三条入口（工具、界面、预创建）共用这一条路径。
 /// 工作树不归招募管：队长自己用 git 建好，再把路径发给队员。
 async fn team_create_member(
@@ -2304,16 +2318,17 @@ async fn builtin_team_recruit(
     args: TeamRecruitToolArgs,
 ) -> Result<Value, String> {
     let leader = team_leader_session_meta(state, session_id)?;
-    let runtime_org = load_runtime_organization_snapshot(state)
-        .map_err(|err| format!("读取智能体失败：{err}"))?;
+    let runtime_org = load_runtime_organization_snapshot(state).map_err(|err| {
+        format!("招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用人格或调整参数后重试。")
+    })?;
     let persona = team_resolve_persona(&runtime_org, &args.role)?;
     if persona.is_built_in_user || persona.is_built_in_system {
-        return Err("队员不能是用户或系统智能体".to_string());
+        return Err("目标对象为用户或系统智能体，不能作为队员，未创建新会话；请改选普通智能体人格或外部执行者。".to_string());
     }
     let persona_id = persona.id.trim().to_string();
     let persona_name = persona.name.trim().to_string();
     if persona_name.is_empty() {
-        return Err(format!("智能体 {persona_id} 缺少名字，无法当队员"));
+        return Err(format!("智能体 {persona_id} 缺少名称，无法创建队员，对用户会话无影响；请先用配置工具补全名称后再招募。"));
     }
     team_ensure_can_recruit(&leader, &persona_id, &persona_name)?;
     let member = team_create_member(
@@ -2323,7 +2338,10 @@ async fn builtin_team_recruit(
         args.duty.as_deref().unwrap_or_default(),
         &persona_id,
     )
-    .await?;
+    .await
+    .map_err(|err| {
+        format!("招募队员失败（{err}），未创建新队员，对用户无影响；请先用 team_info 核对可用人格或调整参数后重试。")
+    })?;
     Ok(serde_json::json!({
         "role": member.role,
         "displayName": member.display_name,
