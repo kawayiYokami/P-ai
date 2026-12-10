@@ -265,7 +265,7 @@
               >
                 <div
                   ref="slashPanelScrollRef"
-                  class="max-h-64 overflow-y-auto overscroll-contain p-1"
+                  class="max-h-56 overflow-y-auto overscroll-contain p-1"
                 >
                   <div
                     v-for="group in slashCommandGroups"
@@ -277,26 +277,26 @@
                       :key="row.command.key"
                       type="button"
                       :data-slash-option-index="row.index"
-                      class="flex min-h-0 w-full items-center gap-2 rounded-xl px-2 py-1.5 text-left text-base-content transition-colors"
+                      class="flex min-h-0 w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-base-content transition-colors"
                       :class="slashFocusIndex === row.index ? 'bg-base-200' : 'hover:bg-base-200/80'"
                       @click="applySlashCommand(row.command)"
                     >
                       <AppIcon
                         :name="row.command.icon"
-                        class="h-3.5 w-3.5 shrink-0 text-base-content/60"
+                        class="h-3 w-3 shrink-0 text-base-content/60"
                         aria-hidden="true"
                       />
                       <span
-                        class="max-w-[9rem] shrink-0 truncate text-sm leading-5"
+                        class="max-w-[9rem] shrink-0 truncate text-xs leading-4"
                         :class="row.command.kind === 'skill' ? 'font-mono' : ''"
                       >{{ slashCommandLabel(row.command) }}</span>
                       <span
                         v-if="row.command.kind === 'builtin'"
-                        class="shrink-0 font-mono text-xs leading-4 text-base-content/50"
+                        class="shrink-0 font-mono text-caption leading-4 text-base-content/50"
                       >/{{ row.command.name }}</span>
                       <span
                         v-if="slashCommandDescription(row.command)"
-                        class="min-w-0 flex-1 truncate text-xs leading-4 text-base-content/60"
+                        class="min-w-0 flex-1 truncate text-caption leading-4 text-base-content/60"
                       >
                         {{ slashCommandDescription(row.command) }}
                       </span>
@@ -306,7 +306,7 @@
                       >{{ t("chat.slashCommands.skillBadge") }}</span>
                     </button>
                   </div>
-                  <div v-if="filteredSlashCommands.length === 0" class="px-2.5 py-2 text-sm opacity-60">
+                  <div v-if="filteredSlashCommands.length === 0" class="px-2.5 py-2 text-xs opacity-60">
                     {{ t("chat.slashCommands.empty") }}
                   </div>
                 </div>
