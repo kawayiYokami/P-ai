@@ -15583,6 +15583,31 @@
             "失败通知的折叠体正文也要带署名：{}",
             message_text_content(message)
         );
+        let hidden = message
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("失败通知也要挂队员汇报隐藏提醒");
+        assert!(
+            hidden.contains(&format!(
+                "队员 莫娜 #2（{member_id}）刚发来汇报，标题是「{title}」"
+            )),
+            "隐藏提醒首行要写清是谁发来的、标题是什么：{hidden}"
+        );
+        assert!(
+            hidden.contains("他在等你处理这一步，不是给你参考。")
+                && hidden.contains("`update_todo`")
+                && hidden.contains("一条消息一项")
+                && hidden.contains("不要再用 `team_read` 复读同一封")
+                && hidden.contains("用户对这件事的直接指令优先于本提醒。"),
+            "失败通知的隐藏提醒要包含等待、建清单、别复读与优先级四句：{hidden}"
+        );
+        assert!(
+            !message_text_content(message).contains("他在等你处理这一步"),
+            "提醒只进隐藏提示，不能漏进正文：{}",
+            message_text_content(message)
+        );
     }
 
     #[test]
@@ -16059,7 +16084,7 @@
     }
 
     #[test]
-    fn team_report_should_put_issue_reminder_into_hidden_prompt_only() {
+    fn team_report_should_put_member_report_reminder_into_hidden_prompt_only() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-report-reminder");
         let output = recruit_member(&state, &leader.id, "李工");
@@ -16088,10 +16113,18 @@
             );
             assert!(text.contains("结论 A"), "队员原文要原样保留：{text}");
             let meta = message.provider_meta.as_ref().expect("provider meta");
+            let expected_hidden = format!(
+                "[系统提醒] 队员 李工 #1（{member_id}）刚发来汇报，标题是「查完了」。\n\
+                 他在等你处理这一步，不是给你参考。\n\
+                 请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。\n\
+                 回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）。\n\
+                 内容就在这条消息里，不要再用 `team_read` 复读同一封。\n\
+                 用户对这件事的直接指令优先于本提醒。"
+            );
             assert_eq!(
                 meta.get("hiddenPromptText").and_then(Value::as_str),
-                Some("[系统提醒] 队员有新进展，先更新议题现状再推进"),
-                "提醒要落在隐藏提示里，模型读得到、前端读不到"
+                Some(expected_hidden.as_str()),
+                "队员汇报要挂四行提醒加优先级声明，只进隐藏提示，模型读得到、前端读不到"
             );
         }
     }
@@ -16151,6 +16184,15 @@
             message.speaker_agent_id.as_deref(),
             Some(DEFAULT_AGENT_ID),
             "队长邮件要由队长本人格署名，不再由系统人格代发"
+        );
+        assert!(
+            message
+                .provider_meta
+                .as_ref()
+                .and_then(|meta| meta.get("hiddenPromptText"))
+                .is_none(),
+            "队长→队员的派活不挂队员汇报隐藏提醒：{:?}",
+            message.provider_meta
         );
     }
 
@@ -17751,6 +17793,30 @@
         assert_eq!(
             title, "三条回归都跑完了，结论是没问题。",
             "标题就是产出首行，不加「自动」之类的前缀"
+        );
+        let hidden = mails[0]
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("兜底转发也要挂队员汇报隐藏提醒");
+        assert!(
+            hidden.contains(&format!(
+                "队员 李工 #1（{member_id}）刚发来汇报，标题是「三条回归都跑完了，结论是没问题。」"
+            )),
+            "兜底转发的隐藏提醒首行要写清是谁发来的、标题是什么：{hidden}"
+        );
+        assert!(
+            hidden.contains("他在等你处理这一步，不是给你参考。")
+                && hidden.contains("`update_todo`")
+                && hidden.contains("一条消息一项")
+                && hidden.contains("不要再用 `team_read` 复读同一封")
+                && hidden.contains("用户对这件事的直接指令优先于本提醒。"),
+            "兜底转发的隐藏提醒要包含等待、建清单、别复读与优先级四句：{hidden}"
+        );
+        assert!(
+            !text.contains("他在等你处理这一步"),
+            "提醒只进隐藏提示，不能漏进正文：{text}"
         );
         assert!(!pending_report_snapshot(&state, &member_id).0, "转发完要清标记");
     }

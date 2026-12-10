@@ -893,7 +893,7 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
     // 标题只说两件事：哪个队员、什么错。多行报错取第一行当摘要，正文仍是原文。
     let brief = error.lines().next().unwrap_or("").trim();
     let title = team_mail_title(&format!("队员「{display_name}」请求失败：{brief}"));
-    let message = team_system_message(
+    let mut message = team_system_message(
         team_body_with_sender(&display_name, &error),
         TEAM_MESSAGE_KIND,
         TeamMessageSender {
@@ -901,9 +901,10 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
             agent_id: None,
         },
         Some(TeamMailHeader {
-            title,
+            title: title.clone(),
         }),
     );
+    attach_team_member_report_hidden_prompt(&mut message, &display_name, conversation_id, &title);
     // 投递形态取引导：队员这一轮已经挂了，队长此刻就该知道，排队会等到本轮收口之后才被消费。
     match team_enqueue_message(state, &leader_conversation_id, message, "guided") {
         Ok(()) => runtime_log_info(format!(
@@ -1159,7 +1160,11 @@ fn team_forward_member_stop_report(state: &AppState, conversation_id: &str, roun
             ),
         ),
     };
-    let message = team_system_message(
+    let mail_title = mail
+        .as_ref()
+        .map(|header| header.title.clone())
+        .unwrap_or_default();
+    let mut message = team_system_message(
         body,
         TEAM_MESSAGE_KIND,
         TeamMessageSender {
@@ -1167,6 +1172,12 @@ fn team_forward_member_stop_report(state: &AppState, conversation_id: &str, roun
             agent_id: Some(meta.agent_id.clone()),
         },
         mail,
+    );
+    attach_team_member_report_hidden_prompt(
+        &mut message,
+        &role,
+        conversation_id,
+        &mail_title,
     );
     let outcome = team_enqueue_message(state, &leader_conversation_id, message, "guided");
     match outcome {
@@ -1430,8 +1441,43 @@ fn builtin_team_info(
     Ok(output)
 }
 
-/// 队员汇报落给队长时附在隐藏提示里的系统提醒：只进模型上下文，不进正文。
-const TEAM_REPORT_ISSUE_REMINDER: &str = "[系统提醒] 队员有新进展，先更新议题现状再推进";
+/// 队员→队长汇报的隐藏提醒正文：只进模型上下文，不进正文。
+///
+/// 三条投递路径（主动汇报、停下兜底转发、失败通知）统一挂这一段；队长→队员的
+/// `team_send` 是队长自己发的，不挂。核心动作是先用 `update_todo` 把未回应消息
+/// 逐条建项、逐个回应，不能合并概括；末行是优先级声明。
+fn team_member_report_hidden_prompt(
+    display_name: &str,
+    member_conversation_id: &str,
+    title: &str,
+) -> String {
+    format!(
+        "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。\n\
+         他在等你处理这一步，不是给你参考。\n\
+         请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。\n\
+         回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）。\n\
+         内容就在这条消息里，不要再用 `team_read` 复读同一封。\n\
+         用户对这件事的直接指令优先于本提醒。",
+        display_name.trim(),
+        member_conversation_id.trim(),
+        title.trim()
+    )
+}
+
+/// 把队员→队长汇报的隐藏提醒挂到消息上。载体沿用既有 `hiddenPromptText`，
+/// 不新增消息类型、不往正文里追加内容。
+fn attach_team_member_report_hidden_prompt(
+    message: &mut ChatMessage,
+    display_name: &str,
+    member_conversation_id: &str,
+    title: &str,
+) {
+    if let Some(provider_meta) = message.provider_meta.as_mut() {
+        provider_meta["hiddenPromptText"] = serde_json::json!(
+            team_member_report_hidden_prompt(display_name, member_conversation_id, title)
+        );
+    }
+}
 
 /// 队员自己的身份说明（给队员自己看名册范围用）。
 fn builtin_team_report(
@@ -1452,8 +1498,8 @@ fn builtin_team_report(
     let role = team_membership_display_name(state, &membership);
     // 署名写进正文：折叠体展开要能一眼看到这封信是谁发的，不能只靠消息头。
     let body = team_body_with_sender(&role, content);
-    // 队长只盯最新汇报，容易光转述忘了改看板。这句只给模型看：写进隐藏提示，不进正文，
-    // 前端展开折叠块看不到。只加主动汇报这一条路，兜底与失败通知以后再说。
+    // 队员→队长的汇报统一挂隐藏提醒：队长容易只盯着用户的问题、漏掉正在等他的队员。
+    // 只进模型上下文，不进正文；兜底转发与失败通知用同一个挂载点（见 helper）。
     let mut message = team_system_message(
         body,
         TEAM_MESSAGE_KIND,
@@ -1465,9 +1511,7 @@ fn builtin_team_report(
             title: title.clone(),
         }),
     );
-    if let Some(provider_meta) = message.provider_meta.as_mut() {
-        provider_meta["hiddenPromptText"] = serde_json::json!(TEAM_REPORT_ISSUE_REMINDER);
-    }
+    attach_team_member_report_hidden_prompt(&mut message, &role, &meta.id, &title);
     let message_id = message.id.clone();
     team_enqueue_message(state, &membership.leader_conversation_id, message, "guided")?;
     // 队员已经自己汇报过：清掉待汇报标记，同一件事不再由兜底再投一遍。
