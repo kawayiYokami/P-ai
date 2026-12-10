@@ -73,8 +73,7 @@ const mainClass = computed(() => {
 </script>
 
 <style scoped>
-/* 跟着聊天区当前底色走：有气泡模式是 --app-chat-surface（base-200），
-   无气泡模式由 .ecall-chat-surface 把 --ecall-chat-surface-color 覆写成 base-100。
+/* 跟着聊天区当前底色走，目前两档都是 base-200，由 .ecall-chat-surface 决定实际取值。
    掺 2% 主色保持输入面板比周围略偏主题色。 */
 .double-deck-bg-chat-surface {
   background-color: color-mix(

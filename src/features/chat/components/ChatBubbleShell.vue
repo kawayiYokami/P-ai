@@ -118,11 +118,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   if (props.tone === "user") {
     return {
       borderRadius: "var(--radius-box, 1rem)",
-      // 无气泡模式下聊天区底色是 base-100，气泡用 base-200 才分得出来；
-      // 有气泡模式底色是 base-200，气泡用 base-300 的 80% 半透明叠上去。
-      backgroundColor: props.plainBody
-        ? "var(--color-base-200)"
-        : "color-mix(in srgb, var(--color-base-300) 80%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--color-primary) 7%, transparent)",
       padding: "0.68rem 1rem",
     };
   }

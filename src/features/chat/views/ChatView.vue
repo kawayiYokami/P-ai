@@ -5746,7 +5746,8 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* 聊天区底色：有气泡模式用 --app-chat-surface，无气泡模式整块降为 base-100。
+/* 聊天区底色：有气泡模式与无气泡模式各取一个变量值，目前两档同为 base-200，
+   变量分开保留是为了以后单独调无气泡模式时不用动结构。
    变量挂在内容容器（中容器 + 右容器）上，聊天区与输入区都继承它，不必各自判断模式。 */
 .ecall-chat-surface {
   background-color: var(--ecall-chat-surface-color, var(--app-chat-surface));
