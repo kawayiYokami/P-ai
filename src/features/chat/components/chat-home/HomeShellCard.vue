@@ -5,7 +5,6 @@
     tone="success"
     icon="square-terminal"
     :label="t('chat.homePanel.shellLabel')"
-    pulsing
   >
     <template #trailing>
       <button

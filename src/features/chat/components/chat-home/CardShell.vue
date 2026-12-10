@@ -68,7 +68,7 @@
             <span class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-75" :class="toneDot.ping"></span>
             <span class="relative inline-flex h-1.5 w-1.5 rounded-full" :class="toneDot.core"></span>
           </span>
-          <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-base-content/90">{{ label }}</span>
+          <span class="shrink-0 whitespace-nowrap text-[13px] font-medium text-base-content/90">{{ label }}</span>
         </slot>
         <slot name="trailing" />
       </div>
