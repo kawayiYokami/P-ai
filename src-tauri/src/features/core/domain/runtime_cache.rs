@@ -1169,16 +1169,20 @@ fn state_write_agents_cached(state: &AppState, agents: &[AgentProfile]) -> Resul
         .lock()
         .map_err(|_| "Failed to lock app data persist write lock".to_string())?;
     write_agents_dir(&state.data_path, agents)?;
+    // 落盘侧的白名单只保证锁定字段不进文件；内存缓存必须与「下次读盘会得到的东西」一致。
+    // 否则前端整份 personas POST 一次，被锁的提示词 / 权限 / 记忆开关就会立刻从缓存生效，
+    // 读时闸门被整段绕过——老文件里的旧提示词在本次运行内重新活过来。
+    let cached = merge_agents_with_built_in(agents.to_vec());
     let disk_mtime = app_layout_agents_dir_modified_time(&state.data_path);
     *state
         .cached_agents
         .lock()
-        .map_err(|_| "Failed to lock cached agents".to_string())? = Some(agents.to_vec());
+        .map_err(|_| "Failed to lock cached agents".to_string())? = Some(cached.clone());
     *state
         .cached_agents_mtime
         .lock()
         .map_err(|_| "Failed to lock cached agents mtime".to_string())? = disk_mtime;
-    sync_cached_app_data_agents(state, agents)?;
+    sync_cached_app_data_agents(state, &cached)?;
     refresh_cached_app_data_dirty(state);
     Ok(())
 }

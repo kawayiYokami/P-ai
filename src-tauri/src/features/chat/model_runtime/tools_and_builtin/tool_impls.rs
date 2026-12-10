@@ -1805,7 +1805,7 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_send",
-            "给指定智能体的队员发一封邮件：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是对方扫历史时最先看到的那句，要写清这封信要他做什么；正文在折叠块里、默认收起，点开读得到全文，细节放这里。这封信会在对方执行完一个工具后立刻插入、当场改道。招募后第一件事通常就是用它把活交代清楚；队员中途需要改方向、补背景也靠它。",
+            "给指定智能体的队员发一封邮件：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是对方扫历史时最先看到的那句，要写清这封信要他做什么；正文在折叠块里、默认收起，点开读得到全文，细节放这里。这封信会在对方执行完一个工具后立刻插入、当场改道。招募后第一件事通常就是用它把活交代清楚；队员中途需要改方向、补背景也靠它。\n\nintent 决定这封信是否附带断代：\n- intent=mail（默认）：只发信，目标会话继承此前上下文。用于日常派活、追问进度、补背景。\n- intent=plan：发信的同时在目标会话插入「计划执行压缩」分界，摘要就是这封邮件的标题与正文加上计划文件路径，不调用 LLM；目标不再继承此前的任何对话，第一眼看到的就是这封信和计划路径。用于让队员从干净上下文开始执行一份已经写好的计划。\n\n何时不用 plan：只想沟通或补背景；计划还没写成 .md 文件；目标队员是外部 CLI 智能体（外部执行者自管上下文，该模式不适用，调用会直接报错）。\n\n代价：plan 会清空目标会话的 todo 与已加载 MCP 工具名单，队员看不到此前的对话；同一批引导里，这封 plan 邮件之后的消息会被推到下一轮执行。plan_path 只校验文件存在、扩展名与大小（≤512 KiB），不读正文；计划内容放进文件，不要用 content 代替文件。\n\n失败处理：路径缺失或文件不存在会直接报错，不会半途发信；切换意图或修正路径后重试；外部 CLI 目标请改用 intent=mail。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1813,7 +1813,9 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
                 "title": { "type": "string", "description": "邮件标题，必填。它在界面上是折叠块的那一行、始终露在外面，也是对方扫历史时最先看到的那句。要短到一行能读完，并写清这封信要他做什么。例如「把登录鉴权改成 session 表」。不要写成「关于 XX 的通知」这种没有信息量的标题。" },
                 "content": { "type": "string", "description": "邮件正文，可以长。界面上在折叠块里、默认收起，点开即全文；对方模型读得到全文，细节放这里，别靠标题承载。" },
                 "issue": { "type": "integer", "minimum": 0, "description": "这封信对应的议题编号（议题看板上的 #N）。派活建议在看板上挂议题：还没有对应议题就先调 kanban 新建一条，拿到编号再发这封信。不挂也能发，回执里会提一句；只是沟通不必挂。本会话没有议题看板的场景（例如远程私聊）填 0。" },
-                "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。" }
+                "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。" },
+                "intent": { "type": "string", "enum": ["mail", "plan"], "default": "mail", "description": "发送意图。mail = 普通邮件，目标继承上下文（例：补充登录模块的背景）。plan = 发信同时在目标会话插入计划执行压缩分界，目标从全新上下文执行计划（例：按 .pai/plan/auth.md 重做鉴权）。" },
+                "plan_path": { "type": "string", "description": "intent=plan 时必填，intent=mail 时不要传。计划 Markdown 文件路径：绝对路径，或相对目标队员工作区的路径；只接受 .md、≤512 KiB 的现有文件，不读正文。该文件必须让目标会话的工作区可读；计划正文不要塞进 content。" }
               },
               "required": ["role", "title", "content", "issue"],
               "additionalProperties": false
@@ -2043,27 +2045,30 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "delegate",
-            r#"把一份活交给子智能体，在它自己的上下文里跑完，把结果交回来。它看不到你这个会话的对话。
+            r#"把一份活交给子智能体或外部智能体，在它自己的上下文里跑完，把结果交回来。它看不到你这个会话的对话。
 委托是一次性的：跑完会话就销毁，回来问不了、中途改不了方向，所以它需要的一切都得写在这一次调用里。
 
-可用类型：
+**何时用**（`targetAgent` 必填，照抄「当前可用智能体」名单里的名字或 id）：
 
-- explore —— 快速、只读地探索代码库。需要按模式找文件（例：src/components/**/*.tsx）、按关键词搜代码
-  （例："API endpoints"）、或回答关于代码库的问题（例："API 端点是怎么工作的？"）时用。调用时写明详略程度：
-  quick 只做基本搜索，medium 一般探索，very thorough 跨多处、多种命名约定全面查。
+- `explore`（子智能体）—— 只读探索代码库：按模式找文件、用正则搜代码、读文件分析。要改文件不要用它（它被固定提示词禁止编辑）。需要按模式找文件（例：src/components/**/*.tsx）、按关键词搜代码（例："API endpoints"）或回答代码库问题时用它；调用时写明详略程度：quick 只做基本搜索，medium 一般探索，very thorough 跨多处、多种命名约定全面查。结论带绝对路径。
+- `reviewer`（子智能体）—— 审查一次改动，给出问题清单。对象是工作区改动（含未跟踪文件）、当前分支相对基线的差异、某次提交或一段说明。只报这次改动引入的、具体可修的问题；不报旧账，不报"可能影响别处"这种没有实据的。宁缺勿滥，没查出问题也要明说。一条问题一条，标题带 [P0]–[P3]，文件:行号要给，行范围尽量短。
+- `worker`（子智能体）—— 有标准流程、有多个被处理对象、需要并行走流程时用。调用时写明三样：标准流程（每一步做什么）、交付格式、这次带哪几个对象（例：一批图片的路径、一批模块名、一批待改文件）。一个 worker 只处理 1~3 个对象，对象多就一条消息发多个调用，各带各的对象并行走流程。
+- 外部执行者（CLI 人格）—— 名单里「外部执行者」那一行的人格：只收到 `prompt` 原文，子智能体的固定提示词不会附带给它，所以委派给它时要把要求全写进 `prompt`。同名时用名单里跟在名字后面的 id。
 
-- review —— 审查一次改动，给出问题清单。对象是：工作区改动（含未跟踪文件）、当前分支相对某个基线分支的差异、
-  某次提交，或你写的一段说明。只报这次改动引入的、具体可修的问题；不报旧账，不报"可能影响别处"这种没有实据的。
-  宁缺勿滥，没查出问题也要明说。一条问题一条，标题带 [P0]–[P3]，文件:行号要给，行范围尽量短。
+**何时不用**：
 
-- work —— 有标准流程、有多个被处理对象、需要并行走流程时用。调用时写明三样：标准流程（每一步做什么）、
-  交付格式、这次带哪几个对象（例：一批图片的路径、一批模块名、一批待改文件）。一个 work 只处理 1~3 个对象，
-  对象多就一条消息发多个调用，各带各的对象并行走流程。
+- 活在几分钟内能自己做完、且不需要独立上下文 → 直接做，不要委托（多一轮等待与结果转述）。
+- 目标是普通人格（support、自定义人格等）→ 会被拒绝；只能委托子智能体（worker / reviewer / explore）或外部智能体，先照名单改 `targetAgent` 再调用。
+- 只是要一句答案或确认 → 自己答，不要为此起一个子会话。
 
-不能指定由谁来干内置委托：没填 `targetAgent` 时一律交给副手。只有委派给外部智能体（CLI 执行的人格）时才填 `targetAgent`：填「当前可用智能体」名单里「外部执行者」那一行的名字（例：`"targetAgent": "Qoder CLI"`）；只有名单上名字后面跟了 id 的（两个执行者重名）才填那个 id。
-外部执行者只收到 `prompt` 原文，`type` 那三段内置提示（explore / review / work）不会附带给它，所以委派给外部智能体时要把要求全写进 `prompt`。
+**参数**：
 
-任务书怎么给：
+- `targetAgent`（必填）：子智能体或外部智能体的名字或 id（例：`"targetAgent": "Qoder CLI"`）。重名时用该行跟在名字后面的 id；指向普通人格会被拒绝。
+- `mode`：wait = 等它跑完拿结果；background = 后台跑完把结果写回来源会话。不需要立刻用结果时一律 background；委托线程内只能 wait。
+- `model`（可选，强制模型）：先按 apiConfigId 精确匹配，不中再按「供应商/模型」或裸模型名唯一匹配；传了就置顶覆盖目标模型，wait 与 background 都生效。匹配不到或同名多义直接报错并列出候选，多义时改用 apiConfigId 精确指定。外部智能体不接受 `model`，传了会报错，先去掉再调。
+- `prompt`（必填）：交给对方的全部内容，自带上下文一次说全。
+
+**任务书怎么给**：
 - 说清要什么、为什么，把已知事实和已经排除的方向写进去。它读不到你之前说过的话。
 - 说明这次是要它改代码还是只做调研，它不知道你的意图。
 - 要短回复就写清上限（例：200 字以内）。
@@ -2072,11 +2077,6 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
             serde_json::json!({
               "type": "object",
               "properties": {
-                "type": {
-                  "type": "string",
-                  "enum": ["explore", "review", "work"],
-                  "description": "要哪一类活。三类各自什么时候用、调用时给什么，见工具说明。"
-                },
                 "mode": {
                   "type": "string",
                   "enum": ["wait", "background"],
@@ -2085,14 +2085,18 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
                 },
                 "targetAgent": {
                   "type": "string",
-                  "description": "显式指定外部执行者：只用于委派给外部智能体（CLI 执行的人格）。取值填「当前可用智能体」名单里「外部执行者」那一行的名字（例：Qoder CLI）；名单上名字后面跟了 id 的（两个执行者重名），才填那个 id。写了内置人格会被拒绝。省略即交给副手。外部执行者只读 prompt，type 不会给它附带内置提示。"
+                  "description": "必填。只能是子智能体（worker / reviewer / explore）或外部智能体，取值填「当前可用智能体」名单里对应行的名字；重名时用该行跟在名字后面的 id。指向普通人格会被拒绝。"
+                },
+                "model": {
+                  "type": "string",
+                  "description": "可选，强制指定模型：先按 apiConfigId 精确匹配，不中再按「供应商/模型」或裸模型名唯一匹配，多义直接报错并列出候选，请改用 apiConfigId。传了就置顶覆盖目标模型，wait 与 background 都生效。外部智能体不接受 model，传了会报错。"
                 },
                 "prompt": {
                   "type": "string",
                   "description": "交给子智能体完成的内容。它看不到你的对话、跑完会话就销毁，所以这一段必须写全：要做什么、为什么、已知事实与已排除的方向、交付要求与范围边界。查事实就给问题，别给死步骤；要改东西就写清文件路径、行号、具体改什么，不要写「你根据结果看着改」。"
                 }
               },
-              "required": ["type", "prompt"]
+              "required": ["targetAgent", "prompt"]
             }),
         )
     }

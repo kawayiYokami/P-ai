@@ -688,10 +688,10 @@ fn deep_recall_delegate_args(query: &str) -> DelegateToolArgs {
         DEEP_RECALL_WORKFLOW_TODO.trim()
     );
     DelegateToolArgs {
-        work_type: None,
         mode: Some("wait".to_string()),
         // 目标由内部代码指定（发起者自己），不经模型选择。
         target_agent: None,
+        model: None,
         prompt,
     }
 }
@@ -998,15 +998,16 @@ mod deep_recall_tests {
         assert_eq!(rendered.speaker_name, "agent-a");
     }
 
-    /// 深度回忆的正文由后端自己产成品 prompt，且不声明类型（内部入口）。
+    /// 深度回忆的正文由后端自己产成品 prompt，目标由内部代码经 override 指定（内部入口）。
     #[test]
     fn deep_recall_delegate_args_should_carry_query_into_prompt_in_wait_mode() {
         let args = deep_recall_delegate_args("上个月我们讨论过的部署方案");
         assert_eq!(args.mode.as_deref(), Some("wait"));
         assert!(
-            args.work_type.is_none(),
-            "内部入口不注入类型提示词"
+            args.target_agent.is_none(),
+            "内部入口不经模型选择目标，靠调用方 override 指定发起者自己"
         );
+        assert!(args.model.is_none(), "内部入口不强制模型");
         assert!(args.prompt.contains("深度回忆：上个月我们讨论过的部署方案"));
         assert!(args.prompt.contains("deeprecall_search"));
         assert!(args.prompt.contains("deeprecall_context"));

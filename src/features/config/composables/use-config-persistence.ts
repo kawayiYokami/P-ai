@@ -458,10 +458,25 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
     return list.map((item) => JSON.parse(JSON.stringify(item)) as PersonaProfile);
   }
 
+  /**
+   * 让主助理指向一个真在列表里的选项，并返回是否已经合法。
+   *
+   * 幂等：当前 id 合法时什么都不做；列表为空（人格数据还没到位）时也什么都不做——
+   * 那时没有任何合法项可退，硬塞一个不存在的 id 只会把问题藏得更深。
+   */
+  function normalizeAssistantAgentSelection(): boolean {
+    const list = options.assistantPersonas.value;
+    if (list.some((p) => p.id === options.assistantAgentId.value)) return true;
+    const fallback = list[0]?.id;
+    if (!fallback) return false;
+    options.assistantAgentId.value = fallback;
+    return true;
+  }
+
   function applyLoadedPersonas(list: PersonaProfile[]) {
     options.personas.value = list.map((item) => ({ ...item }));
-    if (!options.assistantPersonas.value.some((p) => p.id === options.assistantAgentId.value)) {
-      options.assistantAgentId.value = options.assistantPersonas.value[0]?.id ?? "default-agent";
+    if (!normalizeAssistantAgentSelection() && options.assistantPersonas.value.length === 0) {
+      options.assistantAgentId.value = "default-agent";
     }
     if (!options.personas.value.some((p) => p.id === options.personaEditorId.value)) {
       options.personaEditorId.value = options.assistantAgentId.value;
@@ -473,6 +488,10 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
 
   function applyLoadedChatSettings(settings: ChatSettings) {
     options.assistantAgentId.value = String(settings.assistantAgentId ?? "").trim();
+    // 磁盘里的主助理可能已经不合法（升级后子智能体被排除在主助理选项外、或人格被删）。
+    // 必须在这里就回落：启动顺序是人格先装载、chatSettings 后写回，那一次列表变化已经用掉了
+    // watcher 的回落机会，再写回磁盘值不会触发第二次列表变化。
+    normalizeAssistantAgentSelection();
     if (!options.personas.value.some((p) => p.id === options.personaEditorId.value)) {
       options.personaEditorId.value = options.assistantAgentId.value;
     }

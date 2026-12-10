@@ -336,9 +336,13 @@ fn claim_guided_queue_events_for_conversation(
     // 内置：队列里的引导一次全取走（原行为不变）。
     // 外部：只取队头那一条，剩下的引导按原顺序留在队列里——这一轮收尾后会由真实入口
     // （`process_guided_queue_after_round` 之后或空闲触发）再取一条，逐条往下走。
+    // 计划执行压缩：取到携带分界的引导即截断本批，剩余按原顺序留队——
+    // 分界之后的邮件必须落到下一批，否则会被写进分界之前的历史，等于计划没有生效。
     let mut consumed_guided = 0usize;
+    let mut plan_barrier_hit = false;
     while let Some(mut event) = slot.pending_queue.pop_front() {
-        let take_guided = event.queue_mode == ChatQueueMode::Guided
+        let take_guided = !plan_barrier_hit
+            && event.queue_mode == ChatQueueMode::Guided
             && (!external_executor || consumed_guided == 0);
         if take_guided {
             event.activate_assistant = true;
@@ -347,6 +351,11 @@ fn claim_guided_queue_events_for_conversation(
             } else {
                 event.runtime_context = Some(runtime_context_new("user_message", "guided_queue"));
             }
+            plan_barrier_hit = event
+                .runtime_context
+                .as_ref()
+                .and_then(|context| context.plan_compaction.as_ref())
+                .is_some();
             guided_events.push(event);
             consumed_guided += 1;
         } else {

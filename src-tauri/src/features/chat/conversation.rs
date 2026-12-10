@@ -2697,6 +2697,20 @@ fn is_context_compaction_message(message: &ChatMessage, role: &str) -> bool {
     )
 }
 
+fn is_plan_execution_compaction_message(message: &ChatMessage) -> bool {
+    if provider_meta_message_kind(message).as_deref() != Some("context_compaction") {
+        return false;
+    }
+    message
+        .provider_meta
+        .as_ref()
+        .and_then(|meta| meta.get("message_meta"))
+        .and_then(|meta| meta.get("reason"))
+        .and_then(Value::as_str)
+        .map(str::trim)
+        == Some("plan_execution")
+}
+
 fn is_tool_review_report_message(message: &ChatMessage) -> bool {
     matches!(
         provider_meta_message_kind(message).as_deref(),

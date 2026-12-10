@@ -123,6 +123,30 @@ struct TeamRecruitToolArgs {
     duty: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum TeamSendIntent {
+    /// 普通邮件：只投递，不改变目标会话上下文。
+    Mail,
+    /// 执行计划：投递的同时在目标会话插入计划执行压缩分界，目标不继承此前上下文。
+    Plan,
+}
+
+impl Default for TeamSendIntent {
+    fn default() -> Self {
+        Self::Mail
+    }
+}
+
+impl TeamSendIntent {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Mail => "mail",
+            Self::Plan => "plan",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamSendToolArgs {
     /// 队员的显示名（如 `莫娜 #2`），也兼容人格名或 id。
@@ -135,6 +159,12 @@ struct TeamSendToolArgs {
     /// 可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,
+    /// 发送意图：mail = 普通邮件；plan = 发信同时做计划执行压缩，目标从全新上下文开始。
+    #[serde(default)]
+    intent: TeamSendIntent,
+    /// intent=plan 时必填。计划 Markdown 文件路径（相对目标会话工作区或绝对路径），不读正文。
+    #[serde(default)]
+    plan_path: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -218,18 +248,17 @@ where
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct DelegateToolArgs {
-    /// 这次是哪一类活：`explore` / `review` / `work`。必填，只决定给子智能体注入哪段内置提示词。
-    /// 模型不能点名内置人格：内置委托的目标恒为副手。
-    #[serde(rename = "type", default)]
-    work_type: Option<String>,
     #[serde(default)]
     mode: Option<String>,
-    /// 显式指定的外部执行者（人格 id 或名称）。
+    /// 目标人格（id 或名称）。模型入口必填：只能是子智能体或外部智能体。
     ///
-    /// 只放行可委托名单里带 `external` 配置的人格；内置人格一律拒绝，缺省仍走副手。
-    /// 空白等同于没指定——不能靠空串切换目标。
+    /// 内部入口（深度回忆、代码审查）不经模型选择，留空并由调用方用 override 指定目标。
     #[serde(rename = "targetAgent", default)]
     target_agent: Option<String>,
+    /// 强制指定模型：先按 `apiConfigId` 精确匹配，不中再按「供应商/模型」或裸模型名唯一匹配。
+    /// 传了就置顶覆盖目标模型；外部智能体不接受该参数（传了直接报错）。
+    #[serde(default)]
+    model: Option<String>,
     /// 交给子智能体完成的全部内容：要做什么、为什么、已知事实、交付要求与范围边界。
     /// 它看不到这个会话的对话，这里没写的它不知道。
     prompt: String,

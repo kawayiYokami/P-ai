@@ -1,3 +1,5 @@
+import type { AppIconName } from "../../shared/icons/icon-map";
+
 export type ChatAttachmentKind = "image" | "audio" | "file" | "context" | "text";
 
 export type ChatAttachmentView = {
@@ -6,6 +8,8 @@ export type ChatAttachmentView = {
   label: string;
   detail?: string;
   src?: string;
+  /** 图标覆盖：`context` 类默认 code 图标，指令标签换成该指令自己的图标 */
+  icon?: AppIconName;
 };
 
 export type ExtraTextReferenceDisplayParts = {
@@ -48,6 +52,11 @@ export function extraTextReferenceDisplayParts(text: unknown): ExtraTextReferenc
   }
 
   const firstLine = normalized.split("\n")[0];
+  // 指令标签首行是 `/名称`：斜杠是标签的一部分，不能被当成路径分隔符吃掉。
+  // 只在这一条分支里兜，`fileNameFromPath` 保持原样——路径截断还靠它。
+  if (/^\/[^\s/]+$/.test(firstLine.trim())) {
+    return { fileName: firstLine.trim(), lineSuffix: "" };
+  }
   const matched = firstLine.match(/^(.*?)(:\d+(?:-\d+)?)?$/);
   return {
     fileName: fileNameFromPath(matched?.[1] || firstLine) || "文件片段",

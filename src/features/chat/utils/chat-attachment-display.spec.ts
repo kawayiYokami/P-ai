@@ -38,4 +38,19 @@ describe("chat attachment display", () => {
       lineSuffix: ":260-348",
     });
   });
+
+  it("指令块首行保留斜杠，不当作路径截断", () => {
+    expect(extraTextReferenceDisplayParts("/plan\nPlan before acting.")).toEqual({
+      fileName: "/plan",
+      lineSuffix: "",
+    });
+    expect(displayLabelFromExtraTextReference("/code-review\nApply the `code-review` skill.")).toBe("/code-review");
+  });
+
+  it("斜杠分支不影响普通路径截断", () => {
+    expect(extraTextReferenceDisplayParts("E:/repo/src/app.ts:12")).toEqual({
+      fileName: "app.ts",
+      lineSuffix: ":12",
+    });
+  });
 });

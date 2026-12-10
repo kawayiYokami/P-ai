@@ -263,6 +263,22 @@
         />
       </div>
 
+      <div v-else-if="props.configTab === 'subagent'" class="flex-1 min-h-0">
+        <SubagentTab
+          :personas="personas"
+          :persona-avatar-url-map="props.personaAvatarUrlMap"
+          :api-providers="props.config?.apiProviders ?? []"
+          :avatar-saving="avatarSaving"
+          :persona-saving="personaSaving"
+          :persona-dirty="personaDirty"
+          @open-avatar-editor="openAvatarEditorForAgent($event.agentId)"
+          @reset-personas="$emit('resetPersonas')"
+          @save-personas="$emit('savePersonas')"
+          @add-subagent="$emit('addSubagent')"
+          @remove-subagent="$emit('removeSubagent', $event)"
+        />
+      </div>
+
       <div v-else-if="props.configTab === 'remoteIm'" class="flex-1 min-h-0">
         <RemoteImTab
           :config="config"
@@ -471,6 +487,7 @@ import McpTab from "./config-tabs/McpTab.vue";
 import SkillTab from "./config-tabs/SkillTab.vue";
 import CatalogTab from "./config-tabs/CatalogTab.vue";
 import PersonaTab from "./config-tabs/PersonaTab.vue";
+import SubagentTab from "./config-tabs/SubagentTab.vue";
 // 组件库已从设置页移出，改为 dev 下独立访问 /demo.html（src/features/dev-gallery/）。
 import ChatSettingsTab from "./config-tabs/ChatSettingsTab.vue";
 import NotificationTab from "./config-tabs/NotificationTab.vue";
@@ -493,7 +510,7 @@ import SettingsBreadcrumb from "../components/SettingsBreadcrumb.vue";
 import type { SettingsBreadcrumbItem } from "../components/settings-breadcrumb-types";
 import { provideSettingsBreadcrumb } from "../composables/use-settings-breadcrumb";
 
-type ConfigTab = "welcome" | "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about";
+type ConfigTab = "welcome" | "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about";
 type AvatarTarget = { agentId: string };
 type ConfigNavItem = {
   tab: ConfigTab;
@@ -525,6 +542,8 @@ const CONFIG_NAV_GROUPS: ConfigNavGroup[] = [
     titleKey: "config.navGroups.ai",
     items: [
       { tab: "persona", icon: "user", labelKey: "config.tabs.persona" },
+      // 子智能体单列一页：它们是固定三个、提示词只读，与人格页的可编辑项不是一回事。
+      { tab: "subagent", icon: "git-branch", labelKey: "config.tabs.subagent" },
       { tab: "api", icon: "cpu", labelKey: "config.tabs.api" },
       { tab: "mcp", icon: "puzzle", labelKey: "config.tabs.mcp" },
       { tab: "skill", icon: "code", labelKey: "config.tabs.skill" },
@@ -693,6 +712,8 @@ const emit = defineEmits<{
   (e: "openMemoryViewer"): void;
   (e: "addApiConfig"): void;
   (e: "addPersona"): void;
+  (e: "addSubagent"): void;
+  (e: "removeSubagent", agentId: string): void;
   (e: "removeSelectedPersona"): void;
   (e: "resetPersonas"): void;
   (e: "savePersonas"): void;
@@ -829,8 +850,16 @@ function openAvatarPicker(target: AvatarTarget) {
 
 function openAvatarEditorForSelected() {
   if (!props.selectedPersona) return;
-  avatarEditorTargetId.value = props.selectedPersona.id;
-  cropTarget = { agentId: props.selectedPersona.id };
+  openAvatarEditorForAgent(props.selectedPersona.id);
+}
+
+// 头像编辑器按目标 id 打开：人格页用当前选中项，子智能体页传自己的 id。
+// 保存链路仍走既有的 saveAgentAvatar / clearAgentAvatar，不新增命令。
+function openAvatarEditorForAgent(targetId: string) {
+  const id = String(targetId || "").trim();
+  if (!id) return;
+  avatarEditorTargetId.value = id;
+  cropTarget = { agentId: id };
   cropError.value = "";
   avatarEditorDialog.value?.showModal();
 }
@@ -866,7 +895,9 @@ const avatarEditorAvatarUrl = computed(() => {
   if (!target) return "";
   if (target.id === props.userPersona?.id) return props.userPersonaAvatarUrl;
   if (target.id === props.selectedPersona?.id) return props.selectedPersonaAvatarUrl;
-  return "";
+  // 子智能体等「不在人格页当前选中项里」的目标：用页面已有的头像映射兜底，
+  // 否则有头像的目标会显示成占位符，且「移除头像」按钮被禁成假的。
+  return props.personaAvatarUrlMap?.[target.id] || "";
 });
 const avatarEditorTargetHasAvatar = computed(() => !!avatarEditorTarget()?.avatarPath);
 

@@ -101,9 +101,11 @@ fn runtime_agent_is_available(agent: &AgentProfile) -> bool {
     !agent.is_built_in_user
 }
 
-/// 可委托的队友：人格库里除用户人格、系统播报人格、当前人格自己之外的全部人格。
+/// 招募候选队友：人格库里除用户人格、系统播报人格、当前人格自己之外的全部人格。
 /// 队友不看组织关系，队长、队员、毫无组织关系的人格一律算在内；顺序沿用 `agents` 原序。
-/// 委托目标校验与摘要注入共用这一份口径，避免两处看到不一致的名单。
+/// 这份名单只管「谁能被招募」，不代表「谁能被直接委托」——能否被委托还要过
+/// `is_subagent || external.is_some()`（见 `available_delegable_target_entries`）。
+/// 不要在这里收紧，那会把招募候选一起砍掉。
 fn available_delegate_teammates<'a>(
     agents: &'a [AgentProfile],
     current_agent_id: &str,
@@ -194,6 +196,34 @@ fn available_delegate_teammate_entries(
         .collect()
 }
 
+/// 委托上下文用的队友名单：只含可被委托者（子智能体 ∪ 外部智能体）。
+///
+/// `DelegateTeammateEntry` 只有名字与 `external_agent_id`、不带 `is_subagent`，
+/// 所以先在 `agents` 侧筛人再生成摘要项，别给摘要项加字段去波及渲染点。
+/// 排除 user / system / 自己与去重保持原序全部沿用原函数。
+/// 招募提示仍用 `available_delegate_teammate_entries` 的全量版本——那里候选范围不同。
+fn available_delegable_target_entries(
+    agents: &[AgentProfile],
+    current_agent_id: &str,
+) -> Vec<DelegateTeammateEntry> {
+    let delegable: Vec<AgentProfile> = agents
+        .iter()
+        .filter(|agent| {
+            // 外部智能体走自己的 CLI 提示词，没有本地职责字段，不参与草稿判定。
+            if agent.external.is_some() {
+                return true;
+            }
+            // 草稿态不可被委托：名字或职责还空着的子智能体没写完，
+            // 派活过去只会拿到一个没有提示词的目标。
+            agent.is_subagent
+                && !agent.name.trim().is_empty()
+                && !agent.system_prompt.trim().is_empty()
+        })
+        .cloned()
+        .collect();
+    available_delegate_teammate_entries(&delegable, current_agent_id)
+}
+
 fn runtime_available_agent<'a>(
     snapshot: &'a RuntimeOrganizationSnapshot,
     agent_id: &str,
@@ -242,6 +272,7 @@ mod runtime_organization_tests {
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: "global".to_string(),
@@ -336,6 +367,66 @@ mod runtime_organization_tests {
         assert_eq!(
             entry_names(&available_delegate_teammate_entries(&agents, "leader")),
             vec!["队员".to_string(), "外人".to_string()]
+        );
+    }
+
+    /// 用途分账：委托上下文只列子智能体与外部智能体；原函数（招募候选）仍列全员。
+    /// 两边各钉一条，防止有人图省事把原函数收紧、把招募候选一起砍掉。
+    #[test]
+    fn delegable_target_entries_should_only_list_subagents_and_external() {
+        let source = agent_profile("source", "发起者");
+        let support = agent_profile("support", "support");
+        let custom = agent_profile("custom-agent", "自定义人格");
+        let mut worker = agent_profile("worker-agent", "worker");
+        worker.is_subagent = true;
+        worker.system_prompt = "执行委托".to_string();
+        let mut external = agent_profile("ext-codex", "小码");
+        external.external = Some(ExternalAgentSpec {
+            backend: "codex".to_string(),
+            ..ExternalAgentSpec::default()
+        });
+
+        let agents = vec![source, support, custom, worker, external];
+
+        let delegable = available_delegable_target_entries(&agents, "source");
+        assert_eq!(
+            entry_names(&delegable),
+            vec!["worker".to_string(), "小码".to_string()],
+            "委托上下文只能列子智能体与外部智能体"
+        );
+
+        let recruitable = available_delegate_teammate_entries(&agents, "source");
+        assert_eq!(
+            entry_names(&recruitable),
+            vec![
+                "support".to_string(),
+                "自定义人格".to_string(),
+                "worker".to_string(),
+                "小码".to_string()
+            ],
+            "原函数是招募候选口径，不能顺手收紧"
+        );
+    }
+
+    /// 草稿态（名字或职责为空）不可被委托：派过去只会得到一个没有提示词的执行者。
+    #[test]
+    fn draft_subagent_should_be_excluded_from_delegable_targets() {
+        let source = agent_profile("source", "发起者");
+        let mut named_only = agent_profile("draft-no-prompt", "只有名字");
+        named_only.is_subagent = true;
+        let mut prompt_only = agent_profile("draft-no-name", "");
+        prompt_only.is_subagent = true;
+        prompt_only.system_prompt = "职责写了但名字还空着".to_string();
+        let mut ready = agent_profile("ready-agent", "写完了");
+        ready.is_subagent = true;
+        ready.system_prompt = "执行委托".to_string();
+
+        let agents = vec![source, named_only, prompt_only, ready];
+
+        assert_eq!(
+            entry_names(&available_delegable_target_entries(&agents, "source")),
+            vec!["写完了".to_string()],
+            "名字与职责都写好的子智能体才进可委托名单"
         );
     }
 

@@ -2,6 +2,7 @@ import { computed } from "vue";
 import type { ChatMentionEntry } from "../../../types/app";
 import { resolveExternalAgentLogo } from "../../config/utils/external-agent-logo";
 import { resolveModelRoleApiConfigId } from "../../config/utils/model-role-options";
+import { isAssistantSelectablePersona } from "../../config/utils/assistant-persona-selectable";
 import { buildAgentPersonaOptions } from "../../shared/agent-persona-options";
 
 export function useChatPersonaConversationDerivedState(bindings: Record<string, any>) {
@@ -9,9 +10,7 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
     () => bindings.personas.value.find((p: any) => p.isBuiltInUser || p.id === "user-persona") ?? null,
   );
   const assistantPersonas = computed(() =>
-    bindings.personas.value.filter((p: any) =>
-      !p.isBuiltInUser && !p.isBuiltInSystem && p.id !== "user-persona" && p.id !== "system-persona",
-    ),
+    bindings.personas.value.filter((p: any) => isAssistantSelectablePersona(p)),
   );
   const assistantPersona = computed(
     () =>

@@ -27,7 +27,12 @@
           <AppIcon name="pause" v-if="playing" class="size-3.5" aria-hidden="true" />
           <AppIcon name="play" v-else class="size-3.5" aria-hidden="true" />
         </span>
-        <AppIcon name="code" v-else-if="attachment.kind === 'context'" class="size-3.5 text-info" aria-hidden="true" />
+        <AppIcon
+          v-else-if="attachment.kind === 'context'"
+          :name="attachment.icon || 'code'"
+          class="size-3.5 text-info"
+          aria-hidden="true"
+        />
         <AppIcon name="file-text" v-else class="size-3.5 text-base-content/55" aria-hidden="true" />
       </slot>
     </span>

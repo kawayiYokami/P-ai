@@ -200,6 +200,7 @@
               :key="`slash-command-${item.key}`"
               class="badge gap-1 bg-base-300 px-3 py-3 text-sm text-base-content border-transparent"
             >
+              <AppIcon :name="item.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <span class="max-w-56 truncate font-mono leading-none">/{{ item.name }}</span>
               <button
                 type="button"
@@ -280,24 +281,25 @@
                       :class="slashFocusIndex === row.index ? 'bg-base-200' : 'hover:bg-base-200/80'"
                       @click="applySlashCommand(row.command)"
                     >
-                      <div class="min-w-0 flex-1">
-                        <div class="flex min-w-0 items-baseline gap-1.5">
-                          <span
-                            class="truncate text-sm leading-5"
-                            :class="row.command.kind === 'skill' ? 'font-mono' : ''"
-                          >{{ slashCommandLabel(row.command) }}</span>
-                          <span
-                            v-if="row.command.kind === 'builtin'"
-                            class="shrink-0 font-mono text-xs leading-4 text-base-content/50"
-                          >/{{ row.command.name }}</span>
-                        </div>
-                        <div
-                          v-if="slashCommandDescription(row.command)"
-                          class="truncate text-xs leading-4 text-base-content/60"
-                        >
-                          {{ slashCommandDescription(row.command) }}
-                        </div>
-                      </div>
+                      <AppIcon
+                        :name="row.command.icon"
+                        class="h-3.5 w-3.5 shrink-0 text-base-content/60"
+                        aria-hidden="true"
+                      />
+                      <span
+                        class="max-w-[9rem] shrink-0 truncate text-sm leading-5"
+                        :class="row.command.kind === 'skill' ? 'font-mono' : ''"
+                      >{{ slashCommandLabel(row.command) }}</span>
+                      <span
+                        v-if="row.command.kind === 'builtin'"
+                        class="shrink-0 font-mono text-xs leading-4 text-base-content/50"
+                      >/{{ row.command.name }}</span>
+                      <span
+                        v-if="slashCommandDescription(row.command)"
+                        class="min-w-0 flex-1 truncate text-xs leading-4 text-base-content/60"
+                      >
+                        {{ slashCommandDescription(row.command) }}
+                      </span>
                       <span
                         v-if="row.command.kind === 'skill'"
                         class="badge badge-ghost badge-sm shrink-0 opacity-70"

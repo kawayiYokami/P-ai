@@ -4,9 +4,9 @@ import { defaultToolBindings } from "../../config/utils/builtin-tools";
 
 type TrFn = (key: string, params?: Record<string, unknown>) => string;
 
-type UseAppWatchersOptions = {
+export type UseAppWatchersOptions = {
   config: AppConfig;
-  configTab: Ref<"welcome" | "hotkey" | "api" | "imageGeneration" | "tools" | "mcp" | "skill" | "catalog" | "persona" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about">;
+  configTab: Ref<"welcome" | "hotkey" | "api" | "imageGeneration" | "tools" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about">;
   viewMode: Ref<"chat" | "archives" | "config">;
   personas: Ref<PersonaProfile[]>;
   userPersona: ComputedRef<PersonaProfile | null>;
@@ -32,14 +32,21 @@ export function useAppWatchers(options: UseAppWatchersOptions) {
     },
   );
 
+  // 主助理必须始终指向一个真在列表里的选项。
+  //
+  // `immediate` 是必须的：列表可能在本状态建立之前就已经加载完（重新载入快照、测试里注入数据），
+  // 只看「列表变化」会漏掉那一次，留下一个指向不存在选项的空选择。
+  // 过滤掉子智能体后，「当前主助理是某个子智能体」的老配置就会走到下面那个分支，自愈成列表首个。
   watch(
     () => options.assistantPersonas.value.map((p) => p.id).join("|"),
     () => {
+      // 列表为空时没有任何合法选项可退，只能保留原值：此时整份人格数据都还没到位。
       if (options.assistantPersonas.value.length === 0) return;
       if (!options.assistantPersonas.value.some((p) => p.id === options.assistantAgentId.value)) {
         options.assistantAgentId.value = options.assistantPersonas.value[0].id;
       }
     },
+    { immediate: true },
   );
 
   watch(

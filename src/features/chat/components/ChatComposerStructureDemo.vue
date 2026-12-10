@@ -310,6 +310,7 @@ const demoSlashCommands = computed<ChatSlashCommand[]>(() => [
     key: "skill:code-review",
     kind: "skill",
     name: "code-review",
+    icon: "code",
     description: "审查当前工作区的代码改动",
     prompt: buildSkillSlashCommandPrompt("code-review"),
   },

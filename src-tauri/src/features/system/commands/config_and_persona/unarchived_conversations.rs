@@ -1403,7 +1403,7 @@ fn build_branch_conversation_record_from_selection(
             .messages
             .push(clone_chat_message_for_copied_conversation(message));
     } else {
-        let teammate_entries = available_delegate_teammate_entries(&data.agents, &agent_id);
+        let teammate_entries = available_delegable_target_entries(&data.agents, &agent_id);
         conversation
             .messages
             .push(build_initial_summary_context_message(
@@ -4972,6 +4972,7 @@ mod unarchived_conversations_tests {
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: "global".to_string(),

@@ -338,13 +338,27 @@ fn parse_agents_items(items: &[Value]) -> (Vec<AgentProfile>, Vec<String>, bool)
 /// 同 id 覆盖时只做字段级兜底：名字与提示词为空的条目保留代码默认值。
 /// 否则一条 `{"id":"default-agent","name":"","systemPrompt":""}` 就能把 Pai 的作用清空，
 /// 而文件本身语法完全合法、不会触发任何兜底提示。
-fn merge_agents_with_built_in(file_agents: Vec<AgentProfile>) -> Vec<AgentProfile> {
+pub(crate) fn merge_agents_with_built_in(file_agents: Vec<AgentProfile>) -> Vec<AgentProfile> {
     let mut merged = built_in_agents();
     for mut agent in file_agents {
         let id = agent.id.trim().to_string();
         match merged.iter().position(|existing| existing.id.trim() == id) {
             Some(index) => {
-                let default = &merged[index];
+                let default = merged[index].clone();
+                if default.is_subagent {
+                    // 子智能体的闸门：判据用内置默认那条的 `is_subagent`，不是文件里那条。
+                    // 老文件没有这个字段时文件侧读出来是 false，用它判等于开洞。
+                    // 文件只保留 name / avatar / 缺省模型，其余（提示词、记忆、注入顺序、
+                    // 权限与标记本身）一律取内置值，老用户改过的旧提示词到这里失效。
+                    agent.is_subagent = default.is_subagent;
+                    agent.system_prompt = default.system_prompt.clone();
+                    agent.private_memory_enabled = default.private_memory_enabled;
+                    agent.memory_recall_mode = default.memory_recall_mode.clone();
+                    agent.resident_skill_names = default.resident_skill_names.clone();
+                    agent.optional_skill_names = default.optional_skill_names.clone();
+                    agent.include_system_rules = default.include_system_rules;
+                    agent.permission_control = default.permission_control.clone();
+                }
                 if agent.name.trim().is_empty() {
                     agent.name = default.name.clone();
                 }
@@ -384,6 +398,19 @@ fn agent_comparable_value(agent: &AgentProfile) -> Value {
     value
 }
 
+/// 子智能体是否算「用户改过」：只看可改的四类字段（名字、头像、缺省模型）。
+///
+/// 读侧已经把锁定字段收成内置值，正常比较不会误判；但写侧还要防整份 personas
+/// POST 把锁定字段原样带回来——只按白名单比较，锁定字段的差异不触发落盘，
+/// 也就不会把锁死的提示词再写回文件。返回 true = 白名单字段有改动。
+fn subagent_whitelist_changed(agent: &AgentProfile, default: &AgentProfile) -> bool {
+    agent.name != default.name
+        || agent.avatar_path != default.avatar_path
+        || agent.avatar_updated_at != default.avatar_updated_at
+        || agent.api_config_ids != default.api_config_ids
+        || agent.api_config_id != default.api_config_id
+}
+
 /// 只落盘「需要保留的部分」：自定义人格 + 被用户改过的内置人格。
 ///
 /// 纯默认内置人格不再写进文件，避免文件成为内置人格的单一真相来源。
@@ -402,6 +429,8 @@ fn agents_to_persist(agents: &[AgentProfile]) -> Vec<AgentProfile> {
                 return true;
             }
             match defaults.iter().find(|default| default.id.trim() == id) {
+                // 子智能体只看白名单字段（名字 / 头像 / 缺省模型）；其余内置人格全字段比较。
+                Some(default) if default.is_subagent => subagent_whitelist_changed(agent, default),
                 // 与代码默认值不同（用户改过）：落盘
                 Some(default) => agent_comparable_value(default) != agent_comparable_value(agent),
                 None => true,

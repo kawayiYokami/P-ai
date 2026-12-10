@@ -19,6 +19,7 @@ fn default_agent() -> AgentProfile {
         avatar_updated_at: None,
         is_built_in_user: false,
         is_built_in_system: false,
+        is_subagent: false,
         private_memory_enabled: false,
         memory_recall_mode: default_agent_memory_recall_mode(),
         scope: default_global_scope(),
@@ -43,7 +44,12 @@ fn default_agent() -> AgentProfile {
 fn built_in_organization_child_edges() -> Vec<(&'static str, Vec<&'static str>)> {
     vec![(
         DEFAULT_AGENT_ID,
-        vec![DEPUTY_AGENT_ID, REVIEWER_AGENT_ID, SUPPORT_AGENT_ID],
+        vec![
+            DEPUTY_AGENT_ID,
+            REVIEWER_AGENT_ID,
+            EXPLORE_AGENT_ID,
+            SUPPORT_AGENT_ID,
+        ],
     )]
 }
 
@@ -60,7 +66,11 @@ fn built_in_assistant_child_agent_ids() -> Vec<String> {
 fn is_built_in_organization_agent_id(agent_id: &str) -> bool {
     matches!(
         agent_id.trim(),
-        DEFAULT_AGENT_ID | DEPUTY_AGENT_ID | REVIEWER_AGENT_ID | SUPPORT_AGENT_ID
+        DEFAULT_AGENT_ID
+            | DEPUTY_AGENT_ID
+            | REVIEWER_AGENT_ID
+            | EXPLORE_AGENT_ID
+            | SUPPORT_AGENT_ID
     )
 }
 
@@ -90,6 +100,7 @@ fn built_in_organization_agent(
         avatar_updated_at: None,
         is_built_in_user: false,
         is_built_in_system: false,
+        is_subagent: false,
         private_memory_enabled: false,
         memory_recall_mode: default_agent_memory_recall_mode(),
         scope: default_global_scope(),
@@ -106,6 +117,9 @@ fn built_in_organization_agent(
     }
 }
 
+/// 子智能体共用底座：并进各自的 `system_prompt`，运行时不再按类型追加。
+const SUBAGENT_COMMON_PROMPT: &str = "你是被分出来跑这一件事的子智能体。背景写在下面这段任务里，你没有别的上下文，聊天记录不会保留，跑完这个会话就销毁，所以结论要自带上下文、一次说全，说不全等于没说。不要发问——你问了也没人回。不要顺手优化，不要扩大范围。做不到就直接说做不到。";
+
 fn default_reviewer_agent() -> AgentProfile {
     let mut agent = built_in_organization_agent(
         REVIEWER_AGENT_ID,
@@ -119,7 +133,26 @@ fn default_reviewer_agent() -> AgentProfile {
          性格画像：严谨、克制、就事论事。",
         &["code-review"],
     );
+    agent.system_prompt = format!("{}\n\n{}", SUBAGENT_COMMON_PROMPT, agent.system_prompt);
+    agent.is_subagent = true;
     agent.permission_control = reviewer_permission_control();
+    agent
+}
+
+fn default_explore_agent() -> AgentProfile {
+    let mut agent = built_in_organization_agent(
+        EXPLORE_AGENT_ID,
+        "explore",
+        "只读探索代码库：找文件、搜符号、读实现、梳理调用链与影响面，结论带绝对路径交回。",
+        "你是谁：你是 explore，文件搜索与代码探索专家。快速找文件、用正则搜代码、读文件并分析内容；按调用方要求的详略程度工作，结论里给绝对路径。高效完成搜索，清楚报告发现。\n\
+         禁止编辑：不得创建、修改、删除或移动任何文件，不得产生任何工作区改动；需要改动就交回结论给调用方，自己不代劳。\n\
+         用 `exec` 时只许只读查询：搜索代码、查看 git 状态与日志、运行测试或构建看结果；不得用它写文件，不得用重定向、heredoc、`python -c` 之类的写法绕过写盘。\n\
+         不执行任何 git 写操作（commit / checkout / reset / stash / apply 一类），只读 `git status` / `git log` / `git diff` 一类查询。",
+        &[],
+    );
+    agent.system_prompt = format!("{}\n\n{}", SUBAGENT_COMMON_PROMPT, agent.system_prompt);
+    agent.is_subagent = true;
+    agent.permission_control = explore_permission_control();
     agent
 }
 
@@ -143,7 +176,11 @@ fn default_support_agent() -> AgentProfile {
 }
 
 fn built_in_organization_agents() -> Vec<AgentProfile> {
-    vec![default_reviewer_agent(), default_support_agent()]
+    vec![
+        default_reviewer_agent(),
+        default_explore_agent(),
+        default_support_agent(),
+    ]
 }
 
 fn default_deputy_agent() -> AgentProfile {
@@ -151,8 +188,11 @@ fn default_deputy_agent() -> AgentProfile {
     AgentProfile {
         short_id: None,
         id: DEPUTY_AGENT_ID.to_string(),
-        name: "副手".to_string(),
-        system_prompt: "你是谁：你是副手，是一个偏执行、偏推进的助手分身。\n台词技巧：短句作答，直给重点，少铺垫，少客套。\n性格画像：简洁、干脆、克制、利落。".to_string(),
+        name: "worker".to_string(),
+        system_prompt: format!(
+            "{}\n\n你是谁：你是 worker，负责静默完成交办的这一件事，做完一次性交回结果。\n中途不发问、不汇报进度、不发散到任务之外；目标和流程固定时按既定流程逐项处理，处理不了的那一项不猜、不改、不发明规则，跳过并记账，把剩下的做完，不要中途停下。\n交回「做了什么 / 跳过什么 / 逐条跳过原因」。",
+            SUBAGENT_COMMON_PROMPT
+        ),
         created_at: now.clone(),
         updated_at: now,
         avatar_path: None,
@@ -161,10 +201,11 @@ fn default_deputy_agent() -> AgentProfile {
         // 副手是内置组织成员，不是系统播报人格：与 default-agent 保持一致，不带系统标记。
         // 带系统标记会把它当作「只做系统播报、不在选择器出现」的隐藏人格，误拦截委托模型配置等处。
         is_built_in_system: false,
+        is_subagent: true,
         private_memory_enabled: false,
         memory_recall_mode: default_agent_memory_recall_mode(),
         scope: default_global_scope(),
-        summary: "围绕明确主题做大范围摸底：搜集证据、定位文件与调用链、梳理影响面与风险。".to_string(),
+        summary: "静默完成交办的单项任务：不中途发问、不汇报进度，做完一次性交回结果。".to_string(),
         resident_skill_names: Vec::new(),
         optional_skill_names: Vec::new(),
         include_system_rules: true,
@@ -190,6 +231,7 @@ fn default_user_persona() -> AgentProfile {
         avatar_updated_at: None,
         is_built_in_user: true,
         is_built_in_system: false,
+        is_subagent: false,
         private_memory_enabled: false,
         memory_recall_mode: default_agent_memory_recall_mode(),
         scope: default_global_scope(),
@@ -219,6 +261,7 @@ fn default_system_persona() -> AgentProfile {
         avatar_updated_at: None,
         is_built_in_user: false,
         is_built_in_system: true,
+        is_subagent: false,
         private_memory_enabled: false,
         memory_recall_mode: default_agent_memory_recall_mode(),
         scope: default_global_scope(),

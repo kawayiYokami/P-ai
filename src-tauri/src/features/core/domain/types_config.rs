@@ -412,6 +412,21 @@ fn explorer_permission_control() -> AgentPermissionControl {
     )
 }
 
+/// explore 是只读探索：不给任何技能。
+///
+/// 不能复用 `explorer_permission_control`——那份的技能段带着 `agents-md-setup`
+/// （职责就是生成 / 更新工作区的 AGENTS.md）与 `memory-generation`（写记忆），
+/// 与 explore 提示词里「不得创建、修改、删除或移动任何文件」直接冲突，
+/// 等于在禁止写文件的同时递过去一把能写文件的钥匙。
+/// `exec` 留在工具白名单里是探索所必需的（本机没有独立的 rg / glob / git 工具），
+/// 写盘与 git 写操作靠提示词约束。
+fn explore_permission_control() -> AgentPermissionControl {
+    whitelist_permission_control(
+        &["read", "read_media", "exec", "fetch", "websearch"],
+        &[],
+    )
+}
+
 fn reviewer_permission_control() -> AgentPermissionControl {
     whitelist_permission_control(
         &["read", "read_media", "fetch", "websearch", "exec"],

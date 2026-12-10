@@ -165,6 +165,13 @@ import ApiConfigPicker from "../../../components/ApiConfigPicker.vue";
 import ConfigCard from "../../../components/ConfigCard.vue";
 import SegmentedControl from "../../../components/SegmentedControl.vue";
 import PersonaInjectionTable from "./PersonaInjectionTable.vue";
+import {
+  DELEGATE_MODEL_ROLE_QUICK,
+  DELEGATE_MODEL_ROLE_SESSION,
+  delegateModelCustomIdOf,
+  delegateModelOptionFromStorage,
+  type DelegateModelOption,
+} from "../../../utils/persona-delegate-model";
 
 /**
  * 能力页：这个智能体拿什么模型干活、带什么准则与技能、记得什么。
@@ -196,13 +203,7 @@ const showAgentOnlySettings = computed(() => !props.persona.isBuiltInUser && !pr
 const personaName = computed(() => String(props.persona?.name || "").trim());
 
 // ==================== 委托模型配置 ====================
-// 存储映射：跟随会话 = ["role:session"]，快速 = ["role:quick"]，自定义 = [具体 endpoint]
-// 专家模型已改为隐形兜底，不再作为委托模型的可选项；存量 role:expert 按「跟随会话」解释。
-const DELEGATE_MODEL_ROLE_SESSION = "role:session";
-const DELEGATE_MODEL_ROLE_EXPERT = "role:expert";
-const DELEGATE_MODEL_ROLE_QUICK = "role:quick";
-
-type DelegateModelOption = "follow_session" | "quick" | "custom";
+// 存储映射与三选一解析在 `utils/persona-delegate-model.ts`，与子智能体页共用同一份。
 
 const delegateModelOptions = computed(() => [
   { value: "follow_session" as DelegateModelOption, label: t("config.persona.delegateModelFollowSession") },
@@ -210,37 +211,21 @@ const delegateModelOptions = computed(() => [
   { value: "custom" as DelegateModelOption, label: t("config.persona.delegateModelCustom") },
 ]);
 
-function delegateModelRawId(): string {
-  const ids = Array.isArray(props.persona?.apiConfigIds) ? props.persona.apiConfigIds : [];
-  return String(ids[0] || "").trim();
-}
-
-function delegateModelOptionFromStorage(): DelegateModelOption {
-  const rawId = delegateModelRawId();
-  // 未配置时默认跟随会话
-  if (!rawId) return "follow_session";
-  if (rawId === DELEGATE_MODEL_ROLE_SESSION) return "follow_session";
-  // 存量 role:expert 与后端语义一致地按跟随会话展示，下次保存即固化
-  if (rawId === DELEGATE_MODEL_ROLE_EXPERT) return "follow_session";
-  if (rawId === DELEGATE_MODEL_ROLE_QUICK) return "quick";
-  return "custom";
+function delegateModelSelectionFromStorage(): DelegateModelOption {
+  return delegateModelOptionFromStorage(props.persona?.apiConfigIds);
 }
 
 // UI 当前选中项：与存储解耦，避免「点自定义无模型时被存储值顶回」
-const delegateModelSelection = ref<DelegateModelOption>(delegateModelOptionFromStorage());
+const delegateModelSelection = ref<DelegateModelOption>(delegateModelSelectionFromStorage());
 
 watch(
   () => props.persona?.id,
   () => {
-    delegateModelSelection.value = delegateModelOptionFromStorage();
+    delegateModelSelection.value = delegateModelSelectionFromStorage();
   },
 );
 
-const delegateCustomModelId = computed(() => {
-  const rawId = delegateModelRawId();
-  if (!rawId || rawId.startsWith("role:")) return "";
-  return rawId;
-});
+const delegateCustomModelId = computed(() => delegateModelCustomIdOf(props.persona?.apiConfigIds));
 
 function writeDelegateModel(rawId: string) {
   const persona = props.persona;

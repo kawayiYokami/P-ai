@@ -55,6 +55,13 @@ struct AgentProfile {
     is_built_in_user: bool,
     #[serde(default)]
     is_built_in_system: bool,
+    /// 子智能体标记：只有内置的 worker / reviewer / explore 为 true。
+    ///
+    /// 子智能体的提示词、记忆、注入顺序与权限由代码固定，用户只能改名字、头像与缺省模型；
+    /// 读取合并与落盘都按这个标记走白名单（见 `merge_agents_with_built_in`）。
+    /// 老文件没有这个字段时为 false，但合并时以内置默认值为准，不会被文件盖掉。
+    #[serde(default)]
+    is_subagent: bool,
     #[serde(default)]
     private_memory_enabled: bool,
     #[serde(default = "default_agent_memory_recall_mode")]
@@ -86,7 +93,11 @@ struct AgentProfile {
     /// 人格权限：强制约束该人格所有会话的工具/技能/MCP 可见性。
     #[serde(default)]
     permission_control: AgentPermissionControl,
-    /// 下级人格 id：组织树的父子边，父子边语义为「可直接委托」。
+    /// 下级人格 id：组织树父子边，只供组织结构展示与迁移归一使用。
+    ///
+    /// 它**不**决定可被委托的范围：委托候选走共用队友名单，能否被委托只看
+    /// `is_subagent` 或外部智能体标记（见 `delegate_target_is_delegable`）。
+    /// 内置组织边里保留 support 是组织归属，不代表它能被 delegate 选中。
     #[serde(default)]
     child_agent_ids: Vec<String>,
     /// 外部执行者：`Some` 表示这个智能体「执行那一步」交给外部 CLI，`None` 是内置。
@@ -1336,9 +1347,6 @@ struct DelegateRuntimeThread {
     root_conversation_id: String,
     target_agent_id: String,
     title: String,
-    /// 这次委托的三类型，只在创建子会话时决定注入哪段系统提示词。
-    /// 进程内账本，不落库、不进委托记录；取不到就是没有类型（内部入口）。
-    work_type: Option<String>,
     call_stack: Vec<String>,
     parent_chat_session_key: Option<String>,
     archived_at: Option<String>,

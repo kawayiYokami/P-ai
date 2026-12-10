@@ -37,6 +37,7 @@ mod archive_host_selection_tests {
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),

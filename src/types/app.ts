@@ -880,6 +880,11 @@ export type PersonaProfile = {
   avatarUpdatedAt?: string;
   isBuiltInUser?: boolean;
   isBuiltInSystem?: boolean;
+  /**
+   * 子智能体：内置、固定三个，提示词由程序固定，用户只能改名字、头像与缺省模型。
+   * 判定只看这个字段，不要按显示名（worker / reviewer / explore 只是显示名）去猜。
+   */
+  isSubagent?: boolean;
   source?: string;
   scope?: string;
   /**

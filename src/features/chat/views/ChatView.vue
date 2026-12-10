@@ -157,6 +157,10 @@
                       v-if="item.kind === 'compaction'"
                       class="ecall-chat-divider"
                     >
+                      <span
+                        v-if="isPlanExecutionCompactionBlock(item.block)"
+                        class="ecall-chat-divider-pill"
+                      >{{ t("chat.planExecutionCompactionDivider") }}</span>
                       <button
                         type="button"
                         class="ecall-chat-divider-action"
@@ -1171,7 +1175,7 @@ import { isAbsoluteLocalPath, isAssistantSpacePath, normalizeLocalLinkHref, pars
 import { buildConversationSections, buildWorkspaceConversationSections, canonicalWorkspaceRootForComparison, type ConversationSection } from "../utils/conversation-sections";
 import { defaultWorkspaceNameFromPath, normalizeWorkspacePathKey, stripExtendedPathPrefix } from "../../../utils/shell-workspaces";
 import { recentWorkspacePaths } from "../../../utils/recent-workspaces";
-import { type ChatRenderItem, isRightAlignedMessage, isCompactionBlock, canOpenInFileReader, fileExtensionFromPath } from "../utils/chat-render";
+import { type ChatRenderItem, isRightAlignedMessage, isCompactionBlock, isPlanExecutionCompactionBlock, canOpenInFileReader, fileExtensionFromPath } from "../utils/chat-render";
 import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import { CHAT_HTML_READER_KEY, type ChatHtmlReaderRequest } from "../utils/chat-html-reader";
 import { CHAT_USAGE_PERCENT_KEY } from "../components/input-panel/chat-context-usage-key";
@@ -4175,6 +4179,16 @@ const {
   clearSlashCommands,
   buildSlashCommandBlocks,
 } = useChatSlashCommands();
+
+// 切会话清空已挂指令：上一条会话挂的 `/指令` 不该跟着跑到新会话的发送里。
+// 只认「切走」这一步：同一会话内重新挂载组件不会触发这个 watch，不会误清。
+watch(
+  () => String(props.activeConversationId || "").trim(),
+  (next, prev) => {
+    if (!next || next === prev) return;
+    clearSlashCommands();
+  },
+);
 
 watch(
   () => [String(props.chatRightPanelMode || ""), kanbanConversationId.value] as const,

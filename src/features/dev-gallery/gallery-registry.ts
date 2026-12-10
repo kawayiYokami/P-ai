@@ -84,6 +84,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       ),
       entry("persona-profile", "PersonaTab", "人格页", "config/components/PersonaTabDemo.vue", () =>
         import("../config/components/PersonaTabDemo.vue"), { view: "persona" }),
+      entry("subagent-tab", "SubagentTab", "子智能体页", "config/components/SubagentTabDemo.vue", () =>
+        import("../config/components/SubagentTabDemo.vue"),
+      ),
       entry("persona-capability", "PersonaCapability", "能力页", "config/components/PersonaTabDemo.vue", () =>
         import("../config/components/PersonaTabDemo.vue"), { view: "capability" }),
       entry("persona-permission", "PersonaPermission", "权限页", "config/components/PersonaTabDemo.vue", () =>

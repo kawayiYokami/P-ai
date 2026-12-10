@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   CHAT_SLASH_BUILTIN_COMMANDS,
+  SKILL_SLASH_COMMAND_ICON,
   buildSkillSlashCommandPrompt,
   filterSlashCommands,
   findSlashCommandTrigger,
   groupSlashCommands,
+  slashCommandIconFromText,
   toSkillSlashCommand,
   type ChatSlashCommand,
 } from "./use-chat-slash-commands";
@@ -54,6 +56,27 @@ describe("斜杠指令过滤与分组", () => {
       "automation",
       "pai-guide",
     ]);
+  });
+
+  it("内置项照搬各自功能在界面上用的图标，skill 统一通用图标", () => {
+    expect(CHAT_SLASH_BUILTIN_COMMANDS.map((item) => [item.name, item.icon])).toEqual([
+      ["plan", "quill-write-02"],
+      ["goal", "target"],
+      ["wheel", "wheelchair"],
+      ["compact", "history"],
+      ["teamwork", "users"],
+      ["swarm", "network"],
+      ["automation", "refresh-cw"],
+      ["pai-guide", "code"],
+    ]);
+    expect(toSkillSlashCommand(skill("code-review"))?.icon).toBe(SKILL_SLASH_COMMAND_ICON);
+  });
+
+  it("已发送的指令块能反查图标，非指令块返回 undefined", () => {
+    expect(slashCommandIconFromText("/plan\nPlan before acting.")).toBe("quill-write-02");
+    expect(slashCommandIconFromText("/code-review\nApply it.")).toBe(SKILL_SLASH_COMMAND_ICON);
+    expect(slashCommandIconFromText("文件: E:/repo/src/app.ts")).toBeUndefined();
+    expect(slashCommandIconFromText("")).toBeUndefined();
   });
 
   it("按名称包含匹配，大小写不敏感", () => {

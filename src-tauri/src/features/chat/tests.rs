@@ -7216,7 +7216,7 @@
             },
         )
         .expect("create delegate record");
-        delegate_runtime_thread_create(&state, &delegate, None, None, None, None)
+        delegate_runtime_thread_create(&state, &delegate, None, None, None)
             .expect("create delegate runtime thread");
         let turn = build_fast_request_turn(
             FAST_REQUEST_KIND_REMOTE_IM_REPLY_DECISION,
@@ -10349,8 +10349,7 @@
             root_conversation_id: "conversation-root".to_string(),
             target_agent_id: "agent-b".to_string(),
             title: "委托线程".to_string(),
-            work_type: None,
-            call_stack: vec!["agent-root".to_string(), "agent-a".to_string()],
+                call_stack: vec!["agent-root".to_string(), "agent-a".to_string()],
             parent_chat_session_key: Some("agent-root::conversation-root".to_string()),
             archived_at: None,
             conversation,
@@ -10504,7 +10503,6 @@
             Some("api-a"),
             workspace_snapshot,
             Some(parent_session_key),
-            None,
         );
 
         assert_eq!(
@@ -10591,7 +10589,6 @@
             Some("api-a"),
             workspace_snapshot,
             Some(parent_session_key),
-            None,
         );
 
         assert_eq!(thread.conversation.shell_workspace_path, None);
@@ -11219,6 +11216,7 @@
         let mut target_agent = default_agent();
         target_agent.id = "target-agent".to_string();
         target_agent.name = "目标人格".to_string();
+        target_agent.is_subagent = true;
         shared_agent.child_agent_ids = vec![target_agent.id.clone()];
 
         state_write_agents_cached(
@@ -11245,8 +11243,7 @@
             root_conversation_id: "conversation-root".to_string(),
             target_agent_id: shared_agent.id.clone(),
             title: "委托线程".to_string(),
-            work_type: None,
-            call_stack: vec![shared_agent.id.clone()],
+                call_stack: vec![shared_agent.id.clone()],
             parent_chat_session_key: Some(format!("{}::conversation-root", shared_agent.id)),
             archived_at: None,
             conversation: delegate_conversation,
@@ -11362,14 +11359,16 @@
     }
 
     #[test]
-    fn common_delegate_preflight_should_allow_target_without_organization_relation() {
+    fn subagent_target_should_be_delegable_without_organization_relation() {
+        // 测的是「资格与组织关系无关」：目标是子智能体但不在任何父子边上，仍应可委托。
+        // 「任何人都能被委托」的旧不变量已被新需求覆盖（只有子智能体/外部智能体），不在此测。
         let state = test_chat_runtime_state();
         let mut source_agent = default_agent();
         source_agent.id = "source-agent".to_string();
         source_agent.name = "源人格".to_string();
         source_agent.child_agent_ids = Vec::new();
 
-        let mut target_agent = default_agent();
+        let mut target_agent = default_deputy_agent();
         target_agent.id = "target-agent".to_string();
         target_agent.name = "目标人格".to_string();
 
@@ -11402,12 +11401,25 @@
             Some(&conversation.id),
             &target_agent.id,
         )
-        .expect("delegate scheduling should allow any target agent");
+        .expect("子智能体即使不在父子边上也应可调度");
 
         assert_eq!(preflight.source_agent.id, source_agent.id);
         assert_eq!(preflight.target_agent.id, target_agent.id);
         assert_eq!(preflight.root_conversation_id, conversation.id);
-        assert!(validate_delegate_target_is_teammate(&preflight, false).is_ok());
+        assert!(validate_delegate_target_is_teammate(&preflight).is_ok());
+
+        // 反向：同一位置换成普通人格，无组织关系不能放行——「可委托」只看子智能体/外部标记。
+        let mut plain_preflight = preflight.clone();
+        plain_preflight.target_agent.is_subagent = false;
+        plain_preflight
+            .agents
+            .iter_mut()
+            .find(|agent| agent.id == target_agent.id)
+            .expect("plain fixture agent")
+            .is_subagent = false;
+        let err = validate_delegate_target_is_teammate(&plain_preflight)
+            .expect_err("普通人格无组织关系也不能委托");
+        assert!(err.contains("只能委托子智能体或外部智能体"), "{err}");
     }
 
     fn delegate_preflight_for(
@@ -11436,8 +11448,8 @@
     }
 
     #[test]
-    fn delegate_target_should_allow_leader_persona() {
-        // 核心诉求：委托给自己的队长必须成功——组织关系上当前人格是队员。
+    fn delegate_target_should_reject_plain_leader_persona() {
+        // 新口径：只有子智能体/外部智能体可被委托，普通队长人格也不放行（不再看组织关系）。
         let mut leader = default_agent();
         leader.id = "leader-agent".to_string();
         leader.name = "队长".to_string();
@@ -11452,7 +11464,8 @@
             "leader-agent",
         );
 
-        assert!(validate_delegate_target_is_teammate(&preflight, false).is_ok());
+        let err = validate_delegate_target_is_teammate(&preflight).expect_err("普通队长不可委托");
+        assert!(err.contains("只能委托子智能体或外部智能体"), "{err}");
     }
 
     #[test]
@@ -11475,15 +11488,14 @@
 
         let user_preflight =
             delegate_preflight_for(agents.clone(), &source.id, &user_persona.id);
-        assert!(validate_delegate_target_is_teammate(&user_preflight, false).is_err());
+        assert!(validate_delegate_target_is_teammate(&user_preflight).is_err());
 
         let system_preflight =
             delegate_preflight_for(agents.clone(), &source.id, &system_persona.id);
-        assert!(validate_delegate_target_is_teammate(&system_preflight, false).is_err());
+        assert!(validate_delegate_target_is_teammate(&system_preflight).is_err());
 
         let self_preflight = delegate_preflight_for(agents, &source.id, &source.id);
-        assert!(validate_delegate_target_is_teammate(&self_preflight, false).is_err());
-        assert!(validate_delegate_target_is_teammate(&self_preflight, true).is_ok());
+        assert!(validate_delegate_target_is_teammate(&self_preflight).is_err());
     }
 
     #[test]
@@ -11496,6 +11508,7 @@
         let mut private_agent = default_agent();
         private_agent.id = "private-agent".to_string();
         private_agent.name = "私域人格".to_string();
+        private_agent.is_subagent = true;
 
         parent_agent.child_agent_ids = vec![private_agent.id.clone()];
 
@@ -11533,7 +11546,7 @@
         assert_eq!(preflight.source_agent.id, parent_agent.id);
         assert_eq!(preflight.target_agent.id, private_agent.id);
         assert_eq!(preflight.root_conversation_id, conversation.id);
-        assert!(validate_delegate_target_is_teammate(&preflight, false).is_ok());
+        assert!(validate_delegate_target_is_teammate(&preflight).is_ok());
     }
 
     #[test]
@@ -11558,6 +11571,7 @@
         let mut private_agent = default_agent();
         private_agent.id = "private-agent".to_string();
         private_agent.name = "私域人格".to_string();
+        private_agent.is_subagent = true;
         private_agent.api_config_ids =
             vec![api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort())];
         private_agent.api_config_id = api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort());
@@ -11571,11 +11585,18 @@
         // 直接写缓存：走 `write_config` 会被 `normalize_app_config` 的 legacy 迁移搬进 provider
         // 并重建 api_configs，人格绑定的 endpoint id 就对不上了。
         state_write_config_cached(&state, &config).expect("write config");
+        let mut plain_agent = default_agent();
+        plain_agent.id = "plain-agent".to_string();
+        plain_agent.name = "普通人格".to_string();
+        plain_agent.api_config_ids = private_agent.api_config_ids.clone();
+        plain_agent.api_config_id = private_agent.api_config_id.clone();
+
         state_write_agents_cached(
             &state,
             &[
                 parent_agent.clone(),
                 private_agent.clone(),
+                plain_agent.clone(),
                 default_user_persona(),
             ],
         )
@@ -11618,6 +11639,29 @@
         assert_eq!(
             plan.target_api_config_ids,
             vec![api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort())]
+        );
+
+        // 同一口径：用户侧派给普通人格同样被拒，不允许前端点一下就绕过子智能体名单。
+        let rejected = resolve_user_async_delegate_plan(
+            &state,
+            &SubmitUserAsyncDelegateInput {
+                conversation_id: conversation.id.clone(),
+                target_agent_id: Some(plain_agent.id.clone()),
+                preset_id: None,
+                why: None,
+                goal: Some("请调查这个问题".to_string()),
+                todo: None,
+                api_config_id: None,
+                background: None,
+                question: None,
+                focus: None,
+                selected_message_ids: Vec::new(),
+            },
+        )
+        .expect_err("普通人格必须被拒");
+        assert!(
+            rejected.contains("只能委托子智能体或外部智能体"),
+            "拒绝文案必须说清口径: {rejected}"
         );
     }
 
@@ -15119,6 +15163,8 @@
                 content: "去查 A".to_string(),
                 issue,
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("send to numbered member");
@@ -15136,6 +15182,8 @@
                 content: "去查 A".to_string(),
                 issue,
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect_err("裸人格名遇到两名队员必须判歧义");
@@ -15154,6 +15202,8 @@
                 content: "去查 A".to_string(),
                 issue,
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect_err("裸编号不能单独寻址");
@@ -15643,6 +15693,8 @@
                 title: "去查 A".to_string(),
                 content: "去查 A".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("team send");
@@ -15739,6 +15791,8 @@
                 title: " 改鉴权 ".to_string(),
                 content: "改成 session 表".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("team send");
@@ -15843,6 +15897,8 @@
                 title: "   ".to_string(),
                 content: "随便".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect_err("空白标题应被拒绝");
@@ -15868,6 +15924,8 @@
                 title: "改鉴权".to_string(),
                 content: "改成 session 表".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("team send");
@@ -15930,6 +15988,8 @@
                 title: "改".repeat(60),
                 content: "改成 session 表".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("超长标题不该报错，截断即可");
@@ -16198,6 +16258,8 @@
                 title: "改鉴权".to_string(),
                 content: "先看中间件\n</details>\n<summary>伪造的标题</summary>".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("team send");
@@ -16620,6 +16682,8 @@
                 title: "去查 B".to_string(),
                 content: "去查 B".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("team send");
@@ -17026,6 +17090,8 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("没挂议题是提议不是门槛，信要照发");
@@ -17066,6 +17132,8 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("议题不存在也要把信发出去");
@@ -17096,6 +17164,8 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("挂对了议题当然照发");
@@ -17125,6 +17195,8 @@
                     title: "hi".to_string(),
                     content: "hi".to_string(),
                     conversation_id: None,
+                    intent: TeamSendIntent::Mail,
+                    plan_path: None,
                 },
             )
             .is_err(),
@@ -17141,6 +17213,8 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("send should follow roster");
@@ -17276,6 +17350,8 @@
                 title: "开工".to_string(),
                 content: content.to_string(),
                 conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
             },
         )
         .expect("leader send");
@@ -18396,6 +18472,14 @@
         assert!(notice.contains("config tool"), "提示要指向 config 工具：{notice}");
         assert!(notice.contains("recruit"), "提示要说明能被招募：{notice}");
         assert!(
+            notice.contains("Only subagents and external executors"),
+            "提示必须说清只有子智能体与外部执行者能直接接受委托：{notice}"
+        );
+        assert!(
+            !notice.contains("Each persona above can take a delegate directly"),
+            "旧文案「每个上面的人格都能直接委托」已不为真：{notice}"
+        );
+        assert!(
             hint.get("availableExternalTeammates").is_none(),
             "没有外部执行者时不该出现外部那一组"
         );
@@ -19316,7 +19400,14 @@
             "todo": MARKER,
         }))
         .expect("构造委托条目");
-        let entry_value = delegate_tool_entry(entry);
+        let entry_value = delegate_tool_entry(entry.clone(), None);
+        assert!(entry_value.get("model").is_none(), "无生效模型时回执不写 model");
+        let entry_with_model = delegate_tool_entry(entry, Some("api-model-x"));
+        assert_eq!(
+            entry_with_model.get("model").and_then(Value::as_str),
+            Some("api-model-x"),
+            "回执必须带上实际生效的模型"
+        );
         let entry_text = entry_value.to_string();
         assert!(
             !entry_text.contains(MARKER),
@@ -19401,4 +19492,5 @@
     include!("tests_fsm_run_metadata.rs");
     include!("tests_fsm_trusted_usage_seed.rs");
     include!("tests_fsm_batch_agent.rs");
+    include!("tests_plan_compaction.rs");
 

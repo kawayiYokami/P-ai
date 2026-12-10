@@ -996,6 +996,7 @@ maxOutputTokens = 8192
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),
@@ -1681,6 +1682,7 @@ maxOutputTokens = 8192
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),
@@ -1740,6 +1742,7 @@ maxOutputTokens = 8192
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),
@@ -2267,6 +2270,7 @@ maxOutputTokens = 8192
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),
@@ -2353,6 +2357,7 @@ maxOutputTokens = 8192
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),
@@ -2527,6 +2532,7 @@ maxOutputTokens = 8192
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),
@@ -4980,6 +4986,7 @@ maxOutputTokens = 8192
             avatar_updated_at: None,
             is_built_in_user: false,
             is_built_in_system: false,
+            is_subagent: false,
             private_memory_enabled: false,
             memory_recall_mode: default_agent_memory_recall_mode(),
             scope: default_global_scope(),
@@ -5386,6 +5393,97 @@ reasoningEfforts = ["low", "high"]
             0,
             "已有编号的渠道不该再进待补号队列"
         );
+    }
+
+    /// 老磁盘文件挡不住子智能体升级：文件里没有 `isSubagent` 字段（读出来是 false）、
+    /// 还躺着改过的旧提示词，合并后必须回到内置静默口径，白名单字段（名字/头像/模型）保留。
+    #[test]
+    fn subagent_merge_should_ignore_stale_file_prompt_and_lock_fields() {
+        let mut stale = default_deputy_agent();
+        stale.is_subagent = false;
+        stale.system_prompt = "你是谁：你是副手，这是用户改过的旧提示词".to_string();
+        stale.name = "我的小工".to_string();
+        stale.avatar_path = Some("avatars/worker.png".to_string());
+        stale.api_config_ids = vec!["api-x".to_string()];
+        stale.permission_control = AgentPermissionControl::default();
+        stale.private_memory_enabled = true;
+        stale.resident_skill_names = vec!["不该生效的技能".to_string()];
+
+        let merged = merge_agents_with_built_in(vec![stale]);
+        let worker = merged
+            .iter()
+            .find(|agent| agent.id == DEPUTY_AGENT_ID)
+            .expect("worker 必须在合并结果里");
+        let builtin = default_deputy_agent();
+
+        assert!(worker.is_subagent, "文件缺字段也不能把内置标记盖成 false");
+        assert_eq!(worker.system_prompt, builtin.system_prompt);
+        assert_eq!(worker.permission_control, builtin.permission_control);
+        assert_eq!(worker.private_memory_enabled, builtin.private_memory_enabled);
+        assert_eq!(worker.memory_recall_mode, builtin.memory_recall_mode);
+        assert_eq!(worker.resident_skill_names, builtin.resident_skill_names);
+        assert_eq!(worker.optional_skill_names, builtin.optional_skill_names);
+        assert_eq!(worker.include_system_rules, builtin.include_system_rules);
+        assert_eq!(worker.name, "我的小工");
+        assert_eq!(worker.avatar_path.as_deref(), Some("avatars/worker.png"));
+        assert_eq!(worker.api_config_ids, vec!["api-x".to_string()]);
+    }
+
+    /// 写侧白名单：子智能体只有名字/头像/缺省模型差异才算改动过；
+    /// 锁定字段被整份 POST 带回差异也不落盘，白名单差异则正常落盘对比。
+    #[test]
+    fn subagent_persist_should_only_consider_whitelisted_fields() {
+        let builtin = default_deputy_agent();
+
+        let mut locked_only = builtin.clone();
+        locked_only.system_prompt = "你是谁：你是副手，被整份保存带回来的旧文本".to_string();
+        assert!(
+            !subagent_whitelist_changed(&locked_only, &builtin),
+            "只有锁定字段不同不算改动"
+        );
+
+        let mut renamed = builtin.clone();
+        renamed.name = "新名字".to_string();
+        assert!(
+            subagent_whitelist_changed(&renamed, &builtin),
+            "改名必须算改动并落盘"
+        );
+
+        let persisted = agents_to_persist(&[locked_only]);
+        assert!(
+            persisted.iter().all(|agent| agent.id != DEPUTY_AGENT_ID),
+            "锁定字段差异不能触发落盘: {persisted:?}"
+        );
+    }
+
+    /// 写缓存也必须过同一道闸门：前端整份 personas 提交上来时，被锁的提示词 / 权限
+    /// 不能因为「没写进文件」就在内存缓存里生效——那等于闸门只挡了磁盘、没挡运行。
+    #[test]
+    fn agents_write_cache_should_not_let_locked_fields_leak_through() {
+        let state = config_test_state();
+        let mut stale = default_deputy_agent();
+        stale.is_subagent = false;
+        stale.system_prompt = "你是谁：你是副手，用户改过的旧提示词".to_string();
+        stale.permission_control = AgentPermissionControl::default();
+        stale.private_memory_enabled = true;
+        stale.name = "我的小工".to_string();
+
+        crate::state_write_agents_cached(&state, &[stale]).expect("写入人格");
+        let cached = crate::state_read_agents_cached(&state).expect("读缓存");
+        let worker = cached
+            .iter()
+            .find(|agent| agent.id == DEPUTY_AGENT_ID)
+            .expect("worker 必须在缓存里");
+        let builtin = default_deputy_agent();
+
+        assert!(worker.is_subagent, "文件缺字段不能让缓存里的标记变 false");
+        assert_eq!(
+            worker.system_prompt, builtin.system_prompt,
+            "被锁的提示词不能在缓存里生效"
+        );
+        assert_eq!(worker.permission_control, builtin.permission_control);
+        assert_eq!(worker.private_memory_enabled, builtin.private_memory_enabled);
+        assert_eq!(worker.name, "我的小工", "白名单字段仍要保住用户那份");
     }
 
 

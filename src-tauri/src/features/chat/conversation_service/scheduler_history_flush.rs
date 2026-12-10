@@ -13,6 +13,26 @@ impl ConversationServiceV2 {
             MissingTarget(String),
             Committed(SchedulerHistoryFlushCommitResult),
         }
+        let plan_boundary_present = events.iter().any(|event| {
+            event
+                .runtime_context
+                .as_ref()
+                .and_then(|context| context.plan_compaction.as_ref())
+                .is_some()
+        });
+        // 计划执行压缩要求目标会话由内置执行器接管上下文。入队到落盘之间人格可能被改成外部 CLI，
+        // 此时清 session id 与插分界无法原子完成——宁可整批不投递，也不留半压缩状态。
+        if plan_boundary_present
+            && read_conversation_external_binding(state, conversation_id).is_some()
+        {
+            let error = "目标会话已切换为外部 CLI 执行，计划压缩不适用；本批邮件未投递，请改用 intent=mail 重新发送。".to_string();
+            let event_ids = events
+                .iter()
+                .map(|event| event.id.clone())
+                .collect::<Vec<_>>();
+            complete_pending_chat_events_with_error(state, &event_ids, &error)?;
+            return Err(error);
+        }
         let mut promoted: Option<Conversation> = None;
         let outcome = with_conversation_mutation(
             state,
@@ -71,9 +91,14 @@ impl ConversationServiceV2 {
                         metadata_snapshot.updated_at = conversation.updated_at.clone();
                         metadata_snapshot.last_user_at = conversation.last_user_at.clone();
                         metadata_snapshot.last_assistant_at = conversation.last_assistant_at.clone();
+                        // 计划执行压缩与普通压缩同口径：压界丢掉拿取历史，MCP 临时名单必须清空。
+                        if plan_boundary_present {
+                            metadata_snapshot.loaded_mcp_tools = Vec::new();
+                        }
                         // 草稿转正：scheduler 批量落盘写入真实消息即清除草稿标记，
                         // 写回存储后后续 emit 的 overview 水位线携带 isDraft=false。
-                        // 压缩消息走 persist_compaction_message 独立路径，不会进入本函数。
+                        // 常规压缩走 persist_compaction_message 独立路径；
+                        // 计划执行压缩分界随本批消息一起写入，并在这里清 MCP 名单。
                         if was_draft {
                             metadata_snapshot.is_draft = false;
                         }
@@ -133,7 +158,20 @@ impl ConversationServiceV2 {
                 complete_pending_chat_events_with_error(state, &event_ids, &error)?;
                 Err(error)
             }
-            SchedulerHistoryFlushOutcome::Committed(result) => Ok(result),
+            SchedulerHistoryFlushOutcome::Committed(result) => {
+                // 计划执行压缩：旧计划的 todo 不能带进新上下文。清空失败不阻断本轮消息。
+                if plan_boundary_present {
+                    if let Err(err) =
+                        update_conversation_todos_and_emit(state, conversation_id, Vec::new())
+                    {
+                        runtime_log_warn(format!(
+                            "[聊天] 跳过 任务=计划执行压缩清理todo 会话={} 原因={err}",
+                            conversation_id
+                        ));
+                    }
+                }
+                Ok(result)
+            }
         }
     }
 
@@ -150,13 +188,21 @@ impl ConversationServiceV2 {
         conversation: &mut Conversation,
     ) -> Vec<ChatMessage> {
         let mut persisted_batch_messages = Vec::<ChatMessage>::new();
+        let has_plan_boundary = events.iter().any(|event| {
+            event
+                .runtime_context
+                .as_ref()
+                .and_then(|context| context.plan_compaction.as_ref())
+                .is_some()
+        });
         if should_seed_summary_context
+            && !has_plan_boundary
             && !has_existing_messages
             && conversation.messages.is_empty()
             && !has_summary_context
             && !conversation_is_delegate(conversation)
         {
-            let teammate_entries = available_delegate_teammate_entries(
+            let teammate_entries = available_delegable_target_entries(
                 &state_read_agents_cached(state).unwrap_or_default(),
                 &conversation.agent_id,
             );
@@ -170,6 +216,18 @@ impl ConversationServiceV2 {
         }
 
         for (event, prepared_messages) in events.iter().zip(prepared_batches.into_iter()) {
+            // 分界必须先于本事件的邮件落盘：它是新块首条消息，团队邮件跟在它后面。
+            if let Some(boundary) = event
+                .runtime_context
+                .as_ref()
+                .and_then(|context| context.plan_compaction.as_ref())
+            {
+                let mut boundary_message = boundary.clone();
+                boundary_message.created_at = history_flush_time.to_string();
+                conversation.last_user_at = Some(history_flush_time.to_string());
+                conversation.messages.push(boundary_message.clone());
+                persisted_batch_messages.push(boundary_message);
+            }
             self.append_scheduler_prepared_messages_to_conversation_v2(
                 state,
                 conversation,
@@ -284,6 +342,32 @@ impl ConversationServiceV2 {
             &ready_meta,
             appended_messages,
         )?;
+        // 计划执行压缩的落盘不变量：分界必须是新块首条消息。
+        // 若分界被并进旧块，模型仍会看到它之前的对话，等于「看起来压缩了其实没压缩」。
+        if let Some(boundary) = appended_messages
+            .iter()
+            .find(|message| is_plan_execution_compaction_message(message))
+        {
+            let latest_block = message_store::chat_store_read_block_page(&paths, None)?
+                .ok_or_else(|| {
+                    format!(
+                        "计划执行压缩落盘校验失败：缺少最新块，conversation_id={}",
+                        conversation_meta.id()
+                    )
+                })?;
+            let first_message_id = latest_block
+                .blocks
+                .iter()
+                .find(|block| block.block_id == latest_block.selected_block_id)
+                .map(|block| block.first_message_id.as_str())
+                .unwrap_or_default();
+            if first_message_id.trim() != boundary.id.trim() {
+                return Err(format!(
+                    "计划执行压缩落盘校验失败：分界消息不是新块首条消息，conversation_id={}",
+                    conversation_meta.id()
+                ));
+            }
+        }
         self.mark_conversation_metadata_cached_persisted(state, conversation_meta.id())?;
         if remote_im_runtime_changed {
             // 只回写本批次实际变更的 checkpoint，避免用旧快照覆盖并发更新的其他联系人

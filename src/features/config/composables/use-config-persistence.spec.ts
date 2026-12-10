@@ -1,6 +1,6 @@
 import { computed, ref, type Ref } from "vue";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { AppConfig, PdfReadMode } from "../../../types/app";
+import type { AppConfig, ChatSettings, PdfReadMode, PersonaProfile } from "../../../types/app";
 
 const invokeMock = vi.fn();
 
@@ -13,6 +13,7 @@ vi.mock("../../../services/tauri-api", () => ({
 
 import { useConfigCore } from "./use-config-core";
 import { useConfigPersistence } from "./use-config-persistence";
+import { isAssistantSelectablePersona } from "../utils/assistant-persona-selectable";
 
 type PersistenceOptions = Parameters<typeof useConfigPersistence>[0];
 
@@ -55,7 +56,7 @@ function createConfig(): AppConfig {
 }
 
 /** 造一份满足类型的 persistence options：加载链只用到其中 config / createApiConfig / 状态回调等少数几个。 */
-function createPersistence(config: AppConfig) {
+function createPersistence(config: AppConfig, personasRef: Ref<PersonaProfile[]> = ref([])) {
   const core = useConfigCore({ config, textCapableApiConfigs: computed(() => []) });
   const lastSavedConfigJson: Ref<string> = ref("");
   const noop = () => {};
@@ -70,8 +71,9 @@ function createPersistence(config: AppConfig) {
     loading: ref(false),
     saving: ref(false),
     savingPersonas: ref(false),
-    personas: ref([]),
-    assistantPersonas: computed(() => []),
+    personas: personasRef,
+    // 与真实调用点同源：主助理选项排除子智能体与内置用户/系统人格。
+    assistantPersonas: computed(() => personasRef.value.filter((p) => isAssistantSelectablePersona(p))),
     assistantAgentId: ref("default-agent"),
     personaEditorId: ref("default-agent"),
     userAlias: ref(""),
@@ -91,7 +93,7 @@ function createPersistence(config: AppConfig) {
     preloadPersonaAvatars: async () => {},
     syncTrayIcon: async () => {},
   };
-  return { core, persistence: useConfigPersistence(options) };
+  return { core, persistence: useConfigPersistence(options), options };
 }
 
 function backendProvider(models: unknown[]) {
@@ -185,5 +187,82 @@ describe("useConfigPersistence 模型思考等级", () => {
     for (const model of models) {
       expect(model.reasoningEfforts).toEqual(["medium"]);
     }
+  });
+});
+
+function persona(overrides: Partial<PersonaProfile>): PersonaProfile {
+  return {
+    id: "p",
+    name: "p",
+    systemPrompt: "",
+    createdAt: "2026-12-10T00:00:00Z",
+    updatedAt: "2026-12-10T00:00:00Z",
+    ...overrides,
+  };
+}
+
+/**
+ * 守卫：老配置里的主助理指向子智能体时，启动后必须落到一个合法项。
+ *
+ * 这条用例刻意按真实启动顺序走：人格先装载、chatSettings 后写回。
+ * 只靠「列表变化时回落」的 watch 在这个顺序下救不回来——那一次列表变化发生在
+ * 磁盘值写回之前，之后列表不再变，watch 不会触发第二次。
+ */
+describe("useConfigPersistence 主助理回落", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+  });
+
+  function chatSettings(assistantAgentId: string): ChatSettings {
+    return {
+      assistantAgentId,
+      userAlias: "",
+      responseStyleId: "",
+      pdfReadMode: "text",
+      backgroundVoiceScreenshotKeywords: "",
+      backgroundVoiceScreenshotMode: "desktop",
+    };
+  }
+
+  it("升级后主助理指向子智能体：装载完成即回落到首个可选人格", async () => {
+    const config = createConfig();
+    const personas = ref<PersonaProfile[]>([]);
+    const { persistence, options } = createPersistence(config, personas);
+    // 真实顺序里 use-app-watchers 先建立、此时列表还是空的
+    expect(personas.value).toEqual([]);
+
+    invokeMock.mockResolvedValueOnce({
+      config,
+      agents: [
+        persona({ id: "deputy-agent", name: "worker", isSubagent: true }),
+        persona({ id: "reviewer", name: "reviewer", isSubagent: true }),
+        persona({ id: "default-agent", name: "助理" }),
+      ],
+      chatSettings: chatSettings("deputy-agent"),
+    });
+
+    await persistence.loadBootstrapSnapshot();
+
+    expect(options.assistantAgentId.value).toBe("default-agent");
+    expect(options.personaEditorId.value).toBe("default-agent");
+  });
+
+  it("主助理本来就合法时不动它", async () => {
+    const config = createConfig();
+    const personas = ref<PersonaProfile[]>([]);
+    const { persistence, options } = createPersistence(config, personas);
+
+    invokeMock.mockResolvedValueOnce({
+      config,
+      agents: [
+        persona({ id: "default-agent", name: "助理" }),
+        persona({ id: "custom-1", name: "自定义" }),
+      ],
+      chatSettings: chatSettings("custom-1"),
+    });
+
+    await persistence.loadBootstrapSnapshot();
+
+    expect(options.assistantAgentId.value).toBe("custom-1");
   });
 });

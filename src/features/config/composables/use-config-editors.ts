@@ -58,6 +58,54 @@ export function useConfigEditors(options: UseConfigEditorsOptions) {
     await options.saveChatPreferences();
   }
 
+  /**
+   * 新建一个自定义子智能体：不在内置那三个里，卡片上那句描述就是它的提示词，由用户自己写。
+   *
+   * 内置子智能体的提示词由后端闸门锁死；自建的没有对应的内置默认值，闸门不碰它。
+   */
+  async function addSubagent() {
+    const previousPersonas = options.personas.value.map((persona) => ({ ...persona }));
+    const now = new Date().toISOString();
+    options.personas.value.push({
+      id: `subagent-${Date.now()}`,
+      name: "",
+      systemPrompt: "",
+      isSubagent: true,
+      privateMemoryEnabled: false,
+      memoryRecallMode: "auto",
+      createdAt: now,
+      updatedAt: now,
+      avatarPath: undefined,
+      avatarUpdatedAt: undefined,
+      isBuiltInUser: false,
+      isBuiltInSystem: false,
+      source: "main_config",
+      scope: "global",
+      childAgentIds: [],
+      apiConfigIds: [],
+    });
+    const saved = await options.savePersonas();
+    if (!saved) {
+      options.personas.value = previousPersonas;
+    }
+  }
+
+  /**
+   * 删除一个自建子智能体。
+   *
+   * 内置那三个删不掉：闸门下次启动会把它们合回来，删了等于白删，所以卡片上不给删除按钮。
+   */
+  async function removeSubagent(agentId: string) {
+    const index = options.personas.value.findIndex((persona) => persona.id === agentId);
+    if (index < 0) return;
+    const previousPersonas = options.personas.value.map((persona) => ({ ...persona }));
+    options.personas.value.splice(index, 1);
+    const saved = await options.savePersonas();
+    if (!saved) {
+      options.personas.value = previousPersonas;
+    }
+  }
+
   async function removeSelectedPersona() {
     if (options.assistantPersonas.value.length <= 1) return false;
     const target = options.selectedPersonaEditor.value;
@@ -83,6 +131,8 @@ export function useConfigEditors(options: UseConfigEditorsOptions) {
   return {
     addApiConfig,
     addPersona,
+    addSubagent,
+    removeSubagent,
     removeSelectedPersona,
   };
 }

@@ -83,6 +83,8 @@
       @refresh-models="refreshModels"
       @add-api-config="addApiConfig"
       @add-persona="addPersona"
+      @add-subagent="addSubagent"
+      @remove-subagent="removeSubagent"
       @remove-selected-persona="removeSelectedPersona"
       @reset-personas="resetPersonas"
       @save-personas="savePersonas"
@@ -630,7 +632,7 @@ const props = defineProps<{
   chatRightPanelMode: ChatRightPanelMode;
   chatMonitorPanelMode: ChatMonitorPanelMode;
   config: AppConfig;
-  configTab: "welcome" | "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about";
+  configTab: "welcome" | "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about";
   localeOptions: Array<{ value: "zh-CN" | "en-US" | "zh-TW"; label: string }>;
   currentTheme: string;
   themeMode: ThemeModeKind;
@@ -829,7 +831,7 @@ const props = defineProps<{
   setPromptPreviewDialogRef: (el: Element | null) => void;
   promptPreviewDialogOpen: boolean;
   markPromptPreviewDialogClosed: () => void;
-  updateConfigTab: (value: "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "memory" | "timer" | "logs" | "appearance" | "about") => void;
+  updateConfigTab: (value: "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "memory" | "timer" | "logs" | "appearance" | "about") => void;
   setUiLanguage: (value: string) => void;
   updatePersonaEditorId: (value: string) => void;
   updateSelectedResponseStyleId: (value: string) => void;
@@ -854,6 +856,8 @@ const props = defineProps<{
   onToolsChanged: () => void;
   addApiConfig: () => void;
   addPersona: () => void;
+  addSubagent: () => void;
+  removeSubagent: (agentId: string) => void;
   removeSelectedPersona: () => void;
   resetPersonas: () => Promise<unknown> | unknown;
   savePersonas: () => Promise<boolean> | boolean;

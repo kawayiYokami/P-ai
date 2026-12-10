@@ -50,6 +50,7 @@ const DEPUTY_AGENT_ID: &str = "deputy-agent";
 /// `assistants`（显示名）复用 `default-agent`、`explorer`（显示名）复用 `deputy-agent`，
 /// 故这两个不新增常量；其余 3 个是新建的人格 id。
 const REVIEWER_AGENT_ID: &str = "reviewer";
+const EXPLORE_AGENT_ID: &str = "explore-agent";
 const SADDLER_AGENT_ID: &str = "saddler";
 const SUPPORT_AGENT_ID: &str = "support";
 const USER_PERSONA_ID: &str = "user-persona";

@@ -399,8 +399,7 @@ async fn delegate_execute_agent_initial_run(
     delegate_conversation_id: &str,
 ) -> Result<SendChatResult, String> {
     // 外部执行只送用户原话：任务书里的 [系统提醒] 段是写给内置子智能体的，
-    // 外部 CLI 自带系统提示，再塞一段等于二次注入。`work_type` 同理：它是内置子智能体的
-    // 类型提示词，外部执行者拿不到，也不会被本函数补上。
+    // 外部 CLI 自带系统提示，再塞一段等于二次注入。
     let prompt_text = match &target {
         DelegateExecutionTarget::External { .. } => delegate.prompt.clone(),
         DelegateExecutionTarget::Builtin { .. } => {
@@ -452,7 +451,6 @@ async fn delegate_run_thread_to_completion(
     delegate: DelegateEntry,
     target_api_config_ids: Vec<String>,
     parent_chat_session_key: Option<String>,
-    work_type: Option<DelegateWorkType>,
 ) -> Result<SendChatResult, String> {
     // 执行者在这里判定一次，之后一路带下去：建线程 → 装配正文 → 真正执行。
     // 不在下游再读人格配置，否则同一轮里配置被改会让线程与执行各按一套走。
@@ -478,7 +476,6 @@ async fn delegate_run_thread_to_completion(
         primary_api_config_id.as_deref(),
         workspace_snapshot,
         parent_chat_session_key,
-        work_type,
     ) {
         Ok(value) => value,
         Err(err) => {

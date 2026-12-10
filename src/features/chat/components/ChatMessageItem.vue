@@ -287,7 +287,7 @@
             <ChatAttachmentItem
               v-for="(reference, idx) in block.extraTextReferences"
               :key="`${block.id}-extra-ref-${idx}`"
-              :attachment="{ kind: 'context', label: extraTextReferenceDisplayParts(reference.text).fileName, detail: extraTextReferenceDisplayParts(reference.text).lineSuffix }"
+              :attachment="{ kind: 'context', label: extraTextReferenceDisplayParts(reference.text).fileName, detail: extraTextReferenceDisplayParts(reference.text).lineSuffix, icon: slashCommandIconFromText(reference.text) }"
             />
           </div>
           <div v-if="block.images.length > 0" :class="block.taskTrigger || block.text ? 'mt-2 grid justify-items-end gap-1' : 'grid justify-items-end gap-1'">
@@ -593,6 +593,7 @@ import { generateShareFromMessageIds } from "../utils/share-generator";
 import { frontendDispatchElapsedByMessageId } from "../composables/use-chat-flow-frontend-dispatch";
 import { createGradualHeight, observeGradualContent } from "../composables/use-gradual-height";
 import { displayFileName, extraTextReferenceDisplayParts } from "../utils/chat-attachment-display";
+import { slashCommandIconFromText } from "../composables/use-chat-slash-commands";
 import { formatRecentRelativeTime } from "../../shared/utils/relative-time";
 import ChatBubbleShell from "./ChatBubbleShell.vue";
 import ChatAttachmentItem from "./ChatAttachmentItem.vue";

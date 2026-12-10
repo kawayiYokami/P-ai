@@ -130,6 +130,13 @@ export function isCompactionBlock(block: ChatMessageBlock): boolean {
   return kind === "context_compaction" || kind === "summary_context_seed";
 }
 
+export function isPlanExecutionCompactionBlock(block: ChatMessageBlock): boolean {
+  if (!isCompactionBlock(block)) return false;
+  const meta = (block.providerMeta || {}) as Record<string, unknown>;
+  const messageMeta = ((meta.message_meta || meta.messageMeta || {}) as Record<string, unknown>);
+  return String(messageMeta.reason || "").trim() === "plan_execution";
+}
+
 export function isRightAlignedMessage(block: ChatMessageBlock): boolean {
   // 远程会话的消息一律在他人侧，私聊与群聊同理
   if (block.remoteImOrigin) return false;

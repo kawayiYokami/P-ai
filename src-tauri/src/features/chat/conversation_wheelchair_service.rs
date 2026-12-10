@@ -242,7 +242,6 @@ pub(crate) fn start_wheelchair_delegate_after_reply(
         Some(api_config_id.as_str()),
         snapshot,
         None,
-        None,
     )?;
     set_conversation_wheelchair_delegate_id(state, conversation_id, Some(delegate.delegate_id.clone()))?;
     let state_for_run = state.clone();

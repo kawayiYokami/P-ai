@@ -1,6 +1,7 @@
 import { computed, ref } from "vue";
 import { invokeTauri } from "../../../services/tauri-api";
 import type { SkillListResult, SkillSummaryItem } from "../../../types/app";
+import type { AppIconName } from "../../shared/icons/icon-map";
 
 /**
  * 输入框 `/` 指令。
@@ -17,6 +18,8 @@ export type ChatSlashCommand = {
   kind: ChatSlashCommandKind;
   /** 英文命令名，既是过滤词也是正文首行的显示标签 */
   name: string;
+  /** 行内图标：内置项取该功能在现有界面上用的那一个，skill 项统一通用图标 */
+  icon: AppIconName;
   /** 内置项的显示名 i18n key；skill 项没有此字段，直接用 name */
   labelKey?: string;
   /** 内置项的描述 i18n key；skill 项用 `description` 字段 */
@@ -40,6 +43,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:plan",
     kind: "builtin",
     name: "plan",
+    icon: "quill-write-02",
     labelKey: "chat.slashCommands.plan.label",
     descriptionKey: "chat.slashCommands.plan.description",
     prompt: [
@@ -51,6 +55,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:goal",
     kind: "builtin",
     name: "goal",
+    icon: "target",
     labelKey: "chat.slashCommands.goal.label",
     descriptionKey: "chat.slashCommands.goal.description",
     prompt: [
@@ -62,6 +67,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:wheel",
     kind: "builtin",
     name: "wheel",
+    icon: "wheelchair",
     labelKey: "chat.slashCommands.wheel.label",
     descriptionKey: "chat.slashCommands.wheel.description",
     prompt: [
@@ -73,6 +79,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:compact",
     kind: "builtin",
     name: "compact",
+    icon: "history",
     labelKey: "chat.slashCommands.compact.label",
     descriptionKey: "chat.slashCommands.compact.description",
     prompt: [
@@ -84,6 +91,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:teamwork",
     kind: "builtin",
     name: "teamwork",
+    icon: "users",
     labelKey: "chat.slashCommands.teamwork.label",
     descriptionKey: "chat.slashCommands.teamwork.description",
     prompt: [
@@ -95,6 +103,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:swarm",
     kind: "builtin",
     name: "swarm",
+    icon: "network",
     labelKey: "chat.slashCommands.swarm.label",
     descriptionKey: "chat.slashCommands.swarm.description",
     prompt: [
@@ -106,6 +115,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:automation",
     kind: "builtin",
     name: "automation",
+    icon: "refresh-cw",
     labelKey: "chat.slashCommands.automation.label",
     descriptionKey: "chat.slashCommands.automation.description",
     prompt: [
@@ -117,6 +127,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     key: "builtin:pai-guide",
     kind: "builtin",
     name: "pai-guide",
+    icon: "code",
     labelKey: "chat.slashCommands.paiGuide.label",
     descriptionKey: "chat.slashCommands.paiGuide.description",
     prompt: [
@@ -127,6 +138,12 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
 ]);
 
 const BUILTIN_COMMAND_NAMES = new Set(CHAT_SLASH_BUILTIN_COMMANDS.map((item) => item.name));
+
+/**
+ * skill 统一用的通用图标：取配置侧栏「技能」页自己的那一个（`ConfigView.vue` 的 tab 图标）。
+ * skill 项不再各自配图标——skill 是用户自带的，界面没有它的专属图标可抄。
+ */
+export const SKILL_SLASH_COMMAND_ICON: AppIconName = "code";
 
 /** skill 项的正文：只点名技能，不复读技能描述——描述语言由技能作者决定，正文要保持纯英文。 */
 export function buildSkillSlashCommandPrompt(name: string): string {
@@ -146,9 +163,22 @@ export function toSkillSlashCommand(skill: SkillSummaryItem): ChatSlashCommand |
     key: `skill:${name}`,
     kind: "skill",
     name,
+    icon: SKILL_SLASH_COMMAND_ICON,
     description: String(skill?.description || "").trim() || undefined,
     prompt,
   };
+}
+
+/**
+ * 从一条已发送的附加文本块反查图标：首行是 `/名称` 的才是指令块。
+ * 内置项按名字查表，认不出的斜杠名按 skill 处理——额外文本块只有指令会以斜杠开头。
+ */
+export function slashCommandIconFromText(text: unknown): AppIconName | undefined {
+  const firstLine = String(text || "").trim().split("\n")[0].trim();
+  if (!/^\/[^\s/]+$/.test(firstLine)) return undefined;
+  const name = firstLine.slice(1);
+  const builtin = CHAT_SLASH_BUILTIN_COMMANDS.find((item) => item.name === name);
+  return builtin ? builtin.icon : SKILL_SLASH_COMMAND_ICON;
 }
 
 /**
@@ -225,7 +255,10 @@ export function useChatSlashCommands() {
       .then((result) => {
         skills.value = Array.isArray(result?.skills) ? result.skills : [];
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        // 只在这里打一次：加载是懒触发且只跑一次，失败后不再重试，
+        // 所以菜单会一直只剩内置 8 项——留一条 warn 才能对上「技能没出来」的现场。
+        console.warn("[斜杠指令] 技能清单加载失败，菜单只剩内置指令", error);
         skills.value = [];
       })
       .finally(() => {

@@ -123,9 +123,12 @@ describe("输入框斜杠指令", () => {
     await typeInto(panel, "/");
 
     expect(panel.query("[data-slash-panel]"), "斜杠必须弹菜单").not.toBeNull();
-    expect(panel.container.querySelectorAll("[data-slash-option-index]")).toHaveLength(
-      CHAT_SLASH_BUILTIN_COMMANDS.length,
-    );
+    const rows = panel.container.querySelectorAll("[data-slash-option-index]");
+    expect(rows).toHaveLength(CHAT_SLASH_BUILTIN_COMMANDS.length);
+    // 每行行首都要有图标：漏一个就等于这行跟别行不同构
+    for (const row of Array.from(rows)) {
+      expect(row.querySelector("svg"), "菜单每行必须有图标").not.toBeNull();
+    }
     expect(panel.requested.length).toBeGreaterThan(0);
 
     panel.unmount();
@@ -154,6 +157,7 @@ describe("输入框斜杠指令", () => {
     expect(panel.textarea().value, "选中指令不该往输入框里写正文").toBe("");
     const chip = panel.container.querySelector(".badge");
     expect(chip?.textContent).toContain("/plan");
+    expect(chip?.querySelector("svg"), "附件区的指令标签也要带图标").not.toBeNull();
 
     panel.unmount();
   });

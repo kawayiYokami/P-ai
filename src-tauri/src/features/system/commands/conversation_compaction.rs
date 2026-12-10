@@ -301,7 +301,7 @@ async fn run_context_compaction_pipeline_inner(
     let background_shell_lines =
         terminal_background_shell_running_summary_lines(state, &source.id);
     let teammate_entries =
-        available_delegate_teammate_entries(&state_read_agents_cached(state)?, &source.agent_id);
+        available_delegable_target_entries(&state_read_agents_cached(state)?, &source.agent_id);
     let compression_message = build_compaction_message(
         &summary_draft.summary,
         Some(summary_draft.title.as_str()),

@@ -833,6 +833,19 @@ fn team_enqueue_message(
     message: ChatMessage,
     mode: &str,
 ) -> Result<(), String> {
+    team_enqueue_message_with_plan_compaction(state, target_conversation_id, message, mode, None)
+}
+
+/// 与 `team_enqueue_message` 相同，额外携带一条计划执行压缩分界。
+///
+/// 分界挂在事件的 runtime_context 上（仅进程内），由 scheduler 落盘时写到该邮件之前。
+fn team_enqueue_message_with_plan_compaction(
+    state: &AppState,
+    target_conversation_id: &str,
+    message: ChatMessage,
+    mode: &str,
+    plan_compaction: Option<ChatMessage>,
+) -> Result<(), String> {
     let target_meta =
         conversation_service_v2().get_conversation_meta(state, target_conversation_id)?;
     let activates_assistant = team_message_activates_assistant(&message);
@@ -850,6 +863,7 @@ fn team_enqueue_message(
         .clone()
         .or_else(|| Some(target_conversation_id.to_string()));
     runtime_context.executor_agent_id = Some(target_meta.agent_id.clone());
+    runtime_context.plan_compaction = plan_compaction;
     let event = ChatPendingEvent {
         id: format!("team-message-{}", Uuid::new_v4()),
         conversation_id: target_conversation_id.to_string(),
@@ -1380,7 +1394,7 @@ fn team_member_number_roles(
 /// 名单分两组下发：内置人格按名字认，外部执行者要按 `delegate.targetAgent` 的 id 认，
 /// 所以外部那一组带 id，不靠名字里拼括号来说明。
 fn empty_roster_hint(teammate_entries: Vec<DelegateTeammateEntry>) -> Vec<(&'static str, Value)> {
-    const NOTICE_WITH_NAMES: &str = "No teammates on this roster yet. Each persona above can take a delegate directly, and can also be recruited as a teammate. If none of them fits the task, create a new persona with the config tool and recruit it.";
+    const NOTICE_WITH_NAMES: &str = "No teammates on this roster yet. Only subagents and external executors above can take a delegate directly; every other persona above must be recruited as a teammate first. If none of them fits the task, create a new persona with the config tool and recruit it.";
     const NOTICE_WITHOUT_NAMES: &str = "No teammates on this roster yet, and no other persona is available. Create a new persona with the config tool, then recruit it.";
     let groups = delegate_teammate_groups(&teammate_entries);
     if groups.internal.is_empty() && groups.external.is_empty() {
@@ -1806,6 +1820,28 @@ fn builtin_team_send(
     if title.is_empty() {
         return Err("title 不能为空：邮件要有个标题，它是界面上始终露出的那一行".to_string());
     }
+    let plan_path_arg = args
+        .plan_path
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    match args.intent {
+        TeamSendIntent::Mail => {
+            if plan_path_arg.is_some() {
+                return Err(
+                    "intent=mail 时不要传 plan_path：要附带计划执行压缩请把 intent 设为 plan"
+                        .to_string(),
+                );
+            }
+        }
+        TeamSendIntent::Plan => {
+            if plan_path_arg.is_none() {
+                return Err(
+                    "intent=plan 时必须提供 plan_path：传计划 Markdown 文件的路径".to_string()
+                );
+            }
+        }
+    }
     let persona_names = TeamPersonaNames::load(state);
     let member = team_find_active_member_by_role(
         state,
@@ -1833,6 +1869,28 @@ fn builtin_team_send(
         }
     }
     let body = content.to_string();
+    // 计划模式：在发信前把路径锁死。路径无效、文件不是 .md、目标由外部 CLI 自管上下文
+    // 都直接报错——宁可整封信不发，也不在目标会话留下「看起来压缩了其实没压缩」的状态。
+    let mut plan_path_for_receipt: Option<String> = None;
+    let plan_compaction = match plan_path_arg {
+        Some(plan_path) => {
+            if read_conversation_external_binding(state, member_conversation_id.trim()).is_some() {
+                return Err(format!(
+                    "「{display_name}」所在的会话由外部 CLI 自管上下文，计划压缩不适用；请改用 intent=mail，或先在该会话内手动清空上下文。"
+                ));
+            }
+            let target_conversation = conversation_service_v2()
+                .get_conversation_metadata_record(state, member_conversation_id.trim())?;
+            let base_root =
+                terminal_default_workspace_for_conversation_resolved(state, Some(&target_conversation))
+                    .map(|workspace| workspace.path)
+                    .or_else(|_| plan_assistant_space_canonical(state))?;
+            let resolved = resolve_plan_file_for_conversation(&base_root, plan_path)?;
+            plan_path_for_receipt = Some(resolved.display_path.clone());
+            Some(resolved)
+        }
+        None => None,
+    };
     let message = team_system_message(
         body.clone(),
         TEAM_MESSAGE_KIND,
@@ -1845,11 +1903,26 @@ fn builtin_team_send(
         }),
     );
     let message_id = message.id.clone();
-    team_enqueue_message(state, &member_conversation_id, message, "guided")?;
+    let plan_boundary = plan_compaction.map(|resolved| {
+        build_plan_execution_compaction_message(
+            &title,
+            &body,
+            &resolved.display_path,
+            &message_id,
+        )
+    });
+    team_enqueue_message_with_plan_compaction(
+        state,
+        &member_conversation_id,
+        message,
+        "guided",
+        plan_boundary,
+    )?;
     // 这次指示之后队员若安静停下，产出要自动投回来：标记与锚点都落在这封信上。
     team_mark_member_pending_report(state, &member_conversation_id, &message_id);
     runtime_log_info(format!(
-        "[工具] 完成 任务=队长派话 智能体={display_name} 议题={issue_number}"
+        "[工具] 完成 任务=队长派话 智能体={display_name} 议题={issue_number} 计划执行={}",
+        plan_path_for_receipt.is_some()
     ));
     Ok(serde_json::json!({
         "role": role,
@@ -1858,6 +1931,8 @@ fn builtin_team_send(
         "issueNumber": issue_number,
         "conversationId": member_conversation_id,
         "messageId": message_id,
+        "intent": args.intent.as_str(),
+        "planPath": plan_path_for_receipt,
         "note": issue_note,
     }))
 }

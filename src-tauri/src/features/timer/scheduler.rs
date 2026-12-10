@@ -190,7 +190,6 @@ fn timer_dispatch_delegate(
         target_conversation_id.to_string(),
         model_config_ids,
         None,
-        None,
     );
     Ok(delegate_id)
 }

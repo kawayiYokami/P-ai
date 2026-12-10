@@ -215,12 +215,6 @@
                     {{ t("config.persona.defaultAgent") }}
                   </span>
                   <span
-                    v-else-if="persona.id === 'deputy-agent'"
-                    class="badge badge-secondary badge-outline badge-xs text-caption"
-                  >
-                    {{ t("config.persona.deputyAgent") }}
-                  </span>
-                  <span
                     v-else-if="persona.id === 'system-persona'"
                     class="badge badge-neutral badge-outline badge-xs text-caption"
                   >
@@ -514,12 +508,16 @@ function isPresetPersona(persona: PersonaProfile | null | undefined): boolean {
     || !!persona?.isBuiltInSystem;
 }
 
+// 子智能体（worker / reviewer / explore）有独立设置页，这里一律不列：
+// 同一个东西在两个页面能改、两边改法还不一样，用户只会记错。
+const visiblePersonas = computed(() => props.personas.filter((persona) => persona.isSubagent !== true));
+
 const customPersonas = computed(() =>
-  props.personas.filter((p) => !isPresetPersona(p)),
+  visiblePersonas.value.filter((p) => !isPresetPersona(p)),
 );
 
 const presetPersonas = computed(() =>
-  sortPersonasForSelect(props.personas.filter((p) => isPresetPersona(p))),
+  sortPersonasForSelect(visiblePersonas.value.filter((p) => isPresetPersona(p))),
 );
 
 const personaCategoryOptions = computed(() => [
@@ -586,6 +584,8 @@ function avatarInitial(name: string): string {
 
 function canDeletePersona(persona: PersonaProfile | null | undefined): boolean {
   if (!persona) return false;
+  // 子智能体固定三个、不可删；即使选中项是历史遗留的 id 也不给删除入口。
+  if (persona.isSubagent) return false;
   return !isPresetPersona(persona) && props.assistantPersonas.length > 1;
 }
 

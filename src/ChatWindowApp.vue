@@ -264,6 +264,8 @@
       :restore-config="restoreLastSavedConfigSnapshot"
       :add-api-config="addApiConfig"
       :add-persona="addPersona"
+      :add-subagent="addSubagent"
+      :remove-subagent="removeSubagent"
       :remove-selected-persona="removeSelectedPersona"
       :reset-personas="loadPersonas"
       :save-personas="savePersonas"

@@ -127,6 +127,8 @@
         @refresh-models="refreshModels"
         @add-api-config="addApiConfig"
         @add-persona="addPersona"
+        @add-subagent="addSubagent"
+        @remove-subagent="removeSubagent"
         @remove-selected-persona="removeSelectedPersona"
         @reset-personas="loadPersonas"
         @save-personas="savePersonas"
@@ -330,6 +332,7 @@ import { useFileLinkContextMenu } from "./features/shared/composables/use-file-l
 import type { AppConfig } from "./types/app";
 import { normalizeLocale } from "./i18n";
 import { MODEL_ROLE_EXPERT_API_CONFIG_ID, resolveModelRoleApiConfigId } from "./features/config/utils/model-role-options";
+import { isAssistantSelectablePersona } from "./features/config/utils/assistant-persona-selectable";
 import { useWindowShell } from "./features/shell/composables/use-window-shell";
 import { useAppTheme, isDarkAppTheme } from "./features/shell/composables/use-app-theme";
 import { useAppLifecycle } from "./features/shell/composables/use-app-lifecycle";
@@ -387,6 +390,7 @@ type ConfigTab =
   | "skill"
   | "catalog"
   | "persona"
+  | "subagent"
   | "chatSettings"
   | "notification"
   | "networkAccess"
@@ -554,9 +558,9 @@ const {
 } = useChatConfigDerivedState(config);
 
 const userPersona = computed(() => personas.value.find((p) => p.isBuiltInUser || p.id === "user-persona") ?? null);
-const assistantPersonas = computed(() =>
-  personas.value.filter((p) => !p.isBuiltInUser && !p.isBuiltInSystem && p.id !== "user-persona" && p.id !== "system-persona"),
-);
+// 选项口径在 utils/assistant-persona-selectable.ts：子智能体不出现在这里，
+// 它们没有记忆/权限/注入顺序，被选成主助理会立刻用坏。
+const assistantPersonas = computed(() => personas.value.filter((p) => isAssistantSelectablePersona(p)));
 const selectedPersonaEditor = computed(() => personas.value.find((p) => p.id === personaEditorId.value) ?? null);
 const toolApiConfig = computed(() => {
   const persona = personas.value.find(
@@ -763,6 +767,8 @@ const {
 const {
   addApiConfig,
   addPersona,
+  addSubagent,
+  removeSubagent,
   removeSelectedPersona,
 } = useConfigEditors({
   t: tr,

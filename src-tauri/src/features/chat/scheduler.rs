@@ -1095,7 +1095,18 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
             }
         });
 
-    let batch_message_count = events.iter().map(|e| e.messages.len()).sum::<usize>();
+    let plan_boundary_count = events
+        .iter()
+        .filter(|event| {
+            event
+                .runtime_context
+                .as_ref()
+                .and_then(|context| context.plan_compaction.as_ref())
+                .is_some()
+        })
+        .count();
+    let batch_message_count =
+        events.iter().map(|e| e.messages.len()).sum::<usize>() + plan_boundary_count;
     let mut activations = take_queued_chat_activations(state, &event_ids)?;
     if activations.is_empty() {
         activations = collect_active_chat_view_activations(state, conversation_id)?;
@@ -1112,6 +1123,7 @@ fn dispatch_hook_chat_commit_history<'a>(round: &'a mut DispatchRound) -> Dispat
         "messageCount": batch_message_count,
         "messages": history_flushed_messages,
         "activateAssistant": should_activate,
+        "compactionApplied": plan_boundary_count > 0,
     });
     emit_history_flushed_event(state, &history_flushed_payload, conversation_id, &event_ids);
 

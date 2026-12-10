@@ -34,6 +34,7 @@ const BASELINE_KEYS = [
   "chat-view-margin",
   "conversation-list",
   "conversation-item",
+  "conversation-sidebar",
   "home-cards",
   "session-timeline",
   "session-float-dock",
@@ -59,6 +60,7 @@ const BASELINE_KEYS = [
   "timer-list-item",
   "prompt-preview",
   "ecall-dropdown",
+  "subagent-tab",
 ];
 
 /** 少数项靠 props 固定形态；类型侧由 types.ts 声明，这里只读不写。 */

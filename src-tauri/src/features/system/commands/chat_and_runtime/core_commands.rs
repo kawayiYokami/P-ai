@@ -650,6 +650,19 @@ fn build_user_mention_dispatch_plans(
             });
             continue;
         }
+        // 与 delegate 工具、用户侧异步委托同一口径：@ 只能派给子智能体或外部智能体。
+        if !delegate_target_is_delegable(target_agent) {
+            mention_failures.push(UserMentionFailurePlan {
+                root_conversation_id: root_conversation_id.to_string(),
+                source_agent_id: source_agent_id.to_string(),
+                target_agent_id: target_agent_id.clone(),
+                target_agent_name: target_agent_name.clone(),
+                reason: format!(
+                    "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，agentId={target_agent_id}"
+                ),
+            });
+            continue;
+        }
         // 外部智能体：执行那一步交给 CLI，PAI 侧没有模型可解析，跳过候选校验。
         // 内置目标的规则原样保留——空列表仍是一条可见的失败原因，不是静默跳过。
         let target_api_config_ids = if target_agent.external.is_some() {
@@ -860,6 +873,13 @@ fn resolve_user_async_delegate_plan(
         .iter()
         .find(|agent| agent.id == target_agent_id && !agent.is_built_in_user)
         .ok_or_else(|| format!("目标委任人不存在，agentId={target_agent_id}"))?;
+    // 与模型侧 delegate 同一口径：只能委托子智能体或外部智能体。
+    // 只管这条用户主动派活路径；深度回忆等内部委托走同步入口，不经这里。
+    if !delegate_target_is_delegable(target_agent) {
+        return Err(format!(
+            "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，agentId={target_agent_id}"
+        ));
+    }
     // 外部智能体：执行那一步交给 CLI，PAI 侧没有模型可解析，跳过模型列表校验。
     // 这不是「没有模型也凑合跑」——内置智能体缺模型仍然是硬错误，规则原样保留。
     let target_api_config_ids = if target_agent.external.is_some() {
@@ -1065,7 +1085,6 @@ fn spawn_user_async_delegate(
             delegate.clone(),
             plan.target_api_config_ids.clone(),
             parent_chat_session_key,
-            None,
         )
         .await;
         match run_result {
@@ -1214,7 +1233,6 @@ fn spawn_user_mention_delegate(app_state: AppState, plan: UserMentionPlan) {
             delegate.clone(),
             plan.target_api_config_ids.clone(),
             parent_chat_session_key,
-            None,
         )
         .await;
         match run_result {

@@ -49,6 +49,8 @@ struct AgentProfile {
     #[serde(default)]
     is_built_in_system: bool,
     #[serde(default)]
+    is_subagent: bool,
+    #[serde(default)]
     private_memory_enabled: bool,
     #[serde(default = "default_memory_recall_mode")]
     memory_recall_mode: String,
