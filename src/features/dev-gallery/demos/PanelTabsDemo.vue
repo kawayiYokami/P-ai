@@ -96,6 +96,26 @@
           />
         </div>
       </div>
+
+      <div>
+        <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-base-content/70">
+          <span>队员列表弹层（ChatWorkspaceToolbar 真件，15 名队员）</span>
+          <span class="text-micro text-base-content/50">点工具栏右上的队员入口，面板 16rem 高内部滚动</span>
+        </div>
+        <div class="w-full" :style="{ width: 'min(618px, 100%)' }">
+          <ChatWorkspaceToolbar
+            :chatting="false"
+            :frozen="false"
+            workspace-button-label="工作区"
+            workspace-button-name="easy_call_ai"
+            workspace-work-mode="worktree"
+            workspace-permission-kind="approval"
+            :show-team-button="true"
+            :team-members="teamMembers"
+            :team-member-avatar-url-map="avatarMap"
+          />
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -104,7 +124,9 @@
 import { ref } from "vue";
 import GalleryControls from "../GalleryControls.vue";
 import PanelTabStrip from "../../shared/components/PanelTabStrip.vue";
+import ChatWorkspaceToolbar from "../../chat/components/ChatWorkspaceToolbar.vue";
 import ChatRightPanelNav from "../../chat/components/ChatRightPanelNav.vue";
+import type { TeamMemberTileItem } from "../../chat/components/team-member-tile";
 import type { PanelTabStripItem } from "../../shared/components/panel-tab-strip.types";
 
 function svgDataUrl(svg: string): string {
@@ -127,6 +149,15 @@ const navCanGoForward = ref(true);
 const fileActiveKey = ref("readme");
 
 const initialTabs: PanelTabStripItem[] = [
+  // 不可关闭的标签：悬停只保留原图标，不出现关闭钮（队员标签的真实形态）
+  {
+    key: "pinned",
+    label: "本会话",
+    iconSrc: avatarMap["钟离"],
+    statusDotClass: "size-2 shrink-0 rounded-full bg-base-content/30 border border-base-100",
+    statusTitle: "固定标签",
+    closeable: false,
+  },
   {
     key: "herta",
     label: "小黑塔",
@@ -147,6 +178,16 @@ const initialTabs: PanelTabStripItem[] = [
   { key: "nahida", label: "小吉祥草王", iconSrc: avatarMap["小吉祥草王"], closeable: true },
   { key: "sandrone", label: "桑多涅", iconSrc: avatarMap["桑多涅"], closeable: true },
   { key: "zhongli", label: "钟离", iconSrc: avatarMap["钟离"], busy: true, closeable: true },
+  // 以下只用于压出溢出面板：宽 360 时溢出行 14 条，一屏能看全
+  { key: "venti", label: "温迪", iconSrc: avatarMap["小吉祥草王"], closeable: true },
+  { key: "raiden", label: "雷电将军", iconSrc: avatarMap["leader"], closeable: true },
+  { key: "furina", label: "芙宁娜", iconSrc: avatarMap["莫娜"], closeable: true },
+  { key: "hutao", label: "胡桃", iconSrc: avatarMap["桑多涅"], closeable: true },
+  { key: "ganyu", label: "甘雨", iconSrc: avatarMap["小黑塔"], closeable: true },
+  { key: "yelan", label: "夜兰", iconSrc: avatarMap["钟离"], closeable: true },
+  { key: "xiao", label: "魈", iconSrc: avatarMap["leader"], closeable: true },
+  { key: "klee", label: "可莉", iconSrc: avatarMap["莫娜"], closeable: true },
+  { key: "keqing", label: "刻晴", iconSrc: avatarMap["小吉祥草王"], closeable: true },
 ];
 
 const tabs = ref<PanelTabStripItem[]>([...initialTabs]);
@@ -161,6 +202,43 @@ const initialFileTabs: PanelTabStripItem[] = [
 ];
 
 const fileTabs = ref<PanelTabStripItem[]>([...initialFileTabs]);
+
+// 15 名队员：面板高度上限 16rem，列表在内部滚；前两名在跑调度且带议题，排序会排到最前
+const teamMembers: TeamMemberTileItem[] = [
+  {
+    conversationId: "demo-tm-1",
+    title: "温迪",
+    teamName: "温迪",
+    agentId: "小吉祥草王",
+    agentName: "温迪",
+    runtimeState: "assistant_streaming",
+    memberState: "busy",
+    activeIssue: { number: 12, title: "整理回归测试清单", status: "in_progress" },
+  },
+  {
+    conversationId: "demo-tm-2",
+    title: "雷电将军",
+    teamName: "雷电将军",
+    agentId: "leader",
+    agentName: "雷电将军",
+    runtimeState: "organizing_context",
+    memberState: "busy",
+    activeIssue: { number: 18, title: "补齐标签栏溢出用例", status: "in_progress" },
+  },
+  { conversationId: "demo-tm-3", title: "钟离", teamName: "钟离", agentId: "钟离", agentName: "钟离", memberState: "error" },
+  { conversationId: "demo-tm-4", title: "纳西妲", teamName: "纳西妲", agentId: "小吉祥草王", agentName: "纳西妲", memberState: "idle" },
+  { conversationId: "demo-tm-5", title: "芙宁娜", teamName: "芙宁娜", agentId: "莫娜", agentName: "芙宁娜", memberState: "idle" },
+  { conversationId: "demo-tm-6", title: "那维莱特", teamName: "那维莱特", agentId: "leader", agentName: "那维莱特", memberState: "idle" },
+  { conversationId: "demo-tm-7", title: "胡桃", teamName: "胡桃", agentId: "桑多涅", agentName: "胡桃", memberState: "idle" },
+  { conversationId: "demo-tm-8", title: "甘雨", teamName: "甘雨", agentId: "小黑塔", agentName: "甘雨", memberState: "idle" },
+  { conversationId: "demo-tm-9", title: "夜兰", teamName: "夜兰", agentId: "钟离", agentName: "夜兰", memberState: "idle" },
+  { conversationId: "demo-tm-10", title: "魈", teamName: "魈", agentId: "桑多涅", agentName: "魈", memberState: "idle" },
+  { conversationId: "demo-tm-11", title: "可莉", teamName: "可莉", agentId: "莫娜", agentName: "可莉", memberState: "idle" },
+  { conversationId: "demo-tm-12", title: "迪卢克", teamName: "迪卢克", agentId: "leader", agentName: "迪卢克", memberState: "idle" },
+  { conversationId: "demo-tm-13", title: "刻晴", teamName: "刻晴", agentId: "小黑塔", agentName: "刻晴", memberState: "idle" },
+  { conversationId: "demo-tm-14", title: "莫娜", teamName: "莫娜", agentId: "小吉祥草王", agentName: "莫娜", memberState: "idle" },
+  { conversationId: "demo-tm-15", title: "妮露", teamName: "妮露", agentId: "钟离", agentName: "妮露", memberState: "idle" },
+];
 
 function resetTabs() {
   tabs.value = [...initialTabs];

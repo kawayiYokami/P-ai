@@ -37,6 +37,12 @@ import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 
 const MOCK_WORKSPACE = "E:/github/easy_call_ai";
 
+// 发起者头像用内联 SVG，截图不依赖外网资源；名字与颜色对齐聊天区的演示人格。
+const STARTER_AGENT_ID = "agent-sandrone";
+const STARTER_NAME = "桑多涅";
+const STARTER_AVATAR =
+  "data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><rect width='32' height='32' rx='16' fill='%237c9cd8'/></svg>";
+
 const MOCK_GIT = {
   workspaceRootPath: MOCK_WORKSPACE,
   branch: "main",
@@ -148,6 +154,7 @@ function makeShell(index: number, outputTail: string): BackgroundShellTaskSummar
     description: "后台启动 vite dev server 用于本地视觉自检",
     command: "pnpm dev",
     cwd: MOCK_WORKSPACE,
+    agentId: STARTER_AGENT_ID,
     startedAt: new Date(Date.now() - 154000).toISOString(),
     timeoutMs: null,
     log: "C:/temp/bg-shell-demo.log",
@@ -164,6 +171,7 @@ function makeDelegate(index: number, status: string, active = true): Conversatio
     title: "排查后台任务页加载失败并补齐回归测试",
     status,
     active,
+    sourceAgentId: STARTER_AGENT_ID,
     startedAt: new Date(Date.now() - 62000).toISOString(),
     updatedAt: new Date(Date.now() - index * 60000).toISOString(),
     elapsedMs: 62000,
@@ -194,6 +202,7 @@ function makeTimer(index: number): TimerEntry {
 const widthPresets = [
   { key: "sidebar", label: "侧栏窄屏", width: 300 },
   { key: "phone", label: "手机", width: 390 },
+  { key: "chat", label: "聊天窗", width: 618 },
   { key: "tablet", label: "平板", width: 768 },
   { key: "pc", label: "PC", width: 1200 },
 ];
@@ -208,6 +217,8 @@ const wallCards = {
   ...MOCK_PLAN,
   ...MOCK_FILES,
   ...MOCK_SIDE_CHAT_ENABLED,
+  personaNameMap: { [STARTER_AGENT_ID]: STARTER_NAME },
+  personaAvatarUrlMap: { [STARTER_AGENT_ID]: STARTER_AVATAR },
   sideChats: [
     { id: "demo-side-1", title: "压缩重开后收尾标识为什么会对不上？" },
     { id: "demo-side-2", title: "右侧主页网格的列宽是怎么算出来的" },

@@ -230,28 +230,64 @@
             </HoverTip>
           </template>
           <template #default="{ close }">
-            <!-- 高度上限跟着面板可用空间走，短视口下列表在内部滚，不让面板的 overflow-hidden 切掉最后一行 -->
-            <div
-              class="flex min-h-0 flex-col"
-              style="max-height: min(16rem, var(--ecall-dropdown-available-height, 20rem))"
+            <!-- 滚动跟着面板可用高度走：scroller 自带 max-h（16rem 与可用高度取小），
+                 内容再长也只在列表区内滚，不会被面板的 overflow-hidden 裁掉最后一行。
+                 行直接用 PanelListRow 渲染，与标签溢出面板同一张行。 -->
+            <OverlayScrollArea
+              v-if="teamMemberList.length"
+              scroller-class="max-h-[min(16rem,var(--ecall-dropdown-available-height,20rem))] px-1.5 py-1"
             >
-              <div class="shrink-0 truncate border-b border-base-300 px-2.5 py-1.5 text-xs text-base-content/60">
-                {{ t("chat.teamMember.title") }}
+              <div class="flex flex-col gap-0.5">
+                <PanelListRow
+                  v-for="member in teamMemberList"
+                  :key="member.conversationId"
+                  :label="memberLabel(member)"
+                  :title="memberLabel(member)"
+                  @select="handleSelectTeamMember(close, member.conversationId)"
+                >
+                  <template #avatar>
+                    <span class="flex size-4 shrink-0 items-center justify-center">
+                      <img
+                        v-if="teamAvatarUrl(member)"
+                        :src="teamAvatarUrl(member)"
+                        :alt="memberLabel(member)"
+                        class="size-4 rounded-full object-cover"
+                      />
+                      <span
+                        v-else-if="memberInitials(member)"
+                        class="flex size-4 items-center justify-center rounded-full bg-primary/80 text-micro text-primary-content"
+                      >{{ memberInitials(member) }}</span>
+                      <span
+                        v-else
+                        class="flex size-4 items-center justify-center rounded-full bg-base-200 text-base-content/50"
+                      >
+                        <AppIcon name="user-round" class="h-3 w-3" aria-hidden="true" />
+                      </span>
+                    </span>
+                  </template>
+                  <template #trailing>
+                    <span
+                      v-if="teamActiveIssue(member)"
+                      class="min-w-0 flex-1 truncate text-xs text-base-content/50"
+                      :title="workingOnLabel(member)"
+                    >{{ workingOnLabel(member) }}</span>
+                    <span
+                      v-if="!teamActiveIssue(member)"
+                      class="badge badge-xs h-4 shrink-0 text-[10px] leading-none"
+                      :class="memberStateChip(member)"
+                    >{{ memberStateLabel(member) }}</span>
+                    <AppLoading
+                      v-if="memberBusy(member)"
+                      size="xs"
+                      class="shrink-0 text-base-content/60"
+                      :label="t('chat.teamMember.busy')"
+                    />
+                  </template>
+                </PanelListRow>
               </div>
-              <OverlayScrollArea
-                v-if="teamMemberList.length"
-                class="min-h-0 flex-1"
-                scroller-class="min-h-0 flex-1 px-1.5 py-1 ecall-toolbar-team-scroller"
-              >
-                <TeamMemberListRows
-                  :members="teamMemberList"
-                  :avatar-url-map="teamMemberAvatarUrlMap"
-                  @select-member="handleSelectTeamMember(close, $event)"
-                />
-              </OverlayScrollArea>
-              <div v-else class="px-2.5 py-3 text-center text-xs text-base-content/50">
-                {{ t("chat.teamMember.empty") }}
-              </div>
+            </OverlayScrollArea>
+            <div v-else class="px-2.5 py-3 text-center text-xs text-base-content/50">
+              {{ t("chat.teamMember.empty") }}
             </div>
           </template>
         </EcallDropdown>
@@ -292,10 +328,13 @@ import {
   type UiSizeScale,
 } from "../../shell/composables/use-ui-size-appearance";
 import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
+import AppLoading from "../../shared/components/AppLoading.vue";
+import PanelListRow from "../../shared/components/PanelListRow.vue";
 import SessionControlItems from "./SessionControlItems.vue";
 import SessionMonitorPill from "./SessionMonitorPill.vue";
-import TeamMemberListRows from "./TeamMemberListRows.vue";
-import { teamMemberWorkRank, type TeamMemberTileItem } from "./team-member-tile";
+import { conversationRuntimeBusy } from "../utils/conversation-item-display";
+import { resolveConversationDisplayTitle } from "../utils/conversation-title";
+import { teamMemberWorkRank, type TeamMemberActiveIssue, type TeamMemberTileItem } from "./team-member-tile";
 import SegmentedControl from "../../config/components/SegmentedControl.vue";
 
 defineOptions({
@@ -367,7 +406,7 @@ const emit = defineEmits<{
 }>();
 
 const attrs = useAttrs();
-const { t } = useI18n();
+const { t, locale: tLocale } = useI18n();
 const { ideBridgeFileTagsEnabled, setIdeBridgeFileTagsEnabled } = useChatComposerAppearance();
 const {
   assistantBubbleBackgroundEnabled,
@@ -425,6 +464,84 @@ function handleSelectTeamMember(close: () => void, conversationId: string) {
   if (!id) return;
   close();
   emit("selectTeamMember", id);
+}
+
+/**
+ * 队员行数据映射：名字优先名册显示名（teamName，带 `#N`），退回人格名，
+ * 再退回会话标题降级链。与首页磁贴同一口径，行本身只用 PanelListRow。
+ */
+function memberLabel(member: TeamMemberTileItem): string {
+  const rosterName = String(member.teamName || "").trim();
+  if (rosterName) return rosterName;
+  const personaName = String(member.agentName || "").trim();
+  if (personaName) return personaName;
+  return resolveConversationDisplayTitle(
+    {
+      conversationId: member.conversationId,
+      title: member.title,
+      summaryTitle: member.summaryTitle,
+      updatedAt: member.updatedAt,
+      lastMessageAt: member.lastMessageAt,
+      teamName: member.teamName,
+      agentName: member.agentName,
+    },
+    { locale: tLocale.value, untitledLabel: t("chat.untitledConversation") },
+  );
+}
+
+function teamAvatarUrl(member: TeamMemberTileItem): string {
+  const agentId = String(member.agentId || "").trim();
+  if (!agentId) return "";
+  return String(props.teamMemberAvatarUrlMap?.[agentId] || "").trim();
+}
+
+/** 头像首字兜底取人名（agentName 优先），与招募区 initials 同规则 */
+function memberInitials(member: TeamMemberTileItem): string {
+  const name = String(member.agentName || member.teamName || "").trim();
+  if (!name) return "";
+  const firstTwo = name.slice(0, 2);
+  if (/^[A-Za-z]{2}/.test(firstTwo)) {
+    return firstTwo.toUpperCase();
+  }
+  return name.charAt(0).toUpperCase();
+}
+
+function memberBusy(member: TeamMemberTileItem): boolean {
+  return conversationRuntimeBusy(member.runtimeState as Parameters<typeof conversationRuntimeBusy>[0]);
+}
+
+const MEMBER_STATE_CHIP: Record<string, string> = {
+  busy: "badge-primary",
+  idle: "bg-base-content/15 text-base-content",
+  error: "badge-error",
+};
+
+/** 他手上在办的那条议题；没有时退回运行时状态徽章 */
+function teamActiveIssue(member: TeamMemberTileItem): TeamMemberActiveIssue | null {
+  const issue = member.activeIssue;
+  if (!issue || !String(issue.status || "").trim()) return null;
+  return issue;
+}
+
+function workingOnLabel(member: TeamMemberTileItem): string {
+  const issue = teamActiveIssue(member);
+  if (!issue) return "";
+  const target = String(issue.title || "").trim() ? `#${issue.number} ${issue.title}` : `#${issue.number}`;
+  return t("chat.teamMember.workingOn", { issue: target });
+}
+
+/** 运行时三态：后端 busy/idle/error，缺失按空闲兜底，不停在空徽章上 */
+function memberState(member: TeamMemberTileItem): "busy" | "idle" | "error" {
+  const raw = String(member.memberState || "").trim();
+  return raw === "busy" || raw === "error" ? raw : "idle";
+}
+
+function memberStateChip(member: TeamMemberTileItem): string {
+  return MEMBER_STATE_CHIP[memberState(member)];
+}
+
+function memberStateLabel(member: TeamMemberTileItem): string {
+  return t(`chat.teamMember.state.${memberState(member)}`);
 }
 
 type SubmenuKey = "branch" | "interaction" | "appearance";
@@ -508,9 +625,3 @@ onBeforeUnmount(() => {
 });
 </script>
 
-<style scoped>
-/* 队友列表的滚动区要撑满面板给的高度，否则列表按内容涨高、外层再裁它 */
-:deep(.ecall-toolbar-team-scroller) {
-  height: 100%;
-}
-</style>
