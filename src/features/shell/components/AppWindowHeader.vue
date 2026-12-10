@@ -31,7 +31,7 @@
           aria-hidden="true"
         ></span>
         <button
-          class="btn btn-ghost btn-sm h-8 min-h-8 px-2"
+          class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
           :title="t('chat.conversationList')"
           @click.stop="emit('toggle-side-conversation-list')"
         >
@@ -54,7 +54,7 @@
             aria-hidden="true"
           ></span>
           <button
-            class="btn btn-ghost btn-sm h-8 min-h-8 px-2"
+            class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
             :title="t('chat.conversationList')"
             @click.stop="emit('toggle-side-conversation-list')"
           >
@@ -63,7 +63,7 @@
           </button>
         </div>
         <button
-          class="btn btn-ghost btn-sm h-8 min-h-8 px-2"
+          class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
           :title="t('chat.newConversation')"
           @click.stop="$emit('create-conversation')"
         >
@@ -87,13 +87,13 @@
 
     <div
       v-if="viewMode === 'chat'"
-      class="relative z-30 flex h-full min-w-0 flex-nowrap items-center justify-end gap-1 px-2"
+      class="relative z-30 flex h-full min-w-0 flex-nowrap items-center justify-end gap-1 pl-2 pr-0"
       data-tauri-drag-region
       @dblclick.stop
     >
       <button
         v-if="showUpdateToLatestButton"
-        class="btn btn-success btn-sm h-8 min-h-8 gap-2 px-3 relative shadow-sm"
+        class="btn btn-success btn-sm h-7 min-h-7 gap-1.5 px-2 relative shadow-sm"
         :title="updateToLatestTitle || ''"
         @mousedown.stop
         @click.stop="$emit('update-to-latest')"
@@ -109,7 +109,7 @@
       </button>
 
       <button
-        class="btn btn-ghost btn-sm"
+        class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
         :title="t('chat.rightSidebarToggle')"
         @mousedown.stop
         @click.stop="$emit('toggle-tool-review-panel')"
@@ -120,7 +120,7 @@
 
       <button
         v-if="!hideSettings"
-        class="btn btn-ghost btn-sm"
+        class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
         :title="openSettingsTitle || t('common.settings')"
         @mousedown.stop
         @click.stop="$emit('open-settings')"
@@ -128,42 +128,45 @@
         <AppIcon name="settings" class="h-3.5 w-3.5" />
       </button>
 
-      <button
-        v-if="showWindowControls"
-        class="btn btn-ghost btn-sm"
-        :title="t('window.minimize')"
-        @mousedown.stop
-        @click.stop="$emit('minimize-window')"
-        :disabled="!windowReady"
-      >
-        <AppIcon name="minus" class="h-3.5 w-3.5" />
-      </button>
-      <button
-        v-if="showWindowControls"
-        class="btn btn-ghost btn-sm"
-        :title="maximized ? t('window.restore') : t('window.maximize')"
-        @mousedown.stop
-        @click.stop="$emit('toggle-maximize-window')"
-        :disabled="!windowReady"
-      >
-        <AppIcon name="square" class="h-3.5 w-3.5" />
-      </button>
-      <button
-        v-if="showWindowControls"
-        class="btn btn-sm btn-ghost hover:bg-error"
-        :title="closeTitle || t('common.close')"
-        @mousedown.stop
-        @click.stop="$emit('close-window')"
-        :disabled="!windowReady"
-      >
-        <AppIcon name="close" class="h-3.5 w-3.5" />
-      </button>
+      <!--
+        Windows 式窗口按钮：46×40、圆角 0、无左右内边距，三颗零间距贴住窗口右上角。
+        标题栏内边距留在容器上（pl-2 pr-0）而不是给按钮，否则关闭按钮永远离窗口边 8px。
+      -->
+      <div v-if="showWindowControls" class="flex h-full shrink-0 items-center">
+        <button
+          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          :title="t('window.minimize')"
+          @mousedown.stop
+          @click.stop="$emit('minimize-window')"
+          :disabled="!windowReady"
+        >
+          <AppIcon name="minus" class="h-3.5 w-3.5" />
+        </button>
+        <button
+          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          :title="maximized ? t('window.restore') : t('window.maximize')"
+          @mousedown.stop
+          @click.stop="$emit('toggle-maximize-window')"
+          :disabled="!windowReady"
+        >
+          <AppIcon name="square" class="h-3.5 w-3.5" />
+        </button>
+        <button
+          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
+          :title="closeTitle || t('common.close')"
+          @mousedown.stop
+          @click.stop="$emit('close-window')"
+          :disabled="!windowReady"
+        >
+          <AppIcon name="close" class="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
 
-    <div v-if="viewMode !== 'chat' && !overlay" class="relative z-10 min-w-0 justify-self-start flex items-center gap-2" @mousedown.stop @dblclick.stop>
+    <div v-if="viewMode !== 'chat' && !overlay" class="relative z-10 min-w-0 justify-self-start flex items-center gap-1" @mousedown.stop @dblclick.stop>
       <button
         v-if="viewMode === 'config' && !simpleSetupMode && showUpdateToLatestButton"
-        class="btn btn-success btn-sm h-8 min-h-8 gap-2 px-3 relative shadow-sm"
+        class="btn btn-success btn-sm h-7 min-h-7 gap-1.5 px-2 relative shadow-sm"
         :title="updateToLatestTitle || ''"
         @click.stop="$emit('update-to-latest')"
       >
@@ -192,14 +195,14 @@
 
     <div
       v-if="viewMode !== 'chat'"
-      class="relative z-10 flex shrink-0 flex-nowrap justify-self-end gap-1 px-2"
+      class="relative z-10 flex shrink-0 flex-nowrap justify-self-end gap-1 pl-2 pr-0"
       :class="overlay ? 'pointer-events-auto' : ''"
       @mousedown.stop
       @dblclick.stop
     >
       <button
         v-if="overlay && !simpleSetupMode && showUpdateToLatestButton"
-        class="btn btn-success btn-sm h-8 min-h-8 gap-2 px-3 relative shadow-sm"
+        class="btn btn-success btn-sm h-7 min-h-7 gap-1.5 px-2 relative shadow-sm"
         :title="updateToLatestTitle || ''"
         @mousedown.stop
         @click.stop="$emit('update-to-latest')"
@@ -213,33 +216,33 @@
         <AppIcon name="download" v-else class="h-3.5 w-3.5" />
         <span>{{ updateToLatestLabel }}</span>
       </button>
-      <button
-        v-if="showWindowControls"
-        class="btn btn-ghost btn-sm"
-        :title="t('window.minimize')"
-        @click.stop="$emit('minimize-window')"
-        :disabled="!windowReady"
-      >
-        <AppIcon name="minus" class="h-3.5 w-3.5" />
-      </button>
-      <button
-        v-if="showWindowControls"
-        class="btn btn-ghost btn-sm"
-        :title="maximized ? t('window.restore') : t('window.maximize')"
-        @click.stop="$emit('toggle-maximize-window')"
-        :disabled="!windowReady"
-      >
-        <AppIcon name="square" class="h-3.5 w-3.5" />
-      </button>
-      <button
-        v-if="showWindowControls"
-        class="btn btn-sm btn-ghost hover:bg-error"
-        :title="closeTitle || t('common.close')"
-        @click.stop="$emit('close-window')"
-        :disabled="!windowReady"
-      >
-        <AppIcon name="close" class="h-3.5 w-3.5" />
-      </button>
+      <!-- 与 chat 视图同一套 Windows 式窗口按钮：46×40、零圆角、零间距、贴住右上角 -->
+      <div v-if="showWindowControls" class="flex h-full shrink-0 items-center">
+        <button
+          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          :title="t('window.minimize')"
+          @click.stop="$emit('minimize-window')"
+          :disabled="!windowReady"
+        >
+          <AppIcon name="minus" class="h-3.5 w-3.5" />
+        </button>
+        <button
+          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          :title="maximized ? t('window.restore') : t('window.maximize')"
+          @click.stop="$emit('toggle-maximize-window')"
+          :disabled="!windowReady"
+        >
+          <AppIcon name="square" class="h-3.5 w-3.5" />
+        </button>
+        <button
+          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
+          :title="closeTitle || t('common.close')"
+          @click.stop="$emit('close-window')"
+          :disabled="!windowReady"
+        >
+          <AppIcon name="close" class="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
   </div>
 </template>
@@ -329,9 +332,9 @@ const headerRootClass = computed(() => {
   if (props.overlay) {
     // 不占布局：绝对定位浮在内容之上，只有按钮组可交互，其余穿透给页面。
     // 注意不能同时留 relative/shrink-0：定位类互斥，留下的那个会把它重新塞回布局流。
-    return "pointer-events-none absolute inset-x-0 top-0 z-50 flex items-center justify-end gap-1 px-2";
+    return "pointer-events-none absolute inset-x-0 top-0 z-50 flex items-center justify-end gap-1 pl-2 pr-0";
   }
-  return "shrink-0 relative z-40 grid grid-cols-[1fr_auto_1fr] items-center px-2";
+  return "shrink-0 relative z-40 grid grid-cols-[1fr_auto_1fr] items-center pl-2 pr-0";
 });
 
 const showWindowControls = computed(() =>
