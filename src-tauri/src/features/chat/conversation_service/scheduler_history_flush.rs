@@ -20,12 +20,12 @@ impl ConversationServiceV2 {
                 .and_then(|context| context.plan_compaction.as_ref())
                 .is_some()
         });
-        // 计划执行压缩要求目标会话由内置执行器接管上下文。入队到落盘之间人格可能被改成外部 CLI，
+        // 全新上下文分界要求目标会话由内置执行器接管上下文。入队到落盘之间人格可能被改成外部 CLI，
         // 此时清 session id 与插分界无法原子完成——宁可整批不投递，也不留半压缩状态。
         if plan_boundary_present
             && read_conversation_external_binding(state, conversation_id).is_some()
         {
-            let error = "目标会话已切换为外部 CLI 执行，计划压缩不适用；本批邮件未投递，请改用 intent=mail 重新发送。".to_string();
+            let error = "目标会话已切换为外部 CLI 执行，无法插入全新上下文分界；本批邮件未投递，请改用 context=keep 重新发送。".to_string();
             let event_ids = events
                 .iter()
                 .map(|event| event.id.clone())

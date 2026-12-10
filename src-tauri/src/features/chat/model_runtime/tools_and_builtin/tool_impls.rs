@@ -1805,7 +1805,7 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_send",
-            "给指定智能体的队员发一封邮件：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是对方扫历史时最先看到的那句，要写清这封信要他做什么；正文在折叠块里、默认收起，点开读得到全文，细节放这里。这封信会在对方执行完一个工具后立刻插入、当场改道。招募后第一件事通常就是用它把活交代清楚；队员中途需要改方向、补背景也靠它。\n\nintent 决定这封信是否附带断代：\n- intent=mail（默认）：只发信，目标会话继承此前上下文。用于日常派活、追问进度、补背景。\n- intent=plan：发信的同时在目标会话插入「计划执行压缩」分界，摘要就是这封邮件的标题与正文加上计划文件路径，不调用 LLM；目标不再继承此前的任何对话，第一眼看到的就是这封信和计划路径。用于让队员从干净上下文开始执行一份已经写好的计划。\n\n何时不用 plan：只想沟通或补背景；计划还没写成 .md 文件；目标队员是外部 CLI 智能体（外部执行者自管上下文，该模式不适用，调用会直接报错）。\n\n代价：plan 会清空目标会话的 todo 与已加载 MCP 工具名单，队员看不到此前的对话；同一批引导里，这封 plan 邮件之后的消息会被推到下一轮执行。plan_path 只校验文件存在、扩展名与大小（≤512 KiB），不读正文；计划内容放进文件，不要用 content 代替文件。\n\n失败处理：路径缺失或文件不存在会直接报错，不会半途发信；切换意图或修正路径后重试；外部 CLI 目标请改用 intent=mail。",
+            "给指定智能体的队员发一封邮件：标题 + 正文。整封邮件写成 markdown：标题是折叠块的表头、始终露在外面，也是对方扫历史时最先看到的那句，要写清这封信要他做什么；正文在折叠块里、默认收起，点开读得到全文，细节放这里。这封信会在对方执行完一个工具后立刻插入、当场改道。招募后第一件事通常就是用它把活交代清楚；队员中途需要改方向、补背景也靠它。\n\ncontext 决定这封信是否附带断代：\n- context=keep（默认）：只发信，目标会话继承此前上下文。用于日常派活、追问进度、补背景。\n- context=fresh：发信的同时在目标会话插入「全新上下文」分界，摘要就是这封邮件的标题与正文（带 plan_path 时再加计划文件路径），不调用 LLM；目标不再继承此前的任何对话，第一眼看到的就是这封信。带 plan_path 用于让队员从干净上下文开始执行一份已经写好的计划；不带 plan_path 就是单纯清空上下文、只留这封信当任务说明。\n\n何时不用 fresh：只想沟通或补背景；目标队员是外部 CLI 智能体（外部执行者自管上下文，该模式不适用，调用会直接报错）。\n\n代价：fresh 会清空目标会话的 todo 与已加载 MCP 工具名单，队员看不到此前的对话；同一批引导里，这封 fresh 邮件之后的消息会被推到下一轮执行。plan_path 只校验文件存在、扩展名与大小（≤512 KiB），不读正文；计划内容放进文件，不要用 content 代替文件。context=keep 时传 plan_path 会直接报错。\n\n失败处理：路径不存在或文件不合规会直接报错，不会半途发信；修正路径后重试；外部 CLI 目标请改用 context=keep。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1814,8 +1814,8 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
                 "content": { "type": "string", "description": "邮件正文，可以长。界面上在折叠块里、默认收起，点开即全文；对方模型读得到全文，细节放这里，别靠标题承载。" },
                 "issue": { "type": "integer", "minimum": 0, "description": "这封信对应的议题编号（议题看板上的 #N）。派活建议在看板上挂议题：还没有对应议题就先调 kanban 新建一条，拿到编号再发这封信。不挂也能发，回执里会提一句；只是沟通不必挂。本会话没有议题看板的场景（例如远程私聊）填 0。" },
                 "conversation_id": { "type": "string", "description": "可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。" },
-                "intent": { "type": "string", "enum": ["mail", "plan"], "default": "mail", "description": "发送意图。mail = 普通邮件，目标继承上下文（例：补充登录模块的背景）。plan = 发信同时在目标会话插入计划执行压缩分界，目标从全新上下文执行计划（例：按 .pai/plan/auth.md 重做鉴权）。" },
-                "plan_path": { "type": "string", "description": "intent=plan 时必填，intent=mail 时不要传。计划 Markdown 文件路径：绝对路径，或相对目标队员工作区的路径；只接受 .md、≤512 KiB 的现有文件，不读正文。该文件必须让目标会话的工作区可读；计划正文不要塞进 content。" }
+                "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文。keep = 普通邮件，目标继承上下文（例：补充登录模块的背景）。fresh = 发信同时在目标会话插入全新上下文分界，目标从干净上下文开始（例：按 .pai/plan/auth.md 重做鉴权，或不带路径直接清空上下文只留这封信）。" },
+                "plan_path": { "type": "string", "description": "可选，只有 context=fresh 能传；context=keep 传了会报错。计划 Markdown 文件路径：绝对路径，或相对目标队员工作区的路径；只接受 .md、≤512 KiB 的现有文件，不读正文。该文件必须让目标会话的工作区可读；计划正文不要塞进 content。context=fresh 不传它就是只清上下文、不带计划文件。" }
               },
               "required": ["role", "title", "content", "issue"],
               "additionalProperties": false

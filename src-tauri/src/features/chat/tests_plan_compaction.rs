@@ -1,21 +1,27 @@
-    fn plan_send_args(role: &str, title: &str, plan_path: Option<&str>) -> TeamSendToolArgs {
+    fn send_args(
+        role: &str,
+        title: &str,
+        context: TeamSendContext,
+        plan_path: Option<&str>,
+    ) -> TeamSendToolArgs {
         TeamSendToolArgs {
             role: role.to_string(),
             title: title.to_string(),
             content: "按计划执行".to_string(),
             issue: 0,
             conversation_id: None,
-            intent: if plan_path.is_some() {
-                TeamSendIntent::Plan
-            } else {
-                TeamSendIntent::Mail
-            },
+            context,
             plan_path: plan_path.map(str::to_string),
         }
     }
 
     fn plan_boundary_message(title: &str, mail_id: &str) -> ChatMessage {
-        build_plan_execution_compaction_message(title, "按计划执行", "plan/demo.md", mail_id)
+        build_context_fresh_compaction_message(
+            title,
+            "按计划执行",
+            Some("plan/demo.md"),
+            mail_id,
+        )
     }
 
     fn plan_flush_event(
@@ -44,32 +50,91 @@
     }
 
     #[test]
-    fn team_send_plan_should_reject_missing_or_misplaced_plan_path() {
+    fn team_send_should_reject_plan_path_when_context_keep() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-plan-args");
         recruit_member(&state, &leader.id, "李工");
 
-        let mut missing = plan_send_args("李工", "执行计划", Some("unused.md"));
-        missing.plan_path = None;
-        let missing = builtin_team_send(&state, &team_session_id(&leader.id), missing)
-            .expect_err("intent=plan 缺 plan_path 必须拒绝");
-        assert!(
-            missing.contains("必须提供 plan_path"),
-            "错误要指明缺什么：{missing}"
-        );
-
-        let mut mail_with_path = plan_send_args("李工", "执行计划", None);
-        mail_with_path.plan_path = Some("plan/demo.md".to_string());
         let misplaced = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
-            mail_with_path,
+            send_args(
+                "李工",
+                "执行计划",
+                TeamSendContext::Keep,
+                Some("plan/demo.md"),
+            ),
         )
-        .expect_err("intent=mail 带 plan_path 必须拒绝");
+        .expect_err("context=keep 带 plan_path 必须拒绝");
         assert!(
-            misplaced.contains("不要传 plan_path"),
-            "错误要说明是意图不匹配：{misplaced}"
+            misplaced.contains("不要传 plan_path") && misplaced.contains("设为 fresh"),
+            "错误要说明是上下文不匹配：{misplaced}"
         );
+    }
+
+    #[test]
+    fn team_send_fresh_without_plan_path_should_insert_boundary_without_plan_sections() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-fresh-no-plan");
+        let member = recruit_member(&state, &leader.id, "李工");
+        let member_conversation_id = member["conversationId"]
+            .as_str()
+            .expect("member conversation id")
+            .to_string();
+        // 把目标会话的槽置为运行中，让这封信走排队而不是当场派发，好在队列里核对分界。
+        {
+            let mut slots = lock_conversation_runtime_slots(&state).expect("slots");
+            conversation_slot_mut(&mut slots, &member_conversation_id).state =
+                MainSessionState::AssistantStreaming;
+        }
+
+        let sent = builtin_team_send(
+            &state,
+            &team_session_id(&leader.id),
+            send_args("李工", "整理接口清单", TeamSendContext::Fresh, None),
+        )
+        .expect("fresh 不带计划文件是合法用法");
+        assert_eq!(sent["context"].as_str(), Some("fresh"));
+        assert!(
+            sent["planPath"].is_null(),
+            "没传计划文件时回执的 planPath 必须是 null：{sent}"
+        );
+
+        let boundary = {
+            let slots = lock_conversation_runtime_slots(&state).expect("slots");
+            let slot = slots.get(&member_conversation_id).expect("member slot");
+            slot.pending_queue
+                .iter()
+                .find_map(|event| {
+                    event
+                        .runtime_context
+                        .as_ref()
+                        .and_then(|context| context.plan_compaction.clone())
+                })
+                .expect("fresh 必须落分界")
+        };
+        assert!(
+            is_plan_execution_compaction_message(&boundary),
+            "分界要能被落盘链路识别"
+        );
+        let text = boundary
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                MessagePart::Text { text, .. } => Some(text.as_str()),
+                _ => None,
+            })
+            .collect::<String>();
+        assert!(
+            text.contains("全新上下文") && text.contains("整理接口清单"),
+            "分界要说明从全新上下文执行并带上这封信：{text}"
+        );
+        for forbidden in ["计划文件", "active_plans", "plan(action=complete)", "plan_path"] {
+            assert!(
+                !text.contains(forbidden),
+                "不带计划文件的分界里不许出现「{forbidden}」：{text}"
+            );
+        }
     }
 
     #[test]
@@ -85,7 +150,12 @@
         let err = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
-            plan_send_args("李工", "执行计划", Some(&non_markdown_text)),
+            send_args(
+                "李工",
+                "执行计划",
+                TeamSendContext::Fresh,
+                Some(&non_markdown_text),
+            ),
         )
         .expect_err("非 .md 计划文件必须拒绝");
         assert!(
@@ -98,7 +168,12 @@
         let err = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
-            plan_send_args("李工", "执行计划", Some(&missing_text)),
+            send_args(
+                "李工",
+                "执行计划",
+                TeamSendContext::Fresh,
+                Some(&missing_text),
+            ),
         )
         .expect_err("不存在的计划文件必须拒绝");
         assert!(
@@ -108,7 +183,7 @@
     }
 
     #[test]
-    fn team_send_plan_should_reject_external_cli_member() {
+    fn team_send_fresh_should_reject_external_cli_member() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-plan-external");
         recruit_member(&state, &leader.id, "莫娜");
@@ -116,12 +191,29 @@
         let err = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
-            plan_send_args("莫娜", "执行计划", Some("plan/demo.md")),
+            send_args(
+                "莫娜",
+                "执行计划",
+                TeamSendContext::Fresh,
+                Some("plan/demo.md"),
+            ),
         )
-        .expect_err("外部 CLI 队员不接受计划执行压缩");
+        .expect_err("外部 CLI 队员不接受全新上下文分界");
         assert!(
-            err.contains("外部 CLI") && err.contains("计划压缩不适用"),
-            "错误要说明外部执行者自管上下文：{err}"
+            err.contains("外部 CLI") && err.contains("context=keep"),
+            "错误要说明外部执行者自管上下文并指出改用 context=keep：{err}"
+        );
+
+        // 不带计划文件也一样被拒：分界本身就落不下去，与有没有计划文件无关。
+        let err = builtin_team_send(
+            &state,
+            &team_session_id(&leader.id),
+            send_args("莫娜", "清上下文", TeamSendContext::Fresh, None),
+        )
+        .expect_err("外部 CLI 队员不接受不带计划文件的 fresh");
+        assert!(
+            err.contains("外部 CLI") && err.contains("context=keep"),
+            "错误要说明外部执行者自管上下文并指出改用 context=keep：{err}"
         );
     }
 

@@ -125,24 +125,25 @@ struct TeamRecruitToolArgs {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum TeamSendIntent {
-    /// 普通邮件：只投递，不改变目标会话上下文。
-    Mail,
-    /// 执行计划：投递的同时在目标会话插入计划执行压缩分界，目标不继承此前上下文。
-    Plan,
+enum TeamSendContext {
+    /// 保留上下文：只投递，目标会话继承此前对话。
+    Keep,
+    /// 全新上下文：投递的同时在目标会话插入压缩分界，目标不继承此前对话。
+    /// 带 `plan_path` 时摘要里写明计划文件；不带时只是清空上下文，把这封信当任务说明。
+    Fresh,
 }
 
-impl Default for TeamSendIntent {
+impl Default for TeamSendContext {
     fn default() -> Self {
-        Self::Mail
+        Self::Keep
     }
 }
 
-impl TeamSendIntent {
+impl TeamSendContext {
     fn as_str(self) -> &'static str {
         match self {
-            Self::Mail => "mail",
-            Self::Plan => "plan",
+            Self::Keep => "keep",
+            Self::Fresh => "fresh",
         }
     }
 }
@@ -159,10 +160,11 @@ struct TeamSendToolArgs {
     /// 可选。用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,
-    /// 发送意图：mail = 普通邮件；plan = 发信同时做计划执行压缩，目标从全新上下文开始。
+    /// 发送上下文：keep = 保留目标会话上下文；fresh = 在目标会话插入压缩分界，从全新上下文开始。
     #[serde(default)]
-    intent: TeamSendIntent,
-    /// intent=plan 时必填。计划 Markdown 文件路径（相对目标会话工作区或绝对路径），不读正文。
+    context: TeamSendContext,
+    /// 可选。只在 `context=fresh` 时允许出现：计划 Markdown 文件路径
+    /// （相对目标会话工作区或绝对路径），不读正文。不传就是单纯清空上下文。
     #[serde(default)]
     plan_path: Option<String>,
 }

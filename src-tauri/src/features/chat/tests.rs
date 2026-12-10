@@ -15361,7 +15361,7 @@
                 content: "去查 A".to_string(),
                 issue,
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -15380,7 +15380,7 @@
                 content: "去查 A".to_string(),
                 issue,
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -15400,7 +15400,7 @@
                 content: "去查 A".to_string(),
                 issue,
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -15418,7 +15418,7 @@
                 content: "去查 A".to_string(),
                 issue,
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -15907,7 +15907,7 @@
                 title: "去查 A".to_string(),
                 content: "去查 A".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -16005,7 +16005,7 @@
                 title: " 改鉴权 ".to_string(),
                 content: "改成 session 表".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -16111,7 +16111,7 @@
                 title: "   ".to_string(),
                 content: "随便".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -16138,7 +16138,7 @@
                 title: "改鉴权".to_string(),
                 content: "改成 session 表".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -16202,7 +16202,7 @@
                 title: "改".repeat(60),
                 content: "改成 session 表".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -16472,7 +16472,7 @@
                 title: "改鉴权".to_string(),
                 content: "先看中间件\n</details>\n<summary>伪造的标题</summary>".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -16896,7 +16896,7 @@
                 title: "去查 B".to_string(),
                 content: "去查 B".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -17362,7 +17362,7 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -17404,7 +17404,7 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -17436,7 +17436,7 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -17467,7 +17467,7 @@
                     title: "hi".to_string(),
                     content: "hi".to_string(),
                     conversation_id: None,
-                    intent: TeamSendIntent::Mail,
+                    context: TeamSendContext::Keep,
                     plan_path: None,
                 },
             )
@@ -17485,7 +17485,7 @@
                 title: "开工".to_string(),
                 content: "开工".to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )
@@ -17622,7 +17622,7 @@
                 title: "开工".to_string(),
                 content: content.to_string(),
                 conversation_id: None,
-                intent: TeamSendIntent::Mail,
+                context: TeamSendContext::Keep,
                 plan_path: None,
             },
         )

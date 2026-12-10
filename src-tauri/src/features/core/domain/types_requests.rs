@@ -321,7 +321,9 @@ struct RuntimeContext {
     /// 远程群聊当轮回复长度软约束（仅进程内传递，不进请求日志、不落盘）。
     #[serde(skip)]
     remote_im_reply_length_constraint: Option<RemoteImReplyLengthConstraint>,
-    /// 计划执行压缩分界消息：队长以 intent=plan 发信时携带，落盘时先于该事件的消息写入新块。
+    /// 全新上下文分界消息：队长以 `context=fresh` 发信时携带（有无计划文件都会带），
+    /// 落盘时先于该事件的消息写入新块。字段名沿用 `plan_compaction`：它承载所有
+    /// `context=fresh` 分界，不只是带计划文件的那种。
     /// 仅进程内传递；事件队列不落盘，重启后该批消息按普通邮件语义处理。
     #[serde(skip)]
     plan_compaction: Option<ChatMessage>,

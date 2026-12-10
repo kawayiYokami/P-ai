@@ -806,7 +806,7 @@ fn team_enqueue_message(
     team_enqueue_message_with_plan_compaction(state, target_conversation_id, message, mode, None)
 }
 
-/// 与 `team_enqueue_message` 相同，额外携带一条计划执行压缩分界。
+/// 与 `team_enqueue_message` 相同，额外携带一条全新上下文分界（`context=fresh` 时）。
 ///
 /// 分界挂在事件的 runtime_context 上（仅进程内），由 scheduler 落盘时写到该邮件之前。
 fn team_enqueue_message_with_plan_compaction(
@@ -1794,22 +1794,11 @@ fn builtin_team_send(
         .as_deref()
         .map(str::trim)
         .filter(|value| !value.is_empty());
-    match args.intent {
-        TeamSendIntent::Mail => {
-            if plan_path_arg.is_some() {
-                return Err(
-                    "intent=mail 时不要传 plan_path：要附带计划执行压缩请把 intent 设为 plan"
-                        .to_string(),
-                );
-            }
-        }
-        TeamSendIntent::Plan => {
-            if plan_path_arg.is_none() {
-                return Err(
-                    "intent=plan 时必须提供 plan_path：传计划 Markdown 文件的路径".to_string()
-                );
-            }
-        }
+    if args.context == TeamSendContext::Keep && plan_path_arg.is_some() {
+        return Err(
+            "context=keep 时不要传 plan_path：要在目标会话清空上下文并从计划文件开始执行，请把 context 设为 fresh"
+                .to_string(),
+        );
     }
     let persona_names = TeamPersonaNames::load(state);
     let member = team_find_active_member_by_role(
@@ -1838,27 +1827,34 @@ fn builtin_team_send(
         }
     }
     let body = content.to_string();
-    // 计划模式：在发信前把路径锁死。路径无效、文件不是 .md、目标由外部 CLI 自管上下文
-    // 都直接报错——宁可整封信不发，也不在目标会话留下「看起来压缩了其实没压缩」的状态。
+    // 全新上下文：在发信前把外部 CLI 与计划文件都锁死。目标由外部 CLI 自管上下文、
+    // 路径无效、文件不是 .md 都直接报错——宁可整封信不发，也不在目标会话留下
+    // 「看起来断了代其实没断」的状态。
     let mut plan_path_for_receipt: Option<String> = None;
-    let plan_compaction = match plan_path_arg {
-        Some(plan_path) => {
+    let fresh_plan_file = match args.context {
+        TeamSendContext::Keep => None,
+        TeamSendContext::Fresh => {
             if read_conversation_external_binding(state, member_conversation_id.trim()).is_some() {
                 return Err(format!(
-                    "「{display_name}」所在的会话由外部 CLI 自管上下文，计划压缩不适用；请改用 intent=mail，或先在该会话内手动清空上下文。"
+                    "「{display_name}」所在的会话由外部 CLI 自管上下文，无法插入全新上下文分界；请改用 context=keep，或先在该会话内手动清空上下文。"
                 ));
             }
-            let target_conversation = conversation_service_v2()
-                .get_conversation_metadata_record(state, member_conversation_id.trim())?;
-            let base_root =
-                terminal_default_workspace_for_conversation_resolved(state, Some(&target_conversation))
-                    .map(|workspace| workspace.path)
-                    .or_else(|_| plan_assistant_space_canonical(state))?;
-            let resolved = resolve_plan_file_for_conversation(&base_root, plan_path)?;
-            plan_path_for_receipt = Some(resolved.display_path.clone());
-            Some(resolved)
+            match plan_path_arg {
+                Some(plan_path) => {
+                    let target_conversation = conversation_service_v2()
+                        .get_conversation_metadata_record(state, member_conversation_id.trim())?;
+                    let base_root =
+                        terminal_default_workspace_for_conversation_resolved(state, Some(&target_conversation))
+                            .map(|workspace| workspace.path)
+                            .or_else(|_| plan_assistant_space_canonical(state))?;
+                    let resolved = resolve_plan_file_for_conversation(&base_root, plan_path)?;
+                    plan_path_for_receipt = Some(resolved.display_path.clone());
+                    Some(resolved)
+                }
+                // fresh 不带路径是合法用法：没计划文件也能清上下文，这封信就是任务说明。
+                None => None,
+            }
         }
-        None => None,
     };
     let message = team_system_message(
         body.clone(),
@@ -1872,14 +1868,18 @@ fn builtin_team_send(
         }),
     );
     let message_id = message.id.clone();
-    let plan_boundary = plan_compaction.map(|resolved| {
-        build_plan_execution_compaction_message(
+    let plan_boundary = match args.context {
+        TeamSendContext::Keep => None,
+        // fresh 无论有没有计划文件都落分界；没有计划文件，分界里就一个字都不提它。
+        TeamSendContext::Fresh => Some(build_context_fresh_compaction_message(
             &title,
             &body,
-            &resolved.display_path,
+            fresh_plan_file
+                .as_ref()
+                .map(|resolved| resolved.display_path.as_str()),
             &message_id,
-        )
-    });
+        )),
+    };
     team_enqueue_message_with_plan_compaction(
         state,
         &member_conversation_id,
@@ -1890,7 +1890,8 @@ fn builtin_team_send(
     // 这次指示之后队员若安静停下，产出要自动投回来：标记与锚点都落在这封信上。
     team_mark_member_pending_report(state, &member_conversation_id, &message_id);
     runtime_log_info(format!(
-        "[工具] 完成 任务=队长派话 智能体={display_name} 议题={issue_number} 计划执行={}",
+        "[工具] 完成 任务=队长派话 智能体={display_name} 议题={issue_number} 上下文={} 计划文件={}",
+        args.context.as_str(),
         plan_path_for_receipt.is_some()
     ));
     Ok(serde_json::json!({
@@ -1900,7 +1901,7 @@ fn builtin_team_send(
         "issueNumber": issue_number,
         "conversationId": member_conversation_id,
         "messageId": message_id,
-        "intent": args.intent.as_str(),
+        "context": args.context.as_str(),
         "planPath": plan_path_for_receipt,
         "note": issue_note,
     }))

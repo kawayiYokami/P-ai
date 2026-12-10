@@ -1026,39 +1026,64 @@ fn build_compaction_message(
     }
 }
 
-/// 计划执行压缩分界：摘要完全由队长邮件（标题 + 正文）和计划文件路径构成。
+/// 全新上下文分界：摘要完全由队长邮件（标题 + 正文）和可选计划文件路径构成。
 ///
 /// 与 `build_compaction_message` 分开实现：普通压缩的后文保留最近原始对话，
-/// 计划模式恰恰相反——目标会话从本条开始按全新上下文执行，不能复用那段会误导模型的说明。
+/// `context=fresh` 恰恰相反——目标会话从本条开始按全新上下文执行，不能复用那段会误导模型的说明。
 /// 不读计划文件正文，只携带路径，让目标会话自己按需读取。
-fn build_plan_execution_compaction_message(
+///
+/// 两种形态：
+/// - 带计划文件：摘要写明计划文件路径与执行要求，并追加 `<active_plans>` 供计划工具识别；
+/// - 不带计划文件（`context=fresh` 的合法用法，只清上下文）：一个字都不提计划文件与
+///   `<active_plans>`，否则模型会去找一个并不存在的计划。
+fn build_context_fresh_compaction_message(
     mail_title: &str,
     mail_body: &str,
-    plan_display_path: &str,
+    plan_display_path: Option<&str>,
     plan_mail_message_id: &str,
 ) -> ChatMessage {
     let title = mail_title.trim();
     let body = normalize_markdown_block(mail_body);
-    let plan_path = plan_display_path.trim();
-    let summary_note = "- 整理原因：队长下发执行计划，本会话从本条之后按全新上下文执行。\n\
-         - 本条之前的对话不再进入上下文；需要背景时以计划文件为准。\n\
-         - 摘要中的助手发言统一使用当前人格昵称表示。";
-    let sections = vec![
-        format!("## 摘要说明\n\n{}", normalize_markdown_block(summary_note)),
-        format!(
-            "## 摘要正文\n\n### 计划邮件\n\n标题：{}\n\n{}\n\n### 计划文件\n\n{}",
-            title, body, plan_path
+    let plan_path = plan_display_path
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let (summary_note, summary_body, execution_section) = match plan_path {
+        Some(plan_path) => (
+            "- 整理原因：队长下发执行计划，本会话从本条之后按全新上下文执行。\n\
+             - 本条之前的对话不再进入上下文；需要背景时以计划文件为准。\n\
+             - 摘要中的助手发言统一使用当前人格昵称表示。"
+                .to_string(),
+            format!(
+                "### 计划邮件\n\n标题：{}\n\n{}\n\n### 计划文件\n\n{}",
+                title, body, plan_path
+            ),
+            "- 计划正文不在摘要中：请先用读取文件工具打开上面的计划文件，再开始执行。\n\
+             - 执行完成后调用 plan(action=complete) 并传入对应 path。\n\
+             - 不要等待用户再次确认：这封邮件就是执行授权。"
+                .to_string(),
         ),
-        "## 执行要求\n\n\
-         - 计划正文不在摘要中：请先用读取文件工具打开上面的计划文件，再开始执行。\n\
-         - 执行完成后调用 plan(action=complete) 并传入对应 path。\n\
-         - 不要等待用户再次确认：这封邮件就是执行授权。"
-            .to_string(),
-        format!(
+        None => (
+            "- 整理原因：队长下发了新任务，本会话从本条之后按全新上下文执行。\n\
+             - 本条之前的对话不再进入上下文；任务背景都在下面的邮件里。\n\
+             - 摘要中的助手发言统一使用当前人格昵称表示。"
+                .to_string(),
+            format!("### 任务邮件\n\n标题：{}\n\n{}", title, body),
+            "- 这封邮件就是任务说明：直接按它开始执行，需要背景时再向队长追问。\n\
+             - 不要等待用户再次确认：这封邮件就是执行授权。"
+                .to_string(),
+        ),
+    };
+    let mut sections = vec![
+        format!("## 摘要说明\n\n{}", normalize_markdown_block(&summary_note)),
+        format!("## 摘要正文\n\n{}", summary_body),
+        format!("## 执行要求\n\n{}", normalize_markdown_block(&execution_section)),
+    ];
+    if let Some(plan_path) = plan_path {
+        sections.push(format!(
             "<active_plans>\n队长已下发以下计划文件。请读取该文件并开始执行；完成后调用 plan(action=complete) 并传入对应 path。\n<active_plan index=\"1\">\n{}\n</active_plan>\n</active_plans>",
             plan_path
-        ),
-    ];
+        ));
+    }
     ChatMessage {
         id: Uuid::new_v4().to_string(),
         role: "user".to_string(),
@@ -1074,9 +1099,10 @@ fn build_plan_execution_compaction_message(
                 "kind": "context_compaction",
                 "scene": "compaction",
                 "schemaVersion": SUMMARY_CONTEXT_MESSAGE_SCHEMA_VERSION,
+                // 分界标记沿用 plan_execution：它承载所有 context=fresh 分界，有无计划文件都一样。
                 "reason": "plan_execution",
                 "title": title,
-                "planPath": plan_path,
+                "planPath": plan_path.unwrap_or_default(),
                 "planMailMessageId": plan_mail_message_id.trim(),
             }
         })),
