@@ -279,6 +279,9 @@
               :mention-entries="mentionEntries"
               :selected-mentions="selectedMentions"
               :show-timeline-slot="canShowTimeline"
+              :show-team-button="Boolean(props.teamVisible)"
+              :team-members="teamMembers"
+              :team-member-avatar-url-map="props.personaAvatarUrlMap"
               @lock-workspace="$emit('lockWorkspace')" @open-branch-selection="openBranchSelectionMenu"
               @open-timer-create="openTimerCreateDialog"
               @open-delegate-selection="openDelegateSelectionMenu" @open-forward-selection="openForwardSelectionMenu"
@@ -288,6 +291,7 @@
               @open-run-summary="openRunSummaryPanel"
               @open-branch-from-current="openBranchFromCurrentMessage"
               @open-side-chat="selectChatRightPanelMode('sideChat')"
+              @select-team-member="$emit('openTeamMember', $event)"
               @add-mention="$emit('addMention', $event)"
               @remove-mention="$emit('removeMention', $event)"
             />
@@ -904,7 +908,19 @@
               />
             </template>
             <template v-if="(chatRightPanelMode === 'sideChat' || chatRightPanelMode === 'teamMember') && !activeSideConversationReadOnly" #tabTrailing>
+              <!-- 队员栏的加号是招募：点开列出可招募的智能体（队长已排掉），选中即建新队员会话；
+                   追问栏的加号仍是新建空白会话，两个面板各管各的 -->
+              <TeamRecruitMenu
+                v-if="chatRightPanelMode === 'teamMember'"
+                :options="props.createConversationAgentOptions"
+                :leader-agent-id="String(props.activeAgentId || '')"
+                :avatar-url-map="props.personaAvatarUrlMap"
+                :busy="Boolean(props.teamRecruitBusy)"
+                :error-text="String(props.teamRecruitError || '')"
+                @recruit="$emit('recruitTeamMember', $event)"
+              />
               <button
+                v-else
                 type="button"
                 class="btn btn-ghost btn-sm btn-circle"
                 :title="t('chat.sideChat.create')"
@@ -1136,6 +1152,7 @@ import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import ChatConversationSidebar from "../components/ChatConversationSidebar.vue";
 import ChatWorkspaceToolbar from "../components/ChatWorkspaceToolbar.vue";
+import TeamRecruitMenu from "../components/TeamRecruitMenu.vue";
 import ToolReviewSidebar from "../components/ToolReviewSidebar.vue";
 import ChatHomePanel from "../components/ChatHomePanel.vue";
 import type { LatestPlanSummary } from "../components/chat-home/HomePlanCard.vue";
@@ -1351,6 +1368,10 @@ const props = defineProps<{
   }>;
   /** 队员磁贴的头像来源：按 agentId 查，不在这里按人格名反查 */
   teamMemberAvatarUrlMap?: Record<string, string>;
+  /** 招募进行中：队员栏加号下拉据此禁用并显示进度 */
+  teamRecruitBusy?: boolean;
+  /** 上次招募失败的原因：非空时摊在下拉里，可直接重试 */
+  teamRecruitError?: string;
   createConversationAgentOptions: AgentPersonaOption[];
   recipientOptionsReady?: boolean;
   defaultCreateConversationAgentId: string;
@@ -1380,6 +1401,8 @@ const emit = defineEmits<{
   (e: "openSecretaryTile"): void;
   (e: "openTeamMember", conversationId: string): void;
   (e: "openTeamManagement"): void;
+  /** 队员栏加号下拉里选中某个智能体：招募成队员，由宿主调后端并回吐忙碌/错误状态 */
+  (e: "recruitTeamMember", agentId: string): void;
   (e: "sidePanelWidthsChange", value: { leftWidth: number; rightWidth: number }): void;
   (e: "sidePanelWidthsCommit", value: { leftWidth: number; rightWidth: number }): void;
   (e: "update:conversation-list-tab", value: "local" | "contact" | "timer"): void;

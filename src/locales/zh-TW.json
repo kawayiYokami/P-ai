@@ -2097,6 +2097,12 @@
       "blockTitle": "隊伍",
       "more": "更多",
       "busy": "正在執行",
+      "listHint": "隊友列表",
+      "recruitHint": "招募隊友",
+      "recruitTitle": "招募智能體",
+      "recruitEmpty": "沒有可招募的智能體",
+      "recruitBusy": "正在招募",
+      "recruitFailedGeneric": "招募沒有完成，請再試一次",
       "workingOn": "負責 {issue}",
       "state": {
         "busy": "忙碌",

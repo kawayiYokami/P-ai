@@ -215,10 +215,13 @@
         :team-visible="teamManageVisible"
         :team-members="teamMemberStatusItems"
         :team-member-avatar-url-map="chatPersonaAvatarUrlMap"
+        :team-recruit-busy="teamManageRecruiting"
+        :team-recruit-error="teamManageError"
         @open-side-chat-panel="openSideChatPanel"
         @open-secretary-tile="openSecretaryFromHome"
         @open-team-member="openTeamMemberFromHome"
         @open-team-management="openTeamManagement"
+        @recruit-team-member="recruitTeamMemberFromToolbar"
         @update:chat-input="updateChatInput"
         @add-mention="addChatMention"
         @remove-mention="removeChatMention"
@@ -1327,24 +1330,52 @@ function closeTeamManagement() {
   teamManageOpen.value = false;
 }
 
-async function handleTeamManageRecruit(agentIds: string[] | string) {
+/**
+ * 用户主动招募：逐个招募，失败即停并报错。
+ * 返回成功建出的队员会话 id（界面招募靠它切到新会话；工具入口不传时不关心返回值）。
+ */
+async function handleTeamManageRecruit(agentIds: string[] | string): Promise<string[]> {
   const conversationId = String(props.currentChatConversationId || "").trim();
   const targets = (Array.isArray(agentIds) ? agentIds : [agentIds])
     .map((id) => String(id || "").trim())
     .filter(Boolean);
-  if (!conversationId || targets.length === 0) return;
-  if (teamManageRecruiting.value) return;
+  if (!conversationId || targets.length === 0) return [];
+  if (teamManageRecruiting.value) return [];
   teamManageRecruiting.value = true;
   teamManageError.value = "";
+  const createdConversationIds: string[] = [];
   try {
     // 用户招募不受招募开关限制，逐个招募，失败即停并报错
     for (const agentId of targets) {
-      await invokeTauri("conversation.teamRecruit", { conversationId, agentId });
+      const output = await invokeTauri<{ conversationId?: string }>("conversation.teamRecruit", { conversationId, agentId });
+      const createdId = String(output?.conversationId || "").trim();
+      if (createdId) createdConversationIds.push(createdId);
     }
   } catch (error) {
     teamManageError.value = error instanceof Error ? error.message : String(error);
   } finally {
     teamManageRecruiting.value = false;
+  }
+  return createdConversationIds;
+}
+
+/**
+ * 队员栏加号下拉里选中某个智能体：走同一条招募命令，建好就直接切到那名队员的会话。
+ * 失败的可见反馈只有一处——原因经 teamManageError 原样摊在下拉里，面板不收起，原地可重试。
+ * 拿不到新会话 id 时刷新名册就留在列表（后端已广播名册变更），不猜目标会话。
+ */
+async function recruitTeamMemberFromToolbar(agentId: string) {
+  if (teamManageRecruiting.value) return;
+  const createdConversationIds = await handleTeamManageRecruit([agentId]);
+  const createdConversationId = String(createdConversationIds[0] || "").trim();
+  if (createdConversationId) {
+    openTeamMemberFromHome(createdConversationId);
+    return;
+  }
+  // 没建出会话、后端也没留下原因（比如当前会话还没激活）：不能静默收场，
+  // 补一条泛化提示，下拉保持打开，用户看得见也点得动重试。
+  if (!String(teamManageError.value || "").trim()) {
+    teamManageError.value = props.t("chat.teamMember.recruitFailedGeneric");
   }
 }
 

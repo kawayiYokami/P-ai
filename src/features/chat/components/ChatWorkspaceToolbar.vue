@@ -202,6 +202,61 @@
 
       <!-- 右侧组：监控与时间线放在同一个靠右容器里。两个 auto margin 会把剩余空白撕成两半，中间就空了 -->
       <div class="ml-auto flex min-w-0 items-center">
+        <!--
+          队友入口：点开就是队员列表（与首页磁贴同一套行样式），点一行直接在右栏打开他的会话。
+          没有名册的会话（群聊、追问）不显示这颗按钮，与首页队伍块的显隐口径一致。
+          浮层走 teleport：这条工具栏贴在聊天区底部、祖先有 overflow 裁剪，内联面板会被切掉。
+        -->
+        <EcallDropdown
+          v-if="showTeamButton"
+          v-model="teamPanelOpen"
+          teleport
+          placement="top"
+          :match-trigger-width="false"
+          root-class="w-auto min-w-0 shrink-0"
+          panel-class="w-64"
+        >
+          <template #trigger="{ toggle }">
+            <HoverTip :text="t('chat.teamMember.listHint')">
+              <button
+                type="button"
+                class="btn btn-sm btn-ghost btn-circle shrink-0"
+                data-team-entry-trigger
+                :aria-label="t('chat.teamMember.listHint')"
+                @click="toggle"
+              >
+                <AppIcon name="users" class="h-4 w-4" />
+              </button>
+            </HoverTip>
+          </template>
+          <template #default="{ close }">
+            <!-- 高度上限跟着面板可用空间走，短视口下列表在内部滚，不让面板的 overflow-hidden 切掉最后一行 -->
+            <div
+              class="flex flex-col"
+              style="max-height: min(16rem, calc(var(--ecall-dropdown-available-height, 20rem) - 2.25rem))"
+            >
+              <div class="shrink-0 truncate border-b border-base-300 px-2.5 py-1.5 text-xs font-medium text-base-content/60">
+                {{ t("chat.teamMember.title") }}
+              </div>
+              <OverlayScrollArea
+                v-if="teamMemberList.length"
+                class="min-h-0 flex-1"
+                scroller-class="ecall-toolbar-team-scroller"
+              >
+                <div class="px-1.5 py-1">
+                  <TeamMemberTileGrid
+                    :members="teamMemberList"
+                    :avatar-url-map="teamMemberAvatarUrlMap"
+                    @select-member="handleSelectTeamMember(close, $event)"
+                  />
+                </div>
+              </OverlayScrollArea>
+              <div v-else class="px-2.5 py-3 text-center text-xs text-base-content/50">
+                {{ t("chat.teamMember.empty") }}
+              </div>
+            </div>
+          </template>
+        </EcallDropdown>
         <SessionMonitorPill
           :delegates="delegateStatuses || []"
           :running-timer-count="runningTimerCount"
@@ -224,6 +279,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, useAttrs, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import HoverTip from "../../shared/components/HoverTip.vue";
+import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import type { ChatMentionEntry, ChatMentionTarget, ConversationDelegateStatusSummary, ShellWorkMode } from "../../../types/app";
 import { useChatComposerAppearance } from "../../shell/composables/use-chat-composer-appearance";
 import { useChatMessageAppearance, type ChatMarkdownLayout } from "../../shell/composables/use-chat-message-appearance";
@@ -238,6 +296,8 @@ import {
 import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
 import SessionControlItems from "./SessionControlItems.vue";
 import SessionMonitorPill from "./SessionMonitorPill.vue";
+import TeamMemberTileGrid from "./TeamMemberTileGrid.vue";
+import { teamMemberWorkRank, type TeamMemberTileItem } from "./team-member-tile";
 import SegmentedControl from "../../config/components/SegmentedControl.vue";
 
 defineOptions({
@@ -272,6 +332,12 @@ const props = withDefaults(defineProps<{
   mentionEntries?: ChatMentionEntry[];
   selectedMentions?: ChatMentionTarget[];
   showTimelineSlot?: boolean;
+  /** 当前会话能不能拥有名册：不能（群聊 / 追问）时不显示队友入口 */
+  showTeamButton?: boolean;
+  /** 队友入口的列表数据：与首页队员磁贴同一份 */
+  teamMembers?: TeamMemberTileItem[];
+  /** 队员头像来源：按 agentId 查 */
+  teamMemberAvatarUrlMap?: Record<string, string>;
 }>(), {
   showTimerCreateMenuItem: true,
   showDelegateMenuItem: true,
@@ -280,6 +346,9 @@ const props = withDefaults(defineProps<{
   showAutoPushMenuItem: true,
   showShareMenuItem: true,
   showOpenInBrowserButton: false,
+  showTeamButton: false,
+  teamMembers: () => [],
+  teamMemberAvatarUrlMap: () => ({}),
 });
 
 const emit = defineEmits<{
@@ -296,6 +365,7 @@ const emit = defineEmits<{
   (e: "openSideChat"): void;
   (e: "addMention", value: ChatMentionTarget): void;
   (e: "removeMention", value: { agentId: string }): void;
+  (e: "selectTeamMember", conversationId: string): void;
 }>();
 
 const attrs = useAttrs();
@@ -332,6 +402,33 @@ const showBranchMenuItem = computed(() => props.showBranchMenuItem);
 const showForwardMenuItem = computed(() => props.showForwardMenuItem);
 const showAutoPushMenuItem = computed(() => props.showAutoPushMenuItem);
 const showShareMenuItem = computed(() => props.showShareMenuItem);
+
+/* ==================== 队友入口 ==================== */
+const teamPanelOpen = ref(false);
+
+/**
+ * 队友列表：与首页队伍块同一套排序（调度中/有议题的排前面，同档保持招募顺序）。
+ * 没有会话 id 的条目直接丢掉，那一行点开也没有目标。
+ */
+const teamMemberList = computed(() => {
+  const indexed = (Array.isArray(props.teamMembers) ? props.teamMembers : [])
+    .filter((member) => String(member?.conversationId || "").trim())
+    .map((member, index) => ({ member, index }));
+  indexed.sort((a, b) =>
+    teamMemberWorkRank(a.member) - teamMemberWorkRank(b.member)
+    || a.index - b.index,
+  );
+  return indexed.map((entry) => entry.member);
+});
+
+/** 点某一队员：先收起面板再抛事件，打开哪个面板由上层决定 */
+function handleSelectTeamMember(close: () => void, conversationId: string) {
+  const id = String(conversationId || "").trim();
+  if (!id) return;
+  close();
+  emit("selectTeamMember", id);
+}
+
 type SubmenuKey = "branch" | "interaction" | "appearance";
 const activeSubmenu = ref<SubmenuKey | null>(null);
 /** details 原生展开/收起与 activeSubmenu 双向同步，保证同时只展开一组 */
@@ -412,3 +509,10 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointerdown", handleGlobalPointerDown, true);
 });
 </script>
+
+<style scoped>
+/* 队友列表的滚动区要撑满面板给的高度，否则列表按内容涨高、外层再裁它 */
+:deep(.ecall-toolbar-team-scroller) {
+  height: 100%;
+}
+</style>

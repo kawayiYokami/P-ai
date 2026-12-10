@@ -1959,6 +1959,12 @@
       "blockTitle": "Team",
       "more": "More",
       "busy": "Running",
+      "listHint": "Team members",
+      "recruitHint": "Recruit a teammate",
+      "recruitTitle": "Recruit an agent",
+      "recruitEmpty": "No agents available to recruit",
+      "recruitBusy": "Recruiting",
+      "recruitFailedGeneric": "Recruiting did not finish. Please try again.",
       "workingOn": "Owns {issue}",
       "state": {
         "busy": "Busy",
