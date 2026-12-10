@@ -179,11 +179,40 @@ struct TeamDismissMemberToolArgs {
     conversation_id: Option<String>,
 }
 
+/// 队员这封信的性质：干完了的汇报，还是卡住了的提问。队长侧只对汇报催议题更新。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum TeamReportIntent {
+    /// 汇报：活干完了，或已有阶段结论。
+    Report,
+    /// 提问：被卡住了，需要队长定夺。
+    Question,
+}
+
+impl Default for TeamReportIntent {
+    fn default() -> Self {
+        Self::Report
+    }
+}
+
+impl TeamReportIntent {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Report => "report",
+            Self::Question => "question",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamReportToolArgs {
     /// 邮件标题，必填。它就是正文第一行（`# 标题`），同时单列进 meta 供 `team_read` 回报。
     title: String,
     content: String,
+    /// 可选。report = 汇报（默认，活干完了或已有阶段结论）；question = 提问
+    /// （被卡住了、需要队长定夺）。不传按 report 处理，老调用行为不变。
+    #[serde(default)]
+    intent: TeamReportIntent,
 }
 
 /// 队长查队员最近的发言。`role` 与 `conversation_id` 二选一。

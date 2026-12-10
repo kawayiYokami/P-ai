@@ -829,22 +829,49 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             ))
         }
         "team_report" => {
-            let leader = value_string(value, "leaderConversationId").unwrap_or_default();
-            let message_id = value_string(value, "messageId").unwrap_or_default();
-            Some(format!(
-                "leaderConversationId: {leader}\nmessageId: {message_id}\n汇报已送达队长当前轮次，队长将结合结论决定后续安排；本轮汇报已完成，请向用户输出清晰、简洁的阶段进展或结论总结。"
-            ))
+            // intent 只在内部 JSON 里路由分支，不外显成字段名，落在句意里：
+            // 提问是把问题抛上来等定夺，不能让队员当成已完成去收尾总结。
+            // 老回执没有 intent 字段时按汇报处理（缺省即 report）。
+            if value_string(value, "intent").as_deref() == Some("question") {
+                Some(
+                    "提问已落到队长当前轮次，正在等队长回应。不要自行收尾，不要重复提问，也不要接着往下推，停在这里等他的定夺。"
+                        .to_string(),
+                )
+            } else {
+                let issue = value.get("issueNumber").and_then(Value::as_u64);
+                let issue_title = value_string(value, "issueTitle").unwrap_or_default();
+                let issue_segment = match issue {
+                    Some(number) if !issue_title.is_empty() => {
+                        format!("并挂在议题 #{number}「{issue_title}」上")
+                    }
+                    Some(number) => format!("并挂在议题 #{number} 上"),
+                    None => "有在办议题就随信带编号与状态，没有则无需更新".to_string(),
+                };
+                Some(format!(
+                    "汇报已落到队长当前轮次，{issue_segment}。本轮汇报已完成，请向用户输出清晰、简洁的阶段进展或结论总结，不要重复提交同一份汇报。"
+                ))
+            }
         }
         "team_model" => {
             // list 有 window，share 有 ok：两套返回值的判据就在这一个字段上。
             if value.get("window").is_some() {
                 let window = value_string(value, "window").unwrap_or_default();
-                let mut lines = vec![format!("window: {window}")];
+                let window_label = match window.as_str() {
+                    "24h" => "近 24 小时",
+                    "7d" => "近 7 天",
+                    "empty" => "最近无记录",
+                    _ => "近期",
+                };
                 let models = receipt_array(value, "models");
+                let mut lines = Vec::new();
                 if models.is_empty() {
-                    lines.push("models: 无".to_string());
+                    lines.push(format!("当前没有可用模型记录（{window_label}）。"));
+                    lines.push(
+                        "下一步可继续让队员使用现有模型；要指定模型推送，需先让该模型产生成功请求并拿到短 ID。"
+                            .to_string(),
+                    );
                 } else {
-                    lines.push("models:".to_string());
+                    lines.push(format!("可用模型 {} 个（{window_label}）：", models.len()));
                     for model in models {
                         let short = model.get("shortId").and_then(Value::as_u64);
                         let name = value_string(model, "modelName").unwrap_or_default();
@@ -854,11 +881,6 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                             .and_then(Value::as_f64)
                             .unwrap_or(0.0);
                         let requests = model.get("requests").and_then(Value::as_u64).unwrap_or(0);
-                        let scored = model
-                            .get("scoredRequests")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0);
-                        let tokens = model.get("tokens").and_then(Value::as_u64).unwrap_or(0);
                         let pushable = model
                             .get("pushable")
                             .and_then(Value::as_bool)
@@ -868,49 +890,60 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                             None => "#-".to_string(),
                         };
                         lines.push(format!(
-                            "- {id} {provider}/{name} 成功率 {:.1}%（{requests} 次请求，{scored} 次计分，{tokens} token）{}",
+                            "- {id} {provider}/{name} 成功率 {:.1}%（{requests} 次请求）{}",
                             rate * 100.0,
                             if pushable { " 可推" } else { " 不可推" }
                         ));
                     }
-                }
-                let excluded = receipt_array(value, "excluded");
-                if !excluded.is_empty() {
-                    lines.push("excluded:".to_string());
-                    for item in excluded {
-                        let name = value_string(item, "modelName").unwrap_or_default();
-                        let provider = value_string(item, "provider").unwrap_or_default();
-                        let auth = item
-                            .get("authFailures")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0);
-                        let param = item
-                            .get("paramFailures")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0);
-                        let overflow = item
-                            .get("contextOverflowFailures")
-                            .and_then(Value::as_u64)
-                            .unwrap_or(0);
-                        lines.push(format!(
-                            "- {provider}/{name}: 鉴权 {auth}，参数 {param}，超长 {overflow}"
-                        ));
+                    let excluded = receipt_array(value, "excluded");
+                    if !excluded.is_empty() {
+                        lines.push("未计入成功率的失败：".to_string());
+                        for item in excluded {
+                            let name = value_string(item, "modelName").unwrap_or_default();
+                            let provider = value_string(item, "provider").unwrap_or_default();
+                            let auth = item
+                                .get("authFailures")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            let param = item
+                                .get("paramFailures")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            let overflow = item
+                                .get("contextOverflowFailures")
+                                .and_then(Value::as_u64)
+                                .unwrap_or(0);
+                            lines.push(format!(
+                                "- {provider}/{name}：鉴权 {auth}，参数 {param}，超长 {overflow}"
+                            ));
+                        }
                     }
+                    lines.push(
+                        "下一步用 team_model(action=share, model_short_id=N) 推送，N 就是上面的 #N；#- 表示没有可用短 ID、不能按 ID 推送，不要猜配置 id。"
+                            .to_string(),
+                    );
                 }
-                if let Some(note) = value_string(value, "note") {
-                    lines.push(format!("note: {note}"));
-                }
-                lines.push(
-                    "（仅查询统计与可推状态，未修改队长或队员当前模型，对用户无副作用；请按需选用可用模型调用 team_model(action=share) 推送，若全空且需推送可直接不传 model_short_id 推队长当前生效模型或检查配置。）".to_string(),
-                );
                 Some(lines.join("\n"))
             } else {
-                let display = value_string(value, "displayName").unwrap_or_default();
-                let previous = value_string(value, "previousModelApiConfigId").unwrap_or_default();
-                let current = value_string(value, "modelApiConfigId").unwrap_or_default();
-                let timing = value_string(value, "effectiveTiming").unwrap_or_default();
+                let display = value_string(value, "displayName")
+                    .or_else(|| value_string(value, "role"))
+                    .unwrap_or_else(|| "目标队员".to_string());
+                let model = value_string(value, "modelName")
+                    .or_else(|| {
+                        value_string(value, "modelApiConfigId").map(|id| {
+                            let name = id.split("::").nth(1).map(str::trim).unwrap_or("");
+                            if name.is_empty() { id } else { name.to_string() }
+                        })
+                    })
+                    .filter(|text| !text.trim().is_empty())
+                    .unwrap_or_else(|| "新模型".to_string());
+                let timing = match value_string(value, "effectiveTiming").as_deref() {
+                    Some("after_current_round") => "当前这一轮结束后生效",
+                    Some("next_dispatch") => "下一次调度生效",
+                    _ => "后续轮次生效",
+                };
                 Some(format!(
-                    "ok: true\ndisplayName: {display}\npreviousModelApiConfigId: {previous}\nmodelApiConfigId: {current}\neffectiveTiming: {timing}\n目标队员模型配置已更新，将于 {timing} 生效（队员正忙则等当前轮次结束，空闲则下一轮调度生效），用户后续交互将使用新配置；请继续当前编排，无需在正文重复罗列配置 ID，若会话仍异常且推模型无效再考虑 team_dismiss_member。"
+                    "已把 {display} 的模型切到 {model}，{timing}；继续当前编排即可，这一轮不用等它生效。"
                 ))
             }
         }

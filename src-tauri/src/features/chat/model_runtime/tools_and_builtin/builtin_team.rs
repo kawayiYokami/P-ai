@@ -904,7 +904,13 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
             title: title.clone(),
         }),
     );
-    attach_team_member_report_hidden_prompt(&mut message, &display_name, conversation_id, &title);
+    attach_team_member_report_hidden_prompt(
+        &mut message,
+        &display_name,
+        conversation_id,
+        &title,
+        &TeamReportPromptKind::Legacy,
+    );
     // 投递形态取引导：队员这一轮已经挂了，队长此刻就该知道，排队会等到本轮收口之后才被消费。
     match team_enqueue_message(state, &leader_conversation_id, message, "guided") {
         Ok(()) => runtime_log_info(format!(
@@ -1178,6 +1184,7 @@ fn team_forward_member_stop_report(state: &AppState, conversation_id: &str, roun
         &role,
         conversation_id,
         &mail_title,
+        &TeamReportPromptKind::Legacy,
     );
     let outcome = team_enqueue_message(state, &leader_conversation_id, message, "guided");
     match outcome {
@@ -1443,6 +1450,17 @@ fn builtin_team_info(
     Ok(output)
 }
 
+/// 队员→队长这封信在队长侧的提醒形态。
+///
+/// 系统兜底的两条路径（停下转发、失败通知）没有意图可选，保持原文不动——
+/// 失败通知尤其不能谎报「已完成」。只有队员主动 `team_report` 按 `intent` 分：
+/// 汇报附上绑定的在办议题并催更新；提问只说被卡住，不带议题、不催更新。
+enum TeamReportPromptKind<'a> {
+    Legacy,
+    Completed(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
+    Question,
+}
+
 /// 队员→队长汇报的隐藏提醒正文：只进模型上下文，不进正文。
 ///
 /// 三条投递路径（主动汇报、停下兜底转发、失败通知）统一挂这一段；队长→队员的
@@ -1452,17 +1470,65 @@ fn team_member_report_hidden_prompt(
     display_name: &str,
     member_conversation_id: &str,
     title: &str,
+    kind: &TeamReportPromptKind,
 ) -> String {
+    let opening = match kind {
+        TeamReportPromptKind::Legacy => format!(
+            "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。",
+            display_name.trim(),
+            member_conversation_id.trim(),
+            title.trim()
+        ),
+        TeamReportPromptKind::Completed(_) => format!(
+            "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。这个队员已经完成工作 / 交回了阶段结论。",
+            display_name.trim(),
+            member_conversation_id.trim(),
+            title.trim()
+        ),
+        TeamReportPromptKind::Question => format!(
+            "[系统提醒] 队员 {}（{}）刚发来提问，标题是「{}」。这个队员被卡住了，等你定夺。",
+            display_name.trim(),
+            member_conversation_id.trim(),
+            title.trim()
+        ),
+    };
+    let issue_line: Option<String> = match kind {
+        TeamReportPromptKind::Legacy => {
+            Some("回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）。".to_string())
+        }
+        TeamReportPromptKind::Completed(Some(issue)) => {
+            let issue_title = issue.title.trim();
+            if issue_title.is_empty() {
+                Some(format!(
+                    "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}，当前状态是 `{}`，请及时更新议题状态。",
+                    issue.number,
+                    issue.status.trim()
+                ))
+            } else {
+                Some(format!(
+                    "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}「{}」，当前状态是 `{}`，请及时更新议题状态。",
+                    issue.number,
+                    issue_title,
+                    issue.status.trim()
+                ))
+            }
+        }
+        // 没绑议题时把话说全，不拼空编号。
+        TeamReportPromptKind::Completed(None) => {
+            Some("该队员未绑定议题，没有议题状态需要更新。".to_string())
+        }
+        TeamReportPromptKind::Question => None,
+    };
+    let issue_segment = issue_line
+        .as_deref()
+        .map(|line| format!("\n{line}"))
+        .unwrap_or_default();
     format!(
-        "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。\n\
+        "{opening}\n\
          他在等你处理这一步，不是给你参考。\n\
-         请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。\n\
-         回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）。\n\
+         请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。{issue_segment}\n\
          内容就在这条消息里，不要再用 `team_read` 复读同一封。\n\
          用户对这件事的直接指令优先于本提醒。",
-        display_name.trim(),
-        member_conversation_id.trim(),
-        title.trim()
     )
 }
 
@@ -1473,10 +1539,11 @@ fn attach_team_member_report_hidden_prompt(
     display_name: &str,
     member_conversation_id: &str,
     title: &str,
+    kind: &TeamReportPromptKind,
 ) {
     if let Some(provider_meta) = message.provider_meta.as_mut() {
         provider_meta["hiddenPromptText"] = serde_json::json!(
-            team_member_report_hidden_prompt(display_name, member_conversation_id, title)
+            team_member_report_hidden_prompt(display_name, member_conversation_id, title, kind)
         );
     }
 }
@@ -1513,7 +1580,33 @@ fn builtin_team_report(
             title: title.clone(),
         }),
     );
-    attach_team_member_report_hidden_prompt(&mut message, &role, &meta.id, &title);
+    // 汇报才附议题：绑定不在 `team_send` 的 issue 参数上（那只校验存在、回执回显，
+    // 不落库），持久绑定在看板议题的 assignee.member_number 上；按 membership 的
+    // 全队编号取在办议题，多条时取编号最小那条（`active_issue_for_member` 既有口径，
+    // 与会话概览同源）。提问不查、不附、不催更新。
+    let mut kanban_session = crate::kanban::KanbanSession::new();
+    let active_issue = if args.intent == TeamReportIntent::Report {
+        kanban_session.active_issue_for_member(
+            state,
+            &membership.leader_conversation_id,
+            membership.number,
+        )
+    } else {
+        None
+    };
+    let prompt_kind = match args.intent {
+        TeamReportIntent::Report => {
+            TeamReportPromptKind::Completed(active_issue.as_ref())
+        }
+        TeamReportIntent::Question => TeamReportPromptKind::Question,
+    };
+    attach_team_member_report_hidden_prompt(
+        &mut message,
+        &role,
+        &meta.id,
+        &title,
+        &prompt_kind,
+    );
     let message_id = message.id.clone();
     team_enqueue_message(state, &membership.leader_conversation_id, message, "guided").map_err(
         |err| format!("提交汇报失败（{err}），汇报未送达队长，用户侧尚未收到本轮汇报；请稍后重试，若持续失败则向用户说明当前汇报受阻。"),
@@ -1521,11 +1614,18 @@ fn builtin_team_report(
     // 队员已经自己汇报过：清掉待汇报标记，同一件事不再由兜底再投一遍。
     team_clear_member_pending_report(state, &meta.id);
     runtime_log_info(format!(
-        "[工具] 完成 任务=队员汇报 智能体={role}"
+        "[工具] 完成 任务=队员汇报 智能体={role} 意图={}",
+        args.intent.as_str()
     ));
+    // 回执带 intent 只供内部格式化分支（`runtime_abstractions` 按它选句意），
+    // 不外显成字段名给队员看；issueNumber/issueTitle 同理，只在汇报且绑了在办
+    // 议题时有值，提问恒为 null——队长侧的催更新句不经这条回执出现。
     Ok(serde_json::json!({
         "leaderConversationId": membership.leader_conversation_id,
         "messageId": message_id,
+        "intent": args.intent.as_str(),
+        "issueNumber": active_issue.as_ref().map(|issue| issue.number),
+        "issueTitle": active_issue.as_ref().map(|issue| issue.title.trim().to_string()),
     }))
 }
 
@@ -1881,7 +1981,7 @@ fn builtin_team_send(
         }
     }
     let body = content.to_string();
-    // 全新上下文：在发信前把外部 CLI 与计划文件都锁死。目标由外部 CLI 自管上下文、
+    // 全新上下文：在发信前把外部智能体与计划文件都锁死。目标由外部智能体自管上下文、
     // 路径无效、文件不是 .md 都直接报错——宁可整封信不发，也不在目标会话留下
     // 「看起来断了代其实没断」的状态。
     let mut plan_path_for_receipt: Option<String> = None;
@@ -1890,7 +1990,7 @@ fn builtin_team_send(
         TeamSendContext::Fresh => {
             if read_conversation_external_binding(state, member_conversation_id.trim()).is_some() {
                 return Err(format!(
-                    "「{display_name}」由外部 CLI 自管上下文，无法插入全新上下文分界，未投递消息，对用户无影响；请改用 context=keep 发送，或引导用户在外部会话内手动清空上下文。"
+                    "「{display_name}」由外部智能体自管上下文，无法插入全新上下文分界，未投递消息，对用户无影响；请改用 context=keep 发送，或引导用户在外部会话内手动清空上下文。"
                 ));
             }
             match plan_path_arg {

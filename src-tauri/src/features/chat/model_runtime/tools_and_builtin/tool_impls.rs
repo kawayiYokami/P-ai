@@ -1805,7 +1805,7 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_send",
-            "向指定队员发送 Markdown 邮件（标题 + 正文）以派发任务、补充背景或纠偏，消息会在对方执行完当前工具后插入并生效；任务完成或失败会自动通知并唤醒你，不要用 shell 轮询等待。title 始终露在界面折叠块表头，扫一眼须知要做什么；content 默认收起可长写，细节放正文。context=keep（默认）继承原有上下文，此时禁止传 plan_path；context=fresh 会插入全新上下文分界并清空目标原有对话、todo 与已加载 MCP 工具名单，同批后续引导顺延至下一轮，仅适合按新计划或全新起点重做，严禁对外部 CLI 智能体使用（外部 CLI 自管上下文，传 fresh 会直接报错）。plan_path 仅校验文件存在、.md 后缀与 ≤512 KiB 大小，不读正文，计划内容应写进文件而非塞进 content。",
+            "可续发的邮件：向已在队里的队员发送 Markdown 邮件派活、补背景或纠偏，同一队员可反复发信、方向能中途改，代价是它在一条会持续演进的会话里工作、上下文一直留着。消息会在对方执行完当前工具后插入并生效；任务完成或失败会自动通知并唤醒你，不要用 shell 轮询等待。context=fresh 仅适合按新计划或全新起点重做，严禁对外部智能体使用。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1846,12 +1846,13 @@ impl RuntimeToolMetadata for BuiltinTeamReportTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_report",
-            "队员向队长提交 Markdown 汇报（标题 + 正文），消息会立刻插入队长当前轮次并触发队长处理；尚无明确阶段结论时不要提前汇报。title 位于界面折叠块表头、始终可见，需一行写清结论，不要写成笼统的「汇报」；content 默认收起可长写，放背景、现状、结论与下一步计划。",
+            "队员向队长提交 Markdown 汇报（标题 + 正文），消息会立刻插入队长当前轮次并触发队长处理；尚无明确阶段结论时不要提前汇报（确实卡住需要队长定夺时改用 intent=question 提问，不要把提问包装成汇报）。title 位于界面折叠块表头、始终可见，需一行写清结论，不要写成笼统的「汇报」；content 默认收起可长写，放背景、现状、结论与下一步计划。",
             serde_json::json!({
               "type": "object",
               "properties": {
                 "title": { "type": "string", "description": "汇报标题，必填。界面折叠块始终可见的首行，一行写清结论（建议 ≤20 字）。正例：\"鉴权方案已定两份，等选\"；反例：\"汇报\"。" },
-                "content": { "type": "string", "description": "汇报正文，必填，可长写。包含背景、现状、结论与下一步打算。正例：\"已完成调研，方案 A... 方案 B...\"；反例：\"\"。" }
+                "content": { "type": "string", "description": "汇报正文，必填，可长写。包含背景、现状、结论与下一步打算。正例：\"已完成调研，方案 A... 方案 B...\"；反例：\"\"。" },
+                "intent": { "type": "string", "enum": ["report", "question"], "description": "可选：report=汇报（默认，活干完了或已有阶段结论，队长会据此更新议题状态）；question=提问（被卡住了、需要队长定夺）。不传按 report 处理；尚无明确阶段结论且也不是在提问时不要调用本工具。正例：\"question\"；反例：\"ask\"。" }
               },
               "required": ["title", "content"],
               "additionalProperties": false
@@ -2045,15 +2046,14 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "delegate",
-            r#"把一份活交给子智能体或外部智能体，在它自己的上下文里跑完，把结果交回来。它看不到你这个会话的对话。
-委托是一次性的：跑完会话就销毁，回来问不了、中途改不了方向，所以它需要的一切都得写在这一次调用里。
+            r#"一次性委托：把一份活交给子智能体或外部智能体，在它自己的上下文里跑完并把结论交回即结束；它看不到你这个会话的对话，中途也补不了话、改不了方向，所以需要的一切都必须在这一次调用里写全。
 
 **何时用**（`targetAgent` 必填，照抄「当前可用智能体」名单里的名字或 id）：
 
 - `explore`（子智能体）—— 只读探索代码库：按模式找文件、用正则搜代码、读文件分析。要改文件不要用它（它被固定提示词禁止编辑）。需要按模式找文件（例：src/components/**/*.tsx）、按关键词搜代码（例："API endpoints"）或回答代码库问题时用它；调用时写明详略程度：quick 只做基本搜索，medium 一般探索，very thorough 跨多处、多种命名约定全面查。结论带绝对路径。
 - `reviewer`（子智能体）—— 审查一次改动，给出问题清单。对象是工作区改动（含未跟踪文件）、当前分支相对基线的差异、某次提交或一段说明。只报这次改动引入的、具体可修的问题；不报旧账，不报"可能影响别处"这种没有实据的。宁缺勿滥，没查出问题也要明说。一条问题一条，标题带 [P0]–[P3]，文件:行号要给，行范围尽量短。
 - `worker`（子智能体）—— 有标准流程、有多个被处理对象、需要并行走流程时用。调用时写明三样：标准流程（每一步做什么）、交付格式、这次带哪几个对象（例：一批图片的路径、一批模块名、一批待改文件）。一个 worker 只处理 1~3 个对象，对象多就一条消息发多个调用，各带各的对象并行走流程。
-- 外部智能体（CLI）—— 名单里「外部智能体」那一行的智能体：只收到 `prompt` 原文，子智能体的固定提示词不会附带给它，所以委派给它时要把要求全写进 `prompt`。同名时用名单里跟在名字后面的 id。
+- 外部智能体 —— 名单里「外部智能体」那一行的智能体：只收到 `prompt` 原文，子智能体的固定提示词不会附带给它，所以委派给它时要把要求全写进 `prompt`。同名时用名单里跟在名字后面的 id。
 
 **何时不用**：
 
