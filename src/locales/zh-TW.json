@@ -1820,7 +1820,7 @@
       "compact": { "label": "壓縮上下文", "description": "先壓縮本輪上下文再繼續，丟掉不再需要的內容" },
       "teamwork": { "label": "組隊協作", "description": "按需要招募隊員，分工推進並逐一回報" },
       "automation": { "label": "背景自動化", "description": "交代一件要等的事，它在背景定時查看，一滿足就主動來叫你" },
-      "paiGuide": { "label": "PAI 使用說明", "description": "先讀 pai-guide 技能，再按它回答與操作" },
+      "paiGuide": { "label": "PAI 使用說明", "description": "不知道怎麼用 PAI 就選它：能做什麼、概念怎麼理解、下一步該點哪" },
       "skillBadge": "技能",
       "empty": "沒有匹配的指令",
       "remove": "移除指令"
