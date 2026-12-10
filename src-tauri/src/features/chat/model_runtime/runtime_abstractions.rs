@@ -1078,7 +1078,7 @@ mod runtime_tool_result_tests {
                     {
                         "role": "莫娜",
                         "displayName": "莫娜 #1",
-                        "seq": 1,
+                        "number": 1,
                         "duty": "查资料",
                         "status": "active",
                         "state": "idle",
@@ -1088,7 +1088,7 @@ mod runtime_tool_result_tests {
                     {
                         "role": "莫娜",
                         "displayName": "莫娜 #2",
-                        "seq": 2,
+                        "number": 2,
                         "duty": "写文档",
                         "status": "active",
                         "state": "idle",

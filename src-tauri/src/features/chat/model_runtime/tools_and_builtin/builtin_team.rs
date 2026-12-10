@@ -119,7 +119,7 @@ pub(crate) fn team_member_prompt_rule_block(
         .get_conversation_meta(state, conversation.id.trim())
         .ok()?;
     let membership = meta.team.membership.as_ref()?;
-    let role = team_membership_display_name(state, membership, &meta.agent_id);
+    let role = team_membership_display_name(state, membership);
     if role.trim().is_empty() {
         return None;
     }
@@ -253,13 +253,12 @@ fn team_resolve_persona<'a>(
     }
 }
 
-/// 招募前置校验：队长不能把自己招成队员；内置人格一人一席。
+/// 招募前置校验：队长不能把自己招成队员。
 ///
-/// 同一智能体的多实例只对外部智能体开放（外部 CLI 执行，各自会话互不干扰）；
-/// 内置人格仍是一人一席，队里已有同一 `agent_id` 的在队队员时拒绝。旧条目没有
-/// `agent_id` 时按名册里的人格名（去历史编号前缀）认人。
+/// 同一智能体可以在队里有多名队员（各自独立的追问会话，靠全队编号在名册里区分），
+/// 不再限制「一人一席」。这里唯一的拦截是队长本人：队长的人格已经占着这个会话，
+/// 再把同人格招成队员只会让寻址（裸人格名）和汇报署名分不清谁是对谁。
 fn team_ensure_can_recruit(
-    state: &AppState,
     leader: &ConversationMetaView,
     persona_id: &str,
     persona_name: &str,
@@ -268,26 +267,6 @@ fn team_ensure_can_recruit(
     if !persona_id.is_empty() && leader.agent_id.trim() == persona_id {
         return Err(format!(
             "你自己就是「{persona_name}」；队长不能把自己招成队员"
-        ));
-    }
-    if persona_id.is_empty() || delegate_external_spec(state, persona_id).is_some() {
-        return Ok(());
-    }
-    let persona_name = persona_name.trim();
-    let already_in_team = leader.team.members.iter().any(|member| {
-        if member.status.trim() != TEAM_MEMBER_STATUS_ACTIVE {
-            return false;
-        }
-        let stored = member.agent_id.trim();
-        if stored.is_empty() {
-            strip_legacy_member_number_prefix(&member.name) == persona_name
-        } else {
-            stored == persona_id
-        }
-    });
-    if already_in_team {
-        return Err(format!(
-            "队伍里已经有「{persona_name}」这名队员了；队伍里每个人都要是不同的智能体"
         ));
     }
     Ok(())
@@ -303,10 +282,9 @@ fn team_has_active_member(team: &TeamState) -> bool {
 
 // ==================== 角色：队员的对外身份 ====================
 //
-// 同一个智能体可以在同一支队伍里有多名队员。对外名字按「同一智能体的第几个」加后缀：
-// 外部智能体第 1 个也带编号（`莫娜 #1`、`莫娜 #2`）；内置人格不开放多实例，保持裸名。
-// `number` 仍是全队内部流水号（回滚、议题归属用），`seq` 才是这个对外编号；
-// 两者语义不同，不能互相顶替。身份主键始终是队员会话的 `conversation_id`。
+// 同一个智能体可以在同一支队伍里有多名队员。对外名字按「全队编号」加后缀：
+// 每名队员从第 1 名起就有号（`李工 #1`、`莫娜 #2`……），请离后编号原样保留、不复用。
+// 编号在名册里就是 `number` 本身（全队单调递增、不回收）；身份主键始终是队员会话的 `conversation_id`。
 
 /// 人格名表：agent_id → 人格显示名。一次工具调用只读一次人格快照，队员逐个查表。
 struct TeamPersonaNames(Vec<(String, String)>);
@@ -366,68 +344,51 @@ fn strip_legacy_member_number_prefix(name: &str) -> String {
     tail.to_string()
 }
 
-/// 队员的对外编号：旧数据没有 seq（0）按第 1 个处理。
-fn team_member_seq(member: &TeamMemberEntry) -> u32 {
-    if member.seq == 0 {
-        1
-    } else {
-        member.seq
-    }
-}
-
-/// 按人格名和编号拼对外名字。外部智能体第 1 个也带编号（`莫娜 #1`）；
-/// 内置人格不开放多实例，保持裸名。
-fn team_display_name_with_seq(base_name: &str, seq: u32, is_external: bool) -> String {
+/// 按人格基名和全队编号拼对外名字：第 1 名起就带编号（`莫娜 #1`）。
+/// number=0（未分配的占位/残缺条目）不拼后缀，只有裸人格名。
+fn team_display_name_with_number(base_name: &str, number: u32) -> String {
     let base_name = base_name.trim();
-    let seq = seq.max(1);
-    if is_external {
-        format!("{base_name} #{seq}")
-    } else {
+    if number == 0 {
         base_name.to_string()
+    } else {
+        format!("{base_name} #{number}")
     }
 }
 
-/// 落库显示名去掉我们自己追加的「 #N」，还原成人格基名。
-/// 后缀必须等于该条目当前的 seq 才剥，避免把人名里自带的 `#数字` 吃掉。
+/// 落库显示名去掉我们追加过的「 #N」，还原成人格基名。
+/// 存量条目的 display_name 是按 per-agent `seq` 写的（如 `莫娜 #1`），
+/// 跟当前全队 `number` 对不上时也不能原样拼，避免 `莫娜 #1 #2` 双编号：
+/// 只要尾部是「 #纯数字」，就剥掉它，显示层会按当前 number 重新拼
+/// （`display_name` 只在招募时写过，只是渲染缓存，用户没法在名册里编辑它）。
 fn team_display_base_name(member: &TeamMemberEntry) -> String {
     let stored = member.display_name.trim();
     if stored.is_empty() {
         return strip_legacy_member_number_prefix(&member.name);
     }
-    let seq = team_member_seq(member);
     if let Some((base, suffix)) = stored.rsplit_once('#') {
-        if !base.trim().is_empty() && suffix.trim() == seq.to_string() {
+        let suffix = suffix.trim();
+        if !base.trim().is_empty()
+            && !suffix.is_empty()
+            && suffix.chars().all(|c| c.is_ascii_digit())
+        {
             return base.trim().to_string();
         }
     }
     stored.to_string()
 }
 
-/// 名册条目的对外显示名。外部智能体一律带 `#seq`（存量 seq=0 按第 1 个，即 `#1`）；
-/// 内置人格用裸名。`seq > 1` 无条件保留编号：外部人格后来从配置里删掉时，
-/// `is_external` 会变 false，但已发出的 `莫娜 #2` 不能退回裸名。只改显示，不回写库。
-fn team_member_display_name(member: &TeamMemberEntry, is_external: bool) -> String {
-    let base = team_display_base_name(member);
-    let seq = team_member_seq(member);
-    if seq > 1 || is_external {
-        format!("{base} #{seq}")
-    } else {
-        base
-    }
-}
-
-/// 渲染入口：自己判定是否外部，调用方不必重复查人格配置。
-fn team_member_display_name_for(state: &AppState, member: &TeamMemberEntry) -> String {
-    let agent_id = team_member_agent_id(state, member);
-    team_member_display_name(member, delegate_external_spec(state, &agent_id).is_some())
+/// 名册条目的对外显示名：全队编号在招募时就定死、永不改变，所以任何一名在队
+/// 队员（含刚被请离的历史条目，按规则读时重拼）都显示 `人格名 #number`。
+/// number=0 的占位条目没有编号，只显示裸人格名。只改显示，不回写库。
+fn team_member_display_name(member: &TeamMemberEntry) -> String {
+    team_display_name_with_number(&team_display_base_name(member), member.number)
 }
 
 /// 队员会话视角的显示名：按 membership 回队长名册找条目，走统一渲染；
-/// 名册里翻不到（历史/异常）时退回人格名（去历史编号前缀）。
+/// 名册里翻不到（历史/异常）时按自己的全队编号拼裸名（membership.number 本就随招募定死）。
 fn team_membership_display_name(
     state: &AppState,
     membership: &TeamMembership,
-    agent_id: &str,
 ) -> String {
     let leader_id = membership.leader_conversation_id.trim();
     if !leader_id.is_empty() {
@@ -438,7 +399,7 @@ fn team_membership_display_name(
                 .iter()
                 .find(|member| member.number == membership.number)
             {
-                return team_member_display_name_for(state, member);
+                return team_member_display_name(member);
             }
         }
     }
@@ -446,11 +407,7 @@ fn team_membership_display_name(
     if base.trim().is_empty() {
         return String::new();
     }
-    if delegate_external_spec(state, agent_id.trim()).is_some() {
-        format!("{base} #1")
-    } else {
-        base
-    }
+    team_display_name_with_number(&base, membership.number)
 }
 
 /// 队员会话当前挂的人格：名册条目优先读落库的 agent_id，旧数据再查会话。
@@ -498,9 +455,9 @@ fn team_ambiguity_error(candidates: &[(String, String)], role: &str) -> String {
 
 /// 按名字定位在队队员。解析顺序：
 /// 1. `conversation_id`（含数字短号）精确命中；
-/// 2. 完整显示名（`莫娜 #2`）精确命中；
-/// 3. `agent_id` 或裸人格名：仅当队内该智能体只有一名在队实例时生效，多个实例判歧义、回候选，不猜；
-/// 4. 裸编号（`#2` / `2`）不接受。
+/// 2. 全队编号简写（`#2` / `2`）：全队唯一，命中即返回；
+/// 3. 完整显示名（`莫娜 #2`）精确命中；
+/// 4. `agent_id` 或裸人格名：仅当队内该智能体只有一名在队实例时生效，多个实例判歧义、回候选，不猜。
 fn team_find_active_member_by_role(
     state: &AppState,
     team: &TeamState,
@@ -533,9 +490,23 @@ fn team_find_active_member_by_role(
             "role 不能为空：填队员的显示名（如「莫娜 #2」），也兼容智能体名或 id".to_string(),
         );
     }
+    // 裸编号（如「#2」/「2」）是全队编号的简写：全队编号唯一，命中即返回。
+    // 已请离的号不在 active 里，既找不到回路也不冒认。
     if team_role_is_bare_number(role) {
+        let digits = role.trim().strip_prefix('#').unwrap_or(role.trim());
+        if let Ok(wanted) = digits.parse::<u32>() {
+            return active
+                .into_iter()
+                .find(|member| member.number == wanted)
+                .cloned()
+                .ok_or_else(|| {
+                    format!(
+                        "{wanted} 号队员不在队里，用 team_info 查看名册"
+                    )
+                });
+        }
         return Err(format!(
-            "不接受裸编号「{role}」：请用完整显示名（如「莫娜 #2」）或 team_info 给出的 conversationId"
+            "编号「{role}」无法解析：请用完整显示名（如「莫娜 #2」）或 team_info 给出的 conversationId"
         ));
     }
 
@@ -545,8 +516,7 @@ fn team_find_active_member_by_role(
         .map(|member| {
             let agent_id = team_member_agent_id(state, member);
             let base = team_role_name(persona_names, &agent_id, &member.name);
-            let is_external = delegate_external_spec(state, &agent_id).is_some();
-            let display = team_member_display_name(member, is_external);
+            let display = team_member_display_name(member);
             (member.clone(), display, base, agent_id)
         })
         .collect::<Vec<_>>();
@@ -914,7 +884,7 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
     if leader_conversation_id.is_empty() {
         return;
     }
-    let display_name = team_membership_display_name(state, membership, &meta.agent_id);
+    let display_name = team_membership_display_name(state, membership);
     let display_name = if display_name.trim().is_empty() {
         "队员".to_string()
     } else {
@@ -1150,7 +1120,7 @@ fn team_forward_member_stop_report(state: &AppState, conversation_id: &str, roun
         }
     };
     let output = messages.iter().rev().find_map(team_member_output_text);
-    let role = team_membership_display_name(state, membership, &meta.agent_id);
+    let role = team_membership_display_name(state, membership);
     let role = if role.trim().is_empty() {
         "队员".to_string()
     } else {
@@ -1273,12 +1243,11 @@ fn team_member_entry_json(
 ) -> Value {
     let (member_state, state_detail) = team_member_state(state, &member.conversation_id);
     let agent_id = team_member_agent_id(state, member);
-    let is_external = delegate_external_spec(state, &agent_id).is_some();
     let mut value = serde_json::json!({
         "role": team_role_name(persona_names, &agent_id, &member.name),
-        "displayName": team_member_display_name(member, is_external),
+        "displayName": team_member_display_name(member),
         "agentId": agent_id,
-        "seq": team_member_seq(member),
+        "number": member.number,
         "duty": member.duty,
         "status": member.status,
         "conversationId": member.conversation_id,
@@ -1316,7 +1285,7 @@ fn team_close_missing_member_entries(
         .map(|member| {
             (
                 member.number,
-                team_member_display_name_for(state, member),
+                team_member_display_name(member),
             )
         })
         .collect::<Vec<_>>();
@@ -1381,7 +1350,7 @@ fn team_member_number_roles(
         .members
         .iter()
         .filter(|member| include_dismissed || member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE)
-        .map(|member| (member.number, team_member_display_name_for(state, member)))
+        .map(|member| (member.number, team_member_display_name(member)))
         .collect())
 }
 
@@ -1480,7 +1449,7 @@ fn builtin_team_report(
         return Err("title 不能为空：汇报要有个标题，它是界面上始终露出的那一行".to_string());
     }
     // 署名用对外显示名（`莫娜 #1` / `莫娜 #2`）：同一外部智能体多实例时裸名分不清是谁。
-    let role = team_membership_display_name(state, &membership, &meta.agent_id);
+    let role = team_membership_display_name(state, &membership);
     // 署名写进正文：折叠体展开要能一眼看到这封信是谁发的，不能只靠消息头。
     let body = team_body_with_sender(&role, content);
     // 队长只盯最新汇报，容易光转述忘了改看板。这句只给模型看：写进隐藏提示，不进正文，
@@ -1717,7 +1686,7 @@ fn builtin_team_model_share(
     )?;
     let agent_id = team_member_agent_id(state, &member);
     let role = team_role_name(&persona_names, &agent_id, &member.name);
-    let display_name = team_member_display_name_for(state, &member);
+    let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.trim().to_string();
     if member_conversation_id.is_empty() {
         return Err(format!("「{display_name}」还没有可用的会话"));
@@ -1793,7 +1762,7 @@ fn builtin_team_dismiss_member(
         &args.display_name,
         args.conversation_id.as_deref(),
     )?;
-    let display_name = team_member_display_name_for(state, &member);
+    let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.trim();
     if member_conversation_id.is_empty() {
         return Err(format!("「{display_name}」还没有可用的会话"));
@@ -1852,7 +1821,7 @@ fn builtin_team_send(
     )?;
     let agent_id = team_member_agent_id(state, &member);
     let role = team_role_name(&persona_names, &agent_id, &member.name);
-    let display_name = team_member_display_name_for(state, &member);
+    let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.clone();
     if member_conversation_id.trim().is_empty() {
         return Err(format!("「{display_name}」还没有可用的会话"));
@@ -1973,7 +1942,7 @@ fn builtin_team_read(
     )?;
     let agent_id = team_member_agent_id(state, &member);
     let role = team_role_name(&persona_names, &agent_id, &member.name);
-    let display_name = team_member_display_name_for(state, &member);
+    let display_name = team_member_display_name(&member);
     let member_conversation_id = member.conversation_id.trim().to_string();
     if member_conversation_id.is_empty() {
         return Err(format!("「{display_name}」还没有可用的会话"));
@@ -2156,8 +2125,8 @@ fn team_read_summary(text: &str) -> String {
 }
 
 /// 建一名队员：占编号 → 建追问会话（带该角色的人格）→ 写成员身份 → 回填名册会话 id。
-/// `number` 是全队内部流水号；对外名字按同一智能体的 `seq` 编号
-/// （外部智能体 `莫娜 #1` / `莫娜 #2`；内置人格不开放多实例，保持裸名）。
+/// `number` 是全队编号：招募时由 `next_number` 分配、分配后永不改变、请离后也不复用；
+/// 对外名字直接按它拼（`李工 #1`、`莫娜 #2`……）。
 /// 招募三条入口（工具、界面、预创建）共用这一条路径。
 /// 工作树不归招募管：队长自己用 git 建好，再把路径发给队员。
 async fn team_create_member(
@@ -2175,38 +2144,16 @@ async fn team_create_member(
     let duty = duty.trim().to_string();
     let agent_id = agent_id.trim().to_string();
 
-    // 先占编号并登记占位条目：编号单调递增、失败也不回收。
-    // 是否外部决定显示名带不带编号，在锁外先算好（渲染函数拿不到 state）。
-    let is_external = delegate_external_spec(state, &agent_id).is_some();
+    // 先占编号并登记占位条目：编号单调递增、失败也不回收，分配到的编号就此定死。
     let mut allocated_number: Option<u32> = None;
     let mut allocated_display_name: Option<String> = None;
     let recruited_at = now_iso();
     state_update_conversation_metadata_cached(state, &leader_conversation_id, |conversation| {
         let number = conversation.team.next_number_for_recruit();
         conversation.team.next_number = number + 1;
-        // 同一智能体的第几个：按 agent 计，取现有最大 seq + 1（旧条目 seq=0 按第 1 个算）。
-        // 读改写都在这一把 meta 锁内完成，同一队长并发招募不会撞号。
-        let seq = conversation
-            .team
-            .members
-            .iter()
-            .filter(|member| {
-                let stored = member.agent_id.trim();
-                if stored.is_empty() {
-                    // 旧条目没有 agent_id：按名册里的人格名（去历史编号前缀）认人。
-                    strip_legacy_member_number_prefix(&member.name) == role
-                } else {
-                    stored == agent_id.as_str()
-                }
-            })
-            .map(|member| if member.seq == 0 { 1 } else { member.seq })
-            .max()
-            .unwrap_or(0)
-            + 1;
-        let display_name = team_display_name_with_seq(&role, seq, is_external);
+        let display_name = team_display_name_with_number(&role, number);
         conversation.team.members.push(TeamMemberEntry {
             number,
-            seq,
             display_name: display_name.clone(),
             agent_id: agent_id.clone(),
             conversation_id: String::new(),
@@ -2323,7 +2270,7 @@ async fn builtin_team_recruit(
     if persona_name.is_empty() {
         return Err(format!("智能体 {persona_id} 缺少名字，无法当队员"));
     }
-    team_ensure_can_recruit(state, &leader, &persona_id, &persona_name)?;
+    team_ensure_can_recruit(&leader, &persona_id, &persona_name)?;
     let member = team_create_member(
         state,
         &leader,
@@ -2423,7 +2370,7 @@ async fn team_create_pending_members(
                 continue;
             }
         };
-        if let Err(err) = team_ensure_can_recruit(state, &current, &agent_id, &name) {
+        if let Err(err) = team_ensure_can_recruit(&current, &agent_id, &name) {
             runtime_log_warn(format!(
                 "[工具] 跳过 任务=预创建队员 会话={} 原因=智能体已被占用 智能体={name} 错误={err}",
                 current.title

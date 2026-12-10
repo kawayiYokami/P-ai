@@ -14873,7 +14873,7 @@
         let leader = persist_team_leader(&state, "conversation-team-leader");
         let output = recruit_member(&state, &leader.id, "李工");
         assert_eq!(output["role"].as_str(), Some("李工"));
-        assert_eq!(output["displayName"].as_str(), Some("李工"));
+        assert_eq!(output["displayName"].as_str(), Some("李工 #1"));
         assert_eq!(output["agentId"].as_str(), Some("agent-li"));
         let member_id = output["conversationId"].as_str().expect("member id").to_string();
 
@@ -14883,9 +14883,8 @@
         assert_eq!(leader_meta.team.members.len(), 1);
         assert_eq!(leader_meta.team.next_number, 2);
         let entry = &leader_meta.team.members[0];
-        assert_eq!(entry.number, 1);
-        assert_eq!(entry.seq, 1, "首个队员是同一智能体的第 1 个");
-        assert_eq!(entry.display_name, "李工", "首个队员保持裸名");
+        assert_eq!(entry.number, 1, "全队编号从 1 起");
+        assert_eq!(entry.display_name, "李工 #1");
         assert_eq!(entry.agent_id, "agent-li");
         assert_eq!(entry.name, "李工");
         assert_eq!(entry.status, TEAM_MEMBER_STATUS_ACTIVE);
@@ -14931,6 +14930,65 @@
     }
 
     #[test]
+    fn team_member_display_should_not_double_number_legacy_entry() {
+        // 存量的按智能体编号（seq）留下的 display_name 后缀不会和全队 number 相符；
+        // 读时必须剥掉再按 number 重拼，不能渲染成「莫娜 #1 #2」双编号。
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-legacy-double");
+        // 先按新口径招两名，拿到真号 1、2。
+        recruit_member(&state, &leader.id, "莫娜");
+        let second = recruit_member(&state, &leader.id, "莫娜");
+        let second_id = second["conversationId"].as_str().expect("second id").to_string();
+
+        // 把第二名落库改回存量形态：display_name 带旧 seq 写法的「 #1」，
+        // number=2（全队编号）。渲染时只能出现一次编号，且是 2。
+        state_update_conversation_metadata_cached(&state, &leader.id, |conversation| {
+            let member = conversation
+                .team
+                .members
+                .iter_mut()
+                .find(|m| m.conversation_id.trim() == second_id.as_str())
+                .expect("second entry");
+            member.display_name = "莫娜 #1".to_string();
+            Ok(())
+        })
+        .expect("rewrite legacy display_name");
+
+        let info = builtin_team_info(
+            &state,
+            &team_session_id(&leader.id),
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        let members = info["members"].as_array().expect("members");
+        assert_eq!(members.len(), 2);
+        let rendered = members
+            .iter()
+            .map(|m| m["displayName"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>();
+        assert!(
+            rendered.iter().all(|name| name.matches('#').count() == 1),
+            "每人只带一个编号：{rendered:?}"
+        );
+        assert_eq!(
+            rendered[1],
+            "莫娜 #2",
+            "存量条目按全队 number 重拼，不再留旧后缀"
+        );
+        // 库里原值不动，不回写。
+        let leader_meta = conversation_service_v2()
+            .get_conversation_meta(&state, &leader.id)
+            .expect("leader meta");
+        let stored = leader_meta
+            .team
+            .members
+            .iter()
+            .find(|member| member.conversation_id.trim() == second_id.as_str())
+            .expect("second entry stored");
+        assert_eq!(stored.display_name, "莫娜 #1");
+    }
+
+    #[test]
     fn team_recruit_should_number_duplicate_persona() {
         // 莫娜是外部智能体：同一支队伍可以招多名，按 seq 编号区分。
         let state = team_test_state();
@@ -14954,9 +15012,9 @@
             .collect::<Vec<_>>();
         assert_eq!(entries.len(), 3);
         assert_eq!(
-            entries.iter().map(|member| member.seq).collect::<Vec<_>>(),
+            entries.iter().map(|member| member.number).collect::<Vec<_>>(),
             vec![1, 2, 3],
-            "seq 按同一智能体递增"
+            "全队编号从 1 起递增"
         );
         assert_eq!(
             entries
@@ -14986,14 +15044,15 @@
     }
 
     #[test]
-    fn team_recruit_should_reject_duplicate_builtin_persona() {
-        // 内置人格一人一席：队里已有同一 agent 的在队队员时再招必须被拒。
+    fn team_recruit_should_allow_duplicate_builtin_persona() {
+        // 内置人格也可多名在队：靠全队编号区分，不再一人一席。
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-builtin-dup");
         let first = recruit_member(&state, &leader.id, "李工");
-        assert_eq!(first["displayName"].as_str(), Some("李工"));
+        assert_eq!(first["displayName"].as_str(), Some("李工 #1"));
+        let first_id = first["conversationId"].as_str().expect("first id").to_string();
 
-        let err = test_runtime()
+        let second = test_runtime()
             .block_on(builtin_team_recruit(
                 &state,
                 &team_session_id(&leader.id),
@@ -15002,31 +15061,35 @@
                     duty: None,
                 },
             ))
-            .expect_err("内置人格招第二名必须被拒");
-        assert_eq!(
-            err, "队伍里已经有「李工」这名队员了；队伍里每个人都要是不同的智能体",
-            "拒绝文案用原口径"
-        );
+            .expect("内置人格招第二名应放行");
+        assert_eq!(second["displayName"].as_str(), Some("李工 #2"));
 
-        // 改成按人格 id 指同一个内置人格，同样拒绝。
-        let by_id = test_runtime().block_on(builtin_team_recruit(
-            &state,
-            &team_session_id(&leader.id),
-            TeamRecruitToolArgs {
-                role: "agent-li".to_string(),
-                duty: None,
-            },
-        ));
-        assert!(
-            by_id
-                .expect_err("按人格 id 招内置人格第二名也要被拒")
-                .contains("已经有「李工」"),
-        );
+        // 改成按人格 id 指同一个内置人格，同样放行。
+        let by_id = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &team_session_id(&leader.id),
+                TeamRecruitToolArgs {
+                    role: "agent-li".to_string(),
+                    duty: None,
+                },
+            ))
+            .expect("按人格 id 招内置人格第三名应放行");
+        assert_eq!(by_id["displayName"].as_str(), Some("李工 #3"));
 
         let meta = conversation_service_v2()
             .get_conversation_meta(&state, &leader.id)
             .expect("leader meta");
-        assert_eq!(meta.team.members.len(), 1, "被拒的招募不留条目");
+        assert_eq!(meta.team.members.len(), 3, "三次招募留三条");
+        let numbers: Vec<u32> = meta.team.members.iter().map(|m| m.number).collect();
+        assert_eq!(numbers, vec![1, 2, 3], "全队编号各占一个、不重复");
+        let active_first = meta
+            .team
+            .members
+            .iter()
+            .find(|m| m.conversation_id.trim() == first_id.as_str())
+            .expect("first entry");
+        assert_eq!(active_first.number, 1, "第一名就是 1 号");
     }
 
     #[test]
@@ -15054,34 +15117,46 @@
             .iter()
             .find(|member| member.conversation_id.trim() == second_id)
             .expect("第二名外部智能体名册条目");
-        assert_eq!(entry.seq, 2, "按同一智能体递增");
+        assert_eq!(entry.number, 2, "全队编号继续递增");
         assert_eq!(entry.display_name, "莫娜 #2");
         assert_eq!(entry.status.trim(), TEAM_MEMBER_STATUS_ACTIVE);
     }
 
     #[test]
-    fn team_recruit_should_not_reuse_seq_after_dismiss() {
+    fn team_recruit_should_not_reuse_number_after_dismiss() {
         let state = team_test_state();
-        let leader = persist_team_leader(&state, "conversation-team-seq-gap");
+        let leader = persist_team_leader(&state, "conversation-team-number-gap");
+        let first = recruit_member(&state, &leader.id, "莫娜");
+        let second = recruit_member(&state, &leader.id, "莫娜");
         recruit_member(&state, &leader.id, "莫娜");
-        recruit_member(&state, &leader.id, "莫娜");
-        recruit_member(&state, &leader.id, "莫娜");
+        assert_eq!(first["displayName"].as_str(), Some("莫娜 #1"));
+        assert_eq!(second["displayName"].as_str(), Some("莫娜 #2"));
+        let second_id = second["conversationId"].as_str().expect("second id").to_string();
 
-        // 请离中间的第 2 个：下一个不补空号，继续往上排。
+        // 请离中间的 2 号：下一个不补空号，继续往上排。
         state_update_conversation_metadata_cached(&state, &leader.id, |conversation| {
             let member = conversation
                 .team
                 .members
                 .iter_mut()
-                .find(|member| member.seq == 2)
-                .expect("seq 2 member");
+                .find(|member| member.number == 2)
+                .expect("number 2 member");
             member.status = TEAM_MEMBER_STATUS_DISMISSED.to_string();
             member.dismissed_at = Some(now_iso());
             Ok(())
         })
-        .expect("dismiss seq 2");
+        .expect("dismiss number 2");
         let next = recruit_member(&state, &leader.id, "莫娜");
         assert_eq!(next["displayName"].as_str(), Some("莫娜 #4"), "不补空号");
+        let next_number: u32 = next["displayName"]
+            .as_str()
+            .expect("displayName")
+            .rsplit('#')
+            .next()
+            .expect("suffix")
+            .parse()
+            .expect("parse number");
+        assert_ne!(next_number, 2, "2 号永不复用");
 
         // 全部离队后重新招募，编号继续往上排，不回 1。
         state_update_conversation_metadata_cached(&state, &leader.id, |conversation| {
@@ -15100,19 +15175,37 @@
             Some("莫娜 #5"),
             "全离队后重新招募继续往上排"
         );
+
+        // 被请离的人留一条带原编号的墓碑，新的人不会冒用它的号。
+        let leader_meta = conversation_service_v2()
+            .get_conversation_meta(&state, &leader.id)
+            .expect("leader meta");
+        let tombstone = leader_meta
+            .team
+            .members
+            .iter()
+            .find(|member| member.conversation_id.trim() == second_id.as_str())
+            .expect("被请离条目必须留在名册里");
+        assert_eq!(tombstone.number, 2);
+        assert_eq!(tombstone.status, TEAM_MEMBER_STATUS_DISMISSED);
+        // 全部编号唯一，不重复。
+        let mut seen = std::collections::HashSet::new();
+        for member in &leader_meta.team.members {
+            assert!(seen.insert(member.number), "编号重复：{}", member.number);
+        }
+        assert_eq!(seen, std::collections::HashSet::from([1, 2, 3, 4, 5]));
     }
 
     #[test]
     fn team_recruit_should_treat_legacy_entry_as_seq_one() {
         let state = team_test_state();
-        let leader = persist_team_leader(&state, "conversation-legacy-seq");
+        let leader = persist_team_leader(&state, "conversation-legacy-entry");
         recruit_member(&state, &leader.id, "莫娜");
-        // 模拟旧数据：名字写成「3 号 · 莫娜」，没有 seq/display_name/agent_id。
+        // 模拟旧数据：名字写成「3 号 · 莫娜」，没有 display_name/agent_id。
         state_update_conversation_metadata_cached(&state, &leader.id, |conversation| {
             let member = conversation.team.members.first_mut().expect("member entry");
             member.name = "3 号 · 莫娜".to_string();
             member.display_name = String::new();
-            member.seq = 0;
             member.agent_id = String::new();
             Ok(())
         })
@@ -15123,12 +15216,13 @@
             &team_session_id(&leader.id),
             TeamInfoToolArgs { scope: None },
         )
-        .expect("team info legacy seq");
+        .expect("team info legacy entry");
         assert_eq!(
             info["members"][0]["displayName"].as_str(),
             Some("莫娜 #1"),
-            "存量外部队员 seq=0 按第 1 个显示"
+            "存量条目按全队编号显示"
         );
+        assert_eq!(info["members"][0]["number"].as_u64(), Some(1));
         assert_eq!(info["members"][0]["role"].as_str(), Some("莫娜"));
 
         // 旧条目按第 1 个算：再招同一智能体，新的是 #2，而不是和它撞成两个裸名。
@@ -15192,7 +15286,7 @@
             "歧义要回候选会话：{ambiguous}"
         );
 
-        // 裸编号不接受。
+        // 裸编号是全队编号的简写：`#2`/`2` 直接定位 number=2 的在队队员。
         let bare = builtin_team_send(
             &state,
             &team_session_id(&leader.id),
@@ -15206,8 +15300,26 @@
                 plan_path: None,
             },
         )
-        .expect_err("裸编号不能单独寻址");
-        assert!(bare.contains("裸编号"), "{bare}");
+        .expect("裸编号应定位到 2 号队员");
+        assert_eq!(bare["conversationId"].as_str(), Some(second_id.as_str()));
+        assert_eq!(bare["displayName"].as_str(), Some("莫娜 #2"));
+
+        // 编号不在队里时必须拒绝，不静默挑人、不退回按名字猜。
+        let missing_number = builtin_team_send(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                role: "#99".to_string(),
+                title: "去查 A".to_string(),
+                content: "去查 A".to_string(),
+                issue,
+                conversation_id: None,
+                intent: TeamSendIntent::Mail,
+                plan_path: None,
+            },
+        )
+        .expect_err("不存在的编号必须拒绝");
+        assert!(missing_number.contains("99 号队员不在队里"), "{missing_number}");
 
         // team_read 走同一个解析器。
         let read = team_read_output(&state, &leader.id, Some("莫娜 #2"), None, None)
@@ -15231,7 +15343,7 @@
         .expect_err("team model bare name must be ambiguous");
         assert!(model_err.contains(&second_id), "{model_err}");
 
-        // team_info 回执带 displayName / agentId / seq。
+        // team_info 回执带 displayName / agentId / number。
         let info = builtin_team_info(
             &state,
             &team_session_id(&leader.id),
@@ -15242,12 +15354,12 @@
         assert_eq!(members[0]["displayName"].as_str(), Some("莫娜 #1"));
         assert_eq!(members[1]["displayName"].as_str(), Some("莫娜 #2"));
         assert_eq!(members[1]["agentId"].as_str(), Some("agent-ext"));
-        assert_eq!(members[1]["seq"].as_u64(), Some(2));
+        assert_eq!(members[1]["number"].as_u64(), Some(2));
     }
 
     #[test]
-    fn team_member_display_should_keep_seq_after_external_persona_removed() {
-        // 外部人格从配置里删掉后 is_external 会变 false；seq > 1 的编号不能因此丢。
+    fn team_member_display_should_keep_number_after_external_persona_removed() {
+        // 外部人格从配置里删掉后，全队编号本来就在条目里，不因此退回裸名。
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-ext-removed");
         recruit_member(&state, &leader.id, "莫娜");
@@ -15275,8 +15387,7 @@
             Some("莫娜 #2"),
             "已发出的多实例编号不因人格删除退回裸名"
         );
-        // seq=1 没有可依的落库编号，只能回到裸名（已知边界）。
-        assert_eq!(members[0]["displayName"].as_str(), Some("莫娜"));
+        assert_eq!(members[0]["displayName"].as_str(), Some("莫娜 #1"));
     }
 
     #[test]
@@ -15592,7 +15703,11 @@
             .as_array()
             .expect("closed missing members");
         assert_eq!(closed.len(), 1, "失效队员要能被看见");
-        assert_eq!(closed[0]["role"].as_str(), Some("李工"));
+        assert_eq!(
+            closed[0]["role"].as_str(),
+            Some("李工 #1"),
+            "收口名单同样带全队编号，原来是几号还是几号"
+        );
 
         // 历史名册里那条转成已请离，编号保留。
         let history = builtin_team_info(
@@ -15644,7 +15759,6 @@
             if let Some(member) = conversation.team.members.iter_mut().find(|member| member.number == 1) {
                 member.name = "3 号 · 欧科塔维亚".to_string();
                 member.display_name = String::new();
-                member.seq = 0;
                 member.agent_id = String::new();
             }
             Ok(())
@@ -15659,11 +15773,7 @@
         )
         .expect("team info legacy name");
         assert_eq!(info["members"][0]["role"].as_str(), Some("欧科塔维亚"));
-        assert_eq!(
-            info["members"][0]["displayName"].as_str(),
-            Some("欧科塔维亚"),
-            "旧编号不进对外显示名"
-        );
+        assert_eq!(info["members"][0]["displayName"].as_str(), Some("欧科塔维亚 #1"));
         let leader_meta = conversation_service_v2()
             .get_conversation_meta(&state, &leader.id)
             .expect("leader meta");
@@ -17035,19 +17145,28 @@
         assert_eq!(meta.team.members.len(), 1);
         assert_eq!(meta.team.members[0].name, "王工");
 
-        // 同角色再招一次被拒
-        assert!(
-            test_runtime()
-                .block_on(team_recruit_conversation_inner(
-                    TeamRecruitConversationInput {
-                        conversation_id: leader.id.clone(),
-                        agent_id: "agent-wang".to_string(),
-                    },
-                    &state,
-                ))
-                .is_err(),
-            "界面招募同样不能招同一个角色两次"
-        );
+        // 同角色可多名在队：界面招募与工具招募同一口径，编号全队递增。
+        let second = test_runtime()
+            .block_on(team_recruit_conversation_inner(
+                TeamRecruitConversationInput {
+                    conversation_id: leader.id.clone(),
+                    agent_id: "agent-wang".to_string(),
+                },
+                &state,
+            ))
+            .expect("同角色再招一次应放行");
+        assert_eq!(second.role, "王工");
+        let meta_after = conversation_service_v2()
+            .get_conversation_meta(&state, &leader.id)
+            .expect("leader meta after second recruit");
+        assert_eq!(meta_after.team.members.len(), 2, "两次招募留两条");
+        let numbers: Vec<u32> = meta_after
+            .team
+            .members
+            .iter()
+            .map(|m| m.number)
+            .collect();
+        assert_eq!(numbers, vec![1, 2]);
 
         // 队长自己的人格被拒
         let own = test_runtime().block_on(team_recruit_conversation_inner(
@@ -17152,7 +17271,7 @@
     fn team_send_with_a_real_issue_should_carry_no_note() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-send-valid-issue");
-        let output = recruit_member(&state, &leader.id, "李工");
+        recruit_member(&state, &leader.id, "李工");
         let issue = seed_kanban_issue(&state, &leader.id, "开工");
 
         let sent = builtin_team_send(

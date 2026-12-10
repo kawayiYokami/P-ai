@@ -116,8 +116,8 @@ struct TeamInfoToolArgs {
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct TeamRecruitToolArgs {
-    /// 队员的人格：填人格名，也兼容智能体 id。外部智能体可招多次，从第一个起带编号
-    /// （`莫娜 #1`）；内置人格一人一席。
+    /// 队员的人格：填人格名，也兼容智能体 id。同一智能体可招多名，编号是全队编号
+    /// （招进来的第一个就是 `#1`），系统分配，不用自己写。
     role: String,
     #[serde(default)]
     duty: Option<String>,

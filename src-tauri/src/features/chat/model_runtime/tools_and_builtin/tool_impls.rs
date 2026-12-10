@@ -1752,7 +1752,7 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_info",
-            "查看当前队伍名册：每个队员是哪个智能体、职责、对外显示名（displayName，如 `莫娜 #2`），以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来。派活前先看状态，别把新活塞给正在跑的队员。同一个外部智能体可以在队里有多名队员，靠 displayName（如 `莫娜 #1`、`莫娜 #2`）区分；内置人格一人一席，显示裸名。拿不准就把 conversationId 记下来。",
+            "查看当前队伍名册：每个队员是哪个智能体、职责、对外显示名（displayName，如 `莫娜 #2`，命名规则是「人格名 #全队编号」：编号从第一名起就有、全队递增、请离后不复用），以及此刻的状态——state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），state=error 表示上一轮失败（stateDetail 是失败原因），state=idle 表示空着手。scope=active 只列在队队员，scope=history 连已请离的也列出来——已请离的队员同样带着原来的编号，不会被后来的人冒名。派活前先看状态，别把新活塞给正在跑的队员。同一个智能体可以在队里有多名队员，靠 displayName（如 `莫娜 #1`、`莫娜 #2`）与编号区分；批量发信时直接用全队编号简写也很稳（`#2`，编号不重复也不回收，没有歧义）。拿不准就把 conversationId 记下来。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1769,7 +1769,7 @@ impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_recruit",
-            "招募一名队员：新建一个属于本会话的追问会话，并指定它的智能体。同一个外部智能体可以招多名队员，从第一个起就带编号（如 `莫娜 #1`、`莫娜 #2`）；内置人格一人一席，显示裸名。回执的 displayName 就是之后寻址用的名字。队长自己的人格不能招。招募不会激活队员，之后要用 team_send 发指示。适合把一整块需要持续跟进的活交给一个人；一次性、不需要看过程的活更适合用 delegate。",
+            "招募一名队员：新建一个属于本会话的追问会话，并指定它的智能体。任何智能体都可以在队里有多名队员，从第一名起就带全队编号：第一名招进来就已经是 `#1`，编号全队递增、永不回收，请离后原样保留在名册里，不会被后来的人冒名。回执的 displayName 就是之后寻址用的名字。队长不能招自己（队长和队员是两类角色，同人格会被拒绝）——想让同一个人格多名在队，用另一个智能体当队长。招募不会激活队员，之后要用 team_send 发指示。适合把一整块需要持续跟进的活交给一个人；一次性、不需要看过程的活更适合用 delegate。",
             serde_json::json!({
               "type": "object",
               "properties": {

@@ -301,7 +301,7 @@ impl ConversationServiceV2 {
                         .filter(|member| member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE)
                         .map(|member| RemoteImContactTeamMemberSummary {
                             conversation_id: member.conversation_id.clone(),
-                            name: team_member_display_name_for(state, member),
+                            name: team_member_display_name(member),
                         })
                         .collect(),
                     preview_messages,
@@ -338,7 +338,7 @@ impl ConversationServiceV2 {
                         .filter(|member| member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE)
                         .map(|member| RemoteImContactTeamMemberSummary {
                             conversation_id: member.conversation_id.clone(),
-                            name: team_member_display_name_for(state, member),
+                            name: team_member_display_name(member),
                         })
                         .collect(),
                     preview_messages: build_conversation_preview_messages(&conversation, 2),

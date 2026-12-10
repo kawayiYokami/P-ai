@@ -673,7 +673,7 @@ pub(crate) fn build_child_conversation_summaries(
                     .members
                     .iter()
                     .find(|member| member.number == entry.number)
-                    .map(|member| team_member_display_name_for(state, member))
+                    .map(|member| team_member_display_name(member))
                     .unwrap_or_else(|| strip_legacy_member_number_prefix(&entry.name))
             });
             // 队员身上本来就带着名册编号，按编号直接比对即可，
