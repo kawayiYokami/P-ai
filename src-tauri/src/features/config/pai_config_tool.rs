@@ -649,6 +649,7 @@ const AGENT_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "systemPrompt", ty: "string", required: true, desc: "系统提示词。" },
     FieldSpec { name: "isBuiltInUser", ty: "boolean", required: false, desc: "是否内置用户人格。" },
     FieldSpec { name: "isBuiltInSystem", ty: "boolean", required: false, desc: "是否内置系统人格。" },
+    FieldSpec { name: "isSubagent", ty: "boolean", required: false, desc: "子智能体标记：内置 worker / reviewer / explore 等为 true，由应用按内置默认维护，文件里改它会被覆盖；这些子智能体的提示词 / 记忆 / 权限随标记锁定。委托时与 external 一起决定目标能否被直接委托。" },
     FieldSpec { name: "privateMemoryEnabled", ty: "boolean", required: false, desc: "是否启用私有记忆。" },
     FieldSpec { name: "memoryRecallMode", ty: "string", required: false, desc: "记忆召回模式：auto（默认）/ manual（只在被要求时召回）/ off（不召回）。其它值按 auto 处理。" },
     FieldSpec { name: "scope", ty: "string", required: false, desc: "可见范围，默认 global。" },
