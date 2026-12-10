@@ -1476,6 +1476,8 @@ function applySlashCommand(command: ChatSlashCommand | undefined) {
   } else if (command.action === "planMode") {
     // 切换而不是打开：已经是计划模式时再选一次就是退出。
     emit("update:planModeEnabled", !props.planModeEnabled);
+  } else if (command.action === "wheelchair") {
+    emit("update:wheelchairModeEnabled", !props.wheelchairModeEnabled);
   } else {
     emit("attachSlashCommand", command);
   }

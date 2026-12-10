@@ -13,13 +13,13 @@ import type { AppIconName } from "../../shared/icons/icon-map";
 export type ChatSlashCommandKind = "builtin" | "skill";
 
 /**
- * 内置指令里能直接做掉的那两条：不挂文本，点下就执行。
+ * 内置指令里能直接做掉的那几条：不挂文本，点下就执行。
  *
- * `compact` = 立刻压缩本会话；`planMode` = 打开计划模式。
- * 其余内置项（goal / wheel / teamwork / swarm / automation / pai-guide）都需要模型
+ * `compact` = 立刻压缩本会话；`planMode` / `wheelchair` = 切换对应的模式开关。
+ * 其余内置项（goal / teamwork / swarm / automation / pai-guide）都需要模型
  * 从对话里提炼参数或约束行为，只能挂成正文。
  */
-export type ChatSlashCommandAction = "compact" | "planMode";
+export type ChatSlashCommandAction = "compact" | "planMode" | "wheelchair";
 
 export type ChatSlashCommand = {
   /** 菜单项唯一键：`builtin:plan` / `skill:code-review` */
@@ -78,10 +78,7 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     icon: "wheelchair",
     labelKey: "chat.slashCommands.wheel.label",
     descriptionKey: "chat.slashCommands.wheel.description",
-    prompt: [
-      "/wheel",
-      "Wheelchair coaching on: at the end of each reply, add one short suggestion that would make our communication smoother, and keep it to one actionable point.",
-    ].join("\n"),
+    action: "wheelchair",
   },
   {
     key: "builtin:compact",

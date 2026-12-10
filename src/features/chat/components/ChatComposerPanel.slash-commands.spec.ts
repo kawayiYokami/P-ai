@@ -238,6 +238,36 @@ describe("输入框斜杠指令", () => {
     panel.unmount();
   });
 
+  it("/wheel 也是切换：开着就关、关着就开", async () => {
+    const wheelchair: boolean[] = [];
+    const panel = mountComposer({
+      wheelchairModeEnabled: true,
+      "onUpdate:wheelchairModeEnabled": (value: boolean) => wheelchair.push(value),
+    });
+
+    await typeInto(panel, "/wheel");
+    panel.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
+    await nextTick();
+    await nextTick();
+    expect(wheelchair, "轮椅模式已开着时再选一次要关掉").toEqual([false]);
+    expect(panel.attached.value, "直接动作不该留下附件").toHaveLength(0);
+
+    panel.unmount();
+
+    const off: boolean[] = [];
+    const panel2 = mountComposer({
+      wheelchairModeEnabled: false,
+      "onUpdate:wheelchairModeEnabled": (value: boolean) => off.push(value),
+    });
+    await typeInto(panel2, "/wheel");
+    panel2.query<HTMLButtonElement>("[data-slash-option-index]")?.click();
+    await nextTick();
+    await nextTick();
+    expect(off, "关着时选中要打开").toEqual([true]);
+
+    panel2.unmount();
+  });
+
   it("紧贴文字的斜杠不弹菜单", async () => {
     const panel = mountComposer();
     await typeInto(panel, "查看 a/co");
