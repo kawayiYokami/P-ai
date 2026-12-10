@@ -1820,7 +1820,6 @@
       "wheel": { "label": "Wheelchair coaching", "description": "Add one suggestion per reply to make our communication smoother" },
       "compact": { "label": "Compact context", "description": "Compact this round's context before continuing and drop what is no longer needed" },
       "teamwork": { "label": "Teamwork", "description": "Recruit the teammates you need, split the work, report per teammate" },
-      "swarm": { "label": "Swarm", "description": "Several delegates in parallel, one object each, then merge the results" },
       "automation": { "label": "Background automation", "description": "Tell it something you are waiting for; it keeps checking in the background and pings you the moment it happens" },
       "paiGuide": { "label": "PAI guide", "description": "Read the pai-guide skill first, then answer and act by it" },
       "skillBadge": "Skill",

@@ -45,14 +45,13 @@ describe("斜杠指令过滤与分组", () => {
     toSkillSlashCommand(skill("code-review")) as ChatSlashCommand,
   ];
 
-  it("内置 8 项按口径顺序排在前面", () => {
+  it("内置 7 项按口径顺序排在前面", () => {
     expect(CHAT_SLASH_BUILTIN_COMMANDS.map((item) => item.name)).toEqual([
       "plan",
       "goal",
       "wheel",
       "compact",
       "teamwork",
-      "swarm",
       "automation",
       "pai-guide",
     ]);
@@ -65,7 +64,6 @@ describe("斜杠指令过滤与分组", () => {
       ["wheel", "wheelchair"],
       ["compact", "history"],
       ["teamwork", "users"],
-      ["swarm", "network"],
       ["automation", "refresh-cw"],
       ["pai-guide", "code"],
     ]);

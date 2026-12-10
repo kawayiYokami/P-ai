@@ -1819,7 +1819,6 @@
       "wheel": { "label": "護航建議", "description": "每輪回覆末尾加一條讓雙方溝通更順的建議" },
       "compact": { "label": "壓縮上下文", "description": "先壓縮本輪上下文再繼續，丟掉不再需要的內容" },
       "teamwork": { "label": "組隊協作", "description": "按需要招募隊員，分工推進並逐一回報" },
-      "swarm": { "label": "並行蜂群", "description": "多個委託並行、一人一對象，最後合併結果" },
       "automation": { "label": "背景自動化", "description": "交代一件要等的事，它在背景定時查看，一滿足就主動來叫你" },
       "paiGuide": { "label": "PAI 使用說明", "description": "先讀 pai-guide 技能，再按它回答與操作" },
       "skillBadge": "技能",

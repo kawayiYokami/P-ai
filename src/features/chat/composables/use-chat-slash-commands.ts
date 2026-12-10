@@ -16,7 +16,7 @@ export type ChatSlashCommandKind = "builtin" | "skill";
  * 内置指令里能直接做掉的那几条：不挂文本，点下就执行。
  *
  * `compact` = 立刻压缩本会话；`planMode` / `wheelchair` = 切换对应的模式开关。
- * 其余内置项（goal / teamwork / swarm / automation / pai-guide）都需要模型
+ * 其余内置项（goal / teamwork / automation / pai-guide）都需要模型
  * 从对话里提炼参数或约束行为，只能挂成正文。
  */
 export type ChatSlashCommandAction = "compact" | "planMode" | "wheelchair";
@@ -99,18 +99,6 @@ export const CHAT_SLASH_BUILTIN_COMMANDS: readonly ChatSlashCommand[] = Object.f
     prompt: [
       "/teamwork",
       "Run this as teamwork: recruit the teammates you need, split the work between them, and report each teammate's result.",
-    ].join("\n"),
-  },
-  {
-    key: "builtin:swarm",
-    kind: "builtin",
-    name: "swarm",
-    icon: "network",
-    labelKey: "chat.slashCommands.swarm.label",
-    descriptionKey: "chat.slashCommands.swarm.description",
-    prompt: [
-      "/swarm",
-      "Run this as a swarm: dispatch several delegates in parallel with one object each, then merge their results into one answer.",
     ].join("\n"),
   },
   {

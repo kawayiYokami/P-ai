@@ -1820,7 +1820,6 @@
       "wheel": { "label": "护航建议", "description": "每轮回复末尾加一条让双方沟通更顺的建议" },
       "compact": { "label": "压缩上下文", "description": "先压缩本轮上下文再继续，丢掉不再需要的内容" },
       "teamwork": { "label": "组队协作", "description": "按需要招募队员，分工推进并逐人汇报" },
-      "swarm": { "label": "并行蜂群", "description": "多个委托并行、一人一对象，最后合并结果" },
       "automation": { "label": "后台自动化", "description": "交代一件要等的事，它在后台定时查看，一满足就主动来叫你" },
       "paiGuide": { "label": "PAI 使用说明", "description": "先读 pai-guide 技能，再按它回答与操作" },
       "skillBadge": "技能",
