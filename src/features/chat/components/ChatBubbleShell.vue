@@ -118,7 +118,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   if (props.tone === "user") {
     return {
       borderRadius: "var(--radius-box, 1rem)",
-      backgroundColor: "color-mix(in srgb, var(--color-primary) 7%, transparent)",
+      backgroundColor: "color-mix(in srgb, var(--color-base-300) 80%, transparent)",
       padding: "0.68rem 1rem",
     };
   }

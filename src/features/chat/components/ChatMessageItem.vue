@@ -505,7 +505,7 @@
               class="inline-flex h-6 items-center rounded px-1.5 leading-none text-base-content/55 transition-colors hover:bg-base-300/60"
               @click="toggle"
             >
-              {{ t("chat.messageItem.usageButtonLabel") }}
+              {{ usageButtonText(block) }}
             </button>
           </template>
           <div class="flex flex-col gap-1.5">
@@ -1284,6 +1284,21 @@ const usagePanelOpen = ref(false);
 /** 浮层里给完整数字：22,470 比 22.5K 精确，展开后也没有长度压力。 */
 function usageTokenText(value: number): string {
   return `${Math.max(0, Math.round(value)).toLocaleString("zh-CN")} token`;
+}
+
+/** 按钮上省位置：千位以上换 K/M，48.3K 这种整数值也不留多余小数。 */
+function usageCompactCount(value: number): string {
+  const count = Math.max(0, Math.round(value));
+  if (count < 1000) return String(count);
+  const scale = count < 1_000_000 ? 1000 : 1_000_000;
+  const scaled = Math.round((count / scale) * 10) / 10;
+  return `${scaled}${scale === 1000 ? "K" : "M"}`;
+}
+
+function usageButtonText(block: ChatMessageBlock): string {
+  const usage = block.turnUsage;
+  if (!usage) return "";
+  return `${t("chat.messageItem.usageButtonLabel")} ${usageCompactCount(usage.input + usage.output)}`;
 }
 
 function usageTotalTokens(block: ChatMessageBlock): string {
