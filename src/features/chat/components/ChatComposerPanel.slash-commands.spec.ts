@@ -134,6 +134,29 @@ describe("输入框斜杠指令", () => {
     panel.unmount();
   });
 
+  it("skill 行只显示英文技能名，不带斜杠", async () => {
+    const skill: ChatSlashCommand = {
+      key: "skill:agent-office",
+      kind: "skill",
+      name: "agent-office",
+      icon: "code",
+      description: "代办 Word、Excel、PPT",
+      prompt: "/agent-office\nApply the `agent-office` skill to this request.",
+    };
+    const panel = mountComposer({
+      slashCommands: [...CHAT_SLASH_BUILTIN_COMMANDS, skill],
+    });
+    await typeInto(panel, "/agent");
+
+    const rows = Array.from(panel.container.querySelectorAll("[data-slash-option-index]"));
+    expect(rows).toHaveLength(1);
+    // 斜杠是输入框的触发符，不是技能名的一部分：skill 行拼上 `/` 会让人以为它能当指令键入。
+    expect(rows[0].textContent).toContain("agent-office");
+    expect(rows[0].textContent).not.toContain("/agent-office");
+
+    panel.unmount();
+  });
+
   it("继续输入按名称过滤", async () => {
     const panel = mountComposer();
     await typeInto(panel, "/co");

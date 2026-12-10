@@ -1115,10 +1115,15 @@ const filteredSlashCommands = computed(() =>
 /** 渲染用分组：内置一段、skill 一段；键盘导航走 filteredSlashCommands 的扁平下标。 */
 const slashCommandGroups = computed(() => groupSlashCommands(filteredSlashCommands.value));
 
-/** 内置项显示 i18n 名，skill 只显示英文命令名。 */
+/**
+ * 行首标签：内置项显示 i18n 名，skill 只显示英文技能名。
+ *
+ * skill 名不是斜杠指令——斜杠是输入框的触发符，选中后挂成文本附件，
+ * 所以 skill 行不再拼 `/`；它真的能被键入的 `/名称` 只属于内置项，那一段单独用等宽字体标出来。
+ */
 function slashCommandLabel(command: ChatSlashCommand): string {
   if (command.kind === "builtin" && command.labelKey) return t(command.labelKey);
-  return `/${command.name}`;
+  return command.name;
 }
 
 function slashCommandDescription(command: ChatSlashCommand): string {
