@@ -5,7 +5,7 @@ export type ChatQueueEvent = {
   id: string;
   source: "user" | "task" | "delegate" | "system" | "remote_im" | "team";
   queueMode: "normal" | "guided" | "reminder";
-  /** 留中：压住不发，用户手动解除前不参与调度；与 queueMode 正交（后端 held 字段） */
+  /** 挂起：压住不发，用户手动解除前不参与调度；与 queueMode 正交（后端 held 字段） */
   held?: boolean;
   createdAt: string;
   messagePreview: string;
@@ -86,7 +86,7 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
   const queueEvents = ref<ChatQueueEvent[]>([]);
   const sessionState = ref<MainSessionState>("idle");
   const polling = ref(false);
-  /** 上一次留中被后端拒绝的原文：非空时由队列上方的一行错误条显示，下一次 setHeld 时清掉 */
+  /** 上一次挂起被后端拒绝的原文：非空时由队列上方的一行错误条显示，下一次 setHeld 时清掉 */
   const heldActionError = ref("");
   const unlisteners: Array<() => void> = [];
   const enabled = computed(() => {
@@ -202,12 +202,12 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
       const message = error instanceof Error ? error.message : String(error || "");
       // 命令未实现 = 旧后端：继续静默等快照，这是预期行为，不打扰用户。
       if (isQueueCommandUnavailable(message)) {
-        console.warn("[聊天队列] 留中命令后端未提供，本次操作已忽略:", message);
+        console.warn("[聊天队列] 挂起命令后端未提供，本次操作已忽略:", message);
         return { updated: false, notInQueue: false };
       }
       // 其余是后端真拒绝（来源校验 / 与引导互斥等）：原文存下来摊到队列上方，
       // 一次点击只显示这一条，不弹窗、不重复轰炸。
-      const rejection = message.trim() || "留中操作失败";
+      const rejection = message.trim() || "挂起操作失败";
       console.error("[聊天队列] Failed to set queue event held:", error);
       heldActionError.value = rejection;
       return { updated: false, notInQueue: false, error: rejection };

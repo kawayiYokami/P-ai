@@ -1,5 +1,5 @@
 <template>
-  <!-- 队列列表：纯露头内容，无展开动画，显隐由双层卡 extraVisible 统一控制，人格名在前、引导置顶、留中沉底 -->
+  <!-- 队列列表：纯露头内容，无展开动画，显隐由双层卡 extraVisible 统一控制，人格名在前、引导置顶、挂起沉底 -->
   <TransitionGroup
     v-if="orderedQueueEvents.length > 0"
     name="input-panel-queue-move"
@@ -27,57 +27,56 @@
       <button
         v-if="event.source === 'user' && event.queueMode !== 'guided'"
         data-queue-recall
-        class="btn btn-ghost btn-xs btn-square shrink-0"
+        class="btn btn-ghost btn-xs shrink-0 whitespace-nowrap"
         :disabled="actionsDisabled"
         :title="t('chat.queue.recallToInput')"
         @pointerdown.prevent
         @mousedown.prevent
         @click="$emit('recallToInput', event)"
       >
-        <AppIcon name="undo" class="h-3 w-3" />
+        {{ t("chat.queue.recall") }}
       </button>
       <button
         v-if="event.source === 'user'"
         data-queue-guide
-        class="btn btn-ghost btn-xs shrink-0"
-        :class="event.queueMode === 'guided' ? 'pointer-events-none text-primary' : 'btn-square'"
+        class="btn btn-ghost btn-xs shrink-0 whitespace-nowrap"
+        :class="event.queueMode === 'guided' ? 'pointer-events-none text-primary' : ''"
         :title="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
         :disabled="event.queueMode === 'guided'"
         @pointerdown.prevent
         @mousedown.prevent
         @click="event.queueMode === 'guided' ? undefined : $emit('markGuided', event.id)"
       >
-        <template v-if="event.queueMode === 'guided'">{{ t("chat.queue.guiding") }}</template>
-        <AppIcon v-else name="arrow-big-up-dash" class="h-3 w-3" />
+        {{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.guide") }}
       </button>
       <!--
-        暂停 ↔ 播放是一对：同一个位置、同一套图标钮规格。普通行点暂停压住这一条，留中行点橙色播放钮解除留中回正常批。
-        引导钮三态都在（留中行点了就是立刻插队引导），引导行只剩「引导中」禁用钮、不给暂停/播放。
+        普通行点「挂起」压住这一条，挂起行点「排队」解除挂起回正常批。
+        引导钮三态都在（挂起行点了就是立刻插队引导），引导行只剩「引导中」禁用钮、不给挂起/排队。
         只对用户自己的消息开放，远程联系人等来源没有入口。后端还会再拒一遍非法组合。
       -->
       <button
         v-if="event.source === 'user' && !event.held && event.queueMode === 'normal'"
         data-queue-hold
-        class="btn btn-ghost btn-xs btn-square shrink-0"
+        class="btn btn-ghost btn-xs shrink-0 whitespace-nowrap"
         :disabled="actionsDisabled"
         :title="t('chat.queue.hold')"
         @pointerdown.prevent
         @mousedown.prevent
         @click="$emit('setHeld', { eventId: event.id, held: true })"
       >
-        <AppIcon name="pause" class="h-3 w-3" />
+        {{ t("chat.queue.hold") }}
       </button>
       <button
         v-if="event.source === 'user' && event.held"
         data-queue-play
-        class="btn btn-warning btn-xs btn-square shrink-0"
+        class="btn btn-warning btn-xs shrink-0 whitespace-nowrap"
         :disabled="actionsDisabled"
         :title="t('chat.queue.releaseHold')"
         @pointerdown.prevent
         @mousedown.prevent
         @click="$emit('setHeld', { eventId: event.id, held: false })"
       >
-        <AppIcon name="play" class="h-3 w-3" />
+        {{ t("chat.queue.queued") }}
       </button>
     </div>
   </TransitionGroup>
@@ -92,7 +91,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { useI18n } from "vue-i18n";
-import AppIcon from "../../../shared/components/AppIcon.vue";
 import type { ChatQueueEvent } from "../../composables/use-chat-queue";
 
 const props = withDefaults(
@@ -118,8 +116,8 @@ defineEmits<{
 const { t } = useI18n();
 
 /**
- * 队列可视顺序即优先级：引导置顶（立刻），其余未留中按创建时间正常排，留中沉底。
- * 沉底只是界面表达——后端认领照样是「跳过 held、取第一个未留中」，解除后回到创建时间
+ * 队列可视顺序即优先级：引导置顶（立刻），其余未挂起按创建时间正常排，挂起沉底。
+ * 沉底只是界面表达——后端认领照样是「跳过 held、取第一个未挂起」，解除后回到创建时间
  * 本该在的位置，不插队头、不留在底部，这条由同档按 createdAt 决定。
  */
 function queueDisplayRank(event: ChatQueueEvent): number {

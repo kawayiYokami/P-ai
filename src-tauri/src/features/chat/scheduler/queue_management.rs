@@ -185,7 +185,7 @@ pub(crate) fn mark_queue_event_guided_with_log(
                 return Err("提醒消息不能改成引导".to_string());
             }
             if event.held {
-                return Err("留中消息不能改成引导，请先解除留中".to_string());
+                return Err("挂起消息不能改成引导，请先解除挂起".to_string());
             }
             if event.queue_mode == ChatQueueMode::Guided {
                 updated_conversation_id = Some(event.conversation_id.clone());
@@ -251,13 +251,13 @@ pub(crate) fn set_queue_event_held_with_log(
     for slot in slots.values_mut() {
         if let Some(event) = slot.pending_queue.iter_mut().find(|item| item.id == event_id) {
             if !matches!(event.source, ChatEventSource::User) {
-                return Err("只有用户消息可以留中".to_string());
+                return Err("只有用户消息可以挂起".to_string());
             }
             if held && event.queue_mode == ChatQueueMode::Guided {
-                return Err("引导消息不能留中".to_string());
+                return Err("引导消息不能挂起".to_string());
             }
             if held && event.queue_mode == ChatQueueMode::Reminder {
-                return Err("提醒消息不能留中".to_string());
+                return Err("提醒消息不能挂起".to_string());
             }
             event.held = held;
             let conversation_id = event.conversation_id.clone();

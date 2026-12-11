@@ -9884,7 +9884,7 @@
         let first = set_chat_queue_event_held_inner(&ids[0], true, &state).expect("hold first");
         assert!(first.updated && !first.not_in_queue);
         let again = set_chat_queue_event_held_inner(&ids[0], true, &state).expect("hold again");
-        assert!(again.updated && !again.not_in_queue, "重复置留中应幂等");
+        assert!(again.updated && !again.not_in_queue, "重复置挂起应幂等");
         let snapshot = get_queue_snapshot(&state).expect("snapshot");
         assert!(snapshot.iter().find(|item| item.id == ids[0]).expect("held summary").held);
         assert!(!snapshot.iter().find(|item| item.id == ids[1]).expect("normal summary").held);
@@ -9893,7 +9893,7 @@
             .expect("restore idle");
         let claimed = claim_queued_conversation_batches(&state).expect("claim batches");
         assert_eq!(claimed.len(), 1);
-        assert_eq!(claimed[0].1[0].id, ids[1], "认领应跳过留中取第二条");
+        assert_eq!(claimed[0].1[0].id, ids[1], "认领应跳过挂起取第二条");
         state
             .conversation_processing_claims
             .lock()
@@ -9922,17 +9922,17 @@
         };
         let guided_id = queue_one(&state, test_pending_event("conversation-a"));
         mark_queue_event_guided(&state, &guided_id).expect("mark guided");
-        assert!(set_queue_event_held(&state, &guided_id, true).is_err(), "引导不能留中");
+        assert!(set_queue_event_held(&state, &guided_id, true).is_err(), "引导不能挂起");
         assert!(mark_queue_event_guided(&state, &guided_id).is_ok());
 
         let reminder = test_reminder_event("conversation-a");
         let reminder_id = queue_one(&state, reminder);
-        assert!(set_queue_event_held(&state, &reminder_id, true).is_err(), "提醒不能留中");
+        assert!(set_queue_event_held(&state, &reminder_id, true).is_err(), "提醒不能挂起");
 
         let mut remote = test_pending_event("conversation-a");
         remote.source = ChatEventSource::RemoteIm;
         let remote_id = queue_one(&state, remote);
-        assert!(set_queue_event_held(&state, &remote_id, true).is_err(), "非用户来源不能留中");
+        assert!(set_queue_event_held(&state, &remote_id, true).is_err(), "非用户来源不能挂起");
 
         let mut user = test_pending_event("conversation-a");
         user.held = true;
@@ -9940,7 +9940,7 @@
             Ok(ChatEventIngress::Queued { event_id }) => event_id,
             _ => panic!("expected held event queued"),
         };
-        assert!(mark_queue_event_guided(&state, &held_id).is_err(), "留中不能改引导");
+        assert!(mark_queue_event_guided(&state, &held_id).is_err(), "挂起不能改引导");
 
         let miss = set_chat_queue_event_held_inner("missing-event-id", true, &state)
             .expect("hold miss");
@@ -9960,7 +9960,7 @@
         let json = serde_json::to_string(&event).expect("serialize held event");
         assert!(json.contains("\"held\":true"));
         let decoded: ChatPendingEvent = serde_json::from_str(&json).expect("decode held event");
-        assert!(decoded.held, "留中状态应快照往返保住");
+        assert!(decoded.held, "挂起状态应快照往返保住");
     }
 
     #[test]

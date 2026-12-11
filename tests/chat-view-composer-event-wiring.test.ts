@@ -12,8 +12,14 @@ import { describe, expect, it } from "vitest";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
-/** 只在 queueEventsOverride（demo / 单测注入）场景才发出的两个事件：正常运行走 composable 直连，不需要父组件转接。 */
-const INTENTIONALLY_UNLISTENED = new Set(["queueRecall", "queueMarkGuided"]);
+/**
+ * 只在 queueEventsOverride（demo / 单测注入）场景才发出的三个事件：
+ * 正常路径走 composable 直连（ChatComposerPanel 内部 useChatQueue 的
+ * recallQueueEvent / markGuided / setHeld），不需要父组件转接。
+ * 判据：ChatComposerPanel 里三处都是先判 queueEventsOverride 非空才 emit，
+ * 正常路径不发——queueRecall、queueMarkGuided、queueSetHeld 同构。
+ */
+const INTENTIONALLY_UNLISTENED = new Set(["queueRecall", "queueMarkGuided", "queueSetHeld"]);
 
 function normalizeEventName(name: string): string {
   return name
@@ -45,5 +51,25 @@ describe("ChatView 的 composer 事件接线", () => {
 
     expect(declared.length, "没解析到 emits，说明面板结构改过了，守卫要跟着改").toBeGreaterThan(20);
     expect(missing, `这些事件在 ChatView 里没人接，对应按钮会点不动：${missing.join("、")}`).toEqual([]);
+  });
+
+  it("白名单只放行登记过的三个事件，未登记的声明仍会被判 missing", () => {
+    // 反向咬合：证明加白名单没有把守卫整体关掉——同一套解析喂一个假事件，
+    // 它不在白名单里、ChatView 也没人接，必须被判成 missing。
+    const fakePanelSource = [
+      "const emits = defineEmits<{",
+      '  (e: "fakeEvent"): void;',
+      '  (e: "queueSetHeld", payload: { eventId: string; held: boolean }): void;',
+      "}>();",
+    ].join("\n");
+    const fakeViewSource = "<ChatComposerPanel>\n</ChatComposerPanel>";
+
+    const declared = declaredEmits(fakePanelSource)
+      .filter((name) => !INTENTIONALLY_UNLISTENED.has(name));
+    const listened = new Set(listenedEmits(fakeViewSource).map((name) => normalizeEventName(name)));
+    const missing = declared.filter((name) => !listened.has(normalizeEventName(name)));
+
+    expect(declared).toEqual(["fakeEvent"]);
+    expect(missing).toEqual(["fakeEvent"]);
   });
 });

@@ -187,7 +187,7 @@ describe("useChatQueue 失配准确反馈", () => {
     scope.stop();
   });
 
-  it("留中命中只刷队列不广播失配，且把 held 带给后端", async () => {
+  it("挂起命中只刷队列不广播失配，且把 held 带给后端", async () => {
     invokeTauriMock.mockImplementation(async (method: string) => {
       if (method === "chat.queueSetHeld") return { updated: true, notInQueue: false };
       if (method === "chat.queueSnapshot") return [];
@@ -214,7 +214,7 @@ describe("useChatQueue 失配准确反馈", () => {
     scope.stop();
   });
 
-  it("解除留中拿到准确不在队列时刷队列并广播失配", async () => {
+  it("解除挂起拿到准确不在队列时刷队列并广播失配", async () => {
     invokeTauriMock.mockImplementation(async (method: string) => {
       if (method === "chat.queueSetHeld") return { updated: false, notInQueue: true };
       if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
@@ -245,7 +245,7 @@ describe("useChatQueue 失配准确反馈", () => {
     scope.stop();
   });
 
-  it("留中失败无准确码时不刷队列不广播（后端未落地时前端保持静默）", async () => {
+  it("挂起失败无准确码时不刷队列不广播（后端未落地时前端保持静默）", async () => {
     invokeTauriMock.mockImplementation(async (method: string) => {
       if (method === "chat.queueSetHeld") return { updated: false, notInQueue: false };
       if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
@@ -272,7 +272,7 @@ describe("useChatQueue 失配准确反馈", () => {
 
   it("后端 Err 真拒绝不再静默：原文进结果与 heldActionError", async () => {
     invokeTauriMock.mockImplementation(async (method: string) => {
-      if (method === "chat.queueSetHeld") throw new Error("只有用户消息可以留中");
+      if (method === "chat.queueSetHeld") throw new Error("只有用户消息可以挂起");
       if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
       if (method === "chat.sessionStateSnapshot") return "idle";
       return null;
@@ -287,8 +287,8 @@ describe("useChatQueue 失配准确反馈", () => {
     await nextTick();
 
     // 不再是静默的 {updated:false}：拒绝原文必须带出来，且存进给队列上方错误条读的状态
-    expect(result).toEqual({ updated: false, notInQueue: false, error: "只有用户消息可以留中" });
-    expect(queue.heldActionError.value).toBe("只有用户消息可以留中");
+    expect(result).toEqual({ updated: false, notInQueue: false, error: "只有用户消息可以挂起" });
+    expect(queue.heldActionError.value).toBe("只有用户消息可以挂起");
     expect(outOfSyncEvents(dispatched)).toHaveLength(0);
     queue.stopPolling();
     scope.stop();
