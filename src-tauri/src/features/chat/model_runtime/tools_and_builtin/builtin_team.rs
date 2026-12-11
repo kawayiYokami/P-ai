@@ -1052,12 +1052,21 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
             title: title.clone(),
         }),
     );
+    // 失败通知同样附议题：队员已经停在半路，队长更需要此刻就看见这个议题是什么状态，
+    // 否则转发接住了、看板却留着旧状态。查询口径与主动汇报完全一致
+    // （`active_issue_for_member`，绑定看议题 assignee 的全队编号，不认 `team_send` 的参上值）。
+    let mut kanban_session = crate::kanban::KanbanSession::new();
+    let active_issue = kanban_session.active_issue_for_member(
+        state,
+        &leader_conversation_id,
+        membership.number,
+    );
     attach_team_member_report_hidden_prompt(
         &mut message,
         &display_name,
         conversation_id,
         &title,
-        &TeamReportPromptKind::Failed,
+        &TeamReportPromptKind::Failed(active_issue.as_ref()),
     );
     // 投递形态取引导：队员这一轮已经挂了，队长此刻就该知道，排队会等到本轮收口之后才被消费。
     match team_enqueue_message(state, &leader_conversation_id, message, "guided") {
@@ -1327,12 +1336,21 @@ fn team_forward_member_stop_report(state: &AppState, conversation_id: &str, roun
         },
         mail,
     );
+    // 停下兜底转发也带上议题：这封信是「队员已经停了」的第一现场，队长在这一手上
+    // 就该看见手里那个议题还挂着什么状态，别等下一轮才想起来改看板。
+    // 查询口径与主动汇报一致（`active_issue_for_member`）。
+    let mut kanban_session = crate::kanban::KanbanSession::new();
+    let active_issue = kanban_session.active_issue_for_member(
+        state,
+        &leader_conversation_id,
+        membership.number,
+    );
     attach_team_member_report_hidden_prompt(
         &mut message,
         &role,
         conversation_id,
         &mail_title,
-        &TeamReportPromptKind::ForwardedStop,
+        &TeamReportPromptKind::ForwardedStop(active_issue.as_ref()),
     );
     let outcome = team_enqueue_message(state, &leader_conversation_id, message, "guided");
     match outcome {
@@ -1688,8 +1706,8 @@ fn builtin_team_candidates(state: &AppState, session_id: &str) -> Result<Value, 
 enum TeamReportPromptKind<'a> {
     Completed(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
     Question,
-    ForwardedStop,
-    Failed,
+    ForwardedStop(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
+    Failed(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
 }
 
 impl TeamReportPromptKind<'_> {
@@ -1697,8 +1715,35 @@ impl TeamReportPromptKind<'_> {
     fn member_stopped(&self) -> bool {
         matches!(
             self,
-            TeamReportPromptKind::ForwardedStop | TeamReportPromptKind::Failed
+            TeamReportPromptKind::ForwardedStop(_) | TeamReportPromptKind::Failed(_)
         )
+    }
+}
+
+/// 议题维护提醒：三段格式化只此一处，主动汇报、停下转发、失败通知共用。
+///
+/// 没绑在办议题时把话说全，不拼空编号；`Question` 不调它——队员提问时议题还没有
+/// 定论，催更新是错的。
+fn team_member_report_issue_line(
+    issue: Option<&crate::kanban::KanbanActiveIssueSummary>,
+) -> Option<String> {
+    let Some(issue) = issue else {
+        return Some("该队员未绑定议题，没有议题状态需要更新。".to_string());
+    };
+    let issue_title = issue.title.trim();
+    if issue_title.is_empty() {
+        Some(format!(
+            "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}，当前状态是 `{}`，请及时更新议题状态。",
+            issue.number,
+            issue.status.trim()
+        ))
+    } else {
+        Some(format!(
+            "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}「{}」，当前状态是 `{}`，请及时更新议题状态。",
+            issue.number,
+            issue_title,
+            issue.status.trim()
+        ))
     }
 }
 
@@ -1727,13 +1772,13 @@ fn team_member_report_hidden_prompt(
             member_conversation_id.trim(),
             title.trim()
         ),
-        TeamReportPromptKind::ForwardedStop => format!(
+        TeamReportPromptKind::ForwardedStop(_) => format!(
             "[系统提醒] 本消息是队员 {}（{}）的自动转发，该队员已停止工作。标题是「{}」。",
             display_name.trim(),
             member_conversation_id.trim(),
             title.trim()
         ),
-        TeamReportPromptKind::Failed => format!(
+        TeamReportPromptKind::Failed(_) => format!(
             "[系统提醒] 队员 {}（{}）的请求已经失败，该队员已停止工作。标题是「{}」。",
             display_name.trim(),
             member_conversation_id.trim(),
@@ -1746,31 +1791,12 @@ fn team_member_report_hidden_prompt(
     } else {
         "他在等你处理这一步，不是给你参考。"
     };
+    // 三条投递路径共用同一段议题格式化（`team_member_report_issue_line`），
+    // 只有提问档不附：议题那时还没有定论，催更新是错的。
     let issue_line: Option<String> = match kind {
-        TeamReportPromptKind::ForwardedStop | TeamReportPromptKind::Failed => {
-            Some("回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）。".to_string())
-        }
-        TeamReportPromptKind::Completed(Some(issue)) => {
-            let issue_title = issue.title.trim();
-            if issue_title.is_empty() {
-                Some(format!(
-                    "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}，当前状态是 `{}`，请及时更新议题状态。",
-                    issue.number,
-                    issue.status.trim()
-                ))
-            } else {
-                Some(format!(
-                    "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}「{}」，当前状态是 `{}`，请及时更新议题状态。",
-                    issue.number,
-                    issue_title,
-                    issue.status.trim()
-                ))
-            }
-        }
-        // 没绑议题时把话说全，不拼空编号。
-        TeamReportPromptKind::Completed(None) => {
-            Some("该队员未绑定议题，没有议题状态需要更新。".to_string())
-        }
+        TeamReportPromptKind::Completed(issue)
+        | TeamReportPromptKind::ForwardedStop(issue)
+        | TeamReportPromptKind::Failed(issue) => team_member_report_issue_line(*issue),
         TeamReportPromptKind::Question => None,
     };
     let issue_segment = issue_line

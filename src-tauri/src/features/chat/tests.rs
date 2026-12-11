@@ -15810,6 +15810,52 @@
     }
 
     #[test]
+    fn member_failure_notice_should_carry_bound_issue_reminder() {
+        // #269：失败通知原来只写「成员已停止」，队长接住信却不知道看板上那个议题
+        // 还挂着什么状态，于是忘了改。这条锁住议题编号、标题与当前状态都在提醒里。
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-failure-issue");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        let issue = seed_issue_assigned_to_first_member(&state, &leader.id, "改鉴权");
+        set_conversation_runtime_state_and_emit(
+            &state,
+            &leader.id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark leader busy");
+
+        team_notify_leader_member_failed(&state, &member_id, "模型请求失败");
+
+        let mails = queued_team_mails_for(&state, &leader.id);
+        assert_eq!(mails.len(), 1, "失败通知要投一封给队长");
+        let text = message_text_content(&mails[0]);
+        assert!(
+            !text.contains("请及时更新议题状态"),
+            "议题提醒只进隐藏提示，不能漏进正文：{text}"
+        );
+        let hidden = mails[0]
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("失败通知也要挂队员汇报隐藏提醒");
+        assert!(
+            hidden.contains("该队员已停止工作"),
+            "失败通知要写清队员已停止工作：{hidden}"
+        );
+        assert!(
+            hidden.contains(&format!("#{issue}「改鉴权」"))
+                && hidden.contains("`in_progress`")
+                && hidden.contains("请及时更新议题状态"),
+            "失败通知也要带出绑定议题的编号、标题与当前状态并催更新：{hidden}"
+        );
+    }
+
+    #[test]
     fn team_recruit_should_reject_leader_own_role() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-leader");
@@ -16681,13 +16727,13 @@
             "李工 #1",
             "conv-member",
             "查完了",
-            &TeamReportPromptKind::ForwardedStop,
+            &TeamReportPromptKind::ForwardedStop(None),
         );
         let failed = team_member_report_hidden_prompt(
             "李工 #1",
             "conv-member",
             "请求失败",
-            &TeamReportPromptKind::Failed,
+            &TeamReportPromptKind::Failed(None),
         );
 
         for alive in [&alive_report, &alive_question] {
@@ -16731,6 +16777,21 @@
             failed.contains("队员 李工 #1（conv-member）的请求已经失败，该队员已停止工作。"),
             "失败通知要写明请求失败且队员已停止工作：{failed}"
         );
+        // 没绑议题时把话说全，不拼空编号：三档共用同一段格式化，这条对三档一起生效。
+        for unbound in [&alive_report, &forwarded, &failed] {
+            assert!(
+                unbound.contains("该队员未绑定议题，没有议题状态需要更新。"),
+                "没绑议题要直说没有议题要更新：{unbound}"
+            );
+            assert!(
+                !unbound.contains("绑定的议题是 #"),
+                "没绑议题不能拼出空编号：{unbound}"
+            );
+            assert!(
+                !unbound.contains("请及时更新议题状态"),
+                "没绑议题不该催更新议题：{unbound}"
+            );
+        }
     }
 
     /// 把一条议题指派给在队队员（`member:<显示名>`），返回议题编号。
@@ -18702,7 +18763,7 @@
             .and_then(Value::as_str)
             .unwrap_or_default();
         assert!(
-            title.starts_with("队员「李工」请求失败："),
+            title.starts_with("队员「李工 #1」请求失败："),
             "标题要一句话说清哪个队员、什么错：{title}"
         );
         assert!(title.contains("429"), "标题要带上错误摘要：{title}");
@@ -18969,6 +19030,58 @@
             "提醒只进隐藏提示，不能漏进正文：{text}"
         );
         assert!(!pending_report_snapshot(&state, &member_id).0, "转发完要清标记");
+    }
+
+    #[test]
+    fn member_stop_forward_should_carry_bound_issue_reminder() {
+        // #269：自动转发是「队员已经停了」的第一现场，这条信里必须同时有
+        // 「自动转发 / 已停止工作」与绑定议题的编号、标题、当前状态。
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-pending-report-forward-issue");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        send_leader_mail(&state, &leader.id, "把三条回归跑一遍");
+        let issue = seed_issue_assigned_to_first_member(&state, &leader.id, "改鉴权");
+        append_member_stop_output(
+            &state,
+            &member_id,
+            "三条回归都跑完了，结论是没问题。\n- 单元测试 12 条全过",
+        );
+        set_conversation_runtime_state_and_emit(
+            &state,
+            &leader.id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark leader busy");
+
+        team_forward_member_stop_report(&state, &member_id, true);
+
+        let mails = queued_team_mails_for(&state, &leader.id);
+        assert_eq!(mails.len(), 1, "没汇报过就要自动投一封");
+        let text = message_text_content(&mails[0]);
+        assert!(
+            !text.contains("请及时更新议题状态"),
+            "议题提醒只进隐藏提示，不能漏进正文：{text}"
+        );
+        let hidden = mails[0]
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("兜底转发也要挂队员汇报隐藏提醒");
+        assert!(
+            hidden.contains("的自动转发，该队员已停止工作。"),
+            "自动转发要写清已停止工作：{hidden}"
+        );
+        assert!(
+            hidden.contains(&format!("#{issue}「改鉴权」"))
+                && hidden.contains("`in_progress`")
+                && hidden.contains("请及时更新议题状态"),
+            "自动转发也要带出绑定议题的编号、标题与当前状态并催更新：{hidden}"
+        );
     }
 
     #[test]
