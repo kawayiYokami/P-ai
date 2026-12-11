@@ -512,8 +512,10 @@ function isPresetPersona(persona: PersonaProfile | null | undefined): boolean {
 // 同一个东西在两个页面能改、两边改法还不一样，用户只会记错。
 const visiblePersonas = computed(() => props.personas.filter((persona) => persona.isSubagent !== true));
 
+// 外部智能体在盘上独占目录、读出来却和人格同一份名单（视图合一），但它们有自己的
+// 「外部」页签，在这里再列一遍就成了两处能改同一个东西。
 const customPersonas = computed(() =>
-  visiblePersonas.value.filter((p) => !isPresetPersona(p)),
+  visiblePersonas.value.filter((p) => !isPresetPersona(p) && !p.external),
 );
 
 const presetPersonas = computed(() =>
