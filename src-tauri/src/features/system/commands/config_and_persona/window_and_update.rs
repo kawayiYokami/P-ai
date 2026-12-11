@@ -812,6 +812,9 @@ fn save_config_inner(
     }
     let runtime_config = runtime_config_for_transport(&main_config);
     window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &runtime_config);
+    // 手动保存与 config 工具 reload 走同一条重载路径：各窗口自己重新加载页面，
+    // 比逐字段同步可靠得多——名单漏一个字段就静默丢一处状态，而这层名单永远补不完。
+    broadcast_reload_requested(state, "save_config");
     if assistant_workspace_label_synced > 0 {
         emit_unarchived_conversation_overview_updated_from_state(&state)?;
     }

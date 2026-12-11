@@ -20,6 +20,67 @@ function normalizeWebAccessPort(value: unknown): number {
   return 8429;
 }
 
+/**
+ * `applyConfigBootstrapUpdate` 实际处理的 `AppConfig` 字段清单。
+ *
+ * 与 `types/app.ts` 里 `AppConfig` 的字段集合必须完全一致：守护测试
+ * （use-config-bootstrap-sync.test.ts）会把两边做差集，多出或漏掉任何一个字段就让测试失败，
+ * 并报错指名是哪个字段。给 AppConfig 加字段时，必须同时在这里登记并在同步函数里加分支。
+ */
+export const CONFIG_BOOTSTRAP_SYNC_FIELDS = [
+  "hotkey",
+  "uiLanguage",
+  "uiFont",
+  "codeFont",
+  "uiSizeScale",
+  "webAccessPort",
+  "webAccessEnabled",
+  "webAccessPassword",
+  "githubUpdateMethod",
+  "skippedGithubUpdateVersion",
+  "recordHotkey",
+  "recordBackgroundWakeEnabled",
+  "minRecordSeconds",
+  "maxRecordSeconds",
+  "toolMaxIterations",
+  "llmRoundLogCapacity",
+  "messageNotificationEnabled",
+  "messageNotificationSoundEnabled",
+  "desktopOperationNoticeEnabled",
+  "desktopOperateEnabled",
+  "expertApiConfigId",
+  "visionApiConfigId",
+  "imageGenerationModelId",
+  "imageToVideoModelId",
+  "toolReviewApiConfigId",
+  "sttApiConfigId",
+  "sttAutoSend",
+  "terminalShellKind",
+  "simpleSetupMode",
+  "shellWorkspaces",
+  "mcpServers",
+  "remoteImChannels",
+  "searchEngines",
+  "searchMode",
+  "providerNonStreamBaseUrls",
+  "apiProviders",
+  "imageProviders",
+  "apiConfigs",
+] as const;
+
+function normalizeBootstrapLlmRoundLogCapacity(value: unknown): 1 | 3 | 10 {
+  const numeric = Math.round(Number(value));
+  if (numeric === 1 || numeric === 3 || numeric === 10) return numeric;
+  if (!Number.isFinite(numeric) || numeric <= 0) return 3;
+  if (numeric < 3) return 1;
+  if (numeric < 10) return 3;
+  return 10;
+}
+
+function normalizeBootstrapUiLanguage(value: unknown): AppConfig["uiLanguage"] | null {
+  return value === "zh-CN" || value === "en-US" || value === "zh-TW" ? value : null;
+}
+
 export function applyConversationApiBootstrapUpdate(bindings: {
   config: AppConfig;
 }, payload: Record<string, unknown>) {
@@ -68,6 +129,10 @@ export function applyConfigBootstrapUpdate(bindings: {
 }, payload: Record<string, unknown>) {
   if (!payload || typeof payload !== "object") return;
   if ("hotkey" in payload) bindings.config.hotkey = String(payload.hotkey ?? "").trim();
+  if ("uiLanguage" in payload) {
+    const language = normalizeBootstrapUiLanguage(payload.uiLanguage);
+    if (language) bindings.config.uiLanguage = language;
+  }
   if ("uiFont" in payload) bindings.config.uiFont = String(payload.uiFont ?? "");
   if ("codeFont" in payload) bindings.config.codeFont = String(payload.codeFont ?? "");
   if ("uiSizeScale" in payload) {
@@ -78,6 +143,9 @@ export function applyConfigBootstrapUpdate(bindings: {
   if ("webAccessEnabled" in payload) bindings.config.webAccessEnabled = payload.webAccessEnabled !== false;
   if ("webAccessPassword" in payload) bindings.config.webAccessPassword = String(payload.webAccessPassword || "").trim();
   if ("githubUpdateMethod" in payload) bindings.updateGithubUpdateMethod(payload.githubUpdateMethod);
+  if ("skippedGithubUpdateVersion" in payload) {
+    bindings.config.skippedGithubUpdateVersion = String(payload.skippedGithubUpdateVersion ?? "").trim();
+  }
   if ("recordHotkey" in payload) bindings.config.recordHotkey = String(payload.recordHotkey ?? "");
   if ("recordBackgroundWakeEnabled" in payload) bindings.config.recordBackgroundWakeEnabled = !!payload.recordBackgroundWakeEnabled;
   if (bindings.normalizeRuntimeConfigNumbers && ("minRecordSeconds" in payload || "maxRecordSeconds" in payload)) {
@@ -91,6 +159,27 @@ export function applyConfigBootstrapUpdate(bindings: {
     );
     bindings.config.minRecordSeconds = normalized.minRecordSeconds;
     bindings.config.maxRecordSeconds = normalized.maxRecordSeconds;
+  }
+  if ("toolMaxIterations" in payload) {
+    const parsed = Math.round(Number(payload.toolMaxIterations));
+    if (Number.isFinite(parsed)) {
+      bindings.config.toolMaxIterations = Math.min(100, Math.max(1, parsed));
+    }
+  }
+  if ("llmRoundLogCapacity" in payload) {
+    bindings.config.llmRoundLogCapacity = normalizeBootstrapLlmRoundLogCapacity(payload.llmRoundLogCapacity);
+  }
+  if ("messageNotificationEnabled" in payload) {
+    bindings.config.messageNotificationEnabled = payload.messageNotificationEnabled !== false;
+  }
+  if ("messageNotificationSoundEnabled" in payload) {
+    bindings.config.messageNotificationSoundEnabled = payload.messageNotificationSoundEnabled === true;
+  }
+  if ("desktopOperationNoticeEnabled" in payload) {
+    bindings.config.desktopOperationNoticeEnabled = payload.desktopOperationNoticeEnabled !== false;
+  }
+  if ("desktopOperateEnabled" in payload) {
+    bindings.config.desktopOperateEnabled = payload.desktopOperateEnabled !== false;
   }
   if ("expertApiConfigId" in payload) bindings.config.expertApiConfigId = String(payload.expertApiConfigId ?? "").trim();
   if ("visionApiConfigId" in payload) bindings.config.visionApiConfigId = payload.visionApiConfigId as string | undefined;
@@ -117,6 +206,61 @@ export function applyConfigBootstrapUpdate(bindings: {
   if ("sttApiConfigId" in payload) bindings.config.sttApiConfigId = payload.sttApiConfigId as string | undefined;
   if ("sttAutoSend" in payload) bindings.config.sttAutoSend = !!payload.sttAutoSend;
   if ("terminalShellKind" in payload) bindings.config.terminalShellKind = String(payload.terminalShellKind ?? "");
+  if ("simpleSetupMode" in payload) bindings.config.simpleSetupMode = !!payload.simpleSetupMode;
+  if ("shellWorkspaces" in payload) {
+    bindings.config.shellWorkspaces = Array.isArray(payload.shellWorkspaces)
+      ? payload.shellWorkspaces.map((item: any) => ({ ...(item || {}) }))
+      : [];
+  }
+  if ("mcpServers" in payload) {
+    bindings.config.mcpServers = Array.isArray(payload.mcpServers)
+      ? payload.mcpServers.map((item: any) => ({
+        ...(item || {}),
+        toolPolicies: Array.isArray(item?.toolPolicies)
+          ? item.toolPolicies.map((policy: any) => ({ ...(policy || {}) }))
+          : item?.toolPolicies,
+        cachedTools: Array.isArray(item?.cachedTools)
+          ? item.cachedTools.map((tool: any) => ({ ...(tool || {}) }))
+          : item?.cachedTools,
+      }))
+      : [];
+  }
+  if ("remoteImChannels" in payload) {
+    bindings.config.remoteImChannels = Array.isArray(payload.remoteImChannels)
+      ? payload.remoteImChannels.map((item: any) => ({
+        ...(item || {}),
+        credentials: { ...((item?.credentials || {}) as Record<string, unknown>) },
+      }))
+      : [];
+  }
+  if ("searchEngines" in payload) {
+    // 密钥是打码形态：与初始加载同一口径，后端按掩码对齐旧值时能沿用磁盘上的真密钥。
+    bindings.config.searchEngines = Array.isArray(payload.searchEngines)
+      ? payload.searchEngines.map((entry: any) => ({
+        id: String(entry?.id || "").trim(),
+        apiKeys: (Array.isArray(entry?.apiKeys) ? entry.apiKeys : []).map((key: unknown) => String(key || "")),
+      }))
+      : [];
+  }
+  if ("searchMode" in payload) {
+    const mode = payload.searchMode as { mode?: unknown; engineId?: unknown } | null;
+    bindings.config.searchMode = mode?.mode === "fixed"
+      ? { mode: "fixed", engineId: String(mode.engineId || "").trim() }
+      : { mode: "auto" };
+  }
+  if ("providerNonStreamBaseUrls" in payload) {
+    const seen = new Set<string>();
+    bindings.config.providerNonStreamBaseUrls = (Array.isArray(payload.providerNonStreamBaseUrls)
+      ? payload.providerNonStreamBaseUrls
+      : []
+    )
+      .map((item: unknown) => String(item || "").trim())
+      .filter((item) => {
+        if (!item || seen.has(item)) return false;
+        seen.add(item);
+        return true;
+      });
+  }
   if ("apiProviders" in payload) {
     bindings.config.apiProviders = Array.isArray(payload.apiProviders)
       ? payload.apiProviders.map((provider: any) => ({
@@ -135,11 +279,14 @@ export function applyConfigBootstrapUpdate(bindings: {
       }))
       : [];
   }
-  bindings.config.apiConfigs.splice(
-    0,
-    bindings.config.apiConfigs.length,
-    ...((Array.isArray(payload.apiConfigs) && payload.apiConfigs.length > 0)
-      ? payload.apiConfigs.map((item: any) => ({
+  // apiConfigs 是 apiProviders 的派生展开：只有 payload 真带了非空列表时才覆盖。
+  // 空数组或缺失多半是裁剪后的残缺载荷，无条件 splice 会把本窗口的模型列表刷成
+  // 一条默认配置，看起来就跟「配置没更新」一模一样——保持现状，不要动。
+  if ("apiConfigs" in payload && Array.isArray(payload.apiConfigs) && payload.apiConfigs.length > 0) {
+    bindings.config.apiConfigs.splice(
+      0,
+      bindings.config.apiConfigs.length,
+      ...payload.apiConfigs.map((item: any) => ({
         ...item,
         tools: Array.isArray(item.tools)
           ? item.tools.map((tool: any) => ({
@@ -148,9 +295,9 @@ export function applyConfigBootstrapUpdate(bindings: {
             values: { ...((tool.values || {}) as Record<string, unknown>) },
           }))
           : [],
-      }))
-      : [bindings.createApiConfig("default")]),
-  );
+      })),
+    );
+  }
   bindings.lastSavedConfigJson.value = bindings.buildConfigSnapshotJson();
 }
 

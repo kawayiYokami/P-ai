@@ -402,6 +402,7 @@ export type AppConfig = {
   recordBackgroundWakeEnabled: boolean;
   minRecordSeconds: number;
   maxRecordSeconds: number;
+  toolMaxIterations?: number;
   llmRoundLogCapacity: 1 | 3 | 10;
   messageNotificationEnabled: boolean;
   messageNotificationSoundEnabled: boolean;
@@ -422,6 +423,7 @@ export type AppConfig = {
   remoteImChannels: RemoteImChannelConfig[];
   searchEngines?: SearchEngineConfigItem[];
   searchMode?: SearchMode;
+  providerNonStreamBaseUrls?: string[];
   apiProviders: ApiProviderConfigItem[];
   imageProviders: ImageGenerationProviderConfigItem[];
   apiConfigs: ApiConfigItem[];
