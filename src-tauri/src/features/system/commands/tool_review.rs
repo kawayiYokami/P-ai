@@ -1691,6 +1691,8 @@ async fn tool_review_exec_git_readonly(
             command,
             &normalized_cwd,
             exec_expiration_timeout_ms(timeout_ms),
+            // 审查读命令是内部 helper：不受停止影响，没有强杀通道。
+            None,
             false,
         )
         .await

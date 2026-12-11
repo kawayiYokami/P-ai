@@ -909,6 +909,12 @@ async fn builtin_shell_exec(
     timeout_ms: Option<u64>,
     commitment: Option<&str>,
 ) -> Result<Value, String> {
+    // 观测：与「exec 子进程已启动」两点之间是工具的全部同步准备（路径解析、工作区匹配、
+    // 命令分析、审批）。这两点能直接分辨「卡在调度」「卡在同步准备」还是「命令本身慢」。
+    runtime_log_info(format!(
+        "[聊天][停止观测] exec 进入 trace_ms={}",
+        stop_trace_ms()
+    ));
     let action = action.trim().to_ascii_lowercase();
     let cmd = command.trim();
     let description = description.trim();
@@ -1354,6 +1360,10 @@ async fn builtin_shell_exec(
 
     // 终止条件：超时 + 本调用作用域的取消令牌。令牌由工具循环下发（task_local），
     // 取不到就退化成纯超时——内部 helper 调用本来就没有取消语义。
+    runtime_log_info(format!(
+        "[聊天][停止观测] exec 前置就绪 trace_ms={}",
+        stop_trace_ms()
+    ));
     let expiration = match current_exec_cancellation_token() {
         Some(cancellation) => pai_exec::ExecExpiration::TimeoutOrCancellation {
             timeout: std::time::Duration::from_millis(timeout_ms),
@@ -1367,6 +1377,8 @@ async fn builtin_shell_exec(
         cmd,
         &execution_cwd,
         expiration,
+        // 强杀通道与令牌同源：它们由工具循环在同一处 scope 挂上，谁都不会单独缺。
+        current_exec_tool_killer(),
         is_read_whitelist,
     )
     .await;

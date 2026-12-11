@@ -409,35 +409,109 @@ fn collect_group_outcomes(
 /// 「压根不认令牌的工具」的上限——不能让用户点了停止还被它拖住。
 const TOOL_CALL_CANCEL_WINDOW: std::time::Duration = std::time::Duration::from_millis(50);
 
-/// 让一次工具调用与「本轮被要求停止」赛跑：命中停止就先点亮取消令牌，再给工作一个极短的
-/// 收尾窗口，让它真的在 `select!` 里认到取消、杀进程树并返回 `Cancelled`。
+/// 赛跑 Future 的调度节奏观测。
 ///
-/// **顺序不能反**：令牌必须在工作 Future 被丢弃之前点亮。先丢弃再点亮，执行层那条取消
-/// 分支在生产上一次都跑不到，只剩 Drop 兜底——测试覆盖的路径与生产走的路径就分家了。
-/// 窗口用完仍没结束的调用按「被打断」丢弃，Drop 仍然兜底杀树。
+/// 停止链上有两种「点了停止没反应」：信号丢了，和 Future 压根没被 poll 到——两者在
+/// 日志上长得一模一样。这里只记「两次 poll 之间隔了多久」：间隔小说明这段 Future 一直
+/// 在被调度，问题在判据/状态；间隔大说明它被别处的同步段按住了，跟信号无关。
+#[derive(Default)]
+struct PollGapStats {
+    polls: u32,
+    max_gap_ms: u128,
+}
+
+/// 只在间隔够大时打日志：工具正常跑着的时候这段 Future 本来就该静默等待，
+/// 只有「该被唤醒却没被唤醒」的长间隔才值得记一笔。
+const RACE_POLL_GAP_LOG_MS: u128 = 100;
+
+struct PollGapProbe<F> {
+    inner: std::pin::Pin<Box<F>>,
+    stats: std::sync::Arc<std::sync::Mutex<PollGapStats>>,
+    last_poll: std::time::Instant,
+}
+
+impl<F: std::future::Future> std::future::Future for PollGapProbe<F> {
+    type Output = F::Output;
+
+    fn poll(
+        self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<F::Output> {
+        let this = self.get_mut();
+        let now = std::time::Instant::now();
+        let gap_ms = now.saturating_duration_since(this.last_poll).as_millis();
+        this.last_poll = now;
+        if let Ok(mut stats) = this.stats.lock() {
+            stats.polls = stats.polls.saturating_add(1);
+            stats.max_gap_ms = stats.max_gap_ms.max(gap_ms);
+            // 长间隔说明这段 Future 在两次 poll 之间被按住过。带上 trace 时间戳才能和
+            // 「停止受理」那一行对齐：停止后 X ms 才轮到这次 poll，是饥饿；停止后 1ms
+            // 就 poll 到，那问题在判据，不在调度。
+            if gap_ms >= RACE_POLL_GAP_LOG_MS {
+                runtime_log_info(format!(
+                    "[聊天][停止观测] 赛跑 poll 间隔 trace_ms={} gap_ms={} 第{}次",
+                    stop_trace_ms(),
+                    gap_ms,
+                    stats.polls
+                ));
+            }
+        }
+        this.inner.as_mut().poll(cx)
+    }
+}
+
+/// 让一次工具调用与「本轮已被停止」赛跑。
+///
+/// 判据是**状态**不是事件：`cancellation` 由本轮令牌派生（`child_token`），停止方把父令牌
+/// 置成已取消，这里读 `cancelled()` 就收口——晚注册的等待方也立刻看得到，不存在「通知
+/// 漏一拍就永久等下去」那类问题。
+///
+/// 命中后先给工作一个极短收尾窗口，让它真的在 `select!` 里认到取消、杀进程树并返回
+/// `Cancelled`。**顺序不能反**：令牌必须在工作 Future 被丢弃之前点亮；先丢弃再点亮，
+/// 执行层那条取消分支在生产上一次都跑不到，只剩 Drop 兜底——测试覆盖的路径与生产走的
+/// 路径就分家了。窗口用完仍没结束的调用按「被打断」丢弃，Drop 仍然兜底杀树。
 async fn race_tool_call_with_stop<T>(
     state: &AppState,
     request_ids: &[String],
     cancellation: &tokio_util::sync::CancellationToken,
     work: impl std::future::Future<Output = T>,
 ) -> Option<T> {
-    if request_ids.is_empty() {
-        return Some(work.await);
+    // 兜底只用待停号：本轮令牌没拿到时（登记已收尾、或调用走了没有令牌的入口），
+    // 「被要求停止」只剩这一个判据。命中就地把状态置位，下面那次 `cancelled()` 才会返回。
+    if round_stop_requested(state, request_ids) {
+        cancellation.cancel();
     }
-    let mut work = std::pin::pin!(work);
-    loop {
-        if round_stop_requested(state, request_ids) {
-            cancellation.cancel();
-            let _ = tokio::time::timeout(TOOL_CALL_CANCEL_WINDOW, &mut work).await;
-            return None;
-        }
-        let notified = state.chat_stop_notify.notified();
-        tokio::select! {
-            biased;
-            _ = notified => {}
-            value = &mut work => return Some(value),
-        }
+    let stats = std::sync::Arc::new(std::sync::Mutex::new(PollGapStats::default()));
+    let probe = PollGapProbe {
+        inner: Box::pin(async move {
+            let mut work = std::pin::pin!(work);
+            tokio::select! {
+                biased;
+                _ = cancellation.cancelled() => {
+                    runtime_log_info(format!(
+                        "[聊天][停止观测] 观察到取消 trace_ms={}",
+                        stop_trace_ms()
+                    ));
+                    let _ = tokio::time::timeout(TOOL_CALL_CANCEL_WINDOW, &mut work).await;
+                    None
+                }
+                value = &mut work => Some(value),
+            }
+        }),
+        stats: stats.clone(),
+        last_poll: std::time::Instant::now(),
+    };
+    let outcome = probe.await;
+    if let Ok(guard) = stats.lock() {
+        runtime_log_info(format!(
+            "[聊天][停止观测] 赛跑收口 trace_ms={} 结果={} poll次数={} 最大poll间隔ms={}",
+            stop_trace_ms(),
+            if outcome.is_some() { "完成" } else { "被打断" },
+            guard.polls,
+            guard.max_gap_ms
+        ));
     }
+    outcome
 }
 
 /// 执行一组工具。返回结构里始终带着已经跑完的结果，错误只是其中一个字段。
@@ -494,12 +568,13 @@ async fn execute_prepared_tool_call_group(
         .iter()
         .map(|call| (call.tool_name.clone(), call.tool_call_id.clone()))
         .collect();
-    // 本轮自己的号：按会话从在跑轮次登记里取（取不到就当这一轮不会被打断）。
-    let stop_request_ids = match (tool_abort_state, stop_conversation_id) {
+    // 本轮自己的号 + 派生工具令牌用的父令牌 + 进程树强杀集合：都从在跑轮次登记里取一次随身带走。
+    // 取不到就当这一轮不会被打断（令牌仍是独立的空令牌、没有强杀集合，行为与从前一致）。
+    let (stop_request_ids, round_stop_target) = match (tool_abort_state, stop_conversation_id) {
         (Some(state), Some(conversation_id)) => {
-            inflight_round_request_ids_by_conversation(state, conversation_id)
+            inflight_round_stop_target_by_conversation(state, conversation_id)
         }
-        _ => Vec::new(),
+        _ => (Vec::new(), None),
     };
     // 结束信号：不取消整组，只用来给还没返回的调用交付「被用户打断」。
     // 已跑完的调用照常交付结果，不会因为同批有人被打断就整组丢掉。
@@ -508,22 +583,53 @@ async fn execute_prepared_tool_call_group(
             .into_iter()
             .map(|call| {
                 let stop_ids = stop_request_ids.clone();
+                let round_target = round_stop_target.clone();
                 async move {
                     // 取消令牌按调用作用域下发：执行层（前台 exec）用它在 select 里
                     // 立刻杀进程树，不必等外层把 Future 丢掉。
-                    let cancellation = tokio_util::sync::CancellationToken::new();
-                    let execution = EXEC_CANCELLATION_TOKEN.scope(
-                        cancellation.clone(),
-                        execute_prepared_tool_call(tools, on_delta, call),
-                    );
+                    //
+                    // 有本轮父令牌就派生子令牌——停止方 cancel 父令牌，这里读到的就是
+                    // 已取消，晚派生的子令牌也一样（`child_token` 继承父的取消态）。
+                    // 没有父令牌（这一轮没登记 / 走了不带会话的入口）才是独立空令牌。
+                    let cancellation = match round_target.as_ref() {
+                        Some(target) => target.tool_cancel.child_token(),
+                        None => tokio_util::sync::CancellationToken::new(),
+                    };
+                    // 强杀集合与令牌同源、同进同出：停止侧不靠这两个协程被调度到，
+                    // 直接 `terminate_all()` 就能让进程当场死。
+                    let killer = round_target
+                        .as_ref()
+                        .map(|target| target.tool_killer.clone());
+                    let execution = EXEC_CANCELLATION_TOKEN.scope(cancellation.clone(), async move {
+                        match killer {
+                            Some(killer) => {
+                                EXEC_TOOL_KILLER
+                                    .scope(killer, execute_prepared_tool_call(tools, on_delta, call))
+                                    .await
+                            }
+                            None => execute_prepared_tool_call(tools, on_delta, call).await,
+                        }
+                    });
                     let Some(state) = tool_abort_state else {
                         return GroupCallOutcome::Finished(execution.await);
                     };
                     // 工具跑完交付结果；本轮被点名就交付「被用户打断」——
                     // 不等那个工具，它跑完跑不完都不关这一轮的事了。
                     match race_tool_call_with_stop(state, &stop_ids, &cancellation, execution).await {
-                        Some(result) => GroupCallOutcome::Finished(result),
-                        None => GroupCallOutcome::Aborted,
+                        Some(result) => {
+                            runtime_log_info(format!(
+                                "[聊天][停止观测] 工具调用收口 trace_ms={} 结果=完成",
+                                stop_trace_ms()
+                            ));
+                            GroupCallOutcome::Finished(result)
+                        }
+                        None => {
+                            runtime_log_info(format!(
+                                "[聊天][停止观测] 工具调用收口 trace_ms={} 结果=被打断",
+                                stop_trace_ms()
+                            ));
+                            GroupCallOutcome::Aborted
+                        }
                     }
                 }
             })
@@ -532,6 +638,12 @@ async fn execute_prepared_tool_call_group(
     };
 
     let group = collect_group_outcomes(group_outcomes, &calls_snapshot);
+    runtime_log_info(format!(
+        "[聊天][停止观测] 组关闭 trace_ms={} 已完成={} 被打断={}",
+        stop_trace_ms(),
+        group.executed.len(),
+        group.aborted_call_ids.len()
+    ));
     if !group.aborted_call_ids.is_empty() {
         runtime_log_info(format!(
             "[聊天] 工具组未全部返回 (已完成={} 被打断={} 原因={})",

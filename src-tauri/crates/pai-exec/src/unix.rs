@@ -10,6 +10,9 @@ use crate::ProcessTree;
 
 /// 由进程组托管的进程树。
 pub(crate) struct GroupTree {
+    /// 进程组在轮次注册表里的登记；正常结束时必须摘掉，否则注册表留着旧 pgid，
+    /// 而 pgid 会被系统复用，之后那一轮点停止就可能误杀别人。
+    registration: Option<crate::TreeRegistration>,
     pid: Option<u32>,
 }
 
@@ -20,6 +23,10 @@ impl ProcessTree for GroupTree {
 
     fn terminate_gracefully(&mut self) -> bool {
         signal_group(self.pid, libc::SIGTERM)
+    }
+
+    fn release(&mut self) {
+        self.registration.take();
     }
 }
 
@@ -39,7 +46,10 @@ fn signal_group(pid: Option<u32>, signal: libc::c_int) -> bool {
     false
 }
 
-pub(crate) fn spawn(mut command: Command) -> Result<(Child, GroupTree), ExecError> {
+pub(crate) fn spawn(
+    mut command: Command,
+    killer: Option<&std::sync::Arc<crate::ProcessTreeKiller>>,
+) -> Result<(Child, GroupTree), ExecError> {
     command.kill_on_drop(true);
     // 自成进程组，超时或取消时能对整组发信号。
     command.process_group(0);
@@ -72,5 +82,16 @@ pub(crate) fn spawn(mut command: Command) -> Result<(Child, GroupTree), ExecErro
         .spawn()
         .map_err(|err| ExecError::Failed(format!("拉起进程失败：{err}")))?;
     let pid = child.id();
-    Ok((child, GroupTree { pid }))
+    // 把进程组登记进轮次强杀表：停止方直接对整组发 SIGKILL，不必等这个 future 被调度到。
+    let registration = match (killer, pid) {
+        (Some(killer), Some(pid)) => Some(killer.register(pid as usize)),
+        _ => None,
+    };
+    Ok((
+        child,
+        GroupTree {
+            registration,
+            pid,
+        },
+    ))
 }

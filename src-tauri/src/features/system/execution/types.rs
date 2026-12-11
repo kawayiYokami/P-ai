@@ -45,9 +45,23 @@ tokio::task_local! {
     static EXEC_CANCELLATION_TOKEN: tokio_util::sync::CancellationToken;
 }
 
+tokio::task_local! {
+    /// 当前这一轮进程树的强杀句柄集合：与上面那个令牌**必须同一处挂载、同进同出**。
+    ///
+    /// 令牌只负责让 `pai_exec` 的 select 看到取消；而那个 select 要等持有它的 future
+    /// 被调度到才会跑（真机上观测到过 26 秒只被 poll 3 次）。这个句柄集合是停止侧
+    /// 直接下手的通道，不依赖任何协程配合。
+    static EXEC_TOOL_KILLER: std::sync::Arc<pai_exec::ProcessTreeKiller>;
+}
+
 /// 取当前作用域的取消令牌；不在作用域内返回 `None`。
 fn current_exec_cancellation_token() -> Option<tokio_util::sync::CancellationToken> {
     EXEC_CANCELLATION_TOKEN.try_with(|token| token.clone()).ok()
+}
+
+/// 取当前作用域的进程树强杀句柄集合；不在作用域内返回 `None`。
+fn current_exec_tool_killer() -> Option<std::sync::Arc<pai_exec::ProcessTreeKiller>> {
+    EXEC_TOOL_KILLER.try_with(|killer| killer.clone()).ok()
 }
 
 /// 纯超时：内部 helper（自检、review 的 git 读命令）用这一种。
@@ -62,6 +76,8 @@ struct ExecutionRequest {
     cwd: std::path::PathBuf,
     /// 终止条件：纯超时，或超时与取消先到先得。
     expiration: pai_exec::ExecExpiration,
+    /// 本轮进程树的强杀句柄集合：给了就登记进 `pai_exec`，让停止方不必等协程被调度。
+    tool_killer: Option<std::sync::Arc<pai_exec::ProcessTreeKiller>>,
     cwd_policy_exempt: bool,
 }
 

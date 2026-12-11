@@ -350,6 +350,11 @@ async fn run_tool_execution_round(
         if let Some(group_error) = round_group_error {
             return Err(group_error);
         }
+        runtime_log_info(format!(
+            "[聊天][停止观测] 打断结果落盘完成 trace_ms={} 补未执行={}",
+            stop_trace_ms(),
+            round_aborted_call_ids.len()
+        ));
         // 用户打断：这一轮到此结束，不是失败。把已经收到的正文交出去，正常返回，
         // 接着走现成的完结路线——落盘、广播完成、置空闲、释放占位、续跑，一样不少。
         // 没收到任何正文时不写消息，这与「模型什么都没说」同一种收尾。

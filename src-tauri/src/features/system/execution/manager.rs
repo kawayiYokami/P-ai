@@ -21,7 +21,7 @@ impl ExecutionManager {
         }
         let runtime_shell = terminal_shell_for_state(state);
         let command = exec_build_command(&runtime_shell, &request);
-        pai_exec::run(command, request.expiration)
+        pai_exec::run(command, request.expiration, request.tool_killer.clone())
             .await
             .map_err(execution_error_from)
     }
@@ -52,7 +52,9 @@ fn exec_build_command(
 
 /// 在会话工作区里跑一条命令。
 ///
-/// `expiration` 是唯一的终止条件：调用方给纯超时（内部 helper）或超时+取消令牌（前台 exec）。
+/// `expiration` 是「命令自己收口」的条件：调用方给纯超时（内部 helper）或超时+取消令牌
+/// （前台 exec）。`tool_killer` 是「别人替它收口」的通道：给了就登记进 `pai_exec`，
+/// 停止方不必等这个 future 被调度到也能杀掉整棵树。
 /// 执行层不认识会话、轮次、请求号，也不查任何登记表。
 async fn run_command_in_workspace(
     state: &AppState,
@@ -60,6 +62,7 @@ async fn run_command_in_workspace(
     command: &str,
     cwd: &std::path::Path,
     expiration: pai_exec::ExecExpiration,
+    tool_killer: Option<std::sync::Arc<pai_exec::ProcessTreeKiller>>,
     cwd_policy_exempt: bool,
 ) -> Result<ExecutionResult, ExecutionError> {
     let manager = ExecutionManager::from_state(state);
@@ -68,6 +71,7 @@ async fn run_command_in_workspace(
         command: command.to_string(),
         cwd: cwd.to_path_buf(),
         expiration,
+        tool_killer,
         cwd_policy_exempt,
     };
     manager.run(state, request).await

@@ -49,6 +49,7 @@ async fn cancel_should_return_promptly_and_kill_the_tree() {
             timeout: Duration::from_secs(60),
             cancellation,
         },
+        None,
     )
     .await;
 
@@ -77,6 +78,7 @@ async fn timeout_should_report_the_configured_limit() {
     let result = pai_exec::run(
         shell(script),
         ExecExpiration::Timeout(Duration::from_millis(500)),
+        None,
     )
     .await;
 
@@ -104,7 +106,12 @@ async fn oversized_output_should_finish_without_deadlock() {
     // 在文件所在目录执行：避免绝对路径在 cmd 下的引号与转义歧义。
     let mut command = shell(&script);
     command.current_dir(std::env::temp_dir());
-    let result = pai_exec::run(command, ExecExpiration::Timeout(Duration::from_secs(30))).await;
+    let result = pai_exec::run(
+        command,
+        ExecExpiration::Timeout(Duration::from_secs(30)),
+        None,
+    )
+    .await;
     let _ = std::fs::remove_file(&file);
 
     let result = match result {
@@ -145,6 +152,7 @@ async fn cancel_should_let_signal_aware_process_clean_up() {
             timeout: Duration::from_secs(60),
             cancellation,
         },
+        None,
     )
     .await;
 
@@ -167,6 +175,7 @@ async fn normal_exit_should_wait_for_descendant_output() {
     let result = pai_exec::run(
         shell(&script),
         ExecExpiration::Timeout(Duration::from_secs(5)),
+        None,
     )
     .await
     .expect("命令应正常完成");
@@ -178,5 +187,48 @@ async fn normal_exit_should_wait_for_descendant_output() {
         result.duration_ms >= 900,
         "耗时必须包含等待 reader 的时间: {}ms",
         result.duration_ms
+    );
+}
+
+/// 停止侧不靠协程也能杀掉整棵树。
+///
+/// 这条锁的是 #256 那个真实现场：取消令牌那条路要等持有它的 future 被 poll 到才生效，
+/// 而那一次 26 秒里 race 只被 poll 了 3 次。`terminate_all()` 是绕开协程调度的另一条路，
+/// 这里断言它确实能在没有任何取消信号的情况下让命令当场死。
+#[tokio::test]
+async fn terminate_all_should_kill_tree_without_any_cancellation() {
+    let killer = pai_exec::ProcessTreeKiller::new();
+    let script = "ping -n 30 127.0.0.1 >nul";
+    #[cfg(unix)]
+    let script = "sleep 30";
+
+    // 命令跑在独立任务里：它的 future 只有被调度到才会发现取消，这条测试刻意不依赖这一点。
+    let task_killer = killer.clone();
+    let handle = tokio::spawn(async move {
+        pai_exec::run(
+            shell(script),
+            ExecExpiration::Timeout(Duration::from_secs(60)),
+            Some(task_killer),
+        )
+        .await
+    });
+
+    // 等它真的起好进程并登记完句柄，再动手。
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let started = std::time::Instant::now();
+    killer.terminate_all();
+
+    let joined = tokio::time::timeout(Duration::from_secs(3), handle)
+        .await
+        .expect("强杀后命令应立刻收口，不该等 30 秒自然结束")
+        .expect("任务不应 panic");
+    assert!(
+        joined.is_ok() || matches!(joined, Err(ExecError::Cancelled)),
+        "强杀导致的退出按正常结束处理，实际: {joined:?}"
+    );
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "强杀应在 2 秒内生效，实际 {:?}",
+        started.elapsed()
     );
 }

@@ -34,13 +34,29 @@ const CANCELLATION_GRACE: Duration = Duration::from_millis(50);
 
 static WARN_HANDLER: OnceLock<fn(&str)> = OnceLock::new();
 
+static TRACE_HANDLER: OnceLock<fn(&str)> = OnceLock::new();
+
 /// 接上宿主的日志出口。不接也能跑，只是丢弃告警。
 pub fn set_warn_handler(handler: fn(&str)) {
     let _ = WARN_HANDLER.set(handler);
 }
 
+/// 接上宿主的观测出口（信息级）。
+///
+/// 与告警分开：观测是用来定位「这几十秒花在哪」的，不该出现在只筛告警的通道里，
+/// 也不该让宿主把它当异常处理。
+pub fn set_trace_handler(handler: fn(&str)) {
+    let _ = TRACE_HANDLER.set(handler);
+}
+
 pub(crate) fn warn(message: &str) {
     if let Some(handler) = WARN_HANDLER.get() {
+        handler(message);
+    }
+}
+
+fn trace(message: &str) {
+    if let Some(handler) = TRACE_HANDLER.get() {
         handler(message);
     }
 }
@@ -83,6 +99,104 @@ pub enum ExecExpirationOutcome {
     TimedOut,
     Cancelled,
 }
+
+/// 一轮里在飞进程树的强杀句柄集合。
+///
+/// **为什么需要它：「杀进程」不能依赖 async 链被调度到。** 取消令牌那条路要等持有它的
+/// future 被 poll 一次才会走到 `terminate()`；一旦那个 future 被饿住（真机上观测到过
+/// 26 秒只被 poll 3 次），进程就一直活到命令自己结束。这里把强杀句柄单独交出去：停止方
+/// 拿 `terminate_all()` 直接下手，不需要任何协程配合。
+///
+/// 归属是「一轮一个实例」，不做全局键表：调用方把它挂在轮次登记上，停止侧按轮次取。
+/// 这样不存在「身份算错、杀到别的会话」的可能。
+#[derive(Debug)]
+pub struct ProcessTreeKiller {
+    handles: std::sync::Mutex<Vec<usize>>,
+}
+
+impl ProcessTreeKiller {
+    pub fn new() -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self {
+            handles: std::sync::Mutex::new(Vec::new()),
+        })
+    }
+
+    /// 强杀名下所有进程树。
+    ///
+    /// 幂等：打空不致命。Windows 上对已空的 Job 调 `TerminateJobObject` 仍返回成功，
+    /// Unix 上 `ESRCH` 也只是「这一组已经没了」。所以停止侧可以无条件、重复地打。
+    pub fn terminate_all(&self) {
+        // 锁外执行系统调用：遍历期间不该握着这把锁。
+        let handles: Vec<usize> = match self.handles.lock() {
+            Ok(guard) => guard.clone(),
+            Err(_) => return,
+        };
+        for raw in handles {
+            terminate_raw(raw);
+        }
+    }
+
+    fn register(self: &std::sync::Arc<Self>, raw: usize) -> TreeRegistration {
+        if let Ok(mut guard) = self.handles.lock() {
+            guard.push(raw);
+        }
+        TreeRegistration {
+            killer: self.clone(),
+            raw,
+        }
+    }
+}
+
+/// 从注册表摘掉一份强杀句柄，并关掉这份副本。
+///
+/// **必须真的 Drop。** Windows 上作业对象只在最后一个句柄关闭时才按
+/// `KILL_ON_JOB_CLOSE` 杀掉残余后代；注册表若留着一份没关的副本，正常结束的路径就会
+/// 漏杀还握着管道的后代。
+pub struct TreeRegistration {
+    killer: std::sync::Arc<ProcessTreeKiller>,
+    raw: usize,
+}
+
+impl Drop for TreeRegistration {
+    fn drop(&mut self) {
+        if let Ok(mut guard) = self.killer.handles.lock() {
+            guard.retain(|handle| *handle != self.raw);
+        }
+        release_raw(self.raw);
+    }
+}
+
+#[cfg(windows)]
+fn terminate_raw(raw: usize) {
+    use windows_sys::Win32::System::JobObjects::TerminateJobObject;
+    if unsafe { TerminateJobObject(raw as windows_sys::Win32::Foundation::HANDLE, 1) } == 0 {
+        let err = std::io::Error::last_os_error();
+        warn(&format!("[系统] 强杀作业对象失败 error={err}"));
+    }
+}
+
+#[cfg(unix)]
+fn terminate_raw(raw: usize) {
+    let pid = raw as i32;
+    if unsafe { libc::kill(-pid, libc::SIGKILL) } != 0 {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(libc::ESRCH) {
+            warn(&format!("[系统] 强杀进程组失败 进程组={pid}: {err}"));
+        }
+    }
+}
+
+#[cfg(windows)]
+fn release_raw(raw: usize) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    unsafe {
+        let _ = CloseHandle(raw as windows_sys::Win32::Foundation::HANDLE);
+    }
+}
+
+/// Unix 上「强杀句柄」就是进程组 id，没有内核句柄可关。
+#[cfg(unix)]
+fn release_raw(_raw: usize) {}
 
 impl ExecExpiration {
     pub fn timeout(&self) -> Duration {
@@ -129,9 +243,20 @@ pub(crate) trait ProcessTree {
 }
 
 /// 执行一次命令。管道由本模块接管；调用方只管准备命令行。
-pub async fn run(command: Command, expiration: ExecExpiration) -> Result<ExecResult, ExecError> {
+///
+/// `killer` 是轮次级的强杀句柄集合：给了就在起进程后把整棵树的强杀句柄登记进去，
+/// 让停止方不必等这个 future 被调度到也能杀掉进程树。给了 `None` 就只有「超时/取消
+/// 令牌」这一条路。
+pub async fn run(
+    command: Command,
+    expiration: ExecExpiration,
+    killer: Option<std::sync::Arc<ProcessTreeKiller>>,
+) -> Result<ExecResult, ExecError> {
     let started = std::time::Instant::now();
-    let (child, tree) = spawn(command)?;
+    let (child, tree) = spawn(command, killer.as_ref())?;
+    // 观测：这一行与「exec 进入」之间若隔着秒级，说明慢在子进程起来之前（同步准备），
+    // 不是慢在调度，也不是慢在命令本身。
+    trace("exec 子进程已启动");
     drive(child, tree, expiration, started).await
 }
 

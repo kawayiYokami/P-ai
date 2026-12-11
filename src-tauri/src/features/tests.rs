@@ -135,6 +135,8 @@
                         request_id: "req-stop-latency".to_string(),
                         assistant_message_id: "assistant-stop-latency".to_string(),
                         retired_request_ids: Vec::new(),
+                        tool_cancel: tokio_util::sync::CancellationToken::new(),
+                        tool_killer: pai_exec::ProcessTreeKiller::new(),
                     },
                 );
 
@@ -213,6 +215,8 @@
                         request_id: "req-stop-persist".to_string(),
                         assistant_message_id: "assistant-stop-persist".to_string(),
                         retired_request_ids: Vec::new(),
+                        tool_cancel: tokio_util::sync::CancellationToken::new(),
+                        tool_killer: pai_exec::ProcessTreeKiller::new(),
                     },
                 );
             {
@@ -305,6 +309,8 @@
                         request_id: "req-running".to_string(),
                         assistant_message_id: "assistant-running".to_string(),
                         retired_request_ids: Vec::new(),
+                        tool_cancel: tokio_util::sync::CancellationToken::new(),
+                        tool_killer: pai_exec::ProcessTreeKiller::new(),
                     },
                 );
             {
@@ -1823,6 +1829,8 @@
                         request_id: "req-send-gate".to_string(),
                         assistant_message_id: "assistant-send-gate".to_string(),
                         retired_request_ids: Vec::new(),
+                        tool_cancel: tokio_util::sync::CancellationToken::new(),
+                        tool_killer: pai_exec::ProcessTreeKiller::new(),
                     },
                 );
 
@@ -1913,6 +1921,8 @@
                         request_id: "req-actually-running".to_string(),
                         assistant_message_id: "assistant-actually-running".to_string(),
                         retired_request_ids: Vec::new(),
+                        tool_cancel: tokio_util::sync::CancellationToken::new(),
+                        tool_killer: pai_exec::ProcessTreeKiller::new(),
                     },
                 );
             {
@@ -2090,6 +2100,7 @@
                     request_id,
                     assistant_message_id,
                     retired_request_ids,
+                    ..
                 }) if request_id == "req-new"
                     && assistant_message_id == "assistant-new"
                     && retired_request_ids == &vec!["req-old".to_string()]
@@ -2715,16 +2726,28 @@
             register_inflight_chat_abort_handle(&state, chat_key, "req-1", "assistant-1")
                 .expect("register");
             let round_ids = inflight_round_request_ids(&state, chat_key);
-            let cancellation = tokio_util::sync::CancellationToken::new();
+            let (_, round_target) =
+                inflight_round_stop_target_by_conversation(&state, "conversation-tool-cancel");
+            let round_token = round_target
+                .expect("运行中的轮次必须带取消令牌")
+                .tool_cancel;
+            // 工具令牌从本轮令牌派生：停止点亮父令牌，子令牌一起进入取消态。
+            let cancellation = round_token.child_token();
             let work_token = cancellation.clone();
             let observed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let observed_in_work = observed.clone();
             let stopper = {
                 let stopper_state = state.clone();
-                let stopper_ids = round_ids.clone();
+                let stopper_key = chat_key.to_string();
                 tokio::spawn(async move {
                     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-                    mark_round_stop_requested(&stopper_state, &stopper_ids).expect("mark stop");
+                    // 走生产入口：点亮本轮令牌，再记待停号。
+                    request_stop_inflight_chat_round(
+                        &stopper_state,
+                        &stopper_key,
+                        "conversation-tool-cancel",
+                    )
+                    .expect("stop");
                 })
             };
 
@@ -2752,6 +2775,161 @@
                 // 上限按调度抖动给足，不贴 20ms 定时器。
                 elapsed < std::time::Duration::from_millis(500),
                 "点亮令牌不许等到工具自己返回，实测 {elapsed:?}"
+            );
+        });
+    }
+
+    /// 重复点停止也必须把等待方叫醒。
+    ///
+    /// 第二次点击的号已经在待停列表里（`marked = 0`）。这一拍若被跳过，它就成了纯粹的
+    /// 空操作：等待方可能错过第一拍、也可能在第一拍之后才开始等，从此再没有任何东西叫醒
+    /// 它，只能等工具自己跑完（或撞上 300 秒上限）。唤醒只承载「回去重查判据」，判据在
+    /// 列表里，多拍没有副作用。
+    #[test]
+    fn repeating_stop_must_wake_waiter_even_without_new_request_id() {
+        let state = test_chat_runtime_state();
+        test_runtime().block_on(async {
+            let ids = vec!["req-repeat-stop".to_string()];
+            // 第一次停止：此刻没有任何人在等，这一拍只能拍空。
+            mark_round_stop_requested(&state, &ids).expect("first mark");
+            let mut notified = Box::pin(state.chat_stop_notify.notified());
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(20), notified.as_mut())
+                    .await
+                    .is_err(),
+                "没有人再点停止时，等待方不该被唤醒"
+            );
+
+            // 第二次停止：号已在列表里，`marked = 0`，同样必须拍。
+            let marked = mark_round_stop_requested(&state, &ids).expect("second mark");
+            assert_eq!(marked, 0, "第二次停止没有新号，这是本用例的前提");
+            assert!(
+                tokio::time::timeout(std::time::Duration::from_millis(200), notified.as_mut())
+                    .await
+                    .is_ok(),
+                "重复点停止必须唤醒等待方，否则第二次点击是空操作"
+            );
+
+            clear_round_stop_requested(&state, &ids);
+        });
+    }
+
+    /// 停止信号早于赛跑开始（等待方还没注册）时，赛跑一进场就必须命中判据并立刻收口。
+    ///
+    /// 这是「先登记唤醒、再查判据」这一顺序的正面护栏：判据已经躺在列表里，赛跑不许
+    /// 先去挑通知、把这一拍关在门外。
+    #[test]
+    fn stop_recorded_before_race_starts_must_be_honoured_immediately() {
+        let state = test_chat_runtime_state();
+        let chat_key = "agent-1::conversation-stop-before-race";
+        test_runtime().block_on(async {
+            register_inflight_chat_abort_handle(&state, chat_key, "req-1", "assistant-1")
+                .expect("register");
+            let round_ids = inflight_round_request_ids(&state, chat_key);
+            // 停止先到，赛跑后到（这一次拍发生时还没有任何等待方）。
+            mark_round_stop_requested(&state, &round_ids).expect("mark stop");
+
+            let cancellation = tokio_util::sync::CancellationToken::new();
+            let started = std::time::Instant::now();
+            let outcome = race_tool_call_with_stop(&state, &round_ids, &cancellation, async {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            })
+            .await;
+            let elapsed = started.elapsed();
+
+            assert!(outcome.is_none(), "判据已命中时必须当场收口");
+            assert!(cancellation.is_cancelled(), "收口必须先点亮取消令牌");
+            assert!(
+                elapsed < std::time::Duration::from_millis(500),
+                "命中判据不许再去等通知，实测 {elapsed:?}"
+            );
+            clear_round_stop_requested(&state, &round_ids);
+        });
+    }
+
+    /// 停止是**状态**：父令牌先被点亮、工具调用后派生令牌，也必须立刻收口。
+    ///
+    /// 这条锁的是「不靠通知」这件事：没有任何人拍通知，此刻也没有任何等待者注册，
+    /// 令牌却在创建之前就已经是取消态——晚派生的子令牌直接继承它。
+    #[test]
+    fn cancelled_round_token_must_stop_tool_call_registered_later() {
+        let state = test_chat_runtime_state();
+        let chat_key = "agent-1::conversation-token-state";
+        let conversation_id = "conversation-token-state";
+        test_runtime().block_on(async {
+            register_inflight_chat_abort_handle(&state, chat_key, "req-1", "assistant-1")
+                .expect("register");
+            let (round_ids, round_target) =
+                inflight_round_stop_target_by_conversation(&state, conversation_id);
+            let round_token = round_target
+                .expect("运行中的轮次必须带取消令牌")
+                .tool_cancel;
+            assert!(!round_ids.is_empty(), "运行中的轮次必须带号");
+
+            // 停止先到：此刻还没有任何工具令牌，也没有任何等待者。
+            round_token.cancel();
+
+            // 工具调用后到，令牌由父令牌派生。
+            let cancellation = round_token.child_token();
+            assert!(cancellation.is_cancelled(), "晚派生的子令牌必须继承取消态");
+            let work_token = cancellation.clone();
+            let observed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let observed_in_work = observed.clone();
+
+            let started = std::time::Instant::now();
+            let outcome = race_tool_call_with_stop(&state, &round_ids, &cancellation, async move {
+                work_token.cancelled().await;
+                observed_in_work.store(true, std::sync::atomic::Ordering::SeqCst);
+            })
+            .await;
+            let elapsed = started.elapsed();
+
+            assert!(outcome.is_none(), "令牌已是取消态，赛跑必须当场收口");
+            assert!(
+                observed.load(std::sync::atomic::Ordering::SeqCst),
+                "工作 Future 必须在被丢弃之前看到取消"
+            );
+            assert!(
+                elapsed < std::time::Duration::from_millis(500),
+                "晚注册也必须立刻收口，实测 {elapsed:?}"
+            );
+        });
+    }
+
+    /// 重复点停止幂等：第二次点亮同一个父令牌不会出错，工具调用照样收口。
+    #[test]
+    fn repeated_stop_cancellation_is_idempotent() {
+        let state = test_chat_runtime_state();
+        let chat_key = "agent-1::conversation-repeat-cancel";
+        test_runtime().block_on(async {
+            register_inflight_chat_abort_handle(&state, chat_key, "req-1", "assistant-1")
+                .expect("register");
+            request_stop_inflight_chat_round(&state, chat_key, "conversation-repeat-cancel")
+                .expect("first stop");
+            request_stop_inflight_chat_round(&state, chat_key, "conversation-repeat-cancel")
+                .expect("second stop");
+
+            let (round_ids, round_target) =
+                inflight_round_stop_target_by_conversation(&state, "conversation-repeat-cancel");
+            let round_token = round_target
+                .expect("轮次仍在登记里，必须能取到令牌")
+                .tool_cancel;
+            assert!(round_token.is_cancelled(), "两次停止后令牌必须是取消态");
+
+            let started = std::time::Instant::now();
+            let outcome = race_tool_call_with_stop::<()>(
+                &state,
+                &round_ids,
+                &round_token,
+                async {
+                    tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                },
+            )
+            .await;
+            assert!(outcome.is_none(), "重复停止后仍必须当场收口");
+            assert!(
+                started.elapsed() < std::time::Duration::from_millis(500),
+                "两次停止不许让收口变慢"
             );
         });
     }

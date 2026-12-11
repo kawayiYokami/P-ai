@@ -1319,6 +1319,14 @@ fn main() {
             runtime_log_write_startup_banner();
             // 执行层 crate 的告警接到同一条日志出口，进程组/作业对象清理失败才有记录。
             pai_exec::set_warn_handler(|message| runtime_log_warn(message.to_string()));
+            // 执行层的观测点走信息级，并与停止链用同一时间基准，便于直接相减。
+            pai_exec::set_trace_handler(|message| {
+                runtime_log_info(format!(
+                    "[聊天][停止观测] {} trace_ms={}",
+                    message,
+                    stop_trace_ms()
+                ))
+            });
             match app_handle.state::<AppState>().app_handle.lock() {
                 Ok(mut handle_slot) => {
                     *handle_slot = Some(app_handle.clone());

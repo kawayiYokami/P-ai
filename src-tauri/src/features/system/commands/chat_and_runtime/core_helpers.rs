@@ -60,6 +60,29 @@ fn register_inflight_chat_abort_handle(
             return Ok(false);
         }
     }
+    // 同一 key 上换新号可能有两种情形：新一轮接管，或同一轮压缩重启后重新登记。
+    // 前者的在飞工具属于上一轮，不该被这一轮的停止误伤；后者必须继承同一个令牌与同一个
+    // 强杀集合，否则重启前已经在跑的进程就停不到了。判据是请求号是否在旧号的退役集里。
+    let carried = match inflight.get(chat_key) {
+        Some(InflightChatAbortEntry::Running {
+            request_id: previous_request_id,
+            retired_request_ids,
+            tool_cancel,
+            tool_killer,
+            ..
+        }) if retired_request_ids
+            .iter()
+            .any(|retired| retired.trim() == request_id.trim())
+            || previous_request_id.trim() == request_id.trim() =>
+        {
+            Some((tool_cancel.clone(), tool_killer.clone()))
+        }
+        _ => None,
+    };
+    let (carried_token, carried_killer) = match carried {
+        Some((token, killer)) => (Some(token), Some(killer)),
+        None => (None, None),
+    };
     let previous = inflight.insert(
         chat_key.to_string(),
         InflightChatAbortEntry::Running {
@@ -67,6 +90,8 @@ fn register_inflight_chat_abort_handle(
             assistant_message_id: assistant_message_id.trim().to_string(),
             // 新一轮从干净号开始：上一轮用过的号不继承，避免认错自己的条目。
             retired_request_ids: Vec::new(),
+            tool_cancel: carried_token.unwrap_or_default(),
+            tool_killer: carried_killer.unwrap_or_else(pai_exec::ProcessTreeKiller::new),
         },
     );
     if let Some(InflightChatAbortEntry::Running { request_id, .. }) = previous {
@@ -178,6 +203,38 @@ fn inflight_entry_is_ours(entry: Option<&InflightChatAbortEntry>, trace_id: &str
 
 // ==================== 停止：一张待停号列表 ====================
 
+/// 一轮的停止靶：用过的号、派生子令牌的父令牌、进程树强杀集合。
+///
+/// 三样同源同生命周期，都取自同一条 `Running` 登记，缺一样就等于这一轮停不干净：
+/// 号决定轮次怎么收口，令牌决定工具调用怎么认「被用户打断」，强杀集合决定进程怎么立刻死。
+#[derive(Clone)]
+pub(crate) struct RoundStopTarget {
+    pub(crate) request_ids: Vec<String>,
+    pub(crate) tool_cancel: tokio_util::sync::CancellationToken,
+    pub(crate) tool_killer: std::sync::Arc<pai_exec::ProcessTreeKiller>,
+}
+
+/// 从一条登记里取出完整的停止靶。不是 `Running` 就是没有在跑的轮次，返回 `None`。
+fn round_stop_target(entry: &InflightChatAbortEntry) -> Option<RoundStopTarget> {
+    let InflightChatAbortEntry::Running {
+        request_id,
+        retired_request_ids,
+        tool_cancel,
+        tool_killer,
+        ..
+    } = entry
+    else {
+        return None;
+    };
+    let mut ids = retired_request_ids.clone();
+    ids.push(request_id.clone());
+    Some(RoundStopTarget {
+        request_ids: ids,
+        tool_cancel: tool_cancel.clone(),
+        tool_killer: tool_killer.clone(),
+    })
+}
+
 /// 这一轮用过的全部请求号：登记时的号，加上上下文压缩重启换掉的旧号。
 ///
 /// 找不到在跑的轮次就返回空：调用方按「这一轮不会被打断」处理。
@@ -188,56 +245,83 @@ pub(crate) fn inflight_round_request_ids(state: &AppState, chat_key: &str) -> Ve
     let Ok(inflight) = state.inflight_chat_abort_handles.lock() else {
         return Vec::new();
     };
-    match inflight.get(chat_key) {
-        Some(InflightChatAbortEntry::Running {
-            request_id,
-            retired_request_ids,
-            ..
-        }) => {
-            let mut ids = retired_request_ids.clone();
-            ids.push(request_id.clone());
-            ids
-        }
-        _ => Vec::new(),
-    }
+    inflight
+        .get(chat_key)
+        .and_then(round_stop_target)
+        .map(|target| target.request_ids)
+        .unwrap_or_default()
 }
 
-/// 按会话 id 取那一轮用过的号（给不在 worker 调用链上的路径用，例如离场反思）。
+/// 按会话 id 取这一轮的停止靶。
 ///
 /// 只在「拿不到自己的会话键」时才用它。`ends_with("::会话")` 匹配不到
 /// `agent::会话::remote_reply_delegate:x` 这类三段键，那段路径会取到空号。
+pub(crate) fn inflight_round_stop_target_by_conversation(
+    state: &AppState,
+    conversation_id: &str,
+) -> (Vec<String>, Option<RoundStopTarget>) {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return (Vec::new(), None);
+    }
+    let Ok(inflight) = state.inflight_chat_abort_handles.lock() else {
+        return (Vec::new(), None);
+    };
+    let suffix = format!("::{conversation_id}");
+    let mut fallback: Option<RoundStopTarget> = None;
+    for (key, entry) in inflight.iter() {
+        let Some(target) = round_stop_target(entry) else {
+            continue;
+        };
+        if key.trim() == conversation_id {
+            let ids = target.request_ids.clone();
+            return (ids, Some(target));
+        }
+        if key.ends_with(&suffix) && fallback.is_none() {
+            fallback = Some(target);
+        }
+    }
+    match fallback {
+        Some(target) => {
+            let ids = target.request_ids.clone();
+            (ids, Some(target))
+        }
+        None => (Vec::new(), None),
+    }
+}
+
+/// 按会话 id 取那一轮用过的号。
 pub(crate) fn inflight_round_request_ids_by_conversation(
     state: &AppState,
     conversation_id: &str,
 ) -> Vec<String> {
-    let conversation_id = conversation_id.trim();
-    if conversation_id.is_empty() {
-        return Vec::new();
-    }
-    let Ok(inflight) = state.inflight_chat_abort_handles.lock() else {
-        return Vec::new();
-    };
-    let suffix = format!("::{conversation_id}");
-    let mut fallback: Option<Vec<String>> = None;
-    for (key, entry) in inflight.iter() {
-        let InflightChatAbortEntry::Running {
-            request_id,
-            retired_request_ids,
-            ..
-        } = entry
-        else {
-            continue;
+    inflight_round_stop_target_by_conversation(state, conversation_id).0
+}
+
+/// 让这一轮的在飞工具调用停下来。
+///
+/// **两条路分工，顺序不能反：**
+/// 1. 先 `terminate_all()`：直接对进程树下手（Windows 是 `TerminateJobObject`，Unix 是
+///    对进程组发 `SIGKILL`）。这条路不依赖任何 future 被调度到——真机上观测到过取消
+///    链路整整 26 秒只被 poll 3 次，靠协程「自己发现该死了」就是那 26 秒的来源。
+/// 2. 再 `cancel()`：令牌是状态，点亮之后无论调用在跑还是此刻才派生，读到的都是已取消，
+///    轮次据此按「被用户打断」收口并落盘。
+///
+/// 两步都幂等：重复点停止打空不致命（`TerminateJobObject` 对空作业返回成功，
+/// Unix 上 `ESRCH` 也只是「这组已经没了」），也不会重复收口。
+fn cancel_inflight_round_tool_calls(state: &AppState, chat_key: &str) {
+    let target = {
+        let Ok(inflight) = state.inflight_chat_abort_handles.lock() else {
+            return;
         };
-        let mut ids = retired_request_ids.clone();
-        ids.push(request_id.clone());
-        if key.trim() == conversation_id {
-            return ids;
-        }
-        if key.ends_with(&suffix) && fallback.is_none() {
-            fallback = Some(ids);
-        }
-    }
-    fallback.unwrap_or_default()
+        inflight.get(chat_key).and_then(round_stop_target)
+    };
+    let Some(target) = target else {
+        return;
+    };
+    // 锁外动手：系统调用与 `cancel()` 唤醒都不该握着登记表做。
+    target.tool_killer.terminate_all();
+    target.tool_cancel.cancel();
 }
 
 /// 本轮是否已被要求停止：这一轮用过的任一请求号出现在待停列表里。
@@ -251,6 +335,12 @@ pub(crate) fn round_stop_requested(state: &AppState, request_ids: &[String]) -> 
     request_ids
         .iter()
         .any(|id| !id.trim().is_empty() && stopped.contains(id.trim()))
+}
+
+/// #256 停止链观测用时间基准（毫秒）。纯观测：只给日志提供可比较的数值，不参与任何判据。
+pub(crate) fn stop_trace_ms() -> u128 {
+    static EPOCH: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    EPOCH.get_or_init(std::time::Instant::now).elapsed().as_millis()
 }
 
 /// 把「要停的调度号」记进列表，并拍一下叫醒正在 `await` 的轮次。
@@ -274,10 +364,20 @@ fn mark_round_stop_requested(state: &AppState, request_ids: &[String]) -> Result
             }
         }
     }
-    if marked > 0 {
-        // 只拍一下：判据在列表里，这个通知不承载任何信息，拍空也没有副作用。
-        state.chat_stop_notify.notify_waiters();
-    }
+    // 不论这次有没有新号，都要拍一下。
+    //
+    // 工具调用已经改读令牌状态、不靠这一拍；但建连、上下文装配这类等待点还在用它
+    // （`race_with_chat_stop`），而它们没有令牌可读。号已经在列表里（`marked = 0`）
+    // 说明用户又点了一次停止，语义是「再催一遍」，不是空操作——唤醒只承载「回去重查
+    // 判据」，判据在列表里，多拍几下没有副作用。
+    state.chat_stop_notify.notify_waiters();
+    runtime_log_info(format!(
+        "[聊天][停止观测] 停止受理 trace_ms={} 新记号={} 号数={} 已拍={}",
+        stop_trace_ms(),
+        marked,
+        request_ids.len(),
+        true
+    ));
     Ok(marked)
 }
 
@@ -316,10 +416,12 @@ async fn race_with_chat_stop<T>(
     }
     let mut work = std::pin::pin!(work);
     loop {
+        // 先登记唤醒、再查判据（理由与 `race_tool_call_with_stop` 同一处）：
+        // `notify_waiters()` 不存 permit，只有「构造在前、拍在后」才能保证这一拍不丢。
+        let notified = state.chat_stop_notify.notified();
         if round_stop_requested(state, request_ids) {
             return None;
         }
-        let notified = state.chat_stop_notify.notified();
         tokio::select! {
             biased;
             _ = notified => {}
@@ -453,6 +555,9 @@ fn request_stop_inflight_chat_round(
         return Ok(false);
     }
     let request_ids = inflight_round_request_ids(state, chat_key);
+    // 先动手：把本轮在飞工具调用置成已取消。这是状态操作，不依赖任何人只被唤醒——
+    // 工具调用哪怕此刻才刚派生令牌，读到的也是已取消。
+    cancel_inflight_round_tool_calls(state, chat_key);
     if request_ids.is_empty() {
         return Ok(false);
     }

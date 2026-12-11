@@ -692,6 +692,8 @@ async fn terminal_self_check(state: State<'_, AppState>) -> Result<Value, String
             step,
             &cwd,
             exec_expiration_timeout_ms(15_000),
+            // 自检是内部 helper：不受停止影响，没有强杀通道。
+            None,
             false,
         )
         .await
