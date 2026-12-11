@@ -406,10 +406,10 @@ impl ConversationServiceV2 {
             let _ = self.retain_message_store_block_cache_whitelist(state);
             page.messages
         } else {
-            self.with_unarchived_conversation_by_id_fast(state, &conversation_id, |conversation| {
-                let total = conversation.messages.len();
-                let start = total.saturating_sub(DEFAULT_FOREGROUND_SNAPSHOT_RECENT_LIMIT);
-                Ok(conversation.messages[start..].to_vec())
+            // 存储层没有这个会话：最新窗口本就是空的，不必整读后再切尾。
+            // 仍然校验一次会话存在且未归档，保持与原先一致的报错口径。
+            self.with_unarchived_conversation_meta_by_id(state, &conversation_id, |_| {
+                Ok(Vec::new())
             })?
         };
         materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
@@ -492,27 +492,20 @@ impl ConversationServiceV2 {
             });
         }
 
-        let conversation = self.read_persisted_conversation(state, &conversation_id)?;
-        let mut messages = conversation.messages.clone();
-        materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
+        // 存储层没有这个会话（`chat_store_read_block_page` 只在会话未落库时返回 None）：
+        // 该会话本来就没有任何可读消息，返回空块页即可，不必整读后再拼回去。
         Ok(ConversationBlockPageResult {
             blocks: vec![ConversationBlockSummaryResult {
                 block_id: 0,
-                message_count: messages.len(),
-                first_message_id: messages
-                    .first()
-                    .map(|message| message.id.clone())
-                    .unwrap_or_default(),
-                last_message_id: messages
-                    .last()
-                    .map(|message| message.id.clone())
-                    .unwrap_or_default(),
-                first_created_at: messages.first().map(|message| message.created_at.clone()),
-                last_created_at: messages.last().map(|message| message.created_at.clone()),
+                message_count: 0,
+                first_message_id: String::new(),
+                last_message_id: String::new(),
+                first_created_at: None,
+                last_created_at: None,
                 is_latest: true,
             }],
             selected_block_id: 0,
-            messages: project_messages_for_frontend_display_only(messages),
+            messages: Vec::new(),
             has_prev_block: false,
             has_next_block: false,
         })
@@ -1098,9 +1091,9 @@ impl ConversationServiceV2 {
             materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
             return Ok(build_preview_messages_from_chat_messages(&messages, normalized_limit));
         }
-        self.with_unarchived_conversation_by_id_fast(state, conversation_id, |conversation| {
-            Ok(build_conversation_preview_messages(conversation, normalized_limit))
-        })
+        // 存储层没有这个会话：没有任何消息可预览。
+        // 仍然走一次元数据校验，保持「会话存在且未归档」的报错语义与原先一致。
+        self.with_unarchived_conversation_meta_by_id(state, conversation_id, |_| Ok(Vec::new()))
     }
 
     fn resolve_remote_im_contact_conversation_id_for_notification(

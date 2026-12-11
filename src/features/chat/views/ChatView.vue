@@ -1002,7 +1002,7 @@
           :running-timers="homePanelRunningTimers"
           :shells="backgroundShells"
           :automations="homeAutomationTasks"
-          :tool-batches="toolReviewBatches"
+          :tool-batches="homeToolBatches"
           :kanban-visible="kanbanVisible"
           :kanban-issues="kanbanIssues"
           :kanban-approving-number="kanbanApprovingNumber"
@@ -4107,7 +4107,7 @@ const showJumpToNextUserMessage = computed(() =>
 // ==================== tool review ====================
 
 const {
-  toolReviewPanelOpen, toolReviewBatches, toolReviewCurrentBatchKey,
+  toolReviewPanelOpen, toolReviewBatches, toolReviewCurrentTurnBatch, toolReviewCurrentBatchKey,
   toolReviewDetailMap, toolReviewSegmentMap, toolReviewDetailLoadingCallId, toolReviewReviewingCallId,
   toolReviewBatchReviewingKey, toolReviewSubmittingBatchKey, toolReviewErrorText,
   setToolReviewCurrentBatchKey,
@@ -4124,6 +4124,15 @@ const {
   onToolReviewPanelOpenChange: (open) => emit("toolReviewPanelOpenChange", open),
 });
 const effectiveToolReviewPanelOpen = computed(() => toolReviewPanelOpen.value);
+
+/**
+ * 主页「最近工具」卡片的数据：只有当前轮这一个批次。
+ * 面板那份 `toolReviewBatches` 要整读全会话，不能拿来喂卡片。
+ * 这里仍然给数组，是为了不打散 `HomeToolCard` 现有的 props 形状。
+ */
+const homeToolBatches = computed(() =>
+  toolReviewCurrentTurnBatch.value ? [toolReviewCurrentTurnBatch.value] : []
+);
 
 watch(
   () => [effectiveToolReviewPanelOpen.value, props.chatRightPanelMode] as const,

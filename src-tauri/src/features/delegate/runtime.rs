@@ -78,7 +78,7 @@ fn delegate_parent_shell_workspace(
     parent_chat_session_key: Option<&str>,
 ) -> Option<Conversation> {
     if let Some(session_id) = parent_chat_session_key {
-        if let Ok(Some(conversation)) = terminal_session_conversation(app_state, session_id) {
+        if let Ok(Some(conversation)) = terminal_session_conversation_meta(app_state, session_id) {
             if delegate_workspace_snapshot_from_conversation(&conversation).is_some() {
                 return Some(conversation);
             }

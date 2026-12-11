@@ -90,7 +90,7 @@ describe("useChatToolReview 批列表懒加载", () => {
     }));
   });
 
-  it("主页可见时即使面板没打开也拉批列表", async () => {
+  it("主页可见但面板未打开时，切换会话只拉当前轮、不发起全量批列表请求", async () => {
     const options = createOptions();
     options.homePreviewActive.value = true;
     useChatToolReview(options);
@@ -99,29 +99,33 @@ describe("useChatToolReview 批列表懒加载", () => {
     options.activeConversationId.value = "conversation-a";
     await flushWatchers();
 
-    expect(mockInvoke).toHaveBeenCalledWith("list_tool_review_batches", expect.objectContaining({
+    // 主页停着不等于「要看工具面板」：全量列表只认面板打开 + tools 标签，
+    // 否则每条助手回复完成都会整读一次全会话。卡片改走只读当前轮的那条。
+    expect(mockInvoke).not.toHaveBeenCalledWith("list_tool_review_batches", expect.anything());
+    expect(mockInvoke).toHaveBeenCalledWith("get_tool_review_current_turn_batch", expect.objectContaining({
       conversationId: "conversation-a",
     }));
   });
 
-  it("主页由不可见变可见时刷新一次批列表", async () => {
+  it("主页由不可见变可见时刷新一次当前轮批次", async () => {
     const options = createOptions();
     useChatToolReview(options);
     options.activeConversationId.value = "conversation-a";
     await flushWatchers();
 
-    expect(mockInvoke).not.toHaveBeenCalledWith("list_tool_review_batches", expect.anything());
+    expect(mockInvoke).not.toHaveBeenCalledWith("get_tool_review_current_turn_batch", expect.anything());
 
     mockInvoke.mockClear();
     options.homePreviewActive.value = true;
     await flushWatchers();
 
-    expect(mockInvoke).toHaveBeenCalledWith("list_tool_review_batches", expect.objectContaining({
+    expect(mockInvoke).toHaveBeenCalledWith("get_tool_review_current_turn_batch", expect.objectContaining({
       conversationId: "conversation-a",
     }));
+    expect(mockInvoke).not.toHaveBeenCalledWith("list_tool_review_batches", expect.anything());
   });
 
-  it("主页不可见且无会话时切到可见不拉批列表", async () => {
+  it("主页不可见且无会话时切到可见不拉当前轮批次", async () => {
     const options = createOptions();
     useChatToolReview(options);
     await flushWatchers();
@@ -129,6 +133,6 @@ describe("useChatToolReview 批列表懒加载", () => {
     options.homePreviewActive.value = true;
     await flushWatchers();
 
-    expect(mockInvoke).not.toHaveBeenCalledWith("list_tool_review_batches", expect.anything());
+    expect(mockInvoke).not.toHaveBeenCalledWith("get_tool_review_current_turn_batch", expect.anything());
   });
 });

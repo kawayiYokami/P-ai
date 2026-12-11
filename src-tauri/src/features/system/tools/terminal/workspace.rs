@@ -108,18 +108,12 @@ fn terminal_session_conversation_id(session_id: &str) -> Option<String> {
     delegate_session_conversation_id(&normalized)
 }
 
-fn terminal_session_conversation(state: &AppState, session_id: &str) -> Result<Option<Conversation>, String> {
-    let Some(conversation_id) = terminal_session_conversation_id(session_id) else {
-        return Ok(None);
-    };
-    if let Some(conversation) = delegate_runtime_thread_conversation_get_any(state, &conversation_id)? {
-        return Ok(Some(conversation));
-    }
-    conversation_service_v2().try_get_conversation_snapshot_fast(state, &conversation_id)
-}
-
-/// 轻量读取：只取会话元数据（工作区/Shell 模式等），不整读消息正文。
-/// 供会话工作区列表等 UI 轮询使用；需要消息内容的调用方仍走 terminal_session_conversation。
+/// 取会话元数据（工作区、Shell 模式、远程标记等），**不读消息正文**。
+///
+/// 这里曾经有一个整读版（连带 `chat_store_read_all_messages`），被 exec 前置的
+/// 路径/写目标循环反复调用，单次工具调用就能扇出十几次全量读取——真机上一条命令
+/// 起来之前花了 22.2 秒，就是这个。现在全库只保留这一条读法：工作区与权限判定只需要
+/// 元数据，需要正文的场合请显式走会话服务的对应接口，别在这里加回整读。
 fn terminal_session_conversation_meta(state: &AppState, session_id: &str) -> Result<Option<Conversation>, String> {
     let Some(conversation_id) = terminal_session_conversation_id(session_id) else {
         return Ok(None);
@@ -255,11 +249,6 @@ fn terminal_conversation_shell_autonomous_mode(conversation: Option<&Conversatio
     conversation
         .map(|value| value.shell_autonomous_mode)
         .unwrap_or(false)
-}
-
-fn terminal_session_shell_autonomous_mode(state: &AppState, session_id: &str) -> Result<bool, String> {
-    let conversation = terminal_session_conversation(state, session_id)?;
-    Ok(terminal_conversation_shell_autonomous_mode(conversation.as_ref()))
 }
 
 fn terminal_autonomous_workspace_for_target(target: &Path) -> TerminalWorkspaceResolved {
@@ -832,14 +821,17 @@ fn terminal_allowed_project_roots_canonical(state: &AppState) -> Result<Vec<Path
     Ok(roots)
 }
 
-fn terminal_allowed_project_roots_for_session_canonical(
+/// 已持有会话快照时的版本。
+///
+/// 热路径必须用它：一次 exec 会按命令里的路径候选数、写目标数反复做工作区判定，
+/// 每次都重取会话等于每次都整读全部消息（真机上单次 exec 前置因此花了 22 秒）。
+fn terminal_allowed_project_roots_for_conversation_canonical(
     state: &AppState,
-    session_id: &str,
+    conversation: Option<&Conversation>,
 ) -> Result<Vec<PathBuf>, String> {
-    let conversation = terminal_session_conversation(state, session_id)?;
     let mut roots = Vec::<PathBuf>::new();
     let mut seen = std::collections::HashSet::<String>::new();
-    for ws in terminal_session_permitted_workspaces(state, conversation.as_ref())? {
+    for ws in terminal_session_permitted_workspaces(state, conversation)? {
         let canonical = ws.path;
         let key = normalize_terminal_path_for_compare(&canonical);
         if seen.insert(key) {
@@ -962,7 +954,7 @@ fn terminal_match_workspace_for_session_target(
     session_id: &str,
     target: &Path,
 ) -> Result<Option<TerminalWorkspaceResolved>, String> {
-    let conversation = terminal_session_conversation(state, session_id)?;
+    let conversation = terminal_session_conversation_meta(state, session_id)?;
     terminal_match_workspace_for_target_in_conversation(state, conversation.as_ref(), target)
 }
 
@@ -1111,18 +1103,37 @@ fn terminal_default_cwd_for_conversation(
     session_id: &str,
     session_root: &Path,
 ) -> Option<PathBuf> {
-    let conversation = terminal_session_conversation(state, session_id).ok()??;
+    let conversation = terminal_session_conversation_meta(state, session_id).ok().flatten();
+    terminal_default_cwd_in_conversation(conversation.as_ref(), session_root)
+}
+
+/// 已持有会话快照时的版本，语义与原函数一致。
+fn terminal_default_cwd_in_conversation(
+    conversation: Option<&Conversation>,
+    session_root: &Path,
+) -> Option<PathBuf> {
+    let conversation = conversation?;
     if normalize_shell_work_mode_text(&conversation.shell_work_mode) != SHELL_WORK_MODE_WORKTREE {
         return None;
     }
-    terminal_conversation_worktree_dir_for_conversation(&conversation, session_root)
+    terminal_conversation_worktree_dir_for_conversation(conversation, session_root)
 }
 
 /// 会话根目录：始终取会话主工作区（仓库根），作为权限判定与相对路径解析的基准。
 fn terminal_session_root_canonical(state: &AppState, session_id: &str) -> Result<PathBuf, String> {
-    if let Some(conversation) = terminal_session_conversation(state, session_id)? {
+    let conversation = terminal_session_conversation_meta(state, session_id)?;
+    terminal_session_root_in_conversation(state, session_id, conversation.as_ref())
+}
+
+/// 已持有会话快照时的会话根目录。
+fn terminal_session_root_in_conversation(
+    state: &AppState,
+    session_id: &str,
+    conversation: Option<&Conversation>,
+) -> Result<PathBuf, String> {
+    if let Some(conversation) = conversation {
         return Ok(
-            terminal_default_workspace_for_conversation_resolved(state, Some(&conversation))?.path,
+            terminal_default_workspace_for_conversation_resolved(state, Some(conversation))?.path,
         );
     }
     let default_root = terminal_default_session_root_canonical(state)?;
@@ -1146,14 +1157,13 @@ fn terminal_session_root_canonical(state: &AppState, session_id: &str) -> Result
     }
 }
 
-/// cwd 校验：目标必须落在本会话权限白名单内（主工作区/工作树）。
-/// 与 write/patch 判定同一白名单，保证「shell 能落到的目录」与「能写的目录」口径一致。
-fn ensure_terminal_workdir_allowed(
+/// 已持有会话快照时的 cwd 校验。
+fn ensure_terminal_workdir_allowed_in_conversation(
     state: &AppState,
-    session_id: &str,
+    conversation: Option<&Conversation>,
     cwd: &Path,
 ) -> Result<(), String> {
-    if terminal_match_workspace_for_session_target(state, session_id, cwd)?.is_some() {
+    if terminal_match_workspace_for_target_in_conversation(state, conversation, cwd)?.is_some() {
         return Ok(());
     }
     Err(format!(
@@ -1167,14 +1177,25 @@ fn resolve_terminal_cwd(
     session_id: &str,
     requested_cwd: Option<&str>,
 ) -> Result<PathBuf, String> {
-    let session_root = terminal_session_root_canonical(state, session_id)?;
+    let conversation = terminal_session_conversation_meta(state, session_id)?;
+    resolve_terminal_cwd_in_conversation(state, session_id, conversation.as_ref(), requested_cwd)
+}
+
+/// 已持有会话快照时的 cwd 解析。
+fn resolve_terminal_cwd_in_conversation(
+    state: &AppState,
+    session_id: &str,
+    conversation: Option<&Conversation>,
+    requested_cwd: Option<&str>,
+) -> Result<PathBuf, String> {
+    let session_root = terminal_session_root_in_conversation(state, session_id, conversation)?;
     let resolved = match requested_cwd.filter(|raw| !raw.trim().is_empty()) {
         Some(raw) => resolve_terminal_path(&session_root, raw)?,
         // 未显式指定：工作树模式下默认落在本会话工作树目录
-        None => terminal_default_cwd_for_conversation(state, session_id, &session_root)
+        None => terminal_default_cwd_in_conversation(conversation, &session_root)
             .unwrap_or_else(|| session_root.clone()),
     };
-    ensure_terminal_workdir_allowed(state, session_id, &resolved)?;
+    ensure_terminal_workdir_allowed_in_conversation(state, conversation, &resolved)?;
     Ok(resolved)
 }
 

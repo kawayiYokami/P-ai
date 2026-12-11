@@ -1190,32 +1190,14 @@ async fn ide_chat_tool_review_submit_code(state: &AppState, params: Value) -> Re
 
 fn ide_chat_tool_review_batches(state: &AppState, params: Value) -> Result<Value, String> {
     let input = ide_chat_parse_params::<ToolReviewConversationInput>(params)?;
-    let conversation_id = input.conversation_id.trim();
-    if conversation_id.is_empty() {
-        return serde_json::to_value(ListToolReviewBatchesOutput {
-            batches: Vec::new(),
-            current_batch_key: None,
-        })
-        .map_err(|err| format!("Serialize tool review batches failed: {err}"));
-    }
-    let (batches, current_batch_key) = with_tool_review_conversation(state, conversation_id, |conversation| {
-        let batches = collect_tool_review_batches_internal(conversation);
-        let current_batch_key = conversation
-            .messages
-            .iter()
-            .rev()
-            .find(|message| message.role.trim().eq_ignore_ascii_case("user"))
-            .map(|message| message.id.clone());
-        Ok((batches, current_batch_key))
-    })?;
-    serde_json::to_value(ListToolReviewBatchesOutput {
-        current_batch_key,
-        batches: batches
-            .iter()
-            .map(tool_review_batch_summary_from_collected)
-            .collect(),
-    })
-    .map_err(|err| format!("Serialize tool review batches failed: {err}"))
+    serde_json::to_value(list_tool_review_batches_internal(state, input)?)
+        .map_err(|err| format!("Serialize tool review batches failed: {err}"))
+}
+
+fn ide_chat_tool_review_current_turn_batch(state: &AppState, params: Value) -> Result<Value, String> {
+    let input = ide_chat_parse_params::<ToolReviewConversationInput>(params)?;
+    serde_json::to_value(get_tool_review_current_turn_batch_internal(state, input)?)
+        .map_err(|err| format!("Serialize tool review current turn batch failed: {err}"))
 }
 
 fn ide_chat_tool_review_item_detail(state: &AppState, params: Value) -> Result<Value, String> {

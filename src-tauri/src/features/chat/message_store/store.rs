@@ -330,9 +330,35 @@ pub(super) fn chat_store_recompute_latest_summary_title_after_replace(
     chat_metadata_store_recompute_latest_summary_title(paths, updated_messages)
 }
 
+/// 测试用：整读全量消息的调用计数。
+///
+/// 把「工具前置不许整读会话」变成可断言的事实，而不是靠人工数日志。
+#[cfg(test)]
+static READ_ALL_MESSAGES_CALLS: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(test)]
+pub(super) fn read_all_messages_call_count() -> usize {
+    READ_ALL_MESSAGES_CALLS.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+#[cfg(test)]
+pub(super) fn reset_read_all_messages_call_count() {
+    READ_ALL_MESSAGES_CALLS.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
 pub(super) fn chat_store_read_all_messages(
     paths: &MessageStorePaths,
 ) -> Result<Option<Vec<ChatMessage>>, String> {
+    #[cfg(test)]
+    READ_ALL_MESSAGES_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    // 观测：这是一次「整读全部消息」，代价随会话长度线性增长。工具前置链路上不该出现它，
+    // 出现即说明有人在热路径上重读历史——真机上单次 exec 前置因此花了 22.2 秒。
+    // 排障时数这条日志的次数，就能判断前置有没有整读会话。
+    runtime_log_debug(format!(
+        "[聊天][停止观测] 整读会话消息 会话={}",
+        paths.conversation_id
+    ));
     if !chat_store_exists(paths)? {
         return Ok(None);
     }

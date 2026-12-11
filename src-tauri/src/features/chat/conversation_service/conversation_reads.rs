@@ -217,8 +217,9 @@ impl ConversationServiceV2 {
             normalized_conversation_id,
             &store_paths,
         )?;
-        let messages =
-            message_store::chat_store_read_all_messages(&store_paths)?.unwrap_or_default();
+        let messages = {
+            message_store::chat_store_read_all_messages(&store_paths)?.unwrap_or_default()
+        };
         let mut conversation = self.build_conversation_record_from_meta_view(&conversation_meta);
         conversation.messages = messages;
         Ok(conversation)
@@ -255,7 +256,7 @@ impl ConversationServiceV2 {
         conversation_id: &str,
         block_id: Option<u32>,
     ) -> Result<ConversationBlockPageResult, String> {
-        self.with_unarchived_conversation_by_id_fast(state, conversation_id, |conversation| {
+        self.with_unarchived_conversation_meta_by_id(state, conversation_id, |conversation| {
             let store_paths = message_store::message_store_paths(&state.data_path, &conversation.id)?;
             if let Some(page) =
                 message_store::chat_store_read_block_page(&store_paths, block_id)?
@@ -283,26 +284,21 @@ impl ConversationServiceV2 {
                 });
             }
 
-            let mut messages = conversation.messages.clone();
-            materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
+            // 存储层没有这个会话（`chat_store_read_block_page` 只在会话未落库时返回 None）：
+            // 那种情况下会话本来就没有任何可读消息，返回空块页即可。
+            // 这里曾经整读全会话再切片，读出来必然是空 vec——白读一份全书。
             Ok(ConversationBlockPageResult {
                 blocks: vec![ConversationBlockSummaryResult {
                     block_id: 0,
-                    message_count: messages.len(),
-                    first_message_id: messages
-                        .first()
-                        .map(|message| message.id.clone())
-                        .unwrap_or_default(),
-                    last_message_id: messages
-                        .last()
-                        .map(|message| message.id.clone())
-                        .unwrap_or_default(),
-                    first_created_at: messages.first().map(|message| message.created_at.clone()),
-                    last_created_at: messages.last().map(|message| message.created_at.clone()),
+                    message_count: 0,
+                    first_message_id: String::new(),
+                    last_message_id: String::new(),
+                    first_created_at: None,
+                    last_created_at: None,
                     is_latest: true,
                 }],
                 selected_block_id: 0,
-                messages: project_messages_for_frontend_display_only(messages),
+                messages: Vec::new(),
                 has_prev_block: false,
                 has_next_block: false,
             })
@@ -348,11 +344,12 @@ impl ConversationServiceV2 {
         {
             page.messages
         } else {
-            let conversation = state_read_conversation_cached(state, conversation_id)?;
+            // 存储层没有这个会话：最新窗口本来就是空的，不必整读后再切尾。
+            // 仍然校验一次会话存在且未归档，保持与原先一致的报错口径。
+            let conversation =
+                self.get_conversation_metadata_record(state, conversation_id)?;
             self.ensure_unarchived_conversation(&conversation, conversation_id)?;
-            let total = conversation.messages.len();
-            let start = total.saturating_sub(DEFAULT_FOREGROUND_SNAPSHOT_RECENT_LIMIT);
-            conversation.messages[start..].to_vec()
+            Vec::new()
         };
         materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
         Ok(project_messages_for_frontend_display_only(messages))
@@ -411,12 +408,11 @@ impl ConversationServiceV2 {
         {
             (page.messages, page.has_more)
         } else {
-            self.with_unarchived_conversation_by_id_fast(state, conversation_id, |conversation| {
-                clone_messages_before_page(
-                    &conversation.messages,
-                    normalized_before_message_id,
-                    normalized_limit,
-                )
+            // 存储层没有这个会话：本来就没有消息可翻，空页即最终答案。
+            // 锚点缺失是另一回事，存储层自己会报 `Message not found`，不在这里兜。
+            // 仍然校验一次会话存在且未归档，保持与原先一致的报错口径。
+            self.with_unarchived_conversation_meta_by_id(state, conversation_id, |_| {
+                Ok((Vec::new(), false))
             })?
         };
 
@@ -449,12 +445,10 @@ impl ConversationServiceV2 {
         )? {
             page.messages
         } else {
-            self.with_unarchived_conversation_by_id_fast(state, conversation_id, |conversation| {
-                clone_messages_after_page(
-                    &conversation.messages,
-                    normalized_after_message_id,
-                    normalized_limit,
-                )
+            // 存储层没有这个会话：没有消息可读，空页即最终答案。
+            // 仍然校验一次会话存在且未归档，保持与原先一致的报错口径。
+            self.with_unarchived_conversation_meta_by_id(state, conversation_id, |_| {
+                Ok(Vec::new())
             })?
         };
 
@@ -499,42 +493,9 @@ impl ConversationServiceV2 {
         )? {
             segment
         } else {
-            self.with_unarchived_conversation_by_id_fast(state, normalized_conversation_id, |conversation| {
-                let messages = &conversation.messages;
-                let anchor_idx = messages
-                    .iter()
-                    .position(|m| m.id.trim() == normalized_anchor)
-                    .ok_or_else(|| format!("Message not found: {normalized_anchor}"))?;
-                let boundaries: Vec<usize> = messages
-                    .iter()
-                    .enumerate()
-                    .filter_map(|(idx, m)| {
-                        let kind = m.provider_meta.as_ref()
-                            .and_then(|meta| meta.get("message_meta").or_else(|| meta.get("messageMeta")))
-                            .and_then(|meta| meta.get("kind")).and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
-                        if kind == "context_compaction" || kind == "summary_context_seed" { Some(idx) } else { None }
-                    })
-                    .collect();
-                let anchor_is_compaction = boundaries.contains(&anchor_idx);
-                let start = if anchor_is_compaction {
-                    let pos = boundaries.iter().position(|&idx| idx == anchor_idx).unwrap();
-                    if pos == 0 { 0 } else { boundaries[pos - 1] }
-                } else {
-                    boundaries.iter().rev().find(|&&idx| idx < anchor_idx).copied().unwrap_or(0)
-                };
-                let has_previous = start > 0;
-                Ok(message_store::MessageStoreCompactionSegment {
-                    messages: messages[start..anchor_idx].to_vec(),
-                    boundary_message_id: messages.get(start).and_then(|m| {
-                        let kind = m.provider_meta.as_ref()
-                            .and_then(|meta| meta.get("message_meta").or_else(|| meta.get("messageMeta")))
-                            .and_then(|meta| meta.get("kind")).and_then(|v| v.as_str()).map(str::trim).unwrap_or("");
-                        if kind == "context_compaction" || kind == "summary_context_seed" { Some(m.id.trim().to_string()) } else { None }
-                    }),
-                    previous_boundary_message_id: None,
-                    has_previous_segment: has_previous,
-                })
-            })?
+            // `None` 只在会话存储尚未落地时出现，此时该会话一条消息都没有，
+            // 锚点必然不存在，这与原降级分支里 `position(...).ok_or_else(...)` 的结论一致。
+            return Err(format!("Message not found: {normalized_anchor}"));
         };
         let mut messages = segment.messages;
         materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
@@ -569,22 +530,9 @@ impl ConversationServiceV2 {
         )? {
             (page.messages, page.has_more)
         } else {
-            self.with_unarchived_conversation_by_id_fast(state, normalized_conversation_id, |conversation| {
-                let before_idx = conversation
-                    .messages
-                    .iter()
-                    .position(|m| m.id.trim() == normalized_before)
-                    .ok_or_else(|| format!("Message not found: {normalized_before}"))?;
-                let target_idx = conversation
-                    .messages
-                    .iter()
-                    .position(|m| m.id.trim() == normalized_target)
-                    .ok_or_else(|| format!("Target message not found: {normalized_target}"))?;
-                if target_idx >= before_idx {
-                    return Ok((Vec::new(), before_idx > 0));
-                }
-                Ok((conversation.messages[target_idx..before_idx].to_vec(), target_idx > 0))
-            })?
+            // 存储层没有任何消息，于是 before / target 两个锚点都找不到。
+            // 原降级分支在这里先查 `before` 锚点，缺它就直接报错。
+            return Err(format!("Message not found: {normalized_before}"));
         };
         materialize_chat_message_parts_from_media_refs(&mut messages, &state.data_path);
         let projected = project_messages_for_frontend_display_only(messages);
@@ -629,17 +577,10 @@ impl ConversationServiceV2 {
             {
                 (after_page.messages, None)
             } else {
-                self.with_unarchived_conversation_by_id_fast(state, conversation_id, |conversation| {
-                    let messages = &conversation.messages;
-                    let page_result = if let Some(after_idx) =
-                        messages.iter().position(|item| item.id == after_id)
-                    {
-                        (messages[(after_idx + 1)..].to_vec(), None)
-                    } else {
-                        let start = messages.len().saturating_sub(fallback_limit);
-                        (messages[start..].to_vec(), Some("recent_limit".to_string()))
-                    };
-                    Ok(page_result)
+                // 存储层没有消息：锚点找不到，原降级分支会退成空的最新窗口。
+                // 仍然校验一次会话存在且未归档，保持与原先一致的报错口径。
+                self.with_unarchived_conversation_meta_by_id(state, conversation_id, |_| {
+                    Ok((Vec::new(), Some("recent_limit".to_string())))
                 })?
             }
         } else if let Some(page) =
@@ -653,10 +594,10 @@ impl ConversationServiceV2 {
                 Some("recent_limit_in_latest_block".to_string()),
             )
         } else {
-            self.with_unarchived_conversation_by_id_fast(state, conversation_id, |conversation| {
-                let messages = &conversation.messages;
-                let start = messages.len().saturating_sub(fallback_limit);
-                Ok((messages[start..].to_vec(), Some("recent_limit".to_string())))
+            // 存储层没有消息：最新窗口也是空的。
+            // 仍然校验一次会话存在且未归档，保持与原先一致的报错口径。
+            self.with_unarchived_conversation_meta_by_id(state, conversation_id, |_| {
+                Ok((Vec::new(), Some("recent_limit".to_string())))
             })?
         };
         materialize_chat_message_parts_from_media_refs(&mut page, &state.data_path);

@@ -44,7 +44,8 @@ async fn list_tool_review_commit_options_internal_command(
         runtime_log_warn("[工具] commit列表 跳过 conversation_id 为空".to_string());
         return Ok(ListToolReviewCommitOptionsOutput { total: 0, page, page_size, commits: Vec::new() });
     }
-    let conversation = with_tool_review_conversation(state, conversation_id, |conversation| {
+    // 只用 shell_work_mode / shell_workspaces / id，走元数据视图，不读消息正文。
+    let conversation = with_tool_review_conversation_meta(state, conversation_id, |conversation| {
         Ok(conversation.clone())
     })
     .map_err(|err| {
@@ -537,6 +538,15 @@ struct ListToolReviewBatchesOutput {
     current_batch_key: Option<String>,
 }
 
+/// 主页「最近工具」卡片专用：只回当前轮这一个批次，没有工具调用时 `batch` 为 None。
+/// 与 `ListToolReviewBatchesOutput` 是两个字段集，不要合并——合并后又得整读全会话。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ToolReviewCurrentTurnBatchOutput {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    batch: Option<ToolReviewBatchSummary>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ToolReviewItemDetail {
@@ -710,7 +720,8 @@ fn delete_tool_review_report_internal(
             }
         }
     }
-    with_tool_review_conversation(state, conversation_id, |_conversation| {
+    // 这里只需要「会话存在且未归档」这一条事实，报告记录本身按 conversation_id 删。
+    with_tool_review_conversation_meta(state, conversation_id, |_conversation| {
         tool_review_delete_report_record(&state.data_path, conversation_id, report_id)
     })?;
     emit_tool_review_reports_updated(state, conversation_id, report_id, "deleted");
@@ -1170,7 +1181,11 @@ fn tool_review_segments_for_item(item: &ToolReviewCollectedItem) -> Vec<ToolRevi
     }
 }
 
-fn collect_tool_review_batches_internal(conversation: &Conversation) -> Vec<ToolReviewCollectedBatch> {
+/// 从一段**按时间正序**的消息切片里收集工具评审批次。
+///
+/// 切片是唯一的输入差异来源：全量读取传 `&conversation.messages`，只读当前轮传
+/// `read_tool_review_current_turn_messages` 的结果。判定逻辑只有这一份，两条路径不允许各写一套。
+fn collect_tool_review_batches_internal(messages: &[ChatMessage]) -> Vec<ToolReviewCollectedBatch> {
     let mut current_batch_key = None::<String>;
     let mut current_user_message_id = None::<String>;
     let mut order_index = 0usize;
@@ -1178,7 +1193,7 @@ fn collect_tool_review_batches_internal(conversation: &Conversation) -> Vec<Tool
     let mut batch_index_by_key = std::collections::HashMap::<String, usize>::new();
     let mut pending_calls = std::collections::HashMap::<String, (usize, usize)>::new();
 
-    for message in &conversation.messages {
+    for message in messages {
         if message.role.trim().eq_ignore_ascii_case("user") {
             let batch_key = message.id.trim().to_string();
             current_user_message_id = Some(batch_key.clone());
@@ -1286,7 +1301,7 @@ fn tool_review_find_batch_by_index(
     conversation: &Conversation,
     batch_index: usize,
 ) -> Result<(usize, ToolReviewCollectedBatch), String> {
-    let batches = collect_tool_review_batches_internal(conversation);
+    let batches = collect_tool_review_batches_internal(&conversation.messages);
     let total = batches.len();
     if total == 0 {
         return Err("当前会话没有可审查的工具批次。".to_string());
@@ -1462,7 +1477,7 @@ fn tool_review_item_detail_from_collected(item: &ToolReviewCollectedItem) -> Too
 }
 
 fn tool_review_find_item(conversation: &Conversation, call_id: &str) -> Result<ToolReviewCollectedItem, String> {
-    collect_tool_review_batches_internal(conversation)
+    collect_tool_review_batches_internal(&conversation.messages)
         .into_iter()
         .flat_map(|batch| batch.items.into_iter())
         .find(|item| item.call_id == call_id)
@@ -2118,6 +2133,32 @@ fn with_tool_review_conversation<T>(
     )
 }
 
+/// 会话元数据视图：`messages` 恒为空，不读任何消息正文。
+///
+/// 契约与 `with_tool_review_conversation` 一致（空 id、找不到、已归档三种失败口径相同），
+/// 差别只在读取量。闭包只用到 id / agent_id / 工作区 / shell 模式时走这里。
+fn with_tool_review_conversation_meta<T>(
+    state: &AppState,
+    conversation_id: &str,
+    reader: impl FnOnce(&Conversation) -> Result<T, String>,
+) -> Result<T, String> {
+    let normalized_conversation_id = conversation_id.trim();
+    if normalized_conversation_id.is_empty() {
+        return Err("conversationId 不能为空。".to_string());
+    }
+    let conversation = conversation_service_v2()
+        .get_conversation_metadata_record(state, normalized_conversation_id)
+        .map_err(|err| {
+            format!("Unarchived conversation not found: {normalized_conversation_id}: {err}")
+        })?;
+    if !conversation_is_unarchived(&conversation) {
+        return Err(format!(
+            "Unarchived conversation not found: {normalized_conversation_id}"
+        ));
+    }
+    reader(&conversation)
+}
+
 #[tauri::command]
 async fn list_tool_review_reports(
     input: ToolReviewConversationInput,
@@ -2145,31 +2186,25 @@ fn list_tool_review_reports_internal(
     })
 }
 
-#[tauri::command]
-async fn list_tool_review_batches(
+fn list_tool_review_batches_internal(
+    state: &AppState,
     input: ToolReviewConversationInput,
-    state: State<'_, AppState>,
 ) -> Result<ListToolReviewBatchesOutput, String> {
-    let app_state = state.inner().clone();
-    tokio::task::spawn_blocking(move || {
-        let conversation_id = input.conversation_id.trim();
-        if conversation_id.is_empty() {
-            return Ok(ListToolReviewBatchesOutput {
-                batches: Vec::new(),
-                current_batch_key: None,
-            });
-        }
-        let (batches, current_batch_key) =
-            with_tool_review_conversation(&app_state, conversation_id, |conversation| {
-                let batches = collect_tool_review_batches_internal(conversation);
-                let current_batch_key = conversation
-                    .messages
-                    .iter()
-                    .rev()
-                    .find(|message| message.role.trim().eq_ignore_ascii_case("user"))
-                    .map(|message| message.id.clone());
-                Ok((batches, current_batch_key))
-            })?;
+    let conversation_id = input.conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Ok(ListToolReviewBatchesOutput {
+            batches: Vec::new(),
+            current_batch_key: None,
+        });
+    }
+    with_tool_review_conversation(state, conversation_id, |conversation| {
+        let batches = collect_tool_review_batches_internal(&conversation.messages);
+        let current_batch_key = conversation
+            .messages
+            .iter()
+            .rev()
+            .find(|message| message.role.trim().eq_ignore_ascii_case("user"))
+            .map(|message| message.id.clone());
         Ok(ListToolReviewBatchesOutput {
             current_batch_key,
             batches: batches
@@ -2178,8 +2213,78 @@ async fn list_tool_review_batches(
                 .collect(),
         })
     })
-    .await
-    .map_err(|err| format!("读取工具评审批次列表任务异常：{err}"))?
+}
+
+#[tauri::command]
+async fn list_tool_review_batches(
+    input: ToolReviewConversationInput,
+    state: State<'_, AppState>,
+) -> Result<ListToolReviewBatchesOutput, String> {
+    let app_state = state.inner().clone();
+    tokio::task::spawn_blocking(move || list_tool_review_batches_internal(&app_state, input))
+        .await
+        .map_err(|err| format!("读取工具评审批次列表任务异常：{err}"))?
+}
+
+/// 主页卡只读最近几个块。块 = 一次上下文压缩周期（`persist.rs` 只在压缩消息处切块），
+/// 读 3 块足以覆盖当前轮，读取量又不随会话总长增长。
+const TOOL_REVIEW_RECENT_BLOCK_COUNT: usize = 3;
+
+/// 只读最近几个块的消息，拼成一条时间正序切片。
+///
+/// 块边界与消息顺序都由存储层给出（`chat_store_read_recent_blocks_page` 一次读完 N 块），
+/// 这里不自己算边界、不逐块请求。切片可能从一个轮次中间开始（块边界与轮次无关），
+/// `collect_tool_review_batches_internal` 会丢掉没有 user 起点的前导消息，只留能成批的部分。
+fn read_tool_review_recent_block_messages(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<Vec<ChatMessage>, String> {
+    let normalized_conversation_id = conversation_id.trim();
+    if normalized_conversation_id.is_empty() {
+        return Err("conversationId 不能为空。".to_string());
+    }
+    let store_paths =
+        message_store::message_store_paths(&state.data_path, normalized_conversation_id)?;
+    let Some(page) = message_store::chat_store_read_recent_blocks_page(
+        &store_paths,
+        TOOL_REVIEW_RECENT_BLOCK_COUNT,
+    )?
+    else {
+        // 存储层没有这个会话 = 一条消息都没有；仍然按统一口径校验「存在且未归档」。
+        return conversation_service_v2().with_unarchived_conversation_meta_by_id(
+            state,
+            normalized_conversation_id,
+            |_| Ok(Vec::new()),
+        );
+    };
+    Ok(page.messages)
+}
+
+fn get_tool_review_current_turn_batch_internal(
+    state: &AppState,
+    input: ToolReviewConversationInput,
+) -> Result<ToolReviewCurrentTurnBatchOutput, String> {
+    let conversation_id = input.conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Ok(ToolReviewCurrentTurnBatchOutput { batch: None });
+    }
+    let messages = read_tool_review_recent_block_messages(state, conversation_id)?;
+    // 切片里可能有多轮，取末位那一批才是当前轮；与整读路径同一口径。
+    let batch = collect_tool_review_batches_internal(&messages)
+        .last()
+        .map(tool_review_batch_summary_from_collected);
+    Ok(ToolReviewCurrentTurnBatchOutput { batch })
+}
+
+#[tauri::command]
+async fn get_tool_review_current_turn_batch(
+    input: ToolReviewConversationInput,
+    state: State<'_, AppState>,
+) -> Result<ToolReviewCurrentTurnBatchOutput, String> {
+    let app_state = state.inner().clone();
+    tokio::task::spawn_blocking(move || get_tool_review_current_turn_batch_internal(&app_state, input))
+        .await
+        .map_err(|err| format!("读取工具评审当前轮批次任务异常：{err}"))?
 }
 
 #[tauri::command]
@@ -2370,7 +2475,8 @@ async fn submit_tool_review_code_internal(
         .filter(|value| !value.is_empty());
 
     let app_state = state.clone();
-    let conversation = with_tool_review_conversation(&app_state, conversation_id, |conversation| {
+    // 只用 agent_id + 工作区元数据，走元数据视图，不读消息正文。
+    let conversation = with_tool_review_conversation_meta(&app_state, conversation_id, |conversation| {
         Ok(conversation.clone())
     })
     .map_err(|err| {
@@ -2381,8 +2487,8 @@ async fn submit_tool_review_code_internal(
         err
     })?;
     runtime_log_info(format!(
-        "[工具] 后端 会话读取完成 消息数={}",
-        conversation.messages.len()
+        "[工具] 后端 会话读取完成 智能体={} 状态={}",
+        conversation.agent_id, conversation.status
     ));
 
     let workspace_path = terminal_default_workspace_for_conversation_resolved(

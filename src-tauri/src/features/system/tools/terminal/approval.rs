@@ -88,7 +88,7 @@ fn approval_workspace_memory_target(
     target_paths: &[PathBuf],
     cwd: Option<&Path>,
 ) -> Option<(String, String)> {
-    let conversation = terminal_session_conversation(state, session_id).ok().flatten()?;
+    let conversation = terminal_session_conversation_meta(state, session_id).ok().flatten()?;
     let configured = normalize_conversation_shell_workspaces(state, &conversation.shell_workspaces);
     if configured.is_empty() {
         return None;
@@ -137,7 +137,7 @@ fn remember_terminal_workspace_without_approval(
     let Some(conversation_id) = terminal_session_conversation_id(session_id) else {
         return Err("当前审批不属于可持久化会话。".to_string());
     };
-    let conversation = terminal_session_conversation(state, session_id)?
+    let conversation = terminal_session_conversation_meta(state, session_id)?
         .ok_or_else(|| "当前审批不属于可持久化会话。".to_string())?;
     let mut workspaces =
         normalize_conversation_shell_workspaces(state, &conversation.shell_workspaces);
@@ -180,7 +180,7 @@ fn remember_terminal_conversation_autonomous_mode(
     let Some(conversation_id) = terminal_session_conversation_id(session_id) else {
         return Err("当前审批不属于可持久化会话。".to_string());
     };
-    let conversation = terminal_session_conversation(state, session_id)?
+    let conversation = terminal_session_conversation_meta(state, session_id)?
         .ok_or_else(|| "当前审批不属于可持久化会话。".to_string())?;
     if conversation.shell_autonomous_mode {
         return Ok(());

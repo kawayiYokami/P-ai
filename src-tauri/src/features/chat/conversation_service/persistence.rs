@@ -126,10 +126,9 @@ fn build_foreground_conversation_snapshot_from_meta_view(
         }
         (page.messages, page.has_more)
     } else {
-        let messages = message_store::chat_store_read_all_messages(&paths)?.unwrap_or_default();
-        let total_messages = messages.len();
-        let start = total_messages.saturating_sub(recent_limit);
-        (messages[start..].to_vec(), start > 0)
+        // recent page 只在会话存储尚未落地时返回 None，此时该会话没有任何消息，
+        // 尾部窗口就是空页；这里曾经整读全库消息再切尾，读出来必然是空 vec。
+        (Vec::new(), false)
     };
     let last_message_id = conversation_meta
         .last_message_id

@@ -134,12 +134,16 @@ type ListToolReviewCommitOptionsOutput = {
   commits: ToolReviewCommitOption[];
 };
 
+type ToolReviewCurrentTurnBatchOutput = {
+  batch?: ToolReviewBatchSummary;
+};
+
 type UseChatToolReviewOptions = {
   activeConversationId: Ref<string>;
   refreshTick: Ref<number>;
   initialPanelOpen?: Ref<boolean>;
   activeTab?: Ref<string>;
-  /** 右侧主页可见时为真：主页的「最近工具」卡片复用同一份批次列表，需要在这里补一次加载 */
+  /** 右侧主页可见时为真：主页「最近工具」卡片只读当前轮，不参与全量批列表 */
   homePreviewActive?: Ref<boolean>;
   t: (key: string, params?: Record<string, unknown>) => string;
   onRefreshMessage?: (input: { conversationId: string; messageId: string }) => void | Promise<void>;
@@ -148,6 +152,14 @@ type UseChatToolReviewOptions = {
 export function useChatToolReview(options: UseChatToolReviewOptions) {
   const toolReviewPanelOpen = ref(!!options.initialPanelOpen?.value);
   const toolReviewBatches = ref<ToolReviewBatchSummary[]>([]);
+  /**
+   * 主页「最近工具」卡片专用：只有当前轮这一个批次。
+   *
+   * 不能与 `toolReviewBatches` 共用：那份是面板看的历史批次，取它要整读全会话；
+   * 卡片只讲最近一轮，用单独一条只读当前轮的请求就够了。两个状态物理分开，
+   * 任何一方刷新都不会把另一方的数据洗掉。
+   */
+  const toolReviewCurrentTurnBatch = ref<ToolReviewBatchSummary | null>(null);
   const toolReviewCurrentBatchKey = ref("");
   const toolReviewDetailMap = ref<Record<string, ToolReviewItemDetail>>({});
   const toolReviewSegmentMap = ref<Record<string, ToolReviewSegment[]>>({});
@@ -342,6 +354,35 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
     }
   }
 
+  /**
+   * 主页「最近工具」卡片的数据源：只读当前轮的最后一个批次。
+   *
+   * 与 `refreshToolReviewBatches` 是两条互不替代的请求：这条不读历史消息，
+   * 因此可以在主页可见时随每一轮刷新，不会随会话变长而变慢。
+   */
+  async function refreshToolReviewCurrentTurnBatch() {
+    const conversationId = String(options.activeConversationId.value || "").trim();
+    if (!conversationId) {
+      toolReviewCurrentTurnBatch.value = null;
+      return;
+    }
+    try {
+      const result = await requestToolReview<ToolReviewCurrentTurnBatchOutput>("get_tool_review_current_turn_batch", {
+        input: { conversationId },
+      });
+      // 请求期间会话可能已经切走：迟到的结果直接丢弃，否则卡片会画上一个会话的工具调用。
+      if (String(options.activeConversationId.value || "").trim() !== conversationId) return;
+      toolReviewCurrentTurnBatch.value = result?.batch ?? null;
+    } catch (error) {
+      console.error("[工具审查][前端] 刷新当前轮批次失败", {
+        conversationId,
+        error,
+      });
+      if (String(options.activeConversationId.value || "").trim() !== conversationId) return;
+      toolReviewCurrentTurnBatch.value = null;
+    }
+  }
+
   async function loadToolReviewItemDetail(callId: string, force = false) {
     const normalizedCallId = String(callId || "").trim();
     const conversationId = String(options.activeConversationId.value || "").trim();
@@ -512,8 +553,13 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
     () => options.refreshTick.value,
     () => {
       if (!String(options.activeConversationId.value || "").trim()) return;
-      if (!shouldLoadToolReviewBatches()) return;
-      void refreshToolReviewBatches();
+      if (shouldLoadToolReviewBatches()) {
+        void refreshToolReviewBatches();
+      }
+      // 卡片只读当前轮，随每轮刷新是廉价的；这样「本轮工具跑完卡片自己填上」不必等切页。
+      if (isHomePreviewActive()) {
+        void refreshToolReviewCurrentTurnBatch();
+      }
     },
   );
 
@@ -530,6 +576,7 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
     () => String(options.activeConversationId.value || "").trim(),
     (conversationId) => {
       toolReviewBatches.value = [];
+      toolReviewCurrentTurnBatch.value = null;
       toolReviewDetailMap.value = {};
       toolReviewSegmentMap.value = {};
       toolReviewDetailLoadingCallId.value = "";
@@ -541,20 +588,29 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
       toolReviewCurrentReportId.value = "";
       toolReviewErrorText.value = "";
       toolReviewReportErrorText.value = "";
-      if (conversationId && shouldLoadToolReviewBatches()) {
+      if (!conversationId) return;
+      if (shouldLoadToolReviewBatches()) {
         void refreshToolReviewBatches();
+      }
+      // 主页卡片走自己的当前轮请求：面板没开也要给卡片出数据。
+      if (isHomePreviewActive()) {
+        void refreshToolReviewCurrentTurnBatch();
       }
     },
     { immediate: true },
   );
 
-  // 工具评审批列表在监控面板打开且 tools 标签激活时加载（懒加载），避免切换会话时白读；
-  // 右侧主页也展示批次摘要，因此主页可见时一并放行，否则首页那张卡永远没有数据。
+  // 工具评审批列表在监控面板打开且 tools 标签激活时加载（懒加载），避免切换会话时白读。
+  // 主页工具卡不在这里放行：那份列表要整读全会话，主页停着时每轮整读的代价换不来卡片早出数；
+  // 卡片改用 `refreshToolReviewCurrentTurnBatch`（只读当前轮）。
   function shouldLoadToolReviewBatches(): boolean {
-    if (options.homePreviewActive?.value) return true;
     if (!toolReviewPanelOpen.value) return false;
     if (options.activeTab && options.activeTab.value !== "tools") return false;
     return true;
+  }
+
+  function isHomePreviewActive(): boolean {
+    return Boolean(options.homePreviewActive?.value);
   }
 
   if (options.activeTab) {
@@ -569,7 +625,7 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
     );
   }
 
-  // 主页每次显示时刷新一次批次列表：批次随对话推进变化，缓存旧值会显示过期摘要
+  // 主页每次显示时刷新一次当前轮批次：批次随对话推进变化，缓存旧值会显示过期摘要。
   if (options.homePreviewActive) {
     watch(
       () => Boolean(options.homePreviewActive?.value),
@@ -577,7 +633,7 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
         if (!visible) return;
         const conversationId = String(options.activeConversationId.value || "").trim();
         if (!conversationId) return;
-        void refreshToolReviewBatches();
+        void refreshToolReviewCurrentTurnBatch();
       },
     );
   }
@@ -585,6 +641,7 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
   return {
     toolReviewPanelOpen,
     toolReviewBatches,
+    toolReviewCurrentTurnBatch,
     toolReviewCurrentBatchKey,
     toolReviewDetailMap,
     toolReviewSegmentMap,
@@ -599,6 +656,7 @@ export function useChatToolReview(options: UseChatToolReviewOptions) {
     toolReviewCurrentReportId,
     toggleToolReviewPanel,
     refreshToolReviewBatches,
+    refreshToolReviewCurrentTurnBatch,
     refreshToolReviewReports,
     setToolReviewCurrentBatchKey,
     loadToolReviewItemDetail,

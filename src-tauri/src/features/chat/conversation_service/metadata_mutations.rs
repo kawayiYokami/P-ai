@@ -480,8 +480,9 @@ impl ConversationServiceV2 {
         if normalized_conversation_id.is_empty() {
             return Err("指定会话不存在：".to_string());
         }
+        // 这里只需改动前的 shell 字段快照做「是否有变化」比较，不必读消息正文。
         let conversation = self
-            .read_persisted_conversation(state, normalized_conversation_id)
+            .get_conversation_metadata_record(state, normalized_conversation_id)
             .map_err(|_| format!("指定会话不存在：{normalized_conversation_id}"))?;
         let original_path = conversation.shell_workspace_path.clone();
         let original_workspaces = conversation.shell_workspaces.clone();

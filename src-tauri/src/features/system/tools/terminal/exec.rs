@@ -985,7 +985,12 @@ async fn builtin_shell_exec(
             "command": cmd,
         }));
     }
-    let autonomous_mode = terminal_session_shell_autonomous_mode(state, &normalized_session)?;
+    // 会话快照只取一次，贯穿整段前置：这一段会按命令里的路径候选数、写目标数反复做
+    // 工作区与权限判定，逐次重取会话等于逐次整读全部消息（真机上单次 exec 前置因此
+    // 花了 22.2 秒，而子进程起来只要 7 毫秒）。这里只读元数据视图，不碰消息正文。
+    let session_conversation = terminal_session_conversation_meta(state, &normalized_session)
+        .map_err(|err| format!("读取会话工作区配置失败：{err}"))?;
+    let autonomous_mode = terminal_conversation_shell_autonomous_mode(session_conversation.as_ref());
     if !autonomous_mode {
         if let Some(reason) = terminal_command_block_reason(cmd) {
             let review = terminal_local_review_value(&ui_language, terminal_local_rule_reason_message(&ui_language, reason));
@@ -1013,14 +1018,23 @@ async fn builtin_shell_exec(
             }
         }
     }
-    let allowed_project_roots = terminal_allowed_project_roots_for_session_canonical(state, &normalized_session)?
+    let allowed_project_roots = terminal_allowed_project_roots_for_conversation_canonical(state, session_conversation.as_ref())?
         .iter()
         .map(|v| terminal_path_for_user(v))
         .collect::<Vec<_>>();
-    let session_root = terminal_session_root_canonical(state, &normalized_session)?;
+    let session_root = terminal_session_root_in_conversation(
+        state,
+        &normalized_session,
+        session_conversation.as_ref(),
+    )?;
     let session_root_text = terminal_path_for_user(&session_root);
     let workspace_path_text = session_root_text.clone();
-    let cwd = match resolve_terminal_cwd(state, &normalized_session, None) {
+    let cwd = match resolve_terminal_cwd_in_conversation(
+        state,
+        &normalized_session,
+        session_conversation.as_ref(),
+        None,
+    ) {
         Ok(path) => path,
         Err(err) if err.contains("outside current shell root") => {
             let review = terminal_local_review_value(
@@ -1065,7 +1079,7 @@ async fn builtin_shell_exec(
     let mut unmatched_paths = Vec::<TerminalCommandPathCandidate>::new();
     let mut matched_accesses = Vec::<String>::new();
     for candidate in &command_paths {
-        if let Some(workspace) = terminal_match_workspace_for_session_target(state, &normalized_session, &candidate.path)? {
+        if let Some(workspace) = terminal_match_workspace_for_target_in_conversation(state, session_conversation.as_ref(), &candidate.path)? {
             matched_accesses.push(workspace.access);
         } else {
             unmatched_paths.push(candidate.clone());
@@ -1075,13 +1089,13 @@ async fn builtin_shell_exec(
     let mut matched_write_accesses = Vec::<String>::new();
     let mut unmatched_write_targets = Vec::<PathBuf>::new();
     for path in &write_target_paths {
-        if let Some(workspace) = terminal_match_workspace_for_session_target(state, &normalized_session, path)? {
+        if let Some(workspace) = terminal_match_workspace_for_target_in_conversation(state, session_conversation.as_ref(), path)? {
             matched_write_accesses.push(workspace.access);
         } else {
             unmatched_write_targets.push(path.clone());
         }
     }
-    let cwd_access = terminal_match_workspace_for_session_target(state, &normalized_session, &cwd)?
+    let cwd_access = terminal_match_workspace_for_target_in_conversation(state, session_conversation.as_ref(), &cwd)?
         .map(|workspace| workspace.access)
         .unwrap_or_else(|| SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string());
     let effective_access = if matched_accesses.is_empty() {

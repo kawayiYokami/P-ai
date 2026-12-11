@@ -3390,4 +3390,309 @@
         );
     }
 
+    /// exec 前置改读会话元数据后，工作区与权限判定必须与整读版逐项一致。
+    ///
+    /// 风险点很具体：元数据视图若漏掉某个工作区字段（比如 `shell_workspaces` 的 access，
+    /// 或 `shell_autonomous_mode`），判定会静默变宽松或变严格，而界面上看不出任何异常。
+    /// 所以这里把同一份会话落盘，再从磁盘分别读两个视图，跑同一条判定链逐项比。
+    #[test]
+    fn terminal_workspace_judgement_matches_between_metadata_and_full_read() {
+        let workspace_dir = std::env::temp_dir().join(format!(
+            "easy-call-ai-meta-parity-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&workspace_dir).expect("创建工作区目录");
+        let workspace_text = workspace_dir.to_string_lossy().to_string();
 
+        let state = test_chat_runtime_state();
+        let mut conversation = test_active_conversation_with_messages(Vec::new(), None);
+        conversation.shell_work_mode = SHELL_WORK_MODE_DIRECTORY.to_string();
+        conversation.shell_autonomous_mode = false;
+        conversation.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "parity-workspace".to_string(),
+            name: "parity".to_string(),
+            path: workspace_text.clone(),
+            level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+            access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+            built_in: false,
+        }];
+        state_schedule_conversation_persist(&state, &conversation).expect("落盘会话");
+
+        let conversation_id = conversation.id.clone();
+        // 视图一：整读（含消息正文）。
+        let full = conversation_service_v2()
+            .try_read_persisted_conversation(&state, &conversation_id)
+            .expect("整读会话")
+            .expect("会话必须存在");
+        // 视图二：元数据（exec 前置现在用的那条读法）。
+        let meta = conversation_service_v2()
+            .get_conversation_metadata_record(&state, &conversation_id)
+            .expect("读会话元数据");
+
+        let full_workspaces =
+            terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&full))
+                .expect("整读版工作区列表");
+        let meta_workspaces =
+            terminal_allowed_workspaces_for_conversation_canonical(&state, Some(&meta))
+                .expect("元数据版工作区列表");
+        assert_eq!(
+            full_workspaces.len(),
+            meta_workspaces.len(),
+            "两个视图的工作区数量必须一致"
+        );
+        for (full_ws, meta_ws) in full_workspaces.iter().zip(meta_workspaces.iter()) {
+            assert_eq!(full_ws.id, meta_ws.id, "工作区 id 必须一致");
+            assert_eq!(full_ws.name, meta_ws.name, "工作区名称必须一致");
+            assert_eq!(full_ws.level, meta_ws.level, "工作区层级必须一致");
+            assert_eq!(full_ws.access, meta_ws.access, "工作区权限必须一致");
+            assert_eq!(full_ws.path, meta_ws.path, "工作区路径必须一致");
+        }
+        // 字段级：元数据视图不许丢工作区相关字段。
+        assert_eq!(full.shell_work_mode, meta.shell_work_mode);
+        assert_eq!(full.shell_autonomous_mode, meta.shell_autonomous_mode);
+        assert_eq!(
+            full.shell_workspaces.len(),
+            meta.shell_workspaces.len(),
+            "工作区条目数必须一致"
+        );
+        // 判定链：同一个目标路径必须落在同一个工作区、拿同一个权限。
+        let target = PathBuf::from(&workspace_text);
+        let full_match =
+            terminal_match_workspace_for_target_in_conversation(&state, Some(&full), &target)
+                .expect("整读版匹配");
+        let meta_match =
+            terminal_match_workspace_for_target_in_conversation(&state, Some(&meta), &target)
+                .expect("元数据版匹配");
+        assert_eq!(
+            full_match.map(|workspace| workspace.access),
+            meta_match.map(|workspace| workspace.access),
+            "同一路径的权限判定必须一致"
+        );
+        let _ = std::fs::remove_dir_all(&workspace_dir);
+    }
+
+    /// exec 前置链路一次都不许整读会话消息。
+    ///
+    /// 这条锁的是 #256 的真实现场：单次 exec 前置曾因反复整读全部消息花掉 22.2 秒，
+    /// 而子进程起来只要 7 毫秒。会话里塞进 800 条消息再跑前置链——如果哪天有人把
+    /// 整读读法加回工作区判定，这里立刻会从 0 变正，不管消息有多长。
+    #[test]
+    fn terminal_preflight_must_not_read_whole_conversation() {
+        let workspace_dir = std::env::temp_dir().join(format!(
+            "easy-call-ai-preflight-no-full-read-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&workspace_dir).expect("创建工作区目录");
+        let workspace_text = workspace_dir.to_string_lossy().to_string();
+
+        let state = test_chat_runtime_state();
+        let messages = (0..800)
+            .map(|index| {
+                let role = if index % 2 == 0 { "user" } else { "assistant" };
+                test_text_message(role, &format!("第 {index} 条消息正文，用来把会话撑长。"), &now_iso())
+            })
+            .collect::<Vec<_>>();
+        let mut conversation = test_active_conversation_with_messages(messages, None);
+        conversation.shell_work_mode = SHELL_WORK_MODE_DIRECTORY.to_string();
+        conversation.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "preflight-workspace".to_string(),
+            name: "preflight".to_string(),
+            path: workspace_text.clone(),
+            level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+            access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+            built_in: false,
+        }];
+        state_schedule_conversation_persist(&state, &conversation).expect("落盘会话");
+
+        // 对照组：先把计数器校准一次——整读接口必须真的能让它动，否则下面的 0 是假绿。
+        message_store::reset_read_all_messages_call_count();
+        let _ = conversation_service_v2()
+            .try_read_persisted_conversation(&state, &conversation.id)
+            .expect("整读会话");
+        assert!(
+            message_store::read_all_messages_call_count() > 0,
+            "计数器失效：整读接口调用后计数必须增加"
+        );
+
+        // 正题：元数据读法 + 整条工作区/权限判定链，不许触发任何整读。
+        message_store::reset_read_all_messages_call_count();
+        let chat_key = conversation.id.clone();
+        let session_id = inflight_chat_key(DEFAULT_AGENT_ID, Some(chat_key.as_str()));
+        let conversation_snapshot =
+            terminal_session_conversation_meta(&state, &session_id).expect("读会话元数据");
+        assert!(
+            conversation_snapshot.is_some(),
+            "会话必须能被元数据读法取到，否则下面的断言没有意义"
+        );
+        let _ = terminal_session_root_canonical(&state, &session_id).expect("会话根目录");
+        let _ = resolve_terminal_cwd(&state, &session_id, None).expect("解析 cwd");
+        let target = PathBuf::from(&workspace_text);
+        let _ = terminal_match_workspace_for_session_target(&state, &session_id, &target)
+            .expect("工作区匹配");
+        let _ = terminal_allowed_project_roots_for_conversation_canonical(
+            &state,
+            conversation_snapshot.as_ref(),
+        )
+        .expect("工作区根列表");
+        assert_eq!(
+            message_store::read_all_messages_call_count(),
+            0,
+            "exec 前置链路整读了会话消息，这正是 #256 那 22 秒的来源"
+        );
+        let _ = std::fs::remove_dir_all(&workspace_dir);
+    }
+
+
+
+    /// 造一轮「用户提问 → 一次写文件的工具调用 → 工具结果」，工具结果挂在 assistant 消息的 tool_call 里。
+    fn tool_review_test_round(label: &str) -> Vec<ChatMessage> {
+        let now = now_iso();
+        let call_id = format!("call_{label}");
+        let path = format!("{label}.txt");
+        let user = test_text_message("user", &format!("{label} 请求"), &now);
+        let mut assistant = test_text_message("assistant", "", &now);
+        assistant.tool_call = Some(vec![
+            serde_json::json!({
+                "role": "assistant",
+                "content": null,
+                "tool_calls": [{
+                    "id": call_id,
+                    "type": "function",
+                    "function": {
+                        "name": "write",
+                        "arguments": serde_json::json!({"path": path, "content": "line\n"}).to_string(),
+                    }
+                }]
+            }),
+            serde_json::json!({
+                "role": "tool",
+                "tool_call_id": call_id,
+                "content": serde_json::json!({
+                    "ok": true,
+                    "changed": [{"path": path, "op": "add"}],
+                })
+                .to_string(),
+            }),
+        ]);
+        vec![user, assistant]
+    }
+
+    #[test]
+    fn tool_review_recent_block_slice_matches_full_scan_on_last_batch() {
+        let mut messages = tool_review_test_round("round1");
+        messages.extend(tool_review_test_round("round2"));
+
+        let full_batches = collect_tool_review_batches_internal(&messages);
+        assert_eq!(full_batches.len(), 2, "两轮对话应产出两个批次");
+
+        // 最近块切片：从最后一条 user 消息开始，前面更早的块不读。
+        let last_user_index = messages
+            .iter()
+            .rposition(|message| message.role.trim().eq_ignore_ascii_case("user"))
+            .expect("测试消息里必须有一条 user");
+        let slice_batches = collect_tool_review_batches_internal(&messages[last_user_index..]);
+        assert_eq!(slice_batches.len(), 1, "当前轮切片只能产出一个批次");
+
+        let full_last = full_batches.last().expect("全量路径至少有一批");
+        let slice_last = &slice_batches[0];
+        assert_eq!(slice_last.batch_key, full_last.batch_key);
+        assert_eq!(slice_last.user_message_id, full_last.user_message_id);
+        assert_eq!(slice_last.items.len(), full_last.items.len());
+        for (sliced, full) in slice_last.items.iter().zip(full_last.items.iter()) {
+            assert_eq!(sliced.call_id, full.call_id);
+            // 这一条是全部意义所在：审查会按 message_id 回写工具结果，
+            // 两条读取路径必须指向同一条消息，否则审查会安静地写到另一轮上。
+            assert_eq!(
+                sliced.message_id, full.message_id,
+                "最近块切片与全量读取的 message_id 必须逐条相等"
+            );
+            assert_eq!(sliced.tool_name, full.tool_name);
+            assert_eq!(sliced.result_text, full.result_text);
+        }
+    }
+
+    /// 块边界与轮次无关：切片可能从一个轮次中间开始，前导是上一轮的工具结果。
+    /// 这些消息没有 user 起点，必须被丢掉；当前轮仍要正确成批，且不能凭空造出批次。
+    #[test]
+    fn tool_review_block_slice_drops_leading_messages_without_user_start() {
+        let round1 = tool_review_test_round("round1");
+        let round2 = tool_review_test_round("round2");
+        let mut messages = round1.clone();
+        messages.extend(round2.clone());
+
+        let full_last = collect_tool_review_batches_internal(&messages)
+            .last()
+            .cloned()
+            .expect("全量路径至少有一批");
+
+        // 模拟块边界切在 round2 的 user 之后：切片以 round1 的 assistant 结果开头。
+        let assistant_of_round1 = round1.get(1).expect("第一轮含 assistant 消息").clone();
+        let mut slice = vec![assistant_of_round1];
+        slice.extend(round2);
+
+        let batches = collect_tool_review_batches_internal(&slice);
+        assert_eq!(batches.len(), 1, "前导无 user 起点的消息不许造出额外批次");
+        let last = &batches[0];
+        assert_eq!(last.batch_key, full_last.batch_key);
+        assert_eq!(last.items.len(), full_last.items.len());
+        for (sliced, full) in last.items.iter().zip(full_last.items.iter()) {
+            assert_eq!(sliced.call_id, full.call_id);
+            assert_eq!(
+                sliced.message_id, full.message_id,
+                "丢弃前导后，当前轮的工具结果仍须指向同一条消息"
+            );
+        }
+    }
+
+    /// 主页卡这条读取路径（最近块）既不许整读全会话，也必须真的拿到当前轮的批次。
+    ///
+    /// 两条断言缺一不可：只断言 0 次整读时，把实现改成「什么都不读、直接返回空批次」也能绿；
+    /// 只断言有批次时，改回整读也能绿。
+    #[test]
+    fn tool_review_recent_block_batch_avoids_full_scan_and_finds_current_turn() {
+        let state = test_chat_runtime_state();
+        let mut messages = Vec::new();
+        for index in 0..40 {
+            messages.extend(tool_review_test_round(&format!("round{index}")));
+        }
+        let conversation = test_active_conversation_with_messages(messages, None);
+        state_schedule_conversation_persist(&state, &conversation).expect("落盘会话");
+        // 后台落盘 worker 在测试里没跑，必须同步排空，否则块读只能读到空存储。
+        flush_pending_persists_blocking(&state).expect("同步写盘");
+
+        message_store::reset_read_all_messages_call_count();
+        let output = get_tool_review_current_turn_batch_internal(
+            &state,
+            ToolReviewConversationInput {
+                conversation_id: conversation.id.clone(),
+            },
+        )
+        .expect("读取当前轮批次");
+        assert_eq!(
+            message_store::read_all_messages_call_count(),
+            0,
+            "主页卡读取路径整读了会话消息"
+        );
+
+        let batch = output.batch.expect("当前轮必须有一个批次");
+        assert_eq!(
+            batch.user_message_id, conversation.messages[conversation.messages.len() - 2].id,
+            "批次起点必须落在最后一轮的 user 消息上"
+        );
+        assert_eq!(batch.items.len(), 1, "最后一轮只有一次工具调用");
+        assert_eq!(
+            batch.items[0].call_id, "call_round39",
+            "取到的必须是最后一轮的工具调用"
+        );
+
+        // 摘要不带 message_id，锚点相等只能对着收集结果断：审查会按它回写工具结果。
+        let collected = collect_tool_review_batches_internal(
+            &read_tool_review_recent_block_messages(&state, &conversation.id).expect("读最近块"),
+        );
+        let last_collected = collected.last().expect("最近块里必须有批次");
+        assert_eq!(
+            last_collected.items[0].message_id,
+            conversation.messages[conversation.messages.len() - 1].id,
+            "审查锚点必须指向最后一轮的工具结果消息"
+        );
+    }

@@ -20,6 +20,7 @@ export function useChatToolReviewHandlers(options: UseChatToolReviewHandlersOpti
   const {
     toolReviewPanelOpen,
     toolReviewBatches,
+    toolReviewCurrentTurnBatch,
     toolReviewCurrentBatchKey,
     toolReviewDetailMap,
     toolReviewSegmentMap,
@@ -57,6 +58,7 @@ export function useChatToolReviewHandlers(options: UseChatToolReviewHandlersOpti
   return {
     toolReviewPanelOpen,
     toolReviewBatches,
+    toolReviewCurrentTurnBatch,
     toolReviewCurrentBatchKey,
     toolReviewDetailMap,
     toolReviewSegmentMap,

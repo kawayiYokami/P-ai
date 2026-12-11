@@ -1935,8 +1935,10 @@ fn import_conversation_share_from_file_inner(
     };
     let result = conversation_service_v2().create_conversation(state, &create_input)?;
     let conversation_id = result.conversation_id.clone();
+    // messages 下面会被分享文件整体覆盖，这里只需元数据（真正用到的只有 agent_id），
+    // 不必先整读一次新会话再丢弃。
     let mut conversation = conversation_service_v2()
-        .get_conversation_snapshot(state, &conversation_id)
+        .get_conversation_metadata_record(state, &conversation_id)
         .map_err(|_| "新建导入会话后读取失败".to_string())?;
     let target_agent_id = conversation.agent_id.clone();
     conversation.messages = payload
@@ -2125,14 +2127,18 @@ async fn create_conversation_branch_from_message_internal(
     };
     let create_result = conversation_service_v2().create_conversation(state, &create_input)?;
     let conversation_id = create_result.conversation_id.clone();
-    let branched_conversation = conversation_service_v2()
-        .get_conversation_snapshot(state, &conversation_id)
-        .map_err(|_| "新建会话分支后读取失败".to_string())?;
-    if let Some(rewind_anchor_message_id) = branched_conversation
-        .messages
-        .get(rewind_anchor_index)
-        .map(|message| message.id.clone())
-    {
+    // 分支只是要拿「锚点索引处那条消息」的 id 做回退，不必整读新建会话的全部消息。
+    // 存储层 `sequence` 与消息下标一一对应（0 起连续），所以按序读一条即可。
+    let branch_store_paths = message_store::message_store_paths(&state.data_path, &conversation_id)?;
+    let rewind_anchor_message_id = message_store::chat_store_read_messages_from_sequence(
+        &branch_store_paths,
+        Some(rewind_anchor_index as i64 - 1),
+        1,
+    )?
+    .and_then(|page| page.messages.into_iter().next())
+    .map(|message| message.id);
+    let has_rewind_anchor = rewind_anchor_message_id.is_some();
+    if let Some(rewind_anchor_message_id) = rewind_anchor_message_id {
         let rewind_input = RewindConversationInput {
             session: SessionSelector {
                 api_config_id: None,
@@ -2182,7 +2188,7 @@ async fn create_conversation_branch_from_message_internal(
     runtime_log_info(format!(
         "[聊天] 完成 任务=从此消息开始创建会话分支 目标消息序号={} 有回退锚点={} 耗时={}",
         target_message_index,
-        rewind_anchor_index < branched_conversation.messages.len(),
+        has_rewind_anchor,
         started_at.elapsed().as_millis()
     ));
     Ok(BranchUnarchivedConversationFromSelectionOutput {
@@ -3902,33 +3908,6 @@ struct ConversationMessagesAfterAsyncPayload {
 
 fn default_message_page_limit() -> usize {
     100
-}
-
-fn clone_messages_after_page(
-    messages: &[ChatMessage],
-    after_message_id: &str,
-    limit: usize,
-) -> Result<Vec<ChatMessage>, String> {
-    let after_idx = messages
-        .iter()
-        .position(|item| item.id == after_message_id)
-        .ok_or_else(|| format!("afterMessageId not found: {after_message_id}"))?;
-    let end = (after_idx + 1 + limit).min(messages.len());
-    Ok(messages[(after_idx + 1)..end].to_vec())
-}
-
-fn clone_messages_before_page(
-    messages: &[ChatMessage],
-    before_message_id: &str,
-    limit: usize,
-) -> Result<(Vec<ChatMessage>, bool), String> {
-    let before_idx = messages
-        .iter()
-        .position(|item| item.id == before_message_id)
-        .ok_or_else(|| format!("beforeMessageId not found: {before_message_id}"))?;
-    let start = before_idx.saturating_sub(limit);
-    let has_more = start > 0;
-    Ok((messages[start..before_idx].to_vec(), has_more))
 }
 
 fn resolve_unarchived_conversation_messages_after(

@@ -1235,6 +1235,35 @@ impl ConversationServiceV2 {
         Ok(result)
     }
 
+    /// 同上，但只做「会话存在且未归档」的校验，**不读消息正文**。
+    ///
+    /// 用于只需要会话身份的读路径（块读取、分页的门槛校验等）。判据与
+    /// `with_unarchived_conversation_by_id_fast` 同源：元数据视图就是整读视图去掉
+    /// `messages` 之后的同一份数据，所以存在性与归档状态判断完全一致。
+    ///
+    /// 需要正文的读路径不要用它——闭包里拿到的 `Conversation.messages` 恒为空。
+    fn with_unarchived_conversation_meta_by_id<T>(
+        &self,
+        state: &AppState,
+        conversation_id: &str,
+        reader: impl FnOnce(&Conversation) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let normalized_conversation_id = conversation_id.trim();
+        if normalized_conversation_id.is_empty() {
+            return Err("conversationId is required.".to_string());
+        }
+        let conversation = self
+            .get_conversation_metadata_record(state, normalized_conversation_id)
+            .map_err(|err| {
+                format!(
+                    "Unarchived conversation not found: {normalized_conversation_id}: {err}"
+                )
+            })?;
+        self.ensure_unarchived_conversation(&conversation, normalized_conversation_id)?;
+        let result = reader(&conversation)?;
+        Ok(result)
+    }
+
     fn apply_external_metadata_patch(
         &self,
         state: &AppState,

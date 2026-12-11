@@ -1557,6 +1557,7 @@ fn main() {
             get_active_conversation_compaction_segment_before,
             get_active_conversation_messages_until,
             list_tool_review_batches,
+            get_tool_review_current_turn_batch,
             list_tool_review_reports,
             delete_tool_review_report,
             list_tool_review_commit_options,

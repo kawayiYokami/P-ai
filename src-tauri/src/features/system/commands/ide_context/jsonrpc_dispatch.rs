@@ -817,6 +817,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "toolReview.commitOptions.list" => ide_chat_tool_review_commit_options(state, request.params).await,
         "toolReview.code.submit" => ide_chat_tool_review_submit_code(state, request.params).await,
         "toolReview.batches.list" => ide_chat_tool_review_batches(state, request.params),
+        "toolReview.currentTurnBatch" => ide_chat_tool_review_current_turn_batch(state, request.params),
         "toolReview.item.detail" => ide_chat_tool_review_item_detail(state, request.params),
         "toolReview.item.review" => ide_chat_tool_review_item_review(state, request.params).await,
         "toolReview.batch.review" => ide_chat_tool_review_batch_review(state, request.params).await,

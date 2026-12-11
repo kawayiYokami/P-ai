@@ -166,7 +166,7 @@ pub(crate) fn builtin_plan(
         return Err("plan.action 必须是 present 或 complete".to_string());
     }
 
-    let conversation = terminal_session_conversation(app_state, session_id)?;
+    let conversation = terminal_session_conversation_meta(app_state, session_id)?;
     let session_root = terminal_session_root_canonical(app_state, session_id)
         .or_else(|_| plan_assistant_space_canonical(app_state))?;
     let resolved_path = resolve_plan_file_for_conversation(&session_root, &args.path)?;
