@@ -15782,17 +15782,25 @@
             .expect("失败通知也要挂队员汇报隐藏提醒");
         assert!(
             hidden.contains(&format!(
-                "队员 worker #2（{member_id}）刚发来汇报，标题是「{title}」"
+                "队员 worker #2（{member_id}）的请求已经失败，该队员已停止工作。标题是「{title}」"
             )),
-            "隐藏提醒首行要写清是谁发来的、标题是什么：{hidden}"
+            "失败通知的隐藏提醒首行要写清是谁、失败了、已停止工作：{hidden}"
         );
         assert!(
-            hidden.contains("他在等你处理这一步，不是给你参考。")
+            hidden.contains("它不会再自己继续下去，下一步完全由你决定")
                 && hidden.contains("`update_todo`")
                 && hidden.contains("一条消息一项")
                 && hidden.contains("不要再用 `team_read` 复读同一封")
                 && hidden.contains("用户对这件事的直接指令优先于本提醒。"),
-            "失败通知的隐藏提醒要包含等待、建清单、别复读与优先级四句：{hidden}"
+            "失败通知的隐藏提醒要包含已停止、建清单、别复读与优先级四句：{hidden}"
+        );
+        assert!(
+            !hidden.contains("他在等你处理这一步"),
+            "已停止的队员不能再写成还在等队长处理：{hidden}"
+        );
+        assert!(
+            !hidden.contains("仍在队内"),
+            "失败通知不能说队员还在队内：{hidden}"
         );
         assert!(
             !message_text_content(message).contains("他在等你处理这一步"),
@@ -16633,7 +16641,7 @@
             assert!(text.contains("结论 A"), "队员原文要原样保留：{text}");
             let meta = message.provider_meta.as_ref().expect("provider meta");
             let expected_hidden = format!(
-                "[系统提醒] 队员 李工 #1（{member_id}）刚发来汇报，标题是「查完了」。这个队员已经完成工作 / 交回了阶段结论。\n\
+                "[系统提醒] 队员 李工 #1（{member_id}）刚发来汇报，标题是「查完了」。这个队员已经完成工作 / 交回了阶段结论，但它仍在队内、没有退出，随时可以继续用 `team_send` 给它派活。\n\
                  他在等你处理这一步，不是给你参考。\n\
                  请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。\n\
                  该队员未绑定议题，没有议题状态需要更新。\n\
@@ -16643,9 +16651,86 @@
             assert_eq!(
                 meta.get("hiddenPromptText").and_then(Value::as_str),
                 Some(expected_hidden.as_str()),
-                "队员汇报要挂四行提醒加优先级声明，只进隐藏提示，模型读得到、前端读不到"
+                "主动汇报要明说队员仍在队内、可继续派活，且不能混进已停止的措辞"
+            );
+            assert!(
+                !expected_hidden.contains("已停止工作"),
+                "主动汇报来自还在队内的队员，不能写成已停止：{expected_hidden}"
             );
         }
+    }
+
+    #[test]
+    fn team_member_reminder_should_diff_on_whether_member_is_still_working() {
+        // 差分口径是「队员此刻还在不在工作」，不是「这封信算不算完成」：
+        // 还在队内的明说可以继续 `team_send` 派活；已停止（自动转发 / 请求失败）
+        // 必须先讲清它不会再自己继续，下一步由队长决定。
+        let alive_report = team_member_report_hidden_prompt(
+            "李工 #1",
+            "conv-member",
+            "查完了",
+            &TeamReportPromptKind::Completed(None),
+        );
+        let alive_question = team_member_report_hidden_prompt(
+            "李工 #1",
+            "conv-member",
+            "卡在这了",
+            &TeamReportPromptKind::Question,
+        );
+        let forwarded = team_member_report_hidden_prompt(
+            "李工 #1",
+            "conv-member",
+            "查完了",
+            &TeamReportPromptKind::ForwardedStop,
+        );
+        let failed = team_member_report_hidden_prompt(
+            "李工 #1",
+            "conv-member",
+            "请求失败",
+            &TeamReportPromptKind::Failed,
+        );
+
+        for alive in [&alive_report, &alive_question] {
+            assert!(alive.contains("仍在队内"), "还在工作的队员要明说仍在队内：{alive}");
+            assert!(
+                alive.contains("`team_send`"),
+                "还在工作的队员要说明可以继续派活：{alive}"
+            );
+            assert!(
+                alive.contains("他在等你处理这一步，不是给你参考。"),
+                "还在工作的队员保留原有等待措辞：{alive}"
+            );
+            assert!(
+                !alive.contains("已停止工作"),
+                "还在工作的队员不能说成已停止：{alive}"
+            );
+        }
+        assert!(
+            forwarded.contains("本消息是队员 李工 #1（conv-member）的自动转发，该队员已停止工作。"),
+            "停下兜底转发首行必须显式写明自动转发与已停止工作：{forwarded}"
+        );
+        for stopped in [&forwarded, &failed] {
+            assert!(
+                stopped.contains("已停止工作"),
+                "已停止的队员要点明已停止工作：{stopped}"
+            );
+            assert!(
+                stopped.contains("它不会再自己继续下去，下一步完全由你决定"),
+                "已停止的队员要说清不会自己继续、下一步由队长定：{stopped}"
+            );
+            assert!(
+                !stopped.contains("他在等你处理这一步"),
+                "已停止的队员不能再写成还在等队长处理：{stopped}"
+            );
+            assert!(
+                !stopped.contains("仍在队内"),
+                "已停止的队员不能说还在队内：{stopped}"
+            );
+        }
+        assert!(
+            failed.contains("队员 李工 #1（conv-member）的请求已经失败，该队员已停止工作。"),
+            "失败通知要写明请求失败且队员已停止工作：{failed}"
+        );
     }
 
     /// 把一条议题指派给在队队员（`member:<显示名>`），返回议题编号。
@@ -18859,17 +18944,25 @@
             .expect("兜底转发也要挂队员汇报隐藏提醒");
         assert!(
             hidden.contains(&format!(
-                "队员 李工 #1（{member_id}）刚发来汇报，标题是「三条回归都跑完了，结论是没问题。」"
+                "本消息是队员 李工 #1（{member_id}）的自动转发，该队员已停止工作。标题是「三条回归都跑完了，结论是没问题。」"
             )),
-            "兜底转发的隐藏提醒首行要写清是谁发来的、标题是什么：{hidden}"
+            "兜底转发的隐藏提醒首行要明说这是自动转发、队员已停止工作：{hidden}"
         );
         assert!(
-            hidden.contains("他在等你处理这一步，不是给你参考。")
+            hidden.contains("它不会再自己继续下去，下一步完全由你决定")
                 && hidden.contains("`update_todo`")
                 && hidden.contains("一条消息一项")
                 && hidden.contains("不要再用 `team_read` 复读同一封")
                 && hidden.contains("用户对这件事的直接指令优先于本提醒。"),
-            "兜底转发的隐藏提醒要包含等待、建清单、别复读与优先级四句：{hidden}"
+            "兜底转发的隐藏提醒要包含已停止、建清单、别复读与优先级四句：{hidden}"
+        );
+        assert!(
+            !hidden.contains("他在等你处理这一步"),
+            "已停止的队员不能再写成还在等队长处理：{hidden}"
+        );
+        assert!(
+            !hidden.contains("仍在队内"),
+            "自动转发不能说队员还在队内：{hidden}"
         );
         assert!(
             !text.contains("他在等你处理这一步"),

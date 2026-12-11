@@ -1057,7 +1057,7 @@ fn team_notify_leader_member_failed(state: &AppState, conversation_id: &str, err
         &display_name,
         conversation_id,
         &title,
-        &TeamReportPromptKind::Legacy,
+        &TeamReportPromptKind::Failed,
     );
     // 投递形态取引导：队员这一轮已经挂了，队长此刻就该知道，排队会等到本轮收口之后才被消费。
     match team_enqueue_message(state, &leader_conversation_id, message, "guided") {
@@ -1332,7 +1332,7 @@ fn team_forward_member_stop_report(state: &AppState, conversation_id: &str, roun
         &role,
         conversation_id,
         &mail_title,
-        &TeamReportPromptKind::Legacy,
+        &TeamReportPromptKind::ForwardedStop,
     );
     let outcome = team_enqueue_message(state, &leader_conversation_id, message, "guided");
     match outcome {
@@ -1679,20 +1679,35 @@ fn builtin_team_candidates(state: &AppState, session_id: &str) -> Result<Value, 
 
 /// 队员→队长这封信在队长侧的提醒形态。
 ///
-/// 系统兜底的两条路径（停下转发、失败通知）没有意图可选，保持原文不动——
-/// 失败通知尤其不能谎报「已完成」。只有队员主动 `team_report` 按 `intent` 分：
-/// 汇报附上绑定的在办议题并催更新；提问只说被卡住，不带议题、不催更新。
+/// 分档口径是**队员此刻还在不在工作**，不是「这封信算不算完成」：
+/// - 主动 `team_report`（`Completed` / `Question`）：队员还活着、仍在队内，能继续 `team_send` 派活；
+/// - 停下兜底转发（`ForwardedStop`）：这是调度收口后的自动转发，队员已经停止工作；
+/// - 失败通知（`Failed`）：这一轮请求挂了，队员同样已经停止工作。
+///
+/// 后两条绝不能写成「他在等你处理这一步」——它不会再自己继续，下一步完全由队长决定。
 enum TeamReportPromptKind<'a> {
-    Legacy,
     Completed(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
     Question,
+    ForwardedStop,
+    Failed,
+}
+
+impl TeamReportPromptKind<'_> {
+    /// 这封信是不是来自一个已经停止工作的队员。
+    fn member_stopped(&self) -> bool {
+        matches!(
+            self,
+            TeamReportPromptKind::ForwardedStop | TeamReportPromptKind::Failed
+        )
+    }
 }
 
 /// 队员→队长汇报的隐藏提醒正文：只进模型上下文，不进正文。
 ///
 /// 三条投递路径（主动汇报、停下兜底转发、失败通知）统一挂这一段；队长→队员的
-/// `team_send` 是队长自己发的，不挂。核心动作是先用 `update_todo` 把未回应消息
-/// 逐条建项、逐个回应，不能合并概括；末行是优先级声明。
+/// `team_send` 是队长自己发的，不挂。首行按「队员此刻还在不在工作」差分：仍在队内
+/// 的明说可以继续派活，已停止的先讲清「已停止工作、不会再自己继续」。核心动作是
+/// 先用 `update_todo` 把未回应消息逐条建项、逐个回应，不能合并概括；末行是优先级声明。
 fn team_member_report_hidden_prompt(
     display_name: &str,
     member_conversation_id: &str,
@@ -1700,27 +1715,39 @@ fn team_member_report_hidden_prompt(
     kind: &TeamReportPromptKind,
 ) -> String {
     let opening = match kind {
-        TeamReportPromptKind::Legacy => format!(
-            "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。",
-            display_name.trim(),
-            member_conversation_id.trim(),
-            title.trim()
-        ),
         TeamReportPromptKind::Completed(_) => format!(
-            "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。这个队员已经完成工作 / 交回了阶段结论。",
+            "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。这个队员已经完成工作 / 交回了阶段结论，但它仍在队内、没有退出，随时可以继续用 `team_send` 给它派活。",
             display_name.trim(),
             member_conversation_id.trim(),
             title.trim()
         ),
         TeamReportPromptKind::Question => format!(
-            "[系统提醒] 队员 {}（{}）刚发来提问，标题是「{}」。这个队员被卡住了，等你定夺。",
+            "[系统提醒] 队员 {}（{}）刚发来提问，标题是「{}」。这个队员被卡住了，等你定夺；它仍在队内、没有退出，你回复后可以继续用 `team_send` 给它派活。",
+            display_name.trim(),
+            member_conversation_id.trim(),
+            title.trim()
+        ),
+        TeamReportPromptKind::ForwardedStop => format!(
+            "[系统提醒] 本消息是队员 {}（{}）的自动转发，该队员已停止工作。标题是「{}」。",
+            display_name.trim(),
+            member_conversation_id.trim(),
+            title.trim()
+        ),
+        TeamReportPromptKind::Failed => format!(
+            "[系统提醒] 队员 {}（{}）的请求已经失败，该队员已停止工作。标题是「{}」。",
             display_name.trim(),
             member_conversation_id.trim(),
             title.trim()
         ),
     };
+    // 已停止的两条不能再说「他在等你处理这一步」：它不会再自己继续，下一步全由队长决定。
+    let waiting_line = if kind.member_stopped() {
+        "它不会再自己继续下去，下一步完全由你决定；要它接着干活就重新用 `team_send` 派活，不是给你参考。"
+    } else {
+        "他在等你处理这一步，不是给你参考。"
+    };
     let issue_line: Option<String> = match kind {
-        TeamReportPromptKind::Legacy => {
+        TeamReportPromptKind::ForwardedStop | TeamReportPromptKind::Failed => {
             Some("回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）。".to_string())
         }
         TeamReportPromptKind::Completed(Some(issue)) => {
@@ -1752,7 +1779,7 @@ fn team_member_report_hidden_prompt(
         .unwrap_or_default();
     format!(
         "{opening}\n\
-         他在等你处理这一步，不是给你参考。\n\
+         {waiting_line}\n\
          请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。{issue_segment}\n\
          内容就在这条消息里，不要再用 `team_read` 复读同一封。\n\
          用户对这件事的直接指令优先于本提醒。",
