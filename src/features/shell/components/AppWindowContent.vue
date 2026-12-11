@@ -598,7 +598,7 @@ import { createExclusiveChatViewSubscriptionSlot } from "../../chat/composables/
 import { isViewLayerBusy } from "../../chat/composables/chat-view-busy";
 import {
   buildShareExportFileName,
-  generateShareFromMessageIds,
+  generateShareFromBlocks,
 } from "../../chat/utils/share-generator";
 import {
   invokeTauri,
@@ -1634,9 +1634,8 @@ function resolveShareMessageIds(payload: SelectionSharePayload): string[] {
 async function exportSelectionAsHtml() {
   const payload = selectionSharePayload.value;
   if (!payload || payload.count <= 0) return;
-  const conversationId = resolveShareConversationId(payload);
-  const messageIds = resolveShareMessageIds(payload);
-  if (!conversationId || messageIds.length === 0) return;
+  const blocks = payload.blocks || [];
+  if (blocks.length === 0) return;
   selectionShareDialogLoading.value = true;
   try {
     const path = await saveTransportFileDialog({
@@ -1644,12 +1643,11 @@ async function exportSelectionAsHtml() {
       defaultPath: buildShareExportFileName("html"),
     });
     if (!path) return;
-    const generated = await generateShareFromMessageIds({
-      conversationId,
-      messageIds,
+    const generated = await generateShareFromBlocks({
+      blocks,
       formats: ["html"],
       title: props.t("chat.shareDocumentTitle"),
-      subtitle: props.t("chat.shareDocumentSubtitle", { count: messageIds.length }),
+      subtitle: props.t("chat.shareDocumentSubtitle", { count: blocks.length }),
       userAlias: props.userAlias,
       userAvatarUrl: props.userAvatarUrl,
       personaNameMap: props.chatPersonaNameMap,
@@ -1670,21 +1668,19 @@ async function exportSelectionAsHtml() {
 }
 
 async function generateSelectionSharePng(payload: SelectionSharePayload, trigger: string) {
-  const conversationId = resolveShareConversationId(payload);
-  const messageIds = resolveShareMessageIds(payload);
-  if (!conversationId || messageIds.length === 0) {
-    console.warn("[分享导出] 图片生成跳过：会话或消息为空", {
-      conversationId,
-      messageIdCount: messageIds.length,
+  const blocks = payload.blocks || [];
+  if (blocks.length === 0) {
+    console.warn("[分享导出] 图片生成跳过：没有消息块", {
+      conversationId: resolveShareConversationId(payload),
+      blockCount: 0,
     });
-    throw new Error("conversationId/messageIds empty");
+    throw new Error("blocks empty");
   }
-  const generated = await generateShareFromMessageIds({
-    conversationId,
-    messageIds,
+  const generated = await generateShareFromBlocks({
+    blocks,
     formats: ["png"],
     title: props.t("chat.shareDocumentTitle"),
-    subtitle: props.t("chat.shareDocumentSubtitle", { count: messageIds.length }),
+    subtitle: props.t("chat.shareDocumentSubtitle", { count: blocks.length }),
     userAlias: props.userAlias,
     userAvatarUrl: props.userAvatarUrl,
     personaNameMap: props.chatPersonaNameMap,

@@ -143,6 +143,7 @@
                     :message-id="activityMessageId"
                     :agent-name-map="props.agentNameMap"
                     :follow-height="props.block.isStreaming === true"
+                    :force-tool-body="props.forceActivityExpanded === true"
                     @item-expanded="onTimelineItemExpanded"
                   />
                   <div class="absolute inset-x-0 bottom-0 z-10 px-1">
@@ -621,7 +622,6 @@ import { AppMarkdownRenderer, initKatex } from "../markdown";
 import { normalizeLocalLinkHref } from "../utils/local-link";
 import { createToolCallPresentation } from "../utils/tool-call-presentation";
 import { parseToolCallResultStatus } from "../utils/toolcall-preview";
-import { generateShareFromMessageIds } from "../utils/share-generator";
 import { frontendDispatchElapsedByMessageId } from "../composables/use-chat-flow-frontend-dispatch";
 import { createGradualHeight, observeGradualContent } from "../composables/use-gradual-height";
 import { displayFileName, extraTextReferenceDisplayParts } from "../utils/chat-attachment-display";
@@ -668,6 +668,14 @@ const props = defineProps<{
   isLastUserMessage?: boolean;
   isLastAssistantMessage?: boolean;
   conversationTodos?: ReadonlyArray<NormalizedTodo>;
+  /** 静态渲染（导出）用：活动面板不问自开，折叠内容因此能进 DOM。
+      面板开合仍是组件内部状态，这个 prop 只把初始态按到「开」，不接管交互。
+      注意它兼任两件事，名字只说了第一件：
+      ① 让顶层折叠面板的内容区进 DOM（面板里内容区带 v-if，不展开就没节点）；
+      ② 经 ActivityTimeline 的 force-tool-body 让工具行把自身正文也渲染出来。
+      只做 ① 的话，静态文件里工具行点开是空的。动它之前先看这两处：
+      本组件 activityPanelOpen() 与模板里的 :force-tool-body。 */
+  forceActivityExpanded?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -1225,13 +1233,9 @@ const presentedActivityItems = computed(() => {
   ));
 });
 
-function activityShouldAutoExpand(block: ChatMessageBlock): boolean {
-  void block;
-  return false;
-}
-
 function activityPanelOpen(block: ChatMessageBlock): boolean {
-  return activityExpanded.value || activityShouldAutoExpand(block);
+  void block;
+  return activityExpanded.value || props.forceActivityExpanded === true;
 }
 
 function prefersReducedMotion(): boolean {
@@ -1616,9 +1620,11 @@ async function copyCurrentMessageAsImage() {
   if (!messageBlock) return;
   copyMessageImageBusy.value = true;
   try {
-    const generated = await generateShareFromMessageIds({
-      conversationId: String(props.activeConversationId || "").trim(),
-      messageIds: [String(messageBlock.sourceMessageId || messageBlock.id || "").trim()].filter(Boolean),
+    // 动态引入：share-generator → chat-export-render → ShareDocument → 本组件，
+    // 静态引入会闭合成环，环上有顶层副作用，TDZ 风险是真实的。
+    const { generateShareFromBlocks } = await import("../utils/share-generator");
+    const generated = await generateShareFromBlocks({
+      blocks: [messageBlock],
       formats: ["png"],
       title: String(t("chat.shareDocumentTitle")),
       subtitle: String(t("chat.shareDocumentSubtitle", { count: 1 })),

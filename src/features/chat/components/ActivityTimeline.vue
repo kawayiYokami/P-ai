@@ -145,7 +145,7 @@
         :class="{ 'is-open': activityItemExpanded(item) }"
         @transitionend="handleToolFoldEnd(item, $event)"
       >
-        <div v-if="activityItemExpanded(item) || toolFoldClosing[activityItemKey(item)]" class="ecall-tool-scroll-mask relative pt-2">
+        <div v-if="activityItemExpanded(item) || toolFoldClosing[activityItemKey(item)] || props.forceToolBody" class="ecall-tool-scroll-mask relative pt-2">
                 <OverlayScrollArea scroller-class="max-h-72 py-2 pr-2" overscroll="auto">
                   <!-- 一张卡装输入与输出：同一次工具调用的两半，中间用一条分割线分开。
                        两块各自再套圆角边框会被看成两件事，连线都断开。 -->
@@ -206,8 +206,9 @@
 // 思考与工具时间线：消息内与委托卡共用同一套渲染与语义。
 //
 // 只负责「怎么画一条条活动」，不负责顶层折叠面板的开合：
-// 面板的 details 元素、summary 文案与展开态由调用方持有，
-// 这样消息里的气泡头与委托卡里的「执行过程」标题各自保留自己的外壳。
+// 面板外壳（`.ecall-activity-panel-shell` 的 grid 行轨道与 `is-open` 类）、头部那颗
+// 开关按钮与展开态都由调用方持有，这样消息里的气泡头与委托卡里的「执行过程」标题
+// 各自保留自己的外壳。这里没有 `<details>`/`<summary>`，也没有自己的开合状态。
 import { onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
@@ -251,6 +252,13 @@ const props = defineProps<{
    * 委托卡等场景不需要，默认关。
    */
   followHeight?: boolean;
+  /**
+   * 静态渲染（导出）用：工具条目内层内容常驻 DOM。
+   * 平时内层由 v-if 按展开态懒渲染，静态文件里没有 Vue 去改展开态，
+   * 不强制渲染的话点开一级容器后工具行只有标题、底下什么都没有。
+   * 只影响「内容在不在 DOM」，不碰 `is-open`——首屏高度仍是收起态。
+   */
+  forceToolBody?: boolean;
 }>();
 
 /** 条目级状态：由调用方持有并传入，面板收起重建后仍保留。 */

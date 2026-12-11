@@ -80,17 +80,23 @@ describe("排版令牌边界", () => {
       violations,
       `发现 ${violations.length} 处 font-size: *px 硬写：\n` +
         violations.map((v) => `  ${v.file}:${v.line}  ${v.text}`).join("\n") +
-        `\n请改为 var(--app-text-*) 或 uiSizeTokensFor(...).text*，导出场景见 src/features/chat/utils/share-export.ts 的 readShareUiSizeTokens`,
+        `\n请改为 var(--app-text-*) 或 uiSizeTokensFor(...).text*，导出场景见 src/features/chat/export/chat-export-render.ts 的 collectRootCustomPropertiesCss（从 documentElement 读运行时实际值内联）`,
     ).toEqual([]);
   });
 
-  it("share-export 必须通过 uiSizeTokensFor 跟随缩放，不得回退硬写", () => {
-    const content = readFileSync(resolve(srcRoot, "features/chat/utils/share-export.ts"), "utf8");
-    expect(content).toContain("uiSizeTokensFor");
-    expect(content).toContain("readShareUiSizeTokens");
-    // 确保不再出现硬写 11px/12px/14px
-    expect(content).not.toMatch(/font-size:\s*11px/);
-    expect(content).not.toMatch(/font-size:\s*12px/);
-    expect(content).not.toMatch(/font-size:\s*14px/);
+  it("chat-export 渲染必须把根元素运行时字号令牌实际值内联，不得回退硬写", () => {
+    // 职责已从 share-export.ts 的 readShareUiSizeTokens 搬到独立渲染模块：
+    // 原守卫防的是「导出写死字号、界面缩放后导出不跟随」；现在由
+    // collectRootCustomPropertiesCss 从 documentElement 读运行时实际值、
+    // 以 :root 形式内联进产物保证。这里只钉源码事实，不把字面量令牌值
+    // 写进渲染代码。
+    const content = readFileSync(
+      resolve(srcRoot, "features/chat/export/chat-export-render.ts"),
+      "utf8",
+    );
+    expect(content).toContain("getComputedStyle(document.documentElement)");
+    expect(content).toContain("collectRootCustomPropertiesCss");
+    expect(content).not.toMatch(/--app-text-[a-z0-9-]+\s*:\s*\d+(\.\d+)?px/);
+    expect(content).not.toMatch(FONT_SIZE_HARD_PX);
   });
 });

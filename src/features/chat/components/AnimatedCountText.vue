@@ -52,5 +52,10 @@ onBeforeUnmount(stopRaf);
 </script>
 
 <template>
-  <span v-if="display > 0" class="tabular-nums">({{ Math.round(display).toLocaleString("zh-CN") }})</span>
+  <!-- inline-block 不是为了好看：这个 span 是「已思考」span 里嵌套的 inline 元素，
+       modern-screenshot 把整页塞进 SVG foreignObject 栅格化时，嵌套 inline 里的文本会
+       整段丢墨（实测 PNG 里只剩「已思考 · 执行」，括号数字的位置还在、一个亮像素都没有；
+       单独把这颗胶囊 clone 出来出图却正常）。改成 inline-block 后栅格化恢复正常。
+       父级仍是 tabular-nums，数字等宽不受影响；实测胶囊与消息行几何一点没变。 -->
+  <span v-if="display > 0" class="tabular-nums inline-block">({{ Math.round(display).toLocaleString("zh-CN") }})</span>
 </template>
