@@ -2003,9 +2003,10 @@ fn builtin_submit_discussion(
     }))
 }
 
-/// `action=list`：按成功率给推荐列表。
+/// `action=list`：近期有请求记录的模型按成功率在前，其余已配置模型（`others`）补齐在后。
 ///
-/// 24 小时窗口是实时源；全空才退到 7 天落盘；再空就明说没有记录，不硬推。
+/// 24 小时窗口是实时源；全空才退到 7 天落盘。两窗都没有记录时不返回空回执：
+/// 配置里还有模型就正常返回、把它们列进 `others`；记录与配置都空才明说没有。
 fn builtin_team_model_list(state: &AppState) -> Result<Value, String> {
     let config = state_read_config_cached(state)?;
     let snapshot_24h = model_health_snapshot_24h();
@@ -2016,23 +2017,47 @@ fn builtin_team_model_list(state: &AppState) -> Result<Value, String> {
         Vec::new()
     };
     let (window, rankings) = team_model_pick_window(snapshot_24h, snapshot_7d);
-    if rankings.is_empty() {
+    // 近期无记录不等于没模型可推：配置里还有模型就走正常返回补齐（others），
+    // 只有记录与配置都空才用空回执。近期段为空时也不必再去查 token 量。
+    let others = team_model_configured_others(&config, &rankings);
+    if rankings.is_empty() && others.is_empty() {
         return Ok(team_model_empty_result());
     }
-    let since = match window {
-        "24h" => now_utc() - time::Duration::hours(MODEL_HEALTH_WINDOW_HOURS),
-        _ => now_utc() - time::Duration::hours(MODEL_HEALTH_RETENTION_HOURS),
+    let token_totals = if rankings.is_empty() {
+        std::collections::HashMap::new()
+    } else {
+        let since = match window {
+            "24h" => now_utc() - time::Duration::hours(MODEL_HEALTH_WINDOW_HOURS),
+            _ => now_utc() - time::Duration::hours(MODEL_HEALTH_RETENTION_HOURS),
+        };
+        team_model_token_totals(state, &message_store::usage_trail_hour_bucket(since))?
     };
-    let token_totals =
-        team_model_token_totals(state, &message_store::usage_trail_hour_bucket(since))?;
+    Ok(team_model_build_list_result(
+        &config,
+        window,
+        &rankings,
+        &token_totals,
+        others,
+    ))
+}
+
+/// 把一窗近期排名与全量已配置模型组装成 list 返回值。抽成纯函数只为能直接喂
+/// 「近期全空、配置非空」这种全局内存态造不出来的分支做单测，不必去清健康度注册表。
+fn team_model_build_list_result(
+    config: &AppConfig,
+    window: &str,
+    rankings: &[ModelHealthRanking],
+    token_totals: &std::collections::HashMap<(String, String), u64>,
+    others: Vec<Value>,
+) -> Value {
     let mut models = Vec::with_capacity(rankings.len());
     let mut excluded = Vec::new();
     for ranking in rankings.iter() {
         let (provider_name, provider_short_id, model_short_id) =
-            team_model_provider_info(&config, &ranking.provider_key, &ranking.model_name)
+            team_model_provider_info(config, &ranking.provider_key, &ranking.model_name)
                 .unwrap_or_default();
         let pushable_label =
-            team_model_pushable_label(&config, &ranking.provider_key, &ranking.model_name);
+            team_model_pushable_label(config, &ranking.provider_key, &ranking.model_name);
         let tokens = token_totals
             .get(&(ranking.provider_key.clone(), ranking.model_name.clone()))
             .copied()
@@ -2060,20 +2085,73 @@ fn builtin_team_model_list(state: &AppState) -> Result<Value, String> {
             }));
         }
     }
-    Ok(serde_json::json!({
+    serde_json::json!({
         "window": window,
         "models": models,
+        "others": others,
         "excluded": excluded,
-        "note": "按成功率降序，标识与界面一致：供应商名 + 模型名就是寻址串，也可用任一短 ID。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。share 可传 provider + model（界面那串字），也可传 model_short_id；两者都不传才推队长当前生效的模型。不可推的条目会写明原因。",
-    }))
+        "note": "按成功率降序，标识与界面一致：供应商名 + 模型名就是寻址串，也可用任一短 ID。近期无请求记录的已配置模型列在 others：successRate 为 null、请求次数与 token 为 0，无数据就是无数据，不编造数字。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。share 可传 provider + model（界面那串字），也可传 model_short_id；两者都不传才推队长当前生效的模型。不可推的条目会写明原因。",
+    })
 }
 
-/// 24 小时与 7 天都没有记录时的回执：明说没有记录，不硬推。
+/// 配置里已配置、但近期没有请求记录的模型：按供应商与模型在配置里的顺序补齐在近期段之后。
+///
+/// 跳过已停用供应商、已停用模型与空模型名；已出现在近期段（相同供应商 id + 模型名）的
+/// 不重复列，同一供应商同名模型重复配置也只列一次（先出现的那条，其短 ID 与界面一致）。
+/// 去重键两侧都先 trim 再比较：供应商 id 来自手改的 JSON 时可能带空格，
+/// 而统计键那侧源头已 trim，只 trim 一侧会让同一模型在两段各列一次。
+/// 顺序只跟配置走：`seen` 只做成员判据，不贡献迭代序，同一份配置每次输出一致。
+/// 无记录就是无数据：`successRate` 为 null，次数与 token 为 0，不编造数字。
+fn team_model_configured_others(
+    config: &AppConfig,
+    rankings: &[ModelHealthRanking],
+) -> Vec<Value> {
+    let mut seen: std::collections::HashSet<(String, String)> = rankings
+        .iter()
+        .map(|ranking| {
+            (
+                ranking.provider_key.trim().to_string(),
+                ranking.model_name.trim().to_string(),
+            )
+        })
+        .collect();
+    let mut others = Vec::new();
+    for provider in config.api_providers.iter().filter(|item| !item.deprecated) {
+        for model in provider.models.iter().filter(|item| !item.deprecated) {
+            let model_name = model.model.trim();
+            if model_name.is_empty() {
+                continue;
+            }
+            let key = (provider.id.trim().to_string(), model_name.to_string());
+            if !seen.insert(key) {
+                continue;
+            }
+            let (provider_name, provider_short_id, model_short_id) =
+                team_model_provider_info(config, &provider.id, model_name).unwrap_or_default();
+            let pushable_label = team_model_pushable_label(config, &provider.id, model_name);
+            others.push(serde_json::json!({
+                "providerName": provider_name,
+                "providerShortId": provider_short_id,
+                "modelName": model_name,
+                "modelShortId": model_short_id,
+                "successRate": null,
+                "requests": 0,
+                "tokens": 0,
+                "pushable": pushable_label.starts_with("可推"),
+                "unpushableReason": (!pushable_label.starts_with("可推")).then_some(pushable_label),
+            }));
+        }
+    }
+    others
+}
+
+/// 24 小时与 7 天都没有记录、且配置里也没有可用模型时的回执：明说没有记录，不硬推。
 /// 抽出来是为了这条内容能被直接测到，不必去清全局内存态。
 fn team_model_empty_result() -> Value {
     serde_json::json!({
         "window": "empty",
         "models": [],
+        "others": [],
         "excluded": [],
         "note": "最近没有成功记录：24 小时与 7 天内都没有任何模型的请求记录。",
     })
@@ -3388,5 +3466,197 @@ fn rollback_team_member_entry(
             conversation.team.membership = None;
             Ok(())
         });
+    }
+}
+
+#[cfg(test)]
+mod team_model_list_others_tests {
+    use super::*;
+
+    fn others_test_model(name: &str, short_id: u64, deprecated: bool) -> ApiModelConfig {
+        ApiModelConfig {
+            model: name.to_string(),
+            short_id: Some(short_id),
+            display_name: String::new(),
+            deprecated,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            reasoning_efforts: vec![default_reasoning_effort()],
+            temperature: 1.0,
+            custom_temperature_enabled: false,
+            context_window_tokens: 128_000,
+            max_output_tokens: 4_096,
+            custom_max_output_tokens_enabled: false,
+        }
+    }
+
+    fn others_test_provider(
+        id: &str,
+        short_id: u64,
+        name: &str,
+        deprecated: bool,
+        models: Vec<ApiModelConfig>,
+    ) -> ApiProviderConfig {
+        ApiProviderConfig {
+            id: id.to_string(),
+            short_id: Some(short_id),
+            name: name.to_string(),
+            deprecated,
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            login_provider: String::new(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            api_keys: vec!["k".to_string()],
+            key_cursor: 0,
+            cached_model_options: Vec::new(),
+            models,
+            failure_retry_count: 0,
+            client_user_agent: None,
+        }
+    }
+
+    /// 24 小时与 7 天都无记录、配置里有 2 个模型：近期段空，others 按配置顺序补齐两条，
+    /// 无记录条目的成功率是 null 而不是编出来的 0.0，回执里也要能读到这两个模型名。
+    #[test]
+    fn team_model_list_should_fill_others_when_no_recent_records() {
+        let mut config = AppConfig::default();
+        config.api_providers = vec![others_test_provider(
+            "provider-a",
+            11,
+            "某某供应商",
+            false,
+            vec![
+                others_test_model("model-a", 7, false),
+                others_test_model("model-b", 8, false),
+            ],
+        )];
+        let rankings: &[ModelHealthRanking] = &[];
+        let others = team_model_configured_others(&config, rankings);
+        let result = team_model_build_list_result(
+            &config,
+            "empty",
+            rankings,
+            &std::collections::HashMap::new(),
+            others,
+        );
+
+        assert_eq!(result["window"].as_str(), Some("empty"));
+        assert!(
+            result["models"].as_array().expect("models").is_empty(),
+            "近期无记录，models 必须空：{result}"
+        );
+        let others = result["others"].as_array().expect("others");
+        assert_eq!(others.len(), 2, "配置里两个模型都要补齐：{others:?}");
+        assert_eq!(others[0]["modelName"].as_str(), Some("model-a"));
+        assert_eq!(others[1]["modelName"].as_str(), Some("model-b"));
+        assert_eq!(others[0]["providerShortId"].as_u64(), Some(11));
+        assert_eq!(others[0]["modelShortId"].as_u64(), Some(7));
+        assert!(
+            others[0]["successRate"].is_null(),
+            "无数据就是无数据，不许写 0.0：{:?}",
+            others[0]
+        );
+        assert_eq!(others[0]["requests"].as_u64(), Some(0));
+        assert_eq!(others[0]["tokens"].as_u64(), Some(0));
+        assert_eq!(others[0]["pushable"].as_bool(), Some(true));
+
+        let text = provider_tool_output_from_value("team_model", &result);
+        assert!(text.contains("model-a"), "回执里要读得到 model-a：{text}");
+        assert!(text.contains("model-b"), "回执里要读得到 model-b：{text}");
+        assert!(
+            text.contains("近期没有请求记录，以下是全部未停用的已配置模型 2 个（已停用的供应商与模型不列出）"),
+            "无近期记录时首句要带未停用限定：{text}"
+        );
+        assert!(
+            !text.contains("以下是全部已配置模型"),
+            "不带限定的「全部已配置模型」说法不许再出现：{text}"
+        );
+    }
+
+    /// others 只补「还没在近期段出现过」的模型：近期已有的跳过，已停用供应商 / 模型与
+    /// 空模型名都不补，避免把早已下线的条目又推回名单。
+    #[test]
+    fn team_model_others_should_skip_recent_deprecated_and_empty() {
+        let mut config = AppConfig::default();
+        config.api_providers = vec![
+            others_test_provider(
+                "provider-a",
+                11,
+                "某某供应商",
+                false,
+                vec![
+                    others_test_model("model-a", 7, false),
+                    others_test_model("model-b", 8, false),
+                    others_test_model("model-deprecated", 9, true),
+                    others_test_model("   ", 10, false),
+                ],
+            ),
+            others_test_provider(
+                "provider-retired",
+                12,
+                "已停用供应商",
+                true,
+                vec![others_test_model("model-hidden", 13, false)],
+            ),
+        ];
+        let rankings = vec![ModelHealthRanking {
+            provider_key: "provider-a".to_string(),
+            model_name: "model-a".to_string(),
+            counters: ModelHealthCounters::default(),
+        }];
+
+        let others = team_model_configured_others(&config, &rankings);
+        let names: Vec<&str> = others
+            .iter()
+            .map(|item| item["modelName"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(names, vec!["model-b"], "只补没近期记录且还在用的：{others:?}");
+    }
+
+    /// 去重键两侧都要 trim：供应商 id 带空格（手改 JSON）时，统计键已 trim 的那侧
+    /// 与未 trim 的配置侧永不相交，同一模型会在近期段和 others 段各列一次。
+    #[test]
+    fn team_model_others_should_not_duplicate_when_provider_id_has_spaces() {
+        let mut config = AppConfig::default();
+        config.api_providers = vec![others_test_provider(
+            "  provider-spaced  ",
+            21,
+            "空格供应商",
+            false,
+            vec![
+                others_test_model("model-a", 7, false),
+                others_test_model("model-b", 8, false),
+            ],
+        )];
+        let rankings = vec![ModelHealthRanking {
+            provider_key: "provider-spaced".to_string(),
+            model_name: "model-a".to_string(),
+            counters: ModelHealthCounters::default(),
+        }];
+
+        let others = team_model_configured_others(&config, &rankings);
+        let names: Vec<&str> = others
+            .iter()
+            .map(|item| item["modelName"].as_str().unwrap_or_default())
+            .collect();
+        assert_eq!(
+            names,
+            vec!["model-b"],
+            "带空格的 provider id 也要与近期段对上，不重复列 model-a：{others:?}"
+        );
     }
 }

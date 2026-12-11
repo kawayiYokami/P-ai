@@ -958,18 +958,26 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     _ => "近期",
                 };
                 let models = receipt_array(value, "models");
+                let others = receipt_array(value, "others");
                 let mut lines = Vec::new();
-                if models.is_empty() {
+                if models.is_empty() && others.is_empty() {
                     lines.push(format!("当前没有可用模型记录（{window_label}）。"));
                     lines.push(
                         "列表只反映近期请求记录，不代表可推范围；配置里已有的模型可直接按 provider（供应商名或 #短ID）+ model 推送，不必先产生请求记录。"
                             .to_string(),
                     );
                 } else {
-                    lines.push(format!(
-                        "近期有请求记录的模型 {} 个（{window_label}）：",
-                        models.len()
-                    ));
+                    if models.is_empty() {
+                        lines.push(format!(
+                            "近期没有请求记录，以下是全部未停用的已配置模型 {} 个（已停用的供应商与模型不列出）：",
+                            others.len()
+                        ));
+                    } else {
+                        lines.push(format!(
+                            "近期有请求记录的模型 {} 个（{window_label}）：",
+                            models.len()
+                        ));
+                    }
                     for model in models {
                         let provider_mark = model
                             .get("providerShortId")
@@ -1032,6 +1040,44 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                                 .unwrap_or(0);
                             lines.push(format!(
                                 "- {provider_mark} {provider_name} / {name}：鉴权 {auth}，参数 {param}，超长 {overflow}"
+                            ));
+                        }
+                    }
+                    if !others.is_empty() {
+                        if !models.is_empty() {
+                            lines.push(format!(
+                                "其他已配置模型 {} 个（近期无请求记录）：",
+                                others.len()
+                            ));
+                        }
+                        for other in others {
+                            let provider_mark = other
+                                .get("providerShortId")
+                                .and_then(Value::as_u64)
+                                .map(|number| format!("#{number}"))
+                                .unwrap_or_else(|| "无供应商短 ID".to_string());
+                            let provider_name =
+                                value_string(other, "providerName").unwrap_or_default();
+                            let name = value_string(other, "modelName").unwrap_or_default();
+                            let model_mark = other
+                                .get("modelShortId")
+                                .and_then(Value::as_u64)
+                                .map(|number| format!("（模型短 ID #{number}）"))
+                                .unwrap_or_default();
+                            let pushable = other
+                                .get("pushable")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false);
+                            let verdict = if pushable {
+                                "可推".to_string()
+                            } else {
+                                value_string(other, "unpushableReason")
+                                    .filter(|text| !text.trim().is_empty())
+                                    .map(|reason| format!("不可推（{reason}）"))
+                                    .unwrap_or_else(|| "不可推".to_string())
+                            };
+                            lines.push(format!(
+                                "- {provider_mark} {provider_name} / {name}{model_mark} 无记录{verdict}"
                             ));
                         }
                     }
@@ -1879,5 +1925,122 @@ mod runtime_tool_result_tests {
         assert!(text.contains("exit 1"), "要带出退出码：{text}");
         assert!(text.contains("1142ms"), "要带出耗时：{text}");
         assert!(text.contains("secret-token"), "令牌要原样跟到模型眼前：{text}");
+    }
+
+    /// 近期段在前、其他已配置模型在后：两段的位置关系不能反，无记录条目只写「无记录」，
+    /// 不能顺带编一个成功率出来；末尾的 share 寻址提示保持原样。
+    #[test]
+    fn team_model_receipt_should_put_recent_before_others() {
+        let value = serde_json::json!({
+            "window": "24h",
+            "models": [{
+                "providerShortId": 11,
+                "providerName": "某某供应商",
+                "modelName": "recent-model",
+                "modelShortId": 7,
+                "successRate": 1.0,
+                "requests": 2,
+                "pushable": true,
+            }],
+            "others": [
+                {
+                    "providerShortId": 11,
+                    "providerName": "某某供应商",
+                    "modelName": "other-one",
+                    "modelShortId": 8,
+                    "successRate": null,
+                    "requests": 0,
+                    "tokens": 0,
+                    "pushable": true,
+                },
+                {
+                    "providerShortId": 12,
+                    "providerName": "另一家",
+                    "modelName": "other-two",
+                    "modelShortId": 9,
+                    "successRate": null,
+                    "requests": 0,
+                    "tokens": 0,
+                    "pushable": false,
+                    "unpushableReason": "供应商没有可用的密钥",
+                },
+            ],
+            "excluded": [],
+        });
+        let text = provider_tool_output_from_value("team_model", &value);
+
+        let recent_at = text.find("recent-model").expect("近期条目要在回执里");
+        let other_one_at = text.find("other-one").expect("其余条目要在回执里");
+        let other_two_at = text.find("other-two").expect("其余条目要在回执里");
+        assert!(
+            recent_at < other_one_at && other_one_at < other_two_at,
+            "近期条目必须排在其他已配置模型前面：{text}"
+        );
+        assert!(
+            text.contains("其他已配置模型 2 个（近期无请求记录）"),
+            "其他段要有自己的标题：{text}"
+        );
+        assert_eq!(
+            text.matches("成功率").count(),
+            1,
+            "只有近期条目带成功率，无记录条目不许编数字：{text}"
+        );
+        assert!(
+            text.contains("不可推（供应商没有可用的密钥）"),
+            "不可推原因要原样带出：{text}"
+        );
+        assert!(
+            text.contains("provider=\"#短ID\""),
+            "末尾 share 寻址提示要保留原样：{text}"
+        );
+    }
+
+    /// 近期两窗都没有记录、只剩未停用的已配置模型时：首句改成「以下是全部未停用的已配置模型」，
+    /// 不能再输出「当前没有可用模型记录」把明明存在的模型说没了。
+    #[test]
+    fn team_model_receipt_should_list_all_configured_when_no_recent_records() {
+        let value = serde_json::json!({
+            "window": "empty",
+            "models": [],
+            "others": [
+                {
+                    "providerShortId": 11,
+                    "providerName": "某某供应商",
+                    "modelName": "model-a",
+                    "modelShortId": 7,
+                    "successRate": null,
+                    "requests": 0,
+                    "tokens": 0,
+                    "pushable": true,
+                },
+                {
+                    "providerShortId": 11,
+                    "providerName": "某某供应商",
+                    "modelName": "model-b",
+                    "modelShortId": 8,
+                    "successRate": null,
+                    "requests": 0,
+                    "tokens": 0,
+                    "pushable": true,
+                },
+            ],
+            "excluded": [],
+        });
+        let text = provider_tool_output_from_value("team_model", &value);
+
+        assert!(
+            text.contains("近期没有请求记录，以下是全部未停用的已配置模型 2 个（已停用的供应商与模型不列出）"),
+            "首句要带未停用限定，不能让停用条目缺席看起来像被删了：{text}"
+        );
+        assert!(
+            !text.contains("以下是全部已配置模型"),
+            "不带限定的「全部已配置模型」说法不许再出现：{text}"
+        );
+        assert!(text.contains("model-a"), "回执里要读得到 model-a：{text}");
+        assert!(text.contains("model-b"), "回执里要读得到 model-b：{text}");
+        assert!(
+            !text.contains("当前没有可用模型记录"),
+            "还有已配置模型时不许说没有可用模型：{text}"
+        );
     }
 }
