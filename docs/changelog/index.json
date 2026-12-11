@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-09T04:49:00.963Z",
-  "latestVersion": "v0.99.10",
+  "generatedAt": "2026-12-11T08:49:24.356Z",
+  "latestVersion": "v0.99.11",
   "releases": [
+    {
+      "version": "v0.99.11",
+      "path": "docs/changelog/releases/v0.99.11.md",
+      "summary": "队员不再按智能体一人一席：同一个智能体可以在队里有多名队员，编号全队统一排下去，谁是谁一眼能对上；招募时也能现场新建一个人格直接入队"
+    },
     {
       "version": "v0.99.10",
       "path": "docs/changelog/releases/v0.99.10.md",
