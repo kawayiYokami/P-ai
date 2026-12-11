@@ -20798,7 +20798,7 @@
             ("team_candidates", json!({"internal": [{"name": "worker", "duty": "改前端组件"}], "external": [{"name": "小码", "duty": "外部执行"}], "inRoster": ["worker #1"]})),
             ("team_recruit", json!({"ok": true, "role": "r", "duty": "d", "conversationId": "c", "note": "n"})),
             ("team_dismiss_member", json!({"ok": true, "displayName": "worker #2", "conversationId": "c"})),
-            ("team_send", json!({"role": "r", "issueNumber": null, "conversationId": "c", "messageId": "m"})),
+            ("team_send", json!({"role": "r", "issueNumber": null, "issueTitle": null, "issueStatus": null, "conversationId": "c", "messageId": "m"})),
             ("team_report", json!({"leaderConversationId": "c", "messageId": "m", "intent": "report", "issueNumber": null, "issueTitle": null})),
             ("submit_discussion", json!({"parentConversationId": "c", "messageId": "m", "issueNumbers": [5, 7]})),
             ("team_model", json!({"ok": true, "role": "r", "conversationId": "c", "previousModelApiConfigId": null, "modelApiConfigId": "m", "effectiveTiming": "next_dispatch"})),
@@ -20957,7 +20957,14 @@
         let expected: [(&str, &[&str]); 3] = [
             (
                 "team_send",
-                &["role", "issueNumber", "conversationId", "messageId"],
+                &[
+                    "role",
+                    "issueNumber",
+                    "issueTitle",
+                    "issueStatus",
+                    "conversationId",
+                    "messageId",
+                ],
             ),
             (
                 "team_report",
@@ -20991,6 +20998,114 @@
                 "工具 {tool} 的回执字段集合发生变化：调用方提交的正文（content / body）与恒定布尔（ok / accepted）不允许加回来"
             );
         }
+    }
+
+    #[test]
+    fn team_send_receipt_should_name_the_bound_issue_and_remind_to_maintain_it() {
+        let value = serde_json::json!({
+            "displayName": "小黑塔后端型 #3",
+            "issueNumber": 256,
+            "issueTitle": "exec 工具打断后 9 秒才结束，定位阻塞点",
+            "issueStatus": "todo",
+            "context": "keep",
+        });
+        let text = provider_tool_output_from_value("team_send", &value);
+        assert!(
+            text.starts_with(
+                "sent to 小黑塔后端型 #3 (issue #256: exec 工具打断后 9 秒才结束，定位阻塞点 — status: todo)\n"
+            ),
+            "带议题的回执头行应点名标题与状态：{text}"
+        );
+        assert!(
+            text.contains("记得核对该队员绑定的议题与其状态是否准确。"),
+            "应软提醒队长核对议题与状态：{text}"
+        );
+        assert!(
+            !text.contains("in_progress"),
+            "提醒不应指定固定动作：{text}"
+        );
+    }
+
+    #[test]
+    fn team_send_receipt_should_stay_plain_without_an_issue() {
+        let value = serde_json::json!({
+            "displayName": "小黑塔后端型 #3",
+            "issueNumber": 0,
+            "context": "keep",
+        });
+        let text = provider_tool_output_from_value("team_send", &value);
+        assert!(
+            text.starts_with("sent to 小黑塔后端型 #3\n"),
+            "没挂议题时头行只保留目标：{text}"
+        );
+        assert!(!text.contains("issue"), "没挂议题时不应出现议题片段：{text}");
+        assert!(
+            !text.contains("记得核对该队员绑定的议题"),
+            "没挂议题时不应提醒维护议题：{text}"
+        );
+    }
+
+    #[test]
+    fn team_send_receipt_should_truncate_a_long_issue_title_to_one_line() {
+        let long_title = "很长的议题标题".repeat(12);
+        let value = serde_json::json!({
+            "displayName": "worker #2",
+            "issueNumber": 7,
+            "issueTitle": long_title,
+            "issueStatus": "in_progress",
+            "context": "keep",
+        });
+        let text = provider_tool_output_from_value("team_send", &value);
+        let head = text.lines().next().unwrap_or_default();
+        assert!(head.contains("…"), "超长标题应截断并加省略号：{head}");
+        assert!(
+            head.chars().count() < 120,
+            "超长标题不应把回执撑成多行：{head}"
+        );
+        assert!(
+            text.contains("记得核对该队员绑定的议题与其状态是否准确。"),
+            "有议题就应提醒核对：{text}"
+        );
+    }
+
+    #[test]
+    fn team_model_share_receipt_should_use_the_model_name_never_the_config_id() {
+        let value = serde_json::json!({
+            "displayName": "worker #2",
+            "modelApiConfigId": "provider-a::member-old",
+            "effectiveTiming": "next_dispatch",
+        });
+        let text = provider_tool_output_from_value("team_model", &value);
+        assert!(text.contains("已把 worker #2 的模型切到 新模型"), "{text}");
+        assert!(!text.contains("provider-a::member-old"), "配置 id 不得外显：{text}");
+        assert!(!text.contains("member-old"), "配置 id 不得外显：{text}");
+        assert!(text.contains("下一次调度生效"), "{text}");
+
+        let named = serde_json::json!({
+            "displayName": "worker #2",
+            "modelName": "Claude Sonnet",
+            "effectiveTiming": "after_current_round",
+        });
+        let named_text = provider_tool_output_from_value("team_model", &named);
+        assert!(
+            named_text.contains("已把 worker #2 的模型切到 Claude Sonnet，当前这一轮结束后生效"),
+            "{named_text}"
+        );
+    }
+
+    #[test]
+    fn team_report_receipt_without_issue_should_state_it_plainly() {
+        let value = serde_json::json!({
+            "intent": "report",
+            "issueNumber": null,
+            "issueTitle": null,
+        });
+        let text = provider_tool_output_from_value("team_report", &value);
+        assert!(text.contains("未挂具体议题"), "{text}");
+        assert!(
+            !text.contains("有在办议题就随信带编号与状态"),
+            "回执不应再写规则句：{text}"
+        );
     }
 
     include!("tests_external_turn_prompt.rs");

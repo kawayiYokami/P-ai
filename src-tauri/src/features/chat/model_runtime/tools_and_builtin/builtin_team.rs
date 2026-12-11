@@ -2199,6 +2199,12 @@ fn builtin_team_model_share(
         .and_then(|conversation_meta| conversation_meta.preferred_api_config_id)
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty());
+    let target_model_name = config
+        .api_configs
+        .iter()
+        .find(|api| api.id == target_model)
+        .map(|api| api.name.trim().to_string())
+        .filter(|name| !name.is_empty());
     conversation_service_v2().set_preferred_api_config_id(
         state,
         &member_conversation_id,
@@ -2222,6 +2228,7 @@ fn builtin_team_model_share(
         "conversationId": member_conversation_id,
         "previousModelApiConfigId": previous_model,
         "modelApiConfigId": target_model,
+        "modelName": target_model_name,
         "effectiveTiming": effective_timing,
     }))
 }
@@ -2308,6 +2315,18 @@ fn builtin_team_send(
             issue_note = Some(format!("议题 #{issue_number} 不存在。{TEAM_SEND_ISSUE_NOTE}"));
         }
     }
+    let issue_entry = leader
+        .issues
+        .iter()
+        .find(|issue| issue_number > 0 && issue.number == issue_number);
+    let issue_title = issue_entry
+        .map(|issue| issue.title.trim())
+        .filter(|title| !title.is_empty())
+        .map(str::to_string);
+    let issue_status = issue_entry
+        .map(|issue| issue.status.trim())
+        .filter(|status| !status.is_empty())
+        .map(str::to_string);
     let body = content.to_string();
     // 全新上下文：在发信前把外部智能体与计划文件都锁死。目标由外部智能体自管上下文、
     // 路径无效、文件不是 .md 都直接报错——宁可整封信不发，也不在目标会话留下
@@ -2383,6 +2402,8 @@ fn builtin_team_send(
         "displayName": display_name,
         "agentId": agent_id,
         "issueNumber": issue_number,
+        "issueTitle": issue_title,
+        "issueStatus": issue_status,
         "conversationId": member_conversation_id,
         "messageId": message_id,
         "context": args.context.as_str(),

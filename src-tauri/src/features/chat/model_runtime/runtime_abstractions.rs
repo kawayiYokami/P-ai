@@ -177,6 +177,17 @@ fn receipt_bool(value: &Value, key: &str) -> bool {
     value.get(key).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// 回执里的内联文本（标题等）：压成单行，超长按字符截断，避免一行回执被整段标题撑爆。
+fn receipt_inline_text(text: &str, limit: usize) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let mut out: String = chars.by_ref().take(limit).collect();
+    if chars.next().is_some() {
+        out.push('…');
+    }
+    out
+}
+
 /// `1 teammate` / `3 teammates`
 fn receipt_plural(count: usize, singular: &str, plural: &str) -> String {
     if count == 1 {
@@ -826,19 +837,44 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 .map(|text| text.eq_ignore_ascii_case("fresh"))
                 .unwrap_or(false);
             let plan_path = value_string(value, "planPath");
+            let issue_title = value_string(value, "issueTitle")
+                .map(|title| receipt_inline_text(&title, 40))
+                .filter(|title| !title.is_empty());
+            let issue_status = value_string(value, "issueStatus")
+                .map(|status| receipt_inline_text(&status, 16))
+                .filter(|status| !status.is_empty());
+            let issue_segment = if issue == 0 {
+                String::new()
+            } else {
+                match (&issue_title, &issue_status) {
+                    (Some(title), Some(status)) => {
+                        format!(" (issue #{issue}: {title} — status: {status})")
+                    }
+                    (Some(title), None) => format!(" (issue #{issue}: {title})"),
+                    (None, Some(status)) => format!(" (issue #{issue} — status: {status})"),
+                    _ => format!(" (issue #{issue})"),
+                }
+            };
+            let issue_reminder = if issue == 0
+                || (issue_title.is_none() && issue_status.is_none())
+            {
+                ""
+            } else {
+                "记得核对该队员绑定的议题与其状态是否准确。"
+            };
             let head = if fresh {
                 let suffix = if plan_path.is_some() { " with plan" } else { "" };
                 if role.is_empty() {
-                    format!("sent (fresh{suffix})")
+                    format!("sent (fresh{suffix}){issue_segment}")
                 } else {
-                    format!("sent (fresh{suffix}) to {role}")
+                    format!("sent (fresh{suffix}) to {role}{issue_segment}")
                 }
             } else if role.is_empty() {
                 "sent".to_string()
             } else if issue == 0 {
                 format!("sent to {role}")
             } else {
-                format!("sent to {role} (issue #{issue})")
+                format!("sent to {role}{issue_segment}")
             };
             // 两支共用的中间行保留：模型最容易犯的错就是发完去 shell 里等。
             let detail = if fresh {
@@ -847,7 +883,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     None => "仅以本信为起点".to_string(),
                 };
                 format!(
-                    "已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；无需 shell 轮询，继续其余编排或等待回调即可。"
+                    "已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；无需 shell 轮询，继续其余编排或等待回调即可。{issue_reminder}"
                 )
             } else {
                 let note = match value_string(value, "note") {
@@ -855,7 +891,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     None => String::new(),
                 };
                 format!(
-                    "消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；无需 shell 轮询，也不要在正文重复粘贴整封邮件，继续其他无依赖编排或等待回调即可。"
+                    "消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；无需 shell 轮询，也不要在正文重复粘贴整封邮件，继续其他无依赖编排或等待回调即可。{issue_reminder}"
                 )
             };
             Some(format!(
@@ -904,7 +940,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                         format!("并挂在议题 #{number}「{issue_title}」上")
                     }
                     Some(number) => format!("并挂在议题 #{number} 上"),
-                    None => "有在办议题就随信带编号与状态，没有则无需更新".to_string(),
+                    None => "未挂具体议题".to_string(),
                 };
                 Some(format!(
                     "汇报已落到队长当前轮次，{issue_segment}。本轮汇报已完成，请向用户输出清晰、简洁的阶段进展或结论总结，不要重复提交同一份汇报。"
@@ -988,12 +1024,6 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     .or_else(|| value_string(value, "role"))
                     .unwrap_or_else(|| "目标队员".to_string());
                 let model = value_string(value, "modelName")
-                    .or_else(|| {
-                        value_string(value, "modelApiConfigId").map(|id| {
-                            let name = id.split("::").nth(1).map(str::trim).unwrap_or("");
-                            if name.is_empty() { id } else { name.to_string() }
-                        })
-                    })
                     .filter(|text| !text.trim().is_empty())
                     .unwrap_or_else(|| "新模型".to_string());
                 let timing = match value_string(value, "effectiveTiming").as_deref() {
