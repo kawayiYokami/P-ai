@@ -82,6 +82,9 @@ fn pai_mcp_tool_allowed(role: TeamToolRole, tool_name: &str) -> bool {
 
 /// 放行判定（合并口径）：角色白名单 ∪ 本会话已挂载的 MCP 工具名。
 ///
+/// `mounted_mcp_names` 必须是「最终定义 ∩ MCP 来源」的交集结果
+/// （见 `pai_mcp_mounted_mcp_tool_names_from_definitions`），不是可发现表全量：
+/// 兼容错误与权限拒绝的工具在交集里天然缺席，端点才能承诺与内部装配一致。
 /// MCP 工具的定义本来就在运行时工具表里（`discoverable_runtime_tools_for_session`
 /// 已按会话点名名单收口），只是被角色白名单挡住；这里把这一半放行，角色差异原样保留。
 /// 这只是「能看见/能尝试调用」的口径，执行时仍以装配结果为准。
@@ -97,14 +100,48 @@ fn pai_mcp_tool_allowed_with_mounted(
             .any(|name| name.trim().eq_ignore_ascii_case(tool_name))
 }
 
-/// 本会话当前已挂载的 MCP 工具名：从可发现工具表里按来源挑，禁止按名字前缀猜。
-fn pai_mcp_mounted_mcp_tool_names(state: &AppState, tool_session_id: &str) -> Vec<String> {
+/// 本会话当前已挂载的 MCP 工具名：「最终定义集合 ∩ MCP 来源」。
+///
+/// 最终定义集合来自 `resolve_runtime_tool_definitions`，它已经剔除 schema 不兼容
+/// （`compatibility_error`）、智能体 `McpTool` 权限拒绝、退役与角色不符的工具——
+/// 与内部装配 `assemble_runtime_tools` 同一份口径。只按可发现表挑来源会比定义宽：
+/// 对外放行了一个装配里根本不存在的工具，调下去只会回「工具不存在」。
+/// 两个来源的交集保证「能列」与「能调」用的是同一份口径。
+fn pai_mcp_mounted_mcp_tool_names_from_definitions(
+    state: &AppState,
+    tool_session_id: &str,
+    definitions: &[ProviderToolDefinition],
+) -> Vec<String> {
+    let legal: std::collections::HashSet<String> = definitions
+        .iter()
+        .map(|definition| definition.name.trim().to_ascii_lowercase())
+        .collect();
     discoverable_runtime_tools_for_session(state, tool_session_id)
         .into_iter()
         .filter(|tool| matches!(tool.source, CachedRuntimeToolSource::Mcp { .. }))
         .map(|tool| tool.definition.name.trim().to_string())
-        .filter(|name| !name.is_empty())
+        .filter(|name| !name.is_empty() && legal.contains(&name.to_ascii_lowercase()))
         .collect()
+}
+
+/// `tools/call` 侧的已挂载名单：先取最终定义集合再求交集，与 `tools/list` 同一口径。
+/// 调用频率低，多解析一次定义可接受（装配本来每调必做）。
+fn pai_mcp_mounted_mcp_tool_names_for_session(
+    state: &AppState,
+    session: &PaiMcpSession,
+) -> Vec<String> {
+    let definitions = resolve_runtime_tool_definitions(
+        &session.app_config,
+        &session.selected_api,
+        &session.agent,
+        Some(state),
+        &session.tool_session_id,
+    );
+    pai_mcp_mounted_mcp_tool_names_from_definitions(
+        state,
+        &session.tool_session_id,
+        &definitions,
+    )
 }
 
 /// 队员直呼队长工具时的拒绝文案。与内置队员路径逐字一致（`team_leader_session_meta`）。
@@ -353,7 +390,11 @@ fn pai_mcp_tools_list_result_for_session(
         Some(state),
         &session.tool_session_id,
     );
-    let mounted_mcp_names = pai_mcp_mounted_mcp_tool_names(state, &session.tool_session_id);
+    let mounted_mcp_names = pai_mcp_mounted_mcp_tool_names_from_definitions(
+        state,
+        &session.tool_session_id,
+        &definitions,
+    );
     let mut definitions =
         pai_mcp_filter_definitions(definitions, session.role, &mounted_mcp_names);
     if !definitions
@@ -409,6 +450,10 @@ fn pai_mcp_prompt_tool_definition(
 
 /// `pai_prompt` 的 description 正文：开头与结尾各说一遍它不是工具，
 /// 中间是清单本体；清单为空时给一句可读的回落，不留空。
+///
+/// 清单里的路径是本机绝对路径，这是**有意**向端点另一侧暴露的：模型要靠它去读
+/// SKILL.md（与内部 skill 索引同口径），去掉路径这个工具就没用了。端点本身只监听
+/// 回环地址且带一次性 token。后来人不要把这段当普通描述文本随手改宽范围或抹路径。
 fn pai_mcp_prompt_description(skills: &[SkillSummaryItem]) -> String {
     let mut description = String::from(
         "pai_prompt 不是工具，不需要调用它。本会话可用的 skill 清单如下，需要哪个 skill 就去读它对应的 SKILL.md 路径：",
@@ -482,7 +527,7 @@ async fn pai_mcp_tools_call_for_session(
             "content": [{ "type": "text", "text": PAI_MCP_PROMPT_CALL_TEXT }],
         }));
     }
-    let mounted_mcp_names = pai_mcp_mounted_mcp_tool_names(state, &session.tool_session_id);
+    let mounted_mcp_names = pai_mcp_mounted_mcp_tool_names_for_session(state, &session);
     if !pai_mcp_tool_allowed_with_mounted(session.role, &mounted_mcp_names, &tool_name) {
         return Ok(pai_mcp_tool_error_result(&format!(
             "工具不存在: {tool_name}"
@@ -965,8 +1010,9 @@ mod pai_mcp_tool_server_tests {
         );
     }
 
-    #[tokio::test]
+    #[tokio::test(flavor = "current_thread")]
     async fn pai_mcp_http_tools_list_should_only_expose_whitelisted_leader_tools() {
+        let _guard = crate::tests::mcp_fold_test_guard();
         let state = pai_mcp_leader_fixture().await;
 
         let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
@@ -1056,8 +1102,9 @@ mod pai_mcp_tool_server_tests {
 
     /// 共用组对队员同样成立：队员身份的 `tools/list` 里必须有 `update_todo`。
     /// 光断言白名单函数不够——定义若被 resolve 链裁掉，白名单再对也是空的。
-    #[tokio::test]
+    #[tokio::test(flavor = "current_thread")]
     async fn pai_mcp_http_tools_list_member_should_include_update_todo() {
+        let _guard = crate::tests::mcp_fold_test_guard();
         let state = pai_mcp_leader_fixture().await;
         pai_mcp_mark_member(&state);
 
@@ -1103,8 +1150,9 @@ mod pai_mcp_tool_server_tests {
 
     /// 这条锁的是「挂上去真的能改到会话」：白名单和应答形状对，但执行不通的话
     /// 外部智能体调完工具、界面纹丝不动——那是这整条通路唯一的价值所在。
-    #[tokio::test]
+    #[tokio::test(flavor = "current_thread")]
     async fn pai_mcp_http_tools_call_should_reach_the_real_executor() {
+        let _guard = crate::tests::mcp_fold_test_guard();
         let state = pai_mcp_leader_fixture().await;
         let (port, handle) = spawn_pai_mcp_test_server_with_state(state.clone()).await;
         let (status, body) = post_mcp(
@@ -1141,12 +1189,22 @@ mod pai_mcp_tool_server_tests {
         assert_eq!(record.questions.len(), 1, "问题必须真的写进会话");
     }
 
-    /// 转发夹具：在队长夹具之上给会话挂一个项目 skill，并把一个 MCP 服的单个工具点名挂载。
+    /// 转发夹具：在队长夹具之上给会话挂一个项目 skill，并把指定 MCP 工具点名挂载。
     ///
     /// MCP 服与工具运行时状态都是进程级全局单例，所以服名/工具名用本节专用前缀，
     /// 避免与 chat 侧折叠用例的 `mcp-fold` 互相污染；已挂载名单是会话元数据，
-    /// 只影响本会话的发现表。
-    fn pai_mcp_forward_fixture(state: &AppState) -> std::path::PathBuf {
+    /// 只影响本会话的发现表。调本夹具的用例必须先持 `mcp_fold_test_guard` 串行
+    /// （见各用例首行）：全局工具 schema 缓存也只有一份，并行刷新会互相覆盖。
+    ///
+    /// 服里固定有四种工具：`forward_docs`（正常）、`forward_secret`（正常但不挂载）、
+    /// `forward_broken`（带 schema 兼容错误）、`forward_denied`（正常，但可被本夹具
+    /// 按参数写进人格的 MCP 工具黑名单）。`loaded` 是点名挂载名单，`denied_mcp_tools`
+    /// 是要写进人格黑名单的名字。
+    fn pai_mcp_forward_fixture(
+        state: &AppState,
+        loaded: &[&str],
+        denied_mcp_tools: &[&str],
+    ) -> std::path::PathBuf {
         let project_root = std::env::temp_dir().join(format!(
             "eca-pai-mcp-forward-project-{}",
             std::process::id()
@@ -1197,6 +1255,9 @@ mod pai_mcp_tool_server_tests {
             },
         )
         .expect("写入转发测试服策略");
+        let mut broken_tool = forward_tool("forward_broken", "broken");
+        broken_tool.compatibility_error =
+            Some("MCP 组成员名规范化后没有可用字符，工具无法挂载".to_string());
         mcp_runtime_state_set(
             &server.id,
             true,
@@ -1205,9 +1266,29 @@ mod pai_mcp_tool_server_tests {
             vec![
                 forward_tool("forward_docs", "docs"),
                 forward_tool("forward_secret", "secret"),
+                broken_tool,
+                forward_tool("forward_denied", "denied"),
             ],
         );
 
+        if !denied_mcp_tools.is_empty() {
+            let mut agents = state_read_agents_cached(state).expect("读取人格清单");
+            for agent in agents.iter_mut().filter(|agent| agent.id == "pai-mcp-agent") {
+                agent.permission_control = AgentPermissionControl {
+                    enabled: true,
+                    mode: "blacklist".to_string(),
+                    builtin_tool_names: Vec::new(),
+                    skill_names: Vec::new(),
+                    mcp_tool_names: denied_mcp_tools
+                        .iter()
+                        .map(|name| name.to_string())
+                        .collect(),
+                };
+            }
+            state_write_agents_cached(state, &agents).expect("写回带 MCP 黑名单的人格");
+        }
+
+        let loaded_names: Vec<String> = loaded.iter().map(|name| name.to_string()).collect();
         state_update_conversation_metadata_cached(
             state,
             "pai-mcp-conversation",
@@ -1220,7 +1301,7 @@ mod pai_mcp_tool_server_tests {
                     access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
                     built_in: false,
                 }];
-                conversation.loaded_mcp_tools = vec!["forward_docs".to_string()];
+                conversation.loaded_mcp_tools = loaded_names;
                 Ok(())
             },
         )
@@ -1231,10 +1312,11 @@ mod pai_mcp_tool_server_tests {
 
     /// `tools/list` 转发面：除角色白名单外，本会话已点名挂载的 MCP 工具也要出现，
     /// 未挂载的同服工具不许出现；`pai_prompt` 的 description 里必须有本会话的 skill。
-    #[tokio::test]
+    #[tokio::test(flavor = "current_thread")]
     async fn pai_mcp_http_tools_list_should_include_pai_prompt_and_mounted_mcp_tools() {
+        let _guard = crate::tests::mcp_fold_test_guard();
         let state = pai_mcp_leader_fixture().await;
-        let project_root = pai_mcp_forward_fixture(&state);
+        let project_root = pai_mcp_forward_fixture(&state, &["forward_docs"], &[]);
 
         let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
         let (status, body) = post_mcp(
@@ -1292,8 +1374,9 @@ mod pai_mcp_tool_server_tests {
     }
 
     /// 调 `pai_prompt` 不报 isError、也不报工具不存在，只回一句指回 description 的人话。
-    #[tokio::test]
+    #[tokio::test(flavor = "current_thread")]
     async fn pai_mcp_http_tools_call_pai_prompt_should_not_error() {
+        let _guard = crate::tests::mcp_fold_test_guard();
         let state = pai_mcp_leader_fixture().await;
         let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
         let (status, body) = post_mcp(
@@ -1330,5 +1413,133 @@ mod pai_mcp_tool_server_tests {
             !text.contains("工具不存在"),
             "pai_prompt 回执不许是工具不存在: {text}"
         );
+    }
+
+    /// P0 回归锁（兼容）：已点名挂载的 MCP 工具若带 schema 兼容错误，内部装配会跳过它，
+    /// 端点就不许把它列出来、也不许放行调用——「能列」与「能调」必须是同一份口径。
+    #[tokio::test(flavor = "current_thread")]
+    async fn pai_mcp_http_should_not_expose_incompatible_mounted_mcp_tool() {
+        let _guard = crate::tests::mcp_fold_test_guard();
+        let state = pai_mcp_leader_fixture().await;
+        let project_root = pai_mcp_forward_fixture(
+            &state,
+            &["forward_docs", "forward_broken"],
+            &[],
+        );
+
+        let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 10,
+                "method": "tools/list",
+                "params": {},
+            }),
+        )
+        .await;
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/list 应答必须是 JSON");
+        let names: Vec<&str> = body["result"]["tools"]
+            .as_array()
+            .expect("result.tools 必须是数组")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"forward_docs"),
+            "正常挂载工具必须出现（对照组）: {names:?}"
+        );
+        assert!(
+            !names.contains(&"forward_broken"),
+            "带兼容错误的挂载工具不许出现在 tools/list: {names:?}"
+        );
+
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 11,
+                "method": "tools/call",
+                "params": { "name": "forward_broken", "arguments": {} },
+            }),
+        )
+        .await;
+        handle.abort();
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/call 应答必须是 JSON");
+        assert_eq!(body["result"]["isError"], serde_json::json!(true));
+        assert_eq!(
+            body["result"]["content"][0]["text"],
+            serde_json::json!("工具不存在: forward_broken")
+        );
+
+        let _ = std::fs::remove_dir_all(&project_root);
+    }
+
+    /// P0 回归锁（权限）：已点名挂载的 MCP 工具若被人格 `McpTool` 黑名单拒绝，
+    /// 内部装配同样不会挂它，端点就不许列出、也不许放行调用。
+    #[tokio::test(flavor = "current_thread")]
+    async fn pai_mcp_http_should_not_expose_permission_denied_mounted_mcp_tool() {
+        let _guard = crate::tests::mcp_fold_test_guard();
+        let state = pai_mcp_leader_fixture().await;
+        let project_root = pai_mcp_forward_fixture(
+            &state,
+            &["forward_docs", "forward_denied"],
+            &["forward_denied"],
+        );
+
+        let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 12,
+                "method": "tools/list",
+                "params": {},
+            }),
+        )
+        .await;
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/list 应答必须是 JSON");
+        let names: Vec<&str> = body["result"]["tools"]
+            .as_array()
+            .expect("result.tools 必须是数组")
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"forward_docs"),
+            "未被拒绝的挂载工具必须出现（对照组）: {names:?}"
+        );
+        assert!(
+            !names.contains(&"forward_denied"),
+            "被人格权限拒绝的挂载工具不许出现在 tools/list: {names:?}"
+        );
+
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 13,
+                "method": "tools/call",
+                "params": { "name": "forward_denied", "arguments": {} },
+            }),
+        )
+        .await;
+        handle.abort();
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/call 应答必须是 JSON");
+        assert_eq!(body["result"]["isError"], serde_json::json!(true));
+        assert_eq!(
+            body["result"]["content"][0]["text"],
+            serde_json::json!("工具不存在: forward_denied")
+        );
+
+        let _ = std::fs::remove_dir_all(&project_root);
     }
 }

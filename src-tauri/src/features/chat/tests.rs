@@ -21269,7 +21269,10 @@
     // ==================== MCP 按需加载 ====================
 
     /// 工具 schema 缓存、MCP 运行状态与握手说明都是进程级全局单例，涉及它们的测试必须串行。
-    fn mcp_fold_test_guard() -> std::sync::MutexGuard<'static, ()> {
+    ///
+    /// `pai_tool_server` 的 HTTP 用例也写同一份全局 schema 缓存与 MCP 运行时状态，
+    /// 借这把锁与本节用例互斥（只在本节内部自锁挡不住跨模块的并发刷新）。
+    pub(crate) fn mcp_fold_test_guard() -> std::sync::MutexGuard<'static, ()> {
         static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
         LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
