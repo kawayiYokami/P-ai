@@ -31,7 +31,7 @@
           </button>
         </div>
       </div>
-      <span v-else class="min-w-0 flex-1 truncate text-[13px] font-medium text-base-content/90">
+      <span v-else class="min-w-0 flex-1 truncate text-xs font-medium text-base-content/90">
         {{ t("chat.kanban.cardTitle") }}
       </span>
     </template>

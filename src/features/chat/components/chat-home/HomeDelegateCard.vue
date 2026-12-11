@@ -20,7 +20,7 @@
           :title="starterDisplayName"
           class="size-4 shrink-0 rounded-full object-cover ring-1 ring-base-content/10"
         />
-        <span class="truncate text-[13px] font-medium text-base-content/90" :title="starterDisplayName">
+        <span class="truncate text-xs font-medium text-base-content/90" :title="starterDisplayName">
           {{ starterDisplayName }}
         </span>
       </div>

@@ -273,7 +273,7 @@
                     >{{ workingOnLabel(member) }}</span>
                     <span
                       v-if="!teamActiveIssue(member)"
-                      class="badge badge-xs h-4 shrink-0 text-[10px] leading-none"
+                      class="badge badge-xs h-4 shrink-0 text-micro leading-none"
                       :class="memberStateChip(member)"
                     >{{ memberStateLabel(member) }}</span>
                     <AppLoading
