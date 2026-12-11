@@ -20988,7 +20988,14 @@
             ("image_to_video", json!({"ok": true, "message": "视频已生成并保存到 Assistant Space", "path": "a.mp4", "model": "grok"})),
             ("remember", json!({"ok": true, "action": "create", "saved": true, "id": "m1", "tags": ["t"], "updatedAt": "t", "reason": null, "sourceMemoryIds": [], "deletedSourceIds": [], "failedDeleteIds": [], "totalMemories": 1})),
             ("recall", json!({"memories": "[id:m1] 记忆板", "count": 1, "total": 1, "offset": 0, "limit": 7})),
-            ("todo", json!("## Current Todo List\n\n✓ 已完成")),
+            // update_todo 回执是纯文本（`todo_response_text` 只给一句状态，清单本身走
+            // 系统提示里的 markdown 块，不进回执）。这里按「文本回执 + 附加尾段」的形状登记：
+            // `#270` 的建清单提醒会以 `\n\n` 拼在工具回执末尾，这条锁住拼接后投影仍是可读文本。
+            ("update_todo", json!("任务清单已展示（共 3 步，第 2/3 步进行中）。\n\n你已连续调用 3 次工具却没有建任务清单，先用 `update_todo` 把要做的事列出来。")),
+            // wrap_up 成功回执是纯文本，取「无待决事项」那条；画卡片那条只是文案不同，形状相同。
+            ("wrap_up", json!("无待决事项，界面不绘制下一步卡片；任务清单已全部完成并收起，recap 已记为本轮收尾状态。你的收尾回复就是给用户的最终答复：现在作为本回合最后一段话写出它。")),
+            // mark_chapter 成功回执就是 "ok"，失败走 Err 不经过回执投影。
+            ("mark_chapter", json!("ok")),
             ("kanban_list", json!({"issues": [{"number": 1, "title": "t", "status": "todo", "assignee": "leader", "note": "", "planPath": null}]})),
             ("kanban_upsert", json!({"issues": [{"number": 1, "title": "t", "status": "todo", "assignee": "李工", "note": "改理由", "planPath": null}]})),
             ("kanban_set_plan", json!({"number": 1, "planPath": ".pai/plan/x.md"})),
@@ -21312,6 +21319,123 @@
             !text.contains("有在办议题就随信带编号与状态"),
             "回执不应再写规则句：{text}"
         );
+    }
+
+    /// 建一个空清单的会话，供「任务清单提醒」判定用。
+    fn todo_reminder_state(conversation_id: &str) -> AppState {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let conversation = test_chat_conversation(conversation_id, "active", &now);
+        state_schedule_conversation_persist(&state, &conversation).expect("persist conversation");
+        state
+    }
+
+    fn empty_todo_reminder_guard() -> TodoReminderGuard {
+        TodoReminderGuard {
+            counted_tool_calls: 0,
+            update_todo_called: false,
+            reminded_once: false,
+        }
+    }
+
+    #[test]
+    fn tool_todo_reminder_should_fire_once_on_third_call() {
+        let conversation_id = "conversation-todo-reminder-third";
+        let state = todo_reminder_state(conversation_id);
+        let mut guard = empty_todo_reminder_guard();
+        let cid = Some(conversation_id);
+
+        for name in ["exec", "read"] {
+            assert!(
+                observe_todo_reminder(&mut guard, Some(&state), cid, name).is_none(),
+                "第 {name} 次调用还没到第三次，不该催"
+            );
+        }
+        let note = observe_todo_reminder(&mut guard, Some(&state), cid, "write")
+            .expect("第 3 次工具调用且清单为空，要追一句");
+        assert!(
+            note.contains("连续调用 3 次工具") && note.contains("`update_todo`"),
+            "提醒要说清调了几次、该用哪个工具：{note}"
+        );
+        assert!(
+            observe_todo_reminder(&mut guard, Some(&state), cid, "exec").is_none(),
+            "同一个调度里只提醒一次，第 4 次不能再追"
+        );
+    }
+
+    #[test]
+    fn tool_todo_reminder_should_skip_when_update_todo_already_called() {
+        let conversation_id = "conversation-todo-reminder-updated";
+        let state = todo_reminder_state(conversation_id);
+        let mut guard = empty_todo_reminder_guard();
+        let cid = Some(conversation_id);
+
+        assert!(
+            observe_todo_reminder(&mut guard, Some(&state), cid, "update_todo").is_none(),
+            "update_todo 自己那次不提醒"
+        );
+        assert_eq!(
+            guard.counted_tool_calls, 0,
+            "update_todo 不该计入「调了几次工具」"
+        );
+        assert!(guard.update_todo_called, "调过 update_todo 要记住");
+        for name in ["exec", "read", "write"] {
+            assert!(
+                observe_todo_reminder(&mut guard, Some(&state), cid, name).is_none(),
+                "本轮已经维护过清单，{name} 这次不该再催"
+            );
+        }
+        assert_eq!(guard.counted_tool_calls, 3, "普通工具照常计数");
+    }
+
+    #[test]
+    fn tool_todo_reminder_should_skip_when_todos_not_empty() {
+        let state = test_chat_runtime_state();
+        let now = now_iso();
+        let mut conversation =
+            test_chat_conversation("conversation-todo-reminder-nonempty", "active", &now);
+        conversation.current_todos = vec![ConversationTodoItem {
+            content: "先跑三条回归".to_string(),
+            status: "pending".to_string(),
+        }];
+        state_schedule_conversation_persist(&state, &conversation).expect("persist conversation");
+        let mut guard = empty_todo_reminder_guard();
+        let cid = Some(conversation.id.as_str());
+
+        for name in ["exec", "read", "write"] {
+            assert!(
+                observe_todo_reminder(&mut guard, Some(&state), cid, name).is_none(),
+                "清单非空说明模型已经在维护清单，{name} 这次不该催"
+            );
+        }
+    }
+
+    #[test]
+    fn tool_todo_reminder_should_restart_count_on_new_dispatch() {
+        // 账本挂在 `ToolLoopState` 里、随 `ToolLoopRuntime` 析构消失：新一次调度必须
+        // 从 0 重新数，不能继承上一轮已经催过的状态。
+        let conversation_id = "conversation-todo-reminder-new-dispatch";
+        let state = todo_reminder_state(conversation_id);
+        let cid = Some(conversation_id);
+
+        let mut previous = empty_todo_reminder_guard();
+        for name in ["exec", "read", "write"] {
+            previous.reminded_once |= observe_todo_reminder(
+                &mut previous,
+                Some(&state),
+                cid,
+                name,
+            )
+            .is_some();
+        }
+        assert!(previous.reminded_once, "上一轮调度里已经催过一次");
+
+        let mut fresh = empty_todo_reminder_guard();
+        assert!(
+            observe_todo_reminder(&mut fresh, Some(&state), cid, "exec").is_none(),
+            "新调度的第 1 次不该继承上一轮的计数"
+        );
+        assert_eq!(fresh.counted_tool_calls, 1, "新调度从 1 重新数");
     }
 
     include!("tests_external_turn_prompt.rs");

@@ -36,6 +36,7 @@ async fn run_tool_execution_round(
     tool_assembly: &RuntimeToolAssembly,
     tool_repeat_guard: &mut ToolRepeatGuard,
     desktop_notice_sent: &mut bool,
+    todo_reminder: &mut TodoReminderGuard,
     tool_assembly_stale: &mut bool,
     tools_disabled_for_context_exhaustion: &mut bool,
     messages: &mut Vec<genai::chat::ChatMessage>,
@@ -95,7 +96,7 @@ async fn run_tool_execution_round(
         prepared_turn_tool_calls,
     ) {
         let mut executable_calls = Vec::<PreparedToolCall>::new();
-        let mut repeat_notes = std::collections::HashMap::<String, String>::new();
+        let mut extra_notes = std::collections::HashMap::<String, String>::new();
         let mut batch_repeat_signatures = std::collections::HashSet::new();
         for call in batch.calls {
             // 模型即将操作电脑：本轮调度内首次调用 operate 时发一次系统通知（由调度器控制，无全局状态）。
@@ -126,7 +127,17 @@ async fn run_tool_execution_round(
                     call.tool_name, repeat_streak, REPEATED_TOOL_CALL_BLOCK_THRESHOLD, call.tool_args
                 ));
                 // 只提示、不拦截：这次调用照常执行，提示追加到真实产出的末尾。
-                repeat_notes.insert(call.tool_call_id.clone(), note);
+                extra_notes.insert(call.tool_call_id.clone(), note);
+            }
+            // 任务清单提醒：本轮第 3 次工具调用、且本轮没调过 `update_todo`、
+            // 且当前会话清单为空时，在这条回执末尾追一句。只追一次，不拦工具。
+            if let Some(note) = observe_todo_reminder(
+                todo_reminder,
+                tool_abort_state,
+                usage_conversation_id,
+                &call.tool_name,
+            ) {
+                extra_notes.insert(call.tool_call_id.clone(), note);
             }
             executable_calls.push(call);
         }
@@ -169,8 +180,9 @@ async fn run_tool_execution_round(
                 tool_args,
                 mut tool_result,
             } = executed_tool_call;
-            // 重复调用只追加提示，不拦截执行：这次照常跑，提示接在真实产出末尾。
-            if let Some(note) = repeat_notes.remove(&tool_call_id) {
+            // 附加提示只追加、不拦截执行：这次照常跑，提示接在真实产出末尾。
+            // 来源有两个——重复调用提示、任务清单提醒，都是「补一句话」，不改产出本身。
+            if let Some(note) = extra_notes.remove(&tool_call_id) {
                 if !tool_result.output.trim().is_empty() {
                     tool_result.output.push_str("\n\n");
                 }
@@ -473,4 +485,56 @@ async fn run_tool_execution_round(
     }
 
     Ok(ToolExecutionRoundOutcome::Continue)
+}
+
+// ==================== 任务清单提醒 ====================
+
+/// 第几次工具调用起提醒建清单。3 次是经验值：一上手就催，会把「先查一眼再判断」
+/// 也变成建清单的负担；再晚，模型已经跑出去很远，清单也说不清要做什么。
+const TODO_REMINDER_TOOL_CALL_THRESHOLD: u32 = 3;
+
+/// 提醒文案：一句话、祈使，直接说要做什么。回执里多写几句就没人读了。
+/// 工具名沿用 `TODO_TOOL_NAME`（`features/system/tools/todo_mcp.rs`），不另立同名常量。
+fn todo_reminder_note() -> String {
+    format!(
+        "你已连续调用 {TODO_REMINDER_TOOL_CALL_THRESHOLD} 次工具却没有建任务清单，先用 `{TODO_TOOL_NAME}` 把要做的事列出来。"
+    )
+}
+
+/// 第 N 次工具调用时判断要不要在这条回执末尾追建清单提醒。
+///
+/// 三个条件同时成立才提醒：计数到达阈值、本轮没调过 `update_todo`、当前会话清单为空。
+/// 命中即置位，本轮不再追——第 4、5 次重复同一句话只会把模型带偏。
+///
+/// 会话元数据读不到时按「不提醒」处理：宁可少催一次，也不基于猜测去催模型。
+fn observe_todo_reminder(
+    guard: &mut TodoReminderGuard,
+    tool_abort_state: Option<&AppState>,
+    usage_conversation_id: Option<&str>,
+    tool_name: &str,
+) -> Option<String> {
+    if tool_name == TODO_TOOL_NAME {
+        // 它自己那次不计数：调过它恰恰是「正在维护清单」的证据。
+        guard.update_todo_called = true;
+        return None;
+    }
+    guard.counted_tool_calls += 1;
+    if guard.reminded_once
+        || guard.update_todo_called
+        || guard.counted_tool_calls < TODO_REMINDER_TOOL_CALL_THRESHOLD
+    {
+        return None;
+    }
+    guard.reminded_once = true;
+    let (Some(state), Some(conversation_id)) = (tool_abort_state, usage_conversation_id) else {
+        return None;
+    };
+    let todos_empty = conversation_service_v2()
+        .get_conversation_meta(state, conversation_id)
+        .map(|meta| meta.current_todos.is_empty())
+        .unwrap_or(false);
+    if !todos_empty {
+        return None;
+    }
+    Some(todo_reminder_note())
 }

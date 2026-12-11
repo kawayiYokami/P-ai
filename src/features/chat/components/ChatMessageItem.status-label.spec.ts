@@ -3,7 +3,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createApp, nextTick, reactive } from "vue";
 import { i18n } from "../../../i18n";
 import type { ChatMessageBlock } from "../../../types/app";
+import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
+import { formatIsoToLocalDateTime } from "../../../utils/time";
 import ChatMessageItem from "./ChatMessageItem.vue";
+// 样式规则原文走 Vite 的 ?raw，不依赖 @types/node（前端 tsconfig 只带 vite/client）
+import CHAT_BUBBLE_SHELL_SOURCE from "./ChatBubbleShell.vue?raw";
 
 // 组件整链（markdown/katex/图标库）首次加载与并跑时较慢，单测默认 5s 不够
 vi.setConfig({ testTimeout: 30000 });
@@ -68,8 +72,8 @@ async function mountItem(block: ChatMessageBlock) {
     container,
     /** 名字右侧那处状态胶囊：本次改动后 assistant 气泡里应当彻底不存在 */
     headerStatus: () => container.querySelector(".ecall-chat-bubble-streaming-meta, .ecall-chat-bubble-meta"),
-    /** 第二行（折叠摘要行）的文案 */
-    secondLine: () => String(container.querySelector("summary")?.textContent || "").replace(/\s+/g, " ").trim(),
+    /** 第二行（自绘按钮里的状态胶囊）的文案：组件已从 details/summary 换成 .ecall-status-capsule */
+    secondLine: () => String(container.querySelector(".ecall-status-capsule")?.textContent || "").replace(/\s+/g, " ").trim(),
     unmount: () => {
       app.unmount();
       container.remove();
@@ -141,19 +145,39 @@ describe("ChatMessageItem 第二行更新条", () => {
     expect(view.secondLine()).toContain(i18n.global.t("chat.statusThinking"));
   });
 
-  it("完成后时间回到名字右侧，流式中名字旁边仍然是空的", async () => {
-    const done = await mountItem(assistantBlock({}));
-    mounted.push(done);
+  // 3426bebea 起时间从「名字右侧」搬到了 #footer 槽：和复制 / 用量这些交互项同排，
+  // 平时 opacity: 0，悬停或键盘聚焦时才露出。这里断言的是搬家后的事实。
+  it("完成后时间落在 footer 槽里，值为绝对时间，平时隐身悬停才露", async () => {
+    const createdAt = new Date(Date.now() - 5 * 60 * 1000).toISOString();
+    const { chatTimeDisplayMode } = useChatMessageAppearance();
+    const previousMode = chatTimeDisplayMode.value;
+    chatTimeDisplayMode.value = "absolute";
+    try {
+      const done = await mountItem(assistantBlock({ createdAt }));
+      mounted.push(done);
 
-    const meta = done.container.querySelector(".ecall-chat-bubble-meta");
-    expect(meta, "完成的消息要在名字右侧显示时间").not.toBeNull();
-    expect(String(meta!.textContent || "").trim().length).toBeGreaterThan(0);
+      const footer = done.container.querySelector(".ecall-chat-bubble-footer");
+      expect(footer, "时间要落在 footer 槽（承载隐身规则的那个容器）里").not.toBeNull();
+      expect(String(footer!.textContent || "")).toContain(formatIsoToLocalDateTime(createdAt, ""));
+      expect(done.headerStatus(), "名字右侧不再承载时间/状态").toBeNull();
 
-    const streaming = await mountItem(assistantBlock({
-      isStreaming: true,
-      providerMeta: { _schedulingState: "streaming_reasoning" },
-    }));
-    mounted.push(streaming);
-    expect(streaming.headerStatus(), "流式中名字右侧不显示任何状态").toBeNull();
+      const streaming = await mountItem(assistantBlock({
+        isStreaming: true,
+        providerMeta: { _schedulingState: "streaming_reasoning" },
+      }));
+      mounted.push(streaming);
+      expect(streaming.headerStatus(), "流式中名字右侧不显示任何状态").toBeNull();
+      expect(streaming.container.querySelector(".ecall-chat-bubble-footer"), "流式中没有 footer").toBeNull();
+    } finally {
+      chatTimeDisplayMode.value = previousMode;
+    }
+
+    // 隐身契约在 happy-dom 里没有 computed style（SFC 样式不注入，且 :hover 状态不参与
+    // 计算），所以直接咬组件样式里的规则原文：基础规则 opacity: 0，悬停/聚焦置 1。
+    // 真实观感由隔离实例截图验，不靠这条断言。
+    expect(CHAT_BUBBLE_SHELL_SOURCE).toMatch(/\.ecall-chat-bubble-footer \{[^}]*opacity: 0;/);
+    expect(CHAT_BUBBLE_SHELL_SOURCE).toMatch(
+      /\.ecall-chat-bubble-shell:hover \.ecall-chat-bubble-footer,\s*\.ecall-chat-bubble-footer:has\(:focus-visible\) \{[^}]*opacity: 1;/,
+    );
   });
 });

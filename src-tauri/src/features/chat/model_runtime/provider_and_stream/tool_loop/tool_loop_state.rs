@@ -46,4 +46,21 @@ struct ToolLoopState {
     tool_round_limit: usize,
     /// 本次调度内桌面操作提醒最多一次：随调度结束销毁，无全局状态。
     desktop_notice_sent: bool,
+    /// 本次调度内「该建任务清单」的账本：同样是本轮内存态，随调度结束销毁。
+    todo_reminder: TodoReminderGuard,
+}
+
+/// 本轮调度内的任务清单提醒账本。
+///
+/// 判据只看「工具被调了几次」，不看轮次号：一轮里模型可以并行发多个工具调用，
+/// `next_round_index` 数的是轮次，两件事不能互相顶替。
+///
+/// 只用于决定「这一条回执末尾要不要追一句话」，不参与中断、闸门与压缩判定。
+struct TodoReminderGuard {
+    /// 本轮已执行的工具调用数；`update_todo` 自己那次不计。
+    counted_tool_calls: u32,
+    /// 本轮是否调用过 `update_todo`：调过就不提醒——它已经证明模型在维护清单。
+    update_todo_called: bool,
+    /// 已经追过一次就不再追：第 4 次、第 5 次绝不能重复刷同一句话。
+    reminded_once: bool,
 }
