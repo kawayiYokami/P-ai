@@ -2610,8 +2610,6 @@
     "worktreeNewMissing": "Please fill in the base branch and worktree name",
     "worktreeNewMissingTarget": "Please pick a target branch and fill in the worktree name",
     "worktreeNewFailed": "Failed to create worktree: {message}",
-    "openInRightPanel": "Open in side panel",
-    "interactiveHtmlTitle": "Interactive widget",
     "kanban": {
       "cardTitle": "Issue board",
       "cardEmptyAttention": "Nothing needs your attention.",

@@ -1,9 +1,9 @@
 // ==================== 交互式沙箱 HTML 构建 ====================
-// 为 LLM 生成的 HTML 注入 CSP、主题变量与 Bridge 通信脚本，
+// 为 LLM 生成的 HTML 注入 CSP、透明底座与 Bridge 通信脚本，
 // 产出可直接交给 iframe srcdoc 的完整文档。
 
-/** 可交互沙箱的代码块语言标记，如 html:interactive / html:preview / html:widget */
-export const INTERACTIVE_HTML_LANG_PATTERN = /^html:(?:interactive|preview|widget)$/i;
+/** 可交互沙箱的唯一代码块语言标记：html-widget */
+export const INTERACTIVE_HTML_LANG_PATTERN = /^html-widget$/i;
 
 export function isInteractiveHtmlLang(lang: string): boolean {
   return INTERACTIVE_HTML_LANG_PATTERN.test(String(lang || "").trim());
@@ -14,9 +14,9 @@ export function isPlainHtmlLang(lang: string): boolean {
   return /^html?$/i.test(String(lang || "").trim());
 }
 
-export const SANDBOX_MESSAGE_TYPE_RESIZE = "pai-sandbox:resize";
-export const SANDBOX_MESSAGE_TYPE_ERROR = "pai-sandbox:error";
-export const SANDBOX_MESSAGE_TYPE_READY = "pai-sandbox:ready";
+/** 交互式组件规范约定的消息类型；模型自带脚本与注入 bridge 共用 */
+export const SANDBOX_MESSAGE_TYPE_WIDGET_RESIZE = "widget-resize";
+export const SANDBOX_MESSAGE_TYPE_WIDGET_ERROR = "widget-error";
 
 export const SANDBOX_MIN_HEIGHT = 120;
 export const SANDBOX_MAX_HEIGHT = 640;
@@ -55,82 +55,15 @@ export function setCachedSandboxHeight(key: string, height: number): void {
   }
 }
 
-// ==================== 网址模式：只允许本机回环 ====================
-// 沙箱卡片除了渲染内联 html，还能直接加载本机起的前端（开发服务器预览）。
-// 这条路径放宽了 sandbox（见 InteractiveHtmlSandbox 的注释），所以入口必须收死：
-// 只认 http + loopback，外网地址、file://、javascript: 一律不加载。
+// srcdoc 是隔离文档，拿不到宿主的 --app-text-* 令牌，基础字号只能写死。
+const SANDBOX_BASE_FONT_PX = 13;
 
-/** 网址模式允许的主机名；端口与路径不限 */
-const SANDBOX_URL_ALLOWED_HOSTS = new Set(["127.0.0.1", "localhost"]);
-
-/**
- * 归一化网址模式的输入。
- *
- * 没写协议时按 http 补全（`localhost:1420` 这种粘法很常见），
- * 但只接受 `http://127.0.0.1[:port]` 与 `http://localhost[:port]`。
- * 返回可直接交给 iframe src 的地址；不合法返回 null。
- */
-export function normalizeSandboxUrl(raw: string): string | null {
-  const value = String(raw || "").trim();
-  if (!value) return null;
-  // 只有显式写了 `://` 才当作自带协议，避免把 `localhost:1420` 里的 `localhost:` 误判成协议名
-  const candidate = value.includes("://") ? value : `http://${value}`;
-  let url: URL;
-  try {
-    url = new URL(candidate);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "http:") return null;
-  if (!SANDBOX_URL_ALLOWED_HOSTS.has(url.hostname.toLowerCase())) return null;
-  return url.toString();
-}
-
-/** 需要从宿主提取并注入沙箱的 DaisyUI 语义色变量 */
-const THEME_VARIABLE_NAMES = [
-  "--color-base-100",
-  "--color-base-200",
-  "--color-base-300",
-  "--color-base-content",
-  "--color-primary",
-  "--color-primary-content",
-  "--color-secondary",
-  "--color-secondary-content",
-  "--color-accent",
-  "--color-accent-content",
-  "--color-neutral",
-  "--color-neutral-content",
-  "--color-info",
-  "--color-info-content",
-  "--color-success",
-  "--color-success-content",
-  "--color-warning",
-  "--color-warning-content",
-  "--color-error",
-  "--color-error-content",
-];
-
-/** 从当前文档根元素提取主题变量快照 */
-export function collectThemeVariables(root?: HTMLElement | null): Record<string, string> {
-  const target = root || (typeof document !== "undefined" ? document.documentElement : null);
-  if (!target || typeof getComputedStyle !== "function") return {};
-  const style = getComputedStyle(target);
-  const tokens: Record<string, string> = {};
-  for (const name of THEME_VARIABLE_NAMES) {
-    const value = style.getPropertyValue(name).trim();
-    if (value) tokens[name] = value;
-  }
-  return tokens;
-}
-
+// 规范要求零外部依赖：只允许内联脚本/样式与 data: 资源，所有 CDN 与字体外链一律不放行。
 const SANDBOX_CSP = [
   "default-src 'none'",
-  // 脚本：仅内联 + 白名单公共 CDN
-  "script-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com https://cdnjs.cloudflare.com",
-  // 样式：内联 + Google Fonts + 公共 CDN
-  "style-src 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com https://cdnjs.cloudflare.com https://fonts.googleapis.com",
-  "font-src data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com",
-  // 图片仅允许内联数据，防止沙箱内容借网络图片外发数据
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  "font-src data:",
   "img-src data: blob:",
   "connect-src 'none'",
   "frame-src 'none'",
@@ -140,16 +73,12 @@ const SANDBOX_CSP = [
   "form-action 'none'",
 ].join("; ");
 
-/** 注入沙箱内部的 Bridge 脚本：高度上报、错误上报、主题接收 */
+/** 注入沙箱内部的 Bridge 脚本：高度上报与错误上报，只使用规范里的两种消息 */
 function buildBridgeScript(): string {
   return `<script data-pai-bridge="true">
 (function () {
-  if (window.__paiSandboxBridgeInstalled) return;
-  window.__paiSandboxBridgeInstalled = true;
-  var MESSAGE_PREFIX = "pai-sandbox:";
   var lastHeight = -1;
   function reportHeight() {
-    var doc = document.documentElement;
     var body = document.body;
     // 只测 body 内容高度；documentElement 尺寸受 iframe 高度影响，会回环
     var height = body ? Math.max(body.scrollHeight, body.offsetHeight) : 0;
@@ -158,37 +87,14 @@ function buildBridgeScript(): string {
     if (rounded === lastHeight) return;
     lastHeight = rounded;
     try {
-      window.parent.postMessage({ type: "pai-sandbox:resize", height: rounded }, "*");
+      window.parent.postMessage({ type: "widget-resize", height: rounded }, "*");
     } catch (e) { /* noop */ }
   }
   function reportError(message) {
     try {
-      window.parent.postMessage({ type: "pai-sandbox:error", message: String(message || "未知错误") }, "*");
+      window.parent.postMessage({ type: "widget-error", message: String(message || "未知错误") }, "*");
     } catch (e) { /* noop */ }
   }
-  window.addEventListener("message", function (event) {
-    var data = event && event.data;
-    if (!data || typeof data !== "object") return;
-    if (data.type === "pai-sandbox:theme" && data.tokens && typeof data.tokens === "object") {
-      var rootStyle = document.documentElement.style;
-      for (var key in data.tokens) {
-        if (Object.prototype.hasOwnProperty.call(data.tokens, key) && key.indexOf("--") === 0) {
-          rootStyle.setProperty(key, String(data.tokens[key]));
-        }
-      }
-      if (typeof data.isDark === "boolean") {
-        document.documentElement.setAttribute("data-pai-theme", data.isDark ? "dark" : "light");
-        if (window.__paiThemeChanged) {
-          try { window.__paiThemeChanged(!!data.isDark); } catch (e) { /* noop */ }
-        }
-      }
-      scheduleReport();
-      return;
-    }
-    if (data.type === "pai-sandbox:ping") {
-      scheduleReport();
-    }
-  });
   window.addEventListener("error", function (event) {
     var detail = event && event.message ? event.message : "脚本运行错误";
     if (event && event.filename) detail += " (" + event.filename + ":" + event.lineno + ")";
@@ -198,20 +104,12 @@ function buildBridgeScript(): string {
     var reason = event && event.reason;
     reportError("未处理的 Promise 拒绝: " + (reason && reason.message ? reason.message : reason));
   });
-  var scheduled = false;
-  function scheduleReport() {
-    if (scheduled) return;
-    scheduled = true;
-    requestAnimationFrame(function () {
-      scheduled = false;
-      reportHeight();
-    });
-  }
   if (typeof ResizeObserver === "function") {
-    var observer = new ResizeObserver(scheduleReport);
+    var observer = null;
     var observe = function () {
-      // 只观察 body；documentElement 尺寸随 iframe 高度变化，观察它会形成回环
-      if (document.body) observer.observe(document.body);
+      if (!document.body) return;
+      observer = new ResizeObserver(reportHeight);
+      observer.observe(document.body);
     };
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", observe);
@@ -219,38 +117,26 @@ function buildBridgeScript(): string {
       observe();
     }
   }
-  window.addEventListener("resize", scheduleReport);
-  window.addEventListener("load", function () {
-    reportHeight();
-    setTimeout(reportHeight, 60);
-    setTimeout(reportHeight, 240);
-  });
   document.addEventListener("DOMContentLoaded", reportHeight);
-  try {
-    window.parent.postMessage({ type: "pai-sandbox:ready" }, "*");
-  } catch (e) { /* noop */ }
-  scheduleReport();
+  window.addEventListener("load", reportHeight);
 })();
 <\/script>`;
 }
 
-function buildThemeStyle(tokens: Record<string, string>, isDark: boolean): string {
-  const lines = Object.entries(tokens)
-    .map(([name, value]) => `  ${name}: ${value};`)
-    .join("\n");
-  return `<style data-pai-theme="true">
-:root {
-  color-scheme: ${isDark ? "dark" : "light"};
-${lines}
-}
+/** 固定透明底座：不随宿主主题变化，深浅适配交给组件自己的半透明叠加色 */
+function buildBaseStyle(): string {
+  return `<style data-pai-base="true">
+:root { color-scheme: light dark; }
 html, body {
   margin: 0;
   padding: 0;
   background: transparent;
-  color: var(--color-base-content, inherit);
-  font-family: inherit;
+  overflow: hidden;
+  color: inherit;
+  font-family: system-ui, sans-serif;
+  font-size: ${SANDBOX_BASE_FONT_PX}px;
+  line-height: 1.5;
 }
-/* 沙箱嵌在聊天气泡内，外层已有留白，内容默认贴边、由组件内部自行控制间距 */
 </style>`;
 }
 
@@ -287,9 +173,9 @@ function injectBridge(html: string, bridgeScript: string): string {
 }
 
 /**
- * 构建沙箱 srcdoc：补齐文档骨架 → 注入 CSP → 注入主题变量 → 注入 Bridge 脚本。
+ * 构建沙箱 srcdoc：补齐文档骨架 → 注入 CSP → 注入透明底座 → 注入 Bridge 脚本。
  */
-export function buildSandboxSrcdoc(rawCode: string, tokens: Record<string, string>, isDark: boolean): string {
+export function buildSandboxSrcdoc(rawCode: string): string {
   const code = String(rawCode || "").trim();
   if (!code) return "";
   const hasDocument = /<html[\s>]/i.test(code) || /<!doctype/i.test(code);
@@ -297,7 +183,7 @@ export function buildSandboxSrcdoc(rawCode: string, tokens: Record<string, strin
     ? code
     : `<!DOCTYPE html>\n<html>\n<head><meta charset="utf-8"></head>\n<body>\n${code}\n</body>\n</html>`;
   html = injectCsp(html);
-  html = injectIntoHead(html, buildThemeStyle(tokens, isDark));
+  html = injectIntoHead(html, buildBaseStyle());
   html = injectBridge(html, buildBridgeScript());
   return html;
 }

@@ -24,7 +24,6 @@ import { looksLikeInlineCodeFileHref, normalizeLocalLinkHref, parseLocalFileRefe
 import { parseInlineSegments, normalizedTableRow, type MarkdownBlock, type InlineSegment } from "./parse-markdown";
 import { IncrementalMarkdownBlockParser, UNSTABLE_TAIL_BLOCKS } from "./incremental-markdown";
 import CodeBlock from "./CodeBlock";
-import AgentEmbedSandbox from "../components/AgentEmbedSandbox.vue";
 import LazyMarkdownImage from "./LazyMarkdownImage";
 import type { MarkdownImagePreviewPayload } from "./MarkdownImage";
 import { stableMarkdownRuntimeKey } from "./markdown-runtime-key";
@@ -541,13 +540,6 @@ const BlockRenderer = defineComponent({
             ]))))),
           ]),
         ]);
-      }
-      if (block.type === "embed") {
-        return h(AgentEmbedSandbox, {
-          key: blockKey,
-          src: block.src,
-          isDark: blockProps.isDark,
-        });
       }
       if (block.type === "code") {
         return h(CodeBlock, {

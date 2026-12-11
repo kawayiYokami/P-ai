@@ -2605,8 +2605,6 @@
     "worktreeNewMissing": "請填寫基分支和工作樹名稱",
     "worktreeNewMissingTarget": "請選擇目標分支並填寫工作樹名稱",
     "worktreeNewFailed": "建立工作樹失敗：{message}",
-    "openInRightPanel": "在右欄開啟",
-    "interactiveHtmlTitle": "互動元件",
     "kanban": {
       "cardTitle": "議題看板",
       "cardEmptyAttention": "沒有需要你處理的事。",

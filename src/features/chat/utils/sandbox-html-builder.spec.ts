@@ -3,22 +3,19 @@ import {
   buildSandboxSrcdoc,
   isInteractiveHtmlLang,
   isPlainHtmlLang,
-  normalizeSandboxUrl,
 } from "./sandbox-html-builder";
 
 describe("isInteractiveHtmlLang", () => {
-  it("识别 html:interactive / html:preview / html:widget", () => {
-    expect(isInteractiveHtmlLang("html:interactive")).toBe(true);
-    expect(isInteractiveHtmlLang("HTML:Preview")).toBe(true);
-    expect(isInteractiveHtmlLang("html:widget")).toBe(true);
+  it("只识别 html-widget", () => {
+    expect(isInteractiveHtmlLang("html-widget")).toBe(true);
+    expect(isInteractiveHtmlLang("HTML-Widget")).toBe(true);
   });
 
   it("不识别普通 html 或其他语言", () => {
     expect(isInteractiveHtmlLang("html")).toBe(false);
     expect(isInteractiveHtmlLang("svg")).toBe(false);
     expect(isInteractiveHtmlLang("")).toBe(false);
-    expect(isInteractiveHtmlLang("htmlx:interactive")).toBe(false);
-    expect(isInteractiveHtmlLang("html:other")).toBe(false);
+    expect(isInteractiveHtmlLang("htmlx-widget")).toBe(false);
   });
 });
 
@@ -28,86 +25,52 @@ describe("isPlainHtmlLang", () => {
     expect(isPlainHtmlLang("HTM")).toBe(true);
   });
 
-  it("不识别 html:interactive", () => {
-    expect(isPlainHtmlLang("html:interactive")).toBe(false);
+  it("不识别 html-widget", () => {
+    expect(isPlainHtmlLang("html-widget")).toBe(false);
   });
 });
 
 describe("buildSandboxSrcdoc", () => {
-  const tokens = { "--color-base-100": "#ffffff", "--color-primary": "#3366ff" };
-
   it("为裸片段补齐文档骨架", () => {
-    const out = buildSandboxSrcdoc("<div>hi</div>", tokens, false);
+    const out = buildSandboxSrcdoc("<div>hi</div>");
     expect(out).toContain("<!DOCTYPE html>");
     expect(out).toContain("<div>hi</div>");
   });
 
-  it("注入 CSP meta", () => {
+  it("注入零外部依赖的 CSP", () => {
     const out = buildSandboxSrcdoc(
       '<!DOCTYPE html><html><head></head><body><p>x</p></body></html>',
-      tokens,
-      false,
     );
     expect(out).toContain("Content-Security-Policy");
     expect(out).toContain("default-src 'none'");
+    expect(out).toContain("script-src 'unsafe-inline'");
+    expect(out).not.toContain("https://");
   });
 
   it("替换已有 CSP meta", () => {
     const out = buildSandboxSrcdoc(
       '<html><head><meta http-equiv="Content-Security-Policy" content="default-src *"></head><body>x</body></html>',
-      tokens,
-      false,
     );
     expect(out).toContain("default-src 'none'");
     expect(out).not.toContain("default-src *");
   });
 
-  it("注入主题变量与明暗模式", () => {
-    const out = buildSandboxSrcdoc("<p>x</p>", tokens, true);
-    expect(out).toContain("--color-base-100: #ffffff");
-    expect(out).toContain("--color-primary: #3366ff");
-    expect(out).toContain('color-scheme: dark');
+  it("注入固定透明底座", () => {
+    const out = buildSandboxSrcdoc("<p>x</p>");
+    expect(out).toContain("color-scheme: light dark");
+    expect(out).toContain("background: transparent");
+    expect(out).toContain("font-size: ");
+    expect(out).toContain("13px;");
   });
 
-  it("注入 Bridge 脚本", () => {
-    const out = buildSandboxSrcdoc("<p>x</p>", tokens, false);
-    expect(out).toContain("pai-sandbox:resize");
+  it("注入 Bridge 脚本，高度与错误都用规范里的消息", () => {
+    const out = buildSandboxSrcdoc("<p>x</p>");
+    expect(out).toContain("widget-resize");
+    expect(out).toContain("widget-error");
     expect(out).toContain("data-pai-bridge");
   });
 
   it("空输入返回空串", () => {
-    expect(buildSandboxSrcdoc("   ", tokens, false)).toBe("");
-  });
-});
-
-describe("normalizeSandboxUrl", () => {
-  it("放行本机回环地址，端口与路径不限", () => {
-    expect(normalizeSandboxUrl("http://127.0.0.1:1420")).toBe("http://127.0.0.1:1420/");
-    expect(normalizeSandboxUrl("http://localhost:3000/app?x=1#y"))
-      .toBe("http://localhost:3000/app?x=1#y");
-    expect(normalizeSandboxUrl("  http://127.0.0.1:5173/  ")).toBe("http://127.0.0.1:5173/");
-  });
-
-  it("没写协议时按 http 补全，别把 localhost: 当成协议名", () => {
-    expect(normalizeSandboxUrl("127.0.0.1:1420")).toBe("http://127.0.0.1:1420/");
-    expect(normalizeSandboxUrl("localhost:8080")).toBe("http://localhost:8080/");
-  });
-
-  it("拒绝外网地址", () => {
-    expect(normalizeSandboxUrl("https://github.com")).toBeNull();
-    expect(normalizeSandboxUrl("http://github.com")).toBeNull();
-    expect(normalizeSandboxUrl("http://192.168.1.5:1420")).toBeNull();
-    // 长得像 loopback 的伪装域名不放行
-    expect(normalizeSandboxUrl("http://127.0.0.1.evil.com:1420")).toBeNull();
-    expect(normalizeSandboxUrl("http://localhost.evil.com")).toBeNull();
-  });
-
-  it("拒绝非 http 协议与无效输入", () => {
-    expect(normalizeSandboxUrl("file:///C:/Users/x/index.html")).toBeNull();
-    expect(normalizeSandboxUrl("javascript:alert(1)")).toBeNull();
-    expect(normalizeSandboxUrl("https://localhost:1420")).toBeNull();
-    expect(normalizeSandboxUrl("")).toBeNull();
-    expect(normalizeSandboxUrl("   ")).toBeNull();
-    expect(normalizeSandboxUrl("http://")).toBeNull();
+    expect(buildSandboxSrcdoc("   ")).toBe("");
   });
 });

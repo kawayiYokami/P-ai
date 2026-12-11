@@ -721,14 +721,6 @@ html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table td {
   margin: 0.25rem 0;
 }
 
-.ecall-markdown-content .ecall-md-sandbox-skeleton .ecall-sandbox-toolbar {
-  display: flex;
-  align-items: center;
-  padding: 0 0.1rem 0.2rem;
-  font-size: var(--app-text-caption-size, 0.72rem);
-  color: color-mix(in srgb, currentColor 65%, transparent);
-}
-
 .ecall-markdown-content .ecall-md-sandbox-skeleton .ecall-sandbox-skeleton-body {
   display: flex;
   align-items: center;

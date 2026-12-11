@@ -354,10 +354,7 @@
               <FileReaderHtmlPreview
                 :key="activeTab.path"
                 :code="activeTab.content"
-                :is-dark="markdownIsDark"
-                :title-text="activeTab.title"
                 :loading-text="t('fileReader.loadingFile')"
-                :reload-title="t('fileReader.refresh')"
                 :bare="bareHtmlPreview"
               />
             </div>
@@ -696,7 +693,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import {
   copyTransportChatImageToClipboard,
@@ -722,7 +719,6 @@ import { AppMarkdownRenderer, initKatex } from "../../chat/markdown";
 import ChatImagePreviewDialog from "../../chat/components/dialogs/ChatImagePreviewDialog.vue";
 import { useChatImagePreview } from "../../chat/composables/use-chat-image-preview";
 import { isAbsoluteLocalPath, isAssistantSpacePath, normalizeLocalLinkHref, parseLocalFileReference } from "../../chat/utils/local-link";
-import { CHAT_HTML_READER_KEY } from "../../chat/utils/chat-html-reader";
 import { Virtualizer } from "virtua/vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
@@ -1722,18 +1718,10 @@ function isGitInternalPath(path: string): boolean {
 
 const CHAT_IMAGE_PSEUDO_PREFIX = "chat-image:";
 
-/** 聊天里的交互组件卡片送进右栏：只带内存里的 html 源码，不对应磁盘文件 */
-const CHAT_HTML_PSEUDO_PREFIX = "chat-html:";
-
-// 右栏自己渲染 html / markdown 时不该再出现「在右栏打开」（点了还是这一栏），
-// 这里把聊天顶层下发的入口挡在面板外；面板内所有卡片都拿不到这个能力。
-provide(CHAT_HTML_READER_KEY, null);
-
 function isPseudoTabPath(path: string): boolean {
   const value = String(path || "").trim();
   return value.startsWith("git-diff:")
-    || value.startsWith(CHAT_IMAGE_PSEUDO_PREFIX)
-    || value.startsWith(CHAT_HTML_PSEUDO_PREFIX);
+    || value.startsWith(CHAT_IMAGE_PSEUDO_PREFIX);
 }
 
 function isChatImagePseudoPath(path: string): boolean {
@@ -2564,51 +2552,6 @@ async function openImageInReader(payload: {
     loading: false,
     error: "",
     mediaDataUrl: dataUrl,
-  };
-  tabs.value = [...tabs.value, tab];
-  activePath.value = pseudoPath;
-  scheduleAddressScrollStateUpdate();
-}
-
-/**
- * 在右栏打开聊天里的交互组件。
- *
- * 走 `chat-html:` 伪路径：html 源码从聊天消息里直接带过来（与卡片渲染的是同一份），
- * 不落盘、不读盘、不进已打开文件列表；同一段源码重复打开会命中同一个标签。
- * 渲染仍由 FileReaderHtmlPreview 走 InteractiveHtmlSandbox，源码/预览切换沿用 html kind 的既有逻辑。
- */
-async function openHtmlInReader(payload: {
-  code?: string;
-  title?: string;
-}): Promise<void> {
-  const code = String(payload?.code ?? "");
-  if (!code.trim()) return;
-  collapseDirectoryTreeForOverlayOpen();
-  const pseudoPath = `${CHAT_HTML_PSEUDO_PREFIX}${hashText(code)}`;
-  const title = String(payload?.title || "").trim() || t("chat.interactiveHtmlTitle");
-  const existing = tabs.value.find((tab) => tab.path === pseudoPath);
-  if (existing) {
-    existing.content = code;
-    existing.title = title;
-    activePath.value = pseudoPath;
-    replaceTabState(existing);
-    scheduleAddressScrollStateUpdate();
-    return;
-  }
-  const tab: FileTab = {
-    path: pseudoPath,
-    title,
-    extension: "html",
-    kind: "html",
-    content: code,
-    rawMode: false,
-    forcePlain: false,
-    virtualized: false,
-    totalLines: code.split("\n").length,
-    blockLineCount: 0,
-    loaded: true,
-    loading: false,
-    error: "",
   };
   tabs.value = [...tabs.value, tab];
   activePath.value = pseudoPath;
@@ -3587,7 +3530,6 @@ onBeforeUnmount(() => {
 defineExpose({
   openPath,
   openImageInReader,
-  openHtmlInReader,
   setActiveTab,
   closeTab,
   closeTabsToLeftOf,

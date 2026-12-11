@@ -26,10 +26,7 @@
       <FileReaderHtmlPreview
         v-if="view === 'html'"
         :code="htmlSource"
-        :is-dark="isDark"
-        title-text="demo.html"
         loading-text="正在准备沙箱"
-        reload-title="重新运行"
       />
       <FileReaderRawPreview
         v-else-if="view === 'source'"
@@ -47,7 +44,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { ref } from "vue";
 import FileReaderHtmlPreview from "./FileReaderHtmlPreview.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 import FileReaderMediaPreview from "./FileReaderMediaPreview.vue";
@@ -59,18 +56,7 @@ import FileReaderRawPreview from "./FileReaderRawPreview.vue";
  * 这里挂的就是面板里用的那三个组件，不是另写的复刻；
  * html 源里带 script 与 style，能直接看出脚本在沙箱里真跑起来了。
  */
-const props = withDefaults(defineProps<{ isDark?: boolean }>(), { isDark: undefined });
-
 const view = ref<"html" | "source" | "image">("html");
-
-/** 没显式传深色时按宿主主题猜一次，保证沙箱内的主题变量与面板一致 */
-const isDark = computed(() => {
-  if (typeof props.isDark === "boolean") return props.isDark;
-  if (typeof document === "undefined") return false;
-  const root = document.documentElement;
-  const themeId = `${root.getAttribute("data-theme") || ""} ${root.className || ""}`;
-  return /dark/i.test(themeId);
-});
 
 const htmlSource = `<!doctype html>
 <html lang="zh-CN">

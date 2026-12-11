@@ -9,15 +9,13 @@ import { normalizePath } from "./utils";
  */
 
 /**
- * 伪路径是合成标签，不对应磁盘文件：diff 标签是 `git-diff:...`，聊天图片是 `chat-image:...`，
- * 聊天里送进右栏的交互组件是 `chat-html:...`。
+ * 伪路径是合成标签，不对应磁盘文件：diff 标签是 `git-diff:...`，聊天图片是 `chat-image:...`。
  * 它们不进已打开文件列表、不落盘、不读盘、不监听目录。
  */
 function isPseudoSessionPath(path: string) {
   const value = String(path || "").trim();
   return value.startsWith("git-diff:")
-    || value.startsWith("chat-image:")
-    || value.startsWith("chat-html:");
+    || value.startsWith("chat-image:");
 }
 
 export function readFileReaderSessionState(storageKey: string, legacyStorageKey?: string): FileReaderSessionState {

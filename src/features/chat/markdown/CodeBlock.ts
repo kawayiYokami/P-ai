@@ -1,4 +1,4 @@
-import { computed, defineComponent, h, inject, onBeforeUnmount, ref, watch } from "vue";
+import { computed, defineComponent, h, onBeforeUnmount, ref, watch } from "vue";
 import { writeTransportClipboardText } from "../../../services/tauri-api";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import CodeBlockPreviewDialog from "../components/dialogs/CodeBlockPreviewDialog.vue";
@@ -6,7 +6,6 @@ import InteractiveHtmlSandbox from "../components/InteractiveHtmlSandbox.vue";
 import MermaidBlock from "./MermaidBlock";
 import { createHighlightStream } from "./streaming-highlight";
 import { isInteractiveHtmlLang, isPlainHtmlLang } from "../utils/sandbox-html-builder";
-import { CHAT_HTML_READER_KEY } from "../utils/chat-html-reader";
 
 const HIGHLIGHT_CACHE_MAX = 80;
 const highlightCache = new Map<string, string>();
@@ -48,8 +47,6 @@ const CodeBlock = defineComponent({
     const isInteractiveHtml = computed(() => isInteractiveHtmlLang(codeProps.lang));
     const isPlainHtml = computed(() => isPlainHtmlLang(codeProps.lang));
     const sandboxEnabled = ref(false);
-    // 「在右栏打开」由 ChatView 顶层提供；右栏自己渲染时拿不到（面板已 provide null）
-    const htmlReader = inject(CHAT_HTML_READER_KEY, null);
 
     async function highlightFull() {
       if (isMermaid.value || isInteractiveHtml.value) return;
@@ -263,13 +260,10 @@ const CodeBlock = defineComponent({
         });
       }
 
-      // ```html:interactive —— 交互式沙箱：流式期间展示骨架卡片，闭合后挂载沙箱
+      // ```html-widget —— 交互式沙箱：流式期间展示骨架卡片，闭合后挂载沙箱
       if (isInteractiveHtml.value || (isPlainHtml.value && sandboxEnabled.value)) {
         if (codeProps.streaming && isInteractiveHtml.value) {
           return h("div", { class: "ecall-md-sandbox-skeleton" }, [
-            h("div", { class: "ecall-sandbox-toolbar" }, [
-              h("span", { class: "ecall-sandbox-title" }, "正在编写交互组件…"),
-            ]),
             h("div", { class: "ecall-sandbox-skeleton-body" }, [
               h("span", { class: "ecall-sandbox-loading-dot" }),
             ]),
@@ -277,12 +271,8 @@ const CodeBlock = defineComponent({
         }
         return h(InteractiveHtmlSandbox, {
           code: codeProps.code,
-          isDark: codeProps.isDark,
           exitTitle: isInteractiveHtml.value ? "" : "返回代码",
           onExit: () => { sandboxEnabled.value = false; },
-          // 流式期间不给入口：此时卡片还没写完，送到右栏的会是一份残缺 html
-          openInReaderTitle: codeProps.streaming ? "" : (htmlReader?.label || ""),
-          onOpenInReader: () => { htmlReader?.open({ code: codeProps.code }); },
         });
       }
 

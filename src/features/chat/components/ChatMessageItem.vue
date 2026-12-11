@@ -2399,9 +2399,8 @@ function openAttachmentPath(path: string) {
   .ecall-md-code-block,
   .ecall-md-table-wrap,
   .ecall-md-mermaid-shell,
-  .ecall-sandbox-card,
+  .ecall-sandbox,
   .ecall-md-sandbox-skeleton,
-  .ecall-agent-embed-shell,
   .ecall-md-math-block
 ) {
   display: block;
@@ -2424,9 +2423,7 @@ function openAttachmentPath(path: string) {
 .ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-code-block),
 .ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table-wrap),
 .ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-mermaid-shell),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-sandbox-card),
 .ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-sandbox-skeleton),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-agent-embed-shell),
 .ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-math-block) {
   margin-left: -1rem;
   margin-right: -1rem;
@@ -2498,20 +2495,6 @@ function openAttachmentPath(path: string) {
   padding: 0.75rem 1rem;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-sandbox-card) {
-  margin-top: 0.6rem;
-  margin-bottom: 0.6rem;
-  border: 0;
-  border-top: 1px solid var(--ecall-bubble-floor-border);
-  border-bottom: 1px solid var(--ecall-bubble-floor-border);
-}
-
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-sandbox-toolbar),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-sandbox-stage) {
-  padding-left: 1rem;
-  padding-right: 1rem;
-}
-
 .ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-math-block) {
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
@@ -2523,9 +2506,7 @@ function openAttachmentPath(path: string) {
   .ecall-md-code-block,
   .ecall-md-table-wrap,
   .ecall-md-mermaid-shell,
-  .ecall-sandbox-card,
   .ecall-md-sandbox-skeleton,
-  .ecall-agent-embed-shell,
   .ecall-md-math-block
 )) {
   margin-top: -0.68rem;
@@ -2536,9 +2517,7 @@ function openAttachmentPath(path: string) {
   .ecall-md-code-block,
   .ecall-md-table-wrap,
   .ecall-md-mermaid-shell,
-  .ecall-sandbox-card,
   .ecall-md-sandbox-skeleton,
-  .ecall-agent-embed-shell,
   .ecall-md-math-block
 )) {
   margin-bottom: -0.68rem;
@@ -2549,9 +2528,7 @@ function openAttachmentPath(path: string) {
 .ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-code-block),
 .ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-table-wrap),
 .ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-mermaid-shell),
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-sandbox-card),
 .ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-sandbox-skeleton),
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-agent-embed-shell),
 .ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-math-block) {
   margin: 0.75rem 0;
   border-radius: var(--ecall-md-block-radius, 0.5rem);
