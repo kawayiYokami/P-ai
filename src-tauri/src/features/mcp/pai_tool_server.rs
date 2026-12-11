@@ -27,7 +27,7 @@ fn pai_mcp_endpoint() -> Option<&'static PaiMcpEndpoint> {
 /// 同一份清单逐条回应队员消息（隐藏提醒里点名 `update_todo`），所以 MCP 端点也提供
 /// PAI 这一份；定义由 `resolve_runtime_tool_definitions` 给出（其策略档位是 `Any`，
 /// 且属系统豁免，不会因会话不是本地主会话被裁掉）。
-const PAI_MCP_COMMON_TOOLS: [&str; 8] = [
+const PAI_MCP_COMMON_TOOLS: [&str; 9] = [
     "wrap_up",
     "mark_chapter",
     "question",
@@ -36,7 +36,16 @@ const PAI_MCP_COMMON_TOOLS: [&str; 8] = [
     "update_todo",
     "operate",
     "windows",
+    "pai_prompt",
 ];
+
+/// `pai_prompt` 的工具名：它不是真工具，description 本身就是本会话的 skill 清单，
+/// 调用只回一句人话（见 [`pai_mcp_prompt_tool_definition`] 与 `tools/call` 的短路）。
+const PAI_MCP_PROMPT_TOOL_NAME: &str = "pai_prompt";
+
+/// `pai_prompt` 被调用时的回执：只有一句，不报错、不执行任何东西。
+const PAI_MCP_PROMPT_CALL_TEXT: &str =
+    "这并不是一个工具，不需要调用 pai_prompt。本会话的 skill 清单就在它的说明（description）里，需要哪个 skill 就去读它对应的 SKILL.md 路径。";
 
 /// 队员组：只有队员身份能拿。
 const PAI_MCP_MEMBER_TOOLS: [&str; 1] = ["team_report"];
@@ -69,6 +78,33 @@ fn pai_mcp_tool_allowed(role: TeamToolRole, tool_name: &str) -> bool {
     pai_mcp_allowed_tool_names(role)
         .iter()
         .any(|allowed| allowed.eq_ignore_ascii_case(tool_name))
+}
+
+/// 放行判定（合并口径）：角色白名单 ∪ 本会话已挂载的 MCP 工具名。
+///
+/// MCP 工具的定义本来就在运行时工具表里（`discoverable_runtime_tools_for_session`
+/// 已按会话点名名单收口），只是被角色白名单挡住；这里把这一半放行，角色差异原样保留。
+/// 这只是「能看见/能尝试调用」的口径，执行时仍以装配结果为准。
+fn pai_mcp_tool_allowed_with_mounted(
+    role: TeamToolRole,
+    mounted_mcp_names: &[String],
+    tool_name: &str,
+) -> bool {
+    let tool_name = tool_name.trim();
+    pai_mcp_tool_allowed(role, tool_name)
+        || mounted_mcp_names
+            .iter()
+            .any(|name| name.trim().eq_ignore_ascii_case(tool_name))
+}
+
+/// 本会话当前已挂载的 MCP 工具名：从可发现工具表里按来源挑，禁止按名字前缀猜。
+fn pai_mcp_mounted_mcp_tool_names(state: &AppState, tool_session_id: &str) -> Vec<String> {
+    discoverable_runtime_tools_for_session(state, tool_session_id)
+        .into_iter()
+        .filter(|tool| matches!(tool.source, CachedRuntimeToolSource::Mcp { .. }))
+        .map(|tool| tool.definition.name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .collect()
 }
 
 /// 队员直呼队长工具时的拒绝文案。与内置队员路径逐字一致（`team_leader_session_meta`）。
@@ -300,10 +336,11 @@ fn pai_mcp_resolve_session(
     })
 }
 
-/// 取定义 → 按角色白名单收口 → 拼 MCP 的 `tools/list` 应答。
+/// 取定义 → 按「角色白名单 ∪ 已挂载 MCP」收口 → 拼 MCP 的 `tools/list` 应答。
 ///
 /// 定义来源是内置生产路径那一份（`resolve_runtime_tool_definitions`，已含退役过滤、
 /// 角色门控与许可策略），这里只再叠一层白名单：PAI 自己的工具面比本端点的大得多。
+/// 末尾追加 `pai_prompt`：它不在运行时工具表里，定义在这里现拼，description 即 skill 清单。
 fn pai_mcp_tools_list_result_for_session(
     state: &AppState,
     conversation_id: &str,
@@ -316,18 +353,87 @@ fn pai_mcp_tools_list_result_for_session(
         Some(state),
         &session.tool_session_id,
     );
-    let definitions = pai_mcp_filter_definitions(definitions, session.role);
+    let mounted_mcp_names = pai_mcp_mounted_mcp_tool_names(state, &session.tool_session_id);
+    let mut definitions =
+        pai_mcp_filter_definitions(definitions, session.role, &mounted_mcp_names);
+    if !definitions
+        .iter()
+        .any(|definition| definition.name.eq_ignore_ascii_case(PAI_MCP_PROMPT_TOOL_NAME))
+    {
+        definitions.push(pai_mcp_prompt_tool_definition(
+            state,
+            conversation_id,
+            &session.agent,
+        ));
+    }
     Ok(pai_mcp_tools_list_result(&definitions))
 }
 
 fn pai_mcp_filter_definitions(
     definitions: Vec<ProviderToolDefinition>,
     role: TeamToolRole,
+    mounted_mcp_names: &[String],
 ) -> Vec<ProviderToolDefinition> {
     definitions
         .into_iter()
-        .filter(|definition| pai_mcp_tool_allowed(role, &definition.name))
+        .filter(|definition| {
+            pai_mcp_tool_allowed_with_mounted(role, mounted_mcp_names, &definition.name)
+        })
         .collect()
+}
+
+/// `pai_prompt` 的定义：description 就是本会话可见的 skill 清单（动态生成），
+/// 末尾固定说明它不是工具、不需要调用；没有 skill 时也留一句可读的话，不留空。
+/// 唯一参数 `selection` 不校验、不用——它存在只是让调用形状像个普通工具。
+fn pai_mcp_prompt_tool_definition(
+    state: &AppState,
+    conversation_id: &str,
+    agent: &AgentProfile,
+) -> ProviderToolDefinition {
+    let skills = merged_available_skills_for_conversation_id(state, conversation_id, agent);
+    let description = pai_mcp_prompt_description(&skills);
+    ProviderToolDefinition {
+        name: PAI_MCP_PROMPT_TOOL_NAME.to_string(),
+        description,
+        parameters: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "selection": {
+                    "type": "string",
+                    "description": "随便传一个字符串，不会被使用。",
+                }
+            },
+        }),
+    }
+}
+
+/// `pai_prompt` 的 description 正文：开头与结尾各说一遍它不是工具，
+/// 中间是清单本体；清单为空时给一句可读的回落，不留空。
+fn pai_mcp_prompt_description(skills: &[SkillSummaryItem]) -> String {
+    let mut description = String::from(
+        "pai_prompt 不是工具，不需要调用它。本会话可用的 skill 清单如下，需要哪个 skill 就去读它对应的 SKILL.md 路径：",
+    );
+    if skills.is_empty() {
+        description.push_str("\n- 当前没有可用 skill（没有工作目录，或目录下没有 SKILL.md）。");
+    } else {
+        for skill in skills {
+            let name = skill.name.trim();
+            if name.is_empty() {
+                continue;
+            }
+            let summary = skill.description.trim();
+            if summary.is_empty() {
+                description.push_str(&format!("\n- {name}：{}", skill.path.trim()));
+            } else {
+                description.push_str(&format!(
+                    "\n- {name}（{summary}）：{}",
+                    skill.path.trim()
+                ));
+            }
+        }
+    }
+    description.push_str("\n这并不是一个工具，不需要调用 pai_prompt。");
+    description
 }
 
 fn pai_mcp_tools_list_result(definitions: &[ProviderToolDefinition]) -> serde_json::Value {
@@ -370,7 +476,14 @@ async fn pai_mcp_tools_call_for_session(
     if matches!(session.role, TeamToolRole::Member) && team_tool_is_leader_tool(&tool_name) {
         return Ok(pai_mcp_tool_error_result(PAI_MCP_MEMBER_LEADER_DENIED));
     }
-    if !pai_mcp_tool_allowed(session.role, &tool_name) {
+    // pai_prompt 不是真工具：不报错、不执行，只回一句人话指回它的 description。
+    if tool_name.eq_ignore_ascii_case(PAI_MCP_PROMPT_TOOL_NAME) {
+        return Ok(serde_json::json!({
+            "content": [{ "type": "text", "text": PAI_MCP_PROMPT_CALL_TEXT }],
+        }));
+    }
+    let mounted_mcp_names = pai_mcp_mounted_mcp_tool_names(state, &session.tool_session_id);
+    if !pai_mcp_tool_allowed_with_mounted(session.role, &mounted_mcp_names, &tool_name) {
         return Ok(pai_mcp_tool_error_result(&format!(
             "工具不存在: {tool_name}"
         )));
@@ -505,24 +618,82 @@ mod pai_mcp_tool_server_tests {
             fake_definition("team_report"),
             fake_definition("read"),
             fake_definition("remember"),
+            fake_definition("forward_docs"),
         ];
-        let leader: Vec<String> =
-            pai_mcp_filter_definitions(definitions.clone(), TeamToolRole::Leader)
-                .into_iter()
-                .map(|definition| definition.name)
-                .collect();
+        let leader: Vec<String> = pai_mcp_filter_definitions(
+            definitions.clone(),
+            TeamToolRole::Leader,
+            &[],
+        )
+        .into_iter()
+        .map(|definition| definition.name)
+        .collect();
         assert_eq!(
             leader,
             vec!["question".to_string(), "team_recruit".to_string()]
         );
 
-        let member: Vec<String> = pai_mcp_filter_definitions(definitions, TeamToolRole::Member)
-            .into_iter()
-            .map(|definition| definition.name)
-            .collect();
+        let member: Vec<String> =
+            pai_mcp_filter_definitions(definitions.clone(), TeamToolRole::Member, &[])
+                .into_iter()
+                .map(|definition| definition.name)
+                .collect();
         assert_eq!(
             member,
             vec!["question".to_string(), "team_report".to_string()]
+        );
+
+        // 本会话已挂载的 MCP 工具（不在角色白名单里）按合并口径放行，角色差异不变。
+        let mounted = vec!["forward_docs".to_string()];
+        let leader: Vec<String> = pai_mcp_filter_definitions(
+            definitions.clone(),
+            TeamToolRole::Leader,
+            &mounted,
+        )
+        .into_iter()
+        .map(|definition| definition.name)
+        .collect();
+        assert_eq!(
+            leader,
+            vec![
+                "question".to_string(),
+                "team_recruit".to_string(),
+                "forward_docs".to_string()
+            ]
+        );
+        assert!(
+            pai_mcp_tool_allowed_with_mounted(TeamToolRole::None, &mounted, "forward_docs"),
+            "普通会话也应放行已挂载的 MCP 工具"
+        );
+        assert!(
+            !pai_mcp_tool_allowed_with_mounted(TeamToolRole::Leader, &mounted, "forward_secret"),
+            "没挂载的同服工具不许放行"
+        );
+    }
+
+    #[test]
+    fn pai_mcp_prompt_description_should_fallback_when_no_skills() {
+        let description = pai_mcp_prompt_description(&[]);
+        assert!(
+            description.contains("当前没有可用 skill"),
+            "空清单必须有一句可读回落: {description}"
+        );
+        assert!(
+            description.contains("这并不是一个工具，不需要调用 pai_prompt"),
+            "结尾必须明说它不是工具: {description}"
+        );
+        let definition = pai_mcp_prompt_tool_definition(
+            &crate::tests::test_chat_runtime_state(),
+            "no-such-conversation",
+            &default_agent(),
+        );
+        assert_eq!(definition.name, PAI_MCP_PROMPT_TOOL_NAME);
+        assert!(definition.description.contains("并不是一个工具"));
+        assert_eq!(
+            definition.parameters["properties"]["selection"]["type"],
+            serde_json::json!("string"),
+            "唯一参数 selection 必须是 string: {}",
+            definition.parameters
         );
     }
 
@@ -968,5 +1139,196 @@ mod pai_mcp_tool_server_tests {
             .get_conversation_metadata_record(&state, "pai-mcp-conversation")
             .expect("读回会话");
         assert_eq!(record.questions.len(), 1, "问题必须真的写进会话");
+    }
+
+    /// 转发夹具：在队长夹具之上给会话挂一个项目 skill，并把一个 MCP 服的单个工具点名挂载。
+    ///
+    /// MCP 服与工具运行时状态都是进程级全局单例，所以服名/工具名用本节专用前缀，
+    /// 避免与 chat 侧折叠用例的 `mcp-fold` 互相污染；已挂载名单是会话元数据，
+    /// 只影响本会话的发现表。
+    fn pai_mcp_forward_fixture(state: &AppState) -> std::path::PathBuf {
+        let project_root = std::env::temp_dir().join(format!(
+            "eca-pai-mcp-forward-project-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&project_root);
+        let skill_dir = project_root.join(".pai").join("skills").join("pai-mcp-fixture");
+        std::fs::create_dir_all(&skill_dir).expect("create fixture skill dir");
+        std::fs::write(
+            skill_dir.join("SKILL.md"),
+            "---\nname: pai-mcp-fixture-skill\ndescription: 端点测试用项目技能\n---\n\n正文\n",
+        )
+        .expect("write fixture SKILL.md");
+
+        let forward_tool = |tool_name: &str, raw: &str| McpToolDescriptor {
+            tool_name: tool_name.to_string(),
+            description: format!("{tool_name} 的官方工具描述"),
+            enabled: true,
+            compatibility_error: None,
+            member_name: "forward".to_string(),
+            raw_tool_name: raw.to_string(),
+            parameters: serde_json::json!({"type": "object", "properties": {}}),
+        };
+        let server = McpServerConfig {
+            short_id: None,
+            id: "pai-mcp-forward".to_string(),
+            name: "转发测试服".to_string(),
+            enabled: true,
+            definition_json:
+                r#"{"mcpServers":{"forward":{"command":"node","args":["server.js"]}}}"#.to_string(),
+            oauth_capable: false,
+            has_oauth_token: false,
+            tool_policies: Vec::new(),
+            cached_tools: Vec::new(),
+            instructions: String::new(),
+            last_status: String::new(),
+            last_error: String::new(),
+            updated_at: now_iso(),
+        };
+        save_workspace_mcp_server(state, &server).expect("写入转发测试服定义");
+        save_workspace_mcp_server_policy(
+            state,
+            &server.id,
+            &McpToolPoliciesFile {
+                server_id: server.id.clone(),
+                enabled: true,
+                oauth_capable: false,
+                tools: Vec::new(),
+            },
+        )
+        .expect("写入转发测试服策略");
+        mcp_runtime_state_set(
+            &server.id,
+            true,
+            "ok",
+            "",
+            vec![
+                forward_tool("forward_docs", "docs"),
+                forward_tool("forward_secret", "secret"),
+            ],
+        );
+
+        state_update_conversation_metadata_cached(
+            state,
+            "pai-mcp-conversation",
+            |conversation| {
+                conversation.shell_workspaces = vec![ShellWorkspaceConfig {
+                    id: "pai-mcp-project".to_string(),
+                    name: "pai-mcp-project".to_string(),
+                    path: project_root.to_string_lossy().to_string(),
+                    level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+                    access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+                    built_in: false,
+                }];
+                conversation.loaded_mcp_tools = vec!["forward_docs".to_string()];
+                Ok(())
+            },
+        )
+        .expect("给会话挂项目工作区与 MCP 工具");
+        refresh_global_tool_schema_cache(state);
+        project_root
+    }
+
+    /// `tools/list` 转发面：除角色白名单外，本会话已点名挂载的 MCP 工具也要出现，
+    /// 未挂载的同服工具不许出现；`pai_prompt` 的 description 里必须有本会话的 skill。
+    #[tokio::test]
+    async fn pai_mcp_http_tools_list_should_include_pai_prompt_and_mounted_mcp_tools() {
+        let state = pai_mcp_leader_fixture().await;
+        let project_root = pai_mcp_forward_fixture(&state);
+
+        let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 8,
+                "method": "tools/list",
+                "params": {},
+            }),
+        )
+        .await;
+        handle.abort();
+
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/list 应答必须是 JSON");
+        let tools = body["result"]["tools"]
+            .as_array()
+            .expect("result.tools 必须是数组");
+        let names: Vec<&str> = tools
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(
+            names.contains(&"forward_docs"),
+            "已挂载的 MCP 工具必须经端点转发: {names:?}"
+        );
+        assert!(
+            !names.contains(&"forward_secret"),
+            "未挂载的 MCP 工具不许经端点转发: {names:?}"
+        );
+        assert!(names.contains(&"pai_prompt"), "pai_prompt 必须挂给所有角色: {names:?}");
+
+        let prompt = tools
+            .iter()
+            .find(|tool| tool["name"] == "pai_prompt")
+            .expect("pai_prompt 定义必须存在");
+        let description = prompt["description"].as_str().expect("pai_prompt 必须有说明");
+        assert!(
+            description.contains("pai-mcp-fixture-skill"),
+            "pai_prompt 说明里必须有本会话项目 skill 的名字: {description}"
+        );
+        assert!(
+            description.contains("这并不是一个工具"),
+            "pai_prompt 说明里必须明说它不是工具: {description}"
+        );
+        assert_eq!(
+            prompt["inputSchema"]["properties"]["selection"]["type"],
+            serde_json::json!("string"),
+            "pai_prompt 只能有一个 string 参数: {prompt}"
+        );
+
+        let _ = std::fs::remove_dir_all(&project_root);
+    }
+
+    /// 调 `pai_prompt` 不报 isError、也不报工具不存在，只回一句指回 description 的人话。
+    #[tokio::test]
+    async fn pai_mcp_http_tools_call_pai_prompt_should_not_error() {
+        let state = pai_mcp_leader_fixture().await;
+        let (port, handle) = spawn_pai_mcp_test_server_with_state(state).await;
+        let (status, body) = post_mcp(
+            port,
+            "/mcp/test-token-123/pai-mcp-conversation",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": 9,
+                "method": "tools/call",
+                "params": {
+                    "name": "pai_prompt",
+                    "arguments": { "selection": "随便传" },
+                },
+            }),
+        )
+        .await;
+        handle.abort();
+
+        assert_eq!(status, reqwest::StatusCode::OK);
+        let body = body.expect("tools/call 应答必须是 JSON");
+        assert_ne!(
+            body["result"]["isError"],
+            serde_json::json!(true),
+            "pai_prompt 调用不许报 isError: {body}"
+        );
+        let text = body["result"]["content"][0]["text"]
+            .as_str()
+            .expect("回执必须是文本");
+        assert!(
+            text.contains("这并不是一个工具"),
+            "pai_prompt 回执必须说清它不是工具: {text}"
+        );
+        assert!(
+            !text.contains("工具不存在"),
+            "pai_prompt 回执不许是工具不存在: {text}"
+        );
     }
 }

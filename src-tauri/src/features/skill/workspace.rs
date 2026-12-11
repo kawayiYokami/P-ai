@@ -958,6 +958,35 @@ fn merged_available_skills(
     merge_skill_lists(global, project)
 }
 
+/// 按 `conversation_id` 取本会话可用的 skill（与 [`merged_available_skills`] 同一份清单）。
+///
+/// 给只持有会话 id 的调用方用（如 MCP 端点）：只读会话元数据、不整读消息——
+/// 项目 skill 的扫描只用会话 id 与主工作目录，两样都在元数据里，
+/// 转出来的 `Conversation` 消息为空、这里也不会去碰它。会话读不到时回空清单，
+/// 不拿别的会话的清单顶替。
+pub(crate) fn merged_available_skills_for_conversation_id(
+    state: &AppState,
+    conversation_id: &str,
+    agent: &AgentProfile,
+) -> Vec<SkillSummaryItem> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Vec::new();
+    }
+    match state_read_conversation_metadata_cached(state, conversation_id) {
+        Ok(meta) => {
+            let conversation = meta.into_conversation(Vec::new());
+            merged_available_skills(state, &conversation, agent)
+        }
+        Err(err) => {
+            runtime_log_debug(format!(
+                "[工具] 技能工作区 按会话读取元数据失败，本次回空清单 会话={conversation_id} 原因={err}"
+            ));
+            Vec::new()
+        }
+    }
+}
+
 /// 常驻 skill 全文注入（结论 24）：把这些 SKILL.md 的正文整段拼进该人格系统提示词，模型无需读文件。
 /// skill 不在或未启用（或权限不允许）时直接跳过，不阻断装配。
 pub(crate) fn build_resident_skill_fulltext_block(
