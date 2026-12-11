@@ -18419,10 +18419,12 @@
     }
 
     #[test]
-    fn team_tools_should_stay_mounted_when_roster_has_active_member() {
+    fn team_tools_should_stay_mounted_even_without_roster() {
+        // 队长工具按身份挂，不按名册内容增减：名册为空时撤下 team_send / team_read /
+        // team_model / team_dismiss_member，模型就只能答「没有这个工具」，组队之前
+        // 根本查不到也推不了模型。
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-legacy-roster");
-        recruit_member(&state, &leader.id, "李工");
 
         let tools = mounted_team_tools(&team_assembly(&state, &team_session_id(&leader.id)));
         for name in [
@@ -18431,45 +18433,17 @@
             "team_send",
             "team_read",
             "team_model",
+            "team_dismiss_member",
         ] {
             assert!(
                 tools.iter().any(|item| item == name),
-                "名册有人时应按名册与身份保留 {name}：{tools:?}"
+                "名册为空时队长工具也应常驻：缺 {name}（{tools:?}）"
             );
         }
         assert!(
             !tools.iter().any(|item| item == "team_report"),
             "队长会话不该有 team_report：{tools:?}"
         );
-    }
-
-    #[test]
-    fn team_recruit_should_invalidate_assembly_within_same_dispatch() {
-        // 钉住时序：装配一轮只做一次。招募成功后必须先作废装配，下一次请求前重建，
-        // 模型才能在同一次调度里看到 team_send / team_read / team_model。
-        // 漏掉失效这一步，表现就是「名册里明明有人，却怎么也调不到 team_send」。
-        let state = team_test_state();
-        let leader = persist_team_leader(&state, "conversation-recruit-stale");
-        let has = |tools: &[String], name: &str| tools.iter().any(|item| item == name);
-        let roster_tool_names = ["team_send", "team_read", "team_model"];
-
-        let before = mounted_team_tools(&team_assembly(&state, &team_session_id(&leader.id)));
-        for name in roster_tool_names {
-            assert!(!has(&before, name), "名册为空时不该有 {name}：{before:?}");
-        }
-
-        recruit_member(&state, &leader.id, "李工");
-
-        // 修复前这一条不成立：招募成功却没人作废装配，本次调度后续请求全用旧快照。
-        assert!(
-            tool_result_invalidates_tool_assembly("team_recruit"),
-            "招募成功后必须作废本轮装配，否则本次调度里后续请求仍然看不到名册工具"
-        );
-
-        let after = mounted_team_tools(&team_assembly(&state, &team_session_id(&leader.id)));
-        for name in roster_tool_names {
-            assert!(has(&after, name), "招募后重建装配应挂上 {name}：{after:?}");
-        }
     }
 
     #[test]

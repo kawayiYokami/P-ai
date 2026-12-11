@@ -1038,7 +1038,11 @@ fn discoverable_runtime_tools_for_session(
         TeamToolRole::Leader => {
             // 看板与名册开关无关，只看会话本身是不是本地主会话。
             let kanban_allowed = team_session_allows_kanban(state, tool_session_id);
-            if let Some(flags) = team_leader_mount_flags(state, tool_session_id) {
+            if team_leader_mount_flags(state, tool_session_id).is_some() {
+                // 队长工具一律常驻，不按名册内容增减：名册为空时撤下 team_send /
+                // team_read / team_model / team_dismiss_member，会让模型在队伍建好之前
+                // 完全看不到这些工具（用户问「有没有模型工具」只能答没有）。名册为空
+                // 是调用期条件，由执行函数返回「先用 team_recruit 招人」，不靠改工具表表达。
                 discoverable_tools.retain(|tool| {
                     let name = tool.definition.name.trim();
                     if name.eq_ignore_ascii_case("submit_discussion") {
@@ -1050,23 +1054,7 @@ fn discoverable_runtime_tools_for_session(
                     {
                         return kanban_allowed;
                     }
-                    if name.eq_ignore_ascii_case(TEAM_MEMBER_TOOL_NAME) {
-                        return false;
-                    }
-                    if name.eq_ignore_ascii_case("team_info")
-                        || name.eq_ignore_ascii_case("team_candidates")
-                        || name.eq_ignore_ascii_case("team_recruit")
-                    {
-                        return true;
-                    }
-                    if name.eq_ignore_ascii_case("team_send")
-                        || name.eq_ignore_ascii_case("team_read")
-                        || name.eq_ignore_ascii_case("team_model")
-                        || name.eq_ignore_ascii_case("team_dismiss_member")
-                    {
-                        return flags.has_active_member;
-                    }
-                    true
+                    !name.eq_ignore_ascii_case(TEAM_MEMBER_TOOL_NAME)
                 });
             } else {
                 discoverable_tools.retain(|tool| {

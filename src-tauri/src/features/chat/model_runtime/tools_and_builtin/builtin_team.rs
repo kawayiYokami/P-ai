@@ -729,12 +729,7 @@ fn team_find_active_member_by_role(
 }
 
 
-/// 队长挂载位的名册快照：装配处按这个细粒度过滤。
-struct TeamLeaderMount {
-    has_active_member: bool,
-}
-
-fn team_leader_mount_flags(state: &AppState, session_id: &str) -> Option<TeamLeaderMount> {
+fn team_leader_mount_flags(state: &AppState, session_id: &str) -> Option<()> {
     let conversation_id = team_session_conversation_id(session_id).ok()?;
     team_leader_mount_for_conversation(state, &conversation_id)
 }
@@ -747,7 +742,7 @@ fn team_leader_mount_flags(state: &AppState, session_id: &str) -> Option<TeamLea
 fn team_leader_mount_for_conversation(
     state: &AppState,
     conversation_id: &str,
-) -> Option<TeamLeaderMount> {
+) -> Option<()> {
     let conversation_id = conversation_id.trim();
     if conversation_id.is_empty() {
         return None;
@@ -761,9 +756,7 @@ fn team_leader_mount_for_conversation(
     if !conversation_meta_can_own_team_roster(state, &meta) {
         return None;
     }
-    Some(TeamLeaderMount {
-        has_active_member: team_has_active_member(&meta.team),
-    })
+    Some(())
 }
 
 /// 这条会话是不是队长会话。托管技能的注入条件用这一个判据。

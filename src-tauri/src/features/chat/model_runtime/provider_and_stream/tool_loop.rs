@@ -118,14 +118,10 @@ struct PreparedToolCallBatch {
 
 /// 成功执行后会改变「本会话该挂哪些工具」的判定输入，必须作废本轮装配。
 ///
-/// 装配一轮只做一次。名册为空还是有在队队员，决定 team_send / team_read /
-/// team_model 是否挂载；招募之后不重建，模型在本次调度里就只能看到旧快照
-/// ——「刚招到人，却怎么也调不到 team_send」就是这个表现。
+/// 装配一轮只做一次，而 `get_tool` 会把一个折叠的 MCP 工具放进下一轮的工具表；
+/// 不重建，模型在同一次调度里看不到刚拿到的那件工具。
 fn tool_result_invalidates_tool_assembly(tool_name: &str) -> bool {
-    let name = tool_name.trim();
-    name.eq_ignore_ascii_case(GETTOOL_TOOL_NAME)
-        // 名册：招募让空名册变成有名册。
-        || name.eq_ignore_ascii_case("team_recruit")
+    tool_name.trim().eq_ignore_ascii_case(GETTOOL_TOOL_NAME)
 }
 
 fn tool_result_history_event(
@@ -1188,15 +1184,9 @@ mod tool_loop_tests {
     }
 
     #[test]
-    fn roster_changing_tools_should_invalidate_tool_assembly() {
-        // 装配一轮只做一次：招募后名册从空变有，team_send / team_read /
-        // team_model 才该出现；不失效装配，模型在本次调度里就永远看不到它们。
-        for name in ["team_recruit", "TEAM_RECRUIT"] {
-            assert!(
-                tool_result_invalidates_tool_assembly(name),
-                "{name} 会改变名册，成功后必须重建装配"
-            );
-        }
+    fn get_tool_should_invalidate_tool_assembly() {
+        // 装配一轮只做一次：get_tool 之后折叠的 MCP 工具才进工具表；不失效装配，
+        // 模型在本次调度里就永远看不到它刚拿到的那件工具。
         assert!(tool_result_invalidates_tool_assembly(GETTOOL_TOOL_NAME));
         // 只读工具与消息类工具不改判定输入，重建纯属浪费。
         for name in [
