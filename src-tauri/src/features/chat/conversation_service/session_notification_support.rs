@@ -202,6 +202,8 @@ struct SessionNotificationDispatchRequest {
     body: String,
     message: ChatMessage,
     action: String,
+    /// 本地会话入队时使用的队列模式：引导会激活主助理，提醒只落历史。
+    queue_mode: ChatQueueMode,
 }
 
 fn session_notification_body_preview(body: &str) -> String {
@@ -288,12 +290,47 @@ fn enqueue_system_user_forward(
     text: &str,
     action: &str,
 ) -> Result<(), String> {
-    enqueue_session_notification_dispatch(
+    enqueue_system_user_forward_with_mode(
+        state,
+        target_conversation_id,
+        text,
+        action,
+        ChatQueueMode::Guided,
+    )
+}
+
+/// 只留痕不激活：与引导同形入队并落历史，但不激活主助理，也不参与打断与让位判据。
+///
+/// 后台终端写回用它——任务结束时用户要的是「能查到结果」，不是被助手主动接话。
+fn enqueue_system_user_forward_as_reminder(
+    state: &AppState,
+    target_conversation_id: &str,
+    text: &str,
+    action: &str,
+) -> Result<(), String> {
+    enqueue_system_user_forward_with_mode(
+        state,
+        target_conversation_id,
+        text,
+        action,
+        ChatQueueMode::Reminder,
+    )
+}
+
+fn enqueue_system_user_forward_with_mode(
+    state: &AppState,
+    target_conversation_id: &str,
+    text: &str,
+    action: &str,
+    queue_mode: ChatQueueMode,
+) -> Result<(), String> {
+    enqueue_session_notification_dispatch_with_mode(
         state,
         target_conversation_id,
         text,
         &build_session_notification_message(text),
         action,
+        queue_mode,
     )
 }
 
@@ -303,6 +340,24 @@ fn enqueue_session_notification_dispatch(
     body: &str,
     message: &ChatMessage,
     action: &str,
+) -> Result<(), String> {
+    enqueue_session_notification_dispatch_with_mode(
+        state,
+        target_conversation_id,
+        body,
+        message,
+        action,
+        ChatQueueMode::Guided,
+    )
+}
+
+fn enqueue_session_notification_dispatch_with_mode(
+    state: &AppState,
+    target_conversation_id: &str,
+    body: &str,
+    message: &ChatMessage,
+    action: &str,
+    queue_mode: ChatQueueMode,
 ) -> Result<(), String> {
     let normalized_target_conversation_id = target_conversation_id.trim();
     let sender = session_notification_dispatch_sender()?;
@@ -318,6 +373,7 @@ fn enqueue_session_notification_dispatch(
             body: body.to_string(),
             message: message.clone(),
             action: action.to_string(),
+            queue_mode,
         })
         .map_err(|err| format!("投递会话通知入队失败: {err}"))?;
     runtime_log_info(format!(
@@ -403,16 +459,18 @@ async fn process_session_notification_dispatch_request(
         .clone()
         .or_else(|| Some(target_conversation_id.clone()));
     runtime_context.executor_agent_id = Some(conversation.agent_id.clone());
+    // 只有引导会开新回合；提醒只落历史，用户回来看得到，但助手不会被激活接话。
+    let activate_assistant = request.queue_mode == ChatQueueMode::Guided;
     let event = ChatPendingEvent {
         id: format!("session-notification-{}", Uuid::new_v4()),
         conversation_id: target_conversation_id.clone(),
         created_at: now_iso(),
         created_at_ms: now_unix_ms(),
         source: ChatEventSource::System,
-        queue_mode: ChatQueueMode::Guided,
+        queue_mode: request.queue_mode,
         held: false,
         messages: vec![request.message.clone()],
-        activate_assistant: true,
+        activate_assistant,
         assistant_message_id: None,
         session_info: ChatSessionInfo {
             agent_id: conversation.agent_id.clone(),

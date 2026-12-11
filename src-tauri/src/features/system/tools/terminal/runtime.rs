@@ -570,7 +570,8 @@ fn terminal_background_shell_writeback(
         terminal_path_for_user(&task.log_path),
     );
     let body = format_system_user_fold(title, &detail);
-    if let Err(err) = enqueue_system_user_forward(
+    // 后台终端收尾只留痕：结果落进历史供随时查，但不激活主助理替用户接话。
+    if let Err(err) = enqueue_system_user_forward_as_reminder(
         state,
         &task.conversation_id,
         &body,
