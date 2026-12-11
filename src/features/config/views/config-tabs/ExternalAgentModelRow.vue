@@ -1,5 +1,5 @@
 <template>
-  <div class="flex flex-col gap-1.5 border-t border-base-300/60 pt-2.5" data-external-model-row>
+  <div class="flex flex-col gap-1.5" data-external-model-row>
     <!-- 加载态只管这一行，不挡开关 -->
     <div v-if="loading" class="flex items-center gap-1.5 text-caption text-base-content/50">
       <span class="loading loading-spinner loading-xs"></span>

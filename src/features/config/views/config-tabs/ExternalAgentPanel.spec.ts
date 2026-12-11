@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createApp, h, nextTick, reactive, type VNode } from "vue";
 import { i18n } from "../../../../i18n";
-import type { ExternalAgentScanItem } from "../../../../types/app";
+import type { ExternalAgentModelDiscovery, ExternalAgentScanItem } from "../../../../types/app";
 
 vi.mock("../../../../services/tauri-api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../../services/tauri-api")>();
@@ -12,11 +12,24 @@ vi.mock("../../../../services/tauri-api", async (importOriginal) => {
     // 面板走的是「发现并写回配置」这一条：只发现不落盘的那个命令它不再调用
     refreshExternalAgentModels: vi.fn(async () => ({ supported: false, models: [] })),
     setExternalAgentEnabled: vi.fn(async () => undefined),
+    updateExternalAgentCli: vi.fn(async () => ({
+      upgraded: false,
+      message: "",
+      info: {
+        program: "",
+        installedVersion: "",
+        latestVersion: "",
+        updateCommand: "",
+        canUpdate: false,
+        unsupportedReason: "",
+        admin: false,
+      },
+    })),
   };
 });
 
 import ExternalAgentPanel from "./ExternalAgentPanel.vue";
-import { refreshExternalAgentModels } from "../../../../services/tauri-api";
+import { refreshExternalAgentModels, updateExternalAgentCli } from "../../../../services/tauri-api";
 import { externalAgentCacheKey } from "./external-agent-key";
 import { resetExternalAgentModelCache } from "./external-agent-model-cache";
 
@@ -38,9 +51,39 @@ beforeEach(() => {
   resetExternalAgentModelCache();
   refreshMock.mockReset();
   refreshMock.mockResolvedValue({ supported: false, models: [] });
+  updateMock.mockReset();
+  updateMock.mockResolvedValue({
+    upgraded: false,
+    message: "",
+    info: {
+      program: "",
+      installedVersion: "",
+      latestVersion: "",
+      updateCommand: "",
+      canUpdate: false,
+      unsupportedReason: "",
+      admin: false,
+    },
+  });
 });
 
 const refreshMock = vi.mocked(refreshExternalAgentModels);
+const updateMock = vi.mocked(updateExternalAgentCli);
+
+/** 一次「检查」返回的发现结果：版本六项默认空 = 未检查，用例按需覆盖。 */
+function discovery(overrides: Partial<ExternalAgentModelDiscovery> = {}): ExternalAgentModelDiscovery {
+  return {
+    supported: true,
+    models: [],
+    installedVersion: "",
+    latestVersion: "",
+    updateCommand: "",
+    canUpdate: false,
+    unsupportedReason: "",
+    admin: false,
+    ...overrides,
+  };
+}
 
 /** 等可观测条件成立，不数微任务 */
 async function waitFor(predicate: () => boolean, timeoutMs = 1000): Promise<void> {
@@ -124,6 +167,8 @@ async function mountPanel(props: {
     container,
     text: () => container.textContent || "",
     cards: () => Array.from(container.querySelectorAll<HTMLElement>("[data-external-agent-card]")),
+    cardByProgram: (program: string) =>
+      container.querySelector<HTMLElement>(`[data-external-agent-card][data-program="${program}"]`),
     cardKeys: () => collectCardKeys((app as unknown as { _instance?: { subTree?: AnyVNode } })._instance?.subTree),
     async setItems(next: ExternalAgentScanItem[]) {
       state.items = next;
@@ -287,5 +332,97 @@ describe("外部智能体面板", () => {
     const withError = await mountPanel({ items: [], error: "boom", locked: true });
     expect(withError.retryButton()?.disabled).toBe(true);
     withError.unmount();
+  });
+
+  // ── 版本与一键更新 ──────────────────────────────────────────────
+  // 这四条防的是：版本信息只挂在「检查」返回上，一旦有人把它从发现结果里漏掉或
+  // 改成拿 list 的结果渲染，按钮与原因就会整块消失；以及升级失败退化成英文原文。
+
+  it("检查出可升级的行出「更新」按钮，并显示当前版本与最新版本", async () => {
+    refreshMock.mockResolvedValue(
+      discovery({
+        installedVersion: "1.0.0",
+        latestVersion: "2.0.0",
+        updateCommand: "npm i -g @anthropic-ai/claude-code@latest",
+        canUpdate: true,
+      }),
+    );
+    const view = await mountPanel({
+      items: [item({ program: "claude", backend: "claude", enabledAgentId: "agent-1" })],
+    });
+    await waitFor(() => !!view.cardByProgram("claude")?.querySelector("[data-update-button]"));
+    const card = view.cardByProgram("claude");
+    expect(card?.querySelector("[data-update-button]")).toBeTruthy();
+    expect(card?.textContent).toContain(
+      i18n.global.t("config.persona.external.version", { version: "1.0.0" }),
+    );
+    expect(card?.textContent).toContain(
+      i18n.global.t("config.persona.external.versionLatest", { version: "2.0.0" }),
+    );
+    view.unmount();
+  });
+
+  it("不支持升级的行不出按钮，原因以一行小字给出", async () => {
+    refreshMock.mockResolvedValue(
+      discovery({ installedVersion: "0.9.0", canUpdate: false, unsupportedReason: "没有已确认的发布源" }),
+    );
+    const view = await mountPanel({
+      items: [item({ program: "agy", backend: "acp", enabledAgentId: "agent-1" })],
+    });
+    await waitFor(() => !!view.cardByProgram("agy")?.querySelector("[data-update-unsupported]"));
+    const card = view.cardByProgram("agy");
+    expect(card?.querySelector("[data-update-button]")).toBeNull();
+    expect(card?.querySelector("[data-update-unsupported]")?.textContent).toContain("没有已确认的发布源");
+    view.unmount();
+  });
+
+  it("点「更新」按 program 调升级命令，成功后重跑一次发现", async () => {
+    refreshMock.mockResolvedValue(
+      discovery({ installedVersion: "1.0.0", latestVersion: "2.0.0", canUpdate: true }),
+    );
+    updateMock.mockResolvedValue({
+      upgraded: true,
+      message: "已升级到 2.0.0",
+      info: {
+        program: "claude",
+        installedVersion: "2.0.0",
+        latestVersion: "2.0.0",
+        updateCommand: "",
+        canUpdate: false,
+        unsupportedReason: "",
+        admin: false,
+      },
+    });
+    const view = await mountPanel({
+      items: [item({ program: "claude", backend: "claude", enabledAgentId: "agent-1" })],
+    });
+    await waitFor(() => !!view.cardByProgram("claude")?.querySelector("[data-update-button]"));
+    const callsBefore = refreshMock.mock.calls.length;
+    view.cardByProgram("claude")?.querySelector<HTMLButtonElement>("[data-update-button]")?.click();
+    await waitFor(() => updateMock.mock.calls.length >= 1);
+    expect(updateMock).toHaveBeenCalledWith({ program: "claude" });
+    // 升完必须重探一次，否则页面还挂着旧版本号与早已过期的「更新」按钮
+    await waitFor(() => refreshMock.mock.calls.length > callsBefore);
+    view.unmount();
+  });
+
+  it("升级失败按错误类型给中文提示，并把可手动运行的命令带出来", async () => {
+    const command = "npm i -g @anthropic-ai/claude-code@latest";
+    refreshMock.mockResolvedValue(
+      discovery({ installedVersion: "1.0.0", canUpdate: true, updateCommand: command, admin: false }),
+    );
+    updateMock.mockRejectedValue({ kind: "cliUpdateBusy", program: "claude" });
+    const view = await mountPanel({
+      items: [item({ program: "claude", backend: "claude", enabledAgentId: "agent-1" })],
+    });
+    await waitFor(() => !!view.cardByProgram("claude")?.querySelector("[data-update-button]"));
+    view.cardByProgram("claude")?.querySelector<HTMLButtonElement>("[data-update-button]")?.click();
+    await waitFor(() => !!view.cardByProgram("claude")?.querySelector("[data-update-error]"));
+    const text = view.cardByProgram("claude")?.querySelector("[data-update-error]")?.textContent || "";
+    expect(text).toContain(i18n.global.t("config.persona.external.updateFailedBusy"));
+    expect(text).toContain(
+      i18n.global.t("config.persona.external.updateManualHintNoAdmin", { command }),
+    );
+    view.unmount();
   });
 });

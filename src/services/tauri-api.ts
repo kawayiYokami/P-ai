@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { AttachmentReceipt } from "./attachment-transfer";
 import { promptDialog } from "../features/shared/services/confirm-dialog";
-import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, DownloadChatRemoteMediaInput, DownloadChatRemoteMediaResult, ExternalAgentModelDiscovery, ExternalAgentScanItem, SetExternalAgentEnabledInput, SkillSummaryItem, SkillListResult } from "../types/app";
+import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, DownloadChatRemoteMediaInput, DownloadChatRemoteMediaResult, ExternalAgentCliUpdateOutcome, ExternalAgentModelDiscovery, ExternalAgentScanItem, SetExternalAgentEnabledInput, SkillSummaryItem, SkillListResult } from "../types/app";
 
 type WebBridgeConfig = {
   chatUrl: string;
@@ -1349,6 +1349,16 @@ export function refreshExternalAgentModels(input: {
   program: string;
 }): Promise<ExternalAgentModelDiscovery> {
   return invokeTauri<ExternalAgentModelDiscovery>("refresh_external_agent_models", input);
+}
+
+/**
+ * 在应用内升级一个外部 CLI。
+ *
+ * 只传程序主干（与 `list` / `refresh` 的 program 同一套口径），后端按白名单 spec 自己判断
+ * 安装方式与升级命令。失败是结构化的：不在白名单/无发布源、同程序已有升级在跑、外部命令失败。
+ */
+export function updateExternalAgentCli(input: { program: string }): Promise<ExternalAgentCliUpdateOutcome> {
+  return invokeTauri<ExternalAgentCliUpdateOutcome>("update_external_agent_cli", input);
 }
 
 /**

@@ -96,6 +96,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("external-agent-model", "ExternalAgentModelRow", "外部智能体模型行",
         "config/views/config-tabs/ExternalAgentModelRowDemo.vue", () =>
           import("../config/views/config-tabs/ExternalAgentModelRowDemo.vue")),
+      entry("external-agent-version", "ExternalAgentCard", "外部智能体版本与更新",
+        "config/views/config-tabs/ExternalAgentCardDemo.vue", () =>
+          import("../config/views/config-tabs/ExternalAgentCardDemo.vue")),
     ],
   },
   {

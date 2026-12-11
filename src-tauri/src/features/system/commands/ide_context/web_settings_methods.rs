@@ -135,7 +135,15 @@ async fn ide_chat_list_external_agent_models_for_web_settings(
     params: Value,
 ) -> Result<Value, String> {
     let input = ide_chat_parse_param_field::<ListExternalAgentModelsInput>(params, "input")?;
-    ide_chat_serialize(list_external_agent_models_inner(input.backend, input.program).await)
+    ide_chat_serialize(
+        list_external_agent_models_inner(
+            input.backend,
+            input.program,
+            &DiscoveryCliExecutor,
+            &HttpLatestSource,
+        )
+        .await,
+    )
 }
 
 /// 重新发现一次模型并写回配置：Web 端与桌面端同一条实现。

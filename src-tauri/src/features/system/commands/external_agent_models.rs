@@ -75,6 +75,18 @@ pub struct ExternalAgentModels {
     /// 这个外部智能体是否报告了模型清单。为假时 `models` 一定为空。
     pub supported: bool,
     pub models: Vec<DiscoveredModel>,
+    /// 已装版本（顺带探测，见 `external_agent_update.rs`）。拿不到为空串，不影响 `supported`。
+    pub installed_version: String,
+    /// 最新版本。确认不了为空串。
+    pub latest_version: String,
+    /// 人话一句的升级命令，能在应用内升级或复制到管理员终端运行。
+    pub update_command: String,
+    /// 是否能在此应用内升级。探测失败一律为假，原因见 `unsupported_reason`。
+    pub can_update: bool,
+    /// 不能升级的原因（`can_update` 为真时为空）。
+    pub unsupported_reason: String,
+    /// 当前进程是否管理员权限。
+    pub admin: bool,
 }
 
 impl ExternalAgentModels {
@@ -82,6 +94,12 @@ impl ExternalAgentModels {
         Self {
             supported: false,
             models: Vec::new(),
+            installed_version: String::new(),
+            latest_version: String::new(),
+            update_command: String::new(),
+            can_update: false,
+            unsupported_reason: String::new(),
+            admin: false,
         }
     }
 
@@ -89,6 +107,12 @@ impl ExternalAgentModels {
         Self {
             supported: true,
             models,
+            installed_version: String::new(),
+            latest_version: String::new(),
+            update_command: String::new(),
+            can_update: false,
+            unsupported_reason: String::new(),
+            admin: false,
         }
     }
 }
@@ -111,6 +135,12 @@ enum ExternalAgentModelError {
     NotExternalAgent { agent_id: String },
     /// 读写人格配置或会话记录失败（内部缺陷）。
     Storage { message: String },
+    /// 版本升级：程序不在后端白名单 spec 里，或没有已确认的发布源，不硬编命令。
+    CliUpdateUnsupported { program: String, reason: String },
+    /// 版本升级：同一程序已有一次升级在跑，并发点第二次直接拒绝。
+    CliUpdateBusy { program: String },
+    /// 版本升级：外部升级命令失败（退出码非 0 或超时），`message` 带输出尾部。
+    CliUpdateFailed { message: String },
 }
 
 impl std::fmt::Display for ExternalAgentModelError {
@@ -123,6 +153,13 @@ impl std::fmt::Display for ExternalAgentModelError {
                 write!(f, "智能体 {agent_id} 不是外部智能体。")
             }
             Self::Storage { message } => write!(f, "读写外部智能体配置失败：{message}"),
+            Self::CliUpdateUnsupported { program, reason } => {
+                write!(f, "暂不支持升级 {program}：{reason}")
+            }
+            Self::CliUpdateBusy { program } => {
+                write!(f, "{program} 正在升级中，请等这次完成后再试。")
+            }
+            Self::CliUpdateFailed { message } => write!(f, "升级失败：{message}"),
         }
     }
 }
@@ -142,24 +179,70 @@ impl From<String> for ExternalAgentModelError {
 /// 在根模块再 `pub use` 一次自己的宏，与 `macro_export` 的定义撞车（E0255）。
 #[tauri::command]
 async fn list_external_agent_models(backend: String, program: String) -> ExternalAgentModels {
-    list_external_agent_models_inner(backend, program).await
+    list_external_agent_models_inner(
+        backend,
+        program,
+        &DiscoveryCliExecutor,
+        &HttpLatestSource,
+    )
+    .await
 }
 
 /// 重新发现一次，并把清单写回那份外部智能体的配置。
 ///
 /// 清单只随外部智能体升级变化，所以存下来之后界面直接读配置，不必每次打开会话都启动一次外部智能体。
 /// 写配置失败不让这次发现失败：清单照样能显示出来，只是下次还得重新问。
+///
+/// 版本探测（已装/最新版本与能否升级）只挂在这条路径：这是用户主动点的「检查模型」。
+/// `list` 是打开面板就会调的路径，不带探测，六个版本字段留空给前端当「未检查」。
 async fn refresh_external_agent_models_inner(
     state: &AppState,
     backend: &str,
     program: &str,
 ) -> ExternalAgentModels {
-    let discovery = list_external_agent_models_inner(backend.to_string(), program.to_string()).await;
-    if let Err(err) = write_external_agent_models(state, backend, program, &discovery.models) {
-        runtime_log_warn(format!(
-            "[外部agent] 模型清单落盘失败: backend={backend} program={program} 原因={err}"
-        ));
+    let effective = effective_external_program(backend, program);
+    let resolved = resolve_program_path(&effective);
+    refresh_external_agent_models_inner_with(
+        Some(state),
+        backend,
+        program,
+        resolved,
+        &DiscoveryCliExecutor,
+        &HttpLatestSource,
+    )
+    .await
+}
+
+/// 同上，但执行器、最新版本来源与已解析路径可注入（计数测试用假实现）。
+/// `state` 为 `None` 时跳过写盘，只跑发现 + 版本探测。
+async fn refresh_external_agent_models_inner_with<E, L>(
+    state: Option<&AppState>,
+    backend: &str,
+    program: &str,
+    resolved: Option<PathBuf>,
+    executor: &E,
+    latest_source: &L,
+) -> ExternalAgentModels
+where
+    E: CliCommandExecutor,
+    L: CliLatestSource,
+{
+    let mut discovery = list_external_agent_models_inner(
+        backend.to_string(),
+        program.to_string(),
+        executor,
+        latest_source,
+    )
+    .await;
+    if let Some(state) = state {
+        if let Err(err) = write_external_agent_models(state, backend, program, &discovery.models) {
+            runtime_log_warn(format!(
+                "[外部agent] 模型清单落盘失败: backend={backend} program={program} 原因={err}"
+            ));
+        }
     }
+    let effective = effective_external_program(backend, program);
+    attach_cli_update_info_with(&mut discovery, &effective, resolved, executor, latest_source).await;
     discovery
 }
 
@@ -386,24 +469,40 @@ struct SetExternalAgentModelInput {
     thinking_level: Option<String>,
 }
 
-/// 命令体：桌面端命令与 Web 端 JSON-RPC 共用这一份。
-async fn list_external_agent_models_inner(
+/// `program` 为空时按 `backend` 同名可执行文件找，与模型发现的默认口径同一份。
+fn effective_external_program(backend: &str, program: &str) -> String {
+    let trimmed = program.trim();
+    if trimmed.is_empty() {
+        backend.trim().to_ascii_lowercase()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+/// 命令体：桌面端命令与 Web 端 JSON-RPC 共用这一份。执行器与最新版本来源注入：
+/// 桌面/Web 生产入口传真实实现，计数测试传假实现数调用——这条函数本体就是生产路径，
+/// 没有可绕过的包装层。
+///
+/// 版本探测只挂 `refresh`（用户主动点的「检查模型」）：这条路径只做发现，
+/// `_latest_source` 在此闲置（只有版本探测消费它），六个版本字段留空、由前端按
+/// 「未检查」处理。把探测塞回这里，计数测试
+/// `version_probe_should_run_on_refresh_but_never_on_list` 立刻红。
+async fn list_external_agent_models_inner<E, L>(
     backend: String,
     program: String,
-) -> ExternalAgentModels {
+    executor: &E,
+    _latest_source: &L,
+) -> ExternalAgentModels
+where
+    E: CliCommandExecutor,
+    L: CliLatestSource,
+{
     let backend = backend.trim().to_ascii_lowercase();
-    let program = {
-        let trimmed = program.trim();
-        if trimmed.is_empty() {
-            backend.clone()
-        } else {
-            trimmed.to_string()
-        }
-    };
+    let program = effective_external_program(&backend, &program);
 
-    match backend.as_str() {
-        "claude" => discover_claude_models(&program, CLAUDE_DISCOVERY_TIMEOUT).await,
-        "codex" => discover_codex_models(&program, CODEX_DISCOVERY_TIMEOUT).await,
+    let models = match backend.as_str() {
+        "claude" => discover_claude_models(&program, CLAUDE_DISCOVERY_TIMEOUT, executor).await,
+        "codex" => discover_codex_models(&program, CODEX_DISCOVERY_TIMEOUT, executor).await,
         other => match external_agent::acp::acp_launch(other) {
             Some((default_program, args)) => {
                 let program = if program.trim().is_empty() || program.trim() == other {
@@ -414,8 +513,8 @@ async fn list_external_agent_models_inner(
                 // 同样走 ACP 启动，各家能自报模型的方式却不同：opencode 与 agy 有自己的
                 // `models` 子命令，起会话反而是绕远路（还要等 node 冷启动）。
                 match program_stem(&program).as_str() {
-                    "opencode" => discover_opencode_models(&program).await,
-                    "agy" => discover_agy_models(&program).await,
+                    "opencode" => discover_opencode_models(&program, executor).await,
+                    "agy" => discover_agy_models(&program, executor).await,
                     _ => discover_acp_handshake_models(&program, args).await,
                 }
             }
@@ -426,7 +525,8 @@ async fn list_external_agent_models_inner(
                 ExternalAgentModels::unsupported()
             }
         },
-    }
+    };
+    models
 }
 
 /// 可执行文件名主干，忽略大小写与路径。判断「这是哪一家」只按它，不按 backend，
@@ -452,19 +552,20 @@ const ACP_DISCOVERY_TIMEOUT: std::time::Duration = std::time::Duration::from_sec
 ///
 /// 输出是「一行模型 id，紧跟一段该模型的 JSON」，id 形如 `provider/model`。这两条命令都
 /// 比起一个 ACP 会话便宜得多——它自己的清单不需要先有会话。
-async fn discover_opencode_models(program: &str) -> ExternalAgentModels {
+async fn discover_opencode_models<E: CliCommandExecutor>(
+    program: &str,
+    executor: &E,
+) -> ExternalAgentModels {
     let Some(path) = resolve_program_path(program) else {
         runtime_log_info(format!("[外部agent] 模型发现跳过: {program} 未安装"));
         return ExternalAgentModels::unsupported();
     };
     for args in [vec!["models", "--verbose"], vec!["models"]] {
-        let outcome = run_discovery(
-            cli_command(&path, &args),
-            None,
-            EXTERNAL_CLI_DISCOVERY_TIMEOUT,
-            "opencode",
-        )
-        .await;
+        let mut argv = vec![path.to_string_lossy().into_owned()];
+        argv.extend(args.iter().map(|arg| (*arg).to_string()));
+        let outcome = executor
+            .run(argv, None, EXTERNAL_CLI_DISCOVERY_TIMEOUT, "opencode")
+            .await;
         let models = parse_opencode_models(&outcome.stdout);
         if !models.is_empty() {
             return ExternalAgentModels::discovered(models);
@@ -475,18 +576,22 @@ async fn discover_opencode_models(program: &str) -> ExternalAgentModels {
 }
 
 /// agy 的自报清单：`agy models`（本地枚举，不走网络）。
-async fn discover_agy_models(program: &str) -> ExternalAgentModels {
+async fn discover_agy_models<E: CliCommandExecutor>(
+    program: &str,
+    executor: &E,
+) -> ExternalAgentModels {
     let Some(path) = resolve_program_path(program) else {
         runtime_log_info(format!("[外部agent] 模型发现跳过: {program} 未安装"));
         return ExternalAgentModels::unsupported();
     };
-    let outcome = run_discovery(
-        cli_command(&path, &["models"]),
-        None,
-        EXTERNAL_CLI_DISCOVERY_TIMEOUT,
-        "agy",
-    )
-    .await;
+    let outcome = executor
+        .run(
+            vec![path.to_string_lossy().into_owned(), "models".to_string()],
+            None,
+            EXTERNAL_CLI_DISCOVERY_TIMEOUT,
+            "agy",
+        )
+        .await;
     let models = parse_agy_models(&outcome.stdout);
     if models.is_empty() {
         runtime_log_info(format!("[外部agent] 模型发现无结果: {program} models 没吐出可解析的清单"));
@@ -764,7 +869,11 @@ enum ClaudeAnswer {
     Unrecognized,
 }
 
-async fn discover_claude_models(program: &str, timeout: std::time::Duration) -> ExternalAgentModels {
+async fn discover_claude_models<E: CliCommandExecutor>(
+    program: &str,
+    timeout: std::time::Duration,
+    executor: &E,
+) -> ExternalAgentModels {
     let Some(path) = resolve_program_path(program) else {
         runtime_log_info(format!("[外部agent] 模型发现跳过: claude 未安装 program={program}"));
         return ExternalAgentModels::unsupported();
@@ -779,13 +888,9 @@ async fn discover_claude_models(program: &str, timeout: std::time::Duration) -> 
         })
     );
 
-    let run = run_discovery(
-        cli_command(&path, CLAUDE_DISCOVERY_ARGS),
-        Some(payload),
-        timeout,
-        program,
-    )
-    .await;
+    let mut argv = vec![path.to_string_lossy().into_owned()];
+    argv.extend(CLAUDE_DISCOVERY_ARGS.iter().map(|arg| (*arg).to_string()));
+    let run = executor.run(argv, Some(payload), timeout, program).await;
 
     if run.timed_out {
         runtime_log_warn(format!(
@@ -1018,19 +1123,28 @@ fn claude_effort_label(value: &str) -> String {
 
 // ── codex ───────────────────────────────────────────────────────────
 
-async fn discover_codex_models(program: &str, timeout: std::time::Duration) -> ExternalAgentModels {
+async fn discover_codex_models<E: CliCommandExecutor>(
+    program: &str,
+    timeout: std::time::Duration,
+    executor: &E,
+) -> ExternalAgentModels {
     let Some(path) = resolve_program_path(program) else {
         runtime_log_info(format!("[外部agent] 模型发现跳过: codex 未安装 program={program}"));
         return ExternalAgentModels::unsupported();
     };
 
-    let run = run_discovery(
-        cli_command(&path, &["debug", "models"]),
-        None,
-        timeout,
-        program,
-    )
-    .await;
+    let run = executor
+        .run(
+            vec![
+                path.to_string_lossy().into_owned(),
+                "debug".to_string(),
+                "models".to_string(),
+            ],
+            None,
+            timeout,
+            program,
+        )
+        .await;
 
     if run.timed_out {
         runtime_log_warn(format!(
@@ -1596,6 +1710,7 @@ mod external_agent_models_tests {
         let result = runtime.block_on(discover_claude_models(
             &script.display().to_string(),
             std::time::Duration::from_secs(10),
+            &DiscoveryCliExecutor,
         ));
 
         assert!(result.supported, "应答正常时必须报支持");
@@ -1613,6 +1728,7 @@ mod external_agent_models_tests {
         let result = runtime.block_on(discover_codex_models(
             &script.display().to_string(),
             std::time::Duration::from_secs(10),
+            &DiscoveryCliExecutor,
         ));
         assert!(!result.supported, "老版本没有该子命令时按「不报清单」处理");
         assert!(result.models.is_empty());
@@ -1633,6 +1749,7 @@ mod external_agent_models_tests {
         let result = runtime.block_on(discover_claude_models(
             &script.display().to_string(),
             std::time::Duration::from_millis(150),
+            &DiscoveryCliExecutor,
         ));
 
         assert!(!result.supported, "超时不该报支持");

@@ -74,6 +74,9 @@ include!("commands/external_agent_scan.rs");
 // ==================== 外部智能体模型发现 ====================
 include!("commands/external_agent_models.rs");
 
+// ==================== 外部 CLI 版本探测与升级 ====================
+include!("commands/external_agent_update.rs");
+
 // ==================== Git 面板命令 ====================
 include!("commands/git_executor.rs");
 include!("commands/git_panel.rs");

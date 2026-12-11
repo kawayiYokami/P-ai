@@ -54,6 +54,41 @@
       </div>
     </div>
 
+    <!-- 版本与一键更新：六个版本字段只在「检查」返回里有值，未检查是正常状态，不是错误 -->
+    <div
+      v-if="showVersionRow"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-base-content/60"
+      data-version-row
+    >
+      <span data-version-current>{{ versionCurrentText }}</span>
+      <span v-if="latestVersionLabel" class="text-base-content/45" data-version-latest>{{ latestVersionLabel }}</span>
+      <button
+        v-if="showCheckAction"
+        data-check-update
+        type="button"
+        class="btn btn-xs btn-ghost gap-1 px-2 text-base-content/70"
+        :disabled="discoveryLoading || pending"
+        @click="onCheckUpdate"
+      >
+        <span v-if="discoveryLoading" class="loading loading-spinner loading-xs"></span>
+        <span>{{ discoveryLoading ? t("config.persona.external.checkUpdateRunning") : t("config.persona.external.checkUpdate") }}</span>
+      </button>
+      <button
+        v-if="showUpdateAction"
+        data-update-button
+        type="button"
+        class="btn btn-xs btn-primary gap-1"
+        :disabled="updateBusy || pending"
+        @click="onUpdateClick"
+      >
+        <span v-if="updateBusy" class="loading loading-spinner loading-xs"></span>
+        <span>{{ t("config.persona.external.updateAction") }}</span>
+      </button>
+    </div>
+    <p v-if="unsupportedText" class="text-caption text-base-content/45" data-update-unsupported>{{ unsupportedText }}</p>
+    <p v-if="updateNotice" class="text-caption text-success" data-update-notice>{{ updateNotice }}</p>
+    <p v-if="updateError" class="break-words text-caption text-error" data-update-error>{{ updateError }}</p>
+
     <!-- 已启用但跑不起来的外部智能体只能停用：不给模型行，也就不会为它跑 20 秒发现 -->
     <p v-if="enabled && !item.available" class="text-caption text-warning">
       {{ t("config.persona.external.unavailableEnabledHint") }}
@@ -83,6 +118,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import type { ExternalAgentScanItem } from "../../../../types/app";
 import { setExternalAgentEnabled, setExternalAgentModel } from "../../../../services/tauri-api";
+import { useExternalAgentUpdate } from "./use-external-agent-update";
 import { resolveExternalAgentLogo } from "../../utils/external-agent-logo";
 import { externalAgentKey } from "./external-agent-key";
 import {
@@ -133,18 +169,60 @@ const thinkingLevels = computed(
 );
 
 // 扫描只做路径解析、不启动对方的进程，所以扫描结果里通常没有版本号。
-// 没有就不显示这一行——「取不到版本号」是实现细节，不是用户要去处理的问题。
-// 未检测到的更不写：「未检测到」那个组名已经说明了，每张卡都重复一遍是噪音。
+// 能用的行：版本由下面的版本行统一显示（优先用「检查」返回的版本），这里不再重复报一次，
+// 否则同一张卡上会出现两个版本号，一旦扫描值与检查值不一致就会自相矛盾。
 const statusText = computed(() => {
   if (!props.item.detected) return "";
+  if (props.item.available) return "";
   const version = String(props.item.version || "").trim();
-  if (!version) return "";
-  return props.item.available ? version : `${version} · ${t("config.persona.external.unavailableHint")}`;
+  return version ? `${version} · ${t("config.persona.external.unavailableHint")}` : t("config.persona.external.unavailableHint");
 });
+
+// ── 版本与一键更新 ──────────────────────────────────────────────
+// 六项版本信息只由「检查」（refresh_external_agent_models）返回；`checked` 为假时
+// 说明这一行还没查过，界面显示「未检查」，不把它当错误。
+const { updating: updateBusy, errorText: updateError, noticeText: updateNotice, update: runUpdate } =
+  useExternalAgentUpdate();
+
+const checked = computed(() => !!discovery.value);
+const installedVersionText = computed(() => String(discovery.value?.installedVersion || "").trim());
+const latestVersionText = computed(() => String(discovery.value?.latestVersion || "").trim());
+// 版本行只在「装了且能用」的行出现：跑不起来 / 没装的行没有可升级对象
+const showVersionRow = computed(() => props.item.detected && props.item.available);
+const canUpdate = computed(() => showVersionRow.value && discovery.value?.canUpdate === true);
+const showUpdateAction = computed(() => canUpdate.value);
+// 还没查过的行给一个显式入口：不点就不跑发现（一次发现可能启动对方进程，最长 20 秒）
+const showCheckAction = computed(() => showVersionRow.value && !checked.value);
+const versionCurrentText = computed(() => {
+  const version = installedVersionText.value || String(props.item.version || "").trim();
+  return version
+    ? t("config.persona.external.version", { version })
+    : t("config.persona.external.versionUnchecked");
+});
+const latestVersionLabel = computed(() =>
+  latestVersionText.value ? t("config.persona.external.versionLatest", { version: latestVersionText.value }) : "",
+);
+const unsupportedText = computed(() => {
+  if (!checked.value || canUpdate.value) return "";
+  // 能升级时后端不给原因；给了原因就照实显示，不弹窗
+  return String(discovery.value?.unsupportedReason || "").trim();
+});
+
+function onCheckUpdate() {
+  emit("retry-models", props.modelKey);
+}
+
+async function onUpdateClick() {
+  const result = await runUpdate(props.item.program, {
+    updateCommand: String(discovery.value?.updateCommand || ""),
+    admin: discovery.value?.admin === true,
+  });
+  // 不管升没升，都重探一次：版本、最新版本、能否升级都可能已经变了
+  if (result) emit("retry-models", props.modelKey);
+}
 
 // 后端外部智能体命令已迁结构化错误：失败值形如 { kind, ... }，展示层按 kind 出文案。
 const EXTERNAL_AGENT_ERROR_TEXT: Record<string, string> = {
-  missingAgentId: "缺少智能体标识。",
   agentNotFound: "找不到这个智能体。",
   notExternalAgent: "这个智能体不是外部智能体。",
   cliNotFound: "找不到这个外部智能体。",

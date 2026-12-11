@@ -57,7 +57,7 @@
           <span class="text-xs font-semibold text-base-content/70">{{ t("config.persona.external.groupAvailable") }}</span>
           <span class="badge badge-xs badge-ghost">{{ availableItems.length }}</span>
         </div>
-        <div class="config-grid-auto-sm">
+        <div class="config-grid-auto-sm items-start">
           <ExternalAgentCard
             v-for="item in availableItems"
             :key="externalAgentKey(item)"
@@ -74,7 +74,7 @@
           <span class="text-xs font-semibold text-base-content/70">{{ t("config.persona.external.groupUnavailable") }}</span>
           <span class="badge badge-xs badge-ghost">{{ unavailableItems.length }}</span>
         </div>
-        <div class="config-grid-auto-sm">
+        <div class="config-grid-auto-sm items-start">
           <ExternalAgentCard
             v-for="item in unavailableItems"
             :key="externalAgentKey(item)"
@@ -92,7 +92,7 @@
           <span class="text-xs font-semibold text-base-content/70">{{ t("config.persona.external.groupUndetected") }}</span>
           <span class="badge badge-xs badge-ghost">{{ undetectedItems.length }}</span>
         </div>
-        <div class="config-grid-auto-sm">
+        <div class="config-grid-auto-sm items-start">
           <ExternalAgentCard
             v-for="item in undetectedItems"
             :key="externalAgentKey(item)"

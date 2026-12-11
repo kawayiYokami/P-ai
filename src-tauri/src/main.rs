@@ -1737,6 +1737,7 @@ fn main() {
             scan_external_agents,
             list_external_agent_models,
             refresh_external_agent_models,
+            update_external_agent_cli,
             set_external_agent_model,
             set_conversation_external_model,
             clear_external_agent_context,

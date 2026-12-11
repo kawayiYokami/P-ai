@@ -753,6 +753,36 @@ export type ExternalAgentModelOption = {
 export type ExternalAgentModelDiscovery = {
   supported: boolean;
   models: ExternalAgentModelOption[];
+  /**
+   * 以下六项只由 `refresh_external_agent_models`（用户主动「检查」）填值；
+   * `list_external_agent_models` 恒为空。空串不是错误，是「未检查」。
+   */
+  installedVersion?: string;
+  latestVersion?: string;
+  updateCommand?: string;
+  canUpdate?: boolean;
+  unsupportedReason?: string;
+  /** 当前进程是否具备管理员权限，用于升级失败时提示用户换管理员终端。 */
+  admin?: boolean;
+};
+
+/** `update_external_agent_cli` 回执里的探测信息（字段同上面那六项，外加 program）。 */
+export type ExternalAgentCliUpdateInfo = {
+  program: string;
+  installedVersion: string;
+  latestVersion: string;
+  updateCommand: string;
+  canUpdate: boolean;
+  unsupportedReason: string;
+  admin: boolean;
+};
+
+/** `update_external_agent_cli` 的回执：升级后重读版本比对，`upgraded` 为假也会带原因。 */
+export type ExternalAgentCliUpdateOutcome = {
+  upgraded: boolean;
+  /** 人话一句：升到了什么，或为什么没升。 */
+  message: string;
+  info: ExternalAgentCliUpdateInfo;
 };
 
 /** `set_external_agent_enabled` 的入参 */
