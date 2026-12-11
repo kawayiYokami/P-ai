@@ -2035,26 +2035,32 @@ fn builtin_team_model_list(state: &AppState) -> Result<Value, String> {
     let mut models = Vec::with_capacity(rankings.len());
     let mut excluded = Vec::new();
     for ranking in rankings.iter() {
-        let short_id =
-            team_model_short_id_for_key(&config, &ranking.provider_key, &ranking.model_name);
+        let (provider_name, provider_short_id, model_short_id) =
+            team_model_provider_info(&config, &ranking.provider_key, &ranking.model_name)
+                .unwrap_or_default();
+        let pushable_label =
+            team_model_pushable_label(&config, &ranking.provider_key, &ranking.model_name);
         let tokens = token_totals
             .get(&(ranking.provider_key.clone(), ranking.model_name.clone()))
             .copied()
             .unwrap_or(0);
         models.push(serde_json::json!({
-            "shortId": short_id,
+            "providerName": provider_name,
+            "providerShortId": provider_short_id,
             "modelName": ranking.model_name,
-            "provider": ranking.provider_key,
+            "modelShortId": model_short_id,
             "successRate": (ranking.success_rate() * 10000.0).round() / 10000.0,
             "requests": ranking.counters.requests,
             "scoredRequests": ranking.scored_requests(),
             "tokens": tokens,
-            "pushable": short_id.is_some(),
+            "pushable": pushable_label.starts_with("可推"),
+            "unpushableReason": (!pushable_label.starts_with("可推")).then_some(pushable_label),
         }));
         if ranking.counters.excluded_failures() > 0 {
             excluded.push(serde_json::json!({
                 "modelName": ranking.model_name,
-                "provider": ranking.provider_key,
+                "providerName": provider_name,
+                "providerShortId": provider_short_id,
                 "authFailures": ranking.counters.auth,
                 "paramFailures": ranking.counters.param,
                 "contextOverflowFailures": ranking.counters.context_overflow,
@@ -2065,7 +2071,7 @@ fn builtin_team_model_list(state: &AppState) -> Result<Value, String> {
         "window": window,
         "models": models,
         "excluded": excluded,
-        "note": "按成功率降序。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。share 时传 shortId；留空就推你自己当前生效的模型。shortId 为 null 表示这个模型在配置里已经找不到可用条目，不能推。",
+        "note": "按成功率降序，标识与界面一致：供应商名 + 模型名就是寻址串，也可用任一短 ID。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。share 可传 provider + model（界面那串字），也可传 model_short_id；两者都不传才推队长当前生效的模型。不可推的条目会写明原因。",
     }))
 }
 
@@ -2117,42 +2123,213 @@ fn team_model_token_totals(
     Ok(totals)
 }
 
-/// 统计键 → `api_config` 短 ID。
+/// 统计键 → 供应商与模型的显示信息。
 ///
-/// 统计键是「供应商 + 模型」，天然可能对上多条 api_config；这里取第一条「能聊天、有 key」
-/// 的条目。一条都对不上（配置删了、key 清空了）就返回 None，列表里标成不可推。
-fn team_model_short_id_for_key(
+/// 统计键是「provider_key + 模型名」，provider_key 是供应商配置 id：
+/// 转成供应商显示名后给模型看，内部键不进文案。
+/// 供应商已删除、或该模型已不在供应商模型列表里时返回 None，列表里标成不可推。
+fn team_model_provider_info(
     config: &AppConfig,
     provider_key: &str,
     model_name: &str,
-) -> Option<u64> {
-    for api in config.api_configs.iter() {
-        let Some(short_id) = api.short_id else {
-            continue;
-        };
-        if !api.enable_text || !api.request_format.is_chat_text() {
-            continue;
-        }
-        let Ok(resolved) = resolve_api_config(config, Some(api.id.as_str())) else {
-            continue;
-        };
-        if resolved.api_key.trim().is_empty() {
-            continue;
-        }
-        if usage_provider_key_from_api_config(&resolved) != provider_key {
-            continue;
-        }
-        let effective_model = if api.model.trim().is_empty() {
-            resolved.model.trim()
+) -> Option<(String, Option<u64>, Option<u64>)> {
+    let provider = config
+        .api_providers
+        .iter()
+        .find(|item| item.id == provider_key)?;
+    let model = provider.models.iter().find(|item| {
+        !item.deprecated && item.model.trim() == model_name.trim()
+    });
+    let model_short_id = model.and_then(|item| item.short_id);
+    let provider_name = provider.name.trim().to_string();
+    Some((
+        if provider_name.is_empty() {
+            "未命名供应商".to_string()
         } else {
-            api.model.trim()
-        };
-        if effective_model != model_name {
-            continue;
-        }
-        return Some(short_id);
+            provider_name
+        },
+        provider.short_id,
+        model_short_id,
+    ))
+}
+
+/// 「现在这个模型能不能推过去」：供应商与模型条目都在、文本聊天开着、且能拿到 key。
+///
+/// 判据在供应商条目层，不经派生端点；模型短 ID 只做展示，不参与能不能推的判断，
+/// 这样号还没补齐时也不会把可推的标成不可推。
+/// 凭据按**实际解析来源**判（与 `resolve_api_config_with_data_path` 同源三分支），
+/// 不能拿 `api_keys` 一把尺量到底：Codex custom_url 真正用的是 `codex_custom_api_key`，
+/// OAuth / 本地登录类读的是登录态，这里不替它断言，标「可推（登录凭证在推送时校验）」。
+fn team_model_pushable_label(config: &AppConfig, provider_key: &str, model_name: &str) -> &'static str {
+    let Some(provider) = config
+        .api_providers
+        .iter()
+        .find(|item| item.id == provider_key)
+    else {
+        return "该供应商已不存在";
+    };
+    if provider.deprecated {
+        return "供应商已停用";
     }
-    None
+    if !provider.enable_text || !provider.request_format.is_chat_text() {
+        return "该供应商未开启文本聊天";
+    }
+    let named = provider
+        .models
+        .iter()
+        .filter(|item| item.model.trim() == model_name.trim())
+        .collect::<Vec<_>>();
+    if named.is_empty() {
+        return "该模型已不在供应商的模型列表里";
+    }
+    if named.iter().all(|item| item.deprecated) {
+        return "该模型已停用";
+    }
+    if provider.request_format.is_codex() {
+        match normalize_codex_auth_mode(&provider.codex_auth_mode).as_str() {
+            CODEX_AUTH_MODE_CUSTOM_URL => {
+                if provider
+                    .codex_custom_api_key
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+                    .is_none()
+                {
+                    return "未配置 Codex 自定义密钥";
+                }
+                return "可推";
+            }
+            _ => return "可推（登录凭证在推送时校验）",
+        }
+    }
+    if provider.api_keys.iter().all(|key| key.trim().is_empty()) {
+        return "供应商没有可用的密钥";
+    }
+    "可推"
+}
+
+/// `builtin_team_model_list` 的统计键 → 可推端点。
+/// 从 `builtin_team_model_share` 抽出来，只为本轮寻址解析复用，不改既有调用口径。
+fn team_model_endpoint_for_key(
+    config: &AppConfig,
+    provider_key: &str,
+    model_name: &str,
+) -> Option<ApiConfig> {
+    config
+        .api_configs
+        .iter()
+        .find(|api| {
+            api.enable_text
+                && api.request_format.is_chat_text()
+                && api.model.trim() == model_name.trim()
+                && parse_api_endpoint_id(&api.id)
+                    .map(|(provider_id, _, _)| provider_id == provider_key)
+                    .unwrap_or(false)
+        })
+        .cloned()
+}
+
+/// 按名字解析要推的端点：界面写什么，这里认什么。
+///
+/// 供应商侧接受三样写法：显示名（去空格、大小写不敏感）、短 ID（`#12` 或纯数字 `12`）。
+/// 模型名只认去空格后的完全相等（真实模型标识大小写敏感）。
+/// 命中的供应商里没有该模型、或多个同名供应商都有该模型时，一律报错并列出候选，不默默选第一条。
+fn team_model_resolve_named_endpoint(
+    config: &AppConfig,
+    provider: &str,
+    model: &str,
+) -> Result<ApiConfig, String> {
+    let provider_arg = provider.trim();
+    let model_arg = model.trim();
+    let short_id_arg = provider_arg
+        .strip_prefix('#')
+        .unwrap_or(provider_arg)
+        .trim()
+        .parse::<u64>()
+        .ok()
+        .filter(|_| {
+            provider_arg
+                .chars()
+                .all(|c| c == '#' || c.is_ascii_digit())
+                && provider_arg.chars().any(|c| c.is_ascii_digit())
+        });
+    let matched_providers: Vec<&ApiProviderConfig> = if let Some(short_id) = short_id_arg {
+        config
+            .api_providers
+            .iter()
+            .filter(|item| item.short_id == Some(short_id))
+            .collect()
+    } else {
+        config
+            .api_providers
+            .iter()
+            .filter(|item| item.name.trim().eq_ignore_ascii_case(provider_arg))
+            .collect()
+    };
+    if matched_providers.is_empty() {
+        return Err(format!(
+            "没有名为「{provider_arg}」的供应商，未修改模型，对用户无影响；请先调用 team_model(action=list) 按界面显示核对供应商名后重试。"
+        ));
+    }
+    let mut matches = Vec::new();
+    for entry in matched_providers.iter() {
+        if entry
+            .models
+            .iter()
+            .any(|item| !item.deprecated && item.model.trim() == model_arg)
+        {
+            matches.push(entry.id.clone());
+        }
+    }
+    if matches.is_empty() {
+        return Err(format!(
+            "供应商「{provider_arg}」下没有模型「{model_arg}」，未修改模型，对用户无影响；请先调用 team_model(action=list) 查看该供应商实际可用的模型名后重试。"
+        ));
+    }
+    if matches.len() > 1 {
+        let mut lines = vec![format!(
+            "按「{provider_arg} / {model_arg}」匹配到多条，请改用短 ID，未修改模型，对用户无影响。"
+        )];
+        for candidate_id in matches.iter() {
+            if let Some(candidate) = config
+                .api_providers
+                .iter()
+                .find(|item| item.id == candidate_id.as_str())
+            {
+                let provider_mark = candidate
+                    .short_id
+                    .map(|number| format!("#{number}"))
+                    .unwrap_or_else(|| "无供应商短 ID".to_string());
+                let model_mark = candidate
+                    .models
+                    .iter()
+                    .find(|item| item.model.trim() == model_arg && !item.deprecated)
+                    .and_then(|item| item.short_id)
+                    .map(|number| format!("模型短 ID #{number}"))
+                    .unwrap_or_else(|| "该模型没有模型短 ID".to_string());
+                let status = team_model_pushable_label(config, candidate_id.as_str(), model_arg);
+                lines.push(format!(
+                    "- 供应商 {}「{}」/ {}（{}，{}）",
+                    provider_mark,
+                    candidate.name.trim(),
+                    model_arg,
+                    model_mark,
+                    status
+                ));
+            }
+        }
+        lines.push(
+            "同名供应商是不同端点，不要任选一条；请用上面候选的短 ID（model_short_id，或 provider 传 #短ID）精确指定，无法确认时让用户选择。"
+                .to_string(),
+        );
+        return Err(lines.join("\n"));
+    }
+    let provider_id = matches[0].clone();
+    team_model_endpoint_for_key(config, provider_id.as_str(), model_arg).ok_or_else(|| {
+        format!(
+            "「{provider_arg}」下的模型「{model_arg}」目前不可推（没有能聊天的端点），未修改模型，对用户无影响；请先调用 team_model(action=list) 查看这条的不可推原因。"
+        )
+    })
 }
 
 /// 校验一条 api_config 能不能真的推过去：能拿到 key、能用于聊天文本。
@@ -2229,22 +2406,59 @@ fn builtin_team_model_share(
         return Err(format!("「{display_name}」的会话已不存在，无法推送模型，对用户无影响；请先调用 team_info 刷新名册，必要时重新招募。"));
     }
     let config = state_read_config_cached(state)?;
-    // 短 ID 留空就是推队长自己此刻在用的那个模型；有值就必须是能真的发出消息的模型。
-    let target_model = match args.model_short_id {
-        Some(short_id) => {
-            let api = config
-                .api_configs
-                .iter()
-                .find(|api| api.short_id == Some(short_id))
-                .ok_or_else(|| {
-                    format!(
-                        "没有短 ID 为 {short_id} 的模型配置，未修改模型，对用户无影响；请先调用 team_model(action=list) 查看有效短 ID 后重试。"
-                    )
-                })?;
-            team_model_validate_pushable_model(state, &config, api)?
-        }
-        None => resolve_effective_conversation_model(state, &config, &leader_conversation_id)
-            .ok_or_else(|| "队长当前没有可用模型，未修改队员模型，对用户无影响；请先为队长配置可用模型，或在 share 时显式传入有效 model_short_id。".to_string())?,
+    // 寻址优先级：名字（界面那串字）与模型短 ID 都能到同一个端点，短 ID 更精确时优先用它。
+    // 短 ID 留空且名字也没给，才是推队长自己此刻在用的那个模型。
+    let target_model = if let Some(short_id) = args.model_short_id {
+        let api = config
+            .api_configs
+            .iter()
+            .find(|api| api.short_id == Some(short_id))
+            .ok_or_else(|| {
+                format!(
+                    "没有短 ID 为 {short_id} 的模型配置，未修改模型，对用户无影响；请先调用 team_model(action=list) 查看有效模型名与短 ID 后重试。"
+                )
+            })?;
+        team_model_validate_pushable_model(state, &config, api)?
+    } else if let (Some(provider_arg), Some(model_arg)) = (
+        args.provider
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty()),
+        args.model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty()),
+    ) {
+        let api = team_model_resolve_named_endpoint(&config, provider_arg, model_arg)?;
+        team_model_validate_pushable_model(state, &config, &api)?
+    } else if args.provider.as_deref().is_some_and(|value| !value.trim().is_empty())
+        || args.model.as_deref().is_some_and(|value| !value.trim().is_empty())
+    {
+        let provider_given = args
+            .provider
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let model_given = args
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let detail = match (provider_given, model_given) {
+            (Some(given), None) => {
+                format!("已提供 provider「{given}」，缺少 model（要推的模型名）")
+            }
+            (None, Some(given)) => {
+                format!("已提供 model「{given}」，缺少 provider（供应商名或 #短ID）")
+            }
+            _ => "provider 与 model 都缺少".to_string(),
+        };
+        return Err(format!(
+            "{detail}，未修改模型，对用户无影响；provider 与 model 必须同时传入（界面上显示的「供应商 / 模型」整串），请补齐后重试。"
+        ));
+    } else {
+        resolve_effective_conversation_model(state, &config, &leader_conversation_id)
+            .ok_or_else(|| "队长当前没有可用模型，未修改队员模型，对用户无影响；请先为队长配置可用模型，或在 share 时显式传入 provider 与 model（界面上的供应商名和模型名）。".to_string())?
     };
     let previous_model = conversation_service_v2()
         .get_conversation_meta(state, &member_conversation_id)

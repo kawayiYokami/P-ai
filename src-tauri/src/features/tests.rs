@@ -3331,22 +3331,37 @@
         );
     }
 
-    /// 配置补号：模型配置与远程渠道各自按现有顺序补号，重跑幂等。
+    /// 配置补号：供应商、模型条目与远程渠道各自按现有顺序补号，重跑幂等。
+    /// 号挂在持久的供应商与模型条目上，派生端点只带出，不再把号发给会蒸发的端点。
     #[test]
     fn backfill_app_config_short_ids_should_assign_in_order_and_be_idempotent() {
         let state = test_chat_runtime_state();
         let mut config = state_read_config_cached(&state).expect("read config");
         assert!(
-            !config.api_configs.is_empty(),
-            "默认配置应至少有一条模型配置"
+            !config.api_providers.is_empty(),
+            "默认配置应至少有一个供应商"
         );
-        for api in &mut config.api_configs {
-            api.short_id = None;
+        for provider in &mut config.api_providers {
+            provider.short_id = None;
+            for model in &mut provider.models {
+                model.short_id = None;
+            }
         }
         for channel in &mut config.remote_im_channels {
             channel.short_id = None;
         }
-        let expected = config.api_configs.len() + config.remote_im_channels.len();
+        let model_count: usize = config
+            .api_providers
+            .iter()
+            .map(|provider| {
+                provider
+                    .models
+                    .iter()
+                    .filter(|model| !model.model.trim().is_empty())
+                    .count()
+            })
+            .sum();
+        let expected = config.api_providers.len() + model_count + config.remote_im_channels.len();
         state_write_config_cached(&state, &config).expect("write config");
 
         assert_eq!(
@@ -3354,8 +3369,19 @@
             expected
         );
         let after = state_read_config_cached(&state).expect("read config again");
-        for (index, api) in after.api_configs.iter().enumerate() {
-            assert_eq!(api.short_id, Some(index as u64), "模型配置按顺序补号");
+        for (index, provider) in after.api_providers.iter().enumerate() {
+            assert_eq!(
+                provider.short_id,
+                Some(index as u64),
+                "供应商按顺序补号"
+            );
+        }
+        let mut next_model_id = 0u64;
+        for provider in after.api_providers.iter() {
+            for model in provider.models.iter().filter(|item| !item.model.trim().is_empty()) {
+                assert_eq!(model.short_id, Some(next_model_id), "模型条目按顺序补号");
+                next_model_id += 1;
+            }
         }
         assert!(
             after
@@ -3368,6 +3394,308 @@
             backfill_app_config_short_ids(&state).expect("backfill again"),
             0,
             "重跑不得再分配"
+        );
+    }
+
+    /// 老数据首次补号的盘上回归锁：临时目录里写不带 `shortId` 的供应商文件，
+    /// 按真实启动顺序读盘 → `run_global_short_id_bootstrap` → 写回 → 重新读盘。
+    ///
+    /// 第一遍：每个供应商与模型条目的号必须真写进 `providers/*.json`，且与读盘顺序
+    /// （文件路径排序）一致；第二遍：号逐个不变、文件字节不变、两个域的游标不变；
+    /// 手工删掉一个供应商的 `shortId` 再跑：只给它补一个新号（旧号作废、绝不回收），
+    /// 其余供应商与全部模型条目原样不动。
+    ///
+    /// 已有的内存版用例只证明缓存里的号连续，这里锁的是老数据/新装的真实起点：
+    /// 文件、回读、游标三处任何一处断链，都会让界面上的短 ID 再次静默变回 `-`。
+    /// `run_global_short_id_bootstrap` 不回传各域 `assigned`（只写日志），第二、三遍
+    /// 在它之后再调一次它内部的配置域补号量返回值，作为「确实分配了 0 / 只分配了 1」的探针。
+    #[test]
+    fn app_config_bootstrap_should_backfill_short_ids_on_disk_idempotently() {
+        fn legacy_model(model_name: &str) -> ApiModelConfig {
+            ApiModelConfig {
+                model: model_name.to_string(),
+                short_id: None,
+                ..Default::default()
+            }
+        }
+        fn legacy_provider(
+            id: &str,
+            name: &str,
+            models: &[&str],
+        ) -> ApiProviderConfig {
+            ApiProviderConfig {
+                id: id.to_string(),
+                short_id: None,
+                name: name.to_string(),
+                api_keys: vec!["test-key".to_string()],
+                cached_model_options: Vec::new(),
+                models: models.iter().map(|model| legacy_model(model)).collect(),
+                ..Default::default()
+            }
+        }
+        fn read_json(path: &std::path::PathBuf) -> serde_json::Value {
+            let text = std::fs::read_to_string(path)
+                .unwrap_or_else(|err| panic!("读取 {} 失败：{err}", path.display()));
+            serde_json::from_str(&text)
+                .unwrap_or_else(|err| panic!("解析 {} 失败：{err}", path.display()))
+        }
+        fn write_json(path: &std::path::PathBuf, value: &serde_json::Value) {
+            let text = format!(
+                "{}\n",
+                serde_json::to_string_pretty(value).expect("serialize json")
+            );
+            std::fs::write(path, text)
+                .unwrap_or_else(|err| panic!("写入 {} 失败：{err}", path.display()));
+        }
+        fn provider_file_snapshot(
+            dir: &std::path::PathBuf,
+        ) -> std::collections::BTreeMap<String, String> {
+            let mut snapshot = std::collections::BTreeMap::new();
+            for entry in std::fs::read_dir(dir).expect("read providers dir") {
+                let entry = entry.expect("provider dir entry");
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().into_owned();
+                snapshot.insert(name, std::fs::read_to_string(&path).expect("read provider file"));
+            }
+            snapshot
+        }
+        fn invalidate_config_cache(state: &AppState) {
+            *state
+                .cached_config
+                .lock()
+                .expect("lock config cache") = None;
+            *state
+                .cached_config_mtime
+                .lock()
+                .expect("lock config mtime cache") = None;
+        }
+        fn provider_ids(config: &AppConfig) -> Vec<(String, Option<u64>)> {
+            config
+                .api_providers
+                .iter()
+                .map(|provider| (provider.id.clone(), provider.short_id))
+                .collect()
+        }
+        fn model_ids(config: &AppConfig) -> Vec<(String, String, Option<u64>)> {
+            let mut out = Vec::new();
+            for provider in &config.api_providers {
+                for model in &provider.models {
+                    out.push((provider.id.clone(), model.model.clone(), model.short_id));
+                }
+            }
+            out
+        }
+
+        let state = test_chat_runtime_state();
+        let mut config = AppConfig::default();
+        config.api_providers = vec![
+            legacy_provider("provider-a", "供应商 A", &["a-model-1", "a-model-2"]),
+            legacy_provider("provider-b", "供应商 B", &["b-model-1"]),
+            legacy_provider("provider-c", "供应商 C", &["c-model-1", "c-model-2", "c-model-3"]),
+        ];
+        config.image_providers.clear();
+        config.search_engines.clear();
+        config.remote_im_channels.clear();
+        config.api_configs.clear();
+        write_config(&state.config_path, &config).expect("write legacy config");
+
+        // 抹成老数据的形状：供应商与模型条目上都没有 shortId 键，不只是值为 null。
+        let providers_dir = config_providers_dir(&state.config_path);
+        for provider_id in ["provider-a", "provider-b", "provider-c"] {
+            let path = providers_dir.join(format!("{provider_id}.json"));
+            let mut value = read_json(&path);
+            let object = value.as_object_mut().expect("provider file must be object");
+            object.remove("shortId");
+            if let Some(models) = object
+                .get_mut("models")
+                .and_then(serde_json::Value::as_object_mut)
+            {
+                for entry in models.values_mut() {
+                    if let Some(entry_object) = entry.as_object_mut() {
+                        entry_object.remove("shortId");
+                    }
+                }
+            }
+            write_json(&path, &value);
+            let reread = read_json(&path);
+            assert!(
+                reread.get("shortId").is_none(),
+                "老数据文件不许预带供应商 shortId：{reread}"
+            );
+            for (_, entry) in reread["models"].as_object().expect("models object") {
+                assert!(
+                    entry.get("shortId").is_none(),
+                    "老数据文件不许预带模型 shortId：{entry}"
+                );
+            }
+        }
+
+        let initial = read_config(&state.config_path).expect("read legacy config from disk");
+        assert_eq!(
+            provider_ids(&initial),
+            vec![
+                ("provider-a".to_string(), None),
+                ("provider-b".to_string(), None),
+                ("provider-c".to_string(), None),
+            ],
+            "读盘顺序必须与供应商文件路径排序一致"
+        );
+        assert!(
+            model_ids(&initial).iter().all(|(_, _, short_id)| short_id.is_none()),
+            "老数据里模型条目必须全都没有号"
+        );
+
+        let expected_models_after_first: Vec<(String, String, Option<u64>)> = vec![
+            ("provider-a".to_string(), "a-model-1".to_string(), Some(0)),
+            ("provider-a".to_string(), "a-model-2".to_string(), Some(1)),
+            ("provider-b".to_string(), "b-model-1".to_string(), Some(2)),
+            ("provider-c".to_string(), "c-model-1".to_string(), Some(3)),
+            ("provider-c".to_string(), "c-model-2".to_string(), Some(4)),
+            ("provider-c".to_string(), "c-model-3".to_string(), Some(5)),
+        ];
+        let assert_model_file_ids = |expected: &[(String, String, Option<u64>)]| {
+            for (provider_id, model_name, expected_id) in expected {
+                let value = read_json(&providers_dir.join(format!("{provider_id}.json")));
+                let actual = value
+                    .get("models")
+                    .and_then(|models| models.get(model_name.as_str()))
+                    .and_then(|entry| entry.get("shortId"))
+                    .and_then(serde_json::Value::as_u64);
+                assert_eq!(actual, *expected_id, "盘上模型条目 {provider_id}/{model_name} 的号不对");
+            }
+        };
+
+        // 第一遍：真实启动入口补号，号必须落盘且与读盘顺序一致。
+        invalidate_config_cache(&state);
+        run_global_short_id_bootstrap(&state).expect("first bootstrap");
+        let after_first = read_config(&state.config_path).expect("reread config after first bootstrap");
+        let expected_providers_after_first: Vec<(String, Option<u64>)> = vec![
+            ("provider-a".to_string(), Some(0)),
+            ("provider-b".to_string(), Some(1)),
+            ("provider-c".to_string(), Some(2)),
+        ];
+        assert_eq!(
+            provider_ids(&after_first),
+            expected_providers_after_first,
+            "第一遍补号必须按读盘顺序发供应商号"
+        );
+        assert_eq!(
+            model_ids(&after_first),
+            expected_models_after_first,
+            "第一遍补号必须按读盘顺序发模型号"
+        );
+        for (provider_id, expected_id) in &expected_providers_after_first {
+            let value = read_json(&providers_dir.join(format!("{provider_id}.json")));
+            assert_eq!(
+                value.get("shortId").and_then(serde_json::Value::as_u64),
+                *expected_id,
+                "盘上供应商文件 {provider_id} 必须真有 shortId"
+            );
+        }
+        assert_model_file_ids(&expected_models_after_first);
+        assert_eq!(
+            peek_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_PROVIDER).expect("peek provider"),
+            3,
+            "供应商域游标必须停在已发号的下一个"
+        );
+        assert_eq!(
+            peek_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG).expect("peek api config"),
+            6,
+            "模型域游标必须停在已发号的下一个"
+        );
+        let files_after_first = provider_file_snapshot(&providers_dir);
+        let app_config_after_first =
+            std::fs::read_to_string(&state.config_path).expect("read app config after first");
+
+        // 第二遍：号、文件字节与游标都不许动，配置域补号返回值必须为 0。
+        invalidate_config_cache(&state);
+        run_global_short_id_bootstrap(&state).expect("second bootstrap");
+        assert_eq!(
+            backfill_app_config_short_ids(&state).expect("backfill probe after second bootstrap"),
+            0,
+            "第二遍不得再分配任何号"
+        );
+        let after_second = read_config(&state.config_path).expect("reread config after second bootstrap");
+        assert_eq!(provider_ids(&after_second), expected_providers_after_first, "第二遍供应商号不许变");
+        assert_eq!(model_ids(&after_second), expected_models_after_first, "第二遍模型号不许变");
+        assert_eq!(
+            provider_file_snapshot(&providers_dir),
+            files_after_first,
+            "第二遍不许改写供应商文件"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&state.config_path).expect("read app config after second"),
+            app_config_after_first,
+            "第二遍不许改写主配置"
+        );
+        assert_eq!(
+            peek_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_PROVIDER).expect("peek provider"),
+            3,
+            "第二遍不许推进供应商域游标"
+        );
+        assert_eq!(
+            peek_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG).expect("peek api config"),
+            6,
+            "第二遍不许推进模型域游标"
+        );
+
+        // 手工删掉 provider-b 的 shortId：只补这一个新号（旧号 1 作废不回收），其余原样不动。
+        let provider_b_path = providers_dir.join("provider-b.json");
+        let mut provider_b = read_json(&provider_b_path);
+        provider_b
+            .as_object_mut()
+            .expect("provider-b file must be object")
+            .remove("shortId");
+        write_json(&provider_b_path, &provider_b);
+
+        invalidate_config_cache(&state);
+        run_global_short_id_bootstrap(&state).expect("third bootstrap");
+        assert_eq!(
+            backfill_app_config_short_ids(&state).expect("backfill probe after third bootstrap"),
+            0,
+            "第三遍之后不许还有待补的号"
+        );
+        let after_third = read_config(&state.config_path).expect("reread config after third bootstrap");
+        assert_eq!(
+            provider_ids(&after_third),
+            vec![
+                ("provider-a".to_string(), Some(0)),
+                ("provider-b".to_string(), Some(3)),
+                ("provider-c".to_string(), Some(2)),
+            ],
+            "删号后只给被删的那个供应商顺延新号，已发出去的旧号不回收"
+        );
+        assert_eq!(model_ids(&after_third), expected_models_after_first, "删供应商号不许影响模型号");
+        let provider_b_after = read_json(&provider_b_path);
+        assert_eq!(
+            provider_b_after.get("shortId").and_then(serde_json::Value::as_u64),
+            Some(3),
+            "盘上只应给被删供应商补一个新号"
+        );
+        assert_model_file_ids(&expected_models_after_first);
+        assert_eq!(
+            provider_file_snapshot(&providers_dir)
+                .get("provider-a.json")
+                .cloned(),
+            files_after_first.get("provider-a.json").cloned(),
+            "未被删号的供应商文件不许动"
+        );
+        assert_eq!(
+            provider_file_snapshot(&providers_dir)
+                .get("provider-c.json")
+                .cloned(),
+            files_after_first.get("provider-c.json").cloned(),
+            "未被删号的供应商文件不许动"
+        );
+        assert_eq!(
+            peek_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_PROVIDER).expect("peek provider"),
+            4,
+            "供应商域只应为被删的那个补发一个号"
+        );
+        assert_eq!(
+            peek_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG).expect("peek api config"),
+            6,
+            "模型域游标不许动"
         );
     }
 

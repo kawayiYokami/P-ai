@@ -137,6 +137,7 @@ fn consume_api_key_for_request(resolved_api: &ResolvedApiConfig) -> String {
     }
     let provider = ApiProviderConfig {
         id: resolved_api.provider_id.clone().unwrap_or_default(),
+        short_id: None,
         name: String::new(),
         deprecated: false,
         request_format: resolved_api.request_format,
@@ -198,6 +199,7 @@ fn migrate_legacy_api_configs_into_providers(config: &mut AppConfig) {
         .map(|legacy| {
             ApiProviderConfig {
                 id: legacy.id.clone(),
+                short_id: None,
                 name: legacy.name.clone(),
                 deprecated: false,
                 request_format: legacy.request_format,
@@ -231,6 +233,7 @@ fn migrate_legacy_api_configs_into_providers(config: &mut AppConfig) {
                     .unwrap_or_else(|| vec![legacy.model.clone()]),
                 models: vec![ApiModelConfig {
                     model: legacy.model.clone(),
+                    short_id: legacy.short_id,
                     display_name: String::new(),
                     deprecated: false,
                     enable_image: legacy.enable_image,
@@ -342,7 +345,9 @@ fn expand_api_configs_from_providers(config: &mut AppConfig) {
             // 一个模型几档思考等级就是几个端点：端点 id 第三段是等级，互不撞。
             for reasoning_effort in &model.reasoning_efforts {
                 expanded.push(ApiConfig {
-                    short_id: None,
+                    // 号挂在持久的模型条目上，展开时原样带出来；旧写法这里写死 None，
+                    // 又因为端点不落盘，每次重建都清零，所以模型短 ID 永远为空、按短 ID 推不了。
+                    short_id: model.short_id,
                     id: api_endpoint_id(&provider.id, &model.model, reasoning_effort),
                     name: format!("{}/{}", provider.name.trim(), model.model.trim()),
                     request_format: provider.request_format,

@@ -14,6 +14,8 @@ const SHORT_ID_DOMAIN_AGENT: &str = "agent";
 const SHORT_ID_DOMAIN_MCP: &str = "mcp";
 /// 模型配置域。
 const SHORT_ID_DOMAIN_API_CONFIG: &str = "api_config";
+/// 供应商域：`config/providers/` 那一层的配置条目，有自己的短 ID，与界面、team_model 共用。
+const SHORT_ID_DOMAIN_API_PROVIDER: &str = "api_provider";
 /// 远程联系人渠道域。
 const SHORT_ID_DOMAIN_REMOTE_IM_CHANNEL: &str = "remote_im_channel";
 /// 定时器域：给「几号定时器」一个可读、可复述的号。
@@ -90,24 +92,23 @@ fn advance_short_id_sequence(
 
 // ==================== 通用补号 ====================
 
-/// 给一批待补槽位挑号：从 0 开始挑当前未被占用的最小号，逐个向前。
+/// 给一批待补槽位从序列游标起取号：游标校准到已占用最大值之后逐个分配。
 ///
-/// `used` 里是已经发出去的号（含本次已挑的），挑完即写入，保证同一批内也不重复。
-fn pick_short_ids_for_pending(
-    used: &mut std::collections::BTreeSet<u64>,
+/// 号只前进不后退、绝不回收（短 ID 契约）：从 0 起挑空洞会把已删实体的号发给新实体，
+/// 以前发出去的 `#N` 会静默指向别人。游标落后的情形（手工导入、旧库直改）由
+/// `advance_short_id_sequence` 在调用前先校准到 max+1。
+fn allocate_short_ids_for_pending(
+    data_path: &PathBuf,
+    domain: &str,
     pending_count: usize,
-) -> Vec<u64> {
-    let mut next = 0u64;
+    advance_to: u64,
+) -> Result<Vec<u64>, String> {
+    advance_short_id_sequence(data_path, domain, advance_to)?;
     let mut picked = Vec::with_capacity(pending_count);
     for _ in 0..pending_count {
-        while used.contains(&next) {
-            next += 1;
-        }
-        used.insert(next);
-        picked.push(next);
-        next += 1;
+        picked.push(allocate_next_short_id(data_path, domain)?);
     }
-    picked
+    Ok(picked)
 }
 
 // ==================== 人格域 ====================
@@ -143,14 +144,17 @@ fn backfill_agent_short_ids(state: &AppState) -> Result<usize, String> {
         return Ok(0);
     }
     pending.sort();
-    let picked = pick_short_ids_for_pending(&mut used, pending.len());
+    let advance_to = used.iter().next_back().map(|max| max + 1).unwrap_or(0);
+    let picked = allocate_short_ids_for_pending(
+        &state.data_path,
+        SHORT_ID_DOMAIN_AGENT,
+        pending.len(),
+        advance_to,
+    )?;
     for ((_, _, _, index), short_id) in pending.iter().zip(picked) {
         agents[*index].short_id = Some(short_id);
     }
     state_write_agents_cached(state, &agents)?;
-    if let Some(max_used) = used.iter().next_back().copied() {
-        advance_short_id_sequence(&state.data_path, SHORT_ID_DOMAIN_AGENT, max_used + 1)?;
-    }
     Ok(pending.len())
 }
 
@@ -219,16 +223,19 @@ fn backfill_mcp_short_ids(state: &AppState) -> Result<usize, String> {
         }
         return Ok(0);
     }
-    let picked = pick_short_ids_for_pending(&mut used, pending.len());
+    let advance_to = used.iter().next_back().map(|max| max + 1).unwrap_or(0);
+    let picked = allocate_short_ids_for_pending(
+        &state.data_path,
+        SHORT_ID_DOMAIN_MCP,
+        pending.len(),
+        advance_to,
+    )?;
     let mut assigned = 0usize;
     for (index, short_id) in pending.iter().zip(picked) {
         let mut server = servers[*index].clone();
         server.short_id = Some(short_id);
         save_workspace_mcp_server(state, &server)?;
         assigned += 1;
-    }
-    if let Some(max_used) = used.iter().next_back().copied() {
-        advance_short_id_sequence(&state.data_path, SHORT_ID_DOMAIN_MCP, max_used + 1)?;
     }
     Ok(assigned)
 }
@@ -253,19 +260,36 @@ fn resolve_mcp_server_short_id(
     )?))
 }
 
-// ==================== 模型配置与远程渠道 ====================
+// ==================== 供应商、模型与远程渠道 ====================
 
-/// 给历史模型配置与远程渠道补号：按配置里的现有顺序依次补齐。
+/// 给历史供应商、模型条目与远程渠道补号：按配置里的现有顺序依次补齐。
+///
+/// 模型号挂在 provider 文件里的模型条目上（`api_config` 域），不挂在派生的端点上：
+/// 端点每次读配置都由 `expand_api_configs_from_providers` 重建、且不落盘，
+/// 号写在端点上等于没发（team_model 的「不可推」根因就在这里）。
+/// 模型条目之间以模型名区分；同名再出现时落到各自 provider 里，靠组合寻址。
 fn backfill_app_config_short_ids(state: &AppState) -> Result<usize, String> {
     let mut config = state_read_config_cached(state)?;
-    let mut api_used = std::collections::BTreeSet::<u64>::new();
-    let mut api_pending = Vec::<usize>::new();
-    for (index, api) in config.api_configs.iter().enumerate() {
-        match api.short_id {
+    let mut provider_used = std::collections::BTreeSet::<u64>::new();
+    let mut provider_pending = Vec::<usize>::new();
+    for (index, provider) in config.api_providers.iter().enumerate() {
+        match provider.short_id {
             Some(existing) => {
-                api_used.insert(existing);
+                provider_used.insert(existing);
             }
-            None => api_pending.push(index),
+            None => provider_pending.push(index),
+        }
+    }
+    let mut model_used = std::collections::BTreeSet::<u64>::new();
+    let mut model_pending = Vec::<(usize, usize)>::new();
+    for (p_index, provider) in config.api_providers.iter().enumerate() {
+        for (m_index, model) in provider.models.iter().enumerate() {
+            match model.short_id {
+                Some(existing) => {
+                    model_used.insert(existing);
+                }
+                None => model_pending.push((p_index, m_index)),
+            }
         }
     }
     let mut channel_used = std::collections::BTreeSet::<u64>::new();
@@ -279,32 +303,58 @@ fn backfill_app_config_short_ids(state: &AppState) -> Result<usize, String> {
         }
     }
     let mut assigned = 0usize;
-    if !api_pending.is_empty() {
-        let picked = pick_short_ids_for_pending(&mut api_used, api_pending.len());
-        for (index, short_id) in api_pending.iter().zip(picked) {
-            config.api_configs[*index].short_id = Some(short_id);
+    if !provider_pending.is_empty() {
+        let advance_to = provider_used
+            .iter()
+            .next_back()
+            .map(|max| max + 1)
+            .unwrap_or(0);
+        let picked = allocate_short_ids_for_pending(
+            &state.data_path,
+            SHORT_ID_DOMAIN_API_PROVIDER,
+            provider_pending.len(),
+            advance_to,
+        )?;
+        for (index, short_id) in provider_pending.iter().zip(picked) {
+            config.api_providers[*index].short_id = Some(short_id);
+            assigned += 1;
+        }
+    }
+    if !model_pending.is_empty() {
+        let advance_to = model_used.iter().next_back().map(|max| max + 1).unwrap_or(0);
+        let picked = allocate_short_ids_for_pending(
+            &state.data_path,
+            SHORT_ID_DOMAIN_API_CONFIG,
+            model_pending.len(),
+            advance_to,
+        )?;
+        for ((p_index, m_index), short_id) in model_pending.iter().zip(picked) {
+            config.api_providers[*p_index].models[*m_index].short_id = Some(short_id);
             assigned += 1;
         }
     }
     if !channel_pending.is_empty() {
-        let picked = pick_short_ids_for_pending(&mut channel_used, channel_pending.len());
+        let advance_to = channel_used
+            .iter()
+            .next_back()
+            .map(|max| max + 1)
+            .unwrap_or(0);
+        let picked = allocate_short_ids_for_pending(
+            &state.data_path,
+            SHORT_ID_DOMAIN_REMOTE_IM_CHANNEL,
+            channel_pending.len(),
+            advance_to,
+        )?;
         for (index, short_id) in channel_pending.iter().zip(picked) {
             config.remote_im_channels[*index].short_id = Some(short_id);
             assigned += 1;
         }
     }
     if assigned > 0 {
+        // 补号后必须重展开：缓存里的端点是读盘时的旧快照，号还停在 None 上，
+        // share(model_short_id) 查的就是这份端点。不重展开就会出现「list 有号、按号推不了」。
+        expand_api_configs_from_providers(&mut config);
         state_write_config_cached(state, &config)?;
-    }
-    if let Some(max_used) = api_used.iter().next_back().copied() {
-        advance_short_id_sequence(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG, max_used + 1)?;
-    }
-    if let Some(max_used) = channel_used.iter().next_back().copied() {
-        advance_short_id_sequence(
-            &state.data_path,
-            SHORT_ID_DOMAIN_REMOTE_IM_CHANNEL,
-            max_used + 1,
-        )?;
     }
     Ok(assigned)
 }
@@ -317,10 +367,20 @@ fn inherit_or_assign_config_short_ids(
     base: &AppConfig,
     config: &mut AppConfig,
 ) -> Result<usize, String> {
-    let mut api_used = std::collections::BTreeSet::<u64>::new();
-    for api in base.api_configs.iter().chain(config.api_configs.iter()) {
-        if let Some(existing) = api.short_id {
-            api_used.insert(existing);
+    let mut provider_used = std::collections::BTreeSet::<u64>::new();
+    for provider in base.api_providers.iter().chain(config.api_providers.iter()) {
+        if let Some(existing) = provider.short_id {
+            provider_used.insert(existing);
+        }
+    }
+    let mut model_used = std::collections::BTreeSet::<u64>::new();
+    for pool in [&base.api_providers, &config.api_providers] {
+        for provider in pool.iter() {
+            for model in provider.models.iter() {
+                if let Some(existing) = model.short_id {
+                    model_used.insert(existing);
+                }
+            }
         }
     }
     let mut channel_used = std::collections::BTreeSet::<u64>::new();
@@ -334,27 +394,62 @@ fn inherit_or_assign_config_short_ids(
         }
     }
     let mut assigned = 0usize;
-    for api in config.api_configs.iter_mut() {
-        if api.short_id.is_some() {
-            continue;
+    // 继承旧号同样改了 providers 层，必须重展开；assigned 只数新分配，
+    // 纯继承保存（最常见的那种）时它仍是 0，不能拿它当重展开的判据。
+    let mut providers_changed = false;
+    for provider in config.api_providers.iter_mut() {
+        if provider.short_id.is_none() {
+            if let Some(existing) = base
+                .api_providers
+                .iter()
+                .find(|item| item.id == provider.id)
+                .and_then(|item| item.short_id)
+            {
+                provider.short_id = Some(existing);
+                providers_changed = true;
+            } else {
+                // 新供应商走原子序列，不复用旧号。
+                let mut short_id =
+                    allocate_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_PROVIDER)?;
+                while provider_used.contains(&short_id) {
+                    short_id =
+                        allocate_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_PROVIDER)?;
+                }
+                provider_used.insert(short_id);
+                provider.short_id = Some(short_id);
+                assigned += 1;
+            }
         }
-        if let Some(existing) = base
-            .api_configs
+        // 模型条目在同 provider 内按模型名沿用旧号：改档位、改缓存都不该让号重发。
+        let previous_models = base
+            .api_providers
             .iter()
-            .find(|item| item.id == api.id)
-            .and_then(|item| item.short_id)
-        {
-            api.short_id = Some(existing);
-            continue;
+            .find(|item| item.id == provider.id)
+            .map(|item| item.models.as_slice())
+            .unwrap_or(&[]);
+        for model in provider.models.iter_mut() {
+            if model.short_id.is_some() {
+                continue;
+            }
+            if let Some(existing) = previous_models
+                .iter()
+                .find(|item| item.model.trim() == model.model.trim())
+                .and_then(|item| item.short_id)
+            {
+                model.short_id = Some(existing);
+                providers_changed = true;
+                continue;
+            }
+            let mut short_id =
+                allocate_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG)?;
+            while model_used.contains(&short_id) {
+                short_id =
+                    allocate_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG)?;
+            }
+            model_used.insert(short_id);
+            model.short_id = Some(short_id);
+            assigned += 1;
         }
-        // 新条目走原子序列，不复用旧号。
-        let mut short_id = allocate_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG)?;
-        while api_used.contains(&short_id) {
-            short_id = allocate_next_short_id(&state.data_path, SHORT_ID_DOMAIN_API_CONFIG)?;
-        }
-        api_used.insert(short_id);
-        api.short_id = Some(short_id);
-        assigned += 1;
     }
     for channel in config.remote_im_channels.iter_mut() {
         if channel.short_id.is_some() {
@@ -378,6 +473,11 @@ fn inherit_or_assign_config_short_ids(
         channel_used.insert(short_id);
         channel.short_id = Some(short_id);
         assigned += 1;
+    }
+    if assigned > 0 || providers_changed {
+        // 调用方随后 clone 写盘进缓存；缓存里的端点必须是补号之后重展开的，
+        // 否则 share(model_short_id) 查到的还是读盘时的旧快照（号恒 None）。
+        expand_api_configs_from_providers(config);
     }
     Ok(assigned)
 }

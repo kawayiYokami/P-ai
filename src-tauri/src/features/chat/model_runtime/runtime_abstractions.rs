@@ -962,15 +962,28 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 if models.is_empty() {
                     lines.push(format!("当前没有可用模型记录（{window_label}）。"));
                     lines.push(
-                        "下一步可继续让队员使用现有模型；要指定模型推送，需先让该模型产生成功请求并拿到短 ID。"
+                        "列表只反映近期请求记录，不代表可推范围；配置里已有的模型可直接按 provider（供应商名或 #短ID）+ model 推送，不必先产生请求记录。"
                             .to_string(),
                     );
                 } else {
-                    lines.push(format!("可用模型 {} 个（{window_label}）：", models.len()));
+                    lines.push(format!(
+                        "近期有请求记录的模型 {} 个（{window_label}）：",
+                        models.len()
+                    ));
                     for model in models {
-                        let short = model.get("shortId").and_then(Value::as_u64);
+                        let provider_mark = model
+                            .get("providerShortId")
+                            .and_then(Value::as_u64)
+                            .map(|number| format!("#{number}"))
+                            .unwrap_or_else(|| "无供应商短 ID".to_string());
+                        let provider_name =
+                            value_string(model, "providerName").unwrap_or_default();
                         let name = value_string(model, "modelName").unwrap_or_default();
-                        let provider = value_string(model, "provider").unwrap_or_default();
+                        let model_mark = model
+                            .get("modelShortId")
+                            .and_then(Value::as_u64)
+                            .map(|number| format!("（模型短 ID #{number}）"))
+                            .unwrap_or_default();
                         let rate = model
                             .get("successRate")
                             .and_then(Value::as_f64)
@@ -980,22 +993,31 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                             .get("pushable")
                             .and_then(Value::as_bool)
                             .unwrap_or(false);
-                        let id = match short {
-                            Some(short) => format!("#{short}"),
-                            None => "#-".to_string(),
+                        let verdict = if pushable {
+                            "可推".to_string()
+                        } else {
+                            value_string(model, "unpushableReason")
+                                .filter(|text| !text.trim().is_empty())
+                                .map(|reason| format!("不可推（{reason}）"))
+                                .unwrap_or_else(|| "不可推".to_string())
                         };
                         lines.push(format!(
-                            "- {id} {provider}/{name} 成功率 {:.1}%（{requests} 次请求）{}",
-                            rate * 100.0,
-                            if pushable { " 可推" } else { " 不可推" }
+                            "- {provider_mark} {provider_name} / {name}{model_mark} 成功率 {:.1}%（{requests} 次请求）{verdict}",
+                            rate * 100.0
                         ));
                     }
                     let excluded = receipt_array(value, "excluded");
                     if !excluded.is_empty() {
                         lines.push("未计入成功率的失败：".to_string());
                         for item in excluded {
+                            let provider_mark = item
+                                .get("providerShortId")
+                                .and_then(Value::as_u64)
+                                .map(|number| format!("#{number}"))
+                                .unwrap_or_else(|| "无供应商短 ID".to_string());
+                            let provider_name =
+                                value_string(item, "providerName").unwrap_or_default();
                             let name = value_string(item, "modelName").unwrap_or_default();
-                            let provider = value_string(item, "provider").unwrap_or_default();
                             let auth = item
                                 .get("authFailures")
                                 .and_then(Value::as_u64)
@@ -1009,12 +1031,12 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                                 .and_then(Value::as_u64)
                                 .unwrap_or(0);
                             lines.push(format!(
-                                "- {provider}/{name}：鉴权 {auth}，参数 {param}，超长 {overflow}"
+                                "- {provider_mark} {provider_name} / {name}：鉴权 {auth}，参数 {param}，超长 {overflow}"
                             ));
                         }
                     }
                     lines.push(
-                        "下一步用 team_model(action=share, model_short_id=N) 推送，N 就是上面的 #N；#- 表示没有可用短 ID、不能按 ID 推送，不要猜配置 id。"
+                        "未出现在列表里的已配置模型仍可按名字推送。下一步用 team_model(action=share, provider=\"供应商名\"，或 provider=\"#短ID\", model=\"模型名\") 推送，也可传 model_short_id；都不传才推队长当前生效的模型。不要传 #- ，不要猜内部配置 id。"
                             .to_string(),
                     );
                 }

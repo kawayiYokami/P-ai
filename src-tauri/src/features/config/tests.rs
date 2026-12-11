@@ -436,6 +436,7 @@
             expert_api_config_id: String::new(),
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.clone(),
+                short_id: None,
                 name: "No Models".to_string(),
                 deprecated: false,
                 request_format: RequestFormat::OpenAI,
@@ -776,6 +777,7 @@ maxOutputTokens = 8192
             expert_api_config_id: api_endpoint_id(&provider_id, &model_a, &default_reasoning_effort()),
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.clone(),
+                short_id: None,
                 name: "OpenAI".to_string(),
                 deprecated: false,
                 request_format: RequestFormat::OpenAI,
@@ -800,6 +802,7 @@ maxOutputTokens = 8192
                 models: vec![
                     ApiModelConfig {
                         model: "gpt-4.1".to_string(),
+                        short_id: None,
                         display_name: String::new(),
                         deprecated: false,
                         enable_image: false,
@@ -815,6 +818,7 @@ maxOutputTokens = 8192
                     },
                     ApiModelConfig {
                         model: "gpt-4.1-mini".to_string(),
+                        short_id: None,
                         display_name: String::new(),
                         deprecated: false,
                         enable_image: false,
@@ -866,6 +870,7 @@ maxOutputTokens = 8192
             expert_api_config_id: api_endpoint_id(&provider_id, &model_name, &default_reasoning_effort()),
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.clone(),
+                short_id: None,
                 name: "SharedChat".to_string(),
                 deprecated: false,
                 request_format: RequestFormat::Codex,
@@ -889,6 +894,7 @@ maxOutputTokens = 8192
                 cached_model_options: vec!["gpt-5.4".to_string()],
                 models: vec![ApiModelConfig {
                     model: "gpt-5.4".to_string(),
+                    short_id: None,
                     display_name: String::new(),
                     deprecated: false,
                     enable_image: false,
@@ -932,6 +938,7 @@ maxOutputTokens = 8192
         let mut cfg = AppConfig {
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.clone(),
+                short_id: None,
                 name: "SharedChat".to_string(),
                 deprecated: false,
                 request_format: RequestFormat::Codex,
@@ -1853,6 +1860,7 @@ maxOutputTokens = 8192
     fn test_provider_with_models(provider_id: &str, model_ids: &[&str]) -> ApiProviderConfig {
         ApiProviderConfig {
             id: provider_id.to_string(),
+            short_id: None,
             name: "Provider A".to_string(),
             deprecated: false,
             request_format: RequestFormat::OpenAI,
@@ -1878,6 +1886,7 @@ maxOutputTokens = 8192
                 .iter()
                 .map(|model_id| ApiModelConfig {
                     model: (*model_id).to_string(),
+                    short_id: None,
                     display_name: String::new(),
                     deprecated: false,
                     enable_image: false,

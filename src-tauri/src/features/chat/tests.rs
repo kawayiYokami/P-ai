@@ -15632,6 +15632,8 @@
                 role: Some("worker".to_string()),
                 model_short_id: None,
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect_err("team model bare name must be ambiguous");
@@ -20163,6 +20165,8 @@
                 role: Some("李工".to_string()),
                 model_short_id: None,
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect("share leader model");
@@ -20202,6 +20206,8 @@
                 role: Some("李工".to_string()),
                 model_short_id: Some(1),
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect("share by short id");
@@ -20226,6 +20232,8 @@
                 role: Some("李工".to_string()),
                 model_short_id: None,
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect("share leader model while busy");
@@ -20283,6 +20291,8 @@
                 role: Some("李工".to_string()),
                 model_short_id: Some(5),
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect_err("embedding 模型必须被拒绝");
@@ -20296,6 +20306,8 @@
                 role: Some("李工".to_string()),
                 model_short_id: Some(99),
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect_err("不存在的短 ID 必须被拒绝");
@@ -20309,6 +20321,8 @@
                 role: Some("李工".to_string()),
                 model_short_id: Some(6),
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect_err("没有 key 的模型必须被拒绝");
@@ -20325,6 +20339,8 @@
                 role: Some("不存在的角色".to_string()),
                 model_short_id: None,
                 conversation_id: None,
+                provider: None,
+                model: None,
             },
         )
         .expect_err("非本队成员必须被拒绝");
@@ -20356,6 +20372,8 @@
                     role: None,
                     model_short_id: None,
                     conversation_id: None,
+                    provider: None,
+                    model: None,
                 },
             ))
             .expect_err("未知 action 必须被拒绝");
@@ -20424,16 +20442,72 @@
         assert_eq!(row.counters.network, 1, "失败类别要原样带回来");
     }
 
-    /// 列表项要带短 ID、次数、token，并且把配置类失败单列出来。
+    /// 列表项要带供应商名、两个短 ID、次数、token，并且把配置类失败单列出来。
+    /// 供应商名与内部键必须分开：文案里只出现显示名 + 短 ID，不出现 api-provider-xxx。
     #[test]
     fn team_model_list_should_expose_short_id_and_excluded_failures() {
         let state = team_test_state();
-        let mut listed = test_model_api_config_with_short_id("provider-a::listed", 7);
-        listed.model = "listed-model".to_string();
-        state_write_config_cached(&state, &test_model_config(vec![listed], ""))
-            .expect("write config");
-        let config = state_read_config_cached(&state).expect("read config");
-        let resolved = resolve_api_config(&config, Some("provider-a::listed")).expect("resolve");
+        let mut config = AppConfig::default();
+        config.api_providers = vec![ApiProviderConfig {
+            id: "provider-a".to_string(),
+            short_id: Some(11),
+            name: "某某供应商".to_string(),
+            deprecated: false,
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            login_provider: String::new(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            api_keys: vec!["k".to_string()],
+            key_cursor: 0,
+            cached_model_options: Vec::new(),
+            models: vec![ApiModelConfig {
+                model: "listed-model".to_string(),
+                short_id: Some(7),
+                display_name: String::new(),
+                deprecated: false,
+                enable_image: false,
+                enable_audio: false,
+                enable_video: false,
+                enable_tools: true,
+                reasoning_efforts: vec![default_reasoning_effort()],
+                temperature: 1.0,
+                custom_temperature_enabled: false,
+                context_window_tokens: 128_000,
+                max_output_tokens: 4_096,
+                custom_max_output_tokens_enabled: false,
+            }],
+            failure_retry_count: 0,
+            client_user_agent: None,
+        }];
+        config.api_configs = Vec::new();
+        expand_api_configs_from_providers(&mut config);
+        config.expert_api_config_id = config
+            .api_configs
+            .first()
+            .map(|api| api.id.clone())
+            .unwrap_or_default();
+        state_write_config_cached(&state, &config).expect("write config");
+        let loaded = state_read_config_cached(&state).expect("read config");
+        let listed_endpoint = loaded
+            .api_configs
+            .iter()
+            .find(|api| api.model == "listed-model")
+            .expect("listed endpoint")
+            .id
+            .clone();
+        let resolved = resolve_api_config(&loaded, Some(&listed_endpoint)).expect("resolve");
         let provider_key = usage_provider_key_from_api_config(&resolved);
         model_health_record_success(&provider_key, "listed-model");
         model_health_record_failure(&provider_key, "listed-model", "401 Unauthorized");
@@ -20444,7 +20518,19 @@
             .iter()
             .find(|item| item["modelName"] == "listed-model")
             .expect("刚造的模型必须出现在列表里");
-        assert_eq!(item["shortId"].as_u64(), Some(7), "短 ID 要带上才能推");
+        assert!(item.get("shortId").is_none(), "旧的 shortId 字段已删，只留 modelShortId");
+        assert_eq!(item["modelShortId"].as_u64(), Some(7));
+        assert_eq!(item["providerShortId"].as_u64(), Some(11), "供应商短 ID 要带上");
+        assert_eq!(
+            item["providerName"].as_str(),
+            Some("某某供应商"),
+            "给模型看的是界面上的供应商名，不是内部键"
+        );
+        assert!(
+            item.get("provider").is_none(),
+            "内部 provider_key 不许进 list 输出：{:?}",
+            item.get("provider")
+        );
         assert_eq!(item["requests"].as_u64(), Some(2));
         assert_eq!(item["pushable"].as_bool(), Some(true));
         let excluded = listed_result["excluded"].as_array().expect("excluded");
@@ -20452,8 +20538,757 @@
             excluded
                 .iter()
                 .any(|item| item["modelName"] == "listed-model"
+                    && item["providerName"] == "某某供应商"
                     && item["authFailures"].as_u64() == Some(1)),
             "鉴权失败必须单列，不能被算进成功率里：{excluded:?}"
+        );
+    }
+
+    /// 根因回归锁：派生端点必须从持久的模型条目带出短 ID。
+    /// 旧写法在展开时写死 None、端点又不落盘，号永远为空，team_model 恒不可推。
+    #[test]
+    fn api_config_expansion_should_carry_model_short_id() {
+        let mut config = AppConfig::default();
+        config.api_providers = vec![ApiProviderConfig {
+            id: "provider-carry".to_string(),
+            short_id: Some(3),
+            name: "带号供应商".to_string(),
+            deprecated: false,
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            login_provider: String::new(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            api_keys: vec!["k".to_string()],
+            key_cursor: 0,
+            cached_model_options: Vec::new(),
+            models: vec![ApiModelConfig {
+                model: "carry-model".to_string(),
+                short_id: Some(42),
+                display_name: String::new(),
+                deprecated: false,
+                enable_image: false,
+                enable_audio: false,
+                enable_video: false,
+                enable_tools: true,
+                reasoning_efforts: vec![default_reasoning_effort()],
+                temperature: 1.0,
+                custom_temperature_enabled: false,
+                context_window_tokens: 128_000,
+                max_output_tokens: 4_096,
+                custom_max_output_tokens_enabled: false,
+            }],
+            failure_retry_count: 0,
+            client_user_agent: None,
+        }];
+        config.api_configs = Vec::new();
+        expand_api_configs_from_providers(&mut config);
+        let endpoint = config
+            .api_configs
+            .iter()
+            .find(|api| api.model == "carry-model")
+            .expect("展开后必须有端点");
+        assert_eq!(endpoint.short_id, Some(42), "端点必须带出模型条目的短 ID");
+        assert_eq!(
+            config.api_providers[0].models[0].short_id,
+            Some(42),
+            "providers 层的模型条目才是短 ID 的持久来源"
+        );
+    }
+
+    /// 三合一：界面那串「供应商名 / 模型名」必须能直接推过去，不必先查短 ID。
+    #[test]
+    fn team_model_share_should_accept_provider_and_model_names() {
+        let state = team_test_state();
+        let mut config = AppConfig::default();
+        config.api_providers = vec![ApiProviderConfig {
+            id: "provider-named".to_string(),
+            short_id: Some(9),
+            name: " 界面供应商 ".to_string(),
+            deprecated: false,
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            login_provider: String::new(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            api_keys: vec!["k".to_string()],
+            key_cursor: 0,
+            cached_model_options: Vec::new(),
+            models: vec![
+                ApiModelConfig {
+                    model: "named-model".to_string(),
+                    short_id: Some(21),
+                    display_name: String::new(),
+                    deprecated: false,
+                    enable_image: false,
+                    enable_audio: false,
+                    enable_video: false,
+                    enable_tools: true,
+                    reasoning_efforts: vec![default_reasoning_effort()],
+                    temperature: 1.0,
+                    custom_temperature_enabled: false,
+                    context_window_tokens: 128_000,
+                    max_output_tokens: 4_096,
+                    custom_max_output_tokens_enabled: false,
+                },
+                ApiModelConfig {
+                    model: "other-model".to_string(),
+                    short_id: Some(22),
+                    display_name: String::new(),
+                    deprecated: false,
+                    enable_image: false,
+                    enable_audio: false,
+                    enable_video: false,
+                    enable_tools: true,
+                    reasoning_efforts: vec![default_reasoning_effort()],
+                    temperature: 1.0,
+                    custom_temperature_enabled: false,
+                    context_window_tokens: 128_000,
+                    max_output_tokens: 4_096,
+                    custom_max_output_tokens_enabled: false,
+                },
+            ],
+            failure_retry_count: 0,
+            client_user_agent: None,
+        }];
+        config.api_configs = Vec::new();
+        expand_api_configs_from_providers(&mut config);
+        config.expert_api_config_id = config
+            .api_configs
+            .first()
+            .map(|api| api.id.clone())
+            .unwrap_or_default();
+        state_write_config_cached(&state, &config).expect("write config");
+        let leader_endpoint = state_read_config_cached(&state)
+            .expect("read config")
+            .api_configs
+            .iter()
+            .find(|api| api.model == "other-model")
+            .expect("leader endpoint")
+            .id
+            .clone();
+        let leader = persist_session_with_model(
+            &state,
+            "conversation-share-named-leader",
+            CONVERSATION_KIND_CHAT,
+            &leader_endpoint,
+        );
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+
+        // 界面那串字 + 前后空格：必须直接推到位。
+        let shared = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: None,
+                provider: Some(" 界面供应商 ".to_string()),
+                model: Some(" named-model ".to_string()),
+                conversation_id: None,
+            },
+        )
+        .expect("share by names");
+        let target_id = shared["modelApiConfigId"].as_str().expect("target id");
+        let loaded = state_read_config_cached(&state).expect("read config");
+        let target = loaded
+            .api_configs
+            .iter()
+            .find(|api| api.id == target_id)
+            .expect("target endpoint");
+        assert_eq!(target.model, "named-model", "按名推必须落到 named-model");
+        assert_eq!(
+            stored_conversation_model(&state, &member_id).as_deref(),
+            Some(target_id),
+            "按名推送后队员会话必须真的被写入"
+        );
+
+        // 供应商短 ID 写法（#N）也必须能到同一条。
+        let switched = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: None,
+                provider: Some(" #9 ".to_string()),
+                model: Some("other-model".to_string()),
+                conversation_id: None,
+            },
+        )
+        .expect("share by provider short id");
+        let switched_target = switched["modelApiConfigId"]
+            .as_str()
+            .expect("switched target");
+        let switched_api = state_read_config_cached(&state)
+            .expect("read config")
+            .api_configs
+            .into_iter()
+            .find(|api| api.id == switched_target)
+            .expect("switched endpoint");
+        assert_eq!(switched_api.model, "other-model");
+    }
+
+    /// 同名供应商各有同名模型时，按名推必须报错并把候选说清楚，不许默默选第一条。
+    #[test]
+    fn team_model_share_should_report_ambiguous_named_match() {
+        let state = team_test_state();
+        let provider = |pid: &str, short_id: u64| ApiProviderConfig {
+            id: pid.to_string(),
+            short_id: Some(short_id),
+            name: "同名供应商".to_string(),
+            deprecated: false,
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            login_provider: String::new(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            api_keys: vec!["k".to_string()],
+            key_cursor: 0,
+            cached_model_options: Vec::new(),
+            models: vec![ApiModelConfig {
+                model: "shared-model".to_string(),
+                short_id: Some(short_id * 10),
+                display_name: String::new(),
+                deprecated: false,
+                enable_image: false,
+                enable_audio: false,
+                enable_video: false,
+                enable_tools: true,
+                reasoning_efforts: vec![default_reasoning_effort()],
+                temperature: 1.0,
+                custom_temperature_enabled: false,
+                context_window_tokens: 128_000,
+                max_output_tokens: 4_096,
+                custom_max_output_tokens_enabled: false,
+            }],
+            failure_retry_count: 0,
+            client_user_agent: None,
+        };
+        let mut config = AppConfig::default();
+        config.api_providers = vec![provider("provider-dup-a", 31), provider("provider-dup-b", 32)];
+        config.api_configs = Vec::new();
+        expand_api_configs_from_providers(&mut config);
+        config.expert_api_config_id = config
+            .api_configs
+            .first()
+            .map(|api| api.id.clone())
+            .unwrap_or_default();
+        state_write_config_cached(&state, &config).expect("write config");
+        let leader_endpoint = state_read_config_cached(&state)
+            .expect("read config")
+            .api_configs
+            .first()
+            .expect("leader endpoint")
+            .id
+            .clone();
+        let leader = persist_session_with_model(
+            &state,
+            "conversation-share-ambiguous-leader",
+            CONVERSATION_KIND_CHAT,
+            &leader_endpoint,
+        );
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        conversation_service_v2()
+            .set_preferred_api_config_id(
+                &state,
+                &member_id,
+                Some(leader_endpoint.clone()),
+            )
+            .expect("preset member model");
+        let before = stored_conversation_model(&state, &member_id);
+
+        let err = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: None,
+                provider: Some("同名供应商".to_string()),
+                model: Some("shared-model".to_string()),
+                conversation_id: None,
+            },
+        )
+        .expect_err("同名歧义必须被拒绝");
+        assert!(err.contains("匹配到多条"), "歧义要说清：{err}");
+        assert!(err.contains("请改用短 ID"), "歧义要给出路：{err}");
+        assert!(err.contains("#31") && err.contains("#32"), "候选要列出两个短 ID：{err}");
+        assert!(
+            err.contains("不要任选一条"),
+            "歧义必须明说不要任选一条：{err}"
+        );
+        assert!(
+            err.contains("模型短 ID #310") && err.contains("模型短 ID #320"),
+            "候选要带模型短 ID：{err}"
+        );
+        assert_eq!(
+            stored_conversation_model(&state, &member_id),
+            before,
+            "歧义拒绝时不能改队员模型"
+        );
+    }
+
+    /// 可推判据按凭据的实际来源分三支：普通供应商看 api_keys（空白不算数），
+    /// Codex 自定义 URL 看 codex_custom_api_key（没有就点名原因），OAuth/本地登录类标「推送时校验」。
+    /// 模型停用与模型不在列表是两种不同的事，文案必须分开。
+    #[test]
+    fn team_model_pushable_label_should_use_actual_credential_source() {
+        fn model(model_name: &str, deprecated: bool) -> ApiModelConfig {
+            ApiModelConfig {
+                model: model_name.to_string(),
+                short_id: Some(1),
+                display_name: String::new(),
+                deprecated,
+                enable_image: false,
+                enable_audio: false,
+                enable_video: false,
+                enable_tools: true,
+                reasoning_efforts: vec![default_reasoning_effort()],
+                temperature: 1.0,
+                custom_temperature_enabled: false,
+                context_window_tokens: 128_000,
+                max_output_tokens: 4_096,
+                custom_max_output_tokens_enabled: false,
+            }
+        }
+        fn provider(
+            id: &str,
+            format: RequestFormat,
+            auth_mode: &str,
+            api_keys: Vec<String>,
+            custom_key: Option<String>,
+            models: Vec<ApiModelConfig>,
+        ) -> ApiProviderConfig {
+            ApiProviderConfig {
+                id: id.to_string(),
+                short_id: Some(1),
+                name: id.to_string(),
+                deprecated: false,
+                request_format: format,
+                allow_concurrent_requests: false,
+                max_concurrent_requests: None,
+                enable_text: true,
+                enable_image: false,
+                enable_audio: false,
+                enable_video: false,
+                enable_tools: true,
+                base_url: "https://api.openai.com/v1".to_string(),
+                login_provider: String::new(),
+                codex_auth_mode: auth_mode.to_string(),
+                codex_local_auth_path: default_codex_local_auth_path(),
+                codex_custom_url: None,
+                codex_custom_api_key: custom_key,
+                codex_originator: default_codex_originator(),
+                codex_residency_requirement: None,
+                api_keys,
+                key_cursor: 0,
+                cached_model_options: Vec::new(),
+                models,
+                failure_retry_count: 0,
+                client_user_agent: None,
+            }
+        }
+        let chat = |deprecated: bool| vec![model("chat-model", deprecated)];
+        let with = |provider: ApiProviderConfig| {
+            let mut config = AppConfig::default();
+            config.api_providers = vec![provider];
+            config
+        };
+
+        // Codex 自定义 URL：真正的凭据是 codex_custom_api_key，不能拿 api_keys 一把尺量到底。
+        let config = with(provider(
+            "codex-custom",
+            RequestFormat::Codex,
+            CODEX_AUTH_MODE_CUSTOM_URL,
+            vec!["ordinary-key".to_string()],
+            None,
+            chat(false),
+        ));
+        assert_eq!(
+            team_model_pushable_label(&config, "codex-custom", "chat-model"),
+            "未配置 Codex 自定义密钥"
+        );
+        let config = with(provider(
+            "codex-custom",
+            RequestFormat::Codex,
+            CODEX_AUTH_MODE_CUSTOM_URL,
+            Vec::new(),
+            Some("sk-custom".to_string()),
+            chat(false),
+        ));
+        assert_eq!(team_model_pushable_label(&config, "codex-custom", "chat-model"), "可推");
+
+        // Codex 登录类：不替运行时断言，只标注推送时校验。
+        let config = with(provider(
+            "codex-local",
+            RequestFormat::Codex,
+            CODEX_AUTH_MODE_READ_LOCAL,
+            Vec::new(),
+            None,
+            chat(false),
+        ));
+        assert_eq!(
+            team_model_pushable_label(&config, "codex-local", "chat-model"),
+            "可推（登录凭证在推送时校验）"
+        );
+
+        // 普通供应商：api_keys 全空白算没有可用密钥。
+        let config = with(provider(
+            "plain",
+            RequestFormat::OpenAI,
+            CODEX_AUTH_MODE_READ_LOCAL,
+            vec!["   ".to_string()],
+            None,
+            chat(false),
+        ));
+        assert_eq!(
+            team_model_pushable_label(&config, "plain", "chat-model"),
+            "供应商没有可用的密钥"
+        );
+
+        // 模型停用 vs 不在列表：两种事，两个原因。
+        let config = with(provider(
+            "plain",
+            RequestFormat::OpenAI,
+            CODEX_AUTH_MODE_READ_LOCAL,
+            vec!["k".to_string()],
+            None,
+            chat(true),
+        ));
+        assert_eq!(team_model_pushable_label(&config, "plain", "chat-model"), "该模型已停用");
+        assert_eq!(
+            team_model_pushable_label(&config, "plain", "ghost-model"),
+            "该模型已不在供应商的模型列表里"
+        );
+    }
+
+    /// share 只传一半（只有 provider 或只有 model）必须按实际传入动态生成缺失项，
+    /// 不能笼统一句「都缺少」把已经给了的那半也说成没给。
+    #[test]
+    fn team_model_share_should_report_missing_half_of_named_target() {
+        let state = team_test_state();
+        let mut config = AppConfig::default();
+        config.api_providers = vec![ApiProviderConfig {
+            id: "provider-half".to_string(),
+            short_id: Some(41),
+            name: "唯一供应商".to_string(),
+            deprecated: false,
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            login_provider: String::new(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            api_keys: vec!["k".to_string()],
+            key_cursor: 0,
+            cached_model_options: Vec::new(),
+            models: vec![ApiModelConfig {
+                model: "only-model".to_string(),
+                short_id: Some(410),
+                display_name: String::new(),
+                deprecated: false,
+                enable_image: false,
+                enable_audio: false,
+                enable_video: false,
+                enable_tools: true,
+                reasoning_efforts: vec![default_reasoning_effort()],
+                temperature: 1.0,
+                custom_temperature_enabled: false,
+                context_window_tokens: 128_000,
+                max_output_tokens: 4_096,
+                custom_max_output_tokens_enabled: false,
+            }],
+            failure_retry_count: 0,
+            client_user_agent: None,
+        }];
+        config.api_configs = Vec::new();
+        expand_api_configs_from_providers(&mut config);
+        config.expert_api_config_id = config
+            .api_configs
+            .first()
+            .map(|api| api.id.clone())
+            .unwrap_or_default();
+        state_write_config_cached(&state, &config).expect("write config");
+        let leader_endpoint = state_read_config_cached(&state)
+            .expect("read config")
+            .api_configs
+            .first()
+            .expect("leader endpoint")
+            .id
+            .clone();
+        let leader = persist_session_with_model(
+            &state,
+            "conversation-share-half-leader",
+            CONVERSATION_KIND_CHAT,
+            &leader_endpoint,
+        );
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        conversation_service_v2().set_preferred_api_config_id(
+            &state,
+            &member_id,
+            Some(leader_endpoint.clone()),
+        ).expect("preset member model");
+        let before = stored_conversation_model(&state, &member_id);
+
+        let only_provider = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: None,
+                provider: Some("唯一供应商".to_string()),
+                model: None,
+                conversation_id: None,
+            },
+        )
+        .expect_err("只传 provider 必须被拒绝");
+        assert!(only_provider.contains("缺少 model"), "缺一半要点名缺的是哪半：{only_provider}");
+        assert!(only_provider.contains("唯一供应商"), "已给的那半要原样回显：{only_provider}");
+
+        let only_model = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: None,
+                provider: None,
+                model: Some("only-model".to_string()),
+                conversation_id: None,
+            },
+        )
+        .expect_err("只传 model 必须被拒绝");
+        assert!(only_model.contains("缺少 provider"), "缺一半要点名缺的是哪半：{only_model}");
+        assert!(only_model.contains("only-model"), "已给的那半要原样回显：{only_model}");
+        assert_eq!(
+            stored_conversation_model(&state, &member_id),
+            before,
+            "缺一半被拒时不能改队员模型"
+        );
+    }
+
+    /// list 回执投影必须把模型短 ID 打出来（界面、list、share 三合一的同一串标识），
+    /// 标题不得再把「近期有请求记录」说成「可用模型」，空供应商短 ID 不许外露成 `#-`。
+    #[test]
+    fn team_model_list_receipt_should_include_model_short_id() {
+        let value = serde_json::json!({
+            "window": "24h",
+            "models": [{
+                "providerShortId": 11,
+                "providerName": "某某供应商",
+                "modelName": "listed-model",
+                "modelShortId": 7,
+                "successRate": 1.0,
+                "requests": 2,
+                "pushable": true,
+            }],
+            "excluded": [],
+        });
+        let text = provider_tool_output_from_value("team_model", &value);
+        assert!(text.contains("（模型短 ID #7）"), "回执必须带模型短 ID：{text}");
+        assert!(text.contains("近期有请求记录的模型 1 个"), "标题口径要对：{text}");
+        assert!(text.contains("provider=\"#短ID\""), "下一步要写 #短ID 写法：{text}");
+        assert!(text.contains("不要传 #-"), "要明说不要传 #-：{text}");
+        assert!(!text.contains("- #-"), "空短 ID 不许以 #- 外露在条目行上：{text}");
+
+        let empty = serde_json::json!({"window": "empty", "models": [], "excluded": []});
+        let text = provider_tool_output_from_value("team_model", &empty);
+        assert!(text.contains("不代表可推范围"), "空列表要说清不代表可推范围：{text}");
+        assert!(!text.contains("需先让该模型产生成功请求"), "旧前提句不得残留：{text}");
+    }
+
+    /// 保存链回归锁（P1/P2-2）：库里已有短 ID 的配置，前端回传时不带 shortId，
+    /// 走 `inherit_or_assign_config_short_ids` 继承后写盘进缓存，
+    /// 缓存里的端点必须带回模型短 ID、盘上供应商文件里必须真有 `shortId`，
+    /// 且紧接着 `share(model_short_id)` 要能推成功。三步断链任何一步都会让招牌流程静默失效。
+    #[test]
+    fn config_save_without_short_ids_should_keep_short_id_pushable() {
+        fn save_model(model_name: &str, short_id: u64) -> ApiModelConfig {
+            ApiModelConfig {
+                model: model_name.to_string(),
+                short_id: Some(short_id),
+                display_name: String::new(),
+                deprecated: false,
+                enable_image: false,
+                enable_audio: false,
+                enable_video: false,
+                enable_tools: true,
+                reasoning_efforts: vec![default_reasoning_effort()],
+                temperature: 1.0,
+                custom_temperature_enabled: false,
+                context_window_tokens: 128_000,
+                max_output_tokens: 4_096,
+                custom_max_output_tokens_enabled: false,
+            }
+        }
+        let state = team_test_state();
+        let mut base = AppConfig::default();
+        base.api_providers = vec![ApiProviderConfig {
+            id: "provider-save".to_string(),
+            short_id: Some(9),
+            name: "保存供应商".to_string(),
+            deprecated: false,
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            login_provider: String::new(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            api_keys: vec!["k".to_string()],
+            key_cursor: 0,
+            cached_model_options: Vec::new(),
+            models: vec![
+                save_model("saved-model", 21),
+                save_model("leader-model", 22),
+            ],
+            failure_retry_count: 0,
+            client_user_agent: None,
+        }];
+        base.api_configs = Vec::new();
+        expand_api_configs_from_providers(&mut base);
+        base.expert_api_config_id = base
+            .api_configs
+            .iter()
+            .find(|api| api.model == "leader-model")
+            .map(|api| api.id.clone())
+            .unwrap_or_default();
+        state_write_config_cached(&state, &base).expect("write base config");
+
+        // 前端回传的载荷：shortId 全被剥掉，端点按无号状态展开。
+        let mut payload = base.clone();
+        for provider in payload.api_providers.iter_mut() {
+            provider.short_id = None;
+            for model in provider.models.iter_mut() {
+                model.short_id = None;
+            }
+        }
+        payload.api_configs = Vec::new();
+        expand_api_configs_from_providers(&mut payload);
+
+        // 保存链同款三步：读库里现行配置 → 继承/补号 → 写盘进缓存。
+        let current = state_read_config_cached(&state).expect("read current config");
+        inherit_or_assign_config_short_ids(&state, &current, &mut payload)
+            .expect("inherit short ids on save");
+        state_write_config_cached(&state, &payload).expect("write payload config");
+
+        // 缓存端点必须带回模型短 ID，否则 share(model_short_id) 查到的恒是 None。
+        let cached = state_read_config_cached(&state).expect("read cached config");
+        let saved_endpoint = cached
+            .api_configs
+            .iter()
+            .find(|api| api.model == "saved-model")
+            .expect("saved endpoint");
+        assert_eq!(saved_endpoint.short_id, Some(21), "保存后缓存端点必须带模型短 ID");
+        let leader_endpoint = cached
+            .api_configs
+            .iter()
+            .find(|api| api.model == "leader-model")
+            .expect("leader endpoint")
+            .id
+            .clone();
+
+        // 盘上供应商文件必须真有 shortId——只锁内存会放过「文件丢字段」这类退化。
+        let provider_path = config_providers_dir(&state.config_path).join("provider-save.json");
+        let text = std::fs::read_to_string(&provider_path)
+            .unwrap_or_else(|err| panic!("读取 {} 失败：{err}", provider_path.display()));
+        let file_value: Value =
+            serde_json::from_str(&text).expect("供应商文件必须是合法 JSON");
+        assert_eq!(
+            file_value["shortId"].as_u64(),
+            Some(9),
+            "盘上供应商文件必须真有 shortId：{text}"
+        );
+        assert_eq!(
+            file_value["models"]["saved-model"]["shortId"].as_u64(),
+            Some(21),
+            "盘上模型条目必须真有 shortId：{text}"
+        );
+
+        // 紧接着按模型短 ID 推送必须成功（这就是 P1 打断的招牌流程）。
+        let leader = persist_session_with_model(
+            &state,
+            "conversation-save-share-leader",
+            CONVERSATION_KIND_CHAT,
+            &leader_endpoint,
+        );
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        let shared = builtin_team_model_share(
+            &state,
+            &team_session_id(&leader.id),
+            &TeamModelToolArgs {
+                action: "share".to_string(),
+                role: Some("李工".to_string()),
+                model_short_id: Some(21),
+                provider: None,
+                model: None,
+                conversation_id: None,
+            },
+        )
+        .expect("保存后按模型短 ID 推送必须成功");
+        let target_id = shared["modelApiConfigId"].as_str().expect("target id");
+        assert_eq!(
+            stored_conversation_model(&state, &member_id).as_deref(),
+            Some(target_id),
+            "按短 ID 推送后队员会话必须真的被写入"
         );
     }
 

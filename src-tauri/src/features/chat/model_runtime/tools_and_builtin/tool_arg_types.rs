@@ -258,6 +258,14 @@ struct TeamModelToolArgs {
     /// 留空就是推队长自己此刻在用的那个模型。
     #[serde(default, deserialize_with = "deserialize_optional_short_id")]
     model_short_id: Option<u64>,
+    /// `share` 可选：与 `model` 一起按名字寻址——界面上看到的供应商名（或 `#N` / `N` 短 ID 写法），
+    /// 与 `model_short_id` 同给时以短 ID 为准。
+    #[serde(default)]
+    provider: Option<String>,
+    /// `share` 可选：要推的模型名（界面上那串字，如 `deepseek-v4.1-flash`），必须与 `provider` 同给；
+    /// 前后空格忽略，大小写敏感。
+    #[serde(default)]
+    model: Option<String>,
     /// `share` 可选：用 team_info 给出的 conversationId 精确定位；同一智能体有多名在队队员时用它最稳。
     #[serde(default)]
     conversation_id: Option<String>,

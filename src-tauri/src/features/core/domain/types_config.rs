@@ -713,6 +713,10 @@ fn agent_model_failure_fallback_enabled(_agent: &AgentProfile) -> bool {
 struct ApiModelConfig {
     /// 模型名（API 侧真实模型标识）。模型没有 id：它自己就是身份，配置文件里也用它做键。
     model: String,
+    /// 外部短 ID：api_config 域（模型配置域），跨供应商全局唯一。
+    /// 必须挂在这里而不是派生的 `ApiConfig` 上——端点是每次读配置时展开的，号落不了盘。
+    #[serde(default)]
+    short_id: Option<u64>,
     #[serde(default)]
     display_name: String,
     #[serde(default)]
@@ -747,6 +751,7 @@ impl Default for ApiModelConfig {
     fn default() -> Self {
         Self {
             model: "gpt-4o-mini".to_string(),
+            short_id: None,
             display_name: String::new(),
             deprecated: false,
             enable_image: false,
@@ -767,6 +772,9 @@ impl Default for ApiModelConfig {
 #[serde(rename_all = "camelCase")]
 struct ApiProviderConfig {
     id: String,
+    /// 外部短 ID：api_provider 域，界面与 team_model 共用同一套标识。
+    #[serde(default)]
+    short_id: Option<u64>,
     name: String,
     #[serde(default)]
     deprecated: bool,
@@ -820,6 +828,7 @@ impl Default for ApiProviderConfig {
     fn default() -> Self {
         Self {
             id: "default-provider-openai".to_string(),
+            short_id: None,
             name: "Default OpenAI".to_string(),
             deprecated: false,
             request_format: RequestFormat::OpenAI,

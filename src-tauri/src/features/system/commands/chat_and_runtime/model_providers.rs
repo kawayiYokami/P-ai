@@ -1105,6 +1105,7 @@ mod codex_backend_models_tests {
         let config = AppConfig {
             api_providers: vec![ApiProviderConfig {
                 id: provider_id.to_string(),
+                short_id: None,
                 name: "codex-test".to_string(),
                 deprecated: false,
                 request_format: RequestFormat::Codex,

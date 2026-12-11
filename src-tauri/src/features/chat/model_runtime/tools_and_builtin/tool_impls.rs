@@ -1911,13 +1911,15 @@ impl RuntimeToolMetadata for BuiltinTeamModelTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_model",
-            "队长专属模型工具，支持查询模型成功率统计（action=\"list\"）与向指定队员推送模型配置（action=\"share\"）；非队长角色不可调用，仅需派活或清上下文时请用 team_send。list 统计中鉴权、参数与上下文超长失败单列不计入模型成功率；share 未传 model_short_id 时默认推送队长当前生效模型。模型在调度准备阶段快照，队员正在跑时于 after_current_round 生效，空闲时于 next_dispatch 生效。",
+            "队长专属模型工具，支持查询模型成功率统计（action=\"list\"）与向指定队员推送模型配置（action=\"share\"）；非队长角色不可调用，仅需派活或清上下文时请用 team_send。list 里供应商名与模型名和界面一致；share 直接传 provider + model（界面那串字）或 model_short_id，名字匹配到多条时会报错并列出候选，不会默默选中一条。留空则推送队长当前生效模型。list 统计中鉴权、参数与上下文超长失败单列不计入模型成功率。模型在调度准备阶段快照，队员正在跑时于 after_current_round 生效，空闲时于 next_dispatch 生效。",
             serde_json::json!({
               "type": "object",
               "properties": {
                 "action": { "type": "string", "enum": ["list", "share"], "description": "必填：list=查模型统计与短 ID；share=把模型推给队员。正例：\"list\"；反例：\"switch\"。" },
                 "role": { "type": "string", "description": "action=\"share\" 时必填：目标队员显示名（如 \"worker #2\"），兼容智能体名或 id。正例：\"worker #2\"；反例：\"\"。" },
-                "model_short_id": { "type": ["integer", "string"], "description": "action=\"share\" 时可选：list 返回的短 ID；留空则推送队长当前生效模型。正例：3；反例：\"nonexistent-id\"。" },
+                "model_short_id": { "type": ["integer", "string"], "description": "可选：list 里模型条目的短 ID（备选寻址，优先于名字）；留空则继续看 provider + model，再留空才推队长当前生效模型。正例：3；反例：\"nonexistent-id\"。" },
+                "provider": { "type": "string", "description": "可选：要推的供应商名，与 model 必须同给；也接受供应商短 ID 写法（\"#12\"）。前后空格忽略。不要传内部配置 id。正例：\"某某供应商\"; \"#12\"；反例：\"api-provider-1770725684535\"。" },
+                "model": { "type": "string", "description": "可选：要推的模型名，与 provider 必须同给；界面上那串字，前后空格忽略，大小写敏感。正例：\"deepseek-v4.1-flash\"；反例：\"\"。" },
                 "conversation_id": { "type": "string", "description": "action=\"share\" 时可选，用 team_info 给出的 conversationId 精确定位。正例：\"conv-abc123\"；反例：\"\"。" }
               },
               "required": ["action"],

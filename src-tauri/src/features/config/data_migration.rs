@@ -2377,6 +2377,7 @@ fn migration_v11_legacy_api_configs_into_providers(config: &mut AppConfig) {
         .iter()
         .map(|legacy| ApiProviderConfig {
             id: legacy.id.clone(),
+            short_id: None,
             name: legacy.name.clone(),
             deprecated: false,
             request_format: legacy.request_format,
@@ -2410,6 +2411,7 @@ fn migration_v11_legacy_api_configs_into_providers(config: &mut AppConfig) {
                 .unwrap_or_else(|| vec![legacy.model.clone()]),
             models: vec![ApiModelConfig {
                 model: legacy.model.clone(),
+                short_id: legacy.short_id,
                 display_name: String::new(),
                 deprecated: false,
                 enable_image: legacy.enable_image,
