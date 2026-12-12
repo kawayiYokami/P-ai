@@ -31,6 +31,8 @@
       <InputPanelQueue
         :queue-events="demoEvents"
         user-persona-name="红豆"
+        executor-name="桑多涅"
+        session-state="assistant_streaming"
         @recall-to-input="recordAction('recall')"
         @mark-guided="recordAction('guide')"
         @set-held="recordAction('held')"

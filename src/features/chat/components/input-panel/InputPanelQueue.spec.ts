@@ -9,11 +9,13 @@ import type { ChatQueueEvent } from "../../composables/use-chat-queue";
  * 守卫：挂起是「压住这一条」，不是暂停整个队列，也不是引导的翻版。
  *
  * 钉五件事：
- * - 普通行：引导与挂起都是文字钮，文案同时进按钮与 title，无图标、无排队钮
- * - 挂起行：「排队」钮在、引导钮恢复可点、撤回钮保留
+ * - 普通行：引导与挂起都是「图标 + 文字」胶囊，文案同时进按钮与 title/aria-label，无排队钮
+ * - 挂起行：「排队」钮在（播放三角 + 平静次级样式，不是琥珀实心）、引导钮恢复可点、撤回钮保留
  * - 引导行：只剩「引导中」禁用钮；非 user 来源（远程等）一行动作都没有（D3）
  * - 可视顺序即优先级：引导置顶、正常居中按创建时间、挂起沉底且同批按创建时间；解除后按创建时间落回正常批
- * 三个按钮都不再挂图标，断言可见文字而不是 icon 名。
+ *
+ * 第三颗钮的口径翻转了：按钮带图标，但断言只认 data-queue-* 挂点、可见文字与「有没有图标元素」，
+ * 不绑死图标名——图标名一改测试就红，那才是当初想避的坑。
  */
 
 function queueEvent(overrides: Partial<ChatQueueEvent> = {}): ChatQueueEvent {
@@ -81,28 +83,28 @@ afterEach(() => {
 });
 
 describe("队列行的挂起", () => {
-  it("普通行：引导与挂起都是文字钮，挂起文案同步进 title", async () => {
+  it("普通行：引导与挂起都是图标加文字胶囊，挂起文案同步进 title", async () => {
     const queue = mountQueue([queueEvent()]);
     await nextTick();
 
     const recall = queue.query("[data-queue-recall]");
     expect(recall, "普通行必须有撤回钮").not.toBeNull();
     expect(recall!.textContent?.trim()).toBe("撤回");
-    expect(recall!.querySelector("svg"), "撤回钮不再挂图标").toBeNull();
+    expect(recall!.querySelector("svg"), "撤回钮带图标").not.toBeNull();
 
     const guide = queue.query("[data-queue-guide]");
     expect(guide, "普通行必须有引导钮").not.toBeNull();
     expect(guide!.textContent?.trim()).toBe("引导");
     expect(guide!.getAttribute("title")).toBe("引导");
-    expect(guide!.querySelector("svg"), "引导钮不再挂图标").toBeNull();
-    expect(guide!.classList.contains("btn-square"), "文字钮不再用方钮规格").toBe(false);
+    expect(guide!.querySelector("svg"), "引导钮带图标").not.toBeNull();
+    expect(guide!.classList.contains("btn-square"), "图标文字钮不用方钮规格").toBe(false);
 
     const hold = queue.query("[data-queue-hold]");
     expect(hold, "普通行必须有挂起钮").not.toBeNull();
     expect(hold!.textContent?.trim()).toBe("挂起");
     expect(hold!.getAttribute("title")).toBe("挂起");
-    expect(hold!.querySelector("svg"), "挂起钮不再挂图标").toBeNull();
-    expect(hold!.classList.contains("btn-square"), "文字钮不再用方钮规格").toBe(false);
+    expect(hold!.querySelector("svg"), "挂起钮带图标").not.toBeNull();
+    expect(hold!.classList.contains("btn-square"), "图标文字钮不用方钮规格").toBe(false);
     expect(queue.query("[data-queue-held-badge]")).toBeNull();
     expect(queue.query("[data-queue-play]"), "普通行没有排队钮").toBeNull();
 
@@ -116,7 +118,7 @@ describe("队列行的挂起", () => {
     const guide = queue.query("[data-queue-guide]");
     expect(guide, "挂起行引导钮恢复渲染").not.toBeNull();
     expect(guide!.textContent?.trim()).toBe("引导");
-    expect(guide!.querySelector("svg"), "引导钮不再挂图标").toBeNull();
+    expect(guide!.querySelector("svg"), "引导钮带图标").not.toBeNull();
     expect((guide as HTMLButtonElement).disabled, "挂起行引导钮可点").toBe(false);
     expect(queue.query("[data-queue-held-badge]"), "挂起行不再有 held 徽章").toBeNull();
 
@@ -124,9 +126,9 @@ describe("队列行的挂起", () => {
     expect(play, "挂起行必须有排队钮").not.toBeNull();
     expect(play!.textContent?.trim()).toBe("排队");
     expect(play!.getAttribute("title")).toBe("解除挂起");
-    expect(play!.querySelector("svg"), "排队钮不再挂图标").toBeNull();
-    expect(play!.classList.contains("btn-square"), "文字钮不再用方钮规格").toBe(false);
-    expect(play!.classList.contains("btn-warning"), "排队钮染 warning 色").toBe(true);
+    expect(play!.querySelector("svg"), "排队钮带图标").not.toBeNull();
+    expect(play!.classList.contains("btn-square"), "图标文字钮不用方钮规格").toBe(false);
+    expect(play!.classList.contains("btn-warning"), "排队钮不再是琥珀实心，走平静次级样式").toBe(false);
     expect(queue.container.textContent, "页面上不再出现「留中」").not.toContain("留中");
     expect(queue.query("[data-queue-hold]"), "挂起行不再给挂起钮").toBeNull();
     expect(queue.query("[data-queue-recall]"), "撤回钮保留").not.toBeNull();
@@ -327,9 +329,56 @@ describe("队列行的挂起", () => {
     expect(queue.container.querySelector(".overlay-scroll-area"), "列表容器走 OverlayScrollArea").not.toBeNull();
     expect(
       queue.container.querySelector(".overlay-scroll-area-scroller")?.className || "",
-      "滚动区限高约 3.5 行",
-    ).toContain("max-h-[112px]");
+      "滚动区限高约 3.5 张行卡",
+    ).toContain("max-h-[178px]");
     queue.unmount();
+  });
+
+  it("样板结构：队列卡包行卡（每行各自一张带边框的卡）、序号是块、三颗钮各带图标元素", async () => {
+    const queue = mountQueue([queueEvent({ id: "n1", messagePreview: "第一条" })]);
+    await nextTick();
+
+    expect(queue.query("[data-queue-card]"), "外层队列卡在").not.toBeNull();
+    const row = queue.row("n1");
+    expect(row, "每行是一张独立卡").not.toBeNull();
+    expect(row!.className, "行卡自己带描边").toContain("border");
+    expect(row!.className, "行卡是圆角卡而不是平铺行").toContain("rounded-xl");
+    expect(
+      queue.container.querySelector("[data-queue-index]")!.className,
+      "序号是浅灰底圆角块",
+    ).toContain("bg-base-200");
+
+    // 三颗钮：只断言「挂点 + 有图标元素 + 可见文字」，不绑死图标名
+    for (const [hook, text] of [["[data-queue-guide]", "引导"], ["[data-queue-hold]", "挂起"], ["[data-queue-recall]", "撤回"]] as const) {
+      const button = queue.query(hook);
+      expect(button, `${text}钮按挂点找得到`).not.toBeNull();
+      expect(button!.querySelector("svg"), `${text}钮带图标元素`).not.toBeNull();
+      expect(button!.textContent?.trim(), `${text}钮保留可见文字`).toBe(text);
+      expect(button!.getAttribute("aria-label"), `${text}钮有 aria-label`).toBeTruthy();
+    }
+
+    queue.unmount();
+  });
+
+  it("副标题：有执行者名且主会话在忙才出现，空闲或没名字时整段不渲染", async () => {
+    const busy = mountQueue([queueEvent()], { executorName: "桑多涅", sessionState: "assistant_streaming" });
+    await nextTick();
+    const subtitle = busy.query("[data-queue-subtitle]");
+    expect(subtitle, "忙碌时有副标题").not.toBeNull();
+    expect(subtitle!.textContent).toContain("桑多涅");
+    expect(subtitle!.textContent).toContain("正在执行当前任务");
+    expect(busy.query("[data-queue-hint]")!.textContent).toContain("桑多涅");
+    busy.unmount();
+
+    const idle = mountQueue([queueEvent()], { executorName: "桑多涅", sessionState: "idle" });
+    await nextTick();
+    expect(idle.query("[data-queue-subtitle]"), "空闲时不说正在执行").toBeNull();
+    idle.unmount();
+
+    const nameless = mountQueue([queueEvent()], { sessionState: "assistant_streaming" });
+    await nextTick();
+    expect(nameless.query("[data-queue-subtitle]"), "没有执行者名时不编名字").toBeNull();
+    nameless.unmount();
   });
 });
 

@@ -111,6 +111,8 @@
       :deck-extra-visible="!!wheelchairSuggestion || !!questionActive"
       :queue-events="queueEnabled && !systemNotificationMode && !remoteContactMode ? visibleQueueEvents : []"
       :user-persona-name="queueUserPersonaName"
+      :queue-executor-name="queueExecutorName"
+      :queue-session-state="sessionState"
       :queue-visible="props.queueVisible ?? true"
       :queue-actions-disabled="externalAgentActive"
       :held-action-error="heldActionError"
@@ -996,7 +998,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onMenuOutsideClick);
 });
 
-const { queueEvents, refreshQueue, recallQueueEvent, markGuided, setHeld, moveQueueEvent, heldActionError } = useChatQueue({
+const { queueEvents, sessionState, refreshQueue, recallQueueEvent, markGuided, setHeld, moveQueueEvent, heldActionError } = useChatQueue({
   enabled: queueEnabled,
 });
 
@@ -1024,6 +1026,12 @@ const visibleQueueEvents = computed(() => {
 const queueUserPersonaName = computed(() =>
   String(props.personaNameMap["user-persona"] || props.userAlias || "").trim(),
 );
+
+/**
+ * 队列副标题里的执行者：当前前台人格名，与输入框占位文案同一份来源（props.personaName）。
+ * 拿不到就留空，副标题整段不渲染——不编一个假名字出来。
+ */
+const queueExecutorName = computed(() => String(props.personaName || "").trim());
 
 /** 输入框占位文案：按忙碌/队列/引导状态切换，忙碌态嵌入人格名。 */
 const effectiveChatInputPlaceholder = computed(() => {

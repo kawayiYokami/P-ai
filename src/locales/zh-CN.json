@@ -2582,7 +2582,9 @@
       "collapsedHintOne": "1 条排队中",
       "expandManage": "展开管理",
       "moveUpTitle": "上移一位（移到前一条之前）",
-      "dragHandle": "拖拽调整顺序"
+      "dragHandle": "拖拽调整顺序",
+      "subtitleExecuting": "{name} 正在执行当前任务，完成后按顺序发送",
+      "hintSwitchToGuide": "排队的消息可以切换为引导，让 {name} 尽快收到此消息"
     },
     "toolNames": {},
     "planStartedDivider": "计划开始执行",

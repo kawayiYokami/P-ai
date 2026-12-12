@@ -2578,7 +2578,9 @@
       "collapsedHintOne": "1 條排隊中",
       "expandManage": "展開管理",
       "moveUpTitle": "上移一位（移到前一條之前）",
-      "dragHandle": "拖拽調整順序"
+      "dragHandle": "拖拽調整順序",
+      "subtitleExecuting": "{name} 正在執行目前任務，完成後依序送出",
+      "hintSwitchToGuide": "排隊的訊息可以切換為引導，讓 {name} 儘快收到此訊息"
     },
     "toolNames": {},
     "planStartedDivider": "計劃開始執行",

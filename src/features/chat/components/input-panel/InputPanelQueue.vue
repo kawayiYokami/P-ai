@@ -1,188 +1,232 @@
 <template>
   <!--
-    队列露头内容：队列头 + 列表/折叠摘要。显隐仍由 InputPanelDock 的 hasExtra 按双层卡统一控制，
-    本组件只管「有队列时这一截长什么样」，双层语义不归它。
+    队列露头内容（按样板对齐）：外层一张白卡，里面每行各自一张白圆角卡、行间留缝。
+    显隐仍由 InputPanelDock 的 hasExtra 按双层卡统一控制，本组件只管「有队列时这一截长什么样」。
     行前 #n 按 orderedQueueEvents 的可视顺序渲染（即发送优先级），不另算一份顺序。
   -->
-  <div v-if="orderedQueueEvents.length > 0">
-    <!-- 队列头：呼吸灯只在有可发消息时动；全部挂起/恢复按当前可挂起口径批量走同一条 setHeld -->
-    <div class="flex items-center gap-1.5 px-2 pt-1.5 pb-0.5" data-queue-header>
-      <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-        <template v-if="hasWaiting">
-          <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60"></span>
-          <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
-        </template>
-        <span v-else class="relative inline-flex h-2 w-2 rounded-full bg-warning"></span>
-      </span>
-      <span data-queue-title class="min-w-0 flex-1 truncate text-xs font-semibold text-base-content/75">{{ queueTitleText }}</span>
-      <button
-        v-if="canToggleAll"
-        data-queue-hold-all
-        type="button"
-        class="btn btn-ghost btn-xs shrink-0 whitespace-nowrap text-base-content/60"
-        :disabled="actionsDisabled"
-        :title="toggleAllText"
-        @pointerdown.prevent
-        @mousedown.prevent
-        @click="handleToggleAll"
-      >
-        {{ toggleAllText }}
-      </button>
-      <button
-        data-queue-collapse
-        type="button"
-        class="btn btn-ghost btn-xs shrink-0 whitespace-nowrap text-base-content/55"
-        :title="isCollapsed ? t('chat.queue.expand') : t('chat.queue.collapse')"
-        @pointerdown.prevent
-        @mousedown.prevent
-        @click="toggleCollapsed"
-      >
-        {{ isCollapsed ? t("chat.queue.expand") : t("chat.queue.collapse") }}
-      </button>
-    </div>
-
-    <!-- 折叠态：只剩单行摘要，点整行展开。折叠是本地视图状态，不落盘。 -->
-    <div v-if="isCollapsed" class="px-2 pb-1.5">
-      <button
-        data-queue-collapsed-bar
-        type="button"
-        class="flex w-full items-center gap-2 rounded-box border border-base-300/70 bg-base-100/60 px-2 py-1 text-left text-xs transition-colors hover:border-primary/40"
-        @pointerdown.prevent
-        @mousedown.prevent
-        @click="expandQueue"
-      >
-        <span class="badge badge-xs shrink-0" :class="sourceBadgeClass(firstQueueEvent.source)">
-          {{ sourceText(firstQueueEvent.source) }}
+  <div v-if="orderedQueueEvents.length > 0" class="px-1 pb-1">
+    <div
+      class="@container rounded-2xl border border-base-200 bg-base-100 px-2 py-1.5"
+      data-queue-card
+    >
+      <!-- 队列头：蓝点＝有可发消息（呼吸灯动），琥珀点＝全挂起（灯停下） -->
+      <div class="flex items-center gap-1.5 px-1 py-1" data-queue-header>
+        <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+          <template v-if="hasWaiting">
+            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60"></span>
+            <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
+          </template>
+          <span v-else class="relative inline-flex h-2 w-2 rounded-full bg-warning"></span>
         </span>
-        <span data-queue-collapsed-preview class="min-w-0 flex-1 truncate">{{ firstQueueEvent.messagePreview }}</span>
-        <span class="shrink-0 text-base-content/50">{{ collapsedHintText }}</span>
-        <span class="shrink-0 font-medium text-primary">{{ t("chat.queue.expandManage") }}</span>
-      </button>
-    </div>
-
-    <!-- 展开态列表：超过约 3.5 行时内部滚动，容器走统一的 OverlayScrollArea -->
-    <OverlayScrollArea v-else scroller-class="max-h-[112px]">
-      <TransitionGroup
-        name="input-panel-queue-move"
-        tag="div"
-        class="flex flex-col"
-      >
-        <div
-          v-for="(event, queueIndex) in orderedQueueEvents"
-          :key="event.id"
-          class="flex items-center gap-1.5 px-2 py-1 text-xs"
-          :class="[event.held ? 'opacity-60' : '', dropLineClass(event), draggingEventId === event.id ? 'opacity-40' : '']"
-          :data-queue-row="event.id"
-          @dragover="handleRowDragOver(event, $event)"
-          @dragleave="handleRowDragLeave(event, $event)"
-          @drop="handleRowDrop(event, $event)"
-        >
-          <!--
-            拖拽调序手柄：只有段内可移动行（用户 / 普通 / 未挂起）才是 draggable，
-            引导、挂起、提醒、非用户来源的行只能当非交互装饰，不给落点也不给拖。
-            顺序永远由 orderedQueueEvents（后端快照）给出，本地不改序。
-          -->
+        <span data-queue-title class="shrink-0 text-xs font-semibold text-base-content">{{ queueTitleText }}</span>
+        <!--
+          副标题：执行者名与忙碌状态都取真实数据（前台人格名 + use-chat-queue 的 sessionState）；
+          idle 时不写「正在执行」，整段连同竖线一起不渲染。
+          卡片自身是宽度容器：窄档（<430px）空间只够标题与两颗头按钮，副标题与竖线一起收起，
+          免得挤成一条缝；阈值以内的宽度里它照常 truncate。
+        -->
+        <template v-if="executorSubtitle">
+          <span class="hidden h-3.5 w-px shrink-0 bg-base-300 @min-[430px]:block" aria-hidden="true"></span>
           <span
-            data-queue-drag-handle
-            class="shrink-0"
-            :class="canReorderQueueEvent(event) ? 'cursor-grab text-base-content/25 active:cursor-grabbing' : 'cursor-default text-base-content/15'"
-            :draggable="canReorderQueueEvent(event)"
-            :title="canReorderQueueEvent(event) ? t('chat.queue.dragHandle') : undefined"
-            @dragstart="handleDragStart(event, $event)"
-            @dragend="handleDragEnd"
-          >
-            <AppIcon name="grip" class="size-3.5" />
-          </span>
-          <span
-            data-queue-index
-            class="w-5 shrink-0 text-center font-mono text-[10px] tabular-nums text-base-content/45"
-          >#{{ queueIndex + 1 }}</span>
-          <span
-            class="badge badge-xs shrink-0"
-            :class="sourceBadgeClass(event.source)"
-          >
-            {{ sourceText(event.source) }}
-          </span>
-          <span
-            data-queue-preview
-            class="min-w-0 flex-1 truncate"
-            :class="event.held ? 'line-through decoration-base-content/30' : 'opacity-80'"
-            :title="event.messagePreview"
-          >{{ event.messagePreview }}</span>
-          <!--
-            操作分三级（原型口径）：
-            - 引导＝主操作：蓝边蓝字，hover 反转成实心蓝；引导行只剩禁用的「引导中」。
-            - 挂起/排队＝状态操作：平时是弱按钮，只有挂起行上的「排队」染琥珀色。
-            - 撤回＝最弱：灰字，hover 才转玫红。
-            挂起行整行置灰，撤回/引导仍可用（点了就是立刻插队引导）。
-          -->
-          <!-- 上移一位：只在「上一行也在可移动段内」时出现，首行/上邻跨段都不出现。
-               图标方钮，390 窄档下仍留得住点击面积。 -->
+            data-queue-subtitle
+            class="hidden min-w-0 flex-1 truncate text-xs text-base-content/70 @min-[430px]:block"
+          >{{ executorSubtitle }}</span>
+        </template>
+        <div class="ml-auto flex shrink-0 items-center gap-1">
           <button
-            v-if="canMoveUp(event, queueIndex)"
-            data-queue-move-up
+            v-if="canToggleAll"
+            data-queue-hold-all
             type="button"
-            class="btn btn-ghost btn-xs btn-square shrink-0 text-base-content/45 hover:text-primary"
-            :title="t('chat.queue.moveUpTitle')"
-            :aria-label="t('chat.queue.moveUpTitle')"
-            @pointerdown.prevent
-            @mousedown.prevent
-            @click="handleMoveUp(event, queueIndex)"
-          >
-            <AppIcon name="arrow-up" class="size-3.5" />
-          </button>
-          <button
-            v-if="event.source === 'user'"
-            data-queue-guide
-            class="btn btn-xs shrink-0 whitespace-nowrap transition-colors"
-            :class="guideButtonClass(event)"
-            :title="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
-            :disabled="event.queueMode === 'guided'"
-            @pointerdown.prevent
-            @mousedown.prevent
-            @click="handleGuide(event)"
-          >
-            {{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.guide") }}
-          </button>
-          <button
-            v-if="event.source === 'user' && !event.held && event.queueMode === 'normal'"
-            data-queue-hold
-            class="btn btn-ghost btn-xs shrink-0 whitespace-nowrap text-base-content/55 hover:text-warning"
+            class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content/70"
             :disabled="actionsDisabled"
-            :title="t('chat.queue.hold')"
+            :title="toggleAllText"
             @pointerdown.prevent
             @mousedown.prevent
-            @click="handleHold(event)"
+            @click="handleToggleAll"
           >
-            {{ t("chat.queue.hold") }}
+            <AppIcon :name="holdableQueueEvents.length > 0 ? 'pause' : 'play'" class="size-3.5" />
+            {{ toggleAllText }}
           </button>
           <button
-            v-if="event.source === 'user' && event.held"
-            data-queue-play
-            class="btn btn-warning btn-xs shrink-0 whitespace-nowrap"
-            :disabled="actionsDisabled"
-            :title="t('chat.queue.releaseHold')"
+            data-queue-collapse
+            type="button"
+            class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content/70"
+            :title="isCollapsed ? t('chat.queue.expand') : t('chat.queue.collapse')"
             @pointerdown.prevent
             @mousedown.prevent
-            @click="handleRelease(event)"
+            @click="toggleCollapsed"
           >
-            {{ t("chat.queue.queued") }}
-          </button>
-          <button
-            v-if="event.source === 'user' && event.queueMode !== 'guided'"
-            data-queue-recall
-            class="btn btn-ghost btn-xs shrink-0 whitespace-nowrap text-base-content/45 hover:bg-error/10 hover:text-error"
-            :disabled="actionsDisabled"
-            :title="t('chat.queue.recallToInput')"
-            @pointerdown.prevent
-            @mousedown.prevent
-            @click="handleRecall(event)"
-          >
-            {{ t("chat.queue.recall") }}
+            {{ isCollapsed ? t("chat.queue.expand") : t("chat.queue.collapse") }}
+            <AppIcon :name="isCollapsed ? 'chevron-down' : 'chevron-up'" class="size-3.5" />
           </button>
         </div>
-      </TransitionGroup>
-    </OverlayScrollArea>
+      </div>
+
+      <!-- 折叠态：只剩单行摘要，点整行展开。折叠是本地视图状态，不落盘。 -->
+      <div v-if="isCollapsed" class="px-0.5 pb-0.5 pt-0.5">
+        <button
+          data-queue-collapsed-bar
+          type="button"
+          class="flex w-full items-center gap-2 rounded-xl border border-base-200 bg-base-100 px-2.5 py-2 text-left text-xs transition-colors hover:border-primary/40"
+          @pointerdown.prevent
+          @mousedown.prevent
+          @click="expandQueue"
+        >
+          <span class="badge badge-sm shrink-0 rounded-full" :class="sourceBadgeClass(firstQueueEvent.source)">
+            {{ sourceText(firstQueueEvent.source) }}
+          </span>
+          <span data-queue-collapsed-preview class="min-w-0 flex-1 truncate">{{ firstQueueEvent.messagePreview }}</span>
+          <span class="shrink-0 text-base-content/70">{{ collapsedHintText }}</span>
+          <span class="shrink-0 font-medium text-primary">{{ t("chat.queue.expandManage") }}</span>
+        </button>
+      </div>
+
+      <!-- 展开态列表：每行一张独立白卡、行间 6px 缝（约 3.5 行后内部滚动） -->
+      <OverlayScrollArea v-else scroller-class="max-h-[178px]">
+        <TransitionGroup
+          name="input-panel-queue-move"
+          tag="div"
+          class="flex flex-col gap-1.5 px-0.5 pt-0.5"
+        >
+          <div
+            v-for="(event, queueIndex) in orderedQueueEvents"
+            :key="event.id"
+            class="flex items-center gap-1.5 rounded-xl border border-base-200 bg-base-100 px-2.5 py-2 text-xs transition-colors"
+            :class="[
+              event.held ? 'opacity-60' : '',
+              dropLineClass(event),
+              draggingEventId === event.id ? 'opacity-40' : '',
+            ]"
+            :data-queue-row="event.id"
+            @dragover="handleRowDragOver(event, $event)"
+            @dragleave="handleRowDragLeave(event, $event)"
+            @drop="handleRowDrop(event, $event)"
+          >
+            <!--
+              拖拽调序手柄：只有段内可移动行（用户 / 普通 / 未挂起）才是 draggable，
+              引导、挂起、提醒、非用户来源的行只能当非交互装饰，不给落点也不给拖。
+              顺序永远由 orderedQueueEvents（后端快照）给出，本地不改序。
+            -->
+            <span
+              data-queue-drag-handle
+              class="shrink-0"
+              :class="canReorderQueueEvent(event) ? 'cursor-grab text-base-content/25 active:cursor-grabbing' : 'cursor-default text-base-content/15'"
+              :draggable="canReorderQueueEvent(event)"
+              :title="canReorderQueueEvent(event) ? t('chat.queue.dragHandle') : undefined"
+              @dragstart="handleDragStart(event, $event)"
+              @dragend="handleDragEnd"
+            >
+              <AppIcon name="grip" class="size-3.5" />
+            </span>
+            <!-- 序号：浅灰底小圆角方块 -->
+            <span
+              data-queue-index
+              class="shrink-0 rounded-md bg-base-200 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-base-content/70"
+            >#{{ queueIndex + 1 }}</span>
+            <span
+              class="badge badge-sm shrink-0 rounded-full"
+              :class="sourceBadgeClass(event.source)"
+            >
+              {{ sourceText(event.source) }}
+            </span>
+            <span
+              data-queue-preview
+              class="min-w-0 flex-1 truncate"
+              :class="event.held ? 'line-through decoration-base-content/30' : 'text-base-content'"
+              :title="event.messagePreview"
+            >{{ event.messagePreview }}</span>
+            <!--
+              操作三级（样板口径：都是「图标 + 文字」的胶囊，主次靠颜色与边框，不用实心重底）：
+              - 引导＝主操作：白底 + 蓝边 + 蓝字 + 闪电，hover 反转实心；引导行只剩禁用的「引导中」。
+              - 挂起/排队＝状态操作：双竖线（解除时换播放三角）+ 灰字，平静的次级按钮。
+              - 撤回＝最弱：回旋箭头 + 灰字，hover 才转玫红。
+              挂起行整行置灰加删除线，撤回/引导仍可用（点了就是立刻插队引导）。
+            -->
+            <button
+              v-if="canMoveUp(event, queueIndex)"
+              data-queue-move-up
+              type="button"
+              class="btn btn-ghost btn-xs btn-square shrink-0 text-base-content/70 hover:text-primary"
+              :title="t('chat.queue.moveUpTitle')"
+              :aria-label="t('chat.queue.moveUpTitle')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click="handleMoveUp(event, queueIndex)"
+            >
+              <AppIcon name="arrow-up" class="size-3.5" />
+            </button>
+            <button
+              v-if="event.source === 'user'"
+              data-queue-guide
+              type="button"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg transition-colors"
+              :class="guideButtonClass(event)"
+              :title="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
+              :aria-label="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
+              :disabled="event.queueMode === 'guided'"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click="handleGuide(event)"
+            >
+              <AppIcon name="zap" class="size-3.5" />
+              <span class="hidden @min-[430px]:inline">{{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.guide") }}</span>
+            </button>
+            <button
+              v-if="event.source === 'user' && !event.held && event.queueMode === 'normal'"
+              data-queue-hold
+              type="button"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content/70 hover:bg-base-content/5 hover:text-base-content"
+              :disabled="actionsDisabled"
+              :title="t('chat.queue.hold')"
+              :aria-label="t('chat.queue.hold')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click="handleHold(event)"
+            >
+              <AppIcon name="pause" class="size-3.5" />
+              <span class="hidden @min-[430px]:inline">{{ t("chat.queue.hold") }}</span>
+            </button>
+            <button
+              v-if="event.source === 'user' && event.held"
+              data-queue-play
+              type="button"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content/70 hover:bg-primary/10 hover:text-primary"
+              :disabled="actionsDisabled"
+              :title="t('chat.queue.releaseHold')"
+              :aria-label="t('chat.queue.queued')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click="handleRelease(event)"
+            >
+              <AppIcon name="play" class="size-3.5" />
+              <span class="hidden @min-[430px]:inline">{{ t("chat.queue.queued") }}</span>
+            </button>
+            <button
+              v-if="event.source === 'user' && event.queueMode !== 'guided'"
+              data-queue-recall
+              type="button"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content/60 hover:bg-error/10 hover:text-error"
+              :disabled="actionsDisabled"
+              :title="t('chat.queue.recallToInput')"
+              :aria-label="t('chat.queue.recall')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click="handleRecall(event)"
+            >
+              <AppIcon name="undo" class="size-3.5" />
+              <span class="hidden @min-[430px]:inline">{{ t("chat.queue.recall") }}</span>
+            </button>
+          </div>
+        </TransitionGroup>
+      </OverlayScrollArea>
+
+      <!-- 底部说明：样板有这一句，执行者名与副标题同源 -->
+      <p
+        v-if="!isCollapsed && executorName"
+        class="px-1 pb-0.5 pt-1.5 text-[11px] leading-4 text-base-content/70"
+        data-queue-hint
+      >{{ t("chat.queue.hintSwitchToGuide", { name: executorName }) }}</p>
+    </div>
   </div>
 </template>
 
@@ -197,7 +241,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
-import type { ChatQueueEvent } from "../../composables/use-chat-queue";
+import type { ChatQueueEvent, MainSessionState } from "../../composables/use-chat-queue";
 
 const props = withDefaults(
   defineProps<{
@@ -205,11 +249,17 @@ const props = withDefaults(
     userPersonaName?: string;
     /** 外部智能体会话：撤回/引导都由外部智能体那边决定，PAI 队列不提供这两个动作 */
     actionsDisabled?: boolean;
+    /** 当前前台执行者名（副标题与底部说明用）：由上层传前台人格名 */
+    executorName?: string;
+    /** 主会话状态：只有非 idle 才写「正在执行当前任务」 */
+    sessionState?: MainSessionState;
   }>(),
   {
     queueEvents: () => [],
     userPersonaName: "",
     actionsDisabled: false,
+    executorName: "",
+    sessionState: "idle",
   },
 );
 
@@ -282,6 +332,14 @@ const queueTitleText = computed(() => {
     return t("chat.queue.titleSplit", { waiting: waitingCount.value, held: heldCount.value });
   }
   return t("chat.queue.title", { count: orderedQueueEvents.value.length });
+});
+
+/** 副标题只在「有执行者名 + 主会话确实在忙」时出现，空闲时不写「正在执行」这种假话。 */
+const executorSubtitle = computed(() => {
+  const name = String(props.executorName || "").trim();
+  if (!name) return "";
+  if (props.sessionState === "idle") return "";
+  return t("chat.queue.subtitleExecuting", { name });
 });
 
 const collapsedHintText = computed(() => {
@@ -457,12 +515,12 @@ function handleMoveUp(event: ChatQueueEvent, queueIndex: number): void {
   emit("moveQueueEvent", { eventId: event.id, beforeEventId: previous.id });
 }
 
-/** 引导钮主操作样式：蓝边蓝字，hover 反转实心；已在引导时只剩弱化的禁用态。 */
+/** 引导钮主操作样式：白底蓝边蓝字，hover 反转实心；已在引导时只剩弱化的禁用态。 */
 function guideButtonClass(event: ChatQueueEvent): string {
   if (event.queueMode === "guided") {
-    return "border border-primary/40 bg-transparent text-primary/70 opacity-70";
+    return "border border-primary/30 bg-base-100 text-primary/60";
   }
-  return "border border-primary/60 bg-transparent text-primary hover:bg-primary hover:text-primary-content";
+  return "border border-primary/50 bg-base-100 text-primary hover:border-primary hover:bg-primary hover:text-primary-content";
 }
 
 function sourceBadgeClass(source: string): string {
