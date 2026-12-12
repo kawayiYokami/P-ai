@@ -2571,7 +2571,16 @@
       "sourceDelegate": "委托",
       "sourceSystem": "系统",
       "sourceRemoteIm": "远程",
-      "sourceTeam": "队友"
+      "sourceTeam": "队友",
+      "title": "待发送队列 ({count})",
+      "titleSplit": "待发送队列 ({waiting} 等待 / {held} 挂起)",
+      "holdAll": "全部挂起",
+      "releaseAll": "全部恢复",
+      "collapse": "收起",
+      "expand": "展开",
+      "collapsedHint": "等 {count} 条排队中",
+      "collapsedHintOne": "1 条排队中",
+      "expandManage": "展开管理"
     },
     "toolNames": {},
     "planStartedDivider": "计划开始执行",

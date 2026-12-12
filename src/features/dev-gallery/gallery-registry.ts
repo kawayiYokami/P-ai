@@ -159,6 +159,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("composer", "ChatComposer", "输入面板", "chat/components/ChatComposerStructureDemo.vue", () =>
         import("../chat/components/ChatComposerStructureDemo.vue"),
       ),
+      entry("input-panel-queue", "InputPanelQueue", "待发送队列", "chat/components/input-panel/InputPanelQueueDemo.vue", () =>
+        import("../chat/components/input-panel/InputPanelQueueDemo.vue"),
+      ),
       entry("prompt-preview", "PromptPreviewDialog", "提示词预览", "chat/components/prompt-preview/PromptPreviewDemo.vue", () =>
         import("../chat/components/prompt-preview/PromptPreviewDemo.vue"),
       ),

@@ -2230,7 +2230,16 @@
       "sourceDelegate": "Delegate",
       "sourceSystem": "System",
       "sourceRemoteIm": "Remote",
-      "sourceTeam": "Teammate"
+      "sourceTeam": "Teammate",
+      "title": "Pending queue ({count})",
+      "titleSplit": "Pending queue ({waiting} waiting / {held} held)",
+      "holdAll": "Hold all",
+      "releaseAll": "Resume all",
+      "collapse": "Collapse",
+      "expand": "Expand",
+      "collapsedHint": "{count} more queued",
+      "collapsedHintOne": "1 queued",
+      "expandManage": "Expand to manage"
     },
     "voice": "Voice {index}",
     "jumpToBottom": "Jump to bottom",

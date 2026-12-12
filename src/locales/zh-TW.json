@@ -2566,7 +2566,17 @@
       "sourceTask": "任務",
       "sourceDelegate": "委託",
       "sourceSystem": "系統",
-      "sourceRemoteIm": "遠端"
+      "sourceRemoteIm": "遠端",
+      "sourceTeam": "隊友",
+      "title": "待傳送佇列 ({count})",
+      "titleSplit": "待傳送佇列 ({waiting} 等待 / {held} 掛起)",
+      "holdAll": "全部掛起",
+      "releaseAll": "全部恢復",
+      "collapse": "收合",
+      "expand": "展開",
+      "collapsedHint": "等 {count} 條排隊中",
+      "collapsedHintOne": "1 條排隊中",
+      "expandManage": "展開管理"
     },
     "toolNames": {},
     "planStartedDivider": "計劃開始執行",

@@ -214,4 +214,106 @@ describe("队列行的挂起", () => {
     expect((held.query("[data-queue-play]") as HTMLButtonElement).disabled).toBe(true);
     held.unmount();
   });
+
+  it("队列头：有挂起时标题拆成等待/挂起两段计数，呼吸灯只在有可发消息时动", async () => {
+    const mixed = mountQueue([
+      queueEvent({ id: "n1", messagePreview: "正常一", createdAt: "2026-12-10T22:01:00+08:00" }),
+      queueEvent({ id: "h1", messagePreview: "挂起一", createdAt: "2026-12-10T22:02:00+08:00", held: true }),
+    ]);
+    await nextTick();
+    expect(mixed.query("[data-queue-title]")!.textContent).toBe("待发送队列 (1 等待 / 1 挂起)");
+    expect(mixed.query("[data-queue-header]")!.querySelector(".animate-ping"), "有可发消息时呼吸灯在动").not.toBeNull();
+    mixed.unmount();
+
+    const allHeld = mountQueue([
+      queueEvent({ id: "h1", messagePreview: "挂起一", held: true }),
+      queueEvent({ id: "h2", messagePreview: "挂起二", held: true }),
+    ]);
+    await nextTick();
+    expect(allHeld.query("[data-queue-title]")!.textContent).toBe("待发送队列 (0 等待 / 2 挂起)");
+    expect(allHeld.query("[data-queue-header]")!.querySelector(".animate-ping"), "全挂起时呼吸灯停下").toBeNull();
+    expect(allHeld.query("[data-queue-hold-all]")!.textContent?.trim()).toBe("全部恢复");
+    allHeld.unmount();
+  });
+
+  it("全部挂起逐条只压可挂起行，全部恢复逐条放开挂起行", async () => {
+    const queue = mountQueue([
+      queueEvent({ id: "g1", messagePreview: "引导", queueMode: "guided", createdAt: "2026-12-10T22:00:00+08:00" }),
+      queueEvent({ id: "n1", messagePreview: "正常一", createdAt: "2026-12-10T22:01:00+08:00" }),
+      queueEvent({ id: "n2", messagePreview: "正常二", createdAt: "2026-12-10T22:02:00+08:00" }),
+      queueEvent({ id: "r1", source: "remote_im", messagePreview: "远程", createdAt: "2026-12-10T22:03:00+08:00" }),
+    ]);
+    await nextTick();
+    expect(queue.query("[data-queue-title]")!.textContent).toBe("待发送队列 (4)");
+    expect(queue.query("[data-queue-hold-all]")!.textContent?.trim()).toBe("全部挂起");
+
+    queue.query("[data-queue-hold-all]")!.click();
+    await nextTick();
+    expect(queue.heldChanges, "只压用户侧可挂起行，引导行与远程行不动").toEqual([
+      { eventId: "n1", held: true },
+      { eventId: "n2", held: true },
+    ]);
+    queue.unmount();
+
+    const heldQueue = mountQueue([
+      queueEvent({ id: "h1", messagePreview: "挂起一", createdAt: "2026-12-10T22:01:00+08:00", held: true }),
+      queueEvent({ id: "h2", messagePreview: "挂起二", createdAt: "2026-12-10T22:02:00+08:00", held: true }),
+      queueEvent({ id: "r1", source: "remote_im", messagePreview: "远程挂起", createdAt: "2026-12-10T22:03:00+08:00", held: true }),
+    ]);
+    await nextTick();
+    heldQueue.query("[data-queue-hold-all]")!.click();
+    await nextTick();
+    expect(heldQueue.heldChanges, "逐条放开每一行挂起行").toEqual([
+      { eventId: "h1", held: false },
+      { eventId: "h2", held: false },
+      { eventId: "r1", held: false },
+    ]);
+    heldQueue.unmount();
+  });
+
+  it("折叠后只剩单行摘要（首条内容 + 等 N 条排队中），点摘要整行展开", async () => {
+    const queue = mountQueue([
+      queueEvent({ id: "n1", messagePreview: "第一条内容", createdAt: "2026-12-10T22:01:00+08:00" }),
+      queueEvent({ id: "n2", messagePreview: "第二条内容", createdAt: "2026-12-10T22:02:00+08:00" }),
+    ]);
+    await nextTick();
+    expect(queue.previews()).toEqual(["第一条内容", "第二条内容"]);
+
+    queue.query("[data-queue-collapse]")!.click();
+    await nextTick();
+    expect(queue.previews(), "折叠后列表行全部收起").toEqual([]);
+    expect(queue.query("[data-queue-collapsed-preview]")!.textContent).toBe("第一条内容");
+    expect(queue.container.textContent).toContain("等 2 条排队中");
+    expect(queue.container.textContent).toContain("展开管理");
+
+    queue.query("[data-queue-collapsed-bar]")!.click();
+    await nextTick();
+    expect(queue.previews(), "点摘要行展开回完整列表").toEqual(["第一条内容", "第二条内容"]);
+    queue.unmount();
+  });
+
+  it("行前序号按可视顺序渲染、拖拽挂点在每行、列表走内部滚动容器", async () => {
+    const queue = mountQueue([
+      queueEvent({ id: "n2", messagePreview: "第二条", createdAt: "2026-12-10T22:02:00+08:00" }),
+      queueEvent({ id: "n1", messagePreview: "第一条", createdAt: "2026-12-10T22:01:00+08:00" }),
+      queueEvent({ id: "n3", messagePreview: "第三条", createdAt: "2026-12-10T22:03:00+08:00" }),
+      queueEvent({ id: "n4", messagePreview: "第四条", createdAt: "2026-12-10T22:04:00+08:00" }),
+      queueEvent({ id: "n5", messagePreview: "第五条", createdAt: "2026-12-10T22:05:00+08:00" }),
+    ]);
+    await nextTick();
+
+    const indexes = Array.from(queue.container.querySelectorAll<HTMLElement>("[data-queue-index]"))
+      .map((el) => String(el.textContent || "").trim());
+    expect(indexes).toEqual(["#1", "#2", "#3", "#4", "#5"]);
+    expect(
+      queue.container.querySelectorAll("[data-queue-drag-handle]").length,
+      "每行留一个拖拽手柄挂点（本轮不出按钮、不接拖拽）",
+    ).toBe(5);
+    expect(queue.container.querySelector(".overlay-scroll-area"), "列表容器走 OverlayScrollArea").not.toBeNull();
+    expect(
+      queue.container.querySelector(".overlay-scroll-area-scroller")?.className || "",
+      "滚动区限高约 3.5 行",
+    ).toContain("max-h-[112px]");
+    queue.unmount();
+  });
 });
