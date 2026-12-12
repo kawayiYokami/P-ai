@@ -87,10 +87,33 @@
 
     <div
       v-if="viewMode === 'chat'"
-      class="relative z-30 flex h-full min-w-0 flex-nowrap items-center justify-end gap-1 pl-2 pr-0"
+      class="relative z-30 flex h-full min-w-0 flex-nowrap items-center justify-between gap-1 pl-2 pr-0"
       data-tauri-drag-region
       @dblclick.stop
     >
+      <!-- 右面板工具区：宽度与右面板同列（grid 第三列），右侧面板的导航按钮由 ChatView 传送进来。
+           最左边是右面板左边界在标题栏里的延伸：
+           热区满高、横向 8px，和面板里那条 splitter 用同一个缩放逻辑；
+           视觉线只是热区里居中的一小段，pointer-events-none，上下自然断开。 -->
+      <div class="flex min-w-0 items-center gap-1">
+        <div
+          class="-ml-3 flex h-full w-2 shrink-0 cursor-col-resize items-center justify-center"
+          role="separator"
+          aria-orientation="vertical"
+          @pointerdown="handleRightPaneResizeStart"
+          @mousedown.stop
+          @dblclick.stop
+        >
+          <span class="pointer-events-none h-6 w-px bg-base-300" aria-hidden="true"></span>
+        </div>
+        <div
+          id="chat-titlebar-right-tools"
+          class="flex min-w-0 items-center gap-1"
+          @mousedown.stop
+          @dblclick.stop
+        ></div>
+      </div>
+      <div class="flex min-w-0 flex-nowrap items-center justify-end gap-1">
       <button
         v-if="showUpdateToLatestButton"
         class="btn btn-success btn-sm h-7 min-h-7 gap-1.5 px-2 relative shadow-sm"
@@ -160,6 +183,7 @@
         >
           <AppIcon name="close" class="h-3.5 w-3.5" />
         </button>
+      </div>
       </div>
     </div>
 
@@ -308,6 +332,8 @@ const emit = defineEmits<{
   (e: "open-archives"): void;
   (e: "toggle-side-conversation-list"): void;
   (e: "toggle-tool-review-panel"): void;
+  /** 标题栏里那条右面板分界线开始拖动：交给面板自己的缩放逻辑处理 */
+  (e: "start-pane-resize", side: "left" | "right", event: PointerEvent): void;
   (e: "minimize-window"): void;
   (e: "toggle-maximize-window"): void;
   (e: "switch-conversation", payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }): void;
@@ -325,6 +351,12 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 const transportCapabilities = getTransportCapabilities();
+
+/** 标题栏里的右面板分界线：热区在标题栏，缩放逻辑在面板里，事件原样转出去 */
+function handleRightPaneResizeStart(event: PointerEvent) {
+  emit("start-pane-resize", "right", event);
+}
+
 const localPathPickerAvailable = transportCapabilities.localPathPicker;
 
 const headerRootClass = computed(() => {

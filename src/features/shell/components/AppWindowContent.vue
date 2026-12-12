@@ -199,6 +199,7 @@
         :current-theme="currentTheme"
         :side-conversation-list-visible="sideConversationListVisible"
         :initial-tool-review-panel-open="initialToolReviewPanelOpen"
+        :pane-resize-start="paneResizeStart"
         :conversation-list-tab="conversationListTab"
         :chat-left-panel-mode="chatLeftPanelMode"
         :chat-right-panel-mode="chatRightPanelMode"
@@ -667,6 +668,8 @@ const props = defineProps<{
   backgroundVoiceScreenshotMode: "desktop" | "focused_window";
   /** 文本对话模型（扁平，供 :chat-model-options 使用；模型选择器自己读 apiProviders） */
   textCapableApiConfigs: ApiConfigItem[];
+  /** 标题栏那条右面板分界线按下：只做转发，真正的缩放逻辑在 ChatView 的面板 composable 里 */
+  paneResizeStart?: { side: "left" | "right"; event: PointerEvent } | null;
   sttCapableApiConfigs: ApiConfigItem[];
   avatarSaving: boolean;
   avatarError: string;

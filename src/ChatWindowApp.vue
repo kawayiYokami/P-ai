@@ -32,6 +32,7 @@
       @update-to-latest="triggerUpdateToLatest"
       @toggle-side-conversation-list="toggleSideConversationList"
       @toggle-tool-review-panel="toggleToolReviewPanel"
+      @start-pane-resize="handleStartPaneResize"
       @switch-conversation="switchChatConversation"
       @rename-conversation="renameCurrentConversation"
       @toggle-pin-conversation="toggleConversationPin"
@@ -44,6 +45,7 @@
 
     <AppWindowContent
       :text-capable-api-configs="textCapableApiConfigs"
+      :pane-resize-start="paneResizeStart"
       :t="tr"
       :view-mode="viewMode"
       :chat-usage-percent="chatUsagePercent"
@@ -496,7 +498,7 @@
 </template>
 
 <script lang="ts">
-import { computed, defineComponent, onBeforeUnmount } from "vue";
+import { computed, defineComponent, onBeforeUnmount, shallowRef } from "vue";
 import ConfigStatusToast from "./features/config/components/ConfigStatusToast.vue";
 import QuickModelUnavailableCard from "./features/config/components/QuickModelUnavailableCard.vue";
 import Win10ResizeHandles from "./features/shell/components/Win10ResizeHandles.vue";
@@ -657,8 +659,19 @@ export default defineComponent({
       close: closeQuickModelUnavailable,
     } = app.quickModelUnavailable;
 
+    /**
+     * 标题栏那条右面板分界线的按下事件：热区在标题栏，缩放逻辑在 ChatView 里，
+     * 这里只做转发。用 shallowRef 存，PointerEvent 不能进深层响应式。
+     */
+    const paneResizeStart = shallowRef<{ side: "left" | "right"; event: PointerEvent } | null>(null);
+    function handleStartPaneResize(side: "left" | "right", event: PointerEvent) {
+      paneResizeStart.value = { side, event };
+    }
+
     return {
       ...app,
+      paneResizeStart,
+      handleStartPaneResize,
       // 有待审批工具请求的会话集合：侧边栏指示位用它点灯
       pendingApprovalConversationIds: computed<Set<string>>(() => app.pendingConversationIds?.value ?? new Set<string>()),
       chatWorkspaceAccessOptions,

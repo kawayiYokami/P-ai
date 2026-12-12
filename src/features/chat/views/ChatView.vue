@@ -884,11 +884,35 @@
         ></div>
         <div class="flex h-full min-h-0 w-full flex-col overflow-hidden">
           <!--
-            右面板唯一的标题栏。切换页面只替换这里面的标签，这条 bar 本身不销毁、不重建，
-            所以它不会跟着内容一起做进入动画。标签数据按当前页面从各自来源取：
+            右面板的导航按钮（后退 / 前进 / 回到主页 + 样式下拉）挂在窗口标题栏里，
+            不在面板自己身上再起一条——面板里只留标签栏这一条。
+            标题栏不存在的宿主（嵌入模式）退回面板内渲染。
+          -->
+          <Teleport v-if="rightPanelNavTeleportTarget" to="#chat-titlebar-right-tools">
+            <ChatRightPanelNav
+              :can-go-back="chatRightPanelCanGoBack"
+              :can-go-forward="chatRightPanelCanGoForward"
+              @go-back="emit('goBackChatRightPanel')"
+              @go-forward="emit('goForwardChatRightPanel')"
+              @select-home="selectChatRightPanelMode('home')"
+            />
+          </Teleport>
+          <div v-else class="flex shrink-0 items-center border-b border-base-300 bg-base-200 px-1 py-1">
+            <ChatRightPanelNav
+              :can-go-back="chatRightPanelCanGoBack"
+              :can-go-forward="chatRightPanelCanGoForward"
+              @go-back="emit('goBackChatRightPanel')"
+              @go-forward="emit('goForwardChatRightPanel')"
+              @select-home="selectChatRightPanelMode('home')"
+            />
+          </div>
+          <!--
+            右面板第二层：标签条。只在真有标签时渲染——主页态、文件页没开文件时整条不存在，
+            不留空白高度，也不会出现只剩一排按钮的空条。标签数据按当前页面从各自来源取：
             文件页读阅读器、工具审查读本组件的 monitorPanelTabs、会话读上层传进来的列表。
           -->
           <PanelTabStrip
+            v-if="rightPanelHeaderTabs.length > 0"
             :tabs="rightPanelHeaderTabs"
             :active-key="rightPanelHeaderActiveKey"
             :variant="rightPanelHeaderVariant"
@@ -904,15 +928,6 @@
             @close-tabs-to-right="(key) => handleRightPanelHeaderCloseScoped(key, 'right')"
             @close-other-tabs="(key) => handleRightPanelHeaderCloseScoped(key, 'others')"
           >
-            <template #leading>
-              <ChatRightPanelNav
-                :can-go-back="chatRightPanelCanGoBack"
-                :can-go-forward="chatRightPanelCanGoForward"
-                @go-back="emit('goBackChatRightPanel')"
-                @go-forward="emit('goForwardChatRightPanel')"
-                @select-home="selectChatRightPanelMode('home')"
-              />
-            </template>
             <template v-if="(chatRightPanelMode === 'sideChat' || chatRightPanelMode === 'teamMember') && !activeSideConversationReadOnly" #tabTrailing>
               <!-- 队员栏的加号是招募：点开列出可招募的智能体（队长已排掉），选中即建新队员会话；
                    追问栏的加号仍是新建空白会话，两个面板各管各的 -->
@@ -1341,6 +1356,8 @@ const props = defineProps<{
   chatRightPanelMode: ChatRightPanelMode;
   chatRightPanelCanGoBack?: boolean;
   chatRightPanelCanGoForward?: boolean;
+  /** 标题栏那条右面板分界线按下的事件，接住后交给本组件面板缩放逻辑 */
+  paneResizeStart?: { side: "left" | "right"; event: PointerEvent } | null;
   /** 右面板常驻标题栏的标签：侧边会话 / 队伍成员由上层提供，文件页和工具审查在本组件内取 */
   sideChatTabs?: PanelTabStripItem[];
   teamMemberTabs?: PanelTabStripItem[];
@@ -4178,6 +4195,17 @@ function selectChatRightPanelMode(mode: ChatRightPanelMode) {
   }
 }
 
+/**
+ * 导航按钮住窗口标题栏：标题栏里由 AppWindowHeader 预留宿主节点。
+ * 嵌入模式（无标题栏）时宿主不存在，退回面板内渲染，按钮不消失。
+ */
+const rightPanelNavTeleportTarget = ref(false);
+
+onMounted(async () => {
+  await nextTick();
+  rightPanelNavTeleportTarget.value = !!document.getElementById("chat-titlebar-right-tools");
+});
+
 // ==================== 议题看板 ====================
 // 磁贴与看板页读同一份数据：磁贴只截取需要用户参与的四类，
 // 不单独维护聚合值，也不为磁贴另开接口。
@@ -4695,6 +4723,15 @@ const {
   },
   onBeforeUnmountCleanup: (fn) => panesCleanupFns.push(fn),
 });
+
+// 标题栏里的分界线按下：热区在标题栏，缩放逻辑在这里，接着按同一套跑
+watch(
+  () => props.paneResizeStart,
+  (request) => {
+    if (!request) return;
+    startPaneResize(request.side, request.event);
+  },
+);
 
 // --- push 动画：仅 inLayout 时启用，overlay 瞬切；Transition css 由快照驱动，避免 leave 时已置 false 导致误判 ---
 const leftPaneLayoutSnapshot = ref(showSideConversationList.value ? leftPaneInLayout.value : false);
