@@ -1,14 +1,19 @@
 <template>
   <aside class="conversation-time-container flex h-full w-full shrink-0 flex-col">
-    <div class="flex items-center p-2 pb-0">
-      <SegmentedControl
-        v-model="activeConversationTab"
-        :options="conversationTabOptions"
-        size="sm"
-        full-width
-        surface-class="bg-base-300"
-        slider-class="bg-base-100"
-      />
+    <div class="flex items-center px-2 pb-0 pt-0">
+      <div class="tabs tabs-border w-full">
+        <button
+          v-for="option in conversationTabOptions"
+          :key="option.value"
+          type="button"
+          class="tab flex-1"
+          :class="activeConversationTab === option.value ? 'tab-active' : ''"
+          :aria-selected="activeConversationTab === option.value"
+          @click="activeConversationTab = option.value"
+        >
+          {{ option.label }}
+        </button>
+      </div>
     </div>
     <ChatConversationFloatingScroll
       ref="conversationFloatingScrollRef"
@@ -27,7 +32,7 @@
             <button
               v-if="activeConversationTab === 'local'"
               type="button"
-              class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] items-center gap-2 rounded-lg bg-base-100 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
+              class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
               :title="t('chat.newConversation')"
               @click="createConversationFromSidebar"
             >
@@ -724,7 +729,6 @@ import {
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
 import ChatTimerSidebarPanel from "./ChatTimerSidebarPanel.vue";
-import SegmentedControl, { type SegmentedControlOption } from "../../config/components/SegmentedControl.vue";
 import EcallDropdown from "../../shared/components/EcallDropdown.vue";
 
 type DisplayConversationSection = ConversationSection & {
@@ -973,7 +977,7 @@ const activeConversationTab = computed({
   },
   set: (value: ConversationSidebarTab) => emit("update:activeTab", value),
 });
-const conversationTabOptions = computed<Array<SegmentedControlOption<ConversationSidebarTab>>>(() => [
+const conversationTabOptions = computed<Array<{ value: ConversationSidebarTab; label: string }>>(() => [
   { value: "local", label: t("chat.localConversationTab") },
   { value: "contact", label: t("chat.contactConversationTab") },
   { value: "timer", label: t("chat.timerConversationTab") },
