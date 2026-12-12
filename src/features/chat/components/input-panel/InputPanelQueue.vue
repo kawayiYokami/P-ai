@@ -10,55 +10,57 @@
       data-queue-card
     >
       <!-- 队列头：蓝点＝有可发消息（呼吸灯动），琥珀点＝全挂起（灯停下） -->
-      <div class="flex items-center gap-1.5 px-1 py-1" data-queue-header>
-        <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-          <template v-if="hasWaiting">
-            <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60"></span>
-            <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
-          </template>
-          <span v-else class="relative inline-flex h-2 w-2 rounded-full bg-warning"></span>
-        </span>
-        <span data-queue-title class="shrink-0 text-xs font-semibold text-base-content">{{ queueTitleText }}</span>
+      <div class="px-1 py-1" data-queue-header>
+        <div class="flex items-center gap-1.5">
+          <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+            <template v-if="hasWaiting">
+              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60"></span>
+              <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
+            </template>
+            <span v-else class="relative inline-flex h-2 w-2 rounded-full bg-warning"></span>
+          </span>
+          <span data-queue-title class="min-w-0 flex-1 truncate text-xs font-semibold text-base-content">{{ queueTitleText }}</span>
+          <div class="ml-auto flex shrink-0 items-center gap-1">
+            <button
+              v-if="canToggleAll"
+              data-queue-hold-all
+              type="button"
+              class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content/70"
+              :disabled="actionsDisabled"
+              :title="toggleAllText"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click="handleToggleAll"
+            >
+              <AppIcon :name="holdableQueueEvents.length > 0 ? 'pause' : 'play'" class="size-3.5" />
+              {{ toggleAllText }}
+            </button>
+            <button
+              data-queue-collapse
+              type="button"
+              class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content/70"
+              :title="isCollapsed ? t('chat.queue.expand') : t('chat.queue.collapse')"
+              @pointerdown.prevent
+              @mousedown.prevent
+              @click="toggleCollapsed"
+            >
+              {{ isCollapsed ? t("chat.queue.expand") : t("chat.queue.collapse") }}
+              <AppIcon :name="isCollapsed ? 'chevron-down' : 'chevron-up'" class="size-3.5" />
+            </button>
+          </div>
+        </div>
         <!--
-          副标题：执行者名与忙碌状态都取真实数据（前台人格名 + use-chat-queue 的 sessionState）；
-          idle 时不写「正在执行」，整段连同竖线一起不渲染。
-          卡片自身是宽度容器：窄档（<430px）空间只够标题与两颗头按钮，副标题与竖线一起收起，
-          免得挤成一条缝；阈值以内的宽度里它照常 truncate。
+          副标题单独一行：整句「<前台人格名> 正在执行当前任务，完成后按顺序发送」在 618 真实聊天窗
+          （队列卡约 506px）里与标题＋两个头按钮同行放不下——实测同行需要约 470px 而可用仅 230px，
+          截断会砍掉半句。因此不截断、不缩字号，改为标题下方整行；窄于 430px 的卡片（390 档）
+          空间仍不够，整段与竖线一起收起。执行者名与 sessionState 都取真实数据，idle 或无名字时不渲染。
         -->
-        <template v-if="executorSubtitle">
-          <span class="hidden h-3.5 w-px shrink-0 bg-base-300 @min-[430px]:block" aria-hidden="true"></span>
-          <span
-            data-queue-subtitle
-            class="hidden min-w-0 flex-1 truncate text-xs text-base-content/70 @min-[430px]:block"
-          >{{ executorSubtitle }}</span>
-        </template>
-        <div class="ml-auto flex shrink-0 items-center gap-1">
-          <button
-            v-if="canToggleAll"
-            data-queue-hold-all
-            type="button"
-            class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content/70"
-            :disabled="actionsDisabled"
-            :title="toggleAllText"
-            @pointerdown.prevent
-            @mousedown.prevent
-            @click="handleToggleAll"
-          >
-            <AppIcon :name="holdableQueueEvents.length > 0 ? 'pause' : 'play'" class="size-3.5" />
-            {{ toggleAllText }}
-          </button>
-          <button
-            data-queue-collapse
-            type="button"
-            class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content/70"
-            :title="isCollapsed ? t('chat.queue.expand') : t('chat.queue.collapse')"
-            @pointerdown.prevent
-            @mousedown.prevent
-            @click="toggleCollapsed"
-          >
-            {{ isCollapsed ? t("chat.queue.expand") : t("chat.queue.collapse") }}
-            <AppIcon :name="isCollapsed ? 'chevron-down' : 'chevron-up'" class="size-3.5" />
-          </button>
+        <div
+          v-if="executorSubtitle"
+          data-queue-subtitle-row
+          class="mt-0.5 hidden items-start pl-3.5 @min-[430px]:flex"
+        >
+          <span data-queue-subtitle class="min-w-0 text-xs leading-4 text-base-content/70">{{ executorSubtitle }}</span>
         </div>
       </div>
 
