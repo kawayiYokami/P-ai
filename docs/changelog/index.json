@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-12T11:02:22.272Z",
-  "latestVersion": "v0.99.12",
+  "generatedAt": "2026-12-12T11:18:40.241Z",
+  "latestVersion": "v0.99.13",
   "releases": [
     {
-      "version": "v0.99.12",
-      "path": "docs/changelog/releases/v0.99.12.md",
+      "version": "v0.99.13",
+      "path": "docs/changelog/releases/v0.99.13.md",
       "summary": "外部智能体的版本与升级全挪到了卡片上：不用再开命令行去查装的是第几版、有没有新版，卡片上直接写着「已装」和「最新」，认出安装来源就能点一下升级，升完自己再读一遍版本确认；认不出来源的会明说，并把这家官方的升级命令给出来"
     },
     {
