@@ -1758,7 +1758,7 @@
         "promptBuilt": "Prompt Built",
         "promptTokensEstimated": "Input Usage Estimated",
         "prepareDone": "Context Prepared",
-        "archiveChecked": "Archive Check Done",
+        "compactionChecked": "Compaction Check Done",
         "promptReady": "Request Ready",
         "modelRequestStart": "Model Request Started",
         "modelRequestFinish": "Model Request Finished",

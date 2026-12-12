@@ -804,6 +804,7 @@ mod pai_mcp_tool_server_tests {
             &crate::tests::test_chat_runtime_state(),
             "no-such-conversation",
             &default_agent(),
+            TeamToolRole::None,
         );
         assert_eq!(definition.name, PAI_MCP_PROMPT_TOOL_NAME);
         assert!(definition.description.contains("并不是一个工具"));

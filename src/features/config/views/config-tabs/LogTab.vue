@@ -566,7 +566,7 @@ const stageLabelKeys: Record<string, string> = {
   "prepare_context.prompt_built": "config.logs.stages.promptBuilt",
   "prepare_context.prompt_tokens_estimated": "config.logs.stages.promptTokensEstimated",
   "prepare_context.done": "config.logs.stages.prepareDone",
-  "pre_send_archive_checked": "config.logs.stages.archiveChecked",
+  "pre_send_compaction_checked": "config.logs.stages.compactionChecked",
   "prompt_ready": "config.logs.stages.promptReady",
   "model_reply_ready": "config.logs.stages.modelReplyReady",
   "assistant_final_append.start": "config.logs.stages.finalAppendStart",

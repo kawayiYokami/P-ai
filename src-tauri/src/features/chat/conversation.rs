@@ -1388,8 +1388,8 @@ fn active_foreground_conversation_index_read_only(
 }
 
 #[derive(Debug, Clone)]
-struct ArchiveDecision {
-    should_archive: bool,
+struct CompactionDecision {
+    should_compact: bool,
     forced: bool,
     reason: String,
     usage_ratio: f64,
@@ -1456,26 +1456,26 @@ fn truncate_text_to_token_limit(text: &str, token_limit: usize) -> String {
 /// 不再各走一套阈值、各出一个 reason。
 pub(crate) const FORCE_CONTEXT_USAGE_RATIO: f64 = 0.90;
 
-fn build_archive_decision(usage_ratio: f64, has_assistant_reply: bool) -> ArchiveDecision {
+fn build_compaction_decision(usage_ratio: f64, has_assistant_reply: bool) -> CompactionDecision {
     if !has_assistant_reply {
-        return ArchiveDecision {
-            should_archive: false,
+        return CompactionDecision {
+            should_compact: false,
             forced: false,
             reason: "no_assistant_reply".to_string(),
             usage_ratio,
         };
     }
     if usage_ratio >= FORCE_CONTEXT_USAGE_RATIO {
-        return ArchiveDecision {
-            should_archive: true,
+        return CompactionDecision {
+            should_compact: true,
             forced: true,
             reason: "force_context_usage_90".to_string(),
             usage_ratio,
         };
     }
 
-    ArchiveDecision {
-        should_archive: false,
+    CompactionDecision {
+        should_compact: false,
         forced: false,
         reason: "context_usage_below_force_threshold".to_string(),
         usage_ratio,
@@ -1483,24 +1483,24 @@ fn build_archive_decision(usage_ratio: f64, has_assistant_reply: bool) -> Archiv
 }
 
 #[cfg(test)]
-fn decide_archive_before_model_request(
+fn decide_compaction_before_model_request(
     estimated_prompt_tokens: u64,
     context_window_tokens: u32,
     has_assistant_reply: bool,
-) -> ArchiveDecision {
+) -> CompactionDecision {
     let max_tokens = context_window_tokens.max(1) as f64;
     let usage_ratio = (estimated_prompt_tokens as f64 / max_tokens).max(0.0);
-    build_archive_decision(usage_ratio, has_assistant_reply)
+    build_compaction_decision(usage_ratio, has_assistant_reply)
 }
 
 #[cfg(test)]
-fn decide_archive_before_send_with_fallback(
+fn decide_compaction_before_send_with_fallback(
     cached_effective_prompt_tokens: u64,
     cached_usage_ratio: f64,
     estimated_prompt_tokens: Option<u64>,
     context_window_tokens: u32,
     has_assistant_reply: bool,
-) -> (ArchiveDecision, &'static str) {
+) -> (CompactionDecision, &'static str) {
     let window_tokens = context_window_tokens.max(1) as f64;
     let (usage_ratio, source): (f64, &'static str) = if cached_effective_prompt_tokens > 0 {
         (
@@ -1515,18 +1515,18 @@ fn decide_archive_before_send_with_fallback(
             "estimated_prompt_tokens",
         )
     };
-    (build_archive_decision(usage_ratio, has_assistant_reply), source)
+    (build_compaction_decision(usage_ratio, has_assistant_reply), source)
 }
 
-fn decide_archive_before_send_from_usage(
+fn decide_compaction_before_send_from_usage(
     usage: &PromptUsageResolution,
     has_assistant_reply: bool,
     round_after_context_compaction: bool,
-) -> (ArchiveDecision, &'static str) {
+) -> (CompactionDecision, &'static str) {
     if round_after_context_compaction {
         return (
-            ArchiveDecision {
-                should_archive: false,
+            CompactionDecision {
+                should_compact: false,
                 forced: false,
                 reason: "round_after_context_compaction".to_string(),
                 usage_ratio: usage.usage_ratio,
@@ -1535,7 +1535,7 @@ fn decide_archive_before_send_from_usage(
         );
     }
     (
-        build_archive_decision(usage.usage_ratio, has_assistant_reply),
+        build_compaction_decision(usage.usage_ratio, has_assistant_reply),
         usage.source,
     )
 }

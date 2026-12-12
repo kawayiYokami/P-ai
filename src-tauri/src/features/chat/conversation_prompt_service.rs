@@ -131,11 +131,31 @@ fn prompt_usage_tokens_from_provider_meta(provider_meta: &Value) -> Option<(u64,
     if let Some(value) = prompt_usage_meta_u64(provider_meta, &["providerPromptTokens"]) {
         return Some((value, "assistant_message_provider_prompt_tokens"));
     }
-    prompt_usage_meta_u64(
+    if let Some(value) = prompt_usage_meta_u64(
         provider_meta,
         &["promptTokens", "prompt_tokens", "inputTokens", "input_tokens"],
-    )
-    .map(|value| (value, "assistant_message_usage_prompt_tokens"))
+    ) {
+        return Some((value, "assistant_message_usage_prompt_tokens"));
+    }
+    prompt_usage_tokens_from_context_breakdown(provider_meta)
+        .map(|value| (value, "assistant_message_context_breakdown"))
+}
+
+/// `contextBreakdown` 是真实 prompt tokens 按字符比例切出来的三项，三项之和就是那一轮的输入量。
+///
+/// 工具循环收口只落这份拆分、不落 `providerPromptTokens` 时，判压缩的那一侧读不到总量，
+/// 会退回本地估算；估算对工具轮能少算一半，压缩就永远不触发。这里按拆分把总量补回来。
+fn prompt_usage_tokens_from_context_breakdown(provider_meta: &Value) -> Option<u64> {
+    let breakdown = provider_meta.get("contextBreakdown")?;
+    let mut total = 0u64;
+    let mut found = false;
+    for key in ["systemTokens", "toolsTokens", "messageTokens"] {
+        if let Some(value) = breakdown.get(key).and_then(prompt_usage_u64) {
+            total = total.saturating_add(value);
+            found = true;
+        }
+    }
+    (found && total > 0).then_some(total)
 }
 
 fn prompt_usage_ratio_from_provider_meta(provider_meta: &Value) -> Option<(f64, &'static str)> {

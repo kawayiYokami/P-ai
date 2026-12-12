@@ -150,7 +150,7 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
             ),
             transient_tool_history,
         );
-    let (decision, decision_source) = decide_archive_before_send_from_usage(
+    let (decision, decision_source) = decide_compaction_before_send_from_usage(
         &usage,
         archive_pipeline_has_assistant_reply(&source),
         context.round_after_context_compaction,
@@ -159,7 +159,7 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
     // 还是刚返回的工具结果撑起来的，而这决定了该改提示词还是该改工具输出。
     runtime_log_info(format!(
         "[聊天] 工具续调前上下文整理检查 是否归档={} 强制={} 使用率={:.4} 来源={} 原因={} base输入={} base来源={} 工具结果增量={} 合计输入={} 窗口={} 估算={}",
-        decision.should_archive,
+        decision.should_compact,
         decision.forced,
         decision.usage_ratio,
         decision_source,
@@ -175,7 +175,7 @@ async fn maybe_apply_auto_compaction_before_tool_continue_genai(
         selected_api.context_window_tokens,
         usage.estimated_prompt_tokens.is_some(),
     ));
-    if !decision.should_archive {
+    if !decision.should_compact {
         conversation_prompt_service().store_shared_prompt_usage_resolution(
             &context.trusted_prompt_usage,
             &usage,

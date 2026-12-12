@@ -646,7 +646,7 @@ fn chat_stage_should_record(stage: &str) -> bool {
             | "prepare_context.prompt_built"
             | "prepare_context.prompt_tokens_estimated"
             | "prepare_context.done"
-            | "pre_send_archive_checked"
+            | "pre_send_compaction_checked"
             | "prompt_ready"
             | "model_reply_ready"
             | "assistant_final_append.start"
@@ -703,8 +703,8 @@ fn chat_stage_title(stage: &str) -> String {
         "提示词 token 估算完成".to_string()
     } else if stage == "prepare_context.done" {
         "请求上下文准备完成".to_string()
-    } else if stage == "pre_send_archive_checked" {
-        "发送前归档检查完成".to_string()
+    } else if stage == "pre_send_compaction_checked" {
+        "发送前压缩检查完成".to_string()
     } else if stage == "prompt_ready" {
         "提示词准备完成".to_string()
     } else if stage.starts_with("model_request.start[") {
@@ -2668,20 +2668,20 @@ mod core_send_inner_tests {
         };
 
         let (decision, source) =
-            decide_archive_before_send_from_usage(&usage, true, round_started_by_context_compaction(
+            decide_compaction_before_send_from_usage(&usage, true, round_started_by_context_compaction(
                 Some("context_compaction_followup"),
             ));
-        assert!(!decision.should_archive);
+        assert!(!decision.should_compact);
         assert!(!decision.forced);
         assert_eq!(decision.reason, "round_after_context_compaction");
         assert_eq!(source, "round_after_context_compaction");
 
         // 普通轮次同样 90.28%，该压就必须压，不能被这条豁免顺手抹掉。
         let (decision, _) =
-            decide_archive_before_send_from_usage(&usage, true, round_started_by_context_compaction(
+            decide_compaction_before_send_from_usage(&usage, true, round_started_by_context_compaction(
                 Some("user_send"),
             ));
-        assert!(decision.should_archive);
+        assert!(decision.should_compact);
         assert_eq!(decision.reason, "force_context_usage_90");
     }
 

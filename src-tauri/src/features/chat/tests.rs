@@ -2894,66 +2894,66 @@
     }
 
     #[test]
-    fn archive_decision_should_force_when_usage_reaches_90pct() {
-        let d = decide_archive_before_model_request(900, 1000, true);
-        assert!(d.should_archive);
+    fn compaction_decision_should_force_when_usage_reaches_90pct() {
+        let d = decide_compaction_before_model_request(900, 1000, true);
+        assert!(d.should_compact);
         assert!(d.forced);
         assert!(d.usage_ratio >= 0.90);
         assert_eq!(d.reason, "force_context_usage_90");
     }
 
     #[test]
-    fn archive_decision_should_not_archive_at_30pct() {
-        let d = decide_archive_before_model_request(300, 1000, true);
-        assert!(!d.should_archive);
+    fn compaction_decision_should_not_compact_at_30pct() {
+        let d = decide_compaction_before_model_request(300, 1000, true);
+        assert!(!d.should_compact);
         assert!(!d.forced);
         assert!(d.usage_ratio >= 0.30);
         assert_eq!(d.reason, "context_usage_below_force_threshold");
     }
 
     #[test]
-    fn archive_decision_should_not_archive_when_usage_below_force_threshold() {
-        let d = decide_archive_before_model_request(299, 1000, true);
-        assert!(!d.should_archive);
+    fn compaction_decision_should_not_compact_when_usage_below_force_threshold() {
+        let d = decide_compaction_before_model_request(299, 1000, true);
+        assert!(!d.should_compact);
         assert!(!d.forced);
         assert!(d.usage_ratio < 0.30);
         assert_eq!(d.reason, "context_usage_below_force_threshold");
     }
 
     #[test]
-    fn archive_decision_should_use_prepared_prompt_usage_before_model_request() {
-        let d = decide_archive_before_model_request(185_000, 200_000, true);
-        assert!(d.should_archive);
+    fn compaction_decision_should_use_prepared_prompt_usage_before_model_request() {
+        let d = decide_compaction_before_model_request(185_000, 200_000, true);
+        assert!(d.should_compact);
         assert!(d.forced);
         assert!(d.usage_ratio >= 0.90);
     }
 
     #[test]
-    fn archive_decision_should_prefer_cached_effective_prompt_tokens() {
+    fn compaction_decision_should_prefer_cached_effective_prompt_tokens() {
         let (decision, source) =
-            decide_archive_before_send_with_fallback(900, 0.10, Some(100), 1000, true);
+            decide_compaction_before_send_with_fallback(900, 0.10, Some(100), 1000, true);
         assert_eq!(source, "cached_effective_prompt_tokens");
-        assert!(decision.should_archive);
+        assert!(decision.should_compact);
         assert!(decision.forced);
         assert!(decision.usage_ratio >= 0.90);
     }
 
     #[test]
-    fn archive_decision_should_fallback_to_estimate_only_when_cache_missing() {
+    fn compaction_decision_should_fallback_to_estimate_only_when_cache_missing() {
         let (decision, source) =
-            decide_archive_before_send_with_fallback(0, 0.0, Some(800), 1000, true);
+            decide_compaction_before_send_with_fallback(0, 0.0, Some(800), 1000, true);
         assert_eq!(source, "estimated_prompt_tokens");
-        assert!(!decision.should_archive);
+        assert!(!decision.should_compact);
         assert!(!decision.forced);
         assert!(decision.usage_ratio >= 0.80);
     }
 
     #[test]
-    fn archive_decision_should_force_at_90pct_when_estimate_is_used() {
+    fn compaction_decision_should_force_at_90pct_when_estimate_is_used() {
         let (decision, source) =
-            decide_archive_before_send_with_fallback(0, 0.0, Some(900), 1000, true);
+            decide_compaction_before_send_with_fallback(0, 0.0, Some(900), 1000, true);
         assert_eq!(source, "estimated_prompt_tokens");
-        assert!(decision.should_archive);
+        assert!(decision.should_compact);
         assert!(decision.forced);
         assert_eq!(decision.reason, "force_context_usage_90");
     }
@@ -3300,6 +3300,51 @@
         assert!(usage.is_none(), "最新一组没有用量时不往前翻更早的消息");
     }
 
+    /// 分项都在、总量空缺的那一种落盘形态：判定必须还能拿到真实总量。
+    ///
+    /// 少了这级回填，判定只能退回本地估算（同一时刻约 12.5 万），占用比掉到一半以下，
+    /// 上下文已经越过窗口也不会触发压缩。
+    #[test]
+    fn latest_real_prompt_usage_should_rebuild_total_from_context_breakdown() {
+        let now = now_iso();
+        let mut conversation = test_chat_conversation("conversation-main", "active", &now);
+        conversation.messages.push(ChatMessage {
+            id: "assistant-breakdown-only".to_string(),
+            role: "assistant".to_string(),
+            created_at: now.clone(),
+            speaker_agent_id: Some(DEFAULT_AGENT_ID.to_string()),
+            parts: vec![MessagePart::Text {
+                text: "只有上下文拆分、没有总用量的收口消息".to_string(),
+                reasoning_content: None,
+            }],
+            extra_text_blocks: Vec::new(),
+            provider_meta: Some(serde_json::json!({
+                "contextBreakdown": {
+                    "systemTokens": 19_700,
+                    "toolsTokens": 18_100,
+                    "messageTokens": 230_400
+                }
+            })),
+            tool_call: None,
+            mcp_call: None,
+            meme_annotations: None,
+        });
+        let mut api = ApiConfig::default();
+        api.context_window_tokens = 256_000;
+
+        let usage = conversation_prompt_service()
+            .latest_real_prompt_usage(&conversation, &api)
+            .expect("拆分在，就必须还原得出真实总量");
+        assert_eq!(usage.source, "assistant_message_context_breakdown");
+        assert_eq!(usage.effective_prompt_tokens, 268_200);
+        assert!(usage.estimated_prompt_tokens.is_none());
+
+        let (decision, _) = decide_compaction_before_send_from_usage(&usage, true, false);
+        assert!(decision.should_compact, "268.2K / 256K 必须触发压缩");
+        assert!(decision.forced);
+        assert_eq!(decision.reason, "force_context_usage_90");
+    }
+
     #[test]
     fn runtime_trusted_prompt_usage_should_be_reused_during_dispatch() {
         let now = now_iso();
@@ -3415,7 +3460,7 @@
     }
 
     #[test]
-    fn decide_archive_before_send_from_usage_should_force_at_90pct() {
+    fn decide_compaction_before_send_from_usage_should_force_at_90pct() {
         let usage = PromptUsageResolution {
             effective_prompt_tokens: 243_000,
             usage_ratio: 0.9,
@@ -3424,10 +3469,10 @@
         };
 
         let (decision, source) =
-            decide_archive_before_send_from_usage(&usage, true, false);
+            decide_compaction_before_send_from_usage(&usage, true, false);
 
         assert_eq!(source, "trusted_prompt_usage");
-        assert!(decision.should_archive);
+        assert!(decision.should_compact);
         assert!(decision.forced);
         assert_eq!(decision.reason, "force_context_usage_90");
     }
@@ -3580,9 +3625,9 @@
         let (base, usage, delta, _) =
             resolve_tool_continue_prompt_usage(&trusted, &prepared, &api, &[], &history);
 
-        let (base_decision, _) = decide_archive_before_send_from_usage(&base, true, false);
+        let (base_decision, _) = decide_compaction_before_send_from_usage(&base, true, false);
         assert!(
-            !base_decision.should_archive,
+            !base_decision.should_compact,
             "只有 base（85%）时不该触发压缩"
         );
         assert!(delta >= 5_000, "这段内容至少值 5000 token：{delta}");
@@ -3591,8 +3636,8 @@
             "加上工具结果后必须越过 90%：ratio={}",
             usage.usage_ratio
         );
-        let (decision, _) = decide_archive_before_send_from_usage(&usage, true, false);
-        assert!(decision.should_archive, "越线必须触发压缩");
+        let (decision, _) = decide_compaction_before_send_from_usage(&usage, true, false);
+        assert!(decision.should_compact, "越线必须触发压缩");
         assert!(decision.forced);
         assert_eq!(decision.reason, "force_context_usage_90");
     }

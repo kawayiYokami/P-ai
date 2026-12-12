@@ -1757,7 +1757,7 @@
         "promptBuilt": "提示詞完成",
         "promptTokensEstimated": "輸入用量估算完成",
         "prepareDone": "上下文整理完成",
-        "archiveChecked": "發送前歸檔檢查",
+        "compactionChecked": "發送前壓縮檢查",
         "promptReady": "請求體就緒",
         "modelRequestStart": "模型請求開始",
         "modelRequestFinish": "模型請求完成",

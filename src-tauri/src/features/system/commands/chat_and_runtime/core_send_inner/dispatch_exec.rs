@@ -187,7 +187,7 @@ impl DispatchExec {
                 | "prepare_context.prompt_built"
                 | "prepare_context.prompt_tokens_estimated"
                 | "prepare_context.done"
-                | "pre_send_archive_checked"
+                | "pre_send_compaction_checked"
                 | "prompt_ready"
                 | "model_reply_ready"
                 | "assistant_final_append.start"
@@ -243,8 +243,8 @@ impl DispatchExec {
             "提示词 token 估算完成".to_string()
         } else if stage == "prepare_context.done" {
             "请求上下文准备完成".to_string()
-        } else if stage == "pre_send_archive_checked" {
-            "发送前归档检查完成".to_string()
+        } else if stage == "pre_send_compaction_checked" {
+            "发送前压缩检查完成".to_string()
         } else if stage == "prompt_ready" {
             "提示词准备完成".to_string()
         } else if stage.starts_with("model_request.start[") {
@@ -970,7 +970,7 @@ impl DispatchExec {
                     .as_ref()
                     .copied()
                     .filter(|usage| !usage.estimated);
-                let (decision, decision_source) = decide_archive_before_send_from_usage(
+                let (decision, decision_source) = decide_compaction_before_send_from_usage(
                     &usage_resolution,
                     archive_pipeline_has_assistant_reply(&conversation_for_compaction),
                     round_started_by_context_compaction(
@@ -978,8 +978,8 @@ impl DispatchExec {
                     ),
                 );
                 runtime_log_info(format!(
-                    "[存储] 发送前归档检查 需归档={} 强制={} 原因={} 占用比={:.4} 来源={} 真实输入={} 真实占用比={} 估算输入={} 窗口={}",
-                    decision.should_archive,
+                    "[存储] 发送前压缩检查 需压缩={} 强制={} 原因={} 占用比={:.4} 来源={} 真实输入={} 真实占用比={} 估算输入={} 窗口={}",
+                    decision.should_compact,
                     decision.forced,
                     decision.reason,
                     decision.usage_ratio,
@@ -993,7 +993,7 @@ impl DispatchExec {
                         .unwrap_or_else(|| "无".to_string()),
                     self.selected_api.context_window_tokens
                 ));
-                if decision.should_archive {
+                if decision.should_compact {
                     let _ = self.on_delta.send(round_completed_delta_event(
                         &conversation_for_compaction.id,
                         self.runtime_context.request_id.as_deref(),
@@ -1067,7 +1067,7 @@ impl DispatchExec {
             }
         }
         self.prepared_context = Some(ctx);
-        self.log_run_stage("pre_send_archive_checked");
+        self.log_run_stage("pre_send_compaction_checked");
         Ok(CompactOutcome::Proceed)
     }
 }
