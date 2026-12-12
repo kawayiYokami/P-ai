@@ -53,26 +53,26 @@
             >{{ event.messagePreview }}</span>
             <!--
               操作三级（样板口径：都是「图标 + 文字」的胶囊，主次靠颜色与边框，不用实心重底）：
+              从左到右：撤回 → 挂起/排队 → 引导（最弱的在最左，主操作压在最右）。
               - 引导＝主操作：白底 + 蓝边 + 蓝字 + 闪电，hover 反转实心；引导行只剩禁用的「引导中」。
               - 挂起/排队＝状态操作：双竖线（解除时换播放三角）+ 灰字，平静的次级按钮。
               - 撤回＝最弱：回旋箭头 + 灰字，hover 才转玫红。
               挂起行整行置灰加删除线，撤回/引导仍可用（点了就是立刻插队引导）。
             -->
             <button
-              v-if="event.source === 'user'"
-              data-queue-guide
+              v-if="event.source === 'user' && event.queueMode !== 'guided'"
+              data-queue-recall
               type="button"
-              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg transition-colors"
-              :class="guideButtonClass(event)"
-              :title="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
-              :aria-label="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
-              :disabled="event.queueMode === 'guided'"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content/60 hover:bg-error/10 hover:text-error"
+              :disabled="actionsDisabled"
+              :title="t('chat.queue.recallToInput')"
+              :aria-label="t('chat.queue.recall')"
               @pointerdown.prevent
               @mousedown.prevent
-              @click="handleGuide(event)"
+              @click="handleRecall(event)"
             >
-              <AppIcon name="zap" class="size-3.5" />
-              <span class="hidden @min-[430px]:inline">{{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.guide") }}</span>
+              <AppIcon name="undo" class="size-3.5" />
+              <span class="hidden @min-[430px]:inline">{{ t("chat.queue.recall") }}</span>
             </button>
             <button
               v-if="event.source === 'user' && !event.held && event.queueMode === 'normal'"
@@ -105,19 +105,20 @@
               <span class="hidden @min-[430px]:inline">{{ t("chat.queue.queued") }}</span>
             </button>
             <button
-              v-if="event.source === 'user' && event.queueMode !== 'guided'"
-              data-queue-recall
+              v-if="event.source === 'user'"
+              data-queue-guide
               type="button"
-              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content/60 hover:bg-error/10 hover:text-error"
-              :disabled="actionsDisabled"
-              :title="t('chat.queue.recallToInput')"
-              :aria-label="t('chat.queue.recall')"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg transition-colors"
+              :class="guideButtonClass(event)"
+              :title="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
+              :aria-label="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
+              :disabled="event.queueMode === 'guided'"
               @pointerdown.prevent
               @mousedown.prevent
-              @click="handleRecall(event)"
+              @click="handleGuide(event)"
             >
-              <AppIcon name="undo" class="size-3.5" />
-              <span class="hidden @min-[430px]:inline">{{ t("chat.queue.recall") }}</span>
+              <AppIcon name="zap" class="size-3.5" />
+              <span class="hidden @min-[430px]:inline">{{ event.queueMode === "guided" ? t("chat.queue.guiding") : t("chat.queue.guide") }}</span>
             </button>
           </div>
         </TransitionGroup>

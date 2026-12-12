@@ -220,7 +220,7 @@
           teleport
           placement="top"
           :match-trigger-width="false"
-          root-class="w-auto min-w-0 shrink-0"
+          root-class="w-auto min-w-0 shrink-0 order-1"
           panel-class="w-64 max-w-[calc(100vw-1rem)] [--radius-box:0.75rem] [--radius-field:0.5rem]"
         >
           <template #trigger="{ toggle }">
@@ -307,7 +307,7 @@
         <span
           v-if="showTimelineSlot"
           data-toolbar-timeline-slot
-          class="h-8 w-8 shrink-0"
+          class="order-2 h-8 w-8 shrink-0"
           aria-hidden="true"
         ></span>
       </div>
