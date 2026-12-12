@@ -551,6 +551,7 @@
         }
       },
       "quickSetupTitle": "快速配置精靈",
+      "simpleSetupTitle": "快速設定",
       "quickSetupBadge": "新手推薦",
       "quickSetupDesc": "一鍵極簡配置常用模型、API Key、介面語言與核心快捷鍵，快速開啟智慧協作。",
       "startQuickSetup": "啟動精靈",
@@ -2574,14 +2575,7 @@
       "sourceSystem": "系統",
       "sourceRemoteIm": "遠端",
       "sourceTeam": "隊友",
-      "title": "待傳送佇列 ({count})",
-      "titleSplit": "待傳送佇列 ({waiting} 等待 / {held} 掛起)",
-      "holdAll": "全部掛起",
-      "releaseAll": "全部恢復",
-      "collapse": "收合",
-      "expand": "展開",
-      "moveUpTitle": "上移一位（移到前一條之前）",
-      "subtitleExecuting": "{name} 正在執行目前任務，完成後依序送出"
+      "dragToReorder": "拖曳調整順序"
     },
     "toolNames": {},
     "planStartedDivider": "計劃開始執行",

@@ -2,19 +2,8 @@
   <SettingsStickyLayout>
     <template #header>
       <div class="grid w-full gap-2">
-        <div v-if="errorText" class="alert alert-error py-2 text-sm">{{ errorText }}</div>
-        <div v-if="statusText" class="alert alert-success py-2 text-sm">{{ statusText }}</div>
         <div class="flex items-center justify-between gap-3">
-          <div class="w-44 shrink-0 flex justify-start">
-            <button
-              class="btn btn-ghost btn-sm text-xs gap-1.5 opacity-70 hover:opacity-100 font-normal px-2"
-              type="button"
-              @click="emit('switch-to-advanced')"
-            >
-              <AppIcon name="sliders-horizontal" class="h-3.5 w-3.5" />
-              <span>{{ t("simpleSetup.switchToAdvanced") }}</span>
-            </button>
-          </div>
+          <div class="w-44 shrink-0"></div>
           <div class="min-w-0 flex-1 text-center">
             <h2 class="text-sm font-semibold text-base-content truncate">{{ t("simpleSetup.welcomeTitle") }}</h2>
           </div>
@@ -173,44 +162,22 @@
             </button>
           </legend>
 
-          <div class="grid gap-2.5">
-            <div
+          <div class="divide-y divide-base-200/60">
+            <ApiModelCard
               v-for="card in modelCards"
               :key="card.id"
-              class="rounded-box border border-base-300 bg-base-200/40 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
-            >
-              <label
-                class="label w-full min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 whitespace-normal"
-                :for="`simple-model-${card.id}`"
-              >
-                <span class="flex items-center gap-2">
-                  <AppIcon :name="card.icon" class="h-4 w-4 shrink-0 opacity-70" />
-                  <span class="text-sm font-semibold text-base-content">{{ card.label }}</span>
-                </span>
-                <span class="text-xs font-normal">{{ card.hint }}</span>
-              </label>
-              <div class="shrink-0 sm:w-64">
-                <template v-if="draft.providerId === 'custom'">
-                  <input
-                    :id="`simple-model-${card.id}`"
-                    v-model.trim="draft.models[card.id].model"
-                    :list="`custom-model-options-${card.id}`"
-                    class="input input-bordered input-sm font-mono w-full"
-                    :placeholder="t('simpleSetup.modelPlaceholder')"
-                  />
-                  <datalist :id="`custom-model-options-${card.id}`">
-                    <option v-for="opt in draft.customModelOptions" :key="opt" :value="opt"></option>
-                  </datalist>
-                </template>
-                <input
-                  v-else
-                  :id="`simple-model-${card.id}`"
-                  :value="draft.models[card.id].model || card.fallback"
-                  class="input input-bordered input-sm font-mono w-full truncate text-center text-base-content/80 sm:text-right"
-                  readonly
-                />
-              </div>
-            </div>
+              :card="draft.models[card.id]"
+              :title="card.label"
+              :hint="card.hint"
+              :model-options="draft.customModelOptions"
+              :show-delete="false"
+              :show-capability-toggles="false"
+              :show-context-window="false"
+              :show-reasoning="false"
+              :show-temperature="false"
+              :show-max-output-tokens="false"
+              embedded
+            />
           </div>
         </fieldset>
       </section>
@@ -320,10 +287,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from "vue";
+import { computed, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import SettingsStickyLayout from "../../components/SettingsStickyLayout.vue";
+import ApiModelCard from "../../components/ApiModelCard.vue";
 import { openTransportWindow, hideCurrentTransportWindow } from "../../../../services/tauri-api";
 import {
   clearSimpleSetupDraft,
@@ -333,6 +301,11 @@ import {
   useSimpleSetup,
 } from "../../quick-setup/use-simple-setup";
 import type { SimpleModelCard } from "../../quick-setup/use-simple-setup";
+
+const props = defineProps<{
+  /** 状态反馈统一交给配置窗口的全局 toast（ConfigStatusToast），页面里不再堆状态行 */
+  setStatusAction?: (text: string, tone?: "default" | "success" | "error", sticky?: boolean) => void;
+}>();
 
 const emit = defineEmits<{
   (e: "switch-to-advanced"): void;
@@ -355,7 +328,6 @@ const {
   draft,
   languageOptions,
   providerApiKeyUrl,
-  selectedProvider,
   loadSnapshot,
   selectProvider,
   testConnection,
@@ -370,15 +342,20 @@ const {
 
 const providerOptions = simpleProviderOptions.filter((option) => option.id !== "opencode");
 
-const modelCards = computed(() => {
-  const preset = selectedProvider.value;
-  const defaultModel = preset.defaultModel;
-  const visionModel = preset.visionModel ?? preset.defaultModel;
-  return [
-    { id: "quick" as SimpleModelCard, label: t("simpleSetup.modelQuick"), hint: t("simpleSetup.modelQuickHint"), icon: "zap" as const, fallback: defaultModel },
-    { id: "expert" as SimpleModelCard, label: t("simpleSetup.modelExpert"), hint: t("simpleSetup.modelExpertHint"), icon: "brain" as const, fallback: defaultModel },
-    { id: "vision" as SimpleModelCard, label: t("simpleSetup.modelVision"), hint: t("simpleSetup.modelVisionHint"), icon: "eye" as const, fallback: visionModel },
-  ];
+const modelCards = computed(() => [
+  { id: "quick" as SimpleModelCard, label: t("simpleSetup.modelQuick"), hint: t("simpleSetup.modelQuickHint") },
+  { id: "expert" as SimpleModelCard, label: t("simpleSetup.modelExpert"), hint: t("simpleSetup.modelExpertHint") },
+  { id: "vision" as SimpleModelCard, label: t("simpleSetup.modelVision"), hint: t("simpleSetup.modelVisionHint") },
+]);
+
+// 页面里不再摆状态行：错误与成功都推给窗口级 toast，底部浮层不挤压 header 的单行高度
+watch(errorText, (text) => {
+  if (!text) return;
+  props.setStatusAction?.(text, "error", true);
+});
+watch(statusText, (text) => {
+  if (!text) return;
+  props.setStatusAction?.(text, "success");
 });
 
 onMounted(async () => {

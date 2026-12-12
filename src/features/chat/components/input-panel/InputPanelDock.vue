@@ -11,8 +11,6 @@
       <InputPanelQueue
         :queue-events="queueEvents"
         :user-persona-name="userPersonaName"
-        :executor-name="queueExecutorName"
-        :session-state="queueSessionState"
         :actions-disabled="queueActionsDisabled"
         @recall-to-input="emit('recallToInput', $event)"
         @mark-guided="emit('markGuided', $event)"
@@ -42,7 +40,7 @@
 import { computed } from "vue";
 import DoubleDeckCard from "./DoubleDeckCard.vue";
 import InputPanelQueue from "./InputPanelQueue.vue";
-import type { ChatQueueEvent, MainSessionState } from "../../composables/use-chat-queue";
+import type { ChatQueueEvent } from "../../composables/use-chat-queue";
 
 const props = withDefaults(defineProps<{
   queueEvents?: ChatQueueEvent[];
@@ -51,9 +49,6 @@ const props = withDefaults(defineProps<{
   deckExtraVisible?: boolean;
   isRounded?: boolean;
   dockBg?: "base-100" | "base-200" | "base-300" | "chat-surface";
-  /** 队列副标题的执行者名（前台人格名）与主会话状态：都为空/idle 时副标题不渲染 */
-  queueExecutorName?: string;
-  queueSessionState?: MainSessionState;
   /** 外部智能体会话：队列上的撤回与引导都不适用 */
   queueActionsDisabled?: boolean;
   /** 留中被后端拒绝的原文：非空时在队列上方显示一行 */
@@ -65,8 +60,6 @@ const props = withDefaults(defineProps<{
   deckExtraVisible: false,
   isRounded: false,
   dockBg: "base-200",
-  queueExecutorName: "",
-  queueSessionState: "idle",
   queueActionsDisabled: false,
   heldActionError: "",
 });

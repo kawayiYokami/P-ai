@@ -1,7 +1,7 @@
 <template>
   <!--
     待发送队列 demo：喂 mock 队列事件，渲染的是真实 InputPanelQueue。
-    撤回/引导/挂起的回调只记次数不发请求；折叠/展开是组件本地状态，照常可点。
+    撤回/引导/挂起的回调只记次数不发请求。
   -->
   <div
     class="relative flex flex-col overflow-hidden rounded-box border border-base-300 bg-base-100"
@@ -31,8 +31,6 @@
       <InputPanelQueue
         :queue-events="demoEvents"
         user-persona-name="红豆"
-        executor-name="桑多涅"
-        session-state="assistant_streaming"
         @recall-to-input="recordAction('recall')"
         @mark-guided="recordAction('guide')"
         @set-held="recordAction('held')"
@@ -42,8 +40,7 @@
 
     <p class="border-t border-base-300 px-3 py-2 text-xs text-base-content/50">
       数据说明：队列事件为 mock，撤回/引导/挂起/调序只记次数（当前 {{ actionCount }} 次），不回填输入框、不改后端状态。
-      折叠/展开与全部挂起按钮是真实组件行为：全部挂起只发事件、mock 数据不变，所以状态看起来不会变。
-      拖拽与「上移」只发调序事件；顺序要等真后端快照回来才变，demo 里顺序不会动。
+      拖拽只发调序事件；顺序要等真后端快照回来才变，demo 里顺序不会动。
     </p>
   </div>
 </template>

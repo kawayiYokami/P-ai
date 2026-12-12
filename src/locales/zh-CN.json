@@ -551,6 +551,7 @@
         }
       },
       "quickSetupTitle": "快速配置向导",
+      "simpleSetupTitle": "快速设置",
       "quickSetupBadge": "新手推荐",
       "quickSetupDesc": "一键极简配置常用模型、API Key、界面语言与核心快捷键，快速开启智能协作。",
       "startQuickSetup": "启动向导",
@@ -2578,14 +2579,7 @@
       "sourceSystem": "系统",
       "sourceRemoteIm": "远程",
       "sourceTeam": "队友",
-      "title": "待发送队列 ({count})",
-      "titleSplit": "待发送队列 ({waiting} 等待 / {held} 挂起)",
-      "holdAll": "全部挂起",
-      "releaseAll": "全部恢复",
-      "collapse": "收起",
-      "expand": "展开",
-      "moveUpTitle": "上移一位（移到前一条之前）",
-      "subtitleExecuting": "{name} 正在执行当前任务，完成后按顺序发送"
+      "dragToReorder": "拖动调整顺序"
     },
     "toolNames": {},
     "planStartedDivider": "计划开始执行",

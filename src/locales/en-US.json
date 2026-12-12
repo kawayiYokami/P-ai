@@ -551,6 +551,7 @@
         }
       },
       "quickSetupTitle": "Quick Setup Wizard",
+      "simpleSetupTitle": "Quick Settings",
       "quickSetupBadge": "Recommended",
       "quickSetupDesc": "Configure preferred models, API key, language, and core shortcuts in minutes.",
       "startQuickSetup": "Start Wizard",
@@ -2237,14 +2238,7 @@
       "sourceSystem": "System",
       "sourceRemoteIm": "Remote",
       "sourceTeam": "Teammate",
-      "title": "Pending queue ({count})",
-      "titleSplit": "Pending queue ({waiting} waiting / {held} held)",
-      "holdAll": "Hold all",
-      "releaseAll": "Resume all",
-      "collapse": "Collapse",
-      "expand": "Expand",
-      "moveUpTitle": "Move up (before the previous one)",
-      "subtitleExecuting": "{name} is working on the current task and will send these in order afterwards"
+      "dragToReorder": "Drag to reorder"
     },
     "voice": "Voice {index}",
     "jumpToBottom": "Jump to bottom",

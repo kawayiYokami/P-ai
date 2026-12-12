@@ -7,57 +7,7 @@
   -->
   <div v-if="orderedQueueEvents.length > 0" class="px-1 pb-1">
     <div class="@container px-2 py-1.5" data-queue-card>
-      <!-- 队列头：蓝点＝有可发消息（呼吸灯动），琥珀点＝全挂起（灯停下） -->
-      <div class="px-1 py-1" data-queue-header>
-        <div class="flex items-center gap-1.5">
-          <span class="relative flex h-2 w-2 shrink-0" aria-hidden="true">
-            <template v-if="hasWaiting">
-              <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-60"></span>
-              <span class="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
-            </template>
-            <span v-else class="relative inline-flex h-2 w-2 rounded-full bg-warning"></span>
-          </span>
-          <!-- 标题与执行者副标题同一行：中间一条短竖线分隔，样板就是这个排法。
-               空间不够时只截副标题（它是补充说明），标题和右侧两个按钮永不被挤。 -->
-          <span data-queue-title class="shrink-0 truncate text-xs font-semibold text-base-content">{{ queueTitleText }}</span>
-          <template v-if="executorSubtitle">
-            <span class="h-3 w-px shrink-0 bg-base-content/25" aria-hidden="true"></span>
-            <span data-queue-subtitle class="min-w-0 flex-1 truncate text-xs text-base-content">{{ executorSubtitle }}</span>
-          </template>
-          <div v-else class="min-w-0 flex-1"></div>
-          <div class="flex shrink-0 items-center gap-1">
-            <button
-              v-if="canToggleAll"
-              data-queue-hold-all
-              type="button"
-              class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content"
-              :disabled="actionsDisabled"
-              :title="toggleAllText"
-              @pointerdown.prevent
-              @mousedown.prevent
-              @click="handleToggleAll"
-            >
-              <AppIcon :name="holdableQueueEvents.length > 0 ? 'pause' : 'play'" class="size-3.5" />
-              {{ toggleAllText }}
-            </button>
-            <button
-              data-queue-collapse
-              type="button"
-              class="btn btn-ghost btn-xs shrink-0 gap-1 whitespace-nowrap px-1.5 text-base-content"
-              :title="isCollapsed ? t('chat.queue.expand') : t('chat.queue.collapse')"
-              @pointerdown.prevent
-              @mousedown.prevent
-              @click="toggleCollapsed"
-            >
-              {{ isCollapsed ? t("chat.queue.expand") : t("chat.queue.collapse") }}
-              <AppIcon :name="isCollapsed ? 'chevron-down' : 'chevron-right'" class="size-3.5" />
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- 收起就只是把条目藏起来，不留聚合行。折叠是本地视图状态，不落盘。 -->
-      <OverlayScrollArea v-if="!isCollapsed" scroller-class="max-h-[178px]">
+      <OverlayScrollArea scroller-class="max-h-[178px]">
         <TransitionGroup
           name="input-panel-queue-move"
           tag="div"
@@ -67,8 +17,23 @@
             v-for="(event, queueIndex) in orderedQueueEvents"
             :key="event.id"
             class="flex items-center gap-1.5 rounded-xl border border-base-200 bg-base-100 px-2.5 py-2 text-xs transition-colors"
+            :class="draggingId === event.id ? 'opacity-50' : ''"
             :data-queue-row="event.id"
+            :draggable="canReorderQueueEvent(event)"
+            @dragstart="handleRowDragStart(event, $event)"
+            @dragover.prevent="handleRowDragOver(event, $event)"
+            @drop.prevent="handleRowDrop(event, $event)"
+            @dragend="handleRowDragEnd"
           >
+            <!-- 把手：拖它调整顺序；只有段内可移动的行才给，别让引导/挂起行看起来能拖 -->
+            <span
+              v-if="canReorderQueueEvent(event)"
+              data-queue-drag-handle
+              class="shrink-0 cursor-grab text-base-content/40 transition-colors hover:text-base-content/70 active:cursor-grabbing"
+              :title="t('chat.queue.dragToReorder')"
+            >
+              <AppIcon name="grip" class="size-3.5" />
+            </span>
             <!-- 序号：浅灰底小圆角方块 -->
             <span
               data-queue-index
@@ -93,19 +58,6 @@
               - 撤回＝最弱：回旋箭头 + 灰字，hover 才转玫红。
               挂起行整行置灰加删除线，撤回/引导仍可用（点了就是立刻插队引导）。
             -->
-            <button
-              v-if="canMoveUp(event, queueIndex)"
-              data-queue-move-up
-              type="button"
-              class="btn btn-ghost btn-xs btn-square shrink-0 text-base-content hover:text-primary"
-              :title="t('chat.queue.moveUpTitle')"
-              :aria-label="t('chat.queue.moveUpTitle')"
-              @pointerdown.prevent
-              @mousedown.prevent
-              @click="handleMoveUp(event, queueIndex)"
-            >
-              <AppIcon name="arrow-up" class="size-3.5" />
-            </button>
             <button
               v-if="event.source === 'user'"
               data-queue-guide
@@ -181,11 +133,11 @@
 </style>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
-import type { ChatQueueEvent, MainSessionState } from "../../composables/use-chat-queue";
+import type { ChatQueueEvent } from "../../composables/use-chat-queue";
 
 const props = withDefaults(
   defineProps<{
@@ -193,17 +145,11 @@ const props = withDefaults(
     userPersonaName?: string;
     /** 外部智能体会话：撤回/引导都由外部智能体那边决定，PAI 队列不提供这两个动作 */
     actionsDisabled?: boolean;
-    /** 当前前台执行者名（副标题与底部说明用）：由上层传前台人格名 */
-    executorName?: string;
-    /** 主会话状态：只有非 idle 才写「正在执行当前任务」 */
-    sessionState?: MainSessionState;
   }>(),
   {
     queueEvents: () => [],
     userPersonaName: "",
     actionsDisabled: false,
-    executorName: "",
-    sessionState: "idle",
   },
 );
 
@@ -216,13 +162,10 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-/** 折叠态：只影响本组件视图，队列在后端照常排队，不落盘。 */
-const isCollapsed = ref(false);
-
 /**
- * 队列可视顺序即优先级：引导置顶（立刻），其余未挂起按创建时间正常排，挂起沉底。
- * 沉底只是界面表达——后端认领照样是「跳过 held、取第一个未挂起」，解除后回到创建时间
- * 本该在的位置，不插队头、不留在底部，这条由同档按 createdAt 决定。
+ * 队列可视顺序即优先级：引导置顶（立刻），其余未挂起居中，挂起沉底。
+ * 同段之内不再按 createdAt 重排——段内顺序就是后端 pending_queue 的顺序，
+ * 拖拽调序改的正是它；前端再排一次会把刚拖好的结果洗回原样。
  */
 function queueDisplayRank(event: ChatQueueEvent): number {
   if (event.queueMode === "guided") return 0;
@@ -232,83 +175,9 @@ function queueDisplayRank(event: ChatQueueEvent): number {
 
 const orderedQueueEvents = computed(() => {
   const events = Array.isArray(props.queueEvents) ? [...props.queueEvents] : [];
-  const timeOf = (event: ChatQueueEvent): number => {
-    const parsed = Date.parse(String(event.createdAt || ""));
-    return Number.isFinite(parsed) ? parsed : 0;
-  };
-  return events.sort((a, b) => {
-    const rankA = queueDisplayRank(a);
-    const rankB = queueDisplayRank(b);
-    if (rankA !== rankB) return rankA - rankB;
-    return timeOf(a) - timeOf(b);
-  });
+  // Array#sort 稳定：同 rank 保持快照原序，即后端顺序。
+  return events.sort((a, b) => queueDisplayRank(a) - queueDisplayRank(b));
 });
-
-const heldQueueEvents = computed(() => orderedQueueEvents.value.filter((event) => event.held));
-const heldCount = computed(() => heldQueueEvents.value.length);
-const waitingCount = computed(() => orderedQueueEvents.value.length - heldCount.value);
-const hasWaiting = computed(() => waitingCount.value > 0);
-
-/** 能被「挂起」压住的行：与行内挂起钮同一口径（用户消息、未挂起、非引导行）。 */
-const holdableQueueEvents = computed(() =>
-  orderedQueueEvents.value.filter(
-    (event) => event.source === "user" && !event.held && event.queueMode === "normal",
-  ),
-);
-
-/** 只要还有一行能挂、或还有一行挂着，这个批量开关就该在；外部会话禁用时不给。 */
-const canToggleAll = computed(
-  () => !props.actionsDisabled && (holdableQueueEvents.value.length > 0 || heldCount.value > 0),
-);
-
-const toggleAllText = computed(() =>
-  holdableQueueEvents.value.length > 0 ? t("chat.queue.holdAll") : t("chat.queue.releaseAll"),
-);
-
-const queueTitleText = computed(() => {
-  if (heldCount.value > 0) {
-    return t("chat.queue.titleSplit", { waiting: waitingCount.value, held: heldCount.value });
-  }
-  return t("chat.queue.title", { count: orderedQueueEvents.value.length });
-});
-
-/** 副标题只在「有执行者名 + 主会话确实在忙」时出现，空闲时不写「正在执行」这种假话。 */
-const executorSubtitle = computed(() => {
-  const name = String(props.executorName || "").trim();
-  if (!name) return "";
-  if (props.sessionState === "idle") return "";
-  return t("chat.queue.subtitleExecuting", { name });
-});
-
-/** 队列清空后折叠态自动复位：下一批进来时别默认缩着让人找不到。 */
-watch(
-  () => orderedQueueEvents.value.length,
-  (length) => {
-    if (length === 0) isCollapsed.value = false;
-  },
-);
-
-function toggleCollapsed(): void {
-  isCollapsed.value = !isCollapsed.value;
-}
-
-/**
- * 全部挂起 = 把当前每一行可挂起的行逐条走既有 setHeld(true)；
- * 已全部没有可挂起行时，改为把每一行挂起行逐条 setHeld(false)。
- * 不新开批量命令：后端仍是一条一条拒/收，拒绝文案经 heldActionError 照常摊出来。
- */
-function handleToggleAll(): void {
-  if (props.actionsDisabled) return;
-  if (holdableQueueEvents.value.length > 0) {
-    for (const event of holdableQueueEvents.value) {
-      emit("setHeld", { eventId: event.id, held: true });
-    }
-    return;
-  }
-  for (const event of heldQueueEvents.value) {
-    emit("setHeld", { eventId: event.id, held: false });
-  }
-}
 
 function handleGuide(event: ChatQueueEvent): void {
   if (event.queueMode === "guided") return;
@@ -339,24 +208,42 @@ function canReorderQueueEvent(event?: ChatQueueEvent): boolean {
     && !event.held;
 }
 
-/** 上移钮只在「上一行也在段内」时出现：首行、上邻是引导/挂起/提醒/远程都不出现。 */
-function canMoveUp(event: ChatQueueEvent, queueIndex: number): boolean {
-  if (queueIndex <= 0 || !canReorderQueueEvent(event)) return false;
-  return canReorderQueueEvent(orderedQueueEvents.value[queueIndex - 1]);
+/** 正在拖的行：只用于拖拽反馈，落点判定一律认事件 id。 */
+const draggingId = ref<string | null>(null);
+
+function handleRowDragStart(event: ChatQueueEvent, dragEvent: DragEvent): void {
+  if (!canReorderQueueEvent(event)) return;
+  draggingId.value = event.id;
+  if (dragEvent.dataTransfer) {
+    dragEvent.dataTransfer.effectAllowed = "move";
+    dragEvent.dataTransfer.setData("text/plain", event.id);
+  }
 }
 
-/** 上移一位 = 移到前一条之前，与拖到上一行上沿等价。 */
-function handleMoveUp(event: ChatQueueEvent, queueIndex: number): void {
-  if (!canMoveUp(event, queueIndex)) return;
-  const previous = orderedQueueEvents.value[queueIndex - 1];
-  if (!previous) return;
-  emit("moveQueueEvent", { eventId: event.id, beforeEventId: previous.id });
+function handleRowDragOver(event: ChatQueueEvent, dragEvent: DragEvent): void {
+  if (!draggingId.value || draggingId.value === event.id) return;
+  if (dragEvent.dataTransfer) dragEvent.dataTransfer.dropEffect = "move";
+}
+
+/** 拖到某行上＝插到那一行之前，与后端「移到前一条之前」是同一语义。 */
+function handleRowDrop(target: ChatQueueEvent, dragEvent: DragEvent): void {
+  const sourceId = draggingId.value || dragEvent.dataTransfer?.getData("text/plain") || "";
+  draggingId.value = null;
+  if (!sourceId || sourceId === target.id) return;
+  const source = orderedQueueEvents.value.find((item) => item.id === sourceId);
+  if (!canReorderQueueEvent(source) || !canReorderQueueEvent(target)) return;
+  emit("moveQueueEvent", { eventId: sourceId, beforeEventId: target.id });
+}
+
+function handleRowDragEnd(): void {
+  draggingId.value = null;
 }
 
 /** 引导钮主操作样式：白底蓝边蓝字，hover 反转实心；已在引导时只去掉边框强调，字色仍是实色。 */
 function guideButtonClass(event: ChatQueueEvent): string {
   if (event.queueMode === "guided") {
-    return "border border-primary/30 bg-base-100 text-primary";
+    // 已生效：实心主色，与「可点的引导」线框形成明确对比，不是只换一个词
+    return "border border-primary bg-primary text-primary-content";
   }
   return "border border-primary/50 bg-base-100 text-primary hover:border-primary hover:bg-primary hover:text-primary-content";
 }

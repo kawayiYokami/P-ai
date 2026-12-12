@@ -91,13 +91,13 @@
       </OverlayScrollArea>
       <div class="border-t border-base-300/60 p-2 shrink-0">
         <button
-          class="btn btn-ghost btn-xs w-full justify-start gap-2 text-base-content/70 hover:text-base-content"
+          class="btn btn-ghost btn-sm w-full justify-start gap-2 text-base-content hover:text-base-content"
           type="button"
-          :title="t('config.welcome.quickSetupTitle')"
+          :title="t('config.welcome.simpleSetupTitle')"
           @click="emit('update:simpleSetupMode', true)"
         >
-          <AppIcon name="sparkles" class="h-3.5 w-3.5 shrink-0 opacity-70" />
-          <span class="truncate">{{ t("config.welcome.quickSetupTitle") }}</span>
+          <AppIcon name="sparkles" class="h-4 w-4 shrink-0" />
+          <span class="truncate">{{ t("config.welcome.simpleSetupTitle") }}</span>
         </button>
       </div>
     </aside>
@@ -165,13 +165,13 @@
         </OverlayScrollArea>
         <div class="border-t border-base-300/60 p-2 shrink-0">
           <button
-            class="btn btn-ghost btn-xs w-full justify-start gap-2 text-base-content/70 hover:text-base-content"
+            class="btn btn-ghost btn-sm w-full justify-start gap-2 text-base-content hover:text-base-content"
             type="button"
-            :title="t('config.welcome.quickSetupTitle')"
+            :title="t('config.welcome.simpleSetupTitle')"
             @click="configDrawerOpen = false; emit('update:simpleSetupMode', true)"
           >
-            <AppIcon name="sparkles" class="h-3.5 w-3.5 shrink-0 opacity-70" />
-            <span class="truncate">{{ t("config.welcome.quickSetupTitle") }}</span>
+            <AppIcon name="sparkles" class="h-4 w-4 shrink-0" />
+            <span class="truncate">{{ t("config.welcome.simpleSetupTitle") }}</span>
           </button>
         </div>
       </aside>
@@ -203,6 +203,7 @@
       <SimpleSetupPanel
         v-if="props.simpleSetupMode"
         class="flex min-h-0 flex-1"
+        :set-status-action="setStatusAction"
         @switch-to-advanced="emit('update:simpleSetupMode', false)"
       />
       <div v-else-if="props.configTab === 'api'" class="flex-1 min-h-0">
@@ -800,7 +801,7 @@ const settingsBreadcrumbContext = provideSettingsBreadcrumb();
 const settingsBreadcrumbItems = computed<SettingsBreadcrumbItem[]>(() => {
   // 简单设置挂在导航栏右侧的内容区里，和其他设置页共用同一条标题栏；
   // 它不是导航项，标题必须由这里给，否则会沿用上一次选中的 tab 名。
-  if (props.simpleSetupMode) return [{ label: t("config.welcome.quickSetupTitle") }];
+  if (props.simpleSetupMode) return [{ label: t("config.welcome.simpleSetupTitle") }];
   const own = settingsBreadcrumbContext.items.value;
   if (own.length > 0) return own;
   const fallback = activeConfigTabTitle.value;

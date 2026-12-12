@@ -1,7 +1,13 @@
 <template>
   <!-- 结构照 daisyUI 官方 breadcrumbs：div.breadcrumbs > ul > li，
        图标与文字在同一个 <a>/<span> 里，分隔符由 `li + li` 自己给。 -->
-  <div v-if="visible" class="breadcrumbs text-sm">
+  <!-- 只有一层时它就是当前页的标题，不是「路径中的下级」：按标题的尺寸与颜色给，
+       不要沿用 breadcrumbs 默认的浅灰小字。 -->
+  <div
+    v-if="visible"
+    class="breadcrumbs"
+    :class="items.length === 1 ? 'text-base font-semibold text-base-content' : 'text-sm'"
+  >
     <ul>
       <li
         v-for="(item, index) in items"
@@ -15,7 +21,11 @@
           <AppIcon v-if="index === 0" name="settings" class="h-4 w-4 stroke-current" />
           {{ item.label }}
         </a>
-        <span v-else class="pointer-events-none inline-flex items-center gap-2">
+        <span
+          v-else
+          class="pointer-events-none inline-flex items-center gap-2"
+          :class="items.length === 1 ? 'text-base-content' : ''"
+        >
           <AppIcon v-if="index === 0" name="settings" class="h-4 w-4 stroke-current" />
           {{ item.label }}
         </span>

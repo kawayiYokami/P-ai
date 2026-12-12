@@ -172,7 +172,9 @@ describe("队列行的挂起", () => {
     held.unmount();
   });
 
-  it("可视顺序：引导置顶、正常居中按创建时间、多个挂起沉底且内部按创建时间", async () => {
+  // 段内顺序就是后端 pending_queue 的顺序：前端只做「引导置顶、挂起沉底」的分区，
+  // 不再按 createdAt 重排，否则拖拽调序改好的结果会被洗回原样。
+  it("可视顺序：引导置顶、挂起沉底，同段以内保持后端顺序", async () => {
     const queue = mountQueue([
       queueEvent({ id: "held-late", messagePreview: "垫底二", createdAt: "2026-12-10T22:05:00+08:00", held: true }),
       queueEvent({ id: "normal-early", messagePreview: "正常一", createdAt: "2026-12-10T22:01:00+08:00" }),
@@ -182,7 +184,7 @@ describe("队列行的挂起", () => {
     ]);
     await nextTick();
 
-    expect(queue.previews()).toEqual(["引导", "正常一", "正常二", "垫底一", "垫底二"]);
+    expect(queue.previews()).toEqual(["引导", "正常一", "正常二", "垫底二", "垫底一"]);
 
     queue.unmount();
   });
@@ -221,82 +223,6 @@ describe("队列行的挂起", () => {
     held.unmount();
   });
 
-  it("队列头：有挂起时标题拆成等待/挂起两段计数，呼吸灯只在有可发消息时动", async () => {
-    const mixed = mountQueue([
-      queueEvent({ id: "n1", messagePreview: "正常一", createdAt: "2026-12-10T22:01:00+08:00" }),
-      queueEvent({ id: "h1", messagePreview: "挂起一", createdAt: "2026-12-10T22:02:00+08:00", held: true }),
-    ]);
-    await nextTick();
-    expect(mixed.query("[data-queue-title]")!.textContent).toBe("待发送队列 (1 等待 / 1 挂起)");
-    expect(mixed.query("[data-queue-header]")!.querySelector(".animate-ping"), "有可发消息时呼吸灯在动").not.toBeNull();
-    mixed.unmount();
-
-    const allHeld = mountQueue([
-      queueEvent({ id: "h1", messagePreview: "挂起一", held: true }),
-      queueEvent({ id: "h2", messagePreview: "挂起二", held: true }),
-    ]);
-    await nextTick();
-    expect(allHeld.query("[data-queue-title]")!.textContent).toBe("待发送队列 (0 等待 / 2 挂起)");
-    expect(allHeld.query("[data-queue-header]")!.querySelector(".animate-ping"), "全挂起时呼吸灯停下").toBeNull();
-    expect(allHeld.query("[data-queue-hold-all]")!.textContent?.trim()).toBe("全部恢复");
-    allHeld.unmount();
-  });
-
-  it("全部挂起逐条只压可挂起行，全部恢复逐条放开挂起行", async () => {
-    const queue = mountQueue([
-      queueEvent({ id: "g1", messagePreview: "引导", queueMode: "guided", createdAt: "2026-12-10T22:00:00+08:00" }),
-      queueEvent({ id: "n1", messagePreview: "正常一", createdAt: "2026-12-10T22:01:00+08:00" }),
-      queueEvent({ id: "n2", messagePreview: "正常二", createdAt: "2026-12-10T22:02:00+08:00" }),
-      queueEvent({ id: "r1", source: "remote_im", messagePreview: "远程", createdAt: "2026-12-10T22:03:00+08:00" }),
-    ]);
-    await nextTick();
-    expect(queue.query("[data-queue-title]")!.textContent).toBe("待发送队列 (4)");
-    expect(queue.query("[data-queue-hold-all]")!.textContent?.trim()).toBe("全部挂起");
-
-    queue.query("[data-queue-hold-all]")!.click();
-    await nextTick();
-    expect(queue.heldChanges, "只压用户侧可挂起行，引导行与远程行不动").toEqual([
-      { eventId: "n1", held: true },
-      { eventId: "n2", held: true },
-    ]);
-    queue.unmount();
-
-    const heldQueue = mountQueue([
-      queueEvent({ id: "h1", messagePreview: "挂起一", createdAt: "2026-12-10T22:01:00+08:00", held: true }),
-      queueEvent({ id: "h2", messagePreview: "挂起二", createdAt: "2026-12-10T22:02:00+08:00", held: true }),
-      queueEvent({ id: "r1", source: "remote_im", messagePreview: "远程挂起", createdAt: "2026-12-10T22:03:00+08:00", held: true }),
-    ]);
-    await nextTick();
-    heldQueue.query("[data-queue-hold-all]")!.click();
-    await nextTick();
-    expect(heldQueue.heldChanges, "逐条放开每一行挂起行").toEqual([
-      { eventId: "h1", held: false },
-      { eventId: "h2", held: false },
-      { eventId: "r1", held: false },
-    ]);
-    heldQueue.unmount();
-  });
-
-  it("收起后条目整段隐藏、不留聚合行，再点展开恢复完整列表", async () => {
-    const queue = mountQueue([
-      queueEvent({ id: "n1", messagePreview: "第一条内容", createdAt: "2026-12-10T22:01:00+08:00" }),
-      queueEvent({ id: "n2", messagePreview: "第二条内容", createdAt: "2026-12-10T22:02:00+08:00" }),
-    ]);
-    await nextTick();
-    expect(queue.previews()).toEqual(["第一条内容", "第二条内容"]);
-
-    queue.query("[data-queue-collapse]")!.click();
-    await nextTick();
-    expect(queue.previews(), "收起后列表行全部隐藏").toEqual([]);
-    expect(queue.query("[data-queue-collapsed-bar]"), "不再有聚合摘要行").toBeNull();
-    expect(queue.query("[data-queue-title]"), "收起只影响条目，标题仍在").not.toBeNull();
-
-    queue.query("[data-queue-collapse]")!.click();
-    await nextTick();
-    expect(queue.previews(), "再点展开恢复完整列表").toEqual(["第一条内容", "第二条内容"]);
-    queue.unmount();
-  });
-
   it("行前序号按可视顺序渲染、拖拽挂点在每行、列表走内部滚动容器", async () => {
     const queue = mountQueue([
       queueEvent({ id: "n2", messagePreview: "第二条", createdAt: "2026-12-10T22:02:00+08:00" }),
@@ -312,8 +238,8 @@ describe("队列行的挂起", () => {
     expect(indexes).toEqual(["#1", "#2", "#3", "#4", "#5"]);
     expect(
       queue.container.querySelectorAll("[data-queue-drag-handle]").length,
-      "拖拽手柄已随拖动功能一起删掉",
-    ).toBe(0);
+      "每个可移动行一个拖拽把手",
+    ).toBe(5);
     expect(queue.container.querySelector(".overlay-scroll-area"), "列表容器走 OverlayScrollArea").not.toBeNull();
     expect(
       queue.container.querySelector(".overlay-scroll-area-scroller")?.className || "",
@@ -351,26 +277,6 @@ describe("队列行的挂起", () => {
     queue.unmount();
   });
 
-  it("副标题：有执行者名且主会话在忙才出现，空闲或没名字时整段不渲染", async () => {
-    const busy = mountQueue([queueEvent()], { executorName: "桑多涅", sessionState: "assistant_streaming" });
-    await nextTick();
-    const subtitle = busy.query("[data-queue-subtitle]");
-    expect(subtitle, "忙碌时有副标题").not.toBeNull();
-    expect(subtitle!.textContent).toContain("桑多涅");
-    expect(subtitle!.textContent).toContain("正在执行当前任务");
-    expect(busy.query("[data-queue-hint]"), "底部那句切换提示已删掉").toBeNull();
-    busy.unmount();
-
-    const idle = mountQueue([queueEvent()], { executorName: "桑多涅", sessionState: "idle" });
-    await nextTick();
-    expect(idle.query("[data-queue-subtitle]"), "空闲时不说正在执行").toBeNull();
-    idle.unmount();
-
-    const nameless = mountQueue([queueEvent()], { sessionState: "assistant_streaming" });
-    await nextTick();
-    expect(nameless.query("[data-queue-subtitle]"), "没有执行者名时不编名字").toBeNull();
-    nameless.unmount();
-  });
 });
 
 /**
@@ -384,37 +290,40 @@ describe("队列调序", () => {
     queueEvent({ id: "n3", messagePreview: "第三条", createdAt: "2026-12-10T22:03:00+08:00" }),
   ];
 
-  it("上移钮只在上一行也在段内时出现，点了移到前一条之前", async () => {
+  /** 拖拽语义：把 source 拖到 target 上＝插到 target 之前。 */
+  function dragRow(queue: ReturnType<typeof mountQueue>, sourceId: string, targetId: string) {
+    queue.row(sourceId)!.dispatchEvent(new Event("dragstart"));
+    queue.row(targetId)!.dispatchEvent(new Event("drop"));
+  }
+
+  it("拖到另一行上＝插到那一行之前，只发一条调序事件", async () => {
     const queue = mountQueue(threeNormal());
     await nextTick();
-
-    expect(queue.row("n1")!.querySelector("[data-queue-move-up]"), "第一行没有上移钮").toBeNull();
-    const second = queue.row("n2")!.querySelector<HTMLElement>("[data-queue-move-up]");
-    expect(second, "第二行有上移钮").not.toBeNull();
-    second!.click();
+    dragRow(queue, "n3", "n1");
     await nextTick();
-    expect(queue.moves).toEqual([{ eventId: "n2", beforeEventId: "n1" }]);
+    expect(queue.moves).toEqual([{ eventId: "n3", beforeEventId: "n1" }]);
     queue.unmount();
   });
 
-  it("上邻是引导行时该行也不出上移钮（跨段不能调）", async () => {
+  it("只有段内可移动的行给把手：引导行没有，普通行有", async () => {
     const queue = mountQueue([
       queueEvent({ id: "g1", messagePreview: "引导", queueMode: "guided", createdAt: "2026-12-10T22:00:00+08:00" }),
       queueEvent({ id: "n1", messagePreview: "第一条", createdAt: "2026-12-10T22:01:00+08:00" }),
-      queueEvent({ id: "n2", messagePreview: "第二条", createdAt: "2026-12-10T22:02:00+08:00" }),
     ]);
     await nextTick();
 
-    expect(queue.row("n1")!.querySelector("[data-queue-move-up]"), "上邻是引导，不给上移").toBeNull();
-    expect(queue.row("n2")!.querySelector("[data-queue-move-up]"), "上邻同为段内行，给上移").not.toBeNull();
+    expect(queue.row("g1")!.querySelector("[data-queue-drag-handle]"), "引导行不可拖").toBeNull();
+    expect(queue.row("n1")!.querySelector("[data-queue-drag-handle]"), "普通行可拖").not.toBeNull();
     queue.unmount();
   });
 
-  it("外部会话（actionsDisabled）不给调序：没有上移钮、不触发命令", async () => {
+  it("外部会话（actionsDisabled）不给调序：没有把手、拖了也不发命令", async () => {
     const queue = mountQueue(threeNormal(), { actionsDisabled: true });
     await nextTick();
 
-    expect(queue.row("n2")!.querySelector("[data-queue-move-up]")).toBeNull();
+    expect(queue.row("n2")!.querySelector("[data-queue-drag-handle]")).toBeNull();
+    dragRow(queue, "n3", "n1");
+    await nextTick();
     expect(queue.moves).toEqual([]);
     queue.unmount();
   });
