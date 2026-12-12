@@ -705,6 +705,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "chat.queueRecall" => ide_chat_recall_queue_event(state, request.params),
         "chat.queueMarkGuided" => ide_chat_mark_queue_event_guided(state, request.params),
         "chat.queueSetHeld" => ide_chat_set_queue_event_held(state, request.params),
+        "chat.queueMove" => ide_chat_chat_queue_move(state, request.params),
         "queue_inline_file_attachment" => ide_chat_queue_inline_attachment(state, request.params).await,
         "attachment.transfer.begin" => ide_attachment_transfer_begin(state, client_id, request.params).await,
         "attachment.transfer.complete" => ide_attachment_transfer_complete(state, client_id, request.params).await,
@@ -717,6 +718,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "recall_chat_queue_event" => ide_chat_recall_queue_event(state, request.params),
         "mark_chat_queue_event_guided" => ide_chat_mark_queue_event_guided(state, request.params),
         "set_chat_queue_event_held" => ide_chat_set_queue_event_held(state, request.params),
+        "chat_queue_move" => ide_chat_chat_queue_move(state, request.params),
         "get_conversation_fast_request_turns" => ide_chat_conversation_fast_request_turns_command(state, request.params),
         "get_conversation_runtime_snapshot" => ide_chat_conversation_runtime_snapshot(state, request.params),
         "conversation.foregroundLightSnapshot" => {
@@ -1185,6 +1187,7 @@ mod web_native_capability_tests {
             "recall_chat_queue_event",
             "mark_chat_queue_event_guided",
             "set_chat_queue_event_held",
+            "chat_queue_move",
             "get_conversation_fast_request_turns",
             "get_conversation_runtime_snapshot",
             "get_foreground_conversation_light_snapshot",

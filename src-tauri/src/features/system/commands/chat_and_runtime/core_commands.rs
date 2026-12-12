@@ -2615,6 +2615,37 @@ fn set_chat_queue_event_held_inner(
     })
 }
 
+/// 把一条待发送消息移到另一条之前（`before_event_id` 省略时移到本段末尾）。
+/// 只允许用户普通消息在队列内部互调；与挂起命令同口径：事件不在队列里
+/// 返回 `updated: false, not_in_queue: true`，前端凭此走 out-of-sync 广播；
+/// 跨段或来源不合规直接报错，不静默生效。
+#[tauri::command]
+async fn chat_queue_move(
+    event_id: String,
+    before_event_id: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<ChatQueueMoveResult, String> {
+    chat_queue_move_inner(&event_id, before_event_id.as_deref(), state.inner())
+}
+
+fn chat_queue_move_inner(
+    event_id: &str,
+    before_event_id: Option<&str>,
+    state: &AppState,
+) -> Result<ChatQueueMoveResult, String> {
+    let conversation_id = move_queue_event(state, event_id, before_event_id)?;
+    if conversation_id.is_some() {
+        return Ok(ChatQueueMoveResult {
+            updated: true,
+            not_in_queue: false,
+        });
+    }
+    Ok(ChatQueueMoveResult {
+        updated: false,
+        not_in_queue: true,
+    })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct InterruptConversationRuntimeResult {

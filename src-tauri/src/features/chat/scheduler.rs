@@ -202,6 +202,13 @@ pub(crate) struct ChatQueueSetHeldResult {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct ChatQueueMoveResult {
+    pub updated: bool,
+    pub not_in_queue: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct ChatQueueSnapshotPush {
     queue_events: Vec<ChatQueueEventSummary>,
     session_state: MainSessionState,

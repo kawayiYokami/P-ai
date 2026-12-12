@@ -412,6 +412,44 @@
         assert!(!path.exists(), "过期原因读一次就该清掉");
     }
 
+    /// 调序后落盘快照的记录顺序必须与新内存顺序一致：重启恢复读的是这份 JSON，
+    /// 只改内存不落盘时重启会把顺序退回旧样。
+    #[test]
+    fn queue_move_should_persist_new_order() {
+        let state = test_chat_runtime_state();
+        let conversation_id = active_dispatch_test_conversation(&state);
+        let mut first = active_dispatch_test_event(&conversation_id, "排队第一句");
+        first.source = ChatEventSource::User;
+        let mut second = active_dispatch_test_event(&conversation_id, "排队第二句");
+        second.source = ChatEventSource::User;
+        let first_id = first.id.clone();
+        let second_id = second.id.clone();
+        {
+            let mut slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = conversation_slot_mut(&mut slots, &conversation_id);
+            slot.pending_queue.push_back(first);
+            slot.pending_queue.push_back(second);
+        }
+        // 走生产 inner（含 dequeue 锁与 sync_active_dispatch），不是只改内存。
+        let moved = chat_queue_move_inner(&second_id, Some(&first_id), &state).expect("move");
+        assert!(moved.updated && !moved.not_in_queue);
+
+        flush_active_dispatches_blocking().expect("flush active dispatches");
+        let records = active_dispatch_records(&state);
+        assert_eq!(records.len(), 1, "同一会话只有一行记录");
+        let decoded: Vec<ChatPendingEvent> =
+            serde_json::from_str(&records[0].pending_queue_json).expect("decode queue");
+        let persisted_ids = decoded
+            .iter()
+            .map(|event| event.id.as_str())
+            .collect::<Vec<_>>();
+        assert_eq!(
+            persisted_ids,
+            vec![second_id.as_str(), first_id.as_str()],
+            "落盘记录顺序必须跟新内存顺序一致"
+        );
+    }
+
     /// 写不进去（state 目录被占成文件）：只记 warn，不许 panic，复活退化到默认。
     #[test]
     fn restart_reason_write_failure_should_not_panic_and_fall_back() {

@@ -9947,6 +9947,174 @@
         assert!(!miss.updated && miss.not_in_queue);
     }
 
+    fn queue_move_test_ids(state: &AppState, count: usize) -> Vec<String> {
+        let mut ids = Vec::new();
+        for _ in 0..count {
+            match ingress_chat_event(state, test_pending_event("conversation-a"))
+                .expect("queue event")
+            {
+                ChatEventIngress::Queued { event_id } => ids.push(event_id),
+                _ => panic!("expected event queued"),
+            }
+        }
+        ids
+    }
+
+    #[test]
+    fn chat_queue_move_should_change_claim_order_inside_segment() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let ids = queue_move_test_ids(&state, 3);
+
+        // 第三条移到首条之前：认领顺序必须真的跟着变，不是只改了别的副本。
+        let moved = chat_queue_move_inner(&ids[2], Some(&ids[0]), &state).expect("move third first");
+        assert!(moved.updated && !moved.not_in_queue);
+        {
+            let slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = slots.get("conversation-a").expect("conversation slot");
+            let order = slot
+                .pending_queue
+                .iter()
+                .map(|event| event.id.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                order,
+                vec![ids[2].as_str(), ids[0].as_str(), ids[1].as_str()],
+                "内存顺序必须是调序后的顺序"
+            );
+        }
+
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::Idle)
+            .expect("restore idle");
+        let claimed = claim_queued_conversation_batches(&state).expect("claim batches");
+        assert_eq!(claimed.len(), 1);
+        assert_eq!(claimed[0].1[0].id, ids[2], "认领必须先取调序后的第一条");
+        state
+            .conversation_processing_claims
+            .lock()
+            .expect("lock claims")
+            .remove("conversation-a");
+
+        // None = 移到本段末尾：把当前第一条（ids[0]，ids[2] 已被认领走）移到 ids[1] 之后。
+        let moved = chat_queue_move_inner(&ids[0], None, &state).expect("move to segment end");
+        assert!(moved.updated && !moved.not_in_queue);
+        let next = claim_next_event_for_conversation(&state, "conversation-a")
+            .expect("claim next")
+            .expect("next batch");
+        assert_eq!(next[0].id, ids[1], "移到段尾后下一条认领应是原来第二位");
+
+        // 指向自身幂等成功，顺序不变。
+        let slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+        let slot = slots.get("conversation-a").expect("conversation slot");
+        assert_eq!(slot.pending_queue.len(), 1);
+        assert_eq!(slot.pending_queue[0].id, ids[0]);
+    }
+
+    #[test]
+    fn chat_queue_move_should_reject_cross_segment_and_non_user() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let ids = queue_move_test_ids(&state, 3);
+        // 挂起一条：它在队列里原位，但不在可移动段内。
+        set_queue_event_held(&state, &ids[2], true).expect("hold third");
+
+        // 跨段被拒：把普通条移到挂起条前面、移到段尾想越过挂起条，都不许。
+        assert!(
+            chat_queue_move_inner(&ids[0], Some(&ids[2]), &state).is_err(),
+            "挂起条不能当移动目标"
+        );
+        assert!(
+            chat_queue_move_inner(&ids[2], Some(&ids[0]), &state).is_err(),
+            "挂起条本身不能移动"
+        );
+        assert!(
+            chat_queue_move_inner(&ids[0], None, &state).is_ok(),
+            "移到本段末尾应成功（停在挂起条之前）"
+        );
+        {
+            let slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = slots.get("conversation-a").expect("conversation slot");
+            // 队列：[普通, 普通, 挂起]；把第一条移段尾 → [ids[1], ids[0], 挂起]。
+            assert_eq!(slot.pending_queue[2].id, ids[2], "挂起条仍在最后原位");
+            assert_eq!(slot.pending_queue[1].id, ids[0], "被移的普通条停在段尾、没有越过挂起条");
+            assert_eq!(slot.pending_queue[0].id, ids[1], "另一条普通条顶上段首");
+        }
+
+        // 引导条不能参与：既不能移、也不能当目标。
+        mark_queue_event_guided(&state, &ids[1]).expect("mark guided");
+        assert!(
+            chat_queue_move_inner(&ids[1], Some(&ids[0]), &state).is_err(),
+            "引导条不能移动"
+        );
+        assert!(
+            chat_queue_move_inner(&ids[0], Some(&ids[1]), &state).is_err(),
+            "引导条不能当移动目标"
+        );
+
+        // 非用户来源被拒：提醒（System）与远程（RemoteIm）都不在段内。
+        let reminder_id = match ingress_chat_event(&state, test_reminder_event("conversation-a"))
+            .expect("queue reminder")
+        {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected reminder queued"),
+        };
+        assert!(
+            chat_queue_move_inner(&reminder_id, Some(&ids[0]), &state).is_err(),
+            "提醒条不能移动"
+        );
+        assert!(
+            chat_queue_move_inner(&ids[0], Some(&reminder_id), &state).is_err(),
+            "提醒条不能当移动目标"
+        );
+        let mut remote = test_pending_event("conversation-a");
+        remote.source = ChatEventSource::RemoteIm;
+        let remote_id = match ingress_chat_event(&state, remote).expect("queue remote") {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected remote queued"),
+        };
+        assert!(
+            chat_queue_move_inner(&remote_id, Some(&ids[0]), &state).is_err(),
+            "远程来源不能移动"
+        );
+        assert!(
+            chat_queue_move_inner(&ids[0], Some(&remote_id), &state).is_err(),
+            "远程来源不能当移动目标"
+        );
+    }
+
+    #[test]
+    fn chat_queue_move_should_report_missing_event_and_target() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let ids = queue_move_test_ids(&state, 2);
+
+        // ⑤ 事件不存在：按现有口径返回可识别结果，前端凭 notInQueue 走广播，不当报错。
+        let miss = chat_queue_move_inner("missing-event-id", None, &state).expect("move miss");
+        assert!(!miss.updated && miss.not_in_queue, "缺失事件必须可识别：{miss:?}");
+
+        // 目标不存在：明确错误，回显目标 id，不静默。
+        let err = chat_queue_move_inner(&ids[0], Some("missing-target-id"), &state)
+            .expect_err("move to missing target");
+        assert!(err.contains("missing-target-id"), "错误要回显目标：{err}");
+
+        // 唯一一条在段内时没有参照点：明确报错而非假成功。
+        let single = test_chat_runtime_state();
+        set_conversation_runtime_state(&single, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let only = queue_move_test_ids(&single, 1);
+        assert!(
+            chat_queue_move_inner(&only[0], None, &single).is_err(),
+            "段内只有一条时移末尾没有参照点，必须报错"
+        );
+        assert!(
+            chat_queue_move_inner(&only[0], Some(&only[0]), &single).is_ok(),
+            "指向自身是幂等成功，不需要参照点"
+        );
+    }
+
     #[test]
     fn held_field_should_default_false_for_legacy_json_and_roundtrip() {
         let mut event = test_pending_event("conversation-a");

@@ -291,6 +291,121 @@ pub(crate) fn set_queue_event_held(
     set_queue_event_held_with_log(state, event_id, held, true)
 }
 
+/// 这条事件能不能参与调序：三关在边界查一次，下游不再复查。
+/// 本段 = `User` + `Normal` + `!held`；引导/提醒/挂起/非用户来源都在段外，
+/// 既有调度语义（引导插队、认领跳过挂起）不许被调序打散。
+fn queue_event_is_movable(event: &ChatPendingEvent) -> bool {
+    matches!(event.source, ChatEventSource::User)
+        && event.queue_mode == ChatQueueMode::Normal
+        && !event.held
+}
+
+/// 把一条队列事件移到另一条之前（`before_event_id = None` 时移到本段末尾）。
+/// 只允许本段内部互调相对顺序；事件不在队列里返回 `Ok(None)`（与挂起命令
+/// 同口径，前端凭 `notInQueue` 走 out-of-sync 广播）；跨段、非用户来源、
+/// 目标不一致通通是明确错误，不静默不生效。
+pub(crate) fn move_queue_event(
+    state: &AppState,
+    event_id: &str,
+    before_event_id: Option<&str>,
+) -> Result<Option<String>, String> {
+    // 队列修改统一走 dequeue_lock -> queue_lock，保证进出队原子顺序一致。
+    let _dequeue_guard = state
+        .dequeue_lock
+        .lock()
+        .map_err(|_| "Failed to lock dequeue lock".to_string())?;
+    let mut slots = lock_conversation_runtime_slots(state)?;
+    let mut updated_conversation_id = None::<String>;
+    for slot in slots.values_mut() {
+        let Some(from_pos) = slot.pending_queue.iter().position(|item| item.id == event_id) else {
+            continue;
+        };
+        let moved_template = slot.pending_queue[from_pos].clone();
+        if !queue_event_is_movable(&moved_template) {
+            return Err("只有用户普通消息可以调整顺序（引导、提醒、挂起和非用户来源不在可移动范围）".to_string());
+        }
+        // 指向自身：相对顺序没变，幂等成功、不落盘不广播；段内只有一条时
+        // 也成立，不需要参照点（先于下面的参照点检查返回）。
+        if let Some(target_id) = before_event_id {
+            if target_id.trim() == event_id {
+                updated_conversation_id = Some(moved_template.conversation_id.clone());
+                break;
+            }
+        }
+        // 本段边界：remove 之后移除事件、只剩段内可移动事件的头尾位置。
+        // 目标点必须落在段内：插到段尾即队列里最后一个可移动事件之后，
+        // 不许借 None 或段外目标跳出本段、越过后面的挂起/提醒事件。
+        let movable_positions = slot
+            .pending_queue
+            .iter()
+            .enumerate()
+            .filter_map(|(index, event)| {
+                (index != from_pos && queue_event_is_movable(event)).then_some(index)
+            })
+            .collect::<Vec<_>>();
+        let Some((_seg_start, seg_end)) = movable_positions
+            .first()
+            .zip(movable_positions.last())
+            .map(|(start, end)| (*start, *end))
+        else {
+            return Err("队列里没有可供参照的同段消息，无法调整顺序".to_string());
+        };
+        let insert_at = match before_event_id {
+            Some(target_id) => {
+                let target_trimmed = target_id.trim();
+                let Some(target_pos) = slot
+                    .pending_queue
+                    .iter()
+                    .position(|item| item.id == target_trimmed)
+                else {
+                    return Err(format!(
+                        "目标事件「{target_trimmed}」不在队列里，无法移动到它前面"
+                    ));
+                };
+                if !queue_event_is_movable(&slot.pending_queue[target_pos]) {
+                    return Err(
+                        "目标不在可移动范围（引导、提醒、挂起和非用户来源不能作为移动参照）"
+                            .to_string(),
+                    );
+                }
+                if target_pos < from_pos {
+                    target_pos
+                } else {
+                    // remove 已把后面的位置往前挪了一位，落到目标原位即它的前面。
+                    target_pos - 1
+                }
+            }
+            None => {
+                // 事件本身可移动，必在段内的 [seg_start, seg_end] 里（movable_positions
+                // 只是把它自己排除了）：remove 后段尾元素来到 seg_end-1（from 在它
+                // 前面时）或仍在 seg_end（from 在它后面时），插到 seg_end 正落段尾之后，
+                // 不越过段外事件；事件本就在段尾时原位落回。
+                seg_end
+            }
+        };
+        let moved = slot.pending_queue.remove(from_pos).expect("事件已确认存在");
+        slot.pending_queue.insert(insert_at, moved);
+        updated_conversation_id = Some(moved_template.conversation_id.clone());
+        break;
+    }
+    let moved_to_self = matches!(before_event_id, Some(target) if target.trim() == event_id)
+        && updated_conversation_id.is_some();
+    drop(slots);
+    drop(_dequeue_guard);
+    if let Some(conversation_id) = updated_conversation_id.as_deref() {
+        if !moved_to_self {
+            sync_active_dispatch(state, conversation_id);
+            runtime_log_info(format!(
+                "[聊天] 开始 任务=move_queue_event 事件={} 目标前={}",
+                event_id,
+                before_event_id.unwrap_or("段尾")
+            ));
+            emit_chat_queue_snapshot(state);
+        }
+    }
+    Ok(updated_conversation_id)
+}
+
 /// 引导消息一入队就打断正在跑的外部轮次。
 ///
 /// 外部执行器没有内置模型的「工具切点」，只能借 `run_external_turn` 的 stop_watch：

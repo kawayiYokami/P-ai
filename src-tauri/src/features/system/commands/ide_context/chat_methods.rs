@@ -993,6 +993,14 @@ struct IdeChatQueueEventInput {
     held: bool,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct IdeChatQueueMoveInput {
+    event_id: String,
+    #[serde(default)]
+    before_event_id: Option<String>,
+}
+
 fn ide_chat_queue_snapshot(state: &AppState) -> Result<Value, String> {
     let snapshot = get_queue_snapshot(state)?;
     serde_json::to_value(snapshot).map_err(|err| format!("serialize queue snapshot failed: {err}"))
@@ -1028,6 +1036,20 @@ fn ide_chat_set_queue_event_held(state: &AppState, params: Value) -> Result<Valu
         return Err("eventId is required".to_string());
     }
     ide_chat_serialize(set_chat_queue_event_held_inner(event_id, input.held, state)?)
+}
+
+fn ide_chat_chat_queue_move(state: &AppState, params: Value) -> Result<Value, String> {
+    let input = ide_chat_parse_params::<IdeChatQueueMoveInput>(params)?;
+    let event_id = input.event_id.trim();
+    if event_id.is_empty() {
+        return Err("eventId is required".to_string());
+    }
+    let before_event_id = input
+        .before_event_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    ide_chat_serialize(chat_queue_move_inner(event_id, before_event_id, state)?)
 }
 
 async fn ide_chat_stop_conversation(state: &AppState, params: Value) -> Result<Value, String> {
