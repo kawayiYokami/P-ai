@@ -26,8 +26,8 @@ const textApiConfig = {
 } as ApiConfigItem;
 
 function makeTargets() {
-  const clipboardImages = ref<Array<{ mime: string; bytesBase64: string; savedPath?: string }>>([]);
-  const queuedAttachmentNotices = ref<Array<{ id: string; fileName: string; path: string; mime: string }>>([]);
+  const clipboardImages = ref<Array<{ mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string }>>([]);
+  const queuedAttachmentNotices = ref<Array<{ id: string; fileName: string; path: string; mime: string; browserSourceKey?: string }>>([]);
   const setChatError = vi.fn();
   const setStatusError = vi.fn();
   return { clipboardImages, queuedAttachmentNotices, setChatError, setStatusError };
@@ -100,6 +100,37 @@ describe("applyQueuedAttachmentResult", () => {
     expect(targets.clipboardImages.value).toHaveLength(0);
     expect(targets.queuedAttachmentNotices.value).toHaveLength(1);
     expect(targets.queuedAttachmentNotices.value[0].path).toBe("C:/tmp/a.png");
+  });
+
+  it("带来源键入队：图片附件与普通文件通知都保住 browserSourceKey（画面↔附件同步靠它）", () => {
+    const mediaTargets = makeTargets();
+    applyQueuedAttachmentResult(
+      { id: "1", mime: "image/png", path: "C:/tmp/crop.png", fileName: "crop.png", size: 1, attachAsMedia: true, textNotice: "" },
+      imageApiConfig,
+      { ...mediaTargets, hasVisionFallback: false },
+      "browser-annotation-7",
+    );
+    expect(mediaTargets.clipboardImages.value[0]?.browserSourceKey).toBe("browser-annotation-7");
+
+    // 无视觉模型时同一裁片落普通通知分支，键不能丢——删这条通知也要能反删画布框
+    const noticeTargets = makeTargets();
+    applyQueuedAttachmentResult(
+      { id: "1", mime: "image/png", path: "C:/tmp/crop.png", fileName: "crop.png", size: 1, attachAsMedia: true, textNotice: "" },
+      textApiConfig,
+      { ...noticeTargets, hasVisionFallback: false },
+      "browser-annotation-8",
+    );
+    expect(noticeTargets.queuedAttachmentNotices.value[0]?.browserSourceKey).toBe("browser-annotation-8");
+    expect(noticeTargets.queuedAttachmentNotices.value[0]?.id).toContain("browser-annotation-8");
+
+    // 不带键的普通粘贴：键就是 undefined，不参与同步
+    const plainTargets = makeTargets();
+    applyQueuedAttachmentResult(
+      { id: "1", mime: "image/png", path: "C:/tmp/a.png", fileName: "a.png", size: 1, attachAsMedia: true, textNotice: "" },
+      imageApiConfig,
+      { ...plainTargets, hasVisionFallback: false },
+    );
+    expect(plainTargets.clipboardImages.value[0]?.browserSourceKey).toBeUndefined();
   });
 
   it("路径非法时跳过并报错", () => {

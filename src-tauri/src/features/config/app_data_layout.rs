@@ -3,6 +3,7 @@ const LAYOUT_DIR_STATE: &str = "state";
 const LAYOUT_DIR_CHAT: &str = "chat";
 const LAYOUT_DIR_CHAT_CONVERSATIONS: &str = "conversations";
 const LAYOUT_DIR_BACKUPS: &str = "backups";
+const LAYOUT_DIR_BROWSER: &str = "browser";
 const LAYOUT_DIR_AGENTS: &str = "agents";
 /// 外部智能体的独立目录，与 `agents/` 平级。
 ///
@@ -47,6 +48,13 @@ fn app_layout_chat_conversations_dir(path: &PathBuf) -> PathBuf {
 
 fn app_layout_backups_dir(path: &PathBuf) -> PathBuf {
     app_root_from_data_path(path).join(LAYOUT_DIR_BACKUPS)
+}
+
+/// 浏览器实例根目录：`browser/`。每个会话在它下面按实例键各占一个
+/// `browser/<会话键>/`，Chromium 的登录态与站点设置随 user-data-dir 持久化。
+/// 与 `chat/conversations/<id>/` 分开：Chromium 缓存可达数百 MB，不能进会话目录。
+fn app_layout_browser_instance_root(path: &PathBuf) -> PathBuf {
+    app_root_from_data_path(path).join(LAYOUT_DIR_BROWSER)
 }
 
 fn app_layout_runtime_state_path(path: &PathBuf) -> PathBuf {

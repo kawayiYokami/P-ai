@@ -44,6 +44,12 @@
               <span class="leading-5">{{ t("chat.newTimer") }}</span>
             </button>
           </li>
+          <li v-if="showBrowserPreviewMenuItem">
+            <button type="button" class="flex min-h-9 items-center justify-start gap-3 px-3 py-1.5 text-left" @click="emit('openBrowserPreview')">
+              <AppIcon name="app-window" class="h-4 w-4 shrink-0" />
+              <span class="leading-5">{{ t("chat.browserPreview.openPanel") }}</span>
+            </button>
+          </li>
           <li v-if="showShareMenuItem">
             <button type="button" class="flex min-h-9 items-center justify-start gap-3 px-3 py-1.5 text-left" @click="emit('openShareSelection')">
               <AppIcon name="share" class="h-4 w-4 shrink-0" />
@@ -364,6 +370,7 @@ const props = withDefaults(defineProps<{
   showForwardMenuItem?: boolean;
   showAutoPushMenuItem?: boolean;
   showShareMenuItem?: boolean;
+  showBrowserPreviewMenuItem?: boolean;
   showOpenInBrowserButton?: boolean;
   openInBrowserDisabled?: boolean;
   sideChatEnabled?: boolean;
@@ -386,6 +393,7 @@ const props = withDefaults(defineProps<{
   showForwardMenuItem: true,
   showAutoPushMenuItem: true,
   showShareMenuItem: true,
+  showBrowserPreviewMenuItem: true,
   showOpenInBrowserButton: false,
   showTeamButton: false,
   teamMembers: () => [],
@@ -401,6 +409,7 @@ const emit = defineEmits<{
   (e: "openForwardSelection"): void;
   (e: "openAutoPush"): void;
   (e: "openShareSelection"): void;
+  (e: "openBrowserPreview"): void;
   (e: "openConversationInBrowser"): void;
   (e: "openBranchFromCurrent"): void;
   (e: "openSideChat"): void;

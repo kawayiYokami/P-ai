@@ -487,6 +487,12 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
         .map(CachedRuntimeToolSchema::builtin)
         .collect::<Vec<_>>();
 
+    // 内置浏览器工具面（7 条）在 MCP 段之前并入 builtin_definitions 同一清单，
+    // 走同一条可见性过滤（策略表 LocalConversation 档）。
+    for definition in browser_tool_definitions() {
+        definitions.push(CachedRuntimeToolSchema::builtin(definition));
+    }
+
     match load_workspace_mcp_servers(state) {
         Ok(servers) => {
             let mcp_tools = servers
@@ -566,6 +572,8 @@ struct RuntimeToolPolicy {
     origin_scope: RuntimeToolOriginScope,
     /// 当前会话是否为 deeprecall 发起的深度回忆委托（决定检索工具是否挂载）。
     deep_recall_delegate: bool,
+    /// 浏览器实例键：主会话取自身、队员会话取队长；`None` 表示不授浏览器工具。
+    browser_instance_key: Option<String>,
 }
 
 impl RuntimeToolPolicy {
@@ -588,10 +596,18 @@ impl RuntimeToolPolicy {
                 RuntimeToolOriginScope::Unknown
             },
             deep_recall_delegate: false,
+            browser_instance_key: None,
         }
     }
 
     fn tool_unavailable_reason(&self, tool_name: &str) -> Option<String> {
+        // 浏览器工具只在「主会话 + 其名下队员」存在实例键；委托、追问、远程会话都没有。
+        if BROWSER_TOOL_NAMES.contains(&tool_name) && self.browser_instance_key.is_none() {
+            return Some(format!(
+                "`{}` 仅在主会话及其队员会话中可用，当前会话没有可归属的浏览器实例",
+                tool_name.trim()
+            ));
+        }
         let scope_reason = builtin_tool_runtime_unavailable_reason(
             tool_name,
             self.origin_scope,
@@ -657,6 +673,7 @@ fn runtime_tool_policy_from_session(
                     && conversation_kind == CONVERSATION_KIND_REMOTE_IM_CONTACT,
                 contact_send_files_allowed: false,
                 deep_recall_delegate: false,
+                browser_instance_key: None,
                 origin_scope: if conversation_kind_is_local_chat(conversation_kind) {
                     RuntimeToolOriginScope::Local
                 } else if conversation_kind == CONVERSATION_KIND_REMOTE_IM_CONTACT {
@@ -676,6 +693,7 @@ fn runtime_tool_policy_from_session(
             conversation.and_then(|conversation| conversation.root_conversation_id),
         )
     };
+    policy.browser_instance_key = browser_instance_key_for_conversation(state, &conversation_id);
     // 委托会话按委托记录 kind 细分：只有 deeprecall 发起的委托才挂载检索工具。
     if policy.delegate_conversation {
         policy.deep_recall_delegate = deep_recall_delegate_conversation(state, &conversation_id);
@@ -1473,6 +1491,20 @@ fn build_builtin_runtime_tool_executor(
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
+        // 浏览器工具按会话实例键取页面：主会话取自身、队员会话取队长；
+        // 后续仍走下方的 AuthorizationCheckedRuntimeTool 包装复核会话范围。
+        _ if BROWSER_TOOL_NAMES.contains(&tool_name) => {
+            let conversation_id = delegate_session_conversation_id(tool_session_id);
+            let browser_instance_key = conversation_id
+                .as_deref()
+                .and_then(|id| browser_instance_key_for_conversation(&state, id));
+            Box::new(BuiltinBrowserTool {
+                app_state: state.clone(),
+                tool_name: tool_name.to_string(),
+                conversation_id,
+                browser_instance_key,
+            })
+        }
         _ => return Err(format!("未知内置工具：{tool_name}")),
     };
     if builtin_tool_requires_execution_reauthorization(tool_name) {

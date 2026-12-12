@@ -758,7 +758,7 @@ import {
   type ChatSlashCommand,
 } from "../composables/use-chat-slash-commands";
 
-type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string };
+type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string; browserSourceKey?: string };
 type QueuedAttachmentNotice = { id: string; fileName: string; path: string; mime: string; pending?: boolean };
 type MentionOptionView = {
   agentId: string;

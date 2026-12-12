@@ -248,6 +248,11 @@ fn runtime_tool_call_requires_serial_execution(
     ) {
         return true;
     }
+    // 内置浏览器只有一个页面，全部 browser_* 工具必须串行执行，
+    // 同一轮并行派发会互相踩页面与元素映射。
+    if normalized.starts_with("browser_") {
+        return true;
+    }
     let Some(tool) = runtime_tool_by_name(tools, tool_name) else {
         return false;
     };

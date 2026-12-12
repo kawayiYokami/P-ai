@@ -20,3 +20,4 @@ include!("tools_and_builtin/builtin_image_generation.rs");
 include!("tools_and_builtin/builtin_timer_delegate.rs");
 include!("tools_and_builtin/tool_impls.rs");
 include!("tools_and_builtin/builtin_remote_im.rs");
+include!("tools_and_builtin/builtin_browser.rs");

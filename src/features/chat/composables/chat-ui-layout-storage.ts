@@ -1,5 +1,5 @@
 export type ChatLeftPanelMode = "local" | "contact" | "timer";
-export type ChatRightPanelMode = "home" | "reader" | "monitor" | "sideChat" | "teamMember" | "kanban";
+export type ChatRightPanelMode = "home" | "reader" | "monitor" | "sideChat" | "teamMember" | "kanban" | "browser";
 export type ChatMonitorPanelMode = "delegate" | "timers" | "tools" | "fastRequests";
 export type ChatSidePanelSide = "left" | "right";
 export type ChatSidePanelWidths = { leftWidth: number; rightWidth: number };
@@ -37,7 +37,7 @@ export function normalizeChatLeftPanelMode(value: string): ChatLeftPanelMode {
 }
 
 export function normalizeChatRightPanelMode(value: string, fallback: ChatRightPanelMode = "home"): ChatRightPanelMode {
-  if (value === "home" || value === "reader" || value === "monitor" || value === "sideChat" || value === "teamMember" || value === "kanban") return value;
+  if (value === "home" || value === "reader" || value === "monitor" || value === "sideChat" || value === "teamMember" || value === "kanban" || value === "browser") return value;
   if (value === "delegate" || value === "tools" || value === "fastRequests" || value === "timers" || value === "review") return "monitor";
   return fallback;
 }

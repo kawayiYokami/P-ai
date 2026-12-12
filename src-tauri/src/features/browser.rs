@@ -1,0 +1,734 @@
+//! 内置浏览器（`llm-browser` crate）的 Tauri 命令薄壳：推流开关、导航、观察、交互、元素选取。
+//!
+//! 真正的浏览器逻辑全在 `llm-browser` 里；这里只做参数/错误映射与事件投递，
+//! 不重新实现任何 CDP 调用。截图帧的受众在 `window-event-routing` 的
+//! `EVENT_AUDIENCES` 里声明（`WindowAudience::Chat`），不走裸 emit。
+
+use std::sync::Arc;
+
+use tauri::Manager as _;
+use uuid::Uuid;
+
+use llm_browser::{
+    BrowserError, BrowserManager, BrowserRegistry, BrowserStateSnapshot, ClickResult, ColorScheme,
+    ConsoleEntry, DeviceProfile, CheckResult, DialogResult, DragResult, FillResult, GifResult,
+    HoverElement, HoverResult, InspectResult, KeyResult, NavResult, NetworkEntry,
+    NetworkResponseBody, PageSession, PickedElement, TypeSequentialResult, UploadResult,
+    WaitResult, SnapshotNode, StreamViewport,
+};
+
+use crate::{
+    enqueue_reminder_message, now_iso, runtime_log_warn, AppState, ChatMessage, MessagePart,
+    SYSTEM_PERSONA_ID,
+};
+
+/// 截图帧事件名。受众声明见 `window-event-routing`。
+pub const LLM_BROWSER_SCREENSHOT_EVENT: &str = "llm-browser:screenshot";
+/// 生命周期状态事件名。前端订阅别名 `browser.state`。
+pub const LLM_BROWSER_STATE_EVENT: &str = "llm-browser:state";
+
+/// 命令层错误：按调用方动作分类，判据由字段携带，上层不解析文案。
+#[derive(Debug, serde::Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum BrowserCommandError {
+    /// 一个候选浏览器都没找到；`searched` 直接展示给用户。
+    NoBrowserFound { searched: Vec<String> },
+    /// 候选都启动失败；`reasons` 逐条保留现场。
+    LaunchFailed { reasons: Vec<String> },
+    /// 当前平台没有独立 Chromium 拉起路径。
+    UnsupportedPlatform,
+    /// 连接已关闭；可重试，重新 start 会拉起新进程。
+    Closed,
+    /// 没有存活实例；前端应停在空态等待模型侧启动，不要当错误弹窗。
+    NotRunning,
+    /// 命令缺少会话 id：无法确定实例，绝不回落到任何默认实例。
+    InvalidConversationId,
+    /// 单条命令等待超时。
+    Timeout { operation: String },
+    /// 浏览器返回协议错误。
+    Cdp { method: String, message: String },
+    /// 设备档没生效：尺寸与目标档不符。不是协议错误，也不是内部缺陷——换档重试或告知用户。
+    ViewportNotApplied {
+        device: String,
+        expected: String,
+        actual: String,
+    },
+    /// 导航未发出：判据基线取不到，页面保持原样。可重试，直接重试导航即可。
+    NavigationNotStarted { reason: String },
+    /// 进程内缺陷或未初始化；调用方不应重试。
+    Internal { reason: String },
+}
+
+impl From<BrowserError> for BrowserCommandError {
+    fn from(err: BrowserError) -> Self {
+        match err {
+            BrowserError::NoBrowserFound { searched } => Self::NoBrowserFound {
+                searched: searched
+                    .into_iter()
+                    .map(|path| path.display().to_string())
+                    .collect(),
+            },
+            BrowserError::AllCandidatesFailed { reasons } => Self::LaunchFailed { reasons },
+            BrowserError::UnsupportedPlatform => Self::UnsupportedPlatform,
+            BrowserError::Closed => Self::Closed,
+            BrowserError::NotRunning => Self::NotRunning,
+            BrowserError::Timeout { operation } => Self::Timeout { operation },
+            BrowserError::Cdp { method, message } => Self::Cdp { method, message },
+            BrowserError::Launch { path, reason } => Self::LaunchFailed {
+                reasons: vec![format!("{}：{reason}", path.display())],
+            },
+            BrowserError::Pipe { reason } => Self::Internal {
+                reason: format!("浏览器管道异常：{reason}"),
+            },
+            BrowserError::Profile { reason } => Self::Internal {
+                reason: format!("浏览器配置目录准备失败：{reason}"),
+            },
+            BrowserError::Viewport {
+                device,
+                expected,
+                actual,
+            } => Self::ViewportNotApplied {
+                device,
+                expected,
+                actual,
+            },
+            BrowserError::NavigationNotStarted { reason } => Self::NavigationNotStarted { reason },
+        }
+    }
+}
+
+fn browser_registry() -> Result<Arc<BrowserRegistry>, BrowserCommandError> {
+    llm_browser::registry().ok_or(BrowserCommandError::Internal {
+        reason: "内置浏览器登记表尚未初始化（启动阶段未登记 profile 根目录）".to_string(),
+    })
+}
+
+/// 会话 → 实例键：空会话 id 是调用错误；该会话不授浏览器工具时返回 `NotRunning`。
+fn conversation_instance_key(
+    state: &tauri::State<'_, AppState>,
+    conversation_id: &str,
+) -> Result<String, BrowserCommandError> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err(BrowserCommandError::InvalidConversationId);
+    }
+    crate::browser_instance_key_for_conversation(state.inner(), conversation_id)
+        .ok_or(BrowserCommandError::NotRunning)
+}
+
+/// 命令层唯一的取实例入口：按会话解析队长实例键，只读查表，**绝不拉起**。
+fn manager_for_conversation(
+    state: &tauri::State<'_, AppState>,
+    conversation_id: &str,
+) -> Result<Arc<BrowserManager>, BrowserCommandError> {
+    let key = conversation_instance_key(state, conversation_id)?;
+    browser_registry()?
+        .get(&key)
+        .ok_or(BrowserCommandError::NotRunning)
+}
+
+/// 前端侧只取存活实例：**绝不拉起**。为空时前端应停在空态，等模型侧启动。
+async fn running_page(manager: &BrowserManager) -> Result<Arc<PageSession>, BrowserCommandError> {
+    manager
+        .try_get_running()
+        .await
+        .ok_or(BrowserCommandError::NotRunning)
+}
+
+/// 用户主动操作面板时取页面：顺带重置空闲回收计时。
+async fn running_page_active(
+    manager: &BrowserManager,
+) -> Result<Arc<PageSession>, BrowserCommandError> {
+    manager.touch_activity().await;
+    running_page(manager).await
+}
+
+/// 导航成功后记下地址，供状态快照回填（事件本身不因导航高频广播）。
+async fn navigate_and_remember(
+    manager: &BrowserManager,
+    navigate: impl std::future::Future<Output = Result<NavResult, BrowserError>>,
+) -> Result<NavResult, BrowserCommandError> {
+    let nav = navigate.await?;
+    manager
+        .remember_location(nav.url.clone(), nav.title.clone())
+        .await;
+    Ok(nav)
+}
+
+/// 起截图推流：**订阅语义**，设备档由后端权威状态决定，前端不再自持。
+///
+/// 同一窗口重复调用只是续订；窗口关闭/面板卸载/心跳超时任一发生即退订，
+/// 最后一个订阅者离开时推流立即停止，但浏览器进程与页面状态原样保留。
+/// 只取已存在的实例，没有就返回 `notRunning`（前端留在空态，禁止靠这里开机）。
+#[tauri::command]
+pub async fn browser_stream_start(
+    app: tauri::AppHandle,
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<StreamViewport, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let viewport = manager
+        .subscribe(window.label(), move |frame| {
+            window_event_routing::emit_to_audience(&app, LLM_BROWSER_SCREENSHOT_EVENT, frame);
+        })
+        .await?;
+    Ok(viewport)
+}
+
+/// 换设备档（手机 / 平板 / 电脑）。同档直接返回当前值，什么都不做。
+#[tauri::command]
+pub async fn browser_stream_set_device(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    device: DeviceProfile,
+) -> Result<StreamViewport, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    manager.touch_activity().await;
+    Ok(manager.set_device(device).await?)
+}
+
+/// 退订截图推流。不是订阅者时是空操作；最后一个订阅者离开才真正停流。
+/// 实例已被回收时同样按空操作处理：订阅随实例一起消失。
+#[tauri::command]
+pub async fn browser_stream_stop(
+    window: tauri::Window,
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<(), BrowserCommandError> {
+    let key = conversation_instance_key(&state, &conversation_id)?;
+    if let Some(manager) = browser_registry()?.get(&key) {
+        manager.unsubscribe(window.label()).await;
+    }
+    Ok(())
+}
+
+/// 推流心跳类型：`alive` 只续订阅；`activity` 同时重置空闲回收计时。
+#[derive(Debug, Clone, Copy, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BrowserHeartbeatKind {
+    Alive,
+    Activity,
+}
+
+/// 心跳结果：`active=false` 表示该窗口已不在订阅集合，前端应重新订阅。
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserHeartbeatResult {
+    pub active: bool,
+}
+
+/// 推流心跳：前端约每 30 秒续一次；用户点击/标注走 `activity`。
+#[tauri::command]
+pub async fn browser_stream_heartbeat(
+    window: tauri::Window,
+    kind: BrowserHeartbeatKind,
+) -> Result<BrowserHeartbeatResult, BrowserCommandError> {
+    let Some(registry) = llm_browser::registry() else {
+        return Ok(BrowserHeartbeatResult { active: false });
+    };
+    let mut subscribed: Option<Arc<BrowserManager>> = None;
+    for manager in registry.managers() {
+        // 必须续到所有登记了该窗口的实例：可能有过期条目还没被维护清理。
+        if manager.touch_subscriber(window.label()).await && subscribed.is_none() {
+            subscribed = Some(manager);
+        }
+    }
+    if matches!(kind, BrowserHeartbeatKind::Activity) {
+        if let Some(manager) = subscribed.as_ref() {
+            manager.touch_activity().await;
+        } else if let Some(manager) = registry.peek_most_recent() {
+            // 任何实例都没有该窗口的订阅时才兜底记活动，且不续命 LRU 顺序。
+            manager.touch_activity().await;
+        }
+    }
+    Ok(BrowserHeartbeatResult {
+        active: subscribed.is_some(),
+    })
+}
+
+/// 会话归档时关闭并移除它的浏览器实例；user-data-dir 保留，恢复会话后按需重新拉起。
+pub fn schedule_close_if_owned(conversation_id: &str) {
+    let Some(registry) = llm_browser::registry() else {
+        return;
+    };
+    let conversation_id = conversation_id.to_string();
+    tauri::async_runtime::spawn(async move {
+        registry.close_session(&conversation_id).await;
+    });
+}
+
+/// 实例被回收（空闲／超出并发上限）时，向它所属的会话投递一条系统提醒：
+/// 只留痕、不激活会话、不打断正在跑的轮次。
+pub fn deliver_instance_closed_notice(
+    state: &AppState,
+    notice: &llm_browser::InstanceClosedNotice,
+) {
+    let reason = match notice.reason {
+        llm_browser::InstanceClosedReason::Idle => "空闲回收",
+        llm_browser::InstanceClosedReason::ProcessLimit => "超出并发上限",
+    };
+    let message = ChatMessage {
+        id: Uuid::new_v4().to_string(),
+        role: "assistant".to_string(),
+        created_at: now_iso(),
+        speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
+        parts: vec![MessagePart::Text {
+            text: format!(
+                "内置浏览器实例已关闭（原因：{reason}）。已打开的页面与标签已释放；登录态仍保存在这个会话自己的浏览器目录里，再调用任一 browser_* 工具会自动重新打开。"
+            ),
+            reasoning_content: None,
+        }],
+        extra_text_blocks: Vec::new(),
+        provider_meta: Some(serde_json::json!({"messageKind": "browser_instance_notice"})),
+        tool_call: None,
+        mcp_call: None,
+        meme_annotations: None,
+    };
+    if let Err(err) = enqueue_reminder_message(state, &notice.session_key, message) {
+        runtime_log_warn(format!(
+            "[LLM 浏览器] 跳过 任务=关闭通知投递 会话={} 原因={err}",
+            notice.session_key
+        ));
+    }
+}
+
+/// 会话删除时移除它的浏览器实例并关闭进程。
+pub fn schedule_remove_if_owned(conversation_id: &str) {
+    let Some(registry) = llm_browser::registry() else {
+        return;
+    };
+    let conversation_id = conversation_id.to_string();
+    tauri::async_runtime::spawn(async move {
+        registry.remove_session(&conversation_id).await;
+    });
+}
+
+/// 只读查询生命周期快照：**绝不拉起**，也不升级版本。
+///
+/// 前端固定流程：先监听 `browser.state`，再调一次本命令，之后只跟事件；
+/// 任何快照或事件 `version <= 本地版本` 一律丢弃。
+#[tauri::command]
+pub async fn browser_get_state(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<BrowserStateSnapshot, BrowserCommandError> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err(BrowserCommandError::InvalidConversationId);
+    }
+    let Some(key) =
+        crate::browser_instance_key_for_conversation(state.inner(), conversation_id)
+    else {
+        // 该会话不授浏览器工具：前端显示空态，而不是收到一条错误。
+        return Ok(BrowserStateSnapshot::Stopped { version: 0 });
+    };
+    let Some(manager) = browser_registry()?.get(&key) else {
+        // 这个会话还没有实例：前端应显示空态，而不是收到一条错误。
+        return Ok(BrowserStateSnapshot::Stopped { version: 0 });
+    };
+    Ok(manager.snapshot().await)
+}
+
+/// 后退一页；没有上一页时返回结构化错误。
+#[tauri::command]
+pub async fn browser_navigate_back(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<NavResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    navigate_and_remember(&manager, page.navigate_back()).await
+}
+
+/// 前进一页；没有下一页时返回结构化错误。
+#[tauri::command]
+pub async fn browser_navigate_forward(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<NavResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    navigate_and_remember(&manager, page.navigate_forward()).await
+}
+
+/// 重新加载当前页面，返回当前 URL 与标题。
+#[tauri::command]
+pub async fn browser_reload(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<NavResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    navigate_and_remember(&manager, page.reload()).await
+}
+
+/// 按帧坐标取元素；点在空白处返回 `null`。入参/返回矩形都是帧坐标，布局换算在 crate 内做。
+#[tauri::command]
+pub async fn browser_pick_element(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    x: f64,
+    y: f64,
+) -> Result<Option<PickedElement>, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.pick_element(x, y).await?)
+}
+
+/// 按帧坐标取悬停预览（高亮矩形 + 元素名标签）；点在空白处返回 `null`。
+///
+/// 面板捕获模式约 80ms 一次的轻量路径：与 `browser_pick_element` 同一套
+/// backendNodeId 命中链，但不取 outerHTML，也不读 snapshot / a11y。
+/// 入参与返回矩形都是帧坐标，布局换算在 crate 内做。
+#[tauri::command]
+pub async fn browser_hover_element(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    x: f64,
+    y: f64,
+) -> Result<Option<HoverElement>, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.hover_element(x, y).await?)
+}
+
+/// 按帧坐标点一下页面（面板「触摸点击」模式用）。不是模型工具面的一部分：
+/// 它只服务面板自己的交互，不入 `browser-tools` 的工具定义。
+/// 入参与 `browser_pick_element` 同口径（帧像素），差别是这里走真实鼠标事件，页面会正常响应。
+#[tauri::command]
+pub async fn browser_click_point(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    x: f64,
+    y: f64,
+) -> Result<(), BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    page.click_point(x, y).await?;
+    Ok(())
+}
+
+/// 页面档位 + 明暗合一入口：`device` 定尺寸，`colorScheme`（"light"/"dark"）定明暗。
+/// 与 `browser_stream_set_device` 的分工：那条只管推流换档、偏好保持不变；
+/// 这条是前端「改明暗」走的路，回包仍是同一份 viewport（含 colorScheme）。
+#[tauri::command]
+pub async fn browser_set_device(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    device: DeviceProfile,
+    color_scheme: Option<ColorScheme>,
+) -> Result<StreamViewport, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    manager.touch_activity().await;
+    Ok(manager.set_device_with_scheme(device, color_scheme).await?)
+}
+
+/// 合并版点击：selector 与 uid 二选一（未选的传 null），`doubleClick` 缺省 false。
+/// 返回帧坐标落点、目标自述与遮挡情况；落点会随下一帧截图回显成光标。
+#[tauri::command]
+pub async fn browser_click(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    selector: Option<String>,
+    uid: Option<String>,
+    double_click: Option<bool>,
+) -> Result<ClickResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page
+        .click_target(selector.as_deref(), uid.as_deref(), double_click.unwrap_or(false))
+        .await?)
+}
+
+/// 填写（selector/uid 二选一）：input/textarea 走键盘路径，select 走设值+事件。
+/// 回包的 `value` 是填完回读到的实际值。
+#[tauri::command]
+pub async fn browser_fill(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    selector: Option<String>,
+    uid: Option<String>,
+    value: String,
+) -> Result<FillResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page.fill_target(selector.as_deref(), uid.as_deref(), &value).await?)
+}
+
+/// 按一次键：`key` 支持单键（`Enter`、`a`）与组合（`Control+a`、`Shift+Tab`）；
+/// selector/uid 二选一给定目标时先聚焦目标，两边都不给时发给当前焦点。
+#[tauri::command]
+pub async fn browser_press_key(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    key: String,
+    selector: Option<String>,
+    uid: Option<String>,
+) -> Result<KeyResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page.press_key(&key, selector.as_deref(), uid.as_deref()).await?)
+}
+
+/// 逐字符输入（每字符触发 keydown/input 事件序列，与真实打字一致），与 `browser_fill`
+/// 的整段赋值分工；`delayMs` 是字符间隔（缺省 0，上限 1000）。
+#[tauri::command]
+pub async fn browser_press_sequentially(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    text: String,
+    selector: Option<String>,
+    uid: Option<String>,
+    delay_ms: Option<u64>,
+) -> Result<TypeSequentialResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page
+        .press_sequentially(&text, selector.as_deref(), uid.as_deref(), delay_ms)
+        .await?)
+}
+
+/// 等待：`condition` 四选一（`text_present`/`text_absent`/`url_contains`/`timeout` 纯等待），
+/// `timeoutMs` 缺省 10000、上限 30000；超时回 Timeout 结构化错误并写明条件与目标。
+#[tauri::command]
+pub async fn browser_wait_for(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    condition: String,
+    text: Option<String>,
+    url_contains: Option<String>,
+    timeout_ms: Option<u64>,
+) -> Result<WaitResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page
+        .wait_for(&condition, text.as_deref(), url_contains.as_deref(), timeout_ms)
+        .await?)
+}
+
+/// 悬停到目标中心（selector/uid 二选一），触发 mouseover 与 hover 样式。
+#[tauri::command]
+pub async fn browser_hover(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    selector: Option<String>,
+    uid: Option<String>,
+) -> Result<HoverResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page.hover_target(selector.as_deref(), uid.as_deref()).await?)
+}
+
+/// 勾选（幂等）：已勾选时不重复点击，回 `already: true` 与实际状态。
+#[tauri::command]
+pub async fn browser_check(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    selector: Option<String>,
+    uid: Option<String>,
+) -> Result<CheckResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page.check_target(selector.as_deref(), uid.as_deref(), true).await?)
+}
+
+/// 取消勾选（幂等）；单选钮调用回结构化错误（单选无法取消，请选同组其他钮）。
+#[tauri::command]
+pub async fn browser_uncheck(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    selector: Option<String>,
+    uid: Option<String>,
+) -> Result<CheckResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page.check_target(selector.as_deref(), uid.as_deref(), false).await?)
+}
+
+/// 拖拽：起点按下 → `steps` 次移动（缺省 10，1–50）→ 终点释放。
+/// 起点与终点各自 selector/uid 二选一。
+#[tauri::command]
+pub async fn browser_drag(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    from_selector: Option<String>,
+    from_uid: Option<String>,
+    to_selector: Option<String>,
+    to_uid: Option<String>,
+    steps: Option<u32>,
+) -> Result<DragResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page
+        .drag_targets(
+            from_selector.as_deref(),
+            from_uid.as_deref(),
+            to_selector.as_deref(),
+            to_uid.as_deref(),
+            steps,
+        )
+        .await?)
+}
+
+/// a11y 结构快照：只回压缩后的节点数组（uid/role/name/value + checked/hover 状态）。
+/// 给模型读的缩进文本由工具层从同一份节点生成，不在这里多回一份。
+#[tauri::command]
+pub async fn browser_snapshot(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<Vec<SnapshotNode>, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.snapshot().await?.nodes)
+}
+
+/// 检视元素（selector 与 uid 二选一，未给的传 null）。坐标已归一到帧坐标。
+#[tauri::command]
+pub async fn browser_inspect(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    selector: Option<String>,
+    uid: Option<String>,
+) -> Result<InspectResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.inspect(selector.as_deref(), uid.as_deref()).await?)
+}
+
+/// 单帧截图（与推流共用抓帧口径）。`device` 是页面当前设备档，前端按它对账尺寸。
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserScreenshot {
+    pub data_url: String,
+    pub width: u32,
+    pub height: u32,
+    pub device: DeviceProfile,
+}
+
+#[tauri::command]
+pub async fn browser_screenshot(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<BrowserScreenshot, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    let shot = page.screenshot().await?;
+    Ok(BrowserScreenshot {
+        data_url: shot.data_url,
+        width: shot.width,
+        height: shot.height,
+        device: page.device_profile(),
+    })
+}
+
+/// 控制台缓冲（环形 500 条）。`level` 空串或 `"all"` 表示全部，`"error"`/`"warn"` 过滤；
+/// `lines` 取最后 N 条（缺省 200）。
+#[tauri::command]
+pub async fn browser_console_logs(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    level: Option<String>,
+    lines: Option<usize>,
+) -> Result<Vec<ConsoleEntry>, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.console_logs(level.as_deref(), lines))
+}
+
+/// 网络缓冲。`filter` 空串或 `"all"` 表示全部，`"failed"` 只留 4xx/5xx 与网络失败。
+#[tauri::command]
+pub async fn browser_network(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    filter: Option<String>,
+) -> Result<Vec<NetworkEntry>, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.network_entries(filter.as_deref()))
+}
+
+/// 按 requestId 取响应体（上限截断并标注，超限给 `truncated`）。
+#[tauri::command]
+pub async fn browser_network_response(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    request_id: String,
+) -> Result<NetworkResponseBody, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.network_response_body(&request_id).await?)
+}
+
+/// 页面内求值并回原始返回值。只用于调试与读取状态；对 DOM 的改动刷新即失，
+/// 不许拿它实现功能或代替正式交互命令。
+#[tauri::command]
+pub async fn browser_eval(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    expression: String,
+) -> Result<serde_json::Value, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page(&manager).await?;
+    Ok(page.eval(&expression).await?)
+}
+
+/// 处理当前挂起的 JS 对话框（alert/confirm/prompt）。没有挂起弹框时回结构化错误；
+/// 弹框挂起超过 10 秒未处理会被自动 dismiss 并记 warn，不会一直霸着页面。
+#[tauri::command]
+pub async fn browser_handle_dialog(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    accept: bool,
+    prompt_text: Option<String>,
+) -> Result<DialogResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page.handle_dialog(accept, prompt_text.as_deref()).await?)
+}
+
+/// 上传文件（绝对路径、必须存在且是文件；selector/uid 二选一指定目标 file input）。
+#[tauri::command]
+pub async fn browser_file_upload(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    selector: Option<String>,
+    uid: Option<String>,
+    paths: Vec<String>,
+) -> Result<UploadResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    let page = running_page_active(&manager).await?;
+    Ok(page.file_upload(selector.as_deref(), uid.as_deref(), &paths).await?)
+}
+
+/// 开始 GIF 录制（后端默认参数：10fps、最长 15 秒，帧率与上限不在前端另立一份）。
+/// 返回录制 id 字符串，前端只把它当「录制中」的状态标记。
+#[tauri::command]
+pub async fn browser_recording_start(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<String, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    manager.touch_activity().await;
+    let output_dir = app
+        .path()
+        .app_data_dir()
+        .map(|dir| dir.join("browser-recordings"))
+        .map_err(|err| BrowserCommandError::Internal {
+            reason: format!("应用数据目录不可用：{err}"),
+        })?;
+    Ok(manager.start_recording(output_dir).await?)
+}
+
+/// 停止录制并编码落盘（应用数据目录下 `browser-recordings/`，文件名带时间戳不覆盖）。
+/// 回包字段对前端录制状态机：path/bytes/frames/durationMs/truncated。
+#[tauri::command]
+pub async fn browser_recording_stop(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+) -> Result<GifResult, BrowserCommandError> {
+    let manager = manager_for_conversation(&state, &conversation_id)?;
+    manager.touch_activity().await;
+    Ok(manager.stop_recording().await?)
+}

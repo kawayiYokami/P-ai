@@ -29,7 +29,7 @@ type UseChatRewindActionsOptions = {
   chatErrorText: Ref<string>;
   chatInput: Ref<string>;
   selectedMentions: Ref<ChatMentionTarget[]>;
-  clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string }>>;
+  clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string }>>;
   queuedAttachmentNotices: Ref<QueuedAttachmentNotice[]>;
   deleteUnarchivedConversationFromArchives: (conversationId: string) => Promise<void>;
   sendChat: () => Promise<void>;

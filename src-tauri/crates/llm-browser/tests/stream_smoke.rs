@@ -1,0 +1,365 @@
+//! 推流真机冒烟：三档尺寸、切档不漏旧帧、重复 start 不叠加、同档切换的耗时。
+//!
+//! 默认 `#[ignore]`，需要本机装 Edge / WebView2 Runtime：
+//! `cargo test -p llm-browser --test stream_smoke -- --ignored --nocapture --test-threads=1`
+
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use llm_browser::{discover, BrowserManager, DeviceProfile, ScreenshotFrame};
+
+/// 背景每 200ms 换一次色：让「画面变了」这件事真的成立，否则变化判定会把后续帧全吞掉。
+const PAGE_HTML: &str = r#"<!doctype html>
+<html><head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head><body style="margin:0">
+<script>
+setInterval(function(){
+  document.body.style.background = '#' + Math.floor(Math.random()*0xffffff).toString(16).padStart(6,'0');
+}, 200);
+</script>
+<button id="press" onclick="document.getElementById('out').textContent='clicked'">press</button>
+<div id="out">initial</div>
+</body></html>"#;
+
+struct Fixture {
+    manager: Arc<BrowserManager>,
+    profile: PathBuf,
+}
+
+async fn fixture(tag: &str) -> Fixture {
+    let profile = std::env::temp_dir().join(format!(
+        "pai-llm-browser-stream-{tag}-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("系统时间早于 UNIX 纪元")
+            .as_millis()
+    ));
+    let manager = Arc::new(BrowserManager::new(profile.clone()));
+    let page = manager.ensure_running().await.expect("拉起浏览器失败");
+    let page_file = profile.join("page.html");
+    std::fs::write(&page_file, PAGE_HTML).expect("写入本地页面失败");
+    let url = format!(
+        "file:///{}",
+        page_file
+            .display()
+            .to_string()
+            .replace('\\', "/")
+            .replace(' ', "%20")
+    );
+    page.navigate(&url).await.expect("导航失败");
+    Fixture { manager, profile }
+}
+
+async fn teardown(fixture: Fixture) {
+    fixture.manager.stop_stream().await;
+    fixture.manager.shutdown().await;
+    let _ = std::fs::remove_dir_all(&fixture.profile);
+}
+
+/// 等到收集器里至少出现一帧（或超时）。
+async fn wait_for_frame(frames: &Arc<Mutex<Vec<ScreenshotFrame>>>, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    while Instant::now() < deadline {
+        if !frames.lock().expect("frames").is_empty() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    false
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机安装 Edge / WebView2 Runtime"]
+async fn device_profiles_should_produce_exact_pixel_size() {
+    let fixture = fixture("profiles").await;
+    let discovered = discover();
+    eprintln!("候选浏览器：{:?}", discovered.found.first());
+
+    for device in [
+        DeviceProfile::Phone,
+        DeviceProfile::Tablet,
+        DeviceProfile::Desktop,
+    ] {
+        fixture
+            .manager
+            .set_device(device)
+            .await
+            .expect("切换到目标设备档");
+        let frames = Arc::new(Mutex::new(Vec::<ScreenshotFrame>::new()));
+        let sink = frames.clone();
+        let viewport = fixture
+            .manager
+            .subscribe("smoke", move |frame| sink.lock().expect("frames").push(frame))
+            .await
+            .expect("起推流失败");
+        let (want_width, want_height) = device.viewport();
+        assert_eq!(
+            (viewport.width, viewport.height),
+            (want_width, want_height),
+            "{device:?} 的 StreamViewport 与设备档不符"
+        );
+        assert!(
+            wait_for_frame(&frames, Duration::from_secs(5)).await,
+            "{device:?} 没有推任何帧"
+        );
+        let collected = frames.lock().expect("frames").clone();
+        let first = collected.first().expect("至少一帧");
+        assert_eq!(
+            (first.width, first.height),
+            (want_width, want_height),
+            "{device:?} 帧的像素尺寸不符：{:?}",
+            (first.width, first.height)
+        );
+        assert_eq!(first.device, device, "帧里的设备档不符");
+        eprintln!(
+            "{device:?} viewport={}x{} 已推帧数={} 首帧 dataUrl 字节={}",
+            first.width,
+            first.height,
+            collected.len(),
+            first.data_url.len()
+        );
+        fixture.manager.unsubscribe("smoke").await;
+    }
+
+    teardown(fixture).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机安装 Edge / WebView2 Runtime"]
+async fn set_device_should_be_cheap_when_tier_unchanged() {
+    let fixture = fixture("same-tier").await;
+    fixture
+        .manager
+        .set_device(DeviceProfile::Desktop)
+        .await
+        .expect("切到电脑档");
+
+    let started = Instant::now();
+    for _ in 0..20 {
+        fixture
+            .manager
+            .set_device(DeviceProfile::Desktop)
+            .await
+            .expect("同档调用");
+    }
+    let same_tier = started.elapsed();
+
+    let tiers = [
+        DeviceProfile::Phone,
+        DeviceProfile::Tablet,
+        DeviceProfile::Desktop,
+    ];
+    let started = Instant::now();
+    for index in 0..20 {
+        fixture
+            .manager
+            .set_device(tiers[index % tiers.len()])
+            .await
+            .expect("换档调用");
+    }
+    let cross_tier = started.elapsed();
+
+    eprintln!("同档 20 次={same_tier:?} 换档 20 次={cross_tier:?}");
+    assert!(
+        same_tier < Duration::from_millis(100),
+        "同档应当几乎无耗时，实际 {same_tier:?}"
+    );
+
+    teardown(fixture).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机安装 Edge / WebView2 Runtime"]
+async fn switching_device_should_not_leak_old_size_frames() {
+    let fixture = fixture("switch").await;
+    let frames = Arc::new(Mutex::new(Vec::<ScreenshotFrame>::new()));
+    let sink = frames.clone();
+    fixture
+        .manager
+        .subscribe("smoke", move |frame| {
+            sink.lock().expect("frames").push(frame)
+        })
+        .await
+        .expect("起推流失败");
+    assert!(
+        wait_for_frame(&frames, Duration::from_secs(5)).await,
+        "电脑档没有推帧"
+    );
+
+    fixture
+        .manager
+        .set_device(DeviceProfile::Phone)
+        .await
+        .expect("切到手机档");
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+
+    let collected = frames.lock().expect("frames").clone();
+    for frame in &collected {
+        assert_eq!(
+            (frame.width, frame.height),
+            frame.device.viewport(),
+            "帧尺寸与自带设备档不符：{:?} {:?}",
+            frame.device,
+            (frame.width, frame.height)
+        );
+    }
+    let first_phone = collected
+        .iter()
+        .position(|frame| frame.device == DeviceProfile::Phone)
+        .expect("切档后没有出现手机档帧");
+    assert!(
+        collected[first_phone..]
+            .iter()
+            .all(|frame| frame.device == DeviceProfile::Phone),
+        "换档后混入了旧尺寸帧：{:?}",
+        collected
+            .iter()
+            .map(|frame| (frame.device, frame.width, frame.height))
+            .collect::<Vec<_>>()
+    );
+    eprintln!(
+        "切档后帧序列：{:?}",
+        collected
+            .iter()
+            .map(|frame| (frame.device, frame.width, frame.height))
+            .collect::<Vec<_>>()
+    );
+
+    teardown(fixture).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机安装 Edge / WebView2 Runtime"]
+async fn cursor_should_follow_click() {
+    let fixture = fixture("cursor").await;
+    fixture
+        .manager
+        .set_device(DeviceProfile::Phone)
+        .await
+        .expect("切到手机档");
+    let frames = Arc::new(Mutex::new(Vec::<ScreenshotFrame>::new()));
+    let sink = frames.clone();
+    fixture
+        .manager
+        .subscribe("smoke", move |frame| {
+            sink.lock().expect("frames").push(frame)
+        })
+        .await
+        .expect("起推流失败");
+    assert!(
+        wait_for_frame(&frames, Duration::from_secs(5)).await,
+        "没有推帧"
+    );
+    assert!(
+        frames
+            .lock()
+            .expect("frames")
+            .first()
+            .expect("至少一帧")
+            .cursor
+            .is_none(),
+        "从没点过时光标必须是 null"
+    );
+
+    let page = fixture.manager.ensure_running().await.expect("取页面");
+    let point = page.click_selector("#press").await.expect("点击失败");
+    assert!(point.visible, "点击落点必须 visible");
+
+    // 光标变化本身就会触发一帧；等它到。
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut last = None;
+    while Instant::now() < deadline {
+        last = frames.lock().expect("frames").last().cloned();
+        if last.as_ref().is_some_and(|frame| frame.cursor.is_some()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(150)).await;
+    }
+    let frame = last.expect("至少一帧");
+    let cursor = frame.cursor.expect("点击后光标必须随帧带出");
+    assert!(cursor.visible, "点过之后 visible 恒为 true");
+    assert!(
+        (cursor.x - point.x).abs() < 0.001 && (cursor.y - point.y).abs() < 0.001,
+        "帧里的光标要与点击返回的落点一致：{cursor:?} vs {point:?}"
+    );
+    eprintln!("点击落点={point:?} 帧光标={cursor:?}");
+
+    // 顺带验元素选取：同一个坐标必须命中按钮。
+    // 点过之后命中检索偶发返回空（实测整套跑一次约 1/8 概率，单独跑 6 次不复现，
+    // 根因未定，怀疑是点后重绘期间命中测试未就绪）。所以这里重试几次，判的是「最终能命中」，
+    // 不是「第一次就命中」；crate 侧的行为不变，现场由 `pick_element` 的 miss 日志去捞。
+    let mut picked = None;
+    for _ in 0..10 {
+        picked = page
+            .pick_element(point.x, point.y)
+            .await
+            .expect("元素选取失败");
+        if picked.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let picked = picked.expect("按钮坐标上必须取到元素");
+    assert!(
+        picked.outer_html.contains("press"),
+        "取到的元素应是按钮：{}",
+        picked.outer_html
+    );
+    assert!(
+        picked.rect.width > 0.0 && picked.rect.height > 0.0,
+        "矩形必须有面积：{:?}",
+        picked.rect
+    );
+    eprintln!(
+        "元素 nodeId={} rect={:?} truncated={}",
+        picked.node_id, picked.rect, picked.truncated
+    );
+
+    // 视口外坐标：CDP 会抛 `No node found at given location`，这一层必须翻成 `Ok(None)`。
+    // 命令层对外承诺的是 `Option<PickedElement>`，点空白不该变成一条错误让前端去解析文案。
+    let outside = page
+        .pick_element(5000.0, 5000.0)
+        .await
+        .expect("视口外坐标不该报错");
+    assert!(outside.is_none(), "视口外坐标必须返回 None");
+
+    teardown(fixture).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机安装 Edge / WebView2 Runtime"]
+async fn repeated_start_should_not_stack_streams() {
+    let fixture = fixture("restart").await;
+    fixture
+        .manager
+        .set_device(DeviceProfile::Phone)
+        .await
+        .expect("切到手机档");
+    let counter = Arc::new(AtomicUsize::new(0));
+    for _ in 0..5 {
+        let bump = counter.clone();
+        fixture
+            .manager
+            .subscribe("smoke", move |_frame| {
+                bump.fetch_add(1, Ordering::SeqCst);
+            })
+            .await
+            .expect("起推流失败");
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    let base = counter.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    let delta = counter.load(Ordering::SeqCst) - base;
+    eprintln!("5 次 start 后，4 秒内新增帧数={delta}（base={base}）");
+    // 一条流 1 fps 且画面每秒都变 → 约 4 帧；5 条叠加会到 20 帧上下。
+    assert!(
+        delta <= 6,
+        "疑似定时器叠加：4 秒内推了 {delta} 帧"
+    );
+
+    teardown(fixture).await;
+}

@@ -22,6 +22,17 @@
       <AppIcon name="folders" class="size-4" />
     </button>
 
+    <!-- 浏览器视图：和文件夹管理器一样，是右面板自己的视图入口 -->
+    <button
+      type="button"
+      class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
+      :class="browserPanelActive ? 'bg-base-300 text-primary' : ''"
+      :title="t('chat.browserPreview.title')"
+      @click.stop="emit('openBrowser')"
+    >
+      <AppIcon name="browser" class="size-4" />
+    </button>
+
     <button
       v-if="showTeam"
       type="button"
@@ -134,16 +145,20 @@ const props = withDefaults(defineProps<{
   filesPanelActive?: boolean;
   /** 右面板当前是否停在队伍视图 */
   teamPanelActive?: boolean;
+  /** 右面板当前是否停在浏览器视图 */
+  browserPanelActive?: boolean;
 }>(), {
   workspaceRootPath: "",
   showTeam: false,
   filesPanelActive: false,
   teamPanelActive: false,
+  browserPanelActive: false,
 });
 
 const emit = defineEmits<{
   (e: "openFiles"): void;
   (e: "openTeam"): void;
+  (e: "openBrowser"): void;
 }>();
 
 const { t } = useI18n();

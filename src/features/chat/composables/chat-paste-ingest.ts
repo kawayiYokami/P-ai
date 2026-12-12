@@ -14,8 +14,8 @@ import { isAbsoluteLocalPath } from "../utils/local-link";
 export type PasteIngestTargets = {
   setChatError: (text: string) => void;
   setStatusError: (key: string, error: unknown) => void;
-  clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string }>>;
-  queuedAttachmentNotices: Ref<Array<{ id: string; fileName: string; path: string; mime: string }>>;
+  clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string }>>;
+  queuedAttachmentNotices: Ref<Array<{ id: string; fileName: string; path: string; mime: string; browserSourceKey?: string }>>;
   hasVisionFallback: boolean;
 };
 
@@ -119,7 +119,11 @@ export function applyQueuedAttachmentResult(
   queued: AttachmentReceipt,
   apiConfig: ApiConfigItem,
   targets: PasteIngestTargets,
+  browserSourceKey?: string,
 ): void {
+  // 来源键只属于浏览器选中自动附加的那条路：进附件区后靠它与画布标注双向同步，
+  // 普通粘贴/拖拽没有键，也就不参与同步。通知分支同样要带上，否则无视觉模型时这条附件删不掉对应框。
+  const sourceKey = String(browserSourceKey || "").trim() || undefined;
   const mime = String(queued.mime || "").trim().toLowerCase();
   const classified = classifyFileMime(mime, apiConfig, targets.hasVisionFallback);
   const canAttachAsMedia = !!queued.attachAsMedia && !!classified.kind;
@@ -131,13 +135,14 @@ export function applyQueuedAttachmentResult(
 
   if (!canAttachAsMedia) {
     const fileName = String(queued.fileName || "").trim() || path.split("/").pop() || "attachment";
-    const id = `${path}::${mime}`;
+    const id = sourceKey ? `${path}::${mime}::${sourceKey}` : `${path}::${mime}`;
     if (!targets.queuedAttachmentNotices.value.some((item) => item.id === id)) {
       targets.queuedAttachmentNotices.value.push({
         id,
         fileName,
         path,
         mime,
+        browserSourceKey: sourceKey,
       });
     }
     return;
@@ -148,6 +153,7 @@ export function applyQueuedAttachmentResult(
     bytesBase64: attachmentPreviewBase64(queued),
     savedPath: path,
     previewDataUrl: String(queued.previewDataUrl || "").trim() || undefined,
+    browserSourceKey: sourceKey,
   };
   targets.clipboardImages.value.push(previewImage);
 }
@@ -156,11 +162,12 @@ export async function ingestPastedImages(
   collected: Array<{ file: File; mime: string }>,
   apiConfig: ApiConfigItem,
   targets: PasteIngestTargets,
+  browserSourceKey?: string,
 ): Promise<void> {
   for (const item of collected) {
     try {
       const queued = await ingestAttachment({ kind: "browser-file", file: item.file });
-      applyQueuedAttachmentResult(queued, apiConfig, targets);
+      applyQueuedAttachmentResult(queued, apiConfig, targets, browserSourceKey);
     } catch (error) {
       targets.setStatusError("status.pasteImageReadFailed", error);
     }

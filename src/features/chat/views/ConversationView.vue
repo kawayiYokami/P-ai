@@ -82,7 +82,9 @@
     @update:chat-input="updateChatInput"
     @send-chat="runtime.send"
     @pick-attachments="handlePickAttachments"
+    @queue-image-attachment="handleQueueImageAttachment"
     @remove-clipboard-image="runtime.removeClipboardImage"
+    @remove-clipboard-image-by-source-key="runtime.removeClipboardImageBySourceKey"
     @remove-queued-attachment-notice="runtime.removeQueuedAttachmentNotice"
     @stop-chat="runtime.stop"
     @clear-chat-error="clearChatError"
@@ -317,6 +319,21 @@ async function handlePickAttachments(kind?: "image" | "file") {
   } catch (error) {
     console.error("[追问附件] 选择失败", { error });
   }
+}
+
+// 追问视图里也能用内置浏览器面板：面板合成的标注图同样进追问自己的附件队列，
+// 与粘贴/拖拽共用一份入队逻辑，不碰主会话的队列。
+async function handleQueueImageAttachment(file: File, browserSourceKey?: string): Promise<void> {
+  const apiConfig = activeApiConfig.value;
+  if (!apiConfig) return;
+  clearChatError();
+  await ingestPastedImages([{ file, mime: "image/png" }], apiConfig, {
+    setChatError: clearChatError,
+    setStatusError: () => {},
+    clipboardImages: runtime.clipboardImages,
+    queuedAttachmentNotices: runtime.queuedAttachmentNotices,
+    hasVisionFallback: false,
+  }, browserSourceKey);
 }
 
 // 焦点在本视图输入框内时的图片粘贴：与主会话共用同一份入队逻辑，

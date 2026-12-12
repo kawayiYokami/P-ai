@@ -34,7 +34,7 @@ PAI 是 Windows 优先的桌面 AI 助手（全局热键呼出/隐藏，常驻�
 
 - **多窗口**：`main`（配置，900×900）、`chat`（对话，618×1000）、`archives`（归档，900×900），`App.vue` 按窗口 label 切换视图。
 - **发布产物**：Windows（NSIS 安装版 + zip/`PORTABLE` 便携版，仅此两类支持应用内自动更新）、Linux（`.deb` / `AppImage`）、macOS（Universal DMG）。
-- **静态守卫现状**：`.github/workflows/static-guards.yml` 当前跑六个 job——`write_app_data` 调用点、`utils/common/helpers` 目录、`pub mod` 落地文件、窗口事件受众表、主线程阻塞 IO，以及前端 `streaming-parse-complexity.spec.ts`；尚未接入全量 clippy/test 门禁。
+- **静态守卫现状**：`.github/workflows/static-guards.yml` 当前跑七个 job——`write_app_data` 调用点、`utils/common/helpers` 目录、`pub mod` 落地文件、窗口事件受众表、命令层浏览器拉起入口（禁止 `ensure_running`）、主线程阻塞 IO，以及前端 `streaming-parse-complexity.spec.ts`；尚未接入全量 clippy/test 门禁。
 
 ## 构建与验证命令
 

@@ -1,8 +1,8 @@
 import { watch, type Ref } from "vue";
 import type { ChatMentionTarget } from "../../../types/app";
 
-type ClipboardImageDraft = { mime: string; bytesBase64: string; savedPath?: string };
-type QueuedAttachmentDraft = { id: string; fileName: string; path: string; mime: string };
+type ClipboardImageDraft = { mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string };
+type QueuedAttachmentDraft = { id: string; fileName: string; path: string; mime: string; browserSourceKey?: string };
 
 type ComposerDraft = {
   chatInput: string;
@@ -38,6 +38,8 @@ function cloneClipboardImage(item: ClipboardImageDraft): ClipboardImageDraft {
     mime: String(item.mime || ""),
     bytesBase64: String(item.bytesBase64 || ""),
     savedPath: String(item.savedPath || "").trim() || undefined,
+    // 来源键漏克隆等于切会话回来断同步：画布还认着这条标注，附件却找不到键了。
+    browserSourceKey: String(item.browserSourceKey || "").trim() || undefined,
   };
 }
 
@@ -47,6 +49,7 @@ function cloneQueuedAttachment(item: QueuedAttachmentDraft): QueuedAttachmentDra
     fileName: String(item.fileName || "").trim(),
     path: String(item.path || "").trim(),
     mime: String(item.mime || "").trim(),
+    browserSourceKey: String(item.browserSourceKey || "").trim() || undefined,
   };
 }
 

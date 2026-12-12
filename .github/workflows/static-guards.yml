@@ -55,6 +55,18 @@ jobs:
         shell: pwsh
         run: ./scripts/static-guards/guard-event-routing.ps1
 
+  guard-browser-launch-sites:
+    name: Guard browser launch sites (P2)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # 前端可调的命令层只能取已有实例；在这里拉起浏览器会让「点开面板」变成开机。
+      - name: Block ensure_running() in the Tauri command layer
+        shell: pwsh
+        run: ./scripts/static-guards/guard-browser-launch-sites.ps1
+
   guard-main-thread-io:
     name: Guard blocking IO on the main thread (R11)
     runs-on: windows-latest

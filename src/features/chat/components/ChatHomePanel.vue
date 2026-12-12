@@ -52,6 +52,14 @@
           v-if="sideChatEnabled"
           @open="emit('openSideChatPanel')"
         />
+        <!-- 浏览器磁贴：浏览器跑起来之后才出现，没地址就没有这一格 -->
+        <HomeBrowserCard
+          v-if="browserTileVisible"
+          :url="browserTileUrl"
+          :title="browserTileTitle"
+          :thumbnail="browserTileThumbnail"
+          @open="emit('openBrowser')"
+        />
         <CardShell
           v-if="secretaryTile"
           layout="tile"
@@ -195,7 +203,9 @@ import HomeDelegateCard from "./chat-home/HomeDelegateCard.vue";
 import HomeTimerCard from "./chat-home/HomeTimerCard.vue";
 import HomeAutomationCard from "./chat-home/HomeAutomationCard.vue";
 import HomePlanCard, { type LatestPlanSummary } from "./chat-home/HomePlanCard.vue";
+import HomeBrowserCard from "./chat-home/HomeBrowserCard.vue";
 import { useHomeTileStyle } from "../composables/use-home-tile-style";
+import { useBrowserHomeTile } from "../composables/use-browser-home-tile";
 
 const props = withDefaults(defineProps<{
   conversationId?: string;
@@ -300,6 +310,8 @@ const emit = defineEmits<{
   (e: "openTeamMember", conversationId: string): void;
   /** 队员状态表右上角「更多」：打开队员页 */
   (e: "openTeamManagement"): void;
+  /** 浏览器磁贴：把右侧面板切到内置浏览器 */
+  (e: "openBrowser"): void;
   (e: "openWorkspace", path?: string): void;
   (e: "openGitChanges"): void;
   (e: "openGitCommits"): void;
@@ -318,6 +330,22 @@ const { t } = useI18n();
 
 /** 磁贴墙的呈现样式：两态只差卡面底色与悬停色，形状不变 */
 const { homeTileStyle } = useHomeTileStyle();
+
+/** 浏览器磁贴：浏览器跑起来之后才出现，地址与标题跟面板同源 */
+// 会话 id 走现成的 conversationId prop：后端按会话取实例，磁贴状态跟着当前会话走。
+const {
+  url: browserTileUrl,
+  title: browserTileTitle,
+  thumbnail: browserTileThumbnail,
+  visible: browserTileVisible,
+  syncConversation: syncBrowserTileConversation,
+} = useBrowserHomeTile(() => props.conversationId || null);
+
+// 切会话时磁贴状态重置并按新会话重查，不把上一会话的地址留到新会话首页上。
+watch(
+  () => props.conversationId,
+  () => syncBrowserTileConversation(),
+);
 
 /**
  * 发起者人格头像：委托看 `sourceAgentId`，后台任务看 `agentId`。
@@ -399,9 +427,16 @@ const activeToolBatches = computed(() =>
   props.toolBatches.filter((batch) => Number(batch.itemCount || 0) > 0),
 );
 
+/**
+ * 浏览器入口磁贴常驻首页（模板里无条件渲染），所以磁贴墙至少有一条内容。
+ * 写成 `boolean` 而不是字面量 `true`，避免 computed 被收窄成恒真、把空态分支判成死代码。
+ */
+const BROWSER_TILE_VISIBLE: boolean = true;
+
 const hasAnyCard = computed(
   () =>
-    Boolean(String(props.workspaceRootPath || "").trim())
+    BROWSER_TILE_VISIBLE
+    || Boolean(String(props.workspaceRootPath || "").trim())
     || Boolean(props.latestPlan)
     || props.sideChatEnabled
     || Boolean(props.secretaryTile)

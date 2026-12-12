@@ -82,8 +82,10 @@
           :show-team="Boolean(props.teamVisible)"
           :files-panel-active="chatRightPanelMode === 'reader'"
           :team-panel-active="chatRightPanelMode === 'teamMember'"
+          :browser-panel-active="chatRightPanelMode === 'browser'"
           @open-files="selectChatRightPanelMode('reader')"
           @open-team="emit('openTeamManagement')"
+          @open-browser="selectChatRightPanelMode('browser')"
         />
       </Teleport>
       <div
@@ -312,6 +314,7 @@
               @open-delegate-selection="openDelegateSelectionMenu" @open-forward-selection="openForwardSelectionMenu"
               @open-auto-push="openAutoPushCard"
               @open-share-selection="openShareSelectionMenu"
+              @open-browser-preview="selectChatRightPanelMode('browser')"
               @open-conversation-in-browser="openActiveConversationInBrowser"
               @open-run-summary="openRunSummaryPanel"
               @open-branch-from-current="openBranchFromCurrentMessage"
@@ -1046,6 +1049,7 @@
           @open-file="openHomeFile"
           @close-file="closeHomeFile"
           @open-side-chat-panel="emit('openSideChatPanel')"
+          @open-browser="selectChatRightPanelMode('browser')"
           @open-secretary-tile="emit('openSecretaryTile')"
           @open-team-member="emit('openTeamMember', $event)"
           @open-team-management="emit('openTeamManagement')"
@@ -1106,6 +1110,15 @@
             @approve="approveKanbanIssue"
             @open-plan="openHomeFile"
             @reference="attachKanbanIssueReference"
+          />
+        </div>
+        <div v-else-if="chatRightPanelMode === 'browser'" class="ecall-panel-enter flex h-full min-h-0 w-full flex-col bg-base-200">
+          <BrowserPreviewPanel
+            class="min-h-0 flex-1"
+            :conversation-id="activeConversationId"
+            :attached-source-keys="browserAttachedSourceKeys"
+            @insert-to-chat="handleBrowserPreviewInsert"
+            @remove-attachment="handleBrowserPreviewRemoveAttachment"
           />
         </div>
         <div v-else-if="chatRightPanelMode === 'monitor'" class="flex h-full min-h-0 w-full flex-col bg-base-200">
@@ -1195,6 +1208,7 @@ import ChatWorkspaceToolbar from "../components/ChatWorkspaceToolbar.vue";
 import TeamRecruitMenu from "../components/TeamRecruitMenu.vue";
 import ToolReviewSidebar from "../components/ToolReviewSidebar.vue";
 import ChatHomePanel from "../components/ChatHomePanel.vue";
+import BrowserPreviewPanel from "../components/preview/BrowserPreviewPanel.vue";
 import type { LatestPlanSummary } from "../components/chat-home/HomePlanCard.vue";
 import ChatRightPanelNav from "../components/ChatRightPanelNav.vue";
 import ChatTitlebarQuickActions from "../components/ChatTitlebarQuickActions.vue";
@@ -1295,8 +1309,8 @@ const props = defineProps<{
   latestUserText: string; latestUserImages: Array<{ mime: string; bytesBase64: string }>;
   frontendRoundPhase: "idle" | "queued" | "waiting" | "streaming";
   submitPending?: boolean;
-  chatErrorText: string; clipboardImages: Array<{ mime: string; bytesBase64: string; previewDataUrl?: string }>;
-  queuedAttachmentNotices: Array<{ id: string; fileName: string; path: string; mime: string; pending?: boolean }>;
+  chatErrorText: string; clipboardImages: Array<{ mime: string; bytesBase64: string; previewDataUrl?: string; browserSourceKey?: string }>;
+  queuedAttachmentNotices: Array<{ id: string; fileName: string; path: string; mime: string; pending?: boolean; browserSourceKey?: string }>;
   chatInput: string;
   conversationCallPrimaryApiConfigId: string; preferredChatModelId?: string; toolReviewApiConfigId?: string; toolReviewRefreshTick: number; chatModelOptions: ApiConfigItem[];
   /** 模型选择器读的嵌套配置：供应商可以直接给，模型按能力口径在组件内筛 */
@@ -1458,6 +1472,13 @@ const emit = defineEmits<{
   (e: "removeClipboardImage", index: number): void;
   (e: "removeQueuedAttachmentNotice", index: number): void;
   (e: "pickAttachments", kind?: "image" | "file"): void;
+  /**
+   * 右面板把一张已经合成好的标注图交给输入框附件队列。
+   * 本组件只持有 `clipboardImages` 的数组副本，ref 在宿主那一层，所以必须往上递一层。
+   */
+  (e: "queueImageAttachment", file: File, browserSourceKey?: string): void;
+  /** 浏览器面板反选/撤销/清空时按来源键删附件：附件区删附件则由来源键清单回落面板，不走这条。 */
+  (e: "removeClipboardImageBySourceKey", sourceKey: string): void;
   (e: "update:conversationPreferredApiConfigId", value: string): void;
   (e: "updateWorkspaceAccess", value: "approval" | "full_access"): void;
   (e: "update:planModeEnabled", value: boolean): void;
@@ -1593,6 +1614,8 @@ const rightPanelHeaderTabs = computed<PanelTabStripItem[]>(() => {
   if (mode === "reader") return chatReaderPanelRef.value?.headerTabs || EMPTY_PANEL_TABS;
   if (mode === "monitor") return monitorPanelTabs.value;
   if (mode === "kanban") return kanbanHeaderTabs.value;
+  // 内置浏览器只有一个页面，标签栏是纯占地方：整条不渲染，标题仍由 mode 的 aria-label 表达。
+  if (mode === "browser") return EMPTY_PANEL_TABS;
   if (mode === "sideChat") return props.sideChatTabs || EMPTY_PANEL_TABS;
   if (mode === "teamMember") return props.teamMemberTabs || EMPTY_PANEL_TABS;
   return EMPTY_PANEL_TABS;
@@ -1622,6 +1645,7 @@ const rightPanelHeaderAriaLabel = computed(() => {
   if (mode === "reader") return t("fileReader.tabs");
   if (mode === "monitor") return t("chat.monitorPanelTab");
   if (mode === "kanban") return t("chat.kanban.boardTitle");
+  if (mode === "browser") return t("chat.browserPreview.title");
   if (mode === "sideChat") return t("chat.sideChat.title");
   if (mode === "teamMember") return t("chat.teamMember.blockTitle");
   return t("chat.homePanel.title");
@@ -2639,6 +2663,24 @@ function forwardRemoveMention(value: string | { agentId: string }) { emit("remov
 function forwardRemoveClipboardImage(index: number) { emit("removeClipboardImage", index); }
 function forwardRemoveQueuedAttachmentNotice(index: number) { emit("removeQueuedAttachmentNotice", index); }
 function forwardPickAttachments(kind?: "image" | "file") { emit("pickAttachments", kind); }
+/**
+ * 附件区里浏览器自动附加的来源键清单，只下传纯键数组给浏览器面板做双向同步，
+ * 不把整个附件对象漏下去。普通文件通知分支同样带键（无视觉模型时裁片落那边），一并算入。
+ */
+const browserAttachedSourceKeys = computed<string[]>(() => [
+  ...(Array.isArray(props.clipboardImages) ? props.clipboardImages : [])
+    .map((item) => String(item?.browserSourceKey || "").trim())
+    .filter(Boolean),
+  ...(Array.isArray(props.queuedAttachmentNotices) ? props.queuedAttachmentNotices : [])
+    .map((item) => String(item?.browserSourceKey || "").trim())
+    .filter(Boolean),
+]);
+
+/** 右面板合成的标注图走同一个附件队列，只是图片由面板自己画好，不经过文件选择器。 */
+function handleBrowserPreviewInsert(file: File, browserSourceKey?: string) { emit("queueImageAttachment", file, browserSourceKey); }
+
+/** 面板侧删标注（反选/撤销/清空）时按来源键同步删附件。 */
+function handleBrowserPreviewRemoveAttachment(sourceKey: string) { emit("removeClipboardImageBySourceKey", sourceKey); }
 function forwardUpdatePreferredApiConfigId(value: string) { emit("update:conversationPreferredApiConfigId", value); }
 function forwardUpdateWorkspaceAccess(value: "approval" | "full_access") { emit("updateWorkspaceAccess", value); }
 function forwardUpdatePlanModeEnabled(value: boolean) { emit("update:planModeEnabled", value); }

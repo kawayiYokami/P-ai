@@ -27,7 +27,7 @@ fn pai_mcp_endpoint() -> Option<&'static PaiMcpEndpoint> {
 /// 同一份清单逐条回应队员消息（隐藏提醒里点名 `update_todo`），所以 MCP 端点也提供
 /// PAI 这一份；定义由 `resolve_runtime_tool_definitions` 给出（其策略档位是 `Any`，
 /// 且属系统豁免，不会因会话不是本地主会话被裁掉）。
-const PAI_MCP_COMMON_TOOLS: [&str; 9] = [
+const PAI_MCP_BASE_COMMON_TOOLS: [&str; 9] = [
     "wrap_up",
     "mark_chapter",
     "question",
@@ -38,6 +38,14 @@ const PAI_MCP_COMMON_TOOLS: [&str; 9] = [
     "windows",
     "pai_prompt",
 ];
+
+/// 共用组 + 浏览器工具面。浏览器七条直接取 `BROWSER_TOOL_NAMES` 同一份名单，
+/// 队长与队员都能拿到；实例键解析在装配层按会话身份完成，这里只负责放行。
+fn pai_mcp_common_tools() -> Vec<&'static str> {
+    let mut names = PAI_MCP_BASE_COMMON_TOOLS.to_vec();
+    names.extend(BROWSER_TOOL_NAMES.iter().copied());
+    names
+}
 
 /// `pai_prompt` 的工具名：它不是真工具，description 本身就是本会话的 skill 清单，
 /// 调用只回一句人话（见 [`pai_mcp_prompt_tool_definition`] 与 `tools/call` 的短路）。
@@ -61,7 +69,7 @@ const PAI_MCP_MEMBER_DENIED_TOOLS: [&str; 1] = ["wrap_up"];
 /// 队长组直接复用 `TEAM_LEADER_TOOL_NAMES`（内置门控同一份名单），不另抄一份，
 /// 免得两边名单漂移。普通会话（`TeamToolRole::None`）只给共用组。
 fn pai_mcp_allowed_tool_names(role: TeamToolRole) -> Vec<&'static str> {
-    let mut names: Vec<&'static str> = PAI_MCP_COMMON_TOOLS.to_vec();
+    let mut names: Vec<&'static str> = pai_mcp_common_tools();
     match role {
         TeamToolRole::Leader => names.extend(TEAM_LEADER_TOOL_NAMES.iter().copied()),
         TeamToolRole::Member => {
@@ -670,9 +678,8 @@ mod pai_mcp_tool_server_tests {
     #[test]
     fn pai_mcp_whitelist_should_follow_role() {
         let leader = pai_mcp_allowed_tool_names(TeamToolRole::Leader);
-        for expected in PAI_MCP_COMMON_TOOLS
-            .iter()
-            .copied()
+        for expected in pai_mcp_common_tools()
+            .into_iter()
             .chain(TEAM_LEADER_TOOL_NAMES.iter().copied())
         {
             assert!(leader.contains(&expected), "队长应拿到 {expected}");
@@ -680,9 +687,8 @@ mod pai_mcp_tool_server_tests {
         assert!(!leader.contains(&"team_report"), "队长不应拿到队员组");
 
         let member = pai_mcp_allowed_tool_names(TeamToolRole::Member);
-        for expected in PAI_MCP_COMMON_TOOLS
-            .iter()
-            .copied()
+        for expected in pai_mcp_common_tools()
+            .into_iter()
             .filter(|name| *name != "wrap_up")
         {
             assert!(member.contains(&expected), "队员应拿到共用组 {expected}");
@@ -700,7 +706,14 @@ mod pai_mcp_tool_server_tests {
         );
 
         let plain = pai_mcp_allowed_tool_names(TeamToolRole::None);
-        assert_eq!(plain, PAI_MCP_COMMON_TOOLS.to_vec(), "普通会话只给共用组");
+        assert_eq!(plain, pai_mcp_common_tools(), "普通会话只给共用组");
+
+        for browser_tool in BROWSER_TOOL_NAMES {
+            assert!(
+                leader.contains(&browser_tool) && member.contains(&browser_tool),
+                "{browser_tool} 必须同时出现在队长与队员的 MCP 工具面"
+            );
+        }
 
         // 白名单外的名字两种身份都拿不到（code 工具、记忆、内部机制都在此列）。
         for denied in ["read", "exec", "remember", "recall", "config", "delegate"] {

@@ -121,8 +121,8 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
   const latestUserImages = ref<Array<{ mime: string; bytesBase64: string }>>([]);
   const latestOwnMessageAlignRequest = ref(0);
   const latestContextUsagePreview = ref<ContextUsageUpdatePayload | null>(null);
-  const clipboardImages = ref<Array<{ mime: string; bytesBase64: string; savedPath?: string }>>([]);
-  const queuedAttachmentNotices = ref<Array<{ id: string; fileName: string; path: string; mime: string }>>([]);
+  const clipboardImages = ref<Array<{ mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string }>>([]);
+  const queuedAttachmentNotices = ref<Array<{ id: string; fileName: string; path: string; mime: string; browserSourceKey?: string }>>([]);
   const allMessages = shallowRef<ChatMessage[]>([]);
   const status = ref("Ready.");
   const terminalApprovalQueue = ref<TerminalApprovalRequestPayload[]>([]);

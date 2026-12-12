@@ -214,6 +214,154 @@ fn receipt_ago_text(finished_at_ms: u64) -> String {
     }
 }
 
+/// 设备档的中文说法：回执里说「手机 / 平板 / 电脑」，不吐序列化枚举名。
+fn browser_device_label(device: &str) -> &str {
+    match device {
+        "phone" => "手机",
+        "tablet" => "平板",
+        "desktop" => "电脑",
+        other => other,
+    }
+}
+
+fn browser_color_scheme_label(scheme: &str) -> &str {
+    match scheme {
+        "light" => "浅色",
+        "dark" => "深色",
+        "noPreference" => "跟随系统",
+        other => other,
+    }
+}
+
+/// 页面标题与地址压成一行：标题取不到就只报地址，两边都空时明说「无」。
+fn browser_page_head(url: &str, title: &str) -> String {
+    match (title.trim().is_empty(), url.trim().is_empty()) {
+        (false, false) => format!("{url}「{}」", receipt_inline_text(title, 60)),
+        (false, true) => format!("「{}」", receipt_inline_text(title, 60)),
+        (true, false) => url.to_string(),
+        (true, true) => "无".to_string(),
+    }
+}
+
+/// 矩形压成「宽×高 @ (x,y)」：只报几何事实，不吐字段名。
+fn browser_rect_text(rect: &Value) -> String {
+    let axis = |key: &str| rect.get(key).and_then(Value::as_f64).unwrap_or(0.0);
+    format!(
+        "{:.0}×{:.0} @ ({:.0},{:.0})",
+        axis("width"),
+        axis("height"),
+        axis("x"),
+        axis("y")
+    )
+}
+
+/// 样式 / 属性对象压成一行 `k=v；k=v`；空对象返回空串，由调用方决定怎么说「无」。
+fn browser_map_entries(value: &Value) -> String {
+    let Value::Object(map) = value else {
+        return String::new();
+    };
+    map.iter()
+        .filter_map(|(key, item)| {
+            let text = tool_value_scalar_text(item);
+            (!text.is_empty()).then(|| format!("{key}={}", receipt_inline_text(&text, 60)))
+        })
+        .collect::<Vec<_>>()
+        .join("；")
+}
+
+/// 渲染 `browser_operate` 顶层 `profile` 字段：保留落盘元信息、top 10 热点（每行 ≤ 120 字符）
+/// 与同分母伪函数说明，不经过 `step.summary` 的 160 字符截断。
+fn append_browser_profile_receipt_lines(profile: &Value, lines: &mut Vec<String>) {
+    let path = value_string(profile, "path").unwrap_or_default();
+    let bytes = receipt_count(profile, "bytes");
+    let sample_count = receipt_count(profile, "sampleCount");
+    let duration_ms = receipt_count(profile, "durationMs");
+    let function_count = receipt_count(profile, "functionCount") as usize;
+    let source = value_string(profile, "source").unwrap_or_default();
+    let hotspots = receipt_array(profile, "hotspots");
+    let internal = receipt_array(profile, "internal");
+
+    // 摊平失败不吞数据：文件在盘上，只报路径与原因，别让模型以为这次采样白跑了。
+    // 走这条分支时统计项都是 0，所以不能复用下面那句带样本数的文案。
+    if let Some(warning) = value_string(profile, "parseWarning").filter(|text| !text.is_empty()) {
+        lines.push(format!(
+            "CPU 采样已保存到 {path}（{bytes} 字节）；需要下钻就读这份文件。"
+        ));        lines.push(format!(
+            "注意：热点汇总失败，本次只拿到原始采样文件。原因：{}",
+            receipt_inline_text(&warning, 200)
+        ));
+        return;
+    }
+
+    lines.push(format!(
+        "CPU 采样已保存到 {path}（{bytes} 字节，{sample_count} 个样本，耗时 {duration_ms}ms）；需要下钻就读这份文件。"
+    ));
+    if source == "hitCount" {
+        lines.push(
+            "注意：本次退化为 hitCount 估算模式（未拿到 samples 时序数组），耗时与占比精度低于 samples 模式，勿当精确值使用。"
+                .to_string(),
+        );
+    }
+
+    let shown = &hotspots[..hotspots.len().min(10)];
+    if shown.is_empty() {
+        lines.push("无有效业务函数热点样本。".to_string());
+    } else {
+        for item in shown {
+            let raw_name = value_string(item, "functionName")
+                .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+                .filter(|text| !text.is_empty())
+                .unwrap_or_else(|| "(anonymous)".to_string());
+            let line_no = item.get("line").and_then(Value::as_i64).unwrap_or(0);
+            let column_no = item.get("column").and_then(Value::as_i64).unwrap_or(0);
+            let line_label = match (line_no > 0, column_no > 0) {
+                (true, true) => format!("L{line_no}:{column_no}"),
+                (true, false) => format!("L{line_no}"),
+                (false, _) => "L?".to_string(),
+            };
+            let self_ms = item.get("selfMs").and_then(Value::as_f64).unwrap_or(0.0);
+            let self_pct = item
+                .get("selfPercent")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            let suffix = format!(" · {line_label} · self {self_ms:.1}ms · {self_pct:.1}%");
+            let max_name_chars = 120usize.saturating_sub(2 + suffix.chars().count());
+            let name = if raw_name.chars().count() > max_name_chars {
+                let keep = max_name_chars.saturating_sub(1);
+                let mut trimmed: String = raw_name.chars().take(keep).collect();
+                trimmed.push('…');
+                trimmed
+            } else {
+                raw_name
+            };
+            lines.push(format!("- {name}{suffix}"));
+        }
+    }
+
+    if function_count > shown.len() {
+        lines.push(format!(
+            "共 {function_count} 个业务函数，只列前 {} 个。",
+            shown.len()
+        ));
+    }
+
+    let internal_pct: f64 = internal
+        .iter()
+        .filter_map(|item| item.get("selfPercent").and_then(Value::as_f64))
+        .sum();
+    let internal_names: Vec<String> = internal
+        .iter()
+        .filter_map(|item| value_string(item, "functionName"))
+        .take(3)
+        .collect();
+    if internal_pct > 0.0 && !internal_names.is_empty() {
+        lines.push(format!(
+            "上面每条为 self 占比，分母是全部样本；余下 {internal_pct:.1}% 落在 {} 等内部项，不属任何业务函数。",
+            internal_names.join("/")
+        ));
+    }
+}
+
 fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
     match tool_name {
         "recall" => {
@@ -1118,6 +1266,320 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
         "image_generate" | "image_edit" | "image_to_video" => {
             value_string(value, "message").map(|message| message)
         }
+        // 浏览器工具面：回执只报「页面变成了什么 / 拿到什么 / 下一步怎么做」，
+        // 流式会话号、世代、图片 mime 与像素尺寸都是传输细节，一个字都不进正文。
+        "browser_operate" => {
+            let executed = receipt_count(value, "executedCount");
+            let steps = receipt_array(value, "steps");
+            let page = value.get("page").cloned().unwrap_or(Value::Null);
+            let url = value_string(&page, "url").unwrap_or_default();
+            let title = value_string(&page, "title").unwrap_or_default();
+            let device = value_string(&page, "device").unwrap_or_default();
+            let mut lines = vec![format!("浏览器脚本已执行 {executed} 行，全部成功。")];
+            lines.push(format!(
+                "当前页面：{}（{}档）",
+                browser_page_head(&url, &title),
+                browser_device_label(&device)
+            ));
+            for step in steps {
+                let line = step.get("line").and_then(Value::as_u64).unwrap_or(0);
+                let kind = value_string(step, "kind").unwrap_or_default();
+                let summary = value_string(step, "summary").unwrap_or_default();
+                lines.push(format!(
+                    "- 第 {line} 行 {kind}：{}",
+                    receipt_inline_text(&summary, 160)
+                ));
+            }
+            if let Some(in_script) = value_string(&page, "deviceInScript") {
+                lines.push(format!(
+                    "脚本内把设备档切成了{}：页面已重排，此前拿到的所有 uid 全部作废。",
+                    browser_device_label(&in_script)
+                ));
+            }
+            let screenshot_width = value.get("width").and_then(Value::as_u64);
+            let screenshot_height = value.get("height").and_then(Value::as_u64);
+            let screenshot_path =
+                value_string(value, "screenshotPath").filter(|path| !path.trim().is_empty());
+            if screenshot_path.is_some() || screenshot_width.is_some() {
+                let size = match (screenshot_width, screenshot_height) {
+                    (Some(width), Some(height)) => format!("（{width}×{height}）"),
+                    _ => String::new(),
+                };
+                let path_note = screenshot_path
+                    .map(|path| format!("，已存到 {path}"))
+                    .unwrap_or_default();
+                lines.push(format!(
+                    "最后一张截图已作为图片随回执发给你{size}{path_note}；脚本内更早的截图只留了存盘路径、没有发图，需要看中间状态就单独再截一张。"
+                ));
+            }
+            if let Some(profile) = value.get("profile").filter(|item| item.is_object()) {
+                append_browser_profile_receipt_lines(profile, &mut lines);
+            }
+            lines.push(
+                "下一步：要接着操作就先 browser_snapshot 重新拿 uid；页面或设备档一变，旧 uid 全部作废。"
+                    .to_string(),
+            );
+            Some(lines.join("\n"))
+        }
+        "browser_snapshot" => {
+            let url = value_string(value, "url").unwrap_or_default();
+            let title = value_string(value, "title").unwrap_or_default();
+            let node_count = receipt_count(value, "nodeCount");
+            let snapshot = value.get("snapshot").and_then(Value::as_str).unwrap_or_default();
+            let truncated = receipt_bool(value, "snapshotTruncated");
+            let mut lines = vec![format!("页面：{}", browser_page_head(&url, &title))];
+            if snapshot.trim().is_empty() {
+                lines.push("快照为空：没有一个可读节点，页面可能还没加载完或是空白页。".to_string());
+                lines.push(
+                    "下一步：先用 browser_operate 打开目标地址或等页面加载完成后再抓；不要把空快照当成页面没有内容。"
+                        .to_string(),
+                );
+                return Some(lines.join("\n"));
+            }
+            lines.push(if truncated {
+                format!("快照已截断：共 {node_count} 个节点，只保留了前 16000 字符。")
+            } else {
+                format!("快照完整：{node_count} 个节点。")
+            });
+            lines.push(snapshot.to_string());
+            lines.push(if truncated {
+                "下一步：不要整页重抓；改用 selector 或 uid 只抓目标子树。".to_string()
+            } else {
+                "下一步：从上面挑 uid 交给 browser_operate 或 browser_inspect；页面或设备档一变，uid 全部作废。"
+                    .to_string()
+            });
+            Some(lines.join("\n"))
+        }
+        "browser_inspect" => {
+            let tag = value_string(value, "tag").unwrap_or_default();
+            let uid = value_string(value, "uid");
+            let role = value_string(value, "role");
+            let label = value_string(value, "label");
+            let mut head = format!("元素：{tag}");
+            match (uid.as_deref(), role.as_deref()) {
+                (Some(uid), Some(role)) => head.push_str(&format!("（uid {uid}，role {role}）")),
+                (Some(uid), None) => head.push_str(&format!("（uid {uid}）")),
+                (None, Some(role)) => head.push_str(&format!("（role {role}）")),
+                (None, None) => {}
+            }
+            if let Some(label) = label.as_deref() {
+                head.push_str(&format!("「{}」", receipt_inline_text(label, 60)));
+            }
+            let text = value_string(value, "text").unwrap_or_else(|| "（空）".to_string());
+            let html = value_string(value, "outerHtml").unwrap_or_default();
+            let html_text = if html.is_empty() {
+                "（空）".to_string()
+            } else if receipt_bool(value, "htmlTruncated") {
+                format!(
+                    "{}（已截断到前 500 字符）",
+                    receipt_inline_text(&html, 500)
+                )
+            } else {
+                receipt_inline_text(&html, 500)
+            };
+            let styles = browser_map_entries(
+                value.get("styles").unwrap_or(&Value::Null),
+            );
+            let attributes = browser_map_entries(
+                value.get("attributes").unwrap_or(&Value::Null),
+            );
+            let lines = vec![
+                head,
+                format!("文本：{}", receipt_inline_text(&text, 300)),
+                format!(
+                    "位置：CSS 像素 {}；截图帧像素 {}",
+                    browser_rect_text(value.get("rect").unwrap_or(&Value::Null)),
+                    browser_rect_text(value.get("frameRect").unwrap_or(&Value::Null))
+                ),
+                format!("HTML：{html_text}"),
+                format!(
+                    "样式：{}",
+                    if styles.is_empty() { "无".to_string() } else { styles }
+                ),
+                format!(
+                    "属性：{}",
+                    if attributes.is_empty() {
+                        "无".to_string()
+                    } else {
+                        attributes
+                    }
+                ),
+                "下一步：用 uid 或 selector 直接操作；页面或设备档一变，uid 作废。".to_string(),
+            ];
+            Some(lines.join("\n"))
+        }
+        "browser_console_logs" => {
+            let entries = receipt_array(value, "entries");
+            if entries.is_empty() {
+                return Some(
+                    "控制台没有日志：当前会话缓冲里没有匹配条目。\n下一步：先触发页面动作或等加载完成后再查；空控制台不代表页面没问题。"
+                        .to_string(),
+                );
+            }
+            let mut lines = vec![format!("控制台日志 {} 条（按时间顺序）：", entries.len())];
+            for entry in entries {
+                let level = value_string(entry, "level").unwrap_or_else(|| "log".to_string());
+                let text = value_string(entry, "text").unwrap_or_default();
+                let mut line = format!("- [{level}] {}", receipt_inline_text(&text, 240));
+                if let Some(source) = value_string(entry, "source") {
+                    line.push_str(&format!("（{source}）"));
+                }
+                lines.push(line);
+            }
+            lines.push(
+                "下一步：先处理 error 与 warn；要追单条报错用 browser_network 看它对应的请求。"
+                    .to_string(),
+            );
+            Some(lines.join("\n"))
+        }
+        "browser_network" => {
+            // 取响应体与列请求是两套形状，靠 body 键区分。
+            if value.get("body").is_some() {
+                let body = value.get("body").and_then(Value::as_str).unwrap_or_default();
+                let truncated = receipt_bool(value, "responseTruncated");
+                let base64 = receipt_bool(value, "base64Encoded");
+                if base64 {
+                    return Some(
+                        "响应体是二进制内容（base64 编码），正文无法直接阅读。\n下一步：不要尝试解码猜内容；改看状态码、响应头或换文本类请求。"
+                            .to_string(),
+                    );
+                }
+                let mut lines = Vec::new();
+                if body.trim().is_empty() {
+                    lines.push("响应体为空：这条请求没有内容可读。".to_string());
+                } else {
+                    lines.push("响应体：".to_string());
+                    lines.push(body.to_string());
+                }
+                if truncated {
+                    lines.push("响应体已截断到前 8000 字符，后面还有内容。".to_string());
+                }
+                lines.push(
+                    "下一步：需要全文就换更小的请求或分段取；不要拿截断内容下结论。".to_string(),
+                );
+                return Some(lines.join("\n"));
+            }
+            let entries = receipt_array(value, "entries");
+            let total = receipt_count(value, "total").max(entries.len() as u64);
+            let returned = receipt_count(value, "returned").max(entries.len() as u64);
+            if entries.is_empty() {
+                return Some(
+                    "没有匹配的网络请求：当前会话缓冲为空。\n下一步：先触发页面加载或操作后再查；空列表不代表请求没发出去。"
+                        .to_string(),
+                );
+            }
+            let mut lines = vec![if total > returned {
+                format!("网络请求共 {total} 条，只列出最近 {returned} 条：")
+            } else {
+                format!("网络请求 {returned} 条：")
+            }];
+            for entry in entries {
+                let method = value_string(entry, "method").unwrap_or_default();
+                let url = value_string(entry, "url").unwrap_or_default();
+                let status = entry.get("status").and_then(Value::as_u64);
+                let network_failed = receipt_bool(entry, "networkFailed");
+                let http_failed = receipt_bool(entry, "httpFailed");
+                let mut line = format!("- {method} ");
+                if network_failed {
+                    line.push_str("网络失败 ");
+                } else if let Some(status) = status {
+                    line.push_str(&format!("{status} "));
+                } else {
+                    line.push_str("无状态码 ");
+                }
+                line.push_str(&receipt_inline_text(&url, 160));
+                if http_failed && !network_failed {
+                    line.push_str("（HTTP 失败）");
+                }
+                if let Some(error) = value_string(entry, "errorText") {
+                    line.push_str(&format!("：{}", receipt_inline_text(&error, 120)));
+                }
+                lines.push(line);
+            }
+            lines.push(if total > returned {
+                "更早的请求已滚出缓冲；要定位单条就把它的 requestId 传给 browser_network 取响应体。"
+                    .to_string()
+            } else {
+                "下一步：要看某条响应体就把它的 requestId 传给 browser_network；只看列表判断不了内容。"
+                    .to_string()
+            });
+            Some(lines.join("\n"))
+        }
+        "browser_set_device" => {
+            let device = value_string(value, "device").unwrap_or_default();
+            let width = value.get("width").and_then(Value::as_u64).unwrap_or(0);
+            let height = value.get("height").and_then(Value::as_u64).unwrap_or(0);
+            let scheme = value_string(value, "colorScheme").unwrap_or_default();
+            Some(format!(
+                "设备档已切到{}（{width}×{height}），配色{}。\n页面已按新档重排：此前拿到的所有 uid 全部作废，导航与点击前必须重新 browser_snapshot。",
+                browser_device_label(&device),
+                browser_color_scheme_label(&scheme)
+            ))
+        }
+        "browser_pick_element" => {
+            if !receipt_bool(value, "picked") {
+                return Some(
+                    value_string(value, "note").unwrap_or_else(|| {
+                        "该坐标上没有元素。\n下一步：先 browser_snapshot 定位元素，或换坐标重试。"
+                            .to_string()
+                    }),
+                );
+            }
+            let uid = value_string(value, "uid");
+            let html = value_string(value, "outerHtml").unwrap_or_default();
+            let mut lines = vec![match uid.as_deref() {
+                Some(uid) => format!("已选中元素，uid {uid}（可直接传给 browser_operate 或 browser_inspect）。"),
+                None => "已选中元素，但这个节点没有 uid，不能按 uid 寻址。".to_string(),
+            }];
+            lines.push(format!(
+                "位置：截图帧像素 {}",
+                browser_rect_text(value.get("frameRect").unwrap_or(&Value::Null))
+            ));
+            lines.push(format!(
+                "HTML：{}",
+                if html.is_empty() {
+                    "（空）".to_string()
+                } else if receipt_bool(value, "htmlTruncated") {
+                    format!(
+                        "{}（已截断到前 500 字符）",
+                        receipt_inline_text(&html, 500)
+                    )
+                } else {
+                    receipt_inline_text(&html, 500)
+                }
+            ));
+            if let Some(details) = value.get("details") {
+                let tag = value_string(details, "tag").unwrap_or_default();
+                let id = value_string(details, "id").unwrap_or_default();
+                let classes = receipt_array(details, "classes")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .filter(|item| !item.trim().is_empty())
+                    .collect::<Vec<_>>()
+                    .join(".");
+                let mut head = tag;
+                if !id.is_empty() {
+                    head.push_str(&format!("#{id}"));
+                }
+                if !classes.is_empty() {
+                    head.push_str(&format!(".{classes}"));
+                }
+                if !head.is_empty() {
+                    lines.push(format!("结构：{head}"));
+                }
+                if let Some(path) = value_string(details, "path") {
+                    lines.push(format!("路径：{path}"));
+                }
+            }
+            lines.push(match uid {
+                Some(_) => "下一步：直接用这个 uid 操作；页面或设备档一变，uid 作废。".to_string(),
+                None => {
+                    "下一步：这个节点没有 uid，改用 CSS 选择器操作；或先 browser_snapshot 找带 uid 的可点节点。"
+                        .to_string()
+                }
+            });
+            Some(lines.join("\n"))
+        }
         _ => None,
     }
 }
@@ -1310,6 +1772,10 @@ fn provider_tool_result_from_value(tool_name: &str, mut value: Value) -> Provide
         // 必须提取成 Image part 走图片通道，否则会被当作文本预算截断。
         // 文本/Office 模式的结果没有 parts，extract 返回空，行为不变。
         "read" => extract_forward_images_from_value(&value),
+        // browser_operate 的回包把脚本最后一张截图放在顶层
+        // {imageBase64, imageMime, width, height}，走同一套提取把图变成 Image part；
+        // 中间截图不进回执（executor 只保留最后一张），不会成倍消耗视觉 token。
+        "browser_operate" => extract_forward_images_from_value(&value),
         _ => Vec::new(),
     };
     if !images.is_empty() {
@@ -1675,6 +2141,335 @@ mod runtime_tool_result_tests {
         assert!(result.output.contains("next:2026-03-02T09:00:00+08:00"));
         assert!(!result.output.contains("{\""));
         assert!(!result.output.contains("dispatchMode:"));
+    }
+
+    #[test]
+    fn browser_operate_result_forwards_last_screenshot_as_image_part() {
+        // 真实回包：页面信息在嵌套 page 里、没有顶层 ok；截图字段只描述最后一张。
+        let result = provider_tool_result_from_value(
+            "browser_operate",
+            serde_json::json!({
+                "executedCount": 3,
+                "elapsedMs": 1200,
+                "steps": [
+                    {"line": 1, "kind": "navigate", "ok": true, "summary": "打开 https://example.com/"},
+                    {"line": 2, "kind": "click", "ok": true, "summary": "点击 link n3"},
+                    {"line": 3, "kind": "screenshot", "ok": true, "summary": "截图 1280x800，存盘 /tmp/a.png"}
+                ],
+                "page": {"url": "https://example.com/", "title": "Example Domain", "device": "desktop"},
+                "imageBase64": "data:image/png;base64,iVBORw0KGgo=",
+                "imageMime": "image/png",
+                "width": 1280,
+                "height": 800,
+                "screenshotPath": "/tmp/a.png",
+            }),
+        );
+
+        assert!(
+            !result.output.contains("iVBORw0KGgo="),
+            "截图 base64 不许留在正文：{}",
+            result.output
+        );
+        assert!(
+            result.output.contains("已执行 3 行"),
+            "要报实际执行行数：{}",
+            result.output
+        );
+        assert!(
+            result.output.contains("Example Domain")
+                && result.output.contains("https://example.com/"),
+            "正文要带页面地址与标题：{}",
+            result.output
+        );
+        assert!(
+            result.output.contains("最后一张截图已作为图片随回执发给你（1280×800）"),
+            "要说明最后一张截图已发图并带尺寸：{}",
+            result.output
+        );
+        assert!(
+            result.output.contains("/tmp/a.png"),
+            "已落盘的截图要带路径：{}",
+            result.output
+        );
+        assert!(
+            result.output.contains("更早的截图只留了存盘路径"),
+            "要提醒中间截图没有发图：{}",
+            result.output
+        );
+        for internal in [
+            "imageMime",
+            "imageBase64",
+            "pageUrl",
+            "pageTitle",
+            "sessionId",
+            "epoch",
+        ] {
+            assert!(
+                !result.output.contains(internal),
+                "回执泄露内部字段 {internal}：{}",
+                result.output
+            );
+        }
+        assert_eq!(result.parts.len(), 2);
+        match &result.parts[1] {
+            ProviderToolResultPart::Image {
+                mime,
+                data_base64,
+                width,
+                height,
+            } => {
+                assert_eq!(mime, "image/png");
+                assert_eq!(data_base64, "iVBORw0KGgo=");
+                assert_eq!((*width, *height), (1280, 800), "图片 part 要带真实像素尺寸");
+            }
+            other => panic!("expected image part, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn browser_set_device_receipt_should_warn_uid_invalidation_and_hide_stream_fields() {
+        let text = tool_receipt_text(
+            "browser_set_device",
+            &serde_json::json!({
+                "width": 390,
+                "height": 844,
+                "device": "phone",
+                "colorScheme": "dark",
+                "url": "",
+                "title": "",
+                "sessionId": "stream-1",
+                "epoch": 7,
+            }),
+        )
+        .expect("browser_set_device receipt");
+
+        assert!(text.contains("手机（390×844）"), "要报新档与像素尺寸：{text}");
+        assert!(text.contains("深色"), "要报配色：{text}");
+        assert!(
+            text.contains("uid 全部作废") && text.contains("重新 browser_snapshot"),
+            "换档必须提醒旧 uid 作废：{text}"
+        );
+        for internal in ["sessionId", "stream-1", "epoch"] {
+            assert!(!text.contains(internal), "回执泄露流式内部字段 {internal}：{text}");
+        }
+    }
+
+    #[test]
+    fn browser_snapshot_receipt_should_spell_out_empty_and_truncated() {
+        let empty = tool_receipt_text(
+            "browser_snapshot",
+            &serde_json::json!({
+                "url": "https://example.com/",
+                "title": "",
+                "nodeCount": 0,
+                "snapshotTruncated": false,
+                "snapshot": "",
+            }),
+        )
+        .expect("empty snapshot receipt");
+        assert!(empty.contains("快照为空"), "空快照必须明说：{empty}");
+        assert!(
+            empty.contains("把空快照当成页面没有内容"),
+            "空快照要给下一步判断：{empty}"
+        );
+
+        let truncated = tool_receipt_text(
+            "browser_snapshot",
+            &serde_json::json!({
+                "url": "https://example.com/",
+                "title": "Example Domain",
+                "nodeCount": 420,
+                "snapshotTruncated": true,
+                "snapshot": "n1 link \"Learn more\"",
+            }),
+        )
+        .expect("truncated snapshot receipt");
+        assert!(truncated.contains("n1 link"), "快照正文要保留：{truncated}");
+        assert!(truncated.contains("420 个节点"), "要报总节点数：{truncated}");
+        assert!(truncated.contains("快照已截断"), "截断必须明说：{truncated}");
+        assert!(
+            truncated.contains("selector 或 uid"),
+            "截断要给子树定位的纠偏：{truncated}"
+        );
+    }
+
+    #[test]
+    fn browser_network_receipt_should_explain_empty_truncation_and_binary_body() {
+        let empty = tool_receipt_text(
+            "browser_network",
+            &serde_json::json!({"total": 0, "returned": 0, "entries": []}),
+        )
+        .expect("empty network receipt");
+        assert!(
+            empty.contains("没有匹配的网络请求"),
+            "空网络列表必须明说：{empty}"
+        );
+        assert!(
+            empty.contains("空列表不代表请求没发出去"),
+            "空列表不能当成请求没发出：{empty}"
+        );
+
+        let truncated = tool_receipt_text(
+            "browser_network",
+            &serde_json::json!({
+                "total": 120,
+                "returned": 100,
+                "entries": [{
+                    "requestId": "r1",
+                    "method": "GET",
+                    "url": "https://example.com/",
+                    "status": 500,
+                    "statusText": "Internal Server Error",
+                    "type": "document",
+                    "mimeType": "text/html",
+                    "networkFailed": false,
+                    "httpFailed": true,
+                }],
+            }),
+        )
+        .expect("truncated network receipt");
+        assert!(
+            truncated.contains("共 120 条") && truncated.contains("最近 100 条"),
+            "总量大于返回量必须说明只列了尾部：{truncated}"
+        );
+        assert!(
+            truncated.contains("500") && truncated.contains("HTTP 失败"),
+            "HTTP 失败要标出来：{truncated}"
+        );
+
+        let binary = tool_receipt_text(
+            "browser_network",
+            &serde_json::json!({
+                "body": "AAAA",
+                "responseTruncated": false,
+                "base64Encoded": true,
+            }),
+        )
+        .expect("binary body receipt");
+        assert!(
+            binary.contains("二进制内容") && binary.contains("base64"),
+            "二进制响应体必须明说：{binary}"
+        );
+        assert!(
+            !binary.contains("AAAA"),
+            "二进制 base64 不许倒进正文：{binary}"
+        );
+    }
+
+    #[test]
+    fn browser_console_receipt_should_spell_out_empty_buffer() {
+        let text = tool_receipt_text(
+            "browser_console_logs",
+            &serde_json::json!({"count": 0, "entries": []}),
+        )
+        .expect("empty console receipt");
+        assert!(text.contains("控制台没有日志"), "空控制台必须明说：{text}");
+        assert!(
+            text.contains("不代表页面没问题"),
+            "空控制台不能当成页面没问题：{text}"
+        );
+    }
+
+    #[test]
+    fn browser_operate_profile_receipt_should_render_hotspots_internal_and_degraded_source() {
+        let long_name = "fn_".to_string() + &"a".repeat(160);
+        let mut hotspots = vec![
+            serde_json::json!({
+                "functionName": long_name,
+                "url": "http://localhost:5173/MainLayout.vue",
+                "line": 142,
+                "selfMs": 318.4,
+                "selfPercent": 25.8
+            }),
+            serde_json::json!({
+                "functionName": "(anonymous)",
+                "url": "",
+                "line": 0,
+                "selfMs": 12.0,
+                "selfPercent": 1.0
+            }),
+        ];
+        for idx in 2..12 {
+            hotspots.push(serde_json::json!({
+                "functionName": format!("helper_{idx}"),
+                "url": "http://localhost:5173/app.ts",
+                "line": idx + 10,
+                "selfMs": 5.0,
+                "selfPercent": 0.5
+            }));
+        }
+
+        let text = tool_receipt_text(
+            "browser_operate",
+            &serde_json::json!({
+                "executedCount": 4,
+                "elapsedMs": 1300,
+                "steps": [
+                    {"line": 1, "kind": "profile_start", "ok": true, "summary": "已启动 CPU 采样"},
+                    {"line": 2, "kind": "click", "ok": true, "summary": "点击 button"},
+                    {"line": 3, "kind": "profile_stop", "ok": true, "summary": "采样 1234ms、482 个样本、热点见 profile 字段"}
+                ],
+                "page": {"url": "http://localhost:5173/", "title": "Story", "device": "desktop"},
+                "profile": {
+                    "path": "E:/data/downloads/browser-profiles/profile-051234.cpuprofile",
+                    "bytes": 184320,
+                    "sampleCount": 482,
+                    "durationMs": 1234,
+                    "sampleIntervalMs": 2.56,
+                    "functionCount": 25,
+                    "source": "samples",
+                    "hotspots": hotspots,
+                    "internal": [
+                        {"functionName": "(idle)", "url": "", "line": 0, "selfMs": 700.0, "selfPercent": 56.7},
+                        {"functionName": "(program)", "url": "", "line": 0, "selfMs": 100.0, "selfPercent": 8.1}
+                    ]
+                }
+            }),
+        )
+        .expect("browser_operate profile receipt");
+
+        assert!(text.contains("profile-051234.cpuprofile"), "{text}");
+        assert!(text.contains("184320 字节") && text.contains("482 个样本") && text.contains("1234ms"), "{text}");
+        assert!(text.contains("需要下钻就读这份文件"), "{text}");
+        assert!(text.contains("共 25 个业务函数，只列前 10 个"), "{text}");
+        assert!(text.contains("分母是全部样本；余下 64.8% 落在 (idle)/(program) 等内部项"), "{text}");
+        assert!(!text.contains("helper_10") && !text.contains("helper_11"), "超出 top 10 不许出现：{text}");
+        assert!(!text.contains("hitCount"), "samples 模式不应出现降级告警：{text}");
+        for line in text.lines().filter(|l| l.starts_with("- fn_") || l.starts_with("- (anonymous)") || l.starts_with("- helper_")) {
+            assert!(
+                line.chars().count() <= 120,
+                "热点行超过 120 字符（{}）：{line}",
+                line.chars().count()
+            );
+        }
+        assert!(text.contains("L142 · self 318.4ms · 25.8%"), "{text}");
+        assert!(text.contains("L? · self 12.0ms · 1.0%"), "{text}");
+
+        let degraded = tool_receipt_text(
+            "browser_operate",
+            &serde_json::json!({
+                "executedCount": 2,
+                "elapsedMs": 200,
+                "steps": [],
+                "page": {"url": "http://localhost:5173/", "title": "Story", "device": "desktop"},
+                "profile": {
+                    "path": "E:/data/downloads/browser-profiles/profile-051235.cpuprofile",
+                    "bytes": 1024,
+                    "sampleCount": 10,
+                    "durationMs": 50,
+                    "sampleIntervalMs": 5.0,
+                    "functionCount": 1,
+                    "source": "hitCount",
+                    "hotspots": [
+                        {"functionName": "onClick", "url": "http://localhost:5173/a.js", "line": 9, "selfMs": 50.0, "selfPercent": 100.0}
+                    ],
+                    "internal": []
+                }
+            }),
+        )
+        .expect("hitCount receipt");
+        assert!(degraded.contains("hitCount"), "hitCount 退化模式必须标明：{degraded}");
+        assert!(!degraded.contains("只列前"), "未截断时不出现截断提示：{degraded}");
     }
 
     #[test]

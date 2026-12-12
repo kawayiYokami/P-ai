@@ -2517,6 +2517,10 @@ const TRANSPORT_NOTIFICATION_EVENT_ALIASES: Record<string, string | string[]> = 
   "gitPanel.watchChanged": "easy-call:git-panel-changed",
   // 自动化清单被重读（文件改了、启动加载完）：带上 conversationId，前端据此重拉该会话的任务列表
   "automation.updated": "easy-call:automation-updated",
+  // 内置浏览器截图帧：后端每秒一拍、画面或光标变了才推，受众只投对话页
+  "browser.screenshot": "llm-browser:screenshot",
+  // 内置浏览器生命周期快照：面板只跟这份状态走，不再自己起浏览器
+  "browser.state": "llm-browser:state",
 };
 
 const localTransportNotificationHandlers = new Map<string, Set<(payload: unknown) => void>>();

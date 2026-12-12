@@ -763,4 +763,29 @@ describe("useConversationViewRuntime", () => {
     });
     scope.stop();
   });
+
+  it("按来源键删附件：图与元素信息 md 共用一键时两份都删，别人的不动", async () => {
+    invokeTauriMock.mockResolvedValueOnce({
+      conversationId: "conversation-a",
+      messages: [message("assistant-1", "历史正文")],
+      runtimeState: "idle",
+      shouldBindStream: false,
+    });
+    const { runtime, scope } = await createRuntime("conversation-a");
+    await vi.waitFor(() => expect(runtime.allMessages.value).toHaveLength(1));
+
+    runtime.clipboardImages.value.push(
+      { mime: "image/webp", bytesBase64: "crop", browserSourceKey: "browser-annotation-1" },
+      { mime: "image/webp", bytesBase64: "other", browserSourceKey: "browser-annotation-2" },
+    );
+    runtime.queuedAttachmentNotices.value.push(
+      { id: "notice-1", fileName: "info.md", path: "C:/tmp/info.md", mime: "text/markdown", browserSourceKey: "browser-annotation-1" },
+    );
+
+    runtime.removeClipboardImageBySourceKey("browser-annotation-1");
+
+    expect(runtime.clipboardImages.value.map((item) => item.browserSourceKey)).toEqual(["browser-annotation-2"]);
+    expect(runtime.queuedAttachmentNotices.value).toHaveLength(0);
+    scope.stop();
+  });
 });

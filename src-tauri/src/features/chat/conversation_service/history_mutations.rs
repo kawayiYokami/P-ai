@@ -99,6 +99,8 @@ impl ConversationServiceV2 {
 
         // 会话没了，它的自动化脚本一并停机：不留后台进程。
         conversation_automation_stop(normalized_conversation_id);
+        // 会话删除后实例条目一并消失：关闭进程并移除登记，别的会话实例不动。
+        crate::browser::schedule_remove_if_owned(normalized_conversation_id);
 
         if preparation.should_create_system_notification {
             let system_notification = build_system_notification_conversation_record();

@@ -4,7 +4,7 @@ import type { GalleryEntry } from "./types";
 
 /**
  * 组件库的 key 与文件名是对外约定：`?key=xxx` 直达、无头截图任务、文档里写的
- * 「打开 ?key=xxx 看现象」全都照抄它。所以这里把 49 个 key 钉死——
+ * 「打开 ?key=xxx 看现象」全都照抄它。所以这里把 key 集合钉死——
  * 改名或漏搬会在测试里当场变红，而不是等某天截图任务拍到一张空白页才发现。
  */
 const BASELINE_KEYS = [
@@ -46,6 +46,8 @@ const BASELINE_KEYS = [
   "team-member-tiles",
   "delegates",
   "chat-home",
+  "browser-preview-panel",
+  "browser-preview-floating-bar",
   "skill-managed",
   "kanban-board",
   "kanban-card",

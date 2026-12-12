@@ -12268,6 +12268,22 @@
     }
 
     #[test]
+    fn browser_tool_rule_should_cover_selection_and_uid_lifetime() {
+        let joined = tool_rule_text("browser", ToolRuleOptions::default());
+
+        assert!(
+            joined.contains("fetch"),
+            "选型要写清 fetch 与 browser_* 的分界：{joined}"
+        );
+        assert!(joined.contains("uid"), "要写 uid 的生命周期：{joined}");
+        assert!(joined.contains("串行"), "要写串行不变量：{joined}");
+        assert!(
+            joined.contains("截图"),
+            "要写截图的用户可见面：{joined}"
+        );
+    }
+
+    #[test]
     fn empty_tool_rule_file_should_produce_no_line() {
         // 内容文件留空，就代表这个工具不注入任何陈列。
         for tool_id in ["get_session", "inform_session"] {
@@ -22116,6 +22132,18 @@
             ("team_read", json!({"ok": true, "role": "r", "conversationId": "c", "limit": 3, "returnedCount": 1, "bodyMessageCount": 1, "hasMore": false, "messages": [{"id": "m", "role": "assistant", "createdAt": "t", "hasBody": true, "summary": "摘要"}], "notes": []})),
             ("plan", json!({"action": "present", "path": ".pai/plan/x.md", "should_stop_tool_loop": true, "auto_approved": false, "active_plan_recorded": true, "active_plan_completed": false, "plan_mode_closed": false})),
             ("contact_send_files", json!({"ok": true, "action": "send_files", "done": false, "continue": true, "stop_tool_loop": false, "channel_id": "ch", "contact_id": "ct", "contact_name": "n", "contact_type": "private", "platform_message_id": "p", "file_count": 1})),
+            ("browser_operate", json!({"executedCount": 2, "elapsedMs": 500, "steps": [{"line": 1, "kind": "navigate", "ok": true, "summary": "打开 https://example.com/"}, {"line": 2, "kind": "click", "ok": true, "summary": "点击 link n3"}], "page": {"url": "https://example.com/", "title": "Example Domain", "device": "desktop"}})),
+            ("browser_operate", json!({"executedCount": 3, "elapsedMs": 1200, "steps": [{"line": 1, "kind": "profile_start", "ok": true, "summary": "已启动 CPU 采样"}, {"line": 2, "kind": "click", "ok": true, "summary": "点击 button"}, {"line": 3, "kind": "profile_stop", "ok": true, "summary": "采样 800ms、200 个样本、热点见 profile 字段"}], "page": {"url": "https://example.com/", "title": "Example Domain", "device": "desktop"}, "profile": {"path": "E:/tmp/profile-050000.cpuprofile", "bytes": 4096, "sampleCount": 200, "durationMs": 800, "sampleIntervalMs": 4.0, "functionCount": 1, "source": "samples", "hotspots": [{"functionName": "onClick", "url": "https://example.com/app.js", "line": 12, "selfMs": 240.0, "selfPercent": 30.0}], "internal": [{"functionName": "(idle)", "url": "", "line": 0, "selfMs": 560.0, "selfPercent": 70.0}]}})),
+            ("browser_set_device", json!({"width": 390, "height": 844, "device": "phone", "colorScheme": "dark", "url": "", "title": "", "sessionId": "stream-1", "epoch": 7})),
+            ("browser_snapshot", json!({"url": "https://example.com/", "title": "Example Domain", "nodeCount": 3, "snapshotTruncated": false, "snapshot": "n1 link \"Learn more\""})),
+            ("browser_snapshot", json!({"url": "https://example.com/", "title": "", "nodeCount": 0, "snapshotTruncated": false, "snapshot": ""})),
+            ("browser_inspect", json!({"tag": "p", "uid": "n3", "role": "paragraph", "label": "Example Domain", "text": "Example Domain", "outerHtml": "<p>Example Domain</p>", "htmlTruncated": false, "rect": {"x": 0.0, "y": 0.0, "width": 100.0, "height": 20.0}, "frameRect": {"x": 0.0, "y": 0.0, "width": 100.0, "height": 20.0}, "styles": {"color": "rgb(0, 0, 0)"}, "attributes": {}})),
+            ("browser_console_logs", json!({"count": 1, "entries": [{"level": "error", "text": "boom", "ts": 1.5, "source": "console-api"}]})),
+            ("browser_console_logs", json!({"count": 0, "entries": []})),
+            ("browser_network", json!({"total": 1, "returned": 1, "entries": [{"requestId": "r1", "method": "GET", "url": "https://example.com/", "status": 200, "statusText": "OK", "type": "document", "mimeType": "text/html", "networkFailed": false, "httpFailed": false}]})),
+            ("browser_network", json!({"body": "响应体片段", "responseTruncated": false, "base64Encoded": false})),
+            ("browser_pick_element", json!({"picked": true, "uid": "n3", "frameRect": {"x": 0.0, "y": 0.0, "width": 10.0, "height": 10.0}, "frameRectUnit": "帧像素（左上角为原点），与 screenshot 截图同坐标系", "htmlTruncated": false, "outerHtml": "<p>x</p>"})),
+            ("browser_pick_element", json!({"picked": false, "note": "帧坐标 (1, 1) 上没有元素。\n下一步：换一个位置再点一次。"})),
         ]
     }
 

@@ -165,6 +165,12 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("input-panel-queue", "InputPanelQueue", "待发送队列", "chat/components/input-panel/InputPanelQueueDemo.vue", () =>
         import("../chat/components/input-panel/InputPanelQueueDemo.vue"),
       ),
+      entry("browser-preview-panel", "BrowserPreviewPanel", "内置浏览器面板", "chat/components/preview/BrowserPreviewPanelDemo.vue", () =>
+        import("../chat/components/preview/BrowserPreviewPanelDemo.vue"),
+      ),
+      entry("browser-preview-floating-bar", "BrowserPreviewFloatingBar", "浏览器悬浮操作条", "chat/components/preview/BrowserPreviewFloatingBarDemo.vue", () =>
+        import("../chat/components/preview/BrowserPreviewFloatingBarDemo.vue"),
+      ),
       entry("prompt-preview", "PromptPreviewDialog", "提示词预览", "chat/components/prompt-preview/PromptPreviewDemo.vue", () =>
         import("../chat/components/prompt-preview/PromptPreviewDemo.vue"),
       ),
@@ -188,6 +194,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       ),
       entry("chat-home", "ChatHomePanel", "首页磁贴", "chat/components/ChatHomePanelDemo.vue", () =>
         import("../chat/components/ChatHomePanelDemo.vue"),
+      ),
+      entry("home-browser-card", "HomeBrowserCard", "浏览器磁贴", "chat/components/chat-home/HomeBrowserCardDemo.vue", () =>
+        import("../chat/components/chat-home/HomeBrowserCardDemo.vue"),
       ),
       entry("kanban-card", "HomeKanbanCard", "看板磁贴", "demos/KanbanCardDemo.vue", () =>
         import("./demos/KanbanCardDemo.vue"),

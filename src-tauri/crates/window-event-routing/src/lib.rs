@@ -87,6 +87,10 @@ const EVENT_AUDIENCES: &[(&str, WindowAudience)] = &[
     ("easy-call:kanban-updated", WindowAudience::Chat),
     ("easy-call:agent-work-start", WindowAudience::Chat),
     ("easy-call:agent-work-stop", WindowAudience::Chat),
+    // 内置浏览器截图帧：浏览器面板挂在对话页，每帧只推给 chat。
+    ("llm-browser:screenshot", WindowAudience::Chat),
+    // 内置浏览器生命周期快照：只有对话页的面板跟随（空态、出图、切档）。
+    ("llm-browser:state", WindowAudience::Chat),
     // 第 3 批：多窗口事件。每条都要能回答「这个窗口为什么要收」。
     // 远程 IM 仪表盘的唯一消费者在对话页（ChatView 的侧栏）。
     ("easy-call:remote-im-contact-dashboard-updated", WindowAudience::Chat),
@@ -265,6 +269,14 @@ mod tests {
     fn undeclared_event_should_not_resolve() {
         assert_eq!(audience_for_event("easy-call:not-declared"), None);
         assert_eq!(audience_for_event(""), None);
+    }
+
+    #[test]
+    fn browser_state_event_should_target_chat_only() {
+        assert_eq!(
+            audience_for_event("llm-browser:state"),
+            Some(WindowAudience::Chat)
+        );
     }
 
     #[test]

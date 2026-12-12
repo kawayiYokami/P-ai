@@ -208,6 +208,8 @@ pub(crate) async fn batch_archive_conversations_inner(
                         latest_active_conversation_id =
                             Some(archive_result.active_conversation_id.clone());
                         if !archive_result.already_archived {
+                            // 归档等同会话结束：关闭本会话启动的内置浏览器实例。
+                            crate::browser::schedule_close_if_owned(&source.id);
                             accepted.push(BatchArchiveAcceptedConversation {
                                 conversation_id: source.id,
                                 effective_agent_id,

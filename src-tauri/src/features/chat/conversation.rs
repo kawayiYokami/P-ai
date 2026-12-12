@@ -340,6 +340,52 @@ fn conversation_is_local_main_chat(conversation: &Conversation) -> bool {
         && !conversation_is_remote_im_contact(conversation)
 }
 
+/// 浏览器实例键：主会话取自身，队员会话取所属队长；其余会话返回 `None`。
+///
+/// 队员身份优先取建队时写入的 `team.membership.leader_conversation_id`；存量数据缺该
+/// 字段时按根会话兜底。两条路径用同一套校验：队长必须存在、是普通会话，且本会话仍
+/// 在队长名册里处于 active。返回 `None` 表示该会话不授浏览器工具，调用方必须报错，
+/// 不得回落到任何默认实例。
+pub(crate) fn browser_instance_key_for_conversation(
+    state: &AppState,
+    conversation_id: &str,
+) -> Option<String> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return None;
+    }
+    let meta = conversation_service_v2()
+        .get_conversation_meta(state, conversation_id)
+        .ok()?;
+    if meta.conversation_kind.trim() == CONVERSATION_KIND_CHAT {
+        return Some(meta.id.trim().to_string());
+    }
+    let leader = meta
+        .team
+        .membership
+        .as_ref()
+        .map(|membership| membership.leader_conversation_id.trim().to_string())
+        .filter(|leader| !leader.is_empty())
+        .or_else(|| {
+            meta.root_conversation_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|root| !root.is_empty() && *root != conversation_id)
+                .map(str::to_string)
+        })?;
+    let leader_meta = conversation_service_v2()
+        .get_conversation_meta(state, &leader)
+        .ok()?;
+    if leader_meta.conversation_kind.trim() != CONVERSATION_KIND_CHAT {
+        return None;
+    }
+    let is_active_member = leader_meta.team.members.iter().any(|member| {
+        member.conversation_id.trim() == conversation_id
+            && member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE
+    });
+    is_active_member.then_some(leader)
+}
+
 /// 是否可作为分支、复制等会话操作的源：未归档的本地普通会话。
 /// 追问（side_chat）不出现在前台列表，但仍由普通 Conversation runtime 处理，因此与普通会话同等可作源。
 fn conversation_is_unarchived_local_normal_chat(conversation: &Conversation) -> bool {
@@ -3102,6 +3148,7 @@ const TOOL_RULE_FILE_EDIT_MD: &str = include_str!("../../../resources/prompts/to
 const TOOL_RULE_QUESTION_MD: &str = include_str!("../../../resources/prompts/tools/question.md");
 const TOOL_RULE_CONTACT_MD: &str = include_str!("../../../resources/prompts/tools/contact.md");
 const TOOL_RULE_PLAN_MD: &str = include_str!("../../../resources/prompts/tools/plan.md");
+const TOOL_RULE_BROWSER_MD: &str = include_str!("../../../resources/prompts/tools/browser.md");
 
 /// 工具规则块的选项：只影响文案里加不加环境相关的那几句。
 #[derive(Default, Clone, Copy)]
@@ -3180,6 +3227,7 @@ fn build_builtin_tool_rule_block(tool_id: &str, options: ToolRuleOptions) -> Vec
         "write" | "delete" | "update" | "move" | "file_edit" => {
             tool_rule_lines(TOOL_RULE_FILE_EDIT_MD)
         }
+        "browser" => tool_rule_lines(TOOL_RULE_BROWSER_MD),
         _ => Vec::new(),
     }
 }
@@ -3213,7 +3261,7 @@ fn build_system_tools_rule_blocks(
     let current_agent = agent_by_id(agents, current_agent_id);
     let options = ToolRuleOptions { rg_installed };
     let mut blocks = Vec::<(String, String)>::new();
-    for rule_id in ["delegate", "timer", "exec", "file_edit"] {
+    for rule_id in ["delegate", "timer", "exec", "file_edit", "browser"] {
         let rule_enabled = builtin_tool_ids_for_prompt_rule(rule_id)
             .into_iter()
             .any(|tool_id| agent_builtin_tool_enabled(current_agent, tool_id));

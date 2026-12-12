@@ -31,8 +31,8 @@ type UseChatMediaOptions = {
   activeChatApiConfig: ComputedRef<ApiConfigItem | null>;
   hasVisionFallback: ComputedRef<boolean>;
   chatInput: Ref<string>;
-  clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string }>>;
-  queuedAttachmentNotices: Ref<Array<{ id: string; fileName: string; path: string; mime: string }>>;
+  clipboardImages: Ref<Array<{ mime: string; bytesBase64: string; savedPath?: string; browserSourceKey?: string }>>;
+  queuedAttachmentNotices: Ref<Array<{ id: string; fileName: string; path: string; mime: string; browserSourceKey?: string }>>;
 };
 
 export function useChatMedia(options: UseChatMediaOptions) {
@@ -87,18 +87,40 @@ export function useChatMedia(options: UseChatMediaOptions) {
     return out;
   }
 
-  function applyQueuedAttachmentResult(queued: AttachmentReceipt, apiConfig: ApiConfigItem) {
+  function applyQueuedAttachmentResult(queued: AttachmentReceipt, apiConfig: ApiConfigItem, browserSourceKey?: string) {
     return sharedApplyQueuedAttachmentResult(queued, apiConfig, {
       setChatError: options.setChatError,
       setStatusError: options.setStatusError,
       clipboardImages: options.clipboardImages,
       queuedAttachmentNotices: options.queuedAttachmentNotices,
       hasVisionFallback: options.hasVisionFallback.value,
-    });
+    }, browserSourceKey);
   }
 
   async function queueInlineBrowserFile(file: File, _mime: string): Promise<AttachmentReceipt> {
     return await ingestAttachment({ kind: "browser-file", file });
+  }
+
+  /**
+   * 外部面板（内置浏览器预览）已经画好的图片直接入队。
+   * 与粘贴/拖拽共用同一条 ingest → applyQueuedAttachmentResult 链路，视觉能力判定也走同一处。
+   * 返回是否真的进了队列，调用方据此决定要不要提示用户。
+   */
+  async function queueImageAttachment(file: File, browserSourceKey?: string): Promise<boolean> {
+    const apiConfig = options.activeChatApiConfig.value;
+    if (!apiConfig) {
+      // 没配模型时入不了队：必须说出来，用户刚选中元素正等着附件出现，静默失败会以为选中没生效。
+      options.setStatusError("status.pasteImageReadFailed", new Error("当前会话未配置可用模型，无法添加附件"));
+      return false;
+    }
+    try {
+      const queued = await ingestAttachment({ kind: "browser-file", file });
+      applyQueuedAttachmentResult(queued, apiConfig, browserSourceKey);
+      return true;
+    } catch (error) {
+      options.setStatusError("status.pasteImageReadFailed", error);
+      return false;
+    }
   }
 
   function onPaste(event: ClipboardEvent) {
@@ -227,6 +249,27 @@ export function useChatMedia(options: UseChatMediaOptions) {
     options.clipboardImages.value.splice(index, 1);
   }
 
+  /**
+   * 按来源键删附件：画布反选/撤销/清空时用。
+   * 一次选中会入两份附件（裁片图 + 元素信息 md）共用同一个键，且落点随模型能力在
+   * 图片附件与普通文件通知之间分流（无视觉时图也走通知），所以两个清单都要扫、
+   * 同一清单里命中的全部删——只删第一条或命中图片就 return 都会留下一份孤儿附件。
+   */
+  function removeClipboardImageBySourceKey(sourceKey: string) {
+    const key = String(sourceKey || "").trim();
+    if (!key) return;
+    for (let index = options.clipboardImages.value.length - 1; index >= 0; index -= 1) {
+      if (options.clipboardImages.value[index].browserSourceKey === key) {
+        options.clipboardImages.value.splice(index, 1);
+      }
+    }
+    for (let index = options.queuedAttachmentNotices.value.length - 1; index >= 0; index -= 1) {
+      if (options.queuedAttachmentNotices.value[index].browserSourceKey === key) {
+        options.queuedAttachmentNotices.value.splice(index, 1);
+      }
+    }
+  }
+
   async function cleanupChatMedia() {
     await hotkeyRecordTest.cleanupHotkeyRecordTest();
     mediaDragActive.value = false;
@@ -249,7 +292,9 @@ export function useChatMedia(options: UseChatMediaOptions) {
     onTransportFileDrop,
     applyQueuedAttachmentResult,
     queueTextAttachment,
+    queueImageAttachment,
     removeClipboardImage,
+    removeClipboardImageBySourceKey,
     startHotkeyRecordTest: hotkeyRecordTest.startHotkeyRecordTest,
     stopHotkeyRecordTest: hotkeyRecordTest.stopHotkeyRecordTest,
     playHotkeyRecordTest: hotkeyRecordTest.playHotkeyRecordTest,

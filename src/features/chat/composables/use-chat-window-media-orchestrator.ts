@@ -160,6 +160,7 @@ export function useChatWindowMediaOrchestrator(bindings: Record<string, any>) {
     onDrop: chatMedia.onDrop,
     onTransportFileDrop: chatMedia.onTransportFileDrop,
     removeClipboardImage: chatMedia.removeClipboardImage,
+    removeClipboardImageBySourceKey: chatMedia.removeClipboardImageBySourceKey,
     startHotkeyRecordTest: chatMedia.startHotkeyRecordTest,
     stopHotkeyRecordTest: chatMedia.stopHotkeyRecordTest,
     playHotkeyRecordTest: chatMedia.playHotkeyRecordTest,
@@ -167,6 +168,8 @@ export function useChatWindowMediaOrchestrator(bindings: Record<string, any>) {
     cleanupChatMedia: chatMedia.cleanupChatMedia,
     removeQueuedAttachmentNotice: attachmentPicker.removeQueuedAttachmentNotice,
     pickChatAttachments: attachmentPicker.pickChatAttachments,
+    // 内置浏览器预览把画好的标注图塞进同一个附件队列
+    queueImageAttachment: chatMedia.queueImageAttachment,
     attachToolReviewReport: attachmentActions.attachToolReviewReport,
   };
 }

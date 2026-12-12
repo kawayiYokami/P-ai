@@ -899,6 +899,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "browser-tools"
+version = "0.1.0"
+dependencies = [
+ "llm-browser",
+ "log",
+ "serde_json",
+ "time",
+ "tokio",
+]
+
+[[package]]
 name = "bs58"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2021,6 +2032,7 @@ dependencies = [
  "atspi",
  "axum",
  "base64 0.23.1",
+ "browser-tools",
  "bstr",
  "chardetng",
  "chrono",
@@ -2043,6 +2055,7 @@ dependencies = [
  "jsonc-parser",
  "libc",
  "litchi",
+ "llm-browser",
  "log",
  "md5",
  "notify",
@@ -4702,6 +4715,21 @@ name = "litemap"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
+
+[[package]]
+name = "llm-browser"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "gif",
+ "image",
+ "libc",
+ "log",
+ "serde",
+ "serde_json",
+ "tokio",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "lock_api"

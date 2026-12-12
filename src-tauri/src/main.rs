@@ -49,6 +49,10 @@ include!("features/core/domain.rs");
 include!("features/core/time_semantics.rs");
 include!("features/core/parallelism.rs");
 
+// 内置浏览器命令薄壳：新功能域走真模块，不再 include! 进单编译单元（R1）。
+#[path = "features/browser.rs"]
+mod browser;
+
 // ==================== 配置与存储 ====================
 include!("features/config/storage_and_stt.rs");
 include!("features/config/config_files.rs");
@@ -1312,6 +1316,19 @@ fn main() {
         )
         .manage(state)
         .manage(ide_context_runtime)
+        // 窗口销毁即退订推流：进程与页面保留，最后一个订阅者离开才停 screencast。
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::Destroyed = event {
+                let label = window.label().to_string();
+                if let Some(registry) = llm_browser::registry() {
+                    tauri::async_runtime::spawn(async move {
+                        for manager in registry.managers() {
+                            manager.unsubscribe(&label).await;
+                        }
+                    });
+                }
+            }
+        })
         .setup(move |app| {
             let app_handle = app.handle().clone();
             // 日志插件的 logger 在插件 setup 阶段已装好：先把启动期积压的日志补写出去，
@@ -1402,6 +1419,39 @@ fn main() {
                 .backend_ready
                 .store(true, std::sync::atomic::Ordering::Release);
             runtime_log_info(format!("[系统] 启动 后端已就绪（阶段 1 完成）"));
+
+            // 内置浏览器只登记实例根目录，首次使用才拉起会话自己的进程；
+            // 退出时由 RunEvent 钩子逐实例优雅关闭。
+            let browser_profile_root = app_layout_browser_instance_root(
+                &app_handle.state::<AppState>().data_path,
+            );
+            let browser_registry = llm_browser::init(browser_profile_root.clone());
+            // 状态事件只在对话页有消费者；未在受众表声明的事件会退回广播，这里显式声明。
+            let state_app = app_handle.clone();
+            browser_registry.set_state_sink(std::sync::Arc::new(move |snapshot| {
+                window_event_routing::emit_to_audience(
+                    &state_app,
+                    browser::LLM_BROWSER_STATE_EVENT,
+                    snapshot,
+                );
+            }));
+            // 进程数上限与关闭通知都由主 crate 注入：`llm-browser` 不反向依赖调度与队列。
+            // 上限与调度/记忆 worker 共用同一份进程级并发口径。
+            browser_registry.set_process_limit(cpu_concurrency_limit());
+            let closed_notice_state = app_handle.state::<AppState>().inner().clone();
+            browser_registry.set_on_instance_closed(std::sync::Arc::new(move |notice| {
+                let state = closed_notice_state.clone();
+                // 提醒入队会碰会话队列与历史落盘，放到阻塞线程池，不占异步 worker。
+                tauri::async_runtime::spawn_blocking(move || {
+                    browser::deliver_instance_closed_notice(&state, &notice);
+                });
+            }));
+            runtime_log_info(format!(
+                "[系统] 启动 内置浏览器实例根目录已登记={}",
+                browser_profile_root.display()
+            ));
+            // 后台维护：逐实例清理超时订阅者（面板无人可见）并回收空闲进程。
+            tauri::async_runtime::spawn(browser_registry.clone().run_maintenance());
 
             // PAI 工具的 HTTP MCP 端点：进程内起、只监听回环，坐标登记后供外部智能体那一轮拼 URL。
             // 起不来只影响队伍工具挂载，不阻断启动，所以单独一个任务、失败只记日志。
@@ -1848,13 +1898,52 @@ fn main() {
             commands::skill_open_workspace_dir,
             commands::skill_open_item_dir,
             commands::mcp_save_skill,
-            commands::mcp_read_skill_file
+            commands::mcp_read_skill_file,
+            browser::browser_stream_start,
+            browser::browser_stream_stop,
+            browser::browser_stream_heartbeat,
+            browser::browser_stream_set_device,
+            browser::browser_get_state,
+            browser::browser_pick_element,
+            browser::browser_hover_element,
+            browser::browser_click_point,
+            browser::browser_click,
+            browser::browser_fill,
+            browser::browser_set_device,
+            browser::browser_press_key,
+            browser::browser_press_sequentially,
+            browser::browser_wait_for,
+            browser::browser_hover,
+            browser::browser_check,
+            browser::browser_uncheck,
+            browser::browser_drag,
+            browser::browser_handle_dialog,
+            browser::browser_file_upload,
+            browser::browser_recording_start,
+            browser::browser_recording_stop,
+            browser::browser_navigate_back,
+            browser::browser_navigate_forward,
+            browser::browser_reload,
+            browser::browser_snapshot,
+            browser::browser_inspect,
+            browser::browser_screenshot,
+            browser::browser_console_logs,
+            browser::browser_network,
+            browser::browser_network_response,
+            browser::browser_eval
         ])
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .unwrap_or_else(|err| {
             // 插件 setup 没跑，pending 里的启动日志和这句错误本来都会随进程退出蒸发。
             runtime_log_switch_to_cli_file_logger();
             runtime_log_error(format!("[系统] 启动 运行 Tauri 应用失败: {err}"));
+            std::process::exit(1);
+        })
+        .run(|_app_handle, event| {
+            // 先 Browser.close 等它自行退出，超时才由作业对象兜底；硬杀会让 profile 弹恢复页。
+            if let tauri::RunEvent::Exit = event {
+                tauri::async_runtime::block_on(llm_browser::shutdown_all());
+            }
         });
 }
 

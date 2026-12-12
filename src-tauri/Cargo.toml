@@ -2,6 +2,8 @@
 [workspace]
 members = [
     "crates/pai-exec",
+    "crates/llm-browser",
+    "crates/browser-tools",
     "crates/window-event-routing",
     "crates/external-agent",
     "crates/external-agent-core",
@@ -61,6 +63,8 @@ time = { version = "=0.3.55", features = ["local-offset"] }
 rmcp = { version = "=3.11.0", features = ["auth", "client", "macros", "transport-child-process", "transport-io", "transport-streamable-http-client", "transport-streamable-http-client-reqwest"] }
 async-trait = "=0.1.92"
 pai-exec = { path = "crates/pai-exec" }
+llm-browser = { path = "crates/llm-browser" }
+browser-tools = { path = "crates/browser-tools" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "process", "io-util"] }
 tokio-util = { version = "=0.7.20", features = ["rt"] }
 tokio-tungstenite = { version = "=0.30.0", features = ["rustls-tls-webpki-roots"] }

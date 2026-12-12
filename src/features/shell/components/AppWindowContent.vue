@@ -238,8 +238,10 @@
         @close-side-conversation-tabs-scoped="closeScopedSideChatTabs"
         @open-side-chat-new-page="openSideChatNewPage?.()"
         @remove-clipboard-image="removeClipboardImage"
+        @remove-clipboard-image-by-source-key="removeClipboardImageBySourceKey"
         @remove-queued-attachment-notice="removeQueuedAttachmentNotice"
         @pick-attachments="pickAttachments"
+        @queue-image-attachment="queueImageAttachment"
         @update:conversation-preferred-api-config-id="updateConversationPreferredApiConfigId"
         @update:plan-mode-enabled="updatePlanModeEnabled"
         @update:wheelchair-mode-enabled="updateWheelchairModeEnabled"
@@ -692,8 +694,8 @@ const props = defineProps<{
   frontendRoundPhase: "idle" | "queued" | "waiting" | "streaming";
   submitPending?: boolean;
   chatErrorText: string;
-  clipboardImages: Array<{ mime: string; bytesBase64: string }>;
-  queuedAttachmentNotices: Array<{ id: string; fileName: string; path: string; mime: string; pending?: boolean }>;
+  clipboardImages: Array<{ mime: string; bytesBase64: string; browserSourceKey?: string }>;
+  queuedAttachmentNotices: Array<{ id: string; fileName: string; path: string; mime: string; pending?: boolean; browserSourceKey?: string }>;
   chatInput: string;
   conversationCallPrimaryApiConfigId: string;
   preferredChatModelId?: string;
@@ -893,6 +895,10 @@ const props = defineProps<{
   removeClipboardImage: (index: number) => void;
   removeQueuedAttachmentNotice: (index: number) => void;
   pickAttachments: (kind?: "image" | "file") => void;
+  /** 右面板合成的标注图直接入附件队列（与 pickAttachments 同一队列，只是文件由面板画出来） */
+  queueImageAttachment: (file: File, browserSourceKey?: string) => Promise<boolean>;
+  /** 按浏览器来源键删附件：面板反选/撤销/清空时同步删附件区对应那条 */
+  removeClipboardImageBySourceKey: (sourceKey: string) => void;
   sendChat: (overrides?: { text?: string; extraTextBlocks?: string[] }) => void;
   stopChat: () => void;
   clearChatError: () => void;

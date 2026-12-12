@@ -104,8 +104,8 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
   const allMessages = shallowRef<ChatMessage[]>([]);
   const chatInput = ref("");
   const selectedMentions = ref<ChatMentionTarget[]>([]);
-  const clipboardImages = ref<Array<{ mime: string; bytesBase64: string }>>([]);
-  const queuedAttachmentNotices = ref<Array<{ id: string; fileName: string; path: string; mime: string }>>([]);
+  const clipboardImages = ref<Array<{ mime: string; bytesBase64: string; browserSourceKey?: string }>>([]);
+  const queuedAttachmentNotices = ref<Array<{ id: string; fileName: string; path: string; mime: string; browserSourceKey?: string }>>([]);
   const latestUserText = ref("");
   const latestUserImages = ref<Array<{ mime: string; bytesBase64: string }>>([]);
   const chatErrorText = ref("");
@@ -816,6 +816,26 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     clipboardImages.value.splice(index, 1);
   }
 
+  /**
+   * 按来源键删附件，与主会话同一口径：一次选中入两份附件（裁片图 + 元素信息 md）
+   * 共用同一个键，两个清单（图片附件/普通文件通知）里命中的要全部删，
+   * 不能命中图片就 return，否则会留下一份孤儿附件。
+   */
+  function removeClipboardImageBySourceKey(sourceKey: string) {
+    const key = String(sourceKey || "").trim();
+    if (!key) return;
+    for (let index = clipboardImages.value.length - 1; index >= 0; index -= 1) {
+      if (clipboardImages.value[index].browserSourceKey === key) {
+        clipboardImages.value.splice(index, 1);
+      }
+    }
+    for (let index = queuedAttachmentNotices.value.length - 1; index >= 0; index -= 1) {
+      if (queuedAttachmentNotices.value[index].browserSourceKey === key) {
+        queuedAttachmentNotices.value.splice(index, 1);
+      }
+    }
+  }
+
   function removeQueuedAttachmentNotice(index: number) {
     if (index < 0 || index >= queuedAttachmentNotices.value.length) return;
     queuedAttachmentNotices.value.splice(index, 1);
@@ -878,6 +898,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     send: (overrides?: { text?: string; extraTextBlocks?: string[] }) => flow.sendChat(overrides),
     stop: () => flow.stopChat(),
     removeClipboardImage,
+    removeClipboardImageBySourceKey,
     removeQueuedAttachmentNotice,
     handleRecallTurn: rewindActions.handleRecallTurn,
     handleRegenerateTurn: rewindActions.handleRegenerateTurn,

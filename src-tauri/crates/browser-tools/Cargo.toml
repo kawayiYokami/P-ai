@@ -1,0 +1,15 @@
+[package]
+name = "browser-tools"
+version = "0.1.0"
+edition = "2021"
+description = "PAI 内置浏览器工具面：定义、脚本解析与执行"
+
+[dependencies]
+serde_json = "=1.0.154"
+llm-browser = { path = "../llm-browser" }
+# 采样落盘与摊平是 CPU/磁盘活，必须移出 async 上下文（R11），只需要 rt 就能用 spawn_blocking。
+tokio = { version = "=1.54.1", features = ["rt"] }
+# 采样失败与自愈路径必须留痕（L1），统一走 runtime_log 的 log 门面。
+log = "=0.4.35"
+# 默认采样文件名要带本地日期时间；std 没有时区接口，只能借 time 的 local-offset。
+time = { version = "=0.3.55", features = ["local-offset"] }
