@@ -2121,7 +2121,6 @@
       "busy": "正在运行",
       "listHint": "队友列表",
       "recruitHint": "招募队友",
-      "recruitTitle": "招募智能体",
       "recruitEmpty": "没有可招募的智能体",
       "recruitBusy": "正在招募",
       "recruitFailedGeneric": "招募没有完成，请再试一次",

@@ -221,7 +221,7 @@
           placement="top"
           :match-trigger-width="false"
           root-class="w-auto min-w-0 shrink-0"
-          panel-class="w-64 max-w-[calc(100vw-1rem)]"
+          panel-class="w-64 max-w-[calc(100vw-1rem)] [--radius-box:0.75rem] [--radius-field:0.5rem]"
         >
           <template #trigger="{ toggle }">
             <HoverTip :text="t('chat.teamMember.listHint')">
@@ -239,20 +239,19 @@
           <template #default="{ close }">
             <!-- 滚动跟着面板可用高度走：scroller 自带 max-h（16rem 与可用高度取小），
                  内容再长也只在列表区内滚，不会被面板的 overflow-hidden 裁掉最后一行。
-                 行直接用 PanelListRow 渲染，与标签溢出面板同一张行。 -->
+                 列表用 daisyUI 的 menu：行高、悬停底色、圆角都由组件给，不再手写一套再覆盖回去。 -->
             <OverlayScrollArea
               v-if="teamMemberList.length"
-              scroller-class="max-h-[min(16rem,var(--ecall-dropdown-available-height,20rem))] px-1.5 py-1"
+              scroller-class="max-h-[min(16rem,var(--ecall-dropdown-available-height,20rem))]"
             >
-              <div class="flex flex-col gap-0.5">
-                <PanelListRow
-                  v-for="member in teamMemberList"
-                  :key="member.conversationId"
-                  :label="memberLabel(member)"
-                  :title="memberLabel(member)"
-                  @select="handleSelectTeamMember(close, member.conversationId)"
-                >
-                  <template #avatar>
+              <ul class="menu menu-md w-full p-1">
+                <li v-for="member in teamMemberList" :key="member.conversationId">
+                  <button
+                    type="button"
+                    :data-team-member-row="memberLabel(member)"
+                    :title="memberLabel(member)"
+                    @click="handleSelectTeamMember(close, member.conversationId)"
+                  >
                     <span class="flex size-4 shrink-0 items-center justify-center">
                       <img
                         v-if="teamAvatarUrl(member)"
@@ -271,16 +270,15 @@
                         <AppIcon name="user-round" class="h-3 w-3" aria-hidden="true" />
                       </span>
                     </span>
-                  </template>
-                  <template #trailing>
+                    <span class="min-w-0 truncate">{{ memberLabel(member) }}</span>
                     <span
                       v-if="teamActiveIssue(member)"
-                      class="min-w-0 flex-1 truncate text-xs text-base-content/50"
+                      class="max-w-[6rem] min-w-0 truncate text-xs text-base-content/60"
                       :title="workingOnLabel(member)"
                     >{{ workingOnLabel(member) }}</span>
                     <span
-                      v-if="!teamActiveIssue(member)"
-                      class="badge badge-xs h-4 shrink-0 text-micro leading-none"
+                      v-else
+                      class="badge badge-sm"
                       :class="memberStateChip(member)"
                     >{{ memberStateLabel(member) }}</span>
                     <AppLoading
@@ -289,9 +287,9 @@
                       class="shrink-0 text-base-content/60"
                       :label="t('chat.teamMember.busy')"
                     />
-                  </template>
-                </PanelListRow>
-              </div>
+                  </button>
+                </li>
+              </ul>
             </OverlayScrollArea>
             <div v-else class="px-2.5 py-3 text-center text-xs text-base-content/50">
               {{ t("chat.teamMember.empty") }}
@@ -336,7 +334,6 @@ import {
 } from "../../shell/composables/use-ui-size-appearance";
 import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
 import AppLoading from "../../shared/components/AppLoading.vue";
-import PanelListRow from "../../shared/components/PanelListRow.vue";
 import SessionControlItems from "./SessionControlItems.vue";
 import SessionMonitorPill from "./SessionMonitorPill.vue";
 import { conversationRuntimeBusy } from "../utils/conversation-item-display";
@@ -475,7 +472,7 @@ function handleSelectTeamMember(close: () => void, conversationId: string) {
 
 /**
  * 队员行数据映射：名字优先名册显示名（teamName，带 `#N`），退回人格名，
- * 再退回会话标题降级链。与首页磁贴同一口径，行本身只用 PanelListRow。
+ * 再退回会话标题降级链。与首页磁贴同一口径，行本身交给 daisyUI menu。
  */
 function memberLabel(member: TeamMemberTileItem): string {
   const rosterName = String(member.teamName || "").trim();
@@ -519,7 +516,7 @@ function memberBusy(member: TeamMemberTileItem): boolean {
 
 const MEMBER_STATE_CHIP: Record<string, string> = {
   busy: "badge-primary",
-  idle: "bg-base-content/15 text-base-content",
+  idle: "badge-ghost",
   error: "badge-error",
 };
 

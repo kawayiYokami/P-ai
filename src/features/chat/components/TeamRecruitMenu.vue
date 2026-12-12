@@ -10,7 +10,7 @@
     placement="bottom"
     :match-trigger-width="false"
     root-class="w-auto min-w-0 shrink-0"
-    panel-class="w-60"
+    panel-class="w-60 overflow-hidden [--radius-box:0.75rem] [--radius-field:0.5rem]"
   >
     <template #trigger="{ toggle }">
       <HoverTip :text="t('chat.teamMember.recruitHint')">
@@ -27,19 +27,14 @@
     </template>
     <template #default>
       <!--
-        高度上限取「面板可用高度 - 表头」，不是写死的：面板由 floating-ui 按视口求交裁高，
+        高度上限取「面板可用高度」，不写死：面板由 floating-ui 按视口求交裁高，
         这里跟着它缩，短视口下列表自己在内部滚，不会被面板的 overflow-hidden 切掉半行。
+        列表直接用 daisyUI 的 menu：悬停底色、行距、圆角都由组件自己给，不再手写一套再覆盖回去。
       -->
       <div
         class="flex flex-col"
-        style="max-height: min(16rem, calc(var(--ecall-dropdown-available-height, 20rem) - 2.25rem))"
+        style="max-height: min(16rem, var(--ecall-dropdown-available-height, 20rem))"
       >
-        <div class="flex shrink-0 items-center gap-2 border-b border-base-300 px-2.5 py-1.5">
-          <span class="min-w-0 flex-1 truncate text-xs font-medium text-base-content/60">
-            {{ t("chat.teamMember.recruitTitle") }}
-          </span>
-          <AppLoading v-if="busy" size="xs" class="shrink-0 text-base-content/60" :label="t('chat.teamMember.recruitBusy')" />
-        </div>
         <!--
           失败不当成静默：错误原样摊在列表上方，列表保持可点，用户不需要重新打开面板就能再试一次。
         -->
@@ -48,43 +43,45 @@
           class="shrink-0 whitespace-pre-line border-b border-error/20 bg-error/10 px-2.5 py-1.5 text-xs leading-relaxed text-error"
           role="alert"
         >{{ errorText }}</div>
+        <div v-if="busy" class="flex shrink-0 items-center gap-2 px-3 py-1.5 text-xs text-base-content/60">
+          <AppLoading size="xs" :label="t('chat.teamMember.recruitBusy')" />
+        </div>
         <OverlayScrollArea
           v-if="candidates.length"
           class="min-h-0 flex-1"
           scroller-class="ecall-recruit-menu-scroller"
         >
-          <div class="flex flex-col gap-0.5 p-1">
-            <button
-              v-for="option in candidates"
-              :key="option.agentId"
-              type="button"
-              class="flex h-8 min-w-0 items-center gap-2 rounded-field px-1.5 text-left transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-50"
-              :data-team-recruit-agent="option.agentId"
-              :disabled="busy"
-              @click="recruit(option.agentId)"
-            >
-              <!-- 头像三级兜底与队员磁贴同一套：缓存头像 → 名字首字 → 图标 -->
-              <span class="flex w-5 shrink-0 items-center justify-center">
-                <img
-                  v-if="avatarUrl(option)"
-                  :src="avatarUrl(option)"
-                  :alt="option.agentName"
-                  class="h-5 w-5 rounded-full object-cover"
-                />
-                <span
-                  v-else-if="agentInitials(option.agentName)"
-                  class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/80 text-micro font-semibold text-primary-content"
-                >{{ agentInitials(option.agentName) }}</span>
-                <span
-                  v-else
-                  class="flex h-5 w-5 items-center justify-center rounded-full bg-base-200 text-base-content/50"
-                >
-                  <AppIcon name="user-round" class="h-3 w-3" aria-hidden="true" />
+          <ul class="menu menu-md w-full p-1">
+            <li v-for="option in candidates" :key="option.agentId">
+              <button
+                type="button"
+                :data-team-recruit-agent="option.agentId"
+                :disabled="busy"
+                @click="recruit(option.agentId)"
+              >
+                <!-- 头像三级兜底与队员磁贴同一套：缓存头像 → 名字首字 → 图标 -->
+                <span class="flex w-5 shrink-0 items-center justify-center">
+                  <img
+                    v-if="avatarUrl(option)"
+                    :src="avatarUrl(option)"
+                    :alt="option.agentName"
+                    class="h-5 w-5 rounded-full object-cover"
+                  />
+                  <span
+                    v-else-if="agentInitials(option.agentName)"
+                    class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/80 text-micro font-semibold text-primary-content"
+                  >{{ agentInitials(option.agentName) }}</span>
+                  <span
+                    v-else
+                    class="flex h-5 w-5 items-center justify-center rounded-full bg-base-200 text-base-content/50"
+                  >
+                    <AppIcon name="user-round" class="h-3 w-3" aria-hidden="true" />
+                  </span>
                 </span>
-              </span>
-              <span class="min-w-0 flex-1 truncate text-sm text-base-content/85">{{ option.agentName }}</span>
-            </button>
-          </div>
+                {{ option.agentName }}
+              </button>
+            </li>
+          </ul>
         </OverlayScrollArea>
         <div v-else class="px-2.5 py-3 text-center text-xs text-base-content/50">
           {{ t("chat.teamMember.recruitEmpty") }}
