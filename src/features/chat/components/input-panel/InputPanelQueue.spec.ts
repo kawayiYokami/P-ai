@@ -59,23 +59,12 @@ function mountQueue(queueEvents: ChatQueueEvent[], props: Record<string, unknown
     moves,
     query: (selector: string) => container.querySelector<HTMLElement>(selector),
     row: (id: string) => container.querySelector<HTMLElement>(`[data-queue-row="${id}"]`),
-    handle: (id: string) => container.querySelector<HTMLElement>(`[data-queue-row="${id}"] [data-queue-drag-handle]`),
     previews: () => Array.from(container.querySelectorAll<HTMLElement>("[data-queue-preview]")).map((el) => String(el.textContent || "").trim()),
     unmount: () => {
       app.unmount();
       container.remove();
     },
   };
-}
-
-/**
- * 合成拖拽事件：happy-dom 不做真实拖拽，这里只做「事件路由 + 状态机」层面的验证。
- * clientY 传负值表示落在行的上沿（放到该行之前），正值表示下沿（放到下一行之前）。
- */
-function fireDrag(el: Element, type: string, clientY = -1): Event {
-  const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { clientY });
-  el.dispatchEvent(event);
-  return event;
 }
 
 afterEach(() => {
@@ -288,7 +277,7 @@ describe("队列行的挂起", () => {
     heldQueue.unmount();
   });
 
-  it("折叠后只剩单行摘要（首条内容 + 等 N 条排队中），点摘要整行展开", async () => {
+  it("收起后条目整段隐藏、不留聚合行，再点展开恢复完整列表", async () => {
     const queue = mountQueue([
       queueEvent({ id: "n1", messagePreview: "第一条内容", createdAt: "2026-12-10T22:01:00+08:00" }),
       queueEvent({ id: "n2", messagePreview: "第二条内容", createdAt: "2026-12-10T22:02:00+08:00" }),
@@ -298,14 +287,13 @@ describe("队列行的挂起", () => {
 
     queue.query("[data-queue-collapse]")!.click();
     await nextTick();
-    expect(queue.previews(), "折叠后列表行全部收起").toEqual([]);
-    expect(queue.query("[data-queue-collapsed-preview]")!.textContent).toBe("第一条内容");
-    expect(queue.container.textContent).toContain("等 2 条排队中");
-    expect(queue.container.textContent).toContain("展开管理");
+    expect(queue.previews(), "收起后列表行全部隐藏").toEqual([]);
+    expect(queue.query("[data-queue-collapsed-bar]"), "不再有聚合摘要行").toBeNull();
+    expect(queue.query("[data-queue-title]"), "收起只影响条目，标题仍在").not.toBeNull();
 
-    queue.query("[data-queue-collapsed-bar]")!.click();
+    queue.query("[data-queue-collapse]")!.click();
     await nextTick();
-    expect(queue.previews(), "点摘要行展开回完整列表").toEqual(["第一条内容", "第二条内容"]);
+    expect(queue.previews(), "再点展开恢复完整列表").toEqual(["第一条内容", "第二条内容"]);
     queue.unmount();
   });
 
@@ -324,8 +312,8 @@ describe("队列行的挂起", () => {
     expect(indexes).toEqual(["#1", "#2", "#3", "#4", "#5"]);
     expect(
       queue.container.querySelectorAll("[data-queue-drag-handle]").length,
-      "每行都留一个拖拽手柄挂点",
-    ).toBe(5);
+      "拖拽手柄已随拖动功能一起删掉",
+    ).toBe(0);
     expect(queue.container.querySelector(".overlay-scroll-area"), "列表容器走 OverlayScrollArea").not.toBeNull();
     expect(
       queue.container.querySelector(".overlay-scroll-area-scroller")?.className || "",
@@ -339,6 +327,9 @@ describe("队列行的挂起", () => {
     await nextTick();
 
     expect(queue.query("[data-queue-card]"), "外层队列卡在").not.toBeNull();
+    const cardClass = queue.query("[data-queue-card]")!.className;
+    expect(cardClass, "外层不再是一张自带底色的圆角卡").not.toContain("bg-base-100");
+    expect(cardClass, "外层不再有圆角").not.toContain("rounded");
     const row = queue.row("n1");
     expect(row, "每行是一张独立卡").not.toBeNull();
     expect(row!.className, "行卡自己带描边").toContain("border");
@@ -367,7 +358,7 @@ describe("队列行的挂起", () => {
     expect(subtitle, "忙碌时有副标题").not.toBeNull();
     expect(subtitle!.textContent).toContain("桑多涅");
     expect(subtitle!.textContent).toContain("正在执行当前任务");
-    expect(busy.query("[data-queue-hint]")!.textContent).toContain("桑多涅");
+    expect(busy.query("[data-queue-hint]"), "底部那句切换提示已删掉").toBeNull();
     busy.unmount();
 
     const idle = mountQueue([queueEvent()], { executorName: "桑多涅", sessionState: "idle" });
@@ -383,8 +374,8 @@ describe("队列行的挂起", () => {
 });
 
 /**
- * 调序守卫：拖拽与「上移」都只发 chat.queue_move 的一种语义——「放到某条之前」，
- * 段外行（引导/挂起/非用户来源）不给手柄交互也不接落点，顺序永远等后端快照。
+ * 调序守卫：「上移一位」只发 chat.queue_move 的一种语义——「放到前一条之前」，
+ * 段外行（引导/挂起/非用户来源）不出上移钮，顺序永远等后端快照。
  */
 describe("队列调序", () => {
   const threeNormal = () => [
@@ -392,92 +383,6 @@ describe("队列调序", () => {
     queueEvent({ id: "n2", messagePreview: "第二条", createdAt: "2026-12-10T22:02:00+08:00" }),
     queueEvent({ id: "n3", messagePreview: "第三条", createdAt: "2026-12-10T22:03:00+08:00" }),
   ];
-
-  it("拖到某行上沿：被拖行 id + 目标行 id 一起抛出（放到目标行之前）", async () => {
-    const queue = mountQueue(threeNormal());
-    await nextTick();
-
-    fireDrag(queue.handle("n1")!, "dragstart");
-    await nextTick();
-    fireDrag(queue.row("n3")!, "dragover", -1);
-    fireDrag(queue.row("n3")!, "drop", -1);
-    await nextTick();
-
-    expect(queue.moves).toEqual([{ eventId: "n1", beforeEventId: "n3" }]);
-    queue.unmount();
-  });
-
-  it("拖到末行下沿：落到段尾，beforeEventId 传 null", async () => {
-    const queue = mountQueue(threeNormal());
-    await nextTick();
-
-    fireDrag(queue.handle("n1")!, "dragstart");
-    await nextTick();
-    fireDrag(queue.row("n3")!, "dragover", 5);
-    fireDrag(queue.row("n3")!, "drop", 5);
-    await nextTick();
-
-    expect(queue.moves).toEqual([{ eventId: "n1", beforeEventId: null }]);
-    queue.unmount();
-  });
-
-  it("顺序没变的落点不发命令（拖到当前下一条之前）", async () => {
-    const queue = mountQueue(threeNormal());
-    await nextTick();
-
-    fireDrag(queue.handle("n1")!, "dragstart");
-    await nextTick();
-    fireDrag(queue.row("n2")!, "dragover", -1);
-    fireDrag(queue.row("n2")!, "drop", -1);
-    await nextTick();
-
-    expect(queue.moves, "n1 本来就在 n2 前面，这次拖拽不该发命令").toEqual([]);
-    queue.unmount();
-  });
-
-  it("跨段行不给手柄拖拽、也不接落点：引导行与挂起行都不触发调用", async () => {
-    const queue = mountQueue([
-      queueEvent({ id: "g1", messagePreview: "引导", queueMode: "guided", createdAt: "2026-12-10T22:00:00+08:00" }),
-      queueEvent({ id: "n1", messagePreview: "正常", createdAt: "2026-12-10T22:01:00+08:00" }),
-      queueEvent({ id: "h1", messagePreview: "挂起", createdAt: "2026-12-10T22:02:00+08:00", held: true }),
-    ]);
-    await nextTick();
-
-    expect(queue.handle("g1")!.getAttribute("draggable"), "引导行不可拖").not.toBe("true");
-    expect(queue.handle("h1")!.getAttribute("draggable"), "挂起行不可拖").not.toBe("true");
-    expect(queue.handle("n1")!.getAttribute("draggable"), "段内行可拖").toBe("true");
-
-    fireDrag(queue.handle("n1")!, "dragstart");
-    await nextTick();
-    fireDrag(queue.row("g1")!, "dragover", -1);
-    fireDrag(queue.row("g1")!, "drop", -1);
-    fireDrag(queue.row("h1")!, "dragover", -1);
-    fireDrag(queue.row("h1")!, "drop", -1);
-    await nextTick();
-
-    expect(queue.moves, "落点是段外行时一律不触发调序").toEqual([]);
-    queue.unmount();
-  });
-
-  it("拖拽中：被拖行降透明度、落点行显示上边线", async () => {
-    const queue = mountQueue(threeNormal());
-    await nextTick();
-
-    fireDrag(queue.handle("n1")!, "dragstart");
-    await nextTick();
-    expect(queue.row("n1")!.className, "被拖行降透明度").toContain("opacity-40");
-
-    fireDrag(queue.row("n3")!, "dragover", -1);
-    await nextTick();
-    expect(queue.row("n3")!.className, "落点上沿画一条 primary 边线").toContain("inset_0_2px_0");
-    expect(queue.row("n3")!.className, "上沿不画下边线").not.toContain("inset_0_-2px_0");
-
-    fireDrag(queue.handle("n1")!, "dragend");
-    await nextTick();
-    expect(queue.row("n1")!.className, "拖完复位").not.toContain("opacity-40");
-    expect(queue.row("n3")!.className, "落点提示复位").not.toContain("inset_0_2px_0");
-    queue.unmount();
-  });
 
   it("上移钮只在上一行也在段内时出现，点了移到前一条之前", async () => {
     const queue = mountQueue(threeNormal());
@@ -505,19 +410,11 @@ describe("队列调序", () => {
     queue.unmount();
   });
 
-  it("外部会话（actionsDisabled）不给调序：手柄不可拖、没有上移钮、不触发命令", async () => {
+  it("外部会话（actionsDisabled）不给调序：没有上移钮、不触发命令", async () => {
     const queue = mountQueue(threeNormal(), { actionsDisabled: true });
     await nextTick();
 
-    expect(queue.handle("n2")!.getAttribute("draggable")).not.toBe("true");
     expect(queue.row("n2")!.querySelector("[data-queue-move-up]")).toBeNull();
-
-    fireDrag(queue.handle("n1")!, "dragstart");
-    await nextTick();
-    fireDrag(queue.row("n3")!, "dragover", -1);
-    fireDrag(queue.row("n3")!, "drop", -1);
-    await nextTick();
-
     expect(queue.moves).toEqual([]);
     queue.unmount();
   });

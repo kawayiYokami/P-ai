@@ -2237,13 +2237,8 @@
       "releaseAll": "Resume all",
       "collapse": "Collapse",
       "expand": "Expand",
-      "collapsedHint": "{count} more queued",
-      "collapsedHintOne": "1 queued",
-      "expandManage": "Expand to manage",
       "moveUpTitle": "Move up (before the previous one)",
-      "dragHandle": "Drag to reorder",
-      "subtitleExecuting": "{name} is working on the current task and will send these in order afterwards",
-      "hintSwitchToGuide": "A queued message can be switched to a guide so {name} gets it right away"
+      "subtitleExecuting": "{name} is working on the current task and will send these in order afterwards"
     },
     "voice": "Voice {index}",
     "jumpToBottom": "Jump to bottom",
