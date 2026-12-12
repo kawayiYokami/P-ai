@@ -1,5 +1,5 @@
 <template>
-  <div class="flex shrink-0 items-center gap-2 border-b border-base-300 bg-base-200 p-1">
+  <div class="flex shrink-0 items-center gap-2 border-b border-base-300 bg-base-200 p-2 [--radius-field:0.5rem]">
     <div v-if="$slots.leading" class="flex shrink-0 items-center">
       <slot name="leading" />
     </div>
