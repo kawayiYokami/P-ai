@@ -265,6 +265,21 @@ fn resolve_human_interface_remote_contact_type(
         .filter(|value| !value.is_empty())
 }
 
+/// 本地会话的 interface 提示词正文：与系统提示词注入的是同一份来源与同一处占位符替换。
+///
+/// 供 MCP 端点复用——外部智能体看不到 PAI 的系统提示词，只能靠这一份把
+/// 「在本机本地会话里怎么跟人打交道」交给它。
+pub(crate) fn local_conversation_interface_prompt_text(question_tool_available: bool) -> String {
+    let body = if question_tool_available {
+        INTERFACE_LOCAL_CONVERSATION_PROMPT_MD
+            .replace(QUESTION_TOOL_PLACEHOLDER, QUESTION_TOOL_REQUIREMENT_LINE)
+    } else {
+        INTERFACE_LOCAL_CONVERSATION_PROMPT_MD
+            .replace(&format!("\n{}", QUESTION_TOOL_PLACEHOLDER), "")
+    };
+    body.trim().to_string()
+}
+
 fn build_human_interface_environment_block(
     remote_contact_type: Option<&str>,
     question_tool_available: bool,
@@ -275,14 +290,7 @@ fn build_human_interface_environment_block(
         }
         Some(_) => INTERFACE_REMOTE_PRIVATE_CONTACT_PROMPT_MD.to_string(),
         // 提问工具只挂在本地主会话，远程会话拿不到它，所以这段只有本地分支按可用性注入。
-        None if question_tool_available => {
-            INTERFACE_LOCAL_CONVERSATION_PROMPT_MD.replace(
-                QUESTION_TOOL_PLACEHOLDER,
-                QUESTION_TOOL_REQUIREMENT_LINE,
-            )
-        }
-        None => INTERFACE_LOCAL_CONVERSATION_PROMPT_MD
-            .replace(&format!("\n{}", QUESTION_TOOL_PLACEHOLDER), ""),
+        None => local_conversation_interface_prompt_text(question_tool_available),
     };
     prompt_xml_block("interface", body.trim())
 }

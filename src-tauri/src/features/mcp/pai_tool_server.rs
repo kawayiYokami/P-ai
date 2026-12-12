@@ -405,6 +405,7 @@ fn pai_mcp_tools_list_result_for_session(
             state,
             conversation_id,
             &session.agent,
+            session.role,
         ));
     }
     Ok(pai_mcp_tools_list_result(&definitions))
@@ -424,15 +425,17 @@ fn pai_mcp_filter_definitions(
 }
 
 /// `pai_prompt` 的定义：description 就是本会话可见的 skill 清单（动态生成），
-/// 末尾固定说明它不是工具、不需要调用；没有 skill 时也留一句可读的话，不留空。
+/// 后接会话角色说明，末尾固定说明它不是工具、不需要调用；没有 skill 时也留一句可读的话，不留空。
 /// 唯一参数 `selection` 不校验、不用——它存在只是让调用形状像个普通工具。
 fn pai_mcp_prompt_tool_definition(
     state: &AppState,
     conversation_id: &str,
     agent: &AgentProfile,
+    role: TeamToolRole,
 ) -> ProviderToolDefinition {
     let skills = merged_available_skills_for_conversation_id(state, conversation_id, agent);
-    let description = pai_mcp_prompt_description(&skills);
+    let role_instructions = pai_mcp_prompt_role_instructions(state, conversation_id, role);
+    let description = pai_mcp_prompt_description(&skills, &role_instructions);
     ProviderToolDefinition {
         name: PAI_MCP_PROMPT_TOOL_NAME.to_string(),
         description,
@@ -448,13 +451,65 @@ fn pai_mcp_prompt_tool_definition(
     }
 }
 
+/// 会话角色说明：本地会话的 interface 段，加上角色自己的那一段（队长 / 队员）。
+///
+/// 三行需求是叠加不是三选一：本地主会话本身就是队长，它既要 interface 也要队长规则；
+/// 队员会话同样先有 interface 再有队员规则。远程联系人会话没有本地 interface，只取角色段。
+///
+/// 三段都取 PAI 系统提示词的正本（`local_conversation_interface_prompt_text` /
+/// `team_leader_prompt_rule_block` / `team_member_prompt_rule_block`），不在这里另写一份
+/// 口径——外部智能体看不到 PAI 的系统提示词，只能靠这一段接上。
+fn pai_mcp_prompt_role_instructions(
+    state: &AppState,
+    conversation_id: &str,
+    role: TeamToolRole,
+) -> String {
+    let meta = conversation_service_v2()
+        .get_conversation_meta(state, conversation_id)
+        .ok();
+    let is_remote_im_contact = meta
+        .as_ref()
+        .map(|meta| meta.is_remote_im_contact)
+        .unwrap_or(false);
+    let mut parts: Vec<String> = Vec::new();
+    // interface 段默认就加：只有确认是远程联系人会话时才跳过。
+    // 不要写成「读不到元数据就不加」——读失败时整段消失，表现就是说明里没有它。
+    if !is_remote_im_contact {
+        parts.push(local_conversation_interface_prompt_text(true));
+    }
+    match role {
+        TeamToolRole::Member => {
+            if let Some(block) =
+                team_member_prompt_rule_block_for_conversation_id(state, conversation_id)
+            {
+                parts.push(block);
+            }
+        }
+        TeamToolRole::Leader => {
+            if let Some(block) = team_leader_prompt_rule_block_for_conversation_id(
+                state,
+                conversation_id,
+                is_remote_im_contact,
+            ) {
+                parts.push(block);
+            }
+        }
+        TeamToolRole::None => {}
+    }
+    parts.retain(|part| !part.trim().is_empty());
+    parts.join("\n\n")
+}
+
 /// `pai_prompt` 的 description 正文：开头与结尾各说一遍它不是工具，
-/// 中间是清单本体；清单为空时给一句可读的回落，不留空。
+/// 中间是清单本体与角色说明；清单为空时给一句可读的回落，不留空。
 ///
 /// 清单里的路径是本机绝对路径，这是**有意**向端点另一侧暴露的：模型要靠它去读
 /// SKILL.md（与内部 skill 索引同口径），去掉路径这个工具就没用了。端点本身只监听
 /// 回环地址且带一次性 token。后来人不要把这段当普通描述文本随手改宽范围或抹路径。
-fn pai_mcp_prompt_description(skills: &[SkillSummaryItem]) -> String {
+fn pai_mcp_prompt_description(
+    skills: &[SkillSummaryItem],
+    role_instructions: &str,
+) -> String {
     let mut description = String::from(
         "pai_prompt 不是工具，不需要调用它。本会话可用的 skill 清单如下，需要哪个 skill 就去读它对应的 SKILL.md 路径：",
     );
@@ -476,6 +531,11 @@ fn pai_mcp_prompt_description(skills: &[SkillSummaryItem]) -> String {
                 ));
             }
         }
+    }
+    let role_instructions = role_instructions.trim();
+    if !role_instructions.is_empty() {
+        description.push_str("\n\n");
+        description.push_str(role_instructions);
     }
     description.push_str("\n这并不是一个工具，不需要调用 pai_prompt。");
     description
@@ -718,7 +778,7 @@ mod pai_mcp_tool_server_tests {
 
     #[test]
     fn pai_mcp_prompt_description_should_fallback_when_no_skills() {
-        let description = pai_mcp_prompt_description(&[]);
+        let description = pai_mcp_prompt_description(&[], "");
         assert!(
             description.contains("当前没有可用 skill"),
             "空清单必须有一句可读回落: {description}"
@@ -726,6 +786,19 @@ mod pai_mcp_tool_server_tests {
         assert!(
             description.contains("这并不是一个工具，不需要调用 pai_prompt"),
             "结尾必须明说它不是工具: {description}"
+        );
+        assert!(
+            !description.contains("\n\n"),
+            "没有角色说明时不该多留空段: {description}"
+        );
+        let with_role = pai_mcp_prompt_description(&[], "## 你在队伍里的身份");
+        assert!(
+            with_role.contains("## 你在队伍里的身份"),
+            "角色说明必须进 description: {with_role}"
+        );
+        assert!(
+            with_role.trim_end().ends_with("这并不是一个工具，不需要调用 pai_prompt。"),
+            "角色说明之后仍以「不是工具」收尾: {with_role}"
         );
         let definition = pai_mcp_prompt_tool_definition(
             &crate::tests::test_chat_runtime_state(),

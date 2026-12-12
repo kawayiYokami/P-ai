@@ -98,8 +98,22 @@ pub(crate) fn team_leader_prompt_rule_block(
     state: &AppState,
     conversation: &Conversation,
 ) -> Option<String> {
+    team_leader_prompt_rule_block_for_conversation_id(
+        state,
+        conversation.id.trim(),
+        conversation_is_remote_im_contact(conversation),
+    )
+}
+
+/// 同上，但只认会话 id：给手里没有 `Conversation` 对象、只有 id 的调用方（MCP 端点）。
+/// 是否远程联系人的判定由调用方按会话元数据给出，两条入口共用同一份正文与门控。
+pub(crate) fn team_leader_prompt_rule_block_for_conversation_id(
+    state: &AppState,
+    conversation_id: &str,
+    is_remote_im_contact: bool,
+) -> Option<String> {
     let meta = conversation_service_v2()
-        .get_conversation_meta(state, conversation.id.trim())
+        .get_conversation_meta(state, conversation_id)
         .ok()?;
     if meta.team.membership.is_some() {
         return None;
@@ -108,7 +122,7 @@ pub(crate) fn team_leader_prompt_rule_block(
         return None;
     }
     // 远程私聊会话每句话都会原文送到用户手机，追加成本段；本地会话不含该段。
-    let body = if conversation_is_remote_im_contact(conversation) {
+    let body = if is_remote_im_contact {
         format!(
             "{}\n\n{}",
             TEAM_LEADER_RULE_MD.trim(),
@@ -127,8 +141,16 @@ pub(crate) fn team_member_prompt_rule_block(
     state: &AppState,
     conversation: &Conversation,
 ) -> Option<String> {
+    team_member_prompt_rule_block_for_conversation_id(state, conversation.id.trim())
+}
+
+/// 同上，但只认会话 id：给手里没有 `Conversation` 对象、只有 id 的调用方（MCP 端点）。
+pub(crate) fn team_member_prompt_rule_block_for_conversation_id(
+    state: &AppState,
+    conversation_id: &str,
+) -> Option<String> {
     let meta = conversation_service_v2()
-        .get_conversation_meta(state, conversation.id.trim())
+        .get_conversation_meta(state, conversation_id)
         .ok()?;
     let membership = meta.team.membership.as_ref()?;
     let role = team_membership_display_name(state, membership);
