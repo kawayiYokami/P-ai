@@ -400,7 +400,7 @@ fn conversation_search_messages(
     let worker_count = std::thread::available_parallelism()
         .map(|value| value.get())
         .unwrap_or(4)
-        .clamp(1, 8)
+        .clamp(1, cpu_concurrency_limit())
         .min(candidates.len().max(1));
     // 抢任务而不是静态分片：命中够了就不再派新会话，已在解压的会话照常读完。
     let next_task = std::sync::atomic::AtomicUsize::new(0);

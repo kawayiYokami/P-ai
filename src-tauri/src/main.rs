@@ -47,6 +47,7 @@ fn bytes_to_lower_hex(bytes: impl AsRef<[u8]>) -> String {
 // ==================== 核心领域模型 ====================
 include!("features/core/domain.rs");
 include!("features/core/time_semantics.rs");
+include!("features/core/parallelism.rs");
 
 // ==================== 配置与存储 ====================
 include!("features/config/storage_and_stt.rs");

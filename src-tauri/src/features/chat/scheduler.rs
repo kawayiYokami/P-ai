@@ -258,7 +258,6 @@ const CHAT_STREAM_REBIND_REQUIRED_EVENT: &str = "easy-call:stream-rebind-require
 const CHAT_REWIND_COMPLETED_EVENT: &str = "easy-call:chat-rewind-completed";
 const CHAT_CONVERSATION_MESSAGE_APPENDED_EVENT: &str = "easy-call:conversation-message-appended";
 const CHAT_CONVERSATION_OVERVIEW_UPDATED_EVENT: &str = "easy-call:conversation-overview-updated";
-const CHAT_CONCURRENCY_LIMIT: usize = 8;
 const GOAL_CONTINUE_DISPLAY_TEXT: &str = "继续完成目标";
 
 include!("scheduler/queue_management.rs");
@@ -610,10 +609,10 @@ fn claim_queued_conversation_batches(
         .lock()
         .map_err(|_| "Failed to lock dequeue lock".to_string())?;
     let mut claims = lock_conversation_processing_claims(state)?;
-    if claims.len() >= CHAT_CONCURRENCY_LIMIT {
+    if claims.len() >= cpu_concurrency_limit() {
         return Ok(Vec::new());
     }
-    let available_slots = CHAT_CONCURRENCY_LIMIT.saturating_sub(claims.len());
+    let available_slots = cpu_concurrency_limit().saturating_sub(claims.len());
     let mut slots = lock_conversation_runtime_slots(state)?;
     let mut eligible = slots
         .iter()
@@ -680,7 +679,7 @@ fn claim_next_event_for_conversation(
         .lock()
         .map_err(|_| "Failed to lock dequeue lock".to_string())?;
     let mut claims = lock_conversation_processing_claims(state)?;
-    if claims.contains(conversation_id) || claims.len() >= CHAT_CONCURRENCY_LIMIT {
+    if claims.contains(conversation_id) || claims.len() >= cpu_concurrency_limit() {
         return Ok(None);
     }
     let mut slots = lock_conversation_runtime_slots(state)?;

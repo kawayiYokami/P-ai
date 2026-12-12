@@ -153,7 +153,7 @@ fn deep_recall_collect_conversations(
     let worker_count = std::thread::available_parallelism()
         .map(|value| value.get())
         .unwrap_or(4)
-        .clamp(1, 8)
+        .clamp(1, cpu_concurrency_limit())
         .min(candidates.len().max(1));
     let next_task = std::sync::atomic::AtomicUsize::new(0);
     let read_failed = std::sync::atomic::AtomicUsize::new(0);

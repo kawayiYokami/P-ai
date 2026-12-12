@@ -511,7 +511,7 @@ fn claim_guided_queue_events_for_conversation(
     if slot.state != MainSessionState::Idle
         || !(has_guided || has_reminder)
         || claims.contains(trimmed_conversation_id)
-        || claims.len() >= CHAT_CONCURRENCY_LIMIT
+        || claims.len() >= cpu_concurrency_limit()
     {
         return Ok(Vec::new());
     }
@@ -894,7 +894,7 @@ pub(crate) fn ingress_chat_event(
         let blocked = slot.state != MainSessionState::Idle
             || slot.pending_queue.iter().any(queue_event_is_pending_work)
             || conversation_running_slot_count(&claims, &event.conversation_id) > 0
-            || running_count >= CHAT_CONCURRENCY_LIMIT;
+            || running_count >= cpu_concurrency_limit();
         slot.last_activity_at = now_iso();
         blocked
     };
