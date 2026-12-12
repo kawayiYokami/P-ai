@@ -1,7 +1,12 @@
 <template>
+  <!--
+    条根为胶囊：不透明 base-100 底 + 柔和阴影（不再用边框/磨砂，阴影负责与聊天区底部分离）。
+    单行不折行：放不下时先截工作区名与监控细节（见 SessionControlItems/SessionMonitorPill 的 min-w-0），
+    菜单/队友/自动推送等圆钮 shrink-0 不缩，保证可点区域完整。
+  -->
   <div
     v-bind="attrs"
-    class="rounded-box border border-base-300 bg-base-100/55 px-2 py-1.5 shadow backdrop-blur-md backdrop-saturate-150 flex flex-wrap items-center text-xs"
+    class="flex flex-nowrap items-center rounded-full bg-base-100 px-4 py-2.5 text-xs shadow-[0_8px_30px_rgb(0_0_0/0.12)]"
   >
     <Transition
       enter-active-class="transition duration-200 ease-out"
@@ -24,7 +29,7 @@
           :title="t('chat.conversationMenu.title')"
           @mousedown="updateMenuPlacement"
         >
-          <AppIcon name="grip" class="h-4 w-4" />
+          <AppIcon name="grip" class="h-[18px] w-[18px]" />
         </button>
         <ul
           tabindex="0"
@@ -225,7 +230,7 @@
                 :aria-label="t('chat.teamMember.listHint')"
                 @click="toggle"
               >
-                <AppIcon name="users" class="h-4 w-4" />
+                <AppIcon name="users" class="h-[18px] w-[18px]" />
               </button>
             </HoverTip>
           </template>

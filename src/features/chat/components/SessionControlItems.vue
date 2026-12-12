@@ -22,7 +22,7 @@
       </span>
       <span class="shrink-0 text-base-content">{{ workspacePermissionText }}</span>
       <span class="h-4 w-px shrink-0 bg-base-300"></span>
-      <span class="truncate max-w-[min(14rem,40vw)]">{{ workspaceButtonName || workspaceButtonLabel }}</span>
+      <span class="min-w-0 truncate max-w-[min(14rem,40vw)]">{{ workspaceButtonName || workspaceButtonLabel }}</span>
     </button>
   </Transition>
 
@@ -38,7 +38,7 @@
       class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-info/30 bg-info/15 text-info backdrop-blur-md"
       :title="autoPushTitle"
     >
-      <AppIcon name="send" class="h-4 w-4" />
+      <AppIcon name="send" class="h-[18px] w-[18px]" />
     </span>
   </Transition>
 
