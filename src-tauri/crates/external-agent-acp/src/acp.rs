@@ -384,7 +384,9 @@ pub fn acp_launch(backend: &str) -> Option<(&'static str, &'static [&'static str
         // 程序名去起进程，而扫描页那边又认为它已启用——症状是「显示正常、发送即失败」。
         "acp" => Some(("opencode", &["acp"])),
         // Qoder 用全局开关进 ACP；`--yolo` 不能省，不然每个工具调用都会停下来等确认。
-        "qoder" => Some(("qodercli", &["--yolo", "--acp"])),
+        // 缺省程序名给官方二进制名 `qoder`（npm 包名才是 @qoder-ai/qodercli）：
+        // 写成 qodercli 时，脚本装的真身起不来，症状是「显示正常、发送即失败」。
+        "qoder" => Some(("qoder", &["--yolo", "--acp"])),
         // Antigravity 用子命令进 ACP。
         "agy" => Some(("agy", &["acp"])),
         // Kimi Code CLI：官方文档给出 `kimi acp`（子命令）。旧的全局开关 `--acp`

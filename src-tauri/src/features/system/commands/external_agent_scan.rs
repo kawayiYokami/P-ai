@@ -67,7 +67,9 @@ pub(crate) const EXTERNAL_AGENT_CANDIDATES: &[ExternalAgentCandidate] = &[
     ExternalAgentCandidate {
         backend: "qoder",
         display_name: "Qoder CLI",
-        program: "qodercli",
+        // 官方二进制名是 qoder（npm 包名才是 @qoder-ai/qodercli）；
+        // 按旧名 qodercli 扫会漏掉脚本装的真身。
+        program: "qoder",
     },
     // Antigravity CLI 走 `acp` 子命令：`agy acp` 启动 stdio 服务。
     ExternalAgentCandidate {
@@ -676,7 +678,7 @@ mod external_agent_scan_tests {
             "codebuddy",
             "codex",
             "opencode",
-            "qodercli",
+            "qoder",
             "agy",
             "pi",
             "kimi",

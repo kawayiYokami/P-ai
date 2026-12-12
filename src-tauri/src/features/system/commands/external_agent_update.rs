@@ -81,6 +81,11 @@ struct CliSpec {
     self_update_args: &'static [&'static str],
     /// 自家更新器要不要带目标版本号（仅 opencode 的 `upgrade <version>`）。
     target_with_version: bool,
+    /// 自家更新器对 npm 装同样有效、比 npm 命令更稳时置真（如 claude 的
+    /// `claude update`：npm 包与 native 装的是同一个原生二进制）。
+    /// 置真后不管认出哪种安装方式（brew 除外，brew 有自己的法）都走自家更新器；
+    /// 不置真的只在自家更新安装（SelfManaged）时走自家更新器。
+    prefer_self_update: bool,
     /// 最新版本来源。
     latest: CliLatestKind,
     /// 非空即「无已确认发布源，不硬编命令」，如实登记不支持。
@@ -97,6 +102,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &["/.local/share/claude/versions/", "/.local/bin/claude.exe"],
         self_update_args: &["update"],
         target_with_version: false,
+        prefer_self_update: true,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -105,8 +111,11 @@ const CLI_SPECS: &[CliSpec] = &[
         npm_packages: &["@openai/codex"],
         brew_names: &["codex"],
         self_fragments: &["/.codex/packages/standalone/"],
+        // `codex update` 是官方自带子命令（v0.128.0 起，它自己按安装渠道分派），
+        // 已核上游文档与源码；只对 standalone 自家安装走，npm/brew 各走各的。
         self_update_args: &["update"],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -117,16 +126,19 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
     CliSpec {
         program: "opencode",
-        npm_packages: &["opencode-ai"],
+        // 官方现行包是 @opencode/cli；旧的 opencode-ai 不再是主推。
+        npm_packages: &["@opencode/cli"],
         brew_names: &["opencode"],
         self_fragments: &["/.opencode/bin/"],
         self_update_args: &["upgrade"],
         target_with_version: true,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -140,6 +152,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -150,6 +163,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -160,16 +174,19 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
     CliSpec {
-        program: "qodercli",
+        // 官方二进制名是 qoder（脚本装后 PATH 里也是 qoder）；npm 包名才是 qodercli。
+        program: "qoder",
         npm_packages: &["@qoder-ai/qodercli"],
         brew_names: &[],
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -180,6 +197,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -190,6 +208,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "",
     },
@@ -200,6 +219,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &["/.grok/bin/", "/.grok/downloads/"],
         self_update_args: &["update"],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::PointerFile("https://x.ai/cli/stable"),
         unsupported_reason: "",
     },
@@ -213,8 +233,11 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
-        unsupported_reason: "agy 没有官方 npm 发布包（npm 上的 agy 与 antigravity 均为占位包），无法确认最新版本。",
+        // agy 没有官方 npm 发布包（npm 上的 agy 与 antigravity 均为占位包），
+        // 也不登记任何自动升级命令；界面只给这一句人话，不出升级按钮。
+        unsupported_reason: "请打开 agy 右上角手动升级",
     },
     CliSpec {
         program: "kiro-cli",
@@ -223,6 +246,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "kiro-cli 没有官方 npm 发布包（npm 上的 kiro-cli 为占位包），无法确认最新版本。",
     },
@@ -233,6 +257,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "traecli 没有官方 npm 发布包，无法确认最新版本。",
     },
@@ -243,6 +268,7 @@ const CLI_SPECS: &[CliSpec] = &[
         self_fragments: &[],
         self_update_args: &[],
         target_with_version: false,
+        prefer_self_update: false,
         latest: CliLatestKind::Registry,
         unsupported_reason: "muse 暂无已确认的发布源，无法确认最新版本。",
     },
@@ -250,7 +276,13 @@ const CLI_SPECS: &[CliSpec] = &[
 
 /// 按程序主干查 spec。查不到返回 `None`，探测直接给空信息（不启动进程、不发请求）。
 fn cli_spec_for(program_stem: &str) -> Option<&'static CliSpec> {
-    CLI_SPECS.iter().find(|spec| spec.program == program_stem)
+    // 存量配置里 qoder 的 program 还写着旧二进制名 qodercli，认下来别让它掉队。
+    let stem = if program_stem == "qodercli" {
+        "qoder"
+    } else {
+        program_stem
+    };
+    CLI_SPECS.iter().find(|spec| spec.program == stem)
 }
 
 /// 安装方式。按真实路径判定，不按包名猜：先 self 谓词，再 brew 的 Cellar/Caskroom 段，
@@ -286,6 +318,10 @@ pub struct CliUpdateInfo {
     pub installed_version: String,
     /// 最新版本，拿不到为空串。
     pub latest_version: String,
+    /// 最新版本是不是吃的落盘缓存（一天一查口径）。本次真查过为假，命中缓存为真。
+    pub latest_from_cache: bool,
+    /// 最新版本这次查询（或命中缓存条目写入）的时刻，毫秒时间戳；0 = 没查过。
+    pub latest_checked_at_ms: i64,
     /// 人话一句的升级命令（供界面展示与复制到管理员终端），拼不出来为空串。
     pub update_command: String,
     /// 是否能在此升级：版本都拿到、有升级路径、最新大于已装、且不需要管理员权限。
@@ -308,6 +344,8 @@ impl Default for CliUpdateInfo {
             program: String::new(),
             installed_version: String::new(),
             latest_version: String::new(),
+            latest_from_cache: false,
+            latest_checked_at_ms: 0,
             update_command: String::new(),
             can_update: false,
             unsupported_reason: String::new(),
@@ -328,6 +366,151 @@ pub struct CliUpdateOutcome {
     pub message: String,
     /// 升级后（或未升级时）的探测信息。
     pub info: CliUpdateInfo,
+}
+
+// ── 最新版本落盘缓存（一天一查）──────────────────────────────────────────
+
+/// 成功条目的有效期：24 小时。期间同一程序同一发布源不再外呼。
+const LATEST_CACHE_SUCCESS_TTL_MS: i64 = 24 * 60 * 60 * 1000;
+/// 失败条目的有效期：1 小时。发布源暂时不可达时别每次「检查模型」都去打一遍。
+const LATEST_CACHE_FAILURE_TTL_MS: i64 = 60 * 60 * 1000;
+/// 缓存目录名（应用数据根下，跟 `webview/` 同级，不进 `config/`）。
+const LATEST_CACHE_DIR_NAME: &str = "cache";
+/// 缓存文件名。
+const LATEST_CACHE_FILE_NAME: &str = "external-agent-latest.json";
+
+/// 一条最新版本缓存：`latest` 为 `None` 是失败条目（照样吃 1 小时 TTL，
+/// 不让不可达的发布源每次检查都被重打）；`checked_at_ms` 是查询时刻。
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+struct LatestCacheEntry {
+    latest: Option<String>,
+    checked_at_ms: i64,
+}
+
+type LatestCacheMap = std::collections::HashMap<String, LatestCacheEntry>;
+
+fn latest_cache_lock() -> &'static std::sync::Mutex<()> {
+    static LOCK: OnceLock<std::sync::Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| std::sync::Mutex::new(()))
+}
+
+/// 缓存键：至少含程序与发布源。registry 认出的包在前，认不出按登记的第一个候选；
+/// brew 按公式名，指针文件按 URL。
+fn latest_cache_key(spec: &CliSpec, install_kind: &CliInstallKind) -> String {
+    let source = match install_kind {
+        CliInstallKind::Brew(name) => format!("brew:{name}"),
+        _ => match spec.latest {
+            CliLatestKind::PointerFile(url) => format!("pointer:{url}"),
+            CliLatestKind::Registry => {
+                let pkg = match install_kind {
+                    CliInstallKind::Npm(pkg) => pkg.as_str(),
+                    _ => spec.npm_packages.first().copied().unwrap_or(spec.program),
+                };
+                format!("npm:{pkg}")
+            }
+        },
+    };
+    format!("{}|{}", spec.program, source)
+}
+
+/// 条目在 `now_ms` 时刻是否还新鲜（纯函数）。时钟回拨（年龄为负）按新鲜处理，
+/// 免得时间被校正回去时反复外呼。
+fn latest_cache_entry_fresh(entry: &LatestCacheEntry, now_ms: i64) -> bool {
+    let age = now_ms - entry.checked_at_ms;
+    if age < 0 {
+        return true;
+    }
+    let ttl = if entry.latest.is_some() {
+        LATEST_CACHE_SUCCESS_TTL_MS
+    } else {
+        LATEST_CACHE_FAILURE_TTL_MS
+    };
+    age < ttl
+}
+
+/// 读缓存文件。文件不存在或损坏都按无缓存处理（损坏只留一条 warn），不让缓存坏掉拖住探测。
+fn load_latest_cache(path: &Path) -> LatestCacheMap {
+    let Ok(raw) = std::fs::read(path) else {
+        return LatestCacheMap::new();
+    };
+    match serde_json::from_slice::<LatestCacheMap>(&raw) {
+        Ok(map) => map,
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[外部agent] 最新版本缓存损坏 按无缓存处理 文件={} 错误={err}",
+                path.display()
+            ));
+            LatestCacheMap::new()
+        }
+    }
+}
+
+fn save_latest_cache(path: &Path, map: &LatestCacheMap) {
+    if let Some(parent) = path.parent() {
+        if let Err(err) = std::fs::create_dir_all(parent) {
+            runtime_log_warn(format!(
+                "[外部agent] 最新版本缓存目录创建失败 路径={} 错误={err}",
+                parent.display()
+            ));
+            return;
+        }
+    }
+    match serde_json::to_vec_pretty(map) {
+        Ok(bytes) => {
+            if let Err(err) = std::fs::write(path, bytes) {
+                runtime_log_warn(format!(
+                    "[外部agent] 最新版本缓存写入失败 路径={} 错误={err}",
+                    path.display()
+                ));
+            }
+        }
+        Err(err) => runtime_log_warn(format!(
+            "[外部agent] 最新版本缓存序列化失败 错误={err}"
+        )),
+    }
+}
+
+/// 写一条：整表读-改-写在进程内串行化，避免两个程序的探测同时写互相覆盖。
+fn store_cached_latest(path: &Path, key: &str, latest: Option<String>, now_ms: i64) {
+    let Ok(_guard) = latest_cache_lock().lock() else {
+        return;
+    };
+    let mut map = load_latest_cache(path);
+    map.insert(
+        key.to_string(),
+        LatestCacheEntry {
+            latest,
+            checked_at_ms: now_ms,
+        },
+    );
+    save_latest_cache(path, &map);
+}
+
+/// 删一条（刚升级完立刻刷新口径）：条目没了下次探测必然重查，不吃 24 小时缓存。
+fn invalidate_cached_latest(path: &Path, key: &str) {
+    let Ok(_guard) = latest_cache_lock().lock() else {
+        return;
+    };
+    let mut map = load_latest_cache(path);
+    if map.remove(key).is_some() {
+        save_latest_cache(path, &map);
+    }
+}
+
+/// 当前时刻（毫秒）。取不到（系统时间早于纪元）回 0，缓存判定按「刚查过」走保守边。
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+/// 生产缓存文件路径：`<app_root>/cache/external-agent-latest.json`。
+/// 跟既有 `<app_root>/webview` 同级落在应用数据根下，不进用户 `config/` 目录。
+fn latest_cache_path_for_state(state: &AppState) -> PathBuf {
+    app_root_from_data_path(&state.data_path)
+        .join(LATEST_CACHE_DIR_NAME)
+        .join(LATEST_CACHE_FILE_NAME)
 }
 
 // ── 纯函数：版本解析 / 比较 / 安装方式判定 ─────────────────────────────
@@ -497,8 +680,10 @@ fn normalize_path_for_match(path: &Path) -> String {
         .to_ascii_lowercase()
 }
 
-/// 按真实路径判定安装方式。`shim_text` 是 Windows `.cmd`/`.ps1` 垫片的前 4 KiB
-///（垫片本身不含 `node_modules` 路径段时靠它认包），非垫片传 `None`。
+/// 按真实路径判定安装方式（先认来源再选命令，不拿包名猜）。
+/// `shim_text` 是 Windows `.cmd`/`.ps1` 垫片的前 4 KiB，非垫片传 `None`。
+/// 垫片本身不当证据：pnpm/yarn/bun 全局安装同样生成 `.cmd`，必须顺着垫片
+/// 落到 `node_modules\<scope>\<包>` 才算 npm 装（见 `install_kind_from_shim_text`）。
 fn detect_install_kind(path: &Path, shim_text: Option<&str>, spec: &CliSpec) -> CliInstallKind {
     let normalized = normalize_path_for_match(path);
     if spec
@@ -529,8 +714,11 @@ fn detect_install_kind(path: &Path, shim_text: Option<&str>, spec: &CliSpec) -> 
     if normalized.contains("/pnpm/") && normalized.contains("/global/") {
         return CliInstallKind::Pnpm;
     }
-    if let Some(pkg) = shim_text.and_then(|text| npm_package_from_shim_text(text, spec)) {
-        return CliInstallKind::Npm(pkg);
+    if let Some(shim) = shim_text {
+        let kind = install_kind_from_shim_text(shim, spec);
+        if kind != CliInstallKind::Unknown {
+            return kind;
+        }
     }
     for pkg in spec.npm_packages {
         if normalized.contains(&format!("/node_modules/{pkg}/"))
@@ -542,25 +730,49 @@ fn detect_install_kind(path: &Path, shim_text: Option<&str>, spec: &CliSpec) -> 
     CliInstallKind::Unknown
 }
 
-/// 从垫片文本里认 npm 包名：先按 spec 候选命中（垫片里通常直写包名相对路径），
-/// 没命中再解析 `node_modules/` 后的第一段（scoped 包两段）。
-fn npm_package_from_shim_text(text: &str, spec: &CliSpec) -> Option<String> {
-    let joined = text.replace('\\', "/");
+/// 从垫片文本认来源。顺序钉死：
+/// 1. 文本里出现 `/.pnpm/` 段 → pnpm 装（pnpm 的 `.cmd` 垫片长得和 npm 一样，
+///    只靠扩展名必然误判）；
+/// 2. 顺着垫片落点取最后一个 `node_modules/` 的下一段（scoped 包两段）→ npm 装；
+/// 3. 落点认不出才按 spec 候选在文本里命中兜底。
+/// 垫片里既无落点也无候选命中就回 Unknown——光有个 `.cmd` 不算 npm 证据。
+fn install_kind_from_shim_text(text: &str, spec: &CliSpec) -> CliInstallKind {
+    let joined = text.replace('\\', "/").to_ascii_lowercase();
+    if joined.contains("/.pnpm/") {
+        return CliInstallKind::Pnpm;
+    }
+    if let Some(pkg) = npm_package_from_shim_landing(&joined) {
+        return CliInstallKind::Npm(pkg);
+    }
     for pkg in spec.npm_packages {
-        if joined.to_ascii_lowercase().contains(&pkg.to_ascii_lowercase()) {
-            return Some((*pkg).to_string());
+        if joined.contains(&pkg.to_ascii_lowercase()) {
+            return CliInstallKind::Npm((*pkg).to_string());
         }
     }
-    let pos = joined.find("node_modules/")?;
-    let rest = &joined[pos + "node_modules/".len()..];
-    let mut segments = rest.split('/');
-    let first = segments.next().filter(|s| !s.is_empty())?;
-    if let Some(scoped) = first.strip_prefix('@') {
-        let second = segments.next().filter(|s| !s.is_empty())?;
-        Some(format!("@{scoped}/{second}"))
-    } else {
-        Some(first.to_string())
+    CliInstallKind::Unknown
+}
+
+/// 垫片落点解析：取文本里最后一个 `node_modules/` 后的包名段（scoped 两段）。
+/// 段以 `.` 开头（`.bin`、`.pnpm` 之类中间层）不是落点，跳过继续往前找；
+/// 全找不到回 `None`。
+fn npm_package_from_shim_landing(joined: &str) -> Option<String> {
+    let mut search_end = joined.len();
+    while let Some(pos) = joined[..search_end].rfind("node_modules/") {
+        let rest = &joined[pos + "node_modules/".len()..];
+        let mut segments = rest.split('/');
+        let first = segments.next().filter(|s| !s.is_empty());
+        match first {
+            Some(segment) if !segment.starts_with('.') => {
+                if let Some(scoped_name) = segment.strip_prefix('@') {
+                    let second = segments.next().filter(|s| !s.is_empty())?;
+                    return Some(format!("@{scoped_name}/{second}"));
+                }
+                return Some(segment.to_string());
+            }
+            _ => search_end = pos,
+        }
     }
+    None
 }
 
 /// brew info --json=v2 的输出里取 stable 版本：formulae[0].versions.stable 或 casks[0].version。
@@ -590,16 +802,34 @@ fn brew_latest_from_json(text: &str) -> Option<String> {
     None
 }
 
+/// 自家更新器 argv：程序名（执行时传真实路径，展示时传登记名）+ 登记参数，
+/// 要带目标版本时再拼版本号。登记参数为空返回空数组，不拼光秃秃的程序名充数。
+fn self_update_argv(spec: &CliSpec, info: &CliUpdateInfo, program: &str) -> Vec<String> {
+    if spec.self_update_args.is_empty() {
+        return Vec::new();
+    }
+    let mut argv = vec![program.to_string()];
+    argv.extend(spec.self_update_args.iter().map(|s| (*s).to_string()));
+    if spec.target_with_version && !info.latest_version.is_empty() {
+        argv.push(info.latest_version.clone());
+    }
+    argv
+}
+
 /// 按 spec + 安装方式拼升级命令的 argv。拼不出来返回空数组（`can_update` 届时必为假）。
 fn build_upgrade_argv(spec: &CliSpec, info: &CliUpdateInfo) -> Vec<String> {
+    // prefer_self_update 的（如 claude）：自家更新器对 npm 装同样有效、比 npm
+    // 命令更稳，不管认出哪种装法都走它。brew 除外——brew 装的要走 brew 升级，
+    // 两条路混用会装出两份对不上的版本。
+    if spec.prefer_self_update
+        && !spec.self_update_args.is_empty()
+        && !matches!(info.install_kind, CliInstallKind::Brew(_))
+    {
+        return self_update_argv(spec, info, &info.resolved_path.clone());
+    }
     match &info.install_kind {
         CliInstallKind::SelfManaged => {
-            let mut argv = vec![info.resolved_path.clone()];
-            argv.extend(spec.self_update_args.iter().map(|s| (*s).to_string()));
-            if spec.target_with_version && !info.latest_version.is_empty() {
-                argv.push(info.latest_version.clone());
-            }
-            argv
+            self_update_argv(spec, info, &info.resolved_path.clone())
         }
         CliInstallKind::Brew(name) => vec!["brew".to_string(), "upgrade".to_string(), name.clone()],
         CliInstallKind::Npm(pkg) => vec![
@@ -628,6 +858,33 @@ fn build_upgrade_argv(spec: &CliSpec, info: &CliUpdateInfo) -> Vec<String> {
         },
         CliInstallKind::Volta | CliInstallKind::YarnGlobal | CliInstallKind::Unknown => Vec::new(),
     }
+}
+
+/// 认不出来源时给用户手动执行的官方命令（按程序名查登记表）：
+/// 登记了自家更新器就用自家命令（claude/codex 的 `update`、opencode 的
+/// `upgrade`），没有就用第一个 npm 包或 brew 名。拼不出来返回空数组。
+/// 只作展示与复制，不在应用内执行（`can_update` 仍为假）。
+fn official_display_argv(spec: &CliSpec, info: &CliUpdateInfo) -> Vec<String> {
+    let self_argv = self_update_argv(spec, info, spec.program);
+    if !self_argv.is_empty() {
+        return self_argv;
+    }
+    if let Some(pkg) = spec.npm_packages.first() {
+        return vec![
+            "npm".to_string(),
+            "install".to_string(),
+            "-g".to_string(),
+            format!("{pkg}@latest"),
+        ];
+    }
+    if let Some(brew_name) = spec.brew_names.first() {
+        return vec![
+            "brew".to_string(),
+            "upgrade".to_string(),
+            (*brew_name).to_string(),
+        ];
+    }
+    Vec::new()
 }
 
 /// argv 转人话一句：首项只显示文件名（真实路径太长），含空格的参数加双引号。
@@ -671,6 +928,8 @@ fn assemble_update_info(
     resolved_path: Option<&Path>,
     admin: bool,
     probe_timed_out: bool,
+    latest_from_cache: bool,
+    latest_checked_at_ms: i64,
 ) -> CliUpdateInfo {
     let resolved_path_string = resolved_path
         .map(|p| p.to_string_lossy().into_owned())
@@ -679,6 +938,8 @@ fn assemble_update_info(
         program: spec.program.to_string(),
         installed_version,
         latest_version: latest_version.clone().unwrap_or_default(),
+        latest_from_cache,
+        latest_checked_at_ms,
         update_command: String::new(),
         can_update: false,
         unsupported_reason: String::new(),
@@ -702,7 +963,34 @@ fn assemble_update_info(
             CliInstallKind::YarnGlobal => {
                 "yarn 全局安装的版本请用 yarn 自己升级，无法在此升级。".to_string()
             }
-            CliInstallKind::Unknown => "无法判断该程序的安装方式，无法在此升级。".to_string(),
+            CliInstallKind::Unknown => {
+                // 认不出来源不笼统放弃：明说「认不出来源」，并给出这家登记的
+                // 官方命令让人自己点/复制（命令只展示，不在应用内执行）。
+                let official = official_display_argv(spec, &info);
+                if official.is_empty() {
+                    "认不出来源，无法在此升级。".to_string()
+                } else {
+                    info.update_command = human_command(&official);
+                    format!(
+                        "认不出来源，无法在此自动升级；官方命令可手动运行：{}",
+                        info.update_command
+                    )
+                }
+            }
+            CliInstallKind::SelfManaged if argv.is_empty() => {
+                // 来源认出来了但没有可用的自动升级命令（登记无自家更新器时）：
+                // 同样把官方命令递到用户手里，不在应用内执行。
+                let official = official_display_argv(spec, &info);
+                if official.is_empty() {
+                    "无法在此自动升级。".to_string()
+                } else {
+                    info.update_command = human_command(&official);
+                    format!(
+                        "无法在此自动升级；官方命令可手动运行：{}",
+                        info.update_command
+                    )
+                }
+            }
             _ if probe_timed_out => {
                 "未能确认最新版本（探测超过总预算，已降级）。".to_string()
             }
@@ -858,12 +1146,56 @@ impl CliLatestSource for HttpLatestSource {
     }
 }
 
+/// 取最新版本（带一天一查缓存）。回 `(latest, 是否命中缓存, 查询时刻ms)`：
+/// 命中新鲜条目直接回条目里的版本（失败条目回 `None`）且零外呼；
+/// 未命中/已过期才真查，查完按结果落盘（成功 24h、失败 1h）。
+/// `cache_path` 为 `None` 时不缓存（测试口径），行为与无缓存时一致。
+/// 已装版本不走这里，每次探测照跑 `--version`。
+async fn fetch_latest_version<E, L>(
+    executor: &E,
+    latest_source: &L,
+    spec: &'static CliSpec,
+    install_kind: &CliInstallKind,
+    deadline: std::time::Instant,
+    cache_path: Option<&Path>,
+    now_ms: i64,
+) -> (Option<String>, bool, i64)
+where
+    E: CliCommandExecutor,
+    L: CliLatestSource,
+{
+    if !spec.unsupported_reason.is_empty() {
+        return (None, false, 0);
+    }
+    let key = latest_cache_key(spec, install_kind);
+    if let Some(path) = cache_path {
+        let map = load_latest_cache(path);
+        if let Some(entry) = map.get(&key) {
+            if latest_cache_entry_fresh(entry, now_ms) {
+                return (entry.latest.clone(), true, entry.checked_at_ms);
+            }
+        }
+    }
+    let latest = fetch_latest_version_uncached(
+        executor,
+        latest_source,
+        spec,
+        install_kind,
+        deadline,
+    )
+    .await;
+    if let Some(path) = cache_path {
+        store_cached_latest(path, &key, latest.clone(), now_ms);
+    }
+    (latest, false, now_ms)
+}
+
 /// 按 spec 与安装方式取最新版本。brew 安装走 `brew info`（经执行器），指针文件走 HTTP，
 /// 其余走 registry（认出的包在前，其余候选依次试到第一个有版本的为止）。
 /// `deadline` 是整次探测的外层截止时刻：`brew info` 这条执行器腿的超时按
 /// `deadline − now − 收尸安全窗` 钳制（见 `clamped_inner_timeout`），
 /// 不能让它自己的 30 秒单次上限越过总预算、逼外层 timeout 来 drop 它。
-async fn fetch_latest_version<E, L>(
+async fn fetch_latest_version_uncached<E, L>(
     executor: &E,
     latest_source: &L,
     spec: &'static CliSpec,
@@ -997,6 +1329,8 @@ async fn probe_cli_update_info<E, L>(
     program: &str,
     resolved: Option<PathBuf>,
     budget: Duration,
+    cache_path: Option<&Path>,
+    now_ms: i64,
 ) -> CliUpdateInfo
 where
     E: CliCommandExecutor,
@@ -1043,10 +1377,18 @@ where
         inner_budget,
         "外部CLI版本探测",
     );
-    let latest_run = fetch_latest_version(executor, latest_source, spec, &install_kind, deadline);
+    let latest_run = fetch_latest_version(
+        executor,
+        latest_source,
+        spec,
+        &install_kind,
+        deadline,
+        cache_path,
+        now_ms,
+    );
     let probe = async { tokio::join!(version_run, latest_run) };
     match tokio::time::timeout(budget, probe).await {
-        Ok((version_outcome, latest_version)) => {
+        Ok((version_outcome, (latest_version, latest_from_cache, latest_checked_at_ms))) => {
             if version_outcome.timed_out {
                 // 内层已走自己的收尸分支（整树杀 + 轮询归零在那条路径里），这里只记
                 // 「版本腿超时降级」这一笔，孙进程是否收干净看底层收尸那条 warn 的结论。
@@ -1064,6 +1406,8 @@ where
                 Some(&path),
                 admin,
                 false,
+                latest_from_cache,
+                latest_checked_at_ms,
             )
         }
         Err(_) => {
@@ -1083,6 +1427,8 @@ where
                 Some(&path),
                 admin,
                 true,
+                false,
+                0,
             )
         }
     }
@@ -1097,6 +1443,8 @@ async fn attach_cli_update_info_with<E, L>(
     resolved: Option<PathBuf>,
     executor: &E,
     latest_source: &L,
+    cache_path: Option<&Path>,
+    now_ms: i64,
 ) where
     E: CliCommandExecutor,
     L: CliLatestSource,
@@ -1107,10 +1455,14 @@ async fn attach_cli_update_info_with<E, L>(
         program,
         resolved,
         CLI_PROBE_TOTAL_BUDGET,
+        cache_path,
+        now_ms,
     )
     .await;
     models.installed_version = info.installed_version;
     models.latest_version = info.latest_version;
+    models.latest_from_cache = info.latest_from_cache;
+    models.latest_checked_at_ms = info.latest_checked_at_ms;
     models.update_command = info.update_command;
     models.can_update = info.can_update;
     models.unsupported_reason = info.unsupported_reason;
@@ -1149,6 +1501,8 @@ async fn update_cli_inner<E, L>(
     latest_source: &L,
     program: &str,
     resolved: Option<PathBuf>,
+    cache_path: Option<&Path>,
+    now_ms: i64,
 ) -> Result<CliUpdateOutcome, ExternalAgentModelError>
 where
     E: CliCommandExecutor,
@@ -1177,6 +1531,8 @@ where
         program,
         resolved,
         CLI_PROBE_TOTAL_BUDGET,
+        cache_path,
+        now_ms,
     )
     .await;
     if !info.can_update {
@@ -1204,6 +1560,11 @@ where
         return Err(ExternalAgentModelError::CliUpdateFailed {
             message: cli_run_failure_message(&upgrade_outcome, CLI_UPGRADE_TIMEOUT),
         });
+    }
+    // 升级命令跑过了：立刻作废该程序的最新版本缓存，下次探测必然重查，
+    // 不许拿升级前那条 24 小时缓存继续显示「还能升」。
+    if let Some(path) = cache_path {
+        invalidate_cached_latest(path, &latest_cache_key(spec, &info.install_kind));
     }
 
     // 升级完重读版本比对：命令跑成不算升成，版本号真的变了才算。
@@ -1244,9 +1605,19 @@ where
 #[tauri::command]
 async fn update_external_agent_cli(
     program: String,
+    state: State<'_, AppState>,
 ) -> Result<CliUpdateOutcome, ExternalAgentModelError> {
     let resolved = resolve_program_path(&program);
-    update_cli_inner(&DiscoveryCliExecutor, &HttpLatestSource, &program, resolved).await
+    let cache_path = latest_cache_path_for_state(&state);
+    update_cli_inner(
+        &DiscoveryCliExecutor,
+        &HttpLatestSource,
+        &program,
+        resolved,
+        Some(&cache_path),
+        now_ms(),
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -1566,6 +1937,8 @@ mod external_agent_update_tests {
             Some(resolved),
             false,
             false,
+            false,
+            0,
         );
         assert!(upgradable.can_update);
         assert_eq!(
@@ -1582,6 +1955,8 @@ mod external_agent_update_tests {
             Some(resolved),
             false,
             false,
+            false,
+            0,
         );
         assert!(!latest_missing.can_update);
         assert!(
@@ -1598,6 +1973,8 @@ mod external_agent_update_tests {
             Some(resolved),
             false,
             false,
+            false,
+            0,
         );
         assert!(!installed_missing.can_update);
         assert!(installed_missing
@@ -1612,6 +1989,8 @@ mod external_agent_update_tests {
             Some(resolved),
             false,
             false,
+            false,
+            0,
         );
         assert!(!up_to_date.can_update);
         assert!(up_to_date.unsupported_reason.contains("已是最新版本"));
@@ -1624,6 +2003,8 @@ mod external_agent_update_tests {
             Some(Path::new("C:/Program Files/Codex/codex.cmd")),
             false,
             false,
+            false,
+            0,
         );
         assert!(!program_files.can_update);
         assert!(
@@ -1647,6 +2028,8 @@ mod external_agent_update_tests {
             Some(resolved),
             false,
             false,
+            false,
+            0,
         );
         assert!(!shape_mismatch.can_update);
         assert!(
@@ -1669,6 +2052,8 @@ mod external_agent_update_tests {
             Some(resolved),
             false,
             false,
+            false,
+            0,
         );
         assert!(both_date_like.can_update, "两边同为日期型必须可正常判断");
 
@@ -1682,6 +2067,8 @@ mod external_agent_update_tests {
             Some(Path::new("C:/Users/t/.opencode/bin/opencode.exe")),
             false,
             false,
+            false,
+            0,
         );
         assert!(self_managed.can_update, "1.0.87 比 1.0.87-0 新，必须可升");
         assert_eq!(self_managed.update_command, "opencode.exe upgrade 1.0.87");
@@ -1707,7 +2094,7 @@ mod external_agent_update_tests {
         let resolved = PathBuf::from(
             "C:/Users/t/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.cmd",
         );
-        let outcome = update_cli_inner(&executor, &latest, "codex", Some(resolved))
+        let outcome = update_cli_inner(&executor, &latest, "codex", Some(resolved), None, 0)
             .await
             .expect("happy path 不报错");
         assert!(outcome.upgraded, "重读版本变了才算升级成功");
@@ -1733,7 +2120,7 @@ mod external_agent_update_tests {
         let resolved = PathBuf::from(
             "C:/Users/t/AppData/Roaming/npm/node_modules/@earendil-works/pi-coding-agent/bin/pi.cmd",
         );
-        let outcome = update_cli_inner(&executor, &latest, "pi", Some(resolved))
+        let outcome = update_cli_inner(&executor, &latest, "pi", Some(resolved), None, 0)
             .await
             .expect("取不到最新版本是降级不是错误");
         assert!(!outcome.upgraded);
@@ -1758,14 +2145,16 @@ mod external_agent_update_tests {
             &latest,
             "agy",
             Some(PathBuf::from("C:/tools/agy.exe")),
+            None,
+            0,
         )
         .await;
         match err {
             Err(ExternalAgentModelError::CliUpdateUnsupported { program, reason }) => {
                 assert_eq!(program, "agy");
-                assert!(
-                    reason.contains("占位包"),
-                    "不支持原因要说清：{reason}"
+                assert_eq!(
+                    reason, "请打开 agy 右上角手动升级",
+                    "agy 的不支持文案就是这一句原话，不许改写"
                 );
             }
             other => panic!("agy 升级必须是结构化不支持错误，实际：{other:?}"),
@@ -1776,6 +2165,8 @@ mod external_agent_update_tests {
             &latest,
             "not-a-real-cli",
             Some(PathBuf::from("C:/tools/x.exe")),
+            None,
+            0,
         )
         .await;
         assert!(
@@ -1866,6 +2257,8 @@ mod external_agent_update_tests {
             Some(stub.clone()),
             &executor,
             &latest,
+            None,
+            0,
         )
         .await;
         assert_eq!(
@@ -1912,6 +2305,8 @@ mod external_agent_update_tests {
             "codex",
             Some(resolved),
             Duration::from_millis(50),
+            None,
+            0,
         )
         .await;
         assert!(
@@ -1995,6 +2390,8 @@ mod external_agent_update_tests {
             "codex",
             Some(resolved),
             Duration::from_secs(4),
+            None,
+            0,
         )
         .await;
         assert!(
@@ -2048,6 +2445,8 @@ mod external_agent_update_tests {
             "codex",
             Some(resolved),
             Duration::from_secs(4),
+            None,
+            0,
         )
         .await;
         assert!(
@@ -2104,5 +2503,403 @@ mod external_agent_update_tests {
             try_begin_cli_upgrade("devin").is_some(),
             "守卫释放后同程序可再次升级"
         );
+    }
+
+    #[test]
+    fn latest_cache_entry_fresh_should_expire_success_after_24h_failure_after_1h() {
+        let base = 1_800_000_000_000i64;
+        let success = LatestCacheEntry {
+            latest: Some("1.2.3".to_string()),
+            checked_at_ms: base,
+        };
+        assert!(latest_cache_entry_fresh(&success, base));
+        assert!(
+            latest_cache_entry_fresh(&success, base + LATEST_CACHE_SUCCESS_TTL_MS - 1),
+            "成功条目 24 小时内新鲜"
+        );
+        assert!(
+            !latest_cache_entry_fresh(&success, base + LATEST_CACHE_SUCCESS_TTL_MS),
+            "成功条目满 24 小时过期"
+        );
+        let failure = LatestCacheEntry {
+            latest: None,
+            checked_at_ms: base,
+        };
+        assert!(
+            latest_cache_entry_fresh(&failure, base + LATEST_CACHE_FAILURE_TTL_MS - 1),
+            "失败条目 1 小时内新鲜（不许每次检查都重打不可达的发布源）"
+        );
+        assert!(
+            !latest_cache_entry_fresh(&failure, base + LATEST_CACHE_FAILURE_TTL_MS),
+            "失败条目满 1 小时过期重查"
+        );
+        assert!(
+            latest_cache_entry_fresh(&success, base - 1),
+            "时钟回拨按新鲜处理，免得反复外呼"
+        );
+    }
+
+    /// 在临时目录里种一份最新版本缓存文件，回缓存文件路径。目录按调用方标签 +
+    /// 进程号隔离，测试互不干扰；调用方负责删。
+    fn seed_latest_cache(
+        tag: &str,
+        entries: &[(&str, Option<&str>, i64)],
+    ) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!(
+            "pai-latest-cache-{tag}-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("建缓存种子目录");
+        let mut map = LatestCacheMap::new();
+        for (key, latest, checked_at_ms) in entries {
+            map.insert(
+                (*key).to_string(),
+                LatestCacheEntry {
+                    latest: latest.map(str::to_string),
+                    checked_at_ms: *checked_at_ms,
+                },
+            );
+        }
+        let path = dir.join(LATEST_CACHE_FILE_NAME);
+        std::fs::write(&path, serde_json::to_vec(&map).expect("序列化缓存种子"))
+            .expect("写缓存种子");
+        (dir, path)
+    }
+
+    fn codex_cache_key() -> String {
+        latest_cache_key(
+            cli_spec_for("codex").unwrap(),
+            &CliInstallKind::Npm("@openai/codex".to_string()),
+        )
+    }
+
+    #[tokio::test]
+    async fn probe_should_hit_fresh_latest_cache_without_network() {
+        let now_ms = 1_800_000_000_000i64;
+        let checked_at = now_ms - 3_600_000;
+        let (dir, cache_path) = seed_latest_cache(
+            "hit",
+            &[(&codex_cache_key(), Some("0.42.0"), checked_at)],
+        );
+        let executor = FakeCliExecutor::new(&["codex 0.41.0"], Ok(String::new()));
+        // registry 里放一个不一样的版本：_probe 只要外呼就会拿到 9.9.9，
+        // 拿到 0.42.0 就证明吃的是缓存而不是现查。
+        let latest = FakeLatestSource::with_registry(&[("@openai/codex", "9.9.9")]);
+        let resolved = PathBuf::from(
+            "C:/Users/t/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.cmd",
+        );
+        let info = probe_cli_update_info(
+            &executor,
+            &latest,
+            "codex",
+            Some(resolved),
+            Duration::from_secs(20),
+            Some(&cache_path),
+            now_ms,
+        )
+        .await;
+        assert_eq!(
+            latest.npm_call_count(),
+            0,
+            "缓存新鲜时不许打 registry，一次都不行"
+        );
+        assert_eq!(info.latest_version, "0.42.0", "吃的是缓存里那个版本");
+        assert!(info.latest_from_cache, "回包要标明来自缓存");
+        assert_eq!(info.latest_checked_at_ms, checked_at, "回缓存条目的查询时刻");
+        assert_eq!(info.installed_version, "0.41.0", "已装版本不跟缓存，照跑 --version");
+        assert!(info.can_update, "{}", info.unsupported_reason);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn probe_should_refetch_after_latest_cache_expires() {
+        let now_ms = 1_800_000_000_000i64;
+        let (dir, cache_path) = seed_latest_cache(
+            "expired",
+            &[(
+                &codex_cache_key(),
+                Some("0.42.0"),
+                now_ms - LATEST_CACHE_SUCCESS_TTL_MS - 1,
+            )],
+        );
+        let executor = FakeCliExecutor::new(&["codex 0.41.0"], Ok(String::new()));
+        let latest = FakeLatestSource::with_registry(&[("@openai/codex", "0.43.0")]);
+        let resolved = PathBuf::from(
+            "C:/Users/t/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.cmd",
+        );
+        let info = probe_cli_update_info(
+            &executor,
+            &latest,
+            "codex",
+            Some(resolved),
+            Duration::from_secs(20),
+            Some(&cache_path),
+            now_ms,
+        )
+        .await;
+        assert!(
+            latest.npm_call_count() > 0,
+            "缓存过期必须真查，registry 计数：{}",
+            latest.npm_call_count()
+        );
+        assert_eq!(info.latest_version, "0.43.0", "过期重查拿到新版本");
+        assert!(!info.latest_from_cache);
+        assert_eq!(info.latest_checked_at_ms, now_ms);
+        // 新结果要落盘顶掉旧条目，下次检查吃新条目。
+        let map = load_latest_cache(&cache_path);
+        let entry = map
+            .get(&codex_cache_key())
+            .expect("重查后缓存条目必须在");
+        assert_eq!(entry.latest.as_deref(), Some("0.43.0"));
+        assert_eq!(entry.checked_at_ms, now_ms);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn probe_should_serve_fresh_failure_cache_without_network() {
+        let now_ms = 1_800_000_000_000i64;
+        let checked_at = now_ms - 1_800_000; // 30 分钟前失败，1 小时 TTL 内
+        let (dir, cache_path) =
+            seed_latest_cache("failure", &[(&codex_cache_key(), None, checked_at)]);
+        let executor = FakeCliExecutor::new(&["codex 0.41.0"], Ok(String::new()));
+        let latest = FakeLatestSource::with_registry(&[("@openai/codex", "0.42.0")]);
+        let resolved = PathBuf::from(
+            "C:/Users/t/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.cmd",
+        );
+        let info = probe_cli_update_info(
+            &executor,
+            &latest,
+            "codex",
+            Some(resolved),
+            Duration::from_secs(20),
+            Some(&cache_path),
+            now_ms,
+        )
+        .await;
+        assert_eq!(
+            latest.npm_call_count(),
+            0,
+            "失败条目新鲜时不许重打发布源"
+        );
+        assert!(info.latest_version.is_empty(), "失败条目就是没有最新版本");
+        assert!(info.latest_from_cache, "失败也要标明来自缓存（带查询时刻）");
+        assert_eq!(info.latest_checked_at_ms, checked_at);
+        assert_eq!(
+            info.installed_version, "0.41.0",
+            "已装版本不跟缓存：失败缓存期间仍照跑 --version"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn probe_should_treat_corrupt_cache_file_as_no_cache() {
+        let now_ms = 1_800_000_000_000i64;
+        let dir = std::env::temp_dir().join(format!(
+            "pai-latest-cache-corrupt-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("建损坏缓存目录");
+        let cache_path = dir.join(LATEST_CACHE_FILE_NAME);
+        std::fs::write(&cache_path, "not json {{{").expect("写损坏缓存文件");
+
+        let executor = FakeCliExecutor::new(&["codex 0.41.0"], Ok(String::new()));
+        let latest = FakeLatestSource::with_registry(&[("@openai/codex", "0.42.0")]);
+        let resolved = PathBuf::from(
+            "C:/Users/t/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.cmd",
+        );
+        let info = probe_cli_update_info(
+            &executor,
+            &latest,
+            "codex",
+            Some(resolved),
+            Duration::from_secs(20),
+            Some(&cache_path),
+            now_ms,
+        )
+        .await;
+        // 损坏降级：不报错、不假装命中，正常重查并把文件写回可用状态。
+        assert_eq!(info.latest_version, "0.42.0", "损坏文件当无缓存重查");
+        assert!(!info.latest_from_cache);
+        assert!(
+            latest.npm_call_count() > 0,
+            "损坏降级后必须真查过：{}",
+            latest.npm_call_count()
+        );
+        let map = load_latest_cache(&cache_path);
+        assert_eq!(
+            map.get(&codex_cache_key())
+                .and_then(|entry| entry.latest.as_deref()),
+            Some("0.42.0"),
+            "重查后文件应被写回成可读缓存（自愈）"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn upgrade_should_invalidate_latest_cache_entry() {
+        let now_ms = 1_800_000_000_000i64;
+        let (dir, cache_path) = seed_latest_cache(
+            "invalidate",
+            &[(&codex_cache_key(), Some("0.42.0"), now_ms - 3_600_000)],
+        );
+        let executor = FakeCliExecutor::new(
+            &["codex 0.41.0", "codex 0.42.0"],
+            Ok("added 1 package".to_string()),
+        );
+        let latest = FakeLatestSource::with_registry(&[("@openai/codex", "0.42.0")]);
+        let resolved = PathBuf::from(
+            "C:/Users/t/AppData/Roaming/npm/node_modules/@openai/codex/bin/codex.cmd",
+        );
+        let outcome = update_cli_inner(
+            &executor,
+            &latest,
+            "codex",
+            Some(resolved),
+            Some(&cache_path),
+            now_ms,
+        )
+        .await
+        .expect("升级 happy path 不报错");
+        assert!(outcome.upgraded, "重读版本变了才算升级成功");
+        assert!(
+            load_latest_cache(&cache_path)
+                .get(&codex_cache_key())
+                .is_none(),
+            "刚升级完必须立刻作废缓存条目，下次探测重查"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn detect_install_kind_should_follow_shim_landing_not_shim_existence() {
+        let codex_spec = cli_spec_for("codex").unwrap();
+        // .cmd 垫片在 npm 全局目录下，但文本里顺不到 node_modules 落点：
+        // 光有垫片不算 npm 证据（pnpm/yarn/bun 同样生成 .cmd）。
+        assert_eq!(
+            detect_install_kind(
+                Path::new("C:\\Users\\t\\AppData\\Roaming\\npm\\codex.cmd"),
+                Some("@ECHO off\r\n\"%dp0%\\codex-real.exe\" %*\r\n"),
+                codex_spec,
+            ),
+            CliInstallKind::Unknown,
+            "垫片顺不到落点就不能认 npm"
+        );
+        // 垫片文本里先出现的候选名不算数，顺着落点认的包才算。
+        let pi_spec = cli_spec_for("pi").unwrap();
+        let shim = "REM old install was @mariozechner/pi-coding-agent\r\n\
+                    \"%~dp0%\\..\\lib\\node_modules\\@earendil-works\\pi-coding-agent\\bin\\pi.exe\" %*";
+        assert_eq!(
+            detect_install_kind(
+                Path::new("C:\\Users\\t\\AppData\\Roaming\\npm\\pi.cmd"),
+                Some(shim),
+                pi_spec,
+            ),
+            CliInstallKind::Npm("@earendil-works/pi-coding-agent".to_string()),
+            "认落点里的包，不认文本里先出现的候选名"
+        );
+        // pnpm 垫片：文本里有 .pnpm 段就是 pnpm 装，哪怕是 .cmd 扩展名。
+        let pnpm_shim = "\"%~dp0%\\..\\node_modules\\.pnpm\\@openai+codex@0.42.0\\node_modules\\@openai\\codex\\bin\\codex.exe\" %*";
+        assert_eq!(
+            detect_install_kind(
+                Path::new("C:\\Users\\t\\AppData\\Local\\pnpm\\codex.cmd"),
+                Some(pnpm_shim),
+                codex_spec,
+            ),
+            CliInstallKind::Pnpm,
+            "pnpm 全局同样生成 .cmd，靠 .pnpm 段区分"
+        );
+    }
+
+    #[test]
+    fn assemble_should_show_official_command_when_source_unknown() {
+        let pi_spec = cli_spec_for("pi").unwrap();
+        let info = assemble_update_info(
+            pi_spec,
+            CliInstallKind::Unknown,
+            "0.1.0".to_string(),
+            Some("0.2.0".to_string()),
+            Some(Path::new("C:/tools/pi.exe")),
+            false,
+            false,
+            false,
+            0,
+        );
+        assert!(!info.can_update, "认不出来源时不能在应用内升级");
+        assert!(
+            info.unsupported_reason.contains("认不出来源"),
+            "原因要明说认不出来源，原样：{}",
+            info.unsupported_reason
+        );
+        assert_eq!(
+            info.update_command,
+            "npm install -g @earendil-works/pi-coding-agent@latest",
+            "给登记的官方命令让人手动执行"
+        );
+        assert!(
+            info.unsupported_reason.contains(&info.update_command),
+            "原因里要带出官方命令本身：{}",
+            info.unsupported_reason
+        );
+
+        // 有自家更新器的给自家命令：claude 认不出来源时给 claude update。
+        let claude_spec = cli_spec_for("claude").unwrap();
+        let claude_info = assemble_update_info(
+            claude_spec,
+            CliInstallKind::Unknown,
+            "2.1.0".to_string(),
+            Some("2.2.0".to_string()),
+            Some(Path::new("C:/tools/claude.exe")),
+            false,
+            false,
+            false,
+            0,
+        );
+        assert_eq!(claude_info.update_command, "claude update");
+        assert!(claude_info.unsupported_reason.contains("认不出来源"));
+    }
+
+    #[test]
+    fn assemble_claude_should_prefer_self_update_for_npm_install() {
+        let claude_spec = cli_spec_for("claude").unwrap();
+        let info = assemble_update_info(
+            claude_spec,
+            CliInstallKind::Npm("@anthropic-ai/claude-code".to_string()),
+            "2.1.0".to_string(),
+            Some("2.2.0".to_string()),
+            Some(Path::new(
+                "C:/Users/t/AppData/Roaming/npm/node_modules/@anthropic-ai/claude-code/bin/claude.exe",
+            )),
+            false,
+            false,
+            false,
+            0,
+        );
+        assert!(info.can_update, "原样：{}", info.unsupported_reason);
+        assert_eq!(
+            info.update_command, "claude.exe update",
+            "claude 走自家 update（对 npm 装同样有效），不走 npm install"
+        );
+    }
+
+    #[test]
+    fn cli_specs_should_register_official_upgrade_routes() {
+        // opencode 官方现行 npm 包是 @opencode/cli，不是旧的 opencode-ai。
+        let opencode = cli_spec_for("opencode").unwrap();
+        assert_eq!(opencode.npm_packages.len(), 1);
+        assert_eq!(opencode.npm_packages[0], "@opencode/cli");
+        // claude 的自家更新器优先于 npm 命令。
+        assert!(cli_spec_for("claude").unwrap().prefer_self_update);
+        // qoder 官方二进制名是 qoder；存量配置里的旧名 qodercli 也要认得。
+        assert_eq!(cli_spec_for("qoder").unwrap().program, "qoder");
+        assert!(
+            cli_spec_for("qodercli").is_some(),
+            "存量 program=qodercli 的配置要能查到 spec"
+        );
+        // agy 不登记升级命令、不出按钮，原因就是手动升级那句原话。
+        let agy = cli_spec_for("agy").unwrap();
+        assert_eq!(agy.unsupported_reason, "请打开 agy 右上角手动升级");
+        assert!(agy.self_update_args.is_empty() && agy.npm_packages.is_empty());
     }
 }

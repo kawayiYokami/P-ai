@@ -79,6 +79,10 @@ pub struct ExternalAgentModels {
     pub installed_version: String,
     /// 最新版本。确认不了为空串。
     pub latest_version: String,
+    /// 最新版本是不是吃的落盘缓存（成功 24 小时 / 失败 1 小时，一天一查口径）。
+    pub latest_from_cache: bool,
+    /// 最新版本这次查询（或命中缓存条目写入）的时刻，毫秒时间戳；0 = 没查过。
+    pub latest_checked_at_ms: i64,
     /// 人话一句的升级命令，能在应用内升级或复制到管理员终端运行。
     pub update_command: String,
     /// 是否能在此应用内升级。探测失败一律为假，原因见 `unsupported_reason`。
@@ -96,6 +100,8 @@ impl ExternalAgentModels {
             models: Vec::new(),
             installed_version: String::new(),
             latest_version: String::new(),
+            latest_from_cache: false,
+            latest_checked_at_ms: 0,
             update_command: String::new(),
             can_update: false,
             unsupported_reason: String::new(),
@@ -109,6 +115,8 @@ impl ExternalAgentModels {
             models,
             installed_version: String::new(),
             latest_version: String::new(),
+            latest_from_cache: false,
+            latest_checked_at_ms: 0,
             update_command: String::new(),
             can_update: false,
             unsupported_reason: String::new(),
@@ -202,6 +210,7 @@ async fn refresh_external_agent_models_inner(
 ) -> ExternalAgentModels {
     let effective = effective_external_program(backend, program);
     let resolved = resolve_program_path(&effective);
+    let cache_path = latest_cache_path_for_state(state);
     refresh_external_agent_models_inner_with(
         Some(state),
         backend,
@@ -209,12 +218,15 @@ async fn refresh_external_agent_models_inner(
         resolved,
         &DiscoveryCliExecutor,
         &HttpLatestSource,
+        Some(&cache_path),
+        now_ms(),
     )
     .await
 }
 
 /// 同上，但执行器、最新版本来源与已解析路径可注入（计数测试用假实现）。
-/// `state` 为 `None` 时跳过写盘，只跑发现 + 版本探测。
+/// `state` 为 `None` 时跳过写盘，只跑发现 + 版本探测；
+/// `cache_path` 为 `None` 时最新版本不走落盘缓存。
 async fn refresh_external_agent_models_inner_with<E, L>(
     state: Option<&AppState>,
     backend: &str,
@@ -222,6 +234,8 @@ async fn refresh_external_agent_models_inner_with<E, L>(
     resolved: Option<PathBuf>,
     executor: &E,
     latest_source: &L,
+    cache_path: Option<&Path>,
+    now_ms: i64,
 ) -> ExternalAgentModels
 where
     E: CliCommandExecutor,
@@ -242,7 +256,16 @@ where
         }
     }
     let effective = effective_external_program(backend, program);
-    attach_cli_update_info_with(&mut discovery, &effective, resolved, executor, latest_source).await;
+    attach_cli_update_info_with(
+        &mut discovery,
+        &effective,
+        resolved,
+        executor,
+        latest_source,
+        cache_path,
+        now_ms,
+    )
+    .await;
     discovery
 }
 
