@@ -105,6 +105,7 @@
                   : 'ecall-conversation-reveal-b',
             ]"
             :data-chat-interaction-locked="chatting || frozen || conversationInteractionBusy ? 'true' : undefined"
+            data-chat-scroll-pane="true"
             @scroll="handleConversationScroll"
             @wheel="handleConversationWheelInput"
             @pointerdown="beginPointerScrollIntent"

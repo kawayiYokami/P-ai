@@ -150,6 +150,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("session-float-dock", "SessionFloatDock", "悬浮操作区", "chat/components/SessionFloatDockDemo.vue", () =>
         import("../chat/components/SessionFloatDockDemo.vue"),
       ),
+      entry("timeline-snake-board", "TimelineSnakeBoard", "时间线浮条", "chat/components/TimelineSnakeBoardDemo.vue", () =>
+        import("../chat/components/TimelineSnakeBoardDemo.vue"),
+      ),
       entry("question", "ChatQuestionPanel", "提问卡", "demos/QuestionDemo.vue", () =>
         import("./demos/QuestionDemo.vue"),
       ),

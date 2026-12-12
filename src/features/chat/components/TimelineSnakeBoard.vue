@@ -4,6 +4,7 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import ConversationPeekCard, { type ConversationPeekLine } from "./ConversationPeekCard.vue";
 import TimelinePreviewMarkdown from "./TimelinePreviewMarkdown.vue";
 import { stripPreviewMarkdown, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
+import { FROST_SURFACE } from "./session-float-styles";
 
 type TimelineAnchor = {
   id: string;
@@ -40,11 +41,16 @@ const emit = defineEmits<{
 
 const SAFE = 12;
 // 点阵间距固定，宽度放不下时换行而不是压缩间距；MIN_GAP 只用于判断可用空间是否小到画不下
-const DOT_GAP = 31;
-const MIN_GAP = 21;
-const PADDING = 21;
-const DOT_SMALL = 8;
-const DOT_FOCUSED = 14;
+const DOT_GAP = 40;
+const MIN_GAP = 28;
+// 与工作条（rounded-full + px-4 py-2.5 + btn-sm 内容 = 54px 高）同一个条：
+// 竖向是「py-2.5 的 11px 留白 + 一行 btn-sm 的 32px 内容区」，横向是 px-4 的 16px 到内容外缘。
+// 点阵占的是那一行 32px 内容区，点在行内居中，所以上下留白与工作条一致，不是把点当内容直接撑边。
+const PAD_Y = 11;
+const ROW_H = 32;
+const PAD_X = 24;
+const DOT_SMALL = 16;
+const DOT_FOCUSED = 22;
 const PREVIEW_MAX_W = 440;
 const PREVIEW_PAD = 10;
 const PREVIEW_GAP = 4;
@@ -66,8 +72,9 @@ const winSize = ref({
   w: typeof window !== "undefined" ? window.innerWidth : 1920,
   h: typeof window !== "undefined" ? window.innerHeight : 1080,
 });
-// 布局基准视口：聊天中间对话区（data-chat-center-pane），而不是整个窗口。
-// 窗口里除了聊天区还可能有左右分栏，按窗口算会让蛇板和预览卡飘出聊天区。
+// 布局基准视口：聊天中间对话区（data-chat-center-pane）里的滚动消息区（data-chat-scroll-pane），
+// 不是整个窗口、也不是含输入面板的整条中栏——蛇板和预览卡一旦按整条中栏算，
+// 就会掉进输入区压在队列卡上。找不到滚动消息区时退回整条中栏，再退回整窗。
 const containerRect = ref<Rect | null>(null);
 const anchorRect = ref<DOMRect | null>(null);
 let anchorRo: ResizeObserver | null = null;
@@ -78,7 +85,9 @@ type Rect = { left: number; top: number; right: number; bottom: number; width: n
 function resolveContainerEl(): HTMLElement | null {
   const el = props.anchorEl;
   if (!el) return null;
-  return el.closest('[data-chat-center-pane="true"]') as HTMLElement | null;
+  const pane = el.closest('[data-chat-center-pane="true"]') as HTMLElement | null;
+  if (!pane) return null;
+  return (pane.querySelector('[data-chat-scroll-pane="true"]') as HTMLElement | null) ?? pane;
 }
 
 function updateViewport() {
@@ -213,7 +222,7 @@ const layout = computed(() => {
   const vp = viewport.value;
   const ar = anchorRect.value;
   const availW = vp.width - SAFE * 2;
-  const availH = ar ? Math.max(32, ar.bottom - vp.top - SAFE) : vp.height - SAFE * 2;
+  const availH = ar ? Math.max(32, Math.min(ar.bottom, vp.bottom) - vp.top - SAFE) : vp.height - SAFE * 2;
   if (N === 0 || availW < MIN_GAP || availH < MIN_GAP) return null;
   // 间距固定：宽度放不下就换行，不压缩间距。行数由列数与锚点数决定，
   // 可用高度只约束卡片高度上限，不反过来挤压间距。
@@ -222,8 +231,8 @@ const layout = computed(() => {
   const maxCols = Math.max(1, Math.floor(availW / gap));
   const cols = Math.min(maxCols, Math.max(previewCols + 1, N + previewCols));
   const rows = rowsForCols(N, cols, previewCols);
-  const cardW = Math.max(Math.min((cols - 1) * gap + PADDING * 2, availW), 32);
-  const cardH = Math.max(Math.min((rows - 1) * gap + PADDING * 2, availH), 32);
+  const cardW = Math.max(Math.min((cols - 1) * gap + PAD_X * 2, availW), 32);
+  const cardH = Math.max(Math.min((rows - 1) * gap + PAD_Y * 2 + ROW_H, availH), 32);
   const posByIndex = new Map<number, { x: number; y: number }>();
   const ordered: Array<{ x: number; y: number }> = [];
   let k = 0;
@@ -235,8 +244,8 @@ const layout = computed(() => {
       // 底行从预览点左侧一格起往左排，奇数行反向，蛇形衔接
       const col = rowFromBottom % 2 === 0 ? cols - 1 - previewCols - i : i;
       const row = rows - 1 - rowFromBottom;
-      const x = PADDING + Math.max(0, col) * gap;
-      const y = PADDING + row * gap;
+      const x = PAD_X + Math.max(0, col) * gap;
+      const y = PAD_Y + ROW_H / 2 + row * gap;
       posByIndex.set(anchor.index, { x, y });
       ordered.push({ x, y });
     }
@@ -251,8 +260,8 @@ const previewDotStyle = computed(() => {
   return {
     // inline 定位，避免 daisyUI tooltip 自带的 position 规则抢走定位
     position: "absolute",
-    left: `${PADDING + (l.cols - 1) * l.gap}px`,
-    top: `${PADDING + (l.rows - 1) * l.gap}px`,
+    left: `${PAD_X + (l.cols - 1) * l.gap}px`,
+    top: `${PAD_Y + ROW_H / 2 + (l.rows - 1) * l.gap}px`,
     width: `${l.gap}px`,
     height: `${l.gap}px`,
     transform: "translate(-50%, -50%)",
@@ -547,8 +556,10 @@ const tooltipStyle = computed(() => {
   if (tooltipBelow.value) {
     style.top = `${Math.round(anchorY + PREVIEW_OFFSET)}px`;
   } else {
-    // 用底边定位，卡片多高都不会把自己推远
-    style.bottom = `${Math.round(vp.bottom - (anchorY - PREVIEW_OFFSET))}px`;
+    // 用底边定位，卡片多高都不会把自己推远。
+    // 底边必须相对视口底算：viewport.bottom 是聊天消息区的底，不是窗口的底，
+    // 拿它当基准会把卡片整体往下推一个输入面板的高度，落到队列卡上面。
+    style.bottom = `${Math.round(winSize.value.h - (anchorY - PREVIEW_OFFSET))}px`;
   }
   return style;
 });
@@ -562,7 +573,8 @@ defineExpose({ containsNode });
       <div
         v-if="visible && layout"
         ref="hostRef"
-        class="ecall-snake-board-card pointer-events-auto fixed z-[100] rounded-2xl border border-base-300 bg-base-100/80 shadow-lg backdrop-blur-md backdrop-saturate-150 select-none touch-none"
+        class="ecall-snake-board-card pointer-events-auto fixed z-[100] select-none touch-none"
+        :class="[FROST_SURFACE, layout && layout.rows > 1 ? 'rounded-2xl' : 'rounded-full']"
         :style="boardFixedStyle"
         @pointerdown="handleBoardPointerDown"
         @pointermove="handleBoardPointerMove"
@@ -571,7 +583,10 @@ defineExpose({ containsNode });
         @mouseenter="emit('enter-zone')"
         @mouseleave="emit('leave-zone'); emit('hover', null)"
       >
-        <div class="ecall-snake-board-content relative h-full w-full overflow-hidden rounded-2xl">
+        <div
+          class="ecall-snake-board-content relative h-full w-full overflow-hidden"
+          :class="layout && layout.rows > 1 ? 'rounded-2xl' : 'rounded-full'"
+        >
           <svg
             v-if="smoothSnakePath"
             class="pointer-events-none absolute inset-0 h-full w-full"
@@ -606,14 +621,14 @@ defineExpose({ containsNode });
               :aria-hidden="true"
             >
               <template v-if="anchor.kind === 'chapter'">
-                <span class="absolute h-4 w-4 rotate-45 rounded-[3px] bg-primary/20 animate-ping opacity-60 pointer-events-none" style="animation-duration: 2.4s" />
-                <span class="absolute h-3.5 w-3.5 rotate-45 rounded-[2px] border-2 border-primary bg-primary/10 shadow-sm" />
-                <span class="h-1.5 w-1.5 rotate-45 rounded-[1px] bg-primary shadow" />
+                <span class="absolute h-7 w-7 rotate-45 rounded-[3px] bg-primary/20 animate-ping opacity-60 pointer-events-none" style="animation-duration: 2.4s" />
+                <span class="absolute h-6 w-6 rotate-45 rounded-[2px] border-2 border-primary bg-primary/10 shadow-sm" />
+                <span class="h-2 w-2 rotate-45 rounded-[1px] bg-primary shadow" />
               </template>
               <template v-else>
-                <span class="absolute h-5 w-5 rounded-full bg-primary/20 animate-ping opacity-60 pointer-events-none" style="animation-duration: 2.4s" />
-                <span class="absolute h-4 w-4 rounded-full border-2 border-primary bg-primary/10 shadow-sm" />
-                <span class="h-1.5 w-1.5 rounded-full bg-primary shadow" />
+                <span class="absolute h-8 w-8 rounded-full bg-primary/20 animate-ping opacity-60 pointer-events-none" style="animation-duration: 2.4s" />
+                <span class="absolute h-7 w-7 rounded-full border-2 border-primary bg-primary/10 shadow-sm" />
+                <span class="h-2 w-2 rounded-full bg-primary shadow" />
               </template>
             </span>
             <!-- 章节标记点：空心菱形，与圆形消息点区分 -->
@@ -624,8 +639,8 @@ defineExpose({ containsNode });
                 ? 'border-2 border-primary bg-primary shadow-sm ring-4 ring-primary/25 scale-110'
                 : 'border-[1.5px] border-base-content/65 bg-base-100 hover:border-base-content'"
               :style="{
-                width: isFocused(anchor.index) ? '11px' : '9px',
-                height: isFocused(anchor.index) ? '11px' : '9px',
+                width: isFocused(anchor.index) ? '18px' : '16px',
+                height: isFocused(anchor.index) ? '18px' : '16px',
               }"
             />
             <!-- 普通消息点：实心圆点 -->
@@ -659,11 +674,11 @@ defineExpose({ containsNode });
             @click.stop="emit('preview')"
           >
             <span
-              class="flex h-[18px] w-[18px] items-center justify-center rounded-full border border-primary/50 bg-primary/10 transition-transform duration-150 group-hover:scale-125 group-hover:border-primary group-hover:bg-primary/20"
+              class="flex h-7 w-7 items-center justify-center rounded-full border border-primary/50 bg-primary/10 transition-transform duration-150 group-hover:scale-125 group-hover:border-primary group-hover:bg-primary/20"
               aria-hidden="true"
             >
               <AppIcon name="unfold-vertical"
-                class="h-3 w-3 text-primary/70 transition-colors group-hover:text-primary"
+                class="h-4 w-4 text-primary/70 transition-colors group-hover:text-primary"
                 aria-hidden="true"
               />
             </span>
@@ -677,7 +692,6 @@ defineExpose({ containsNode });
         class="pointer-events-none fixed z-[101]"
         :style="tooltipStyle"
       >
-        <div v-if="tooltipBelow" class="mx-auto h-2 w-2 -translate-y-[1px] rotate-45 border-t border-l border-base-300 bg-base-100" />
         <div
           v-if="previewAnchor.kind === 'chapter'"
           class="overflow-hidden rounded-xl border border-base-300 bg-base-100/95 shadow-xl backdrop-blur-md"
@@ -700,7 +714,6 @@ defineExpose({ containsNode });
           v-else
           :lines="previewMessagePeekLines"
         />
-        <div v-if="!tooltipBelow" class="mx-auto h-2 w-2 -translate-y-[1px] rotate-45 border-b border-r border-base-300 bg-base-100" />
       </div>
     </Transition>
   </Teleport>
