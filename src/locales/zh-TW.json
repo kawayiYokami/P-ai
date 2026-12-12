@@ -2060,8 +2060,7 @@
     "monitorPanelTab": "監控",
     "moreTabs": "更多分頁",
     "rightPanelNav": {
-      "back": "後退",
-      "forward": "前進"
+      "back": "後退"
     },
     "homePanel": {
       "title": "預覽",
@@ -2127,6 +2126,11 @@
       }
     },
     "rightSidebarToggle": "右側欄",
+    "titlebarQuickActions": {
+      "openTarget": "用 {target} 開啟目前目錄",
+      "switchTarget": "切換開啟方式",
+      "fileManager": "在檔案管理員中開啟"
+    },
     "conversationSearchPlaceholder": "搜尋會話標題或最近兩條訊息",
     "unknownPersona": "未指定智能體",
     "systemPersona": "系統通知",

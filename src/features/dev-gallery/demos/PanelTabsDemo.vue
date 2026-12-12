@@ -19,10 +19,6 @@
         <input v-model="navCanGoBack" type="checkbox" class="checkbox checkbox-xs" />
         可后退
       </label>
-      <label class="flex items-center gap-1 text-xs">
-        <input v-model="navCanGoForward" type="checkbox" class="checkbox checkbox-xs" />
-        可前进
-      </label>
     </GalleryControls>
 
     <div class="space-y-4">
@@ -66,9 +62,7 @@
             <template #leading>
               <ChatRightPanelNav
                 :can-go-back="navCanGoBack"
-                :can-go-forward="navCanGoForward"
                 @go-back="navCanGoBack = false"
-                @go-forward="navCanGoForward = false"
                 @select-home="() => undefined"
               />
             </template>
@@ -145,7 +139,6 @@ const avatarMap: Record<string, string> = {
 const containerWidth = ref(360);
 const activeKey = ref("herta");
 const navCanGoBack = ref(true);
-const navCanGoForward = ref(true);
 const fileActiveKey = ref("readme");
 
 const initialTabs: PanelTabStripItem[] = [

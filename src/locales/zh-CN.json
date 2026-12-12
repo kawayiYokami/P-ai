@@ -2065,8 +2065,7 @@
     "monitorPanelTab": "监控",
     "moreTabs": "更多标签页",
     "rightPanelNav": {
-      "back": "后退",
-      "forward": "前进"
+      "back": "后退"
     },
     "homePanel": {
       "title": "预览",
@@ -2132,6 +2131,11 @@
       }
     },
     "rightSidebarToggle": "右侧栏",
+    "titlebarQuickActions": {
+      "openTarget": "用 {target} 打开当前目录",
+      "switchTarget": "切换打开方式",
+      "fileManager": "在文件夹管理器中打开"
+    },
     "conversationSearchPlaceholder": "搜索会话标题或最近两条消息",
     "unknownPersona": "未指定智能体",
     "systemPersona": "系统通知",

@@ -1919,8 +1919,7 @@
     "monitorPanelTab": "Monitor",
     "moreTabs": "More Tabs",
     "rightPanelNav": {
-      "back": "Back",
-      "forward": "Forward"
+      "back": "Back"
     },
     "homePanel": {
       "title": "Preview",
@@ -1986,6 +1985,11 @@
       }
     },
     "rightSidebarToggle": "Right Sidebar",
+    "titlebarQuickActions": {
+      "openTarget": "Open current directory with {target}",
+      "switchTarget": "Switch open target",
+      "fileManager": "Open in file manager"
+    },
     "conversationSearchPlaceholder": "Search title or last two messages",
     "unknownPersona": "Unknown persona",
     "systemPersona": "System Notification",

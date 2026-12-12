@@ -68,6 +68,24 @@
       }"
       :data-bubble-background="assistantBubbleBackgroundEnabled ? 'on' : 'off'"
     >
+      <!--
+        标题栏右侧的快捷入口（打开目标 + 下拉 / 文件夹管理器 / 队伍）。
+        三颗都是右面板自己的视图入口，右面板没展开时整组不渲染，免得标题栏里出现点不动的按钮。
+        只在桌面端有标题栏时挂上去：嵌入模式没有宿主，整组不渲染，也不退回面板内。
+      -->
+      <Teleport
+        v-if="titlebarQuickActionsTarget && effectiveToolReviewPanelOpen"
+        to="#chat-titlebar-quick-actions"
+      >
+        <ChatTitlebarQuickActions
+          :workspace-root-path="currentWorkspaceRootPath"
+          :show-team="Boolean(props.teamVisible)"
+          :files-panel-active="chatRightPanelMode === 'reader'"
+          :team-panel-active="chatRightPanelMode === 'teamMember'"
+          @open-files="selectChatRightPanelMode('reader')"
+          @open-team="emit('openTeamManagement')"
+        />
+      </Teleport>
       <div
         data-chat-center-pane="true"
         class="relative flex min-h-0 min-w-0 flex-1 flex-col"
@@ -885,25 +903,24 @@
         ></div>
         <div class="flex h-full min-h-0 w-full flex-col overflow-hidden">
           <!--
-            右面板的导航按钮（后退 / 前进 / 回到主页 + 样式下拉）挂在窗口标题栏里，
+            右面板的导航按钮（后退 / 回到主页 + 样式下拉）挂在窗口标题栏里，
             不在面板自己身上再起一条——面板里只留标签栏这一条。
             标题栏不存在的宿主（嵌入模式）退回面板内渲染。
           -->
-          <Teleport v-if="rightPanelNavTeleportTarget" to="#chat-titlebar-right-tools">
+          <Teleport
+            v-if="rightPanelNavTeleportTarget && effectiveToolReviewPanelOpen"
+            to="#chat-titlebar-right-tools"
+          >
             <ChatRightPanelNav
               :can-go-back="chatRightPanelCanGoBack"
-              :can-go-forward="chatRightPanelCanGoForward"
               @go-back="emit('goBackChatRightPanel')"
-              @go-forward="emit('goForwardChatRightPanel')"
               @select-home="selectChatRightPanelMode('home')"
             />
           </Teleport>
           <div v-else class="flex shrink-0 items-center border-b border-base-300 bg-base-200 px-1 py-1">
             <ChatRightPanelNav
               :can-go-back="chatRightPanelCanGoBack"
-              :can-go-forward="chatRightPanelCanGoForward"
               @go-back="emit('goBackChatRightPanel')"
-              @go-forward="emit('goForwardChatRightPanel')"
               @select-home="selectChatRightPanelMode('home')"
             />
           </div>
@@ -1180,6 +1197,7 @@ import ToolReviewSidebar from "../components/ToolReviewSidebar.vue";
 import ChatHomePanel from "../components/ChatHomePanel.vue";
 import type { LatestPlanSummary } from "../components/chat-home/HomePlanCard.vue";
 import ChatRightPanelNav from "../components/ChatRightPanelNav.vue";
+import ChatTitlebarQuickActions from "../components/ChatTitlebarQuickActions.vue";
 import ToolReviewTargetDialog from "../components/ToolReviewTargetDialog.vue";
 import FileReaderPanel from "../../file-reader/components/FileReaderPanel.vue";
 import { useWorkspaceGitStatus } from "../../file-reader/composables/use-workspace-git-status";
@@ -1356,7 +1374,6 @@ const props = defineProps<{
   chatLeftPanelMode: "local" | "contact" | "timer";
   chatRightPanelMode: ChatRightPanelMode;
   chatRightPanelCanGoBack?: boolean;
-  chatRightPanelCanGoForward?: boolean;
   /** 标题栏那条右面板分界线按下的事件，接住后交给本组件面板缩放逻辑 */
   paneResizeStart?: { side: "left" | "right"; event: PointerEvent } | null;
   /** 右面板常驻标题栏的标签：侧边会话 / 队伍成员由上层提供，文件页和工具审查在本组件内取 */
@@ -1433,7 +1450,6 @@ const emit = defineEmits<{
   (e: "update:chatLeftPanelMode", value: "local" | "contact" | "timer"): void;
   (e: "update:chatRightPanelMode", value: ChatRightPanelMode): void;
   (e: "goBackChatRightPanel"): void;
-  (e: "goForwardChatRightPanel"): void;
   (e: "selectSideConversationTab", key: string): void;
   (e: "closeSideConversationTab", key: string): void;
   (e: "closeSideConversationTabsScoped", key: string, scope: "left" | "right" | "others"): void;
@@ -4201,10 +4217,13 @@ function selectChatRightPanelMode(mode: ChatRightPanelMode) {
  * 嵌入模式（无标题栏）时宿主不存在，退回面板内渲染，按钮不消失。
  */
 const rightPanelNavTeleportTarget = ref(false);
+/** 标题栏右侧快捷入口的宿主；嵌入模式没有标题栏，整组入口不渲染 */
+const titlebarQuickActionsTarget = ref(false);
 
 onMounted(async () => {
   await nextTick();
   rightPanelNavTeleportTarget.value = !!document.getElementById("chat-titlebar-right-tools");
+  titlebarQuickActionsTarget.value = !!document.getElementById("chat-titlebar-quick-actions");
 });
 
 // ==================== 议题看板 ====================

@@ -204,7 +204,6 @@
         :chat-left-panel-mode="chatLeftPanelMode"
         :chat-right-panel-mode="chatRightPanelMode"
         :chat-right-panel-can-go-back="chatRightPanelCanGoBack"
-        :chat-right-panel-can-go-forward="chatRightPanelCanGoForward"
         :chat-monitor-panel-mode="chatMonitorPanelMode"
         :side-chat-tabs="sideChatTabs"
         :team-member-tabs="teamMemberTabs"
@@ -236,7 +235,6 @@
         @update:chat-left-panel-mode="updateChatLeftPanelMode"
         @update:chat-right-panel-mode="updateChatRightPanelMode"
         @go-back-chat-right-panel="goBackChatRightPanel"
-        @go-forward-chat-right-panel="goForwardChatRightPanel"
         @update:chat-monitor-panel-mode="updateChatMonitorPanelMode"
         @select-side-conversation-tab="selectSideChatConversation?.($event)"
         @close-side-conversation-tab="closeSideChatTab"
@@ -1514,9 +1512,7 @@ function openChatRightPanelTab(tab: ChatRightPanelTab): boolean {
 
 const {
   canGoBack: chatRightPanelCanGoBack,
-  canGoForward: chatRightPanelCanGoForward,
   goBack: goBackChatRightPanel,
-  goForward: goForwardChatRightPanel,
 } = useChatRightPanelHistory({
   // 按父会话分片：每个会话各记 30 页，切会话换分片，不把上个会话的页面带过去
   scope: () => String(props.currentChatConversationId || "").trim(),

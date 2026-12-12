@@ -7,7 +7,7 @@
     :icon="currentIcon"
     :label="currentLabel"
     :interactive="false"
-    @contextmenu.prevent.stop="handleContextMenu"
+    @contextmenu.prevent.stop
   >
     <template #trailing>
       <div class="flex min-w-0 shrink-0 items-center gap-2" @click.stop @keydown.stop>
@@ -23,51 +23,6 @@
           <span class="truncate">{{ nextTargetButtonText }}</span>
         </button>
 
-        <!-- 桌面端外部应用/终端打开操作：去厚重胶囊壳，改成轻量文字按钮 -->
-        <div v-if="showOpenActions" class="ecall-home-workspace-actions -mr-1.5 flex items-center">
-          <EcallDropdown
-            v-model="dropdownOpen"
-            teleport
-            :match-trigger-width="false"
-            panel-class="w-56 p-0"
-            placement="bottom"
-          >
-            <template #trigger="{ toggle }">
-              <div class="inline-flex max-w-full items-center rounded-md text-xs text-base-content/55">
-                <button
-                  type="button"
-                  class="flex h-6 min-w-0 items-center gap-1 rounded-l-md px-1.5 font-normal leading-none transition-colors hover:bg-base-content/6 hover:text-base-content/90"
-                  :title="selectedDirectoryOpenTargetTitle"
-                  :disabled="directoryOpenTargetsLoading"
-                  @click.stop="handleDirectOpen"
-                >
-                  <span class="max-w-[72px] truncate">{{ currentDirectoryOpenTarget.label }}</span>
-                </button>
-                <button
-                  type="button"
-                  class="flex h-6 shrink-0 items-center rounded-r-md px-1 text-base-content/40 transition-colors hover:bg-base-content/6 hover:text-base-content/85"
-                  title="切换打开目标"
-                  :disabled="directoryOpenTargetsLoading"
-                  @click.stop="toggle"
-                >
-                  <AppIcon
-                    name="chevron-down"
-                    class="size-3 transition-transform duration-150"
-                    :class="{ 'rotate-180': dropdownOpen }"
-                  />
-                </button>
-              </div>
-            </template>
-            <template #default="{ close }">
-              <DirectoryOpenTargetMenu
-                :targets="directoryOpenTargets"
-                :selected-kind="selectedDirectoryOpenTargetKind"
-                :disabled="directoryOpenTargetsLoading"
-                @select="(kind) => handleSelectTarget(kind, close)"
-              />
-            </template>
-          </EcallDropdown>
-        </div>
       </div>
     </template>
 
@@ -180,17 +135,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import type { ShellWorkMode } from "../../../../types/app";
 import CardShell from "./CardShell.vue";
 import EcallDropdown from "../../../shared/components/EcallDropdown.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
-import DirectoryOpenTargetMenu from "../../../file-reader/components/DirectoryOpenTargetMenu.vue";
 import GitBranchPicker from "../../../file-reader/components/GitBranchPicker.vue";
-import { useDirectoryOpenTargets } from "../../../file-reader/composables/use-directory-open-targets";
-import { isMobileTouchViewport } from "../../../shared/utils/mobile-viewport";
 
 const props = withDefaults(defineProps<{
   workspaceRootPath?: string;
@@ -233,13 +185,7 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-const dropdownOpen = ref(false);
 const branchPickerOpen = ref(false);
-const isMobile = ref(isMobileTouchViewport());
-
-function updateViewportState() {
-  isMobile.value = isMobileTouchViewport();
-}
 
 function normalizePath(p?: string) {
   return String(p || "").trim().replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
@@ -367,81 +313,14 @@ function onBranchSwitched() {
   emit("branchSwitched");
 }
 
-const {
-  localFileSystemAvailable,
-  directoryOpenTargetsLoading,
-  selectedDirectoryOpenTargetKind,
-  directoryOpenTargets,
-  currentDirectoryOpenTarget,
-  selectedDirectoryOpenTargetTitle,
-  loadDirectoryOpenTargets,
-  selectDirectoryOpenTarget,
-  openDirectoryWithTarget,
-} = useDirectoryOpenTargets();
-
-/** 仅在具有本地文件系统支持、非手机移动端、且当前目录存在时显示外部应用打开操作 */
-const showOpenActions = computed(() => {
-  return localFileSystemAvailable && !isMobile.value && Boolean(currentPath.value);
-});
-
 function handleCardSelect() {
   if (!currentPath.value) return;
   emit("open", currentPath.value);
 }
 
-async function handleDirectOpen() {
-  if (!currentPath.value) return;
-  try {
-    await openDirectoryWithTarget(currentPath.value);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("[工作目录卡] 打开目录失败", { path: currentPath.value, error });
-    emit("error", message);
-  }
-}
-
-async function handleSelectTarget(kind: string, close?: () => void) {
-  selectDirectoryOpenTarget(kind);
-  close?.();
-  if (!currentPath.value) return;
-  try {
-    await openDirectoryWithTarget(currentPath.value, kind);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error("[工作目录卡] 打开目录失败", { path: currentPath.value, error });
-    emit("error", message);
-  }
-}
-
-function handleContextMenu() {
-  if (!showOpenActions.value) return;
-  dropdownOpen.value = true;
-}
-
-onMounted(() => {
-  if (typeof window !== "undefined") {
-    window.addEventListener("resize", updateViewportState);
-  }
-  if (!isMobile.value) {
-    void loadDirectoryOpenTargets();
-  }
-});
-
-onBeforeUnmount(() => {
-  if (typeof window !== "undefined") {
-    window.removeEventListener("resize", updateViewportState);
-  }
-});
 </script>
 
 <style scoped>
-/* 样式层兜底：移动端粗指针窄屏下隐藏外部应用打开操作 */
-@media (pointer: coarse) and (max-width: 768px) {
-  .ecall-home-workspace-actions {
-    display: none !important;
-  }
-}
-
 .ecall-workspace-rows {
   display: flex;
   flex-direction: column;

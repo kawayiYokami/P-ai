@@ -1,6 +1,6 @@
 <template>
   <div
-    class="min-h-10 h-10 overflow-visible select-none"
+    class="overflow-visible select-none [--radius-field:0.5rem]"
     :class="headerRootClass"
     :style="viewMode === 'chat' ? chatHeaderGridStyle : undefined"
     data-tauri-drag-region
@@ -31,12 +31,12 @@
           aria-hidden="true"
         ></span>
         <button
-          class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
+          class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
           :title="t('chat.conversationList')"
           @click.stop="emit('toggle-side-conversation-list')"
         >
-          <AppIcon name="panel-left-close" v-if="sideConversationListVisible" class="h-3.5 w-3.5" />
-          <AppIcon name="panel-left" v-else class="h-3.5 w-3.5" />
+          <AppIcon name="panel-left-close" v-if="sideConversationListVisible" :size="18" stroke-width="1.5" />
+          <AppIcon name="panel-left" v-else :size="18" stroke-width="1.5" />
         </button>
       </div>
     </div>
@@ -54,20 +54,20 @@
             aria-hidden="true"
           ></span>
           <button
-            class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
+            class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
             :title="t('chat.conversationList')"
             @click.stop="emit('toggle-side-conversation-list')"
           >
-            <AppIcon name="panel-left-close" v-if="sideConversationListVisible" class="h-3.5 w-3.5" />
-            <AppIcon name="panel-left" v-else class="h-3.5 w-3.5" />
+            <AppIcon name="panel-left-close" v-if="sideConversationListVisible" :size="18" stroke-width="1.5" />
+            <AppIcon name="panel-left" v-else :size="18" stroke-width="1.5" />
           </button>
         </div>
         <button
-          class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
+          class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
           :title="t('chat.newConversation')"
           @click.stop="$emit('create-conversation')"
         >
-          <AppIcon name="square-pen" class="h-4 w-4" />
+          <AppIcon name="square-pen" :size="18" stroke-width="1.5" />
         </button>
       </div>
 
@@ -87,15 +87,17 @@
 
     <div
       v-if="viewMode === 'chat'"
-      class="relative z-30 flex h-full min-w-0 flex-nowrap items-center justify-between gap-1 pl-2 pr-0"
+      ref="rightActionsRowRef"
+      class="relative z-30 flex h-full min-w-0 flex-nowrap items-center justify-between gap-1 overflow-hidden pl-2 pr-0"
       data-tauri-drag-region
       @dblclick.stop
     >
       <!-- 右面板工具区：宽度与右面板同列（grid 第三列），右侧面板的导航按钮由 ChatView 传送进来。
            最左边是右面板左边界在标题栏里的延伸：
            热区满高、横向 8px，和面板里那条 splitter 用同一个缩放逻辑；
-           视觉线只是热区里居中的一小段，pointer-events-none，上下自然断开。 -->
-      <div class="flex min-w-0 items-center gap-1">
+           视觉线只是热区里居中的一小段，pointer-events-none，上下自然断开。
+           A 组：放不下时整组让位（v-show 保留 DOM，Teleport 的落点不能消失）。 -->
+      <div v-show="!hideNavActions" ref="navActionsRef" class="flex min-w-0 items-center gap-1">
         <div
           class="-ml-3 flex h-full w-2 shrink-0 cursor-col-resize items-center justify-center"
           role="separator"
@@ -108,12 +110,26 @@
         </div>
         <div
           id="chat-titlebar-right-tools"
-          class="flex min-w-0 items-center gap-1"
+          ref="navToolsRef"
+          class="flex min-w-0 items-center gap-1 overflow-hidden"
           @mousedown.stop
           @dblclick.stop
         ></div>
       </div>
-      <div class="flex min-w-0 flex-nowrap items-center justify-end gap-1">
+      <div class="ml-auto flex min-w-0 flex-nowrap items-center justify-end gap-1 overflow-hidden">
+      <!-- 快捷入口的落点：桌面端的打开目标 / 文件夹管理器 / 队伍由 ChatView 传送进来，
+           放在右面板开关左边，整条右侧栏保持向右对齐。
+           B 组：空间不够时先让位，v-show 保留 DOM 供 Teleport 挂载。 -->
+      <div
+        v-show="!hideQuickActions"
+        id="chat-titlebar-quick-actions"
+        ref="quickActionsRef"
+        class="flex min-w-0 items-center justify-end gap-1 overflow-hidden"
+        @mousedown.stop
+        @dblclick.stop
+      ></div>
+      <!-- C 组：右面板开关 / 设置 / 窗口三键，任何时候都不隐藏 -->
+      <div ref="fixedActionsRef" class="flex h-full shrink-0 items-center gap-1">
       <button
         v-if="showUpdateToLatestButton"
         class="btn btn-success btn-sm h-7 min-h-7 gap-1.5 px-2 relative shadow-sm"
@@ -132,23 +148,23 @@
       </button>
 
       <button
-        class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
+        class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
         :title="t('chat.rightSidebarToggle')"
         @mousedown.stop
         @click.stop="$emit('toggle-tool-review-panel')"
       >
-        <AppIcon name="panel-right-close" v-if="toolReviewPanelOpenVisible" class="h-3.5 w-3.5" />
-        <AppIcon name="panel-right" v-else class="h-3.5 w-3.5" />
+        <AppIcon name="panel-right-close" v-if="toolReviewPanelOpenVisible" :size="18" stroke-width="1.5" />
+        <AppIcon name="panel-right" v-else :size="18" stroke-width="1.5" />
       </button>
 
       <button
         v-if="!hideSettings"
-        class="btn btn-ghost btn-sm h-7 w-7 min-h-7 px-0"
+        class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
         :title="openSettingsTitle || t('common.settings')"
         @mousedown.stop
         @click.stop="$emit('open-settings')"
       >
-        <AppIcon name="settings" class="h-3.5 w-3.5" />
+        <AppIcon name="settings" :size="18" stroke-width="1.5" />
       </button>
 
       <!--
@@ -157,7 +173,7 @@
       -->
       <div v-if="showWindowControls" class="flex h-full shrink-0 items-center">
         <button
-          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
           :title="t('window.minimize')"
           @mousedown.stop
           @click.stop="$emit('minimize-window')"
@@ -166,7 +182,7 @@
           <AppIcon name="minus" class="h-3.5 w-3.5" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
           :title="maximized ? t('window.restore') : t('window.maximize')"
           @mousedown.stop
           @click.stop="$emit('toggle-maximize-window')"
@@ -175,7 +191,7 @@
           <AppIcon name="square" class="h-3.5 w-3.5" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
           :title="closeTitle || t('common.close')"
           @mousedown.stop
           @click.stop="$emit('close-window')"
@@ -183,6 +199,7 @@
         >
           <AppIcon name="close" class="h-3.5 w-3.5" />
         </button>
+      </div>
       </div>
       </div>
     </div>
@@ -243,7 +260,7 @@
       <!-- 与 chat 视图同一套 Windows 式窗口按钮：46×40、零圆角、零间距、贴住右上角 -->
       <div v-if="showWindowControls" class="flex h-full shrink-0 items-center">
         <button
-          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
           :title="t('window.minimize')"
           @click.stop="$emit('minimize-window')"
           :disabled="!windowReady"
@@ -251,7 +268,7 @@
           <AppIcon name="minus" class="h-3.5 w-3.5" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
           :title="maximized ? t('window.restore') : t('window.maximize')"
           @click.stop="$emit('toggle-maximize-window')"
           :disabled="!windowReady"
@@ -259,7 +276,7 @@
           <AppIcon name="square" class="h-3.5 w-3.5" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-10 min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
           :title="closeTitle || t('common.close')"
           @click.stop="$emit('close-window')"
           :disabled="!windowReady"
@@ -272,7 +289,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { getTransportCapabilities } from "../../../services/tauri-api";
 import AppIcon from "../../shared/components/AppIcon.vue";
@@ -360,13 +377,13 @@ function handleRightPaneResizeStart(event: PointerEvent) {
 const localPathPickerAvailable = transportCapabilities.localPathPicker;
 
 const headerRootClass = computed(() => {
-  if (props.viewMode === "chat") return "shrink-0 relative z-40 grid items-center";
+  if (props.viewMode === "chat") return "shrink-0 relative z-40 grid h-11 min-h-11 items-center";
   if (props.overlay) {
     // 不占布局：绝对定位浮在内容之上，只有按钮组可交互，其余穿透给页面。
     // 注意不能同时留 relative/shrink-0：定位类互斥，留下的那个会把它重新塞回布局流。
-    return "pointer-events-none absolute inset-x-0 top-0 z-50 flex items-center justify-end gap-1 pl-2 pr-0";
+    return "pointer-events-none absolute inset-x-0 top-0 z-50 flex h-10 items-center justify-end gap-1 pl-2 pr-0";
   }
-  return "shrink-0 relative z-40 grid grid-cols-[1fr_auto_1fr] items-center pl-2 pr-0";
+  return "shrink-0 relative z-40 grid h-10 min-h-10 grid-cols-[1fr_auto_1fr] items-center pl-2 pr-0";
 });
 
 const showWindowControls = computed(() =>
@@ -527,6 +544,96 @@ function handleOpenDraftConversationEvent(event: Event) {
   });
 }
 
+// ========== 标题栏右侧三组的让位规则 ==========
+
+/** 标题栏这一行：宽度等于右面板那一列，也就是这一行真正可用的空间 */
+const rightActionsRowRef = ref<HTMLElement | null>(null);
+/** A 组：右面板导航（后退 / 主页 / 样式），它左边还挂着右面板分界线 */
+const navActionsRef = ref<HTMLElement | null>(null);
+/** A 组里真正装按钮的那层（带 overflow-hidden，能量到内容宽） */
+const navToolsRef = ref<HTMLElement | null>(null);
+/** B 组：快捷入口（文件夹 / 队伍 / 打开目标） */
+const quickActionsRef = ref<HTMLElement | null>(null);
+/** C 组：右面板开关 / 设置 / 窗口三键，任何情况下都不隐藏 */
+const fixedActionsRef = ref<HTMLElement | null>(null);
+
+const hideQuickActions = ref(false);
+const hideNavActions = ref(false);
+
+/** 组与组之间的间隔（gap-1） */
+const TITLEBAR_ACTION_GAP = 4;
+/** A 组最左边那条分界线热区的宽度 */
+const NAV_SPLITTER_WIDTH = 8;
+/** 收起与恢复之间留一点余量，避免贴着边界反复切换 */
+const TITLEBAR_ACTION_SLACK = 8;
+/** 被隐藏的组量不到宽度，缓存最后一次的自然宽 */
+let navNaturalWidth = 0;
+let quickNaturalWidth = 0;
+let measureFrame = 0;
+let titlebarActionObserver: ResizeObserver | null = null;
+
+/**
+ * 位置不够时整组收掉 B（快捷入口），还不够再收掉 A（右面板导航），C 永不让位。
+ * B 一收就是整组消失，不逐个按钮隐藏；恢复要等空间多出 8px 才发生，免得贴着边界抖。
+ */
+function measureTitlebarActions() {
+  const row = rightActionsRowRef.value;
+  const fixed = fixedActionsRef.value;
+  if (!row || !fixed) return;
+
+  if (!hideNavActions.value && navToolsRef.value?.scrollWidth) {
+    navNaturalWidth = navToolsRef.value.scrollWidth + NAV_SPLITTER_WIDTH;
+  }
+  if (!hideQuickActions.value && quickActionsRef.value?.scrollWidth) {
+    quickNaturalWidth = quickActionsRef.value.scrollWidth;
+  }
+
+  const available = row.clientWidth - fixed.offsetWidth;
+  const needBoth = navNaturalWidth + quickNaturalWidth + TITLEBAR_ACTION_GAP;
+
+  if (hideQuickActions.value) {
+    if (available > needBoth + TITLEBAR_ACTION_SLACK) hideQuickActions.value = false;
+  } else if (available < needBoth) {
+    hideQuickActions.value = true;
+  }
+
+  if (hideNavActions.value) {
+    if (available > navNaturalWidth + TITLEBAR_ACTION_SLACK) hideNavActions.value = false;
+  } else if (available < navNaturalWidth) {
+    hideNavActions.value = true;
+  }
+}
+
+function scheduleTitlebarActionMeasure() {
+  if (measureFrame) return;
+  measureFrame = window.requestAnimationFrame(() => {
+    measureFrame = 0;
+    measureTitlebarActions();
+  });
+}
+
+/** 这一行是 v-if 出来的，挂载时机不定：每次重新绑定观察目标，替换掉上一次的 */
+function bindTitlebarActionObserver() {
+  titlebarActionObserver?.disconnect();
+  titlebarActionObserver = null;
+  const row = rightActionsRowRef.value;
+  if (!row) return;
+  titlebarActionObserver = new ResizeObserver(scheduleTitlebarActionMeasure);
+  [row, fixedActionsRef.value, navActionsRef.value, navToolsRef.value, quickActionsRef.value]
+    .forEach((target) => {
+      if (target) titlebarActionObserver?.observe(target);
+    });
+  scheduleTitlebarActionMeasure();
+}
+
+watch(
+  () => [props.viewMode, props.toolReviewPanelOpenVisible] as const,
+  async () => {
+    await nextTick();
+    bindTitlebarActionObserver();
+  },
+);
+
 onMounted(() => {
   window.addEventListener("mousemove", handleWindowMouseMove);
   window.addEventListener("mouseup", clearPendingTitlebarDrag);
@@ -535,6 +642,7 @@ onMounted(() => {
   window.addEventListener("easy-call:open-draft-conversation", handleOpenDraftConversationEvent);
   updateWindowWidth();
   window.addEventListener("resize", updateWindowWidth, { passive: true });
+  scheduleTitlebarActionMeasure();
 });
 
 onBeforeUnmount(() => {
@@ -543,6 +651,10 @@ onBeforeUnmount(() => {
   window.removeEventListener("blur", clearPendingTitlebarDrag);
   window.removeEventListener("easy-call:open-draft-conversation", handleOpenDraftConversationEvent);
   window.removeEventListener("resize", updateWindowWidth);
+  titlebarActionObserver?.disconnect();
+  titlebarActionObserver = null;
+  if (measureFrame) window.cancelAnimationFrame(measureFrame);
+  measureFrame = 0;
 });
 </script>
 
