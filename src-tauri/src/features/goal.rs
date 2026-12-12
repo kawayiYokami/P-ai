@@ -534,7 +534,6 @@ mod goal_tests {
             &agents,
             "测试用户",
             "",
-            "default",
             "zh-CN",
             None,
             None,

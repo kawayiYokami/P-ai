@@ -66,7 +66,6 @@ struct PromptPrepareConversationResolution {
     conversation_before: Conversation,
     is_remote_im_contact_conversation: bool,
     remote_im_contact_processing_mode: String,
-    response_style_id: String,
     user_name: String,
     user_intro: String,
     is_runtime_conversation: bool,

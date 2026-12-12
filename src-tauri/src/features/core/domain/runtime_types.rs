@@ -363,8 +363,6 @@ struct ChatSettings {
     #[serde(alias = "selectedAgentId", alias = "selected_agent_id")]
     assistant_agent_id: String,
     user_alias: String,
-    #[serde(default = "default_response_style_id")]
-    response_style_id: String,
     #[serde(default = "default_pdf_read_mode")]
     pdf_read_mode: String,
     #[serde(default = "default_background_voice_screenshot_keywords")]

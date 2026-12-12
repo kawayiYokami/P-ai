@@ -106,7 +106,6 @@ export function useChatWindowApp() {
     assistantAgentId,
     personaEditorId,
     userAlias,
-    selectedResponseStyleId,
     selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode,
@@ -426,7 +425,6 @@ export function useChatWindowApp() {
     status,
     setStatus,
     setStatusError,
-    selectedResponseStyleId,
     selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode,
@@ -563,7 +561,6 @@ export function useChatWindowApp() {
   } = configCore;
   const {
     defaultCreateConversationAgentId,
-    responseStyleIds,
   } = configUi;
 
   const {
@@ -574,7 +571,6 @@ export function useChatWindowApp() {
     updatePersonaEditorIdWithNotice,
     updateAssistantAgentId,
     updateConversationPreferredApiConfigId,
-    updateSelectedResponseStyleId,
     updateSelectedPdfReadMode,
     updateBackgroundVoiceScreenshotKeywords,
     updateBackgroundVoiceScreenshotMode,
@@ -635,11 +631,9 @@ export function useChatWindowApp() {
     assistantPersonas,
     personaEditorId,
     userAlias,
-    selectedResponseStyleId,
     selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode,
-    responseStyleIds,
     createApiConfig,
     normalizeApiBindingsLocal,
     buildConfigPayload,
@@ -1069,7 +1063,6 @@ export function useChatWindowApp() {
     recordHotkeyProbeLastSeq,
     recordHotkeyProbeDown,
     userAlias,
-    selectedResponseStyleId,
     selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode,
@@ -1210,7 +1203,6 @@ export function useChatWindowApp() {
     assistantAgentId,
     personaEditorId,
     userAlias,
-    selectedResponseStyleId,
     selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode,

@@ -1039,7 +1039,6 @@
       "sttLocalWebSpeech": "本地（Web Speech）",
       "sttAutoSend": "語音轉文字後直接發送",
       "noVision": "不配置多模態分析模型",
-      "responseStyle": "对话风格",
       "pdfReadMode": "PDF 閱讀方式",
       "pdfReadModeText": "文本",
       "pdfReadModeImage": "圖片",
@@ -1801,12 +1800,6 @@
       "completed": "會話訊息倉庫遷移完成",
       "failed": "會話訊息倉庫遷移失敗"
     }
-  },
-  "responseStyle": {
-    "none": "無要求",
-    "concise": "簡潔",
-    "academic": "學術",
-    "teaching": "教學"
   },
   "chat": {
     "fileLinkMenu": {
@@ -3145,10 +3138,6 @@
         "title": "文字模型",
         "summary": "填寫模型供應商、API Key，並測試連通性。"
       },
-      "style": {
-        "title": "回應風格",
-        "summary": "設定背景語音喚醒和助理預設回應方式。"
-      },
       "identity": {
         "title": "身分與頭像",
         "summary": "設定使用者、助理名稱與頭像。"
@@ -3548,8 +3537,6 @@
     "modelVision": "多模態",
     "modelVisionHint": "多模態指可讀取圖片、音訊與視訊",
     "modelPlaceholder": "輸入模型名稱",
-    "style": "對話風格",
-    "styleNone": "無要求",
     "appearance": "外觀",
     "shell": "Shell",
     "hotkeys": "快捷鍵",

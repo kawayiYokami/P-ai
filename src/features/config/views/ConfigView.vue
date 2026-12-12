@@ -327,13 +327,10 @@
             v-else-if="props.configTab === 'chatSettings'"
             :config="config"
             :stt-capable-api-configs="sttCapableApiConfigs"
-            :response-style-options="responseStyleOptions"
-            :response-style-id="responseStyleId"
             :pdf-read-mode="pdfReadMode"
             :tool-statuses="toolStatuses"
             :saving-config="savingConfig"
             :save-config-action="saveConfigAction"
-            @update:response-style-id="$emit('update:responseStyleId', $event)"
             @update:pdf-read-mode="$emit('update:pdfReadMode', $event)"
             @patch-conversation-api-settings="$emit('patchConversationApiSettings', $event)"
             @patch-chat-settings="$emit('patchChatSettings', $event)"
@@ -475,7 +472,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import type { ApiConfigItem, ApiProviderConfigItem, AppConfig, ChatSettingsPatch, ConversationApiSettingsPatch, PersonaProfile, ResponseStyleOption, ToolLoadStatus } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, AppConfig, ChatSettingsPatch, ConversationApiSettingsPatch, PersonaProfile, ToolLoadStatus } from "../../../types/app";
 import type { GeneratedThemeControls, GeneratedThemeTokens, ThemeMode, ThemeModeKind, ThemeSourceKind } from "../../shell/theme/theme-types";
 import type { StatusTone } from "../../shell/composables/use-app-core";
 import SettingsStickyLayout from "../components/SettingsStickyLayout.vue";
@@ -655,8 +652,6 @@ const props = defineProps<{
   assistantPersonas: PersonaProfile[];
   userPersona: PersonaProfile | null;
   personaEditorId: string;
-  responseStyleOptions: ResponseStyleOption[];
-  responseStyleId: string;
   pdfReadMode: "text" | "image";
   backgroundVoiceScreenshotKeywords: string;
   backgroundVoiceScreenshotMode: "desktop" | "focused_window";
@@ -698,7 +693,6 @@ const emit = defineEmits<{
   (e: "update:uiSizeScale", value: number): void;
   (e: "update:githubUpdateMethod", value: AppConfig["githubUpdateMethod"]): void;
   (e: "update:personaEditorId", value: string): void;
-  (e: "update:responseStyleId", value: string): void;
   (e: "update:pdfReadMode", value: "text" | "image"): void;
   (e: "update:backgroundVoiceScreenshotKeywords", value: string): void;
   (e: "update:backgroundVoiceScreenshotMode", value: "desktop" | "focused_window"): void;

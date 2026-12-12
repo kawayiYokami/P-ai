@@ -34,7 +34,6 @@ fn read_prepare_snapshot_read_only(
     };
     Ok(Some(ConversationPrepareSnapshot {
         agents: runtime_agents.to_vec(),
-        response_style_id: resolved.response_style_id,
         user_name: resolved.user_name,
         user_intro: resolved.user_intro,
         storage_conversation_before: resolved.conversation_before.clone(),
@@ -773,7 +772,6 @@ impl DispatchExec {
             &snapshot.agents,
             &snapshot.user_name,
             &snapshot.user_intro,
-            &snapshot.response_style_id,
             &self.app_config.ui_language,
             Some(&self.state.data_path),
             None,
@@ -831,7 +829,6 @@ impl DispatchExec {
                 agents: snapshot.agents.clone(),
                 user_name: snapshot.user_name.clone(),
                 user_intro: snapshot.user_intro.clone(),
-                response_style_id: snapshot.response_style_id.clone(),
                 ui_language: self.app_config.ui_language.clone(),
                 chat_overrides: chat_overrides.clone(),
                 trusted_prompt_usage: std::sync::Arc::new(std::sync::Mutex::new(None)),

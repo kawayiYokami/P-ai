@@ -420,7 +420,6 @@ fn read_app_bootstrap_snapshot(state: &AppState) -> Result<AppBootstrapSnapshot,
     let chat_settings = ChatSettings {
         assistant_agent_id: state_service_get_assistant_agent_id(state)?,
         user_alias: user_persona_name(&runtime_data),
-        response_style_id: state_service_get_response_style_id(state)?,
         pdf_read_mode: state_service_get_pdf_read_mode(state)?,
         background_voice_screenshot_keywords: state_service_get_background_voice_screenshot_keywords(state)?,
         background_voice_screenshot_mode: state_service_get_background_voice_screenshot_mode(state)?,

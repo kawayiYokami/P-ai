@@ -59,7 +59,6 @@ export function useChatWindowContentOrchestrator(bindings: ChatWindowContentOrch
     assistantAgentId: bindings.assistantAgentId,
     currentForegroundAgentId: personaConversation.currentForegroundAgentId,
     currentForegroundApiConfig: personaConversation.currentForegroundApiConfig,
-    selectedResponseStyleId: bindings.selectedResponseStyleId,
     selectedPdfReadMode: bindings.selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords: bindings.backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode: bindings.backgroundVoiceScreenshotMode,

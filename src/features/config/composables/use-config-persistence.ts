@@ -95,11 +95,9 @@ type UseConfigPersistenceOptions = {
   assistantAgentId: Ref<string>;
   personaEditorId: Ref<string>;
   userAlias: Ref<string>;
-  selectedResponseStyleId: Ref<string>;
   selectedPdfReadMode: Ref<PdfReadMode>;
   backgroundVoiceScreenshotKeywords: Ref<string>;
   backgroundVoiceScreenshotMode: Ref<"desktop" | "focused_window">;
-  responseStyleIds: ComputedRef<string[]>;
   createApiConfig: (name?: string) => AppConfig["apiConfigs"][number];
   normalizeApiBindingsLocal: () => void;
   buildConfigPayload: () => AppConfig;
@@ -496,9 +494,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       options.personaEditorId.value = options.assistantAgentId.value;
     }
     options.userAlias.value = String(settings.userAlias ?? "");
-    if (typeof settings.responseStyleId === "string") {
-      options.selectedResponseStyleId.value = settings.responseStyleId;
-    }
     if (settings.pdfReadMode === "text" || settings.pdfReadMode === "image") {
       options.selectedPdfReadMode.value = settings.pdfReadMode;
     }
@@ -802,7 +797,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       lastChatSettingsJson = JSON.stringify({
         assistantAgentId: options.assistantAgentId.value,
         userAlias: options.userAlias.value,
-        responseStyleId: options.selectedResponseStyleId.value,
         pdfReadMode: options.selectedPdfReadMode.value,
         backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
         backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,
@@ -844,7 +838,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       lastChatSettingsJson = JSON.stringify({
         assistantAgentId: options.assistantAgentId.value,
         userAlias: options.userAlias.value,
-        responseStyleId: options.selectedResponseStyleId.value,
         pdfReadMode: options.selectedPdfReadMode.value,
         backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
         backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,
@@ -906,7 +899,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
     await patchChatSettings({
       assistantAgentId: options.assistantAgentId.value,
       userAlias: options.userAlias.value,
-      responseStyleId: options.selectedResponseStyleId.value,
       pdfReadMode: options.selectedPdfReadMode.value,
       backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
       backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,
@@ -935,9 +927,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
     if (Object.prototype.hasOwnProperty.call(patch, "userAlias")) {
       normalizedPatch.userAlias = String(patch.userAlias || "");
     }
-    if (Object.prototype.hasOwnProperty.call(patch, "responseStyleId")) {
-      normalizedPatch.responseStyleId = String(patch.responseStyleId || "");
-    }
     if (Object.prototype.hasOwnProperty.call(patch, "pdfReadMode")) {
       normalizedPatch.pdfReadMode = patch.pdfReadMode;
     }
@@ -957,9 +946,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       userAlias: Object.prototype.hasOwnProperty.call(normalizedPatch, "userAlias")
         ? normalizedPatch.userAlias
         : options.userAlias.value,
-      responseStyleId: Object.prototype.hasOwnProperty.call(normalizedPatch, "responseStyleId")
-        ? normalizedPatch.responseStyleId
-        : options.selectedResponseStyleId.value,
       pdfReadMode: Object.prototype.hasOwnProperty.call(normalizedPatch, "pdfReadMode")
         ? normalizedPatch.pdfReadMode
         : options.selectedPdfReadMode.value,
@@ -980,7 +966,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       lastChatSettingsJson = JSON.stringify({
         assistantAgentId: options.assistantAgentId.value,
         userAlias: options.userAlias.value,
-        responseStyleId: options.selectedResponseStyleId.value,
         pdfReadMode: options.selectedPdfReadMode.value,
         backgroundVoiceScreenshotKeywords: options.backgroundVoiceScreenshotKeywords.value,
         backgroundVoiceScreenshotMode: options.backgroundVoiceScreenshotMode.value,

@@ -2,8 +2,7 @@ import { computed, onBeforeUnmount, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { i18n, normalizeLocale } from "../../../i18n";
 import { invokeTauri, openTransportExternalUrl } from "../../../services/tauri-api";
-import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem, AppConfig, ChatSettings, ResponseStyleOption, ApiRequestFormat } from "../../../types/app";
-import responseStylesJson from "../../../constants/response-styles.json";
+import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem, AppConfig, ChatSettings, ApiRequestFormat } from "../../../types/app";
 import { useAppTheme } from "../../shell/composables/use-app-theme";
 import { applyUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
@@ -34,7 +33,6 @@ export interface SimpleSetupDraft {
   models: Record<SimpleModelCard, ApiModelConfigItem>;
   /** 自定义供应商刷新模型列表后拉到的候选模型 */
   customModelOptions: string[];
-  responseStyleId: string;
   uiLanguage: AppConfig["uiLanguage"];
   hotkey: string;
   recordHotkey: string;
@@ -65,8 +63,6 @@ export const SILICON_FLOW_BASE_URL = "https://api.siliconflow.cn/v1";
 export const SILICON_FLOW_EMBEDDING_MODEL = "BAAI/bge-m3";
 export const SILICON_FLOW_RERANK_MODEL = "BAAI/bge-reranker-v2-m3";
 export const SILICON_FLOW_STT_MODEL = "TeleAI/TeleSpeechASR";
-
-export const responseStyleOptions = responseStylesJson as ResponseStyleOption[];
 
 /** 简单页自定义供应商可选的文本协议（与高级配置页 text 能力列表一致） */
 export const simpleSetupProtocolOptions: Array<{ value: ApiRequestFormat; label: string }> = [
@@ -128,7 +124,6 @@ export function defaultSimpleSetupDraft(): SimpleSetupDraft {
       vision: createDraftModelCard(preset.visionModel ?? preset.defaultModel, "medium"),
     },
     customModelOptions: [],
-    responseStyleId: "none",
     uiLanguage: "zh-CN",
     hotkey: "Alt+·",
     recordHotkey: "CapsLock",
@@ -166,8 +161,6 @@ function parseDraft(raw: unknown): SimpleSetupDraft | null {
     if (typeof cardRaw.customTemperatureEnabled === "boolean") draft.models[card].customTemperatureEnabled = cardRaw.customTemperatureEnabled;
     if (typeof cardRaw.customMaxOutputTokensEnabled === "boolean") draft.models[card].customMaxOutputTokensEnabled = cardRaw.customMaxOutputTokensEnabled;
   }
-  const style = String(obj.responseStyleId || "");
-  if (responseStyleOptions.some((item) => item.id === style) || style === "none") draft.responseStyleId = style;
   const customModels = obj.customModelOptions;
   if (Array.isArray(customModels)) {
     draft.customModelOptions = customModels.map((value) => String(value || "").trim()).filter(Boolean);
@@ -280,7 +273,6 @@ export function useSimpleSetup() {
     return {
       assistantAgentId: "default-agent",
       userAlias: t("sidebar.quickSetupUserAlias"),
-      responseStyleId: "none",
       pdfReadMode: "text",
       backgroundVoiceScreenshotKeywords: "",
       backgroundVoiceScreenshotMode: "desktop",
@@ -320,9 +312,6 @@ export function useSimpleSetup() {
     Object.assign(config, defaultConfig(), snapshot.config || {});
     config.uiSizeScale = applyUiSizeScale(config.uiSizeScale);
     Object.assign(chatSettings, defaultChatSettings(), snapshot.chatSettings || {});
-    if (!responseStyleOptions.some((style) => style.id === chatSettings.responseStyleId) && chatSettings.responseStyleId !== "none") {
-      chatSettings.responseStyleId = "none";
-    }
     const existing = findSimpleSetupConfig() || (config.apiConfigs || []).find(isUsableTextLlmConfig);
     if (existing) {
       const preset = providerPresetFromConfig(existing.requestFormat, existing.baseUrl);
@@ -342,7 +331,6 @@ export function useSimpleSetup() {
     draft.uiLanguage = (config.uiLanguage === "zh-CN" || config.uiLanguage === "zh-TW" || config.uiLanguage === "en-US")
       ? config.uiLanguage
       : "zh-CN";
-    draft.responseStyleId = chatSettings.responseStyleId || "none";
   }
 
   async function loadSnapshot() {
@@ -644,7 +632,6 @@ export function useSimpleSetup() {
       input: {
         assistantAgentId: chatSettings.assistantAgentId,
         userAlias: chatSettings.userAlias,
-        responseStyleId: draft.responseStyleId,
       },
     });
     Object.assign(chatSettings, saved);
@@ -783,7 +770,6 @@ export function useSimpleSetup() {
       config.hotkey = draft.hotkey.trim() || "Alt+·";
       config.recordHotkey = draft.recordHotkey.trim() || "CapsLock";
       config.uiLanguage = draft.uiLanguage;
-      chatSettings.responseStyleId = draft.responseStyleId;
       applyLlmDraft();
       await saveChatSettingsOnly();
       await saveConfigOnly();

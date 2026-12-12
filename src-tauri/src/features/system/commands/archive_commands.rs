@@ -70,7 +70,6 @@ async fn get_prompt_preview_inner(
     let runtime_snapshot = load_runtime_organization_snapshot(state)?;
     let app_config = runtime_snapshot.config;
     let agents = runtime_snapshot.agents;
-    let response_style_id = state_service_get_response_style_id(state)?;
     let preview_mode = parse_prompt_preview_mode(preview_mode.as_deref());
     let requested_conversation_id = input
         .conversation_id
@@ -160,7 +159,6 @@ async fn get_prompt_preview_inner(
             &agents,
             &user_name,
             &user_intro,
-            &response_style_id,
             &app_config.ui_language,
             Some(&state.data_path),
             None,
@@ -185,8 +183,7 @@ async fn get_prompt_preview_inner(
                 &agents,
                 &user_name,
                 &user_intro,
-                &response_style_id,
-                &app_config.ui_language,
+                    &app_config.ui_language,
                 Some(&state.data_path),
                 None,
                 None,

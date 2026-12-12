@@ -1582,18 +1582,11 @@ export type ChatRewindCompletedPayload = {
   remainingCount: number;
 };
 
-export type ResponseStyleOption = {
-  id: string;
-  name: string;
-  prompt: string;
-};
-
 export type PdfReadMode = "text" | "image";
 
 export type ChatSettings = {
   assistantAgentId: string;
   userAlias: string;
-  responseStyleId: string;
   pdfReadMode: PdfReadMode;
   backgroundVoiceScreenshotKeywords: string;
   backgroundVoiceScreenshotMode: "desktop" | "focused_window";
@@ -1602,7 +1595,6 @@ export type ChatSettings = {
 export type ChatSettingsPatch = {
   assistantAgentId?: string;
   userAlias?: string;
-  responseStyleId?: string;
   pdfReadMode?: PdfReadMode;
   backgroundVoiceScreenshotKeywords?: string;
   backgroundVoiceScreenshotMode?: "desktop" | "focused_window";

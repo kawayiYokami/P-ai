@@ -613,7 +613,6 @@ fn load_chat_settings_inner(state: &AppState) -> Result<ChatSettings, String> {
     Ok(ChatSettings {
         assistant_agent_id: state_service_get_assistant_agent_id(state)?,
         user_alias: user_persona_name(&runtime_data),
-        response_style_id: state_service_get_response_style_id(state)?,
         pdf_read_mode: state_service_get_pdf_read_mode(state)?,
         background_voice_screenshot_keywords:
             state_service_get_background_voice_screenshot_keywords(state)?,
@@ -628,8 +627,6 @@ struct ChatSettingsPatch {
     assistant_agent_id: Option<String>,
     #[serde(default)]
     user_alias: Option<String>,
-    #[serde(default)]
-    response_style_id: Option<String>,
     #[serde(default)]
     pdf_read_mode: Option<String>,
     #[serde(default)]
@@ -648,7 +645,6 @@ fn build_chat_settings_payload(state: &AppState, agents: &[AgentProfile], config
     Ok(ChatSettings {
         assistant_agent_id: state_service_get_assistant_agent_id(state)?,
         user_alias: user_persona_name(&runtime_data),
-        response_style_id: state_service_get_response_style_id(state)?,
         pdf_read_mode: state_service_get_pdf_read_mode(state)?,
         background_voice_screenshot_keywords: state_service_get_background_voice_screenshot_keywords(
             state,
@@ -665,12 +661,6 @@ fn apply_chat_settings_patch(
 ) -> Result<ChatSettings, String> {
     let mut agents_changed = false;
     // assistant_agent_id 恒为内置的 default-agent，这里不再接受外部改写，也不再写入 kv。
-    if let Some(response_style_id) = input.response_style_id {
-        let next = normalize_response_style_id(&response_style_id);
-        if state_service_get_response_style_id(state)? != next {
-            state_service_set_response_style_id(state, &next)?;
-        }
-    }
     if let Some(pdf_read_mode) = input.pdf_read_mode {
         let next = normalize_pdf_read_mode(&pdf_read_mode);
         if state_service_get_pdf_read_mode(state)? != next {
@@ -714,7 +704,6 @@ async fn save_chat_settings(
     let patch = ChatSettingsPatch {
         assistant_agent_id: Some(input.assistant_agent_id),
         user_alias: Some(input.user_alias),
-        response_style_id: Some(input.response_style_id),
         pdf_read_mode: Some(input.pdf_read_mode),
         background_voice_screenshot_keywords: Some(input.background_voice_screenshot_keywords),
         background_voice_screenshot_mode: Some(input.background_voice_screenshot_mode),

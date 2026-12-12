@@ -79,7 +79,6 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
   const assistantAgentId = ref("default-agent");
   const personaEditorId = ref("default-agent");
   const userAlias = ref(options.t("archives.roleUser"));
-  const selectedResponseStyleId = ref("concise");
   const selectedPdfReadMode = ref<"text" | "image">("image");
   const backgroundVoiceScreenshotKeywords = ref("");
   const backgroundVoiceScreenshotMode = ref<"desktop" | "focused_window">("focused_window");
@@ -180,7 +179,6 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
     assistantAgentId,
     personaEditorId,
     userAlias,
-    selectedResponseStyleId,
     selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode,

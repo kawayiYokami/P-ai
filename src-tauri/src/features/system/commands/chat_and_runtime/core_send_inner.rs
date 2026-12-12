@@ -204,7 +204,6 @@ fn main_assistant_activation_should_reject_latest_message(
 #[derive(Clone)]
 struct ConversationPrepareSnapshot {
     agents: Vec<AgentProfile>,
-    response_style_id: String,
     user_name: String,
     user_intro: String,
     storage_conversation_before: Conversation,

@@ -1040,7 +1040,6 @@
       "sttLocalWebSpeech": "Local (Web Speech)",
       "sttAutoSend": "Send directly after speech-to-text",
       "noVision": "No multimodal model",
-      "responseStyle": "Response Style",
       "pdfReadMode": "PDF Read Mode",
       "pdfReadModeText": "Text",
       "pdfReadModeImage": "Image",
@@ -1802,12 +1801,6 @@
       "completed": "Message store migration completed",
       "failed": "Message store migration failed"
     }
-  },
-  "responseStyle": {
-    "none": "No Preference",
-    "concise": "Concise",
-    "academic": "Academic",
-    "teaching": "Teaching"
   },
   "chat": {
     "fileLinkMenu": {
@@ -3153,10 +3146,6 @@
         "title": "Text Model",
         "summary": "Enter the model provider, API Key, and test connectivity."
       },
-      "style": {
-        "title": "Response Style",
-        "summary": "Set background voice wake and the assistant's default response style."
-      },
       "identity": {
         "title": "Identity and Avatars",
         "summary": "Set the user and assistant names and avatars."
@@ -3556,8 +3545,6 @@
     "modelVision": "Multimodal",
     "modelVisionHint": "Multimodal: reads images, audio and video",
     "modelPlaceholder": "Enter model name",
-    "style": "Response Style",
-    "styleNone": "No preference",
     "appearance": "Appearance",
     "shell": "Shell",
     "hotkeys": "Hotkeys",

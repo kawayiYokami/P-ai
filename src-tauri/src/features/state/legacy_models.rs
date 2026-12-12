@@ -143,8 +143,6 @@ struct LegacyRuntimeStateFile {
     #[serde(default)]
     assistant_department_agent_id: String,
     #[serde(default)]
-    response_style_id: String,
-    #[serde(default)]
     pdf_read_mode: String,
     #[serde(default)]
     background_voice_screenshot_keywords: String,

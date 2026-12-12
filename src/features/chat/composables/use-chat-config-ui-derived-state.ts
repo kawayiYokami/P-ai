@@ -1,6 +1,5 @@
 import { computed, type Ref } from "vue";
-import type { AppConfig, PersonaProfile, ResponseStyleOption } from "../../../types/app";
-import responseStylesJson from "../../../constants/response-styles.json";
+import type { AppConfig, PersonaProfile } from "../../../types/app";
 import { buildPersonasSnapshotJson as buildPersonasSnapshotJsonValue } from "./use-chat-window-message-helpers";
 
 type UseChatConfigUiDerivedStateOptions = {
@@ -31,7 +30,6 @@ export function useChatConfigUiDerivedState(options: UseChatConfigUiDerivedState
     const fromCache = selectedModelOptions.value.length > 0;
     return fromCache;
   });
-  const responseStyleOptions = responseStylesJson as ResponseStyleOption[];
   const baseUrlReference = computed(() => {
     const format = options.selectedApiConfig.value?.requestFormat ?? "openai";
     if (format === "gemini") return "https://generativelanguage.googleapis.com";
@@ -47,16 +45,13 @@ export function useChatConfigUiDerivedState(options: UseChatConfigUiDerivedState
   const defaultCreateConversationAgentId = computed(() => "default-agent");
   const configDirty = computed(() => options.buildConfigSnapshotJson() !== options.lastSavedConfigJson.value);
   const personaDirty = computed(() => buildPersonasSnapshotJsonValue(options.personas.value) !== options.lastSavedPersonasJson.value);
-  const responseStyleIds = computed(() => responseStyleOptions.map((item) => item.id));
 
   return {
     selectedModelOptions,
     selectedModelRefreshOk,
-    responseStyleOptions,
     baseUrlReference,
     defaultCreateConversationAgentId,
     configDirty,
     personaDirty,
-    responseStyleIds,
   };
 }

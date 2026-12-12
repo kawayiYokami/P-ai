@@ -586,16 +586,9 @@ fn build_core_system_prompt_text(
     conversation: &Conversation,
     agent: &AgentProfile,
     user_profile: Option<(&str, &str)>,
-    response_style_id: &str,
     ui_language: &str,
     state: Option<&AppState>,
 ) -> String {
-    let response_style_block = response_style_preset_optional(response_style_id).map(|response_style| {
-        prompt_xml_block(
-            "conversation style",
-            format!("当前风格：{}\n{}", response_style.name, response_style.prompt),
-        )
-    });
     let date_timezone_line = prompt_current_date_timezone_line(ui_language);
     // 系统准则块：人格可关闭（默认开启）。关闭后该人格不再注入全局准则。
     let highest_instruction_md = if agent.include_system_rules {
@@ -632,7 +625,6 @@ fn build_core_system_prompt_text(
                 remote_settings_label,
                 remote_conversation_settings_body(state, conversation),
             ),
-            response_style_block.clone().unwrap_or_default(),
             prompt_xml_block(
                 language_settings_label,
                 format!(
@@ -672,7 +664,6 @@ fn build_core_system_prompt_text(
             highest_instruction_md.clone().unwrap_or_default(),
             prompt_xml_block(assistant_settings_label, agent.system_prompt.trim()),
             prompt_xml_block(user_settings_label, user_settings_body),
-            response_style_block.clone().unwrap_or_default(),
             prompt_xml_block(
                 language_settings_label,
                 format!(
@@ -686,7 +677,6 @@ fn build_core_system_prompt_text(
         [
             highest_instruction_md.clone().unwrap_or_default(),
             prompt_xml_block(assistant_settings_label, agent.system_prompt.trim()),
-            response_style_block.unwrap_or_default(),
             prompt_xml_block(
                 language_settings_label,
                 format!("{}\n{}", language_instruction, date_timezone_line),
@@ -713,7 +703,6 @@ fn finalize_system_prompt_with_manager(
     agents: &[AgentProfile],
     selected_api: Option<&ApiConfig>,
     _user_profile: Option<(&str, &str)>,
-    _response_style_id: &str,
     ui_language: &str,
     fixed_system_prompt_text: &str,
     user_profile_memory_block: Option<&str>,

@@ -95,7 +95,6 @@ export function applyChatSettingsBootstrapUpdate(bindings: {
   assistantAgentId: Ref<string>;
   personaEditorId: Ref<string>;
   userAlias: Ref<string>;
-  selectedResponseStyleId: Ref<string>;
   selectedPdfReadMode: Ref<"text" | "image">;
   backgroundVoiceScreenshotKeywords: Ref<string>;
   backgroundVoiceScreenshotMode: Ref<"desktop" | "focused_window">;
@@ -106,7 +105,6 @@ export function applyChatSettingsBootstrapUpdate(bindings: {
     if (bindings.personaEditorId.value !== nextAgentId) bindings.personaEditorId.value = nextAgentId;
   }
   if ("userAlias" in payload) bindings.userAlias.value = String(payload.userAlias ?? "");
-  if ("responseStyleId" in payload) bindings.selectedResponseStyleId.value = String(payload.responseStyleId ?? "").trim();
   if (payload.pdfReadMode === "text" || payload.pdfReadMode === "image") {
     bindings.selectedPdfReadMode.value = payload.pdfReadMode;
   }

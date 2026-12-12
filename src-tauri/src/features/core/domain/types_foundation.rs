@@ -1,31 +1,3 @@
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ResponseStylePreset {
-    id: String,
-    name: String,
-    prompt: String,
-}
-
-fn built_in_response_styles() -> &'static Vec<ResponseStylePreset> {
-    static STYLES: OnceLock<Vec<ResponseStylePreset>> = OnceLock::new();
-    STYLES.get_or_init(|| {
-        serde_json::from_str(include_str!(
-            "../../../../../src/constants/response-styles.json"
-        ))
-        .unwrap_or_else(|_| {
-            vec![ResponseStylePreset {
-                id: DEFAULT_RESPONSE_STYLE_ID.to_string(),
-                name: "简洁".to_string(),
-                prompt: "- 用最少但足够的信息回答。".to_string(),
-            }]
-        })
-    })
-}
-
-fn default_response_style_id() -> String {
-    DEFAULT_RESPONSE_STYLE_ID.to_string()
-}
-
 fn default_pdf_read_mode() -> String {
     DEFAULT_PDF_READ_MODE.to_string()
 }
@@ -51,37 +23,6 @@ fn normalize_background_voice_screenshot_mode(value: &str) -> String {
         "desktop" => "desktop".to_string(),
         "focused_window" => "focused_window".to_string(),
         _ => default_background_voice_screenshot_mode(),
-    }
-}
-
-fn normalize_response_style_id(value: &str) -> String {
-    let id = value.trim();
-    if built_in_response_styles().iter().any(|s| s.id == id) {
-        id.to_string()
-    } else {
-        default_response_style_id()
-    }
-}
-
-fn response_style_preset(id: &str) -> ResponseStylePreset {
-    built_in_response_styles()
-        .iter()
-        .find(|s| s.id == id)
-        .cloned()
-        .or_else(|| built_in_response_styles().first().cloned())
-        .unwrap_or(ResponseStylePreset {
-            id: DEFAULT_RESPONSE_STYLE_ID.to_string(),
-            name: "简洁".to_string(),
-            prompt: "- 用最少但足够的信息回答。".to_string(),
-        })
-}
-
-fn response_style_preset_optional(id: &str) -> Option<ResponseStylePreset> {
-    let preset = response_style_preset(id);
-    if preset.id == "none" {
-        None
-    } else {
-        Some(preset)
     }
 }
 

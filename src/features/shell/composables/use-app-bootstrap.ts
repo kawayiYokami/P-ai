@@ -18,7 +18,6 @@ type ConversationApiSettingsPayload = {
 type ChatSettingsPayload = {
   assistantAgentId: string;
   userAlias: string;
-  responseStyleId: string;
   pdfReadMode?: "text" | "image";
   backgroundVoiceScreenshotKeywords?: string;
   backgroundVoiceScreenshotMode?: "desktop" | "focused_window";

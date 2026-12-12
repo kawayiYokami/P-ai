@@ -47,7 +47,6 @@ export function useChatWindowLifecycleOrchestrator(bindings: Record<string, any>
     assistantAgentId: bindings.assistantAgentId,
     personaEditorId: bindings.personaEditorId,
     userAlias: bindings.userAlias,
-    selectedResponseStyleId: bindings.selectedResponseStyleId,
     selectedPdfReadMode: bindings.selectedPdfReadMode,
     backgroundVoiceScreenshotKeywords: bindings.backgroundVoiceScreenshotKeywords,
     backgroundVoiceScreenshotMode: bindings.backgroundVoiceScreenshotMode,

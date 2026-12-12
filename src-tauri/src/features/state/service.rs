@@ -138,16 +138,6 @@ fn state_service_set_assistant_agent_id(
     state_service_set_kv(state, "assistant_agent_id", value)
 }
 
-fn state_service_get_response_style_id(state: &AppState) -> Result<String, String> {
-    Ok(state_service_get_kv(state, "response_style_id")?
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(default_response_style_id))
-}
-
-fn state_service_set_response_style_id(state: &AppState, value: &str) -> Result<(), String> {
-    state_service_set_kv(state, "response_style_id", value)
-}
-
 fn state_service_get_pdf_read_mode(state: &AppState) -> Result<String, String> {
     Ok(state_service_get_kv(state, "pdf_read_mode")?
         .filter(|value| !value.is_empty())

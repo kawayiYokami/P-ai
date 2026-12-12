@@ -118,7 +118,6 @@ impl ConversationServiceV2 {
             ),
             is_remote_im_contact_conversation,
             remote_im_contact_processing_mode,
-            response_style_id: state_service_get_response_style_id(state)?,
             user_name: agents
                 .iter()
                 .find(|a| a.id == USER_PERSONA_ID || a.is_built_in_user)

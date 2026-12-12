@@ -37,7 +37,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -103,7 +102,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -142,7 +140,6 @@
             &conv,
             &agent,
             Some(("用户", "我是测试用户")),
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
         );
@@ -198,7 +195,6 @@
             &conv,
             &agent,
             Some(("用户", "我是测试用户")),
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
         );
@@ -222,7 +218,6 @@
             &conv,
             &agent,
             Some(("用户", "我是测试用户")),
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
         );
@@ -253,7 +248,6 @@
             &with_conversation_side_blocks,
             &agent,
             Some(("用户", "我是测试用户")),
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
         );
@@ -276,28 +270,6 @@
     }
 
     #[test]
-    fn build_core_system_prompt_text_should_skip_conversation_style_block_when_none() {
-        let now = now_iso();
-        let agent = default_agent();
-        let conv = test_active_conversation_with_messages(
-            vec![test_text_message("user", "测试无风格", &now)],
-            Some(now),
-        );
-
-        let fixed_system_prompt = build_core_system_prompt_text(
-            &conv,
-            &agent,
-            Some(("用户", "我是测试用户")),
-            "none",
-            "zh-CN",
-            None,
-        );
-
-        assert!(!fixed_system_prompt.contains("<conversation style>"));
-        assert!(!fixed_system_prompt.contains("当前风格："));
-    }
-
-    #[test]
     fn build_core_system_prompt_text_should_skip_system_rules_block_when_disabled() {
         let now = now_iso();
         let mut agent = default_agent();
@@ -310,7 +282,6 @@
             &conv,
             &agent,
             Some(("用户", "我是测试用户")),
-            "none",
             "zh-CN",
             None,
         );
@@ -321,7 +292,6 @@
             &conv,
             &agent,
             Some(("用户", "我是测试用户")),
-            "none",
             "zh-CN",
             None,
         );
@@ -391,7 +361,6 @@
             &[agent.clone(), default_user_persona(), system_persona.clone()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -589,7 +558,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             Some(&state.data_path),
             None,
@@ -972,7 +940,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -1004,7 +971,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -1397,7 +1363,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -1500,7 +1465,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -1641,7 +1605,6 @@
             &[agent.clone(), wrong_agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -1850,7 +1813,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -1941,7 +1903,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -2015,7 +1976,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -2093,7 +2053,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -2158,7 +2117,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -2202,7 +2160,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -2234,7 +2191,6 @@
             &[agent.clone(), default_user_persona()],
             "用户",
             "我是...",
-            DEFAULT_RESPONSE_STYLE_ID,
             "zh-CN",
             None,
             None,
@@ -13149,7 +13105,6 @@
                 &[agent.clone(), user.clone()],
                 "用户",
                 "我是性能探针里的用户。",
-                DEFAULT_RESPONSE_STYLE_ID,
                 "zh-CN",
                 Some(&state.data_path),
                 None,

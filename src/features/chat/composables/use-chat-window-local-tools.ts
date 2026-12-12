@@ -24,7 +24,6 @@ type ChatWindowLocalToolsBindings = Record<string, any> & {
   selectedPersonaEditor: Ref<{ name?: string } | null>;
   assistantAgentId: Ref<string>;
   currentForegroundAgentId: Ref<string>;
-  selectedResponseStyleId: Ref<string>;
   selectedPdfReadMode: Ref<"text" | "image">;
   backgroundVoiceScreenshotKeywords: Ref<string>;
   backgroundVoiceScreenshotMode: Ref<"desktop" | "focused_window">;
@@ -46,10 +45,6 @@ export function useChatWindowLocalTools(bindings: ChatWindowLocalToolsBindings) 
 
   function updateAssistantAgentId(value: string) {
     bindings.assistantAgentId.value = value;
-  }
-
-  function updateSelectedResponseStyleId(value: string) {
-    bindings.selectedResponseStyleId.value = value;
   }
 
   function updateSelectedPdfReadMode(value: "text" | "image") {
@@ -181,7 +176,6 @@ export function useChatWindowLocalTools(bindings: ChatWindowLocalToolsBindings) 
   return {
     updatePersonaEditorIdWithNotice,
     updateAssistantAgentId,
-    updateSelectedResponseStyleId,
     updateSelectedPdfReadMode,
     updateBackgroundVoiceScreenshotKeywords,
     updateBackgroundVoiceScreenshotMode,

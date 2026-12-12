@@ -38,8 +38,6 @@
       :tool-persona="selectedPersonaEditor"
       :selected-persona-avatar-url="selectedPersonaEditorAvatarUrl"
       :user-persona-avatar-url="userPersonaAvatarUrl"
-      :response-style-options="responseStyleOptions"
-      :response-style-id="selectedResponseStyleId"
       :pdf-read-mode="selectedPdfReadMode"
       :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
       :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
@@ -67,7 +65,6 @@
       @update:config-tab="updateConfigTab"
       @update:ui-language="setUiLanguage"
       @update:persona-editor-id="updatePersonaEditorId"
-      @update:response-style-id="updateSelectedResponseStyleId"
       @update:pdf-read-mode="updateSelectedPdfReadMode"
       @update:background-voice-screenshot-keywords="updateBackgroundVoiceScreenshotKeywords"
       @update:background-voice-screenshot-mode="updateBackgroundVoiceScreenshotMode"
@@ -579,7 +576,6 @@ import type {
   DelegateConversationSummary,
   RemoteImContactConversationSummary,
   PersonaProfile,
-  ResponseStyleOption,
   ShellWorkMode,
   ShellWorkspace,
   ToolLoadStatus,
@@ -659,8 +655,6 @@ const props = defineProps<{
   toolPersona: PersonaProfile | null;
   selectedPersonaEditorAvatarUrl: string;
   userPersonaAvatarUrl: string;
-  responseStyleOptions: ResponseStyleOption[];
-  selectedResponseStyleId: string;
   selectedPdfReadMode: "text" | "image";
   backgroundVoiceScreenshotKeywords: string;
   backgroundVoiceScreenshotMode: "desktop" | "focused_window";
@@ -838,7 +832,6 @@ const props = defineProps<{
   updateConfigTab: (value: "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "memory" | "timer" | "logs" | "appearance" | "about") => void;
   setUiLanguage: (value: string) => void;
   updatePersonaEditorId: (value: string) => void;
-  updateSelectedResponseStyleId: (value: string) => void;
   updateSelectedPdfReadMode: (value: "text" | "image") => void;
   updateBackgroundVoiceScreenshotKeywords: (value: string) => void;
   updateBackgroundVoiceScreenshotMode: (value: "desktop" | "focused_window") => void;

@@ -78,8 +78,6 @@ struct MigrationRuntimeData {
     #[serde(default)]
     assistant_agent_id: String,
     #[serde(default)]
-    response_style_id: String,
-    #[serde(default)]
     pdf_read_mode: String,
     #[serde(default)]
     background_voice_screenshot_keywords: String,
@@ -481,7 +479,6 @@ fn build_export_payload(state: &AppState) -> Result<MigrationPayload, String> {
     runtime_data.agents = state_read_agents_cached(state)?;
     runtime_data.assistant_agent_id =
         state_service_get_assistant_agent_id(state)?;
-    runtime_data.response_style_id = state_service_get_response_style_id(state)?;
     runtime_data.pdf_read_mode = state_service_get_pdf_read_mode(state)?;
     runtime_data.background_voice_screenshot_keywords =
         state_service_get_background_voice_screenshot_keywords(state)?;
@@ -1086,7 +1083,6 @@ fn apply_import_config_migration_package_inner(
         state,
         &final_data.assistant_agent_id,
     )?;
-    state_service_set_response_style_id(state, &final_data.response_style_id)?;
     state_service_set_pdf_read_mode(state, &final_data.pdf_read_mode)?;
     state_service_set_background_voice_screenshot_keywords(
         state,

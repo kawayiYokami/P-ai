@@ -97,17 +97,6 @@
       </ConfigRowField>
     </template>
 
-    <template #row-response-style>
-      <div class="grid min-w-0 gap-2">
-        <SegmentedControl
-          :model-value="responseStyleId"
-          :options="responseStyleSegmentOptions"
-          size="sm"
-          @change="onResponseStyleChange"
-        />
-      </div>
-    </template>
-
     <template #row-exec-terminal>
       <div v-if="isWindowsHost" class="grid gap-2">
         <div v-if="t('config.chatSettings.execTerminalHint')" class="text-xs opacity-70">
@@ -258,7 +247,7 @@ import ApiConfigPicker from "../../components/ApiConfigPicker.vue";
 import ConfigRowField from "../../components/ConfigRowField.vue";
 import ConfigValueSelect from "../../components/ConfigValueSelect.vue";
 import WorkspaceDirectoryPickerDialog from "../../../shared/components/WorkspaceDirectoryPickerDialog.vue";
-import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, ResponseStyleOption, ToolLoadStatus } from "../../../../types/app";
+import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, ToolLoadStatus } from "../../../../types/app";
 import {
   canUseTransportAutostart,
   getTransportAutostartEnabled,
@@ -289,8 +278,6 @@ type TerminalShellCandidatesResult = {
 const props = defineProps<{
   config: AppConfig;
   sttCapableApiConfigs: ApiConfigItem[];
-  responseStyleOptions: ResponseStyleOption[];
-  responseStyleId: string;
   pdfReadMode: "text" | "image";
   toolStatuses: ToolLoadStatus[];
   savingConfig: boolean;
@@ -617,11 +604,6 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
     ],
   },
   {
-    key: "response-style",
-    title: t("config.chatSettings.responseStyle"),
-    rows: [{ key: "response-style", items: [] }],
-  },
-  {
     key: "exec-terminal",
     title: t("config.chatSettings.execTerminalTitle"),
     rows: [
@@ -638,12 +620,6 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
       }]
     : []),
 ]);
-const responseStyleSegmentOptions = computed(() =>
-  props.responseStyleOptions.map((style) => ({
-    value: style.id,
-    label: t(`responseStyle.${style.id}`),
-  })),
-);
 const imageGenerationModelOptions = computed(() =>
   deriveImageGenerationModelOptions(props.config.imageProviders || []),
 );
@@ -660,7 +636,6 @@ const sttSelectOptions = computed(() =>
   props.sttCapableApiConfigs.map((item) => ({ value: item.id, label: item.name })),
 );
 const emit = defineEmits<{
-  (e: "update:responseStyleId", value: string): void;
   (e: "update:pdfReadMode", value: "text" | "image"): void;
   (e: "patchConversationApiSettings", value: ConversationApiSettingsPatch): void;
   (e: "patchChatSettings", value: ChatSettingsPatch): void;
@@ -711,13 +686,6 @@ async function onImageToVideoSelectChange(value: string) {
     props.config.imageToVideoModelId = previous;
     console.warn("image to video model save failed");
   }
-}
-
-function onResponseStyleChange(value: string) {
-  emit("update:responseStyleId", value);
-  emit("patchChatSettings", {
-    responseStyleId: value,
-  });
 }
 
 function onSttSelectChange(value: string) {

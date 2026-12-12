@@ -77,8 +77,6 @@
         :tool-persona="selectedPersonaEditor"
         :selected-persona-avatar-url="selectedPersonaEditorAvatarUrl"
         :user-persona-avatar-url="userPersonaAvatarUrl"
-        :response-style-options="responseStyleOptions"
-        :response-style-id="selectedResponseStyleId"
         :pdf-read-mode="selectedPdfReadMode"
         :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
         :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
@@ -109,7 +107,6 @@
         @update:simple-setup-mode="setSimpleSetupMode"
         @update:ui-language="setUiLanguage"
         @update:persona-editor-id="updatePersonaEditorIdWithNotice"
-        @update:response-style-id="(value) => { selectedResponseStyleId = value; }"
         @update:pdf-read-mode="(value) => { selectedPdfReadMode = value; }"
         @update:background-voice-screenshot-keywords="(value) => { backgroundVoiceScreenshotKeywords = String(value || '').replace(/，/g, ','); }"
         @update:background-voice-screenshot-mode="(value) => { backgroundVoiceScreenshotMode = value; }"
@@ -446,7 +443,6 @@ const personas = ref([] as import("./types/app").PersonaProfile[]);
 const assistantAgentId = ref("default-agent");
 const personaEditorId = ref("default-agent");
 const userAlias = ref(t("archives.roleUser"));
-const selectedResponseStyleId = ref("concise");
 const selectedPdfReadMode = ref<"text" | "image">("image");
 const backgroundVoiceScreenshotKeywords = ref("");
 const backgroundVoiceScreenshotMode = ref<"desktop" | "focused_window">("focused_window");
@@ -619,11 +615,9 @@ const {
 const {
   selectedModelOptions,
   selectedModelRefreshOk,
-  responseStyleOptions,
   baseUrlReference,
   configDirty,
   personaDirty,
-  responseStyleIds,
 } = useChatConfigUiDerivedState({
   config,
   apiModelOptions,
@@ -719,11 +713,9 @@ const configPersistence = useConfigPersistence({
   assistantAgentId,
   personaEditorId,
   userAlias,
-  selectedResponseStyleId,
   selectedPdfReadMode,
   backgroundVoiceScreenshotKeywords,
   backgroundVoiceScreenshotMode,
-  responseStyleIds,
   createApiConfig,
   normalizeApiBindingsLocal,
   buildConfigPayload,
@@ -989,7 +981,6 @@ const appBootstrap = useConfigWindowBootstrap({
   assistantAgentId,
   personaEditorId,
   userAlias,
-  selectedResponseStyleId,
   selectedPdfReadMode,
   backgroundVoiceScreenshotKeywords,
   backgroundVoiceScreenshotMode,
