@@ -180,11 +180,15 @@ const CLI_SPECS: &[CliSpec] = &[
     },
     CliSpec {
         // 官方二进制名是 qoder（脚本装后 PATH 里也是 qoder）；npm 包名才是 qodercli。
+        // 脚本装的是原生独立二进制，npm 命令升的是另一份 JS bundle、真身纹丝不动，
+        // 所以必须登记自家 `qoder update`（官方文档 installation 页，Auto-Upgrade
+        // 默认开）：脚本装走 SelfManaged 时拼它，认不出来源时 official_display
+        // 也优先给它而不是 npm 包名。不开 prefer_self_update——npm 装的仍走 npm。
         program: "qoder",
         npm_packages: &["@qoder-ai/qodercli"],
         brew_names: &[],
         self_fragments: &[],
-        self_update_args: &[],
+        self_update_args: &["update"],
         target_with_version: false,
         prefer_self_update: false,
         latest: CliLatestKind::Registry,
@@ -2884,6 +2888,78 @@ mod external_agent_update_tests {
     }
 
     #[test]
+    fn assemble_qoder_should_offer_self_update_not_npm_command() {
+        // qoder 脚本装是原生独立二进制：npm 命令升的是另一份 JS bundle，
+        // 给用户 npm 命令等于让他升错对象。两个口径都要锁死：
+        // SelfManaged 时走 qoder update 并可应用内升级；
+        // Unknown 时官方命令优先取自家 update、只展示不执行。
+        let qoder_spec = cli_spec_for("qoder").unwrap();
+        assert_eq!(qoder_spec.self_update_args, ["update"]);
+
+        let self_managed = assemble_update_info(
+            qoder_spec,
+            CliInstallKind::SelfManaged,
+            "1.0.0".to_string(),
+            Some("1.1.0".to_string()),
+            Some(Path::new("C:/Users/t/.qoder/bin/qoder")),
+            false,
+            false,
+            false,
+            0,
+        );
+        assert!(self_managed.can_update, "原样：{}", self_managed.unsupported_reason);
+        assert_eq!(self_managed.update_command, "qoder update");
+        assert!(
+            !self_managed.update_command.contains("npm"),
+            "脚本装绝不能给 npm 命令：{}",
+            self_managed.update_command
+        );
+
+        let unknown = assemble_update_info(
+            qoder_spec,
+            CliInstallKind::Unknown,
+            "1.0.0".to_string(),
+            Some("1.1.0".to_string()),
+            Some(Path::new("C:/tools/qoder.exe")),
+            false,
+            false,
+            false,
+            0,
+        );
+        assert!(!unknown.can_update, "认不出来源时不能在应用内升级");
+        assert_eq!(
+            unknown.update_command, "qoder update",
+            "认不出来源也给 qoder update，不许给 @qoder-ai/qodercli 的 npm 命令"
+        );
+        assert!(
+            !unknown.update_command.contains("npm")
+                && !unknown.update_command.contains("qodercli"),
+            "给错对象比不给更糟：{}",
+            unknown.update_command
+        );
+
+        // npm 装的仍走 npm（不开 prefer_self_update）：包就是它的升级路。
+        let npm_installed = assemble_update_info(
+            qoder_spec,
+            CliInstallKind::Npm("@qoder-ai/qodercli".to_string()),
+            "1.0.0".to_string(),
+            Some("1.1.0".to_string()),
+            Some(Path::new(
+                "C:/Users/t/AppData/Roaming/npm/node_modules/@qoder-ai/qodercli/cli.js",
+            )),
+            false,
+            false,
+            false,
+            0,
+        );
+        assert!(npm_installed.can_update, "原样：{}", npm_installed.unsupported_reason);
+        assert_eq!(
+            npm_installed.update_command,
+            "npm install -g @qoder-ai/qodercli@latest"
+        );
+    }
+
+    #[test]
     fn cli_specs_should_register_official_upgrade_routes() {
         // opencode 官方现行 npm 包是 @opencode/cli，不是旧的 opencode-ai。
         let opencode = cli_spec_for("opencode").unwrap();
@@ -2892,7 +2968,9 @@ mod external_agent_update_tests {
         // claude 的自家更新器优先于 npm 命令。
         assert!(cli_spec_for("claude").unwrap().prefer_self_update);
         // qoder 官方二进制名是 qoder；存量配置里的旧名 qodercli 也要认得。
+        // 自家更新命令必须在表里（脚本装升错对象那次教训），删了即红。
         assert_eq!(cli_spec_for("qoder").unwrap().program, "qoder");
+        assert_eq!(cli_spec_for("qoder").unwrap().self_update_args, ["update"]);
         assert!(
             cli_spec_for("qodercli").is_some(),
             "存量 program=qodercli 的配置要能查到 spec"

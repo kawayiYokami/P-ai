@@ -57,6 +57,7 @@
 | `indexes/` | 目录 | 聊天历史检索索引 |
 | `remote-im/` | 目录 | 远程 IM 频道状态 |
 | `web-access/` | 目录 | Web 访问桥接令牌 |
+| `cache/` | 目录 | TTL 缓存（相对业务 `app_root`）：`cache/external-agent-latest.json` 存外部智能体最新版本查询结果（键由程序与发布源组成；成功条目 24 小时、失败条目 1 小时有效，期间零外呼）。纯派生数据，可整目录删除，下次「检查模型」时重查重建；文件损坏当无缓存处理、自动重建，不报错、不影响已装版本探测 |
 | `temp/` | 目录 | 临时产物 |
 | `tool-review-reports/` | 目录 | 工具审查报告 |
 | `delegate-conversations/` | 目录 | 委托会话存储 |
