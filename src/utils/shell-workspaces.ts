@@ -1,4 +1,24 @@
+import { ref } from "vue";
 import type { ShellWorkspaceAccess, ShellWorkspaceLevel } from "../types/app";
+
+/**
+ * 助理空间路径（AppConfig.shellWorkspaces[0]）：由聊天窗口在配置就绪后写入。
+ *
+ * 工作区候选列表靠它把「助理空间」从可选项目里排除——它不是项目，是「不关联项目」那一档。
+ */
+export const assistantSpacePath = ref("");
+
+export function setAssistantSpacePath(path?: string): void {
+  assistantSpacePath.value = stripExtendedPathPrefix(String(path || "").trim());
+}
+
+/** 该路径是否就是助理空间（空传入一律 false，避免把空目录当助理空间） */
+export function isAssistantSpacePath(path?: string): boolean {
+  const target = normalizeWorkspacePathKey(path);
+  const assistant = normalizeWorkspacePathKey(assistantSpacePath.value);
+  if (!target || !assistant) return false;
+  return target === assistant;
+}
 
 const LEGACY_SYSTEM_NAMES = [
   "system workspace",

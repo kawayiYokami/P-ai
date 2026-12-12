@@ -25,6 +25,7 @@ import { useChatUiStateOrchestrator } from "./use-chat-ui-state-orchestrator";
 import { useChatComposerDrafts } from "./use-chat-composer-drafts";
 import { extractMessageAttachmentFiles, extractMessageImages, messageText } from "../../../utils/chat-message";
 import { formatI18nError } from "../../../utils/error";
+import { setAssistantSpacePath } from "../../../utils/shell-workspaces";
 import type { AppConfig, ChildConversationSummary } from "../../../types/app";
 import { normalizeLocale } from "../../../i18n";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
@@ -241,6 +242,13 @@ export function useChatWindowApp() {
   });
   const { setUiSizeScale, uiSizeScale } = useUiSizeAppearance();
   const { updateGithubUpdateMethod } = useGithubUpdateMethod(config, setStatusError);
+
+  // 助理空间路径随配置同步：工作区候选靠它区分「项目」与「不关联项目」那一档。
+  watch(
+    () => String(((config as AppConfig | undefined)?.shellWorkspaces || [])[0]?.path || ""),
+    (path) => setAssistantSpacePath(path),
+    { immediate: true },
+  );
   const { clearConversationStatus } = usePipelineStatus({
     activeConversationId: computed(() => String(currentChatConversationId.value || "").trim()),
   });

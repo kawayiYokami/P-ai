@@ -12,7 +12,7 @@
       <div
         v-if="isOpen && !teleport"
         ref="inlinePanelRef"
-        class="z-30 overflow-hidden rounded-box border border-base-300 bg-base-100/70 shadow-xl backdrop-blur-md"
+        class="z-30 overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
         :class="panelClass"
         :style="panelStyle"
         @mouseenter="handlePanelMouseEnter"
@@ -28,7 +28,7 @@
         <div
           v-if="isOpen"
           ref="teleportedPanelRef"
-          class="z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100/70 shadow-xl backdrop-blur-md"
+          class="z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
           :class="panelClass"
           :style="[floatingStyles, panelSizeStyle]"
           :data-theme="teleportTheme"

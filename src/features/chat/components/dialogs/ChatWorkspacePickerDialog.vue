@@ -163,7 +163,11 @@ function onDialogClose() {
 
 function onMainPathUpdate(path: string) {
   const normalized = String(path || "").trim();
-  if (!normalized) return;
+  // 空路径是「不关联项目」这一档：交给上层把主目录清空，保存后由后端回退到助理空间。
+  if (!normalized) {
+    emit("updateMainPath", "");
+    return;
+  }
   const matched = props.workspaces.find((w) => w.path.toLowerCase() === normalized.toLowerCase());
   if (matched) {
     emit("setMain", matched.id);

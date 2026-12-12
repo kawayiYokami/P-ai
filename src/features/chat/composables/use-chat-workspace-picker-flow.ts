@@ -1,5 +1,6 @@
 import { ref, type Ref } from "vue";
 import { openTransportWorkspaceDirectory } from "../../../services/tauri-api";
+import { pushRecentWorkspacePath } from "../../../utils/recent-workspaces";
 import type { ChatWorkspaceChoice } from "./use-chat-workspace";
 import type { ShellWorkMode } from "../../../types/app";
 import {
@@ -209,7 +210,17 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
 
   function setMainPath(path: string) {
     const normalized = String(path || "").trim();
-    if (!normalized) return;
+    if (!normalized) {
+      // 「不关联项目」：草稿里不保留主目录，保存后由后端回退到助理空间。
+      chatWorkspaceDraftChoices.value = cloneChatWorkspaceChoices(chatWorkspaceDraftChoices.value)
+        .filter((item) => item.level !== "main");
+      chatWorkspaceDraftBranch.value = "";
+      chatWorkspaceDraftWorktreePath.value = "";
+      return;
+    }
+    // 每次选定都刷新「最近使用」：工作区配置对话框与草稿卡片共用同一份记录，
+    // 只在草稿卡片里写的话，从这里选的永远排不上去。
+    pushRecentWorkspacePath(normalized);
     const draft = cloneChatWorkspaceChoices(chatWorkspaceDraftChoices.value);
     const existing = draft.find((item) => String(item.path || "").trim().toLowerCase() === normalized.toLowerCase());
     if (existing) {

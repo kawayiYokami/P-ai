@@ -12,8 +12,8 @@
               :disabled="availableWorkspaces.length === 0 && !mainPath"
               @click="toggle"
             >
-              <span class="block w-full truncate" :class="displayMainName ? '' : 'text-base-content/45'">
-                {{ displayMainName || t("chat.draftWorkspacePlaceholder") }}
+              <span class="block w-full truncate" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
+                {{ isAssistantSpaceSelected ? t("chat.workspacePickerNoProject") : (displayMainName || t("chat.draftWorkspacePlaceholder")) }}
               </span>
             </button>
             <AppIcon name="chevron-down"
@@ -31,15 +31,26 @@
           </div>
         </template>
         <template #default="{ close }">
+          <div class="border-b border-base-300/70 p-1.5">
+            <label class="flex items-center gap-1.5 rounded-field bg-base-200/60 px-2 py-1.5">
+              <AppIcon name="search" class="h-3.5 w-3.5 shrink-0 text-base-content/40" />
+              <input
+                v-model="mainOptionQuery"
+                type="text"
+                class="min-w-0 flex-1 bg-transparent text-xs text-base-content outline-none placeholder:text-base-content/40"
+                :placeholder="t('chat.workspacePickerSearch')"
+              />
+            </label>
+          </div>
           <OverlayScrollArea scroller-class="max-h-60 overscroll-contain" class="p-1">
             <button
-              v-for="option in availableWorkspaces"
+              v-for="option in filteredMainWorkspaceOptions"
               :key="option.path"
               type="button"
               class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
               :class="isSamePath(option.path, mainPath)
                 ? 'bg-base-200 font-medium'
-                : 'hover:bg-base-200/70'"
+                : 'hover:bg-base-300/70'"
               :title="option.path"
               @click="handleMainSelect(option.path, close)"
             >
@@ -49,7 +60,26 @@
                 class="h-3.5 w-3.5 shrink-0 text-primary"
               />
             </button>
+            <div v-if="filteredMainWorkspaceOptions.length === 0" class="px-2.5 py-2 text-xs text-base-content/45">
+              {{ t("chat.workspacePickerNoMatch") }}
+            </div>
           </OverlayScrollArea>
+          <!-- 「不关联项目」固定在最底下：选中即回到助理空间，不再占用项目列表一行 -->
+          <div class="border-t border-base-300/70 p-1">
+            <button
+              type="button"
+              class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
+              :class="isAssistantSpaceSelected ? 'bg-base-200 font-medium' : 'hover:bg-base-300/70'"
+              @click="handleMainSelect('', close)"
+            >
+              <AppIcon name="home" class="h-3.5 w-3.5 shrink-0 text-base-content/45" />
+              <span class="min-w-0 flex-1 truncate">{{ t("chat.workspacePickerNoProject") }}</span>
+              <AppIcon name="check"
+                v-if="isAssistantSpaceSelected"
+                class="h-3.5 w-3.5 shrink-0 text-primary"
+              />
+            </button>
+          </div>
         </template>
       </EcallDropdown>
 
@@ -98,7 +128,7 @@
                 class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
                 :class="isWorktreeEntrySelected(entry)
                   ? 'bg-base-200 font-medium'
-                  : 'hover:bg-base-200/70'"
+                  : 'hover:bg-base-300/70'"
                 :title="entry.path"
                 @click="handleWorktreeSelect(entry, close)"
               >
@@ -114,7 +144,7 @@
               </button>
               <button
                 type="button"
-                class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-200/70"
+                class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-300/70"
                 @click="handleNewWorktree(close)"
               >
                 <AppIcon name="folder-plus" class="h-3.5 w-3.5 shrink-0 opacity-60" />
@@ -400,6 +430,7 @@ import {
 } from "../../../services/tauri-api";
 import {
   defaultWorkspaceNameFromPath,
+  isAssistantSpacePath,
   normalizeWorkspacePathKey,
   stripExtendedPathPrefix,
 } from "../../../utils/shell-workspaces";
@@ -570,6 +601,32 @@ const displayMainName = computed(() => {
   const found = props.availableWorkspaces.find((opt) => isSamePath(opt.path, path));
   if (found) return found.name;
   return defaultWorkspaceNameFromPath(path) || path;
+});
+
+/** 项目下拉的搜索词：每次打开都清空，免得上次的过滤条件留在框里 */
+const mainOptionQuery = ref("");
+
+/** 项目候选：助理空间不算项目，它由下拉底部的「不关联项目」这一档承担 */
+const projectWorkspaceOptions = computed(() =>
+  props.availableWorkspaces.filter((option) => !isAssistantSpacePath(option.path)),
+);
+
+const filteredMainWorkspaceOptions = computed(() => {
+  const query = mainOptionQuery.value.trim().toLowerCase();
+  if (!query) return projectWorkspaceOptions.value;
+  return projectWorkspaceOptions.value.filter((option) => {
+    return String(option.name || "").toLowerCase().includes(query)
+      || String(option.path || "").toLowerCase().includes(query);
+  });
+});
+
+/** 主目录为空或等于助理空间时：下拉与触发器都按「不关联项目」显示 */
+const isAssistantSpaceSelected = computed(() =>
+  isAssistantSpacePath(props.mainPath) || !String(props.mainPath || "").trim(),
+);
+
+watch(mainDropdownOpen, (open) => {
+  if (open) mainOptionQuery.value = "";
 });
 
 /** 分支锁定原因非空时，分支下拉整体禁用并显示原因 */

@@ -472,7 +472,15 @@ function restoreFromProps() {
 
 function handleMainPathUpdate(path: string) {
   const normalized = stripExtendedPathPrefix(String(path || "").trim());
-  if (!normalized) return;
+  if (!normalized) {
+    // 「不关联项目」：主目录清空，保存后由后端回退到助理空间。
+    selectedPath.value = "";
+    selectedBranch.value = "";
+    selectedWorktreePath.value = "";
+    selectedWorkMode.value = "directory";
+    void commitSave();
+    return;
+  }
   pushRecentWorkspacePath(normalized);
   const previousPath = String(selectedPath.value || "").trim().toLowerCase();
   const isPathChanged = normalized.toLowerCase() !== previousPath;
