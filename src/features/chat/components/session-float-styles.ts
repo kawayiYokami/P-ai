@@ -17,6 +17,15 @@ const FROST_BASE = `btn btn-sm ${FROST_SURFACE}`;
 // （base-content 10%），与工作条里那批 ghost 按钮的悬停观感一致
 export const SESSION_FLOAT_FROST_CIRCLE = `${FROST_BASE} btn-circle shrink-0 hover:bg-base-content/10`;
 
+// 时间线圆钮离底态专用底盘：与工作条根（rounded-full + 不透明 bg-base-100 + 1px border-base-300 + 无阴影）
+// 同一套面，图标色取全色（不走 FROST_SURFACE 的 85%），悬停底仍是条内 ghost 同一档
+// （base-content 10%）。单独成常量是因为回到底部在用 SESSION_FLOAT_FROST_CIRCLE，
+// 那份底座带的 text-base-content/85 与按压缩放这次不动；贴底并入工作条时
+// 时间线仍换 SESSION_GHOST_CIRCLE 走条内 ghost（见 ChatView 的 timelineEntryButtonClass）。
+// shadow-none 是必要的显式覆盖：btn 自带的底色与阴影变量会被它钉住。
+export const SESSION_TIMELINE_CIRCLE =
+  "btn btn-sm btn-circle shrink-0 border border-base-300 bg-base-100 text-base-content shadow-none hover:bg-base-content/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1";
+
 // 胶囊元素：工作区、运行监控；不写 shrink-0，窄容器里可收缩截断
 const GHOST_BASE = "btn btn-sm btn-ghost";
 export const SESSION_GHOST_PILL = `${GHOST_BASE} shrink min-w-0 font-normal disabled:cursor-not-allowed disabled:opacity-50`;

@@ -363,7 +363,7 @@
                 @mouseleave="handleTimelineButtonLeave"
                 @click="handleTimelineEntryButtonClick"
               >
-                <AppIcon name="route" class="h-4 w-4 shrink-0" />
+                <AppIcon name="route" class="h-[18px] w-[18px] shrink-0" />
               </button>
             </div>
           </div>
@@ -1149,7 +1149,7 @@ import type { BranchGuardCheck } from "../composables/use-chat-branch-guard";
 import ChatComposerPanel from "../components/ChatComposerPanel.vue";
 import ChatThinkingPreviewBar from "../components/ChatThinkingPreviewBar.vue";
 import TimelineSnakeBoard from "../components/TimelineSnakeBoard.vue";
-import { SESSION_FLOAT_FROST_CIRCLE, SESSION_GHOST_CIRCLE } from "../components/session-float-styles";
+import { SESSION_FLOAT_FROST_CIRCLE, SESSION_GHOST_CIRCLE, SESSION_TIMELINE_CIRCLE } from "../components/session-float-styles";
 import RemoteImContactEnergyDashboard from "../components/RemoteImContactEnergyDashboard.vue";
 import AgentPersonaSelect from "../../shared/components/AgentPersonaSelect.vue";
 import FileLinkContextMenu from "../../shared/components/FileLinkContextMenu.vue";
@@ -3558,7 +3558,7 @@ const timelineEntryButtonVisible = computed(() =>
   canShowTimeline.value && !timelinePanelOpen.value,
 );
 const timelineEntryButtonClass = computed(() =>
-  displayedSessionRow.value === "toolbar" ? SESSION_GHOST_CIRCLE : SESSION_FLOAT_FROST_CIRCLE,
+  displayedSessionRow.value === "toolbar" ? SESSION_GHOST_CIRCLE : SESSION_TIMELINE_CIRCLE,
 );
 const timelineFloatPanelVisible = computed(() => timelineFloatOpen.value && timelineButtonVisible.value);
 

@@ -126,10 +126,10 @@
             <button
               v-if="showTimelineButton"
               type="button"
-              :class="SESSION_FLOAT_FROST_CIRCLE"
+              :class="SESSION_TIMELINE_CIRCLE"
               aria-label="展开时间线"
             >
-              <AppIcon name="gantt-chart" class="size-5" />
+              <AppIcon name="gantt-chart" class="h-[18px] w-[18px]" />
             </button>
           </Transition>
         </div>
@@ -178,7 +178,7 @@ import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 import type { ChatMentionEntry, ChatMentionTarget, ConversationDelegateStatusSummary, ShellWorkMode } from "../../../types/app";
 import ChatThinkingPreviewBar from "./ChatThinkingPreviewBar.vue";
 import ChatWorkspaceToolbar from "./ChatWorkspaceToolbar.vue";
-import { SESSION_FLOAT_FROST_CIRCLE } from "./session-float-styles";
+import { SESSION_TIMELINE_CIRCLE } from "./session-float-styles";
 
 const { t } = useI18n();
 
