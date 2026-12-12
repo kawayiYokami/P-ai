@@ -14609,7 +14609,7 @@
             team_conversation_short_id(&state, &member_conversation_id).expect("队员会话要有短号");
 
         let persona_names = TeamPersonaNames::load(&state);
-        let entry = team_member_entry_json(&state, &persona_names, &member);
+        let entry = team_member_entry_json(&state, &persona_names, &member, &AppConfig::default(), None);
         assert_eq!(
             entry["shortId"],
             serde_json::json!(short_id),
@@ -20215,6 +20215,114 @@
             shared["effectiveTiming"].as_str(),
             Some("after_current_round"),
             "队员忙碌时必须告诉队长下一轮才生效"
+        );
+    }
+
+    #[test]
+    fn team_info_should_report_leader_and_member_models() {
+        let state = team_test_state();
+        let mut config = test_model_config(
+            vec![
+                test_model_api_config("provider-a::leader"),
+                test_model_api_config("provider-a::shared"),
+            ],
+            "",
+        );
+        config.api_providers[0].id = "provider-a".to_string();
+        config.api_providers[0].name = "某某供应商".to_string();
+        state_write_config_cached(&state, &config).expect("write config");
+        let leader = persist_session_with_model(
+            &state,
+            "conversation-info-models",
+            CONVERSATION_KIND_CHAT,
+            "provider-a::leader",
+        );
+        // 一名队员显式设过模型（模拟 share 推过），一名没设过（清掉招募时的快照）。
+        let shared_member = recruit_member(&state, &leader.id, "李工");
+        let shared_id = shared_member["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        conversation_service_v2()
+            .set_preferred_api_config_id(
+                &state,
+                &shared_id,
+                Some("provider-a::shared".to_string()),
+            )
+            .expect("set member model");
+        let unset_member = recruit_member(&state, &leader.id, "王工");
+        let unset_id = unset_member["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        conversation_service_v2()
+            .set_preferred_api_config_id(&state, &unset_id, None)
+            .expect("clear member model");
+
+        let info = builtin_team_info(
+            &state,
+            &team_session_id(&leader.id),
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+
+        // 队长显式设过：不标继承，值正确；模型名取 api_configs 的 name、供应商名反查。
+        assert_eq!(info["leaderModel"]["inherited"].as_bool(), Some(false), "{info}");
+        assert_eq!(
+            info["leaderModel"]["apiConfigId"].as_str(),
+            Some("provider-a::leader")
+        );
+        assert_eq!(info["leaderModel"]["providerName"].as_str(), Some("某某供应商"));
+        assert_eq!(
+            info["leaderModel"]["modelName"].as_str(),
+            Some("provider-a/leader"),
+            "夹具的 name 就是 id 把 :: 换成 /，锁定 modelName 取 name 不取片段"
+        );
+
+        let members = info["members"].as_array().expect("members");
+        let by_id = |id: &str| {
+            members
+                .iter()
+                .find(|entry| entry["conversationId"].as_str() == Some(id))
+                .expect("member entry")
+        };
+        let shared_entry = by_id(&shared_id);
+        assert_eq!(
+            shared_entry["model"]["inherited"].as_bool(),
+            Some(false),
+            "{shared_entry}"
+        );
+        assert_eq!(
+            shared_entry["model"]["apiConfigId"].as_str(),
+            Some("provider-a::shared")
+        );
+        let unset_entry = by_id(&unset_id);
+        assert_eq!(
+            unset_entry["model"]["inherited"].as_bool(),
+            Some(true),
+            "{unset_entry}"
+        );
+        assert_eq!(
+            unset_entry["model"]["apiConfigId"].as_str(),
+            info["leaderModel"]["apiConfigId"].as_str(),
+            "没设过的队员给的是队长生效值"
+        );
+
+        // 队长自己也没设过：leaderModel 标继承、值不留空（生效链第一个可用模型）。
+        conversation_service_v2()
+            .set_preferred_api_config_id(&state, &leader.id, None)
+            .expect("clear leader model");
+        let info = builtin_team_info(
+            &state,
+            &team_session_id(&leader.id),
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        assert_eq!(info["leaderModel"]["inherited"].as_bool(), Some(true), "{info}");
+        assert_eq!(
+            info["leaderModel"]["apiConfigId"].as_str(),
+            Some("provider-a::leader"),
+            "队长没设过时生效值是第一个可用模型，不能留空"
         );
     }
 

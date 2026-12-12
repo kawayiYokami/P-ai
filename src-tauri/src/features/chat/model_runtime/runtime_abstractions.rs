@@ -305,6 +305,11 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             } else {
                 lines.push(receipt_plural(members.len(), "teammate", "teammates"));
             }
+            // 队长自己的模型放开头一行：只摆队员的会让人以为队长用的就是队员那个。
+            let leader_model_suffix = team_info_model_suffix(value.get("leaderModel"));
+            if !leader_model_suffix.is_empty() {
+                lines.push(format!("队长{leader_model_suffix}"));
+            }
             for member in members {
                 // 名册上认人靠 displayName（外部智能体带 `#N`）；`role` 是裸人格名，
                 // 同 agent 多实例时会重名，只能在缺 displayName 的老回执里兜底。
@@ -338,6 +343,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 } else if !conversation.is_empty() {
                     line.push_str(&format!("  conv:{conversation}"));
                 }
+                line.push_str(&team_info_model_suffix(member.get("model")));
                 lines.push(line);
             }
             let closed = receipt_array(value, "closedMissingMembers").len();
@@ -1134,6 +1140,29 @@ fn team_candidate_receipt_lines(items: &[Value]) -> Vec<String> {
         .collect()
 }
 
+/// team_info 里一个会话的模型尾巴：` 模型：供应商名 / 模型名`，继承来的在尾巴上标
+/// 「（继承）」——显式推过的与跟队长用同一个在这里要分得清。
+/// 供应商与模型名都拿不到时返回空串：回执不打半截的「模型： / 」。
+fn team_info_model_suffix(model: Option<&Value>) -> String {
+    let Some(model) = model else {
+        return String::new();
+    };
+    let label = match (
+        value_string(model, "providerName"),
+        value_string(model, "modelName"),
+    ) {
+        (Some(provider), Some(model_name)) => format!("{provider} / {model_name}"),
+        (Some(provider), None) => provider,
+        (None, Some(model_name)) => model_name,
+        (None, None) => return String::new(),
+    };
+    let mut suffix = format!(" 模型：{label}");
+    if receipt_bool(model, "inherited") {
+        suffix.push_str("（继承）");
+    }
+    suffix
+}
+
 fn team_info_empty_roster_note(value: &Value) -> String {
     let names_of = |key: &str| -> Vec<String> {
         receipt_array(value, key)
@@ -1516,6 +1545,83 @@ mod runtime_tool_result_tests {
         .expect("team_info receipt");
 
         assert!(text.contains("李工"), "{text}");
+    }
+
+    #[test]
+    fn team_info_receipt_should_show_leader_and_member_models() {
+        // 队长行放最前并带模型；队员行末尾带自己的模型，继承的标「（继承）」，
+        // 显式推过的只带模型串、不带继承标记——两件事在回执里要分得清。
+        let text = tool_receipt_text(
+            "team_info",
+            &serde_json::json!({
+                "ok": true,
+                "leaderModel": {
+                    "apiConfigId": "provider-a::model-a",
+                    "providerName": "某某供应商",
+                    "modelName": "model-a",
+                    "inherited": true
+                },
+                "members": [
+                    {
+                        "role": "worker",
+                        "displayName": "worker #1",
+                        "duty": "查资料",
+                        "status": "active",
+                        "state": "idle",
+                        "conversationId": "c1",
+                        "shortId": 763,
+                        "model": {
+                            "apiConfigId": "provider-a::model-b",
+                            "providerName": "某某供应商",
+                            "modelName": "model-b",
+                            "inherited": false
+                        }
+                    },
+                    {
+                        "role": "worker",
+                        "displayName": "worker #2",
+                        "duty": "写文档",
+                        "status": "active",
+                        "state": "idle",
+                        "conversationId": "c2",
+                        "shortId": 764,
+                        "model": {
+                            "apiConfigId": "provider-a::model-a",
+                            "providerName": "某某供应商",
+                            "modelName": "model-a",
+                            "inherited": true
+                        }
+                    }
+                ]
+            }),
+        )
+        .expect("team_info receipt");
+
+        assert!(
+            text.contains("队长 模型：某某供应商 / model-a（继承）"),
+            "队长行要带模型且标明继承：{text}"
+        );
+        let explicit_line = text
+            .lines()
+            .find(|line| line.contains("worker #1"))
+            .expect("worker #1 line");
+        assert!(
+            explicit_line.ends_with("模型：某某供应商 / model-b"),
+            "显式推过的队员行末尾是自己的模型、不带继承标记：{explicit_line}"
+        );
+        let inherited_line = text
+            .lines()
+            .find(|line| line.contains("worker #2"))
+            .expect("worker #2 line");
+        assert!(
+            inherited_line.ends_with("模型：某某供应商 / model-a（继承）"),
+            "继承的队员行末尾带队长模型与继承标记：{inherited_line}"
+        );
+        assert_eq!(
+            text.matches("（继承）").count(),
+            2,
+            "继承标记只出现在队长与继承队员两处：{text}"
+        );
     }
 
     #[test]

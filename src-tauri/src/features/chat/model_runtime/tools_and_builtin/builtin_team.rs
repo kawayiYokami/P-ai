@@ -1413,10 +1413,62 @@ fn team_member_state(state: &AppState, conversation_id: &str) -> (String, Option
     }
 }
 
+/// 「这个会话在用哪个模型」的对外形状：会话字段里存了能用的模型就是显式，
+/// 字段为空或已失效（被删 / 哨兵 / 非文本）则给调用方传入的生效值并标继承，
+/// 值不留空——留空等于又开了个开环。
+/// 生效值由调用方定（队长算自己的、队员算队长的），这里只做显式判定与名称映射：
+/// 模型名取 `api_configs` 条目的 `name`，供应商名按 `api_providers` 反查（同
+/// `team_model_provider_info` 的口径）。
+fn team_conversation_model_json(
+    config: &AppConfig,
+    stored_api_config_id: Option<&str>,
+    effective_api_config_id: Option<&str>,
+) -> Value {
+    let explicit = stored_api_config_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .and_then(|raw_id| resolve_concrete_chat_model(config, Some(raw_id)));
+    let (api_config_id, inherited) = match explicit {
+        Some(id) => (id, false),
+        None => (
+            effective_api_config_id
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_default(),
+            true,
+        ),
+    };
+    let mut id_parts = api_config_id.split("::");
+    let provider_key = id_parts.next().unwrap_or_default().trim();
+    let model_segment = id_parts.next().unwrap_or_default().trim();
+    let model_name = config
+        .api_configs
+        .iter()
+        .find(|api| api.id.trim() == api_config_id)
+        .map(|api| api.name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| model_segment.to_string());
+    let provider_name = if provider_key.is_empty() || model_segment.is_empty() {
+        String::new()
+    } else {
+        team_model_provider_info(config, provider_key, model_segment)
+            .map(|(name, _, _)| name)
+            .unwrap_or_default()
+    };
+    serde_json::json!({
+        "apiConfigId": api_config_id,
+        "providerName": provider_name,
+        "modelName": model_name,
+        "inherited": inherited,
+    })
+}
+
 fn team_member_entry_json(
     state: &AppState,
     persona_names: &TeamPersonaNames,
     member: &TeamMemberEntry,
+    config: &AppConfig,
+    leader_effective_model: Option<&str>,
 ) -> Value {
     let (member_state, state_detail) = team_member_state(state, &member.conversation_id);
     let agent_id = team_member_agent_id(state, member);
@@ -1432,6 +1484,22 @@ fn team_member_entry_json(
         "workBranch": member.work_branch,
         "state": member_state,
     });
+    // 模型只读会话 meta 的存量字段（每名队员多读一次）：读不到（会话已删）就给空模型，
+    // 不猜队长的值冒充他的；没设过时用队长生效值并标继承，share 推完在这里能复核。
+    let member_meta = conversation_service_v2()
+        .get_conversation_meta(state, member.conversation_id.trim())
+        .ok();
+    value["model"] = team_conversation_model_json(
+        config,
+        member_meta
+            .as_ref()
+            .and_then(|meta| meta.preferred_api_config_id.as_deref()),
+        if member_meta.is_some() {
+            leader_effective_model
+        } else {
+            None
+        },
+    );
     // 短号只在会话建好并补号后才有：没有就不铺这个键，免得名册里到处是 null。
     if let Some(short_id) = team_conversation_short_id(state, &member.conversation_id) {
         value["shortId"] = serde_json::json!(short_id);
@@ -1575,6 +1643,21 @@ fn builtin_team_info(
         .as_deref()
         .map(|value| value.trim().eq_ignore_ascii_case("history"))
         .unwrap_or(false);
+    // 模型信息只读配置缓存与会话 meta：队长没显式设过时用生效链兜底并标继承，
+    // 队员没设过时用队长生效值（在条目里标继承）。读不到配置只降级模型字段，不拖垮名册。
+    let config = match state_read_config_cached(state) {
+        Ok(config) => config,
+        Err(err) => {
+            runtime_log_warn(format!("[工具] 跳过 任务=读取配置展示模型 原因={err}"));
+            AppConfig::default()
+        }
+    };
+    let leader_effective_model = resolve_effective_conversation_model(state, &config, &leader.id);
+    let leader_model = team_conversation_model_json(
+        &config,
+        leader.preferred_api_config_id.as_deref(),
+        leader_effective_model.as_deref(),
+    );
     let members = leader
         .team
         .members
@@ -1582,11 +1665,20 @@ fn builtin_team_info(
         .filter(|member| {
             include_history || member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE
         })
-        .map(|member| team_member_entry_json(state, &persona_names, member))
+        .map(|member| {
+            team_member_entry_json(
+                state,
+                &persona_names,
+                member,
+                &config,
+                leader_effective_model.as_deref(),
+            )
+        })
         .collect::<Vec<_>>();
     // 名册只给数据：范围、人数、有没有人这三个都能从 members 自己看出来，
     // 「有没有队友」这句话交给回执文案层说，不在这里铺开关。
     let mut output = serde_json::json!({
+        "leaderModel": leader_model,
         "members": members,
     });
     // 没队员时把可用队友摆出来：这份名单与摘要注入同源，既能直接委托也能招进来当队员，
@@ -3658,5 +3750,102 @@ mod team_model_list_others_tests {
             vec!["model-b"],
             "带空格的 provider id 也要与近期段对上，不重复列 model-a：{others:?}"
         );
+    }
+
+    fn info_test_api_config(id: &str, name: &str) -> ApiConfig {
+        ApiConfig {
+            short_id: None,
+            id: id.to_string(),
+            name: name.to_string(),
+            request_format: RequestFormat::OpenAI,
+            allow_concurrent_requests: false,
+            max_concurrent_requests: None,
+            enable_text: true,
+            enable_image: false,
+            enable_audio: false,
+            enable_video: false,
+            enable_tools: true,
+            base_url: "https://api.openai.com/v1".to_string(),
+            api_key: "k".to_string(),
+            codex_auth_mode: default_codex_auth_mode(),
+            codex_local_auth_path: default_codex_local_auth_path(),
+            codex_custom_url: None,
+            codex_custom_api_key: None,
+            codex_originator: default_codex_originator(),
+            codex_residency_requirement: None,
+            model: id.rsplit("::").next().unwrap_or(id).to_string(),
+            reasoning_effort: default_reasoning_effort(),
+            temperature: 1.0,
+            custom_temperature_enabled: false,
+            context_window_tokens: 128_000,
+            max_output_tokens: 4_096,
+            custom_max_output_tokens_enabled: false,
+            failure_retry_count: 0,
+        }
+    }
+
+    fn info_test_config() -> AppConfig {
+        let mut config = AppConfig::default();
+        config.api_providers = vec![others_test_provider(
+            "provider-a",
+            11,
+            "某某供应商",
+            false,
+            vec![
+                others_test_model("model-a", 7, false),
+                others_test_model("model-b", 8, false),
+            ],
+        )];
+        config.api_configs = vec![
+            info_test_api_config("provider-a::model-a", "model-a"),
+            info_test_api_config("provider-a::model-b", "model-b"),
+        ];
+        config
+    }
+
+    /// team_info 的模型映射：显式设过的用自己的值且不标继承；没设过（队员）与队长
+    /// 自己没设过都标继承并给生效值，不留空；存量已失效（模型被删）不假装显式。
+    #[test]
+    fn team_conversation_model_should_distinguish_explicit_from_inherited() {
+        let config = info_test_config();
+
+        let explicit = team_conversation_model_json(
+            &config,
+            Some("provider-a::model-b"),
+            Some("provider-a::model-a"),
+        );
+        assert_eq!(explicit["inherited"].as_bool(), Some(false), "{explicit}");
+        assert_eq!(explicit["apiConfigId"].as_str(), Some("provider-a::model-b"));
+        assert_eq!(explicit["providerName"].as_str(), Some("某某供应商"));
+        assert_eq!(explicit["modelName"].as_str(), Some("model-b"));
+
+        // 队员没设过：值是队长生效值（调用方传入的那个），标继承。
+        let inherited = team_conversation_model_json(
+            &config,
+            None,
+            Some("provider-a::model-a"),
+        );
+        assert_eq!(inherited["inherited"].as_bool(), Some(true), "{inherited}");
+        assert_eq!(inherited["apiConfigId"].as_str(), Some("provider-a::model-a"));
+        assert_eq!(inherited["providerName"].as_str(), Some("某某供应商"));
+        assert_eq!(inherited["modelName"].as_str(), Some("model-a"));
+
+        // 队长自己没设过：同样标继承，值仍是生效链给的那个、不留空。
+        let leader_unset = team_conversation_model_json(
+            &config,
+            Some("  "),
+            Some("provider-a::model-a"),
+        );
+        assert_eq!(leader_unset["inherited"].as_bool(), Some(true), "{leader_unset}");
+        assert_eq!(leader_unset["apiConfigId"].as_str(), Some("provider-a::model-a"));
+
+        // 存量指向已被删的模型：回落继承值，不能标成显式在用一个不存在的模型。
+        let stale = team_conversation_model_json(
+            &config,
+            Some("provider-a::gone"),
+            Some("provider-a::model-a"),
+        );
+        assert_eq!(stale["inherited"].as_bool(), Some(true), "{stale}");
+        assert_eq!(stale["apiConfigId"].as_str(), Some("provider-a::model-a"));
     }
 }

@@ -18,7 +18,7 @@
 /// 空值、角色哨兵（role:*）、模型不存在、非聊天文本模型，一律 None。
 /// 哨兵必须拒绝而不是展开：让会话字段里的 role:expert 解析成专家模型，
 /// 等于把会话钉死在一个「用户看不见的兜底模型」上，与设计相悖。
-fn resolve_concrete_chat_model(
+pub(crate) fn resolve_concrete_chat_model(
     app_config: &AppConfig,
     raw_api_config_id: Option<&str>,
 ) -> Option<String> {
