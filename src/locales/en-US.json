@@ -2239,7 +2239,9 @@
       "expand": "Expand",
       "collapsedHint": "{count} more queued",
       "collapsedHintOne": "1 queued",
-      "expandManage": "Expand to manage"
+      "expandManage": "Expand to manage",
+      "moveUpTitle": "Move up (before the previous one)",
+      "dragHandle": "Drag to reorder"
     },
     "voice": "Voice {index}",
     "jumpToBottom": "Jump to bottom",

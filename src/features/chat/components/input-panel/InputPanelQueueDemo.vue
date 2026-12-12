@@ -34,12 +34,14 @@
         @recall-to-input="recordAction('recall')"
         @mark-guided="recordAction('guide')"
         @set-held="recordAction('held')"
+        @move-queue-event="recordAction('move')"
       />
     </div>
 
     <p class="border-t border-base-300 px-3 py-2 text-xs text-base-content/50">
-      数据说明：队列事件为 mock，撤回/引导/挂起只记次数（当前 {{ actionCount }} 次），不回填输入框、不改后端状态。
+      数据说明：队列事件为 mock，撤回/引导/挂起/调序只记次数（当前 {{ actionCount }} 次），不回填输入框、不改后端状态。
       折叠/展开与全部挂起按钮是真实组件行为：全部挂起只发事件、mock 数据不变，所以状态看起来不会变。
+      拖拽与「上移」只发调序事件；顺序要等真后端快照回来才变，demo 里顺序不会动。
     </p>
   </div>
 </template>

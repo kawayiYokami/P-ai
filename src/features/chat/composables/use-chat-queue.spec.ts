@@ -318,4 +318,81 @@ describe("useChatQueue 失配准确反馈", () => {
     queue.stopPolling();
     scope.stop();
   });
+
+  it("调序命中把 eventId/beforeEventId 带给后端并重拉快照", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueMove") return { updated: true, notInQueue: false };
+      if (method === "chat.queueSnapshot") return [];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    const dispatched = stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+    const snapshotBefore = snapshotCalls().length;
+
+    const result = await queue.moveQueueEvent("event-1", "event-2");
+    await nextTick();
+
+    expect(result).toEqual({ updated: true, notInQueue: false });
+    expect(snapshotCalls().length).toBeGreaterThan(snapshotBefore);
+    expect(outOfSyncEvents(dispatched)).toHaveLength(0);
+    const moveCalls = invokeTauriMock.mock.calls.filter(([method]) => method === "chat.queueMove");
+    expect(moveCalls).toHaveLength(1);
+    expect(moveCalls[0][1]).toEqual({ eventId: "event-1", beforeEventId: "event-2" });
+    queue.stopPolling();
+    scope.stop();
+  });
+
+  it("调序移到段尾：beforeEventId 传 null 原样下发给后端", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueMove") return { updated: true, notInQueue: false };
+      if (method === "chat.queueSnapshot") return [];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+
+    await queue.moveQueueEvent("event-1", null);
+    await nextTick();
+
+    const moveCalls = invokeTauriMock.mock.calls.filter(([method]) => method === "chat.queueMove");
+    expect(moveCalls[0][1]).toEqual({ eventId: "event-1", beforeEventId: null });
+    queue.stopPolling();
+    scope.stop();
+  });
+
+  it("调序拿到准确不在队列时刷队列并广播失配，不抛错", async () => {
+    invokeTauriMock.mockImplementation(async (method: string) => {
+      if (method === "chat.queueMove") return { updated: false, notInQueue: true };
+      if (method === "chat.queueSnapshot") return [QUEUED_EVENT];
+      if (method === "chat.sessionStateSnapshot") return "idle";
+      return null;
+    });
+    const dispatched = stubWindow();
+    const scope = effectScope();
+    const queue = scope.run(() => useChatQueue({ enabled: true }))!;
+    await queue.startPolling();
+    await nextTick();
+    const snapshotBefore = snapshotCalls().length;
+
+    const result = await queue.moveQueueEvent("event-1", null);
+    await nextTick();
+
+    expect(result).toEqual({ updated: false, notInQueue: true });
+    expect(snapshotCalls().length).toBeGreaterThan(snapshotBefore);
+    const syncs = outOfSyncEvents(dispatched);
+    expect(syncs).toHaveLength(1);
+    expect((syncs[0] as CustomEvent).detail).toEqual({
+      eventId: "event-1",
+      conversationId: "conversation-a",
+      reason: "not_in_queue",
+    });
+    queue.stopPolling();
+    scope.stop();
+  });
 });

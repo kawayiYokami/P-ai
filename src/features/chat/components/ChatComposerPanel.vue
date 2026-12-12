@@ -119,6 +119,7 @@
       @recall-to-input="handleRecallToInput"
       @mark-guided="handleQueueMarkGuided"
       @set-held="handleQueueSetHeld"
+      @move-queue-event="handleQueueMoveEvent"
     >
         <template #deck-extra>
           <!-- 提问卡：放在底盘露头层，底卡多出来的这一截装问题，面卡仍是输入面板。
@@ -892,6 +893,7 @@ const emit = defineEmits<{
   (e: "queueRecall", event: ChatQueueEvent): void;
   (e: "queueMarkGuided", eventId: string): void;
   (e: "queueSetHeld", payload: { eventId: string; held: boolean }): void;
+  (e: "queueMoveEvent", payload: { eventId: string; beforeEventId: string | null }): void;
   (e: "createConversation", input?: { agentId?: string }): void;
   /** 点输入卡右下角的问题图标：在提问内容与普通输入之间切换 */
   (e: "toggleQuestion"): void;
@@ -994,7 +996,7 @@ onBeforeUnmount(() => {
   document.removeEventListener('pointerdown', onMenuOutsideClick);
 });
 
-const { queueEvents, refreshQueue, recallQueueEvent, markGuided, setHeld, heldActionError } = useChatQueue({
+const { queueEvents, refreshQueue, recallQueueEvent, markGuided, setHeld, moveQueueEvent, heldActionError } = useChatQueue({
   enabled: queueEnabled,
 });
 
@@ -2157,6 +2159,17 @@ function handleQueueSetHeld(payload: { eventId: string; held: boolean }) {
   }
   setHeld(eventId, payload.held);
   nextTick(() => focusInput({ preventScroll: true }));
+}
+
+function handleQueueMoveEvent(payload: { eventId: string; beforeEventId: string | null }) {
+  const eventId = String(payload?.eventId || "").trim();
+  if (!eventId) return;
+  const beforeEventId = payload.beforeEventId ? String(payload.beforeEventId).trim() : null;
+  if (props.queueEventsOverride !== undefined && props.queueEventsOverride !== null) {
+    emit("queueMoveEvent", { eventId, beforeEventId });
+    return;
+  }
+  void moveQueueEvent(eventId, beforeEventId);
 }
 
 function focusInput(options?: FocusOptions) {

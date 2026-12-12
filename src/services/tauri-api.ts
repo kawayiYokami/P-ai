@@ -2011,6 +2011,7 @@ const TAURI_COMMAND_ALIASES: Record<string, string> = {
   "chat.queueRecall": "recall_chat_queue_event",
   "chat.queueMarkGuided": "mark_chat_queue_event_guided",
   "chat.queueSetHeld": "set_chat_queue_event_held",
+  "chat.queueMove": "chat_queue_move",
   "toolReview.reports.list": "list_tool_review_reports",
   "toolReview.report.delete": "delete_tool_review_report",
   "toolReview.commitOptions.list": "list_tool_review_commit_options",

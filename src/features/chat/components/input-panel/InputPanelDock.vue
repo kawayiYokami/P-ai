@@ -15,6 +15,7 @@
         @recall-to-input="emit('recallToInput', $event)"
         @mark-guided="emit('markGuided', $event)"
         @set-held="emit('setHeld', $event)"
+        @move-queue-event="emit('moveQueueEvent', $event)"
       />
       <div v-if="deckExtraVisible" :class="{ 'border-t border-base-300': hasQueue }">
         <slot name="deck-extra" />
@@ -75,5 +76,6 @@ const emit = defineEmits<{
   (e: "recallToInput", event: ChatQueueEvent): void;
   (e: "markGuided", eventId: string): void;
   (e: "setHeld", payload: { eventId: string; held: boolean }): void;
+  (e: "moveQueueEvent", payload: { eventId: string; beforeEventId: string | null }): void;
 }>();
 </script>

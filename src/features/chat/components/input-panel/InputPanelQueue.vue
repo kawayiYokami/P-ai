@@ -71,13 +71,26 @@
           v-for="(event, queueIndex) in orderedQueueEvents"
           :key="event.id"
           class="flex items-center gap-1.5 px-2 py-1 text-xs"
-          :class="event.held ? 'opacity-60' : ''"
+          :class="[event.held ? 'opacity-60' : '', dropLineClass(event), draggingEventId === event.id ? 'opacity-40' : '']"
+          :data-queue-row="event.id"
+          @dragover="handleRowDragOver(event, $event)"
+          @dragleave="handleRowDragLeave(event, $event)"
+          @drop="handleRowDrop(event, $event)"
         >
           <!--
-            拖拽调序挂点（本轮只留结构，不出按钮、不接拖拽）：#286 后端改真实发送顺序时，
-            手柄接在这个 span 上做 draggable/drop 目标即可，行与行的顺序仍由 orderedQueueEvents 给出。
+            拖拽调序手柄：只有段内可移动行（用户 / 普通 / 未挂起）才是 draggable，
+            引导、挂起、提醒、非用户来源的行只能当非交互装饰，不给落点也不给拖。
+            顺序永远由 orderedQueueEvents（后端快照）给出，本地不改序。
           -->
-          <span data-queue-drag-handle class="shrink-0 cursor-grab text-base-content/25" aria-hidden="true">
+          <span
+            data-queue-drag-handle
+            class="shrink-0"
+            :class="canReorderQueueEvent(event) ? 'cursor-grab text-base-content/25 active:cursor-grabbing' : 'cursor-default text-base-content/15'"
+            :draggable="canReorderQueueEvent(event)"
+            :title="canReorderQueueEvent(event) ? t('chat.queue.dragHandle') : undefined"
+            @dragstart="handleDragStart(event, $event)"
+            @dragend="handleDragEnd"
+          >
             <AppIcon name="grip" class="size-3.5" />
           </span>
           <span
@@ -103,6 +116,21 @@
             - 撤回＝最弱：灰字，hover 才转玫红。
             挂起行整行置灰，撤回/引导仍可用（点了就是立刻插队引导）。
           -->
+          <!-- 上移一位：只在「上一行也在可移动段内」时出现，首行/上邻跨段都不出现。
+               图标方钮，390 窄档下仍留得住点击面积。 -->
+          <button
+            v-if="canMoveUp(event, queueIndex)"
+            data-queue-move-up
+            type="button"
+            class="btn btn-ghost btn-xs btn-square shrink-0 text-base-content/45 hover:text-primary"
+            :title="t('chat.queue.moveUpTitle')"
+            :aria-label="t('chat.queue.moveUpTitle')"
+            @pointerdown.prevent
+            @mousedown.prevent
+            @click="handleMoveUp(event, queueIndex)"
+          >
+            <AppIcon name="arrow-up" class="size-3.5" />
+          </button>
           <button
             v-if="event.source === 'user'"
             data-queue-guide
@@ -189,12 +217,18 @@ const emit = defineEmits<{
   (e: "recallToInput", event: ChatQueueEvent): void;
   (e: "markGuided", eventId: string): void;
   (e: "setHeld", payload: { eventId: string; held: boolean }): void;
+  (e: "moveQueueEvent", payload: { eventId: string; beforeEventId: string | null }): void;
 }>();
 
 const { t } = useI18n();
 
 /** 折叠态：只影响本组件视图，队列在后端照常排队，不落盘。 */
 const isCollapsed = ref(false);
+
+/** 正在拖的行 id；空串表示没有拖拽在进行。只驱动视觉反馈，不参与顺序计算。 */
+const draggingEventId = ref("");
+/** 当前落点：目标行 + 落在它上沿（放到它之前）还是下沿（放到它之后）。 */
+const dropTarget = ref<{ eventId: string; edge: "before" | "after" } | null>(null);
 
 /**
  * 队列可视顺序即优先级：引导置顶（立刻），其余未挂起按创建时间正常排，挂起沉底。
@@ -304,6 +338,123 @@ function handleRelease(event: ChatQueueEvent): void {
 
 function handleRecall(event: ChatQueueEvent): void {
   emit("recallToInput", event);
+}
+
+/**
+ * 段内可移动行：用户 + 普通 + 未挂起，与后端 queue_event_is_movable 同一口径。
+ * 外部智能体会话（actionsDisabled）里队列由对方决定，不给调序。
+ */
+function canReorderQueueEvent(event?: ChatQueueEvent): boolean {
+  return !!event
+    && !props.actionsDisabled
+    && event.source === "user"
+    && event.queueMode === "normal"
+    && !event.held;
+}
+
+/** 落点上/下边线：用 inset shadow 画，不占布局高度，不会让行跳动。 */
+function dropLineClass(event: ChatQueueEvent): string {
+  const target = dropTarget.value;
+  if (!target || target.eventId !== event.id) return "";
+  return target.edge === "before"
+    ? "shadow-[inset_0_2px_0_var(--color-primary)]"
+    : "shadow-[inset_0_-2px_0_var(--color-primary)]";
+}
+
+/** 从 index 之后找第一条可移动行 id；没有则是段尾（null）。 */
+function movableIdAfter(index: number): string | null {
+  const rows = orderedQueueEvents.value;
+  for (let cursor = index + 1; cursor < rows.length; cursor += 1) {
+    if (canReorderQueueEvent(rows[cursor])) return rows[cursor].id;
+  }
+  return null;
+}
+
+/** 拖拽中在段内找下一条可移动行；没有则是段尾（beforeEventId = null）。 */
+function nextMovableEventId(eventId: string): string | null {
+  const index = orderedQueueEvents.value.findIndex((row) => row.id === eventId);
+  return index < 0 ? null : movableIdAfter(index);
+}
+
+/** 落点解析成命令参数：上沿＝放到该行之前；下沿＝放到下一条可移动行之前（无则段尾）。 */
+function resolveBeforeEventId(target: ChatQueueEvent, edge: "before" | "after"): string | null {
+  if (edge === "before") return target.id;
+  const index = orderedQueueEvents.value.findIndex((row) => row.id === target.id);
+  return index < 0 ? null : movableIdAfter(index);
+}
+
+function resetDragState(): void {
+  draggingEventId.value = "";
+  dropTarget.value = null;
+}
+
+function handleDragStart(event: ChatQueueEvent, native: DragEvent): void {
+  if (!canReorderQueueEvent(event)) {
+    native.preventDefault();
+    return;
+  }
+  draggingEventId.value = event.id;
+  dropTarget.value = null;
+  if (native.dataTransfer) {
+    native.dataTransfer.effectAllowed = "move";
+    native.dataTransfer.setData("text/plain", event.id);
+  }
+}
+
+function handleDragEnd(): void {
+  resetDragState();
+}
+
+/** 只有「拖的是段内行、落点也是段内行、且不是自己」才接住 dragover，其余一律不认。 */
+function handleRowDragOver(event: ChatQueueEvent, native: DragEvent): void {
+  const dragging = draggingEventId.value;
+  if (!dragging || dragging === event.id || !canReorderQueueEvent(event)) {
+    if (dropTarget.value?.eventId === event.id) dropTarget.value = null;
+    return;
+  }
+  native.preventDefault();
+  if (native.dataTransfer) native.dataTransfer.dropEffect = "move";
+  const row = native.currentTarget as HTMLElement | null;
+  const rect = row?.getBoundingClientRect?.();
+  const edge: "before" | "after" = rect && native.clientY > rect.top + rect.height / 2 ? "after" : "before";
+  dropTarget.value = { eventId: event.id, edge };
+}
+
+function handleRowDragLeave(event: ChatQueueEvent, native: DragEvent): void {
+  const related = native.relatedTarget as Node | null;
+  const row = native.currentTarget as Node | null;
+  if (related && row && row.contains(related)) return;
+  if (dropTarget.value?.eventId === event.id) dropTarget.value = null;
+}
+
+/**
+ * 落点触发调序：把被拖行移到 beforeEventId 之前（null＝本段末尾）。
+ * 顺序没变的落点直接吞掉，不发命令、不指望后端空转一次广播。
+ */
+function handleRowDrop(event: ChatQueueEvent, native: DragEvent): void {
+  native.preventDefault();
+  const target = dropTarget.value;
+  const dragging = draggingEventId.value;
+  resetDragState();
+  if (!target || !dragging || target.eventId !== event.id) return;
+  const beforeEventId = resolveBeforeEventId(event, target.edge);
+  if (beforeEventId === dragging) return;
+  if ((beforeEventId ?? null) === nextMovableEventId(dragging)) return;
+  emit("moveQueueEvent", { eventId: dragging, beforeEventId });
+}
+
+/** 上移钮只在「上一行也在段内」时出现：首行、上邻是引导/挂起/提醒/远程都不出现。 */
+function canMoveUp(event: ChatQueueEvent, queueIndex: number): boolean {
+  if (queueIndex <= 0 || !canReorderQueueEvent(event)) return false;
+  return canReorderQueueEvent(orderedQueueEvents.value[queueIndex - 1]);
+}
+
+/** 上移一位 = 移到前一条之前，与拖到上一行上沿等价。 */
+function handleMoveUp(event: ChatQueueEvent, queueIndex: number): void {
+  if (!canMoveUp(event, queueIndex)) return;
+  const previous = orderedQueueEvents.value[queueIndex - 1];
+  if (!previous) return;
+  emit("moveQueueEvent", { eventId: event.id, beforeEventId: previous.id });
 }
 
 /** 引导钮主操作样式：蓝边蓝字，hover 反转实心；已在引导时只剩弱化的禁用态。 */

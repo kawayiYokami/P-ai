@@ -2580,7 +2580,9 @@
       "expand": "展开",
       "collapsedHint": "等 {count} 条排队中",
       "collapsedHintOne": "1 条排队中",
-      "expandManage": "展开管理"
+      "expandManage": "展开管理",
+      "moveUpTitle": "上移一位（移到前一条之前）",
+      "dragHandle": "拖拽调整顺序"
     },
     "toolNames": {},
     "planStartedDivider": "计划开始执行",

@@ -2576,7 +2576,9 @@
       "expand": "展開",
       "collapsedHint": "等 {count} 條排隊中",
       "collapsedHintOne": "1 條排隊中",
-      "expandManage": "展開管理"
+      "expandManage": "展開管理",
+      "moveUpTitle": "上移一位（移到前一條之前）",
+      "dragHandle": "拖拽調整順序"
     },
     "toolNames": {},
     "planStartedDivider": "計劃開始執行",

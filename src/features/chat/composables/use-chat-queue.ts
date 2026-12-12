@@ -25,6 +25,11 @@ export type ChatQueueMarkGuidedResult = {
   notInQueue?: boolean;
 };
 
+export type ChatQueueMoveResult = {
+  updated: boolean;
+  notInQueue?: boolean;
+};
+
 export type ChatQueueSetHeldResult = {
   updated: boolean;
   notInQueue?: boolean;
@@ -214,6 +219,35 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
     }
   }
 
+  async function moveQueueEvent(eventId: string, beforeEventId: string | null): Promise<ChatQueueMoveResult> {
+    if (!enabled.value) return { updated: false, notInQueue: false };
+    try {
+      const raw = await invokeTauri<ChatQueueMoveResult | boolean>(
+        "chat.queueMove",
+        { eventId, beforeEventId },
+        10000,
+      );
+      const normalized: ChatQueueMoveResult = typeof raw === "boolean"
+        ? { updated: raw, notInQueue: !raw }
+        : { updated: !!raw?.updated, notInQueue: raw?.notInQueue === true };
+      // 顺序是后端的事实：只在成功时重拉快照，不做本地乐观改序。
+      if (normalized.updated) {
+        await refreshQueue();
+        return normalized;
+      }
+      // 与挂起同口径：后端准确说「不在队列」时才做失配双刷，其余保持静默。
+      if (normalized.notInQueue) {
+        const conversationId = findQueuedConversationId(eventId);
+        await refreshQueue();
+        broadcastChatQueueOutOfSync({ eventId, conversationId, reason: "not_in_queue" });
+      }
+      return normalized;
+    } catch (error) {
+      console.error("[聊天队列] Failed to move queue event:", error);
+      return { updated: false, notInQueue: false };
+    }
+  }
+
   async function startPolling() {
     if (polling.value || !enabled.value) return;
     polling.value = true;
@@ -293,6 +327,7 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
     recallQueueEvent,
     markGuided,
     setHeld,
+    moveQueueEvent,
     heldActionError,
     startPolling,
     stopPolling,
