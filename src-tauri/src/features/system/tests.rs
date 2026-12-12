@@ -220,6 +220,24 @@
     }
 
     #[test]
+    fn update_guard_release_should_drop_cancel_token() {
+        {
+            let _guard =
+                UpdateInProgressGuard::acquire().expect("测试前提：没有其他更新任务在跑");
+            request_update_cancel();
+            assert!(is_update_cancel_requested(), "置位后应读到取消中");
+        }
+        assert!(
+            !is_update_cancel_requested(),
+            "更新任务结束后不应还认为在取消中"
+        );
+        assert!(
+            UpdateInProgressGuard::acquire().is_ok(),
+            "任务结束后应能重新开始下一次更新"
+        );
+    }
+
+    #[test]
     fn verify_staging_files_should_accept_when_target_exe_present() {
         let temp_root = std::env::temp_dir().join(format!("easy-call-ai-updater-{}", Uuid::new_v4()));
         let staging_dir = temp_root.join("staging");

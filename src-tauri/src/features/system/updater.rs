@@ -75,7 +75,9 @@ const GITHUB_UPDATE_PROXY_CURSOR_FILE_NAME: &str = "github-update-proxy-cursor.j
 const CHANGELOG_FETCH_COOLDOWN_HOURS: i64 = 1;
 
 static UPDATE_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
-static UPDATE_CANCEL_REQUESTED: AtomicBool = AtomicBool::new(false);
+/// 取消令牌只属于当前这次更新任务，随 `UpdateInProgressGuard` 销毁而清空。
+/// 放在进程级布尔里会让「取消过」活过任务本身，检查更新会读到上一任任务的遗言。
+static UPDATE_CANCEL_TOKEN: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
 /// 安装已交给安装器/更新助手、进程即将因更新而退出。
 /// `on_before_exit` 这条退出路径看不到调用方，只能靠它区分「更新导致的退出」与普通退出，
 /// 否则每次关窗口都会被记成更新过。
@@ -248,12 +250,23 @@ impl UpdateInProgressGuard {
         if UPDATE_IN_PROGRESS.swap(true, Ordering::SeqCst) {
             return Err("已有更新任务正在执行，请稍后再试".to_string());
         }
+        match UPDATE_CANCEL_TOKEN.lock() {
+            Ok(mut slot) => *slot = Some(Arc::new(AtomicBool::new(false))),
+            Err(err) => {
+                UPDATE_IN_PROGRESS.store(false, Ordering::SeqCst);
+                return Err(format!("初始化更新取消令牌失败：{err}"));
+            }
+        }
         Ok(Self)
     }
 }
 
 impl Drop for UpdateInProgressGuard {
     fn drop(&mut self) {
+        // 任务结束即销毁令牌：此后任何路径都读不到「取消过」这件事
+        if let Ok(mut slot) = UPDATE_CANCEL_TOKEN.lock() {
+            *slot = None;
+        }
         UPDATE_IN_PROGRESS.store(false, Ordering::SeqCst);
     }
 }
@@ -435,16 +448,21 @@ fn clear_prepared_github_update() {
     }
 }
 
-fn reset_update_cancel_requested() {
-    UPDATE_CANCEL_REQUESTED.store(false, Ordering::SeqCst);
-}
-
+/// 对当前任务的取消令牌置位。没有任务在跑时是空操作——取消只对正在进行的那次更新有意义。
 fn request_update_cancel() {
-    UPDATE_CANCEL_REQUESTED.store(true, Ordering::SeqCst);
+    if let Ok(slot) = UPDATE_CANCEL_TOKEN.lock() {
+        if let Some(token) = slot.as_ref() {
+            token.store(true, Ordering::SeqCst);
+        }
+    }
 }
 
 fn is_update_cancel_requested() -> bool {
-    UPDATE_CANCEL_REQUESTED.load(Ordering::SeqCst)
+    UPDATE_CANCEL_TOKEN
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().map(|token| token.load(Ordering::SeqCst)))
+        .unwrap_or(false)
 }
 
 fn is_update_cancelled_error(message: &str) -> bool {
@@ -2079,7 +2097,6 @@ async fn start_github_update(
     update_method: Option<String>,
 ) -> Result<(), String> {
     let _guard = UpdateInProgressGuard::acquire()?;
-    reset_update_cancel_requested();
     clear_prepared_github_update();
     let method = GithubUpdateMethod::from_raw(update_method);
     let runtime = detect_update_runtime_paths()?;
@@ -2120,9 +2137,7 @@ async fn start_github_update(
 
 #[tauri::command]
 async fn cancel_github_update() -> Result<(), String> {
-    if !UPDATE_IN_PROGRESS.load(Ordering::SeqCst) {
-        return Err("当前没有正在执行的更新任务".to_string());
-    }
+    // 幂等：点取消时任务刚好收尾属于正常竞态，不该报错让用户再看见一次失败
     request_update_cancel();
     Ok(())
 }

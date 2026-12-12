@@ -3367,6 +3367,7 @@
     "updating": "Updating",
     "cancelUpdate": "Cancel Update",
     "cancellingUpdate": "Cancelling update...",
+    "updateCancelled": "Update cancelled",
     "cancelUpdateFailed": "Failed to cancel update: {error}",
     "skipVersion": "Skip This Version",
     "skipVersionSaved": "Skipped version {version}",

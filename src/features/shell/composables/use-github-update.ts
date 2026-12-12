@@ -111,9 +111,9 @@ export function useGithubUpdate(options: UseGithubUpdateOptions) {
     && !!latestUpdateVersion.value
     && !updateInProgress.value
   );
+  // pending 期间按钮要留在原地显示「正在取消」，不能让界面看起来什么都没发生
   const updateDialogCancelUpdateVisible = computed(() =>
     updateInProgress.value
-    && !updateCancelPending.value
     && isCancellableUpdateStage(updateStage.value),
   );
 
@@ -431,7 +431,7 @@ export function useGithubUpdate(options: UseGithubUpdateOptions) {
         updateUiMode.value = null;
         updateDialogOpen.value = false;
         updateProgressPercent.value = null;
-        options.status.value = t("about.cancellingUpdate");
+        options.status.value = t("about.updateCancelled");
         return;
       }
       updateInProgress.value = false;

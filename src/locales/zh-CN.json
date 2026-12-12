@@ -3367,6 +3367,7 @@
     "updating": "正在更新",
     "cancelUpdate": "取消更新",
     "cancellingUpdate": "正在取消更新...",
+    "updateCancelled": "已取消更新",
     "cancelUpdateFailed": "取消更新失败：{error}",
     "skipVersion": "跳过该版本",
     "skipVersionSaved": "已跳过版本 {version}",
