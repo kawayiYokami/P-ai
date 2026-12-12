@@ -65,6 +65,8 @@ export function useChatWindowBootstrap(bindings: Record<string, any>) {
         normalizeRuntimeConfigNumbers: bindings.normalizeRuntimeConfigNumbers,
       }, payload);
     },
+    // 只有聊天窗口在配置整体重载时刷新页面；设置页与归档窗口不读这份配置，不该被重启。
+    reloadOnConfigReload: true,
     onAvatarGenerated: (payload) => {
       // 失败事件带 origin：只有触发它的那个窗口弹卡；成功事件两个窗口都要当场换图。
       if (!shouldApplyAvatarGenerated(payload, "chat")) return;
