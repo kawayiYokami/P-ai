@@ -8,7 +8,7 @@
       <button
         type="button"
         class="text-sm"
-        :class="!selectedId ? 'active' : ''"
+        :class="!selectedId ? 'menu-active' : ''"
         @click="emitSelect('')"
       >
         <span class="min-w-0 flex-1 truncate">{{ placeholder }}</span>
@@ -45,7 +45,7 @@
                 <button
                   type="button"
                   class="text-sm"
-                  :class="isModelSelected(model) ? 'active' : ''"
+                  :class="isModelSelected(model) ? 'menu-active' : ''"
                   @click.stop="emitSelect(selectedOrFirstLeafId(model))"
                 >
                   <span class="min-w-0 flex-1 truncate">{{ model.name }}</span>

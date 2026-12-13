@@ -85,7 +85,7 @@
           <li v-for="option in directoryOpenTargets" :key="option.kind">
             <button
               type="button"
-              :class="option.kind === currentDirectoryOpenTarget.kind ? 'active font-medium' : ''"
+              :class="option.kind === currentDirectoryOpenTarget.kind ? 'menu-active font-medium' : ''"
               @click="chooseTarget(option.kind, close)"
             >
               <img

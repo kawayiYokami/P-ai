@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>功能测试页</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: sans-serif; padding: 24px; background: #1a1a2e; color: #eee; }
+  h1 { font-size: 20px; margin-bottom: 20px; }
+  .card { background: #16213e; border: 1px solid #0f3460; border-radius: 8px; padding: 16px; margin-bottom: 14px; }
+  .card h2 { font-size: 14px; color: #e94560; margin-bottom: 8px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+  button, input, select { padding: 6px 12px; border-radius: 4px; border: 1px solid #555; background: #0f3460; color: #eee; font-size: 13px; }
+  button { cursor: pointer; }
+  button:hover { background: #1a5276; }
+  .out { font-size: 12px; color: #aaa; margin-top: 6px; min-height: 16px; }
+
+  /* 悬停菜单 */
+  .hover-wrap { position: relative; display: inline-block; }
+  .hover-menu { display: none; position: absolute; top: 100%; left: 0; background: #0f3460; border: 1px solid #e94560; border-radius: 4px; padding: 8px; z-index: 10; }
+  .hover-wrap:hover .hover-menu, .hover-menu.show { display: block; }
+  .hover-menu a { display: block; color: #eee; padding: 4px 8px; text-decoration: none; }
+
+  /* 弹层 */
+  #modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.7); z-index: 100; align-items: center; justify-content: center; }
+  #modal.show { display: flex; }
+  #modal .box { background: #16213e; padding: 24px; border-radius: 8px; border: 1px solid #e94560; }
+
+  /* 拖拽 */
+  .drag-list { list-style: none; }
+  .drag-list li { padding: 8px 12px; background: #0f3460; margin: 4px 0; border-radius: 4px; cursor: grab; }
+  .drag-list li.dragging { opacity: .5; }
+  .drop-zone { border: 2px dashed #555; padding: 16px; text-align: center; margin-top: 8px; border-radius: 4px; }
+  .drop-zone.over { border-color: #e94560; }
+
+  #log { background: #000; padding: 8px; font-family: monospace; font-size: 11px; max-height: 120px; overflow-y: auto; white-space: pre-wrap; margin-top: 16px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<h1>🧪 功能测试页</h1>
+
+<!-- 1 悬停菜单 -->
+<div class="card">
+  <h2>1. 悬停菜单</h2>
+  <div class="hover-wrap">
+    <button id="hover-btn">悬停我</button>
+    <div class="hover-menu" id="hover-menu">
+      <a href="#" onclick="log('点了菜单A');return false">菜单 A</a>
+      <a href="#" onclick="log('点了菜单B');return false">菜单 B</a>
+    </div>
+  </div>
+  <div class="out" id="out-hover"></div>
+</div>
+
+<!-- 2 拖拽排序 -->
+<div class="card">
+  <h2>2. 拖拽排序</h2>
+  <ul class="drag-list" id="drag-list">
+    <li draggable="true" id="d1">项目 1</li>
+    <li draggable="true" id="d2">项目 2</li>
+    <li draggable="true" id="d3">项目 3</li>
+  </ul>
+  <div class="drop-zone" id="drop-zone">文件拖到这里</div>
+  <div class="out" id="out-drag"></div>
+</div>
+
+<!-- 3 回车提交 -->
+<div class="card">
+  <h2>3. 回车提交</h2>
+  <form id="form">
+    <div class="row">
+      <input id="txt" placeholder="输入后按回车" />
+      <button type="submit">提交</button>
+    </div>
+  </form>
+  <div class="out" id="out-form"></div>
+</div>
+
+<!-- 4 Tab 切换 -->
+<div class="card">
+  <h2>4. Tab 切焦点</h2>
+  <div class="row">
+    <input id="t1" placeholder="框1" />
+    <input id="t2" placeholder="框2" />
+    <input id="t3" placeholder="框3" />
+  </div>
+  <div class="out" id="out-tab"></div>
+</div>
+
+<!-- 5 Esc 关弹层 -->
+<div class="card">
+  <h2>5. Esc 关弹层</h2>
+  <button id="open-modal">打开弹层</button>
+  <div id="modal">
+    <div class="box">
+      <p>按 Esc 或点按钮关闭</p>
+      <button id="close-modal">关闭</button>
+    </div>
+  </div>
+  <div class="out" id="out-esc"></div>
+</div>
+
+<!-- 6 文件上传 -->
+<div class="card">
+  <h2>6. 文件上传</h2>
+  <input type="file" id="file" />
+  <div class="out" id="out-file"></div>
+</div>
+
+<!-- 7 alert/confirm -->
+<div class="card">
+  <h2>7. alert / confirm</h2>
+  <div class="row">
+    <label><input type="checkbox" id="intercept" /> 先勾选拦截</label>
+    <button id="btn-alert">alert</button>
+    <button id="btn-confirm">confirm</button>
+  </div>
+  <div class="out" id="out-dialog"></div>
+</div>
+
+<!-- 8 受控输入 -->
+<div class="card">
+  <h2>8. 受控输入框</h2>
+  <input id="ctrl" placeholder="受控输入" />
+  <div class="out">内部值: <span id="ctrl-val">(空)</span></div>
+  <div class="out" id="out-ctrl"></div>
+</div>
+
+<!-- 9 真人检测 -->
+<div class="card">
+  <h2>9. 真人检测按钮</h2>
+  <button id="human-btn">验证真人</button>
+  <div class="out" id="out-human"></div>
+</div>
+
+<!-- 10 导航 -->
+<div class="card">
+  <h2>10. 导航</h2>
+  <div class="row">
+    <a href="#a" style="color:#3498db" id="nav-a">页面A</a>
+    <a href="#b" style="color:#3498db" id="nav-b">页面B</a>
+    <button id="go-back">后退</button>
+    <button id="go-fwd">前进</button>
+    <button id="go-reload">刷新</button>
+  </div>
+  <div class="out" id="out-nav"></div>
+</div>
+
+<!-- 11 延迟出现 -->
+<div class="card">
+  <h2>11. 延迟内容（2秒）</h2>
+  <button id="delay-btn">触发</button>
+  <div id="delayed" style="display:none;color:#27ae60;font-weight:bold;margin-top:6px">✅ 出现了</div>
+  <div class="out" id="out-delay"></div>
+</div>
+
+<!-- 12 范围选择 -->
+<div class="card">
+  <h2>12. 鼠标画范围</h2>
+  <div id="range" style="width:100%;height:100px;border:2px dashed #555;position:relative;border-radius:4px;margin-top:6px">
+    <div style="padding:16px;color:#666">在此区域按住拖动</div>
+    <div id="sel" style="position:absolute;background:rgba(233,69,96,.3);border:1px solid #e94560;display:none;pointer-events:none"></div>
+  </div>
+  <div class="out" id="out-range"></div>
+</div>
+
+<div id="log"></div>
+
+<script>
+function log(m) {
+  document.getElementById('log').textContent += `[${new Date().toLocaleTimeString()}] ${m}\n`;
+  document.getElementById('log').scrollTop = 99999;
+}
+function out(id, msg) { document.getElementById(id).textContent = msg; }
+
+// 1 悬停：菜单有 CSS :hover 和 .show class 两条路
+document.getElementById('hover-btn').addEventListener('mouseenter', () => {
+  document.getElementById('hover-menu').classList.add('show');
+  out('out-hover', 'mouseenter 触发，菜单已显示');
+  log('hover: menu shown via class');
+});
+
+// 2 拖拽
+let dragged = null;
+document.querySelectorAll('.drag-list li').forEach(li => {
+  li.addEventListener('dragstart', e => { dragged = li; li.classList.add('dragging'); log('dragstart ' + li.id); });
+  li.addEventListener('dragend', () => { li.classList.remove('dragging'); dragged = null; });
+});
+const list = document.getElementById('drag-list');
+list.addEventListener('dragover', e => {
+  e.preventDefault();
+  const after = [...list.querySelectorAll('li:not(.dragging)')].find(c => {
+    const r = c.getBoundingClientRect();
+    return e.clientY < r.top + r.height / 2;
+  });
+  if (dragged) list.insertBefore(dragged, after || null);
+});
+const zone = document.getElementById('drop-zone');
+zone.addEventListener('dragover', e => { e.preventDefault(); zone.classList.add('over'); });
+zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+zone.addEventListener('drop', e => {
+  e.preventDefault(); zone.classList.remove('over');
+  const f = e.dataTransfer?.files?.[0];
+  if (f) { out('out-drag', '收到文件: ' + f.name); log('drop file ' + f.name); }
+  else if (dragged) { out('out-drag', '拖入: ' + dragged.id); log('drop item ' + dragged.id); }
+});
+
+// 3 回车
+document.getElementById('form').addEventListener('submit', e => {
+  e.preventDefault();
+  const v = document.getElementById('txt').value;
+  out('out-form', '提交成功, 值="' + v + '"');
+  log('submit ' + v);
+});
+document.getElementById('txt').addEventListener('keydown', e => {
+  if (e.key === 'Enter') log('Enter keydown, value=' + e.target.value);
+});
+
+// 4 Tab
+document.querySelectorAll('#t1,#t2,#t3').forEach(el => {
+  el.addEventListener('focus', () => { out('out-tab', '焦点: ' + el.id); log('focus ' + el.id); });
+});
+
+// 5 Esc
+const modal = document.getElementById('modal');
+document.getElementById('open-modal').addEventListener('click', () => { modal.classList.add('show'); out('out-esc', '弹层已打开'); log('modal open'); });
+document.getElementById('close-modal').addEventListener('click', () => { modal.classList.remove('show'); out('out-esc', '弹层已关闭(按钮)'); log('modal close btn'); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && modal.classList.contains('show')) {
+    modal.classList.remove('show'); out('out-esc', '弹层已关闭(Esc)'); log('modal close Esc');
+  }
+});
+
+// 6 文件
+document.getElementById('file').addEventListener('change', e => {
+  const f = e.target.files[0];
+  if (f) { out('out-file', '已选: ' + f.name); log('file ' + f.name); }
+});
+
+// 7 对话框
+document.getElementById('intercept').addEventListener('change', e => {
+  if (e.target.checked) {
+    window._a = window.alert; window._c = window.confirm;
+    window.alert = m => { log('[拦截] alert: ' + m); out('out-dialog', '[拦截] alert: ' + m); };
+    window.confirm = m => { log('[拦截] confirm: ' + m); out('out-dialog', '[拦截] confirm: ' + m); return true; };
+    log('拦截已开启');
+  } else {
+    if (window._a) window.alert = window._a;
+    if (window._c) window.confirm = window._c;
+    log('拦截已关闭');
+  }
+});
+document.getElementById('btn-alert').addEventListener('click', () => { alert('hello alert'); out('out-dialog', 'alert 执行完毕'); });
+document.getElementById('btn-confirm').addEventListener('click', () => { const r = confirm('hello confirm'); out('out-dialog', 'confirm 返回 ' + r); });
+
+// 8 受控输入
+const state = { v: '' };
+document.getElementById('ctrl').addEventListener('input', e => {
+  state.v = e.target.value;
+  document.getElementById('ctrl-val').textContent = state.v || '(空)';
+  log('input -> state=' + state.v);
+});
+document.getElementById('ctrl').addEventListener('keydown', e => {
+  if (e.key === 'Enter') { out('out-ctrl', '提交时内部值="' + state.v + '"'); log('ctrl submit state=' + state.v); }
+});
+
+// 9 真人检测
+let moves = [];
+document.addEventListener('mousemove', e => { moves.push(Date.now()); if (moves.length > 200) moves.shift(); });
+document.getElementById('human-btn').addEventListener('click', e => {
+  const trusted = e.isTrusted;
+  const hasMoves = moves.length > 2;
+  log(`human: isTrusted=${trusted} moves=${moves.length}`);
+  if (trusted && hasMoves) { out('out-human', '✅ 通过 (isTrusted + 鼠标轨迹)'); }
+  else { out('out-human', `❌ 拦截 (isTrusted=${trusted}, moves=${moves.length})`); }
+});
+
+// 10 导航
+document.getElementById('go-back').addEventListener('click', () => { history.back(); out('out-nav', 'back() 已调用'); log('back'); });
+document.getElementById('go-fwd').addEventListener('click', () => { history.forward(); out('out-nav', 'forward() 已调用'); log('fwd'); });
+document.getElementById('go-reload').addEventListener('click', () => { out('out-nav', '刷新中...'); log('reload'); location.reload(); });
+window.addEventListener('popstate', () => { out('out-nav', '导航完成: ' + location.href); log('popstate ' + location.href); });
+
+// 11 延迟
+document.getElementById('delay-btn').addEventListener('click', () => {
+  out('out-delay', '等待 2 秒...');
+  log('delay start');
+  setTimeout(() => {
+    document.getElementById('delayed').style.display = 'block';
+    out('out-delay', '内容已出现');
+    log('delay done');
+  }, 2000);
+});
+
+// 12 范围
+const range = document.getElementById('range');
+const sel = document.getElementById('sel');
+let start = null;
+range.addEventListener('mousedown', e => {
+  const r = range.getBoundingClientRect();
+  start = { x: e.clientX - r.left, y: e.clientY - r.top };
+  sel.style.display = 'block';
+  log('range down ' + start.x + ',' + start.y);
+});
+document.addEventListener('mousemove', e => {
+  if (!start) return;
+  const r = range.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  sel.style.left = Math.min(start.x, x) + 'px';
+  sel.style.top = Math.min(start.y, y) + 'px';
+  sel.style.width = Math.abs(x - start.x) + 'px';
+  sel.style.height = Math.abs(y - start.y) + 'px';
+});
+document.addEventListener('mouseup', e => {
+  if (!start) return;
+  const r = range.getBoundingClientRect();
+  const w = Math.abs(e.clientX - r.left - start.x);
+  const h = Math.abs(e.clientY - r.top - start.y);
+  start = null;
+  out('out-range', `选区 ${Math.round(w)}×${Math.round(h)}`);
+  log(`range ${Math.round(w)}x${Math.round(h)}`);
+});
+
+log('页面加载完成');
+</script>
+</body>
+</html>

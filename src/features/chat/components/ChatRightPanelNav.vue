@@ -47,7 +47,7 @@
         <li v-for="option in styleOptions" :key="option.value">
           <button
             type="button"
-            :class="homeTileStyle === option.value ? 'active font-medium' : ''"
+            :class="homeTileStyle === option.value ? 'menu-active font-medium' : ''"
             @click="chooseStyle(option.value)"
           >
             <AppIcon :name="option.icon" class="size-3.5 shrink-0 opacity-70" aria-hidden="true" />

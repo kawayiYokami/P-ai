@@ -7,7 +7,7 @@
       <button
         type="button"
         class="flex min-h-9 w-52 items-center justify-between gap-3 rounded-btn px-3 py-2 text-left"
-        :class="selectedKind === item.kind ? 'active' : ''"
+        :class="selectedKind === item.kind ? 'menu-active' : ''"
         :disabled="disabled"
         :title="item.label"
         @click="emit('select', item.kind)"

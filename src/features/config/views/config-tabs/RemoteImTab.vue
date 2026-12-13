@@ -708,7 +708,7 @@
             <button
               type="button"
               class="leading-5"
-              :class="{ active: option.active }"
+              :class="{ 'menu-active': option.active }"
               @click="selectContactPillMenuOption(option)"
             >
               {{ option.label }}
