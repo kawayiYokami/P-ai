@@ -23,7 +23,6 @@
       <AppIcon
         name="chevron-down"
         :class="['h-3 w-3 shrink-0 opacity-50 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
-        :size="variant === 'field' ? 16 : 12"
       />
     </button>
   </div>

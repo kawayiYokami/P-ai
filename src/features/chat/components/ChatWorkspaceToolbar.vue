@@ -31,7 +31,7 @@
           :title="t('chat.conversationMenu.title')"
           @mousedown="updateMenuPlacement"
         >
-          <AppIcon name="grip" class="h-[18px] w-[18px]" />
+          <AppIcon name="grip" class="size-[1.125rem]" />
         </button>
         <ul
           tabindex="0"
@@ -232,7 +232,7 @@
                 :aria-label="t('chat.teamMember.listHint')"
                 @click="toggle"
               >
-                <AppIcon name="users" class="h-[18px] w-[18px]" />
+                <AppIcon name="users" class="size-[1.125rem]" />
               </button>
             </HoverTip>
           </template>

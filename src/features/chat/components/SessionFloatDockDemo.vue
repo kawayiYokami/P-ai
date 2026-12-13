@@ -129,7 +129,7 @@
               :class="SESSION_TIMELINE_CIRCLE"
               aria-label="展开时间线"
             >
-              <AppIcon name="gantt-chart" class="h-[18px] w-[18px]" />
+              <AppIcon name="gantt-chart" class="size-[1.125rem]" />
             </button>
           </Transition>
         </div>
