@@ -39,7 +39,7 @@
             class="min-w-0 flex-nowrap"
             :class="[
               fileVariant
-                ? 'flex h-auto min-h-7 flex-1 cursor-pointer items-center justify-start gap-1.5 rounded-lg bg-transparent px-2 py-1 text-left'
+                ? 'flex h-auto flex-1 cursor-pointer items-center justify-start gap-1.5 rounded-lg bg-transparent px-2 py-1 text-left'
                 : 'btn btn-ghost btn-sm w-full',
               !fileVariant && tab.key === activeKey ? 'bg-base-300 text-base-content' : '',
               fileVariant && tab.key === activeKey ? 'text-base-content' : '',
@@ -75,7 +75,7 @@
                   :title="closeTitle"
                   @click.stop="closeTab(tab)"
                 >
-                  <AppIcon name="close" class="size-3.5" />
+                  <AppIcon name="close" class="size-3" />
                 </span>
               </span>
             </template>
@@ -103,7 +103,7 @@
                   :title="closeTitle"
                   @click.stop="closeTab(tab)"
                 >
-                  <AppIcon name="close" class="size-3.5" />
+                  <AppIcon name="close" class="size-3" />
                 </span>
               </span>
             </template>
@@ -130,14 +130,14 @@
           <button
             v-if="!fileVariant && tab.closeable && !overlayCloseEnabled(tab) && shouldShowCloseButton(tab)"
             type="button"
-            class="btn btn-ghost btn-xs btn-circle absolute right-1 top-1/2 -translate-y-1/2 border border-base-300 bg-base-100"
+            class="btn btn-ghost btn-xs btn-circle absolute right-1 top-1/2 h-6 w-6 min-h-6 -translate-y-1/2 border border-base-300 bg-base-100 px-0"
             :class="tab.key === activeKey
               ? 'opacity-100'
               : 'pointer-events-none opacity-0 transition-opacity hover:opacity-100 focus:pointer-events-auto focus:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100'"
             :title="closeTitle"
             @click.stop="closeTab(tab)"
           >
-            <AppIcon name="close" class="size-3.5" />
+            <AppIcon name="close" class="size-3" />
           </button>
         </div>
 
