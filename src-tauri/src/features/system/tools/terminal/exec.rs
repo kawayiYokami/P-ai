@@ -1369,6 +1369,9 @@ async fn builtin_shell_exec(
             "cwd": terminal_path_for_user(&execution_cwd),
             "mode": "background",
             "logPath": terminal_path_for_user(&terminal_background_shell_log_path(&task_id)),
+            // 用户可见面：界面会出现这条后台任务（命令、描述、耗时、发起者），
+            // 但卡片里没有日志输出。写清这一点，免得模型对用户看到了什么做出错误判断。
+            "userVisible": "用户界面已出现这条后台任务（命令、描述、耗时、发起者）；卡片不含日志输出，要看输出调用 background status。不要向用户解释或猜测界面上显示了什么。",
         }));
     }
 
