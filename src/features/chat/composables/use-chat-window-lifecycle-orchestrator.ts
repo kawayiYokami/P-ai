@@ -44,6 +44,7 @@ export function useChatWindowLifecycleOrchestrator(bindings: Record<string, any>
     removeTerminalApprovalRequest: bindings.removeTerminalApprovalRequest,
     clearMatchingConversationChatErrors: bindings.clearMatchingConversationChatErrors,
     refreshConversationHistory: bindings.refreshConversationHistory,
+    loadBootstrapSnapshot: bindings.loadBootstrapSnapshot,
     assistantAgentId: bindings.assistantAgentId,
     personaEditorId: bindings.personaEditorId,
     userAlias: bindings.userAlias,

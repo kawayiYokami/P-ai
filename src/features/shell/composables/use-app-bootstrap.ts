@@ -53,12 +53,10 @@ type AppBootstrapOptions = {
   onChatSettingsUpdated?: (payload: ChatSettingsPayload) => void;
   onConfigUpdated?: (payload: AppConfig) => void;
   /**
-   * 收到配置整体重载请求时是否刷新本窗口页面。
-   *
-   * 只有 chat 窗口该开：它把配置拆进大量派生状态，逐项重放的成本高于整页重载。
-   * 设置与归档窗口不读这份配置，被重启只会把用户正在做的事清空。
+   * 收到配置整体重载请求时做什么。只有 chat 窗口该接：它要就地重拉
+   * SKILL / MCP / 供应商 / 智能体四类数据，而不是重载整个页面。
    */
-  reloadOnConfigReload?: boolean;
+  onConfigReloadRequested?: () => void;
   /** 后台生成完人格头像后由后端推来；成功带图路径，失败带原因与触发宿主。 */
   onAvatarGenerated?: (payload: {
     agentId?: string;
@@ -125,12 +123,11 @@ export function useAppBootstrap(options: AppBootstrapOptions) {
       subscribe<AppConfig>("config.updated", (payload) => {
         options.onConfigUpdated?.(payload);
       });
-      // 后端 reload 后内存态已经换新。只有 chat 窗口需要整页重载：它把配置拆进大量派生
-      // 状态，逐项重放的成本高于重载；设置与归档窗口不读这份配置，被重启只会清空用户
-      // 正在做的事——在设置页改完再保存，页面自己跳回入口，就是这条被无差别触发的后果。
+      // 后端 reload 后内存态已经换新。这里只让窗口自己重拉数据，不重载页面：
+      // 重载会清掉用户正在做的事（设置页草稿、聊天滚动位置），而真正需要换的
+      // 只有 SKILL / MCP / 供应商 / 智能体这四类，接在 onConfigReloadRequested 里。
       subscribe<{ reason?: string }>("config.reloadRequested", () => {
-        if (!options.reloadOnConfigReload) return;
-        window.location.reload();
+        options.onConfigReloadRequested?.();
       });
       subscribe<{
         agentId?: string;

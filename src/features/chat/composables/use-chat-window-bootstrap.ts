@@ -64,8 +64,11 @@ export function useChatWindowBootstrap(bindings: Record<string, any>) {
         normalizeRuntimeConfigNumbers: bindings.normalizeRuntimeConfigNumbers,
       }, payload);
     },
-    // 只有聊天窗口在配置整体重载时刷新页面；设置页与归档窗口不读这份配置，不该被重启。
-    reloadOnConfigReload: true,
+    // 配置整体重载：只重拉四类数据（供应商 / MCP 在 config 里，智能体在 agents 里，
+    // 一次 load_app_bootstrap_snapshot 全拿），SKILL 由斜杠指令自己重拉。不重载页面。
+    onConfigReloadRequested: () => {
+      void bindings.loadBootstrapSnapshot?.();
+    },
     onAvatarGenerated: (payload) => {
       // 失败事件带 origin：只有触发它的那个窗口弹卡；成功事件两个窗口都要当场换图。
       if (!shouldApplyAvatarGenerated(payload, "chat")) return;

@@ -1,5 +1,5 @@
-import { computed, ref } from "vue";
-import { invokeTauri } from "../../../services/tauri-api";
+import { computed, onScopeDispose, ref } from "vue";
+import { invokeTauri, onTransportNotification } from "../../../services/tauri-api";
 import type { SkillListResult, SkillSummaryItem } from "../../../types/app";
 import type { AppIconName } from "../../shared/icons/icon-map";
 
@@ -311,6 +311,16 @@ export function useChatSlashCommands() {
         pending = null;
       });
   }
+
+  // 后端 reload 配置后技能清单可能整体换过：复位一次性加载闸门并立刻重拉，
+  // 菜单里的 skill 项才不会停在旧清单上。
+  onScopeDispose(
+    onTransportNotification("config.reloadRequested", () => {
+      skillsSettled.value = false;
+      pending = null;
+      ensureSkillsLoaded();
+    }),
+  );
 
   const attachedCommands = ref<ChatSlashCommand[]>([]);
 
