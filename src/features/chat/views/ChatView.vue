@@ -1,6 +1,6 @@
 <template>
   <div
-    ref="chatLayoutRoot"
+    ref="chatLayoutRoot" data-zone="chat"
     class="relative flex h-full min-h-0 flex-row overflow-hidden"
   >
     <Transition
@@ -133,6 +133,7 @@
           >
           <div ref="chatContentRoot" class="flex min-w-0 shrink-0 flex-col py-3">
           <DraftRecipientCard
+            class="h-draft-stage"
             v-if="activeConversationIsDraft"
             :options="props.createConversationAgentOptions"
             :recent-options="draftRecentRecipientOptions"
@@ -1174,6 +1175,7 @@
 </template>
 
 <script setup lang="ts">
+import "../../../herta/chat-stage.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRef, watch, watchEffect, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { alertDialog } from "../../shared/services/confirm-dialog";

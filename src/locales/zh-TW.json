@@ -1,4 +1,13 @@
 {
+  "herta": {
+    "title": "黑塔研究室",
+    "night": "星夜",
+    "day": "晨曦",
+    "off": "原版",
+    "light": "點亮星鑰",
+    "reduce": "減少動態效果",
+    "hint": "選擇「原版」恢復 PAI 內建的主題與配色。"
+  },
   "common": {
     "refresh": "刷新",
     "close": "關閉",

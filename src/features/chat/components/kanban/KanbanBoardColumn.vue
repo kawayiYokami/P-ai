@@ -1,5 +1,5 @@
 <template>
-  <section
+  <section :data-stage="status"
     class="flex h-full min-w-[220px] max-w-[320px] flex-1 flex-col border-l border-base-content/5 pl-6 first:border-l-0 first:pl-0"
   >
     <!-- 列顶栏：小圆点 + 状态名 + 数量统计 -->

@@ -1,0 +1,119 @@
+.h-sigil,[data-herta] .herta-stop .h-stop-native,[data-herta] .herta-send-wrap>.btn-success .h-send-native{display:none}
+[data-herta] .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop).btn {
+  --t:#9177d6;--gold-edge:#ffdfa1;
+  position:relative;isolation:isolate;overflow:visible;
+  padding:0;width:38px;min-width:38px;height:38px;color:white;
+  border:0;background:transparent!important;box-shadow:none!important;
+}
+[data-herta=day] .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop).btn{--t:#7656b4;--gold-edge:#b57929}
+[data-herta] .herta-composer-shell .herta-stop.btn.btn-error{--face:linear-gradient(155deg,#ec4865e6,#bb123e 60%,#750d32)}
+[data-herta] .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop).btn::before{
+  content:"";position:absolute;inset:-14px -7px -7px -20px;z-index:-1;border-radius:0 9px 17px 0;pointer-events:none;
+  mask-image:linear-gradient(110deg,transparent 25%,#0002 33%,#0005 38%,#000b 43%,black 51%),linear-gradient(transparent,#0003 10%,black 30%);
+  mask-composite:intersect;
+  background:linear-gradient(110deg,#9980d399 35%,transparent 54%),linear-gradient(125deg,#ffffff36 45%,transparent 46% 75%,#351b542b 76%),linear-gradient(55deg,transparent 67%,#ffffff24 68%),var(--face,linear-gradient(155deg,color-mix(in srgb,var(--t) 60%,transparent),var(--t)));
+}
+[data-herta] .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop).btn::after{
+  content:"";position:absolute;pointer-events:none;left:-12.33px;top:-6px;width:60px;height:52px;
+  mask:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%221450%2072%2090%2078%22%3E%3Cg%20fill%3D%22none%22%20stroke%3D%22white%22%20stroke-width%3D%221.55%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M1538%2074H1507L1500%2078%201462%20140%201466%20145H1509Q1536%20145%201536%20117V80%22%2F%3E%3Cpath%20d%3D%22M1490%2082L1478%20101%20M1470%20115L1453%20143%22%20stroke-width%3D%22.9%22%2F%3E%3C%2Fg%3E%3Cpath%20fill%3D%22white%22%20d%3D%22M1482%20101L1483%20108%201474%20115%201476%20107Z%22%2F%3E%3C%2Fsvg%3E") center/contain no-repeat;
+  background:linear-gradient(115deg,transparent 44%,white 50%,transparent 56%) 100% 0/300% 100% no-repeat,linear-gradient(45deg,var(--gold-edge),#fff1c6 45%,transparent 95%);
+}
+[data-herta] .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop).btn:focus-visible{outline:2px solid var(--gold-edge)!important;outline-offset:2px}
+@keyframes herta-gold-glint{to{background-position:0 0,0 0}}
+@media(prefers-reduced-motion:no-preference){
+ [data-herta]:not([data-herta-quiet]) .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop).btn:enabled:hover::after{animation:herta-gold-glint .62s ease-out both}
+}
+[data-herta] .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop) .h-sigil{display:block;flex:none;color:white;pointer-events:none}
+/* C: 83% of the 38px button. Offset relative to the button, not the SVG. */
+[data-herta] .herta-composer-shell .h-star-key{width:31.54px;height:31.54px;translate:2.43px .48px}
+[data-herta] .herta-composer-shell .h-gates{width:26.22px;height:26.22px;translate:3px 2px}
+[data-herta] .herta-composer-shell :is(.herta-send-wrap>.btn-success,.herta-stop):disabled{opacity:.55}
+@media(prefers-reduced-motion:no-preference){
+ [data-herta]:not([data-herta-quiet]) .h-sigil{transition:transform .18s ease}
+ [data-herta]:not([data-herta-quiet]) button:enabled:hover .h-star-key{transform:translateY(-.6px)}
+ [data-herta]:not([data-herta-quiet]) button:enabled:hover .h-gates{transform:scale(.94)}
+ [data-herta]:not([data-herta-quiet]) button:enabled:active .h-sigil{transform:scale(.89)}
+}
+[data-herta] .herta-dialog .ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text {position:relative}
+[data-herta] .herta-dialog .ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text::after {
+  content:"";position:absolute;left:-4px;top:13px;width:9px;height:13px;pointer-events:none;
+  background:conic-gradient(from 45deg,var(--lilac),var(--iris),var(--ice),var(--pearl),var(--lilac));
+  clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);
+}
+/* Decorate only the existing backplate so menus keep their stacking order. */
+[data-herta] .herta-composer-shell > div:has(.h-input) > :last-child > [aria-hidden="true"] {
+  border-radius: 20px;
+  background:
+    linear-gradient(122deg, var(--h-glow) 12%, transparent 12.2% 75%, var(--h-glow) 75.2%),
+    radial-gradient(ellipse at 95% 110%, var(--iris), transparent 55%),
+    linear-gradient(155deg, var(--surface), var(--mist));
+  box-shadow: inset 0 0 0 1px var(--h-edge), inset 0 -3px var(--h-glow), 0 6px 20px var(--h-shadow);
+}
+[data-herta] .herta-composer-shell > div:has(.h-input) .h-input {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--night) 56%, transparent), transparent);
+  box-shadow: none;
+}
+[data-herta] .herta-composer-shell > div:has(.h-input) .ecall-chat-composer-input { caret-color: var(--lilac); }
+[data-herta] .herta-composer-shell > div:has(.h-input):has(.ecall-chat-composer-input:focus) > :last-child > [aria-hidden="true"] {
+  box-shadow: inset 0 0 0 1px var(--lilac), inset 0 -3px var(--h-glow), 0 0 18px var(--h-glow);
+}
+[data-herta] .herta-composer-shell > div:has(.h-input):has(.ecall-chat-composer-input:focus) .h-input::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: -9px 6% auto;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--ice), var(--pearl), transparent);
+}
+[data-herta] .herta-composer-shell > div:has(.h-input):has(.ecall-chat-composer-input:focus) .h-input::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: -14px;
+  left: 72%;
+  width: 10px;
+  height: 12px;
+  background: var(--pearl);
+  clip-path: polygon(50% 0,62% 39%,100% 50%,62% 61%,50% 100%,38% 61%,0 50%,38% 39%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-herta]:not([data-herta-quiet]) .herta-composer-shell > div:has(.h-input) .h-input::after {
+    animation: herta-orbit-entry 850ms ease-out;
+  }
+}
+@keyframes herta-orbit-entry {
+  from { left: 8%; opacity: 0; }
+  25% { opacity: 1; }
+}
+
+[data-herta] .herta-dialog .ecall-chat-bubble-name { font-weight: 600; }
+[data-herta] .herta-dialog .ecall-chat-bubble-name::before {
+  content: "✦";
+  color: var(--color-secondary);
+  margin-inline-end: .45em;
+}
+[data-herta] .herta-dialog .ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text {
+  background: linear-gradient(110deg, var(--h-glow), transparent 38%), var(--mist);
+  box-shadow: inset 2px 0 var(--lilac), inset 0 0 0 1px var(--h-edge);
+  border-radius: 4px 16px 16px;
+}
+[data-herta] .herta-dialog.ecall-chat-bubble-tone-user .ecall-chat-bubble-surface {
+  background-image: linear-gradient(120deg, var(--iris), var(--plum));
+  box-shadow: inset -2px 0 var(--color-secondary), inset 0 0 0 1px var(--h-edge);
+}
+[data-herta] .herta-dialog.ecall-chat-bubble-tone-user:is([data-herta-empty],.ecall-chat-bubble-plain-body) .ecall-chat-bubble-surface {
+  background: transparent !important;
+  box-shadow: none;
+  padding: 0 !important;
+}
+[data-herta] .herta-dialog .ecall-user-message-content { line-height: 1.65; overflow-wrap: anywhere; }
+[data-herta] .herta-dialog :is(.ecall-message-card,.ecall-md-code-block,.ecall-md-table-wrap) {
+  max-width: 100%;
+  min-width: 0;
+  border-color: var(--h-edge);
+}
+[data-herta] .herta-dialog .ecall-md-code-block pre { max-width: 100%; overflow-x: auto; }
+@media (max-width: 560px) {
+  [data-herta] .ecall-chat-message-row:has(> .herta-dialog):not(.ecall-chat-message-row-selectable) { padding-inline: .65rem; }
+  [data-herta] .herta-dialog .ecall-message-card { padding: .75rem; }
+}

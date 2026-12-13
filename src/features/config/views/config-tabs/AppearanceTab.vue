@@ -150,6 +150,7 @@
     </template>
 
     <template #row-theme>
+      <HertaControls @set-theme-mode="onDisplayModeChange" />
       <div class="grid min-w-0 gap-4">
         <!-- 显示模式：明 / 暗 / 自动。与下面的来源 tab 是两个独立维度 -->
         <div class="grid gap-2">
@@ -203,6 +204,7 @@
 </template>
 
 <script setup lang="ts">
+import HertaControls from "../../../../herta/HertaControls.vue";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { canUseTransportSystemFonts, listTransportSystemFonts } from "../../../../services/tauri-api";

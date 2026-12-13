@@ -2,6 +2,7 @@
   <div ref="boardRootRef" class="flex h-full min-h-0 w-full flex-col bg-base-200 text-base-content select-none">
     <!-- 标签、计数与刷新都由右面板通用标题栏提供，这里不再自绘第二条标题条 -->
 
+    <div class="h-track" v-if="activeColumns.length" aria-hidden="true"><i v-for="col in activeColumns" :key="col.status" :data-track="col.status" :style="{flex:col.issues.length}" /></div>
     <!-- 错误横条 -->
     <div v-if="errorText" class="shrink-0 bg-error/10 px-3 py-1.5 text-xs text-error">
       {{ errorText }}

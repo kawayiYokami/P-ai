@@ -1,5 +1,5 @@
 <template>
-  <aside class="conversation-time-container flex h-full w-full shrink-0 flex-col">
+  <aside class="h-chat-nav conversation-time-container flex h-full w-full shrink-0 flex-col">
     <div class="flex items-center px-2 pb-0 pt-0">
       <div class="tabs tabs-border w-full">
         <button
@@ -32,6 +32,7 @@
             <button
               v-if="activeConversationTab === 'local'"
               type="button"
+              data-herta-create
               class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
               :title="t('chat.newConversation')"
               @click="createConversationFromSidebar"
@@ -467,7 +468,7 @@
         </div>
       </Transition>
     </ChatConversationFloatingScroll>
-    <div class="shrink-0 px-2 py-2">
+    <div class="h-nav-account shrink-0 px-2 py-2">
       <div v-if="showSearch" class="pb-1.5">
         <label class="input input-bordered input-sm flex h-8 min-w-0 items-center gap-2 bg-base-100">
           <AppIcon name="search" class="h-3.5 w-3.5 opacity-60" />

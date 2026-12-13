@@ -6,7 +6,7 @@
 <template>
   <section
     v-if="title || $slots.title || $slots.actions"
-    class="space-y-1.5"
+    class="herta-config space-y-1.5"
   >
     <header class="flex items-center justify-between gap-3 px-3">
       <slot name="title">

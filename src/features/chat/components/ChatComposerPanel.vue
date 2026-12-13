@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="herta-composer-shell">
     <ChatSelectionActionPanel
       v-if="selectionModeEnabled"
       :show-conversation-actions="showConversationActions"
@@ -264,7 +264,7 @@
         </template>
         <template #body>
           <!-- 普通输入：提问卡展开时不再让位，它已移到露头层，面卡这一层照旧可用。 -->
-          <div ref="composerRootRef" class="relative">
+          <div ref="composerRootRef" class="relative h-input">
             <Transition name="pai-dropdown-up">
               <div
                 v-if="quickPhrasePanelOpen"
@@ -673,28 +673,40 @@
               <button
                 v-if="showStopAction"
                 type="button"
-                class="btn btn-circle btn-error btn-sm h-8 min-h-8 w-8 shrink-0 px-0 transition-transform duration-150 ease-out active:scale-90"
+                class="btn btn-circle btn-error btn-sm h-8 min-h-8 w-8 shrink-0 herta-stop px-0 transition-transform duration-150 ease-out active:scale-90"
+                :aria-label="t('chat.stop')"
                 :disabled="frozen"
                 :title="`${t('chat.stop')} / ${t('chat.stopReplying')}`"
                 @pointerdown.prevent
                 @mousedown.prevent
                 @click="emit('stopChat')"
               >
-                <AppIcon name="square" class="h-4 w-4 fill-current" />
+                <AppIcon name="square" class="h-4 w-4 fill-current h-stop-native" />
+                <svg class="h-sigil h-gates" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4.2">
+                  <rect x="8" y="8" width="36" height="36" rx="1.5" opacity=".65"/>
+                  <rect x="20" y="20" width="36" height="36" rx="1.5"/>
+                  <rect x="25" y="25" width="14" height="14" rx="1.3" fill="currentColor" stroke="none"/>
+                </svg>
               </button>
-              <div v-if="!composerInputBlank || !showStopAction" ref="sendModeMenuRef" class="relative flex shrink-0">
+              <div v-if="!composerInputBlank || !showStopAction" ref="sendModeMenuRef" class="herta-send-wrap relative flex shrink-0">
                 <button
                   type="button"
                   class="btn btn-circle btn-sm h-8 min-h-8 w-8 shrink-0 px-0 transition-transform duration-150 ease-out active:scale-90"
                   :class="composerInputBlank || readOnly ? 'bg-base-300' : 'btn-success'"
                   :disabled="readOnly || (!composerInputBlank && (frozen || busy))"
+                  :aria-label="readOnly ? '只读会话' : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
                   :title="readOnly ? '秘书会话只读，只记录群聊流水' : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
                   @pointerdown.prevent
                   @mousedown.prevent
                   @click="readOnly ? undefined : (composerInputBlank ? (sendModeMenuOpen = !sendModeMenuOpen) : handleSendChat())"
                   @contextmenu.prevent="readOnly ? undefined : (sendModeMenuOpen = !sendModeMenuOpen)"
                 >
-                  <AppIcon name="arrow-up" class="h-4 w-4" />
+                  <AppIcon name="arrow-up" class="h-4 w-4 h-send-native" />
+                  <svg class="h-sigil h-star-key" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round">
+                    <path d="M32 34V6H44M32 16H41"/>
+                    <path d="M32 30L46 44L32 58L18 44Z"/>
+                    <path fill="currentColor" stroke="none" d="M32 36L34 42L40 44L34 46L32 52L30 46L24 44L30 42Z"/>
+                  </svg>
                 </button>
                 <div
                   v-if="sendModeMenuOpen"
@@ -735,6 +747,7 @@
 </template>
 
 <script setup lang="ts">
+import "../../../herta/chat-dialog.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";

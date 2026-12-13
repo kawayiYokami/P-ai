@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-3 relative">
+  <div :data-syncing="syncLocked" data-zone="memory" class="space-y-3 relative">
     <!-- 同步锁定遮罩 -->
     <div
       v-if="syncLocked"

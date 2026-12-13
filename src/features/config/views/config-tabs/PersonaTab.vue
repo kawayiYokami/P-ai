@@ -37,7 +37,12 @@
     </template>
 
     <!-- 二级详情与三级子视图内容 -->
-    <div v-if="inDetailMode" class="min-w-0 max-w-full">
+    <div v-if="inDetailMode" class="h-person min-w-0 max-w-full" :data-view="detailView">
+      <aside v-if="selectedPersona" class="h-id">
+        <img v-if="selectedPersonaAvatarUrl" :src="selectedPersonaAvatarUrl" alt=""/><b v-else>{{ avatarInitial(selectedPersona.name) }}</b>
+        <div><small>{{ t("config.tabs.persona") }}</small><strong>{{ selectedPersona.name }}</strong></div>
+        <nav><button v-for="(item,i) in detailSubMenuOptions" :key="item.value" type="button" :aria-pressed="detailView===item.value" @click="onSubMenuTabChange(item.value)"><i>0{{i+1}}</i>{{ item.label }}</button></nav>
+      </aside>
       <div v-if="selectedPersona" class="grid gap-5 min-w-0 max-w-full">
         <!-- 子视图：工具与技能权限 -->
         <PersonaPermissionView
@@ -142,7 +147,8 @@
     </div>
 
     <!-- 一级概览模式内容：响应式网格 (手机单列，桌面双列) -->
-    <div v-else key="overview" class="flex flex-col gap-4">
+    <div v-else key="overview" class="h-overview flex flex-col gap-4">
+      <div class="h-cover"><div><small>THE HERTA　/　83</small><h2>{{t("config.tabs.persona")}}</h2></div><strong>{{activeCategoryTab==='external'?externalAgents.length:displayedPersonas.length}}</strong></div>
       <!-- 外部智能体：本机扫描结果，只展示不绑定 -->
       <ExternalAgentPanel
         v-if="activeCategoryTab === 'external'"

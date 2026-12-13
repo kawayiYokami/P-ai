@@ -36,6 +36,8 @@
       </button>
     </div>
     <ChatBubbleShell
+      class="herta-dialog"
+      :data-herta-empty="bubbleContentEmpty(block) || undefined"
       :tone="messageShellTone(block)"
       :name="displayName"
       :avatar-url="avatarUrl"

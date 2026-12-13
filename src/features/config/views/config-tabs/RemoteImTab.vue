@@ -1,5 +1,5 @@
 <template>
-  <SettingsPageShell
+  <SettingsPageShell area="remote" :entry-count="channels.length"
     :breadcrumb="remoteImBreadcrumb"
     :tabs="detailTabs"
     :tab="detailTab"

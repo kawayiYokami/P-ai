@@ -1,4 +1,13 @@
 {
+  "herta": {
+    "title": "Herta Lab",
+    "night": "Night",
+    "day": "Dawn",
+    "off": "Default",
+    "light": "Light the star key",
+    "reduce": "Reduce motion",
+    "hint": "Choose Default to restore the built-in PAI theme and colors."
+  },
   "common": {
     "refresh": "Refresh",
     "close": "Close",
