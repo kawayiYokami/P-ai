@@ -734,6 +734,7 @@ import InputPanelToolbar from "./input-panel/InputPanelToolbar.vue";
 import { useChatQueue, type ChatQueueEvent } from "../composables/use-chat-queue";
 import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { chatInputEnterConfirmsComposition } from "../composables/chat-composer-ime";
+import { applyAfterDelete, applyNumberedListKeydown } from "../editor/numbered-list";
 import { clearChatComposerFocus, registerChatComposerFocus } from "../composables/chat-composer-focus";
 import EcallDropdown from "../../shared/components/EcallDropdown.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
@@ -1834,6 +1835,68 @@ function handleChatInputInput(event?: Event) {
   updateMentionState();
   updateIssueState();
   updateSlashCommandState();
+  applyNumberedListAfterDelete(event);
+}
+
+/**
+ * 把一次纯文本编辑写进 textarea：只替换新旧文本的差异区间（公共前缀/后缀之外），
+ * 优先用 execCommand('insertText') 写，这样编辑和光标移动都进浏览器原生
+ * 撤销栈、且 @input 自然触发 v-model 同步；命令不可用时回退到直写响应式模型，
+ * 并在 nextTick 恢复选区（直写会丢原生撤销记录，仅兜底时接受）。
+ */
+function applyNumberedListTextEdit(el: HTMLTextAreaElement, oldText: string, newText: string, cursor: number) {
+  let prefixEnd = 0;
+  const maxShared = Math.min(oldText.length, newText.length);
+  while (prefixEnd < maxShared && oldText[prefixEnd] === newText[prefixEnd]) prefixEnd += 1;
+  let suffixStartOld = oldText.length;
+  let suffixStartNew = newText.length;
+  while (
+    suffixStartOld > prefixEnd &&
+    suffixStartNew > prefixEnd &&
+    oldText[suffixStartOld - 1] === newText[suffixStartNew - 1]
+  ) {
+    suffixStartOld -= 1;
+    suffixStartNew -= 1;
+  }
+  const replacement = newText.slice(prefixEnd, suffixStartNew);
+  el.setSelectionRange(prefixEnd, suffixStartOld);
+  let applied = false;
+  try {
+    applied = document.execCommand("insertText", false, replacement);
+  } catch {
+    applied = false;
+  }
+  if (applied) {
+    el.setSelectionRange(cursor, cursor);
+    return;
+  }
+  localChatInput.value = newText;
+  nextTick(() => {
+    const target = chatInputRef.value;
+    if (target) target.setSelectionRange(cursor, cursor);
+  });
+}
+
+/**
+ * 删除类输入（退格/向前删除）后：当前列表块自当前行起重排序号。
+ * 只处理 deleteContentBackward/Forward——粘贴（insertFromPaste）、
+ * 程序直写、组字期间的删除都不参与；execCommand 写回时触发的 insertText
+ * 输入事件同样被这里跳过，不会递归。
+ */
+function applyNumberedListAfterDelete(event?: Event) {
+  if (chatInputComposing.value) return;
+  if (!event || !("inputType" in event)) return;
+  const inputType = (event as InputEvent).inputType;
+  if (inputType !== "deleteContentBackward" && inputType !== "deleteContentForward") return;
+  const el = chatInputRef.value;
+  if (!el || props.frozen) return;
+  const result = applyAfterDelete({
+    text: el.value,
+    cursor: el.selectionStart ?? el.value.length,
+    allowed: !chatInputComposing.value,
+  });
+  if (!result.handled || result.text === el.value) return;
+  applyNumberedListTextEdit(el, el.value, result.text, result.cursor);
 }
 
 /** 从加号菜单往输入框光标处插入触发字符（@ / #），复用已有输入处理流程 */
@@ -2059,6 +2122,47 @@ function handleChatInputKeydown(event: KeyboardEvent) {
     event.preventDefault();
     handleSendChat();
     return;
+  }
+  // 序号列表自动补充（纯函数在 ../editor/numbered-list）：裸 Enter 在列表项内续号、
+  // 空项回车清前缀，这两种情况消费掉按键。两种发送模式都拦：Ctrl+Enter 模式下裸 Enter
+  // 本来就是换行，换成「换行 + 下一个序号」正是自动补充要的效果，Ctrl+Enter 发送不受影响。
+  // 退格紧跟前缀末尾时整段删前缀退出列表。
+  const numberedListAllowed = !chatInputComposing.value && !event.isComposing;
+  const numberedListEl = chatInputRef.value;
+  if (plainEnterPressed && numberedListEl && !props.frozen) {
+    const result = applyNumberedListKeydown({
+      text: numberedListEl.value,
+      selectionStart: numberedListEl.selectionStart ?? numberedListEl.value.length,
+      selectionEnd: numberedListEl.selectionEnd ?? numberedListEl.selectionStart ?? numberedListEl.value.length,
+      key: "Enter",
+      allowed: numberedListAllowed,
+    });
+    if (result.handled) {
+      event.preventDefault();
+      applyNumberedListTextEdit(numberedListEl, numberedListEl.value, result.text, result.cursor);
+      return;
+    }
+  }
+  if (
+    event.key === "Backspace" &&
+    !event.ctrlKey &&
+    !event.altKey &&
+    !event.metaKey &&
+    numberedListEl &&
+    !props.frozen
+  ) {
+    const result = applyNumberedListKeydown({
+      text: numberedListEl.value,
+      selectionStart: numberedListEl.selectionStart ?? numberedListEl.value.length,
+      selectionEnd: numberedListEl.selectionEnd ?? numberedListEl.selectionStart ?? numberedListEl.value.length,
+      key: "Backspace",
+      allowed: numberedListAllowed,
+    });
+    if (result.handled) {
+      event.preventDefault();
+      applyNumberedListTextEdit(numberedListEl, numberedListEl.value, result.text, result.cursor);
+      return;
+    }
   }
   if (sendMode.value === "ctrl_enter") {
     if (ctrlEnterPressed) {
