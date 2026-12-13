@@ -264,6 +264,22 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     return out;
   }
 
+  // MCP 工具名带命名空间前缀，工具本身是无穷的，这里不查白名单，只做去前缀。
+  // 分隔符形态各家不同：`mcp__pai__team_report` 是双下划线，也有被压成单下划线的
+  // `mcp_pai_team_report`、连字符或点号的写法；服务器名自己还可能带单下划线
+  // （`mcp__ccd_turn__update_plan`）。所以先按「两侧都是连续分隔符」剥，
+  // 剥不动再按「单分隔符」剥；前缀叠两层时循环剥到不再以 mcp 开头为止。
+  function stripMcpNamespace(name: string): string {
+    const qualified = /^mcp[^a-z0-9]{2,}[a-z0-9]+(?:_[a-z0-9]+)*[^a-z0-9]{2,}/i;
+    const compressed = /^mcp[^a-z0-9]+[a-z0-9]+[^a-z0-9]+/i;
+    let current = name;
+    while (true) {
+      const match = qualified.exec(current) ?? compressed.exec(current);
+      if (!match || match[0].length >= current.length) return current;
+      current = current.slice(match[0].length);
+    }
+  }
+
   // 外置工具名 → 内置口径。参数被拼在名字里的，拆出来当缺省参数。
   function normalizeExternalToolName(rawName: string): {
     name: string;
@@ -273,9 +289,12 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (!text) return { name: "" };
     const qualified = externalQualifiedAliases[text.toLowerCase()];
     if (qualified) return { name: qualified };
-    const spaceAt = text.indexOf(" ");
-    const head = spaceAt > 0 ? text.slice(0, spaceAt) : text;
-    const rest = spaceAt > 0 ? text.slice(spaceAt + 1).trim() : "";
+    // 先把 MCP 命名空间前缀剥掉：`mcp__pai__team_report` 之类剥完剩下 `team_report`，
+    // 它是不是内置工具都不重要——展示层只需要干净的裸名，剥完照样走下面的别名归一。
+    const base = stripMcpNamespace(text);
+    const spaceAt = base.indexOf(" ");
+    const head = spaceAt > 0 ? base.slice(0, spaceAt) : base;
+    const rest = spaceAt > 0 ? base.slice(spaceAt + 1).trim() : "";
     const squeezed = squeezeKey(head);
     const pascal = /^[A-Z]/.test(head);
     // 环境变量赋值开头（`CARGO_TARGET_DIR=x cargo check`）整行是一条命令。
@@ -290,7 +309,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     const alias = pascal
       ? externalToolPascalAliases[squeezed]
       : externalToolStandaloneAliases[squeezed];
-    if (!alias) return { name: text };
+    if (!alias) return { name: base };
     if (!rest || !alias.inline) return { name: alias.name };
     // `Edit file` 这类短语里的 rest 不是参数，别把它当路径。
     if (alias.inline === "path" && !looksLikePath(rest)) return { name: alias.name };
