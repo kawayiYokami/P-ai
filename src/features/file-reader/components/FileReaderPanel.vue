@@ -21,7 +21,7 @@
         <slot name="tabLeadingActions">
           <button
             v-if="showPickFileButton"
-            class="btn btn-ghost btn-sm shrink-0"
+            class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0"
             type="button"
             :title="t('fileReader.openFile')"
             @click.stop="pickFile"
@@ -79,7 +79,7 @@
         >
         <button
           type="button"
-          class="btn btn-sm btn-square shrink-0"
+          class="btn btn-sm btn-square h-8 min-h-8 w-8 shrink-0 px-0"
           :class="isFilesPanelOpen ? 'bg-base-300 text-primary border-base-300 shadow-sm' : 'btn-ghost'"
           :disabled="!directoryTreeRoot && !directoryToggleTargetPath"
           :title="t('fileReader.filesTab')"
@@ -89,7 +89,7 @@
         </button>
         <button
           type="button"
-          class="btn btn-sm btn-square shrink-0"
+          class="btn btn-sm btn-square h-8 min-h-8 w-8 shrink-0 px-0"
           :class="isGitPanelOpen ? 'bg-base-300 text-primary border-base-300 shadow-sm' : 'btn-ghost'"
           :disabled="!directoryTreeRoot && !directoryToggleTargetPath && !gitPanelWorkspacePath"
           :title="t('fileReader.gitTab')"
@@ -118,7 +118,7 @@
           <div v-if="directoryTreeRailContent === 'rail'" class="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-hidden py-2">
             <button
               type="button"
-              class="btn btn-ghost btn-sm btn-square shrink-0"
+              class="btn btn-ghost btn-sm btn-square h-8 min-h-8 w-8 shrink-0 px-0"
               :title="t('fileReader.expandDirectory')"
               :aria-label="t('fileReader.expandDirectory')"
               @click="expandDirectoryTreeFromRail"
@@ -145,7 +145,7 @@
               @click="openDirectoryInFileManager(directoryTreeRoot.path)"
               @contextmenu.prevent.stop="openPathOnlyContextMenu(directoryTreeRoot.path, $event)"
             >
-              <AppIcon name="folders" class="h-3.5 w-3.5 shrink-0 opacity-75" />
+              <AppIcon name="folders" class="h-4 w-4 shrink-0 opacity-75" />
               <span class="min-w-0 truncate">{{ directoryTreeRoot.name }}</span>
             </button>
             <span
@@ -157,11 +157,11 @@
             <button
               v-if="!atProjectDirectoryRoot"
               type="button"
-              class="btn btn-ghost btn-xs btn-square h-6 min-h-6 shrink-0"
+              class="btn btn-ghost btn-xs btn-square h-6 min-h-6 w-6 shrink-0 px-0"
               :title="t('fileReader.backToProjectDirectory')"
               @click="backToProjectDirectory"
             >
-              <AppIcon name="home" class="h-3.5 w-3.5" />
+              <AppIcon name="home" class="h-4 w-4" />
             </button>
           </div>
           <div class="px-2 pt-2">
@@ -316,7 +316,7 @@
                   :title="directoryFromPath(activeTab.path)"
                   @click.stop="openDirectoryInFileManager(directoryFromPath(activeTab.path))"
                 >
-                  <AppIcon name="folders" class="h-3.5 w-3.5" />
+                  <AppIcon name="folders" class="h-4 w-4" />
                   {{ t('fileReader.openContainingFolder') }}
                 </button>
               </div>
@@ -539,7 +539,7 @@
           @mousedown.prevent
           @click.stop="copySelectionActionText"
         >
-          <AppIcon name="copy" class="h-3.5 w-3.5" />
+          <AppIcon name="copy" class="h-4 w-4" />
           {{ t('common.copy') }}
         </button>
         <button
@@ -548,7 +548,7 @@
           @mousedown.prevent
           @click.stop="addSelectionActionToChat"
         >
-          <AppIcon name="message-square-plus" class="h-3.5 w-3.5" />
+          <AppIcon name="message-square-plus" class="h-4 w-4" />
           {{ t('fileReader.addToChat') }}
         </button>
       </div>

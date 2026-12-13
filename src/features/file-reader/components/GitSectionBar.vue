@@ -9,8 +9,8 @@
       :title="modelValue ? t('gitPanel.expand') : t('gitPanel.collapse')"
       @click.stop="$emit('update:modelValue', !modelValue)"
     >
-      <AppIcon name="chevron-down" v-if="!modelValue" class="h-3.5 w-3.5 opacity-70" />
-      <AppIcon name="chevron-right" v-else class="h-3.5 w-3.5 opacity-70" />
+      <AppIcon name="chevron-down" v-if="!modelValue" class="h-3 w-3 opacity-70" />
+      <AppIcon name="chevron-right" v-else class="h-3 w-3 opacity-70" />
     </button>
     <slot />
     <span class="flex-1"></span>

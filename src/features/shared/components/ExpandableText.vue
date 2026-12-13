@@ -153,7 +153,7 @@ onBeforeUnmount(() => {
       @click.stop="toggleExpanded"
     >
       <AppIcon name="chevron-down"
-        class="h-3.5 w-3.5 transition-transform duration-150"
+        class="h-3 w-3 transition-transform duration-150"
         :class="{ 'rotate-180': expanded }"
       />
     </button>

@@ -23,14 +23,14 @@
         <button
           v-if="entries.length > 0"
           type="button"
-          class="btn btn-ghost btn-xs h-5 min-h-5 w-5 px-0"
+          class="btn btn-ghost btn-xs h-6 min-h-6 w-6 px-0"
           :class="{ 'text-primary': selectedCount > 0 }"
           :disabled="busy"
           :title="selectedCount > 0 ? `${actionTitle} (${selectedCount})` : actionTitle"
           @click.stop="runAction(entries.map((entry) => entry.path))"
         >
-          <AppIcon name="plus" v-if="actionKind === 'stage'" class="h-3 w-3" />
-          <AppIcon name="minus" v-else class="h-3 w-3" />
+          <AppIcon name="plus" v-if="actionKind === 'stage'" class="h-4 w-4" />
+          <AppIcon name="minus" v-else class="h-4 w-4" />
         </button>
         <span class="shrink-0 text-caption tabular-nums opacity-50">{{
           totalCount !== undefined && totalCount > 1000 ? "1000+" : (totalCount ?? entries.length)
@@ -54,28 +54,28 @@
         <span class="hidden shrink-0 items-center gap-0.5 group-hover:flex focus-within:flex">
           <button
             type="button"
-            class="btn btn-ghost btn-xs h-5 min-h-5 w-5 px-0 text-error/70"
+            class="btn btn-ghost btn-xs h-6 min-h-6 w-6 px-0 text-error/70"
             :title="discardTitle"
             :disabled="busy"
             @click.stop="discardSelected(collectDirPaths(row.node.data))"
           >
-            <AppIcon name="undo" class="h-3 w-3" />
+            <AppIcon name="undo" class="h-4 w-4" />
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-xs h-5 min-h-5 w-5 px-0"
+            class="btn btn-ghost btn-xs h-6 min-h-6 w-6 px-0"
             :title="actionTitle"
             :disabled="busy"
             @click.stop="runAction(collectDirPaths(row.node.data))"
           >
-            <AppIcon name="plus" v-if="actionKind === 'stage'" class="h-3 w-3" />
-            <AppIcon name="minus" v-else class="h-3 w-3" />
+            <AppIcon name="plus" v-if="actionKind === 'stage'" class="h-4 w-4" />
+            <AppIcon name="minus" v-else class="h-4 w-4" />
           </button>
         </span>
       </template>
       <!-- 文件行内容 -->
       <template v-else>
-        <span v-if="mode === 'tree'" class="h-5 w-5 shrink-0"></span>
+        <span v-if="mode === 'tree'" class="h-6 w-6 shrink-0"></span>
         <img
           :src="resolveFileTreeIcon(row.node.data.path, false)"
           alt=""
@@ -101,22 +101,22 @@
           <span class="hidden items-center gap-0.5 group-hover:flex focus-within:flex">
             <button
               type="button"
-              class="btn btn-ghost btn-xs h-5 min-h-5 w-5 px-0 text-error/70"
+              class="btn btn-ghost btn-xs h-6 min-h-6 w-6 px-0 text-error/70"
               :title="discardTitle"
               :disabled="busy"
               @click.stop="discardSelected([row.node.data.path])"
             >
-              <AppIcon name="undo" class="h-3 w-3" />
+              <AppIcon name="undo" class="h-4 w-4" />
             </button>
             <button
               type="button"
-              class="btn btn-ghost btn-xs h-5 min-h-5 w-5 px-0"
+              class="btn btn-ghost btn-xs h-6 min-h-6 w-6 px-0"
               :title="actionTitle"
               :disabled="busy"
               @click.stop="runAction([row.node.data.path])"
             >
-              <AppIcon name="plus" v-if="actionKind === 'stage'" class="h-3 w-3" />
-              <AppIcon name="minus" v-else class="h-3 w-3" />
+              <AppIcon name="plus" v-if="actionKind === 'stage'" class="h-4 w-4" />
+              <AppIcon name="minus" v-else class="h-4 w-4" />
             </button>
           </span>
           <span
@@ -148,7 +148,7 @@
       class="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs hover:bg-base-300/40"
       @click="collapseAllDirectories"
     >
-      <AppIcon name="chevron-down" class="h-3.5 w-3.5 opacity-60" />
+      <AppIcon name="chevron-down" class="h-3 w-3 opacity-60" />
       {{ collapseAllTitle }}
     </button>
   </div>

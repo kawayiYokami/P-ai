@@ -41,11 +41,11 @@
       <button
         v-if="tab.closeable && !tab.disabled"
         type="button"
-        class="btn btn-ghost btn-xs btn-circle size-5 min-h-5 shrink-0 p-0 opacity-60 hover:opacity-100"
+        class="btn btn-ghost btn-xs btn-circle h-6 w-6 min-h-6 shrink-0 px-0 opacity-60 hover:opacity-100"
         :title="closeTitle"
         @click.stop="emit('close', tab.key)"
       >
-        <AppIcon name="close" class="size-3.5" />
+        <AppIcon name="close" class="size-3" />
       </button>
     </template>
   </PanelListRow>

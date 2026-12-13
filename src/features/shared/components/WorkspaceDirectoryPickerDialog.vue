@@ -41,25 +41,25 @@
           <div class="flex items-center gap-0.5 rounded-box border border-base-300 p-0.5">
             <button
               type="button"
-              class="btn btn-xs btn-square"
+              class="btn btn-xs btn-square h-6 w-6 min-h-6 px-0"
               :class="viewMode === 'list' ? 'btn-ghost bg-base-300' : 'btn-ghost'"
               :title="t('chat.directoryPicker.viewList')"
               :aria-label="t('chat.directoryPicker.viewList')"
               :aria-pressed="viewMode === 'list' ? 'true' : 'false'"
               @click="viewMode = 'list'"
             >
-              <AppIcon name="list" class="h-3.5 w-3.5" />
+              <AppIcon name="list" class="h-4 w-4" />
             </button>
             <button
               type="button"
-              class="btn btn-xs btn-square"
+              class="btn btn-xs btn-square h-6 w-6 min-h-6 px-0"
               :class="viewMode === 'grid' ? 'btn-ghost bg-base-300' : 'btn-ghost'"
               :title="t('chat.directoryPicker.viewGrid')"
               :aria-label="t('chat.directoryPicker.viewGrid')"
               :aria-pressed="viewMode === 'grid' ? 'true' : 'false'"
               @click="viewMode = 'grid'"
             >
-              <AppIcon name="layout-grid" class="h-3.5 w-3.5" />
+              <AppIcon name="layout-grid" class="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -67,43 +67,43 @@
         <div class="flex items-center gap-1">
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square"
+            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
             :disabled="!canGoBack || loading"
             :title="t('chat.directoryPicker.back')"
             :aria-label="t('chat.directoryPicker.back')"
             @click="goBack"
           >
-            <AppIcon name="arrow-left" class="h-3.5 w-3.5" />
+            <AppIcon name="arrow-left" class="h-4 w-4" />
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square"
+            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
             :disabled="!canGoForward || loading"
             :title="t('chat.directoryPicker.forward')"
             :aria-label="t('chat.directoryPicker.forward')"
             @click="goForward"
           >
-            <AppIcon name="arrow-right" class="h-3.5 w-3.5" />
+            <AppIcon name="arrow-right" class="h-4 w-4" />
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square"
+            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
             :disabled="loading || !parentPath"
             :title="t('chat.directoryPicker.up')"
             :aria-label="t('chat.directoryPicker.up')"
             @click="onUp"
           >
-            <AppIcon name="arrow-up" class="h-3.5 w-3.5" />
+            <AppIcon name="arrow-up" class="h-4 w-4" />
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square"
+            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
             :disabled="loading"
             :title="t('chat.directoryPicker.refresh')"
             :aria-label="t('chat.directoryPicker.refresh')"
             @click="onRefresh"
           >
-            <AppIcon name="refresh-cw" class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+            <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': loading }" />
           </button>
           <BreadcrumbAddressBar
             class="min-w-0 flex-1"
@@ -144,7 +144,7 @@
                     v-for="item in filteredDirectories"
                     :key="item.path"
                     type="button"
-                    class="flex w-[96px] flex-col items-center gap-1 rounded-box border border-transparent px-2 py-2.5 text-center hover:border-base-300 hover:bg-base-300/40"
+                    class="flex w-[96px] flex-col items-center gap-1 rounded-box px-2 py-2.5 text-center hover:bg-base-300/40"
                     :title="item.path"
                     @click="onEntryClick(item.path)"
                   >

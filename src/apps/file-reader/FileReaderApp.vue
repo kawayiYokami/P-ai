@@ -1,7 +1,7 @@
 <template>
   <div class="relative flex h-screen min-h-0 flex-col bg-base-100 text-base-content">
     <header class="flex h-10 shrink-0 items-end gap-2 bg-base-200 px-2" data-tauri-drag-region>
-      <button class="btn btn-ghost btn-sm shrink-0" type="button" :title="t('fileReader.openFile')" @click.stop="pickFile">
+      <button class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0" type="button" :title="t('fileReader.openFile')" @click.stop="pickFile">
         <AppIcon name="file-plus" class="h-4 w-4" />
       </button>
       <div class="flex min-w-0 flex-1 items-end gap-1 overflow-hidden" data-tauri-drag-region>
@@ -23,22 +23,22 @@
           <span class="min-w-0 flex-1 truncate font-medium">{{ tab.title }}</span>
           <button
             type="button"
-            class="btn btn-ghost btn-xs h-5 min-h-5 w-5 p-0 opacity-60 hover:opacity-100"
+            class="btn btn-ghost btn-xs h-6 min-h-6 w-6 px-0 opacity-60 hover:opacity-100"
             :title="t('fileReader.close')"
             @click.stop="fileReaderPanelRef?.closeTab(tab.path)"
           >
-            <AppIcon name="close" class="h-3.5 w-3.5" />
+            <AppIcon name="close" class="h-3 w-3" />
           </button>
         </div>
       </div>
-      <button class="btn btn-ghost btn-sm shrink-0" type="button" title="最小化" @click.stop="minimizeWindow">
-        <AppIcon name="minus" class="h-3.5 w-3.5" />
+      <button class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0" type="button" title="最小化" @click.stop="minimizeWindow">
+        <AppIcon name="minus" class="h-4 w-4" />
       </button>
-      <button class="btn btn-ghost btn-sm shrink-0" type="button" :title="maximized ? '还原窗口' : '最大化'" @click.stop="toggleMaximizeWindow">
-        <AppIcon name="square" class="h-3.5 w-3.5" />
+      <button class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0" type="button" :title="maximized ? '还原窗口' : '最大化'" @click.stop="toggleMaximizeWindow">
+        <AppIcon name="square" class="h-4 w-4" />
       </button>
-      <button class="btn btn-sm btn-ghost shrink-0 hover:bg-error" type="button" :title="t('fileReader.close')" @click.stop="closeWindow">
-        <AppIcon name="close" class="h-3.5 w-3.5" />
+      <button class="btn btn-sm btn-ghost h-8 min-h-8 w-8 shrink-0 px-0 hover:bg-error" type="button" :title="t('fileReader.close')" @click.stop="closeWindow">
+        <AppIcon name="close" class="h-4 w-4" />
       </button>
     </header>
 

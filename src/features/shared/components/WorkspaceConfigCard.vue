@@ -5,7 +5,7 @@
       <EcallDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" root-class="min-w-[180px] flex-1" panel-class="w-full">
         <template #trigger="{ toggle, open }">
           <div class="flex h-9 w-full items-center gap-1 rounded-field border border-base-content/10 bg-base-100 pl-3.5 pr-1">
-            <AppIcon name="folder-open" class="h-3.5 w-3.5 shrink-0 text-base-content/45" />
+            <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
             <button
               type="button"
               class="min-w-0 flex-1 cursor-pointer text-left text-xs font-medium text-base-content outline-none"
@@ -17,23 +17,23 @@
               </span>
             </button>
             <AppIcon name="chevron-down"
-              class="pointer-events-none h-3.5 w-3.5 shrink-0 text-base-content/45 transition-transform"
+              class="pointer-events-none h-3 w-3 shrink-0 text-base-content/45 transition-transform"
               :class="open ? 'rotate-180' : ''"
             />
             <button
               type="button"
-              class="btn btn-ghost btn-circle btn-sm shrink-0 text-base-content/55"
+              class="btn btn-ghost btn-circle btn-sm h-8 w-8 min-h-8 shrink-0 px-0 text-base-content/55"
               :title="t('common.browse')"
               @click.stop="openMainDirectoryPicker"
             >
-              <AppIcon name="folder-search" class="h-3.5 w-3.5" />
+              <AppIcon name="folder-search" class="h-4 w-4" />
             </button>
           </div>
         </template>
         <template #default="{ close }">
           <div class="border-b border-base-300/70 p-1.5">
             <label class="flex items-center gap-1.5 rounded-field bg-base-200/60 px-2 py-1.5">
-              <AppIcon name="search" class="h-3.5 w-3.5 shrink-0 text-base-content/40" />
+              <AppIcon name="search" class="h-3 w-3 shrink-0 text-base-content/40" />
               <input
                 v-model="mainOptionQuery"
                 type="text"
@@ -47,7 +47,7 @@
               v-for="option in filteredMainWorkspaceOptions"
               :key="option.path"
               type="button"
-              class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
+              class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
               :class="isSamePath(option.path, mainPath)
                 ? 'bg-base-200 font-medium'
                 : 'hover:bg-base-300/70'"
@@ -57,7 +57,7 @@
               <span class="min-w-0 flex-1 truncate">{{ option.name }}</span>
               <AppIcon name="check"
                 v-if="isSamePath(option.path, mainPath)"
-                class="h-3.5 w-3.5 shrink-0 text-primary"
+                class="h-3 w-3 shrink-0 text-primary"
               />
             </button>
             <div v-if="filteredMainWorkspaceOptions.length === 0" class="px-2.5 py-2 text-xs text-base-content/45">
@@ -68,15 +68,15 @@
           <div class="border-t border-base-300/70 p-1">
             <button
               type="button"
-              class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
+              class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
               :class="isAssistantSpaceSelected ? 'bg-base-200 font-medium' : 'hover:bg-base-300/70'"
               @click="handleMainSelect('', close)"
             >
-              <AppIcon name="home" class="h-3.5 w-3.5 shrink-0 text-base-content/45" />
+              <AppIcon name="home" class="h-4 w-4 shrink-0 text-base-content/45" />
               <span class="min-w-0 flex-1 truncate">{{ t("chat.workspacePickerNoProject") }}</span>
               <AppIcon name="check"
                 v-if="isAssistantSpaceSelected"
-                class="h-3.5 w-3.5 shrink-0 text-primary"
+                class="h-3 w-3 shrink-0 text-primary"
               />
             </button>
           </div>
@@ -106,7 +106,7 @@
               :title="t('chat.workspaceWorktreeLabel') + ': ' + (displayWorktreeName || t('chat.workspaceWorktreePlaceholder'))"
               @click="toggle"
             >
-              <AppIcon name="git-fork" class="h-3.5 w-3.5 shrink-0 text-base-content/45" />
+              <AppIcon name="git-fork" class="h-4 w-4 shrink-0 text-base-content/45" />
               <span class="shrink-0 text-caption font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceWorktreeLabel") }}
               </span>
@@ -125,7 +125,7 @@
                 v-for="entry in worktreeEntries"
                 :key="entry.path"
                 type="button"
-                class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
+                class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
                 :class="isWorktreeEntrySelected(entry)
                   ? 'bg-base-200 font-medium'
                   : 'hover:bg-base-300/70'"
@@ -139,15 +139,15 @@
                 </span>
                 <AppIcon name="check"
                   v-if="isWorktreeEntrySelected(entry)"
-                  class="h-3.5 w-3.5 shrink-0 text-primary"
+                  class="h-3 w-3 shrink-0 text-primary"
                 />
               </button>
               <button
                 type="button"
-                class="flex w-full items-center gap-2 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-300/70"
+                class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-300/70"
                 @click="handleNewWorktree(close)"
               >
-                <AppIcon name="folder-plus" class="h-3.5 w-3.5 shrink-0 opacity-60" />
+                <AppIcon name="folder-plus" class="h-4 w-4 shrink-0 opacity-60" />
                 <span class="min-w-0 flex-1 truncate">{{ t("chat.worktreeNew") }}</span>
               </button>
             </OverlayScrollArea>
@@ -175,7 +175,7 @@
               :title="t('chat.workspaceBranchLabel') + ': ' + (displayBranchName || t('chat.workspaceBranchPlaceholder'))"
               @click="toggle"
             >
-              <AppIcon name="git-branch" class="h-3.5 w-3.5 shrink-0 text-base-content/45" />
+              <AppIcon name="git-branch" class="h-4 w-4 shrink-0 text-base-content/45" />
               <span class="shrink-0 text-caption font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceBranchLabel") }}
               </span>
@@ -202,12 +202,12 @@
                     <span class="min-w-0 truncate font-medium opacity-60">{{ row.node.data.text }}</span>
                   </template>
                   <template v-else-if="row.node.data.kind === 'folder'">
-                    <AppIcon name="folder" class="h-3.5 w-3.5 shrink-0 opacity-60" />
+                    <AppIcon name="folder" class="h-3 w-3 shrink-0 opacity-60" />
                     <span class="min-w-0 flex-1 truncate font-medium opacity-70">{{ row.node.data.name }}</span>
                   </template>
                   <template v-else>
                     <AppIcon name="git-branch"
-                      class="h-3.5 w-3.5 shrink-0"
+                      class="h-3 w-3 shrink-0"
                       :class="row.node.data.isCurrent ? 'text-primary' : 'opacity-60'"
                     />
                     <span class="min-w-0 flex-1 truncate" :class="row.node.data.disabled ? 'opacity-40' : ''">
@@ -223,7 +223,7 @@
                     <span v-else-if="row.node.data.timeText" class="shrink-0 text-caption opacity-50">
                       {{ row.node.data.timeText }}
                     </span>
-                    <AppIcon name="check" v-if="row.node.data.isSelected" class="h-3.5 w-3.5 shrink-0 text-primary" />
+                    <AppIcon name="check" v-if="row.node.data.isSelected" class="h-3 w-3 shrink-0 text-primary" />
                   </template>
                 </template>
               </GitTree>
@@ -264,7 +264,7 @@
           <span class="max-w-[10rem] truncate font-medium text-base-content">{{ secondaryDisplayName(secPath) }}</span>
           <button
             type="button"
-            class="btn btn-ghost btn-xs btn-circle h-5 w-5 min-h-0 p-0 text-base-content/40 hover:text-error"
+            class="btn btn-ghost btn-xs btn-circle h-6 w-6 min-h-6 px-0 text-base-content/40 hover:text-error"
             :title="t('common.delete')"
             @click="emit('removeSecondary', secPath)"
           >
@@ -353,7 +353,7 @@
                     @click="toggle"
                   >
                     <span class="min-w-0 truncate">{{ newWorktreeBase || "—" }}</span>
-                    <AppIcon name="chevron-down" class="size-3.5 shrink-0 opacity-50" />
+                    <AppIcon name="chevron-down" class="size-3 shrink-0 opacity-50" />
                   </button>
                 </template>
                 <template #default>

@@ -16,13 +16,13 @@
         </template>
         <!-- 目录（名字里按 / 折叠出的分组） -->
         <template v-else-if="row.node.data.kind === 'folder'">
-          <AppIcon name="folder" class="h-3.5 w-3.5 shrink-0 opacity-60" />
+          <AppIcon name="folder" class="h-3 w-3 shrink-0 opacity-60" />
           <span class="min-w-0 flex-1 truncate font-medium opacity-70">{{ row.node.data.name }}</span>
         </template>
         <!-- 本地分支 -->
         <template v-else-if="row.node.data.kind === 'branch'">
           <AppIcon name="git-branch"
-            class="h-3.5 w-3.5 shrink-0"
+            class="h-3 w-3 shrink-0"
             :class="isSelectMode
               ? (isSelected(row.node.data.branch.name)
                   ? 'text-primary'
@@ -48,7 +48,7 @@
             >
               {{ t("gitPanel.worktreeOccupied") }}
             </span>
-            <AppIcon name="check" v-else-if="isSelected(row.node.data.branch.name)" class="h-3.5 w-3.5 shrink-0 text-primary" />
+            <AppIcon name="check" v-else-if="isSelected(row.node.data.branch.name)" class="h-3 w-3 shrink-0 text-primary" />
           </template>
           <template v-else>
             <span
@@ -73,7 +73,7 @@
           >
             {{ row.node.data.branch.name }}
           </span>
-          <AppIcon name="check" v-if="isSelectMode && isSelected(row.node.data.branch.name)" class="h-3.5 w-3.5 shrink-0 text-primary" />
+          <AppIcon name="check" v-if="isSelectMode && isSelected(row.node.data.branch.name)" class="h-3 w-3 shrink-0 text-primary" />
         </template>
       </template>
     </GitTree>

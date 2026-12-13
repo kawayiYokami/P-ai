@@ -34,7 +34,7 @@
               :disabled="reposLoading || busy"
               @click="refreshRepos"
             >
-              <AppIcon name="refresh-cw" class="h-3.5 w-3.5" :class="{ 'animate-spin': reposLoading }" />
+              <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': reposLoading }" />
             </button>
           </template>
         </GitSectionBar>
@@ -110,8 +110,8 @@
               :disabled="busy"
               @click="toggleChangesViewMode"
             >
-              <AppIcon name="list-tree" v-if="changesViewMode === 'tree'" class="h-3.5 w-3.5" />
-              <AppIcon name="rows" v-else class="h-3.5 w-3.5" />
+              <AppIcon name="list-tree" v-if="changesViewMode === 'tree'" class="h-4 w-4" />
+              <AppIcon name="rows" v-else class="h-4 w-4" />
             </button>
             <button
               type="button"
@@ -120,7 +120,7 @@
               :disabled="busy"
               @click="refreshChanges"
             >
-              <AppIcon name="refresh-cw" class="h-3.5 w-3.5" :class="{ 'animate-spin': changesRefreshing }" />
+              <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': changesRefreshing }" />
             </button>
           </template>
         </GitSectionBar>
@@ -213,7 +213,7 @@
         <GitSectionBar v-model="historyCollapsed">
           <template #default>
             <span v-if="historyCollapsed" class="flex items-center gap-1.5 text-xs font-medium opacity-70">
-              <AppIcon :name="activeHistoryTab.icon" class="h-3.5 w-3.5 shrink-0 opacity-60" />
+              <AppIcon :name="activeHistoryTab.icon" class="h-3 w-3 shrink-0 opacity-60" />
               <span class="truncate">{{ activeHistoryTab.label }}</span>
             </span>
           </template>
@@ -225,7 +225,7 @@
               :disabled="busy"
               @click="toggleBranchPicker"
             >
-              <AppIcon name="git-branch" class="h-3.5 w-3.5 shrink-0 opacity-70" />
+              <AppIcon name="git-branch" class="h-4 w-4 shrink-0 opacity-70" />
               <span class="min-w-0 max-w-28 truncate">{{ currentBranch || t('gitPanel.detachedHead') }}</span>
               <AppIcon name="chevron-up" class="h-3 w-3 shrink-0 opacity-50" :class="{ 'rotate-180': !branchPickerOpen }" />
             </button>
@@ -240,12 +240,12 @@
                   </template>
                   <!-- 目录（名字里按 / 折叠出的分组） -->
                   <template v-else-if="row.node.data.kind === 'folder'">
-                    <AppIcon name="folder" class="h-3.5 w-3.5 shrink-0 opacity-60" />
+                    <AppIcon name="folder" class="h-3 w-3 shrink-0 opacity-60" />
                     <span class="min-w-0 flex-1 truncate font-medium opacity-70">{{ row.node.data.name }}</span>
                   </template>
                   <!-- 本地分支 -->
                   <template v-else-if="row.node.data.kind === 'branch'">
-                    <AppIcon name="git-branch" class="h-3.5 w-3.5 shrink-0" :class="row.node.data.branch.isCurrent ? 'text-primary' : 'opacity-60'" />
+                    <AppIcon name="git-branch" class="h-3 w-3 shrink-0" :class="row.node.data.branch.isCurrent ? 'text-primary' : 'opacity-60'" />
                     <span class="min-w-0 flex-1 truncate">{{ row.node.data.branch.name }}</span>
                     <span v-if="row.node.data.branch.isCurrent" class="shrink-0 opacity-50">{{ t('gitPanel.current') }}</span>
                   </template>
@@ -258,16 +258,16 @@
               </GitTree>
             </div>
             <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.refresh')" :disabled="busy" @click="refreshHistory">
-              <AppIcon name="refresh-cw" class="h-3.5 w-3.5" :class="{ 'animate-spin': busy }" />
+              <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': busy }" />
             </button>
             <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.sync')" :disabled="busy" @click="runSync">
-              <AppIcon name="cloud-sync" class="h-3.5 w-3.5" :class="{ 'animate-spin': busy }" />
+              <AppIcon name="cloud-sync" class="h-4 w-4" :class="{ 'animate-spin': busy }" />
             </button>
             <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.pull')" :disabled="busy" @click="runPull">
-              <AppIcon name="arrow-down-to-line" class="h-3.5 w-3.5" />
+              <AppIcon name="arrow-down-to-line" class="h-4 w-4" />
             </button>
             <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.push')" :disabled="busy" @click="runPush">
-              <AppIcon name="arrow-up-from-line" class="h-3.5 w-3.5" />
+              <AppIcon name="arrow-up-from-line" class="h-4 w-4" />
             </button>
           </template>
         </GitSectionBar>
@@ -310,11 +310,11 @@
                     >+{{ row.node.data.hiddenRefs.length }}</span>
                     <button
                       type="button"
-                      class="btn btn-ghost btn-xs h-5 min-h-5 w-5 shrink-0 px-0"
+                      class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0"
                       :title="t('gitPanel.moreActions')"
                       @click.stop="openCommitMenu(row.node.data.entry, $event)"
                     >
-                      <AppIcon name="more-horizontal" class="h-3.5 w-3.5" />
+                      <AppIcon name="more-horizontal" class="h-4 w-4" />
                     </button>
                   </template>
                   <!-- 子节点：查看全部更改 -->
@@ -326,7 +326,7 @@
                       :disabled="busy"
                       @click.stop="openCommitAllDiff(row.node.data.hash)"
                     >
-                      <AppIcon name="files" class="h-3 w-3 shrink-0" />
+                      <AppIcon name="files" class="h-4 w-4 shrink-0" />
                       <span class="min-w-0 truncate">{{ t('gitPanel.viewCommitChanges') }}</span>
                     </button>
                   </template>
@@ -391,11 +391,11 @@
                     <span class="min-w-0 flex-1 truncate opacity-80">{{ row.node.data.stash.message }}</span>
                     <button
                       type="button"
-                      class="btn btn-ghost btn-xs h-5 min-h-5 w-5 shrink-0 px-0"
+                      class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0"
                       :title="t('gitPanel.moreActions')"
                       @click.stop="openStashMenu(row.node.data.stash, $event)"
                     >
-                      <AppIcon name="more-horizontal" class="h-3.5 w-3.5" />
+                      <AppIcon name="more-horizontal" class="h-4 w-4" />
                     </button>
                   </template>
                   <!-- 子节点：加载中 -->
@@ -431,7 +431,7 @@
                 @keydown.enter="runBranchCreate"
               />
               <button type="button" class="btn btn-sm" :disabled="busy || !newBranchName.trim()" @click="runBranchCreate">
-                <AppIcon name="plus" class="h-3.5 w-3.5" />
+                <AppIcon name="plus" class="h-4 w-4" />
               </button>
             </div>
             <div ref="branchesScroller" class="git-panel-scroller min-h-0 flex-1 overflow-y-auto">
@@ -443,12 +443,12 @@
                   </template>
                   <!-- 目录（名字里按 / 折叠出的分组） -->
                   <template v-else-if="row.node.data.kind === 'folder'">
-                    <AppIcon name="folder" class="h-3.5 w-3.5 shrink-0 opacity-60" />
+                    <AppIcon name="folder" class="h-3 w-3 shrink-0 opacity-60" />
                     <span class="min-w-0 flex-1 truncate font-medium opacity-70">{{ row.node.data.name }}</span>
                   </template>
                   <!-- 本地分支 -->
                   <template v-else-if="row.node.data.kind === 'branch'">
-                    <AppIcon name="git-branch" class="h-3.5 w-3.5 shrink-0" :class="row.node.data.branch.isCurrent ? 'text-primary' : 'opacity-60'" />
+                    <AppIcon name="git-branch" class="h-3 w-3 shrink-0" :class="row.node.data.branch.isCurrent ? 'text-primary' : 'opacity-60'" />
                     <span class="min-w-0 truncate">{{ row.node.data.label }}</span>
                     <!-- 相对上游的领先/落后状态（↑↓ + 颜色），tooltip 给完整描述 -->
                     <span v-if="branchSyncText(row.node.data.branch).up || branchSyncText(row.node.data.branch).down || row.node.data.branch.upstreamMissing" class="shrink-0 inline-flex items-center gap-0.5" :class="branchSyncClass(row.node.data.branch)" :title="branchSyncTitle(row.node.data.branch)">
@@ -459,8 +459,8 @@
                       <AppIcon name="triangle-alert" v-if="row.node.data.branch.upstreamMissing" class="h-3 w-3" />
                     </span>
                     <span class="shrink-0 text-caption opacity-45">{{ formatRecentRelativeTime(row.node.data.branch.committerDate, relativeNowTick, t) }}</span>
-                    <button v-if="!row.node.data.branch.isCurrent" type="button" class="btn btn-ghost btn-xs ml-auto h-4 min-h-4 w-4 shrink-0 px-0 opacity-70 hover:opacity-100" :title="t('gitPanel.checkoutBranch')" :disabled="busy" @click.stop="runCheckoutBranch(row.node.data.branch.name)">
-                      <AppIcon name="arrow-right-left" class="h-3 w-3" />
+                    <button v-if="!row.node.data.branch.isCurrent" type="button" class="btn btn-ghost btn-xs ml-auto h-6 min-h-6 w-6 shrink-0 px-0 opacity-70 hover:opacity-100" :title="t('gitPanel.checkoutBranch')" :disabled="busy" @click.stop="runCheckoutBranch(row.node.data.branch.name)">
+                      <AppIcon name="arrow-right-left" class="h-4 w-4" />
                     </button>
                   </template>
                   <!-- 远程分支 -->
@@ -468,8 +468,8 @@
                     <AppIcon name="cloud" class="h-3 w-3 shrink-0 opacity-60" />
                     <span class="min-w-0 truncate">{{ row.node.data.label }}</span>
                     <span class="shrink-0 text-caption opacity-45">{{ formatRecentRelativeTime(row.node.data.branch.committerDate, relativeNowTick, t) }}</span>
-                    <button type="button" class="btn btn-ghost btn-xs ml-auto h-4 min-h-4 w-4 shrink-0 px-0 opacity-70 hover:opacity-100" :title="t('gitPanel.checkoutBranch')" :disabled="busy" @click.stop="runCheckoutBranch(row.node.data.branch.name)">
-                      <AppIcon name="arrow-right-left" class="h-3 w-3" />
+                    <button type="button" class="btn btn-ghost btn-xs ml-auto h-6 min-h-6 w-6 shrink-0 px-0 opacity-70 hover:opacity-100" :title="t('gitPanel.checkoutBranch')" :disabled="busy" @click.stop="runCheckoutBranch(row.node.data.branch.name)">
+                      <AppIcon name="arrow-right-left" class="h-4 w-4" />
                     </button>
                   </template>
                   <!-- 远程 URL -->
@@ -494,11 +494,11 @@
             v-for="item in gitPanelTabs"
             :key="item.key"
             type="button"
-            class="btn btn-ghost btn-xs h-6 min-h-6 flex-1 justify-center gap-1 px-1 font-medium"
+            class="btn btn-ghost btn-xs h-6 min-h-6 flex-1 justify-center gap-1.5 px-1 font-medium"
             :class="activeGitTab === item.key ? 'bg-base-100 text-primary shadow-sm' : 'text-base-content/60 hover:bg-base-300/40'"
             @click="selectGitTab(item.key)"
           >
-              <AppIcon :name="item.icon" class="h-3.5 w-3.5" />
+              <AppIcon :name="item.icon" class="h-4 w-4" />
               <span class="truncate">{{ item.label }}</span>
             </button>
           </div>
@@ -522,18 +522,18 @@
           <div class="mt-0.5">{{ commitCard.entry.date }}</div>
         </div>
         <div class="flex flex-wrap gap-1 border-t border-base-300 px-2 py-2">
-          <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 gap-1 font-mono" @click="copyCommitHash">
-            <AppIcon name="copy" class="h-3 w-3" />
+          <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 gap-1.5 font-mono" @click="copyCommitHash">
+            <AppIcon name="copy" class="h-4 w-4" />
             {{ commitCard.entry.shortHash }}
           </button>
-          <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 gap-1" @click="copyCommitMessage">
-            <AppIcon name="copy" class="h-3 w-3" />
+          <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 gap-1.5" @click="copyCommitMessage">
+            <AppIcon name="copy" class="h-4 w-4" />
             {{ t('gitPanel.copyMessage') }}
           </button>
         </div>
         <div class="flex flex-col gap-1 border-t border-base-300 px-2 py-2">
           <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 justify-start gap-1.5 px-2" @click="createBranchFromCommit">
-            <AppIcon name="git-branch" class="h-3 w-3" />
+            <AppIcon name="git-branch" class="h-4 w-4" />
             <span class="truncate">{{ t('gitPanel.createBranchFromCommit') }}</span>
           </button>
           <button
@@ -542,7 +542,7 @@
             class="btn btn-ghost btn-xs h-6 min-h-6 justify-start gap-1.5 px-2"
             @click="resetSoftCommit"
           >
-            <AppIcon name="undo" class="h-3 w-3" />
+            <AppIcon name="undo" class="h-4 w-4" />
             <span class="truncate">{{ t('gitPanel.resetSoftCommit') }}</span>
           </button>
         </div>
@@ -559,17 +559,17 @@
       >
         <div class="flex flex-col gap-1 border-b border-base-300 px-2 py-2">
           <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 justify-start gap-1.5 px-2" :disabled="busy" @click="stashApplyFromMenu">
-            <AppIcon name="upload" class="h-3 w-3" />
+            <AppIcon name="upload" class="h-4 w-4" />
             <span class="truncate">{{ t('gitPanel.stashApply') }}</span>
           </button>
           <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 justify-start gap-1.5 px-2" :disabled="busy" @click="stashPopFromMenu">
-            <AppIcon name="upload" class="h-3 w-3" />
+            <AppIcon name="upload" class="h-4 w-4" />
             <span class="truncate">{{ t('gitPanel.stashPop') }}</span>
           </button>
         </div>
         <div class="flex flex-col gap-1 px-2 py-2">
           <button type="button" class="btn btn-ghost btn-xs h-6 min-h-6 justify-start gap-1.5 px-2 text-error" :disabled="busy" @click="stashDropFromMenu">
-            <AppIcon name="trash" class="h-3 w-3" />
+            <AppIcon name="trash" class="h-4 w-4" />
             <span class="truncate">{{ t('gitPanel.stashDrop') }}</span>
           </button>
         </div>
