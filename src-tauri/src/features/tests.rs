@@ -670,7 +670,14 @@
             .expect("persist conversation");
 
         // 只换模型：档位不动。
-        set_conversation_external_model_inner(&state, &conversation.id, Some("new-model"), None, false)
+        test_runtime()
+            .block_on(set_conversation_external_model_inner(
+                &state,
+                &conversation.id,
+                Some("new-model"),
+                None,
+                false,
+            ))
             .expect("写会话模型");
         let binding =
             read_conversation_external_binding(&state, &conversation.id).expect("仍是外部会话");
@@ -687,20 +694,58 @@
         );
 
         // 显式要求改档位：这次才真的写进去。
-        set_conversation_external_model_inner(
-            &state,
-            &conversation.id,
-            Some("new-model"),
-            Some("low"),
-            true,
-        )
-        .expect("写会话档位");
+        test_runtime()
+            .block_on(set_conversation_external_model_inner(
+                &state,
+                &conversation.id,
+                Some("new-model"),
+                Some("low"),
+                true,
+            ))
+            .expect("写会话档位");
         let binding =
             read_conversation_external_binding(&state, &conversation.id).expect("仍是外部会话");
         assert_eq!(
             binding.thinking_level.as_deref(),
             Some("low"),
             "显式要求改档位时才覆盖"
+        );
+    }
+
+    /// 换绑只在换了程序时清旧对端会话：只换模型时同一程序，旧续接继续用。
+    #[test]
+    fn rebind_only_clears_the_session_when_the_program_changes() {
+        let mut stored = ExternalAgentBinding {
+            backend: "claude".to_string(),
+            program: Some("claude".to_string()),
+            cwd: None,
+            session_id: Some("ses-old".to_string()),
+            model: None,
+            thinking_level: None,
+        };
+        let mut fresh = ExternalAgentBinding {
+            session_id: None,
+            ..stored.clone()
+        };
+        assert_eq!(
+            stale_session_for_rebind(&stored, &fresh),
+            None,
+            "只换模型不算换程序，旧会话继续续接"
+        );
+
+        fresh.backend = "copilot".to_string();
+        fresh.program = Some("copilot".to_string());
+        assert_eq!(
+            stale_session_for_rebind(&stored, &fresh).as_deref(),
+            Some("ses-old"),
+            "换了程序后旧续接在新程序上没有意义，要请旧程序清掉"
+        );
+
+        stored.session_id = None;
+        assert_eq!(
+            stale_session_for_rebind(&stored, &fresh),
+            None,
+            "没有续接 id 就没有要清的对端会话"
         );
     }
 

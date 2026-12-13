@@ -355,16 +355,13 @@ async fn set_conversation_external_model(
     state: State<'_, AppState>,
 ) -> Result<(), ExternalAgentModelError> {
     let app_state = state.inner().clone();
-    // 命中=conversation_service_v2：读会话元数据再写回（落盘）。
-    offload_blocking_with_error("set_conversation_external_model", move || {
-        set_conversation_external_model_inner(
-            &app_state,
-            &conversation_id,
-            model.as_deref(),
-            thinking_level.as_deref(),
-            update_thinking_level.unwrap_or(false),
-        )
-    })
+    set_conversation_external_model_inner(
+        &app_state,
+        &conversation_id,
+        model.as_deref(),
+        thinking_level.as_deref(),
+        update_thinking_level.unwrap_or(false),
+    )
     .await
 }
 
@@ -387,7 +384,10 @@ struct SetConversationExternalModelInput {
 /// 档位单独用一个开关控制：`update_thinking_level = false` 表示**不动**会话里现有的档位。
 /// 这条开关不是多余的——输入区的模型选择器不提供档位入口，切换模型时若把档位一并写成
 /// `None`，人物上配的档位（如 high）就会在换模型时被静默清掉，下一轮变成外部智能体默认。
-fn set_conversation_external_model_inner(
+///
+/// 人格上换了程序时旧绑定连同续接 id 一起被丢弃：丢弃之前先请旧程序清掉那条对端会话，
+/// 否则它就变成没人认领的孤儿。清理失败只记日志，不阻断这次换绑。
+async fn set_conversation_external_model_inner(
     state: &AppState,
     conversation_id: &str,
     model: Option<&str>,
@@ -407,6 +407,68 @@ fn set_conversation_external_model_inner(
     let model = normalize(model);
     let thinking_level = normalize(thinking_level);
 
+    // 读会话元数据与人格配置要落盘（SQLite），放阻塞池；换绑判定也在这一步算完。
+    let plan_state = state.clone();
+    let plan_conversation = conversation_id.to_string();
+    let plan = offload_blocking_with_error("set_conversation_external_model_plan", move || {
+        plan_conversation_external_model_rebind(
+            &plan_state,
+            &plan_conversation,
+            model,
+            thinking_level,
+            update_thinking_level,
+        )
+    })
+    .await?;
+
+    // 旧续接 id 一写就被覆盖、再也找不回那条对端会话，所以先清远端再写新绑定。
+    if let Some((stale_binding, session_id)) = plan.stale_session.as_ref() {
+        delete_external_session_for_binding(conversation_id, stale_binding, session_id).await;
+    }
+
+    let write_state = state.clone();
+    let write_conversation = conversation_id.to_string();
+    let agent_id = plan.agent_id;
+    let next = plan.next;
+    offload_blocking_with_error("set_conversation_external_model_write", move || {
+        write_conversation_external_model(&write_state, &write_conversation, &agent_id, next)
+    })
+    .await
+}
+
+/// 换绑计划：写新绑定之前要知道这次会不会丢掉旧续接。
+struct ConversationExternalModelPlan {
+    agent_id: String,
+    next: ExternalAgentBinding,
+    /// 换了程序才会丢掉旧续接：`(旧绑定, 旧对端会话 id)`，旧绑定决定去问哪个程序清。
+    stale_session: Option<(ExternalAgentBinding, String)>,
+}
+
+/// 这次换绑会丢掉、且需要请旧程序清掉的对端会话 id。
+///
+/// 只换模型不算换程序（identity 一致），旧绑定原样保留，续接 id 跟着留下。
+fn stale_session_for_rebind(
+    stored: &ExternalAgentBinding,
+    fresh: &ExternalAgentBinding,
+) -> Option<String> {
+    if same_external_cli_identity(stored, fresh) {
+        return None;
+    }
+    stored
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+}
+
+fn plan_conversation_external_model_rebind(
+    state: &AppState,
+    conversation_id: &str,
+    model: Option<String>,
+    thinking_level: Option<String>,
+    update_thinking_level: bool,
+) -> Result<ConversationExternalModelPlan, ExternalAgentModelError> {
     let meta = conversation_service_v2().get_conversation_meta(state, conversation_id)?;
     let agent_id = meta.agent_id.trim().to_string();
     let agents = state_read_agents_cached(state)?;
@@ -418,9 +480,12 @@ fn set_conversation_external_model_inner(
         return Err(ExternalAgentModelError::NotExternalAgent { agent_id });
     };
     let fresh = binding_from_spec(spec);
+    let stale_session = meta.external_agent.as_ref().and_then(|stored| {
+        stale_session_for_rebind(stored, &fresh).map(|session_id| (stored.clone(), session_id))
+    });
     // 会话上记的执行者与人格现配是同一个外部智能体才沿用那份快照（续接 id 在里面）；
     // 人格上换过程序就按新配置重建，旧 session 在那个程序上没有意义。
-    let mut next = match meta.external_agent.clone() {
+    let mut next = match meta.external_agent {
         Some(stored) if same_external_cli_identity(&stored, &fresh) => stored,
         _ => fresh,
     };
@@ -428,6 +493,19 @@ fn set_conversation_external_model_inner(
     if update_thinking_level {
         next.thinking_level = thinking_level;
     }
+    Ok(ConversationExternalModelPlan {
+        agent_id,
+        next,
+        stale_session,
+    })
+}
+
+fn write_conversation_external_model(
+    state: &AppState,
+    conversation_id: &str,
+    agent_id: &str,
+    next: ExternalAgentBinding,
+) -> Result<(), ExternalAgentModelError> {
     conversation_service_v2().apply_external_metadata_patch(
         state,
         conversation_id,

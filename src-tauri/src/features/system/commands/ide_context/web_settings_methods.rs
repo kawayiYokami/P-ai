@@ -178,7 +178,7 @@ fn ide_chat_set_external_agent_model_for_web_settings(
 /// 改某条会话用的模型与思考档位：Web 端与桌面端同一条实现。
 ///
 /// 外部智能体的模型属于会话，这条命令只动这一条会话的记录；智能体上那份是默认值。
-fn ide_chat_set_conversation_external_model_for_web_settings(
+async fn ide_chat_set_conversation_external_model_for_web_settings(
     state: &AppState,
     params: Value,
 ) -> Result<Value, String> {
@@ -190,6 +190,7 @@ fn ide_chat_set_conversation_external_model_for_web_settings(
         input.thinking_level.as_deref(),
         input.update_thinking_level,
     )
+    .await
     .map_err(|err| err.to_string())?;
     ide_chat_serialize(())
 }

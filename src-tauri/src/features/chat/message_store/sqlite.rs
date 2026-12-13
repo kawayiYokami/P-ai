@@ -1336,38 +1336,6 @@ fn chat_metadata_store_list_chat_index_inner(
     Ok(Some(items))
 }
 
-/// 全部会话（含归档）上仍绑定的外部智能体会话 id。
-///
-/// 只读元数据，不碰消息正文。用来判断某个对端会话是否还被 PAI 续接。
-pub(super) fn chat_metadata_store_list_external_session_ids(
-    data_path: &PathBuf,
-) -> Result<Vec<String>, String> {
-    chat_metadata_store_with_library_read(data_path, || {
-        let conn = chat_metadata_store_open(data_path)?;
-        let mut stmt = conn
-            .prepare("SELECT metadata_json FROM conversation_metadata")
-            .map_err(|err| format!("准备读取 SQLite 会话元数据失败: {err}"))?;
-        let rows = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map_err(|err| format!("读取 SQLite 会话元数据失败: {err}"))?;
-        let mut session_ids = Vec::new();
-        for row in rows {
-            let raw = row.map_err(|err| format!("读取 SQLite 会话 metadata 失败: {err}"))?;
-            let payload = conversation_shard_meta_from_stored_json(&raw)
-                .map_err(|err| format!("解析 SQLite 会话 metadata 失败: {err}"))?;
-            if let Some(session_id) = payload
-                .external_agent()
-                .and_then(|binding| binding.session_id.as_deref())
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-            {
-                session_ids.push(session_id.to_string());
-            }
-        }
-        Ok(session_ids)
-    })
-}
-
 /// 全库检索用的会话视图：一次查询取回全部会话，供调用方在内存里按条件筛选。
 pub(super) struct ChatSearchConversationMeta {
     pub conversation_id: String,
