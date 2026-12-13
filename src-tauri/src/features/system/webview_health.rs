@@ -332,6 +332,9 @@ fn attach_webview_process_failed_monitor_windows(window: &tauri::WebviewWindow, 
     let label = window.label().to_string();
     let app_handle = app.clone();
     let register_label = label.clone();
+    // 系统缩放必须在进入 with_webview 之前取好：闭包运行在 UI 线程，
+    // 在闭包内再向窗口要尺寸容易与 WebView2 初始化互相等待。
+    let monitor_scale = window.scale_factor().unwrap_or(1.0);
     let result = window.with_webview(move |platform| {
         let environment = platform.environment();
         let runtime_version = read_webview_runtime_version(&environment);
@@ -342,6 +345,7 @@ fn attach_webview_process_failed_monitor_windows(window: &tauri::WebviewWindow, 
         log_webview_environment_footprint(&environment);
 
         let controller = platform.controller();
+        sync_controller_rasterization_scale(&controller, &register_label, monitor_scale);
         let core = match unsafe { controller.CoreWebView2() } {
             Ok(core) => core,
             Err(err) => {
@@ -379,6 +383,94 @@ fn attach_webview_process_failed_monitor_windows(window: &tauri::WebviewWindow, 
         runtime_log_warn(format!(
             "[系统] 挂载进程失败监控失败 窗口={label} 错误={err}"
         ));
+    }
+}
+
+/// 把 WebView2 的光栅化倍率对齐到「系统缩放 × 文本缩放」。
+///
+/// wry 创建 controller 时从不调用 SetRasterizationScale，WebView2 于是先按 1.0
+/// 光栅化、之后再异步补正，补正前的那一帧就是被宿主拉伸后的糊边；即便补正到
+/// 位，只要值与 WebView2 期望的「monitor scale × text scale」不一致，内容依然发糊。
+/// 见 WebView2Feedback #5329（倍率恒报 1.0）与 #3699（失陪即模糊）。
+#[cfg(target_os = "windows")]
+fn sync_controller_rasterization_scale(
+    controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller,
+    label: &str,
+    monitor_scale: f64,
+) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3;
+    use windows_core::Interface;
+
+    let base_scale = if monitor_scale.is_finite() && monitor_scale > 0.0 {
+        monitor_scale
+    } else {
+        1.0
+    };
+    let expected = base_scale * windows_text_scale_factor();
+
+    let Ok(controller3) = controller.cast::<ICoreWebView2Controller3>() else {
+        runtime_log_warn(format!(
+            "[系统] 光栅倍率对齐跳过 窗口={label} 原因=控制器不支持 Controller3"
+        ));
+        return;
+    };
+
+    let mut before = 0.0_f64;
+    if let Err(err) = unsafe { controller3.RasterizationScale(&mut before) } {
+        runtime_log_warn(format!(
+            "[系统] 读取光栅倍率失败 窗口={label} 错误={err}"
+        ));
+        return;
+    }
+
+    if (before - expected).abs() <= 1e-4 {
+        runtime_log_info(format!(
+            "[系统] 光栅倍率已对齐 窗口={label} 当前={before} 期望={expected}"
+        ));
+        return;
+    }
+
+    match unsafe { controller3.SetRasterizationScale(expected) } {
+        Ok(()) => runtime_log_info(format!(
+            "[系统] 光栅倍率已修正 窗口={label} 原值={before} 新值={expected} 系统缩放={base_scale}"
+        )),
+        Err(err) => runtime_log_warn(format!(
+            "[系统] 设置光栅倍率失败 窗口={label} 目标={expected} 错误={err}"
+        )),
+    }
+}
+
+/// 读取 Windows「设置 → 辅助功能 → 文本大小」的倍率（110 表示 1.1）。
+///
+/// WebView2 与 Chromium 都把这一项乘进整体倍率，它不属于 DPI 缩放，
+/// 因此不能从 GetDpiForWindow 一类 API 取到。
+#[cfg(target_os = "windows")]
+fn windows_text_scale_factor() -> f64 {
+    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::System::Registry::{
+        RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD,
+    };
+
+    let subkey: Vec<u16> = "Software\\Microsoft\\Accessibility\0".encode_utf16().collect();
+    let value_name: Vec<u16> = "TextScaleFactor\0".encode_utf16().collect();
+    let mut raw: u32 = 100;
+    let mut size = std::mem::size_of::<u32>() as u32;
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            subkey.as_ptr(),
+            value_name.as_ptr(),
+            RRF_RT_REG_DWORD,
+            std::ptr::null_mut(),
+            (&mut raw as *mut u32).cast(),
+            &mut size,
+        )
+    };
+
+    if status == ERROR_SUCCESS && (100..=225).contains(&raw) {
+        raw as f64 / 100.0
+    } else {
+        1.0
     }
 }
 
