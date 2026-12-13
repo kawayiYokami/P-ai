@@ -35,8 +35,8 @@
           :title="t('chat.conversationList')"
           @click.stop="emit('toggle-side-conversation-list')"
         >
-          <AppIcon name="panel-left-close" v-if="sideConversationListVisible" :size="16" stroke-width="1.5" />
-          <AppIcon name="panel-left" v-else :size="16" stroke-width="1.5" />
+          <AppIcon name="panel-left-close" v-if="sideConversationListVisible" :size="16" />
+          <AppIcon name="panel-left" v-else :size="16" />
         </button>
       </div>
     </div>
@@ -58,8 +58,8 @@
             :title="t('chat.conversationList')"
             @click.stop="emit('toggle-side-conversation-list')"
           >
-            <AppIcon name="panel-left-close" v-if="sideConversationListVisible" :size="16" stroke-width="1.5" />
-            <AppIcon name="panel-left" v-else :size="16" stroke-width="1.5" />
+            <AppIcon name="panel-left-close" v-if="sideConversationListVisible" :size="16" />
+            <AppIcon name="panel-left" v-else :size="16" />
           </button>
         </div>
         <button
@@ -67,7 +67,7 @@
           :title="t('chat.newConversation')"
           @click.stop="$emit('create-conversation')"
         >
-          <AppIcon name="square-pen" :size="16" stroke-width="1.5" />
+          <AppIcon name="square-pen" :size="16" />
         </button>
       </div>
 
@@ -153,8 +153,8 @@
         @mousedown.stop
         @click.stop="$emit('toggle-tool-review-panel')"
       >
-        <AppIcon name="panel-right-close" v-if="toolReviewPanelOpenVisible" :size="16" stroke-width="1.5" />
-        <AppIcon name="panel-right" v-else :size="16" stroke-width="1.5" />
+        <AppIcon name="panel-right-close" v-if="toolReviewPanelOpenVisible" :size="16" />
+        <AppIcon name="panel-right" v-else :size="16" />
       </button>
 
       <button
@@ -164,7 +164,7 @@
         @mousedown.stop
         @click.stop="$emit('open-settings')"
       >
-        <AppIcon name="settings" :size="16" stroke-width="1.5" />
+        <AppIcon name="settings" :size="16" />
       </button>
 
       <!--

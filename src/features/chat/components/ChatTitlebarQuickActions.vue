@@ -19,7 +19,7 @@
       :title="t('chat.titlebarQuickActions.fileManager')"
       @click.stop="emit('openFiles')"
     >
-      <AppIcon name="folders" :size="16" stroke-width="1.5" />
+      <AppIcon name="folders" :size="16" />
     </button>
 
     <button
@@ -30,7 +30,7 @@
       :title="t('chat.teamMember.blockTitle')"
       @click.stop="emit('openTeam')"
     >
-      <AppIcon name="users" :size="16" stroke-width="1.5" />
+      <AppIcon name="users" :size="16" />
     </button>
 
     <!-- 最右：左半颗按当前目标打开，右半颗下拉换目标。只出图标，目标名走 title 与下拉项 -->
@@ -60,14 +60,14 @@
             <AppIcon
               v-else-if="currentDirectoryOpenTarget.type === 'shell'"
               name="square-terminal"
-              class="shrink-0" :size="16" stroke-width="1.5"
+              class="shrink-0" :size="16"
             />
             <AppIcon
               v-else-if="currentDirectoryOpenTarget.type === 'vscode'"
               name="code"
-              class="shrink-0" :size="16" stroke-width="1.5"
+              class="shrink-0" :size="16"
             />
-            <AppIcon v-else name="folders" class="shrink-0" :size="16" stroke-width="1.5" />
+            <AppIcon v-else name="folders" class="shrink-0" :size="16" />
           </button>
           <button
             type="button"
