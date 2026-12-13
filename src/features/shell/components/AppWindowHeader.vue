@@ -173,7 +173,7 @@
       -->
       <div v-if="showWindowControls" class="flex h-full shrink-0 items-center">
         <button
-          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none border-0 px-0 hover:bg-base-300"
           :title="t('window.minimize')"
           @mousedown.stop
           @click.stop="$emit('minimize-window')"
@@ -182,7 +182,7 @@
           <AppIcon name="minus" class="h-4 w-4" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none border-0 px-0 hover:bg-base-300"
           :title="maximized ? t('window.restore') : t('window.maximize')"
           @mousedown.stop
           @click.stop="$emit('toggle-maximize-window')"
@@ -191,7 +191,7 @@
           <AppIcon name="square" class="h-4 w-4" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none border-0 px-0 hover:bg-[#e81123] hover:text-white"
           :title="closeTitle || t('common.close')"
           @mousedown.stop
           @click.stop="$emit('close-window')"
@@ -260,7 +260,7 @@
       <!-- 与 chat 视图同一套 Windows 式窗口按钮：46×40、零圆角、零间距、贴住右上角 -->
       <div v-if="showWindowControls" class="flex h-full shrink-0 items-center">
         <button
-          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none border-0 px-0 hover:bg-base-300"
           :title="t('window.minimize')"
           @click.stop="$emit('minimize-window')"
           :disabled="!windowReady"
@@ -268,7 +268,7 @@
           <AppIcon name="minus" class="h-4 w-4" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none border-0 px-0 hover:bg-base-300"
           :title="maximized ? t('window.restore') : t('window.maximize')"
           @click.stop="$emit('toggle-maximize-window')"
           :disabled="!windowReady"
@@ -276,7 +276,7 @@
           <AppIcon name="square" class="h-4 w-4" />
         </button>
         <button
-          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
+          class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none border-0 px-0 hover:bg-[#e81123] hover:text-white"
           :title="closeTitle || t('common.close')"
           @click.stop="$emit('close-window')"
           :disabled="!windowReady"
@@ -377,7 +377,7 @@ function handleRightPaneResizeStart(event: PointerEvent) {
 const localPathPickerAvailable = transportCapabilities.localPathPicker;
 
 const headerRootClass = computed(() => {
-  if (props.viewMode === "chat") return "shrink-0 relative z-40 grid h-11 min-h-11 items-center";
+  if (props.viewMode === "chat") return "shrink-0 relative z-40 grid h-10 min-h-10 items-center";
   if (props.overlay) {
     // 不占布局：绝对定位浮在内容之上，只有按钮组可交互，其余穿透给页面。
     // 注意不能同时留 relative/shrink-0：定位类互斥，留下的那个会把它重新塞回布局流。
