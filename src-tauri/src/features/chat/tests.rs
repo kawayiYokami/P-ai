@@ -14837,6 +14837,15 @@
             .expect("recruit member")
     }
 
+    /// `team_send` 是 async；同步测试统一从这里驱动，避免每处各起一个运行时。
+    fn builtin_team_send_sync(
+        state: &AppState,
+        session_id: &str,
+        args: TeamSendToolArgs,
+    ) -> Result<Value, String> {
+        test_runtime().block_on(builtin_team_send(state, session_id, args))
+    }
+
     // ==================== 队伍议题看板 ====================
 
     fn kanban_upsert_request(
@@ -15711,7 +15720,7 @@
         let issue = seed_kanban_issue(&state, &leader.id, "去查 A");
 
         // 完整显示名精确投递到第 2 个。
-        let sent = builtin_team_send(
+        let sent = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -15730,7 +15739,7 @@
         assert_eq!(sent["agentId"].as_str(), Some("agent-ext"));
 
         // 裸人格名有两名在队队员：判歧义并回候选，不投递。
-        let ambiguous = builtin_team_send(
+        let ambiguous = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -15750,7 +15759,7 @@
         );
 
         // 裸编号是全队编号的简写：`#2`/`2` 直接定位 number=2 的在队队员。
-        let bare = builtin_team_send(
+        let bare = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -15768,7 +15777,7 @@
         assert_eq!(bare["displayName"].as_str(), Some("worker #2"));
 
         // 编号不在队里时必须拒绝，不静默挑人、不退回按名字猜。
-        let missing_number = builtin_team_send(
+        let missing_number = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -16664,7 +16673,7 @@
         set_conversation_runtime_state_and_emit(&state, &member_id, MainSessionState::AssistantStreaming)
             .expect("mark member busy");
 
-        builtin_team_send(
+        builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -16763,7 +16772,7 @@
         set_conversation_runtime_state_and_emit(&state, &member_id, MainSessionState::AssistantStreaming)
             .expect("mark member busy");
 
-        builtin_team_send(
+        builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -17506,7 +17515,7 @@
         let leader = persist_team_leader(&state, "conversation-team-mail-blank-title");
         recruit_member(&state, &leader.id, "李工");
 
-        let err = builtin_team_send(
+        let err = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -17533,7 +17542,7 @@
         set_conversation_runtime_state_and_emit(&state, &member_id, MainSessionState::AssistantStreaming)
             .expect("mark member busy");
 
-        builtin_team_send(
+        builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -17607,7 +17616,7 @@
         set_conversation_runtime_state_and_emit(&state, &member_id, MainSessionState::AssistantStreaming)
             .expect("mark member busy");
 
-        builtin_team_send(
+        builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -17877,7 +17886,7 @@
         set_conversation_runtime_state_and_emit(&state, &member_id, MainSessionState::AssistantStreaming)
             .expect("mark member busy");
 
-        builtin_team_send(
+        builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -18301,7 +18310,7 @@
         set_conversation_runtime_state_and_emit(&state, &member_id, MainSessionState::AssistantStreaming)
             .expect("mark member busy");
 
-        builtin_team_send(
+        builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -18742,7 +18751,7 @@
         let output = recruit_member(&state, &leader.id, "李工");
         let member_id = output["conversationId"].as_str().expect("member id").to_string();
 
-        let sent = builtin_team_send(
+        let sent = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -18784,7 +18793,7 @@
         let issue = seed_kanban_issue(&state, &leader.id, "开工");
         assert_eq!(issue, 1, "第一条议题编号应为 1");
 
-        let sent = builtin_team_send(
+        let sent = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -18816,7 +18825,7 @@
         recruit_member(&state, &leader.id, "李工");
         let issue = seed_kanban_issue(&state, &leader.id, "开工");
 
-        let sent = builtin_team_send(
+        let sent = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -18847,7 +18856,7 @@
         let issue = seed_kanban_issue(&state, &leader.id, "开工");
         // 名册为空：send 拒绝，info 照常
         assert!(
-            builtin_team_send(
+            builtin_team_send_sync(
                 &state,
                 &team_session_id(&leader.id),
                 TeamSendToolArgs {
@@ -18865,7 +18874,7 @@
         );
         // 有名册后：send 照常按名册可用
         recruit_member(&state, &leader.id, "李工");
-        builtin_team_send(
+        builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
@@ -19002,7 +19011,7 @@
     fn send_leader_mail(state: &AppState, leader_id: &str, content: &str) -> String {
         // 派活必须挂议题：每次发信先建一条对应议题，别让 helper 把校验绕空。
         let issue = seed_kanban_issue(state, leader_id, "开工");
-        let output = builtin_team_send(
+        let output = builtin_team_send_sync(
             state,
             &team_session_id(leader_id),
             TeamSendToolArgs {

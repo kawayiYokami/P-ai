@@ -56,7 +56,7 @@
         let leader = persist_team_leader(&state, "conversation-team-plan-args");
         recruit_member(&state, &leader.id, "李工");
 
-        let misplaced = builtin_team_send(
+        let misplaced = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             send_args(
@@ -89,13 +89,17 @@
                 MainSessionState::AssistantStreaming;
         }
 
-        let sent = builtin_team_send(
+        let sent = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             send_args("李工", "整理接口清单", TeamSendContext::Fresh, None),
         )
         .expect("fresh 不带计划文件是合法用法");
         assert_eq!(sent["context"].as_str(), Some("fresh"));
+        assert!(
+            sent["contextNote"].is_null(),
+            "非外部智能体队员没有对端会话可清，回执不该多出清理说明：{sent}"
+        );
         assert!(
             sent["planPath"].is_null(),
             "没传计划文件时回执的 planPath 必须是 null：{sent}"
@@ -148,7 +152,7 @@
         let non_markdown = state.llm_workspace_path.join("plan-demo.txt");
         std::fs::write(&non_markdown, "计划正文").expect("write non-markdown plan");
         let non_markdown_text = non_markdown.to_string_lossy().to_string();
-        let err = builtin_team_send(
+        let err = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             send_args(
@@ -166,7 +170,7 @@
 
         let missing = state.llm_workspace_path.join("plan-missing.md");
         let missing_text = missing.to_string_lossy().to_string();
-        let err = builtin_team_send(
+        let err = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             send_args(
@@ -183,38 +187,92 @@
         );
     }
 
+    /// 外部智能体队员的 fresh：先清对端再落本地分界，不再一律拒绝。
+    ///
+    /// 没有旧续接时只需说明「无需清理」；回执必须把对端结果写出来，不能让人以为做了没做。
     #[test]
-    fn team_send_fresh_should_reject_external_cli_member() {
+    fn team_send_fresh_should_clear_external_cli_member_session() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-plan-external");
-        recruit_member(&state, &leader.id, "agent-ext");
+        let member = recruit_member(&state, &leader.id, "agent-ext");
+        let member_conversation_id = member["conversationId"]
+            .as_str()
+            .expect("member conversation id")
+            .to_string();
 
-        let err = builtin_team_send(
+        let sent = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
-            send_args(
-                "worker",
-                "执行计划",
-                TeamSendContext::Fresh,
-                Some("plan/demo.md"),
-            ),
+            send_args("worker", "执行计划", TeamSendContext::Fresh, None),
         )
-        .expect_err("外部智能体 队员不接受全新上下文分界");
+        .expect("外部智能体队员接受 fresh：先清对端再落分界");
+        assert_eq!(sent["context"].as_str(), Some("fresh"));
+        let note = sent["contextNote"].as_str().unwrap_or_default();
         assert!(
-            err.contains("外部智能体") && err.contains("context=keep"),
-            "错误要说明外部智能体自管上下文并指出改用 context=keep：{err}"
+            note.contains("无需清理"),
+            "回执要写明对端清理结果：{sent}"
         );
 
-        // 不带计划文件也一样被拒：分界本身就落不下去，与有没有计划文件无关。
-        let err = builtin_team_send(
+        let binding = read_conversation_external_binding(&state, &member_conversation_id)
+            .expect("外部智能体队员仍有绑定");
+        assert_eq!(binding.session_id, None);
+    }
+
+    /// 对端不支持清理（claude 一类）：仍然投递，但回执必须说清对端历史还在。
+    #[test]
+    fn team_send_fresh_should_report_peer_history_when_delete_unsupported() {
+        let state = team_test_state();
+        let mut agents = state_read_agents_cached(&state).expect("read agents");
+        let external = agents
+            .iter_mut()
+            .find(|agent| agent.id == "agent-ext")
+            .expect("外部智能体");
+        external.external = Some(ExternalAgentSpec {
+            backend: "claude".to_string(),
+            ..Default::default()
+        });
+        state_write_agents_cached(&state, &agents).expect("write agents");
+
+        let leader = persist_team_leader(&state, "conversation-team-fresh-unsupported");
+        let member = recruit_member(&state, &leader.id, "agent-ext");
+        let member_conversation_id = member["conversationId"]
+            .as_str()
+            .expect("member conversation id")
+            .to_string();
+        state_update_conversation_metadata_cached(
+            &state,
+            &member_conversation_id,
+            |conversation| {
+                conversation.external_agent = Some(ExternalAgentBinding {
+                    backend: "claude".to_string(),
+                    program: Some("claude".to_string()),
+                    cwd: None,
+                    session_id: Some("ses-peer-history".to_string()),
+                    model: None,
+                    thinking_level: None,
+                });
+                Ok(())
+            },
+        )
+        .expect("bind old external session");
+
+        let sent = builtin_team_send_sync(
             &state,
             &team_session_id(&leader.id),
             send_args("worker", "清上下文", TeamSendContext::Fresh, None),
         )
-        .expect_err("外部智能体 队员不接受不带计划文件的 fresh");
+        .expect("对端不支持清理时仍要投递");
+        let note = sent["contextNote"].as_str().unwrap_or_default();
         assert!(
-            err.contains("外部智能体") && err.contains("context=keep"),
-            "错误要说明外部智能体自管上下文并指出改用 context=keep：{err}"
+            note.contains("对端不支持清理") && note.contains("对端历史仍在"),
+            "回执必须说清没断对端：{sent}"
+        );
+
+        let binding = read_conversation_external_binding(&state, &member_conversation_id)
+            .expect("仍是外部会话");
+        assert_eq!(
+            binding.session_id, None,
+            "本地续接 id 必须摘掉，下一轮才会新开对端会话"
         );
     }
 

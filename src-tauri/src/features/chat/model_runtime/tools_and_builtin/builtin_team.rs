@@ -2719,7 +2719,7 @@ async fn builtin_team_dismiss_member(
     }))
 }
 
-fn builtin_team_send(
+async fn builtin_team_send(
     state: &AppState,
     session_id: &str,
     args: TeamSendToolArgs,
@@ -2783,19 +2783,14 @@ fn builtin_team_send(
         .filter(|status| !status.is_empty())
         .map(str::to_string);
     let body = content.to_string();
-    // 全新上下文：在发信前把外部智能体与计划文件都锁死。目标由外部智能体自管上下文、
-    // 路径无效、文件不是 .md 都直接报错——宁可整封信不发，也不在目标会话留下
-    // 「看起来断了代其实没断」的状态。
+    // 全新上下文：先请外部智能体清掉旧对端会话，再落本地分界。顺序不能反——本地先断代、
+    // 下一轮又连回旧会话，就是假断代。清不掉就整封信不发，由调用方决定重试时机。
     let mut plan_path_for_receipt: Option<String> = None;
+    let mut context_note: Option<String> = None;
     let fresh_plan_file = match args.context {
         TeamSendContext::Keep => None,
         TeamSendContext::Fresh => {
-            if read_conversation_external_binding(state, member_conversation_id.trim()).is_some() {
-                return Err(format!(
-                    "「{display_name}」由外部智能体自管上下文，无法插入全新上下文分界，未投递消息，对用户无影响；请改用 context=keep 发送，或引导用户在外部会话内手动清空上下文。"
-                ));
-            }
-            match plan_path_arg {
+            let resolved = match plan_path_arg {
                 Some(plan_path) => {
                     let target_conversation = conversation_service_v2()
                         .get_conversation_metadata_record(state, member_conversation_id.trim())?;
@@ -2811,7 +2806,50 @@ fn builtin_team_send(
                 }
                 // fresh 不带路径是合法用法：没计划文件也能清上下文，这封信就是任务说明。
                 None => None,
+            };
+            // 计划文件先校验完再清对端：校验失败这封信本来就发不出去，不该先把旧会话删了。
+            if read_conversation_external_binding(state, member_conversation_id.trim()).is_some() {
+                match clear_bound_external_session_for_fresh_send(
+                    state,
+                    member_conversation_id.trim(),
+                )
+                .await
+                {
+                    Ok(ExternalSessionClearOutcome::Cleared) => {
+                        context_note = Some("已清掉对端旧会话，本地上下文已断代。".to_string());
+                    }
+                    Ok(ExternalSessionClearOutcome::PeerUnsupported) => {
+                        context_note = Some(
+                            "本地上下文已清，对端不支持清理，对端历史仍在。".to_string(),
+                        );
+                    }
+                    Ok(ExternalSessionClearOutcome::NothingBound) => {
+                        context_note =
+                            Some("对端原本没有续接会话，无需清理。".to_string());
+                    }
+                    Err(ExternalSessionClearError::Busy) => {
+                        return Err(format!(
+                            "「{display_name}」会话仍在执行，无法清对端会话，未投递消息；请等这轮执行结束后重试。"
+                        ));
+                    }
+                    Err(ExternalSessionClearError::StateReadFailed(err)) => {
+                        return Err(format!(
+                            "「{display_name}」读取会话运行态失败（{err}），无法确认会话空闲，未投递消息；请稍后重试。"
+                        ));
+                    }
+                    Err(ExternalSessionClearError::DeleteFailed(err)) => {
+                        return Err(format!(
+                            "「{display_name}」对端旧会话清理失败（{err}），未投递消息；原有续接保持不变，请排查后重试。"
+                        ));
+                    }
+                    Err(ExternalSessionClearError::UnbindFailed(err)) => {
+                        return Err(format!(
+                            "「{display_name}」对端旧会话已清但本地续接 id 摘除失败（{err}），未投递消息；请稍后重试。"
+                        ));
+                    }
+                }
             }
+            resolved
         }
     };
     let message = team_system_message(
@@ -2862,6 +2900,7 @@ fn builtin_team_send(
         "conversationId": member_conversation_id,
         "messageId": message_id,
         "context": args.context.as_str(),
+        "contextNote": context_note,
         "planPath": plan_path_for_receipt,
         "note": issue_note,
     }))

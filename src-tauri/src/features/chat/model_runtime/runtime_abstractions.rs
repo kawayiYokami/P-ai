@@ -888,8 +888,13 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     Some(path) => format!("按计划文件 {path} 开始执行，未读正文"),
                     None => "仅以本信为起点".to_string(),
                 };
+                // 对端清理结果必须让模型看见：不支持清理时它不能以为已经断了对端历史。
+                let peer_note = value_string(value, "contextNote")
+                    .filter(|note| !note.trim().is_empty())
+                    .map(|note| format!("{note}"))
+                    .unwrap_or_default();
                 format!(
-                    "已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；无需 shell 轮询，继续其余编排或等待回调即可。{issue_reminder}"
+                    "已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；{peer_note}无需 shell 轮询，继续其余编排或等待回调即可。{issue_reminder}"
                 )
             } else {
                 let note = match value_string(value, "note") {

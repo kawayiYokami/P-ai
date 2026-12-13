@@ -361,6 +361,18 @@ fn external_client_for(
     }
 }
 
+/// 请对端清会话的结果。统一收尾入口只记日志、不关心它；全新上下文投递要靠它决定发不发。
+pub(crate) enum ExternalSessionDeleteOutcome {
+    /// 对端已清掉。
+    Deleted,
+    /// 对端不支持清理，历史仍在。
+    Unsupported,
+    /// 没动对端：id 为空，或后端不认识、不知道该怎么删。
+    Skipped,
+    /// 对端报错，是否已清不确定。
+    Failed(String),
+}
+
 /// 请对端清掉一条外部会话，并如实记录这家到底办没办。
 ///
 /// 只在 `run_turn` 已返回、对端进程已退出之后调用。任何失败都只记日志：
@@ -369,10 +381,10 @@ pub(crate) async fn delete_external_session_for_binding(
     conversation_id: &str,
     binding: &ExternalAgentBinding,
     session_id: &str,
-) {
+) -> ExternalSessionDeleteOutcome {
     let session_id = session_id.trim();
     if session_id.is_empty() {
-        return;
+        return ExternalSessionDeleteOutcome::Skipped;
     }
     let backend = binding.backend.trim();
     let Some(client) = external_client_for(&binding.backend, binding.program.as_deref(), Vec::new())
@@ -380,18 +392,27 @@ pub(crate) async fn delete_external_session_for_binding(
         runtime_log_warn(format!(
             "[外部agent] 跳过 任务=清理外部会话 会话={conversation_id} 后端={backend} 原因=不认识的后端"
         ));
-        return;
+        return ExternalSessionDeleteOutcome::Skipped;
     };
     match client.delete_session(session_id).await {
-        Ok(true) => runtime_log_info(format!(
-            "[外部agent] 完成 任务=清理外部会话 会话={conversation_id} 后端={backend} 对端会话={session_id}"
-        )),
-        Ok(false) => runtime_log_info(format!(
-            "[外部agent] 跳过 任务=清理外部会话 会话={conversation_id} 后端={backend} 原因=该后端不支持清理"
-        )),
-        Err(err) => runtime_log_warn(format!(
-            "[外部agent] 失败 任务=清理外部会话 会话={conversation_id} 后端={backend} 对端会话={session_id} 原因={err}"
-        )),
+        Ok(true) => {
+            runtime_log_info(format!(
+                "[外部agent] 完成 任务=清理外部会话 会话={conversation_id} 后端={backend} 对端会话={session_id}"
+            ));
+            ExternalSessionDeleteOutcome::Deleted
+        }
+        Ok(false) => {
+            runtime_log_info(format!(
+                "[外部agent] 跳过 任务=清理外部会话 会话={conversation_id} 后端={backend} 原因=该后端不支持清理"
+            ));
+            ExternalSessionDeleteOutcome::Unsupported
+        }
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[外部agent] 失败 任务=清理外部会话 会话={conversation_id} 后端={backend} 对端会话={session_id} 原因={err}"
+            ));
+            ExternalSessionDeleteOutcome::Failed(err.to_string())
+        }
     }
 }
 
@@ -448,6 +469,90 @@ pub(crate) async fn delete_bound_external_session(state: &AppState, conversation
             "[外部agent] 失败 任务=摘除外部续接绑定 会话={conversation_id} 原因={err}"
         ));
     }
+}
+
+/// 全新上下文投递前的对端清理结果：决定这封信能不能发、回执怎么写。
+pub(crate) enum ExternalSessionClearOutcome {
+    /// 会话上原本就没有续接会话，无需清理。
+    NothingBound,
+    /// 旧对端会话已清掉，下一轮会新开一条。
+    Cleared,
+    /// 对端不支持清理：本地断代了，但对端历史仍在。
+    PeerUnsupported,
+}
+
+/// 清不掉就没法保证断代，按类别告诉调用方是哪一种。
+pub(crate) enum ExternalSessionClearError {
+    /// 队员会话仍在执行，对端进程可能还活着，这时不能动。
+    Busy,
+    /// 读不到运行态，无法确认会话空闲。
+    StateReadFailed(String),
+    /// 对端删除报错，或后端不认识、无法确认已清。
+    DeleteFailed(String),
+    /// 对端清掉了，但本地续接 id 摘不下来：下一轮仍会连回旧会话。
+    UnbindFailed(String),
+}
+
+/// 给 `team_send context=fresh` 用：先确认会话空闲，再清对端、摘续接 id。
+///
+/// 与 [`delete_bound_external_session`] 的区别只有「把结果交出去」：那条统一入口在请离
+/// 与清空上下文里只记日志，而全新上下文必须分清「没得清 / 已清 / 对端不支持 / 没清成」
+/// 才能决定这封信发不发。删除与写回仍复用同两个函数，不另起一套删除逻辑。
+pub(crate) async fn clear_bound_external_session_for_fresh_send(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<ExternalSessionClearOutcome, ExternalSessionClearError> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Ok(ExternalSessionClearOutcome::NothingBound);
+    }
+    match get_conversation_runtime_state(state, conversation_id) {
+        Ok(MainSessionState::Idle) => {}
+        Ok(_) => return Err(ExternalSessionClearError::Busy),
+        Err(err) => return Err(ExternalSessionClearError::StateReadFailed(err)),
+    }
+    let Some(binding) = read_conversation_external_binding(state, conversation_id) else {
+        return Ok(ExternalSessionClearOutcome::NothingBound);
+    };
+    let Some(session_id) = binding
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+    else {
+        return Ok(ExternalSessionClearOutcome::NothingBound);
+    };
+    let outcome = match
+        delete_external_session_for_binding(conversation_id, &binding, &session_id).await
+    {
+        ExternalSessionDeleteOutcome::Deleted => ExternalSessionClearOutcome::Cleared,
+        ExternalSessionDeleteOutcome::Unsupported => ExternalSessionClearOutcome::PeerUnsupported,
+        ExternalSessionDeleteOutcome::Skipped => {
+            return Err(ExternalSessionClearError::DeleteFailed(format!(
+                "无法确认对端会话已清理（后端={}）",
+                binding.backend.trim()
+            )))
+        }
+        ExternalSessionDeleteOutcome::Failed(err) => {
+            return Err(ExternalSessionClearError::DeleteFailed(err))
+        }
+    };
+
+    let mut next = binding.clone();
+    next.session_id = None;
+    if let Err(err) = conversation_service_v2().apply_external_metadata_patch(
+        state,
+        conversation_id,
+        "external_turn_fresh_send_clear_session",
+        ConversationExternalMetadataPatch {
+            external_agent: Some(Some(next)),
+            ..Default::default()
+        },
+    ) {
+        return Err(ExternalSessionClearError::UnbindFailed(err));
+    }
+    Ok(outcome)
 }
 
 /// 这一轮的会话是不是委托线程。
