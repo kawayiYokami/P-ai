@@ -143,7 +143,7 @@
           aria-hidden="true"
         ></span>
         <span v-if="checkingUpdate" class="loading loading-spinner loading-xs"></span>
-        <AppIcon name="download" v-else class="h-3.5 w-3.5" />
+        <AppIcon name="download" v-else class="h-4 w-4" />
         <span>{{ updateToLatestLabel }}</span>
       </button>
 
@@ -179,7 +179,7 @@
           @click.stop="$emit('minimize-window')"
           :disabled="!windowReady"
         >
-          <AppIcon name="minus" class="h-3.5 w-3.5" />
+          <AppIcon name="minus" class="h-4 w-4" />
         </button>
         <button
           class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
@@ -188,7 +188,7 @@
           @click.stop="$emit('toggle-maximize-window')"
           :disabled="!windowReady"
         >
-          <AppIcon name="square" class="h-3.5 w-3.5" />
+          <AppIcon name="square" class="h-4 w-4" />
         </button>
         <button
           class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
@@ -197,7 +197,7 @@
           @click.stop="$emit('close-window')"
           :disabled="!windowReady"
         >
-          <AppIcon name="close" class="h-3.5 w-3.5" />
+          <AppIcon name="close" class="h-4 w-4" />
         </button>
       </div>
       </div>
@@ -217,7 +217,7 @@
           aria-hidden="true"
         ></span>
         <span v-if="checkingUpdate" class="loading loading-spinner loading-xs"></span>
-        <AppIcon name="download" v-else class="h-3.5 w-3.5" />
+        <AppIcon name="download" v-else class="h-4 w-4" />
         <span>{{ updateToLatestLabel }}</span>
       </button>
     </div>
@@ -254,7 +254,7 @@
           aria-hidden="true"
         ></span>
         <span v-if="checkingUpdate" class="loading loading-spinner loading-xs"></span>
-        <AppIcon name="download" v-else class="h-3.5 w-3.5" />
+        <AppIcon name="download" v-else class="h-4 w-4" />
         <span>{{ updateToLatestLabel }}</span>
       </button>
       <!-- 与 chat 视图同一套 Windows 式窗口按钮：46×40、零圆角、零间距、贴住右上角 -->
@@ -265,7 +265,7 @@
           @click.stop="$emit('minimize-window')"
           :disabled="!windowReady"
         >
-          <AppIcon name="minus" class="h-3.5 w-3.5" />
+          <AppIcon name="minus" class="h-4 w-4" />
         </button>
         <button
           class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-base-300"
@@ -273,7 +273,7 @@
           @click.stop="$emit('toggle-maximize-window')"
           :disabled="!windowReady"
         >
-          <AppIcon name="square" class="h-3.5 w-3.5" />
+          <AppIcon name="square" class="h-4 w-4" />
         </button>
         <button
           class="btn btn-ghost btn-sm h-full min-h-10 w-[46px] shrink-0 rounded-none px-0 hover:bg-[#e81123] hover:text-white"
@@ -281,7 +281,7 @@
           @click.stop="$emit('close-window')"
           :disabled="!windowReady"
         >
-          <AppIcon name="close" class="h-3.5 w-3.5" />
+          <AppIcon name="close" class="h-4 w-4" />
         </button>
       </div>
     </div>
