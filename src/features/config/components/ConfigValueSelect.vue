@@ -8,9 +8,16 @@
     panel-class="w-max min-w-52 max-w-[90vw]"
   >
     <template #trigger="{ toggle }">
+      <!--
+        禁用态视觉：原生 button 的 disabled 只挡点击、不降对比，而 DaisyUI 的 .select
+        也没有 :disabled 的降级样式。不给这一层，禁用中的下拉会保持「浅底 + 纯黑字」，
+        在一排淡灰图标按钮里显得最亮、像还能点。opacity-50 是队里给的口径。
+        注：两侧的图标按钮走 DaisyUI 的 .btn:disabled，图标色是 currentColor 的 20% alpha；
+        下拉要显示具体值、不能压到那个亮度，所以停在 50%（墨色约 #8b8b8b）。
+      -->
       <button
         type="button"
-        class="select select-bordered bg-none flex w-full min-w-0 items-center justify-between gap-2 pr-3 text-left"
+        class="select select-bordered bg-none flex w-full min-w-0 items-center justify-between gap-2 pr-3 text-left disabled:cursor-not-allowed disabled:opacity-50"
         :class="size === 'sm' ? 'select-sm' : ''"
         :disabled="disabled"
         :title="selectedLabel"
