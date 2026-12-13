@@ -381,7 +381,7 @@ const headerRootClass = computed(() => {
   if (props.overlay) {
     // 不占布局：绝对定位浮在内容之上，只有按钮组可交互，其余穿透给页面。
     // 注意不能同时留 relative/shrink-0：定位类互斥，留下的那个会把它重新塞回布局流。
-    return "pointer-events-none absolute inset-x-0 top-0 z-50 flex h-10 items-center justify-end gap-1 pl-2 pr-0";
+    return "pointer-events-none absolute inset-x-0 top-0 z-50 flex h-10 min-h-10 items-center justify-end gap-1 pl-2 pr-0";
   }
   return "shrink-0 relative z-40 grid h-10 min-h-10 grid-cols-[1fr_auto_1fr] items-center pl-2 pr-0";
 });

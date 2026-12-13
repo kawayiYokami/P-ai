@@ -249,8 +249,8 @@ const showTitleBar = computed(() => !props.hideHeader && props.showPrefixes !== 
 }
 
 .approval-patch-sample__title-chevron {
-  width: 0.85rem;
-  height: 0.85rem;
+  width: 0.75rem;
+  height: 0.75rem;
   flex-shrink: 0;
   align-self: center;
   color: var(--ap-muted);

@@ -145,7 +145,7 @@
           >
             <button
               type="button"
-              class="btn btn-sm bg-base-100 border-base-300 hover:bg-base-200"
+              class="btn btn-sm bg-base-100 border-0 hover:bg-base-200"
               :disabled="!activeHasPrevBlock"
               @click="focusAdjacentArchiveBlock(-1)"
             >
@@ -161,7 +161,7 @@
             </div>
             <button
               type="button"
-              class="btn btn-sm bg-base-100 border-base-300 hover:bg-base-200"
+              class="btn btn-sm bg-base-100 border-0 hover:bg-base-200"
               :disabled="!activeHasNextBlock"
               @click="focusAdjacentArchiveBlock(1)"
             >
@@ -248,7 +248,7 @@
                   >
                     <AppIcon
                       :name="archiveRemoteAudioStatus(m.id, idx) === 'failed' ? 'refresh-cw' : 'download'"
-                      class="size-3.5 shrink-0"
+                      class="size-4 shrink-0"
                       aria-hidden="true"
                     />
                     <span class="min-w-0 truncate">{{ audio.name ? audio.name : t('chat.voice', { index: idx + 1 }) }}</span>

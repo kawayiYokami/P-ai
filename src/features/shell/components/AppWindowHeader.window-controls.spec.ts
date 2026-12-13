@@ -78,7 +78,8 @@ function mountHeader(props: Record<string, unknown> = {}) {
 function expectWindowsControl(button: HTMLElement, label: string) {
   const classes = Array.from(button.classList);
   expect(classes, `${label}必须是 46px 定宽`).toContain(WINDOW_WIDTH_CLASS);
-  expect(classes, `${label}必须贴满 40px 标题栏`).toContain("h-10");
+  expect(classes, `${label}必须满高贴住标题栏`).toContain("h-full");
+  expect(classes, `${label}必须保底 40px 标题栏高度`).toContain("min-h-10");
   expect(classes, `${label}不能留圆角`).toContain("rounded-none");
   expect(classes, `${label}不能有左右内边距`).toContain("px-0");
   expect(classes, `${label}宽度不能被 flex 压扁`).toContain("shrink-0");
@@ -107,12 +108,17 @@ describe("标题栏窗口按钮（chat 视图）", () => {
     // 零间距：容器上不许再出现任何 gap-* 类
     expect(Array.from(group.classList).some((name) => name === "gap-0" || name.startsWith("gap-")), "三颗之间不允许 gap").toBe(false);
 
-    // 往外一层是标题栏右侧组：必须 pr-0（用 pl-2 保留左侧留白），否则关闭键离窗口边还差 8px
-    const rightGroup = group.parentElement;
-    if (!rightGroup) throw new Error("窗口按钮组没有父容器");
-    const rightClasses = Array.from(rightGroup.classList);
-    expect(rightClasses, "关闭键要贴住窗口右边缘").toContain("pr-0");
-    expect(rightClasses, "左侧留白保留").toContain("pl-2");
+    // 承载右内边距的是右侧行容器（pl-2 pr-0）；窗口组在它下面隔了两层
+    // （fixedActions → ml-auto），所以只认祖先链上带 pr-0 的那一层，
+    // 断言它同时留着 pl-2，否则关闭键离窗口边会差 8px。
+    let paddingCarrier: HTMLElement | null = group;
+    while (paddingCarrier && !paddingCarrier.classList.contains("pr-0")) {
+      paddingCarrier = paddingCarrier.parentElement;
+    }
+    if (!paddingCarrier) throw new Error("窗口按钮祖先链上没有承载 pr-0 的容器");
+    const carrierClasses = Array.from(paddingCarrier.classList);
+    expect(carrierClasses, "关闭键要贴住窗口右边缘").toContain("pr-0");
+    expect(carrierClasses, "左侧留白保留").toContain("pl-2");
     header.unmount();
   });
 
@@ -131,8 +137,12 @@ describe("标题栏窗口按钮（chat 视图）", () => {
     for (const button of header.windowButtons()) {
       const icon = button.querySelector("svg");
       if (!icon) throw new Error("窗口按钮缺图标");
+      // AppIcon 的尺寸走 size prop（默认 16）输出到 svg 的 width/height 属性，
+      // class 不透传到 svg，所以查属性而不是 classList。
+      expect(icon.getAttribute("width"), "图标宽度维持 size 默认 16").toBe("16");
+      expect(icon.getAttribute("height"), "图标高度维持 size 默认 16").toBe("16");
       const classes = Array.from(icon.classList);
-      expect(classes.includes("h-3.5") && classes.includes("w-3.5"), "图标维持 14px").toBe(true);
+      expect(classes.includes("h-3.5") || classes.includes("w-3.5"), "图标不得再写 14px 尺寸类").toBe(false);
     }
     header.unmount();
   });
@@ -160,7 +170,7 @@ describe("标题栏窗口按钮（chat 视图）", () => {
     header.unmount();
   });
 
-  it("工具按钮收成 28×28，可点区域不再靠内边距撑", () => {
+  it("工具按钮收成 32×32 主档，可点区域不再靠内边距撑", () => {
     const header = mountHeader({ toolReviewPanelOpenVisible: true });
     const iconButtons = Array.from(header.container.querySelectorAll<HTMLElement>("button[title]")).filter((button) =>
       !button.classList.contains(WINDOW_WIDTH_CLASS) && button.classList.contains("btn-ghost"),
@@ -168,8 +178,8 @@ describe("标题栏窗口按钮（chat 视图）", () => {
     expect(iconButtons.length).toBeGreaterThan(0);
     for (const button of iconButtons) {
       const classes = Array.from(button.classList);
-      expect(classes, "工具按钮 28px 宽").toContain("w-7");
-      expect(classes, "工具按钮 28px 高").toContain("h-7");
+      expect(classes, "工具按钮 32px 宽").toContain("w-8");
+      expect(classes, "工具按钮 32px 高").toContain("h-8");
       expect(classes, "内边距清零").toContain("px-0");
     }
     header.unmount();
