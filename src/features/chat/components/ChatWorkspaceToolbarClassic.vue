@@ -15,7 +15,7 @@
           ref="menuButtonRef"
           type="button"
           tabindex="0"
-          class="btn btn-sm btn-ghost btn-circle shrink-0"
+          class="btn btn-ghost btn-sm btn-circle h-8 min-h-8 w-8 shrink-0 px-0"
           :title="t('chat.conversationMenu.title')"
           @mousedown="updateMenuPlacement"
         >
@@ -56,7 +56,7 @@
               </li>
               <li v-if="showDelegateMenuItem">
                 <button type="button" class="flex min-h-9 items-center justify-start gap-3 px-3 py-1.5 text-left" @click="emit('openDelegateSelection')">
-                  <AppIcon name="clipboard-list" class="h-4 w-4 shrink-0" />
+                  <AppIcon name="task-02" class="h-4 w-4 shrink-0" />
                   <span class="leading-5">{{ t("chat.conversationMenu.startDelegate") }}</span>
                 </button>
               </li>
@@ -227,7 +227,7 @@
         v-if="uniqueMentionEntries.length > 0"
         ref="mentionListButtonRef"
         type="button"
-        class="btn btn-ghost btn-sm btn-circle shrink-0 border-0 bg-transparent shadow-none hover:bg-base-200"
+        class="btn btn-ghost btn-sm btn-circle h-8 min-h-8 w-8 shrink-0 border-0 bg-transparent px-0 shadow-none hover:bg-base-200"
         :title="t('chat.toolbar.personaList')"
         @click="toggleMentionListPopup"
       >

@@ -17,29 +17,29 @@
     <div v-if="systemNotificationMode" class="flex flex-wrap items-center justify-center gap-2">
       <button
         type="button"
-        class="btn btn-sm gap-2"
+        class="btn btn-sm gap-1.5"
         :disabled="frozen || busy"
         @click="emit('openDelegateSelection')"
       >
-        <AppIcon name="clipboard-list" class="h-3.5 w-3.5" />
+        <AppIcon name="task-02" class="h-4 w-4" />
         {{ t("chat.conversationMenu.groupDelegate") }}
       </button>
       <button
         type="button"
-        class="btn btn-sm gap-2"
+        class="btn btn-sm gap-1.5"
         :disabled="frozen || busy"
         @click="emit('openTimerCreate')"
       >
-        <AppIcon name="clock" class="h-3.5 w-3.5" />
+        <AppIcon name="clock" class="h-4 w-4" />
         {{ t("chat.newTimer") }}
       </button>
       <button
         type="button"
-        class="btn btn-sm gap-2"
+        class="btn btn-sm gap-1.5"
         :disabled="frozen || busy"
         @click="openCreateConversationDialog"
       >
-        <AppIcon name="plus" class="h-3.5 w-3.5" />
+        <AppIcon name="plus" class="h-4 w-4" />
         {{ t("chat.newConversation") }}
       </button>
     </div>
@@ -79,11 +79,11 @@
               />
               <button
                 type="button"
-                class="btn btn-sm gap-2"
+                class="btn btn-sm gap-1.5"
                 :disabled="frozen || busy"
                 @click="emit('openDelegateSelection')"
               >
-                <AppIcon name="clipboard-list" class="h-3.5 w-3.5" />
+                <AppIcon name="task-02" class="h-4 w-4" />
                 {{ t("chat.conversationMenu.groupDelegate") }}
               </button>
             </div>
@@ -133,9 +133,9 @@
                 class="flex w-full items-center gap-2 rounded-lg bg-info px-3 py-1.5 text-xs text-info-content transition-opacity hover:opacity-90"
                 @click="emit('toggleQuestion')"
               >
-                <AppIcon name="help-circle" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <AppIcon name="help-circle" class="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span class="min-w-0 flex-1 truncate text-left">{{ t("chat.questionPanel.pendingCount", { count: questionPendingCount }) }}</span>
-                <AppIcon name="chevron-up" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <AppIcon name="chevron-up" class="h-3 w-3 shrink-0" aria-hidden="true" />
               </button>
             </div>
           </template>
@@ -169,7 +169,7 @@
               :aria-label="t('common.close')"
               @click="emit('dismissWheelchairSuggestion')"
             >
-              <AppIcon name="close" class="h-3.5 w-3.5" />
+              <AppIcon name="close" class="h-3 w-3" />
             </button>
           </div>
         </template>
@@ -574,7 +574,7 @@
                         </span>
                         <AppIcon
                           name="chevron-down"
-                          class="h-3.5 w-3.5 shrink-0 transition-transform"
+                          class="h-3 w-3 shrink-0 transition-transform"
                           :class="goalSectionOpen ? 'rotate-180' : ''"
                         />
                       </button>
@@ -657,19 +657,19 @@
               <button
                 v-if="showStopAction"
                 type="button"
-                class="btn btn-sm btn-circle shrink-0 btn-error transition-transform duration-150 ease-out active:scale-90"
+                class="btn btn-circle btn-error btn-sm h-8 min-h-8 w-8 shrink-0 px-0 transition-transform duration-150 ease-out active:scale-90"
                 :disabled="frozen"
                 :title="`${t('chat.stop')} / ${t('chat.stopReplying')}`"
                 @pointerdown.prevent
                 @mousedown.prevent
                 @click="emit('stopChat')"
               >
-                <AppIcon name="square" class="h-3.5 w-3.5 fill-current" />
+                <AppIcon name="square" class="h-4 w-4 fill-current" />
               </button>
               <div v-if="!composerInputBlank || !showStopAction" ref="sendModeMenuRef" class="relative flex shrink-0">
                 <button
                   type="button"
-                  class="btn btn-sm btn-circle shrink-0 transition-transform duration-150 ease-out active:scale-90"
+                  class="btn btn-circle btn-sm h-8 min-h-8 w-8 shrink-0 px-0 transition-transform duration-150 ease-out active:scale-90"
                   :class="composerInputBlank || readOnly ? 'bg-base-300' : 'btn-success'"
                   :disabled="readOnly || (!composerInputBlank && (frozen || busy))"
                   :title="readOnly ? '秘书会话只读，只记录群聊流水' : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
@@ -678,7 +678,7 @@
                   @click="readOnly ? undefined : (composerInputBlank ? (sendModeMenuOpen = !sendModeMenuOpen) : handleSendChat())"
                   @contextmenu.prevent="readOnly ? undefined : (sendModeMenuOpen = !sendModeMenuOpen)"
                 >
-                  <AppIcon name="arrow-up" class="h-3.5 w-3.5" />
+                  <AppIcon name="arrow-up" class="h-4 w-4" />
                 </button>
                 <div
                   v-if="sendModeMenuOpen"

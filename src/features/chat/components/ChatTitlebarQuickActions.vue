@@ -55,7 +55,7 @@
               v-if="currentDirectoryOpenTarget.iconDataUrl"
               :src="currentDirectoryOpenTarget.iconDataUrl"
               alt=""
-              class="size-[1.125rem] shrink-0 object-contain"
+              class="size-4 shrink-0 object-contain"
             />
             <AppIcon
               v-else-if="currentDirectoryOpenTarget.type === 'shell'"
