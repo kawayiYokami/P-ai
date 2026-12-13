@@ -2011,6 +2011,7 @@ impl RuntimeValueTool for BuiltinTeamDismissMemberTool {
     fn call_typed(&self, args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
         Box::pin(async move {
             let result = builtin_team_dismiss_member(&self.app_state, &self.session_id, args)
+                .await
                 .map_err(ToolInvokeError::from);
             if let Err(err) = &result {
                 runtime_log_error(format!(

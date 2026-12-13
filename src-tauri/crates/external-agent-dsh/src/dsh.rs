@@ -177,6 +177,11 @@ impl ExternalAgentClient for DshClient {
         };
         Ok(ExternalTurnOutput::new(turn.session_id, stop))
     }
+
+    /// 这家 CLI 没有会话清理入口；运行时只清 PAI 侧的绑定。
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, ExternalAgentError> {
+        Ok(false)
+    }
 }
 
 /// 拼启动参数。

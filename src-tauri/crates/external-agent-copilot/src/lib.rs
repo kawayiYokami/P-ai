@@ -4,6 +4,8 @@
 //! [`ExternalStreamEvent`]，把收口判成 [`ExternalStopReason`]。进程的一切归
 //! `external-agent-process`，公共类型归 `external-agent-core`。
 //!
+//! 不提供会话清理：`delete_session` 固定返回 `Ok(false)`，PAI 只清自己这侧的绑定。
+//!
 //! # 用到 `external-agent-process` 的哪些东西（已逐条核对源码）
 //!
 //! 不是愿望清单，是本 crate 真实调用、且已经对着 `external-agent-process` 源码核过的接口。

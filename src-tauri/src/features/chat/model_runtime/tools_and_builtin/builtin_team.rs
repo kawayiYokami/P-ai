@@ -2685,7 +2685,7 @@ fn builtin_team_model_share(
     }))
 }
 
-fn builtin_team_dismiss_member(
+async fn builtin_team_dismiss_member(
     state: &AppState,
     session_id: &str,
     args: TeamDismissMemberToolArgs,
@@ -2704,6 +2704,9 @@ fn builtin_team_dismiss_member(
     if member_conversation_id.is_empty() {
         return Err(format!("「{display_name}」尚无可用会话，未执行请离，对用户无影响；请先调用 team_info 查看名册状态，无需重复请离。"));
     }
+    // 请离之后这条会话不再使用：先请对端清掉外部会话，再删本地会话。
+    // 会话仍在执行时统一入口只记日志跳过，不阻断请离。
+    delete_bound_external_session(state, member_conversation_id).await;
     conversation_service_v2()
         .delete_conversation(state, member_conversation_id)
         .map_err(|err| {

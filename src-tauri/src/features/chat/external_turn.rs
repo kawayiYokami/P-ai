@@ -361,6 +361,95 @@ fn external_client_for(
     }
 }
 
+/// 请对端清掉一条外部会话，并如实记录这家到底办没办。
+///
+/// 只在 `run_turn` 已返回、对端进程已退出之后调用。任何失败都只记日志：
+/// 清理是收尾动作，不能反过来阻断调用方。
+pub(crate) async fn delete_external_session_for_binding(
+    conversation_id: &str,
+    binding: &ExternalAgentBinding,
+    session_id: &str,
+) {
+    let session_id = session_id.trim();
+    if session_id.is_empty() {
+        return;
+    }
+    let backend = binding.backend.trim();
+    let Some(client) = external_client_for(&binding.backend, binding.program.as_deref(), Vec::new())
+    else {
+        runtime_log_warn(format!(
+            "[外部agent] 跳过 任务=清理外部会话 会话={conversation_id} 后端={backend} 原因=不认识的后端"
+        ));
+        return;
+    };
+    match client.delete_session(session_id).await {
+        Ok(true) => runtime_log_info(format!(
+            "[外部agent] 完成 任务=清理外部会话 会话={conversation_id} 后端={backend} 对端会话={session_id}"
+        )),
+        Ok(false) => runtime_log_info(format!(
+            "[外部agent] 跳过 任务=清理外部会话 会话={conversation_id} 后端={backend} 原因=该后端不支持清理"
+        )),
+        Err(err) => runtime_log_warn(format!(
+            "[外部agent] 失败 任务=清理外部会话 会话={conversation_id} 后端={backend} 对端会话={session_id} 原因={err}"
+        )),
+    }
+}
+
+/// 删除会话上绑定的外部会话，然后无论成败都摘掉续接 id。
+///
+/// 会话仍在执行时整体跳过：对端进程可能还活着，这时删会话的行为不可靠。
+/// 摘掉续接 id 之后下一轮会新开会话，不会再连一条已归档的会话。
+pub(crate) async fn delete_bound_external_session(state: &AppState, conversation_id: &str) {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return;
+    }
+    match get_conversation_runtime_state(state, conversation_id) {
+        Ok(MainSessionState::Idle) => {}
+        Ok(_) => {
+            runtime_log_warn(format!(
+                "[外部agent] 跳过 任务=清理外部会话 会话={conversation_id} 原因=会话仍在执行，对端进程未退出"
+            ));
+            return;
+        }
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[外部agent] 跳过 任务=清理外部会话 会话={conversation_id} 原因=读取运行态失败 {err}"
+            ));
+            return;
+        }
+    }
+    let Some(binding) = read_conversation_external_binding(state, conversation_id) else {
+        return;
+    };
+    let Some(session_id) = binding
+        .session_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+    else {
+        return;
+    };
+    delete_external_session_for_binding(conversation_id, &binding, &session_id).await;
+
+    let mut next = binding.clone();
+    next.session_id = None;
+    if let Err(err) = conversation_service_v2().apply_external_metadata_patch(
+        state,
+        conversation_id,
+        "external_turn_delete_session",
+        ConversationExternalMetadataPatch {
+            external_agent: Some(Some(next)),
+            ..Default::default()
+        },
+    ) {
+        runtime_log_warn(format!(
+            "[外部agent] 失败 任务=摘除外部续接绑定 会话={conversation_id} 原因={err}"
+        ));
+    }
+}
+
 /// 这一轮的会话是不是委托线程。
 ///
 /// 委托线程的消息不在正式会话库里，只在委托运行时里；判据用「能不能从委托运行时取到
@@ -1470,6 +1559,18 @@ async fn run_external_turn(
         ..
     } = collector;
 
+    // 委托一次只跑一次：这一轮结束就不再需要远端会话，请对端清掉。
+    // 走到这里 `run_turn` 已返回、对端进程已退出，删除不会撞上活进程。
+    if delegate_conversation.is_some() {
+        if let Some(session_id) = session_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            delete_external_session_for_binding(&conversation_id, binding, session_id).await;
+        }
+    }
+
     let failed_message = match &stop_reason {
         ExternalStopReason::Failed(reason) => Some(reason.clone()),
         _ => None,
@@ -1653,14 +1754,17 @@ impl From<String> for ExternalAgentClearContextError {
 
 /// 清空外部会话的上下文：摘掉续接 id，下一轮重新 `session/new`。
 ///
-/// 只动会话绑定与消息历史，不起进程、不调 `session/close`：清空时手上没有进程，
-/// 断开就是摘掉引用；新会话由下一轮发消息时自然建立。
+/// 这里只动会话绑定与消息历史。对端会话的清理在命令入口先由
+/// [`delete_bound_external_session`] 完成；本函数保持同步、只碰本地记录。
 #[tauri::command]
 async fn clear_external_agent_context(
     conversation_id: String,
     state: State<'_, AppState>,
 ) -> Result<(), ExternalAgentClearContextError> {
     let app_state = state.inner().clone();
+    // 先请对端清掉这条外部会话，再摘本地续接 id：两步之后没有任何地方还拿着旧 id。
+    // 清理失败只记日志，不阻断清空本身。
+    delete_bound_external_session(&app_state, &conversation_id).await;
     offload_blocking_with_error("clear_external_agent_context", move || {
         clear_external_agent_context_inner(&app_state, &conversation_id)
     })
@@ -1723,6 +1827,172 @@ fn emit_external_context_cleared_usage(state: &AppState, conversation_id: &str) 
         stream_cache: None,
     };
     emit_assistant_delta_app_event(state, conversation_id, &event);
+}
+
+/// 存量清理的执行开关。核对过 dry-run 清单之前保持 `false`：只打日志、不归档。
+const CODEX_STALE_SESSION_CLEANUP_EXECUTE: bool = false;
+
+/// 存量清理的一次性标记：执行过一次之后（无论成败）永不再跑。
+const CODEX_STALE_SESSION_CLEANUP_DONE_KEY: &str = "codex_stale_external_session_cleanup_done";
+
+/// 只在 codex 自己库里标记为 PAI 建的会话：这是唯一判据，不按 cwd、标题或时间猜。
+const CODEX_PAI_THREAD_ORIGINATOR: &str = "p-ai-external-agent";
+
+/// 一条候选及其是否仍被 PAI 会话绑定。
+#[derive(Debug, Clone)]
+pub(crate) struct CodexStaleExternalSession {
+    pub session_id: String,
+    pub bound: bool,
+}
+
+/// 清掉历史遗留的 PAI codex 会话：对端归档，PAI 侧只读不写。
+///
+/// 候选 = `threads.originator = 'p-ai-external-agent'` 且 `archived = 0`；
+/// 再与 PAI 会话元数据里仍绑定的 `external_agent.session_id` 取差集。
+/// 绑定中的会话一律跳过——那是还在续接的委托/队员会话，归档就等于把它掐断。
+///
+/// 只读打开 codex 的库。库读不到时记一条「读不到」的 warn 并收工，不回头重试。
+/// 返回全部候选（含绑定标记），供调用方核对 dry-run 清单。
+pub(crate) async fn cleanup_stale_codex_external_sessions(
+    state: &AppState,
+) -> Vec<CodexStaleExternalSession> {
+    match state_service_get_kv(state, CODEX_STALE_SESSION_CLEANUP_DONE_KEY) {
+        Ok(Some(value)) if value.trim() == "true" => return Vec::new(),
+        Ok(_) => {}
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[外部agent] 跳过 任务=codex外部会话存量清理 原因=读取一次性标记失败 错误={err}"
+            ));
+            return Vec::new();
+        }
+    }
+
+    // 还在用的对端会话：只读会话元数据，不读消息正文。
+    let in_use: std::collections::HashSet<String> =
+        match message_store::chat_metadata_store_list_external_session_ids(&state.data_path) {
+            Ok(ids) => ids
+                .into_iter()
+                .map(|id| id.trim().to_string())
+                .filter(|id| !id.is_empty())
+                .collect(),
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[外部agent] 跳过 任务=codex外部会话存量清理 原因=读不到 PAI 会话元数据 错误={err}"
+                ));
+                mark_codex_stale_session_cleanup_done(state);
+                return Vec::new();
+            }
+        };
+
+    let Some(home) = resolve_user_home_dir() else {
+        runtime_log_warn(format!(
+            "[外部agent] 跳过 任务=codex外部会话存量清理 原因=解析不到用户主目录"
+        ));
+        mark_codex_stale_session_cleanup_done(state);
+        return Vec::new();
+    };
+    let db_path = home.join(".codex").join("state_5.sqlite");
+    let scan_path = db_path.clone();
+    let candidates = match offload_blocking_with_error("codex_stale_session_scan", move || {
+        read_codex_pai_thread_ids(&scan_path)
+    })
+    .await
+    {
+        Ok(ids) => ids,
+        Err(err) => {
+            // 「读不到」不是「没有数据」：把库路径与原因写全，且不猜着往下删。
+            runtime_log_warn(format!(
+                "[外部agent] 跳过 任务=codex外部会话存量清理 原因=读不到 codex 会话库 库={} 错误={err}",
+                db_path.display()
+            ));
+            mark_codex_stale_session_cleanup_done(state);
+            return Vec::new();
+        }
+    };
+
+    let table: Vec<CodexStaleExternalSession> = candidates
+        .into_iter()
+        .map(|session_id| CodexStaleExternalSession {
+            bound: in_use.contains(&session_id),
+            session_id,
+        })
+        .collect();
+    let stale_count = table.iter().filter(|candidate| !candidate.bound).count();
+    for candidate in &table {
+        runtime_log_info(format!(
+            "[外部agent] 存量巡检 任务=codex外部会话 对端会话={} 绑定PAI会话={}",
+            candidate.session_id,
+            if candidate.bound { "是" } else { "否" }
+        ));
+    }
+    runtime_log_info(format!(
+        "[外部agent] 完成 任务=codex外部会话存量巡检 候选={} 将归档={} 跳过绑定={} 执行={}",
+        table.len(),
+        stale_count,
+        table.len().saturating_sub(stale_count),
+        CODEX_STALE_SESSION_CLEANUP_EXECUTE
+    ));
+
+    if CODEX_STALE_SESSION_CLEANUP_EXECUTE {
+        let client = CodexClient::new();
+        for candidate in table.iter().filter(|candidate| !candidate.bound) {
+            match client.delete_session(&candidate.session_id).await {
+                Ok(true) => runtime_log_info(format!(
+                    "[外部agent] 完成 任务=归档遗留codex会话 对端会话={}",
+                    candidate.session_id
+                )),
+                Ok(false) => runtime_log_info(format!(
+                    "[外部agent] 跳过 任务=归档遗留codex会话 对端会话={} 原因=该后端不支持清理",
+                    candidate.session_id
+                )),
+                Err(err) => runtime_log_warn(format!(
+                    "[外部agent] 失败 任务=归档遗留codex会话 对端会话={} 原因={err}",
+                    candidate.session_id
+                )),
+            }
+        }
+        mark_codex_stale_session_cleanup_done(state);
+    }
+    table
+}
+
+/// 只读打开 codex 的会话库，取出 PAI 建的、未归档的线程 id。
+fn read_codex_pai_thread_ids(db_path: &std::path::Path) -> Result<Vec<String>, String> {
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .map_err(|err| format!("只读打开 {} 失败: {err}", db_path.display()))?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id FROM threads \
+             WHERE originator = ?1 AND archived = 0 \
+             ORDER BY created_at",
+        )
+        .map_err(|err| format!("准备读取 codex threads 失败: {err}"))?;
+    let rows = stmt
+        .query_map([CODEX_PAI_THREAD_ORIGINATOR], |row| row.get::<_, String>(0))
+        .map_err(|err| format!("读取 codex threads 失败: {err}"))?;
+    let mut ids = Vec::new();
+    for row in rows {
+        ids.push(row.map_err(|err| format!("读取 codex thread id 失败: {err}"))?);
+    }
+    Ok(ids)
+}
+
+/// 把一次性标记置 true。失败只记日志：不阻断，也不回退。
+fn mark_codex_stale_session_cleanup_done(state: &AppState) {
+    if !CODEX_STALE_SESSION_CLEANUP_EXECUTE {
+        // dry-run 不落标记：放开执行后还要从头巡检一次。
+        return;
+    }
+    if let Err(err) =
+        state_service_set_kv(state, CODEX_STALE_SESSION_CLEANUP_DONE_KEY, "true")
+    {
+        runtime_log_warn(format!(
+            "[外部agent] 失败 任务=写codex存量清理标记 原因={err}"
+        ));
+    }
 }
 
 #[cfg(test)]

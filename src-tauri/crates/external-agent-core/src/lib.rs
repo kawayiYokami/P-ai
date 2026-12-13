@@ -147,4 +147,10 @@ pub trait ExternalAgentClient: Send + Sync {
         req: ExternalTurnRequest,
         tx: mpsc::Sender<ExternalStreamEvent>,
     ) -> Result<ExternalTurnOutput, ExternalAgentError>;
+
+    /// 请对端清掉这条会话。不支持的后端返回 `Ok(false)`，不报错。
+    ///
+    /// 能办到的后端也只做它自己的最强语义——对 codex 就是归档。
+    /// 返回 `true` 表示对端确实办了，`false` 表示这家没有会话清理能力。
+    async fn delete_session(&self, session_id: &str) -> Result<bool, ExternalAgentError>;
 }

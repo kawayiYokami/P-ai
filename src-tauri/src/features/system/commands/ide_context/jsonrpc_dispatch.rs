@@ -462,7 +462,7 @@ async fn ide_chat_handle_jsonrpc_request(
             ide_chat_set_conversation_external_model_for_web_settings(state, request.params)
         }
         "clear_external_agent_context" => {
-            ide_chat_clear_external_agent_context_for_web_settings(state, request.params)
+            ide_chat_clear_external_agent_context_for_web_settings(state, request.params).await
         }
         "load_chat_settings" => ide_chat_load_chat_settings_for_web_settings(state),
         "save_chat_settings" => ide_chat_save_chat_settings_for_web_settings(state, app, request.params),

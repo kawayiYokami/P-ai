@@ -198,11 +198,13 @@ fn ide_chat_set_conversation_external_model_for_web_settings(
 ///
 /// 错误在 Web 通道上直接取 `Display` 文案、不序列化结构：前端把这段文字原样弹给用户
 /// （`use-external-context-clear.ts` 取 `message ?? error`），序列化后用户会看到一段 JSON。
-fn ide_chat_clear_external_agent_context_for_web_settings(
+async fn ide_chat_clear_external_agent_context_for_web_settings(
     state: &AppState,
     params: Value,
 ) -> Result<Value, String> {
     let conversation_id = ide_chat_parse_param_field::<String>(params, "conversationId")?;
+    // 与桌面端同一条顺序：先清对端会话，再摘本地续接 id。
+    delete_bound_external_session(state, &conversation_id).await;
     clear_external_agent_context_inner(state, &conversation_id).map_err(|err| err.to_string())?;
     ide_chat_serialize(())
 }

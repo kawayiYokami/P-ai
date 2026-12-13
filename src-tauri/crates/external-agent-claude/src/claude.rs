@@ -121,6 +121,11 @@ impl ExternalAgentClient for ClaudeClient {
         process.kill_tree();
         Ok(ExternalTurnOutput::new(session_id, stop))
     }
+
+    /// 这家 CLI 没有会话清理入口；运行时只清 PAI 侧的绑定。
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, ExternalAgentError> {
+        Ok(false)
+    }
 }
 
 /// 拼启动参数。续接时补 `--resume`。
@@ -315,6 +320,13 @@ fn content_to_text(content: &Value) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// claude 没有会话清理入口：`delete_session` 如实回 `Ok(false)`，不当失败处理。
+    #[tokio::test]
+    async fn delete_session_reports_unsupported_instead_of_failing() {
+        let client = ClaudeClient::new();
+        assert_eq!(client.delete_session("ses-1").await.ok(), Some(false));
+    }
 
     #[test]
     fn parses_system_session_id() {

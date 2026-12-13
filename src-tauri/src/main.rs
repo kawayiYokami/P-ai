@@ -1410,6 +1410,16 @@ fn main() {
                 pai_mcp_start(pai_mcp_state).await;
             });
 
+            // 一次性清掉历史遗留的 PAI codex 外部会话。当前只巡检并打 dry-run 清单。
+            let codex_stale_state = app_handle.state::<AppState>().inner().clone();
+            tauri::async_runtime::spawn(async move {
+                let candidates = cleanup_stale_codex_external_sessions(&codex_stale_state).await;
+                runtime_log_info(format!(
+                    "[系统] 完成 任务=codex外部会话存量巡检 候选={} 条",
+                    candidates.len()
+                ));
+            });
+
             start_github_auto_update_worker(app_handle.clone());
 
             // ========== 阶段 2：异步完成剩余初始化 ==========

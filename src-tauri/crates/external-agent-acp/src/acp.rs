@@ -176,6 +176,47 @@ impl AcpClient {
         output.usage = prompt.get("usage").cloned().filter(|value| !value.is_null());
         Ok(output)
     }
+
+    /// 让对端清掉一条会话：initialize → `session/delete`。
+    ///
+    /// 不等 `session/prompt`，也不读正文：删除的语义完全由对端决定。
+    /// codex-acp 把这条请求落成 `thread/archive`，所以对 codex 就是归档。
+    async fn drive_delete<W: JsonRpcWire>(
+        &self,
+        wire: W,
+        session_id: &str,
+    ) -> Result<(), ExternalAgentError> {
+        // 删除期间不会有人要事件；接收端立刻丢掉，通知发送失败由骨架忽略。
+        let (tx, _rx) = mpsc::channel(1);
+        let handler = AcpHandler {
+            tx,
+            session_id: None,
+            prompt_sent: false,
+        };
+        let mut conn =
+            JsonRpcConnection::new(wire, handler, CancellationToken::new(), self.cancel_grace);
+        let initialized = conn
+            .call("initialize", initialize_params())
+            .await
+            .map_err(stop_to_error)?;
+        check_protocol_version(&initialized);
+        conn.call("session/delete", json!({ "sessionId": session_id }))
+            .await
+            .map_err(stop_to_error)?;
+        conn.wire.kill();
+        Ok(())
+    }
+}
+
+/// `call` 的终局原因翻成适配器错误；删除没有「正常完结」这一档。
+fn stop_to_error(stop: ExternalStopReason) -> ExternalAgentError {
+    match stop {
+        ExternalStopReason::Failed(message) => ExternalAgentError::new(message),
+        ExternalStopReason::Cancelled => ExternalAgentError::new("删除会话时对端被取消"),
+        ExternalStopReason::Completed => {
+            ExternalAgentError::new("删除会话不该以正常完结返回")
+        }
+    }
 }
 
 #[async_trait]
@@ -193,6 +234,22 @@ impl ExternalAgentClient for AcpClient {
         };
         let process = RunningProcess::spawn(&spec)?;
         self.drive(ProcessWire { process }, req, tx).await
+    }
+
+    async fn delete_session(&self, session_id: &str) -> Result<bool, ExternalAgentError> {
+        // 删除不关心工作目录，但 `ProcessSpec` 必须给一个；用调用方当前目录。
+        let cwd = std::env::current_dir()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| ".".to_string());
+        let spec = ProcessSpec {
+            program: self.program.clone(),
+            args: self.args.clone(),
+            env: self.env.clone(),
+            cwd,
+        };
+        let process = RunningProcess::spawn(&spec)?;
+        self.drive_delete(ProcessWire { process }, session_id).await?;
+        Ok(true)
     }
 }
 
@@ -1113,6 +1170,41 @@ mod tests {
     }
 
     // ── 协议整条链 ──
+
+    /// 删除会话只发 initialize + `session/delete`，参数带上要删的 id。
+    ///
+    /// codex-acp 收到这条请求后做的是 `thread/archive`，所以「删」在这里就是归档语义。
+    #[tokio::test]
+    async fn delete_session_sends_the_session_delete_frame() {
+        let (wire, mut peer, killed) = pair();
+        let peer_task = tokio::spawn(async move {
+            let frame = peer.recv().await;
+            assert_eq!(frame["method"], "initialize");
+            peer.send(json!({
+                "jsonrpc": "2.0",
+                "id": frame["id"],
+                "result": { "protocolVersion": 1 },
+            }))
+            .await;
+
+            let frame = peer.recv().await;
+            assert_eq!(frame["method"], "session/delete");
+            assert_eq!(frame["params"]["sessionId"], "s-1");
+            peer.send(json!({
+                "jsonrpc": "2.0",
+                "id": frame["id"],
+                "result": {},
+            }))
+            .await;
+        });
+
+        AcpClient::new("unused")
+            .drive_delete(wire, "s-1")
+            .await
+            .expect("删除应当成功");
+        peer_task.await.expect("假对端不该失败");
+        assert!(killed.load(Ordering::SeqCst), "删除完必须杀树收尾");
+    }
 
     #[tokio::test]
     async fn drives_one_message_through_the_whole_protocol() {

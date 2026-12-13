@@ -15224,15 +15224,16 @@
         let member_id = recruited["conversationId"].as_str().expect("member id").to_string();
 
         let leader_session_id = format!("{}::{}", leader.agent_id, leader.id);
-        let result = builtin_team_dismiss_member(
-            &state,
-            &leader_session_id,
-            TeamDismissMemberToolArgs {
-                display_name,
-                conversation_id: None,
-            },
-        )
-        .expect("dismiss member");
+        let result = test_runtime()
+            .block_on(builtin_team_dismiss_member(
+                &state,
+                &leader_session_id,
+                TeamDismissMemberToolArgs {
+                    display_name,
+                    conversation_id: None,
+                },
+            ))
+            .expect("dismiss member");
         assert_eq!(result["ok"].as_bool(), Some(true));
         assert!(
             conversation_service_v2()

@@ -42,7 +42,7 @@ use external_agent_core::{
     ExternalAgentClient, ExternalAgentError, ExternalStreamEvent, ExternalStopReason,
     ExternalTurnOutput, ExternalTurnRequest,
 };
-use external_agent_process::{ProcessSpec, RunningProcess};
+use external_agent_process::{ProcessOutcome, ProcessSpec, RunningProcess};
 
 /// 协议层打断的宽限窗口：发出 `turn/interrupt` 之后，等 `turn/completed` 的上界。
 ///
@@ -424,6 +424,43 @@ impl ExternalAgentClient for CodexClient {
             }
         }
     }
+
+    /// 归档一条会话：起 `codex archive <id>`，等它自己退出。
+    ///
+    /// 与 ACP 的 `session/delete` 语义对齐：从 codex 的「最近」列表消失，
+    /// rollout 文件留在 `archived_sessions/`。产品路径里不用 `codex delete --force`。
+    async fn delete_session(&self, session_id: &str) -> Result<bool, ExternalAgentError> {
+        // 归档不关心工作目录，但 `ProcessSpec` 必须给一个；用调用方当前目录。
+        let cwd = std::env::current_dir()
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_else(|_| ".".to_string());
+        let spec = ProcessSpec {
+            program: self.program.clone(),
+            args: archive_args(session_id),
+            env: self.env.clone(),
+            cwd,
+        };
+        let mut process = RunningProcess::spawn(&spec)?;
+        process.close_stdin();
+        // 归档命令可能打点日志；不排空 stdout 会让管道写满把子进程卡住。
+        while let Ok(Some(line)) = process.read_line().await {
+            log::debug!(target: "p_ai", "codex archive 输出: {}", line.trim_end());
+        }
+        match process.wait().await {
+            ProcessOutcome::Exited => Ok(true),
+            ProcessOutcome::Cancelled => {
+                Err(ExternalAgentError::new("归档 codex 会话时进程被取消"))
+            }
+            ProcessOutcome::Failed(reason) => Err(ExternalAgentError::new(format!(
+                "归档 codex 会话失败: {reason}"
+            ))),
+        }
+    }
+}
+
+/// `codex archive <id>` 的参数。归档而不是真删：rollout 留在 `archived_sessions/`。
+fn archive_args(session_id: &str) -> Vec<String> {
+    vec!["archive".to_string(), session_id.to_string()]
 }
 
 /// 收尾时把「会话 id + 终局」折成输出。
@@ -753,6 +790,17 @@ mod tests {
 
     fn line(value: Value) -> String {
         value.to_string()
+    }
+
+    /// 删除会话走的是 `codex archive <id>`：归档而不是真删，rollout 留在
+    /// `archived_sessions/`。产品路径里不允许出现 `codex delete --force`。
+    #[test]
+    fn archive_args_use_the_archive_subcommand() {
+        assert_eq!(archive_args("t-1"), vec!["archive".to_string(), "t-1".to_string()]);
+        assert!(
+            !archive_args("t-1").iter().any(|arg| arg == "delete" || arg == "--force"),
+            "产品路径只能归档，不能真删"
+        );
     }
 
     /// 建线程参数只带用户明确选过的东西：没选就不发，让 codex 自己的配置继续生效。

@@ -213,6 +213,11 @@ impl ExternalAgentClient for CopilotClient {
         push_tail_events(&state, &tx).await;
         Ok(ExternalTurnOutput::new(state.session_id, stop))
     }
+
+    /// 这家 CLI 没有会话清理入口；运行时只清 PAI 侧的绑定。
+    async fn delete_session(&self, _session_id: &str) -> Result<bool, ExternalAgentError> {
+        Ok(false)
+    }
 }
 
 /// 收口时补推思考与正文。
