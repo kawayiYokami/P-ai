@@ -2,14 +2,14 @@
   <div class="mx-auto w-full max-w-3xl">
     <!-- 搜索：唯一的入口，跨源聚合，用户不需要知道有哪几个源 -->
     <label class="input input-bordered flex w-full items-center gap-2">
-      <AppIcon name="search" class="h-4 w-4 opacity-50" />
+      <AppIcon name="search" class="h-4 w-4 text-base-content/45" />
       <input
         v-model="query"
         type="text"
         class="grow text-sm"
         placeholder="想让助手学会什么？例如「地图」「看代码」「做 PPT」"
       />
-      <button v-if="query" type="button" class="btn btn-ghost btn-xs btn-circle" @click="query = ''">✕</button>
+      <button v-if="query" type="button" class="btn btn-ghost btn-xs h-6 w-6 min-h-6 px-0" @click="query = ''">✕</button>
     </label>
 
     <!-- 分类：只分「装到哪一页」这一件事，不再叠加维度 -->

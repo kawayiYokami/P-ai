@@ -30,10 +30,10 @@
               :title="t('config.mcpToolList.required')"
             >*</span>
           </span>
-          <span class="font-mono text-micro text-base-content/35 whitespace-nowrap">{{ param.type }}</span>
+          <span class="font-mono text-micro text-base-content/45 whitespace-nowrap">{{ param.type }}</span>
           <span class="text-base-content/60" :title="param.tooltipText">
-            <span v-if="param.constraints" class="font-mono text-micro text-base-content/40 mr-1">({{ param.constraints }})</span>
-            <span v-if="param.defaultValue !== undefined" class="font-mono text-micro text-base-content/40 mr-1">{{ t('config.mcpToolList.default', { value: param.defaultValue }) }}</span>
+            <span v-if="param.constraints" class="font-mono text-micro text-base-content/45 mr-1">({{ param.constraints }})</span>
+            <span v-if="param.defaultValue !== undefined" class="font-mono text-micro text-base-content/45 mr-1">{{ t('config.mcpToolList.default', { value: param.defaultValue }) }}</span>
             <span>{{ param.description }}</span>
             <span v-if="param.enumValues?.length" class="font-mono text-micro text-base-content/45 ml-1">
               [{{ t('config.mcpToolList.enumValues') }}: {{ param.enumValues.join(', ') }}]

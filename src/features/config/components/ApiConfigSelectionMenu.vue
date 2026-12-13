@@ -62,7 +62,7 @@
                   <AppIcon
                     v-if="model.hasMultipleEfforts || model.leaves.length > 1"
                     name="chevron-right"
-                    class="size-3.5 shrink-0 opacity-45"
+                    class="size-3 shrink-0 text-base-content/45"
                   />
                 </button>
               </li>

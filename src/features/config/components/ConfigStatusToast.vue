@@ -16,7 +16,7 @@
           :title="t('common.close')"
           @click="hide"
         >
-          <AppIcon name="close" class="h-3.5 w-3.5" />
+          <AppIcon name="close" class="size-4" />
         </button>
       </div>
     </div>

@@ -8,11 +8,11 @@
           class="input input-bordered input-sm h-8 w-full pl-8 pr-8 text-xs"
           :placeholder="t('config.skill.searchPlaceholder')"
         />
-        <AppIcon name="search" class="absolute left-2.5 top-2 h-4 w-4 opacity-50 pointer-events-none" />
+        <AppIcon name="search" class="absolute left-2.5 top-2 h-4 w-4 text-base-content/45 pointer-events-none" />
         <button
           v-if="searchQuery"
           type="button"
-          class="btn btn-ghost btn-xs btn-circle absolute right-1 top-1 h-7 w-7 min-h-[1.75rem] opacity-60 hover:opacity-100"
+          class="btn btn-ghost btn-xs btn-circle absolute right-1 top-1 h-7 w-7 min-h-7 px-0"
           :title="t('config.skill.clearSearch')"
           @click="searchQuery = ''"
         >
@@ -136,7 +136,7 @@
               :title="t('config.skill.openFolderHint')"
               @click="openCurrentSkillDir"
             >
-              <AppIcon name="folder-open" class="h-3.5 w-3.5" />
+              <AppIcon name="folder-open" class="size-4" />
               <span>{{ t("config.skill.openFolder") }}</span>
             </button>
           </div>
@@ -155,7 +155,7 @@
               <!-- 非编辑状态：文本展示，点击就地进入编辑 -->
               <div
                 v-if="!isEditingName"
-                class="group flex items-center justify-between rounded-field border border-transparent px-3 py-2 -mx-3 transition-colors select-none"
+                class="group flex items-center justify-between rounded-field border border-transparent py-2 transition-colors select-none"
                 :class="selectedSkill.isBuiltin ? 'cursor-default' : 'cursor-pointer hover:border-base-300 hover:bg-base-200/60'"
                 :title="selectedSkill.isBuiltin ? t('config.skill.builtinReadonly') : t('common.edit')"
                 @click="startEditName"
@@ -164,7 +164,7 @@
                   {{ editingName || t("config.skill.unnamed") }}
                 </div>
                 <div v-if="!selectedSkill.isBuiltin" class="flex items-center gap-1 opacity-0 group-hover:opacity-70 transition-opacity ml-2 shrink-0">
-                  <AppIcon name="edit" class="h-3.5 w-3.5 text-primary" />
+                  <AppIcon name="edit" class="size-4 text-primary" />
                   <span class="text-caption text-primary">{{ t("common.edit") }}</span>
                 </div>
               </div>
@@ -204,7 +204,7 @@
               <!-- 非编辑状态：文本展示，点击就地进入编辑 -->
               <div
                 v-if="!isEditingDesc"
-                class="group flex items-start justify-between rounded-field border border-transparent p-3 -mx-3 transition-colors"
+                class="group flex items-start justify-between rounded-field border border-transparent transition-colors"
                 :class="selectedSkill.isBuiltin ? 'cursor-default' : 'cursor-pointer hover:border-base-300 hover:bg-base-200/60'"
                 :title="selectedSkill.isBuiltin ? t('config.skill.builtinReadonly') : t('common.edit')"
                 @click="startEditDesc"
@@ -216,7 +216,7 @@
                   {{ editingDescription || t("config.skill.noDescriptionPlaceholder") }}
                 </div>
                 <div v-if="!selectedSkill.isBuiltin" class="flex items-center gap-1 opacity-0 group-hover:opacity-70 transition-opacity ml-2 mt-0.5 shrink-0">
-                  <AppIcon name="edit" class="h-3.5 w-3.5 text-primary" />
+                  <AppIcon name="edit" class="size-4 text-primary" />
                   <span class="text-caption text-primary">{{ t("common.edit") }}</span>
                 </div>
               </div>
@@ -279,7 +279,7 @@
                     :title="t('config.skill.viewFile')"
                     @click="previewAdditionalFile(file)"
                   >
-                    <AppIcon name="eye" class="h-3.5 w-3.5" />
+                    <AppIcon name="eye" class="size-4" />
                     <span class="text-xs">{{ t("config.skill.viewFile") }}</span>
                   </button>
                   <button
@@ -288,7 +288,7 @@
                     :title="t('common.copy')"
                     @click="copySkillPath(file.relativePath)"
                   >
-                    <AppIcon name="copy" class="h-3.5 w-3.5" />
+                    <AppIcon name="copy" class="size-4" />
                   </button>
                 </div>
               </div>
@@ -317,7 +317,7 @@
                   type="button"
                   @click="contentMode = 'preview'"
                 >
-                  <AppIcon name="eye" class="h-3.5 w-3.5 mr-1" />
+                  <AppIcon name="eye" class="size-4 mr-1" />
                   <span class="text-xs">{{ t("config.skill.previewMarkdown") }}</span>
                 </button>
                 <button
@@ -326,7 +326,7 @@
                   type="button"
                   @click="contentMode = 'edit'"
                 >
-                  <AppIcon name="edit" class="h-3.5 w-3.5 mr-1" />
+                  <AppIcon name="edit" class="size-4 mr-1" />
                   <span class="text-xs">{{ t("config.skill.editText") }}</span>
                 </button>
               </div>
@@ -337,8 +337,8 @@
                 type="button"
                 @click="copySkillContent"
               >
-                <AppIcon name="check" v-if="copiedContent" class="h-3.5 w-3.5 text-success" />
-                <AppIcon name="copy" v-else class="h-3.5 w-3.5" />
+                <AppIcon name="check" v-if="copiedContent" class="size-4 text-success" />
+                <AppIcon name="copy" v-else class="size-4" />
                 <span class="text-xs">{{ copiedContent ? t("config.skill.copySuccess") : t("config.skill.copyAll") }}</span>
               </button>
             </div>
@@ -399,7 +399,7 @@
               {{ t("config.skill.clearSearch") }}
             </button>
             <button v-if="localFileSystemAvailable" class="btn btn-sm bg-base-200" type="button" @click="openSkillsDir">
-              <AppIcon name="folder-open" class="h-3.5 w-3.5 mr-1" />
+              <AppIcon name="folder-open" class="size-4 mr-1" />
               {{ t("config.skill.openWorkspace") }}
             </button>
           </div>
@@ -440,7 +440,7 @@
                 </div>
 
                 <!-- 中部：描述预览（无描述时呈现优雅占位，高度固定 2.5rem 保持整齐） -->
-                <p class="text-xs line-clamp-2 leading-relaxed min-h-[2.5rem] break-words" :class="item.description ? 'text-base-content/70' : 'text-base-content/40 italic'">
+                <p class="text-xs line-clamp-2 leading-relaxed min-h-[2.5rem] break-words" :class="item.description ? 'text-base-content/70' : 'text-base-content/45 italic'">
                   {{ item.description || t("config.skill.noDescription") }}
                 </p>
 
@@ -464,7 +464,7 @@
                       @keydown.space.stop
                       @change="toggleSkillEnabled(item)"
                     />
-                    <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+                    <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
                   </div>
                 </div>
               </div>
@@ -521,7 +521,7 @@
                   </div>
 
                   <!-- 中部：描述预览（无描述时呈现优雅占位，高度固定 2.5rem 保持整齐） -->
-                  <p class="text-xs line-clamp-2 leading-relaxed min-h-[2.5rem] break-words" :class="item.description ? 'text-base-content/70' : 'text-base-content/40 italic'">
+                  <p class="text-xs line-clamp-2 leading-relaxed min-h-[2.5rem] break-words" :class="item.description ? 'text-base-content/70' : 'text-base-content/45 italic'">
                     {{ item.description || t("config.skill.noDescription") }}
                   </p>
 
@@ -545,7 +545,7 @@
                         @keydown.space.stop
                         @change="toggleSkillEnabled(item)"
                       />
-                      <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+                      <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
                     </div>
                   </div>
                 </div>
@@ -565,13 +565,13 @@
       <div class="modal-box max-w-2xl p-4">
         <div class="flex items-center justify-between border-b border-base-300 pb-3">
           <div class="flex items-center gap-2 min-w-0">
-            <AppIcon :name="getFileIcon(previewFileName)" class="h-5 w-5 text-primary shrink-0" />
+            <AppIcon :name="getFileIcon(previewFileName)" class="size-4 text-primary shrink-0" />
             <div class="min-w-0">
               <h3 class="text-sm font-bold truncate">{{ previewFileName }}</h3>
               <p class="text-caption opacity-60 font-mono truncate">{{ previewFileRelPath }}</p>
             </div>
           </div>
-          <button class="btn btn-ghost btn-circle h-9 w-9 min-h-[2.25rem] text-base-content/70 hover:text-base-content" type="button" @click="closeFilePreview">
+          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0 text-base-content/75 hover:text-base-content" type="button" @click="closeFilePreview">
             ✕
           </button>
         </div>

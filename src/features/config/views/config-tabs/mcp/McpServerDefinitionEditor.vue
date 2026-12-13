@@ -51,7 +51,7 @@
                   <span class="truncate" :title="arg">{{ arg }}</span>
                   <button
                     type="button"
-                    class="text-base-content/40 hover:text-error disabled:opacity-40"
+                    class="text-base-content/75 hover:text-error disabled:opacity-50"
                     :disabled="disabled"
                     :title="t('common.delete')"
                     @click="removeArg(index)"
@@ -113,7 +113,7 @@
             :disabled="disabled"
             @click="addRow(transport === 'stdio' ? 'env' : 'headers')"
           >
-            <AppIcon name="plus" class="size-3.5" />
+            <AppIcon name="plus" class="size-4" />
             {{ transport === "stdio" ? "添加环境变量" : "添加请求头" }}
           </button>
         </div>

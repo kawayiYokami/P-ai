@@ -80,7 +80,7 @@ function formatInstalls(value: number): string {
 
     <p
       class="line-clamp-2 min-h-[2.5rem] text-xs leading-relaxed"
-      :class="props.entry.description ? 'text-base-content/70' : 'text-base-content/40 italic'"
+      :class="props.entry.description ? 'text-base-content/70' : 'text-base-content/45 italic'"
     >
       {{ props.entry.description || t("config.catalog.noDescription") }}
     </p>

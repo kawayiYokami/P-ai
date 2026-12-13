@@ -6,7 +6,7 @@
       :title="t('config.memory.exportCardTitle')"
       @click="openDialog"
     >
-      <AppIcon name="upload" class="h-3.5 w-3.5" />
+      <AppIcon name="upload" class="size-4" />
       <span>{{ t("config.memory.exportShort") }}</span>
     </button>
 

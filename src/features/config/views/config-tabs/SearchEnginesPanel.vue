@@ -47,7 +47,7 @@
               >
                 <span class="max-w-56 truncate">{{ apiKey }}</span>
                 <button
-                  class="btn btn-ghost btn-xs btn-circle h-5 min-h-0 w-5 shrink-0"
+                  class="btn btn-ghost btn-xs h-6 w-6 min-h-6 shrink-0 px-0"
                   type="button"
                   :title="t('config.searchEngines.removeKey')"
                   :aria-label="t('config.searchEngines.removeKey')"

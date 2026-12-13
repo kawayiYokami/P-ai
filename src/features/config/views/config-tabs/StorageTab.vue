@@ -88,7 +88,7 @@
                       :title="item.targetPath"
                       @click="handleOpenStorageItem(item)"
                     >
-                      <AppIcon name="folder-open" class="h-3.5 w-3.5" :class="{ 'animate-pulse': openingItemId === item.id }" />
+                      <AppIcon name="folder-open" class="size-4" :class="{ 'animate-pulse': openingItemId === item.id }" />
                       <span>{{ t("config.storage.openAction") }}</span>
                     </button>
                     <button
@@ -97,7 +97,7 @@
                       :disabled="storageLoading || !!cleanupBusyKind || item.cleanableFileCount === 0"
                       @click="handleCleanupStorageItem(item)"
                     >
-                      <AppIcon name="trash" class="h-3.5 w-3.5" :class="{ 'animate-pulse': cleanupBusyKind === item.cleanupKind }" />
+                      <AppIcon name="trash" class="size-4" :class="{ 'animate-pulse': cleanupBusyKind === item.cleanupKind }" />
                       <span>{{ t("config.storage.cleanupAction") }}</span>
                     </button>
                   </div>
@@ -119,7 +119,7 @@
 
     <div class="flex items-center gap-3">
       <div class="flex items-center justify-center rounded-box bg-info/15 p-2 text-info">
-        <AppIcon name="download" class="h-5 w-5" />
+        <AppIcon name="download" class="size-4" />
       </div>
       <div>
         <div class="text-sm font-semibold">{{ t("config.migration.pageTitle") }}</div>
@@ -151,9 +151,9 @@
                 class="min-w-0 grow"
                 :placeholder="t('config.migration.passwordPlaceholder')"
               />
-              <button type="button" class="btn btn-ghost btn-sm btn-circle" @click="showExportPassword = !showExportPassword">
-                <AppIcon name="eye-off" v-if="showExportPassword" class="h-5 w-5 opacity-60" />
-                <AppIcon name="eye" v-else class="h-5 w-5 opacity-60" />
+              <button type="button" class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="showExportPassword = !showExportPassword">
+                <AppIcon name="eye-off" v-if="showExportPassword" class="size-4" />
+                <AppIcon name="eye" v-else class="size-4" />
               </button>
             </label>
           </label>
@@ -193,7 +193,7 @@
             :disabled="busy"
             @click="handleSelectImportPackage"
           >
-            <AppIcon name="upload" class="mb-4 h-12 w-12 text-base-content/35" />
+            <AppIcon name="upload" class="mb-4 h-12 w-12 text-base-content/45" />
             <div class="text-base font-semibold">{{ t("config.migration.importUploadTitle") }}</div>
             <div class="mt-2 whitespace-pre-line text-sm opacity-70">{{ t("config.migration.importUploadHint") }}</div>
           </button>
@@ -207,9 +207,9 @@
                 class="min-w-0 grow"
                 :placeholder="t('config.migration.decryptPasswordPlaceholder')"
               />
-              <button type="button" class="btn btn-ghost btn-sm btn-circle" @click="showImportPassword = !showImportPassword">
-                <AppIcon name="eye-off" v-if="showImportPassword" class="h-5 w-5 opacity-60" />
-                <AppIcon name="eye" v-else class="h-5 w-5 opacity-60" />
+              <button type="button" class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="showImportPassword = !showImportPassword">
+                <AppIcon name="eye-off" v-if="showImportPassword" class="size-4" />
+                <AppIcon name="eye" v-else class="size-4" />
               </button>
             </label>
           </label>

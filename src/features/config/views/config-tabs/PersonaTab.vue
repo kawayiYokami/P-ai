@@ -86,7 +86,7 @@
                     {{ avatarInitial(selectedPersona.name) }}
                   </div>
                   <div class="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover:opacity-100">
-                    <AppIcon name="camera" class="h-5 w-5 text-white" />
+                    <AppIcon name="camera" class="size-4 text-white" />
                   </div>
                 </button>
                 <div
@@ -128,7 +128,7 @@
                 class="btn btn-ghost btn-xs gap-1 text-base-content/70 hover:text-base-content"
                 @click="restoreSelectedPersonaPreset"
               >
-                <AppIcon name="rotate-ccw" class="h-3.5 w-3.5" />
+                <AppIcon name="rotate-ccw" class="size-4" />
                 <span>{{ t("config.persona.restoreInitial") }}</span>
               </button>
             </template>
@@ -156,7 +156,7 @@
       <!-- 空状态（自定义分类的入口由网格末尾的新增卡承担） -->
       <div v-if="displayedPersonas.length === 0 && activeCategoryTab === 'preset'" class="card border border-dashed border-base-300 bg-base-100 py-12">
         <div class="card-body items-center justify-center text-center">
-          <AppIcon name="user" class="h-10 w-10 opacity-30" />
+          <AppIcon name="user" class="h-10 w-10 text-base-content/45" />
           <h3 class="text-sm font-medium opacity-70">
             {{ t("config.persona.noPresetPersonas") }}
           </h3>
@@ -235,13 +235,13 @@
               <button
                 v-if="canDeletePersona(persona)"
                 type="button"
-                class="btn btn-ghost btn-xs btn-circle text-base-content/40 hover:text-error hover:bg-error/10 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
+                class="btn btn-ghost btn-xs h-6 w-6 min-h-6 px-0 text-base-content/75 hover:text-error hover:bg-error/10 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
                 :title="t('config.persona.remove')"
                 @click.stop="promptDelete(persona)"
               >
-                <AppIcon name="trash" class="h-3.5 w-3.5" />
+                <AppIcon name="trash" class="size-4" />
               </button>
-              <AppIcon name="chevron-right" class="h-4 w-4 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all text-base-content" />
+              <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
           </div>
 
@@ -258,7 +258,7 @@
           class="flex flex-col items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 bg-base-100 p-4 text-base-content/50 transition-all hover:border-primary/50 hover:text-primary"
           @click="onAddPersonaClick"
         >
-          <AppIcon name="plus" class="h-5 w-5" />
+          <AppIcon name="plus" class="size-4" />
           <span class="text-sm font-medium">{{ t("config.persona.add") }}</span>
         </button>
       </div>

@@ -78,7 +78,7 @@
             <!-- 右侧：协议格式 + 进入箭头 -->
             <div class="shrink-0 flex items-center gap-2">
               <span class="badge badge-ghost badge-xs font-mono uppercase">{{ provider.requestFormat }}</span>
-              <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+              <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
           </div>
         </div>
@@ -112,14 +112,14 @@
             </div>
 
             <!-- 中部：描述预览（无描述时呈现优雅占位，高度固定 2.5rem 保持整齐） -->
-            <p class="text-xs line-clamp-2 leading-relaxed min-h-[2.5rem] break-words" :class="item.description ? 'text-base-content/70' : 'text-base-content/40 italic'">
+            <p class="text-xs line-clamp-2 leading-relaxed min-h-[2.5rem] break-words" :class="item.description ? 'text-base-content/70' : 'text-base-content/45 italic'">
               {{ item.description || '暂无描述' }}
             </p>
 
             <!-- 底栏：正文内容规模 + 进入箭头 -->
             <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption opacity-70">
               <span class="font-mono text-xs">{{ item.contentWords }} 字正文</span>
-              <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+              <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
           </div>
         </div>
@@ -188,7 +188,7 @@
                 <span v-if="server.transport && server.transport !== 'mcp'" class="font-mono text-caption opacity-60">
                   {{ server.transport }}
                 </span>
-                <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+                <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
               </div>
             </div>
           </div>
@@ -248,7 +248,7 @@
               <button
                 v-if="persona.canDelete"
                 type="button"
-                class="btn btn-ghost btn-xs btn-circle opacity-0 group-hover:opacity-100 hover:text-error transition-opacity shrink-0"
+                class="btn btn-ghost btn-xs h-6 w-6 min-h-6 px-0 opacity-0 group-hover:opacity-100 hover:text-error transition-opacity shrink-0"
                 title="删除"
                 @click.stop
               >
@@ -271,7 +271,7 @@
                   {{ persona.recallMode }}
                 </span>
               </div>
-              <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all ml-auto" />
+              <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5 ml-auto" />
             </div>
           </div>
         </div>
@@ -329,7 +329,7 @@
               </div>
               <div class="flex items-center gap-2">
                 <span class="font-mono opacity-60">{{ ch.contactsCount }} 位联系人</span>
-                <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+                <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
               </div>
             </div>
           </div>

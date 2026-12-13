@@ -63,7 +63,7 @@
         <div class="flex shrink-0 items-center gap-1">
           <button
             type="button"
-            class="btn btn-ghost btn-circle btn-xs h-8 w-8 text-base-content/70 hover:text-base-content"
+            class="btn btn-ghost btn-circle btn-xs h-8 w-8 px-0 text-base-content/75 hover:text-base-content"
             :disabled="index === 0"
             :title="t('config.persona.injection.moveUp')"
             @click="move(index, -1)"
@@ -72,7 +72,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-circle btn-xs h-8 w-8 text-base-content/70 hover:text-base-content"
+            class="btn btn-ghost btn-circle btn-xs h-8 w-8 px-0 text-base-content/75 hover:text-base-content"
             :disabled="index === residentNames.length - 1"
             :title="t('config.persona.injection.moveDown')"
             @click="move(index, 1)"
@@ -81,7 +81,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-circle btn-xs h-8 w-8 text-error/70 hover:text-error hover:bg-error/10"
+            class="btn btn-ghost btn-circle btn-xs h-8 w-8 px-0 text-error hover:text-error hover:bg-error/10"
             :title="t('config.persona.injection.remove')"
             @click="remove(name)"
           >
@@ -117,11 +117,11 @@
               :placeholder="t('config.persona.injection.addPlaceholder')"
               autofocus
             />
-            <AppIcon name="search" class="absolute left-2.5 top-2.5 h-4 w-4 opacity-50 pointer-events-none" />
+            <AppIcon name="search" class="absolute left-2.5 top-2.5 h-4 w-4 text-base-content/45 pointer-events-none" />
             <button
               v-if="query"
               type="button"
-              class="btn btn-ghost btn-xs btn-circle absolute right-1.5 top-1.5 h-6 w-6 min-h-0"
+              class="btn btn-ghost btn-xs btn-circle absolute right-1.5 top-1.5 h-6 w-6 min-h-6 px-0"
               @click="query = ''"
             >
               ✕
@@ -142,7 +142,7 @@
                   {{ skill.description }}
                 </span>
               </div>
-              <AppIcon name="plus" class="h-4 w-4 shrink-0 text-primary opacity-70" />
+              <AppIcon name="plus" class="h-4 w-4 shrink-0 text-primary" />
             </button>
             <div v-if="candidates.length === 0" class="px-4 py-5 text-center text-xs text-base-content/50">
               {{ t("config.persona.injection.noCandidate") }}
@@ -160,7 +160,7 @@
     </ConfigCard>
 
     <!-- 底部微提示 -->
-    <p class="px-1 text-xs text-base-content/40 leading-normal">
+    <p class="px-1 text-xs text-base-content/45 leading-normal">
       {{ t("config.persona.injection.hint") }}
     </p>
 

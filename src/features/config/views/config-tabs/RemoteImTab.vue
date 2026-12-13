@@ -234,7 +234,7 @@
                 :disabled="saving || isChannelOperationBusy(selectedChannel.id)"
                 @click="deleteSelectedChannel"
               >
-                <AppIcon name="trash" class="h-3.5 w-3.5" />
+                <AppIcon name="trash" class="size-4" />
                 <span>{{ t("config.remoteIm.deleteChannel") || t("common.delete") }}</span>
               </button>
             </div>
@@ -300,7 +300,7 @@
                     @click="submitContactGroupEdit"
                   >
                     <span v-if="contactGroupBusy" class="loading loading-spinner loading-xs"></span>
-                    <AppIcon name="check" v-else class="h-3.5 w-3.5" />
+                    <AppIcon name="check" v-else class="size-4" />
                   </button>
                   <button
                     type="button"
@@ -308,7 +308,7 @@
                     :disabled="contactGroupBusy"
                     @click="cancelContactGroupEdit"
                   >
-                    <AppIcon name="close" class="h-3.5 w-3.5" />
+                    <AppIcon name="close" class="size-4" />
                   </button>
                 </template>
                 <button
@@ -317,7 +317,7 @@
                   :title="t('config.remoteIm.batchSettingsTitle')"
                   @click="openBatchSettingsWizard(section.key)"
                 >
-                  <AppIcon name="list-checks" class="h-3.5 w-3.5" />
+                  <AppIcon name="list-checks" class="size-4" />
                   <span>{{ t("config.remoteIm.batchSettings") }}</span>
                 </button>
               </template>
@@ -335,7 +335,7 @@
                   :disabled="contactGroupBusy"
                   @click="deleteContactGroup(section.group)"
                 >
-                  <AppIcon name="trash" class="h-3.5 w-3.5" />
+                  <AppIcon name="trash" class="size-4" />
                   <span>{{ t("config.remoteIm.contactGroupDeleteTitle") }}</span>
                 </button>
               </div>
@@ -425,7 +425,7 @@
                           @click.stop="openContactPillMenu($event, item, 'activation')"
                         >
                           {{ contactActivationModeLabel(item) }}
-                          <AppIcon name="chevron-up" class="h-3.5 w-3.5 opacity-70" />
+                          <AppIcon name="chevron-up" class="size-4" />
                         </button>
                       </div>
                       <span
@@ -433,7 +433,7 @@
                         class="badge badge-sm badge-warning shrink-0 gap-1.5"
                         :title="t('config.remoteIm.keywordMissingHint')"
                       >
-                        <AppIcon name="alert-triangle" class="h-3.5 w-3.5" />
+                        <AppIcon name="alert-triangle" class="size-4" />
                         {{ t('config.remoteIm.keywordEmpty') }}
                       </span>
                       <div>
@@ -446,7 +446,7 @@
                           @click.stop="openContactPillMenu($event, item, 'processing')"
                         >
                           {{ contactProcessingModeLabel(item) }}
-                          <AppIcon name="chevron-up" class="h-3.5 w-3.5 opacity-70" />
+                          <AppIcon name="chevron-up" class="size-4" />
                         </button>
                       </div>
                       <div v-if="!isPrivateContact(item)">
@@ -459,7 +459,7 @@
                           @click.stop="openContactPillMenu($event, item, 'response')"
                         >
                           {{ contactResponseStrategyLabel(item) }}
-                          <AppIcon name="chevron-up" class="h-3.5 w-3.5 opacity-70" />
+                          <AppIcon name="chevron-up" class="size-4" />
                         </button>
                       </div>
                       <div>
@@ -472,7 +472,7 @@
                           @click.stop="openContactPillMenu($event, item, 'files')"
                         >
                           {{ contactSendFilesLabel(item) }}
-                          <AppIcon name="chevron-up" class="h-3.5 w-3.5 opacity-70" />
+                          <AppIcon name="chevron-up" class="size-4" />
                         </button>
                       </div>
                       <div>
@@ -485,7 +485,7 @@
                           @click.stop="openContactPillMenu($event, item, 'group')"
                         >
                           {{ contactGroupLabelById(contactGroupIdOf(item)) }}
-                          <AppIcon name="chevron-up" class="h-3.5 w-3.5 opacity-70" />
+                          <AppIcon name="chevron-up" class="size-4" />
                         </button>
                       </div>
                     </div>
@@ -578,7 +578,7 @@
                             :disabled="contactSaving || contactDeleting"
                             @click="deleteContact(selectedContact)"
                           >
-                            <AppIcon name="trash" class="h-3.5 w-3.5" />
+                            <AppIcon name="trash" class="size-4" />
                             <span>{{ t("common.delete") }}</span>
                           </button>
                           <span v-if="contactDraftDirty" class="text-warning text-xs font-medium shrink-0 ml-1">● {{ t("config.skill.modified") }}</span>
@@ -589,7 +589,7 @@
                             :disabled="!contactDraftDirty || contactSaving"
                             @click="resetContactDraft"
                           >
-                            <AppIcon name="rotate-ccw" class="h-3.5 w-3.5" />
+                            <AppIcon name="rotate-ccw" class="size-4" />
                             <span>{{ t("common.reset") }}</span>
                           </button>
                           <button
@@ -598,7 +598,7 @@
                             @click="saveContactDraft"
                           >
                             <span v-if="contactSaving" class="loading loading-spinner loading-xs"></span>
-                            <AppIcon name="save" v-else class="h-3.5 w-3.5" />
+                            <AppIcon name="save" v-else class="size-4" />
                             <span>{{ t("common.save") }}</span>
                           </button>
                         </div>
@@ -673,7 +673,7 @@
               </div>
               <div class="flex items-center gap-2">
                 <span class="font-mono opacity-60">{{ t("config.remoteIm.contactsCount", { count: getChannelContactCount(ch.id).toLocaleString() }) }}</span>
-                <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40" />
+                <AppIcon name="chevron-right" class="size-3 text-base-content/45" />
               </div>
             </div>
           </ConfigCard>
@@ -684,7 +684,7 @@
             class="flex flex-col items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 bg-base-100 p-3.5 text-base-content/50 transition-all hover:border-primary/50 hover:text-primary sm:p-4"
             @click="openAddChannelModal"
           >
-            <AppIcon name="plus" class="h-5 w-5" />
+            <AppIcon name="plus" class="size-4" />
             <span class="text-sm font-medium">{{ t("config.remoteIm.addChannel") }}</span>
           </button>
         </div>
@@ -750,8 +750,8 @@
       <div class="modal-box max-w-md">
         <div class="flex items-center justify-between">
           <div class="font-semibold text-lg">{{ t("config.remoteIm.addChannel") }}</div>
-          <button class="btn btn-sm btn-circle btn-ghost" @click="closeAddChannelModal">
-            <AppIcon name="close" class="h-5 w-5" />
+          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="closeAddChannelModal">
+            <AppIcon name="close" class="size-4" />
           </button>
         </div>
         <div class="mt-3 text-sm opacity-70">{{ t("config.remoteIm.choosePlatform") }}</div>
@@ -827,8 +827,8 @@
           <div class="font-semibold text-lg">
             {{ t("config.remoteIm.channelDetails") }} · {{ selectedChannel?.name || "-" }}
           </div>
-          <button class="btn btn-sm btn-circle btn-ghost" @click="closeChannelConfigModal">
-            <AppIcon name="close" class="h-5 w-5" />
+          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="closeChannelConfigModal">
+            <AppIcon name="close" class="size-4" />
           </button>
         </div>
 
@@ -1038,7 +1038,7 @@
                     :disabled="isChannelOperationBusy(selectedChannel.id)"
                     @click="refreshChannelStatus"
                   >
-                    <AppIcon name="refresh-cw" class="h-3.5 w-3.5" />
+                    <AppIcon name="refresh-cw" class="size-4" />
                   </button>
                 </div>
                 <div class="mt-2 flex items-center gap-2">
@@ -1060,7 +1060,7 @@
               :disabled="saving || isChannelOperationBusy(selectedChannel.id)"
               @click="deleteSelectedChannel"
             >
-              <AppIcon name="trash" class="h-3.5 w-3.5" />
+              <AppIcon name="trash" class="size-4" />
               {{ t("common.delete") }}
             </button>
             <div class="flex items-center gap-2">
@@ -1070,7 +1070,7 @@
                 :title="t('common.reset')"
                 @click="resetNapcatCredentials"
               >
-                <AppIcon name="rotate-ccw" class="h-3.5 w-3.5" />
+                <AppIcon name="rotate-ccw" class="size-4" />
                 {{ t("common.reset") }}
               </button>
               <button
@@ -1079,7 +1079,7 @@
                 :disabled="!channelDirty || saving || isChannelOperationBusy(selectedChannel.id)"
                 @click="saveChannels"
               >
-                <AppIcon name="save" v-if="!saving && !isChannelOperationBusy(selectedChannel.id)" class="h-3.5 w-3.5" />
+                <AppIcon name="save" v-if="!saving && !isChannelOperationBusy(selectedChannel.id)" class="size-4" />
                 <span v-else class="loading loading-spinner loading-xs"></span>
                 {{ t("common.save") }}
               </button>
@@ -1104,7 +1104,7 @@
         <div class="flex items-center justify-between shrink-0 mb-1">
           <h3 class="font-bold text-base">{{ t("config.remoteIm.batchSettingsTitle") }}</h3>
           <button
-            class="btn btn-sm btn-circle btn-ghost -mr-2"
+            class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0 -mr-2"
             type="button"
             @click="closeBatchSettingsWizard"
           >
@@ -1399,7 +1399,7 @@
                     class="input input-bordered input-sm text-xs pl-8 w-44"
                     :placeholder="t('config.remoteIm.contactsSearchPlaceholder')"
                   />
-                  <AppIcon name="search" class="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 opacity-40" />
+                  <AppIcon name="search" class="pointer-events-none absolute left-2.5 top-2.5 size-4 text-base-content/45" />
                 </div>
                 <button
                   type="button"
@@ -4605,7 +4605,7 @@ function batchWizardToggleContactGroup(contacts: RemoteImContact[], selected: bo
 function batchWizardStateBoxClasses(state: "all" | "none" | "partial") {
   if (state === "all") return "border-primary bg-primary text-primary-content shadow-xs";
   if (state === "partial") return "border-primary/50 bg-primary/20 text-primary";
-  return "border-base-content/25 bg-transparent text-transparent";
+  return "border-base-content/40 bg-transparent text-transparent";
 }
 
 /** 按单联系人设置同一口径推导「将会发生什么」，未变化项不列出。 */

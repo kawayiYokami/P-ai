@@ -33,7 +33,7 @@
     <div class="flex flex-col gap-3">
       <div v-if="subagents.length === 0" class="card border border-dashed border-base-300 bg-base-100 py-12">
         <div class="card-body items-center justify-center text-center">
-          <AppIcon name="user" class="h-10 w-10 opacity-30" />
+          <AppIcon name="user" class="h-10 w-10 text-base-content/45" />
           <h3 class="text-sm font-medium opacity-70">{{ t("config.subagent.empty") }}</h3>
         </div>
       </div>
@@ -67,7 +67,7 @@
                 {{ avatarInitial(agent.name) }}
               </span>
               <span class="absolute inset-0 flex items-center justify-center bg-black/35 opacity-0 transition-opacity group-hover:opacity-100">
-                <AppIcon name="camera" class="h-3.5 w-3.5 text-white" />
+                <AppIcon name="camera" class="size-4 text-white" />
               </span>
             </button>
 
@@ -90,11 +90,11 @@
               <button
                 v-if="!isBuiltInSubagent(agent)"
                 type="button"
-                class="btn btn-ghost btn-xs btn-circle text-base-content/40 hover:bg-error/10 hover:text-error"
+                class="btn btn-ghost btn-xs h-6 w-6 min-h-6 px-0 text-base-content/75 hover:bg-error/10 hover:text-error"
                 :title="t('config.persona.remove')"
                 @click="$emit('removeSubagent', agent.id)"
               >
-                <AppIcon name="trash" class="h-3.5 w-3.5" />
+                <AppIcon name="trash" class="size-4" />
               </button>
             </div>
           </div>
@@ -131,7 +131,7 @@
           class="flex flex-col items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 bg-base-100 p-4 text-base-content/50 transition-all hover:border-primary/50 hover:text-primary"
           @click="$emit('addSubagent')"
         >
-          <AppIcon name="plus" class="h-5 w-5" />
+          <AppIcon name="plus" class="size-4" />
           <span class="text-xs">{{ t("config.subagent.add") }}</span>
         </button>
       </div>

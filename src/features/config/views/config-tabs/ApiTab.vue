@@ -128,11 +128,11 @@
               class="input input-bordered input-sm w-full"
               @input="update(($event.target as HTMLInputElement).value)"
             />
-            <div v-if="baseUrlHelperOpen" class="rounded-box border border-base-300 bg-base-200/50 p-3">
-              <div class="mb-2 text-xs opacity-70">{{ t("config.api.linkHelperHint") }}</div>
-              <div class="tabs tabs-boxed mb-2 bg-base-100 p-1">
-                <button v-for="tab in linkHelperTabs" :key="tab.value" class="tab tab-sm flex-1"
-                  :class="linkHelperActiveProtocol === tab.value ? 'tab-active' : ''" type="button"
+            <div v-if="baseUrlHelperOpen" class="flex flex-col gap-2 rounded-box bg-base-200/55 p-3">
+              <div class="text-xs opacity-70">{{ t("config.api.linkHelperHint") }}</div>
+              <div class="flex h-9 items-end gap-4">
+                <button v-for="tab in linkHelperTabs" :key="tab.value" class="flex-1 border-b-2 pb-1.5 text-sm transition-colors"
+                  :class="linkHelperActiveProtocol === tab.value ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'" type="button"
                   @click="linkHelperActiveProtocol = tab.value">
                   {{ tab.label }}
                 </button>
@@ -221,11 +221,11 @@
         <template #actions>
           <button class="btn btn-sm" type="button" :class="{ loading: props.refreshingModels }"
             :disabled="props.refreshingModels" @click="emit('refreshModels', selectedProvider)">
-            <AppIcon name="refresh-cw" class="h-3.5 w-3.5" />
+            <AppIcon name="refresh-cw" class="size-4" />
             <span>{{ t("config.api.refreshModels") }}</span>
           </button>
           <button class="btn btn-sm" type="button" @click="addModelCard">
-            <AppIcon name="plus" class="h-3.5 w-3.5" />
+            <AppIcon name="plus" class="size-4" />
             <span>{{ t("config.api.addModel") }}</span>
           </button>
         </template>
@@ -326,7 +326,7 @@
                 <span class="badge badge-sm badge-neutral">{{ t('config.api.modelCount', { count: provider.models?.length || 0 }) }}</span>
                 <span v-if="provider.providerType !== 'codex'" class="badge badge-sm badge-ghost">{{ t('config.api.keyCount', { count: provider.apiKeys?.length || 0 }) }}</span>
               </div>
-              <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+              <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
           </div>
 
@@ -336,7 +336,7 @@
             class="flex flex-col items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 bg-base-100 p-3.5 text-base-content/50 transition-all hover:border-primary/50 hover:text-primary sm:p-4"
             @click="onAddProviderClick"
           >
-            <AppIcon name="plus" class="h-5 w-5" />
+            <AppIcon name="plus" class="size-4" />
             <span class="text-sm font-medium">{{ t('config.api.addProvider') }}</span>
           </button>
         </div>
@@ -371,7 +371,7 @@
             <!-- 右侧：请求格式 + 进入指示 -->
             <div class="shrink-0 flex items-center gap-2">
               <span class="badge badge-ghost badge-xs font-mono">{{ provider.requestFormat }}</span>
-              <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+              <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
           </div>
 
@@ -381,7 +381,7 @@
             class="flex flex-col items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 bg-base-100 p-3.5 text-base-content/50 transition-all hover:border-primary/50 hover:text-primary sm:p-4"
             @click="onAddProviderClick"
           >
-            <AppIcon name="plus" class="h-5 w-5" />
+            <AppIcon name="plus" class="size-4" />
             <span class="text-sm font-medium">{{ t('config.api.addProvider') }}</span>
           </button>
         </div>

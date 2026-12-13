@@ -8,7 +8,7 @@
     <div class="modal-box max-w-md border border-base-300 bg-base-100 shadow-2xl">
       <div class="flex items-start gap-3">
         <div class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-warning/15 text-warning">
-          <AppIcon name="alert-triangle" class="h-5 w-5" />
+          <AppIcon name="alert-triangle" class="size-4" />
         </div>
         <div class="min-w-0 flex-1">
           <h3 class="text-base font-semibold text-base-content">
@@ -33,7 +33,7 @@
               class="flex flex-wrap items-baseline gap-x-1.5 break-all"
             >
               <code class="text-base-content/80">{{ shortenDirtyPathForDisplay(item.path) }}</code>
-              <span v-if="item.before !== undefined" class="text-base-content/40 line-through">{{ item.before }}</span>
+              <span v-if="item.before !== undefined" class="text-base-content/45 line-through">{{ item.before }}</span>
               <span v-if="item.after !== undefined" class="text-base-content/60">{{ item.after }}</span>
             </li>
           </ul>

@@ -239,12 +239,12 @@
           />
         </div>
 
-        <div class="tabs tabs-boxed inline-flex bg-base-200">
+        <div class="flex h-9 items-end gap-4">
           <button
             v-for="tab in roundDetailTabs"
             :key="tab.id"
-            class="tab"
-            :class="{ 'tab-active': activeRoundTab === tab.id }"
+            class="border-b-2 pb-1.5 text-sm whitespace-nowrap transition-colors"
+            :class="activeRoundTab === tab.id ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'"
             @click="setActiveRoundTab(tab.id)"
           >
             {{ tab.label }}

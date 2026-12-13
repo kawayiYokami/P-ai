@@ -15,13 +15,13 @@
       <div class="py-3">
         <div class="mb-3 flex items-center justify-between gap-2">
           <div class="text-xs font-medium text-base-content/70">{{ t("about.updateMethod") }}</div>
-          <div class="tabs tabs-box bg-base-200 p-1">
+          <div class="flex h-9 items-end gap-4">
             <button
               v-for="option in updateMethodOptions"
               :key="option.value"
               type="button"
-              class="tab rounded-btn"
-              :class="normalizedGithubUpdateMethod === option.value ? 'tab-active' : ''"
+              class="border-b-2 pb-1.5 text-sm whitespace-nowrap transition-colors"
+              :class="normalizedGithubUpdateMethod === option.value ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'"
               @click="setGithubUpdateMethod(option.value)"
             >
               {{ option.label }}

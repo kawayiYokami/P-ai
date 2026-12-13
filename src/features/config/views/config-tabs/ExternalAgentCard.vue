@@ -8,7 +8,7 @@
     <div class="flex items-start gap-3">
       <div
         class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-field bg-base-200"
-        :class="item.available ? 'text-base-content/70' : item.detected ? 'text-warning' : 'text-base-content/40'"
+        :class="item.available ? 'text-base-content/70' : item.detected ? 'text-warning' : 'text-base-content/45'"
       >
         <!-- 有自己品牌图标的就直接用它：这些外部智能体本来就有品牌标记，不另画也不近似 -->
         <img
@@ -22,7 +22,7 @@
         <AppIcon
           v-else
           :name="item.available || !item.detected ? 'square-terminal' : 'alert-triangle'"
-          class="h-5 w-5"
+          class="size-4"
         />
       </div>
 

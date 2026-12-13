@@ -77,7 +77,7 @@
       <template #group-actions-memory-list>
         <div class="join">
           <button class="btn btn-sm join-item btn-ghost" :disabled="loading" @click="refreshMemories" :title="t('sidebar.memoryRefresh')">
-            <AppIcon name="rotate-cw" class="h-3.5 w-3.5" />
+            <AppIcon name="rotate-cw" class="size-4" />
           </button>
           <MemoryExportCard class="join-item" @exported="handleMemoryExportDone" />
           <MemoryImportCard class="join-item" @imported="handleMemoryImportDone" />
@@ -89,22 +89,22 @@
           <div class="sticky top-0 z-10 space-y-2 bg-base-100/95 py-2 backdrop-blur">
           <div class="flex items-center gap-3">
             <button
-              class="btn btn-sm bg-base-200 hover:bg-base-300 shrink-0"
+              class="btn btn-sm h-8 w-8 min-h-8 px-0 bg-base-200 hover:bg-base-300 shrink-0"
               :disabled="loading"
               :title="memoryViewMode === 'detailed' ? t('sidebar.memoryToggleView') : t('sidebar.memoryToggleViewDetailed')"
               @click="toggleMemoryViewMode"
             >
-              <AppIcon name="layout-list" v-if="memoryViewMode === 'detailed'" class="h-3.5 w-3.5" />
-              <AppIcon name="list" v-else class="h-3.5 w-3.5" />
+              <AppIcon name="layout-list" v-if="memoryViewMode === 'detailed'" class="size-4" />
+              <AppIcon name="list" v-else class="size-4" />
             </button>
             <button
-              class="btn btn-sm bg-base-200 hover:bg-base-300 shrink-0"
+              class="btn btn-sm h-8 w-8 min-h-8 px-0 bg-base-200 hover:bg-base-300 shrink-0"
               :class="{ 'text-primary': filterPanelOpen }"
               :disabled="loading"
               :title="t('sidebar.memoryFilter')"
               @click="toggleFilterPanel"
             >
-              <AppIcon name="sliders-horizontal" class="h-3.5 w-3.5" />
+              <AppIcon name="sliders-horizontal" class="size-4" />
             </button>
             <div class="join min-w-0 flex-1">
               <div class="flex-auto min-w-0">
@@ -248,10 +248,10 @@
                             <span v-if="showMemoryTags && !memory.tags.length" class="opacity-40 text-xs">{{ t('config.memory.noTags') }}</span>
                           </span>
                           <button
-                            class="btn btn-sm btn-ghost btn-circle"
+                            class="btn btn-sm h-8 w-8 min-h-8 px-0 btn-ghost"
                             @click="deleteMemory(memory.id)"
                           >
-                            <AppIcon name="trash" class="h-3.5 w-3.5" />
+                            <AppIcon name="trash" class="size-4" />
                           </button>
                         </h2>
 

@@ -165,7 +165,7 @@
           <!-- 叙事行 -->
           <div v-if="historyData.activePeriodLabel" class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm opacity-80">
             <span v-if="historyData.activePeriodLabel" class="flex items-center gap-1.5">
-              <AppIcon name="clock" class="size-3.5 opacity-50" />
+              <AppIcon name="clock" class="size-3 text-base-content/45" />
               {{ t("config.welcome.trail.activePeriod", { period: t(`config.welcome.trail.periods.${historyData.activePeriodLabel}`) }) }}
             </span>
           </div>

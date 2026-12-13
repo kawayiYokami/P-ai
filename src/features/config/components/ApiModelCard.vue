@@ -30,7 +30,7 @@
                 @click.stop="startEditTitle"
               >
                 <span :class="embedded ? 'text-base font-semibold truncate' : 'card-title text-base mb-0 truncate'">{{ displayTitle }}</span>
-                <AppIcon name="pencil-line" class="h-3.5 w-3.5 shrink-0 opacity-50" />
+                <AppIcon name="pencil-line" class="size-4 shrink-0 text-base-content/65" />
               </button>
               <span v-if="hint" class="min-w-0 truncate text-xs font-normal opacity-60">{{ hint }}</span>
             </div>
@@ -71,11 +71,11 @@
             v-if="showDelete"
             class="btn btn-sm btn-square btn-ghost"
             type="button"
-            :class="deleteDisabled ? 'text-base-content/30' : 'text-error'"
+            :class="deleteDisabled ? 'text-base-content/45' : 'text-error'"
             :disabled="deleteDisabled"
             @click.stop="emit('remove')"
           >
-            <AppIcon name="trash" class="h-3.5 w-3.5" />
+            <AppIcon name="trash" class="size-4" />
           </button>
         </div>
       </div>
@@ -104,7 +104,7 @@
                   :disabled="filteredModelOptions.length === 0"
                   @click="togglePicker"
                 >
-                  <AppIcon name="chevron-down" class="h-3.5 w-3.5" />
+                  <AppIcon name="chevron-down" class="size-4" />
                 </button>
                 <button
                   v-if="hasModelInfo"
@@ -114,7 +114,7 @@
                   :title="t('config.api.modelInfoTitle')"
                   @click.stop="toggleModelInfo"
                 >
-                  <AppIcon name="help-circle" class="h-3.5 w-3.5" />
+                  <AppIcon name="help-circle" class="size-4" />
                 </button>
               </div>
               <div v-if="protocolHint" class="mt-1 text-xs opacity-70">
@@ -133,7 +133,7 @@
                     :title="t('common.close')"
                     @click="modelInfoOpen = false"
                   >
-                    <AppIcon name="close" class="h-3.5 w-3.5" />
+                    <AppIcon name="close" class="size-4" />
                   </button>
                 </div>
                 <p v-if="capability?.fuzzyMatch" class="mb-3 text-xs text-warning">
@@ -177,7 +177,7 @@
                   class="btn btn-sm mt-4 w-full bg-base-200"
                   @click="emit('open-documentation')"
                 >
-                  <AppIcon name="book-open" class="h-3.5 w-3.5" />
+                  <AppIcon name="book-open" class="size-4" />
                   {{ t("config.api.modelInfoOpenDocs") }}
                 </button>
               </div>

@@ -10,7 +10,7 @@
       <!-- 搜索框放在侧边栏顶部：标题栏中间只留「设置」，这里负责搜索并跳转 -->
       <div ref="configSearchRootRef" class="relative shrink-0 px-1 pb-1.5 pt-2">
         <label class="input input-sm flex h-8 w-full items-center gap-2 rounded-field border-none bg-base-200">
-          <AppIcon name="search" class="h-3.5 w-3.5 shrink-0 opacity-60" />
+          <AppIcon name="search" class="size-4 shrink-0 text-base-content/45" />
           <input
             type="text"
             class="w-full min-w-0 bg-transparent text-xs outline-none"

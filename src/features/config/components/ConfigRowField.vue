@@ -13,11 +13,11 @@
         <template #trigger="{ toggle }">
           <button
             type="button"
-            class="btn btn-ghost btn-xs btn-circle size-5 min-h-0 shrink-0 p-0 opacity-50 hover:opacity-100"
+            class="btn btn-ghost btn-xs h-6 w-6 min-h-6 shrink-0 px-0 text-base-content/75"
             :title="label"
             @click="toggle"
           >
-            <AppIcon name="help-circle" class="size-3.5" />
+            <AppIcon name="help-circle" class="size-4" />
           </button>
         </template>
         {{ hint }}

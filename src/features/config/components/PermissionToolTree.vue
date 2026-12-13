@@ -15,11 +15,11 @@
         >
           <AppIcon name="chevron-down"
             v-if="isExpanded(expandKeySection(section.key))"
-            class="h-4 w-4 shrink-0 text-base-content/50"
+            class="h-4 w-4 shrink-0 text-base-content/65"
           />
           <AppIcon name="chevron-right"
             v-else
-            class="h-4 w-4 shrink-0 text-base-content/50"
+            class="h-4 w-4 shrink-0 text-base-content/65"
           />
           <span class="truncate text-sm font-semibold text-base-content">
             {{ section.label }}
@@ -64,14 +64,14 @@
               >
                 <AppIcon name="chevron-down"
                   v-if="isExpanded(expandKeyGroup(section.key, group.key))"
-                  class="h-3.5 w-3.5 shrink-0 text-base-content/40"
+                  class="size-4 shrink-0 text-base-content/45"
                 />
                 <AppIcon name="chevron-right"
                   v-else
-                  class="h-3.5 w-3.5 shrink-0 text-base-content/40"
+                  class="size-4 shrink-0 text-base-content/45"
                 />
                 <span class="truncate">{{ group.label }}</span>
-                <span class="text-caption font-mono text-base-content/40 shrink-0">
+                <span class="text-caption font-mono text-base-content/45 shrink-0">
                   ({{ groupEnabledCount(group) }}/{{ groupEditableCount(group) }})
                 </span>
               </button>
@@ -130,9 +130,9 @@
                   class="flex h-5 w-5 shrink-0 items-center justify-center rounded-selector border transition ml-auto"
                   :class="leaf.enabled
                     ? 'border-primary bg-primary text-primary-content shadow-xs'
-                    : 'border-base-content/25 bg-transparent text-transparent'"
+                    : 'border-base-content/40 bg-transparent text-transparent'"
                 >
-                  <AppIcon name="check" class="h-3.5 w-3.5" stroke-width="3" />
+                  <AppIcon name="check" class="size-3" stroke-width="3" />
                 </span>
               </button>
             </div>
@@ -170,9 +170,9 @@
               class="flex h-5 w-5 shrink-0 items-center justify-center rounded-selector border transition ml-auto"
               :class="leaf.enabled
                 ? 'border-primary bg-primary text-primary-content shadow-xs'
-                : 'border-base-content/25 bg-transparent text-transparent'"
+                : 'border-base-content/40 bg-transparent text-transparent'"
             >
-              <AppIcon name="check" class="h-3.5 w-3.5" stroke-width="3" />
+              <AppIcon name="check" class="size-3" stroke-width="3" />
             </span>
           </button>
 
@@ -270,7 +270,7 @@ function sectionState(section: PermissionTreeSection) {
 function stateBoxClasses(state: PermissionGroupState) {
   if (state === "all") return "border-primary bg-primary text-primary-content shadow-xs";
   if (state === "partial") return "border-primary/50 bg-primary/20 text-primary";
-  return "border-base-content/25 bg-transparent text-transparent";
+  return "border-base-content/40 bg-transparent text-transparent";
 }
 
 function emitLeafToggle(section: PermissionTreeSection, leaf: PermissionTreeLeaf, checked: boolean) {

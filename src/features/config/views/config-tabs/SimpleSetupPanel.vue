@@ -114,8 +114,8 @@
                 :aria-label="showApiKey ? t('quickSetup.actions.hideKey') : t('quickSetup.actions.showKey')"
                 @click="showApiKey = !showApiKey"
               >
-                <AppIcon name="eye-off" v-if="showApiKey" class="h-3.5 w-3.5" />
-                <AppIcon name="eye" v-else class="h-3.5 w-3.5" />
+                <AppIcon name="eye-off" v-if="showApiKey" class="size-4" />
+                <AppIcon name="eye" v-else class="size-4" />
               </button>
               <button
                 class="btn btn-sm bg-base-200 shrink-0"
@@ -124,7 +124,7 @@
                 @click="testConnection"
               >
                 <span v-if="testingConnection" class="loading loading-spinner loading-xs"></span>
-                <AppIcon name="check-circle" v-else class="h-3.5 w-3.5" />
+                <AppIcon name="check-circle" v-else class="size-4" />
                 {{ testingConnection ? t("simpleSetup.testingConnection") : t("simpleSetup.testConnection") }}
               </button>
             </div>
@@ -135,8 +135,8 @@
                 class="text-xs flex items-center gap-1.5 rounded px-2.5 py-1.5"
                 :class="connectionTestResult.ok ? 'bg-success/15 text-success' : 'bg-error/15 text-error'"
               >
-                <AppIcon name="check-circle" v-if="connectionTestResult.ok" class="h-3.5 w-3.5 shrink-0" />
-                <AppIcon name="alert-circle" v-else class="h-3.5 w-3.5 shrink-0" />
+                <AppIcon name="check-circle" v-if="connectionTestResult.ok" class="size-4 shrink-0" />
+                <AppIcon name="alert-circle" v-else class="size-4 shrink-0" />
                 <span class="min-w-0 break-all">{{ connectionTestResult.message }}</span>
               </div>
             </div>
@@ -157,7 +157,7 @@
               :disabled="refreshingCustomModels"
               @click="refreshCustomModels"
             >
-              <AppIcon name="refresh-cw" class="h-3.5 w-3.5" />
+              <AppIcon name="refresh-cw" class="size-4" />
               {{ t("config.api.refreshModels") }}
             </button>
           </legend>
@@ -247,7 +247,7 @@
         <div class="card-body gap-3 p-4">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-2">
-              <AppIcon name="sparkles" class="h-4 w-4 shrink-0 opacity-70" />
+              <AppIcon name="sparkles" class="h-4 w-4 shrink-0" />
               <h3 class="text-sm font-semibold">{{ t("simpleSetup.accelerationTitle") }}</h3>
             </div>
             <button
@@ -275,8 +275,8 @@
                 :aria-label="showSiliconFlowKey ? t('quickSetup.actions.hideKey') : t('quickSetup.actions.showKey')"
                 @click="showSiliconFlowKey = !showSiliconFlowKey"
               >
-                <AppIcon name="eye-off" v-if="showSiliconFlowKey" class="h-3.5 w-3.5" />
-                <AppIcon name="eye" v-else class="h-3.5 w-3.5" />
+                <AppIcon name="eye-off" v-if="showSiliconFlowKey" class="size-4" />
+                <AppIcon name="eye" v-else class="size-4" />
               </button>
             </div>
           </div>

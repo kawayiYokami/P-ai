@@ -37,7 +37,7 @@
                 <span class="text-sm font-medium">{{ t("config.api.model") }}</span>
                   <div class="join w-full">
                     <input v-model="model.model" class="input input-bordered input-sm join-item flex-1 font-mono" :placeholder="model.name" @focus="beginImageModelEdit(index)" @blur="syncImageModelIdentifier(model, index)" @keydown.enter.prevent="syncImageModelIdentifier(model, index)" />
-                    <button class="btn btn-sm join-item bg-base-300" type="button" @click="toggleImageModelPicker(index)"><AppIcon name="chevron-down" class="h-3.5 w-3.5" /></button>
+                    <button class="btn btn-sm join-item bg-base-300" type="button" @click="toggleImageModelPicker(index)"><AppIcon name="chevron-down" class="size-4" /></button>
                   </div>
                   <div v-if="activeImageModelPickerIndex === index" class="rounded-box border border-base-300 bg-base-200/50 p-3">
                     <input v-model="imageModelSearch" class="input input-bordered input-sm mb-2 w-full" :placeholder="t('config.api.searchModel')" />
@@ -142,7 +142,7 @@
               <span class="text-sm font-medium">{{ t("config.imageGeneration.testInputImages") }}</span>
               <button class="btn btn-xs btn-ghost gap-1" type="button" :disabled="pickingTestImage" @click="pickTestImage('images')">
                 <span v-if="pickingTestImage" class="loading loading-spinner loading-xs" />
-                <AppIcon name="plus" v-else class="h-3.5 w-3.5" />
+                <AppIcon name="plus" v-else class="size-4" />
                 {{ t("config.imageGeneration.testPickImage") }}
               </button>
             </div>
@@ -173,7 +173,7 @@
               <span class="text-sm font-medium">{{ t("config.imageGeneration.testFirstFrame") }}</span>
               <button class="btn btn-xs btn-ghost gap-1" type="button" :disabled="pickingTestImage" @click="pickTestImage('firstFrame')">
                 <span v-if="pickingTestImage" class="loading loading-spinner loading-xs" />
-                <AppIcon name="plus" v-else class="h-3.5 w-3.5" />
+                <AppIcon name="plus" v-else class="size-4" />
                 {{ t("config.imageGeneration.testPickImage") }}
               </button>
             </div>
@@ -232,11 +232,11 @@
               <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-caption" :title="firstTestImage.relativePath">{{ firstTestImage.relativePath }}</code>
               <button v-if="localFileSystemAvailable" class="btn btn-xs btn-ghost shrink-0" type="button" :disabled="copyingImage" @click="copyGeneratedImage(firstTestImage.relativePath)">
                 <span v-if="copyingImage" class="loading loading-spinner loading-xs" />
-                <ImageIcon v-else class="h-3.5 w-3.5" />
+                <ImageIcon v-else class="size-4" />
                 {{ t("config.imageGeneration.copyImage") }}
               </button>
               <button class="btn btn-xs btn-ghost shrink-0" type="button" @click="copyGeneratedMarkdown(firstTestImage.markdown)">
-                <AppIcon name="copy" class="h-3.5 w-3.5" />
+                <AppIcon name="copy" class="size-4" />
                 {{ t("config.imageGeneration.copyMarkdown") }}
               </button>
             </div>

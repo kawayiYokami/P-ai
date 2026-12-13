@@ -3,29 +3,29 @@
     <li v-for="(item, index) in stages" :key="`${index}:${item.stage}:${item.elapsedMs}`" class="min-w-0">
       <hr v-if="index !== 0" />
       <div class="timeline-middle">
-        <AppIcon name="check-circle" class="h-5 w-5 shrink-0" :class="iconColorClass(item.detail)" />
+        <AppIcon name="check-circle" class="size-4 shrink-0" :class="iconColorClass(item.detail)" />
       </div>
       <div class="timeline-end timeline-box min-w-0 w-full">
         <button type="button" class="flex w-full min-w-0 items-center gap-1.5 text-left" @click="toggleCollapsed(itemKey(item, index))">
           <span class="shrink-0 text-xs font-medium text-base-content/80">{{ phaseLabel(item.stage) }}</span>
           <span v-if="titleInlineSummary(item)" class="min-w-0 flex-1 truncate text-xs text-base-content/55">{{ titleInlineSummary(item) }}</span>
           <span v-else class="flex-1"></span>
-          <span class="shrink-0 text-caption tabular-nums text-base-content/40">+{{ formatElapsedShort(item.elapsedMs) }}</span>
-          <AppIcon name="chevron-right" class="h-3.5 w-3.5 shrink-0 text-base-content/25 transition-transform duration-200" :class="isCollapsed(itemKey(item, index)) ? '' : 'rotate-90'" />
+          <span class="shrink-0 text-caption tabular-nums text-base-content/45">+{{ formatElapsedShort(item.elapsedMs) }}</span>
+          <AppIcon name="chevron-right" class="size-4 shrink-0 text-base-content/45 transition-transform duration-200" :class="isCollapsed(itemKey(item, index)) ? '' : 'rotate-90'" />
         </button>
         <Transition :css="false" @enter="animateCollapseEnter" @leave="animateCollapseLeave" @enter-cancelled="cleanupCollapseAnimation" @leave-cancelled="cleanupCollapseAnimation">
           <div v-if="!isCollapsed(itemKey(item, index))" class="mt-2 min-w-0 w-full space-y-1.5 border-t border-base-300 pt-2">
             <div v-if="eventSummaryLine(item)" class="whitespace-normal break-words text-xs leading-5 text-base-content/55">{{ eventSummaryLine(item) }}</div>
             <div v-if="eventBodyText(item)" class="whitespace-pre-wrap break-words break-all text-xs leading-5 text-base-content/70">{{ eventBodyText(item) }}</div>
             <div v-if="eventErrorText(item)" class="whitespace-pre-wrap break-words break-all text-caption leading-4 text-error/80">{{ eventErrorText(item) }}</div>
-            <div v-if="!eventSummaryLine(item) && !eventBodyText(item) && !eventErrorText(item)" class="text-xs text-base-content/30">—</div>
+            <div v-if="!eventSummaryLine(item) && !eventBodyText(item) && !eventErrorText(item)" class="text-xs text-base-content/45">—</div>
           </div>
         </Transition>
       </div>
       <hr v-if="index !== stages.length - 1" />
     </li>
   </ul>
-  <div v-else class="text-xs text-base-content/30">—</div>
+  <div v-else class="text-xs text-base-content/45">—</div>
 </template>
 
 <script setup lang="ts">

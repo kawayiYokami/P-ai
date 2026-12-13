@@ -24,7 +24,7 @@
       <div class="flex-1" />
 
       <button class="btn btn-sm btn-primary" type="button" @click="emit('start-chat')">
-        <AppIcon name="message-square" class="h-3.5 w-3.5" />
+        <AppIcon name="message-square" class="size-4" />
         {{ t("window.startChat") }}
       </button>
       </div>
@@ -53,7 +53,7 @@
               type="button"
               @click="emit('jump', 'api')"
             >
-              <AppIcon name="cpu" class="size-3.5" />
+              <AppIcon name="cpu" class="size-4" />
               <span>{{ t("config.welcome.startExpertSetup") }}</span>
             </button>
           </div>
@@ -81,7 +81,7 @@
               type="button"
               @click="emit('open-quick-setup')"
             >
-              <AppIcon name="sliders-horizontal" class="size-3.5" />
+              <AppIcon name="sliders-horizontal" class="size-4" />
               <span>{{ t("config.welcome.startQuickSetup") }}</span>
             </button>
           </div>

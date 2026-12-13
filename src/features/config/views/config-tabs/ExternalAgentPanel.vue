@@ -36,7 +36,7 @@
     <!-- 一条都没扫到：空状态，不做下载引导 -->
     <div v-else-if="items.length === 0" class="rounded-box border border-dashed border-base-300 bg-base-100 py-12">
       <div class="flex flex-col items-center justify-center gap-2 text-center">
-        <AppIcon name="square-terminal" class="h-10 w-10 opacity-30" />
+        <AppIcon name="square-terminal" class="h-10 w-10 text-base-content/45" />
         <h3 class="text-sm font-medium opacity-70">{{ t("config.persona.external.empty") }}</h3>
         <p class="text-caption opacity-50">{{ t("config.persona.external.emptyHint") }}</p>
       </div>
@@ -46,7 +46,7 @@
       <!-- 重扫失败但手上有结果：只提示，不拿错误卡顶掉列表 -->
       <div v-if="error" class="rounded-box border border-error/30 bg-error/5 px-3 py-2">
         <div class="flex items-start gap-2 text-xs text-error">
-          <AppIcon name="alert-triangle" class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <AppIcon name="alert-triangle" class="mt-0.5 size-4 shrink-0" />
           <span class="break-words">{{ t("config.persona.external.scanFailed", { message: error }) }}</span>
         </div>
       </div>

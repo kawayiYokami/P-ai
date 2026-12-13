@@ -20,12 +20,12 @@
 
       <template #row-timer-list>
         <div class="grid min-w-0 gap-3">
-          <div class="tabs tabs-boxed inline-flex bg-base-200">
+          <div class="flex h-9 items-end gap-4">
             <button
               v-for="tab in timerFilterTabs"
               :key="tab.id"
-              class="tab"
-              :class="{ 'tab-active': filter === tab.id }"
+              class="border-b-2 pb-1.5 text-sm whitespace-nowrap transition-colors"
+              :class="filter === tab.id ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'"
               @click="filter = tab.id"
             >
               {{ tab.label }}
@@ -53,7 +53,7 @@
                 <AppIcon
                   :name="timerIsFinished(timer) ? 'check-circle' : 'clock'"
                   class="h-4 w-4"
-                  :class="timerIsFinished(timer) ? 'text-base-content/35' : 'text-success'"
+                  :class="timerIsFinished(timer) ? 'text-base-content/45' : 'text-success'"
                 />
               </span>
               <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ timer.message }}</span>

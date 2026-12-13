@@ -6,7 +6,7 @@
       :title="t('config.memory.importCardTitle')"
       @click="openDialog"
     >
-      <AppIcon name="download" class="h-3.5 w-3.5" />
+      <AppIcon name="download" class="size-4" />
       <span>{{ t("config.memory.importShort") }}</span>
     </button>
 

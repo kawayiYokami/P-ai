@@ -161,19 +161,19 @@
           />
         </div>
 
-        <div class="tabs tabs-box bg-base-200 p-1">
+        <div class="flex h-9 items-end gap-4">
           <button
             type="button"
-            class="tab flex-1 rounded-btn"
-            :class="themePanel === 'preset' ? 'tab-active' : ''"
+            class="flex-1 border-b-2 pb-1.5 text-sm transition-colors"
+            :class="themePanel === 'preset' ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'"
             @click="selectThemePanel('preset')"
           >
             {{ t("appearance.themeTabs.preset") }}
           </button>
           <button
             type="button"
-            class="tab flex-1 rounded-btn"
-            :class="themePanel === 'generated' ? 'tab-active' : ''"
+            class="flex-1 border-b-2 pb-1.5 text-sm transition-colors"
+            :class="themePanel === 'generated' ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'"
             @click="selectThemePanel('generated')"
           >
             {{ t("appearance.themeTabs.generated") }}

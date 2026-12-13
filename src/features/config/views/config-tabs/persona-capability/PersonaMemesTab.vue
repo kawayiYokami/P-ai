@@ -211,7 +211,7 @@ watch(
           <span class="truncate">{{ statusText }}</span>
           <button
             type="button"
-            class="btn btn-ghost btn-xs btn-circle shrink-0"
+            class="btn btn-ghost btn-xs h-6 w-6 min-h-6 px-0 shrink-0"
             @click="statusText = ''"
           >
             <AppIcon name="close" class="h-3 w-3" />
@@ -243,7 +243,7 @@ watch(
             <div
               class="w-full aspect-square rounded-2xl border-2 border-dashed border-base-300 group-hover:border-primary group-hover:bg-primary/5 flex items-center justify-center transition-colors"
             >
-              <AppIcon name="plus" class="h-7 w-7 text-base-content/30 group-hover:text-primary transition-colors" />
+              <AppIcon name="plus" class="h-7 w-7 text-base-content/45 group-hover:text-primary transition-colors" />
             </div>
           </button>
 
@@ -265,7 +265,7 @@ watch(
               <!-- 右上角轻量删除按钮（悬停浮现，不占版面） -->
               <button
                 type="button"
-                class="btn btn-circle btn-xs h-5 w-5 min-h-5 absolute -top-1 -right-1 bg-base-100/95 hover:bg-error hover:text-white border border-base-300 shadow-xs opacity-0 group-hover:opacity-100 transition-opacity"
+                class="btn btn-xs h-6 w-6 min-h-6 px-0 absolute -top-1 -right-1 bg-base-100/95 hover:bg-error hover:text-white border border-base-300 shadow-xs opacity-0 group-hover:opacity-100 transition-opacity"
                 :title="t('config.persona.memes.delete')"
                 :disabled="busy"
                 @click.stop="deleteItem(item)"
@@ -298,7 +298,7 @@ watch(
           </div>
         </div>
 
-        <div class="text-caption text-base-content/40 leading-relaxed pt-3">
+        <div class="text-caption text-base-content/45 leading-relaxed pt-3">
           {{ t("config.persona.memes.hint") }}
         </div>
       </div>

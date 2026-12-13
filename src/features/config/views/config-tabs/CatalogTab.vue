@@ -8,7 +8,7 @@
         :title="t('config.catalog.refresh')"
         @click="reload"
       >
-        <AppIcon name="refresh-cw" class="h-3.5 w-3.5" :class="{ 'animate-spin': loading }" />
+        <AppIcon name="refresh-cw" class="size-4" :class="{ 'animate-spin': loading }" />
         <span>{{ t("config.catalog.refresh") }}</span>
       </button>
     </template>
@@ -35,7 +35,7 @@
             :placeholder="t('config.catalog.searchPlaceholder')"
             @keydown.enter="runSearch"
           />
-          <AppIcon name="search" class="absolute left-2.5 top-2.5 h-4 w-4 opacity-50 pointer-events-none" />
+          <AppIcon name="search" class="absolute left-2.5 top-2.5 h-4 w-4 text-base-content/45 pointer-events-none" />
         </div>
         <button class="btn btn-sm min-h-[2.25rem] btn-primary px-4" type="button" :disabled="loading" @click="runSearch">
           {{ t("config.catalog.search") }}
@@ -118,7 +118,7 @@
               <span v-if="detailEntry?.popularity">· {{ formatPopularity(detailEntry.popularity) }}</span>
             </div>
           </div>
-          <button class="btn btn-ghost btn-circle h-9 w-9 min-h-[2.25rem] shrink-0" type="button" @click="closeDetail">✕</button>
+          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0 shrink-0" type="button" @click="closeDetail">✕</button>
         </div>
 
         <OverlayScrollArea scroller-class="max-h-[60vh] p-4">
@@ -130,7 +130,7 @@
             >
               {{ detailEntry.description }}
             </p>
-            <p v-else class="text-sm italic text-base-content/40">{{ t("config.catalog.noDescription") }}</p>
+            <p v-else class="text-sm italic text-base-content/45">{{ t("config.catalog.noDescription") }}</p>
 
             <!-- MCP：工具清单 -->
             <div v-if="detailEntry?.kind === 'mcp'" class="space-y-1.5">
@@ -196,7 +196,7 @@
             @click="installFromDetail"
           >
             <span v-if="installingId === entryKey(detailEntry)" class="loading loading-spinner loading-xs"></span>
-            <AppIcon name="download" v-else class="h-3.5 w-3.5" />
+            <AppIcon name="download" v-else class="size-4" />
             <span>{{ t("config.catalog.install") }}</span>
           </button>
         </div>
@@ -212,7 +212,7 @@
             <h3 class="text-sm font-bold truncate">{{ pendingEntry?.name }}</h3>
             <p class="text-caption opacity-60">{{ t("config.catalog.envHint") }}</p>
           </div>
-          <button class="btn btn-ghost btn-circle h-9 w-9 min-h-[2.25rem]" type="button" @click="closeEnvModal">✕</button>
+          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" type="button" @click="closeEnvModal">✕</button>
         </div>
         <div class="py-4 space-y-3">
           <div v-for="name in pendingEntry?.requiredEnv || []" :key="name" class="flex flex-col gap-1">

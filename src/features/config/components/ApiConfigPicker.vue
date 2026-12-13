@@ -22,7 +22,7 @@
       <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap">· {{ triggerEffort }}</span>
       <AppIcon
         name="chevron-down"
-        :class="['h-3 w-3 shrink-0 opacity-50 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
+        :class="['h-3 w-3 shrink-0 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
       />
     </button>
   </div>
@@ -53,7 +53,7 @@
         >
           <div v-if="showSearchBar" class="shrink-0 border-b border-base-300/40 px-2.5 py-2">
             <label class="input input-bordered input-xs flex h-7 w-full items-center gap-1.5">
-              <AppIcon name="search" class="size-3.5 shrink-0 opacity-50" />
+              <AppIcon name="search" class="size-4 shrink-0 text-base-content/45" />
               <input
                 v-model="searchQuery"
                 type="text"
@@ -64,7 +64,7 @@
               <button
                 v-if="searchQuery"
                 type="button"
-                class="btn btn-ghost btn-xs btn-circle h-4 min-h-4 w-4 p-0 opacity-60 hover:opacity-100"
+                class="btn btn-ghost btn-xs h-6 w-6 min-h-6 px-0 text-base-content/75"
                 :aria-label="t('common.close')"
                 @click="searchQuery = ''"
               >
@@ -79,7 +79,7 @@
             data-picker-expand-prev
             @click="expandToAllTier"
           >
-            <AppIcon name="chevron-down" class="size-3.5 rotate-180" />
+            <AppIcon name="chevron-down" class="size-4 rotate-180" />
           </button>
           <div
             class="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -109,7 +109,7 @@
             data-picker-expand-next
             @click="expandToAllTier"
           >
-            <AppIcon name="chevron-down" class="size-3.5" />
+            <AppIcon name="chevron-down" class="size-4" />
           </button>
           <div v-if="currentModelEffortCount > 1" class="shrink-0 border-t border-base-300/40 px-3 pb-2.5 pt-2">
             <div class="mb-2 grid min-h-6 grid-cols-[1fr_auto_1fr] items-center gap-2 px-0.5 text-xs">
@@ -126,7 +126,7 @@
                 @blur="effortHintOpen = false"
                 @click.stop="toggleEffortHint"
               >
-                <AppIcon name="help-circle" class="size-3.5" />
+                <AppIcon name="help-circle" class="size-4" />
               </button>
             </div>
             <ChatModelEffortAdjuster

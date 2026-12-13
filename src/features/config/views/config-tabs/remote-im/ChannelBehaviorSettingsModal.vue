@@ -22,7 +22,7 @@
             <h3 class="font-semibold">{{ t('config.remoteIm.channelBehaviorSettings') }}</h3>
             <p class="mt-1 text-xs text-base-content/60">{{ t('config.remoteIm.channelBehaviorSettingsHint') }}</p>
           </div>
-          <button type="button" class="btn btn-circle btn-sm btn-ghost" :title="t('common.close')" @click="closeModal">×</button>
+          <button type="button" class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" :title="t('common.close')" @click="closeModal">×</button>
         </header>
 
         <div class="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-5 py-4 space-y-6">
@@ -167,7 +167,7 @@
           <button type="button" class="btn btn-ghost" :disabled="saving || !savedSnapshot" @click="restoreSaved">{{ t('config.remoteIm.restoreBehaviorSaved') }}</button>
           <button type="button" class="btn btn-primary" :disabled="saving || !dirty || !!validationError" @click="save">
             <span v-if="saving" class="loading loading-spinner loading-xs"></span>
-            <AppIcon name="save" v-else class="h-3.5 w-3.5" />{{ t('common.save') }}
+            <AppIcon name="save" v-else class="size-4" />{{ t('common.save') }}
           </button>
         </footer>
     </div>

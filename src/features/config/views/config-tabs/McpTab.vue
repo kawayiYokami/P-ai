@@ -8,11 +8,11 @@
           class="input input-bordered input-sm h-8 w-full pl-8 pr-8 text-xs"
           :placeholder="t('config.mcp.searchPlaceholder')"
         />
-        <AppIcon name="search" class="absolute left-2.5 top-2 h-4 w-4 opacity-50 pointer-events-none" />
+        <AppIcon name="search" class="absolute left-2.5 top-2 h-4 w-4 text-base-content/45 pointer-events-none" />
         <button
           v-if="searchQuery"
           type="button"
-          class="btn btn-ghost btn-xs btn-circle absolute right-1 top-1 h-7 w-7 min-h-[1.75rem] opacity-60 hover:opacity-100"
+          class="btn btn-ghost btn-xs btn-circle absolute right-1 top-1 h-7 w-7 min-h-7 px-0"
           :title="t('config.mcp.clearSearch')"
           @click="searchQuery = ''"
         >
@@ -237,7 +237,7 @@
                 </template>
               </div>
               <div class="flex items-center gap-1.5 opacity-70">
-                <AppIcon name="chevron-right" class="h-3.5 w-3.5 opacity-40 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+                <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
               </div>
             </div>
           </div>
@@ -248,7 +248,7 @@
             class="flex flex-col items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 bg-base-100 p-3.5 text-base-content/50 transition-all hover:border-primary/50 hover:text-primary sm:p-4"
             @click="addServer"
           >
-            <AppIcon name="plus" class="h-5 w-5" />
+            <AppIcon name="plus" class="size-4" />
             <span class="text-sm font-medium">{{ t('config.mcp.add') }}</span>
           </button>
         </div>

@@ -9,7 +9,7 @@
           :title="visible ? t('config.api.hideApiKeys') : t('config.api.showApiKeys')"
           @click="toggleVisibility"
         >
-          <AppIcon :name="visible ? 'eye-off' : 'eye'" class="h-3.5 w-3.5" />
+          <AppIcon :name="visible ? 'eye-off' : 'eye'" class="size-4" />
         </button>
       </div>
       <textarea

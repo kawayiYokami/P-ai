@@ -16,8 +16,8 @@
                 placeholder="sk-..."
               />
               <button class="btn btn-sm btn-square bg-base-200" type="button" @click="showCodexCustomApiKey = !showCodexCustomApiKey">
-                <AppIcon name="eye-off" v-if="showCodexCustomApiKey" class="h-3.5 w-3.5" />
-                <AppIcon name="eye" v-else class="h-3.5 w-3.5" />
+                <AppIcon name="eye-off" v-if="showCodexCustomApiKey" class="size-4" />
+                <AppIcon name="eye" v-else class="size-4" />
               </button>
             </div>
             <span class="text-xs opacity-60">{{ t("config.api.codexCustomApiKeyHint") }}</span>
@@ -162,11 +162,11 @@
           :disabled="refreshingCodexModels"
           @click="refreshCodexModels"
         >
-          <AppIcon name="refresh-cw" class="h-3.5 w-3.5" />
+          <AppIcon name="refresh-cw" class="size-4" />
           <span>{{ t("config.api.refreshModels") }}</span>
         </button>
         <button class="btn btn-sm" type="button" @click="addModelCard('')">
-          <AppIcon name="plus" class="h-3.5 w-3.5" />
+          <AppIcon name="plus" class="size-4" />
           <span>{{ t("config.api.addModel") }}</span>
         </button>
       </template>
