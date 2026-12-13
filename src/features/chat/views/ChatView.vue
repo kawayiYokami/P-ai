@@ -4333,18 +4333,11 @@ async function openHomeWorkspaceDirectory() {
   await openDirectoryInReader(workspaceRootPath);
 }
 
-/** 主页「已打开文件」大卡里的文件：切到阅读器面板并打开该文件 */
-async function openHomeFile(path: string) {
+/** 主页「已打开文件」大卡里的文件：经同一条带切页守卫的路径切到阅读器并打开该文件 */
+function openHomeFile(path: string) {
   const target = String(path || "").trim();
   if (!target) return;
-  selectChatRightPanelMode("reader");
-  await nextTick();
-  const panel = chatReaderPanelRef.value;
-  if (!panel) return;
-  // 面板首次挂载会异步恢复上次会话，等它完成再打开目标文件，避免被旧会话覆盖
-  await panel.whenSessionRestored?.();
-  await panel.openPath(target);
-  panel.closeDirectoryTree();
+  openLocalFileInChatReader(target);
 }
 
 /** 图片全屏弹层里的「在右栏打开」：把同一份内联数据交给文件阅读器，不重新下载一遍 */
@@ -5715,6 +5708,8 @@ async function openFileInReader(path: string, line?: number) {
   if (!panel) {
     throw new Error("文件阅读面板尚未就绪");
   }
+  // 面板首次挂载会异步恢复上次会话，等它完成再打开目标文件，避免旧文件后落回把当前文档冲掉
+  await panel.whenSessionRestored?.();
   const opened = await panel.openPath(path, { targetLine: line });
   if (!opened) {
     throw new FileReaderMissingFileError(path);

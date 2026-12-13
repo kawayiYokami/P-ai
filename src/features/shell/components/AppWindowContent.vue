@@ -1411,16 +1411,21 @@ function showChatNotice(text: string, tone: "default" | "error" | "info" = "info
  * （从队员会话点文档、后退却落到上一个文档就是它）。切的过程中一律不记账，
  * 等阅读器真的落到目标文件再记。
  */
-const readerOpenPending = ref(false);
+const readerOpenPendingCount = ref(0);
+const readerOpenPending = computed(() => readerOpenPendingCount.value > 0);
+let readerOpenRequestToken = 0;
 
 async function openChatReaderFile(path: string, line?: number) {
-  readerOpenPending.value = true;
+  const requestToken = ++readerOpenRequestToken;
+  readerOpenPendingCount.value += 1;
   try {
     await props.openChatReaderPanel();
+    if (requestToken !== readerOpenRequestToken) return;
     const chatView = chatViewRef.value;
     if (!chatView) throw new Error("文件阅读面板尚未就绪");
     await chatView.openFileInReader(path, line);
   } catch (error) {
+    if (requestToken !== readerOpenRequestToken) return;
     // 目标已经不在：给一条会自己消失的 info，不摆成事故。
     if (error instanceof FileReaderMissingFileError) {
       const normalized = String(path || "").replace(/\\/g, "/");
@@ -1430,22 +1435,26 @@ async function openChatReaderFile(path: string, line?: number) {
       showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
     }
   } finally {
-    readerOpenPending.value = false;
+    readerOpenPendingCount.value = Math.max(0, readerOpenPendingCount.value - 1);
   }
 }
 
 async function openChatReaderDirectory(path: string, line?: number) {
-  readerOpenPending.value = true;
+  const requestToken = ++readerOpenRequestToken;
+  readerOpenPendingCount.value += 1;
   try {
     await props.openChatReaderPanel();
+    if (requestToken !== readerOpenRequestToken) return;
     const chatView = chatViewRef.value;
     if (!chatView) throw new Error("文件阅读面板尚未就绪");
     const openedAsDirectory = await chatView.openDirectoryInReader(path);
+    if (requestToken !== readerOpenRequestToken) return;
     if (!openedAsDirectory) {
       // 无扩展名但不是目录（如 Makefile）：回退按文件打开
       await chatView.openFileInReader(path, line);
     }
   } catch (error) {
+    if (requestToken !== readerOpenRequestToken) return;
     if (error instanceof FileReaderMissingFileError) {
       const normalized = String(path || "").replace(/\\/g, "/");
       const name = normalized.slice(normalized.lastIndexOf("/") + 1) || normalized;
@@ -1454,7 +1463,7 @@ async function openChatReaderDirectory(path: string, line?: number) {
       showChatNotice(props.t("status.openLinkFailed", { err: String(error) }), "error");
     }
   } finally {
-    readerOpenPending.value = false;
+    readerOpenPendingCount.value = Math.max(0, readerOpenPendingCount.value - 1);
   }
 }
 
@@ -1463,28 +1472,32 @@ async function openChatReaderDirectory(path: string, line?: number) {
 /**
  * 当前标签：种类 + 标识。
  *
- * 文件看文件阅读器激活的那个文件，追问/队员会话看会话 id，首页、工具审查、
- * 看板这类页没有标识。文件面板还没挂载或还没恢复完时 id 为空，
- * 那一次不算浏览，避免历史里落一条打不开的空文件页。
+ * 文件看文件阅读器激活的那个文件，追问/队员会话各自看本面板激活的会话 id，
+ * 首页、工具审查、看板、内置浏览器这类页没有标识。文件面板还没挂载或还没恢复完时 id 为空，
+ * 那一次不算浏览，避免把尚未落定的空状态记成上一页。
  */
 function currentChatRightPanelTab(): ChatRightPanelTab {
   const mode = props.chatRightPanelMode;
   if (mode === "reader") {
     return { kind: "file", id: String(chatViewRef.value?.activePath || "").trim() };
   }
-  if (mode === "sideChat" || mode === "teamMember") {
-    return { kind: mode, id: String(props.sideConversationId || "").trim() };
+  if (mode === "sideChat") {
+    return { kind: "sideChat", id: sideChatPanelConversationId.value };
+  }
+  if (mode === "teamMember") {
+    return { kind: "teamMember", id: teamMemberPanelConversationId.value };
   }
   if (mode === "monitor") return { kind: "monitor", id: "" };
   if (mode === "kanban") return { kind: "kanban", id: "" };
+  if (mode === "browser") return { kind: "browser", id: "" };
   return { kind: "home", id: "" };
 }
 
-/** 打开某个标签；返回 false 表示这一页已经打不开（会话被删一类），历史继续往前退。 */
+/** 打开某个标签；返回 false 表示这一页已经打不开（会话被删一类），清掉该返回目标。 */
 function openChatRightPanelTab(tab: ChatRightPanelTab): boolean {
   if (tab.kind === "file") {
     if (!tab.id) return false;
-    // 打开失败会在聊天区提示，历史仍按「切过去了」收口，不把用户卡在原地
+    // 打开失败会在聊天区提示，返回状态仍按已切换收口，不把用户卡在原地
     void openChatReaderFile(tab.id);
     return true;
   }
@@ -1495,11 +1508,15 @@ function openChatRightPanelTab(tab: ChatRightPanelTab): boolean {
       (item) => String(item?.conversationId || "").trim() === id,
     );
     if (!alive) return false;
+    readerOpenRequestToken += 1;
     props.selectSideChatConversation?.(id);
     props.updateChatRightPanelMode(tab.kind);
     return true;
   }
-  props.updateChatRightPanelMode(tab.kind === "monitor" || tab.kind === "kanban" ? tab.kind : "home");
+  readerOpenRequestToken += 1;
+  props.updateChatRightPanelMode(
+    tab.kind === "monitor" || tab.kind === "kanban" || tab.kind === "browser" ? tab.kind : "home",
+  );
   return true;
 }
 

@@ -31,157 +31,170 @@ function mountHistory(options?: { unopenable?: string[]; scope?: string }) {
     history.goBack();
     await nextTick();
   }
-  async function forward() {
-    history.goForward();
-    await nextTick();
-  }
-  return { current, scope, settling, history, goTo, back, forward };
+  return { current, scope, settling, history, goTo, back };
 }
 
 const HOME: ChatRightPanelTab = { kind: "home", id: "" };
 const FILE_A: ChatRightPanelTab = { kind: "file", id: "E:/repo/src/a.ts" };
 const FILE_B: ChatRightPanelTab = { kind: "file", id: "E:/repo/src/b.ts" };
 const SIDE_A: ChatRightPanelTab = { kind: "sideChat", id: "conv-a" };
-const SIDE_B: ChatRightPanelTab = { kind: "sideChat", id: "conv-b" };
 const TEAM_A: ChatRightPanelTab = { kind: "teamMember", id: "team-a" };
 
 beforeEach(() => {
   window.localStorage.clear();
 });
 
-describe("右面板浏览历史", () => {
-  it("刚打开时两边都退不了", async () => {
+describe("右面板双页快速返回", () => {
+  it("刚打开时还不能返回", async () => {
     const { history } = mountHistory();
     await nextTick();
     expect(history.canGoBack.value).toBe(false);
-    expect(history.canGoForward.value).toBe(false);
   });
 
-  it("从队伍对话点进文件，后退回队伍对话，前进再回那个文件", async () => {
-    const { current, history, goTo, back, forward } = mountHistory();
+  it("A 返回到 B 时，B 的返回目标自动变成 A，支持两页快速来回切", async () => {
+    const { current, history, goTo, back } = mountHistory();
     await nextTick();
     await goTo(TEAM_A);
     await goTo(FILE_A);
     expect(history.canGoBack.value).toBe(true);
 
+    // 文档页 A 返回到对话页 B
     await back();
     expect(current.value).toEqual(TEAM_A);
-    expect(history.canGoForward.value).toBe(true);
+    expect(history.canGoBack.value).toBe(true);
 
-    await forward();
+    // 对话页 B 再按返回，直接切回文档页 A（不往更早的 HOME 退）
+    await back();
     expect(current.value).toEqual(FILE_A);
-    expect(history.canGoForward.value).toBe(false);
+    expect(history.canGoBack.value).toBe(true);
+
+    // 再次返回仍回 B，可连续两页切换
+    await back();
+    expect(current.value).toEqual(TEAM_A);
   });
 
-  it("两个文件是两个标签，后退能回到上一个文件而不只是「文件页」", async () => {
+  it("不记录多步路径栈：从 B 跳到 C 后只记住 B，不再保留更早的页", async () => {
     const { current, goTo, back } = mountHistory();
     await nextTick();
+    await goTo(TEAM_A);
     await goTo(FILE_A);
     await goTo(FILE_B);
 
     await back();
     expect(current.value).toEqual(FILE_A);
+    await back();
+    expect(current.value).toEqual(FILE_B);
   });
 
-  it("同一路径的文件算同一个标签，重复切不堆历史", async () => {
-    const { current, history, goTo, back } = mountHistory();
+  it("重复停在同一标签上不覆盖上一页", async () => {
+    const { current, goTo, back } = mountHistory();
     await nextTick();
+    await goTo(TEAM_A);
     await goTo(FILE_A);
     await goTo(FILE_A);
     await goTo(FILE_A);
-    // 起点是首页，三次切同一个文件只该多出一条：退一次就回到首页，再退不了
+
     await back();
-    expect(current.value).toEqual(HOME);
+    expect(current.value).toEqual(TEAM_A);
+  });
+
+  it("返回目标已经打不开时清掉该返回目标，不会卡在错误页", async () => {
+    const { current, history, goTo, back } = mountHistory({ unopenable: ["conv-a"] });
+    await nextTick();
+    await goTo(SIDE_A);
+    await goTo(FILE_A);
+    expect(history.canGoBack.value).toBe(true);
+
+    await back();
+    expect(current.value).toEqual(FILE_A);
     expect(history.canGoBack.value).toBe(false);
   });
 
-  it("退到一半又切去新标签时，前进分支作废", async () => {
-    const { current, history, goTo, back } = mountHistory();
-    await nextTick();
-    await goTo(SIDE_A);
-    await goTo(FILE_A);
-    await back();
-    expect(current.value).toEqual(SIDE_A);
-
-    await goTo(SIDE_B);
-    expect(history.canGoForward.value).toBe(false);
-    // 后退仍然回到上一页，而不是回到被作废的文件
-    await back();
-    expect(current.value).toEqual(SIDE_A);
-  });
-
-  it("历史里那个标签已经打不开时跳过它继续退", async () => {
-    const { current, goTo, back } = mountHistory({ unopenable: ["conv-b"] });
-    await nextTick();
-    await goTo(SIDE_A);
-    await goTo(SIDE_B);
-    await goTo(FILE_A);
-
-    // conv-b 已打不开：退一次直接落到 conv-a，而不是卡在原地
-    await back();
-    expect(current.value).toEqual(SIDE_A);
-  });
-
-  it("还没定位到具体对象的标签不进历史", async () => {
+  it("还没定位到具体对象的瞬态标签不进返回状态", async () => {
     const { history, goTo } = mountHistory();
     await nextTick();
-    // 新建追问页（会话 id 为空）、文件面板还没恢复完（路径为空）都不算一次浏览
     await goTo({ kind: "sideChat", id: "" });
     await goTo({ kind: "file", id: "" });
     expect(history.canGoBack.value).toBe(false);
   });
 
-  it("从队伍对话打开文件时，切页途中读到的旧路径不能记进历史", async () => {
-    const { current, settling, goTo, back } = mountHistory();
+  it("从对话页异步打开文档时，切页途中的旧路径与异步落定都不影响返回对话页", async () => {
+    const { current, history, settling, goTo, back } = mountHistory();
     await nextTick();
     await goTo(TEAM_A);
-    await goTo(FILE_A);
-    await back();
-    expect(current.value).toEqual(TEAM_A);
 
-    // 打开 FILE_B 的真实顺序：面板先切 reader，此刻 activePath 还停在 FILE_A，
-    // 之后才落到 FILE_B。中途那一瞬若记账，栈里就多出一条 A。
+    // 真实切页顺序：readerOpenPending=true -> 面板切 reader 恢复旧路径 A -> openPath 同步把 activePath
+    // 设为目标 B 后再 await 读文件，期间 watch 被 settling 拦截；读完后只把 settling 置 false。
     settling.value = true;
     await goTo(FILE_A);
-    settling.value = false;
     await goTo(FILE_B);
+    settling.value = false;
     await nextTick();
 
-    // 后退必须回队伍对话，而不是那个残留的旧文件页
+    expect(history.canGoBack.value).toBe(true);
     await back();
     expect(current.value).toEqual(TEAM_A);
+    await back();
+    expect(current.value).toEqual(FILE_B);
   });
 
-  it("回放到文件页时中途的空瞬态不能把目标那一页冲掉", async () => {
-    const { current, history, goTo, back, forward } = mountHistory();
+  it("异步返回文件页期间的中间空态不会冲掉待确认目标，也不会覆盖 B 的返回目标", async () => {
+    const current = ref<ChatRightPanelTab>({ kind: "home", id: "" });
+    const settling = ref(false);
+    const replayTimers: Array<() => void> = [];
+    const history = useChatRightPanelHistory({
+      scope: () => "parent-async-replay",
+      currentTab: () => current.value,
+      isSettling: () => settling.value,
+      openTab: (tab) => {
+        if (tab.kind === "file") {
+          settling.value = true;
+          current.value = { kind: "file", id: "" };
+          replayTimers.push(() => {
+            current.value = { ...tab };
+            settling.value = false;
+          });
+          return true;
+        }
+        current.value = { ...tab };
+        return true;
+      },
+    });
     await nextTick();
-    await goTo(TEAM_A);
-    await goTo(FILE_A);
-    await back();
+    current.value = { ...TEAM_A };
+    await nextTick();
+    current.value = { ...FILE_A };
+    await nextTick();
+
+    // FILE_A -> TEAM_A
+    history.goBack();
+    await nextTick();
     expect(current.value).toEqual(TEAM_A);
 
-    // 前进要能真的回到 FILE_A，且不能再往栈里堆一条
-    forward();
+    // TEAM_A -> FILE_A（异步回放）
+    history.goBack();
+    await nextTick();
+    replayTimers.shift()?.();
     await nextTick();
     expect(current.value).toEqual(FILE_A);
-    expect(history.canGoForward.value).toBe(false);
-    await back();
+
+    // 落定后从 FILE_A 再次返回仍回 TEAM_A
+    history.goBack();
+    await nextTick();
     expect(current.value).toEqual(TEAM_A);
   });
 
-  it("按父会话分片：切走再切回来各自接着用，不互相带标签", async () => {
+  it("按父会话分片：切走再切回来各自保持最近两页，互不串页", async () => {
     const { current, scope, history, goTo, back } = mountHistory();
     await nextTick();
     await goTo(SIDE_A);
     await goTo(FILE_A);
 
-    // 切到另一个父会话：换上它自己的历史，这里还是空的
     scope.value = "parent-2";
     await nextTick();
     expect(history.canGoBack.value).toBe(false);
     await goTo(FILE_B);
 
-    // 切回来：原来的两个标签还在，后退能回到 conv-a
     scope.value = "parent-1";
     await nextTick();
     expect(history.canGoBack.value).toBe(true);
@@ -189,40 +202,29 @@ describe("右面板浏览历史", () => {
     expect(current.value).toEqual(SIDE_A);
   });
 
-  it("栈上限 30 页，超出时丢掉最早的那一页", async () => {
-    const { history, goTo, back } = mountHistory();
-    await nextTick();
-    for (let index = 0; index < 40; index += 1) {
-      await goTo({ kind: "file", id: `E:/repo/src/f${index}.ts` });
-    }
-    // 一路退到底：30 页最多退 29 次
-    let steps = 0;
-    while (history.canGoBack.value && steps < 100) {
-      await back();
-      steps += 1;
-    }
-    expect(steps).toBe(29);
-  });
-
-  it("能从历史里找回最近看过的那个会话标签", async () => {
+  it("能找回最近看过的子会话标签（当前页优先，否则上一页）", async () => {
     const { goTo } = mountHistory({ scope: "parent-recall" });
     await nextTick();
-    await goTo(SIDE_A);
     await goTo(TEAM_A);
     await goTo(FILE_A);
 
-    // 最后停在文件页，但往回找会话标签应该找到 team-a
     expect(rememberedSideConversationInHistory("parent-recall")).toBe("team-a");
     expect(rememberedSideConversationInHistory("parent-none")).toBe("");
   });
 
-  it("首页和工具审查没有标识，各算一个标签", async () => {
+  it("内置浏览器与主页等无标识页也参与双页来回切换", async () => {
     const { current, goTo, back } = mountHistory();
     await nextTick();
-    await goTo({ kind: "monitor", id: "" });
-    await goTo(HOME);
+    await goTo({ kind: "browser", id: "" });
+    await goTo(FILE_A);
 
     await back();
-    expect(current.value).toEqual({ kind: "monitor", id: "" });
+    expect(current.value).toEqual({ kind: "browser", id: "" });
+    await back();
+    expect(current.value).toEqual(FILE_A);
+
+    await goTo(HOME);
+    await back();
+    expect(current.value).toEqual(FILE_A);
   });
 });
