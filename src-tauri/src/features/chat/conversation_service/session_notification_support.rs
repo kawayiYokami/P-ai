@@ -317,6 +317,23 @@ fn enqueue_system_user_forward_as_reminder(
     )
 }
 
+/// 引导投递：会激活主助理开新回合，用于需要助手接住结果的系统通知
+/// （如后台 shell 自然完成、执行失败、超时）。
+fn enqueue_system_user_forward_as_guided(
+    state: &AppState,
+    target_conversation_id: &str,
+    text: &str,
+    action: &str,
+) -> Result<(), String> {
+    enqueue_system_user_forward_with_mode(
+        state,
+        target_conversation_id,
+        text,
+        action,
+        ChatQueueMode::Guided,
+    )
+}
+
 fn enqueue_system_user_forward_with_mode(
     state: &AppState,
     target_conversation_id: &str,

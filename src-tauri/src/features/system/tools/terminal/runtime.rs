@@ -538,22 +538,20 @@ fn terminal_background_shell_writeback(
 ) {
     // 完成即通知：附带输出尾部，省去 LLM 一次 status 往返；完整输出在日志文件里。
     let status_label = terminal_background_shell_status_label(status);
+    let kill_initiator = task
+        .kill_initiator
+        .lock()
+        .ok()
+        .and_then(|guard| guard.clone())
+        .unwrap_or_default();
     let title = match status {
         TerminalBackgroundShellStatus::Completed => "后台 shell 已完成",
         TerminalBackgroundShellStatus::Failed => "后台 shell 执行失败",
-        TerminalBackgroundShellStatus::Killed => {
-            let initiator = task
-                .kill_initiator
-                .lock()
-                .ok()
-                .and_then(|guard| guard.clone())
-                .unwrap_or_default();
-            match initiator.as_str() {
-                "assistant" => "后台 shell 已被助手终止",
-                "user" => "后台 shell 已被用户打断",
-                _ => "后台 shell 已终止",
-            }
-        }
+        TerminalBackgroundShellStatus::Killed => match kill_initiator.as_str() {
+            "assistant" => "后台 shell 已被助手终止",
+            "user" => "后台 shell 已被用户打断",
+            _ => "后台 shell 已终止",
+        },
         TerminalBackgroundShellStatus::TimedOut => "后台 shell 已超时",
         TerminalBackgroundShellStatus::Running => "后台 shell 状态更新",
     };
@@ -570,13 +568,26 @@ fn terminal_background_shell_writeback(
         terminal_path_for_user(&task.log_path),
     );
     let body = format_system_user_fold(title, &detail);
-    // 后台终端收尾只留痕：结果落进历史供随时查，但不激活主助理替用户接话。
-    if let Err(err) = enqueue_system_user_forward_as_reminder(
-        state,
-        &task.conversation_id,
-        &body,
-        "terminal_background_shell",
-    ) {
+    // 只有用户主动打断的收尾不激活主助理（那是用户自己的动作，不需要助手接话）；
+    // 其余终态——自然完成、执行失败、助手终止、超时——都要激活主助理接住结果。
+    let interrupted_by_user =
+        matches!(status, TerminalBackgroundShellStatus::Killed) && kill_initiator == "user";
+    let outcome = if interrupted_by_user {
+        enqueue_system_user_forward_as_reminder(
+            state,
+            &task.conversation_id,
+            &body,
+            "terminal_background_shell",
+        )
+    } else {
+        enqueue_system_user_forward_as_guided(
+            state,
+            &task.conversation_id,
+            &body,
+            "terminal_background_shell",
+        )
+    };
+    if let Err(err) = outcome {
         runtime_log_error(format!(
             "[系统] 写回失败 任务={} 状态={} 错误={}",
             task.id,
