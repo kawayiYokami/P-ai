@@ -47,7 +47,7 @@
 :root[data-pai-theme="scholar"] [data-zone=read]{border-inline-start:4px double var(--h-edge);background:linear-gradient(90deg,var(--h-glow),transparent 22px),var(--mist)}
 :root[data-pai-theme="scholar"] [data-zone=memory]{background:linear-gradient(120deg,var(--plum),var(--mist) 68%);padding:16px;border-radius:14px;--color-base-100:var(--leaf)}
 :root[data-pai-theme="scholar"] [data-pai-theme-archive]{background:var(--night);--color-base-100:var(--leaf)}:root[data-pai-theme="scholar"] [data-pai-theme-archive]>div:first-child{background:linear-gradient(110deg,var(--plum),var(--mist));box-shadow:inset 0 -1px var(--h-edge)}
-:root[data-pai-theme="scholar"] .drawer-side:has(.pai-theme-controls)>aside{background:var(--night);box-shadow:inset -1px 0 var(--h-edge)}:root[data-pai-theme="scholar"] .drawer-side nav button.bg-neutral{border-radius:3px 11px 11px 3px;background:linear-gradient(98deg,var(--iris),var(--h-glow));color:var(--pearl)}
+:root[data-pai-theme="scholar"] .drawer-side nav button.bg-neutral{border-radius:3px 11px 11px 3px;background:linear-gradient(98deg,var(--iris),var(--h-glow));color:var(--pearl)}
 :root[data-pai-theme="scholar"] .h-gallery .h-stage>section>header:first-child{background:none!important}
 @media(max-width:700px){.h-gallery>div.px-6{padding:12px 10px}.h-stage>section>header:first-child{padding:5px 0 10px!important}.h-gallery .h-stage>section>header:first-child h2{font-size:19px}.h-gallery .h-stage>section>header:first-child p{display:none}.h-gallery .h-stage>section>header:first-child:before{height:25px}.h-space .ecall-floating-scroll-target>.p-4{padding:10px}}
 

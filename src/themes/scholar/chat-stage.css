@@ -106,10 +106,6 @@
 :root[data-pai-theme="scholar"] .h-home-empty > div > div:first-child svg { display: none; }
 
 /* Conversation navigation */
-:root[data-pai-theme="scholar"] aside.h-chat-nav.conversation-time-container {
-  background: radial-gradient(ellipse 120% 18rem at 0 0, var(--iris), transparent), var(--mist);
-  border-inline-end: 1px solid var(--h-edge);
-}
 :root[data-pai-theme="scholar"] .h-chat-nav > div:first-child .tabs {
   margin-block: .6rem .4rem;
   padding: .22rem;
@@ -164,10 +160,6 @@
   rotate: 45deg;
   background: var(--color-secondary);
   margin-inline-end: .3rem;
-}
-:root[data-pai-theme="scholar"] .h-chat-nav .h-nav-account {
-  border-top: 1px solid var(--h-edge);
-  background: linear-gradient(110deg, var(--iris), var(--night));
 }
 :root[data-pai-theme="scholar"] .h-nav-account .dropdown > .rounded-full {
   box-shadow: 0 0 0 2px var(--mist), 0 0 0 3px var(--color-secondary);
