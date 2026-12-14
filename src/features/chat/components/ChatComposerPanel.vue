@@ -749,6 +749,7 @@
 <script setup lang="ts">
 import "../../../themes/scholar/chat-dialog.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, ExternalAgentModelOption, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption } from "../../../types/app";
@@ -962,10 +963,7 @@ const planSuggestionVisible = computed(() => {
 // Users can keep typing while streaming, so do not use `chatting` as the disabled
 // condition for attach/record/command/task/delegate actions. Only gate on real
 // hard blockers such as frozen state, explicit busy flows, permissions, or action-specific prerequisites.
-const teleportTheme = computed(() => {
-  const documentTheme = typeof document === "undefined" ? "" : document.documentElement.getAttribute("data-theme");
-  return String(props.currentTheme || documentTheme || "light").trim() || "light";
-});
+const teleportTheme = useTeleportTheme(() => props.currentTheme);
 
 function openCreateConversationDialog() {
   if (typeof window === "undefined") {

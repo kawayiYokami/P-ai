@@ -37,9 +37,11 @@ export function useTeleportTheme(explicitTheme?: () => string | undefined) {
   });
 
   return computed<string | undefined>(() => {
+    // 皮肤优先于任何预设主题名：调用方传来的 theme 是 daisyUI 预设 id（如 dark），
+    // 皮肤激活时挂上它会把根节点的皮肤变量整套盖回预设。
+    if (paiTheme.value) return undefined;
     const fromProp = String(explicitTheme?.() || "").trim();
     if (fromProp) return fromProp;
-    if (paiTheme.value) return undefined;
     return documentTheme.value || "light";
   });
 }
