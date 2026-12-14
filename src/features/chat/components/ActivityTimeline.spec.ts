@@ -48,12 +48,12 @@ const toolItem: ChatActivityItem = {
 describe("ActivityTimeline 时间轴结构", () => {
   it("图标与标题共属同一标题行，竖线挂在条目上、内容行左缩进对齐", async () => {
     const html = await renderTimeline([reasoningItem, toolItem]);
-    expect(html).toContain("ecall-activity-rail");
-    expect(html).toContain("ecall-activity-title");
-    expect(html).toContain("ecall-fold-node");
-    expect(html).toContain("ecall-activity-body");
+    expect(html).toContain("pai-activity-rail");
+    expect(html).toContain("pai-activity-title");
+    expect(html).toContain("pai-fold-node");
+    expect(html).toContain("pai-activity-body");
     // 图标节点直接落在标题行内部，不再拆成独立左列
-    expect(html).not.toContain("ecall-activity-rail-col");
+    expect(html).not.toContain("pai-activity-rail-col");
     expect(html).not.toContain("grid-cols-[1rem_minmax(0,1fr)]");
   });
 
@@ -67,20 +67,20 @@ describe("ActivityTimeline 时间轴结构", () => {
       expect(li).not.toContain("text-base-content");
       expect(li).not.toContain("text-error");
       expect(li).not.toContain("text-warning");
-      expect(li).not.toContain("ecall-activity-reasoning-dark");
+      expect(li).not.toContain("pai-activity-reasoning-dark");
     }
   });
 
   it("标题行不写颜色类，配色交给 data-kind 那张表", async () => {
     const html = await renderTimeline([reasoningItem, toolItem]);
-    const head = html.match(/<div[^>]*ecall-reasoning-head[^>]*>/)?.[0] ?? "";
+    const head = html.match(/<div[^>]*pai-reasoning-head[^>]*>/)?.[0] ?? "";
     expect(head).not.toBe("");
     expect(head).not.toContain("text-base-content");
     // 标题行高度统一到 24px，图标列同高才对得齐
     expect(head).toContain("min-h-6");
     // 工具标题行同样不许自带档位色，否则又会出现一行深一行浅
-    const titles = (html.match(/<div[^>]*ecall-activity-title[^>]*>/g) ?? []).filter(
-      (tag) => !tag.includes("ecall-reasoning-head"),
+    const titles = (html.match(/<div[^>]*pai-activity-title[^>]*>/g) ?? []).filter(
+      (tag) => !tag.includes("pai-reasoning-head"),
     );
     expect(titles.length).toBeGreaterThan(0);
     for (const tag of titles) expect(tag).not.toContain("text-base-content");
@@ -88,7 +88,7 @@ describe("ActivityTimeline 时间轴结构", () => {
 
   it("思考内容行默认展开全文，且与标题行隔 8px", async () => {
     const html = await renderTimeline([reasoningItem]);
-    const body = html.match(/<div[^>]*ecall-reasoning-text[^>]*>/)?.[0] ?? "";
+    const body = html.match(/<div[^>]*pai-reasoning-text[^>]*>/)?.[0] ?? "";
     // 没有 override 记录 = 这一条是本次流式新长出来的，默认就是全文可见
     expect(body).toContain("is-open");
     expect(body).toContain("pt-2");
@@ -96,9 +96,9 @@ describe("ActivityTimeline 时间轴结构", () => {
 
   it("工具条目不展开时外壳在、内容不渲染", async () => {
     const html = await renderTimeline([toolItem]);
-    expect(html).toContain("ecall-activity-title");
+    expect(html).toContain("pai-activity-title");
     // 外壳常驻才能用 CSS 从 0 过渡到 auto；内层 v-if 保住懒渲染
-    expect(html).toContain("ecall-tool-body");
+    expect(html).toContain("pai-tool-body");
     expect(html).not.toContain("relative pt-2");
   });
 
@@ -106,7 +106,7 @@ describe("ActivityTimeline 时间轴结构", () => {
     const state = emptyState();
     state.expandedOverrides = { "tool:t1": true };
     const html = await renderTimeline([toolItem], state);
-    const body = html.match(/<div[^>]*ecall-activity-body[^>]*>/)?.[0] ?? "";
+    const body = html.match(/<div[^>]*pai-activity-body[^>]*>/)?.[0] ?? "";
     expect(body).not.toBe("");
     expect(body).toContain("is-open");
     // pt-2 留在外壳上会让收起末帧残留 8px 再跳 0，间距必须落在内容内层里
@@ -118,19 +118,19 @@ describe("ActivityTimeline 时间轴结构", () => {
     const state = emptyState();
     state.expandedOverrides = { "tool:t1": true };
     const html = await renderTimeline([toolItem], state);
-    const node = html.match(/<div[^>]*ecall-fold-node[^>]*>/)?.[0] ?? "";
+    const node = html.match(/<div[^>]*pai-fold-node[^>]*>/)?.[0] ?? "";
     expect(node).toContain("is-collapsible");
     expect(node).toContain("is-expanded");
     // 三个图标同时存在，靠 is-expanded 的 CSS 只显示下折那个
-    expect(html).toContain("ecall-fold-open");
+    expect(html).toContain("pai-fold-open");
     // 注：真正的病根是 v-memo 依赖里漏了展开态（点开后子树停在旧缓存，箭头不刷新）。
     // SSR 不走缓存，这条测不到那一层，只能钉住「状态类有没有正确挂上」。
   });
 
   it("正文条目只有标题行，没有内容行", async () => {
     const html = await renderTimeline([{ kind: "content", id: "c1", text: "工具之间的一段正文" }]);
-    expect(html).toContain("ecall-activity-title");
-    expect(html).not.toContain("ecall-activity-body");
+    expect(html).toContain("pai-activity-title");
+    expect(html).not.toContain("pai-activity-body");
   });
 
   it("折叠过渡读一次真实高度驱动，不挂持续监听", async () => {
@@ -153,7 +153,7 @@ describe("ActivityTimeline 时间轴结构", () => {
     // clamp 的实际高度会把段落间距算进去，和行高乘四对不上，收起落定就会弹一下。
     // max-height 只是上限：短思考按自然高度显示，底下不会多出空白。
     expect(source).not.toContain("-webkit-line-clamp");
-    expect(source).toContain(".ecall-reasoning-text:not(.is-open) {");
+    expect(source).toContain(".pai-reasoning-text:not(.is-open) {");
     expect(source).toContain("max-height: calc(1.5em * 4 + 8px)");
     // 思考正文只走一条渲染路径：分块的 content-visibility 会让布局高度失真
     expect(source).not.toContain("content-visibility");
@@ -171,7 +171,7 @@ describe("ActivityTimeline 时间轴结构", () => {
   it("工具详情靠关键字插值从 0 过渡到 auto，不用 JS 量高", async () => {
     const source = ACTIVITY_TIMELINE_SOURCE;
     expect(source).toContain("interpolate-size: allow-keywords");
-    expect(source).toContain("ecall-tool-body");
+    expect(source).toContain("pai-tool-body");
     // 外壳常驻 + 内层 v-if：不能再用 Transition 的钩子
     expect(source).not.toContain("@enter=\"handleToolFoldEnter\"");
     expect(source).not.toContain("<Transition\n        :css=\"false\"");
@@ -180,15 +180,15 @@ describe("ActivityTimeline 时间轴结构", () => {
   it("思考与工具标题行整行统一点击，图标与文案同属一个容器", async () => {
     const html = await renderTimeline([reasoningItem, toolItem]);
     // 图标与文案共用同一个标题行与点击入口，不再拆成两处事件绑定
-    expect(html).toMatch(/<div[^>]*ecall-activity-title[^>]*>[\s\S]*?ecall-fold-node/);
+    expect(html).toMatch(/<div[^>]*pai-activity-title[^>]*>[\s\S]*?pai-fold-node/);
     expect(ACTIVITY_TIMELINE_SOURCE).toContain('@click="handleActivityHeadClick(item, $event)"');
     expect(ACTIVITY_TIMELINE_SOURCE).not.toContain("handleFoldNodeClick");
   });
 
   it("思考正文收起态底部淡出遮罩区域可点击展开", () => {
     const source = ACTIVITY_TIMELINE_SOURCE;
-    expect(source).toContain('class="ecall-reasoning-fade-hit"');
+    expect(source).toContain('class="pai-reasoning-fade-hit"');
     expect(source).toContain('@click.stop="handleReasoningToggle(item, $event)"');
-    expect(source).toContain('.ecall-reasoning-text:not(.is-open)[data-faded="1"] .ecall-reasoning-fade-hit');
+    expect(source).toContain('.pai-reasoning-text:not(.is-open)[data-faded="1"] .pai-reasoning-fade-hit');
   });
 });

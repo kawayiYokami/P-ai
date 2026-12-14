@@ -1,10 +1,10 @@
 <template>
   <!--
     队员栏标签条末尾的加号：点开是「可招募的智能体」列表，点一项就直接招募成队员。
-    浮层用 EcallDropdown 的 teleport 模式——标签条在右栏顶部、祖先有 overflow 裁剪，
+    浮层用 PaiDropdown 的 teleport 模式——标签条在右栏顶部、祖先有 overflow 裁剪，
     绝对定位面板会被切掉，只有脱离文档流按视口定位才稳。
   -->
-  <EcallDropdown
+  <PaiDropdown
     v-model="open"
     teleport
     placement="bottom"
@@ -33,7 +33,7 @@
       -->
       <div
         class="flex flex-col"
-        style="max-height: min(16rem, var(--ecall-dropdown-available-height, 20rem))"
+        style="max-height: min(16rem, var(--pai-dropdown-available-height, 20rem))"
       >
         <!--
           失败不当成静默：错误原样摊在列表上方，列表保持可点，用户不需要重新打开面板就能再试一次。
@@ -49,7 +49,7 @@
         <OverlayScrollArea
           v-if="candidates.length"
           class="min-h-0 flex-1"
-          scroller-class="ecall-recruit-menu-scroller"
+          scroller-class="pai-recruit-menu-scroller"
         >
           <ul class="menu menu-md w-full p-1">
             <li v-for="option in candidates" :key="option.agentId">
@@ -88,7 +88,7 @@
         </div>
       </div>
     </template>
-  </EcallDropdown>
+  </PaiDropdown>
 </template>
 
 <script setup lang="ts">
@@ -96,7 +96,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import type { AgentPersonaOption } from "../../shared/agent-persona-options";
@@ -175,7 +175,7 @@ watch(
 
 <style scoped>
 /* 滚动区要自己撑满面板给的高度，否则列表按内容长度涨、外层再裁它 */
-:deep(.ecall-recruit-menu-scroller) {
+:deep(.pai-recruit-menu-scroller) {
   height: 100%;
 }
 </style>

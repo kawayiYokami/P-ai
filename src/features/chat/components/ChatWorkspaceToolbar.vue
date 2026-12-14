@@ -220,7 +220,7 @@
           没有名册的会话（群聊、追问）不显示这颗按钮，与首页队伍块的显隐口径一致。
           浮层走 teleport：这条工具栏贴在聊天区底部、祖先有 overflow 裁剪，内联面板会被切掉。
         -->
-        <EcallDropdown
+        <PaiDropdown
           v-if="showTeamButton"
           v-model="teamPanelOpen"
           teleport
@@ -248,7 +248,7 @@
                  列表用 daisyUI 的 menu：行高、悬停底色、圆角都由组件给，不再手写一套再覆盖回去。 -->
             <OverlayScrollArea
               v-if="teamMemberList.length"
-              scroller-class="max-h-[min(16rem,var(--ecall-dropdown-available-height,20rem))]"
+              scroller-class="max-h-[min(16rem,var(--pai-dropdown-available-height,20rem))]"
             >
               <ul class="menu menu-md w-full p-1">
                 <li v-for="member in teamMemberList" :key="member.conversationId">
@@ -301,7 +301,7 @@
               {{ t("chat.teamMember.empty") }}
             </div>
           </template>
-        </EcallDropdown>
+        </PaiDropdown>
         <SessionMonitorPill
           :delegates="delegateStatuses || []"
           :running-timer-count="runningTimerCount"
@@ -324,7 +324,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, useAttrs, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import type { ChatMentionEntry, ChatMentionTarget, ConversationDelegateStatusSummary, ShellWorkMode } from "../../../types/app";

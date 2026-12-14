@@ -17,7 +17,7 @@
     </div>
     <ChatConversationFloatingScroll
       ref="conversationFloatingScrollRef"
-      class="flex-1 min-h-0 p-1 ecall-fade-bottom"
+      class="flex-1 min-h-0 p-1 pai-fade-bottom"
     >
       <Transition :name="conversationTabTransitionName" mode="out-in" @after-enter="handleConversationTabTransitionSettled">
         <div :key="activeConversationTab" class="conversation-tab-panel">
@@ -60,7 +60,7 @@
 
                 <!-- 右边：时间窗口切换按钮（只负责打开选项） -->
                 <div class="shrink-0">
-                  <EcallDropdown
+                  <PaiDropdown
                     v-model="recentTimeFilterOpen"
                     teleport
                     :match-trigger-width="false"
@@ -88,7 +88,7 @@
                         </li>
                       </ul>
                     </template>
-                  </EcallDropdown>
+                  </PaiDropdown>
                 </div>
               </div>
 
@@ -324,7 +324,7 @@
 
                 <!-- 右边：分组切换按钮（只负责打开选项） -->
                 <div class="shrink-0">
-                  <EcallDropdown
+                  <PaiDropdown
                     v-model="groupingMenuOpen"
                     teleport
                     :match-trigger-width="false"
@@ -352,7 +352,7 @@
                         </li>
                       </ul>
                     </template>
-                  </EcallDropdown>
+                  </PaiDropdown>
                 </div>
               </div>
 
@@ -729,7 +729,7 @@ import {
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
 import ChatTimerSidebarPanel from "./ChatTimerSidebarPanel.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 
 type DisplayConversationSection = ConversationSection & {
   visibleItems: ChatConversationOverviewItem[];
@@ -1478,7 +1478,7 @@ function conversationSectionLoadMoreKey(
 /** 加载更多行的前导占位：与所在分组的会话行使用同一套兜底宽度，保证文字左缘对齐 */
 const conversationSectionLeadStyle = computed(() => {
   const fallback = isSimpleConversationRows.value ? "1rem" : "2.5rem";
-  return { width: `max(var(--ecall-section-lead, ${fallback}), ${fallback})` };
+  return { width: `max(var(--pai-section-lead, ${fallback}), ${fallback})` };
 });
 
 /** 置顶用箭头；最近子分组与工作区分组用文件夹；其余默认文件夹 */

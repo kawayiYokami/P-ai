@@ -211,11 +211,11 @@ const MarkdownImage = defineComponent({
         }
       };
       const memeImageClass = current.kind === "local" && isMemeImagePath(current.path)
-        ? "ecall-md-meme-image"
+        ? "pai-md-meme-image"
         : "";
       if (current.kind === "remote") {
         return h("img", {
-          class: "ecall-md-image cursor-zoom-in",
+          class: "pai-md-image cursor-zoom-in",
           src: current.src,
           alt,
           loading: "lazy",
@@ -231,7 +231,7 @@ const MarkdownImage = defineComponent({
         const title = alt || current.path;
         if (thumbnailSrc.value) {
           return h("img", {
-            class: ["ecall-md-image", "ecall-md-local-image", memeImageClass, "cursor-zoom-in"],
+            class: ["pai-md-image", "pai-md-local-image", memeImageClass, "cursor-zoom-in"],
             src: thumbnailSrc.value,
             alt: title,
             title,
@@ -246,7 +246,7 @@ const MarkdownImage = defineComponent({
           });
         }
         return h("span", {
-          class: ["ecall-md-image-placeholder", loadError.value ? "ecall-md-image-error" : "", "cursor-zoom-in"],
+          class: ["pai-md-image-placeholder", loadError.value ? "pai-md-image-error" : "", "cursor-zoom-in"],
           title,
           "data-local-image-path": current.path,
           onClick: (event: MouseEvent) => {
@@ -256,7 +256,7 @@ const MarkdownImage = defineComponent({
           },
         }, alt || current.path.split(/[\\/]/).filter(Boolean).pop() || current.path);
       }
-      return h("span", { class: "ecall-md-image-placeholder ecall-md-image-error" }, alt || current.label || imageProps.src);
+      return h("span", { class: "pai-md-image-placeholder pai-md-image-error" }, alt || current.label || imageProps.src);
     };
   },
 });

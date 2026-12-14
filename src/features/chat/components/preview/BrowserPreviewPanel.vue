@@ -17,7 +17,7 @@
         @reload="handleReload"
       />
       <!--
-        档位：项目统一的 ConfigValueSelect（EcallDropdown + 自绘 trigger），
+        档位：项目统一的 ConfigValueSelect（PaiDropdown + 自绘 trigger），
         顶栏是工具条气质而不是表单，所以走 `toolbar` 变体：有底色无边框，
         三档各配一个语义图标（手机/平板/显示器），脸上不摆汉字——设备名在 title 与
         aria-label 里，屏幕阅读器与鼠标悬停都读得到。

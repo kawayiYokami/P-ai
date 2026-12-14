@@ -27,12 +27,12 @@
     >
     <div
       ref="singleRowRef"
-      class="ecall-single-row relative flex min-h-8 min-w-0 items-start gap-2 py-1 pr-2.5"
-      :class="effectiveBranchDepth > 0 ? 'ecall-single-row--branch' : ''"
+      class="pai-single-row relative flex min-h-8 min-w-0 items-start gap-2 py-1 pr-2.5"
+      :class="effectiveBranchDepth > 0 ? 'pai-single-row--branch' : ''"
       :style="singleRowPaddingStyle"
     >
       <!-- 左侧：综合（双行）显示 40px 头像（连续同智能体仅首条可见，分支行换极简折线）；
-           项目/智能体（单行）沿用分组头透传的 --ecall-section-lead 占位，保证标题左缘与组名对齐 -->
+           项目/智能体（单行）沿用分组头透传的 --pai-section-lead 占位，保证标题左缘与组名对齐 -->
       <template v-if="props.showAvatar">
         <!-- 分支行不要头像空槽：折线直接落在父行内容列左缘上，与父行标题/摘要同一条竖线起 -->
         <svg
@@ -122,7 +122,7 @@
       <button
         v-if="props.hasChildren && !editing"
         type="button"
-        class="ecall-branch-fold flex h-4 w-4 shrink-0 items-center justify-center rounded text-base-content/40 transition-[opacity,transform] duration-150 hover:bg-base-300/70 group-hover/item:text-base-content/75"
+        class="pai-branch-fold flex h-4 w-4 shrink-0 items-center justify-center rounded text-base-content/40 transition-[opacity,transform] duration-150 hover:bg-base-300/70 group-hover/item:text-base-content/75"
         :class="props.branchCollapsed ? '' : 'rotate-90'"
         :title="props.branchCollapsed ? t('common.expand') : t('common.collapse')"
         :aria-label="props.branchCollapsed ? t('common.expand') : t('common.collapse')"
@@ -133,7 +133,7 @@
       </button>
       <span
         v-else-if="!editing"
-        class="ecall-branch-fold invisible flex h-4 w-4 shrink-0 items-center justify-center"
+        class="pai-branch-fold invisible flex h-4 w-4 shrink-0 items-center justify-center"
         aria-hidden="true"
       >
         <AppIcon name="chevron-right" class="h-3.5 w-3.5" aria-hidden="true" />
@@ -143,7 +143,7 @@
 
       <!-- 指示位：第一行只有「标题 - 折叠 - 指示位」。同一格按优先级只显示一个状态：
            悬停出更多按钮，否则有信号灯就亮灯，再否则出时间；打开的那条只留更多 -->
-      <div v-if="!editing" class="ecall-indicator-slot shrink-0">
+      <div v-if="!editing" class="pai-indicator-slot shrink-0">
         <button
           v-if="isLocalConversation"
           type="button"
@@ -160,35 +160,35 @@
         <!-- 五态信号灯：待审批 > 执行中 > 错误 > 待审查 > 未读 -->
         <span
           v-if="!isActiveConversation && signalLamp === 'approval'"
-          class="ecall-conv-lamp pointer-events-none shrink-0 rounded-full bg-primary transition-opacity duration-150 group-hover/item:opacity-0"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-primary transition-opacity duration-150 group-hover/item:opacity-0"
           :title="t('terminalApproval.title')"
           role="status"
           :aria-label="t('terminalApproval.title')"
         ></span>
         <span
           v-else-if="!isActiveConversation && signalLamp === 'busy'"
-          class="ecall-conv-dot pointer-events-none shrink-0 rounded-full bg-base-content transition-opacity duration-150 group-hover/item:opacity-0"
+          class="pai-conv-dot pointer-events-none shrink-0 rounded-full bg-base-content transition-opacity duration-150 group-hover/item:opacity-0"
           :title="t('chat.runtimeStreaming')"
           role="status"
           :aria-label="t('chat.runtimeStreaming')"
         ></span>
         <span
           v-else-if="!isActiveConversation && signalLamp === 'error'"
-          class="ecall-conv-lamp pointer-events-none shrink-0 rounded-full bg-error transition-opacity duration-150 group-hover/item:opacity-0"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-error transition-opacity duration-150 group-hover/item:opacity-0"
           :title="t('common.failed')"
           role="status"
           :aria-label="t('common.failed')"
         ></span>
         <span
           v-else-if="!isActiveConversation && signalLamp === 'review'"
-          class="ecall-conv-lamp pointer-events-none shrink-0 rounded-full bg-warning transition-opacity duration-150 group-hover/item:opacity-0"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-warning transition-opacity duration-150 group-hover/item:opacity-0"
           :title="t('chat.pendingQuestionsTooltip', { count: Number(props.item.questionCount || 0) })"
           role="status"
           :aria-label="t('chat.pendingQuestionsTooltip', { count: Number(props.item.questionCount || 0) })"
         ></span>
         <span
           v-else-if="!isActiveConversation && signalLamp === 'unread'"
-          class="ecall-conv-lamp pointer-events-none shrink-0 rounded-full bg-info transition-opacity duration-150 group-hover/item:opacity-0"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-info transition-opacity duration-150 group-hover/item:opacity-0"
           :title="unreadBadge || String(props.item.unreadCount || '')"
           role="status"
           :aria-label="unreadBadge || String(props.item.unreadCount || '')"
@@ -207,8 +207,8 @@
       <!-- 综合分组：第二行摘要与标题左缘对齐（同一内容列内）；分支会话永远单行 -->
       <div
         v-if="showSummaryLine"
-        class="ecall-single-summary truncate pb-1 text-xs text-base-content/60"
-        :class="isTypingHeadline ? 'ecall-conv-typing' : ''"
+        class="pai-single-summary truncate pb-1 text-xs text-base-content/60"
+        :class="isTypingHeadline ? 'pai-conv-typing' : ''"
       >{{ latestPreviewLine }}</div>
       </div>
     </div>
@@ -318,23 +318,23 @@
             <div class="flex min-w-0 items-center gap-1.5">
               <span
                 v-if="busy"
-                class="ecall-conv-dot shrink-0 rounded-full bg-base-content"
+                class="pai-conv-dot shrink-0 rounded-full bg-base-content"
                 aria-hidden="true"
               ></span>
-              <span class="min-w-0 truncate" :class="isTypingHeadline ? 'ecall-conv-typing' : 'opacity-60'">
+              <span class="min-w-0 truncate" :class="isTypingHeadline ? 'pai-conv-typing' : 'opacity-60'">
                 {{ latestPreviewLine }}
               </span>
             </div>
             <!-- 第二行右端簇，两件事各说各的，谁也不吞谁：
                  待定问题数（info 色，讲「还有几个问题等你回答」）→ 未读红圆（只讲「有几条没看」）。
                  两者语义无关，所以不合并、不为了省位置改写未读的既有形态。 -->
-            <div class="ecall-conv-tail flex shrink-0 items-center gap-3">
+            <div class="pai-conv-tail flex shrink-0 items-center gap-3">
               <span v-if="pipelineStatus === 'error'" class="badge badge-error badge-xs">{{ t("common.failed") }}</span>
               <!-- 待定问题数：提醒，不是警报。info 色填充 + 问号图标，
                    形状与未读红圆明确不同，避免又一次「两个数字挨着被读成一个量词」。 -->
               <span
                 v-if="pendingQuestionBadge"
-                class="ecall-conv-pending inline-flex h-5 min-w-5 shrink-0 items-center justify-center gap-0.5 rounded-full bg-info px-1.5 text-xs font-semibold text-info-content"
+                class="pai-conv-pending inline-flex h-5 min-w-5 shrink-0 items-center justify-center gap-0.5 rounded-full bg-info px-1.5 text-xs font-semibold text-info-content"
                 :title="pendingQuestionTitle"
                 :aria-label="pendingQuestionTitle"
                 role="img"
@@ -344,7 +344,7 @@
               </span>
               <span
                 v-if="unreadBadge"
-                class="ecall-conv-unread inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error px-1.5 text-xs font-medium text-error-content"
+                class="pai-conv-unread inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-error px-1.5 text-xs font-medium text-error-content"
               >
                 {{ unreadBadge }}
               </span>
@@ -437,7 +437,7 @@
     <Teleport to="body">
       <ConversationPeekCard
         v-if="level === 'single' && peekVisible"
-        class="ecall-conv-peek pointer-events-none fixed z-50 w-[260px]"
+        class="pai-conv-peek pointer-events-none fixed z-50 w-[260px]"
         :style="peekStyle"
         :lines="peekLines"
       />
@@ -541,11 +541,11 @@ const showPinIndicator = computed(() => !!props.item.isPinned && !isSystemNotifi
 /** 前导列宽度：优先沿用所在分组折叠头透传的 CSS 变量，缺省时回到自身默认宽度 */
 const leadColumnStyle = computed(() => {
   const fallback = props.compactIndicator ? "1rem" : "2.5rem";
-  return { width: `max(var(--ecall-section-lead, ${fallback}), ${fallback})` };
+  return { width: `max(var(--pai-section-lead, ${fallback}), ${fallback})` };
 });
 
 /** 单行无头像模式直接吃分组头透传宽度（头像 2rem / 图标 1rem），不按 full 40px 兜底撑宽 */
-const singleLeadColumnStyle = { width: "var(--ecall-section-lead, 1rem)" };
+const singleLeadColumnStyle = { width: "var(--pai-section-lead, 1rem)" };
 
 const displayTitle = computed(() =>
   resolveConversationDisplayTitle(props.item, {
@@ -899,7 +899,7 @@ const singleRowPaddingStyle = computed(() => {
     return { paddingLeft: `${SINGLE_ROW_LEFT_BASE}px` };
   }
   // 分支行左缘一律从「该档根行的内容列左缘」起算，再按层级递进
-  const lead = props.showAvatar ? "2.5rem" : "var(--ecall-section-lead, 1rem)";
+  const lead = props.showAvatar ? "2.5rem" : "var(--pai-section-lead, 1rem)";
   return {
     paddingLeft: `calc(${SINGLE_ROW_LEFT_BASE}px + ${lead} + 0.5rem + ${(depth - 1) * SINGLE_ROW_INDENT_STEP}px)`,
   };
@@ -1001,34 +1001,34 @@ onBeforeUnmount(() => {
   /* 容器宽度过窄时由父容器 @container 规则隐藏 */
 }
 
-.ecall-indicator-slot {
+.pai-indicator-slot {
   display: grid;
   grid-template-columns: max-content;
   align-items: center;
   justify-items: end;
 }
 
-.ecall-indicator-slot > * {
+.pai-indicator-slot > * {
   grid-area: 1 / 1 / 2 / 2;
 }
 
 /* 悬停时这一格只留更多按钮。执行中的呼吸灯用 animation 逐帧写 opacity，
    动画优先级高于 group-hover/item:opacity-0，必须先在悬停态停掉动画才藏得住 */
-.group\/item:hover .ecall-indicator-slot > .ecall-conv-dot,
-.group\/item:hover .ecall-indicator-slot > .ecall-conv-lamp,
-.group\/item:hover .ecall-indicator-slot > .conversation-time-label {
+.group\/item:hover .pai-indicator-slot > .pai-conv-dot,
+.group\/item:hover .pai-indicator-slot > .pai-conv-lamp,
+.group\/item:hover .pai-indicator-slot > .conversation-time-label {
   animation: none;
   opacity: 0;
 }
 
 /* 运行中：摘要行文字扫光——仅用 ::after + transform 走 GPU 合成层，避免背景位移触发每帧主线程 Paint */
-.ecall-conv-typing {
+.pai-conv-typing {
   position: relative;
   font-weight: 500;
   color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
 }
 
-.ecall-conv-typing::after {
+.pai-conv-typing::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -1040,10 +1040,10 @@ onBeforeUnmount(() => {
     transparent 100%
   );
   will-change: transform;
-  animation: ecall-conv-typing 1.8s ease-in-out infinite;
+  animation: pai-conv-typing 1.8s ease-in-out infinite;
 }
 
-@keyframes ecall-conv-typing {
+@keyframes pai-conv-typing {
   0% {
     transform: translateX(-100%);
   }
@@ -1052,25 +1052,25 @@ onBeforeUnmount(() => {
   }
 }
 
-.ecall-conv-dot {
+.pai-conv-dot {
   width: 6px;
   height: 6px;
-  animation: ecall-conv-dot 1.6s ease-in-out infinite;
+  animation: pai-conv-dot 1.6s ease-in-out infinite;
 }
 
-.ecall-conv-lamp {
+.pai-conv-lamp {
   width: 7px;
   height: 7px;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-conv-dot {
+  .pai-conv-dot {
     animation: none;
     opacity: 0.9;
   }
 }
 
-@keyframes ecall-conv-dot {
+@keyframes pai-conv-dot {
   0%,
   100% {
     opacity: 0.3;

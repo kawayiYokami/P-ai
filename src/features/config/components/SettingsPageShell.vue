@@ -36,14 +36,14 @@
 
     <div
       v-if="tabs.length"
-      class="ecall-tab-stage"
+      class="pai-tab-stage"
       :class="{ 'h-full min-h-0 flex-1': noScroll }"
       :style="slideStyle"
     >
-      <Transition name="ecall-tab-slide">
+      <Transition name="pai-tab-slide">
         <div
           :key="panelKey"
-          class="ecall-tab-panel"
+          class="pai-tab-panel"
           :class="{ 'h-full min-h-0 flex flex-col flex-1': noScroll }"
         >
           <slot />
@@ -139,8 +139,8 @@ watch(
 );
 
 const slideStyle = computed(() => ({
-  "--ecall-tab-in-x": `${direction.value * 24}px`,
-  "--ecall-tab-out-x": `${-direction.value * 24}px`,
+  "--pai-tab-in-x": `${direction.value * 24}px`,
+  "--pai-tab-out-x": `${-direction.value * 24}px`,
 }));
 
 function selectTab(key: string) {

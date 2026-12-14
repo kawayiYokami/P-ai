@@ -265,7 +265,7 @@
         <template #body>
           <!-- 普通输入：提问卡展开时不再让位，它已移到露头层，面卡这一层照旧可用。 -->
           <div ref="composerRootRef" class="relative">
-            <Transition name="ecall-dropdown-up">
+            <Transition name="pai-dropdown-up">
               <div
                 v-if="slashPanelOpen"
                 data-slash-panel
@@ -321,7 +321,7 @@
                 </div>
               </div>
             </Transition>
-            <Transition name="ecall-dropdown-up">
+            <Transition name="pai-dropdown-up">
               <div
                 v-if="mentionPanelOpen"
                 data-mention-panel
@@ -386,7 +386,7 @@
                 </div>
               </div>
             </Transition>
-            <Transition name="ecall-dropdown-up">
+            <Transition name="pai-dropdown-up">
               <div
                 v-if="issuePanelOpen"
                 data-issue-panel
@@ -427,7 +427,7 @@
             <textarea
               ref="chatInputRef"
               v-model="localChatInput"
-              class="ecall-chat-composer-input block w-full resize-none bg-transparent px-2 py-1 text-sm leading-6 outline-none chat-input-no-focus"
+              class="pai-chat-composer-input block w-full resize-none bg-transparent px-2 py-1 text-sm leading-6 outline-none chat-input-no-focus"
             rows="1"
             :disabled="frozen || readOnly"
             :readonly="readOnly"
@@ -446,7 +446,7 @@
           <InputPanelToolbar>
             <template #left>
               <div class="flex min-w-0 items-center gap-1">
-                <EcallDropdown
+                <PaiDropdown
                   v-model="plusPanelOpen"
                   teleport
                   placement="top"
@@ -493,8 +493,8 @@
                       </li>
                     </ul>
                   </template>
-                </EcallDropdown>
-                <EcallDropdown
+                </PaiDropdown>
+                <PaiDropdown
                   v-model="modePanelOpen"
                   teleport
                   placement="top"
@@ -613,7 +613,7 @@
                     </div>
                   </div>
                   </template>
-                </EcallDropdown>
+                </PaiDropdown>
                 <template v-if="externalAgentActive">
                   <ChatModelPicker
                     v-if="externalModelProviders.length > 0"
@@ -736,7 +736,7 @@ import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { chatInputEnterConfirmsComposition } from "../composables/chat-composer-ime";
 import { applyAfterDelete, applyNumberedListKeydown } from "../editor/numbered-list";
 import { clearChatComposerFocus, registerChatComposerFocus } from "../composables/chat-composer-focus";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import { ideContextReferenceDisplayParts } from "../utils/ide-context-reference-display";
@@ -2351,7 +2351,7 @@ watch(
    这里放开换行并左对齐，长句才读得下去。 */
 /* 高度由浏览器在正常排版里算：不置 auto、不读 scrollHeight，
    打字时不再触发强制同步布局。上下限写死，超出在框内滚动。 */
-.ecall-chat-composer-input {
+.pai-chat-composer-input {
   field-sizing: content;
   min-height: 24px;
   max-height: 160px;
@@ -2361,7 +2361,7 @@ watch(
 /* 老引擎没有 field-sizing 时退化成固定三行 + 框内滚动：
    宁可不能自动增高，也不回到每键强制布局。 */
 @supports not (field-sizing: content) {
-  .ecall-chat-composer-input {
+  .pai-chat-composer-input {
     min-height: 72px;
   }
 }

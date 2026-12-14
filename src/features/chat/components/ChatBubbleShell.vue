@@ -1,71 +1,71 @@
 <template>
-  <div :class="['ecall-chat-bubble-shell', `ecall-chat-bubble-tone-${tone}`, { 'ecall-chat-bubble-separated': separated, 'ecall-chat-bubble-wide': wide, 'ecall-chat-bubble-no-avatar': !avatarUrl && !avatarPlaceholder, 'ecall-chat-bubble-plain-body': plainBody }]">
+  <div :class="['pai-chat-bubble-shell', `pai-chat-bubble-tone-${tone}`, { 'pai-chat-bubble-separated': separated, 'pai-chat-bubble-wide': wide, 'pai-chat-bubble-no-avatar': !avatarUrl && !avatarPlaceholder, 'pai-chat-bubble-plain-body': plainBody }]">
     <template v-if="tone === 'user'">
-      <div class="ecall-chat-bubble-body">
-        <div class="ecall-chat-bubble-surface" :style="surfaceStyle">
+      <div class="pai-chat-bubble-body">
+        <div class="pai-chat-bubble-surface" :style="surfaceStyle">
           <slot />
         </div>
 
         <div
           v-if="$slots.cards"
-          class="ecall-chat-bubble-cards"
-          :class="{ 'ecall-chat-bubble-cards-with-content': !contentEmpty }"
+          class="pai-chat-bubble-cards"
+          :class="{ 'pai-chat-bubble-cards-with-content': !contentEmpty }"
         >
           <slot name="cards" />
         </div>
 
-        <div v-if="$slots.footer" class="ecall-chat-bubble-footer">
+        <div v-if="$slots.footer" class="pai-chat-bubble-footer">
           <slot name="footer" />
         </div>
       </div>
     </template>
 
     <template v-else>
-      <div class="ecall-chat-bubble-head">
-        <div v-if="avatarUrl || avatarPlaceholder" class="ecall-chat-bubble-avatar" :title="name">
+      <div class="pai-chat-bubble-head">
+        <div v-if="avatarUrl || avatarPlaceholder" class="pai-chat-bubble-avatar" :title="name">
           <img v-if="avatarUrl" :src="avatarUrl" :alt="name" />
-          <span v-else class="ecall-chat-bubble-avatar-skeleton animate-pulse" aria-hidden="true" />
+          <span v-else class="pai-chat-bubble-avatar-skeleton animate-pulse" aria-hidden="true" />
         </div>
 
-        <div class="ecall-chat-bubble-main">
-          <div class="ecall-chat-bubble-header">
-            <span class="ecall-chat-bubble-name">{{ name }}</span>
+        <div class="pai-chat-bubble-main">
+          <div class="pai-chat-bubble-header">
+            <span class="pai-chat-bubble-name">{{ name }}</span>
             <span
               v-if="streaming"
-              class="ecall-chat-bubble-meta ecall-chat-bubble-streaming-meta"
+              class="pai-chat-bubble-meta pai-chat-bubble-streaming-meta"
             >
               <AppLoading size="0.62rem" />
-              <span class="ecall-chat-bubble-status-text">{{ streamingText || "正在生成" }}</span>
+              <span class="pai-chat-bubble-status-text">{{ streamingText || "正在生成" }}</span>
             </span>
-            <span v-else-if="meta" class="ecall-chat-bubble-meta">
-              <span class="ecall-chat-bubble-status-text">{{ meta }}</span>
+            <span v-else-if="meta" class="pai-chat-bubble-meta">
+              <span class="pai-chat-bubble-status-text">{{ meta }}</span>
             </span>
           </div>
 
-          <div v-show="showActivity && !!$slots.activity" class="ecall-chat-bubble-activity">
+          <div v-show="showActivity && !!$slots.activity" class="pai-chat-bubble-activity">
             <slot name="activity" />
           </div>
         </div>
       </div>
 
-      <div v-show="showActivity && !!$slots['activity-panel']" class="ecall-chat-bubble-activity-panel">
+      <div v-show="showActivity && !!$slots['activity-panel']" class="pai-chat-bubble-activity-panel">
         <slot name="activity-panel" />
       </div>
 
-      <div class="ecall-chat-bubble-body">
-        <div class="ecall-chat-bubble-surface" :style="surfaceStyle">
+      <div class="pai-chat-bubble-body">
+        <div class="pai-chat-bubble-surface" :style="surfaceStyle">
           <slot />
         </div>
 
         <div
           v-if="$slots.cards"
-          class="ecall-chat-bubble-cards"
-          :class="{ 'ecall-chat-bubble-cards-with-content': !contentEmpty }"
+          class="pai-chat-bubble-cards"
+          :class="{ 'pai-chat-bubble-cards-with-content': !contentEmpty }"
         >
           <slot name="cards" />
         </div>
 
-        <div v-if="$slots.footer" class="ecall-chat-bubble-footer">
+        <div v-if="$slots.footer" class="pai-chat-bubble-footer">
           <slot name="footer" />
         </div>
       </div>
@@ -133,30 +133,30 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 
 <style scoped>
 /* ========== 表格骨架：助手/系统 = 头像列 + 内容列；user = 右对齐、无头像 ========== */
-.ecall-chat-bubble-shell {
-  --ecall-bubble-avatar-size: 2rem;
-  --ecall-bubble-gap: 0.55rem;
-  --ecall-bubble-max-width: 100%;
+.pai-chat-bubble-shell {
+  --pai-bubble-avatar-size: 2rem;
+  --pai-bubble-gap: 0.55rem;
+  --pai-bubble-max-width: 100%;
   position: relative;
   width: 100%;
 }
 
-.ecall-chat-bubble-tone-user {
-  --ecall-bubble-max-width: 42rem;
+.pai-chat-bubble-tone-user {
+  --pai-bubble-max-width: 42rem;
   display: flex;
   justify-content: flex-end;
 }
 
-.ecall-chat-bubble-wide {
-  --ecall-bubble-max-width: 100%;
+.pai-chat-bubble-wide {
+  --pai-bubble-max-width: 100%;
 }
 
 /* 连续消息分隔线：沿气泡区域顶边 */
-.ecall-chat-bubble-separated::before {
+.pai-chat-bubble-separated::before {
   position: absolute;
   top: -0.5rem;
   left: 0;
-  width: min(var(--ecall-bubble-max-width), 100%);
+  width: min(var(--pai-bubble-max-width), 100%);
   height: 1px;
   background: color-mix(in srgb, var(--color-base-content) 14%, transparent);
   content: "";
@@ -165,51 +165,51 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   transform-origin: center;
 }
 
-.ecall-chat-bubble-tone-user.ecall-chat-bubble-separated::before {
+.pai-chat-bubble-tone-user.pai-chat-bubble-separated::before {
   left: auto;
   right: 0;
 }
 
 /* ---------- 表格：头像列 + 内容列，正文与 footer 跨全宽，天然对齐头像左缘 ---------- */
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) {
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) {
   display: grid;
-  grid-template-columns: var(--ecall-bubble-avatar-size) minmax(0, 1fr);
+  grid-template-columns: var(--pai-bubble-avatar-size) minmax(0, 1fr);
   grid-template-areas:
     "avatar main"
     "activity-panel activity-panel"
     "body body";
-  column-gap: var(--ecall-bubble-gap);
+  column-gap: var(--pai-bubble-gap);
   align-items: start;
 }
 
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-head {
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-head {
   display: contents;
 }
 
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-avatar {
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-avatar {
   grid-area: avatar;
   margin: 0.25rem 0;
 }
 
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-main {
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-main {
   grid-area: main;
   padding: 0.25rem 0;
 }
 
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-activity-panel {
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-activity-panel {
   grid-area: activity-panel;
 }
 
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-body {
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-body {
   box-sizing: border-box;
   grid-area: body;
-  width: min(var(--ecall-bubble-max-width), 100%);
+  width: min(var(--pai-bubble-max-width), 100%);
   max-width: 100%;
 }
 
 /* 无头像：不占头像列 */
-.ecall-chat-bubble-shell.ecall-chat-bubble-no-avatar:not(.ecall-chat-bubble-tone-user),
-.ecall-chat-bubble-shell-no-avatar:not(.ecall-chat-bubble-tone-user) {
+.pai-chat-bubble-shell.pai-chat-bubble-no-avatar:not(.pai-chat-bubble-tone-user),
+.pai-chat-bubble-shell-no-avatar:not(.pai-chat-bubble-tone-user) {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     "main"
@@ -220,44 +220,44 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 /* 留白随容器宽度线性增长，不再用断点切换：
    720px 时两边各 0，800px 时长满到「头像列宽 + 间距」，中间按比例插值。
    上限取头像列宽 + 间距而不是写死像素，正文左缘才能和名字对齐成一条线。
-   用 cqw 读容器宽度（.ecall-elastic-item-shell 上开了 container-type: inline-size）。 */
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-body,
-.ecall-chat-bubble-shell:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-activity-panel {
-  padding-left: clamp(0px, calc((100cqw - 720px) * 0.5), calc(var(--ecall-bubble-avatar-size) + var(--ecall-bubble-gap)));
-  padding-right: clamp(0px, calc((100cqw - 720px) * 0.5), calc(var(--ecall-bubble-avatar-size) + var(--ecall-bubble-gap)));
+   用 cqw 读容器宽度（.pai-elastic-item-shell 上开了 container-type: inline-size）。 */
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-body,
+.pai-chat-bubble-shell:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-activity-panel {
+  padding-left: clamp(0px, calc((100cqw - 720px) * 0.5), calc(var(--pai-bubble-avatar-size) + var(--pai-bubble-gap)));
+  padding-right: clamp(0px, calc((100cqw - 720px) * 0.5), calc(var(--pai-bubble-avatar-size) + var(--pai-bubble-gap)));
 }
 
 /* 无气泡模式：正文与思考/工具区左缘固定贴头像左缘，不再按容器宽度让出头像列。
    上面那条 clamp 是为气泡模式准备的——气泡右缘贴着头像列时正文才需要对齐名字。 */
-.ecall-chat-bubble-shell.ecall-chat-bubble-plain-body:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-body,
-.ecall-chat-bubble-shell.ecall-chat-bubble-plain-body:not(.ecall-chat-bubble-tone-user) .ecall-chat-bubble-activity-panel {
+.pai-chat-bubble-shell.pai-chat-bubble-plain-body:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-body,
+.pai-chat-bubble-shell.pai-chat-bubble-plain-body:not(.pai-chat-bubble-tone-user) .pai-chat-bubble-activity-panel {
   padding-left: 0;
 }
 
 /* ---------- user：右对齐，无头像 ---------- */
-.ecall-chat-bubble-tone-user .ecall-chat-bubble-body {
+.pai-chat-bubble-tone-user .pai-chat-bubble-body {
   width: auto;
-  max-width: min(var(--ecall-bubble-max-width), 100%);
+  max-width: min(var(--pai-bubble-max-width), 100%);
   align-items: flex-end;
 }
 
-.ecall-chat-bubble-tone-user .ecall-chat-bubble-footer {
+.pai-chat-bubble-tone-user .pai-chat-bubble-footer {
   flex-direction: row-reverse;
 }
 
 /* ---------- 共通 ---------- */
-.ecall-chat-bubble-body {
+.pai-chat-bubble-body {
   display: flex;
   min-width: 0;
   flex-direction: column;
   gap: 0.25rem;
 }
 
-.ecall-chat-bubble-avatar {
+.pai-chat-bubble-avatar {
   display: inline-flex;
-  flex: 0 0 var(--ecall-bubble-avatar-size);
-  width: var(--ecall-bubble-avatar-size);
-  height: var(--ecall-bubble-avatar-size);
+  flex: 0 0 var(--pai-bubble-avatar-size);
+  width: var(--pai-bubble-avatar-size);
+  height: var(--pai-bubble-avatar-size);
   margin-top: 0.18rem;
   align-items: center;
   justify-content: center;
@@ -272,21 +272,21 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   line-height: 1;
 }
 
-.ecall-chat-bubble-avatar img {
+.pai-chat-bubble-avatar img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
 /* 无头像图的头像列占位：只给形状，不冒充真实头像 */
-.ecall-chat-bubble-avatar-skeleton {
+.pai-chat-bubble-avatar-skeleton {
   width: 100%;
   height: 100%;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-base-content) 12%, transparent);
 }
 
-.ecall-chat-bubble-main {
+.pai-chat-bubble-main {
   display: flex;
   min-width: 0;
   flex-direction: column;
@@ -294,8 +294,8 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   gap: 0.2rem;
 }
 
-.ecall-chat-bubble-header,
-.ecall-chat-bubble-footer {
+.pai-chat-bubble-header,
+.pai-chat-bubble-footer {
   display: inline-flex;
   min-width: 0;
   max-width: 100%;
@@ -303,7 +303,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   gap: 0.45rem;
 }
 
-.ecall-chat-bubble-name {
+.pai-chat-bubble-name {
   min-width: 0;
   overflow: hidden;
   color: color-mix(in srgb, var(--color-base-content) 80%, transparent);
@@ -314,7 +314,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   white-space: nowrap;
 }
 
-.ecall-chat-bubble-meta {
+.pai-chat-bubble-meta {
   /* 状态条与名字抢同一行：名字可截断，状态条也必须可截断，
      否则窄屏（手机）上文字挤不下就会折成两行，把消息头顶高。
      宽度不在这里定死，交给上级容器收缩，这里只保证不换行、溢出截断 */
@@ -327,7 +327,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 
 /* 状态文字本体：外层胶囊是 flex 容器，裸文本会变成匿名 flex item，
    text-overflow 在 flex 容器上不生效，所以文字单独包一层来截断 */
-.ecall-chat-bubble-status-text {
+.pai-chat-bubble-status-text {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -335,14 +335,14 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   white-space: nowrap;
 }
 
-.ecall-chat-bubble-footer {
+.pai-chat-bubble-footer {
   align-items: center;
   color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
   font-size: var(--app-text-xs-size);
   line-height: 1.2;
 }
 
-.ecall-chat-bubble-streaming-meta {
+.pai-chat-bubble-streaming-meta {
   display: inline-flex;
   align-items: center;
   /* 头部是基线对齐的，这层里装了非文字的加载指示器，基线会取到它底边，把整段状态文字顶高；
@@ -365,7 +365,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 
 /* 气泡头的状态点比正文小一号，尺寸由 AppLoading 的 size 传（约 0.62rem），不再用类压 */
 
-.ecall-chat-bubble-surface {
+.pai-chat-bubble-surface {
   width: fit-content;
   max-width: 100%;
   color: var(--color-base-content);
@@ -373,15 +373,15 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   line-height: 1.5;
 }
 
-.ecall-chat-bubble-wide .ecall-chat-bubble-surface {
+.pai-chat-bubble-wide .pai-chat-bubble-surface {
   width: 100%;
 }
 
-.ecall-chat-bubble-activity {
+.pai-chat-bubble-activity {
   width: 100%;
 }
 
-.ecall-chat-bubble-cards {
+.pai-chat-bubble-cards {
   display: flex;
   width: 100%;
   min-width: 0;
@@ -389,21 +389,21 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   gap: 0.75rem;
 }
 
-.ecall-chat-bubble-cards-with-content {
+.pai-chat-bubble-cards-with-content {
   margin-top: 0.5rem;
 }
 
 /* 展开区与气泡左缘对齐，无额外偏移 */
 
-.ecall-chat-bubble-footer {
+.pai-chat-bubble-footer {
   min-height: 1.25rem;
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
 }
 
-.ecall-chat-bubble-shell:hover .ecall-chat-bubble-footer,
-.ecall-chat-bubble-footer:has(:focus-visible) {
+.pai-chat-bubble-shell:hover .pai-chat-bubble-footer,
+.pai-chat-bubble-footer:has(:focus-visible) {
   opacity: 1;
   pointer-events: auto;
 }

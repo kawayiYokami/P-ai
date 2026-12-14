@@ -13,7 +13,7 @@ import { i18n } from "../../../i18n";
  * - 单行恒定高度，绝不换行。标签按 flex-1 basis-0 均分可用宽度，并带最小宽度兜底
  *   （default 120px / file 108px），最宽 max-w-40（文件档 44）。
  * - 放不下就收进数字框里的下拉菜单，不再靠换行堆行数。
- * - 下拉菜单用项目统一的 EcallDropdown（毛玻璃、定位、点外部关闭、开合动画都由它提供），
+ * - 下拉菜单用项目统一的 PaiDropdown（毛玻璃、定位、点外部关闭、开合动画都由它提供），
  *   点数字框或悬停都能打开；里面是竖向列表：一行一项，只放头像 + 名字，不预览正文。
  * - 溢出行与标签一样带忙碌转圈。
  * - 激活项只有底色，没有描边与阴影。
@@ -52,7 +52,7 @@ function tabButtons(html: string): string[] {
 }
 
 function tabItemWrappers(html: string): string[] {
-  return [...html.matchAll(/<div\b[^>]*class="[^"]*\becall-tab-item\b[^"]*"[^>]*>/g)].map((m) => m[0]);
+  return [...html.matchAll(/<div\b[^>]*class="[^"]*\bpai-tab-item\b[^"]*"[^>]*>/g)].map((m) => m[0]);
 }
 
 function cssBlock(selector: string): string {
@@ -104,8 +104,8 @@ describe("PanelTabStrip 激活项底色", () => {
 
 describe("PanelTabStrip 溢出面板", () => {
   it("溢出项进项目统一的下拉菜单，不再靠换行铺开", () => {
-    // 2026-11-26 变更：手搓的 Teleport 覆盖层换回 EcallDropdown（毛玻璃、定位、点外部关闭、开合动画都由它提供）
-    expect(SFC_SOURCE).toContain("<EcallDropdown");
+    // 2026-11-26 变更：手搓的 Teleport 覆盖层换回 PaiDropdown（毛玻璃、定位、点外部关闭、开合动画都由它提供）
+    expect(SFC_SOURCE).toContain("<PaiDropdown");
     expect(SFC_SOURCE).toContain("overflowPanelOpen");
     expect(SFC_SOURCE).toContain("<OverlayScrollArea");
     expect(SFC_SOURCE).toContain("v-for=\"tab in overflowTabs\"");

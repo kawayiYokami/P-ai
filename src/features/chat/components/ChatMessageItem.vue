@@ -5,12 +5,12 @@
     :data-message-role="isOwnMessage(block) ? 'user' : block.role"
     :data-active-turn-user="activeTurnUser ? 'true' : undefined"
     :class="[
-      'ecall-chat-message-row group/user-turn relative rounded-2xl transition-colors',
+      'pai-chat-message-row group/user-turn relative rounded-2xl transition-colors',
       assistantBubbleBackgroundEnabled ? 'px-5' : 'px-8',
-      isOwnMessage(block) ? 'ecall-chat-message-row-own' : 'ecall-chat-message-row-other',
-      isOwnMessage(block) && compactWithPrevious ? 'ecall-message-continued' : '',
-      selectionModeEnabled ? 'ecall-chat-message-row-selectable' : '',
-      selectionModeEnabled && selected ? 'ecall-message-selected bg-neutral/10 ring-1 ring-neutral/20 shadow-sm' : '',
+      isOwnMessage(block) ? 'pai-chat-message-row-own' : 'pai-chat-message-row-other',
+      isOwnMessage(block) && compactWithPrevious ? 'pai-message-continued' : '',
+      selectionModeEnabled ? 'pai-chat-message-row-selectable' : '',
+      selectionModeEnabled && selected ? 'pai-message-selected bg-neutral/10 ring-1 ring-neutral/20 shadow-sm' : '',
     ]"
     @click="handleSelectionRowClick"
     @contextmenu="openContextMenu($event)"
@@ -18,8 +18,8 @@
     <div
       v-if="selectionModeEnabled"
       :class="[
-        'ecall-message-selection-control',
-        isOwnMessage(block) ? 'ecall-message-selection-control-right' : 'ecall-message-selection-control-left',
+        'pai-message-selection-control',
+        isOwnMessage(block) ? 'pai-message-selection-control-right' : 'pai-message-selection-control-left',
       ]"
     >
       <button
@@ -70,19 +70,19 @@
                 <!-- 外壳常驻：盒子几何与字体度量全在外壳上，只有「运行中」挂胶囊修饰类。
                      两态共用同一套度量，所以从运行中切到完成时高度不变、下面的正文不跳。 -->
                 <span
-                  class="ecall-status-capsule"
-                  :class="{ 'ecall-status-capsule--streaming': block.isStreaming }"
+                  class="pai-status-capsule"
+                  :class="{ 'pai-status-capsule--streaming': block.isStreaming }"
                 >
                   <!-- 流式中：已思考（X）· 用时 N · 当前状态，三段固定在一行，只有第三段随状态换 -->
                   <template v-if="block.isStreaming">
                     <AppLoading size="0.62rem" />
-                    <span class="ecall-status-capsule-text shrink-0">{{ t("chat.messageItem.thought") }}{{ streamingReasoningText }}</span>
-                    <span v-if="statusElapsedText" class="ecall-status-capsule-text shrink-0">·</span>
-                    <span v-if="statusElapsedText" class="ecall-status-capsule-text shrink-0">{{ statusElapsedText }}</span>
-                    <span v-if="streamingStepText" class="ecall-status-capsule-text shrink-0">·</span>
-                    <span v-if="streamingStepText" class="ecall-status-capsule-text shrink-0">{{ streamingStepText }}</span>
-                    <span v-if="statusMainText" class="ecall-status-capsule-text shrink-0">·</span>
-                    <span v-if="statusMainText" class="ecall-status-capsule-text">{{ statusMainText }}</span>
+                    <span class="pai-status-capsule-text shrink-0">{{ t("chat.messageItem.thought") }}{{ streamingReasoningText }}</span>
+                    <span v-if="statusElapsedText" class="pai-status-capsule-text shrink-0">·</span>
+                    <span v-if="statusElapsedText" class="pai-status-capsule-text shrink-0">{{ statusElapsedText }}</span>
+                    <span v-if="streamingStepText" class="pai-status-capsule-text shrink-0">·</span>
+                    <span v-if="streamingStepText" class="pai-status-capsule-text shrink-0">{{ streamingStepText }}</span>
+                    <span v-if="statusMainText" class="pai-status-capsule-text shrink-0">·</span>
+                    <span v-if="statusMainText" class="pai-status-capsule-text">{{ statusMainText }}</span>
                   </template>
                   <!-- 完成后：回到原来的过程条，形态不变 -->
                   <template v-else>
@@ -95,7 +95,7 @@
                     <span v-if="hasActivityReasoning(block) && activityToolCountsLabel(block)" class="shrink-0 text-base-content/40">·</span>
                     <span
                       v-if="activityToolCountsLabel(block)"
-                      class="ecall-status-capsule-text text-base-content/55"
+                      class="pai-status-capsule-text text-base-content/55"
                     >
                       {{ activityToolCountsLabel(block) }}
                     </span>
@@ -118,11 +118,11 @@
                快速连点只切换目标类，浏览器从当前帧原地反转，不需要 rAF 或定时器兜底。 -->
           <div
             v-if="showActivityPanel(block)"
-            class="ecall-activity-panel-shell"
+            class="pai-activity-panel-shell"
             :class="{ 'is-open': activityPanelOpen(block) }"
             @transitionend="onActivityPanelTransitionEnd"
           >
-            <div class="ecall-activity-panel-inner">
+            <div class="pai-activity-panel-inner">
               <div
                 v-if="activityPanelOpen(block) || activityClosing"
                 class="px-0 pb-1 text-xs text-base-content"
@@ -131,9 +131,9 @@
                      流式期间盒子高度、贴底滚动、虚拟列表每帧都在变，sticky 的参照每帧重算，按钮就跟着跳。
                      盒子加 relative 提供定位参照；`span` 里的变量既给时间线留出按钮高度的底部留白，
                      也保证「留白 = 按钮实际高」只有一个数字。 -->
-                <div class="relative flex flex-col [--ecall-activity-collapse-h:2rem]" data-activity-panel-box>
+                <div class="relative flex flex-col [--pai-activity-collapse-h:2rem]" data-activity-panel-box>
                   <ActivityTimeline
-                    class="pb-[var(--ecall-activity-collapse-h)]"
+                    class="pb-[var(--pai-activity-collapse-h)]"
                     :style="activityMaskStyle"
                     :items="presentedActivityItems"
                     :dark="markdownIsDark"
@@ -168,8 +168,8 @@
         <div
           v-if="!showAssistantPreStreamingDots(block)"
           ref="assistantBubbleRef"
-          class="assistant-markdown ecall-assistant-bubble max-w-full"
-          :class="{ 'ecall-assistant-bubble-wide': assistantNeedsWideBubble }"
+          class="assistant-markdown pai-assistant-bubble max-w-full"
+          :class="{ 'pai-assistant-bubble-wide': assistantNeedsWideBubble }"
           :data-bubble-background="assistantBubbleBackgroundEnabled ? 'on' : 'off'"
         >
           <div v-if="assistantRenderedText">
@@ -180,10 +180,10 @@
               <PlainMarkdownRenderer :text="assistantRenderedText" />
             </div>
             <div v-else ref="markdownContainerRef">
-              <div class="ecall-assistant-segment-list">
-                <div class="ecall-assistant-segment ecall-assistant-segment-text">
+              <div class="pai-assistant-segment-list">
+                <div class="pai-assistant-segment pai-assistant-segment-text">
                   <AppMarkdownRenderer
-                    class="ecall-markdown-content max-w-none"
+                    class="pai-markdown-content max-w-none"
                     :text="assistantRenderedText"
                     :is-dark="markdownIsDark"
                     :streaming="!!block.isStreaming"
@@ -277,7 +277,7 @@
       </template>
 
       <template v-else>
-        <div class="ecall-user-message-content">
+        <div class="pai-user-message-content">
           <div
             v-if="!!ownMessageDisplayText(block).trim()"
             class="whitespace-pre-wrap break-all"
@@ -376,7 +376,7 @@
       <template v-if="hasMessageCards" #cards>
         <div
           v-if="showPlanCard && block.planCard"
-          class="ecall-message-card ecall-plan-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
+          class="pai-message-card pai-plan-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
           data-selection-ignore="true"
         >
           <p class="text-sm leading-6 text-base-content/70">
@@ -395,7 +395,7 @@
           >
             <button
               type="button"
-              class="ecall-plan-confirm-action btn btn-sm btn-neutral h-8 min-h-8 rounded-lg px-3.5 font-medium"
+              class="pai-plan-confirm-action btn btn-sm btn-neutral h-8 min-h-8 rounded-lg px-3.5 font-medium"
               :disabled="chatting || busy || frozen || !canConfirmPlan"
               @click="emit('confirmPlan', { messageId: block.sourceMessageId || block.id })"
             >
@@ -406,7 +406,7 @@
         </div>
         <div
           v-if="showWrapUpCard && block.wrapUpCard"
-          class="ecall-message-card ecall-wrap-up-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
+          class="pai-message-card pai-wrap-up-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
           data-selection-ignore="true"
         >
           <div class="flex items-start justify-between gap-3">
@@ -456,7 +456,7 @@
       <template v-if="showMessageFooterActions(block)" #footer>
         <button
           type="button"
-          class="ecall-message-footer-action inline-flex h-6 w-6 items-center justify-center rounded text-base-content/55 hover:text-base-content"
+          class="pai-message-footer-action inline-flex h-6 w-6 items-center justify-center rounded text-base-content/55 hover:text-base-content"
           :title="t('chat.copy')"
           @click="emit('copyMessage', block)"
         >
@@ -464,7 +464,7 @@
         </button>
         <button
           type="button"
-          class="ecall-message-footer-action inline-flex h-6 w-6 items-center justify-center rounded text-base-content/55 hover:text-base-content"
+          class="pai-message-footer-action inline-flex h-6 w-6 items-center justify-center rounded text-base-content/55 hover:text-base-content"
           :title="t('chat.selection.copyImageAsImage')"
           :disabled="copyMessageImageBusy"
           @click="copyCurrentMessageAsImage"
@@ -474,7 +474,7 @@
         <button
           v-if="canRecallBlock(block)"
           type="button"
-          class="ecall-message-footer-action inline-flex h-6 w-6 items-center justify-center rounded text-base-content/55 hover:text-base-content"
+          class="pai-message-footer-action inline-flex h-6 w-6 items-center justify-center rounded text-base-content/55 hover:text-base-content"
           :title="t('chat.recall')"
           :disabled="selectionModeEnabled || busy"
           @click="emit('recallTurn', { turnId: recallTurnId(block) })"
@@ -491,7 +491,7 @@
         <!-- 用量回显就排在按钮后面：同色、同基线、同隐身，不单独占一层。
              默认不铺底色，只在悬停时出一层浅底，跟 footer 其它交互项同口径。
              按钮只写「用量」两个字，明细与总数全部在展开的浮层里。 -->
-        <EcallDropdown
+        <PaiDropdown
           v-if="block.turnUsage"
           v-model="usagePanelOpen"
           class="inline-flex"
@@ -524,7 +524,7 @@
               <span class="tabular-nums text-base-content/80">{{ row.value }}</span>
             </div>
           </div>
-        </EcallDropdown>
+        </PaiDropdown>
       </template>
     </ChatBubbleShell>
 
@@ -633,7 +633,7 @@ import ActivityTimeline from "./ActivityTimeline.vue";
 import PlainMarkdownRenderer from "./PlainMarkdownRenderer.vue";
 import AnimatedCountText from "./AnimatedCountText.vue";
 import ConversationTodoDropdown, { type NormalizedTodo } from "./ConversationTodoDropdown.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 
 initKatex();
 
@@ -2059,7 +2059,7 @@ function openAttachmentPath(path: string) {
 
 /* 流式状态胶囊：与 ChatBubbleShell 原气泡头那颗完全同源（中性底、caption 字号、全圆角），
    只是位置从名字右边挪到了第二行，样式一个值都不改 */
-.ecall-status-capsule {
+.pai-status-capsule {
   /* 外壳常驻两态：盒子几何与字体度量都在这里，只有「运行中」挂修饰类。
      两态共用同一套度量，谁改 --app-text-xs-size 都同比例缩放，不会一边改一边失配。 */
   display: inline-flex;
@@ -2076,14 +2076,14 @@ function openAttachmentPath(path: string) {
 }
 
 /* 「运行中」才有的胶囊外观。只写装饰，绝不覆盖外壳的几何与字体度量。 */
-.ecall-status-capsule--streaming {
+.pai-status-capsule--streaming {
   padding-inline: 0.45rem;
   border-radius: 999px;
   background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
 }
 
-.ecall-status-capsule-text {
+.pai-status-capsule-text {
   display: block;
   min-width: 0;
   overflow: hidden;
@@ -2091,16 +2091,16 @@ function openAttachmentPath(path: string) {
   white-space: nowrap;
 }
 
-.ecall-chat-message-row {
+.pai-chat-message-row {
   width: 100%;
   padding-bottom: 0.875rem;
 }
 
-.ecall-chat-message-row-selectable {
+.pai-chat-message-row-selectable {
   padding-inline: 2rem;
 }
 
-.ecall-message-selection-control {
+.pai-message-selection-control {
   position: absolute;
   top: 0.45rem;
   z-index: 2;
@@ -2109,30 +2109,30 @@ function openAttachmentPath(path: string) {
   justify-content: center;
 }
 
-.ecall-message-selection-control-left {
+.pai-message-selection-control-left {
   left: 0.35rem;
 }
 
-.ecall-message-selection-control-right {
+.pai-message-selection-control-right {
   right: 0.35rem;
 }
 
-.ecall-message-continued {
+.pai-message-continued {
   padding-top: 0;
 }
 
-.ecall-meme-segment-flow {
+.pai-meme-segment-flow {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 0.35rem 0.45rem;
 }
 
-.ecall-meme-text-segment {
+.pai-meme-text-segment {
   min-width: 0;
 }
 
-.ecall-inline-meme {
+.pai-inline-meme {
   display: inline-block;
   max-height: 4.5rem;
   max-width: min(8rem, 40vw);
@@ -2141,12 +2141,12 @@ function openAttachmentPath(path: string) {
   vertical-align: middle;
 }
 
-.ecall-local-image-wrapper {
+.pai-local-image-wrapper {
   display: inline-block;
   vertical-align: middle;
 }
 
-.ecall-local-image-thumbnail {
+.pai-local-image-thumbnail {
   max-height: 18rem;
   max-width: min(28rem, 80vw);
   border-radius: 0.5rem;
@@ -2154,7 +2154,7 @@ function openAttachmentPath(path: string) {
   cursor: zoom-in;
 }
 
-.ecall-local-image-placeholder {
+.pai-local-image-placeholder {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2168,7 +2168,7 @@ function openAttachmentPath(path: string) {
   text-overflow: ellipsis;
 }
 
-.ecall-local-image-unavailable {
+.pai-local-image-unavailable {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2184,24 +2184,24 @@ function openAttachmentPath(path: string) {
 }
 
 
-.ecall-inline-meme-markdown:deep(.markdown-renderer),
-.ecall-inline-meme-markdown:deep(.node-slot),
-.ecall-inline-meme-markdown:deep(.node-content) {
+.pai-inline-meme-markdown:deep(.markdown-renderer),
+.pai-inline-meme-markdown:deep(.node-slot),
+.pai-inline-meme-markdown:deep(.node-content) {
   display: inline;
 }
 
-.ecall-inline-meme-markdown:deep(.paragraph-node),
-.ecall-inline-meme-markdown:deep(.text-node),
-.ecall-inline-meme-markdown:deep(.strong-node),
-.ecall-inline-meme-markdown:deep(.emphasis-node),
-.ecall-inline-meme-markdown:deep(.link-node),
-.ecall-inline-meme-markdown:deep(.inline-code-node) {
+.pai-inline-meme-markdown:deep(.paragraph-node),
+.pai-inline-meme-markdown:deep(.text-node),
+.pai-inline-meme-markdown:deep(.strong-node),
+.pai-inline-meme-markdown:deep(.emphasis-node),
+.pai-inline-meme-markdown:deep(.link-node),
+.pai-inline-meme-markdown:deep(.inline-code-node) {
   display: inline;
   margin: 0;
 }
 
 
-.assistant-markdown :deep(.ecall-markdown-content.prose) {
+.assistant-markdown :deep(.pai-markdown-content.prose) {
   --tw-prose-body: currentColor;
   --tw-prose-headings: currentColor;
   --tw-prose-lead: currentColor;
@@ -2220,7 +2220,7 @@ function openAttachmentPath(path: string) {
   --tw-prose-td-borders: color-mix(in srgb, var(--color-base-content) 15%, transparent);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content) {
+.assistant-markdown :deep(.pai-markdown-content) {
   min-width: 0;
   max-width: 100%;
   overflow: visible !important;
@@ -2231,169 +2231,169 @@ function openAttachmentPath(path: string) {
   line-height: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .paragraph-node),
-.assistant-markdown :deep(.ecall-markdown-content .heading-node),
-.assistant-markdown :deep(.ecall-markdown-content .list-node),
-.assistant-markdown :deep(.ecall-markdown-content .list-item),
-.assistant-markdown :deep(.ecall-markdown-content .blockquote),
-.assistant-markdown :deep(.ecall-markdown-content .link-node),
-.assistant-markdown :deep(.ecall-markdown-content .strong-node),
-.assistant-markdown :deep(.ecall-markdown-content .inline-code),
-.assistant-markdown :deep(.ecall-markdown-content .table-node-wrapper),
-.assistant-markdown :deep(.ecall-markdown-content .hr-node) {
+.assistant-markdown :deep(.pai-markdown-content .paragraph-node),
+.assistant-markdown :deep(.pai-markdown-content .heading-node),
+.assistant-markdown :deep(.pai-markdown-content .list-node),
+.assistant-markdown :deep(.pai-markdown-content .list-item),
+.assistant-markdown :deep(.pai-markdown-content .blockquote),
+.assistant-markdown :deep(.pai-markdown-content .link-node),
+.assistant-markdown :deep(.pai-markdown-content .strong-node),
+.assistant-markdown :deep(.pai-markdown-content .inline-code),
+.assistant-markdown :deep(.pai-markdown-content .table-node-wrapper),
+.assistant-markdown :deep(.pai-markdown-content .hr-node) {
   font-size: inherit;
   line-height: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content.markdown-renderer) {
+.assistant-markdown :deep(.pai-markdown-content.markdown-renderer) {
   content-visibility: visible !important;
   contain: none !important;
   contain-intrinsic-size: auto !important;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .markdown-renderer),
-.assistant-markdown :deep(.ecall-markdown-content .node-slot),
-.assistant-markdown :deep(.ecall-markdown-content .node-content),
-.assistant-markdown :deep(.ecall-markdown-content .text-node) {
+.assistant-markdown :deep(.pai-markdown-content .markdown-renderer),
+.assistant-markdown :deep(.pai-markdown-content .node-slot),
+.assistant-markdown :deep(.pai-markdown-content .node-content),
+.assistant-markdown :deep(.pai-markdown-content .text-node) {
   font-size: inherit;
   line-height: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .code-block-container),
-.assistant-markdown :deep(.ecall-markdown-content ._mermaid) {
+.assistant-markdown :deep(.pai-markdown-content .code-block-container),
+.assistant-markdown :deep(.pai-markdown-content ._mermaid) {
   content-visibility: visible !important;
   contain: none !important;
   contain-intrinsic-size: auto !important;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content > :first-child) {
+.assistant-markdown :deep(.pai-markdown-content > :first-child) {
   margin-top: 0;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content > :last-child) {
+.assistant-markdown :deep(.pai-markdown-content > :last-child) {
   margin-bottom: 0;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {
+.assistant-markdown :deep(.pai-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {
   margin-top: 0.25rem;
   margin-bottom: 0.25rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h1,h2,h3,h4,.heading-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h1,h2,h3,h4,.heading-node)) {
   margin-top: 0.7rem;
   margin-bottom: 0.32rem;
   line-height: 1.5;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h1,.heading-node.heading-1)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h1,.heading-node.heading-1)) {
   font-size: var(--app-text-markdown-heading-1-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h2,.heading-node.heading-2)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h2,.heading-node.heading-2)) {
   font-size: var(--app-text-markdown-heading-2-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h3,.heading-node.heading-3)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h3,.heading-node.heading-3)) {
   font-size: var(--app-text-markdown-heading-3-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h4,.heading-node.heading-4)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h4,.heading-node.heading-4)) {
   font-size: var(--app-text-markdown-heading-4-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(ul,ol,.list-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(ul,ol,.list-node)) {
   padding-left: 1.05rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(li,.list-item)) {
+.assistant-markdown :deep(.pai-markdown-content :where(li,.list-item)) {
   margin: 0.12rem 0;
   padding-left: 0;
   line-height: 1.65;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(li,.list-item) > :where(p,ul,ol,.paragraph-node,.list-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(li,.list-item) > :where(p,ul,ol,.paragraph-node,.list-node)) {
   margin-top: 0.2rem;
   margin-bottom: 0.2rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(blockquote,.blockquote)) {
+.assistant-markdown :deep(.pai-markdown-content :where(blockquote,.blockquote)) {
   padding: 0.5rem 0.68rem 0.5rem 0.82rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(blockquote,.blockquote) .markdown-renderer),
-.assistant-markdown :deep(.ecall-markdown-content :where(ul,ol,.list-node,li,.list-item) .markdown-renderer) {
+.assistant-markdown :deep(.pai-markdown-content :where(blockquote,.blockquote) .markdown-renderer),
+.assistant-markdown :deep(.pai-markdown-content :where(ul,ol,.list-node,li,.list-item) .markdown-renderer) {
   font-size: inherit;
   line-height: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(hr,.hr-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(hr,.hr-node)) {
   margin: 0.65rem 0;
 }
 
 /* 正文里的行内代码统一收到 xs 档；标题里不适用——标题本来就要大，
    code 套这个档会被缩成正文尺寸，跟两侧的标题文字断开 */
-.assistant-markdown :deep(.ecall-markdown-content :where(:not(pre) > code,.inline-code):not(.code-block-container *):not(.ecall-md-heading *)) {
+.assistant-markdown :deep(.pai-markdown-content :where(:not(pre) > code,.inline-code):not(.code-block-container *):not(.pai-md-heading *)) {
   font-size: var(--app-text-xs-size);
 }
 
 /* 标题内跟着标题自己的字号走 */
-.assistant-markdown :deep(.ecall-markdown-content .ecall-md-heading :where(code,.inline-code)) {
+.assistant-markdown :deep(.pai-markdown-content .pai-md-heading :where(code,.inline-code)) {
   font-size: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(table,.table-node)),
-.assistant-markdown :deep(.ecall-md-table) {
+.assistant-markdown :deep(.pai-markdown-content :where(table,.table-node)),
+.assistant-markdown :deep(.pai-md-table) {
   font-size: var(--app-text-sm-size);
   margin: 0 !important;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content ._mermaid) {
+.assistant-markdown :deep(.pai-markdown-content ._mermaid) {
   width: 100%;
 }
 
 .assistant-markdown {
-  --ecall-chat-rich-block-bg: var(--color-base-100);
+  --pai-chat-rich-block-bg: var(--color-base-100);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(blockquote,.blockquote)) {
-  background: var(--ecall-chat-rich-block-bg);
+.assistant-markdown :deep(.pai-markdown-content :where(blockquote,.blockquote)) {
+  background: var(--pai-chat-rich-block-bg);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .ecall-md-details) {
+.assistant-markdown :deep(.pai-markdown-content .pai-md-details) {
   background: transparent;
   border: 0;
   padding: 0;
 }
 
-.ecall-assistant-segment-list {
+.pai-assistant-segment-list {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
 
 /* 无气泡模式：去掉气泡内边距，正文左缘直接与消息头/底栏对齐 */
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment-list {
+.pai-assistant-bubble[data-bubble-background="off"] .pai-assistant-segment-list {
   gap: 0.375rem;
 }
 
-.ecall-assistant-segment {
+.pai-assistant-segment {
   min-width: 0;
 }
 
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment {
+.pai-assistant-bubble[data-bubble-background="off"] .pai-assistant-segment {
   position: relative;
   width: 100%;
   padding: 0;
 }
 
-.ecall-assistant-bubble[data-bubble-background="off"] .ecall-assistant-segment-text {
+.pai-assistant-bubble[data-bubble-background="off"] .pai-assistant-segment-text {
   display: block;
   width: 100%;
   padding: 0;
 }
 
 /* 段即一个气泡 */
-.ecall-assistant-segment-text {
+.pai-assistant-segment-text {
   display: inline-block;
   width: fit-content;
   max-width: 100%;
@@ -2401,36 +2401,36 @@ function openAttachmentPath(path: string) {
 }
 
 /* 段里带富块（代码块 / 表格 / 图表 / 沙箱 / 公式）时回到整行宽度，否则 fit-content 会把内容压窄 */
-.ecall-assistant-segment:has(
-  .ecall-md-code-block,
-  .ecall-md-table-wrap,
-  .ecall-md-mermaid-shell,
-  .ecall-sandbox,
-  .ecall-md-sandbox-skeleton,
-  .ecall-md-math-block
+.pai-assistant-segment:has(
+  .pai-md-code-block,
+  .pai-md-table-wrap,
+  .pai-md-mermaid-shell,
+  .pai-sandbox,
+  .pai-md-sandbox-skeleton,
+  .pai-md-math-block
 ) {
   display: block;
   width: 100%;
 }
 
 /* ==================== 1. 气泡模式：富块化为横向通栏楼层（Band Floor） ==================== */
-.ecall-assistant-bubble[data-bubble-background="on"] {
-  --ecall-bubble-floor-bg: color-mix(in srgb, var(--color-base-200) 50%, var(--color-base-100));
-  --ecall-bubble-floor-border: color-mix(in srgb, var(--color-base-content) 10%, transparent);
+.pai-assistant-bubble[data-bubble-background="on"] {
+  --pai-bubble-floor-bg: color-mix(in srgb, var(--color-base-200) 50%, var(--color-base-100));
+  --pai-bubble-floor-border: color-mix(in srgb, var(--color-base-content) 10%, transparent);
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text {
+.pai-assistant-bubble[data-bubble-background="on"] .pai-assistant-segment-text {
   border-radius: var(--radius-box, 1rem);
   background: var(--app-chat-message-surface);
   overflow: hidden; /* 保证抵边楼层的负 margin 被气泡圆角自然裁切 */
 }
 
 /* 富块通栏抵边（左右 -1rem 负 margin 抵消 segment padding 1rem） */
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-code-block),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table-wrap),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-mermaid-shell),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-sandbox-skeleton),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-math-block) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-code-block),
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table-wrap),
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-mermaid-shell),
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-sandbox-skeleton),
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-math-block) {
   margin-left: -1rem;
   margin-right: -1rem;
   width: calc(100% + 2rem);
@@ -2438,131 +2438,131 @@ function openAttachmentPath(path: string) {
   border-radius: 0;
   border-left: 0;
   border-right: 0;
-  border-top: 1px solid var(--ecall-bubble-floor-border);
-  border-bottom: 1px solid var(--ecall-bubble-floor-border);
-  background: var(--ecall-bubble-floor-bg);
+  border-top: 1px solid var(--pai-bubble-floor-border);
+  border-bottom: 1px solid var(--pai-bubble-floor-border);
+  background: var(--pai-bubble-floor-bg);
   box-shadow: none;
 }
 
 /* 代码块楼层细节：语言栏与代码区对齐气泡正文基准线 */
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-code-block) {
-  --ecall-md-code-bg: var(--ecall-bubble-floor-bg);
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-code-block) {
+  --pai-md-code-bg: var(--pai-bubble-floor-bg);
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-code-title) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-code-title) {
   padding: 0.35rem 1rem;
   background: transparent;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-code-body) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-code-body) {
   padding: 0.6rem 1rem 0.75rem 1rem;
 }
 
 /* 表格楼层细节：去外框，首尾列对齐气泡正文基准线 */
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table-wrap) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table-wrap) {
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
   overflow-x: auto;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table) {
   border: 0 !important;
   border-radius: 0;
   background: transparent;
   margin: 0 !important;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table th),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table td) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table th),
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table td) {
   background: transparent !important;
-  border-bottom: 1px solid var(--ecall-bubble-floor-border);
+  border-bottom: 1px solid var(--pai-bubble-floor-border);
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table th:first-child),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table td:first-child) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table th:first-child),
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table td:first-child) {
   padding-left: 1rem;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table th:last-child),
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table td:last-child) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table th:last-child),
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table td:last-child) {
   padding-right: 1rem;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-table th) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-table th) {
   background: color-mix(in srgb, var(--color-base-content) 3%, transparent) !important;
 }
 
 /* 图表、沙箱与公式楼层细节 */
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-mermaid-shell) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-mermaid-shell) {
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
   padding: 0.75rem 1rem;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-md-math-block) {
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-md-math-block) {
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
   padding: 0.6rem 1rem;
 }
 
 /* 楼层位于段首或段尾时紧贴边缘，圆角由气泡容器裁切 */
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-markdown-content > :first-child:is(
-  .ecall-md-code-block,
-  .ecall-md-table-wrap,
-  .ecall-md-mermaid-shell,
-  .ecall-md-sandbox-skeleton,
-  .ecall-md-math-block
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-markdown-content > :first-child:is(
+  .pai-md-code-block,
+  .pai-md-table-wrap,
+  .pai-md-mermaid-shell,
+  .pai-md-sandbox-skeleton,
+  .pai-md-math-block
 )) {
   margin-top: -0.68rem;
   border-top: 0;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] :deep(.ecall-markdown-content > :last-child:is(
-  .ecall-md-code-block,
-  .ecall-md-table-wrap,
-  .ecall-md-mermaid-shell,
-  .ecall-md-sandbox-skeleton,
-  .ecall-md-math-block
+.pai-assistant-bubble[data-bubble-background="on"] :deep(.pai-markdown-content > :last-child:is(
+  .pai-md-code-block,
+  .pai-md-table-wrap,
+  .pai-md-mermaid-shell,
+  .pai-md-sandbox-skeleton,
+  .pai-md-math-block
 )) {
   margin-bottom: -0.68rem;
   border-bottom: 0;
 }
 
 /* ==================== 2. 非气泡模式：富块为独立卡片（Card） ==================== */
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-code-block),
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-table-wrap),
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-mermaid-shell),
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-sandbox-skeleton),
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-math-block) {
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-code-block),
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-table-wrap),
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-mermaid-shell),
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-sandbox-skeleton),
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-math-block) {
   margin: 0.75rem 0;
-  border-radius: var(--ecall-md-block-radius, 0.5rem);
+  border-radius: var(--pai-md-block-radius, 0.5rem);
   border: 1px solid color-mix(in srgb, var(--color-base-content) 12%, transparent);
   background: var(--color-base-100);
   overflow: hidden;
   box-shadow: none;
 }
 
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-code-block) {
-  --ecall-md-code-bg: var(--color-base-100);
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-code-block) {
+  --pai-md-code-bg: var(--color-base-100);
 }
 
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-table) {
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-table) {
   border: 0 !important;
   border-radius: inherit;
   margin: 0 !important;
 }
 
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-table th:first-child) {
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-table th:first-child) {
   border-top-left-radius: inherit;
 }
 
-.ecall-assistant-bubble[data-bubble-background="off"] :deep(.ecall-md-table th:last-child) {
+.pai-assistant-bubble[data-bubble-background="off"] :deep(.pai-md-table th:last-child) {
   border-top-right-radius: inherit;
 }
 
-.ecall-assistant-bubble {
+.pai-assistant-bubble {
   font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
   transition:
     box-shadow 220ms ease,
@@ -2572,7 +2572,7 @@ function openAttachmentPath(path: string) {
   transform-origin: top left;
 }
 
-.ecall-assistant-bubble-wide {
+.pai-assistant-bubble-wide {
   display: block;
   width: 100%;
   max-width: none;
@@ -2580,7 +2580,7 @@ function openAttachmentPath(path: string) {
 
 /* 活动面板展开/收起：纯 CSS grid 行轨道过渡，可任意连点原地反转；
    内层用 overflow: clip 裁切 0fr 溢出而不创建滚动容器，保证内部思考标题 sticky 吸顶正常生效。 */
-.ecall-activity-panel-shell {
+.pai-activity-panel-shell {
   display: grid;
   grid-template-rows: 0fr;
   grid-template-columns: minmax(0, 1fr);
@@ -2591,19 +2591,19 @@ function openAttachmentPath(path: string) {
     opacity 140ms ease-out;
 }
 
-.ecall-activity-panel-shell.is-open {
+.pai-activity-panel-shell.is-open {
   grid-template-rows: 1fr;
   opacity: 1;
 }
 
-.ecall-activity-panel-inner {
+.pai-activity-panel-inner {
   min-height: 0;
   min-width: 0;
   overflow: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-activity-panel-shell {
+  .pai-activity-panel-shell {
     transition: none;
   }
 }

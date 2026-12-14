@@ -1,5 +1,5 @@
 <template>
-  <div class="ecall-branch-picker">
+  <div class="pai-branch-picker">
     <div v-if="loading" class="px-2 py-2 text-xs opacity-50">{{ t("gitPanel.loading") }}</div>
     <div v-else-if="!hasAnyBranch" class="px-2 py-2 text-xs opacity-50">{{ t("gitPanel.noBranches") }}</div>
     <GitTree

@@ -1171,7 +1171,7 @@ function resolvedArchiveImageSrc(
 
 .archive-markdown-content:deep(:where(:not(pre) > code,.inline-code)) {
   border-radius: 0.25rem;
-  color: var(--ecall-md-inline-code-color);
+  color: var(--pai-md-inline-code-color);
   background: transparent;
   padding: 0.08rem 0.28rem;
 }

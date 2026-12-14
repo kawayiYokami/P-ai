@@ -549,14 +549,14 @@ export async function collectInlineStyles(): Promise<string> {
 }
 
 /**
- * Markdown 疏密档位（ecall-md-layout-{compact|comfortable|relaxed}）是挂在 html 上的
+ * Markdown 疏密档位（pai-md-layout-{compact|comfortable|relaxed}）是挂在 html 上的
  * 后代选择器条件，产物里 html 不带这个类，所有档位规则就整片失效：表格字号回落到
  * 基础 0.875em、正文行高从 1.70 掉到默认值。档位只有一个权威来源——运行中的文档根，
  * 直接照搬，不再另传一份配置。
  */
 function collectLayoutClassAttr(): string {
   const layoutClasses = Array.from(document.documentElement.classList)
-    .filter((name) => name.startsWith("ecall-md-layout-"));
+    .filter((name) => name.startsWith("pai-md-layout-"));
   if (layoutClasses.length === 0) return "";
   return ` class="${layoutClasses.join(" ").replace(/"/g, "&quot;")}"`;
 }
@@ -629,7 +629,7 @@ async function waitForLazyMarkdownImages(root: HTMLElement): Promise<void> {
   const step = Math.max(320, Math.floor((window.innerHeight || 800) * 0.8));
   const steps = Math.min(24, Math.ceil((root.scrollHeight || 0) / step));
   for (let index = 1; index < steps; index += 1) {
-    if (!root.querySelector(".ecall-md-image-skeleton")) break;
+    if (!root.querySelector(".pai-md-image-skeleton")) break;
     root.style.top = `${-index * step}px`;
     await nextFrame();
     await nextFrame();
@@ -638,11 +638,11 @@ async function waitForLazyMarkdownImages(root: HTMLElement): Promise<void> {
   await nextFrame();
   const deadline = Date.now() + 3000;
   let waited = 0;
-  while (root.querySelector(".ecall-md-image-skeleton") && Date.now() < deadline) {
+  while (root.querySelector(".pai-md-image-skeleton") && Date.now() < deadline) {
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
     waited += 1;
   }
-  const remaining = root.querySelectorAll(".ecall-md-image-skeleton").length;
+  const remaining = root.querySelectorAll(".pai-md-image-skeleton").length;
   console.info("[分享导出] 懒加载图片等待完成", {
     task: "waitForLazyMarkdownImages",
     remainingSkeletonCount: remaining,
@@ -772,8 +772,8 @@ async function buildPersonaMaps(
  */
 function finalizeStaticDocument(root: HTMLElement): void {
   // 整条摘掉，不是隐藏。页脚里的操作按钮（复制 / 图片 / 撤回）也随它一起去，
-  // 不需要再单独筛 `.ecall-message-footer-action`。
-  root.querySelectorAll(".ecall-chat-bubble-footer").forEach((element) => element.remove());
+  // 不需要再单独筛 `.pai-message-footer-action`。
+  root.querySelectorAll(".pai-chat-bubble-footer").forEach((element) => element.remove());
 
   // ——— 活动面板里的按钮：下面三段讲的是紧跟着的那个循环，不是上面删页脚那段 ———
   // ① 工具结果正文在产物里保持「结果已省略」，这是有意为之，不是缺口：
@@ -787,23 +787,23 @@ function finalizeStaticDocument(root: HTMLElement): void {
   // ③ 思考正文底部那 2rem 淡出热区是纯折叠开关，静态文件里由内联脚本接管，必须留下——
   // 它的 data-selection-ignore 只说明「别当成文本选择」，不代表它是死控件。
   root.querySelectorAll("[data-activity-panel-box]").forEach((box) => {
-    box.querySelectorAll("button[data-selection-ignore]:not(.ecall-reasoning-fade-hit)").forEach((element) => element.remove());
-    (box as HTMLElement).style.setProperty("--ecall-activity-collapse-h", "0px");
+    box.querySelectorAll("button[data-selection-ignore]:not(.pai-reasoning-fade-hit)").forEach((element) => element.remove());
+    (box as HTMLElement).style.setProperty("--pai-activity-collapse-h", "0px");
   });
 
   // 二级折叠（思考行 / 工具行）在静态文件里没有 Vue 接点击：给标题行与它自己的正文挂标记，
   // 由内联脚本按行切换。只切 class，不改结构、不改首屏状态。
-  root.querySelectorAll(".ecall-activity-row").forEach((row) => {
-    const title = row.querySelector(".ecall-activity-title");
-    const body = row.querySelector(".ecall-tool-body, .ecall-reasoning-text");
+  root.querySelectorAll(".pai-activity-row").forEach((row) => {
+    const title = row.querySelector(".pai-activity-title");
+    const body = row.querySelector(".pai-tool-body, .pai-reasoning-text");
     if (!title || !body) return;
     title.setAttribute("data-share-activity-item-toggle", "1");
     body.setAttribute("data-share-activity-item-body", "1");
   });
-  root.querySelectorAll(".ecall-chat-bubble-shell").forEach((shell) => {
-    const capsule = shell.querySelector(".ecall-status-capsule");
+  root.querySelectorAll(".pai-chat-bubble-shell").forEach((shell) => {
+    const capsule = shell.querySelector(".pai-status-capsule");
     const toggle = capsule ? capsule.closest("button") : null;
-    const panel = shell.querySelector(".ecall-activity-panel-shell");
+    const panel = shell.querySelector(".pai-activity-panel-shell");
     if (!toggle || !panel) return;
     toggle.setAttribute("data-share-activity-toggle", "1");
     panel.setAttribute("data-share-activity-panel", "1");
@@ -824,7 +824,7 @@ function finalizeStaticDocument(root: HTMLElement): void {
 const SHARE_ACTIVITY_TOGGLE_SCRIPT = `<script>
 (function () {
   document.querySelectorAll('[data-share-activity-toggle]').forEach(function (toggle) {
-    var shell = toggle.closest('.ecall-chat-bubble-shell');
+    var shell = toggle.closest('.pai-chat-bubble-shell');
     var panel = shell ? shell.querySelector('[data-share-activity-panel]') : null;
     if (!panel) return;
     toggle.addEventListener('click', function () {
@@ -837,16 +837,16 @@ const SHARE_ACTIVITY_TOGGLE_SCRIPT = `<script>
 
   // 二级折叠：思考行与工具行各自切换自己的正文，互不牵连。
   document.querySelectorAll('[data-share-activity-item-toggle]').forEach(function (title) {
-    var row = title.closest('.ecall-activity-row');
+    var row = title.closest('.pai-activity-row');
     if (!row) return;
     var body = row.querySelector('[data-share-activity-item-body]');
     if (!body) return;
-    var isTool = body.classList.contains('ecall-tool-body');
+    var isTool = body.classList.contains('pai-tool-body');
     function toggle() {
       if (isTool) {
         var opened = body.classList.toggle('is-open');
         title.setAttribute('aria-expanded', opened ? 'true' : 'false');
-        var node = title.querySelector('.ecall-fold-node');
+        var node = title.querySelector('.pai-fold-node');
         if (node) node.classList.toggle('is-expanded', opened);
         return;
       }
@@ -856,14 +856,14 @@ const SHARE_ACTIVITY_TOGGLE_SCRIPT = `<script>
       var paddingTop = parseFloat(style.paddingTop) || 0;
       if (body.scrollHeight <= lineHeight * 4 + paddingTop + 1) return;
       var open = body.classList.toggle('is-open');
-      title.classList.toggle('ecall-reasoning-stuck', open);
+      title.classList.toggle('pai-reasoning-stuck', open);
       title.setAttribute('aria-expanded', open ? 'true' : 'false');
-      var fold = title.querySelector('.ecall-fold-node');
+      var fold = title.querySelector('.pai-fold-node');
       if (fold) fold.classList.toggle('is-expanded', open);
     }
     title.addEventListener('click', toggle);
     // 收起态底部那 2rem 淡出区也是开合热区，跟标题同一个动作
-    var fadeHit = row.querySelector('.ecall-reasoning-fade-hit');
+    var fadeHit = row.querySelector('.pai-reasoning-fade-hit');
     if (fadeHit) fadeHit.addEventListener('click', toggle);
   });
 })();

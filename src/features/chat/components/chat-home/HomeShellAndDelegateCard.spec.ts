@@ -34,7 +34,7 @@ describe("HomeShellCard", () => {
     expect(bodyDescIdx).toBeGreaterThan(headerStopIdx);
     expect(timerIdx).toBeGreaterThan(bodyDescIdx);
     expect(html).toContain("ml-auto");
-    expect(html).toContain("ecall-home-num");
+    expect(html).toContain("pai-home-num");
     expect(html).toContain("已运行 2分34秒");
     expect(html).toContain("pnpm dev");
   });

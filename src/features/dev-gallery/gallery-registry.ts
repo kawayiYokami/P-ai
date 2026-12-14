@@ -49,8 +49,8 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("panel-tabs", "PanelTabStrip", "标签栏", "demos/PanelTabsDemo.vue", () =>
         import("./demos/PanelTabsDemo.vue"),
       ),
-      entry("ecall-dropdown", "EcallDropdown", "下拉框", "shared/components/EcallDropdownDemo.vue", () =>
-        import("../shared/components/EcallDropdownDemo.vue"),
+      entry("pai-dropdown", "PaiDropdown", "下拉框", "shared/components/PaiDropdownDemo.vue", () =>
+        import("../shared/components/PaiDropdownDemo.vue"),
       ),
     ],
   },

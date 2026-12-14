@@ -92,7 +92,7 @@ const inlinePanelRef = ref<HTMLElement | null>(null);
 const teleportedPanelRef = ref<HTMLElement | null>(null);
 
 const isOpen = computed(() => Boolean(props.modelValue));
-const transitionName = computed(() => direction.value === "up" ? "ecall-dropdown-up" : "ecall-dropdown");
+const transitionName = computed(() => direction.value === "up" ? "pai-dropdown-up" : "pai-dropdown");
 
 /** documentElement 上的 data-theme 不是响应式的，靠 MutationObserver 同步成 ref */
 const documentTheme = ref("");
@@ -214,9 +214,9 @@ const { floatingStyles, placement: resolvedPlacement, update } = useFloating(
         padding: VIEWPORT_MARGIN,
         apply({ elements, rects, availableWidth, availableHeight }) {
           const style = elements.floating.style;
-          style.setProperty("--ecall-dropdown-available-width", `${Math.round(availableWidth)}px`);
-          style.setProperty("--ecall-dropdown-available-height", `${Math.round(availableHeight)}px`);
-          style.setProperty("--ecall-dropdown-anchor-width", `${Math.round(rects.reference.width)}px`);
+          style.setProperty("--pai-dropdown-available-width", `${Math.round(availableWidth)}px`);
+          style.setProperty("--pai-dropdown-available-height", `${Math.round(availableHeight)}px`);
+          style.setProperty("--pai-dropdown-anchor-width", `${Math.round(rects.reference.width)}px`);
         },
       }),
     ]),
@@ -229,13 +229,13 @@ const direction = computed<"up" | "down">(() =>
 
 /** 尺寸只按可用空间取，允许配置更小的上限，不允许超过视口 */
 const panelSizeStyle = computed<Record<string, string>>(() => {
-  const availableHeight = "var(--ecall-dropdown-available-height)";
+  const availableHeight = "var(--pai-dropdown-available-height)";
   const style: Record<string, string> = {
     maxHeight: props.maxHeight ? `min(${props.maxHeight}px, ${availableHeight})` : availableHeight,
-    maxWidth: "var(--ecall-dropdown-available-width)",
+    maxWidth: "var(--pai-dropdown-available-width)",
   };
   // 只有 teleport 面板锁触发宽度；inline 面板历来按 panel-class 自适应内容，保持原样
-  if (props.teleport && props.matchTriggerWidth) style.width = "var(--ecall-dropdown-anchor-width)";
+  if (props.teleport && props.matchTriggerWidth) style.width = "var(--pai-dropdown-anchor-width)";
   return style;
 });
 

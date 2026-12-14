@@ -23,7 +23,7 @@
     <div class="mt-auto flex min-w-0 items-center justify-between gap-2 border-t border-base-content/5 pt-1.5 text-caption text-base-content/50">
       <span
         v-if="nextRunText"
-        class="ecall-home-num inline-flex min-w-0 items-center gap-1 text-base-content/65"
+        class="pai-home-num inline-flex min-w-0 items-center gap-1 text-base-content/65"
         :title="nextRunTitle"
       >
         <AppIcon name="clock" class="size-3 shrink-0 text-base-content/45" aria-hidden="true" />
@@ -82,7 +82,7 @@ const nextRunTitle = computed(() => formatTimerTime(props.timer.nextRunAt));
 </script>
 
 <style scoped>
-.ecall-home-num {
+.pai-home-num {
   font-variant-numeric: tabular-nums;
 }
 </style>

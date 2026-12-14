@@ -21,7 +21,7 @@
           这里不做「按人格名反查头像」——那需要 chatPersonaNameMap，属于传数据一侧的职责。
         -->
         <!--
-          头像槽固定 1.5rem 宽并居中：这个宽度与 CardShell 标题行图标盒（.ecall-home-card-icon）
+          头像槽固定 1.5rem 宽并居中：这个宽度与 CardShell 标题行图标盒（.pai-home-card-icon）
           同宽，两者左边缘都等于卡内 padding，视觉中心也就落在同一条竖线上。
           槽不加水平 padding，整行的左边界就是卡内 padding，
           与标题行图标、「更多」按钮右端同一条边。
@@ -247,8 +247,8 @@ function memberStateLabel(member: TeamMemberTileItem): string {
 */
 .team-member-tile-grid {
   display: grid;
-  gap: var(--ecall-team-member-gap, 0.5rem);
+  gap: var(--pai-team-member-gap, 0.5rem);
   grid-template-columns: minmax(0, 1fr);
-  grid-auto-rows: var(--ecall-team-member-row, 2rem);
+  grid-auto-rows: var(--pai-team-member-row, 2rem);
 }
 </style>

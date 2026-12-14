@@ -102,14 +102,14 @@
       </div>
     </aside>
 
-    <Transition name="ecall-config-drawer-mask">
+    <Transition name="pai-config-drawer-mask">
       <div
         v-if="configDrawerOpen"
         class="fixed inset-0 z-30 bg-black/40 md:hidden"
         @click="configDrawerOpen = false"
       ></div>
     </Transition>
-    <Transition name="ecall-config-drawer">
+    <Transition name="pai-config-drawer">
       <aside
         v-if="configDrawerOpen"
         class="fixed inset-y-0 left-0 z-40 flex h-full w-44 flex-col bg-base-200 px-2 shadow-xl md:hidden"
@@ -198,7 +198,7 @@
       <div class="flex h-10 shrink-0 items-center pr-32 pl-4" data-tauri-drag-region>
         <SettingsBreadcrumb :items="settingsBreadcrumbItems" />
       </div>
-      <Transition name="ecall-config-content" mode="out-in">
+      <Transition name="pai-config-content" mode="out-in">
         <div :key="props.simpleSetupMode ? 'simple-setup' : props.configTab" class="flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden">
       <SimpleSetupPanel
         v-if="props.simpleSetupMode"

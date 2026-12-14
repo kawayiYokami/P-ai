@@ -27,14 +27,14 @@
     </button>
   </div>
   <Teleport :to="teleportTarget">
-    <Transition :name="mobileTouchViewport ? 'ecall-drawer-mask' : ''">
+    <Transition :name="mobileTouchViewport ? 'pai-drawer-mask' : ''">
       <div
         v-if="dropdownOpen && !disabled && mobileTouchViewport"
         class="fixed inset-0 z-[1190] bg-black/40"
         :data-theme="teleportTheme"
       ></div>
     </Transition>
-    <Transition :name="mobileTouchViewport ? 'ecall-drawer' : 'ecall-dropdown'">
+    <Transition :name="mobileTouchViewport ? 'pai-drawer' : 'pai-dropdown'">
       <div
         v-if="dropdownOpen && !disabled"
         ref="panelRef"
@@ -579,14 +579,14 @@ function handleSelect(id: string) {
 </script>
 
 <style scoped>
-/* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层使用全局 ecall-dropdown 淡入淡出 */
-.ecall-drawer-enter-active {
-  animation: ecall-model-drawer-up 0.22s ease-out;
+/* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层使用全局 pai-dropdown 淡入淡出 */
+.pai-drawer-enter-active {
+  animation: pai-model-drawer-up 0.22s ease-out;
 }
-.ecall-drawer-leave-active {
-  animation: ecall-model-drawer-down 0.18s ease-in forwards;
+.pai-drawer-leave-active {
+  animation: pai-model-drawer-down 0.18s ease-in forwards;
 }
-@keyframes ecall-model-drawer-up {
+@keyframes pai-model-drawer-up {
   from {
     transform: translateY(100%);
   }
@@ -594,7 +594,7 @@ function handleSelect(id: string) {
     transform: translateY(0);
   }
 }
-@keyframes ecall-model-drawer-down {
+@keyframes pai-model-drawer-down {
   from {
     transform: translateY(0);
   }
@@ -602,21 +602,21 @@ function handleSelect(id: string) {
     transform: translateY(100%);
   }
 }
-.ecall-drawer-mask-enter-active,
-.ecall-drawer-mask-leave-active {
+.pai-drawer-mask-enter-active,
+.pai-drawer-mask-leave-active {
   transition: opacity 0.2s ease;
 }
-.ecall-drawer-mask-enter-from,
-.ecall-drawer-mask-leave-to {
+.pai-drawer-mask-enter-from,
+.pai-drawer-mask-leave-to {
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ecall-drawer-enter-active,
-  .ecall-drawer-leave-active {
+  .pai-drawer-enter-active,
+  .pai-drawer-leave-active {
     animation: none;
   }
-  .ecall-drawer-mask-enter-active,
-  .ecall-drawer-mask-leave-active {
+  .pai-drawer-mask-enter-active,
+  .pai-drawer-mask-leave-active {
     transition: none;
   }
 }

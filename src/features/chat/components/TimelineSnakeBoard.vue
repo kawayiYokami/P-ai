@@ -569,11 +569,11 @@ defineExpose({ containsNode });
 
 <template>
   <Teleport to="body">
-    <Transition name="ecall-snake-board">
+    <Transition name="pai-snake-board">
       <div
         v-if="visible && layout"
         ref="hostRef"
-        class="ecall-snake-board-card pointer-events-auto fixed z-[100] select-none touch-none"
+        class="pai-snake-board-card pointer-events-auto fixed z-[100] select-none touch-none"
         :class="[FROST_SURFACE, layout && layout.rows > 1 ? 'rounded-2xl' : 'rounded-full']"
         :style="boardFixedStyle"
         @pointerdown="handleBoardPointerDown"
@@ -584,7 +584,7 @@ defineExpose({ containsNode });
         @mouseleave="emit('leave-zone'); emit('hover', null)"
       >
         <div
-          class="ecall-snake-board-content relative h-full w-full overflow-hidden"
+          class="pai-snake-board-content relative h-full w-full overflow-hidden"
           :class="layout && layout.rows > 1 ? 'rounded-2xl' : 'rounded-full'"
         >
           <svg
@@ -666,7 +666,7 @@ defineExpose({ containsNode });
         >
           <button
             type="button"
-            class="ecall-snake-preview-dot group flex items-center justify-center"
+            class="pai-snake-preview-dot group flex items-center justify-center"
             :aria-label="previewLabel"
             @mouseenter="handlePreviewDotEnter"
             @mouseleave="handlePreviewDotLeave"
@@ -686,7 +686,7 @@ defineExpose({ containsNode });
         </div>
       </div>
     </Transition>
-    <Transition name="ecall-timeline-preview">
+    <Transition name="pai-timeline-preview">
       <div
         v-if="visible && previewAnchor"
         class="pointer-events-none fixed z-[101]"
@@ -720,7 +720,7 @@ defineExpose({ containsNode });
 </template>
 
 <style scoped>
-.ecall-snake-board-enter-active {
+.pai-snake-board-enter-active {
   transition:
     width 260ms cubic-bezier(0.16, 1, 0.3, 1),
     height 260ms cubic-bezier(0.16, 1, 0.3, 1),
@@ -729,7 +729,7 @@ defineExpose({ containsNode });
     border-radius 260ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 180ms ease-out;
 }
-.ecall-snake-board-leave-active {
+.pai-snake-board-leave-active {
   transition:
     width 180ms ease-in,
     height 180ms ease-in,
@@ -738,26 +738,26 @@ defineExpose({ containsNode });
     border-radius 180ms ease-in,
     opacity 150ms ease-in;
 }
-.ecall-snake-board-enter-from,
-.ecall-snake-board-leave-to {
+.pai-snake-board-enter-from,
+.pai-snake-board-leave-to {
   width: 2.25rem !important;
   height: 2.25rem !important;
   border-radius: 9999px !important;
   opacity: 0;
 }
-.ecall-snake-board-content {
+.pai-snake-board-content {
   transition: opacity 180ms ease 60ms;
 }
-.ecall-snake-board-enter-from .ecall-snake-board-content,
-.ecall-snake-board-leave-to .ecall-snake-board-content {
+.pai-snake-board-enter-from .pai-snake-board-content,
+.pai-snake-board-leave-to .pai-snake-board-content {
   opacity: 0;
 }
-.ecall-timeline-preview-enter-active,
-.ecall-timeline-preview-leave-active {
+.pai-timeline-preview-enter-active,
+.pai-timeline-preview-leave-active {
   transition: opacity 150ms ease, transform 150ms ease;
 }
-.ecall-timeline-preview-enter-from,
-.ecall-timeline-preview-leave-to {
+.pai-timeline-preview-enter-from,
+.pai-timeline-preview-leave-to {
   opacity: 0;
   transform: translateX(-50%) scale(0.96);
 }

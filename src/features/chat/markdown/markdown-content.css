@@ -1,5 +1,5 @@
-.ecall-markdown-content {
-  --ecall-md-block-radius: var(--radius-box, 0.5rem);
+.pai-markdown-content {
+  --pai-md-block-radius: var(--radius-box, 0.5rem);
   color: inherit;
   min-width: 0;
   max-width: 100%;
@@ -7,7 +7,7 @@
   font-family: inherit;
 }
 
-.ecall-markdown-content.prose {
+.pai-markdown-content.prose {
   --tw-prose-body: currentColor;
   --tw-prose-headings: currentColor;
   --tw-prose-lead: currentColor;
@@ -27,52 +27,52 @@
   max-width: none;
 }
 
-.ecall-markdown-content .markdown-renderer,
-.ecall-markdown-content .node-slot,
-.ecall-markdown-content .node-content,
-.ecall-markdown-content .text-node,
-.ecall-markdown-content .paragraph-node,
-.ecall-markdown-content .heading-node,
-.ecall-markdown-content .list-node,
-.ecall-markdown-content .list-item,
-.ecall-markdown-content .blockquote,
-.ecall-markdown-content .link-node,
-.ecall-markdown-content .strong-node,
-.ecall-markdown-content .inline-code,
-.ecall-markdown-content .ecall-md-footnotes,
-.ecall-markdown-content .ecall-md-footnote-item,
-.ecall-markdown-content .ecall-md-details,
-.ecall-markdown-content .ecall-md-details-summary,
-.ecall-markdown-content .ecall-md-details-body,
-.ecall-markdown-content .table-node-wrapper,
-.ecall-markdown-content .hr-node {
+.pai-markdown-content .markdown-renderer,
+.pai-markdown-content .node-slot,
+.pai-markdown-content .node-content,
+.pai-markdown-content .text-node,
+.pai-markdown-content .paragraph-node,
+.pai-markdown-content .heading-node,
+.pai-markdown-content .list-node,
+.pai-markdown-content .list-item,
+.pai-markdown-content .blockquote,
+.pai-markdown-content .link-node,
+.pai-markdown-content .strong-node,
+.pai-markdown-content .inline-code,
+.pai-markdown-content .pai-md-footnotes,
+.pai-markdown-content .pai-md-footnote-item,
+.pai-markdown-content .pai-md-details,
+.pai-markdown-content .pai-md-details-summary,
+.pai-markdown-content .pai-md-details-body,
+.pai-markdown-content .table-node-wrapper,
+.pai-markdown-content .hr-node {
   color: inherit;
   font-family: inherit;
   font-weight: inherit;
 }
 
-.ecall-markdown-content.markdown-renderer,
-.ecall-markdown-content .code-block-container,
-.ecall-markdown-content ._mermaid {
+.pai-markdown-content.markdown-renderer,
+.pai-markdown-content .code-block-container,
+.pai-markdown-content ._mermaid {
   content-visibility: visible;
   contain: none;
   contain-intrinsic-size: auto;
 }
 
-.ecall-markdown-content .code-block-container,
-.ecall-markdown-content .ecall-md-code-block {
-  border-radius: var(--ecall-md-block-radius);
+.pai-markdown-content .code-block-container,
+.pai-markdown-content .pai-md-code-block {
+  border-radius: var(--pai-md-block-radius);
   overflow: hidden;
 }
 
-.ecall-markdown-content .code-block-container pre.shiki,
-.ecall-markdown-content .code-block-container .shiki {
+.pai-markdown-content .code-block-container pre.shiki,
+.pai-markdown-content .code-block-container .shiki {
   display: block !important;
   width: 100% !important;
   min-width: 100% !important;
 }
 
-.ecall-markdown-content .code-block-container :where(pre.shiki, .shiki) :where(code, span, .line, .line *) {
+.pai-markdown-content .code-block-container :where(pre.shiki, .shiki) :where(code, span, .line, .line *) {
   background: transparent !important;
   background-color: transparent !important;
   background-image: none !important;
@@ -80,23 +80,23 @@
   text-shadow: none !important;
 }
 
-.ecall-markdown-content > :first-child {
+.pai-markdown-content > :first-child {
   margin-top: 0;
 }
 
-.ecall-markdown-content > :last-child {
+.pai-markdown-content > :last-child {
   margin-bottom: 0;
 }
 
-.ecall-markdown-content :where(h1,h2,h3,h4,.heading-node) {
+.pai-markdown-content :where(h1,h2,h3,h4,.heading-node) {
   letter-spacing: 0;
 }
 
-.ecall-markdown-content :where(strong,.strong-node) {
+.pai-markdown-content :where(strong,.strong-node) {
   color: inherit;
 }
 
-.ecall-markdown-content .ecall-md-details {
+.pai-markdown-content .pai-md-details {
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -104,7 +104,7 @@
   margin: 0.25rem 0;
 }
 
-.ecall-markdown-content .ecall-md-details-summary {
+.pai-markdown-content .pai-md-details-summary {
   cursor: pointer;
   list-style: none;
   padding: 0.125rem 0;
@@ -112,15 +112,15 @@
   transition: color 150ms ease;
 }
 
-.ecall-markdown-content .ecall-md-details-summary:hover {
+.pai-markdown-content .pai-md-details-summary:hover {
   color: var(--color-base-content);
 }
 
-.ecall-markdown-content .ecall-md-details-summary::-webkit-details-marker {
+.pai-markdown-content .pai-md-details-summary::-webkit-details-marker {
   display: none;
 }
 
-.ecall-markdown-content .ecall-md-details-summary::before {
+.pai-markdown-content .pai-md-details-summary::before {
   content: "▸";
   display: inline-block;
   margin-right: 0.35rem;
@@ -128,19 +128,19 @@
   transition: transform 160ms ease, color 150ms ease;
 }
 
-.ecall-markdown-content .ecall-md-details-summary:hover::before {
+.pai-markdown-content .pai-md-details-summary:hover::before {
   color: var(--color-base-content);
 }
 
-.ecall-markdown-content .ecall-md-details[open] > .ecall-md-details-summary::before {
+.pai-markdown-content .pai-md-details[open] > .pai-md-details-summary::before {
   transform: rotate(90deg);
 }
 
-.ecall-markdown-content .ecall-md-details-body {
+.pai-markdown-content .pai-md-details-body {
   padding: 0.25rem 0 0.25rem 1.1rem;
 }
 
-.ecall-markdown-content .ecall-md-kbd {
+.pai-markdown-content .pai-md-kbd {
   display: inline-block;
   min-width: 1.5em;
   border: 1px solid color-mix(in srgb, var(--color-base-content) 18%, transparent);
@@ -154,104 +154,104 @@
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--color-base-content) 10%, transparent);
 }
 
-.ecall-markdown-content .ecall-md-mark {
+.pai-markdown-content .pai-md-mark {
   border-radius: 0.26rem;
   background: color-mix(in srgb, var(--color-warning) 22%, transparent);
   color: inherit;
   padding: 0.02rem 0.2rem;
 }
 
-.ecall-markdown-content .ecall-md-sub,
-.ecall-markdown-content .ecall-md-sup {
+.pai-markdown-content .pai-md-sub,
+.pai-markdown-content .pai-md-sup {
   font-size: var(--app-text-xs-size);
 }
 
 /* markdown 链接与行内代码里的文件链接是两种东西：
    前者是正文里的引用，用链接色划线；后者本质是可点的代码，外观归行内代码。
    混成同一套，密集路径会变成一片花线，正文链接也失去分量。 */
-.ecall-markdown-content a:not(.ecall-md-inline-code-link),
-.ecall-markdown-content .link-node:not(.ecall-md-inline-code-link) {
-  color: var(--ecall-md-link-color) !important;
+.pai-markdown-content a:not(.pai-md-inline-code-link),
+.pai-markdown-content .link-node:not(.pai-md-inline-code-link) {
+  color: var(--pai-md-link-color) !important;
   text-decoration-line: underline !important;
   text-decoration-thickness: 0.08em !important;
   text-underline-offset: 0.18em !important;
-  text-decoration-color: color-mix(in srgb, var(--ecall-md-link-color) 58%, transparent) !important;
+  text-decoration-color: color-mix(in srgb, var(--pai-md-link-color) 58%, transparent) !important;
 }
 
 /* 行内代码链接：不划线，hover 才显出可点；颜色跟随行内代码 */
-.ecall-markdown-content a.ecall-md-inline-code-link {
-  color: var(--ecall-md-inline-code-color) !important;
+.pai-markdown-content a.pai-md-inline-code-link {
+  color: var(--pai-md-inline-code-color) !important;
   text-decoration: none !important;
 }
 
-.ecall-markdown-content a.ecall-md-inline-code-link:hover,
-.ecall-markdown-content a.ecall-md-inline-code-link:focus-visible {
+.pai-markdown-content a.pai-md-inline-code-link:hover,
+.pai-markdown-content a.pai-md-inline-code-link:focus-visible {
   text-decoration-line: underline !important;
   text-decoration-thickness: 0.08em !important;
   text-underline-offset: 0.18em !important;
-  text-decoration-color: color-mix(in srgb, var(--ecall-md-inline-code-color) 58%, transparent) !important;
+  text-decoration-color: color-mix(in srgb, var(--pai-md-inline-code-color) 58%, transparent) !important;
 }
 
-.ecall-markdown-content a:not(.ecall-md-inline-code-link):hover,
-.ecall-markdown-content .link-node:not(.ecall-md-inline-code-link):hover {
-  color: color-mix(in oklab, var(--ecall-md-link-color) 82%, var(--color-base-content)) !important;
+.pai-markdown-content a:not(.pai-md-inline-code-link):hover,
+.pai-markdown-content .link-node:not(.pai-md-inline-code-link):hover {
+  color: color-mix(in oklab, var(--pai-md-link-color) 82%, var(--color-base-content)) !important;
   text-decoration-color: currentColor !important;
 }
 
-.ecall-markdown-content .ecall-md-image-link,
-.ecall-markdown-content .ecall-md-image-link:hover {
+.pai-markdown-content .pai-md-image-link,
+.pai-markdown-content .pai-md-image-link:hover {
   text-decoration: none !important;
 }
 
-.ecall-markdown-content .ecall-md-footnote-ref {
+.pai-markdown-content .pai-md-footnote-ref {
   color: var(--color-primary);
 }
 
-.ecall-markdown-content .ecall-md-footnote-link {
+.pai-markdown-content .pai-md-footnote-link {
   background: transparent !important;
   color: var(--color-primary) !important;
   font: inherit !important;
   text-decoration: none !important;
 }
 
-.ecall-markdown-content .ecall-md-footnote-link:hover {
+.pai-markdown-content .pai-md-footnote-link:hover {
   text-decoration-line: underline !important;
   text-underline-offset: 0.12em !important;
 }
 
-.ecall-markdown-content .ecall-md-footnotes {
+.pai-markdown-content .pai-md-footnotes {
   border-top-color: color-mix(in srgb, var(--color-base-content) 14%, transparent);
 }
 
-.ecall-markdown-content .ecall-md-footnote-list {
+.pai-markdown-content .pai-md-footnote-list {
   list-style: decimal !important;
   list-style-position: outside !important;
 }
 
-.ecall-markdown-content .ecall-md-footnote-item::marker {
+.pai-markdown-content .pai-md-footnote-item::marker {
   color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
 }
 
-.ecall-markdown-content .ecall-md-footnote-item:target,
-.ecall-markdown-content .ecall-md-footnote-active {
+.pai-markdown-content .pai-md-footnote-item:target,
+.pai-markdown-content .pai-md-footnote-active {
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
-.ecall-markdown-content :where(blockquote,.blockquote) {
+.pai-markdown-content :where(blockquote,.blockquote) {
   border: 1px solid color-mix(in srgb, var(--color-base-300) 72%, transparent);
-  border-radius: var(--ecall-md-block-radius);
+  border-radius: var(--pai-md-block-radius);
   background: color-mix(in srgb, var(--color-base-300) 58%, transparent);
   padding: 0.5rem 0.68rem 0.5rem 0.82rem;
   color: color-mix(in srgb, var(--color-base-content) 82%, transparent);
 }
 
-.ecall-markdown-content :where(hr,.hr-node) {
+.pai-markdown-content :where(hr,.hr-node) {
   border: 0;
   border-top: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
 }
 
-.ecall-markdown-content :where(:not(pre) > code,.inline-code,.inline-code-node):not(.code-block-container *) {
-  color: var(--ecall-md-inline-code-color) !important;
+.pai-markdown-content :where(:not(pre) > code,.inline-code,.inline-code-node):not(.code-block-container *) {
+  color: var(--pai-md-inline-code-color) !important;
   border: 0 !important;
   /* 不加底色：code 密度高时底块本身会盖过文字，只靠等宽字体与颜色区分；
      组件级还有 color-mix 底，必须显式 transparent 才压得住 */
@@ -260,25 +260,25 @@
   padding: 0.08rem 0.3rem !important;
 }
 
-.ecall-markdown-content .table-node-wrapper {
+.pai-markdown-content .table-node-wrapper {
   overflow-x: auto;
   overflow-y: hidden;
-  border-radius: var(--ecall-md-block-radius);
+  border-radius: var(--pai-md-block-radius);
   box-shadow: none !important;
 }
 
-.ecall-markdown-content :where(table,.table-node) {
+.pai-markdown-content :where(table,.table-node) {
   width: 100%;
   border-collapse: separate !important;
   border-spacing: 0 !important;
   border: 1px solid color-mix(in srgb, var(--color-base-300) 72%, transparent) !important;
-  border-radius: var(--ecall-md-block-radius);
+  border-radius: var(--pai-md-block-radius);
   color: inherit;
   overflow: hidden;
   box-shadow: none !important;
 }
 
-.ecall-markdown-content :where(th,.table-node th) {
+.pai-markdown-content :where(th,.table-node th) {
   color: inherit !important;
   background: var(--color-base-300) !important;
   border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 16%, transparent) !important;
@@ -286,11 +286,11 @@
   text-align: left;
 }
 
-.ecall-markdown-content :where(th:last-child,.table-node th:last-child) {
+.pai-markdown-content :where(th:last-child,.table-node th:last-child) {
   border-right: 0 !important;
 }
 
-.ecall-markdown-content :where(td,.table-node td) {
+.pai-markdown-content :where(td,.table-node td) {
   color: inherit !important;
   background: color-mix(in srgb, var(--color-base-300) 34%, transparent) !important;
   border-bottom: 1px solid color-mix(in srgb, var(--color-base-content) 10%, transparent) !important;
@@ -298,96 +298,96 @@
   vertical-align: top;
 }
 
-.ecall-markdown-content :where(td:last-child,.table-node td:last-child) {
+.pai-markdown-content :where(td:last-child,.table-node td:last-child) {
   border-right: 0 !important;
 }
 
-.ecall-markdown-content :where(tbody tr:last-child td,.table-node tbody tr:last-child td) {
+.pai-markdown-content :where(tbody tr:last-child td,.table-node tbody tr:last-child td) {
   border-bottom: 0 !important;
 }
 
-.ecall-markdown-content ._mermaid {
+.pai-markdown-content ._mermaid {
   width: 100%;
 }
 
 /* ============ 对话 Markdown 布局档位（紧凑/适中/宽松），仅布局维度，配色跟随主题 ============ */
-/* 档位由 use-chat-message-appearance 在根元素挂 ecall-md-layout-{compact|comfortable|relaxed} */
+/* 档位由 use-chat-message-appearance 在根元素挂 pai-md-layout-{compact|comfortable|relaxed} */
 
 /* ---- 紧凑（0.6x 密度，贴 dsh 宽松）---- */
 /* 布局档位只管疏密，不碰字号：字号统一由界面尺寸档位（--app-chat-message-text-size）决定。
    这里曾经写过 ×0.95，等于切一次疏密就把正文缩到 13.3px，是分数字号发虚的来源之一。 */
-html.ecall-md-layout-compact .ecall-md-chat.ecall-md-renderer {
+html.pai-md-layout-compact .pai-md-chat.pai-md-renderer {
   line-height: 1.62;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-heading {
+html.pai-md-layout-compact .pai-md-chat .pai-md-heading {
   font-weight: 700;
   letter-spacing: 0;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat h1.ecall-md-heading {
+html.pai-md-layout-compact .pai-md-chat h1.pai-md-heading {
   margin: 1.2em 0 0.6em;
   font-size: 1.5em;
   line-height: 1.4167;
   font-weight: 700;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat h2.ecall-md-heading {
+html.pai-md-layout-compact .pai-md-chat h2.pai-md-heading {
   margin: 1.2em 0 0.6em;
   font-size: 1.375em;
   line-height: 1.4545;
   font-weight: 700;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat h3.ecall-md-heading {
+html.pai-md-layout-compact .pai-md-chat h3.pai-md-heading {
   margin: 1.2em 0 0.6em;
   font-size: 1.25em;
   line-height: 1.5;
   font-weight: 700;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat h4.ecall-md-heading {
+html.pai-md-layout-compact .pai-md-chat h4.pai-md-heading {
   margin: 0.6em 0;
   font-size: 1em;
   line-height: 1.62;
   font-weight: 600;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat :where(h5, h6).ecall-md-heading {
+html.pai-md-layout-compact .pai-md-chat :where(h5, h6).pai-md-heading {
   margin: 0.6em 0;
   font-size: 1em;
   line-height: 1.62;
   font-weight: 600;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-paragraph {
+html.pai-md-layout-compact .pai-md-chat .pai-md-paragraph {
   margin: 0.6em 0;
   line-height: 1.62;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-list {
+html.pai-md-layout-compact .pai-md-chat .pai-md-list {
   margin: 0.6em 0;
   padding-left: 1.125em;
   line-height: 1.62;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-list li {
+html.pai-md-layout-compact .pai-md-chat .pai-md-list li {
   margin: 0;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-list li:not(:first-child) {
+html.pai-md-layout-compact .pai-md-chat .pai-md-list li:not(:first-child) {
   margin-top: 0.225em;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-list li > p {
+html.pai-md-layout-compact .pai-md-chat .pai-md-list li > p {
   margin: 0.3em 0;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-list li > :where(ul, ol) {
+html.pai-md-layout-compact .pai-md-chat .pai-md-list li > :where(ul, ol) {
   margin-top: 0.15em;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-quote {
+html.pai-md-layout-compact .pai-md-chat .pai-md-quote {
   margin: 0.6em 0 0;
   padding: 0 0 0 0.875em;
   border: 0;
@@ -397,127 +397,127 @@ html.ecall-md-layout-compact .ecall-md-chat .ecall-md-quote {
   line-height: 1.62;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-hr {
+html.pai-md-layout-compact .pai-md-chat .pai-md-hr {
   margin: 1.2em 0;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-code-block {
+html.pai-md-layout-compact .pai-md-chat .pai-md-code-block {
   margin: 0.6em 0;
   border-radius: 12px;
   overflow: hidden;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-code-title {
+html.pai-md-layout-compact .pai-md-chat .pai-md-code-title {
   padding: 0.5625rem 0.875rem;
   font-size: 0.75em;
   line-height: 1.5;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-code-body {
+html.pai-md-layout-compact .pai-md-chat .pai-md-code-body {
   padding: 1em;
   font-size: inherit;
   line-height: inherit;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-inline-code {
+html.pai-md-layout-compact .pai-md-chat .pai-md-inline-code {
   font-size: inherit;
   line-height: inherit;
   padding: 0 0.357em;
   border-radius: 6px;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-table-wrap {
+html.pai-md-layout-compact .pai-md-chat .pai-md-table-wrap {
   margin: 0.6em 0;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-table {
+html.pai-md-layout-compact .pai-md-chat .pai-md-table {
   font-size: 0.9375em;
   line-height: 1.6667;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-table th {
+html.pai-md-layout-compact .pai-md-chat .pai-md-table th {
   font-weight: 500;
   padding: 0.4em 0.64em;
 }
 
-html.ecall-md-layout-compact .ecall-md-chat .ecall-md-table td {
+html.pai-md-layout-compact .pai-md-chat .pai-md-table td {
   font-weight: 400;
   padding: 0.4em 0.64em;
 }
 
 /* ---- 适中（0.8x 密度，贴 dsh 宽松）---- */
-html.ecall-md-layout-comfortable .ecall-md-chat.ecall-md-renderer {
+html.pai-md-layout-comfortable .pai-md-chat.pai-md-renderer {
   line-height: 1.70;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-heading {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-heading {
   font-weight: 700;
   letter-spacing: 0;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat h1.ecall-md-heading {
+html.pai-md-layout-comfortable .pai-md-chat h1.pai-md-heading {
   margin: 1.6em 0 0.8em;
   font-size: 1.5em;
   line-height: 1.4167;
   font-weight: 700;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat h2.ecall-md-heading {
+html.pai-md-layout-comfortable .pai-md-chat h2.pai-md-heading {
   margin: 1.6em 0 0.8em;
   font-size: 1.375em;
   line-height: 1.4545;
   font-weight: 700;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat h3.ecall-md-heading {
+html.pai-md-layout-comfortable .pai-md-chat h3.pai-md-heading {
   margin: 1.6em 0 0.8em;
   font-size: 1.25em;
   line-height: 1.5;
   font-weight: 700;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat h4.ecall-md-heading {
+html.pai-md-layout-comfortable .pai-md-chat h4.pai-md-heading {
   margin: 0.8em 0;
   font-size: 1em;
   line-height: 1.70;
   font-weight: 600;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat :where(h5, h6).ecall-md-heading {
+html.pai-md-layout-comfortable .pai-md-chat :where(h5, h6).pai-md-heading {
   margin: 0.8em 0;
   font-size: 1em;
   line-height: 1.70;
   font-weight: 600;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-paragraph {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-paragraph {
   margin: 0.8em 0;
   line-height: 1.70;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-list {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-list {
   margin: 0.8em 0;
   padding-left: 1.125em;
   line-height: 1.70;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-list li {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-list li {
   margin: 0;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-list li:not(:first-child) {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-list li:not(:first-child) {
   margin-top: 0.3em;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-list li > p {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-list li > p {
   margin: 0.4em 0;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-list li > :where(ul, ol) {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-list li > :where(ul, ol) {
   margin-top: 0.2em;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-quote {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-quote {
   margin: 0.8em 0 0;
   padding: 0 0 0 0.875em;
   border: 0;
@@ -527,50 +527,50 @@ html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-quote {
   line-height: 1.70;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-hr {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-hr {
   margin: 1.6em 0;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-code-block {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-code-block {
   margin: 0.8em 0;
   border-radius: 12px;
   overflow: hidden;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-code-title {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-code-title {
   padding: 0.5625rem 0.875rem;
   font-size: 0.75em;
   line-height: 1.5;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-code-body {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-code-body {
   padding: 1em;
   font-size: inherit;
   line-height: inherit;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-inline-code {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-inline-code {
   font-size: inherit;
   line-height: inherit;
   padding: 0 0.357em;
   border-radius: 6px;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table-wrap {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-table-wrap {
   margin: 0.8em 0;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-table {
   font-size: 0.9375em;
   line-height: 1.6667;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table th {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-table th {
   font-weight: 500;
   padding: 0.533em 0.853em;
 }
 
-html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table td {
+html.pai-md-layout-comfortable .pai-md-chat .pai-md-table td {
   font-weight: 400;
   padding: 0.533em 0.853em;
 }
@@ -580,78 +580,78 @@ html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table td {
    base 16px/28px(1.75)、h1 24/34、h2 22/32、h3 20/30、h4 16/28、p 16px、list/hr/table 均按 16px 基准换算为 em。
    字号不在这里定：这里曾经写过 font-size: var(--app-text-base-size)，等于切到宽松档就把正文从 14px 放大到 16px。
    现在只保留行高与间距，em 值相对聊天正文字号等比缩放，档位之间只差疏密。 */
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document).ecall-md-renderer {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document).pai-md-renderer {
   line-height: 1.75; /* 28/16 */
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-heading {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-heading {
   font-weight: 700;
   letter-spacing: 0;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) h1.ecall-md-heading {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) h1.pai-md-heading {
   margin: 2em 0 1em; /* 32 0 16 */
   font-size: 1.5em; /* 24/16 */
   line-height: 1.4167; /* 34/24 */
   font-weight: 700;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) h2.ecall-md-heading {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) h2.pai-md-heading {
   margin: 2em 0 1em;
   font-size: 1.375em; /* 22/16 */
   line-height: 1.4545; /* 32/22 */
   font-weight: 700;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) h3.ecall-md-heading {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) h3.pai-md-heading {
   margin: 2em 0 1em;
   font-size: 1.25em; /* 20/16 */
   line-height: 1.5; /* 30/20 */
   font-weight: 700;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) h4.ecall-md-heading {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) h4.pai-md-heading {
   margin: 1em 0; /* 16 0 */
   font-size: 1em; /* 16/16 */
   line-height: 1.75; /* 28/16 */
   font-weight: 600;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) :where(h5, h6).ecall-md-heading {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) :where(h5, h6).pai-md-heading {
   margin: 1em 0;
   font-size: 1em;
   line-height: 1.75;
   font-weight: 600;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-paragraph {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-paragraph {
   margin: 1em 0; /* 16 0 */
   line-height: 1.75;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-list {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-list {
   margin: 1em 0;
   padding-left: 1.125em; /* 18px */
   line-height: 1.75;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-list li {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-list li {
   margin: 0;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-list li:not(:first-child) {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-list li:not(:first-child) {
   margin-top: 0.375em; /* 6px */
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-list li > p {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-list li > p {
   margin: 0.5em 0; /* 8px */
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-list li > :where(ul, ol) {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-list li > :where(ul, ol) {
   margin-top: 0.25em; /* 4px */
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-quote {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-quote {
   margin: 1em 0 0;
   padding: 0 0 0 0.875em; /* 14px */
   border: 0;
@@ -661,53 +661,53 @@ html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table td {
   line-height: 1.75;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-hr {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-hr {
   margin: 2em 0; /* 32 0 */
   border-top-width: 1px;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-code-block {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-code-block {
   margin: 1em 0; /* 16 0 */
   border-radius: 12px;
   overflow: hidden;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-code-title {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-code-title {
   padding: 0.5625rem 0.875rem; /* 9px 14px */
   font-size: 0.75em; /* 12px */
   line-height: 1.5; /* 18/12 */
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-code-body {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-code-body {
   padding: 1em; /* 16px */
   font-size: inherit;
   line-height: inherit;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-inline-code {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-inline-code {
   font-size: inherit;
   line-height: inherit;
   padding: 0 0.357em; /* 0 5px */
   border-radius: 6px;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-table-wrap {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-table-wrap {
   margin: 1em 0;
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-table {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-table {
   font-size: 0.9375em; /* 15/16 */
   line-height: 1.6667; /* 25/15 */
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-table th {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-table th {
   font-size: 1em;
   line-height: 1.6667;
   font-weight: 500;
   padding: 0.6667em 1.0667em; /* 10 16 /15 */
 }
 
-:is(html.ecall-md-layout-relaxed .ecall-md-chat, .ecall-md-document) .ecall-md-table td {
+:is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document) .pai-md-table td {
   font-size: 1em;
   line-height: 1.6667;
   font-weight: 400;
@@ -717,11 +717,11 @@ html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table td {
 
 
 /* ==================== 交互式沙箱流式骨架 ==================== */
-.ecall-markdown-content .ecall-md-sandbox-skeleton {
+.pai-markdown-content .pai-md-sandbox-skeleton {
   margin: 0.25rem 0;
 }
 
-.ecall-markdown-content .ecall-md-sandbox-skeleton .ecall-sandbox-skeleton-body {
+.pai-markdown-content .pai-md-sandbox-skeleton .pai-sandbox-skeleton-body {
   display: flex;
   align-items: center;
   justify-content: center;
@@ -730,16 +730,16 @@ html.ecall-md-layout-comfortable .ecall-md-chat .ecall-md-table td {
   border-radius: 0.5rem;
 }
 
-.ecall-markdown-content .ecall-md-sandbox-skeleton .ecall-sandbox-loading-dot {
+.pai-markdown-content .pai-md-sandbox-skeleton .pai-sandbox-loading-dot {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 999px;
   background: var(--color-primary, currentColor);
   opacity: 0.7;
-  animation: ecall-md-sandbox-pulse 1.1s ease-in-out infinite;
+  animation: pai-md-sandbox-pulse 1.1s ease-in-out infinite;
 }
 
-@keyframes ecall-md-sandbox-pulse {
+@keyframes pai-md-sandbox-pulse {
   0%, 100% { transform: scale(0.7); opacity: 0.4; }
   50% { transform: scale(1); opacity: 0.9; }
 }

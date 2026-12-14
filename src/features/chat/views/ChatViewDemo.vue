@@ -184,12 +184,12 @@ type VirtuaHandle = {
 };
 
 function chatScrollContainer(): HTMLElement | null {
-  return stageRef.value?.querySelector<HTMLElement>(".ecall-chat-scroll-container") || null;
+  return stageRef.value?.querySelector<HTMLElement>(".pai-chat-scroll-container") || null;
 }
 
 /** virtua 句柄从 DOM 上挂的组件实例取：Virtualizer 根元素是 history-flow 的第一个子元素。 */
 function virtuaHandle(): VirtuaHandle | null {
-  const flow = stageRef.value?.querySelector(".ecall-chat-history-flow");
+  const flow = stageRef.value?.querySelector(".pai-chat-history-flow");
   const root = flow?.firstElementChild as
     | (HTMLElement & { __vueParentComponent?: { exposed?: VirtuaHandle } })
     | null
@@ -202,7 +202,7 @@ const nextFrame = () =>
 
 function readStartMargin(): number | null {
   const scroller = chatScrollContainer();
-  const flow = stageRef.value?.querySelector<HTMLElement>(".ecall-chat-history-flow");
+  const flow = stageRef.value?.querySelector<HTMLElement>(".pai-chat-history-flow");
   if (!scroller || !flow) return null;
   const raw = flow.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
   return Math.round(raw * 100) / 100;
@@ -232,7 +232,7 @@ async function runAll() {
   push("容器宽/高", scroller ? `${scroller.clientWidth}x${scroller.clientHeight}` : null);
   push("virtua 句柄", !!virtuaHandle());
   push("startMargin 实测", readStartMargin());
-  push("有收件人卡片", !!stageRef.value?.querySelector(".ecall-chat-scroll-container .absolute.inset-0"));
+  push("有收件人卡片", !!stageRef.value?.querySelector(".pai-chat-scroll-container .absolute.inset-0"));
 
   for (const k of [0, 5, 20]) push(`scrollToIndex(${k}) 顶部差`, await measureAt(k));
 

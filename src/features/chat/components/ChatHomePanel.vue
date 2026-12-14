@@ -1,9 +1,9 @@
 <template>
   <div
-    class="ecall-home-wall relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-base-200"
+    class="pai-home-wall relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-base-200"
     :data-tile-style="homeTileStyle"
   >
-    <OverlayScrollArea class="relative min-h-0 flex-1" scroller-class="ecall-chat-scroll-container min-h-0 h-full">
+    <OverlayScrollArea class="relative min-h-0 flex-1" scroller-class="pai-chat-scroll-container min-h-0 h-full">
       <HomeTileFlow v-if="hasAnyCard">
         <HomeKanbanCard
           v-if="kanbanVisible"
@@ -502,57 +502,57 @@ onBeforeUnmount(() => {
  * - 磁贴：旧样式——容器留边、卡间留缝、卡面用对比色、圆角描边
  * - 网格：无缝直角——去掉留边与缝，卡面同墙色，只靠右下格线分区
  */
-.ecall-home-wall[data-tile-style='tile'] {
-  --ecall-home-wall-pad: 1rem;
-  --ecall-home-gap-size: 1rem;
-  --ecall-home-card-bg: var(--color-base-100);
-  --ecall-home-card-bg-hover: color-mix(in oklab, var(--color-base-200) 70%, transparent);
-  --ecall-home-card-radius: var(--radius-box);
-  --ecall-home-card-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-base-content) 10%, transparent);
+.pai-home-wall[data-tile-style='tile'] {
+  --pai-home-wall-pad: 1rem;
+  --pai-home-gap-size: 1rem;
+  --pai-home-card-bg: var(--color-base-100);
+  --pai-home-card-bg-hover: color-mix(in oklab, var(--color-base-200) 70%, transparent);
+  --pai-home-card-radius: var(--radius-box);
+  --pai-home-card-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-base-content) 10%, transparent);
   /* 卡内次级面（胶囊、议题条）：始终取与卡面相反的那一档，悬停再推一格，
      否则网格态下「卡面 base-200 + 块 base-200」会看不出有反应 */
-  --ecall-home-layer: color-mix(in oklab, var(--color-base-200) 55%, transparent);
-  --ecall-home-layer-hover: color-mix(in oklab, var(--color-base-200) 85%, transparent);
+  --pai-home-layer: color-mix(in oklab, var(--color-base-200) 55%, transparent);
+  --pai-home-layer-hover: color-mix(in oklab, var(--color-base-200) 85%, transparent);
 }
 
-.ecall-home-wall[data-tile-style='grid'] {
-  --ecall-home-wall-pad: 0px;
-  --ecall-home-gap-size: 0px;
-  --ecall-home-card-bg: var(--color-base-200);
+.pai-home-wall[data-tile-style='grid'] {
+  --pai-home-wall-pad: 0px;
+  --pai-home-gap-size: 0px;
+  --pai-home-card-bg: var(--color-base-200);
   /* 网格态的卡面：45° 从 base-100 渐到 base-100 的一半透明度，末端透出墙色，
      无缝直角墙里靠这一层斜向明暗区分卡面，而不是靠描边。 */
-  --ecall-home-card-image: linear-gradient(
+  --pai-home-card-image: linear-gradient(
     45deg,
     var(--color-base-100) 0%,
     color-mix(in oklab, var(--color-base-100) 50%, transparent) 100%
   );
-  --ecall-home-card-bg-hover: var(--color-base-100);
-  --ecall-home-card-radius: 0px;
-  --ecall-home-card-shadow:
+  --pai-home-card-bg-hover: var(--color-base-100);
+  --pai-home-card-radius: 0px;
+  --pai-home-card-shadow:
     inset -1px 0 0 var(--color-base-300),
     inset 0 -1px 0 var(--color-base-300);
-  /* 卡内按钮/胶囊（.ecall-home-chip、环境卡行按钮）：卡面是 base-100 到半透明的渐变，
+  /* 卡内按钮/胶囊（.pai-home-chip、环境卡行按钮）：卡面是 base-100 到半透明的渐变，
      底色再取 base-100 系就等于没有，所以这两档取比卡面深的 base-300 系。 */
-  --ecall-home-layer: color-mix(in oklab, var(--color-base-300) 55%, transparent);
-  --ecall-home-layer-hover: color-mix(in oklab, var(--color-base-300) 85%, transparent);
+  --pai-home-layer: color-mix(in oklab, var(--color-base-300) 55%, transparent);
+  --pai-home-layer-hover: color-mix(in oklab, var(--color-base-300) 85%, transparent);
   /* 议题条走自己的两档，不跟着卡内按钮走。 */
-  --ecall-issue-bg: color-mix(in oklab, var(--color-base-200) 55%, transparent);
-  --ecall-issue-bg-hover: color-mix(in oklab, var(--color-base-200) 85%, transparent);
+  --pai-issue-bg: color-mix(in oklab, var(--color-base-200) 55%, transparent);
+  --pai-issue-bg-hover: color-mix(in oklab, var(--color-base-200) 85%, transparent);
   /* 网格态：议题条目不再各自画框，改用条目之间的分割线分区——
      这点跟整面墙的自洽方式一致：无缝、直角、靠线分区。
      条目本身不再压一层底色（压了会看见方块），所以议题条的两档在这里是透明的，
      跟卡内按钮那两档分开写，互不影响。 */
-  --ecall-issue-bg: transparent;
-  --ecall-issue-bg-hover: color-mix(in oklab, var(--color-base-100) 45%, transparent);
-  --ecall-issue-border: transparent;
-  --ecall-issue-border-hover: transparent;
-  --ecall-issue-border-review: transparent;
-  --ecall-issue-border-blocked: transparent;
-  --ecall-issue-radius: 0px;
-  --ecall-kanban-divider-width: 1px;
-  --ecall-kanban-divider-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
-  --ecall-kanban-divider-gap: 0.625rem;
-  --ecall-kanban-item-gap: 0px;
+  --pai-issue-bg: transparent;
+  --pai-issue-bg-hover: color-mix(in oklab, var(--color-base-100) 45%, transparent);
+  --pai-issue-border: transparent;
+  --pai-issue-border-hover: transparent;
+  --pai-issue-border-review: transparent;
+  --pai-issue-border-blocked: transparent;
+  --pai-issue-radius: 0px;
+  --pai-kanban-divider-width: 1px;
+  --pai-kanban-divider-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  --pai-kanban-divider-gap: 0.625rem;
+  --pai-kanban-item-gap: 0px;
 }
 
 </style>

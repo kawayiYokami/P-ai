@@ -25,7 +25,7 @@
       />
     </button>
     <!-- 样式下拉：与 home 按钮分体的 ghost 箭头，只负责切换磁贴墙的呈现样式 -->
-    <EcallDropdown
+    <PaiDropdown
       v-model="styleMenuOpen"
       teleport
       :match-trigger-width="false"
@@ -55,7 +55,7 @@
           </button>
         </li>
       </ul>
-    </EcallDropdown>
+    </PaiDropdown>
   </div>
 </template>
 
@@ -69,7 +69,7 @@
 import { ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import { useHomeTileStyle, type HomeTileStyle } from "../composables/use-home-tile-style";
 

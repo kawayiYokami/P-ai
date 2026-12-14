@@ -54,7 +54,7 @@
 
     <div class="mt-auto flex items-center justify-between gap-2 border-t border-base-content/5 pt-1.5 text-caption text-base-content/50">
       <div class="flex min-w-0 items-center gap-1.5 font-mono">
-        <span class="ecall-home-num inline-flex shrink-0 items-center gap-1 text-base-content/65" :title="elapsedTitle">
+        <span class="pai-home-num inline-flex shrink-0 items-center gap-1 text-base-content/65" :title="elapsedTitle">
           <AppIcon name="clock" class="size-3 text-base-content/45" aria-hidden="true" />
           <span>{{ elapsedText }}</span>
         </span>
@@ -62,12 +62,12 @@
           <span class="shrink-0 text-base-content/30">·</span>
           <span class="inline-flex shrink-0 items-center gap-0.5" :title="`${toolCallCount} 次工具调用`">
             <AppIcon name="wrench" class="size-3 text-base-content/45" aria-hidden="true" />
-            <span class="ecall-home-num">{{ toolCallCount }}</span>
+            <span class="pai-home-num">{{ toolCallCount }}</span>
           </span>
         </template>
         <template v-if="tokenText">
           <span class="shrink-0 text-base-content/30">·</span>
-          <span class="ecall-home-num truncate" :title="tokenTitle">
+          <span class="pai-home-num truncate" :title="tokenTitle">
             {{ tokenText }}
           </span>
         </template>
@@ -163,7 +163,7 @@ function formatTokenK(value: number) {
 </script>
 
 <style scoped>
-.ecall-home-num {
+.pai-home-num {
   font-variant-numeric: tabular-nums;
 }
 </style>

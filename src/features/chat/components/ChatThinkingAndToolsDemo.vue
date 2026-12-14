@@ -673,7 +673,7 @@ onBeforeUnmount(() => {
  *
  * 真实链路上 ChatMessageItem 的 markdownIsDark 由 use-chat-conversation-ctx
  * 用 isDarkAppTheme(currentTheme) 算出来，再传给 ActivityTimeline 决定
- * .ecall-activity-dark 那一套皮肤。demo 写死 false 的话，页面切成深色主题时
+ * .pai-activity-dark 那一套皮肤。demo 写死 false 的话，页面切成深色主题时
  * 底色变深、组件内部却还在用浅色那套配色，看到的就是一个根本不存在的状态。
  */
 const themeName = ref("");

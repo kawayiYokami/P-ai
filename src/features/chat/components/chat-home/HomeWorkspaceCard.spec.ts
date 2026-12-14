@@ -104,7 +104,7 @@ describe("HomeWorkspaceCard", () => {
 
     expect(html).toContain("工作树");
     expect(html).toContain("feature/backend-tantivy");
-    expect(html).toContain("ecall-home-workspace-toggle");
+    expect(html).toContain("pai-home-workspace-toggle");
     expect(html).toContain("切换到工作目录");
   });
 
@@ -122,7 +122,7 @@ describe("HomeWorkspaceCard", () => {
     const html = await renderToString(app);
 
     expect(html).toContain("环境");
-    expect(html).not.toContain("ecall-home-workspace-toggle");
+    expect(html).not.toContain("pai-home-workspace-toggle");
   });
 
   it("renders merged git environment summary (branch, changes, latest commit)", async () => {

@@ -7,7 +7,7 @@
     :label="t('chat.homePanel.automationLabel')"
   >
     <template #trailing>
-      <span class="ecall-home-num shrink-0 text-xs text-base-content/45">{{ tasks.length }}</span>
+      <span class="pai-home-num shrink-0 text-xs text-base-content/45">{{ tasks.length }}</span>
     </template>
     <ul class="flex w-full flex-col overflow-y-auto text-xs">
       <li
@@ -16,7 +16,7 @@
         class="flex min-w-0 items-center gap-2 p-1"
         :title="task.id"
       >
-        <span class="ecall-home-num shrink-0 text-base-content/45">{{ index + 1 }}</span>
+        <span class="pai-home-num shrink-0 text-base-content/45">{{ index + 1 }}</span>
         <span class="min-w-0 flex-1 truncate text-base-content/80">{{ task.description || task.id }}</span>
       </li>
     </ul>
@@ -44,7 +44,7 @@ const { t } = useI18n();
 </script>
 
 <style scoped>
-.ecall-home-num {
+.pai-home-num {
   font-variant-numeric: tabular-nums;
 }
 </style>

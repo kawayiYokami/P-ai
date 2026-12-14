@@ -29,7 +29,7 @@ describe("looksLikeInlineCodeFileHref", () => {
 
   it("命令、配置键、色值不当路径", () => {
     expect(looksLikeInlineCodeFileHref("pnpm tauri dev")).toBe(false);
-    expect(looksLikeInlineCodeFileHref("--ecall-home-card-image")).toBe(false);
+    expect(looksLikeInlineCodeFileHref("--pai-home-card-image")).toBe(false);
     expect(looksLikeInlineCodeFileHref("base-100/50")).toBe(false);
     expect(looksLikeInlineCodeFileHref("pnpm typecheck && pnpm test")).toBe(false);
     expect(looksLikeInlineCodeFileHref("")).toBe(false);

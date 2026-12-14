@@ -14,25 +14,25 @@
 
         <div
           class="min-w-0 overflow-hidden rounded-box border border-base-300 bg-base-200/70 p-3"
-          :class="column.key === 'target' ? 'ecall-rich-embed-demo-target' : ''"
+          :class="column.key === 'target' ? 'pai-rich-embed-demo-target' : ''"
         >
           <div
-            class="assistant-markdown ecall-assistant-bubble max-w-full"
+            class="assistant-markdown pai-assistant-bubble max-w-full"
             data-bubble-background="on"
             data-segmented-markdown="on"
           >
-            <div class="ecall-assistant-segment-list">
+            <div class="pai-assistant-segment-list">
               <div
                 v-for="segment in column.segments"
                 :key="segment.key"
                 :class="[
-                  'ecall-assistant-segment',
-                  segment.kind === 'text' ? 'ecall-assistant-segment-text' : 'ecall-assistant-segment-rich',
-                  segment.withRich ? 'ecall-assistant-segment-with-rich' : '',
+                  'pai-assistant-segment',
+                  segment.kind === 'text' ? 'pai-assistant-segment-text' : 'pai-assistant-segment-rich',
+                  segment.withRich ? 'pai-assistant-segment-with-rich' : '',
                 ]"
               >
                 <AppMarkdownRenderer
-                  class="ecall-markdown-content max-w-none"
+                  class="pai-markdown-content max-w-none"
                   :text="segment.text"
                   :is-dark="isDark"
                 />
@@ -192,76 +192,76 @@ const columns = computed<DemoColumn[]>(() => [
    ChatMessageItem 的样式是 scoped 的，跨组件用不了，这里逐条抄一份。
    选择器形状与 ChatMessageItem 保持一致（不额外加外层类），否则层叠顺序会和真实聊天不一样。 */
 .assistant-markdown {
-  --ecall-chat-rich-block-bg: var(--color-base-100);
+  --pai-chat-rich-block-bg: var(--color-base-100);
   font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
 }
 
-.assistant-markdown :deep(.ecall-md-code-block) {
-  --ecall-md-code-bg: var(--ecall-chat-rich-block-bg);
+.assistant-markdown :deep(.pai-md-code-block) {
+  --pai-md-code-bg: var(--pai-chat-rich-block-bg);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(blockquote, .blockquote)) {
-  background: var(--ecall-chat-rich-block-bg);
+.assistant-markdown :deep(.pai-markdown-content :where(blockquote, .blockquote)) {
+  background: var(--pai-chat-rich-block-bg);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(th, .table-node th)) {
-  background: var(--ecall-chat-rich-block-bg) !important;
+.assistant-markdown :deep(.pai-markdown-content :where(th, .table-node th)) {
+  background: var(--pai-chat-rich-block-bg) !important;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(td, .table-node td)) {
-  background: var(--ecall-chat-rich-block-bg) !important;
+.assistant-markdown :deep(.pai-markdown-content :where(td, .table-node td)) {
+  background: var(--pai-chat-rich-block-bg) !important;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .ecall-md-details) {
+.assistant-markdown :deep(.pai-markdown-content .pai-md-details) {
   background: transparent;
   border: 0;
   padding: 0;
 }
 
-.ecall-assistant-segment-list {
+.pai-assistant-segment-list {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
 }
 
-.ecall-assistant-segment {
+.pai-assistant-segment {
   min-width: 0;
 }
 
-.ecall-assistant-segment-text {
+.pai-assistant-segment-text {
   display: inline-block;
   width: fit-content;
   max-width: 100%;
   padding: 0.68rem 1rem;
 }
 
-.ecall-assistant-segment-rich {
+.pai-assistant-segment-rich {
   display: block;
   width: 100%;
   padding: 0;
 }
 
 /* 含富块的正文段：回到整行宽度，否则代码块会被 fit-content 压窄成横向滚动 */
-.ecall-assistant-segment-with-rich {
+.pai-assistant-segment-with-rich {
   display: block;
   width: 100%;
 }
 
-.ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text {
+.pai-assistant-bubble[data-bubble-background="on"] .pai-assistant-segment-text {
   border-radius: var(--radius-box, 1rem);
   background: var(--color-base-100);
   overflow: hidden;
 }
 
 /* ==================== 目标：富块化为横向通栏楼层（Band Floor） ==================== */
-.ecall-rich-embed-demo-target .assistant-markdown {
-  --ecall-bubble-floor-bg: color-mix(in srgb, var(--color-base-200) 50%, var(--color-base-100));
-  --ecall-bubble-floor-border: color-mix(in srgb, var(--color-base-content) 10%, transparent);
+.pai-rich-embed-demo-target .assistant-markdown {
+  --pai-bubble-floor-bg: color-mix(in srgb, var(--color-base-200) 50%, var(--color-base-100));
+  --pai-bubble-floor-border: color-mix(in srgb, var(--color-base-content) 10%, transparent);
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-code-block),
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table-wrap),
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-mermaid-shell) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-code-block),
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table-wrap),
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-mermaid-shell) {
   margin-left: -1rem;
   margin-right: -1rem;
   width: calc(100% + 2rem);
@@ -269,59 +269,59 @@ const columns = computed<DemoColumn[]>(() => [
   border-radius: 0;
   border-left: 0;
   border-right: 0;
-  border-top: 1px solid var(--ecall-bubble-floor-border);
-  border-bottom: 1px solid var(--ecall-bubble-floor-border);
-  background: var(--ecall-bubble-floor-bg);
+  border-top: 1px solid var(--pai-bubble-floor-border);
+  border-bottom: 1px solid var(--pai-bubble-floor-border);
+  background: var(--pai-bubble-floor-bg);
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-code-block) {
-  --ecall-md-code-bg: var(--ecall-bubble-floor-bg);
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-code-block) {
+  --pai-md-code-bg: var(--pai-bubble-floor-bg);
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-code-title) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-code-title) {
   padding: 0.35rem 1rem;
   background: transparent;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-code-body) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-code-body) {
   padding: 0.6rem 1rem 0.75rem 1rem;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table-wrap) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table-wrap) {
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
   overflow-x: auto;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table) {
   border: 0 !important;
   border-radius: 0;
   background: transparent;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table th),
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table td) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table th),
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table td) {
   background: transparent !important;
-  border-bottom: 1px solid var(--ecall-bubble-floor-border);
+  border-bottom: 1px solid var(--pai-bubble-floor-border);
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table th:first-child),
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table td:first-child) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table th:first-child),
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table td:first-child) {
   padding-left: 1rem;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table th:last-child),
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table td:last-child) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table th:last-child),
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table td:last-child) {
   padding-right: 1rem;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-table th) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-table th) {
   background: color-mix(in srgb, var(--color-base-content) 3%, transparent) !important;
 }
 
-.ecall-rich-embed-demo-target .assistant-markdown :deep(.ecall-md-mermaid-shell) {
+.pai-rich-embed-demo-target .assistant-markdown :deep(.pai-md-mermaid-shell) {
   margin-top: 0.6rem;
   margin-bottom: 0.6rem;
   padding: 0.75rem 1rem;

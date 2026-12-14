@@ -1,5 +1,5 @@
 <template>
-  <EcallDropdown
+  <PaiDropdown
     v-model="open"
     teleport
     :match-trigger-width="false"
@@ -90,13 +90,13 @@
         </li>
       </ul>
     </OverlayScrollArea>
-  </EcallDropdown>
+  </PaiDropdown>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 

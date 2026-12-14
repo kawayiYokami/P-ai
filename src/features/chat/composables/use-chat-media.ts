@@ -137,7 +137,7 @@ export function useChatMedia(options: UseChatMediaOptions) {
     const target = event.target;
     const editableTargetFocused = isEditableElement(activeElement)
       || isEditableElement(target)
-      || (activeElement instanceof HTMLElement && activeElement.classList.contains("ecall-chat-composer-input"));
+      || (activeElement instanceof HTMLElement && activeElement.classList.contains("pai-chat-composer-input"));
     if (editableTargetFocused && collected.length === 0) {
       return;
     }

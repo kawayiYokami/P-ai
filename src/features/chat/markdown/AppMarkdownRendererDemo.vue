@@ -21,13 +21,13 @@ const variant = ref<"chat" | "document">("chat");
 const streaming = ref(false);
 const isDark = ref(false);
 
-const LAYOUT_CLASSES = ["ecall-md-layout-compact", "ecall-md-layout-comfortable", "ecall-md-layout-relaxed"];
+const LAYOUT_CLASSES = ["pai-md-layout-compact", "pai-md-layout-comfortable", "pai-md-layout-relaxed"];
 
 function applyLayoutClass(next: "compact" | "comfortable" | "relaxed") {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   LAYOUT_CLASSES.forEach((name) => root.classList.remove(name));
-  root.classList.add(`ecall-md-layout-${next}`);
+  root.classList.add(`pai-md-layout-${next}`);
 }
 
 onMounted(() => applyLayoutClass(layout.value));
@@ -234,7 +234,7 @@ const markdownText = computed(() =>
       喂的是真实 <code>AppMarkdownRenderer</code>，文本覆盖解析器全部块类型与行内类型：标题 1-4、段落、引用（含嵌套）、
       无序/有序/嵌套/任务列表、三向对齐表格、五种代码块、行内与块级数学、两种 mermaid、details（开合两态）、
       脚注、分割线、文件嵌入、粗斜体/删除线/行内码/链接/自动链接/图片/图片链接/上下标/kbd/mark/换行/脚注引用。
-      顶部切档位走 <code>ecall-md-layout-*</code> 类，与真机同一条链路。图片用 data URI，嵌入标签指向不存在的文件以展示兜底。
+      顶部切档位走 <code>pai-md-layout-*</code> 类，与真机同一条链路。图片用 data URI，嵌入标签指向不存在的文件以展示兜底。
       已知边界：解析器不支持列表嵌套层级（<code>MarkdownListItem</code> 只有 text/marker/value），缩进写法的子项会与父项平铺同级；
       任务列表的 <code>[x]</code> 不渲染勾选框，按普通列表项原样显示。
     </p>

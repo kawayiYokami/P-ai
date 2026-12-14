@@ -35,24 +35,24 @@
   --app-chat-message-surface: var(--color-base-100);
   /* 行内 code 用色：在红里掺入正文色 —— 浅色主题的正文色是黑，红被压深；
      深色主题的正文色是白，红被提亮。一个声明同时适配全部主题，不必逐个写死 */
-  --ecall-md-inline-code-color: color-mix(in oklab, var(--color-error) 70%, var(--color-base-content));
+  --pai-md-inline-code-color: color-mix(in oklab, var(--color-error) 70%, var(--color-base-content));
   /* 链接用色：与行内 code 同一套混色。主色在深色主题下对比度不足
      （内置主色压在内置深色气泡底上只有 2.4:1），掺入正文色后
      浅色主题得到更深的海军蓝、深色主题得到更亮的蓝，两端自动适配 */
-  --ecall-md-link-color: color-mix(in oklab, var(--color-primary) 70%, var(--color-base-content));
+  --pai-md-link-color: color-mix(in oklab, var(--color-primary) 70%, var(--color-base-content));
 }
 
-.ecall-shimmer-text {
+.pai-shimmer-text {
   position: relative;
   display: inline-block;
   color: currentColor;
 }
 
-.ecall-reasoning-shimmer {
-  animation: ecall-reasoning-shimmer 1.8s ease-in-out infinite;
+.pai-reasoning-shimmer {
+  animation: pai-reasoning-shimmer 1.8s ease-in-out infinite;
 }
 
-@keyframes ecall-reasoning-shimmer {
+@keyframes pai-reasoning-shimmer {
   0%,
   100% {
     opacity: 1;
@@ -323,7 +323,7 @@ body {
   .overflow-auto,
   .overflow-scroll,
   textarea
-):not(.ecall-chat-scroll-container):where(:hover, :focus, :focus-within) {
+):not(.pai-chat-scroll-container):where(:hover, :focus, :focus-within) {
   scrollbar-color: color-mix(in oklab, currentColor 28%, transparent) transparent;
 }
 
@@ -333,7 +333,7 @@ body {
   .overflow-auto,
   .overflow-scroll,
   textarea
-):not(.ecall-chat-scroll-container)::-webkit-scrollbar-track {
+):not(.pai-chat-scroll-container)::-webkit-scrollbar-track {
   background: transparent;
 }
 
@@ -343,7 +343,7 @@ body {
   .overflow-auto,
   .overflow-scroll,
   textarea
-):not(.ecall-chat-scroll-container)::-webkit-scrollbar-thumb {
+):not(.pai-chat-scroll-container)::-webkit-scrollbar-thumb {
   border-radius: 999px;
   background-color: transparent;
 }
@@ -354,30 +354,30 @@ body {
   .overflow-auto,
   .overflow-scroll,
   textarea
-):not(.ecall-chat-scroll-container):where(:hover, :focus, :focus-within)::-webkit-scrollbar-thumb {
+):not(.pai-chat-scroll-container):where(:hover, :focus, :focus-within)::-webkit-scrollbar-thumb {
   background-color: color-mix(in oklab, currentColor 28%, transparent);
 }
 
-.ecall-chat-scroll-container {
+.pai-chat-scroll-container {
   overflow-anchor: none;
   scrollbar-width: none;
   scrollbar-gutter: auto;
 }
 
-.ecall-chat-history-flow {
+.pai-chat-history-flow {
   overflow-anchor: none;
 }
 
-.ecall-chat-scroll-container::-webkit-scrollbar {
+.pai-chat-scroll-container::-webkit-scrollbar {
   display: none;
 }
 
-.ecall-floating-scroll-target {
+.pai-floating-scroll-target {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-.ecall-floating-scroll-target::-webkit-scrollbar {
+.pai-floating-scroll-target::-webkit-scrollbar {
   width: 0;
   height: 0;
 }
@@ -395,7 +395,7 @@ body {
   color: color-mix(in oklab, currentColor 40%, transparent);
 }
 
-.ecall-pane-splitter {
+.pai-pane-splitter {
   width: 4px;
   cursor: col-resize;
   flex-shrink: 0;
@@ -404,8 +404,8 @@ body {
   background-color: transparent;
 }
 
-.ecall-pane-splitter:hover,
-.ecall-pane-splitter-active {
+.pai-pane-splitter:hover,
+.pai-pane-splitter-active {
   background-color: color-mix(in oklab, currentColor 18%, transparent);
 }
 
@@ -503,44 +503,44 @@ body {
 
 /* ecall 折叠专用 0.2s - 复刻 daisyUI collapse details */
 :root { --duration-fold: 200ms; }
-.ecall-expandable__shell {
+.pai-expandable__shell {
   display: block;
   overflow: clip;
   interpolate-size: allow-keywords;
   --overflow-delay: 0s;
 }
-.ecall-expandable--clamped .ecall-expandable__shell {
-  max-height: var(--ecall-preview-height, 160px);
+.pai-expandable--clamped .pai-expandable__shell {
+  max-height: var(--pai-preview-height, 160px);
   overflow: hidden;
 }
-.ecall-expandable--expanded .ecall-expandable__shell {
+.pai-expandable--expanded .pai-expandable__shell {
   max-height: none;
   overflow: visible;
   --overflow-delay: var(--duration-fold);
 }
-.ecall-expandable__content { min-height: 0; overflow: clip; }
+.pai-expandable__content { min-height: 0; overflow: clip; }
 @media (prefers-reduced-motion: no-preference) {
-  .ecall-expandable__shell {
+  .pai-expandable__shell {
     transition: max-height var(--duration-fold) ease, height var(--duration-fold) ease, overflow var(--duration-fold) allow-discrete var(--overflow-delay, 0s);
   }
 }
-.ecall-expandable--following .ecall-expandable__shell {
+.pai-expandable--following .pai-expandable__shell {
   transition: none !important;
 }
-.ecall-expandable-text-clamped {
+.pai-expandable-text-clamped {
   mask-image: linear-gradient(to bottom, #000 calc(100% - 2.25rem), transparent 100%);
 }
 
 /* ========== 淡出标准 ========== */
-/* 可滚动区域末段渐隐，避免内容在边缘硬切。长度统一由 --ecall-fade-size 控制，
+/* 可滚动区域末段渐隐，避免内容在边缘硬切。长度统一由 --pai-fade-size 控制，
    需要不同长度时在使用处覆盖该变量，不要在组件里另写一份渐变。 */
 :root {
-  --ecall-fade-size: 1rem;
+  --pai-fade-size: 1rem;
 }
 
-.ecall-fade-bottom {
-  -webkit-mask-image: linear-gradient(to top, transparent 0, #000 var(--ecall-fade-size));
-  mask-image: linear-gradient(to top, transparent 0, #000 var(--ecall-fade-size));
+.pai-fade-bottom {
+  -webkit-mask-image: linear-gradient(to top, transparent 0, #000 var(--pai-fade-size));
+  mask-image: linear-gradient(to top, transparent 0, #000 var(--pai-fade-size));
 }
 
 /* ========== 会话切换淡入 ========== */
@@ -549,90 +549,90 @@ body {
    淡入全程都有东西可看。我们这边内容异步到位，所以由代码控制「内容就绪才开播」（见 ChatView 的
    conversationReveal*），这里只负责渐显这一段本身。两个动画名内容相同、只有名字不同，
    class 真变了浏览器才肯重播。 */
-@keyframes ecall-conversation-reveal {
+@keyframes pai-conversation-reveal {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes ecall-conversation-reveal-alt {
+@keyframes pai-conversation-reveal-alt {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-.ecall-conversation-reveal-a {
-  animation: ecall-conversation-reveal 200ms ease both;
+.pai-conversation-reveal-a {
+  animation: pai-conversation-reveal 200ms ease both;
 }
-.ecall-conversation-reveal-b {
-  animation: ecall-conversation-reveal-alt 200ms ease both;
+.pai-conversation-reveal-b {
+  animation: pai-conversation-reveal-alt 200ms ease both;
 }
 
 /* 主会话跨会话共享同一个 ChatView 实例，不能按会话 id 重建，因此用不了上面的 <Transition>
    （它靠子元素 key 变化触发）。改为切会话时轮换两个内容相同的动画名，强制重播同一段渐入，
    参数与 page-switch 对齐：100ms 等挂载与落位跑完，再 180ms 渐显。 */
-@keyframes ecall-conversation-reveal {
+@keyframes pai-conversation-reveal {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-@keyframes ecall-conversation-reveal-alt {
+@keyframes pai-conversation-reveal-alt {
   from { opacity: 0; }
   to { opacity: 1; }
 }
-.ecall-conversation-reveal-a {
-  animation: ecall-conversation-reveal 180ms ease 100ms both;
+.pai-conversation-reveal-a {
+  animation: pai-conversation-reveal 180ms ease 100ms both;
 }
-.ecall-conversation-reveal-b {
-  animation: ecall-conversation-reveal-alt 180ms ease 100ms both;
+.pai-conversation-reveal-b {
+  animation: pai-conversation-reveal-alt 180ms ease 100ms both;
 }
 
-.ecall-fade-right {
-  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 var(--ecall-fade-size));
-  mask-image: linear-gradient(to left, transparent 0, #000 var(--ecall-fade-size));
+.pai-fade-right {
+  -webkit-mask-image: linear-gradient(to left, transparent 0, #000 var(--pai-fade-size));
+  mask-image: linear-gradient(to left, transparent 0, #000 var(--pai-fade-size));
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-expandable__shell, .ecall-expandable__content { transition: none !important; }
+  .pai-expandable__shell, .pai-expandable__content { transition: none !important; }
 }
 
 /* ecall 下拉统一 0.2s - 复刻 collapse 的 duration-fold，只做透明度
    面板的位移由 floating-ui 以 inline transform 写入，过渡若也动 transform 会把它覆盖掉，
    表现为开合瞬间面板跳到左上角，所以这里不允许过渡 transform。 */
-.ecall-dropdown-enter-active,
-.ecall-dropdown-leave-active,
-.ecall-dropdown-up-enter-active,
-.ecall-dropdown-up-leave-active {
+.pai-dropdown-enter-active,
+.pai-dropdown-leave-active,
+.pai-dropdown-up-enter-active,
+.pai-dropdown-up-leave-active {
   transition: opacity var(--duration-fold) ease;
 }
-.ecall-dropdown-enter-from,
-.ecall-dropdown-leave-to,
-.ecall-dropdown-up-enter-from,
-.ecall-dropdown-up-leave-to {
+.pai-dropdown-enter-from,
+.pai-dropdown-leave-to,
+.pai-dropdown-up-enter-from,
+.pai-dropdown-up-leave-to {
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ecall-dropdown-enter-active,
-  .ecall-dropdown-leave-active,
-  .ecall-dropdown-up-enter-active,
-  .ecall-dropdown-up-leave-active {
+  .pai-dropdown-enter-active,
+  .pai-dropdown-leave-active,
+  .pai-dropdown-up-enter-active,
+  .pai-dropdown-up-leave-active {
     transition: none !important;
   }
 }
 
 /* 思考与工具：新增块 0.2s - 仅新增块淡入，内部流式不重播，复用 --duration-fold */
-.ecall-activity-item-enter-active {
+.pai-activity-item-enter-active {
   transition:
     opacity var(--duration-fold) ease,
     transform var(--duration-fold) ease;
 }
 
-.ecall-activity-item-enter-from {
+.pai-activity-item-enter-from {
   opacity: 0;
   transform: translateY(-6px);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-activity-item-enter-active {
+  .pai-activity-item-enter-active {
     transition: none !important;
   }
 
-  .ecall-activity-item-enter-from {
+  .pai-activity-item-enter-from {
     opacity: 1;
     transform: none;
   }
@@ -640,7 +640,7 @@ body {
 
 /* ecall 扫入填充 sweep-fill：液体灌注式变色，双层伪元素叠扫，复用 --duration-fold 体系 */
 :root { --duration-sweep: 420ms; }
-.ecall-sweep-fill {
+.pai-sweep-fill {
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -654,8 +654,8 @@ body {
     background-color var(--sweep-duration) ease,
     border-color var(--sweep-duration) ease;
 }
-.ecall-sweep-fill::before,
-.ecall-sweep-fill::after {
+.pai-sweep-fill::before,
+.pai-sweep-fill::after {
   content: "";
   position: absolute;
   inset: 0;
@@ -667,99 +667,99 @@ body {
     transform var(--sweep-duration) cubic-bezier(0.22, 0.9, 0.24, 1),
     background-color var(--sweep-duration) ease;
 }
-.ecall-sweep-fill::before {
+.pai-sweep-fill::before {
   background: var(--sweep-color);
   transform: scaleX(var(--sweep-progress));
 }
-.ecall-sweep-fill::after {
+.pai-sweep-fill::after {
   background: var(--sweep-color-2);
   transform: scaleX(var(--sweep-progress-2));
 }
 @media (prefers-reduced-motion: reduce) {
-  .ecall-sweep-fill,
-  .ecall-sweep-fill::before,
-  .ecall-sweep-fill::after {
+  .pai-sweep-fill,
+  .pai-sweep-fill::before,
+  .pai-sweep-fill::after {
     transition: none !important;
   }
 }
 /* settings: 右侧内容区切换 0.2s，reuse --duration-fold */
-.ecall-config-content-enter-active,
-.ecall-config-content-leave-active {
+.pai-config-content-enter-active,
+.pai-config-content-leave-active {
   transition:
     opacity var(--duration-fold) ease,
     transform var(--duration-fold) ease;
 }
-.ecall-config-content-enter-from {
+.pai-config-content-enter-from {
   opacity: 0;
   transform: translateY(6px);
 }
-.ecall-config-content-leave-to {
+.pai-config-content-leave-to {
   opacity: 0;
   transform: translateY(-6px);
 }
-/* settings: 头部下划线 tab 的指示条滑动 + 内容区左右切换，方向由 --ecall-tab-in-x / --ecall-tab-out-x 注入 */
-.ecall-tab-indicator {
+/* settings: 头部下划线 tab 的指示条滑动 + 内容区左右切换，方向由 --pai-tab-in-x / --pai-tab-out-x 注入 */
+.pai-tab-indicator {
   transition:
     transform var(--duration-fold) ease-out,
     width var(--duration-fold) ease-out;
 }
-.ecall-tab-stage {
+.pai-tab-stage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
-.ecall-tab-panel {
+.pai-tab-panel {
   grid-area: 1 / 1;
   min-width: 0;
 }
-.ecall-tab-slide-enter-active,
-.ecall-tab-slide-leave-active {
+.pai-tab-slide-enter-active,
+.pai-tab-slide-leave-active {
   transition:
     opacity var(--duration-fold) ease,
     transform var(--duration-fold) ease;
 }
-.ecall-tab-slide-enter-from {
+.pai-tab-slide-enter-from {
   opacity: 0;
-  transform: translateX(var(--ecall-tab-in-x, 24px));
+  transform: translateX(var(--pai-tab-in-x, 24px));
 }
-.ecall-tab-slide-leave-to {
+.pai-tab-slide-leave-to {
   opacity: 0;
-  transform: translateX(var(--ecall-tab-out-x, -24px));
+  transform: translateX(var(--pai-tab-out-x, -24px));
 }
 .config-shell .menu a {
   transition:
     background-color var(--duration-fold) ease,
     color var(--duration-fold) ease;
 }
-.ecall-config-drawer-enter-active {
+.pai-config-drawer-enter-active {
   transition: transform var(--duration-fold) ease;
 }
-.ecall-config-drawer-leave-active {
+.pai-config-drawer-leave-active {
   transition: transform var(--duration-fold) ease;
 }
-.ecall-config-drawer-enter-from,
-.ecall-config-drawer-leave-to {
+.pai-config-drawer-enter-from,
+.pai-config-drawer-leave-to {
   transform: translateX(-100%);
 }
-.ecall-config-drawer-mask-enter-active,
-.ecall-config-drawer-mask-leave-active {
+.pai-config-drawer-mask-enter-active,
+.pai-config-drawer-mask-leave-active {
   transition: opacity var(--duration-fold) ease;
 }
-.ecall-config-drawer-mask-enter-from,
-.ecall-config-drawer-mask-leave-to {
+.pai-config-drawer-mask-enter-from,
+.pai-config-drawer-mask-leave-to {
   opacity: 0;
 }
 @media (prefers-reduced-motion: reduce) {
-  .ecall-config-content-enter-active,
-  .ecall-config-content-leave-active,
-  .ecall-tab-indicator,
-  .ecall-tab-slide-enter-active,
-  .ecall-tab-slide-leave-active,
+  .pai-config-content-enter-active,
+  .pai-config-content-leave-active,
+  .pai-tab-indicator,
+  .pai-tab-slide-enter-active,
+  .pai-tab-slide-leave-active,
   .config-shell .menu a,
-  .ecall-config-drawer-enter-active,
-  .ecall-config-drawer-leave-active,
-  .ecall-config-drawer-mask-enter-active,
-  .ecall-config-drawer-mask-leave-active {
+  .pai-config-drawer-enter-active,
+  .pai-config-drawer-leave-active,
+  .pai-config-drawer-mask-enter-active,
+  .pai-config-drawer-mask-leave-active {
     transition: none !important;
   }
 }
@@ -808,16 +808,16 @@ body {
  * 不再掺主题色：深色主题的 primary 彩度接近浅色的两倍，同样的比例
  * 在深色下会把底色彩度从 0.012 拉到 0.016，整块底板泛紫。
  */
-.ecall-frost {
+.pai-frost {
   background-color: color-mix(in oklab, var(--color-base-300) 50%, transparent);
 }
 
 /*
  * 覆盖态侧栏必须不透明，否则底下的中区内容会透出来；
- * 但颜色要与布局态侧栏一致，所以把 ecall-frost 的半透明换成
+ * 但颜色要与布局态侧栏一致，所以把 pai-frost 的半透明换成
  * 「叠在 body 的 base-200 上」的实心等价色，两态同色、无档差。
  */
-.ecall-frost-solid {
+.pai-frost-solid {
   background-color: color-mix(in oklab, var(--color-base-300) 50%, var(--color-base-200));
 }
 
@@ -826,11 +826,11 @@ body {
  * 挂在根元素上会把标签条一起缩放淡入，看起来像「标签页跟着跑」；
  * 标签条应该像标题栏一样常驻不动，只有下面的内容进来。
  */
-.ecall-panel-enter {
-  animation: ecall-panel-enter 220ms cubic-bezier(0.2, 0, 0, 1);
+.pai-panel-enter {
+  animation: pai-panel-enter 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-@keyframes ecall-panel-enter {
+@keyframes pai-panel-enter {
   from {
     opacity: 0;
     transform: scale(0.96);
@@ -842,7 +842,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-panel-enter {
+  .pai-panel-enter {
     animation: none;
   }
 }
@@ -852,11 +852,11 @@ body {
    两处用到：配置页的外部智能体卡片（`.external-agent-logo--mono`），
    聊天头像位的外部智能体图标（url 上带 `#cli-mono` 标记）。
    新增深色主题时把它的 [data-theme] 名字加进来（主题清单见上面 @plugin "daisyui"）。 */
-html[data-theme="dark"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
-html[data-theme="crimson"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
-html[data-theme="forest"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
-html[data-theme="dracula"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
-html[data-theme="business"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]),
-html[data-theme="dim"] :is(.external-agent-logo--mono, .ecall-chat-bubble-avatar img[src*="#cli-mono"]) {
+html[data-theme="dark"] :is(.external-agent-logo--mono, .pai-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="crimson"] :is(.external-agent-logo--mono, .pai-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="forest"] :is(.external-agent-logo--mono, .pai-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="dracula"] :is(.external-agent-logo--mono, .pai-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="business"] :is(.external-agent-logo--mono, .pai-chat-bubble-avatar img[src*="#cli-mono"]),
+html[data-theme="dim"] :is(.external-agent-logo--mono, .pai-chat-bubble-avatar img[src*="#cli-mono"]) {
   filter: invert(1);
 }

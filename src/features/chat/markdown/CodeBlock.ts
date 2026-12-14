@@ -263,9 +263,9 @@ const CodeBlock = defineComponent({
       // ```html-widget —— 交互式沙箱：流式期间展示骨架卡片，闭合后挂载沙箱
       if (isInteractiveHtml.value || (isPlainHtml.value && sandboxEnabled.value)) {
         if (codeProps.streaming && isInteractiveHtml.value) {
-          return h("div", { class: "ecall-md-sandbox-skeleton" }, [
-            h("div", { class: "ecall-sandbox-skeleton-body" }, [
-              h("span", { class: "ecall-sandbox-loading-dot" }),
+          return h("div", { class: "pai-md-sandbox-skeleton" }, [
+            h("div", { class: "pai-sandbox-skeleton-body" }, [
+              h("span", { class: "pai-sandbox-loading-dot" }),
             ]),
           ]);
         }
@@ -278,40 +278,40 @@ const CodeBlock = defineComponent({
       }
 
       // 标题栏：左边语言名，右边复制按钮
-      const titleBar = h("div", { class: "ecall-md-code-title" }, [
-        h("span", { class: "ecall-md-code-lang" }, codeProps.lang || "text"),
-        h("div", { class: "ecall-md-code-actions" }, [
+      const titleBar = h("div", { class: "pai-md-code-title" }, [
+        h("span", { class: "pai-md-code-lang" }, codeProps.lang || "text"),
+        h("div", { class: "pai-md-code-actions" }, [
           isPlainHtml.value
             ? h("button", {
               type: "button",
-              class: "ecall-md-code-action",
+              class: "pai-md-code-action",
               title: "交互预览",
               onClick: () => { sandboxEnabled.value = true; },
-            }, [h(AppIcon, { name: "play", class: "ecall-md-code-action-icon" })])
+            }, [h(AppIcon, { name: "play", class: "pai-md-code-action-icon" })])
             : null,
           h("button", {
             type: "button",
-            class: "ecall-md-code-action",
+            class: "pai-md-code-action",
             title: codeProps.expandText,
             onClick: openPreview,
-          }, [h(AppIcon, { name: "maximize", class: "ecall-md-code-action-icon" })]),
+          }, [h(AppIcon, { name: "maximize", class: "pai-md-code-action-icon" })]),
           h("button", {
             type: "button",
-            class: "ecall-md-code-action ecall-md-code-copy",
+            class: "pai-md-code-action pai-md-code-copy",
             title: copyFailed.value ? codeProps.copyFailedText : (copied.value ? codeProps.copiedText : codeProps.copyText),
             "aria-label": copyFailed.value ? codeProps.copyFailedText : (copied.value ? codeProps.copiedText : codeProps.copyText),
             onClick: copyCode,
-          }, [h(AppIcon, { name: copied.value ? "check" : "copy", class: "ecall-md-code-action-icon" })]),
+          }, [h(AppIcon, { name: copied.value ? "check" : "copy", class: "pai-md-code-action-icon" })]),
         ]),
       ]);
 
       // 代码区
       const codeArea = highlightedHtml.value
-        ? h("div", { class: "ecall-md-code-body", innerHTML: highlightedHtml.value })
-        : h("pre", { class: "ecall-md-code-body ecall-md-code-plain" }, [h("code", null, codeProps.code)]);
+        ? h("div", { class: "pai-md-code-body", innerHTML: highlightedHtml.value })
+        : h("pre", { class: "pai-md-code-body pai-md-code-plain" }, [h("code", null, codeProps.code)]);
 
       // 圆角外壳
-      return h("div", { class: "ecall-md-code-block" }, [
+      return h("div", { class: "pai-md-code-block" }, [
         titleBar,
         codeArea,
         h(CodeBlockPreviewDialog, {

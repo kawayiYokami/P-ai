@@ -87,14 +87,14 @@ const Inline = defineComponent({
   setup(p) {
     function renderSeg(seg: InlineSegment): VNodeChild {
       if (seg.type === "text") return seg.text;
-      if (seg.type === "code") return h("code", { class: "ecall-timeline-inline-code" }, seg.text);
+      if (seg.type === "code") return h("code", { class: "pai-timeline-inline-code" }, seg.text);
       if (seg.type === "html_br") return h("br");
       if (seg.type === "strong") return h("strong", { class: "font-semibold" }, (seg.children || []).map(renderSeg));
       if (seg.type === "em") return h("em", { class: "italic" }, (seg.children || []).map(renderSeg));
       if (seg.type === "strongEm") return h("strong", { class: "font-semibold" }, [h("em", { class: "italic" }, (seg.children || []).map(renderSeg))]);
       if (seg.type === "delete") return h("s", { class: "opacity-70" }, (seg.children || []).map(renderSeg));
-      if (seg.type === "html_kbd") return h("kbd", { class: "ecall-timeline-kbd" }, (seg.children || []).map(renderSeg));
-      if (seg.type === "html_mark") return h("mark", { class: "ecall-timeline-mark" }, (seg.children || []).map(renderSeg));
+      if (seg.type === "html_kbd") return h("kbd", { class: "pai-timeline-kbd" }, (seg.children || []).map(renderSeg));
+      if (seg.type === "html_mark") return h("mark", { class: "pai-timeline-mark" }, (seg.children || []).map(renderSeg));
       if (seg.type === "html_sub") return h("sub", {}, (seg.children || []).map(renderSeg));
       if (seg.type === "html_sup") return h("sup", {}, (seg.children || []).map(renderSeg));
       if (seg.type === "link" || seg.type === "imageLink") return (seg as any).text || (seg as any).href || "";
@@ -103,39 +103,39 @@ const Inline = defineComponent({
       if (seg.type === "footnote_ref") return "";
       return "";
     }
-    return () => h("span", { class: "ecall-timeline-preview-inline" }, p.segments.map(renderSeg));
+    return () => h("span", { class: "pai-timeline-preview-inline" }, p.segments.map(renderSeg));
   },
 });
 </script>
 
 <template>
-  <span class="ecall-timeline-preview-markdown inline">
+  <span class="pai-timeline-preview-markdown inline">
     <Inline v-if="segments.length > 0" :segments="segments" />
     <span v-else class="opacity-60">{{ previewMarkdown || "（空消息）" }}</span>
   </span>
 </template>
 
 <style scoped>
-.ecall-timeline-preview-markdown {
+.pai-timeline-preview-markdown {
   font-size: var(--app-chat-message-text-size, var(--app-text-sm-size, 0.875rem));
   line-height: 1.5;
 }
-.ecall-timeline-preview-markdown :deep(.ecall-timeline-inline-code) {
-  color: var(--ecall-md-inline-code-color);
+.pai-timeline-preview-markdown :deep(.pai-timeline-inline-code) {
+  color: var(--pai-md-inline-code-color);
   background: transparent;
   border-radius: 0.35rem;
   padding: 0.06rem 0.28rem;
   line-height: 1.4;
   font-family: var(--app-code-font-family);
 }
-.ecall-timeline-preview-markdown :deep(.ecall-timeline-kbd) {
+.pai-timeline-preview-markdown :deep(.pai-timeline-kbd) {
   border: 1px solid color-mix(in srgb, var(--color-base-content) 18%, transparent);
   border-bottom-width: 2px;
   border-radius: 0.32rem;
   padding: 0 0.28rem;
   background: color-mix(in srgb, var(--color-base-100) 78%, var(--color-base-300));
 }
-.ecall-timeline-preview-markdown :deep(.ecall-timeline-mark) {
+.pai-timeline-preview-markdown :deep(.pai-timeline-mark) {
   background: color-mix(in srgb, var(--color-warning) 22%, transparent);
   border-radius: 0.2rem;
   padding: 0 0.18rem;

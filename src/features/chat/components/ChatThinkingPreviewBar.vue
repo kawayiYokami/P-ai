@@ -8,7 +8,7 @@
   <div v-if="visible && hasPreviewContent" class="pointer-events-none flex justify-start">
     <button
       type="button"
-      :class="['ecall-thinking-preview-bar pointer-events-auto', SESSION_FLOAT_FROST_CARD]"
+      :class="['pai-thinking-preview-bar pointer-events-auto', SESSION_FLOAT_FROST_CARD]"
       @click="emit('jumpToBottom')"
     >
       <div v-if="showReasoningWindow" class="block max-h-20 overflow-hidden">
@@ -95,7 +95,7 @@ const TICK_MS = 100;
 // 单行最短停留，避免短行一闪而过；跟着同一个倍率缩放，否则短行会卡在下限、整体到不了 30%
 const MIN_LINE_MS = 300 / PREVIEW_SPEED_RATE;
 
-const lineTransitionName = "ecall-thinking-line";
+const lineTransitionName = "pai-thinking-line";
 
 function nonEmptyLines(text: string): string[] {
   return String(text || "")
@@ -327,24 +327,24 @@ onBeforeUnmount(stopTicking);
 
 <style scoped>
 /* 逐行滚动：新行从底部推入、走过的行向上顶出，其余行平滑位移 */
-.ecall-thinking-line-enter-active,
-.ecall-thinking-line-leave-active,
-.ecall-thinking-line-move {
+.pai-thinking-line-enter-active,
+.pai-thinking-line-leave-active,
+.pai-thinking-line-move {
   transition: transform 0.24s ease, opacity 0.24s ease;
 }
 
-.ecall-thinking-line-enter-from {
+.pai-thinking-line-enter-from {
   transform: translateY(1.25rem);
   opacity: 0;
 }
 
-.ecall-thinking-line-leave-to {
+.pai-thinking-line-leave-to {
   transform: translateY(-1.25rem);
   opacity: 0;
 }
 
 /* 离场行脱离文档流，避免它占位挡住其余行的位移动画 */
-.ecall-thinking-line-leave-active {
+.pai-thinking-line-leave-active {
   position: absolute;
   right: 0;
   left: 0;

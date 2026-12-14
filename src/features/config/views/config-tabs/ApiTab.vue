@@ -109,7 +109,7 @@
       </div>
     </template>
 
-    <Transition name="ecall-config-content" mode="out-in">
+    <Transition name="pai-config-content" mode="out-in">
     <div v-if="inDetailMode" key="detail">
       <div v-if="activeTopTab !== 'imageGeneration' && selectedProvider" class="grid gap-4">
       <ConfigTemplate v-model="providerTemplateValues" :groups="providerTemplateGroups">

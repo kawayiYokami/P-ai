@@ -63,16 +63,16 @@ function applyMarkdownFontScale(scale: unknown) {
   if (typeof document === "undefined") return;
   const weights = markdownWeightsForScale(normalized);
   const root = document.documentElement.style;
-  root.setProperty("--ecall-md-font-scale", String(normalized));
+  root.setProperty("--pai-md-font-scale", String(normalized));
   root.setProperty("--app-font-weight", String(weights.app));
   root.setProperty("--app-font-medium-weight", String(weights.appMedium));
   root.setProperty("--app-font-strong-weight", String(weights.appStrong));
   root.setProperty("--app-font-bold-weight", String(weights.appBold));
-  root.setProperty("--ecall-md-body-weight-setting", String(weights.body));
-  root.setProperty("--ecall-md-heading-weight-setting", String(weights.heading));
-  root.setProperty("--ecall-md-strong-weight-setting", String(weights.strong));
-  root.setProperty("--ecall-md-code-weight-setting", String(weights.code));
-  root.setProperty("--ecall-md-table-heading-weight-setting", String(weights.tableHeading));
+  root.setProperty("--pai-md-body-weight-setting", String(weights.body));
+  root.setProperty("--pai-md-heading-weight-setting", String(weights.heading));
+  root.setProperty("--pai-md-strong-weight-setting", String(weights.strong));
+  root.setProperty("--pai-md-code-weight-setting", String(weights.code));
+  root.setProperty("--pai-md-table-heading-weight-setting", String(weights.tableHeading));
 }
 
 function restoreMarkdownAppearanceFromStorage() {

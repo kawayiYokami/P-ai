@@ -80,16 +80,16 @@ const roleStats = computed(() => {
 <template>
   <dialog class="modal" :open="open" @cancel.prevent="emit('close')">
     <div
-      class="modal-box ecall-preview-dialog flex h-[90vh] w-[90vw] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl border border-base-300 bg-base-100 p-0"
+      class="modal-box pai-preview-dialog flex h-[90vh] w-[90vw] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl border border-base-300 bg-base-100 p-0"
     >
       <!-- 表头：标题 + 四个计数 + 关闭 -->
-      <header class="ecall-preview-dialog__header flex flex-col gap-2 border-b border-base-300/70 px-5 py-3">
+      <header class="pai-preview-dialog__header flex flex-col gap-2 border-b border-base-300/70 px-5 py-3">
         <div class="flex items-center gap-2">
           <AppIcon name="file-text" class="size-4 text-primary" aria-hidden="true" />
           <h2 class="min-w-0 flex-1 truncate text-sm font-semibold">
             提示词预览<template v-if="title"> · {{ title }}</template>
           </h2>
-          <button type="button" class="ecall-preview-dialog__close" aria-label="关闭" @click="emit('close')">
+          <button type="button" class="pai-preview-dialog__close" aria-label="关闭" @click="emit('close')">
             <AppIcon name="close" class="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -101,17 +101,17 @@ const roleStats = computed(() => {
           <span aria-hidden="true">·</span>
           <span>系统 ~{{ formatTokenCount(systemTokens) }} tok</span>
           <span aria-hidden="true">·</span>
-          <button type="button" class="ecall-preview-dialog__tools" @click="toolsOpen = true">工具 {{ tools.length }}</button>
+          <button type="button" class="pai-preview-dialog__tools" @click="toolsOpen = true">工具 {{ tools.length }}</button>
           <span class="ml-auto tabular-nums">合计 ~{{ formatTokenCount(totalTokens) }} tok</span>
           <span v-if="windowTokens" class="tabular-nums">占窗口 {{ windowPercent }}%</span>
         </div>
 
         <!-- 占比条：role 越占钱越先画，颜色与消息色条同源 -->
-        <div v-if="messages.length" class="ecall-preview-dialog__bar">
+        <div v-if="messages.length" class="pai-preview-dialog__bar">
           <span
             v-for="item in roleStats"
             :key="item.role"
-            class="ecall-preview-dialog__bar-seg"
+            class="pai-preview-dialog__bar-seg"
             :style="{ background: item.accent, flexGrow: item.tokens }"
             :title="`${item.label} ${item.count} 条 · ~${formatTokenCount(item.tokens)} tok`"
           />
@@ -122,7 +122,7 @@ const roleStats = computed(() => {
         <p v-if="loading" class="py-10 text-center text-xs text-base-content/45">正在装配这一轮的请求…</p>
         <p v-else-if="errorText" class="py-10 text-center text-xs text-error">{{ errorText }}</p>
         <p v-else-if="!messages.length" class="py-10 text-center text-xs text-base-content/45">这条会话还没有可预览的内容。</p>
-        <div v-else class="ecall-preview-dialog__list">
+        <div v-else class="pai-preview-dialog__list">
           <PromptPreviewMessage
             v-for="message in messages"
             :key="message.index"
@@ -150,7 +150,7 @@ const roleStats = computed(() => {
 </template>
 
 <style scoped>
-.ecall-preview-dialog__close {
+.pai-preview-dialog__close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -160,12 +160,12 @@ const roleStats = computed(() => {
   color: color-mix(in srgb, var(--color-base-content) 45%, transparent);
 }
 
-.ecall-preview-dialog__close:hover {
+.pai-preview-dialog__close:hover {
   background: var(--color-base-200);
   color: var(--color-base-content);
 }
 
-.ecall-preview-dialog__tools {
+.pai-preview-dialog__tools {
   display: inline-flex;
   align-items: center;
   gap: 0.2rem;
@@ -175,12 +175,12 @@ const roleStats = computed(() => {
   text-underline-offset: 0.2em;
 }
 
-.ecall-preview-dialog__tools:hover {
+.pai-preview-dialog__tools:hover {
   color: var(--color-primary);
   text-decoration-color: currentColor;
 }
 
-.ecall-preview-dialog__bar {
+.pai-preview-dialog__bar {
   display: flex;
   height: 5px;
   gap: 2px;
@@ -189,7 +189,7 @@ const roleStats = computed(() => {
   background: color-mix(in srgb, var(--color-base-content) 8%, transparent);
 }
 
-.ecall-preview-dialog__bar-seg {
+.pai-preview-dialog__bar-seg {
   min-width: 3px;
   border-radius: 9999px;
   opacity: 0.85;

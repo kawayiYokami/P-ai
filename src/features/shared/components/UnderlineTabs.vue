@@ -35,7 +35,7 @@
 
     <span
       v-if="indicatorReady"
-      class="ecall-tab-indicator pointer-events-none absolute bottom-0 h-0.5 rounded-full"
+      class="pai-tab-indicator pointer-events-none absolute bottom-0 h-0.5 rounded-full"
       :class="activeIndicatorClass"
       :style="indicatorStyle"
       aria-hidden="true"

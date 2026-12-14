@@ -37,6 +37,6 @@ describe("HomeTimerCard", () => {
     expect(headerIdx).toBeGreaterThan(-1);
     expect(messageIdx).toBeGreaterThan(headerIdx);
     expect(countdownIdx).toBeGreaterThan(messageIdx);
-    expect(html).toContain("ecall-home-num");
+    expect(html).toContain("pai-home-num");
   });
 });

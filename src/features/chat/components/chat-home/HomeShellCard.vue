@@ -10,7 +10,7 @@
       <button
         v-if="interruptible"
         type="button"
-        class="btn btn-ghost btn-xs btn-circle ml-auto -my-0.5 shrink-0 ecall-home-chip border border-base-300 text-base-content/60 hover:text-error"
+        class="btn btn-ghost btn-xs btn-circle ml-auto -my-0.5 shrink-0 pai-home-chip border border-base-300 text-base-content/60 hover:text-error"
         :title="t('chat.homePanel.shellInterrupt')"
         :aria-label="t('chat.homePanel.shellInterrupt')"
         @click.stop="emit('interrupt')"
@@ -30,7 +30,7 @@
       <li v-for="item in urlItems" :key="item.url" class="min-w-0">
         <button
           type="button"
-          class="group/url ecall-home-chip flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-caption text-base-content/80 transition-all hover:text-primary active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50"
+          class="group/url pai-home-chip flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-caption text-base-content/80 transition-all hover:text-primary active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50"
           :class="urlItems.length <= 2 ? 'h-7' : 'h-5.5'"
           :title="item.url"
           @click.stop="handleOpenUrl(item)"
@@ -86,7 +86,7 @@
       <span v-else class="min-w-0 flex-1 truncate font-mono" :title="footerLeadingText || undefined">{{ footerLeadingText }}</span>
       <span
         v-if="elapsedText"
-        class="ecall-home-num inline-flex shrink-0 items-center gap-1.5 font-mono text-base-content/65"
+        class="pai-home-num inline-flex shrink-0 items-center gap-1.5 font-mono text-base-content/65"
         :title="elapsedTitle"
       >
         <span class="relative flex size-2 shrink-0 items-center justify-center" aria-hidden="true">
@@ -212,17 +212,17 @@ const elapsedTitle = computed(() => {
 </script>
 
 <style scoped>
-.ecall-home-num {
+.pai-home-num {
   font-variant-numeric: tabular-nums;
 }
 
 /* 卡内次级面：底色取与卡面相反的那一档，悬停再推一格。
    磁贴墙没下发变量时退回原来的 base-200 档，独立使用时外观不变。 */
-.ecall-home-chip {
-  background-color: var(--ecall-home-layer, color-mix(in oklab, var(--color-base-200) 90%, transparent));
+.pai-home-chip {
+  background-color: var(--pai-home-layer, color-mix(in oklab, var(--color-base-200) 90%, transparent));
 }
 
-.ecall-home-chip:hover {
-  background-color: var(--ecall-home-layer-hover, var(--color-base-300));
+.pai-home-chip:hover {
+  background-color: var(--pai-home-layer-hover, var(--color-base-300));
 }
 </style>

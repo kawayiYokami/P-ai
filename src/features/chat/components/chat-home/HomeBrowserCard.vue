@@ -5,7 +5,7 @@
     卡面样式沿用磁贴墙下发的变量，与旁边的磁贴同圆角、同描边、同底色。
   -->
   <div
-    class="ecall-browser-tile flex min-w-0 flex-col overflow-hidden transition-colors duration-150"
+    class="pai-browser-tile flex min-w-0 flex-col overflow-hidden transition-colors duration-150"
     :style="{ gridColumn: `span ${colSpan}`, gridRow: `span ${rowSpan}` }"
     role="button"
     tabindex="0"
@@ -88,25 +88,25 @@ const thumbnailSrc = computed(() => (thumbnailBroken.value ? "" : String(props.t
 
 <style scoped>
 /* 卡面沿用磁贴墙的变量：磁贴态是圆角加 1px 内描边，网格态是直角加右下格线，两态自动跟随 */
-.ecall-browser-tile {
+.pai-browser-tile {
   cursor: pointer;
-  background-color: var(--ecall-home-card-bg, var(--color-base-100));
-  background-image: var(--ecall-home-card-image, none);
-  border-radius: var(--ecall-home-card-radius, var(--radius-box));
-  box-shadow: var(--ecall-home-card-shadow, none);
+  background-color: var(--pai-home-card-bg, var(--color-base-100));
+  background-image: var(--pai-home-card-image, none);
+  border-radius: var(--pai-home-card-radius, var(--radius-box));
+  box-shadow: var(--pai-home-card-shadow, none);
 }
 
-.ecall-browser-tile:hover {
-  background-color: var(--ecall-home-card-bg-hover, var(--color-base-200));
+.pai-browser-tile:hover {
+  background-color: var(--pai-home-card-bg-hover, var(--color-base-200));
   /* 与其它入口磁贴同一档悬停提示：一圈淡主色描边 */
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 55%, transparent);
 }
 
-.ecall-browser-tile:active {
+.pai-browser-tile:active {
   transform: scale(0.99);
 }
 
-.ecall-browser-tile:focus-visible {
+.pai-browser-tile:focus-visible {
   outline: 2px solid color-mix(in oklab, var(--color-primary) 50%, transparent);
   outline-offset: 1px;
 }

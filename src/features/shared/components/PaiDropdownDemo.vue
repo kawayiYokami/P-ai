@@ -10,7 +10,7 @@
     <div class="h-[50vh]"></div>
 
     <div class="flex flex-wrap items-center gap-2">
-      <EcallDropdown
+      <PaiDropdown
         v-model="open.bottom"
         teleport
         placement="auto"
@@ -27,9 +27,9 @@
             </li>
           </ul>
         </template>
-      </EcallDropdown>
+      </PaiDropdown>
 
-      <EcallDropdown
+      <PaiDropdown
         v-model="open.corner"
         teleport
         placement="auto"
@@ -46,9 +46,9 @@
             </li>
           </ul>
         </template>
-      </EcallDropdown>
+      </PaiDropdown>
 
-      <EcallDropdown
+      <PaiDropdown
         v-model="open.top"
         teleport
         placement="top"
@@ -65,9 +65,9 @@
             </li>
           </ul>
         </template>
-      </EcallDropdown>
+      </PaiDropdown>
 
-      <EcallDropdown
+      <PaiDropdown
         v-model="open.long"
         teleport
         placement="auto"
@@ -86,9 +86,9 @@
             </ul>
           </OverlayScrollArea>
         </template>
-      </EcallDropdown>
+      </PaiDropdown>
 
-      <EcallDropdown :model-value="true" panel-class="w-52">
+      <PaiDropdown :model-value="true" panel-class="w-52">
         <template #trigger>
           <span class="btn btn-sm btn-ghost">内联（不 teleport）</span>
         </template>
@@ -99,7 +99,7 @@
             </li>
           </ul>
         </template>
-      </EcallDropdown>
+      </PaiDropdown>
     </div>
 
     <p class="mt-2 text-xs text-base-content/50">最近选中：{{ lastPick || '（还没选）' }}</p>
@@ -111,7 +111,7 @@
 
 <script setup lang="ts">
 import { reactive, ref } from "vue";
-import EcallDropdown from "./EcallDropdown.vue";
+import PaiDropdown from "./PaiDropdown.vue";
 import OverlayScrollArea from "./OverlayScrollArea.vue";
 
 const open = reactive({ bottom: false, corner: false, top: false, long: false });

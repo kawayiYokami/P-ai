@@ -71,9 +71,9 @@ async function mountItem(block: ChatMessageBlock) {
   return {
     container,
     /** 名字右侧那处状态胶囊：本次改动后 assistant 气泡里应当彻底不存在 */
-    headerStatus: () => container.querySelector(".ecall-chat-bubble-streaming-meta, .ecall-chat-bubble-meta"),
-    /** 第二行（自绘按钮里的状态胶囊）的文案：组件已从 details/summary 换成 .ecall-status-capsule */
-    secondLine: () => String(container.querySelector(".ecall-status-capsule")?.textContent || "").replace(/\s+/g, " ").trim(),
+    headerStatus: () => container.querySelector(".pai-chat-bubble-streaming-meta, .pai-chat-bubble-meta"),
+    /** 第二行（自绘按钮里的状态胶囊）的文案：组件已从 details/summary 换成 .pai-status-capsule */
+    secondLine: () => String(container.querySelector(".pai-status-capsule")?.textContent || "").replace(/\s+/g, " ").trim(),
     unmount: () => {
       app.unmount();
       container.remove();
@@ -103,7 +103,7 @@ describe("ChatMessageItem 第二行更新条", () => {
     const view = await mountItem(assistantBlock({ activityReasoningCharCount: 1365 }));
     mounted.push(view);
 
-    expect(view.container.querySelector(".ecall-chat-bubble-streaming-meta"), "名字右侧不该有流式胶囊").toBeNull();
+    expect(view.container.querySelector(".pai-chat-bubble-streaming-meta"), "名字右侧不该有流式胶囊").toBeNull();
     expect(view.secondLine()).toContain(i18n.global.t("chat.messageItem.thought"));
     expect(view.secondLine()).not.toContain(i18n.global.t("chat.statusThinking"));
   });
@@ -156,7 +156,7 @@ describe("ChatMessageItem 第二行更新条", () => {
       const done = await mountItem(assistantBlock({ createdAt }));
       mounted.push(done);
 
-      const footer = done.container.querySelector(".ecall-chat-bubble-footer");
+      const footer = done.container.querySelector(".pai-chat-bubble-footer");
       expect(footer, "时间要落在 footer 槽（承载隐身规则的那个容器）里").not.toBeNull();
       expect(String(footer!.textContent || "")).toContain(formatIsoToLocalDateTime(createdAt, ""));
       expect(done.headerStatus(), "名字右侧不再承载时间/状态").toBeNull();
@@ -167,7 +167,7 @@ describe("ChatMessageItem 第二行更新条", () => {
       }));
       mounted.push(streaming);
       expect(streaming.headerStatus(), "流式中名字右侧不显示任何状态").toBeNull();
-      expect(streaming.container.querySelector(".ecall-chat-bubble-footer"), "流式中没有 footer").toBeNull();
+      expect(streaming.container.querySelector(".pai-chat-bubble-footer"), "流式中没有 footer").toBeNull();
     } finally {
       chatTimeDisplayMode.value = previousMode;
     }
@@ -175,9 +175,9 @@ describe("ChatMessageItem 第二行更新条", () => {
     // 隐身契约在 happy-dom 里没有 computed style（SFC 样式不注入，且 :hover 状态不参与
     // 计算），所以直接咬组件样式里的规则原文：基础规则 opacity: 0，悬停/聚焦置 1。
     // 真实观感由隔离实例截图验，不靠这条断言。
-    expect(CHAT_BUBBLE_SHELL_SOURCE).toMatch(/\.ecall-chat-bubble-footer \{[^}]*opacity: 0;/);
+    expect(CHAT_BUBBLE_SHELL_SOURCE).toMatch(/\.pai-chat-bubble-footer \{[^}]*opacity: 0;/);
     expect(CHAT_BUBBLE_SHELL_SOURCE).toMatch(
-      /\.ecall-chat-bubble-shell:hover \.ecall-chat-bubble-footer,\s*\.ecall-chat-bubble-footer:has\(:focus-visible\) \{[^}]*opacity: 1;/,
+      /\.pai-chat-bubble-shell:hover \.pai-chat-bubble-footer,\s*\.pai-chat-bubble-footer:has\(:focus-visible\) \{[^}]*opacity: 1;/,
     );
   });
 });

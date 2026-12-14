@@ -449,7 +449,7 @@ function handleReject() {
               {{ questionNavLabel(entry.item, entry.index) }}
             </span>
             <AppMarkdownRenderer
-              class="ecall-markdown-content min-w-0 flex-1 truncate text-xs font-medium leading-5"
+              class="pai-markdown-content min-w-0 flex-1 truncate text-xs font-medium leading-5"
               :text="displayTitle(entry.item)"
               :is-dark="markdownIsDark"
               variant="document"
@@ -457,7 +457,7 @@ function handleReject() {
           </div>
           <div class="rounded-box bg-base-200 px-3 py-2">
             <AppMarkdownRenderer
-              class="ecall-markdown-content text-xs leading-5"
+              class="pai-markdown-content text-xs leading-5"
               :text="answerText(entry)"
               :is-dark="markdownIsDark"
               variant="document"
@@ -547,7 +547,7 @@ function handleReject() {
         <div class="flex items-start gap-2">
           <span class="shrink-0 text-xs font-semibold leading-5 tabular-nums">{{ questionNavLabel(currentItem, currentIndex) }}.</span>
           <AppMarkdownRenderer
-            class="ecall-markdown-content min-w-0 flex-1 text-xs font-semibold leading-5"
+            class="pai-markdown-content min-w-0 flex-1 text-xs font-semibold leading-5"
             :text="displayTitle(currentItem)"
             :is-dark="markdownIsDark"
             variant="document"
@@ -574,7 +574,7 @@ function handleReject() {
 
         <AppMarkdownRenderer
           v-if="currentItem.description"
-          class="ecall-markdown-content text-xs leading-5 text-base-content/60"
+          class="pai-markdown-content text-xs leading-5 text-base-content/60"
           :text="currentItem.description"
           :is-dark="markdownIsDark"
           variant="document"
@@ -609,7 +609,7 @@ function handleReject() {
           <button
             v-if="opt.kind === 'direct'"
             type="button"
-            class="btn btn-sm ecall-question-option w-full justify-start gap-2 whitespace-normal px-3 text-left font-normal leading-5"
+            class="btn btn-sm pai-question-option w-full justify-start gap-2 whitespace-normal px-3 text-left font-normal leading-5"
             :class="optionBtnClass(opt)"
             :disabled="submitting"
             @click="handleOptionSelect(opt)"
@@ -630,7 +630,7 @@ function handleReject() {
             >
             <button
               type="button"
-              class="btn btn-sm ecall-question-option join-item shrink-0 gap-1.5 px-3 font-normal"
+              class="btn btn-sm pai-question-option join-item shrink-0 gap-1.5 px-3 font-normal"
               :class="optionBtnClass(opt)"
               :disabled="submitting"
               @click="handleOptionSelect(opt)"
@@ -646,7 +646,7 @@ function handleReject() {
           <button
             v-if="customAnswerText && !customAnswerEditing"
             type="button"
-            class="btn btn-sm ecall-question-option w-full min-w-0 justify-center gap-1.5 px-3 font-normal btn-primary"
+            class="btn btn-sm pai-question-option w-full min-w-0 justify-center gap-1.5 px-3 font-normal btn-primary"
             :title="customAnswerText"
             :disabled="submitting"
             @click="handleStartCustomAnswer"
@@ -656,7 +656,7 @@ function handleReject() {
           <button
             v-else-if="!customAnswerEditing"
             type="button"
-            class="btn btn-sm ecall-question-option w-full justify-start gap-2 px-3 text-left font-normal"
+            class="btn btn-sm pai-question-option w-full justify-start gap-2 px-3 text-left font-normal"
             :disabled="submitting"
             @click="handleStartCustomAnswer"
           >
@@ -676,7 +676,7 @@ function handleReject() {
             >
             <button
               type="button"
-              class="btn btn-sm ecall-question-option join-item shrink-0 px-3 font-normal btn-primary"
+              class="btn btn-sm pai-question-option join-item shrink-0 px-3 font-normal btn-primary"
               :disabled="submitting"
               @click="handleCustomAnswerConfirm"
             >
@@ -724,11 +724,11 @@ function handleReject() {
 /* 提问卡里的 markdown 只当文字用：document 变体给段落 1em 上下外边距，
    一个单行答案会被顶出 28px 空白，整块卡被撑得又高又散。这里把它归零，
    只有连续段落之间留一点行距。 */
-:deep(.ecall-markdown-content .ecall-md-paragraph) {
+:deep(.pai-markdown-content .pai-md-paragraph) {
   margin-top: 0 !important;
   margin-bottom: 0 !important;
 }
-:deep(.ecall-markdown-content .ecall-md-paragraph + .ecall-md-paragraph) {
+:deep(.pai-markdown-content .pai-md-paragraph + .pai-md-paragraph) {
   margin-top: 0.4em;
 }
 

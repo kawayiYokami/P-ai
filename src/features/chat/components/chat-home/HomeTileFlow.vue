@@ -1,5 +1,5 @@
 <template>
-  <div class="ecall-home-flow">
+  <div class="pai-home-flow">
     <slot />
   </div>
 </template>
@@ -16,40 +16,40 @@
 
 <style scoped>
 /* 固定网格：列宽固定、宽卡跨两格，同一行的卡片自动等高 */
-.ecall-home-flow {
-  --ecall-home-tile: 8.75rem;
+.pai-home-flow {
+  --pai-home-tile: 8.75rem;
   /* 磁贴规范行高（4px 基准网格）：
      上内边距 12px + 标题栏 24px + 标题间距 8px + 4 条标准行（4×28px + 3×2px = 118px）+ 下内边距 12px = 174px → 取 11rem (176px)。
      让 4 行内容卡（工作目录/环境、最近变更、计划等）严丝合缝，不再出现「三行松、四行裁切」。 */
-  --ecall-home-row: 11rem;
+  --pai-home-row: 11rem;
   /* 间距与容器留白由磁贴墙按样式态下发：磁贴留缝留边，网格两者皆 0 */
-  --ecall-home-gap: var(--ecall-home-gap-size, 1rem);
+  --pai-home-gap: var(--pai-home-gap-size, 1rem);
   container-type: inline-size;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(var(--ecall-home-tile), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(var(--pai-home-tile), 1fr));
   /* 行高是硬的：单元多高只由这里决定，内容撑不开它。
      卡片占几行几列由宿主算好传进磁贴，磁贴自己改不了尺寸；
      内容超出就在卡片内部滚动。 */
-  grid-auto-rows: var(--ecall-home-row);
+  grid-auto-rows: var(--pai-home-row);
   grid-auto-flow: dense;
-  gap: var(--ecall-home-gap);
-  padding: var(--ecall-home-wall-pad, 0);
+  gap: var(--pai-home-gap);
+  padding: var(--pai-home-wall-pad, 0);
   align-content: start;
 }
 
 /* 窄容器下（如侧边栏单列时），所有卡统一压成单列，防止横向撑裂。
    网格容器是尺寸语言的宿主，磁贴自己压不算。 */
 @container (max-width: 320px) {
-  :deep(.ecall-home-flow > *) {
+  :deep(.pai-home-flow > *) {
     grid-column: span 1 !important;
   }
 }
 
-.ecall-home-flow > * {
-  animation: ecall-home-card-enter 220ms cubic-bezier(0.2, 0, 0, 1);
+.pai-home-flow > * {
+  animation: pai-home-card-enter 220ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-@keyframes ecall-home-card-enter {
+@keyframes pai-home-card-enter {
   from {
     opacity: 0;
     transform: scale(0.94);
@@ -61,7 +61,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-home-flow > * {
+  .pai-home-flow > * {
     animation: none;
   }
 }

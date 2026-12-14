@@ -119,7 +119,7 @@
               v-if="!fileVariant && tab.badge"
               class="badge badge-xs shrink-0 border-base-300 bg-base-100"
             >{{ tab.badge }}</span>
-            <span class="min-w-0 overflow-hidden whitespace-nowrap font-medium" :class="fileVariant ? 'file-tab-label-fade ecall-fade-right' : 'truncate'">{{ tab.label }}</span>
+            <span class="min-w-0 overflow-hidden whitespace-nowrap font-medium" :class="fileVariant ? 'file-tab-label-fade pai-fade-right' : 'truncate'">{{ tab.label }}</span>
             <!-- 忙碌态：他在跑就把圈转起来。靠标签端部固定一格，标题再长也只截标题，不挤这一格 -->
             <AppLoading
               v-if="!fileVariant && tab.busy"
@@ -150,9 +150,9 @@
       class="flex shrink-0 items-center gap-1"
       data-panel-fixed-controls
     >
-      <!-- 溢出：数字框点开（或悬停展开）项目统一的下拉菜单，毛玻璃、定位、点外部关闭、开合动画都由 EcallDropdown 提供 -->
+      <!-- 溢出：数字框点开（或悬停展开）项目统一的下拉菜单，毛玻璃、定位、点外部关闭、开合动画都由 PaiDropdown 提供 -->
       <div v-if="hasOverflow" class="flex shrink-0 items-center">
-        <EcallDropdown
+        <PaiDropdown
           v-model="overflowPanelOpen"
           :open-on-hover="openMoreOnHover"
           teleport
@@ -194,7 +194,7 @@
               </div>
             </OverlayScrollArea>
           </div>
-        </EcallDropdown>
+        </PaiDropdown>
       </div>
 
       <slot v-if="$slots.tabTrailing" name="tabTrailing" />
@@ -265,7 +265,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRef, watch } fro
 import { useI18n } from "vue-i18n";
 import AppIcon from "./AppIcon.vue";
 import AppLoading from "./AppLoading.vue";
-import EcallDropdown from "./EcallDropdown.vue";
+import PaiDropdown from "./PaiDropdown.vue";
 import OverlayScrollArea from "./OverlayScrollArea.vue";
 import PanelTabOverflowRow from "./PanelTabOverflowRow.vue";
 import { usePanelTabOverflow } from "../composables/use-panel-tab-overflow";
@@ -324,11 +324,11 @@ const tabListHostRef = ref<HTMLElement | null>(null);
 const hostWidth = ref(0);
 /**
  * 溢出下拉菜单：点数字框后在它下方展开，尺寸、定位、点外部关闭、开合动画都交给
- * 项目统一的 EcallDropdown（毛玻璃 + rounded-box + shadow-xl）。
+ * 项目统一的 PaiDropdown（毛玻璃 + rounded-box + shadow-xl）。
  * 这里只管菜单里放什么，以及菜单能长多高。
  */
 const overflowPanelOpen = ref(false);
-/** 菜单高度上限：EcallDropdown 会再按视口剩余空间收敛，所以这里给宽一点即可 */
+/** 菜单高度上限：PaiDropdown 会再按视口剩余空间收敛，所以这里给宽一点即可 */
 const overflowMenuMaxHeight = 760;
 const closeMenu = ref<{ key: string; x: number; y: number } | null>(null);
 let longPressTimer: ReturnType<typeof setTimeout> | null = null;
@@ -594,7 +594,7 @@ function closeMenuOtherTabs() {
 }
 
 function closeFloatingMenu() {
-  // 溢出菜单由 EcallDropdown 自己处理「点外部关闭」，这里只管标签右键菜单
+  // 溢出菜单由 PaiDropdown 自己处理「点外部关闭」，这里只管标签右键菜单
   closeMenu.value = null;
 }
 

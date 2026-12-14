@@ -1,28 +1,28 @@
 <template>
-  <div class="ecall-plain-markdown-markdown">
+  <div class="pai-plain-markdown-markdown">
     <template v-for="(block, index) in blocks" :key="`${block.type}-${index}-${block.key}`">
       <component
         :is="headingTag(block.level)"
         v-if="block.type === 'heading'"
-        class="ecall-plain-markdown-heading"
+        class="pai-plain-markdown-heading"
       >
         <InlineText :text="block.text" />
       </component>
-      <blockquote v-else-if="block.type === 'quote'" class="ecall-plain-markdown-quote">
+      <blockquote v-else-if="block.type === 'quote'" class="pai-plain-markdown-quote">
         <InlineText :text="block.text" />
       </blockquote>
-      <ul v-else-if="block.type === 'list' && !block.ordered" class="ecall-plain-markdown-list">
+      <ul v-else-if="block.type === 'list' && !block.ordered" class="pai-plain-markdown-list">
         <li v-for="(item, itemIndex) in block.items" :key="`${index}-${itemIndex}`">
           <InlineText :text="item" />
         </li>
       </ul>
-      <ol v-else-if="block.type === 'list'" class="ecall-plain-markdown-list">
+      <ol v-else-if="block.type === 'list'" class="pai-plain-markdown-list">
         <li v-for="(item, itemIndex) in block.items" :key="`${index}-${itemIndex}`">
           <InlineText :text="item" />
         </li>
       </ol>
-      <div v-else-if="block.type === 'table'" class="ecall-plain-markdown-table-wrap">
-        <table class="ecall-plain-markdown-table">
+      <div v-else-if="block.type === 'table'" class="pai-plain-markdown-table-wrap">
+        <table class="pai-plain-markdown-table">
           <thead>
             <tr>
               <th v-for="(cell, cellIndex) in block.headers" :key="`${index}-h-${cellIndex}`">
@@ -39,11 +39,11 @@
           </tbody>
         </table>
       </div>
-      <div v-else-if="block.type === 'code'" class="ecall-plain-markdown-code-wrap">
-        <div class="ecall-plain-markdown-code-actions">
+      <div v-else-if="block.type === 'code'" class="pai-plain-markdown-code-wrap">
+        <div class="pai-plain-markdown-code-actions">
           <button
             type="button"
-            class="ecall-plain-markdown-expand"
+            class="pai-plain-markdown-expand"
             :title="t('common.expand')"
             @click="openPreview(block)"
           >
@@ -51,17 +51,17 @@
           </button>
           <button
             type="button"
-            class="ecall-plain-markdown-copy"
+            class="pai-plain-markdown-copy"
             :title="copyFailedCodeKey === block.key ? t('chat.copyFailed') : (copiedCodeKey === block.key ? '已复制' : '复制代码')"
             @click="copyCodeBlock(block.key, block.text)"
           >
             {{ copyFailedCodeKey === block.key ? t("chat.copyFailed") : (copiedCodeKey === block.key ? "已复制" : "复制") }}
           </button>
         </div>
-        <pre class="ecall-plain-markdown-code"><code>{{ block.text }}</code></pre>
+        <pre class="pai-plain-markdown-code"><code>{{ block.text }}</code></pre>
       </div>
-      <hr v-else-if="block.type === 'hr'" class="ecall-plain-markdown-hr" />
-      <p v-else class="ecall-plain-markdown-paragraph">
+      <hr v-else-if="block.type === 'hr'" class="pai-plain-markdown-hr" />
+      <p v-else class="pai-plain-markdown-paragraph">
         <InlineText :text="block.text" />
       </p>
     </template>
@@ -157,28 +157,28 @@ const InlineText = defineComponent({
   setup(inlineProps) {
     return () => parseInlineSegments(inlineProps.text).map((segment, index) => {
       if (segment.type === "code") {
-        return h("code", { key: `code-${index}`, class: "ecall-plain-markdown-inline-code" }, segment.text);
+        return h("code", { key: `code-${index}`, class: "pai-plain-markdown-inline-code" }, segment.text);
       }
       if (segment.type === "link") {
         return h("a", {
           key: `link-${index}`,
           href: segment.href,
-          class: "ecall-plain-markdown-link",
+          class: "pai-plain-markdown-link",
         }, segment.text);
       }
       if (segment.type === "strong") {
-        return h("strong", { key: `strong-${index}`, class: "ecall-plain-markdown-strong" }, renderInlineSegments(segment.children, `strong-${index}`));
+        return h("strong", { key: `strong-${index}`, class: "pai-plain-markdown-strong" }, renderInlineSegments(segment.children, `strong-${index}`));
       }
       if (segment.type === "em") {
-        return h("em", { key: `em-${index}`, class: "ecall-plain-markdown-em" }, renderInlineSegments(segment.children, `em-${index}`));
+        return h("em", { key: `em-${index}`, class: "pai-plain-markdown-em" }, renderInlineSegments(segment.children, `em-${index}`));
       }
       if (segment.type === "strongEm") {
-        return h("strong", { key: `strong-em-${index}`, class: "ecall-plain-markdown-strong" }, [
-          h("em", { class: "ecall-plain-markdown-em" }, renderInlineSegments(segment.children, `strong-em-${index}`)),
+        return h("strong", { key: `strong-em-${index}`, class: "pai-plain-markdown-strong" }, [
+          h("em", { class: "pai-plain-markdown-em" }, renderInlineSegments(segment.children, `strong-em-${index}`)),
         ]);
       }
       if (segment.type === "delete") {
-        return h("del", { key: `delete-${index}`, class: "ecall-plain-markdown-delete" }, renderInlineSegments(segment.children, `delete-${index}`));
+        return h("del", { key: `delete-${index}`, class: "pai-plain-markdown-delete" }, renderInlineSegments(segment.children, `delete-${index}`));
       }
       return segment.text;
     });
@@ -379,28 +379,28 @@ function pushTextSegment(segments: InlineSegment[], text: string) {
 function renderInlineSegments(segments: InlineSegment[], keyPrefix: string): VNodeChild[] {
   return segments.map((segment, index) => {
     if (segment.type === "code") {
-      return h("code", { key: `${keyPrefix}-code-${index}`, class: "ecall-plain-markdown-inline-code" }, segment.text);
+      return h("code", { key: `${keyPrefix}-code-${index}`, class: "pai-plain-markdown-inline-code" }, segment.text);
     }
     if (segment.type === "link") {
       return h("a", {
         key: `${keyPrefix}-link-${index}`,
         href: segment.href,
-        class: "ecall-plain-markdown-link",
+        class: "pai-plain-markdown-link",
       }, segment.text);
     }
     if (segment.type === "strong") {
-      return h("strong", { key: `${keyPrefix}-strong-${index}`, class: "ecall-plain-markdown-strong" }, renderInlineSegments(segment.children, `${keyPrefix}-strong-${index}`));
+      return h("strong", { key: `${keyPrefix}-strong-${index}`, class: "pai-plain-markdown-strong" }, renderInlineSegments(segment.children, `${keyPrefix}-strong-${index}`));
     }
     if (segment.type === "em") {
-      return h("em", { key: `${keyPrefix}-em-${index}`, class: "ecall-plain-markdown-em" }, renderInlineSegments(segment.children, `${keyPrefix}-em-${index}`));
+      return h("em", { key: `${keyPrefix}-em-${index}`, class: "pai-plain-markdown-em" }, renderInlineSegments(segment.children, `${keyPrefix}-em-${index}`));
     }
     if (segment.type === "strongEm") {
-      return h("strong", { key: `${keyPrefix}-strong-em-${index}`, class: "ecall-plain-markdown-strong" }, [
-        h("em", { class: "ecall-plain-markdown-em" }, renderInlineSegments(segment.children, `${keyPrefix}-strong-em-${index}`)),
+      return h("strong", { key: `${keyPrefix}-strong-em-${index}`, class: "pai-plain-markdown-strong" }, [
+        h("em", { class: "pai-plain-markdown-em" }, renderInlineSegments(segment.children, `${keyPrefix}-strong-em-${index}`)),
       ]);
     }
     if (segment.type === "delete") {
-      return h("del", { key: `${keyPrefix}-delete-${index}`, class: "ecall-plain-markdown-delete" }, renderInlineSegments(segment.children, `${keyPrefix}-delete-${index}`));
+      return h("del", { key: `${keyPrefix}-delete-${index}`, class: "pai-plain-markdown-delete" }, renderInlineSegments(segment.children, `${keyPrefix}-delete-${index}`));
     }
     return segment.text;
   });
@@ -543,86 +543,86 @@ function findNextInlineMarker(
 </script>
 
 <style scoped>
-.ecall-plain-markdown-markdown {
+.pai-plain-markdown-markdown {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
   font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
   line-height: 1.5;
-  font-weight: var(--ecall-md-body-weight-setting, var(--app-font-weight, 400));
-  font-variation-settings: "wght" var(--ecall-md-body-weight-setting, var(--app-font-weight, 400));
+  font-weight: var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
+  font-variation-settings: "wght" var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
 }
 
-.ecall-plain-markdown-heading,
-.ecall-plain-markdown-paragraph,
-.ecall-plain-markdown-quote,
-.ecall-plain-markdown-list,
-.ecall-plain-markdown-code {
+.pai-plain-markdown-heading,
+.pai-plain-markdown-paragraph,
+.pai-plain-markdown-quote,
+.pai-plain-markdown-list,
+.pai-plain-markdown-code {
   margin: 0.25rem 0;
 }
 
-.ecall-plain-markdown-markdown > :first-child {
+.pai-plain-markdown-markdown > :first-child {
   margin-top: 0;
 }
 
-.ecall-plain-markdown-markdown > :last-child {
+.pai-plain-markdown-markdown > :last-child {
   margin-bottom: 0;
 }
 
-.ecall-plain-markdown-heading {
-  font-weight: var(--ecall-md-heading-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-heading-weight-setting, var(--app-font-strong-weight, 600));
+.pai-plain-markdown-heading {
+  font-weight: var(--pai-md-heading-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-heading-weight-setting, var(--app-font-strong-weight, 600));
   line-height: 1.45;
 }
 
-h1.ecall-plain-markdown-heading {
+h1.pai-plain-markdown-heading {
   font-size: var(--app-text-markdown-heading-1-size);
 }
 
-h2.ecall-plain-markdown-heading {
+h2.pai-plain-markdown-heading {
   font-size: var(--app-text-markdown-heading-2-size);
 }
 
-h3.ecall-plain-markdown-heading {
+h3.pai-plain-markdown-heading {
   font-size: var(--app-text-markdown-heading-3-size);
 }
 
-h4.ecall-plain-markdown-heading {
+h4.pai-plain-markdown-heading {
   font-size: var(--app-text-markdown-heading-4-size);
 }
 
-.ecall-plain-markdown-paragraph {
+.pai-plain-markdown-paragraph {
   white-space: pre-wrap;
 }
 
-.ecall-plain-markdown-quote {
+.pai-plain-markdown-quote {
   border-left: 2px solid color-mix(in srgb, currentColor 22%, transparent);
   padding-left: 0.68rem;
   color: color-mix(in srgb, currentColor 82%, transparent);
   white-space: pre-wrap;
 }
 
-.ecall-plain-markdown-list {
+.pai-plain-markdown-list {
   padding-left: 0.85rem;
 }
 
-.ecall-plain-markdown-list li {
+.pai-plain-markdown-list li {
   margin: 0.12rem 0;
   padding-left: 0;
 }
 
-ol.ecall-plain-markdown-list {
+ol.pai-plain-markdown-list {
   list-style: decimal;
 }
 
-.ecall-plain-markdown-table-wrap {
+.pai-plain-markdown-table-wrap {
   max-width: 100%;
   overflow-x: auto;
   margin: 0.35rem 0;
 }
 
-.ecall-plain-markdown-table {
+.pai-plain-markdown-table {
   width: max-content;
   min-width: 100%;
   border-collapse: collapse;
@@ -630,26 +630,26 @@ ol.ecall-plain-markdown-list {
   line-height: 1.45;
 }
 
-.ecall-plain-markdown-table th,
-.ecall-plain-markdown-table td {
+.pai-plain-markdown-table th,
+.pai-plain-markdown-table td {
   border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
   padding: 0.32rem 0.48rem;
   text-align: left;
   vertical-align: top;
 }
 
-.ecall-plain-markdown-table th {
-  font-weight: var(--ecall-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
+.pai-plain-markdown-table th {
+  font-weight: var(--pai-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
   background: color-mix(in srgb, currentColor 7%, transparent);
 }
 
-.ecall-plain-markdown-code-wrap {
+.pai-plain-markdown-code-wrap {
   position: relative;
   margin: 0.25rem 0;
 }
 
-.ecall-plain-markdown-code {
+.pai-plain-markdown-code {
   max-width: 100%;
   overflow-x: auto;
   border-radius: 0.4rem;
@@ -657,13 +657,13 @@ ol.ecall-plain-markdown-list {
   padding: 1.8rem 0.65rem 0.55rem;
   white-space: pre;
   font-family: var(--app-code-font-family);
-  font-weight: var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
-  font-variation-settings: "wght" var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-weight: var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-variation-settings: "wght" var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
   font-size: var(--app-text-xs-size);
   line-height: 1.45;
 }
 
-.ecall-plain-markdown-code-actions {
+.pai-plain-markdown-code-actions {
   position: absolute;
   right: 0.4rem;
   top: 0.35rem;
@@ -673,8 +673,8 @@ ol.ecall-plain-markdown-list {
   gap: 0.25rem;
 }
 
-.ecall-plain-markdown-expand,
-.ecall-plain-markdown-copy {
+.pai-plain-markdown-expand,
+.pai-plain-markdown-copy {
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
   border-radius: 0.3rem;
   background: color-mix(in srgb, currentColor 8%, var(--color-base-100, transparent));
@@ -684,20 +684,20 @@ ol.ecall-plain-markdown-list {
   color: color-mix(in srgb, currentColor 78%, transparent);
 }
 
-.ecall-plain-markdown-expand {
+.pai-plain-markdown-expand {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0.18rem;
 }
 
-.ecall-plain-markdown-expand:hover,
-.ecall-plain-markdown-copy:hover {
+.pai-plain-markdown-expand:hover,
+.pai-plain-markdown-copy:hover {
   background: color-mix(in srgb, currentColor 13%, var(--color-base-100, transparent));
   color: currentColor;
 }
 
-.ecall-plain-markdown-code code {
+.pai-plain-markdown-code code {
   border: 0 !important;
   background: transparent !important;
   box-shadow: none !important;
@@ -706,39 +706,39 @@ ol.ecall-plain-markdown-list {
   font: inherit;
 }
 
-.ecall-plain-markdown-inline-code {
+.pai-plain-markdown-inline-code {
   border-radius: 0.28rem;
-  color: var(--ecall-md-inline-code-color);
+  color: var(--pai-md-inline-code-color);
   background: transparent;
   padding: 0.08rem 0.28rem;
   font-family: var(--app-code-font-family);
-  font-weight: var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
-  font-variation-settings: "wght" var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-weight: var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-variation-settings: "wght" var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
   font-size: var(--app-text-xs-size);
 }
 
-.ecall-plain-markdown-link {
-  color: var(--ecall-md-link-color);
+.pai-plain-markdown-link {
+  color: var(--pai-md-link-color);
   text-decoration: underline;
   text-decoration-thickness: 0.08em;
   text-underline-offset: 0.18em;
 }
 
-.ecall-plain-markdown-strong {
-  font-weight: var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+.pai-plain-markdown-strong {
+  font-weight: var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
 }
 
-.ecall-plain-markdown-em {
+.pai-plain-markdown-em {
   font-style: italic;
 }
 
-.ecall-plain-markdown-delete {
+.pai-plain-markdown-delete {
   text-decoration: line-through;
   color: color-mix(in srgb, currentColor 76%, transparent);
 }
 
-.ecall-plain-markdown-hr {
+.pai-plain-markdown-hr {
   margin: 0.65rem 0;
   border: 0;
   border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);

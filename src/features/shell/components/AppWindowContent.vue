@@ -298,7 +298,7 @@
           <div class="flex h-full min-h-0 w-full flex-col">
             <ConversationView
               v-if="sideChatPanelConversationId"
-              class="ecall-panel-enter min-h-0 flex-1"
+              class="pai-panel-enter min-h-0 flex-1"
               :subscription-slot="sideChatSubscriptionSlot"
               :conversation-id="sideChatPanelConversationId"
               :external-agent-ids="externalAgentIds"
@@ -362,7 +362,7 @@
           <div class="flex h-full min-h-0 w-full flex-col">
             <ConversationView
               v-if="teamMemberPanelConversationId"
-              class="ecall-panel-enter min-h-0 flex-1"
+              class="pai-panel-enter min-h-0 flex-1"
               :subscription-slot="teamMemberSubscriptionSlot"
               :conversation-id="teamMemberPanelConversationId"
               :external-agent-ids="externalAgentIds"

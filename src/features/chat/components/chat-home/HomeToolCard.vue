@@ -9,7 +9,7 @@
     @select="emit('open')"
   >
     <template #trailing>
-      <span class="ecall-home-num shrink-0 text-xs text-base-content/45">{{ t("chat.homePanel.toolChangedFiles", { n: totalFileCount }) }}</span>
+      <span class="pai-home-num shrink-0 text-xs text-base-content/45">{{ t("chat.homePanel.toolChangedFiles", { n: totalFileCount }) }}</span>
     </template>
     <ul v-if="visibleFiles.length" class="flex w-full flex-col gap-0.5 text-xs">
       <li
@@ -18,9 +18,9 @@
         class="flex h-7 min-w-0 items-center gap-2"
         :title="file.path"
       >
-        <span class="ecall-home-num w-6 shrink-0 text-center font-mono text-base-content/40">{{ index + 1 }}</span>
+        <span class="pai-home-num w-6 shrink-0 text-center font-mono text-base-content/40">{{ index + 1 }}</span>
         <span class="min-w-0 flex-1 truncate text-base-content/85">{{ file.label }}</span>
-        <span class="ecall-home-num shrink-0 font-mono text-xs">
+        <span class="pai-home-num shrink-0 font-mono text-xs">
           <span class="text-success">+{{ file.added }}</span>
           <span class="ml-1 text-error">-{{ file.deleted }}</span>
         </span>
@@ -102,7 +102,7 @@ function baseName(path: string): string {
 </script>
 
 <style scoped>
-.ecall-home-num {
+.pai-home-num {
   font-variant-numeric: tabular-nums;
 }
 </style>

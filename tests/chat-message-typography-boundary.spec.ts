@@ -20,23 +20,23 @@ describe("聊天消息字号边界", () => {
   it("用户、助手和所有 Markdown 路径只使用统一消息字号变量", () => {
     expectRuleUsesMessageTextSize(
       "src/features/chat/components/ChatBubbleShell.vue",
-      ".ecall-chat-bubble-surface",
+      ".pai-chat-bubble-surface",
     );
     expectRuleUsesMessageTextSize(
       "src/features/chat/components/ChatMessageItem.vue",
-      ".ecall-assistant-bubble",
+      ".pai-assistant-bubble",
     );
     expectRuleUsesMessageTextSize(
       "src/features/chat/components/ChatMessageItem.vue",
-      ".assistant-markdown :deep(.ecall-markdown-content)",
+      ".assistant-markdown :deep(.pai-markdown-content)",
     );
     expectRuleUsesMessageTextSize(
       "src/features/chat/components/PlainMarkdownRenderer.vue",
-      ".ecall-plain-markdown-markdown",
+      ".pai-plain-markdown-markdown",
     );
     expectRuleUsesMessageTextSize(
       "src/features/chat/markdown/AppMarkdownRenderer.vue",
-      ".ecall-md-chat",
+      ".pai-md-chat",
     );
   });
 });

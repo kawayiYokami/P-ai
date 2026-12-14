@@ -2,7 +2,7 @@
   <div class="flex w-full flex-col gap-2">
     <!-- 文件 + 分支/worktree 同排居中：超宽自动折行居中 -->
     <div class="flex w-full flex-wrap items-center justify-center gap-2">
-      <EcallDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" root-class="min-w-[180px] flex-1" panel-class="w-full">
+      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" root-class="min-w-[180px] flex-1" panel-class="w-full">
         <template #trigger="{ toggle, open }">
           <div class="flex h-9 w-full items-center gap-1 rounded-field border border-base-content/10 bg-base-100 pl-3.5 pr-1">
             <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
@@ -81,7 +81,7 @@
             </button>
           </div>
         </template>
-      </EcallDropdown>
+      </PaiDropdown>
 
       <!-- 工作树与分支一体化双段胶囊：非 git 目录或远程联系人会话整块不渲染 -->
       <div
@@ -89,7 +89,7 @@
         class="flex h-9 shrink-0 items-stretch overflow-hidden rounded-field border border-base-content/10 bg-base-100 transition-colors"
       >
         <!-- 左段：工作树下拉 -->
-        <EcallDropdown
+        <PaiDropdown
           v-model="worktreeDropdownOpen"
           :disabled="worktreeEntries.length === 0 && !selectedWorktreePath"
           :teleport="dropdownTeleport"
@@ -152,13 +152,13 @@
               </button>
             </OverlayScrollArea>
           </template>
-        </EcallDropdown>
+        </PaiDropdown>
 
         <!-- 中间细分割线 -->
         <div class="my-auto h-4 w-px bg-base-content/15 shrink-0" />
 
         <!-- 右段：分支下拉 -->
-        <EcallDropdown
+        <PaiDropdown
           v-model="branchDropdownOpen"
           :disabled="branchSwitchLocked || (branchEntries.length === 0 && !selectedBranch && !isCurrentHeadDetached)"
           :teleport="dropdownTeleport"
@@ -230,7 +230,7 @@
               <div v-else class="px-2 py-2 text-xs opacity-50">{{ t("gitPanel.noBranches") }}</div>
             </OverlayScrollArea>
           </template>
-        </EcallDropdown>
+        </PaiDropdown>
       </div>
 
     </div>
@@ -339,7 +339,7 @@
             </div>
             <div class="flex flex-col gap-1">
               <span class="text-xs text-base-content/60">{{ t(newWorktreeBranchLabelKey) }}</span>
-              <EcallDropdown
+              <PaiDropdown
                 v-model="newWorktreeBaseOpen"
                 :teleport="dropdownTeleport"
                 :teleport-to="dropdownTeleportTo"
@@ -369,7 +369,7 @@
                     />
                   </OverlayScrollArea>
                 </template>
-              </EcallDropdown>
+              </PaiDropdown>
             </div>
             <label class="flex flex-col gap-1">
               <span class="text-xs text-base-content/60">{{ t("chat.worktreeNewName") }}</span>
@@ -410,7 +410,7 @@
 import { computed, nextTick, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "./AppIcon.vue";
-import EcallDropdown from "./EcallDropdown.vue";
+import PaiDropdown from "./PaiDropdown.vue";
 import OverlayScrollArea from "./OverlayScrollArea.vue";
 import WorkspaceDirectoryPickerDialog from "./WorkspaceDirectoryPickerDialog.vue";
 import GitBranchPicker from "../../file-reader/components/GitBranchPicker.vue";

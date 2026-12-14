@@ -2,7 +2,7 @@
   <div
     :data-system-notice-id="noticeId"
     :class="[
-      'ecall-system-notice-row min-w-0 py-0.5',
+      'pai-system-notice-row min-w-0 py-0.5',
       assistantBubbleBackgroundEnabled ? 'px-5' : 'px-8',
     ]"
   >
@@ -20,26 +20,26 @@
       <span class="min-w-0 truncate font-medium">{{ headerLabel }}</span>
       <AppIcon
         name="chevron-right"
-        class="ecall-system-notice-chevron h-3 w-3 shrink-0 opacity-50 transition-transform duration-150 group-hover:opacity-85"
+        class="pai-system-notice-chevron h-3 w-3 shrink-0 opacity-50 transition-transform duration-150 group-hover:opacity-85"
         :class="{ 'rotate-90 opacity-85': expanded }"
         aria-hidden="true"
       />
     </button>
 
     <div
-      class="ecall-system-notice-collapse"
+      class="pai-system-notice-collapse"
       :class="{ 'is-open': expanded }"
       :inert="!expanded || undefined"
       @transitionend="onCollapseTransitionEnd"
     >
-      <div class="ecall-system-notice-collapse-inner">
+      <div class="pai-system-notice-collapse-inner">
         <div
           v-if="expanded || closing"
           class="mt-1.5 rounded-box border border-base-300 bg-base-100/75 px-3 py-2 text-xs text-base-content/85"
         >
           <AppMarkdownRenderer
             v-if="displayText"
-            class="ecall-markdown-content max-w-none text-xs leading-relaxed text-base-content/85"
+            class="pai-markdown-content max-w-none text-xs leading-relaxed text-base-content/85"
             :text="displayText"
             :is-dark="markdownIsDark"
             :local-image-base-path="currentWorkspaceRootPath"
@@ -202,24 +202,24 @@ async function handleCopy(): Promise<void> {
 </script>
 
 <style scoped>
-.ecall-system-notice-collapse {
+.pai-system-notice-collapse {
   display: grid;
   grid-template-rows: 0fr;
   transition: grid-template-rows 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.ecall-system-notice-collapse.is-open {
+.pai-system-notice-collapse.is-open {
   grid-template-rows: 1fr;
 }
 
-.ecall-system-notice-collapse-inner {
+.pai-system-notice-collapse-inner {
   min-height: 0;
   overflow: clip;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-system-notice-collapse,
-  .ecall-system-notice-chevron {
+  .pai-system-notice-collapse,
+  .pai-system-notice-chevron {
     transition: none;
   }
 }

@@ -16,7 +16,7 @@
       </div>
       <div class="max-h-[min(60vh,34rem)] overflow-y-auto px-4 py-3">
         <AppMarkdownRenderer
-          class="ecall-markdown-content max-w-none text-sm text-base-content/85"
+          class="pai-markdown-content max-w-none text-sm text-base-content/85"
           :text="text"
           :is-dark="isDark"
         />

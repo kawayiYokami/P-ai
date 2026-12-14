@@ -293,7 +293,7 @@
             <AppIcon name="eye" v-else class="h-4 w-4" />
           </button>
         </div>
-        <div class="ecall-panel-enter relative min-h-0 flex-1" @scroll.capture="handleContentScroll">
+        <div class="pai-panel-enter relative min-h-0 flex-1" @scroll.capture="handleContentScroll">
           <div
             ref="contentScroller"
             class="file-reader-content-stage h-full min-h-0 overflow-hidden"
@@ -369,7 +369,7 @@
               @contextmenu.prevent="openActiveFileContextMenu"
             >
               <AppMarkdownRenderer
-                class="ecall-markdown-content max-w-none"
+                class="pai-markdown-content max-w-none"
                 :text="activeMarkdownSource"
                 :is-dark="markdownIsDark"
                 variant="document"
@@ -3627,7 +3627,7 @@ defineExpose({
 .file-reader-content :deep(.markstream-body) {
   max-width: none;
 }
-.file-reader-content :deep(.ecall-markdown-content) {
+.file-reader-content :deep(.pai-markdown-content) {
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
@@ -3636,10 +3636,10 @@ defineExpose({
   font-size: var(--app-text-base-size);
   line-height: 1.65;
 }
-.file-reader-content :deep(.ecall-markdown-content :where(hr,.hr-node)) {
+.file-reader-content :deep(.pai-markdown-content :where(hr,.hr-node)) {
   margin: 0.75rem 0;
 }
-.file-reader-content :deep(.ecall-markdown-content :where(table,.table-node)) {
+.file-reader-content :deep(.pai-markdown-content :where(table,.table-node)) {
   width: 100%;
   font-size: var(--app-text-sm-size);
 }

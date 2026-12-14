@@ -88,7 +88,7 @@ async function mountItem(
 }
 
 const UNIFIED_CARD_CLASSES = [
-  "ecall-message-card",
+  "pai-message-card",
   "rounded-xl",
   "border",
   "border-base-300/80",
@@ -118,20 +118,20 @@ describe("ChatMessageItem 统一消息卡片区（计划卡 / 收尾卡 / TodoCa
       },
     );
 
-    const body = view.container.querySelector(".ecall-chat-bubble-body");
+    const body = view.container.querySelector(".pai-chat-bubble-body");
     expect(body).not.toBeNull();
     const children = Array.from(body!.children);
-    const surfaceIndex = children.findIndex((el) => el.classList.contains("ecall-chat-bubble-surface"));
-    const cardsIndex = children.findIndex((el) => el.classList.contains("ecall-chat-bubble-cards"));
-    const footerIndex = children.findIndex((el) => el.classList.contains("ecall-chat-bubble-footer"));
+    const surfaceIndex = children.findIndex((el) => el.classList.contains("pai-chat-bubble-surface"));
+    const cardsIndex = children.findIndex((el) => el.classList.contains("pai-chat-bubble-cards"));
+    const footerIndex = children.findIndex((el) => el.classList.contains("pai-chat-bubble-footer"));
 
     expect(surfaceIndex).toBeGreaterThanOrEqual(0);
     expect(cardsIndex).toBe(surfaceIndex + 1);
     expect(footerIndex).toBe(cardsIndex + 1);
 
-    const planCard = view.container.querySelector(".ecall-plan-card");
-    const wrapUpCard = view.container.querySelector(".ecall-wrap-up-card");
-    const todoCard = view.container.querySelector(".ecall-todo-card");
+    const planCard = view.container.querySelector(".pai-plan-card");
+    const wrapUpCard = view.container.querySelector(".pai-wrap-up-card");
+    const todoCard = view.container.querySelector(".pai-todo-card");
     expect(planCard).not.toBeNull();
     expect(wrapUpCard).not.toBeNull();
     expect(todoCard).not.toBeNull();
@@ -142,7 +142,7 @@ describe("ChatMessageItem 统一消息卡片区（计划卡 / 收尾卡 / TodoCa
       }
     }
 
-    const planConfirmBtn = planCard!.querySelector<HTMLButtonElement>(".ecall-plan-confirm-action");
+    const planConfirmBtn = planCard!.querySelector<HTMLButtonElement>(".pai-plan-confirm-action");
     expect(planConfirmBtn).not.toBeNull();
     expect(planConfirmBtn!.classList.contains("btn-neutral")).toBe(true);
   });
@@ -151,7 +151,7 @@ describe("ChatMessageItem 统一消息卡片区（计划卡 / 收尾卡 / TodoCa
     const doneView = await mountItem(baseAssistantBlock({ id: "done-1" }), {
       conversationTodos: [{ content: "已完成", status: "completed" }],
     });
-    expect(doneView.container.querySelector(".ecall-todo-card")).toBeNull();
+    expect(doneView.container.querySelector(".pai-todo-card")).toBeNull();
 
     const activeView = await mountItem(baseAssistantBlock({ id: "active-1" }), {
       conversationTodos: [
@@ -160,7 +160,7 @@ describe("ChatMessageItem 统一消息卡片区（计划卡 / 收尾卡 / TodoCa
         { content: "步骤三", status: "pending" },
       ],
     });
-    const todoCard = activeView.container.querySelector(".ecall-todo-card")!;
+    const todoCard = activeView.container.querySelector(".pai-todo-card")!;
     expect(todoCard.querySelector('[role="button"]')).toBeNull();
     expect(todoCard.textContent).toContain("1/3");
     expect(todoCard.textContent).toContain("步骤一");
@@ -169,14 +169,14 @@ describe("ChatMessageItem 统一消息卡片区（计划卡 / 收尾卡 / TodoCa
 
     const rows = Array.from(todoCard.querySelectorAll("li"));
     expect(rows).toHaveLength(3);
-    expect(rows[0]!.querySelector(".ecall-todo-check")).not.toBeNull();
+    expect(rows[0]!.querySelector(".pai-todo-check")).not.toBeNull();
     expect(rows[0]!.querySelector(".loading")).toBeNull();
-    expect(rows[0]!.querySelector(".ecall-todo-pending")).toBeNull();
+    expect(rows[0]!.querySelector(".pai-todo-pending")).toBeNull();
     expect(rows[1]!.querySelector(".loading.loading-spinner")).not.toBeNull();
-    expect(rows[1]!.querySelector(".ecall-todo-check")).toBeNull();
-    expect(rows[1]!.querySelector(".ecall-todo-pending")).toBeNull();
-    expect(rows[2]!.querySelector(".ecall-todo-pending")).not.toBeNull();
-    expect(rows[2]!.querySelector(".ecall-todo-check")).toBeNull();
+    expect(rows[1]!.querySelector(".pai-todo-check")).toBeNull();
+    expect(rows[1]!.querySelector(".pai-todo-pending")).toBeNull();
+    expect(rows[2]!.querySelector(".pai-todo-pending")).not.toBeNull();
+    expect(rows[2]!.querySelector(".pai-todo-check")).toBeNull();
     expect(rows[2]!.querySelector(".loading")).toBeNull();
   });
 });

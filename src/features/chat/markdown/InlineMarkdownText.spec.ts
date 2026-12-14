@@ -14,16 +14,16 @@ async function renderInlineMarkdown(text: string): Promise<string> {
 describe("InlineMarkdownText", () => {
   it("正常长度解析行内 Markdown 格式", async () => {
     const html = await renderInlineMarkdown("这是**加粗**与`代码`");
-    expect(html).toContain("ecall-inline-md-strong");
+    expect(html).toContain("pai-inline-md-strong");
     expect(html).toContain("加粗");
-    expect(html).toContain("ecall-inline-md-code");
+    expect(html).toContain("pai-inline-md-code");
     expect(html).toContain("代码");
   });
 
   it("超长文本不降级，标记照常解析", async () => {
     const longText = "正常前缀 **加粗** " + "测试".repeat(7000);
     const html = await renderInlineMarkdown(longText);
-    expect(html).toContain("ecall-inline-md-strong");
+    expect(html).toContain("pai-inline-md-strong");
     expect(html).toContain("加粗");
   });
 
@@ -35,7 +35,7 @@ describe("InlineMarkdownText", () => {
 
   it("段落空行切成段间距，不渲染成整行空行", async () => {
     const html = await renderInlineMarkdown("甲\n\n乙\n\n\n丙");
-    expect(html).toContain("ecall-inline-md-para-gap");
+    expect(html).toContain("pai-inline-md-para-gap");
     expect(html).not.toContain("<br><br>");
     // 空行不再退化成换行：甲与乙之间不该有 <br>
     expect(html).not.toContain("甲<br>乙");
@@ -44,7 +44,7 @@ describe("InlineMarkdownText", () => {
   it("段内单换行仍渲染成换行", async () => {
     const html = await renderInlineMarkdown("甲\n乙");
     expect(html).toContain("甲<br>乙");
-    expect(html).not.toContain("ecall-inline-md-para-gap");
+    expect(html).not.toContain("pai-inline-md-para-gap");
   });
 
   it("链接、图片、公式不进行内渲染，原样当文本", async () => {
@@ -57,7 +57,7 @@ describe("InlineMarkdownText", () => {
   it("乘号不被当成斜体开标记", async () => {
     const html = await renderInlineMarkdown("2 * 3 = 6，另有 *斜体* 正常生效");
     expect(html).toContain("2 * 3 = 6");
-    expect(html).toContain("ecall-inline-md-em");
+    expect(html).toContain("pai-inline-md-em");
     expect(html).toContain("斜体");
   });
 

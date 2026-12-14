@@ -23,11 +23,11 @@
       >{{ unreadCount > 99 ? "99+" : unreadCount }}</span>
     </span>
     <div
-      class="ecall-home-card flex h-full w-full min-w-0 flex-col gap-2 overflow-hidden px-4 py-3 transition-all duration-150"
+      class="pai-home-card flex h-full w-full min-w-0 flex-col gap-2 overflow-hidden px-4 py-3 transition-all duration-150"
       :class="[
-        layout === 'tile' ? 'ecall-home-card-tile' : '',
+        layout === 'tile' ? 'pai-home-card-tile' : '',
         interactive
-          ? 'ecall-home-card--interactive cursor-pointer active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50'
+          ? 'pai-home-card--interactive cursor-pointer active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50'
           : '',
       ]"
       :role="interactive ? 'button' : undefined"
@@ -37,7 +37,7 @@
       @keydown.space.prevent="handleSelect"
     >
     <template v-if="layout === 'tile'">
-      <span class="ecall-home-card-icon ecall-home-card-icon-tile" :class="toneTileClass">
+      <span class="pai-home-card-icon pai-home-card-icon-tile" :class="toneTileClass">
         <img
           v-if="avatarSrc"
           :src="avatarSrc"
@@ -54,7 +54,7 @@
       <div class="flex h-6 min-w-0 shrink-0 items-center gap-2">
         <!-- 标题行内容可由插槽整体替换：磁贴用它把「图标 + 标题」换成切换按钮 -->
         <slot name="leading">
-          <span class="ecall-home-card-icon shrink-0" :class="toneRowClass">
+          <span class="pai-home-card-icon shrink-0" :class="toneRowClass">
             <img
               v-if="avatarSrc"
               :src="avatarSrc"
@@ -174,25 +174,25 @@ function handleSelect() {
 /* 无缝拼接后卡与卡之间没有缝隙，靠每格右边、下边各一条 1px 内线当网格线：
    相邻两卡共用一条，跨列卡内部不会多出线。
    线色与卡片标题栏的 border-base-300 同源，两处横线在视觉上是一档重量。 */
-.ecall-home-card {
+.pai-home-card {
   /* 卡面、圆角、描边/格线全部由磁贴墙按样式态下发：
      磁贴＝圆角加四周描边，网格＝直角无描边、只留右下格线。
      描边也用 inset 阴影画，切换时不改盒尺寸、内容不跳。 */
-  background-color: var(--ecall-home-card-bg, var(--color-base-100));
+  background-color: var(--pai-home-card-bg, var(--color-base-100));
   /* 卡面渐变由样式态下发（网格态是 45° 的 base-100 → base-100/50）；
      用 background-image 而不是 background，悬停仍能靠 background-color 透出来。 */
-  background-image: var(--ecall-home-card-image, none);
-  border-radius: var(--ecall-home-card-radius, var(--radius-box));
-  box-shadow: var(--ecall-home-card-shadow, none);
+  background-image: var(--pai-home-card-image, none);
+  border-radius: var(--pai-home-card-radius, var(--radius-box));
+  box-shadow: var(--pai-home-card-shadow, none);
 }
 
-.ecall-home-card--interactive:hover {
-  background-color: var(--ecall-home-card-bg-hover, var(--color-base-200));
+.pai-home-card--interactive:hover {
+  background-color: var(--pai-home-card-bg-hover, var(--color-base-200));
   /* 可点磁贴悬停：一圈淡主色描边，压到 1px 半透明，够认出来但不抢眼。 */
   box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--color-primary) 55%, transparent);
 }
 
-.ecall-home-card-icon {
+.pai-home-card-icon {
   display: grid;
   place-items: center;
   width: 1.5rem;
@@ -202,14 +202,14 @@ function handleSelect() {
 }
 
 /* 入口磁贴：整卡居中，图标与标题竖排，不与内容卡的标题行同构 */
-.ecall-home-card-tile {
+.pai-home-card-tile {
   align-items: center;
   justify-content: center;
   text-align: center;
   gap: 0.5rem;
 }
 
-.ecall-home-card-icon-tile {
+.pai-home-card-icon-tile {
   width: 2.25rem;
   height: 2.25rem;
   border-radius: 0.75rem;

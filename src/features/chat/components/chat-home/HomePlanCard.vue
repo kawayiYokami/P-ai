@@ -48,20 +48,20 @@
               />
               <span
                 v-else
-                class="ecall-plan-bullet-empty border border-base-content/30 rounded-xs"
+                class="pai-plan-bullet-empty border border-base-content/30 rounded-xs"
               ></span>
             </span>
             <!-- 编号项 -->
             <span
               v-else-if="item.kind === 'numbered'"
-              class="ecall-home-num w-6 shrink-0 text-center text-2xs font-mono text-base-content/45"
+              class="pai-home-num w-6 shrink-0 text-center text-2xs font-mono text-base-content/45"
             >
               {{ idx + 1 }}.
             </span>
             <!-- 标题或圆点项 -->
             <span v-else class="grid w-6 shrink-0 place-items-center" aria-hidden="true">
               <span
-                class="ecall-plan-dot"
+                class="pai-plan-dot"
                 :class="item.kind === 'heading' ? 'bg-base-content/45' : 'bg-base-content/25'"
               ></span>
             </span>
@@ -212,17 +212,17 @@ watch(
 </script>
 
 <style scoped>
-.ecall-home-num {
+.pai-home-num {
   font-variant-numeric: tabular-nums;
 }
 
-.ecall-plan-dot {
+.pai-plan-dot {
   width: 0.25rem;
   height: 0.25rem;
   border-radius: 9999px;
 }
 
-.ecall-plan-bullet-empty {
+.pai-plan-bullet-empty {
   width: 0.65rem;
   height: 0.65rem;
 }

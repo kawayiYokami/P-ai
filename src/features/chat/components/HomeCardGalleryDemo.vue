@@ -21,7 +21,7 @@
         空态看板
       </label>
     </GalleryControls>
-    <div class="ecall-gallery-wall" :style="{ width: currentPreset.width + 'px' }">
+    <div class="pai-gallery-wall" :style="{ width: currentPreset.width + 'px' }">
       <ChatHomePanel v-bind="activeWallCards" />
     </div>
   </div>
@@ -245,7 +245,7 @@ const activeWallCards = computed(() => (showEmptyState.value ? {} : wallCards));
 </script>
 
 <style scoped>
-.ecall-gallery-wall {
+.pai-gallery-wall {
   max-width: 100%;
   height: 1000px;
   overflow: hidden;

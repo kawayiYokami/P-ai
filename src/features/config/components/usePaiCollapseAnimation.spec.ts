@@ -4,7 +4,7 @@ import {
   animateCollapseLeave,
   cleanupCollapseAnimation,
   hasPendingCollapseAnimation,
-} from "./useEcallCollapseAnimation";
+} from "./usePaiCollapseAnimation";
 
 /** 最小 HTMLElement 替身：只提供动画用到的字段 */
 function fakeElement() {
@@ -36,7 +36,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("useEcallCollapseAnimation 的取消路径", () => {
+describe("usePaiCollapseAnimation 的取消路径", () => {
   it("cleanup 后迟到的 done 不再触发，监听与兜底 timer 一并清掉", () => {
     const el = fakeElement();
     const done = vi.fn();

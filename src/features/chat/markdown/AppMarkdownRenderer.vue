@@ -2,8 +2,8 @@
   <div
     ref="rendererRootRef"
     v-bind="attrs"
-    class="ecall-md-renderer"
-    :class="[isDark ? 'ecall-md-dark' : 'ecall-md-light', variant === 'document' ? 'ecall-md-document' : 'ecall-md-chat']"
+    class="pai-md-renderer"
+    :class="[isDark ? 'pai-md-dark' : 'pai-md-light', variant === 'document' ? 'pai-md-document' : 'pai-md-chat']"
     @click="emit('click', $event)"
   >
     <BlockRenderer
@@ -476,7 +476,7 @@ const BlockRenderer = defineComponent({
       const blockProps = ctx;
       const blockKey = `${block.type}-${block.key}`;
       if (block.type === "heading") {
-        return h(headingTag(block.level), { key: blockKey, class: "ecall-md-heading" }, [
+        return h(headingTag(block.level), { key: blockKey, class: "pai-md-heading" }, [
           h(InlineRenderer, {
             segments: cachedParseInlineSegments(block.text),
             localImageBasePath: blockProps.localImageBasePath,
@@ -489,7 +489,7 @@ const BlockRenderer = defineComponent({
         const isCurrentLast = ctx.isLast;
         const nestedStreaming = blockProps.streaming && isCurrentLast;
         const nestedBlocks = nestedMarkdownBlocks(block.text, nestedStreaming, block.key);
-        return h("blockquote", { key: blockKey, class: "ecall-md-quote" }, [
+        return h("blockquote", { key: blockKey, class: "pai-md-quote" }, [
           h(BlockRenderer, {
             blocks: nestedBlocks,
             isDark: blockProps.isDark,
@@ -504,7 +504,7 @@ const BlockRenderer = defineComponent({
         const tag = block.ordered ? "ol" : "ul";
         return h(tag, {
           key: blockKey,
-          class: block.ordered ? "ecall-md-list ecall-md-list-ordered" : "ecall-md-list",
+          class: block.ordered ? "pai-md-list pai-md-list-ordered" : "pai-md-list",
         }, block.items.map((item, itemIndex) => h("li", {
           key: `${block.key}-${itemIndex}`,
           value: block.ordered && item.value ? item.value : undefined,
@@ -518,8 +518,8 @@ const BlockRenderer = defineComponent({
         ])));
       }
       if (block.type === "table") {
-        return h("div", { key: blockKey, class: "ecall-md-table-wrap" }, [
-          h("table", { class: "ecall-md-table" }, [
+        return h("div", { key: blockKey, class: "pai-md-table-wrap" }, [
+          h("table", { class: "pai-md-table" }, [
             h("thead", [
               h("tr", block.headers.map((cell, ci) => h("th", { key: `${block.key}-h-${ci}` }, [
                 h(InlineRenderer, {
@@ -571,10 +571,10 @@ const BlockRenderer = defineComponent({
         const nestedBlocks = nestedMarkdownBlocks(block.body, nestedStreaming, `${block.key}::body`);
         return h("details", {
           key: blockKey,
-          class: "ecall-md-details",
+          class: "pai-md-details",
           open: block.open || undefined,
         }, [
-          h("summary", { class: "ecall-md-details-summary" }, [
+          h("summary", { class: "pai-md-details-summary" }, [
             h(InlineRenderer, {
               segments: cachedParseInlineSegments(block.summary),
               localImageBasePath: blockProps.localImageBasePath,
@@ -583,7 +583,7 @@ const BlockRenderer = defineComponent({
             }),
           ]),
           block.body
-            ? h("div", { class: "ecall-md-details-body" }, [
+            ? h("div", { class: "pai-md-details-body" }, [
               h(BlockRenderer, {
                 blocks: nestedBlocks,
                 isDark: blockProps.isDark,
@@ -597,11 +597,11 @@ const BlockRenderer = defineComponent({
         ]);
       }
       if (block.type === "footnotes") {
-        return h("section", { key: blockKey, class: "ecall-md-footnotes" }, [
-          h("ol", { class: "ecall-md-footnote-list" }, block.items.map((item) => h("li", {
+        return h("section", { key: blockKey, class: "pai-md-footnotes" }, [
+          h("ol", { class: "pai-md-footnote-list" }, block.items.map((item) => h("li", {
             id: footnoteDomId(item.id),
             key: `${block.key}-${item.id}`,
-            class: ["ecall-md-footnote-item", activeFootnoteId.value === item.id ? "ecall-md-footnote-active" : ""],
+            class: ["pai-md-footnote-item", activeFootnoteId.value === item.id ? "pai-md-footnote-active" : ""],
           }, [
             h(InlineRenderer, {
               segments: cachedParseInlineSegments(item.text),
@@ -613,9 +613,9 @@ const BlockRenderer = defineComponent({
         ]);
       }
       if (block.type === "hr") {
-        return h("hr", { key: blockKey, class: "ecall-md-hr" });
+        return h("hr", { key: blockKey, class: "pai-md-hr" });
       }
-      return h("p", { key: blockKey, class: "ecall-md-paragraph" }, [
+      return h("p", { key: blockKey, class: "pai-md-paragraph" }, [
         h(InlineRenderer, {
           segments: cachedParseInlineSegments(block.text),
           localImageBasePath: blockProps.localImageBasePath,
@@ -658,7 +658,7 @@ function footnoteDomId(rawId: string): string {
     .replace(/[^A-Za-z0-9_-]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 40) || "note";
-  return `ecall-fn-${rendererInstanceId}-${slug}-${stableMarkdownRuntimeKey(id)}`;
+  return `pai-fn-${rendererInstanceId}-${slug}-${stableMarkdownRuntimeKey(id)}`;
 }
 
 function scrollToFootnote(rawId: string) {
@@ -692,12 +692,12 @@ function renderSegments(
           href: "#",
           "data-href": segment.text.trim(),
           "data-inline-code-link": "true",
-          class: "ecall-md-inline-code-link",
+          class: "pai-md-inline-code-link",
           title: segment.text.trim(),
-        }, [h("code", { class: "ecall-md-inline-code" }, segment.text)]));
+        }, [h("code", { class: "pai-md-inline-code" }, segment.text)]));
         continue;
       }
-      nodes.push(h("code", { key: `${keyPrefix}-c-${index}`, class: "ecall-md-inline-code" }, segment.text));
+      nodes.push(h("code", { key: `${keyPrefix}-c-${index}`, class: "pai-md-inline-code" }, segment.text));
       continue;
     }
     if (segment.type === "html_br") {
@@ -712,11 +712,11 @@ function renderSegments(
       }
       nodes.push(h("sup", {
         key: `${keyPrefix}-fn-${index}`,
-        class: "ecall-md-footnote-ref",
+        class: "pai-md-footnote-ref",
       }, [
         h("button", {
           type: "button",
-          class: "ecall-md-footnote-link",
+          class: "pai-md-footnote-link",
           "aria-label": `注脚 ${footnoteIndex}`,
           onClick: (event: MouseEvent) => {
             event.preventDefault();
@@ -732,19 +732,19 @@ function renderSegments(
       continue;
     }
     if (segment.type === "html_sub") {
-      nodes.push(h("sub", { key: `${keyPrefix}-sub-${index}`, class: "ecall-md-sub" }, renderSegments(segment.children, `${keyPrefix}-sub-${index}`, localImageBasePath, options)));
+      nodes.push(h("sub", { key: `${keyPrefix}-sub-${index}`, class: "pai-md-sub" }, renderSegments(segment.children, `${keyPrefix}-sub-${index}`, localImageBasePath, options)));
       continue;
     }
     if (segment.type === "html_sup") {
-      nodes.push(h("sup", { key: `${keyPrefix}-sup-${index}`, class: "ecall-md-sup" }, renderSegments(segment.children, `${keyPrefix}-sup-${index}`, localImageBasePath, options)));
+      nodes.push(h("sup", { key: `${keyPrefix}-sup-${index}`, class: "pai-md-sup" }, renderSegments(segment.children, `${keyPrefix}-sup-${index}`, localImageBasePath, options)));
       continue;
     }
     if (segment.type === "html_kbd") {
-      nodes.push(h("kbd", { key: `${keyPrefix}-kbd-${index}`, class: "ecall-md-kbd" }, renderSegments(segment.children, `${keyPrefix}-kbd-${index}`, localImageBasePath, options)));
+      nodes.push(h("kbd", { key: `${keyPrefix}-kbd-${index}`, class: "pai-md-kbd" }, renderSegments(segment.children, `${keyPrefix}-kbd-${index}`, localImageBasePath, options)));
       continue;
     }
     if (segment.type === "html_mark") {
-      nodes.push(h("mark", { key: `${keyPrefix}-mark-${index}`, class: "ecall-md-mark" }, renderSegments(segment.children, `${keyPrefix}-mark-${index}`, localImageBasePath, options)));
+      nodes.push(h("mark", { key: `${keyPrefix}-mark-${index}`, class: "pai-md-mark" }, renderSegments(segment.children, `${keyPrefix}-mark-${index}`, localImageBasePath, options)));
       continue;
     }
     if (segment.type === "link") {
@@ -765,7 +765,7 @@ function renderSegments(
         key: `${keyPrefix}-a-${index}`,
         href: isExternalUrl ? href : "#",
         "data-href": isExternalUrl ? undefined : href,
-        class: "ecall-md-link",
+        class: "pai-md-link",
         ...(isExternalUrl ? { target: "_blank", rel: "noopener noreferrer" } : {}),
       }, linkText));
       continue;
@@ -797,27 +797,27 @@ function renderSegments(
         key: `${keyPrefix}-img-link-${index}`,
         href: isExternalUrl ? href : "#",
         "data-href": isExternalUrl ? undefined : href,
-        class: "ecall-md-image-link",
+        class: "pai-md-image-link",
         ...(isExternalUrl ? { target: "_blank", rel: "noopener noreferrer" } : {}),
       }, [imageNode]));
       continue;
     }
     if (segment.type === "strong") {
-      nodes.push(h("strong", { key: `${keyPrefix}-b-${index}`, class: "ecall-md-strong" }, renderSegments(segment.children, `${keyPrefix}-b-${index}`, localImageBasePath, options)));
+      nodes.push(h("strong", { key: `${keyPrefix}-b-${index}`, class: "pai-md-strong" }, renderSegments(segment.children, `${keyPrefix}-b-${index}`, localImageBasePath, options)));
       continue;
     }
     if (segment.type === "em") {
-      nodes.push(h("em", { key: `${keyPrefix}-i-${index}`, class: "ecall-md-em" }, renderSegments(segment.children, `${keyPrefix}-i-${index}`, localImageBasePath, options)));
+      nodes.push(h("em", { key: `${keyPrefix}-i-${index}`, class: "pai-md-em" }, renderSegments(segment.children, `${keyPrefix}-i-${index}`, localImageBasePath, options)));
       continue;
     }
     if (segment.type === "strongEm") {
-      nodes.push(h("strong", { key: `${keyPrefix}-bi-${index}`, class: "ecall-md-strong" }, [
-        h("em", { class: "ecall-md-em" }, renderSegments(segment.children, `${keyPrefix}-bi-${index}`, localImageBasePath, options)),
+      nodes.push(h("strong", { key: `${keyPrefix}-bi-${index}`, class: "pai-md-strong" }, [
+        h("em", { class: "pai-md-em" }, renderSegments(segment.children, `${keyPrefix}-bi-${index}`, localImageBasePath, options)),
       ]));
       continue;
     }
     if (segment.type === "delete") {
-      nodes.push(h("del", { key: `${keyPrefix}-d-${index}`, class: "ecall-md-del" }, renderSegments(segment.children, `${keyPrefix}-d-${index}`, localImageBasePath, options)));
+      nodes.push(h("del", { key: `${keyPrefix}-d-${index}`, class: "pai-md-del" }, renderSegments(segment.children, `${keyPrefix}-d-${index}`, localImageBasePath, options)));
       continue;
     }
     nodes.push(segment.text);
@@ -887,12 +887,12 @@ const InlineMath = defineComponent({
 
     return () => {
       const mathNode = html.value
-        ? h("span", { class: "ecall-md-inline-math", innerHTML: html.value })
-        : h("code", { class: "ecall-md-inline-code" }, `$${mathProps.text}$`);
+        ? h("span", { class: "pai-md-inline-math", innerHTML: html.value })
+        : h("code", { class: "pai-md-inline-code" }, `$${mathProps.text}$`);
       if (html.value) {
-        return h("span", { class: "ecall-md-inline-math-wrap", onContextmenu: openContextMenu }, [mathNode]);
+        return h("span", { class: "pai-md-inline-math-wrap", onContextmenu: openContextMenu }, [mathNode]);
       }
-      return h("span", { class: "ecall-md-inline-math-wrap ecall-md-inline-math-fallback", onContextmenu: openContextMenu }, [mathNode]);
+      return h("span", { class: "pai-md-inline-math-wrap pai-md-inline-math-fallback", onContextmenu: openContextMenu }, [mathNode]);
     };
   },
 });
@@ -930,9 +930,9 @@ const MathBlock = defineComponent({
 
     return () => {
       const mathNode = html.value
-        ? h("div", { class: "ecall-md-math-block", innerHTML: html.value })
-        : h("pre", { class: "ecall-md-math-fallback" }, [h("code", null, mathProps.text)]);
-      return h("div", { class: "ecall-md-math-block-shell", onContextmenu: openContextMenu }, [mathNode]);
+        ? h("div", { class: "pai-md-math-block", innerHTML: html.value })
+        : h("pre", { class: "pai-md-math-fallback" }, [h("code", null, mathProps.text)]);
+      return h("div", { class: "pai-md-math-block-shell", onContextmenu: openContextMenu }, [mathNode]);
     };
   },
 });
@@ -940,60 +940,60 @@ const MathBlock = defineComponent({
 </script>
 
 <style>
-.ecall-md-renderer {
-  --ecall-md-block-radius: var(--radius-box, 0.5rem);
+.pai-md-renderer {
+  --pai-md-block-radius: var(--radius-box, 0.5rem);
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
   font-size: var(--app-text-sm-size);
   line-height: 1.5;
-  font-weight: var(--ecall-md-body-weight-setting, var(--app-font-weight, 400));
-  font-variation-settings: "wght" var(--ecall-md-body-weight-setting, var(--app-font-weight, 400));
+  font-weight: var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
+  font-variation-settings: "wght" var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
 }
 
-.ecall-md-chat {
+.pai-md-chat {
   font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
 }
 
-.ecall-md-renderer > :first-child {
+.pai-md-renderer > :first-child {
   margin-top: 0;
 }
 
-.ecall-md-renderer > :last-child {
+.pai-md-renderer > :last-child {
   margin-bottom: 0;
 }
 
 /* ==================== Headings ==================== */
-.ecall-md-heading {
+.pai-md-heading {
   margin: 0.25rem 0;
-  font-weight: var(--ecall-md-heading-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-heading-weight-setting, var(--app-font-strong-weight, 600));
+  font-weight: var(--pai-md-heading-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-heading-weight-setting, var(--app-font-strong-weight, 600));
   line-height: 1.45;
 }
 
-h1.ecall-md-heading { font-size: var(--app-text-markdown-heading-1-size); }
-h2.ecall-md-heading { font-size: var(--app-text-markdown-heading-2-size); }
-h3.ecall-md-heading { font-size: var(--app-text-markdown-heading-3-size); }
-h4.ecall-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
+h1.pai-md-heading { font-size: var(--app-text-markdown-heading-1-size); }
+h2.pai-md-heading { font-size: var(--app-text-markdown-heading-2-size); }
+h3.pai-md-heading { font-size: var(--app-text-markdown-heading-3-size); }
+h4.pai-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
 
 /* ==================== Paragraph ==================== */
-.ecall-md-paragraph {
+.pai-md-paragraph {
   margin: 0.25rem 0;
   white-space: pre-wrap;
 }
 
 /* ==================== Footnotes ==================== */
-.ecall-md-footnote-ref {
+.pai-md-footnote-ref {
   margin-left: 0.08rem;
   font-size: var(--app-text-caption-size);
-  font-weight: var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+  font-weight: var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
   line-height: 0;
   vertical-align: super;
 }
 
-.ecall-md-footnote-link {
+.pai-md-footnote-link {
   border: 0;
   padding: 0;
   background: transparent;
@@ -1003,12 +1003,12 @@ h4.ecall-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
   cursor: pointer;
 }
 
-.ecall-md-footnote-link:hover {
+.pai-md-footnote-link:hover {
   text-decoration: underline;
   text-underline-offset: 0.12em;
 }
 
-.ecall-md-footnotes {
+.pai-md-footnotes {
   margin: 0.75rem 0 0.25rem;
   padding-top: 0.45rem;
   border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
@@ -1017,71 +1017,71 @@ h4.ecall-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
   line-height: 1.45;
 }
 
-.ecall-md-footnote-list {
+.pai-md-footnote-list {
   margin: 0;
   padding-left: 1.15rem;
   list-style: decimal;
   list-style-position: outside;
 }
 
-.ecall-md-footnote-item {
+.pai-md-footnote-item {
   margin: 0.18rem 0;
   padding-left: 0.12rem;
   white-space: pre-wrap;
 }
 
-.ecall-md-footnote-item::marker {
+.pai-md-footnote-item::marker {
   color: color-mix(in srgb, currentColor 72%, transparent);
-  font-weight: var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+  font-weight: var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
 }
 
-.ecall-md-footnote-item:target,
-.ecall-md-footnote-active {
+.pai-md-footnote-item:target,
+.pai-md-footnote-active {
   border-radius: 0.25rem;
   background: color-mix(in srgb, var(--color-primary) 12%, transparent);
 }
 
 /* ==================== Blockquote ==================== */
-.ecall-md-quote {
+.pai-md-quote {
   margin: 0.35rem 0;
   padding: 0.5rem 0.68rem 0.5rem 0.82rem;
   border: 1px solid color-mix(in srgb, var(--color-base-300) 72%, transparent);
-  border-radius: var(--ecall-md-block-radius);
+  border-radius: var(--pai-md-block-radius);
   background: color-mix(in srgb, var(--color-base-300) 58%, transparent);
   color: color-mix(in srgb, currentColor 86%, transparent);
   white-space: pre-wrap;
 }
 
 /* ==================== Lists ==================== */
-.ecall-md-list {
+.pai-md-list {
   margin: 0.25rem 0;
   padding-left: 0.85rem;
 }
 
-.ecall-md-list li {
+.pai-md-list li {
   margin: 0.12rem 0;
   padding-left: 0;
 }
 
-.ecall-md-list-ordered {
+.pai-md-list-ordered {
   list-style: decimal;
 }
 
-ul.ecall-md-list {
+ul.pai-md-list {
   list-style: disc;
 }
 
 /* ==================== Table ==================== */
-.ecall-md-table-wrap {
+.pai-md-table-wrap {
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
   margin: 0.35rem 0;
-  border-radius: var(--ecall-md-block-radius);
+  border-radius: var(--pai-md-block-radius);
 }
 
-.ecall-md-table {
+.pai-md-table {
   width: max-content;
   min-width: 100%;
   border-collapse: separate;
@@ -1094,8 +1094,8 @@ ul.ecall-md-list {
   margin: 0;
 }
 
-.ecall-md-table th,
-.ecall-md-table td {
+.pai-md-table th,
+.pai-md-table td {
   border: 0;
   border-bottom: 1px solid color-mix(in srgb, currentColor 20%, transparent);
   padding: 0.32rem 0.48rem;
@@ -1105,34 +1105,34 @@ ul.ecall-md-list {
   overflow-wrap: anywhere;
 }
 
-.ecall-md-table th {
-  font-weight: var(--ecall-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
+.pai-md-table th {
+  font-weight: var(--pai-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-table-heading-weight-setting, var(--app-font-strong-weight, 600));
   background: var(--color-base-300);
 }
 
-.ecall-md-table td {
+.pai-md-table td {
   background: color-mix(in srgb, var(--color-base-300) 34%, transparent);
 }
 
-.ecall-md-table th:last-child,
-.ecall-md-table td:last-child {
+.pai-md-table th:last-child,
+.pai-md-table td:last-child {
   border-right: 0;
 }
 
-.ecall-md-table tbody tr:last-child td {
+.pai-md-table tbody tr:last-child td {
   border-bottom: 0;
 }
 
 /* ==================== Code Block ==================== */
-.ecall-md-code-block {
+.pai-md-code-block {
   margin: 0.25rem 0;
-  border-radius: var(--ecall-md-block-radius);
+  border-radius: var(--pai-md-block-radius);
   overflow: hidden;
-  background: var(--ecall-md-code-bg);
+  background: var(--pai-md-code-bg);
 }
 
-.ecall-md-code-title {
+.pai-md-code-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1140,19 +1140,19 @@ ul.ecall-md-list {
   background: transparent;
 }
 
-.ecall-md-code-lang {
+.pai-md-code-lang {
   font-size: var(--app-text-caption-size);
   color: color-mix(in srgb, currentColor 80%, transparent);
 }
 
-.ecall-md-code-actions {
+.pai-md-code-actions {
   display: flex;
   align-items: center;
   gap: 0.3rem;
 }
 
-.ecall-md-code-action,
-.ecall-md-code-copy {
+.pai-md-code-action,
+.pai-md-code-copy {
   border: none;
   background: none;
   padding: 0.1rem 0.35rem;
@@ -1162,41 +1162,41 @@ ul.ecall-md-list {
   border-radius: 0.25rem;
 }
 
-.ecall-md-code-action {
+.pai-md-code-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 0.18rem;
 }
 
-.ecall-md-code-action-icon {
+.pai-md-code-action-icon {
   width: 0.9rem;
   height: 0.9rem;
 }
 
-.ecall-md-code-action:hover,
-.ecall-md-code-copy:hover {
+.pai-md-code-action:hover,
+.pai-md-code-copy:hover {
   background: color-mix(in srgb, currentColor 10%, transparent);
   color: currentColor;
 }
 
-.ecall-md-code-body {
+.pai-md-code-body {
   overflow-x: auto;
   padding: 0.75rem;
   font-family: var(--app-code-font-family);
-  font-weight: var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
-  font-variation-settings: "wght" var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-weight: var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-variation-settings: "wght" var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
   font-size: inherit;
   line-height: inherit;
   margin: 0 !important;
   white-space: pre;
 }
 
-.ecall-md-code-plain {
+.pai-md-code-plain {
   margin: 0 !important;
 }
 
-.ecall-md-code-plain code {
+.pai-md-code-plain code {
   background: transparent;
   border: 0;
   padding: 0;
@@ -1205,9 +1205,9 @@ ul.ecall-md-list {
 }
 
 /* shiki 输出的 pre 去掉自带的 margin/padding/圆角，由外壳统一控制 */
-.ecall-md-code-body pre,
-.ecall-md-code-body pre.shiki,
-.ecall-md-code-body .shiki {
+.pai-md-code-body pre,
+.pai-md-code-body pre.shiki,
+.pai-md-code-body .shiki {
   margin: 0 !important;
   padding: 0 !important;
   border-radius: 0 !important;
@@ -1216,7 +1216,7 @@ ul.ecall-md-list {
   background: transparent !important;
 }
 
-.ecall-md-code-body pre code {
+.pai-md-code-body pre code {
   background: transparent !important;
   border: 0 !important;
   padding: 0 !important;
@@ -1224,32 +1224,32 @@ ul.ecall-md-list {
   font: inherit;
 }
 
-.ecall-md-code-body .line,
-.ecall-md-code-body .shiki span {
+.pai-md-code-body .line,
+.pai-md-code-body .shiki span {
   background: transparent !important;
   box-shadow: none !important;
   text-shadow: none !important;
 }
 
 /* 代码块背景跟随 DaisyUI 主题，Shiki 只负责 token 颜色 */
-.ecall-md-dark .ecall-md-code-block {
-  --ecall-md-code-bg: color-mix(in srgb, var(--color-base-300) 50%, transparent);
+.pai-md-dark .pai-md-code-block {
+  --pai-md-code-bg: color-mix(in srgb, var(--color-base-300) 50%, transparent);
 }
 
-.ecall-md-light .ecall-md-code-block {
-  --ecall-md-code-bg: color-mix(in srgb, var(--color-base-300) 50%, transparent);
+.pai-md-light .pai-md-code-block {
+  --pai-md-code-bg: color-mix(in srgb, var(--color-base-300) 50%, transparent);
 }
 
 /* ==================== Inline Code ==================== */
-.ecall-md-inline-code {
+.pai-md-inline-code {
   border-radius: 0.28rem;
   /* 行内代码统一红字、无底色：底色在 code 密集处会盖过文字本身 */
-  color: var(--ecall-md-inline-code-color);
+  color: var(--pai-md-inline-code-color);
   background: transparent;
   padding: 0.08rem 0.28rem;
   font-family: var(--app-code-font-family);
-  font-weight: var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
-  font-variation-settings: "wght" var(--ecall-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-weight: var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
+  font-variation-settings: "wght" var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
   font-size: inherit;
   line-height: inherit;
 }
@@ -1258,27 +1258,27 @@ ul.ecall-md-list {
  * 行内代码里的文件链接：外观仍是行内代码，只补可点的手感。
  * 不加下划线，避免密集路径变得花。
  */
-.ecall-md-inline-code-link {
+.pai-md-inline-code-link {
   cursor: pointer;
   text-decoration: none;
 }
 
-.ecall-md-inline-code-link:hover .ecall-md-inline-code,
-.ecall-md-inline-code-link:focus-visible .ecall-md-inline-code {
+.pai-md-inline-code-link:hover .pai-md-inline-code,
+.pai-md-inline-code-link:focus-visible .pai-md-inline-code {
   text-decoration: underline;
   text-decoration-thickness: 0.08em;
   text-underline-offset: 0.18em;
 }
 
 /* ==================== Links ==================== */
-.ecall-md-link {
+.pai-md-link {
   color: var(--color-primary);
   text-decoration: underline;
   text-decoration-thickness: 0.08em;
   text-underline-offset: 0.18em;
 }
 
-.ecall-md-image-link {
+.pai-md-image-link {
   display: inline-flex;
   max-width: 100%;
   text-decoration: none;
@@ -1286,7 +1286,7 @@ ul.ecall-md-list {
 }
 
 /* ==================== Images ==================== */
-.ecall-md-image {
+.pai-md-image {
   display: inline-block;
   max-width: min(28rem, 80vw);
   max-height: 18rem;
@@ -1295,16 +1295,16 @@ ul.ecall-md-list {
   vertical-align: middle;
 }
 
-.ecall-md-meme-image {
+.pai-md-meme-image {
   max-width: min(150px, 40vw);
   max-height: 150px;
 }
 
-.ecall-md-local-image {
+.pai-md-local-image {
   cursor: zoom-in;
 }
 
-.ecall-md-image-placeholder {
+.pai-md-image-placeholder {
   display: inline-flex;
   min-width: 4rem;
   max-width: min(16rem, 60vw);
@@ -1321,35 +1321,35 @@ ul.ecall-md-list {
   cursor: zoom-in;
 }
 
-.ecall-md-image-error {
+.pai-md-image-error {
   cursor: default;
   color: color-mix(in srgb, currentColor 42%, transparent);
 }
 
 /* ==================== Emphasis ==================== */
-.ecall-md-strong {
-  font-weight: var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
-  font-variation-settings: "wght" var(--ecall-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+.pai-md-strong {
+  font-weight: var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
+  font-variation-settings: "wght" var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
 }
 
-.ecall-md-em {
+.pai-md-em {
   font-style: italic;
 }
 
-.ecall-md-del {
+.pai-md-del {
   text-decoration: line-through;
   color: color-mix(in srgb, currentColor 76%, transparent);
 }
 
 /* ==================== HR ==================== */
-.ecall-md-hr {
+.pai-md-hr {
   margin: 0.65rem 0;
   border: 0;
   border-top: 1px solid color-mix(in srgb, currentColor 16%, transparent);
 }
 
 /* ==================== Math ==================== */
-.ecall-md-inline-math-wrap {
+.pai-md-inline-math-wrap {
   position: relative;
   display: inline-flex;
   max-width: 100%;
@@ -1358,15 +1358,15 @@ ul.ecall-md-list {
   vertical-align: baseline;
 }
 
-.ecall-md-inline-math {
+.pai-md-inline-math {
   display: inline;
 }
 
-.ecall-md-inline-math-fallback {
+.pai-md-inline-math-fallback {
   align-items: center;
 }
 
-.ecall-md-math-block-shell {
+.pai-md-math-block-shell {
   display: block;
   position: relative;
   width: 100%;
@@ -1375,7 +1375,7 @@ ul.ecall-md-list {
   vertical-align: top;
 }
 
-.ecall-md-math-block {
+.pai-md-math-block {
   margin: 0;
   width: 100%;
   max-width: 100%;
@@ -1386,12 +1386,12 @@ ul.ecall-md-list {
   scrollbar-gutter: auto;
 }
 
-.ecall-md-math-block :where(.katex-display) {
+.pai-md-math-block :where(.katex-display) {
   margin: 0;
   overflow: visible;
 }
 
-.ecall-md-math-fallback {
+.pai-md-math-fallback {
   margin: 0;
   padding: 0.5rem 2.2rem 0.5rem 0.65rem;
   background: color-mix(in srgb, currentColor 8%, transparent);
@@ -1401,12 +1401,12 @@ ul.ecall-md-list {
 }
 
 /* ==================== Mermaid ==================== */
-.ecall-md-mermaid-shell {
+.pai-md-mermaid-shell {
   position: relative;
   margin: 0.35rem 0;
 }
 
-.ecall-md-mermaid-copy {
+.pai-md-mermaid-copy {
   position: absolute;
   top: 0.35rem;
   right: 0.35rem;
@@ -1414,12 +1414,12 @@ ul.ecall-md-list {
   opacity: 0.58;
 }
 
-.ecall-md-mermaid-shell:hover .ecall-md-mermaid-copy,
-.ecall-md-mermaid-copy:focus-visible {
+.pai-md-mermaid-shell:hover .pai-md-mermaid-copy,
+.pai-md-mermaid-copy:focus-visible {
   opacity: 1;
 }
 
-.ecall-md-mermaid-block {
+.pai-md-mermaid-block {
   margin: 0;
   overflow-x: auto;
   padding-right: 2.2rem;
@@ -1427,16 +1427,16 @@ ul.ecall-md-list {
   transition: opacity 120ms ease;
 }
 
-.ecall-md-mermaid-block-buffering {
+.pai-md-mermaid-block-buffering {
   opacity: 0.82;
 }
 
-.ecall-md-mermaid-block svg {
+.pai-md-mermaid-block svg {
   max-width: 100%;
   height: auto;
 }
 
-.ecall-md-mermaid-loading {
+.pai-md-mermaid-loading {
   margin: 0.35rem 0;
   min-height: 3.5rem;
   padding: 1.1rem 2.2rem 1.1rem 0.65rem;
@@ -1448,11 +1448,11 @@ ul.ecall-md-list {
   font-size: var(--app-text-xs-size);
 }
 
-.ecall-md-mermaid-error {
+.pai-md-mermaid-error {
   margin: 0.35rem 0;
 }
 
-.ecall-md-mermaid-error pre {
+.pai-md-mermaid-error pre {
   padding: 0.5rem 2.2rem 0.5rem 0.65rem;
   background: color-mix(in srgb, currentColor 8%, transparent);
   border-radius: 0.4rem;
@@ -1460,7 +1460,7 @@ ul.ecall-md-list {
   overflow-x: auto;
 }
 
-.ecall-md-mermaid-error-msg {
+.pai-md-mermaid-error-msg {
   margin-top: 0.25rem;
   font-size: var(--app-text-xs-size);
   color: var(--color-error, #ef4444);
@@ -1468,10 +1468,10 @@ ul.ecall-md-list {
 
 /* ==================== Document Variant ==================== */
 /* document 变体（文档阅读）与对话的「宽松」档共用同一套排版：间距、行高都来自
-   markdown-content.css 里那组 :is(宽松档 .ecall-md-chat, .ecall-md-document) 规则。
+   markdown-content.css 里那组 :is(宽松档 .pai-md-chat, .pai-md-document) 规则。
    这里只定字号来源与行高，别的都不再重复一遍 —— 两套各写一份必然越走越偏，
    历史上它就是因为自挂 line-height: 1.7 而看起来「永远是宽松但又不完全是」。 */
-.ecall-md-document {
+.pai-md-document {
   font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
   line-height: 1.75;
 }

@@ -146,30 +146,30 @@ const MermaidBlock = defineComponent({
       const copyButton = mermaidProps.code.trim()
         ? h("button", {
           type: "button",
-          class: "ecall-md-mermaid-copy ecall-md-code-action",
+          class: "pai-md-mermaid-copy pai-md-code-action",
           title: copyFailed.value ? mermaidProps.copyFailedText : (copied.value ? mermaidProps.copiedText : mermaidProps.copyText),
           "aria-label": copyFailed.value ? mermaidProps.copyFailedText : (copied.value ? mermaidProps.copiedText : mermaidProps.copyText),
           onClick: copyMermaidCode,
-        }, [h(AppIcon, { name: copied.value ? "check" : "copy", class: "ecall-md-code-action-icon" })])
+        }, [h(AppIcon, { name: copied.value ? "check" : "copy", class: "pai-md-code-action-icon" })])
         : null;
       if (!svgHtml.value && !error.value) {
-        return h("div", { class: "ecall-md-mermaid-shell" }, [
+        return h("div", { class: "pai-md-mermaid-shell" }, [
           copyButton,
-          h("div", { class: "ecall-md-mermaid-loading" }, mermaidProps.preparingText),
+          h("div", { class: "pai-md-mermaid-loading" }, mermaidProps.preparingText),
         ]);
       }
       if (error.value) {
-        return h("div", { class: "ecall-md-mermaid-shell ecall-md-mermaid-error" }, [
+        return h("div", { class: "pai-md-mermaid-shell pai-md-mermaid-error" }, [
           copyButton,
           h("pre", null, [h("code", null, mermaidProps.code)]),
-          h("div", { class: "ecall-md-mermaid-error-msg" }, error.value),
+          h("div", { class: "pai-md-mermaid-error-msg" }, error.value),
         ]);
       }
-      return h("div", { class: "ecall-md-mermaid-shell" }, [
+      return h("div", { class: "pai-md-mermaid-shell" }, [
         copyButton,
         h("div", {
           ref: containerRef,
-          class: ["ecall-md-mermaid-block", renderPending.value ? "ecall-md-mermaid-block-buffering" : ""],
+          class: ["pai-md-mermaid-block", renderPending.value ? "pai-md-mermaid-block-buffering" : ""],
           innerHTML: svgHtml.value,
         }),
       ]);

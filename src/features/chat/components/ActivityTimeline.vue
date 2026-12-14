@@ -1,10 +1,10 @@
 <template>
   <TransitionGroup
     ref="timelineRootRef"
-    name="ecall-activity-item"
+    name="pai-activity-item"
     tag="ul"
-    class="ecall-activity-timeline space-y-2"
-    :class="{ 'ecall-activity-dark': props.dark }"
+    class="pai-activity-timeline space-y-2"
+    :class="{ 'pai-activity-dark': props.dark }"
     :appear="false"
   >
     <li
@@ -12,20 +12,20 @@
       :key="`activity-${activityItemKey(item)}`"
       v-memo="activityItemMemo(item, itemIndex === items.length - 1)"
       :data-kind="item.kind"
-      class="ecall-activity-row relative min-w-0"
+      class="pai-activity-row relative min-w-0"
     >
       <!-- 竖线：直接挂在 li 上、落于左列中线（0.5rem），从图标下沿（1.5rem）画到下条顶边 -->
       <span
         v-if="itemIndex !== items.length - 1"
-        class="ecall-activity-rail pointer-events-none absolute w-px bg-current opacity-30"
+        class="pai-activity-rail pointer-events-none absolute w-px bg-current opacity-30"
       />
 
       <!-- 标题行：图标与文案共属同一元素，整行天然是一个连续点击区与吸顶单元 -->
       <div
-        class="ecall-activity-title flex min-h-6 gap-1.5 pr-1"
+        class="pai-activity-title flex min-h-6 gap-1.5 pr-1"
         :class="[
           item.kind === 'content' ? 'items-start' : 'items-center',
-          item.kind === 'reasoning' ? ['ecall-reasoning-head cursor-pointer', { 'ecall-reasoning-stuck': reasoningCollapseOpen(item) }] : '',
+          item.kind === 'reasoning' ? ['pai-reasoning-head cursor-pointer', { 'pai-reasoning-stuck': reasoningCollapseOpen(item) }] : '',
           item.kind === 'tool' ? [{ 'cursor-pointer': activityItemCanExpand(item) }, activityItemTitleClass(item)] : '',
         ]"
         :data-selection-ignore="item.kind !== 'content' ? 'true' : undefined"
@@ -37,7 +37,7 @@
         @keydown.space.prevent="handleActivityHeadClick(item, $event)"
       >
         <div
-          class="ecall-fold-node flex h-6 w-4 shrink-0 items-center justify-center"
+          class="pai-fold-node flex h-6 w-4 shrink-0 items-center justify-center"
           :class="{
             'is-expanded': activityItemFoldOpen(item),
             'is-collapsible': activityItemFoldable(item),
@@ -58,33 +58,33 @@
             v-else-if="item.kind === 'reasoning'"
             name="ai-magic"
             :stroke-width="TIMELINE_ICON_STROKE"
-            class="ecall-fold-default h-4 w-4"
+            class="pai-fold-default h-4 w-4"
           />
           <!-- 工具图标按工具名取：扫一眼就知道这一步在干什么，不再全部挂扳手 -->
           <AppIcon
             v-else
             :name="activityToolIconName(item)"
             :stroke-width="TIMELINE_ICON_STROKE"
-            class="ecall-fold-default h-4 w-4"
+            class="pai-fold-default h-4 w-4"
           />
-          <AppIcon name="chevron-right" :stroke-width="TIMELINE_ICON_STROKE" class="ecall-fold-hover h-4 w-4" />
-          <AppIcon name="chevron-down" :stroke-width="TIMELINE_ICON_STROKE" class="ecall-fold-open h-4 w-4" />
+          <AppIcon name="chevron-right" :stroke-width="TIMELINE_ICON_STROKE" class="pai-fold-hover h-4 w-4" />
+          <AppIcon name="chevron-down" :stroke-width="TIMELINE_ICON_STROKE" class="pai-fold-open h-4 w-4" />
         </div>
 
         <template v-if="item.kind === 'reasoning'">
           <span>{{ activityItemTitle(item) }}</span>
           <template v-if="reasoningCharCount(item) > 0">
             <span class="opacity-30">·</span>
-            <span class="ecall-activity-title-meta font-normal">{{ reasoningCharCount(item) }}</span>
+            <span class="pai-activity-title-meta font-normal">{{ reasoningCharCount(item) }}</span>
           </template>
         </template>
 
         <span
           v-else-if="item.kind === 'tool'"
-          class="ecall-activity-item-summary min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap"
+          class="pai-activity-item-summary min-w-0 inline-flex items-center gap-1.5 overflow-hidden text-ellipsis whitespace-nowrap"
         >
           <template v-if="activityItemSemantic(item)">
-            <span class="font-medium shrink-0 ecall-activity-action">{{ activityItemSemantic(item)!.action }}</span>
+            <span class="font-medium shrink-0 pai-activity-action">{{ activityItemSemantic(item)!.action }}</span>
             <span class="opacity-30 shrink-0">·</span>
             <span class="truncate">{{ activityItemSemantic(item)!.summary }}</span>
             <span
@@ -101,7 +101,7 @@
             >{{ activityItemStatusSuffix(item) }}</span>
           </template>
           <template v-else>
-            <span class="ecall-activity-action">{{ activityItemDisplay(item).text }}</span>
+            <span class="pai-activity-action">{{ activityItemDisplay(item).text }}</span>
           </template>
           <span
             v-if="activityItemDisplay(item).adds > 0"
@@ -121,14 +121,14 @@
       <!-- 内容行（思考）：收起裁四行，展开后全文，不设滚动区 -->
       <div
         v-if="item.kind === 'reasoning' && activityItemHasBody(item)"
-        class="ecall-activity-body ecall-reasoning-text min-w-0 pt-2"
+        class="pai-activity-body pai-reasoning-text min-w-0 pt-2"
         :class="{ 'is-open': reasoningCollapseOpen(item) }"
       >
         <InlineMarkdownText :text="activityItemText(item)" />
         <button
           v-if="!reasoningCollapseOpen(item)"
           type="button"
-          class="ecall-reasoning-fade-hit"
+          class="pai-reasoning-fade-hit"
           data-selection-ignore="true"
           :aria-label="t('common.expand')"
           @click.stop="handleReasoningToggle(item, $event)"
@@ -141,11 +141,11 @@
            pt-2 必须放在 overflow 容器里层：留在外壳上会让收起末帧残留 8px 再跳 0。 -->
       <div
         v-if="item.kind === 'tool' && activityItemCanExpand(item)"
-        class="ecall-activity-body ecall-tool-body min-w-0 pr-1"
+        class="pai-activity-body pai-tool-body min-w-0 pr-1"
         :class="{ 'is-open': activityItemExpanded(item) }"
         @transitionend="handleToolFoldEnd(item, $event)"
       >
-        <div v-if="activityItemExpanded(item) || toolFoldClosing[activityItemKey(item)] || props.forceToolBody" class="ecall-tool-scroll-mask relative pt-2">
+        <div v-if="activityItemExpanded(item) || toolFoldClosing[activityItemKey(item)] || props.forceToolBody" class="pai-tool-scroll-mask relative pt-2">
                 <OverlayScrollArea scroller-class="max-h-72 py-2 pr-2" overscroll="auto">
                   <!-- 一张卡装输入与输出：同一次工具调用的两半，中间用一条分割线分开。
                        两块各自再套圆角边框会被看成两件事，连线都断开。 -->
@@ -167,13 +167,13 @@
                       <!-- 结果区：内容色由条目变量给，深色是青 -->
                       <pre
                         v-if="toolDetailParts(item).result"
-                        class="ecall-tool-result m-0 whitespace-pre-wrap break-all px-2.5 py-2 leading-relaxed"
+                        class="pai-tool-result m-0 whitespace-pre-wrap break-all px-2.5 py-2 leading-relaxed"
                       ><code>{{ toolDetailParts(item).result }}</code></pre>
                       <div v-else class="px-2.5 py-2">
                         <button
                           v-if="toolResultLoadable(item)"
                           type="button"
-                          class="btn btn-ghost btn-xs -ml-1 h-6 min-h-0 justify-start gap-1.5 px-1 font-normal ecall-activity-quiet hover:bg-base-300/60"
+                          class="btn btn-ghost btn-xs -ml-1 h-6 min-h-0 justify-start gap-1.5 px-1 font-normal pai-activity-quiet hover:bg-base-300/60"
                           :disabled="!!props.state.toolResultLoading[activityItemKey(item)]"
                           @click.stop="loadToolResult(item)"
                         >
@@ -185,7 +185,7 @@
                           {{ t("chat.toolReview.viewResult") || "查看结果" }}
                         </button>
                         <!-- 缺定位上下文时不给按钮：点了也取不回，只留一句说明 -->
-                        <span v-else class="ecall-activity-quiet">
+                        <span v-else class="pai-activity-quiet">
                           {{ t("chat.toolReview.resultOmitted") || "结果已省略" }}
                         </span>
                         <span
@@ -206,7 +206,7 @@
 // 思考与工具时间线：消息内与委托卡共用同一套渲染与语义。
 //
 // 只负责「怎么画一条条活动」，不负责顶层折叠面板的开合：
-// 面板外壳（`.ecall-activity-panel-shell` 的 grid 行轨道与 `is-open` 类）、头部那颗
+// 面板外壳（`.pai-activity-panel-shell` 的 grid 行轨道与 `is-open` 类）、头部那颗
 // 开关按钮与展开态都由调用方持有，这样消息里的气泡头与委托卡里的「执行过程」标题
 // 各自保留自己的外壳。这里没有 `<details>`/`<summary>`，也没有自己的开合状态。
 import { onBeforeUnmount, onMounted, onUpdated, reactive, ref, watch } from "vue";
@@ -311,7 +311,7 @@ function reasoningCollapsedLimit(el: HTMLElement): number {
 function handleReasoningToggle(item: ChatActivityItem, event?: Event): void {
   const head = event?.currentTarget;
   if (!(head instanceof HTMLElement)) return;
-  const body = head.closest(".ecall-activity-row")?.querySelector<HTMLElement>(".ecall-reasoning-text");
+  const body = head.closest(".pai-activity-row")?.querySelector<HTMLElement>(".pai-reasoning-text");
   if (!body) return;
   if (body.scrollHeight <= reasoningCollapsedLimit(body) + 1) return;
   const open = reasoningCollapseOpen(item);
@@ -435,7 +435,7 @@ function resolveTimelineRoot(): HTMLElement | null {
 function syncReasoningFade(): void {
   const root = resolveTimelineRoot();
   if (!root || typeof root.querySelectorAll !== "function") return;
-  root.querySelectorAll<HTMLElement>(".ecall-reasoning-text").forEach((el) => {
+  root.querySelectorAll<HTMLElement>(".pai-reasoning-text").forEach((el) => {
     // 和收起档比，不和当前盒子比：展开态盒子本来就装得下，按盒子比会把这标记清掉。
     if (el.scrollHeight > reasoningCollapsedLimit(el) + 1) el.dataset.faded = "1";
     else delete el.dataset.faded;
@@ -584,7 +584,7 @@ const toolFoldClosing = reactive<Record<string, boolean>>({});
 
 function toggleToolItem(item: ChatActivityItem): void {
   const key = activityItemKey(item);
-  // 工具详情的展开/收起走 .ecall-tool-body 自己的 CSS 高度过渡，外层面板壳让开
+  // 工具详情的展开/收起走 .pai-tool-body 自己的 CSS 高度过渡，外层面板壳让开
   markFoldTransition();
   if (!activityItemExpanded(item)) {
     delete toolFoldClosing[key];
@@ -688,8 +688,8 @@ function activityItemContentText(item: ChatActivityItem): string {
 function activityItemTitleClass(item: ChatActivityItem): string {
   if (item.kind === "tool" && item.resultText) {
     const status = parseToolCallResultStatus(item.resultText);
-    if (status.isDenied) return "ecall-activity-state-warning";
-    if (status.isFailed) return "ecall-activity-state-error";
+    if (status.isDenied) return "pai-activity-state-warning";
+    if (status.isFailed) return "pai-activity-state-error";
   }
   return "";
 }
@@ -987,7 +987,7 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 /* ===== 块内字号：与消息正文同档 =====
    折叠块里原来是 8 处 text-xs（写死 0.75rem），用户把消息字号调大时整块不跟。
    现在整块跟正文用同一个字号，块内所有文字继承它，不再各处单独写档位。 */
-.ecall-activity-timeline {
+.pai-activity-timeline {
   font-size: var(--app-chat-message-text-size, 0.875rem);
 }
 
@@ -996,70 +996,70 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
      UI  = 图标、竖线、动作名（工具名 / 「思考」）
      内容 = 摘要行（summary / 行号 / extra）、说明文字、参数、结果、思维链正文
    条目类型只作为数据写在 li 的 data-kind 上，颜色全部在这里按类型映射，
-   元素自己只引用 var(--ecall-ui) / var(--ecall-body)，不各自压档。 */
-.ecall-activity-row {
-  --ecall-ui: color-mix(in oklab, var(--color-base-content) 90%, transparent);
-  --ecall-body: color-mix(in oklab, var(--color-base-content) 65%, transparent);
+   元素自己只引用 var(--pai-ui) / var(--pai-body)，不各自压档。 */
+.pai-activity-row {
+  --pai-ui: color-mix(in oklab, var(--color-base-content) 90%, transparent);
+  --pai-body: color-mix(in oklab, var(--color-base-content) 65%, transparent);
 }
 
 /* 深色：正文保持中性灰，思考走橙，工具 UI 绿 / 内容青 */
-.ecall-activity-dark .ecall-activity-row {
-  --ecall-ui: color-mix(in oklab, var(--color-base-content) 80%, transparent);
-  --ecall-body: color-mix(in oklab, var(--color-base-content) 56%, transparent);
+.pai-activity-dark .pai-activity-row {
+  --pai-ui: color-mix(in oklab, var(--color-base-content) 80%, transparent);
+  --pai-body: color-mix(in oklab, var(--color-base-content) 56%, transparent);
 }
 
-.ecall-activity-dark .ecall-activity-row[data-kind="reasoning"] {
-  --ecall-ui: #fb923c;
-  --ecall-body: #fb923c;
+.pai-activity-dark .pai-activity-row[data-kind="reasoning"] {
+  --pai-ui: #fb923c;
+  --pai-body: #fb923c;
 }
 
-.ecall-activity-dark .ecall-activity-row[data-kind="tool"] {
-  --ecall-ui: #4ade80;
-  --ecall-body: #54c5d4;
+.pai-activity-dark .pai-activity-row[data-kind="tool"] {
+  --pai-ui: #4ade80;
+  --pai-body: #54c5d4;
 }
 
 /* 图标与竖线：UI 色。竖线再叠 opacity-30 做细线 */
-.ecall-fold-node,
-.ecall-activity-rail {
-  color: var(--ecall-ui);
+.pai-fold-node,
+.pai-activity-rail {
+  color: var(--pai-ui);
 }
 
 /* 标题行：默认走内容色（摘要文字在这一行），只有动作名单独用 UI 色 */
-.ecall-activity-title {
-  color: var(--ecall-body);
+.pai-activity-title {
+  color: var(--pai-body);
 }
 
 /* 动作名：条目的 UI 色（工具名 / 「思考」） */
-.ecall-activity-action,
-.ecall-activity-row[data-kind="reasoning"] .ecall-activity-title {
-  color: var(--ecall-ui);
+.pai-activity-action,
+.pai-activity-row[data-kind="reasoning"] .pai-activity-title {
+  color: var(--pai-ui);
 }
 
 /* 标题行里属于摘要的那一段（思考字数）：它描述内容、不是 UI，走内容色 */
-.ecall-activity-title-meta {
-  color: var(--ecall-body);
+.pai-activity-title-meta {
+  color: var(--pai-body);
 }
 
 /* 失败 / 拒绝压过类型色：动作名也要跟着变，否则一行里绿字配红字 */
-.ecall-activity-title.ecall-activity-state-error,
-.ecall-activity-title.ecall-activity-state-error .ecall-activity-action {
+.pai-activity-title.pai-activity-state-error,
+.pai-activity-title.pai-activity-state-error .pai-activity-action {
   color: var(--color-error);
 }
 
-.ecall-activity-title.ecall-activity-state-warning,
-.ecall-activity-title.ecall-activity-state-warning .ecall-activity-action {
+.pai-activity-title.pai-activity-state-warning,
+.pai-activity-title.pai-activity-state-warning .pai-activity-action {
   color: var(--color-warning);
 }
 
 /* 内容行：内容色 */
-.ecall-activity-body,
-.ecall-activity-quiet {
-  color: var(--ecall-body);
+.pai-activity-body,
+.pai-activity-quiet {
+  color: var(--pai-body);
 }
 
 /* 「查看结果」那个按钮带 btn-xs，会把字号又钉死回 0.75rem，
    块内统一档位要在这里拉回来；同一类用在纯文本上时 inherit 本来就是原值，不会有多余影响。 */
-.ecall-activity-quiet {
+.pai-activity-quiet {
   font-size: inherit;
 }
 
@@ -1069,21 +1069,21 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    整行悬停换成右折箭头提示可展开，展开后换成下折箭头提示可收起。
    三个图标叠在同一格内，只显示当前那一个，不额外占位。
    思维链节点与工具条目都挂这张表，只认 .is-collapsible 标记。 */
-.ecall-fold-hover,
-.ecall-fold-open {
+.pai-fold-hover,
+.pai-fold-open {
   display: none;
 }
-.ecall-activity-row:hover .ecall-fold-node.is-collapsible:not(.is-expanded) .ecall-fold-default {
+.pai-activity-row:hover .pai-fold-node.is-collapsible:not(.is-expanded) .pai-fold-default {
   display: none;
 }
-.ecall-activity-row:hover .ecall-fold-node.is-collapsible:not(.is-expanded) .ecall-fold-hover {
+.pai-activity-row:hover .pai-fold-node.is-collapsible:not(.is-expanded) .pai-fold-hover {
   display: inline;
 }
-.ecall-fold-node.is-collapsible.is-expanded .ecall-fold-default,
-.ecall-fold-node.is-collapsible.is-expanded .ecall-fold-hover {
+.pai-fold-node.is-collapsible.is-expanded .pai-fold-default,
+.pai-fold-node.is-collapsible.is-expanded .pai-fold-hover {
   display: none;
 }
-.ecall-fold-node.is-collapsible.is-expanded .ecall-fold-open {
+.pai-fold-node.is-collapsible.is-expanded .pai-fold-open {
   display: inline;
 }
 
@@ -1091,21 +1091,21 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    悬停不换成折箭头、标题不给手型，免得点一下什么都没变。
    `data-faded` 由脚本量出「比收起档高」才写，量不出来就是没得展开。
    注意这条必须在上面三条之后：它要多一层 :has() 才能压过悬停规则。 */
-.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])):hover
-  .ecall-fold-node.is-collapsible:not(.is-expanded)
-  .ecall-fold-default {
+.pai-activity-row:has(.pai-reasoning-text:not([data-faded="1"])):hover
+  .pai-fold-node.is-collapsible:not(.is-expanded)
+  .pai-fold-default {
   display: inline;
 }
-.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])):hover
-  .ecall-fold-node.is-collapsible:not(.is-expanded)
-  .ecall-fold-hover {
+.pai-activity-row:has(.pai-reasoning-text:not([data-faded="1"])):hover
+  .pai-fold-node.is-collapsible:not(.is-expanded)
+  .pai-fold-hover {
   display: none;
 }
-.ecall-activity-row:has(.ecall-reasoning-text:not([data-faded="1"])) .ecall-reasoning-head {
+.pai-activity-row:has(.pai-reasoning-text:not([data-faded="1"])) .pai-reasoning-head {
   cursor: default;
 }
 
-.ecall-activity-item-summary {
+.pai-activity-item-summary {
   /* 单行截断：长命令/路径用 ellipsis 收尾，不允许多行撑开标题。
      完整内容在内容行展开后可见。 */
   white-space: nowrap;
@@ -1117,11 +1117,11 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    标题行自带左端 1rem 图标 + 0.375rem 间距，整行是同一个容器；
    内容行左缩进 1.375rem 与标题文案左缘对齐；
    竖线直接挂在 li 上、落于 0.5rem 图标中线，从图标下沿（1.5rem）画到下条顶边（负 bottom 吃掉 ul 的 0.5rem 间距）。 */
-.ecall-activity-body {
+.pai-activity-body {
   padding-left: 1.375rem;
 }
 
-.ecall-activity-rail {
+.pai-activity-rail {
   top: 1.5rem;
   bottom: -0.5rem;
   left: 0.5rem;
@@ -1132,8 +1132,8 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    标题行 + 正文。收起时正文裁四行并淡出，展开后全文，不设滚动区。
    点击入口就是标题行本身；展开后标题行（含左端图标）整体吸附在滚动区顶部。
    颜色不在这里定：由上面那张 6 色表按 data-kind 给。 */
-/* 标题行：颜色由 .ecall-activity-title 的变量给，这里只管行高与手型 */
-.ecall-reasoning-head {
+/* 标题行：颜色由 .pai-activity-title 的变量给，这里只管行高与手型 */
+.pai-reasoning-head {
   line-height: 1.5;
   cursor: pointer;
 }
@@ -1144,15 +1144,15 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    于是没贴顶的时候也压在正文上，看着像无端发白。内容从标题底下穿过时，
    标题自身的不透明底色已经挡住了。
    底色必须跟着聊天区当前底色走：无气泡模式是 base-100，有气泡模式是 base-200。 */
-.ecall-reasoning-head.ecall-reasoning-stuck {
+.pai-reasoning-head.pai-reasoning-stuck {
   position: sticky;
   top: 0;
   z-index: 12;
-  background-color: var(--ecall-chat-surface-color, var(--app-chat-surface));
+  background-color: var(--pai-chat-surface-color, var(--app-chat-surface));
 }
 
 /* 内容行与标题行相隔 8px，和其它条目之间的一致；间距只由列的 pt-2 出，不再叠 margin */
-.ecall-reasoning-text {
+.pai-reasoning-text {
   position: relative;
   line-height: 1.5;
   white-space: pre-wrap;
@@ -1164,19 +1164,19 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    用 max-height 而不是 line-clamp：clamp 的实际高度会把段落间距算进去，
    和「行高 × 4」对不上，收起落定那一帧就会弹开；max-height 只是上限，
    装得下四行的短思考按自然高度显示，底下不会多出空白。 */
-.ecall-reasoning-text:not(.is-open) {
+.pai-reasoning-text:not(.is-open) {
   max-height: calc(1.5em * 4 + 8px);
 }
 
 /* 底部 2rem 淡出只在收起且真的被裁掉时加，短思考不加，否则最后两行会整片透明。
    用 mask 而不是盖一层渐变：气泡底色不固定，实色遮罩会在深色或自定义气泡里露馅。 */
-.ecall-reasoning-text:not(.is-open)[data-faded="1"] {
+.pai-reasoning-text:not(.is-open)[data-faded="1"] {
   -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent 100%);
   mask-image: linear-gradient(to bottom, #000 calc(100% - 2rem), transparent 100%);
 }
 
 /* 收起态底部 2rem 淡出区兼作点击展开热区，只在确实被裁掉（data-faded="1"）时启用 */
-.ecall-reasoning-fade-hit {
+.pai-reasoning-fade-hit {
   display: none;
   position: absolute;
   inset-inline: 0;
@@ -1188,23 +1188,23 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
   padding: 0;
 }
 
-.ecall-reasoning-text:not(.is-open)[data-faded="1"] .ecall-reasoning-fade-hit {
+.pai-reasoning-text:not(.is-open)[data-faded="1"] .pai-reasoning-fade-hit {
   display: block;
 }
 
 /* 工具详情：外壳常驻、高度 0 起，靠关键字插值在 0 与 auto 之间过渡。
    不支持 interpolate-size 的内核直接硬跳，不补 JS。 */
-.ecall-tool-body {
+.pai-tool-body {
   height: 0;
   overflow: hidden;
 }
 
-.ecall-tool-body.is-open {
+.pai-tool-body.is-open {
   height: auto;
 }
 
-.ecall-tool-body,
-.ecall-tool-body.is-open {
+.pai-tool-body,
+.pai-tool-body.is-open {
   interpolate-size: allow-keywords;
   transition: height var(--duration-fold) ease;
 }
@@ -1214,20 +1214,20 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    @starting-style 给它一个起始帧，不支持的内核退化成硬跳，不补 JS。 */
 /* 结果区就是「结果蓝」这个语义，浅色也照上。
    原来浅色跟着条目内容色走中性灰，只有深色是青，同一个东西两套观感。
-   摘要行、动作名这些「外面」的仍然走 --ecall-body，不受这里影响。 */
-.ecall-tool-result {
+   摘要行、动作名这些「外面」的仍然走 --pai-body，不受这里影响。 */
+.pai-tool-result {
   overflow: hidden;
   color: #0e7490;
   interpolate-size: allow-keywords;
   transition: height var(--duration-fold) ease, opacity var(--duration-fold) ease;
 }
 
-.ecall-activity-dark .ecall-tool-result {
+.pai-activity-dark .pai-tool-result {
   color: #54c5d4;
 }
 
 @starting-style {
-  .ecall-tool-result {
+  .pai-tool-result {
     height: 0;
     opacity: 0;
   }
@@ -1235,7 +1235,7 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
 
 /* 工具详情滚动边缘淡出：用 mask 挖透明，不盖色块。
    与思维链收起档同一手法，底色换成 base-100 或自定义气泡都不会露馅。 */
-.ecall-tool-scroll-mask {
+.pai-tool-scroll-mask {
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0,
@@ -1252,23 +1252,23 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
   );
 }
 
-/* :deep 只留子组件内部那一层。不能再带 .ecall-activity-timeline：那是本组件自己的 ul，
-   写成 `[data-v] .ecall-activity-timeline .x` 等于要求它在自己内部，规则永远不命中。 */
-:deep(.ecall-plain-markdown-markdown > :first-child) {
+/* :deep 只留子组件内部那一层。不能再带 .pai-activity-timeline：那是本组件自己的 ul，
+   写成 `[data-v] .pai-activity-timeline .x` 等于要求它在自己内部，规则永远不命中。 */
+:deep(.pai-plain-markdown-markdown > :first-child) {
   margin-top: 0 !important;
 }
 
 /* 正文条目的 markdown 渲染器根节点自带聊天正文那档字号，比折叠块其他条目大一档，
    这里拉回块内那一档。写 inherit 而不是某个固定值：块内字号已经统一由
-   .ecall-activity-timeline 定义，跟着消息字号档位走，这里跟它对齐即可。 */
-:deep(.ecall-plain-markdown-markdown) {
+   .pai-activity-timeline 定义，跟着消息字号档位走，这里跟它对齐即可。 */
+:deep(.pai-plain-markdown-markdown) {
   font-size: inherit !important;
 }
 
-/* 正文条目用条目内容色（同一张表的 --ecall-body），靠 color-mix 淡文字，
+/* 正文条目用条目内容色（同一张表的 --pai-body），靠 color-mix 淡文字，
    不连带淡掉里面的代码块底色。深浅色跟着 data-kind 表走，不再单独写第二条覆盖。 */
-:deep(.ecall-plain-markdown-markdown),
-:deep(.ecall-plain-markdown-markdown p) {
-  color: var(--ecall-body) !important;
+:deep(.pai-plain-markdown-markdown),
+:deep(.pai-plain-markdown-markdown p) {
+  color: var(--pai-body) !important;
 }
 </style>

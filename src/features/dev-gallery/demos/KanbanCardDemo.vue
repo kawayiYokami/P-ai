@@ -1,14 +1,14 @@
 <template>
-  <div class="ecall-kanban-demo-flow w-full max-w-[586px]">
+  <div class="pai-kanban-demo-flow w-full max-w-[586px]">
     <HomeKanbanCard
       :issues="issues"
       :avatar-url-map="avatarMap"
       leader-name="Claude"
       :leader-avatar-url="avatarMap['leader']"
     />
-    <div class="ecall-kanban-demo-filler">环境卡占位</div>
-    <div class="ecall-kanban-demo-filler">计划卡占位</div>
-    <div class="ecall-kanban-demo-filler">工作区卡占位</div>
+    <div class="pai-kanban-demo-filler">环境卡占位</div>
+    <div class="pai-kanban-demo-filler">计划卡占位</div>
+    <div class="pai-kanban-demo-filler">工作区卡占位</div>
   </div>
 </template>
 
@@ -49,9 +49,9 @@ const issues: KanbanIssue[] = [
 </script>
 
 <style scoped>
-/* 复刻 ChatHomePanel 的 .ecall-home-flow：列宽 8.75rem、间距 1rem、
+/* 复刻 ChatHomePanel 的 .pai-home-flow：列宽 8.75rem、间距 1rem、
    行高下限 6.5rem，磁贴靠 1 / -1 与 span 3 撑成 3×3。 */
-.ecall-kanban-demo-flow {
+.pai-kanban-demo-flow {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(8.75rem, 1fr));
   grid-auto-rows: minmax(6.5rem, auto);
@@ -59,7 +59,7 @@ const issues: KanbanIssue[] = [
   grid-auto-flow: dense;
 }
 
-.ecall-kanban-demo-filler {
+.pai-kanban-demo-filler {
   display: flex;
   align-items: center;
   justify-content: center;

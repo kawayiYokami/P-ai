@@ -1,6 +1,6 @@
 <template>
   <aside v-bind="rootAttrs" class="w-full flex h-full min-h-0 flex-col bg-base-200">
-    <div ref="contentScroller" class="ecall-chat-scroll-container flex min-h-0 flex-1 flex-col overflow-y-auto">
+    <div ref="contentScroller" class="pai-chat-scroll-container flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div v-if="errorText" class="mx-4 my-4 rounded-box border border-error/30 bg-error/10 px-3 py-2 text-sm text-error">
         {{ errorText }}
       </div>
@@ -725,7 +725,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 
-.assistant-markdown :deep(.ecall-markdown-content.prose) {
+.assistant-markdown :deep(.pai-markdown-content.prose) {
   --tw-prose-body: currentColor;
   --tw-prose-headings: currentColor;
   --tw-prose-lead: currentColor;
@@ -744,7 +744,7 @@ onBeforeUnmount(() => {
   --tw-prose-td-borders: color-mix(in srgb, var(--color-base-content) 15%, transparent);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content) {
+.assistant-markdown :deep(.pai-markdown-content) {
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
@@ -753,113 +753,113 @@ onBeforeUnmount(() => {
   line-height: 1.5;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .paragraph-node),
-.assistant-markdown :deep(.ecall-markdown-content .heading-node),
-.assistant-markdown :deep(.ecall-markdown-content .list-node),
-.assistant-markdown :deep(.ecall-markdown-content .list-item),
-.assistant-markdown :deep(.ecall-markdown-content .blockquote),
-.assistant-markdown :deep(.ecall-markdown-content .link-node),
-.assistant-markdown :deep(.ecall-markdown-content .strong-node),
-.assistant-markdown :deep(.ecall-markdown-content .inline-code),
-.assistant-markdown :deep(.ecall-markdown-content .table-node-wrapper),
-.assistant-markdown :deep(.ecall-markdown-content .hr-node) {
+.assistant-markdown :deep(.pai-markdown-content .paragraph-node),
+.assistant-markdown :deep(.pai-markdown-content .heading-node),
+.assistant-markdown :deep(.pai-markdown-content .list-node),
+.assistant-markdown :deep(.pai-markdown-content .list-item),
+.assistant-markdown :deep(.pai-markdown-content .blockquote),
+.assistant-markdown :deep(.pai-markdown-content .link-node),
+.assistant-markdown :deep(.pai-markdown-content .strong-node),
+.assistant-markdown :deep(.pai-markdown-content .inline-code),
+.assistant-markdown :deep(.pai-markdown-content .table-node-wrapper),
+.assistant-markdown :deep(.pai-markdown-content .hr-node) {
   font-size: inherit;
   line-height: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content.markdown-renderer) {
+.assistant-markdown :deep(.pai-markdown-content.markdown-renderer) {
   content-visibility: visible !important;
   contain: none !important;
   contain-intrinsic-size: auto !important;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .markdown-renderer),
-.assistant-markdown :deep(.ecall-markdown-content .node-slot),
-.assistant-markdown :deep(.ecall-markdown-content .node-content),
-.assistant-markdown :deep(.ecall-markdown-content .text-node) {
+.assistant-markdown :deep(.pai-markdown-content .markdown-renderer),
+.assistant-markdown :deep(.pai-markdown-content .node-slot),
+.assistant-markdown :deep(.pai-markdown-content .node-content),
+.assistant-markdown :deep(.pai-markdown-content .text-node) {
   font-size: inherit;
   line-height: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content .code-block-container),
-.assistant-markdown :deep(.ecall-markdown-content ._mermaid) {
+.assistant-markdown :deep(.pai-markdown-content .code-block-container),
+.assistant-markdown :deep(.pai-markdown-content ._mermaid) {
   content-visibility: visible !important;
   contain: none !important;
   contain-intrinsic-size: auto !important;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content > :first-child) {
+.assistant-markdown :deep(.pai-markdown-content > :first-child) {
   margin-top: 0;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content > :last-child) {
+.assistant-markdown :deep(.pai-markdown-content > :last-child) {
   margin-bottom: 0;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {
+.assistant-markdown :deep(.pai-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {
   margin-top: 0.25rem;
   margin-bottom: 0.25rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h1,h2,h3,h4,.heading-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h1,h2,h3,h4,.heading-node)) {
   margin-top: 0.7rem;
   margin-bottom: 0.32rem;
   line-height: 1.5;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h1,.heading-node.heading-1)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h1,.heading-node.heading-1)) {
   font-size: var(--app-text-markdown-heading-1-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h2,.heading-node.heading-2)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h2,.heading-node.heading-2)) {
   font-size: var(--app-text-markdown-heading-2-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h3,.heading-node.heading-3)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h3,.heading-node.heading-3)) {
   font-size: var(--app-text-markdown-heading-3-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(h4,.heading-node.heading-4)) {
+.assistant-markdown :deep(.pai-markdown-content :where(h4,.heading-node.heading-4)) {
   font-size: var(--app-text-markdown-heading-4-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(ul,ol,.list-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(ul,ol,.list-node)) {
   padding-left: 1.05rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(li,.list-item)) {
+.assistant-markdown :deep(.pai-markdown-content :where(li,.list-item)) {
   margin: 0.12rem 0;
   padding-left: 0;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(li,.list-item) > :where(p,ul,ol,.paragraph-node,.list-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(li,.list-item) > :where(p,ul,ol,.paragraph-node,.list-node)) {
   margin-top: 0.16rem;
   margin-bottom: 0.16rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(blockquote,.blockquote)) {
+.assistant-markdown :deep(.pai-markdown-content :where(blockquote,.blockquote)) {
   padding: 0.5rem 0.68rem 0.5rem 0.82rem;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(blockquote,.blockquote) .markdown-renderer),
-.assistant-markdown :deep(.ecall-markdown-content :where(ul,ol,.list-node,li,.list-item) .markdown-renderer) {
+.assistant-markdown :deep(.pai-markdown-content :where(blockquote,.blockquote) .markdown-renderer),
+.assistant-markdown :deep(.pai-markdown-content :where(ul,ol,.list-node,li,.list-item) .markdown-renderer) {
   font-size: inherit;
   line-height: inherit;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(hr,.hr-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(hr,.hr-node)) {
   margin: 0.65rem 0;
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(:not(pre) > code,.inline-code):not(.code-block-container *)) {
+.assistant-markdown :deep(.pai-markdown-content :where(:not(pre) > code,.inline-code):not(.code-block-container *)) {
   font-size: var(--app-text-xs-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content :where(table,.table-node)) {
+.assistant-markdown :deep(.pai-markdown-content :where(table,.table-node)) {
   font-size: var(--app-text-sm-size);
 }
 
-.assistant-markdown :deep(.ecall-markdown-content ._mermaid) {
+.assistant-markdown :deep(.pai-markdown-content ._mermaid) {
   width: 100%;
 }
 

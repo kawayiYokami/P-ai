@@ -1,5 +1,5 @@
 <template>
-  <div class="window-shell text-sm ecall-frost">
+  <div class="window-shell text-sm pai-frost">
     <div v-if="!hideWindowHeader" class="contents">
       <AppWindowHeader
         overlay

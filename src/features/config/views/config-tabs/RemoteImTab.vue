@@ -59,7 +59,7 @@
     </template>
 
     <!-- 主体区域切换：一级卡片列表 ↔ 二级详情页 -->
-    <Transition name="ecall-config-content" mode="out-in">
+    <Transition name="pai-config-content" mode="out-in">
       <!-- 二级：两个设置面靠 shell 的 tabs 切换，内容整块摊开，不折叠 -->
       <div v-if="inDetailMode && selectedChannel" :key="'detail-body-' + selectedChannel.id">
         <!-- 渠道设置面 -->
@@ -1696,7 +1696,7 @@ import ConfigCard from "../../components/ConfigCard.vue";
 import { useDetailTabs } from "./remote-im/detail-tabs";
 import { useUnsavedChangesGuard } from "../../composables/use-unsaved-changes-guard";
 import RemoteImPageTemplate from "./remote-im/RemoteImPageTemplate.vue";
-import { useEcallCollapseAnimation } from "../../components/useEcallCollapseAnimation";
+import { usePaiCollapseAnimation } from "../../components/usePaiCollapseAnimation";
 import type { ChannelConnectionStatus, ChannelLogEntry, QqOfficialBindPollResult, QqOfficialBindStartResult, WeixinLoginStatus } from "./remote-im/types";
 import { buildContactLogDisplayItem, type ContactLogDisplayItem } from "./remote-im/contact-log-display";
 import {
@@ -1724,7 +1724,7 @@ const props = defineProps<{
 const { t } = useI18n();
 const unsavedGuard = useUnsavedChangesGuard();
 // 联系人展开区的折叠动画与卡片组件同一套参数
-const { animateCollapseEnter, animateCollapseLeave, cleanupCollapseAnimation } = useEcallCollapseAnimation();
+const { animateCollapseEnter, animateCollapseLeave, cleanupCollapseAnimation } = usePaiCollapseAnimation();
 const WEIXIN_OC_BOT_TYPE = "3";
 const WEIXIN_OC_QR_POLL_INTERVAL = 1;
 const WEIXIN_OC_LONG_POLL_TIMEOUT_MS = 35000;

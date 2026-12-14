@@ -45,7 +45,7 @@
     </button>
 
     <!-- 最右：左半颗按当前目标打开，右半颗下拉换目标。只出图标，目标名走 title 与下拉项 -->
-    <EcallDropdown
+    <PaiDropdown
       v-if="appHost"
       v-model="targetMenuOpen"
       teleport
@@ -119,7 +119,7 @@
           </li>
         </ul>
       </template>
-    </EcallDropdown>
+    </PaiDropdown>
   </div>
 </template>
 
@@ -131,7 +131,7 @@
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import { useDirectoryOpenTargets } from "../../file-reader/composables/use-directory-open-targets";
 import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { normalizePath } from "../../file-reader/utils";

@@ -31,13 +31,13 @@
 <script setup lang="ts">
 import { ref, watch } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import { useEcallCollapseAnimation } from "./useEcallCollapseAnimation";
+import { usePaiCollapseAnimation } from "./usePaiCollapseAnimation";
 import { useI18n } from "vue-i18n";
 import type { LlmRoundLogStage } from "../../../types/app";
 
 const props = defineProps<{ stages: LlmRoundLogStage[] }>();
 const { t } = useI18n();
-const { animateCollapseEnter, animateCollapseLeave, cleanupCollapseAnimation } = useEcallCollapseAnimation();
+const { animateCollapseEnter, animateCollapseLeave, cleanupCollapseAnimation } = usePaiCollapseAnimation();
 
 const collapsedIds = ref<Set<string>>(new Set());
 function itemKey(item: LlmRoundLogStage, index: number) {

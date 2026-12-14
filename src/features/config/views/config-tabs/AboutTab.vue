@@ -54,7 +54,7 @@
             </div>
             <AppMarkdownRenderer
               v-else-if="changelogMarkdown"
-              class="ecall-markdown-content max-w-none"
+              class="pai-markdown-content max-w-none"
               :text="changelogMarkdown"
               :is-dark="markdownIsDark"
               variant="document"
@@ -205,42 +205,42 @@ defineExpose({
 </script>
 
 <style scoped>
-.config-changelog-markdown:deep(.ecall-markdown-content.prose) {
+.config-changelog-markdown:deep(.pai-markdown-content.prose) {
   max-width: none;
 }
 
-.config-changelog-markdown:deep(.ecall-markdown-content) {
+.config-changelog-markdown:deep(.pai-markdown-content) {
   color: inherit;
   line-height: 1.75;
   font-size: var(--app-text-base-size);
 }
 
-.config-changelog-markdown:deep(.ecall-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {
+.config-changelog-markdown:deep(.pai-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {
   margin-top: 0.85rem;
   margin-bottom: 0.85rem;
 }
 
-.config-changelog-markdown:deep(.ecall-markdown-content :where(h1,h2,h3,h4,.heading-node)) {
+.config-changelog-markdown:deep(.pai-markdown-content :where(h1,h2,h3,h4,.heading-node)) {
   margin-top: 1.25rem;
   margin-bottom: 0.75rem;
   font-weight: 700;
 }
 
-.config-changelog-markdown:deep(.ecall-markdown-content :where(a,.link-node)) {
+.config-changelog-markdown:deep(.pai-markdown-content :where(a,.link-node)) {
   color: hsl(var(--p));
   text-decoration: underline;
 }
 
-.config-changelog-markdown:deep(.ecall-markdown-content :where(blockquote,.blockquote)) {
+.config-changelog-markdown:deep(.pai-markdown-content :where(blockquote,.blockquote)) {
   padding-left: 0.9rem;
   opacity: 0.9;
 }
 
-.config-changelog-markdown:deep(.ecall-markdown-content :where(:not(pre) > code,.inline-code)) {
+.config-changelog-markdown:deep(.pai-markdown-content :where(:not(pre) > code,.inline-code)) {
   border: 0;
   border-radius: 0.45rem;
   padding: 0.08rem 0.35rem;
-  color: var(--ecall-md-inline-code-color);
+  color: var(--pai-md-inline-code-color);
   background: transparent;
 }
 </style>

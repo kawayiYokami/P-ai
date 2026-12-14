@@ -1,6 +1,6 @@
 
 <template>
-  <div class="window-shell text-sm ecall-frost">
+  <div class="window-shell text-sm pai-frost">
     <AppWindowHeader
       v-if="!hideWindowHeader"
       :view-mode="viewMode"

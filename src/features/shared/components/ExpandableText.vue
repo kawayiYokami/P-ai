@@ -56,7 +56,7 @@ const effectivePreviewHeight = computed(() => {
 const shellStyle = computed(() => {
   if (props.follow && expanded.value) return undefined;
   const hPx = `${effectivePreviewHeight.value}px`;
-  const vars = { "--ecall-preview-height": hPx } as Record<string, string>;
+  const vars = { "--pai-preview-height": hPx } as Record<string, string>;
   if (clamped.value) {
     return { ...vars, maxHeight: hPx } as any;
   }
@@ -136,11 +136,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    class="ecall-expandable relative flex min-w-0 flex-col"
+    class="pai-expandable relative flex min-w-0 flex-col"
     :class="{
-      'ecall-expandable--expanded': expanded,
-      'ecall-expandable--clamped': clamped,
-      'ecall-expandable--following': props.follow && expanded,
+      'pai-expandable--expanded': expanded,
+      'pai-expandable--clamped': clamped,
+      'pai-expandable--following': props.follow && expanded,
     }"
   >
     <!-- 右上角折叠箭头：展开收起双向联动 -->
@@ -161,7 +161,7 @@ onBeforeUnmount(() => {
     <!-- 可折叠文本外壳 -->
     <div
       ref="shellRef"
-      class="ecall-expandable__shell"
+      class="pai-expandable__shell"
       :class="{
         'pr-5': props.showChevron && overflowing,
         'cursor-pointer': clamped && overflowing && props.clickableHeader,
@@ -169,11 +169,11 @@ onBeforeUnmount(() => {
       :style="shellStyle"
       @click="onHeaderAreaClick"
     >
-      <div class="ecall-expandable__content">
+      <div class="pai-expandable__content">
         <div
           ref="bodyRef"
           class="whitespace-pre-wrap wrap-break-word text-xs leading-relaxed"
-          :class="[props.textClass, { 'ecall-expandable-text-clamped': clamped && overflowing }]"
+          :class="[props.textClass, { 'pai-expandable-text-clamped': clamped && overflowing }]"
         >
           <slot :text="text">{{ text }}</slot>
         </div>

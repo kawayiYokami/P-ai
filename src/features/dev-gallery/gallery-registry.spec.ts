@@ -65,7 +65,7 @@ const BASELINE_KEYS = [
   "timer-create-card",
   "timer-list-item",
   "prompt-preview",
-  "ecall-dropdown",
+  "pai-dropdown",
   "subagent-tab",
 ];
 

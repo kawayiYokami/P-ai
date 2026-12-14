@@ -110,7 +110,7 @@
     </template>
 
     <!-- 主体区域切换：一级卡片列表 ↔ 二级详情页 -->
-    <Transition name="ecall-config-content" mode="out-in">
+    <Transition name="pai-config-content" mode="out-in">
       <!-- 二级菜单：技能详情视图 -->
       <div v-if="selectedSkill" :key="'detail-body-' + selectedSkill.path" class="grid gap-3 pb-8">
         <!-- 技能信息卡片 -->

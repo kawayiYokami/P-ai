@@ -57,12 +57,12 @@ function persistMarkdownLayout(layout: ChatMarkdownLayout) {
   window.localStorage.setItem(CHAT_MARKDOWN_LAYOUT_STORAGE_KEY, layout);
 }
 
-/** 布局档位通过根元素 class 生效，CSS 覆盖规则以 `html.ecall-md-layout-*` 为前缀 */
+/** 布局档位通过根元素 class 生效，CSS 覆盖规则以 `html.pai-md-layout-*` 为前缀 */
 function applyMarkdownLayoutClass(layout: ChatMarkdownLayout) {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   for (const candidate of CHAT_MARKDOWN_LAYOUT_CLASSES) {
-    root.classList.toggle(`ecall-md-layout-${candidate}`, candidate === layout);
+    root.classList.toggle(`pai-md-layout-${candidate}`, candidate === layout);
   }
 }
 

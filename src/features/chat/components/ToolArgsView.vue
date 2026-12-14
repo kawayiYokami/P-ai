@@ -85,17 +85,17 @@ function indentStyle(line: ToolArgLine): Record<string, string> {
 </script>
 
 <template>
-  <div class="ecall-tool-args-body" :class="{ 'ecall-tool-args-body-dark': props.dark }">
+  <div class="pai-tool-args-body" :class="{ 'pai-tool-args-body-dark': props.dark }">
     <div v-if="lines" class="flex flex-col gap-0.5">
       <div
         v-for="(line, index) in lines"
         :key="index"
-        class="ecall-tool-args-line flex items-baseline"
-        :class="{ 'ecall-tool-args-hint': line.hint }"
+        class="pai-tool-args-line flex items-baseline"
+        :class="{ 'pai-tool-args-hint': line.hint }"
         :style="indentStyle(line)"
       >
-        <span v-if="line.prefix" class="ecall-tool-args-prefix shrink-0">{{ line.prefix }}</span>
-        <span v-if="line.label" class="ecall-tool-arg-key shrink-0">{{ line.label }}<span class="ecall-tool-arg-colon">:</span></span>
+        <span v-if="line.prefix" class="pai-tool-args-prefix shrink-0">{{ line.prefix }}</span>
+        <span v-if="line.label" class="pai-tool-arg-key shrink-0">{{ line.label }}<span class="pai-tool-arg-colon">:</span></span>
         <span v-if="line.value" class="min-w-0 whitespace-pre-wrap break-all">
           <span v-if="highlightedCommands[index]" v-html="highlightedCommands[index]" />
           <template v-else>{{ valueText(line) }}</template>
@@ -110,33 +110,33 @@ function indentStyle(line: ToolArgLine): Record<string, string> {
 /* 参数区整块就是「工具绿」这个语义，浅色也照上，不跟随外层条目的中性灰。
    浅色底上用同色相压深一档（#047857），深色底上提亮（#4ade80），
    与深色主题提亮字号色是同一套处理。键名仍走行内代码红。 */
-.ecall-tool-args-body {
+.pai-tool-args-body {
   color: #047857;
 }
 
-.ecall-tool-args-body-dark {
+.pai-tool-args-body-dark {
   color: #4ade80;
 }
 
 /* 破折号总占位固定两格（扣掉自己那 6px 间距），下一级缩进正好两格，子字段标签才能和它首行对齐 */
-.ecall-tool-args-prefix {
+.pai-tool-args-prefix {
   width: calc(2ch - 6px);
   margin-right: 6px;
   opacity: 0.7;
 }
 
 /* 键名沿用行内代码那套红，无背景 */
-.ecall-tool-arg-key {
+.pai-tool-arg-key {
   margin-right: 6px;
-  color: var(--ecall-md-inline-code-color);
+  color: var(--pai-md-inline-code-color);
 }
 
-.ecall-tool-arg-colon {
-  color: var(--ecall-md-inline-code-color);
+.pai-tool-arg-colon {
+  color: var(--pai-md-inline-code-color);
 }
 
 /* 截断标注：弱化，单独一行，避免把长值挤断 */
-.ecall-tool-args-hint {
+.pai-tool-args-hint {
   opacity: 0.6;
   font-size: 0.9em;
 }

@@ -45,9 +45,9 @@ function errored(id: string, name: string): TeamMemberTileItem {
 describe("HomeTeamMemberBlock", () => {
   it("卡面由 CardShell 提供，不再自己复制一份卡片样式", async () => {
     const html = await renderBlock([]);
-    expect(html).toContain("ecall-home-team-block");
-    // 卡面必须是 CardShell 的 .ecall-home-card：自己画一份就会跟邻居不同色
-    expect(html).toContain("ecall-home-card");
+    expect(html).toContain("pai-home-team-block");
+    // 卡面必须是 CardShell 的 .pai-home-card：自己画一份就会跟邻居不同色
+    expect(html).toContain("pai-home-card");
   });
 
   it("标题行左边是区块标题，右上是「更多」", async () => {
@@ -58,7 +58,7 @@ describe("HomeTeamMemberBlock", () => {
 
   it("顶部有标题行时，工作中有队员则渲染滚动区", async () => {
     const html = await renderBlock([busy("m1", "李工"), withIssue("m2", "王工")]);
-    expect(html).toContain("ecall-home-team-scroller");
+    expect(html).toContain("pai-home-team-scroller");
     expect(html).toContain("flex-1 min-h-0 w-full");
     expect(html).toContain("李工");
     expect(html).toContain("王工");
@@ -79,14 +79,14 @@ describe("HomeTeamMemberBlock", () => {
 
   it("队伍为空时才显示空文案", async () => {
     const html = await renderBlock([]);
-    expect(html).toContain("ecall-home-team-block");
+    expect(html).toContain("pai-home-team-block");
     expect(html).toContain("队伍里还没有队员");
-    expect(html).not.toContain("ecall-home-team-scroller");
+    expect(html).not.toContain("pai-home-team-scroller");
   });
 
-  it("滚动区带全局底部渐隐类，长度走 --ecall-fade-size", async () => {
+  it("滚动区带全局底部渐隐类，长度走 --pai-fade-size", async () => {
     const html = await renderBlock([busy("m1", "甲")]);
-    expect(html).toContain("ecall-fade-bottom");
+    expect(html).toContain("pai-fade-bottom");
   });
 
   it("占几行几列只认宿主下发的 colSpan / rowSpan，不按人数自己涨", async () => {

@@ -15,7 +15,7 @@
         <button
           v-if="canToggleWorktree"
           type="button"
-          class="ecall-home-workspace-toggle inline-flex h-6 max-w-[80px] items-center gap-1 rounded-md px-1.5 text-xs font-normal text-base-content/50 transition-colors hover:bg-base-content/6 hover:text-base-content/85 active:scale-95"
+          class="pai-home-workspace-toggle inline-flex h-6 max-w-[80px] items-center gap-1 rounded-md px-1.5 text-xs font-normal text-base-content/50 transition-colors hover:bg-base-content/6 hover:text-base-content/85 active:scale-95"
           :title="switchTooltip"
           @click.stop="toggleTarget"
         >
@@ -26,16 +26,16 @@
       </div>
     </template>
 
-    <div class="ecall-workspace-rows">
+    <div class="pai-workspace-rows">
       <!-- 第 1 行：目录名 · 父路径，点击打开文件浏览 -->
       <button
         type="button"
-        class="ecall-workspace-row"
+        class="pai-workspace-row"
         :title="currentDisplayPath"
         :disabled="!currentPath"
         @click="handleCardSelect"
       >
-        <span class="ecall-workspace-icon-slot" aria-hidden="true">
+        <span class="pai-workspace-icon-slot" aria-hidden="true">
           <AppIcon :name="currentIcon" class="size-3.5" />
         </span>
         <span class="min-w-0 flex-1 truncate">
@@ -50,7 +50,7 @@
       </button>
 
       <!-- 第 2 行：分支，直接显示分支名，点击就地展开下拉切换 -->
-      <EcallDropdown
+      <PaiDropdown
         v-model="branchPickerOpen"
         teleport
         :disabled="!effectiveRepoRoot"
@@ -60,12 +60,12 @@
         <template #trigger="{ toggle, open }">
           <button
             type="button"
-            class="ecall-workspace-row"
+            class="pai-workspace-row"
             :title="branchTitle"
             :disabled="!effectiveRepoRoot"
             @click="toggle"
           >
-            <span class="ecall-workspace-icon-slot" aria-hidden="true">
+            <span class="pai-workspace-icon-slot" aria-hidden="true">
               <AppIcon name="git-branch" class="size-3.5" />
             </span>
             <span v-if="loading" class="inline-block h-2.5 w-16 rounded-full bg-base-300/60" />
@@ -88,22 +88,22 @@
             />
           </OverlayScrollArea>
         </template>
-      </EcallDropdown>
+      </PaiDropdown>
 
       <!-- 第 3 行：变更概况，直接显示变更数，点击打开变更集合 -->
       <button
         type="button"
-        class="ecall-workspace-row"
+        class="pai-workspace-row"
         :title="changeTitle"
         @click="emit('openChanges')"
       >
-        <span class="ecall-workspace-icon-slot" aria-hidden="true">
+        <span class="pai-workspace-icon-slot" aria-hidden="true">
           <AppIcon name="file-diff" class="size-3.5" />
         </span>
         <span v-if="loading" class="inline-block h-2.5 w-16 rounded-full bg-base-300/60" />
         <span
           v-else
-          class="ecall-home-num min-w-0 flex-1 truncate"
+          class="pai-home-num min-w-0 flex-1 truncate"
           :class="changeCount > 0 ? 'text-base-content/90' : 'text-base-content/45'"
         >
           {{ changeText }}
@@ -113,12 +113,12 @@
       <!-- 第 4 行：最新提交，整行给提交主题，点击打开提交历史 -->
       <button
         type="button"
-        class="ecall-workspace-row"
+        class="pai-workspace-row"
         :title="latestCommitTitle"
         :disabled="!latestCommit"
         @click="emit('openCommits')"
       >
-        <span class="ecall-workspace-icon-slot" aria-hidden="true">
+        <span class="pai-workspace-icon-slot" aria-hidden="true">
           <AppIcon name="history" class="size-3.5" />
         </span>
         <span v-if="loading" class="inline-block h-2.5 w-28 rounded-full bg-base-300/60" />
@@ -140,7 +140,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import type { ShellWorkMode } from "../../../../types/app";
 import CardShell from "./CardShell.vue";
-import EcallDropdown from "../../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../../shared/components/PaiDropdown.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
 import GitBranchPicker from "../../../file-reader/components/GitBranchPicker.vue";
 
@@ -321,7 +321,7 @@ function handleCardSelect() {
 </script>
 
 <style scoped>
-.ecall-workspace-rows {
+.pai-workspace-rows {
   display: flex;
   flex-direction: column;
   gap: 0.125rem;
@@ -329,7 +329,7 @@ function handleCardSelect() {
 
 /* 标准列表行：固定 28px 高；负 margin 抵消 hover 内边距，
    让每行图标左缘与标题栏文字左缘笔直对齐成一条直线 */
-.ecall-workspace-row {
+.pai-workspace-row {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -345,16 +345,16 @@ function handleCardSelect() {
   transition: background-color 120ms ease;
 }
 
-button.ecall-workspace-row:hover:not(:disabled) {
-  background-color: var(--ecall-home-layer-hover, var(--color-base-200));
+button.pai-workspace-row:hover:not(:disabled) {
+  background-color: var(--pai-home-layer-hover, var(--color-base-200));
 }
 
-.ecall-workspace-row:disabled {
+.pai-workspace-row:disabled {
   cursor: default;
 }
 
-/* 与标题栏 .ecall-home-card-icon 同宽（1.5rem），确保上下图标中轴线与文字左缘对齐 */
-.ecall-workspace-icon-slot {
+/* 与标题栏 .pai-home-card-icon 同宽（1.5rem），确保上下图标中轴线与文字左缘对齐 */
+.pai-workspace-icon-slot {
   display: grid;
   place-items: center;
   width: 1.5rem;

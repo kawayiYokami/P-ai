@@ -73,13 +73,13 @@ const mainClass = computed(() => {
 </script>
 
 <style scoped>
-/* 跟着聊天区当前底色走，目前两档都是 base-200，由 .ecall-chat-surface 决定实际取值。
+/* 跟着聊天区当前底色走，目前两档都是 base-200，由 .pai-chat-surface 决定实际取值。
    掺 2% 主色保持输入面板比周围略偏主题色。 */
 .double-deck-bg-chat-surface {
   background-color: color-mix(
     in srgb,
     var(--color-primary) 2%,
-    var(--ecall-chat-surface-color, var(--app-chat-surface))
+    var(--pai-chat-surface-color, var(--app-chat-surface))
   );
 }
 .double-deck-bg-base-100 {

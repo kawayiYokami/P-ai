@@ -1,5 +1,5 @@
 <template>
-  <dialog ref="dialogRef" class="modal ecall-image-preview-modal" @close="onDialogClose" @cancel.prevent="onDialogClose">
+  <dialog ref="dialogRef" class="modal pai-image-preview-modal" @close="onDialogClose" @cancel.prevent="onDialogClose">
     <div class="modal-box relative flex h-[92vh] max-h-[92vh] w-[92vw] max-w-[92vw] flex-col overflow-hidden rounded-box bg-black/95 p-0 text-white shadow-2xl">
       <button class="btn btn-lg btn-circle absolute right-4 top-4 z-20 border-0 bg-black/55 text-white/85 shadow-lg hover:bg-white/15 hover:text-white" type="button" title="关闭" aria-label="关闭" @click="emit('close')">
         <AppIcon name="close" class="h-7 w-7" />

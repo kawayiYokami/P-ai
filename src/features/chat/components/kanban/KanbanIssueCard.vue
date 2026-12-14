@@ -1,11 +1,11 @@
 <template>
   <div
-    class="ecall-issue-shell flex shrink-0 flex-col transition-colors"
+    class="pai-issue-shell flex shrink-0 flex-col transition-colors"
     :class="[
       densityClass,
-      issue.status === 'in_review' ? 'ecall-issue-shell--review' : '',
-      issue.status === 'blocked' ? 'ecall-issue-shell--blocked' : '',
-      highlighted ? 'ecall-issue-shell--highlighted' : '',
+      issue.status === 'in_review' ? 'pai-issue-shell--review' : '',
+      issue.status === 'blocked' ? 'pai-issue-shell--blocked' : '',
+      highlighted ? 'pai-issue-shell--highlighted' : '',
       canTapCard ? 'cursor-pointer' : '',
     ]"
     :data-issue-number="issue.number"
@@ -178,7 +178,7 @@ function handleTooltipEnter(event: MouseEvent) {
 
 const densityClass = computed(() =>
   props.density === "tile"
-    ? "ecall-issue-tile gap-1.5 p-2"
+    ? "pai-issue-tile gap-1.5 p-2"
     : "gap-1.5 p-2.5 bg-base-100",
 );
 
@@ -207,39 +207,39 @@ function handleReference(): void {
 </script>
 
 <style scoped>
-/* 磁贴密度的议题条：只认议题卡自己的 --ecall-issue-bg，不复用卡内按钮的
-   --ecall-home-layer——那是 chip 与环境卡行按钮的底，两处需求相反，共用一个变量
+/* 磁贴密度的议题条：只认议题卡自己的 --pai-issue-bg，不复用卡内按钮的
+   --pai-home-layer——那是 chip 与环境卡行按钮的底，两处需求相反，共用一个变量
    就会出现「按钮刚能看见、议题条被一起染灰」。
    磁贴墙没下发变量时退回原来的 base-200/50，看板页那套密度不受影响。 */
-.ecall-issue-tile {
-  background-color: var(--ecall-issue-bg, color-mix(in oklab, var(--color-base-200) 50%, transparent));
+.pai-issue-tile {
+  background-color: var(--pai-issue-bg, color-mix(in oklab, var(--color-base-200) 50%, transparent));
 }
 
-.ecall-issue-tile:hover {
-  background-color: var(--ecall-issue-bg-hover, color-mix(in oklab, var(--color-base-200) 80%, transparent));
+.pai-issue-tile:hover {
+  background-color: var(--pai-issue-bg-hover, color-mix(in oklab, var(--color-base-200) 80%, transparent));
 }
 
 /* 议题条目的框与圆角：默认与全屏看板一致，网格态由磁贴墙把
-   --ecall-issue-border 置为 transparent、--ecall-issue-radius 置 0，
+   --pai-issue-border 置为 transparent、--pai-issue-radius 置 0，
    改用条目之间的分割线分区，不再每条都画一个框。 */
-.ecall-issue-shell {
-  border: 1px solid var(--ecall-issue-border, color-mix(in oklab, var(--color-base-content) 10%, transparent));
-  border-radius: var(--ecall-issue-radius, var(--radius-field));
+.pai-issue-shell {
+  border: 1px solid var(--pai-issue-border, color-mix(in oklab, var(--color-base-content) 10%, transparent));
+  border-radius: var(--pai-issue-radius, var(--radius-field));
 }
 
-.ecall-issue-shell:hover {
-  border-color: var(--ecall-issue-border-hover, color-mix(in oklab, var(--color-base-content) 25%, transparent));
+.pai-issue-shell:hover {
+  border-color: var(--pai-issue-border-hover, color-mix(in oklab, var(--color-base-content) 25%, transparent));
 }
 
-.ecall-issue-shell--review {
-  border-color: var(--ecall-issue-border-review, color-mix(in oklab, var(--color-warning) 40%, transparent));
+.pai-issue-shell--review {
+  border-color: var(--pai-issue-border-review, color-mix(in oklab, var(--color-warning) 40%, transparent));
 }
 
-.ecall-issue-shell--blocked {
-  border-color: var(--ecall-issue-border-blocked, color-mix(in oklab, var(--color-error) 40%, transparent));
+.pai-issue-shell--blocked {
+  border-color: var(--pai-issue-border-blocked, color-mix(in oklab, var(--color-error) 40%, transparent));
 }
 
-.ecall-issue-shell--highlighted {
+.pai-issue-shell--highlighted {
   border-color: var(--color-primary);
   box-shadow: 0 0 0 2px color-mix(in oklab, var(--color-primary) 25%, transparent);
 }

@@ -28,8 +28,8 @@ describe("AppMarkdownRenderer", () => {
       "> Calculate the present value ...",
     ].join("\n"));
 
-    expect(html).toContain("ecall-md-quote");
-    expect(html).toContain("ecall-md-math-block-shell");
+    expect(html).toContain("pai-md-quote");
+    expect(html).toContain("pai-md-math-block-shell");
     expect(html).toContain("\\delta(t)=");
     expect(html).toContain("Calculate the present value");
   });
@@ -37,7 +37,7 @@ describe("AppMarkdownRenderer", () => {
   it("does not render toolcall markers as special pill buttons", async () => {
     const html = await renderMarkdown("前文[toolcall:a][toolcall:b] 后文");
     expect(html).not.toContain('data-toolcall-pill="true"');
-    expect(html).not.toContain("ecall-md-toolcall-ref");
+    expect(html).not.toContain("pai-md-toolcall-ref");
     expect(html).toContain("前文");
     expect(html).toContain("后文");
   });
@@ -57,10 +57,10 @@ describe("AppMarkdownRenderer", () => {
     });
     app.use(i18n);
     const html = await renderToString(app);
-    expect(html).toContain("ecall-md-quote");
+    expect(html).toContain("pai-md-quote");
     expect(html).toContain("已经渲染好的引用文本");
     const quoteHtml = html.match(/<blockquote[\s\S]*?<\/blockquote>/)?.[0] || "";
-    expect(quoteHtml).not.toContain("ecall-md-animate-word");
+    expect(quoteHtml).not.toContain("pai-md-animate-word");
   });
 
   it("renders html-widget blocks as sandboxed iframe instead of code block", async () => {
@@ -69,15 +69,15 @@ describe("AppMarkdownRenderer", () => {
       "<!DOCTYPE html><html><body><button>点我</button></body></html>",
       "```",
     ].join("\n"));
-    expect(html).toContain("ecall-sandbox");
+    expect(html).toContain("pai-sandbox");
     expect(html).toContain("iframe");
     expect(html).toContain("sandbox=");
-    expect(html).not.toContain("ecall-md-code-block");
+    expect(html).not.toContain("pai-md-code-block");
   });
 
   it("renders plain html blocks as normal code blocks", async () => {
     const html = await renderMarkdown("```html\n<div>x</div>\n```");
-    expect(html).toContain("ecall-md-code-block");
+    expect(html).toContain("pai-md-code-block");
   });
 
   it("renders unfinished math blocks during streaming without discarding content", async () => {

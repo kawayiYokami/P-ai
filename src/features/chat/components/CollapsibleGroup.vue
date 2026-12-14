@@ -5,7 +5,7 @@
       tabindex="0"
       :draggable="draggable"
       class="group/section relative sticky top-0 z-20 mx-1 flex min-h-9 select-none items-center gap-2 rounded-lg px-2.5 py-1 text-left text-sm text-base-content/60 transition-colors hover:text-base-content/85"
-      :class="{ 'ecall-frost-solid': headOpaque }"
+      :class="{ 'pai-frost-solid': headOpaque }"
       :title="title"
       @click="toggle"
       @contextmenu.stop.prevent="collapseAll"
@@ -105,7 +105,7 @@ const shellRef = ref<HTMLElement | null>(null);
 let settleTimer: number | undefined;
 
 /** 把前导图标/头像的宽度透传给插槽内的会话行，保证文字左缘对齐（头像 2rem、图标 1rem） */
-const leadStyle = computed(() => ({ "--ecall-section-lead": props.avatarUrl ? "2rem" : "1rem" }));
+const leadStyle = computed(() => ({ "--pai-section-lead": props.avatarUrl ? "2rem" : "1rem" }));
 
 function toggle() {
   // 无动画守卫：动画期间的点击同样生效，状态与点击次数始终一致

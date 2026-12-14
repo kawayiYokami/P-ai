@@ -1,7 +1,7 @@
 <template>
   <div
     v-if="hasActiveOrPendingTodo"
-    class="ecall-message-card ecall-todo-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
+    class="pai-message-card pai-todo-card rounded-xl border border-base-300/80 bg-base-100/90 p-4 shadow-xs"
     data-selection-ignore="true"
     :aria-label="t('common.todo')"
   >
@@ -23,16 +23,16 @@
           <AppIcon
             v-if="item.status === 'completed'"
             name="check-circle-02"
-            class="ecall-todo-check size-4 text-success"
+            class="pai-todo-check size-4 text-success"
           />
           <span
             v-else-if="item.status === 'in_progress'"
-            class="ecall-todo-loading loading loading-spinner loading-xs text-primary"
+            class="pai-todo-loading loading loading-spinner loading-xs text-primary"
           ></span>
           <AppIcon
             v-else
             name="circle-dashed"
-            class="ecall-todo-pending size-4 text-base-content/40"
+            class="pai-todo-pending size-4 text-base-content/40"
           />
         </span>
         <span

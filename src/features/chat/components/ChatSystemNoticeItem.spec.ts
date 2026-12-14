@@ -112,7 +112,7 @@ describe("ChatSystemNoticeItem", () => {
     expect(trigger?.textContent).not.toContain("后台终端");
 
     const expanded = await mountNotice(foldedBlock, true);
-    const markdown = expanded.container.querySelector(".ecall-markdown-content");
+    const markdown = expanded.container.querySelector(".pai-markdown-content");
     expect(markdown).not.toBeNull();
     expect(markdown?.querySelector("details")).toBeNull();
     expect(markdown?.textContent).toContain("id=bg-shell-1");
@@ -126,7 +126,7 @@ describe("ChatSystemNoticeItem", () => {
     expect(trigger?.getAttribute("aria-expanded")).toBe("false");
     expect(trigger?.textContent?.trim()).toBe("定时提醒");
     expect(trigger?.textContent).not.toContain("站起来喝水");
-    expect(view.container.querySelector(".ecall-markdown-content")).toBeNull();
+    expect(view.container.querySelector(".pai-markdown-content")).toBeNull();
 
     trigger?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     expect(view.onToggle).toHaveBeenCalledWith("sys-1");
@@ -136,7 +136,7 @@ describe("ChatSystemNoticeItem", () => {
     const view = await mountNotice(systemBlock(), true);
     const trigger = view.container.querySelector("button[aria-expanded]");
     expect(trigger?.getAttribute("aria-expanded")).toBe("true");
-    const markdown = view.container.querySelector(".ecall-markdown-content");
+    const markdown = view.container.querySelector(".pai-markdown-content");
     expect(markdown).not.toBeNull();
     expect(markdown?.textContent).toContain("站起来喝水");
 

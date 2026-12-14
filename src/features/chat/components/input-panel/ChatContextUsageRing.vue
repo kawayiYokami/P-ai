@@ -1,5 +1,5 @@
 <template>
-  <EcallDropdown
+  <PaiDropdown
     v-model="usagePanelOpen"
     teleport
     placement="top"
@@ -97,7 +97,7 @@
         </div>
       </div>
     </template>
-  </EcallDropdown>
+  </PaiDropdown>
   <PromptPreviewDialog
     v-if="!externalAgentSession"
     :open="promptPreviewOpen"
@@ -117,7 +117,7 @@
 import { computed, inject, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
-import EcallDropdown from "../../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../../shared/components/PaiDropdown.vue";
 import PromptPreviewDialog from "../prompt-preview/PromptPreviewDialog.vue";
 import { parseJsonLoosely, parseRequestPreview, type PreviewMessage, type PreviewTool } from "../prompt-preview/prompt-preview";
 import { useConversationMaintenanceDialog } from "../../composables/use-conversation-maintenance-dialog";

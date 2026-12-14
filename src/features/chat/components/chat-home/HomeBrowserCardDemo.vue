@@ -58,12 +58,12 @@ function noop() {
  * 漏掉就会截出一张没有卡面的假图，所以在这里显式补一份。
  */
 const tileWallVars = {
-  "--ecall-home-wall-pad": "1rem",
-  "--ecall-home-gap-size": "1rem",
-  "--ecall-home-card-bg": "var(--color-base-100)",
-  "--ecall-home-card-bg-hover": "color-mix(in oklab, var(--color-base-200) 70%, transparent)",
-  "--ecall-home-card-radius": "var(--radius-box)",
-  "--ecall-home-card-shadow":
+  "--pai-home-wall-pad": "1rem",
+  "--pai-home-gap-size": "1rem",
+  "--pai-home-card-bg": "var(--color-base-100)",
+  "--pai-home-card-bg-hover": "color-mix(in oklab, var(--color-base-200) 70%, transparent)",
+  "--pai-home-card-radius": "var(--radius-box)",
+  "--pai-home-card-shadow":
     "inset 0 0 0 1px color-mix(in oklab, var(--color-base-content) 10%, transparent)",
 };
 </script>

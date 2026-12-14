@@ -77,7 +77,7 @@ function handleReset() {
 }
 
 function percentButton(): HTMLButtonElement | null {
-  return document.querySelector<HTMLButtonElement>(".ecall-image-preview-modal button[title*='当前']");
+  return document.querySelector<HTMLButtonElement>(".pai-image-preview-modal button[title*='当前']");
 }
 
 async function readButton() {

@@ -2,7 +2,7 @@
   <div class="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-2" :class="rowClass">
     <div class="flex min-w-0 items-center gap-1.5 whitespace-nowrap">
       <span class="text-sm">{{ label }}</span>
-      <EcallDropdown
+      <PaiDropdown
         v-if="hint"
         v-model="hintOpen"
         teleport
@@ -21,7 +21,7 @@
           </button>
         </template>
         {{ hint }}
-      </EcallDropdown>
+      </PaiDropdown>
     </div>
     <div class="flex min-w-0 shrink-0 items-center gap-2">
       <slot />
@@ -32,7 +32,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import EcallDropdown from "../../shared/components/EcallDropdown.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 
 defineProps<{
   label: string;

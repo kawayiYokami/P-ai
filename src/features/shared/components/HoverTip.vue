@@ -14,7 +14,7 @@
     悬停提示必须 Teleport 到 body 并用 fixed 定位：
     纯 CSS 伪元素（daisyUI tooltip / data-tip）是锚点的伪元素，
     祖先只要有 overflow: hidden 或滚动容器就会被整块裁剪掉。
-    这里与 ConversationPeekCard、EcallDropdown 的 teleport 面板同一套逃逸做法。
+    这里与 ConversationPeekCard、PaiDropdown 的 teleport 面板同一套逃逸做法。
   -->
   <Teleport to="body">
     <div

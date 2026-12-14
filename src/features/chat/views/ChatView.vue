@@ -14,7 +14,7 @@
     >
       <div
         v-if="showSideConversationList"
-        :class="leftPaneLayoutSnapshot ? 'relative flex h-full min-h-0 shrink-0 overflow-hidden' : 'absolute bottom-0 left-0 top-0 z-50 flex h-full min-h-0 shadow-2xl overflow-hidden ecall-frost-solid'"
+        :class="leftPaneLayoutSnapshot ? 'relative flex h-full min-h-0 shrink-0 overflow-hidden' : 'absolute bottom-0 left-0 top-0 z-50 flex h-full min-h-0 shadow-2xl overflow-hidden pai-frost-solid'"
         :style="{ width: `${leftPaneVisibleWidth}px` }"
       >
         <ChatConversationSidebar
@@ -45,8 +45,8 @@
           @open-conversation-search="openConversationSearch"
         />
         <div
-          class="ecall-pane-splitter absolute bottom-0 top-0 right-0 z-10 w-1 cursor-col-resize"
-          :class="{ 'ecall-pane-splitter-active': activePaneResizeSide === 'left' }"
+          class="pai-pane-splitter absolute bottom-0 top-0 right-0 z-10 w-1 cursor-col-resize"
+          :class="{ 'pai-pane-splitter-active': activePaneResizeSide === 'left' }"
           role="separator"
           tabindex="0"
           aria-orientation="vertical"
@@ -61,7 +61,7 @@
     </Transition>
 
     <div
-      class="ecall-chat-surface flex min-h-0 min-w-0 flex-1 overflow-hidden"
+      class="pai-chat-surface flex min-h-0 min-w-0 flex-1 overflow-hidden"
       :class="{
         'rounded-tl-2xl': leftPaneLayoutSnapshot,
         'border border-base-300': composerScope === 'main',
@@ -115,14 +115,14 @@
           <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" @mouseenter="chatScrollbarRef?.reveal()" @mouseleave="chatScrollbarRef?.hide()">
           <div
             ref="scrollContainer"
-            class="ecall-chat-scroll-container relative flex flex-1 min-h-0 flex-col overflow-x-hidden overflow-y-auto px-0"
+            class="pai-chat-scroll-container relative flex flex-1 min-h-0 flex-col overflow-x-hidden overflow-y-auto px-0"
             :class="[
               chatting || frozen || conversationInteractionBusy ? 'pointer-events-auto' : '',
               conversationRevealHidden
                 ? 'opacity-0'
                 : conversationRevealPhase === 1
-                  ? 'ecall-conversation-reveal-a'
-                  : 'ecall-conversation-reveal-b',
+                  ? 'pai-conversation-reveal-a'
+                  : 'pai-conversation-reveal-b',
             ]"
             :data-chat-interaction-locked="chatting || frozen || conversationInteractionBusy ? 'true' : undefined"
             data-chat-scroll-pane="true"
@@ -154,7 +154,7 @@
             @change="handleDraftPersonaChange($event)"
             @update:title="handleDraftTitleChange($event)"
           />
-          <div ref="chatHistoryAnchor" class="ecall-chat-history-flow flex min-w-0 shrink-0 flex-col">
+          <div ref="chatHistoryAnchor" class="pai-chat-history-flow flex min-w-0 shrink-0 flex-col">
             <Virtualizer
               v-if="scrollContainer"
               :data="turnContainers"
@@ -169,7 +169,7 @@
                 <div
                   :key="turn.id"
                   :data-turn-id="turn.id"
-                  class="ecall-turn-container flex min-w-0 w-full shrink-0 flex-col"
+                  class="pai-turn-container flex min-w-0 w-full shrink-0 flex-col"
                   :style="{
                     minHeight: turn.isLatest && turnViewportMinHeight > 0 ? `${turnViewportMinHeight}px` : undefined,
                   }"
@@ -178,39 +178,39 @@
                     v-for="item in turn.items"
                     :key="item.id"
                     :data-render-item-id="item.id"
-                    class="w-full ecall-chat-virtual-item"
+                    class="w-full pai-chat-virtual-item"
                   >
                     <div
                       v-if="item.kind === 'compaction'"
-                      class="ecall-chat-divider"
+                      class="pai-chat-divider"
                     >
                       <span
                         v-if="isPlanExecutionCompactionBlock(item.block)"
-                        class="ecall-chat-divider-pill"
+                        class="pai-chat-divider-pill"
                       >{{ t("chat.planExecutionCompactionDivider") }}</span>
                       <button
                         type="button"
-                        class="ecall-chat-divider-action"
+                        class="pai-chat-divider-action"
                         :title="t('chat.viewSummary')"
                         @click="openConversationSummary(item.block, $event)"
                         @contextmenu.prevent.stop="openCompactionSummaryContextMenu(item.block, $event)"
                       >
-                        <AppIcon name="history" class="ecall-chat-divider-icon h-3 w-3 shrink-0" />
+                        <AppIcon name="history" class="pai-chat-divider-icon h-3 w-3 shrink-0" />
                         <span>{{ t("chat.viewSummary") }}</span>
                       </button>
                     </div>
-                    <div v-else-if="item.kind === 'plan_started'" class="ecall-chat-divider">
-                      <span class="ecall-chat-divider-pill">{{ t("chat.planStartedDivider") }}</span>
+                    <div v-else-if="item.kind === 'plan_started'" class="pai-chat-divider">
+                      <span class="pai-chat-divider-pill">{{ t("chat.planStartedDivider") }}</span>
                     </div>
                     <div
                       v-else-if="item.kind === 'chapter_divider'"
-                      class="ecall-chat-divider"
+                      class="pai-chat-divider"
                     >
                       <span
-                        class="ecall-chat-divider-label"
+                        class="pai-chat-divider-label"
                         :title="item.chapter.summary || item.chapter.title"
                       >
-                        <AppIcon name="route" class="ecall-chat-divider-icon h-3 w-3 shrink-0" aria-hidden="true" />
+                        <AppIcon name="route" class="pai-chat-divider-icon h-3 w-3 shrink-0" aria-hidden="true" />
                         <span class="truncate">{{ item.chapter.title }}</span>
                       </span>
                     </div>
@@ -227,7 +227,7 @@
                     />
                     <div v-else-if="item.kind === 'message'"
                       v-memo="[...messageMemoKey(item.block, item.renderId, item.blockIndex, item.compactWithPrevious), agentNameMapSignature, item.id === lastMessageRenderItemId, item.id === lastMessageRenderItemId ? normalizedConversationTodos : EMPTY_TODOS]">
-                      <div class="ecall-elastic-item-shell">
+                      <div class="pai-elastic-item-shell">
                         <ChatMessageItem
                           :active-conversation-id="activeConversationId" :block="item.block"
                           :selection-key="blockSelectionKey(item.block)" :selection-mode-enabled="messageSelectionModeEnabled"
@@ -294,7 +294,7 @@
             : 'pointer-events-none opacity-0'"
           :aria-hidden="sessionToolbarRowVisible ? undefined : 'true'"
         >
-          <div class="ecall-chat-toolbar-shell w-full px-4">
+          <div class="pai-chat-toolbar-shell w-full px-4">
             <ChatWorkspaceToolbar
                   :chatting="chatting" :frozen="frozen" :conversation-busy="conversationInteractionBusy"
                   :workspace-button-label="t('chat.allowedWorkspaceButton')" :workspace-button-name="currentWorkspaceName"
@@ -633,7 +633,7 @@
                       ? ''
                       : chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success'
                         ? ''
-                        : 'text-base-content/80 ecall-shimmer-text ecall-reasoning-shimmer'"
+                        : 'text-base-content/80 pai-shimmer-text pai-reasoning-shimmer'"
                     :data-shimmer-text="chatStatusBanner.quiet || chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success' ? '' : chatStatusBanner.text"
                   >{{ chatStatusBanner.text }}</span>
                 </div>
@@ -903,8 +903,8 @@
           :class="rightPaneLayoutSnapshot ? 'relative flex h-full min-h-0 shrink-0 border-l border-base-300 bg-base-100 overflow-hidden' : 'absolute bottom-0 right-0 top-0 z-50 flex h-full min-h-0 border-l border-base-300 bg-base-100 shadow-2xl overflow-hidden'"
           :style="{ width: `${rightPaneVisibleWidth}px` }">
           <div
-            class="ecall-pane-splitter absolute bottom-0 top-0 left-0 z-10 w-1 cursor-col-resize"
-          :class="{ 'ecall-pane-splitter-active': activePaneResizeSide === 'right' }"
+            class="pai-pane-splitter absolute bottom-0 top-0 left-0 z-10 w-1 cursor-col-resize"
+          :class="{ 'pai-pane-splitter-active': activePaneResizeSide === 'right' }"
           role="separator"
           tabindex="0"
           aria-orientation="vertical"
@@ -1108,7 +1108,7 @@
         <div v-else-if="chatRightPanelMode === 'teamMember'" class="flex h-full min-h-0 w-full flex-col bg-base-200">
           <slot name="team-member-panel" />
         </div>
-        <div v-else-if="chatRightPanelMode === 'kanban'" class="ecall-panel-enter flex h-full min-h-0 w-full flex-col bg-base-200">
+        <div v-else-if="chatRightPanelMode === 'kanban'" class="pai-panel-enter flex h-full min-h-0 w-full flex-col bg-base-200">
           <KanbanBoardPanel
             :issues="kanbanIssues"
             :loading="kanbanLoading"
@@ -1124,7 +1124,7 @@
             @reference="attachKanbanIssueReference"
           />
         </div>
-        <div v-else-if="chatRightPanelMode === 'browser'" class="ecall-panel-enter flex h-full min-h-0 w-full flex-col bg-base-200">
+        <div v-else-if="chatRightPanelMode === 'browser'" class="pai-panel-enter flex h-full min-h-0 w-full flex-col bg-base-200">
           <BrowserPreviewPanel
             class="min-h-0 flex-1"
             :conversation-id="activeConversationId"
@@ -1134,7 +1134,7 @@
           />
         </div>
         <div v-else-if="chatRightPanelMode === 'monitor'" class="flex h-full min-h-0 w-full flex-col bg-base-200">
-          <ToolReviewSidebar class="ecall-panel-enter min-h-0 flex-1"
+          <ToolReviewSidebar class="pai-panel-enter min-h-0 flex-1"
             :active-tab="toolReviewSidebarActiveTab"
             :batches="toolReviewBatches" :current-batch-key="toolReviewCurrentBatchKey"
             :detail-map="toolReviewDetailMap" :segment-map="toolReviewSegmentMap"
@@ -5840,25 +5840,25 @@ onBeforeUnmount(() => {
 /* 聊天区底色：有气泡模式与无气泡模式各取一个变量值，目前两档同为 base-200，
    变量分开保留是为了以后单独调无气泡模式时不用动结构。
    变量挂在内容容器（中容器 + 右容器）上，聊天区与输入区都继承它，不必各自判断模式。 */
-.ecall-chat-surface {
-  background-color: var(--ecall-chat-surface-color, var(--app-chat-surface));
+.pai-chat-surface {
+  background-color: var(--pai-chat-surface-color, var(--app-chat-surface));
 }
 
-.ecall-chat-surface[data-bubble-background="off"] {
-  --ecall-chat-surface-color: var(--app-chat-surface-plain);
+.pai-chat-surface[data-bubble-background="off"] {
+  --pai-chat-surface-color: var(--app-chat-surface-plain);
 }
 
-.ecall-chat-scroll-container {
+.pai-chat-scroll-container {
   overflow-anchor: none;
 }
 
 /* 消息项作为宽度容器：气泡与正文据此决定是贴头像左缘（窄屏）还是让出头像列、对齐名字（宽屏） */
-.ecall-elastic-item-shell {
+.pai-elastic-item-shell {
   container-type: inline-size;
 }
 
 /* 会话内分割线：1px 双向柔化渐变细线 + 与消息行对称的上下留白 */
-.ecall-chat-divider {
+.pai-chat-divider {
   display: flex;
   align-items: center;
   gap: 0.75rem;
@@ -5870,15 +5870,15 @@ onBeforeUnmount(() => {
   user-select: none;
 }
 
-.ecall-chat-divider::before,
-.ecall-chat-divider::after {
+.pai-chat-divider::before,
+.pai-chat-divider::after {
   content: "";
   flex: 1 1 0%;
   height: 1px;
   min-width: 1.5rem;
 }
 
-.ecall-chat-divider::before {
+.pai-chat-divider::before {
   background: linear-gradient(
     to right,
     transparent 0%,
@@ -5888,7 +5888,7 @@ onBeforeUnmount(() => {
   );
 }
 
-.ecall-chat-divider::after {
+.pai-chat-divider::after {
   background: linear-gradient(
     to left,
     transparent 0%,
@@ -5898,7 +5898,7 @@ onBeforeUnmount(() => {
   );
 }
 
-.ecall-chat-divider-action {
+.pai-chat-divider-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -5922,32 +5922,32 @@ onBeforeUnmount(() => {
     transform 120ms ease;
 }
 
-.ecall-chat-divider-action:hover {
+.pai-chat-divider-action:hover {
   border-color: color-mix(in oklab, var(--color-base-content) 15%, transparent);
   background-color: color-mix(in oklab, var(--color-base-200) 78%, var(--color-base-100));
   color: color-mix(in oklab, var(--color-base-content) 85%, transparent);
   box-shadow: 0 1px 2px color-mix(in oklab, var(--color-base-content) 6%, transparent);
 }
 
-.ecall-chat-divider-action:active {
+.pai-chat-divider-action:active {
   transform: scale(0.98);
 }
 
-.ecall-chat-divider-action:focus-visible {
+.pai-chat-divider-action:focus-visible {
   outline: 2px solid color-mix(in oklab, var(--color-primary) 45%, transparent);
   outline-offset: 2px;
 }
 
-.ecall-chat-divider-icon {
+.pai-chat-divider-icon {
   opacity: 0.72;
   transition: opacity 160ms ease;
 }
 
-.ecall-chat-divider-action:hover .ecall-chat-divider-icon {
+.pai-chat-divider-action:hover .pai-chat-divider-icon {
   opacity: 1;
 }
 
-.ecall-chat-divider-pill {
+.pai-chat-divider-pill {
   display: inline-flex;
   align-items: center;
   height: 1.5rem;
@@ -5961,7 +5961,7 @@ onBeforeUnmount(() => {
   letter-spacing: 0.01em;
 }
 
-.ecall-chat-divider-label {
+.pai-chat-divider-label {
   display: inline-flex;
   max-width: min(70%, 24rem);
   align-items: center;
@@ -5973,17 +5973,17 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-chat-divider-action,
-  .ecall-chat-divider-icon {
+  .pai-chat-divider-action,
+  .pai-chat-divider-icon {
     transition: none;
   }
 
-  .ecall-chat-divider-action:active {
+  .pai-chat-divider-action:active {
     transform: none;
   }
 }
 
-/* 切页进入动画已提到全局样式（src/style.css 的 .ecall-panel-enter）：
+/* 切页进入动画已提到全局样式（src/style.css 的 .pai-panel-enter）：
    它只该作用在内容区，作用在整块面板上会把标签条一起缩放淡入。 */
 
 .chat-status-banner-enter-active,
@@ -5997,13 +5997,13 @@ onBeforeUnmount(() => {
   transform: translateY(6px);
 }
 
-.ecall-timeline-rail-enter-active,
-.ecall-timeline-rail-leave-active {
+.pai-timeline-rail-enter-active,
+.pai-timeline-rail-leave-active {
   transition: opacity 200ms ease, transform 200ms ease, width 200ms ease, min-width 200ms ease;
   overflow: hidden;
 }
-.ecall-timeline-rail-enter-from,
-.ecall-timeline-rail-leave-to {
+.pai-timeline-rail-enter-from,
+.pai-timeline-rail-leave-to {
   opacity: 0;
   transform: translateX(-8px);
   width: 0 !important;
@@ -6011,12 +6011,12 @@ onBeforeUnmount(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .ecall-timeline-rail-enter-active,
-  .ecall-timeline-rail-leave-active {
+  .pai-timeline-rail-enter-active,
+  .pai-timeline-rail-leave-active {
     transition: none;
   }
-  .ecall-timeline-rail-enter-from,
-  .ecall-timeline-rail-leave-to {
+  .pai-timeline-rail-enter-from,
+  .pai-timeline-rail-leave-to {
     opacity: 1;
     transform: none;
     width: 0 !important;
@@ -6024,18 +6024,18 @@ onBeforeUnmount(() => {
   }
 }
 
-.ecall-timeline-preview-enter-active,
-.ecall-timeline-preview-leave-active {
+.pai-timeline-preview-enter-active,
+.pai-timeline-preview-leave-active {
   transition: opacity 180ms ease, transform 180ms ease;
 }
-.ecall-timeline-preview-enter-from,
-.ecall-timeline-preview-leave-to {
+.pai-timeline-preview-enter-from,
+.pai-timeline-preview-leave-to {
   opacity: 0;
   transform: translateX(6px) scale(0.98);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ecall-timeline-preview-enter-active,
-  .ecall-timeline-preview-leave-active {
+  .pai-timeline-preview-enter-active,
+  .pai-timeline-preview-leave-active {
     transition: none;
   }
 }

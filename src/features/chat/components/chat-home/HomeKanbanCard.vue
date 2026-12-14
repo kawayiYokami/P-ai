@@ -3,7 +3,7 @@
     tone="warning"
     icon="task-02"
     :label="t('chat.kanban.cardTitle')"
-    class="ecall-home-kanban"
+    class="pai-home-kanban"
     :style="tileSpanStyle"
   >
     <template #leading>
@@ -65,15 +65,15 @@
           <div
             v-for="(group, groupIndex) in activeGroups"
             :key="group.status"
-            class="ecall-kanban-single-page absolute inset-0"
+            class="pai-kanban-single-page absolute inset-0"
             :class="pagePositionClass(groupIndex)"
           >
             <OverlayScrollArea
               orientation="vertical"
               hide-scrollbar
               isolate-scroll
-              class="ecall-fade-bottom touch-pan-y min-h-0 size-full overflow-hidden"
-              scroller-class="ecall-kanban-list h-full grid content-start grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-1.5 pt-1 pb-8 pr-0.5"
+              class="pai-fade-bottom touch-pan-y min-h-0 size-full overflow-hidden"
+              scroller-class="pai-kanban-list h-full grid content-start grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-1.5 pt-1 pb-8 pr-0.5"
               @wheel.stop
             >
               <KanbanIssueCard
@@ -261,8 +261,8 @@ let viewportResizeObserver: ResizeObserver | null = null;
 
 function updateColumnCount() {
   const root = pagesViewportRef.value;
-  const list = root?.querySelector<HTMLElement>(".is-active .ecall-kanban-list")
-    ?? root?.querySelector<HTMLElement>(".ecall-kanban-list");
+  const list = root?.querySelector<HTMLElement>(".is-active .pai-kanban-list")
+    ?? root?.querySelector<HTMLElement>(".pai-kanban-list");
   if (!list) return;
   const cols = getComputedStyle(list).gridTemplateColumns.trim();
   if (!cols || cols === "none") {
@@ -278,10 +278,10 @@ function cellDividerClass(index: number, total: number): string {
   const row = Math.floor(index / cols);
   const lastRow = Math.floor(Math.max(0, total - 1) / cols);
   const classes: string[] = [];
-  if (col > 0) classes.push("ecall-kanban-cell--div-left");
-  if (row < lastRow) classes.push("ecall-kanban-cell--div-bottom");
-  if (row === 0) classes.push("ecall-kanban-cell--first-row");
-  if (row === lastRow) classes.push("ecall-kanban-cell--last-row");
+  if (col > 0) classes.push("pai-kanban-cell--div-left");
+  if (row < lastRow) classes.push("pai-kanban-cell--div-bottom");
+  if (row === 0) classes.push("pai-kanban-cell--first-row");
+  if (row === lastRow) classes.push("pai-kanban-cell--last-row");
   return classes.join(" ");
 }
 
@@ -397,7 +397,7 @@ function resolveAvatar(raw: string): string {
 
 <style scoped>
 /* 高度 100% 贴住宿主给的格子；内容超出在卡片内部滚动 */
-.ecall-home-kanban {
+.pai-home-kanban {
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -406,12 +406,12 @@ function resolveAvatar(raw: string): string {
 }
 
 /* 移动端/窄屏横向泳道轻吸附与平滑触摸体验 */
-.ecall-kanban-horizontal :deep(.overlay-scroll-area-scroller) {
+.pai-kanban-horizontal :deep(.overlay-scroll-area-scroller) {
   scroll-snap-type: x proximity;
   -webkit-overflow-scrolling: touch;
 }
 
-.ecall-kanban-column {
+.pai-kanban-column {
   scroll-snap-align: start;
 }
 
@@ -420,47 +420,47 @@ function resolveAvatar(raw: string): string {
    条目之间的线用 inset 阴影画、不走 border：悬停改的是 border-color，
    用 border 画线会被 :hover 的四边改色一起抹掉。
    scroller 是 OverlayScrollArea 内部节点，必须走 :deep 才命得中。 */
-:deep(.ecall-kanban-list) {
-  gap: var(--ecall-kanban-item-gap, 0.375rem);
+:deep(.pai-kanban-list) {
+  gap: var(--pai-kanban-item-gap, 0.375rem);
 }
 
-/* 网格态分割线：仅画在列间与行间，首尾及左右保留 --ecall-kanban-divider-gap 留白，不顶着基线或外框 */
-:deep(.ecall-kanban-list) > * {
+/* 网格态分割线：仅画在列间与行间，首尾及左右保留 --pai-kanban-divider-gap 留白，不顶着基线或外框 */
+:deep(.pai-kanban-list) > * {
   position: relative;
 }
 
-:deep(.ecall-kanban-cell--div-left)::before {
+:deep(.pai-kanban-cell--div-left)::before {
   content: "";
   position: absolute;
   left: 0;
   top: 0;
   bottom: 0;
-  width: var(--ecall-kanban-divider-width, 0px);
-  background-color: var(--ecall-kanban-divider-color, transparent);
+  width: var(--pai-kanban-divider-width, 0px);
+  background-color: var(--pai-kanban-divider-color, transparent);
   pointer-events: none;
 }
 
-:deep(.ecall-kanban-cell--div-left.ecall-kanban-cell--first-row)::before {
-  top: var(--ecall-kanban-divider-gap, 0.625rem);
+:deep(.pai-kanban-cell--div-left.pai-kanban-cell--first-row)::before {
+  top: var(--pai-kanban-divider-gap, 0.625rem);
 }
 
-:deep(.ecall-kanban-cell--div-left.ecall-kanban-cell--last-row)::before {
-  bottom: var(--ecall-kanban-divider-gap, 0.625rem);
+:deep(.pai-kanban-cell--div-left.pai-kanban-cell--last-row)::before {
+  bottom: var(--pai-kanban-divider-gap, 0.625rem);
 }
 
-:deep(.ecall-kanban-cell--div-bottom)::after {
+:deep(.pai-kanban-cell--div-bottom)::after {
   content: "";
   position: absolute;
-  left: var(--ecall-kanban-divider-gap, 0.625rem);
-  right: var(--ecall-kanban-divider-gap, 0.625rem);
+  left: var(--pai-kanban-divider-gap, 0.625rem);
+  right: var(--pai-kanban-divider-gap, 0.625rem);
   bottom: 0;
-  height: var(--ecall-kanban-divider-width, 0px);
-  background-color: var(--ecall-kanban-divider-color, transparent);
+  height: var(--pai-kanban-divider-width, 0px);
+  background-color: var(--pai-kanban-divider-color, transparent);
   pointer-events: none;
 }
 
 /* Tab 内容页：随 Tab 顺序左右轻滑并交叉淡入，与 UnderlineTabs 下划线方向一致 */
-.ecall-kanban-single-page {
+.pai-kanban-single-page {
   opacity: 0;
   pointer-events: none;
   transition:
@@ -468,15 +468,15 @@ function resolveAvatar(raw: string): string {
     transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.ecall-kanban-single-page.is-before {
+.pai-kanban-single-page.is-before {
   transform: translateX(-14px);
 }
 
-.ecall-kanban-single-page.is-after {
+.pai-kanban-single-page.is-after {
   transform: translateX(14px);
 }
 
-.ecall-kanban-single-page.is-active {
+.pai-kanban-single-page.is-active {
   opacity: 1;
   transform: translateX(0);
   pointer-events: auto;

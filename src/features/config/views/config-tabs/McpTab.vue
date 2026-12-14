@@ -141,7 +141,7 @@
       </div>
 
       <!-- 状态反馈统一走界面底部的状态提示条 -->
-      <Transition name="ecall-config-content" mode="out-in">
+      <Transition name="pai-config-content" mode="out-in">
       <!-- 二级详情视图 -->
       <div v-if="inDetailMode && selectedServer" key="detail">
         <McpServerCard

@@ -1,73 +1,73 @@
 <template>
-  <div class="ecall-sandbox">
+  <div class="pai-sandbox">
     <!--
       内联 html：srcdoc + 注入 CSP。这一份 iframe 的沙箱属性不许动：
       规范要求组件只跑脚本，表单、弹窗、同源权限一律不给。
     -->
-    <div v-if="viewMode === 'preview'" class="ecall-sandbox-stage" :class="{ 'ecall-sandbox-stage-overflow': heightOverflow }">
+    <div v-if="viewMode === 'preview'" class="pai-sandbox-stage" :class="{ 'pai-sandbox-stage-overflow': heightOverflow }">
       <iframe
         ref="frameRef"
-        class="ecall-sandbox-frame"
-        :class="{ 'ecall-sandbox-frame-capped': heightOverflow }"
+        class="pai-sandbox-frame"
+        :class="{ 'pai-sandbox-frame-capped': heightOverflow }"
         sandbox="allow-scripts"
         :srcdoc="srcdoc"
         :style="[frameStyle, frameColorSchemeStyle]"
         title="interactive-html-sandbox"
         @load="handleFrameLoad"
       />
-      <div v-if="!frameReady && !frameError" class="ecall-sandbox-loading">
-        <span class="ecall-sandbox-loading-dot" />
+      <div v-if="!frameReady && !frameError" class="pai-sandbox-loading">
+        <span class="pai-sandbox-loading-dot" />
         {{ loadingText }}
       </div>
     </div>
-    <pre v-else class="ecall-sandbox-source"><code>{{ code }}</code></pre>
+    <pre v-else class="pai-sandbox-source"><code>{{ code }}</code></pre>
 
-    <div v-if="frameError" class="ecall-sandbox-error">
-      <AppIcon name="circle-alert" class="ecall-sandbox-error-icon" />
-      <span class="ecall-sandbox-error-text">{{ frameError }}</span>
+    <div v-if="frameError" class="pai-sandbox-error">
+      <AppIcon name="circle-alert" class="pai-sandbox-error-icon" />
+      <span class="pai-sandbox-error-text">{{ frameError }}</span>
     </div>
 
-    <div class="ecall-sandbox-foot">
-      <div class="ecall-sandbox-actions">
+    <div class="pai-sandbox-foot">
+      <div class="pai-sandbox-actions">
         <button
           type="button"
-          class="ecall-sandbox-action"
-          :class="{ 'ecall-sandbox-action-active': viewMode === 'code' }"
+          class="pai-sandbox-action"
+          :class="{ 'pai-sandbox-action-active': viewMode === 'code' }"
           :title="viewMode === 'code' ? previewTitle : codeTitle"
           :aria-label="viewMode === 'code' ? previewTitle : codeTitle"
           @click="toggleViewMode"
         >
-          <AppIcon name="code" v-if="viewMode === 'preview'" class="ecall-sandbox-action-icon" />
-          <AppIcon name="eye" v-else class="ecall-sandbox-action-icon" />
+          <AppIcon name="code" v-if="viewMode === 'preview'" class="pai-sandbox-action-icon" />
+          <AppIcon name="eye" v-else class="pai-sandbox-action-icon" />
         </button>
         <button
           type="button"
-          class="ecall-sandbox-action"
+          class="pai-sandbox-action"
           :title="copyFailed ? copyFailedText : (copied ? copiedText : copyTitle)"
           :aria-label="copyTitle"
           @click="copyCode"
         >
-          <AppIcon name="check" v-if="copied" class="ecall-sandbox-action-icon" />
-          <AppIcon name="copy" v-else class="ecall-sandbox-action-icon" />
+          <AppIcon name="check" v-if="copied" class="pai-sandbox-action-icon" />
+          <AppIcon name="copy" v-else class="pai-sandbox-action-icon" />
         </button>
         <button
           type="button"
-          class="ecall-sandbox-action"
+          class="pai-sandbox-action"
           :title="exportTitle"
           :aria-label="exportTitle"
           @click="exportHtml"
         >
-          <AppIcon name="download" class="ecall-sandbox-action-icon" />
+          <AppIcon name="download" class="pai-sandbox-action-icon" />
         </button>
         <button
           v-if="exitTitle"
           type="button"
-          class="ecall-sandbox-action"
+          class="pai-sandbox-action"
           :title="exitTitle"
           :aria-label="exitTitle"
           @click="emit('exit')"
         >
-          <AppIcon name="close" class="ecall-sandbox-action-icon" />
+          <AppIcon name="close" class="pai-sandbox-action-icon" />
         </button>
       </div>
     </div>
@@ -361,22 +361,22 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.ecall-sandbox {
+.pai-sandbox {
   position: relative;
   margin: 0.25rem 0;
   max-width: 100%;
 }
 
-.ecall-sandbox-stage {
+.pai-sandbox-stage {
   position: relative;
   width: 100%;
 }
 
-.ecall-sandbox-stage-overflow {
+.pai-sandbox-stage-overflow {
   overflow-y: auto;
 }
 
-.ecall-sandbox-frame {
+.pai-sandbox-frame {
   display: block;
   width: 100%;
   min-height: 120px;
@@ -384,7 +384,7 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 
-.ecall-sandbox-loading {
+.pai-sandbox-loading {
   position: absolute;
   inset: 0;
   display: flex;
@@ -396,21 +396,21 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
-.ecall-sandbox-loading-dot {
+.pai-sandbox-loading-dot {
   width: 0.5rem;
   height: 0.5rem;
   border-radius: 999px;
   background: var(--color-primary, currentColor);
   opacity: 0.7;
-  animation: ecall-sandbox-pulse 1.1s ease-in-out infinite;
+  animation: pai-sandbox-pulse 1.1s ease-in-out infinite;
 }
 
-@keyframes ecall-sandbox-pulse {
+@keyframes pai-sandbox-pulse {
   0%, 100% { transform: scale(0.7); opacity: 0.4; }
   50% { transform: scale(1); opacity: 0.9; }
 }
 
-.ecall-sandbox-source {
+.pai-sandbox-source {
   margin: 0;
   max-height: 420px;
   overflow: auto;
@@ -426,7 +426,7 @@ onBeforeUnmount(() => {
   color: color-mix(in srgb, currentColor 85%, transparent);
 }
 
-.ecall-sandbox-error {
+.pai-sandbox-error {
   display: flex;
   align-items: flex-start;
   gap: 0.4rem;
@@ -439,26 +439,26 @@ onBeforeUnmount(() => {
   color: var(--color-error, #f87272);
 }
 
-.ecall-sandbox-error-icon {
+.pai-sandbox-error-icon {
   width: 0.85rem;
   height: 0.85rem;
   flex-shrink: 0;
   margin-top: 0.05rem;
 }
 
-.ecall-sandbox-error-text {
+.pai-sandbox-error-text {
   min-width: 0;
   word-break: break-all;
 }
 
-.ecall-sandbox-foot {
+.pai-sandbox-foot {
   display: flex;
   align-items: center;
   margin-top: 0.5rem;
   min-height: 1.2rem;
 }
 
-.ecall-sandbox-actions {
+.pai-sandbox-actions {
   display: flex;
   align-items: center;
   gap: 0.1rem;
@@ -466,7 +466,7 @@ onBeforeUnmount(() => {
   flex-shrink: 0;
 }
 
-.ecall-sandbox-action {
+.pai-sandbox-action {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -478,15 +478,15 @@ onBeforeUnmount(() => {
   transition: all 0.22s ease;
 }
 
-.ecall-sandbox-action:hover {
+.pai-sandbox-action:hover {
   color: color-mix(in srgb, currentColor 90%, transparent);
 }
 
-.ecall-sandbox-action-active {
+.pai-sandbox-action-active {
   color: var(--color-primary, currentColor);
 }
 
-.ecall-sandbox-action-icon {
+.pai-sandbox-action-icon {
   width: 0.85rem;
   height: 0.85rem;
 }

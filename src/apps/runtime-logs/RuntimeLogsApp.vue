@@ -39,7 +39,7 @@
     >
       <div
         ref="logScroller"
-        class="ecall-chat-scroll-container h-full overflow-y-auto bg-base-100 text-xs leading-5 [font-family:var(--app-code-font-family)]"
+        class="pai-chat-scroll-container h-full overflow-y-auto bg-base-100 text-xs leading-5 [font-family:var(--app-code-font-family)]"
         @scroll.passive="handleNativeScroll"
       >
         <Virtualizer

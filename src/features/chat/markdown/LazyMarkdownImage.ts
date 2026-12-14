@@ -139,7 +139,7 @@ export default defineComponent({
       };
 
       if (current.kind === "blocked") {
-        return h("span", { ref: rootRef, class: "ecall-md-image-placeholder ecall-md-image-error" }, alt || current.label || imageProps.src);
+        return h("span", { ref: rootRef, class: "pai-md-image-placeholder pai-md-image-error" }, alt || current.label || imageProps.src);
       }
 
       const displayMode = markdownImageDisplayMode(current, localAssetUrl(current), isDesktopTauriHost());
@@ -152,7 +152,7 @@ export default defineComponent({
             : "";
       const title = current.kind === "local" ? (alt || current.path) : alt;
       const imageClass = current.kind === "local" && isMemeImagePath(current.path)
-        ? "ecall-md-meme-image"
+        ? "pai-md-meme-image"
         : "";
       const errorLabel = current.kind === "local"
         ? (alt || current.path.split(/[\\/]/).filter(Boolean).pop() || current.path)
@@ -164,13 +164,13 @@ export default defineComponent({
       }, [
         !imageLoaded.value && !imageErrored.value
           ? h("span", {
-            class: "ecall-md-image-skeleton inline-flex aspect-video w-64 max-w-full items-center justify-center rounded-lg bg-base-300/60",
+            class: "pai-md-image-skeleton inline-flex aspect-video w-64 max-w-full items-center justify-center rounded-lg bg-base-300/60",
             "aria-hidden": "true",
           }, [h(AppIcon, { name: "image", class: "h-8 w-8 text-base-content/20" })])
           : null,
         inViewport.value && resolvedSrc
           ? h("img", {
-            class: ["ecall-md-image", imageClass, "cursor-zoom-in"],
+            class: ["pai-md-image", imageClass, "cursor-zoom-in"],
             src: resolvedSrc,
             alt: title,
             title,
@@ -198,7 +198,7 @@ export default defineComponent({
           : null,
         imageErrored.value
           ? h("span", {
-            class: "ecall-md-image-placeholder ecall-md-image-error cursor-zoom-in",
+            class: "pai-md-image-placeholder pai-md-image-error cursor-zoom-in",
             title,
             onClick: (event: MouseEvent) => {
               event.preventDefault();

@@ -41,23 +41,23 @@ const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
       </div>
     </header>
 
-    <!-- 这一层从 ChatView 原样搬过来：ecall-chat-surface 提供聊天底色，
-         ecall-elastic-item-shell 的 container-type 是气泡缩进里 100cqw 的参照，
+    <!-- 这一层从 ChatView 原样搬过来：pai-chat-surface 提供聊天底色，
+         pai-elastic-item-shell 的 container-type 是气泡缩进里 100cqw 的参照，
          少一层，缩进就跟着浏览器窗口宽度跑。 -->
     <section
-      class="ecall-chat-surface overflow-hidden"
+      class="pai-chat-surface overflow-hidden"
       :data-bubble-background="assistantBubbleBackgroundEnabled ? 'on' : 'off'"
     >
       <div class="relative flex min-h-0 min-w-0 flex-col">
-        <div class="ecall-chat-scroll-container relative flex min-w-0 flex-col overflow-x-hidden px-0">
+        <div class="pai-chat-scroll-container relative flex min-w-0 flex-col overflow-x-hidden px-0">
           <div class="flex min-w-0 shrink-0 flex-col py-3">
             <div
               v-for="block in props.blocks"
               :key="block.id"
-              class="ecall-turn-container flex min-w-0 w-full shrink-0 flex-col"
+              class="pai-turn-container flex min-w-0 w-full shrink-0 flex-col"
             >
-              <div class="w-full ecall-chat-virtual-item">
-                <div class="ecall-elastic-item-shell">
+              <div class="w-full pai-chat-virtual-item">
+                <div class="pai-elastic-item-shell">
                   <ChatMessageItem
                     active-conversation-id=""
                     :block="block"
@@ -125,7 +125,7 @@ const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
 .pai-share-static {
   box-sizing: border-box;
   margin: 0 auto;
-  /* 左右不留给色：应用里消息行是贴满整宽的（.ecall-chat-message-row 自己带 px-5），
+  /* 左右不留给色：应用里消息行是贴满整宽的（.pai-chat-message-row 自己带 px-5），
      文档页再加一层横向页边距会让容器变窄，气泡缩进的 clamp 跟着变，并排看就不是同一格局。 */
   /* 上下也不留白：红豆要的是页面顶部 y=0 起就是页眉，18px 的上留白就是他看到的「头部上方还有空隙」。
      页眉页尾现在是通栏条，贴着页面上下边缘，留白会把它们推成浮在页面上的两块卡片。 */
@@ -140,7 +140,7 @@ const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
 }
 
 /* 这两条在应用里写在 ChatView.vue 的 scoped 样式里，必须在这里按同样的语义重述：
-   scoped 样式会被编译成 `.ecall-chat-surface[data-v-xxxx]`，作用域属性是编译期加到
+   scoped 样式会被编译成 `.pai-chat-surface[data-v-xxxx]`，作用域属性是编译期加到
    ChatView 自己模板上的，导出的 DOM 没有这个属性，规则一条都不命中——组件树复用到了，
    样式却没有跟着走。
    命中不了的两个后果：
@@ -149,15 +149,15 @@ const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
       「这一条消息有多宽」。容器查询失去容器后退化成视口宽度，导出缩进就随浏览器
       窗口大小漂移——实测修前 760/1200/500 三宽是 20.4 / 40.8 / 0px，修后恒 5px。
    将来往 ChatView 里加「影响导出观感」的 scoped 规则时，记得同步写一份到这里。 */
-.ecall-chat-surface {
-  background-color: var(--ecall-chat-surface-color, var(--app-chat-surface));
+.pai-chat-surface {
+  background-color: var(--pai-chat-surface-color, var(--app-chat-surface));
 }
 
-.ecall-chat-surface[data-bubble-background="off"] {
-  --ecall-chat-surface-color: var(--app-chat-surface-plain);
+.pai-chat-surface[data-bubble-background="off"] {
+  --pai-chat-surface-color: var(--app-chat-surface-plain);
 }
 
-.ecall-elastic-item-shell {
+.pai-elastic-item-shell {
   container-type: inline-size;
 }
 

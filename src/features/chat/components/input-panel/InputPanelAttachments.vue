@@ -66,7 +66,7 @@
               v-for="item in bridges"
               :key="item.id"
               type="button"
-              class="input-panel-bridge ecall-sweep-fill gap-1 py-3 max-w-full badge"
+              class="input-panel-bridge pai-sweep-fill gap-1 py-3 max-w-full badge"
               :data-attached="item.attached ? 'true' : 'false'"
               :title="item.title || item.fileName"
               @pointerdown.prevent

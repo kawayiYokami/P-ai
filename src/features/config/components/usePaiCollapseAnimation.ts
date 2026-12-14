@@ -126,7 +126,7 @@ export function animateCollapseLeave(element: Element, done: () => void) {
 }
 
 /** 卡片折叠/展开的动画三件套，直接绑到 `<Transition :css="false">` 上 */
-export function useEcallCollapseAnimation() {
+export function usePaiCollapseAnimation() {
   return {
     animateCollapseEnter,
     animateCollapseLeave,

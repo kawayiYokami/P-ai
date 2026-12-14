@@ -245,7 +245,7 @@
       <div class="relative overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl">
         <OverlayScrollArea
           ref="mentionListAreaRef"
-          scroller-class="ecall-toolbar-mention-scroll max-h-[min(56vh,24rem)] min-w-56 max-w-[min(80vw,20rem)] overscroll-contain p-1"
+          scroller-class="pai-toolbar-mention-scroll max-h-[min(56vh,24rem)] min-w-56 max-w-[min(80vw,20rem)] overscroll-contain p-1"
         >
           <ul class="flex flex-col gap-1">
             <li
@@ -317,7 +317,7 @@
       >
         <OverlayScrollArea
           ref="avatarPopupAreaRef"
-          scroller-class="ecall-toolbar-mention-scroll max-h-[min(56vh,24rem)] w-max max-w-[min(80vw,20rem)] overscroll-contain p-1"
+          scroller-class="pai-toolbar-mention-scroll max-h-[min(56vh,24rem)] w-max max-w-[min(80vw,20rem)] overscroll-contain p-1"
         >
         <ul class="flex flex-col gap-1">
           <li
@@ -787,13 +787,13 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-.ecall-toolbar-mention-scroll {
+.pai-toolbar-mention-scroll {
   scrollbar-gutter: auto;
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 
-.ecall-toolbar-mention-scroll::-webkit-scrollbar {
+.pai-toolbar-mention-scroll::-webkit-scrollbar {
   width: 0;
   height: 0;
 }

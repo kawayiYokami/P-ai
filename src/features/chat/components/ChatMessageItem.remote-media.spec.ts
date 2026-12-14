@@ -283,23 +283,23 @@ describe("ChatMessageItem 远程群聊消息的对齐与气泡", () => {
 
   it("群友消息走他人气泡：不套自己的右对齐灰底，显示发送者昵称", async () => {
     const view = await mountItem(remoteTextBlock("group", "花火花火"));
-    const shell = view.container.querySelector(".ecall-chat-bubble-shell");
+    const shell = view.container.querySelector(".pai-chat-bubble-shell");
     expect(shell).not.toBeNull();
-    expect(shell!.className).toContain("ecall-chat-bubble-tone-assistant");
-    expect(shell!.className).not.toContain("ecall-chat-bubble-tone-user");
+    expect(shell!.className).toContain("pai-chat-bubble-tone-assistant");
+    expect(shell!.className).not.toContain("pai-chat-bubble-tone-user");
     expect(view.container.textContent).toContain("花火花火");
     // 群友没有真实头像，但头像列要占位，否则整条消息会顶到最左边没有对齐基准
-    expect(view.container.querySelector(".ecall-chat-bubble-avatar")).not.toBeNull();
-    expect(view.container.querySelector(".ecall-chat-bubble-avatar img")).toBeNull();
-    expect(view.container.querySelector(".ecall-chat-bubble-avatar-skeleton")).not.toBeNull();
+    expect(view.container.querySelector(".pai-chat-bubble-avatar")).not.toBeNull();
+    expect(view.container.querySelector(".pai-chat-bubble-avatar img")).toBeNull();
+    expect(view.container.querySelector(".pai-chat-bubble-avatar-skeleton")).not.toBeNull();
     view.unmount();
   });
 
   it("私聊入站消息同样走他人气泡（远程会话里没有本机用户这一侧）", async () => {
     const view = await mountItem(remoteTextBlock("private", "某个好友"));
-    const shell = view.container.querySelector(".ecall-chat-bubble-shell");
-    expect(shell!.className).toContain("ecall-chat-bubble-tone-assistant");
-    expect(shell!.className).not.toContain("ecall-chat-bubble-tone-user");
+    const shell = view.container.querySelector(".pai-chat-bubble-shell");
+    expect(shell!.className).toContain("pai-chat-bubble-tone-assistant");
+    expect(shell!.className).not.toContain("pai-chat-bubble-tone-user");
     view.unmount();
   });
 });
