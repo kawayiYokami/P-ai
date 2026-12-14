@@ -587,6 +587,21 @@ jobs:
           echo "=== darwin updater manifest ==="
           cat src-tauri/target/universal-apple-darwin/release/bundle/macos/latest-darwin.json
 
+      - name: Generate installer checksum
+        if: github.event_name == 'push' || inputs.publish_release == true
+        run: |
+          set -euo pipefail
+          DIR="src-tauri/target/universal-apple-darwin/release/bundle/macos"
+          APP_TGZ="$(find "$DIR" -maxdepth 1 -name '*.app.tar.gz' | head -n1)"
+          if [ -z "${APP_TGZ}" ]; then
+            echo "未找到 macOS 安装包产物" >&2
+            exit 1
+          fi
+          cd "$DIR"
+          NAME="$(basename "$APP_TGZ")"
+          shasum -a 256 "$NAME" > "$NAME.sha256"
+          cat "$NAME.sha256"
+
       - name: List packaged artifacts
         shell: pwsh
         run: |
@@ -602,6 +617,7 @@ jobs:
           path: |
             src-tauri/target/universal-apple-darwin/release/bundle/**/*.dmg
             src-tauri/target/universal-apple-darwin/release/bundle/**/*.app.tar.gz
+            src-tauri/target/universal-apple-darwin/release/bundle/**/*.app.tar.gz.sha256
             src-tauri/target/universal-apple-darwin/release/bundle/**/*.sig
             src-tauri/target/universal-apple-darwin/release/bundle/**/latest-darwin.json
           if-no-files-found: error
@@ -662,5 +678,7 @@ jobs:
             release-assets/**/*.appimage
             release-assets/**/*.dmg
             release-assets/**/*.app.tar.gz
+            release-assets/**/*.app.tar.gz.sha256
             release-assets/**/*.sig
             release-assets/**/latest*.json
+            scripts/install-macos.sh

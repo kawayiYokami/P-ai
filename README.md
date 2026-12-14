@@ -86,6 +86,33 @@ Current release strategy:
 
 In-app auto-update currently covers Windows installer and portable builds only.
 
+## Installation
+
+Every artifact is published on [Releases](https://github.com/kawayiYokami/P-ai/releases).
+
+| Platform | Artifact | How to install |
+|---|---|---|
+| Windows | `P-ai_<version>_x64-setup.exe` | Run the installer; if SmartScreen appears, choose "More info" → "Run anyway" |
+| Windows | `p-ai-windows-<version>-x64-portable.zip` | Unzip anywhere and run `p-ai.exe`; data lives in `data/` next to it |
+| Linux (Debian/Ubuntu) | `P-ai_<version>_amd64.deb` | `sudo apt install ./P-ai_<version>_amd64.deb` |
+| Linux (any) | `P-ai_<version>_amd64.AppImage` | `chmod +x` the file, then run it; Arch users can use the `easy-call-ai` AUR package |
+| macOS | `install-macos.sh` | One line, see below |
+| macOS | `P-ai_<version>_universal.dmg` | Open it, drag P-ai onto the Applications folder, eject the image, then launch P-ai from Applications |
+
+### macOS
+
+The quickest path downloads the app and puts it in `/Applications` for you, verifying the archive against the SHA-256 published in the same release:
+
+```sh
+curl -fsSL https://github.com/kawayiYokami/P-ai/releases/latest/download/install-macos.sh | sh
+```
+
+The script refuses to install when the checksum does not match, keeps the previous version until the new one is in place, and falls back to `~/Applications` when `/Applications` is not writable. Read it first if you prefer: [scripts/install-macos.sh](scripts/install-macos.sh).
+
+With the DMG, the important part is **dragging P-ai into Applications before launching it**. An app launched straight from a mounted disk image is moved by macOS into a read-only randomized path (App Translocation), where in-app updates cannot write. Launching from `/Applications` avoids that entirely.
+
+The macOS build is not notarized by Apple, so Gatekeeper stops the first launch once: right-click the icon → "Open", or go to System Settings → Privacy & Security and choose "Open Anyway". This happens only once; do not launch P-ai from the Downloads folder or from the DMG afterwards.
+
 ## Data & Privacy
 
 - API keys are stored locally, never passing through any intermediate server
