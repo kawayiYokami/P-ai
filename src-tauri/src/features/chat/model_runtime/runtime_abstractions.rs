@@ -1500,6 +1500,9 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 let network_failed = receipt_bool(entry, "networkFailed");
                 let http_failed = receipt_bool(entry, "httpFailed");
                 let mut line = format!("- {method} ");
+                if let Some(id) = value_string(entry, "requestId") {
+                    line.push_str(&format!("requestId={id} "));
+                }
                 if network_failed {
                     line.push_str("网络失败 ");
                 } else if let Some(status) = status {
@@ -2243,6 +2246,25 @@ mod runtime_tool_result_tests {
                 assert_eq!((*width, *height), (1280, 800), "图片 part 要带真实像素尺寸");
             }
             other => panic!("expected image part, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn browser_network_receipt_keeps_request_id_on_each_request() {
+        let text = tool_receipt_text(
+            "browser_network",
+            &serde_json::json!({"entries": [
+                {"requestId":"1234.5", "method":"GET", "url":"/first", "status":200},
+                {"requestId":"1234.6", "method":"GET", "url":"/second", "networkFailed":true}
+            ]}),
+        )
+        .expect("网络清单应生成可读回执");
+        for (id, url) in [("1234.5", "/first"), ("1234.6", "/second")] {
+            let key = format!("requestId={id}");
+            assert!(
+                text.lines().any(|line| line.contains(&key) && line.contains(url)),
+                "缺少与请求对应的响应体查询参数：{text}"
+            );
         }
     }
 

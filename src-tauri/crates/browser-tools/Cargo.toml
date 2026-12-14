@@ -13,3 +13,8 @@ tokio = { version = "=1.54.1", features = ["rt"] }
 log = "=0.4.35"
 # 默认采样文件名要带本地日期时间；std 没有时区接口，只能借 time 的 local-offset。
 time = { version = "=0.3.55", features = ["local-offset"] }
+
+[dev-dependencies]
+# 真机冒烟测试要跑本地 HTTP 测试页（net/io-util）并起多线程运行时（rt-multi-thread/macros）。
+# 只影响测试构建，不进生产依赖面。
+tokio = { version = "=1.54.1", features = ["rt-multi-thread", "macros", "net", "io-util", "time"] }

@@ -341,7 +341,9 @@ impl PageSession {
                 .call_function_on(
                     target.node_id,
                     "function(v){ this.value = v; this.dispatchEvent(new Event('input', { bubbles: true })); this.dispatchEvent(new Event('change', { bubbles: true })); return this.value; }",
-                    vec![json!(value)],
+                    // `Runtime.callFunctionOn` 的 arguments 是 CallArgument 对象数组；
+                    // 直接传裸字符串会被协议拒掉，必须包成 `{"value": ...}`。
+                    vec![json!({ "value": value })],
                 )
                 .await?;
             read.as_str().unwrap_or_default().to_string()
