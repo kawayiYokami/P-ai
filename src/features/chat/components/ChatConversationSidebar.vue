@@ -19,7 +19,7 @@
       v-if="activeConversationTab === 'local'"
       type="button"
       data-pai-theme-create
-      class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] shrink-0 items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
+      class="mx-1 mb-1 mt-1.5 flex min-h-9 w-[calc(100%-0.5rem)] shrink-0 items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
       :title="t('chat.newConversation')"
       @click="createConversationFromSidebar"
     >
