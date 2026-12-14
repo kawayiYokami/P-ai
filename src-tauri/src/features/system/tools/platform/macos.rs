@@ -381,7 +381,7 @@ pub fn collect_ui_tree_for_windows(
             }
         }
         if let Some(root) = matched {
-            scan_elements(&root, *wid as u32, title, &mut out, 0, &mut Vec::new());
+            scan_elements(root, *wid as u32, title, &mut out, 0, &mut Vec::new());
         }
     }
     out.truncate(MAX_ELEMENTS);
@@ -398,25 +398,25 @@ pub fn collect_window_ui_elements(window_id: usize, include_text: bool) -> Vec<U
 
 /// 递归收集窗口内可交互元素。
 /// visited 按 CFEqual 等价性去重——AX 树是图不是树，同一元素可挂多个父，防死循环。
-/// 遍历期间所有进入 visited 的元素都被调用方的 AxEl 持有 +1 引用，地址不会被释放复用。
+/// visited 持有每个已访问节点的 AxEl，直到该窗口扫描结束。
 fn scan_elements(
-    node: &AxEl,
+    node: AxEl,
     window_id: u32,
     window_title: &str,
     out: &mut Vec<UiElementInfo>,
     depth: usize,
-    visited: &mut Vec<*const c_void>,
+    visited: &mut Vec<AxEl>,
 ) {
     if depth > MAX_TREE_DEPTH || out.len() >= MAX_ELEMENTS {
         return;
     }
-    // AX 树防环：同一 AX 元素（CFEqual 等价）只访问一次。
-    // 用 CFEqual 而非裸指针比较：同一元素可能由不同地址的 CF 对象承载（AX 返回包装对象时），
-    // 指针比较会漏判导致重复遍历。
-    if visited.iter().any(|&prev| unsafe { CFEqual(prev, node.0) != 0 }) {
+    // SAFETY: prev 和 node 各自持有有效的 AX 引用。同一元素可能有不同地址，须按 CFEqual 比较。
+    if visited
+        .iter()
+        .any(|prev| unsafe { CFEqual(prev.0, node.0) != 0 })
+    {
         return;
     }
-    visited.push(node.0);
     let role = node.attr_string(ATTR_ROLE);
     if let Some(role) = &role {
         if is_interactive_role(role) {
@@ -455,11 +455,12 @@ fn scan_elements(
         }
     }
     let children = node.children();
+    visited.push(node);
     for child in children {
         if out.len() >= MAX_ELEMENTS {
             return;
         }
-        scan_elements(&child, window_id, window_title, out, depth + 1, visited);
+        scan_elements(child, window_id, window_title, out, depth + 1, visited);
     }
 }
 
