@@ -1,4 +1,14 @@
 /** 一套主题在运行时的元信息与生命周期钩子。 */
+export interface PaiThemeSwatches {
+  primary: string;
+  secondary: string;
+  accent: string;
+  neutral: string;
+  success: string;
+  warning: string;
+  error: string;
+  info: string;
+}
 export interface PaiThemeEntry {
   /** 小写 kebab，同时是 `:root[data-pai-theme="<id>"]` 的作用域值。 */
   id: string;
@@ -7,6 +17,8 @@ export interface PaiThemeEntry {
   description?: string;
   /** 内置主题打包进前端；自定义主题从数据目录 `theme/<id>/` 读入。 */
   builtin: boolean;
+  /** 卡片上展示的八大主题色（4 品牌色 + 4 状态色）；缺省时卡片退回显示文字描述。 */
+  swatches?: PaiThemeSwatches;
   /**
    * 主题激活时挂自己的交互监听（学者主题靠它挂星火特效）。
    * 只由主题框架在切换时调用，业务组件不要直接调。

@@ -39,6 +39,16 @@ export const SCHOLAR_THEME: PaiThemeEntry = {
   name: "学者",
   description: "紫金调色的深空皮肤，按钮与侧栏带金色描边，点击溅出星火。",
   builtin: true,
+  swatches: {
+    primary: "#ceafff",
+    secondary: "#efce94",
+    accent: "#90e2ed",
+    neutral: "#463660",
+    success: "#73dbb0",
+    warning: "#ffcb7a",
+    error: "#ff9cae",
+    info: "#9dccff",
+  },
   activate: (root) => {
     void loadScholarCss();
     activateScholarEffects(root);

@@ -341,7 +341,7 @@ function selectThemePanel(source: ThemeSourceKind) {
 
 /** 皮肤主题与明暗预设互斥：选中预设卡就退出皮肤，选中皮肤卡就只换皮肤、不动明暗设置。 */
 const themeSkinCards = computed(() =>
-  availableThemes.value.map(({ id, name, description, builtin }) => ({ id, name, description, builtin })),
+  availableThemes.value.map(({ id, name, description, builtin, swatches }) => ({ id, name, description, builtin, swatches })),
 );
 
 function onSelectTheme(id: string): void {

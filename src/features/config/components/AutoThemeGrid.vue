@@ -26,13 +26,34 @@
                   <AppIcon name="check" class="h-3 w-3" />
                 </span>
               </div>
-              <!-- 皮肤卡没有自己的 daisyUI 主题名，卡片只报名字与来源；预设卡照旧展示品牌色与状态色 -->
+              <!-- 皮肤卡：有自带色板时和预设卡长得一样（八大主题色），描述文字只留给没色板的自定义主题 -->
               <template v-if="card.skin">
-                <div class="mt-2 flex items-center gap-1">
-                  <span class="badge badge-sm badge-primary">{{ t("theme.badge") }}</span>
-                  <span v-if="card.builtin === false" class="badge badge-sm badge-ghost">{{ t("theme.custom") }}</span>
-                </div>
-                <p v-if="card.description" class="mt-1 text-caption text-base-content/60">{{ card.description }}</p>
+                <template v-if="card.swatches">
+                  <div class="mt-2 flex flex-wrap items-center gap-1">
+                    <span
+                      v-for="key in BRAND_SWATCH_KEYS"
+                      :key="key"
+                      class="badge badge-sm"
+                      :style="swatchStyle(card, key)"
+                    >A</span>
+                  </div>
+                  <!-- 四大状态色：与预设卡一致，不只看品牌色 -->
+                  <div class="mt-1 flex flex-wrap items-center gap-1">
+                    <span
+                      v-for="key in STATUS_SWATCH_KEYS"
+                      :key="key"
+                      class="badge badge-sm"
+                      :style="swatchStyle(card, key)"
+                    >A</span>
+                  </div>
+                </template>
+                <template v-else>
+                  <div class="mt-2 flex items-center gap-1">
+                    <span class="badge badge-sm badge-primary">{{ t("theme.badge") }}</span>
+                    <span v-if="card.builtin === false" class="badge badge-sm badge-ghost">{{ t("theme.custom") }}</span>
+                  </div>
+                  <p v-if="card.description" class="mt-1 text-caption text-base-content/60">{{ card.description }}</p>
+                </template>
               </template>
               <template v-else>
                 <div class="mt-2 flex flex-wrap items-center gap-1">
@@ -78,6 +99,7 @@ import {
   generatedThemeTokensToCssVariables,
 } from "../../shell/theme/theme-generator";
 import type { GeneratedThemeTokens } from "../../shell/theme/theme-types";
+import type { PaiThemeSwatches } from "../../../themes/types";
 
 /** 皮肤主题卡：和预设卡同一组选项，但选中它走主题框架，选中预设就回到自带外观。 */
 export interface AutoThemeSkinCard {
@@ -85,6 +107,7 @@ export interface AutoThemeSkinCard {
   name: string;
   description?: string;
   builtin?: boolean;
+  swatches?: PaiThemeSwatches;
 }
 
 type GridSide = "light" | "dark";
@@ -96,6 +119,29 @@ interface GridCard {
   name?: string;
   description?: string;
   builtin?: boolean;
+  swatches?: PaiThemeSwatches;
+}
+
+const BRAND_SWATCH_KEYS = ["primary", "secondary", "accent", "neutral"] as const;
+const STATUS_SWATCH_KEYS = ["success", "warning", "error", "info"] as const;
+type SwatchKey = (typeof BRAND_SWATCH_KEYS)[number] | (typeof STATUS_SWATCH_KEYS)[number];
+
+/** 亮底用深字、暗底用白字，保证色点里的 A 读得出来。 */
+function readableTextColor(hex: string): string {
+  const value = hex.trim().replace(/^#/, "");
+  if (!/^[0-9a-f]{6}$/i.test(value)) return "#ffffff";
+  const num = parseInt(value, 16);
+  const r = (num >> 16) & 0xff;
+  const g = (num >> 8) & 0xff;
+  const b = num & 0xff;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.6 ? "#1f1b2e" : "#ffffff";
+}
+
+function swatchStyle(card: GridCard, key: SwatchKey): Record<string, string> | undefined {
+  const color = card.swatches?.[key];
+  if (!color) return undefined;
+  return { backgroundColor: color, borderColor: "transparent", color: readableTextColor(color) };
 }
 
 const props = withDefaults(
@@ -134,6 +180,7 @@ const skinCards = computed<GridCard[]>(() =>
     name: theme.name,
     description: theme.description,
     builtin: theme.builtin,
+    swatches: theme.swatches,
   })),
 );
 

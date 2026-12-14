@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { createApp, h, nextTick } from "vue";
 import { createI18n } from "vue-i18n";
 import zh from "../../../locales/zh-CN.json";
-import AutoThemeGrid from "./AutoThemeGrid.vue";
+import AutoThemeGrid, { type AutoThemeSkinCard } from "./AutoThemeGrid.vue";
 import {
   DEFAULT_GENERATED_THEME_CONTROLS,
   generateGeneratedThemeTokens,
@@ -19,7 +19,7 @@ interface Handlers {
   onOpenThemeDir?: () => void;
 }
 
-function mountGrid(handlers: Handlers, activeThemeId = "") {
+function mountGrid(handlers: Handlers, activeThemeId = "", themes?: AutoThemeSkinCard[]) {
   const host = document.createElement("div");
   const app = createApp({
     render: () =>
@@ -30,7 +30,24 @@ function mountGrid(handlers: Handlers, activeThemeId = "") {
         autoDarkTheme: "dark",
         lightCustomTokens: tokens,
         darkCustomTokens: tokens,
-        themes: [{ id: "scholar", name: "学者", description: "紫金皮肤", builtin: true }],
+        themes: themes ?? [
+          {
+            id: "scholar",
+            name: "学者",
+            description: "紫金皮肤",
+            builtin: true,
+            swatches: {
+              primary: "#ceafff",
+              secondary: "#efce94",
+              accent: "#90e2ed",
+              neutral: "#463660",
+              success: "#73dbb0",
+              warning: "#ffcb7a",
+              error: "#ff9cae",
+              info: "#9dccff",
+            },
+          },
+        ],
         activeThemeId,
         onSelectTheme: handlers.onSelectTheme,
         onSelectLight: handlers.onSelectLight,
@@ -85,6 +102,29 @@ describe("预设区的皮肤主题卡", () => {
       expect(buttonsWithText(active.host, "学者")[0].querySelector(".bg-base-content")).not.toBeNull();
     } finally {
       active.app.unmount();
+    }
+  });
+
+  it("有自带色板的皮肤卡展示八大主题色，不写描述文字", async () => {
+    const { host, app } = mountGrid({});
+    try {
+      const card = buttonsWithText(host, "学者")[0];
+      expect(card.textContent).not.toContain("紫金皮肤");
+      expect(card.querySelectorAll(".badge")).toHaveLength(8);
+    } finally {
+      app.unmount();
+    }
+  });
+
+  it("没有色板的自定义主题卡退回显示描述文字", async () => {
+    const { host, app } = mountGrid({}, "", [
+      { id: "dawn", name: "晨雾", description: "暖灰与雾金的示例主题。", builtin: false },
+    ]);
+    try {
+      const card = buttonsWithText(host, "晨雾")[0];
+      expect(card.textContent).toContain("暖灰与雾金的示例主题。");
+    } finally {
+      app.unmount();
     }
   });
 
