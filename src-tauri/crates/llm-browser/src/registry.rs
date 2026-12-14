@@ -16,7 +16,27 @@ use std::time::{Duration, Instant};
 use crate::error::BrowserError;
 use crate::manager::BrowserManager;
 use crate::page::PageSession;
-use crate::state::StateSink;
+use crate::state::BrowserStateSnapshot;
+
+/// 广播携带实例所属会话，快照字段保持在顶层，供面板与首页共同消费。
+#[derive(Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserStateEvent {
+    pub conversation_id: String,
+    #[serde(flatten)]
+    pub snapshot: BrowserStateSnapshot,
+}
+
+type RegistryStateSink = Arc<dyn Fn(BrowserStateEvent) + Send + Sync>;
+
+fn bind_state_sink(manager: &BrowserManager, conversation_id: String, sink: RegistryStateSink) {
+    manager.set_state_sink(Arc::new(move |snapshot| {
+        sink(BrowserStateEvent {
+            conversation_id: conversation_id.clone(),
+            snapshot,
+        });
+    }));
+}
 
 /// 后台维护周期：回收空闲实例后由调用路径现场重新拉起。
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(30);
@@ -81,7 +101,7 @@ pub struct BrowserRegistry {
     profile_root: PathBuf,
     managers: Mutex<HashMap<String, Arc<BrowserManager>>>,
     last_used: Mutex<HashMap<String, Instant>>,
-    state_sink: OnceLock<StateSink>,
+    state_sink: OnceLock<RegistryStateSink>,
     /// 同时存在的实例数上限，由主 crate 用同一份并发口径注入；未注入时不回收。
     process_limit: OnceLock<usize>,
     on_instance_closed: OnceLock<InstanceClosedHook>,
@@ -116,12 +136,12 @@ impl BrowserRegistry {
     }
 
     /// 安装状态广播落点：已创建的实例逐个补装，之后新建的自动继承。
-    pub fn set_state_sink(&self, sink: StateSink) {
+    pub fn set_state_sink(&self, sink: RegistryStateSink) {
         if self.state_sink.set(sink.clone()).is_err() {
             return;
         }
-        for manager in self.managers() {
-            manager.set_state_sink(sink.clone());
+        for (key, manager) in self.entries() {
+            bind_state_sink(&manager, key, sink.clone());
         }
     }
 
@@ -142,14 +162,14 @@ impl BrowserRegistry {
             self.profile_root.join(session_key),
             self.version_seq.clone(),
         ));
-        if let Some(sink) = self.state_sink.get() {
-            manager.set_state_sink(sink.clone());
-        }
         if let Ok(mut managers) = self.managers.lock() {
             // 并发首次调用可能已经插入：以先到者为准，本次构造的实例直接丢弃。
             if let Some(existing) = managers.get(session_key).cloned() {
                 self.touch(session_key);
                 return Ok(existing);
+            }
+            if let Some(sink) = self.state_sink.get() {
+                bind_state_sink(&manager, session_key.to_string(), sink.clone());
             }
             managers.insert(session_key.to_string(), manager.clone());
         }
@@ -461,6 +481,30 @@ pub async fn shutdown_all() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_state_event_keeps_owner_and_location_at_top_level() {
+        let event = BrowserStateEvent {
+            conversation_id: "conv-a".into(),
+            snapshot: BrowserStateSnapshot::Running {
+                version: 2,
+                session_id: "launch-1".into(),
+                epoch: 0,
+                url: "https://example.com/".into(),
+                title: "Example".into(),
+                viewport: crate::StateViewport::of(crate::DeviceProfile::Desktop, Default::default()),
+                dpr: 1.0,
+                stream_active: false,
+                thumbnail: None,
+            },
+        };
+        let raw = serde_json::to_value(event).expect("状态事件应可序列化");
+        assert_eq!(raw["conversationId"], "conv-a");
+        assert_eq!(raw["sessionId"], "launch-1");
+        assert_eq!(raw["status"], "running");
+        assert_eq!(raw["url"], "https://example.com/");
+        assert_eq!(raw["streamActive"], false);
+    }
 
     #[test]
     fn session_keys_must_be_single_safe_path_segments() {

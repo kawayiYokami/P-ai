@@ -642,6 +642,10 @@ impl LlmBrowserHost {
             .and_then(serde_json::Value::as_str)
             .unwrap_or_default()
             .to_string();
+        // 首页没有预览推流，复用脚本回执的最终地址通知磁贴。
+        if !url.is_empty() {
+            self.manager.remember_location(url.clone(), title.clone()).await;
+        }
         Ok((url, title))
     }
 }

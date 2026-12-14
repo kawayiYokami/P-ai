@@ -28,7 +28,7 @@ pub use launch::{EngineProcess, LaunchOptions};
 pub use manager::BrowserManager;
 pub use registry::{
     init, registry, shutdown_all, BrowserRegistry, BrowserRegistryError, EnsureRunningError,
-    InstanceClosedHook, InstanceClosedNotice, InstanceClosedReason,
+    BrowserStateEvent, InstanceClosedHook, InstanceClosedNotice, InstanceClosedReason,
 };
 pub use interact::{
     CheckResult, ClickResult, DialogResult, DragResult, FillResult, HoverResult, KeyResult,
