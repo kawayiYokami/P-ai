@@ -846,12 +846,14 @@ async fn git_panel_dispatch(
             ide_chat_serialize(git_panel_repos_inner(input, refresh, state).await?)
         }
         "git_panel_watch_start" => {
+            let session_key = ide_chat_param_text(&request.params, "sessionKey");
             let input = ide_chat_parse_param_field::<GitPanelWorkspaceInput>(request.params, "input")?;
-            ide_chat_serialize(git_panel_watch_start(app.clone(), input).await?)
+            ide_chat_serialize(git_panel_watch_start(app.clone(), input, session_key).await?)
         }
         "git_panel_watch_stop" => {
+            let session_key = ide_chat_param_text(&request.params, "sessionKey");
             let input = ide_chat_parse_param_field::<GitPanelWorkspaceInput>(request.params, "input")?;
-            ide_chat_serialize(git_panel_watch_stop(input).await?)
+            ide_chat_serialize(git_panel_watch_stop(input, session_key).await?)
         }
         "git_panel_detect" => {
             let input = ide_chat_parse_param_field::<GitPanelWorkspaceInput>(request.params, "input")?;

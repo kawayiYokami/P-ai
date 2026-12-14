@@ -59,6 +59,16 @@ fn ide_chat_serialize<T: Serialize>(value: T) -> Result<Value, String> {
     serde_json::to_value(value).map_err(|err| format!("serialize result failed: {err}"))
 }
 
+/// 取一个顶层字符串参数（缺失或非字符串时返回空串）：会话键这类可缺省字段专用
+fn ide_chat_param_text(params: &Value, field: &str) -> String {
+    params
+        .get(field)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
 include!("web_settings_methods.rs");
 
 include!("chat_methods.rs");

@@ -3676,17 +3676,25 @@ export async function gitPanelStatus(workspacePath: string): Promise<GitPanelSta
 /** Git 面板仓库监视事件载荷（后端按路径分类后推送） */
 export interface GitPanelWatchEventPayload {
   workspacePath: string;
+  /** 这条事件属于哪个会话（仓库监听登记时的 session key）；对不上的会话一律不处理 */
+  sessionKey: string;
   workdirChanged: boolean;
   headChanged: boolean;
   refsChanged: boolean;
 }
 
-export async function gitPanelWatchStart(workspacePath: string): Promise<void> {
-  await invokeTauri<void>("git_panel_watch_start", gitPanelWorkspaceArgs(gitPanelRequiredWorkspace(workspacePath)));
+export async function gitPanelWatchStart(workspacePath: string, sessionKey: string): Promise<void> {
+  await invokeTauri<void>("git_panel_watch_start", {
+    ...gitPanelWorkspaceArgs(gitPanelRequiredWorkspace(workspacePath)),
+    sessionKey: String(sessionKey || "").trim(),
+  });
 }
 
-export async function gitPanelWatchStop(workspacePath: string): Promise<void> {
-  await invokeTauri<void>("git_panel_watch_stop", gitPanelWorkspaceArgs(gitPanelRequiredWorkspace(workspacePath)));
+export async function gitPanelWatchStop(workspacePath: string, sessionKey: string): Promise<void> {
+  await invokeTauri<void>("git_panel_watch_stop", {
+    ...gitPanelWorkspaceArgs(gitPanelRequiredWorkspace(workspacePath)),
+    sessionKey: String(sessionKey || "").trim(),
+  });
 }
 
 export async function gitPanelDiff(input: {

@@ -4503,6 +4503,7 @@ const {
   release: releaseHomeGitStatus,
   isPanelActive: isHomeGitPanelActive,
   statusLoaded: homeGitStatusLoaded,
+  setSessionKey: setHomeGitSessionKey,
 } = useWorkspaceGitStatus();
 
 /** 环境卡在解析与首次回填之间显示骨架：这时卡片上还没有本会话的数据 */
@@ -4555,6 +4556,9 @@ let homeGitConversationKey = "";
  * 记住的仓库仍在本次探测到的列表里就用它，否则才回落默认仓库。
  */
 async function syncHomeGitRepo() {
+  // 会话归属先登记：仓库监听按会话注册，事件也按会话过滤；
+  // 面板在不在场都要登记，否则卡片墙在面板关闭时收不到属于自己的变化信号。
+  setHomeGitSessionKey(chatFileReaderSessionKey.value);
   if (isHomeGitPanelActive()) return;
   const workspace = String(effectiveSessionRootPath.value || props.currentWorkspaceRootPath || "").trim();
   const conversationKey = String(props.activeConversationId || "").trim();

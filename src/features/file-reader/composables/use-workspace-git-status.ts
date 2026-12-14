@@ -62,9 +62,18 @@ let consumerCount = 0;
 let panelCount = 0;
 /** 当前已向后端注册监听的仓库 */
 let watchedRoot = "";
+/** 当前监听登记在哪个会话名下：会话变了要按新会话重新登记 */
+let watchedKey = "";
 let unlistenWatch: (() => void) | null = null;
 let lastStatusLoad = 0;
 let loadSeq = 0;
+/**
+ * 这份共享状态当前属于哪个会话（由消费方登记）。
+ *
+ * 仓库监听按会话登记，事件按会话过滤：不同会话的工作区常常是两个仓库，
+ * 不按会话隔开的话，一个会话的仓库变化会把另一个会话的分支和更改冲掉。
+ */
+const sessionKey = ref("");
 const externalChangeHandlers = new Set<(payload: GitPanelWatchEventPayload) => void>();
 
 function normalizeRepoPath(path: string): string {
@@ -302,26 +311,48 @@ function handleWatchEvent(payload: GitPanelWatchEventPayload) {
   for (const handler of externalChangeHandlers) handler(payload);
 }
 
-/** 让后端监听跟随「是否有消费方 + 当前仓库」，两者都变了才重启 */
+/** 让后端监听跟随「是否有消费方 + 当前仓库 + 当前会话」，三者任一变了才重启 */
 function syncWatcher() {
   const target = consumerCount > 0 ? repoRoot.value : "";
+  const key = sessionKey.value;
   if (!target && !watchedRoot) return;
-  if (target && isSameRepoPath(target, watchedRoot)) {
+  if (target && isSameRepoPath(target, watchedRoot) && key === watchedKey) {
     watchedRoot = target;
     return;
   }
   const prev = watchedRoot;
+  const prevKey = watchedKey;
   watchedRoot = target;
-  gitWatchProbe("同步仓库监听", { from: prev, to: target, consumers: consumerCount });
+  watchedKey = target ? key : "";
+  gitWatchProbe("同步仓库监听", {
+    from: prev,
+    to: target,
+    fromSession: prevKey,
+    toSession: watchedKey,
+    consumers: consumerCount,
+  });
   if (prev) {
-    gitPanelWatchStop(prev).catch((error) => console.warn("[Git状态] 停止仓库监听失败", error));
+    gitPanelWatchStop(prev, prevKey).catch((error) => console.warn("[Git状态] 停止仓库监听失败", error));
   }
   if (target) {
-    gitPanelWatchStart(target).catch((error) => console.warn("[Git状态] 开启仓库监听失败", error));
+    gitPanelWatchStart(target, key).catch((error) => console.warn("[Git状态] 开启仓库监听失败", error));
     subscribeWatch();
   } else {
     unsubscribeWatch();
   }
+}
+
+/**
+ * 登记这份共享状态属于哪个会话。
+ *
+ * 切会话时仓库根通常也会跟着换，但换会话不等于换仓库——两个会话看着同一个仓库时，
+ * 后端只起一份监听、按会话分别推事件，这里必须同步换登记，否则新会话收不到属于自己的事件。
+ */
+function setSessionKey(key: string) {
+  const next = String(key || "").trim();
+  if (next === sessionKey.value) return;
+  sessionKey.value = next;
+  syncWatcher();
 }
 
 /** 订阅「当前仓库有外部变化」信号；返回取消订阅函数 */
@@ -430,5 +461,6 @@ export function useWorkspaceGitStatus() {
     acquirePanel,
     releasePanel,
     isPanelActive,
+    setSessionKey,
   };
 }

@@ -49,6 +49,9 @@ impl GitPanelWatchSignals {
 #[serde(rename_all = "camelCase")]
 struct GitPanelWatchEventPayload {
     workspace_path: String,
+    /// 这次事件属于哪个会话（订阅时登记的 session key）。前端按它过滤，
+    /// 对不上的会话一律不处理——仓库状态是每会话一份，串过去就是一处场景的切换把另一处改掉。
+    session_key: String,
     workdir_changed: bool,
     head_changed: bool,
     refs_changed: bool,
@@ -186,6 +189,9 @@ struct GitPanelWatchState {
     /// 当前仓库的活跃实例数：多实例并存时，stop 只减计数，归零才真正停止监听。
     /// 全局单例同时只监听一个仓库，实例切仓库时由命令层重置为新仓库计数。
     ref_count: usize,
+    /// 订阅这个仓库的会话 key：全局只有一个订阅者——当前打开着的那个会话。
+    /// 事件只按它推一条，别的会话收不到，也就不会拿别的仓库的变化去刷自己的状态。
+    session_key: String,
 }
 
 static GIT_PANEL_WATCH_STATE: std::sync::OnceLock<parking_lot::Mutex<Option<GitPanelWatchState>>> =
@@ -300,8 +306,23 @@ async fn git_panel_watch_consumer(
             "[系统] 推送变化信号 工作区={} 工作目录={} 提交={} 引用={}",
             repo_root, signals.workdir_changed, signals.head_changed, signals.refs_changed
         ));
+        // 只推给当前订阅这个仓库的那个会话：全局唯一订阅者，
+        // 事件只发一条并带上它的 session key，别的会话收不到自己的 key 就不处理。
+        let session_key: String = {
+            let cell = git_panel_watch_state_cell();
+            let guard = cell.lock();
+            guard
+                .as_ref()
+                .map(|state| state.session_key.clone())
+                .unwrap_or_default()
+        };
+        if session_key.trim().is_empty() {
+            // 没有会话登记订阅（已被 stop 掉）：不再广播，避免影响其他会话的状态
+            continue;
+        }
         let payload = GitPanelWatchEventPayload {
             workspace_path: repo_root.clone(),
+            session_key: session_key.clone(),
             workdir_changed: signals.workdir_changed,
             head_changed: signals.head_changed,
             refs_changed: signals.refs_changed,
@@ -310,8 +331,9 @@ async fn git_panel_watch_consumer(
         // 「后端发了」与「某个消费者没收到」之间的断点。
         let client_ids = ide_context_chat_client_ids();
         runtime_log_debug(format!(
-            "[系统] 广播变化信号 工作区={} 原生事件={} 桥接客户端={}",
+            "[系统] 广播变化信号 工作区={} 会话={} 原生事件={} 桥接客户端={}",
             repo_root,
+            payload.session_key,
             GIT_PANEL_WATCH_EVENT,
             client_ids.len()
         ));
@@ -469,8 +491,17 @@ async fn git_panel_watch_start_internal(app: tauri::AppHandle, repo_root: String
             }
         }
     }
-    // 重建（降级恢复/切仓库）时保留旧实例的引用计数；命令层切仓库后另行重置
-    let previous_ref_count = cell.lock().as_ref().map(|s| s.ref_count).unwrap_or(0);
+    // 重建（降级恢复/切仓库）时保留旧实例的引用计数与订阅会话；命令层切仓库后另行重置
+    let (previous_ref_count, previous_session_key) = {
+        let guard = cell.lock();
+        match guard.as_ref() {
+            Some(state) if state.repo_root == repo_root => {
+                (state.ref_count, state.session_key.clone())
+            }
+            // 换仓库：旧仓库的计数与订阅者跟不过去
+            Some(..) | None => (0, String::new()),
+        }
+    };
 
     let filter = std::sync::Arc::new(GitPanelIgnoreFilter::load(std::path::Path::new(&repo_root)));
     let (tx, rx) = tokio::sync::mpsc::channel::<GitPanelWatchSignals>(64);
@@ -510,6 +541,9 @@ async fn git_panel_watch_start_internal(app: tauri::AppHandle, repo_root: String
         handle: Some(handle),
         degraded: false,
         ref_count: previous_ref_count,
+        // 降级恢复是同一个仓库重建：订阅会话照旧；切仓库时这里是空值，
+        // 随后由 start 命令登记新会话。
+        session_key: previous_session_key,
     });
     *GIT_PANEL_LAST_REFS_FINGERPRINT.lock() = 0;
     Ok(())
@@ -519,50 +553,74 @@ async fn git_panel_watch_start_internal(app: tauri::AppHandle, repo_root: String
 async fn git_panel_watch_start(
     app: tauri::AppHandle,
     input: GitPanelWorkspaceInput,
+    session_key: String,
 ) -> Result<(), String> {
     let repo_root = git_panel_resolve_root(&input.workspace_path).await?;
+    let session_key = session_key.trim().to_string();
     let cell = git_panel_watch_state_cell();
-    // 同仓库且监听正常：只增加引用计数，不重建 watcher
+    // 同仓库且监听正常：只增加引用计数，不重建 watcher；订阅会话由本次调用接管
     {
         let mut guard = cell.lock();
         if let Some(state) = guard.as_mut() {
             if state.repo_root == repo_root && state.handle.is_some() && !state.degraded {
                 state.ref_count += 1;
+                if !session_key.is_empty() && state.session_key != session_key {
+                    runtime_log_debug(format!(
+                        "[系统] 订阅会话接管 工作区={repo_root} 原会话={} 新会话={}",
+                        state.session_key, session_key
+                    ));
+                    state.session_key = session_key.clone();
+                }
                 runtime_log_debug(format!(
-                    "[系统] 同仓库新实例启动，引用计数 {} 工作区={repo_root}",
-                    state.ref_count
+                    "[系统] 同仓库新实例启动，引用计数 {} 会话={} 工作区={repo_root}",
+                    state.ref_count, session_key
                 ));
                 return Ok(());
             }
         }
     }
     git_panel_watch_start_internal(app, repo_root.clone()).await?;
-    // 新建或切换仓库：全局单例只监听一个仓库，计数重置为单实例
+    // 重建（降级恢复）或切仓库后的登记：
+    // - 切仓库：计数从 0 变 1，订阅会话只剩本次；
+    // - 降级恢复：计数与会话都已由 start_internal 保留，本次会话直接接管。
     let mut guard = cell.lock();
     if let Some(state) = guard.as_mut() {
         if state.repo_root == repo_root {
-            state.ref_count = 1;
+            state.ref_count = state.ref_count.max(1);
+            if !session_key.is_empty() {
+                state.session_key = session_key;
+            }
         }
     }
     Ok(())
 }
 
 #[tauri::command]
-async fn git_panel_watch_stop(input: GitPanelWorkspaceInput) -> Result<(), String> {
+async fn git_panel_watch_stop(input: GitPanelWorkspaceInput, session_key: String) -> Result<(), String> {
     // 解析失败（仓库已不存在等）时静默返回：没有可停的监听对象
     let Ok(repo_root) = git_panel_resolve_root(&input.workspace_path).await else {
         return Ok(());
     };
+    let session_key = session_key.trim().to_string();
     let cell = git_panel_watch_state_cell();
     let mut guard = cell.lock();
-    let Some(state) = guard.as_ref() else {
-        return Ok(());
-    };
-    // 仓库不匹配：不是本实例的监听，保护其他并存实例的全局监听状态
-    if state.repo_root != repo_root {
+    let is_current = guard
+        .as_ref()
+        .is_some_and(|state| state.repo_root == repo_root);
+    if !is_current {
+        // 仓库不匹配：不是本实例的监听，保护其他并存实例的全局监听状态
         return Ok(());
     }
-    if state.ref_count <= 1 {
+    // 只有订阅者本人能退订：别的会话的 stop 不许把当前订阅会话清掉
+    if let Some(state) = guard.as_mut() {
+        if !session_key.is_empty() && state.session_key == session_key {
+            state.session_key.clear();
+        }
+    }
+    let is_last = guard
+        .as_ref()
+        .is_some_and(|state| state.ref_count <= 1);
+    if is_last {
         guard.take();
         runtime_log_info(format!(
             "[系统] 停止监听仓库（最后一个实例退出）工作区={repo_root}"
@@ -570,8 +628,8 @@ async fn git_panel_watch_stop(input: GitPanelWorkspaceInput) -> Result<(), Strin
     } else if let Some(state) = guard.as_mut() {
         state.ref_count -= 1;
         runtime_log_debug(format!(
-            "[系统] 实例退出，引用计数 {}，继续监听 工作区={repo_root}",
-            state.ref_count
+            "[系统] 实例退出，引用计数 {} 会话={}，继续监听 工作区={repo_root}",
+            state.ref_count, session_key
         ));
     }
     Ok(())
