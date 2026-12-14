@@ -82,6 +82,14 @@ describe("快捷短语面板", () => {
     expect(SFC_SOURCE).not.toContain("data-quick-phrase-name");
   });
 
+  it("控件统一 sm 档：正文 text-sm、输入 textarea-sm、按钮 btn-sm", async () => {
+    expect(SFC_SOURCE).toContain("textarea-sm");
+    expect(SFC_SOURCE).toContain("btn-sm");
+    expect(SFC_SOURCE).toContain("text-sm");
+    expect(SFC_SOURCE).not.toContain("textarea-xs");
+    expect(SFC_SOURCE).not.toContain("btn-xs");
+  });
+
   it("SSR 默认不展开表单：表单只在点了新增或编辑之后出现", async () => {
     const html = await render([phrase("instruction-1", "一")]);
     expect(html).not.toContain("data-quick-phrase-form");

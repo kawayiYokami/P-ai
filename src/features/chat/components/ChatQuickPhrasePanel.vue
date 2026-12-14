@@ -3,42 +3,42 @@
     data-quick-phrase-panel
     class="flex w-max max-w-full flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
   >
-    <div class="flex items-center justify-between gap-3 border-b border-base-300/70 px-2.5 py-1.5">
-      <span class="text-caption font-medium text-base-content/70">{{ t("chat.quickPhrases.title") }}</span>
-      <span class="shrink-0 text-caption text-base-content/45">{{ t("chat.quickPhrases.hint") }}</span>
+    <div class="flex items-center justify-between gap-3 border-b border-base-300/70 px-3 py-2">
+      <span class="text-sm font-medium text-base-content/70">{{ t("chat.quickPhrases.title") }}</span>
+      <span class="shrink-0 text-xs text-base-content/45">{{ t("chat.quickPhrases.hint") }}</span>
     </div>
 
     <!-- 新增与编辑共用同一张表单：两条流程要填的是同一个字段，分开写只会让两处校验走岔。 -->
     <form
       v-if="formOpen"
-      class="flex flex-col gap-1.5 p-2"
+      class="flex flex-col gap-2 p-2.5"
       data-quick-phrase-form
       @submit.prevent="submitForm"
     >
       <textarea
         v-model="formPrompt"
         rows="2"
-        class="textarea textarea-xs w-72 max-w-full resize-none"
+        class="textarea textarea-sm w-80 max-w-full resize-none"
         data-quick-phrase-prompt
         :placeholder="t('chat.quickPhrases.promptPlaceholder')"
       />
-      <div class="flex items-center gap-1">
+      <div class="flex items-center gap-1.5">
         <button
           type="submit"
-          class="btn btn-primary btn-xs"
+          class="btn btn-primary btn-sm"
           data-quick-phrase-save
           :disabled="!formPrompt.trim()"
         >{{ t("chat.quickPhrases.save") }}</button>
         <button
           type="button"
-          class="btn btn-ghost btn-xs"
+          class="btn btn-ghost btn-sm"
           data-quick-phrase-cancel
           @click="closeForm"
         >{{ t("chat.quickPhrases.cancel") }}</button>
         <button
           v-if="editingId"
           type="button"
-          class="btn btn-ghost btn-xs ml-auto text-error"
+          class="btn btn-ghost btn-sm ml-auto text-error"
           data-quick-phrase-delete
           @click="removeEditing"
         >{{ t("chat.quickPhrases.delete") }}</button>
@@ -55,27 +55,27 @@
         >
           <button
             type="button"
-            class="flex min-w-0 flex-1 items-center px-2 py-1 text-left"
+            class="flex min-w-0 flex-1 items-center px-2.5 py-1.5 text-left"
             :data-quick-phrase-option-index="index"
             :title="item.prompt"
             @click="emit('select', index)"
           >
-            <span class="min-w-0 max-w-[22rem] truncate text-xs leading-4">{{ item.prompt }}</span>
+            <span class="min-w-0 max-w-[22rem] truncate text-sm leading-5">{{ item.prompt }}</span>
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-xs btn-circle shrink-0 text-base-content/50 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            class="btn btn-ghost btn-sm btn-circle shrink-0 text-base-content/50 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
             :data-quick-phrase-edit="item.id"
             :title="t('chat.quickPhrases.edit')"
             :aria-label="t('chat.quickPhrases.edit')"
             @click.stop="startEdit(item)"
           >
-            <AppIcon name="edit" class="h-3 w-3" />
+            <AppIcon name="edit" class="h-3.5 w-3.5" />
           </button>
         </div>
         <div
           v-if="phrases.length === 0"
-          class="px-2.5 py-3 text-xs text-base-content/60"
+          class="px-2.5 py-3 text-sm text-base-content/60"
           data-quick-phrase-empty
         >{{ t("chat.quickPhrases.empty") }}</div>
       </div>
@@ -83,11 +83,11 @@
       <div class="border-t border-base-300/70 p-1">
         <button
           type="button"
-          class="flex w-full items-center gap-1.5 rounded-lg px-2 py-1 text-xs text-base-content/70 transition-colors hover:bg-base-200/80"
+          class="flex w-full items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-base-content/70 transition-colors hover:bg-base-200/80"
           data-quick-phrase-create
           @click="startCreate"
         >
-          <AppIcon name="plus" class="h-3 w-3 shrink-0" />
+          <AppIcon name="plus" class="h-3.5 w-3.5 shrink-0" />
           <span class="truncate">{{ t("chat.quickPhrases.create") }}</span>
         </button>
       </div>
