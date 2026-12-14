@@ -45,6 +45,11 @@ describe("快捷短语面板", () => {
     expect(html.match(/只有正文/g)).toHaveLength(1);
   });
 
+  it("名称与正文一模一样时也只占一行（历史数据常是这个形状）", async () => {
+    const html = await render([phrase("instruction-1", "11+2", "11+2")]);
+    expect(html.match(/11\+2/g)).toHaveLength(1);
+  });
+
   it("高亮跟着 activeIndex 走", async () => {
     const html = await render(
       [phrase("instruction-1", "甲", "一"), phrase("instruction-2", "乙", "二")],

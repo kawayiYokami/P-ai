@@ -69,7 +69,7 @@
           >
             <span class="max-w-full truncate text-xs leading-4">{{ item.name || item.prompt }}</span>
             <span
-              v-if="item.name"
+              v-if="item.name && item.name !== item.prompt"
               class="max-w-full truncate text-caption leading-4 text-base-content/55"
             >{{ item.prompt }}</span>
           </button>
