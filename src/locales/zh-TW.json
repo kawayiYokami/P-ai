@@ -2053,14 +2053,12 @@
     "externalAgentModelLoading": "正在讀取該外部智能體的模型…",
     "conversationList": "會話列表",
     "untitledConversation": "未命名會話",
-    "mainConversationPinned": "系統通知會話始終置頂",
     "defaultDepartment": "預設部門",
     "recentConversations": "最近",
     "recentWithinHours": "{count}小時內",
     "recentEmptyWithinWindow": "該時間範圍內沒有會話",
     "revealConversationSection": "展開所在分組",
     "jumpToConversationSection": "跳轉所在分組",
-    "pinnedConversations": "置頂",
     "systemNotifications": "系統通知",
     "currentProject": "目前專案",
     "otherConversations": "其他",
@@ -2175,8 +2173,6 @@
       "conversationMissing": "這條記錄所屬的會話已經不在列表裡了"
     },
     "userAvatarAlt": "我",
-    "pinConversation": "置頂",
-    "unpinConversation": "取消置頂",
     "batchArchive": {
       "title": "批量歸檔",
       "entryAction": "去歸檔",

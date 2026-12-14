@@ -93,7 +93,6 @@ export function useChatWindowLifecycleOrchestrator(bindings: Record<string, any>
     clearSideConversationRuntimeState: bindings.clearSideConversationRuntimeState,
     applyConversationTodosUpdated: bindings.applyConversationTodosUpdated,
     applyConversationQuestionsUpdated: bindings.applyConversationQuestionsUpdated,
-    applyConversationPinUpdated: bindings.applyConversationPinUpdated,
     applyConversationRuntimeStateUpdated: bindings.applyConversationRuntimeStateUpdated,
     applyConversationOverviewUpdated: bindings.applyConversationOverviewUpdated,
     applyConversationOverviewItemUpdated: bindings.applyConversationOverviewItemUpdated,

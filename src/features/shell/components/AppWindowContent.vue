@@ -281,7 +281,6 @@
         @refresh-tool-review-message="onRefreshToolReviewMessage"
         @switch-conversation="onSwitchConversation"
         @rename-conversation="onRenameConversation"
-        @toggle-pin-conversation="onToggleConversationPin"
         @archive-conversation="onArchiveConversation"
         @export-conversation="exportConversationShare"
         @branch-conversation="onBranchConversationFromCurrent"
@@ -926,7 +925,6 @@ const props = defineProps<{
   onRefreshToolReviewMessage: (payload: { conversationId: string; messageId: string }) => void;
   onSwitchConversation: (payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }) => void;
   onRenameConversation: (payload: { conversationId: string; title: string }) => void;
-  onToggleConversationPin: (conversationId: string) => void;
   onArchiveConversation: (conversationId: string) => void;
   onDeleteConversation: (conversationId: string) => void;
   onRebindConversationRecipient: (payload: { conversationId: string; agentId: string }) => void;

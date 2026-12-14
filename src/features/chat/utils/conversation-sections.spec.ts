@@ -105,7 +105,7 @@ describe("hiddenBranchRowIndexes", () => {
 });
 
 describe("buildConversationSections", () => {
-  it("置顶会话排在最前，其次最近会话，最后按工作区分组", () => {
+  it("会话按最近活跃时间排序，工作区分组内同样不看旧置顶标记", () => {
     const items = [
       item({ conversationId: "old", lastMessageAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }),
       item({ conversationId: "new", lastMessageAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z" }),
@@ -117,10 +117,10 @@ describe("buildConversationSections", () => {
     expect(order).toContain("new");
     expect(order).toContain("old");
     expect(order).toContain("ws");
-    // 置顶会话不再单列，留在所属工作区分组内并按置顶优先排序
+    // 置顶会话不再单列，也不再因 isPinned 提前：留在所属工作区分组内按活跃时间排
     expect(sections.some((section) => section.key === "pinned")).toBe(false);
     expect(sections.find((section) => section.key === "workspace:__default__")?.items.map((entry) => entry.conversationId))
-      .toEqual(["pinned-old", "new", "old"]);
+      .toEqual(["new", "old", "pinned-old"]);
     expect(sections.find((section) => section.key.startsWith("workspace:e:"))?.items.map((entry) => entry.conversationId)).toEqual(["ws"]);
   });
 
@@ -261,7 +261,7 @@ describe("buildConversationSections", () => {
     expect(recentSection?.items.length).toBe(12);
   });
 
-  it("最近会话分组始终包含置顶会话（含落在当前项目里的置顶会话）", () => {
+  it("最近会话分组只收不属于当前项目的会话，旧置顶标记不再把它拉进来", () => {
     const items = [
       item({ conversationId: "pinned", isPinned: true, lastMessageAt: "2026-08-05T00:00:00Z", updatedAt: "2026-08-05T00:00:00Z" }),
       item({ conversationId: "pinned-current", isPinned: true, workspaceRootPath: "E:/work/proj", lastMessageAt: "2026-08-04T00:00:00Z", updatedAt: "2026-08-04T00:00:00Z" }),
@@ -275,7 +275,7 @@ describe("buildConversationSections", () => {
     });
     const recentIds = sections.find((section) => section.key === "recent")?.items.map((entry) => entry.conversationId) || [];
     expect(recentIds).toContain("pinned");
-    expect(recentIds).toContain("pinned-current");
+    expect(recentIds).not.toContain("pinned-current");
     expect(recentIds).toContain("normal");
   });
 
@@ -502,7 +502,7 @@ describe("人格分组模式", () => {
     expect(unknown?.items.map((entry) => entry.conversationId)).toEqual(["n1"]);
   });
 
-  it("人格模式不单列置顶分组，置顶会话留在所属人格分组内并排最前", () => {
+  it("人格模式不单列置顶分组，会话留在所属人格分组内按活跃时间排", () => {
     const items = [
       item({ conversationId: "pinned", isPinned: true, agentId: "persona-x", lastMessageAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }),
       item({ conversationId: "cur", agentId: "persona-x", workspaceRootPath: "E:/work/proj", lastMessageAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z" }),
@@ -519,7 +519,7 @@ describe("人格分组模式", () => {
     expect(sections.some((section) => section.key === "recent")).toBe(false);
     expect(sections.some((section) => section.key === "current-project")).toBe(false);
     const persona = sections.find((section) => section.key === "persona:persona-x");
-    expect(persona?.items.map((entry) => entry.conversationId)).toEqual(["pinned", "cur"]);
+    expect(persona?.items.map((entry) => entry.conversationId)).toEqual(["cur", "pinned"]);
   });
 
   it("人格模式的置顶分组只保留系统通知会话", () => {

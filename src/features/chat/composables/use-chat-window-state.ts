@@ -69,7 +69,6 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
     chatConversationMessagesAfterSynced: null,
     chatConversationMessageAppended: null,
     chatConversationTodosUpdated: null,
-    chatConversationPinUpdated: null,
     chatConversationRuntimeStateUpdated: null,
     chatConversationOverviewUpdated: null,
   };

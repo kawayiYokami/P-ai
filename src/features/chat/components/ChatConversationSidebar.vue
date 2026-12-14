@@ -148,7 +148,6 @@
                             :show-jump-to-section="true"
                             @select="(payload) => emit('select', payload)"
                             @rename="(payload) => emit('rename', payload)"
-                            @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                             @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                             @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                             @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
@@ -178,7 +177,6 @@
                           :show-jump-to-section="true"
                           @select="(payload) => emit('select', payload)"
                           @rename="(payload) => emit('rename', payload)"
-                          @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                           @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                           @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                           @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
@@ -264,7 +262,6 @@
                       :show-source-badge="false"
                       @select="(payload) => emit('select', payload)"
                       @rename="(payload) => emit('rename', payload)"
-                      @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                       @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                       @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                       @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
@@ -413,7 +410,6 @@
                           :show-source-badge="false"
                           @select="(payload) => emit('select', payload)"
                           @rename="(payload) => emit('rename', payload)"
-                          @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                           @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                           @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                           @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
@@ -783,7 +779,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "select", payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }): void;
   (e: "rename", payload: { conversationId: string; title: string }): void;
-  (e: "togglePinConversation", conversationId: string): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
   (e: "branchConversation", conversationId: string): void;

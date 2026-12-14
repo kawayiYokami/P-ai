@@ -35,7 +35,6 @@
           @edit-timer="openTimerEditDialog"
           @select="handleConversationListSelect"
           @rename="handleConversationRename"
-          @toggle-pin-conversation="handleConversationPinToggle"
           @archive-conversation="handleConversationArchive"
           @export-conversation="handleConversationExport"
           @branch-conversation="handleConversationBranch"
@@ -1515,7 +1514,6 @@ const emit = defineEmits<{
   (e: "timerSaved"): void;
   (e: "switchConversation", payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }): void;
   (e: "renameConversation", payload: { conversationId: string; title: string }): void;
-  (e: "togglePinConversation", conversationId: string): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
   (e: "branchConversation", conversationId: string): void;
@@ -5509,7 +5507,6 @@ function handleConversationRename(payload: { conversationId: string; title: stri
   const id = String(payload?.conversationId || "").trim();
   if (id) emit("renameConversation", { conversationId: id, title: String(payload?.title || "").trim() });
 }
-function handleConversationPinToggle(id: string) { emit("togglePinConversation", String(id || "").trim()); }
 function handleConversationArchive(id: string) { emit("archiveConversation", String(id || "").trim()); }
 function handleConversationExport(id: string) { emit("exportConversation", String(id || "").trim()); }
 function handleConversationBranch(id: string) { emit("branchConversation", String(id || "").trim()); }

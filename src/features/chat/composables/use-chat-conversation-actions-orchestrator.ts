@@ -408,25 +408,6 @@ export function useChatConversationActionsOrchestrator(bindings: Record<string, 
     }
   }
 
-  async function toggleConversationPin(conversationId: string) {
-    const cid = String(conversationId || "").trim();
-    if (!cid) return;
-    try {
-      const result = await invokeTauri<{ conversationId: string; isPinned: boolean; pinIndex?: number | null }>("conversation.pin", {
-        input: {
-          conversationId: cid,
-        },
-      });
-      bindings.applyConversationPinUpdated({
-        conversationId: String(result?.conversationId || cid).trim(),
-        isPinned: !!result?.isPinned,
-        pinIndex: Number.isFinite(Number(result?.pinIndex)) ? Number(result?.pinIndex) : undefined,
-      });
-    } catch (error) {
-      bindings.setStatusError("status.requestFailed", error);
-    }
-  }
-
   return {
     createUnarchivedConversation,
     openDraftConversation,
@@ -438,6 +419,5 @@ export function useChatConversationActionsOrchestrator(bindings: Record<string, 
     forwardConversationFromSelection,
     userAsyncDelegateFromSelection,
     renameCurrentConversation,
-    toggleConversationPin,
   };
 }

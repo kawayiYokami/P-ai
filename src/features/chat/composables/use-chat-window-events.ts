@@ -105,10 +105,6 @@ export function useChatWindowEvents(bindings: Record<string, any>) {
       bindings.applyConversationTodosUpdated(payload);
     });
 
-    subscribe<any>("chatConversationPinUpdated", "conversation.pinUpdated", (payload) => {
-      bindings.applyConversationPinUpdated(payload);
-    });
-
     subscribe<any>("chatConversationChatErrorCleared", "conversation.chatErrorCleared", (payload) => {
       const conversationId = bindings.readConversationIdFromPayload(payload);
       if (!conversationId) return;

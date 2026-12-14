@@ -87,8 +87,6 @@ export function buildConversationSections(
 
   const draftActiveItems = visibleItems.filter((item) => !!item.isDraft);
   const regularItems = visibleItems.filter((item) => !item.isDraft);
-  // 「置顶 / 系统通知」区不参与分组：只把系统通知会话单独列出（不折叠、不带置顶图标），
-  // 其余置顶会话留在所属项目 / 人格 / 渠道分组内，组内置顶优先展示。
   const pinned = regularItems.filter((item) => !!item.isSystemNotificationConversation);
   const others = regularItems.filter((item) => !item.isSystemNotificationConversation);
 
@@ -104,9 +102,9 @@ export function buildConversationSections(
   const currentProjectItems = isPersonaGrouping ? [] : others.filter(isCurrentProjectItem);
   const restOthers = isPersonaGrouping ? others : others.filter((item) => !isCurrentProjectItem(item));
 
-  // 最近会话始终包含置顶会话（含落在「当前项目」里的置顶会话），保证置顶项永远能从最近区找到
+  // 最近会话 = 草稿会话 + 不属于当前项目的其余工作区会话
   const recentSection = buildRecentConversationSection(
-    [...draftActiveItems, ...restOthers, ...others.filter((item) => !!item.isPinned)],
+    [...draftActiveItems, ...restOthers],
     titles.recent,
   );
   const sections: ConversationSection[] = [];
@@ -330,15 +328,10 @@ function buildCategoryBranchForest(items: ChatConversationOverviewItem[]): Categ
     parentNode.children.push(node);
   }
 
-  // 每层子节点按置顶优先 + 最近活跃时间倒序排列
+  // 每层子节点按最近活跃时间倒序排列
   for (const node of orderedNodes) {
     if (node.children.length > 1) {
-      node.children.sort((left, right) => {
-        const lp = left.item.isPinned ? 1 : 0;
-        const rp = right.item.isPinned ? 1 : 0;
-        if (lp !== rp) return rp - lp;
-        return conversationRecencyMs(right.item) - conversationRecencyMs(left.item);
-      });
+      node.children.sort((left, right) => conversationRecencyMs(right.item) - conversationRecencyMs(left.item));
     }
   }
 
@@ -449,18 +442,12 @@ function clusterRootsByAttribute(
     else buckets.set(key, [root]);
   }
   const orderedBuckets = Array.from(buckets.entries()).map(([key, nodes]) => {
-    const sorted = [...nodes].sort((left, right) => {
-      const lp = left.item.isPinned ? 1 : 0;
-      const rp = right.item.isPinned ? 1 : 0;
-      if (lp !== rp) return rp - lp;
-      return conversationRecencyMs(right.item) - conversationRecencyMs(left.item);
-    });
-    const hasPinned = sorted.some((n) => !!n.item.isPinned);
+    const sorted = [...nodes].sort((left, right) =>
+      conversationRecencyMs(right.item) - conversationRecencyMs(left.item));
     const maxRecency = sorted.reduce((max, n) => Math.max(max, conversationRecencyMs(n.item)), 0);
-    return { key, sorted, hasPinned, maxRecency };
+    return { key, sorted, maxRecency };
   });
   orderedBuckets.sort((left, right) => {
-    if (left.hasPinned !== right.hasPinned) return left.hasPinned ? -1 : 1;
     if (left.maxRecency !== right.maxRecency) return right.maxRecency - left.maxRecency;
     return left.key.localeCompare(right.key);
   });
@@ -534,14 +521,9 @@ function buildRecentConversationSection(
   };
 }
 
-/** 组内置顶优先，其余按最近活跃时间倒序 */
+/** 组内按最近活跃时间倒序 */
 function sortConversationItemsPinnedFirst(items: ChatConversationOverviewItem[]): ChatConversationOverviewItem[] {
-  return [...items].sort((left, right) => {
-    const leftPinned = left.isPinned ? 1 : 0;
-    const rightPinned = right.isPinned ? 1 : 0;
-    if (leftPinned !== rightPinned) return rightPinned - leftPinned;
-    return conversationRecencyMs(right) - conversationRecencyMs(left);
-  });
+  return [...items].sort((left, right) => conversationRecencyMs(right) - conversationRecencyMs(left));
 }
 
 type BuildWorkspaceConversationSectionsOptions = {
