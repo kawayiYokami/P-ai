@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-14T11:53:44.559Z",
-  "latestVersion": "v1.0.1",
+  "generatedAt": "2026-12-14T14:43:50.756Z",
+  "latestVersion": "v1.0.2",
   "releases": [
+    {
+      "version": "v1.0.2",
+      "path": "docs/changelog/releases/v1.0.2.md",
+      "summary": "修复 1.0.1 的 Windows 正式版里内置浏览器一启动就失败、右侧面板停在空态的问题；现在安装版与便携版都能正常启动并加载页面"
+    },
     {
       "version": "v1.0.1",
       "path": "docs/changelog/releases/v1.0.1.md",
