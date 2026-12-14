@@ -18,6 +18,7 @@
     "i18n:check": "node scripts/check-i18n-keys.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
+    "tauri:dev:macos": "tauri dev --config src-tauri/tauri.macos.conf.json",
     "tauri:build:macos": "tauri build --target universal-apple-darwin --bundles app,dmg --config src-tauri/tauri.macos.conf.json"
   },
   "dependencies": {

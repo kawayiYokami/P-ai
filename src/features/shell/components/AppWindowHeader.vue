@@ -295,6 +295,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { useI18n } from "vue-i18n";
 import { getTransportCapabilities } from "../../../services/tauri-api";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import { usesMacWindowChrome } from "../../shared/host-platform";
 import type { ChatConversationOverviewItem } from "../../../types/app";
 import { resolveConversationDisplayTitle } from "../../chat/utils/conversation-title";
 import { usePipelineStatus } from "../composables/use-pipeline-status";
@@ -371,6 +372,13 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const transportCapabilities = getTransportCapabilities();
 
+/**
+ * macOS 上用系统交通灯（关闭/最小化/全屏），标题栏左侧要留出它们的位置。
+ * 不设这个分支的话，系统交通灯会压住标题栏最左边的按钮。
+ */
+const macWindowChrome = usesMacWindowChrome();
+const TITLEBAR_CONTROLS_INSET_CLASS = "pl-[72px]";
+
 /** 标题栏里的右面板分界线：热区在标题栏，缩放逻辑在面板里，事件原样转出去 */
 function handleRightPaneResizeStart(event: PointerEvent) {
   emit("start-pane-resize", "right", event);
@@ -379,17 +387,20 @@ function handleRightPaneResizeStart(event: PointerEvent) {
 const localPathPickerAvailable = transportCapabilities.localPathPicker;
 
 const headerRootClass = computed(() => {
-  if (props.viewMode === "chat") return "shrink-0 relative z-40 grid h-10 min-h-10 items-center";
+  const leftInset = macWindowChrome ? TITLEBAR_CONTROLS_INSET_CLASS : "pl-2";
+  if (props.viewMode === "chat") {
+    return `shrink-0 relative z-40 grid h-10 min-h-10 items-center ${macWindowChrome ? TITLEBAR_CONTROLS_INSET_CLASS : ""}`;
+  }
   if (props.overlay) {
     // 不占布局：绝对定位浮在内容之上，只有按钮组可交互，其余穿透给页面。
     // 注意不能同时留 relative/shrink-0：定位类互斥，留下的那个会把它重新塞回布局流。
-    return "pointer-events-none absolute inset-x-0 top-0 z-50 flex h-10 min-h-10 items-center justify-end gap-1 pl-2 pr-0";
+    return `pointer-events-none absolute inset-x-0 top-0 z-50 flex h-10 min-h-10 items-center justify-end gap-1 ${leftInset} pr-0`;
   }
-  return "shrink-0 relative z-40 grid h-10 min-h-10 grid-cols-[1fr_auto_1fr] items-center pl-2 pr-0";
+  return `shrink-0 relative z-40 grid h-10 min-h-10 grid-cols-[1fr_auto_1fr] items-center ${leftInset} pr-0`;
 });
 
 const showWindowControls = computed(() =>
-  props.windowControlsVisible !== false && transportCapabilities.windowControls,
+  props.windowControlsVisible !== false && transportCapabilities.windowControls && !macWindowChrome,
 );
 
 // ========== responsive header pane layout ==========

@@ -1,5 +1,71 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "create": false,
+        "url": "index.html",
+        "title": "PAI - 配置窗口",
+        "width": 900,
+        "height": 900,
+        "minWidth": 900,
+        "minHeight": 600,
+        "devtools": false,
+        "dragDropEnabled": false,
+        "resizable": true,
+        "visible": false,
+        "decorations": true,
+        "hiddenTitle": true,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 14
+        },
+        "shadow": true
+      },
+      {
+        "label": "chat",
+        "create": false,
+        "url": "chat.html",
+        "title": "PAI - 对话窗口",
+        "width": 618,
+        "height": 1000,
+        "devtools": false,
+        "dragDropEnabled": false,
+        "resizable": true,
+        "visible": false,
+        "decorations": true,
+        "hiddenTitle": true,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 14
+        },
+        "shadow": true
+      },
+      {
+        "label": "archives",
+        "create": false,
+        "url": "archives.html",
+        "title": "PAI - 归档窗口",
+        "width": 900,
+        "height": 900,
+        "devtools": false,
+        "dragDropEnabled": false,
+        "resizable": true,
+        "visible": false,
+        "decorations": true,
+        "hiddenTitle": true,
+        "titleBarStyle": "Overlay",
+        "trafficLightPosition": {
+          "x": 18,
+          "y": 14
+        },
+        "shadow": true
+      }
+    ]
+  },
   "bundle": {
     "createUpdaterArtifacts": true,
     "targets": [
