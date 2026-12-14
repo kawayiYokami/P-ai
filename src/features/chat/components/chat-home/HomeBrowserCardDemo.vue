@@ -14,7 +14,7 @@
     </div>
     <div class="min-h-0 flex-1 overflow-auto p-4">
       <HomeTileFlow class="max-w-[560px]">
-        <HomeBrowserCard :url="current.url" :title="current.title" @open="noop" />
+        <HomeBrowserCard :url="current.url" :title="current.title" :thumbnail="current.thumbnail" @open="noop" />
         <HomeBrowserCard :url="longSample.url" :title="longSample.title" @open="noop" />
       </HomeTileFlow>
     </div>
@@ -33,8 +33,26 @@ import { computed, ref } from "vue";
 import HomeBrowserCard from "./HomeBrowserCard.vue";
 import HomeTileFlow from "./HomeTileFlow.vue";
 
-const samples = [
+type BrowserSample = {
+  key: string;
+  label: string;
+  url: string;
+  title: string;
+  /** 后端缩略图 data URL；不给就是纯文字形态 */
+  thumbnail?: string;
+};
+
+/**
+ * 带缩略图的样例：后端那份缩略图是 data URL，这里用一块高饱和纯色 SVG 代替。
+ * 用纯色而不是风景图，是为了能一眼看出页面区边缘有没有把卡片那 1px 内描边盖掉。
+ */
+const SAMPLE_THUMBNAIL = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f59e0b"/><text x="200" y="215" font-family="sans-serif" font-size="44" text-anchor="middle" fill="#7c2d12">缩略图</text></svg>',
+)}`;
+
+const samples: BrowserSample[] = [
   { key: "short", label: "短地址", url: "https://example.com/", title: "Example Domain" },
+  { key: "thumb", label: "带缩略图", url: "https://example.com/", title: "Example Domain", thumbnail: SAMPLE_THUMBNAIL },
   { key: "deep", label: "深路径", url: "https://github.com/easycall/p-ai/issues/3153", title: "PR #3153 审查意见" },
   { key: "long", label: "长标题", url: "https://www.hugeicons.com/icons", title: "Hugeicons Free Icons — 4,000+ open source icons for your next product" },
   { key: "noTitle", label: "无标题", url: "https://127.0.0.1:43456/sidebar", title: "" },
@@ -45,7 +63,7 @@ const longSample = {
   title: "一站发布：签名预检与产物核对",
 };
 
-const sampleKey = ref("short");
+const sampleKey = ref("thumb");
 const current = computed(() => samples.find((item) => item.key === sampleKey.value) ?? samples[0]);
 
 function noop() {

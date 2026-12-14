@@ -27,7 +27,7 @@
         v-if="thumbnailSrc"
         :src="thumbnailSrc"
         alt=""
-        class="absolute inset-0 h-full w-full object-cover"
+        class="absolute inset-x-px bottom-px top-0 object-cover"
         @error="thumbnailBroken = true"
       >
       <span v-else class="line-clamp-3 text-center text-[0.6875rem] leading-4 text-base-content/45">
