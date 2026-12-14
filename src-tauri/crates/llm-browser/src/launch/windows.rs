@@ -67,9 +67,9 @@ impl Drop for OwnedHandle {
 struct AttributeList {
     list: LPPROC_THREAD_ATTRIBUTE_LIST,
     buffer: Vec<usize>,
-    /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 只把数组指针写进属性列表，不复制句柄内容，
-    /// 所以这份数组必须活到 `CreateProcessW` 返回之后，不能是调用方栈上的临时参数。
-    handles: [HANDLE; 2],
+    /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 保存数组指针。用 `Box` 保证返回 `AttributeList`
+    /// 时数组地址不变，直到 `DeleteProcThreadAttributeList` 完成后才释放数组。
+    handles: Box<[HANDLE; 2]>,
 }
 
 impl Drop for AttributeList {
@@ -286,7 +286,7 @@ fn build_attribute_list(handles: [HANDLE; 2]) -> Result<AttributeList, BrowserEr
     let attrs = AttributeList {
         list,
         buffer,
-        handles,
+        handles: Box::new(handles),
     };
     if unsafe {
         UpdateProcThreadAttribute(
