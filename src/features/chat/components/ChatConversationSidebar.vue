@@ -97,7 +97,6 @@
                 <div class="super-section-inner">
                   <template v-for="section in displayedRecentSections" :key="section.key">
                     <CollapsibleGroup
-                      head-opaque
                     :ref="(el) => setConversationSectionElement(section.key, el)"
                       :title="section.title"
                       :model-value="isConversationSectionCollapsed(section.key)"
@@ -234,7 +233,6 @@
                   {{ contactSectionGroupLabel(section, sectionIndex) }}
                 </div>
                 <CollapsibleGroup
-                  head-opaque
                   :ref="(el) => setConversationSectionElement(section.key, el)"
                   :title="section.title"
                   :model-value="isConversationSectionCollapsed(section.key)"
@@ -361,7 +359,6 @@
                 <div class="super-section-inner">
                   <template v-for="section in displayedCategorySections" :key="section.key">
                     <CollapsibleGroup
-                      head-opaque
                     :ref="(el) => setConversationSectionElement(section.key, el)"
                       :title="section.title"
                       :model-value="isConversationSectionCollapsed(section.key)"

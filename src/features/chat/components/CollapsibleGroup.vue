@@ -4,8 +4,7 @@
       role="button"
       tabindex="0"
       :draggable="draggable"
-      class="group/section relative sticky top-0 z-20 mx-1 flex min-h-9 select-none items-center gap-2 rounded-lg px-2.5 py-1 text-left text-sm text-base-content/60 transition-colors hover:text-base-content/85"
-      :class="{ 'pai-frost-solid': headOpaque }"
+      class="group/section relative mx-1 flex min-h-9 select-none items-center gap-2 rounded-lg px-2.5 py-1 text-left text-sm text-base-content/60 transition-colors hover:text-base-content/85"
       :title="title"
       @click="toggle"
       @contextmenu.stop.prevent="collapseAll"
@@ -82,8 +81,6 @@ const props = withDefaults(defineProps<{
   avatarUrl?: string | null;
   draggable?: boolean;
   dropIndicator?: "before" | "after" | null;
-  /** 折叠头是否用不透明底色盖住下方滚过内容；只给坐在透色底上的侧栏用 */
-  headOpaque?: boolean;
 }>(), {
   icon: "chevron",
 });
