@@ -35,6 +35,9 @@ struct Running {
     process: EngineProcess,
     connection: Arc<CdpConnection>,
     page: Arc<PageSession>,
+    /// 磁贴缩略图 watcher：挂在这里，Running 被 take 走即 drop 掉它（任务 abort）。
+    /// 拉起成功那一刻才装（需要当次 `session_id` 对账），装前为 None。
+    thumbnail: Option<stream::ThumbnailWatcher>,
 }
 
 struct State {
@@ -250,13 +253,13 @@ impl BrowserManager {
         self.publish_snapshot(snapshot);
     }
 
-    async fn emit_running_started(&self) {
+    async fn emit_running_started(&self) -> String {
         let viewport = self.state_viewport().await;
         let session_id = self.next_session_id();
         let snapshot = {
             let mut lifecycle = self.lifecycle.lock().await;
             lifecycle.status = LifecycleStatus::Running;
-            lifecycle.session_id = session_id;
+            lifecycle.session_id = session_id.clone();
             lifecycle.epoch = 0;
             lifecycle.stream_active = false;
             lifecycle.url.clear();
@@ -267,6 +270,7 @@ impl BrowserManager {
             lifecycle.snapshot(viewport)
         };
         self.publish_snapshot(snapshot);
+        session_id
     }
 
     async fn emit_failed(&self, reason: String) {
@@ -431,12 +435,15 @@ impl BrowserManager {
         self.publish_snapshot(snapshot);
     }
 
-    /// 写入磁贴缩略图并广播 running 快照。浏览器不在 running 时丢弃（停流/回收后不回填）。
-    pub async fn remember_thumbnail(&self, thumbnail: String) {
+    /// 写入磁贴缩略图并广播 running 快照：只认拉起时的 `session_id`，且账本仍在 Running。
+    ///
+    /// watcher 挂在 Running 上，随实例换代；旧实例的图若在新实例拉起后才抓完，
+    /// 会在这里被挡下，不会覆盖新图。检查与落账同一把账本锁，不存在先查后写的窗口。
+    pub async fn remember_thumbnail(&self, session_id: &str, thumbnail: String) {
         let viewport = self.state_viewport().await;
         let snapshot = {
             let mut lifecycle = self.lifecycle.lock().await;
-            if lifecycle.status != LifecycleStatus::Running {
+            if lifecycle.status != LifecycleStatus::Running || lifecycle.session_id != session_id {
                 return;
             }
             lifecycle.thumbnail = Some(thumbnail);
@@ -989,7 +996,7 @@ impl BrowserManager {
     ///
     /// **只允许模型侧工具调用**：没有存活实例就现场拉起。前端查询、订阅、
     /// 推流一律走 [`Self::try_get_running`]，否则用户点开面板就会开机。
-    pub async fn ensure_running(&self) -> Result<Arc<PageSession>, BrowserError> {
+    pub async fn ensure_running(self: &Arc<Self>) -> Result<Arc<PageSession>, BrowserError> {
         // 模型每次调用都算活动：空闲计时从最后一次真实使用开始算。
         self.touch_activity().await;
         let _op = self.launch_op.lock().await;
@@ -1001,6 +1008,7 @@ impl BrowserManager {
                 }
                 log::warn!("[LLM 浏览器] 开始 任务=重启浏览器 原因=连接已断开");
             }
+            // stale 在块末 drop：它身上的缩略图 watcher 跟着 abort，不必另行清理。
             if let Some(mut stale) = state.running.take() {
                 stale.process.kill();
             }
@@ -1009,7 +1017,18 @@ impl BrowserManager {
         self.emit_starting().await;
         match self.launch().await {
             Ok(page) => {
-                self.emit_running_started().await;
+                let session_id = self.emit_running_started().await;
+                // watcher 装进 Running：不依赖推流订阅，没开面板也有首图与导航图；
+                // 之后随 running.take() 析构自动结束。
+                let mut state = self.state.lock().await;
+                if let Some(running) = state.running.as_mut() {
+                    let page = running.page.clone();
+                    running.thumbnail = Some(stream::spawn_thumbnail_watcher(
+                        Arc::downgrade(self),
+                        page,
+                        session_id,
+                    ));
+                }
                 Ok(page)
             }
             Err(err) => {
@@ -1132,6 +1151,7 @@ impl BrowserManager {
             process,
             connection,
             page: Arc::new(page),
+            thumbnail: None,
         })
     }
 
@@ -1157,8 +1177,11 @@ impl BrowserManager {
             mut process,
             connection,
             page,
+            thumbnail,
         } = running;
         drop(page);
+        // watcher 随 Running 析构：显式 drop 在关进程前 abort 它，免得它还在抓图。
+        drop(thumbnail);
 
         let closed = tokio::time::timeout(
             CLOSE_TIMEOUT,
@@ -1515,21 +1538,25 @@ mod tests {
     async fn running_snapshot_should_carry_thumbnail_only_while_running() {
         let (manager, captured) = recording_manager();
         assert!(manager.try_get_running().await.is_none());
-        manager.remember_thumbnail("data:image/jpeg;base64,AA==".to_string()).await;
+        manager
+            .remember_thumbnail("", "data:image/jpeg;base64,AA==".to_string())
+            .await;
         assert!(
             captured.lock().expect("快照缓冲").is_empty(),
             "未运行时的缩略图必须丢弃"
         );
 
-        manager.emit_running_started().await;
+        let session_a = manager.emit_running_started().await;
         match captured.lock().expect("快照缓冲").last().cloned() {
             Some(BrowserStateSnapshot::Running { thumbnail, .. }) => {
-                assert!(thumbnail.is_none(), "起流首张生成前必须为空");
+                assert!(thumbnail.is_none(), "首张缩略图生成前必须为空");
             }
             other => panic!("应为 running，实际 {other:?}"),
         }
 
-        manager.remember_thumbnail("data:image/jpeg;base64,AA==".to_string()).await;
+        manager
+            .remember_thumbnail(&session_a, "data:image/jpeg;base64,AA==".to_string())
+            .await;
         match captured.lock().expect("快照缓冲").last().cloned() {
             Some(BrowserStateSnapshot::Running { thumbnail, .. }) => {
                 assert_eq!(thumbnail.as_deref(), Some("data:image/jpeg;base64,AA=="));
@@ -1537,7 +1564,7 @@ mod tests {
             other => panic!("缩略图落账后必须广播 running，实际 {other:?}"),
         }
 
-        manager.emit_running_started().await;
+        let session_b = manager.emit_running_started().await;
         match captured.lock().expect("快照缓冲").last().cloned() {
             Some(BrowserStateSnapshot::Running { thumbnail, .. }) => {
                 assert!(thumbnail.is_none(), "重新起流必须清掉旧会话的缩略图");
@@ -1545,14 +1572,89 @@ mod tests {
             other => panic!("重新起流后应为 running，实际 {other:?}"),
         }
 
-        manager.remember_thumbnail("data:image/jpeg;base64,BB==".to_string()).await;
+        manager
+            .remember_thumbnail(&session_b, "data:image/jpeg;base64,BB==".to_string())
+            .await;
         manager.emit_stopped().await;
-        manager.remember_thumbnail("data:image/jpeg;base64,CC==".to_string()).await;
+        manager
+            .remember_thumbnail(&session_b, "data:image/jpeg;base64,CC==".to_string())
+            .await;
         let last = captured.lock().expect("快照缓冲").last().cloned();
         match last {
             Some(BrowserStateSnapshot::Stopped { .. }) => {}
             other => panic!("停止后必须保持 stopped，实际 {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn stale_session_thumbnail_should_not_overwrite_new_running_instance() {
+        let (manager, captured) = recording_manager();
+        manager.emit_running_started().await;
+        let first_session = match manager.snapshot().await {
+            BrowserStateSnapshot::Running { session_id, .. } => session_id,
+            other => panic!("应处于 running，实际 {other:?}"),
+        };
+
+        // 推流停了图照样落账：watcher 绑 Running，不绑推流。
+        manager.set_stream_active(true, true).await;
+        manager.set_stream_active(false, false).await;
+        manager
+            .remember_thumbnail(
+                &first_session,
+                "data:image/jpeg;base64,AA==".to_string(),
+            )
+            .await;
+        match captured.lock().expect("快照缓冲").last().cloned() {
+            Some(BrowserStateSnapshot::Running {
+                stream_active,
+                thumbnail,
+                ..
+            }) => {
+                assert!(!stream_active, "前置条件：推流已停");
+                assert_eq!(thumbnail.as_deref(), Some("data:image/jpeg;base64,AA=="));
+            }
+            other => panic!("停流后缩略图必须落账，实际 {other:?}"),
+        }
+
+        // 新实例拉起：会话标识前进，旧会话的图晚到一步也不许覆盖。
+        manager.emit_running_started().await;
+        let second_session = match manager.snapshot().await {
+            BrowserStateSnapshot::Running { session_id, .. } => session_id,
+            other => panic!("应处于 running，实际 {other:?}"),
+        };
+        assert_ne!(first_session, second_session, "两次拉起必须换会话标识");
+        let before_stale = captured.lock().expect("快照缓冲").len();
+        manager
+            .remember_thumbnail(
+                &first_session,
+                "data:image/jpeg;base64,BB==".to_string(),
+            )
+            .await;
+        assert_eq!(
+            captured.lock().expect("快照缓冲").len(),
+            before_stale,
+            "旧会话缩略图不得广播覆盖新实例"
+        );
+        match manager.snapshot().await {
+            BrowserStateSnapshot::Running { thumbnail, .. } => {
+                assert!(thumbnail.is_none(), "新实例图被旧图覆盖了");
+            }
+            other => panic!("应处于 running，实际 {other:?}"),
+        }
+
+        // 当前会话的图正常落账。
+        manager
+            .remember_thumbnail(
+                &second_session,
+                "data:image/jpeg;base64,CC==".to_string(),
+            )
+            .await;
+        match captured.lock().expect("快照缓冲").last().cloned() {
+            Some(BrowserStateSnapshot::Running { thumbnail, .. }) => {
+                assert_eq!(thumbnail.as_deref(), Some("data:image/jpeg;base64,CC=="));
+            }
+            other => panic!("当前会话缩略图必须落账，实际 {other:?}"),
+        };
     }
 
     #[tokio::test]

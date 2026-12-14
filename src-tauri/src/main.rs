@@ -1316,10 +1316,18 @@ fn main() {
         )
         .manage(state)
         .manage(ide_context_runtime)
+        .manage(browser::StateSubscriptions::default())
+        .on_page_load(|webview, payload| {
+            // 刷新不会销毁窗口，但上一份文档的 JS Channel 已全部失效。
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
+                webview.state::<browser::StateSubscriptions>().remove_window(webview.label());
+            }
+        })
         // 窗口销毁即退订推流：进程与页面保留，最后一个订阅者离开才停 screencast。
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::Destroyed = event {
                 let label = window.label().to_string();
+                window.state::<browser::StateSubscriptions>().remove_window(&label);
                 if let Some(registry) = llm_browser::registry() {
                     tauri::async_runtime::spawn(async move {
                         for manager in registry.managers() {
@@ -1426,14 +1434,9 @@ fn main() {
                 &app_handle.state::<AppState>().data_path,
             );
             let browser_registry = llm_browser::init(browser_profile_root.clone());
-            // 状态事件只在对话页有消费者；未在受众表声明的事件会退回广播，这里显式声明。
-            let state_app = app_handle.clone();
-            browser_registry.set_state_sink(std::sync::Arc::new(move |snapshot| {
-                window_event_routing::emit_to_audience(
-                    &state_app,
-                    browser::LLM_BROWSER_STATE_EVENT,
-                    snapshot,
-                );
+            let browser_bindings = app_handle.state::<browser::StateSubscriptions>().inner().clone();
+            browser_registry.set_state_sink(std::sync::Arc::new(move |event| {
+                browser::notify_subscribers(&browser_bindings, event);
             }));
             // 进程数上限与关闭通知都由主 crate 注入：`llm-browser` 不反向依赖调度与队列。
             // 上限与调度/记忆 worker 共用同一份进程级并发口径。
@@ -1906,6 +1909,7 @@ fn main() {
             browser::browser_stream_heartbeat,
             browser::browser_stream_set_device,
             browser::browser_get_state,
+            browser::browser_unsubscribe_state,
             browser::browser_pick_element,
             browser::browser_hover_element,
             browser::browser_click_point,

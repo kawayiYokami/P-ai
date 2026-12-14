@@ -1,5 +1,5 @@
 import { computed, onMounted, onUnmounted, shallowRef } from "vue";
-import { invokeTauri, onTransportNotification } from "../../../services/tauri-api";
+import { subscribeBrowserState } from "../../../services/tauri-api";
 import {
   EMPTY_BROWSER_STATE,
   reduceBrowserState,
@@ -11,7 +11,7 @@ import {
  *
  * 状态与面板同源：`browser_get_state()` 查一次快照，之后只跟 `browser.state` 事件，
  * 解析复用面板那套 `reduceBrowserState`（按 version 排序，旧快照不会覆盖新状态）。
- * 这里不订阅画面帧、不发订阅请求——磁贴不显示画面，只看地址。
+ * 只订阅所在会话的状态和缩略图，不开启实时画面推流。
  *
  * 后端按会话取实例：查快照必须带当前会话 id，取不到就不查、磁贴不出现；
  * 事件带了别的会话 id 就丢弃。切会话时状态回空态、版本水位归零，再按新会话重查。
@@ -57,34 +57,19 @@ export function useBrowserHomeTile(getConversationId: () => string | null) {
     state.value = reduceBrowserState(state.value, raw);
   }
 
-  function fetchSnapshot(conversationId: string): void {
-    void invokeTauri<unknown>("browser_get_state", { conversationId })
-      .then((raw) => {
-        // 等待期间切了会话：这份快照属于旧会话，不喂给新磁贴。
-        if (resolveConversationId() !== conversationId) return;
-        apply(raw);
-      })
-      .catch(() => {
-        // 查不到就当浏览器没开：磁贴不出现，不在这里报错，也不打断首页渲染
-      });
-  }
-
-  /**
-   * 宿主在会话切换时调用：状态重置后按新会话重查；没有会话就不发请求。
-   * 事件入口也会自检切换，这里是显式路径，保证切换当帧磁贴就落空态。
-   */
   function syncConversation(): void {
+    unlisten?.();
+    unlisten = null;
     const conversationId = ensureConversationSynced();
     if (!conversationId) return;
-    fetchSnapshot(conversationId);
+    const subscription = subscribeBrowserState(conversationId, apply);
+    unlisten = subscription.stop;
+    void subscription.ready.catch(() => {
+      // 查询失败不打断首页渲染，后续状态仍可通过订阅到达。
+    });
   }
 
-  onMounted(() => {
-    ensureConversationSynced();
-    unlisten = onTransportNotification<unknown>("browser.state", apply);
-    const conversationId = resolveConversationId();
-    if (conversationId) fetchSnapshot(conversationId);
-  });
+  onMounted(syncConversation);
 
   onUnmounted(() => {
     unlisten?.();

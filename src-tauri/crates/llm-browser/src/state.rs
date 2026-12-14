@@ -56,7 +56,7 @@ pub enum BrowserStateSnapshot {
         dpr: f64,
         stream_active: bool,
         /// 磁贴缩略图（`data:image/jpeg;base64,...`，400px 正方形）。导航落定后
-        /// 由后端延迟生成；起流首张生成前、进程停止/回收后为 `None`，前端显示纯文字形态。
+        /// 由后端延迟生成；首张生成前、进程停止/回收后为 `None`，前端显示纯文字形态。
         thumbnail: Option<String>,
     },
     Failed {
@@ -65,5 +65,5 @@ pub enum BrowserStateSnapshot {
     },
 }
 
-/// 宿主注入的状态广播落点：由 Tauri 命令层转到 `llm-browser:state` 事件。
+/// 宿主注入的状态回调，由注册表附加会话标识后定向投递。
 pub type StateSink = Arc<dyn Fn(BrowserStateSnapshot) + Send + Sync>;

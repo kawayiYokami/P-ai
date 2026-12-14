@@ -62,6 +62,7 @@ fn ide_chat_web_native_only_method(method: &str) -> bool {
             | "dismiss_portable_pending_manual_replace"
             | "retry_portable_pending_manual_replace"
             | "open_portable_pending_dir"
+            | "browser_unsubscribe_state"
             | "bind_active_chat_view_stream"
             | "probe_active_chat_view_stream"
             | "unbind_active_chat_view_stream"
@@ -132,12 +133,38 @@ async fn ide_chat_handle_jsonrpc_request(
         "conversation.blockPage" => ide_chat_conversation_block_page(state, request.params).await,
         "conversation.fastRequestTurns" => ide_chat_conversation_fast_request_turns(state, request.params),
         "conversation.runtimeSnapshot" => ide_chat_conversation_runtime_snapshot(state, request.params),
-        "conversation.resumeSubscription" => ide_chat_resume_sidebar_subscription(
-            state,
-            request.params,
-            client_id,
-            opened_conversation_id,
-        ),
+        "conversation.resumeSubscription" => {
+            let result = ide_chat_resume_sidebar_subscription(
+                state, request.params, client_id, opened_conversation_id,
+            );
+            if let (Ok(_), Some(id)) = (&result, opened_conversation_id.as_deref()) {
+                if let Some(event) = browser::current_state_event(id).await {
+                    ide_chat_emit_notification_to_client(client_id, "browser.state", serde_json::json!(event));
+                }
+            }
+            result
+        }
+        "conversation.releaseSubscription" => {
+            let id = request.params.get("conversationId").and_then(Value::as_str).unwrap_or("").trim();
+            // 迟到的退订不能把刚切换过去的另一个会话解绑。
+            if !id.is_empty() && opened_conversation_id.as_deref() == Some(id) {
+                *opened_conversation_id = None;
+                ide_chat_release_sidebar_conversation(state, &sidebar_label).map(|()| Value::Null)
+            } else {
+                Ok(Value::Null)
+            }
+        }
+        "browser_get_state" => {
+            let id = request.params.get("conversationId").and_then(Value::as_str).unwrap_or("").trim();
+            if id.is_empty() || opened_conversation_id.as_deref() != Some(id) {
+                Err("当前客户端未订阅该会话".to_string())
+            } else {
+                let snapshot = browser::current_state_event(id).await
+                    .map(|event| event.snapshot)
+                    .unwrap_or(llm_browser::BrowserStateSnapshot::Stopped { version: 0 });
+                Ok(serde_json::json!(snapshot))
+            }
+        }
         "conversation.streamProbe" => ide_chat_stream_probe(request.params, client_id, opened_conversation_id),
         "conversation.freshnessSnapshot" => ide_chat_conversation_freshness_snapshot(state, request.params).await,
         "conversation.markRead" => ide_chat_mark_conversation_read(state, request.params).await,

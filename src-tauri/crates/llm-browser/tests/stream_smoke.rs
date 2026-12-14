@@ -60,6 +60,39 @@ async fn teardown(fixture: Fixture) {
     let _ = std::fs::remove_dir_all(&fixture.profile);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机安装 Edge / WebView2 Runtime"]
+async fn thumbnails_without_preview_should_follow_navigation() {
+    use llm_browser::BrowserStateSnapshot;
+    let fixture = fixture("thumbnail").await;
+    let manager = &fixture.manager;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    manager.set_state_sink(Arc::new(move |snapshot| {
+        if let BrowserStateSnapshot::Running {
+            thumbnail: Some(image), stream_active: false, ..
+        } = snapshot {
+            let _ = tx.send(image);
+        }
+    }));
+    let page = manager.try_get_running().await.expect("应有活动页面");
+    let result = tokio::time::timeout(Duration::from_secs(20), async {
+        let first = rx.recv().await.expect("首图通道关闭");
+        manager.stop_stream().await;
+        page.navigate("about:blank").await.expect("换页失败");
+        while let Some(next) = rx.recv().await {
+            if next != first {
+                return (first, next);
+            }
+        }
+        panic!("换页图通道关闭");
+    }).await;
+    drop(page);
+    teardown(fixture).await;
+    let (first, next) = result.expect("未推流时必须收到首图和不同的换页图");
+    assert!(first.starts_with("data:image/jpeg;base64,"));
+    assert!(next.starts_with("data:image/jpeg;base64,"));
+}
+
 /// 等到收集器里至少出现一帧（或超时）。
 async fn wait_for_frame(frames: &Arc<Mutex<Vec<ScreenshotFrame>>>, timeout: Duration) -> bool {
     let deadline = Instant::now() + timeout;

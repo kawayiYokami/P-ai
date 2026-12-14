@@ -337,8 +337,8 @@ async fn run(
         || page.call("Page.startScreencast", screencast_start_params(device)),
     )
     .await;
-    // 磁贴缩略图独立于推流路径：自己订阅导航事件，screencast 起不来时照样工作。
-    let thumbnail_task = spawn_thumbnail_watcher(manager.clone(), page.clone(), stop.clone());
+    // 磁贴缩略图 watcher 不在这里起：它随 manager 的 Running 生命周期起停（见 manager），
+    // 停流不摘、关机才停；这里过去的 spawn/abort 会让没开过面板的实例永远没有图。
     if let Err(err) = started {
         // headless=new 下 screencast 可用性未实测：起不来就回退旧定时抓帧，路径保留不删。
         log::warn!(
@@ -346,11 +346,9 @@ async fn run(
             "[LLM 浏览器] 失败 任务=启动 screencast 回退=定时抓帧 设备={device:?} 原因={err}"
         );
         run_fallback(manager, page, stop, callback, id, generation).await;
-        thumbnail_task.abort();
         return;
     }
     run_screencast(manager.clone(), page.clone(), events, stop, callback, generation).await;
-    thumbnail_task.abort();
     // 退出时收口：先停订阅，再清槽。即使 stop 已失败也尽力而为。
     let _ = page.call("Page.stopScreencast", json!({})).await;
     if let Some(manager) = manager.upgrade() {
@@ -655,56 +653,62 @@ impl ThumbnailDeadline {
     }
 }
 
+/// 磁贴缩略图 watcher 句柄：挂在 Running 上，掉落即 abort 任务。
+/// 不设停止信号、不用等它收尾——Running 被 take 走时句柄跟着掉，任务自然结束。
+pub(crate) struct ThumbnailWatcher {
+    done: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for ThumbnailWatcher {
+    fn drop(&mut self) {
+        self.done.abort();
+    }
+}
+
 /// 导航驱动的磁贴缩略图任务：只认 `Page.frameNavigated` 主框架事件。
 ///
 /// 页面内点击/输入/滚动/拖拽不产生该事件，因此不会截图；SPA 改 url 也不触发。
 /// 导航后延迟 [`THUMBNAIL_SETTLE_DELAY`] 再截图，期间再次导航会重排截止时间，
 /// 只截最后一次，避免连点链接时生成一张过时图。
 ///
-/// 起流时补排一次初始截止：打开浏览器 → 导航 → 起流，那条导航在订阅之前就结束了，
-/// 不会再有事件送达；不补排的话首屏永远没有缩略图，磁贴只剩文字形态。
-fn spawn_thumbnail_watcher(
+/// 注册时补排一次首图，覆盖页面已经完成导航的情况。
+///
+/// 发布时带拉起时的 `session_id`，manager 按当前会话对账：旧实例的图晚到一步
+/// 也不会覆盖新实例已落账的图。
+pub(crate) fn spawn_thumbnail_watcher(
     manager: Weak<BrowserManager>,
     page: Arc<PageSession>,
-    mut stop: watch::Receiver<bool>,
-) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    session_id: String,
+) -> ThumbnailWatcher {
+    // 先订阅再返回页面，避免脚本的首次导航早于异步任务调度。
+    let mut events = page.subscribe_events();
+    let done = tokio::spawn(async move {
         let target_session = page.session_id().to_string();
-        let mut events = page.subscribe_events();
         let mut deadline = ThumbnailDeadline::default();
         deadline.on_navigation(Instant::now());
         loop {
-            if *stop.borrow() {
-                break;
+            // 到期先查再等：事件洪流时 `recv` 永远先就绪，超时分支永远轮不到，
+            // 到期截图会被连续事件饿死；每轮先查一次到期，最迟下一条事件就落账。
+            if deadline.take_if_due(Instant::now()) {
+                if let Err(err) =
+                    capture_and_publish_thumbnail(&manager, &page, &session_id).await
+                {
+                    log::warn!("[LLM 浏览器] 跳过 任务=磁贴缩略图 原因={err}");
+                }
             }
             let pending = deadline.pending();
-            let received = tokio::select! {
-                changed = stop.changed() => {
-                    if changed.is_err() || *stop.borrow() {
-                        break;
-                    }
-                    continue;
-                }
-                received = async {
-                    match pending {
-                        Some(at) => tokio::time::timeout(
-                            at.saturating_duration_since(Instant::now()),
-                            events.recv(),
-                        )
-                        .await
-                        .ok(),
-                        None => Some(events.recv().await),
-                    }
-                } => received,
+            let received = match pending {
+                Some(at) => tokio::time::timeout(
+                    at.saturating_duration_since(Instant::now()),
+                    events.recv(),
+                )
+                .await
+                .ok(),
+                None => Some(events.recv().await),
             };
             match received {
-                // 延时到点：页面已落定，抓一张缩小后的正方形图。
-                None => {
-                    deadline.take_if_due(Instant::now());
-                    if let Err(err) = capture_and_publish_thumbnail(&manager, &page).await {
-                        log::warn!("[LLM 浏览器] 跳过 任务=磁贴缩略图 原因={err}");
-                    }
-                }
+                // 超时和持续收到事件两种情况都在循环顶部检查截止时间。
+                None => continue,
                 Some(Ok(event)) => {
                     if navigated_url(&event, &target_session).is_some() {
                         deadline.on_navigation(Instant::now());
@@ -715,13 +719,15 @@ fn spawn_thumbnail_watcher(
                 Some(Err(broadcast::error::RecvError::Closed)) => break,
             }
         }
-    })
+    });
+    ThumbnailWatcher { done }
 }
 
 /// 抓一张整页截图，缩成 400px 正方形（左上角为原点裁剪）后写入状态快照。
 async fn capture_and_publish_thumbnail(
     manager: &Weak<BrowserManager>,
     page: &PageSession,
+    session_id: &str,
 ) -> Result<(), BrowserError> {
     let frame_base64 = capture_thumbnail_jpeg(page).await?;
     let thumbnail = tokio::task::spawn_blocking(move || thumbnail_from_jpeg(&frame_base64))
@@ -731,7 +737,7 @@ async fn capture_and_publish_thumbnail(
             message: format!("缩略图任务中止：{err}"),
         })??;
     if let Some(manager) = manager.upgrade() {
-        manager.remember_thumbnail(thumbnail).await;
+        manager.remember_thumbnail(session_id, thumbnail).await;
     }
     Ok(())
 }

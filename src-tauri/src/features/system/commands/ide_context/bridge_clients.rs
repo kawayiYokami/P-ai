@@ -203,7 +203,7 @@ fn ide_chat_sidebar_client_id_from_label(label: &str) -> Option<String> {
 fn ide_chat_emit_notification_to_sidebar_conversation(
     conversation_id: &str,
     method: &str,
-    params: serde_json::Value,
+    params: impl serde::Serialize,
 ) -> usize {
     let cid = conversation_id.trim();
     if cid.is_empty() {

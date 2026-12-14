@@ -12,6 +12,7 @@ const { listeners, listenMock, invokeMock } = vi.hoisted(() => {
 
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
+    id = 71;
     onmessage: ((message: unknown) => void) | null = null;
   },
   convertFileSrc: (path: string) => `asset://${path}`,
@@ -45,6 +46,7 @@ import {
   invokeTauri,
   isTauriRuntimeAvailable,
   onTransportNotification,
+  subscribeBrowserState,
   pickBrowserTransportFiles,
   applyTransportConfigMigrationPackage,
   previewTransportConfigMigrationPackage,
@@ -124,6 +126,7 @@ function installNativeRuntime() {
 }
 
 function installWebRuntime() {
+  webRequestHandlers.set("conversation.releaseSubscription", (socket, request) => socket.respond(request, null));
   const storage = new Map<string, string>();
   const windowValue: Record<string, unknown> = {
     __PAI_SETTINGS_BRIDGE__: { chatUrl: "ws://test.local/chat" },
@@ -212,6 +215,24 @@ describe("统一传输通知适配器", () => {
       onDelta: channel,
     }));
     await unbindTransportConversationStream({ bindingId: "native-binding" });
+  });
+
+  it("空闲会话不绑定文字流也可收图，切走后丢弃旧图和迟到快照", async () => {
+    installNativeRuntime();
+    invokeMock.mockResolvedValue({ status: "stopped", version: 0 });
+    const onState = vi.fn();
+    const { ready, stop } = subscribeBrowserState("conversation-native", onState);
+    const browser = invokeMock.mock.calls.find(([name]) => name === "browser_get_state")?.[1].onState;
+    const event = { conversationId: "conversation-native", thumbnail: "data:image/jpeg;base64,AA==" };
+    browser.onmessage({ ...event, conversationId: "another" });
+    expect(onState).not.toHaveBeenCalled();
+    browser.onmessage(event);
+    expect(onState).toHaveBeenCalledWith(event);
+    stop();
+    browser.onmessage(event);
+    await ready;
+    expect(onState).toHaveBeenCalledTimes(1);
+    expect(invokeMock).toHaveBeenCalledWith("browser_unsubscribe_state", { channelId: browser.id });
   });
 
   it("统一发送协议在桌面保留真实 Channel，在 Web 只发送同一业务 payload", async () => {
@@ -487,6 +508,9 @@ describe("统一传输通知适配器", () => {
     expect(received).toContainEqual({ kind: "stream_probe", message: "probe-web" });
     stopBroadcast();
     await unbindTransportConversationStream({ bindingId: "web-binding" });
+    expect(socket.sent).toContainEqual(expect.objectContaining({
+      method: "conversation.releaseSubscription", params: { conversationId: "conversation-web" },
+    }));
   });
 
   it("Web 新绑定失败时保留旧绑定并继续收流", async () => {
@@ -557,6 +581,9 @@ describe("统一传输通知适配器", () => {
     if (!pending) throw new Error("未捕获延迟订阅请求");
     pending.socket.respond(pending.request, {});
     await bindingPromise;
+    expect(socket.sent).toContainEqual(expect.objectContaining({
+      method: "conversation.releaseSubscription", params: { conversationId: "conversation-race" },
+    }));
 
     socket.emitNotification("chat.assistantDelta", {
       conversationId: "conversation-race",

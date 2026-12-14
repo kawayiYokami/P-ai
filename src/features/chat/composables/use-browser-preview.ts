@@ -1,5 +1,5 @@
 import { computed, onUnmounted, ref, shallowRef } from "vue";
-import { invokeTauri, onTransportNotification } from "../../../services/tauri-api";
+import { invokeTauri, onTransportNotification, subscribeBrowserState } from "../../../services/tauri-api";
 import { browserCommandErrorKind, browserCommandErrorText } from "../utils/browser-preview-tools";
 import type { BrowserLifecycleStatus, BrowserStateView } from "../utils/browser-preview-state";
 import type { BrowserElementDetails } from "../utils/browser-element-info";
@@ -573,11 +573,6 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     if (started) return;
     started = true;
     clearError();
-    if (!unlistenState) {
-      unlistenState = onTransportNotification<unknown>("browser.state", (payload) => {
-        applySnapshot(payload);
-      });
-    }
     if (!unlistenFrame) {
       unlistenFrame = onTransportNotification<BrowserFrame>("browser.screenshot", onFrame);
     }
@@ -586,13 +581,14 @@ export function useBrowserPreview(getConversationId: () => string | null) {
 
   /** 按当前会话查一次快照；没有会话就不发请求，面板留在空态。 */
   async function refreshSnapshot(): Promise<void> {
+    unlistenState?.();
+    unlistenState = null;
     const conversationId = ensureConversationSynced();
     if (!conversationId) return;
     try {
-      const snapshot = await invokeTauri<unknown>("browser_get_state", { conversationId });
-      // 等待期间切了会话：这份快照是旧会话的，不喂给新面板。
-      if (resolveConversationId() !== conversationId) return;
-      applySnapshot(snapshot);
+      const subscription = subscribeBrowserState(conversationId, applySnapshot);
+      unlistenState = subscription.stop;
+      await subscription.ready;
     } catch (error) {
       // 查询失败只记日志：事件还在，状态会自己补上来；不当成「浏览器坏了」。
       console.warn("[内置浏览器] 读取状态失败", { error: browserCommandErrorText(error) });

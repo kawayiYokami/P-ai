@@ -97,6 +97,7 @@ type WebTransportStreamBinding = {
 };
 
 const webTransportStreamBindings = new Map<string, WebTransportStreamBinding>();
+const pendingWebStreamBindings = new Set<WebTransportStreamBinding>();
 const webTransportStreamBindingVersions = new Map<string, number>();
 
 const WEB_BRIDGE_TOKEN_STORAGE_PREFIX = "easy_call.web_bridge_token.v1:";
@@ -2519,8 +2520,6 @@ const TRANSPORT_NOTIFICATION_EVENT_ALIASES: Record<string, string | string[]> = 
   "automation.updated": "easy-call:automation-updated",
   // 内置浏览器截图帧：后端每秒一拍、画面或光标变了才推，受众只投对话页
   "browser.screenshot": "llm-browser:screenshot",
-  // 内置浏览器生命周期快照：面板只跟这份状态走，不再自己起浏览器
-  "browser.state": "llm-browser:state",
 };
 
 const localTransportNotificationHandlers = new Map<string, Set<(payload: unknown) => void>>();
@@ -2648,6 +2647,34 @@ export function onTransportNotification<T = unknown>(
   };
 }
 
+/** 桌面把状态通道和快照请求一起登记，Web 复用服务器的会话订阅。 */
+export function subscribeBrowserState(conversationId: string, handler: (raw: unknown) => void) {
+  let active = true;
+  const receive = (event: { conversationId: string }) => {
+    if (active && event.conversationId === conversationId) handler(event);
+  };
+  const onState = isTauriRuntimeAvailable() ? new Channel<{ conversationId: string }>() : null;
+  if (onState) {
+    transportChannelMeta.set(onState, { native: onState });
+    onState.onmessage = receive;
+  }
+  const unlisten = onState ? null : onTransportNotification("browser.state", receive);
+  const ready = invokeTauri<unknown>("browser_get_state", { conversationId, onState }).then((snapshot) => {
+    if (active) handler(snapshot);
+  });
+  function stop() {
+    if (!active) return;
+    active = false;
+    unlisten?.();
+    if (onState) {
+      // 确保异步登记先于退订完成，快速切换会话时不会留下旧通道。
+      const unsubscribe = () => invokeTauri("browser_unsubscribe_state", { channelId: onState.id });
+      void ready.then(unsubscribe, unsubscribe).catch((error) => console.warn("浏览器状态退订失败", error));
+    }
+  }
+  return { ready, stop };
+}
+
 function nextWebTransportStreamBindingVersion(bindingId: string): number {
   const next = (webTransportStreamBindingVersions.get(bindingId) || 0) + 1;
   webTransportStreamBindingVersions.set(bindingId, next);
@@ -2724,6 +2751,7 @@ export async function bindTransportConversationStream<T>(input: {
   const previous = webTransportStreamBindings.get(bindingId);
   const channel = input.onDelta as unknown as TransportChannel<unknown>;
   const next = createWebTransportStreamBinding(conversationId, channel);
+  pendingWebStreamBindings.add(next);
   try {
     await invokeTauri("conversation.resumeSubscription", { conversationId });
   } catch (error) {
@@ -2738,10 +2766,13 @@ export async function bindTransportConversationStream<T>(input: {
       disposeWebTransportStreamBinding(next);
     }
     throw error;
+  } finally {
+    pendingWebStreamBindings.delete(next);
   }
   if (webTransportStreamBindingVersions.get(bindingId) !== version) {
-    // 绑定完成前已经发生了更新/解绑；该结果已过期，不能覆盖最新状态。
+    // 绑定回包晚于退订时，服务端刚登记的会话也要释放。
     disposeWebTransportStreamBinding(next);
+    await releaseWebConversationIfUnused(conversationId);
     return;
   }
   webTransportStreamBindings.set(bindingId, next);
@@ -2760,6 +2791,18 @@ export async function unbindTransportConversationStream(input: { bindingId: stri
   if (!binding) return;
   disposeWebTransportStreamBinding(binding);
   webTransportStreamBindings.delete(bindingId);
+  await releaseWebConversationIfUnused(binding.conversationId);
+}
+
+async function releaseWebConversationIfUnused(conversationId: string) {
+  if (!webBridgeSocket || webBridgeSocket.readyState !== WebSocket.OPEN) return;
+  for (const binding of pendingWebStreamBindings) {
+    if (binding.conversationId === conversationId) return;
+  }
+  for (const binding of webTransportStreamBindings.values()) {
+    if (binding.conversationId === conversationId) return;
+  }
+  await invokeTauri("conversation.releaseSubscription", { conversationId });
 }
 
 /**
