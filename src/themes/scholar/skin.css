@@ -15,7 +15,6 @@
 :root[data-pai-theme="scholar"] .ecall-tab-indicator{background:linear-gradient(90deg,var(--color-primary),var(--color-secondary))}
 :root[data-pai-theme="scholar"] :is(.tab-active,[role=tab][aria-selected=true]){color:var(--color-primary);font-weight:600}
 :root[data-pai-theme="scholar"] .pai-theme-config>.rounded-box{border-color:var(--h-edge);box-shadow:0 3px 13px var(--h-shadow);background-image:linear-gradient(120deg,var(--h-glow),transparent 36%)}
-:root[data-pai-theme="scholar"] .pai-theme-config .divide-y>div:focus-within{background-color:var(--h-glow)}
 :root[data-pai-theme="scholar"] :is(.input,.textarea,.select,.file-input):not(.input-error,.textarea-error,.select-error):focus-within{outline:2px solid var(--color-primary);outline-offset:1px;box-shadow:0 0 0 4px var(--h-glow)}
 :root[data-pai-theme="scholar"] :is(.checkbox,.radio,.toggle):focus-visible{outline-offset:3px;outline:2px solid var(--color-secondary)}
 :root[data-pai-theme="scholar"] :is(.dropdown-content,.fixed.rounded-box.shadow-xl,.modal-box,[role=listbox].rounded-box){border:1px solid var(--h-edge);box-shadow:0 16px 48px var(--h-shadow);background-color:var(--color-base-100);background-image:linear-gradient(155deg,var(--h-glow),transparent 35%)}
