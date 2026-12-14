@@ -67,12 +67,15 @@ impl Drop for OwnedHandle {
 struct AttributeList {
     list: LPPROC_THREAD_ATTRIBUTE_LIST,
     buffer: Vec<usize>,
+    /// `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` 只把数组指针写进属性列表，不复制句柄内容，
+    /// 所以这份数组必须活到 `CreateProcessW` 返回之后，不能是调用方栈上的临时参数。
+    handles: [HANDLE; 2],
 }
 
 impl Drop for AttributeList {
     fn drop(&mut self) {
         unsafe { DeleteProcThreadAttributeList(self.list) };
-        let _ = &self.buffer;
+        let _ = (&self.buffer, &self.handles);
     }
 }
 
@@ -280,13 +283,17 @@ fn build_attribute_list(handles: [HANDLE; 2]) -> Result<AttributeList, BrowserEr
             ),
         });
     }
-    let attrs = AttributeList { list, buffer };
+    let attrs = AttributeList {
+        list,
+        buffer,
+        handles,
+    };
     if unsafe {
         UpdateProcThreadAttribute(
-            list,
+            attrs.list,
             0,
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
-            handles.as_ptr() as *const std::ffi::c_void,
+            attrs.handles.as_ptr() as *const std::ffi::c_void,
             size_of::<[HANDLE; 2]>(),
             ptr::null_mut(),
             ptr::null(),
