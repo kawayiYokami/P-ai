@@ -20,7 +20,7 @@ resolver = "2"
 
 [package]
 name = "easy-call-ai"
-version = "0.99.13"
+version = "1.0.0"
 edition = "2021"
 description = "P-ai desktop app"
 default-run = "p-ai"

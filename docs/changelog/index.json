@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-12T11:18:40.241Z",
-  "latestVersion": "v0.99.13",
+  "generatedAt": "2026-12-14T08:47:31.791Z",
+  "latestVersion": "v1.0.0",
   "releases": [
+    {
+      "version": "v1.0.0",
+      "path": "docs/changelog/releases/v1.0.0.md",
+      "summary": "**右侧内置浏览器与同屏批注**：模型浏览网页时，右侧面板同步呈现实时画面，支持手机、平板、电脑三档视口与明暗切换，画面卡顿时会自动恢复；你可以直接在页面上框选、画圈或定点打字批注，自动合成图片送进对话让模型精确修改（本版同步上线模型网页实操与性能采样、GIF 录屏及服务直达入口）"
+    },
     {
       "version": "v0.99.13",
       "path": "docs/changelog/releases/v0.99.13.md",
