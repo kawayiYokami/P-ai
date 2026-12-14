@@ -57,3 +57,9 @@
 :root[data-pai-theme="scholar"] .h-person[data-view=permission] .rounded-box button:hover{background-color:var(--h-glow)}
 @container hspace (max-width:670px){:root[data-pai-theme="scholar"] .h-person[data-view=persona] .h-id{display:block;padding:6px}:root[data-pai-theme="scholar"] .h-person[data-view=persona] .h-id>:not(nav){display:none}}
 @media(max-width:700px){:root[data-pai-theme="scholar"] .h-gallery .h-stage>section>header:first-child{display:none}:root[data-pai-theme="scholar"] .h-gallery>div:first-child{background:linear-gradient(110deg,var(--night),var(--iris))}}
+/* 设置窗口右栏底色统一交给外层容器：面包屑标题栏与页头标签栏都透明，共享同一块页面底色 */
+:root[data-pai-theme="scholar"] .pai-config-pane:has(.h-space){background:var(--night)}
+:root[data-pai-theme="scholar"] .pai-config-pane:has(.h-space[data-depth="1"]){background:radial-gradient(ellipse at 95% 0,var(--iris),transparent 55%),var(--indigo)}
+:root[data-pai-theme="scholar"] .pai-config-pane:has(.h-space[data-depth="2"]){background:linear-gradient(125deg,var(--plum),var(--mist) 52%)}
+:root[data-pai-theme="scholar"] .pai-config-pane:has(.h-space) .h-space,
+:root[data-pai-theme="scholar"] .pai-config-pane:has(.h-space) .h-space>div:first-child{background:transparent}
