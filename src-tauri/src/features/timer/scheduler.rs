@@ -92,19 +92,40 @@ fn timer_dispatch_agent_id(state: &AppState, conversation_id: Option<&str>) -> S
 }
 
 fn timer_build_direct_message(record: &TimerRecordStored) -> ChatMessage {
+    // 到点必须报时：只复述定时内容的话，收到的人无从判断「现在」是哪一刻、
+    // 这次是准时还是晚了多久。
+    let fired_at_text = format_offset_datetime_to_local_text(OffsetDateTime::now_utc());
+    let scheduled_at_text = record
+        .next_run_at_utc
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .or(Some(record.run_at_utc.as_str()))
+        .and_then(parse_rfc3339_time)
+        .map(format_offset_datetime_to_local_text);
+    let text = match scheduled_at_text {
+        Some(scheduled) => format!(
+            "定时提醒（现在 {fired_at_text}，定于 {scheduled}）：{}",
+            record.message.trim()
+        ),
+        None => format!(
+            "定时提醒（现在 {fired_at_text}）：{}",
+            record.message.trim()
+        ),
+    };
     ChatMessage {
         id: Uuid::new_v4().to_string(),
         role: "system".to_string(),
         created_at: now_iso(),
         speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
         parts: vec![MessagePart::Text {
-            text: format!("定时提醒：{}", record.message.trim()),
+            text,
             reasoning_content: None,
         }],
         extra_text_blocks: Vec::new(),
         provider_meta: Some(serde_json::json!({
             "messageKind": "timer_trigger",
             "timerId": record.timer_id.trim(),
+            "firedAt": fired_at_text,
         })),
         tool_call: None,
         mcp_call: None,
@@ -162,8 +183,9 @@ fn timer_dispatch_delegate(
         format!("定时器：{}", compact)
     };
     let instruction = format!(
-        "{}\n\n这是定时器到点触发的任务，请在独立委托里完成，完成后直接汇报结果。",
-        record.message.trim()
+        "{}\n\n这是定时器到点触发的任务（触达时间 {}），请在独立委托里完成，完成后直接汇报结果。",
+        record.message.trim(),
+        format_offset_datetime_to_local_text(OffsetDateTime::now_utc())
     );
     let delegate = delegate_create_record(
         state,
