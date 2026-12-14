@@ -149,8 +149,8 @@ describe("外部智能体会话里输入面板的功能禁用", () => {
 
     expect(
       panel.query<HTMLButtonElement>("[data-queue-recall]")?.disabled,
-      "外部会话不该能撤回排队消息",
-    ).toBe(true);
+      "外部会话也能撤回排队消息：它作用的是还没投递出去的本地队列",
+    ).toBe(false);
 
     await openDropdown(panel.query<HTMLButtonElement>("[data-usage-ring-trigger]"));
     expect(

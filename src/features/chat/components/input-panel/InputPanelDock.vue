@@ -11,7 +11,7 @@
       <InputPanelQueue
         :queue-events="queueEvents"
         :user-persona-name="userPersonaName"
-        :actions-disabled="queueActionsDisabled"
+        :reorder-disabled="queueReorderDisabled"
         @recall-to-input="emit('recallToInput', $event)"
         @mark-guided="emit('markGuided', $event)"
         @set-held="emit('setHeld', $event)"
@@ -50,7 +50,7 @@ const props = withDefaults(defineProps<{
   isRounded?: boolean;
   dockBg?: "base-100" | "base-200" | "base-300" | "chat-surface";
   /** 外部智能体会话：队列上的撤回与引导都不适用 */
-  queueActionsDisabled?: boolean;
+  queueReorderDisabled?: boolean;
   /** 留中被后端拒绝的原文：非空时在队列上方显示一行 */
   heldActionError?: string;
 }>(), {
@@ -60,7 +60,7 @@ const props = withDefaults(defineProps<{
   deckExtraVisible: false,
   isRounded: false,
   dockBg: "base-200",
-  queueActionsDisabled: false,
+  queueReorderDisabled: false,
   heldActionError: "",
 });
 

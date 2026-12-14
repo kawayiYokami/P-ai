@@ -211,15 +211,16 @@ describe("队列行的挂起", () => {
     released.unmount();
   });
 
-  it("外部会话禁用时挂起钮与排队钮不可点", async () => {
-    const normal = mountQueue([queueEvent()], { actionsDisabled: true });
+  it("外部会话只禁调序：撤回、挂起、解除都照常可点", async () => {
+    const normal = mountQueue([queueEvent()], { reorderDisabled: true });
     await nextTick();
-    expect((normal.query("[data-queue-hold]") as HTMLButtonElement).disabled).toBe(true);
+    expect((normal.query("[data-queue-recall]") as HTMLButtonElement).disabled).toBe(false);
+    expect((normal.query("[data-queue-hold]") as HTMLButtonElement).disabled).toBe(false);
     normal.unmount();
 
-    const held = mountQueue([queueEvent({ held: true })], { actionsDisabled: true });
+    const held = mountQueue([queueEvent({ held: true })], { reorderDisabled: true });
     await nextTick();
-    expect((held.query("[data-queue-play]") as HTMLButtonElement).disabled).toBe(true);
+    expect((held.query("[data-queue-play]") as HTMLButtonElement).disabled).toBe(false);
     held.unmount();
   });
 
@@ -317,8 +318,8 @@ describe("队列调序", () => {
     queue.unmount();
   });
 
-  it("外部会话（actionsDisabled）不给调序：没有把手、拖了也不发命令", async () => {
-    const queue = mountQueue(threeNormal(), { actionsDisabled: true });
+  it("外部会话（reorderDisabled）不给调序：没有把手、拖了也不发命令", async () => {
+    const queue = mountQueue(threeNormal(), { reorderDisabled: true });
     await nextTick();
 
     expect(queue.row("n2")!.querySelector("[data-queue-drag-handle]")).toBeNull();

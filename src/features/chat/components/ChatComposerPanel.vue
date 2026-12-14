@@ -112,7 +112,7 @@
       :queue-events="queueEnabled && !systemNotificationMode && !remoteContactMode ? visibleQueueEvents : []"
       :user-persona-name="queueUserPersonaName"
       :queue-visible="props.queueVisible ?? true"
-      :queue-actions-disabled="externalAgentActive"
+      :queue-reorder-disabled="externalAgentActive"
       :held-action-error="heldActionError"
       :is-rounded="!!isRounded"
       dock-bg="chat-surface"

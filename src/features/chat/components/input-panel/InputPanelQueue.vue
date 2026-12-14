@@ -58,13 +58,15 @@
               - 挂起/排队＝状态操作：双竖线（解除时换播放三角）+ 灰字，平静的次级按钮。
               - 撤回＝最弱：回旋箭头 + 灰字，hover 才转玫红。
               挂起行整行置灰加删除线，撤回/引导仍可用（点了就是立刻插队引导）。
+              三个按钮都作用于「本地还没投递出去的那条消息」：撤回把它退回输入框、
+              挂起把它压住不发，与谁在跑这一轮无关，所以不随外部智能体会话禁用——
+              那里禁用的只有调序（顺序由对方决定）。
             -->
             <button
               v-if="event.source === 'user' && event.queueMode !== 'guided'"
               data-queue-recall
               type="button"
               class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content/60 hover:bg-error/10 hover:text-error"
-              :disabled="actionsDisabled"
               :title="t('chat.queue.recallToInput')"
               :aria-label="t('chat.queue.recall')"
               @pointerdown.prevent
@@ -79,7 +81,6 @@
               data-queue-hold
               type="button"
               class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content hover:bg-base-content/5 hover:text-base-content"
-              :disabled="actionsDisabled"
               :title="t('chat.queue.hold')"
               :aria-label="t('chat.queue.hold')"
               @pointerdown.prevent
@@ -94,7 +95,6 @@
               data-queue-play
               type="button"
               class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content hover:bg-primary/10 hover:text-primary"
-              :disabled="actionsDisabled"
               :title="t('chat.queue.releaseHold')"
               :aria-label="t('chat.queue.queued')"
               @pointerdown.prevent
@@ -144,13 +144,13 @@ const props = withDefaults(
   defineProps<{
     queueEvents?: ChatQueueEvent[];
     userPersonaName?: string;
-    /** 外部智能体会话：撤回/引导都由外部智能体那边决定，PAI 队列不提供这两个动作 */
-    actionsDisabled?: boolean;
+    /** 外部智能体会话：队列顺序由外部智能体那边决定，PAI 只禁调序，撤回/挂起照常 */
+    reorderDisabled?: boolean;
   }>(),
   {
     queueEvents: () => [],
     userPersonaName: "",
-    actionsDisabled: false,
+    reorderDisabled: false,
   },
 );
 
@@ -199,11 +199,12 @@ function handleRecall(event: ChatQueueEvent): void {
 
 /**
  * 段内可移动行：用户 + 普通 + 未挂起，与后端 queue_event_is_movable 同一口径。
- * 外部智能体会话（actionsDisabled）里队列由对方决定，不给调序。
+ * 外部智能会话（reorderDisabled）里顺序由对方决定，只禁调序——
+ * 撤回与挂起作用的是本地还没投递的那条消息，照常可用。
  */
 function canReorderQueueEvent(event?: ChatQueueEvent): boolean {
   return !!event
-    && !props.actionsDisabled
+    && !props.reorderDisabled
     && event.source === "user"
     && event.queueMode === "normal"
     && !event.held;
