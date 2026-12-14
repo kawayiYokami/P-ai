@@ -1,10 +1,9 @@
 @import "./sky.css";
 :root[data-pai-theme="scholar"] .pai-theme-composer-shell:has(.h-input) {
   padding:6px clamp(6px,2vw,28px) 10px;
-  background:linear-gradient(180deg,transparent,var(--night));
 }
 :root[data-pai-theme="scholar"] .pai-theme-composer-shell > div:has(.h-input) {
-  border:0;border-radius:20px;background:transparent;
+  border:0;border-radius:20px;
 }
 :root[data-pai-theme="scholar"] .pai-theme-dialog.ecall-chat-bubble-tone-user:not(.ecall-chat-bubble-plain-body) .ecall-chat-bubble-surface {border-radius:18px 5px 18px 18px !important}
 :root[data-pai-theme="scholar"] .pai-theme-dialog.ecall-chat-bubble-tone-assistant .ecall-chat-bubble-name {color:var(--pearl)}
