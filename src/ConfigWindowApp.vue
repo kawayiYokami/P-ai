@@ -112,7 +112,7 @@
         @update:background-voice-screenshot-mode="(value) => { backgroundVoiceScreenshotMode = value; }"
         @patch-conversation-api-settings="patchConversationApiSettings"
         @patch-chat-settings="patchChatSettings"
-        @update:ui-size-scale="config.uiSizeScale = setUiSizeScale($event)"
+        @update:ui-size-scale="setUiSizeScaleAndSave($event)"
         @update:ui-font="setUiFont($event)"
         @update:code-font="setCodeFont($event)"
         @update:github-update-method="updateGithubUpdateMethod"
@@ -905,6 +905,14 @@ function setCodeFont(value: string) {
   void saveConfig();
 }
 
+/** 界面字号同样是即时生效的外观项：点了就落盘，不进「未保存的更改」。 */
+function setUiSizeScaleAndSave(value: number) {
+  const next = setUiSizeScale(value);
+  if (config.uiSizeScale === next) return;
+  config.uiSizeScale = next;
+  void saveConfig();
+}
+
 function startChat() {
   void openTransportWindow("chat");
 }
@@ -1050,10 +1058,11 @@ watch(
   { immediate: true },
 );
 
-// Ctrl/Meta + 滑轮会改全局 uiSizeScale，需回写设置页当前值。
+// Ctrl/Meta + 滑轮会改全局 uiSizeScale，需回写设置页当前值，并即时落盘（外观项不进草稿）。
 watch(uiSizeScale, (scale) => {
   if (config.uiSizeScale !== scale) {
     config.uiSizeScale = scale;
+    void saveConfig();
   }
 });
 
