@@ -106,23 +106,6 @@
 :root[data-pai-theme="scholar"] .h-home-empty > div > div:first-child svg { display: none; }
 
 /* Conversation navigation */
-:root[data-pai-theme="scholar"] .h-chat-nav > div:first-child .tabs {
-  margin-block: .6rem .4rem;
-  padding: .22rem;
-  background: var(--night);
-  border-radius: .9rem;
-  gap: .15rem;
-}
-:root[data-pai-theme="scholar"] .h-chat-nav .tabs > .tab {
-  padding-inline: .25rem;
-  border-radius: .72rem;
-}
-:root[data-pai-theme="scholar"] .h-chat-nav .tabs > .tab-active {
-  background: var(--iris);
-  color: var(--pearl);
-  box-shadow: inset 0 0 0 1px var(--h-edge);
-}
-:root[data-pai-theme="scholar"] .h-chat-nav .tabs > .tab::after { display: none; }
 :root[data-pai-theme="scholar"] .h-chat-nav [data-pai-theme-create] {
   min-height: 3.25rem;
   padding-inline: .85rem;
