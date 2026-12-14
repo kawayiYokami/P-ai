@@ -1,6 +1,7 @@
 import { computed, type Ref } from "vue";
 import type { ChatMessageBlock } from "../../../types/app";
 import { type ChatRenderItem, isRightAlignedMessage } from "../utils/chat-render";
+import { isSystemSpeakerId } from "../../shared/builtin-persona-ids";
 
 export function useChatBlockTracking(
   messageBlocks: Ref<ChatMessageBlock[]>,
@@ -13,6 +14,9 @@ export function useChatBlockTracking(
   function isOwnUserMessage(block: ChatMessageBlock): boolean {
     if (block.remoteImOrigin) return false;
     const speakerAgentId = String(block.speakerAgentId || "").trim();
+    if (isSystemSpeakerId(speakerAgentId) || String(block.role || "").trim().toLowerCase() === "system") {
+      return false;
+    }
     return block.role === "user" || speakerAgentId === "user-persona";
   }
 

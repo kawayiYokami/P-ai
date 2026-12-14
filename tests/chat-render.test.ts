@@ -137,5 +137,50 @@ describe("chat render signatures", () => {
       },
     }))).toBe(false);
   });
+
+  it("renders system messages as minimal system_notice items in regular conversations while preserving blockIndex", async () => {
+    const { buildChatRenderTimeline } = await import("../src/features/chat/utils/chat-render");
+
+    const blocks: ChatMessageBlock[] = [
+      assistantBlock({ id: "u1", role: "user", speakerAgentId: "user-persona", text: "第一句" }),
+      assistantBlock({
+        id: "sys1",
+        role: "system",
+        speakerAgentId: "system-persona",
+        text: "定时提醒：喝水",
+        providerMeta: { messageKind: "timer_trigger" },
+      }),
+      assistantBlock({ id: "u2", role: "user", speakerAgentId: "user-persona", text: "第二句" }),
+    ];
+
+    const timeline = buildChatRenderTimeline(blocks, (b) => b.id);
+    expect(timeline.map((item) => item.kind)).toEqual(["message", "system_notice", "message"]);
+    expect(timeline[1]).toMatchObject({ kind: "system_notice", renderId: "sys1", blockIndex: 1 });
+    expect(timeline[2]).toMatchObject({ kind: "message", renderId: "u2", blockIndex: 2, compactWithPrevious: false });
+  });
+
+  it("keeps full message rendering in systemNotificationMode and preserves compaction dividers", async () => {
+    const { buildChatRenderTimeline } = await import("../src/features/chat/utils/chat-render");
+
+    const blocks: ChatMessageBlock[] = [
+      assistantBlock({
+        id: "compaction-1",
+        role: "user",
+        speakerAgentId: "system-persona",
+        text: "摘要正文",
+        providerMeta: { message_meta: { kind: "context_compaction" } },
+      }),
+      assistantBlock({
+        id: "sys-notif-1",
+        role: "assistant",
+        speakerAgentId: "system-persona",
+        text: "会话通知正文",
+        providerMeta: { messageKind: "session_notification" },
+      }),
+    ];
+
+    const timeline = buildChatRenderTimeline(blocks, (b) => b.id, { systemNotificationMode: true });
+    expect(timeline.map((item) => item.kind)).toEqual(["compaction", "message"]);
+  });
 });
 

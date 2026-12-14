@@ -214,6 +214,17 @@
                         <span class="truncate">{{ item.chapter.title }}</span>
                       </span>
                     </div>
+                    <ChatSystemNoticeItem
+                      v-else-if="item.kind === 'system_notice'"
+                      :notice-id="item.renderId"
+                      :block="item.block"
+                      :expanded="expandedSystemNoticeIds.has(item.renderId)"
+                      :markdown-is-dark="markdownIsDark"
+                      :current-workspace-root-path="currentWorkspaceRootPath"
+                      @toggle="toggleSystemNotice"
+                      @open-image-preview="openChatMessageImagePreview"
+                      @assistant-link-click="handleAssistantLinkClick"
+                    />
                     <div v-else-if="item.kind === 'message'"
                       v-memo="[...messageMemoKey(item.block, item.renderId, item.blockIndex, item.compactWithPrevious), agentNameMapSignature, item.id === lastMessageRenderItemId, item.id === lastMessageRenderItemId ? normalizedConversationTodos : EMPTY_TODOS]">
                       <div class="ecall-elastic-item-shell">
@@ -1189,6 +1200,7 @@ import {
 } from "../../../services/tauri-api";
 import type { ApiConfigItem, ApiProviderConfigItem, AssistantStreamBlock, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
 import ChatMessageItem from "../components/ChatMessageItem.vue";
+import ChatSystemNoticeItem from "../components/ChatSystemNoticeItem.vue";
 import ChatQuestionPanel from "../components/ChatQuestionPanel.vue";
 import ChatBranchGuardDialog from "../components/dialogs/ChatBranchGuardDialog.vue";
 import type { BranchGuardCheck } from "../composables/use-chat-branch-guard";
@@ -2539,6 +2551,20 @@ watch(() => props.activeConversationId, () => {
 const messageSelectionModeEnabled = ref(false);
 const selectedMessageRenderIds = ref<string[]>([]);
 const selectedMessageRenderIdSet = computed(() => new Set(selectedMessageRenderIds.value));
+const expandedSystemNoticeIds = ref<Set<string>>(new Set());
+
+function toggleSystemNotice(noticeId: string) {
+  const key = String(noticeId || "").trim();
+  if (!key) return;
+  const next = new Set(expandedSystemNoticeIds.value);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  expandedSystemNoticeIds.value = next;
+}
+
+watch(() => props.activeConversationId, () => {
+  expandedSystemNoticeIds.value = new Set();
+});
 
 // ==================== virtual list ====================
 
@@ -2549,6 +2575,7 @@ const { chatRenderItems, messageMemoKey } = useChatVirtualList({
   chatting: toRef(props, "chatting"), conversationBusy: conversationInteractionBusy,
   frozen: toRef(props, "frozen"), messageSelectionModeEnabled,
   selectedMessageRenderIdSet,
+  systemNotificationMode: activeConversationIsSystemNotification,
   canRegenerateBlock, canConfirmPlan,
 });
 

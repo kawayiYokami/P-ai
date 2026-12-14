@@ -48,4 +48,22 @@ describe("useChatBlockTracking", () => {
 
     expect(tracking.latestOwnElasticItemId.value).toBe("");
   });
+
+  it("does not treat system-persona messages with role=user as own user messages", () => {
+    const systemRecovery = block({
+      id: "sys-recovery",
+      role: "user",
+      speakerAgentId: "system-persona",
+      text: "恢复提示",
+    });
+    const messageBlocks = ref<ChatMessageBlock[]>([systemRecovery]);
+    const chatRenderItems = ref<ChatRenderItem[]>([
+      { kind: "system_notice", id: "system-notice-sys-recovery", renderId: "sys-recovery", block: systemRecovery, blockIndex: 0 },
+    ]);
+
+    const tracking = useChatBlockTracking(messageBlocks, chatRenderItems);
+
+    expect(tracking.latestOwnMessageId.value).toBe("");
+    expect(tracking.latestOwnElasticItemId.value).toBe("");
+  });
 });

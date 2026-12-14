@@ -8,6 +8,7 @@ export type ChatRenderItem =
   | { kind: "compaction"; id: string; renderId: string; block: ChatMessageBlock; blockIndex: number }
   | { kind: "plan_started"; id: string; renderId: string; block: ChatMessageBlock; blockIndex: number }
   | { kind: "chapter_divider"; id: string; renderId: string; chapter: ConversationChapterMark; block: ChatMessageBlock; blockIndex: number }
+  | { kind: "system_notice"; id: string; renderId: string; block: ChatMessageBlock; blockIndex: number }
   | { kind: "message"; id: string; renderId: string; block: ChatMessageBlock; blockIndex: number; compactWithPrevious: boolean };
 
 // ==================== 常量 ====================
@@ -177,9 +178,16 @@ export function blockSizeDependencies(block: ChatMessageBlock): unknown[] {
   ];
 }
 
+export function isSystemNoticeBlock(block: ChatMessageBlock): boolean {
+  if (block.remoteImOrigin) return false;
+  if (isSystemSpeakerId(block.speakerAgentId)) return true;
+  return String(block.role || "").trim().toLowerCase() === "system";
+}
+
 export function buildChatRenderTimeline(
   messageBlocks: ChatMessageBlock[],
   renderIdOf: (block: ChatMessageBlock) => string,
+  options?: { systemNotificationMode?: boolean },
 ): ChatRenderItem[] {
   const items: ChatRenderItem[] = [];
   let previousMessageBlock: ChatMessageBlock | null = null;
@@ -209,10 +217,20 @@ export function buildChatRenderTimeline(
         });
       });
     }
-    // 系统人格的普通发言只作为模型上下文投递，不在会话视图里出现。
-    // 整理块、计划分隔与章节标记已经在上面各自分支处理完，仍照常显示为分隔；
-    // 保留原 blockIndex 跳过，避免 canRegenerateBlock 等按下标取块的逻辑错位。
-    if (isSystemSpeakerId(block.speakerAgentId)) return;
+    // 普通会话中的系统消息以极简可点击单行展示（默认收起，点击后原地展开详情）；
+    // 专用的「系统通知」会话（systemNotificationMode）保留完整消息形态。
+    // 保留原 blockIndex，避免 canRegenerateBlock 等按下标取块的逻辑错位。
+    if (!options?.systemNotificationMode && isSystemNoticeBlock(block)) {
+      if (block.isExtraTextBlock) return;
+      const hasBody = !!String(block.text || "").trim()
+        || (block.images?.length || 0) > 0
+        || (block.audios?.length || 0) > 0
+        || (block.attachmentFiles?.length || 0) > 0;
+      if (!hasBody) return;
+      previousMessageBlock = null;
+      items.push({ kind: "system_notice", id: `system-notice-${renderId}`, renderId, block, blockIndex });
+      return;
+    }
     const compactWithPrevious = isCompactUserContinuation(block, previousMessageBlock);
     items.push({ kind: "message", id: `message-${renderId}`, renderId, block, blockIndex, compactWithPrevious });
     previousMessageBlock = block;

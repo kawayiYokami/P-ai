@@ -22,6 +22,7 @@ interface UseChatVirtualListOptions {
   frozen: Ref<boolean>;
   messageSelectionModeEnabled: Ref<boolean>;
   selectedMessageRenderIdSet: Ref<Set<string>>;
+  systemNotificationMode?: Ref<boolean>;
   canRegenerateBlock: (block: ChatMessageBlock, blockIndex: number) => boolean;
   canConfirmPlan: (block: ChatMessageBlock) => boolean;
 }
@@ -77,12 +78,14 @@ export function blockSelectionKey(block: ChatMessageBlock): string {
 
 export function estimateChatRenderItemHeight(item: ChatRenderItem): number {
   if (item.kind === "compaction" || item.kind === "plan_started" || item.kind === "chapter_divider") return 44;
+  if (item.kind === "system_notice") return 34;
   return estimateMessageBlockHeight(item.block, isRightAlignedMessage(item.block)) + 8;
 }
 
 export function virtualItemSizeDependencies(item: ChatRenderItem): unknown[] {
   if (item.kind === "compaction" || item.kind === "plan_started") return [item.id, item.kind];
   if (item.kind === "chapter_divider") return [item.id, item.kind, item.chapter.title, item.chapter.summary || ""];
+  if (item.kind === "system_notice") return [item.id, item.kind, String(item.block.text || ""), String(item.block.createdAt || "")];
   return [item.id, ...blockSizeDependencies(item.block)];
 }
 
@@ -92,7 +95,7 @@ export function useChatVirtualList(options: UseChatVirtualListOptions) {
   const {
     messageBlocks, markdownIsDark, playingAudioId, userAlias, userAvatarUrl,
     personaNameMap, personaAvatarUrlMap, chatting, conversationBusy, frozen,
-    messageSelectionModeEnabled, selectedMessageRenderIdSet,
+    messageSelectionModeEnabled, selectedMessageRenderIdSet, systemNotificationMode,
     canRegenerateBlock, canConfirmPlan,
   } = options;
 
@@ -102,7 +105,9 @@ export function useChatVirtualList(options: UseChatVirtualListOptions) {
   const rid = (block: ChatMessageBlock) => blockRenderId(block, ephemeralMap, ephemeralSeq);
 
   const chatRenderItems = computed<ChatRenderItem[]>(() => {
-    return buildChatRenderTimeline(messageBlocks.value, rid);
+    return buildChatRenderTimeline(messageBlocks.value, rid, {
+      systemNotificationMode: !!systemNotificationMode?.value,
+    });
   });
 
   function messageMemoKey(block: ChatMessageBlock, renderId: string, blockIndex: number, compactWithPrevious = false) {
