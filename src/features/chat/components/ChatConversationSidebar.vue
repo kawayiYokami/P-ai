@@ -15,6 +15,17 @@
         </button>
       </div>
     </div>
+    <button
+      v-if="activeConversationTab === 'local'"
+      type="button"
+      data-pai-theme-create
+      class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] shrink-0 items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
+      :title="t('chat.newConversation')"
+      @click="createConversationFromSidebar"
+    >
+      <AppIcon name="square-pen" class="h-4 w-4" />
+      <span>{{ t("chat.newConversation") }}</span>
+    </button>
     <ChatConversationFloatingScroll
       ref="conversationFloatingScrollRef"
       class="flex-1 min-h-0 p-1 pai-fade-bottom"
@@ -29,18 +40,6 @@
             @layout-change="scheduleConversationListScrollbarUpdate"
           />
           <template v-else>
-            <button
-              v-if="activeConversationTab === 'local'"
-              type="button"
-              data-pai-theme-create
-              class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
-              :title="t('chat.newConversation')"
-              @click="createConversationFromSidebar"
-            >
-              <AppIcon name="square-pen" class="h-4 w-4" />
-              <span>{{ t("chat.newConversation") }}</span>
-            </button>
-
             <!-- 1. 最近大区：本地与远程两个 tab 共用同一个超级区块。
                  窗口内一条都没有时区块照常渲染，只在列表位置给一行空态。 -->
             <div v-if="recentBlockVisible" class="super-section mb-1">
