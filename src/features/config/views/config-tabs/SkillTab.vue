@@ -358,13 +358,15 @@
 
           <!-- 模式二：纯文本编辑 -->
           <div v-else class="flex flex-col bg-base-200/30 p-3 gap-2">
-            <textarea
+            <PaiTextarea
               ref="textareaRef"
               v-model="editingContent"
-              class="textarea textarea-bordered font-mono text-xs w-full min-h-[24rem] max-h-[65vh] leading-relaxed p-3 bg-base-100 select-text resize-y"
+              class="font-mono text-xs min-h-[24rem] max-h-[65vh] p-3 bg-base-100 select-text"
+              resize="vertical"
+              :rows="12"
               :placeholder="t('config.skill.contentPlaceholder')"
               @keydown="handleTextareaKeydown"
-            ></textarea>
+            />
             <div class="flex items-center justify-between px-1 text-caption opacity-60 font-mono">
               <span>{{ t("config.skill.ctrlSSaveHint") }}</span>
               <span>{{ t("config.skill.lineCount", { count: editingContent.split('\n').length.toLocaleString() }) }}</span>
@@ -623,6 +625,7 @@ import { useI18n } from "vue-i18n";
 import { confirmDialog } from "../../../shared/services/confirm-dialog";
 import type { AppIconName } from "../../../shared/icons/icon-map";
 import AppIcon from "../../../shared/components/AppIcon.vue";
+import PaiTextarea from "../../../shared/components/PaiTextarea.vue";
 import {
   getTransportCapabilities,
   invokeTauri,
@@ -714,7 +717,7 @@ const descTextareaRef = ref<HTMLTextAreaElement | null>(null);
 // 正文模式：预览 Markdown (preview) 或纯文本编辑 (edit)
 const contentMode = ref<"preview" | "edit">("preview");
 const editingContent = ref("");
-const textareaRef = ref<HTMLTextAreaElement | null>(null);
+const textareaRef = ref<InstanceType<typeof PaiTextarea> | null>(null);
 
 // 附加文件弹窗状态
 const filePreviewModalRef = ref<HTMLDialogElement | null>(null);
@@ -967,7 +970,7 @@ function handleTextareaKeydown(event: KeyboardEvent) {
   // 支持 Tab 键缩进
   if (event.key === "Tab") {
     event.preventDefault();
-    const textarea = textareaRef.value;
+    const textarea = textareaRef.value?.el ?? null;
     if (!textarea) return;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;

@@ -4,8 +4,10 @@ import "./style.css";
 import { initMarkdownAppearance } from "./features/shell/composables/use-markdown-appearance";
 import { initUiSizeAppearance } from "./features/shell/composables/use-ui-size-appearance";
 import { installNativeSelectionGuard } from "./utils/native-selection";
+import { installImeEnterGuard } from "./features/shared/ime/ime-enter-guard";
 
 installNativeSelectionGuard();
+installImeEnterGuard();
 initMarkdownAppearance();
 initUiSizeAppearance();
 

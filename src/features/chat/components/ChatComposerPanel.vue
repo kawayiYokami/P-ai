@@ -756,7 +756,7 @@ import {
   type QuickPhraseDraft,
 } from "../composables/use-chat-quick-phrases";
 import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
-import { chatInputEnterConfirmsComposition } from "../composables/chat-composer-ime";
+import { imeEnterConfirmsComposition } from "../../shared/ime/ime-enter";
 import { applyAfterDelete, applyNumberedListKeydown } from "../editor/numbered-list";
 import { clearChatComposerFocus, registerChatComposerFocus } from "../composables/chat-composer-focus";
 import PaiDropdown from "../../shared/components/PaiDropdown.vue";
@@ -2184,7 +2184,7 @@ function handleChatInputBlur() {
 function handleChatInputKeydown(event: KeyboardEvent) {
   const hasUnsyncedDomValue = Boolean(chatInputRef.value && chatInputRef.value.value !== localChatInput.value);
   if (
-    chatInputEnterConfirmsComposition(
+    imeEnterConfirmsComposition(
       event,
       chatInputComposing.value,
       chatInputCompositionEndedAt.value,

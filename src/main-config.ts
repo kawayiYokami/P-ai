@@ -6,8 +6,10 @@ import "katex/dist/katex.min.css";
 import { i18n } from "./i18n";
 import { initMarkdownAppearance } from "./features/shell/composables/use-markdown-appearance";
 import { installNativeSelectionGuard } from "./utils/native-selection";
+import { installImeEnterGuard } from "./features/shared/ime/ime-enter-guard";
 
 installNativeSelectionGuard();
+installImeEnterGuard();
 initMarkdownAppearance();
 
 window.addEventListener("error", (event) => {

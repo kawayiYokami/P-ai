@@ -28,10 +28,10 @@
           </option>
         </select>
         <div class="relative min-w-[12rem] flex-1 sm:w-72">
-          <input
+          <PaiInput
             v-model="query"
             type="text"
-            class="input input-bordered input-sm h-9 w-full pl-8 text-xs"
+            class="h-9 pl-8 text-xs"
             :placeholder="t('config.catalog.searchPlaceholder')"
             @keydown.enter="runSearch"
           />
@@ -242,6 +242,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type ComponentPublicInstance } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
+import PaiInput from "../../../shared/components/PaiInput.vue";
 import type { CatalogEntry, CatalogSourceInfo } from "../../../../types/app";
 import {
   fetchCatalogIconDataUrl,
