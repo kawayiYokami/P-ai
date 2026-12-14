@@ -197,12 +197,19 @@ export function useChatRuntime(options: UseChatRuntimeOptions) {
 
   async function loadAllMessages(targetConversationId?: string | null) {
     if (!options.activeChatApiConfigId.value || !options.assistantAgentId.value) return;
+    const conversationId = String(targetConversationId || currentConversationIdOrNull() || "").trim() || null;
+    // 草稿态（没有任何活动会话）不向后端要快照：后端在无会话 id 时会回退到主会话指针，
+    // 而那根指针恒指向系统通知会话（SYSTEM_NOTIFICATION_CONVERSATION_ID），
+    // 草稿页就会凭空显示系统通知会话的消息。
+    if (!conversationId) {
+      options.allMessages.value = [];
+      return;
+    }
     const startedAt = options.perfNow();
     try {
-      const conversationId = String(targetConversationId || currentConversationIdOrNull() || "").trim() || null;
       const snapshot = await invokeTauri<{ messages: ChatMessage[] }>("conversation.foregroundLightSnapshot", {
         input: {
-          agentId: conversationId ? null : options.assistantAgentId.value,
+          agentId: null,
           conversationId,
           limit: FOREGROUND_SNAPSHOT_RECENT_LIMIT,
         },
