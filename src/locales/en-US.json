@@ -1822,6 +1822,18 @@
     "storageRepairPartial": "Other conversations repaired, {count} conversation(s) have unusable block files: {error}",
     "storageRepairPaused": "Repairing chat index, conversation dispatch paused…",
     "command": "Command",
+    "quickPhrases": {
+      "title": "Quick phrases",
+      "hint": "Tab to toggle · Enter to insert",
+      "create": "New phrase",
+      "edit": "Edit",
+      "delete": "Delete",
+      "save": "Save",
+      "cancel": "Cancel",
+      "empty": "No phrases yet — click “New phrase” to add one",
+      "namePlaceholder": "Name (optional)",
+      "promptPlaceholder": "Text to insert into the input"
+    },
     "slashCommands": {
       "plan": { "label": "Plan first", "description": "Write a plan file, then start coding after you confirm" },
       "goal": { "label": "Goal run", "description": "Run until the goal is done or strictly blocked, without asking between steps" },

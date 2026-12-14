@@ -66,6 +66,21 @@ impl MemoryEntry {
     }
 }
 
+/// 快捷短语：输入框里按 Tab 弹出的候选，选中后把 `prompt` 拼进输入框。
+///
+/// 存 `runtime_state` 的 `instruction_presets` 键（沿用旧键，历史数据直接复用）。
+/// 三个字段全给默认值：单条坏数据只丢自己的字段，不让整份列表反序列化失败。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct QuickPhrase {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    prompt: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppData {

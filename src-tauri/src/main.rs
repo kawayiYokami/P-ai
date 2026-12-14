@@ -1542,6 +1542,8 @@ fn main() {
             generate_agent_avatar,
             list_agent_memes,
             add_agent_meme,
+            get_quick_phrases,
+            save_quick_phrases,
             delete_agent_meme,
             rename_agent_meme,
             read_chat_image_data_url,

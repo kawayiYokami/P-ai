@@ -1822,6 +1822,18 @@
     "storageRepairPartial": "已修复其余会话，{count} 个会话的块文件不可用：{error}",
     "storageRepairPaused": "正在修复聊天索引，已暂停会话调度…",
     "command": "指令",
+    "quickPhrases": {
+      "title": "快捷短语",
+      "hint": "Tab 开关 · Enter 插入",
+      "create": "新增短语",
+      "edit": "编辑",
+      "delete": "删除",
+      "save": "保存",
+      "cancel": "取消",
+      "empty": "还没有短语，点「新增短语」建一条",
+      "namePlaceholder": "名称（可留空）",
+      "promptPlaceholder": "要插入输入框的内容"
+    },
     "slashCommands": {
       "plan": { "label": "制定计划", "description": "先写计划文件，你确认后再动代码" },
       "goal": { "label": "持续目标", "description": "一路跑到目标完成，或卡住为止，中途不来回问" },

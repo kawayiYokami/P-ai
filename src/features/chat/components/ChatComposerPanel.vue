@@ -267,6 +267,21 @@
           <div ref="composerRootRef" class="relative">
             <Transition name="pai-dropdown-up">
               <div
+                v-if="quickPhrasePanelOpen"
+                class="absolute bottom-full left-0 right-0 z-30 mb-1.5"
+              >
+                <ChatQuickPhrasePanel
+                  :phrases="quickPhrases"
+                  :active-index="quickPhraseFocusIndex"
+                  @select="selectQuickPhraseByIndex"
+                  @create="handleCreateQuickPhrase"
+                  @update="handleUpdateQuickPhrase"
+                  @remove="handleRemoveQuickPhrase"
+                />
+              </div>
+            </Transition>
+            <Transition name="pai-dropdown-up">
+              <div
                 v-if="slashPanelOpen"
                 data-slash-panel
                 class="absolute bottom-full left-0 right-0 z-30 mb-1.5 overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
@@ -724,6 +739,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ConversationForwardTarget, ExternalAgentModelOption, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption } from "../../../types/app";
 import ChatSelectionActionPanel from "./ChatSelectionActionPanel.vue";
+import ChatQuickPhrasePanel from "./ChatQuickPhrasePanel.vue";
 import ChatModelPicker from "../../config/components/ApiConfigPicker.vue";
 import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import ChatContextUsageRing from "./input-panel/ChatContextUsageRing.vue";
@@ -732,6 +748,12 @@ import DoubleDeckCard from "./input-panel/DoubleDeckCard.vue";
 import InputPanelDock from "./input-panel/InputPanelDock.vue";
 import InputPanelToolbar from "./input-panel/InputPanelToolbar.vue";
 import { useChatQueue, type ChatQueueEvent } from "../composables/use-chat-queue";
+import {
+  buildQuickPhraseInput,
+  useChatQuickPhrases,
+  type QuickPhrase,
+  type QuickPhraseDraft,
+} from "../composables/use-chat-quick-phrases";
 import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { chatInputEnterConfirmsComposition } from "../composables/chat-composer-ime";
 import { applyAfterDelete, applyNumberedListKeydown } from "../editor/numbered-list";
@@ -1097,6 +1119,17 @@ const slashFocusIndex = ref(0);
 const slashQuery = ref("");
 const slashRange = ref<{ start: number; end: number } | null>(null);
 const slashPanelScrollRef = ref<HTMLDivElement | null>(null);
+
+// 快捷短语：Tab 弹出的候选列表，选中后把正文拼进输入框（旧版语义）。
+const {
+  phrases: quickPhrases,
+  load: loadQuickPhrases,
+  add: addQuickPhrase,
+  update: updateQuickPhrase,
+  remove: removeQuickPhrase,
+} = useChatQuickPhrases();
+const quickPhrasePanelOpen = ref(false);
+const quickPhraseFocusIndex = ref(0);
 const modePanelOpen = ref(false);
 const plusPanelOpen = ref(false);
 
@@ -1468,6 +1501,79 @@ function closeSlashPanel() {
   slashRange.value = null;
 }
 
+function closeQuickPhrasePanel() {
+  quickPhrasePanelOpen.value = false;
+}
+
+/**
+ * Tab 打开：先把别的浮层都收掉——一个输入框上方同时挂两三个面板，
+ * 键盘到底在操作哪一个就说不清了。
+ */
+async function openQuickPhrasePanel() {
+  closeSlashPanel();
+  closeMentionPanel();
+  closeIssuePanel();
+  sendModeMenuOpen.value = false;
+  quickPhrasePanelOpen.value = true;
+  quickPhraseFocusIndex.value = 0;
+  await loadQuickPhrases();
+  const total = quickPhrases.value.length;
+  quickPhraseFocusIndex.value = total > 0 ? 0 : -1;
+}
+
+function toggleQuickPhrasePanel() {
+  if (quickPhrasePanelOpen.value) {
+    closeQuickPhrasePanel();
+    return;
+  }
+  void openQuickPhrasePanel();
+}
+
+function moveQuickPhraseFocus(delta: number) {
+  const total = quickPhrases.value.length;
+  if (total === 0) return;
+  const next = quickPhraseFocusIndex.value + delta;
+  quickPhraseFocusIndex.value = Math.max(0, Math.min(total - 1, next));
+}
+
+/** 选中一条：按旧语义拼进输入框（已有文本时空行续一段），光标落到末尾。 */
+function applyQuickPhrase(item: QuickPhrase | undefined) {
+  if (!item) return;
+  const nextValue = buildQuickPhraseInput(localChatInput.value, item.prompt);
+  if (!nextValue.trim()) return;
+  localChatInput.value = nextValue;
+  closeQuickPhrasePanel();
+  nextTick(() => {
+    const el = chatInputRef.value;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(nextValue.length, nextValue.length);
+  });
+}
+
+function selectQuickPhraseByIndex(index: number) {
+  const list = quickPhrases.value;
+  if (list.length === 0) return;
+  const nextIndex = Math.max(0, Math.min(list.length - 1, index));
+  quickPhraseFocusIndex.value = nextIndex;
+  applyQuickPhrase(list[nextIndex]);
+}
+
+async function handleCreateQuickPhrase(draft: QuickPhraseDraft) {
+  const created = await addQuickPhrase(draft);
+  if (created) quickPhraseFocusIndex.value = Math.max(0, quickPhrases.value.length - 1);
+}
+
+async function handleUpdateQuickPhrase(payload: { id: string } & QuickPhraseDraft) {
+  await updateQuickPhrase(payload.id, { name: payload.name, prompt: payload.prompt });
+}
+
+async function handleRemoveQuickPhrase(id: string) {
+  await removeQuickPhrase(id);
+  const total = quickPhrases.value.length;
+  quickPhraseFocusIndex.value = total > 0 ? Math.min(quickPhraseFocusIndex.value, total - 1) : -1;
+}
+
 function closeMentionPanel() {
   mentionPanelOpen.value = false;
   mentionQuery.value = "";
@@ -1572,6 +1678,7 @@ function updateSlashCommandState() {
     return;
   }
   slashPanelOpen.value = true;
+  closeQuickPhrasePanel();
   emit("requestSlashCommands");
 }
 
@@ -1668,6 +1775,7 @@ function updateMentionState() {
   const atStart = cursor - 1 - query.length;
   mentionRange.value = { start: atStart, end: cursor };
   mentionPanelOpen.value = true;
+  closeQuickPhrasePanel();
   const firstMentionable = filteredMentionOptions.value.findIndex((item) => item.mentionable);
   mentionFocusIndex.value = firstMentionable >= 0 ? firstMentionable : 0;
 }
@@ -1760,6 +1868,7 @@ function updateIssueState() {
   // 议题列表为空、或过滤后一条不剩时都不弹空面板。
   issuePanelOpen.value = filteredIssueOptions.value.length > 0;
   if (!issuePanelOpen.value) issueRange.value = null;
+  if (issuePanelOpen.value) closeQuickPhrasePanel();
 }
 
 function selectConversationPreferredModel(id: string) {
@@ -2040,12 +2149,14 @@ function handleChatInputKeydown(event: KeyboardEvent) {
     const hadMention = mentionPanelOpen.value;
     const hadIssue = issuePanelOpen.value;
     const hadSlash = slashPanelOpen.value;
+    const hadQuickPhrase = quickPhrasePanelOpen.value;
     const hadSendMode = sendModeMenuOpen.value;
-    if (hadMention || hadIssue || hadSlash || hadSendMode) {
+    if (hadMention || hadIssue || hadSlash || hadQuickPhrase || hadSendMode) {
       event.preventDefault();
       if (hadMention) closeMentionPanel();
       if (hadIssue) closeIssuePanel();
       if (hadSlash) closeSlashPanel();
+      if (hadQuickPhrase) closeQuickPhrasePanel();
       if (hadSendMode) sendModeMenuOpen.value = false;
       return;
     }
@@ -2088,6 +2199,29 @@ function handleChatInputKeydown(event: KeyboardEvent) {
     if (event.key === "Enter" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
       event.preventDefault();
       selectMentionByIndex(mentionFocusIndex.value);
+      return;
+    }
+  }
+  // Tab：打开快捷短语面板。裸 Tab 在输入框里本来没有别的用途（Shift+Tab 走计划模式那条独立分支）。
+  if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    toggleQuickPhrasePanel();
+    return;
+  }
+  if (quickPhrasePanelOpen.value) {
+    if (event.key === "ArrowUp") {
+      event.preventDefault();
+      moveQuickPhraseFocus(-1);
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      moveQuickPhraseFocus(1);
+      return;
+    }
+    if (event.key === "Enter" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      selectQuickPhraseByIndex(quickPhraseFocusIndex.value);
       return;
     }
   }
