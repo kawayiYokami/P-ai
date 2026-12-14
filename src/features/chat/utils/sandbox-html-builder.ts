@@ -17,6 +17,16 @@ export function isPlainHtmlLang(lang: string): boolean {
 /** 交互式组件规范约定的消息类型；模型自带脚本与注入 bridge 共用 */
 export const SANDBOX_MESSAGE_TYPE_WIDGET_RESIZE = "widget-resize";
 export const SANDBOX_MESSAGE_TYPE_WIDGET_ERROR = "widget-error";
+export const SANDBOX_MESSAGE_TYPE_WIDGET_THEME = "widget-theme";
+
+export interface SandboxThemeTokens {
+  isDark?: boolean;
+  textPrimary?: string;
+  textSecondary?: string;
+  surfaceCard?: string;
+  surfaceHover?: string;
+  borderSubtle?: string;
+}
 
 export const SANDBOX_MIN_HEIGHT = 120;
 export const SANDBOX_MAX_HEIGHT = 640;
@@ -104,6 +114,38 @@ function buildBridgeScript(): string {
     var reason = event && event.reason;
     reportError("未处理的 Promise 拒绝: " + (reason && reason.message ? reason.message : reason));
   });
+  window.addEventListener("message", function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== "object" || data.type !== "widget-theme") return;
+    var tokens = data.tokens;
+    if (!tokens || typeof tokens !== "object") return;
+    var rootStyle = document.documentElement && document.documentElement.style;
+    if (!rootStyle) return;
+    if (typeof tokens.isDark === "boolean") {
+      var scheme = tokens.isDark ? "dark" : "light";
+      rootStyle.colorScheme = scheme;
+      if (document.body && document.body.style) {
+        document.body.style.colorScheme = scheme;
+      }
+      var overrideStyle = document.querySelector("style[data-pai-theme-override]");
+      if (overrideStyle) {
+        overrideStyle.textContent = ":root, html, body { color-scheme: " + scheme + "; }";
+      }
+    }
+    var varMap = {
+      textPrimary: "--text-primary",
+      textSecondary: "--text-secondary",
+      surfaceCard: "--surface-card",
+      surfaceHover: "--surface-hover",
+      borderSubtle: "--border-subtle",
+    };
+    for (var key in varMap) {
+      if (typeof tokens[key] === "string" && tokens[key]) {
+        rootStyle.setProperty(varMap[key], tokens[key]);
+      }
+    }
+  });
   if (typeof ResizeObserver === "function") {
     var observer = null;
     var observe = function () {
@@ -123,21 +165,76 @@ function buildBridgeScript(): string {
 <\/script>`;
 }
 
-/** 固定透明底座：不随宿主主题变化，深浅适配交给组件自己的半透明叠加色 */
-function buildBaseStyle(): string {
+function sanitizeCssValue(value: string | undefined, fallback: string): string {
+  const cleaned = String(value || "").replace(/[;{}\n\r<>]/g, "").trim();
+  return cleaned || fallback;
+}
+
+/** 固定透明底座：按宿主明暗注入 CSS 变量与 color-scheme，深浅切换同步更新 */
+function buildBaseStyle(themeTokens?: SandboxThemeTokens): string {
+  const hasExplicitTheme = typeof themeTokens?.isDark === "boolean";
+  const colorScheme = themeTokens?.isDark === true
+    ? "dark"
+    : themeTokens?.isDark === false
+      ? "light"
+      : "light dark";
+  const defaultPrimary = themeTokens?.isDark === true ? "#e6e8ee" : "#1f2328";
+  const defaultSecondary = themeTokens?.isDark === true
+    ? "rgba(230, 232, 238, 0.72)"
+    : "rgba(31, 35, 40, 0.68)";
+  const defaultCard = themeTokens?.isDark === true
+    ? "rgba(255, 255, 255, 0.06)"
+    : "rgba(0, 0, 0, 0.04)";
+  const defaultHover = themeTokens?.isDark === true
+    ? "rgba(255, 255, 255, 0.11)"
+    : "rgba(0, 0, 0, 0.08)";
+  const defaultBorder = themeTokens?.isDark === true
+    ? "rgba(255, 255, 255, 0.18)"
+    : "rgba(0, 0, 0, 0.16)";
+
+  const varsBlock = hasExplicitTheme
+    ? `
+  --text-primary: ${sanitizeCssValue(themeTokens?.textPrimary, defaultPrimary)};
+  --text-secondary: ${sanitizeCssValue(themeTokens?.textSecondary, defaultSecondary)};
+  --surface-card: ${sanitizeCssValue(themeTokens?.surfaceCard, defaultCard)};
+  --surface-hover: ${sanitizeCssValue(themeTokens?.surfaceHover, defaultHover)};
+  --border-subtle: ${sanitizeCssValue(themeTokens?.borderSubtle, defaultBorder)};`
+    : "";
+
   return `<style data-pai-base="true">
-:root { color-scheme: light dark; }
+:root {
+  color-scheme: ${colorScheme};${varsBlock}
+}
 html, body {
   margin: 0;
   padding: 0;
   background: transparent;
   overflow: hidden;
-  color: inherit;
+  color: ${hasExplicitTheme ? "var(--text-primary)" : "var(--text-primary, CanvasText)"};
   font-family: system-ui, sans-serif;
   font-size: ${SANDBOX_BASE_FONT_PX}px;
   line-height: 1.5;
 }
 </style>`;
+}
+
+/** 若宿主明确了明暗模式，则在 head 末尾钉住 color-scheme，避免组件内置 light dark 在系统/应用反相时抢覆盖 */
+function buildThemeOverrideStyle(themeTokens?: SandboxThemeTokens): string {
+  if (typeof themeTokens?.isDark !== "boolean") return "";
+  const colorScheme = themeTokens.isDark ? "dark" : "light";
+  return `<style data-pai-theme-override="true">
+:root, html, body { color-scheme: ${colorScheme}; }
+</style>`;
+}
+
+function injectBeforeHeadClose(html: string, payload: string): string {
+  if (!payload) return html;
+  const headClose = html.match(/<\/head\s*>/i);
+  if (headClose) {
+    const index = headClose.index || 0;
+    return `${html.slice(0, index)}\n${payload}\n${html.slice(index)}`;
+  }
+  return injectIntoHead(html, payload);
 }
 
 function injectIntoHead(html: string, payload: string): string {
@@ -173,9 +270,9 @@ function injectBridge(html: string, bridgeScript: string): string {
 }
 
 /**
- * 构建沙箱 srcdoc：补齐文档骨架 → 注入 CSP → 注入透明底座 → 注入 Bridge 脚本。
+ * 构建沙箱 srcdoc：补齐文档骨架 → 注入 CSP → 注入透明底座与主题令牌 → 注入 Bridge 脚本。
  */
-export function buildSandboxSrcdoc(rawCode: string): string {
+export function buildSandboxSrcdoc(rawCode: string, themeTokens?: SandboxThemeTokens): string {
   const code = String(rawCode || "").trim();
   if (!code) return "";
   const hasDocument = /<html[\s>]/i.test(code) || /<!doctype/i.test(code);
@@ -183,7 +280,8 @@ export function buildSandboxSrcdoc(rawCode: string): string {
     ? code
     : `<!DOCTYPE html>\n<html>\n<head><meta charset="utf-8"></head>\n<body>\n${code}\n</body>\n</html>`;
   html = injectCsp(html);
-  html = injectIntoHead(html, buildBaseStyle());
+  html = injectIntoHead(html, buildBaseStyle(themeTokens));
+  html = injectBeforeHeadClose(html, buildThemeOverrideStyle(themeTokens));
   html = injectBridge(html, buildBridgeScript());
   return html;
 }

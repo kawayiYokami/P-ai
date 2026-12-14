@@ -73,4 +73,35 @@ describe("buildSandboxSrcdoc", () => {
   it("空输入返回空串", () => {
     expect(buildSandboxSrcdoc("   ")).toBe("");
   });
+
+  it("显式传入深色主题令牌时，注入对应 CSS 变量并在 head 末尾固定 color-scheme", () => {
+    const out = buildSandboxSrcdoc(
+      "<!DOCTYPE html><html><head><style>html, body { color-scheme: light dark; }</style></head><body><p>hi</p></body></html>",
+      {
+        isDark: true,
+        textPrimary: "#ffffff",
+        textSecondary: "color-mix(in oklab, #ffffff 70%, transparent)",
+        surfaceCard: "color-mix(in oklab, #ffffff 6%, transparent)",
+        surfaceHover: "color-mix(in oklab, #ffffff 11%, transparent)",
+        borderSubtle: "color-mix(in oklab, #ffffff 18%, transparent)",
+      },
+    );
+    expect(out).toContain("--text-primary: #ffffff;");
+    expect(out).toContain("--text-secondary:");
+    expect(out).toContain("--surface-card:");
+    expect(out).toContain("--surface-hover:");
+    expect(out).toContain("--border-subtle:");
+    expect(out).toContain("color: var(--text-primary);");
+    expect(out).toContain("data-pai-theme-override");
+    expect(out).toContain(":root, html, body { color-scheme: dark; }");
+    expect(out).toContain("widget-theme");
+  });
+
+  it("清洗主题令牌中的危险字符，避免样式注入", () => {
+    const out = buildSandboxSrcdoc("<p>x</p>", {
+      isDark: false,
+      textPrimary: "#111;</style><script>alert(1)</script>",
+    });
+    expect(out).not.toContain("<script>alert(1)</script>");
+  });
 });

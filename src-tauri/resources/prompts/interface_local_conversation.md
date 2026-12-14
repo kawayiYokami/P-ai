@@ -66,7 +66,7 @@
     --bg-card: var(--surface-card, rgba(128, 128, 128, 0.06));
     --bg-card-hover: var(--surface-hover, rgba(128, 128, 128, 0.11));
     --border-line: var(--border-subtle, rgba(128, 128, 128, 0.18));
-    --text-main: var(--text-primary, inherit);
+    --text-main: var(--text-primary, CanvasText);
     --text-muted: var(--text-secondary, rgba(128, 128, 128, 0.85));
   }
   ```

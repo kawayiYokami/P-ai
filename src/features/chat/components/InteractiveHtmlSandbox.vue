@@ -11,7 +11,7 @@
         :class="{ 'ecall-sandbox-frame-capped': heightOverflow }"
         sandbox="allow-scripts"
         :srcdoc="srcdoc"
-        :style="frameStyle"
+        :style="[frameStyle, frameColorSchemeStyle]"
         title="interactive-html-sandbox"
         @load="handleFrameLoad"
       />
@@ -75,22 +75,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import {
   SANDBOX_MAX_HEIGHT,
   SANDBOX_MESSAGE_TYPE_WIDGET_ERROR,
   SANDBOX_MESSAGE_TYPE_WIDGET_RESIZE,
+  SANDBOX_MESSAGE_TYPE_WIDGET_THEME,
   SANDBOX_MIN_HEIGHT,
+  type SandboxThemeTokens,
   buildSandboxSrcdoc,
   getCachedSandboxHeight,
   hashSandboxCode,
   setCachedSandboxHeight,
 } from "../utils/sandbox-html-builder";
+import { isDarkAppTheme, useAppTheme } from "../../shell/composables/use-app-theme";
 import { saveTransportTextFileAs, writeTransportClipboardText } from "../../../services/tauri-api";
 
 const props = withDefaults(defineProps<{
   code: string;
+  /** 显式传入的宿主明暗模式；缺省时自动读取文档 data-theme 与 useAppTheme */
+  themeMode?: "light" | "dark";
   loadingText?: string;
   codeTitle?: string;
   previewTitle?: string;
@@ -101,6 +106,7 @@ const props = withDefaults(defineProps<{
   /** 非空时显示「退出预览、回到代码」按钮 */
   exitTitle?: string;
 }>(), {
+  themeMode: undefined,
   loadingText: "正在运行组件…",
   codeTitle: "查看源码",
   previewTitle: "返回预览",
@@ -113,6 +119,47 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: "exit"): void;
 }>();
+
+const { currentTheme } = useAppTheme();
+const domThemeRevision = ref(0);
+let themeObserver: MutationObserver | null = null;
+
+function readHostThemeTokens(explicitMode?: "light" | "dark"): SandboxThemeTokens {
+  if (typeof document === "undefined") {
+    const isDark = explicitMode === "dark" || (explicitMode !== "light" && isDarkAppTheme(currentTheme.value));
+    return { isDark };
+  }
+  const root = document.documentElement;
+  const domTheme = String(root.getAttribute("data-theme") || "").trim();
+  const isDark = explicitMode === "dark"
+    ? true
+    : explicitMode === "light"
+      ? false
+      : isDarkAppTheme(domTheme || currentTheme.value);
+  const baseContent = typeof window.getComputedStyle === "function"
+    ? window.getComputedStyle(root).getPropertyValue("--color-base-content").trim()
+    : "";
+  const fallbackPrimary = isDark ? "#e6e8ee" : "#1f2328";
+  const textPrimary = baseContent || fallbackPrimary;
+  return {
+    isDark,
+    textPrimary,
+    textSecondary: `color-mix(in oklab, ${textPrimary} 70%, transparent)`,
+    surfaceCard: `color-mix(in oklab, ${textPrimary} 6%, transparent)`,
+    surfaceHover: `color-mix(in oklab, ${textPrimary} 11%, transparent)`,
+    borderSubtle: `color-mix(in oklab, ${textPrimary} 18%, transparent)`,
+  };
+}
+
+const hostThemeTokens = computed<SandboxThemeTokens>(() => {
+  domThemeRevision.value;
+  currentTheme.value;
+  return readHostThemeTokens(props.themeMode);
+});
+
+const frameColorSchemeStyle = computed(() => ({
+  colorScheme: hostThemeTokens.value.isDark ? "dark" : "light",
+}));
 
 const frameRef = ref<HTMLIFrameElement | null>(null);
 const viewMode = ref<"preview" | "code">("preview");
@@ -129,7 +176,8 @@ let loadingFallbackTimer = 0;
 /** 上一次生效的高度，用于两条上报路径（注入 bridge 与模型脚本）去重 */
 let lastReportedHeight = -1;
 
-const srcdoc = computed(() => buildSandboxSrcdoc(props.code));
+// 仅在源码变化时重建 srcdoc；运行期主题切换通过 postMessage 同步，避免销毁组件内部交互态
+const srcdoc = computed(() => buildSandboxSrcdoc(props.code, readHostThemeTokens(props.themeMode)));
 
 const frameStyle = computed(() => {
   if (heightOverflow.value) return { height: `${SANDBOX_MAX_HEIGHT}px` };
@@ -171,9 +219,21 @@ function applyFrameHeight(height: number) {
   }, 160);
 }
 
+function syncThemeToFrame() {
+  const win = frameRef.value?.contentWindow;
+  if (!win) return;
+  try {
+    win.postMessage({
+      type: SANDBOX_MESSAGE_TYPE_WIDGET_THEME,
+      tokens: hostThemeTokens.value,
+    }, "*");
+  } catch { /* noop */ }
+}
+
 function handleFrameLoad() {
-  // 不再单独发 ready 消息，iframe 加载完成即视为就绪
+  // 不再单独发 ready 消息，iframe 加载完成即视为就绪，并同步最新宿主主题
   frameReady.value = true;
+  syncThemeToFrame();
 }
 
 function handleReportedHeight(rawHeight: number) {
@@ -224,7 +284,7 @@ async function copyCode() {
 }
 
 async function exportHtml() {
-  const doc = srcdoc.value;
+  const doc = buildSandboxSrcdoc(props.code, hostThemeTokens.value);
   if (!doc) return;
   try {
     await saveTransportTextFileAs(
@@ -265,13 +325,35 @@ watch(frameRef, () => {
   armLoadingFallback();
 });
 
+watch(hostThemeTokens, () => {
+  syncThemeToFrame();
+});
+
+watch([currentTheme, () => props.themeMode], () => {
+  void nextTick(() => {
+    domThemeRevision.value += 1;
+    syncThemeToFrame();
+  });
+});
+
 onMounted(() => {
   window.addEventListener("message", onMessage);
+  if (typeof MutationObserver === "function" && typeof document !== "undefined") {
+    themeObserver = new MutationObserver(() => {
+      domThemeRevision.value += 1;
+    });
+    themeObserver.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"],
+    });
+  }
   armLoadingFallback();
 });
 
 onBeforeUnmount(() => {
   window.removeEventListener("message", onMessage);
+  themeObserver?.disconnect();
+  themeObserver = null;
   if (copyTimer) window.clearTimeout(copyTimer);
   if (loadingFallbackTimer) window.clearTimeout(loadingFallbackTimer);
   if (shrinkTimer) window.clearTimeout(shrinkTimer);

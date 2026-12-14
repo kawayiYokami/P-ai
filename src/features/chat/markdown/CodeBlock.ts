@@ -271,6 +271,7 @@ const CodeBlock = defineComponent({
         }
         return h(InteractiveHtmlSandbox, {
           code: codeProps.code,
+          themeMode: codeProps.isDark ? "dark" : "light",
           exitTitle: isInteractiveHtml.value ? "" : "返回代码",
           onExit: () => { sandboxEnabled.value = false; },
         });
