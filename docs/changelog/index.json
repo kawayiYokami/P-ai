@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-14T10:04:27.516Z",
-  "latestVersion": "v1.0.0",
+  "generatedAt": "2026-12-14T11:53:44.559Z",
+  "latestVersion": "v1.0.1",
   "releases": [
+    {
+      "version": "v1.0.1",
+      "path": "docs/changelog/releases/v1.0.1.md",
+      "summary": "**输入框按 Tab 唤出快捷短语**：候选在输入框上方弹出，选中即把短语接在草稿后面（已有文字时另起一段）；↑/↓ 在候选间移动、Enter 插入、Esc 关闭，用鼠标点过某条之后键盘照样能接着选；一条短语只占一行，正文太长会收成省略号，悬停可看全文"
+    },
     {
       "version": "v1.0.0",
       "path": "docs/changelog/releases/v1.0.0.md",
