@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+import { describe, expect, it } from "vitest";
+import { createApp, h, nextTick } from "vue";
+import { createI18n } from "vue-i18n";
+import zh from "../../../locales/zh-CN.json";
+import AutoThemeGrid from "./AutoThemeGrid.vue";
+import {
+  DEFAULT_GENERATED_THEME_CONTROLS,
+  generateGeneratedThemeTokens,
+} from "../../shell/theme/theme-generator";
+
+const tokens = generateGeneratedThemeTokens(DEFAULT_GENERATED_THEME_CONTROLS);
+
+interface Handlers {
+  onSelectTheme?: (id: string) => void;
+  onSelectLight?: (id: string) => void;
+  onSelectDark?: (id: string) => void;
+  onRescanThemes?: () => void;
+  onOpenThemeDir?: () => void;
+}
+
+function mountGrid(handlers: Handlers, activeThemeId = "") {
+  const host = document.createElement("div");
+  const app = createApp({
+    render: () =>
+      h(AutoThemeGrid, {
+        lightThemes: ["light"],
+        darkThemes: ["dark"],
+        autoLightTheme: "light",
+        autoDarkTheme: "dark",
+        lightCustomTokens: tokens,
+        darkCustomTokens: tokens,
+        themes: [{ id: "scholar", name: "学者", description: "紫金皮肤", builtin: true }],
+        activeThemeId,
+        onSelectTheme: handlers.onSelectTheme,
+        onSelectLight: handlers.onSelectLight,
+        onSelectDark: handlers.onSelectDark,
+        onRescanThemes: handlers.onRescanThemes,
+        onOpenThemeDir: handlers.onOpenThemeDir,
+      }),
+  });
+  app.use(createI18n({ legacy: false, locale: "zh-CN", messages: { "zh-CN": zh } }));
+  app.mount(host);
+  return { host, app };
+}
+
+function buttonsWithText(host: HTMLElement, text: string): HTMLButtonElement[] {
+  return Array.from(host.querySelectorAll<HTMLButtonElement>("button")).filter((button) =>
+    button.textContent?.includes(text),
+  );
+}
+
+describe("预设区的皮肤主题卡", () => {
+  it("皮肤卡排在浅色与深色两行的末尾，点它选中该主题", async () => {
+    const picked: string[] = [];
+    const { host, app } = mountGrid({ onSelectTheme: (id) => picked.push(id) });
+    try {
+      const scholarButtons = buttonsWithText(host, "学者");
+      expect(scholarButtons).toHaveLength(2);
+
+      const sections = Array.from(host.querySelectorAll("section"));
+      expect(sections).toHaveLength(2);
+      for (const section of sections) {
+        const buttons = Array.from(section.querySelectorAll("button"));
+        expect(buttons[buttons.length - 1]?.textContent).toContain("学者");
+      }
+
+      scholarButtons[0].click();
+      await nextTick();
+      expect(picked).toEqual(["scholar"]);
+    } finally {
+      app.unmount();
+    }
+  });
+
+  it("点预设卡只走预设，皮肤卡生效时预设卡不打勾", async () => {
+    const lightPicks: string[] = [];
+    const active = mountGrid({ onSelectLight: (id) => lightPicks.push(id) }, "scholar");
+    try {
+      const lightCard = buttonsWithText(active.host, "浅色")[0];
+      lightCard.click();
+      await nextTick();
+      expect(lightPicks).toEqual(["light"]);
+      expect(lightCard.querySelector(".bg-base-content")).toBeNull();
+      expect(buttonsWithText(active.host, "学者")[0].querySelector(".bg-base-content")).not.toBeNull();
+    } finally {
+      active.app.unmount();
+    }
+  });
+
+  it("底部一行有重扫；非桌面宿主不显示打开目录", async () => {
+    let rescans = 0;
+    const { host, app } = mountGrid({ onRescanThemes: () => { rescans += 1; } });
+    try {
+      const rescan = buttonsWithText(host, "重扫自定义主题")[0];
+      expect(rescan).toBeDefined();
+      rescan.click();
+      await nextTick();
+      expect(rescans).toBe(1);
+      // happydom 里不是 Tauri 宿主：本机目录按钮应当不出现
+      expect(buttonsWithText(host, "打开自定义主题目录")).toHaveLength(0);
+    } finally {
+      app.unmount();
+    }
+  });
+});

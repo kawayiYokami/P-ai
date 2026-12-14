@@ -1,7 +1,7 @@
 import { createApp } from "vue";
 import ArchivesApp from "./apps/archives/ArchivesApp.vue";
 import "./style.css";
-import "./herta/index";
+import "./themes/index";
 import "./features/chat/markdown/markdown-content.css";
 import "katex/dist/katex.min.css";
 import { i18n } from "./i18n";

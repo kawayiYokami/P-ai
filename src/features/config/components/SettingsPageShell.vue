@@ -3,7 +3,7 @@
     <template #header>
       <!-- w-full 必须有：这一行在 SettingsStickyLayout 里是 flex 子项，默认宽度只按内容撑，
            不写满就撑不到 1280，三列全挤在左边。 -->
-      <div class="herta-page-head grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3">
+      <div class="pai-theme-page-head grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3">
         <div class="flex min-w-0 items-center">
           <!-- 左列：返回按钮（iOS 风格，主题色，带上一级名字）；无标签页的页面额外用左侧插槽 -->
           <button

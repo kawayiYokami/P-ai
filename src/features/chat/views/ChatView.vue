@@ -1175,7 +1175,7 @@
 </template>
 
 <script setup lang="ts">
-import "../../../herta/chat-stage.css";
+import "../../../themes/scholar/chat-stage.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRef, watch, watchEffect, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { alertDialog } from "../../shared/services/confirm-dialog";

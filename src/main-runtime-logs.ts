@@ -1,7 +1,7 @@
 import { createApp } from "vue";
 import RuntimeLogsApp from "./apps/runtime-logs/RuntimeLogsApp.vue";
 import "./style.css";
-import "./herta/index";
+import "./themes/index";
 import { initMarkdownAppearance } from "./features/shell/composables/use-markdown-appearance";
 import { initUiSizeAppearance } from "./features/shell/composables/use-ui-size-appearance";
 import { installNativeSelectionGuard } from "./utils/native-selection";

@@ -1,5 +1,5 @@
 <template>
-  <div class="herta-composer-shell">
+  <div class="pai-theme-composer-shell">
     <ChatSelectionActionPanel
       v-if="selectionModeEnabled"
       :show-conversation-actions="showConversationActions"
@@ -673,7 +673,7 @@
               <button
                 v-if="showStopAction"
                 type="button"
-                class="btn btn-circle btn-error btn-sm h-8 min-h-8 w-8 shrink-0 herta-stop px-0 transition-transform duration-150 ease-out active:scale-90"
+                class="btn btn-circle btn-error btn-sm h-8 min-h-8 w-8 shrink-0 pai-theme-stop px-0 transition-transform duration-150 ease-out active:scale-90"
                 :aria-label="t('chat.stop')"
                 :disabled="frozen"
                 :title="`${t('chat.stop')} / ${t('chat.stopReplying')}`"
@@ -688,7 +688,7 @@
                   <rect x="25" y="25" width="14" height="14" rx="1.3" fill="currentColor" stroke="none"/>
                 </svg>
               </button>
-              <div v-if="!composerInputBlank || !showStopAction" ref="sendModeMenuRef" class="herta-send-wrap relative flex shrink-0">
+              <div v-if="!composerInputBlank || !showStopAction" ref="sendModeMenuRef" class="pai-theme-send-wrap relative flex shrink-0">
                 <button
                   type="button"
                   class="btn btn-circle btn-sm h-8 min-h-8 w-8 shrink-0 px-0 transition-transform duration-150 ease-out active:scale-90"
@@ -747,7 +747,7 @@
 </template>
 
 <script setup lang="ts">
-import "../../../herta/chat-dialog.css";
+import "../../../themes/scholar/chat-dialog.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";

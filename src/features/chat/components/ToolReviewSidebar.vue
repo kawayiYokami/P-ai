@@ -1,5 +1,5 @@
 <template>
-  <aside data-herta-review v-bind="rootAttrs" class="w-full flex h-full min-h-0 flex-col bg-base-200">
+  <aside data-pai-theme-review v-bind="rootAttrs" class="w-full flex h-full min-h-0 flex-col bg-base-200">
     <div ref="contentScroller" class="pai-chat-scroll-container flex min-h-0 flex-1 flex-col overflow-y-auto">
       <div v-if="errorText" class="mx-4 my-4 rounded-box border border-error/30 bg-error/10 px-3 py-2 text-sm text-error">
         {{ errorText }}
