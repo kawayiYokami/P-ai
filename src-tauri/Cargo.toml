@@ -202,3 +202,13 @@ core-graphics = "=0.25.0"
 objc2-app-kit = "=0.3.2"
 objc2-core-foundation = "=0.3.2"
 users = "=0.11.0"
+
+# tao 0.38.0 的 `Window::drag_window` 会永久卡死：`dragging` 标记只在
+# `WM_EXITSIZEMOVE` 清除，一旦某次请求因为左键已抬起等原因没进入系统模态移动
+# 循环，之后所有拖动都在库内早退且无任何报错（用户表现：标题栏彻底拖不动，
+# 手动改窗口大小后才恢复）。这里接到自家 fork，内容就是上游未发版的
+# tauri-apps/tao#1472（`WM_NCLBUTTONDOWN` 里同步调 `DefWindowProcW` 后清标记、
+# 坐标改用 `MAKELPARAM` 打包、投递失败也清标记）。
+# 上游合并发版后，删掉本段即可退回标准依赖。
+[patch.crates-io]
+tao = { git = "https://github.com/kawayiYokami/tao.git", rev = "6f6e00c0403d5c75ccaf5075dfa30bb019cf9251" }

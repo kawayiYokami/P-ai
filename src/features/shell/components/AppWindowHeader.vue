@@ -76,8 +76,10 @@
         :title="combinedTitleTooltip"
         data-tauri-drag-region
       >
+        <!-- 文字本身不接收指针：Tauri 只认「按下时命中的那个元素」带 data-tauri-drag-region，
+             子元素挡住时容器就收不到 mousedown，标题文字便成拖动空洞。与运行日志窗口同一手法。 -->
         <span
-          class="truncate text-sm font-semibold text-base-content"
+          class="pointer-events-none truncate text-sm font-semibold text-base-content"
         >{{ combinedTitle }}</span>
       </div>
 
