@@ -37,7 +37,7 @@
             <!-- 序号：浅灰底小圆角方块 -->
             <span
               data-queue-index
-              class="shrink-0 rounded-md bg-base-200 px-1.5 py-0.5 font-mono text-[10px] font-medium tabular-nums text-base-content"
+              class="shrink-0 rounded-md bg-base-200 px-1.5 py-0.5 font-mono text-caption font-medium tabular-nums text-base-content"
             >#{{ queueIndex + 1 }}</span>
             <span
               class="badge badge-sm shrink-0 rounded-full"

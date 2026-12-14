@@ -1029,20 +1029,22 @@ describe("Claude Code Desktop 方言（mcp__ 前缀的回合工具）", () => {
     expect(plan.summary).toContain("共 2 项");
   });
 
-  it("其余 mcp__ 工具保持原样，继续显示成「链接到」", () => {
+  it("其余 mcp__ 工具剥掉命名空间前缀后显示，仍归到「链接到」", () => {
     const presentation = createPresentation();
 
     const browser = presentation.toolCallSemanticPresentation({
       name: "mcp__Claude_Browser__preview_start",
       argsText: JSON.stringify({ url: "http://localhost:1420" }),
     });
-    expect(browser.summary).toBe("mcp__Claude_Browser__preview_start");
+    expect(browser.summary).toBe("preview_start");
+    expect(browser.action).toBe("链接到");
 
     const sessionMgmt = presentation.toolCallSemanticPresentation({
       name: "mcp__ccd_session_mgmt__list_sessions",
       argsText: "{}",
     });
-    expect(sessionMgmt.summary).toBe("mcp__ccd_session_mgmt__list_sessions");
+    expect(sessionMgmt.summary).toBe("list_sessions");
+    expect(sessionMgmt.action).toBe("链接到");
   });
 
   it("TaskStop 归到后台，小写 edit 归到更新", () => {

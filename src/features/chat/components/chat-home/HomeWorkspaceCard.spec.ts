@@ -59,21 +59,7 @@ describe("HomeWorkspaceCard", () => {
     expect(html).toContain("环境");
   });
 
-  it("renders open target trigger buttons when workspaceRootPath exists on desktop", async () => {
-    const app = createSSRApp({
-      render: () =>
-        h(HomeWorkspaceCard, {
-          workspaceRootPath: "E:/github/easy_call_ai",
-        }),
-    });
-    app.use(i18n);
-    const html = await renderToString(app);
-
-    expect(html).toContain("切换打开目标");
-    expect(html).toContain("打开当前目录");
-  });
-
-  it("does not render open target action group when workspaceRootPath is empty", async () => {
+  it("disables the workspace row when workspaceRootPath is empty", async () => {
     const app = createSSRApp({
       render: () =>
         h(HomeWorkspaceCard, {
@@ -83,10 +69,12 @@ describe("HomeWorkspaceCard", () => {
     app.use(i18n);
     const html = await renderToString(app);
 
-    expect(html).not.toContain("切换打开目标");
+    // 没有路径就没有可打开的目录：目录行必须置灰，且不显示任何目录名。
+    expect(html).toContain("disabled");
+    expect(html).not.toContain("easy_call_ai");
   });
 
-  it("does not render open target action group on mobile touch viewport", async () => {
+  it("renders the same workspace rows on mobile touch viewport", async () => {
     isMobileMock.mockReturnValue(true);
     const app = createSSRApp({
       render: () =>
@@ -99,8 +87,6 @@ describe("HomeWorkspaceCard", () => {
 
     expect(html).toContain("easy_call_ai");
     expect(html).toContain("环境");
-    expect(html).not.toContain("切换打开目标");
-    expect(html).not.toContain("打开当前目录");
   });
 
   it("renders worktree card and toggle button when in worktree mode with distinct worktreePath", async () => {

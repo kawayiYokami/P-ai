@@ -245,8 +245,8 @@ export function useBrowserRecording(getConversationId: () => string | null) {
 /**
  * 录制产物路径 → 可直接塞进对话附件通道的 `File`。
  *
- * 走的是既有的本机二进制读取通道（`read_local_binary_file`），
- * 与拖拽本机文件、截图入对话用的是同一条 ingest，不另开 IPC。
+ * 走的是统一传输适配器里的本机二进制读取，与拖拽本机文件、截图入对话
+ * 用的是同一条 ingest，不另开通道。
  */
 export async function recordingFileFromPath(path: string, fileName: string): Promise<File> {
   const binary = await readTransportLocalBinaryFile<{ mime?: string; bytesBase64?: string }>({ path });

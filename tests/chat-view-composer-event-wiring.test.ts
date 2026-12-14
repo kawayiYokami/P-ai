@@ -13,13 +13,13 @@ import { describe, expect, it } from "vitest";
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 /**
- * 只在 queueEventsOverride（demo / 单测注入）场景才发出的三个事件：
+ * 只在 queueEventsOverride（demo / 单测注入）场景才发出的四个事件：
  * 正常路径走 composable 直连（ChatComposerPanel 内部 useChatQueue 的
- * recallQueueEvent / markGuided / setHeld），不需要父组件转接。
- * 判据：ChatComposerPanel 里三处都是先判 queueEventsOverride 非空才 emit，
- * 正常路径不发——queueRecall、queueMarkGuided、queueSetHeld 同构。
+ * recallQueueEvent / markGuided / setHeld / moveQueueEvent），不需要父组件转接。
+ * 判据：ChatComposerPanel 里四处都是先判 queueEventsOverride 非空才 emit，
+ * 正常路径不发——queueRecall、queueMarkGuided、queueSetHeld、queueMoveEvent 同构。
  */
-const INTENTIONALLY_UNLISTENED = new Set(["queueRecall", "queueMarkGuided", "queueSetHeld"]);
+const INTENTIONALLY_UNLISTENED = new Set(["queueRecall", "queueMarkGuided", "queueSetHeld", "queueMoveEvent"]);
 
 function normalizeEventName(name: string): string {
   return name
