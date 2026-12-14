@@ -1831,7 +1831,6 @@
       "save": "Save",
       "cancel": "Cancel",
       "empty": "No phrases yet — click “New phrase” to add one",
-      "namePlaceholder": "Name (optional)",
       "promptPlaceholder": "Text to insert into the input"
     },
     "slashCommands": {

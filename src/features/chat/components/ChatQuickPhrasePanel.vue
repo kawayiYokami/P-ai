@@ -1,32 +1,24 @@
 <template>
   <div
     data-quick-phrase-panel
-    class="flex flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
+    class="flex w-max max-w-full flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
   >
-    <div class="flex items-center justify-between gap-2 border-b border-base-300/70 px-2.5 py-1.5">
+    <div class="flex items-center justify-between gap-3 border-b border-base-300/70 px-2.5 py-1.5">
       <span class="text-caption font-medium text-base-content/70">{{ t("chat.quickPhrases.title") }}</span>
       <span class="shrink-0 text-caption text-base-content/45">{{ t("chat.quickPhrases.hint") }}</span>
     </div>
 
-    <!-- 新增与编辑共用同一张表单：两条流程要填的是同一组字段，分开写只会让两处校验走岔。 -->
+    <!-- 新增与编辑共用同一张表单：两条流程要填的是同一个字段，分开写只会让两处校验走岔。 -->
     <form
       v-if="formOpen"
       class="flex flex-col gap-1.5 p-2"
       data-quick-phrase-form
       @submit.prevent="submitForm"
     >
-      <input
-        v-model="formName"
-        type="text"
-        class="input input-xs w-full"
-        data-quick-phrase-name
-        :placeholder="t('chat.quickPhrases.namePlaceholder')"
-        @keydown.enter.prevent="submitForm"
-      />
       <textarea
         v-model="formPrompt"
         rows="2"
-        class="textarea textarea-xs w-full resize-none"
+        class="textarea textarea-xs w-72 max-w-full resize-none"
         data-quick-phrase-prompt
         :placeholder="t('chat.quickPhrases.promptPlaceholder')"
       />
@@ -63,15 +55,12 @@
         >
           <button
             type="button"
-            class="flex min-w-0 flex-1 flex-col items-start gap-0.5 px-2 py-1 text-left"
+            class="flex min-w-0 flex-1 items-center px-2 py-1 text-left"
             :data-quick-phrase-option-index="index"
+            :title="item.prompt"
             @click="emit('select', index)"
           >
-            <span class="max-w-full truncate text-xs leading-4">{{ item.name || item.prompt }}</span>
-            <span
-              v-if="item.name && item.name !== item.prompt"
-              class="max-w-full truncate text-caption leading-4 text-base-content/55"
-            >{{ item.prompt }}</span>
+            <span class="min-w-0 max-w-[22rem] truncate text-xs leading-4">{{ item.prompt }}</span>
           </button>
           <button
             type="button"
@@ -115,6 +104,10 @@ import type { QuickPhrase, QuickPhraseDraft } from "../composables/use-chat-quic
 /**
  * 快捷短语面板：输入框里按 Tab 弹出。
  *
+ * 一条短语就是一句话：列表每项只占一行，编辑也只改这一句。
+ * 旧数据带的 `name` 仍原样留着不动（不显示、不让人填），
+ * 免得为一个没人看的字段再加一层输入与校验。
+ *
  * 这一层只管展示与表单，存取与合并都在 `useChatQuickPhrases` 里——
  * 面板拿到的是最终列表，改完只发事件，不自己写盘。
  */
@@ -136,37 +129,37 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const editingId = ref("");
+const editingName = ref("");
 const creating = ref(false);
-const formName = ref("");
 const formPrompt = ref("");
 
 const formOpen = computed(() => creating.value || Boolean(editingId.value));
 
 function startCreate() {
   editingId.value = "";
+  editingName.value = "";
   creating.value = true;
-  formName.value = "";
   formPrompt.value = "";
 }
 
 function startEdit(item: QuickPhrase) {
   creating.value = false;
   editingId.value = item.id;
-  formName.value = item.name;
+  editingName.value = item.name;
   formPrompt.value = item.prompt;
 }
 
 function closeForm() {
   creating.value = false;
   editingId.value = "";
-  formName.value = "";
+  editingName.value = "";
   formPrompt.value = "";
 }
 
 function submitForm() {
   const prompt = formPrompt.value.trim();
   if (!prompt) return;
-  const draft: QuickPhraseDraft = { name: formName.value.trim(), prompt };
+  const draft: QuickPhraseDraft = { name: editingName.value, prompt };
   if (editingId.value) {
     emit("update", { id: editingId.value, ...draft });
   } else {

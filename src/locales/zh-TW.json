@@ -1830,7 +1830,6 @@
       "save": "儲存",
       "cancel": "取消",
       "empty": "還沒有短語，點「新增短語」建一條",
-      "namePlaceholder": "名稱（可留空）",
       "promptPlaceholder": "要插入輸入框的內容"
     },
     "slashCommands": {

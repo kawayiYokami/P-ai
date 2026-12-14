@@ -268,7 +268,7 @@
             <Transition name="pai-dropdown-up">
               <div
                 v-if="quickPhrasePanelOpen"
-                class="absolute bottom-full left-0 right-0 z-30 mb-1.5"
+                class="absolute bottom-full left-0 z-30 mb-1.5 max-w-full"
               >
                 <ChatQuickPhrasePanel
                   :phrases="quickPhrases"

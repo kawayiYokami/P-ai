@@ -2,20 +2,25 @@ import { describe, expect, it } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import ChatQuickPhrasePanel from "./ChatQuickPhrasePanel.vue";
+// 表单只有一个字段，这条口径靠源码钉住：SSR 不执行点击，展不开表单。
+import SFC_SOURCE_RAW from "./ChatQuickPhrasePanel.vue?raw";
 import { i18n } from "../../../i18n";
 import type { QuickPhrase } from "../composables/use-chat-quick-phrases";
 
 /**
  * 面板口径：
- * - 列表一行一条，第一行是名称（没填名称就退回正文），第二行才是正文预览。
- * - 每条右侧带编辑按钮，编辑与新增共用同一张表单（名称 + 正文 + 保存/取消，编辑态多一个删除）。
- * - 列表底下常驻「新增短语」，一条都没有时给空态提示而不是留一片空白。
+ * - 一条短语就是一句话：列表每项只占一行，显示的是正文本身。
+ * - 旧数据带的 `name` 原样留着但不显示、也不让人填，所以列表不会出现「名称 + 正文」两行。
+ * - 每条右侧带编辑按钮；编辑与新增共用同一张表单（只有正文一个输入 + 保存/取消，编辑态多一个删除）。
+ * - 面板宽度按内容走（`w-max`），不铺满输入框。
  *
- * 仓库没有 jsdom / @vue/test-utils，只能 SSR：表单交互（点新增、保存、删除）由
- * `use-chat-quick-phrases.spec.ts` 钉住数据层，这里钉结构与文案。
+ * 仓库没有 jsdom / @vue/test-utils，只能 SSR：交互由 `use-chat-quick-phrases.spec.ts`
+ * 钉住数据层，这里钉结构与文案。
  */
 
-function phrase(id: string, name: string, prompt: string): QuickPhrase {
+const SFC_SOURCE: string = SFC_SOURCE_RAW;
+
+function phrase(id: string, prompt: string, name = ""): QuickPhrase {
   return { id, name, prompt };
 }
 
@@ -28,40 +33,36 @@ async function render(phrases: QuickPhrase[], activeIndex = 0): Promise<string> 
 }
 
 describe("快捷短语面板", () => {
-  it("每条短语一行，名称与正文都在，编辑按钮跟着每条走", async () => {
+  it("每条短语只占一行，显示正文本身", async () => {
     const html = await render([
-      phrase("instruction-1", "甲", "第一条正文"),
-      phrase("instruction-2", "乙", "第二条正文"),
+      phrase("instruction-1", "第一条正文"),
+      phrase("instruction-2", "第二条正文"),
     ]);
     expect(html).toContain("第一条正文");
     expect(html).toContain("第二条正文");
-    expect(html).toContain('data-quick-phrase-edit="instruction-1"');
-    expect(html).toContain('data-quick-phrase-edit="instruction-2"');
     expect(html.match(/data-quick-phrase-option-index=/g)).toHaveLength(2);
   });
 
-  it("没填名称的短语直接拿正文当标题，不显示两遍同样的字", async () => {
-    const html = await render([phrase("instruction-1", "", "只有正文")]);
-    expect(html.match(/只有正文/g)).toHaveLength(1);
+  it("旧数据带的 name 不占行也不显示", async () => {
+    const html = await render([phrase("instruction-1", "11+2", "11+2")]);
+    // 只数正文节点：`:title` 上还有一份同样的字，那是悬停提示，不算占行。
+    expect(html.match(/>11\+2</g)).toHaveLength(1);
   });
 
-  it("名称与正文一模一样时也只占一行（历史数据常是这个形状）", async () => {
-    const html = await render([phrase("instruction-1", "11+2", "11+2")]);
-    expect(html.match(/11\+2/g)).toHaveLength(1);
+  it("每条都带编辑按钮", async () => {
+    const html = await render([phrase("instruction-1", "一"), phrase("instruction-2", "二")]);
+    expect(html).toContain('data-quick-phrase-edit="instruction-1"');
+    expect(html).toContain('data-quick-phrase-edit="instruction-2"');
   });
 
   it("高亮跟着 activeIndex 走", async () => {
-    const html = await render(
-      [phrase("instruction-1", "甲", "一"), phrase("instruction-2", "乙", "二")],
-      1,
-    );
+    const html = await render([phrase("instruction-1", "一"), phrase("instruction-2", "二")], 1);
     // SSR 会把动态 class 排在最前：命中的那一条以 `bg-base-200 ` 开头。
-    const highlighted = [...html.matchAll(/class="bg-base-200 /g)];
-    expect(highlighted).toHaveLength(1);
+    expect([...html.matchAll(/class="bg-base-200 /g)]).toHaveLength(1);
   });
 
   it("列表底下常驻新增入口", async () => {
-    const html = await render([phrase("instruction-1", "甲", "一")]);
+    const html = await render([phrase("instruction-1", "一")]);
     expect(html).toContain("data-quick-phrase-create");
   });
 
@@ -71,8 +72,18 @@ describe("快捷短语面板", () => {
     expect(html).toContain("data-quick-phrase-create");
   });
 
+  it("宽度按内容决定，不铺满输入框", async () => {
+    expect(SFC_SOURCE).toContain("w-max");
+    expect(SFC_SOURCE).not.toContain("right-0");
+  });
+
+  it("表单只有一个字段：名称不让人填", async () => {
+    expect(SFC_SOURCE).toContain("data-quick-phrase-prompt");
+    expect(SFC_SOURCE).not.toContain("data-quick-phrase-name");
+  });
+
   it("SSR 默认不展开表单：表单只在点了新增或编辑之后出现", async () => {
-    const html = await render([phrase("instruction-1", "甲", "一")]);
+    const html = await render([phrase("instruction-1", "一")]);
     expect(html).not.toContain("data-quick-phrase-form");
   });
 });

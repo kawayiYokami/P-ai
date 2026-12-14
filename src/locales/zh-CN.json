@@ -1831,7 +1831,6 @@
       "save": "保存",
       "cancel": "取消",
       "empty": "还没有短语，点「新增短语」建一条",
-      "namePlaceholder": "名称（可留空）",
       "promptPlaceholder": "要插入输入框的内容"
     },
     "slashCommands": {
