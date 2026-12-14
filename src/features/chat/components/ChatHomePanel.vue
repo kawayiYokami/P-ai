@@ -155,7 +155,7 @@
           @close="emit('closeFile', file.path)"
         />
       </HomeTileFlow>
-      <div v-else class="flex h-full flex-col items-center justify-center p-6 text-center">
+      <div v-else class="h-home-empty flex h-full flex-col items-center justify-center p-6 text-center">
         <div class="max-w-xs space-y-3">
           <div class="mx-auto flex size-12 items-center justify-center rounded-2xl bg-base-300/40 text-base-content/50">
             <AppIcon name="layout-grid" class="size-6" />

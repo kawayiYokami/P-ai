@@ -227,6 +227,9 @@ function sideCardId(side: ThemeMode): string {
 /** 按「来源 × 当前生效明暗」落一次主题：这是唯一的施加入口。 */
 function applyCurrentTheme(): boolean {
   const mode = resolveActiveMode();
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function" && typeof window.CustomEvent === "function") {
+    window.dispatchEvent(new window.CustomEvent("pai:theme-applied", { detail: mode }));
+  }
   const cardId = sideCardId(mode);
   // 来源是派生值：只看这一侧的卡是不是自定义。切「预设/自定义」tab 不参与。
   themeSource.value = isGeneratedCard(cardId) ? "generated" : "preset";

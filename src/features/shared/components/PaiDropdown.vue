@@ -14,7 +14,7 @@
         ref="inlinePanelRef"
         class="z-30 overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
         :class="panelClass"
-        :style="panelStyle"
+        :style="resolvedPanelStyle"
         @mouseenter="handlePanelMouseEnter"
         @mouseleave="handlePanelMouseLeave"
       >
@@ -23,14 +23,26 @@
     </Transition>
 
     <!-- Teleport：fixed 脱离 overflow 裁剪，按视口定位；对话框已改为 :open 非 top layer，teleport 到 body 即可在最前；不使用 disabled 切换，避免关闭瞬间固定定位面板被移回原位导致瞬移到右边 -->
-    <Teleport v-if="teleport && isOpen" :to="teleportTo">
-      <Transition :name="transitionName" appear>
+    <Teleport v-if="teleport" :to="teleportTo">
+      <Transition name="pai-drawer-mask" :css="sheet" :appear="sheet">
+        <div
+          v-if="sheet && isOpen"
+          class="fixed inset-0 z-[1190] bg-black/40"
+          :data-theme="teleportTheme"
+          @click="close"
+        ></div>
+      </Transition>
+      <Transition :name="sheet ? 'pai-drawer' : transitionName" :css="sheet" :appear="sheet">
         <div
           v-if="isOpen"
           ref="teleportedPanelRef"
-          class="z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
-          :class="panelClass"
-          :style="[floatingStyles, panelSizeStyle]"
+          :class="[
+            sheet
+              ? 'fixed inset-x-0 bottom-0 z-[1200] flex max-h-[65vh] w-full flex-col overflow-hidden rounded-t-[20px] border border-base-300/80 bg-base-100/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-base-content shadow-2xl backdrop-blur-md'
+              : 'z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl',
+            panelClass,
+          ]"
+          :style="sheet ? undefined : resolvedPanelStyle"
           :data-theme="teleportTheme"
           @mouseenter="handlePanelMouseEnter"
           @mouseleave="handlePanelMouseLeave"
@@ -47,12 +59,13 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/vue";
 import type { Placement } from "@floating-ui/vue";
+import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 
 const props = withDefaults(defineProps<{
   modelValue: boolean;
   disabled?: boolean;
   teleport?: boolean;
-  teleportTo?: string;
+  teleportTo?: string | HTMLElement;
   matchTriggerWidth?: boolean;
   panelClass?: string;
   rootClass?: string;
@@ -66,12 +79,17 @@ const props = withDefaults(defineProps<{
   hoverCloseDelay?: number;
   /** 弹层主题，Teleport 到 body 后需要显式带上 */
   theme?: string;
+  /** 手机窄屏形态：Teleport 面板改为底部上拉抽屉并带遮罩 */
+  sheet?: boolean;
+  /** 追加到面板上的内联样式（定位与尺寸变量仍由 PaiDropdown 提供，这里只用于覆盖） */
+  panelStyle?: Record<string, string>;
 }>(), {
   disabled: false,
   teleport: false,
   teleportTo: "body",
   matchTriggerWidth: true,
   panelClass: "",
+  panelStyle: undefined,
   rootClass: "",
   maxHeight: undefined,
   placement: "auto",
@@ -79,6 +97,7 @@ const props = withDefaults(defineProps<{
   hoverOpenDelay: 50,
   hoverCloseDelay: 200,
   theme: undefined,
+  sheet: false,
 });
 
 const emit = defineEmits<{
@@ -94,17 +113,8 @@ const teleportedPanelRef = ref<HTMLElement | null>(null);
 const isOpen = computed(() => Boolean(props.modelValue));
 const transitionName = computed(() => direction.value === "up" ? "pai-dropdown-up" : "pai-dropdown");
 
-/** documentElement 上的 data-theme 不是响应式的，靠 MutationObserver 同步成 ref */
-const documentTheme = ref("");
-let themeObserver: MutationObserver | null = null;
-
-const teleportTheme = computed(() => {
-  // 优先用调用方传进来的主题：它是响应式的，切主题能立刻跟着变；
-  // 直接读 documentElement 拿不到响应式依赖，computed 只会算一次然后永远缓存。
-  const fromProp = String(props.theme || "").trim();
-  if (fromProp) return fromProp;
-  return documentTheme.value || "light";
-});
+/** Teleport 面板的主题属性：皮肤激活时不挂预设 data-theme，直接继承根节点皮肤变量 */
+const teleportTheme = useTeleportTheme(() => props.theme);
 
 let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -240,13 +250,14 @@ const panelSizeStyle = computed<Record<string, string>>(() => {
 });
 
 /**
- * 面板最终样式：定位 + 尺寸。
+ * 面板最终样式：定位 + 尺寸 + 调用方追加样式。
  * 不用「等 isPositioned 再显示」那套：一旦定位没算成，面板会永远 hidden，
  * 表现就是点了完全没反应，比首帧闪一下糟糕得多。
  */
-const panelStyle = computed<Record<string, string>>(() => ({
+const resolvedPanelStyle = computed<Record<string, string>>(() => ({
   ...floatingStyles.value,
   ...panelSizeStyle.value,
+  ...(props.panelStyle || {}),
 }));
 
 async function refreshPosition() {
@@ -284,25 +295,65 @@ watch(() => [props.teleport, props.teleportTo, props.maxHeight, props.placement]
 });
 
 onMounted(() => {
-  documentTheme.value = document.documentElement.getAttribute("data-theme") || "";
-  themeObserver = new MutationObserver(() => {
-    documentTheme.value = document.documentElement.getAttribute("data-theme") || "";
-  });
-  themeObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ["data-theme"],
-  });
   document.addEventListener("pointerdown", handleDocumentPointerDown);
   document.addEventListener("keydown", handleKeydown);
 });
 
 onBeforeUnmount(() => {
   clearHoverTimers();
-  themeObserver?.disconnect();
-  themeObserver = null;
   document.removeEventListener("pointerdown", handleDocumentPointerDown);
   document.removeEventListener("keydown", handleKeydown);
 });
 
-defineExpose({ refreshPosition, direction, isOpen });
+defineExpose({
+  refreshPosition,
+  direction,
+  isOpen,
+  /** 当前面板元素（teleport 时是挂在 body 的那个），供调用方测量高度做展开动画 */
+  panelElement: () => (props.teleport ? teleportedPanelRef.value : inlinePanelRef.value),
+});
 </script>
+
+<style scoped>
+/* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层使用全局 pai-dropdown 淡入淡出 */
+.pai-drawer-enter-active {
+  animation: pai-drawer-up 0.22s ease-out;
+}
+.pai-drawer-leave-active {
+  animation: pai-drawer-down 0.18s ease-in forwards;
+}
+@keyframes pai-drawer-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes pai-drawer-down {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(100%);
+  }
+}
+.pai-drawer-mask-enter-active,
+.pai-drawer-mask-leave-active {
+  transition: opacity 0.2s ease;
+}
+.pai-drawer-mask-enter-from,
+.pai-drawer-mask-leave-to {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pai-drawer-enter-active,
+  .pai-drawer-leave-active {
+    animation: none;
+  }
+  .pai-drawer-mask-enter-active,
+  .pai-drawer-mask-leave-active {
+    transition: none;
+  }
+}
+</style>

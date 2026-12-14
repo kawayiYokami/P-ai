@@ -32,15 +32,22 @@ function collectFiles(dir: string): string[] {
   return out;
 }
 
+// 主题皮肤层：`src/themes/<id>/` 下的整份 CSS 是视觉定义本身，字号由皮肤自己定
+// （px 是皮肤基线，不是业务组件的排版选择）。主题若希望跟随界面尺寸设置，自己改用
+// `var(--app-text-*)`；守卫不替它做这个决定。
+const THEME_SKIN_PREFIXES = ["src/themes/"];
+
 function findViolations(
   pattern: RegExp,
   exemptPaths: Set<string> = new Set(),
+  exemptPrefixes: readonly string[] = [],
 ): Array<{ file: string; line: number; text: string }> {
   const files = collectFiles(srcRoot);
   const violations: Array<{ file: string; line: number; text: string }> = [];
   for (const file of files) {
     const relativeFile = relative(process.cwd(), file).replace(/\\/g, "/");
     if (exemptPaths.has(relativeFile)) continue;
+    if (exemptPrefixes.some((prefix) => relativeFile.startsWith(prefix))) continue;
     const content = readFileSync(file, "utf8");
     const lines = content.split("\n");
     lines.forEach((raw, idx) => {
@@ -73,7 +80,7 @@ describe("排版令牌边界", () => {
   });
 
   it("禁止 font-size: *px 硬写，必须走 var(--app-text-*) 或 uiSizeTokensFor", () => {
-    const violations = findViolations(FONT_SIZE_HARD_PX, INLINE_SANDBOX_HTML_PATHS);
+    const violations = findViolations(FONT_SIZE_HARD_PX, INLINE_SANDBOX_HTML_PATHS, THEME_SKIN_PREFIXES);
     // 过滤：style.css 中 font-size: var(...) 且回退含 px 的情况已被上面的 var() 排除，剩余即为硬写
     // 若未来需要在 CSS 中新增硬写，需先在 use-ui-size-appearance.ts 增加令牌
     expect(

@@ -1,7 +1,6 @@
 <template>
   <div class="conversation-tab-panel">
     <CollapsibleGroup
-      head-opaque
       v-for="section in groupedTimerSections"
       :key="section.key"
       :title="section.title"

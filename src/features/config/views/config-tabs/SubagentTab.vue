@@ -1,5 +1,5 @@
 <template>
-  <SettingsPageShell :breadcrumb="subagentBreadcrumb">
+  <SettingsPageShell area="team" :entry-count="subagents.length" :breadcrumb="subagentBreadcrumb">
     <template #actions>
       <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <!-- 放弃修改：回到上次保存的草稿 -->

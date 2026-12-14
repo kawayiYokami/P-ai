@@ -53,6 +53,10 @@ include!("features/core/parallelism.rs");
 #[path = "features/browser.rs"]
 mod browser;
 
+// 自定义主题只读加载：新功能域走真模块，不再 include! 进单编译单元（R1）。
+#[path = "features/theme.rs"]
+mod theme;
+
 // ==================== 配置与存储 ====================
 include!("features/config/storage_and_stt.rs");
 include!("features/config/config_files.rs");
@@ -1825,6 +1829,8 @@ fn main() {
             timer_delete_timer,
             kanban::kanban_get_board,
             kanban::kanban_approve_issue,
+            theme::commands::pai_theme_load_custom,
+            theme::commands::pai_theme_open_dir,
             question_answer,
             question_reject,
             goal_get_current,

@@ -36,6 +36,8 @@
       </button>
     </div>
     <ChatBubbleShell
+      class="pai-theme-dialog"
+      :data-pai-theme-empty="bubbleContentEmpty(block) || undefined"
       :tone="messageShellTone(block)"
       :name="displayName"
       :avatar-url="avatarUrl"
@@ -634,6 +636,7 @@ import PlainMarkdownRenderer from "./PlainMarkdownRenderer.vue";
 import AnimatedCountText from "./AnimatedCountText.vue";
 import ConversationTodoDropdown, { type NormalizedTodo } from "./ConversationTodoDropdown.vue";
 import PaiDropdown from "../../shared/components/PaiDropdown.vue";
+import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 
 initKatex();
 
@@ -852,10 +855,7 @@ const plainMarkdownDebugEnabled = debugPlainMarkdownRender;
 const assistantRenderedText = computed(() => formatAssistantStreamingText(props.block));
 const assistantNeedsWideBubble = computed(() => textNeedsWideBubble(assistantRenderedText.value));
 
-const teleportTheme = computed(() => {
-  const documentTheme = typeof document === "undefined" ? "" : document.documentElement.getAttribute("data-theme");
-  return String(props.currentTheme || documentTheme || "light").trim() || "light";
-});
+const teleportTheme = useTeleportTheme(() => props.currentTheme);
 let disposed = false;
 
 const contextMenuOpen = ref(false);

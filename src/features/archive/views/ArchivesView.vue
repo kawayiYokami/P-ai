@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <div :data-archive-view="viewMode" data-pai-theme-archive class="flex h-full min-h-0 flex-col">
     <div class="flex shrink-0 flex-col items-center gap-2 p-2">
       <div role="tablist" class="tabs tabs-border">
         <button

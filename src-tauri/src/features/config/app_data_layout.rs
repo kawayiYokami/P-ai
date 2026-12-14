@@ -4,6 +4,8 @@ const LAYOUT_DIR_CHAT: &str = "chat";
 const LAYOUT_DIR_CHAT_CONVERSATIONS: &str = "conversations";
 const LAYOUT_DIR_BACKUPS: &str = "backups";
 const LAYOUT_DIR_BROWSER: &str = "browser";
+/// 自定义主题根目录：`theme/<id>/theme.json` + `theme.css`。
+const LAYOUT_DIR_THEME: &str = "theme";
 const LAYOUT_DIR_AGENTS: &str = "agents";
 /// 外部智能体的独立目录，与 `agents/` 平级。
 ///
@@ -55,6 +57,11 @@ fn app_layout_backups_dir(path: &PathBuf) -> PathBuf {
 /// 与 `chat/conversations/<id>/` 分开：Chromium 缓存可达数百 MB，不能进会话目录。
 fn app_layout_browser_instance_root(path: &PathBuf) -> PathBuf {
     app_root_from_data_path(path).join(LAYOUT_DIR_BROWSER)
+}
+
+/// 自定义主题根目录：数据根下平级的 `theme/`，一人一份子目录。
+fn app_layout_theme_dir(path: &PathBuf) -> PathBuf {
+    app_root_from_data_path(path).join(LAYOUT_DIR_THEME)
 }
 
 fn app_layout_runtime_state_path(path: &PathBuf) -> PathBuf {

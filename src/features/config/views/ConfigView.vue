@@ -177,7 +177,7 @@
       </aside>
     </Transition>
 
-    <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-base-200">
+    <div class="pai-config-pane flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-base-200">
       <div class="flex shrink-0 items-center gap-2 border-b border-base-300 bg-base-100/80 px-3 py-2 md:hidden">
         <button
           class="btn btn-square btn-ghost btn-sm"

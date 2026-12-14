@@ -2051,7 +2051,6 @@ const TAURI_COMMAND_ALIASES: Record<string, string> = {
   "conversation.forwardSelection": "forward_unarchived_conversation_selection",
   "conversation.forwardRemoteContact": "forward_selection_to_remote_im_contact",
   "conversation.rename": "rename_unarchived_conversation",
-  "conversation.pin": "toggle_unarchived_conversation_pin",
   "conversation.autoPush": "set_conversation_auto_push_remote_contact",
   "conversation.preferredModel.set": "set_conversation_preferred_model",
   "conversation.overview.list": "list_unarchived_conversations",
@@ -2192,7 +2191,6 @@ const TAURI_INPUT_WRAPPED_COMMANDS = new Set([
   "conversation.forwardSelection",
   "conversation.forwardRemoteContact",
   "conversation.rename",
-  "conversation.pin",
   "conversation.autoPush",
   "conversation.preferredModel.set",
   "remoteIm.contact.conversationModel",
@@ -2471,7 +2469,6 @@ const TRANSPORT_NOTIFICATION_EVENT_ALIASES: Record<string, string | string[]> = 
   "conversation.overviewUpdated": "easy-call:conversation-overview-updated",
   "conversation.overviewItemUpdated": "easy-call:conversation-overview-item-updated",
   "conversation.todosUpdated": "easy-call:conversation-todos-updated",
-  "conversation.pinUpdated": "easy-call:conversation-pin-updated",
   "conversation.goalUpdated": "easy-call:conversation-goal-updated",
   "conversation.runtimeStateUpdated": "easy-call:conversation-runtime-state-updated",
   // 队伍议题看板：磁贴与看板页共用一条变更广播，不为磁贴另开通道

@@ -636,8 +636,6 @@ export function useChatConversationSync(bindings: Record<string, any>) {
   function conversationOverviewOrderKey(item: Record<string, any>): string {
     return [
       !!item.isSystemNotificationConversation,
-      !!item.isPinned,
-      Number.isFinite(Number(item.pinIndex)) ? Number(item.pinIndex) : Number.MAX_SAFE_INTEGER,
       String(item.lastMessageAt || item.updatedAt || "").trim(),
     ].join("|");
   }
@@ -674,27 +672,6 @@ export function useChatConversationSync(bindings: Record<string, any>) {
       bindings.lastOverviewSyncAt.value = serverTime;
     }
     syncOverviewConversationErrors([conversation]);
-  }
-
-  function applyConversationPinUpdated(payload?: Record<string, any> | null) {
-    const conversationId = String(payload?.conversationId || "").trim();
-    if (!conversationId) return;
-    const isPinned = !!payload?.isPinned;
-    const pinIndex = Number.isFinite(Number(payload?.pinIndex)) ? Number(payload?.pinIndex) : undefined;
-    let changed = false;
-    const nextItems = bindings.unarchivedConversations.value.map((item: any) => {
-      if (String(item.conversationId || "").trim() !== conversationId) {
-        return item;
-      }
-      changed = true;
-      return {
-        ...item,
-        isPinned,
-        pinIndex,
-      };
-    });
-    if (!changed) return;
-    bindings.unarchivedConversations.value = sortUnarchivedConversationOverviewItems(nextItems);
   }
 
   function applyConversationRuntimeStateUpdated(payload?: Record<string, any> | null) {
@@ -798,7 +775,6 @@ export function useChatConversationSync(bindings: Record<string, any>) {
     applyConversationQuestionsUpdated,
     applyConversationOverviewUpdated,
     applyConversationOverviewItemUpdated,
-    applyConversationPinUpdated,
     applyConversationRuntimeStateUpdated,
     unarchivedConversationActivityAt,
     sortUnarchivedConversationOverviewItems,

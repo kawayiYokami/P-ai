@@ -416,14 +416,6 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       if (!!a.isSystemNotificationConversation !== !!b.isSystemNotificationConversation) {
         return Number(!!b.isSystemNotificationConversation) - Number(!!a.isSystemNotificationConversation);
       }
-      if (!!a.isPinned !== !!b.isPinned) {
-        return Number(!!b.isPinned) - Number(!!a.isPinned);
-      }
-      if (a.isPinned && b.isPinned) {
-        const aIndex = Number.isFinite(Number(a.pinIndex)) ? Number(a.pinIndex) : Number.MAX_SAFE_INTEGER;
-        const bIndex = Number.isFinite(Number(b.pinIndex)) ? Number(b.pinIndex) : Number.MAX_SAFE_INTEGER;
-        return aIndex - bIndex || String(a.conversationId || "").localeCompare(String(b.conversationId || ""));
-      }
       const aActivity = String(a.lastMessageAt || a.updatedAt || "").trim();
       const bActivity = String(b.lastMessageAt || b.updatedAt || "").trim();
       return bActivity.localeCompare(aActivity) || String(a.conversationId || "").localeCompare(String(b.conversationId || ""));

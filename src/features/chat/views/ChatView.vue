@@ -1,6 +1,6 @@
 <template>
   <div
-    ref="chatLayoutRoot"
+    ref="chatLayoutRoot" data-zone="chat"
     class="relative flex h-full min-h-0 flex-row overflow-hidden"
   >
     <Transition
@@ -35,7 +35,6 @@
           @edit-timer="openTimerEditDialog"
           @select="handleConversationListSelect"
           @rename="handleConversationRename"
-          @toggle-pin-conversation="handleConversationPinToggle"
           @archive-conversation="handleConversationArchive"
           @export-conversation="handleConversationExport"
           @branch-conversation="handleConversationBranch"
@@ -133,6 +132,7 @@
           >
           <div ref="chatContentRoot" class="flex min-w-0 shrink-0 flex-col py-3">
           <DraftRecipientCard
+            class="h-draft-stage"
             v-if="activeConversationIsDraft"
             :options="props.createConversationAgentOptions"
             :recent-options="draftRecentRecipientOptions"
@@ -265,11 +265,11 @@
                 </div>
               </template>
             </Virtualizer>
-            <!-- 滚动区底部固定留白：悬浮操作区是一片 absolute 覆盖层，压在滚动视口下沿，
-                 不占布局高度。留出这段空间，让它盖在空白上，而不是盖住最后一条消息 -->
+            <!-- 滚动区底部固定留白：输入区与悬浮操作区都是 absolute 覆盖层，压在滚动视口下沿，
+                 不占布局高度。留出「输入区实测高度 + 操作区」这段空间，让它盖在空白上，而不是盖住最后一条消息 -->
             <div
               class="shrink-0"
-              :style="{ height: `${CHAT_SCROLL_BOTTOM_RESERVE_PX}px` }"
+              :style="{ height: `${composerReservedHeight + CHAT_SCROLL_BOTTOM_RESERVE_PX}px` }"
               aria-hidden="true"
               data-chat-scroll-bottom-reserve="true"
             ></div>
@@ -571,9 +571,9 @@
         />
         <div
           ref="composerContainer"
-          class="relative shrink-0 p-0"
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-0"
         >
-          <div class="w-full">
+          <div class="pointer-events-auto w-full">
           <div
             v-if="activeConversationIsRemoteContact"
             class="absolute bottom-full left-1/2 z-20 mb-3 -translate-x-1/2"
@@ -1174,6 +1174,7 @@
 </template>
 
 <script setup lang="ts">
+import "../../../themes/scholar/chat-stage.css";
 import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRef, watch, watchEffect, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { alertDialog } from "../../shared/services/confirm-dialog";
@@ -1513,7 +1514,6 @@ const emit = defineEmits<{
   (e: "timerSaved"): void;
   (e: "switchConversation", payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }): void;
   (e: "renameConversation", payload: { conversationId: string; title: string }): void;
-  (e: "togglePinConversation", conversationId: string): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
   (e: "branchConversation", conversationId: string): void;
@@ -2738,6 +2738,7 @@ defineExpose({
 
 const {
   scrollContainer, composerContainer, toolbarContainer, chatLayoutRoot,
+  composerReservedHeight,
   atConversationBottom, userScrollingUp,
   followBottom, startFollowBottom, stopFollowBottom,
   sessionControlPanelVisible, sessionFloatDockStyle, scrollIdle, onScroll,
@@ -2776,9 +2777,9 @@ const TURN_VIEWPORT_HEIGHT_RATIO = 0.92;
 const CHAT_SCROLL_BOTTOM_RESERVE_PX = 48;
 
 const turnViewportMinHeight = computed(() => {
-  // 净可视高度 = clientHeight - 内容区上下留白（py-3: 12px + 12px = 24px）。
+  // 净可视高度 = clientHeight - 内容区上下留白（py-3: 12px + 12px = 24px）- 覆盖在底部的输入区高度
   // 这段留白挂在 chatContentRoot 上而不是滚动容器上，是为了让 sticky top:0 能真正贴顶。
-  const netViewportHeight = Math.max(0, scrollContainerHeight.value - 24);
+  const netViewportHeight = Math.max(0, scrollContainerHeight.value - 24 - composerReservedHeight.value);
   // 再减掉滚动区底部的固定留白：那段空间要让给悬浮操作区，不能算进容器最小高度
   return Math.max(0, Math.round(netViewportHeight * TURN_VIEWPORT_HEIGHT_RATIO) - CHAT_SCROLL_BOTTOM_RESERVE_PX);
 });
@@ -5507,7 +5508,6 @@ function handleConversationRename(payload: { conversationId: string; title: stri
   const id = String(payload?.conversationId || "").trim();
   if (id) emit("renameConversation", { conversationId: id, title: String(payload?.title || "").trim() });
 }
-function handleConversationPinToggle(id: string) { emit("togglePinConversation", String(id || "").trim()); }
 function handleConversationArchive(id: string) { emit("archiveConversation", String(id || "").trim()); }
 function handleConversationExport(id: string) { emit("exportConversation", String(id || "").trim()); }
 function handleConversationBranch(id: string) { emit("branchConversation", String(id || "").trim()); }

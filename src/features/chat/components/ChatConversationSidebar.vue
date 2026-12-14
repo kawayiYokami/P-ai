@@ -1,5 +1,5 @@
 <template>
-  <aside class="conversation-time-container flex h-full w-full shrink-0 flex-col">
+  <aside class="h-chat-nav conversation-time-container flex h-full w-full shrink-0 flex-col">
     <div class="flex items-center px-2 pb-0 pt-0">
       <div class="tabs tabs-border w-full">
         <button
@@ -15,6 +15,17 @@
         </button>
       </div>
     </div>
+    <button
+      v-if="activeConversationTab === 'local'"
+      type="button"
+      data-pai-theme-create
+      class="mx-1 mb-1 mt-1.5 flex min-h-9 w-[calc(100%-0.5rem)] shrink-0 items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
+      :title="t('chat.newConversation')"
+      @click="createConversationFromSidebar"
+    >
+      <AppIcon name="square-pen" class="h-4 w-4" />
+      <span>{{ t("chat.newConversation") }}</span>
+    </button>
     <ChatConversationFloatingScroll
       ref="conversationFloatingScrollRef"
       class="flex-1 min-h-0 p-1 pai-fade-bottom"
@@ -29,17 +40,6 @@
             @layout-change="scheduleConversationListScrollbarUpdate"
           />
           <template v-else>
-            <button
-              v-if="activeConversationTab === 'local'"
-              type="button"
-              class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] items-center gap-2 rounded-lg bg-base-300 px-2.5 py-1 text-left text-sm text-base-content transition-colors"
-              :title="t('chat.newConversation')"
-              @click="createConversationFromSidebar"
-            >
-              <AppIcon name="square-pen" class="h-4 w-4" />
-              <span>{{ t("chat.newConversation") }}</span>
-            </button>
-
             <!-- 1. 最近大区：本地与远程两个 tab 共用同一个超级区块。
                  窗口内一条都没有时区块照常渲染，只在列表位置给一行空态。 -->
             <div v-if="recentBlockVisible" class="super-section mb-1">
@@ -96,7 +96,6 @@
                 <div class="super-section-inner">
                   <template v-for="section in displayedRecentSections" :key="section.key">
                     <CollapsibleGroup
-                      head-opaque
                     :ref="(el) => setConversationSectionElement(section.key, el)"
                       :title="section.title"
                       :model-value="isConversationSectionCollapsed(section.key)"
@@ -148,7 +147,6 @@
                             :show-jump-to-section="true"
                             @select="(payload) => emit('select', payload)"
                             @rename="(payload) => emit('rename', payload)"
-                            @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                             @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                             @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                             @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
@@ -178,7 +176,6 @@
                           :show-jump-to-section="true"
                           @select="(payload) => emit('select', payload)"
                           @rename="(payload) => emit('rename', payload)"
-                          @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                           @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                           @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                           @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
@@ -233,7 +230,6 @@
                   {{ contactSectionGroupLabel(section, sectionIndex) }}
                 </div>
                 <CollapsibleGroup
-                  head-opaque
                   :ref="(el) => setConversationSectionElement(section.key, el)"
                   :title="section.title"
                   :model-value="isConversationSectionCollapsed(section.key)"
@@ -265,7 +261,6 @@
                       :show-source-badge="false"
                       @select="(payload) => emit('select', payload)"
                       @rename="(payload) => emit('rename', payload)"
-                      @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                       @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                       @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                       @delete-conversation="(conversationId) => emit('deleteConversation', conversationId)"
@@ -360,7 +355,6 @@
                 <div class="super-section-inner">
                   <template v-for="section in displayedCategorySections" :key="section.key">
                     <CollapsibleGroup
-                      head-opaque
                     :ref="(el) => setConversationSectionElement(section.key, el)"
                       :title="section.title"
                       :model-value="isConversationSectionCollapsed(section.key)"
@@ -415,7 +409,6 @@
                           :show-source-badge="false"
                           @select="(payload) => emit('select', payload)"
                           @rename="(payload) => emit('rename', payload)"
-                          @toggle-pin-conversation="(conversationId) => emit('togglePinConversation', conversationId)"
                           @archive-conversation="(conversationId) => emit('archiveConversation', conversationId)"
                           @export-conversation="(conversationId) => emit('exportConversation', conversationId)"
                           @branch-conversation="(conversationId) => emit('branchConversation', conversationId)"
@@ -467,7 +460,7 @@
         </div>
       </Transition>
     </ChatConversationFloatingScroll>
-    <div class="shrink-0 px-2 py-2">
+    <div class="h-nav-account shrink-0 px-2 py-2">
       <div v-if="showSearch" class="pb-1.5">
         <label class="input input-bordered input-sm flex h-8 min-w-0 items-center gap-2 bg-base-100">
           <AppIcon name="search" class="h-3.5 w-3.5 opacity-60" />
@@ -785,7 +778,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "select", payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }): void;
   (e: "rename", payload: { conversationId: string; title: string }): void;
-  (e: "togglePinConversation", conversationId: string): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
   (e: "branchConversation", conversationId: string): void;

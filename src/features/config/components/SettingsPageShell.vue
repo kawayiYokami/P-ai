@@ -1,9 +1,9 @@
 <template>
-  <SettingsStickyLayout :no-scroll="noScroll" :content-class="contentClass" :header-class="resolvedHeaderClass">
+  <SettingsStickyLayout :data-space="area" :data-depth="backItem ? 2 : 1" class="h-space" :no-scroll="noScroll" :content-class="contentClass" :header-class="resolvedHeaderClass">
     <template #header>
       <!-- w-full 必须有：这一行在 SettingsStickyLayout 里是 flex 子项，默认宽度只按内容撑，
            不写满就撑不到 1280，三列全挤在左边。 -->
-      <div class="grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3">
+      <div class="pai-theme-page-head grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3">
         <div class="flex min-w-0 items-center">
           <!-- 左列：返回按钮（iOS 风格，主题色，带上一级名字）；无标签页的页面额外用左侧插槽 -->
           <button
@@ -16,7 +16,7 @@
             <AppIcon name="chevron-left" class="h-4 w-4 shrink-0" />
             <span class="min-w-0 max-w-40 truncate">{{ backItem.label }}</span>
           </button>
-          <slot v-if="!tabs.length" name="left" />
+          <span v-if="backItem" class="h-current" :title="breadcrumb[breadcrumb.length-1]?.label">{{ breadcrumb[breadcrumb.length-1]?.label }}</span><slot v-if="!tabs.length" name="left" />
         </div>
         <!-- 中列：标签页居中 -->
         <div class="flex min-w-0 items-center justify-center">
@@ -34,6 +34,7 @@
       </div>
     </template>
 
+    <div v-if="area && !noScroll" class="h-banner"><div><small>{{ backItem ? breadcrumb[0]?.label : area }}</small><strong :title="breadcrumb[breadcrumb.length-1]?.label">{{breadcrumb[breadcrumb.length-1]?.label}}</strong></div><span v-if="!backItem && entryCount!=null">{{entryCount}}</span><span v-else-if="backItem" aria-hidden="true">✧</span></div>
     <div
       v-if="tabs.length"
       class="pai-tab-stage"
@@ -68,6 +69,8 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 
 const props = withDefaults(defineProps<{
   /** 面包屑项，末项为当前层，前面带 onClick 的项可点返回 */
+  area?: string;
+  entryCount?: number;
   breadcrumb?: SettingsBreadcrumbItem[];
   /** 头部左侧的标签页；给了就渲染滑动下划线 tab，不给则用 left 插槽（如搜索框） */
   tabs?: UnderlineTabItem[];

@@ -1,6 +1,7 @@
 import { createApp } from "vue";
 import WebSettingsApp from "./apps/settings/WebSettingsApp.vue";
 import "./style.css";
+import "./themes/index";
 import "./features/chat/markdown/markdown-content.css";
 import "katex/dist/katex.min.css";
 import { i18n } from "./i18n";

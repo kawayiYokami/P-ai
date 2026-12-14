@@ -303,12 +303,7 @@
               </div>
             </div>
             <div class="flex shrink-0 items-center gap-1 pr-1">
-              <AppIcon name="pin"
-                v-if="showPinIndicator"
-                class="h-3.5 w-3.5 text-base-content/40"
-                :aria-label="t('chat.pinnedConversations')"
-              />
-              <span v-else class="conversation-time-label text-xs text-base-content/60">
+              <span class="conversation-time-label text-xs text-base-content/60">
                 {{ formatTime(item.updatedAt) }}
               </span>
             </div>
@@ -359,17 +354,6 @@
       :title="t('common.more')"
     >
       <template #default="{ close }">
-        <li v-if="!item.isSystemNotificationConversation">
-          <button
-            type="button"
-            :disabled="!canTogglePin"
-            @click.stop="close(); togglePin()"
-          >
-            <AppIcon name="pin-off" v-if="item.isPinned" class="h-4 w-4" />
-            <AppIcon name="pin" v-else class="h-4 w-4" />
-            <span>{{ pinTitle }}</span>
-          </button>
-        </li>
         <li v-if="!item.isSystemNotificationConversation">
           <button
             type="button"
@@ -513,7 +497,6 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   (e: "select", payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }): void;
   (e: "rename", payload: { conversationId: string; title: string }): void;
-  (e: "togglePinConversation", conversationId: string): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
   (e: "branchConversation", conversationId: string): void;
@@ -532,9 +515,6 @@ const itemId = computed(() => String(props.item.conversationId || "").trim());
 const isLocalConversation = computed(() => props.item.kind !== "remote_im_contact");
 const isActiveConversation = computed(() => itemId.value === String(props.activeConversationId || "").trim());
 const isSystemNotification = computed(() => !!props.item.isSystemNotificationConversation);
-
-/** 时间位置显示图钉：置顶会话可见，系统通知会话不显示（它不参与分组置顶语义） */
-const showPinIndicator = computed(() => !!props.item.isPinned && !isSystemNotification.value);
 
 // ==================== 展示 ====================
 
@@ -755,10 +735,6 @@ const canRename = computed(() =>
   && !isSystemNotification.value,
 );
 
-const canTogglePin = computed(() =>
-  isLocalConversation.value && !isSystemNotification.value,
-);
-
 const canArchive = computed(() =>
   isLocalConversation.value && !isSystemNotification.value,
 );
@@ -773,11 +749,6 @@ const canBranch = computed(() =>
   isLocalConversation.value && !isSystemNotification.value && !props.item.isDraft && !!itemId.value,
 );
 
-const pinTitle = computed(() => {
-  if (props.item.isSystemNotificationConversation) return t("chat.mainConversationPinned");
-  return props.item.isPinned ? t("chat.unpinConversation") : t("chat.pinConversation");
-});
-
 function handleConversationCardClick() {
   if (isActiveConversation.value) return;
   emit("select", {
@@ -785,11 +756,6 @@ function handleConversationCardClick() {
     kind: props.item.kind,
     remoteContactId: String(props.item.remoteContactId || "").trim() || undefined,
   });
-}
-
-function togglePin() {
-  if (!canTogglePin.value) return;
-  emit("togglePinConversation", itemId.value);
 }
 
 function exportConversation() {

@@ -1,4 +1,10 @@
 {
+  "theme": {
+    "badge": "Skin",
+    "custom": "Custom",
+    "rescan": "Rescan custom themes",
+    "openDir": "Open theme folder"
+  },
   "common": {
     "refresh": "Refresh",
     "close": "Close",
@@ -1906,14 +1912,12 @@
     "externalAgentUnsupported": "Not applicable in an external agent session",
     "conversationList": "Conversation List",
     "untitledConversation": "Untitled",
-    "mainConversationPinned": "System notification conversation is always pinned",
     "defaultDepartment": "Default Department",
     "recentConversations": "Recent",
     "recentWithinHours": "Within {count}h",
     "recentEmptyWithinWindow": "No conversations in this time range",
     "revealConversationSection": "Reveal group",
     "jumpToConversationSection": "Jump to its group",
-    "pinnedConversations": "Pinned",
     "systemNotifications": "System Notifications",
     "currentProject": "Current Project",
     "otherConversations": "Others",
@@ -2028,8 +2032,6 @@
       "conversationMissing": "The conversation for this record is no longer in the list"
     },
     "userAvatarAlt": "Me",
-    "pinConversation": "Pin conversation",
-    "unpinConversation": "Unpin conversation",
     "batchArchive": {
       "title": "Batch Archive",
       "entryAction": "Archive",

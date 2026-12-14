@@ -1,4 +1,10 @@
 {
+  "theme": {
+    "badge": "皮肤",
+    "custom": "自定义",
+    "rescan": "重扫自定义主题",
+    "openDir": "打开自定义主题目录"
+  },
   "common": {
     "refresh": "刷新",
     "close": "关闭",
@@ -2052,14 +2058,12 @@
     "externalAgentUnsupported": "外部智能体会话里不适用",
     "conversationList": "会话列表",
     "untitledConversation": "未命名会话",
-    "mainConversationPinned": "系统通知会话始终置顶",
     "defaultDepartment": "默认部门",
     "recentConversations": "最近",
     "recentWithinHours": "{count}小时内",
     "recentEmptyWithinWindow": "该时间范围内没有会话",
     "revealConversationSection": "展开所在分组",
     "jumpToConversationSection": "跳转所在分组",
-    "pinnedConversations": "置顶",
     "systemNotifications": "系统通知",
     "currentProject": "当前项目",
     "otherConversations": "其他",
@@ -2174,8 +2178,6 @@
       "conversationMissing": "这条记录所属的会话已经不在列表里了"
     },
     "userAvatarAlt": "我",
-    "pinConversation": "置顶",
-    "unpinConversation": "取消置顶",
     "batchArchive": {
       "title": "批量归档",
       "entryAction": "去归档",

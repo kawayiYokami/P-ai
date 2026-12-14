@@ -1,5 +1,5 @@
 <template>
-  <SettingsPageShell :breadcrumb="skillBreadcrumb">
+  <SettingsPageShell area="skills" :entry-count="filteredSkills.length" :breadcrumb="skillBreadcrumb">
     <template #left>
       <div v-if="!selectedSkill" class="relative w-full min-w-0 sm:w-60 sm:min-w-60 sm:flex-none">
         <input
@@ -112,7 +112,7 @@
     <!-- 主体区域切换：一级卡片列表 ↔ 二级详情页 -->
     <Transition name="pai-config-content" mode="out-in">
       <!-- 二级菜单：技能详情视图 -->
-      <div v-if="selectedSkill" :key="'detail-body-' + selectedSkill.path" class="grid gap-3 pb-8">
+      <div v-if="selectedSkill" :key="'detail-body-' + selectedSkill.path" class="h-manual grid gap-3 pb-8">
         <!-- 技能信息卡片 -->
         <div class="card bg-base-100 border border-base-300 card-sm">
           <div class="card-header border-b border-base-300 px-4 py-2.5 flex items-center justify-between">
@@ -297,7 +297,7 @@
         </div>
 
         <!-- 正文展示与编辑卡片 -->
-        <div class="card bg-base-100 border border-base-300 card-sm overflow-hidden">
+        <div class="h-body card bg-base-100 border border-base-300 card-sm overflow-hidden">
           <div class="card-header border-b border-base-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div class="flex items-center gap-2">
               <span class="text-xs font-semibold uppercase tracking-wider opacity-80">{{ t("config.skill.content") }}</span>

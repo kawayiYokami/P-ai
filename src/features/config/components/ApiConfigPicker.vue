@@ -1,56 +1,50 @@
 <template>
-  <div ref="triggerWrapRef" class="relative min-w-0 max-w-[90vw]" v-bind="$attrs">
-    <button
-      ref="triggerButtonRef"
-      type="button"
-      :class="variant === 'field'
-        ? ['select select-bordered bg-none flex w-full items-center justify-between gap-2 pr-3 text-left', size === 'sm' ? 'select-sm' : '']
-        : 'btn btn-sm h-8 min-h-8 w-full min-w-0 justify-start rounded-md text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
-      :disabled="triggerDisabled"
-      :title="selectedModelTitle"
-      @pointerdown.prevent
-      @mousedown.prevent
-      @click="toggleDropdown"
-    >
-      <span
+  <PaiDropdown
+    ref="dropdownRef"
+    v-model="dropdownOpen"
+    :disabled="triggerDisabled"
+    teleport
+    :teleport-to="teleportTarget"
+    :theme="props.theme"
+    :sheet="mobileTouchViewport"
+    :match-trigger-width="false"
+    :max-height="448"
+    panel-class="flex flex-col transition-[height] duration-200 ease-out motion-reduce:transition-none"
+    root-class="min-w-0 max-w-[90vw]"
+    :panel-style="panelExtraStyle"
+    v-bind="$attrs"
+  >
+    <template #trigger="{ toggle }">
+      <button
+        ref="triggerButtonRef"
+        type="button"
         :class="variant === 'field'
-          ? ['min-w-0 flex-1 truncate', selectedModelName ? '' : 'text-base-content/50']
-          : 'min-w-0 truncate'"
+          ? ['select select-bordered bg-none flex w-full items-center justify-between gap-2 pr-3 text-left', size === 'sm' ? 'select-sm' : '']
+          : 'btn btn-sm h-8 min-h-8 w-full min-w-0 justify-start rounded-md text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
+        :disabled="triggerDisabled"
+        :title="selectedModelTitle"
+        @pointerdown.prevent
+        @mousedown.prevent
+        @click="handleTriggerClick(toggle)"
       >
-        {{ triggerLabel }}
-      </span>
-      <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap">· {{ triggerEffort }}</span>
-      <AppIcon
-        name="chevron-down"
-        :class="['h-3 w-3 shrink-0 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
-      />
-    </button>
-  </div>
-  <Teleport :to="teleportTarget">
-    <Transition :name="mobileTouchViewport ? 'pai-drawer-mask' : ''">
-      <div
-        v-if="dropdownOpen && !disabled && mobileTouchViewport"
-        class="fixed inset-0 z-[1190] bg-black/40"
-        :data-theme="teleportTheme"
-      ></div>
-    </Transition>
-    <Transition :name="mobileTouchViewport ? 'pai-drawer' : 'pai-dropdown'">
-      <div
-        v-if="dropdownOpen && !disabled"
-        ref="panelRef"
-        class="fixed z-1200 flex flex-col overflow-hidden border border-base-300/80 bg-base-100/95 text-base-content shadow-xl backdrop-blur-md"
-        :class="mobileTouchViewport
-          ? 'inset-x-0 bottom-0 max-h-[65vh] rounded-t-[20px] pb-[max(0.25rem,env(safe-area-inset-bottom))] shadow-2xl'
-          : 'rounded-2xl transition-[height] duration-200 ease-out motion-reduce:transition-none'"
-        :data-theme="teleportTheme"
-        :style="mobileTouchViewport ? undefined : panelStyle"
-        @click.stop
-      >
-        <!-- 单层模型列表（默认只展示当前供应商并带上下展开箭头；滚动、点击箭头或搜索后展开全部供应商到最大高） + 底部思考等级条 -->
-        <div
-          class="flex min-h-0 flex-1 flex-col overflow-hidden"
-          :class="mobileTouchViewport ? 'max-h-[65vh]' : ''"
+        <span
+          :class="variant === 'field'
+            ? ['min-w-0 flex-1 truncate', selectedModelName ? '' : 'text-base-content/50']
+            : 'min-w-0 truncate'"
         >
+          {{ triggerLabel }}
+        </span>
+        <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap">· {{ triggerEffort }}</span>
+        <AppIcon
+          name="chevron-down"
+          :class="['h-3 w-3 shrink-0 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
+        />
+      </button>
+    </template>
+    <div
+      class="flex min-h-0 flex-1 flex-col overflow-hidden"
+      :class="mobileTouchViewport ? 'max-h-[65vh]' : ''"
+    >
           <div v-if="showSearchBar" class="shrink-0 border-b border-base-300/40 px-2.5 py-2">
             <label class="input input-bordered input-xs flex h-7 w-full items-center gap-1.5">
               <AppIcon name="search" class="size-4 shrink-0 text-base-content/45" />
@@ -136,10 +130,9 @@
             />
           </div>
         </div>
-      </div>
-    </Transition>
-    <div
-      v-if="dropdownOpen && !disabled && effortHintOpen"
+  </PaiDropdown>
+  <div
+    v-if="dropdownOpen && !disabled && effortHintOpen"
       class="pointer-events-none fixed z-[1250] max-w-56 rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-relaxed text-base-content shadow-lg"
       :data-theme="teleportTheme"
       :style="effortHintStyle"
@@ -147,14 +140,13 @@
     >
       {{ t("config.api.reasoningEffortHint") }}
     </div>
-  </Teleport>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { autoUpdate, flip, offset, shift, size as floatingSize, useFloating } from "@floating-ui/vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import ApiConfigSelectionMenu from "./ApiConfigSelectionMenu.vue";
 import ChatModelEffortAdjuster from "./ChatModelEffortAdjuster.vue";
@@ -163,6 +155,7 @@ import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
 import { formatApiConfigOptionLabel, normalizeReasoningEffortValue, reasoningEffortDisplayLabel, sortReasoningEffortValues } from "../utils/api-config-display";
 import { buildApiConfigSelectionTree, buildSelectionApiConfigs, type ApiConfigSelectionCapability } from "../utils/api-config-selection-tree";
 import { buildModelGroupIndex, getModelEffortMemory, rememberModelEffort, resolveModelEffortSelection } from "../utils/model-effort-memory";
+import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 
 defineOptions({ inheritAttrs: false });
 
@@ -209,9 +202,8 @@ const effortHintStyle = ref<Record<string, string>>({});
 const effortHintButtonRef = ref<HTMLButtonElement | null>(null);
 const animatedHeight = ref<string | null>(null);
 let heightAnimTimer: ReturnType<typeof setTimeout> | null = null;
-const triggerWrapRef = ref<HTMLElement | null>(null);
+const dropdownRef = ref<InstanceType<typeof PaiDropdown> | null>(null);
 const triggerButtonRef = ref<HTMLButtonElement | null>(null);
-const panelRef = ref<HTMLElement | null>(null);
 const scrollAreaRef = ref<InstanceType<typeof OverlayScrollArea> | null>(null);
 /** 手机窄屏触摸端：下拉改为底部上拉抽屉，跳过浮层定位 */
 const mobileTouchViewport = ref(isMobileTouchViewport());
@@ -220,47 +212,21 @@ function syncMobileTouchViewport() {
   mobileTouchViewport.value = isMobileTouchViewport();
 }
 /**
- * 定位与尺寸交给 floating-ui：翻边、贴边、可用空间都由中间件算，
- * 手算那一版把宽度写成 `max(触发宽, 320)`，窄窗口或靠右的触发器必然被挤出屏幕。
+ * 宽度只受可用空间约束：至少与触发器同宽，理想 20rem；第二档展开到最大可用高度。
+ * 定位与可用空间变量由 PaiDropdown（floating-ui）提供，这里只按变量覆盖尺寸。
  */
-const PICKER_MARGIN = 8;
-const { floatingStyles, update } = useFloating(
-  triggerButtonRef,
-  panelRef,
-  {
-    strategy: "fixed",
-    placement: "bottom-start",
-    whileElementsMounted: (...args) => autoUpdate(...args),
-    middleware: computed(() => [
-      offset(8),
-      flip({ padding: PICKER_MARGIN }),
-      shift({ padding: PICKER_MARGIN }),
-      floatingSize({
-        padding: PICKER_MARGIN,
-        apply({ elements, rects, availableWidth, availableHeight }) {
-          const style = elements.floating.style;
-          style.setProperty("--picker-available-width", `${Math.round(availableWidth)}px`);
-          style.setProperty("--picker-available-height", `${Math.round(availableHeight)}px`);
-          style.setProperty("--picker-anchor-width", `${Math.round(rects.reference.width)}px`);
-        },
-      }),
-    ]),
-  },
-);
-
-/** 宽度只受可用空间约束：至少与触发器同宽，理想 20rem；第二档展开到最大可用高度 */
-const panelStyle = computed<Record<string, string>>(() => ({
-  ...floatingStyles.value,
-  width: "max(var(--picker-anchor-width), min(20rem, var(--picker-available-width)))",
-  maxWidth: "var(--picker-available-width)",
-  maxHeight: "min(28rem, var(--picker-available-height))",
-  minHeight: "min(6rem, calc(100vh - 1.5rem))",
-  ...(animatedHeight.value
-    ? { height: animatedHeight.value }
-    : !isCompactTier.value && hasOtherProviders.value
-      ? { height: "min(28rem, var(--picker-available-height))" }
-      : {}),
-}));
+const panelExtraStyle = computed<Record<string, string>>(() => {
+  if (mobileTouchViewport.value) return {};
+  return {
+    width: "max(var(--pai-dropdown-anchor-width), min(20rem, var(--pai-dropdown-available-width)))",
+    minHeight: "min(6rem, calc(100vh - 1.5rem))",
+    ...(animatedHeight.value
+      ? { height: animatedHeight.value }
+      : !isCompactTier.value && hasOtherProviders.value
+        ? { height: "min(28rem, var(--pai-dropdown-available-height))" }
+        : {}),
+  };
+});
 
 /**
  * Teleport 目标：
@@ -270,7 +236,7 @@ const panelStyle = computed<Record<string, string>>(() => ({
 const teleportTarget = ref<string | HTMLElement>("body");
 
 function resolveTeleportTarget() {
-  const trigger = triggerButtonRef.value || triggerWrapRef.value;
+  const trigger = triggerButtonRef.value;
   const dialog = (trigger?.closest?.("dialog") as HTMLDialogElement | null) ?? null;
   teleportTarget.value = dialog?.matches?.(":modal") ? dialog : "body";
 }
@@ -295,10 +261,7 @@ function itemById(id: string): ApiConfigItem | undefined {
   return entry?.items.find((item) => String(item.id || "").trim() === String(id || "").trim());
 }
 
-const teleportTheme = computed(() => {
-  const documentTheme = typeof document === "undefined" ? "" : document.documentElement.getAttribute("data-theme");
-  return String(props.theme || documentTheme || "light").trim() || "light";
-});
+const teleportTheme = useTeleportTheme(() => props.theme);
 
 // 模型名段不含等级：等级由独立不收缩段渲染，模型名再长也截不掉等级
 const selectedModelName = computed(() => {
@@ -425,7 +388,7 @@ const displayedTree = computed(() => {
 
 async function expandToAllTier() {
   if (expandedAllProviders.value || !hasOtherProviders.value) return;
-  const panel = panelRef.value;
+  const panel = dropdownRef.value?.panelElement() ?? null;
   const reducedMotion = typeof window !== "undefined"
     && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   if (!panel || mobileTouchViewport.value || reducedMotion) {
@@ -453,7 +416,7 @@ async function expandToAllTier() {
   requestAnimationFrame(() => {
     if (!expandedAllProviders.value || !dropdownOpen.value) return;
     animatedHeight.value = `${Math.round(targetHeight)}px`;
-    void update();
+    void refreshPosition();
   });
   heightAnimTimer = setTimeout(() => {
     animatedHeight.value = null;
@@ -487,42 +450,30 @@ function toggleEffortHint() {
   }
 }
 
-function toggleDropdown() {
+function handleTriggerClick(toggle: () => void) {
   if (triggerDisabled.value) return;
-  if (!dropdownOpen.value) {
-    resolveTeleportTarget();
-    searchQuery.value = "";
-    expandedAllProviders.value = false;
-    animatedHeight.value = null;
-  }
+  resolveTeleportTarget();
   effortHintOpen.value = false;
-  dropdownOpen.value = !dropdownOpen.value;
-}
-
-function handleClickOutside(event: MouseEvent) {
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (triggerWrapRef.value?.contains(target)) return;
-  if (panelRef.value?.contains(target)) return;
-  dropdownOpen.value = false;
+  toggle();
 }
 
 async function refreshPosition() {
   if (!dropdownOpen.value || mobileTouchViewport.value) return;
   await nextTick();
-  await update();
+  await dropdownRef.value?.refreshPosition();
   scrollAreaRef.value?.updateThumb();
 }
 
 watch(dropdownOpen, (open) => {
   if (open) {
-    nextTick(() => {
+    searchQuery.value = "";
+    expandedAllProviders.value = false;
+    animatedHeight.value = null;
+    void nextTick(() => {
       void refreshPosition();
-      document.addEventListener("click", handleClickOutside);
     });
   } else {
     effortHintOpen.value = false;
-    document.removeEventListener("click", handleClickOutside);
   }
 });
 
@@ -537,7 +488,6 @@ onBeforeUnmount(() => {
     heightAnimTimer = null;
   }
   window.removeEventListener("resize", syncMobileTouchViewport);
-  document.removeEventListener("click", handleClickOutside);
 });
 
 function handleEffortSelect(id: string) {
@@ -577,47 +527,3 @@ function handleSelect(id: string) {
   emit("update:modelValue", effectiveId);
 }
 </script>
-
-<style scoped>
-/* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层使用全局 pai-dropdown 淡入淡出 */
-.pai-drawer-enter-active {
-  animation: pai-model-drawer-up 0.22s ease-out;
-}
-.pai-drawer-leave-active {
-  animation: pai-model-drawer-down 0.18s ease-in forwards;
-}
-@keyframes pai-model-drawer-up {
-  from {
-    transform: translateY(100%);
-  }
-  to {
-    transform: translateY(0);
-  }
-}
-@keyframes pai-model-drawer-down {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(100%);
-  }
-}
-.pai-drawer-mask-enter-active,
-.pai-drawer-mask-leave-active {
-  transition: opacity 0.2s ease;
-}
-.pai-drawer-mask-enter-from,
-.pai-drawer-mask-leave-to {
-  opacity: 0;
-}
-@media (prefers-reduced-motion: reduce) {
-  .pai-drawer-enter-active,
-  .pai-drawer-leave-active {
-    animation: none;
-  }
-  .pai-drawer-mask-enter-active,
-  .pai-drawer-mask-leave-active {
-    transition: none;
-  }
-}
-</style>

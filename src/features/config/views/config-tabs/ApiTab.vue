@@ -1,5 +1,5 @@
 <template>
-  <SettingsPageShell
+  <SettingsPageShell area="models" :entry-count="activeTopTab==='imageGeneration'?filteredImageProviders.length:activeTopTab==='searchEngines'?undefined:filteredScopedProviders.length"
     :breadcrumb="apiBreadcrumb"
     :tab="headerTab"
     :tabs="headerTabs"

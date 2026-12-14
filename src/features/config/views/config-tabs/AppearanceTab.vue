@@ -180,7 +180,7 @@
           </button>
         </div>
 
-        <!-- 预设这一栏原样沿用自动页那块：明暗各挑一个内置主题 -->
+        <!-- 预设这一栏原样沿用自动页那块：皮肤主题与明暗预设同为一组选项，排在每行末尾 -->
         <AutoThemeGrid
           v-if="themePanel === 'preset'"
           :light-themes="lightThemes"
@@ -189,8 +189,13 @@
           :auto-dark-theme="activeDarkCardId"
           :light-custom-tokens="props.generatedLightTokens"
           :dark-custom-tokens="props.generatedDarkTokens"
-          @select-light="$emit('setPresetTheme', 'light', $event)"
-          @select-dark="$emit('setPresetTheme', 'dark', $event)"
+          :themes="themeSkinCards"
+          :active-theme-id="activeThemeId"
+          @select-light="onSelectPreset('light', $event)"
+          @select-dark="onSelectPreset('dark', $event)"
+          @select-theme="onSelectTheme"
+          @rescan-themes="onRescanThemes"
+          @open-theme-dir="onOpenThemeDir"
         />
 
         <GeneratedThemeEditor
@@ -203,6 +208,7 @@
 </template>
 
 <script setup lang="ts">
+import { activeThemeId, availableThemes, openCustomThemeDir, reloadCustomThemes, setActiveTheme } from "../../../../themes/use-pai-theme";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { canUseTransportSystemFonts, listTransportSystemFonts } from "../../../../services/tauri-api";
@@ -331,6 +337,30 @@ const themePanel = ref<ThemeSourceKind>(props.themeSource);
 
 function selectThemePanel(source: ThemeSourceKind) {
   themePanel.value = source;
+}
+
+/** 皮肤主题与明暗预设互斥：选中预设卡就退出皮肤，选中皮肤卡就只换皮肤、不动明暗设置。 */
+const themeSkinCards = computed(() =>
+  availableThemes.value.map(({ id, name, description, builtin, swatches }) => ({ id, name, description, builtin, swatches })),
+);
+
+function onSelectTheme(id: string): void {
+  setActiveTheme(id);
+}
+
+function onSelectPreset(side: "light" | "dark", id: string): void {
+  setActiveTheme("");
+  emit("setPresetTheme", side, id);
+}
+
+/** 重扫：重新读一遍数据目录下的自定义主题，新放进去的立刻出现在卡片里。 */
+function onRescanThemes(): void {
+  void reloadCustomThemes();
+}
+
+/** 打开目录：桌面宿主才有的能力，Web 端按钮不显示，也不会走到这里。 */
+function onOpenThemeDir(): void {
+  void openCustomThemeDir();
 }
 
 /** 明暗两侧各记一张卡：勾就画在各自那张卡上，互不牵连 */
