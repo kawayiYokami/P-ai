@@ -17,9 +17,7 @@
       @click="handleToggle"
     >
       <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-current opacity-60" aria-hidden="true" />
-      <span class="shrink-0 font-medium">{{ kindLabel }}</span>
-      <span v-if="previewText" class="shrink-0 text-base-content/45" aria-hidden="true">·</span>
-      <span v-if="previewText" class="min-w-0 truncate">{{ previewText }}</span>
+      <span class="min-w-0 truncate font-medium">{{ headerLabel }}</span>
       <AppIcon
         name="chevron-right"
         class="ecall-system-notice-chevron h-3 w-3 shrink-0 opacity-50 transition-transform duration-150 group-hover:opacity-85"
@@ -48,8 +46,8 @@
             @open-image-preview="handleOpenImagePreview"
             @click="handleAssistantLinkClick"
           />
-          <div v-else-if="previewText" class="text-xs leading-relaxed text-base-content/85">
-            {{ previewText }}
+          <div v-else-if="block.attachmentFiles.length === 0" class="text-xs leading-relaxed text-base-content/85">
+            {{ headerLabel }}
           </div>
 
           <div
@@ -103,7 +101,7 @@ import { AppMarkdownRenderer } from "../markdown";
 import type { MarkdownImagePreviewPayload } from "../markdown/MarkdownImage";
 import { formatRecentRelativeTime } from "../../shared/utils/relative-time";
 import {
-  formatSystemNoticePreview,
+  parseSystemNoticeContent,
   resolveSystemNoticeKind,
   systemNoticeKindI18nKey,
 } from "../utils/system-notice-display";
@@ -154,9 +152,10 @@ onBeforeUnmount(() => {
 });
 
 const kindLabel = computed(() => t(systemNoticeKindI18nKey(resolveSystemNoticeKind(props.block))));
-const displayText = computed(() => String(props.block.text || "").trim());
-const previewText = computed(() => formatSystemNoticePreview(props.block));
-const copyableText = computed(() => displayText.value || previewText.value);
+const parsedContent = computed(() => parseSystemNoticeContent(props.block));
+const headerLabel = computed(() => parsedContent.value.title || kindLabel.value);
+const displayText = computed(() => parsedContent.value.body);
+const copyableText = computed(() => displayText.value || headerLabel.value);
 
 const formattedTime = computed(() => {
   if (!props.block.createdAt) return "";

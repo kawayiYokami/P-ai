@@ -2585,7 +2585,9 @@
         "goalContinue": "目標續跑",
         "activationEvent": "外部啟用",
         "unexpectedExitRecovery": "異常恢復",
-        "sessionNotification": "系統通知"
+        "sessionNotification": "系統通知",
+        "terminalBackgroundShell": "後台終端",
+        "delegateResult": "委託結果"
       }
     },
     "codeReviewNoConversation": "目前沒有活躍會話，無法發起程式碼審查。",

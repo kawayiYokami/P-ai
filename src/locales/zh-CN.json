@@ -2589,7 +2589,9 @@
         "goalContinue": "目标续跑",
         "activationEvent": "外部激活",
         "unexpectedExitRecovery": "异常恢复",
-        "sessionNotification": "系统通知"
+        "sessionNotification": "系统通知",
+        "terminalBackgroundShell": "后台终端",
+        "delegateResult": "委托结果"
       }
     },
     "codeReviewNoConversation": "当前没有活跃会话，无法发起代码审查。",

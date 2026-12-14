@@ -9,7 +9,19 @@ const SYSTEM_NOTICE_KIND_I18N_KEYS: Record<string, string> = {
   activation_event: "chat.systemNotice.kinds.activationEvent",
   unexpected_exit_recovery: "chat.systemNotice.kinds.unexpectedExitRecovery",
   session_notification: "chat.systemNotice.kinds.sessionNotification",
+  terminal_background_shell: "chat.systemNotice.kinds.terminalBackgroundShell",
+  delegate_result: "chat.systemNotice.kinds.delegateResult",
 };
+
+const OUTER_DETAILS_FOLD_RE =
+  /^<details(?:\s+[^>]*)?>\s*<summary>([\s\S]*?)<\/summary>\s*([\s\S]*?)<\/details>\s*$/i;
+
+export interface ParsedSystemNoticeContent {
+  /** 从 `<details><summary>...</summary>` 拆出的显式标题；无折叠标题时为空串 */
+  title: string;
+  /** 去掉外层 `<details>` 后的直接正文（避免在消息折叠行内出现二级折叠） */
+  body: string;
+}
 
 /** 从系统消息块的 providerMeta 提取语义类别（`messageKind` / `message_meta.kind`）。 */
 export function resolveSystemNoticeKind(block: ChatMessageBlock): string {
@@ -28,24 +40,30 @@ export function systemNoticeKindI18nKey(kind: string): string {
   return SYSTEM_NOTICE_KIND_I18N_KEYS[normalized] || "chat.systemNotice.kinds.default";
 }
 
-/** 将系统消息正文整理成单行摘要，供极简折叠行展示。 */
-export function formatSystemNoticePreview(block: ChatMessageBlock): string {
+/**
+ * 拆解系统消息内容：
+ * 若后端已包了一层 `<details><summary>标题</summary>正文</details>`，
+ * 将标题提到外层系统消息微行直接展示，正文脱壳后直接渲染，避免产生二级折叠。
+ */
+export function parseSystemNoticeContent(block: ChatMessageBlock): ParsedSystemNoticeContent {
   const raw = String(block.text || "").trim();
-  if (raw) {
-    const plain = raw
-      .replace(/<\/?(?:details|summary)\b[^>]*>/gi, " ")
-      .replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1")
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-      .replace(/^\s{0,3}#{1,6}\s+/gm, "")
-      .replace(/^\s{0,3}>\s?/gm, "")
-      .replace(/[*_`~]/g, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (plain) return plain;
+  if (!raw) {
+    return { title: "", body: "" };
   }
-  const fileNames = (block.attachmentFiles || [])
-    .map((item) => String(item.fileName || "").trim())
-    .filter(Boolean);
-  if (fileNames.length > 0) return fileNames.join(", ");
-  return "";
+  const match = raw.match(OUTER_DETAILS_FOLD_RE);
+  if (match) {
+    const rawTitle = match[1] ?? "";
+    const rawBody = match[2] ?? "";
+    if (!/(?:^|[^\\])<details\b/i.test(rawBody)) {
+      const title = rawTitle
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      return {
+        title,
+        body: rawBody.trim(),
+      };
+    }
+  }
+  return { title: "", body: raw };
 }

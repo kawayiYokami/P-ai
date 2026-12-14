@@ -2589,7 +2589,9 @@
         "goalContinue": "Goal continue",
         "activationEvent": "Activation",
         "unexpectedExitRecovery": "Recovery",
-        "sessionNotification": "System notification"
+        "sessionNotification": "System notification",
+        "terminalBackgroundShell": "Background shell",
+        "delegateResult": "Delegate result"
       }
     },
     "codeReviewNoConversation": "No active conversation to start a code review.",
