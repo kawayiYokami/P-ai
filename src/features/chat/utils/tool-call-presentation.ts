@@ -88,6 +88,13 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "configure_pai",
     "app_config",
     "automation",
+    "browser_operate",
+    "browser_snapshot",
+    "browser_inspect",
+    "browser_console_logs",
+    "browser_network",
+    "browser_set_device",
+    "browser_pick_element",
   ]);
 
   function normalizeToolCallArgs(argsText: string): unknown {
@@ -1400,7 +1407,19 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       };
     }
 
-    // 26. 外部 / MCP 工具：统一显示「链接到 {mcp工具名}」
+    // 26. 浏览器工具：模型侧工具名仍是英文（browser_operate 等），
+    // 直接走 MCP 兜底会在时间线上露出裸名字，这里按动作归一成中文。
+    if (toolName.startsWith("browser_")) {
+      const action = toolTimelineText("actionBrowser");
+      const summary = browserToolActionText(toolName);
+      return {
+        action,
+        summary,
+        text: formatFullText(action, summary),
+      };
+    }
+
+    // 27. 外部 / MCP 工具：统一显示「链接到 {mcp工具名}」
     const action = toolTimelineText("actionConnectMcp");
     const target = toolName;
     const compactArg = toCompactValue(args);
@@ -1410,6 +1429,30 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       extra: compactArg ? compactText(compactArg, 40) : undefined,
       text: formatFullText(action, target),
     };
+  }
+
+  // 浏览器工具名 → 具体动作的中文。后缀不认识时原样回显，不编名字。
+  function browserToolActionText(toolName: string): string {
+    const prefix = "browser_";
+    const suffix = toolName.startsWith(prefix) ? toolName.slice(prefix.length) : toolName;
+    switch (suffix) {
+      case "operate":
+        return toolTimelineText("actionBrowserOperate");
+      case "snapshot":
+        return toolTimelineText("actionBrowserSnapshot");
+      case "inspect":
+        return toolTimelineText("actionBrowserInspect");
+      case "console_logs":
+        return toolTimelineText("actionBrowserConsoleLogs");
+      case "network":
+        return toolTimelineText("actionBrowserNetwork");
+      case "set_device":
+        return toolTimelineText("actionBrowserSetDevice");
+      case "pick_element":
+        return toolTimelineText("actionBrowserPickElement");
+      default:
+        return suffix;
+    }
   }
 
   function toolCallDisplayName(toolName: string): string {
@@ -1449,6 +1492,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (raw === "fetch") return toolTimelineText("actionFetch");
     if (raw === "websearch") return toolTimelineText("actionWebSearch");
     if (raw === "operate") return toolTimelineText("actionOperate");
+    if (raw.startsWith("browser_")) return toolTimelineText("actionBrowser");
     if (raw === "windows") return toolTimelineText("actionWindows");
     if (raw === "get_tool") return toolTimelineText("actionGetTool");
     if (raw === "automation") return toolTimelineText("actionAutomation");
