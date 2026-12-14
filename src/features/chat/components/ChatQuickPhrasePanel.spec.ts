@@ -82,12 +82,15 @@ describe("快捷短语面板", () => {
     expect(SFC_SOURCE).not.toContain("data-quick-phrase-name");
   });
 
-  it("控件统一 sm 档：正文 text-sm、输入 textarea-sm、按钮 btn-sm", async () => {
-    expect(SFC_SOURCE).toContain("textarea-sm");
-    expect(SFC_SOURCE).toContain("btn-sm");
-    expect(SFC_SOURCE).toContain("text-sm");
+  it("文本框与主输入框同档：不用 DaisyUI 的 textarea-sm（它把字号压到 12px）", async () => {
+    // `.textarea` 的 font-size 取 max(--font-size, --font-size-min)，而 `.textarea-sm`
+    // 把 --font-size-min 设成 .75rem，实测比主输入框小一档，所以这里不写尺寸变体。
+    expect(SFC_SOURCE).not.toContain("textarea-sm");
     expect(SFC_SOURCE).not.toContain("textarea-xs");
-    expect(SFC_SOURCE).not.toContain("btn-xs");
+    expect(SFC_SOURCE).toContain("leading-6");
+    // 表单按钮同理：`.btn-sm` 的 --fontsize 是 .75rem，比默认档还小。
+    expect(SFC_SOURCE).not.toContain("btn-primary btn-sm");
+    expect(SFC_SOURCE).toContain("btn btn-primary");
   });
 
   it("SSR 默认不展开表单：表单只在点了新增或编辑之后出现", async () => {

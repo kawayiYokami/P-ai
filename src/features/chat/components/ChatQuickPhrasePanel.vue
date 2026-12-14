@@ -18,27 +18,27 @@
       <textarea
         v-model="formPrompt"
         rows="2"
-        class="textarea textarea-sm w-80 max-w-full resize-none"
+        class="textarea w-80 max-w-full resize-none leading-6"
         data-quick-phrase-prompt
         :placeholder="t('chat.quickPhrases.promptPlaceholder')"
       />
       <div class="flex items-center gap-1.5">
         <button
           type="submit"
-          class="btn btn-primary btn-sm"
+          class="btn btn-primary"
           data-quick-phrase-save
           :disabled="!formPrompt.trim()"
         >{{ t("chat.quickPhrases.save") }}</button>
         <button
           type="button"
-          class="btn btn-ghost btn-sm"
+          class="btn btn-ghost"
           data-quick-phrase-cancel
           @click="closeForm"
         >{{ t("chat.quickPhrases.cancel") }}</button>
         <button
           v-if="editingId"
           type="button"
-          class="btn btn-ghost btn-sm ml-auto text-error"
+          class="btn btn-ghost ml-auto text-error"
           data-quick-phrase-delete
           @click="removeEditing"
         >{{ t("chat.quickPhrases.delete") }}</button>
