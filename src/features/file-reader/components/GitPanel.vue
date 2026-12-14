@@ -226,7 +226,7 @@
               @click="toggleBranchPicker"
             >
               <AppIcon name="git-branch" class="h-4 w-4 shrink-0 opacity-70" />
-              <span class="min-w-0 max-w-28 truncate">{{ currentBranch || t('gitPanel.detachedHead') }}</span>
+              <span class="min-w-0 max-w-28 truncate">{{ displayBranch || t('gitPanel.detachedHead') }}</span>
               <AppIcon name="chevron-up" class="h-3 w-3 shrink-0 opacity-50" :class="{ 'rotate-180': !branchPickerOpen }" />
             </button>
             <!-- 分支切换下拉（absolute 相对折叠条）：分组头为树根 + 分支子节点 -->
@@ -747,6 +747,7 @@ const {
   releasePanel,
   rememberRepoRoot,
   readRememberedRepoRoot,
+  setSessionKey,
 } = useWorkspaceGitStatus();
 
 // 当前仓库名（仓库栏折叠条标题）：repoRoot 最后一段
@@ -758,6 +759,18 @@ const currentRepoName = computed(() => {
 
 // ==================== 数据 ====================
 const branches = ref<GitPanelBranchEntry[]>([]);
+
+/**
+ * 折叠条上显示的分支名。
+ *
+ * 优先用分支列表里带 HEAD 标记的那条：`git for-each-ref %(HEAD)` 就是「现在检出的是谁」，
+ * 与下拉里「当前」标记同源；status 那份 `currentBranch` 只在状态刷新过才更新，
+ * 外部切分支（命令行 / IDE）后可能还停在上一个分支上，两处说法就会打架。
+ */
+const displayBranch = computed(() => {
+  const listed = branches.value.find((branch) => !branch.isRemote && branch.isCurrent);
+  return listed?.name || currentBranch.value;
+});
 const remotes = ref<GitPanelRemoteEntry[]>([]);
 const stashList = ref<GitPanelStashEntry[]>([]);
 const logEntries = ref<GitPanelLogEntry[]>([]);
@@ -1431,8 +1444,11 @@ function selectGitTab(key: string) {
 // 分支下拉展开时才加载分支/远程数据（提交页底部的分支按钮也能用）
 function toggleBranchPicker() {
   branchPickerOpen.value = !branchPickerOpen.value;
-  if (branchPickerOpen.value && !branchesLoaded.value) {
-    void Promise.all([loadBranches(), loadRemotes()]);
+  if (branchPickerOpen.value) {
+    // 每次展开都重新拉：分支可能在命令行、其他工作树或本面板里变过，
+    // 缓存一份列表会让「当前」标记停在上一个分支上（工具条已经是新分支）。
+    // 状态也一起刷，让工具条那份 currentBranch 跟上列表里的 HEAD。
+    void Promise.all([loadStatus(true), loadBranches(true), loadRemotes()]);
   }
 }
 
@@ -1662,7 +1678,8 @@ async function runCheckoutBranch(name: string) {
     },
   );
   if (ok) {
-    await loadHistory(true);
+    // 分支列表要跟着换：不刷新的话下拉里的「当前」还停在刚切走的那个分支上。
+    await Promise.all([loadBranches(true), loadHistory(true)]);
   }
 }
 
@@ -2129,6 +2146,8 @@ onMounted(() => {
     relativeNowTick.value = Date.now();
   }, 60_000);
   // 声明面板占用：仓库根由面板控制，并让共享状态源开启仓库监听
+  // 会话归属先登记：仓库监听按会话注册，后端只向当前订阅的会话推事件
+  setSessionKey(props.sessionKey);
   acquirePanel();
   unlistenExternalChange = onExternalChange(handleExternalChange);
   window.addEventListener("focus", handleWindowFocusRefresh);
@@ -2146,6 +2165,8 @@ watch(
     if (nextSessionKey !== prevSessionKey) {
       restoreGitTab();
       restoreChangesViewMode();
+      // 会话换了，监听归属也要换：后端按会话键把事件定向到当前打开的这个会话
+      setSessionKey(nextSessionKey);
     }
     const workspaceChanged = normalizeRepoPath(nextWorkspace) !== normalizeRepoPath(prevWorkspace);
     const sessionRootChanged = normalizeRepoPath(nextSessionRoot) !== normalizeRepoPath(prevSessionRoot);
