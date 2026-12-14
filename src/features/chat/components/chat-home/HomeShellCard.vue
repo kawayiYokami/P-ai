@@ -3,8 +3,8 @@
     :col-span="colSpan"
     :row-span="rowSpan"
     tone="success"
-    icon="square-terminal"
-    :label="t('chat.homePanel.shellLabel')"
+    :icon="urlItems.length ? 'server' : 'square-terminal'"
+    :label="urlItems.length ? t('chat.homePanel.serverLabel') : t('chat.homePanel.shellLabel')"
   >
     <template #trailing>
       <button

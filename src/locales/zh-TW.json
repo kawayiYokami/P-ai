@@ -2083,6 +2083,7 @@
       "openChangesTitle": "開啟全部變更",
       "switchBranchTitle": "切換分支（目前 {name}）",
       "shellLabel": "終端",
+      "serverLabel": "伺服器",
       "automationLabel": "自動化",
       "shellInterrupt": "打斷",
       "shellUrlOpenFailed": "開啟 {target} 失敗",

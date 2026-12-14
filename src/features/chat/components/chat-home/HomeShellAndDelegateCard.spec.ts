@@ -74,6 +74,8 @@ describe("HomeShellCard", () => {
     const starterIdx = html.indexOf("桑多涅");
     const timerIdx = html.indexOf("01:15");
 
+    expect(html).toContain("服务器");
+    expect(html).not.toContain("终端");
     expect(stopIdx).toBeGreaterThan(-1);
     expect(urlIdx).toBeGreaterThan(stopIdx);
     expect(starterIdx).toBeGreaterThan(urlIdx);

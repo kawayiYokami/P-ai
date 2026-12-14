@@ -2088,6 +2088,7 @@
       "openChangesTitle": "打开全部变更",
       "switchBranchTitle": "切换分支（当前 {name}）",
       "shellLabel": "终端",
+      "serverLabel": "服务器",
       "automationLabel": "自动化",
       "shellInterrupt": "打断",
       "shellUrlOpenFailed": "打开 {target} 失败",

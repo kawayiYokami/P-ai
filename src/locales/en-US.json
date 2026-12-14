@@ -1942,6 +1942,7 @@
       "openChangesTitle": "Open all changes",
       "switchBranchTitle": "Switch branch (currently {name})",
       "shellLabel": "Terminal",
+      "serverLabel": "Server",
       "automationLabel": "Automation",
       "shellInterrupt": "Interrupt",
       "shellUrlOpenFailed": "Could not open {target}",
