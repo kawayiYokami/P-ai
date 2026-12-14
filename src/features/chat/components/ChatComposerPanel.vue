@@ -277,6 +277,7 @@
                   @create="handleCreateQuickPhrase"
                   @update="handleUpdateQuickPhrase"
                   @remove="handleRemoveQuickPhrase"
+                  @request-input-focus="focusChatInputAtEnd"
                 />
               </div>
             </Transition>
@@ -1532,8 +1533,14 @@ function toggleQuickPhrasePanel() {
 function moveQuickPhraseFocus(delta: number) {
   const total = quickPhrases.value.length;
   if (total === 0) return;
-  const next = quickPhraseFocusIndex.value + delta;
-  quickPhraseFocusIndex.value = Math.max(0, Math.min(total - 1, next));
+  // 到头绕回去：只有两条时，↑ 从第一条也能到第二条，不用先往下走。
+  const current = Math.max(0, Math.min(total - 1, quickPhraseFocusIndex.value));
+  quickPhraseFocusIndex.value = (current + delta + total) % total;
+  nextTick(() => {
+    document
+      .querySelector<HTMLElement>(`[data-quick-phrase-option-index="${quickPhraseFocusIndex.value}"]`)
+      ?.scrollIntoView({ block: "nearest" });
+  });
 }
 
 /** 选中一条：按旧语义拼进输入框（已有文本时空行续一段），光标落到末尾。 */
@@ -1572,6 +1579,17 @@ async function handleRemoveQuickPhrase(id: string) {
   await removeQuickPhrase(id);
   const total = quickPhrases.value.length;
   quickPhraseFocusIndex.value = total > 0 ? Math.min(quickPhraseFocusIndex.value, total - 1) : -1;
+}
+
+/** 表单收起后把焦点交回输入框：接着按上下键还能选，Enter 直接插入。 */
+function focusChatInputAtEnd() {
+  nextTick(() => {
+    const el = chatInputRef.value;
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    const end = el.value.length;
+    el.setSelectionRange(end, end);
+  });
 }
 
 function closeMentionPanel() {
@@ -2108,6 +2126,37 @@ function handleSendChat() {
 
 function handleWindowKeydown(event: KeyboardEvent) {
   if (event.defaultPrevented || event.isComposing || event.repeat) return;
+  // 快捷短语面板的键盘导航挂在窗口上：用鼠标点过某一项、或刚关掉表单让焦点落回 body 之后，
+  // 上下键与 Enter 仍要能选，不能只有「焦点恰好在输入框里」才响应。
+  // 面板表单里打字时除外——那里的上下键与 Enter 属于编辑内容。
+  if (quickPhrasePanelOpen.value) {
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (!target?.closest("[data-quick-phrase-form]")) {
+      if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+        event.preventDefault();
+        moveQuickPhraseFocus(event.key === "ArrowUp" ? -1 : 1);
+        return;
+      }
+      if (event.key === "Enter" && !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey) {
+        event.preventDefault();
+        selectQuickPhraseByIndex(quickPhraseFocusIndex.value);
+        return;
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closeQuickPhrasePanel();
+        focusChatInputAtEnd();
+        return;
+      }
+      // 点过列表项之后焦点在面板里的按钮上，Tab 也要能关面板，而不是把焦点一路 tab 出去。
+      if (event.key === "Tab" && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        event.preventDefault();
+        closeQuickPhrasePanel();
+        focusChatInputAtEnd();
+        return;
+      }
+    }
+  }
   if (event.key !== "Tab" || !event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
   if (!planModeToggleAllowed.value) return;
   const activeElement = document.activeElement;

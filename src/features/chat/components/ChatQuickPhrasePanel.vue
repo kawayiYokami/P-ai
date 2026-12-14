@@ -16,6 +16,7 @@
       @submit.prevent="submitForm"
     >
       <textarea
+        ref="formPromptRef"
         v-model="formPrompt"
         rows="2"
         class="textarea w-80 max-w-full resize-none leading-6"
@@ -33,7 +34,7 @@
           type="button"
           class="btn btn-ghost"
           data-quick-phrase-cancel
-          @click="closeForm"
+          @click="cancelForm"
         >{{ t("chat.quickPhrases.cancel") }}</button>
         <button
           v-if="editingId"
@@ -96,7 +97,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import type { QuickPhrase, QuickPhraseDraft } from "../composables/use-chat-quick-phrases";
@@ -124,6 +125,7 @@ const emit = defineEmits<{
   (event: "create", draft: QuickPhraseDraft): void;
   (event: "update", payload: { id: string } & QuickPhraseDraft): void;
   (event: "remove", id: string): void;
+  (event: "requestInputFocus"): void;
 }>();
 
 const { t } = useI18n();
@@ -132,14 +134,20 @@ const editingId = ref("");
 const editingName = ref("");
 const creating = ref(false);
 const formPrompt = ref("");
+const formPromptRef = ref<HTMLTextAreaElement | null>(null);
 
 const formOpen = computed(() => creating.value || Boolean(editingId.value));
+
+function focusFormPrompt() {
+  nextTick(() => formPromptRef.value?.focus());
+}
 
 function startCreate() {
   editingId.value = "";
   editingName.value = "";
   creating.value = true;
   formPrompt.value = "";
+  focusFormPrompt();
 }
 
 function startEdit(item: QuickPhrase) {
@@ -147,6 +155,7 @@ function startEdit(item: QuickPhrase) {
   editingId.value = item.id;
   editingName.value = item.name;
   formPrompt.value = item.prompt;
+  focusFormPrompt();
 }
 
 function closeForm() {
@@ -166,12 +175,20 @@ function submitForm() {
     emit("create", draft);
   }
   closeForm();
+  // 表单收起后焦点交回输入框：接着就能上下选、Enter 插入。
+  emit("requestInputFocus");
 }
 
 function removeEditing() {
   const id = editingId.value;
   closeForm();
   if (id) emit("remove", id);
+  emit("requestInputFocus");
+}
+
+function cancelForm() {
+  closeForm();
+  emit("requestInputFocus");
 }
 
 defineExpose({ startCreate, startEdit, closeForm });
