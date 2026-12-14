@@ -162,7 +162,7 @@ async function mountCard(
       const trigger = container.querySelector<HTMLElement>("[data-model-select] button");
       if (!trigger) throw new Error("model picker trigger not found");
       // 面板已经开着时不要再点触发器：那一下是切换，会把它关掉
-      if (!document.querySelector("[class*='z-1200']")) {
+      if (!document.querySelector("ul.menu")) {
         trigger.click();
         await nextTick();
         await nextTick();
