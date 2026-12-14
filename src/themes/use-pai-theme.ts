@@ -178,10 +178,18 @@ function onSystemThemeApplied(event: Event): void {  const detail = (event as Cu
   themeMode.value = detail;
 }
 
+/** 别的窗口切了皮肤主题：localStorage 的 storage 事件只在其它窗口触发，这里跟上。 */
+function onThemeStorageChanged(event: StorageEvent): void {
+  if (event.key !== null && event.key !== ACTIVE_KEY) return;
+  const next = readActiveThemeId();
+  if (activeThemeId.value !== next) activeThemeId.value = next;
+}
+
 /** 引导：落一次主题状态、装明暗监听、拉一次自定义主题。各窗口入口 import 即执行。 */
 export function bootstrapPaiThemes(): void {
   if (typeof window !== "undefined") {
     window.addEventListener(THEME_APPLIED_EVENT, onSystemThemeApplied);
+    window.addEventListener("storage", onThemeStorageChanged);
   }
   applyTheme();
   if (!customThemesLoaded) {

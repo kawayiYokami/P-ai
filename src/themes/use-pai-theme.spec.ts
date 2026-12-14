@@ -51,6 +51,22 @@ describe("主题框架", () => {
     expect(root.hasAttribute("data-pai-theme-mode")).toBe(false);
   });
 
+  it("别的窗口切走皮肤时，storage 事件同步清掉本窗口的皮肤作用域", async () => {
+    const { setActiveTheme, activeThemeId } = await loadThemeModule();
+    setActiveTheme("scholar");
+    await nextTick();
+    expect(root.dataset.paiTheme).toBe("scholar");
+
+    // 另一个窗口把皮肤主题取消（写空串），本窗口收到 storage 事件
+    localStorage.setItem("pai.theme.active", "");
+    window.dispatchEvent(new StorageEvent("storage", { key: "pai.theme.active", newValue: "" }));
+    await nextTick();
+
+    expect(activeThemeId.value).toBe("");
+    expect(root.hasAttribute("data-pai-theme")).toBe(false);
+    expect(root.hasAttribute("data-pai-theme-mode")).toBe(false);
+  });
+
   it("v1 的黑塔主题状态迁成学者主题，旧键随即清掉", async () => {
     localStorage.setItem("pai.herta.mode", "night");
     const { activeThemeId } = await loadThemeModule();
