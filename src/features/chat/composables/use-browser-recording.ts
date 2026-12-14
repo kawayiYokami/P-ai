@@ -7,12 +7,11 @@ import { browserCommandErrorText } from "../utils/browser-preview-tools";
  * GIF 录制的状态机：开始、停止、已录时长、产物路径。
  *
  * 口径：
- * - 命令名与返回字段集中在 `RECORDING_COMMANDS` / `readRecordingResult`，接口还在变，
- *   字段改了只动这两处。
- * - 已录时长优先取后端返回的 `duration_ms`；录制中按本地时钟走，只做给人看的进度，
- *   不参与任何判定。
- * - 前端不设 fps / 上限，全部交给后端默认值——这是画面质量与体积的权衡，
- *   前端多写一个数就是第二份真相。
+ * - 命令名与返回字段集中在 `RECORDING_COMMANDS` / `readRecordingStart` / `readRecordingResult`，
+ *   接口还在变，字段改了只动这几处。
+ * - 上限由后端在 start 时下发（`maxDurationMs`）：到点后**后端自己停抓帧、自己编码落盘**，
+ *   前端只负责到点停掉 ticker、发一次 stop 把产物取走。前端不写死任何秒数，0 表示上限未知。
+ * - 已录时长优先取后端返回的 `duration_ms`；录制中按本地时钟走，只做给人看的进度。
  */
 
 export type BrowserRecordingResult = {
@@ -24,6 +23,13 @@ export type BrowserRecordingResult = {
   truncated: boolean;
 };
 
+/** start 的返回值。`maxDurationMs = 0` 表示后端没给上限（旧接口只回字符串），此时不倒计时。 */
+export type BrowserRecordingStart = {
+  id: string;
+  maxDurationMs: number;
+  fps: number;
+};
+
 const RECORDING_COMMANDS = Object.freeze({
   start: "browser_recording_start",
   stop: "browser_recording_stop",
@@ -31,6 +37,28 @@ const RECORDING_COMMANDS = Object.freeze({
 
 /** 录制中每多久刷新一次已录时长。只影响数字跳动，不影响判定。 */
 const TICK_MS = 250;
+
+/**
+ * start 的回包：新接口是 `{ id, maxDurationMs, fps }`，旧接口是录制 id 字符串。
+ * 字符串按 id 认、上限留 0（未知 → 不倒计时自动停），等后端全量升级后这条兼容分支自然失效。
+ */
+function readRecordingStart(payload: unknown): BrowserRecordingStart {
+  if (typeof payload === "string") {
+    return { id: payload.trim(), maxDurationMs: 0, fps: 0 };
+  }
+  const source = (payload || {}) as {
+    id?: unknown;
+    maxDurationMs?: unknown;
+    max_duration_ms?: unknown;
+    fps?: unknown;
+  };
+  const limit = Number(source.maxDurationMs ?? source.max_duration_ms ?? 0);
+  return {
+    id: String(source.id ?? "").trim(),
+    maxDurationMs: Number.isFinite(limit) && limit > 0 ? limit : 0,
+    fps: Number(source.fps ?? 0) || 0,
+  };
+}
 
 function readRecordingResult(payload: unknown): BrowserRecordingResult {
   const source = (payload || {}) as {
@@ -71,13 +99,19 @@ export function useBrowserRecording(getConversationId: () => string | null) {
   const starting = ref(false);
   const stopping = ref(false);
   const elapsedMs = ref(0);
+  /** 后端下发的录制上限（毫秒）；0 表示未知，此时不倒计时自动停。 */
+  const maxDurationMs = ref(0);
   const errorText = ref("");
   const lastResult = shallowRef<BrowserRecordingResult | null>(null);
+  /** 最近一次产物是不是到点自动结束的：界面据此换一句提示。 */
+  const lastResultAutoStopped = ref(false);
 
   let ticker: ReturnType<typeof setInterval> | null = null;
   let startedAt = 0;
   /** 本次录制归属的会话 id；空串表示当前没有进行中的录制。 */
   let recordingConversationId = "";
+  /** 到点自动停只触发一次：ticker 每 250ms 一跳，不设标志会反复发 stop。 */
+  let autoStopFired = false;
 
   function resolveConversationId(): string {
     try {
@@ -100,8 +134,16 @@ export function useBrowserRecording(getConversationId: () => string | null) {
     stopTicker();
     startedAt = Date.now();
     elapsedMs.value = 0;
+    autoStopFired = false;
     ticker = setInterval(() => {
       elapsedMs.value = Date.now() - startedAt;
+      const limit = maxDurationMs.value;
+      if (limit <= 0 || autoStopFired) return;
+      if (elapsedMs.value < limit) return;
+      // 秒数停在限值上，不再往上涨；产物由这一次 stop 取走，只发一次。
+      autoStopFired = true;
+      elapsedMs.value = limit;
+      void stop(true);
     }, TICK_MS);
   }
 
@@ -113,7 +155,8 @@ export function useBrowserRecording(getConversationId: () => string | null) {
     starting.value = true;
     errorText.value = "";
     try {
-      const id = await invokeTauri<string>(RECORDING_COMMANDS.start, { conversationId });
+      const reply = await invokeTauri<unknown>(RECORDING_COMMANDS.start, { conversationId });
+      const info = readRecordingStart(reply);
       // 等待期间切了会话：这次录制属于旧会话，不认领进新会话状态，顺手停掉免得无人收尾地一直录。
       if (resolveConversationId() !== conversationId) {
         void invokeTauri(RECORDING_COMMANDS.stop, { conversationId }).catch(() => undefined);
@@ -121,7 +164,8 @@ export function useBrowserRecording(getConversationId: () => string | null) {
         return;
       }
       recordingConversationId = conversationId;
-      recordingId.value = String(id ?? "").trim() || "recording";
+      recordingId.value = info.id || "recording";
+      maxDurationMs.value = info.maxDurationMs;
       startTicker();
     } catch (error) {
       if (resolveConversationId() !== conversationId) return;
@@ -137,8 +181,11 @@ export function useBrowserRecording(getConversationId: () => string | null) {
    * 停止命令带的是录制开始时记下的会话 id（可能与当前会话不同）：那次录制确实在原会话上，
    * 停错会话等于没停。切会话后停掉的结果按迟到结果处理——不写状态、返回 null，
    * 调用方据此不会把旧会话的录制文件插进新会话的对话。
+   *
+   * `auto` 只在到点自动结束（ticker）时传 true，与手动停止共用这一条路径；
+   * 它只影响回执上的标记，不改变停法。
    */
-  async function stop(): Promise<BrowserRecordingResult | null> {
+  async function stop(auto = false): Promise<BrowserRecordingResult | null> {
     if (!recording.value || stopping.value) return null;
     const conversationId = recordingConversationId || resolveConversationId();
     stopping.value = true;
@@ -151,6 +198,8 @@ export function useBrowserRecording(getConversationId: () => string | null) {
       const result = readRecordingResult(reply);
       // 后端给了时长就以它为准：本地计时含了命令往返的零头。
       elapsedMs.value = result.durationMs || elapsedMs.value;
+      // 先写标记再写产物：观察 lastResult 的那一侧读到产物时标记已经就位。
+      lastResultAutoStopped.value = auto;
       lastResult.value = result;
       return result;
     } catch (error) {
@@ -184,8 +233,10 @@ export function useBrowserRecording(getConversationId: () => string | null) {
     starting,
     stopping,
     elapsedMs,
+    maxDurationMs,
     errorText,
     lastResult,
+    lastResultAutoStopped,
     start,
     stop,
   };

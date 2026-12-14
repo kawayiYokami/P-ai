@@ -42,7 +42,7 @@ pub use page::{
     CursorPoint, DocumentStamp, ElementRect, HoverElement, NavResult, PageSession, PickedElement,
     PickedElementDetails, ScrollOffset, ScrollResult, ViewportGeometry, ViewportScale,
 };
-pub use record::GifResult;
+pub use record::{GifResult, RecordingStarted, DEFAULT_FPS, MAX_DURATION_MS};
 pub use state::{BrowserStateSnapshot, StateSink, StateViewport};
 pub use stream::{
     ColorScheme, DeviceProfile, ScreenshotFrame, StreamGeneration, StreamMode, StreamViewport,

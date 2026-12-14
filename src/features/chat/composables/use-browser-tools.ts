@@ -1,4 +1,4 @@
-import { ref, shallowRef } from "vue";
+import { computed, ref, shallowRef } from "vue";
 import { invokeTauri } from "../../../services/tauri-api";
 import {
   BROWSER_CONSOLE_LINES,
@@ -9,6 +9,7 @@ import {
   formatSnapshotText,
   truncateToolText,
   type BrowserConsoleEntry,
+  type BrowserConsoleLevelFilter,
   type BrowserNetworkEntry,
   type BrowserSnapshotNode,
 } from "../utils/browser-preview-tools";
@@ -17,9 +18,11 @@ import {
  * 抽屉里四类「看」的能力：结构快照、控制台、网络、求值。
  *
  * 口径：
- * - 只出纯文本。这一层是给模型与排查用的，人看的是画面，不做花哨可视化。
+ * - 两份结果并存：原始结构（给抽屉按行渲染、按级别与状态码着色）与压好的文本
+ *   （拿不到结构时兜底，也方便整段复制）。渲染不读文本，文本不当作唯一数据源。
  * - 命令名与参数形状集中在 `TOOL_COMMANDS`，后端改字段只动这一处。
  * - 「拉过但没内容」与「还没拉过」分开记：否则抽屉一打开一片空白，用户会以为按钮没生效。
+ * - 控制台级别只是前端筛已拉到的条目，不改命令参数、不发新请求。
  */
 
 export type BrowserToolTab = "snapshot" | "console" | "network" | "eval";
@@ -65,8 +68,23 @@ export function useBrowserTools(getConversationId: () => string | null) {
   const loading = ref(false);
   const errorText = ref("");
   const evalExpression = ref("");
-  /** 最近一次求值的完整结果（可能很长，抽屉里只显示截断后的文本）。 */
+  /** 最近一次求值的完整结果（可能很长，抽屉里按行渲染并省略超长行）。 */
   const lastEvalValue = shallowRef<unknown>(null);
+  /** 原始结构：抽屉按行渲染的数据源，`texts` 只在拿不到结构时兜底。 */
+  const snapshotNodes = shallowRef<BrowserSnapshotNode[]>([]);
+  const consoleEntries = shallowRef<BrowserConsoleEntry[]>([]);
+  const networkEntries = shallowRef<BrowserNetworkEntry[]>([]);
+  /** 控制台级别筛选：只作用于已拉到的条目。 */
+  const consoleLevel = ref<BrowserConsoleLevelFilter>("all");
+
+  /** 按级别筛过的控制台条目；选中「全部」时原样给。 */
+  const visibleConsoleEntries = computed<BrowserConsoleEntry[]>(() => {
+    const filter = consoleLevel.value;
+    if (filter === "all") return consoleEntries.value;
+    return consoleEntries.value.filter(
+      (entry) => String(entry?.level ?? "").trim().toLowerCase() === filter,
+    );
+  });
 
   function resolveConversationId(): string {
     try {
@@ -76,11 +94,24 @@ export function useBrowserTools(getConversationId: () => string | null) {
     }
   }
 
+  /** 结构行只渲染对象条目；同一条过滤也用在文本兜底上，两处口径一致。 */
+  function readableNodes(nodes: BrowserSnapshotNode[] | null | undefined): BrowserSnapshotNode[] {
+    return Array.isArray(nodes) ? nodes.filter((node) => !!node && typeof node === "object") : [];
+  }
+
+  function readableEntries<T extends object>(entries: T[] | null | undefined): T[] {
+    return Array.isArray(entries) ? entries.filter((entry) => !!entry && typeof entry === "object") : [];
+  }
+
   async function fetchSnapshot(): Promise<string> {
     const conversationId = resolveConversationId();
     if (!conversationId) return "";
     const nodes = await invokeTauri<BrowserSnapshotNode[] | null>(TOOL_COMMANDS.snapshot, { conversationId });
-    return formatSnapshotText(nodes);
+    // 等待期间切了会话：旧会话的结构不落进新会话，原样返回空。
+    if (resolveConversationId() !== conversationId) return "";
+    const list = readableNodes(nodes);
+    snapshotNodes.value = list;
+    return formatSnapshotText(list);
   }
 
   async function fetchConsole(): Promise<string> {
@@ -91,7 +122,10 @@ export function useBrowserTools(getConversationId: () => string | null) {
       lines: BROWSER_CONSOLE_LINES,
       conversationId,
     });
-    return formatConsoleText(entries);
+    if (resolveConversationId() !== conversationId) return "";
+    const list = readableEntries(entries);
+    consoleEntries.value = list;
+    return formatConsoleText(list);
   }
 
   async function fetchNetwork(): Promise<string> {
@@ -101,7 +135,10 @@ export function useBrowserTools(getConversationId: () => string | null) {
       filter: NETWORK_FILTER_ALL,
       conversationId,
     });
-    return formatNetworkText(entries);
+    if (resolveConversationId() !== conversationId) return "";
+    const list = readableEntries(entries);
+    networkEntries.value = list;
+    return formatNetworkText(list);
   }
 
   async function fetchEval(): Promise<string> {
@@ -114,6 +151,14 @@ export function useBrowserTools(getConversationId: () => string | null) {
     if (resolveConversationId() !== conversationId) return "";
     lastEvalValue.value = value;
     return formatEvalText(value);
+  }
+
+  /** 没有会话、不发请求时把该 tab 的原始数据也一并清掉，免得旧会话的结构留在新会话里。 */
+  function clearRawOutput(target: BrowserToolTab): void {
+    if (target === "snapshot") snapshotNodes.value = [];
+    else if (target === "console") consoleEntries.value = [];
+    else if (target === "network") networkEntries.value = [];
+    else lastEvalValue.value = null;
   }
 
   /**
@@ -132,6 +177,7 @@ export function useBrowserTools(getConversationId: () => string | null) {
     const conversationId = resolveConversationId();
     if (!conversationId) {
       texts.value = { ...texts.value, [target]: "" };
+      clearRawOutput(target);
       errorText.value = "";
       return;
     }
@@ -173,6 +219,11 @@ export function useBrowserTools(getConversationId: () => string | null) {
     errorText,
     evalExpression,
     lastEvalValue,
+    snapshotNodes,
+    consoleEntries,
+    networkEntries,
+    consoleLevel,
+    visibleConsoleEntries,
     refresh,
     selectTab,
   };

@@ -39,7 +39,7 @@ const PAI_MCP_BASE_COMMON_TOOLS: [&str; 9] = [
     "pai_prompt",
 ];
 
-/// 共用组 + 浏览器工具面。浏览器七条直接取 `BROWSER_TOOL_NAMES` 同一份名单，
+/// 共用组 + 浏览器工具面。浏览器工具直接取 `BROWSER_TOOL_NAMES` 同一份名单，
 /// 队长与队员都能拿到；实例键解析在装配层按会话身份完成，这里只负责放行。
 fn pai_mcp_common_tools() -> Vec<&'static str> {
     let mut names = PAI_MCP_BASE_COMMON_TOOLS.to_vec();

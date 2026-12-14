@@ -383,7 +383,7 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
         prompt_rule_id: None,
         visible_in_permission_lists: false,
     },
-    // 内置浏览器工具面（7 条）：本地会话档，SystemExempt 不进人格权限名单；
+    // 内置浏览器工具面（9 条）：本地会话档，SystemExempt 不进人格权限名单；
     // 跨工具的选型/uid 生命周期/串行不变量共用一份 browser 规则块。
     // 远程联系人/委托/系统通知会话由 LocalConversation 档统一挡住。
     BuiltinToolPolicy { id: "browser_operate", permission_class: BuiltinToolPermissionClass::SystemExempt, runtime_scope: BuiltinToolRuntimeScope::LocalConversation, prompt_rule_id: Some("browser"), visible_in_permission_lists: false },
@@ -393,6 +393,8 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
     BuiltinToolPolicy { id: "browser_network", permission_class: BuiltinToolPermissionClass::SystemExempt, runtime_scope: BuiltinToolRuntimeScope::LocalConversation, prompt_rule_id: Some("browser"), visible_in_permission_lists: false },
     BuiltinToolPolicy { id: "browser_set_device", permission_class: BuiltinToolPermissionClass::SystemExempt, runtime_scope: BuiltinToolRuntimeScope::LocalConversation, prompt_rule_id: Some("browser"), visible_in_permission_lists: false },
     BuiltinToolPolicy { id: "browser_pick_element", permission_class: BuiltinToolPermissionClass::SystemExempt, runtime_scope: BuiltinToolRuntimeScope::LocalConversation, prompt_rule_id: Some("browser"), visible_in_permission_lists: false },
+    BuiltinToolPolicy { id: "browser_gif_start", permission_class: BuiltinToolPermissionClass::SystemExempt, runtime_scope: BuiltinToolRuntimeScope::LocalConversation, prompt_rule_id: Some("browser"), visible_in_permission_lists: false },
+    BuiltinToolPolicy { id: "browser_gif_stop", permission_class: BuiltinToolPermissionClass::SystemExempt, runtime_scope: BuiltinToolRuntimeScope::LocalConversation, prompt_rule_id: Some("browser"), visible_in_permission_lists: false },
 ];
 
 fn builtin_tool_policy(tool_id: &str) -> BuiltinToolPolicy {
@@ -601,9 +603,19 @@ mod builtin_tool_policy_tests {
 
     #[test]
     fn browser_tools_should_share_one_prompt_rule() {
-        // 7 条浏览器工具共用同一份跨工具规则块；漏挂一条就会让那条工具在提示词里失声。
+        // 浏览器工具共用同一份跨工具规则块；漏挂一条就会让那条工具在提示词里失声。
         let ids = builtin_tool_ids_for_prompt_rule("browser");
-        assert_eq!(ids.len(), 7, "browser 规则块应覆盖 7 条工具：{ids:?}");
+        assert_eq!(
+            ids.len(),
+            BROWSER_TOOL_NAMES.len(),
+            "browser 规则块应覆盖全部浏览器工具：{ids:?}"
+        );
         assert!(ids.iter().all(|id| id.starts_with("browser_")), "{ids:?}");
+        for name in BROWSER_TOOL_NAMES {
+            assert!(
+                ids.iter().any(|id| id == name),
+                "{name} 必须挂 browser 规则块：{ids:?}"
+            );
+        }
     }
 }

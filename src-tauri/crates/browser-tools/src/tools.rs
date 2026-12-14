@@ -1,11 +1,12 @@
-//! 内置浏览器工具面（最终 7 条）：一个脚本工具 + 五个「读了才知道下一步」的
-//! 观察工具 + 设备档 + 用户点选。只放纯数据：工具名、描述、JSON Schema。
+//! 内置浏览器工具面（最终 9 条）：一个脚本工具 + 四个「读了才知道下一步」的
+//! 观察工具 + 设备档 + 用户点选 + GIF 演示录制开始/结束。只放纯数据：工具名、
+//! 描述、JSON Schema。
 //!
 //! 不依赖主 crate，主 crate 负责适配成运行时类型；执行逻辑见 `tool_exec`。
 
 use serde_json::Value;
 
-/// 全部 browser 工具名（顺序按「执行 → 观察 → 会话态 → 人工参与」分组）。
+/// 全部 browser 工具名（顺序按「执行 → 观察 → 会话态 → 人工参与 → 演示」分组）。
 pub const BROWSER_TOOL_NAMES: &[&str] = &[
     "browser_operate",
     "browser_snapshot",
@@ -14,6 +15,8 @@ pub const BROWSER_TOOL_NAMES: &[&str] = &[
     "browser_network",
     "browser_set_device",
     "browser_pick_element",
+    "browser_gif_start",
+    "browser_gif_stop",
 ];
 
 /// 一条工具定义：名字、描述、参数 schema。
@@ -133,6 +136,14 @@ fn browser_tool_parts(name: &str) -> Option<(&'static str, Value)> {
                 "required": ["x", "y"]
             }),
         ),
+        "browser_gif_start" => (
+            "何时用：需要给用户看一段操作动画（菜单展开、表单填写、列表翻页等）且静态截图说不清时，先 browser_operate 把页面演到起点，再调本工具开始录，演完立刻 browser_gif_stop 取文件。何时不用：只是自己核对页面状态时用 screenshot 或 snapshot，不需要动画；用户要实时画面时让右侧浏览器面板保持打开，录制不是推流；已有一次录制在跑时不要再次 start（会被拒绝），先 stop 取走产物。代价：按固定 10fps 抓帧，页面越复杂每帧截图越慢，录制期间额外占用 CPU 与截图锁；最长 15 秒到点自动停止并由后端落盘，不能续录，更长的演示只能分段录；落盘后的产物仍要 browser_gif_stop 取走，只能取一次；同一实例同时只允许一路录制；录制中换设备档会被拒绝，页面尺寸变化的帧按尺寸不符丢弃。参数：无参数，传了其他键会被忽略。用户可见面：GIF 不会自动出现在对话或右侧面板里，录制本身也没有明显提示；要让用户看到动画，必须在 browser_gif_stop 后把回执路径写进正文，或让用户去浏览器面板打开文件。失败：回执「已在录制中」表示上一段还没停，先 browser_gif_stop；浏览器拉不起来会给出启动原因，按原文处理，不要不带新信息地反复重试。",
+            serde_json::json!({ "type": "object", "properties": {} }),
+        ),
+        "browser_gif_stop" => (
+            "何时用：一段演示动作演完后立即调用，取回 GIF 的本地路径、帧数、时长、字节数与截断标记；录满 15 秒时后端已自动停止并落盘，但仍要调本工具把文件取走（取一次就没了）。何时不用：没有调用过 browser_gif_start 时不要调（回执「当前没有进行中的录制」）；动作还没演完时不要提前 stop，半截动画没有可看性；只要一张静态图时用 browser_operate 的 screenshot，不要占用录制。代价：停录会等抓帧任务收尾并把全部帧编码成 GIF（默认 10fps、最多 150 帧），帧越多编码越久；到时自动收割时编码已在后台完成，本工具只负责取走产物。参数：无参数，传了其他键会被忽略。用户可见面：GIF 不会自动出现在对话或面板历史里，回执的 path 是本机绝对路径；要让用户看到文件就把 path 写进正文，不要只说「已录制完成」。失败：回执「当前没有进行中的录制」时先 browser_gif_start 再 stop，或产物已经被取走过一次；回执「录制没有抓到任何帧」通常是页面不可见或抓帧持续失败，确认面板打开后重录；编码失败会给出原因，重录一次仍失败就把原文告诉用户。",
+            serde_json::json!({ "type": "object", "properties": {} }),
+        ),
         _ => return None,
     };
     Some((description, parameters))
@@ -143,11 +154,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn browser_tool_names_are_pinned_to_seven() {
+    fn browser_tool_names_are_pinned_to_nine() {
+        // 7 → 9 只放行 browser_gif_start/stop：模型要自己产出演示动图，而录制按钮在
+        // 前端面板上，模型点不到；其余新能力仍进 browser_operate 脚本动作或观察工具参数。
         assert_eq!(
             BROWSER_TOOL_NAMES.len(),
-            7,
-            "工具面收缩为 7 条后禁止再增减；新增能力进 browser_operate 脚本动作或观察工具参数"
+            9,
+            "工具面固定为 9 条；除 GIF 演示录制外禁止再增减，新增能力进 browser_operate 脚本动作或观察工具参数"
         );
         assert_eq!(
             BROWSER_TOOL_NAMES,
@@ -159,7 +172,36 @@ mod tests {
                 "browser_network",
                 "browser_set_device",
                 "browser_pick_element",
+                "browser_gif_start",
+                "browser_gif_stop",
             ]
+        );
+    }
+
+    #[test]
+    fn gif_tools_should_pin_duration_single_recording_and_receipt() {
+        let empty_schema = serde_json::json!({ "type": "object", "properties": {} });
+
+        let start = browser_tool_spec("browser_gif_start").expect("gif start 必须存在");
+        assert_eq!(start.parameters, empty_schema, "GIF 开始不接受参数");
+        for token in ["15 秒", "不能续录", "只允许一路录制", "换设备档会被拒绝"] {
+            assert!(start.description.contains(token), "缺少「{token}」：{}", start.description);
+        }
+        assert!(
+            start.description.contains("不会自动出现在对话"),
+            "必须写明 GIF 不会自动展示：{}",
+            start.description
+        );
+
+        let stop = browser_tool_spec("browser_gif_stop").expect("gif stop 必须存在");
+        assert_eq!(stop.parameters, empty_schema, "GIF 停止不接受参数");
+        for token in ["path", "帧数", "时长", "字节数", "截断"] {
+            assert!(stop.description.contains(token), "回执字段缺少「{token}」：{}", stop.description);
+        }
+        assert!(
+            stop.description.contains("当前没有进行中的录制"),
+            "必须点名空录制的回执原文：{}",
+            stop.description
         );
     }
 

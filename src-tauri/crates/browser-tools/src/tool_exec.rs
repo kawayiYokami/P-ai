@@ -1,7 +1,8 @@
 //! 浏览器工具执行入口：主 crate 只做名称适配，真正的执行与回执整形都在这里。
 //!
-//! 覆盖最终工具面 7 条：`browser_operate` + 5 条观察工具 + `browser_set_device`
-//! + `browser_pick_element`。所有回包都是 `serde_json::Value`，不依赖主 crate 类型。
+//! 覆盖最终工具面 9 条：`browser_operate` + 4 条观察工具 + `browser_set_device`
+//! + `browser_pick_element` + `browser_gif_start` / `browser_gif_stop` 演示录制。
+//! 所有回包都是 `serde_json::Value`，不依赖主 crate 类型。
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -15,7 +16,8 @@ use serde_json::{json, Value};
 
 use crate::executor::run_script;
 use crate::host::{
-    profile_dir_from_screenshot_dir, LlmBrowserHost, MISSING_PROFILE_DIR_ERROR,
+    profile_dir_from_screenshot_dir, recording_dir_from_screenshot_dir, LlmBrowserHost,
+    MISSING_PROFILE_DIR_ERROR, MISSING_RECORDING_DIR_ERROR,
 };
 use crate::script::{parse_script, Action};
 
@@ -57,6 +59,8 @@ pub async fn execute_tool(
         "browser_network" => network(args, ctx).await,
         "browser_set_device" => set_device(args, ctx).await,
         "browser_pick_element" => pick_element(args, ctx).await,
+        "browser_gif_start" => gif_start(ctx).await,
+        "browser_gif_stop" => gif_stop(ctx).await,
         other => Err(format!(
             "未知浏览器工具：{other}\n下一步：按浏览器工具名单调用 browser_operate、browser_snapshot 等。"
         )),
@@ -284,6 +288,47 @@ fn pick_receipt(picked: llm_browser::PickedElement) -> Result<Value, String> {
         }
     }
     Ok(receipt)
+}
+
+/// 开始演示录制：产物目录与截图目录同级（`browser-recordings/`），参数固定走
+/// manager 默认值（10fps、最长 15 秒），本工具不接受帧率或时长入参。
+async fn gif_start(ctx: &ToolContext) -> Result<Value, String> {
+    let output_dir = recording_dir_from_screenshot_dir(ctx.screenshot_dir.as_deref())
+        .ok_or_else(|| MISSING_RECORDING_DIR_ERROR.to_string())?;
+    let key = instance_key(ctx)?;
+    let registry =
+        llm_browser::registry().ok_or_else(|| REGISTRY_NOT_INITIALIZED_ERROR.to_string())?;
+    let (manager, _page) = registry
+        .ensure_running_session(key)
+        .await
+        .map_err(ensure_running_error)?;
+    manager.touch_activity().await;
+    let started = manager
+        .start_recording(output_dir)
+        .await
+        .map_err(describe_error)?;
+    Ok(json!({
+        "recordingId": started.id,
+        "fps": started.fps,
+        "maxDurationMs": started.max_duration_ms,
+        "note": format!(
+            "从开始起最长 {}ms 到点自动停止并落盘；之后仍要调 browser_gif_stop 取文件（产物只交一次），并把 path 写进正文告诉用户。",
+            started.max_duration_ms
+        ),
+    }))
+}
+
+/// 停止录制并编码落盘。只读登记表，不拉起浏览器：没有实例就没有可停的录制。
+async fn gif_stop(ctx: &ToolContext) -> Result<Value, String> {
+    let key = instance_key(ctx)?;
+    let registry =
+        llm_browser::registry().ok_or_else(|| REGISTRY_NOT_INITIALIZED_ERROR.to_string())?;
+    let manager = registry.get(key).ok_or_else(|| {
+        "浏览器 GIF 录制停止失败：当前会话还没有浏览器实例，没有可停止的录制。\n下一步：先调 browser_gif_start 开始录制；只做页面操作不需要动画时不要调用本工具。".to_string()
+    })?;
+    manager.touch_activity().await;
+    let gif = manager.stop_recording().await.map_err(describe_error)?;
+    serde_json::to_value(&gif).map_err(receipt_serialize_error)
 }
 
 fn receipt_serialize_error(err: serde_json::Error) -> String {
@@ -600,7 +645,16 @@ fn cdp_error_next_step(method: &str) -> &'static str {
             "按 message 修正 url（必须带协议头，如 https://example.com）后重试；不要换 uid。"
         }
         "Emulation.setDeviceMetricsOverride" => {
-            "换一个档位重试一次；仍不生效把原因告诉用户，按当前截图尺寸继续。"
+            "若 message 指名录制中不能换档，先 browser_gif_stop 停止录制再切；否则换一个档位重试一次；仍不生效把原因告诉用户，按当前截图尺寸继续。"
+        }
+        "browser_recording_start" => {
+            "已有一次 GIF 录制在进行：先 browser_gif_stop 取走产物，再重新 browser_gif_start；同一实例不要并发开多路录制。"
+        }
+        "browser_recording_stop" => {
+            "当前没有进行中的录制：先 browser_gif_start 再 stop；页面操作不需要动画时不要调用 stop。"
+        }
+        "GIF 编码" => {
+            "重新录制一次（browser_gif_start → browser_gif_stop）；仍失败就把原因原文告诉用户。"
         }
         "Page.captureScreenshot" => {
             "先 browser_snapshot 确认页面仍在，再决定是否重试截图；不要连续抓帧。"
@@ -892,6 +946,54 @@ mod tests {
         assert!(err.contains("缺少会话附件目录"), "{err}");
         assert!(err.contains(".cpuprofile"), "{err}");
         assert!(err.contains("下一步："), "{err}");
+    }
+
+    #[test]
+    fn gif_start_rejects_missing_attachment_dir_before_launch() {
+        let err = futures_block_on(execute_tool(
+            "browser_gif_start",
+            &json!({}),
+            &ToolContext::default(),
+        ))
+        .unwrap_err();
+        assert!(err.contains("缺少会话附件目录"), "{err}");
+        assert!(err.contains(".gif"), "{err}");
+        assert!(err.contains("browser_gif_start") || err.contains("browser_operate"), "{err}");
+        assert!(err.contains("下一步："), "{err}");
+    }
+
+    #[test]
+    fn gif_stop_rejects_missing_instance_key_without_launch() {
+        let err = futures_block_on(execute_tool(
+            "browser_gif_stop",
+            &json!({}),
+            &ToolContext::default(),
+        ))
+        .unwrap_err();
+        assert!(err.contains("实例键"), "{err}");
+        assert!(err.contains("下一步："), "{err}");
+    }
+
+    #[test]
+    fn recording_cdp_failures_should_point_to_gif_stop_and_start() {
+        let start_busy = describe_error(BrowserError::Cdp {
+            method: "browser_recording_start".to_string(),
+            message: "已在录制中，请先停止当前录制".to_string(),
+        });
+        assert!(start_busy.contains("browser_gif_stop"), "{start_busy}");
+        assert!(start_busy.contains("browser_gif_start"), "{start_busy}");
+
+        let stop_empty = describe_error(BrowserError::Cdp {
+            method: "browser_recording_stop".to_string(),
+            message: "当前没有进行中的录制".to_string(),
+        });
+        assert!(stop_empty.contains("browser_gif_start"), "{stop_empty}");
+
+        let device_locked = describe_error(BrowserError::Cdp {
+            method: "Emulation.setDeviceMetricsOverride".to_string(),
+            message: "GIF 录制中不能换设备档，请先停止录制".to_string(),
+        });
+        assert!(device_locked.contains("browser_gif_stop"), "{device_locked}");
     }
 
     fn picked_element(

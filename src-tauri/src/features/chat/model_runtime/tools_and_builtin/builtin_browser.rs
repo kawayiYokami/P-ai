@@ -1,9 +1,11 @@
 // 内置浏览器工具面的 Tauri 侧薄壳：工具定义由 `browser-tools` crate 单源维护，
 // 调用一律转发给 `browser-tools::execute_tool`；本文件不再实现任何浏览器操作。
 //
-// 最终工具面 7 条：`browser_operate`（脚本）+ snapshot / inspect / console_logs /
-// network 四条观察工具 + set_device + pick_element。命令面（`features/browser.rs`）
-// 一条不删，前端面板、地址栏与录制按钮仍走 `#[tauri::command]`。
+// 最终工具面 9 条：`browser_operate`（脚本）+ snapshot / inspect / console_logs /
+// network 四条观察工具 + set_device + pick_element + `browser_gif_start` /
+// `browser_gif_stop` 两条演示录制（模型要自己产出演示动图，面板录制按钮它点不到）。
+// 命令面（`features/browser.rs`）一条不删，前端面板、地址栏与录制按钮仍走
+// `#[tauri::command]`。
 //
 // 可见性在 `tool_policy.rs` 的策略表里（本地会话档），本文件只管定义与转发。
 
@@ -118,17 +120,17 @@ mod builtin_browser_tests {
     use super::*;
 
     #[test]
-    fn definitions_cover_the_final_seven_names() {
-        assert_eq!(BROWSER_TOOL_NAMES.len(), 7);
+    fn definitions_cover_the_final_nine_names() {
+        assert_eq!(BROWSER_TOOL_NAMES.len(), 9);
         let definitions = browser_tool_definitions();
-        assert_eq!(definitions.len(), 7);
+        assert_eq!(definitions.len(), 9);
         let mut names: Vec<&str> = definitions
             .iter()
             .map(|definition| definition.name.as_str())
             .collect();
         names.sort_unstable();
         names.dedup();
-        assert_eq!(names.len(), 7, "工具名必须不重复");
+        assert_eq!(names.len(), 9, "工具名必须不重复");
         for definition in &definitions {
             assert!(
                 definition.description.contains("何时用")

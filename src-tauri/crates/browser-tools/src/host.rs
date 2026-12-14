@@ -26,14 +26,29 @@ use crate::tool_exec::{
 pub(crate) const MISSING_PROFILE_DIR_ERROR: &str =
     "无法执行 CPU 采样：缺少会话附件目录（conversation_id 缺失或不可用），无法落盘 .cpuprofile 文件。\n下一步：仅在已保存的本地对话中调用 profile start/stop；无需采样时删除脚本里的 profile 行后重试。";
 
-/// 从截图目录推导同级 `browser-profiles/`（生产环境落在 `downloads/browser-profiles/`）。
-pub(crate) fn profile_dir_from_screenshot_dir(screenshot_dir: Option<&Path>) -> Option<PathBuf> {
+/// `browser_gif_start` 缺会话附件目录时的统一拒绝文案。
+pub(crate) const MISSING_RECORDING_DIR_ERROR: &str =
+    "无法开始 GIF 录制：缺少会话附件目录（conversation_id 缺失或不可用），无法落盘 .gif 文件。\n下一步：仅在已保存的本地对话中录制演示动图；不需要录制就直接继续 browser_operate 脚本。";
+
+/// 从截图目录推导同级子目录（生产环境截图落在 `downloads/browser-screenshots/`，
+/// 采样与录制分别落在同一父目录下的兄弟目录）。
+fn sibling_dir_from_screenshot_dir(screenshot_dir: Option<&Path>, sibling: &str) -> Option<PathBuf> {
     let dir = screenshot_dir?;
     if dir.file_name().and_then(|name| name.to_str()) == Some("browser-screenshots") {
-        dir.parent().map(|parent| parent.join("browser-profiles"))
+        dir.parent().map(|parent| parent.join(sibling))
     } else {
-        Some(dir.join("browser-profiles"))
+        Some(dir.join(sibling))
     }
+}
+
+/// 从截图目录推导同级 `browser-profiles/`（生产环境落在 `downloads/browser-profiles/`）。
+pub(crate) fn profile_dir_from_screenshot_dir(screenshot_dir: Option<&Path>) -> Option<PathBuf> {
+    sibling_dir_from_screenshot_dir(screenshot_dir, "browser-profiles")
+}
+
+/// 从截图目录推导同级 `browser-recordings/`（生产环境落在 `downloads/browser-recordings/`）。
+pub(crate) fn recording_dir_from_screenshot_dir(screenshot_dir: Option<&Path>) -> Option<PathBuf> {
+    sibling_dir_from_screenshot_dir(screenshot_dir, "browser-recordings")
 }
 
 /// `text=` 定位到元素后临时打的标记；动作结束即清掉。
@@ -1016,6 +1031,26 @@ mod tests {
         assert_eq!(
             resolved.to_string_lossy().replace('\\', "/"),
             "E:/pai/chat/conversations/c1/downloads/browser-profiles"
+        );
+    }
+
+    #[test]
+    fn recording_dir_lives_under_downloads_sibling() {
+        assert!(recording_dir_from_screenshot_dir(None).is_none());
+        let prod = PathBuf::from("E:/pai/chat/conversations/c1/downloads/browser-screenshots");
+        let resolved = recording_dir_from_screenshot_dir(Some(&prod)).expect("应推导出目录");
+        assert_eq!(
+            resolved.to_string_lossy().replace('\\', "/"),
+            "E:/pai/chat/conversations/c1/downloads/browser-recordings"
+        );
+        // 非标准目录名（测试或调用方直接给目录）时落在自己下面，不做第三套推导。
+        let plain = PathBuf::from("E:/tmp/shots");
+        assert_eq!(
+            recording_dir_from_screenshot_dir(Some(&plain))
+                .expect("应推导出目录")
+                .to_string_lossy()
+                .replace('\\', "/"),
+            "E:/tmp/shots/browser-recordings"
         );
     }
 

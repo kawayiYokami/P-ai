@@ -182,6 +182,7 @@ import {
   formatRecordingDuration,
   recordingFileFromPath,
   useBrowserRecording,
+  type BrowserRecordingResult,
 } from "../../composables/use-browser-recording";
 import {
   buildAnnotationAttachments,
@@ -329,7 +330,10 @@ const {
   starting: recordingStarting,
   stopping: recordingStopping,
   elapsedMs: recordingElapsedMs,
+  maxDurationMs: recordingMaxDurationMs,
   errorText: recordingError,
+  lastResult: recordingResult,
+  lastResultAutoStopped: recordingAutoStopped,
   start: startRecording,
   stop: stopRecording,
 } = useBrowserRecording(() => props.conversationId);
@@ -604,8 +608,8 @@ function fileNameOf(path: string): string {
 }
 
 /**
- * 录制产物 → 对话。优先按路径读字节走附件通道；
- * 读不出来就退成一条指向文件的 `.md`（同一通道），并在提示行说清楚，不静默。
+ * 录制按钮只管 start / stop：产物插入对话交给下面观察 `recordingResult` 的唯一入口。
+ * 按钮自己再调一次 insertRecording 会让手动停止的那次插两遍。
  */
 async function handleToggleRecord(): Promise<void> {
   if (!recordingActive.value) {
@@ -613,28 +617,61 @@ async function handleToggleRecord(): Promise<void> {
     await startRecording();
     return;
   }
-  const result = await stopRecording();
-  if (!result) return;
-  if (result.truncated) {
-    recordingNotice.value = t("chat.browserPreview.recordingTruncated");
-  }
-  await insertRecording(result.path);
+  await stopRecording();
 }
 
+/**
+ * 录制产物的唯一插入入口。
+ *
+ * 手动停止与到点自动结束都会让 `lastResult` 出现一个新对象，插入只在这里发生；
+ * 去重按结果对象引用——每次 stop 都新造一个对象，同一件产物不会被两次 stop 各返回一遍，
+ * 时间戳近似在跨秒或同秒连录时都分不开。
+ * 后端把到点自动结束的产物放在「最近一次完成」槽位、只交一次，所以这里不需要额外轮询。
+ */
+let insertedRecording: BrowserRecordingResult | null = null;
+watch(recordingResult, (next) => {
+  if (!next || next === insertedRecording) return;
+  insertedRecording = next;
+  if (next.truncated) {
+    // 降帧是质量问题，比「为什么停了」更该先说。
+    recordingNotice.value = t("chat.browserPreview.recordingTruncated");
+  } else if (recordingAutoStopped.value) {
+    const limitMs = recordingMaxDurationMs.value || next.durationMs;
+    recordingNotice.value = t("chat.browserPreview.recordingAutoStopped", {
+      seconds: Math.max(1, Math.round(limitMs / 1000)),
+    });
+  }
+  void insertRecording(next.path);
+});
+
+/**
+ * 录制产物 → 对话。优先按路径读字节走附件通道；
+ * 读不出来就退成一条指向文件的 `.md`（同一通道），并在提示行说清楚，不静默。
+ *
+ * 读字节是异步的（GIF 可能几 MB），读的过程中用户可能切走会话：
+ * 发出前再核一次归属，避免把这一会话的录制插进另一会话的附件区。
+ */
 async function insertRecording(path: string): Promise<void> {
   const value = String(path || "").trim();
   if (!value) {
     recordingNotice.value = t("chat.browserPreview.recordingPathMissing");
     return;
   }
+  const ownerConversationId = props.conversationId;
+  const stillOwner = () => props.conversationId === ownerConversationId;
   const name = fileNameOf(value);
   try {
     const file = await recordingFileFromPath(value, name);
+    if (!stillOwner()) {
+      console.warn("[内置浏览器] 录制读字节期间已切会话，放弃插入", { conversationId: ownerConversationId });
+      return;
+    }
     emit("insertToChat", file);
     return;
   } catch (error) {
     console.warn("[内置浏览器] 录制文件读取失败，退回文件链接", { error });
   }
+  if (!stillOwner()) return;
   const link = `[${name}](${value})`;
   emit("insertToChat", textAttachmentFile(`${name}.md`, `${link}\n`, "text/markdown"));
   recordingNotice.value = t("chat.browserPreview.recordingLinkFallback");

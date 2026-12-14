@@ -26,13 +26,13 @@ pub const DEFAULT_FPS: u32 = 10;
 pub const MAX_FPS: u32 = 15;
 /// 默认最长时长。
 pub const DEFAULT_DURATION_MS: u64 = 15_000;
-/// 时长硬上限。
-pub const MAX_DURATION_MS: u64 = 30_000;
+/// 时长硬上限：与默认值同为 15 秒，演示动图到点自停、不支持续录。
+pub const MAX_DURATION_MS: u64 = 15_000;
 /// 时长下限：低于这个数录出来的东西没有可看性，多半是误传了秒当毫秒。
 pub const MIN_DURATION_MS: u64 = 500;
 /// 帧缓冲总字节上限（JPEG 原始帧字节）。超了开始隔帧丢弃，并把 truncated 置真。
 pub const MAX_BUFFER_BYTES: usize = 32 * 1024 * 1024;
-/// 帧数硬上限（与时长×帧率的自然上限对齐，防极端参数把内存撑爆）。
+/// 帧数硬上限：高于时长×帧率的自然上限（15s × 15fps = 225），防极端参数把内存撑爆。
 pub const MAX_FRAMES: usize = 450;
 
 pub fn clamp_fps(fps: Option<u32>) -> u32 {
@@ -223,6 +223,43 @@ pub struct RecordingState {
 }
 
 impl RecordingState {
+    /// 单测用：构造一段已到时的录制（带 `frames` 张可编码的小 JPEG，不再起抓帧任务），
+    /// 用来验证自动收割与完成槽位，不依赖真实浏览器。
+    #[cfg(test)]
+    pub(crate) fn finished_for_test(
+        id: String,
+        fps: u32,
+        output_dir: PathBuf,
+        frames: usize,
+    ) -> Self {
+        use image::{DynamicImage, ImageBuffer, Rgb};
+        let image = DynamicImage::ImageRgb8(ImageBuffer::from_pixel(4, 2, Rgb([200u8, 30, 30])));
+        let mut jpeg = Vec::new();
+        image
+            .write_to(
+                &mut std::io::Cursor::new(&mut jpeg),
+                image::ImageFormat::Jpeg,
+            )
+            .expect("测试 JPEG 应能编码");
+        let buffer = Arc::new(StdMutex::new(RecorderBuffer::new()));
+        {
+            let mut guard = buffer.lock().expect("测试缓冲锁不应中毒");
+            for index in 0..frames {
+                guard.push(jpeg.clone(), 4, 2, index as u64 * 100);
+            }
+        }
+        Self {
+            id,
+            fps,
+            output_dir,
+            started_at: Instant::now(),
+            stop: Arc::new(AtomicBool::new(true)),
+            finished: Arc::new(AtomicBool::new(true)),
+            buffer,
+            handle: None,
+        }
+    }
+
     /// 建状态并同拍起抓帧任务（缓冲/停止标志/任务句柄都在这里配齐）。
     pub(crate) fn spawn(
         page: Arc<PageSession>,
@@ -284,6 +321,16 @@ pub struct GifResult {
     pub skipped_frames: u32,
 }
 
+/// 开始录制回包：`id` 供停录对账与产物命名，`maxDurationMs` 与 `fps` 是本次实际
+/// 钳过的上限，前端据此显示倒计时，不必自己猜默认值。
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingStarted {
+    pub id: String,
+    pub max_duration_ms: u64,
+    pub fps: u32,
+}
+
 /// 起录制抓帧任务。节拍按时刻表走（第 n 帧目标时刻 = 起点 + n×interval），
 /// 抓帧耗时从间隔里扣，不叠加在 interval 之上——否则实际帧率会被抓帧耗时
 /// 稀释成名义值的一半。落后于时刻表就立刻补抓，不攒债。
@@ -334,7 +381,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn recording_started_should_serialize_camel_case_limits() {
+        let value = serde_json::to_value(RecordingStarted {
+            id: "rec-1".to_string(),
+            max_duration_ms: 15_000,
+            fps: 10,
+        })
+        .expect("开始回执应可序列化");
+        assert_eq!(value["id"], "rec-1");
+        assert_eq!(value["maxDurationMs"], 15_000);
+        assert_eq!(value["fps"], 10);
+        assert!(
+            value.get("max_duration_ms").is_none(),
+            "前端按 camelCase 读：{value}"
+        );
+    }
+
+    #[test]
     fn clamps_should_bound_fps_and_duration() {
+        // 演示录制口径：最长 15 秒，默认值就是上限，给更大的时长按 15 秒执行。
+        assert_eq!(MAX_DURATION_MS, 15_000);
+        assert_eq!(DEFAULT_DURATION_MS, MAX_DURATION_MS);
+
         assert_eq!(clamp_fps(None), DEFAULT_FPS);
         assert_eq!(clamp_fps(Some(0)), 1);
         assert_eq!(clamp_fps(Some(99)), MAX_FPS);

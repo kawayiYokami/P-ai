@@ -2,18 +2,18 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::json;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 use crate::discovery::discover;
 use crate::error::BrowserError;
 use crate::launch::{EngineProcess, LaunchOptions};
 use crate::page::PageSession;
-use crate::record::{self, GifResult, RecordingState};
+use crate::record::{self, GifResult, RecordingStarted, RecordingState};
 use crate::state::{BrowserStateSnapshot, StateSink, StateViewport, CURRENT_DPR};
 use crate::stream::{
     self, ColorScheme, DeviceProfile, ScreenshotFrame, StreamGeneration, StreamHandle,
@@ -24,6 +24,8 @@ use crate::transport::CdpConnection;
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
 const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
+/// 自动收割的唤醒余量：抓帧任务按时刻表在时长上限附近退出，留一点窗口让最后一帧入缓冲。
+const AUTO_HARVEST_MARGIN_MS: u64 = 300;
 /// 最后一个模型动作后多久回收实例：面板关了、模型也不再调用，进程不该常驻。
 /// 实例 = 进程，回收即实例消失；登录态留在 user-data-dir 里，下次调用现场拉起。
 const IDLE_TTL: Duration = Duration::from_secs(600);
@@ -140,8 +142,15 @@ pub struct BrowserManager {
     device: Mutex<DeviceProfile>,
     /// 当前明暗偏好。跟设备档同一层级记账，换档回包要带回给前端对账。
     color_scheme: Mutex<ColorScheme>,
-    /// 当前录制（没有在录是 None；已到时自停等取走的也在这里，停录时整体取出）。
-    recording: Mutex<Option<RecordingState>>,
+    /// 当前录制（没有在录是 None；已到时自停、等待自动收割的也在这里）。
+    /// 用 `Arc` 包一层是为了让延后收割任务只持有槽位本身，不必持有整个 manager。
+    recording: Arc<Mutex<Option<RecordingState>>>,
+    /// 最近一次到时自动收割完成的 GIF：没有活跃录制时由 `stop_recording` 取走，只能取一次。
+    completed_recording: Arc<Mutex<Option<GifResult>>>,
+    /// 自动收割已从槽位取走录制、正在编码。手动 stop 撞上这段时间时据此等产物。
+    recording_finishing: Arc<AtomicBool>,
+    /// 自动收割收尾（成功入槽或失败清槽）后唤醒等待中的手动 stop。
+    recording_finished: Arc<Notify>,
     /// 推流订阅者：键是窗口标签，值是最近一次心跳时间。
     ///
     /// `0 → 1` 起 screencast，`1 → 0` 立即停推流但保留进程与页面；
@@ -185,7 +194,10 @@ impl BrowserManager {
             stream_op: Mutex::new(()),
             device: Mutex::new(DeviceProfile::Desktop),
             color_scheme: Mutex::new(ColorScheme::Light),
-            recording: Mutex::new(None),
+            recording: Arc::new(Mutex::new(None)),
+            completed_recording: Arc::new(Mutex::new(None)),
+            recording_finishing: Arc::new(AtomicBool::new(false)),
+            recording_finished: Arc::new(Notify::new()),
             subscribers: Mutex::new(BTreeMap::new()),
             last_activity: Mutex::new(Instant::now()),
         }
@@ -822,31 +834,49 @@ impl BrowserManager {
         Ok(())
     }
 
-    /// 开始录制（默认参数：10fps、最长 15 秒）。返回录制 id 供停录对账与产物命名。
-    pub async fn start_recording(&self, output_dir: PathBuf) -> Result<String, BrowserError> {
+    /// 开始录制（默认参数：10fps、最长 15 秒）。回执带录制 id 与本次实际上限。
+    pub async fn start_recording(
+        &self,
+        output_dir: PathBuf,
+    ) -> Result<RecordingStarted, BrowserError> {
         self.start_recording_with_options(output_dir, None, None).await
     }
 
     /// 开始录制（可指定帧率/时长，均钳到硬上限内）。录制中重复开始直接拒绝。
+    ///
+    /// 到点后由本实例自己延后收割（见 [`Self::schedule_auto_harvest`]），不依赖外部 stop。
     pub async fn start_recording_with_options(
         &self,
         output_dir: PathBuf,
         fps: Option<u32>,
         duration_ms: Option<u64>,
-    ) -> Result<String, BrowserError> {
+    ) -> Result<RecordingStarted, BrowserError> {
         if self.is_recording().await {
             return Err(BrowserError::Cdp {
                 method: "browser_recording_start".to_string(),
                 message: "已在录制中，请先停止当前录制".to_string(),
             });
         }
-        // 上一段已到时自停但没人来停录取走：槽位清掉，帧丢弃并明说，不让用户以为还在录。
-        let stale = self.recording.lock().await.take();
+        // 上一段已到时自停：走自动收割同一路径落盘并放进完成槽位，不能像以前那样直接丢帧——
+        // 产物可能还等着晚一步的 stop 来取。
+        let stale = {
+            let mut slot = self.recording.lock().await;
+            if slot.as_ref().is_some_and(|current| current.is_active()) {
+                return Err(BrowserError::Cdp {
+                    method: "browser_recording_start".to_string(),
+                    message: "已在录制中，请先停止当前录制".to_string(),
+                });
+            }
+            slot.take()
+        };
         if let Some(stale) = stale {
-            log::warn!(
-                "[LLM 浏览器] 跳过 任务=新录制开始 原因=上一段录制已到时结束但未取走产物，帧缓冲丢弃 id={}",
-                stale.id
-            );
+            harvest_into_slot(
+                stale,
+                self.completed_recording.clone(),
+                self.recording_finishing.clone(),
+                self.recording_finished.clone(),
+            )
+            .await;
         }
         std::fs::create_dir_all(&output_dir).map_err(|err| BrowserError::Profile {
             reason: format!(
@@ -869,86 +899,89 @@ impl BrowserManager {
         );
         let state = RecordingState::spawn(page, id.clone(), fps, duration_ms, output_dir);
         // 起任务后复查一次槽位：并发的两次 start 只有第一个能占住，第二个当场停掉自己起的任务。
-        let mut slot = self.recording.lock().await;
-        if slot.as_ref().is_some_and(|current| current.is_active()) {
-            state.stop.store(true, Ordering::Release);
-            return Err(BrowserError::Cdp {
-                method: "browser_recording_start".to_string(),
-                message: "已在录制中，请先停止当前录制".to_string(),
-            });
+        {
+            let mut slot = self.recording.lock().await;
+            if slot.as_ref().is_some_and(|current| current.is_active()) {
+                state.stop.store(true, Ordering::Release);
+                return Err(BrowserError::Cdp {
+                    method: "browser_recording_start".to_string(),
+                    message: "已在录制中，请先停止当前录制".to_string(),
+                });
+            }
+            *slot = Some(state);
         }
-        *slot = Some(state);
+        self.schedule_auto_harvest(id.clone(), duration_ms);
         log::info!(
             "[LLM 浏览器] 开始 任务=GIF 录制 id={id} fps={fps} 最长毫秒={duration_ms}"
         );
-        Ok(id)
+        Ok(RecordingStarted {
+            id,
+            max_duration_ms: duration_ms,
+            fps,
+        })
     }
 
-    /// 停止录制并编码落盘，回产物信息。没有在录时明确报错，不回假路径。
+    /// 到点自动收割：睡到「实际钳过的时长 + 余量」后，从槽位取走同一段录制并按手动 stop
+    /// 的同一编码路径落盘。取槽前核对 id，避免误收同一实例上新开的那段录制。
+    fn schedule_auto_harvest(&self, recording_id: String, duration_ms: u64) {
+        let recording = self.recording.clone();
+        let completed = self.completed_recording.clone();
+        let finishing = self.recording_finishing.clone();
+        let finished_notify = self.recording_finished.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(
+                duration_ms.saturating_add(AUTO_HARVEST_MARGIN_MS),
+            ))
+            .await;
+            let state = {
+                let mut slot = recording.lock().await;
+                if !slot
+                    .as_ref()
+                    .is_some_and(|current| current.id == recording_id)
+                {
+                    return;
+                }
+                let Some(state) = slot.take() else {
+                    return;
+                };
+                finishing.store(true, Ordering::Release);
+                state
+            };
+            harvest_into_slot(state, completed, finishing, finished_notify).await;
+        });
+    }
+
+    /// 停止录制并编码落盘，回产物信息。
+    ///
+    /// 三条成功路径：手动抢到录制 → 当场编码返回；自动收割已经抢走并在编码 → 等它入完成
+    /// 槽位再取；没有活跃录制但自动产物还没被取 → 直接从完成槽位取。产物只能取一次。
     pub async fn stop_recording(&self) -> Result<GifResult, BrowserError> {
-        let mut state = self.recording.lock().await.take().ok_or_else(|| {
-            BrowserError::Cdp {
-                method: "browser_recording_stop".to_string(),
-                message: "当前没有进行中的录制".to_string(),
-            }
-        })?;
-        state.stop.store(true, Ordering::Release);
-        state.join().await;
-        let duration_ms = state.started_at.elapsed().as_millis() as u64;
-        let (frames, dimensions, truncated, skipped_frames) = {
-            let mut guard = state
-                .buffer
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            (
-                guard.take_frames(),
-                guard.dimensions(),
-                guard.truncated,
-                guard.skipped_frames,
-            )
-        };
-        let Some((width, height)) = dimensions else {
-            return Err(BrowserError::Cdp {
-                method: "browser_recording_stop".to_string(),
-                message: "录制没有抓到任何帧（页面可能不可见或抓帧持续失败）".to_string(),
-            });
-        };
-        if frames.is_empty() {
-            return Err(BrowserError::Cdp {
-                method: "browser_recording_stop".to_string(),
-                message: "录制没有抓到任何帧（页面可能不可见或抓帧持续失败）".to_string(),
-            });
+        let taken = self.recording.lock().await.take();
+        if let Some(state) = taken {
+            return finish_recording(state, GifFinishTrigger::Manual).await;
         }
-        let frame_count = frames.len();
-        let output_path = state.output_dir.join(format!("browser-{}.gif", state.id));
-        let default_delay_cs = record::delay_cs_for_fps(state.fps);
-        let encode_path = output_path.clone();
-        let bytes = tokio::task::spawn_blocking(move || {
-            record::encode_gif(&frames, width, height, default_delay_cs, &encode_path)
-        })
-        .await
-        .map_err(|err| BrowserError::Cdp {
-            method: "GIF 编码".to_string(),
-            message: format!("编码任务异常：{err}"),
-        })?
-        .map_err(|message| BrowserError::Cdp {
-            method: "GIF 编码".to_string(),
-            message,
-        })?;
-        log::info!(
-            "[LLM 浏览器] 完成 任务=GIF 录制 路径={} 帧数={frame_count} 字节={bytes} 截断={truncated} 丢弃={skipped_frames} 耗时毫秒={duration_ms}",
-            output_path.display()
-        );
-        Ok(GifResult {
-            path: output_path.display().to_string(),
-            bytes,
-            frames: frame_count,
-            duration_ms,
-            truncated,
-            fps: state.fps,
-            width,
-            height,
-            skipped_frames,
+        if let Some(gif) = self.completed_recording.lock().await.take() {
+            return Ok(gif);
+        }
+        if self.recording_finishing.load(Ordering::Acquire) {
+            while tokio::time::timeout(
+                Duration::from_secs(10),
+                self.recording_finished.notified(),
+            )
+            .await
+            .is_ok()
+            {
+                if let Some(gif) = self.completed_recording.lock().await.take() {
+                    return Ok(gif);
+                }
+                if !self.recording_finishing.load(Ordering::Acquire) {
+                    break;
+                }
+            }
+        }
+        Err(BrowserError::Cdp {
+            method: "browser_recording_stop".to_string(),
+            message: "当前没有进行中的录制".to_string(),
         })
     }
 
@@ -1158,6 +1191,115 @@ impl BrowserManager {
     }
 }
 
+/// 收尾来源，只影响成功日志里的 `触发=` 字段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GifFinishTrigger {
+    Manual,
+    Auto,
+}
+
+impl GifFinishTrigger {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Manual => "手动",
+            Self::Auto => "到时自动",
+        }
+    }
+}
+
+/// 收尾一段录制：停抓帧 → 等抓帧任务退出 → 编码落盘。
+/// 手动 stop 与到时自动收割共用这一份，编码路径只有这一处。
+async fn finish_recording(
+    mut state: RecordingState,
+    trigger: GifFinishTrigger,
+) -> Result<GifResult, BrowserError> {
+    state.stop.store(true, Ordering::Release);
+    state.join().await;
+    let duration_ms = state.started_at.elapsed().as_millis() as u64;
+    let (frames, dimensions, truncated, skipped_frames) = {
+        let mut guard = state
+            .buffer
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        (
+            guard.take_frames(),
+            guard.dimensions(),
+            guard.truncated,
+            guard.skipped_frames,
+        )
+    };
+    let Some((width, height)) = dimensions else {
+        return Err(BrowserError::Cdp {
+            method: "browser_recording_stop".to_string(),
+            message: "录制没有抓到任何帧（页面可能不可见或抓帧持续失败）".to_string(),
+        });
+    };
+    if frames.is_empty() {
+        return Err(BrowserError::Cdp {
+            method: "browser_recording_stop".to_string(),
+            message: "录制没有抓到任何帧（页面可能不可见或抓帧持续失败）".to_string(),
+        });
+    }
+    let frame_count = frames.len();
+    let output_path = state.output_dir.join(format!("browser-{}.gif", state.id));
+    let default_delay_cs = record::delay_cs_for_fps(state.fps);
+    let encode_path = output_path.clone();
+    let bytes = tokio::task::spawn_blocking(move || {
+        record::encode_gif(&frames, width, height, default_delay_cs, &encode_path)
+    })
+    .await
+    .map_err(|err| BrowserError::Cdp {
+        method: "GIF 编码".to_string(),
+        message: format!("编码任务异常：{err}"),
+    })?
+    .map_err(|message| BrowserError::Cdp {
+        method: "GIF 编码".to_string(),
+        message,
+    })?;
+    log::info!(
+        "[LLM 浏览器] 完成 任务=GIF 录制 路径={} 帧数={frame_count} 触发={} 字节={bytes} 截断={truncated} 丢弃={skipped_frames} 耗时毫秒={duration_ms}",
+        output_path.display(),
+        trigger.label()
+    );
+    Ok(GifResult {
+        path: output_path.display().to_string(),
+        bytes,
+        frames: frame_count,
+        duration_ms,
+        truncated,
+        fps: state.fps,
+        width,
+        height,
+        skipped_frames,
+    })
+}
+
+/// 自动收割入口：编码成功写入完成槽位；失败清槽位并留结构化日志，绝不让下一次 stop
+/// 取到空产物。收尾后唤醒可能正在等这次收割的手动 stop。
+async fn harvest_into_slot(
+    state: RecordingState,
+    completed: Arc<Mutex<Option<GifResult>>>,
+    finishing: Arc<AtomicBool>,
+    finished_notify: Arc<Notify>,
+) {
+    finishing.store(true, Ordering::Release);
+    match finish_recording(state, GifFinishTrigger::Auto).await {
+        Ok(gif) => {
+            *completed.lock().await = Some(gif);
+        }
+        Err(err) => {
+            completed.lock().await.take();
+            log::error!(
+                "[LLM 浏览器] 失败 任务=GIF 录制 触发={} 原因={err:?}",
+                GifFinishTrigger::Auto.label()
+            );
+        }
+    }
+    finishing.store(false, Ordering::Release);
+    finished_notify.notify_waiters();
+    finished_notify.notify_one();
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex as StdMutex;
@@ -1181,6 +1323,68 @@ mod tests {
             sink.lock().expect("快照缓冲").push(snapshot);
         }));
         (manager, captured)
+    }
+
+    #[tokio::test]
+    async fn auto_harvest_should_finish_recording_without_external_stop() {
+        let manager = BrowserManager::new(PathBuf::from("unused-profile"));
+        let output_dir = std::env::temp_dir().join(format!(
+            "pai-browser-auto-harvest-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .expect("系统时间应晚于 UNIX 纪元")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&output_dir).expect("测试输出目录应能创建");
+        let state = RecordingState::finished_for_test(
+            "rec-auto-test".to_string(),
+            record::DEFAULT_FPS,
+            output_dir.clone(),
+            3,
+        );
+        {
+            let mut slot = manager.recording.lock().await;
+            *slot = Some(state);
+        }
+        // 时长为 0：收割任务只需要等余量就动手，等价于「录制已到上限」。
+        manager.schedule_auto_harvest("rec-auto-test".to_string(), 0);
+
+        // 不调用 stop_recording 触发收尾，只等自动收割自己把产物放进完成槽位。
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            if manager.completed_recording.lock().await.is_some() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "到时自动收割未在 5 秒内完成"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+
+        let gif = manager
+            .stop_recording()
+            .await
+            .expect("自动收割后应能直接取到产物");
+        assert_eq!(gif.frames, 3);
+        assert!(
+            gif.path.ends_with("browser-rec-auto-test.gif"),
+            "产物应按录制 id 命名：{}",
+            gif.path
+        );
+        let bytes = std::fs::read(&gif.path).expect("GIF 产物应能读回");
+        assert_eq!(&bytes[0..6], b"GIF89a");
+
+        let again = manager
+            .stop_recording()
+            .await
+            .expect_err("产物只能取一次");
+        assert!(
+            again.to_string().contains("没有进行中的录制"),
+            "第二次取应报没有录制：{again}"
+        );
+        let _ = std::fs::remove_dir_all(&output_dir);
     }
 
     #[test]

@@ -340,12 +340,14 @@ async fn gif_recording_should_produce_playable_file() {
         .expect("启动背景动画失败");
 
     let output_dir = fixture.profile.join("recordings");
-    let id = fixture
+    let started = fixture
         .manager
         .start_recording_with_options(output_dir.clone(), Some(10), Some(2500))
         .await
         .expect("开始录制失败");
-    assert!(!id.is_empty());
+    assert!(!started.id.is_empty());
+    assert_eq!(started.fps, 10);
+    assert_eq!(started.max_duration_ms, 2500);
 
     // 录制中：重复开始拒绝、换档拒绝。
     let again = fixture

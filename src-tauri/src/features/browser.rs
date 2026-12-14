@@ -6,20 +6,19 @@
 
 use std::sync::Arc;
 
-use tauri::Manager as _;
 use uuid::Uuid;
 
 use llm_browser::{
     BrowserError, BrowserManager, BrowserRegistry, BrowserStateSnapshot, ClickResult, ColorScheme,
     ConsoleEntry, DeviceProfile, CheckResult, DialogResult, DragResult, FillResult, GifResult,
     HoverElement, HoverResult, InspectResult, KeyResult, NavResult, NetworkEntry,
-    NetworkResponseBody, PageSession, PickedElement, TypeSequentialResult, UploadResult,
-    WaitResult, SnapshotNode, StreamViewport,
+    NetworkResponseBody, PageSession, PickedElement, RecordingStarted, TypeSequentialResult,
+    UploadResult, WaitResult, SnapshotNode, StreamViewport,
 };
 
 use crate::{
-    enqueue_reminder_message, now_iso, runtime_log_warn, AppState, ChatMessage, MessagePart,
-    SYSTEM_PERSONA_ID,
+    conversation_downloads_dir_from_data_path, enqueue_reminder_message, now_iso,
+    runtime_log_warn, AppState, ChatMessage, MessagePart, SYSTEM_PERSONA_ID,
 };
 
 /// 截图帧事件名。受众声明见 `window-event-routing`。
@@ -702,27 +701,29 @@ pub async fn browser_file_upload(
 }
 
 /// 开始 GIF 录制（后端默认参数：10fps、最长 15 秒，帧率与上限不在前端另立一份）。
-/// 返回录制 id 字符串，前端只把它当「录制中」的状态标记。
+/// 回执给 `id` / `maxDurationMs` / `fps`；到点由后端自动收割落盘，面板倒计时按
+/// `maxDurationMs` 显示即可。
+///
+/// 落盘目录与模型侧（`browser_gif_start`）同一条：会话附件目录下的 `browser-recordings/`，
+/// 会话删除或压缩时跟着清掉。禁止落 `app_data_dir()`——那是 Tauri 宿主目录，不属于 PAI 数据根。
 #[tauri::command]
 pub async fn browser_recording_start(
-    app: tauri::AppHandle,
     state: tauri::State<'_, AppState>,
     conversation_id: String,
-) -> Result<String, BrowserCommandError> {
+) -> Result<RecordingStarted, BrowserCommandError> {
     let manager = manager_for_conversation(&state, &conversation_id)?;
     manager.touch_activity().await;
-    let output_dir = app
-        .path()
-        .app_data_dir()
+    let output_dir = conversation_downloads_dir_from_data_path(&state.data_path, &conversation_id)
         .map(|dir| dir.join("browser-recordings"))
         .map_err(|err| BrowserCommandError::Internal {
-            reason: format!("应用数据目录不可用：{err}"),
+            reason: format!("会话附件目录不可用：{err}"),
         })?;
     Ok(manager.start_recording(output_dir).await?)
 }
 
-/// 停止录制并编码落盘（应用数据目录下 `browser-recordings/`，文件名带时间戳不覆盖）。
+/// 停止录制并编码落盘（会话附件目录下 `browser-recordings/`，文件名带时间戳不覆盖）。
 /// 回包字段对前端录制状态机：path/bytes/frames/durationMs/truncated。
+/// 若录制已到时长上限、后端自动收割完成，本命令直接取走那份产物（只能取一次）。
 #[tauri::command]
 pub async fn browser_recording_stop(
     state: tauri::State<'_, AppState>,
