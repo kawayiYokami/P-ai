@@ -32,6 +32,35 @@ fn timer_test_stored(id: &str, run_at_utc: &str, cron: Option<&str>) -> TimerRec
 }
 
 #[test]
+fn timer_direct_message_should_stay_system_role_with_plain_text() {
+    // 写盘格式是 `role = system` + 系统人格署名 + 纯正文：模型侧靠
+    // `prompt_role_for_message` 的「system 一律按 user 注入」进场，
+    // 展示侧靠 `isSystemNoticeBlock` 认系统人格署名。这里锁住这个格式不被顺手改掉。
+    let mut record = timer_test_stored("9", "2026-03-01T01:00:00Z", None);
+    record.message = "站起来喝水".to_string();
+
+    let message = timer_build_direct_message(&record);
+
+    assert_eq!(message.role, "system");
+    assert_eq!(message.speaker_agent_id.as_deref(), Some(SYSTEM_PERSONA_ID));
+    assert_eq!(
+        message
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("messageKind"))
+            .and_then(serde_json::Value::as_str),
+        Some("timer_trigger")
+    );
+    let text = match message.parts.first() {
+        Some(MessagePart::Text { text, .. }) => text.clone(),
+        other => panic!("到点消息必须是纯文本，实际: {other:?}"),
+    };
+    assert!(!text.contains('<'), "正文不带标记包裹，实际: {text}");
+    assert!(text.contains("站起来喝水"), "实际: {text}");
+    assert!(text.contains("现在 "), "到点必须报时，实际: {text}");
+}
+
+#[test]
 fn timer_cron_should_advance_to_next_matching_local_time() {
     // 每天 09:00（本地）。起始 09:00 触发过一次后，下一次必须是「本地次日 09:00」。
     let run_at_utc = "2026-03-01T01:00:00Z";

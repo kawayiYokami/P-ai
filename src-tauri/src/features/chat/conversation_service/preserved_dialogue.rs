@@ -167,7 +167,7 @@ fn resolve_preserved_assistant_speaker<'a>(
 /// - 其余（普通用户与助手发言、团队汇报消息）一视同仁，只做结构降级与 1KiB 头尾保留，
 ///   团队汇报正文是队员真实汇报，不特殊处理、不压成一句。
 ///
-/// 定时任务触发消息（`task_trigger`）不走这里：它的 role 是 `system`，在
+/// 定时任务触发消息（`task_trigger` / 现行 `timer_trigger`）不走这里：它的 role 是 `system`，在
 /// `preserved_dialogue_message_line` 的 user/assistant 过滤处就被排除了。
 fn compact_preserved_message(message: &ChatMessage, rendered: &str) -> String {
     match preserved_message_kind(message) {

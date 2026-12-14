@@ -84,6 +84,20 @@ describe("ChatSystemNoticeItem", () => {
     });
   });
 
+  it("keeps legacy system messages readable and maps the retired task kind label", () => {
+    // 旧数据：role=system、正文是纯文本，展示必须照旧可读。
+    const legacy = systemBlock({
+      role: "system",
+      text: "定时提醒（现在 14:12）：站起来喝水",
+      providerMeta: { messageKind: "task_trigger" },
+    });
+    expect(parseSystemNoticeContent(legacy)).toEqual({
+      title: "",
+      body: "定时提醒（现在 14:12）：站起来喝水",
+    });
+    expect(systemNoticeKindI18nKey("task_trigger")).toBe("chat.systemNotice.kinds.timerTrigger");
+  });
+
   it("displays summary title directly on top row and avoids 2-level collapse when expanded", async () => {
     const foldedBlock = systemBlock({
       text: "<details>\n<summary>后台 shell 已完成</summary>\nid=bg-shell-1\nstatus=completed\n</details>",

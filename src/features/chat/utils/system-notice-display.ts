@@ -2,6 +2,8 @@ import type { ChatMessageBlock } from "../../../types/app";
 
 const SYSTEM_NOTICE_KIND_I18N_KEYS: Record<string, string> = {
   timer_trigger: "chat.systemNotice.kinds.timerTrigger",
+  // 旧任务系统（`task` 已被 `timer` 取代）留在历史里的触发消息，按同一语义降解展示。
+  task_trigger: "chat.systemNotice.kinds.timerTrigger",
   team_notice: "chat.systemNotice.kinds.teamNotice",
   browser_instance_notice: "chat.systemNotice.kinds.browserNotice",
   discussion_notice: "chat.systemNotice.kinds.discussionNotice",

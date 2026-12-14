@@ -975,6 +975,59 @@ mod summary_context_title_tests {
     }
 
     #[test]
+    fn system_persona_messages_should_always_take_user_role_in_model_context() {
+        // 系统人格说的话就是用户视角，判断依据只有「谁说的」，不按消息种类列白名单。
+        let timer = test_chat_message(
+            "timer",
+            "user",
+            Some(SYSTEM_PERSONA_ID),
+            "定时提醒（现在 14:12）：站起来喝水",
+            Some(serde_json::json!({ "messageKind": "timer_trigger" })),
+        );
+        assert_eq!(
+            prompt_role_for_message(&timer, "agent-a").as_deref(),
+            Some("user")
+        );
+
+        // 历史数据里仍有 role=system 的系统人格消息，同样要按 user 参与。
+        let legacy = test_chat_message(
+            "legacy",
+            "system",
+            Some(SYSTEM_PERSONA_ID),
+            "定时提醒（现在 14:12）：站起来喝水",
+            Some(serde_json::json!({ "messageKind": "timer_trigger" })),
+        );
+        assert_eq!(
+            prompt_role_for_message(&legacy, "agent-a").as_deref(),
+            Some("user")
+        );
+
+        // 系统消息没有「不注入」这一档：种类再新、再不是系统人格署名，也按 user 进上下文。
+        let future_kind = test_chat_message(
+            "future",
+            "system",
+            Some(SYSTEM_PERSONA_ID),
+            "以后新加的系统消息",
+            Some(serde_json::json!({ "messageKind": "some_future_kind" })),
+        );
+        assert_eq!(
+            prompt_role_for_message(&future_kind, "agent-a").as_deref(),
+            Some("user")
+        );
+
+        let foreign = test_chat_message("foreign", "system", Some("agent-a"), "外部系统消息", None);
+        assert_eq!(
+            prompt_role_for_message(&foreign, "agent-a").as_deref(),
+            Some("user"),
+            "系统消息不看署名，一律注入"
+        );
+
+        // 非系统角色的陌生角色（tool 等）仍然不进模型上下文，由工具链自行回放。
+        let tool = test_chat_message("tool", "tool", None, "工具回执", None);
+        assert_eq!(prompt_role_for_message(&tool, "agent-a"), None);
+    }
+
+    #[test]
     fn conversation_real_user_message_texts_should_skip_summary_context_and_system_user_messages() {
         let conversation = test_conversation(vec![
             test_chat_message(
@@ -2046,16 +2099,11 @@ fn prompt_role_for_message(message: &ChatMessage, current_agent_id: &str) -> Opt
         .as_deref()
         .map(str::trim)
         .unwrap_or("");
-    let message_kind = message
-        .provider_meta
-        .as_ref()
-        .and_then(|meta| meta.get("messageKind"))
-        .and_then(Value::as_str)
-        .map(str::trim);
-    if raw_role == "system"
-        && speaker_id == SYSTEM_PERSONA_ID
-        && (message_is_goal_continue(message) || message_kind == Some("task_trigger"))
-    {
+    // 系统消息一律注入模型上下文，没有例外：模型只认 user/assistant，
+    // 系统的声音必须借用户席位进场。这里不看消息种类、不看是谁署名——
+    // 种类会随功能改名漂移（`timer_trigger` 就这么丢过一次），白名单天生会漏。
+    // 系统人格署名的用户/助手消息同样按用户视角参与。
+    if raw_role == "system" || speaker_id == SYSTEM_PERSONA_ID {
         return Some("user".to_string());
     }
     if raw_role != "user" && raw_role != "assistant" {
