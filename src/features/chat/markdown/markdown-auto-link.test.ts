@@ -19,6 +19,30 @@ describe("Markdown 自动链接", () => {
     expect(findNextMarkdownAutoLink("<https://example.com 后文>", 0)).toBeNull();
   });
 
+  it("裸 URL 遇全角标点即止，不吞后面的中文正文", () => {
+    const input = "地址是 http://127.0.0.1:5173/，后端和首页都返回 200。";
+    const match = findNextMarkdownAutoLink(input, 0);
+    expect(match).toEqual({
+      start: 4,
+      end: 4 + "http://127.0.0.1:5173/".length,
+      href: "http://127.0.0.1:5173/",
+    });
+    expect(input.slice(match!.end, match!.end + 2)).toBe("，后");
+  });
+
+  it("裸 URL 尾部的半角句读留在正文里", () => {
+    expect(findNextMarkdownAutoLink("see https://example.com, and", 0)).toEqual({
+      start: 4,
+      end: 23,
+      href: "https://example.com",
+    });
+    expect(findNextMarkdownAutoLink("https://example.com.", 0)).toEqual({
+      start: 0,
+      end: 19,
+      href: "https://example.com",
+    });
+  });
+
   it("保留裸 URL 的既有自动链接行为，并允许尖括号目标包含右括号", () => {
     expect(findNextMarkdownAutoLink("见 https://example.com/a(b)，以及 <https://example.com/a(b)>", 0)).toEqual({
       start: 2,
