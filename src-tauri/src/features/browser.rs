@@ -12,8 +12,8 @@ use llm_browser::{
     BrowserError, BrowserManager, BrowserRegistry, BrowserStateSnapshot, ClickResult, ColorScheme,
     ConsoleEntry, DeviceProfile, CheckResult, DialogResult, DragResult, FillResult, GifResult,
     HoverElement, HoverResult, InspectResult, KeyResult, NavResult, NetworkEntry,
-    NetworkResponseBody, PageSession, PickedElement, RecordingStarted, TypeSequentialResult,
-    UploadResult, WaitResult, SnapshotNode, StreamViewport,
+    NetworkResponseBody, PageSession, PickedElement, RecordingStarted, ScreenshotFrame,
+    TypeSequentialResult, UploadResult, WaitResult, SnapshotNode, StreamViewport,
 };
 
 use crate::{
@@ -163,15 +163,16 @@ fn browser_registry() -> Result<Arc<BrowserRegistry>, BrowserCommandError> {
 }
 
 /// 会话 → 实例键：空会话 id 是调用错误；该会话不授浏览器工具时返回 `NotRunning`。
-fn conversation_instance_key(
-    state: &tauri::State<'_, AppState>,
+/// 只吃 `&AppState`：Web 侧的 JSON-RPC 没有 `tauri::State` 可借，两条入口共用这一份解析。
+fn conversation_instance_key_of(
+    state: &AppState,
     conversation_id: &str,
 ) -> Result<String, BrowserCommandError> {
     let conversation_id = conversation_id.trim();
     if conversation_id.is_empty() {
         return Err(BrowserCommandError::InvalidConversationId);
     }
-    crate::browser_instance_key_for_conversation(state.inner(), conversation_id)
+    crate::browser_instance_key_for_conversation(state, conversation_id)
         .ok_or(BrowserCommandError::NotRunning)
 }
 
@@ -180,7 +181,14 @@ fn manager_for_conversation(
     state: &tauri::State<'_, AppState>,
     conversation_id: &str,
 ) -> Result<Arc<BrowserManager>, BrowserCommandError> {
-    let key = conversation_instance_key(state, conversation_id)?;
+    manager_of_conversation(state.inner(), conversation_id)
+}
+
+fn manager_of_conversation(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<Arc<BrowserManager>, BrowserCommandError> {
+    let key = conversation_instance_key_of(state, conversation_id)?;
     browser_registry()?
         .get(&key)
         .ok_or(BrowserCommandError::NotRunning)
@@ -226,13 +234,22 @@ pub async fn browser_stream_start(
     state: tauri::State<'_, AppState>,
     conversation_id: String,
 ) -> Result<StreamViewport, BrowserCommandError> {
-    let manager = manager_for_conversation(&state, &conversation_id)?;
-    let viewport = manager
-        .subscribe(window.label(), move |frame| {
-            window_event_routing::emit_to_audience(&app, LLM_BROWSER_SCREENSHOT_EVENT, frame);
-        })
-        .await?;
-    Ok(viewport)
+    subscribe_stream(state.inner(), &conversation_id, window.label(), move |frame| {
+        window_event_routing::emit_to_audience(&app, LLM_BROWSER_SCREENSHOT_EVENT, frame);
+    })
+    .await
+}
+
+/// 订阅推流的唯一实现：订阅者身份由调用方给——桌面窗口是自己的窗口标签，
+/// Web 客户端是它那条侧边栏虚拟标签；帧的去向同样交给调用方。
+pub(crate) async fn subscribe_stream(
+    state: &AppState,
+    conversation_id: &str,
+    subscriber_id: &str,
+    on_frame: impl Fn(ScreenshotFrame) + Send + Sync + 'static,
+) -> Result<StreamViewport, BrowserCommandError> {
+    let manager = manager_of_conversation(state, conversation_id)?;
+    Ok(manager.subscribe(subscriber_id, on_frame).await?)
 }
 
 /// 换设备档（手机 / 平板 / 电脑）。同档直接返回当前值，什么都不做。
@@ -242,7 +259,16 @@ pub async fn browser_stream_set_device(
     conversation_id: String,
     device: DeviceProfile,
 ) -> Result<StreamViewport, BrowserCommandError> {
-    let manager = manager_for_conversation(&state, &conversation_id)?;
+    stream_set_device(state.inner(), &conversation_id, device).await
+}
+
+/// 换档的共用实现：Web 侧没有 `tauri::State`，只能走这个入口。
+pub(crate) async fn stream_set_device(
+    state: &AppState,
+    conversation_id: &str,
+    device: DeviceProfile,
+) -> Result<StreamViewport, BrowserCommandError> {
+    let manager = manager_of_conversation(state, conversation_id)?;
     manager.touch_activity().await;
     Ok(manager.set_device(device).await?)
 }
@@ -255,9 +281,18 @@ pub async fn browser_stream_stop(
     state: tauri::State<'_, AppState>,
     conversation_id: String,
 ) -> Result<(), BrowserCommandError> {
-    let key = conversation_instance_key(&state, &conversation_id)?;
+    stop_stream(state.inner(), &conversation_id, window.label()).await
+}
+
+/// 退订的共用实现；`subscriber_id` 与 [`subscribe_stream`] 传入的必须是同一身份。
+pub(crate) async fn stop_stream(
+    state: &AppState,
+    conversation_id: &str,
+    subscriber_id: &str,
+) -> Result<(), BrowserCommandError> {
+    let key = conversation_instance_key_of(state, conversation_id)?;
     if let Some(manager) = browser_registry()?.get(&key) {
-        manager.unsubscribe(window.label()).await;
+        manager.unsubscribe(subscriber_id).await;
     }
     Ok(())
 }
@@ -283,13 +318,21 @@ pub async fn browser_stream_heartbeat(
     window: tauri::Window,
     kind: BrowserHeartbeatKind,
 ) -> Result<BrowserHeartbeatResult, BrowserCommandError> {
+    Ok(heartbeat_stream(window.label(), kind).await)
+}
+
+/// 心跳的共用实现：`subscriber_id` 必须与订阅时用的一致。
+pub(crate) async fn heartbeat_stream(
+    subscriber_id: &str,
+    kind: BrowserHeartbeatKind,
+) -> BrowserHeartbeatResult {
     let Some(registry) = llm_browser::registry() else {
-        return Ok(BrowserHeartbeatResult { active: false });
+        return BrowserHeartbeatResult { active: false };
     };
     let mut subscribed: Option<Arc<BrowserManager>> = None;
     for manager in registry.managers() {
-        // 必须续到所有登记了该窗口的实例：可能有过期条目还没被维护清理。
-        if manager.touch_subscriber(window.label()).await && subscribed.is_none() {
+        // 必须续到所有登记了该订阅者的实例：可能有过期条目还没被维护清理。
+        if manager.touch_subscriber(subscriber_id).await && subscribed.is_none() {
             subscribed = Some(manager);
         }
     }
@@ -297,13 +340,13 @@ pub async fn browser_stream_heartbeat(
         if let Some(manager) = subscribed.as_ref() {
             manager.touch_activity().await;
         } else if let Some(manager) = registry.peek_most_recent() {
-            // 任何实例都没有该窗口的订阅时才兜底记活动，且不续命 LRU 顺序。
+            // 任何实例都没有该订阅者的记录时才兜底记活动，且不续命 LRU 顺序。
             manager.touch_activity().await;
         }
     }
-    Ok(BrowserHeartbeatResult {
+    BrowserHeartbeatResult {
         active: subscribed.is_some(),
-    })
+    }
 }
 
 /// 会话归档时关闭并移除它的浏览器实例；user-data-dir 保留，恢复会话后按需重新拉起。
@@ -483,7 +526,17 @@ pub async fn browser_set_device(
     device: DeviceProfile,
     color_scheme: Option<ColorScheme>,
 ) -> Result<StreamViewport, BrowserCommandError> {
-    let manager = manager_for_conversation(&state, &conversation_id)?;
+    stream_device_with_scheme(state.inner(), &conversation_id, device, color_scheme).await
+}
+
+/// 换档并同时下发明暗偏好；Web 侧没有 `tauri::State`，只能走这个入口。
+pub(crate) async fn stream_device_with_scheme(
+    state: &AppState,
+    conversation_id: &str,
+    device: DeviceProfile,
+    color_scheme: Option<ColorScheme>,
+) -> Result<StreamViewport, BrowserCommandError> {
+    let manager = manager_of_conversation(state, conversation_id)?;
     manager.touch_activity().await;
     Ok(manager.set_device_with_scheme(device, color_scheme).await?)
 }
