@@ -99,6 +99,13 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
         prompt_rule_id: Some("exec"),
         visible_in_permission_lists: false,
     },
+    // server 内部走后台 shell，但它是独立工具面（不是 exec 的参数），
+    // 因此与 exec 同样受人格权限控制，并使用自己的规则块讲清「起服务用 server、一次性命令用 exec」。
+    BuiltinToolPolicy {
+        id: "server",
+        prompt_rule_id: Some("server"),
+        ..DEFAULT_BUILTIN_TOOL_POLICY
+    },
     BuiltinToolPolicy {
         id: "config",
         ..DEFAULT_BUILTIN_TOOL_POLICY
@@ -599,6 +606,28 @@ mod builtin_tool_policy_tests {
             "goal",
             RuntimeToolOriginScope::RemoteUnknown
         ));
+    }
+
+    #[test]
+    fn server_tool_should_be_registered_with_own_prompt_rule() {
+        // server 是独立工具面：策略表里必须有显式条目，规则块与权限清单都要能取到它。
+        assert!(
+            builtin_tool_policy_is_explicit("server"),
+            "server 缺少策略表条目，装配阶段会被当成未知工具"
+        );
+        assert_eq!(
+            builtin_tool_ids_for_prompt_rule("server"),
+            vec!["server"],
+            "server 规则块应且只应挂 server 自己"
+        );
+        assert!(
+            builtin_tool_visible_in_permission_lists_from_policy("server"),
+            "server 会起后台进程，必须出现在人格权限清单里"
+        );
+        assert!(
+            builtin_tool_is_permission_controlled_from_policy("server"),
+            "server 与 exec 一样受人格权限控制"
+        );
     }
 
     #[test]

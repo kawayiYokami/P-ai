@@ -760,6 +760,27 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       };
     }
 
+    // 8b. 启动服务 (server)：还在跑的后台服务，摘要同样优先讲用途而不是命令本身
+    if (toolName === "server") {
+      const description = safeStringValue(obj, "description");
+      const rawCmd = safeTextFromRecord(obj, ["command", "cmd"]);
+      const action = toolTimelineText("actionServer");
+      if (description) {
+        const target = compactText(description, 50);
+        return {
+          action,
+          summary: target,
+          text: `${action}（${target}）`,
+        };
+      }
+      const target = collapseCommandForSummary(rawCmd) || toolTimelineText("notProvided");
+      return {
+        action,
+        summary: target,
+        text: formatFullText(action, target),
+      };
+    }
+
     // 9. 配置 PAI (config / pai_config / configure_pai / app_config)
     if (toolName === "config" || toolName === "pai_config" || toolName === "configure_pai" || toolName === "app_config") {
       const action = toolTimelineText("actionConfig");

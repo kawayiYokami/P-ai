@@ -909,6 +909,33 @@ async fn builtin_shell_exec(
     timeout_ms: Option<u64>,
     commitment: Option<&str>,
 ) -> Result<Value, String> {
+    builtin_shell_exec_with_server_urls(
+        state,
+        session_id,
+        action,
+        mode,
+        command,
+        description,
+        timeout_ms,
+        commitment,
+        Vec::new(),
+    )
+    .await
+}
+
+/// 与 [`builtin_shell_exec`] 同一套审批与后台登记，额外携带起服务要登记的地址：
+/// `server` 工具走这里，exec 走上面那个空地址的包装，两边不各写一套流程。
+async fn builtin_shell_exec_with_server_urls(
+    state: &AppState,
+    session_id: &str,
+    action: &str,
+    mode: &str,
+    command: &str,
+    description: &str,
+    timeout_ms: Option<u64>,
+    commitment: Option<&str>,
+    server_urls: Vec<ServerUrlEntry>,
+) -> Result<Value, String> {
     // 观测：与「exec 子进程已启动」两点之间是工具的全部同步准备（路径解析、工作区匹配、
     // 命令分析、审批）。这两点能直接分辨「卡在调度」「卡在同步准备」还是「命令本身慢」。
     runtime_log_info(format!(
@@ -1353,12 +1380,13 @@ async fn builtin_shell_exec(
             description.to_string(),
             cmd.to_string(),
             execution_cwd.clone(),
+            server_urls.clone(),
             // 后台任务不受前台 timeout 约束：跑到自然结束或被 kill，超时由命令自行控制
             None,
             runtime_shell.clone(),
         )
         .await?;
-        return Ok(serde_json::json!({
+        let mut receipt = serde_json::json!({
             "ok": true,
             "background": true,
             "backgroundId": task_id,
@@ -1372,7 +1400,23 @@ async fn builtin_shell_exec(
             // 用户可见面：界面会出现这条后台任务（命令、描述、耗时、发起者），
             // 但卡片里没有日志输出。写清这一点，免得模型对用户看到了什么做出错误判断。
             "userVisible": "用户界面已出现这条后台任务（命令、描述、耗时、发起者）；卡片不含日志输出，要看输出调用 background status。不要向用户解释或猜测界面上显示了什么。",
-        }));
+        });
+        if !server_urls.is_empty() {
+            // 只有起服务的回执才带地址；exec 的后台回执保持原样，不多吐一个空数组。
+            if let Some(object) = receipt.as_object_mut() {
+                object.insert(
+                    "urls".to_string(),
+                    serde_json::to_value(&server_urls).unwrap_or(Value::Null),
+                );
+                object.insert(
+                    "userVisible".to_string(),
+                    serde_json::json!(
+                        "用户界面已出现这条后台任务，卡片里列出了登记的服务地址，用户点一下就会用内置浏览器打开。卡片不含日志输出，要看输出调用 background status。不要向用户解释或猜测界面上显示了什么。"
+                    ),
+                );
+            }
+        }
+        return Ok(receipt);
     }
 
     // 终止条件：超时 + 本调用作用域的取消令牌。令牌由工具循环下发（task_local），
@@ -1480,6 +1524,189 @@ mod terminal_exec_tests {
         let failed = terminal_exec_error_outcome(ExecutionError::Failed("拉起失败".to_string()))
             .expect_err("执行失败必须上抛");
         assert_eq!(failed, "拉起失败");
+    }
+
+    #[test]
+    fn server_url_completion_should_prepend_http_when_scheme_missing() {
+        // 模型常写 localhost:1420 这种形式；缺协议就按 http 补，已有 scheme 原样保留。
+        assert_eq!(
+            server_url_complete_scheme("localhost:1420"),
+            "http://localhost:1420"
+        );
+        assert_eq!(
+            server_url_complete_scheme("  127.0.0.1:3000/api "),
+            "http://127.0.0.1:3000/api"
+        );
+        assert_eq!(
+            server_url_complete_scheme("https://example.com/app"),
+            "https://example.com/app"
+        );
+        assert_eq!(
+            server_url_complete_scheme("ftp://example.com"),
+            "ftp://example.com"
+        );
+    }
+
+    #[test]
+    fn server_url_validation_should_accept_http_shapes_and_reject_garbage() {
+        for ok in [
+            "http://localhost",
+            "http://localhost:1420",
+            "https://example.com/path?q=1#frag",
+            "http://127.0.0.1:8080/api",
+            "http://[::1]:8080",
+            "HTTP://EXAMPLE.COM",
+        ] {
+            assert!(server_url_is_valid(ok), "应判为合法：{ok}");
+        }
+        for bad in [
+            "",
+            "localhost:1420",
+            "ftp://example.com",
+            "http://",
+            "http://:1420",
+            "http://localhost:",
+            "http://localhost:abc",
+            "http://localhost:70000",
+            "http://exa mple.com",
+            "http://[::1",
+            "http://foo:80:90",
+        ] {
+            assert!(!server_url_is_valid(bad), "应判为非法：{bad}");
+        }
+    }
+
+    #[test]
+    fn server_url_entries_should_reject_empty_and_over_limit_lists() {
+        let empty = server_url_entries_from_args(&[]).expect_err("空地址列表必须拒绝");
+        assert_eq!(empty, "起服务必须登记至少一个地址");
+
+        let too_many = (0..SERVER_URL_MAX_ENTRIES + 1)
+            .map(|index| (format!("http://localhost:{}", 8000 + index), None))
+            .collect::<Vec<_>>();
+        let err = server_url_entries_from_args(&too_many).expect_err("超过上限必须拒绝");
+        assert!(
+            err.contains("最多登记 4 个地址") && err.contains("5 个"),
+            "拒绝文案必须点名上限与实际条数：{err}"
+        );
+    }
+
+    #[test]
+    fn server_url_entries_should_normalize_and_carry_labels() {
+        let entries = server_url_entries_from_args(&[
+            ("localhost:1420".to_string(), Some(" 前端 ".to_string())),
+            ("https://example.com/api".to_string(), None),
+        ])
+        .expect("合法地址应通过");
+        assert_eq!(
+            entries,
+            vec![
+                ServerUrlEntry {
+                    url: "http://localhost:1420".to_string(),
+                    label: "前端".to_string(),
+                },
+                ServerUrlEntry {
+                    url: "https://example.com/api".to_string(),
+                    label: String::new(),
+                },
+            ]
+        );
+
+        let err = server_url_entries_from_args(&[("not a url".to_string(), None)])
+            .expect_err("非法地址必须拒绝");
+        assert!(err.contains("第 1 个服务地址"), "错误要点名条目：{err}");
+    }
+
+    #[tokio::test]
+    async fn terminal_background_snapshot_should_carry_server_urls() {
+        // 快照是前端磁贴唯一的数据源：登记的地址必须原样带出，字段名固定 url / label。
+        let root = std::env::temp_dir().join(format!("eca-bg-urls-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).expect("测试目录应能创建");
+        let shell = TerminalShellProfile {
+            kind: "git-bash".to_string(),
+            path: "bash".to_string(),
+            args_prefix: Vec::new(),
+        };
+        let state = build_test_state(shell, root.clone());
+        let task = std::sync::Arc::new(TerminalBackgroundShellTask {
+            id: "bg-shell-urls".to_string(),
+            _session_id: "agent::conv".to_string(),
+            conversation_id: "conv".to_string(),
+            agent_id: "agent".to_string(),
+            command: "pnpm dev".to_string(),
+            cwd: "/w".to_string(),
+            description: "起前端".to_string(),
+            started_at: now_iso(),
+            urls: vec![ServerUrlEntry {
+                url: "http://localhost:1420".to_string(),
+                label: "前端".to_string(),
+            }],
+            timeout_ms: None,
+            log_path: terminal_background_shell_log_path("bg-shell-urls"),
+            status: std::sync::Mutex::new(TerminalBackgroundShellStatus::Running),
+            exit_code: std::sync::Mutex::new(None),
+            kill_requested: std::sync::atomic::AtomicBool::new(false),
+            kill_initiator: std::sync::Mutex::new(None),
+            kill_signal_tx: tokio::sync::watch::channel(false).0,
+        });
+        {
+            let mut tasks = state.terminal_background_shell_tasks.lock().await;
+            tasks.insert(task.id.clone(), task);
+        }
+        let expected = serde_json::json!([{ "url": "http://localhost:1420", "label": "前端" }]);
+        let list = terminal_background_shell_list(&state, "conv").await;
+        assert_eq!(list[0]["urls"], expected, "list 快照必须带 urls：{list:?}");
+        let summaries = terminal_background_shell_monitor_summaries(&state, "conv").await;
+        assert_eq!(
+            summaries[0]["urls"], expected,
+            "监控摘要快照必须带 urls：{summaries:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
+    async fn background_shell_spawn_should_store_server_urls_in_record() -> Result<(), String> {
+        // 起服务走的就是这条登记路径：地址必须在登记时刻就落进任务记录，而不是只在回执里。
+        let Some(shell) = shell_candidate_by_kind("git-bash") else {
+            runtime_log_warn(format!(
+                "[测试] 跳过后台 shell 地址登记验证 类型=git-bash: 当前设备不可用"
+            ));
+            return Ok(());
+        };
+        let root = std::env::temp_dir().join(format!("eca-bg-urls-spawn-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).map_err(|err| format!("create root failed: {err}"))?;
+        let state = build_test_state(shell.clone(), root.clone());
+        let urls = vec![ServerUrlEntry {
+            url: "http://localhost:1420".to_string(),
+            label: "前端".to_string(),
+        }];
+        let task_id = terminal_background_shell_spawn_and_register(
+            &state,
+            "agent::conv-urls-spawn",
+            "conv-urls-spawn",
+            "起前端".to_string(),
+            "echo urls-ok".to_string(),
+            root.clone(),
+            urls.clone(),
+            None,
+            shell,
+        )
+        .await?;
+        {
+            let tasks = state.terminal_background_shell_tasks.lock().await;
+            let task = tasks
+                .get(task_id.as_str())
+                .ok_or_else(|| "登记表缺少刚启动的任务".to_string())?;
+            assert_eq!(task.urls, urls, "任务记录必须存住登记地址");
+        }
+        let list = terminal_background_shell_list(&state, "conv-urls-spawn").await;
+        assert_eq!(
+            list[0]["urls"],
+            serde_json::json!([{ "url": "http://localhost:1420", "label": "前端" }]),
+            "list 快照必须带 urls：{list:?}"
+        );
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
     }
 
     #[test]
@@ -2615,6 +2842,7 @@ mod terminal_exec_tests {
             cwd: terminal_path_for_user(&main_root),
             description: "echo current".to_string(),
             started_at: now_iso(),
+            urls: Vec::new(),
             timeout_ms: Some(8_000),
             status: std::sync::Mutex::new(TerminalBackgroundShellStatus::Running),
             exit_code: std::sync::Mutex::new(None),
@@ -2632,6 +2860,7 @@ mod terminal_exec_tests {
             cwd: terminal_path_for_user(&main_root),
             description: "echo other".to_string(),
             started_at: now_iso(),
+            urls: Vec::new(),
             timeout_ms: Some(8_000),
             status: std::sync::Mutex::new(TerminalBackgroundShellStatus::Running),
             exit_code: std::sync::Mutex::new(None),
@@ -2709,6 +2938,67 @@ mod terminal_exec_tests {
         assert!(remaining.contains_key("bg-shell-other"));
         drop(remaining);
 
+        let _ = fs::remove_dir_all(&root);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn server_receipt_should_carry_urls_and_browser_hint() -> Result<(), String> {
+        // 起服务回执与 exec 后台同构再加 urls；userVisible 必须点明用户能点开地址。
+        let Some(shell) = shell_candidate_by_kind("git-bash") else {
+            runtime_log_warn(format!(
+                "[测试] 跳过起服务回执验证 类型=git-bash: 当前设备不可用"
+            ));
+            return Ok(());
+        };
+        let root = std::env::temp_dir().join(format!("eca-server-receipt-{}", Uuid::new_v4()));
+        fs::create_dir_all(&root).map_err(|err| format!("create root failed: {err}"))?;
+        let state = build_test_state(shell, root.clone());
+        let (_system_root, main_root, secondary_root) = configure_test_workspaces(
+            &state,
+            SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY,
+        )?;
+        let session_id = configure_test_conversation_workspaces(
+            &state,
+            "server-receipt-conversation",
+            DEFAULT_AGENT_ID,
+            Some(main_root.as_path()),
+            &main_root,
+            SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+            &secondary_root,
+            SHELL_WORKSPACE_ACCESS_READ_ONLY,
+        )?;
+        let started = builtin_shell_exec_with_server_urls(
+            &state,
+            &session_id,
+            "run",
+            "background",
+            "echo server-ok",
+            "起前端",
+            None,
+            None,
+            vec![ServerUrlEntry {
+                url: "http://localhost:1420".to_string(),
+                label: "前端".to_string(),
+            }],
+        )
+        .await?;
+        assert_eq!(started.get("ok").and_then(Value::as_bool), Some(true));
+        assert_eq!(started.get("mode").and_then(Value::as_str), Some("background"));
+        assert_eq!(
+            started.get("urls"),
+            Some(&serde_json::json!([{ "url": "http://localhost:1420", "label": "前端" }])),
+            "起服务回执必须带登记地址：{started}"
+        );
+        let user_visible = started
+            .get("userVisible")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        assert!(
+            user_visible.contains("内置浏览器"),
+            "userVisible 必须说明点地址会用内置浏览器打开：{user_visible}"
+        );
         let _ = fs::remove_dir_all(&root);
         Ok(())
     }

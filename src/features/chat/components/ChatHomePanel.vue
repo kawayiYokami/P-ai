@@ -97,11 +97,13 @@
           :description="shell.description"
           :command="shell.command"
           :started-at="shell.startedAt"
+          :urls="shell.urls"
           :now-ms="nowMs"
           interruptible
           :starter-avatar-url="starterAvatarUrl(shell.agentId)"
           :starter-name="starterName(shell.agentId)"
           @interrupt="emit('interruptShell', shell.id)"
+          @open-failed="handleShellOpenFailed"
         />
         <HomeDelegateCard
           v-for="delegate in runningDelegates"
@@ -319,6 +321,8 @@ const emit = defineEmits<{
   (e: "gitError", message: string): void;
   (e: "openMonitorTab", value: ChatMonitorPanelMode): void;
   (e: "interruptShell", taskId: string): void;
+  /** 后台服务磁贴里点地址没打开成功：走磁贴墙现有的提示通道 */
+  (e: "shellOpenFailed", message: string): void;
   (e: "openKanban"): void;
   /** 磁贴里点「通过」：与看板页同一个审批入口，只是换了个触发点 */
   (e: "approveKanban", number: number): void;
@@ -346,6 +350,11 @@ watch(
   () => props.conversationId,
   () => syncBrowserTileConversation(),
 );
+
+/** 地址打不开：交给上层用磁贴墙同一条提示通道说一句。 */
+function handleShellOpenFailed(message: string): void {
+  emit("shellOpenFailed", message);
+}
 
 /**
  * 发起者人格头像：委托看 `sourceAgentId`，后台任务看 `agentId`。

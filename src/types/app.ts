@@ -1522,6 +1522,11 @@ export type BackgroundShellTaskSummary = {
   agentId?: string;
   /** 该后台任务所属会话：磁贴聚合多会话时用它回指，打断也按它路由 */
   conversationId?: string;
+  /**
+   * 后台服务登记的可访问地址（`server` 工具起服务时挂上，1~4 个）。
+   * 老快照没有这个字段；`label` 可能是空串（模型没给用途标签）。
+   */
+  urls?: { url: string; label: string }[];
   startedAt: string;
   timeoutMs: number | null;
   log: string;

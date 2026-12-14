@@ -1068,7 +1068,8 @@
           @open-git-changes="openHomeGitChanges"
           @open-git-commits="openHomeGitCommits"
           @branch-switched="(path) => props.syncWorkspaceBranch?.(path)"
-          @git-error="handleHomeGitError"
+          @git-error="showHomeTileError"
+          @shell-open-failed="showHomeTileError"
           @open-monitor-tab="openMonitorTabFromHome"
           @interrupt-shell="interruptShell"
           />
@@ -4450,7 +4451,8 @@ async function openHomeGitCommits() {
 }
 
 /** 首页环境卡的分支切换失败提示：与 Git 面板一致的阻断式提示 */
-function handleHomeGitError(message: string) {
+/** 磁贴墙里的操作失败（git 操作、服务地址打不开）统一走这条提示通道。 */
+function showHomeTileError(message: string) {
   const text = String(message || "").trim();
   if (!text) return;
   void alertDialog({ message: text });

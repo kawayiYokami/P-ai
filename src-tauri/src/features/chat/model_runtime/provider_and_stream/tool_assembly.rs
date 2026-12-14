@@ -295,6 +295,12 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
             executor_agent_id: String::new(),
         }
         .provider_tool_definition(),
+        BuiltinServerTool {
+            app_state: state.clone(),
+            session_id: preview_session_id.clone(),
+            executor_agent_id: String::new(),
+        }
+        .provider_tool_definition(),
         BuiltinConfigTool {
             app_state: state.clone(),
         }
@@ -1335,6 +1341,11 @@ fn build_builtin_runtime_tool_executor(
             model_supports_image: selected_api.enable_image,
         }),
         "exec" => Box::new(BuiltinTerminalExecTool {
+            app_state: state.clone(),
+            session_id: tool_session_id.to_string(),
+            executor_agent_id: executor_agent_id.clone(),
+        }),
+        "server" => Box::new(BuiltinServerTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
             executor_agent_id: executor_agent_id.clone(),

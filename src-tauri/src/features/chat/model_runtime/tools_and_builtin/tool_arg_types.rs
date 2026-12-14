@@ -68,6 +68,23 @@ struct TerminalExecToolArgs {
     commitment: Option<String>,
 }
 
+/// 起服务登记的单个地址；`label` 是给用户看的用途标签（如「前端」「接口」），缺省为空串。
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ServerUrlToolArg {
+    url: String,
+    #[serde(default)]
+    label: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ServerToolArgs {
+    command: String,
+    description: String,
+    urls: Vec<ServerUrlToolArg>,
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ConfigToolArgs {

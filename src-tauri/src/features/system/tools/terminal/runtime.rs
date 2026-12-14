@@ -122,6 +122,123 @@ enum TerminalBackgroundShellStatus {
     TimedOut,
 }
 
+/// 起服务登记地址的硬上限：超过直接拒绝，不做静默截断。
+const SERVER_URL_MAX_ENTRIES: usize = 4;
+
+/// 后台任务对外登记的服务地址。前端的磁贴按固定字段名 `url` / `label` 绑定，
+/// 不要改这两个名字；`label` 为空串表示只显示地址、不显示用途标签。
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+struct ServerUrlEntry {
+    url: String,
+    label: String,
+}
+
+/// 补协议：没有 `://` 的地址（如 `localhost:1420`）按 `http://` 处理；
+/// 已有其它 scheme 的原样保留，交给校验拒绝。
+fn server_url_complete_scheme(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.contains("://") {
+        trimmed.to_string()
+    } else {
+        format!("http://{trimmed}")
+    }
+}
+
+/// 校验 `http(s)://host[:port][/path][?query][#fragment]` 形状。
+fn server_url_is_valid(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+        return false;
+    }
+    if rest.is_empty() || rest.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let authority_end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    if authority.is_empty() {
+        return false;
+    }
+    let mut bracketed_host = false;
+    let (host, port) = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed_host = true;
+        let Some(close) = bracketed.find(']') else {
+            return false;
+        };
+        let host = &bracketed[..close];
+        if host.is_empty()
+            || !host
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() || byte == b':' || byte == b'.')
+        {
+            return false;
+        }
+        match &bracketed[close + 1..] {
+            "" => (host, None),
+            after => match after.strip_prefix(':') {
+                Some(port) => (host, Some(port)),
+                None => return false,
+            },
+        }
+    } else {
+        match authority.rsplit_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        }
+    };
+    if host.is_empty()
+        || (!bracketed_host
+            && !host
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_')))
+    {
+        return false;
+    }
+    if let Some(port) = port {
+        if port.is_empty() || port.len() > 5 || !port.bytes().all(|byte| byte.is_ascii_digit()) {
+            return false;
+        }
+        match port.parse::<u32>() {
+            Ok(value) if (1..=65_535).contains(&value) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+/// 把工具参数里的原始地址整理成登记项：空列表拒绝、超过上限拒绝（不截断）、
+/// 逐条补协议并校验；`label` 去空白，缺省为空串。
+fn server_url_entries_from_args(
+    raw: &[(String, Option<String>)],
+) -> Result<Vec<ServerUrlEntry>, String> {
+    if raw.is_empty() {
+        return Err("起服务必须登记至少一个地址".to_string());
+    }
+    if raw.len() > SERVER_URL_MAX_ENTRIES {
+        return Err(format!(
+            "起服务最多登记 {SERVER_URL_MAX_ENTRIES} 个地址，本次收到 {} 个；请只保留用户最需要点开的几个地址，不会替你做截断。",
+            raw.len()
+        ));
+    }
+    let mut entries = Vec::with_capacity(raw.len());
+    for (index, (url, label)) in raw.iter().enumerate() {
+        let normalized = server_url_complete_scheme(url);
+        if !server_url_is_valid(&normalized) {
+            return Err(format!(
+                "第 {} 个服务地址不是合法的 http(s) 地址：{:?}；请写成 http(s)://host[:port][/path]。",
+                index + 1,
+                url.trim()
+            ));
+        }
+        entries.push(ServerUrlEntry {
+            url: normalized,
+            label: label.as_deref().unwrap_or("").trim().to_string(),
+        });
+    }
+    Ok(entries)
+}
+
 #[derive(Debug)]
 struct TerminalBackgroundShellTask {
     id: String,
@@ -133,6 +250,8 @@ struct TerminalBackgroundShellTask {
     cwd: String,
     description: String,
     started_at: String,
+    /// 服务类后台任务对外暴露的地址；普通后台命令为空向量。
+    urls: Vec<ServerUrlEntry>,
     /// 后台任务不受前台 timeout 约束：None 表示跑到自然结束或被 kill。
     timeout_ms: Option<u64>,
     log_path: std::path::PathBuf,
@@ -256,6 +375,7 @@ async fn terminal_background_shell_monitor_summaries(
             "startedAt": task.started_at,
             "timeoutMs": task.timeout_ms,
             "log": terminal_path_for_user(&task.log_path),
+            "urls": task.urls,
             "outputTail": terminal_background_shell_log_tail(&task.log_path, 800),
         }));
     }
@@ -360,6 +480,7 @@ async fn terminal_background_shell_list(state: &AppState, conversation_id: &str)
             "startedAt": task.started_at,
             "timeoutMs": task.timeout_ms,
             "log": terminal_path_for_user(&task.log_path),
+            "urls": task.urls,
         }));
     }
     out
@@ -755,6 +876,7 @@ async fn terminal_background_shell_spawn_and_register(
     description: String,
     command: String,
     cwd: std::path::PathBuf,
+    urls: Vec<ServerUrlEntry>,
     timeout_ms: Option<u64>,
     shell: TerminalShellProfile,
 ) -> Result<String, String> {
@@ -775,6 +897,7 @@ async fn terminal_background_shell_spawn_and_register(
         cwd: cwd.to_string_lossy().to_string(),
         description,
         started_at: now.to_string(),
+        urls,
         timeout_ms,
         log_path: log_path.clone(),
         status: std::sync::Mutex::new(TerminalBackgroundShellStatus::Running),

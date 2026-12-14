@@ -82,7 +82,13 @@ const MOCK_PLAN = {
 };
 
 const MOCK_SHELLS = {
-  shells: [makeShell(0, "ready in 1243 ms\nLocal: http://localhost:1420/")],
+  shells: [
+    makeShell(0, "ready in 1243 ms\nLocal: http://localhost:1420/", [
+      { url: "http://localhost:1420/", label: "前端预览" },
+      { url: "http://localhost:3001/api/", label: "" },
+    ]),
+    makeShell(1, "watching 42 files..."),
+  ],
 };
 
 const MOCK_SIDE_CHAT_ENABLED = { sideChatEnabled: true };
@@ -145,17 +151,22 @@ function makeBatch(
   };
 }
 
-function makeShell(index: number, outputTail: string): BackgroundShellTaskSummary {
+function makeShell(
+  index: number,
+  outputTail: string,
+  urls?: { url: string; label: string }[],
+): BackgroundShellTaskSummary {
   return {
     id: `demo-shell-${index}`,
     kind: "shell",
     status: "running",
     exitCode: null,
-    description: "后台启动 vite dev server 用于本地视觉自检",
-    command: "pnpm dev",
+    description: index === 0 ? "后台启动 vite dev server 用于本地视觉自检" : "监听源码变更并增量运行单测",
+    command: index === 0 ? "pnpm dev" : "pnpm vitest --watch",
     cwd: MOCK_WORKSPACE,
     agentId: STARTER_AGENT_ID,
-    startedAt: new Date(Date.now() - 154000).toISOString(),
+    urls,
+    startedAt: new Date(Date.now() - (154000 + index * 47000)).toISOString(),
     timeoutMs: null,
     log: "C:/temp/bg-shell-demo.log",
     outputTail,

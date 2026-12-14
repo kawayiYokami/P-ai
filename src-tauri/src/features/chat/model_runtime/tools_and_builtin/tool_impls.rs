@@ -254,6 +254,14 @@ struct BuiltinTerminalExecTool {
     executor_agent_id: String,
 }
 
+/// 起服务工具：内部仍是后台 shell，但地址要登记到用户界面，所以独立成工具而不是 exec 的参数。
+#[derive(Debug, Clone)]
+struct BuiltinServerTool {
+    app_state: AppState,
+    session_id: String,
+    executor_agent_id: String,
+}
+
 #[derive(Debug, Clone)]
 struct BuiltinConfigTool {
     app_state: AppState,
@@ -729,6 +737,117 @@ impl RuntimeValueTool for BuiltinTerminalExecTool {
             }
             Err(err) => {
                 runtime_log_error(format!("[工具] 内置工具 exec 执行失败 错误={err}"))
+            }
+        }
+        result
+        })
+    }
+}
+
+impl RuntimeToolMetadata for BuiltinServerTool {
+    fn provider_tool_definition(&self) -> ProviderToolDefinition {
+        ProviderToolDefinition::new(
+            "server",
+            format!(
+                "启动需要长期运行的本地服务（dev server、预览站、本地 API 等），并把服务暴露的地址登记到用户界面。运行时 shell：{}。\n\n\
+                 一次性的构建、测试、git、装依赖等命令用 exec；只有要一直跑着、并且用户需要点开地址查看时才用 server。\
+                 server 与 exec 的后台模式共用同一套审批与后台任务登记。\n\n\
+                 参数：command 是服务启动命令；description 是给用户看的简短说明（后台任务卡与完成写回都用它）；\
+                 urls 登记 1–4 条服务地址，每条 {{url, label}}，label 是用途标签（如「前端」「接口」），可省略，缺省空串。\
+                 url 写 http(s)://host[:port][/path]，省略协议时按 http:// 处理；没有地址或超过 4 条会被直接拒绝，不会截断。\n\n\
+                 回执：返回 backgroundId、logPath 与登记后的 urls；服务输出全部写日志文件，要看输出用 background status。\
+                 用户在后台任务卡上点地址即可用内置浏览器打开。",
+                terminal_shell_runtime_label(&terminal_shell_for_state(&self.app_state))
+            ),
+            serde_json::json!({
+              "type": "object",
+              "properties": {
+                "command": { "type": "string", "description": "服务启动命令，会一直运行到被终止或自行退出。" },
+                "description": { "type": "string", "description": "必填，服务的简短说明，用于后台任务卡展示以及完成写回时的任务名。" },
+                "urls": {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 4,
+                  "description": "服务暴露给用户的地址，1–4 条；超过 4 条直接拒绝，不会截断。",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "url": { "type": "string", "description": "服务地址，http(s)://host[:port][/path]；省略协议时按 http:// 处理。" },
+                      "label": { "type": "string", "description": "可选的用途标签，如「前端」「接口」，显示在用户界面的地址按钮上。" }
+                    },
+                    "required": ["url"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["command", "description", "urls"],
+              "additionalProperties": false
+            }),
+        )
+    }
+}
+
+impl RuntimeValueTool for BuiltinServerTool {
+    const NAME: &'static str = "server";
+    type Args = ServerToolArgs;
+    type Error = ToolInvokeError;
+
+    fn timeout_override(_args_json: &str) -> Option<std::time::Duration> {
+        // 与 exec 相同：可能无限等待用户审批，真正的进程生命周期由后台任务自己管。
+        None
+    }
+
+    fn call_typed(&self, args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
+        Box::pin(async move {
+        let args_json = serde_json::to_value(&args).unwrap_or(Value::Null);
+        runtime_log_debug(format!(
+            "[工具] 内置工具执行开始 工具=server 参数={}",
+            debug_value_snippet(&args_json, 240)
+        ));
+        let command = args.command.trim();
+        if command.is_empty() {
+            return Err(ToolInvokeError::from("server.command is required".to_string()));
+        }
+        let description = args.description.trim();
+        if description.is_empty() {
+            return Err(ToolInvokeError::from(
+                "server.description is required".to_string(),
+            ));
+        }
+        ensure_saddler_exec_allowed(
+            &self.app_state,
+            &self.session_id,
+            &self.executor_agent_id,
+            command,
+        )
+        .map_err(ToolInvokeError::from)?;
+        let raw_urls = args
+            .urls
+            .iter()
+            .map(|item| (item.url.clone(), item.label.clone()))
+            .collect::<Vec<_>>();
+        let urls =
+            server_url_entries_from_args(&raw_urls).map_err(ToolInvokeError::from)?;
+        let result = builtin_shell_exec_with_server_urls(
+            &self.app_state,
+            &self.session_id,
+            "run",
+            "background",
+            command,
+            description,
+            None,
+            None,
+            urls,
+        )
+        .await
+        .map_err(ToolInvokeError::from);
+        match &result {
+            Ok(v) => runtime_log_debug(format!(
+                "[工具] 内置工具执行完成 工具=server 结果={}",
+                debug_value_snippet(v, 240)
+            )),
+            Err(err) => {
+                runtime_log_error(format!("[工具] 内置工具 server 执行失败 错误={err}"))
             }
         }
         result

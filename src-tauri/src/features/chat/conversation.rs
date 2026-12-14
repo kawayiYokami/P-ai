@@ -3136,6 +3136,7 @@ fn build_system_reminder_rule_block() -> String {
 }
 
 const TOOL_RULE_EXEC_MD: &str = include_str!("../../../resources/prompts/tools/exec.md");
+const TOOL_RULE_SERVER_MD: &str = include_str!("../../../resources/prompts/tools/server.md");
 const TOOL_RULE_DEEP_RECALL_MD: &str = include_str!("../../../resources/prompts/tools/deep-recall.md");
 const TOOL_RULE_TODO_MD: &str = include_str!("../../../resources/prompts/tools/todo.md");
 const TOOL_RULE_MARK_CHAPTER_MD: &str =
@@ -3216,6 +3217,7 @@ fn build_builtin_tool_rule_block(tool_id: &str, options: ToolRuleOptions) -> Vec
             }
             lines
         }
+        "server" => tool_rule_lines(TOOL_RULE_SERVER_MD),
         "deeprecall" => tool_rule_lines(TOOL_RULE_DEEP_RECALL_MD),
         "update_todo" => tool_rule_lines(TOOL_RULE_TODO_MD),
         "mark_chapter" => tool_rule_lines(TOOL_RULE_MARK_CHAPTER_MD),

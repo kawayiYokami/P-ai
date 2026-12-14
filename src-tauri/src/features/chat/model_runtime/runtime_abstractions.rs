@@ -1729,7 +1729,7 @@ fn provider_tool_output_from_value(tool_name: &str, value: &Value) -> String {
         return text;
     }
     match tool_name {
-        "exec" => {
+        "exec" | "server" => {
             if value.get("background").and_then(Value::as_bool) == Some(true) {
                 // 后台态是一份结构，正文只给拍平后的可读行，不再整体序列化成 JSON。
                 return tool_value_readable_text(value);
