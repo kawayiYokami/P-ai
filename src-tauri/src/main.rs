@@ -1946,6 +1946,16 @@ fn main() {
             std::process::exit(1);
         })
         .run(|_app_handle, event| {
+            // 自绘关闭按钮只隐藏窗口。点击 Dock 时复用托盘的异步唤回路径。
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen {
+                has_visible_windows: false,
+                ..
+            } = &event
+            {
+                dispatch_tray_action(_app_handle, "macOS Dock", "chat");
+            }
+
             // 先 Browser.close 等它自行退出，超时才由作业对象兜底；硬杀会让 profile 弹恢复页。
             if let tauri::RunEvent::Exit = event {
                 tauri::async_runtime::block_on(llm_browser::shutdown_all());
