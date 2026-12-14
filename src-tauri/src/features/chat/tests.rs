@@ -16911,7 +16911,7 @@
             "李工 #1",
             "conv-member",
             "查完了",
-            &TeamReportPromptKind::Completed(None),
+            &TeamReportPromptKind::Completed(None, false),
         );
         let alive_question = team_member_report_hidden_prompt(
             "李工 #1",
@@ -17099,9 +17099,69 @@
         );
         assert!(
             hidden.contains(&format!("#{issue}「改鉴权」"))
-                && hidden.contains("`in_progress`")
-                && hidden.contains("请及时更新议题状态"),
-            "汇报要带出绑定议题的编号、标题与当前状态，并催更新：{hidden}"
+                && hidden.contains("`in_review`")
+                && hidden.contains("已随这次汇报自动置为"),
+            "汇报已把绑定议题推到待审，提醒要照实说并带上标题，不能再催队长去更新状态：{hidden}"
+        );
+    }
+
+    /// 读某队员当前绑定在办议题的状态（看板同源口径）。
+    fn read_bound_issue_status(state: &AppState, leader_id: &str, member_number: u32) -> Option<String> {
+        crate::kanban::KanbanSession::new()
+            .active_issue_for_member(state, leader_id, member_number)
+            .map(|issue| issue.status)
+    }
+
+    #[test]
+    fn team_report_should_move_bound_issue_status_by_intent() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-report-issue-status");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"].as_str().expect("member id").to_string();
+        let issue = seed_issue_assigned_to_first_member(&state, &leader.id, "改鉴权");
+        set_conversation_runtime_state_and_emit(&state, &leader.id, MainSessionState::AssistantStreaming)
+            .expect("mark leader busy");
+
+        let reported = builtin_team_report(
+            &state,
+            &team_session_id(&member_id),
+            TeamReportToolArgs {
+                title: "改完了".to_string(),
+                content: "结论 C".to_string(),
+                intent: TeamReportIntent::Report,
+            },
+        )
+        .expect("team report");
+        assert_eq!(
+            read_bound_issue_status(&state, &leader.id, 1).as_deref(),
+            Some("in_review"),
+            "汇报要把绑定议题置为待审"
+        );
+        assert_eq!(
+            reported["issueStatusText"],
+            serde_json::json!(format!("议题 #{issue} 已置为「待审」")),
+            "回执要说明议题变成了什么状态：{reported}"
+        );
+
+        let asked = builtin_team_report(
+            &state,
+            &team_session_id(&member_id),
+            TeamReportToolArgs {
+                title: "卡住了".to_string(),
+                content: "缺一个口径".to_string(),
+                intent: TeamReportIntent::Question,
+            },
+        )
+        .expect("team question");
+        assert_eq!(
+            read_bound_issue_status(&state, &leader.id, 1).as_deref(),
+            Some("discussing"),
+            "提问要把绑定议题退回待议"
+        );
+        assert_eq!(
+            asked["issueStatusText"],
+            serde_json::json!(format!("议题 #{issue} 已置为「待议」")),
+            "回执要说明议题变成了什么状态：{asked}"
         );
     }
 
@@ -18863,6 +18923,106 @@
             sent["note"]
         );
         assert_eq!(sent["issueNumber"], serde_json::json!(issue));
+    }
+
+    #[test]
+    fn team_send_should_push_the_bound_issue_to_in_progress() {
+        // 传信即开工：这封信挂的议题要指派给他并推到进行中，回执说清推成了哪一格。
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-send-pushes-issue");
+        recruit_member(&state, &leader.id, "李工");
+        let issue = seed_kanban_issue(&state, &leader.id, "开工");
+
+        let sent = builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue,
+                role: "李工".to_string(),
+                title: "开工".to_string(),
+                content: "开工".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Keep,
+                plan_path: None,
+            },
+        )
+        .expect("传信要发出去");
+
+        assert_eq!(
+            read_bound_issue_status(&state, &leader.id, 1).as_deref(),
+            Some("in_progress"),
+            "传信要把这条议题置为进行中并挂到他名下"
+        );
+        assert_eq!(
+            sent["issueStatusText"],
+            serde_json::json!(format!("议题 #{issue} 已置为「进行中」")),
+            "回执要说明置成了哪一格：{sent}"
+        );
+        let receipt = provider_tool_output_from_value("team_send", &sent);
+        assert!(
+            receipt.contains("已置为「进行中」"),
+            "回执正文要带上这句：{receipt}"
+        );
+
+        // 再传一封信：他已经在这条议题上，回执照实说「已在进行中」，不重复改。
+        let again = builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue,
+                role: "李工".to_string(),
+                title: "再补一句".to_string(),
+                content: "再补一句".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Keep,
+                plan_path: None,
+            },
+        )
+        .expect("第二封信也要发出去");
+        assert!(
+            again["issueStatusText"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("已在进行中"),
+            "状态没变时回执也要说实话：{again}"
+        );
+    }
+
+    #[test]
+    fn team_send_should_tell_leader_to_bind_an_issue_when_member_has_none() {
+        // 队员名下一条议题都没有：回执要说清这件事，并提示派活前先绑定。
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-send-no-member-issue");
+        recruit_member(&state, &leader.id, "李工");
+
+        let sent = builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue: 0,
+                role: "李工".to_string(),
+                title: "随口一问".to_string(),
+                content: "随口一问".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Keep,
+                plan_path: None,
+            },
+        )
+        .expect("询问也要发得出去");
+
+        let note = sent["note"].as_str().unwrap_or_default();
+        assert!(
+            note.contains("没有绑定议题") && note.contains("指派给他"),
+            "要说明他没有议题、并指出怎么办：{note}"
+        );
+        assert!(
+            note.contains("询问或通知"),
+            "只是询问或通知时不该被这句追着走：{note}"
+        );
+        assert!(
+            sent["issueStatusText"].is_null(),
+            "没有议题就没有状态可改：{sent}"
+        );
     }
 
     #[test]
@@ -22444,6 +22604,53 @@
         assert!(
             !text.contains("有在办议题就随信带编号与状态"),
             "回执不应再写规则句：{text}"
+        );
+    }
+
+    #[test]
+    fn team_report_receipt_should_state_issue_status_change() {
+        // 汇报与提问都会把绑定议题翻一格，回执必须把翻成了哪一格说出来。
+        let reported = serde_json::json!({
+            "intent": "report",
+            "issueNumber": 7,
+            "issueTitle": "改鉴权",
+            "issueStatusText": "议题 #7 已置为「待审」",
+        });
+        let report_text = provider_tool_output_from_value("team_report", &reported);
+        assert!(
+            report_text.contains("议题 #7 已置为「待审」"),
+            "汇报回执要说明议题置成了待审：{report_text}"
+        );
+        assert!(
+            report_text.contains("汇报已落到队长当前轮次"),
+            "状态说明不能挤掉原有的投递说明：{report_text}"
+        );
+
+        let asked = serde_json::json!({
+            "intent": "question",
+            "issueStatusText": "议题 #7 已置为「待议」",
+        });
+        let ask_text = provider_tool_output_from_value("team_report", &asked);
+        assert!(
+            ask_text.contains("议题 #7 已置为「待议」"),
+            "提问回执要说明议题退回了待议：{ask_text}"
+        );
+        assert!(
+            ask_text.contains("不要自行收尾"),
+            "状态说明不能挤掉原有的停手说明：{ask_text}"
+        );
+
+        // 改状态失败时不拼状态段，回执只剩投递说明。
+        let failed = serde_json::json!({
+            "intent": "report",
+            "issueNumber": 7,
+            "issueTitle": "改鉴权",
+            "issueStatusText": null,
+        });
+        let failed_text = provider_tool_output_from_value("team_report", &failed);
+        assert!(
+            failed_text.contains("并挂在议题 #7") && !failed_text.contains("已置为"),
+            "改状态失败时不能假装改过：{failed_text}"
         );
     }
 

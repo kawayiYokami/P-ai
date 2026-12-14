@@ -583,8 +583,8 @@ mod kanban_tests {
     }
 
     #[test]
-    fn kanban_member_should_hold_multiple_active_issues() {
-        // 一个人可以同时挂多条在办议题：不许再因为「名下已经有在办」被拦。
+    fn kanban_member_should_hold_at_most_one_active_issue() {
+        // 一个队员同时只能绑一条在办议题：两条同时挂着，「他现在做的是哪件」就答不出来。
         let roster = test_roster(&[(1, "李工")]);
         let mut issues = vec![issue_of_member(
             1,
@@ -595,7 +595,7 @@ mod kanban_tests {
         issues.push(test_issue(2, "补文档", KANBAN_STATUS_TODO));
         let mut next_number = 3u32;
 
-        kanban_apply_upsert_in(
+        let err = kanban_apply_upsert_in(
             &mut issues,
             &mut next_number,
             &roster,
@@ -607,16 +607,16 @@ mod kanban_tests {
                 None,
             )],
         )
-        .expect("同一个人可以同时挂两条在办议题");
-        assert_eq!(
-            issues[1].assignee.member_number,
-            Some(1),
-            "第二条要真的写进去"
+        .expect_err("名下已有在办议题时不能再绑第二条");
+        assert!(
+            err.contains("#1") && err.contains("#2"),
+            "报错要指名是哪两条撞了：{err}"
         );
+        assert_eq!(issues[1].assignee.member_number, None, "被拦下就不该落库");
         assert_eq!(
             issues[0].assignee.member_number,
             Some(1),
-            "第一条不受影响"
+            "原来那条不受影响"
         );
     }
 
@@ -651,9 +651,9 @@ mod kanban_tests {
             "一号已经在办的那条不能被顺手改掉"
         );
 
-        // 改名后派的活照样落到原编号上。
+        // 改名后派的活照样落到原编号上：先把 #1 收口，别撞「一人一条在办」。
         let renamed = test_roster(&[(2, "李明")]);
-        let mut issues = vec![issue_of_member(1, "改名前埋的活", KANBAN_STATUS_IN_PROGRESS, 2)];
+        let mut issues = vec![issue_of_member(1, "改名前埋的活", KANBAN_STATUS_DONE, 2)];
         issues.push(test_issue(2, "改名后派的新活", KANBAN_STATUS_TODO));
         let mut next_number = 3u32;
         kanban_apply_upsert_in(
@@ -696,15 +696,15 @@ mod kanban_tests {
     }
 
     #[test]
-    fn kanban_same_batch_should_bind_two_issues_to_one_member() {
-        // 整批校验曾经在「同批两条绑给同一个人」上误伤，这条钉住它不再发生。
+    fn kanban_same_batch_should_reject_two_active_issues_for_one_member() {
+        // 同一批把两条都绑给同一个人，等于他同时挂两条在办，必须整批拒绝。
         let roster = test_roster(&[(1, "李工")]);
         let mut issues = vec![
             test_issue(1, "第一件", KANBAN_STATUS_TODO),
             test_issue(2, "第二件", KANBAN_STATUS_TODO),
         ];
         let mut next_number = 3u32;
-        kanban_apply_upsert_in(
+        let err = kanban_apply_upsert_in(
             &mut issues,
             &mut next_number,
             &roster,
@@ -713,9 +713,10 @@ mod kanban_tests {
                 upsert_item_with_assignee(Some(2), None, None, Some("member:李工"), None),
             ],
         )
-        .expect("同一批里两条绑给同一个人应当整批成功");
-        assert_eq!(issues[0].assignee.member_number, Some(1), "第一条要落库");
-        assert_eq!(issues[1].assignee.member_number, Some(1), "第二条也要落库");
+        .expect_err("同一个人不能同时挂两条在办议题");
+        assert!(err.contains("#1") && err.contains("#2"), "{err}");
+        assert_eq!(issues[0].assignee.member_number, None, "整批失败，一条都不落库");
+        assert_eq!(issues[1].assignee.member_number, None, "整批失败，一条都不落库");
     }
 
     #[test]
@@ -742,10 +743,10 @@ mod kanban_tests {
 
     #[test]
     fn kanban_reopening_done_issue_should_keep_assignee() {
-        // 重开一条已完成议题不该再被「名下已有在办」拦住。
+        // 重开一条已完成议题会把它算回在办，所以要先把他名下那条收口，负责人仍然保留。
         let roster = test_roster(&[(1, "李工")]);
         let mut issues = vec![
-            issue_of_member(1, "在办", KANBAN_STATUS_IN_PROGRESS, 1),
+            issue_of_member(1, "在办", KANBAN_STATUS_DONE, 1),
             issue_of_member(2, "做完了", KANBAN_STATUS_DONE, 1),
         ];
         let mut next_number = 3u32;
@@ -760,18 +761,38 @@ mod kanban_tests {
                 Some("用户要求重开"),
             )],
         )
-        .expect("重开应当放行");
+        .expect("另一条已收口时重开应当放行");
         assert_eq!(issues[1].status, KANBAN_STATUS_IN_PROGRESS, "状态要真的改过来");
         assert_eq!(
             issues[1].assignee.member_number,
             Some(1),
             "重开后负责人保留"
         );
-        assert_eq!(
-            issues[0].assignee.member_number,
-            Some(1),
-            "另一条在办不受影响"
-        );
+    }
+
+    #[test]
+    fn kanban_reopening_should_be_rejected_while_another_issue_is_active() {
+        // 他手上还有一条在办时重开旧题，等于让他同时挂两条——必须拦。
+        let roster = test_roster(&[(1, "李工")]);
+        let mut issues = vec![
+            issue_of_member(1, "在办", KANBAN_STATUS_IN_PROGRESS, 1),
+            issue_of_member(2, "做完了", KANBAN_STATUS_DONE, 1),
+        ];
+        let mut next_number = 3u32;
+        let err = kanban_apply_upsert_in(
+            &mut issues,
+            &mut next_number,
+            &roster,
+            &[upsert_item(
+                Some(2),
+                None,
+                Some(KANBAN_STATUS_IN_PROGRESS),
+                Some("用户要求重开"),
+            )],
+        )
+        .expect_err("名下还有在办议题时不能重开第二条");
+        assert!(err.contains("#1") && err.contains("#2"), "{err}");
+        assert_eq!(issues[1].status, KANBAN_STATUS_DONE, "被拦下就保持原状");
     }
 
     #[test]

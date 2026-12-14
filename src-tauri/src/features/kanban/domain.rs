@@ -7,10 +7,10 @@
 // 状态之间没有先后约束：任何一格都能切到任何一格（包括从已完成改回解决中）。
 // 顺序只用来决定看板里的展示次序，不代表流转规则。
 // 没有「放弃」态：不做了就是阻塞，不必为它单开一格。
-const KANBAN_STATUS_DISCUSSING: &str = "discussing";
+pub(crate) const KANBAN_STATUS_DISCUSSING: &str = "discussing";
 const KANBAN_STATUS_TODO: &str = "todo";
-const KANBAN_STATUS_IN_PROGRESS: &str = "in_progress";
-const KANBAN_STATUS_IN_REVIEW: &str = "in_review";
+pub(crate) const KANBAN_STATUS_IN_PROGRESS: &str = "in_progress";
+pub(crate) const KANBAN_STATUS_IN_REVIEW: &str = "in_review";
 const KANBAN_STATUS_BLOCKED: &str = "blocked";
 const KANBAN_STATUS_DONE: &str = "done";
 

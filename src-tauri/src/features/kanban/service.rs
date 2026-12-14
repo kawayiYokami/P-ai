@@ -7,7 +7,7 @@
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct KanbanUpsertResult {
+pub(crate) struct KanbanUpsertResult {
     created: Vec<KanbanIssueView>,
     updated: Vec<KanbanIssueView>,
     /// 不阻断写入的提示：目前只有「区域与其它未完成议题重叠」一种。
@@ -210,6 +210,42 @@ fn kanban_validate_member_assignees(
 
 // ==================== 写入 ====================
 
+/// 一个队员同时只能绑定一条在办议题。
+///
+/// 多条会让「他现在做的是哪件」无从回答：传信自动置进行中、汇报回写、会话概览都只认
+/// 一条，多出来的那条会永远停在旧状态上没人管。
+///
+/// 只查这一批里**被改指派**的成员：看板上早就有历史数据（同一人挂几条），若为了它们
+/// 把整次写入判失败，谁都写不进去了。给他新绑一条时才报错并列出他名下全部在办编号，
+/// 让队长先收口——这和父子链校验只查本批动过的议题是同一个口径。
+fn kanban_validate_single_active_issue_per_member(
+    issues: &[KanbanIssueEntry],
+    reassigned_members: &[u32],
+) -> Result<(), String> {
+    for member_number in reassigned_members {
+        let active = issues
+            .iter()
+            .filter(|issue| {
+                issue.assignee.kind.trim() == KANBAN_ASSIGNEE_MEMBER
+                    && issue.assignee.member_number == Some(*member_number)
+                    && kanban_status_occupies_member(&issue.status)
+            })
+            .collect::<Vec<_>>();
+        if active.len() <= 1 {
+            continue;
+        }
+        let listed = active
+            .iter()
+            .map(|issue| format!("#{}「{}」", issue.number, issue.title.trim()))
+            .collect::<Vec<_>>()
+            .join("、");
+        return Err(format!(
+            "一个队员同时只能绑定一条在办议题：他名下现在还挂着 {listed}；请先把其中一条推到已完成或改派给别人，再把新的绑给他。"
+        ));
+    }
+    Ok(())
+}
+
 /// 批量写入。编号不存在一律报错，绝不静默新建——
 /// 队长以为在改旧题、实际悄悄新建了一条，比报错严重得多。
 ///
@@ -248,6 +284,8 @@ fn kanban_apply_upsert_in(
     let mut updated = Vec::new();
     // 这一批动过的议题：父链与区域只在它们身上跑，旧数据里的断链不该让无关写入连带失败。
     let mut touched_numbers = Vec::<u32>::new();
+    // 这一批里被改指派的成员：一人一条在办的校验只在他们身上跑。
+    let mut reassigned_members = Vec::<u32>::new();
 
     for item in items {
         let now = now_utc_rfc3339();
@@ -279,10 +317,29 @@ fn kanban_apply_upsert_in(
                         next_status,
                         item.note.as_deref(),
                     )?;
+                    // 从已完成重开回在办，等于他又接了这条活——同样要受「一人一条在办」约束。
+                    let was_occupying = kanban_status_occupies_member(&draft[index].status);
                     draft[index].status = next_status.to_string();
+                    if !was_occupying
+                        && kanban_status_occupies_member(&draft[index].status)
+                        && draft[index].assignee.kind.trim() == KANBAN_ASSIGNEE_MEMBER
+                    {
+                        if let Some(member_number) = draft[index].assignee.member_number {
+                            reassigned_members.push(member_number);
+                        }
+                    }
                 }
                 if let Some(assignee) = item.assignee.as_deref() {
-                    draft[index].assignee = roster.resolve_assignee(assignee)?;
+                    let resolved = roster.resolve_assignee(assignee)?;
+                    if let (Some(number), true) = (
+                        resolved.member_number,
+                        resolved.kind.trim() == KANBAN_ASSIGNEE_MEMBER,
+                    ) {
+                        if draft[index].assignee.member_number != Some(number) {
+                            reassigned_members.push(number);
+                        }
+                    }
+                    draft[index].assignee = resolved;
                 }
                 // note 任何时候都不能被清空：判据与状态无关，
                 // 即使这次同时把状态写成同一格（kanban_next_state_checked 直接放行），
@@ -348,6 +405,11 @@ fn kanban_apply_upsert_in(
                         member_number: None,
                     },
                 };
+                if let Some(number) = assignee.member_number {
+                    if assignee.kind.trim() == KANBAN_ASSIGNEE_MEMBER {
+                        reassigned_members.push(number);
+                    }
+                }
                 let number = kanban_allocate_number(draft.as_slice(), &mut draft_next_number);
                 let mut issue = KanbanIssueEntry {
                     number,
@@ -383,6 +445,7 @@ fn kanban_apply_upsert_in(
     // 整批改完再统一校验父子关系：同一批里「先建父、后挂子」不该被逐条判成父议题不存在。
     kanban_validate_parent_links(draft.as_slice(), &touched_numbers)?;
     kanban_validate_done_children(draft.as_slice(), &touched_numbers)?;
+    kanban_validate_single_active_issue_per_member(draft.as_slice(), &reassigned_members)?;
     let warnings = kanban_write_scope_overlap_warnings(draft.as_slice(), &touched_numbers);
 
     *issues = draft;
@@ -525,7 +588,7 @@ fn kanban_write_scope_overlap_warnings(
     warnings
 }
 
-fn kanban_apply_upsert(
+pub(crate) fn kanban_apply_upsert(
     state: &AppState,
     leader_conversation_id: &str,
     items: &[KanbanIssueUpsertItem],

@@ -997,6 +997,10 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             let issue_status = value_string(value, "issueStatus")
                 .map(|status| receipt_inline_text(&status, 16))
                 .filter(|status| !status.is_empty());
+            // 传信会把队员的议题推到进行中，推成了哪一格单独说一句，别让模型自己猜。
+            let issue_status_text = value_string(value, "issueStatusText")
+                .map(|text| receipt_inline_text(&text, 60))
+                .filter(|text| !text.is_empty());
             let issue_segment = if issue == 0 {
                 String::new()
             } else {
@@ -1009,13 +1013,17 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     _ => format!(" (issue #{issue})"),
                 }
             };
-            let issue_reminder = if issue == 0
+            let issue_reminder = if issue_status_text.is_some()
+                || issue == 0
                 || (issue_title.is_none() && issue_status.is_none())
             {
                 ""
             } else {
                 "记得核对该队员绑定的议题与其状态是否准确。"
             };
+            let status_note = issue_status_text
+                .map(|text| format!("{text}。"))
+                .unwrap_or_default();
             let head = if fresh {
                 let suffix = if plan_path.is_some() { " with plan" } else { "" };
                 if role.is_empty() {
@@ -1042,7 +1050,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     .map(|note| format!("{note}"))
                     .unwrap_or_default();
                 format!(
-                    "已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；{peer_note}无需 shell 轮询，继续其余编排或等待回调即可。{issue_reminder}"
+                    "{status_note}已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；{peer_note}无需 shell 轮询，继续其余编排或等待回调即可。{issue_reminder}"
                 )
             } else {
                 let note = match value_string(value, "note") {
@@ -1050,7 +1058,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     None => String::new(),
                 };
                 format!(
-                    "消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；无需 shell 轮询，也不要在正文重复粘贴整封邮件，继续其他无依赖编排或等待回调即可。{issue_reminder}"
+                    "{status_note}消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；无需 shell 轮询，也不要在正文重复粘贴整封邮件，继续其他无依赖编排或等待回调即可。{issue_reminder}"
                 )
             };
             Some(format!(
@@ -1087,10 +1095,16 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             // 提问是把问题抛上来等定夺，不能让队员当成已完成去收尾总结。
             // 老回执没有 intent 字段时按汇报处理（缺省即 report）。
             if value_string(value, "intent").as_deref() == Some("question") {
-                Some(
-                    "提问已落到队长当前轮次，正在等队长回应。不要自行收尾，不要重复提问，也不要接着往下推，停在这里等他的定夺。"
-                        .to_string(),
-                )
+                // 提问同样会把自己的在办议题退回待议，回执里说清这一格的变化。
+                let status_text = value_string(value, "issueStatusText").unwrap_or_default();
+                let status_segment = if status_text.is_empty() {
+                    String::new()
+                } else {
+                    format!("{status_text}，")
+                };
+                Some(format!(
+                    "提问已落到队长当前轮次，{status_segment}正在等队长回应。不要自行收尾，不要重复提问，也不要接着往下推，停在这里等他的定夺。"
+                ))
             } else {
                 let issue = value.get("issueNumber").and_then(Value::as_u64);
                 let issue_title = value_string(value, "issueTitle").unwrap_or_default();
@@ -1101,8 +1115,14 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     Some(number) => format!("并挂在议题 #{number} 上"),
                     None => "未挂具体议题".to_string(),
                 };
+                let status_text = value_string(value, "issueStatusText").unwrap_or_default();
+                let status_segment = if status_text.is_empty() {
+                    String::new()
+                } else {
+                    format!("{status_text}。")
+                };
                 Some(format!(
-                    "汇报已落到队长当前轮次，{issue_segment}。本轮汇报已完成，请向用户输出清晰、简洁的阶段进展或结论总结，不要重复提交同一份汇报。"
+                    "汇报已落到队长当前轮次，{issue_segment}。{status_segment}本轮汇报已完成，请向用户输出清晰、简洁的阶段进展或结论总结，不要重复提交同一份汇报。"
                 ))
             }
         }

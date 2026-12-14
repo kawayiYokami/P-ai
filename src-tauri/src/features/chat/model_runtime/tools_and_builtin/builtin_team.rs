@@ -34,12 +34,6 @@ pub(crate) const TEAM_NOTICE_KIND: &str = "team_notice";
 /// 邮件标题的字符上限：超长不报错，截到上限。
 /// 标题现在同时是正文第一行（`# 标题`）与 `team_read` 单列返回的标题字段，两处都不该太长。
 const TEAM_MAIL_TITLE_MAX_CHARS: usize = 40;
-/// 发信没挂议题时的回执提示。
-///
-/// 挂议题是提议不是门槛：强制拦截会让「只是沟通」的邮件发不出去，也会把没有看板的
-/// 远程派活整条废掉。所以只在回执里提一句，由队长自己决定要不要补一条。
-const TEAM_SEND_ISSUE_NOTE: &str =
-    "当前未挂有效议题，正式派活建议先绑定议题以便用户追踪";
 /// `team_read` 的条数：默认只读最近一条，上限 10。
 /// 上限是防后门用的——没有它，这条轻量路径就能被大 limit 用成整读入口。
 const TEAM_READ_LIMIT_DEFAULT: usize = 1;
@@ -1811,7 +1805,8 @@ fn builtin_team_candidates(state: &AppState, session_id: &str) -> Result<Value, 
 ///
 /// 后两条绝不能写成「他在等你处理这一步」——它不会再自己继续，下一步完全由队长决定。
 enum TeamReportPromptKind<'a> {
-    Completed(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
+    /// 主动汇报：`bool` 表示这次是否已自动把绑定议题置为待审。
+    Completed(Option<&'a crate::kanban::KanbanActiveIssueSummary>, bool),
     Question,
     ForwardedStop(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
     Failed(Option<&'a crate::kanban::KanbanActiveIssueSummary>),
@@ -1833,25 +1828,32 @@ impl TeamReportPromptKind<'_> {
 /// 定论，催更新是错的。
 fn team_member_report_issue_line(
     issue: Option<&crate::kanban::KanbanActiveIssueSummary>,
+    auto_pushed: bool,
 ) -> Option<String> {
     let Some(issue) = issue else {
         return Some("该队员未绑定议题，没有议题状态需要更新。".to_string());
     };
     let issue_title = issue.title.trim();
-    if issue_title.is_empty() {
-        Some(format!(
-            "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}，当前状态是 `{}`，请及时更新议题状态。",
-            issue.number,
-            issue.status.trim()
-        ))
+    let title_segment = if issue_title.is_empty() {
+        String::new()
     } else {
-        Some(format!(
-            "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}「{}」，当前状态是 `{}`，请及时更新议题状态。",
+        format!("「{issue_title}」")
+    };
+    // 汇报路径已经把议题推到待审了，别再让队长去「更新状态」——他该做的是审这一格。
+    if auto_pushed {
+        return Some(format!(
+            "该队员绑定的议题是 #{}{}，已随这次汇报自动置为 `{}`（待审），你审过之后再决定下一步。",
             issue.number,
-            issue_title,
+            title_segment,
             issue.status.trim()
-        ))
+        ));
     }
+    Some(format!(
+        "回应完这条，记得把对应议题的状态改掉（看板上别留旧状态）：该队员绑定的议题是 #{}{}，当前状态是 `{}`，请及时更新议题状态。",
+        issue.number,
+        title_segment,
+        issue.status.trim()
+    ))
 }
 
 /// 队员→队长汇报的隐藏提醒正文：只进模型上下文，不进正文。
@@ -1867,7 +1869,7 @@ fn team_member_report_hidden_prompt(
     kind: &TeamReportPromptKind,
 ) -> String {
     let opening = match kind {
-        TeamReportPromptKind::Completed(_) => format!(
+        TeamReportPromptKind::Completed(..) => format!(
             "[系统提醒] 队员 {}（{}）刚发来汇报，标题是「{}」。这个队员已经完成工作 / 交回了阶段结论，但它仍在队内、没有退出，随时可以继续用 `team_send` 给它派活。",
             display_name.trim(),
             member_conversation_id.trim(),
@@ -1901,9 +1903,11 @@ fn team_member_report_hidden_prompt(
     // 三条投递路径共用同一段议题格式化（`team_member_report_issue_line`），
     // 只有提问档不附：议题那时还没有定论，催更新是错的。
     let issue_line: Option<String> = match kind {
-        TeamReportPromptKind::Completed(issue)
-        | TeamReportPromptKind::ForwardedStop(issue)
-        | TeamReportPromptKind::Failed(issue) => team_member_report_issue_line(*issue),
+        TeamReportPromptKind::Completed(issue, auto_pushed) => {
+            team_member_report_issue_line(*issue, *auto_pushed)
+        }
+        TeamReportPromptKind::ForwardedStop(issue)
+        | TeamReportPromptKind::Failed(issue) => team_member_report_issue_line(*issue, false),
         TeamReportPromptKind::Question => None,
     };
     let issue_segment = issue_line
@@ -1967,23 +1971,68 @@ fn builtin_team_report(
             title: title.clone(),
         }),
     );
-    // 汇报才附议题：绑定不在 `team_send` 的 issue 参数上（那只校验存在、回执回显，
-    // 不落库），持久绑定在看板议题的 assignee.member_number 上；按 membership 的
-    // 全队编号取在办议题，多条时取编号最小那条（`active_issue_for_member` 既有口径，
-    // 与会话概览同源）。提问不查、不附、不催更新。
+    // 议题绑定不在 `team_send` 的 issue 参数上（那只校验存在、回执回显，不落库），
+    // 持久绑定在看板议题的 assignee.member_number 上；按 membership 的全队编号取
+    // 在办议题，多条时取编号最小那条（`active_issue_for_member` 既有口径，与会话概览同源）。
+    // 汇报与提问都要取：汇报把它推到待审，提问把它退回待议。
     let mut kanban_session = crate::kanban::KanbanSession::new();
-    let active_issue = if args.intent == TeamReportIntent::Report {
-        kanban_session.active_issue_for_member(
+    let mut active_issue = kanban_session.active_issue_for_member(
+        state,
+        &membership.leader_conversation_id,
+        membership.number,
+    );
+    // 议题状态跟着这次动作走：汇报=有结论等队长审（待审），提问=卡住了等定夺（待议）。
+    // 改不动状态不影响汇报本身投递，只记一条告警——汇报先送到，比卡在状态上重要。
+    // 顺序是先改状态、后投递：投递若失败，看板会短暂出现「已置待审却没有这封汇报」，
+    // 队员重试即自愈（同状态再写一次仍成功并重新投递），这个窗口接受不另做回滚。
+    let (next_status, next_status_label) = match args.intent {
+        TeamReportIntent::Report => (crate::kanban::KANBAN_STATUS_IN_REVIEW, "待审"),
+        TeamReportIntent::Question => (crate::kanban::KANBAN_STATUS_DISCUSSING, "待议"),
+    };
+    let mut issue_status_text: Option<String> = None;
+    let mut auto_pushed = false;
+    let bound_issue_number = active_issue.as_ref().map(|issue| issue.number);
+    if let Some(issue_number) = bound_issue_number {
+        let item = crate::kanban::KanbanIssueUpsertItem {
+            issue_number: Some(issue_number),
+            title: None,
+            status: Some(next_status.to_string()),
+            assignee: None,
+            note: Some(format!(
+                "队员 {role} 发起{}，自动置为{next_status_label}",
+                if args.intent == TeamReportIntent::Report {
+                    "汇报"
+                } else {
+                    "提问"
+                }
+            )),
+            parent_number: None,
+            worktree: None,
+            write_scopes: None,
+        };
+        match crate::kanban::kanban_apply_upsert(
             state,
             &membership.leader_conversation_id,
-            membership.number,
-        )
-    } else {
-        None
-    };
+            &[item],
+        ) {
+            Ok(_) => {
+                auto_pushed = true;
+                // 状态刚写进看板，就地更新这份摘要，让隐藏提醒里读到的状态与看板同源；
+                // 再新建一次 `KanbanSession` 重取会读到它自己的 board 快照，不可靠。
+                if let Some(issue) = active_issue.as_mut() {
+                    issue.status = next_status.to_string();
+                }
+                issue_status_text =
+                    Some(format!("议题 #{issue_number} 已置为「{next_status_label}」"));
+            }
+            Err(err) => runtime_log_warn(format!(
+                "[工具] 跳过 任务=队员汇报后更新议题状态 议题=#{issue_number} 目标状态={next_status} 原因={err}"
+            )),
+        }
+    }
     let prompt_kind = match args.intent {
         TeamReportIntent::Report => {
-            TeamReportPromptKind::Completed(active_issue.as_ref())
+            TeamReportPromptKind::Completed(active_issue.as_ref(), auto_pushed)
         }
         TeamReportIntent::Question => TeamReportPromptKind::Question,
     };
@@ -2005,14 +2054,15 @@ fn builtin_team_report(
         args.intent.as_str()
     ));
     // 回执带 intent 只供内部格式化分支（`runtime_abstractions` 按它选句意），
-    // 不外显成字段名给队员看；issueNumber/issueTitle 同理，只在汇报且绑了在办
-    // 议题时有值，提问恒为 null——队长侧的催更新句不经这条回执出现。
+    // 不外显成字段名给队员看；issueNumber/issueTitle 在绑了在办议题时有值，
+    // issueStatusText 说明这次把议题推到了哪一格（改不动时为 null）。
     Ok(serde_json::json!({
         "leaderConversationId": membership.leader_conversation_id,
         "messageId": message_id,
         "intent": args.intent.as_str(),
         "issueNumber": active_issue.as_ref().map(|issue| issue.number),
         "issueTitle": active_issue.as_ref().map(|issue| issue.title.trim().to_string()),
+        "issueStatusText": issue_status_text,
     }))
 }
 
@@ -2763,11 +2813,67 @@ async fn builtin_team_send(
     // 强制拦截会让「只是沟通」的邮件发不出去，也会让没有看板的远程派活整条废掉。
     let issue_number = args.issue;
     let mut issue_note: Option<String> = None;
+    let mut issue_status_text: Option<String> = None;
     if team_session_allows_kanban(state, session_id) {
-        if issue_number == 0 {
-            issue_note = Some(TEAM_SEND_ISSUE_NOTE.to_string());
-        } else if !kanban::kanban_issue_exists(state, &leader.id, issue_number)? {
-            issue_note = Some(format!("议题 #{issue_number} 不存在。{TEAM_SEND_ISSUE_NOTE}"));
+        let explicit = issue_number > 0
+            && kanban::kanban_issue_exists(state, &leader.id, issue_number)?;
+        if issue_number > 0 && !explicit {
+            issue_note = Some(format!(
+                "议题 #{issue_number} 不存在，这封信没有挂到任何议题上，对投递无影响。"
+            ));
+        }
+        // 传信即开工：这封信指定的议题（没指定就是他名下那条）直接指派给他并推到进行中。
+        // 一条都没有就只提示绑定，不拦这封信——询问和通知本来就不需要议题。
+        let mut kanban_session = kanban::KanbanSession::new();
+        let bound = kanban_session.active_issue_for_member(state, &leader.id, member.number);
+        let target = if explicit {
+            Some(issue_number)
+        } else {
+            bound.as_ref().map(|issue| issue.number)
+        };
+        match target {
+            Some(number)
+                if bound.as_ref().is_some_and(|issue| {
+                    issue.number == number
+                        && issue.status.trim() == kanban::KANBAN_STATUS_IN_PROGRESS
+                }) =>
+            {
+                issue_status_text =
+                    Some(format!("议题 #{number} 已在进行中，无需再改"));
+            }
+            Some(number) => {
+                let item = kanban::KanbanIssueUpsertItem {
+                    issue_number: Some(number),
+                    title: None,
+                    status: Some(kanban::KANBAN_STATUS_IN_PROGRESS.to_string()),
+                    assignee: Some(format!("member:{display_name}")),
+                    note: Some(format!("队长给 {display_name} 传信派活，自动置为进行中")),
+                    parent_number: None,
+                    worktree: None,
+                    write_scopes: None,
+                };
+                match kanban::kanban_apply_upsert(state, &leader.id, &[item]) {
+                    Ok(_) => {
+                        issue_status_text =
+                            Some(format!("议题 #{number} 已置为「进行中」"));
+                    }
+                    Err(err) => {
+                        runtime_log_warn(format!(
+                            "[工具] 跳过 任务=队长传信后更新议题状态 议题=#{number} 目标状态={} 原因={err}",
+                            kanban::KANBAN_STATUS_IN_PROGRESS
+                        ));
+                        // 改不动就说清原因：多半是他名下还挂着另一条在办议题。
+                        issue_note = Some(format!("议题 #{number} 没能置为进行中：{err}"));
+                    }
+                }
+            }
+            None => {
+                let hint = "该队员当前没有绑定议题。如果这封信是派活、有对应的待办议题，请先把议题指派给他；只是询问或通知可以忽略这句。";
+                issue_note = Some(match issue_note {
+                    Some(existing) => format!("{existing}{hint}"),
+                    None => hint.to_string(),
+                });
+            }
         }
     }
     let issue_entry = leader
@@ -2890,6 +2996,12 @@ async fn builtin_team_send(
         args.context.as_str(),
         plan_path_for_receipt.is_some()
     ));
+    // 状态刚被推成进行中，回执里的 issueStatus 也跟着走，别让两处说法打架。
+    let issue_status = if issue_status_text.is_some() {
+        Some(kanban::KANBAN_STATUS_IN_PROGRESS.to_string())
+    } else {
+        issue_status
+    };
     Ok(serde_json::json!({
         "role": role,
         "displayName": display_name,
@@ -2897,6 +3009,7 @@ async fn builtin_team_send(
         "issueNumber": issue_number,
         "issueTitle": issue_title,
         "issueStatus": issue_status,
+        "issueStatusText": issue_status_text,
         "conversationId": member_conversation_id,
         "messageId": message_id,
         "context": args.context.as_str(),
