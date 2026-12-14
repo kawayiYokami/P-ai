@@ -91,6 +91,30 @@ describe("browser-preview-state", () => {
     if (snapshot?.status === "running") expect(snapshot.thumbnail).toBeNull();
   });
 
+  it("全幅缩略图：只认 data:image/，null/缺失/非图片地址按没有处理，停止时清空", () => {
+    const withFull = reduceBrowserState(
+      EMPTY_BROWSER_STATE,
+      runningSnapshot(2, {
+        thumbnail: "data:image/jpeg;base64,QUJD",
+        fullThumbnail: "data:image/jpeg;base64,RlVMTA==",
+      }),
+    );
+    expect(withFull.thumbnail).toBe("data:image/jpeg;base64,QUJD");
+    expect(withFull.fullThumbnail).toBe("data:image/jpeg;base64,RlVMTA==");
+
+    const bogus = reduceBrowserState(withFull, runningSnapshot(3, { fullThumbnail: "javascript:alert(1)" }));
+    expect(bogus.fullThumbnail).toBe("");
+
+    const missing = reduceBrowserState(bogus, runningSnapshot(4));
+    expect(missing.fullThumbnail).toBe("");
+
+    const snapshot = readBrowserStateSnapshot(runningSnapshot(5, { fullThumbnail: null }));
+    if (snapshot?.status === "running") expect(snapshot.fullThumbnail).toBeNull();
+
+    const stopped = reduceBrowserState(withFull, { status: "stopped", version: 6 });
+    expect(stopped.fullThumbnail).toBe("");
+  });
+
   it("读不出来的输入不算数：缺版本号、状态不认识、running 缺 sessionId 都原样返回", () => {
     expect(readBrowserStateSnapshot(null)).toBeNull();
     expect(readBrowserStateSnapshot({ status: "running" })).toBeNull();

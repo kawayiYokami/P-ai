@@ -1,5 +1,5 @@
 import { computed, onUnmounted, ref, shallowRef } from "vue";
-import { invokeTauri, onTransportNotification, subscribeBrowserState } from "../../../services/tauri-api";
+import { invokeTauri, isDesktopTauriHost, onTransportNotification, subscribeBrowserState } from "../../../services/tauri-api";
 import { browserCommandErrorKind, browserCommandErrorText } from "../utils/browser-preview-tools";
 import type { BrowserLifecycleStatus, BrowserStateView } from "../utils/browser-preview-state";
 import type { BrowserElementDetails } from "../utils/browser-element-info";
@@ -25,6 +25,8 @@ import {
  *   新世代到达即按帧同步画布尺寸；旧世代帧直接丢。
  * - 订阅要续心跳（`alive`，约 45 秒一次），超时被后端摘掉时按回包 `active=false` 重订；
  *   用户的点击与标注走 `activity`，只用来重置空闲回收计时，不解锁任何东西。
+ * - 非桌面宿主（Web / VS Code 侧边栏）不串流：不订阅、不听帧通知，画面直接用快照里的
+ *   全幅缩略图（`fullThumbnail`）当静态截图，其余状态机不变。
  */
 
 export type BrowserDevice = "phone" | "tablet" | "desktop";
@@ -63,9 +65,11 @@ export type BrowserCursor = { x: number; y: number; visible: boolean };
 /**
  * 这一帧由哪条后端路径产生，随帧下发：
  * - `screencast`：CDP 订阅推帧（正常路径）；
- * - `fallback`：`startScreencast` 起不来，退回每秒一帧的定时抓帧。
+ * - `fallback`：`startScreencast` 起不来，退回每秒一帧的定时抓帧；
+ * - `still`：只在前端出现（后端不下发）——非桌面宿主不串流时，用快照里的全幅缩略图
+ *   合成的静态帧。
  */
-export type BrowserStreamMode = "screencast" | "fallback";
+export type BrowserStreamMode = "screencast" | "fallback" | "still";
 
 /** 一帧截图。`seq` 只对真推出去的帧自增，且跨推流任务全局单调。 */
 export type BrowserFrame = {
@@ -152,6 +156,11 @@ export function useBrowserPreview(getConversationId: () => string | null) {
   const colorScheme = ref<BrowserColorScheme>("light");
   /** 明暗设置失败的原因。与推流错误分开：推流还好好的，别把状态栏打成「出错了」。 */
   const schemeError = ref("");
+  /**
+   * 非桌面宿主（Web / VS Code 侧边栏）不串流：画面改用状态快照里的全幅缩略图当静态截图，
+   * 既不订阅推流也不听 `browser.screenshot`。桌面宿主维持推流。
+   */
+  const stillPreview = !isDesktopTauriHost();
 
   let switchStartedAt = 0;
   let requestSeq = 0;
@@ -266,6 +275,37 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     console.warn("[内置浏览器] 面板出错", { kind, detail: errorDetail.value });
   }
 
+  /**
+   * 非桌面宿主不串流：把快照里的全幅缩略图合成一张静态帧填给画面区。
+   * 帧宽高取快照视口（页面逻辑坐标）而不是缩略图的像素尺寸——坐标换算只看页面尺寸，
+   * 这样点击、标注的口径与推流帧一致。快照没带图时清空画面，等下一张。
+   */
+  function applyStillFrame(view: BrowserStateView): void {
+    const viewportState = view.viewport;
+    if (view.status !== "running" || !viewportState || !view.fullThumbnail) {
+      frame.value = null;
+      return;
+    }
+    const existing = frame.value;
+    if (existing && existing.mode === "still" && existing.dataUrl === view.fullThumbnail) {
+      // 还是同一张图：换档后视口先变了、新缩略图还没到——保留旧帧的宽高，
+      // 等补拍的新图到达再一起对齐，免得这一瞬拿新视口尺寸去配旧图的比例。
+      return;
+    }
+    frame.value = {
+      dataUrl: view.fullThumbnail,
+      width: viewportState.width,
+      height: viewportState.height,
+      seq: 0,
+      sessionId: view.sessionId,
+      epoch: view.epoch,
+      device: viewportState.device as BrowserDevice,
+      cursor: null,
+      url: view.url,
+      mode: "still",
+    };
+  }
+
   /** 把快照里的视口/档位/明暗同步到本地渲染状态。 */
   function adoptSnapshot(view: BrowserStateView): void {
     if (view.status === "running" && view.viewport) {
@@ -297,6 +337,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
       }
       if (view.url) pageUrl.value = view.url;
       if (view.title) pageTitle.value = view.title;
+      if (stillPreview) applyStillFrame(view);
       status.value = frame.value ? "streaming" : "starting";
       return;
     }
@@ -326,6 +367,8 @@ export function useBrowserPreview(getConversationId: () => string | null) {
    * 窗口标签由后端从调用窗口取，前端不传。同一实例重复调用是幂等的。
    */
   function maybeSubscribeStream(): void {
+    // 非桌面宿主不串流：静态画面由状态快照驱动，这里不发订阅请求。
+    if (stillPreview) return;
     const conversationId = ensureConversationSynced();
     if (!conversationId) return;
     const view = state.value;
@@ -573,7 +616,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     if (started) return;
     started = true;
     clearError();
-    if (!unlistenFrame) {
+    if (!stillPreview && !unlistenFrame) {
       unlistenFrame = onTransportNotification<BrowserFrame>("browser.screenshot", onFrame);
     }
     await refreshSnapshot();
@@ -627,9 +670,9 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     }
     try {
       // 退订这个窗口在当前会话的画面：**不代表浏览器会关**，进程与页面按空闲 TTL 管。
-      // 没有会话 id 时无从退订，跳过而不是拿空串调后端。
+      // 没有会话 id 时无从退订，跳过而不是拿空串调后端；不串流的宿主压根没订阅过。
       const conversationId = activeConversationId || resolveConversationId();
-      if (conversationId) await invokeTauri("browser_stream_stop", { conversationId });
+      if (!stillPreview && conversationId) await invokeTauri("browser_stream_stop", { conversationId });
     } catch (error) {
       // 退订失败不该影响界面退出，记一条就够。
       console.warn("[内置浏览器] 退订失败", { error });

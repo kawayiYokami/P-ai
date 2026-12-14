@@ -64,6 +64,8 @@ struct Lifecycle {
     title: String,
     /// 磁贴缩略图（`data:image/jpeg;base64,...`）；起流首张生成前为 `None`。
     thumbnail: Option<String>,
+    /// 全幅缩略图（未裁剪、保持宽高比）；与 `thumbnail` 同一张截图、同一次生成、同一个清空时机。
+    full_thumbnail: Option<String>,
     stream_active: bool,
     failure: Option<String>,
 }
@@ -78,6 +80,7 @@ impl Lifecycle {
             url: String::new(),
             title: String::new(),
             thumbnail: None,
+            full_thumbnail: None,
             stream_active: false,
             failure: None,
         }
@@ -108,6 +111,7 @@ impl Lifecycle {
                 dpr: CURRENT_DPR,
                 stream_active: self.stream_active,
                 thumbnail: self.thumbnail.clone(),
+                full_thumbnail: self.full_thumbnail.clone(),
             },
         }
     }
@@ -265,6 +269,7 @@ impl BrowserManager {
             lifecycle.url.clear();
             lifecycle.title.clear();
             lifecycle.thumbnail = None;
+            lifecycle.full_thumbnail = None;
             lifecycle.failure = None;
             lifecycle.version = self.next_version();
             lifecycle.snapshot(viewport)
@@ -435,11 +440,18 @@ impl BrowserManager {
         self.publish_snapshot(snapshot);
     }
 
-    /// 写入磁贴缩略图并广播 running 快照：只认拉起时的 `session_id`，且账本仍在 Running。
+    /// 写入两张缩略图（方形磁贴图 + 全幅图）并广播 running 快照：只认拉起时的
+    /// `session_id`，且账本仍在 Running。
     ///
+    /// 两张图出自同一张截图、同一次生成，一起落账、一起广播，不存在只换了一张的中间态。
     /// watcher 挂在 Running 上，随实例换代；旧实例的图若在新实例拉起后才抓完，
     /// 会在这里被挡下，不会覆盖新图。检查与落账同一把账本锁，不存在先查后写的窗口。
-    pub async fn remember_thumbnail(&self, session_id: &str, thumbnail: String) {
+    pub async fn remember_thumbnail(
+        &self,
+        session_id: &str,
+        thumbnail: String,
+        full_thumbnail: String,
+    ) {
         let viewport = self.state_viewport().await;
         let snapshot = {
             let mut lifecycle = self.lifecycle.lock().await;
@@ -447,10 +459,26 @@ impl BrowserManager {
                 return;
             }
             lifecycle.thumbnail = Some(thumbnail);
+            lifecycle.full_thumbnail = Some(full_thumbnail);
             lifecycle.version = self.next_version();
             lifecycle.snapshot(viewport)
         };
         self.publish_snapshot(snapshot);
+    }
+
+    /// 换档后补拍缩略图：不等下一次导航，直接按当前（已校验落定的）视口抓一张，
+    /// 产出两张图一起落账。失败只记日志，不影响换档本身的结果。
+    async fn spawn_thumbnail_refresh(self: &Arc<Self>, page: &Arc<PageSession>) {
+        let session_id = self.lifecycle.lock().await.session_id.clone();
+        let manager = Arc::downgrade(self);
+        let page = page.clone();
+        tokio::spawn(async move {
+            if let Err(err) =
+                stream::capture_and_publish_thumbnail(&manager, &page, &session_id).await
+            {
+                log::warn!("[LLM 浏览器] 跳过 任务=磁贴缩略图 原因={err}");
+            }
+        });
     }
 
     /// 只读快照：绝不拉起。发现实例已死时只收尸并广播 `failed`，不重启。
@@ -718,6 +746,9 @@ impl BrowserManager {
             if resumed_generation.is_none() {
                 self.emit_running_viewport().await;
             }
+            // 换档改了视口尺寸，旧缩略图的宽高比对不上新档：异步补拍两张缩略图，
+            // 不串流的 Web/VS Code 面板靠它换画面。校验已等过布局落定，抓到的就是新档尺寸。
+            self.spawn_thumbnail_refresh(&page).await;
             return Ok(self.viewport_now().await);
         }
         if target_scheme != current_scheme {
@@ -1539,7 +1570,11 @@ mod tests {
         let (manager, captured) = recording_manager();
         assert!(manager.try_get_running().await.is_none());
         manager
-            .remember_thumbnail("", "data:image/jpeg;base64,AA==".to_string())
+            .remember_thumbnail(
+                "",
+                "data:image/jpeg;base64,AA==".to_string(),
+                "data:image/jpeg;base64,FA==".to_string(),
+            )
             .await;
         assert!(
             captured.lock().expect("快照缓冲").is_empty(),
@@ -1548,36 +1583,63 @@ mod tests {
 
         let session_a = manager.emit_running_started().await;
         match captured.lock().expect("快照缓冲").last().cloned() {
-            Some(BrowserStateSnapshot::Running { thumbnail, .. }) => {
+            Some(BrowserStateSnapshot::Running {
+                thumbnail,
+                full_thumbnail,
+                ..
+            }) => {
                 assert!(thumbnail.is_none(), "首张缩略图生成前必须为空");
+                assert!(full_thumbnail.is_none(), "首张全幅缩略图生成前必须为空");
             }
             other => panic!("应为 running，实际 {other:?}"),
         }
 
         manager
-            .remember_thumbnail(&session_a, "data:image/jpeg;base64,AA==".to_string())
+            .remember_thumbnail(
+                &session_a,
+                "data:image/jpeg;base64,AA==".to_string(),
+                "data:image/jpeg;base64,FA==".to_string(),
+            )
             .await;
         match captured.lock().expect("快照缓冲").last().cloned() {
-            Some(BrowserStateSnapshot::Running { thumbnail, .. }) => {
+            Some(BrowserStateSnapshot::Running {
+                thumbnail,
+                full_thumbnail,
+                ..
+            }) => {
                 assert_eq!(thumbnail.as_deref(), Some("data:image/jpeg;base64,AA=="));
+                assert_eq!(full_thumbnail.as_deref(), Some("data:image/jpeg;base64,FA=="));
             }
             other => panic!("缩略图落账后必须广播 running，实际 {other:?}"),
         }
 
         let session_b = manager.emit_running_started().await;
         match captured.lock().expect("快照缓冲").last().cloned() {
-            Some(BrowserStateSnapshot::Running { thumbnail, .. }) => {
+            Some(BrowserStateSnapshot::Running {
+                thumbnail,
+                full_thumbnail,
+                ..
+            }) => {
                 assert!(thumbnail.is_none(), "重新起流必须清掉旧会话的缩略图");
+                assert!(full_thumbnail.is_none(), "重新起流必须清掉旧会话的全幅缩略图");
             }
             other => panic!("重新起流后应为 running，实际 {other:?}"),
         }
 
         manager
-            .remember_thumbnail(&session_b, "data:image/jpeg;base64,BB==".to_string())
+            .remember_thumbnail(
+                &session_b,
+                "data:image/jpeg;base64,BB==".to_string(),
+                "data:image/jpeg;base64,FB==".to_string(),
+            )
             .await;
         manager.emit_stopped().await;
         manager
-            .remember_thumbnail(&session_b, "data:image/jpeg;base64,CC==".to_string())
+            .remember_thumbnail(
+                &session_b,
+                "data:image/jpeg;base64,CC==".to_string(),
+                "data:image/jpeg;base64,FC==".to_string(),
+            )
             .await;
         let last = captured.lock().expect("快照缓冲").last().cloned();
         match last {
@@ -1602,6 +1664,7 @@ mod tests {
             .remember_thumbnail(
                 &first_session,
                 "data:image/jpeg;base64,AA==".to_string(),
+                "data:image/jpeg;base64,FA==".to_string(),
             )
             .await;
         match captured.lock().expect("快照缓冲").last().cloned() {
@@ -1628,6 +1691,7 @@ mod tests {
             .remember_thumbnail(
                 &first_session,
                 "data:image/jpeg;base64,BB==".to_string(),
+                "data:image/jpeg;base64,FB==".to_string(),
             )
             .await;
         assert_eq!(
@@ -1647,6 +1711,7 @@ mod tests {
             .remember_thumbnail(
                 &second_session,
                 "data:image/jpeg;base64,CC==".to_string(),
+                "data:image/jpeg;base64,FC==".to_string(),
             )
             .await;
         match captured.lock().expect("快照缓冲").last().cloned() {

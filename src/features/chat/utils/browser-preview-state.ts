@@ -34,6 +34,8 @@ export type BrowserStateSnapshot =
     streamActive: boolean;
     /** 后端裁好缩到 400×400 的页面缩略图 data URL；后端没抓到时是 null，前端据此走纯文字形态。 */
     thumbnail: string | null;
+    /** 未裁剪、保持宽高比的全幅缩略图 data URL（与 `thumbnail` 同一次生成）；没有时是 null。 */
+    fullThumbnail: string | null;
   }
   | { status: "failed"; version: number; reason: string };
 
@@ -51,6 +53,8 @@ export type BrowserStateView = {
   reason: string;
   /** 页面缩略图 data URL（后端已裁剪缩放）；没有时是空串，渲染方不许拿空串当图片地址。 */
   thumbnail: string;
+  /** 全幅缩略图 data URL（完整未裁剪）；Web/VS Code 面板拿它当静态画面，没有时是空串。 */
+  fullThumbnail: string;
 };
 
 export const EMPTY_BROWSER_STATE: BrowserStateView = Object.freeze({
@@ -64,12 +68,19 @@ export const EMPTY_BROWSER_STATE: BrowserStateView = Object.freeze({
   streamActive: false,
   reason: "",
   thumbnail: "",
+  fullThumbnail: "",
 });
 
 /** 订阅去重键：`(sessionId, epoch)`，只用在同一世代内限制重试次数。 */
 export function browserStreamKey(view: BrowserStateView): string {
   if (view.status !== "running" || !view.sessionId) return "";
   return `${view.sessionId}:${view.epoch}`;
+}
+
+/** 缩略图字段只认 `data:image/` 前缀；null、空串、任意字符串一律按「没有」处理，免得渲染出破图。 */
+function readImageDataUrl(value: unknown): string | null {
+  const text = typeof value === "string" ? value.trim() : "";
+  return text.startsWith("data:image/") ? text : null;
 }
 
 function readViewport(raw: unknown): BrowserStateViewport | null {
@@ -118,10 +129,8 @@ export function readBrowserStateSnapshot(raw: unknown): BrowserStateSnapshot | n
       streamActive: source.streamActive === true,
       // 只认 data:image/ 前缀：后端字段是 Option<String>，null 与空串都按「没有缩略图」；
       // 前缀不对的当没有处理，免得拿一段任意字符串当 img 地址显示出破图。
-      thumbnail: (() => {
-        const value = typeof source.thumbnail === "string" ? source.thumbnail.trim() : "";
-        return value.startsWith("data:image/") ? value : null;
-      })(),
+      thumbnail: readImageDataUrl(source.thumbnail),
+      fullThumbnail: readImageDataUrl(source.fullThumbnail),
     };
   }
   return null;
@@ -147,6 +156,7 @@ export function reduceBrowserState(local: BrowserStateView, raw: unknown): Brows
       streamActive: snapshot.streamActive,
       reason: "",
       thumbnail: snapshot.thumbnail ?? "",
+      fullThumbnail: snapshot.fullThumbnail ?? "",
     };
   }
   if (snapshot.status === "failed") {
@@ -161,6 +171,7 @@ export function reduceBrowserState(local: BrowserStateView, raw: unknown): Brows
       streamActive: false,
       reason: snapshot.reason,
       thumbnail: "",
+      fullThumbnail: "",
     };
   }
   return {
@@ -174,6 +185,7 @@ export function reduceBrowserState(local: BrowserStateView, raw: unknown): Brows
     streamActive: false,
     reason: "",
     thumbnail: "",
+    fullThumbnail: "",
   };
 }
 

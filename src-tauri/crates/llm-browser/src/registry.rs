@@ -496,6 +496,7 @@ mod tests {
                 dpr: 1.0,
                 stream_active: false,
                 thumbnail: None,
+                full_thumbnail: None,
             },
         };
         let raw = serde_json::to_value(event).expect("状态事件应可序列化");

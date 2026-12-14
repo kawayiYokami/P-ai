@@ -58,6 +58,10 @@ pub enum BrowserStateSnapshot {
         /// 磁贴缩略图（`data:image/jpeg;base64,...`，400px 正方形）。导航落定后
         /// 由后端延迟生成；首张生成前、进程停止/回收后为 `None`，前端显示纯文字形态。
         thumbnail: Option<String>,
+        /// 全幅缩略图（`data:image/jpeg;base64,...`，未裁剪、保持宽高比，宽 ≤ 640）。
+        /// 与 `thumbnail` 同一张截图、同一次生成；Web/VS Code 宿主不串流，浏览器面板
+        /// 直接显示这张当静态画面。为空的条件与 `thumbnail` 相同。
+        full_thumbnail: Option<String>,
     },
     Failed {
         version: u64,

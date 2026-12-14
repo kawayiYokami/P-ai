@@ -53,6 +53,9 @@ const JPEG_HEADER_DECODE_CHARS: usize = 8192;
 const THUMBNAIL_SIDE: u32 = 400;
 /// 磁贴缩略图 jpeg 质量（约 0.6）：正方形 400px 下典型 15–30KB。
 const THUMBNAIL_QUALITY: u8 = 60;
+/// 全幅缩略图（与方形磁贴图并存的那张）的最大宽度：不裁剪、保持宽高比，
+/// 超宽时等比缩到这个宽度。Web/VS Code 面板不串流，静态画面就靠它。
+const FULL_THUMBNAIL_MAX_WIDTH: u32 = 640;
 /// 导航落定后的截图延迟：2.5 秒。
 ///
 /// 太短（<2s）容易截到白屏/半截首屏，太长（>3s）用户切到首页时图还没好；
@@ -723,21 +726,28 @@ pub(crate) fn spawn_thumbnail_watcher(
     ThumbnailWatcher { done }
 }
 
-/// 抓一张整页截图，缩成 400px 正方形（左上角为原点裁剪）后写入状态快照。
-async fn capture_and_publish_thumbnail(
+/// 抓一张整页截图，一次产出两张缩略图（400px 正方形磁贴图 + 未裁剪的全幅图）写入状态快照。
+pub(crate) async fn capture_and_publish_thumbnail(
     manager: &Weak<BrowserManager>,
     page: &PageSession,
     session_id: &str,
 ) -> Result<(), BrowserError> {
     let frame_base64 = capture_thumbnail_jpeg(page).await?;
-    let thumbnail = tokio::task::spawn_blocking(move || thumbnail_from_jpeg(&frame_base64))
-        .await
-        .map_err(|err| BrowserError::Cdp {
-            method: "thumbnail".to_string(),
-            message: format!("缩略图任务中止：{err}"),
-        })??;
+    let (thumbnail, full_thumbnail) = tokio::task::spawn_blocking(move || {
+        Ok::<_, BrowserError>((
+            thumbnail_from_jpeg(&frame_base64)?,
+            full_thumbnail_from_jpeg(&frame_base64)?,
+        ))
+    })
+    .await
+    .map_err(|err| BrowserError::Cdp {
+        method: "thumbnail".to_string(),
+        message: format!("缩略图任务中止：{err}"),
+    })??;
     if let Some(manager) = manager.upgrade() {
-        manager.remember_thumbnail(session_id, thumbnail).await;
+        manager
+            .remember_thumbnail(session_id, thumbnail, full_thumbnail)
+            .await;
     }
     Ok(())
 }
@@ -811,6 +821,58 @@ pub(crate) fn thumbnail_from_jpeg(frame_base64: &str) -> Result<String, BrowserE
         .map_err(|err| BrowserError::Cdp {
             method: "thumbnail".to_string(),
             message: format!("缩略图 JPEG 编码失败：{err}"),
+        })?;
+    Ok(format!("data:image/jpeg;base64,{}", STANDARD.encode(out)))
+}
+
+/// 把整页 jpeg 缩成**全幅缩略图**：不裁剪、保持宽高比，宽度超过
+/// [`FULL_THUMBNAIL_MAX_WIDTH`] 时等比缩到该宽度；jpeg 质量沿用 [`THUMBNAIL_QUALITY`]。
+///
+/// 与 [`thumbnail_from_jpeg`] 吃同一张截图：正方形那张给磁贴，这张给不串流的
+/// Web/VS Code 面板当静态画面（完整的整页，不裁成方块）。
+///
+/// 纯 CPU（解码 → 缩放 → 重编码），调用方负责放进 `spawn_blocking`。
+pub(crate) fn full_thumbnail_from_jpeg(frame_base64: &str) -> Result<String, BrowserError> {
+    let bytes = STANDARD
+        .decode(frame_base64)
+        .map_err(|err| BrowserError::Cdp {
+            method: "thumbnail".to_string(),
+            message: format!("全幅缩略图 base64 解码失败：{err}"),
+        })?;
+    let source = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg).map_err(
+        |err| BrowserError::Cdp {
+            method: "thumbnail".to_string(),
+            message: format!("全幅缩略图 JPEG 解码失败：{err}"),
+        },
+    )?;
+    let (width, height) = (source.width(), source.height());
+    if width == 0 || height == 0 {
+        return Err(BrowserError::Cdp {
+            method: "thumbnail".to_string(),
+            message: "全幅缩略图源图尺寸为 0".to_string(),
+        });
+    }
+    let resized = if width > FULL_THUMBNAIL_MAX_WIDTH {
+        // 等比算高度，最少 1px，避免极端长图被取整成 0 让编码器报尺寸非法。
+        let scaled_height = ((u64::from(height) * u64::from(FULL_THUMBNAIL_MAX_WIDTH)
+            / u64::from(width))
+        .max(1)) as u32;
+        source.resize_exact(
+            FULL_THUMBNAIL_MAX_WIDTH,
+            scaled_height,
+            image::imageops::FilterType::Triangle,
+        )
+    } else {
+        source
+    };
+    let mut out = Vec::new();
+    let mut encoder =
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, THUMBNAIL_QUALITY);
+    encoder
+        .encode_image(&resized)
+        .map_err(|err| BrowserError::Cdp {
+            method: "thumbnail".to_string(),
+            message: format!("全幅缩略图 JPEG 编码失败：{err}"),
         })?;
     Ok(format!("data:image/jpeg;base64,{}", STANDARD.encode(out)))
 }
@@ -2650,6 +2712,69 @@ mod tests {
                 "({x}, {y}) 应落在左上角红色区，实际 {pixel:?}；出现蓝色说明裁到了中间"
             );
         }
+    }
+
+    #[test]
+    fn full_thumbnail_from_jpeg_should_keep_whole_page_and_aspect_ratio() {
+        use image::{ImageBuffer, Rgb};
+
+        // 左半红、右半蓝：全幅图不许裁，右边必须还在；1200 宽要等比缩到上限宽。
+        let mut source = ImageBuffer::from_pixel(1200, 600, Rgb([30u8, 30, 220]));
+        for x in 0..600 {
+            for y in 0..600 {
+                source.put_pixel(x, y, Rgb([220, 30, 30]));
+            }
+        }
+        let mut raw = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut raw, 90)
+            .encode_image(&source)
+            .expect("测试源图应能编码");
+        let input = STANDARD.encode(&raw);
+
+        let full = full_thumbnail_from_jpeg(&input).expect("全幅缩略图应生成");
+        let encoded = full
+            .strip_prefix("data:image/jpeg;base64,")
+            .expect("必须下发 data URI 前缀");
+        let bytes = STANDARD.decode(encoded).expect("全幅缩略图应可解码");
+        let decoded = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
+            .expect("全幅缩略图必须是 JPEG");
+        assert_eq!(
+            (decoded.width(), decoded.height()),
+            (FULL_THUMBNAIL_MAX_WIDTH, FULL_THUMBNAIL_MAX_WIDTH / 2),
+            "超宽源图必须等比缩到 {} 宽",
+            FULL_THUMBNAIL_MAX_WIDTH
+        );
+        let rgb = decoded.to_rgb8();
+        let left = rgb.get_pixel(4, decoded.height() / 2);
+        let right = rgb.get_pixel(decoded.width() - 5, decoded.height() / 2);
+        assert!(
+            left[0] > 150 && left[2] < 100,
+            "左缘应仍是红色，实际 {left:?}"
+        );
+        assert!(
+            right[2] > 150 && right[0] < 100,
+            "右缘应仍是蓝色（未裁剪），实际 {right:?}"
+        );
+
+        // 不超宽的源图不放大、不裁剪：原尺寸保留，只是重编码一次。
+        let narrow = ImageBuffer::from_pixel(390, 844, Rgb([220u8, 30, 30]));
+        let mut narrow_raw = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut narrow_raw, 90)
+            .encode_image(&narrow)
+            .expect("窄图应能编码");
+        let narrow_input = STANDARD.encode(&narrow_raw);
+        let narrow_full = full_thumbnail_from_jpeg(&narrow_input).expect("窄图全幅缩略图应生成");
+        let narrow_bytes = STANDARD
+            .decode(narrow_full.strip_prefix("data:image/jpeg;base64,").expect("必须带 data URI 前缀"))
+            .expect("窄图全幅缩略图应可解码");
+        let narrow_decoded =
+            image::load_from_memory_with_format(&narrow_bytes, image::ImageFormat::Jpeg)
+                .expect("窄图全幅缩略图必须是 JPEG");
+        assert_eq!(
+            (narrow_decoded.width(), narrow_decoded.height()),
+            (390, 844),
+            "不超宽的源图不许放大或压扁"
+        );
     }
 
     fn navigation_event(session_id: Option<&str>, url: &str, subframe: bool) -> CdpEvent {

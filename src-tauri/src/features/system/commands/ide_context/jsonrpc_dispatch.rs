@@ -171,45 +171,9 @@ async fn ide_chat_handle_jsonrpc_request(
                 Ok(serde_json::json!(snapshot))
             }
         }
-        // 下面几条把桌面侧的浏览器推流接到 Web 通道：订阅者身份用该客户端的
-        // 侧边栏虚拟标签，帧改走 `browser.screenshot` 通知（桌面走窗口事件）。
-        "browser_stream_start" => {
-            let id = request.params.get("conversationId").and_then(Value::as_str).unwrap_or("").trim().to_string();
-            if id.is_empty() || opened_conversation_id.as_deref() != Some(id.as_str()) {
-                Err("当前客户端未订阅该会话".to_string())
-            } else {
-                let subscriber = sidebar_label.clone();
-                let notify_client = client_id.trim().to_string();
-                browser::subscribe_stream(state, &id, &subscriber, move |frame| {
-                    match serde_json::to_value(&frame) {
-                        Ok(frame) => {
-                            crate::ide_chat_emit_notification_to_client(
-                                &notify_client,
-                                "browser.screenshot",
-                                frame,
-                            );
-                        }
-                        Err(err) => crate::runtime_log_warn(format!(
-                            "[内置浏览器] 失败 任务=序列化推流帧 原因={err}"
-                        )),
-                    }
-                })
-                .await
-                .map(|viewport| serde_json::to_value(viewport).unwrap_or(Value::Null))
-                .map_err(browser_rpc_error_text)
-            }
-        }
-        "browser_stream_stop" => {
-            let id = request.params.get("conversationId").and_then(Value::as_str).unwrap_or("").trim().to_string();
-            if id.is_empty() {
-                Ok(Value::Null)
-            } else {
-                browser::stop_stream(state, &id, &sidebar_label)
-                    .await
-                    .map(|()| Value::Null)
-                    .map_err(browser_rpc_error_text)
-            }
-        }
+        // Web / VS Code 侧边栏宿主不串流：面板画面改用 `browser.state` 快照里的全幅缩略图，
+        // 所以这里不提供 `browser_stream_start` / `browser_stream_stop`（帧通知 `browser.screenshot`
+        // 也不再有 Web 接收方）。设备档、明暗与活动心跳仍走 Web 通道。
         "browser_stream_heartbeat" => {
             let kind = match request.params.get("kind").and_then(Value::as_str).unwrap_or("alive").trim() {
                 "activity" => browser::BrowserHeartbeatKind::Activity,
