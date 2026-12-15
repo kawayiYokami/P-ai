@@ -11,7 +11,7 @@ vi.mock("../../../../services/tauri-api", async (importOriginal) => {
     invokeTauri: vi.fn(async () => null),
     // 面板走的是「发现并写回配置」这一条：只发现不落盘的那个命令它不再调用
     refreshExternalAgentModels: vi.fn(async () => ({ supported: false, models: [] })),
-    setExternalAgentEnabled: vi.fn(async () => undefined),
+    setExternalAgentEnabled: vi.fn(async () => ({ agentId: "agent-new" })),
     updateExternalAgentCli: vi.fn(async () => ({
       upgraded: false,
       message: "",
@@ -29,7 +29,7 @@ vi.mock("../../../../services/tauri-api", async (importOriginal) => {
 });
 
 import ExternalAgentPanel from "./ExternalAgentPanel.vue";
-import { refreshExternalAgentModels, updateExternalAgentCli } from "../../../../services/tauri-api";
+import { refreshExternalAgentModels, setExternalAgentEnabled, updateExternalAgentCli } from "../../../../services/tauri-api";
 import { externalAgentCacheKey } from "./external-agent-key";
 import { resetExternalAgentModelCache } from "./external-agent-model-cache";
 
@@ -150,6 +150,7 @@ async function mountPanel(props: {
     error: props.error ?? "",
     locked: props.locked ?? false,
   });
+  const rescans: number[] = [];
   const app = createApp({
     render: () =>
       h(ExternalAgentPanel, {
@@ -157,7 +158,9 @@ async function mountPanel(props: {
         scanning: state.scanning,
         error: state.error,
         locked: state.locked,
-        onRescan: () => {},
+        onRescan: () => {
+          rescans.push(1);
+        },
       }),
   });
   app.use(i18n);
@@ -186,6 +189,7 @@ async function mountPanel(props: {
       Array.from(container.querySelectorAll<HTMLElement>("[data-external-model-row] button")).find(
         (button) => String(button.textContent || "").trim() === i18n.global.t("config.persona.external.retry"),
       ) as HTMLButtonElement | undefined,
+    rescanCount: () => rescans.length,
     unmount: () => {
       app.unmount();
       container.remove();
@@ -239,6 +243,21 @@ describe("外部智能体面板", () => {
     const undetected = view.cards().find((card) => card.dataset.program === "grok");
     const toggle = undetected?.querySelector<HTMLInputElement>("[data-enable-toggle]");
     expect(toggle?.disabled, "未检测到的外部智能体不能被启用").toBe(true);
+    view.unmount();
+  });
+
+  it("卡片启用成功后请求面板重新扫描，条目快照随后端同步", async () => {
+    const setMock = vi.mocked(setExternalAgentEnabled);
+    setMock.mockResolvedValueOnce({ agentId: "agent-new" });
+    const view = await mountPanel({
+      items: [item({ program: "opencode", displayName: "opencode" })],
+    });
+    const toggle = view.cardByProgram("opencode")?.querySelector<HTMLInputElement>("[data-enable-toggle]");
+    expect(toggle).not.toBeNull();
+    toggle!.checked = true;
+    toggle!.dispatchEvent(new Event("change"));
+    await waitFor(() => view.rescanCount() >= 1);
+    expect(view.rescanCount()).toBe(1);
     view.unmount();
   });
 

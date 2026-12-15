@@ -13,7 +13,7 @@ vi.mock("../../../../services/tauri-api", async (importOriginal) => {
   return {
     ...actual,
     invokeTauri: vi.fn(async () => null),
-    setExternalAgentEnabled: vi.fn(async () => undefined),
+    setExternalAgentEnabled: vi.fn(async () => ({ agentId: "agent-1" })),
     // 模型与档位走「改默认值」那条，不走启用：启用会顺手改写程序路径，续接会断。
     setExternalAgentModel: vi.fn(async () => undefined),
   };
@@ -212,7 +212,7 @@ async function mountCard(
 beforeEach(() => {
   resetExternalAgentModelCache();
   setMock.mockReset();
-  setMock.mockResolvedValue(undefined);
+  setMock.mockResolvedValue({ agentId: "agent-1" });
   setModelMock.mockReset();
   setModelMock.mockResolvedValue(undefined);
 });
@@ -245,6 +245,30 @@ describe("外部智能体卡片的开关与模型行", () => {
     await waitFor(() => setMock.mock.calls.length >= 2);
     expect(setMock).toHaveBeenCalledTimes(2);
     expect(setMock).toHaveBeenNthCalledWith(2, expect.objectContaining({ enabled: false }));
+
+    view.unmount();
+  });
+
+  it("首次打开开关后就能立刻改模型：用启用回执带回的智能体 id，不等重扫", async () => {
+    const item = claudeItem();
+    const refreshes: number[] = [];
+    await seedDiscovery(item, THINKING_DISCOVERY);
+    setMock.mockResolvedValueOnce({ agentId: "agent-new" });
+    const view = await mountCard(item, {
+      listeners: { "onRequest-refresh": () => refreshes.push(1) },
+    });
+
+    await view.toggleTo(true);
+    await waitFor(() => !!view.modelSelect());
+
+    await view.chooseModel("Sonnet");
+    await waitFor(() => setModelMock.mock.calls.length >= 1);
+    expect(setModelMock).toHaveBeenLastCalledWith({
+      agentId: "agent-new",
+      model: "sonnet",
+      thinkingLevel: null,
+    });
+    expect(refreshes, "启用成功后要请面板重扫，把条目快照同步回去").toEqual([1]);
 
     view.unmount();
   });
@@ -286,7 +310,7 @@ describe("外部智能体卡片的开关与模型行", () => {
   });
 
   it("保存请求在途时，开关不再发第二个请求", async () => {
-    setMock.mockReturnValue(new Promise<void>(() => {}));
+    setMock.mockReturnValue(new Promise<never>(() => {}));
     const view = await mountCard(claudeItem());
 
     await view.toggleTo(true);

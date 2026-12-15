@@ -785,6 +785,11 @@ export type ExternalAgentCliUpdateOutcome = {
   info: ExternalAgentCliUpdateInfo;
 };
 
+/** `set_external_agent_enabled` 的回执：启用时带回对应人格 id，停用为 null */
+export type ExternalAgentToggleOutcome = {
+  agentId: string | null;
+};
+
 /** `set_external_agent_enabled` 的入参 */
 export type SetExternalAgentEnabledInput = {
   backend: ExternalAgentBackend;

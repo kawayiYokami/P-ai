@@ -99,12 +99,12 @@
             </div>
           </div>
 
-          <!-- 中部：它能做什么。内置的提示词由代码固定，只读预览；自建的这段就是它的提示词 -->
+          <!-- 中部：它能做什么。内置展示代码固定的职责摘要；自建这段就是它的提示词 -->
           <p
             v-if="isBuiltInSubagent(agent)"
             class="min-h-[2.25rem] text-xs leading-relaxed text-base-content/65 line-clamp-2 break-words"
           >
-            {{ agent.systemPrompt }}
+            {{ agent.summary?.trim() || t("config.subagent.noDescription") }}
           </p>
           <textarea
             v-else
@@ -198,7 +198,7 @@ function subagentRank(id: string): number {
   return index < 0 ? SUBAGENT_ORDER.length : index;
 }
 
-/** 内置的那三个：提示词由后端闸门锁死，页面上只做只读预览。 */
+/** 内置的那三个：提示词由后端闸门锁死，页面上只读展示它「能做什么」的职责摘要。 */
 function isBuiltInSubagent(agent: PersonaProfile): boolean {
   return SUBAGENT_ORDER.includes(agent.id);
 }

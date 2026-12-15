@@ -780,7 +780,8 @@
       "builtIn": "Built-in",
       "draft": "Draft",
       "nameLabel": "Name",
-      "describePlaceholder": "What this subagent does"
+      "describePlaceholder": "What this subagent does",
+      "noDescription": "No description yet"
     },
     "persona": {
       "title": "Agent",

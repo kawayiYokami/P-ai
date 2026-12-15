@@ -26,11 +26,12 @@ import SubagentTab from "../views/config-tabs/SubagentTab.vue";
  */
 function noop() {}
 
-function makePersona(id: string, name: string): PersonaProfile {
+function makePersona(id: string, name: string, summary: string): PersonaProfile {
   return {
     id,
     name,
     systemPrompt: "",
+    summary,
     isSubagent: true,
     createdAt: "2026-12-10T00:00:00Z",
     updatedAt: "2026-12-10T00:00:00Z",
@@ -38,9 +39,24 @@ function makePersona(id: string, name: string): PersonaProfile {
 }
 
 const personas = ref<PersonaProfile[]>([
-  makePersona("deputy-agent", "小黑塔"),
-  makePersona("reviewer", "reviewer"),
-  { ...makePersona("explore-agent", "explore"), apiConfigIds: ["role:quick"] },
+  makePersona(
+    "deputy-agent",
+    "小黑塔",
+    "静默完成交办的单项任务：不中途发问、不汇报进度，做完一次性交回结果。",
+  ),
+  makePersona(
+    "reviewer",
+    "reviewer",
+    "当你完成复杂功能、关键修复或高风险改动后，请委托我进行代码审查。",
+  ),
+  {
+    ...makePersona(
+      "explore-agent",
+      "explore",
+      "只读探索代码库：找文件、搜符号、读实现、梳理调用链与影响面，结论带绝对路径交回。",
+    ),
+    apiConfigIds: ["role:quick"],
+  },
 ]);
 
 const providers = ref<ApiProviderConfigItem[]>([

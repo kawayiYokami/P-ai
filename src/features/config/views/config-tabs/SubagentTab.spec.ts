@@ -90,13 +90,20 @@ describe("子智能体设置页", () => {
     expect(nameInputs[2].value).toBe("explore");
   });
 
-  it("内置子智能体的提示词只有只读预览，没有任何编辑控件", async () => {
+  it("内置子智能体只展示职责摘要，不把系统提示词摆到卡片上，也没有编辑控件", async () => {
     const { container } = mountTab([
-      persona({ id: WORKER, name: "worker", isSubagent: true, systemPrompt: "你是被分出来的子智能体。" }),
+      persona({
+        id: WORKER,
+        name: "worker",
+        isSubagent: true,
+        summary: "静默完成交办的单项任务",
+        systemPrompt: "你是被分出来的子智能体。",
+      }),
     ]);
     await nextTick();
-    expect(container.textContent).toContain("你是被分出来的子智能体。");
-    // 提示词由代码固定：能看，不能改
+    expect(container.textContent).toContain("静默完成交办的单项任务");
+    expect(container.textContent).not.toContain("你是被分出来的子智能体。");
+    // 提示词由代码固定：只展示它能做什么，不能改
     expect(container.querySelector("textarea")).toBeNull();
     expect(container.querySelector("[contenteditable]")).toBeNull();
   });

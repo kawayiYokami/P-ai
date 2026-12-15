@@ -363,10 +363,11 @@ pub(crate) fn merge_agents_with_built_in(file_agents: Vec<AgentProfile>) -> Vec<
                 if default.is_subagent {
                     // 子智能体的闸门：判据用内置默认那条的 `is_subagent`，不是文件里那条。
                     // 老文件没有这个字段时文件侧读出来是 false，用它判等于开洞。
-                    // 文件只保留 name / avatar / 缺省模型，其余（提示词、记忆、注入顺序、
-                    // 权限与标记本身）一律取内置值，老用户改过的旧提示词到这里失效。
+                    // 文件只保留 name / avatar / 缺省模型，其余（提示词、职责摘要、记忆、
+                    // 注入顺序、权限与标记本身）一律取内置值，老用户改过的旧提示词到这里失效。
                     agent.is_subagent = default.is_subagent;
                     agent.system_prompt = default.system_prompt.clone();
+                    agent.summary = default.summary.clone();
                     agent.private_memory_enabled = default.private_memory_enabled;
                     agent.memory_recall_mode = default.memory_recall_mode.clone();
                     agent.resident_skill_names = default.resident_skill_names.clone();

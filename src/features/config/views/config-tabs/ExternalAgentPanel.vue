@@ -65,6 +65,7 @@
             :model-key="externalAgentCacheKey(item)"
             @request-models="handleRequestModels"
             @retry-models="handleRetryModels"
+            @request-refresh="handleRequestRefresh"
           />
         </div>
       </section>
@@ -82,6 +83,7 @@
             :model-key="externalAgentCacheKey(item)"
             @request-models="handleRequestModels"
             @retry-models="handleRetryModels"
+            @request-refresh="handleRequestRefresh"
           />
         </div>
       </section>
@@ -100,6 +102,7 @@
             :model-key="externalAgentCacheKey(item)"
             @request-models="handleRequestModels"
             @retry-models="handleRetryModels"
+            @request-refresh="handleRequestRefresh"
           />
         </div>
       </section>
@@ -165,6 +168,11 @@ function handleRequestModels(key: string) {
 
 function handleRetryModels(key: string) {
   loadModels(key, true);
+}
+
+/** 卡片启用 / 停用成功后请求刷新：走面板既有的重新扫描入口，让条目快照跟上后端。 */
+function handleRequestRefresh() {
+  emit("rescan");
 }
 
 // 已启用的条目进来就取一次模型（缓存命中时是空操作；版本变化会换 key 自动重取）

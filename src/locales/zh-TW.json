@@ -780,7 +780,8 @@
       "builtIn": "內建",
       "draft": "草稿",
       "nameLabel": "名字",
-      "describePlaceholder": "它能做什麼"
+      "describePlaceholder": "它能做什麼",
+      "noDescription": "還沒有職責說明"
     },
     "persona": {
       "title": "智能體",

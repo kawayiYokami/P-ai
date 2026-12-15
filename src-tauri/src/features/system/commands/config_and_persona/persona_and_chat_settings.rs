@@ -1374,6 +1374,13 @@ impl From<String> for ExternalAgentToggleError {
     }
 }
 
+/// 启用 / 停用的回执：启用时带回对应人格 id，前端后续改模型直接用它，不必等重扫。
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ExternalAgentToggleOutcome {
+    agent_id: Option<String>,
+}
+
 /// 启用 / 停用外部智能体的入参。
 ///
 /// 桌面端按命令参数逐个传，Web 端（JSON-RPC）把整个 `input` 对象传进来，两边共用这一份形状，
@@ -1405,7 +1412,7 @@ async fn set_external_agent_enabled(
     thinking_level: Option<String>,
     enabled: bool,
     state: State<'_, AppState>,
-) -> Result<(), ExternalAgentToggleError> {
+) -> Result<ExternalAgentToggleOutcome, ExternalAgentToggleError> {
     set_external_agent_enabled_inner(
         &state,
         &backend,
@@ -1425,7 +1432,7 @@ fn set_external_agent_enabled_inner(
     model: Option<&str>,
     thinking_level: Option<&str>,
     enabled: bool,
-) -> Result<(), ExternalAgentToggleError> {
+) -> Result<ExternalAgentToggleOutcome, ExternalAgentToggleError> {
     let backend = backend.trim().to_ascii_lowercase();
     let program = program.trim().to_string();
     let display_name = display_name.trim().to_string();
@@ -1464,6 +1471,10 @@ fn set_external_agent_enabled_inner(
                     spec.program = Some(program.clone());
                 }
                 state_write_agents_cached(state, &agents)?;
+                let agent_id = agents[index].id.trim().to_string();
+                Ok(ExternalAgentToggleOutcome {
+                    agent_id: Some(agent_id),
+                })
             }
             None => {
                 // 只有新建才需要确认这个外部智能体真能跑。已经在用的那份往往只把可执行文件名
@@ -1499,13 +1510,15 @@ fn set_external_agent_enabled_inner(
                 runtime_log_info(format!(
                     "[外部智能体] 完成 任务=启用 状态=完成 backend={backend} program={program} agent={new_agent_id}"
                 ));
+                Ok(ExternalAgentToggleOutcome {
+                    agent_id: Some(new_agent_id),
+                })
             }
         }
-        Ok(())
     } else {
         let Some(index) = existing else {
             // 本来就没有：停用是幂等的。
-            return Ok(());
+            return Ok(ExternalAgentToggleOutcome { agent_id: None });
         };
         let agent_id = agents[index].id.trim().to_string();
         // 停用不拦：仍有会话挂在这个智能体下时，会话端会自己显示「接管人不可用」并给出换人入口。
@@ -1526,7 +1539,7 @@ fn set_external_agent_enabled_inner(
         runtime_log_info(format!(
             "[外部智能体] 完成 任务=停用 状态=完成 backend={backend} program={program} agent={agent_id}"
         ));
-        Ok(())
+        Ok(ExternalAgentToggleOutcome { agent_id: None })
     }
 }
 

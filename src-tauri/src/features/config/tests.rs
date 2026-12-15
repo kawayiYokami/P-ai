@@ -2938,7 +2938,7 @@ maxOutputTokens = 8192
     fn enabling_the_same_external_cli_twice_keeps_one_agent() {
         let state = config_test_state();
         let program = fake_external_cli("acp");
-        crate::set_external_agent_enabled_inner(
+        let first_outcome = crate::set_external_agent_enabled_inner(
             &state,
             "acp",
             &program,
@@ -2960,6 +2960,11 @@ maxOutputTokens = 8192
         .expect("再次启用");
         let agents = agents_by_program(&state, &program);
         assert_eq!(agents.len(), 1, "同一个 backend+program 只能有一份");
+        assert_eq!(
+            first_outcome.agent_id.as_deref(),
+            Some(agents[0].id.as_str()),
+            "启用回执要带回新建的智能体 id，前端立刻改模型才有目标"
+        );
         // 已经存在时只更新 model 与思考档位；名字属于用户的编辑成果，不被覆盖。
         assert_eq!(
             agents[0]
@@ -5436,6 +5441,7 @@ reasoningEfforts = ["low", "high"]
         let mut stale = default_deputy_agent();
         stale.is_subagent = false;
         stale.system_prompt = "你是谁：你是副手，这是用户改过的旧提示词".to_string();
+        stale.summary = "用户改过的旧摘要".to_string();
         stale.name = "我的小工".to_string();
         stale.avatar_path = Some("avatars/worker.png".to_string());
         stale.api_config_ids = vec!["api-x".to_string()];
@@ -5452,6 +5458,7 @@ reasoningEfforts = ["low", "high"]
 
         assert!(worker.is_subagent, "文件缺字段也不能把内置标记盖成 false");
         assert_eq!(worker.system_prompt, builtin.system_prompt);
+        assert_eq!(worker.summary, builtin.summary);
         assert_eq!(worker.permission_control, builtin.permission_control);
         assert_eq!(worker.private_memory_enabled, builtin.private_memory_enabled);
         assert_eq!(worker.memory_recall_mode, builtin.memory_recall_mode);
@@ -5471,6 +5478,7 @@ reasoningEfforts = ["low", "high"]
 
         let mut locked_only = builtin.clone();
         locked_only.system_prompt = "你是谁：你是副手，被整份保存带回来的旧文本".to_string();
+        locked_only.summary = "被整份保存带回来的旧摘要".to_string();
         assert!(
             !subagent_whitelist_changed(&locked_only, &builtin),
             "只有锁定字段不同不算改动"

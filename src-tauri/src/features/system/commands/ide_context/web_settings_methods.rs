@@ -101,7 +101,7 @@ fn ide_chat_set_external_agent_enabled_for_web_settings(
     params: Value,
 ) -> Result<Value, String> {
     let input = ide_chat_parse_param_field::<SetExternalAgentEnabledInput>(params, "input")?;
-    set_external_agent_enabled_inner(
+    let outcome = set_external_agent_enabled_inner(
         state,
         &input.backend,
         &input.program,
@@ -111,7 +111,7 @@ fn ide_chat_set_external_agent_enabled_for_web_settings(
         input.enabled,
     )
     .map_err(|err| err.to_string())?;
-    ide_chat_serialize(())
+    ide_chat_serialize(outcome)
 }
 
 /// 扫描本机已安装的外部智能体：Web 端与桌面端同一条实现。

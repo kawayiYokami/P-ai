@@ -139,11 +139,20 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: "request-models", key: string): void;
   (e: "retry-models", key: string): void;
+  /** 启用 / 停用成功后请面板重扫一次，把 enabledAgentId 与绑定模型同步回条目 */
+  (e: "request-refresh"): void;
 }>();
 
 const { t } = useI18n();
 
 const enabled = ref(!!props.item.enabledAgentId);
+/**
+ * 当前这条外部智能体对应的人格 id。
+ *
+ * 刚打开开关时扫描条目还是「未启用」的旧快照，props.item.enabledAgentId 为空；
+ * 启用回执会带回 id，先落在本地，用户紧接着改模型也能立刻保存，不用等重扫回来。
+ */
+const agentId = ref<string | null>(props.item.enabledAgentId ?? null);
 const model = ref<string | null>(peekModelSelection(props.modelKey) ?? props.item.model ?? null);
 // 档位独立于 model；缓存与扫描项都没有时落 null = 不覆盖外部智能体自己的配置
 const thinking = ref<string | null>(
@@ -240,14 +249,12 @@ function errorMessage(error: unknown): string {
 async function applyEnabled(next: boolean) {
   if (pending.value) return;
   const previous = enabled.value;
-  const previousModel = model.value;
-  const previousThinking = thinking.value;
   // 乐观更新：开关先动，失败再回滚
   enabled.value = next;
   pending.value = true;
   errorText.value = "";
   try {
-    await setExternalAgentEnabled({
+    const outcome = await setExternalAgentEnabled({
       backend: props.item.backend,
       program: props.item.program,
       displayName: props.item.displayName,
@@ -256,16 +263,22 @@ async function applyEnabled(next: boolean) {
       enabled: next,
     });
     if (next) {
+      // 回执带回的人格 id 是后续改模型的目标；旧版回执没有该字段时仍由重扫补上
+      agentId.value = outcome?.agentId ?? agentId.value ?? null;
       setModelSelection(props.modelKey, model.value);
       setThinkingSelection(props.modelKey, thinking.value);
       emit("request-models", props.modelKey);
     } else {
+      agentId.value = null;
       // 停用后库里只留 enabled: false，选择值清空，下次启用不会带着旧值提交
       setModelSelection(props.modelKey, null);
       setThinkingSelection(props.modelKey, null);
-      model.value = previousModel;
-      thinking.value = previousThinking;
+      model.value = null;
+      thinking.value = null;
     }
+    // 让外部列表重扫一次，同步条目上的 enabledAgentId / 模型快照；
+    // 否则切走再回来开关会按旧快照显示成未启用。
+    emit("request-refresh");
   } catch (error) {
     enabled.value = previous;
     if (toggleRef.value) toggleRef.value.checked = previous;
@@ -284,8 +297,8 @@ function onToggleChange(event: Event) {
 // 模型与档位一起提交，仍然只在选完下拉 / 输入框失焦时发一次请求
 async function saveSelection(nextModel: string | null, nextThinking: string | null) {
   if (pending.value || !enabled.value) return;
-  const agentId = String(props.item.enabledAgentId || "").trim();
-  if (!agentId) return;
+  const targetAgentId = String(agentId.value || props.item.enabledAgentId || "").trim();
+  if (!targetAgentId) return;
   const previousModel = model.value;
   const previousThinking = thinking.value;
   model.value = nextModel;
@@ -296,7 +309,7 @@ async function saveSelection(nextModel: string | null, nextThinking: string | nu
     // 只改这条智能体的默认模型，不走「启用」那条命令：启用会按扫描结果里的程序名
     // 把已有的完整路径改写掉，程序的记录一变，正在跑的会话就认不出是同一个执行者，
     // 续接跟着断。这里只写模型与档位。
-    await setExternalAgentModel({ agentId, model: nextModel, thinkingLevel: nextThinking });
+    await setExternalAgentModel({ agentId: targetAgentId, model: nextModel, thinkingLevel: nextThinking });
     setModelSelection(props.modelKey, nextModel);
     setThinkingSelection(props.modelKey, nextThinking);
   } catch (error) {
@@ -337,6 +350,7 @@ watch(
   (value) => {
     if (pending.value) return;
     enabled.value = !!value;
+    agentId.value = value ?? null;
   },
 );
 

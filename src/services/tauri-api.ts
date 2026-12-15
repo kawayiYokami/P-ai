@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { AttachmentReceipt } from "./attachment-transfer";
 import { promptDialog } from "../features/shared/services/confirm-dialog";
-import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, DownloadChatRemoteMediaInput, DownloadChatRemoteMediaResult, ExternalAgentCliUpdateOutcome, ExternalAgentModelDiscovery, ExternalAgentScanItem, SetExternalAgentEnabledInput, SkillSummaryItem, SkillListResult } from "../types/app";
+import type { CatalogInstallResult, CatalogPage, CatalogSourceInfo, DownloadChatRemoteMediaInput, DownloadChatRemoteMediaResult, ExternalAgentCliUpdateOutcome, ExternalAgentModelDiscovery, ExternalAgentScanItem, ExternalAgentToggleOutcome, SetExternalAgentEnabledInput, SkillSummaryItem, SkillListResult } from "../types/app";
 
 type WebBridgeConfig = {
   chatUrl: string;
@@ -1394,9 +1394,9 @@ export function setConversationExternalModel(input: {
   return invokeTauri<void>("set_conversation_external_model", input);
 }
 
-/** 启用 / 停用一个外部智能体。失败时抛错，错误文案要原样展示。 */
-export function setExternalAgentEnabled(input: SetExternalAgentEnabledInput): Promise<void> {
-  return invokeTauri<void>("set_external_agent_enabled", input);
+/** 启用 / 停用一个外部智能体。失败时抛错，错误文案要原样展示；启用回执带回新建/命中的智能体 id。 */
+export function setExternalAgentEnabled(input: SetExternalAgentEnabledInput): Promise<ExternalAgentToggleOutcome> {
+  return invokeTauri<ExternalAgentToggleOutcome>("set_external_agent_enabled", input);
 }
 
 /** 列出能力商店的可用来源。 */
