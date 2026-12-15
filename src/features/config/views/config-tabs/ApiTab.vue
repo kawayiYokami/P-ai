@@ -249,13 +249,16 @@
                 :show-max-output-tokens="selectedCapability === 'text'"
                 :protocol-hint="selectedProtocol === 'auto' ? resolvedAdapterByModel[modelNameOf(group.primary)] : ''"
                 :documentation-url="modelDocumentationUrl(group)"
-                :connection-result="modelConnectionResult[modelNameOf(group.primary)] ?? null"
+                :connection-result="modelConnectionResult[group.uid] ?? null"
+                :show-connection-test="true"
+                :connection-testing="modelConnectionTesting[group.uid] ?? false"
                 :context-window-max="contextWindowMax(group)"
                 embedded
                 @select="selectModelCard(group)"
                 @remove="removeModelGroup(group)"
                 @sync-metadata="handleModelCardSyncMetadata(group)"
                 @select-option="(option: string) => selectModelOption(group, option)"
+                @test="testModelConnection(group)"
                 @toggle-max-output="handleCustomMaxOutputTokensToggle(group)"
                 @open-documentation="openModelDocumentation(group)"
               />
@@ -618,7 +621,7 @@ const codexAuthStatusByProvider = ref<Record<string, CodexAuthStatus>>({});
 const codexAuthPollTimer = ref<number | null>(null);
 type ModelConnectionResult = { success: boolean; latencyMs?: number; error?: string };
 const modelConnectionTesting = ref<Record<string, boolean>>({});
-const modelConnectionResult = ref<Record<string, ModelConnectionResult>>({});
+const modelConnectionResult = ref<Record<string, ModelConnectionResult | undefined>>({});
 type ConnectionTestResultItem = { keyPreview: string; success: boolean; latencyMs?: number; error?: string };
 const connectionTestModelId = ref("");
 const connectionTestFirstKeyRunning = ref(false);
@@ -2166,44 +2169,44 @@ function restoreSearchEnginesDraft() {
   searchEnginesPanelRef.value?.restoreDraft();
 }
 
-async function testModelConnection(modelName: string) {
+async function testModelConnection(group: DraftModelGroup) {
   const provider = selectedProvider.value;
   if (!provider) return;
-  const modelCard = draftViewModels.value.find((m) => m.model === modelName);
-  if (!modelCard) return;
+  const modelCard = group.primary;
+  const stateKey = group.uid;
   const usesGrokLogin = provider.loginProvider === "grok";
   const apiKey = (provider.apiKeys || []).find((k) => k.trim()) ?? "";
   if (!usesGrokLogin && !apiKey.trim()) {
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelName]: { success: false, error: "API key is empty" },
+      [stateKey]: { success: false, error: "API key is empty" },
     };
     return;
   }
-  const modelValue = modelCard.model.trim();
+  const modelValue = String(modelCard.model || "").trim();
   const cap = capabilityFromRequestFormat(provider.requestFormat);
   if ((cap === "embedding" || cap === "rerank") && !modelValue) {
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelName]: { success: false, error: "Model name is empty" },
+      [stateKey]: { success: false, error: "Model name is empty" },
     };
     return;
   }
-  modelConnectionTesting.value = { ...modelConnectionTesting.value, [modelName]: true };
-  modelConnectionResult.value = { ...modelConnectionResult.value, [modelName]: undefined as unknown as ModelConnectionResult };
+  modelConnectionTesting.value = { ...modelConnectionTesting.value, [stateKey]: true };
+  modelConnectionResult.value = { ...modelConnectionResult.value, [stateKey]: undefined };
   try {
     const latencyMs = await runProviderConnectionProbe(provider, apiKey, modelValue);
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelName]: { success: true, latencyMs },
+      [stateKey]: { success: true, latencyMs },
     };
   } catch (err) {
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [modelName]: { success: false, error: String(err || "Unknown error") },
+      [stateKey]: { success: false, error: String(err || "Unknown error") },
     };
   } finally {
-    modelConnectionTesting.value = { ...modelConnectionTesting.value, [modelName]: false };
+    modelConnectionTesting.value = { ...modelConnectionTesting.value, [stateKey]: false };
   }
 }
 
@@ -2338,6 +2341,7 @@ function syncConnectionTestSelection() {
   const provider = selectedProvider.value;
   connectionTestKeyStatus.value = {};
   modelConnectionResult.value = {};
+  modelConnectionTesting.value = {};
   const activeModels = draftViewModels.value;
   if (!provider || activeModels.length === 0) {
     connectionTestModelId.value = "";

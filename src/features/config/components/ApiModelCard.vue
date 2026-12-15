@@ -4,8 +4,8 @@
       <!-- ========== 头部：标题 + 摘要徽章 + 折叠/删除（同一行） ========== -->
       <div
         class="flex items-center gap-2"
-        role="button"
-        :aria-expanded="open"
+        :role="collapsible ? 'button' : undefined"
+        :aria-expanded="collapsible ? open : undefined"
         @click="toggleOpen"
       >
         <div class="min-w-0 flex-1">
@@ -24,6 +24,7 @@
           <template v-else>
             <div class="flex min-w-0 items-center gap-1.5">
               <button
+                v-if="editableTitle"
                 class="flex min-w-0 items-center gap-1.5 text-left"
                 type="button"
                 :title="t('config.api.editDisplayName')"
@@ -32,6 +33,10 @@
                 <span :class="embedded ? 'text-base font-semibold truncate' : 'card-title text-base mb-0 truncate'">{{ displayTitle }}</span>
                 <AppIcon name="pencil-line" class="size-4 shrink-0 text-base-content/65" />
               </button>
+              <span
+                v-else
+                :class="embedded ? 'text-base font-semibold truncate' : 'card-title text-base mb-0 truncate'"
+              >{{ displayTitle }}</span>
               <span v-if="hint" class="min-w-0 truncate text-xs font-normal opacity-60">{{ hint }}</span>
             </div>
           </template>
@@ -57,6 +62,7 @@
         </div>
         <div class="flex shrink-0 items-center gap-1">
           <button
+            v-if="collapsible"
             class="btn btn-md btn-square btn-ghost"
             type="button"
             :title="open ? t('config.api.collapseModelCard') : t('config.api.expandModelCard')"
@@ -84,34 +90,99 @@
       >
         <div class="overflow-hidden">
           <div class="mt-3 grid gap-3">
-            <label class="relative flex flex-col gap-1">
+            <div class="relative flex flex-col gap-1">
               <span class="text-sm font-medium">{{ t("config.api.model") }}</span>
-              <div class="join">
-                <input
-                  v-model="card.model"
-                  class="input input-bordered input-sm join-item flex-1"
-                  placeholder="model"
-                  @focus="emit('select')"
-                  @blur="emit('sync-metadata')"
-                  @keydown.enter.prevent="emit('sync-metadata')"
-                />
-                <button
-                  class="btn btn-md join-item bg-base-300"
-                  type="button"
-                  :disabled="filteredModelOptions.length === 0"
-                  @click="togglePicker"
+              <div class="flex items-center gap-2">
+                <ComboboxRoot
+                  v-model:open="pickerOpen"
+                  :model-value="card.model"
+                  class="min-w-0 flex-1"
+                  :reset-search-term-on-select="false"
+                  @update:model-value="handleModelSelect"
                 >
-                  <AppIcon name="chevron-down" class="size-4" />
-                </button>
+                  <ComboboxAnchor class="join flex w-full min-w-0">
+                    <input
+                      v-model="card.model"
+                      class="input input-bordered input-sm join-item min-w-0 flex-1"
+                      placeholder="model"
+                      @focus="emit('select')"
+                      @blur="emit('sync-metadata')"
+                      @keydown.enter.prevent="emit('sync-metadata')"
+                    />
+                    <ComboboxTrigger as-child>
+                      <button
+                        class="btn btn-md join-item bg-base-300"
+                        type="button"
+                        :disabled="filteredModelOptions.length === 0"
+                      >
+                        <AppIcon name="chevron-down" class="size-4" />
+                      </button>
+                    </ComboboxTrigger>
+                    <button
+                      v-if="hasModelInfo"
+                      ref="infoButtonRef"
+                      class="btn btn-md join-item bg-base-300"
+                      type="button"
+                      :title="t('config.api.modelInfoTitle')"
+                      @click.stop="toggleModelInfo"
+                    >
+                      <AppIcon name="help-circle" class="size-4" />
+                    </button>
+                  </ComboboxAnchor>
+                  <ComboboxPortal>
+                    <ComboboxContent
+                      position="popper"
+                      :side-offset="4"
+                      :collision-padding="12"
+                      class="z-[1300] w-[var(--reka-combobox-trigger-width)] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
+                      :data-theme="teleportTheme"
+                      @open-auto-focus.prevent
+                    >
+                      <div class="border-b border-base-300/50 p-2">
+                        <label class="input input-bordered input-sm flex w-full items-center gap-1.5">
+                          <AppIcon name="search" class="size-4 shrink-0 text-base-content/50" />
+                          <ComboboxInput
+                            v-model="modelSearch"
+                            class="min-w-0 flex-1 bg-transparent text-sm outline-none"
+                            :placeholder="t('config.api.searchModel')"
+                            @keydown.esc.stop.prevent="pickerOpen = false"
+                          />
+                        </label>
+                      </div>
+                      <OverlayScrollArea class="max-h-60" scroller-class="max-h-60">
+                        <ComboboxViewport class="p-1">
+                          <ComboboxEmpty class="px-2 py-3 text-center text-sm text-base-content/50">
+                            {{ t("config.api.noModelFound") }}
+                          </ComboboxEmpty>
+                          <ComboboxItem
+                            v-for="option in filteredModelOptions"
+                            :key="option"
+                            :value="option"
+                            :text-value="option"
+                            class="flex w-full cursor-pointer select-none items-center gap-2 rounded-selector px-2.5 py-1.5 text-sm text-base-content outline-none data-[highlighted]:bg-base-200 data-[state=checked]:font-medium data-[state=checked]:text-primary"
+                          >
+                            <span class="min-w-0 flex-1 truncate">{{ option }}</span>
+                            <AppIcon
+                              v-if="String(card.model || '').trim() === option"
+                              name="check"
+                              class="size-4 shrink-0"
+                            />
+                          </ComboboxItem>
+                        </ComboboxViewport>
+                      </OverlayScrollArea>
+                    </ComboboxContent>
+                  </ComboboxPortal>
+                </ComboboxRoot>
                 <button
-                  v-if="hasModelInfo"
-                  ref="infoButtonRef"
-                  class="btn btn-md join-item bg-base-300"
+                  v-if="showConnectionTest"
+                  class="btn btn-md bg-base-200 shrink-0"
                   type="button"
-                  :title="t('config.api.modelInfoTitle')"
-                  @click.stop="toggleModelInfo"
+                  :disabled="connectionTesting || !String(card.model || '').trim()"
+                  @click="emit('test')"
                 >
-                  <AppIcon name="help-circle" class="size-4" />
+                  <span v-if="connectionTesting" class="loading loading-spinner loading-xs"></span>
+                  <AppIcon v-else name="check-circle" class="size-4" />
+                  {{ connectionTesting ? t("config.api.testingModelConnection") : t("config.api.testModelConnection") }}
                 </button>
               </div>
               <div v-if="protocolHint" class="mt-1 text-xs opacity-70">
@@ -177,27 +248,6 @@
                   <AppIcon name="book-open" class="size-4" />
                   {{ t("config.api.modelInfoOpenDocs") }}
                 </button>
-              </div>
-            </label>
-            <div v-if="pickerOpen" class="rounded-box border border-base-300 bg-base-200/50 p-3">
-              <input
-                v-model="modelSearch"
-                class="input input-bordered input-sm mb-2 w-full"
-                :placeholder="t('config.api.searchModel')"
-                @keydown.esc.stop.prevent="closePicker"
-              />
-              <div class="max-h-48 overflow-auto">
-                <button
-                  v-for="option in filteredModels"
-                  :key="option"
-                  class="btn btn-ghost btn-md mb-1 mr-1"
-                  type="button"
-                  @click="selectOption(option)"
-                >
-                  {{ option }}
-                </button>
-                <div v-if="filteredModels.length === 0" class="px-2 py-3 text-sm opacity-50">{{
-                  t("config.api.noModelFound") }}</div>
               </div>
             </div>
 
@@ -344,7 +394,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import {
+  ComboboxAnchor,
+  ComboboxContent,
+  ComboboxEmpty,
+  ComboboxInput,
+  ComboboxItem,
+  ComboboxPortal,
+  ComboboxRoot,
+  ComboboxTrigger,
+  ComboboxViewport,
+} from "reka-ui";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
+import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 import type { ApiModelConfigItem } from "../../../types/app";
 import { reasoningEffortDisplayLabel } from "../utils/api-config-display";
 import type { ModelCapabilitySnapshot } from "../utils/model-capability";
@@ -375,6 +438,14 @@ const props = withDefaults(defineProps<{
   connectionResult?: ModelConnectionResult | null;
   contextWindowMax?: number;
   defaultOpen?: boolean;
+  /** 是否允许折叠；快速设置里的模型卡固定全展开，不摆折叠按钮 */
+  collapsible?: boolean;
+  /** 是否允许编辑卡片标题；快速设置里的「快速 / 默认」是固定槽位名，不允许改名 */
+  editableTitle?: boolean;
+  /** 是否在模型选择器后提供针对当前模型的测试按钮 */
+  showConnectionTest?: boolean;
+  /** 当前模型的连接测试是否进行中 */
+  connectionTesting?: boolean;
   capability?: ModelCapabilityInfo | null;
   embedded?: boolean;
 }>(), {
@@ -392,6 +463,10 @@ const props = withDefaults(defineProps<{
   connectionResult: null,
   contextWindowMax: 2_000_000,
   defaultOpen: true,
+  collapsible: true,
+  editableTitle: true,
+  showConnectionTest: false,
+  connectionTesting: false,
   capability: null,
   embedded: false,
 });
@@ -401,15 +476,18 @@ const emit = defineEmits<{
   (event: "remove"): void;
   (event: "sync-metadata"): void;
   (event: "select-option", option: string): void;
+  (event: "test"): void;
   (event: "toggle-max-output"): void;
   (event: "open-documentation"): void;
 }>();
 
 const { t } = useI18n();
+const teleportTheme = useTeleportTheme();
 
-const open = ref(props.defaultOpen);
+const open = ref(props.collapsible ? props.defaultOpen : true);
 
 function toggleOpen() {
+  if (!props.collapsible) return;
   open.value = !open.value;
   if (!open.value) modelInfoOpen.value = false;
 }
@@ -476,6 +554,10 @@ const reasoningText = computed(() => {
 const pickerOpen = ref(false);
 const modelSearch = ref("");
 
+watch(pickerOpen, (open) => {
+  if (!open) modelSearch.value = "";
+});
+
 const displayTitle = computed(() => {
   const explicit = String(props.title || "").trim();
   if (explicit) return explicit;
@@ -491,6 +573,7 @@ const renameDialogRef = ref<HTMLDialogElement | null>(null);
 const pendingDisplayName = ref("");
 
 function startEditTitle() {
+  if (!props.editableTitle) return;
   titleDraft.value = props.card.displayName ?? "";
   editingTitle.value = true;
   void nextTick(() => titleInputRef.value?.focus());
@@ -572,27 +655,12 @@ const filteredModelOptions = computed(() => {
   return options;
 });
 
-const filteredModels = computed(() => {
-  const search = modelSearch.value.trim().toLowerCase();
-  if (!search) return filteredModelOptions.value;
-  return filteredModelOptions.value.filter((item) => item.toLowerCase().includes(search));
-});
-
-function togglePicker() {
-  pickerOpen.value = !pickerOpen.value;
-  modelSearch.value = "";
-}
-
-function closePicker() {
-  pickerOpen.value = false;
-  modelSearch.value = "";
-}
-
-function selectOption(option: string) {
-  props.card.model = option;
-  closePicker();
+function handleModelSelect(value: unknown) {
+  const next = String(value ?? "").trim();
+  if (!next) return;
+  props.card.model = next;
   emit("select");
-  emit("select-option", option);
+  emit("select-option", next);
 }
 
 function clampManualContextWindowValue() {

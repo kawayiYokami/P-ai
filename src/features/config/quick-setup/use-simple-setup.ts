@@ -1,7 +1,7 @@
-import { computed, onBeforeUnmount, reactive, ref } from "vue";
+import { onBeforeUnmount, reactive, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { i18n, normalizeLocale } from "../../../i18n";
-import { invokeTauri, openTransportExternalUrl } from "../../../services/tauri-api";
+import { invokeTauri } from "../../../services/tauri-api";
 import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem, AppConfig, ChatSettings, ApiRequestFormat } from "../../../types/app";
 import { useAppTheme } from "../../shell/composables/use-app-theme";
 import { applyUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
@@ -9,28 +9,15 @@ import { normalizeApiRequestFormat } from "../utils/api-request-format";
 import { apiConfigDisplayName, reasoningEffortsForRequestFormat } from "../utils/api-config-display";
 import { hasUsableTextLlm } from "./usable-text-llm";
 
-export type SimpleProviderId = "deepseek" | "opencode" | "custom";
-export type SimpleModelCard = "quick" | "expert" | "vision";
-
-export interface SimpleProviderPreset {
-  id: SimpleProviderId;
-  label: string;
-  requestFormat: ApiRequestFormat;
-  baseUrl: string;
-  keyUrl: string;
-  defaultModel: string;
-  /** 该供应商默认的多模态模型；缺省表示不提供多模态卡 */
-  visionModel?: string;
-}
+export type SimpleModelCard = "quick" | "expert";
 
 export interface SimpleSetupDraft {
-  providerId: SimpleProviderId;
   apiKey: string;
   customBaseUrl: string;
-  /** 自定义供应商的 API 协议（requestFormat），预设供应商固定各自协议 */
+  /** 自定义供应商的 API 协议（requestFormat） */
   customRequestFormat: ApiRequestFormat;
   models: Record<SimpleModelCard, ApiModelConfigItem>;
-  /** 自定义供应商刷新模型列表后拉到的候选模型 */
+  /** 刷新模型列表后拉到的候选模型 */
   customModelOptions: string[];
   uiLanguage: AppConfig["uiLanguage"];
   hotkey: string;
@@ -39,24 +26,15 @@ export interface SimpleSetupDraft {
 
 export const SIMPLE_SETUP_DRAFT_KEY = "pai.simple-setup.draft.v1";
 export const SIMPLE_SETUP_PROVIDER_ID = "simple-setup-provider";
-export const SIMPLE_MODEL_CARDS: SimpleModelCard[] = ["quick", "expert", "vision"];
+export const SIMPLE_MODEL_CARDS: SimpleModelCard[] = ["quick", "expert"];
 
-/** 端点 id = 供应商 id::模型名；三个槽位选到同一模型时就指向同一个端点。 */
+/** 端点 id = 供应商 id::模型名；两个槽位选到同一模型时就指向同一个端点。 */
 export function simpleSetupEndpointId(modelName: string): string {
   const name = String(modelName || "").trim();
   return name ? `${SIMPLE_SETUP_PROVIDER_ID}::${name}` : "";
 }
 
-// 历史草稿里存在过的多模态模型名，加载时归一到当前预设名
-const LEGACY_VISION_MODELS = new Set(["deepseek-v4-flash-vision-exp"]);
-
-export const simpleProviderOptions: SimpleProviderPreset[] = [
-  { id: "deepseek", label: "DeepSeek", requestFormat: "deepseek", baseUrl: "https://api.deepseek.com/v1", keyUrl: "https://platform.deepseek.com/api_keys", defaultModel: "deepseek-v4-flash", visionModel: "deepseek-v4-flash" },
-  { id: "opencode", label: "OpenCode", requestFormat: "openai", baseUrl: "https://opencode.ai/zen/v1", keyUrl: "https://opencode.ai/zen", defaultModel: "gpt-4o-mini", visionModel: "mimo-v2.5" },
-  { id: "custom", label: "自定义", requestFormat: "auto", baseUrl: "https://api.openai.com/v1", keyUrl: "", defaultModel: "gpt-4o-mini" },
-];
-
-/** 简单页自定义供应商可选的文本协议（与高级配置页 text 能力列表一致） */
+/** 简单页可选的文本协议（与高级配置页 text 能力列表一致） */
 export const simpleSetupProtocolOptions: Array<{ value: ApiRequestFormat; label: string }> = [
   { value: "auto", label: "Auto" },
   { value: "openai", label: "OpenAI Compatible" },
@@ -103,16 +81,13 @@ export function createDraftModelCard(model: string): ApiModelConfigItem {
 }
 
 export function defaultSimpleSetupDraft(): SimpleSetupDraft {
-  const preset = simpleProviderOptions[0];
   return {
-    providerId: preset.id,
     apiKey: "",
-    customBaseUrl: preset.baseUrl,
+    customBaseUrl: "",
     customRequestFormat: "auto",
     models: {
-      quick: createDraftModelCard(preset.defaultModel),
-      expert: createDraftModelCard(preset.defaultModel),
-      vision: createDraftModelCard(preset.visionModel ?? preset.defaultModel),
+      quick: createDraftModelCard(""),
+      expert: createDraftModelCard(""),
     },
     customModelOptions: [],
     uiLanguage: "zh-CN",
@@ -125,8 +100,6 @@ function parseDraft(raw: unknown): SimpleSetupDraft | null {
   if (!raw || typeof raw !== "object") return null;
   const draft = defaultSimpleSetupDraft();
   const obj = raw as Record<string, unknown>;
-  const providerId = String(obj.providerId || "");
-  if (simpleProviderOptions.some((item) => item.id === providerId)) draft.providerId = providerId as SimpleProviderId;
   draft.apiKey = String(obj.apiKey || "");
   draft.customBaseUrl = String(obj.customBaseUrl || "");
   draft.customRequestFormat = normalizeApiRequestFormat(obj.customRequestFormat);
@@ -157,13 +130,6 @@ function parseDraft(raw: unknown): SimpleSetupDraft | null {
   if (hotkey) draft.hotkey = hotkey;
   const recordHotkey = String(obj.recordHotkey || "");
   if (recordHotkey) draft.recordHotkey = recordHotkey;
-  const preset = simpleProviderOptions.find((item) => item.id === draft.providerId);
-  if (preset?.visionModel) {
-    const visionModel = String(draft.models.vision.model || "").trim();
-    if (!visionModel || visionModel === preset.defaultModel || LEGACY_VISION_MODELS.has(visionModel)) {
-      draft.models.vision.model = preset.visionModel;
-    }
-  }
   return draft;
 }
 
@@ -217,9 +183,6 @@ export function useSimpleSetup() {
     { value: "zh-TW" as const, label: t("quickSetup.languages.zhTW") },
     { value: "en-US" as const, label: t("quickSetup.languages.enUS") },
   ];
-
-  const selectedProvider = computed(() => simpleProviderOptions.find((item) => item.id === draft.providerId) || simpleProviderOptions[0]);
-  const providerApiKeyUrl = computed(() => selectedProvider.value.keyUrl);
 
   function defaultConfig(): AppConfig {
     return {
@@ -275,40 +238,19 @@ export function useSimpleSetup() {
       && !!String(api.model || "").trim();
   }
 
-  function providerPresetFromConfig(requestFormat: ApiRequestFormat, baseUrl: string): SimpleProviderPreset {
-    const normalizedBaseUrl = String(baseUrl || "").toLowerCase();
-    const matchedPreset = simpleProviderOptions
-      .filter((preset) => preset.id !== "custom")
-      .find((preset) => {
-        const presetHost = new URL(preset.baseUrl).host.toLowerCase();
-        return preset.requestFormat === requestFormat && normalizedBaseUrl.includes(presetHost);
-      });
-    if (matchedPreset) return matchedPreset;
-    const customPreset = simpleProviderOptions.find((preset) => preset.id === "custom") || simpleProviderOptions[0];
-    return {
-      ...customPreset,
-      requestFormat,
-      baseUrl: String(baseUrl || "").trim(),
-    };
-  }
-
   function applySnapshot(snapshot: { config: AppConfig; chatSettings: ChatSettings }) {
     Object.assign(config, defaultConfig(), snapshot.config || {});
     config.uiSizeScale = applyUiSizeScale(config.uiSizeScale);
     Object.assign(chatSettings, defaultChatSettings(), snapshot.chatSettings || {});
     const existing = findSimpleSetupConfig() || (config.apiConfigs || []).find(isUsableTextLlmConfig);
     if (existing) {
-      const preset = providerPresetFromConfig(existing.requestFormat, existing.baseUrl);
-      draft.providerId = preset.id;
-      draft.customBaseUrl = preset.baseUrl;
-      draft.customRequestFormat = preset.requestFormat;
+      draft.customBaseUrl = String(existing.baseUrl || "").trim();
+      draft.customRequestFormat = existing.requestFormat;
       draft.apiKey = existing.apiKey;
-      draft.models.quick.model = existing.model || preset.defaultModel;
-      draft.models.expert.model = existing.model || preset.defaultModel;
-      draft.models.vision.model = existing.model || (preset.visionModel ?? preset.defaultModel);
+      draft.models.quick.model = existing.model || "";
+      draft.models.expert.model = existing.model || "";
       draft.models.quick.displayName = String(existing.displayName || "").trim();
       draft.models.expert.displayName = String(existing.displayName || "").trim();
-      draft.models.vision.displayName = String(existing.displayName || "").trim();
     }
     draft.hotkey = String(config.hotkey || "Alt+·").trim() || "Alt+·";
     draft.recordHotkey = String(config.recordHotkey || "CapsLock").trim() || "CapsLock";
@@ -335,88 +277,75 @@ export function useSimpleSetup() {
     }
   }
 
-  function selectProvider(providerId: SimpleProviderId) {
-    draft.providerId = providerId;
-    connectionTestResult.value = null;
-    const preset = simpleProviderOptions.find((item) => item.id === providerId) || simpleProviderOptions[0];
-    if (providerId === "custom") {
-      draft.customBaseUrl = draft.customBaseUrl || preset.baseUrl;
-      for (const card of SIMPLE_MODEL_CARDS) {
-        draft.models[card].model = "";
-      }
-      draft.customModelOptions = [];
-    } else {
-      for (const card of SIMPLE_MODEL_CARDS) {
-        draft.models[card].model = card === "vision" ? (preset.visionModel ?? preset.defaultModel) : preset.defaultModel;
-      }
-    }
-    errorText.value = "";
-    statusText.value = "";
-  }
-
   const refreshingCustomModels = ref(false);
-  const testingConnection = ref(false);
-  const connectionTestResult = ref<{
-    ok: boolean;
-    message: string;
+  const modelConnectionTesting = reactive<Record<SimpleModelCard, boolean>>({
+    quick: false,
+    expert: false,
+  });
+  const modelConnectionResult = reactive<Record<SimpleModelCard, {
+    success: boolean;
     latencyMs?: number;
-  } | null>(null);
+    error?: string;
+  } | null>>({
+    quick: null,
+    expert: null,
+  });
 
-  async function testConnection() {
-    const isCustom = draft.providerId === "custom";
-    const baseUrl = (isCustom ? draft.customBaseUrl : selectedProvider.value.baseUrl).trim();
+  async function testModelConnection(card: SimpleModelCard) {
+    const baseUrl = draft.customBaseUrl.trim();
     const apiKey = draft.apiKey.trim();
-    const requestFormat = isCustom ? draft.customRequestFormat : selectedProvider.value.requestFormat;
+    const model = String(draft.models[card].model || "").trim();
 
     if (!apiKey) {
-      connectionTestResult.value = {
-        ok: false,
-        message: t("simpleSetup.needKeyToTest"),
+      modelConnectionResult[card] = {
+        success: false,
+        error: t("simpleSetup.needKeyToTest"),
       };
       return;
     }
     if (!baseUrl) {
-      connectionTestResult.value = {
-        ok: false,
-        message: t("simpleSetup.needBaseUrlToTest"),
+      modelConnectionResult[card] = {
+        success: false,
+        error: t("simpleSetup.needBaseUrlToTest"),
+      };
+      return;
+    }
+    if (!model) {
+      modelConnectionResult[card] = {
+        success: false,
+        error: t("simpleSetup.needModelToTest"),
       };
       return;
     }
 
-    testingConnection.value = true;
-    connectionTestResult.value = null;
+    modelConnectionTesting[card] = true;
+    modelConnectionResult[card] = null;
     const startTime = performance.now();
 
     try {
-      const models = await invokeTauri<string[]>("refresh_models", {
+      await invokeTauri<string>("quick_genai_chat", {
         input: {
+          loginProvider: "",
           baseUrl,
           apiKey,
-          requestFormat,
+          requestFormat: normalizeApiRequestFormat(draft.customRequestFormat),
+          model,
+          prompt: t("sidebar.quickSetupTestPrompt"),
           providerId: null,
-          codexAuthMode: "read_local",
-          codexLocalAuthPath: "~/.codex/auth.json",
         },
       });
 
-      const latencyMs = Math.max(1, Math.round(performance.now() - startTime));
-
-      if (isCustom && Array.isArray(models) && models.length > 0) {
-        draft.customModelOptions = models.map((v) => String(v || "").trim()).filter(Boolean);
-      }
-
-      connectionTestResult.value = {
-        ok: true,
-        latencyMs,
-        message: t("simpleSetup.connectionSuccess", { latency: latencyMs }),
+      modelConnectionResult[card] = {
+        success: true,
+        latencyMs: Math.max(1, Math.round(performance.now() - startTime)),
       };
     } catch (error) {
-      connectionTestResult.value = {
-        ok: false,
-        message: t("simpleSetup.connectionFailed", { error: String(error ?? "unknown") }),
+      modelConnectionResult[card] = {
+        success: false,
+        error: String(error ?? "unknown"),
       };
     } finally {
-      testingConnection.value = false;
+      modelConnectionTesting[card] = false;
     }
   }
 
@@ -458,11 +387,6 @@ export function useSimpleSetup() {
     }
   }
 
-  function openProviderKeyUrl() {
-    const url = selectedProvider.value.keyUrl;
-    if (url) void openTransportExternalUrl(url);
-  }
-
   function setUiLanguage(value: AppConfig["uiLanguage"]) {
     const lang = normalizeLocale(value);
     document.documentElement.lang = lang;
@@ -475,52 +399,32 @@ export function useSimpleSetup() {
     }
   }
 
-  function currentProviderBaseUrl(): string {
-    return draft.providerId === "custom" ? draft.customBaseUrl.trim() : selectedProvider.value.baseUrl;
-  }
-
-  function currentProviderRequestFormat(): ApiRequestFormat {
-    return draft.providerId === "custom" ? draft.customRequestFormat : selectedProvider.value.requestFormat;
-  }
-
   function buildProviderAndEndpoints(): ApiProviderConfigItem & { endpoints: ApiConfigItem[] } {
-    const baseUrl = currentProviderBaseUrl();
+    const baseUrl = draft.customBaseUrl.trim();
     const apiKey = draft.apiKey.trim();
-    const requestFormat = normalizeApiRequestFormat(currentProviderRequestFormat());
+    const requestFormat = normalizeApiRequestFormat(draft.customRequestFormat);
     // 思考等级只由请求协议决定，不再按槽位手选。
     const reasoningEfforts = reasoningEffortsForRequestFormat(requestFormat);
     const enableText = requestFormat !== "openai_stt" && requestFormat !== "mimo_asr" && requestFormat !== "openai_embedding" && requestFormat !== "openai_rerank" && requestFormat !== "gemini_embedding";
-    const includeVision = draft.providerId === "custom" || !!selectedProvider.value.visionModel;
     const configuredModelNames = [
       draft.models.quick.model.trim(),
       draft.models.expert.model.trim(),
-      draft.models.vision.model.trim(),
     ].filter(Boolean);
-    const cachedModelOptions = draft.providerId === "custom"
-      ? Array.from(new Set([...draft.customModelOptions, ...configuredModelNames]))
-      : configuredModelNames;
-    // 一个模型名一条配置：三个槽位选到同一模型时合并成同一条
+    const cachedModelOptions = Array.from(new Set([...draft.customModelOptions, ...configuredModelNames]));
+    // 一个模型名一条配置：两个槽位选到同一模型时合并成同一条
     const models: ApiProviderConfigItem["models"] = [];
     const modelByName = new Map<string, ApiModelConfigItem>();
-    const pushSlotModel = (card: ApiModelConfigItem, vision = false) => {
+    const pushSlotModel = (card: ApiModelConfigItem) => {
       const name = String(card.model || "").trim();
       if (!name) return;
-      const existing = modelByName.get(name);
-      if (existing) {
-        if (vision) {
-          existing.enableImage = true;
-          existing.enableAudio = true;
-          existing.enableVideo = true;
-        }
-        return;
-      }
+      if (modelByName.has(name)) return;
       const model: ApiModelConfigItem = {
         model: name,
         displayName: String(card.displayName || "").trim() || undefined,
         deprecated: false,
-        enableImage: vision || card.enableImage,
-        enableAudio: vision || (card.enableAudio ?? false),
-        enableVideo: vision || (card.enableVideo ?? false),
+        enableImage: false,
+        enableAudio: false,
+        enableVideo: false,
         enableTools: enableText,
         reasoningEfforts: [...reasoningEfforts],
         temperature: 1,
@@ -534,7 +438,6 @@ export function useSimpleSetup() {
     };
     pushSlotModel(draft.models.quick);
     pushSlotModel(draft.models.expert);
-    if (includeVision) pushSlotModel(draft.models.vision, true);
     const provider: ApiProviderConfigItem = {
       id: SIMPLE_SETUP_PROVIDER_ID,
       name: t("simpleSetup.providerName"),
@@ -543,9 +446,9 @@ export function useSimpleSetup() {
       allowConcurrentRequests: true,
       maxConcurrentRequests: null,
       enableText,
-      enableImage: includeVision,
+      enableImage: false,
       enableAudio: false,
-      enableVideo: models.some((model) => !!model.enableVideo),
+      enableVideo: false,
       enableTools: enableText,
       baseUrl,
       codexAuthMode: "read_local",
@@ -600,8 +503,8 @@ export function useSimpleSetup() {
     ];
     config.expertApiConfigId = simpleSetupEndpointId(draft.models.expert.model);
     config.toolReviewApiConfigId = simpleSetupEndpointId(draft.models.quick.model);
-    const includeVision = draft.providerId === "custom" || !!selectedProvider.value.visionModel;
-    config.visionApiConfigId = includeVision ? simpleSetupEndpointId(draft.models.vision.model) : "";
+    // 多模态模型不再单独配置，默认不绑定，留给完整设置按需开启。
+    config.visionApiConfigId = "";
   }
 
   async function saveChatSettingsOnly() {
@@ -627,10 +530,9 @@ export function useSimpleSetup() {
     if (saving.value) return;
     const quickModel = draft.models.quick.model.trim();
     const expertModel = draft.models.expert.model.trim();
-    const visionModel = draft.models.vision.model.trim();
     const apiKey = draft.apiKey.trim();
-    const baseUrl = currentProviderBaseUrl();
-    if (!baseUrl || !apiKey || !quickModel || !expertModel || !visionModel) {
+    const baseUrl = draft.customBaseUrl.trim();
+    if (!baseUrl || !apiKey || !quickModel || !expertModel) {
       errorText.value = t("sidebar.quickSetupLlmRequired");
       return;
     }
@@ -713,17 +615,13 @@ export function useSimpleSetup() {
     draft,
     hasDraft,
     languageOptions,
-    selectedProvider,
-    providerApiKeyUrl,
     refreshingCustomModels,
-    testingConnection,
-    connectionTestResult,
-    testConnection,
+    modelConnectionTesting,
+    modelConnectionResult,
+    testModelConnection,
     resetHotkeyDefault,
     loadSnapshot,
-    selectProvider,
     refreshCustomModels,
-    openProviderKeyUrl,
     setUiLanguage,
     startHotkeyCapture,
     stopHotkeyCapture,

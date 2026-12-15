@@ -26,81 +26,52 @@
       <span class="loading loading-spinner loading-md"></span>
     </div>
 
-    <div v-else class="grid gap-4 pb-6">
+    <div v-else class="grid gap-3 pb-6">
       <!-- 界面语言 -->
-      <section class="card bg-base-100 border border-base-300">
-        <div class="card-body gap-3 p-4">
-          <h3 class="text-sm font-semibold">{{ t("simpleSetup.appearance") }}</h3>
-          <div class="grid gap-1.5">
-            <span class="text-xs font-medium opacity-70">{{ t("appearance.language") }}</span>
-            <div class="grid grid-cols-3 gap-2">
-              <button
-                v-for="option in languageOptions"
-                :key="option.value"
-                class="btn btn-md"
-                :class="draft.uiLanguage === option.value ? 'btn-primary' : 'bg-base-200'"
-                type="button"
-                @click="setUiLanguage(option.value)"
-              >
-                {{ option.label }}
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 模型供应商 -->
-      <section class="card bg-base-100 border border-base-300">
-        <div class="card-body gap-3 p-4">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold">{{ t("simpleSetup.provider") }}</h3>
-            <span class="text-xs text-base-content/50">{{ t("simpleSetup.firstProviderHint") }}</span>
-          </div>
-          <!-- 供应商网格：2 列对称布局 -->
-          <div class="grid grid-cols-2 gap-2">
+      <ConfigCard :title="t('simpleSetup.appearance')">
+        <div class="grid gap-1.5 py-3">
+          <span class="text-xs font-medium opacity-70">{{ t("appearance.language") }}</span>
+          <div class="grid grid-cols-3 gap-2">
             <button
-              v-for="option in providerOptions"
-              :key="option.id"
+              v-for="option in languageOptions"
+              :key="option.value"
               class="btn btn-md"
-              :class="draft.providerId === option.id ? 'btn-primary' : 'bg-base-200'"
+              :class="draft.uiLanguage === option.value ? 'btn-primary' : 'bg-base-200'"
               type="button"
-              @click="selectProvider(option.id)"
+              @click="setUiLanguage(option.value)"
             >
               {{ option.label }}
             </button>
           </div>
+        </div>
+      </ConfigCard>
 
-          <!-- 自定义协议与 Base URL -->
-          <template v-if="draft.providerId === 'custom'">
-            <label class="grid gap-1.5">
-              <span class="text-xs font-medium opacity-70">{{ t("simpleSetup.apiProtocol") }}</span>
-              <select v-model="draft.customRequestFormat" class="select select-bordered select-sm font-mono">
-                <option v-for="option in simpleSetupProtocolOptions" :key="option.value" :value="option.value">
-                  {{ option.label }}
-                </option>
-              </select>
-            </label>
-            <label class="grid gap-1.5">
-              <span class="text-xs font-medium opacity-70">base_url</span>
-              <input v-model.trim="draft.customBaseUrl" class="input input-bordered input-sm font-mono" />
-            </label>
-          </template>
+      <!-- 模型供应商：固定自定义供应商，用户自己填写协议与 base_url -->
+      <ConfigCard :title="t('simpleSetup.provider')">
+        <template #actions>
+          <span class="text-xs text-base-content/50">{{ t("simpleSetup.firstProviderHint") }}</span>
+        </template>
 
-          <div class="divider divider-sm my-0"></div>
+        <div class="grid gap-3 py-3">
+          <label class="grid gap-1.5">
+            <span class="text-xs font-medium opacity-70">{{ t("simpleSetup.apiProtocol") }}</span>
+            <select v-model="draft.customRequestFormat" class="select select-bordered select-sm font-mono">
+              <option v-for="option in simpleSetupProtocolOptions" :key="option.value" :value="option.value">
+                {{ option.label }}
+              </option>
+            </select>
+          </label>
+          <label class="grid gap-1.5">
+            <span class="text-xs font-medium opacity-70">base_url</span>
+            <input
+              v-model.trim="draft.customBaseUrl"
+              class="input input-bordered input-sm font-mono"
+              placeholder="https://api.example.com/v1"
+            />
+          </label>
 
-          <!-- API Key 与连通性测试 -->
           <div class="grid gap-1.5">
-            <div class="flex items-center justify-between">
-              <span class="text-xs font-medium opacity-70">{{ t("quickSetup.fields.apiKey") }}</span>
-              <button
-                v-if="providerApiKeyUrl"
-                class="text-xs text-primary hover:underline"
-                type="button"
-                @click="openProviderKeyUrl"
-              >
-                {{ t("quickSetup.actions.getKey") }} ↗
-              </button>
-            </div>
+            <span class="text-xs font-medium opacity-70">{{ t("quickSetup.fields.apiKey") }}</span>
             <div class="flex items-center gap-2">
               <input
                 v-model.trim="draft.apiKey"
@@ -117,76 +88,54 @@
                 <AppIcon name="eye-off" v-if="showApiKey" class="size-4" />
                 <AppIcon name="eye" v-else class="size-4" />
               </button>
-              <button
-                class="btn btn-md bg-base-200 shrink-0"
-                type="button"
-                :disabled="testingConnection || !draft.apiKey.trim()"
-                @click="testConnection"
-              >
-                <span v-if="testingConnection" class="loading loading-spinner loading-xs"></span>
-                <AppIcon name="check-circle" v-else class="size-4" />
-                {{ testingConnection ? t("simpleSetup.testingConnection") : t("simpleSetup.testConnection") }}
-              </button>
-            </div>
-
-            <!-- 连通性测试反馈 -->
-            <div v-if="connectionTestResult" class="mt-1">
-              <div
-                class="text-xs flex items-center gap-1.5 rounded px-2.5 py-1.5"
-                :class="connectionTestResult.ok ? 'bg-success/15 text-success' : 'bg-error/15 text-error'"
-              >
-                <AppIcon name="check-circle" v-if="connectionTestResult.ok" class="size-4 shrink-0" />
-                <AppIcon name="alert-circle" v-else class="size-4 shrink-0" />
-                <span class="min-w-0 break-all">{{ connectionTestResult.message }}</span>
-              </div>
             </div>
           </div>
         </div>
-      </section>
+      </ConfigCard>
 
-      <!-- 模型配置（极简三合一卡片） -->
-      <section class="card bg-base-100 border border-base-300">
-        <fieldset class="fieldset gap-3 p-4">
-          <legend class="fieldset-legend w-full text-sm">
-            <span>{{ t("simpleSetup.models") }}</span>
-            <button
-              v-if="draft.providerId === 'custom'"
-              class="btn btn-md bg-base-200"
-              type="button"
-              :class="{ loading: refreshingCustomModels }"
-              :disabled="refreshingCustomModels"
-              @click="refreshCustomModels"
-            >
-              <AppIcon name="refresh-cw" class="size-4" />
-              {{ t("config.api.refreshModels") }}
-            </button>
-          </legend>
+      <!-- 模型配置（极简二合一卡片） -->
+      <ConfigCard :title="t('simpleSetup.models')">
+        <template #actions>
+          <button
+            class="btn btn-md bg-base-200"
+            type="button"
+            :class="{ loading: refreshingCustomModels }"
+            :disabled="refreshingCustomModels"
+            @click="refreshCustomModels"
+          >
+            <AppIcon name="refresh-cw" class="size-4" />
+            {{ t("config.api.refreshModels") }}
+          </button>
+        </template>
 
-          <div class="divide-y divide-base-200/60">
-            <ApiModelCard
-              v-for="card in modelCards"
-              :key="card.id"
-              :card="draft.models[card.id]"
-              :title="card.label"
-              :hint="card.hint"
-              :model-options="draft.customModelOptions"
-              :show-delete="false"
-              :show-capability-toggles="false"
-              :show-context-window="false"
-              :show-reasoning="false"
-              :show-temperature="false"
-              :show-max-output-tokens="false"
-              embedded
-            />
-          </div>
-        </fieldset>
-      </section>
+        <div class="divide-y divide-base-200/60">
+          <ApiModelCard
+            v-for="card in modelCards"
+            :key="card.id"
+            :card="draft.models[card.id]"
+            :title="card.label"
+            :hint="card.hint"
+            :model-options="draft.customModelOptions"
+            :show-delete="false"
+            :show-capability-toggles="false"
+            :show-context-window="false"
+            :show-reasoning="false"
+            :show-temperature="false"
+            :show-max-output-tokens="false"
+            :collapsible="false"
+            :editable-title="false"
+            :show-connection-test="true"
+            :connection-testing="modelConnectionTesting[card.id]"
+            :connection-result="modelConnectionResult[card.id]"
+            embedded
+            @test="testModelConnection(card.id)"
+          />
+        </div>
+      </ConfigCard>
 
       <!-- 快捷键配置 -->
-      <section class="card bg-base-100 border border-base-300">
-        <div class="card-body gap-3 p-4">
-          <h3 class="text-sm font-semibold">{{ t("simpleSetup.hotkeys") }}</h3>
-          <div class="grid gap-3">
+      <ConfigCard :title="t('simpleSetup.hotkeys')">
+        <div class="grid gap-3 py-3">
             <label class="grid gap-1.5">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-medium opacity-70">{{ t("quickSetup.fields.summonHotkey") }}</span>
@@ -238,9 +187,8 @@
             <div v-if="hotkeyCaptureTarget" class="text-xs text-primary font-medium">
               {{ hotkeyCaptureHint }}
             </div>
-          </div>
         </div>
-      </section>
+      </ConfigCard>
 
     </div>
   </SettingsStickyLayout>
@@ -251,12 +199,12 @@ import { computed, onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import SettingsStickyLayout from "../../components/SettingsStickyLayout.vue";
+import ConfigCard from "../../components/ConfigCard.vue";
 import ApiModelCard from "../../components/ApiModelCard.vue";
 import { openTransportWindow, hideCurrentTransportWindow } from "../../../../services/tauri-api";
 import {
   clearSimpleSetupDraft,
   saveSimpleSetupDraft,
-  simpleProviderOptions,
   simpleSetupProtocolOptions,
   useSimpleSetup,
 } from "../../quick-setup/use-simple-setup";
@@ -282,28 +230,22 @@ const {
   hotkeyCaptureTarget,
   hotkeyCaptureHint,
   refreshingCustomModels,
-  testingConnection,
-  connectionTestResult,
+  modelConnectionTesting,
+  modelConnectionResult,
   draft,
   languageOptions,
-  providerApiKeyUrl,
   loadSnapshot,
-  selectProvider,
-  testConnection,
+  testModelConnection,
   resetHotkeyDefault,
   refreshCustomModels,
-  openProviderKeyUrl,
   setUiLanguage,
   startHotkeyCapture,
   saveAll,
 } = useSimpleSetup();
 
-const providerOptions = simpleProviderOptions.filter((option) => option.id !== "opencode");
-
 const modelCards = computed(() => [
   { id: "quick" as SimpleModelCard, label: t("simpleSetup.modelQuick"), hint: t("simpleSetup.modelQuickHint") },
   { id: "expert" as SimpleModelCard, label: t("simpleSetup.modelExpert"), hint: t("simpleSetup.modelExpertHint") },
-  { id: "vision" as SimpleModelCard, label: t("simpleSetup.modelVision"), hint: t("simpleSetup.modelVisionHint") },
 ]);
 
 // 页面里不再摆状态行：错误与成功都推给窗口级 toast，底部浮层不挤压 header 的单行高度
