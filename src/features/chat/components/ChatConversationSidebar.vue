@@ -471,38 +471,15 @@
     </ChatConversationFloatingScroll>
     <div class="h-nav-account shrink-0 px-2 py-2">
       <div class="flex items-center justify-between gap-2">
-        <div class="dropdown dropdown-top dropdown-start">
-          <div
-            tabindex="0"
-            role="button"
-            class="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-neutral text-neutral-content outline-none"
-          >
-            <img
-              v-if="props.userAvatarUrl"
-              :src="props.userAvatarUrl"
-              :alt="props.userAlias || t('chat.userAvatarAlt')"
-              class="h-9 w-9 rounded-full object-cover"
-            />
-            <span v-else class="text-sm font-bold">{{ userAvatarInitial }}</span>
-          </div>
-          <ul
-            tabindex="0"
-            class="dropdown-content menu z-50 mb-2 w-44 rounded-box border border-base-300 bg-base-100 p-1 text-base-content shadow-xl"
-          >
-            <li>
-              <button type="button" @click="handleOpenSettings">
-                <AppIcon name="settings" class="h-3.5 w-3.5" />
-                <span>{{ t("common.settings") }}</span>
-              </button>
-            </li>
-            <li>
-              <button type="button" @click="handleOpenBatchArchive">
-                <AppIcon name="archive" class="h-3.5 w-3.5" />
-                <span>{{ t("chat.batchArchive.entryAction") }}</span>
-              </button>
-            </li>
-          </ul>
-        </div>
+        <button
+          type="button"
+          class="btn btn-ghost btn-xs h-7 min-h-7 gap-1.5 px-2"
+          :title="t('common.settings')"
+          @click="emit('openSettings')"
+        >
+          <AppIcon name="settings" class="h-4 w-4" />
+          <span>{{ t("common.settings") }}</span>
+        </button>
         <div class="flex items-center gap-1">
           <button
             type="button"
@@ -526,6 +503,14 @@
             @click="selectSystemNotificationConversation(item)"
           >
             <AppIcon name="bell" class="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0"
+            :title="t('chat.batchArchive.title')"
+            @click="openBatchArchiveCard"
+          >
+            <AppIcon name="archive" class="h-4 w-4" />
           </button>
         </div>
       </div>
@@ -785,21 +770,6 @@ function cycleThemeMode() {
   const index = THEME_MODE_CYCLE.indexOf(themeMode.value as (typeof THEME_MODE_CYCLE)[number]);
   const next = THEME_MODE_CYCLE[(index + 1) % THEME_MODE_CYCLE.length];
   setThemeMode(next);
-}
-/** 头像上拉菜单：DaisyUI dropdown 依赖焦点开合，选中菜单项后主动失焦收起 */
-function closeUserMenu(event: MouseEvent) {
-  (event.currentTarget as HTMLElement | null)?.closest(".dropdown")
-    ?.querySelector<HTMLElement>("[role='button']")?.blur();
-}
-
-function handleOpenSettings(event: MouseEvent) {
-  closeUserMenu(event);
-  emit("openSettings");
-}
-
-function handleOpenBatchArchive(event: MouseEvent) {
-  closeUserMenu(event);
-  openBatchArchiveCard();
 }
 
 const conversationGrouping = ref<ConversationSectionGrouping>(readConversationGroupingPreference());
@@ -1077,11 +1047,6 @@ const rawContactSections = computed<ConversationSection[]>(() => {
   // 顶层固定两段：IM 渠道在前、ACP 工作目录在后；段内顺序各自沿用用户拖动结果。
   // 「最近」不在这里拼——它是超级区块，由 rawRecentSections 供两个 tab 共用。
   return [...imSections, ...acpSections];
-});
-
-const userAvatarInitial = computed(() => {
-  const text = String(props.userAlias || t("chat.userAvatarAlt")).trim();
-  return text.charAt(0).toUpperCase() || "U";
 });
 
 // 批量归档的可选模型与选择器同一份来源：嵌套配置按文本口径摊平
