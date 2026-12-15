@@ -149,7 +149,7 @@
               <li>
                 <div class="flex flex-col items-stretch gap-1.5 px-2 py-1.5">
                   <span class="text-xs font-medium text-base-content/80">{{ t("appearance.chatBubbleFontSize") }}</span>
-                  <SegmentedControl
+                  <PaiSegmentedControl
                     :model-value="uiSizeScale"
                     :options="uiSizeScaleOptions"
                     size="xs"
@@ -162,7 +162,7 @@
               <li>
                 <div class="flex flex-col items-stretch gap-1.5 px-2 py-1.5">
                   <span class="text-xs font-medium text-base-content/80">{{ t("appearance.chatBubbleMarkdownLayout") }}</span>
-                  <SegmentedControl
+                  <PaiSegmentedControl
                     :model-value="markdownLayout"
                     :options="markdownLayoutOptions"
                     size="xs"
@@ -345,7 +345,7 @@ import SessionMonitorPill from "./SessionMonitorPill.vue";
 import { conversationRuntimeBusy } from "../utils/conversation-item-display";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import { teamMemberWorkRank, type TeamMemberActiveIssue, type TeamMemberTileItem } from "./team-member-tile";
-import SegmentedControl from "../../config/components/SegmentedControl.vue";
+import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
 
 defineOptions({
   inheritAttrs: false,

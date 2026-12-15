@@ -2,7 +2,7 @@
   <ConfigCard :title="title" flush>
     <template #actions>
       <slot name="actions" />
-      <SegmentedControl
+      <PaiSegmentedControl
         v-if="!readonly"
         :model-value="mode"
         :options="modeOptions"
@@ -37,7 +37,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import ConfigCard from "./ConfigCard.vue";
-import SegmentedControl from "./SegmentedControl.vue";
+import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import InlineMarkdownText from "../../chat/markdown/InlineMarkdownText.vue";
 

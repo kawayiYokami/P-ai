@@ -41,7 +41,7 @@
 
       <div class="grid gap-4">
         <div class="space-y-2">
-          <SegmentedControl
+          <PaiSegmentedControl
             :model-value="editControls.mode"
             :options="modeOptions"
             @change="patchMode"
@@ -188,7 +188,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import SegmentedControl from "./SegmentedControl.vue";
+import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
 import {
   GENERATED_THEME_NAME,
   generateGeneratedThemeTokens,

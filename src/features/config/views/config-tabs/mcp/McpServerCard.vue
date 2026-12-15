@@ -140,7 +140,7 @@
     <!-- 配置定义：表单与 JSON 双模式，definitionJson 仍是唯一数据源 -->
     <ConfigCard :title="t('config.mcp.configSection')">
       <template #actions>
-        <SegmentedControl
+        <PaiSegmentedControl
           :model-value="definitionMode"
           :options="definitionModeOptions"
           size="xs"
@@ -179,7 +179,7 @@ import ConfigCard from "../../../components/ConfigCard.vue";
 import type { McpOAuthStatusResult, McpServerConfig, McpToolDescriptor } from "../../../../../types/app";
 import McpToolList from "./McpToolList.vue";
 import McpServerDefinitionEditor from "./McpServerDefinitionEditor.vue";
-import SegmentedControl from "../../../components/SegmentedControl.vue";
+import PaiSegmentedControl from "../../../../shared/components/PaiSegmentedControl.vue";
 import { renameFirstMcpServerMember } from "../../../utils/mcp-definition";
 
 const { t } = useI18n();

@@ -4,7 +4,7 @@
     <GalleryControls class="justify-between">
       <div class="flex flex-wrap items-center gap-2">
         <span class="text-xs font-semibold text-base-content/70">分类：</span>
-        <SegmentedControl
+        <PaiSegmentedControl
           v-model="activeTab"
           :options="tabSegmentOptions"
           :full-width="false"
@@ -15,7 +15,7 @@
       <div class="flex flex-wrap items-center gap-3">
         <div class="flex items-center gap-1.5">
           <span class="text-xs font-semibold text-base-content/70">画布宽：</span>
-          <SegmentedControl
+          <PaiSegmentedControl
             v-model="activeWidth"
             :options="widthSegmentOptions"
             :full-width="false"
@@ -343,7 +343,7 @@
 import { computed, ref } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
 
-import SegmentedControl from "./SegmentedControl.vue";
+import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 import { formatEndpointDisplay } from "../utils/api-config-display";
 

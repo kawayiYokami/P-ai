@@ -9,7 +9,7 @@
             <div class="text-sm font-medium text-base-content">{{ t("config.persona.delegateModelTitle") }}</div>
             <div class="mt-0.5 text-xs text-base-content/50 leading-relaxed">{{ t("config.persona.delegateModelHint", { name: personaName }) }}</div>
           </div>
-          <SegmentedControl
+          <PaiSegmentedControl
             :model-value="delegateModelSelection"
             :options="delegateModelOptions"
             :disabled="saving"
@@ -55,7 +55,7 @@
             <div class="text-sm font-medium text-base-content">{{ t("config.persona.privateMemory") }}</div>
             <div class="mt-0.5 text-xs text-base-content/50 leading-relaxed">{{ t("config.persona.privateMemoryHint", { name: personaName }) }}</div>
           </div>
-          <SegmentedControl
+          <PaiSegmentedControl
             :model-value="!!persona.privateMemoryEnabled"
             :options="privateMemoryModeOptions"
             :disabled="privateMemoryCounting || privateMemorySwitching"
@@ -72,7 +72,7 @@
             <div class="text-sm font-medium text-base-content">{{ t("config.persona.memoryRecallMode") }}</div>
             <div class="mt-0.5 text-xs text-base-content/50 leading-relaxed">{{ memoryRecallModeHint }}</div>
           </div>
-          <SegmentedControl
+          <PaiSegmentedControl
             :model-value="selectedPersonaMemoryRecallMode"
             :options="memoryRecallModeOptions"
             :disabled="memoryRecallModeSwitching"
@@ -163,7 +163,7 @@ import {
 } from "../../../../../services/tauri-api";
 import ApiConfigPicker from "../../../components/ApiConfigPicker.vue";
 import ConfigCard from "../../../components/ConfigCard.vue";
-import SegmentedControl from "../../../components/SegmentedControl.vue";
+import PaiSegmentedControl from "../../../../shared/components/PaiSegmentedControl.vue";
 import PersonaInjectionTable from "./PersonaInjectionTable.vue";
 import {
   DELEGATE_MODEL_ROLE_QUICK,

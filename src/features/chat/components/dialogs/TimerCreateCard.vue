@@ -129,7 +129,7 @@
 
             <label class="block space-y-2">
               <span class="block text-sm font-medium">{{ t("chat.timerCreate.scheduleModeLabel") }}</span>
-              <SegmentedControl
+              <PaiSegmentedControl
                 v-model="scheduleMode"
                 :options="scheduleModeOptions"
                 :disabled="busy"
@@ -185,7 +185,7 @@ import CronPicker from "../../../shared/components/CronPicker.vue";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import ConversationPickerDropdown from "../../../shared/components/ConversationPickerDropdown.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
-import SegmentedControl from "../../../config/components/SegmentedControl.vue";
+import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
 import { confirmDialog } from "../../../shared/services/confirm-dialog";
 import { invokeTauri } from "../../../../services/tauri-api";
 import { toErrorMessage } from "../../../../utils/error";

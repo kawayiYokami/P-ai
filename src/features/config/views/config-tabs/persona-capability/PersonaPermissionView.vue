@@ -2,7 +2,7 @@
   <div class="space-y-4 min-w-0 max-w-full">
     <!-- 权限模式选择器 -->
     <ConfigCard flush class="p-3.5 sm:p-4 space-y-2.5 min-w-0 max-w-full">
-      <SegmentedControl
+      <PaiSegmentedControl
         :model-value="uiMode"
         :options="permissionModeOptions"
         size="sm"
@@ -49,7 +49,7 @@ import {
 } from "../../../utils/permission-tree";
 import PermissionToolTree from "../../../components/PermissionToolTree.vue";
 import ConfigCard from "../../../components/ConfigCard.vue";
-import SegmentedControl, { type SegmentedControlOption } from "../../../components/SegmentedControl.vue";
+import PaiSegmentedControl, { type PaiSegmentedControlOption } from "../../../../shared/components/PaiSegmentedControl.vue";
 
 type PermissionUiMode = "off" | "blacklist" | "whitelist";
 
@@ -152,7 +152,7 @@ const uiMode = computed<PermissionUiMode>(() => {
   return current.mode === "whitelist" ? "whitelist" : "blacklist";
 });
 
-const permissionModeOptions = computed<SegmentedControlOption<PermissionUiMode>[]>(() => [
+const permissionModeOptions = computed<PaiSegmentedControlOption<PermissionUiMode>[]>(() => [
   { value: "off", label: t("config.persona.permission.modeUnrestricted") },
   { value: "blacklist", label: t("config.persona.permission.modeBlacklist") },
   { value: "whitelist", label: t("config.persona.permission.modeWhitelist") },

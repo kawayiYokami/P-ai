@@ -159,7 +159,7 @@
           <div class="text-sm">{{ t("config.chatSettings.backgroundVoiceScreenshotMode") }}</div>
           <div class="mt-1 text-xs text-base-content/60">{{ t("config.chatSettings.backgroundVoiceScreenshotModeHint") }}</div>
         </div>
-        <SegmentedControl
+        <PaiSegmentedControl
           :model-value="backgroundVoiceScreenshotMode"
           :options="backgroundVoiceScreenshotModeOptions"
           size="sm"
@@ -219,7 +219,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import SegmentedControl from "../../components/SegmentedControl.vue";
+import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
 import type { AppConfig, ChatSettingsPatch } from "../../../../types/app";

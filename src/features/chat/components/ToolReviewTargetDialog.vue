@@ -2,7 +2,7 @@
   <dialog ref="dialogRef" class="modal !items-start overflow-y-auto overflow-x-hidden pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] sm:!items-center sm:py-6" @close="onDialogClose" @cancel.prevent="onDialogClose">
     <div class="modal-box mx-auto flex max-h-[calc(100dvh-max(2rem,env(safe-area-inset-top)+env(safe-area-inset-bottom)))] w-[88vw] max-w-4xl flex-col overflow-hidden p-0">
       <div class="relative z-20 shrink-0 border-b border-base-300 px-5 py-3">
-        <SegmentedControl
+        <PaiSegmentedControl
           :model-value="panel"
           :options="launchPanelOptions"
           size="sm"
@@ -96,7 +96,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import AgentPersonaSelect from "../../shared/components/AgentPersonaSelect.vue";
-import SegmentedControl, { type SegmentedControlOption } from "../../config/components/SegmentedControl.vue";
+import PaiSegmentedControl, { type PaiSegmentedControlOption } from "../../shared/components/PaiSegmentedControl.vue";
 import type { ToolReviewCodeReviewScope, ToolReviewCommitOption } from "../composables/use-chat-tool-review";
 import type { AgentPersonaOption } from "../../shared/agent-persona-options";
 import { isModelRoleApiConfigId } from "../../config/utils/model-role-options";
@@ -146,7 +146,7 @@ const { t } = useI18n();
 const dialogRef = ref<HTMLDialogElement | null>(null);
 const panel = ref<LaunchPanel>("review");
 
-const launchPanelOptions = computed<Array<SegmentedControlOption<LaunchPanel>>>(() => [
+const launchPanelOptions = computed<Array<PaiSegmentedControlOption<LaunchPanel>>>(() => [
   { value: "delegate", label: t("chat.conversationMenu.groupDelegate") },
   { value: "review", label: t("chat.toolReview.generateReviewReport") },
 ]);

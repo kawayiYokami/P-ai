@@ -13,30 +13,14 @@
           <div class="flex items-center justify-between gap-2">
             <div class="flex min-w-0 items-center gap-2">
               <span class="truncate text-sm font-medium">{{ t("chat.searchHistory") }}</span>
-              <div
-                class="join"
-                role="group"
+              <PaiSegmentedControl
+                :model-value="searchMode"
+                :options="searchModeOptions"
+                :full-width="false"
+                size="sm"
                 :aria-label="t('chat.conversationSearchPanel.modeLabel')"
-              >
-                <button
-                  type="button"
-                  class="btn btn-xs join-item"
-                  :class="searchMode === 'title' ? 'btn-primary' : 'btn-ghost'"
-                  :aria-pressed="searchMode === 'title'"
-                  @click="setMode('title')"
-                >
-                  {{ t("chat.conversationSearchPanel.modeTitle") }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-xs join-item"
-                  :class="searchMode === 'content' ? 'btn-primary' : 'btn-ghost'"
-                  :aria-pressed="searchMode === 'content'"
-                  @click="setMode('content')"
-                >
-                  {{ t("chat.conversationSearchPanel.modeContent") }}
-                </button>
-              </div>
+                @change="setMode"
+              />
             </div>
             <DialogClose as-child>
               <button
@@ -191,6 +175,7 @@ import { useI18n } from "vue-i18n";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
 import ConfigValueSelect from "../../config/components/ConfigValueSelect.vue";
+import PaiSegmentedControl, { type PaiSegmentedControlOption } from "../../shared/components/PaiSegmentedControl.vue";
 import { formatConversationListTime } from "../utils/conversation-time";
 import { formatConversationFallbackTitle, resolveConversationDisplayTitle } from "../utils/conversation-title";
 import {
@@ -228,6 +213,10 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const inputRef = ref<HTMLInputElement | null>(null);
 const searchMode = ref<SearchMode>("content");
+const searchModeOptions = computed<Array<PaiSegmentedControlOption<SearchMode>>>(() => [
+  { value: "title", label: t("chat.conversationSearchPanel.modeTitle") },
+  { value: "content", label: t("chat.conversationSearchPanel.modeContent") },
+]);
 const { query, sourceMode, agentId, workspacePath, days, hits, loading, error, searched, search } = useConversationSearch();
 const contentError = error;
 

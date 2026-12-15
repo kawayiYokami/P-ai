@@ -16,7 +16,7 @@
     <template #row-markdown-font-scale>
       <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <span class="text-sm">{{ t("appearance.textWeight") }}</span>
-        <SegmentedControl
+        <PaiSegmentedControl
           :model-value="markdownFontScale < 1 ? 0 : 1"
           :options="markdownFontScaleOptions"
           :full-width="false"
@@ -77,7 +77,7 @@
     <template #row-chat-bubble-markdown-layout>
       <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <span class="text-sm">{{ t("appearance.chatBubbleMarkdownLayout") }}</span>
-        <SegmentedControl
+        <PaiSegmentedControl
           :model-value="markdownLayout"
           :options="markdownLayoutOptions"
           size="sm"
@@ -154,7 +154,7 @@
         <!-- 显示模式：明 / 暗 / 自动。与下面的来源 tab 是两个独立维度 -->
         <div class="grid gap-2">
           <span class="text-xs text-base-content/60">{{ t("appearance.displayMode.label") }}</span>
-          <SegmentedControl
+          <PaiSegmentedControl
             :model-value="props.themeMode"
             :options="displayModeOptions"
             @change="onDisplayModeChange"
@@ -212,7 +212,7 @@ import { activeThemeId, availableThemes, openCustomThemeDir, reloadCustomThemes,
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { canUseTransportSystemFonts, listTransportSystemFonts } from "../../../../services/tauri-api";
-import SegmentedControl from "../../components/SegmentedControl.vue";
+import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import FontFamilySelect from "../../components/FontFamilySelect.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
