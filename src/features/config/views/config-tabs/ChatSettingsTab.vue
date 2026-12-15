@@ -131,40 +131,6 @@
       </ConfigRowField>
     </template>
 
-    <template #row-embedding-api>
-      <ConfigRowField
-        :label="t('config.chatSettings.embeddingApi')"
-        :hint="t('config.chatSettings.embeddingApiHint')"
-      >
-        <ConfigValueSelect
-          class="w-auto max-w-[90vw]"
-          size="sm"
-          :model-value="embeddingApiConfigId"
-          :options="embeddingSelectOptions"
-          :placeholder="t('config.chatSettings.noEmbedding')"
-          :disabled="embeddingBindingSaving"
-          @update:model-value="onEmbeddingBindingChange"
-        />
-      </ConfigRowField>
-    </template>
-
-    <template #row-rerank-api>
-      <ConfigRowField
-        :label="t('config.chatSettings.rerankApi')"
-        :hint="t('config.chatSettings.rerankApiHint')"
-      >
-        <ConfigValueSelect
-          class="w-auto max-w-[90vw]"
-          size="sm"
-          :model-value="rerankApiConfigId"
-          :options="rerankSelectOptions"
-          :placeholder="t('config.chatSettings.noRerank')"
-          :disabled="rerankBindingSaving"
-          @update:model-value="onRerankBindingChange"
-        />
-      </ConfigRowField>
-    </template>
-
     <template #row-exec-terminal>
       <div v-if="isWindowsHost" class="grid gap-2">
         <div v-if="t('config.chatSettings.execTerminalHint')" class="text-xs opacity-70">
