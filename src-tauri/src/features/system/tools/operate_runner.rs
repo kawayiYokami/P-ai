@@ -87,6 +87,7 @@ async fn run_operate_tool(
     screenshots_root: &std::path::Path,
     include_base64: bool,
 ) -> DesktopToolResult<OperateResponse> {
+    ensure_screen_unlocked()?;
     let started = std::time::Instant::now();
     let mut warnings = Vec::<String>::new();
     if !ensure_dpi_awareness() {

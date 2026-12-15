@@ -40,6 +40,24 @@ fn to_tool_err_string(err: &DesktopToolError) -> String {
     serde_json::to_string(err).unwrap_or_else(|_| err.message.clone())
 }
 
+/// 锁屏前置检测：macOS 锁屏时系统会拦截窗口激活、截图与控件读取，
+/// 提前返回明确提示，避免底层表现成 no monitor detected / 黑图 / 激活失败。
+fn screen_locked_error() -> Option<DesktopToolError> {
+    if !platform::screen_is_locked() {
+        return None;
+    }
+    Some(DesktopToolError::internal_error(
+        "屏幕已锁定：请先解锁 Mac 再使用桌面操作（锁屏状态下窗口激活、截图和控件读取会被系统拦截）",
+    ))
+}
+
+fn ensure_screen_unlocked() -> DesktopToolResult<()> {
+    match screen_locked_error() {
+        Some(err) => Err(err),
+        None => Ok(()),
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 enum ScreenshotMode {

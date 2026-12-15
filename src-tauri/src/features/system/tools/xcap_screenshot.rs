@@ -1,6 +1,7 @@
 use std::time::Instant;
 
 fn validate_screenshot_request(input: &ScreenshotRequest) -> DesktopToolResult<()> {
+    ensure_screen_unlocked()?;
     if let Some(region) = &input.region {
         if region.width == 0 || region.height == 0 {
             return Err(DesktopToolError::invalid_params(
@@ -506,6 +507,7 @@ fn xcap_list_windows_infos() -> DesktopToolResult<Vec<XcapWindowInfo>> {
 }
 
 fn xcap_list_monitors_infos() -> DesktopToolResult<Vec<XcapMonitorInfo>> {
+    ensure_screen_unlocked()?;
     let monitors = monitor_list()?;
     let mut out = Vec::with_capacity(monitors.len());
     for m in monitors {

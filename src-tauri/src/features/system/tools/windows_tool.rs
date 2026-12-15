@@ -113,6 +113,10 @@ fn parse_window_id(raw: &str) -> Option<usize> {
 
 fn run_windows_tool(input: WindowsRequest) -> DesktopToolResult<WindowsResponse> {
     let actions = parse_windows_script(&input.script)?;
+    // list windows 在锁屏下仍可枚举；只要脚本包含 activate，就先拦截并说明锁屏原因
+    if actions.iter().any(|action| matches!(action, WindowsAction::ActivateWindow { .. })) {
+        ensure_screen_unlocked()?;
+    }
     let mut steps = Vec::with_capacity(actions.len());
     for action in actions {
         match action {

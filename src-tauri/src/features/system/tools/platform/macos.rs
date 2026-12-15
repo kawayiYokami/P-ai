@@ -60,9 +60,16 @@ unsafe extern "C" {
     fn CFArrayGetTypeID() -> usize;
     fn CFArrayGetCount(the_array: *const c_void) -> isize;
     fn CFArrayGetValueAtIndex(the_array: *const c_void, idx: isize) -> *const c_void;
+    fn CFDictionaryGetValue(the_dict: *const c_void, key: *const c_void) -> *const c_void;
     /// 判断两个 CF 对象是否等价（AX 元素按应用+元素标识比较，见 CFEqual 语义）。
     /// 返回 Boolean（unsigned char）。
     fn CFEqual(cf1: *const c_void, cf2: *const c_void) -> u8;
+}
+
+// CGSession.h 在 CoreGraphics 框架：返回当前窗口服务器会话字典（Copy 规则，调用方释放）。
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> *const c_void;
 }
 
 /// 属性名常量（AX 稳定字符串，随用随建 CFString）
@@ -225,6 +232,39 @@ impl Drop for CfValue {
 /// 辅助功能权限是否已授予（E4/H3 空树提示用；macOS 的 AX 读取与窗口激活都依赖它）。
 pub fn accessibility_permission_granted() -> bool {
     unsafe { AXIsProcessTrusted() != 0 }
+}
+
+/// 当前 macOS 会话是否处于锁屏状态。
+/// 锁屏时 CGGetActiveDisplayList 返回 0 块显示器、截图全黑、AX 激活/抬升被系统拒绝，
+/// 且窗口列表会出现 Display 1 Shield；这些是系统行为而非权限或代码错误，入口据此提前给出明确提示。
+pub fn screen_is_locked() -> bool {
+    struct SessionDictionary(*const c_void);
+    impl Drop for SessionDictionary {
+        fn drop(&mut self) {
+            // SAFETY: CGSessionCopyCurrentDictionary 按 Copy 规则返回 +1 引用
+            unsafe { CFRelease(self.0) };
+        }
+    }
+
+    let raw = unsafe { CGSessionCopyCurrentDictionary() };
+    if raw.is_null() {
+        return false;
+    }
+    let dict = SessionDictionary(raw);
+    let key = CFString::from_str("CGSSessionScreenIsLocked");
+    let value = unsafe {
+        CFDictionaryGetValue(
+            dict.0,
+            CFRetained::as_ptr(&key).as_ptr().cast::<c_void>(),
+        )
+    };
+    if value.is_null() {
+        return false;
+    }
+    // SAFETY: value 是字典内借用的 CF 对象，类型与键存在性都以运行期检查为准
+    unsafe {
+        CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue(value) != 0
+    }
 }
 
 pub fn list_all_windows() -> Vec<WindowInfo> {
