@@ -1827,19 +1827,6 @@ async fn activate_main_assistant(
         ));
     }
 
-    // 收尾只认自己的令牌：这一轮若已被停止命令当场收走（会话已置就绪、内容已落盘），
-    // 或用户紧接着发起了新一轮（令牌被换掉），这里必须静默退出，
-    // 绝不能把新一轮的运行态与流式缓存擦掉。
-    match finish_conversation_round(state, conversation_id, round_owner.as_str()) {
-        Ok(true) => {}
-        Ok(false) => runtime_log_info(format!(
-            "[聊天] 跳过 任务=轮次收尾复位 原因=这一轮已被停止收走或已被新一轮接管 会话={conversation_id}"
-        )),
-        Err(err) => runtime_log_warn(format!(
-            "[聊天] 轮次收尾复位失败 会话={conversation_id} 错误={err}"
-        )),
-    }
-
     // 后台会话活动标记：前台观看（可见且聚焦）时不写 completed/failed，直接清标记
     // detached 窗口（VS Code 侧栏 / Web）没有可见聚焦上报通道，保持「已打开即观看」。
     let mut view_actively_watched = false;
@@ -1910,6 +1897,21 @@ async fn activate_main_assistant(
             "[聊天] 跳过 任务=活动标记更新后推送 原因={}",
             err
         ));
+    }
+
+    // 收尾只认自己的令牌：这一轮若已被停止命令当场收走（会话已置就绪、内容已落盘），
+    // 或用户紧接着发起了新一轮（令牌被换掉），这里必须静默退出，
+    // 绝不能把新一轮的运行态与流式缓存擦掉。
+    // 必须先推送带未读/失败标记的概览项，再广播 idle：
+    // 反过来会让前端先收到 idle + 旧未读 0，短暂把会话行折叠成单行。
+    match finish_conversation_round(state, conversation_id, round_owner.as_str()) {
+        Ok(true) => {}
+        Ok(false) => runtime_log_info(format!(
+            "[聊天] 跳过 任务=轮次收尾复位 原因=这一轮已被停止收走或已被新一轮接管 会话={conversation_id}"
+        )),
+        Err(err) => runtime_log_warn(format!(
+            "[聊天] 轮次收尾复位失败 会话={conversation_id} 错误={err}"
+        )),
     }
 
     // 队员这一轮出错，转给它的队长：只看出错与否，与用户是否正在观看无关。
