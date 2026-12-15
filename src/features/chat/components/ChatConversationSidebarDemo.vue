@@ -25,7 +25,7 @@
         :persona-avatar-url-map="PERSONA_AVATAR_URL_MAP"
         :active-tab="activeTab"
         :chat-model-options="[]"
-        :api-providers="[]"
+        :api-providers="MOCK_API_PROVIDERS"
         @update:active-tab="activeTab = $event"
         @select="(payload) => { activeConversationId = payload.conversationId; }"
       />
@@ -35,7 +35,7 @@
 
 <script setup lang="ts">
 import { ref } from "vue";
-import type { ChatConversationOverviewItem } from "../../../types/app";
+import type { ApiProviderConfigItem, ChatConversationOverviewItem } from "../../../types/app";
 import type { ConversationSidebarTab } from "../utils/conversation-sections";
 import ChatConversationSidebar from "./ChatConversationSidebar.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
@@ -54,6 +54,34 @@ const PERSONA_AVATAR_URL_MAP: Record<string, string> = {};
 function minutesAgo(minutes: number): string {
   return new Date(Date.now() - minutes * 60_000).toISOString();
 }
+
+function daysAgo(days: number): string {
+  return new Date(Date.now() - days * 86_400_000).toISOString();
+}
+
+const MOCK_API_PROVIDERS: ApiProviderConfigItem[] = [
+  {
+    id: "provider-magpie",
+    name: "magpie",
+    requestFormat: "openai",
+    enableText: true,
+    enableImage: false,
+    enableAudio: false,
+    enableTools: true,
+    baseUrl: "https://api.example.com/v1",
+    apiKeys: [],
+    cachedModelOptions: [],
+    models: [
+      {
+        model: "opencode-go/mimo-v2.6-flash",
+        enableImage: false,
+        enableTools: true,
+        temperature: 0.7,
+        contextWindowTokens: 128_000,
+      },
+    ],
+  },
+];
 
 const MOCK_ITEMS: ChatConversationOverviewItem[] = [
   {
@@ -158,6 +186,42 @@ const MOCK_ITEMS: ChatConversationOverviewItem[] = [
     previewMessages: [
       { messageId: "u-1", role: "assistant", speakerAgentId: "agent-herta", createdAt: minutesAgo(12), textPreview: "整理完了，等你过一眼。" },
     ],
+  },
+  {
+    conversationId: "conv-old-1",
+    kind: "local_unarchived",
+    title: "腾讯云 CNB 管理 git",
+    agentId: "agent-herta",
+    workspaceLabel: "easy_call_ai",
+    workspaceRootPath: "E:/github/easy_call_ai",
+    lastMessageAt: daysAgo(127),
+    updatedAt: daysAgo(127),
+    messageCount: 6,
+    unreadCount: 0,
+  },
+  {
+    conversationId: "conv-old-2",
+    kind: "local_unarchived",
+    title: "多线修复与部门选项定案",
+    agentId: "agent-mona",
+    workspaceLabel: "easy_call_ai",
+    workspaceRootPath: "E:/github/easy_call_ai",
+    lastMessageAt: daysAgo(127),
+    updatedAt: daysAgo(127),
+    messageCount: 4,
+    unreadCount: 0,
+  },
+  {
+    conversationId: "conv-old-3",
+    kind: "local_unarchived",
+    title: "天空岛目录结构整理",
+    agentId: "agent-herta",
+    workspaceLabel: "天空岛",
+    workspaceRootPath: "E:/github/tiankongdao",
+    lastMessageAt: daysAgo(126),
+    updatedAt: daysAgo(126),
+    messageCount: 8,
+    unreadCount: 0,
   },
 ];
 </script>
