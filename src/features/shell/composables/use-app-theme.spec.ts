@@ -83,6 +83,20 @@ describe("migratePersistedThemePreferences", () => {
     expect(migrated!.presetDarkTheme).toBe("dim");
   });
 
+  it("v4 存档里两侧的皮肤主题 id 分别保留，互不覆盖", () => {
+    const migrated = migratePersistedThemePreferences({
+      version: 4,
+      mode: "auto",
+      source: "preset",
+      presetLightTheme: "scholar",
+      presetDarkTheme: "dark",
+      generatedControlsByMode: null,
+    });
+
+    expect(migrated!.presetLightTheme).toBe("scholar");
+    expect(migrated!.presetDarkTheme).toBe("dark");
+  });
+
   it("读不出结构时返回 null，由调用方回退默认值", () => {
     expect(migratePersistedThemePreferences(null)).toBeNull();
     expect(migratePersistedThemePreferences("not an object")).toBeNull();

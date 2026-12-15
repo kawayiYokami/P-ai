@@ -12,22 +12,25 @@ import {
 const tokens = generateGeneratedThemeTokens(DEFAULT_GENERATED_THEME_CONTROLS);
 
 interface Handlers {
-  onSelectTheme?: (id: string) => void;
   onSelectLight?: (id: string) => void;
   onSelectDark?: (id: string) => void;
   onRescanThemes?: () => void;
   onOpenThemeDir?: () => void;
 }
 
-function mountGrid(handlers: Handlers, activeThemeId = "", themes?: AutoThemeSkinCard[]) {
+function mountGrid(
+  handlers: Handlers,
+  options: { autoLightTheme?: string; autoDarkTheme?: string } = {},
+  themes?: AutoThemeSkinCard[],
+) {
   const host = document.createElement("div");
   const app = createApp({
     render: () =>
       h(AutoThemeGrid, {
         lightThemes: ["light"],
         darkThemes: ["dark"],
-        autoLightTheme: "light",
-        autoDarkTheme: "dark",
+        autoLightTheme: options.autoLightTheme ?? "light",
+        autoDarkTheme: options.autoDarkTheme ?? "dark",
         lightCustomTokens: tokens,
         darkCustomTokens: tokens,
         themes: themes ?? [
@@ -48,8 +51,6 @@ function mountGrid(handlers: Handlers, activeThemeId = "", themes?: AutoThemeSki
             },
           },
         ],
-        activeThemeId,
-        onSelectTheme: handlers.onSelectTheme,
         onSelectLight: handlers.onSelectLight,
         onSelectDark: handlers.onSelectDark,
         onRescanThemes: handlers.onRescanThemes,
@@ -68,9 +69,13 @@ function buttonsWithText(host: HTMLElement, text: string): HTMLButtonElement[] {
 }
 
 describe("预设区的皮肤主题卡", () => {
-  it("皮肤卡排在浅色与深色两行的末尾，点它选中该主题", async () => {
-    const picked: string[] = [];
-    const { host, app } = mountGrid({ onSelectTheme: (id) => picked.push(id) });
+  it("皮肤卡排在浅色与深色两行的末尾，点它写入本侧槽位", async () => {
+    const lightPicked: string[] = [];
+    const darkPicked: string[] = [];
+    const { host, app } = mountGrid({
+      onSelectLight: (id) => lightPicked.push(id),
+      onSelectDark: (id) => darkPicked.push(id),
+    });
     try {
       const scholarButtons = buttonsWithText(host, "学者");
       expect(scholarButtons).toHaveLength(2);
@@ -83,23 +88,38 @@ describe("预设区的皮肤主题卡", () => {
       }
 
       scholarButtons[0].click();
+      scholarButtons[1].click();
       await nextTick();
-      expect(picked).toEqual(["scholar"]);
+      expect(lightPicked).toEqual(["scholar"]);
+      expect(darkPicked).toEqual(["scholar"]);
     } finally {
       app.unmount();
     }
   });
 
-  it("点预设卡只走预设，皮肤卡生效时预设卡不打勾", async () => {
-    const lightPicks: string[] = [];
-    const active = mountGrid({ onSelectLight: (id) => lightPicks.push(id) }, "scholar");
+  it("浅色选学者时只勾浅色行，深色行保持原生预设独立", async () => {
+    const active = mountGrid({}, { autoLightTheme: "scholar", autoDarkTheme: "dark" });
     try {
-      const lightCard = buttonsWithText(active.host, "浅色")[0];
-      lightCard.click();
-      await nextTick();
-      expect(lightPicks).toEqual(["light"]);
-      expect(lightCard.querySelector(".bg-base-content")).toBeNull();
-      expect(buttonsWithText(active.host, "学者")[0].querySelector(".bg-base-content")).not.toBeNull();
+      const scholars = buttonsWithText(active.host, "学者");
+      expect(scholars[0].querySelector(".bg-base-content")).not.toBeNull();
+      expect(scholars[1].querySelector(".bg-base-content")).toBeNull();
+      const darkCard = buttonsWithText(active.host, "深色")[0];
+      expect(darkCard.querySelector(".bg-base-content")).not.toBeNull();
+
+      const lightPicks: string[] = [];
+      const next = mountGrid(
+        { onSelectLight: (id) => lightPicks.push(id) },
+        { autoLightTheme: "scholar", autoDarkTheme: "dark" },
+      );
+      try {
+        const lightCard = buttonsWithText(next.host, "浅色")[0];
+        lightCard.click();
+        await nextTick();
+        expect(lightPicks).toEqual(["light"]);
+        expect(lightCard.querySelector(".bg-base-content")).toBeNull();
+      } finally {
+        next.app.unmount();
+      }
     } finally {
       active.app.unmount();
     }
@@ -117,7 +137,7 @@ describe("预设区的皮肤主题卡", () => {
   });
 
   it("没有色板的自定义主题卡退回显示描述文字", async () => {
-    const { host, app } = mountGrid({}, "", [
+    const { host, app } = mountGrid({}, {}, [
       { id: "dawn", name: "晨雾", description: "暖灰与雾金的示例主题。", builtin: false },
     ]);
     try {

@@ -190,10 +190,8 @@
           :light-custom-tokens="props.generatedLightTokens"
           :dark-custom-tokens="props.generatedDarkTokens"
           :themes="themeSkinCards"
-          :active-theme-id="activeThemeId"
           @select-light="onSelectPreset('light', $event)"
           @select-dark="onSelectPreset('dark', $event)"
-          @select-theme="onSelectTheme"
           @rescan-themes="onRescanThemes"
           @open-theme-dir="onOpenThemeDir"
         />
@@ -208,7 +206,7 @@
 </template>
 
 <script setup lang="ts">
-import { activeThemeId, availableThemes, openCustomThemeDir, reloadCustomThemes, setActiveTheme } from "../../../../themes/use-pai-theme";
+import { availableThemes, openCustomThemeDir, reloadCustomThemes } from "../../../../themes/use-pai-theme";
 import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { canUseTransportSystemFonts, listTransportSystemFonts } from "../../../../services/tauri-api";
@@ -344,12 +342,7 @@ const themeSkinCards = computed(() =>
   availableThemes.value.map(({ id, name, description, builtin, swatches }) => ({ id, name, description, builtin, swatches })),
 );
 
-function onSelectTheme(id: string): void {
-  setActiveTheme(id);
-}
-
 function onSelectPreset(side: "light" | "dark", id: string): void {
-  setActiveTheme("");
   emit("setPresetTheme", side, id);
 }
 

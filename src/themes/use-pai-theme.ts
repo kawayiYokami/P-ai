@@ -202,3 +202,8 @@ watch([activeThemeId, themeMode], () => {
   applyTheme();
   writeStorage(ACTIVE_KEY, activeThemeId.value);
 });
+
+// 自定义主题异步载入后补落一次样式，避免恢复存档时主题还没读进来被当成无主题。
+watch(availableThemes, () => {
+  applyTheme();
+});

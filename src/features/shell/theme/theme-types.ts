@@ -57,8 +57,9 @@ export type ThemeSourceKind = "preset" | "generated";
 /**
  * 外观偏好：明暗两侧各自记一张卡。
  *
- * presetLightTheme / presetDarkTheme 就是两侧生效的卡：内置预设名，或
- * generated-light / generated-dark（自定义浅色 / 自定义深色）。
+ * presetLightTheme / presetDarkTheme 就是两侧生效的卡：内置预设名、
+ * generated-light / generated-dark（自定义浅色 / 自定义深色），或皮肤主题 id。
+ * 皮肤主题按侧槽独立记录，浅色选学者不影响深色选原生预设。
  *
  * source 是派生字段（当前生效那张卡是不是自定义），不再参与决定用哪套主题。
  */

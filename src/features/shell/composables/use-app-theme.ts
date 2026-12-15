@@ -1,5 +1,6 @@
 import { computed, ref } from "vue";
 import { emitTransportEvent, isDesktopTauriHost } from "../../../services/tauri-api";
+import { activeThemeId, setActiveTheme } from "../../../themes/use-pai-theme";
 import {
   buildGeneratedThemeStyleText,
   DEFAULT_GENERATED_THEME_CONTROLS,
@@ -149,6 +150,24 @@ function normalizePresetTheme(value: unknown): AppTheme | null {
   return isValidTheme(themeName) ? themeName : null;
 }
 
+const SKIN_THEME_CARD_ID_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
+
+/** 侧槽卡片 id：原生预设 / 自定义浅深 / 皮肤主题（含尚未加载的自定义皮肤）。 */
+function normalizeThemeCardId(value: unknown, fallback: string): string {
+  const raw = String(value || "").trim().toLowerCase();
+  if (!raw) return fallback;
+  if (isGeneratedCard(raw)) return raw;
+  const preset = normalizePresetTheme(raw);
+  if (preset) return preset;
+  return SKIN_THEME_CARD_ID_PATTERN.test(raw) ? raw : fallback;
+}
+
+function isSkinThemeCardId(id: string): boolean {
+  const normalized = String(id || "").trim().toLowerCase();
+  if (!normalized || isGeneratedCard(normalized)) return false;
+  return normalizePresetTheme(normalized) === null && SKIN_THEME_CARD_ID_PATTERN.test(normalized);
+}
+
 function ensureGeneratedThemeStyleElement(): HTMLStyleElement | null {
   if (typeof document === "undefined") return null;
   const existing = document.getElementById(GENERATED_THEME_STYLE_ID);
@@ -234,8 +253,17 @@ function applyCurrentTheme(): boolean {
   // 来源是派生值：只看这一侧的卡是不是自定义。切「预设/自定义」tab 不参与。
   themeSource.value = isGeneratedCard(cardId) ? "generated" : "preset";
   if (isGeneratedCard(cardId)) {
+    setActiveTheme("");
     return applyGeneratedTheme(generatedThemeControlsByMode.value[mode]);
   }
+  if (isSkinThemeCardId(cardId)) {
+    // 皮肤槽位仍给底层明暗预设兜底，保证未加载/失效皮肤不会把界面留在无主题状态。
+    const applied = applyPresetTheme(mode === "dark" ? "dark" : "light");
+    if (!applied) return false;
+    setActiveTheme(cardId);
+    return true;
+  }
+  setActiveTheme("");
   const preset = normalizePresetTheme(cardId);
   return preset ? applyPresetTheme(preset) : false;
 }
@@ -267,9 +295,9 @@ export function migratePersistedThemePreferences(raw: unknown): PersistedThemePr
       mode: storedMode === "light" || storedMode === "dark" || storedMode === "auto" ? storedMode : "auto",
       source: storedSource === "generated" ? "generated" : "preset",
       presetLightTheme:
-        normalizePresetTheme(parsed.presetLightTheme) || GENERATED_THEME_LIGHT_ID,
+        normalizeThemeCardId(parsed.presetLightTheme, GENERATED_THEME_LIGHT_ID),
       presetDarkTheme:
-        normalizePresetTheme(parsed.presetDarkTheme) || GENERATED_THEME_DARK_ID,
+        normalizeThemeCardId(parsed.presetDarkTheme, GENERATED_THEME_DARK_ID),
       generatedControlsByMode: createGeneratedThemeControlsByMode(
         parsed.generatedControlsByMode && typeof parsed.generatedControlsByMode === "object"
           ? (parsed.generatedControlsByMode as Partial<GeneratedThemeControlsByMode>)
@@ -420,9 +448,18 @@ export function useAppTheme() {
 
   function restoreThemeFromStorage() {
     registerSystemThemeListener();
+    const seedLegacySkin = () => {
+      const legacySkin = String(activeThemeId.value || "").trim().toLowerCase();
+      if (!isSkinThemeCardId(legacySkin)) return;
+      if (isSkinThemeCardId(presetLightTheme.value) || isSkinThemeCardId(presetDarkTheme.value)) return;
+      // 旧版皮肤只记一个全局 id，等价于两侧都生效；迁移时落到两张独立卡上，之后互不牵连。
+      presetLightTheme.value = legacySkin;
+      presetDarkTheme.value = legacySkin;
+    };
     const storedPreferences = readStoredThemePreferences();
     if (storedPreferences) {
       adoptPreferences(storedPreferences);
+      seedLegacySkin();
       applyCurrentTheme();
       return;
     }
@@ -437,6 +474,7 @@ export function useAppTheme() {
       } else {
         presetLightTheme.value = savedTheme;
       }
+      seedLegacySkin();
       applyCurrentTheme();
       return;
     }
@@ -445,6 +483,7 @@ export function useAppTheme() {
     themeSource.value = "generated";
     presetLightTheme.value = GENERATED_THEME_LIGHT_ID;
     presetDarkTheme.value = GENERATED_THEME_DARK_ID;
+    seedLegacySkin();
     applyCurrentTheme();
   }
 
@@ -473,7 +512,9 @@ export function useAppTheme() {
         presetDarkTheme.value = GENERATED_THEME_DARK_ID;
       }
     } else {
-      const preset = normalizePresetTheme(sideCardId(side)) ?? (side === "dark" ? "dark" : "light");
+      const currentCard = sideCardId(side);
+      const preset = normalizePresetTheme(currentCard)
+        ?? (isSkinThemeCardId(currentCard) ? currentCard : (side === "dark" ? "dark" : "light"));
       if (side === "light") {
         presetLightTheme.value = preset;
       } else {
@@ -489,8 +530,7 @@ export function useAppTheme() {
    * 明暗两侧各自独立——勾了深色侧的自定义卡，不会把浅色侧也从预设改成自定义。
    */
   function setPresetTheme(side: ThemeMode, themeId: string) {
-    const rawId = String(themeId || "").trim().toLowerCase();
-    const cardId = isGeneratedCard(rawId) ? rawId : normalizePresetTheme(rawId);
+    const cardId = normalizeThemeCardId(themeId, "");
     if (!cardId) return;
     if (side === "light") {
       presetLightTheme.value = cardId;

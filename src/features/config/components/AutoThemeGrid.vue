@@ -153,15 +153,13 @@ const props = withDefaults(
     lightCustomTokens: GeneratedThemeTokens;
     darkCustomTokens: GeneratedThemeTokens;
     themes?: AutoThemeSkinCard[];
-    activeThemeId?: string;
-  }>(),
-  { themes: () => [], activeThemeId: "" },
+}>(),
+  { themes: () => [] },
 );
 
 const emit = defineEmits<{
   (e: "selectLight", value: string): void;
   (e: "selectDark", value: string): void;
-  (e: "selectTheme", value: string): void;
   (e: "rescanThemes"): void;
   (e: "openThemeDir"): void;
 }>();
@@ -211,10 +209,9 @@ const groups = computed<
   },
 ]);
 
-/** 皮肤与预设互斥：皮肤生效时预设卡不再打勾，反之亦然。 */
+/** 皮肤卡与预设卡共用明暗两侧的槽位：两张卡各自记在本侧 current 里，互不牵连。 */
 function isChecked(card: GridCard, current: string): boolean {
-  if (card.skin) return props.activeThemeId === card.id;
-  return !props.activeThemeId && current === card.id;
+  return current === card.id;
 }
 
 function cardClass(card: GridCard, current: string): string {
@@ -239,10 +236,6 @@ function customStyle(tokens: GeneratedThemeTokens) {
 }
 
 function onCardClick(card: GridCard, side: GridSide): void {
-  if (card.skin) {
-    emit("selectTheme", card.id);
-    return;
-  }
   if (side === "light") emit("selectLight", card.id);
   else emit("selectDark", card.id);
 }
