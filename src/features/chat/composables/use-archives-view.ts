@@ -1,5 +1,6 @@
 import { onBeforeUnmount, onMounted, ref } from "vue";
 import { exportTransportArchive, invokeTauri, onTransportNotification } from "../../../services/tauri-api";
+import { useChatConversationOverviewUtils } from "./use-chat-conversation-overview-utils";
 import type {
   ArchiveBlockPage,
   ArchiveSummary,
@@ -115,6 +116,8 @@ export function useArchivesView(options: UseArchivesViewOptions) {
   const selectedRemoteImContactBlockId = ref<number | null>(null);
   const remoteImHasPrevBlock = ref(false);
   const remoteImHasNextBlock = ref(false);
+  const { isNewerOverviewServerTime } = useChatConversationOverviewUtils();
+  let lastOverviewSyncAt = "";
 
   async function selectUnarchivedConversation(conversationId: string) {
     const previousId = selectedUnarchivedConversationId.value;
@@ -426,6 +429,13 @@ export function useArchivesView(options: UseArchivesViewOptions) {
     const conversation = payload?.conversation as UnarchivedConversationSummary | undefined;
     const conversationId = String(conversation?.conversationId || "").trim();
     if (!conversationId || !conversation) return;
+    const serverTime = String(payload?.serverTime || "").trim();
+    if (serverTime && lastOverviewSyncAt) {
+      if (!isNewerOverviewServerTime(serverTime, lastOverviewSyncAt)) return;
+    }
+    if (serverTime) {
+      lastOverviewSyncAt = serverTime;
+    }
     let replaced = false;
     const nextItems = unarchivedConversations.value.map((item) => {
       if (String(item.conversationId || "").trim() !== conversationId) return item;

@@ -243,7 +243,13 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
       return null;
     }
     const snapshot = await invokeTauri<ConversationLightSnapshot>("conversation.foregroundLightSnapshot", {
-      input: { conversationId, agentId: null, limit: FOREGROUND_SNAPSHOT_RECENT_LIMIT, resumeProjection: true },
+      input: {
+        conversationId,
+        agentId: null,
+        limit: FOREGROUND_SNAPSHOT_RECENT_LIMIT,
+        resumeProjection: true,
+        markRead: true,
+      },
     });
     const snapshotConversationId = String(snapshot?.conversationId || conversationId).trim();
     if (

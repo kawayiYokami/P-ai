@@ -21,6 +21,9 @@ static RECORD_HOTKEY_PROBE_EVENT_SEQ: std::sync::OnceLock<std::sync::atomic::Ato
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 static CHAT_WINDOW_ACTIVE: std::sync::OnceLock<std::sync::atomic::AtomicBool> =
     std::sync::OnceLock::new();
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+static CHAT_VIEW_ACTIVITY_REPORTED: std::sync::OnceLock<std::sync::atomic::AtomicBool> =
+    std::sync::OnceLock::new();
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 static RECORD_HOTKEY_PROBE_STATE: std::sync::OnceLock<std::sync::Arc<std::sync::Mutex<RecordHotkeyProbeState>>> =
     std::sync::OnceLock::new();
@@ -443,7 +446,27 @@ fn set_record_hotkey_probe_chat_window_active(active: bool) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
-#[allow(dead_code)]
+fn mark_record_hotkey_probe_chat_window_activity_reported() {
+    CHAT_VIEW_ACTIVITY_REPORTED
+        .get_or_init(|| std::sync::atomic::AtomicBool::new(false))
+        .store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// 前台是否有人真正在观看聊天：必须收到前端「可见且聚焦」上报。
+/// Web / VS Code 宿主没有上报通道，保持原有「绑定即视为观看」的兜底语义。
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+pub(crate) fn is_record_hotkey_probe_chat_view_watched() -> bool {
+    let reported = CHAT_VIEW_ACTIVITY_REPORTED
+        .get()
+        .map(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+        .unwrap_or(false);
+    if !reported {
+        return true;
+    }
+    is_record_hotkey_probe_chat_window_active()
+}
+
+#[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 fn is_record_hotkey_probe_chat_window_active() -> bool {
     CHAT_WINDOW_ACTIVE
         .get()
@@ -857,6 +880,14 @@ fn set_record_hotkey_probe_background_wake_enabled(_enabled: bool) {}
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 fn set_record_hotkey_probe_chat_window_active(_active: bool) {}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+fn mark_record_hotkey_probe_chat_window_activity_reported() {}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+pub(crate) fn is_record_hotkey_probe_chat_view_watched() -> bool {
+    true
+}
 
 #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
 fn set_record_hotkey_probe_hotkey(_raw_hotkey: &str) -> Result<(), String> {

@@ -8,10 +8,12 @@ import {
   readLastActiveConversationId,
 } from "../utils/last-active-conversation";
 import { createLatestTaskRunner, runForegroundSnapshotBindingTransaction, snapshotCanBindAssistantStream } from "./chat-foreground-coordinator";
+import { useChatConversationOverviewUtils } from "./use-chat-conversation-overview-utils";
 
 const t = i18n.global.t;
 
 export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
+  const { isNewerOverviewServerTime } = useChatConversationOverviewUtils();
   function overviewActivityAt(item: Record<string, any>): string {
     return String(item?.lastMessageAt || item?.updatedAt || "").trim();
   }
@@ -27,6 +29,10 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
   }
 
   function applyOverviewChangedSincePayload(payload: Record<string, any> | null | undefined) {
+    const serverTime = String(payload?.serverTime || "").trim();
+    if (serverTime && bindings.lastOverviewSyncAt) {
+      if (!isNewerOverviewServerTime(serverTime, bindings.lastOverviewSyncAt.value)) return;
+    }
     const changed = Array.isArray(payload?.changed) ? payload.changed : [];
     const deletedIds = new Set(
       (Array.isArray(payload?.deletedIds) ? payload.deletedIds : [])
@@ -58,7 +64,6 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
         bindings.setConversationChatErrorText(deletedId, "");
       }
     }
-    const serverTime = String(payload?.serverTime || "").trim();
     if (serverTime && bindings.lastOverviewSyncAt) {
       bindings.lastOverviewSyncAt.value = serverTime;
     }
@@ -204,7 +209,7 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
 
   async function requestConversationLightSnapshot(
     conversationId?: string | null,
-    options?: { resumeProjection?: boolean },
+    options?: { resumeProjection?: boolean; markRead?: boolean },
   ) {
     const targetConversationId = String(conversationId || "").trim();
     return invokeTauri<any>("conversation.foregroundLightSnapshot", {
@@ -215,6 +220,7 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
           : String(bindings.currentForegroundAgentId.value || "").trim() || null,
         limit: bindings.FOREGROUND_SNAPSHOT_RECENT_LIMIT,
         resumeProjection: !!options?.resumeProjection,
+        markRead: !!options?.markRead,
       },
     });
   }
@@ -231,10 +237,13 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
 
   async function refreshUnarchivedConversationOverview() {
     const payload = await requestUnarchivedConversationOverviewChangedSince("");
+    const serverTime = String(payload?.serverTime || "").trim();
+    if (serverTime && bindings.lastOverviewSyncAt) {
+      if (!isNewerOverviewServerTime(serverTime, bindings.lastOverviewSyncAt.value)) return;
+    }
     const items = Array.isArray(payload?.changed) ? payload.changed : [];
     bindings.unarchivedConversations.value = sortOverviewItems(items);
     syncOverviewLastErrors(items);
-    const serverTime = String(payload?.serverTime || "").trim();
     if (serverTime && bindings.lastOverviewSyncAt) {
       bindings.lastOverviewSyncAt.value = serverTime;
     }
@@ -392,7 +401,7 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
           bindings.foregroundTailLatestReady.value = false;
         },
         unbind: () => Promise.resolve(bindings.getChatFlow()?.unbindActiveConversationStream?.()),
-        requestSnapshot: () => requestConversationLightSnapshot(cid, { resumeProjection: true }),
+        requestSnapshot: () => requestConversationLightSnapshot(cid, { resumeProjection: true, markRead: true }),
         applySnapshot: (nextSnapshot) => {
           const snapshotConversationId = String(nextSnapshot?.conversationId || "").trim();
           if (!snapshotConversationId) {

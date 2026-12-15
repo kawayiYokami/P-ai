@@ -1405,6 +1405,8 @@ struct ForegroundConversationLightSnapshotInput {
     limit: Option<usize>,
     #[serde(default)]
     resume_projection: bool,
+    #[serde(default)]
+    mark_read: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -195,7 +195,7 @@ describe("useChatForegroundActivity", () => {
     activity.cleanup();
   });
 
-  it("失焦不应销毁前台同步状态：blur 仅通知后台事件，不触发下线或唤醒", async () => {
+  it("失焦不应销毁前台同步状态：blur 立即降级观看判定，重新聚焦恢复上报", async () => {
     stubDocument("visible", true);
     const activeSynced = ref<boolean | null>(true);
     const onWake = vi.fn(async () => {});
@@ -207,6 +207,12 @@ describe("useChatForegroundActivity", () => {
 
     expect(onBackground).toHaveBeenCalledWith("blur");
     expect(activeSynced.value).toBe(true);
+    expect(onWake).not.toHaveBeenCalled();
+    expect(setActiveMock).toHaveBeenLastCalledWith(false);
+
+    activity.handleFocus();
+    await flush();
+    expect(setActiveMock).toHaveBeenLastCalledWith(true);
     expect(onWake).not.toHaveBeenCalled();
     activity.cleanup();
   });

@@ -1840,21 +1840,42 @@ async fn activate_main_assistant(
         )),
     }
 
-    // 后台会话活动标记：前台观看时不写 completed/failed，直接清标记
-    let is_watched = state
-        .active_chat_view_bindings
-        .lock()
-        .ok()
-        .map(|bindings| {
-            bindings.values().any(|b| b.conversation_id.trim() == conversation_id)
-        })
-        .unwrap_or(false)
+    // 后台会话活动标记：前台观看（可见且聚焦）时不写 completed/failed，直接清标记
+    // detached 窗口（VS Code 侧栏 / Web）没有可见聚焦上报通道，保持「已打开即观看」。
+    let mut view_actively_watched = false;
+    if is_record_hotkey_probe_chat_view_watched() {
+        view_actively_watched = state
+            .active_chat_view_bindings
+            .lock()
+            .ok()
+            .map(|bindings| {
+                bindings.values().any(|b| b.conversation_id.trim() == conversation_id)
+            })
+            .unwrap_or(false);
+    }
+    let is_watched = view_actively_watched
         || detached_chat_window_for_conversation(conversation_id).is_some();
     if is_watched {
         clear_conversation_list_activity_mark(state, conversation_id);
     } else {
         match &result {
             Ok(_) => {
+                // 轮次在后台完成时补记未读：助手终稿可能写回既有占位消息，
+                // 没有经过追加消息的未读累加，这里至少补到 1 并保留已有更大值。
+                if let Err(err) = state_update_conversation_metadata_cached(
+                    state,
+                    conversation_id,
+                    |conversation| {
+                        if conversation.unread_count == 0 {
+                            conversation.unread_count = 1;
+                        }
+                        Ok(())
+                    },
+                ) {
+                    runtime_log_warn(format!(
+                        "[聊天] 失败 任务=后台完成补记未读 会话={conversation_id} 错误={err}"
+                    ));
+                }
                 set_conversation_list_activity_mark(
                     state,
                     conversation_id,

@@ -64,6 +64,7 @@ fn set_chat_window_active(active: bool) {
     if !active && !CHAT_WINDOW_INACTIVE_LOGGED_ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
         runtime_log_debug(format!("[系统] 聊天窗口激活状态变更：跳过"));
     }
+    mark_record_hotkey_probe_chat_window_activity_reported();
     set_record_hotkey_probe_chat_window_active(active);
 }
 

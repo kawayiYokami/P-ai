@@ -45,14 +45,11 @@ export function hasUnreadOrRecentActivity(
   return time >= activityDayStartMs(now);
 }
 
-/** 未读角标：当前会话不显示；0 不显示；超过 99 显示 99+ */
+/** 未读角标：当前激活会话同样显示；0 不显示；超过 99 显示 99+ */
 export function conversationUnreadBadge(
   item: ChatConversationOverviewItem,
-  activeConversationId: string,
+  _activeConversationId: string,
 ): string {
-  if (String(item.conversationId || "").trim() === String(activeConversationId || "").trim()) {
-    return "";
-  }
   const unreadCount = Math.max(0, Number(item.unreadCount || 0));
   if (unreadCount <= 0) return "";
   return unreadCount > 99 ? "99+" : String(unreadCount);
@@ -90,14 +87,14 @@ export type ConversationSignalLamp = "approval" | "busy" | "error" | "review" | 
  */
 export function conversationRowHasAbnormalState(
   item: ChatConversationOverviewItem,
-  activeConversationId: string,
+  _activeConversationId: string,
   pipelineStatus?: string,
   pendingApproval?: boolean,
 ): boolean {
   if (pendingApproval) return true;
   if (pipelineStatus === "error") return true;
   if (Number(item.questionCount || 0) > 0) return true;
-  return !!conversationUnreadBadge(item, activeConversationId);
+  return Math.max(0, Number(item.unreadCount || 0)) > 0;
 }
 
 export interface ConversationSummaryLineDecision {
@@ -128,21 +125,18 @@ export function shouldShowConversationSummaryLine(decision: ConversationSummaryL
 }
 
 /**
- * 单行行尾信号灯五态（优先级：待审批 > 执行中 > 错误 > 待审查 > 未读）。
+ * 单行行尾信号灯五态（优先级：待审批 > 错误 > 待审查 > 未读 > 执行中）。
  * 待审批来自工具审批队列（等人放行，最该先看到）；待审查使用概览项现成的 questionCount > 0；
- * 当前激活会话不亮未读灯。
+ * 未读与执行中分开，当前激活会话也不掩盖未读。
  */
 export function resolveConversationSignalLamp(
   item: ChatConversationOverviewItem,
-  activeConversationId: string,
+  _activeConversationId: string,
   pipelineStatus?: string,
   pendingApproval?: boolean,
 ): ConversationSignalLamp {
   if (pendingApproval) {
     return "approval";
-  }
-  if (pipelineStatus === "busy" || conversationRuntimeBusy(item.runtimeState)) {
-    return "busy";
   }
   if (pipelineStatus === "error") {
     return "error";
@@ -151,10 +145,11 @@ export function resolveConversationSignalLamp(
     return "review";
   }
   const unread = Math.max(0, Number(item.unreadCount || 0));
-  const isCurrentActive =
-    String(item.conversationId || "").trim() === String(activeConversationId || "").trim();
-  if (unread > 0 && !isCurrentActive) {
+  if (unread > 0) {
     return "unread";
+  }
+  if (pipelineStatus === "busy" || conversationRuntimeBusy(item.runtimeState)) {
+    return "busy";
   }
   return "none";
 }

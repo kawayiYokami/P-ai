@@ -192,10 +192,16 @@ fn get_foreground_conversation_light_snapshot_blocking(
         input.agent_id.as_deref(),
         recent_limit,
     )?;
-    if let Some(conversation) = conversation_service_v2()
-        .mark_conversation_read(state, &snapshot.conversation_id)?
-        .conversation
-    {
+    let conversation = if input.mark_read {
+        conversation_service_v2()
+            .mark_conversation_read(state, &snapshot.conversation_id)?
+            .conversation
+    } else {
+        conversation_service_v2()
+            .get_conversation_metadata_record(state, &snapshot.conversation_id)
+            .ok()
+    };
+    if let Some(conversation) = conversation {
         snapshot.preferred_api_config_id =
             repair_conversation_preferred_model_for_snapshot(state, &conversation)?;
         snapshot.runtime_state = unarchived_conversation_runtime_state(state, &conversation.id);

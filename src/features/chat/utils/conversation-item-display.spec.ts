@@ -65,8 +65,8 @@ describe("simpleConversationItemLevel / hasUnreadOrRecentActivity", () => {
 });
 
 describe("conversationUnreadBadge", () => {
-  it("当前会话不显示未读角标", () => {
-    expect(conversationUnreadBadge(item({ unreadCount: 5 }), "c1")).toBe("");
+  it("当前激活会话也显示未读角标", () => {
+    expect(conversationUnreadBadge(item({ conversationId: "c1", unreadCount: 5 }), "c1")).toBe("5");
   });
 
   it("0 或负数不显示", () => {
@@ -128,16 +128,18 @@ describe("conversationRuntimeBusy", () => {
 });
 
 describe("resolveConversationSignalLamp", () => {
-  it("按执行中 > 错误 > 待审查 > 未读的优先级返回四态", () => {
-    expect(resolveConversationSignalLamp(item({ runtimeState: "assistant_streaming", questionCount: 2, unreadCount: 3 }), "", "error")).toBe("busy");
-    expect(resolveConversationSignalLamp(item({ questionCount: 2, unreadCount: 3 }), "", "error")).toBe("error");
-    expect(resolveConversationSignalLamp(item({ questionCount: 1, unreadCount: 3 }), "", "")).toBe("review");
+  it("按待审批 > 错误 > 待审查 > 未读 > 执行中的优先级返回五态", () => {
+    expect(resolveConversationSignalLamp(item({ runtimeState: "assistant_streaming", questionCount: 2, unreadCount: 3 }), "", "busy", true)).toBe("approval");
+    expect(resolveConversationSignalLamp(item({ runtimeState: "assistant_streaming", questionCount: 2, unreadCount: 3 }), "", "error")).toBe("error");
+    expect(resolveConversationSignalLamp(item({ runtimeState: "assistant_streaming", questionCount: 1, unreadCount: 3 }), "", "")).toBe("review");
+    expect(resolveConversationSignalLamp(item({ runtimeState: "assistant_streaming", unreadCount: 3 }), "", "")).toBe("unread");
+    expect(resolveConversationSignalLamp(item({ runtimeState: "assistant_streaming", unreadCount: 0 }), "", "")).toBe("busy");
     expect(resolveConversationSignalLamp(item({ questionCount: 0, unreadCount: 3 }), "", "")).toBe("unread");
     expect(resolveConversationSignalLamp(item({ unreadCount: 0 }), "", "")).toBe("none");
   });
 
-  it("当前激活会话不亮未读灯；无待答问题不亮待审查灯", () => {
-    expect(resolveConversationSignalLamp(item({ conversationId: "conv-1", unreadCount: 5 }), "conv-1", "")).toBe("none");
+  it("当前激活会话不再掩盖未读；无待答问题不亮待审查灯", () => {
+    expect(resolveConversationSignalLamp(item({ conversationId: "conv-1", unreadCount: 5 }), "conv-1", "")).toBe("unread");
     expect(resolveConversationSignalLamp(item({}), "", "")).toBe("none");
   });
 });
@@ -150,9 +152,9 @@ describe("conversationRowHasAbnormalState", () => {
     expect(conversationRowHasAbnormalState(item({ unreadCount: 2 }), "", "")).toBe(true);
   });
 
-  it("正常会话不算异常；当前激活会话的未读数不算", () => {
+  it("正常会话不算异常；当前激活会话的未读数同样算异常", () => {
     expect(conversationRowHasAbnormalState(item({ unreadCount: 0 }), "", "")).toBe(false);
-    expect(conversationRowHasAbnormalState(item({ conversationId: "conv-1", unreadCount: 5 }), "conv-1", "")).toBe(false);
+    expect(conversationRowHasAbnormalState(item({ conversationId: "conv-1", unreadCount: 5 }), "conv-1", "")).toBe(true);
   });
 
   it("信号灯被更高优先级状态压住时，底层异常仍算异常", () => {

@@ -18,6 +18,19 @@ export function useChatForegroundActivity(options: ChatForegroundActivityOptions
   let syncTimer: ReturnType<typeof setTimeout> | null = null;
   let recheckTimer: ReturnType<typeof setTimeout> | null = null;
   let coldStartTimer: ReturnType<typeof setTimeout> | null = null;
+  let lastReportedViewingActive: boolean | null = null;
+
+  function sameViewingActive(next: boolean): boolean {
+    return lastReportedViewingActive === next;
+  }
+
+  function reportViewingActive(active: boolean) {
+    if (sameViewingActive(active)) return;
+    lastReportedViewingActive = active;
+    void setTransportChatViewActive(active).catch(() => {
+      if (lastReportedViewingActive === active) lastReportedViewingActive = null;
+    });
+  }
 
   // 可见回来后的延迟复核：移动端可见先到、获焦后到，第一下判不稳时由它补一次；
   // 边沿去重保证补上的那次在已同步时是空转，不会造成桌面端重复唤醒。
@@ -82,7 +95,10 @@ export function useChatForegroundActivity(options: ChatForegroundActivityOptions
       clearRecheckTimer();
       clearColdStartTimer();
       options.onBackground?.(reason);
-      await setTransportChatViewActive(false).catch(() => {});
+      lastReportedViewingActive = false;
+      await setTransportChatViewActive(false).catch(() => {
+        lastReportedViewingActive = null;
+      });
       return;
     }
     try {
@@ -100,9 +116,13 @@ export function useChatForegroundActivity(options: ChatForegroundActivityOptions
         options.activeSynced.value = false;
         return;
       }
-      await setTransportChatViewActive(true);
+      // 观看判定只认「可见且聚焦」：可见但失焦的窗口不能算正在看。
+      const viewingActive = isFullyActiveNow();
+      lastReportedViewingActive = viewingActive;
+      await setTransportChatViewActive(viewingActive);
     } catch (error) {
       // 失败时回到未同步，让延迟复核或下一次事件重试，而不是卡在“已同步但没恢复”。
+      lastReportedViewingActive = null;
       options.activeSynced.value = null;
       options.onWakeError?.(reason, error);
     }
@@ -122,12 +142,17 @@ export function useChatForegroundActivity(options: ChatForegroundActivityOptions
 
   function handleFocus() {
     // 可见已同步时 focus 只是完全活跃标记，不重跑恢复，也不碰复核定时器。
-    if (isVisibleNow() && options.activeSynced.value === true) return;
+    if (isVisibleNow() && options.activeSynced.value === true) {
+      if (isFullyActiveNow()) reportViewingActive(true);
+      return;
+    }
     schedule("focus");
     scheduleRecheck("focus_recheck");
   }
 
   function handleBlur() {
+    // 失焦立即降级观看判定，但不销毁前台同步状态。
+    reportViewingActive(false);
     options.onBackground?.("blur");
   }
 
@@ -135,6 +160,7 @@ export function useChatForegroundActivity(options: ChatForegroundActivityOptions
     clearSyncTimer();
     if (typeof document !== "undefined" && document.visibilityState !== "visible") {
       clearRecheckTimer();
+      reportViewingActive(false);
       options.onBackground?.("visibility_hidden");
       void sync("visibilitychange");
       return;
@@ -164,7 +190,10 @@ export function useChatForegroundActivity(options: ChatForegroundActivityOptions
     clearColdStartTimer();
     options.activeSynced.value = false;
     options.onBackground?.("freeze");
-    void setTransportChatViewActive(false).catch(() => {});
+    lastReportedViewingActive = false;
+    void setTransportChatViewActive(false).catch(() => {
+      lastReportedViewingActive = null;
+    });
   }
 
   function handleOnline() {
@@ -195,7 +224,10 @@ export function useChatForegroundActivity(options: ChatForegroundActivityOptions
     clearColdStartTimer();
     options.activeSynced.value = null;
     options.onBackground?.("cleanup");
-    void setTransportChatViewActive(false).catch(() => {});
+    lastReportedViewingActive = false;
+    void setTransportChatViewActive(false).catch(() => {
+      lastReportedViewingActive = null;
+    });
   }
 
   return {

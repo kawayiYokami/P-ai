@@ -1053,7 +1053,7 @@ impl ConversationServiceV2 {
         conversation_id: &str,
     ) -> bool {
         let target = conversation_id.trim();
-        if target.is_empty() {
+        if target.is_empty() || !is_record_hotkey_probe_chat_view_watched() {
             return false;
         }
         state

@@ -35,6 +35,7 @@ export function useChatConversationSync(bindings: Record<string, any>) {
   const {
     sortUnarchivedConversationOverviewItems,
     unarchivedConversationActivityAt,
+    isNewerOverviewServerTime,
   } = useChatConversationOverviewUtils();
 
   function matchesForegroundConversation(conversationId?: string | null): boolean {
@@ -584,12 +585,13 @@ export function useChatConversationSync(bindings: Record<string, any>) {
 
   function applyConversationOverviewUpdated(payload?: Record<string, any> | null) {
     if (!Array.isArray(payload?.unarchivedConversations)) return;
-    bindings.unarchivedConversations.value = payload.unarchivedConversations;
-    syncOverviewConversationErrors(payload.unarchivedConversations);
     const serverTime = String(payload?.serverTime || "").trim();
     if (serverTime && bindings.lastOverviewSyncAt) {
+      if (!isNewerOverviewServerTime(serverTime, bindings.lastOverviewSyncAt.value)) return;
       bindings.lastOverviewSyncAt.value = serverTime;
     }
+    bindings.unarchivedConversations.value = payload.unarchivedConversations;
+    syncOverviewConversationErrors(payload.unarchivedConversations);
   }
 
   function syncOverviewConversationErrors(items: Record<string, any>[]) {
@@ -644,6 +646,11 @@ export function useChatConversationSync(bindings: Record<string, any>) {
     const conversation = payload?.conversation;
     const conversationId = String(conversation?.conversationId || "").trim();
     if (!conversationId) return;
+    const serverTime = String(payload?.serverTime || "").trim();
+    if (serverTime && bindings.lastOverviewSyncAt) {
+      if (!isNewerOverviewServerTime(serverTime, bindings.lastOverviewSyncAt.value)) return;
+      bindings.lastOverviewSyncAt.value = serverTime;
+    }
     const existing = bindings.unarchivedConversations.value.find(
       (item: any) => String(item?.conversationId || "").trim() === conversationId,
     );
@@ -667,10 +674,6 @@ export function useChatConversationSync(bindings: Record<string, any>) {
     bindings.unarchivedConversations.value = orderChanged
       ? sortUnarchivedConversationOverviewItems(nextItems)
       : nextItems;
-    const serverTime = String(payload?.serverTime || "").trim();
-    if (serverTime && bindings.lastOverviewSyncAt) {
-      bindings.lastOverviewSyncAt.value = serverTime;
-    }
     syncOverviewConversationErrors([conversation]);
   }
 

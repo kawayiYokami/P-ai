@@ -14,8 +14,22 @@ export function useChatConversationOverviewUtils() {
     });
   }
 
+  function isNewerOverviewServerTime(serverTime: unknown, lastSyncedAt: unknown): boolean {
+    const next = String(serverTime || "").trim();
+    if (!next) return true;
+    const previous = String(lastSyncedAt || "").trim();
+    if (!previous) return true;
+    const nextMs = Date.parse(next);
+    const previousMs = Date.parse(previous);
+    if (Number.isFinite(nextMs) && Number.isFinite(previousMs)) {
+      return nextMs > previousMs;
+    }
+    return next > previous;
+  }
+
   return {
     sortUnarchivedConversationOverviewItems,
     unarchivedConversationActivityAt,
+    isNewerOverviewServerTime,
   };
 }

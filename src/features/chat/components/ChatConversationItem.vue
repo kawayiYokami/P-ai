@@ -157,7 +157,7 @@
           <AppIcon name="more-horizontal" class="h-4 w-4" aria-hidden="true" />
         </button>
 
-        <!-- 五态信号灯：待审批 > 执行中 > 错误 > 待审查 > 未读 -->
+        <!-- 五态信号灯：待审批 > 错误 > 待审查 > 未读 > 执行中；未读对当前激活会话也可见 -->
         <span
           v-if="!isActiveConversation && signalLamp === 'approval'"
           class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-primary transition-opacity duration-150 group-hover/item:opacity-0"
@@ -187,7 +187,7 @@
           :aria-label="t('chat.pendingQuestionsTooltip', { count: Number(props.item.questionCount || 0) })"
         ></span>
         <span
-          v-else-if="!isActiveConversation && signalLamp === 'unread'"
+          v-else-if="signalLamp === 'unread'"
           class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-info transition-opacity duration-150 group-hover/item:opacity-0"
           :title="unreadBadge || String(props.item.unreadCount || '')"
           role="status"

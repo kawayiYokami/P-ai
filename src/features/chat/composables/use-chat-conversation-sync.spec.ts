@@ -216,4 +216,56 @@ describe("applyConversationOverviewItemUpdated", () => {
     expect(bindings.unarchivedConversations.value).not.toBe(before);
     expect(bindings.unarchivedConversations.value[0].lastError).toBe("失败");
   });
+
+  it("旧 serverTime 载荷直接丢弃且不回退水位线", () => {
+    const bindings = createBindings();
+    bindings.lastOverviewSyncAt.value = "2026-08-09T12:00:00+08:00";
+    bindings.unarchivedConversations.value = [
+      overviewItem("a", "2026-08-09T11:00:00", 2),
+    ];
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+
+    applyConversationOverviewItemUpdated({
+      conversation: overviewItem("a", "2026-08-09T11:00:00", 0),
+      serverTime: "2026-08-09T11:59:59+08:00",
+    });
+
+    expect(bindings.unarchivedConversations.value[0].unreadCount).toBe(2);
+    expect(bindings.lastOverviewSyncAt.value).toBe("2026-08-09T12:00:00+08:00");
+  });
+
+  it("更新的 serverTime 正常应用并推进水位线", () => {
+    const bindings = createBindings();
+    bindings.lastOverviewSyncAt.value = "2026-08-09T12:00:00+08:00";
+    bindings.unarchivedConversations.value = [
+      overviewItem("a", "2026-08-09T11:00:00", 2),
+    ];
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+
+    applyConversationOverviewItemUpdated({
+      conversation: overviewItem("a", "2026-08-09T11:00:00", 0),
+      serverTime: "2026-08-09T12:00:01+08:00",
+    });
+
+    expect(bindings.unarchivedConversations.value[0].unreadCount).toBe(0);
+    expect(bindings.lastOverviewSyncAt.value).toBe("2026-08-09T12:00:01+08:00");
+  });
+
+  it("签名一致早退时仍推进 serverTime 水位线，避免后续旧载荷通过", () => {
+    const bindings = createBindings();
+    bindings.lastOverviewSyncAt.value = "2026-08-09T12:00:00+08:00";
+    bindings.unarchivedConversations.value = [
+      overviewItem("a", "2026-08-09T11:00:00", 0),
+    ];
+    const before = bindings.unarchivedConversations.value;
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+
+    applyConversationOverviewItemUpdated({
+      conversation: overviewItem("a", "2026-08-09T11:00:00", 0),
+      serverTime: "2026-08-09T12:00:02+08:00",
+    });
+
+    expect(bindings.unarchivedConversations.value).toBe(before);
+    expect(bindings.lastOverviewSyncAt.value).toBe("2026-08-09T12:00:02+08:00");
+  });
 });
