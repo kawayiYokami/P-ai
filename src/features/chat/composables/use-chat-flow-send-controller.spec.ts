@@ -7,6 +7,7 @@ import { buildChatIngressParts, useChatFlowSendController } from "./use-chat-flo
 function buildSendHarness(options?: {
   isSendStopped?: (gen: number) => boolean;
   submitPendingValue?: boolean;
+  busy?: boolean;
 }) {
   const chatting = ref(false);
   const submitPending = ref(options?.submitPendingValue ?? false);
@@ -27,6 +28,7 @@ function buildSendHarness(options?: {
     round = next;
   });
   const insertUserDraft = vi.fn(() => "user-1");
+  const clearChatErrorText = vi.fn();
   const onStreamingAssistantBubbleInserted = vi.fn();
   const updateQueuedAssistantMessageStatus = vi.fn();
   const invokeSendChatMessage = vi.fn(async () => ({
@@ -61,7 +63,7 @@ function buildSendHarness(options?: {
     startFrontendDispatchTimer: vi.fn(),
     clearFrontendDispatchTimer: vi.fn(),
     clearConversationStreamCache: vi.fn(),
-    clearChatErrorText: vi.fn(),
+    clearChatErrorText,
     applyPreparedSendInput: vi.fn(),
     prepareSendInput: () => prepared,
     insertUserDraft,
@@ -74,7 +76,7 @@ function buildSendHarness(options?: {
       handleFailedSend: vi.fn(async () => {}),
       finalizeSendChat: vi.fn(async () => {}),
     },
-    isConversationBusy: () => false,
+    isConversationBusy: () => options?.busy ?? false,
     isSendStopped: options?.isSendStopped,
     clearSendStopped: vi.fn(),
   });
@@ -84,6 +86,7 @@ function buildSendHarness(options?: {
     submitPending,
     setRound,
     insertUserDraft,
+    clearChatErrorText,
     onStreamingAssistantBubbleInserted,
     updateQueuedAssistantMessageStatus,
   };
@@ -164,5 +167,11 @@ describe("buildChatIngressParts", () => {
     expect(harness.updateQueuedAssistantMessageStatus).not.toHaveBeenCalled();
     // 用户自己的消息仍要落到会话里，只跳过助理轮次。
     expect(harness.insertUserDraft).toHaveBeenCalledOnce();
+  });
+
+  it("clears the old error text immediately even when a round is already in flight", async () => {
+    const harness = buildSendHarness({ busy: true });
+    await harness.sendChat();
+    expect(harness.clearChatErrorText).toHaveBeenCalledWith("conversation-1");
   });
 });

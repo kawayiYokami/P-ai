@@ -1747,6 +1747,7 @@ async fn activate_main_assistant(
                 }
                 let mut stream_start_rebind_guard =
                     stream_start_rebind_emitted_for_channel.lock().ok();
+                let mut should_clear_error_after_first_reply = false;
                 if stream_start_rebind_guard
                     .as_ref()
                     .map(|flag| !**flag)
@@ -1755,6 +1756,19 @@ async fn activate_main_assistant(
                 {
                     if let Some(flag) = stream_start_rebind_guard.as_mut() {
                         **flag = true;
+                    }
+                    should_clear_error_after_first_reply = true;
+                }
+                drop(stream_start_rebind_guard);
+                if should_clear_error_after_first_reply {
+                    if let Err(err) = clear_conversation_error_report(
+                        &state_for_delta,
+                        &conversation_id_for_emit,
+                    ) {
+                        runtime_log_warn(format!(
+                            "[聊天] 收到首回时清除会话错误失败 conversation_id={} 原因={}",
+                            conversation_id_for_emit, err
+                        ));
                     }
                 }
                 if event.kind.as_deref() == Some("stream_rebind_required") {

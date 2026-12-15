@@ -190,6 +190,12 @@ fn emit_round_completed_event(
     activation_id: Option<&str>,
     request_id: Option<&str>,
 ) {
+    if let Err(err) = clear_conversation_error_report(state, conversation_id) {
+        runtime_log_warn(format!(
+            "[聊天] 轮次成功完成时清除会话错误失败 conversation_id={} 原因={}",
+            conversation_id, err
+        ));
+    }
     notify_local_chat_round_completed(state, conversation_id, &result.assistant_text);
     let app_handle = match state.app_handle.lock() {
         Ok(guard) => guard.as_ref().cloned(),
@@ -560,6 +566,54 @@ fn local_chat_notification_settings(
             LocalChatNotificationSettings::default()
         }
     }
+}
+
+/// 同步清掉会话持久化的错误报告，并通知前端清理本地错误横幅与侧栏错误灯。
+///
+/// 返回是否实际清掉过错误。用户发新消息、收到成功首回或手动关闭横幅都走这里，
+/// 避免只在某一端清内存态、概览同步又把旧的 `last_error` 灌回来。
+pub(crate) fn clear_conversation_error_report(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<bool, String> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err("清除会话错误失败：conversationId 为空。".to_string());
+    }
+    let has_error = conversation_service_v2()
+        .get_conversation_meta(state, conversation_id)?
+        .last_error
+        .as_deref()
+        .map(|text| !text.trim().is_empty())
+        .unwrap_or(false);
+    if !has_error {
+        return Ok(false);
+    }
+    let (_, had_error, _) =
+        state_update_conversation_metadata_cached(state, conversation_id, |conversation| {
+            Ok(conversation.last_error.take().is_some())
+        })?;
+    if !had_error {
+        return Ok(false);
+    }
+    emit_chat_error_cleared_event(state, conversation_id);
+    let _ = emit_unarchived_conversation_overview_item_updated_from_state(state, conversation_id);
+    Ok(true)
+}
+
+fn emit_chat_error_cleared_event(state: &AppState, conversation_id: &str) {
+    let payload = serde_json::json!({ "conversationId": conversation_id });
+    ide_chat_broadcast_notification("conversation.chatErrorCleared", payload.clone());
+    let app_handle = match state.app_handle.lock() {
+        Ok(guard) => guard.as_ref().cloned(),
+        Err(_) => None,
+    };
+    let Some(app_handle) = app_handle else {
+        runtime_log_debug("[聊天] chatErrorCleared emit 跳过: app_handle unavailable".to_string());
+        return;
+    };
+    // 只被对话页消费，定向投递避免唤醒隐藏窗口
+    window_event_routing::emit_to_audience(&app_handle, "easy-call:chat-error-cleared", payload);
 }
 
 fn persist_conversation_round_error(state: &AppState, conversation_id: &str, error_text: &str) {

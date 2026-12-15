@@ -22784,3 +22784,56 @@
     include!("tests_fsm_batch_agent.rs");
     include!("tests_plan_compaction.rs");
 
+    #[test]
+    fn clear_conversation_error_report_should_clear_persisted_error_once() {
+        let state = test_chat_runtime_state();
+        let created = conversation_service_v2()
+            .create_conversation(
+                &state,
+                &CreateUnarchivedConversationInput {
+                    api_config_id: None,
+                    agent_id: Some(DEFAULT_AGENT_ID.to_string()),
+                    title: None,
+                    copy_source_conversation_id: None,
+                    shell_workspaces: None,
+                    shell_work_mode: None,
+                    shell_work_branch: None,
+                    shell_autonomous_mode: None,
+                    is_draft: None,
+                    conversation_kind: None,
+                },
+            )
+            .expect("create conversation");
+
+        state_update_conversation_metadata_cached(&state, &created.conversation_id, |conversation| {
+            conversation.last_error = Some("调度失败".to_string());
+            Ok(())
+        })
+        .expect("seed conversation error");
+
+        assert_eq!(
+            conversation_service_v2()
+                .get_conversation_meta(&state, &created.conversation_id)
+                .expect("read seeded error")
+                .last_error
+                .as_deref(),
+            Some("调度失败")
+        );
+        assert!(clear_conversation_error_report(&state, &created.conversation_id)
+            .expect("clear persisted error"));
+        assert!(
+            conversation_service_v2()
+                .get_conversation_meta(&state, &created.conversation_id)
+                .expect("read cleared error")
+                .last_error
+                .is_none(),
+            "清除后持久化错误必须为空"
+        );
+        assert!(
+            !clear_conversation_error_report(&state, &created.conversation_id)
+                .expect("second clear should be a no-op"),
+            "没有错误时不重复清理或广播"
+        );
+        assert!(clear_conversation_error_report(&state, "  ").is_err());
+    }
+

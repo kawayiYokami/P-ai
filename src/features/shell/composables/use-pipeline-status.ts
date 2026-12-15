@@ -74,10 +74,25 @@ async function startConversationWorkStatusListener() {
       // "success" 表示后台会话有未查看的完成结果，保留到用户切入该会话后再清理。
       setConversationStatus(conversationId, "success");
     });
+    // 会话错误被清除时同步灭掉侧栏错误灯，但不动正在执行中的 busy 与未查看的 success。
+    const offErrorCleared = onTransportNotification<{ conversationId?: string; conversation_id?: string }>(
+      "conversation.chatErrorCleared",
+      (payload) => {
+        const conversationId = String(payload?.conversationId || payload?.conversation_id || "").trim();
+        if (!conversationId) return;
+        if (conversationStatusByIdRef.value[conversationId] === "error") {
+          setConversationStatus(conversationId);
+        }
+      },
+    );
     if (consumerCount <= 0) {
       off();
+      offErrorCleared();
     } else {
-      unlisten = off;
+      unlisten = () => {
+        off();
+        offErrorCleared();
+      };
     }
   } finally {
     listenerStarting = false;

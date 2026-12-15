@@ -148,10 +148,11 @@ export function useChatFlowSendController(options: UseChatFlowSendControllerOpti
       options.chatting.value
       || options.getRound().phase !== "idle"
       || !!options.isConversationBusy?.();
+    // 用户一旦发出新消息就立即清掉旧错误横幅；后端入队成功后也会清持久化错误并广播。
+    options.clearChatErrorText(sendConversationId);
     if (!hasForegroundRoundInFlight) {
       options.clearConversationStreamCache(sendConversationId);
       options.setActiveActivationId("");
-      options.clearChatErrorText(sendConversationId);
     }
 
     options.applyPreparedSendInput(prepared);

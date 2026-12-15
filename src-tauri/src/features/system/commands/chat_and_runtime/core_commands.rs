@@ -1649,6 +1649,25 @@ async fn submit_chat_message_inner(
         ChatEventIngress::Queued { .. } => (true, "queued"),
     };
 
+    // 用户成功发出新消息就清掉该会话的旧错误，避免旧横幅一直挂在界面上。
+    let clear_error_state = state.clone();
+    let clear_error_conversation_id = conversation_id.clone();
+    match tokio::task::spawn_blocking(move || {
+        clear_conversation_error_report(&clear_error_state, &clear_error_conversation_id)
+    })
+    .await
+    {
+        Ok(Ok(_)) => {}
+        Ok(Err(err)) => runtime_log_warn(format!(
+            "[聊天] 发送消息时清除会话错误失败 conversation_id={} 原因={}",
+            conversation_id, err
+        )),
+        Err(err) => runtime_log_warn(format!(
+            "[聊天] 发送消息时清除会话错误任务异常 conversation_id={} 原因={}",
+            conversation_id, err
+        )),
+    }
+
     trigger_chat_event_after_ingress(state, ingress);
 
     if accepted {
