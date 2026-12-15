@@ -53,13 +53,16 @@ const stagedTotal = ref(0);
 const unstagedTotal = ref(0);
 const statusLoaded = ref(false);
 const statusError = ref("");
+/** 当前已回填的状态属于哪个仓库与哪个会话：消费方据此判定能否展示，防止沿用上一个会话 / 仓库的残留 */
+const statusRepoRoot = ref("");
+const statusSessionKey = ref("");
 /** 最近几条提交：只给卡片墙用，与 Git 面板自己那份分页历史无关 */
 const recentCommits = ref<GitPanelLogEntry[]>([]);
 
 /** 需要实时数据的消费方数量，归零时关闭仓库监听与事件订阅 */
 let consumerCount = 0;
-/** Git 面板挂载数量：面板在时仓库根由面板决定，其他消费方只跟随 */
-let panelCount = 0;
+/** Git 面板挂载数量：面板在时仓库根由面板决定，其他消费方只跟随；响应式便于首页等面板释放后补同步 */
+const panelCount = ref(0);
 /** 当前已向后端注册监听的仓库 */
 let watchedRoot = "";
 /** 当前监听登记在哪个会话名下：会话变了要按新会话重新登记 */
@@ -154,6 +157,8 @@ function clearStatus() {
   currentBranch.value = "";
   statusLoaded.value = false;
   statusError.value = "";
+  statusRepoRoot.value = "";
+  statusSessionKey.value = "";
   recentCommits.value = [];
 }
 
@@ -187,7 +192,14 @@ function setRepoRoot(root: string) {
 
 /** 用一次 git_panel_status 的结果回填共享状态（stage / unstage 等写操作后可直接复用返回值） */
 function applyStatus(root: string, result: GitPanelStatusOutput) {
-  if (root && repoRoot.value && !isSameRepoPath(root, repoRoot.value)) return;
+  const currentRoot = String(repoRoot.value || "").trim();
+  // 归属校验：仓库尚未选定或已切到别的仓库时，旧响应直接丢弃，不能把旧仓库的分支写回来
+  if (!root || !currentRoot || !isSameRepoPath(root, currentRoot)) return;
+  // 后端可能返回规范化后的仓库根（大小写 / 分隔符差异），仅在真正不同时切换
+  if (result.repoRoot && !isSameRepoPath(result.repoRoot, currentRoot)) {
+    setRepoRoot(result.repoRoot);
+    return;
+  }
   statusEntries.value = result.entries || [];
   statusTruncated.value = !!result.truncated;
   stagedTotal.value = result.stagedTotal ?? 0;
@@ -195,10 +207,8 @@ function applyStatus(root: string, result: GitPanelStatusOutput) {
   currentBranch.value = result.branch || "";
   statusLoaded.value = true;
   statusError.value = "";
-  // 后端可能返回规范化后的仓库根（大小写 / 分隔符差异），仅在真正不同时切换
-  if (result.repoRoot && !isSameRepoPath(result.repoRoot, repoRoot.value)) {
-    setRepoRoot(result.repoRoot);
-  }
+  statusRepoRoot.value = currentRoot;
+  statusSessionKey.value = String(sessionKey.value || "").trim();
 }
 
 async function loadStatus(force = false) {
@@ -296,15 +306,21 @@ function unsubscribeWatch() {
 function handleWatchEvent(payload: GitPanelWatchEventPayload) {
   const currentRoot = repoRoot.value;
   const sameRepo = !!currentRoot && isSameRepoPath(payload?.workspacePath || "", currentRoot);
+  const payloadSessionKey = String(payload?.sessionKey || "").trim();
+  const currentSessionKey = String(sessionKey.value || "").trim();
+  const sameSession = !payloadSessionKey || (!!currentSessionKey && payloadSessionKey === currentSessionKey);
   gitWatchProbe("收到变化信号", {
     payloadRepo: payload?.workspacePath || "",
     currentRoot,
     sameRepo,
+    payloadSession: payloadSessionKey,
+    currentSession: currentSessionKey,
+    sameSession,
     workdirChanged: !!payload?.workdirChanged,
     headChanged: !!payload?.headChanged,
     refsChanged: !!payload?.refsChanged,
   });
-  if (!sameRepo) return;
+  if (!sameRepo || !sameSession) return;
   void loadStatus(true);
   // 最近提交只在 HEAD / refs 真变时才会变；纯工作区文件改动不必多跑一次 git log
   if (payload?.headChanged || payload?.refsChanged) void loadRecentCommits();
@@ -352,6 +368,8 @@ function setSessionKey(key: string) {
   const next = String(key || "").trim();
   if (next === sessionKey.value) return;
   sessionKey.value = next;
+  // 会话变了：仍在途的旧会话状态响应不能按新会话归属回填
+  loadSeq += 1;
   syncWatcher();
 }
 
@@ -419,8 +437,8 @@ function release() {
 
 /** Git 面板声明占用：面板在时仓库根由面板控制 */
 function acquirePanel() {
-  const wasIdlePanel = panelCount === 0;
-  panelCount += 1;
+  const wasIdlePanel = panelCount.value === 0;
+  panelCount.value += 1;
   acquire();
   // 面板重新接管仓库根时也要对齐：卡片墙可能一直在看，acquire 不会从 0 起步，
   // 但面板自己那份数据仍是上次离开时的
@@ -428,13 +446,13 @@ function acquirePanel() {
 }
 
 function releasePanel() {
-  panelCount = Math.max(0, panelCount - 1);
+  panelCount.value = Math.max(0, panelCount.value - 1);
   release();
 }
 
 /** 是否已有 Git 面板在控制仓库根 */
 function isPanelActive(): boolean {
-  return panelCount > 0;
+  return panelCount.value > 0;
 }
 
 export function useWorkspaceGitStatus() {
@@ -447,7 +465,10 @@ export function useWorkspaceGitStatus() {
     unstagedTotal,
     statusLoaded,
     statusError,
+    statusRepoRoot,
+    statusSessionKey,
     recentCommits,
+    panelCount,
     setRepoRoot,
     applyStatus,
     loadStatus,

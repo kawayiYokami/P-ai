@@ -1307,7 +1307,7 @@ import ChatRightPanelNav from "../components/ChatRightPanelNav.vue";
 import ChatTitlebarQuickActions from "../components/ChatTitlebarQuickActions.vue";
 import ToolReviewTargetDialog from "../components/ToolReviewTargetDialog.vue";
 import FileReaderPanel from "../../file-reader/components/FileReaderPanel.vue";
-import { useWorkspaceGitStatus } from "../../file-reader/composables/use-workspace-git-status";
+import { useHomeWorkspaceGit } from "../composables/use-home-workspace-git";
 import {
   listSessionFilePaths,
   readFileReaderSessionState,
@@ -4618,112 +4618,20 @@ const latestHomePlan = computed<LatestPlanSummary | null>(() => {
   return null;
 });
 
-// 卡片墙的 Git 卡与文件阅读器 Git 面板共用同一份状态：仓库由面板选定，卡片墙跟着变
+// 卡片墙的 Git 卡与文件阅读器 Git 面板共用同一份状态：仓库由面板选定，卡片墙只展示归属当前会话当前仓库的数据
 const {
-  currentBranch: homeGitBranch,
-  statusEntries: homeGitStatusEntries,
-  stagedTotal: homeGitStagedTotal,
-  unstagedTotal: homeGitUnstagedTotal,
-  setRepoRoot: setHomeGitRepoRoot,
-  loadStatus: loadHomeGitStatus,
-  loadRecentCommits: loadHomeGitRecentCommits,
-  recentCommits: homeGitRecentCommitsRef,
   repoRoot: homeGitRepoRoot,
-  discoverRepoRoot: discoverHomeGitRepoRoot,
-  readRememberedRepoRoot: readHomeGitRepoMemory,
-  acquire: acquireHomeGitStatus,
-  release: releaseHomeGitStatus,
-  isPanelActive: isHomeGitPanelActive,
-  statusLoaded: homeGitStatusLoaded,
-  setSessionKey: setHomeGitSessionKey,
-} = useWorkspaceGitStatus();
-
-/** 环境卡在解析与首次回填之间显示骨架：这时卡片上还没有本会话的数据 */
-const homeGitDiscovering = ref(false);
-const homeGitLoading = computed(() =>
-  homeGitDiscovering.value
-  || (!!String(homeGitRepoRoot.value || "").trim() && !homeGitStatusLoaded.value),
-);
-
-const homeGitChangeCount = computed(() => {
-  const visible = homeGitStatusEntries.value.length;
-  return visible || homeGitStagedTotal.value + homeGitUnstagedTotal.value;
+  branch: homeGitBranch,
+  changeCount: homeGitChangeCount,
+  recentCommits: homeGitRecentCommits,
+  loading: homeGitLoading,
+  syncMode: syncHomeGitMode,
+} = useHomeWorkspaceGit({
+  conversationId: () => props.activeConversationId,
+  workspacePath: () => String(effectiveSessionRootPath.value || props.currentWorkspaceRootPath || "").trim(),
+  sessionKey: () => String(chatFileReaderSessionKey.value || "").trim(),
+  panelMode: () => props.chatRightPanelMode,
 });
-/** 卡片墙提交卡只消费窄类型，避免把面板用的完整条目透传下去 */
-const homeGitRecentCommits = computed(() =>
-  homeGitRecentCommitsRef.value.map((entry) => ({
-    hash: String(entry?.hash || ""),
-    message: String(entry?.message || ""),
-  })),
-);
-
-let homeGitConsuming = false;
-
-/** 只在右栏卡片墙模式占用共享状态源：离开时归还，避免空挂仓库监听 */
-function syncHomeGitConsume(mode: string) {
-  const consuming = mode === "home";
-  if (consuming === homeGitConsuming) return;
-  homeGitConsuming = consuming;
-  if (!consuming) {
-    releaseHomeGitStatus();
-    return;
-  }
-  acquireHomeGitStatus();
-  // 离开卡片墙期间仓库监听会停掉，切回来时仓库没换的话 syncHomeGitRepo 不会重载，
-  // 所以在这里补一次：覆盖离开期间发生的提交与外部改动
-  if (homeGitRepoRoot.value) {
-    void loadHomeGitStatus();
-    void loadHomeGitRecentCommits();
-  }
-}
-
-let homeGitWorkspaceKey = "";
-let homeGitConversationKey = "";
-
-/**
- * 卡片墙的仓库来源：Git 面板在场时完全跟随面板（它负责选定仓库与刷新）；
- * 面板不在场时按当前会话工作区解析默认仓库——切会话或换工作区要重解析，
- * 仅切换右栏模式则保留面板最后选中的仓库，避免切回来又跳回默认仓库。
- * 解析结果不直接用：先查这个会话是否记住过别的仓库（同一个 sessionKey 由面板写入），
- * 记住的仓库仍在本次探测到的列表里就用它，否则才回落默认仓库。
- */
-async function syncHomeGitRepo() {
-  // 会话归属先登记：仓库监听按会话注册，事件也按会话过滤；
-  // 面板在不在场都要登记，否则卡片墙在面板关闭时收不到属于自己的变化信号。
-  setHomeGitSessionKey(chatFileReaderSessionKey.value);
-  if (isHomeGitPanelActive()) return;
-  const workspace = String(effectiveSessionRootPath.value || props.currentWorkspaceRootPath || "").trim();
-  const conversationKey = String(props.activeConversationId || "").trim();
-  const conversationChanged = conversationKey !== homeGitConversationKey;
-  const workspaceChanged = workspace !== homeGitWorkspaceKey;
-  homeGitConversationKey = conversationKey;
-  homeGitWorkspaceKey = workspace;
-  if (!conversationChanged && !workspaceChanged) return;
-  homeGitDiscovering.value = true;
-  // 换会话先清空：仓库解析与状态请求都要等后端返回，不清空的话这期间卡片上
-  // 还是上一个会话的仓库、分支与提交；仓库恰好相同时更看不出来，显示的是旧快照。
-  setHomeGitRepoRoot("");
-  try {
-    const discovered = await discoverHomeGitRepoRoot(workspace);
-    if (!homeGitConsuming) return;
-    // 解析期间会话/工作区可能已经切走，过期结果直接丢弃，
-    // 否则慢返回的那次会把另一个会话的仓库写进共享状态（卡片墙与 Git 面板共用同一份）
-    if (homeGitWorkspaceKey !== workspace) return;
-    const rememberedRoot = readHomeGitRepoMemory(
-      String(chatFileReaderSessionKey.value || "").trim(),
-      discovered.repoPaths,
-    );
-    const root = rememberedRoot || discovered.defaultRepoRoot;
-    setHomeGitRepoRoot(root);
-    if (root) {
-      void loadHomeGitStatus();
-      void loadHomeGitRecentCommits();
-    }
-  } finally {
-    // 已被更新的一次解析顶掉时不动标记，让后来那次的骨架继续挂着
-    if (homeGitWorkspaceKey === workspace) homeGitDiscovering.value = false;
-  }
-}
 
 watch(
   () => [
@@ -4732,10 +4640,9 @@ watch(
     String(effectiveSessionRootPath.value || props.currentWorkspaceRootPath || "").trim(),
   ] as const,
   ([, mode]) => {
-    syncHomeGitConsume(mode);
+    syncHomeGitMode(mode);
     if (mode !== "home") return;
     homeFilePreview.value = { ...homeFilePreview.value, ...readHomeOpenFiles() };
-    void syncHomeGitRepo();
   },
   { immediate: true },
 );

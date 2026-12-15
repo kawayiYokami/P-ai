@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { statusMock, logMock, watchStartMock, watchStopMock } = vi.hoisted(() => ({
+const { statusMock, logMock, watchStartMock, watchStopMock, notificationListeners } = vi.hoisted(() => ({
   statusMock: vi.fn(),
   logMock: vi.fn(),
   watchStartMock: vi.fn(async () => ({})),
   watchStopMock: vi.fn(async () => ({})),
+  notificationListeners: new Map<string, Set<(payload: unknown) => void>>(),
 }));
 
 vi.mock("../../../services/tauri-api", () => ({
@@ -14,8 +15,22 @@ vi.mock("../../../services/tauri-api", () => ({
   gitPanelDiscover: async () => ({ gitAvailable: true, checked: true, repos: [], defaultRepoRoot: "" }),
   gitPanelWatchStart: watchStartMock,
   gitPanelWatchStop: watchStopMock,
-  onTransportNotification: () => () => {},
+  onTransportNotification: (event: string, handler: (payload: unknown) => void) => {
+    let listeners = notificationListeners.get(event);
+    if (!listeners) {
+      listeners = new Set();
+      notificationListeners.set(event, listeners);
+    }
+    listeners.add(handler);
+    return () => {
+      listeners?.delete(handler);
+    };
+  },
 }));
+
+function emitNotification(event: string, payload: unknown) {
+  for (const handler of notificationListeners.get(event) ?? []) handler(payload);
+}
 
 import {
   isSameRepoPath,
@@ -87,6 +102,147 @@ describe("重新进入时对齐仓库状态", () => {
     await flushAsync();
     expect(statusMock).not.toHaveBeenCalled();
     git.release();
+  });
+});
+
+describe("状态归属标记与过期响应", () => {
+  beforeEach(() => {
+    statusMock.mockReset();
+    logMock.mockReset();
+    statusMock.mockResolvedValue({
+      entries: [],
+      truncated: false,
+      stagedTotal: 0,
+      unstagedTotal: 0,
+      branch: "main",
+      repoRoot: "",
+    });
+    logMock.mockResolvedValue({ entries: [] });
+  });
+
+  it("状态回填记录所属仓库与会话，切仓库时一并清空", () => {
+    const git = useWorkspaceGitStatus();
+    git.setRepoRoot("");
+    git.setSessionKey("");
+    git.setSessionKey("session-owner");
+    git.setRepoRoot("E:/repo-owner");
+    git.applyStatus("E:/repo-owner", {
+      entries: [],
+      truncated: false,
+      stagedTotal: 0,
+      unstagedTotal: 0,
+      branch: "main",
+      repoRoot: "E:/repo-owner",
+    });
+    expect(git.statusRepoRoot.value).toBe("E:/repo-owner");
+    expect(git.statusSessionKey.value).toBe("session-owner");
+    expect(git.currentBranch.value).toBe("main");
+
+    git.setRepoRoot("E:/repo-next");
+    expect(git.statusRepoRoot.value).toBe("");
+    expect(git.statusSessionKey.value).toBe("");
+    expect(git.currentBranch.value).toBe("");
+    expect(git.statusLoaded.value).toBe(false);
+  });
+
+  it("仓库为空或已被切走时丢弃旧仓库状态回填", () => {
+    const git = useWorkspaceGitStatus();
+    git.setRepoRoot("");
+    git.setSessionKey("session-discard");
+    const staleResult = {
+      entries: [],
+      truncated: false,
+      stagedTotal: 0,
+      unstagedTotal: 0,
+      branch: "feat-stale",
+      repoRoot: "E:/repo-old",
+    };
+    // 当前没有仓库根：丢弃
+    git.applyStatus("E:/repo-old", staleResult);
+    expect(git.currentBranch.value).toBe("");
+
+    git.setRepoRoot("E:/repo-current");
+    git.applyStatus("E:/repo-old", staleResult);
+    expect(git.currentBranch.value).toBe("");
+    expect(git.statusLoaded.value).toBe(false);
+    expect(git.statusRepoRoot.value).toBe("");
+  });
+
+  it("切仓库后先发出的旧仓库状态响应不覆盖新仓库", async () => {
+    const git = useWorkspaceGitStatus();
+    git.setRepoRoot("");
+    git.setSessionKey("session-race");
+    let resolveOld!: (value: unknown) => void;
+    const oldRequest = new Promise((resolve) => {
+      resolveOld = resolve;
+    });
+    statusMock.mockImplementationOnce(() => oldRequest);
+    statusMock.mockResolvedValueOnce({
+      entries: [],
+      truncated: false,
+      stagedTotal: 0,
+      unstagedTotal: 0,
+      branch: "main",
+      repoRoot: "E:/repo-new",
+    });
+
+    git.setRepoRoot("E:/repo-old");
+    git.acquire();
+    await flushAsync();
+    git.setRepoRoot("E:/repo-new");
+    await flushAsync();
+
+    resolveOld({
+      entries: [],
+      truncated: false,
+      stagedTotal: 0,
+      unstagedTotal: 0,
+      branch: "feat-old",
+      repoRoot: "E:/repo-old",
+    });
+    await flushAsync();
+
+    expect(git.repoRoot.value).toBe("E:/repo-new");
+    expect(git.currentBranch.value).toBe("main");
+    expect(git.statusRepoRoot.value).toBe("E:/repo-new");
+    git.release();
+    git.setRepoRoot("");
+  });
+
+  it("带其他会话键的变化事件不会触发当前会话刷新", async () => {
+    const git = useWorkspaceGitStatus();
+    git.setRepoRoot("");
+    git.setSessionKey("");
+    git.setRepoRoot("E:/repo-event");
+    git.setSessionKey("session-current");
+    git.acquire();
+    await flushAsync();
+    statusMock.mockClear();
+    logMock.mockClear();
+
+    emitNotification("gitPanel.watchChanged", {
+      workspacePath: "E:/repo-event",
+      sessionKey: "session-other",
+      headChanged: true,
+      refsChanged: true,
+    });
+    await flushAsync();
+    expect(statusMock).not.toHaveBeenCalled();
+    expect(logMock).not.toHaveBeenCalled();
+
+    emitNotification("gitPanel.watchChanged", {
+      workspacePath: "E:/repo-event",
+      sessionKey: "session-current",
+      headChanged: true,
+      refsChanged: true,
+    });
+    await flushAsync();
+    expect(statusMock).toHaveBeenCalledTimes(1);
+    expect(logMock).toHaveBeenCalledTimes(1);
+
+    git.release();
+    git.setRepoRoot("");
+    git.setSessionKey("");
   });
 });
 
