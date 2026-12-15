@@ -15,13 +15,18 @@ mod macos;
 /// 控件树扫描的元素数量上限（三平台一致，防极端桌面卡死扫描）
 pub const MAX_ELEMENTS: usize = 500;
 
-/// 当前屏幕是否已锁定。仅 macOS 存在锁屏拦截，其他平台恒为 false。
+/// 当前屏幕是否已锁定。macOS / Windows 有真实检测，其余平台恒为 false。
 #[cfg(target_os = "macos")]
 pub fn screen_is_locked() -> bool {
     macos::screen_is_locked()
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "windows")]
+pub fn screen_is_locked() -> bool {
+    windows::screen_is_locked()
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
 pub fn screen_is_locked() -> bool {
     false
 }

@@ -1385,6 +1385,45 @@ pub fn app_key(hwnd: usize, keys: &[String], repeat: u32) -> Result<&'static str
     Ok("postmessage")
 }
 
+// ==================== 锁屏检测 ====================
+
+/// 当前 Windows 会话是否处于锁屏状态。
+/// 查询当前会话的 WTSSessionInfoEx（Level 1）并读 SessionFlags：0 = 锁屏、1 = 未锁。
+/// 普通权限进程即可调用；查询失败或字段意外时返回 false，宁可漏拦也不误拦。
+pub fn screen_is_locked() -> bool {
+    use windows_sys::Win32::System::RemoteDesktop::{
+        WTSFreeMemory, WTSQuerySessionInformationW, WTSINFOEXW, WTSSessionInfoEx, WTS_CURRENT_SESSION,
+        WTS_SESSIONSTATE_LOCK,
+    };
+
+    let mut buffer: *mut u16 = std::ptr::null_mut();
+    let mut bytes: u32 = 0;
+    let ok = unsafe {
+        WTSQuerySessionInformationW(
+            std::ptr::null_mut(),
+            WTS_CURRENT_SESSION,
+            WTSSessionInfoEx,
+            &mut buffer,
+            &mut bytes,
+        )
+    };
+    if ok == 0 || buffer.is_null() {
+        return false;
+    }
+    let locked = unsafe {
+        if (bytes as usize) < std::mem::size_of::<WTSINFOEXW>() {
+            false
+        } else {
+            let info = std::ptr::read_unaligned(buffer as *const WTSINFOEXW);
+            // 只解释明确识别的 Level 1；其它级别布局未知，按未锁处理
+            info.Level == 1
+                && info.Data.WTSInfoExLevel1.SessionFlags == WTS_SESSIONSTATE_LOCK as i32
+        }
+    };
+    unsafe { WTSFreeMemory(buffer as *mut core::ffi::c_void) };
+    locked
+}
+
 // ==================== 窗口枚举与激活 ====================
 
 /// 全量枚举顶层可见窗口（含当前进程窗口；xcap 的 window_list 会过滤当前进程窗口，这里不用它）。
