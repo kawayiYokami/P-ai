@@ -2202,7 +2202,6 @@
       "increaseDays": "增加归档天数",
       "daysSuffix": "天前的会话",
       "modelLabel": "归档反思模型",
-      "modelPlaceholder": "选择归档反思模型",
       "matchedConversations": "将命中的会话",
       "matchedCount": "共 {count} 个",
       "previewTitle": "命中会话预览（共 {count} 个）",

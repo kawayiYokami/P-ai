@@ -566,38 +566,11 @@
                   <label class="block text-sm font-medium" for="batch-archive-model">
                     {{ t("chat.batchArchive.modelLabel") }}
                   </label>
-                  <SelectRoot v-model="batchArchiveSelectedModelId">
-                    <SelectTrigger
-                      id="batch-archive-model"
-                      class="select select-bordered w-full bg-none"
-                    >
-                      <SelectValue :placeholder="t('chat.batchArchive.modelPlaceholder')" />
-                      <SelectIcon class="pointer-events-none">
-                        <AppIcon name="chevron-down" class="size-4 shrink-0 opacity-60" />
-                      </SelectIcon>
-                    </SelectTrigger>
-                    <SelectPortal>
-                      <SelectContent
-                        position="popper"
-                        :side-offset="4"
-                        class="z-[1300] max-h-[min(24rem,60vh)] w-[var(--reka-select-trigger-width)] overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
-                      >
-                        <SelectViewport class="p-1">
-                          <SelectItem
-                            v-for="option in batchArchiveModelOptions"
-                            :key="option.id"
-                            :value="option.id"
-                            class="relative flex cursor-pointer select-none items-center rounded-field py-1.5 pl-8 pr-3 text-sm outline-none data-[highlighted]:bg-base-200"
-                          >
-                            <SelectItemIndicator class="absolute left-2 inline-flex items-center">
-                              <AppIcon name="check" class="size-4" />
-                            </SelectItemIndicator>
-                            <SelectItemText class="truncate">{{ option.label }}</SelectItemText>
-                          </SelectItem>
-                        </SelectViewport>
-                      </SelectContent>
-                    </SelectPortal>
-                  </SelectRoot>
+                  <ApiConfigPicker
+                    id="batch-archive-model"
+                    v-model="batchArchiveSelectedModelId"
+                    :api-providers="apiProviders"
+                  />
                 </div>
               </div>
               <div class="flex items-start gap-3 px-1 py-1">
@@ -703,19 +676,8 @@ import {
   NumberFieldIncrement,
   NumberFieldInput,
   NumberFieldRoot,
-  SelectContent,
-  SelectIcon,
-  SelectItem,
-  SelectItemIndicator,
-  SelectItemText,
-  SelectPortal,
-  SelectRoot,
-  SelectTrigger,
-  SelectValue,
-  SelectViewport,
 } from "reka-ui";
 import { buildSelectionApiConfigs } from "../../config/utils/api-config-selection-tree";
-import { formatApiConfigOptionLabel } from "../../config/utils/api-config-display";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
@@ -727,6 +689,7 @@ import type { TimerEntry } from "../utils/timer-entry";
 import { invokeTauri } from "../../../services/tauri-api";
 import { usePipelineStatus } from "../../shell/composables/use-pipeline-status";
 import { useAppTheme } from "../../shell/composables/use-app-theme";
+import ApiConfigPicker from "../../config/components/ApiConfigPicker.vue";
 import { formatConversationListTime } from "../utils/conversation-time";
 import {
   conversationLastUsedMs,
@@ -1120,12 +1083,9 @@ const rawContactSections = computed<ConversationSection[]>(() => {
 // 批量归档的可选模型与选择器同一份来源：嵌套配置按文本口径摊平
 const batchArchiveApiConfigs = computed(() => buildSelectionApiConfigs(props.apiProviders, "text"));
 
-const batchArchiveModelOptions = computed<Array<{ id: string; label: string }>>(() =>
+const batchArchiveModelOptions = computed<Array<{ id: string }>>(() =>
   batchArchiveApiConfigs.value
-    .map((item) => ({
-      id: String(item.id || "").trim(),
-      label: formatApiConfigOptionLabel(item, t),
-    }))
+    .map((item) => ({ id: String(item.id || "").trim() }))
     .filter((item) => !!item.id),
 );
 

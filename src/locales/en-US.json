@@ -2056,7 +2056,6 @@
       "increaseDays": "Increase archive age",
       "daysSuffix": "days old",
       "modelLabel": "Archive reflection model",
-      "modelPlaceholder": "Select archive reflection model",
       "matchedConversations": "Matching conversations",
       "matchedCount": "{count} total",
       "previewTitle": "Matching Preview ({count} total)",
