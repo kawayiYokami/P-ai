@@ -141,6 +141,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("conversation-item", "ChatConversationItem", "会话条目", "chat/components/ChatConversationItemDemo.vue", () =>
         import("../chat/components/ChatConversationItemDemo.vue"),
       ),
+      entry("conversation-search-panel", "ConversationSearchPanel", "会话搜索覆盖层", "chat/components/ConversationSearchPanelDemo.vue", () =>
+        import("../chat/components/ConversationSearchPanelDemo.vue"),
+      ),
       entry("home-cards", "HomeCardGallery", "预览卡", "chat/components/HomeCardGalleryDemo.vue", () =>
         import("../chat/components/HomeCardGalleryDemo.vue"),
       ),
