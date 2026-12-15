@@ -16444,6 +16444,129 @@
     }
 
     #[test]
+    fn team_recruit_concurrent_new_personas_should_both_persist() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-recruit-concurrent");
+        let session_id = team_session_id(&leader.id);
+        let (first, second) = test_runtime().block_on(async {
+            tokio::join!(
+                builtin_team_recruit(
+                    &state,
+                    &session_id,
+                    TeamRecruitToolArgs {
+                        role: "排版校对员".to_string(),
+                        duty: Some("并发招募甲".to_string()),
+                        persona: Some("负责排版校对。".to_string()),
+                    },
+                ),
+                builtin_team_recruit(
+                    &state,
+                    &session_id,
+                    TeamRecruitToolArgs {
+                        role: "安保巡检员".to_string(),
+                        duty: Some("并发招募乙".to_string()),
+                        persona: Some("负责安保巡检。".to_string()),
+                    },
+                )
+            )
+        });
+        let first = first.expect("并发招募甲应成功");
+        let second = second.expect("并发招募乙应成功");
+        let first_id = first["agentId"].as_str().expect("agent id 甲").to_string();
+        let second_id = second["agentId"].as_str().expect("agent id 乙").to_string();
+        assert_ne!(first_id, second_id);
+
+        let agents = load_agents_inner(&state).expect("agents");
+        for (agent_id, name) in [(&first_id, "排版校对员"), (&second_id, "安保巡检员")] {
+            assert!(
+                agents
+                    .iter()
+                    .any(|agent| agent.id == *agent_id && agent.name == name),
+                "并发新建的人格不能互相覆盖丢失：{agent_id} {name}"
+            );
+        }
+        let info = builtin_team_info(
+            &state,
+            &session_id,
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        let members = info["members"].as_array().expect("members");
+        assert_eq!(members.len(), 2, "两名队员都要在名册里：{info}");
+        assert!(
+            members
+                .iter()
+                .any(|member| member["agentId"] == serde_json::json!(first_id)),
+            "甲队员要在名册里：{info}"
+        );
+        assert!(
+            members
+                .iter()
+                .any(|member| member["agentId"] == serde_json::json!(second_id)),
+            "乙队员要在名册里：{info}"
+        );
+    }
+
+    #[test]
+    fn team_recruit_rollback_should_only_remove_own_persona() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-recruit-rollback-owned");
+        let session_id = team_session_id(&leader.id);
+        let kept = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &session_id,
+                TeamRecruitToolArgs {
+                    role: "排版校对员".to_string(),
+                    duty: None,
+                    persona: Some("先建好并保留。".to_string()),
+                },
+            ))
+            .expect("先建的人格应成功");
+        let kept_id = kept["agentId"].as_str().expect("kept agent id").to_string();
+
+        TEAM_CREATE_MEMBER_FAIL_ONCE.with(|flag| flag.set(true));
+        let err = test_runtime()
+            .block_on(builtin_team_recruit(
+                &state,
+                &session_id,
+                TeamRecruitToolArgs {
+                    role: "安保巡检员".to_string(),
+                    duty: None,
+                    persona: Some("建完招募失败。".to_string()),
+                },
+            ))
+            .expect_err("注入的招募失败必须返回错误");
+        assert!(err.contains("已回滚"), "{err}");
+
+        let agents = load_agents_inner(&state).expect("agents");
+        assert!(
+            agents
+                .iter()
+                .any(|agent| agent.id == kept_id && agent.name == "排版校对员"),
+            "回滚不许删掉别的人格：{agents:?}"
+        );
+        assert!(
+            !agents.iter().any(|agent| agent.name == "安保巡检员"),
+            "回滚要删掉自己新建的人格：{agents:?}"
+        );
+        let info = builtin_team_info(
+            &state,
+            &session_id,
+            TeamInfoToolArgs { scope: None },
+        )
+        .expect("team info");
+        let members = info["members"].as_array().expect("members");
+        assert_eq!(members.len(), 1, "只保留先前成功招募的队员：{info}");
+        assert!(
+            members
+                .iter()
+                .any(|member| member["agentId"] == serde_json::json!(kept_id)),
+            "先前的队员仍在名册里：{info}"
+        );
+    }
+
+    #[test]
     fn team_send_should_list_roster_when_role_misspelled() {
         let state = team_test_state();
         let leader = persist_team_leader(&state, "team-leader-role-typo");

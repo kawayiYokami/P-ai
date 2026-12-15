@@ -3404,66 +3404,93 @@ fn team_recruit_new_persona(name: &str, system_prompt: &str) -> AgentProfile {
     }
 }
 
-async fn team_save_agents_list(
-    state: &AppState,
-    agents: Vec<AgentProfile>,
-) -> Result<(), String> {
-    let state = state.clone();
-    tokio::task::spawn_blocking(move || {
-        save_agents_inner(SaveAgentsInput { agents }, &state).map(|_| ())
-    })
-    .await
-    .map_err(|err| format!("智能体保存任务失败（{err}）"))?
-}
-
-/// 新建人格并立刻落盘：先落盘后招募，招募失败由调用方按返回的旧名单补偿删除，
-/// 这样招募时解析到的人格、以及界面回读的人格都是真实存在的，不会出现半截状态。
+/// 新建人格并立刻落盘：锁内读最新名单、判重名、追加并写盘，避免并发招募时整份覆盖丢人格。
+/// 招募失败由调用方按新建的 agent_id 只删除自己这一条。
 async fn team_create_recruit_persona(
     state: &AppState,
     name: &str,
     system_prompt: &str,
-) -> Result<(String, Vec<AgentProfile>), String> {
-    let previous_agents = state_read_agents_cached(state)
-        .map_err(|err| format!("读取现有智能体失败（{err}），未创建智能体，对用户无影响。"))?;
-    if previous_agents.iter().any(|agent| {
-        agent.id.trim() == name.trim() || agent.name.trim() == name.trim()
-    }) {
+) -> Result<String, String> {
+    let trimmed_name = name.trim().to_string();
+    let check_name = trimmed_name.clone();
+    let new_agent = team_recruit_new_persona(&trimmed_name, system_prompt);
+    let agent_id = new_agent.id.clone();
+    let state = state.clone();
+    let (duplicate, result) = tokio::task::spawn_blocking(move || {
+        let mut duplicate = false;
+        let result = mutate_agents_under_lock(&state, |previous_agents| {
+            if previous_agents.iter().any(|agent| {
+                agent.id.trim() == check_name || agent.name.trim() == check_name
+            }) {
+                duplicate = true;
+                return Ok(None);
+            }
+            let mut next_agents = previous_agents.to_vec();
+            next_agents.push(new_agent);
+            Ok(Some(next_agents))
+        });
+        (duplicate, result)
+    })
+    .await
+    .map_err(|err| format!("智能体保存任务失败（{err}）"))?;
+    if duplicate {
         return Err(format!(
-            "智能体「{name}」已存在，不能用 persona 覆盖或重建已有智能体，本次没有创建任何东西；请去掉 persona 直接招募。"
+            "智能体「{trimmed_name}」已存在，不能用 persona 覆盖或重建已有智能体，本次没有创建任何东西；请去掉 persona 直接招募。"
         ));
     }
-    let new_agent = team_recruit_new_persona(name, system_prompt);
-    let agent_id = new_agent.id.clone();
-    let mut next_agents = previous_agents.clone();
-    next_agents.push(new_agent);
-    team_save_agents_list(state, next_agents)
-        .await
-        .map_err(|err| format!("新建智能体失败（{err}），本次没有创建任何东西。"))?;
+    result.map_err(|err| format!("新建智能体失败（{err}），本次没有创建任何东西。"))?;
     runtime_log_info(format!(
-        "[工具] 完成 任务=新建人格 人格={} 智能体={agent_id}",
-        name.trim()
+        "[工具] 完成 任务=新建人格 人格={trimmed_name} 智能体={agent_id}"
     ));
-    Ok((agent_id, previous_agents))
+    Ok(agent_id)
 }
 
-/// 回滚现场新建的人格：按创建前的完整名单重写一次，与手建删除走同一条路径。
+/// 回滚现场新建的人格：按自己新建的 agent_id 从最新名单里删除，不动其它人格。
 async fn team_rollback_recruit_persona(
     state: &AppState,
     name: &str,
-    previous_agents: Vec<AgentProfile>,
+    agent_id: &str,
 ) -> Result<(), String> {
-    let result = team_save_agents_list(state, previous_agents).await;
+    let name = name.trim().to_string();
+    let agent_id = agent_id.trim().to_string();
+    let target_id = agent_id.clone();
+    let state = state.clone();
+    let (found, result) = tokio::task::spawn_blocking(move || {
+        let mut found = false;
+        let result = mutate_agents_under_lock(&state, |previous_agents| {
+            if !previous_agents
+                .iter()
+                .any(|agent| agent.id.trim() == target_id)
+            {
+                return Ok(None);
+            }
+            found = true;
+            let next_agents = previous_agents
+                .iter()
+                .filter(|agent| agent.id.trim() != target_id)
+                .cloned()
+                .collect::<Vec<_>>();
+            Ok(Some(next_agents))
+        });
+        (found, result)
+    })
+    .await
+    .map_err(|err| format!("智能体保存任务失败（{err}）"))?;
+    if !found {
+        runtime_log_info(format!(
+            "[工具] 跳过 任务=回滚新建人格 人格={name} 智能体={agent_id} 原因=人格已不存在"
+        ));
+        return Ok(());
+    }
     match &result {
-        Ok(()) => runtime_log_info(format!(
-            "[工具] 完成 任务=回滚新建人格 人格={}",
-            name.trim()
+        Ok(_) => runtime_log_info(format!(
+            "[工具] 完成 任务=回滚新建人格 人格={name} 智能体={agent_id}"
         )),
         Err(err) => runtime_log_error(format!(
-            "[工具] 失败 任务=回滚新建人格 人格={} 原因={err}",
-            name.trim()
+            "[工具] 失败 任务=回滚新建人格 人格={name} 智能体={agent_id} 原因={err}"
         )),
     }
-    result
+    result.map(|_| ())
 }
 
 /// 未精确命中时的相近候选回执：列出为什么给这份名单，并明说没有创建任何东西。
@@ -3520,7 +3547,7 @@ async fn builtin_team_recruit(
 
     // 三级匹配：精确命中 → 直接招；有相近候选 → 只回名单让调用方确认；
     // 连相近都没有 → 才允许现场新建，避免同一职责被反复造成名字相近的多个孤儿人格。
-    let (persona_id, persona_name, rollback_agents) = if exact_exists {
+    let (persona_id, persona_name, created_agent_id) = if exact_exists {
         let persona = team_resolve_persona(&runtime_org, &role)?;
         if persona_text.is_some() {
             return Err(format!(
@@ -3549,12 +3576,11 @@ async fn builtin_team_recruit(
             None => TEAM_DEFAULT_PERSONA_MD.trim().to_string(),
         };
         let system_prompt = format!("You are {role}, {persona_content}");
-        let (agent_id, previous_agents) =
-            team_create_recruit_persona(state, &role, &system_prompt).await?;
-        (agent_id, role.clone(), Some(previous_agents))
+        let agent_id = team_create_recruit_persona(state, &role, &system_prompt).await?;
+        (agent_id.clone(), role.clone(), Some(agent_id))
     };
 
-    let created_persona = rollback_agents.is_some();
+    let created_persona = created_agent_id.is_some();
     let recruit_result = match team_ensure_can_recruit(&leader, &persona_id, &persona_name) {
         Ok(()) => {
             team_create_member(
@@ -3571,9 +3597,9 @@ async fn builtin_team_recruit(
     let member = match recruit_result {
         Ok(member) => member,
         Err(err) => {
-            let rollback = match rollback_agents {
-                Some(previous_agents) => {
-                    team_rollback_recruit_persona(state, &persona_name, previous_agents).await
+            let rollback = match created_agent_id.as_deref() {
+                Some(agent_id) => {
+                    team_rollback_recruit_persona(state, &persona_name, agent_id).await
                 }
                 None => Ok(()),
             };
