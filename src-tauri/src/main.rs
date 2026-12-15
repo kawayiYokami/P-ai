@@ -1281,7 +1281,7 @@ fn main() {
                     }
                     Err(err) => {
                         runtime_log_error(format!("[系统] 单实例 读取启动窗口配置失败: {err}"));
-                        "main"
+                        "chat"
                     }
                 }
             };
@@ -1398,7 +1398,7 @@ fn main() {
                 }
                 Err(err) => {
                     runtime_log_error(format!("[系统] 启动 读取启动窗口配置失败: {err}"));
-                    "main"
+                    "chat"
                 }
             };
             if launched_by_autostart {

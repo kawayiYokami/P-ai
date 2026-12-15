@@ -1,5 +1,5 @@
 <template>
-  <div class="pai-theme-composer-shell">
+  <div class="pai-theme-composer-shell" data-onboarding-anchor="composer">
     <ChatSelectionActionPanel
       v-if="selectionModeEnabled"
       :show-conversation-actions="showConversationActions"

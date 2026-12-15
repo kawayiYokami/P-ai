@@ -235,6 +235,7 @@
                 type="button"
                 class="btn btn-ghost btn-md btn-circle shrink-0"
                 data-team-entry-trigger
+                data-onboarding-anchor="team-entry"
                 :aria-label="t('chat.teamMember.listHint')"
                 @click="toggle"
               >

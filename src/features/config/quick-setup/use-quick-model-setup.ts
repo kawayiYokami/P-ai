@@ -1,0 +1,132 @@
+import { reactive, ref, type Ref } from "vue";
+import { useI18n } from "vue-i18n";
+import { invokeTauri } from "../../../services/tauri-api";
+import { normalizeApiRequestFormat } from "../utils/api-request-format";
+import type { SimpleModelCard, SimpleSetupDraft } from "./quick-setup-provider";
+
+export interface QuickModelConnectionResult {
+  success: boolean;
+  latencyMs?: number;
+  error?: string;
+}
+
+/**
+ * 快速模型表单的共享行为：API Key 显隐、刷新模型候选、逐模型连通性测试。
+ * 快速设置页与首次启动向导共用这一份状态与请求逻辑。
+ */
+export function useQuickModelSetup(options: {
+  draft: SimpleSetupDraft;
+  errorText: Ref<string>;
+  statusText: Ref<string>;
+}) {
+  const { draft, errorText, statusText } = options;
+  const { t } = useI18n();
+
+  const showApiKey = ref(false);
+  const refreshingCustomModels = ref(false);
+  const modelConnectionTesting = reactive<Record<SimpleModelCard, boolean>>({
+    quick: false,
+    expert: false,
+  });
+  const modelConnectionResult = reactive<Record<SimpleModelCard, QuickModelConnectionResult | null>>({
+    quick: null,
+    expert: null,
+  });
+
+  async function testModelConnection(card: SimpleModelCard) {
+    const baseUrl = draft.customBaseUrl.trim();
+    const apiKey = draft.apiKey.trim();
+    const model = String(draft.models[card].model || "").trim();
+
+    if (!apiKey) {
+      modelConnectionResult[card] = {
+        success: false,
+        error: t("simpleSetup.needKeyToTest"),
+      };
+      return;
+    }
+    if (!baseUrl) {
+      modelConnectionResult[card] = {
+        success: false,
+        error: t("simpleSetup.needBaseUrlToTest"),
+      };
+      return;
+    }
+    if (!model) {
+      modelConnectionResult[card] = {
+        success: false,
+        error: t("simpleSetup.needModelToTest"),
+      };
+      return;
+    }
+
+    modelConnectionTesting[card] = true;
+    modelConnectionResult[card] = null;
+    const startTime = performance.now();
+
+    try {
+      await invokeTauri<string>("quick_genai_chat", {
+        input: {
+          loginProvider: "",
+          baseUrl,
+          apiKey,
+          requestFormat: normalizeApiRequestFormat(draft.customRequestFormat),
+          model,
+          prompt: t("sidebar.quickSetupTestPrompt"),
+          providerId: null,
+        },
+      });
+
+      modelConnectionResult[card] = {
+        success: true,
+        latencyMs: Math.max(1, Math.round(performance.now() - startTime)),
+      };
+    } catch (error) {
+      modelConnectionResult[card] = {
+        success: false,
+        error: String(error ?? "unknown"),
+      };
+    } finally {
+      modelConnectionTesting[card] = false;
+    }
+  }
+
+  async function refreshCustomModels() {
+    const baseUrl = draft.customBaseUrl.trim();
+    const apiKey = draft.apiKey.trim();
+    if (!baseUrl || !apiKey) {
+      errorText.value = t("simpleSetup.refreshModelsNeedKey");
+      return;
+    }
+    refreshingCustomModels.value = true;
+    errorText.value = "";
+    statusText.value = "";
+    try {
+      const models = await invokeTauri<string[]>("refresh_models", {
+        input: {
+          baseUrl,
+          apiKey,
+          requestFormat: draft.customRequestFormat,
+          providerId: null,
+          codexAuthMode: "read_local",
+          codexLocalAuthPath: "~/.codex/auth.json",
+        },
+      });
+      draft.customModelOptions = (models || []).map((value) => String(value || "").trim()).filter(Boolean);
+      statusText.value = t("simpleSetup.refreshModelsDone", { count: draft.customModelOptions.length });
+    } catch (error) {
+      errorText.value = t("simpleSetup.refreshModelsFailed", { error: String(error ?? "unknown") });
+    } finally {
+      refreshingCustomModels.value = false;
+    }
+  }
+
+  return {
+    showApiKey,
+    refreshingCustomModels,
+    modelConnectionTesting,
+    modelConnectionResult,
+    testModelConnection,
+    refreshCustomModels,
+  };
+}

@@ -36,6 +36,7 @@
       @archive-conversation="archiveConversationFromList"
       @delete-conversation="deleteUnarchivedConversationFromArchives"
       @create-conversation="openDraftConversationFromEntry"
+      @open-first-launch="openFirstLaunchWizard"
       @start-drag="startDrag"
       @close-window="handleCloseWindow"
     />
@@ -362,6 +363,20 @@
       @open-code-review="notifySidebarCodeReview"
     />
 
+    <FirstLaunchOnboarding
+      v-if="startupDataReady"
+      ref="firstLaunchOnboardingRef"
+      :config="config"
+      :personas="personas"
+      :assistant-agent-id="assistantAgentId"
+      :user-alias="userAlias"
+      :startup-data-ready="startupDataReady"
+      :hide-window-header="hideWindowHeader"
+      :build-config-payload="buildConfigPayload"
+      :load-bootstrap-snapshot="loadBootstrapSnapshot"
+      @initialized="openNewConversationAfterOnboarding"
+    />
+
     <ShellDialogsHost
       :update-dialog-open="updateDialogOpen"
       :update-dialog-title="updateDialogTitle"
@@ -500,6 +515,7 @@ import Win10ResizeHandles from "./features/shell/components/Win10ResizeHandles.v
 import ChatWorkspacePickerDialog from "./features/chat/components/dialogs/ChatWorkspacePickerDialog.vue";
 import AppWindowContent from "./features/shell/components/AppWindowContent.vue";
 import AppWindowHeader from "./features/shell/components/AppWindowHeader.vue";
+import FirstLaunchOnboarding from "./features/onboarding/FirstLaunchOnboarding.vue";
 import ShellDialogsHost from "./features/shell/components/ShellDialogsHost.vue";
 import StartupOverlay from "./features/shell/components/StartupOverlay.vue";
 import { useChatWindowApp } from "./features/chat/composables/use-chat-window-app";
@@ -525,6 +541,7 @@ export default defineComponent({
     ChatWorkspacePickerDialog,
     AppWindowContent,
     AppWindowHeader,
+    FirstLaunchOnboarding,
     ShellDialogsHost,
     StartupOverlay,
     ConfigStatusToast,
@@ -540,6 +557,21 @@ export default defineComponent({
     );
     // 远程联系人没有本地仓库可切：面板不渲染工作树/分支，也不查 git。
     const chatWorkspaceShowGitFeatures = computed(() => !app.currentConversationIsRemoteContact?.value);
+
+    // 开发构建标题栏入口：强制打开首次启动向导（仅 dev 按钮会触发）。
+    const firstLaunchOnboardingRef = shallowRef<InstanceType<typeof FirstLaunchOnboarding> | null>(null);
+    function openFirstLaunchWizard() {
+      firstLaunchOnboardingRef.value?.open();
+    }
+
+    // 首次启动初始化完成后的新对话：不继承旧会话的人格与工作区，用刚配置好的默认主助理开一份干净草稿，
+    // 并把这份草稿的会话首选模型绑定为第 4 步刚保存的默认模型（静默写入，不弹「模型已切换」）。
+    async function openNewConversationAfterOnboarding(payload?: { defaultModelId?: string }) {
+      const defaultModelId = String(payload?.defaultModelId || "").trim();
+      const conversationId = await app.openDraftConversation({});
+      if (!conversationId || !defaultModelId) return;
+      await app.updateConversationPreferredApiConfig(defaultModelId, { silent: true });
+    }
 
     // 新建草稿继承「当前会话人格」：与工作区同口径，把当前会话的人格直接传给后端。
     // 仅当当前是普通未归档本地会话时继承；系统通知会话、草稿自身、远程联系人会话都返回空串，
@@ -678,6 +710,9 @@ export default defineComponent({
       closeQuickModelUnavailable,
       hideWindowHeader: embedded || isMobileDevice(),
       openDraftConversationFromEntry,
+      firstLaunchOnboardingRef,
+      openFirstLaunchWizard,
+      openNewConversationAfterOnboarding,
       refreshConversationAfterStorageRepair,
     };
   },

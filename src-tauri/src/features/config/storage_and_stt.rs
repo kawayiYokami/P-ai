@@ -841,12 +841,10 @@ fn has_usable_text_llm(config: &AppConfig) -> bool {
         .any(is_usable_text_llm_api)
 }
 
-fn startup_window_label_for_config(config: &AppConfig) -> &'static str {
-    if has_usable_text_llm(config) {
-        "chat"
-    } else {
-        "main"
-    }
+/// 启动默认始终落到对话窗；没有可用聊天模型时由对话窗内的首次启动向导接管。
+/// 显式打开设置窗口的入口（托盘「设置」）不受这里影响。
+fn startup_window_label_for_config(_config: &AppConfig) -> &'static str {
+    "chat"
 }
 
 /// 归一化整份配置。

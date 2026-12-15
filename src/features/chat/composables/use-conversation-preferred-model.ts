@@ -38,7 +38,10 @@ export function useConversationPreferredModel(bindings: ConversationPreferredMod
     return String(bindings.currentChatPreferredApiConfigId.value || "").trim();
   }
 
-  async function updateConversationPreferredApiConfig(value: string) {
+  async function updateConversationPreferredApiConfig(
+    value: string,
+    options?: { silent?: boolean },
+  ) {
     const nextId = String(value || "").trim();
     const resolvedId = bindings.config
       ? resolveModelRoleApiConfigId(nextId, bindings.config)
@@ -95,11 +98,13 @@ export function useConversationPreferredModel(bindings: ConversationPreferredMod
           preferredModelPersistPending.delete(conversationId);
         }
       }
-      bindings.setStatus(t("chat.localTools.modelSwitched"));
+      if (!options?.silent) {
+        bindings.setStatus(t("chat.localTools.modelSwitched"));
+      }
       return true;
     })();
     preferredModelPersistPending.set(conversationId, persist);
-    await persist;
+    return await persist;
   }
 
   return {

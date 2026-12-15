@@ -46,92 +46,15 @@
         </div>
       </ConfigCard>
 
-      <!-- 模型供应商：固定自定义供应商，用户自己填写协议与 base_url -->
-      <ConfigCard :title="t('simpleSetup.provider')">
-        <template #actions>
-          <span class="text-xs text-base-content/50">{{ t("simpleSetup.firstProviderHint") }}</span>
-        </template>
-
-        <div class="grid gap-3 py-3">
-          <label class="grid gap-1.5">
-            <span class="text-xs font-medium opacity-70">{{ t("simpleSetup.apiProtocol") }}</span>
-            <select v-model="draft.customRequestFormat" class="select select-bordered select-sm font-mono">
-              <option v-for="option in simpleSetupProtocolOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
-          </label>
-          <label class="grid gap-1.5">
-            <span class="text-xs font-medium opacity-70">base_url</span>
-            <input
-              v-model.trim="draft.customBaseUrl"
-              class="input input-bordered input-sm font-mono"
-              placeholder="https://api.example.com/v1"
-            />
-          </label>
-
-          <div class="grid gap-1.5">
-            <span class="text-xs font-medium opacity-70">{{ t("quickSetup.fields.apiKey") }}</span>
-            <div class="flex items-center gap-2">
-              <input
-                v-model.trim="draft.apiKey"
-                :type="showApiKey ? 'text' : 'password'"
-                class="input input-bordered input-sm min-w-0 flex-1 font-mono"
-                placeholder="sk-..."
-              />
-              <button
-                class="btn btn-md btn-square bg-base-200 shrink-0"
-                type="button"
-                :aria-label="showApiKey ? t('quickSetup.actions.hideKey') : t('quickSetup.actions.showKey')"
-                @click="showApiKey = !showApiKey"
-              >
-                <AppIcon name="eye-off" v-if="showApiKey" class="size-4" />
-                <AppIcon name="eye" v-else class="size-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </ConfigCard>
-
-      <!-- 模型配置（极简二合一卡片） -->
-      <ConfigCard :title="t('simpleSetup.models')">
-        <template #actions>
-          <button
-            class="btn btn-md bg-base-200"
-            type="button"
-            :class="{ loading: refreshingCustomModels }"
-            :disabled="refreshingCustomModels"
-            @click="refreshCustomModels"
-          >
-            <AppIcon name="refresh-cw" class="size-4" />
-            {{ t("config.api.refreshModels") }}
-          </button>
-        </template>
-
-        <div class="divide-y divide-base-200/60">
-          <ApiModelCard
-            v-for="card in modelCards"
-            :key="card.id"
-            :card="draft.models[card.id]"
-            :title="card.label"
-            :hint="card.hint"
-            :model-options="draft.customModelOptions"
-            :show-delete="false"
-            :show-capability-toggles="false"
-            :show-context-window="false"
-            :show-reasoning="false"
-            :show-temperature="false"
-            :show-max-output-tokens="false"
-            :collapsible="false"
-            :editable-title="false"
-            :show-connection-test="true"
-            :connection-testing="modelConnectionTesting[card.id]"
-            :connection-result="modelConnectionResult[card.id]"
-            embedded
-            @test="testModelConnection(card.id)"
-          />
-        </div>
-      </ConfigCard>
+      <!-- 模型供应商与模型配置（与首次启动向导共用同一份表单） -->
+      <QuickModelSetupFields
+        :draft="draft"
+        :refreshing-models="refreshingCustomModels"
+        :model-connection-testing="modelConnectionTesting"
+        :model-connection-result="modelConnectionResult"
+        @refresh-models="refreshCustomModels"
+        @test-model="testModelConnection"
+      />
 
       <!-- 快捷键配置 -->
       <ConfigCard :title="t('simpleSetup.hotkeys')">
@@ -195,20 +118,17 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, watch } from "vue";
+import { onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import AppIcon from "../../../shared/components/AppIcon.vue";
 import SettingsStickyLayout from "../../components/SettingsStickyLayout.vue";
 import ConfigCard from "../../components/ConfigCard.vue";
-import ApiModelCard from "../../components/ApiModelCard.vue";
+import QuickModelSetupFields from "../../quick-setup/QuickModelSetupFields.vue";
 import { openTransportWindow, hideCurrentTransportWindow } from "../../../../services/tauri-api";
 import {
   clearSimpleSetupDraft,
   saveSimpleSetupDraft,
-  simpleSetupProtocolOptions,
   useSimpleSetup,
 } from "../../quick-setup/use-simple-setup";
-import type { SimpleModelCard } from "../../quick-setup/use-simple-setup";
 
 const props = defineProps<{
   /** 状态反馈统一交给配置窗口的全局 toast（ConfigStatusToast），页面里不再堆状态行 */
@@ -226,7 +146,6 @@ const {
   saving,
   errorText,
   statusText,
-  showApiKey,
   hotkeyCaptureTarget,
   hotkeyCaptureHint,
   refreshingCustomModels,
@@ -242,11 +161,6 @@ const {
   startHotkeyCapture,
   saveAll,
 } = useSimpleSetup();
-
-const modelCards = computed(() => [
-  { id: "quick" as SimpleModelCard, label: t("simpleSetup.modelQuick"), hint: t("simpleSetup.modelQuickHint") },
-  { id: "expert" as SimpleModelCard, label: t("simpleSetup.modelExpert"), hint: t("simpleSetup.modelExpertHint") },
-]);
 
 // 页面里不再摆状态行：错误与成功都推给窗口级 toast，底部浮层不挤压 header 的单行高度
 watch(errorText, (text) => {

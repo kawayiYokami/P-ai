@@ -1656,7 +1656,7 @@ fn show_chat_entry_window(app: &AppHandle) -> Result<(), String> {
         }
         Err(err) => {
             runtime_log_error(format!("[系统] 读取对话入口配置失败: {err}"));
-            "main"
+            "chat"
         }
     };
     show_window(app, target)

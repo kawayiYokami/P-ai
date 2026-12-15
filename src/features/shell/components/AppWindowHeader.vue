@@ -28,6 +28,7 @@
         <button
           class="btn btn-ghost btn-md btn-square"
           :title="t('chat.conversationList')"
+          data-onboarding-anchor="sidebar-toggle"
           @click.stop="emit('toggle-side-conversation-list')"
         >
           <AppIcon name="panel-left-close" v-if="sideConversationListVisible" class="size-4" />
@@ -46,6 +47,7 @@
           <button
             class="btn btn-ghost btn-md btn-square"
             :title="t('chat.conversationList')"
+            data-onboarding-anchor="sidebar-toggle"
             @click.stop="emit('toggle-side-conversation-list')"
           >
             <AppIcon name="panel-left-close" v-if="sideConversationListVisible" class="size-4" />
@@ -58,6 +60,16 @@
           @click.stop="$emit('create-conversation')"
         >
           <AppIcon name="square-pen" class="size-4" />
+        </button>
+        <button
+          v-if="isDevBuild"
+          type="button"
+          class="btn btn-ghost btn-md btn-square"
+          :title="t('onboarding.devEntry.label')"
+          data-dev-first-launch-entry
+          @click.stop="$emit('open-first-launch')"
+        >
+          <AppIcon name="wand-sparkles" class="size-4" />
         </button>
       </div>
 
@@ -142,6 +154,7 @@
       <button
         class="btn btn-ghost btn-md btn-square"
         :title="t('chat.rightSidebarToggle')"
+        data-onboarding-anchor="right-panel-toggle"
         @mousedown.stop
         @click.stop="$emit('toggle-tool-review-panel')"
       >
@@ -336,6 +349,8 @@ const emit = defineEmits<{
   (e: "archive-conversation", conversationId: string): void;
   (e: "delete-conversation", conversationId: string): void;
   (e: "create-conversation", payload?: { workspaceRootPath?: string }): void;
+  /** 仅开发构建的标题栏入口：强制打开首次启动向导 */
+  (e: "open-first-launch"): void;
   (e: "trimConversation"): void;
   (e: "startDrag"): void;
   (e: "close-window"): void;
@@ -344,6 +359,8 @@ const emit = defineEmits<{
 }>();
 
 const { t, locale } = useI18n();
+/** 开发构建才渲染标题栏里的首次启动向导入口 */
+const isDevBuild = import.meta.env.DEV;
 const transportCapabilities = getTransportCapabilities();
 
 /**

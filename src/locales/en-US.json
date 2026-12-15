@@ -3724,5 +3724,104 @@
     "needModelToTest": "Please enter a model name before testing",
     "resetDefault": "Reset",
     "switchToAdvanced": "Full Settings"
+  },
+  "onboarding": {
+    "ariaLabel": "First launch setup",
+    "devEntry": {
+      "label": "Open first launch setup (dev)"
+    },
+    "steps": {
+      "progress": "Step {current} of {total}",
+      "language": {
+        "title": "Choose your language",
+        "description": "Interface text changes immediately. You can change it later in Settings."
+      },
+      "theme": {
+        "title": "Choose light or dark",
+        "description": "Only switches between light, dark, or system. Your existing theme skin is left untouched."
+      },
+      "names": {
+        "title": "What should we call each other?",
+        "description": "You can decide now; blank fields fall back to the defaults."
+      },
+      "models": {
+        "title": "Connect your model",
+        "description": "Add one text model. The quick model handles lightweight tasks; the default model handles everyday chat."
+      },
+      "memory": {
+        "title": "Should I remember things?",
+        "description": "Memory keeps your preferences and important details. You can adjust it later in Settings."
+      }
+    },
+    "theme": {
+      "light": "Light",
+      "dark": "Dark",
+      "auto": "System"
+    },
+    "names": {
+      "assistantLabel": "Assistant name",
+      "assistantHint": "Defaults to Pai. You can change it anytime.",
+      "assistantPlaceholder": "Pai",
+      "userLabel": "Your name",
+      "userHint": "Shown in conversations. Falls back to “User” when blank."
+    },
+    "memory": {
+      "enabledTitle": "Keep full memory",
+      "enabledDescription": "Remember important details automatically and recall them when needed.",
+      "disabledTitle": "No memory needed",
+      "disabledDescription": "Only turns off memory for the default assistant. Existing memories are kept, and custom personas keep their own settings."
+    },
+    "actions": {
+      "back": "Back",
+      "next": "Next",
+      "initialize": "Finish setup",
+      "initializing": "Initializing…"
+    },
+    "errors": {
+      "modelIncomplete": "Enter base_url, API Key, the quick model, and the default model.",
+      "noUsableModel": "No usable chat model is available after saving. Check your entries.",
+      "refreshFailed": "Settings were saved, but refreshing the interface failed. Please try again.",
+      "saveFailed": "Setup failed: {error}"
+    },
+    "choices": {
+      "title": "Ready — how would you like to start?",
+      "description": "Your model and basics are active. Pick the pace that fits you.",
+      "guide": "I'm new — show me a quick tour",
+      "guideHint": "Take a quick look at the key parts of the interface.",
+      "expert": "I'm an expert — show me advanced settings",
+      "expertHint": "Open the Settings welcome page and continue configuring.",
+      "chat": "I'm in a hurry — start chatting now",
+      "chatHint": "Close the guide and start using the app right away."
+    },
+    "guide": {
+      "title": "Quick interface tour",
+      "close": "Got it",
+      "sidebar": {
+        "title": "Open the sidebar",
+        "body": "View all conversations and switch left-side panels here. Settings lives at the bottom."
+      },
+      "rightPanel": {
+        "title": "Right panel & tiles",
+        "body": "Open the right panel to see the home tile wall, files, and runtime overviews."
+      },
+      "composer": {
+        "title": "Message box & model switcher",
+        "body": "Type messages here; you can also switch the model for the current conversation around this area."
+      },
+      "team": {
+        "title": "Team collaboration",
+        "body": "The teammates entry in the toolbar lets you view members and open their conversations. You can also reach it from the right panel."
+      },
+      "teamFallback": {
+        "body": "The team entry is in the right panel's quick actions. Open the right panel to view teammates and manage collaboration."
+      },
+      "settings": {
+        "title": "Settings",
+        "body": "Open Settings at the bottom of the left sidebar to adjust models, personas, memory, and appearance."
+      },
+      "settingsFallback": {
+        "body": "Settings lives at the bottom of the left sidebar. Expand the sidebar first to see it."
+      }
+    }
   }
 }

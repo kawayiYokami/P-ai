@@ -322,7 +322,7 @@ import Win10ResizeHandles from "./features/shell/components/Win10ResizeHandles.v
 import ConfigStatusToast from "./features/config/components/ConfigStatusToast.vue";
 import MemoryDialog from "./features/memory/components/dialogs/MemoryDialog.vue";
 import PromptPreviewDialog from "./features/chat/components/dialogs/PromptPreviewDialog.vue";
-import { getTransportCapabilities, invokeTauri, openTransportWindow } from "./services/tauri-api";
+import { getTransportCapabilities, invokeTauri, onTransportNotification, openTransportWindow } from "./services/tauri-api";
 import FileLinkContextMenu from "./features/shared/components/FileLinkContextMenu.vue";
 import { useFileLinkContextMenu } from "./features/shared/composables/use-file-link-context-menu";
 import type { AppConfig } from "./types/app";
@@ -1095,6 +1095,18 @@ function collectGlobalConfigDirtyFields(): DirtyFieldDiff[] {
 }
 
 onMounted(() => {
+  const stopConfigNavigate = onTransportNotification<{ tab?: string; exitSimpleSetup?: boolean }>(
+    "config.navigate",
+    (payload) => {
+      if (payload?.exitSimpleSetup !== false) {
+        config.simpleSetupMode = false;
+      }
+      configSearchQuery.value = "";
+      configTab.value = "welcome";
+    },
+  );
+  onBeforeUnmount(stopConfigNavigate);
+
   unsavedGuard.registerDirtyChecker("global-config", {
     isDirty: () => {
       const dirty = configDirty.value || personaDirty.value;

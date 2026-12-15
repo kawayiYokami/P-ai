@@ -62,10 +62,10 @@
     }
 
     #[test]
-    fn startup_window_label_should_open_main_without_usable_text_llm() {
+    fn startup_window_label_should_always_open_chat() {
         let mut cfg = AppConfig::default();
         normalize_app_config(&mut cfg);
-        assert_eq!(startup_window_label_for_config(&cfg), "main");
+        assert_eq!(startup_window_label_for_config(&cfg), "chat");
 
         let api_id = cfg.expert_api_config_id.clone();
         let api = cfg
@@ -200,13 +200,13 @@
     }
 
     #[test]
-    fn startup_window_label_should_fall_back_when_no_text_model_is_usable() {
+    fn startup_window_label_should_stay_on_chat_when_no_text_model_is_usable() {
         let mut cfg = AppConfig::default();
         for api in cfg.api_configs.iter_mut() {
             api.api_key.clear();
         }
         cfg.expert_api_config_id.clear();
-        assert_eq!(startup_window_label_for_config(&cfg), "main");
+        assert_eq!(startup_window_label_for_config(&cfg), "chat");
     }
 
     #[test]

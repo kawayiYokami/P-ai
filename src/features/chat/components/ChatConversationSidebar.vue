@@ -479,6 +479,7 @@
           type="button"
           class="btn btn-ghost btn-md gap-1.5 font-normal text-base-content/80 hover:text-base-content"
           :title="t('common.settings')"
+          data-onboarding-anchor="settings-entry"
           @click="emit('openSettings')"
         >
           <AppIcon name="settings" class="h-4 w-4" />

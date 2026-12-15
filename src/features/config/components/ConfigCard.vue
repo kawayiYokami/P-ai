@@ -8,7 +8,7 @@
     v-if="title || $slots.title || $slots.actions"
     class="pai-theme-config space-y-1.5"
   >
-    <header class="flex items-center justify-between gap-3 px-3">
+    <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3">
       <slot name="title">
         <h3 v-if="title" class="text-sm font-semibold text-base-content/75">{{ title }}</h3>
         <div v-else />

@@ -3716,5 +3716,104 @@
     "needModelToTest": "測試前請先填寫模型名稱",
     "resetDefault": "恢復預設",
     "switchToAdvanced": "完整設定"
+  },
+  "onboarding": {
+    "ariaLabel": "首次啟動向導",
+    "devEntry": {
+      "label": "開啟首次啟動向導（開發）"
+    },
+    "steps": {
+      "progress": "第 {current} / {total} 步",
+      "language": {
+        "title": "選擇介面語言",
+        "description": "選好後介面文案會立刻切換，之後也可以在設定裡修改。"
+      },
+      "theme": {
+        "title": "選擇明暗配色",
+        "description": "只調整淺色、深色或跟隨系統，不改變你既有的主題外觀。"
+      },
+      "names": {
+        "title": "怎麼稱呼彼此",
+        "description": "可以現在就定下來，留空會使用預設稱呼。"
+      },
+      "models": {
+        "title": "連接你的模型",
+        "description": "填寫一個可用的文字模型。快速模型用於輕量任務，預設模型用於日常對話。"
+      },
+      "memory": {
+        "title": "要讓我記住事情嗎？",
+        "description": "記憶會保存你的偏好和重要資訊，之後可以隨時在設定裡調整。"
+      }
+    },
+    "theme": {
+      "light": "淺色",
+      "dark": "深色",
+      "auto": "跟隨系統"
+    },
+    "names": {
+      "assistantLabel": "主助理的稱呼",
+      "assistantHint": "預設叫 Pai，之後可以隨時修改。",
+      "assistantPlaceholder": "Pai",
+      "userLabel": "你的稱呼",
+      "userHint": "對話裡會顯示這個名字，留空時使用「使用者」。"
+    },
+    "memory": {
+      "enabledTitle": "擁有完整記憶能力",
+      "enabledDescription": "自動記住重要資訊，並在需要時回憶起來。",
+      "disabledTitle": "不需要記憶",
+      "disabledDescription": "只關閉預設主助理的記憶能力；既有記憶不會刪除，其他自建人格保持原設定。"
+    },
+    "actions": {
+      "back": "上一步",
+      "next": "下一步",
+      "initialize": "完成初始化",
+      "initializing": "正在初始化…"
+    },
+    "errors": {
+      "modelIncomplete": "請先填寫 base_url、API Key、快速模型和預設模型。",
+      "noUsableModel": "儲存後仍沒有可用的聊天模型，請檢查填寫內容。",
+      "refreshFailed": "設定已儲存，但刷新介面失敗，請重試。",
+      "saveFailed": "初始化失敗：{error}"
+    },
+    "choices": {
+      "title": "準備好了，想怎麼開始？",
+      "description": "模型和基礎設定已經生效，接下來按自己的節奏來。",
+      "guide": "我是新手，我想看看教學",
+      "guideHint": "先快速認識介面上的關鍵入口。",
+      "expert": "我是專家，我想看看進階設定",
+      "expertHint": "開啟設定視窗歡迎頁，繼續設定其他選項。",
+      "chat": "我很急，我想直接開始對話",
+      "chatHint": "關閉引導，立刻開始使用。"
+    },
+    "guide": {
+      "title": "快速認識介面",
+      "close": "知道了",
+      "sidebar": {
+        "title": "展開側邊欄",
+        "body": "這裡可以查看所有會話、切換左側面板；底部還有設定入口。"
+      },
+      "rightPanel": {
+        "title": "右側面板與磁貼牆",
+        "body": "開啟右側面板可以查看首頁磁貼牆、檔案與執行概覽。"
+      },
+      "composer": {
+        "title": "輸入區與模型切換",
+        "body": "在這裡輸入訊息；輸入區一帶也可以切換目前會話使用的模型。"
+      },
+      "team": {
+        "title": "組隊協作",
+        "body": "工具列的隊友入口可以查看隊伍成員並開啟成員會話，也能從右側面板進入。"
+      },
+      "teamFallback": {
+        "body": "隊伍入口在右側面板的快捷入口裡；開啟右側面板後即可查看隊員和管理協作。"
+      },
+      "settings": {
+        "title": "設定入口",
+        "body": "左側欄底部開啟設定，可以繼續調整模型、人格、記憶與介面外觀。"
+      },
+      "settingsFallback": {
+        "body": "設定入口在左側欄底部；先展開側邊欄就能看到。"
+      }
+    }
   }
 }
