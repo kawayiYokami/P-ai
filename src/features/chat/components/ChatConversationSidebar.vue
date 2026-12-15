@@ -515,134 +515,210 @@
         </div>
       </div>
     </div>
-    <dialog ref="batchArchiveDialogRef" class="modal" @close="closeBatchArchiveCard" @cancel.prevent="closeBatchArchiveCard">
-      <div class="modal-box flex h-[min(88vh,44rem)] w-[min(94vw,64rem)] max-w-none flex-col overflow-hidden p-0">
-        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
-          <h3 class="text-base font-semibold">{{ t("chat.batchArchive.title") }}</h3>
-        </div>
-        <div class="flex min-h-0 flex-1 flex-col bg-base-200/35 px-5 py-4">
-          <section class="shrink-0">
-            <div class="text-sm font-semibold">{{ t("chat.batchArchive.conditionTitle") }}</div>
-            <div class="mt-3 grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
-              <div class="space-y-2">
-                <label class="block text-sm font-medium" for="batch-archive-days">
-                  {{ t("chat.batchArchive.daysLabel") }}
-                </label>
-                <div class="flex items-center gap-2">
-                  <input
-                    id="batch-archive-days"
-                    v-model.number="batchArchiveDays"
-                    type="number"
-                    min="1"
-                    step="1"
-                    class="input input-bordered w-28"
-                  />
-                  <span class="text-sm text-base-content/70">{{ t("chat.batchArchive.daysSuffix") }}</span>
+    <DialogRoot :open="batchArchiveCardOpen" @update:open="handleBatchArchiveOpenChange">
+      <DialogPortal>
+        <DialogOverlay class="fixed inset-0 z-[70] bg-neutral/40 backdrop-blur-[1px]" />
+        <DialogContent
+          class="fixed left-1/2 top-1/2 z-[80] flex h-[min(88vh,44rem)] w-[min(94vw,64rem)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-2xl outline-none"
+        >
+          <DialogTitle class="sr-only">{{ t("chat.batchArchive.title") }}</DialogTitle>
+          <DialogDescription class="sr-only">{{ t("chat.batchArchive.description") }}</DialogDescription>
+          <div class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-5 py-4">
+            <h3 class="text-base font-semibold">{{ t("chat.batchArchive.title") }}</h3>
+          </div>
+          <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden bg-base-200/35 px-5 py-4">
+            <section class="shrink-0 space-y-3">
+              <div class="text-sm font-semibold">{{ t("chat.batchArchive.conditionTitle") }}</div>
+              <div class="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.8fr)]">
+                <div class="space-y-1.5">
+                  <label class="block text-sm font-medium" for="batch-archive-days">
+                    {{ t("chat.batchArchive.daysLabel") }}
+                  </label>
+                  <div class="flex items-center gap-2">
+                    <NumberFieldRoot
+                      v-model="batchArchiveDays"
+                      :min="1"
+                      :step="1"
+                      :format-options="{ useGrouping: false }"
+                      class="join"
+                    >
+                      <NumberFieldDecrement
+                        class="btn btn-ghost btn-sm join-item h-8 min-h-8 w-8 min-w-8 px-0"
+                        :aria-label="t('chat.batchArchive.decreaseDays')"
+                      >
+                        <AppIcon name="minus" class="size-4" />
+                      </NumberFieldDecrement>
+                      <NumberFieldInput
+                        id="batch-archive-days"
+                        class="input input-bordered input-sm join-item h-8 w-20 text-center tabular-nums"
+                      />
+                      <NumberFieldIncrement
+                        class="btn btn-ghost btn-sm join-item h-8 min-h-8 w-8 min-w-8 px-0"
+                        :aria-label="t('chat.batchArchive.increaseDays')"
+                      >
+                        <AppIcon name="plus" class="size-4" />
+                      </NumberFieldIncrement>
+                    </NumberFieldRoot>
+                    <span class="text-sm text-base-content/70">{{ t("chat.batchArchive.daysSuffix") }}</span>
+                  </div>
+                </div>
+                <div class="space-y-1.5">
+                  <label class="block text-sm font-medium" for="batch-archive-model">
+                    {{ t("chat.batchArchive.modelLabel") }}
+                  </label>
+                  <SelectRoot v-model="batchArchiveSelectedModelId">
+                    <SelectTrigger
+                      id="batch-archive-model"
+                      class="select select-bordered w-full bg-none"
+                    >
+                      <SelectValue :placeholder="t('chat.batchArchive.modelPlaceholder')" />
+                      <SelectIcon class="pointer-events-none">
+                        <AppIcon name="chevron-down" class="size-4 shrink-0 opacity-60" />
+                      </SelectIcon>
+                    </SelectTrigger>
+                    <SelectPortal>
+                      <SelectContent
+                        position="popper"
+                        :side-offset="4"
+                        class="z-[1300] max-h-[min(24rem,60vh)] w-[var(--reka-select-trigger-width)] overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl"
+                      >
+                        <SelectViewport class="p-1">
+                          <SelectItem
+                            v-for="option in batchArchiveModelOptions"
+                            :key="option.id"
+                            :value="option.id"
+                            class="relative flex cursor-pointer select-none items-center rounded-field py-1.5 pl-8 pr-3 text-sm outline-none data-[highlighted]:bg-base-200"
+                          >
+                            <SelectItemIndicator class="absolute left-2 inline-flex items-center">
+                              <AppIcon name="check" class="size-4" />
+                            </SelectItemIndicator>
+                            <SelectItemText class="truncate">{{ option.label }}</SelectItemText>
+                          </SelectItem>
+                        </SelectViewport>
+                      </SelectContent>
+                    </SelectPortal>
+                  </SelectRoot>
                 </div>
               </div>
-              <div class="space-y-2">
-                <label class="block text-sm font-medium" for="batch-archive-model">
-                  {{ t("chat.batchArchive.modelLabel") }}
-                </label>
-                <ApiConfigPicker
-                  id="batch-archive-model"
-                  v-model="batchArchiveSelectedModelId"
-                  :api-providers="apiProviders"
+              <div class="flex items-start gap-3 px-1 py-1">
+                <CheckboxRoot
+                  id="batch-archive-keep-one"
+                  v-model="batchArchiveKeepOnePerWorkspace"
+                  class="checkbox checkbox-sm mt-0.5"
                 />
+                <label for="batch-archive-keep-one" class="min-w-0 flex-1 cursor-pointer select-none space-y-1 text-sm">
+                  <span class="block font-medium leading-5">{{ t("chat.batchArchive.keepOnePerWorkspace") }}</span>
+                  <span class="block text-xs leading-5 text-base-content/65">{{ t("chat.batchArchive.keepOnePerWorkspaceHint") }}</span>
+                </label>
               </div>
-            </div>
-            <label class="mt-4 flex items-start gap-3 px-1 py-1">
-              <input
-                v-model="batchArchiveKeepOnePerWorkspace"
-                type="checkbox"
-                class="checkbox checkbox-sm mt-0.5"
-              />
-              <div class="min-w-0 space-y-1 text-sm">
-                <div class="font-medium leading-5">{{ t("chat.batchArchive.keepOnePerWorkspace") }}</div>
-                <div class="text-xs leading-5 text-base-content/65">{{ t("chat.batchArchive.keepOnePerWorkspaceHint") }}</div>
-              </div>
-            </label>
-          </section>
+            </section>
 
-          <section v-if="batchArchiveCardOpen" class="mt-5 flex min-h-0 flex-1 flex-col">
-            <div class="flex items-center justify-between gap-3">
-              <div class="text-sm font-semibold">
-                {{ t("chat.batchArchive.previewTitle", { count: batchArchiveCandidateConversations.length }) }}
+            <section v-if="batchArchiveCardOpen" class="flex min-h-0 flex-1 flex-col">
+              <div class="flex items-center justify-between gap-3">
+                <div class="text-sm font-semibold">
+                  {{ t("chat.batchArchive.previewTitle", { count: batchArchiveCandidateConversations.length }) }}
+                </div>
               </div>
+              <div v-if="batchArchiveCandidateConversations.length === 0" class="mt-3 px-1 py-4 text-sm text-base-content/60">
+                {{ t("chat.batchArchive.empty") }}
+              </div>
+              <div v-else class="mt-3 min-h-0 flex-1 overflow-hidden rounded-box border border-base-300 bg-base-100">
+                <OverlayScrollArea class="h-full" scroller-class="h-full">
+                  <div class="divide-y divide-base-200/70">
+                    <article
+                      v-for="item in batchArchiveCandidateConversations"
+                      :key="item.conversationId"
+                      class="flex items-center gap-3 px-3 py-2 transition-colors hover:bg-base-200/50"
+                    >
+                      <CheckboxRoot
+                        :model-value="isBatchArchiveConversationSelected(item)"
+                        class="checkbox checkbox-sm shrink-0"
+                        :aria-label="conversationDisplayTitle(item)"
+                        @update:model-value="(value) => toggleBatchArchiveConversation(item, value === true)"
+                      />
+                      <AppIcon name="archive" class="size-4 shrink-0 text-base-content/55" />
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate text-sm font-medium">{{ conversationDisplayTitle(item) }}</div>
+                      </div>
+                      <div class="badge badge-sm max-w-28 shrink-0 truncate border-0 bg-base-200 text-base-content/70">
+                        {{ conversationWorkspaceLabel(item) }}
+                      </div>
+                      <div class="w-24 shrink-0 text-right text-xs text-base-content/65">
+                        {{ t("chat.batchArchive.olderThanDays", { count: conversationAgeDays(item) }) }}
+                      </div>
+                      <div class="w-12 shrink-0 text-right text-xs text-base-content/60">
+                        {{ formatConversationTime(item.updatedAt) }}
+                      </div>
+                    </article>
+                  </div>
+                </OverlayScrollArea>
+              </div>
+            </section>
+          </div>
+          <div class="flex shrink-0 items-center justify-between gap-3 border-t border-base-300 px-5 py-4">
+            <div class="flex items-center gap-2">
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="batchArchiveCandidateConversations.length === 0" @click="selectAllBatchArchiveCandidates">
+                {{ t("chat.batchArchive.selectAll") }}
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" :disabled="batchArchiveSelectedConversationIds.size === 0" @click="clearBatchArchiveSelection">
+                {{ t("chat.batchArchive.selectNone") }}
+              </button>
+              <span class="text-xs text-base-content/60">
+                {{ t("chat.batchArchive.selectedCount", { count: batchArchiveSelectedConversationIds.size }) }}
+              </span>
             </div>
-            <div v-if="batchArchiveCandidateConversations.length === 0" class="mt-3 px-1 py-4 text-sm text-base-content/60">
-              {{ t("chat.batchArchive.empty") }}
-            </div>
-            <div v-else class="mt-3 min-h-0 flex-1 space-y-2 overflow-auto pr-1">
-              <article
-                v-for="item in batchArchiveCandidateConversations"
-                :key="item.conversationId"
-                class="flex items-center gap-3 rounded-lg border border-base-300 bg-base-100 px-3 py-2"
+            <div class="flex items-center gap-2">
+              <button type="button" class="btn btn-ghost btn-sm" @click="closeBatchArchiveCard">
+                {{ t("common.cancel") }}
+              </button>
+              <button
+                type="button"
+                class="btn btn-primary btn-sm"
+                :disabled="batchArchiveStartDisabled"
+                @click="submitBatchArchive"
               >
-                <input
-                  type="checkbox"
-                  class="checkbox checkbox-sm shrink-0"
-                  :checked="isBatchArchiveConversationSelected(item)"
-                  @change="toggleBatchArchiveConversation(item, ($event.target as HTMLInputElement).checked)"
-                />
-                <AppIcon name="archive" class="h-4 w-4 shrink-0 text-base-content/55" />
-                <div class="min-w-0 flex-1">
-                  <div class="truncate text-sm font-medium">{{ conversationDisplayTitle(item) }}</div>
-                </div>
-                <div class="badge badge-ghost max-w-28 shrink-0 truncate">
-                  {{ conversationWorkspaceLabel(item) }}
-                </div>
-                <div class="w-24 shrink-0 text-right text-xs text-base-content/65">
-                  {{ t("chat.batchArchive.olderThanDays", { count: conversationAgeDays(item) }) }}
-                </div>
-                <div class="w-12 shrink-0 text-right text-xs text-base-content/60">
-                  {{ formatConversationTime(item.updatedAt) }}
-                </div>
-              </article>
+                <AppLoading v-if="batchArchiveSubmitting" size="xs" />
+                {{ t("chat.batchArchive.startArchive") }}
+              </button>
             </div>
-          </section>
-        </div>
-        <div class="flex shrink-0 items-center justify-between gap-3 border-t border-base-300 px-5 py-4">
-          <div class="flex items-center gap-2">
-            <button type="button" class="btn btn-ghost btn-sm" :disabled="batchArchiveCandidateConversations.length === 0" @click="selectAllBatchArchiveCandidates">
-              {{ t("chat.batchArchive.selectAll") }}
-            </button>
-            <button type="button" class="btn btn-ghost btn-sm" :disabled="batchArchiveSelectedConversationIds.size === 0" @click="clearBatchArchiveSelection">
-              {{ t("chat.batchArchive.selectNone") }}
-            </button>
-            <span class="text-xs text-base-content/60">
-              {{ t("chat.batchArchive.selectedCount", { count: batchArchiveSelectedConversationIds.size }) }}
-            </span>
           </div>
-          <div class="flex items-center gap-2">
-            <button type="button" class="btn btn-sm" @click="closeBatchArchiveCard">
-              {{ t("common.cancel") }}
-            </button>
-            <button
-              type="button"
-              class="btn btn-primary btn-sm"
-              :disabled="batchArchiveStartDisabled"
-              @click="submitBatchArchive"
-            >
-              <AppLoading v-if="batchArchiveSubmitting" size="xs" />
-              {{ t("chat.batchArchive.startArchive") }}
-            </button>
-          </div>
-        </div>
-      </div>
-      <form method="dialog" class="modal-backdrop">
-        <button @click.prevent="closeBatchArchiveCard">close</button>
-      </form>
-    </dialog>
+        </DialogContent>
+      </DialogPortal>
+    </DialogRoot>
   </aside>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import {
+  CheckboxRoot,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+  NumberFieldDecrement,
+  NumberFieldIncrement,
+  NumberFieldInput,
+  NumberFieldRoot,
+  SelectContent,
+  SelectIcon,
+  SelectItem,
+  SelectItemIndicator,
+  SelectItemText,
+  SelectPortal,
+  SelectRoot,
+  SelectTrigger,
+  SelectValue,
+  SelectViewport,
+} from "reka-ui";
 import { buildSelectionApiConfigs } from "../../config/utils/api-config-selection-tree";
+import { formatApiConfigOptionLabel } from "../../config/utils/api-config-display";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
+import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import CollapsibleGroup from "./CollapsibleGroup.vue";
 import ChatConversationItem from "./ChatConversationItem.vue";
@@ -651,7 +727,6 @@ import type { TimerEntry } from "../utils/timer-entry";
 import { invokeTauri } from "../../../services/tauri-api";
 import { usePipelineStatus } from "../../shell/composables/use-pipeline-status";
 import { useAppTheme } from "../../shell/composables/use-app-theme";
-import ApiConfigPicker from "../../config/components/ApiConfigPicker.vue";
 import { formatConversationListTime } from "../utils/conversation-time";
 import {
   conversationLastUsedMs,
@@ -876,20 +951,13 @@ function selectConversationGrouping(value: ConversationSectionGrouping, closeMen
   groupingMenuOpen.value = false;
   closeMenu?.();
 }
-const batchArchiveDialogRef = ref<HTMLDialogElement | null>(null);
 const batchArchiveCardOpen = ref(false);
 
-function syncBatchArchiveDialog() {
-  const d = batchArchiveDialogRef.value;
-  if (!d) return;
-  if (batchArchiveCardOpen.value) {
-    if (!d.open) d.showModal();
-  } else if (d.open) d.close();
+function handleBatchArchiveOpenChange(open: boolean) {
+  if (!open) closeBatchArchiveCard();
 }
 
-watch(batchArchiveCardOpen, syncBatchArchiveDialog);
-watch(batchArchiveDialogRef, syncBatchArchiveDialog);
-const batchArchiveDays = ref(30);
+const batchArchiveDays = ref<number | undefined>(30);
 const batchArchiveKeepOnePerWorkspace = ref(true);
 const batchArchiveSelectedModelId = ref("");
 const batchArchiveSelectedConversationIds = ref<Set<string>>(new Set());
@@ -1052,9 +1120,12 @@ const rawContactSections = computed<ConversationSection[]>(() => {
 // 批量归档的可选模型与选择器同一份来源：嵌套配置按文本口径摊平
 const batchArchiveApiConfigs = computed(() => buildSelectionApiConfigs(props.apiProviders, "text"));
 
-const batchArchiveModelOptions = computed<Array<{ id: string }>>(() =>
+const batchArchiveModelOptions = computed<Array<{ id: string; label: string }>>(() =>
   batchArchiveApiConfigs.value
-    .map((item) => ({ id: String(item.id || "").trim() }))
+    .map((item) => ({
+      id: String(item.id || "").trim(),
+      label: formatApiConfigOptionLabel(item, t),
+    }))
     .filter((item) => !!item.id),
 );
 
