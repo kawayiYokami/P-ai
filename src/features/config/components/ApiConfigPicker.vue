@@ -1,50 +1,49 @@
 <template>
-  <PaiDropdown
-    ref="dropdownRef"
-    v-model="dropdownOpen"
-    :disabled="triggerDisabled"
-    teleport
-    :teleport-to="teleportTarget"
-    :theme="props.theme"
-    :sheet="mobileTouchViewport"
-    :match-trigger-width="false"
-    :max-height="448"
-    panel-class="flex flex-col transition-[height] duration-200 ease-out motion-reduce:transition-none"
-    root-class="min-w-0 max-w-[90vw]"
-    :panel-style="panelExtraStyle"
-    v-bind="$attrs"
-  >
-    <template #trigger="{ toggle }">
-      <button
-        ref="triggerButtonRef"
-        type="button"
-        :class="variant === 'field'
-          ? ['select select-bordered bg-none flex w-full items-center justify-between gap-2 pr-3 text-left', size === 'sm' ? 'select-sm' : '']
-          : 'btn btn-sm h-8 min-h-8 w-full min-w-0 justify-start rounded-md text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
-        :disabled="triggerDisabled"
-        :title="selectedModelTitle"
-        @pointerdown.prevent
-        @mousedown.prevent
-        @click="handleTriggerClick(toggle)"
-      >
-        <span
+  <div class="relative min-w-0 max-w-[90vw]" v-bind="$attrs">
+    <PopoverRoot v-model:open="dropdownOpen">
+      <PopoverTrigger as-child>
+        <button
+          type="button"
           :class="variant === 'field'
-            ? ['min-w-0 flex-1 truncate', selectedModelName ? '' : 'text-base-content/50']
-            : 'min-w-0 truncate'"
+            ? ['select select-bordered bg-none flex w-full items-center justify-between gap-2 pr-3 text-left', size === 'sm' ? 'select-sm' : '']
+            : 'btn btn-sm h-8 min-h-8 w-full min-w-0 justify-start rounded-md text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
+          :disabled="triggerDisabled"
+          :title="selectedModelTitle"
+          @pointerdown.prevent
+          @mousedown.prevent
         >
-          {{ triggerLabel }}
-        </span>
-        <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap">· {{ triggerEffort }}</span>
-        <AppIcon
-          name="chevron-down"
-          :class="['h-3 w-3 shrink-0 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
-        />
-      </button>
-    </template>
-    <div
-      class="flex min-h-0 flex-1 flex-col overflow-hidden"
-      :class="mobileTouchViewport ? 'max-h-[65vh]' : ''"
-    >
+          <span
+            :class="variant === 'field'
+              ? ['min-w-0 flex-1 truncate', selectedModelName ? '' : 'text-base-content/50']
+              : 'min-w-0 truncate'"
+          >
+            {{ triggerLabel }}
+          </span>
+          <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap">· {{ triggerEffort }}</span>
+          <AppIcon
+            name="chevron-down"
+            :class="['h-3 w-3 shrink-0 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
+          />
+        </button>
+      </PopoverTrigger>
+      <PopoverPortal>
+        <PopoverContent
+          side="bottom"
+          align="start"
+          :side-offset="8"
+          :collision-padding="12"
+          :avoid-collisions="true"
+          :class="panelClasses"
+          :style="panelExtraStyle"
+          :data-theme="teleportTheme"
+          @open-auto-focus.prevent
+          @close-auto-focus.prevent
+        >
+          <div
+            ref="panelBodyRef"
+            class="flex min-h-0 flex-1 flex-col overflow-hidden"
+            :class="mobileTouchViewport ? 'max-h-[65vh]' : ''"
+          >
           <div v-if="showSearchBar" class="shrink-0 border-b border-base-300/40 px-2.5 py-2">
             <label class="input input-bordered input-xs flex h-7 w-full items-center gap-1.5">
               <AppIcon name="search" class="size-4 shrink-0 text-base-content/45" />
@@ -129,10 +128,22 @@
               @select="handleEffortSelect"
             />
           </div>
-        </div>
-  </PaiDropdown>
-  <div
-    v-if="dropdownOpen && !disabled && effortHintOpen"
+          </div>
+        </PopoverContent>
+      </PopoverPortal>
+    </PopoverRoot>
+    <Teleport to="body">
+      <Transition name="pai-config-picker-mask">
+        <div
+          v-if="mobileTouchViewport && dropdownOpen"
+          class="fixed inset-0 z-[1190] bg-black/40"
+          :data-theme="teleportTheme"
+          @click="dropdownOpen = false"
+        ></div>
+      </Transition>
+    </Teleport>
+    <div
+      v-if="dropdownOpen && !disabled && effortHintOpen"
       class="pointer-events-none fixed z-[1250] max-w-56 rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-relaxed text-base-content shadow-lg"
       :data-theme="teleportTheme"
       :style="effortHintStyle"
@@ -140,13 +151,14 @@
     >
       {{ t("config.api.reasoningEffortHint") }}
     </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import ApiConfigSelectionMenu from "./ApiConfigSelectionMenu.vue";
 import ChatModelEffortAdjuster from "./ChatModelEffortAdjuster.vue";
@@ -202,8 +214,7 @@ const effortHintStyle = ref<Record<string, string>>({});
 const effortHintButtonRef = ref<HTMLButtonElement | null>(null);
 const animatedHeight = ref<string | null>(null);
 let heightAnimTimer: ReturnType<typeof setTimeout> | null = null;
-const dropdownRef = ref<InstanceType<typeof PaiDropdown> | null>(null);
-const triggerButtonRef = ref<HTMLButtonElement | null>(null);
+const panelBodyRef = ref<HTMLElement | null>(null);
 const scrollAreaRef = ref<InstanceType<typeof OverlayScrollArea> | null>(null);
 /** 手机窄屏触摸端：下拉改为底部上拉抽屉，跳过浮层定位 */
 const mobileTouchViewport = ref(isMobileTouchViewport());
@@ -211,35 +222,37 @@ const mobileTouchViewport = ref(isMobileTouchViewport());
 function syncMobileTouchViewport() {
   mobileTouchViewport.value = isMobileTouchViewport();
 }
+/** 面板 DOM：slot 内容的直接父节点就是 PopoverContent 的根元素 */
+function getPanelElement(): HTMLElement | null {
+  return panelBodyRef.value?.parentElement ?? null;
+}
+
+const panelClasses = computed(() => mobileTouchViewport.value
+  ? [
+      "pai-config-picker-sheet z-[1200] flex flex-col overflow-hidden rounded-t-[20px] border border-base-300/80 bg-base-100/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-base-content shadow-2xl backdrop-blur-md",
+    ]
+  : [
+      "pai-config-picker-panel z-[1300] flex flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl transition-[height] duration-200 ease-out motion-reduce:transition-none",
+    ]);
+
 /**
  * 宽度只受可用空间约束：至少与触发器同宽，理想 20rem；第二档展开到最大可用高度。
- * 定位与可用空间变量由 PaiDropdown（floating-ui）提供，这里只按变量覆盖尺寸。
+ * 可用空间由 reka Popover 的 popper 中间件写进 CSS 变量，这里只按变量覆盖尺寸。
  */
 const panelExtraStyle = computed<Record<string, string>>(() => {
   if (mobileTouchViewport.value) return {};
   return {
-    width: "max(var(--pai-dropdown-anchor-width), min(20rem, var(--pai-dropdown-available-width)))",
+    width: "max(var(--reka-popover-trigger-width), min(20rem, var(--reka-popover-content-available-width)))",
+    maxWidth: "var(--reka-popover-content-available-width)",
     minHeight: "min(6rem, calc(100vh - 1.5rem))",
+    maxHeight: "min(448px, var(--reka-popover-content-available-height))",
     ...(animatedHeight.value
       ? { height: animatedHeight.value }
       : !isCompactTier.value && hasOtherProviders.value
-        ? { height: "min(28rem, var(--pai-dropdown-available-height))" }
+        ? { height: "min(28rem, var(--reka-popover-content-available-height))" }
         : {}),
   };
 });
-
-/**
- * Teleport 目标：
- * 只有 showModal() 打开的顶层模态框才位于浏览器 top layer，必须挂进该 dialog 才能不被遮挡；
- * 非 top-layer（如 :open）或普通页面统一挂 body，避免被 dialog 上的 transform/backdrop-filter 截断 fixed 定位。
- */
-const teleportTarget = ref<string | HTMLElement>("body");
-
-function resolveTeleportTarget() {
-  const trigger = triggerButtonRef.value;
-  const dialog = (trigger?.closest?.("dialog") as HTMLDialogElement | null) ?? null;
-  teleportTarget.value = dialog?.matches?.(":modal") ? dialog : "body";
-}
 
 /** 可选模型项：由嵌套配置按能力口径摊平，等级记忆与调档条都吃这一份。 */
 const selectionItems = computed<ApiConfigItem[]>(() =>
@@ -388,12 +401,12 @@ const displayedTree = computed(() => {
 
 async function expandToAllTier() {
   if (expandedAllProviders.value || !hasOtherProviders.value) return;
-  const panel = dropdownRef.value?.panelElement() ?? null;
+  const panel = getPanelElement();
   const reducedMotion = typeof window !== "undefined"
     && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   if (!panel || mobileTouchViewport.value || reducedMotion) {
     expandedAllProviders.value = true;
-    void refreshPosition();
+    syncScrollArea();
     return;
   }
   if (heightAnimTimer) {
@@ -409,19 +422,19 @@ async function expandToAllTier() {
   const targetHeight = Number.isFinite(maxCssHeight) && maxCssHeight > 0 ? maxCssHeight : startHeight;
   if (Math.abs(targetHeight - startHeight) < 2) {
     animatedHeight.value = null;
-    void refreshPosition();
+    syncScrollArea();
     return;
   }
   void panel.offsetHeight;
   requestAnimationFrame(() => {
     if (!expandedAllProviders.value || !dropdownOpen.value) return;
     animatedHeight.value = `${Math.round(targetHeight)}px`;
-    void refreshPosition();
+    syncScrollArea();
   });
   heightAnimTimer = setTimeout(() => {
     animatedHeight.value = null;
     heightAnimTimer = null;
-    void refreshPosition();
+    syncScrollArea();
   }, 220);
 }
 
@@ -450,17 +463,7 @@ function toggleEffortHint() {
   }
 }
 
-function handleTriggerClick(toggle: () => void) {
-  if (triggerDisabled.value) return;
-  resolveTeleportTarget();
-  effortHintOpen.value = false;
-  toggle();
-}
-
-async function refreshPosition() {
-  if (!dropdownOpen.value || mobileTouchViewport.value) return;
-  await nextTick();
-  await dropdownRef.value?.refreshPosition();
+function syncScrollArea() {
   scrollAreaRef.value?.updateThumb();
 }
 
@@ -469,8 +472,9 @@ watch(dropdownOpen, (open) => {
     searchQuery.value = "";
     expandedAllProviders.value = false;
     animatedHeight.value = null;
+    effortHintOpen.value = false;
     void nextTick(() => {
-      void refreshPosition();
+      syncScrollArea();
     });
   } else {
     effortHintOpen.value = false;
@@ -527,3 +531,58 @@ function handleSelect(id: string) {
   emit("update:modelValue", effectiveId);
 }
 </script>
+
+<style>
+/* 手机底部上拉抽屉：reka 的 popper 包装层仍按触发器定位，这里整层改成贴底全宽 */
+[data-reka-popper-content-wrapper]:has(> .pai-config-picker-sheet) {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: auto !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  min-width: 0 !important;
+  transform: none !important;
+}
+
+.pai-config-picker-panel[data-state="open"] {
+  animation: pai-config-picker-fade 0.2s ease;
+}
+.pai-config-picker-sheet[data-state="open"] {
+  animation: pai-config-picker-up 0.22s ease-out;
+}
+.pai-config-picker-mask-enter-active,
+.pai-config-picker-mask-leave-active {
+  transition: opacity 0.2s ease;
+}
+.pai-config-picker-mask-enter-from,
+.pai-config-picker-mask-leave-to {
+  opacity: 0;
+}
+@keyframes pai-config-picker-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes pai-config-picker-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pai-config-picker-panel[data-state="open"],
+  .pai-config-picker-sheet[data-state="open"] {
+    animation: none;
+  }
+  .pai-config-picker-mask-enter-active,
+  .pai-config-picker-mask-leave-active {
+    transition: none;
+  }
+}
+</style>

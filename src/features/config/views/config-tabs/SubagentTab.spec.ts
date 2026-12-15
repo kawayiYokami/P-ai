@@ -173,6 +173,8 @@ describe("子智能体设置页", () => {
     expect(textOf(trigger)).toContain("跟随会话");
 
     trigger!.click();
+    // reka PopoverContent 内部是异步组件，多等一轮宏任务让面板挂载
+    await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
     const quick = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
       (button) => textOf(button) === "快速",

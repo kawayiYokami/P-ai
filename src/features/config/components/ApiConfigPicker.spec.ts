@@ -54,6 +54,14 @@ const PROVIDERS: ApiProviderConfigItem[] = [
 ];
 
 describe("ApiConfigPicker 两档高度菜单", () => {
+  // reka PopoverContent 内部是异步组件，点击后要等模块解析完才会挂载面板
+  const settle = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTick();
+  };
+
   it("第一档只展示当前供应商并显示上下箭头，点击箭头或滚动后展开全部供应商，重开恢复第一档", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
@@ -71,8 +79,7 @@ describe("ApiConfigPicker 两档高度菜单", () => {
 
     const trigger = host.querySelector("button")!;
     trigger.click();
-    await nextTick();
-    await nextTick();
+    await settle();
 
     let bodyText = document.body.textContent || "";
     expect(bodyText).toContain("Anthropic");
@@ -87,8 +94,7 @@ describe("ApiConfigPicker 两档高度菜单", () => {
 
     // 点击底部箭头：切到第二档，全部供应商出现，上下箭头消失
     nextBtn!.click();
-    await nextTick();
-    await nextTick();
+    await settle();
 
     bodyText = document.body.textContent || "";
     expect(bodyText).toContain("OpenAI");
@@ -101,8 +107,7 @@ describe("ApiConfigPicker 两档高度菜单", () => {
     trigger.click();
     await nextTick();
     trigger.click();
-    await nextTick();
-    await nextTick();
+    await settle();
 
     bodyText = document.body.textContent || "";
     expect(bodyText).toContain("Anthropic");
@@ -140,16 +145,14 @@ describe("ApiConfigPicker 两档高度菜单", () => {
 
     const trigger = host.querySelector("button")!;
     trigger.click();
-    await nextTick();
-    await nextTick();
+    await settle();
 
     // 第一档未展开前，即使总模型 11 个也不显示搜索框
     expect(document.body.querySelector('input[type="text"]')).toBeNull();
 
     // 展开到第二档后，总模型 > 10，搜索框出现
     (document.body.querySelector("[data-picker-expand-prev]") as HTMLButtonElement).click();
-    await nextTick();
-    await nextTick();
+    await settle();
     expect(document.body.querySelector('input[type="text"]')).not.toBeNull();
 
     app.unmount();
@@ -184,11 +187,9 @@ describe("ApiConfigPicker 两档高度菜单", () => {
 
     const trigger = host.querySelector("button")!;
     trigger.click();
-    await nextTick();
-    await nextTick();
+    await settle();
     (document.body.querySelector("[data-picker-expand-prev]") as HTMLButtonElement).click();
-    await nextTick();
-    await nextTick();
+    await settle();
 
     const search = document.body.querySelector('input[type="text"]') as HTMLInputElement;
     expect(search).not.toBeNull();

@@ -164,6 +164,8 @@ async function mountCard(
       // 面板已经开着时不要再点触发器：那一下是切换，会把它关掉
       if (!document.querySelector("ul.menu")) {
         trigger.click();
+        // reka PopoverContent 内部是异步组件，多等一轮宏任务让面板挂载
+        await new Promise((resolve) => setTimeout(resolve, 0));
         await nextTick();
         await nextTick();
       }
