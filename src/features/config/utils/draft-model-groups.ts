@@ -1,7 +1,8 @@
 import type { ApiModelConfigItem, ApiProviderConfigItem } from "../../../types/app";
+import { reasoningEffortsForRequestFormat } from "./api-config-display";
 
 // 草稿模型组：一个模型名就是一条配置，编辑期固定结构；保存时拆回 config.models。
-// 模型没有 id，思考等级是配置自己的列表字段，所以这里不再按等级拆卡。
+// 模型没有 id，思考等级只由请求协议决定，模型自带的 reasoningEfforts 一律忽略。
 export type DraftModelGroup = {
   /** 会话内渲染令牌：模型名会随输入变化，不能拿它做 v-for key 与展开状态。 */
   uid: string;
@@ -25,16 +26,9 @@ export function modelNameOf(model: ApiModelConfigItem | null | undefined): strin
   return String(model?.model || "").trim();
 }
 
-/** 排序并去重思考等级；空列表按「默认」处理。等级是不透明字符串，只 trim、不改写大小写。 */
-export function normalizedReasoningEfforts(model: ApiModelConfigItem | null | undefined): string[] {
-  const raw = Array.isArray(model?.reasoningEfforts) ? model?.reasoningEfforts : [];
-  const unique: string[] = [];
-  for (const item of raw) {
-    const value = String(item || "").trim();
-    if (!value || unique.includes(value)) continue;
-    unique.push(value);
-  }
-  return unique.length > 0 ? unique : ["default"];
+/** 思考等级只由请求协议决定：模型自带的 reasoningEfforts 是旧字段，一律忽略。 */
+function providerReasoningEfforts(provider: ApiProviderConfigItem | null | undefined): string[] {
+  return reasoningEffortsForRequestFormat(provider?.requestFormat);
 }
 
 export const AUTO_CONTEXT_WINDOW_TOKENS = 256_000;
@@ -46,7 +40,7 @@ export function buildDraftGroups(provider: ApiProviderConfigItem | null | undefi
     .filter((model) => !isModelDeprecated(model))
     .map((model) => ({
       uid: createDraftGroupUid(),
-      primary: { ...model, reasoningEfforts: normalizedReasoningEfforts(model) },
+      primary: { ...model, reasoningEfforts: providerReasoningEfforts(provider) },
     }));
 }
 
@@ -70,7 +64,7 @@ export function draftModelsFromGroups(
     }
     nextModels.push({
       ...group.primary,
-      reasoningEfforts: normalizedReasoningEfforts(group.primary),
+      reasoningEfforts: providerReasoningEfforts(provider),
       deprecated: false,
     });
   }

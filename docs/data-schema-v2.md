@@ -91,7 +91,7 @@
 - 图像端点：`供应商id::模型名` 两段（图像没有思考等级）
 - 用量台账 `usage_trail.api_config_id` 只记两段 `供应商::模型名`，不区分等级
 
-思考等级是抽象字符串：`reasoningEfforts` 就是字符串列表，不枚举、不校验、不排序；会话里存了不在列表内的等级也直接使用。缺省时按 `medium` 一档处理。
+思考等级由供应商的 `requestFormat` 决定，模型里的 `reasoningEfforts` 是旧字段，读取时完全忽略并被覆盖为协议全量：codex 为 `low / medium / high / xhigh / max`，语音、嵌入、重排协议只有 `medium`，其余协议为 `none / low / medium / high / xhigh / max`。`default` 档已废弃：旧数据里的 `default` 与两段式引用一律读作 `medium`；`minimal` 档不再支持（旧引用按失配降到最低档）。模型不再对未支持的思考等级报错，因此不再按模型手选等级；会话里存的等级仍然直接透传。
 
 已删除的历史字段：`apiConfigs[].tools`、`apiProviders[].tools`（`ApiToolConfig` 结构体保留，人格侧 `AgentProfile.tools` 仍在用）。旧文件里若还带这些键，读取时忽略。
 

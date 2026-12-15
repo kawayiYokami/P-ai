@@ -483,16 +483,11 @@
     #[test]
     fn resolve_api_config_should_preserve_openai_reasoning_none_for_runtime() {
         let mut cfg = AppConfig::default();
-        let api = cfg
-            .api_configs
-            .iter_mut()
-            .find(|item| item.id == cfg.expert_api_config_id)
-            .expect("default api exists");
-        api.request_format = RequestFormat::OpenAI;
-        api.base_url = "https://api.deepseek.com/v1".to_string();
-        api.api_key = "sk-test".to_string();
-        api.model = "deepseek-v4-pro".to_string();
-        api.reasoning_effort = "none".to_string();
+        let mut provider = test_provider_with_models("p1", &["deepseek-v4-pro"]);
+        provider.api_keys = vec!["sk-test".to_string()];
+        provider.base_url = "https://api.deepseek.com/v1".to_string();
+        cfg.api_providers = vec![provider];
+        cfg.expert_api_config_id = api_endpoint_id("p1", "deepseek-v4-pro", "none");
 
         normalize_app_config(&mut cfg);
 
@@ -591,8 +586,9 @@
         assert_eq!(cfg.api_providers[0].api_keys, vec!["legacy-key".to_string()]);
         assert_eq!(cfg.api_providers[0].models.len(), 1);
         assert_eq!(cfg.api_providers[0].models[0].model, "gpt-4.1".to_string());
-        assert_eq!(cfg.api_configs.len(), 1);
-        assert_eq!(cfg.api_configs[0].id, cfg.expert_api_config_id);
+        assert_eq!(cfg.api_configs.len(), 6, "一个模型按协议派生六档端点");
+        assert_eq!(cfg.api_configs[0].id, "legacy-openai::gpt-4.1::none");
+        assert_eq!(cfg.expert_api_config_id, "legacy-openai::gpt-4.1::medium");
     }
 
     #[test]
@@ -1984,10 +1980,10 @@ maxOutputTokens = 8192
         assert_eq!(provider.key_cursor, 1, "旧 keyCursor 仍读入结构体（只是不再写盘）");
         assert_eq!(provider.cached_model_options, vec!["gpt-4.1".to_string()]);
         assert_eq!(config.mcp_servers.len(), 1, "旧内嵌 mcpServers 仍读入结构体（只是不再写盘）");
-        assert_eq!(config.api_configs.len(), 1, "apiConfigs 读后由 apiProviders 重算");
+        assert_eq!(config.api_configs.len(), 6, "apiConfigs 读后由 apiProviders 按协议派生六档");
         assert_eq!(
-            config.api_configs[0].id, "provider-a::gpt-4.1::medium",
-            "端点 id 是 `供应商::模型名::思考等级`"
+            config.api_configs[0].id, "provider-a::gpt-4.1::none",
+            "端点 id 是 `供应商::模型名::思考等级`，按协议档位序排列"
         );
         assert!(
             !config.api_configs.iter().any(|api| api.id == "legacy-config"),
@@ -2006,7 +2002,7 @@ maxOutputTokens = 8192
         config.api_providers[0].cached_model_options = vec!["model-a".to_string()];
         config.mcp_servers = vec![test_mcp_server_config("embedded-mcp")];
         expand_api_configs_from_providers(&mut config);
-        assert_eq!(config.api_configs.len(), 2, "内存里仍保留派生 apiConfigs");
+        assert_eq!(config.api_configs.len(), 12, "内存里仍保留派生 apiConfigs：两个模型各六档端点");
 
         write_config(&path, &config).expect("write config");
         let text = std::fs::read_to_string(&path).expect("read written config");
@@ -2066,10 +2062,20 @@ maxOutputTokens = 8192
         assert_eq!(
             ids,
             vec![
+                "provider-a::gpt-4.1::none",
+                "provider-a::gpt-4.1::low",
                 "provider-a::gpt-4.1::medium",
-                "provider-a::gpt-4.1-mini::medium"
+                "provider-a::gpt-4.1::high",
+                "provider-a::gpt-4.1::xhigh",
+                "provider-a::gpt-4.1::max",
+                "provider-a::gpt-4.1-mini::none",
+                "provider-a::gpt-4.1-mini::low",
+                "provider-a::gpt-4.1-mini::medium",
+                "provider-a::gpt-4.1-mini::high",
+                "provider-a::gpt-4.1-mini::xhigh",
+                "provider-a::gpt-4.1-mini::max",
             ],
-            "一个模型一档等级就是一个端点"
+            "每个模型按协议派生全量六档端点"
         );
         assert_eq!(config.api_configs[0].name, "Provider A/gpt-4.1");
     }
@@ -3810,7 +3816,15 @@ platform = "feishu"
                 .find(|model| model.model == "grok-4")
                 .expect("grok-4 模型")
                 .reasoning_efforts,
-            vec!["high".to_string()]
+            vec![
+                "none".to_string(),
+                "low".to_string(),
+                "medium".to_string(),
+                "high".to_string(),
+                "xhigh".to_string(),
+                "max".to_string(),
+            ],
+            "模型还在；思考等级读回时按协议派生全量档位"
         );
         assert_eq!(config.image_providers.len(), 1);
         assert_eq!(config.image_providers[0].models.len(), 1);
@@ -3860,9 +3874,10 @@ platform = "feishu"
         );
     }
 
-    /// 配置 JSON 化：同一供应商内同名模型合并成一条（思考等级取并集），引用按各自旧 id 改写。
+    /// 配置 JSON 化：同一供应商内同名模型合并成一条（保留第一条的字段，思考等级不再取并集），
+    /// 引用按各自旧 id 改写，端点按协议派生。
     #[test]
-    fn config_json_should_merge_same_name_models_and_keep_both_efforts() {
+    fn config_json_should_merge_same_name_models_and_derive_endpoints_from_protocol() {
         let state = config_test_state();
         state_service_set_message_store_migration_version(
             &state,
@@ -3917,11 +3932,8 @@ reasoningEffort = "high"
             .expect("合并后要有 reasoningEfforts");
         assert_eq!(
             efforts,
-            &vec![
-                Value::String("low".to_string()),
-                Value::String("high".to_string())
-            ],
-            "思考等级取并集"
+            &vec![Value::String("low".to_string())],
+            "合并同名模型保留第一条的字段，思考等级不再取并集"
         );
 
         let config = read_config(&state.config_path).expect("读迁移后的配置");
@@ -3936,8 +3948,15 @@ reasoningEffort = "high"
             .collect::<Vec<_>>();
         assert_eq!(
             ids,
-            vec!["p1::dup-model::low", "p1::dup-model::high"],
-            "合并后仍按每档等级各派生一个端点"
+            vec![
+                "p1::dup-model::none",
+                "p1::dup-model::low",
+                "p1::dup-model::medium",
+                "p1::dup-model::high",
+                "p1::dup-model::xhigh",
+                "p1::dup-model::max",
+            ],
+            "端点按协议派生全量档位，不再按模型的旧等级列表展开"
         );
     }
 
@@ -4279,11 +4298,9 @@ model = "m-missing"
         );
     }
 
-    /// 读路径必须把 `providers/*.json` 里的 `reasoningEfforts` 原样读回来。
-    ///
-    /// 真机事故的最小复现口：文件里是正确的三级数组，读出内存后不许回落成默认 `["medium"]`。
+    /// 读路径忽略供应商文件里旧的 `reasoningEfforts`：思考等级只由请求协议决定。
     #[test]
-    fn provider_file_should_keep_reasoning_efforts_on_read() {
+    fn provider_file_should_ignore_stale_reasoning_efforts_on_read() {
         let state = config_test_state();
         let providers_dir = state.config_path.with_file_name("providers");
         std::fs::create_dir_all(&providers_dir).expect("create providers dir");
@@ -4310,14 +4327,22 @@ model = "m-missing"
             .iter()
             .map(|model| (model.model.clone(), model.reasoning_efforts.clone()))
             .collect::<Vec<_>>();
+        let full = vec![
+            "none".to_string(),
+            "low".to_string(),
+            "medium".to_string(),
+            "high".to_string(),
+            "xhigh".to_string(),
+            "max".to_string(),
+        ];
         assert_eq!(
             efforts,
             vec![
-                ("grok-4".to_string(), vec!["low".to_string(), "medium".to_string(), "high".to_string()]),
-                ("grok-5".to_string(), vec!["xhigh".to_string()]),
-                ("grok-6".to_string(), vec!["medium".to_string()]),
+                ("grok-4".to_string(), full.clone()),
+                ("grok-5".to_string(), full.clone()),
+                ("grok-6".to_string(), full),
             ],
-            "多值原样读回，单值也在，只有缺失时才取默认"
+            "旧的 reasoningEfforts 一律忽略，按协议派生全量档位"
         );
     }
 
@@ -4342,11 +4367,9 @@ model = "m-missing"
         );
     }
 
-    /// 写→读完整往返：内存里的多档等级落盘再读回必须一模一样。
-    ///
-    /// 这条是事故的主回归口：读路径与写路径各自单测都绿时，往返仍可能不一样。
+    /// 写→读完整往返：内存里的旧等级落盘再读回，按协议派生全量档位。
     #[test]
-    fn config_roundtrip_should_keep_reasoning_efforts() {
+    fn config_roundtrip_should_derive_reasoning_efforts_from_request_format() {
         let state = config_test_state();
         let mut config = AppConfig::default();
         let mut provider = test_provider_with_models("p1", &["grok-4", "grok-5"]);
@@ -4357,25 +4380,30 @@ model = "m-missing"
 
         crate::write_config(&state.config_path, &config).expect("写盘");
         let read_back = crate::read_config(&state.config_path).expect("读回");
+        let full = vec![
+            "none".to_string(),
+            "low".to_string(),
+            "medium".to_string(),
+            "high".to_string(),
+            "xhigh".to_string(),
+            "max".to_string(),
+        ];
         assert_eq!(
             read_back.api_providers[0]
                 .models
                 .iter()
                 .map(|model| model.reasoning_efforts.clone())
                 .collect::<Vec<_>>(),
-            vec![
-                vec!["low".to_string(), "medium".to_string(), "high".to_string()],
-                vec!["xhigh".to_string()],
-            ],
-            "往返不许把等级改成默认值"
+            vec![full.clone(), full],
+            "读回时按协议派生全量档位，旧字段不再决定等级"
         );
     }
 
-    /// 端到端：迁移写出的文件 → 读回内存 → 再保存一次 → 再读回，思考等级全程不许变。
+    /// 端到端：迁移写出的文件 → 读回内存 → 再保存一次 → 再读回。
     ///
-    /// 这是真机事故的整链回归口。任何一段把等级丢掉，这条都会红。
+    /// 写盘仍保留旧的 `reasoningEfforts` 字段（兼容旧文件），读回内存后一律按协议派生全量档位。
     #[test]
-    fn migration_then_read_then_save_should_keep_reasoning_efforts() {
+    fn migration_then_read_then_save_should_derive_reasoning_efforts_from_request_format() {
         let state = config_test_state();
         state_service_set_message_store_migration_version(
             &state,
@@ -4464,14 +4492,22 @@ reasoningEffort = "none"
                 })
                 .collect::<Vec<_>>()
         };
+        let full = vec![
+            "none".to_string(),
+            "low".to_string(),
+            "medium".to_string(),
+            "high".to_string(),
+            "xhigh".to_string(),
+            "max".to_string(),
+        ];
         let expected_in_memory = expected
             .iter()
-            .map(|(_, model, efforts)| (model.to_string(), efforts.clone()))
+            .map(|(_, model, _)| (model.to_string(), full.clone()))
             .collect::<Vec<_>>();
 
         // 第二段：读回内存。
         let mut config = crate::read_config(&state.config_path).expect("读回配置");
-        assert_eq!(collect(&config), expected_in_memory, "读路径不许丢等级");
+        assert_eq!(collect(&config), expected_in_memory, "读回按协议派生全量档位");
 
         // 第三段：再保存一次（这正是真机上被覆盖的那一步），然后再读回。
         config.hotkey = "Ctrl+J".to_string();
@@ -4549,8 +4585,8 @@ maxOutputTokens = 8192
         let config = read_config(&state.config_path).expect("读迁移后的配置");
         assert_eq!(
             config.expert_api_config_id,
-            "legacy-openai::gpt-4.1::high",
-            "按旧配置 id 写的引用要改写成三段式端点 id，不许被归一清空"
+            "legacy-openai::gpt-4.1::medium",
+            "按旧配置 id 写的引用落到默认端点（medium），不许被归一清空"
         );
         assert_eq!(config.api_providers[0].api_keys, vec!["legacy-key".to_string()]);
     }
@@ -4598,12 +4634,10 @@ maxOutputTokens = 8192
         assert!(providers_dir.join("provider-a.json").exists());
     }
 
-    /// 思考等级是抽象值：大小写原样保留，派生端点 id 与引用都不许被改写。
-    ///
-    /// 前端曾经拼小写、后端只 trim，两边分叉会让 `expertApiConfigId` 匹配不上，
-    /// 再保存一次就被静默清空。后端口径是 trim 不 lower，这里钉住它。
+    /// 旧模型 `reasoningEfforts` 里的未知值/大小写不再成为端点：端点集合只由协议派生，
+    /// 指向未知档位的存量引用按协议档位降级，不许因为对不上被清空。
     #[test]
-    fn reasoning_effort_case_should_be_preserved() {
+    fn stale_reasoning_effort_case_should_fall_back_to_protocol_levels() {
         let state = config_test_state();
         let path = state.config_path.clone();
         let providers_dir = path.with_file_name("providers");
@@ -4637,12 +4671,19 @@ maxOutputTokens = 8192
             .collect::<Vec<_>>();
         assert_eq!(
             ids,
-            vec!["provider-a::grok-4::High"],
-            "等级原样拼进端点 id，不转小写、不映射"
+            vec![
+                "provider-a::grok-4::none",
+                "provider-a::grok-4::low",
+                "provider-a::grok-4::medium",
+                "provider-a::grok-4::high",
+                "provider-a::grok-4::xhigh",
+                "provider-a::grok-4::max",
+            ],
+            "端点只由协议派生，旧模型里的 High 不再产生端点"
         );
         assert_eq!(
-            config.expert_api_config_id, "provider-a::grok-4::High",
-            "引用指向这个端点，不许因为大小写对不上被清空"
+            config.expert_api_config_id, "provider-a::grok-4::none",
+            "未知档位引用降级到协议最低档，不许被清空"
         );
     }
 
@@ -5046,19 +5087,14 @@ maxOutputTokens = 8192
     }
 
     // ==================== 思考等级失配的自动降级 ====================
-    // 口径：等级已经不在该模型的等级列表里时，引用降到该模型的最低档；供应商/模型不存在才叫
-    // 不可用。等级序 default → none → minimal → low → medium → high → xhigh → max，
+    // 口径：等级集合只由请求协议决定（其余协议全量六档、codex 五档）；引用等级不在协议档位里时
+    // 降到该协议的最低档，两段式引用补 medium；供应商/模型不存在才叫不可用。
+    // 等级序 none → low → medium → high → xhigh → max，
     // 未知等级排在已知档位之后并保持原有相对顺序。
 
-    fn provider_with_reasoning_efforts(
-        provider_id: &str,
-        model: &str,
-        efforts: &[&str],
-    ) -> ApiProviderConfig {
+    fn provider_for_effort_tests(provider_id: &str, model: &str) -> ApiProviderConfig {
         let mut provider = test_provider_with_models(provider_id, &[model]);
         provider.api_keys = vec!["k1".to_string()];
-        provider.models[0].reasoning_efforts =
-            efforts.iter().map(|value| value.to_string()).collect();
         provider
     }
 
@@ -5079,12 +5115,12 @@ maxOutputTokens = 8192
                 "default".to_string(),
             ]),
             vec![
-                "default".to_string(),
+                "medium".to_string(),
                 "high".to_string(),
                 "turbo".to_string(),
                 "fast".to_string()
             ],
-            "已知档位按固定序在前，未知档位保持原有相对顺序排在后面"
+            "已废弃的 default 读作 medium；已知档位按固定序在前，未知档位保持原有相对顺序排在后面"
         );
         assert_eq!(
             lowest_reasoning_effort(&[]),
@@ -5095,26 +5131,27 @@ maxOutputTokens = 8192
 
     #[test]
     fn remap_should_downgrade_unknown_reasoning_effort_to_lowest() {
-        let config = config_with_single_provider(provider_with_reasoning_efforts(
-            "p1",
-            "grok-4",
-            &["high", "low"],
-        ));
+        let config = config_with_single_provider(provider_for_effort_tests("p1", "grok-4"));
 
         assert_eq!(
-            remap_legacy_api_config_id_to_endpoint(&config, "p1::grok-4::max"),
+            remap_legacy_api_config_id_to_endpoint(&config, "p1::grok-4::turbo"),
+            "p1::grok-4::none",
+            "等级不在协议档位里要降到最低档，而不是判整条引用无效"
+        );
+
+        let mut codex_provider = provider_for_effort_tests("p1", "grok-4");
+        codex_provider.request_format = RequestFormat::Codex;
+        let codex = config_with_single_provider(codex_provider);
+        assert_eq!(
+            remap_legacy_api_config_id_to_endpoint(&codex, "p1::grok-4::none"),
             "p1::grok-4::low",
-            "等级不在模型列表里要降到最低档（按档位序，不是按列表顺序），而不是判整条引用无效"
+            "codex 只有五档，none 失配降到 codex 的最低档 low"
         );
     }
 
     #[test]
     fn remap_should_keep_matching_reasoning_effort() {
-        let config = config_with_single_provider(provider_with_reasoning_efforts(
-            "p1",
-            "grok-4",
-            &["low", "high"],
-        ));
+        let config = config_with_single_provider(provider_for_effort_tests("p1", "grok-4"));
 
         assert_eq!(
             remap_legacy_api_config_id_to_endpoint(&config, "p1::grok-4::high"),
@@ -5125,26 +5162,18 @@ maxOutputTokens = 8192
 
     #[test]
     fn remap_should_fill_missing_reasoning_effort() {
-        let config = config_with_single_provider(provider_with_reasoning_efforts(
-            "p1",
-            "grok-4",
-            &["medium", "low"],
-        ));
+        let config = config_with_single_provider(provider_for_effort_tests("p1", "grok-4"));
 
         assert_eq!(
             remap_legacy_api_config_id_to_endpoint(&config, "p1::grok-4"),
-            "p1::grok-4::low",
-            "两段式引用要补上最低档，模型在就不能说它不可用"
+            "p1::grok-4::medium",
+            "两段式引用补 medium（旧的默认档），模型在就不能说它不可用"
         );
     }
 
     #[test]
     fn remap_should_leave_reference_when_model_or_provider_missing() {
-        let config = config_with_single_provider(provider_with_reasoning_efforts(
-            "p1",
-            "grok-4",
-            &["low"],
-        ));
+        let config = config_with_single_provider(provider_for_effort_tests("p1", "grok-4"));
 
         assert_eq!(
             remap_legacy_api_config_id_to_endpoint(&config, "p1::ghost::max"),
@@ -5160,17 +5189,13 @@ maxOutputTokens = 8192
 
     #[test]
     fn normalize_should_downgrade_expert_slot_instead_of_clearing_it() {
-        let mut config = config_with_single_provider(provider_with_reasoning_efforts(
-            "p1",
-            "grok-4",
-            &["low", "high"],
-        ));
-        config.expert_api_config_id = "p1::grok-4::max".to_string();
+        let mut config = config_with_single_provider(provider_for_effort_tests("p1", "grok-4"));
+        config.expert_api_config_id = "p1::grok-4::turbo".to_string();
 
         normalize_app_config(&mut config);
 
         assert_eq!(
-            config.expert_api_config_id, "p1::grok-4::low",
+            config.expert_api_config_id, "p1::grok-4::none",
             "等级失配只降级，不能把专家槽清空（清空等于会话变成没有模型）"
         );
     }
@@ -5191,14 +5216,14 @@ maxOutputTokens = 8192
         )
         .expect("set migration version");
 
-        // 旧 TOML 里模型只支持 low / high；引用则指向列表外的档位。
+        // 旧 TOML 用 codex 协议（只有五档，没有 none）；模型里的旧 reasoningEfforts 一律忽略。
         let toml_text = r#"hotkey = "Alt+·"
 expertApiConfigId = "p1::m1"
 
 [[apiProviders]]
 id = "p1"
 name = "P1"
-requestFormat = "openai"
+requestFormat = "codex"
 baseUrl = "https://example.com/v1"
 apiKeys = ["k1"]
 
@@ -5214,7 +5239,7 @@ reasoningEfforts = ["low", "high"]
         std::fs::create_dir_all(&agents_dir).expect("create agents dir");
         std::fs::write(
             agents_dir.join("a.json"),
-            r#"{"id":"a","name":"A","systemPrompt":"p","apiConfigIds":["p1::grok-4::medium","p1::m1"],"apiConfigId":"p1::grok-4::high"}"#,
+            r#"{"id":"a","name":"A","systemPrompt":"p","apiConfigIds":["p1::grok-4::none","p1::m1"],"apiConfigId":"p1::grok-4::high"}"#,
         )
         .expect("write agent file");
 
@@ -5244,7 +5269,7 @@ reasoningEfforts = ["low", "high"]
                 "INSERT INTO conversation_metadata (conversation_id, metadata_json, updated_at) VALUES (?1, ?2, ?3)",
                 rusqlite::params![
                     "c-misplaced",
-                    r#"{"id":"c-misplaced","preferredApiConfigId":"p1::grok-4::medium"}"#,
+                    r#"{"id":"c-misplaced","preferredApiConfigId":"p1::grok-4::none"}"#,
                     "2026-01-01T00:00:00Z"
                 ],
             )
@@ -5255,8 +5280,8 @@ reasoningEfforts = ["low", "high"]
 
         let config = read_config(&state.config_path).expect("读迁移后的配置");
         assert_eq!(
-            config.expert_api_config_id, "p1::grok-4::low",
-            "槽位引用等级失配要降级到最低档"
+            config.expert_api_config_id, "p1::grok-4::medium",
+            "旧模型 id 改写后补 medium，codex 有这一档所以命中"
         );
 
         let agent: Value = serde_json::from_str(
@@ -5267,9 +5292,9 @@ reasoningEfforts = ["low", "high"]
             agent.get("apiConfigIds").and_then(Value::as_array).expect("apiConfigIds"),
             &vec![
                 Value::String("p1::grok-4::low".to_string()),
-                Value::String("p1::grok-4::low".to_string()),
+                Value::String("p1::grok-4::medium".to_string()),
             ],
-            "人格引用：失配降级、旧 id 改名后同样降级"
+            "人格引用：none 在 codex 失配降到 low；旧模型 id 改名后补 medium"
         );
         assert_eq!(
             agent.get("apiConfigId").and_then(Value::as_str),
@@ -5298,8 +5323,8 @@ reasoningEfforts = ["low", "high"]
             read_config(&state.config_path)
                 .expect("再读配置")
                 .expert_api_config_id,
-            "p1::grok-4::low",
-            "已降到最低档的引用不许被再降一次（最低档就是终点）"
+            "p1::grok-4::medium",
+            "已命中的引用不许被再改一次"
         );
         assert!(!run_app_data_migrations_with_state(&state, &AppConfig::default()));
         let stored_after: String = conn

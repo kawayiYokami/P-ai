@@ -1,5 +1,5 @@
 import type { ApiConfigItem } from "../../../types/app";
-import { LEGAL_REASONING_EFFORTS, normalizeReasoningEffortValue, sortReasoningEffortValues } from "./api-config-display";
+import { LEGAL_REASONING_EFFORTS, normalizeRawReasoningEffortValue, normalizeReasoningEffortValue, sortRawReasoningEffortValues, sortReasoningEffortValues } from "./api-config-display";
 import { apiConfigModelGroupKey } from "./api-config-selection-tree";
 
 // 全局档位刻度：最近档距离按固定档位表计算，与组内实际有哪些档无关
@@ -23,7 +23,7 @@ export function loadModelEffortMemory(): ModelEffortMemory {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const memory: ModelEffortMemory = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      const effort = normalizeReasoningEffortValue(value);
+      const effort = normalizeRawReasoningEffortValue(value);
       if (effort) memory[key] = effort;
     }
     return memory;
@@ -82,15 +82,21 @@ export function buildModelGroupIndex(options: ApiConfigItem[]): Map<string, Mode
   return index;
 }
 
-function itemEffort(item: ApiConfigItem): string {
-  return normalizeReasoningEffortValue(item.reasoningEffort) || "default";
+export type ModelEffortResolutionOptions = {
+  /** 档位保留原值（含 `default` 哨兵），不做 `default → medium` 归一；供外部智能体档位使用。 */
+  preserveRawEffort?: boolean;
+};
+
+function itemEffort(item: ApiConfigItem, preserveRawEffort?: boolean): string {
+  if (preserveRawEffort) return normalizeRawReasoningEffortValue(item.reasoningEffort);
+  return normalizeReasoningEffortValue(item.reasoningEffort) || "medium";
 }
 
 /**
  * 在目标模型组内解析应生效的思维等级叶子：
  * 1. 记忆命中的等级可用则直接用；
- * 2. 无记忆（或不可用）优先 default；
- * 3. 仍不可用则取档位序列中距离 default 最近的档位，平手偏向更高档。
+ * 2. 无记忆（或不可用）优先 medium（旧的 default 档已废弃并读作中）；
+ * 3. 仍不可用则取档位序列中距离 medium 最近的档位，平手偏向更高档。
  * 单档位组直接返回请求的叶子。group 须为与 requestedId 同组的全部配置项。
  * 刻意不做「继承当前模型档位」：那会让所有无记忆模型的预演徽章随当前选择漂移。
  */
@@ -99,24 +105,31 @@ export function resolveModelEffortSelection(
   groupKey: string,
   requestedId: string,
   memory: ModelEffortMemory,
+  options?: ModelEffortResolutionOptions,
 ): ModelEffortResolution | null {
+  const preserveRaw = options?.preserveRawEffort === true;
   const requested = group.find((item) => String(item?.id || "").trim() === String(requestedId || "").trim());
   if (!requested) return null;
   if (group.length <= 1) {
-    return { leafId: String(requested.id), effort: itemEffort(requested), groupKey };
+    return { leafId: String(requested.id), effort: itemEffort(requested, preserveRaw), groupKey };
   }
-  const orderedEfforts = sortReasoningEffortValues(group.map(itemEffort));
-  const leafByEffort = new Map(group.map((item) => [itemEffort(item), item]));
+  const orderedEfforts = preserveRaw
+    ? sortRawReasoningEffortValues(group.map((item) => itemEffort(item, preserveRaw)))
+    : sortReasoningEffortValues(group.map((item) => itemEffort(item, preserveRaw)));
+  const leafByEffort = new Map(group.map((item) => [itemEffort(item, preserveRaw), item]));
 
-  const remembered = normalizeReasoningEffortValue(memory[groupKey]);
+  const remembered = preserveRaw
+    ? normalizeRawReasoningEffortValue(memory[groupKey])
+    : normalizeReasoningEffortValue(memory[groupKey]);
   if (remembered && leafByEffort.has(remembered)) {
     return { leafId: String(leafByEffort.get(remembered)?.id || ""), effort: remembered, groupKey };
   }
-  const fallbackDefault = leafByEffort.get("default");
-  if (fallbackDefault) {
-    return { leafId: String(fallbackDefault.id), effort: "default", groupKey };
+  const fallbackEffort = preserveRaw && leafByEffort.has("default") ? "default" : "medium";
+  const fallbackMedium = leafByEffort.get(fallbackEffort);
+  if (fallbackMedium) {
+    return { leafId: String(fallbackMedium.id), effort: fallbackEffort, groupKey };
   }
-  const targetRank = globalEffortRank.get("default");
+  const targetRank = globalEffortRank.get("medium");
   const nearest = orderedEfforts.reduce((best, effort) => {
     if (best === "") return effort;
     const distance = (candidate: string) => {
@@ -133,13 +146,19 @@ export function resolveModelEffortSelection(
     return best;
   }, "");
   const leaf = nearest ? leafByEffort.get(nearest) : undefined;
-  if (!leaf) return { leafId: String(requested.id), effort: itemEffort(requested), groupKey };
+  if (!leaf) return { leafId: String(requested.id), effort: itemEffort(requested, preserveRaw), groupKey };
   return { leafId: String(leaf.id), effort: nearest, groupKey };
 }
 
 /** 记录某模型组最终生效的等级并持久化（更新模块级单例）。 */
-export function rememberModelEffort(groupKey: string, effort: string): ModelEffortMemory {
-  const normalized = normalizeReasoningEffortValue(effort);
+export function rememberModelEffort(
+  groupKey: string,
+  effort: string,
+  options?: ModelEffortResolutionOptions,
+): ModelEffortMemory {
+  const normalized = options?.preserveRawEffort
+    ? normalizeRawReasoningEffortValue(effort)
+    : normalizeReasoningEffortValue(effort);
   if (!groupKey || !normalized) return getModelEffortMemory();
   memorySingleton = { ...getModelEffortMemory(), [groupKey]: normalized };
   saveModelEffortMemory(memorySingleton);

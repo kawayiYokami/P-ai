@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ApiModelConfigItem, ApiProviderConfigItem } from "../../../types/app";
+import { reasoningEffortsForRequestFormat } from "./api-config-display";
 import {
   buildDraftGroups,
   createDraftGroupUid,
   draftModelsFromGroups,
   isModelDeprecated,
   modelNameOf,
-  normalizedReasoningEfforts,
 } from "./draft-model-groups";
 
 function createModel(overrides: Partial<ApiModelConfigItem> & { model: string }): ApiModelConfigItem {
@@ -44,7 +44,7 @@ function createProvider(models: ApiModelConfigItem[]): ApiProviderConfigItem {
 }
 
 describe("draft-model-groups 聚合", () => {
-  it("一条模型一条草稿组，思考等级是这条配置自己的列表字段", () => {
+  it("一条模型一条草稿组，思考等级由供应商请求协议决定，忽略模型旧列表", () => {
     const provider = createProvider([
       createModel({ model: "gpt-4o", reasoningEfforts: ["default", "low", "high"] }),
       createModel({ model: "claude-5-sonnet", reasoningEfforts: ["default"] }),
@@ -54,8 +54,20 @@ describe("draft-model-groups 聚合", () => {
 
     expect(groups).toHaveLength(2);
     expect(groups.map((group) => group.primary.model)).toEqual(["gpt-4o", "claude-5-sonnet"]);
-    expect(groups[0].primary.reasoningEfforts).toEqual(["default", "low", "high"]);
-    expect(groups[1].primary.reasoningEfforts).toEqual(["default"]);
+    const expected = reasoningEffortsForRequestFormat("openai");
+    expect(groups[0].primary.reasoningEfforts).toEqual(expected);
+    expect(groups[1].primary.reasoningEfforts).toEqual(expected);
+  });
+
+  it("codex 供应商给固定五档，非文本协议只有 medium 一档", () => {
+    const codexProvider = { ...createProvider([createModel({ model: "gpt-5-codex" })]), requestFormat: "codex" as const };
+    const embeddingProvider = {
+      ...createProvider([createModel({ model: "text-embedding-3" })]),
+      requestFormat: "openai_embedding" as const,
+    };
+
+    expect(buildDraftGroups(codexProvider)[0].primary.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(buildDraftGroups(embeddingProvider)[0].primary.reasoningEfforts).toEqual(["medium"]);
   });
 
   it("草稿组不与 provider 共享对象：编辑草稿不污染 config", () => {
@@ -99,7 +111,7 @@ describe("draft-model-groups 聚合", () => {
 });
 
 describe("draft-model-groups 回写", () => {
-  it("草稿组 → 模型列表：每条组一条模型，等级只 trim 不改写大小写", () => {
+  it("草稿组 → 模型列表：等级按供应商请求协议派生，忽略草稿里残留的旧值", () => {
     const provider = createProvider([]);
     const groups = [
       { uid: "draft-model-1", primary: createModel({ model: "gpt-4o", reasoningEfforts: ["HIGH", " low ", "high"] }) },
@@ -110,8 +122,9 @@ describe("draft-model-groups 回写", () => {
 
     expect(models).toHaveLength(2);
     expect(models.map((model) => model.model)).toEqual(["gpt-4o", "claude-5-sonnet"]);
-    expect(models[0].reasoningEfforts).toEqual(["HIGH", "low", "high"]);
-    expect(models[1].reasoningEfforts).toEqual(["default"]);
+    const expected = reasoningEffortsForRequestFormat("openai");
+    expect(models[0].reasoningEfforts).toEqual(expected);
+    expect(models[1].reasoningEfforts).toEqual(expected);
     expect(models.every((model) => model.deprecated === false)).toBe(true);
   });
 
@@ -188,30 +201,11 @@ describe("draft-model-groups 回写", () => {
     expect(reAggregated).toHaveLength(1);
     expect(reAggregated[0].primary.model).toBe("gpt-4o");
     expect(reAggregated[0].primary.contextWindowTokens).toBe(256_000);
-    expect(reAggregated[0].primary.reasoningEfforts).toEqual(["default", "low"]);
+    expect(reAggregated[0].primary.reasoningEfforts).toEqual(reasoningEffortsForRequestFormat("openai"));
   });
 });
 
 describe("draft-model-groups 助手", () => {
-  it("normalizedReasoningEfforts 只 trim 去重，不改写大小写；空列表回退 default", () => {
-    expect(normalizedReasoningEfforts({ reasoningEfforts: ["High", "high", " LOW ", "", "LOW"] } as ApiModelConfigItem)).toEqual([
-      "High",
-      "high",
-      "LOW",
-    ]);
-    expect(normalizedReasoningEfforts({ reasoningEfforts: [] as string[] } as ApiModelConfigItem)).toEqual(["default"]);
-    expect(normalizedReasoningEfforts({} as ApiModelConfigItem)).toEqual(["default"]);
-    expect(normalizedReasoningEfforts(undefined)).toEqual(["default"]);
-  });
-
-  it("normalizedReasoningEfforts 保留未知等级：等级是抽象值，不是固定枚举", () => {
-    expect(normalizedReasoningEfforts({ reasoningEfforts: ["xhigh", "minimal", "none"] } as ApiModelConfigItem)).toEqual([
-      "xhigh",
-      "minimal",
-      "none",
-    ]);
-  });
-
   it("modelNameOf 取模型名并去空白，空值回空串", () => {
     expect(modelNameOf(createModel({ model: "  gpt-4o  " }))).toBe("gpt-4o");
     expect(modelNameOf(createModel({ model: "" }))).toBe("");

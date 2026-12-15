@@ -1,6 +1,5 @@
 export const FALLBACK_REASONING_EFFORT_OPTIONS = [
   "none",
-  "minimal",
   "low",
   "medium",
   "high",

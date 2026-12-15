@@ -60,7 +60,7 @@
                   class="min-w-0 max-w-full"
                   :model-value="externalPickerModelValue"
                   :api-providers="externalModelProviders"
-                  :theme="teleportTheme"
+                  model-reasoning-efforts
                   :placeholder="t('chat.externalAgentModelCliDefault')"
                   @update:model-value="onExternalModelPicked"
                 />
@@ -636,7 +636,7 @@
                     variant="chip"
                     class="min-w-0 max-w-full"
                     :model-value="externalPickerModelValue"
-                    :api-providers="externalModelProviders"
+                    :api-providers="externalModelProviders" model-reasoning-efforts
                     :theme="teleportTheme"
                     :placeholder="t('chat.externalAgentModelCliDefault')"
                     @update:model-value="onExternalModelPicked"
@@ -1289,6 +1289,8 @@ const externalModelProviders = computed<ApiProviderConfigItem[]>(() => {
       enableTools: false,
       temperature: 0,
       contextWindowTokens: 0,
+      // 外部智能体的档位由它自己管，这里只留「默认」哨兵，避免 raw 分支因空档位把模型整条过滤掉
+      reasoningEfforts: [EXTERNAL_PICKER_DEFAULT_EFFORT],
     })),
   }));
 });

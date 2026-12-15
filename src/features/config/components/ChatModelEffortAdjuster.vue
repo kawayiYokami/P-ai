@@ -15,15 +15,18 @@ import { computed } from "vue";
 import { useI18n } from "vue-i18n";
 import type { ApiConfigItem } from "../../../types/app";
 import AppRangeSlider from "../../shared/components/AppRangeSlider.vue";
-import { normalizeReasoningEffortValue, reasoningEffortDisplayLabel, sortReasoningEffortValues } from "../utils/api-config-display";
+import { normalizeRawReasoningEffortValue, normalizeReasoningEffortValue, rawReasoningEffortDisplayLabel, reasoningEffortDisplayLabel, sortRawReasoningEffortValues, sortReasoningEffortValues } from "../utils/api-config-display";
 import { buildModelGroupIndex, rememberModelEffort } from "../utils/model-effort-memory";
 
 const props = withDefaults(defineProps<{
   options: ApiConfigItem[];
   /** 当前生效的模型配置 id */
   selectedId?: string;
+  /** 档位保留原值（含 `default` 哨兵），不做 `default → medium` 归一；供外部智能体档位使用 */
+  preserveRawEffort?: boolean;
 }>(), {
   selectedId: "",
+  preserveRawEffort: false,
 });
 
 const emit = defineEmits<{
@@ -33,7 +36,14 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 function effortOf(item: ApiConfigItem | null | undefined): string {
-  return normalizeReasoningEffortValue(item?.reasoningEffort) || "default";
+  if (props.preserveRawEffort) return normalizeRawReasoningEffortValue(item?.reasoningEffort);
+  return normalizeReasoningEffortValue(item?.reasoningEffort) || "medium";
+}
+
+function effortLabel(value: string): string {
+  return props.preserveRawEffort
+    ? rawReasoningEffortDisplayLabel(value, t)
+    : (reasoningEffortDisplayLabel(value, t) || value);
 }
 
 // 分组索引只在选项列表变化时重建一次
@@ -44,7 +54,9 @@ const groupItems = computed(() => {
   const entry = groupIndex.value.get(String(props.selectedId || "").trim());
   if (!entry) return [];
   return [...entry.items].sort((left, right) => {
-    const ordered = sortReasoningEffortValues([effortOf(left), effortOf(right)]);
+    const ordered = props.preserveRawEffort
+      ? sortRawReasoningEffortValues([effortOf(left), effortOf(right)])
+      : sortReasoningEffortValues([effortOf(left), effortOf(right)]);
     return ordered.indexOf(effortOf(left)) - ordered.indexOf(effortOf(right));
   });
 });
@@ -52,7 +64,7 @@ const groupItems = computed(() => {
 const options = computed(() =>
   groupItems.value.map((item) => ({
     value: String(item.id),
-    label: reasoningEffortDisplayLabel(effortOf(item), t) || effortOf(item),
+    label: effortLabel(effortOf(item)),
     effort: effortOf(item),
   })),
 );
@@ -71,7 +83,7 @@ function applyIndex(index: number) {
   const target = options.value[clamped];
   if (!target || target.value === String(props.selectedId || "").trim()) return;
   const entry = groupIndex.value.get(String(target.value).trim());
-  if (entry) rememberModelEffort(entry.groupKey, target.effort);
+  if (entry) rememberModelEffort(entry.groupKey, target.effort, { preserveRawEffort: props.preserveRawEffort });
   emit("select", target.value);
 }
 </script>

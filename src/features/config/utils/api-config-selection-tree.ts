@@ -1,10 +1,13 @@
 import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import { apiEndpointId } from "./api-endpoint-id";
-import { normalizedReasoningEfforts } from "./draft-model-groups";
 import {
   isTextRequestFormat,
+  normalizeRawReasoningEffortValue,
   normalizeReasoningEffortValue,
+  rawReasoningEffortDisplayLabel,
   reasoningEffortDisplayLabel,
+  reasoningEffortsForRequestFormat,
+  sortRawReasoningEffortValues,
   sortReasoningEffortValues,
 } from "./api-config-display";
 
@@ -124,10 +127,29 @@ type ProviderSelectionBucket = {
   items: ApiConfigItem[];
 };
 
+export type ApiConfigSelectionOptions = {
+  /**
+   * 档位取模型自带的 `reasoningEfforts`（原样，含 `default` 哨兵），不按请求协议派生。
+   * 供外部智能体这类「档位由模型自己声明」的数据源使用。
+   */
+  modelReasoningEfforts?: boolean;
+};
+
+function selectionEffortsForModel(
+  provider: ApiProviderConfigItem,
+  model: ApiModelConfigItem,
+  options?: ApiConfigSelectionOptions,
+): string[] {
+  if (!options?.modelReasoningEfforts) return reasoningEffortsForRequestFormat(provider.requestFormat);
+  const raw = Array.isArray(model.reasoningEfforts) ? model.reasoningEfforts : [];
+  return sortRawReasoningEffortValues(raw);
+}
+
 /** 按能力口径把嵌套配置摊成「供应商 → 可用模型项」，供应商身份不再由模型行推断。 */
 export function collectProviderSelectionBuckets(
   providers: ApiProviderConfigItem[] | null | undefined,
   capability: ApiConfigSelectionCapability,
+  options?: ApiConfigSelectionOptions,
 ): ProviderSelectionBucket[] {
   const buckets: ProviderSelectionBucket[] = [];
   for (const provider of providers || []) {
@@ -141,7 +163,7 @@ export function collectProviderSelectionBuckets(
       .filter((model) => !!String(model?.model || "").trim())
       .filter((model) => !model.deprecated)
       .filter((model) => modelMatchesCapability(model, capability))
-      .flatMap((model) => normalizedReasoningEfforts(model).map((effort) => mergeProviderModel(provider, model, effort)));
+      .flatMap((model) => selectionEffortsForModel(provider, model, options).map((effort) => mergeProviderModel(provider, model, effort)));
     // 全模型都被弃用的供应商整家不出现，与后端一致
     if (items.length === 0) continue;
     buckets.push({ provider, items });
@@ -153,8 +175,9 @@ export function collectProviderSelectionBuckets(
 export function buildSelectionApiConfigs(
   providers: ApiProviderConfigItem[] | null | undefined,
   capability: ApiConfigSelectionCapability,
+  options?: ApiConfigSelectionOptions,
 ): ApiConfigItem[] {
-  return collectProviderSelectionBuckets(providers, capability).flatMap((bucket) => bucket.items);
+  return collectProviderSelectionBuckets(providers, capability, options).flatMap((bucket) => bucket.items);
 }
 
 function stableValue(value: unknown): unknown {
@@ -210,7 +233,15 @@ function distinctSummaryFields(models: ApiConfigSelectionModel[]): ApiConfigSele
 function buildModelGroups(
   items: ApiConfigItem[],
   translate?: (key: string, params?: Record<string, unknown>) => string,
+  options?: ApiConfigSelectionOptions,
 ): ApiConfigSelectionModel[] {
+  const preserveRaw = options?.modelReasoningEfforts === true;
+  const effortOf = (item: ApiConfigItem) => (preserveRaw
+    ? normalizeRawReasoningEffortValue(item.reasoningEffort)
+    : normalizeReasoningEffortValue(item.reasoningEffort) || "medium");
+  const labelOf = (effort: string) => (preserveRaw
+    ? rawReasoningEffortDisplayLabel(effort, translate) || effort
+    : reasoningEffortDisplayLabel(effort, translate) || effort);
   const groups: ApiConfigSelectionModel[] = [];
   const groupByKey = new Map<string, ApiConfigSelectionModel>();
   for (const item of items) {
@@ -227,10 +258,10 @@ function buildModelGroups(
       groupByKey.set(key, group);
       groups.push(group);
     }
-    const effort = normalizeReasoningEffortValue(item.reasoningEffort) || "default";
+    const effort = effortOf(item);
     group.leaves.push({
       id: item.id,
-      label: reasoningEffortDisplayLabel(effort, translate) || effort,
+      label: labelOf(effort),
       item,
     });
   }
@@ -240,15 +271,11 @@ function buildModelGroups(
     const siblings = byModelName.get(group.name) || [];
     siblings.push(group);
     byModelName.set(group.name, siblings);
-    const orderedEfforts = sortReasoningEffortValues(
-      group.leaves.map((leaf) => normalizeReasoningEffortValue(leaf.item.reasoningEffort) || "default"),
-    );
+    const orderedEfforts = preserveRaw
+      ? sortRawReasoningEffortValues(group.leaves.map((leaf) => effortOf(leaf.item)))
+      : sortReasoningEffortValues(group.leaves.map((leaf) => effortOf(leaf.item)));
     const effortRank = new Map(orderedEfforts.map((value, index) => [value, index]));
-    group.leaves.sort((left, right) => {
-      const leftEffort = normalizeReasoningEffortValue(left.item.reasoningEffort) || "default";
-      const rightEffort = normalizeReasoningEffortValue(right.item.reasoningEffort) || "default";
-      return (effortRank.get(leftEffort) ?? 0) - (effortRank.get(rightEffort) ?? 0);
-    });
+    group.leaves.sort((left, right) => (effortRank.get(effortOf(left.item)) ?? 0) - (effortRank.get(effortOf(right.item)) ?? 0));
   }
   for (const siblings of byModelName.values()) {
     const fields = siblings.length > 1 ? distinctSummaryFields(siblings) : [];
@@ -268,11 +295,12 @@ export function buildApiConfigSelectionTree(
   providers: ApiProviderConfigItem[] | null | undefined,
   capability: ApiConfigSelectionCapability = "text",
   translate?: (key: string, params?: Record<string, unknown>) => string,
+  options?: ApiConfigSelectionOptions,
 ): ApiConfigSelectionProvider[] {
-  return collectProviderSelectionBuckets(providers, capability).map((bucket) => ({
+  return collectProviderSelectionBuckets(providers, capability, options).map((bucket) => ({
     id: String(bucket.provider.id || "").trim(),
     name: String(bucket.provider.name || "").trim() || String(bucket.provider.id || "").trim(),
-    models: buildModelGroups(bucket.items, translate),
+    models: buildModelGroups(bucket.items, translate, options),
   }));
 }
 

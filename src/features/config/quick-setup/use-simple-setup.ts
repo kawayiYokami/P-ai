@@ -6,12 +6,11 @@ import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem, AppConfi
 import { useAppTheme } from "../../shell/composables/use-app-theme";
 import { applyUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
-import { apiConfigDisplayName } from "../utils/api-config-display";
+import { apiConfigDisplayName, reasoningEffortsForRequestFormat } from "../utils/api-config-display";
 import { hasUsableTextLlm } from "./usable-text-llm";
 
 export type SimpleProviderId = "deepseek" | "opencode" | "custom";
 export type SimpleModelCard = "quick" | "expert" | "vision";
-export type SimpleReasoningEffort = "low" | "medium" | "high";
 
 export interface SimpleProviderPreset {
   id: SimpleProviderId;
@@ -87,7 +86,7 @@ export const simpleSetupProtocolOptions: Array<{ value: ApiRequestFormat; label:
   { value: "bedrock_api", label: "AWS Bedrock API" },
 ];
 
-export function createDraftModelCard(model: string, reasoningEffort: SimpleReasoningEffort): ApiModelConfigItem {
+export function createDraftModelCard(model: string): ApiModelConfigItem {
   return {
     model,
     displayName: "",
@@ -95,7 +94,6 @@ export function createDraftModelCard(model: string, reasoningEffort: SimpleReaso
     enableAudio: false,
     enableVideo: false,
     enableTools: true,
-    reasoningEfforts: [reasoningEffort],
     temperature: 1,
     customTemperatureEnabled: false,
     contextWindowTokens: 256000,
@@ -112,9 +110,9 @@ export function defaultSimpleSetupDraft(): SimpleSetupDraft {
     customBaseUrl: preset.baseUrl,
     customRequestFormat: "auto",
     models: {
-      quick: createDraftModelCard(preset.defaultModel, "low"),
-      expert: createDraftModelCard(preset.defaultModel, "high"),
-      vision: createDraftModelCard(preset.visionModel ?? preset.defaultModel, "medium"),
+      quick: createDraftModelCard(preset.defaultModel),
+      expert: createDraftModelCard(preset.defaultModel),
+      vision: createDraftModelCard(preset.visionModel ?? preset.defaultModel),
     },
     customModelOptions: [],
     uiLanguage: "zh-CN",
@@ -139,10 +137,6 @@ function parseDraft(raw: unknown): SimpleSetupDraft | null {
     if (model) draft.models[card].model = model;
     const displayName = String(cardRaw.displayName || "");
     if (displayName) draft.models[card].displayName = displayName;
-    const effort = (Array.isArray(cardRaw.reasoningEfforts) ? cardRaw.reasoningEfforts : [])
-      .map((item) => String(item || "").trim())
-      .find((item) => item === "low" || item === "medium" || item === "high");
-    if (effort) draft.models[card].reasoningEfforts = [effort];
     if (typeof cardRaw.enableImage === "boolean") draft.models[card].enableImage = cardRaw.enableImage;
     if (typeof cardRaw.enableAudio === "boolean") draft.models[card].enableAudio = cardRaw.enableAudio;
     if (typeof cardRaw.enableVideo === "boolean") draft.models[card].enableVideo = cardRaw.enableVideo;
@@ -493,6 +487,8 @@ export function useSimpleSetup() {
     const baseUrl = currentProviderBaseUrl();
     const apiKey = draft.apiKey.trim();
     const requestFormat = normalizeApiRequestFormat(currentProviderRequestFormat());
+    // 思考等级只由请求协议决定，不再按槽位手选。
+    const reasoningEfforts = reasoningEffortsForRequestFormat(requestFormat);
     const enableText = requestFormat !== "openai_stt" && requestFormat !== "mimo_asr" && requestFormat !== "openai_embedding" && requestFormat !== "openai_rerank" && requestFormat !== "gemini_embedding";
     const includeVision = draft.providerId === "custom" || !!selectedProvider.value.visionModel;
     const configuredModelNames = [
@@ -503,19 +499,14 @@ export function useSimpleSetup() {
     const cachedModelOptions = draft.providerId === "custom"
       ? Array.from(new Set([...draft.customModelOptions, ...configuredModelNames]))
       : configuredModelNames;
-    // 一个模型名一条配置：三个槽位选到同一模型时合并成同一条，思考等级取并集
+    // 一个模型名一条配置：三个槽位选到同一模型时合并成同一条
     const models: ApiProviderConfigItem["models"] = [];
     const modelByName = new Map<string, ApiModelConfigItem>();
     const pushSlotModel = (card: ApiModelConfigItem, vision = false) => {
       const name = String(card.model || "").trim();
       if (!name) return;
-      const efforts = Array.from(new Set([
-        ...(modelByName.get(name)?.reasoningEfforts ?? []),
-        ...(Array.isArray(card.reasoningEfforts) ? card.reasoningEfforts.map((item) => String(item || "").trim()).filter(Boolean) : []),
-      ]));
       const existing = modelByName.get(name);
       if (existing) {
-        existing.reasoningEfforts = efforts;
         if (vision) {
           existing.enableImage = true;
           existing.enableAudio = true;
@@ -531,7 +522,7 @@ export function useSimpleSetup() {
         enableAudio: vision || (card.enableAudio ?? false),
         enableVideo: vision || (card.enableVideo ?? false),
         enableTools: enableText,
-        reasoningEfforts: efforts.length > 0 ? efforts : ["default"],
+        reasoningEfforts: [...reasoningEfforts],
         temperature: 1,
         customTemperatureEnabled: false,
         contextWindowTokens: 256000,
@@ -572,7 +563,7 @@ export function useSimpleSetup() {
     };
     const endpoints: ApiConfigItem[] = provider.models.map((model) => ({
       id: simpleSetupEndpointId(model.model),
-      name: apiConfigDisplayName(provider.name, model.model, model.reasoningEfforts ?? ["default"]),
+      name: apiConfigDisplayName(provider.name, model.model, "medium"),
       requestFormat: provider.requestFormat,
       allowConcurrentRequests: true,
       maxConcurrentRequests: null,
@@ -587,7 +578,7 @@ export function useSimpleSetup() {
       codexLocalAuthPath: "~/.codex/auth.json",
       model: model.model,
       displayName: String(model.displayName || "").trim() || undefined,
-      reasoningEfforts: model.reasoningEfforts ?? ["default"],
+      reasoningEfforts: [...reasoningEfforts],
       temperature: 1,
       customTemperatureEnabled: false,
       contextWindowTokens: 256000,

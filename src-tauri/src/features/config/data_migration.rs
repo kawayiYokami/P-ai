@@ -1681,33 +1681,23 @@ struct MigrationConfigJsonModelGroup {
     legacy_ids: Vec<String>,
 }
 
-/// 同名条目合并：保留第一条的字段，`reasoningEfforts` 取并集（去重、保序）。
+/// 同名条目合并：保留第一条的字段（思考等级只由请求协议决定，不再取并集）。
 ///
-/// 合并必须留痕：用户要知道自己那条模型被并了哪几条旧记录、合并后的思考等级是什么，
+/// 合并必须留痕：用户要知道自己那条模型被并了哪几条旧记录，
 /// 否则「配置里本来有两个模型」这个事实会无声消失。
 fn migration_config_json_merge_duplicate_models(
     config: &mut AppConfig,
     groups: &[MigrationConfigJsonModelGroup],
 ) {
     for provider in &mut config.api_providers {
-        let mut seen = std::collections::HashMap::<String, usize>::new();
+        let mut seen = std::collections::HashSet::<String>::new();
         let mut merged: Vec<ApiModelConfig> = Vec::new();
         for model in provider.models.drain(..) {
             let name = model.model.trim().to_string();
-            match seen.get(&name).copied() {
-                Some(index) => {
-                    let target = &mut merged[index];
-                    for effort in &model.reasoning_efforts {
-                        if !target.reasoning_efforts.contains(effort) {
-                            target.reasoning_efforts.push(effort.clone());
-                        }
-                    }
-                }
-                None => {
-                    seen.insert(name, merged.len());
-                    merged.push(model);
-                }
+            if !seen.insert(name) {
+                continue;
             }
+            merged.push(model);
         }
         provider.models = merged;
     }
@@ -1737,20 +1727,8 @@ fn migration_config_json_merge_duplicate_models(
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let efforts = config
-            .api_providers
-            .iter()
-            .find(|provider| provider.id == group.provider_id)
-            .and_then(|provider| {
-                provider
-                    .models
-                    .iter()
-                    .find(|model| model.model.trim() == group.model_name)
-            })
-            .map(|model| model.reasoning_efforts.join(","))
-            .unwrap_or_default();
         runtime_log_warn(format!(
-            "[存储] 应用数据迁移 合并同名模型 任务=v10_to_v11 供应商={} 类型={} 模型名={} 旧id={} 合并后思考等级={efforts}",
+            "[存储] 应用数据迁移 合并同名模型 任务=v10_to_v11 供应商={} 类型={} 模型名={} 旧id={}",
             group.provider_id, group.kind, group.model_name, ids
         ));
     }
@@ -1859,8 +1837,9 @@ fn migration_config_json_rewrite_ref(
     migration_v11_downgrade_reasoning_ref(efforts, &renamed)
 }
 
-/// 迁移期的思考等级表：`供应商id::模型名` → 该模型支持的等级（顺序即用户配置顺序）。
+/// 迁移期的思考等级表：`供应商id::模型名` → 该请求协议提供的全部等级。
 ///
+/// 思考等级只由请求协议决定，模型配置里旧存的 `reasoningEfforts` 不参与判断。
 /// 只收会产生端点的模型：弃用的供应商与模型不生成端点，引用指向它们本就该由下游判「不可用」，
 /// 折进来会让降级把引用改到一个实际并不存在的端点上。
 type MigrationV11EffortTable = std::collections::HashMap<String, Vec<String>>;
@@ -1871,22 +1850,14 @@ fn migration_v11_effort_table(config: &AppConfig) -> MigrationV11EffortTable {
         if provider.deprecated {
             continue;
         }
+        let efforts = reasoning_efforts_for_request_format(provider.request_format);
         for model in &provider.models {
             if model.deprecated {
                 continue;
             }
-            // 等级按读路径同一套口径去空白：否则 TOML 里的 `" low "` 会让「命中」判不出来，
-            // 明明同一个档位却被当成失配再降一次。
-            let mut efforts = Vec::<String>::new();
-            for effort in &model.reasoning_efforts {
-                let effort = normalize_reasoning_effort(effort);
-                if !effort.is_empty() && !efforts.contains(&effort) {
-                    efforts.push(effort);
-                }
-            }
             table.insert(
                 format!("{}::{}", provider.id.trim(), model.model.trim()),
-                efforts,
+                efforts.clone(),
             );
         }
     }
@@ -1895,7 +1866,7 @@ fn migration_v11_effort_table(config: &AppConfig) -> MigrationV11EffortTable {
 
 /// 把引用里的思考等级降到该模型支持的最低档，只动第三段。
 ///
-/// 两段式（`供应商::模型`）补上最低档；等级已经命中、或供应商/模型查不到时原样返回。
+/// 两段式（`供应商::模型`）补上 `medium`，集合里没有时退回最低档；等级已经命中、或供应商/模型查不到时原样返回。
 /// 查不到一律不动：那是「模型不存在」，属于不可用，不该由降级来编一个端点出来。
 fn migration_v11_downgrade_reasoning_ref(
     efforts: &MigrationV11EffortTable,
@@ -1907,13 +1878,8 @@ fn migration_v11_downgrade_reasoning_ref(
     let Some(available) = efforts.get(&format!("{provider_id}::{model_name}")) else {
         return value.to_string();
     };
-    if let Some(current) = effort.as_deref() {
-        if available.iter().any(|level| level == current) {
-            return value.to_string();
-        }
-    }
-    let lowest = lowest_reasoning_effort(available);
-    format!("{provider_id}::{model_name}::{lowest}")
+    let target = resolve_reasoning_effort_for_reference(available, effort.as_deref());
+    format!("{provider_id}::{model_name}::{target}")
 }
 
 /// 人格分片里的模型引用：`apiConfigIds` 数组与 `apiConfigId` 单值。
@@ -2459,7 +2425,6 @@ fn migration_v11_is_default_placeholder_provider(provider: &ApiProviderConfig) -
         && !model.enable_image
         && !model.enable_video
         && model.enable_tools
-        && model.reasoning_efforts == default_reasoning_efforts()
         && (model.temperature - default_api_temperature()).abs() < f64::EPSILON
         && !model.custom_temperature_enabled
         && model.context_window_tokens == default_context_window_tokens()

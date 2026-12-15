@@ -707,7 +707,7 @@ const API_MODEL_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "enableAudio", ty: "boolean", required: false, desc: "是否支持音频。" },
     FieldSpec { name: "enableVideo", ty: "boolean", required: false, desc: "是否支持视频。" },
     FieldSpec { name: "enableTools", ty: "boolean", required: false, desc: "是否允许工具调用。" },
-    FieldSpec { name: "reasoningEfforts", ty: "array<string>", required: false, desc: "思考等级列表：每一档派生一个端点，等级是抽象字符串（default / high / xhigh 等），不枚举、不校验顺序。不写时按 medium 一档处理。" },
+    FieldSpec { name: "reasoningEfforts", ty: "array<string>", required: false, desc: "旧版的每模型思考等级列表，读取时完全忽略（保留只为兼容旧文件）：思考等级只由 requestFormat 决定——codex 固定 low/medium/high/xhigh/max，语音/嵌入/重排只有 medium，其余协议为 none/low/medium/high/xhigh/max 全量；已废弃的 default 档读入时一律按 medium 处理，minimal 档不再支持。" },
     FieldSpec { name: "temperature", ty: "number", required: false, desc: "采样温度。" },
     FieldSpec { name: "contextWindowTokens", ty: "integer", required: false, desc: "上下文窗口。" },
     FieldSpec { name: "maxOutputTokens", ty: "integer", required: false, desc: "单次输出上限。" },
@@ -761,7 +761,7 @@ fn render_topic(ctx: &CliContext, request: &TopicRequest) -> Result<String, Stri
             out.push_str(&format!("  目录: {}\n", ctx.providers_dir().display()));
             out.push_str("  · 文件名就是供应商 id（<供应商id>.json），顶层 kind 只读地区分 api / image / search。\n");
             out.push_str("  · 加供应商 / 加模型 —— 新建或改对应的供应商文件；models 是「模型名 → 模型对象」的 map。\n");
-            out.push_str("  · 模型没有 id：端点 id 是 `供应商id::模型名::思考等级` 三段，思考等级取自该模型的 reasoningEfforts；\n");
+            out.push_str("  · 模型没有 id：端点 id 是 `供应商id::模型名::思考等级` 三段，思考等级由该供应商的 requestFormat 决定（旧模型的 reasoningEfforts 字段会被忽略）；\n");
             out.push_str("    图像端点没有等级，只有 `供应商id::模型名` 两段。\n");
             out.push_str("  · 那 6 个 *ApiConfigId / *ModelId 字段里填的就是这种端点 id；apiConfigs 是读时按供应商文件重算的派生数据，不落盘。\n");
             out.push_str("  · 远程联系人（微信 / 飞书 / 钉钉 / OneBot / QQ）同样各自一个文件：\n");

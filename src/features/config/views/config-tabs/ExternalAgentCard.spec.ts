@@ -87,7 +87,7 @@ const opusLevels = () =>
  * 档位强度顺序由用例自己维护，不引用生产的 `sortReasoningEffortValues`：
  * 引用它会让「实现改了排序 → 测试跟着一起改 → 两边一起变绿」，等于没锁住。
  */
-const EFFORT_ORDER = ["default", "none", "minimal", "low", "medium", "high", "xhigh", "max"];
+const EFFORT_ORDER = ["default", "none", "low", "medium", "high", "xhigh", "max"];
 
 /** 往模块级缓存里塞一条发现结果，走的是面板同一条入口 */
 async function seedDiscovery(item: ExternalAgentScanItem, discovery: ExternalAgentModelDiscovery): Promise<void> {

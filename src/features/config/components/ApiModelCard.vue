@@ -40,9 +40,6 @@
           <span v-for="cap in enabledCapabilities" :key="cap" class="badge badge-sm badge-ghost">
             {{ cap }}
           </span>
-          <span v-for="effort in reasoningBadges" :key="effort" class="badge badge-sm badge-outline">
-            {{ effort }}
-          </span>
           <span
             v-if="contextBadge"
             class="badge badge-sm badge-ghost"
@@ -271,44 +268,6 @@
                 </div>
               </label>
 
-              <div v-if="showReasoning" class="flex flex-col gap-2">
-                <div class="flex items-center gap-2">
-                  <span class="text-sm font-medium">{{ t("config.api.reasoningEffort") }}</span>
-                  <span
-                    v-if="reasoningStatus === 'unknown'"
-                    class="text-xs opacity-60"
-                    :title="t('config.api.reasoningCapabilityUnknown')"
-                  >
-                    {{ t("config.api.reasoningCapabilityUnknown") }}
-                  </span>
-                  <span
-                    v-else-if="reasoningStatus === 'unsupported'"
-                    class="text-xs text-warning"
-                    :title="t('config.api.reasoningCapabilityUnsupported')"
-                  >
-                    {{ t("config.api.reasoningCapabilityUnsupported") }}
-                  </span>
-                </div>
-                <div class="flex flex-wrap gap-x-4 gap-y-2">
-                  <label
-                    v-for="item in reasoningItems"
-                    :key="item.value"
-                    class="flex items-center gap-2 text-sm"
-                    :class="item.disabled ? 'cursor-not-allowed opacity-50' : ''"
-                    :title="item.disabled ? t('config.api.reasoningEffortUnsupported') : undefined"
-                  >
-                    <input
-                      type="checkbox"
-                      class="checkbox checkbox-sm"
-                      :checked="reasoningCheckedValues.includes(item.value)"
-                      :disabled="item.disabled"
-                      @change="emit('reasoning-change', { value: item.value, checked: ($event.target as HTMLInputElement).checked })"
-                    />
-                    <span>{{ item.label }}</span>
-                  </label>
-                </div>
-              </div>
-
               <label v-if="showTemperature && card.customTemperatureEnabled" class="flex flex-col gap-1">
                 <span class="text-sm font-medium">{{ t("config.api.temperature") }}</span>
                 <div class="flex items-center gap-2">
@@ -392,12 +351,6 @@ import type { ModelCapabilitySnapshot } from "../utils/model-capability";
 
 const SLIDER_CONTEXT_MIN = 16_000;
 
-export interface ReasoningEffortItem {
-  value: string;
-  label: string;
-  disabled?: boolean;
-}
-
 export interface ModelConnectionResult {
   success: boolean;
   latencyMs?: number;
@@ -415,12 +368,8 @@ const props = withDefaults(defineProps<{
   deleteDisabled?: boolean;
   showCapabilityToggles?: boolean;
   showContextWindow?: boolean;
-  showReasoning?: boolean;
   showTemperature?: boolean;
   showMaxOutputTokens?: boolean;
-  reasoningItems?: ReasoningEffortItem[];
-  reasoningCheckedValues?: string[];
-  reasoningStatus?: "known" | "unknown" | "unsupported";
   protocolHint?: string;
   documentationUrl?: string;
   connectionResult?: ModelConnectionResult | null;
@@ -436,12 +385,8 @@ const props = withDefaults(defineProps<{
   deleteDisabled: false,
   showCapabilityToggles: true,
   showContextWindow: true,
-  showReasoning: true,
   showTemperature: true,
   showMaxOutputTokens: true,
-  reasoningItems: () => [],
-  reasoningCheckedValues: () => [],
-  reasoningStatus: "unknown",
   protocolHint: "",
   documentationUrl: "",
   connectionResult: null,
@@ -457,7 +402,6 @@ const emit = defineEmits<{
   (event: "sync-metadata"): void;
   (event: "select-option", option: string): void;
   (event: "toggle-max-output"): void;
-  (event: "reasoning-change", payload: { value: string; checked: boolean }): void;
   (event: "open-documentation"): void;
 }>();
 
@@ -600,14 +544,6 @@ const enabledCapabilities = computed<string[]>(() => {
   return candidates.filter((item) => item.enabled).map((item) => item.label);
 });
 
-const reasoningBadges = computed(() => {
-  if (!props.showReasoning) return [];
-  return props.reasoningCheckedValues
-    .filter((value) => String(value || "").trim() !== "default")
-    .map((value) => props.reasoningItems.find((item) => item.value === value)?.label || "")
-    .filter(Boolean);
-});
-
 const contextBadge = computed(() => {
   if (!props.showContextWindow) return "";
   const tokens = Number(props.card.contextWindowTokens || 0);
@@ -622,7 +558,6 @@ const temperatureBadge = computed(() => {
 const hasBadges = computed(
   () =>
     enabledCapabilities.value.length > 0 ||
-    reasoningBadges.value.length > 0 ||
     Boolean(contextBadge.value) ||
     Boolean(temperatureBadge.value),
 );

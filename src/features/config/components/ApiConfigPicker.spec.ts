@@ -66,7 +66,7 @@ describe("ApiConfigPicker 两档高度菜单", () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     // 选中中间的 Anthropic：第一档应只显示 Anthropic，并在上下同时出现展开箭头
-    const modelValue = ref("p2::claude-sonnet-4::default");
+    const modelValue = ref("p2::claude-sonnet-4::medium");
     const app = createApp({
       components: { ApiConfigPicker },
       setup() {
@@ -132,7 +132,7 @@ describe("ApiConfigPicker 两档高度菜单", () => {
     ];
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const modelValue = ref("p2::claude-sonnet-4::default");
+    const modelValue = ref("p2::claude-sonnet-4::medium");
     const app = createApp({
       components: { ApiConfigPicker },
       setup() {
@@ -174,7 +174,7 @@ describe("ApiConfigPicker 两档高度菜单", () => {
     const providers: ApiProviderConfigItem[] = [{ ...PROVIDERS[0], models: labeledModels }, PROVIDERS[1]];
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const modelValue = ref("p2::claude-sonnet-4::default");
+    const modelValue = ref("p2::claude-sonnet-4::medium");
     const app = createApp({
       components: { ApiConfigPicker },
       setup() {

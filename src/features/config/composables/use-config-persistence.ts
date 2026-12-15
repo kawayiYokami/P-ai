@@ -21,6 +21,7 @@ import type {
 } from "../../../types/app";
 import type { SupportedLocale } from "../../../i18n";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
+import { reasoningEffortsForRequestFormat } from "../utils/api-config-display";
 import {
   normalizeImageGenerationModelId,
   normalizeImageGenerationProviders,
@@ -28,25 +29,6 @@ import {
 import { applyUiSizeScale, normalizeUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
 
 const DEFAULT_CODEX_ORIGINATOR = "codex-tui";
-/** 模型没给思考等级时的兜底值；只有后端下发空数组/缺失时才用它。 */
-const DEFAULT_REASONING_EFFORT = "medium";
-
-/**
- * 后端下发的模型只有复数数组 `reasoningEfforts`，**没有**单数 `reasoningEffort`。
- * 读错字段会让每次保存把全部等级覆盖成默认值，端点引用随之全失效。
- *
- * 这里只做 trim 与去空串：保留原始顺序与重复值，也不过滤未知等级
- * （default / none / xhigh 这类是不透明字符串，必须原样透传）。
- * 只有空数组或字段缺失才回落默认值。
- */
-function mapModelReasoningEfforts(model: unknown): string[] {
-  const raw = (model as { reasoningEfforts?: unknown } | null | undefined)?.reasoningEfforts;
-  const list = Array.isArray(raw) ? raw : [];
-  const efforts = list
-    .map((item) => String(item ?? "").trim())
-    .filter(Boolean);
-  return efforts.length > 0 ? efforts : [DEFAULT_REASONING_EFFORT];
-}
 
 type TrFn = (key: string, params?: Record<string, unknown>) => string;
 
@@ -397,7 +379,8 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
                 enableAudio: !!(model as { enableAudio?: unknown }).enableAudio,
                 enableVideo: !!(model as { enableVideo?: unknown }).enableVideo,
                 enableTools: (model as { enableTools?: unknown }).enableTools !== false,
-                reasoningEfforts: mapModelReasoningEfforts(model),
+                // 思考等级只由请求协议决定，后端下发的旧 reasoningEfforts 一律忽略。
+                reasoningEfforts: reasoningEffortsForRequestFormat((provider as { requestFormat?: unknown }).requestFormat),
                 temperature: Number((model as { temperature?: unknown }).temperature ?? 1),
                 customTemperatureEnabled: !!(model as { customTemperatureEnabled?: unknown }).customTemperatureEnabled,
                 contextWindowTokens: Math.round(Number((model as { contextWindowTokens?: unknown }).contextWindowTokens ?? 256000)),

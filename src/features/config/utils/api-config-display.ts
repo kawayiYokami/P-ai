@@ -1,9 +1,8 @@
 import type { ApiConfigItem } from "../../../types/app";
+import { normalizeApiRequestFormat } from "./api-request-format";
 
 export const LEGAL_REASONING_EFFORTS = [
-  "default",
   "none",
-  "minimal",
   "low",
   "medium",
   "high",
@@ -13,8 +12,24 @@ export const LEGAL_REASONING_EFFORTS = [
 
 export type LegalReasoningEffort = (typeof LEGAL_REASONING_EFFORTS)[number];
 
-/** codex 供应商固定支持的思考等级：保存时按「模型 × 全部等级」落盘，不提供界面配置 */
+/** codex 协议固定支持的思考等级（与后端 `CODEX_REASONING_EFFORTS` 同源） */
 export const CODEX_REASONING_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+
+/**
+ * 该请求协议提供的全部思考等级。模型不再对未支持的思考等级报错，等级集合只由协议决定，
+ * 模型配置里旧存的 `reasoningEfforts` 一律忽略。
+ *
+ * 与后端 `reasoning_efforts_for_request_format`（`src-tauri/src/features/core/domain/types_config.rs`）同源：
+ * - codex 固定五档；
+ * - 语音 / 嵌入 / 重排没有思考概念，固定只有 `medium` 一档占位；
+ * - 其余协议给全量档位（不含已废弃的 `default` 与不再支持的 `minimal`）。
+ */
+export function reasoningEffortsForRequestFormat(format: unknown): string[] {
+  const normalized = normalizeApiRequestFormat(format);
+  if (normalized === "codex") return [...CODEX_REASONING_EFFORTS];
+  if (!isTextRequestFormat(normalized)) return ["medium"];
+  return [...LEGAL_REASONING_EFFORTS];
+}
 
 type TranslateFn = (key: string, params?: Record<string, unknown>) => string;
 type ApiConfigDisplayOptions = {
@@ -59,9 +74,43 @@ function formatProviderModelDisplayName(
     : base;
 }
 
-/** 思考等级是不透明字符串：只 trim，不改写大小写。 */
+/** 思考等级是不透明字符串：只 trim，不改写大小写；已废弃的 default 档一律读作 medium。 */
 export function normalizeReasoningEffortValue(value: unknown): string {
+  const normalized = String(value || "").trim();
+  return normalized.toLowerCase() === "default" ? "medium" : normalized;
+}
+
+/** 原样档位值：只去空白，不把 `default` 读成 `medium`（供外部智能体等自带档位的场景）。 */
+export function normalizeRawReasoningEffortValue(value: unknown): string {
   return String(value || "").trim();
+}
+
+/** 原样档位的固定顺序：`default` 哨兵在最前，其余按常规档位序，未知值保持原序排在最后。 */
+export function sortRawReasoningEffortValues(values: Iterable<string>): string[] {
+  const order = ["default", ...LEGAL_REASONING_EFFORTS];
+  const unique: string[] = [];
+  for (const raw of values) {
+    const value = normalizeRawReasoningEffortValue(raw);
+    if (!value || unique.includes(value)) continue;
+    unique.push(value);
+  }
+  return unique.sort((left, right) => {
+    const leftRank = order.indexOf(left);
+    const rightRank = order.indexOf(right);
+    if (leftRank >= 0 && rightRank >= 0) return leftRank - rightRank;
+    if (leftRank >= 0) return -1;
+    if (rightRank >= 0) return 1;
+    return 0;
+  });
+}
+
+/** 原样档位标签：`default` 哨兵显示「默认」，其余沿用常规档位标签。 */
+export function rawReasoningEffortDisplayLabel(value: unknown, t?: TranslateFn): string {
+  const normalized = normalizeRawReasoningEffortValue(value);
+  if (normalized.toLowerCase() === "default") {
+    return t ? t("config.api.reasoningDefault") : "默认";
+  }
+  return reasoningEffortDisplayLabel(normalized, t) || normalized;
 }
 
 export function isLegalReasoningEffort(value: unknown): value is LegalReasoningEffort {
@@ -69,7 +118,7 @@ export function isLegalReasoningEffort(value: unknown): value is LegalReasoningE
   return (LEGAL_REASONING_EFFORTS as readonly string[]).includes(normalized);
 }
 
-/** 固定档位顺序：default → none → minimal → low → medium → high → xhigh → max；未知值置后保持相对顺序。 */
+/** 固定档位顺序：none → low → medium → high → xhigh → max；未知值置后保持相对顺序。 */
 export function sortReasoningEffortValues(values: Iterable<string>): string[] {
   const unique: string[] = [];
   for (const raw of values) {
@@ -95,9 +144,6 @@ export function reasoningEffortDisplayLabel(
   t?: TranslateFn,
 ): string {
   const normalized = normalizeReasoningEffortValue(value);
-  if (normalized === "default") {
-    return t ? t("config.api.reasoningDefault") : "默认";
-  }
   if (normalized === "none") {
     return t ? t("config.api.reasoningOff") : "不思考";
   }

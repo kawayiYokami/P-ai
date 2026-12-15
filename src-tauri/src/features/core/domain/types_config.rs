@@ -143,17 +143,51 @@ where
 
 fn normalize_reasoning_effort(value: &str) -> String {
     // 思考等级是抽象值：供应商随时可能新增，这里只去空白，不改大小写、不映射未知值。
-    value.trim().to_string()
+    let trimmed = value.trim();
+    if trimmed.eq_ignore_ascii_case("default") {
+        "medium".to_string()
+    } else {
+        trimmed.to_string()
+    }
 }
 
-/// 思考等级的固定档位序：`default → none → minimal → low → medium → high → xhigh → max`。
+/// 思考等级的固定档位序：`none → low → medium → high → xhigh → max`。
 ///
 /// 与前端 `sortReasoningEffortValues`（`src/features/config/utils/api-config-display.ts`）同源。
 /// 这份序**只用于「等级失配时降到哪一档」的决策**，不构成白名单：等级仍是抽象值，
 /// 未知等级照样透传、不拒绝，只是排在已知档位之后。
-const REASONING_EFFORT_SORT_ORDER: [&str; 8] = [
-    "default", "none", "minimal", "low", "medium", "high", "xhigh", "max",
+const REASONING_EFFORT_SORT_ORDER: [&str; 6] = [
+    "none", "low", "medium", "high", "xhigh", "max",
 ];
+
+/// codex 协议固定支持的思考等级。
+const CODEX_REASONING_EFFORTS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+
+/// 该请求协议提供的全部思考等级。模型不再对未支持的等级报错，因此等级集合只由协议决定，
+/// 模型配置里旧存的 `reasoningEfforts` 一律忽略（见 `expand_api_configs_from_providers`）。
+///
+/// 与前端 `reasoningEffortsForRequestFormat`（`src/features/config/utils/api-config-display.ts`）同源：
+/// - codex 固定五档；
+/// - 语音 / 嵌入 / 重排没有思考概念，固定只有 `medium` 一档占位；
+/// - 其余协议给全量档位（不含已废弃的 `default` 与不再支持的 `minimal`）。
+pub(crate) fn reasoning_efforts_for_request_format(format: RequestFormat) -> Vec<String> {
+    match format {
+        RequestFormat::Codex => CODEX_REASONING_EFFORTS
+            .iter()
+            .map(|value| value.to_string())
+            .collect(),
+        RequestFormat::OpenAITts
+        | RequestFormat::OpenAIStt
+        | RequestFormat::MimoAsr
+        | RequestFormat::OpenAIEmbedding
+        | RequestFormat::OpenAIRerank
+        | RequestFormat::GeminiEmbedding => vec![default_reasoning_effort()],
+        _ => REASONING_EFFORT_SORT_ORDER
+            .iter()
+            .map(|value| value.to_string())
+            .collect(),
+    }
+}
 
 fn reasoning_effort_sort_rank(value: &str) -> Option<usize> {
     REASONING_EFFORT_SORT_ORDER
@@ -208,12 +242,27 @@ fn split_api_config_id_reasoning_ref(
 ///
 /// - 等级命中该模型的等级列表 → 原样返回，不做多余改写（防过度降级）。
 /// - 等级不在列表里 → 换成最低档，引用仍然指向同一个供应商、同一个模型。
-/// - 只有两段（`供应商::模型`）→ 补上最低档。
+/// - 只有两段（`供应商::模型`）→ 补上 `medium`（集合里没有时退回最低档）。
 /// - 供应商或模型不存在（端点集合里没有这个 `供应商::模型`）→ 原样返回：
 ///   等级对不上不算「模型不可用」，缺模型才算，这件事留给下游判据去说。
 ///
 /// 只读 `api_configs`（已展开的端点集合），不反向改模型自己的 `reasoning_efforts`：
 /// 等级列表是用户配置，引用是引用，不能因为某条引用失配就把档位从配置里删掉。
+/// 引用第三段的思考等级落到端点集合的有效档位上：
+/// - 命中集合 → 用规范化后的档位（`default` 在解析时已读成 `medium`）；
+/// - 缺失（两段式旧引用）→ 读作 `medium`（旧默认档，集合里没有时退回最低档）；
+/// - 未知档位 → 降到该集合的最低档。
+fn resolve_reasoning_effort_for_reference(available: &[String], effort: Option<&str>) -> String {
+    if let Some(current) = effort {
+        if available.iter().any(|level| level == current) {
+            return current.to_string();
+        }
+    } else if available.iter().any(|level| level == "medium") {
+        return "medium".to_string();
+    }
+    lowest_reasoning_effort(available)
+}
+
 fn downgrade_api_config_id_reasoning_effort(app_config: &AppConfig, raw_id: &str) -> String {
     let Some((provider_id, model_name, effort)) = split_api_config_id_reasoning_ref(raw_id)
     else {
@@ -232,13 +281,8 @@ fn downgrade_api_config_id_reasoning_effort(app_config: &AppConfig, raw_id: &str
     if available.is_empty() {
         return raw_id.to_string();
     }
-    if let Some(current) = effort.as_deref() {
-        if available.iter().any(|level| level == current) {
-            return raw_id.to_string();
-        }
-    }
-    let lowest = lowest_reasoning_effort(&available);
-    format!("{provider_id}::{model_name}::{lowest}")
+    let target = resolve_reasoning_effort_for_reference(&available, effort.as_deref());
+    format!("{provider_id}::{model_name}::{target}")
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

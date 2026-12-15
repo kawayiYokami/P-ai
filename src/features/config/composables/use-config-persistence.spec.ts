@@ -14,6 +14,7 @@ vi.mock("../../../services/tauri-api", () => ({
 import { useConfigCore } from "./use-config-core";
 import { useConfigPersistence } from "./use-config-persistence";
 import { isAssistantSelectablePersona } from "../utils/assistant-persona-selectable";
+import { reasoningEffortsForRequestFormat } from "../utils/api-config-display";
 
 type PersistenceOptions = Parameters<typeof useConfigPersistence>[0];
 
@@ -132,40 +133,46 @@ describe("useConfigPersistence 模型思考等级", () => {
     invokeMock.mockReset();
   });
 
-  it("加载后保存不丢思考等级：后端给的复数数组原样带回去", async () => {
-    const efforts = ["low", "medium", "high", "xhigh", "max"];
+  it("加载与保存都按供应商 requestFormat 派生思考等级，忽略后端下发的旧数组", async () => {
+    const legacy = ["low", "medium", "high", "xhigh", "max"];
     invokeMock.mockResolvedValueOnce({
       ...createConfig(),
-      apiProviders: [backendProvider([backendModel({ reasoningEfforts: efforts })])],
+      apiProviders: [backendProvider([backendModel({ reasoningEfforts: legacy })])],
     } as unknown as AppConfig);
 
     const config = createConfig();
     const { core, persistence } = createPersistence(config);
     await persistence.loadConfig();
 
-    // 加载映射必须把等级接进 state，否则保存载荷只剩默认值
-    expect(config.apiProviders[0].models[0].reasoningEfforts).toEqual(efforts);
+    const expected = reasoningEffortsForRequestFormat("openai");
+    expect(config.apiProviders[0].models[0].reasoningEfforts).toEqual(expected);
 
     const payload = core.buildConfigPayload();
-    expect(payload.apiProviders[0].models[0].reasoningEfforts).toEqual(efforts);
+    expect(payload.apiProviders[0].models[0].reasoningEfforts).toEqual(expected);
   });
 
-  it("未知等级原样透传，重复值与顺序都不动", async () => {
-    const efforts = ["none", "xhigh", "low", "low"];
+  it("codex 协议给固定五档，非文本协议只有 medium 一档", async () => {
     invokeMock.mockResolvedValueOnce({
       ...createConfig(),
-      apiProviders: [backendProvider([backendModel({ reasoningEfforts: efforts })])],
+      apiProviders: [
+        { ...backendProvider([backendModel({ reasoningEfforts: ["high"] })]), id: "codex-p", requestFormat: "codex" },
+        {
+          ...backendProvider([backendModel({ model: "text-embedding-3", reasoningEfforts: ["high"] })]),
+          id: "emb-p",
+          requestFormat: "openai_embedding",
+        },
+      ],
     } as unknown as AppConfig);
 
     const config = createConfig();
-    const { core, persistence } = createPersistence(config);
+    const { persistence } = createPersistence(config);
     await persistence.loadConfig();
 
-    // 加载映射不做归一化：等级是不透明字符串
-    expect(config.apiProviders[0].models[0].reasoningEfforts).toEqual(efforts);
+    expect(config.apiProviders[0].models[0].reasoningEfforts).toEqual(["low", "medium", "high", "xhigh", "max"]);
+    expect(config.apiProviders[1].models[0].reasoningEfforts).toEqual(["medium"]);
   });
 
-  it("后端没给等级时才回落默认值", async () => {
+  it("后端没下发等级也按协议派生，不回落成单档", async () => {
     invokeMock.mockResolvedValueOnce({
       ...createConfig(),
       apiProviders: [
@@ -181,9 +188,10 @@ describe("useConfigPersistence 模型思考等级", () => {
     const { persistence } = createPersistence(config);
     await persistence.loadConfig();
 
+    const expected = reasoningEffortsForRequestFormat("openai");
     const models = config.apiProviders[0].models;
     for (const model of models) {
-      expect(model.reasoningEfforts).toEqual(["medium"]);
+      expect(model.reasoningEfforts).toEqual(expected);
     }
   });
 });

@@ -245,12 +245,8 @@
                 :delete-disabled="false"
                 :show-capability-toggles="selectedCapability === 'text'"
                 :show-context-window="selectedCapability === 'text'"
-                :show-reasoning="selectedCapability === 'text'"
                 :show-temperature="selectedCapability === 'text'"
                 :show-max-output-tokens="selectedCapability === 'text'"
-                :reasoning-items="reasoningEffortItems(group)"
-                :reasoning-checked-values="reasoningEffortCheckedValues(group)"
-                :reasoning-status="reasoningCapabilityStatus(group)"
                 :protocol-hint="selectedProtocol === 'auto' ? resolvedAdapterByModel[modelNameOf(group.primary)] : ''"
                 :documentation-url="modelDocumentationUrl(group)"
                 :connection-result="modelConnectionResult[modelNameOf(group.primary)] ?? null"
@@ -261,7 +257,6 @@
                 @sync-metadata="handleModelCardSyncMetadata(group)"
                 @select-option="(option: string) => selectModelOption(group, option)"
                 @toggle-max-output="handleCustomMaxOutputTokensToggle(group)"
-                @reasoning-change="(payload: { value: string; checked: boolean }) => setGroupReasoningEffort(group, payload.value, payload.checked)"
                 @open-documentation="openModelDocumentation(group)"
               />
         </div>
@@ -434,11 +429,8 @@ import { normalizeApiRequestFormat } from "../../utils/api-request-format";
 import { collectDirtyFields } from "../../utils/dirty-field-diff";
 import { imageGenerationDirtySnapshot } from "../../utils/image-generation-config";
 import {
-  LEGAL_REASONING_EFFORTS,
   formatEndpointDisplay,
-  reasoningEffortDisplayLabel as sharedReasoningEffortDisplayLabel,
-  reasoningEffortListLabel,
-  sortReasoningEffortValues,
+  reasoningEffortsForRequestFormat,
 } from "../../utils/api-config-display";
 import { buildModelCapability, capabilityHasContextWindow, type ModelCapabilitySnapshot } from "../../utils/model-capability";
 import {
@@ -448,7 +440,6 @@ import {
   draftModelsFromGroups,
   isModelDeprecated,
   modelNameOf,
-  normalizedReasoningEfforts,
   type DraftModelGroup,
 } from "../../utils/draft-model-groups";
 import type { ConfigTemplateGroup } from "../../components/config-template";
@@ -792,12 +783,6 @@ const providerPresets: ProviderPreset[] = [
   { id: "aws-bedrock-api", name: "AWS Bedrock API", category: "official", urls: { bedrock_api: "https://bedrock-runtime.us-east-1.amazonaws.com" }, docsUrl: "https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html" },
   { id: "ollama-local", name: "Ollama (Local)", category: "local", urls: { ollama: "http://localhost:11434", openai: "http://localhost:11434/v1", openai_responses: "http://localhost:11434/v1" }, docsUrl: "https://github.com/ollama/ollama/blob/main/docs/openai.md" },
 ];
-const reasoningEffortOptions = [
-  { value: "low", label: t('sidebar.apiPriorityLow') },
-  { value: "medium", label: t('sidebar.apiPriorityMedium') },
-  { value: "high", label: t('sidebar.apiPriorityHigh') },
-  { value: "xhigh", label: t('sidebar.apiPriorityXhigh') },
-];
 const codexAuthModeOptions: Array<{ value: CodexAuthMode; label: string }> = [
   { value: "read_local", label: t('sidebar.apiCredentialLocal') },
   { value: "managed_oauth", label: t('sidebar.apiCredentialOauth') },
@@ -849,19 +834,13 @@ function firstActiveModel(provider: ApiProviderConfigItem | null | undefined): A
   return (provider.models || []).find((model) => !isModelDeprecated(model)) ?? null;
 }
 
-function reasoningEffortDisplayLabel(value: string): string {
-  return sharedReasoningEffortDisplayLabel(value, t);
-}
-
 function modelDisplayLabel(
   provider: ApiProviderConfigItem | null | undefined,
   model: ApiModelConfigItem | null | undefined,
 ): string {
   const providerLabel = String(provider?.name || provider?.id || "").trim();
   const modelLabel = String(model?.displayName || model?.model || "").trim() || t("config.api.unnamedModel");
-  const reasoningLabel = reasoningEffortListLabel(model?.reasoningEfforts, t);
-  const base = providerLabel ? `${providerLabel}/${modelLabel}` : modelLabel;
-  return reasoningLabel ? `${base} · ${reasoningLabel}` : base;
+  return providerLabel ? `${providerLabel}/${modelLabel}` : modelLabel;
 }
 
 const providerList = computed(() => props.config.apiProviders || []);
@@ -952,7 +931,7 @@ function commitDraftGroups() {
     if (!keptNames.has(modelNameOf(model))) {
       model.deprecated = true;
       // 端点按等级派生，删一个模型要清掉它全部等级的引用
-      for (const effort of normalizedReasoningEfforts(model)) {
+      for (const effort of reasoningEffortsForRequestFormat(provider.requestFormat)) {
         actuallyRemoved.push(apiEndpointId(provider.id, modelNameOf(model), effort));
       }
     }
@@ -1354,82 +1333,6 @@ function reasoningCapability(group: DraftModelGroup): ModelCapabilityLimits | un
   return modelCapabilityByModel.value[modelNameOf(group.primary)];
 }
 
-function configuredReasoningEffortValues(group: DraftModelGroup): string[] {
-  return normalizedReasoningEfforts(group.primary);
-}
-
-function reasoningCapabilityStatus(group: DraftModelGroup): "known" | "unknown" | "unsupported" {
-  const capability = reasoningCapability(group);
-  if (!capability || capability.metadataFound !== true) return "unknown";
-  if (capability.reasoning?.supportsReasoning === false) return "unsupported";
-  const explicitOptions = capability.reasoning?.reasoningEffortOptions?.some((value) => {
-    const normalized = String(value || "").trim();
-    return normalized && normalized !== "default";
-  });
-  return explicitOptions ? "known" : "unknown";
-}
-
-function reasoningEffortSupportSet(group: DraftModelGroup): Set<string> | null {
-  const capability = reasoningCapability(group);
-  if (!capability || capability.metadataFound !== true) return null;
-  if (capability.reasoning?.supportsReasoning === false) return new Set();
-  const options = (capability.reasoning?.reasoningEffortOptions || [])
-    .map((value) => String(value || "").trim())
-    .filter(Boolean);
-  if (!options.some((value) => value !== "default")) return null;
-  return new Set(options);
-}
-
-function reasoningEffortItems(group: DraftModelGroup): Array<{ value: string; label: string; disabled: boolean }> {
-  const values = sortReasoningEffortValues([
-    ...LEGAL_REASONING_EFFORTS,
-    ...configuredReasoningEffortValues(group),
-  ]);
-  const supported = reasoningEffortSupportSet(group);
-  return values.map((value) => ({
-    value,
-    label: reasoningEffortDisplayLabel(value) || value,
-    disabled: supported ? !supported.has(value) : false,
-  }));
-}
-
-function showReasoningEffort(group: DraftModelGroup): boolean {
-  if (selectedCapability.value !== "text") return false;
-  const capability = reasoningCapability(group);
-  const hasConfiguredReasoningEffort = configuredReasoningEffortValues(group).some((value) => value !== "default");
-  if (capability?.metadataFound === true && capability.reasoning?.supportsReasoning === false && !hasConfiguredReasoningEffort) {
-    return false;
-  }
-  return true;
-}
-
-function groupHasReasoningEffort(group: DraftModelGroup, effort: string): boolean {
-  const normalized = String(effort || "").trim() || "default";
-  return configuredReasoningEffortValues(group).includes(normalized);
-}
-
-function reasoningEffortCheckedValues(group: DraftModelGroup): string[] {
-  return reasoningEffortItems(group)
-    .filter((item) => groupHasReasoningEffort(group, item.value))
-    .map((item) => item.value);
-}
-
-function setGroupReasoningEffort(group: DraftModelGroup, effort: string, enabled: boolean) {
-  const normalized = String(effort || "").trim() || "default";
-  const selectedOption = reasoningEffortItems(group).find((item) => item.value === normalized);
-  if (selectedOption?.disabled) return;
-  const current = configuredReasoningEffortValues(group);
-  if (enabled) {
-    if (current.includes(normalized)) return;
-    group.primary.reasoningEfforts = [...current, normalized];
-    return;
-  }
-  if (!current.includes(normalized)) return;
-  const next = current.filter((item) => item !== normalized);
-  group.primary.reasoningEfforts = next.length > 0 ? next : ["default"];
-}
-
-
 function modelDocumentationUrl(group: DraftModelGroup): string {
   const capability = reasoningCapability(group);
   if (capability?.metadataFound === false) return "";
@@ -1535,7 +1438,7 @@ function normalizeProviderForCompare(provider: ApiProviderConfigItem) {
           enableAudio: !!model.enableAudio,
           enableVideo: !!model.enableVideo,
           enableTools: model.enableTools !== false,
-          reasoningEfforts: normalizedReasoningEfforts(model),
+          reasoningEfforts: reasoningEffortsForRequestFormat(provider.requestFormat),
           temperature: Number(model.temperature ?? 1),
           customTemperatureEnabled: !!model.customTemperatureEnabled,
           ...(keepContextWindow ? { contextWindowTokens: Math.round(Number(model.contextWindowTokens ?? AUTO_CONTEXT_WINDOW_TOKENS)) } : {}),
@@ -1570,7 +1473,6 @@ function applyProtocolDefaults(provider: ApiProviderConfigItem) {
     provider.codexLocalAuthPath = String(provider.codexLocalAuthPath || DEFAULT_CODEX_LOCAL_AUTH_PATH).trim() || DEFAULT_CODEX_LOCAL_AUTH_PATH;
     provider.apiKeys = [];
     for (const group of draftModelGroups.value) {
-      group.primary.reasoningEfforts = normalizedReasoningEfforts(group.primary);
       group.primary.temperature = 1;
       group.primary.customTemperatureEnabled = false;
       group.primary.contextWindowTokens = AUTO_CONTEXT_WINDOW_TOKENS;
@@ -1583,7 +1485,6 @@ function applyProtocolDefaults(provider: ApiProviderConfigItem) {
     provider.apiKeys = [""];
   }
   for (const group of draftModelGroups.value) {
-    group.primary.reasoningEfforts = normalizedReasoningEfforts(group.primary);
     group.primary.customMaxOutputTokensEnabled = isAnthropic ? true : !!group.primary.customMaxOutputTokensEnabled;
     group.primary.maxOutputTokens = isAnthropic && Number(group.primary.maxOutputTokens ?? 4096) === 4096
       ? 128000
@@ -1645,7 +1546,7 @@ function createModel(name = ""): ApiModelConfigItem {
     enableAudio: false,
     enableVideo: false,
     enableTools: true,
-    reasoningEfforts: ["default"],
+    reasoningEfforts: ["medium"],
     temperature: 1,
     customTemperatureEnabled: false,
     // 数据模型要求这个字段必填，所以留一个占位值；
@@ -2011,12 +1912,6 @@ function applyModelMetadataRecommendations(group: DraftModelGroup, capability: M
   if (typeof capability.enableAudio === "boolean") modelCard.enableAudio = capability.enableAudio;
   if (typeof capability.enableVideo === "boolean") modelCard.enableVideo = capability.enableVideo;
   if (typeof capability.enableTools === "boolean") modelCard.enableTools = capability.enableTools;
-  const supported = reasoningEffortSupportSet(group);
-  if (supported && supported.size > 0) {
-    modelCard.reasoningEfforts = sortReasoningEffortValues(supported);
-  } else if (capability.reasoning?.supportsReasoning === false) {
-    modelCard.reasoningEfforts = ["default"];
-  }
 }
 
 function syncModelMetadata(group: DraftModelGroup, options: SyncModelMetadataOptions = {}): Promise<void> {

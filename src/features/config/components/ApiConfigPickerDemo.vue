@@ -28,7 +28,7 @@
 
     <p class="mt-2 text-xs text-base-content/50">最近选中：{{ modelA || '（空）' }} ／ {{ modelB || '（空）' }}</p>
     <p class="mt-1 text-xs text-base-content/50">
-      喂的数据：两个供应商各 3 个模型，其中一个带 3 档思考等级；选中回写停在本地，不写库。
+      喂的数据：两个供应商各 3 个模型，档位按各自请求协议派生（OpenAI 六档、DeepSeek 六档）；选中回写停在本地，不写库。
     </p>
   </div>
 </template>
@@ -38,14 +38,13 @@ import { ref } from "vue";
 import ApiConfigPicker from "./ApiConfigPicker.vue";
 import type { ApiProviderConfigItem } from "../../../types/app";
 
-function makeModel(model: string, reasoningEfforts?: string[]) {
+function makeModel(model: string) {
   return {
     model,
     displayName: model,
     enableImage: false,
     enableAudio: false,
     enableTools: true,
-    reasoningEfforts,
     temperature: 0.7,
     contextWindowTokens: 128000,
   };
@@ -64,7 +63,7 @@ const providers: ApiProviderConfigItem[] = [
     apiKeys: [],
     cachedModelOptions: [],
     models: [
-      makeModel("gpt-5-codex", ["low", "medium", "high"]),
+      makeModel("gpt-5-codex"),
       makeModel("gpt-5-mini"),
       makeModel("gpt-4.1"),
     ],

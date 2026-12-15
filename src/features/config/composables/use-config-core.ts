@@ -1,7 +1,7 @@
 import type { ComputedRef } from "vue";
 import type { ApiConfigItem, ApiModelConfigItem, ApiProviderConfigItem, AppConfig, CodexAuthMode, RemoteImChannelConfig, RemoteImPlatform } from "../../../types/app";
 import { normalizeApiRequestFormat } from "../utils/api-request-format";
-import { apiConfigDisplayName as buildApiConfigDisplayName } from "../utils/api-config-display";
+import { apiConfigDisplayName as buildApiConfigDisplayName, reasoningEffortsForRequestFormat } from "../utils/api-config-display";
 import { apiEndpointId } from "../utils/api-endpoint-id";
 import {
   normalizeImageGenerationModelId,
@@ -71,25 +71,14 @@ export function useConfigCore(options: UseConfigCoreOptions) {
     return provider.baseUrl;
   }
 
-  function normalizedReasoningEfforts(value: unknown): string[] {
-    const raw = Array.isArray(value) ? value : [];
-    const unique: string[] = [];
-    for (const item of raw) {
-      const effort = String(item || "").trim();
-      if (!effort || unique.includes(effort)) continue;
-      unique.push(effort);
-    }
-    return unique.length > 0 ? unique : [DEFAULT_REASONING_EFFORT];
-  }
-
-  function createApiModel(model = ""): ApiModelConfigItem {
+  function createApiModel(model = "", requestFormat: unknown = "openai"): ApiModelConfigItem {
     return {
       model,
       deprecated: false,
       enableImage: true,
       enableAudio: false,
       enableTools: true,
-      reasoningEfforts: [DEFAULT_REASONING_EFFORT],
+      reasoningEfforts: reasoningEffortsForRequestFormat(requestFormat),
       temperature: 1,
       customTemperatureEnabled: false,
       contextWindowTokens: DEFAULT_CONTEXT_WINDOW_TOKENS,
@@ -131,7 +120,10 @@ export function useConfigCore(options: UseConfigCoreOptions) {
   function createApiConfig(seed = Date.now().toString()): ApiConfigItem {
     const provider = createApiProvider(seed, "gpt-4o-mini");
     const model = provider.models[0];
-    const reasoningEffort = normalizedReasoningEfforts(model.reasoningEfforts)[0];
+    const reasoningEfforts = reasoningEffortsForRequestFormat(provider.requestFormat);
+    const reasoningEffort = reasoningEfforts.includes(DEFAULT_REASONING_EFFORT)
+      ? DEFAULT_REASONING_EFFORT
+      : reasoningEfforts[0];
     return {
       id: apiEndpointId(provider.id, model.model, reasoningEffort),
       name: apiConfigDisplayName(provider.name, model.model, reasoningEffort),
@@ -195,7 +187,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
             enableAudio: !!api.enableAudio,
             enableVideo: !!api.enableVideo,
             enableTools: !!api.enableTools,
-            reasoningEfforts: normalizedReasoningEfforts([api.reasoningEffort]),
+            reasoningEfforts: reasoningEffortsForRequestFormat(api.requestFormat),
             temperature: Number(api.temperature ?? 1),
             customTemperatureEnabled: !!api.customTemperatureEnabled,
             contextWindowTokens: Math.round(Number(api.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS)),
@@ -261,7 +253,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
           model.enableVideo = false;
           model.enableTools = true;
         }
-        model.reasoningEfforts = normalizedReasoningEfforts(model.reasoningEfforts);
+        model.reasoningEfforts = reasoningEffortsForRequestFormat(provider.requestFormat);
         model.temperature = Number(draft.temperature ?? 1);
         model.customTemperatureEnabled = !!draft.customTemperatureEnabled;
         model.contextWindowTokens = Math.round(Number(draft.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS));
@@ -281,7 +273,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       for (const model of models) {
         if (model.deprecated) continue;
         const modelValue = String(model.model || "").trim();
-        for (const reasoningEffort of normalizedReasoningEfforts(model.reasoningEfforts)) {
+        for (const reasoningEffort of reasoningEffortsForRequestFormat(provider.requestFormat)) {
           nextApiConfigs.push({
             id: apiEndpointId(provider.id, modelValue, reasoningEffort),
             name: apiConfigDisplayName(providerName, modelValue, reasoningEffort),
@@ -420,7 +412,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
           enableAudio: !!model.enableAudio,
           enableVideo: !!model.enableVideo,
           enableTools: true,
-          reasoningEfforts: normalizedReasoningEfforts(model.reasoningEfforts),
+          reasoningEfforts: reasoningEffortsForRequestFormat(provider.requestFormat),
           temperature: Number(model.temperature ?? 1),
           customTemperatureEnabled: !!model.customTemperatureEnabled,
           contextWindowTokens: Math.round(Number(model.contextWindowTokens ?? DEFAULT_CONTEXT_WINDOW_TOKENS)),

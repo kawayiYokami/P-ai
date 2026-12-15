@@ -40,8 +40,8 @@ fn write_config(path: &PathBuf, config: &AppConfig) -> Result<(), String> {
     write_app_config_to_files(path, config)
 }
 
-/// 端点 id：`供应商id::模型名::思考等级`。模型没有 id，等级是抽象字符串（可能是 `default`、
-/// `xhigh` 这些五花八门的值），一律当不透明文本拼进去，不枚举、不校验。
+/// 端点 id：`供应商id::模型名::思考等级`。模型没有 id，等级是抽象字符串（`xhigh`、`max`
+/// 这些值），一律当不透明文本拼进去，不枚举、不校验。
 fn api_endpoint_id(provider_id: &str, model_name: &str, reasoning_effort: &str) -> String {
     format!(
         "{}::{}::{}",
@@ -287,7 +287,6 @@ fn is_default_placeholder_provider(provider: &ApiProviderConfig) -> bool {
         && !model.enable_image
         && !model.enable_video
         && model.enable_tools
-        && model.reasoning_efforts == default_reasoning_efforts()
         && (model.temperature - default_api_temperature()).abs() < f64::EPSILON
         && !model.custom_temperature_enabled
         && model.context_window_tokens == default_context_window_tokens()
@@ -298,11 +297,7 @@ fn is_default_placeholder_provider(provider: &ApiProviderConfig) -> bool {
 
 fn provider_first_endpoint_id(provider: &ApiProviderConfig) -> Option<String> {
     provider.models.iter().find_map(|model| {
-        let effort = model
-            .reasoning_efforts
-            .first()
-            .cloned()
-            .unwrap_or_default();
+        let effort = resolve_reasoning_effort_for_reference(&model.reasoning_efforts, None);
         (!provider.deprecated && !model.deprecated)
             .then(|| api_endpoint_id(&provider.id, &model.model, &effort))
     })
@@ -334,16 +329,21 @@ fn remap_legacy_api_config_id_to_endpoint(config: &AppConfig, raw_id: &str) -> S
 
 fn expand_api_configs_from_providers(config: &mut AppConfig) {
     let mut expanded = Vec::<ApiConfig>::new();
-    for provider in &config.api_providers {
+    for provider in &mut config.api_providers {
         if provider.deprecated {
             continue;
+        }
+        // 思考等级只由请求协议决定：模型配置里旧存的手选列表一律忽略并覆盖。
+        let reasoning_efforts = reasoning_efforts_for_request_format(provider.request_format);
+        for model in &mut provider.models {
+            model.reasoning_efforts = reasoning_efforts.clone();
         }
         for model in &provider.models {
             if model.deprecated {
                 continue;
             }
             // 一个模型几档思考等级就是几个端点：端点 id 第三段是等级，互不撞。
-            for reasoning_effort in &model.reasoning_efforts {
+            for reasoning_effort in &reasoning_efforts {
                 expanded.push(ApiConfig {
                     // 号挂在持久的模型条目上，展开时原样带出来；旧写法这里写死 None，
                     // 又因为端点不落盘，每次重建都清零，所以模型短 ID 永远为空、按短 ID 推不了。
@@ -396,11 +396,13 @@ fn is_codex_spark_model(model_id: &str) -> bool {
 fn selected_reasoning_effort_for_runtime(selected: &ApiConfig) -> Option<String> {
     let trimmed = selected.reasoning_effort.trim();
     // 会话里存的等级即使不在该模型的 `reasoningEfforts` 里也直接透传：供应商的列表只约束
-    // 「能选哪些」，不是运行期白名单。这里只把「没设置」当作不发送。
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("default") {
+    // 「能选哪些」，不是运行期白名单。这里只把「没设置」当作不发送；已废弃的 `default`
+    // 一律读作 `medium`（中）。
+    let normalized = normalize_reasoning_effort(trimmed);
+    if normalized.is_empty() {
         None
     } else {
-        Some(trimmed.to_string())
+        Some(normalized)
     }
 }
 
@@ -432,19 +434,10 @@ fn normalize_api_providers(config: &mut AppConfig) {
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
             .collect::<Vec<_>>();
+        // 思考等级只由请求协议决定，模型配置里旧存的手选列表一律忽略。
+        let reasoning_efforts = reasoning_efforts_for_request_format(provider.request_format);
         for model in &mut provider.models {
-            let mut normalized_efforts = Vec::<String>::new();
-            for effort in &model.reasoning_efforts {
-                let normalized = normalize_reasoning_effort(effort);
-                if !normalized.is_empty() && !normalized_efforts.contains(&normalized) {
-                    normalized_efforts.push(normalized);
-                }
-            }
-            model.reasoning_efforts = if normalized_efforts.is_empty() {
-                default_reasoning_efforts()
-            } else {
-                normalized_efforts
-            };
+            model.reasoning_efforts = reasoning_efforts.clone();
             model.temperature = model.temperature.clamp(0.0, 2.0);
             model.context_window_tokens = model.context_window_tokens.clamp(16_000, 2_000_000);
             if provider.request_format.is_anthropic()

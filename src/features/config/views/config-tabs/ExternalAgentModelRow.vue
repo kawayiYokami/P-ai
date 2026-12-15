@@ -59,6 +59,7 @@
             class="min-w-0 flex-1"
             :model-value="pickerValue"
             :api-providers="pickerProviders"
+            model-reasoning-efforts
             :placeholder="t('config.persona.external.modelPlaceholder')"
             variant="field"
             size="sm"

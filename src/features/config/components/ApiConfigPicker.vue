@@ -125,6 +125,7 @@
             <ChatModelEffortAdjuster
               :options="selectionItems"
               :selected-id="modelValue"
+              :preserve-raw-effort="modelReasoningEfforts"
               @select="handleEffortSelect"
             />
           </div>
@@ -166,8 +167,8 @@ import ApiConfigSelectionMenu from "./ApiConfigSelectionMenu.vue";
 import ChatModelEffortAdjuster from "./ChatModelEffortAdjuster.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { isMobileDevice } from "../../shared/utils/mobile-device";
-import { formatApiConfigOptionLabel, normalizeReasoningEffortValue, reasoningEffortDisplayLabel, sortReasoningEffortValues } from "../utils/api-config-display";
-import { buildApiConfigSelectionTree, buildSelectionApiConfigs, type ApiConfigSelectionCapability } from "../utils/api-config-selection-tree";
+import { formatApiConfigOptionLabel, normalizeRawReasoningEffortValue, normalizeReasoningEffortValue, rawReasoningEffortDisplayLabel, reasoningEffortDisplayLabel, sortRawReasoningEffortValues, sortReasoningEffortValues } from "../utils/api-config-display";
+import { buildApiConfigSelectionTree, buildSelectionApiConfigs, type ApiConfigSelectionCapability, type ApiConfigSelectionOptions } from "../utils/api-config-selection-tree";
 import { buildModelGroupIndex, getModelEffortMemory, rememberModelEffort, resolveModelEffortSelection } from "../utils/model-effort-memory";
 import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 
@@ -191,6 +192,11 @@ const props = withDefaults(defineProps<{
   disabled?: boolean;
   /** Teleport 面板主题（默认取 document 根主题） */
   theme?: string;
+  /**
+   * 档位取模型自带的 `reasoningEfforts`（原样，含 `default` 哨兵），不按请求协议派生。
+   * 供外部智能体这类「档位由模型自己声明」的数据源使用。
+   */
+  modelReasoningEfforts?: boolean;
 }>(), {
   modelValue: "",
   capability: "text",
@@ -200,6 +206,7 @@ const props = withDefaults(defineProps<{
   extraOptions: () => [],
   disabled: false,
   theme: "",
+  modelReasoningEfforts: false,
 });
 
 const emit = defineEmits<{
@@ -252,9 +259,13 @@ const panelExtraStyle = computed<Record<string, string>>(() => {
   };
 });
 
+const selectionOptions = computed<ApiConfigSelectionOptions>(() => ({
+  modelReasoningEfforts: props.modelReasoningEfforts,
+}));
+
 /** 可选模型项：由嵌套配置按能力口径摊平，等级记忆与调档条都吃这一份。 */
 const selectionItems = computed<ApiConfigItem[]>(() =>
-  buildSelectionApiConfigs(props.apiProviders, props.capability)
+  buildSelectionApiConfigs(props.apiProviders, props.capability, selectionOptions.value)
     .filter((item) => !!String(item?.id || "").trim()),
 );
 
@@ -264,7 +275,13 @@ const normalizedOptions = selectionItems;
 const groupIndex = computed(() => buildModelGroupIndex(normalizedOptions.value));
 
 function effortOf(item: ApiConfigItem | null | undefined): string {
-  return normalizeReasoningEffortValue(item?.reasoningEffort) || "default";
+  if (props.modelReasoningEfforts) return normalizeRawReasoningEffortValue(item?.reasoningEffort);
+  return normalizeReasoningEffortValue(item?.reasoningEffort) || "medium";
+}
+
+function effortLabel(value: string): string {
+  if (props.modelReasoningEfforts) return rawReasoningEffortDisplayLabel(value, t);
+  return reasoningEffortDisplayLabel(value, t);
 }
 
 function itemById(id: string): ApiConfigItem | undefined {
@@ -289,15 +306,22 @@ const selectedModelTitle = computed(() => {
   const extraOption = props.extraOptions.find((option) => option.id === props.modelValue);
   if (extraOption) return extraOption.label;
   const found = itemById(props.modelValue);
-  if (found) return formatApiConfigOptionLabel({ ...found, reasoningEffort: effortOf(found) }, t);
+  if (found) {
+    if (!props.modelReasoningEfforts) {
+      return formatApiConfigOptionLabel({ ...found, reasoningEffort: effortOf(found) }, t);
+    }
+    const base = formatApiConfigOptionLabel({ ...found, reasoningEffort: "" }, t);
+    const label = effortLabel(effortOf(found));
+    return label ? `${base} · ${label}` : base;
+  }
   return props.placeholder || props.modelValue;
 });
-// 等级段：空等级归一为 default，保证「· 默认」始终可见；extraOptions 无等级概念
+// 等级段：普通路径空等级归一为 medium（旧 default 已读作中）；raw 路径保留 default 哨兵，保证「· 默认」始终可见；extraOptions 无等级概念
 const triggerEffort = computed(() => {
   if (props.extraOptions.some((option) => option.id === props.modelValue)) return "";
   const found = itemById(props.modelValue);
   if (!found) return "";
-  return reasoningEffortDisplayLabel(effortOf(found), t);
+  return effortLabel(effortOf(found));
 });
 
 const triggerLabel = computed(() => {
@@ -320,12 +344,14 @@ const currentModelEffortCount = computed(() => {
  * 选中组保留全部档位（方便 isModelSelected 高亮）；未选中组按记忆规则预演默认档位。
  */
 const modelTree = computed(() => {
-  const tree = buildApiConfigSelectionTree(props.apiProviders, props.capability, t);
+  const tree = buildApiConfigSelectionTree(props.apiProviders, props.capability, t, selectionOptions.value);
   return tree.map((provider) => ({
     ...provider,
     models: provider.models.map((group) => {
       const orderedLeaves = [...group.leaves].sort((left, right) => {
-        const ordered = sortReasoningEffortValues([effortOf(left.item), effortOf(right.item)]);
+        const ordered = props.modelReasoningEfforts
+          ? sortRawReasoningEffortValues([effortOf(left.item), effortOf(right.item)])
+          : sortReasoningEffortValues([effortOf(left.item), effortOf(right.item)]);
         return ordered.indexOf(effortOf(left.item)) - ordered.indexOf(effortOf(right.item));
       });
       if (orderedLeaves.length === 0) return { ...group, leaves: [], hasMultipleEfforts: false };
@@ -334,7 +360,13 @@ const modelTree = computed(() => {
       if (activeLeaf) return { ...group, leaves: orderedLeaves, hasMultipleEfforts };
       const indexEntry = groupIndex.value.get(orderedLeaves[0].id);
       const preview = indexEntry
-        ? resolveModelEffortSelection(indexEntry.items, indexEntry.groupKey, orderedLeaves[0].id, getModelEffortMemory())
+        ? resolveModelEffortSelection(
+          indexEntry.items,
+          indexEntry.groupKey,
+          orderedLeaves[0].id,
+          getModelEffortMemory(),
+          { preserveRawEffort: props.modelReasoningEfforts },
+        )
         : null;
       const previewLeaf = (preview && orderedLeaves.find((leaf) => leaf.id === preview.leafId)) || orderedLeaves[0];
       return { ...group, leaves: [previewLeaf], hasMultipleEfforts };
@@ -500,15 +532,16 @@ function handleSelect(id: string) {
         requestedEntry.groupKey,
         nextId,
         getModelEffortMemory(),
+        { preserveRawEffort: props.modelReasoningEfforts },
       );
       if (resolution) {
         effectiveId = resolution.leafId;
-        rememberModelEffort(resolution.groupKey, resolution.effort);
+        rememberModelEffort(resolution.groupKey, resolution.effort, { preserveRawEffort: props.modelReasoningEfforts });
         // 切到多档位模型时保持浮层打开，方便紧接着在底部选一次思考等级
         keepOpen = requestedEntry.items.length > 1;
       }
     } else {
-      rememberModelEffort(requestedEntry.groupKey, effortOf(itemById(nextId)));
+      rememberModelEffort(requestedEntry.groupKey, effortOf(itemById(nextId)), { preserveRawEffort: props.modelReasoningEfforts });
     }
   }
   dropdownOpen.value = keepOpen;
