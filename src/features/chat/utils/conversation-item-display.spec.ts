@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import type { ChatConversationOverviewItem, ConversationPreviewMessage } from "../../../types/app";
 import {
   conversationPendingQuestionBadge,
+  conversationRowHasAbnormalState,
   conversationRuntimeBusy,
   conversationUnreadBadge,
   hasUnreadOrRecentActivity,
   resolveConversationSignalLamp,
+  shouldShowConversationSummaryLine,
   simpleConversationItemLevel,
 } from "./conversation-item-display";
 
@@ -137,5 +139,61 @@ describe("resolveConversationSignalLamp", () => {
   it("当前激活会话不亮未读灯；无待答问题不亮待审查灯", () => {
     expect(resolveConversationSignalLamp(item({ conversationId: "conv-1", unreadCount: 5 }), "conv-1", "")).toBe("none");
     expect(resolveConversationSignalLamp(item({}), "", "")).toBe("none");
+  });
+});
+
+describe("conversationRowHasAbnormalState", () => {
+  it("待审批、报错、待答问题、未读均视为非正常状态", () => {
+    expect(conversationRowHasAbnormalState(item({}), "", "", true)).toBe(true);
+    expect(conversationRowHasAbnormalState(item({}), "", "error")).toBe(true);
+    expect(conversationRowHasAbnormalState(item({ questionCount: 1 }), "", "")).toBe(true);
+    expect(conversationRowHasAbnormalState(item({ unreadCount: 2 }), "", "")).toBe(true);
+  });
+
+  it("正常会话不算异常；当前激活会话的未读数不算", () => {
+    expect(conversationRowHasAbnormalState(item({ unreadCount: 0 }), "", "")).toBe(false);
+    expect(conversationRowHasAbnormalState(item({ conversationId: "conv-1", unreadCount: 5 }), "conv-1", "")).toBe(false);
+  });
+
+  it("信号灯被更高优先级状态压住时，底层异常仍算异常", () => {
+    expect(conversationRowHasAbnormalState(item({ questionCount: 1, runtimeState: "assistant_streaming" }), "", "busy")).toBe(true);
+    expect(conversationRowHasAbnormalState(item({ unreadCount: 2, questionCount: 1 }), "", "busy")).toBe(true);
+  });
+});
+
+describe("shouldShowConversationSummaryLine", () => {
+  const base = {
+    editing: false,
+    branchDepth: 0,
+    avatarVisible: true,
+    showSummaryRow: true,
+    streamingSummaryRow: true,
+    running: false,
+    abnormal: false,
+  };
+
+  it("非正常状态在任意分组、任意缩进下始终双行", () => {
+    expect(shouldShowConversationSummaryLine({ ...base, abnormal: true, showSummaryRow: false, streamingSummaryRow: false, avatarVisible: false, branchDepth: 2 })).toBe(true);
+  });
+
+  it("综合 / 智能体分组下运行中的会话始终双行，不看头像和分支", () => {
+    expect(shouldShowConversationSummaryLine({ ...base, running: true, avatarVisible: false, branchDepth: 1 })).toBe(true);
+    expect(shouldShowConversationSummaryLine({ ...base, running: true, showSummaryRow: false })).toBe(true);
+  });
+
+  it("项目分组下普通运行中的会话不强行双行", () => {
+    expect(shouldShowConversationSummaryLine({ ...base, running: true, showSummaryRow: false, streamingSummaryRow: false })).toBe(false);
+  });
+
+  it("正常行保持既有规则：综合聚集首行双行，其余单行", () => {
+    expect(shouldShowConversationSummaryLine(base)).toBe(true);
+    expect(shouldShowConversationSummaryLine({ ...base, avatarVisible: false })).toBe(false);
+    expect(shouldShowConversationSummaryLine({ ...base, branchDepth: 1 })).toBe(false);
+    expect(shouldShowConversationSummaryLine({ ...base, showSummaryRow: false, streamingSummaryRow: true })).toBe(false);
+  });
+
+  it("编辑标题时不展开摘要行", () => {
+    expect(shouldShowConversationSummaryLine({ ...base, editing: true })).toBe(false);
+    expect(shouldShowConversationSummaryLine({ ...base, editing: true, abnormal: true })).toBe(false);
   });
 });

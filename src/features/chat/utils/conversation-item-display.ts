@@ -85,6 +85,49 @@ export function conversationRuntimeBusy(runtimeState?: ChatConversationOverviewI
 export type ConversationSignalLamp = "approval" | "busy" | "error" | "review" | "unread" | "none";
 
 /**
+ * 会话是否处于「非正常状态」：待审批 / 报错 / 待答问题提醒 / 未读。
+ * 与信号灯不同，这里不按优先级压掉其他状态——只要有任一项成立，行就必须保持双行。
+ */
+export function conversationRowHasAbnormalState(
+  item: ChatConversationOverviewItem,
+  activeConversationId: string,
+  pipelineStatus?: string,
+  pendingApproval?: boolean,
+): boolean {
+  if (pendingApproval) return true;
+  if (pipelineStatus === "error") return true;
+  if (Number(item.questionCount || 0) > 0) return true;
+  return !!conversationUnreadBadge(item, activeConversationId);
+}
+
+export interface ConversationSummaryLineDecision {
+  editing: boolean;
+  branchDepth: number;
+  avatarVisible: boolean;
+  /** 综合分组：默认给聚集首行补摘要 */
+  showSummaryRow: boolean;
+  /** 综合 / 智能体分组：流式中的会话始终保留摘要行 */
+  streamingSummaryRow: boolean;
+  /** 会话正在运行（流式 / 整理 / 归档 / 压缩） */
+  running: boolean;
+  /** 非正常状态（待审批 / 报错 / 提醒 / 未读） */
+  abnormal: boolean;
+}
+
+/**
+ * 单行列表项是否展开成双行结构：
+ *   - 非正常状态在任意分组下始终双行；
+ *   - 运行中的会话在综合 / 智能体分组下始终双行；
+ *   - 其余仍按原规则：综合分组的聚集首行（无分支、显示头像）双行。
+ */
+export function shouldShowConversationSummaryLine(decision: ConversationSummaryLineDecision): boolean {
+  if (decision.editing) return false;
+  if (decision.abnormal) return true;
+  if (decision.running && decision.streamingSummaryRow) return true;
+  return decision.showSummaryRow && decision.branchDepth === 0 && decision.avatarVisible;
+}
+
+/**
  * 单行行尾信号灯五态（优先级：待审批 > 执行中 > 错误 > 待审查 > 未读）。
  * 待审批来自工具审批队列（等人放行，最该先看到）；待审查使用概览项现成的 questionCount > 0；
  * 当前激活会话不亮未读灯。

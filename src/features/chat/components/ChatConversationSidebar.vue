@@ -144,6 +144,7 @@
                             :show-avatar="conversationGrouping === 'mixed'"
                             :avatar-visible="shouldShowRowAvatar(branchRowsOf(section), rowIndex)"
                             :show-summary-row="conversationGrouping === 'mixed'"
+                            :streaming-summary-row="streamingSummaryRow"
                             :branch-depth="branchRow.depth"
                             :has-children="branchRow.hasChildren"
                             :branch-collapsed="isBranchCollapsed(branchRow.item.conversationId)"
@@ -407,6 +408,7 @@
                           :show-avatar="conversationGrouping === 'mixed'"
                           :avatar-visible="shouldShowRowAvatar(branchRowsOf(section), rowIndex)"
                           :show-summary-row="conversationGrouping === 'mixed'"
+                          :streaming-summary-row="streamingSummaryRow"
                           :branch-depth="branchRow.depth"
                           :has-children="branchRow.hasChildren"
                           :branch-collapsed="isBranchCollapsed(branchRow.item.conversationId)"
@@ -815,6 +817,8 @@ function cycleThemeMode() {
 const conversationGrouping = ref<ConversationSectionGrouping>(readConversationGroupingPreference());
 /** 综合分组走双行富卡片，项目与智能体走单行 */
 const isSimpleConversationRows = computed(() => conversationGrouping.value !== "mixed");
+/** 综合 / 智能体分组下，运行中的会话也要保持双行；异常状态则在所有分组下都双行 */
+const streamingSummaryRow = computed(() => conversationGrouping.value !== "project");
 /** 智能体分组依据：置顶会话留在所属智能体分组内并排最前 */
 const isPersonaGrouping = computed(() => conversationGrouping.value === "agent");
 

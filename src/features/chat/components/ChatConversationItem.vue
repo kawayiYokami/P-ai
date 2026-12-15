@@ -445,9 +445,11 @@ import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import { SYSTEM_PERSONA_ID, USER_PERSONA_ID } from "../../shared/builtin-persona-ids";
 import {
   conversationPendingQuestionBadge,
+  conversationRowHasAbnormalState,
   conversationRuntimeBusy,
   conversationUnreadBadge,
   resolveConversationSignalLamp,
+  shouldShowConversationSummaryLine,
   type ConversationItemLevel,
 } from "../utils/conversation-item-display";
 
@@ -482,6 +484,8 @@ const props = withDefaults(defineProps<{
   branchCollapsed?: boolean;
   /** 综合分组：首行之下补一行摘要（首行形态与单行一致） */
   showSummaryRow?: boolean;
+  /** 综合 / 智能体分组：运行中的会话始终保留摘要行（非正常状态不受此开关限制） */
+  streamingSummaryRow?: boolean;
 }>(), {
   showSourceBadge: false,
   showJumpToSection: false,
@@ -492,6 +496,7 @@ const props = withDefaults(defineProps<{
   hasChildren: false,
   branchCollapsed: false,
   showSummaryRow: false,
+  streamingSummaryRow: false,
 });
 
 const emit = defineEmits<{
@@ -871,13 +876,26 @@ const singleRowPaddingStyle = computed(() => {
   };
 });
 
-/** 单双行：聚集首行（显示头像的那条）恒双行、头像恒 40px，其余行单行 16px；分支行不带摘要 */
-const showSummaryLine = computed(
-  () =>
-    props.showSummaryRow
-    && !editing.value
-    && effectiveBranchDepth.value === 0
-    && props.avatarVisible,
+/** 单双行：非正常状态的会话始终双行；运行中的会话在综合 / 智能体分组下始终双行；其余按聚集首行规则，分支行不带摘要 */
+const rowHasAbnormalState = computed(() =>
+  conversationRowHasAbnormalState(
+    props.item,
+    props.activeConversationId,
+    pipelineStatus.value,
+    props.pendingApproval,
+  ),
+);
+
+const showSummaryLine = computed(() =>
+  shouldShowConversationSummaryLine({
+    editing: editing.value,
+    branchDepth: effectiveBranchDepth.value,
+    avatarVisible: props.avatarVisible,
+    showSummaryRow: props.showSummaryRow,
+    streamingSummaryRow: props.streamingSummaryRow,
+    running: busy.value,
+    abnormal: rowHasAbnormalState.value,
+  }),
 );
 
 const signalLamp = computed(() =>
