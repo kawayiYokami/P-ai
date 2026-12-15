@@ -1222,6 +1222,7 @@ mod tool_loop_tests {
             test_tool("image_edit", false),
             test_tool("remote_im_send", false),
             test_tool("contact_send_files", false),
+            test_tool("team_recruit", false),
             test_tool("read", false),
             test_tool("fetch", false),
             test_tool("websearch", false),
@@ -1245,6 +1246,7 @@ mod tool_loop_tests {
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "image_edit"));
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "remote_im_send"));
         assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "contact_send_files"));
+        assert!(runtime_tool_call_requires_serial_execution(&tools, &definitions, "team_recruit"));
         assert!(!runtime_tool_call_requires_serial_execution(&tools, &definitions, "read"));
         assert!(!runtime_tool_call_requires_serial_execution(&tools, &definitions, "fetch"));
         assert!(!runtime_tool_call_requires_serial_execution(&tools, &definitions, "websearch"));

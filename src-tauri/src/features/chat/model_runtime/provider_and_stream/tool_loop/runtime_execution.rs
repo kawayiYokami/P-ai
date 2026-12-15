@@ -245,6 +245,7 @@ fn runtime_tool_call_requires_serial_execution(
             | "image_to_video"
             | "remote_im_send"
             | "contact_send_files"
+            | "team_recruit"
     ) {
         return true;
     }

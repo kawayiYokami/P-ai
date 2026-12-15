@@ -60,45 +60,71 @@ async fn save_agents(
     .await
 }
 
+/// 在 `AGENTS_MUTATION_LOCK` 内完成「读最新名单 → 闭包改写 → 落盘并更新缓存 → 释放锁 → 广播」。
+///
+/// 闭包返回 `Ok(Some(agents))` 时写回整份新名单；返回 `Ok(None)` 表示无需变更（不写盘、不广播）。
+/// 锁内读的是最新名单，避免调用方在锁外取旧快照再整份写回时互相覆盖。
+fn mutate_agents_under_lock<F>(
+    state: &AppState,
+    mutate: F,
+) -> Result<Vec<AgentProfile>, String>
+where
+    F: FnOnce(&[AgentProfile]) -> Result<Option<Vec<AgentProfile>>, String>,
+{
+    let agents_guard = lock_agents_mutation()?;
+    let previous_agents = state_read_agents_cached(state)?;
+    let Some(desired_agents) = mutate(&previous_agents)? else {
+        return Ok(previous_agents);
+    };
+    save_agents_locked(state, agents_guard, previous_agents, desired_agents)
+}
+
 fn save_agents_inner(
     input: SaveAgentsInput,
     state: &AppState,
 ) -> Result<Vec<AgentProfile>, String> {
-    let _agents_guard = lock_agents_mutation()?;
     if input.agents.is_empty() {
         return Err("At least one agent is required.".to_string());
     }
+    let desired_agents = input.agents;
+    mutate_agents_under_lock(state, move |previous_agents| {
+        let existing_user_persona = previous_agents
+            .iter()
+            .find(|a| a.id == USER_PERSONA_ID)
+            .cloned();
+        let existing_system_persona = previous_agents
+            .iter()
+            .find(|a| a.id == SYSTEM_PERSONA_ID)
+            .cloned();
+        let mut agents = desired_agents;
+        for agent in &mut agents {
+            agent.memory_recall_mode = normalize_agent_memory_recall_mode(&agent.memory_recall_mode);
+        }
+        if !agents.iter().any(|a| a.id == USER_PERSONA_ID) {
+            if let Some(user_persona) = existing_user_persona {
+                agents.push(user_persona);
+            }
+        }
+        if !agents.iter().any(|a| a.id == SYSTEM_PERSONA_ID) {
+            if let Some(system_persona) = existing_system_persona {
+                agents.push(system_persona);
+            }
+        }
+        Ok(Some(agents))
+    })
+}
 
+/// 已持有 `AGENTS_MUTATION_LOCK` 时的人格整表落盘与附带维护。
+fn save_agents_locked(
+    state: &AppState,
+    agents_guard: std::sync::MutexGuard<'static, ()>,
+    previous_agents: Vec<AgentProfile>,
+    desired_agents: Vec<AgentProfile>,
+) -> Result<Vec<AgentProfile>, String> {
     let mut data = AppData {
-        agents: state_read_agents_cached(&state)?,
+        agents: desired_agents.clone(),
         ..Default::default()
     };
-    let previous_agents = data.agents.clone();
-    let existing_user_persona = data
-        .agents
-        .iter()
-        .find(|a| a.id == USER_PERSONA_ID)
-        .cloned();
-    let existing_system_persona = data
-        .agents
-        .iter()
-        .find(|a| a.id == SYSTEM_PERSONA_ID)
-        .cloned();
-    let desired_agents = input.agents.clone();
-    data.agents = input.agents;
-    for agent in &mut data.agents {
-        agent.memory_recall_mode = normalize_agent_memory_recall_mode(&agent.memory_recall_mode);
-    }
-    if !data.agents.iter().any(|a| a.id == USER_PERSONA_ID) {
-        if let Some(user_persona) = existing_user_persona {
-            data.agents.push(user_persona);
-        }
-    }
-    if !data.agents.iter().any(|a| a.id == SYSTEM_PERSONA_ID) {
-        if let Some(system_persona) = existing_system_persona {
-            data.agents.push(system_persona);
-        }
-    }
     let next_ids = data
         .agents
         .iter()
@@ -238,7 +264,7 @@ fn save_agents_inner(
         enqueue_agent_avatar_generation(state, &agent_id, AgentAvatarGenerationOrigin::Config);
     }
     // 广播必须在释放人格锁之后：接收方会回读人格表，持锁发等于让它们的回读排队等自己。
-    drop(_agents_guard);
+    drop(agents_guard);
     broadcast_sidebar_persona_changed();
     // 人格表已经写盘，通知应用内各窗口就地重拉，气泡署名才不会停在旧名字或 agent-id。
     broadcast_personas_updated(&state, "settings");
