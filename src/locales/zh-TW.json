@@ -2054,6 +2054,7 @@
     "sendModeMenu": "切換發送快捷鍵",
     "sendModeAltS": "Alt + S 隨時可發送",
     "newConversation": "開啟新對話",
+    "searchHistory": "搜尋歷史",
     "newTimer": "新增定時器",
     "externalAgentModelLabel": "模型",
     "externalAgentModelCliDefault": "用外部智能體預設模型",

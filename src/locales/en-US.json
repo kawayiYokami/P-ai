@@ -1912,6 +1912,7 @@
     "sendModeMenu": "Switch send shortcut",
     "sendModeAltS": "Alt + S always sends",
     "newConversation": "Start New Chat",
+    "searchHistory": "Search history",
     "newTimer": "New timer",
     "externalAgentModelLabel": "Model",
     "externalAgentModelCliDefault": "Use the external agent default model",

@@ -26,6 +26,16 @@
       <AppIcon name="square-pen" class="h-4 w-4" />
       <span>{{ t("chat.newConversation") }}</span>
     </button>
+    <button
+      v-if="activeConversationTab === 'local'"
+      type="button"
+      class="mx-1 mb-1 flex min-h-9 w-[calc(100%-0.5rem)] shrink-0 items-center gap-2 rounded-lg bg-base-200 px-2.5 py-1 text-left text-sm text-base-content/80 transition-colors hover:bg-base-300 hover:text-base-content"
+      :title="t('chat.conversationSearchPanel.openTitle')"
+      @click="emit('openConversationSearch')"
+    >
+      <AppIcon name="search" class="h-4 w-4" />
+      <span>{{ t("chat.searchHistory") }}</span>
+    </button>
     <ChatConversationFloatingScroll
       ref="conversationFloatingScrollRef"
       class="flex-1 min-h-0 p-1 pai-fade-bottom"
@@ -525,14 +535,6 @@
             @click="showSearch = !showSearch"
           >
             <AppIcon name="list-filter" class="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0 text-base-content/55"
-            :title="t('chat.conversationSearchPanel.openTitle')"
-            @click="emit('openConversationSearch')"
-          >
-            <AppIcon name="search" class="h-4 w-4" />
           </button>
           <button
             v-for="item in systemNotificationItems"

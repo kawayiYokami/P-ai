@@ -2058,6 +2058,7 @@
     "sendModeMenu": "切换发送快捷键",
     "sendModeAltS": "Alt + S 始终可发送",
     "newConversation": "开启新对话",
+    "searchHistory": "搜索历史",
     "newTimer": "新建定时器",
     "externalAgentModelLabel": "模型",
     "externalAgentModelCliDefault": "用外部智能体默认模型",
