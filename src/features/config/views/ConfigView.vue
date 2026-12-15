@@ -331,6 +331,7 @@
             :tool-statuses="toolStatuses"
             :saving-config="savingConfig"
             :save-config-action="saveConfigAction"
+            :set-status-action="setStatusAction"
             @update:pdf-read-mode="$emit('update:pdfReadMode', $event)"
             @patch-conversation-api-settings="$emit('patchConversationApiSettings', $event)"
             @patch-chat-settings="$emit('patchChatSettings', $event)"

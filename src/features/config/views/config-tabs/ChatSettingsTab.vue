@@ -97,6 +97,74 @@
       </ConfigRowField>
     </template>
 
+    <template #row-embedding-api>
+      <ConfigRowField
+        :label="t('config.chatSettings.embeddingApi')"
+        :hint="t('config.chatSettings.embeddingApiHint')"
+      >
+        <ConfigValueSelect
+          class="w-auto max-w-[90vw]"
+          size="sm"
+          :model-value="embeddingApiConfigId"
+          :options="embeddingSelectOptions"
+          :placeholder="t('config.chatSettings.noEmbedding')"
+          :disabled="embeddingBindingSaving"
+          @update:model-value="onEmbeddingBindingChange"
+        />
+      </ConfigRowField>
+    </template>
+
+    <template #row-rerank-api>
+      <ConfigRowField
+        :label="t('config.chatSettings.rerankApi')"
+        :hint="t('config.chatSettings.rerankApiHint')"
+      >
+        <ConfigValueSelect
+          class="w-auto max-w-[90vw]"
+          size="sm"
+          :model-value="rerankApiConfigId"
+          :options="rerankSelectOptions"
+          :placeholder="t('config.chatSettings.noRerank')"
+          :disabled="rerankBindingSaving"
+          @update:model-value="onRerankBindingChange"
+        />
+      </ConfigRowField>
+    </template>
+
+    <template #row-embedding-api>
+      <ConfigRowField
+        :label="t('config.chatSettings.embeddingApi')"
+        :hint="t('config.chatSettings.embeddingApiHint')"
+      >
+        <ConfigValueSelect
+          class="w-auto max-w-[90vw]"
+          size="sm"
+          :model-value="embeddingApiConfigId"
+          :options="embeddingSelectOptions"
+          :placeholder="t('config.chatSettings.noEmbedding')"
+          :disabled="embeddingBindingSaving"
+          @update:model-value="onEmbeddingBindingChange"
+        />
+      </ConfigRowField>
+    </template>
+
+    <template #row-rerank-api>
+      <ConfigRowField
+        :label="t('config.chatSettings.rerankApi')"
+        :hint="t('config.chatSettings.rerankApiHint')"
+      >
+        <ConfigValueSelect
+          class="w-auto max-w-[90vw]"
+          size="sm"
+          :model-value="rerankApiConfigId"
+          :options="rerankSelectOptions"
+          :placeholder="t('config.chatSettings.noRerank')"
+          :disabled="rerankBindingSaving"
+          @update:model-value="onRerankBindingChange"
+        />
+      </ConfigRowField>
+    </template>
+
     <template #row-exec-terminal>
       <div v-if="isWindowsHost" class="grid gap-2">
         <div v-if="t('config.chatSettings.execTerminalHint')" class="text-xs opacity-70">
@@ -282,9 +350,14 @@ const props = defineProps<{
   toolStatuses: ToolLoadStatus[];
   savingConfig: boolean;
   saveConfigAction: () => Promise<boolean> | boolean;
+  setStatusAction?: (text: string, tone?: "default" | "success" | "error") => void;
 }>();
 
 const { t } = useI18n();
+// 反馈统一走配置窗口的全局 toast（ConfigStatusToast），不在页面里堆状态行
+function notify(text: string, tone: "default" | "success" | "error" = "default") {
+  props.setStatusAction?.(text, tone);
+}
 const templateValues = {};
 const terminalShellOptionsLoading = ref(false);
 const terminalShellOptions = ref<TerminalShellCandidate[]>([]);
@@ -582,6 +655,7 @@ function openGitDownloadLink() {
 onMounted(() => {
   void loadTerminalShellCandidates();
   void loadAutostart();
+  void loadMemoryProviderBindings();
 });
 const templateGroups = computed<ConfigTemplateGroup[]>(() => [
   {
@@ -601,6 +675,8 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
       { key: "image-to-video-model", items: [] },
       { key: "stt-api", items: [] },
       { key: "stt-auto-send", items: [] },
+      { key: "embedding-api", items: [] },
+      { key: "rerank-api", items: [] },
     ],
   },
   {
@@ -635,6 +711,105 @@ const imageToVideoSelectOptions = computed(() =>
 const sttSelectOptions = computed(() =>
   props.sttCapableApiConfigs.map((item) => ({ value: item.id, label: item.name })),
 );
+
+// ========== 记忆相关模型（嵌入 / 重排） ==========
+const embeddingApiConfigId = ref("");
+const rerankApiConfigId = ref("");
+const embeddingBindingSaving = ref(false);
+const rerankBindingSaving = ref(false);
+const embeddingSelectOptions = computed(() =>
+  props.config.apiConfigs
+    .filter((api) => api.requestFormat === "openai_embedding" || api.requestFormat === "gemini_embedding")
+    .map((api) => ({ value: api.id, label: api.name })),
+);
+const rerankSelectOptions = computed(() =>
+  props.config.apiConfigs
+    .filter((api) => api.requestFormat === "openai_rerank")
+    .map((api) => ({ value: api.id, label: api.name })),
+);
+
+async function loadMemoryProviderBindings() {
+  try {
+    const result = await invokeTauri<{
+      embeddingApiConfigId?: string | null;
+      rerankApiConfigId?: string | null;
+    }>("get_memory_provider_bindings");
+    embeddingApiConfigId.value = result?.embeddingApiConfigId || "";
+    rerankApiConfigId.value = result?.rerankApiConfigId || "";
+  } catch (error) {
+    console.warn("读取记忆模型绑定失败", error);
+  }
+}
+
+async function onEmbeddingBindingChange(value: string) {
+  const nextId = String(value || "").trim();
+  if (embeddingBindingSaving.value || nextId === embeddingApiConfigId.value) return;
+  const previous = embeddingApiConfigId.value;
+  const api = props.config.apiConfigs.find((item) => item.id === nextId);
+  if (nextId && !api) {
+    notify(t("config.chatSettings.embeddingBindingSaveFailed", { error: nextId }), "error");
+    return;
+  }
+  embeddingApiConfigId.value = nextId;
+  embeddingBindingSaving.value = true;
+  try {
+    // 保存嵌入模型会同步重建记忆向量索引，耗时可能较长：期间禁用选择并显示全局提示
+    const result = await invokeTauri<{ added: number; deleted: number; batchCount: number }>(
+      "save_memory_embedding_binding",
+      {
+        input: {
+          apiConfigId: nextId,
+          modelName: api?.model || undefined,
+          batchSize: 64,
+        },
+      },
+    );
+    if (nextId) {
+      notify(
+        t("config.memory.embeddingSyncSuccess", {
+          added: result.added,
+          deleted: result.deleted,
+          batchCount: result.batchCount,
+        }),
+        "success",
+      );
+    } else {
+      notify(t("config.memory.embeddingClosed"));
+    }
+  } catch (error) {
+    embeddingApiConfigId.value = previous;
+    notify(t("config.chatSettings.embeddingBindingSaveFailed", { error: toErrorMessage(error) }), "error");
+  } finally {
+    embeddingBindingSaving.value = false;
+  }
+}
+
+async function onRerankBindingChange(value: string) {
+  const nextId = String(value || "").trim();
+  if (rerankBindingSaving.value || nextId === rerankApiConfigId.value) return;
+  const previous = rerankApiConfigId.value;
+  const api = props.config.apiConfigs.find((item) => item.id === nextId);
+  if (nextId && !api) {
+    notify(t("config.chatSettings.rerankBindingSaveFailed", { error: nextId }), "error");
+    return;
+  }
+  rerankApiConfigId.value = nextId;
+  rerankBindingSaving.value = true;
+  try {
+    await invokeTauri<{ status: string }>("save_memory_rerank_binding", {
+      input: {
+        apiConfigId: nextId,
+        modelName: api?.model || undefined,
+      },
+    });
+    notify(nextId ? t("config.memory.rerankSaved") : t("config.memory.rerankClosed"), nextId ? "success" : "default");
+  } catch (error) {
+    rerankApiConfigId.value = previous;
+    notify(t("config.chatSettings.rerankBindingSaveFailed", { error: toErrorMessage(error) }), "error");
+  } finally {
+    rerankBindingSaving.value = false;
+  }
+}
 const emit = defineEmits<{
   (e: "update:pdfReadMode", value: "text" | "image"): void;
   (e: "patchConversationApiSettings", value: ConversationApiSettingsPatch): void;
