@@ -508,8 +508,257 @@ fn normalize_model_id(input: &str) -> String {
         .collect::<String>()
 }
 
+/// 模型名带命名空间前缀（`codex/gpt-6.2-sol`、`cn:deepseek-v4.1-flash`）时，
+/// 取前缀与裸模型名：优先按 `/` 切，没有 `/` 再按 `:` 切（`:free` 这种网关后缀不算命名空间）。
+fn split_model_namespace_prefix(requested_model: &str) -> Option<(&str, &str)> {
+    let trimmed = requested_model.trim();
+    if let Some((prefix, bare)) = trimmed.rsplit_once('/') {
+        let prefix = prefix.trim();
+        let bare = bare.trim();
+        if !prefix.is_empty() && !bare.is_empty() {
+            return Some((prefix, bare));
+        }
+    }
+    let (prefix, bare) = trimmed.rsplit_once(':')?;
+    let prefix = prefix.trim();
+    let bare = bare.trim();
+    if prefix.is_empty() || bare.is_empty() || bare.eq_ignore_ascii_case("free") {
+        return None;
+    }
+    Some((prefix, bare))
+}
+
+fn normalize_provider_key(value: &str) -> String {
+    normalize_model_id(value)
+}
+
+/// 官方模型 provider 列表：models.dev 里至少有两个模型的 `canonical_model_id` 指回自己的 provider，
+/// 即模型方自己运营的官方端点（OpenAI、DeepSeek、Google、Meta、Alibaba/Qwen、MiniMax 等），
+/// 而不是 OpenRouter、Cortecs 这类网关或聚合商。
+fn official_model_provider_ids(
+    providers: &serde_json::Map<String, Value>,
+) -> std::collections::HashSet<String> {
+    let mut official = std::collections::HashSet::new();
+    for (provider_id, provider_value) in providers {
+        let Some(models_obj) = provider_value
+            .as_object()
+            .and_then(|provider_obj| provider_obj.get("models"))
+            .and_then(Value::as_object)
+        else {
+            continue;
+        };
+        let provider_key = normalize_provider_key(provider_id);
+        if provider_key.is_empty() {
+            continue;
+        }
+        let mut self_canonical_count = 0usize;
+        for model_value in models_obj.values() {
+            let Some(model_obj) = model_value.as_object() else {
+                continue;
+            };
+            let Some(canonical) = model_obj.get("canonical_model_id").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some((canonical_provider, _)) = canonical.trim().split_once('/') else {
+                continue;
+            };
+            if normalize_provider_key(canonical_provider) == provider_key {
+                self_canonical_count += 1;
+            }
+        }
+        if self_canonical_count >= 2 {
+            official.insert(provider_id.clone());
+        }
+    }
+    official
+}
+
+/// OpenRouter 是全量聚合方：官方列表里也没有同名模型时，最后到它这里按同名模型兜底。
+fn openrouter_model_provider_ids(
+    providers: &serde_json::Map<String, Value>,
+) -> std::collections::HashSet<String> {
+    let mut ids = std::collections::HashSet::new();
+    for (provider_id, provider_value) in providers {
+        let key_matches = normalize_provider_key(provider_id) == "openrouter";
+        let name_matches = provider_value
+            .as_object()
+            .and_then(|provider_obj| provider_obj.get("name"))
+            .and_then(Value::as_str)
+            .map(|name| normalize_provider_key(name) == "openrouter")
+            .unwrap_or(false);
+        if key_matches || name_matches {
+            ids.insert(provider_id.clone());
+        }
+    }
+    ids
+}
+
+/// 去掉网关给模型加的 `-free` / `:free` 后缀（如 `mimo-v2.6-flash-free`、`minimax-m2.7:free`）。
+fn strip_free_model_suffix(model: &str) -> Option<&str> {
+    let trimmed = model.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    for suffix in ["-free", ":free"] {
+        if lower.ends_with(suffix) {
+            let stripped = trimmed[..trimmed.len() - suffix.len()].trim();
+            if !stripped.is_empty() && stripped != trimmed {
+                return Some(stripped);
+            }
+        }
+    }
+    None
+}
+
+/// 精准匹配失败时的候选名字变体：去命名空间前缀、去 `-free` / `:free` 后缀及两者的组合，按顺序去重。
+fn model_name_fallback_variants(requested_model: &str) -> Vec<String> {
+    let requested = requested_model.trim();
+    let mut variants = Vec::<String>::new();
+    let mut push = |value: Option<&str>| {
+        let Some(value) = value.map(str::trim) else {
+            return;
+        };
+        if value.is_empty() || value == requested || variants.iter().any(|item| item == value) {
+            return;
+        }
+        variants.push(value.to_string());
+    };
+    let bare = split_model_namespace_prefix(requested).map(|(_, bare)| bare);
+    push(bare);
+    if let Some(without_free) = strip_free_model_suffix(requested) {
+        push(Some(without_free));
+        push(split_model_namespace_prefix(without_free).map(|(_, bare)| bare));
+    }
+    if let Some(bare) = bare {
+        push(strip_free_model_suffix(bare));
+    }
+    variants
+}
+
+fn collect_model_metadata_candidates(
+    providers: &serde_json::Map<String, Value>,
+    requested_model: &str,
+    allowed_providers: Option<&std::collections::HashSet<String>>,
+) -> Vec<ModelMetadataCandidate> {
+    let mut candidates = Vec::<ModelMetadataCandidate>::new();
+    for (provider_id, provider_value) in providers {
+        if let Some(allowed) = allowed_providers {
+            if !allowed.contains(provider_id) {
+                continue;
+            }
+        }
+        let Some(provider_obj) = provider_value.as_object() else {
+            continue;
+        };
+        let Some(models_obj) = provider_obj.get("models").and_then(Value::as_object) else {
+            continue;
+        };
+        let provider_api = provider_obj
+            .get("api")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let provider_name = provider_obj
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        for (model_id, model_value) in models_obj
+            .iter()
+            .filter(|(model_id, _)| model_id_exact_match(requested_model, model_id))
+        {
+            let Some(model_obj) = model_value.as_object() else {
+                continue;
+            };
+            let limit_obj = model_obj.get("limit").and_then(Value::as_object);
+            let context_window_tokens = limit_obj
+                .and_then(|limit| limit.get("context"))
+                .and_then(Value::as_u64)
+                .map(|v| v.min(u64::from(u32::MAX)) as u32);
+            let max_output_tokens = limit_obj
+                .and_then(|limit| limit.get("output"))
+                .and_then(Value::as_u64)
+                .map(|v| v.min(u64::from(u32::MAX)) as u32);
+            let input_modalities = model_obj
+                .get("modalities")
+                .and_then(Value::as_object)
+                .and_then(|modalities| modalities.get("input"))
+                .and_then(Value::as_array)
+                .map(|values| {
+                    values
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .map(|s| s.to_ascii_lowercase())
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let enable_image = input_modalities.iter().any(|item| item.contains("image"));
+            let enable_audio = input_modalities.iter().any(|item| item.contains("audio"));
+            let enable_video = input_modalities.iter().any(|item| item.contains("video"));
+            let enable_tools = model_obj
+                .get("tool_call")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let reasoning = model_obj.get("reasoning").and_then(Value::as_bool);
+            let reasoning_effort_options = parse_reasoning_effort_options(model_obj);
+            let documentation_url = parse_documentation_url(provider_obj)
+                .or_else(|| parse_documentation_url(model_obj));
+            candidates.push(ModelMetadataCandidate {
+                provider_id: provider_id.clone(),
+                provider_name: provider_name.clone(),
+                provider_api: provider_api.clone(),
+                model_id: model_id.to_string(),
+                context_window_tokens,
+                max_output_tokens,
+                enable_image,
+                enable_tools,
+                enable_audio,
+                enable_video,
+                reasoning,
+                reasoning_effort_options,
+                documentation_url,
+            });
+        }
+    }
+    candidates
+}
+
+/// 在 models.dev 里按名字找模型元数据候选：
+/// 1. 先按完整名字精准命中（全部 provider）；
+/// 2. 找不到时降级到官方模型列表，用去前缀 / 去 `-free` 后的同名模型对齐官方能力；
+/// 3. 官方列表也没有同名模型时，直接到 OpenRouter 里找同名模型。
+fn lookup_model_metadata_candidates(
+    providers: &serde_json::Map<String, Value>,
+    requested_model: &str,
+) -> Vec<ModelMetadataCandidate> {
+    let exact_candidates = collect_model_metadata_candidates(providers, requested_model, None);
+    if !exact_candidates.is_empty() {
+        return exact_candidates;
+    }
+    let variants = model_name_fallback_variants(requested_model);
+    if variants.is_empty() {
+        return exact_candidates;
+    }
+    let official_providers = official_model_provider_ids(providers);
+    for variant in &variants {
+        let official_candidates =
+            collect_model_metadata_candidates(providers, variant, Some(&official_providers));
+        if !official_candidates.is_empty() {
+            return official_candidates;
+        }
+    }
+    let openrouter_providers = openrouter_model_provider_ids(providers);
+    for variant in &variants {
+        let openrouter_candidates =
+            collect_model_metadata_candidates(providers, variant, Some(&openrouter_providers));
+        if !openrouter_candidates.is_empty() {
+            return openrouter_candidates;
+        }
+    }
+    exact_candidates
+}
+
 #[derive(Debug, Clone)]
 struct ModelMetadataCandidate {
+    provider_id: String,
     provider_name: String,
     provider_api: String,
     model_id: String,
@@ -750,80 +999,7 @@ async fn fetch_model_metadata_inner(
         .as_object()
         .ok_or_else(|| "Invalid models.dev payload: expected root object.".to_string())?;
     let requested_base_url = normalize_model_metadata_base_url(&input.base_url);
-    let mut candidates = Vec::<ModelMetadataCandidate>::new();
-    for (_, provider_value) in providers {
-        let Some(provider_obj) = provider_value.as_object() else {
-            continue;
-        };
-        let Some(models_obj) = provider_obj.get("models").and_then(Value::as_object) else {
-            continue;
-        };
-        let provider_api = provider_obj
-            .get("api")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        let provider_name = provider_obj
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or_default()
-            .to_string();
-        for (model_id, model_value) in models_obj
-            .iter()
-            .filter(|(model_id, _)| model_id_exact_match(requested_model, model_id))
-        {
-            let Some(model_obj) = model_value.as_object() else {
-                continue;
-            };
-            let limit_obj = model_obj.get("limit").and_then(Value::as_object);
-            let context_window_tokens = limit_obj
-                .and_then(|limit| limit.get("context"))
-                .and_then(Value::as_u64)
-                .map(|v| v.min(u64::from(u32::MAX)) as u32);
-            let max_output_tokens = limit_obj
-                .and_then(|limit| limit.get("output"))
-                .and_then(Value::as_u64)
-                .map(|v| v.min(u64::from(u32::MAX)) as u32);
-            let input_modalities = model_obj
-                .get("modalities")
-                .and_then(Value::as_object)
-                .and_then(|modalities| modalities.get("input"))
-                .and_then(Value::as_array)
-                .map(|values| {
-                    values
-                        .iter()
-                        .filter_map(Value::as_str)
-                        .map(|s| s.to_ascii_lowercase())
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            let enable_image = input_modalities.iter().any(|item| item.contains("image"));
-            let enable_audio = input_modalities.iter().any(|item| item.contains("audio"));
-            let enable_video = input_modalities.iter().any(|item| item.contains("video"));
-            let enable_tools = model_obj
-                .get("tool_call")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let reasoning = model_obj.get("reasoning").and_then(Value::as_bool);
-            let reasoning_effort_options = parse_reasoning_effort_options(model_obj);
-            let documentation_url = parse_documentation_url(provider_obj)
-                .or_else(|| parse_documentation_url(model_obj));
-            candidates.push(ModelMetadataCandidate {
-                provider_name: provider_name.clone(),
-                provider_api: provider_api.clone(),
-                model_id: model_id.to_string(),
-                context_window_tokens,
-                max_output_tokens,
-                enable_image,
-                enable_tools,
-                enable_audio,
-                enable_video,
-                reasoning,
-                reasoning_effort_options,
-                documentation_url,
-            });
-        }
-    }
+    let candidates = lookup_model_metadata_candidates(providers, requested_model);
     if candidates.is_empty() {
         return Ok(FetchModelMetadataOutput {
             found: false,
@@ -1458,6 +1634,7 @@ mod model_metadata_selection_tests {
         enable_video: bool,
     ) -> ModelMetadataCandidate {
         ModelMetadataCandidate {
+            provider_id: "mimo".to_string(),
             provider_name: "mimo".to_string(),
             provider_api: provider_api.to_string(),
             model_id: "mimo-v2.5".to_string(),
@@ -1642,5 +1819,254 @@ mod model_metadata_selection_tests {
         let map = obj.as_object().unwrap().clone();
         let options = parse_reasoning_effort_options(&map);
         assert_eq!(options, vec!["low", "high"]);
+    }
+
+    #[test]
+    fn split_model_namespace_prefix_should_strip_leading_gateway_prefix() {
+        assert_eq!(
+            split_model_namespace_prefix("codex/gpt-6.2-sol"),
+            Some(("codex", "gpt-6.2-sol"))
+        );
+        assert_eq!(
+            split_model_namespace_prefix("opencode-go/mimo-v2.6-flash"),
+            Some(("opencode-go", "mimo-v2.6-flash"))
+        );
+        // 无前缀或两段有一端为空都不算带前缀
+        assert_eq!(split_model_namespace_prefix("gpt-6.2-sol"), None);
+        assert_eq!(split_model_namespace_prefix("/gpt-6.2-sol"), None);
+        assert_eq!(split_model_namespace_prefix("codex/"), None);
+        // 冒号命名空间（区域前缀）同样剥离，`:free` 后缀不算命名空间
+        assert_eq!(
+            split_model_namespace_prefix("cn:deepseek-v4.1-flash"),
+            Some(("cn", "deepseek-v4.1-flash"))
+        );
+        assert_eq!(split_model_namespace_prefix("mimo-v2.5:free"), None);
+    }
+
+    #[test]
+    fn model_name_fallback_variants_should_strip_namespace_and_free_suffix() {
+        assert_eq!(
+            model_name_fallback_variants("codex/gpt-6.2-sol"),
+            vec!["gpt-6.2-sol"]
+        );
+        let variants = model_name_fallback_variants("opencode-go/mimo-v2.6-flash-free");
+        assert!(variants.iter().any(|item| item == "mimo-v2.6-flash-free"));
+        assert!(variants.iter().any(|item| item == "mimo-v2.6-flash"));
+        assert_eq!(
+            model_name_fallback_variants("minimax/minimax-m2.7:free").last().map(String::as_str),
+            Some("minimax-m2.7")
+        );
+        assert_eq!(strip_free_model_suffix("gpt-6.2-sol"), None);
+        assert_eq!(strip_free_model_suffix("mimo-v2.6-flash-free"), Some("mimo-v2.6-flash"));
+    }
+
+    #[test]
+    fn official_model_provider_ids_should_keep_vendors_and_drop_gateways() {
+        let providers = serde_json::json!({
+            "openai": {
+                "name": "OpenAI",
+                "models": {
+                    "gpt-a": { "canonical_model_id": "openai/gpt-a" },
+                    "gpt-b": { "canonical_model_id": "openai/gpt-b" }
+                }
+            },
+            "xiaomi": {
+                "name": "Xiaomi",
+                "models": {
+                    "mimo-a": { "canonical_model_id": "xiaomi/mimo-a" },
+                    "mimo-b": { "canonical_model_id": "xiaomi/mimo-b" }
+                }
+            },
+            "opencode-go": {
+                "name": "OpenCode Go",
+                "models": {
+                    "gpt-a": { "canonical_model_id": "openai/gpt-a" },
+                    "mimo-a": { "canonical_model_id": "xiaomi/mimo-a" }
+                }
+            },
+            "vivgrid": {
+                "name": "Vivgrid",
+                "models": {
+                    "own-model": { "canonical_model_id": "vivgrid/own-model" },
+                    "gpt-a": { "canonical_model_id": "openai/gpt-a" }
+                }
+            }
+        });
+        let official = official_model_provider_ids(providers.as_object().unwrap());
+        assert!(official.contains("openai"));
+        assert!(official.contains("xiaomi"));
+        assert!(!official.contains("opencode-go"));
+        assert!(!official.contains("vivgrid"), "只有一个自归模型的聚合商不算官方");
+    }
+
+    #[test]
+    fn model_metadata_fallback_should_match_prefixed_model_against_official_list() {
+        let providers = serde_json::json!({
+            "openai": {
+                "name": "OpenAI",
+                "models": {
+                    "gpt-6.2-sol": {
+                        "id": "gpt-6.2-sol",
+                        "canonical_model_id": "openai/gpt-6.2-sol",
+                        "reasoning": true,
+                        "tool_call": true,
+                        "modalities": { "input": ["text", "image"] },
+                        "limit": { "context": 1050000, "output": 128000 }
+                    },
+                    "gpt-6.1-sol": { "canonical_model_id": "openai/gpt-6.1-sol" }
+                }
+            },
+            "cortecs": {
+                "name": "Cortecs",
+                "api": "https://api.cortecs.ai/v1",
+                "models": {
+                    "gpt-6.2-sol": {
+                        "id": "gpt-6.2-sol",
+                        "canonical_model_id": "openai/gpt-6.2-sol",
+                        "reasoning": true,
+                        "tool_call": true,
+                        "modalities": { "input": ["text", "image", "audio"] },
+                        "limit": { "context": 2000000, "output": 100000 }
+                    }
+                }
+            }
+        });
+        let providers = providers.as_object().unwrap();
+
+        // 全名 `codex/gpt-6.2-sol` 精准匹配不到，降级到官方列表按裸模型名 gpt-6.2-sol 找
+        assert!(collect_model_metadata_candidates(providers, "codex/gpt-6.2-sol", None).is_empty());
+        let candidates = lookup_model_metadata_candidates(providers, "codex/gpt-6.2-sol");
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].provider_id, "openai");
+        let merged = merge_model_metadata_candidates(&candidates.iter().collect::<Vec<_>>(), &[], false);
+        assert_eq!(merged.context_window_tokens, Some(1_050_000));
+        assert_eq!(merged.enable_audio, Some(false));
+    }
+
+    #[test]
+    fn model_metadata_fallback_should_align_prefixed_model_to_official_not_gateway() {
+        let providers = serde_json::json!({
+            "xiaomi": {
+                "name": "Xiaomi",
+                "api": "https://api.xiaomimimo.com/v1",
+                "models": {
+                    "mimo-v2.6-flash": {
+                        "id": "mimo-v2.6-flash",
+                        "canonical_model_id": "xiaomi/mimo-v2.6-flash",
+                        "reasoning": true,
+                        "tool_call": true,
+                        "modalities": { "input": ["text", "image", "audio", "video"] },
+                        "limit": { "context": 1048576, "output": 131072 }
+                    },
+                    "mimo-v2.6-pro": { "canonical_model_id": "xiaomi/mimo-v2.6-pro" }
+                }
+            },
+            "opencode-go": {
+                "name": "OpenCode Go",
+                "api": "https://opencode.ai/inference/go/openai/v1",
+                "models": {
+                    "mimo-v2.6-flash": {
+                        "id": "mimo-v2.6-flash",
+                        "canonical_model_id": "xiaomi/mimo-v2.6-flash",
+                        "reasoning": true,
+                        "tool_call": true,
+                        "modalities": { "input": ["text", "image", "audio", "video"] },
+                        "limit": { "context": 524288, "output": 65536 }
+                    },
+                    "mimo-v2.6-pro": { "canonical_model_id": "xiaomi/mimo-v2.6-pro" }
+                }
+            }
+        });
+        let providers = providers.as_object().unwrap();
+        let candidates = lookup_model_metadata_candidates(providers, "opencode-go/mimo-v2.6-flash");
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].provider_id, "xiaomi");
+        assert_eq!(candidates[0].provider_api, "https://api.xiaomimimo.com/v1");
+        assert_eq!(candidates[0].context_window_tokens, Some(1_048_576));
+        assert_eq!(candidates[0].max_output_tokens, Some(131_072));
+    }
+
+    #[test]
+    fn model_metadata_fallback_should_strip_free_suffix_before_matching_official_list() {
+        let providers = serde_json::json!({
+            "deepseek": {
+                "name": "DeepSeek",
+                "api": "https://api.deepseek.com",
+                "models": {
+                    "deepseek-v4-flash": {
+                        "id": "deepseek-v4-flash",
+                        "canonical_model_id": "deepseek/deepseek-v4-flash",
+                        "reasoning": true,
+                        "tool_call": true,
+                        "modalities": { "input": ["text"] },
+                        "limit": { "context": 1000000, "output": 65536 }
+                    },
+                    "deepseek-v4-pro": { "canonical_model_id": "deepseek/deepseek-v4-pro" }
+                }
+            },
+            "opencode-go": {
+                "name": "OpenCode Go",
+                "api": "https://opencode.ai/inference/go/openai/v1",
+                "models": {
+                    "deepseek-v4-flash-free": {
+                        "id": "deepseek-v4-flash-free",
+                        "canonical_model_id": "deepseek/deepseek-v4-flash",
+                        "limit": { "context": 200000, "output": 32768 }
+                    },
+                    "deepseek-v4-pro-free": { "canonical_model_id": "deepseek/deepseek-v4-pro" }
+                }
+            }
+        });
+        let providers = providers.as_object().unwrap();
+        let candidates = lookup_model_metadata_candidates(providers, "opencode-go/deepseek-v4-flash-free");
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].provider_id, "deepseek");
+        assert_eq!(candidates[0].context_window_tokens, Some(1_000_000));
+        assert!(!candidates[0].enable_audio);
+    }
+
+    #[test]
+    fn model_metadata_fallback_should_use_openrouter_when_official_list_misses() {
+        let providers = serde_json::json!({
+            "openai": {
+                "name": "OpenAI",
+                "models": {
+                    "gpt-a": { "canonical_model_id": "openai/gpt-a" },
+                    "gpt-b": { "canonical_model_id": "openai/gpt-b" }
+                }
+            },
+            "openrouter": {
+                "name": "OpenRouter",
+                "api": "https://openrouter.ai/api/v1",
+                "models": {
+                    "deepseek/deepseek-v4.1-flash": {
+                        "id": "deepseek/deepseek-v4.1-flash",
+                        "canonical_model_id": "deepseek/deepseek-v4.1-flash",
+                        "reasoning": true,
+                        "tool_call": true,
+                        "modalities": { "input": ["text", "image"] },
+                        "limit": { "context": 1048576, "output": 65536 }
+                    }
+                }
+            },
+            "cortecs": {
+                "name": "Cortecs",
+                "models": {
+                    "deepseek-v4.1-flash": {
+                        "id": "deepseek-v4.1-flash",
+                        "limit": { "context": 1 }
+                    }
+                }
+            }
+        });
+        let providers = providers.as_object().unwrap();
+
+        // 官方列表没有 deepseek-v4.1-flash，直接到 OpenRouter 找同名模型（不取随机网关）
+        let candidates = lookup_model_metadata_candidates(providers, "cn:deepseek-v4.1-flash");
+        assert_eq!(candidates.len(), 1);
+        assert_eq!(candidates[0].provider_id, "openrouter");
+        assert_eq!(candidates[0].model_id, "deepseek/deepseek-v4.1-flash");
+        assert_eq!(candidates[0].context_window_tokens, Some(1_048_576));
+        assert!(candidates[0].enable_image);
     }
 }
