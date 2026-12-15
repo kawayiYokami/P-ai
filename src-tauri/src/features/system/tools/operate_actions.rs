@@ -979,6 +979,7 @@ fn restore_clipboard_unicode_text(previous: Option<String>) {
 // ==================== 剪贴板显式读写（A4） ====================
 
 /// 剪贴板读摘要上限：超出截断，避免超长内容撑爆步骤摘要。
+#[cfg(target_os = "windows")]
 const CLIPBOARD_READ_SUMMARY_LIMIT: usize = 2000;
 
 /// 执行 clipboard read：只读不改，不破坏用户剪贴板内容。非 Windows 明确报错并给替代路径。

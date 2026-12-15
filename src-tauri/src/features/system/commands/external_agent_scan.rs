@@ -147,6 +147,7 @@ pub(crate) const EXTERNAL_AGENT_CANDIDATES: &[ExternalAgentCandidate] = &[
 const KILL_POLL: std::time::Duration = std::time::Duration::from_millis(20);
 
 /// 收尸轮询的上限。超过这个时间还没归零就照实报数字，不假装干净。
+#[cfg(windows)]
 const KILL_DEADLINE: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// 扫到的一份外部智能体。

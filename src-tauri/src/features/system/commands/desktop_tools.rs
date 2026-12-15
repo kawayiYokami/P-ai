@@ -44,6 +44,7 @@ fn send_native_notification(
     app: &AppHandle,
     title: &str,
     body: &str,
+    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
     play_sound: bool,
     conversation_id: Option<&str>,
 ) -> Result<(), String> {
@@ -3154,6 +3155,7 @@ pub(crate) fn list_file_reader_directory_inner_with_state(path: String, state: A
     })
 }
 
+#[cfg(target_os = "windows")]
 fn list_windows_drives_payload() -> FileReaderDirectoryPayload {
     let mut entries = Vec::new();
     #[cfg(target_os = "windows")]

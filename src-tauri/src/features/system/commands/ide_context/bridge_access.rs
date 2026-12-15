@@ -210,6 +210,7 @@ fn ide_context_collect_default_route_lan_host() -> Vec<IdeContextLanHostCandidat
     hosts
 }
 
+#[cfg(target_os = "windows")]
 fn ide_context_json_strings(value: Option<&serde_json::Value>) -> Vec<String> {
     match value {
         Some(serde_json::Value::String(text)) => vec![text.trim().to_string()],
@@ -222,6 +223,7 @@ fn ide_context_json_strings(value: Option<&serde_json::Value>) -> Vec<String> {
     }
 }
 
+#[cfg(target_os = "windows")]
 fn ide_context_parse_windows_lan_host_candidates(
     value: serde_json::Value,
 ) -> Vec<IdeContextLanHostCandidate> {

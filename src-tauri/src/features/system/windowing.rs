@@ -41,6 +41,7 @@ fn mark_window_layout_restored(label: &str) {
 }
 
 /// 窗口重建后要重新走一次恢复：新窗口的初始尺寸是配置里的默认值，不是上一次的布局。
+#[cfg(target_os = "windows")]
 fn clear_window_layout_restored(label: &str) {
     if let Ok(mut labels) = window_layout_restored_labels().lock() {
         labels.remove(label);

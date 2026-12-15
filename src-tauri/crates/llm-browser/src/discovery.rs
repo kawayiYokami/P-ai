@@ -3,7 +3,9 @@
 //! 返回的 `searched` 会原样进入错误提示，用户据此知道该装什么、装到了哪里。
 
 use std::env;
-use std::path::{Path, PathBuf};
+#[cfg(windows)]
+use std::path::Path;
+use std::path::PathBuf;
 
 /// 发现结果：`found` 按尝试优先级排序，`searched` 是全部探测点（含不存在）。
 #[derive(Debug, Default)]

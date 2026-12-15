@@ -5,13 +5,17 @@ fn is_shortcut_match(shortcut: &Shortcut, raw_hotkey: &str) -> bool {
     }
 }
 
+// 说明：macOS 分支的录音热键探针实现当前在 main.rs 的平台门控（any(windows, linux)）里
+// 没有入口，macOS 下这些项恒为 dead_code。这里逐项加 allow(dead_code) 保留实现不动行为。
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 static RECORD_HOTKEY_PROBE_STARTED: std::sync::OnceLock<std::sync::atomic::AtomicBool> =
     std::sync::OnceLock::new();
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
 static RECORD_BACKGROUND_WAKE_ENABLED: std::sync::OnceLock<std::sync::atomic::AtomicBool> =
     std::sync::OnceLock::new();
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 static RECORD_HOTKEY_PROBE_EVENT_SEQ: std::sync::OnceLock<std::sync::atomic::AtomicU64> =
     std::sync::OnceLock::new();
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
@@ -259,6 +263,7 @@ fn token_from_key(key: rdev::Key) -> Option<String> {
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 fn modifiers_exact(
     state: &RecordHotkeyProbeState,
     required: &std::collections::HashSet<String>,
@@ -270,6 +275,7 @@ fn modifiers_exact(
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 fn set_modifier_state(state: &mut RecordHotkeyProbeState, token: &str, value: bool) {
     if token == "CTRL" {
         state.ctrl = value;
@@ -283,11 +289,13 @@ fn set_modifier_state(state: &mut RecordHotkeyProbeState, token: &str, value: bo
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 fn should_stop_on_release(parsed: &ParsedRecordHotkey, released_token: &str) -> bool {
     released_token == parsed.main || parsed.modifiers.contains(released_token)
 }
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 fn handle_record_hotkey_probe_key(
     app: &AppHandle,
     state_arc: &std::sync::Arc<std::sync::Mutex<RecordHotkeyProbeState>>,
@@ -339,6 +347,7 @@ fn handle_record_hotkey_probe_key(
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 #[derive(Serialize, Clone)]
 struct RecordHotkeyProbeEventPayload {
     state: &'static str,
@@ -346,6 +355,7 @@ struct RecordHotkeyProbeEventPayload {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 fn emit_record_hotkey_probe_event(app: &AppHandle, state: &'static str) {
     let seq_counter = RECORD_HOTKEY_PROBE_EVENT_SEQ
         .get_or_init(|| std::sync::atomic::AtomicU64::new(0));
@@ -364,6 +374,7 @@ fn set_record_hotkey_probe_background_wake_enabled(enabled: bool) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 fn is_record_hotkey_probe_background_wake_enabled() -> bool {
     RECORD_BACKGROUND_WAKE_ENABLED
         .get()
@@ -432,6 +443,7 @@ fn set_record_hotkey_probe_chat_window_active(active: bool) {
 }
 
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
+#[allow(dead_code)]
 fn is_record_hotkey_probe_chat_window_active() -> bool {
     CHAT_WINDOW_ACTIVE
         .get()
@@ -672,6 +684,7 @@ fn start_record_hotkey_probe(app: AppHandle, config_path: std::path::PathBuf) ->
 }
 
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 fn start_record_hotkey_probe(app: AppHandle, config_path: std::path::PathBuf) -> Result<(), String> {
     use core_foundation::runloop::CFRunLoop;
     use core_graphics::event::{
@@ -720,6 +733,7 @@ fn start_record_hotkey_probe(app: AppHandle, config_path: std::path::PathBuf) ->
 }
 
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 fn handle_macos_record_hotkey_modifier_flags(
     app: &AppHandle,
     state_arc: &std::sync::Arc<std::sync::Mutex<RecordHotkeyProbeState>>,
@@ -760,6 +774,7 @@ fn handle_macos_record_hotkey_modifier_flags(
 }
 
 #[cfg(target_os = "macos")]
+#[allow(dead_code)]
 fn macos_key_token(keycode: u16) -> Option<String> {
     use core_graphics::event::KeyCode;
 

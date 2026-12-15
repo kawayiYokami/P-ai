@@ -53,6 +53,8 @@ pub struct UiElementInfo {
 }
 
 /// app 后台动作目标：按元素名寻址，或屏幕物理坐标定位
+/// 目前只有 Windows 后端的消费方会读这些字段，其他平台整份枚举只作类型占位。
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 #[derive(Debug, Clone)]
 pub enum AppTarget {
     /// 元素名寻址：ordinal 为执行前新鲜扫描的窗口内序号，报错文案按名字讲，不提编号

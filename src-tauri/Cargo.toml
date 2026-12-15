@@ -109,7 +109,6 @@ parking_lot = "=0.13.0"
 tantivy = "=0.27.0"
 font-kit = "=0.14.3"
 chrono = { version = "=0.4.45", features = ["serde"] }
-undoc = "=0.28.0"
 litchi = { git = "https://github.com/DevExzh/litchi.git", rev = "5a931961d58bf71c6bb5b7e82f450bda34349e3d" }
 walkdir = "=2.5.1"
 zip = { version = "=9.8.2", default-features = false, features = ["deflate", "aes-crypto"] }

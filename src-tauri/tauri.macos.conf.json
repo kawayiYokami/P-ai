@@ -20,7 +20,7 @@
         "titleBarStyle": "Overlay",
         "trafficLightPosition": {
           "x": 18,
-          "y": 14
+          "y": 22
         },
         "shadow": true
       },
@@ -40,7 +40,7 @@
         "titleBarStyle": "Overlay",
         "trafficLightPosition": {
           "x": 18,
-          "y": 14
+          "y": 22
         },
         "shadow": true
       },
@@ -60,7 +60,7 @@
         "titleBarStyle": "Overlay",
         "trafficLightPosition": {
           "x": 18,
-          "y": 14
+          "y": 22
         },
         "shadow": true
       }

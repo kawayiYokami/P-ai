@@ -418,6 +418,7 @@ impl ConversationServiceV2 {
         Ok(summaries)
     }
 
+    #[cfg(test)]
     fn set_current_todos(
         &self,
         state: &AppState,

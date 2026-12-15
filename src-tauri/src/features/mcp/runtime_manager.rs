@@ -107,14 +107,6 @@ fn mcp_try_attach_windows_process_tree_guard(
     None
 }
 
-#[cfg(not(target_os = "windows"))]
-fn mcp_try_attach_windows_process_tree_guard_for_label(
-    _transport: &rmcp::transport::TokioChildProcess,
-    _command_label: &str,
-) -> Option<McpProcessTreeGuard> {
-    None
-}
-
 #[derive(Clone)]
 struct McpRuntimeTool {
     definition: rmcp::model::Tool,

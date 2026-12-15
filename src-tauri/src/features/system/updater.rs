@@ -55,6 +55,7 @@ const PORTABLE_UPDATE_TARGET_SUFFIX: &str = "-portable";
 const PORTABLE_PENDING_FILE_NAME: &str = "portable-pending.json";
 const PORTABLE_REPLACE_MAX_RETRIES: usize = 30;
 const PORTABLE_REPLACE_RETRY_DELAY_MS: u64 = 400;
+#[cfg(target_os = "windows")]
 const PORTABLE_PARENT_WAIT_TIMEOUT_MS: u64 = 15000;
 const UPDATE_STAGE_CHECKING: &str = "checking";
 const UPDATE_STAGE_DOWNLOADING: &str = "downloading";
@@ -1465,6 +1466,7 @@ fn emit_update_checking_progress(
 
 fn build_manifest_updater(
     app: &AppHandle,
+    #[cfg_attr(not(target_os = "windows"), allow(unused_variables))]
     runtime_kind: UpdateRuntimeKind,
     target: Option<&str>,
     endpoint: &str,
@@ -2024,12 +2026,13 @@ async fn prepare_portable_update(
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 async fn run_auto_update_cycle(app: AppHandle) {
-    #[cfg(target_os = "macos")]
-    {
-        let _ = app;
-        return;
-    }
+    let _ = app;
+}
+
+#[cfg(not(target_os = "macos"))]
+async fn run_auto_update_cycle(app: AppHandle) {
     if UPDATE_IN_PROGRESS.load(Ordering::SeqCst) {
         return;
     }

@@ -284,7 +284,7 @@ pub fn activate_window(window_id: usize) -> (String, bool) {
     // 2) NSRunningApplication 把应用拉到前台（AXRaise 只提升窗口到应用内前部）
     //    ActivateIgnoringOtherApps 在 macOS 14+ 已废弃无效果（Apple 官方行为变更），
     //    但 macOS 13 及更早是强制抢占前台的唯一途径，两个 flag 叠加覆盖新旧系统。
-    let activated = unsafe {
+    let activated = {
         use objc2_app_kit::{NSApplicationActivationOptions, NSRunningApplication};
         NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
             .map(|app| {
@@ -302,7 +302,7 @@ pub fn activate_window(window_id: usize) -> (String, bool) {
     if activated || raised {
         let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
         while std::time::Instant::now() < deadline {
-            let active = unsafe {
+            let active = {
                 use objc2_app_kit::NSRunningApplication;
                 NSRunningApplication::runningApplicationWithProcessIdentifier(pid)
                     .is_some_and(|app| app.isActive())

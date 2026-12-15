@@ -1,7 +1,5 @@
 //! Unix：让 shell 自成进程组，超时或取消时对整组发信号。
 
-use std::os::unix::process::CommandExt as _;
-
 use tokio::process::Child;
 use tokio::process::Command;
 

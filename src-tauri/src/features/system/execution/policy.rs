@@ -21,6 +21,7 @@ fn normalize_extended_prefix_wide(path: &std::path::Path) -> Vec<u16> {
 
 /// 平台标识符级比较：Windows 用 ordinal ignore-case（正确处理全部 Unicode 大小写，
 /// 不做 linguistic 折叠），Unix 用原生 OsStr 相等（大小写敏感）。
+#[cfg(target_os = "windows")]
 fn path_part_eq(a: &std::ffi::OsStr, b: &std::ffi::OsStr) -> bool {
     #[cfg(target_os = "windows")]
     {
