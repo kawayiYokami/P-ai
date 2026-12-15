@@ -19,8 +19,8 @@ vi.mock("../../../../services/tauri-api", () => ({
   openTransportLocalDirectory: vi.fn().mockResolvedValue(true),
 }));
 
-vi.mock("../../../shared/utils/mobile-viewport", () => ({
-  isMobileTouchViewport: () => isMobileMock(),
+vi.mock("../../../shared/utils/mobile-device", () => ({
+  isMobileDevice: () => isMobileMock(),
 }));
 
 describe("HomeWorkspaceCard", () => {

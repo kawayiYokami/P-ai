@@ -1,5 +1,5 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Ref, watch } from "vue";
-import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
+import { isMobileDevice } from "../../shared/utils/mobile-device";
 import { probeChatScroll } from "./chat-scroll-probe";
 
 const SESSION_CONTROL_PANEL_HIDE_DELAY_MS = 200;
@@ -38,6 +38,7 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
   let pendingComposerResizeFrame = 0;
   let pendingChatLayoutResizeFrame = 0;
   let wheelScrollIntentUntil = 0;
+  let touchScrollIntentUntil = 0;
   let pointerScrollIntentActive = false;
   // harness 式跟随动画锁：smooth 贴底进行中有未完成 target 时，
   // 动画自身送达的滚动不算用户意图，不翻转 followBottom；
@@ -143,7 +144,7 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
       followAnimTarget = null;
     }
     const followAnimating = followAnimTarget !== null;
-    const userInitiatedScroll = pointerScrollIntentActive || Date.now() <= wheelScrollIntentUntil;
+    const userInitiatedScroll = pointerScrollIntentActive || Date.now() <= wheelScrollIntentUntil || Date.now() <= touchScrollIntentUntil;
     if (userInitiatedScroll) {
       // 静止计时只认用户手势：流式跟随、贴底动画这类程序化滚动每帧都在触发 scroll，
       // 若一并重置，计时永远走不完，预览条就永远不出现。
@@ -223,6 +224,13 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
   function noteWheelScrollIntent() {
     interruptFollowAnimation();
     wheelScrollIntentUntil = Date.now() + 500;
+  }
+
+  // 触摸滚动开始后浏览器会立刻派 pointercancel，不能只靠 pointer 意图；
+  // touchmove 持续刷新意图窗口，覆盖松手后的惯性滚动。
+  function noteTouchScrollIntent() {
+    interruptFollowAnimation();
+    touchScrollIntentUntil = Date.now() + 500;
   }
 
   function noteKeyboardScrollIntent() {
@@ -324,7 +332,7 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
         && !isChatting
         && !options.frozen.value
         && !options.busy.value
-        && !isMobileTouchViewport()
+        && !isMobileDevice()
       ) {
         // 流式结束不再无条件抢焦点：用户此刻可能在追问输入框、或别的输入框里打字，
         // 把焦点拽回主会话等于打断输入。只有焦点不在任何可编辑元素上时才落回输入框。
@@ -388,6 +396,7 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
     sessionFloatDockStyle,
     onScroll,
     noteWheelScrollIntent,
+    noteTouchScrollIntent,
     noteKeyboardScrollIntent,
     beginPointerScrollIntent,
     setFollowAnimating,

@@ -165,6 +165,19 @@ describe("followBottom intent", () => {
     expect(layout.followBottom.value).toBe(false);
   });
 
+  it("触摸滚动视为用户意图：pointercancel 后仍能记录方向", () => {
+    const layout = makeLayout();
+    const scroller = makeScroller({ scrollTop: 1200, scrollHeight: 4000, clientHeight: 100 });
+    layout.scrollContainer.value = scroller;
+    layout.onScroll();
+    layout.startFollowBottom();
+    (scroller as { scrollTop: number }).scrollTop = 900;
+    layout.noteTouchScrollIntent();
+    layout.onScroll();
+    expect(layout.userScrollingUp.value).toBe(true);
+    expect(layout.followBottom.value).toBe(false);
+  });
+
   it("键盘滚动键：视为用户意图", () => {
     const layout = makeLayout();
     const scroller = makeScroller({ scrollTop: 900, scrollHeight: 1000, clientHeight: 100 });

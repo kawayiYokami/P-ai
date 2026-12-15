@@ -5,7 +5,7 @@
   >
     <Transition
       name="chat-pane-left"
-      :css="leftPaneTransitionCssEnabled"
+      :css="leftPaneTransitionCssEnabled || mobileView"
       :appear="false"
       @before-enter="handleLeftPaneBeforeTransition"
       @after-enter="handleLeftPaneAfterTransition"
@@ -15,7 +15,7 @@
       <div
         v-if="showSideConversationList"
         :class="leftPaneLayoutSnapshot ? 'relative flex h-full min-h-0 shrink-0 overflow-hidden' : 'absolute bottom-0 left-0 top-0 z-50 flex h-full min-h-0 shadow-2xl overflow-hidden pai-frost-solid'"
-        :style="{ width: `${leftPaneVisibleWidth}px` }"
+        :style="{ width: mobileView ? '100%' : `${leftPaneVisibleWidth}px`, paddingTop: mobileView ? 'max(0.25rem, env(safe-area-inset-top))' : undefined }"
       >
         <ChatConversationSidebar
           class="min-w-0 flex-1"
@@ -42,8 +42,22 @@
           @batch-archive-completed="handleBatchArchiveCompleted"
           @open-settings="$emit('openSettings')"
           @open-conversation-search="openConversationSearch"
-        />
+        >
+          <template #top-actions>
+            <button
+              v-if="mobileView"
+              type="button"
+              class="btn btn-ghost btn-sm btn-square shrink-0"
+              :title="t('common.collapse')"
+              :aria-label="t('common.collapse')"
+              @click="emit('sideConversationListVisibleChange', false)"
+            >
+              <AppIcon name="arrow-right" class="h-4 w-4" />
+            </button>
+          </template>
+        </ChatConversationSidebar>
         <div
+          v-if="!mobileView"
           class="pai-pane-splitter absolute bottom-0 top-0 right-0 z-10 w-1 cursor-col-resize"
           :class="{ 'pai-pane-splitter-active': activePaneResizeSide === 'left' }"
           role="separator"
@@ -62,8 +76,8 @@
     <div
       class="pai-chat-surface flex min-h-0 min-w-0 flex-1 overflow-hidden"
       :class="{
-        'rounded-tl-2xl': leftPaneLayoutSnapshot,
-        'border border-base-300': composerScope === 'main',
+        'rounded-tl-2xl': !mobileView && leftPaneLayoutSnapshot,
+        'border border-base-300': composerScope === 'main' && !mobileView,
       }"
       :data-bubble-background="assistantBubbleBackgroundEnabled ? 'on' : 'off'"
     >
@@ -110,6 +124,52 @@
           @select="handleConversationSearchSelect"
         />
 
+        <!-- 手机端顶部三颗悬浮大按钮：会话列表从左滑入、新会话直达草稿、磁贴列表从右滑入 -->
+        <div
+          v-if="mobileView && !mobilePaneOpen"
+          class="pointer-events-none absolute inset-x-0 top-0 z-40 px-3 transition-all duration-200 ease-out"
+          :class="mobileActionsVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0'"
+          :inert="!mobileActionsVisible || undefined"
+          :aria-hidden="!mobileActionsVisible ? 'true' : undefined"
+          :style="{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }"
+          data-mobile-chat-actions
+        >
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex items-center gap-3">
+              <button
+                type="button"
+                class="btn btn-circle h-14 min-h-14 w-14 touch-manipulation border border-base-300 bg-base-100/95 p-0 text-base-content shadow-lg backdrop-blur"
+                :class="mobileActionsVisible ? 'pointer-events-auto' : 'pointer-events-none'"
+                :title="t('chat.conversationList')"
+                :aria-label="t('chat.conversationList')"
+                @click="openMobileConversationDrawer"
+              >
+                <AppIcon name="panel-left" class="h-6 w-6" />
+              </button>
+              <button
+                type="button"
+                class="btn btn-circle btn-primary h-14 min-h-14 w-14 touch-manipulation p-0 shadow-lg"
+                :class="mobileActionsVisible ? 'pointer-events-auto' : 'pointer-events-none'"
+                :title="t('chat.newConversation')"
+                :aria-label="t('chat.newConversation')"
+                @click="createMobileConversation"
+              >
+                <AppIcon name="square-pen" class="h-6 w-6" />
+              </button>
+            </div>
+            <button
+              type="button"
+              class="btn btn-circle h-14 min-h-14 w-14 touch-manipulation border border-base-300 bg-base-100/95 p-0 text-base-content shadow-lg backdrop-blur"
+              :class="mobileActionsVisible ? 'pointer-events-auto' : 'pointer-events-none'"
+              :title="t('chat.mobileChat.tilesList')"
+              :aria-label="t('chat.mobileChat.tilesList')"
+              @click="openMobileTilesDrawer"
+            >
+              <AppIcon name="layout-grid" class="h-6 w-6" />
+            </button>
+          </div>
+        </div>
+
         <div class="relative flex min-h-0 flex-1 overflow-hidden">
           <div class="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" @mouseenter="chatScrollbarRef?.reveal()" @mouseleave="chatScrollbarRef?.hide()">
           <div
@@ -127,10 +187,17 @@
             data-chat-scroll-pane="true"
             @scroll="handleConversationScroll"
             @wheel="handleConversationWheelInput"
+            @touchstart.passive="noteTouchScrollIntent"
+            @touchmove.passive="noteTouchScrollIntent"
             @pointerdown="beginPointerScrollIntent"
             @keydown="handleConversationKeydownInput"
           >
-          <div ref="chatContentRoot" class="flex min-w-0 shrink-0 flex-col py-3">
+          <div
+            ref="chatContentRoot"
+            class="flex min-w-0 shrink-0 flex-col"
+            :class="mobileView ? 'pb-3' : 'py-3'"
+            :style="mobileView ? { paddingTop: 'calc(max(0.5rem, env(safe-area-inset-top)) + 4.5rem)' } : undefined"
+          >
           <DraftRecipientCard
             class="h-draft-stage"
             v-if="activeConversationIsDraft"
@@ -892,7 +959,7 @@
 
       <Transition
         name="chat-pane-right"
-        :css="rightPaneTransitionCssEnabled"
+        :css="rightPaneTransitionCssEnabled || mobileView"
         :appear="false"
         @before-enter="handleRightPaneBeforeTransition"
         @after-enter="handleRightPaneAfterTransition"
@@ -901,8 +968,9 @@
       >
         <div v-if="effectiveToolReviewPanelOpen"
           :class="rightPaneLayoutSnapshot ? 'relative flex h-full min-h-0 shrink-0 border-l border-base-300 bg-base-100 overflow-hidden' : 'absolute bottom-0 right-0 top-0 z-50 flex h-full min-h-0 border-l border-base-300 bg-base-100 shadow-2xl overflow-hidden'"
-          :style="{ width: `${rightPaneVisibleWidth}px` }">
+          :style="{ width: mobileView ? '100%' : `${rightPaneVisibleWidth}px`, paddingTop: mobileView ? 'max(0.25rem, env(safe-area-inset-top))' : undefined }">
           <div
+            v-if="!mobileView"
             class="pai-pane-splitter absolute bottom-0 top-0 left-0 z-10 w-1 cursor-col-resize"
           :class="{ 'pai-pane-splitter-active': activePaneResizeSide === 'right' }"
           role="separator"
@@ -932,6 +1000,16 @@
             />
           </Teleport>
           <div v-else class="flex shrink-0 items-center border-b border-base-300 bg-base-200 px-1 py-1">
+            <button
+              v-if="mobileView"
+              type="button"
+              class="btn btn-ghost btn-sm btn-square shrink-0"
+              :title="t('common.collapse')"
+              :aria-label="t('common.collapse')"
+              @click="emit('toolReviewPanelOpenChange', false)"
+            >
+              <AppIcon name="arrow-left" class="h-4 w-4" />
+            </button>
             <ChatRightPanelNav
               :can-go-back="chatRightPanelCanGoBack"
               @go-back="emit('goBackChatRightPanel')"
@@ -1185,6 +1263,7 @@ import {
 } from "../../shell/composables/use-chat-composer-appearance";
 import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import { isMobileDevice } from "../../shared/utils/mobile-device";
 import {
   copyTransportChatImageToClipboard,
   getTransportHostContext,
@@ -1458,6 +1537,9 @@ const props = defineProps<{
   readOnly?: boolean;
 }>();
 
+/** 手机端专用主聊天视图：无标题栏，顶部三颗悬浮按钮驱动左右侧栏滑入。 */
+const mobileView = props.composerScope !== "side" && isMobileDevice();
+
 const emit = defineEmits<{
   (e: "update:chatInput", value: string): void;
   (e: "addMention", value: ChatMentionTarget): void;
@@ -1520,7 +1602,7 @@ const emit = defineEmits<{
   (e: "deleteConversation", conversationId: string): void;
   (e: "rebindConversationRecipient", payload: { conversationId: string; agentId: string }): void;
   (e: "updateDraftConversation", payload: { conversationId: string; agentId?: string; preferredApiConfigId?: string | null; title?: string | null }): void;
-  (e: "createConversation", input?: { title?: string; agentId?: string; copyCurrent?: boolean; importPath?: string; shellWorkspaces?: ShellWorkspace[]; shellWorkMode?: ShellWorkMode; shellAutonomousMode?: boolean }): void;
+  (e: "createConversation", input?: { title?: string; agentId?: string; copyCurrent?: boolean; importPath?: string; workspaceRootPath?: string; shellWorkspaces?: ShellWorkspace[]; shellWorkMode?: ShellWorkMode; shellAutonomousMode?: boolean }): void;
   (e: "loadOlderHistory"): void; (e: "loadOlderCompactionSegment"): void; (e: "loadOlderUntilMessage", targetMessageId: string): void; (e: "reachedBottom"): void;
   (e: "jumpToConversationBottom"): void;
   (e: "refreshToolReviewMessage", payload: { conversationId: string; messageId: string }): void;
@@ -2739,10 +2821,10 @@ defineExpose({
 const {
   scrollContainer, composerContainer, toolbarContainer, chatLayoutRoot,
   composerReservedHeight,
-  atConversationBottom, userScrollingUp,
+  atConversationBottom, userScrollingDown, userScrollingUp,
   followBottom, startFollowBottom, stopFollowBottom,
   sessionControlPanelVisible, sessionFloatDockStyle, scrollIdle, onScroll,
-  noteWheelScrollIntent, noteKeyboardScrollIntent, beginPointerScrollIntent,
+  noteWheelScrollIntent, noteTouchScrollIntent, noteKeyboardScrollIntent, beginPointerScrollIntent,
   setFollowAnimating, prepareBottomAlignmentLayout,
 } = useChatScrollLayout({
   activeConversationId: toRef(props, "activeConversationId"),
@@ -2779,7 +2861,7 @@ const CHAT_SCROLL_BOTTOM_RESERVE_PX = 48;
 const turnViewportMinHeight = computed(() => {
   // 净可视高度 = clientHeight - 内容区上下留白（py-3: 12px + 12px = 24px）- 覆盖在底部的输入区高度
   // 这段留白挂在 chatContentRoot 上而不是滚动容器上，是为了让 sticky top:0 能真正贴顶。
-  const netViewportHeight = Math.max(0, scrollContainerHeight.value - 24 - composerReservedHeight.value);
+  const netViewportHeight = Math.max(0, scrollContainerHeight.value - (mobileView ? 92 : 24) - composerReservedHeight.value);
   // 再减掉滚动区底部的固定留白：那段空间要让给悬浮操作区，不能算进容器最小高度
   return Math.max(0, Math.round(netViewportHeight * TURN_VIEWPORT_HEIGHT_RATIO) - CHAT_SCROLL_BOTTOM_RESERVE_PX);
 });
@@ -4283,6 +4365,26 @@ function selectChatRightPanelMode(mode: ChatRightPanelMode) {
   }
 }
 
+function openMobileConversationDrawer() {
+  emit("sideConversationListVisibleChange", true);
+}
+
+function createMobileConversation() {
+  emit("createConversation");
+}
+
+function openMobileTilesDrawer() {
+  selectChatRightPanelMode("home");
+}
+
+function handleMobileOpenDraftConversationEvent(event: Event) {
+  if (!mobileView) return;
+  emit("sideConversationListVisibleChange", false);
+  const detail = (event as CustomEvent<{ workspaceRootPath?: string }>).detail;
+  const workspaceRootPath = String(detail?.workspaceRootPath || "").trim();
+  emit("createConversation", workspaceRootPath ? { workspaceRootPath } : undefined);
+}
+
 /**
  * 导航按钮住窗口标题栏：标题栏里由 AppWindowHeader 预留宿主节点。
  * 嵌入模式（无标题栏）时宿主不存在，退回面板内渲染，按钮不消失。
@@ -4773,6 +4875,7 @@ onMounted(() => {
     void refreshTimerActiveSnapshot();
     void refreshRunningTimerCount();
   });
+  window.addEventListener("easy-call:open-draft-conversation", handleMobileOpenDraftConversationEvent);
 });
 
 onBeforeUnmount(() => {
@@ -4782,6 +4885,7 @@ onBeforeUnmount(() => {
   unlistenRoundFinished = null;
   unlistenTimerRecovered?.();
   unlistenTimerRecovered = null;
+  window.removeEventListener("easy-call:open-draft-conversation", handleMobileOpenDraftConversationEvent);
   if (timerPollTimer != null) {
     window.clearInterval(timerPollTimer);
     timerPollTimer = null;
@@ -4800,6 +4904,7 @@ const {
 } = useChatPanes({
   chatLayoutRoot, toolReviewPanelOpen: effectiveToolReviewPanelOpen,
   showSideConversationList,
+  forceOverlay: mobileView,
   syncViewportMetrics,
   onPaneWidthsChange: (left, right) => emit("sidePanelWidthsChange", { leftWidth: left, rightWidth: right }),
   onPaneWidthsCommit: (left, right) => emit("sidePanelWidthsCommit", { leftWidth: left, rightWidth: right }),
@@ -4840,6 +4945,25 @@ rightPaneLayoutSnapshot.value = effectiveToolReviewPanelOpen.value ? rightPaneIn
 
 const leftPaneTransitionCssEnabled = computed(() => leftPaneLayoutSnapshot.value);
 const rightPaneTransitionCssEnabled = computed(() => rightPaneLayoutSnapshot.value);
+const mobilePaneOpen = computed(() =>
+  mobileView && (showSideConversationList.value || effectiveToolReviewPanelOpen.value),
+);
+/** 手机端顶部悬浮按钮：随聊天内容滑动自动隐藏，向上回看时重新露出。 */
+const mobileActionsVisible = ref(true);
+watch(userScrollingDown, (isDown) => {
+  if (!mobileView || !isDown) return;
+  mobileActionsVisible.value = false;
+}, { flush: "sync" });
+watch(userScrollingUp, (isUp) => {
+  if (!mobileView || !isUp) return;
+  mobileActionsVisible.value = true;
+}, { flush: "sync" });
+watch(mobilePaneOpen, (open) => {
+  if (!open) mobileActionsVisible.value = true;
+});
+watch(() => props.activeConversationId, () => {
+  mobileActionsVisible.value = true;
+});
 
 // css 由快照决定：push 动画，overlay 瞬切；拖拽时 Transition 未激活不受影响；isPaneTransitioning 仅用于锁测量
 
@@ -5500,7 +5624,11 @@ function handleConversationSearchSelect(conversationId: string) {
 
 function handleConversationListSelect(payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }) {
   const id = String(payload?.conversationId || "").trim();
-  if (!id || id === String(props.activeConversationId || "").trim()) return;
+  if (!id) return;
+  if (id === String(props.activeConversationId || "").trim()) {
+    if (leftPaneOverlay.value) emit("sideConversationListVisibleChange", false);
+    return;
+  }
   const target = (props.conversationItems || props.unarchivedConversationItems).find((item) => String(item.conversationId || "").trim() === id);
   closeConversationSearch();
   emit("switchConversation", { conversationId: id, kind: payload?.kind || target?.kind, remoteContactId: String(payload?.remoteContactId || target?.remoteContactId || "").trim() || undefined });

@@ -6,7 +6,7 @@ import AppMarkdownRenderer from "../markdown/AppMarkdownRenderer.vue";
 import { isDarkAppTheme, useAppTheme } from "../../shell/composables/use-app-theme";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import TerminalApprovalPatchSample from "../../shell/components/TerminalApprovalPatchSample.vue";
-import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
+import { isMobileDevice } from "../../shared/utils/mobile-device";
 import type {
   QuestionAnswer,
   QuestionItem,
@@ -298,7 +298,7 @@ function questionNavClass(index: number, answered: boolean): string {
 }
 
 const scrollAreaRef = ref<InstanceType<typeof OverlayScrollArea> | null>(null);
-const isTouchScrollbarPersistent = isMobileTouchViewport();
+const isTouchScrollbarPersistent = isMobileDevice();
 
 function resetScrollTop() {
   nextTick(() => {

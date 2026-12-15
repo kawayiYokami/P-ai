@@ -157,7 +157,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { PopoverContent, PopoverPortal, PopoverRoot, PopoverTrigger } from "reka-ui";
 import AppIcon from "../../shared/components/AppIcon.vue";
@@ -165,7 +165,7 @@ import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import ApiConfigSelectionMenu from "./ApiConfigSelectionMenu.vue";
 import ChatModelEffortAdjuster from "./ChatModelEffortAdjuster.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
-import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
+import { isMobileDevice } from "../../shared/utils/mobile-device";
 import { formatApiConfigOptionLabel, normalizeReasoningEffortValue, reasoningEffortDisplayLabel, sortReasoningEffortValues } from "../utils/api-config-display";
 import { buildApiConfigSelectionTree, buildSelectionApiConfigs, type ApiConfigSelectionCapability } from "../utils/api-config-selection-tree";
 import { buildModelGroupIndex, getModelEffortMemory, rememberModelEffort, resolveModelEffortSelection } from "../utils/model-effort-memory";
@@ -219,11 +219,7 @@ let heightAnimTimer: ReturnType<typeof setTimeout> | null = null;
 const panelBodyRef = ref<HTMLElement | null>(null);
 const scrollAreaRef = ref<InstanceType<typeof OverlayScrollArea> | null>(null);
 /** 手机窄屏触摸端：下拉改为底部上拉抽屉，跳过浮层定位 */
-const mobileTouchViewport = ref(isMobileTouchViewport());
-
-function syncMobileTouchViewport() {
-  mobileTouchViewport.value = isMobileTouchViewport();
-}
+const mobileTouchViewport = ref(isMobileDevice());
 /** 面板 DOM：slot 内容的直接父节点就是 PopoverContent 的根元素 */
 function getPanelElement(): HTMLElement | null {
   return panelBodyRef.value?.parentElement ?? null;
@@ -475,17 +471,11 @@ watch(dropdownOpen, (open) => {
   }
 });
 
-onMounted(() => {
-  syncMobileTouchViewport();
-  window.addEventListener("resize", syncMobileTouchViewport);
-});
-
 onBeforeUnmount(() => {
   if (heightAnimTimer) {
     clearTimeout(heightAnimTimer);
     heightAnimTimer = null;
   }
-  window.removeEventListener("resize", syncMobileTouchViewport);
 });
 
 function handleEffortSelect(id: string) {

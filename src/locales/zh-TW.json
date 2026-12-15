@@ -1816,6 +1816,9 @@
     }
   },
   "chat": {
+    "mobileChat": {
+      "tilesList": "磁貼列表"
+    },
     "fileLinkMenu": {
       "openInSidebar": "在側邊開啟",
       "openInFileReaderWindow": "在 PAI 文件瀏覽視窗開啟",

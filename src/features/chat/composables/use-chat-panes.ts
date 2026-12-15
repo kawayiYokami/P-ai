@@ -36,6 +36,8 @@ export interface UseChatPanesOptions {
   chatLayoutRoot: Ref<HTMLElement | null>;
   toolReviewPanelOpen: Ref<boolean>;
   showSideConversationList: Ref<boolean>;
+  /** 手机端强制侧栏用覆盖滑入，不挤开中间聊天区 */
+  forceOverlay?: boolean;
   syncViewportMetrics: () => void;
   onPaneWidthsChange: (leftWidth: number, rightWidth: number) => void;
   onPaneWidthsCommit: (leftWidth: number, rightWidth: number) => void;
@@ -140,6 +142,7 @@ export function useChatPanes(options: UseChatPanesOptions) {
   const basePaneLayoutState = computed(() => {
     const leftOpen = showSideConversationList.value;
     const rightOpen = toolReviewPanelOpen.value;
+    if (options.forceOverlay) return { left: false, right: false };
     const leftW = effectivePaneWidth("left");
     const rightW = effectivePaneWidth("right");
 

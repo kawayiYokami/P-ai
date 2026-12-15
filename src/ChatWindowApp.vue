@@ -503,6 +503,7 @@ import AppWindowHeader from "./features/shell/components/AppWindowHeader.vue";
 import ShellDialogsHost from "./features/shell/components/ShellDialogsHost.vue";
 import StartupOverlay from "./features/shell/components/StartupOverlay.vue";
 import { useChatWindowApp } from "./features/chat/composables/use-chat-window-app";
+import { isMobileDevice } from "./features/shared/utils/mobile-device";
 import { onTransportNotification, onTransportRemoteChatCommand, transportDraftHostWorkspaces } from "./services/tauri-api";
 import type { ShellWorkspaceAccess } from "./types/app";
 
@@ -675,7 +676,7 @@ export default defineComponent({
       quickModelUnavailableModelId,
       selectQuickModelUnavailable,
       closeQuickModelUnavailable,
-      hideWindowHeader: embedded,
+      hideWindowHeader: embedded || isMobileDevice(),
       openDraftConversationFromEntry,
       refreshConversationAfterStorageRepair,
     };

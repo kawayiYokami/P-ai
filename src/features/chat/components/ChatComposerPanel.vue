@@ -769,7 +769,7 @@ import {
   type QuickPhrase,
   type QuickPhraseDraft,
 } from "../composables/use-chat-quick-phrases";
-import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
+import { isMobileDevice } from "../../shared/utils/mobile-device";
 import { imeEnterConfirmsComposition } from "../../shared/ime/ime-enter";
 import { applyAfterDelete, applyNumberedListKeydown } from "../editor/numbered-list";
 import { clearChatComposerFocus, registerChatComposerFocus } from "../composables/chat-composer-focus";
@@ -2130,7 +2130,7 @@ function handleSendChat() {
   closeMentionPanel();
   closeIssuePanel();
   // 手机端回车/点发送后收起软键盘：桌面端保持聚焦，方便连着打字。
-  if (isMobileTouchViewport()) {
+  if (isMobileDevice()) {
     chatInputRef.value?.blur();
   }
 }

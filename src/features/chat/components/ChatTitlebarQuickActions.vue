@@ -133,7 +133,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import { useDirectoryOpenTargets } from "../../file-reader/composables/use-directory-open-targets";
-import { isMobileTouchViewport } from "../../shared/utils/mobile-viewport";
+import { isMobileDevice } from "../../shared/utils/mobile-device";
 import { normalizePath } from "../../file-reader/utils";
 
 const props = withDefaults(defineProps<{
@@ -173,7 +173,7 @@ const {
 } = useDirectoryOpenTargets();
 
 const targetMenuOpen = ref(false);
-const isMobile = ref(isMobileTouchViewport());
+const isMobile = ref(isMobileDevice());
 
 /** 桌面端才有本地文件系统能力；Web 端只保留两个面板视图入口 */
 const appHost = computed(() => localFileSystemAvailable && !isMobile.value);

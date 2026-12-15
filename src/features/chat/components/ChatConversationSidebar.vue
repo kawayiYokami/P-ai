@@ -1,7 +1,7 @@
 <template>
   <aside class="h-chat-nav conversation-time-container flex h-full w-full shrink-0 flex-col">
-    <div class="flex items-center px-2 pb-0 pt-0">
-      <div class="tabs tabs-border w-full">
+    <div class="flex items-center gap-1 px-2 pb-0 pt-0">
+      <div class="tabs tabs-border min-w-0 flex-1">
         <button
           v-for="option in conversationTabOptions"
           :key="option.value"
@@ -14,6 +14,7 @@
           {{ option.label }}
         </button>
       </div>
+      <slot name="top-actions" />
     </div>
     <button
       v-if="activeConversationTab === 'local'"
