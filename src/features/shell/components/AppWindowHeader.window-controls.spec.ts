@@ -50,7 +50,6 @@ function mountHeader(props: Record<string, unknown> = {}) {
         personaAvatarUrlMap: {},
         maximized: false,
         windowReady: true,
-        openSettingsTitle: "设置",
         pipelineStatusEnabled: false,
         ...props,
         onMinimizeWindow: () => events.push("minimize"),

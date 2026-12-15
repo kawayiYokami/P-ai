@@ -159,16 +159,6 @@
         <AppIcon name="panel-right" v-else class="size-4" />
       </button>
 
-      <button
-        v-if="!hideSettings"
-        class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
-        :title="openSettingsTitle || t('common.settings')"
-        @mousedown.stop
-        @click.stop="$emit('open-settings')"
-      >
-        <AppIcon name="settings" class="size-4" />
-      </button>
-
       <!--
         Windows 式窗口按钮：46×40、圆角 0、无左右内边距，三颗零间距贴住窗口右上角。
         标题栏内边距留在容器上（pl-2 pr-0）而不是给按钮，否则关闭按钮永远离窗口边 8px。
@@ -316,9 +306,6 @@ const props = withDefaults(defineProps<{
   personaAvatarUrlMap: Record<string, string>;
   maximized: boolean;
   windowReady: boolean;
-  openSettingsTitle: string;
-  /** 隐藏标题栏设置按钮（聊天窗口由侧边栏头像菜单承担入口） */
-  hideSettings?: boolean;
   closeTitle?: string;
   simpleSetupMode?: boolean;
   showUpdateToLatestButton?: boolean;
@@ -338,7 +325,6 @@ const props = withDefaults(defineProps<{
   pipelineStatusEnabled: true,
   overlay: false,
   simpleSetupMode: false,
-  hideSettings: false,
 });
 
 const pipelineStatus = props.pipelineStatusEnabled
@@ -348,7 +334,6 @@ const pipelineStatus = props.pipelineStatusEnabled
   : null;
 
 const emit = defineEmits<{
-  (e: "open-settings"): void;
   (e: "open-archives"): void;
   (e: "toggle-side-conversation-list"): void;
   (e: "toggle-tool-review-panel"): void;

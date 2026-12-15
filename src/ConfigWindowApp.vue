@@ -22,7 +22,6 @@
         default-create-conversation-agent-id=""
         :maximized="maximized"
         :window-ready="windowReady"
-        :open-settings-title="t('window.configTitle')"
         :close-title="t('common.close')"
         :show-update-to-latest-button="showUpdateToLatestButton"
         :has-available-update="hasAvailableUpdate"
