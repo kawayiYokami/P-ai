@@ -2013,18 +2013,22 @@
       "switchTarget": "Switch open target",
       "fileManager": "Open in file manager"
     },
-    "conversationSearchPlaceholder": "Search title or last two messages",
     "unknownPersona": "Unknown persona",
     "systemPersona": "System Notification",
     "groupingByPersona": "Agent",
     "groupingByWorkspace": "Project",
     "groupingByMixed": "Combined",
     "conversationSearchEmpty": "No matching conversations",
-    "conversationFilter": {
-      "title": "Filter conversations"
-    },
     "conversationSearchPanel": {
       "openTitle": "Search all conversations",
+      "description": "Search conversation history by title or content",
+      "close": "Close",
+      "modeLabel": "Search mode",
+      "modeTitle": "Title",
+      "modeContent": "Content",
+      "titlePlaceholder": "Type a keyword to filter titles and recent messages",
+      "titleHint": "Type a keyword to filter by title or last two messages",
+      "idleHint": "Type a keyword and press Enter or click Search to search all conversation content",
       "placeholder": "Type a keyword to search all conversation content",
       "searchAction": "Search",
       "searching": "Searching",

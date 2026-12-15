@@ -2159,18 +2159,22 @@
       "switchTarget": "切换打开方式",
       "fileManager": "在文件夹管理器中打开"
     },
-    "conversationSearchPlaceholder": "搜索会话标题或最近两条消息",
     "unknownPersona": "未指定智能体",
     "systemPersona": "系统通知",
     "groupingByPersona": "智能体",
     "groupingByWorkspace": "项目",
     "groupingByMixed": "综合",
     "conversationSearchEmpty": "没有匹配的会话",
-    "conversationFilter": {
-      "title": "过滤会话"
-    },
     "conversationSearchPanel": {
       "openTitle": "搜索全部会话",
+      "description": "按标题或内容搜索历史会话",
+      "close": "关闭",
+      "modeLabel": "搜索方式",
+      "modeTitle": "搜标题",
+      "modeContent": "搜内容",
+      "titlePlaceholder": "输入关键词，过滤会话标题与最近消息",
+      "titleHint": "输入关键词，按会话标题或最近两条消息过滤",
+      "idleHint": "输入关键词后按回车或点搜索，搜索全部会话内容",
       "placeholder": "输入关键词，搜索全部会话内容",
       "searchAction": "搜索",
       "searching": "搜索中",

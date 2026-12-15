@@ -101,8 +101,8 @@
         </div>
 
         <ConversationSearchPanel
-          v-show="conversationSearchOpen"
           :open="conversationSearchOpen"
+          :conversations="conversationSearchConversations"
           :agent-options="conversationSearchAgentOptions"
           :workspace-options="conversationSearchWorkspaceOptions"
           :notice="conversationSearchNotice"
@@ -5434,8 +5434,12 @@ function performSendChat() {
 const conversationSearchOpen = ref(false);
 const conversationSearchNotice = ref("");
 
+const conversationSearchConversations = computed(() => (
+  props.conversationItems || props.unarchivedConversationItems || []
+));
+
 const conversationSearchAgentOptions = computed(() => {
-  const items = props.conversationItems || props.unarchivedConversationItems || [];
+  const items = conversationSearchConversations.value;
   const seen = new Map<string, string>();
   for (const item of items) {
     const id = String(item.agentId || "").trim();
@@ -5446,7 +5450,7 @@ const conversationSearchAgentOptions = computed(() => {
 });
 
 const conversationSearchWorkspaceOptions = computed(() => {
-  const items = props.conversationItems || props.unarchivedConversationItems || [];
+  const items = conversationSearchConversations.value;
   const seen = new Map<string, string>();
   for (const item of items) {
     const path = String(item.workspaceRootPath || "").trim();
@@ -5479,7 +5483,7 @@ watch(() => props.activeConversationId, () => {
 function handleConversationSearchSelect(conversationId: string) {
   const id = String(conversationId || "").trim();
   if (!id) return;
-  const items = props.conversationItems || props.unarchivedConversationItems || [];
+  const items = conversationSearchConversations.value;
   const target = items.find((item) => String(item.conversationId || "").trim() === id);
   if (!target) {
     conversationSearchNotice.value = t("chat.conversationSearchPanel.conversationMissing");

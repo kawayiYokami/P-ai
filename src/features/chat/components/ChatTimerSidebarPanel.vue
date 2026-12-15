@@ -43,7 +43,7 @@ type TimerSection = {
 
 const props = defineProps<{
   conversationItems: ChatConversationOverviewItem[];
-  searchQuery: string;
+  searchQuery?: string;
 }>();
 
 const emit = defineEmits<{

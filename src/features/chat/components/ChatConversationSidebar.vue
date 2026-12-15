@@ -45,7 +45,6 @@
           <ChatTimerSidebarPanel
             v-if="activeConversationTab === 'timer'"
             :conversation-items="items"
-            :search-query="conversationSearchQuery"
             @edit-timer="requestTimerEdit"
             @layout-change="scheduleConversationListScrollbarUpdate"
           />
@@ -471,18 +470,6 @@
       </Transition>
     </ChatConversationFloatingScroll>
     <div class="h-nav-account shrink-0 px-2 py-2">
-      <div v-if="showSearch" class="pb-1.5">
-        <label class="input input-bordered input-sm flex h-8 min-w-0 items-center gap-2 bg-base-100">
-          <AppIcon name="search" class="h-3.5 w-3.5 opacity-60" />
-          <input
-            ref="searchInputRef"
-            v-model="conversationSearchQuery"
-            type="text"
-            class="w-full bg-transparent outline-none"
-            :placeholder="searchPlaceholder"
-          />
-        </label>
-      </div>
       <div class="flex items-center justify-between gap-2">
         <div class="dropdown dropdown-top dropdown-start">
           <div
@@ -526,15 +513,6 @@
             <AppIcon name="sun-moon" v-if="themeMode === 'auto'" class="h-4 w-4" />
             <AppIcon name="sun" v-else-if="themeMode === 'light'" class="h-4 w-4" />
             <AppIcon name="moon" v-else class="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0"
-            :class="showSearch ? 'text-primary' : 'text-base-content/55'"
-            :title="t('chat.conversationFilter.title')"
-            @click="showSearch = !showSearch"
-          >
-            <AppIcon name="list-filter" class="h-4 w-4" />
           </button>
           <button
             v-for="item in systemNotificationItems"
@@ -683,8 +661,7 @@ import AppLoading from "../../shared/components/AppLoading.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import CollapsibleGroup from "./CollapsibleGroup.vue";
 import ChatConversationItem from "./ChatConversationItem.vue";
-import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ConversationPreviewMessage } from "../../../types/app";
-import { stripPreviewMarkdown, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
+import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem } from "../../../types/app";
 import type { TimerEntry } from "../utils/timer-entry";
 import { invokeTauri } from "../../../services/tauri-api";
 import { usePipelineStatus } from "../../shell/composables/use-pipeline-status";
@@ -825,8 +802,6 @@ function handleOpenBatchArchive(event: MouseEvent) {
   openBatchArchiveCard();
 }
 
-const conversationSearchQuery = ref("");
-const showSearch = ref(false);
 const conversationGrouping = ref<ConversationSectionGrouping>(readConversationGroupingPreference());
 /** 综合分组走双行富卡片，项目与智能体走单行 */
 const isSimpleConversationRows = computed(() => conversationGrouping.value !== "mixed");
@@ -905,12 +880,8 @@ function readSuperSectionCollapsed(key: string, defaultValue = false): boolean {
 const isRecentSuperSectionCollapsed = ref(readSuperSectionCollapsed(RECENT_SUPER_COLLAPSED_KEY, false));
 const isCategorySuperSectionCollapsed = ref(readSuperSectionCollapsed(CATEGORY_SUPER_COLLAPSED_KEY, false));
 
-const recentSuperCollapsed = computed(() =>
-  normalizedConversationSearchQuery.value ? false : isRecentSuperSectionCollapsed.value,
-);
-const categorySuperCollapsed = computed(() =>
-  normalizedConversationSearchQuery.value ? false : isCategorySuperSectionCollapsed.value,
-);
+const recentSuperCollapsed = computed(() => isRecentSuperSectionCollapsed.value);
+const categorySuperCollapsed = computed(() => isCategorySuperSectionCollapsed.value);
 
 function writeSuperSectionCollapsed(key: string, collapsed: boolean) {
   try {
@@ -935,7 +906,6 @@ function selectConversationGrouping(value: ConversationSectionGrouping, closeMen
   groupingMenuOpen.value = false;
   closeMenu?.();
 }
-const searchInputRef = ref<HTMLInputElement | null>(null);
 const batchArchiveDialogRef = ref<HTMLDialogElement | null>(null);
 const batchArchiveCardOpen = ref(false);
 
@@ -1012,11 +982,7 @@ const recentBaseCount = computed(() =>
 const recentExtraCount = computed(() =>
   recentLoadMoreCount(conversationSectionLoadMoreCounts.value, activeConversationTab.value),
 );
-const recentVisibleLimit = computed(() =>
-  normalizedConversationSearchQuery.value
-    ? allRecentCandidateItems.value.length
-    : (recentBaseCount.value + recentExtraCount.value),
-);
+const recentVisibleLimit = computed(() => recentBaseCount.value + recentExtraCount.value);
 const recentHiddenCount = computed(() =>
   Math.max(0, allRecentCandidateItems.value.length - recentVisibleLimit.value),
 );
@@ -1113,16 +1079,6 @@ const rawContactSections = computed<ConversationSection[]>(() => {
   return [...imSections, ...acpSections];
 });
 
-const normalizedConversationSearchQuery = computed(() =>
-  String(conversationSearchQuery.value || "").trim().toLocaleLowerCase(),
-);
-
-const searchPlaceholder = computed(() =>
-  activeConversationTab.value === "timer"
-    ? t("chat.timerSidebar.searchPlaceholder")
-    : t("chat.conversationSearchPlaceholder"),
-);
-
 const userAvatarInitial = computed(() => {
   const text = String(props.userAlias || t("chat.userAvatarAlt")).trim();
   return text.charAt(0).toUpperCase() || "U";
@@ -1210,48 +1166,27 @@ watch(
   { immediate: true },
 );
 
-function filterSectionBySearch(section: ConversationSection, query: string): ConversationSection | null {
-  const filtered = section.items.filter((item) => conversationMatchesSearch(item, query));
-  if (filtered.length === 0) return null;
-  return { ...section, items: filtered };
-}
-
 const displayedRecentSections = computed<DisplayConversationSection[]>(() => {
-  const query = normalizedConversationSearchQuery.value;
   const isLocal = activeConversationTab.value === "local";
   return rawRecentSections.value
-    .map((s) => (query ? filterSectionBySearch(s, query) : s))
-    .filter((s): s is ConversationSection => s !== null)
     .map((s) => buildDisplayedConversationSection(s, { buildBranches: isLocal }));
 });
 
-const displayedCategorySections = computed<DisplayConversationSection[]>(() => {
-  const query = normalizedConversationSearchQuery.value;
-  return rawCategorySections.value
-    .map((s) => (query ? filterSectionBySearch(s, query) : s))
-    .filter((s): s is ConversationSection => s !== null)
-    .map((s) => buildDisplayedConversationSection(s, { buildBranches: true }));
-});
+const displayedCategorySections = computed<DisplayConversationSection[]>(() => rawCategorySections.value
+  .map((s) => buildDisplayedConversationSection(s, { buildBranches: true })));
 
-const displayedContactSections = computed<DisplayConversationSection[]>(() => {
-  const query = normalizedConversationSearchQuery.value;
-  return rawContactSections.value
-    .map((s) => (query ? filterSectionBySearch(s, query) : s))
-    .filter((s): s is ConversationSection => s !== null)
-    .map((s) => buildDisplayedConversationSection(s, {}));
-});
+const displayedContactSections = computed<DisplayConversationSection[]>(() => rawContactSections.value
+  .map((s) => buildDisplayedConversationSection(s, {})));
 
-/** 区块是否渲染：有该 tab 的会话就渲染；搜索无命中时按原样隐藏 */
+/** 区块是否渲染：该 tab 有会话就渲染 */
 const recentBlockVisible = computed(() => {
   if (activeConversationTab.value !== "local" && activeConversationTab.value !== "contact") return false;
-  if (normalizedConversationSearchQuery.value) return displayedRecentSections.value.length > 0;
   return recentWhitelistItems.value.length > 0;
 });
 
 /** 窗口内一条都没有：区块留着，列表位置换成一行空态文案 */
 const recentEmptyWithinWindowVisible = computed(() =>
   recentBlockVisible.value
-  && !normalizedConversationSearchQuery.value
   && displayedRecentSections.value.length === 0,
 );
 
@@ -1271,13 +1206,9 @@ const allConversationSections = computed<ConversationSection[]>(() => {
 
 /** 系统通知会话不再作为可折叠分组，改为右下角操作栏的铃铛图标按钮。
  *  直接取原始会话列表，不依赖当前标签的分组结果——远程标签下不会生成 pinned 分组。 */
-const systemNotificationItems = computed(() => {
-  const query = normalizedConversationSearchQuery.value;
-  return props.items.filter((item) => {
-    if (!item.isSystemNotificationConversation) return false;
-    return query ? conversationMatchesSearch(item, query) : true;
-  });
-});
+const systemNotificationItems = computed(() =>
+  props.items.filter((item) => item.isSystemNotificationConversation),
+);
 
 function isActiveSystemNotificationConversation(item: ChatConversationOverviewItem): boolean {
   const itemId = String(item.conversationId || "").trim();
@@ -1349,7 +1280,6 @@ async function persistConversationSectionOrder(tab: "local" | "contact", ordered
 }
 
 function isConversationSectionDraggable(section: ConversationSection): boolean {
-  if (normalizedConversationSearchQuery.value) return false;
   if (section.key.startsWith("recent:")) return false;
   return section.key !== "pinned"
     && section.key !== RECENT_CONVERSATION_SECTION_KEY
@@ -1441,7 +1371,6 @@ function conversationSectionDragIndicator(section: ConversationSection): "before
 function defaultVisibleConversationCount(section: ConversationSection): number {
   const items = Array.isArray(section.items) ? section.items : [];
   if (items.length <= CONVERSATION_SECTION_MIN_VISIBLE) return items.length;
-  if (normalizedConversationSearchQuery.value) return items.length;
   if (section.key === "pinned") return items.length;
   if (section.key.startsWith("recent:") || section.key === RECENT_CONVERSATION_SECTION_KEY) {
     // 「最近」大区的可见量在上游按 maxCount（窗口内条数 + 加载更多步进）统一截断，
@@ -1656,15 +1585,6 @@ function scheduleConversationSectionReset(tab: ConversationSidebarTab) {
   }, CONVERSATION_SECTION_RESET_DELAY_MS));
 }
 
-watch(showSearch, async (visible) => {
-  if (visible) {
-    await nextTick();
-    searchInputRef.value?.focus();
-  } else {
-    conversationSearchQuery.value = "";
-  }
-});
-
 watch(conversationGrouping, (grouping) => {
   if (typeof window === "undefined") return;
   try {
@@ -1675,7 +1595,6 @@ watch(conversationGrouping, (grouping) => {
 });
 
 function isConversationSectionCollapsed(key: string): boolean {
-  if (normalizedConversationSearchQuery.value) return false;
   const collapsed = collapsedConversationSectionKeys.value[key];
   if (collapsed !== undefined) return collapsed;
   if (key.startsWith("recent:")) return false;
@@ -1796,21 +1715,6 @@ function createConversationInSection(section: ConversationSection) {
   }));
 }
 
-function normalizedPreviewMessages(item: ChatConversationOverviewItem): ConversationPreviewMessage[] {
-  return conversationPreviewCache.value.get(String(item.conversationId || "").trim()) || [];
-}
-
-function conversationMatchesSearch(item: ChatConversationOverviewItem, query: string): boolean {
-  if (!query) return true;
-  const title = conversationDisplayTitle(item).toLocaleLowerCase();
-  if (title.includes(query)) return true;
-  const previewTextBlock = normalizedPreviewMessages(item)
-    .slice(-2)
-    .map((preview) => previewText(preview).toLocaleLowerCase())
-    .join("\n");
-  return previewTextBlock.includes(query);
-}
-
 function isLocalConversation(item: ChatConversationOverviewItem): boolean {
   return item.kind !== "remote_im_contact" && item.kind !== "acp_session";
 }
@@ -1916,16 +1820,6 @@ function conversationWorkspaceKey(item: ChatConversationOverviewItem): string {
 
 function conversationWorkspaceLabel(item: ChatConversationOverviewItem): string {
   return String(item.workspaceLabel || workspaceNameFromPath(String(item.workspaceRootPath || "").trim()) || t("chat.defaultWorkspace")).trim();
-}
-
-function previewText(preview: ConversationPreviewMessage): string {
-  const text = stripPreviewMarkdown(stripToolcallMarkers(preview.textPreview || ""));
-  if (text) return text;
-  if (preview.hasPdf) return t("chat.previewPdf");
-  if (preview.hasImage) return t("chat.previewImage");
-  if (preview.hasAudio) return t("chat.previewAudio");
-  if (preview.hasAttachment) return t("chat.previewAttachment");
-  return t("chat.conversationNoPreview");
 }
 
 function formatConversationTime(value?: string): string {

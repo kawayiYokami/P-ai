@@ -1,13 +1,57 @@
 <template>
-  <div class="absolute inset-0 z-40 flex min-h-0 flex-col bg-base-200">
-    <div class="flex min-h-0 flex-1 flex-col" :class="showIdle ? 'justify-center pb-16' : ''">
-      <div class="shrink-0">
-        <div
-          class="mx-auto flex w-full max-w-xl flex-col gap-2 px-5 pb-2"
-          :class="showIdle ? 'pt-4' : 'pt-10'"
-        >
+  <DialogRoot :open="open" @update:open="handleOpenChange">
+    <DialogPortal>
+      <DialogOverlay class="fixed inset-0 z-50 bg-neutral/30 backdrop-blur-[1px]" />
+      <DialogContent
+        class="fixed left-1/2 top-[8%] z-50 flex max-h-[84vh] w-[min(92vw,42rem)] -translate-x-1/2 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-2xl outline-none"
+        @open-auto-focus="handleOpenAutoFocus"
+      >
+        <DialogTitle class="sr-only">{{ t("chat.conversationSearchPanel.openTitle") }}</DialogTitle>
+        <DialogDescription class="sr-only">{{ t("chat.conversationSearchPanel.description") }}</DialogDescription>
+
+        <div class="shrink-0 border-b border-base-300 px-4 pb-2.5 pt-3">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex min-w-0 items-center gap-2">
+              <span class="truncate text-sm font-medium">{{ t("chat.searchHistory") }}</span>
+              <div
+                class="join"
+                role="group"
+                :aria-label="t('chat.conversationSearchPanel.modeLabel')"
+              >
+                <button
+                  type="button"
+                  class="btn btn-xs join-item"
+                  :class="searchMode === 'title' ? 'btn-primary' : 'btn-ghost'"
+                  :aria-pressed="searchMode === 'title'"
+                  @click="setMode('title')"
+                >
+                  {{ t("chat.conversationSearchPanel.modeTitle") }}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-xs join-item"
+                  :class="searchMode === 'content' ? 'btn-primary' : 'btn-ghost'"
+                  :aria-pressed="searchMode === 'content'"
+                  @click="setMode('content')"
+                >
+                  {{ t("chat.conversationSearchPanel.modeContent") }}
+                </button>
+              </div>
+            </div>
+            <DialogClose as-child>
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0"
+                :title="t('chat.conversationSearchPanel.close')"
+                :aria-label="t('chat.conversationSearchPanel.close')"
+              >
+                <AppIcon name="close" class="h-4 w-4" />
+              </button>
+            </DialogClose>
+          </div>
+
           <!-- 搜索行 -->
-          <div class="join w-full">
+          <div class="join mt-2 w-full">
             <label class="input input-sm join-item grow bg-base-100">
               <AppIcon name="search" class="h-[1em] opacity-50" />
               <input
@@ -15,12 +59,13 @@
                 v-model="query"
                 type="search"
                 required
-                :placeholder="t('chat.conversationSearchPanel.placeholder')"
-                @keydown.enter.prevent="triggerSearch"
+                :placeholder="placeholderText"
+                @keydown.enter.prevent="handleEnter"
                 @keydown.esc.prevent="emit('close')"
               />
             </label>
             <button
+              v-if="searchMode === 'content'"
               type="button"
               class="btn btn-sm join-item shrink-0"
               :class="query.trim() ? 'btn-primary' : ''"
@@ -31,8 +76,8 @@
             </button>
           </div>
 
-          <!-- 筛选行 -->
-          <div class="flex flex-wrap items-center gap-1.5">
+          <!-- 内容模式的筛选行；标题模式沿用旧过滤口径，不带这些筛选 -->
+          <div v-if="searchMode === 'content'" class="mt-2 flex flex-wrap items-center gap-1.5">
             <div class="w-28 shrink-0">
               <ConfigValueSelect v-model="sourceMode" size="sm" :options="sourceOptions" />
             </div>
@@ -57,14 +102,48 @@
             </div>
           </div>
 
-          <div v-if="notice" class="text-xs text-warning">{{ notice }}</div>
+          <div v-if="notice || contentError" class="mt-1.5 text-xs text-warning">{{ notice || contentError }}</div>
         </div>
-      </div>
 
-      <OverlayScrollArea v-if="!showIdle" class="min-h-0 flex-1" scroller-class="h-full">
-        <div class="mx-auto w-full max-w-xl px-4 pb-10 pt-2">
-          <div class="flex flex-col">
-            <template v-if="!loading">
+        <OverlayScrollArea class="min-h-0 flex-1" scroller-class="h-full">
+          <div class="px-3 py-3">
+            <template v-if="searchMode === 'title'">
+              <div v-if="!normalizedQuery" class="px-2 py-10 text-center text-sm text-base-content/40">
+                {{ t("chat.conversationSearchPanel.titleHint") }}
+              </div>
+              <div v-else-if="titleMatches.length === 0" class="px-2 py-10 text-center text-sm text-base-content/40">
+                {{ t("chat.conversationSearchPanel.empty") }}
+              </div>
+              <div v-else class="flex flex-col gap-1">
+                <button
+                  v-for="item in titleMatches"
+                  :key="String(item.conversationId || '').trim()"
+                  type="button"
+                  class="flex w-full items-center gap-3 rounded-lg bg-base-100 px-3 py-2 text-left transition-colors hover:bg-base-200"
+                  @click="emit('select', String(item.conversationId || '').trim())"
+                >
+                  <span class="min-w-0 flex-1 truncate text-sm">{{ conversationTitle(item) }}</span>
+                  <span class="shrink-0 text-xs text-base-content/40">{{ formatRecentTime(item.lastMessageAt || item.updatedAt || "") }}</span>
+                </button>
+              </div>
+            </template>
+
+            <template v-else-if="showIdle">
+              <div class="px-2 py-10 text-center text-sm text-base-content/40">
+                {{ error || t("chat.conversationSearchPanel.idleHint") }}
+              </div>
+            </template>
+
+            <template v-else-if="loading">
+              <div
+                class="flex items-center justify-center py-10"
+                :aria-label="t('chat.conversationSearchPanel.searching')"
+              >
+                <AppLoading size="md" class="text-base-content/50" />
+              </div>
+            </template>
+
+            <template v-else>
               <div v-for="group in hitGroups" :key="group.conversationId" class="flex flex-col gap-1.5 pb-4">
                 <button
                   type="button"
@@ -84,29 +163,28 @@
                   <span class="line-clamp-2"><InlineMarkdownText :text="hit.snippet" /></span>
                 </button>
               </div>
-              <div
-                v-if="hits.length === 0"
-                class="px-2 py-10 text-center text-sm text-base-content/40"
-              >
+              <div v-if="hits.length === 0" class="px-2 py-10 text-center text-sm text-base-content/40">
                 {{ error || t("chat.conversationSearchPanel.empty") }}
               </div>
             </template>
-            <div
-              v-else
-              class="flex items-center justify-center py-10"
-              :aria-label="t('chat.conversationSearchPanel.searching')"
-            >
-              <AppLoading size="md" class="text-base-content/50" />
-            </div>
           </div>
-        </div>
-      </OverlayScrollArea>
-    </div>
-  </div>
+        </OverlayScrollArea>
+      </DialogContent>
+    </DialogPortal>
+  </DialogRoot>
 </template>
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import {
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogOverlay,
+  DialogPortal,
+  DialogRoot,
+  DialogTitle,
+} from "reka-ui";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import { useI18n } from "vue-i18n";
@@ -114,7 +192,12 @@ import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
 import ConfigValueSelect from "../../config/components/ConfigValueSelect.vue";
 import { formatConversationListTime } from "../utils/conversation-time";
-import { formatConversationFallbackTitle } from "../utils/conversation-title";
+import { formatConversationFallbackTitle, resolveConversationDisplayTitle } from "../utils/conversation-title";
+import {
+  conversationMatchesTitleSearch,
+  type ConversationTitleSearchLabels,
+} from "../utils/conversation-title-filter";
+import type { ChatConversationOverviewItem } from "../../../types/app";
 import {
   useConversationSearch,
   type ConversationSearchAgentOption,
@@ -122,12 +205,16 @@ import {
   type ConversationSearchWorkspaceOption,
 } from "../composables/use-conversation-search";
 
+type SearchMode = "title" | "content";
+
 const props = withDefaults(defineProps<{
   open: boolean;
+  conversations?: ChatConversationOverviewItem[];
   agentOptions?: ConversationSearchAgentOption[];
   workspaceOptions?: ConversationSearchWorkspaceOption[];
   notice?: string;
 }>(), {
+  conversations: () => [],
   agentOptions: () => [],
   workspaceOptions: () => [],
   notice: "",
@@ -140,7 +227,37 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 const inputRef = ref<HTMLInputElement | null>(null);
+const searchMode = ref<SearchMode>("content");
 const { query, sourceMode, agentId, workspacePath, days, hits, loading, error, searched, search } = useConversationSearch();
+const contentError = error;
+
+const normalizedQuery = computed(() => String(query.value || "").trim().toLocaleLowerCase());
+
+const placeholderText = computed(() => (
+  searchMode.value === "title"
+    ? t("chat.conversationSearchPanel.titlePlaceholder")
+    : t("chat.conversationSearchPanel.placeholder")
+));
+
+const titleSearchLabels = computed<ConversationTitleSearchLabels>(() => ({
+  locale: locale.value,
+  untitledLabel: t("chat.untitledConversation"),
+  systemNotificationLabel: t("chat.systemPersona"),
+  noPreviewLabel: t("chat.conversationNoPreview"),
+  previewPdfLabel: t("chat.previewPdf"),
+  previewImageLabel: t("chat.previewImage"),
+  previewAudioLabel: t("chat.previewAudio"),
+  previewAttachmentLabel: t("chat.previewAttachment"),
+}));
+
+const titleMatches = computed<ChatConversationOverviewItem[]>(() => {
+  const keyword = normalizedQuery.value;
+  if (!keyword) return [];
+  return props.conversations
+    .filter((item) => !item.isSystemNotificationConversation)
+    .filter((item) => conversationMatchesTitleSearch(item, keyword, titleSearchLabels.value))
+    .sort((left, right) => conversationTimeValue(right) - conversationTimeValue(left));
+});
 
 const sourceOptions = computed<Array<{ value: string; label: string }>>(() => [
   { value: "localConversation", label: t("chat.conversationSearchPanel.sourceLocal") },
@@ -192,8 +309,40 @@ watch(
   },
 );
 
+function handleOpenChange(value: boolean) {
+  if (!value) emit("close");
+}
+
+function handleOpenAutoFocus(event: Event) {
+  event.preventDefault();
+  void nextTick(() => inputRef.value?.focus());
+}
+
+function setMode(mode: SearchMode) {
+  if (searchMode.value === mode) return;
+  searchMode.value = mode;
+  error.value = "";
+  void nextTick(() => inputRef.value?.focus());
+}
+
+function handleEnter() {
+  if (searchMode.value === "content") void search();
+}
+
 function triggerSearch() {
   void search();
+}
+
+function conversationTimeValue(item: ChatConversationOverviewItem): number {
+  return Date.parse(String(item.updatedAt || item.lastMessageAt || "").trim()) || 0;
+}
+
+function conversationTitle(item: ChatConversationOverviewItem): string {
+  return resolveConversationDisplayTitle(item, {
+    locale: locale.value,
+    untitledLabel: t("chat.untitledConversation"),
+    systemNotificationLabel: t("chat.systemPersona"),
+  });
 }
 
 function hitTitle(hit: ConversationSearchHit): string {

@@ -2154,18 +2154,22 @@
       "switchTarget": "切換開啟方式",
       "fileManager": "在檔案管理員中開啟"
     },
-    "conversationSearchPlaceholder": "搜尋會話標題或最近兩條訊息",
     "unknownPersona": "未指定智能體",
     "systemPersona": "系統通知",
     "groupingByPersona": "智能體",
     "groupingByWorkspace": "專案",
     "groupingByMixed": "綜合",
     "conversationSearchEmpty": "沒有符合的會話",
-    "conversationFilter": {
-      "title": "過濾會話"
-    },
     "conversationSearchPanel": {
       "openTitle": "搜尋全部會話",
+      "description": "按標題或內容搜尋歷史會話",
+      "close": "關閉",
+      "modeLabel": "搜尋方式",
+      "modeTitle": "搜標題",
+      "modeContent": "搜內容",
+      "titlePlaceholder": "輸入關鍵詞，過濾會話標題與最近訊息",
+      "titleHint": "輸入關鍵詞，按會話標題或最近兩條訊息過濾",
+      "idleHint": "輸入關鍵詞後按 Enter 或點搜尋，搜尋全部會話內容",
       "placeholder": "輸入關鍵詞，搜尋全部會話內容",
       "searchAction": "搜尋",
       "searching": "搜尋中",
