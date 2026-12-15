@@ -172,13 +172,18 @@ fn read_file_ext(path: &std::path::Path) -> String {
 }
 
 fn detect_read_file_type(path: &std::path::Path) -> ReadFileDetectedType {
+    // 内容优先：先按文件头简单探查，文本、PDF、图片以实际内容为准；
+    // 扩展名只在内容判不出具体类型时（Office 等容器格式）做兜底。
+    if let Some(detected) = probe_read_file_type_by_content(path) {
+        return detected;
+    }
+    detect_read_file_type_by_extension(path)
+}
+
+/// 内容探查判不出子类型的容器格式（Office 等）才用扩展名补全；
+/// 文本/代码文件不维护语言后缀白名单，任何文本内容都由探查识别。
+fn detect_read_file_type_by_extension(path: &std::path::Path) -> ReadFileDetectedType {
     match read_file_ext(path).as_str() {
-        "txt" | "md" | "rs" | "ts" | "tsx" | "js" | "jsx" | "json" | "toml" | "yaml" | "yml"
-        | "vue" | "html" | "css" | "scss" | "less" | "xml" | "csv" | "log" | "ini" | "conf"
-        | "bat" | "cmd" | "ps1" | "sh" | "sql" | "cea" | "py" | "java" | "kt" | "go" | "c" | "cpp"
-        | "h" | "hpp" | "cs" | "swift" | "rb" | "php" | "svg" => ReadFileDetectedType::Text,
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp" => ReadFileDetectedType::Image,
-        "pdf" => ReadFileDetectedType::Pdf,
         "doc" => ReadFileDetectedType::Doc,
         "docx" => ReadFileDetectedType::Docx,
         "xls" => ReadFileDetectedType::Xls,
@@ -194,6 +199,68 @@ fn detect_read_file_type(path: &std::path::Path) -> ReadFileDetectedType {
         "key" => ReadFileDetectedType::Keynote,
         _ => ReadFileDetectedType::Unknown,
     }
+}
+
+/// 内容探查读取的头部字节数：足够覆盖常见魔数与文本特征。
+const READ_FILE_PROBE_BYTES: usize = 8 * 1024;
+
+fn probe_read_file_type_by_content(path: &std::path::Path) -> Option<ReadFileDetectedType> {
+    use std::io::Read as _;
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut head = vec![0u8; READ_FILE_PROBE_BYTES];
+    let read = file.read(&mut head).ok()?;
+    head.truncate(read);
+    probe_read_file_type_from_bytes(&head)
+}
+
+fn probe_read_file_type_from_bytes(head: &[u8]) -> Option<ReadFileDetectedType> {
+    if head.is_empty() {
+        return Some(ReadFileDetectedType::Text);
+    }
+    if head.starts_with(b"%PDF-") {
+        return Some(ReadFileDetectedType::Pdf);
+    }
+    if head.starts_with(b"{\\rtf") {
+        return Some(ReadFileDetectedType::Rtf);
+    }
+    let is_image = head.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A])
+        || head.starts_with(&[0xFF, 0xD8, 0xFF])
+        || head.starts_with(b"GIF87a")
+        || head.starts_with(b"GIF89a")
+        || (head.len() >= 12 && &head[..4] == b"RIFF" && &head[8..12] == b"WEBP")
+        || (head.len() >= 14
+            && head.starts_with(b"BM")
+            && head[6..10].iter().all(|byte| *byte == 0));
+    if is_image {
+        return Some(ReadFileDetectedType::Image);
+    }
+    // 常见容器/可执行魔数不做猜测：返回空，由扩展名兜底（Office 等容器格式）。
+    let is_opaque_binary = head.starts_with(&[0x50, 0x4B, 0x03, 0x04])
+        || head.starts_with(&[0x50, 0x4B, 0x05, 0x06])
+        || head.starts_with(&[0xD0, 0xCF, 0x11, 0xE0])
+        || head.starts_with(b"MZ")
+        || head.starts_with(&[0x7F, b'E', b'L', b'F']);
+    if is_opaque_binary {
+        return None;
+    }
+    if looks_like_text_head(head) {
+        return Some(ReadFileDetectedType::Text);
+    }
+    None
+}
+
+fn looks_like_text_head(head: &[u8]) -> bool {
+    if head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) {
+        return true;
+    }
+    if head.contains(&0) {
+        return false;
+    }
+    let control = head
+        .iter()
+        .filter(|&&byte| byte < 0x20 && !matches!(byte, b'\t' | b'\n' | b'\r' | 0x0B | 0x0C))
+        .count();
+    control * 50 <= head.len()
 }
 
 fn detect_read_media_type(path: &std::path::Path) -> Option<ReadMediaDetectedType> {
@@ -2254,20 +2321,16 @@ fn read_file_conversation_cache_key_should_strip_remote_reply_delegate_runtime_t
 #[test]
 fn detect_read_file_type_should_classify_common_formats() {
         assert_eq!(
-            detect_read_file_type(std::path::Path::new("a.txt")),
-            ReadFileDetectedType::Text
+            probe_read_file_type_from_bytes(b"hello, plain text"),
+            Some(ReadFileDetectedType::Text)
         );
         assert_eq!(
-            detect_read_file_type(std::path::Path::new("a.svg")),
-            ReadFileDetectedType::Text
+            probe_read_file_type_from_bytes(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>"),
+            Some(ReadFileDetectedType::Text)
         );
         assert_eq!(
-            detect_read_file_type(std::path::Path::new("a.cea")),
-            ReadFileDetectedType::Text
-        );
-        assert_eq!(
-            detect_read_file_type(std::path::Path::new("a.pdf")),
-            ReadFileDetectedType::Pdf
+            probe_read_file_type_from_bytes(b"%PDF-1.7"),
+            Some(ReadFileDetectedType::Pdf)
         );
         assert_eq!(
             detect_read_file_type(std::path::Path::new("a.doc")),
@@ -2281,6 +2344,76 @@ fn detect_read_file_type_should_classify_common_formats() {
             detect_read_file_type(std::path::Path::new("a.ppt")),
             ReadFileDetectedType::Ppt
         );
+    }
+
+#[cfg(test)]
+#[test]
+fn detect_read_file_type_should_probe_content_before_extension() {
+        let root = std::env::temp_dir().join(format!(
+            "eca-read-probe-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).expect("create temp dir");
+
+        let qml = root.join("Main.qml");
+        std::fs::write(&qml, "import QtQuick 2.15\nItem { width: 100 }\n")
+            .expect("write qml file");
+        assert_eq!(detect_read_file_type(&qml), ReadFileDetectedType::Text);
+
+        let no_ext_text = root.join("README");
+        std::fs::write(&no_ext_text, "纯文本内容没有扩展名").expect("write no-ext file");
+        assert_eq!(detect_read_file_type(&no_ext_text), ReadFileDetectedType::Text);
+
+        // 任意语言的源代码后缀都按文本内容识别，不靠后缀白名单。
+        let zig = root.join("main.zig");
+        std::fs::write(&zig, "const std = @import(\"std\");\n").expect("write zig file");
+        assert_eq!(detect_read_file_type(&zig), ReadFileDetectedType::Text);
+
+        // 扩展名与内容不符时以内容为准。
+        let text_named_png = root.join("notes.png");
+        std::fs::write(&text_named_png, "其实是文本").expect("write text with png suffix");
+        assert_eq!(
+            detect_read_file_type(&text_named_png),
+            ReadFileDetectedType::Text
+        );
+
+        let png_named_txt = root.join("picture.txt");
+        let mut png_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        png_bytes.extend_from_slice(&[0, 0, 0, 0]);
+        std::fs::write(&png_named_txt, &png_bytes).expect("write png bytes");
+        assert_eq!(
+            detect_read_file_type(&png_named_txt),
+            ReadFileDetectedType::Image
+        );
+
+        let pdf_named_txt = root.join("document.txt");
+        std::fs::write(&pdf_named_txt, b"%PDF-1.7\nbody").expect("write pdf bytes");
+        assert_eq!(
+            detect_read_file_type(&pdf_named_txt),
+            ReadFileDetectedType::Pdf
+        );
+
+        // 容器格式内容判不出子类型时，扩展名兜底。
+        let zip_named_docx = root.join("report.docx");
+        std::fs::write(&zip_named_docx, [0x50, 0x4B, 0x03, 0x04, 0, 0, 0, 0])
+            .expect("write zip header");
+        assert_eq!(
+            detect_read_file_type(&zip_named_docx),
+            ReadFileDetectedType::Docx
+        );
+
+        let rtf = root.join("memo_without_suffix");
+        std::fs::write(&rtf, b"{\\rtf1\\ansi hello}").expect("write rtf bytes");
+        assert_eq!(detect_read_file_type(&rtf), ReadFileDetectedType::Rtf);
+
+        let opaque = root.join("opaque.bin");
+        std::fs::write(&opaque, [0x00, 0x01, 0x02, 0x03]).expect("write binary bytes");
+        assert_eq!(
+            detect_read_file_type(&opaque),
+            ReadFileDetectedType::Unknown
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
 #[cfg(test)]
