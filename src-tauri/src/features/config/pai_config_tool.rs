@@ -545,7 +545,7 @@ fn layout_entry_exists(app_root: &Path, entry_path: &str) -> bool {
 }
 
 fn available_topics_line() -> String {
-    "主题参数（可一次给多个）：\n  -app    config/app_config.json 与 config/providers/<供应商id>.json\n  -agent  config/agents/<id>.json 与 config/external_agents/<id>.json\n  -mcp    llm-workspace/mcp/servers/<id>.json 与 policies/<id>.json\n  -skill  llm-workspace/skills/<name>/SKILL.md 的 frontmatter".to_string()
+    "主题参数（可一次给多个）：\n  -app    config/app_config.json 与 config/providers/<供应商id>.json\n  -agent  config/agents/<id>.json 与 config/external_agents/<id>.json\n  -mcp    llm-workspace/mcp/servers/<id>.json 与 policies/<id>.json\n  -skill  llm-workspace/skills/<name>/SKILL.md 的 frontmatter\n  -theme  自定义皮肤主题 theme/<id>/ 的目录结构与写法".to_string()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -554,6 +554,7 @@ enum Topic {
     Agent,
     Mcp,
     Skill,
+    Theme,
 }
 
 struct TopicRequest {
@@ -569,6 +570,7 @@ fn parse_topic_flags(args: &[String]) -> Result<Vec<TopicRequest>, String> {
             "-agent" | "--agent" => Some(Topic::Agent),
             "-mcp" | "--mcp" => Some(Topic::Mcp),
             "-skill" | "--skill" => Some(Topic::Skill),
+            "-theme" | "--theme" => Some(Topic::Theme),
             _ => None,
         };
         match topic {
@@ -858,6 +860,25 @@ fn render_topic(ctx: &CliContext, request: &TopicRequest) -> Result<String, Stri
             out.push_str("  · 项目技能默认全部启用、没有启用状态表，也不在 check 的校验范围内——改完只能靠实际加载看结果。\n");
             out.push_str("  · 多根同名时按上面的顺序取第一个（.pai 优先），后面的同名技能被忽略。\n");
         }
+        Topic::Theme => {
+            let theme_root = ctx.app_root().join("theme");
+            out.push_str("Theme — 自定义皮肤主题，一个目录一个主题，目录下放 theme.json + theme.css。\n");
+            match request.selectors.first() {
+                Some(id) => {
+                    out.push_str(&format!("目录: {}\n", theme_root.join(id).display()));
+                }
+                None => {
+                    out.push_str(&format!("目录: {}\n", theme_root.join("<id>").display()));
+                }
+            }
+            out.push_str("theme.json（可缺省，<=64KiB）：{ \"id\"?: \"<小写-kebab，<=48字符>\", \"name\"?: \"显示名\", \"description\"?: \"简介\" }；id 缺省用目录名。\n");
+            out.push_str("theme.css（必填，<=512KiB）：整份皮肤样式，按作用域 :root[data-pai-theme=\"<id>\"] 写；\n");
+            out.push_str("  明暗分支用 :root[data-pai-theme=\"<id>\"][data-pai-theme-mode=\"light\"] / [data-pai-theme-mode=\"dark\"]。\n");
+            out.push_str("写法与内置皮肤同源：克隆项目后参考 src/themes/scholar/（skin.css / depth.css 等）和 src/themes/registry.ts，\n");
+            out.push_str("按现有 CSS 变量与结构照做即可；外观页的浅色 / 深色两行可以各自选择不同主题。\n");
+            out.push_str("主题不参与 config check / reload：写好后在外观页点「重扫自定义主题」或重启应用；\n");
+            out.push_str("加载失败看运行日志里 [主题] 前缀的记录（坏主题会跳过，不影响其余主题和界面）。\n");
+        }
     }
     Ok(out.trim_end().to_string())
 }
@@ -961,6 +982,9 @@ fn handle_check(ctx: &CliContext, args: &[String]) -> Result<(), String> {
                     request.selectors.first().map(String::as_str),
                     &mut report,
                 ),
+                Topic::Theme => {
+                    return Err("主题不参与 config check：写好后请在「外观」页点「重扫自定义主题」或重启应用。".to_string())
+                }
             }
         }
         report
@@ -2033,6 +2057,18 @@ mod tests {
         assert!(output.contains("state.sqlite"), "{output}");
         assert!(output.contains("尚未创建"), "{output}");
         assert!(output.contains("-app") && output.contains("-skill"), "{output}");
+        assert!(output.contains("-theme"), "{output}");
+    }
+
+    #[test]
+    fn theme_topic_explains_custom_theme_layout() {
+        let output = run(&test_root(), "help -theme").expect("run help -theme");
+        assert!(output.contains("theme.json"), "{output}");
+        assert!(output.contains("theme.css"), "{output}");
+        assert!(output.contains("data-pai-theme"), "{output}");
+        assert!(output.contains("data-pai-theme-mode"), "{output}");
+        assert!(output.contains("src/themes/scholar"), "{output}");
+        assert!(output.contains("重扫自定义主题"), "{output}");
     }
 
     #[test]
