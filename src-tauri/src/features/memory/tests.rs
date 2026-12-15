@@ -468,6 +468,45 @@
     }
 
     #[test]
+    fn memory_rag_recall_should_skip_without_embedding_binding() {
+        let data_path = temp_memory_data_path("rag_skip_without_embedding");
+        let memories = vec![
+            test_memory_entry("hit", "用户最喜欢测试角色", vec!["测试角色"]),
+            test_memory_entry("miss", "今天讨论数据库迁移", vec!["数据库"]),
+        ];
+
+        // 自动 RAG：没有向量模型时整条跳过，不退回 BM25
+        let rag_ids = memory_rag_recall_hit_ids(&data_path, &memories, "测试角色");
+        assert!(rag_ids.is_empty());
+
+        // 工具召回不受影响，仍可走 BM25
+        let tool_ids = memory_recall_hit_ids(
+            &data_path,
+            &memories,
+            "测试角色",
+            MEMORY_RERANK_MIN_SCORE_TOOL,
+        );
+        assert_eq!(tool_ids, vec!["hit".to_string()]);
+    }
+
+    #[test]
+    fn rag_api_cooldown_should_disable_embedding_and_rerank_independently() {
+        rag_api_cooldown_reset_for_test();
+        assert!(!rag_api_cooldown_active(RagApiKind::Embedding));
+        assert!(!rag_api_cooldown_active(RagApiKind::Rerank));
+
+        disable_rag_api_for_cooldown(RagApiKind::Embedding, "test");
+        assert!(rag_api_cooldown_active(RagApiKind::Embedding));
+        assert!(!rag_api_cooldown_active(RagApiKind::Rerank));
+
+        disable_rag_api_for_cooldown(RagApiKind::Rerank, "test");
+        assert!(rag_api_cooldown_active(RagApiKind::Embedding));
+        assert!(rag_api_cooldown_active(RagApiKind::Rerank));
+
+        rag_api_cooldown_reset_for_test();
+    }
+
+    #[test]
     fn memory_recall_half_top_threshold_should_keep_single_route_rank_one() {
         let dual_route_top = 2.0 / (MEMORY_RRF_K + 1.0);
         let single_route_rank_one = 1.0 / (MEMORY_RRF_K + 1.0);

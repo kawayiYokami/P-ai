@@ -21,6 +21,89 @@ const MEMORY_RECALL_TOP_SCORE_RATIO: f64 = 0.5;
 const MEMORY_RERANK_MIN_SCORE_RAG: f64 = 0.7;
 const MEMORY_RERANK_MIN_SCORE_TOOL: f64 = 0.5;
 
+/// 自动 RAG 里嵌入 / 重排 API 调用失败后的内存禁用时长（30 分钟）。
+/// 只在内存中计时、重启即清，且只作用于自动 RAG（用户消息前的记忆召回）：
+/// 记忆写入同步、工具召回与记忆面板搜索不受影响。
+const RAG_API_COOLDOWN_SECONDS: u64 = 30 * 60;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RagApiKind {
+    Embedding,
+    Rerank,
+}
+
+#[derive(Default)]
+struct RagApiCooldown {
+    embedding_until: Option<std::time::Instant>,
+    rerank_until: Option<std::time::Instant>,
+}
+
+fn rag_api_cooldown() -> &'static std::sync::Mutex<RagApiCooldown> {
+    static COOLDOWN: std::sync::OnceLock<std::sync::Mutex<RagApiCooldown>> =
+        std::sync::OnceLock::new();
+    COOLDOWN.get_or_init(|| std::sync::Mutex::new(RagApiCooldown::default()))
+}
+
+/// 该项是否仍处在自动 RAG 的内存禁用期内（嵌入与重排各自计时，到期自动清除）。
+fn rag_api_cooldown_active(kind: RagApiKind) -> bool {
+    let mut guard = rag_api_cooldown()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    let slot = match kind {
+        RagApiKind::Embedding => &mut guard.embedding_until,
+        RagApiKind::Rerank => &mut guard.rerank_until,
+    };
+    match *slot {
+        Some(until) if std::time::Instant::now() < until => true,
+        Some(_) => {
+            *slot = None;
+            false
+        }
+        None => false,
+    }
+}
+
+/// 在自动 RAG 层面把该项单独禁用 30 分钟（嵌入失败只禁嵌入，重排失败只禁重排）。
+fn disable_rag_api_for_cooldown(kind: RagApiKind, reason: &str) {
+    let mut guard = rag_api_cooldown()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    let until = std::time::Instant::now()
+        + std::time::Duration::from_secs(RAG_API_COOLDOWN_SECONDS);
+    let label = match kind {
+        RagApiKind::Embedding => {
+            guard.embedding_until = Some(until);
+            "嵌入"
+        }
+        RagApiKind::Rerank => {
+            guard.rerank_until = Some(until);
+            "重排"
+        }
+    };
+    runtime_log_warn(format!(
+        "[记忆] 自动 RAG 禁用 开始 任务=rag_api_cooldown 项={} 时长秒={} 原因={}",
+        label, RAG_API_COOLDOWN_SECONDS, reason
+    ));
+}
+
+#[cfg(test)]
+fn rag_api_cooldown_reset_for_test() {
+    let mut guard = rag_api_cooldown()
+        .lock()
+        .unwrap_or_else(|err| err.into_inner());
+    *guard = RagApiCooldown::default();
+}
+
+/// 混合排序的调用场景：决定向量 / 重排失败后的处置方式。
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MemoryRankPolicy {
+    /// 工具召回、记忆面板搜索：失败照旧本轮降级，不记内存禁用。
+    Direct,
+    /// 自动 RAG（用户消息前）：嵌入或重排 API 失败各自进入 30 分钟内存禁用；
+    /// 嵌入 API 失败时本轮整条自动 RAG 跳过，不退回 BM25。
+    AutoRag,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MemoryMixedRankItem {
@@ -480,14 +563,54 @@ fn memory_recall_hit_ids(
     query_text: &str,
     rerank_min_score: f64,
 ) -> Vec<String> {
-    let ranked = memory_mixed_ranked_items(
+    memory_recall_hit_ids_with_policy(
+        data_path,
+        memories,
+        query_text,
+        rerank_min_score,
+        MemoryRankPolicy::Direct,
+    )
+}
+
+fn memory_recall_hit_ids_with_policy(
+    data_path: &PathBuf,
+    memories: &[MemoryEntry],
+    query_text: &str,
+    rerank_min_score: f64,
+    policy: MemoryRankPolicy,
+) -> Vec<String> {
+    let ranked = memory_mixed_ranked_items_with_policy(
         data_path,
         memories,
         query_text,
         MEMORY_MATCH_MAX_ITEMS,
         rerank_min_score,
+        policy,
     );
     memory_recall_ids_from_ranked_items(ranked)
+}
+
+/// 自动 RAG 召回入口（用户消息前的记忆召回）。
+/// 没有向量模型（embedding 未绑定）或嵌入正处在失败禁用期时，整条自动 RAG 跳过，
+/// 不退回 BM25 关键词召回。
+fn memory_rag_recall_hit_ids(
+    data_path: &PathBuf,
+    memories: &[MemoryEntry],
+    query_text: &str,
+) -> Vec<String> {
+    if !memory_has_embedding_binding(data_path) {
+        return Vec::new();
+    }
+    if rag_api_cooldown_active(RagApiKind::Embedding) {
+        return Vec::new();
+    }
+    memory_recall_hit_ids_with_policy(
+        data_path,
+        memories,
+        query_text,
+        MEMORY_RERANK_MIN_SCORE_RAG,
+        MemoryRankPolicy::AutoRag,
+    )
 }
 
 fn memory_recall_ids_from_ranked_items(ranked: Vec<MemoryMixedRankItem>) -> Vec<String> {
@@ -833,6 +956,24 @@ fn memory_mixed_ranked_items(
     limit: usize,
     rerank_min_score: f64,
 ) -> Vec<MemoryMixedRankItem> {
+    memory_mixed_ranked_items_with_policy(
+        data_path,
+        memories,
+        query_text,
+        limit,
+        rerank_min_score,
+        MemoryRankPolicy::Direct,
+    )
+}
+
+fn memory_mixed_ranked_items_with_policy(
+    data_path: &PathBuf,
+    memories: &[MemoryEntry],
+    query_text: &str,
+    limit: usize,
+    rerank_min_score: f64,
+    policy: MemoryRankPolicy,
+) -> Vec<MemoryMixedRankItem> {
     if limit == 0 {
         return Vec::new();
     }
@@ -891,9 +1032,14 @@ fn memory_mixed_ranked_items(
                 }
             }
             Err(err) => {
+                if policy == MemoryRankPolicy::AutoRag && err.embedding_api_failed {
+                    disable_rag_api_for_cooldown(RagApiKind::Embedding, &err.message);
+                    // 嵌入 API 失败等同没有向量模型：本轮自动 RAG 整条跳过，不退回 BM25
+                    return Vec::new();
+                }
                 runtime_log_warn(format!(
                     "[记忆] 向量搜索失败，降级为仅 BM25 检索。 错误={}",
-                    err
+                    err.message
                 ));
             }
         }
@@ -904,7 +1050,14 @@ fn memory_mixed_ranked_items(
     // 2) embedding + no rerank: vector rank + BM25 rank via RRF.
     // 3) no embedding + rerank: BM25 candidates reranked.
     // 4) embedding + rerank: BM25 + vector candidates union, then reranked.
-    let rerank_provider = memory_rerank_provider_from_binding(data_path).ok().flatten();
+    // 自动 RAG 下重排处于失败禁用期时，本轮不建重排 provider、不调用重排 API
+    let rerank_provider = if policy == MemoryRankPolicy::AutoRag
+        && rag_api_cooldown_active(RagApiKind::Rerank)
+    {
+        None
+    } else {
+        memory_rerank_provider_from_binding(data_path).ok().flatten()
+    };
 
     let has_rerank = rerank_provider.is_some();
     let effective_has_embedding = has_embedding && vector_available;
@@ -989,6 +1142,9 @@ fn memory_mixed_ranked_items(
                     rerank_map = map;
                 }
                 Err(err) => {
+                    if policy == MemoryRankPolicy::AutoRag {
+                        disable_rag_api_for_cooldown(RagApiKind::Rerank, &err);
+                    }
                     runtime_log_warn(format!(
                         "[记忆] 重排失败，降级为不重排评分。 错误={}",
                         err
@@ -1063,26 +1219,55 @@ fn memory_store_embedding_provider_model_name(
     .map_err(|err| format!("Query embedding provider model_name failed: {err}"))
 }
 
-fn memory_query_embedding_vector(data_path: &PathBuf, query_text: &str) -> Result<Vec<f32>, String> {
-    let conn = memory_store_open(data_path)?;
-    let provider_id = memory_store_active_embedding_provider_id(&conn)?
-        .ok_or_else(|| "active_index_provider_id is empty".to_string())?;
-    let api_config_id = memory_store_embedding_binding_api_id(&conn)?
-        .ok_or_else(|| "embedding_api_config_id is empty".to_string())?;
-    let model_name = memory_store_embedding_provider_model_name(&conn, &provider_id)?;
+/// 查询向量失败的原因：区分「嵌入 API 调用失败」与本地配置 / 存储错误，
+/// 只有前者才会触发自动 RAG 的 30 分钟内存禁用。
+struct VectorSearchFailure {
+    embedding_api_failed: bool,
+    message: String,
+}
+
+impl VectorSearchFailure {
+    fn api(message: impl Into<String>) -> Self {
+        Self {
+            embedding_api_failed: true,
+            message: message.into(),
+        }
+    }
+
+    fn local(message: impl Into<String>) -> Self {
+        Self {
+            embedding_api_failed: false,
+            message: message.into(),
+        }
+    }
+}
+
+fn memory_query_embedding_vector(
+    data_path: &PathBuf,
+    query_text: &str,
+) -> Result<Vec<f32>, VectorSearchFailure> {
+    let conn = memory_store_open(data_path).map_err(VectorSearchFailure::local)?;
+    let provider_id = memory_store_active_embedding_provider_id(&conn)
+        .map_err(VectorSearchFailure::local)?
+        .ok_or_else(|| VectorSearchFailure::local("active_index_provider_id is empty"))?;
+    let api_config_id = memory_store_embedding_binding_api_id(&conn)
+        .map_err(VectorSearchFailure::local)?
+        .ok_or_else(|| VectorSearchFailure::local("embedding_api_config_id is empty"))?;
+    let model_name = memory_store_embedding_provider_model_name(&conn, &provider_id)
+        .map_err(VectorSearchFailure::local)?;
 
     let app_root = app_root_from_data_path(data_path);
     let config_path = app_root.join("config").join("app_config.json");
-    let app_cfg = read_config(&config_path)?;
+    let app_cfg = read_config(&config_path).map_err(VectorSearchFailure::local)?;
     let api = app_cfg
         .api_configs
         .iter()
         .find(|cfg| cfg.id == api_config_id)
         .ok_or_else(|| {
-            format!(
+            VectorSearchFailure::local(format!(
                 "embedding api config '{}' not found in app_config.json",
                 api_config_id
-            )
+            ))
         })?;
 
     let provider_kind = memory_provider_kind_from_id(&provider_id);
@@ -1095,14 +1280,19 @@ fn memory_query_embedding_vector(data_path: &PathBuf, query_text: &str) -> Resul
         provider_kind,
         &provider_cfg,
         model_name.as_deref(),
-    )?;
-    let vectors = provider.embed_batch(&[query_text.to_string()])?;
+    )
+    .map_err(VectorSearchFailure::local)?;
+    let vectors = provider
+        .embed_batch(&[query_text.to_string()])
+        .map_err(VectorSearchFailure::api)?;
     let first = vectors
         .into_iter()
         .next()
-        .ok_or_else(|| "embedding query returned empty vector list".to_string())?;
+        .ok_or_else(|| VectorSearchFailure::api("embedding query returned empty vector list"))?;
     if first.is_empty() {
-        return Err("embedding query returned zero-dimension vector".to_string());
+        return Err(VectorSearchFailure::api(
+            "embedding query returned zero-dimension vector",
+        ));
     }
     Ok(first)
 }
@@ -1131,34 +1321,40 @@ fn memory_store_search_vector_scores(
     data_path: &PathBuf,
     query_text: &str,
     limit: usize,
-) -> Result<Vec<(String, f64)>, String> {
+) -> Result<Vec<(String, f64)>, VectorSearchFailure> {
     if limit == 0 || query_text.trim().is_empty() {
         return Ok(Vec::new());
     }
     let query_vector = memory_query_embedding_vector(data_path, query_text)?;
-    let conn = memory_store_open(data_path)?;
-    let provider_id = memory_store_active_embedding_provider_id(&conn)?
-        .ok_or_else(|| "active_index_provider_id is empty".to_string())?;
-    let vector_conn = memory_store_open_provider_vector_db(data_path, &provider_id)?;
-    let table = memory_store_provider_table(&provider_id)?;
+    let conn = memory_store_open(data_path).map_err(VectorSearchFailure::local)?;
+    let provider_id = memory_store_active_embedding_provider_id(&conn)
+        .map_err(VectorSearchFailure::local)?
+        .ok_or_else(|| VectorSearchFailure::local("active_index_provider_id is empty"))?;
+    let vector_conn = memory_store_open_provider_vector_db(data_path, &provider_id)
+        .map_err(VectorSearchFailure::local)?;
+    let table = memory_store_provider_table(&provider_id).map_err(VectorSearchFailure::local)?;
 
     let mut stmt = vector_conn
         .prepare(&format!(
             "SELECT chunk_id, embedding_json FROM {table}"
         ))
-        .map_err(|err| format!("Prepare vector table scan failed: {err}"))?;
+        .map_err(|err| {
+            VectorSearchFailure::local(format!("Prepare vector table scan failed: {err}"))
+        })?;
     let rows = stmt
         .query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
-        .map_err(|err| format!("Query vector table scan failed: {err}"))?;
+        .map_err(|err| {
+            VectorSearchFailure::local(format!("Query vector table scan failed: {err}"))
+        })?;
 
     let mut scored = Vec::<(String, f64)>::new();
     for row in rows {
         let (chunk_id, embedding_json) =
-            row.map_err(|err| format!("Read vector row failed: {err}"))?;
+            row.map_err(|err| VectorSearchFailure::local(format!("Read vector row failed: {err}")))?;
         let vector = serde_json::from_str::<Vec<f32>>(&embedding_json)
-            .map_err(|err| format!("Parse vector json failed: {err}"))?;
+            .map_err(|err| VectorSearchFailure::local(format!("Parse vector json failed: {err}")))?;
         let Some(cos) = memory_cosine_similarity(&query_vector, &vector) else {
             continue;
         };
