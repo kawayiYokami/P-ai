@@ -3700,8 +3700,6 @@
     "appearance": "Appearance",
     "shell": "Shell",
     "hotkeys": "Hotkeys",
-    "siliconFlow": "SiliconFlow (advanced, optional)",
-    "siliconFlowHint": "Filling this auto-configures embedding, rerank and STT; leave empty to skip.",
     "effortLow": "Low",
     "effortMedium": "Medium",
     "effortHigh": "High",
@@ -3722,8 +3720,6 @@
     "needKeyToTest": "Please enter API Key before testing",
     "needBaseUrlToTest": "Please enter base_url before testing",
     "resetDefault": "Reset",
-    "accelerationTitle": "Speech & Memory Acceleration (Optional)",
-    "accelerationDesc": "Enter a SiliconFlow API Key to unlock high-accuracy STT and memory search acceleration for free. Leave empty to use offline engines.",
     "switchToAdvanced": "Full Settings"
   }
 }

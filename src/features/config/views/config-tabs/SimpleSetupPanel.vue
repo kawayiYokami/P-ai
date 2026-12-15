@@ -242,46 +242,6 @@
         </div>
       </section>
 
-      <!-- 语音与记忆加速（可选推荐） -->
-      <section class="card bg-base-100 border border-base-300">
-        <div class="card-body gap-3 p-4">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <AppIcon name="sparkles" class="h-4 w-4 shrink-0" />
-              <h3 class="text-sm font-semibold">{{ t("simpleSetup.accelerationTitle") }}</h3>
-            </div>
-            <button
-              class="text-xs text-primary hover:underline"
-              type="button"
-              @click="openSiliconFlowKeyUrl"
-            >
-              {{ t("quickSetup.actions.getKey") }} ↗
-            </button>
-          </div>
-          <div class="text-xs opacity-60 leading-relaxed">
-            {{ t("simpleSetup.accelerationDesc") }}
-          </div>
-          <div class="grid gap-1.5 mt-1">
-            <div class="flex items-center gap-2">
-              <input
-                v-model.trim="draft.siliconFlowKey"
-                :type="showSiliconFlowKey ? 'text' : 'password'"
-                class="input input-bordered input-sm min-w-0 flex-1 font-mono"
-                placeholder="sk-..."
-              />
-              <button
-                class="btn btn-sm btn-square bg-base-200 shrink-0"
-                type="button"
-                :aria-label="showSiliconFlowKey ? t('quickSetup.actions.hideKey') : t('quickSetup.actions.showKey')"
-                @click="showSiliconFlowKey = !showSiliconFlowKey"
-              >
-                <AppIcon name="eye-off" v-if="showSiliconFlowKey" class="size-4" />
-                <AppIcon name="eye" v-else class="size-4" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </section>
     </div>
   </SettingsStickyLayout>
 </template>
@@ -319,7 +279,6 @@ const {
   errorText,
   statusText,
   showApiKey,
-  showSiliconFlowKey,
   hotkeyCaptureTarget,
   hotkeyCaptureHint,
   refreshingCustomModels,
@@ -334,7 +293,6 @@ const {
   resetHotkeyDefault,
   refreshCustomModels,
   openProviderKeyUrl,
-  openSiliconFlowKeyUrl,
   setUiLanguage,
   startHotkeyCapture,
   saveAll,

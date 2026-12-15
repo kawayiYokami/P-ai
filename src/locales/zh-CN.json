@@ -3700,8 +3700,6 @@
     "appearance": "外观",
     "shell": "Shell",
     "hotkeys": "快捷键",
-    "siliconFlow": "硅基流动（高级，可选）",
-    "siliconFlowHint": "填写后自动配置向量模型、重排模型和语音识别；留空则跳过。",
     "effortLow": "低",
     "effortMedium": "中",
     "effortHigh": "高",
@@ -3722,8 +3720,6 @@
     "needKeyToTest": "测试前请先填写 API Key",
     "needBaseUrlToTest": "测试前请先填写 base_url",
     "resetDefault": "恢复默认",
-    "accelerationTitle": "语音与记忆加速（可选推荐）",
-    "accelerationDesc": "填入硅基流动 API Key 可免费解锁高精度语音输入与本地记忆检索加速；留空则使用离线基础引擎。",
     "switchToAdvanced": "完整设置"
   }
 }

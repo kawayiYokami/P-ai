@@ -36,7 +36,6 @@ export interface SimpleSetupDraft {
   uiLanguage: AppConfig["uiLanguage"];
   hotkey: string;
   recordHotkey: string;
-  siliconFlowKey: string;
 }
 
 export const SIMPLE_SETUP_DRAFT_KEY = "pai.simple-setup.draft.v1";
@@ -57,12 +56,6 @@ export const simpleProviderOptions: SimpleProviderPreset[] = [
   { id: "opencode", label: "OpenCode", requestFormat: "openai", baseUrl: "https://opencode.ai/zen/v1", keyUrl: "https://opencode.ai/zen", defaultModel: "gpt-4o-mini", visionModel: "mimo-v2.5" },
   { id: "custom", label: "自定义", requestFormat: "auto", baseUrl: "https://api.openai.com/v1", keyUrl: "", defaultModel: "gpt-4o-mini" },
 ];
-
-export const SILICON_FLOW_KEY_URL = "https://cloud.siliconflow.cn/account/ak";
-export const SILICON_FLOW_BASE_URL = "https://api.siliconflow.cn/v1";
-export const SILICON_FLOW_EMBEDDING_MODEL = "BAAI/bge-m3";
-export const SILICON_FLOW_RERANK_MODEL = "BAAI/bge-reranker-v2-m3";
-export const SILICON_FLOW_STT_MODEL = "TeleAI/TeleSpeechASR";
 
 /** 简单页自定义供应商可选的文本协议（与高级配置页 text 能力列表一致） */
 export const simpleSetupProtocolOptions: Array<{ value: ApiRequestFormat; label: string }> = [
@@ -127,7 +120,6 @@ export function defaultSimpleSetupDraft(): SimpleSetupDraft {
     uiLanguage: "zh-CN",
     hotkey: "Alt+·",
     recordHotkey: "CapsLock",
-    siliconFlowKey: "",
   };
 }
 
@@ -171,7 +163,6 @@ function parseDraft(raw: unknown): SimpleSetupDraft | null {
   if (hotkey) draft.hotkey = hotkey;
   const recordHotkey = String(obj.recordHotkey || "");
   if (recordHotkey) draft.recordHotkey = recordHotkey;
-  draft.siliconFlowKey = String(obj.siliconFlowKey || "");
   const preset = simpleProviderOptions.find((item) => item.id === draft.providerId);
   if (preset?.visionModel) {
     const visionModel = String(draft.models.vision.model || "").trim();
@@ -217,7 +208,6 @@ export function useSimpleSetup() {
   const errorText = ref("");
   const statusText = ref("");
   const showApiKey = ref(false);
-  const showSiliconFlowKey = ref(false);
   const hotkeyCaptureTarget = ref<"summon" | "record" | null>(null);
   const hotkeyCaptureHint = ref(t("quickSetup.hotkeyHints.idle"));
   let hotkeyCaptureHandler: ((event: KeyboardEvent) => void) | null = null;
@@ -479,10 +469,6 @@ export function useSimpleSetup() {
     if (url) void openTransportExternalUrl(url);
   }
 
-  function openSiliconFlowKeyUrl() {
-    void openTransportExternalUrl(SILICON_FLOW_KEY_URL);
-  }
-
   function setUiLanguage(value: AppConfig["uiLanguage"]) {
     const lang = normalizeLocale(value);
     document.documentElement.lang = lang;
@@ -646,112 +632,6 @@ export function useSimpleSetup() {
     }
   }
 
-  function upsertAdvancedProvider(
-    draftModel: { name: string; requestFormat: ApiRequestFormat; baseUrl: string; apiKey: string; model: string },
-  ): string {
-    const seed = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    const providerId = `api-provider-${seed}`;
-    const endpointId = `${providerId}::${draftModel.model.trim()}`;
-    const requestFormat = normalizeApiRequestFormat(draftModel.requestFormat);
-    const isStt = requestFormat === "openai_stt" || requestFormat === "mimo_asr";
-    const isEmbedding = requestFormat === "openai_embedding" || requestFormat === "gemini_embedding";
-    const isRerank = requestFormat === "openai_rerank";
-    const provider: ApiProviderConfigItem = {
-      id: providerId,
-      name: draftModel.name.trim(),
-      deprecated: false,
-      requestFormat,
-      allowConcurrentRequests: true,
-      maxConcurrentRequests: null,
-      enableText: !isStt && !isEmbedding && !isRerank,
-      enableImage: !isStt && !isEmbedding && !isRerank,
-      enableAudio: isStt,
-      enableVideo: false,
-      enableTools: !isStt && !isEmbedding && !isRerank,
-      baseUrl: draftModel.baseUrl.trim(),
-      codexAuthMode: "read_local",
-      codexLocalAuthPath: "~/.codex/auth.json",
-      codexCustomUrl: "",
-      codexCustomApiKey: "",
-      codexOriginator: "codex-tui",
-      codexResidencyRequirement: undefined,
-      apiKeys: draftModel.apiKey.trim() ? [draftModel.apiKey.trim()] : [],
-      keyCursor: 0,
-      cachedModelOptions: [draftModel.model.trim()],
-      models: [{
-        model: draftModel.model.trim(),
-        deprecated: false,
-        enableImage: !isStt && !isEmbedding && !isRerank,
-        enableAudio: isStt,
-        enableVideo: false,
-        enableTools: !isStt && !isEmbedding && !isRerank,
-        reasoningEfforts: ["medium"],
-        temperature: 1,
-        customTemperatureEnabled: false,
-        contextWindowTokens: 256000,
-        customMaxOutputTokensEnabled: false,
-        maxOutputTokens: 4096,
-      }],
-      failureRetryCount: 5,
-      clientUserAgent: null,
-    };
-    config.apiProviders = [...(config.apiProviders || []).filter((item) => item.id !== providerId), provider];
-    config.apiConfigs = [...(config.apiConfigs || []).filter((item) => !item.id.startsWith(`${providerId}::`)), {
-      id: endpointId,
-      name: apiConfigDisplayName(provider.name, draftModel.model.trim(), ["medium"]),
-      requestFormat: provider.requestFormat,
-      allowConcurrentRequests: true,
-      maxConcurrentRequests: null,
-      enableText: provider.enableText,
-      enableImage: provider.models[0].enableImage,
-      enableAudio: provider.enableAudio,
-      enableTools: provider.models[0].enableTools,
-      baseUrl: provider.baseUrl,
-      apiKey: draftModel.apiKey.trim(),
-      codexAuthMode: "read_local",
-      codexLocalAuthPath: "~/.codex/auth.json",
-      model: draftModel.model.trim(),
-      reasoningEffort: "medium",
-      temperature: 1,
-      customTemperatureEnabled: false,
-      contextWindowTokens: 256000,
-      customMaxOutputTokensEnabled: false,
-      maxOutputTokens: 4096,
-    }];
-    return endpointId;
-  }
-
-  async function saveSiliconFlowIfConfigured() {
-    const apiKey = draft.siliconFlowKey.trim();
-    if (!apiKey) return;
-    const embeddingEndpointId = upsertAdvancedProvider({
-      name: "SiliconFlow Embedding",
-      requestFormat: "openai_embedding",
-      baseUrl: SILICON_FLOW_BASE_URL,
-      apiKey,
-      model: SILICON_FLOW_EMBEDDING_MODEL,
-    });
-    const rerankEndpointId = upsertAdvancedProvider({
-      name: "SiliconFlow Rerank",
-      requestFormat: "openai_rerank",
-      baseUrl: SILICON_FLOW_BASE_URL,
-      apiKey,
-      model: SILICON_FLOW_RERANK_MODEL,
-    });
-    const sttEndpointId = upsertAdvancedProvider({
-      name: "SiliconFlow STT",
-      requestFormat: "openai_stt",
-      baseUrl: SILICON_FLOW_BASE_URL,
-      apiKey,
-      model: SILICON_FLOW_STT_MODEL,
-    });
-    await saveConfigOnly();
-    await invokeTauri("save_memory_embedding_binding", { input: { apiConfigId: embeddingEndpointId, modelName: SILICON_FLOW_EMBEDDING_MODEL, batchSize: 64 } });
-    await invokeTauri("save_memory_rerank_binding", { input: { apiConfigId: rerankEndpointId, modelName: SILICON_FLOW_RERANK_MODEL } });
-    config.sttApiConfigId = sttEndpointId;
-    await saveConfigOnly();
-  }
-
   async function saveAll() {
     if (saving.value) return;
     const quickModel = draft.models.quick.model.trim();
@@ -773,7 +653,6 @@ export function useSimpleSetup() {
       applyLlmDraft();
       await saveChatSettingsOnly();
       await saveConfigOnly();
-      await saveSiliconFlowIfConfigured();
       if (!hasUsableTextLlm(config)) {
         throw new Error(t("sidebar.quickSetupNoLlmDetected"));
       }
@@ -836,7 +715,6 @@ export function useSimpleSetup() {
     errorText,
     statusText,
     showApiKey,
-    showSiliconFlowKey,
     hotkeyCaptureTarget,
     hotkeyCaptureHint,
     config,
@@ -855,7 +733,6 @@ export function useSimpleSetup() {
     selectProvider,
     refreshCustomModels,
     openProviderKeyUrl,
-    openSiliconFlowKeyUrl,
     setUiLanguage,
     startHotkeyCapture,
     stopHotkeyCapture,
