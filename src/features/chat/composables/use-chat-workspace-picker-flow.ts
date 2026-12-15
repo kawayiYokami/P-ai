@@ -88,7 +88,7 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
   }
 
   async function addChatWorkspace() {
-    // 已由 WorkspaceDirectoryPickerDialog 统一处理目录选择，此处保留为空实现以兼容旧的 @add-workspace 事件
+    // 目录选择已由 PaiDirectoryPicker 统一处理，此处保留为空实现以兼容旧的 @add-workspace 事件
     // 实际新增通过 addSecondaryPath(path) 完成
     return;
   }

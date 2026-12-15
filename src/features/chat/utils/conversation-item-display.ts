@@ -97,6 +97,23 @@ export function conversationRowHasAbnormalState(
   return Math.max(0, Number(item.unreadCount || 0)) > 0;
 }
 
+/**
+ * 会话是否处于需要无视时间窗口留在「最近」的异常态：
+ * 在「非正常」基础上再纳入执行中、后台未查看完成结果与后台失败。
+ * 与 `conversationRowHasAbnormalState` 分开：后者只管行高与信号灯，执行中不算它的异常。
+ */
+export function conversationNeedsRecentAttention(
+  item: ChatConversationOverviewItem,
+  _activeConversationId: string,
+  pipelineStatus?: string,
+  pendingApproval?: boolean,
+): boolean {
+  if (conversationRowHasAbnormalState(item, _activeConversationId, pipelineStatus, pendingApproval)) return true;
+  if (pipelineStatus === "busy" || pipelineStatus === "success") return true;
+  if (conversationRuntimeBusy(item.runtimeState)) return true;
+  return item.backgroundStatus === "completed" || item.backgroundStatus === "failed";
+}
+
 export interface ConversationSummaryLineDecision {
   editing: boolean;
   branchDepth: number;

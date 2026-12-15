@@ -20,14 +20,24 @@
               class="pointer-events-none h-3 w-3 shrink-0 text-base-content/45 transition-transform"
               :class="open ? 'rotate-180' : ''"
             />
-            <button
-              type="button"
-              class="btn btn-ghost btn-circle btn-md shrink-0 text-base-content/55"
-              :title="t('common.browse')"
-              @click.stop="openMainDirectoryPicker"
+            <PaiDirectoryPicker
+              v-if="localFileSystemAvailable"
+              class="shrink-0"
+              :model-value="mainPath"
+              :placeholder="t('chat.draftWorkspacePlaceholder')"
+              @select="onMainDirectoryPicked"
             >
-              <AppIcon name="folder-search" class="h-4 w-4" />
-            </button>
+              <template #trigger="{ open: pickerOpen }">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-circle btn-md shrink-0 text-base-content/55"
+                  :class="{ 'bg-base-200': pickerOpen }"
+                  :title="t('common.browse')"
+                >
+                  <AppIcon name="folder-search" class="h-4 w-4" />
+                </button>
+              </template>
+            </PaiDirectoryPicker>
           </div>
         </template>
         <template #default="{ close }">
@@ -271,16 +281,24 @@
             <AppIcon name="close" class="h-3 w-3" />
           </button>
         </div>
-        <button
-          v-if="!hideAddWorkspace"
-          type="button"
-          class="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-base-300 bg-base-100 px-3 py-1.5 text-xs font-medium text-base-content/55 transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
-          :title="t('config.tools.addWorkspace')"
-          @click="openSecondaryDirectoryPicker"
+        <PaiDirectoryPicker
+          v-if="!hideAddWorkspace && localFileSystemAvailable"
+          class="shrink-0"
+          :model-value="mainPath"
+          :placeholder="t('chat.draftWorkspacePlaceholder')"
+          @select="onSecondaryDirectoryPicked"
         >
-          <AppIcon name="folder-plus" class="h-3 w-3 shrink-0 opacity-70" />
-          <span>{{ t("config.tools.addWorkspace") }}</span>
-        </button>
+          <template #trigger>
+            <button
+              type="button"
+              class="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-base-300 bg-base-100 px-3 py-1.5 text-xs font-medium text-base-content/55 transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
+              :title="t('config.tools.addWorkspace')"
+            >
+              <AppIcon name="folder-plus" class="h-3 w-3 shrink-0 opacity-70" />
+              <span>{{ t("config.tools.addWorkspace") }}</span>
+            </button>
+          </template>
+        </PaiDirectoryPicker>
       </div>
     </div>
 
@@ -293,14 +311,6 @@
     <div v-else-if="branchSwitchLocked" class="w-full text-center text-caption leading-tight text-warning">
       {{ branchLockedReason }}
     </div>
-
-    <!-- 目录选择子弹窗：由主目录浏览或添加额外目录触发 -->
-    <WorkspaceDirectoryPickerDialog
-      :open="directoryPickerOpen"
-      :initial-path="directoryPickerInitialPath"
-      @close="directoryPickerOpen = false"
-      @select="onDirectoryPicked"
-    />
 
     <!-- 新建工作树子弹窗：基分支 + 名称，确认后立即 git worktree add 并选中新树 -->
     <Teleport :to="dropdownTeleportTo" :disabled="!dropdownTeleport">
@@ -412,13 +422,14 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "./AppIcon.vue";
 import PaiDropdown from "./PaiDropdown.vue";
 import OverlayScrollArea from "./OverlayScrollArea.vue";
-import WorkspaceDirectoryPickerDialog from "./WorkspaceDirectoryPickerDialog.vue";
+import PaiDirectoryPicker from "./PaiDirectoryPicker.vue";
 import GitBranchPicker from "../../file-reader/components/GitBranchPicker.vue";
 import GitTree, { type GitTreeFlatRow, type GitTreeNode } from "../../file-reader/components/GitTree.vue";
 import { buildBranchTree, sortBranchesForDisplay, type BranchTreeNode } from "../../file-reader/git-branch-order";
 import { formatRecentRelativeTime } from "../utils/relative-time";
 import type { ShellWorkspaceAccess, ShellWorkMode } from "../../../types/app";
 import {
+  getTransportCapabilities,
   gitPanelBranchList,
   gitPanelCheckout,
   gitPanelCheckoutCheck,
@@ -487,13 +498,13 @@ const emit = defineEmits<{
   (e: "update:branch", value: string): void;
   /** 选中某个已有工作树（主树或链接树）：调用方据此绑定工作树目录 */
   (e: "update:worktreePath", payload: { worktreePath: string; branch: string; isMain: boolean }): void;
-  (e: "browseMain"): void;
   (e: "addSecondary", path: string): void;
   (e: "removeSecondary", path: string): void;
 }>();
 
 const { t } = useI18n();
 
+const localFileSystemAvailable = getTransportCapabilities().localFileSystem;
 const mainDropdownOpen = ref(false);
 const worktreeDropdownOpen = ref(false);
 const branchDropdownOpen = ref(false);
@@ -1012,34 +1023,18 @@ async function confirmNewWorktree() {
   }
 }
 
-// ========== 目录选择子弹窗 ==========
+// ========== 目录选择 ==========
 
-const directoryPickerOpen = ref(false);
-const directoryPickerMode = ref<"main" | "secondary">("main");
-const directoryPickerInitialPath = ref("");
-
-function openMainDirectoryPicker() {
-  emit("browseMain");
-  directoryPickerMode.value = "main";
-  directoryPickerInitialPath.value = stripExtendedPathPrefix(String(props.mainPath || "").trim());
-  directoryPickerOpen.value = true;
-}
-
-function openSecondaryDirectoryPicker() {
-  directoryPickerMode.value = "secondary";
-  directoryPickerInitialPath.value = stripExtendedPathPrefix(String(props.mainPath || "").trim());
-  directoryPickerOpen.value = true;
-}
-
-function onDirectoryPicked(pickedPath: string) {
+function onMainDirectoryPicked(pickedPath: string) {
   const path = stripExtendedPathPrefix(String(pickedPath || "").trim());
-  directoryPickerOpen.value = false;
   if (!path) return;
-  if (directoryPickerMode.value === "main") {
-    handleMainSelect(path, () => {});
-  } else {
-    emit("addSecondary", path);
-  }
+  handleMainSelect(path, () => {});
+}
+
+function onSecondaryDirectoryPicked(pickedPath: string) {
+  const path = stripExtendedPathPrefix(String(pickedPath || "").trim());
+  if (!path) return;
+  emit("addSecondary", path);
 }
 
 // ========== 监听 ==========

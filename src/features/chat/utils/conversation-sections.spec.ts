@@ -736,6 +736,52 @@ describe("「最近」超级区块按 tab 取候选与记账", () => {
     expect(recentCandidateItemsForTab(items, "contact", { nowMs: now })).toHaveLength(4);
   });
 
+  it("时间窗口外的异常会话必须保留在最近候选里，正常旧会话照常被过滤", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const old = (time: string) => `2026-11-20T${time}:00Z`;
+    const items = [
+      item({ conversationId: "in-recent", lastMessageAt: "2026-11-29T10:00:00Z" }),
+      item({ conversationId: "old-normal", lastMessageAt: old("09") }),
+      item({ conversationId: "old-unread", unreadCount: 2, lastMessageAt: old("01") }),
+      item({ conversationId: "old-question", questionCount: 1, lastMessageAt: old("02") }),
+      item({ conversationId: "old-error", lastMessageAt: old("03") }),
+      item({ conversationId: "old-approval", lastMessageAt: old("04") }),
+      item({ conversationId: "old-pipeline-busy", lastMessageAt: old("05") }),
+      item({ conversationId: "old-runtime-busy", runtimeState: "assistant_streaming", lastMessageAt: old("06") }),
+      item({ conversationId: "old-bg-failed", backgroundStatus: "failed", lastMessageAt: old("07") }),
+      item({ conversationId: "old-bg-completed", lastMessageAt: old("08") }),
+      // 系统通知、非当前草稿、跨 tab 会话即使有异常也不得被放进来
+      item({ conversationId: "old-system", isSystemNotificationConversation: true, unreadCount: 3, lastMessageAt: old("10") }),
+      item({ conversationId: "old-draft", isDraft: true, unreadCount: 3, lastMessageAt: old("11") }),
+      item({ conversationId: "old-remote", kind: "remote_im_contact", unreadCount: 3, lastMessageAt: old("12") }),
+    ];
+    const ids = recentCandidateItemsForTab(items, "local", {
+      activeHours: 24,
+      nowMs: now,
+      pipelineStatusById: {
+        "old-error": "error",
+        "old-pipeline-busy": "busy",
+        "old-bg-completed": "success",
+      },
+      pendingApprovalConversationIds: new Set(["old-approval"]),
+    }).map((entry) => entry.conversationId);
+    expect(ids).toEqual([
+      "in-recent",
+      "old-bg-completed",
+      "old-bg-failed",
+      "old-runtime-busy",
+      "old-pipeline-busy",
+      "old-approval",
+      "old-error",
+      "old-question",
+      "old-unread",
+    ]);
+    expect(ids).not.toContain("old-normal");
+    expect(ids).not.toContain("old-system");
+    expect(ids).not.toContain("old-draft");
+    expect(ids).not.toContain("old-remote");
+  });
+
   it("filterConversationsWithinHours 与计数函数同一判据", () => {
     const now = Date.parse("2026-11-29T12:00:00Z");
     const items = [

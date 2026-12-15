@@ -20,7 +20,7 @@
         <button
           v-if="isDesktop"
           type="button"
-          class="btn btn-xs btn-ghost shrink-0"
+          class="btn btn-md btn-ghost shrink-0"
           @click="onUseSystemPicker"
         >
           {{ t('chat.directoryPicker.useSystemPicker') }}
@@ -41,7 +41,7 @@
           <div class="flex items-center gap-0.5 rounded-box border border-base-300 p-0.5">
             <button
               type="button"
-              class="btn btn-xs btn-square h-6 w-6 min-h-6 px-0"
+              class="btn btn-md btn-square"
               :class="viewMode === 'list' ? 'btn-ghost bg-base-300' : 'btn-ghost'"
               :title="t('chat.directoryPicker.viewList')"
               :aria-label="t('chat.directoryPicker.viewList')"
@@ -52,7 +52,7 @@
             </button>
             <button
               type="button"
-              class="btn btn-xs btn-square h-6 w-6 min-h-6 px-0"
+              class="btn btn-md btn-square"
               :class="viewMode === 'grid' ? 'btn-ghost bg-base-300' : 'btn-ghost'"
               :title="t('chat.directoryPicker.viewGrid')"
               :aria-label="t('chat.directoryPicker.viewGrid')"
@@ -67,7 +67,7 @@
         <div class="flex items-center gap-1">
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
+            class="btn btn-md btn-ghost btn-square"
             :disabled="!canGoBack || loading"
             :title="t('chat.directoryPicker.back')"
             :aria-label="t('chat.directoryPicker.back')"
@@ -77,7 +77,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
+            class="btn btn-md btn-ghost btn-square"
             :disabled="!canGoForward || loading"
             :title="t('chat.directoryPicker.forward')"
             :aria-label="t('chat.directoryPicker.forward')"
@@ -87,7 +87,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
+            class="btn btn-md btn-ghost btn-square"
             :disabled="loading || !parentPath"
             :title="t('chat.directoryPicker.up')"
             :aria-label="t('chat.directoryPicker.up')"
@@ -97,7 +97,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-xs btn-ghost btn-square h-6 w-6 min-h-6 px-0"
+            class="btn btn-md btn-ghost btn-square"
             :disabled="loading"
             :title="t('chat.directoryPicker.refresh')"
             :aria-label="t('chat.directoryPicker.refresh')"

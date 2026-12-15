@@ -11,6 +11,8 @@ fn ide_chat_web_native_only_method(method: &str) -> bool {
         method,
             | "list_file_reader_directory"
             | "list_file_reader_directory_open_targets"
+            | "create_file_reader_directory"
+            | "workspace.directory.create"
             | "read_file_reader_file"
             | "read_file_reader_file_block"
             | "stat_file_reader_file"

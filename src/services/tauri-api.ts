@@ -1928,6 +1928,8 @@ function prepareInvokeValue(value: unknown, webRuntime: boolean, seen: WeakSet<o
 const WEB_BRIDGE_NATIVE_ONLY_COMMANDS = new Set([
   "list_file_reader_directory",
   "list_file_reader_directory_open_targets",
+  "create_file_reader_directory",
+  "workspace.directory.create",
   "read_file_reader_file",
   "read_file_reader_file_block",
   "stat_file_reader_file",
@@ -2132,6 +2134,7 @@ const TAURI_COMMAND_ALIASES: Record<string, string> = {
   "remoteIm.dashboard.unsubscribe": "remote_im_unsubscribe_contact_dashboard",
   "remoteIm.dashboard.sync": "remote_im_sync_contact_dashboard",
   "workspace.directory.list": "list_file_reader_directory",
+  "workspace.directory.create": "create_file_reader_directory",
   "workspace.gitRootCheck": "check_git_workspace_root",
   "workspace.permission": "get_conversation_workspace_permission",
   "workspace.permission.select": "select_conversation_workspace_permission",

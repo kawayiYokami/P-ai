@@ -3032,6 +3032,56 @@ async fn list_file_reader_directory(path: String, state: State<'_, AppState>) ->
         .map_err(|err| format!("读取目录任务失败：{err}"))?
 }
 
+#[tauri::command]
+async fn create_file_reader_directory(parent_path: String, name: String) -> Result<FileReaderDirectoryPayload, String> {
+    tokio::task::spawn_blocking(move || create_file_reader_directory_inner(parent_path, name))
+        .await
+        .map_err(|err| format!("新建文件夹任务失败：{err}"))?
+}
+
+fn create_file_reader_directory_inner(parent_path: String, name: String) -> Result<FileReaderDirectoryPayload, String> {
+    let raw_parent = parent_path.trim();
+    if raw_parent.is_empty() {
+        return Err("请先选择上级目录".to_string());
+    }
+    let folder_name = name.trim();
+    if folder_name.is_empty() {
+        return Err("文件夹名称不能为空".to_string());
+    }
+    if folder_name == "." || folder_name == ".." {
+        return Err("文件夹名称不能是 . 或 ..".to_string());
+    }
+    if folder_name.contains(['/', '\\', '\0']) || folder_name.chars().any(|ch| ch.is_control()) {
+        return Err("文件夹名称不能包含路径分隔符或控制字符".to_string());
+    }
+    #[cfg(target_os = "windows")]
+    if folder_name.chars().any(|ch| matches!(ch, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+        || folder_name.ends_with('.')
+        || folder_name.ends_with(' ')
+    {
+        return Err("文件夹名称包含 Windows 不允许的字符或结尾".to_string());
+    }
+    let parent = PathBuf::from(raw_parent);
+    if !parent.exists() {
+        return Err(format!("上级目录不存在：{raw_parent}"));
+    }
+    if !parent.is_dir() {
+        return Err(format!("目标不是目录：{raw_parent}"));
+    }
+    let resolved_parent = parent.canonicalize().unwrap_or(parent);
+    let target = resolved_parent.join(folder_name);
+    if target.exists() {
+        return Err(format!("同名文件夹或文件已存在：{}", terminal_path_for_user(&target)));
+    }
+    fs::create_dir(&target).map_err(|err| format!("创建文件夹失败：{err}"))?;
+    let resolved_target = target.canonicalize().unwrap_or(target);
+    Ok(FileReaderDirectoryPayload {
+        path: terminal_path_for_user(&resolved_target).replace('\\', "/"),
+        name: folder_name.to_string(),
+        entries: Vec::new(),
+    })
+}
+
 #[expect(dead_code)]
 fn list_file_reader_directory_inner(path: String) -> Result<FileReaderDirectoryPayload, String> {
     let raw_path = path.trim();

@@ -15,18 +15,13 @@
       <div class="py-3">
         <div class="mb-3 flex items-center justify-between gap-2">
           <div class="text-xs font-medium text-base-content/70">{{ t("about.updateMethod") }}</div>
-          <div class="flex h-9 items-end gap-4">
-            <button
-              v-for="option in updateMethodOptions"
-              :key="option.value"
-              type="button"
-              class="border-b-2 pb-1.5 text-sm whitespace-nowrap transition-colors"
-              :class="normalizedGithubUpdateMethod === option.value ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'"
-              @click="setGithubUpdateMethod(option.value)"
-            >
-              {{ option.label }}
-            </button>
-          </div>
+          <PaiSegmentedControl
+            :model-value="normalizedGithubUpdateMethod"
+            :options="updateMethodOptions"
+            :full-width="false"
+            class="shrink-0"
+            @update:model-value="setGithubUpdateMethod"
+          />
         </div>
         <p class="text-sm">{{ `P-ai v${appVersion}` }}</p>
       </div>
@@ -91,6 +86,7 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invokeTauri, openTransportExternalUrl } from "../../../../services/tauri-api";
 import ConfigCard from "../../components/ConfigCard.vue";
+import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
 import { AppMarkdownRenderer } from "../../../chat/markdown";
 import { isDarkAppTheme } from "../../../shell/composables/use-app-theme";
 import type { GithubUpdateMethod } from "../../../../types/app";

@@ -24,12 +24,7 @@
       class="relative z-30 flex h-full min-w-0 items-center gap-1 px-2"
       data-tauri-drag-region
     >
-      <div v-if="leftHeaderInLayout" class="indicator" @mousedown.stop @dblclick.stop>
-        <span
-          v-if="conversationUnreadTotal > 0"
-          class="indicator-item indicator-top indicator-start z-10 h-2.5 w-2.5 -translate-x-0.5 -translate-y-0.5 rounded-full bg-error"
-          aria-hidden="true"
-        ></span>
+      <div v-if="leftHeaderInLayout" @mousedown.stop @dblclick.stop>
         <button
           class="btn btn-ghost btn-md btn-square"
           :title="t('chat.conversationList')"
@@ -47,12 +42,7 @@
       data-tauri-drag-region
     >
       <div class="relative z-40 flex min-w-0 items-center gap-1" @mousedown.stop @dblclick.stop>
-        <div v-if="!leftHeaderInLayout" class="indicator">
-          <span
-            v-if="conversationUnreadTotal > 0"
-            class="indicator-item indicator-top indicator-start z-10 h-2.5 w-2.5 -translate-x-0.5 -translate-y-0.5 rounded-full bg-error"
-            aria-hidden="true"
-          ></span>
+        <div v-if="!leftHeaderInLayout">
           <button
             class="btn btn-ghost btn-md btn-square"
             :title="t('chat.conversationList')"
@@ -509,10 +499,6 @@ const currentConversationTitle = computed(() => {
     systemNotificationLabel: t("chat.systemPersona"),
   });
 });
-
-const conversationUnreadTotal = computed(() =>
-  props.conversationItems.reduce((total, item) => total + Math.max(0, Number(item.unreadCount || 0)), 0),
-);
 
 const combinedTitle = computed(() => {
   const title = currentConversationTitle.value || props.currentPersonaName;

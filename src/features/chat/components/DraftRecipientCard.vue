@@ -11,29 +11,24 @@
     ></div>
     <div class="relative m-auto flex max-h-full w-full flex-col items-center gap-8 overflow-y-auto overscroll-contain px-6 pb-32 pt-8">
       <div class="flex items-center gap-1.5">
-        <template v-if="titleEditing">
-          <input
-            ref="titleInputRef"
-            v-model="draftTitle"
-            type="text"
-            class="input input-sm w-64 max-w-full text-center text-sm font-medium tracking-wide"
-            :placeholder="t('chat.draftRecipientTitle')"
-            @blur="commitTitle"
-            @keydown.enter.prevent="commitTitle"
-            @keydown.esc.prevent="cancelTitleEdit"
-          />
-        </template>
-        <template v-else>
-          <button
-            type="button"
-            class="group flex items-center gap-1.5 text-sm font-medium tracking-wide text-base-content/60 transition-colors hover:text-base-content"
-            :title="t('common.edit')"
-            @click="startTitleEdit"
-          >
-            <span>{{ displayTitleText }}</span>
-            <AppIcon name="pencil" class="h-3.5 w-3.5 opacity-50 transition-opacity group-hover:opacity-100" />
-          </button>
-        </template>
+        <EditableRoot
+          :model-value="draftTitle"
+          :placeholder="t('chat.draftRecipientDefaultTitle')"
+          :select-on-focus="true"
+          submit-mode="both"
+          activation-mode="focus"
+          @update:model-value="onTitleModelUpdate"
+          @submit="commitTitle"
+        >
+          <EditableArea class="flex items-center">
+            <EditablePreview
+              class="cursor-text rounded px-1.5 py-0.5 text-sm font-medium tracking-wide text-base-content/60 transition-colors hover:bg-base-200/60 hover:text-base-content focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+            />
+            <EditableInput
+              class="input input-sm w-64 max-w-full text-center text-sm font-medium tracking-wide"
+            />
+          </EditableArea>
+        </EditableRoot>
       </div>
 
       <div class="flex flex-col items-center gap-3">
@@ -202,9 +197,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import AppIcon from "../../shared/components/AppIcon.vue";
+import { EditableArea, EditableInput, EditablePreview, EditableRoot } from "reka-ui";
 import { agentPersonaOptionId, type AgentPersonaOption } from "../../shared/agent-persona-options";
 import WorkspaceConfigCard from "../../shared/components/WorkspaceConfigCard.vue";
 import type { ShellWorkspace, ShellWorkMode } from "../../../types/app";
@@ -267,10 +262,6 @@ const expanded = ref(false);
 // ========== 草稿标题 ==========
 
 const draftTitle = ref(String(props.title || "").trim());
-const titleEditing = ref(false);
-const titleInputRef = ref<HTMLInputElement | null>(null);
-
-const displayTitleText = computed(() => draftTitle.value.trim() || t("chat.draftRecipientDefaultTitle"));
 
 watch(
   () => props.title,
@@ -279,22 +270,13 @@ watch(
   },
 );
 
-function startTitleEdit() {
-  titleEditing.value = true;
-  void nextTick(() => {
-    titleInputRef.value?.focus();
-    titleInputRef.value?.select();
-  });
+function onTitleModelUpdate(value: string | null | undefined) {
+  draftTitle.value = String(value || "").trim();
 }
 
-function cancelTitleEdit() {
-  titleEditing.value = false;
-  draftTitle.value = String(props.title || "").trim();
-}
-
-function commitTitle() {
-  titleEditing.value = false;
-  const next = draftTitle.value.trim();
+function commitTitle(value: string | null | undefined) {
+  const next = String(value || "").trim();
+  draftTitle.value = next;
   emit("update:title", next);
 }
 

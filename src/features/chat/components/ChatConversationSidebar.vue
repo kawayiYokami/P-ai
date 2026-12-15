@@ -705,7 +705,6 @@ import {
   buildRecentConversationSections,
   buildRemoteConversationSections,
   canonicalWorkspaceRootForComparison,
-  conversationCountWithinHours,
   CURRENT_PROJECT_SECTION_KEY,
   flattenConversationBranchItems,
   activeBranchAncestorIds as activeBranchAncestorIdsOf,
@@ -964,10 +963,12 @@ const conversationPreviewCache = computed(() => new Map(
 const allRecentCandidateItems = computed<ChatConversationOverviewItem[]>(() => {
   const tab = activeConversationTab.value;
   if (tab !== "local" && tab !== "contact") return [];
-  // 时间窗口在这里就生效：窗口外的会话一条都不进候选，交给下面的渠道分组 / 分类大区
+  // 正常会话只取时间窗口内；未读 / 报错 / 待答 / 待审批 / 执行中等异常会话无视窗口保留
   return recentCandidateItemsForTab(props.items, tab, {
     activeConversationId: props.activeConversationId,
     activeHours: recentTimeFilterHours.value,
+    pipelineStatusById: conversationStatusById.value,
+    pendingApprovalConversationIds: props.pendingApprovalConversationIds,
   });
 });
 
@@ -978,12 +979,12 @@ const recentWhitelistItems = computed<ChatConversationOverviewItem[]>(() => {
   return recentWhitelistItemsForTab(props.items, tab, props.activeConversationId);
 });
 
-// 初始展示量与本地 tab 完全一致（HEAD 原样）：候选集合已按时间窗口过滤，
-// 所以这里算出来的就是窗口内条数，下限仍是 CONVERSATION_SECTION_MIN_VISIBLE。
+// 候选集合本身已经收敛为「窗口内正常会话 + 全部异常会话」，初始展示量覆盖全部候选，
+// 避免时间窗口外的异常会话被 maxCount 截掉；下限仍是 CONVERSATION_SECTION_MIN_VISIBLE。
 const recentBaseCount = computed(() =>
   Math.max(
     CONVERSATION_SECTION_MIN_VISIBLE,
-    conversationCountWithinHours(allRecentCandidateItems.value, recentTimeFilterHours.value),
+    allRecentCandidateItems.value.length,
   ),
 );
 const recentExtraCount = computed(() =>

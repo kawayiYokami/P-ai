@@ -1,5 +1,6 @@
 import type { ChatConversationOverviewItem } from "../../../types/app";
 import { defaultWorkspaceNameFromPath } from "../../../utils/shell-workspaces";
+import { conversationNeedsRecentAttention } from "./conversation-item-display";
 
 export type ConversationSection = {
   key: string;
@@ -592,26 +593,54 @@ export const RECENT_CANDIDATE_KINDS = {
   contact: ["remote_im_contact", "acp_session"],
 } as const satisfies Record<"local" | "contact", readonly NonNullable<ChatConversationOverviewItem["kind"]>[]>;
 
+export type RecentCandidateOptions = {
+  activeConversationId?: string;
+  activeHours?: number;
+  nowMs?: number;
+  /** 会话流水线状态：error / busy / success 都算异常，需无视时间窗口保留在「最近」 */
+  pipelineStatusById?: Readonly<Record<string, string | undefined>>;
+  /** 当前等待工具审批的会话 id 集合 */
+  pendingApprovalConversationIds?: ReadonlySet<string>;
+};
+
+function recentCandidateNeedsAttention(
+  item: ChatConversationOverviewItem,
+  options: RecentCandidateOptions,
+): boolean {
+  const id = String(item.conversationId || "").trim();
+  const pipelineStatus = id ? options.pipelineStatusById?.[id] : undefined;
+  const pendingApproval = !!id && options.pendingApprovalConversationIds?.has(id) === true;
+  return conversationNeedsRecentAttention(
+    item,
+    String(options.activeConversationId || "").trim(),
+    pipelineStatus,
+    pendingApproval,
+  );
+}
+
 /**
  * 「最近」候选集合：按 tab 的白名单过滤，再按时间窗口过滤，最后按最近活跃倒序、按会话 id 去重。
  *
- * 时间窗口是真过滤（不是只算展示条数）：窗口外的会话一条都不进这个集合，
- * 它们由下面的渠道分组 / 分类大区承担。排序/去重口径与分组构建同为 `lastMessageAt` 优先。
+ * 时间窗口只过滤正常会话；未读、报错、待答问题、待审批、执行中、后台失败/未查看完成等异常会话
+ * 无视窗口保留在候选里，并仍按活跃时间参与排序。
  */
 export function recentCandidateItemsForTab(
   items: ChatConversationOverviewItem[],
   tab: "local" | "contact",
-  options: { activeConversationId?: string; activeHours?: number; nowMs?: number } = {},
+  options: RecentCandidateOptions = {},
 ): ChatConversationOverviewItem[] {
   const normalizedActiveId = String(options.activeConversationId || "").trim();
   const whitelistItems = recentWhitelistItemsForTab(items, tab, normalizedActiveId);
-  const withinWindow = filterConversationsWithinHours(
-    whitelistItems,
-    Number(options.activeHours || 0),
-    options.nowMs,
-  );
+  const activeHours = Number(options.activeHours || 0);
+  const cutoffMs = activeHours > 0
+    ? Number(options.nowMs ?? Date.now()) - activeHours * 3600 * 1000
+    : Number.NEGATIVE_INFINITY;
   const seenIds = new Set<string>();
-  return withinWindow
+  return whitelistItems
+    .filter((item) =>
+      !(activeHours > 0)
+      || conversationRecencyMs(item) >= cutoffMs
+      || recentCandidateNeedsAttention(item, options))
     .sort((left, right) => conversationRecencyMs(right) - conversationRecencyMs(left))
     .filter((item) => {
       const id = String(item.conversationId || "").trim();

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChatConversationOverviewItem, ConversationPreviewMessage } from "../../../types/app";
 import {
+  conversationNeedsRecentAttention,
   conversationPendingQuestionBadge,
   conversationRowHasAbnormalState,
   conversationRuntimeBusy,
@@ -160,6 +161,24 @@ describe("conversationRowHasAbnormalState", () => {
   it("信号灯被更高优先级状态压住时，底层异常仍算异常", () => {
     expect(conversationRowHasAbnormalState(item({ questionCount: 1, runtimeState: "assistant_streaming" }), "", "busy")).toBe(true);
     expect(conversationRowHasAbnormalState(item({ unreadCount: 2, questionCount: 1 }), "", "busy")).toBe(true);
+  });
+});
+
+describe("conversationNeedsRecentAttention", () => {
+  it("未读、报错、待答、待审批、执行中、后台失败与未查看完成都算需要留在最近", () => {
+    expect(conversationNeedsRecentAttention(item({ unreadCount: 1 }), "", "")).toBe(true);
+    expect(conversationNeedsRecentAttention(item({}), "", "error")).toBe(true);
+    expect(conversationNeedsRecentAttention(item({ questionCount: 1 }), "", "")).toBe(true);
+    expect(conversationNeedsRecentAttention(item({}), "", "", true)).toBe(true);
+    expect(conversationNeedsRecentAttention(item({}), "", "busy")).toBe(true);
+    expect(conversationNeedsRecentAttention(item({ runtimeState: "organizing_context" }), "", "")).toBe(true);
+    expect(conversationNeedsRecentAttention(item({}), "", "success")).toBe(true);
+    expect(conversationNeedsRecentAttention(item({ backgroundStatus: "failed" }), "", "")).toBe(true);
+    expect(conversationNeedsRecentAttention(item({ backgroundStatus: "completed" }), "", "")).toBe(true);
+  });
+
+  it("空闲且无任何异常信号的会话不算", () => {
+    expect(conversationNeedsRecentAttention(item({ unreadCount: 0, runtimeState: "idle" }), "", "")).toBe(false);
   });
 });
 

@@ -158,20 +158,12 @@
     <template #row-assistant-space-dir>
       <div class="grid min-w-0 gap-2">
         <div class="text-sm">{{ t("config.chatSettings.assistantSpaceDirTitle") }}</div>
-        <div class="flex items-center gap-2">
-          <code
-            class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 font-mono text-xs"
-            :class="{ 'opacity-50': !assistantSpacePath }"
-          >{{ assistantSpacePath || t("config.chatSettings.assistantSpaceDirEmpty") }}</code>
-          <button
-            class="btn btn-md shrink-0"
-            type="button"
-            :disabled="!localFileSystemAvailable || !assistantSpacePath"
-            @click="pickAssistantSpaceDir"
-          >
-            {{ t("config.chatSettings.assistantSpaceDirModify") }}
-          </button>
-        </div>
+        <PaiDirectoryPicker
+          :model-value="assistantSpacePath"
+          :placeholder="t('config.chatSettings.assistantSpaceDirEmpty')"
+          :disabled="!localFileSystemAvailable || !assistantSpacePath || workspaceMigrationUi.mode === 'running'"
+          @select="onAssistantSpacePicked"
+        />
         <div v-if="assistantSpaceStatus" class="text-xs" :class="assistantSpaceStatusError ? 'text-error' : 'opacity-70'">
           {{ assistantSpaceStatus }}
         </div>
@@ -210,13 +202,6 @@
     </template>
 
   </ConfigTemplate>
-  <WorkspaceDirectoryPickerDialog
-    :open="assistantSpacePickerOpen"
-    :initial-path="assistantSpacePickerInitialPath"
-    @close="assistantSpacePickerOpen = false"
-    @select="onAssistantSpacePicked"
-  />
-
   <dialog ref="migrateWorkspaceDialog" class="modal">
     <div class="modal-box max-w-lg p-4">
       <h3 class="text-sm font-semibold">{{ t("config.tools.migrateWorkspaceTitle") }}</h3>
@@ -279,7 +264,7 @@ import type { ConfigTemplateGroup } from "../../components/config-template";
 import ApiConfigPicker from "../../components/ApiConfigPicker.vue";
 import ConfigRowField from "../../components/ConfigRowField.vue";
 import ConfigValueSelect from "../../components/ConfigValueSelect.vue";
-import WorkspaceDirectoryPickerDialog from "../../../shared/components/WorkspaceDirectoryPickerDialog.vue";
+import PaiDirectoryPicker from "../../../shared/components/PaiDirectoryPicker.vue";
 import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, ToolLoadStatus } from "../../../../types/app";
 import {
   canUseTransportAutostart,
@@ -351,9 +336,6 @@ const workspaceMigrationUi = ref({
 });
 let resolveWorkspaceMigrationConfirm: ((value: WorkspaceMigrationDecision) => void) | null = null;
 let workspaceMigrationProgressUnlisten: (() => void) | null = null;
-
-const assistantSpacePickerOpen = ref(false);
-const assistantSpacePickerInitialPath = ref("");
 
 const assistantSpacePath = computed(() => String(props.config.shellWorkspaces?.[0]?.path || "").trim());
 
@@ -474,23 +456,17 @@ async function migrateWorkspaceWithProgress(oldPath: string, newPath: string): P
 }
 
 // 修改助理空间目录：选目录 → 与已保存路径不同则弹窗（迁移/跳过/取消），语义与原工具页保存流程一致
-function pickAssistantSpaceDir() {
-  if (!localFileSystemAvailable || workspaceMigrationUi.value.mode === "running") return;
-  const workspace = props.config.shellWorkspaces?.[0];
-  const previousSavedPath = String(workspace?.path || "").trim();
-  if (!workspace || !previousSavedPath) return;
-  assistantSpacePickerInitialPath.value = previousSavedPath;
-  assistantSpacePickerOpen.value = true;
+function normalizeComparableDirectoryPath(path: string) {
+  return String(path || "").trim().replace(/\\/g, "/").replace(/\/+$/g, "");
 }
 
 async function onAssistantSpacePicked(nextPathRaw: string) {
-  assistantSpacePickerOpen.value = false;
   const workspace = props.config.shellWorkspaces?.[0];
   const previousSavedPath = String(workspace?.path || "").trim();
   if (!workspace || !previousSavedPath) return;
   const nextPath = String(nextPathRaw || "").trim();
-  const normalizedPreviousSavedPath = previousSavedPath.replace(/[\\/]+$/g, "");
-  const normalizedNextPath = nextPath.replace(/[\\/]+$/g, "");
+  const normalizedPreviousSavedPath = normalizeComparableDirectoryPath(previousSavedPath);
+  const normalizedNextPath = normalizeComparableDirectoryPath(nextPath);
   if (!normalizedNextPath || normalizedPreviousSavedPath === normalizedNextPath) return;
   const decision = await requestWorkspaceMigrationConfirm(previousSavedPath, nextPath);
   if (decision === "cancel") return;
