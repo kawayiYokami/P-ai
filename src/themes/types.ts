@@ -9,6 +9,14 @@ export interface PaiThemeSwatches {
   error: string;
   info: string;
 }
+/** 皮肤主题卡：和预设卡同一组选项，但选中它走主题框架，选中预设就回到自带外观。 */
+export interface AutoThemeSkinCard {
+  id: string;
+  name: string;
+  description?: string;
+  builtin?: boolean;
+  swatches?: PaiThemeSwatches;
+}
 export interface PaiThemeEntry {
   /** 小写 kebab，同时是 `:root[data-pai-theme="<id>"]` 的作用域值。 */
   id: string;

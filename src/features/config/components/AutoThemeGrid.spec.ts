@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { createApp, h, nextTick } from "vue";
 import { createI18n } from "vue-i18n";
 import zh from "../../../locales/zh-CN.json";
-import AutoThemeGrid, { type AutoThemeSkinCard } from "./AutoThemeGrid.vue";
+import AutoThemeGrid from "./AutoThemeGrid.vue";
+import type { AutoThemeSkinCard } from "../../../themes/types";
 import {
   DEFAULT_GENERATED_THEME_CONTROLS,
   generateGeneratedThemeTokens,

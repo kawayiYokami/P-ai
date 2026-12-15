@@ -99,16 +99,7 @@ import {
   generatedThemeTokensToCssVariables,
 } from "../../shell/theme/theme-generator";
 import type { GeneratedThemeTokens } from "../../shell/theme/theme-types";
-import type { PaiThemeSwatches } from "../../../themes/types";
-
-/** 皮肤主题卡：和预设卡同一组选项，但选中它走主题框架，选中预设就回到自带外观。 */
-export interface AutoThemeSkinCard {
-  id: string;
-  name: string;
-  description?: string;
-  builtin?: boolean;
-  swatches?: PaiThemeSwatches;
-}
+import type { AutoThemeSkinCard, PaiThemeSwatches } from "../../../themes/types";
 
 type GridSide = "light" | "dark";
 
