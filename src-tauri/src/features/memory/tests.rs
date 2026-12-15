@@ -489,12 +489,23 @@
         assert_eq!(tool_ids, vec!["hit".to_string()]);
     }
 
+    /// 全局冷却状态的测试复位：无论断言是否失败，Drop 时都会清掉，避免污染其它测试。
+    struct RagApiCooldownResetGuard;
+
+    impl Drop for RagApiCooldownResetGuard {
+        fn drop(&mut self) {
+            rag_api_cooldown_reset_for_test();
+        }
+    }
+
     #[test]
-    fn rag_api_cooldown_should_disable_embedding_and_rerank_independently() {
+    fn rag_api_cooldown_should_gate_auto_rag_and_isolate_embedding_rerank() {
+        let _guard = RagApiCooldownResetGuard;
         rag_api_cooldown_reset_for_test();
         assert!(!rag_api_cooldown_active(RagApiKind::Embedding));
         assert!(!rag_api_cooldown_active(RagApiKind::Rerank));
 
+        // 嵌入与重排各自单独计时：只禁嵌入时重排仍可用
         disable_rag_api_for_cooldown(RagApiKind::Embedding, "test");
         assert!(rag_api_cooldown_active(RagApiKind::Embedding));
         assert!(!rag_api_cooldown_active(RagApiKind::Rerank));
@@ -503,7 +514,48 @@
         assert!(rag_api_cooldown_active(RagApiKind::Embedding));
         assert!(rag_api_cooldown_active(RagApiKind::Rerank));
 
-        rag_api_cooldown_reset_for_test();
+        // 绑定存在但嵌入处于冷却期：自动 RAG 整条跳过；Direct（工具召回）不查冷却，仍可降级 BM25
+        let data_path = temp_memory_data_path("rag_skip_embedding_cooldown");
+        {
+            let conn = memory_store_open(&data_path).expect("open memory db");
+            memory_store_set_runtime_state(
+                &conn,
+                KB_STATE_ACTIVE_INDEX_PROVIDER_ID,
+                "provider-test",
+            )
+            .expect("set active provider");
+            memory_store_set_runtime_state(
+                &conn,
+                KB_STATE_EMBEDDING_API_CONFIG_ID,
+                "api-test",
+            )
+            .expect("set embedding api");
+        }
+        let memories = vec![test_memory_entry(
+            "hit",
+            "用户最喜欢测试角色",
+            vec!["测试角色"],
+        )];
+        let rag_ids = memory_rag_recall_hit_ids(&data_path, &memories, "测试角色");
+        assert!(rag_ids.is_empty(), "嵌入冷却期内自动 RAG 应整条跳过");
+        let tool_ids = memory_recall_hit_ids(
+            &data_path,
+            &memories,
+            "测试角色",
+            MEMORY_RERANK_MIN_SCORE_TOOL,
+        );
+        assert_eq!(tool_ids, vec!["hit".to_string()]);
+
+        // 到期自动失效
+        {
+            let mut state = rag_api_cooldown()
+                .lock()
+                .unwrap_or_else(|err| err.into_inner());
+            state.embedding_until =
+                Some(std::time::Instant::now() - std::time::Duration::from_secs(1));
+        }
+        assert!(!rag_api_cooldown_active(RagApiKind::Embedding));
+        assert!(rag_api_cooldown_active(RagApiKind::Rerank));
     }
 
     #[test]
