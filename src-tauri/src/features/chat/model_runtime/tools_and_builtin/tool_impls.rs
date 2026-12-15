@@ -1961,7 +1961,7 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
                 "content": { "type": "string", "description": "邮件正文，必填，可长写。界面折叠块内默认收起，点开读全文，细节放这里。正例：\"请先排查 src/auth.rs 并给出迁移方案...\"；反例：\"\"。" },
                 "issue": { "type": "integer", "minimum": 0, "description": "关联议题编号（看板 #N）；无看板场景填 0。正例：12 或 0；反例：-1。" },
                 "conversation_id": { "type": "string", "description": "可选，用 team_info 给出的 conversationId 精确定位；同一智能体多名在队时最稳。正例：\"conv-abc123\"；反例：\"\"。" },
-                "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文：keep=继承原有上下文；fresh=插入全新上下文分界并清空原有上下文、todo 与已加载 MCP 工具。正例：\"keep\"；反例：\"reset\"。" },
+                "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文：keep=继承原有上下文；fresh=插入全新上下文分界并清空原有上下文、todo 与已加载 MCP 工具。fresh 仅用于按新计划或全新起点重做；队员仍有未收口议题，尤其是待审（in_review）且用户未确认时，不得使用。正例：\"keep\"；反例：\"reset\"。" },
                 "plan_path": { "type": "string", "description": "可选，仅 context=\"fresh\" 时允许传入；必须是目标工作区可读的现有 .md 文件且 ≤512 KiB，不读正文。正例：\".pai/plan/auth.md\"；反例：context=\"keep\" 时传入。" }
               },
               "required": ["role", "title", "content", "issue"],
