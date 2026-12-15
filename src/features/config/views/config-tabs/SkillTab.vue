@@ -1,5 +1,5 @@
 <template>
-  <SettingsPageShell area="skills" :entry-count="filteredSkills.length" :breadcrumb="skillBreadcrumb">
+  <SettingsPageShell area="skills" :breadcrumb="skillBreadcrumb">
     <template #left>
       <div v-if="!selectedSkill" class="relative w-full min-w-0 sm:w-60 sm:min-w-60 sm:flex-none">
         <input
@@ -28,7 +28,7 @@
             <template v-if="!selectedSkill.isBuiltin">
               <button
                 v-if="isDirty"
-                class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+                class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
                 type="button"
                 :disabled="savingSkill"
                 :title="t('config.skill.discardTitle')"
@@ -38,7 +38,7 @@
                 <span>{{ t("config.skill.discard") }}</span>
               </button>
               <button
-                class="btn btn-sm btn-ghost gap-1.5 px-3"
+                class="btn btn-md btn-ghost gap-1.5"
                 :class="isDirty ? 'btn-primary' : 'bg-base-100'"
                 type="button"
                 :disabled="!isDirty || savingSkill"
@@ -52,7 +52,7 @@
             </template>
             <button
               v-if="localFileSystemAvailable"
-              class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+              class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
               type="button"
               @click="openCurrentSkillDir"
               :disabled="loading"
@@ -62,7 +62,7 @@
               <span>{{ t("config.skill.openFolder") }}</span>
             </button>
             <button
-              class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+              class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
               type="button"
               @click="reload"
               :disabled="loading"
@@ -73,7 +73,7 @@
             </button>
             <button
               v-if="!selectedSkill.isBuiltin"
-              class="btn btn-sm btn-ghost text-error gap-1.5 px-2.5"
+              class="btn btn-md btn-ghost text-error gap-1.5"
               type="button"
               :disabled="loading"
               @click="confirmRemoveSkill(selectedSkill)"
@@ -88,7 +88,7 @@
         <div class="flex flex-wrap items-center gap-2">
             <button
               v-if="localFileSystemAvailable"
-              class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+              class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
               type="button"
               @click="openSkillsDir"
               :disabled="loading"
@@ -97,7 +97,7 @@
               <span>{{ t("config.skill.openWorkspace") }}</span>
             </button>
             <button
-              class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+              class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
               type="button"
               @click="reload"
               :disabled="loading"
@@ -131,7 +131,7 @@
             </div>
             <button
               v-if="localFileSystemAvailable"
-              class="btn btn-sm h-8 min-h-[2rem] btn-ghost gap-1.5 px-2.5 text-xs text-base-content/70 hover:text-base-content"
+              class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
               type="button"
               :title="t('config.skill.openFolderHint')"
               @click="openCurrentSkillDir"
@@ -180,7 +180,7 @@
                   @keydown.esc="cancelEditName"
                 />
                 <button
-                  class="btn btn-sm h-9 min-h-[2.25rem] px-3.5 btn-ghost shrink-0"
+                  class="btn btn-md btn-ghost shrink-0"
                   type="button"
                   :title="t('common.done')"
                   @click="finishEditName"
@@ -232,7 +232,7 @@
                 <div class="flex items-center justify-between text-caption opacity-60">
                   <span>{{ t("config.skill.escOrDoneHint") }}</span>
                   <button
-                    class="btn btn-sm h-8 min-h-[2rem] px-4 btn-ghost text-xs"
+                    class="btn btn-md btn-ghost"
                     type="button"
                     @click="finishEditDesc"
                   >
@@ -274,7 +274,7 @@
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   <button
-                    class="btn btn-sm h-8 min-h-[2rem] btn-ghost gap-1 px-2.5"
+                    class="btn btn-md btn-ghost gap-1"
                     type="button"
                     :title="t('config.skill.viewFile')"
                     @click="previewAdditionalFile(file)"
@@ -283,7 +283,7 @@
                     <span class="text-xs">{{ t("config.skill.viewFile") }}</span>
                   </button>
                   <button
-                    class="btn btn-sm h-8 w-8 min-h-[2rem] btn-ghost btn-circle"
+                    class="btn btn-md btn-ghost btn-circle"
                     type="button"
                     :title="t('common.copy')"
                     @click="copySkillPath(file.relativePath)"
@@ -312,7 +312,7 @@
               <!-- 仅自定义技能支持切换为纯文本编辑模式 -->
               <div v-if="!selectedSkill.isBuiltin" class="join">
                 <button
-                  class="btn btn-sm h-8 min-h-[2rem] join-item px-3"
+                  class="btn btn-md join-item"
                   :class="contentMode === 'preview' ? 'btn-primary' : 'bg-base-100'"
                   type="button"
                   @click="contentMode = 'preview'"
@@ -321,7 +321,7 @@
                   <span class="text-xs">{{ t("config.skill.previewMarkdown") }}</span>
                 </button>
                 <button
-                  class="btn btn-sm h-8 min-h-[2rem] join-item px-3"
+                  class="btn btn-md join-item"
                   :class="contentMode === 'edit' ? 'btn-primary' : 'bg-base-100'"
                   type="button"
                   @click="contentMode = 'edit'"
@@ -333,7 +333,7 @@
 
               <!-- 复制正文 -->
               <button
-                class="btn btn-sm h-8 min-h-[2rem] btn-ghost gap-1.5 px-3"
+                class="btn btn-md btn-ghost gap-1.5"
                 type="button"
                 @click="copySkillContent"
               >
@@ -397,10 +397,10 @@
             {{ searchQuery ? t("config.skill.tryAnotherSearch") : t("config.skill.addSkillGuide") }}
           </div>
           <div class="mt-4 flex justify-center gap-2">
-            <button v-if="searchQuery" class="btn btn-sm btn-ghost" type="button" @click="searchQuery = ''">
+            <button v-if="searchQuery" class="btn btn-md btn-ghost" type="button" @click="searchQuery = ''">
               {{ t("config.skill.clearSearch") }}
             </button>
-            <button v-if="localFileSystemAvailable" class="btn btn-sm bg-base-200" type="button" @click="openSkillsDir">
+            <button v-if="localFileSystemAvailable" class="btn btn-md bg-base-200" type="button" @click="openSkillsDir">
               <AppIcon name="folder-open" class="size-4 mr-1" />
               {{ t("config.skill.openWorkspace") }}
             </button>
@@ -573,7 +573,7 @@
               <p class="text-caption opacity-60 font-mono truncate">{{ previewFileRelPath }}</p>
             </div>
           </div>
-          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0 text-base-content/75 hover:text-base-content" type="button" @click="closeFilePreview">
+          <button class="btn btn-ghost btn-md btn-square text-base-content/75 hover:text-base-content" type="button" @click="closeFilePreview">
             ✕
           </button>
         </div>
@@ -597,7 +597,7 @@
           </div>
           <div class="flex gap-2">
             <button
-              class="btn btn-sm min-h-[2.25rem] h-9 px-4 bg-base-200 gap-1.5"
+              class="btn btn-md bg-base-200 gap-1.5"
               type="button"
               :disabled="!previewFileContent"
               @click="copyFilePreviewContent"
@@ -606,7 +606,7 @@
               <AppIcon name="copy" v-else class="h-4 w-4" />
               <span>{{ previewFileCopied ? t("config.skill.copySuccess") : t("config.skill.copyContent") }}</span>
             </button>
-            <button class="btn btn-sm min-h-[2.25rem] h-9 px-5" type="button" @click="closeFilePreview">
+            <button class="btn btn-md" type="button" @click="closeFilePreview">
               {{ t("common.close") }}
             </button>
           </div>

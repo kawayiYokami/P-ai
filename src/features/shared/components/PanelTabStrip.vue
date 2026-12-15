@@ -40,7 +40,7 @@
             :class="[
               fileVariant
                 ? 'flex h-auto flex-1 cursor-pointer items-center justify-start gap-1.5 rounded-lg bg-transparent px-2 py-1 text-left'
-                : 'btn btn-ghost btn-sm w-full',
+                : 'btn btn-ghost btn-md w-full',
               !fileVariant && tab.key === activeKey ? 'bg-base-300 text-base-content' : '',
               fileVariant && tab.key === activeKey ? 'text-base-content' : '',
               fileVariant && tab.key !== activeKey ? 'text-base-content/65 hover:text-base-content' : '',
@@ -164,7 +164,7 @@
           <template #trigger="{ toggle }">
             <button
               type="button"
-              class="btn btn-ghost btn-xs h-6 min-h-6 min-w-6 rounded-lg border-2 border-base-content/80 px-1 text-xs font-semibold tabular-nums leading-none transition-colors"
+              class="btn btn-ghost btn-xs h-6 min-h-6 min-w-6 border-2 border-base-content/80 px-1 text-xs font-semibold tabular-nums leading-none transition-colors"
               :class="[
                 overflowPanelOpen ? 'bg-base-300 text-base-content' : 'text-base-content/75 hover:bg-base-300/60 hover:text-base-content',
                 activeInOverflow ? 'bg-base-100/80 shadow-xs ring-1 ring-base-content/15' : '',
@@ -217,7 +217,7 @@
           v-for="item in contextMenuItems"
           :key="item.label"
           type="button"
-          class="btn btn-ghost btn-sm justify-start"
+          class="btn btn-ghost btn-md justify-start"
           @click.stop="runContextMenuItem(item)"
         >
           <span aria-hidden="true" class="inline-block size-4 shrink-0"></span>
@@ -225,14 +225,14 @@
         </button>
         <div v-if="currentCloseMenuTab?.closeable" class="my-1 border-t border-base-300"></div>
       </template>
-      <button type="button" class="btn btn-ghost btn-sm justify-start" @click.stop="closeMenuTab">
+      <button type="button" class="btn btn-ghost btn-md justify-start" @click.stop="closeMenuTab">
         <AppIcon name="close" class="size-4" />
         <span>{{ closeTitle }}</span>
       </button>
       <button
         v-if="closeMenuCanCloseLeft"
         type="button"
-        class="btn btn-ghost btn-sm justify-start"
+        class="btn btn-ghost btn-md justify-start"
         @click.stop="closeMenuTabsToLeft"
       >
         <span aria-hidden="true" class="inline-block size-4 shrink-0"></span>
@@ -241,7 +241,7 @@
       <button
         v-if="closeMenuCanCloseRight"
         type="button"
-        class="btn btn-ghost btn-sm justify-start"
+        class="btn btn-ghost btn-md justify-start"
         @click.stop="closeMenuTabsToRight"
       >
         <span aria-hidden="true" class="inline-block size-4 shrink-0"></span>
@@ -250,7 +250,7 @@
       <button
         v-if="closeMenuCanCloseOthers"
         type="button"
-        class="btn btn-ghost btn-sm justify-start"
+        class="btn btn-ghost btn-md justify-start"
         @click.stop="closeMenuOtherTabs"
       >
         <span aria-hidden="true" class="inline-block size-4 shrink-0"></span>

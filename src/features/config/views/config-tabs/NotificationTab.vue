@@ -2,7 +2,7 @@
   <ConfigTemplate :model-value="templateValues" :groups="templateGroups">
     <template #group-actions-notification>
       <button
-        class="btn btn-sm btn-primary shrink-0"
+        class="btn btn-md btn-primary shrink-0"
         :disabled="!notificationDirty || props.savingConfig"
         @click="handleSaveConfig"
       >

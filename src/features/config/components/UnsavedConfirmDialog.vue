@@ -43,7 +43,7 @@
       <div class="modal-action mt-6 flex flex-wrap items-center justify-end gap-2">
         <template v-if="guard.dialogOptions.value.canSaveAndLeave">
           <button
-            class="btn btn-sm btn-ghost text-error hover:bg-error/10"
+            class="btn btn-md btn-ghost text-error hover:bg-error/10"
             type="button"
             :disabled="guard.saving.value"
             @click="guard.handleDiscard"
@@ -51,7 +51,7 @@
             {{ guard.dialogOptions.value.confirmDiscardText || t("config.unsavedConfirm.discard") }}
           </button>
           <button
-            class="btn btn-sm btn-ghost"
+            class="btn btn-md btn-ghost"
             type="button"
             :disabled="guard.saving.value"
             @click="guard.handleCancel"
@@ -59,7 +59,7 @@
             {{ guard.dialogOptions.value.cancelText || t("config.unsavedConfirm.stay") }}
           </button>
           <button
-            class="btn btn-sm btn-primary gap-1.5"
+            class="btn btn-md btn-primary gap-1.5"
             type="button"
             :disabled="guard.saving.value"
             @click="guard.handleSaveAndLeave"
@@ -72,14 +72,14 @@
 
         <template v-else>
           <button
-            class="btn btn-sm btn-ghost"
+            class="btn btn-md btn-ghost"
             type="button"
             @click="guard.handleCancel"
           >
             {{ guard.dialogOptions.value.cancelText || t("config.unsavedConfirm.stay") }}
           </button>
           <button
-            class="btn btn-sm btn-warning"
+            class="btn btn-md btn-warning"
             type="button"
             @click="guard.handleDiscard"
           >

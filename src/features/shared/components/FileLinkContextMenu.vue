@@ -164,7 +164,7 @@ onBeforeUnmount(() => {
         <button
           v-if="canUseLocalFileActions && canOpenInSidebar"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="openInSidebar"
         >
           {{ t("chat.fileLinkMenu.openInSidebar") }}
@@ -172,7 +172,7 @@ onBeforeUnmount(() => {
         <button
           v-if="canUseLocalFileActions && localFileSystem"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="openInFileReaderWindow"
         >
           {{ t("chat.fileLinkMenu.openInFileReaderWindow") }}
@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
         <button
           v-if="canUseLocalFileActions && localFileSystem"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="openInVscode"
         >
           {{ t("chat.fileLinkMenu.openInVscode") }}
@@ -188,7 +188,7 @@ onBeforeUnmount(() => {
         <button
           v-if="canUseLocalFileActions && localFileSystem"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="revealInFolder"
         >
           {{ t("chat.fileLinkMenu.revealInFolder") }}
@@ -196,14 +196,14 @@ onBeforeUnmount(() => {
         <button
           v-if="canUseLocalFileActions"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="saveAs"
         >
           {{ t("chat.fileLinkMenu.saveAs") }}
         </button>
         <button
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="copyPath"
         >
           {{ t("chat.fileLinkMenu.copyPath") }}
@@ -212,14 +212,14 @@ onBeforeUnmount(() => {
       <template v-else>
         <button
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="openInBrowser"
         >
           {{ t("chat.fileLinkMenu.openInBrowser") }}
         </button>
         <button
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="copyLink"
         >
           {{ t("chat.fileLinkMenu.copyLink") }}

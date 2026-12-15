@@ -7,7 +7,7 @@
               <h3 class="card-title text-base">{{ t("chat.autoPush.title") }}</h3>
               <p class="text-sm text-base-content/70">{{ t("chat.autoPush.summary") }}</p>
             </div>
-            <button type="button" class="btn btn-ghost btn-sm btn-circle" :disabled="saving" @click="emit('close')">
+            <button type="button" class="btn btn-ghost btn-md btn-circle" :disabled="saving" @click="emit('close')">
               <AppIcon name="close" class="h-4 w-4" />
             </button>
           </div>

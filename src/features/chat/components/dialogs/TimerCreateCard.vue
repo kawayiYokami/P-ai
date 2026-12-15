@@ -21,7 +21,7 @@
           </label>
           <button
             type="button"
-            class="btn btn-ghost btn-sm btn-circle"
+            class="btn btn-ghost btn-md btn-circle"
             :disabled="busy"
             :title="t('common.close')"
             @click="requestClose"
@@ -149,7 +149,7 @@
             <button
               v-if="isEditMode"
               type="button"
-              class="btn btn-sm btn-error"
+              class="btn btn-md btn-error"
               :disabled="busy"
               @click="handleDelete"
             >
@@ -157,12 +157,12 @@
             </button>
           </div>
           <div class="flex items-center gap-2">
-            <button type="button" class="btn btn-sm btn-ghost" :disabled="busy" @click="requestClose">
+            <button type="button" class="btn btn-md btn-ghost" :disabled="busy" @click="requestClose">
               {{ t("common.cancel") }}
             </button>
             <button
               type="submit"
-              class="btn btn-sm btn-primary"
+              class="btn btn-md btn-primary"
               :disabled="busy || !canSubmit"
               :title="canSubmit ? undefined : t('chat.timerCreate.messageRequired')"
             >

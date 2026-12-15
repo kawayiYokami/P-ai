@@ -2,32 +2,32 @@
   <div class="rounded-box border border-base-300 bg-base-100 px-3 py-3">
     <div class="text-xs opacity-70">{{ t("chat.selection.selectedCount", { count: selectedMessageCount }) }}</div>
     <div class="mt-3 flex flex-wrap items-center gap-2">
-      <button type="button" class="btn btn-sm" :disabled="selectedMessageCount === 0" @click="emit('selectionActionBranch')">
+      <button type="button" class="btn btn-md" :disabled="selectedMessageCount === 0" @click="emit('selectionActionBranch')">
         {{ t("chat.selection.branch") }}
       </button>
       <button
         v-if="showConversationActions"
         type="button"
-        class="btn btn-sm"
+        class="btn btn-md"
         :class="{ 'btn-primary': selectionDeliverCardOpen }"
         :disabled="selectedMessageCount === 0 || selectionDeliverTargetOptions.length === 0"
         @click="openSelectionDeliverCard"
       >
         {{ t("chat.selection.forward") }}
       </button>
-      <button type="button" class="btn btn-sm" :disabled="selectedMessageCount === 0" @click="emit('selectionActionCopy')">
+      <button type="button" class="btn btn-md" :disabled="selectedMessageCount === 0" @click="emit('selectionActionCopy')">
         {{ t("common.copy") }}
       </button>
-      <button v-if="showConversationActions" type="button" class="btn btn-sm" :disabled="selectedMessageCount === 0" @click="emit('selectionActionShare', 'copyPng')">
+      <button v-if="showConversationActions" type="button" class="btn btn-md" :disabled="selectedMessageCount === 0" @click="emit('selectionActionShare', 'copyPng')">
         {{ t("chat.selection.copyImageAsImage") }}
       </button>
-      <button v-if="showConversationActions" type="button" class="btn btn-sm" :disabled="selectedMessageCount === 0" @click="emit('selectionActionShare', 'png')">
+      <button v-if="showConversationActions" type="button" class="btn btn-md" :disabled="selectedMessageCount === 0" @click="emit('selectionActionShare', 'png')">
         {{ t("chat.selection.saveAsImage") }}
       </button>
-      <button v-if="showConversationActions" type="button" class="btn btn-sm" :disabled="selectedMessageCount === 0" @click="emit('selectionActionShare', 'html')">
+      <button v-if="showConversationActions" type="button" class="btn btn-md" :disabled="selectedMessageCount === 0" @click="emit('selectionActionShare', 'html')">
         {{ t("chat.selection.saveAsHtml") }}
       </button>
-      <button type="button" class="btn btn-sm btn-ghost ml-auto" @click="emit('exitSelectionMode')">
+      <button type="button" class="btn btn-md btn-ghost ml-auto" @click="emit('exitSelectionMode')">
         {{ t("common.cancel") }}
       </button>
     </div>
@@ -41,8 +41,8 @@
         </option>
       </select>
       <div class="mt-3 flex items-center justify-end gap-2">
-        <button type="button" class="btn btn-sm" @click="closeSelectionDeliverCard">{{ t("common.cancel") }}</button>
-        <button type="button" class="btn btn-sm btn-primary" :disabled="!selectionDeliverTargetKey" @click="confirmSelectionDeliver">
+        <button type="button" class="btn btn-md" @click="closeSelectionDeliverCard">{{ t("common.cancel") }}</button>
+        <button type="button" class="btn btn-md btn-primary" :disabled="!selectionDeliverTargetKey" @click="confirmSelectionDeliver">
           {{ t("chat.selection.confirmForward") }}
         </button>
       </div>

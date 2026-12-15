@@ -2,13 +2,13 @@
   <div class="modal-box w-[90vw] max-w-none h-[90vh] flex min-h-0 flex-col overflow-hidden p-4">
     <h3 class="font-semibold text-sm mb-2 shrink-0">{{ title }}</h3>
     <div v-if="mode !== 'system'" class="mb-2 flex shrink-0 gap-2">
-      <button class="btn btn-sm" :class="mode === 'chat' ? 'btn-primary' : 'bg-base-200 border-base-300'" @click="emit('selectMode', 'chat')">
+      <button class="btn btn-md" :class="mode === 'chat' ? 'btn-primary' : 'bg-base-200 border-base-300'" @click="emit('selectMode', 'chat')">
         {{ chatText }}
       </button>
-      <button class="btn btn-sm" :class="mode === 'compaction' ? 'btn-primary' : 'bg-base-200 border-base-300'" @click="emit('selectMode', 'compaction')">
+      <button class="btn btn-md" :class="mode === 'compaction' ? 'btn-primary' : 'bg-base-200 border-base-300'" @click="emit('selectMode', 'compaction')">
         {{ compactionText }}
       </button>
-      <button class="btn btn-sm" :class="mode === 'archive' ? 'btn-primary' : 'bg-base-200 border-base-300'" @click="emit('selectMode', 'archive')">
+      <button class="btn btn-md" :class="mode === 'archive' ? 'btn-primary' : 'bg-base-200 border-base-300'" @click="emit('selectMode', 'archive')">
         {{ archiveText }}
       </button>
     </div>
@@ -17,7 +17,7 @@
         <button
           type="button"
           role="radio"
-          class="join-item btn btn-sm"
+          class="join-item btn btn-md"
           :class="conversationScope === 'local' ? 'btn-primary' : 'bg-base-200 border-base-300'"
           :aria-checked="conversationScope === 'local'"
           @click="emit('selectScope', 'local')"
@@ -27,7 +27,7 @@
         <button
           type="button"
           role="radio"
-          class="join-item btn btn-sm"
+          class="join-item btn btn-md"
           :class="conversationScope === 'remote' ? 'btn-primary' : 'bg-base-200 border-base-300'"
           :aria-checked="conversationScope === 'remote'"
           @click="emit('selectScope', 'remote')"
@@ -37,7 +37,7 @@
         <button
           type="button"
           role="radio"
-          class="join-item btn btn-sm"
+          class="join-item btn btn-md"
           :class="conversationScope === 'delegate' ? 'btn-primary' : 'bg-base-200 border-base-300'"
           :aria-checked="conversationScope === 'delegate'"
           @click="emit('selectScope', 'delegate')"
@@ -77,7 +77,7 @@
       ></textarea>
     </div>
     <div class="modal-action shrink-0">
-      <button class="btn btn-sm" @click="emit('close')">{{ closeText }}</button>
+      <button class="btn btn-md" @click="emit('close')">{{ closeText }}</button>
     </div>
   </div>
 </template>

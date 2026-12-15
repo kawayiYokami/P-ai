@@ -97,7 +97,7 @@
               <AppIcon name="circle-alert" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               点击消息跳转到目标消息
             </span>
-            <button type="button" class="btn btn-sm gap-1" @click="panelOpen = false">
+            <button type="button" class="btn btn-md gap-1" @click="panelOpen = false">
               <AppIcon name="arrow-left" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               返回
             </button>

@@ -15,7 +15,7 @@
                 :type="showCodexCustomApiKey ? 'text' : 'password'"
                 placeholder="sk-..."
               />
-              <button class="btn btn-sm btn-square bg-base-200" type="button" @click="showCodexCustomApiKey = !showCodexCustomApiKey">
+              <button class="btn btn-md btn-square bg-base-200" type="button" @click="showCodexCustomApiKey = !showCodexCustomApiKey">
                 <AppIcon name="eye-off" v-if="showCodexCustomApiKey" class="size-4" />
                 <AppIcon name="eye" v-else class="size-4" />
               </button>
@@ -25,7 +25,7 @@
         </div>
 
         <div v-if="provider.codexAuthMode === 'read_local'" class="flex gap-2">
-          <button class="btn btn-sm bg-base-200" type="button" :disabled="codexAuthBusy" @click="checkLocalCodexAuth">
+          <button class="btn btn-md bg-base-200" type="button" :disabled="codexAuthBusy" @click="checkLocalCodexAuth">
             {{ t("config.api.codexCheckLocalLogin") }}
           </button>
         </div>
@@ -33,11 +33,11 @@
         <div v-else-if="provider.codexAuthMode === 'managed_oauth'" class="grid gap-3">
           <div class="text-sm opacity-70">{{ t("config.api.codexOAuthHint") }}</div>
           <div class="flex flex-wrap gap-2">
-            <button class="btn btn-sm btn-primary" type="button" :disabled="codexAuthBusy" @click="startCodexOAuthLogin">
+            <button class="btn btn-md btn-primary" type="button" :disabled="codexAuthBusy" @click="startCodexOAuthLogin">
               <span v-if="codexAuthBusy" class="loading loading-spinner loading-xs"></span>
               <span>{{ t("config.api.codexLoginAction") }}</span>
             </button>
-            <button v-if="currentCodexAuthStatus?.authenticated" class="btn btn-sm btn-outline btn-error" type="button" :disabled="codexAuthBusy" @click="logoutCodex">
+            <button v-if="currentCodexAuthStatus?.authenticated" class="btn btn-md btn-outline btn-error" type="button" :disabled="codexAuthBusy" @click="logoutCodex">
               {{ t("config.api.codexLogout") }}
             </button>
           </div>
@@ -134,7 +134,7 @@
                   <div class="mt-1 opacity-70">重置会消耗一张券，并立即重置符合条件的 Codex 限额窗口。</div>
                 </div>
                 <button
-                  class="btn btn-sm btn-warning"
+                  class="btn btn-md btn-warning"
                   type="button"
                   :disabled="currentCodexResetCreditCount <= 0 || codexResetBusy"
                   @click="consumeCodexResetCredit"
@@ -156,7 +156,7 @@
     <ConfigCard :title="t('config.api.codexModels')">
       <template #actions>
         <button
-          class="btn btn-sm"
+          class="btn btn-md"
           type="button"
           :class="{ loading: refreshingCodexModels }"
           :disabled="refreshingCodexModels"
@@ -165,7 +165,7 @@
           <AppIcon name="refresh-cw" class="size-4" />
           <span>{{ t("config.api.refreshModels") }}</span>
         </button>
-        <button class="btn btn-sm" type="button" @click="addModelCard('')">
+        <button class="btn btn-md" type="button" @click="addModelCard('')">
           <AppIcon name="plus" class="size-4" />
           <span>{{ t("config.api.addModel") }}</span>
         </button>

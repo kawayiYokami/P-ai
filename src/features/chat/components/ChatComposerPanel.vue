@@ -17,7 +17,7 @@
     <div v-if="systemNotificationMode" class="flex flex-wrap items-center justify-center gap-2">
       <button
         type="button"
-        class="btn btn-sm gap-1.5"
+        class="btn btn-md gap-1.5"
         :disabled="frozen || busy"
         @click="emit('openDelegateSelection')"
       >
@@ -26,7 +26,7 @@
       </button>
       <button
         type="button"
-        class="btn btn-sm gap-1.5"
+        class="btn btn-md gap-1.5"
         :disabled="frozen || busy"
         @click="emit('openTimerCreate')"
       >
@@ -35,7 +35,7 @@
       </button>
       <button
         type="button"
-        class="btn btn-sm gap-1.5"
+        class="btn btn-md gap-1.5"
         :disabled="frozen || busy"
         @click="openCreateConversationDialog"
       >
@@ -79,7 +79,7 @@
               />
               <button
                 type="button"
-                class="btn btn-sm gap-1.5"
+                class="btn btn-md gap-1.5"
                 :disabled="frozen || busy"
                 @click="emit('openDelegateSelection')"
               >
@@ -175,18 +175,18 @@
         </template>
         <template #deck-top>
           <div v-if="showLegacyActionRow" class="flex items-center gap-1 pb-1 pl-1">
-            <button type="button" class="btn btn-sm btn-ghost h-7 min-h-7 w-7 rounded-md px-0" title="@ 提及">
+            <button type="button" class="btn btn-md btn-ghost btn-square" title="@ 提及">
               <AppIcon name="at-sign" class="h-4 w-4" />
             </button>
-            <button type="button" class="btn btn-sm btn-ghost h-7 min-h-7 w-7 rounded-md px-0" title="# 引用">
+            <button type="button" class="btn btn-md btn-ghost btn-square" title="# 引用">
               <AppIcon name="hash" class="h-4 w-4" />
             </button>
-            <button type="button" class="btn btn-sm btn-ghost h-7 min-h-7 w-7 rounded-md px-0" title="图片">
+            <button type="button" class="btn btn-md btn-ghost btn-square" title="图片">
               <AppIcon name="image" class="h-4 w-4" />
             </button>
             <button
               type="button"
-              class="btn btn-sm btn-ghost h-7 min-h-7 w-7 rounded-md px-0"
+              class="btn btn-md btn-ghost btn-square"
               :title="t('chat.attach')"
               @pointerdown.prevent
               @mousedown.prevent
@@ -473,7 +473,7 @@
                   <template #trigger="{ toggle }">
                     <button
                       type="button"
-                      class="btn btn-sm btn-ghost h-7 min-h-7 w-7 rounded-md px-0"
+                      class="btn btn-md btn-ghost btn-square"
                       data-composer-more
                       :title="t('chat.moreActions')"
                       @click="toggle"
@@ -522,7 +522,7 @@
                     <button
                       type="button"
                       data-mode-trigger
-                      class="btn btn-sm h-7 min-h-7 w-7 rounded-md px-0"
+                      class="btn btn-md btn-square"
                       :class="modeButtonClass"
                       :disabled="externalAgentActive"
                       :title="externalAgentActive ? t('chat.externalAgentUnsupported') : t('chat.mode.buttonTitle')"
@@ -620,7 +620,7 @@
                           ></textarea>
                           <button
                             type="button"
-                            class="btn btn-sm btn-primary mt-2 w-full"
+                            class="btn btn-md btn-primary mt-2 w-full"
                             :disabled="!goalObjectiveDraft.trim() || frozen || goalDisabled"
                             @click="submitGoalObjective"
                           >{{ t("chat.goal.createAction") }}</button>
@@ -673,7 +673,7 @@
               <button
                 v-if="showStopAction"
                 type="button"
-                class="btn btn-circle btn-error btn-sm h-8 min-h-8 w-8 shrink-0 pai-theme-stop px-0 transition-transform duration-150 ease-out active:scale-90"
+                class="btn btn-circle btn-error btn-md shrink-0 pai-theme-stop transition-transform duration-150 ease-out active:scale-90"
                 :aria-label="t('chat.stop')"
                 :disabled="frozen"
                 :title="`${t('chat.stop')} / ${t('chat.stopReplying')}`"
@@ -681,17 +681,12 @@
                 @mousedown.prevent
                 @click="emit('stopChat')"
               >
-                <AppIcon name="square" class="h-4 w-4 fill-current h-stop-native" />
-                <svg class="h-sigil h-gates" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4.2">
-                  <rect x="8" y="8" width="36" height="36" rx="1.5" opacity=".65"/>
-                  <rect x="20" y="20" width="36" height="36" rx="1.5"/>
-                  <rect x="25" y="25" width="14" height="14" rx="1.3" fill="currentColor" stroke="none"/>
-                </svg>
+                <AppIcon name="square" class="h-4 w-4 fill-current" />
               </button>
               <div v-if="!composerInputBlank || !showStopAction" ref="sendModeMenuRef" class="pai-theme-send-wrap relative flex shrink-0">
                 <button
                   type="button"
-                  class="btn btn-circle btn-sm h-8 min-h-8 w-8 shrink-0 px-0 transition-transform duration-150 ease-out active:scale-90"
+                  class="btn btn-circle btn-md shrink-0 transition-transform duration-150 ease-out active:scale-90"
                   :class="composerInputBlank || readOnly ? 'bg-base-300' : 'btn-success'"
                   :disabled="readOnly || (!composerInputBlank && (frozen || busy))"
                   :aria-label="readOnly ? '只读会话' : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
@@ -701,12 +696,7 @@
                   @click="readOnly ? undefined : (composerInputBlank ? (sendModeMenuOpen = !sendModeMenuOpen) : handleSendChat())"
                   @contextmenu.prevent="readOnly ? undefined : (sendModeMenuOpen = !sendModeMenuOpen)"
                 >
-                  <AppIcon name="arrow-up" class="h-4 w-4 h-send-native" />
-                  <svg class="h-sigil h-star-key" viewBox="0 0 64 64" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4.6" stroke-linejoin="round" stroke-linecap="round">
-                    <path d="M32 34V6H44M32 16H41"/>
-                    <path d="M32 30L46 44L32 58L18 44Z"/>
-                    <path fill="currentColor" stroke="none" d="M32 36L34 42L40 44L34 46L32 52L30 46L24 44L30 42Z"/>
-                  </svg>
+                  <AppIcon name="arrow-up" class="h-4 w-4" />
                 </button>
                 <div
                   v-if="sendModeMenuOpen"

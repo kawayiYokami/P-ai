@@ -65,7 +65,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-sm btn-circle shrink-0 text-base-content/50 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            class="btn btn-ghost btn-md btn-circle shrink-0 text-base-content/50 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
             :data-quick-phrase-edit="item.id"
             :title="t('chat.quickPhrases.edit')"
             :aria-label="t('chat.quickPhrases.edit')"

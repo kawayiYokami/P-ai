@@ -15,7 +15,7 @@
           ref="menuButtonRef"
           type="button"
           tabindex="0"
-          class="btn btn-ghost btn-sm btn-circle h-8 min-h-8 w-8 shrink-0 px-0"
+          class="btn btn-ghost btn-md btn-circle shrink-0"
           :title="t('chat.conversationMenu.title')"
           @mousedown="updateMenuPlacement"
         >
@@ -227,7 +227,7 @@
         v-if="uniqueMentionEntries.length > 0"
         ref="mentionListButtonRef"
         type="button"
-        class="btn btn-ghost btn-sm btn-circle h-8 min-h-8 w-8 shrink-0 border-0 bg-transparent px-0 shadow-none hover:bg-base-200"
+        class="btn btn-ghost btn-md btn-circle shrink-0 border-0 bg-transparent shadow-none hover:bg-base-200"
         :title="t('chat.toolbar.personaList')"
         @click="toggleMentionListPopup"
       >

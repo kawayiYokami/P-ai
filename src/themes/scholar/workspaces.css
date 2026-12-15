@@ -1,11 +1,6 @@
-.h-banner,.h-track{display:none}
 :root[data-pai-theme="scholar"] .h-space[data-space]{--accent:var(--lilac);--zone:var(--iris)}
 :root[data-pai-theme="scholar"] .h-space:is([data-space=models],[data-space=mcp]){--accent:var(--ice);--zone:var(--indigo)}
 :root[data-pai-theme="scholar"] .h-space:is([data-space=remote],[data-space=team]){--accent:var(--wine);--zone:var(--plum)}
-:root[data-pai-theme="scholar"] .h-banner{display:flex;align-items:center;gap:1.2rem;min-height:100px;margin:0 0 18px;padding:16px 22px;border-radius:18px 5px 18px 5px;background:url(./dial.svg) right center/218px auto no-repeat,linear-gradient(110deg,var(--night),var(--zone));border:1px solid var(--h-edge)}
-.h-banner>div{min-width:0;display:grid;gap:5px}.h-banner small{font:11px/1.5 system-ui;text-transform:uppercase;letter-spacing:3px;color:var(--accent)}.h-banner strong{font:600 23px/1.5 serif;letter-spacing:1px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}.h-banner span{font:italic 38px Georgia;color:var(--color-secondary)}
-:root[data-pai-theme="scholar"] [data-space][data-depth="2"] .h-banner{min-height:68px;justify-content:space-between;border:none;border-radius:0;padding:6px 12px 14px 16px;background:linear-gradient(90deg,var(--accent),transparent) bottom/100% 1px no-repeat}
-:root[data-pai-theme="scholar"] [data-space][data-depth="2"] .h-current{display:none}
 :root[data-pai-theme="scholar"] [data-space] :is(.config-grid-auto-md,.config-grid-auto-sm)>[role=button]{background:linear-gradient(122deg,var(--zone),var(--mist) 76%);border:1px solid var(--h-edge);border-radius:16px 5px 16px 5px;box-shadow:inset 2px 0 var(--accent);min-width:0}
 :root[data-pai-theme="scholar"] [data-space] [role=button]:is(:hover,:focus-visible){border-color:var(--accent)}
 :root[data-pai-theme="scholar"] [data-space=skills] .h-manual{align-items:start;gap:16px}
@@ -18,7 +13,6 @@
 :root[data-pai-theme="scholar"] [data-space] .pai-theme-config>header>div{max-width:100%;flex-wrap:wrap}
 :root[data-pai-theme="scholar"] [data-space] .pai-theme-config h3{color:var(--accent)}
 :root[data-pai-theme="scholar"] [data-space] .pai-theme-config>.rounded-box{border-radius:5px 13px 13px 5px;background:linear-gradient(115deg,var(--h-glow),transparent 46%),var(--surface)}
-:root[data-pai-theme="scholar"] .h-track{display:flex;gap:3px;padding:10px 16px 0;background:var(--night)}.h-track i{height:4px;min-width:5px;border-radius:5px;background:var(--lilac)}[data-track=done]{background:var(--color-success)!important}[data-track=in_progress]{background:var(--ice)!important}[data-track=blocked]{background:var(--color-error)!important}[data-track=in_review]{background:var(--color-warning)!important}[data-track=discussing]{background:var(--wine)!important}
 :root[data-pai-theme="scholar"] .ecall-issue-shell{background:linear-gradient(132deg,color-mix(in srgb,var(--stage,var(--lilac)) 7%,var(--mist)),var(--mist));border-radius:5px 12px 12px 5px}
 :root[data-pai-theme="scholar"] .h-input{border-radius:15px;box-shadow:inset 0 0 0 1px var(--h-edge);background:linear-gradient(115deg,var(--h-glow),transparent 45%)}:root[data-pai-theme="scholar"] .h-input:focus-within{box-shadow:inset 0 0 0 1px var(--lilac),0 0 14px var(--h-glow)}
 :root[data-pai-theme="scholar"] [data-pai-theme-archive]>div:nth-child(2)>div:first-child{background:var(--mist);border-right:1px solid var(--h-edge);padding:8px}
@@ -26,6 +20,6 @@
 :root[data-pai-theme="scholar"] [data-archive-view=archive]>div:first-child{background:linear-gradient(110deg,var(--indigo),var(--night))}
 :root[data-pai-theme="scholar"] [data-zone=memory]>.pai-theme-config{padding:10px;border-left:2px solid var(--wine)}:root[data-pai-theme="scholar"] [data-zone=memory][data-syncing=true]{outline:1px solid var(--color-secondary)}
 :root[data-pai-theme="scholar"] [data-zone=read]{box-shadow:inset 0 3px var(--ice)}
-@container hspace (max-width:590px){:root[data-pai-theme="scholar"] .h-banner{min-height:78px;padding:12px 14px;background-size:120px auto,cover}.h-banner strong{font-size:19px}.h-banner span{font-size:26px}:root[data-pai-theme="scholar"] [data-space] .pai-theme-page-head{gap:4px;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}:root[data-pai-theme="scholar"] [data-space] .pai-theme-page-head:not(:has([role=tablist])){grid-template-columns:minmax(0,1fr) 0 auto}:root[data-pai-theme="scholar"] [data-space] .pai-theme-page-head>div:first-child>button{max-width:100%;min-width:0}}
+@container hspace (max-width:590px){:root[data-pai-theme="scholar"] [data-space] .pai-theme-page-head{gap:4px;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr)}:root[data-pai-theme="scholar"] [data-space] .pai-theme-page-head:not(:has([role=tablist])){grid-template-columns:minmax(0,1fr) 0 auto}:root[data-pai-theme="scholar"] [data-space] .pai-theme-page-head>div:first-child>button{max-width:100%;min-width:0}}
 
 :root[data-pai-theme="scholar"] .h-manual>div:not(.card){grid-column:1/-1}

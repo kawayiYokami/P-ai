@@ -4,7 +4,7 @@
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs opacity-60">{{ t("config.api.apiKeyTextareaHint") }}</span>
         <button
-          class="btn btn-sm btn-square btn-ghost"
+          class="btn btn-md btn-square btn-ghost"
           type="button"
           :title="visible ? t('config.api.hideApiKeys') : t('config.api.showApiKeys')"
           @click="toggleVisibility"

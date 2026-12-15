@@ -57,7 +57,7 @@
         </div>
         <div class="flex shrink-0 items-center gap-1">
           <button
-            class="btn btn-sm btn-square btn-ghost"
+            class="btn btn-md btn-square btn-ghost"
             type="button"
             :title="open ? t('config.api.collapseModelCard') : t('config.api.expandModelCard')"
             @click.stop="toggleOpen"
@@ -66,7 +66,7 @@
           </button>
           <button
             v-if="showDelete"
-            class="btn btn-sm btn-square btn-ghost"
+            class="btn btn-md btn-square btn-ghost"
             type="button"
             :class="deleteDisabled ? 'text-base-content/45' : 'text-error'"
             :disabled="deleteDisabled"
@@ -96,7 +96,7 @@
                   @keydown.enter.prevent="emit('sync-metadata')"
                 />
                 <button
-                  class="btn btn-sm join-item bg-base-300"
+                  class="btn btn-md join-item bg-base-300"
                   type="button"
                   :disabled="filteredModelOptions.length === 0"
                   @click="togglePicker"
@@ -106,7 +106,7 @@
                 <button
                   v-if="hasModelInfo"
                   ref="infoButtonRef"
-                  class="btn btn-sm join-item bg-base-300"
+                  class="btn btn-md join-item bg-base-300"
                   type="button"
                   :title="t('config.api.modelInfoTitle')"
                   @click.stop="toggleModelInfo"
@@ -171,7 +171,7 @@
                 <button
                   v-if="documentationUrl"
                   type="button"
-                  class="btn btn-sm mt-4 w-full bg-base-200"
+                  class="btn btn-md mt-4 w-full bg-base-200"
                   @click="emit('open-documentation')"
                 >
                   <AppIcon name="book-open" class="size-4" />
@@ -190,7 +190,7 @@
                 <button
                   v-for="option in filteredModels"
                   :key="option"
-                  class="btn btn-ghost btn-sm mb-1 mr-1"
+                  class="btn btn-ghost btn-md mb-1 mr-1"
                   type="button"
                   @click="selectOption(option)"
                 >

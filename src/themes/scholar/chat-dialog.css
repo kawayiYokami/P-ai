@@ -1,4 +1,3 @@
-.h-sigil,:root[data-pai-theme="scholar"] .pai-theme-stop .h-stop-native,:root[data-pai-theme="scholar"] .pai-theme-send-wrap>.btn-success .h-send-native{display:none}
 :root[data-pai-theme="scholar"] .pai-theme-composer-shell :is(.pai-theme-send-wrap>.btn-success,.pai-theme-stop).btn {
   --t:#9177d6;--gold-edge:#ffdfa1;
   position:relative;isolation:isolate;overflow:visible;
@@ -23,17 +22,7 @@
 @media(prefers-reduced-motion:no-preference){
  :root[data-pai-theme="scholar"]:not([data-pai-theme-quiet]) .pai-theme-composer-shell :is(.pai-theme-send-wrap>.btn-success,.pai-theme-stop).btn:enabled:hover::after{animation:pai-theme-gold-glint .62s ease-out both}
 }
-:root[data-pai-theme="scholar"] .pai-theme-composer-shell :is(.pai-theme-send-wrap>.btn-success,.pai-theme-stop) .h-sigil{display:block;flex:none;color:white;pointer-events:none}
-/* C: 83% of the 38px button. Offset relative to the button, not the SVG. */
-:root[data-pai-theme="scholar"] .pai-theme-composer-shell .h-star-key{width:31.54px;height:31.54px;translate:2.43px .48px}
-:root[data-pai-theme="scholar"] .pai-theme-composer-shell .h-gates{width:26.22px;height:26.22px;translate:3px 2px}
 :root[data-pai-theme="scholar"] .pai-theme-composer-shell :is(.pai-theme-send-wrap>.btn-success,.pai-theme-stop):disabled{opacity:.55}
-@media(prefers-reduced-motion:no-preference){
- :root[data-pai-theme="scholar"]:not([data-pai-theme-quiet]) .h-sigil{transition:transform .18s ease}
- :root[data-pai-theme="scholar"]:not([data-pai-theme-quiet]) button:enabled:hover .h-star-key{transform:translateY(-.6px)}
- :root[data-pai-theme="scholar"]:not([data-pai-theme-quiet]) button:enabled:hover .h-gates{transform:scale(.94)}
- :root[data-pai-theme="scholar"]:not([data-pai-theme-quiet]) button:enabled:active .h-sigil{transform:scale(.89)}
-}
 :root[data-pai-theme="scholar"] .pai-theme-dialog .ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text {position:relative}
 :root[data-pai-theme="scholar"] .pai-theme-dialog .ecall-assistant-bubble[data-bubble-background="on"] .ecall-assistant-segment-text::after {
   content:"";position:absolute;left:-4px;top:13px;width:9px;height:13px;pointer-events:none;

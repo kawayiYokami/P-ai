@@ -4,10 +4,10 @@
       <div class="flex items-center justify-between gap-2">
         <h3 class="font-semibold text-base">{{ t("runtimeLogs.title") }}</h3>
         <div class="join">
-          <button class="btn btn-sm join-item" :disabled="logs.length === 0" @click="copyVisibleLogs">{{ t("common.copy") }}</button>
-          <button class="btn btn-sm join-item" :disabled="loading" @click="$emit('refresh')">{{ t("common.refresh") }}</button>
-          <button class="btn btn-sm join-item" :disabled="loading || logs.length === 0" @click="$emit('clear')">{{ t("common.clear") }}</button>
-          <button class="btn btn-sm btn-primary join-item" @click="$emit('close')">{{ t("common.close") }}</button>
+          <button class="btn btn-md join-item" :disabled="logs.length === 0" @click="copyVisibleLogs">{{ t("common.copy") }}</button>
+          <button class="btn btn-md join-item" :disabled="loading" @click="$emit('refresh')">{{ t("common.refresh") }}</button>
+          <button class="btn btn-md join-item" :disabled="loading || logs.length === 0" @click="$emit('clear')">{{ t("common.clear") }}</button>
+          <button class="btn btn-md btn-primary join-item" @click="$emit('close')">{{ t("common.close") }}</button>
         </div>
       </div>
       <div class="text-xs opacity-70 mt-1">{{ t("runtimeLogs.hint") }}</div>

@@ -48,8 +48,8 @@
             data-demo-workbar
             class="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-base-300 bg-base-100 px-4 py-2.5 text-xs"
           >
-            <!-- 真实工作条里有一批 btn-sm 圆钮，撑出 52px 的条高；这里放一颗等尺寸占位，别用纯文字把条压矮 -->
-            <span class="btn btn-sm btn-ghost btn-circle shrink-0 pointer-events-none" aria-hidden="true"></span>
+            <!-- 真实工作条里有一批 btn-md 圆钮，撑出 52px 的条高；这里放一颗等尺寸占位，别用纯文字把条压矮 -->
+            <span class="btn btn-md btn-ghost btn-circle shrink-0 pointer-events-none" aria-hidden="true"></span>
             <span class="text-base-content/60">无限期</span>
             <span class="text-base-content/30">|</span>
             <span class="truncate">easy_call_ai</span>
@@ -73,7 +73,7 @@
             <button
               ref="timelineButtonRef"
               type="button"
-              class="btn btn-sm btn-circle shrink-0 border border-base-300 bg-base-100 text-base-content shadow-none invisible"
+              class="btn btn-md btn-circle shrink-0 border border-base-300 bg-base-100 text-base-content shadow-none invisible"
               aria-hidden="true"
             ></button>
           </div>

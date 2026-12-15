@@ -9,14 +9,14 @@
           <button
             v-if="backItem"
             type="button"
-            class="btn btn-ghost btn-sm min-w-0 shrink-0 gap-0.5 pl-1 pr-1.5 text-primary hover:bg-primary/10"
+            class="btn btn-ghost btn-md shrink-0 gap-0.5 text-primary hover:bg-primary/10"
             :title="backItem.title || backItem.label"
             @click="backItem.onClick?.()"
           >
             <AppIcon name="chevron-left" class="h-4 w-4 shrink-0" />
             <span class="min-w-0 max-w-40 truncate">{{ backItem.label }}</span>
           </button>
-          <span v-if="backItem" class="h-current" :title="breadcrumb[breadcrumb.length-1]?.label">{{ breadcrumb[breadcrumb.length-1]?.label }}</span><slot v-if="!tabs.length" name="left" />
+          <slot v-if="!tabs.length" name="left" />
         </div>
         <!-- 中列：标签页居中 -->
         <div class="flex min-w-0 items-center justify-center">
@@ -34,7 +34,6 @@
       </div>
     </template>
 
-    <div v-if="area && !noScroll" class="h-banner"><div><small>{{ backItem ? breadcrumb[0]?.label : area }}</small><strong :title="breadcrumb[breadcrumb.length-1]?.label">{{breadcrumb[breadcrumb.length-1]?.label}}</strong></div><span v-if="!backItem && entryCount!=null">{{entryCount}}</span><span v-else-if="backItem" aria-hidden="true">✧</span></div>
     <div
       v-if="tabs.length"
       class="pai-tab-stage"
@@ -70,7 +69,6 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 const props = withDefaults(defineProps<{
   /** 面包屑项，末项为当前层，前面带 onClick 的项可点返回 */
   area?: string;
-  entryCount?: number;
   breadcrumb?: SettingsBreadcrumbItem[];
   /** 头部左侧的标签页；给了就渲染滑动下划线 tab，不给则用 left 插槽（如搜索框） */
   tabs?: UnderlineTabItem[];

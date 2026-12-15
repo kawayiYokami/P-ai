@@ -148,7 +148,7 @@
         </select>
         <div v-if="showGitInstallHintInWorkspace" class="text-xs bg-warning/10 text-base-content rounded px-2 py-1 flex items-center gap-2">
           <span>{{ t("config.chatSettings.gitRequiredHint") }}</span>
-          <button class="btn btn-sm bg-base-100" @click="openGitDownloadLink">
+          <button class="btn btn-md bg-base-100" @click="openGitDownloadLink">
             {{ t("config.chatSettings.installGit") }}
           </button>
         </div>
@@ -164,7 +164,7 @@
             :class="{ 'opacity-50': !assistantSpacePath }"
           >{{ assistantSpacePath || t("config.chatSettings.assistantSpaceDirEmpty") }}</code>
           <button
-            class="btn btn-sm shrink-0"
+            class="btn btn-md shrink-0"
             type="button"
             :disabled="!localFileSystemAvailable || !assistantSpacePath"
             @click="pickAssistantSpaceDir"
@@ -239,7 +239,7 @@
       </div>
       <div class="modal-action mt-4">
         <button
-          class="btn btn-sm btn-ghost"
+          class="btn btn-md btn-ghost"
           type="button"
           :disabled="workspaceMigrationUi.mode === 'running'"
           @click="cancelWorkspaceMigration"
@@ -248,7 +248,7 @@
         </button>
         <button
           v-if="workspaceMigrationUi.mode === 'confirm'"
-          class="btn btn-sm btn-outline"
+          class="btn btn-md btn-outline"
           type="button"
           @click="skipWorkspaceMigration"
         >
@@ -256,7 +256,7 @@
         </button>
         <button
           v-if="workspaceMigrationUi.mode === 'confirm'"
-          class="btn btn-sm btn-primary"
+          class="btn btn-md btn-primary"
           type="button"
           @click="confirmWorkspaceMigration"
         >

@@ -5,7 +5,7 @@
       <button
         v-if="refreshable"
         type="button"
-        class="btn btn-sm"
+        class="btn btn-md"
         :disabled="disabled"
         @click="emit('refresh')"
       >

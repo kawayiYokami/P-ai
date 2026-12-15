@@ -9,7 +9,7 @@
           </div>
           <div class="w-44 shrink-0 flex justify-end">
             <button
-              class="btn btn-primary btn-sm shrink-0"
+              class="btn btn-primary btn-md shrink-0"
               type="button"
               :disabled="saving || loading"
               @click="handleSave"
@@ -37,7 +37,7 @@
               <button
                 v-for="option in languageOptions"
                 :key="option.value"
-                class="btn btn-sm"
+                class="btn btn-md"
                 :class="draft.uiLanguage === option.value ? 'btn-primary' : 'bg-base-200'"
                 type="button"
                 @click="setUiLanguage(option.value)"
@@ -61,7 +61,7 @@
             <button
               v-for="option in providerOptions"
               :key="option.id"
-              class="btn btn-sm"
+              class="btn btn-md"
               :class="draft.providerId === option.id ? 'btn-primary' : 'bg-base-200'"
               type="button"
               @click="selectProvider(option.id)"
@@ -109,7 +109,7 @@
                 placeholder="sk-..."
               />
               <button
-                class="btn btn-sm btn-square bg-base-200 shrink-0"
+                class="btn btn-md btn-square bg-base-200 shrink-0"
                 type="button"
                 :aria-label="showApiKey ? t('quickSetup.actions.hideKey') : t('quickSetup.actions.showKey')"
                 @click="showApiKey = !showApiKey"
@@ -118,7 +118,7 @@
                 <AppIcon name="eye" v-else class="size-4" />
               </button>
               <button
-                class="btn btn-sm bg-base-200 shrink-0"
+                class="btn btn-md bg-base-200 shrink-0"
                 type="button"
                 :disabled="testingConnection || !draft.apiKey.trim()"
                 @click="testConnection"
@@ -151,7 +151,7 @@
             <span>{{ t("simpleSetup.models") }}</span>
             <button
               v-if="draft.providerId === 'custom'"
-              class="btn btn-sm bg-base-200"
+              class="btn btn-md bg-base-200"
               type="button"
               :class="{ loading: refreshingCustomModels }"
               :disabled="refreshingCustomModels"
@@ -202,7 +202,7 @@
               <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                 <input :value="draft.hotkey" class="input input-bordered input-sm font-mono" readonly />
                 <button
-                  class="btn btn-sm"
+                  class="btn btn-md"
                   :class="hotkeyCaptureTarget === 'summon' ? 'btn-primary animate-pulse' : 'bg-base-200'"
                   type="button"
                   @click="startHotkeyCapture('summon')"
@@ -226,7 +226,7 @@
               <div class="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
                 <input :value="draft.recordHotkey" class="input input-bordered input-sm font-mono" readonly />
                 <button
-                  class="btn btn-sm"
+                  class="btn btn-md"
                   :class="hotkeyCaptureTarget === 'record' ? 'btn-primary animate-pulse' : 'bg-base-200'"
                   type="button"
                   @click="startHotkeyCapture('record')"

@@ -18,7 +18,7 @@
         v-for="option in groupOptions"
         :key="option.value"
         type="button"
-        class="btn btn-sm min-h-[2rem] h-8"
+        class="btn btn-md"
         :class="group === option.value ? 'btn-neutral' : 'btn-ghost text-base-content/60'"
         @click="group = option.value"
       >
@@ -90,7 +90,7 @@
             <button
               v-else
               type="button"
-              class="btn btn-primary btn-sm h-8 min-h-[2rem] px-3.5"
+              class="btn btn-primary btn-md"
               :disabled="item.installing"
               @click="install(item)"
             >
@@ -133,7 +133,7 @@
             <button
               v-else
               type="button"
-              class="btn btn-primary btn-sm h-8 min-h-[2rem] px-3.5"
+              class="btn btn-primary btn-md"
               :disabled="item.installing"
               @click="install(item)"
             >

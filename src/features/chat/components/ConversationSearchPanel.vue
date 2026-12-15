@@ -51,7 +51,7 @@
             <button
               v-if="searchMode === 'content'"
               type="button"
-              class="btn btn-sm join-item shrink-0"
+              class="btn btn-md join-item shrink-0"
               :class="query.trim() ? 'btn-primary' : ''"
               :disabled="loading || !query.trim()"
               @click="triggerSearch"

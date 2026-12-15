@@ -397,7 +397,7 @@
           >
             <button
               type="button"
-              class="pai-plan-confirm-action btn btn-sm btn-neutral h-8 min-h-8 rounded-lg px-3.5 font-medium"
+              class="pai-plan-confirm-action btn btn-md btn-neutral font-medium"
               :disabled="chatting || busy || frozen || !canConfirmPlan"
               @click="emit('confirmPlan', { messageId: block.sourceMessageId || block.id })"
             >
@@ -440,7 +440,7 @@
               v-for="(actionText, idx) in block.wrapUpCard.actions"
               :key="`${idx}-${actionText}`"
               type="button"
-              class="btn btn-sm h-8 min-h-8 rounded-lg px-3.5 font-medium"
+              class="btn btn-md font-medium"
               :class="idx === 0 ? 'btn-neutral' : 'btn-ghost bg-base-200/80 hover:bg-base-300/80'"
               :disabled="chatting || busy || frozen"
               @click="handleWrapUpActionClick(actionText)"
@@ -598,7 +598,7 @@
     <div class="modal-box flex max-h-[85vh] w-full max-w-3xl flex-col p-0 overflow-hidden">
       <header class="flex items-center justify-between border-b border-base-300 px-4 py-3">
         <h2 class="font-semibold">原始 ChatMessage</h2>
-        <button type="button" class="btn btn-ghost btn-sm" @click="closeRawMessageData">关闭</button>
+        <button type="button" class="btn btn-ghost btn-md" @click="closeRawMessageData">关闭</button>
       </header>
       <!-- 未打开时不渲染：大消息 JSON 有数十万字符，visibility:hidden 仍参与布局 -->
       <pre v-if="rawMessageDataOpen" class="m-0 overflow-auto whitespace-pre-wrap break-all p-4 text-xs leading-relaxed"><code>{{ rawMessageData }}</code></pre>

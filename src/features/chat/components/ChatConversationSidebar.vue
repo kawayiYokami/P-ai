@@ -20,7 +20,7 @@
       v-if="activeConversationTab === 'local'"
       type="button"
       data-pai-theme-create
-      class="btn btn-ghost mx-1 mb-1 mt-1.5 h-9 min-h-9 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 rounded-lg px-2.5 py-1 text-left text-sm font-normal text-base-content/80 hover:text-base-content"
+      class="btn btn-ghost btn-md mx-1 mb-1 mt-1.5 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 text-left font-normal text-base-content/80 hover:text-base-content"
       :title="t('chat.newConversation')"
       @click="createConversationFromSidebar"
     >
@@ -31,7 +31,7 @@
       v-if="activeConversationTab === 'local'"
       type="button"
       data-pai-theme-create
-      class="btn btn-ghost mx-1 mb-1 h-9 min-h-9 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 rounded-lg px-2.5 py-1 text-left text-sm font-normal text-base-content/80 hover:text-base-content"
+      class="btn btn-ghost btn-md mx-1 mb-1 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 text-left font-normal text-base-content/80 hover:text-base-content"
       :title="t('chat.conversationSearchPanel.openTitle')"
       @click="emit('openConversationSearch')"
     >
@@ -81,11 +81,11 @@
                     <template #trigger="{ toggle: toggleTimeFilter }">
                       <button
                         type="button"
-                        class="flex h-5 min-h-5 items-center rounded px-1 text-sm text-base-content/60 transition-colors hover:bg-base-300/60 hover:text-base-content"
+                        class="btn btn-ghost btn-md btn-square text-base-content/60 hover:text-base-content"
                         :title="currentRecentTimeLabel"
                         @click.stop="toggleTimeFilter"
                       >
-                        <AppIcon name="clock" class="h-3 w-3" />
+                        <AppIcon name="clock" class="h-4 w-4" />
                       </button>
                     </template>
                     <template #default="{ close: closeTimeFilter }">
@@ -122,7 +122,7 @@
                         <button
                           v-if="section.workspaceRootPath"
                           type="button"
-                          class="btn btn-ghost btn-xs ml-auto h-6 min-h-6 w-6 min-w-6 shrink-0 p-0 text-base-content opacity-0 transition-opacity group-hover/section:opacity-100"
+                          class="btn btn-ghost btn-xs btn-square ml-auto shrink-0 text-base-content opacity-0 transition-opacity group-hover/section:opacity-100"
                           :title="t('chat.newConversation')"
                           @click.stop="createConversationInSection(section)"
                           @dblclick.stop
@@ -341,11 +341,11 @@
                     <template #trigger="{ toggle: toggleGroupingMenu }">
                       <button
                         type="button"
-                        class="flex h-5 min-h-5 items-center rounded px-1 text-sm text-base-content/60 transition-colors hover:bg-base-300/60 hover:text-base-content"
+                        class="btn btn-ghost btn-md btn-square text-base-content/60 hover:text-base-content"
                         :title="conversationGroupingLabel"
                         @click.stop="toggleGroupingMenu"
                       >
-                        <AppIcon :name="currentGroupingIcon" class="h-3 w-3" />
+                        <AppIcon :name="currentGroupingIcon" class="h-4 w-4" />
                       </button>
                     </template>
                     <template #default="{ close: closeGroupingMenu }">
@@ -387,7 +387,7 @@
                         <button
                           v-if="section.workspaceRootPath"
                           type="button"
-                          class="btn btn-ghost btn-xs ml-auto h-6 min-h-6 w-6 min-w-6 shrink-0 p-0 text-base-content opacity-0 transition-opacity group-hover/section:opacity-100"
+                          class="btn btn-ghost btn-xs btn-square ml-auto shrink-0 text-base-content opacity-0 transition-opacity group-hover/section:opacity-100"
                           :title="t('chat.newConversation')"
                           @click.stop="createConversationInSection(section)"
                           @dblclick.stop
@@ -477,7 +477,7 @@
       <div class="flex items-center justify-between gap-2">
         <button
           type="button"
-          class="btn btn-ghost btn-xs h-7 min-h-7 gap-1.5 px-2"
+          class="btn btn-ghost btn-md gap-1.5 font-normal text-base-content/80 hover:text-base-content"
           :title="t('common.settings')"
           @click="emit('openSettings')"
         >
@@ -487,7 +487,7 @@
         <div class="flex items-center gap-1">
           <button
             type="button"
-            class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0"
+            class="btn btn-ghost btn-md btn-square"
             :title="themeToggleTitle"
             @click="cycleThemeMode"
           >
@@ -499,7 +499,7 @@
             v-for="item in systemNotificationItems"
             :key="`system-notification-${item.conversationId}`"
             type="button"
-            class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0"
+            class="btn btn-ghost btn-md btn-square"
             :class="isActiveSystemNotificationConversation(item)
               ? 'bg-base-100 text-base-content'
               : 'text-base-content/55'"
@@ -510,7 +510,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0"
+            class="btn btn-ghost btn-md btn-square"
             :title="t('chat.batchArchive.title')"
             @click="openBatchArchiveCard"
           >
@@ -547,7 +547,7 @@
                       class="join"
                     >
                       <NumberFieldDecrement
-                        class="btn btn-ghost btn-sm join-item h-8 min-h-8 w-8 min-w-8 px-0"
+                        class="btn btn-ghost btn-md join-item btn-square"
                         :aria-label="t('chat.batchArchive.decreaseDays')"
                       >
                         <AppIcon name="minus" class="size-4" />
@@ -557,7 +557,7 @@
                         class="input input-bordered input-sm join-item h-8 w-20 text-center tabular-nums"
                       />
                       <NumberFieldIncrement
-                        class="btn btn-ghost btn-sm join-item h-8 min-h-8 w-8 min-w-8 px-0"
+                        class="btn btn-ghost btn-md join-item btn-square"
                         :aria-label="t('chat.batchArchive.increaseDays')"
                       >
                         <AppIcon name="plus" class="size-4" />
@@ -634,10 +634,10 @@
           </div>
           <div class="flex shrink-0 items-center justify-between gap-3 border-t border-base-300 px-5 py-4">
             <div class="flex items-center gap-2">
-              <button type="button" class="btn btn-ghost btn-sm" :disabled="batchArchiveCandidateConversations.length === 0" @click="selectAllBatchArchiveCandidates">
+              <button type="button" class="btn btn-ghost btn-md" :disabled="batchArchiveCandidateConversations.length === 0" @click="selectAllBatchArchiveCandidates">
                 {{ t("chat.batchArchive.selectAll") }}
               </button>
-              <button type="button" class="btn btn-ghost btn-sm" :disabled="batchArchiveSelectedConversationIds.size === 0" @click="clearBatchArchiveSelection">
+              <button type="button" class="btn btn-ghost btn-md" :disabled="batchArchiveSelectedConversationIds.size === 0" @click="clearBatchArchiveSelection">
                 {{ t("chat.batchArchive.selectNone") }}
               </button>
               <span class="text-xs text-base-content/60">
@@ -645,12 +645,12 @@
               </span>
             </div>
             <div class="flex items-center gap-2">
-              <button type="button" class="btn btn-ghost btn-sm" @click="closeBatchArchiveCard">
+              <button type="button" class="btn btn-ghost btn-md" @click="closeBatchArchiveCard">
                 {{ t("common.cancel") }}
               </button>
               <button
                 type="button"
-                class="btn btn-primary btn-sm"
+                class="btn btn-primary btn-md"
                 :disabled="batchArchiveStartDisabled"
                 @click="submitBatchArchive"
               >

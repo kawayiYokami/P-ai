@@ -33,7 +33,7 @@
         <button
           v-if="!section.disabled && editableLeaves(section).length > 0"
           type="button"
-          class="btn btn-ghost btn-xs h-7 px-2.5 rounded-selector text-xs font-normal gap-1.5 shrink-0"
+          class="btn btn-ghost btn-xs h-7 px-2.5 text-xs font-normal gap-1.5 shrink-0"
           :title="sectionState(section) === 'all' ? t('config.persona.permission.selectNone') : t('config.persona.permission.selectAll')"
           @click="emitSectionToggle(section, sectionState(section) !== 'all')"
         >
@@ -79,7 +79,7 @@
               <button
                 v-if="!section.disabled && groupEditableCount(group) > 0"
                 type="button"
-                class="btn btn-ghost btn-xs h-6 px-1.5 rounded-selector text-caption font-normal gap-1 shrink-0"
+                class="btn btn-ghost btn-xs h-6 px-1.5 text-caption font-normal gap-1 shrink-0"
                 :title="group.state === 'all' ? t('config.persona.permission.selectNone') : t('config.persona.permission.selectAll')"
                 @click="emitGroupToggle(section, group, group.state !== 'all')"
               >

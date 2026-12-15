@@ -18,7 +18,7 @@
       </div>
       <button
         type="button"
-        class="btn btn-ghost btn-sm h-8 min-h-8 shrink-0 gap-1.5 px-2 font-normal"
+        class="btn btn-ghost btn-md shrink-0 gap-1.5 font-normal"
         :title="t('chat.toolReview.view')"
         @click.stop="emit('openDetail')"
       >

@@ -1,7 +1,7 @@
 <template>
   <div class="relative flex h-screen min-h-0 flex-col bg-base-100 text-base-content">
     <header class="flex h-10 shrink-0 items-end gap-2 bg-base-200 px-2" data-tauri-drag-region>
-      <button class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0" type="button" :title="t('fileReader.openFile')" @click.stop="pickFile">
+      <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" :title="t('fileReader.openFile')" @click.stop="pickFile">
         <AppIcon name="file-plus" class="h-4 w-4" />
       </button>
       <div class="flex min-w-0 flex-1 items-end gap-1 overflow-hidden" data-tauri-drag-region>
@@ -31,13 +31,13 @@
           </button>
         </div>
       </div>
-      <button class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0" type="button" title="最小化" @click.stop="minimizeWindow">
+      <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" title="最小化" @click.stop="minimizeWindow">
         <AppIcon name="minus" class="h-4 w-4" />
       </button>
-      <button class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0" type="button" :title="maximized ? '还原窗口' : '最大化'" @click.stop="toggleMaximizeWindow">
+      <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" :title="maximized ? '还原窗口' : '最大化'" @click.stop="toggleMaximizeWindow">
         <AppIcon name="square" class="h-4 w-4" />
       </button>
-      <button class="btn btn-sm btn-ghost h-8 min-h-8 w-8 shrink-0 px-0 hover:bg-error" type="button" :title="t('fileReader.close')" @click.stop="closeWindow">
+      <button class="btn btn-md btn-ghost btn-square shrink-0 hover:bg-error" type="button" :title="t('fileReader.close')" @click.stop="closeWindow">
         <AppIcon name="close" class="h-4 w-4" />
       </button>
     </header>
@@ -49,14 +49,14 @@
       @pointerdown.stop
       @contextmenu.prevent.stop
     >
-      <button type="button" class="btn btn-ghost btn-sm justify-start" @click.stop="closeCurrentTabFromMenu">
+      <button type="button" class="btn btn-ghost btn-md justify-start" @click.stop="closeCurrentTabFromMenu">
         <AppIcon name="close" class="size-4" />
         <span>{{ t('fileReader.close') }}</span>
       </button>
       <button
         v-if="tabMenuCanCloseLeft"
         type="button"
-        class="btn btn-ghost btn-sm justify-start"
+        class="btn btn-ghost btn-md justify-start"
         @click.stop="closeTabsToLeftFromMenu"
       >
         <span aria-hidden="true" class="inline-block size-4 shrink-0"></span>
@@ -65,7 +65,7 @@
       <button
         v-if="tabMenuCanCloseRight"
         type="button"
-        class="btn btn-ghost btn-sm justify-start"
+        class="btn btn-ghost btn-md justify-start"
         @click.stop="closeTabsToRightFromMenu"
       >
         <span aria-hidden="true" class="inline-block size-4 shrink-0"></span>
@@ -74,7 +74,7 @@
       <button
         v-if="tabMenuCanCloseOthers"
         type="button"
-        class="btn btn-ghost btn-sm justify-start"
+        class="btn btn-ghost btn-md justify-start"
         @click.stop="closeOtherTabsFromMenu"
       >
         <span aria-hidden="true" class="inline-block size-4 shrink-0"></span>

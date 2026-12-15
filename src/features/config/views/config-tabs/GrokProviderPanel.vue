@@ -117,9 +117,9 @@ watch(() => props.providerId, () => {
         <p class="mt-1 text-xs opacity-70">{{ status?.message || t("config.api.grokLoginIdle") }}</p>
       </div>
       <div class="flex gap-2">
-        <button class="btn btn-sm" type="button" :disabled="busy" @click="login">{{ t("config.api.grokLoginAction") }}</button>
-        <button class="btn btn-sm" type="button" :disabled="busy || !status?.authenticated" @click="refreshToken">{{ t("config.api.grokLoginRefresh") }}</button>
-        <button class="btn btn-sm" type="button" :disabled="busy || !status?.fileName" @click="logout">{{ t("config.api.grokLoginLogout") }}</button>
+        <button class="btn btn-md" type="button" :disabled="busy" @click="login">{{ t("config.api.grokLoginAction") }}</button>
+        <button class="btn btn-md" type="button" :disabled="busy || !status?.authenticated" @click="refreshToken">{{ t("config.api.grokLoginRefresh") }}</button>
+        <button class="btn btn-md" type="button" :disabled="busy || !status?.fileName" @click="logout">{{ t("config.api.grokLoginLogout") }}</button>
       </div>
     </div>
     <dl v-if="status?.email" class="mt-3 grid grid-cols-[5rem_1fr] gap-y-1 text-xs">
@@ -131,7 +131,7 @@ watch(() => props.providerId, () => {
       <dd class="break-all">{{ status.baseUrl }}</dd>
     </dl>
     <div class="mt-3">
-      <button class="btn btn-sm" type="button" :disabled="busy" @click="importFile">{{ t("config.api.grokLoginImport") }}</button>
+      <button class="btn btn-md" type="button" :disabled="busy" @click="importFile">{{ t("config.api.grokLoginImport") }}</button>
     </div>
     <p v-if="errorMessage" class="mt-2 text-xs text-error">{{ errorMessage }}</p>
   </section>

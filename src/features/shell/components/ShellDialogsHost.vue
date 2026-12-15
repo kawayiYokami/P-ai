@@ -208,7 +208,7 @@ function canShowUpdateSecondaryActions() {
       </div>
       <div class="modal-action mt-4 flex items-center justify-between gap-3">
         <button
-          class="btn btn-sm btn-warning"
+          class="btn btn-md btn-warning"
           @click="emit('openUpdateRepository')"
         >
           <AppIcon name="star" class="h-4 w-4" />
@@ -216,13 +216,13 @@ function canShowUpdateSecondaryActions() {
         </button>
         <div class="flex items-center gap-2">
           <template v-if="isPortablePending">
-            <button class="btn btn-sm btn-primary" @click="emit('openPortablePendingDir','pending')">{{ t("common.openFolder") }}</button>
-            <button class="btn btn-sm btn-ghost" @click="emit('dismissPortablePending')">{{ t("common.close") }}</button>
+            <button class="btn btn-md btn-primary" @click="emit('openPortablePendingDir','pending')">{{ t("common.openFolder") }}</button>
+            <button class="btn btn-md btn-ghost" @click="emit('dismissPortablePending')">{{ t("common.close") }}</button>
           </template>
           <template v-else>
           <button
             v-if="updateDialogPrimaryAction"
-            class="btn btn-sm btn-primary"
+            class="btn btn-md btn-primary"
             @click="emit('confirmUpdateDialogPrimary')"
           >
             {{
@@ -235,7 +235,7 @@ function canShowUpdateSecondaryActions() {
           </button>
           <button
             v-if="canShowUpdateSecondaryActions() && updateDialogCancelUpdateVisible"
-            class="btn btn-sm btn-warning btn-outline"
+            class="btn btn-md btn-warning btn-outline"
             :disabled="updateDialogCancelPending"
             @click="emit('cancelUpdate')"
           >
@@ -243,19 +243,19 @@ function canShowUpdateSecondaryActions() {
           </button>
           <button
             v-if="canShowUpdateSecondaryActions() && updateDialogReleaseUrl"
-            class="btn btn-sm"
+            class="btn btn-md"
             @click="emit('openUpdateRelease')"
           >
             {{ t("dialogs.update.openReleases") }}
           </button>
           <button
             v-if="canShowUpdateSecondaryActions() && updateDialogSkipVersionVisible"
-            class="btn btn-sm btn-ghost"
+            class="btn btn-md btn-ghost"
             @click="emit('skipUpdateVersion')"
           >
             {{ t("about.skipVersion") }}
           </button>
-          <button class="btn btn-sm" @click="emit('closeUpdateDialog')">
+          <button class="btn btn-md" @click="emit('closeUpdateDialog')">
             {{ updateDialogCloseLabel() }}
           </button>
           </template>
@@ -286,15 +286,15 @@ function canShowUpdateSecondaryActions() {
       <div class="mt-4 flex flex-col items-center gap-2">
         <button
           v-if="rewindConfirmCanUndoPatch"
-          class="btn btn-sm btn-error w-full"
+          class="btn btn-md btn-error w-full"
           @click="emit('confirmRewindWithPatch')"
         >
           {{ t("dialogs.rewind.withPatch") }}
         </button>
-        <button class="btn btn-sm w-full" @click="emit('confirmRewindMessageOnly')">
+        <button class="btn btn-md w-full" @click="emit('confirmRewindMessageOnly')">
           {{ rewindConfirmCanUndoPatch ? t("dialogs.rewind.messageOnly") : t("dialogs.rewind.messageOnlySolo") }}
         </button>
-        <button class="btn btn-sm btn-primary w-full" @click="emit('cancelRewindConfirm')">{{ t("common.cancel") }}</button>
+        <button class="btn btn-md btn-primary w-full" @click="emit('cancelRewindConfirm')">{{ t("common.cancel") }}</button>
       </div>
     </div>
     <form method="dialog" class="modal-backdrop">
@@ -307,8 +307,8 @@ function canShowUpdateSecondaryActions() {
       <h3 class="font-semibold text-base">{{ t("dialogs.branchFromMessage.title") }}</h3>
       <div class="mt-2 text-sm opacity-80">{{ t("dialogs.branchFromMessage.hint") }}</div>
       <div class="modal-action">
-        <button class="btn btn-sm" @click="emit('cancelBranchFromMessageConfirm')">{{ t("common.cancel") }}</button>
-        <button class="btn btn-sm btn-primary" @click="emit('confirmBranchFromMessage')">{{ t("dialogs.branchFromMessage.confirm") }}</button>
+        <button class="btn btn-md" @click="emit('cancelBranchFromMessageConfirm')">{{ t("common.cancel") }}</button>
+        <button class="btn btn-md btn-primary" @click="emit('confirmBranchFromMessage')">{{ t("dialogs.branchFromMessage.confirm") }}</button>
       </div>
     </div>
     <form method="dialog" class="modal-backdrop">
@@ -329,7 +329,7 @@ function canShowUpdateSecondaryActions() {
         >{{ configSaveErrorDialogBody }}</pre>
       </OverlayScrollArea>
       <div class="modal-action mt-3 shrink-0">
-        <button class="btn btn-sm btn-primary" @click="emit('closeSettingsSaveErrorDialog')">{{ t("common.close") }}</button>
+        <button class="btn btn-md btn-primary" @click="emit('closeSettingsSaveErrorDialog')">{{ t("common.close") }}</button>
       </div>
     </div>
     <form method="dialog" class="modal-backdrop">
@@ -350,10 +350,10 @@ function canShowUpdateSecondaryActions() {
         <div class="text-sm opacity-70 mt-2">{{ t("archives.importPreviewHint") }}</div>
       </div>
       <div class="modal-action">
-        <button class="btn btn-sm" :disabled="archiveImportRunning" @click="emit('closeArchiveImportPreviewDialog')">
+        <button class="btn btn-md" :disabled="archiveImportRunning" @click="emit('closeArchiveImportPreviewDialog')">
           {{ t("common.cancel") }}
         </button>
-        <button class="btn btn-sm btn-primary" :disabled="archiveImportRunning" @click="emit('confirmArchiveImport')">
+        <button class="btn btn-md btn-primary" :disabled="archiveImportRunning" @click="emit('confirmArchiveImport')">
           {{ archiveImportRunning ? t("common.loading") : t("archives.importConfirm") }}
         </button>
       </div>
@@ -368,7 +368,7 @@ function canShowUpdateSecondaryActions() {
       <h3 class="font-semibold text-base">{{ t("dialogs.skill.title") }}</h3>
       <div class="mt-2 text-sm opacity-80">{{ t("dialogs.skill.placeholder") }}</div>
       <div class="modal-action">
-        <button class="btn btn-sm btn-primary" @click="emit('closeSkillPlaceholderDialog')">{{ t("common.close") }}</button>
+        <button class="btn btn-md btn-primary" @click="emit('closeSkillPlaceholderDialog')">{{ t("common.close") }}</button>
       </div>
     </div>
     <form method="dialog" class="modal-backdrop">

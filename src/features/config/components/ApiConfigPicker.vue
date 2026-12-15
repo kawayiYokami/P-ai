@@ -6,7 +6,7 @@
           type="button"
           :class="variant === 'field'
             ? ['select select-bordered bg-none flex w-full items-center justify-between gap-2 pr-3 text-left', size === 'sm' ? 'select-sm' : '']
-            : 'btn btn-sm h-8 min-h-8 w-full min-w-0 justify-start rounded-md text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
+            : 'btn btn-sm w-full min-w-0 justify-start text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
           :disabled="triggerDisabled"
           :title="selectedModelTitle"
           @pointerdown.prevent

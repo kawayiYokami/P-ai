@@ -48,10 +48,10 @@
           <span>{{ t("chat.workspacePickerAutonomous") }}</span>
         </label>
         <div class="flex items-center gap-2">
-          <button class="btn btn-sm btn-ghost" type="button" :disabled="saving" @click="emit('close')">
+          <button class="btn btn-md btn-ghost" type="button" :disabled="saving" @click="emit('close')">
             {{ t("common.cancel") }}
           </button>
-          <button class="btn btn-sm btn-primary" type="button" :disabled="saving" @click="emit('save')">
+          <button class="btn btn-md btn-primary" type="button" :disabled="saving" @click="emit('save')">
             {{ saving ? t("common.saving") : t("common.save") }}
           </button>
         </div>

@@ -169,7 +169,7 @@
           <div class="pt-2">
             <button
               type="button"
-              class="btn btn-sm btn-outline border-base-300 gap-1.5"
+              class="btn btn-md btn-outline border-base-300 gap-1.5"
               @click="emit('openWorkspace')"
             >
               <AppIcon name="folder-tree" class="size-4" />

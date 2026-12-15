@@ -10,7 +10,7 @@
     <div class="modal-box flex max-h-[calc(100dvh-4rem)] w-full max-w-xl flex-col overflow-hidden p-0">
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-4 py-3">
         <div class="text-sm font-medium text-base-content/85">{{ t("chat.teamManage.title") }}</div>
-        <button class="btn btn-sm btn-ghost" type="button" @click="emit('close')">
+        <button class="btn btn-md btn-ghost" type="button" @click="emit('close')">
           {{ t("common.close") }}
         </button>
       </div>
@@ -37,7 +37,7 @@
           <div class="mb-2 flex items-center justify-between gap-2">
             <span class="text-xs font-medium text-base-content/70">{{ t("chat.teamManage.recruitTitle") }}</span>
             <button
-              class="btn btn-sm btn-primary shrink-0"
+              class="btn btn-md btn-primary shrink-0"
               type="button"
               :disabled="selectedAgentIds.length === 0 || recruiting"
               @click="onRecruit"

@@ -10,7 +10,7 @@
             <!-- 放弃修改 / 还原草稿 -->
             <button
               v-if="personaDirty"
-              class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+              class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
               type="button"
               :disabled="personaSaving"
               :title="t('config.persona.restoreDraft')"
@@ -22,7 +22,7 @@
 
             <!-- 保存按钮 -->
             <button
-              class="btn btn-sm btn-ghost gap-1.5 px-3"
+              class="btn btn-md btn-ghost gap-1.5"
               :class="personaDirty ? 'btn-primary shadow-sm' : 'bg-base-100'"
               type="button"
               :disabled="!selectedPersona || !personaDirty || personaSaving"
@@ -38,11 +38,6 @@
 
     <!-- 二级详情与三级子视图内容 -->
     <div v-if="inDetailMode" class="h-person min-w-0 max-w-full" :data-view="detailView">
-      <aside v-if="selectedPersona" class="h-id">
-        <img v-if="selectedPersonaAvatarUrl" :src="selectedPersonaAvatarUrl" alt=""/><b v-else>{{ avatarInitial(selectedPersona.name) }}</b>
-        <div><small>{{ t("config.tabs.persona") }}</small><strong>{{ selectedPersona.name }}</strong></div>
-        <nav><button v-for="(item,i) in detailSubMenuOptions" :key="item.value" type="button" :aria-pressed="detailView===item.value" @click="onSubMenuTabChange(item.value)"><i>0{{i+1}}</i>{{ item.label }}</button></nav>
-      </aside>
       <div v-if="selectedPersona" class="grid gap-5 min-w-0 max-w-full">
         <!-- 子视图：工具与技能权限 -->
         <PersonaPermissionView
@@ -148,7 +143,6 @@
 
     <!-- 一级概览模式内容：响应式网格 (手机单列，桌面双列) -->
     <div v-else key="overview" class="h-overview flex flex-col gap-4">
-      <div class="h-cover"><div><small>THE HERTA　/　83</small><h2>{{t("config.tabs.persona")}}</h2></div><strong>{{activeCategoryTab==='external'?externalAgents.length:displayedPersonas.length}}</strong></div>
       <!-- 外部智能体：本机扫描结果，只展示不绑定 -->
       <ExternalAgentPanel
         v-if="activeCategoryTab === 'external'"
@@ -282,10 +276,10 @@
         {{ t("config.persona.deleteConfirm", { name: pendingDeletePersona?.name || "" }) }}
       </p>
       <div class="modal-action">
-        <button class="btn btn-sm min-h-[2.25rem]" type="button" @click="cancelDelete">
+        <button class="btn btn-md" type="button" @click="cancelDelete">
           {{ t("common.cancel") }}
         </button>
-        <button class="btn btn-sm min-h-[2.25rem] btn-error" type="button" @click="confirmDelete">
+        <button class="btn btn-md btn-error" type="button" @click="confirmDelete">
           {{ t("common.delete") }}
         </button>
       </div>

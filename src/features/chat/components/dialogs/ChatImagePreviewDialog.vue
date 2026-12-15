@@ -5,31 +5,31 @@
         <AppIcon name="close" class="h-7 w-7" />
       </button>
       <div class="absolute bottom-4 left-1/2 z-10 flex max-w-[calc(92vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-2xl border border-white/18 bg-black/60 px-2 py-1.5 backdrop-blur-md shadow-xl">
-        <button class="btn btn-sm btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="zoom <= minZoom" @click="emit('zoomOut')">
+        <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="zoom <= minZoom" @click="emit('zoomOut')">
           <AppIcon name="minus" class="h-4 w-4" />
         </button>
-        <button class="btn btn-sm btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="zoom >= maxZoom" @click="emit('zoomIn')">
+        <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="zoom >= maxZoom" @click="emit('zoomIn')">
           <AppIcon name="plus" class="h-4 w-4" />
         </button>
         <button
-          class="btn btn-sm min-w-16 border-0 bg-transparent text-white/85 shadow-none hover:bg-white/12 hover:text-white"
+          class="btn btn-md border-0 bg-transparent text-white/85 shadow-none hover:bg-white/12 hover:text-white"
           :disabled="atFullZoom"
           :title="`当前 ${zoomPercentLabel}，点击恢复 100%`"
           @click="emit('reset')"
         >
           {{ zoomPercentLabel }}
         </button>
-        <button class="btn btn-sm btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" @click="emit('rotate')">
+        <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" @click="emit('rotate')">
           <AppIcon name="rotate-cw" class="h-4 w-4" />
         </button>
-        <button class="btn btn-sm btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" type="button" title="在右栏打开" aria-label="在右栏打开" @click="emit('openInRightPanel')">
+        <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" type="button" title="在右栏打开" aria-label="在右栏打开" @click="emit('openInRightPanel')">
           <AppIcon name="panel-right" class="h-4 w-4" />
         </button>
         <template v-if="localPath && localFileSystemAvailable">
-          <button class="btn btn-sm btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="copyStatus === 'doing'" @click="emit('copyImage', localPath)">
+          <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="copyStatus === 'doing'" @click="emit('copyImage', localPath)">
             <AppIcon name="copy" class="h-4 w-4" />
           </button>
-          <button class="btn btn-sm btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="saveStatus === 'doing'" @click="emit('saveImage', localPath)">
+          <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" :disabled="saveStatus === 'doing'" @click="emit('saveImage', localPath)">
             <AppIcon name="download" class="h-4 w-4" />
           </button>
         </template>

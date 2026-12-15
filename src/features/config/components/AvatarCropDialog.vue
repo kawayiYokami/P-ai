@@ -37,8 +37,8 @@
       </div>
       <div v-if="error || localError" class="mt-2 text-sm text-error break-all">{{ error || localError }}</div>
       <div class="modal-action mt-2">
-        <button class="btn btn-sm btn-ghost" @click="closeDialog">{{ t("common.cancel") }}</button>
-        <button class="btn btn-sm btn-primary" :disabled="!ready || saving" @click="confirmCrop">
+        <button class="btn btn-md btn-ghost" @click="closeDialog">{{ t("common.cancel") }}</button>
+        <button class="btn btn-md btn-primary" :disabled="!ready || saving" @click="confirmCrop">
           {{ saving ? t("config.api.saving") : t("config.persona.saveAvatar") }}
         </button>
       </div>

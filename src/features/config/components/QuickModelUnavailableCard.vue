@@ -23,7 +23,7 @@
       <p class="mt-3 text-caption text-base-content/60">{{ t("quickModelUnavailable.disableHint") }}</p>
 
       <div class="modal-action">
-        <button type="button" class="btn btn-sm btn-ghost" @click="emit('close')">
+        <button type="button" class="btn btn-md btn-ghost" @click="emit('close')">
           {{ t("quickModelUnavailable.close") }}
         </button>
       </div>

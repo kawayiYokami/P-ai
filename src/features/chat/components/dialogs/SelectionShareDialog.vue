@@ -58,7 +58,7 @@ watch(dialogRef, syncDialog);
       <div v-else class="mt-4 grid gap-3 sm:grid-cols-2">
         <button
           type="button"
-          class="btn h-auto flex-col items-start gap-2 rounded-box border border-base-300 bg-base-100 px-4 py-4 text-left normal-case hover:border-primary/30 hover:bg-base-200"
+          class="btn h-auto flex-col items-start gap-2 border border-base-300 bg-base-100 px-4 py-4 text-left normal-case hover:border-primary/30 hover:bg-base-200"
           @click="emit('exportImage')"
         >
           <span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-primary/10 text-primary">
@@ -68,7 +68,7 @@ watch(dialogRef, syncDialog);
         </button>
         <button
           type="button"
-          class="btn h-auto flex-col items-start gap-2 rounded-box border border-base-300 bg-base-100 px-4 py-4 text-left normal-case hover:border-primary/30 hover:bg-base-200"
+          class="btn h-auto flex-col items-start gap-2 border border-base-300 bg-base-100 px-4 py-4 text-left normal-case hover:border-primary/30 hover:bg-base-200"
           @click="emit('exportHtml')"
         >
           <span class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-secondary/10 text-secondary">
@@ -78,7 +78,7 @@ watch(dialogRef, syncDialog);
         </button>
       </div>
       <div class="modal-action">
-        <button type="button" class="btn btn-sm" :disabled="loading" @click="requestClose">
+        <button type="button" class="btn btn-md" :disabled="loading" @click="requestClose">
           {{ cancelText }}
         </button>
       </div>

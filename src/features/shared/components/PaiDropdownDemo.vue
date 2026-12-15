@@ -18,7 +18,7 @@
         panel-class="w-56"
       >
         <template #trigger="{ toggle }">
-          <button type="button" class="btn btn-sm" @click="toggle">底部·auto</button>
+          <button type="button" class="btn btn-md" @click="toggle">底部·auto</button>
         </template>
         <template #default="{ close }">
           <ul class="menu menu-sm w-full p-1">
@@ -37,7 +37,7 @@
         panel-class="w-[420px]"
       >
         <template #trigger="{ toggle }">
-          <button type="button" class="btn btn-sm" @click="toggle">宽面板·auto</button>
+          <button type="button" class="btn btn-md" @click="toggle">宽面板·auto</button>
         </template>
         <template #default="{ close }">
           <ul class="menu menu-sm w-full p-1">
@@ -56,7 +56,7 @@
         panel-class="w-56"
       >
         <template #trigger="{ toggle }">
-          <button type="button" class="btn btn-sm" @click="toggle">顶部·top</button>
+          <button type="button" class="btn btn-md" @click="toggle">顶部·top</button>
         </template>
         <template #default="{ close }">
           <ul class="menu menu-sm w-full p-1">
@@ -75,7 +75,7 @@
         panel-class="w-56"
       >
         <template #trigger="{ toggle }">
-          <button type="button" class="btn btn-sm" @click="toggle">长列表（40 条）</button>
+          <button type="button" class="btn btn-md" @click="toggle">长列表（40 条）</button>
         </template>
         <template #default="{ close }">
           <OverlayScrollArea class="max-h-[inherit]" scroller-class="max-h-[inherit]">
@@ -90,7 +90,7 @@
 
       <PaiDropdown :model-value="true" panel-class="w-52">
         <template #trigger>
-          <span class="btn btn-sm btn-ghost">内联（不 teleport）</span>
+          <span class="btn btn-md btn-ghost">内联（不 teleport）</span>
         </template>
         <template #default>
           <ul class="menu menu-sm w-full p-1">

@@ -12,7 +12,7 @@
             <button
               v-for="option in logCapacityOptions"
               :key="option"
-              class="btn btn-sm min-h-9 w-16 join-item"
+              class="btn btn-md join-item"
               :class="props.config.llmRoundLogCapacity === option ? 'btn-primary' : 'bg-base-200'"
               type="button"
               :disabled="capacitySaving"
@@ -40,16 +40,16 @@
         </div>
 
         <div class="grid grid-cols-4 gap-2 border-t border-base-300 pt-4">
-          <button class="btn btn-sm w-full bg-base-200" @click="props.openConversationList">
+          <button class="btn btn-md w-full bg-base-200" @click="props.openConversationList">
             {{ t("config.chatSettings.openConversationList") }}
           </button>
-          <button class="btn btn-sm w-full bg-base-200" @click="props.openPromptPreview">
+          <button class="btn btn-md w-full bg-base-200" @click="props.openPromptPreview">
             {{ t("config.chatSettings.previewRequest") }}
           </button>
-          <button class="btn btn-sm w-full bg-base-200" @click="props.openSystemPromptPreview">
+          <button class="btn btn-md w-full bg-base-200" @click="props.openSystemPromptPreview">
             {{ t("config.chatSettings.previewSystemPrompt") }}
           </button>
-          <button class="btn btn-sm w-full bg-base-200" @click="openBuiltinToolCatalog">
+          <button class="btn btn-md w-full bg-base-200" @click="openBuiltinToolCatalog">
             {{ t("config.logs.builtinToolCatalog") }}
           </button>
         </div>
@@ -227,7 +227,7 @@
               trace: {{ activeRoundEntry.traceId }}
             </div>
           </div>
-          <button class="btn btn-sm btn-ghost" @click="closeRound">{{ t("common.close") }}</button>
+          <button class="btn btn-md btn-ghost" @click="closeRound">{{ t("common.close") }}</button>
         </div>
 
         <div v-if="activeRoundEntry" class="grid gap-2 grid-cols-[repeat(auto-fill,12rem)]">
@@ -364,7 +364,7 @@
         </div>
         <div v-else class="py-6 text-center text-sm opacity-50">{{ builtinToolCatalogLoading ? t("common.loading") : t("config.mcpToolList.empty") }}</div>
         <div class="modal-action mt-4">
-          <button class="btn btn-sm" type="button" @click="closeBuiltinToolCatalog">{{ t("common.close") }}</button>
+          <button class="btn btn-md" type="button" @click="closeBuiltinToolCatalog">{{ t("common.close") }}</button>
         </div>
       </div>
       <form method="dialog" class="modal-backdrop">
@@ -486,7 +486,7 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
 const loading = ref(false);
 const logs = shallowRef<LlmRoundLogEntry[]>([]);
 const logCapacityOptions = [1, 3, 10] as const;
-const actionButtonClass = "btn btn-sm min-h-9 shrink-0 whitespace-nowrap bg-base-200 px-4";
+const actionButtonClass = "btn btn-md shrink-0 whitespace-nowrap bg-base-200";
 const capacitySaving = ref(false);
 let capacitySaveToken = 0;
 const selectedRoundDialogRef = ref<HTMLDialogElement | null>(null);

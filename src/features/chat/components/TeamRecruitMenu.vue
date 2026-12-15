@@ -16,7 +16,7 @@
       <HoverTip :text="t('chat.teamMember.recruitHint')">
         <button
           type="button"
-          class="btn btn-ghost btn-sm btn-circle"
+          class="btn btn-ghost btn-md btn-circle"
           data-team-recruit-trigger
           :aria-label="t('chat.teamMember.recruitHint')"
           @click="toggle"

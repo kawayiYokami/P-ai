@@ -1,5 +1,5 @@
 <template>
-  <SettingsPageShell area="remote" :entry-count="channels.length"
+  <SettingsPageShell area="remote"
     :breadcrumb="remoteImBreadcrumb"
     :tabs="detailTabs"
     :tab="detailTab"
@@ -12,7 +12,7 @@
         class="flex flex-wrap items-center gap-2"
       >
         <button
-          class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+          class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
           type="button"
           :title="t('config.remoteIm.viewLogs')"
           @click="openChannelLogsModalForChannel(selectedChannel.id)"
@@ -21,7 +21,7 @@
           <span>{{ t("config.remoteIm.viewLogs") }}</span>
         </button>
         <button
-          class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+          class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
           type="button"
           :title="t('common.refresh')"
           :disabled="contactsLoading"
@@ -32,7 +32,7 @@
         </button>
         <button
           v-if="channelDirty"
-          class="btn btn-sm btn-primary gap-1.5 px-3"
+          class="btn btn-md btn-primary gap-1.5"
           type="button"
           :disabled="saving || isChannelOperationBusy(selectedChannel.id)"
           :title="t('common.save')"
@@ -133,7 +133,7 @@
                         placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                       />
                       <button
-                        class="btn btn-sm min-h-[2.25rem] h-9 px-2.5 btn-ghost shrink-0 text-xs"
+                        class="btn btn-md btn-ghost shrink-0 text-xs"
                         type="button"
                         @click="showDingtalkSecret = !showDingtalkSecret"
                       >
@@ -154,7 +154,7 @@
                     <span class="text-xs font-medium">{{ weixinStatusText }}</span>
                     <span v-if="weixinStatusMessage" class="text-xs text-base-content/60 break-all">{{ weixinStatusMessage }}</span>
                   </div>
-                  <button class="btn btn-sm min-h-[2.25rem]" :disabled="weixinLoginBusy" @click="onWeixinLoginButtonClick">
+                  <button class="btn btn-md" :disabled="weixinLoginBusy" @click="onWeixinLoginButtonClick">
                     {{ weixinLoginBusy ? t('config.remoteIm.processing') : (isWeixinLoggedIn ? t('config.remoteIm.logoutAndRescan') : t('config.remoteIm.scanLogin')) }}
                   </button>
                 </div>
@@ -184,7 +184,7 @@
                         placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                       />
                       <button
-                        class="btn btn-sm min-h-[2.25rem] h-9 px-2.5 btn-ghost shrink-0 text-xs"
+                        class="btn btn-md btn-ghost shrink-0 text-xs"
                         type="button"
                         @click="showQqOfficialSecret = !showQqOfficialSecret"
                       >
@@ -203,7 +203,7 @@
                     <span class="text-xs font-medium">{{ qqBindStatusText }}</span>
                     <span v-if="qqBindStatusMessage" class="text-xs text-base-content/60 break-all">{{ qqBindStatusMessage }}</span>
                   </div>
-                  <button class="btn btn-sm min-h-[2.25rem]" :disabled="qqBindBusy" @click="onQqBindButtonClick">
+                  <button class="btn btn-md" :disabled="qqBindBusy" @click="onQqBindButtonClick">
                     {{ qqBindBusy ? t('config.remoteIm.processing') : t('config.remoteIm.qqOfficialScanBind') }}
                   </button>
                 </div>
@@ -229,7 +229,7 @@
             <!-- 卡内底部只留删除渠道：保存统一在页头 #actions（项目惯例，一屏只留一个 btn-primary） -->
             <div class="flex items-center justify-between pt-3 border-t border-base-200">
               <button
-                class="btn btn-sm btn-ghost text-error gap-1.5 px-3 hover:bg-error/10"
+                class="btn btn-md btn-ghost text-error gap-1.5 hover:bg-error/10"
                 type="button"
                 :disabled="saving || isChannelOperationBusy(selectedChannel.id)"
                 @click="deleteSelectedChannel"
@@ -574,7 +574,7 @@
                       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-base-300 pt-3">
                         <div class="flex items-center gap-2 min-w-0">
                           <button
-                            class="btn btn-sm btn-ghost gap-1.5 text-error"
+                            class="btn btn-md btn-ghost gap-1.5 text-error"
                             :disabled="contactSaving || contactDeleting"
                             @click="deleteContact(selectedContact)"
                           >
@@ -585,7 +585,7 @@
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
                           <button
-                            class="btn btn-sm btn-ghost gap-1.5"
+                            class="btn btn-md btn-ghost gap-1.5"
                             :disabled="!contactDraftDirty || contactSaving"
                             @click="resetContactDraft"
                           >
@@ -593,7 +593,7 @@
                             <span>{{ t("common.reset") }}</span>
                           </button>
                           <button
-                            class="btn btn-sm btn-primary gap-1.5 px-4"
+                            class="btn btn-md btn-primary gap-1.5"
                             :disabled="!contactDraftDirty || contactSaving || contactDeleting"
                             @click="saveContactDraft"
                           >
@@ -750,7 +750,7 @@
       <div class="modal-box max-w-md">
         <div class="flex items-center justify-between">
           <div class="font-semibold text-lg">{{ t("config.remoteIm.addChannel") }}</div>
-          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="closeAddChannelModal">
+          <button class="btn btn-ghost btn-md btn-square" @click="closeAddChannelModal">
             <AppIcon name="close" class="size-4" />
           </button>
         </div>
@@ -781,10 +781,10 @@
             {{ t("config.remoteIm.channelLogs") }} · {{ selectedChannel?.name || "-" }}
           </div>
           <div class="flex items-center gap-2">
-            <button class="btn btn-sm btn-ghost" :title="t('common.refresh')" @click="refreshChannelLogs">
+            <button class="btn btn-md btn-ghost" :title="t('common.refresh')" @click="refreshChannelLogs">
               <AppIcon name="refresh-cw" class="h-4 w-4" :class="channelLogsLoading ? 'animate-spin' : ''" />
             </button>
-            <button class="btn btn-sm" @click="closeChannelLogsModal">{{ t("common.close") }}</button>
+            <button class="btn btn-md" @click="closeChannelLogsModal">{{ t("common.close") }}</button>
           </div>
         </div>
         <div v-if="channelLogsModalOpen" class="mt-3 max-h-[60vh] overflow-y-auto">
@@ -804,10 +804,10 @@
             {{ t('config.remoteIm.contactLogs') }} · {{ contactLogsTitle }}
           </div>
           <div class="flex items-center gap-2">
-            <button class="btn btn-sm btn-ghost" :title="t('common.refresh')" @click="refreshContactLogs">
+            <button class="btn btn-md btn-ghost" :title="t('common.refresh')" @click="refreshContactLogs">
               <AppIcon name="refresh-cw" class="h-4 w-4" :class="contactLogsLoading ? 'animate-spin' : ''" />
             </button>
-            <button class="btn btn-sm" @click="closeContactLogsModal">{{ t("common.close") }}</button>
+            <button class="btn btn-md" @click="closeContactLogsModal">{{ t("common.close") }}</button>
           </div>
         </div>
         <div v-if="contactLogsModalOpen" class="mt-3 max-h-[60vh] overflow-y-auto">
@@ -827,7 +827,7 @@
           <div class="font-semibold text-lg">
             {{ t("config.remoteIm.channelDetails") }} · {{ selectedChannel?.name || "-" }}
           </div>
-          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="closeChannelConfigModal">
+          <button class="btn btn-ghost btn-md btn-square" @click="closeChannelConfigModal">
             <AppIcon name="close" class="size-4" />
           </button>
         </div>
@@ -985,7 +985,7 @@
                           placeholder="xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
                         />
                         <button
-                          class="btn btn-sm btn-ghost shrink-0 text-xs"
+                          class="btn btn-md btn-ghost shrink-0 text-xs"
                           type="button"
                           @click="showQqOfficialSecret = !showQqOfficialSecret"
                         >
@@ -1004,7 +1004,7 @@
                       <span class="text-xs font-medium">{{ qqBindStatusText }}</span>
                       <span v-if="qqBindStatusMessage" class="text-xs text-base-content/60 break-all">{{ qqBindStatusMessage }}</span>
                     </div>
-                    <button class="btn btn-sm min-h-[2.25rem] btn-primary" :disabled="qqBindBusy" @click="onQqBindButtonClick">
+                    <button class="btn btn-md btn-primary" :disabled="qqBindBusy" @click="onQqBindButtonClick">
                       {{ qqBindBusy ? t('config.remoteIm.processing') : t('config.remoteIm.qqOfficialScanBind') }}
                     </button>
                   </div>
@@ -1104,7 +1104,7 @@
         <div class="flex items-center justify-between shrink-0 mb-1">
           <h3 class="font-bold text-base">{{ t("config.remoteIm.batchSettingsTitle") }}</h3>
           <button
-            class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0 -mr-2"
+            class="btn btn-ghost btn-md btn-square -mr-2"
             type="button"
             @click="closeBatchSettingsWizard"
           >
@@ -1563,7 +1563,7 @@
           <!-- 左侧：取消 / 上一步 -->
           <button
             v-if="batchSettingsWizard && batchSettingsWizard.step === 1"
-            class="btn btn-sm btn-ghost"
+            class="btn btn-md btn-ghost"
             type="button"
             @click="closeBatchSettingsWizard"
           >
@@ -1571,7 +1571,7 @@
           </button>
           <button
             v-else-if="batchSettingsWizard && batchSettingsWizard.step > 1 && batchSettingsWizard.step < 4"
-            class="btn btn-sm btn-ghost"
+            class="btn btn-md btn-ghost"
             type="button"
             :disabled="batchSettingsWizard.executing"
             @click="batchSettingsWizard.step -= 1"
@@ -1584,7 +1584,7 @@
           <div v-if="batchSettingsWizard" class="flex items-center gap-2">
             <button
               v-if="batchSettingsWizard.step === 1"
-              class="btn btn-sm btn-primary"
+              class="btn btn-md btn-primary"
               type="button"
               @click="goToBatchWizardContactsStep"
             >
@@ -1592,7 +1592,7 @@
             </button>
             <button
               v-else-if="batchSettingsWizard.step === 2"
-              class="btn btn-sm btn-primary"
+              class="btn btn-md btn-primary"
               type="button"
               :disabled="batchSettingsWizard.preparing"
               @click="goToBatchWizardPreviewStep"
@@ -1602,7 +1602,7 @@
             </button>
             <button
               v-else-if="batchSettingsWizard.step === 3"
-              class="btn btn-sm btn-primary"
+              class="btn btn-md btn-primary"
               type="button"
               :disabled="batchSettingsWizard.executing || batchWizardChangedPreviews.length === 0"
               @click="executeBatchSettings"
@@ -1612,7 +1612,7 @@
             </button>
             <button
               v-else
-              class="btn btn-sm btn-primary"
+              class="btn btn-md btn-primary"
               type="button"
               @click="closeBatchSettingsWizard"
             >
@@ -1633,11 +1633,11 @@
           {{ confirmRequest?.message }}
         </p>
         <div class="modal-action mt-5 flex items-center justify-end gap-2">
-          <button class="btn btn-sm btn-ghost" type="button" @click="settleConfirm(false)">
+          <button class="btn btn-md btn-ghost" type="button" @click="settleConfirm(false)">
             {{ t("common.cancel") }}
           </button>
           <button
-            class="btn btn-sm btn-ghost text-error hover:bg-error/10"
+            class="btn btn-md btn-ghost text-error hover:bg-error/10"
             type="button"
             @click="settleConfirm(true)"
           >
@@ -1664,10 +1664,10 @@
           {{ contactGroupError }}
         </p>
         <div class="modal-action mt-5 flex items-center justify-end gap-2">
-          <button class="btn btn-sm btn-ghost" type="button" :disabled="contactGroupBusy" @click="cancelContactGroupCreate">
+          <button class="btn btn-md btn-ghost" type="button" :disabled="contactGroupBusy" @click="cancelContactGroupCreate">
             {{ t("common.cancel") }}
           </button>
-          <button class="btn btn-sm btn-primary" type="button" :disabled="contactGroupBusy" @click="submitContactGroupCreate">
+          <button class="btn btn-md btn-primary" type="button" :disabled="contactGroupBusy" @click="submitContactGroupCreate">
             <span v-if="contactGroupBusy" class="loading loading-spinner loading-xs"></span>
             <span>{{ t("common.confirm") }}</span>
           </button>

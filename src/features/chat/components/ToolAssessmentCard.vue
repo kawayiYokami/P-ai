@@ -49,14 +49,14 @@
       >
         <button
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="handleViewAction"
         >
           {{ t("chat.toolReview.view") }}
         </button>
         <button
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           :disabled="item.hasReview || item.isSuccess === false || loading || reviewing"
           @click.stop="handleReviewAction"
         >

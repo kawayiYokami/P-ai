@@ -48,16 +48,16 @@
       <div class="mt-5 flex items-center justify-end gap-2">
         <button
           v-if="activeTask"
-          class="btn btn-sm btn-ghost text-error"
+          class="btn btn-md btn-ghost text-error"
           :disabled="saving"
           @click="emit('stop')"
         >
           {{ t("chat.goal.stopAction") }}
         </button>
-        <button class="btn btn-sm btn-neutral" :disabled="saving" @click="emit('close')">
+        <button class="btn btn-md btn-neutral" :disabled="saving" @click="emit('close')">
           {{ t("common.cancel") }}
         </button>
-        <button class="btn btn-sm btn-primary" :disabled="saving || !canSubmit" @click="handleSave">
+        <button class="btn btn-md btn-primary" :disabled="saving || !canSubmit" @click="handleSave">
           {{ saving ? t("common.loading") : (activeTask ? t("chat.goal.updateAction") : t("chat.goal.createAction")) }}
         </button>
       </div>

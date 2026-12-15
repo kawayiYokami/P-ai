@@ -481,10 +481,10 @@ function handleReject() {
       </label>
 
       <div class="flex justify-end gap-2">
-        <button type="button" class="btn btn-ghost btn-sm" :disabled="submitting" @click="handleBackFromPreview">
+        <button type="button" class="btn btn-ghost btn-md" :disabled="submitting" @click="handleBackFromPreview">
           {{ t("chat.questionPanel.backToEdit") }}
         </button>
-        <button type="button" class="btn btn-primary btn-sm" :disabled="submitting" @click="handleSubmitFromPreview">
+        <button type="button" class="btn btn-primary btn-md" :disabled="submitting" @click="handleSubmitFromPreview">
           {{ submitting ? t("chat.questionPanel.sending") : t("chat.questionPanel.submitAnswers", { count: selectedCount }) }}
         </button>
       </div>
@@ -533,10 +533,10 @@ function handleReject() {
           </li>
         </ul>
         <div class="flex justify-end gap-2">
-          <button type="button" class="btn btn-ghost btn-sm" :disabled="submitting" @click="confirmStep = false">
+          <button type="button" class="btn btn-ghost btn-md" :disabled="submitting" @click="confirmStep = false">
             {{ t("chat.questionPanel.backToEdit") }}
           </button>
-          <button type="button" class="btn btn-primary btn-sm" :disabled="submitting || !allAnswered" @click="handleSubmitAll()">
+          <button type="button" class="btn btn-primary btn-md" :disabled="submitting || !allAnswered" @click="handleSubmitAll()">
             {{ submitting ? t("chat.questionPanel.submitting") : t("chat.questionPanel.confirmSubmit", { count: total }) }}
           </button>
         </div>
@@ -563,7 +563,7 @@ function handleReject() {
           </label>
           <button
             type="button"
-            class="btn btn-ghost btn-sm shrink-0"
+            class="btn btn-ghost btn-md shrink-0"
             :title="t('chat.questionPanel.collapseHint')"
             @click="emit('collapse')"
           >
@@ -609,7 +609,7 @@ function handleReject() {
           <button
             v-if="opt.kind === 'direct'"
             type="button"
-            class="btn btn-sm pai-question-option w-full justify-start gap-2 whitespace-normal px-3 text-left font-normal leading-5"
+            class="btn btn-md pai-question-option w-full justify-start gap-2 whitespace-normal text-left font-normal leading-5"
             :class="optionBtnClass(opt)"
             :disabled="submitting"
             @click="handleOptionSelect(opt)"
@@ -630,7 +630,7 @@ function handleReject() {
             >
             <button
               type="button"
-              class="btn btn-sm pai-question-option join-item shrink-0 gap-1.5 px-3 font-normal"
+              class="btn btn-md pai-question-option join-item shrink-0 gap-1.5 font-normal"
               :class="optionBtnClass(opt)"
               :disabled="submitting"
               @click="handleOptionSelect(opt)"
@@ -646,7 +646,7 @@ function handleReject() {
           <button
             v-if="customAnswerText && !customAnswerEditing"
             type="button"
-            class="btn btn-sm pai-question-option w-full min-w-0 justify-center gap-1.5 px-3 font-normal btn-primary"
+            class="btn btn-md pai-question-option w-full min-w-0 justify-center gap-1.5 font-normal btn-primary"
             :title="customAnswerText"
             :disabled="submitting"
             @click="handleStartCustomAnswer"
@@ -656,7 +656,7 @@ function handleReject() {
           <button
             v-else-if="!customAnswerEditing"
             type="button"
-            class="btn btn-sm pai-question-option w-full justify-start gap-2 px-3 text-left font-normal"
+            class="btn btn-md pai-question-option w-full justify-start gap-2 text-left font-normal"
             :disabled="submitting"
             @click="handleStartCustomAnswer"
           >
@@ -676,7 +676,7 @@ function handleReject() {
             >
             <button
               type="button"
-              class="btn btn-sm pai-question-option join-item shrink-0 px-3 font-normal btn-primary"
+              class="btn btn-md pai-question-option join-item shrink-0 font-normal btn-primary"
               :disabled="submitting"
               @click="handleCustomAnswerConfirm"
             >
@@ -696,7 +696,7 @@ function handleReject() {
         <div v-if="isManualSubmit" class="flex items-center justify-end gap-2">
           <button
             type="button"
-            class="btn btn-ghost btn-sm mr-auto shrink-0 px-2 font-normal text-base-content/50 hover:text-base-content"
+            class="btn btn-ghost btn-md mr-auto shrink-0 font-normal text-base-content/50 hover:text-base-content"
             :disabled="submitting"
             @click="handleReject"
           >
@@ -705,7 +705,7 @@ function handleReject() {
           <div class="flex shrink-0 items-center gap-2">
             <button
               type="button"
-              class="btn btn-primary btn-sm"
+              class="btn btn-primary btn-md"
               :disabled="submitting || selectedCount === 0"
               @click="handleOpenPreview"
             >

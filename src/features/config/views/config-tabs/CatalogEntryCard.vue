@@ -106,7 +106,7 @@ function formatInstalls(value: number): string {
         </template>
         <button
           v-else
-          class="btn btn-sm h-8 min-h-[2rem] border-base-content/25 bg-transparent px-3 text-caption font-normal text-base-content/80 hover:border-base-content/40 hover:bg-base-200"
+          class="btn btn-md border-base-content/25 bg-transparent text-caption font-normal text-base-content/80 hover:border-base-content/40 hover:bg-base-200"
           :class="props.entry.installReady ? '' : 'opacity-50'"
           type="button"
           :disabled="!props.entry.installReady || props.installBusy"

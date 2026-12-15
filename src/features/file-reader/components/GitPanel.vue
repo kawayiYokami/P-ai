@@ -367,10 +367,10 @@
                   :placeholder="t('gitPanel.stashMessagePlaceholder')"
                   @keydown.enter="runStashCreate(false)"
                 />
-                <button type="button" class="btn btn-sm shrink-0" :disabled="busy || !stashMessage.trim()" @click="runStashCreate(false)">
+                <button type="button" class="btn btn-md shrink-0" :disabled="busy || !stashMessage.trim()" @click="runStashCreate(false)">
                   {{ t('gitPanel.stashChanges') }}
                 </button>
-                <button type="button" class="btn btn-sm shrink-0" :disabled="busy || !stashMessage.trim()" @click="runStashCreate(true)">
+                <button type="button" class="btn btn-md shrink-0" :disabled="busy || !stashMessage.trim()" @click="runStashCreate(true)">
                   {{ t('gitPanel.stashStaged') }}
                 </button>
               </div>
@@ -430,7 +430,7 @@
                 :placeholder="t('gitPanel.newBranchPlaceholder')"
                 @keydown.enter="runBranchCreate"
               />
-              <button type="button" class="btn btn-sm" :disabled="busy || !newBranchName.trim()" @click="runBranchCreate">
+              <button type="button" class="btn btn-md" :disabled="busy || !newBranchName.trim()" @click="runBranchCreate">
                 <AppIcon name="plus" class="h-4 w-4" />
               </button>
             </div>

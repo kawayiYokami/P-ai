@@ -55,12 +55,12 @@ watch(dialogRef, syncDialog);
       <div class="modal-action">
         <button
           type="button"
-          class="btn btn-sm btn-neutral btn-soft"
+          class="btn btn-md btn-neutral btn-soft"
           @click="emit('confirm')"
         >
           {{ t("chat.branchGuardConfirm") }}
         </button>
-        <button type="button" class="btn btn-sm btn-neutral" @click="emit('cancel')">
+        <button type="button" class="btn btn-md btn-neutral" @click="emit('cancel')">
           {{ t("chat.branchGuardCancel") }}
         </button>
       </div>

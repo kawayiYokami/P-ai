@@ -9,7 +9,7 @@
         <div class="flex min-w-0 shrink-0 items-center gap-2">
           <input :value="config.hotkey" class="input input-bordered input-sm w-40 max-w-full" placeholder="Alt+·" readonly />
           <button
-            class="btn btn-sm bg-base-200"
+            class="btn btn-md bg-base-200"
             :class="{ 'btn-primary': hotkeyCapturing }"
             @click="toggleHotkeyCapture"
           >
@@ -42,7 +42,7 @@
         <div class="flex min-w-0 shrink-0 items-center gap-2">
           <input :value="config.recordHotkey" class="input input-bordered input-sm w-40 max-w-full" readonly />
           <button
-            class="btn btn-sm bg-base-200"
+            class="btn btn-md bg-base-200"
             :class="{ 'btn-primary': recordHotkeyCapturing }"
             @click="toggleRecordHotkeyCapture"
           >
@@ -57,7 +57,7 @@
         <div class="text-sm">{{ t("config.hotkey.backgroundWakeTitle") }}</div>
         <button
           type="button"
-          class="btn btn-sm shrink-0"
+          class="btn btn-md shrink-0"
           :class="config.recordBackgroundWakeEnabled ? 'btn-success text-success-content' : 'bg-base-200'"
           :aria-pressed="config.recordBackgroundWakeEnabled ? 'true' : 'false'"
           @click="$emit('update:recordBackgroundWakeEnabled', !config.recordBackgroundWakeEnabled)"
@@ -103,7 +103,7 @@
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <button
-            class="btn btn-sm bg-base-200"
+            class="btn btn-md bg-base-200"
             :disabled="microphonePermissionRequesting"
             @click="$emit('requestMicrophonePermission')"
           >
@@ -111,7 +111,7 @@
             <span>{{ t("config.hotkey.requestMicrophonePermission") }}</span>
           </button>
           <button
-            class="btn btn-sm bg-base-200"
+            class="btn btn-md bg-base-200"
             :class="{ 'btn-error text-error-content': hotkeyTestRecording }"
             :title="hotkeyTestRecording ? t('config.hotkey.releaseToStop') : t('config.hotkey.holdToRecord')"
             @mousedown.prevent="$emit('startHotkeyRecordTest')"
@@ -123,7 +123,7 @@
             {{ hotkeyTestRecording ? t("chat.recording", { seconds: Math.max(1, Math.round(hotkeyTestRecordingMs / 1000)) }) : t("config.hotkey.holdRecordButton") }}
           </button>
           <button
-            class="btn btn-sm bg-base-200"
+            class="btn btn-md bg-base-200"
             :disabled="!hotkeyTestAudioReady"
             @click="$emit('playHotkeyRecordTest')"
           >
@@ -146,7 +146,7 @@
             class="input input-bordered input-sm min-w-0 flex-1"
             :placeholder="t('config.chatSettings.backgroundVoiceScreenshotKeywordsPlaceholder')"
           />
-          <button class="btn btn-sm btn-primary shrink-0" :disabled="!backgroundVoiceScreenshotDirty" @click="saveBackgroundVoiceScreenshotSettings">
+          <button class="btn btn-md btn-primary shrink-0" :disabled="!backgroundVoiceScreenshotDirty" @click="saveBackgroundVoiceScreenshotSettings">
             {{ t("common.save") }}
           </button>
         </div>

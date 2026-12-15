@@ -2,7 +2,7 @@
   <div class="flex min-w-0 items-center gap-0.5 overflow-hidden">
     <button
       type="button"
-      class="btn btn-ghost btn-sm h-8 min-h-8 min-w-0 gap-1.5 overflow-hidden px-2 transition-[max-width,background-color,color] duration-200 ease-out"
+      class="btn btn-ghost btn-md min-w-0 gap-1.5 overflow-hidden transition-[max-width,background-color,color] duration-200 ease-out"
       :class="expandedPanel === 'workspace' ? 'w-auto max-w-[min(28rem,56vw)] flex-none justify-start bg-base-200/80' : 'w-8 max-w-8 flex-none justify-center'"
       :disabled="workspaceButtonDisabled"
       :title="workspaceTitle"
@@ -29,7 +29,7 @@
     <div class="ml-auto flex min-w-0 flex-none items-center gap-0.5">
       <button
         type="button"
-        class="btn btn-ghost btn-sm h-8 min-h-8 flex-none gap-1.5 overflow-hidden px-2 transition-[max-width,background-color,color] duration-200 ease-out"
+        class="btn btn-ghost btn-md flex-none gap-1.5 overflow-hidden transition-[max-width,background-color,color] duration-200 ease-out"
         :class="expandedPanel === 'delegate' ? 'w-auto max-w-[min(21rem,52vw)] justify-start bg-base-200/80' : 'w-8 max-w-8 justify-center'"
         :disabled="!hasMonitor"
         :title="delegateTitle"

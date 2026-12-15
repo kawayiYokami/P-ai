@@ -145,7 +145,7 @@
           >
             <button
               type="button"
-              class="btn btn-sm bg-base-100 border-0 hover:bg-base-200"
+              class="btn btn-md bg-base-100 border-0 hover:bg-base-200"
               :disabled="!activeHasPrevBlock"
               @click="focusAdjacentArchiveBlock(-1)"
             >
@@ -161,7 +161,7 @@
             </div>
             <button
               type="button"
-              class="btn btn-sm bg-base-100 border-0 hover:bg-base-200"
+              class="btn btn-md bg-base-100 border-0 hover:bg-base-200"
               :disabled="!activeHasNextBlock"
               @click="focusAdjacentArchiveBlock(1)"
             >
@@ -273,10 +273,10 @@
         <h3 class="text-sm font-semibold">{{ confirmDialogState.title }}</h3>
         <p class="mt-3 text-sm whitespace-pre-wrap">{{ confirmDialogState.message }}</p>
         <div class="modal-action mt-4">
-          <button class="btn btn-sm btn-ghost" type="button" @click="closeConfirmDialog(false)">
+          <button class="btn btn-md btn-ghost" type="button" @click="closeConfirmDialog(false)">
             {{ t("common.cancel") }}
           </button>
-          <button class="btn btn-sm btn-error" type="button" @click="closeConfirmDialog(true)">
+          <button class="btn btn-md btn-error" type="button" @click="closeConfirmDialog(true)">
             {{ t("common.confirm") }}
           </button>
         </div>

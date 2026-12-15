@@ -3,11 +3,11 @@
     <ConfigCard :title="t('about.version')">
       <template #actions>
         <button
-          class="btn btn-sm btn-primary text-primary-content"
+          class="btn btn-md btn-primary text-primary-content"
           @click="openRepository"
         >{{ t("about.repository") }}</button>
         <button
-          class="btn btn-sm btn-secondary text-secondary-content"
+          class="btn btn-md btn-secondary text-secondary-content"
           :disabled="checkingUpdate"
           @click="handleCheckUpdate"
         >{{ checkingUpdate ? t("common.loading") : t("about.checkUpdate") }}</button>
@@ -35,7 +35,7 @@
     <ConfigCard :title="t('about.changelog')">
       <template #actions>
         <button
-          class="btn btn-sm btn-ghost"
+          class="btn btn-md btn-ghost"
           :disabled="changelogLoading"
           @click="loadProjectChangelog(true)"
         >

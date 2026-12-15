@@ -21,7 +21,7 @@
         <slot name="tabLeadingActions">
           <button
             v-if="showPickFileButton"
-            class="btn btn-ghost btn-sm h-8 min-h-8 w-8 shrink-0 px-0"
+            class="btn btn-ghost btn-md btn-square shrink-0"
             type="button"
             :title="t('fileReader.openFile')"
             @click.stop="pickFile"
@@ -33,7 +33,7 @@
       <template #actions>
         <div v-if="localFileSystemAvailable" class="join shrink-0">
           <button
-            class="btn btn-sm h-8 min-h-8 w-8 join-item border-0 bg-base-100/60 px-0 shadow-none hover:bg-base-300"
+            class="btn btn-md btn-square join-item border-0 bg-base-100/60 shadow-none hover:bg-base-300"
             type="button"
             :disabled="directoryTreeRoot ? directoryTreeRoot.loading : !directoryToggleTargetPath"
             :title="selectedDirectoryOpenTargetTitle"
@@ -51,7 +51,7 @@
           </button>
           <div ref="directoryOpenTargetDropdownRef" class="dropdown dropdown-end z-20">
             <button
-              class="btn btn-sm h-8 min-h-8 w-8 join-item border-0 bg-base-100/60 px-0 shadow-none hover:bg-base-300"
+              class="btn btn-md btn-square join-item border-0 bg-base-100/60 shadow-none hover:bg-base-300"
               type="button"
               :disabled="(directoryTreeRoot?.loading ?? false) || directoryOpenTargetsLoading"
               title="切换打开目标"
@@ -79,7 +79,7 @@
         >
         <button
           type="button"
-          class="btn btn-sm btn-square h-8 min-h-8 w-8 shrink-0 px-0"
+          class="btn btn-md btn-square shrink-0"
           :class="isFilesPanelOpen ? 'bg-base-300 text-primary border-base-300 shadow-sm' : 'btn-ghost'"
           :disabled="!directoryTreeRoot && !directoryToggleTargetPath"
           :title="t('fileReader.filesTab')"
@@ -89,7 +89,7 @@
         </button>
         <button
           type="button"
-          class="btn btn-sm btn-square h-8 min-h-8 w-8 shrink-0 px-0"
+          class="btn btn-md btn-square shrink-0"
           :class="isGitPanelOpen ? 'bg-base-300 text-primary border-base-300 shadow-sm' : 'btn-ghost'"
           :disabled="!directoryTreeRoot && !directoryToggleTargetPath && !gitPanelWorkspacePath"
           :title="t('fileReader.gitTab')"
@@ -118,7 +118,7 @@
           <div v-if="directoryTreeRailContent === 'rail'" class="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-hidden py-2">
             <button
               type="button"
-              class="btn btn-ghost btn-sm btn-square h-8 min-h-8 w-8 shrink-0 px-0"
+              class="btn btn-ghost btn-md btn-square shrink-0"
               :title="t('fileReader.expandDirectory')"
               :aria-label="t('fileReader.expandDirectory')"
               @click="expandDirectoryTreeFromRail"
@@ -312,7 +312,7 @@
               <div v-if="localFileSystemAvailable" class="mt-3 flex gap-2">
                 <button
                   type="button"
-                  class="btn btn-sm"
+                  class="btn btn-md"
                   :title="directoryFromPath(activeTab.path)"
                   @click.stop="openDirectoryInFileManager(directoryFromPath(activeTab.path))"
                 >
@@ -607,7 +607,7 @@
         <button
           v-if="contextMenuTarget.kind !== 'address'"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="copyContextMenuFilePath"
         >
           {{ t('fileReader.copyFilePath') }}
@@ -615,7 +615,7 @@
         <button
           v-if="localFileSystemAvailable && contextMenuTarget.kind !== 'address'"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="openContextMenuDirectory"
         >
           {{ t('fileReader.openContainingFolder') }}
@@ -623,7 +623,7 @@
         <button
           v-if="localFileSystemAvailable && contextMenuTargetCanOpenInDocumentBrowser"
           type="button"
-          class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+          class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
           @click.stop="openContextMenuInDocumentBrowser"
         >
           {{ t('fileReader.openInDocumentBrowser') }}
@@ -631,7 +631,7 @@
         <template v-if="contextMenuTarget.kind === 'file'">
           <button
             type="button"
-            class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+            class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
             :disabled="!contextMenuTarget.selectedText"
             @click.stop="copyContextMenuSelectedText"
           >
@@ -639,7 +639,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+            class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
             :disabled="!contextMenuTarget.lineReference"
             @click.stop="copyContextMenuLineReference"
           >
@@ -649,14 +649,14 @@
         <template v-else-if="contextMenuTarget.kind === 'address'">
           <button
             type="button"
-            class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+            class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
             @click.stop="openContextMenuShell"
           >
             {{ t('fileReader.openShellHere') }}
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-sm h-8 w-full justify-start px-2 text-sm font-normal"
+            class="btn btn-ghost btn-md w-full justify-start text-sm font-normal"
             @click.stop="openContextMenuDirectory"
           >
             {{ t('fileReader.openContainingFolder') }}

@@ -36,15 +36,15 @@
       <div class="shrink-0 flex items-center justify-between border-t border-base-300 pt-2">
         <span class="text-sm opacity-70">{{ pageText }}</span>
         <div class="join">
-          <button class="btn btn-sm join-item" :disabled="memoryPage <= 1" @click="$emit('prevPage')">{{ prevPageText }}</button>
-          <button class="btn btn-sm join-item" :disabled="memoryPage >= memoryPageCount" @click="$emit('nextPage')">{{ nextPageText }}</button>
+          <button class="btn btn-md join-item" :disabled="memoryPage <= 1" @click="$emit('prevPage')">{{ prevPageText }}</button>
+          <button class="btn btn-md join-item" :disabled="memoryPage >= memoryPageCount" @click="$emit('nextPage')">{{ nextPageText }}</button>
         </div>
       </div>
     </div>
     <div class="modal-action mt-2 shrink-0">
-      <button class="btn btn-sm btn-ghost" @click="$emit('exportMemories')">{{ exportText }}</button>
-      <button class="btn btn-sm btn-ghost" @click="$emit('triggerImport')">{{ importText }}</button>
-      <button class="btn btn-sm" @click="$emit('close')">{{ closeText }}</button>
+      <button class="btn btn-md btn-ghost" @click="$emit('exportMemories')">{{ exportText }}</button>
+      <button class="btn btn-md btn-ghost" @click="$emit('triggerImport')">{{ importText }}</button>
+      <button class="btn btn-md" @click="$emit('close')">{{ closeText }}</button>
     </div>
   </div>
 </template>

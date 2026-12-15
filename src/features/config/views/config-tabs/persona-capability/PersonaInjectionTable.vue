@@ -175,10 +175,10 @@
           {{ t("config.persona.injection.systemRulesDisableMessage") }}
         </p>
         <div class="modal-action">
-          <button class="btn btn-sm min-h-[2.25rem]" type="button" @click="cancelDisableSystemRules">
+          <button class="btn btn-md" type="button" @click="cancelDisableSystemRules">
             {{ t("common.cancel") }}
           </button>
-          <button class="btn btn-sm min-h-[2.25rem] btn-warning" type="button" @click="confirmDisableSystemRules">
+          <button class="btn btn-md btn-warning" type="button" @click="confirmDisableSystemRules">
             {{ t("config.persona.injection.systemRulesDisableConfirm") }}
           </button>
         </div>

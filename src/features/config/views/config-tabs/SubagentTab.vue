@@ -1,11 +1,11 @@
 <template>
-  <SettingsPageShell area="team" :entry-count="subagents.length" :breadcrumb="subagentBreadcrumb">
+  <SettingsPageShell area="team" :breadcrumb="subagentBreadcrumb">
     <template #actions>
       <div class="flex shrink-0 items-center gap-1.5 sm:gap-2">
         <!-- 放弃修改：回到上次保存的草稿 -->
         <button
           v-if="personaDirty"
-          class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+          class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
           type="button"
           :disabled="personaSaving"
           :title="t('config.persona.restoreDraft')"
@@ -16,7 +16,7 @@
         </button>
 
         <button
-          class="btn btn-sm btn-ghost gap-1.5 px-3"
+          class="btn btn-md btn-ghost gap-1.5"
           :class="personaDirty ? 'btn-primary shadow-sm' : 'bg-base-100'"
           type="button"
           :disabled="!personaDirty || personaSaving"

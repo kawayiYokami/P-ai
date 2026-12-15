@@ -19,9 +19,9 @@ import AppWindowHeader from "./AppWindowHeader.vue";
 /**
  * 守卫：窗口按钮是 Windows 的样式，不是 daisyUI 的圆角胶囊。
  *
- * 这里钉的都是会「悄悄退回原样」的东西：46px 定宽、贴满标题栏、零圆角、零内边距、
- * 三颗零间距贴住右上角、关闭键 #e81123 底白字。任何一条掉回 `btn btn-ghost btn-sm`，
- * 表现就是右上角又变成三颗红色圆角胶囊，且不会报错。
+ * 这里钉的都是会「悄悄退回原样」的东西：46px 定宽、贴满标题栏、零圆角、
+ * 三颗零间距贴住右上角、关闭键 #e81123 底白字。任何一条掉回普通的
+ * `btn btn-ghost btn-md`（不带 46px 定宽与零圆角），表现就是右上角又变成三颗圆角胶囊，且不会报错。
  * 第二套模板（overlay，设置窗口用）与 chat 那一套必须同时成立——两处曾各写一份。
  */
 
@@ -79,8 +79,8 @@ function expectWindowsControl(button: HTMLElement, label: string) {
   expect(classes, `${label}必须是 46px 定宽`).toContain(WINDOW_WIDTH_CLASS);
   expect(classes, `${label}必须满高贴住标题栏`).toContain("h-full");
   expect(classes, `${label}必须保底 40px 标题栏高度`).toContain("min-h-10");
+  expect(classes, `${label}必须用标准按钮档位`).toContain("btn-md");
   expect(classes, `${label}不能留圆角`).toContain("rounded-none");
-  expect(classes, `${label}不能有左右内边距`).toContain("px-0");
   expect(classes, `${label}宽度不能被 flex 压扁`).toContain("shrink-0");
 }
 
@@ -89,7 +89,7 @@ afterEach(() => {
 });
 
 describe("标题栏窗口按钮（chat 视图）", () => {
-  it("三颗都是 46×40、零圆角、零内边距", () => {
+  it("三颗都是 46×40、零圆角、图标居中", () => {
     const header = mountHeader();
     const buttons = header.windowButtons();
     expect(buttons).toHaveLength(3);
@@ -177,9 +177,8 @@ describe("标题栏窗口按钮（chat 视图）", () => {
     expect(iconButtons.length).toBeGreaterThan(0);
     for (const button of iconButtons) {
       const classes = Array.from(button.classList);
-      expect(classes, "工具按钮 32px 宽").toContain("w-8");
-      expect(classes, "工具按钮 32px 高").toContain("h-8");
-      expect(classes, "内边距清零").toContain("px-0");
+      expect(classes, "工具按钮走 btn-md 档位").toContain("btn-md");
+      expect(classes, "工具按钮为正方形档").toContain("btn-square");
     }
     header.unmount();
   });

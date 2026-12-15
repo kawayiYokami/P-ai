@@ -11,7 +11,7 @@
       <button
         type="button"
         data-usage-ring-trigger
-        class="btn btn-sm btn-ghost btn-square h-7 min-h-7 w-7"
+        class="btn btn-md btn-ghost btn-square"
         :title="t('chat.contextUsageTitle', { percent: normalizedChatUsagePercent })"
         @click="toggle"
       >
@@ -66,7 +66,7 @@
             v-if="!externalAgentSession"
             type="button"
             data-preview-prompt
-            class="btn btn-sm btn-ghost btn-square"
+            class="btn btn-md btn-ghost btn-square"
             :title="t('chat.contextUsagePreviewPrompt')"
             :aria-label="t('chat.contextUsagePreviewPrompt')"
             @click="close(); openPromptPreview()"
@@ -76,7 +76,7 @@
           <button
             v-if="externalAgentSession"
             type="button"
-            class="btn btn-sm gap-1 ml-auto"
+            class="btn btn-md gap-1 ml-auto"
             :disabled="clearContextDisabled || clearing"
             :title="t('chat.contextClearTitle')"
             @click="close(); handleClearExternalContext()"
@@ -88,7 +88,7 @@
           <button
             v-if="!externalAgentSession"
             type="button"
-            class="btn btn-sm gap-1"
+            class="btn btn-md gap-1"
             @click="close(); emit('trim-conversation')"
           >
             <AppIcon name="arrow-shrink" class="h-3.5 w-3.5" />

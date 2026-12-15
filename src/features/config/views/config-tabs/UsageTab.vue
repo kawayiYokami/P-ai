@@ -4,7 +4,7 @@
       <div>
         <div class="text-sm font-semibold">{{ t("config.usage.pageTitle") }}</div>
       </div>
-      <button class="btn btn-sm bg-base-100 shrink-0" :disabled="loading" @click="refreshOverview">
+      <button class="btn btn-md bg-base-100 shrink-0" :disabled="loading" @click="refreshOverview">
         <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': loading }" />
         <span>{{ t("common.refresh") }}</span>
       </button>
@@ -113,7 +113,7 @@
                 <label
                   v-for="option in conversationFilterOptions"
                   :key="option.value"
-                  class="btn btn-sm join-item border-base-300"
+                  class="btn btn-md join-item border-base-300"
                   :class="conversationFilter === option.value ? 'btn-primary' : 'bg-base-200 text-base-content hover:bg-base-300'"
                 >
                   <input
@@ -177,7 +177,7 @@
             </div>
             <div class="join">
               <button
-                class="btn btn-sm join-item"
+                class="btn btn-md join-item"
                 type="button"
                 :disabled="conversationPage <= 1"
                 @click="conversationPage -= 1"
@@ -185,7 +185,7 @@
                 {{ t("config.usage.previousPage") }}
               </button>
               <button
-                class="btn btn-sm join-item"
+                class="btn btn-md join-item"
                 type="button"
                 :disabled="conversationPage >= conversationPageCount"
                 @click="conversationPage += 1"

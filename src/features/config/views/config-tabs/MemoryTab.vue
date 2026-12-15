@@ -25,12 +25,12 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-sm">{{ t('config.memory.embeddingModel') }}</span>
             <div class="flex flex-wrap justify-end gap-2">
-              <button class="btn btn-sm" :disabled="embeddingTesting || !embeddingApiConfigId" @click="testEmbeddingProvider">
+              <button class="btn btn-md" :disabled="embeddingTesting || !embeddingApiConfigId" @click="testEmbeddingProvider">
                 <span v-if="embeddingTesting" class="loading loading-spinner loading-xs"></span>
                 {{ embeddingTesting ? t('config.memory.testing') : t('config.memory.testEmbedding') }}
               </button>
               <button
-                class="btn btn-sm btn-primary"
+                class="btn btn-md btn-primary"
                 :disabled="loading || syncLocked || (!!embeddingApiConfigId && !embeddingReadyToSave)"
                 @click="saveEmbeddingBinding"
               >
@@ -52,12 +52,12 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-sm">{{ t('config.memory.rerankModel') }}</span>
             <div class="flex flex-wrap justify-end gap-2">
-              <button class="btn btn-sm" :disabled="rerankTesting || !rerankApiConfigId" @click="testRerankProvider">
+              <button class="btn btn-md" :disabled="rerankTesting || !rerankApiConfigId" @click="testRerankProvider">
                 <span v-if="rerankTesting" class="loading loading-spinner loading-xs"></span>
                 {{ rerankTesting ? t('config.memory.testing') : t('config.memory.testRerank') }}
               </button>
               <button
-                class="btn btn-sm"
+                class="btn btn-md"
                 :disabled="loading || syncLocked || (!!rerankApiConfigId && !rerankReadyToSave)"
                 @click="saveRerankBinding"
               >
@@ -76,7 +76,7 @@
 
       <template #group-actions-memory-list>
         <div class="join">
-          <button class="btn btn-sm join-item btn-ghost" :disabled="loading" @click="refreshMemories" :title="t('sidebar.memoryRefresh')">
+          <button class="btn btn-md join-item btn-ghost" :disabled="loading" @click="refreshMemories" :title="t('sidebar.memoryRefresh')">
             <AppIcon name="rotate-cw" class="size-4" />
           </button>
           <MemoryExportCard class="join-item" @exported="handleMemoryExportDone" />
@@ -89,7 +89,7 @@
           <div class="sticky top-0 z-10 space-y-2 bg-base-100/95 py-2 backdrop-blur">
           <div class="flex items-center gap-3">
             <button
-              class="btn btn-sm h-8 w-8 min-h-8 px-0 bg-base-200 hover:bg-base-300 shrink-0"
+              class="btn btn-md btn-ghost btn-square bg-base-200 hover:bg-base-300 shrink-0"
               :disabled="loading"
               :title="memoryViewMode === 'detailed' ? t('sidebar.memoryToggleView') : t('sidebar.memoryToggleViewDetailed')"
               @click="toggleMemoryViewMode"
@@ -98,7 +98,7 @@
               <AppIcon name="list" v-else class="size-4" />
             </button>
             <button
-              class="btn btn-sm h-8 w-8 min-h-8 px-0 bg-base-200 hover:bg-base-300 shrink-0"
+              class="btn btn-md btn-ghost btn-square bg-base-200 hover:bg-base-300 shrink-0"
               :class="{ 'text-primary': filterPanelOpen }"
               :disabled="loading"
               :title="t('sidebar.memoryFilter')"
@@ -118,7 +118,7 @@
               <div class="indicator">
                 <span v-if="isSearchMode" class="indicator-item badge badge-secondary badge-sm">{{ t('sidebar.memoryResultBadge') }}</span>
                 <button
-                  class="btn btn-sm join-item"
+                  class="btn btn-md join-item"
                   :class="searchQuery ? 'btn-primary' : 'bg-base-200'"
                   :disabled="loading || !searchQuery"
                   @click="searchMemories"
@@ -129,7 +129,7 @@
             </div>
             <div v-if="sortedMemories.length > 0" class="flex shrink-0 items-center gap-2">
               <button
-                class="btn btn-sm bg-base-200 hover:bg-base-300"
+                class="btn btn-md bg-base-200 hover:bg-base-300"
                 :disabled="memoryPage <= 1"
                 @click="memoryPage--"
               >
@@ -139,7 +139,7 @@
                 {{ memoryPage }} / {{ memoryPageCount }}
               </div>
               <button
-                class="btn btn-sm bg-base-200 hover:bg-base-300"
+                class="btn btn-md bg-base-200 hover:bg-base-300"
                 :disabled="memoryPage >= memoryPageCount"
                 @click="memoryPage++"
               >
@@ -183,7 +183,7 @@
           <div class="flex items-center gap-2">
             <button
               v-if="isSearchMode"
-              class="btn btn-sm bg-base-200"
+              class="btn btn-md bg-base-200"
               :disabled="loading"
               @click="clearSearch"
             >
@@ -248,7 +248,7 @@
                             <span v-if="showMemoryTags && !memory.tags.length" class="opacity-40 text-xs">{{ t('config.memory.noTags') }}</span>
                           </span>
                           <button
-                            class="btn btn-sm h-8 w-8 min-h-8 px-0 btn-ghost"
+                            class="btn btn-md btn-square btn-ghost"
                             @click="deleteMemory(memory.id)"
                           >
                             <AppIcon name="trash" class="size-4" />

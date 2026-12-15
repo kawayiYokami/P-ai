@@ -2,7 +2,7 @@
   <div class="flex shrink-0 items-center">
     <button
       type="button"
-      class="btn btn-ghost btn-sm btn-square"
+      class="btn btn-ghost btn-md btn-square"
       :disabled="!canGoBack"
       :title="t('chat.rightPanelNav.back')"
       :aria-label="t('chat.rightPanelNav.back')"
@@ -12,7 +12,7 @@
     </button>
     <button
       type="button"
-      class="btn btn-ghost btn-sm btn-square"
+      class="btn btn-ghost btn-md btn-square"
       :title="t('chat.homePanel.title')"
       :aria-label="t('chat.homePanel.title')"
       @click.stop="emit('selectHome')"

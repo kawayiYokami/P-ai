@@ -1,7 +1,7 @@
 <template>
   <div class="contents">
     <button
-      class="btn btn-sm btn-ghost"
+      class="btn btn-md btn-ghost"
       :disabled="loading"
       :title="t('config.memory.importCardTitle')"
       @click="openDialog"
@@ -31,7 +31,7 @@
 
         <div class="mt-4 rounded-box border border-base-300 bg-base-200/40 p-4 space-y-3">
           <div class="flex flex-wrap items-center gap-2">
-            <button class="btn btn-sm btn-primary" :disabled="loading" @click="triggerFilePicker">
+            <button class="btn btn-md btn-primary" :disabled="loading" @click="triggerFilePicker">
               {{ t("config.memory.selectImportFile") }}
             </button>
             <div v-if="fileName" class="text-sm opacity-70 break-all">{{ fileName }}</div>

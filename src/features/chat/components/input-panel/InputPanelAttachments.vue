@@ -47,7 +47,7 @@
             <span class="text-xs">{{ file.fileName }}</span>
             <button
               v-if="!file.pending"
-              class="btn btn-ghost btn-sm btn-square"
+              class="btn btn-ghost btn-md btn-square"
               @pointerdown.prevent
               @mousedown.prevent
               @click="$emit('removeFile', idx)"

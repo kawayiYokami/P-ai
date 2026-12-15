@@ -27,7 +27,7 @@
           ref="menuButtonRef"
           type="button"
           tabindex="0"
-          class="btn btn-ghost btn-sm btn-circle h-8 min-h-8 w-8 shrink-0 px-0"
+          class="btn btn-ghost btn-md btn-circle shrink-0"
           :title="t('chat.conversationMenu.title')"
           @mousedown="updateMenuPlacement"
         >
@@ -233,7 +233,7 @@
             <HoverTip :text="t('chat.teamMember.listHint')">
               <button
                 type="button"
-                class="btn btn-ghost btn-sm btn-circle h-8 min-h-8 w-8 shrink-0 px-0"
+                class="btn btn-ghost btn-md btn-circle shrink-0"
                 data-team-entry-trigger
                 :aria-label="t('chat.teamMember.listHint')"
                 @click="toggle"

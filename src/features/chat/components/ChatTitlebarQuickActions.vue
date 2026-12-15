@@ -14,7 +14,7 @@
     <!-- 文件夹管理器：右面板的文件视图，不是系统资源管理器 -->
     <button
       type="button"
-      class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
+      class="btn btn-ghost btn-md btn-square"
       :class="filesPanelActive ? 'bg-base-300 text-primary' : ''"
       :title="t('chat.titlebarQuickActions.fileManager')"
       @click.stop="emit('openFiles')"
@@ -25,7 +25,7 @@
     <!-- 浏览器视图：和文件夹管理器一样，是右面板自己的视图入口 -->
     <button
       type="button"
-      class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
+      class="btn btn-ghost btn-md btn-square"
       :class="browserPanelActive ? 'bg-base-300 text-primary' : ''"
       :title="t('chat.browserPreview.title')"
       @click.stop="emit('openBrowser')"
@@ -36,7 +36,7 @@
     <button
       v-if="showTeam"
       type="button"
-      class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0"
+      class="btn btn-ghost btn-md btn-square"
       :class="teamPanelActive ? 'bg-base-300 text-primary' : ''"
       :title="t('chat.teamMember.blockTitle')"
       @click.stop="emit('openTeam')"
@@ -54,10 +54,10 @@
       placement="bottom"
     >
       <template #trigger="{ toggle }">
-        <div class="inline-flex items-center">
+        <div class="join">
           <button
             type="button"
-            class="btn btn-ghost btn-sm h-8 w-8 min-h-8 rounded-r-none px-0"
+            class="btn btn-ghost btn-md btn-square join-item"
             :title="t('chat.titlebarQuickActions.openTarget', { target: currentDirectoryOpenTarget.label })"
             :disabled="!canOpen"
             @click.stop="openWithTarget"
@@ -82,7 +82,7 @@
           </button>
           <button
             type="button"
-            class="btn btn-ghost btn-sm h-8 min-h-8 w-5 min-w-5 rounded-l-none px-0"
+            class="btn btn-ghost btn-md join-item"
             :title="t('chat.titlebarQuickActions.switchTarget')"
             :disabled="directoryOpenTargetsLoading"
             @click.stop="toggle"

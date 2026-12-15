@@ -7,7 +7,7 @@
           v-for="preset in widthPresets"
           :key="preset.key"
           type="button"
-          class="join-item btn btn-sm"
+          class="join-item btn btn-md"
           :class="activeWidth === preset.key ? 'btn-active' : ''"
           @click="activeWidth = preset.key"
         >

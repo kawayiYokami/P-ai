@@ -66,7 +66,7 @@
               v-if="event.source === 'user' && event.queueMode !== 'guided'"
               data-queue-recall
               type="button"
-              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content/60 hover:bg-error/10 hover:text-error"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap border border-transparent bg-transparent text-base-content/60 hover:bg-error/10 hover:text-error"
               :title="t('chat.queue.recallToInput')"
               :aria-label="t('chat.queue.recall')"
               @pointerdown.prevent
@@ -80,7 +80,7 @@
               v-if="event.source === 'user' && !event.held && event.queueMode === 'normal'"
               data-queue-hold
               type="button"
-              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content hover:bg-base-content/5 hover:text-base-content"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap border border-transparent bg-transparent text-base-content hover:bg-base-content/5 hover:text-base-content"
               :title="t('chat.queue.hold')"
               :aria-label="t('chat.queue.hold')"
               @pointerdown.prevent
@@ -94,7 +94,7 @@
               v-if="event.source === 'user' && event.held"
               data-queue-play
               type="button"
-              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg border border-transparent bg-transparent text-base-content hover:bg-primary/10 hover:text-primary"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap border border-transparent bg-transparent text-base-content hover:bg-primary/10 hover:text-primary"
               :title="t('chat.queue.releaseHold')"
               :aria-label="t('chat.queue.queued')"
               @pointerdown.prevent
@@ -108,7 +108,7 @@
               v-if="event.source === 'user'"
               data-queue-guide
               type="button"
-              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap rounded-lg transition-colors"
+              class="btn btn-xs shrink-0 gap-1 whitespace-nowrap transition-colors"
               :class="guideButtonClass(event)"
               :title="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"
               :aria-label="event.queueMode === 'guided' ? t('chat.queue.guiding') : t('chat.queue.guide')"

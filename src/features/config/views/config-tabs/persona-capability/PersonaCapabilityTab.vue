@@ -90,7 +90,7 @@
           </div>
           <button
             type="button"
-            class="btn btn-sm min-h-[2rem] btn-ghost gap-1.5"
+            class="btn btn-md btn-ghost gap-1.5"
             @click="triggerPersonaMemoryImport"
           >
             <AppIcon name="upload" class="h-4 w-4" />
@@ -128,7 +128,7 @@
       </div>
       <div v-if="!privateMemoryCounting && privateMemoryCount > 0" class="mt-3">
         <button
-          class="btn btn-sm min-h-[2.25rem] btn-warning"
+          class="btn btn-md btn-warning"
           :disabled="privateMemoryExporting || privateMemoryExported"
           @click="exportPrivateMemoriesBeforeDisable"
         >
@@ -136,9 +136,9 @@
         </button>
       </div>
       <div class="modal-action">
-        <button class="btn btn-sm min-h-[2.25rem]" :disabled="privateMemoryCounting || privateMemoryExporting || privateMemorySwitching" @click="cancelDisablePrivateMemory">{{ t('common.cancel') }}</button>
+        <button class="btn btn-md" :disabled="privateMemoryCounting || privateMemoryExporting || privateMemorySwitching" @click="cancelDisablePrivateMemory">{{ t('common.cancel') }}</button>
         <button
-          class="btn btn-sm min-h-[2.25rem] btn-primary"
+          class="btn btn-md btn-primary"
           :disabled="privateMemoryCounting || privateMemoryExporting || privateMemorySwitching || (privateMemoryCount > 0 && !privateMemoryExported)"
           @click="confirmDisablePrivateMemory"
         >

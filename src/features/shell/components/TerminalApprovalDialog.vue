@@ -223,14 +223,14 @@ watch(terminalApprovalPatchBlocks, clampTerminalApprovalPatchIndex);
       </div>
       <div class="modal-action justify-center">
         <button
-          class="btn btn-sm btn-warning text-warning-content min-w-24"
+          class="btn btn-md btn-warning text-warning-content"
           :disabled="resolving"
           @click="handleClose"
         >
           {{ t("terminalApproval.deny") }}
         </button>
         <button
-          class="btn btn-sm btn-primary text-primary-content min-w-24"
+          class="btn btn-md btn-primary text-primary-content"
           :disabled="resolving"
           @click="handleApprove"
         >

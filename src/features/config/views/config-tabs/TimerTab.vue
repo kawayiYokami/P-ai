@@ -11,7 +11,7 @@
     <ConfigTemplate :model-value="{}" :groups="timerTemplateGroups">
       <template #group-actions-timer-list>
         <div class="flex items-center gap-2">
-          <button class="btn btn-sm bg-base-100" :disabled="listLoading" @click="loadTimers()">
+          <button class="btn btn-md bg-base-100" :disabled="listLoading" @click="loadTimers()">
             <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': listLoading }" />
             {{ t("common.refresh") }}
           </button>
@@ -66,9 +66,9 @@
 
           <div v-if="totalPages > 1" class="flex justify-center border-t border-base-300 px-3 py-2">
             <div class="join">
-              <button class="btn btn-sm join-item" :disabled="page <= 1" @click="page -= 1">‹</button>
-              <button class="btn btn-sm join-item btn-active">{{ page }} / {{ totalPages }}</button>
-              <button class="btn btn-sm join-item" :disabled="page >= totalPages" @click="page += 1">›</button>
+              <button class="btn btn-md join-item" :disabled="page <= 1" @click="page -= 1">‹</button>
+              <button class="btn btn-md join-item btn-active">{{ page }} / {{ totalPages }}</button>
+              <button class="btn btn-md join-item" :disabled="page >= totalPages" @click="page += 1">›</button>
             </div>
           </div>
         </div>

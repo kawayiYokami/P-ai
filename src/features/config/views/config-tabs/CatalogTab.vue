@@ -2,7 +2,7 @@
   <SettingsPageShell :tab="kind" :tabs="catalogTabs" @update:tab="switchKind">
     <template #actions>
       <button
-        class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+        class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
         type="button"
         :disabled="loading"
         :title="t('config.catalog.refresh')"
@@ -37,7 +37,7 @@
           />
           <AppIcon name="search" class="absolute left-2.5 top-2.5 h-4 w-4 text-base-content/45 pointer-events-none" />
         </div>
-        <button class="btn btn-sm min-h-[2.25rem] btn-primary px-4" type="button" :disabled="loading" @click="runSearch">
+        <button class="btn btn-md btn-primary" type="button" :disabled="loading" @click="runSearch">
           {{ t("config.catalog.search") }}
         </button>
       </div>
@@ -88,11 +88,11 @@
 
       <!-- 分页；来源不提供总数时整块隐藏 -->
       <div v-if="entries.length > 0 && !hidePager" class="flex items-center justify-center gap-3 pt-1">
-        <button class="btn btn-sm bg-base-100" type="button" :disabled="page <= 1 || loading" @click="gotoPage(page - 1)">
+        <button class="btn btn-md bg-base-100" type="button" :disabled="page <= 1 || loading" @click="gotoPage(page - 1)">
           {{ t("config.catalog.prev") }}
         </button>
         <span class="text-xs opacity-60 font-mono">{{ t("config.catalog.page", { page }) }}</span>
-        <button class="btn btn-sm bg-base-100" type="button" :disabled="!hasNext || loading" @click="gotoPage(page + 1)">
+        <button class="btn btn-md bg-base-100" type="button" :disabled="!hasNext || loading" @click="gotoPage(page + 1)">
           {{ t("config.catalog.next") }}
         </button>
       </div>
@@ -118,7 +118,7 @@
               <span v-if="detailEntry?.popularity">· {{ formatPopularity(detailEntry.popularity) }}</span>
             </div>
           </div>
-          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0 shrink-0" type="button" @click="closeDetail">✕</button>
+          <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" @click="closeDetail">✕</button>
         </div>
 
         <OverlayScrollArea scroller-class="max-h-[60vh] p-4">
@@ -186,10 +186,10 @@
         </OverlayScrollArea>
 
         <div class="flex items-center justify-end gap-2 border-t border-base-300 px-4 py-3">
-          <button class="btn btn-sm bg-base-200" type="button" @click="closeDetail">{{ t("common.close") }}</button>
+          <button class="btn btn-md bg-base-200" type="button" @click="closeDetail">{{ t("common.close") }}</button>
           <button
             v-if="detailEntry"
-            class="btn btn-sm btn-primary gap-1.5 px-3.5"
+            class="btn btn-md btn-primary gap-1.5"
             type="button"
             :disabled="!detailEntry.installReady || installingId === entryKey(detailEntry)"
             :title="detailEntry.installReady ? '' : t('config.catalog.notInstallable')"
@@ -212,7 +212,7 @@
             <h3 class="text-sm font-bold truncate">{{ pendingEntry?.name }}</h3>
             <p class="text-caption opacity-60">{{ t("config.catalog.envHint") }}</p>
           </div>
-          <button class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" type="button" @click="closeEnvModal">✕</button>
+          <button class="btn btn-ghost btn-md btn-square" type="button" @click="closeEnvModal">✕</button>
         </div>
         <div class="py-4 space-y-3">
           <div v-for="name in pendingEntry?.requiredEnv || []" :key="name" class="flex flex-col gap-1">
@@ -227,8 +227,8 @@
           <div v-if="envError" class="text-xs text-error">{{ envError }}</div>
         </div>
         <div class="modal-action mt-0 flex justify-end gap-2">
-          <button class="btn btn-sm bg-base-200" type="button" @click="closeEnvModal">{{ t("common.cancel") }}</button>
-          <button class="btn btn-sm btn-primary" type="button" :disabled="!!installingId" @click="confirmEnvInstall">
+          <button class="btn btn-md bg-base-200" type="button" @click="closeEnvModal">{{ t("common.cancel") }}</button>
+          <button class="btn btn-md btn-primary" type="button" :disabled="!!installingId" @click="confirmEnvInstall">
             {{ t("config.catalog.install") }}
           </button>
         </div>

@@ -4,7 +4,7 @@
     <div class="w-full max-w-sm rounded-box border border-base-300 bg-base-100 p-5 shadow-xl">
       <div class="text-base font-semibold">P-ai 设置</div>
       <div class="mt-2 text-sm text-base-content/70">{{ statusText }}</div>
-      <button class="btn btn-sm btn-primary mt-4 w-full" type="button" :disabled="connecting" @click="initialize">
+      <button class="btn btn-md btn-primary mt-4 w-full" type="button" :disabled="connecting" @click="initialize">
         <span v-if="connecting" class="loading loading-spinner loading-xs"></span>
         重试连接
       </button>

@@ -43,8 +43,8 @@ const SAFE = 12;
 // 点阵间距固定，宽度放不下时换行而不是压缩间距；MIN_GAP 只用于判断可用空间是否小到画不下
 const DOT_GAP = 40;
 const MIN_GAP = 28;
-// 与工作条（rounded-full + px-4 py-2.5 + btn-sm 内容 = 54px 高）同一个条：
-// 竖向是「py-2.5 的 11px 留白 + 一行 btn-sm 的 32px 内容区」，横向是 px-4 的 16px 到内容外缘。
+// 与工作条（rounded-full + px-4 py-2.5 + btn-md 内容 = 54px 高）同一个条：
+// 竖向是「py-2.5 的 11px 留白 + 一行 btn-md 的 32px 内容区」，横向是 px-4 的 16px 到内容外缘。
 // 点阵占的是那一行 32px 内容区，点在行内居中，所以上下留白与工作条一致，不是把点当内容直接撑边。
 const PAD_Y = 11;
 const ROW_H = 32;

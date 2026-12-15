@@ -47,7 +47,7 @@
             <button
               v-if="mobileView"
               type="button"
-              class="btn btn-ghost btn-sm btn-square shrink-0"
+              class="btn btn-ghost btn-md btn-square shrink-0"
               :title="t('common.collapse')"
               :aria-label="t('common.collapse')"
               @click="emit('sideConversationListVisibleChange', false)"
@@ -594,7 +594,7 @@
                   <AppIcon name="circle-alert" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {{ t("chat.timelineJumpHint") }}
                 </span>
-                <button type="button" class="btn btn-sm gap-1" @click="closeTimelinePanel">
+                <button type="button" class="btn btn-md gap-1" @click="closeTimelinePanel">
                   <AppIcon name="arrow-left" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {{ t("chat.timelinePanelBack") }}
                 </button>
@@ -669,7 +669,7 @@
                       <button
                         v-if="chatStorageRepairAvailable"
                         type="button"
-                        class="btn btn-ghost btn-sm gap-1 text-error hover:bg-error/15"
+                        class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
                         :disabled="chatStorageRepairing"
                         @click="void repairChatStorage()"
                       >
@@ -678,7 +678,7 @@
                       </button>
                       <button
                         type="button"
-                        class="btn btn-ghost btn-sm gap-1 text-error hover:bg-error/15"
+                        class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
                         @click="void copyStatusText(chatStatusBanner.text)"
                       >
                         <AppIcon name="copy" class="h-3.5 w-3.5" />
@@ -686,7 +686,7 @@
                       </button>
                       <button
                         type="button"
-                        class="btn btn-ghost btn-sm gap-1 text-error hover:bg-error/15"
+                        class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
                         @click="dismissChatErrorBanner"
                       >
                         <AppIcon name="close" class="h-3.5 w-3.5" />
@@ -743,7 +743,7 @@
                 <div class="flex shrink-0 items-center justify-between gap-2 sm:justify-end">
                   <button
                     type="button"
-                    class="btn btn-sm btn-primary gap-2"
+                    class="btn btn-md btn-primary gap-2"
                     :disabled="conversationInteractionBusy || !repairRecipientSelectedOption"
                     @click="handleRebindConversationRecipient"
                   >
@@ -752,7 +752,7 @@
                   </button>
                   <button
                     type="button"
-                    class="btn btn-sm btn-error btn-outline gap-2"
+                    class="btn btn-md btn-error btn-outline gap-2"
                     :disabled="conversationInteractionBusy"
                     @click="handleConversationDelete(activeConversationId)"
                   >
@@ -1003,7 +1003,7 @@
             <button
               v-if="mobileView"
               type="button"
-              class="btn btn-ghost btn-sm btn-square shrink-0"
+              class="btn btn-ghost btn-md btn-square shrink-0"
               :title="t('common.collapse')"
               :aria-label="t('common.collapse')"
               @click="emit('toolReviewPanelOpenChange', false)"
@@ -1053,7 +1053,7 @@
               <button
                 v-else
                 type="button"
-                class="btn btn-ghost btn-sm btn-circle"
+                class="btn btn-ghost btn-md btn-circle"
                 :title="t('chat.sideChat.create')"
                 @click="emit('openSideChatNewPage')"
               >
@@ -1063,7 +1063,7 @@
             <template v-if="chatRightPanelMode === 'reader'" #actions>
               <button
                 type="button"
-                class="btn btn-sm btn-square shrink-0"
+                class="btn btn-md btn-square shrink-0"
                 :class="readerFilesPanelOpen ? 'bg-base-300 text-primary border-base-300 shadow-sm' : 'btn-ghost'"
                 :disabled="!readerDirectoryTreeRoot && !readerDirectoryToggleTargetPath"
                 :title="t('fileReader.filesTab')"
@@ -1073,7 +1073,7 @@
               </button>
               <button
                 type="button"
-                class="btn btn-sm btn-square shrink-0"
+                class="btn btn-md btn-square shrink-0"
                 :class="readerGitPanelOpen ? 'bg-base-300 text-primary border-base-300 shadow-sm' : 'btn-ghost'"
                 :disabled="!readerDirectoryTreeRoot && !readerDirectoryToggleTargetPath && !readerGitPanelWorkspacePath"
                 :title="t('fileReader.gitTab')"
@@ -1088,7 +1088,7 @@
               </span>
               <button
                 type="button"
-                class="btn btn-ghost btn-sm btn-square shrink-0"
+                class="btn btn-ghost btn-md btn-square shrink-0"
                 :title="t('chat.kanban.refresh')"
                 :aria-label="t('chat.kanban.refresh')"
                 :disabled="kanbanLoading"
@@ -2853,7 +2853,7 @@ const TURN_VIEWPORT_HEIGHT_RATIO = 0.92;
 
 /**
  * 滚动区底部固定留白，用来避让悬浮操作区。
- * 贴底时压在下沿的是工作条（btn-sm 32px）与时间线/回到底部竖列，操作区底边距视口底还有 8px，
+ * 贴底时压在下沿的是工作条（btn-md 32px）与时间线/回到底部竖列，操作区底边距视口底还有 8px，
  * 合计约 40px；再留 8px 余量，让最后一条消息与按钮之间不是零距离。
  */
 const CHAT_SCROLL_BOTTOM_RESERVE_PX = 48;

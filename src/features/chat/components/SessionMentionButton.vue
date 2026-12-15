@@ -4,7 +4,7 @@
     ref="buttonRef"
     v-bind="attrs"
     type="button"
-    class="btn btn-sm btn-ghost btn-circle shrink-0"
+    class="btn btn-md btn-ghost btn-circle shrink-0"
     :title="t('chat.toolbar.personaList')"
     @click="togglePopup"
   >

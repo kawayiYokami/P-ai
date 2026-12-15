@@ -83,7 +83,7 @@
             <span v-if="timeLabel(selectedTurn.createdAt).timeLabel">{{ timeLabel(selectedTurn.createdAt).timeLabel }}</span>
           </div>
         </div>
-        <button type="button" class="btn btn-ghost btn-sm h-8 min-h-8 w-8 min-w-8 p-0" @click="closeTurnDialog">×</button>
+        <button type="button" class="btn btn-ghost btn-md btn-square" @click="closeTurnDialog">×</button>
       </div>
 
       <div v-if="selectedTurn" class="space-y-3">

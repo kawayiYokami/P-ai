@@ -5,7 +5,7 @@ import {
   type TimelineAlignRect,
 } from "./session-top-column-offset";
 
-/** 下排操作条里的时间线按钮：btn-sm btn-circle，高 2rem */
+/** 下排操作条里的时间线按钮：btn-md btn-circle，高 2rem */
 function target(right: number, bottom: number, size = 32): TimelineAlignRect {
   return { right, top: bottom - size, bottom };
 }

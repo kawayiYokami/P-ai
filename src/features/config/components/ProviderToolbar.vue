@@ -1,7 +1,7 @@
 <template>
   <div class="flex items-center gap-2">
     <button
-      class="btn btn-sm btn-square btn-ghost shrink-0"
+      class="btn btn-md btn-square btn-ghost shrink-0"
       type="button"
       :title="props.addTitle"
       @click="emit('add')"
@@ -9,7 +9,7 @@
       <AppIcon name="plus" class="h-4 w-4" />
     </button>
     <button
-      class="btn btn-sm btn-square btn-error shrink-0"
+      class="btn btn-md btn-square btn-error shrink-0"
       type="button"
       :title="props.removeTitle"
       :disabled="props.removeDisabled"
@@ -29,7 +29,7 @@
       </option>
     </select>
     <button
-      class="btn btn-sm btn-square btn-ghost shrink-0"
+      class="btn btn-md btn-square btn-ghost shrink-0"
       type="button"
       :title="props.restoreTitle"
       :disabled="props.restoreDisabled"
@@ -38,7 +38,7 @@
       <AppIcon name="rotate-ccw" class="h-4 w-4" />
     </button>
     <button
-      class="btn btn-sm btn-square"
+      class="btn btn-md btn-square"
       :class="props.dirty ? 'btn-primary' : 'btn-ghost'"
       type="button"
       :title="props.saveTitle"

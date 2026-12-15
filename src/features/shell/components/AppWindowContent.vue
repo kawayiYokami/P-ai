@@ -341,14 +341,14 @@
                 ></div>
                 <button
                   type="button"
-                  class="btn btn-lg btn-primary z-10 h-16 w-full max-w-80 rounded-2xl text-base shadow-lg"
+                  class="btn btn-lg btn-primary z-10 h-16 w-full max-w-80 text-base shadow-lg"
                   @click="createSideChatConversation?.(true)"
                 >
                   {{ t('chat.sideChat.newPageInContext', { persona: selectedPersonaName }) }}
                 </button>
                 <button
                   type="button"
-                  class="btn btn-lg z-10 h-16 w-full max-w-80 rounded-2xl border-base-300 bg-base-100 text-base shadow-lg hover:bg-base-200"
+                  class="btn btn-lg z-10 h-16 w-full max-w-80 border-base-300 bg-base-100 text-base shadow-lg hover:bg-base-200"
                   @click="createSideChatConversation?.(false)"
                 >
                   {{ t('chat.sideChat.newPageBlank', { persona: selectedPersonaName }) }}

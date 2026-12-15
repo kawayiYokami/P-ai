@@ -1,7 +1,7 @@
 <template>
   <div class="contents">
     <button
-      class="btn btn-sm btn-ghost"
+      class="btn btn-md btn-ghost"
       :disabled="loading"
       :title="t('config.memory.exportCardTitle')"
       @click="openDialog"
@@ -26,7 +26,7 @@
             <div class="text-sm font-medium">
               {{ t("config.memory.exportDetected", { count: preview?.totalCount ?? 0 }) }}
             </div>
-            <button class="btn btn-sm btn-ghost" :disabled="loading" @click="loadPreview">
+            <button class="btn btn-md btn-ghost" :disabled="loading" @click="loadPreview">
               {{ t("config.memory.refreshExportScopes") }}
             </button>
           </div>

@@ -6,7 +6,7 @@
         {{ summaryText }}
       </span>
       <button
-        class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+        class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
         type="button"
         :disabled="scanning || locked"
         :title="t('config.persona.external.rescan')"
@@ -28,7 +28,7 @@
         <AppIcon name="alert-triangle" class="mt-0.5 h-4 w-4 shrink-0" />
         <span class="break-words">{{ t("config.persona.external.scanFailed", { message: error }) }}</span>
       </div>
-      <button class="btn btn-sm mt-3" type="button" :disabled="scanning || locked" @click="emit('rescan')">
+      <button class="btn btn-md mt-3" type="button" :disabled="scanning || locked" @click="emit('rescan')">
         {{ t("config.persona.external.retry") }}
       </button>
     </div>

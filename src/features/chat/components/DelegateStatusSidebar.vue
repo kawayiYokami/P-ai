@@ -34,12 +34,12 @@
           <button
             v-if="isDelegateRunning(delegate.status)"
             type="button"
-            class="btn btn-sm btn-error btn-outline gap-1.5 font-normal"
+            class="btn btn-md btn-error btn-outline gap-1.5 font-normal"
             @click="emit('abortDelegate', delegate)"
           >{{ t('chat.delegateStatus.abort') }}</button>
           <button
             type="button"
-            class="btn btn-sm gap-1.5 border-base-300 bg-base-100 font-normal hover:bg-base-100"
+            class="btn btn-md gap-1.5 border-base-300 bg-base-100 font-normal hover:bg-base-100"
             @click="openDetailWithTimeline(delegate)"
           >{{ t('chat.delegateStatus.viewDetail') }}</button>
         </div>
@@ -50,7 +50,7 @@
     <div class="modal-box flex max-h-[80vh] max-w-2xl flex-col overflow-hidden p-0">
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-5 py-3">
         <div class="min-w-0 truncate text-sm font-semibold text-base-content">{{ detailDialogTitle }}</div>
-        <button type="button" class="btn btn-ghost btn-sm gap-1 shrink-0" @click="closeDetailDialog"><span class="text-base leading-none">×</span><span>关闭</span></button>
+        <button type="button" class="btn btn-ghost btn-md gap-1 shrink-0" @click="closeDetailDialog"><span class="text-base leading-none">×</span><span>关闭</span></button>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto bg-base-200 px-5 py-4">
         <DelegateScheduleTimeline

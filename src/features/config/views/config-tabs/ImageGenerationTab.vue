@@ -15,7 +15,7 @@
 
       <ConfigCard :title="t('config.api.modelCards')">
         <template #actions>
-          <button class="btn btn-sm" type="button" :title="t('config.imageGeneration.addModel')" @click="addModel">
+          <button class="btn btn-md" type="button" :title="t('config.imageGeneration.addModel')" @click="addModel">
             <AppIcon name="plus" class="h-4 w-4" />
             <span>{{ t("config.imageGeneration.addModel") }}</span>
           </button>
@@ -25,7 +25,7 @@
             <article v-for="(model, index) in selectedProvider.models" :key="index" class="py-3">
               <div class="flex items-center justify-between gap-3">
                 <div class="min-w-0 flex-1 truncate text-base font-semibold">{{ model.name || model.model }}</div>
-                <button class="btn btn-square btn-ghost btn-sm text-error" type="button" :title="t('common.delete')" @click="removeModel(index)">
+                <button class="btn btn-square btn-ghost btn-md text-error" type="button" :title="t('common.delete')" @click="removeModel(index)">
                   <AppIcon name="trash" class="h-4 w-4" />
                 </button>
               </div>
@@ -37,12 +37,12 @@
                 <span class="text-sm font-medium">{{ t("config.api.model") }}</span>
                   <div class="join w-full">
                     <input v-model="model.model" class="input input-bordered input-sm join-item flex-1 font-mono" :placeholder="model.name" @focus="beginImageModelEdit(index)" @blur="syncImageModelIdentifier(model, index)" @keydown.enter.prevent="syncImageModelIdentifier(model, index)" />
-                    <button class="btn btn-sm join-item bg-base-300" type="button" @click="toggleImageModelPicker(index)"><AppIcon name="chevron-down" class="size-4" /></button>
+                    <button class="btn btn-md join-item bg-base-300" type="button" @click="toggleImageModelPicker(index)"><AppIcon name="chevron-down" class="size-4" /></button>
                   </div>
                   <div v-if="activeImageModelPickerIndex === index" class="rounded-box border border-base-300 bg-base-200/50 p-3">
                     <input v-model="imageModelSearch" class="input input-bordered input-sm mb-2 w-full" :placeholder="t('config.api.searchModel')" />
                     <div class="max-h-48 overflow-auto">
-                      <button v-for="option in filteredImageModelOptions" :key="`${index}-${option}`" class="btn btn-ghost btn-sm mb-1 mr-1" type="button" @click="selectImageModel(index, option)">{{ option }}</button>
+                      <button v-for="option in filteredImageModelOptions" :key="`${index}-${option}`" class="btn btn-ghost btn-md mb-1 mr-1" type="button" @click="selectImageModel(index, option)">{{ option }}</button>
                       <div v-if="filteredImageModelOptions.length === 0" class="px-2 py-3 text-sm opacity-50">{{ t("config.api.noModelFound") }}</div>
                     </div>
                   </div>
@@ -252,7 +252,7 @@
       <div class="card-body items-center justify-center text-center text-sm text-base-content/55">
         <ImageIcon class="h-10 w-10 opacity-35" />
         <p>{{ t("config.imageGeneration.selectOrAddProvider") }}</p>
-        <button class="btn btn-sm btn-primary mt-2 gap-1.5" type="button" @click="addProvider">
+        <button class="btn btn-md btn-primary mt-2 gap-1.5" type="button" @click="addProvider">
           <AppIcon name="plus" class="h-4 w-4" />
           <span>{{ t("config.imageGeneration.addProvider") }}</span>
         </button>

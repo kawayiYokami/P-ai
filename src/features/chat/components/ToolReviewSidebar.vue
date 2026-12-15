@@ -116,7 +116,7 @@
       <div class="flex items-center justify-center gap-3">
         <button
           type="button"
-          class="btn btn-sm bg-base-100 text-xs hover:bg-base-100"
+          class="btn btn-md bg-base-100 text-xs hover:bg-base-100"
           :title="diffFlowRef?.allCollapsed ? t('chat.toolReview.expandAll') : t('chat.toolReview.collapseAll')"
           @click="diffFlowRef?.toggleAll()"
         >
@@ -125,7 +125,7 @@
         <div class="join">
           <button
             type="button"
-            class="join-item btn btn-sm bg-base-100 hover:bg-base-100"
+            class="join-item btn btn-md bg-base-100 hover:bg-base-100"
             :disabled="!previousBatch"
             @click="previousBatch && emit('selectBatch', previousBatch.batchKey)"
           >
@@ -133,14 +133,14 @@
           </button>
           <button
             type="button"
-            class="join-item btn btn-sm bg-base-100 hover:bg-base-100"
+            class="join-item btn btn-md bg-base-100 hover:bg-base-100"
             @click.prevent
           >
             {{ t("chat.toolReview.pageLabel", { current: currentBatchIndex + 1, total: props.batches.length }) }}
           </button>
           <button
             type="button"
-            class="join-item btn btn-sm bg-base-100 hover:bg-base-100"
+            class="join-item btn btn-md bg-base-100 hover:bg-base-100"
             :disabled="!nextBatch"
             @click="nextBatch && emit('selectBatch', nextBatch.batchKey)"
           >
@@ -156,7 +156,7 @@
     <div class="modal-box flex max-h-[80vh] max-w-2xl flex-col overflow-hidden p-0">
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-5 py-3">
         <div class="min-w-0 truncate text-sm font-semibold text-base-content">{{ delegateResultTitle }}</div>
-        <button type="button" class="btn btn-ghost btn-sm gap-1 shrink-0" @click="closeDelegateResultDialog"><span class="text-base leading-none">×</span><span>关闭</span></button>
+        <button type="button" class="btn btn-ghost btn-md gap-1 shrink-0" @click="closeDelegateResultDialog"><span class="text-base leading-none">×</span><span>关闭</span></button>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto bg-base-200 px-5 py-4">
         <DelegateScheduleTimeline

@@ -1,7 +1,7 @@
 <template>
   <ConfigTemplate :model-value="templateValues" :groups="templateGroups">
     <template #group-actions-network-access>
-      <button class="btn btn-sm bg-base-100 shrink-0" :disabled="loading" :title="t('common.refresh')" @click="refreshInfo">
+      <button class="btn btn-md bg-base-100 shrink-0" :disabled="loading" :title="t('common.refresh')" @click="refreshInfo">
         <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': loading }" />
         <span>{{ t("common.refresh") }}</span>
       </button>
@@ -37,7 +37,7 @@
           />
         </label>
         <button
-          class="btn btn-sm btn-primary shrink-0"
+          class="btn btn-md btn-primary shrink-0"
           :disabled="!settingsDirty || props.savingConfig"
           @click="saveSettings"
         >
@@ -53,7 +53,7 @@
           <div class="text-sm">{{ t("config.networkAccess.localLink") }}</div>
           <div class="mt-1 break-all font-mono text-xs text-base-content/70">{{ localUrlText }}</div>
         </div>
-        <button class="btn btn-sm btn-primary shrink-0" :disabled="!webInfo?.localUrl || !webInfo?.enabled" @click="openLocalUrl">
+        <button class="btn btn-md btn-primary shrink-0" :disabled="!webInfo?.localUrl || !webInfo?.enabled" @click="openLocalUrl">
           <AppIcon name="external-link" class="h-4 w-4" />
           {{ t("config.networkAccess.open") }}
         </button>
@@ -73,13 +73,13 @@
           />
         </label>
         <div class="flex shrink-0 items-center gap-1">
-          <button class="btn btn-sm btn-ghost" :disabled="!networkAccessEnabled" :title="t('config.networkAccess.regeneratePassword')" @click="regeneratePassword">
+          <button class="btn btn-md btn-ghost" :disabled="!networkAccessEnabled" :title="t('config.networkAccess.regeneratePassword')" @click="regeneratePassword">
             <AppIcon name="key-round" class="h-4 w-4" />
           </button>
-          <button class="btn btn-sm btn-ghost" :disabled="!passwordInput || !webInfo?.enabled" @click="copyText(passwordInput)">
+          <button class="btn btn-md btn-ghost" :disabled="!passwordInput || !webInfo?.enabled" @click="copyText(passwordInput)">
             <AppIcon name="copy" class="h-4 w-4" />
           </button>
-          <button class="btn btn-sm btn-primary" :disabled="!settingsDirty || props.savingConfig" :title="t('common.save')" @click="saveSettings">
+          <button class="btn btn-md btn-primary" :disabled="!settingsDirty || props.savingConfig" :title="t('common.save')" @click="saveSettings">
             <AppIcon name="save" class="h-4 w-4" />
           </button>
         </div>
@@ -90,7 +90,7 @@
       <div class="grid min-w-0 gap-2">
         <div class="flex items-center justify-between gap-4">
           <div class="text-sm">{{ t("config.networkAccess.remoteLinks") }}</div>
-          <button class="btn btn-sm btn-ghost shrink-0" :disabled="remoteUrls.length === 0 || !webInfo?.enabled" @click="copyText(remoteUrls.join('\n'))">
+          <button class="btn btn-md btn-ghost shrink-0" :disabled="remoteUrls.length === 0 || !webInfo?.enabled" @click="copyText(remoteUrls.join('\n'))">
             <AppIcon name="copy" class="h-4 w-4" />
           </button>
         </div>

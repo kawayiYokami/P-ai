@@ -30,7 +30,7 @@
       @deleted="open = false"
     />
 
-    <button type="button" class="btn btn-sm btn-primary" @click="show(active)">
+    <button type="button" class="btn btn-md btn-primary" @click="show(active)">
       重新打开弹窗
     </button>
   </div>

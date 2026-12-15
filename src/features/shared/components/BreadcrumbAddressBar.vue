@@ -39,7 +39,7 @@
         @keydown.esc.prevent="cancelEdit"
         @blur="onInputBlur"
       />
-      <button type="button" class="btn btn-sm join-item" :disabled="!editValue.trim()" @click="submitEdit">
+      <button type="button" class="btn btn-md join-item" :disabled="!editValue.trim()" @click="submitEdit">
         前往
       </button>
     </div>

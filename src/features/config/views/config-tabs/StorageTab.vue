@@ -10,7 +10,7 @@
         </div>
       </div>
       <button
-        class="btn btn-sm bg-base-100 shrink-0"
+        class="btn btn-md bg-base-100 shrink-0"
         :disabled="storageLoading || !!cleanupBusyKind"
         @click="refreshStorageOverview"
       >
@@ -151,7 +151,7 @@
                 class="min-w-0 grow"
                 :placeholder="t('config.migration.passwordPlaceholder')"
               />
-              <button type="button" class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="showExportPassword = !showExportPassword">
+              <button type="button" class="btn btn-ghost btn-md btn-square" @click="showExportPassword = !showExportPassword">
                 <AppIcon name="eye-off" v-if="showExportPassword" class="size-4" />
                 <AppIcon name="eye" v-else class="size-4" />
               </button>
@@ -207,7 +207,7 @@
                 class="min-w-0 grow"
                 :placeholder="t('config.migration.decryptPasswordPlaceholder')"
               />
-              <button type="button" class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" @click="showImportPassword = !showImportPassword">
+              <button type="button" class="btn btn-ghost btn-md btn-square" @click="showImportPassword = !showImportPassword">
                 <AppIcon name="eye-off" v-if="showImportPassword" class="size-4" />
                 <AppIcon name="eye" v-else class="size-4" />
               </button>

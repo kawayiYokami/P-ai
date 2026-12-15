@@ -5,7 +5,7 @@
     <!-- 右：当前组件 + 效果 -->
     <div class="drawer-content">
       <div class="flex items-center gap-2 border-b border-base-content/10 px-6 py-2 lg:hidden">
-        <label for="gallery-drawer" class="btn btn-ghost btn-sm drawer-button">选组件</label>
+        <label for="gallery-drawer" class="btn btn-ghost btn-md drawer-button">选组件</label>
         <span class="truncate text-sm font-medium">{{ currentEntry?.title }}</span>
       </div>
       <div class="px-6 pb-16 pt-6">

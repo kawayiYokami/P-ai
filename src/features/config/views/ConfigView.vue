@@ -91,7 +91,7 @@
       </OverlayScrollArea>
       <div class="border-t border-base-300/60 p-2 shrink-0">
         <button
-          class="btn btn-ghost btn-sm w-full justify-start gap-2 text-base-content hover:text-base-content"
+          class="btn btn-ghost btn-md w-full justify-start gap-2 text-base-content hover:text-base-content"
           type="button"
           :title="t('config.welcome.simpleSetupTitle')"
           @click="emit('update:simpleSetupMode', true)"
@@ -165,7 +165,7 @@
         </OverlayScrollArea>
         <div class="border-t border-base-300/60 p-2 shrink-0">
           <button
-            class="btn btn-ghost btn-sm w-full justify-start gap-2 text-base-content hover:text-base-content"
+            class="btn btn-ghost btn-md w-full justify-start gap-2 text-base-content hover:text-base-content"
             type="button"
             :title="t('config.welcome.simpleSetupTitle')"
             @click="configDrawerOpen = false; emit('update:simpleSetupMode', true)"
@@ -180,7 +180,7 @@
     <div class="pai-config-pane flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-base-200">
       <div class="flex shrink-0 items-center gap-2 border-b border-base-300 bg-base-100/80 px-3 py-2 md:hidden">
         <button
-          class="btn btn-square btn-ghost btn-sm"
+          class="btn btn-square btn-ghost btn-md"
           aria-label="打开设置导航"
           title="打开设置导航"
           @click="configDrawerOpen = true"
@@ -445,14 +445,14 @@
           <div class="text-sm opacity-70 break-all">{{ avatarEditorName }}</div>
         </div>
         <div class="mt-3 flex gap-2">
-          <button class="btn btn-sm" :disabled="!avatarEditorTargetId || avatarSaving" @click="openAvatarPickerForEditor">{{ t("config.persona.uploadAvatar") }}</button>
-          <button class="btn btn-sm btn-ghost" :disabled="!avatarEditorTargetHasAvatar || avatarSaving" @click="clearAvatarFromEditor">{{ t("config.persona.clearAvatar") }}</button>
+          <button class="btn btn-md" :disabled="!avatarEditorTargetId || avatarSaving" @click="openAvatarPickerForEditor">{{ t("config.persona.uploadAvatar") }}</button>
+          <button class="btn btn-md btn-ghost" :disabled="!avatarEditorTargetHasAvatar || avatarSaving" @click="clearAvatarFromEditor">{{ t("config.persona.clearAvatar") }}</button>
         </div>
         <div class="mt-2 text-xs opacity-60">{{ t("config.persona.pasteImageHint") }}</div>
         <div v-if="cropError || avatarError" class="mt-2 text-sm text-error break-all">{{ cropError || avatarError }}</div>
       </div>
       <div class="modal-action mt-2">
-        <button class="btn btn-sm btn-ghost" @click="closeAvatarEditor">{{ t("common.close") }}</button>
+        <button class="btn btn-md btn-ghost" @click="closeAvatarEditor">{{ t("common.close") }}</button>
       </div>
     </div>
     <form method="dialog" class="modal-backdrop">

@@ -8,7 +8,7 @@
         </div>
         <button
           type="button"
-          class="btn btn-sm btn-ghost"
+          class="btn btn-md btn-ghost"
           @click="closeChangesDialog"
         >
           {{ t("chat.toolReview.closeChanges") }}

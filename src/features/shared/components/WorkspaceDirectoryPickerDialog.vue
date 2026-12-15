@@ -163,9 +163,9 @@
       </div>
 
       <div class="flex shrink-0 items-center justify-end gap-2 border-t border-base-300 px-4 py-3">
-        <button class="btn btn-sm btn-ghost" type="button" @click="onDialogClose">{{ t('chat.directoryPicker.cancel') }}</button>
+        <button class="btn btn-md btn-ghost" type="button" @click="onDialogClose">{{ t('chat.directoryPicker.cancel') }}</button>
         <button
-          class="btn btn-sm btn-primary"
+          class="btn btn-md btn-primary"
           type="button"
           :disabled="!canConfirm"
           @click="onConfirm"

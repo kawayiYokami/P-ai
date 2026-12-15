@@ -1,5 +1,5 @@
 <template>
-  <SettingsPageShell area="models" :entry-count="activeTopTab==='imageGeneration'?filteredImageProviders.length:activeTopTab==='searchEngines'?undefined:filteredScopedProviders.length"
+  <SettingsPageShell area="models"
     :breadcrumb="apiBreadcrumb"
     :tab="headerTab"
     :tabs="headerTabs"
@@ -12,7 +12,7 @@
       >
         <button
           v-if="searchEnginesDirty"
-          class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+          class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
           type="button"
           :disabled="props.savingConfig"
           :title="t('config.api.restoreProviderDraft')"
@@ -22,7 +22,7 @@
           <span>{{ t("config.api.restoreProviderDraft") }}</span>
         </button>
         <button
-          class="btn btn-sm btn-ghost gap-1.5 px-3"
+          class="btn btn-md btn-ghost gap-1.5"
           :class="searchEnginesDirty ? 'btn-primary' : 'bg-base-100'"
           type="button"
           :disabled="!searchEnginesDirty || props.savingConfig"
@@ -42,7 +42,7 @@
         <template v-if="activeTopTab !== 'imageGeneration'">
               <button
                 v-if="currentProviderDirty"
-                class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+                class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
                 type="button"
                 :disabled="props.savingConfig"
                 :title="t('config.api.restoreProviderDraft')"
@@ -52,7 +52,7 @@
                 <span>{{ t("config.api.restoreProviderDraft") }}</span>
               </button>
               <button
-                class="btn btn-sm btn-ghost gap-1.5 px-3"
+                class="btn btn-md btn-ghost gap-1.5"
                 :class="currentProviderDirty ? 'btn-primary' : 'bg-base-100'"
                 type="button"
                 :disabled="!currentProviderDirty || props.savingConfig"
@@ -64,7 +64,7 @@
                 <span>{{ props.savingConfig ? t("config.api.saving") : t("common.save") }}</span>
               </button>
               <button
-                class="btn btn-sm btn-ghost text-error gap-1.5 px-2.5"
+                class="btn btn-md btn-ghost text-error gap-1.5"
                 type="button"
                 :disabled="scopedProviderList.length <= 1"
                 :title="t('config.api.removeProvider')"
@@ -77,7 +77,7 @@
             <template v-else>
               <button
                 v-if="imageToolbarDirty"
-                class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+                class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
                 type="button"
                 :disabled="imageToolbarSaving"
                 @click="restoreImageProviderConfig"
@@ -86,7 +86,7 @@
                 <span>{{ t("common.reset") }}</span>
               </button>
               <button
-                class="btn btn-sm btn-ghost gap-1.5 px-3"
+                class="btn btn-md btn-ghost gap-1.5"
                 :class="imageToolbarDirty ? 'btn-primary' : 'bg-base-100'"
                 type="button"
                 :disabled="!imageToolbarDirty || imageToolbarSaving"
@@ -97,7 +97,7 @@
                 <span>{{ imageToolbarSaving ? t("config.api.saving") : t("common.save") }}</span>
               </button>
               <button
-                class="btn btn-sm btn-ghost text-error gap-1.5 px-2.5"
+                class="btn btn-md btn-ghost text-error gap-1.5"
                 type="button"
                 :disabled="imageToolbarRemoveDisabled"
                 @click="removeImageProvider"
@@ -117,7 +117,7 @@
           <label class="grid min-w-0 gap-2">
             <div class="flex items-center gap-2">
               <div class="text-sm">{{ field.label }}</div>
-              <button class="btn btn-sm bg-base-200 min-h-[2rem]" type="button" @click="baseUrlHelperOpen = !baseUrlHelperOpen">
+              <button class="btn btn-md bg-base-200" type="button" @click="baseUrlHelperOpen = !baseUrlHelperOpen">
                 <AppIcon name="wand-sparkles" class="h-3 w-3" />
                 <span>{{ t("config.api.linkHelper") }}</span>
               </button>
@@ -139,12 +139,12 @@
               </div>
               <div class="flex flex-wrap gap-1">
                 <div v-for="preset in filteredProviderPresets" :key="preset.id" class="join rounded-btn shadow-sm">
-                  <button class="btn btn-sm join-item"
+                  <button class="btn btn-md join-item"
                     :class="selectedPresetId === preset.id ? 'btn-primary' : 'bg-base-100'" type="button"
                     @click="applyGeneratedBaseUrl(preset.id)">
                     {{ preset.name }}
                   </button>
-                  <button class="btn btn-sm btn-neutral join-item" type="button" @click="openProviderSite(preset)">
+                  <button class="btn btn-md btn-neutral join-item" type="button" @click="openProviderSite(preset)">
                     <AppIcon name="external-link" class="h-3 w-3" />
                   </button>
                 </div>
@@ -200,14 +200,14 @@
               {{ modelDisplayLabel(selectedProvider, m) }}
             </option>
           </select>
-          <button class="btn btn-sm" type="button"
+          <button class="btn btn-md" type="button"
             :class="connectionTestFirstKeyRunning ? 'loading' : 'bg-base-200'"
             :disabled="connectionTestFirstKeyRunning || connectionTestAllKeysRunning"
             @click="runConnectionTestFirstKey">
             <span v-if="connectionTestFirstKeyRunning" class="loading loading-spinner loading-xs"></span>
             {{ t("config.api.testFirstKey") }}
           </button>
-          <button class="btn btn-sm" type="button"
+          <button class="btn btn-md" type="button"
             :class="connectionTestAllKeysRunning ? 'loading' : 'bg-base-200'"
             :disabled="connectionTestFirstKeyRunning || connectionTestAllKeysRunning"
             @click="runConnectionTestAllKeys">
@@ -219,12 +219,12 @@
 
       <ConfigCard v-if="!selectedProviderIsCodex" :title="t('config.api.modelCards')">
         <template #actions>
-          <button class="btn btn-sm" type="button" :class="{ loading: props.refreshingModels }"
+          <button class="btn btn-md" type="button" :class="{ loading: props.refreshingModels }"
             :disabled="props.refreshingModels" @click="emit('refreshModels', selectedProvider)">
             <AppIcon name="refresh-cw" class="size-4" />
             <span>{{ t("config.api.refreshModels") }}</span>
           </button>
-          <button class="btn btn-sm" type="button" @click="addModelCard">
+          <button class="btn btn-md" type="button" @click="addModelCard">
             <AppIcon name="plus" class="size-4" />
             <span>{{ t("config.api.addModel") }}</span>
           </button>

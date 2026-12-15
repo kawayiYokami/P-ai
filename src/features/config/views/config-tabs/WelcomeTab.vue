@@ -23,7 +23,7 @@
 
       <div class="flex-1" />
 
-      <button class="btn btn-sm btn-primary" type="button" @click="emit('start-chat')">
+      <button class="btn btn-md btn-primary" type="button" @click="emit('start-chat')">
         <AppIcon name="message-square" class="size-4" />
         {{ t("window.startChat") }}
       </button>
@@ -49,7 +49,7 @@
           </p>
           <div class="flex justify-end pt-1">
             <button
-              class="btn btn-sm btn-primary gap-1.5"
+              class="btn btn-md btn-primary gap-1.5"
               type="button"
               @click="emit('jump', 'api')"
             >
@@ -77,7 +77,7 @@
           </p>
           <div class="flex justify-end pt-1">
             <button
-              class="btn btn-sm btn-ghost bg-base-200 hover:bg-base-300 gap-1.5"
+              class="btn btn-md btn-ghost bg-base-200 hover:bg-base-300 gap-1.5"
               type="button"
               @click="emit('open-quick-setup')"
             >

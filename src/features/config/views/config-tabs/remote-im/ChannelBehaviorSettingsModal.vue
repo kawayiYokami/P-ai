@@ -1,7 +1,7 @@
 <template>
   <button
     type="button"
-    class="btn btn-sm btn-ghost gap-1.5 px-2.5 text-base-content/70 hover:text-base-content"
+    class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
     :title="t('config.remoteIm.channelBehaviorSettings')"
     :disabled="!channel"
     @click="openModal"
@@ -22,7 +22,7 @@
             <h3 class="font-semibold">{{ t('config.remoteIm.channelBehaviorSettings') }}</h3>
             <p class="mt-1 text-xs text-base-content/60">{{ t('config.remoteIm.channelBehaviorSettingsHint') }}</p>
           </div>
-          <button type="button" class="btn btn-ghost btn-sm h-8 w-8 min-h-8 px-0" :title="t('common.close')" @click="closeModal">×</button>
+          <button type="button" class="btn btn-ghost btn-md btn-square" :title="t('common.close')" @click="closeModal">×</button>
         </header>
 
         <div class="min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-5 py-4 space-y-6">

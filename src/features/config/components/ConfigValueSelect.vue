@@ -165,7 +165,7 @@ const triggerClass = computed(() => {
     // 宽而扁的长条，16px 半径会让两端变成半圆、整块像胶囊。那个 token 是给接近正方形的
     // 控件定的，长条上比例过了。不是漏改，别改回去。
     return [
-      "btn btn-ghost h-8 min-h-8 min-w-0 gap-1 rounded-lg border-0 bg-base-200 px-1.5 font-normal",
+      "btn btn-ghost h-8 min-h-8 min-w-0 gap-1 border-0 bg-base-200 px-1.5 font-normal",
       "transition-colors hover:bg-base-300/60 focus:bg-base-300",
       "disabled:cursor-not-allowed disabled:opacity-50",
     ].join(" ");

@@ -22,7 +22,7 @@
             />
             <button
               type="button"
-              class="btn btn-ghost btn-circle btn-sm h-8 w-8 min-h-8 shrink-0 px-0 text-base-content/55"
+              class="btn btn-ghost btn-circle btn-md shrink-0 text-base-content/55"
               :title="t('common.browse')"
               @click.stop="openMainDirectoryPicker"
             >
@@ -319,7 +319,7 @@
               <button
                 type="button"
                 role="radio"
-                class="join-item btn btn-sm flex-1"
+                class="join-item btn btn-md flex-1"
                 :class="newWorktreeMode === 'base' ? 'btn-primary' : 'bg-base-200 border-base-300'"
                 :aria-checked="newWorktreeMode === 'base'"
                 @click="onNewWorktreeModeChange('base')"
@@ -329,7 +329,7 @@
               <button
                 type="button"
                 role="radio"
-                class="join-item btn btn-sm flex-1"
+                class="join-item btn btn-md flex-1"
                 :class="newWorktreeMode === 'target' ? 'btn-primary' : 'bg-base-200 border-base-300'"
                 :aria-checked="newWorktreeMode === 'target'"
                 @click="onNewWorktreeModeChange('target')"
@@ -349,7 +349,7 @@
                 <template #trigger="{ toggle }">
                   <button
                     type="button"
-                    class="btn btn-sm w-full justify-between font-normal"
+                    class="btn btn-md w-full justify-between font-normal"
                     @click="toggle"
                   >
                     <span class="min-w-0 truncate">{{ newWorktreeBase || "—" }}</span>
@@ -390,10 +390,10 @@
             </div>
           </div>
           <div class="mt-4 flex justify-end gap-2">
-            <button class="btn btn-sm btn-ghost" type="button" :disabled="newWorktreeBusy" @click="newWorktreeOpen = false">
+            <button class="btn btn-md btn-ghost" type="button" :disabled="newWorktreeBusy" @click="newWorktreeOpen = false">
               {{ t("common.cancel") }}
             </button>
-            <button class="btn btn-sm btn-primary" type="button" :disabled="newWorktreeBusy" @click="confirmNewWorktree">
+            <button class="btn btn-md btn-primary" type="button" :disabled="newWorktreeBusy" @click="confirmNewWorktree">
               {{ newWorktreeBusy ? t("common.saving") : t("common.confirm") }}
             </button>
           </div>

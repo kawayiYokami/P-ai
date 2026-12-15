@@ -11,7 +11,7 @@ export const FROST_GLASS = `${FROST_BORDER} bg-base-100/70 backdrop-blur-md back
 export const FROST_SURFACE =
   `${FROST_BORDER} bg-base-100 shadow-none text-base-content/85 hover:border-base-300 hover:text-base-content active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1`;
 
-const FROST_BASE = `btn btn-sm ${FROST_SURFACE}`;
+const FROST_BASE = `btn btn-md ${FROST_SURFACE}`;
 
 // 圆形元素：回到底部、时间线；常态保持不透明 base-100 底，悬停底色取 daisyUI ghost 的同一档
 // （base-content 10%），与工作条里那批 ghost 按钮的悬停观感一致
@@ -24,11 +24,12 @@ export const SESSION_FLOAT_FROST_CIRCLE = `${FROST_BASE} btn-circle shrink-0 hov
 // 时间线仍换 SESSION_GHOST_CIRCLE 走条内 ghost（见 ChatView 的 timelineEntryButtonClass）。
 // shadow-none 是必要的显式覆盖：btn 自带的底色与阴影变量会被它钉住。
 export const SESSION_TIMELINE_CIRCLE =
-  "btn btn-sm btn-circle shrink-0 border border-base-300 bg-base-100 text-base-content shadow-none hover:bg-base-content/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1";
+  "btn btn-md btn-circle shrink-0 border border-base-300 bg-base-100 text-base-content shadow-none hover:bg-base-content/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-1";
 
-// 胶囊元素：工作区、运行监控；不写 shrink-0，窄容器里可收缩截断
-const GHOST_BASE = "btn btn-sm btn-ghost";
-export const SESSION_GHOST_PILL = `${GHOST_BASE} shrink min-w-0 font-normal disabled:cursor-not-allowed disabled:opacity-50`;
+// 胶囊元素：工作区、运行监控；工作条是特殊胶囊 UI，显式 rounded-full，不跟全局 --radius-field。
+// 不写 shrink-0，窄容器里可收缩截断
+const GHOST_BASE = "btn btn-md btn-ghost";
+export const SESSION_GHOST_PILL = `${GHOST_BASE} rounded-full shrink min-w-0 font-normal disabled:cursor-not-allowed disabled:opacity-50`;
 
 // 圆钮落在工作条里时的形态：与条内其他按钮同为 ghost，不画底色与描边
 export const SESSION_GHOST_CIRCLE = `${GHOST_BASE} btn-circle shrink-0`;

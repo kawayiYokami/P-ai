@@ -88,8 +88,8 @@ describe("快捷短语面板", () => {
     expect(SFC_SOURCE).not.toContain("textarea-sm");
     expect(SFC_SOURCE).not.toContain("textarea-xs");
     expect(SFC_SOURCE).toContain("leading-6");
-    // 表单按钮同理：`.btn-sm` 的 --fontsize 是 .75rem，比默认档还小。
-    expect(SFC_SOURCE).not.toContain("btn-primary btn-sm");
+    // 表单按钮同理：不叠尺寸变体，直接跟默认按钮档位走（14px）。
+    expect(SFC_SOURCE).not.toContain("btn-primary btn-md");
     expect(SFC_SOURCE).toContain("btn btn-primary");
   });
 

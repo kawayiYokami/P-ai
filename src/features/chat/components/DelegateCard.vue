@@ -35,7 +35,7 @@
         <button
           v-if="running"
           type="button"
-          class="btn btn-ghost btn-sm h-8 min-h-8 shrink-0 gap-1.5 px-2 font-normal hover:bg-warning hover:text-warning-content"
+          class="btn btn-ghost btn-md shrink-0 gap-1.5 font-normal hover:bg-warning hover:text-warning-content"
           title="打断委托"
           @click.stop="emit('abort')"
         >
