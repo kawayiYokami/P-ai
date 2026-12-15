@@ -142,15 +142,17 @@
         ></div>
       </Transition>
     </Teleport>
-    <div
-      v-if="dropdownOpen && !disabled && effortHintOpen"
-      class="pointer-events-none fixed z-[1400] max-w-56 rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-relaxed text-base-content shadow-lg"
-      :data-theme="teleportTheme"
-      :style="effortHintStyle"
-      role="tooltip"
-    >
-      {{ t("config.api.reasoningEffortHint") }}
-    </div>
+    <Teleport to="body">
+      <div
+        v-if="dropdownOpen && !disabled && effortHintOpen"
+        class="pointer-events-none fixed z-[1400] max-w-56 rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-relaxed text-base-content shadow-lg"
+        :data-theme="teleportTheme"
+        :style="effortHintStyle"
+        role="tooltip"
+      >
+        {{ t("config.api.reasoningEffortHint") }}
+      </div>
+    </Teleport>
   </div>
 </template>
 
