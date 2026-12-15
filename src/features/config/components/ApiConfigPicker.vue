@@ -117,7 +117,7 @@
                 @mouseleave="effortHintOpen = false"
                 @focus="openEffortHint"
                 @blur="effortHintOpen = false"
-                @click.stop="toggleEffortHint"
+                @click.stop="openEffortHint"
               >
                 <AppIcon name="help-circle" class="size-4" />
               </button>
@@ -144,7 +144,7 @@
     </Teleport>
     <div
       v-if="dropdownOpen && !disabled && effortHintOpen"
-      class="pointer-events-none fixed z-[1250] max-w-56 rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-relaxed text-base-content shadow-lg"
+      class="pointer-events-none fixed z-[1400] max-w-56 rounded-lg border border-base-300 bg-base-100 px-2.5 py-1.5 text-xs leading-relaxed text-base-content shadow-lg"
       :data-theme="teleportTheme"
       :style="effortHintStyle"
       role="tooltip"
@@ -453,14 +453,6 @@ function openEffortHint() {
     bottom: `${Math.max(8, window.innerHeight - rect.top + 6)}px`,
   };
   effortHintOpen.value = true;
-}
-
-function toggleEffortHint() {
-  if (effortHintOpen.value) {
-    effortHintOpen.value = false;
-  } else {
-    openEffortHint();
-  }
 }
 
 function syncScrollArea() {
