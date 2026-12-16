@@ -1,4 +1,4 @@
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, type Ref, watch } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref, type Ref, watch } from "vue";
 import { isMobileDevice } from "../../shared/utils/mobile-device";
 import { probeChatScroll } from "./chat-scroll-probe";
 
@@ -46,12 +46,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
   let followAnimTarget: number | null = null;
   let sessionControlPanelHideTimer: ReturnType<typeof setTimeout> | null = null;
   let previewIdleTimer: ReturnType<typeof setTimeout> | null = null;
-
-  // 会话悬浮操作区：工作区 bar、思维链预览 bar、时间线按钮共用同一容器，
-  // 统一锚定在输入框上沿并留 8px（p-2）底部间距，横向跟随容器宽度
-  const sessionFloatDockStyle = computed(() => ({
-    bottom: `${composerReservedHeight.value + 8}px`,
-  }));
 
   function updateJumpToBottomOffset() {
     const composerHeight = composerContainer.value?.offsetHeight ?? 0;
@@ -393,7 +387,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
     userScrollingUp,
     sessionControlPanelVisible,
     scrollIdle,
-    sessionFloatDockStyle,
     onScroll,
     noteWheelScrollIntent,
     noteTouchScrollIntent,

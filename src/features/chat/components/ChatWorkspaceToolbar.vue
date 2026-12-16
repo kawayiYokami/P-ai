@@ -1,7 +1,7 @@
 <template>
   <!--
     条根为胶囊：不透明 base-100 底 + 1px 描边（与下方队列卡同一档观感，不用阴影/磨砂）。
-    与队列卡的间距靠浮层底边定位（输入区高度 +8px，见 use-chat-scroll-layout 的 sessionFloatDockStyle），
+    与队列卡的间距靠底部栈里的 8px 间距（mb-2）排定，见 ChatView 的底部栈与 ChatWorkspaceToolbar，
     两条边框隔 8px，不会贴成双线。
     单行不折行：放不下时先截工作区名与监控细节（见 SessionControlItems/SessionMonitorPill 的 min-w-0），
     菜单/队友/自动推送等圆钮 shrink-0 不缩，保证可点区域完整。

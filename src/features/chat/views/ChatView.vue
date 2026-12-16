@@ -346,16 +346,82 @@
           <FloatingScrollbar ref="chatScrollbarRef" :target="scrollContainer" />
           </div>
         </div>
-        <!-- 会话悬浮操作区：下排工作区 bar（贴底时出现），上排预览条 + 时间线按钮（离底时出现），两排各自动画进出 -->
+        <!-- 底部栈：报错条、会话悬浮操作区、输入区同处一条正常流的纵向栈，谁在上面由布局排定，
+             不再各自绝对定位抢层或互相测高让位 -->
+        <div
+          data-chat-bottom-stack="true"
+          class="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col"
+        >
+        <Transition name="chat-status-banner">
+          <div
+            v-if="chatStatusBanner"
+            class="pointer-events-none flex justify-center px-2 pb-2"
+          >
+            <div
+              class="alert pointer-events-auto w-fit max-w-full px-4 py-2 text-sm shadow-sm"
+              :class="chatStatusBanner.tone === 'error'
+                ? 'alert-error alert-soft'
+                : chatStatusBanner.tone === 'success'
+                  ? 'alert-success alert-soft'
+                : chatStatusBanner.tone === 'info' || chatStatusBanner.text === t('chat.statusCompactingContext')
+                  ? 'alert-info alert-soft'
+                  : 'bg-base-200 text-base-content'"
+            >
+              <div class="flex w-full min-w-0 flex-col gap-2">
+                <div v-if="chatStatusBanner.tone === 'error'" class="flex items-center justify-between gap-2">
+                  <span class="font-bold">{{ requestErrorTitle }}</span>
+                  <div class="flex shrink-0 items-center gap-1">
+                    <button
+                      v-if="chatStorageRepairAvailable"
+                      type="button"
+                      class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
+                      :disabled="chatStorageRepairing"
+                      @click="void repairChatStorage()"
+                    >
+                      <AppIcon name="wrench" class="h-3.5 w-3.5" />
+                      <span>{{ chatStorageRepairing ? t("chat.storageRepairing") : t("chat.storageRepair") }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
+                      @click="void copyStatusText(chatStatusBanner.text)"
+                    >
+                      <AppIcon name="copy" class="h-3.5 w-3.5" />
+                      <span>{{ t("common.copy") }}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
+                      @click="dismissChatErrorBanner"
+                    >
+                      <AppIcon name="close" class="h-3.5 w-3.5" />
+                      <span>{{ t("common.close") }}</span>
+                    </button>
+                  </div>
+                </div>
+                <span
+                  class="block max-h-32 min-w-0 overflow-y-auto whitespace-pre-wrap break-words text-center leading-5"
+                  :class="chatStatusBanner.quiet
+                    ? ''
+                    : chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success'
+                      ? ''
+                      : 'text-base-content/80 pai-shimmer-text pai-reasoning-shimmer'"
+                  :data-shimmer-text="chatStatusBanner.quiet || chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success' ? '' : chatStatusBanner.text"
+                >{{ chatStatusBanner.text }}</span>
+              </div>
+            </div>
+          </div>
+        </Transition>
+        <!-- 会话悬浮操作区：下排工作区 bar（贴底时出现），上排预览条 + 时间线按钮（离底时出现），两排共占同一格互斥淡入淡出。
+             用 grid 同格叠放让浮区有真实高度，报错条按正常流排在它上方，不再互相压层 -->
         <div
           data-session-float-dock="true"
-          class="pointer-events-none absolute inset-x-0 z-30"
-          :style="sessionFloatDockStyle"
+          class="pointer-events-none relative inset-x-0 z-10 mb-2 grid"
         >
         <div
           v-if="supportsFloatingSessionToolbar"
           ref="toolbarContainer"
-          class="absolute inset-x-0 bottom-0 z-20 transition-opacity duration-150 ease-out"
+          class="col-start-1 row-start-1 z-20 self-end transition-opacity duration-150 ease-out"
           :class="sessionToolbarRowVisible
             ? 'pointer-events-auto opacity-100'
             : 'pointer-events-none opacity-0'"
@@ -406,7 +472,7 @@
         <!-- 上排：离底时出现（预览条 + 时间线按钮）。它压在操作条之上（DOM 顺序在后，同 z 即胜出）：
              时间线按钮两排共用一个，贴底时它仍要能点到，不能被操作条盖住 -->
         <div
-          class="pointer-events-none absolute inset-x-0 bottom-0 z-20"
+          class="pointer-events-none col-start-1 row-start-1 z-20 self-end"
         >
         <div class="flex w-full items-end justify-between gap-2 px-4">
           <div class="pointer-events-none min-w-0 flex-1">
@@ -638,7 +704,7 @@
         />
         <div
           ref="composerContainer"
-          class="pointer-events-none absolute inset-x-0 bottom-0 z-20 p-0"
+          class="pointer-events-none relative inset-x-0 z-0 p-0"
         >
           <div class="pointer-events-auto w-full">
           <div
@@ -647,66 +713,6 @@
           >
             <RemoteImContactEnergyDashboard :snapshot="remoteImContactDashboardSnapshot" />
           </div>
-          <Transition name="chat-status-banner">
-            <div
-              v-if="chatStatusBanner"
-              class="pointer-events-none absolute inset-x-0 top-0 z-30 flex -translate-y-full justify-center px-2 pb-2 pt-0"
-            >
-              <div
-                class="alert pointer-events-auto w-fit max-w-full px-4 py-2 text-sm shadow-sm"
-                :class="chatStatusBanner.tone === 'error'
-                  ? 'alert-error alert-soft'
-                  : chatStatusBanner.tone === 'success'
-                    ? 'alert-success alert-soft'
-                  : chatStatusBanner.tone === 'info' || chatStatusBanner.text === t('chat.statusCompactingContext')
-                    ? 'alert-info alert-soft'
-                    : 'bg-base-200 text-base-content'"
-              >
-                <div class="flex w-full min-w-0 flex-col gap-2">
-                  <div v-if="chatStatusBanner.tone === 'error'" class="flex items-center justify-between gap-2">
-                    <span class="font-bold">{{ requestErrorTitle }}</span>
-                    <div class="flex shrink-0 items-center gap-1">
-                      <button
-                        v-if="chatStorageRepairAvailable"
-                        type="button"
-                        class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
-                        :disabled="chatStorageRepairing"
-                        @click="void repairChatStorage()"
-                      >
-                        <AppIcon name="wrench" class="h-3.5 w-3.5" />
-                        <span>{{ chatStorageRepairing ? t("chat.storageRepairing") : t("chat.storageRepair") }}</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
-                        @click="void copyStatusText(chatStatusBanner.text)"
-                      >
-                        <AppIcon name="copy" class="h-3.5 w-3.5" />
-                        <span>{{ t("common.copy") }}</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn-ghost btn-md gap-1 text-error hover:bg-error/15"
-                        @click="dismissChatErrorBanner"
-                      >
-                        <AppIcon name="close" class="h-3.5 w-3.5" />
-                        <span>{{ t("common.close") }}</span>
-                      </button>
-                    </div>
-                  </div>
-                  <span
-                    class="block max-h-32 min-w-0 overflow-y-auto whitespace-pre-wrap break-words text-center leading-5"
-                    :class="chatStatusBanner.quiet
-                      ? ''
-                      : chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success'
-                        ? ''
-                        : 'text-base-content/80 pai-shimmer-text pai-reasoning-shimmer'"
-                    :data-shimmer-text="chatStatusBanner.quiet || chatStatusBanner.tone === 'error' || chatStatusBanner.tone === 'success' ? '' : chatStatusBanner.text"
-                  >{{ chatStatusBanner.text }}</span>
-                </div>
-              </div>
-            </div>
-          </Transition>
           <!-- 提问内容由输入卡内部承载（右下角问题图标切换）；这里不再额外渲染独立面板。 -->
           <div
             v-if="activeConversationRecipientMissing"
@@ -863,6 +869,7 @@
             </template>
           </ChatComposerPanel>
           </div>
+        </div>
         </div>
 
         <ChatImagePreviewDialog
@@ -2823,7 +2830,7 @@ const {
   composerReservedHeight,
   atConversationBottom, userScrollingDown, userScrollingUp,
   followBottom, startFollowBottom, stopFollowBottom,
-  sessionControlPanelVisible, sessionFloatDockStyle, scrollIdle, onScroll,
+  sessionControlPanelVisible, scrollIdle, onScroll,
   noteWheelScrollIntent, noteTouchScrollIntent, noteKeyboardScrollIntent, beginPointerScrollIntent,
   setFollowAnimating, prepareBottomAlignmentLayout,
 } = useChatScrollLayout({
