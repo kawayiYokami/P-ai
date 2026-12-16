@@ -879,10 +879,46 @@ fn terminal_default_workspace_for_conversation_resolved(
         .ok_or_else(|| "No default workspace available".to_string())
 }
 
+/// 会话私有自动化目录：会话主工作区为「完全权限」时单独补进白名单。
+/// 自动化目录位于应用数据目录（`chat/conversations/<id>/automations/`），不在任何
+/// 用户工作区内，仅靠工作区包含判定会被拒绝；审批与只读会话不补，仍按原范围限制。
+/// 目录尚未创建时也可能命中（写工具会顺带建目录），因此走 `terminal_normalize_for_access_check`
+/// 而非要求目录已存在的 canonical 列表。
+fn terminal_append_conversation_automation_workspace(
+    state: &AppState,
+    conversation: &Conversation,
+    workspaces: &mut Vec<TerminalWorkspaceResolved>,
+) {
+    let conversation_id = conversation.id.trim();
+    if conversation_id.is_empty() {
+        return;
+    }
+    let automation_dir = terminal_normalize_for_access_check(&automation_dir_for_conversation(
+        &state.data_path,
+        conversation_id,
+    ));
+    let already_covered = workspaces.iter().any(|workspace| {
+        workspace.access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+            && path_is_within(&workspace.path, &automation_dir)
+    });
+    if already_covered {
+        return;
+    }
+    workspaces.push(TerminalWorkspaceResolved {
+        id: format!("conversation-automations-{conversation_id}"),
+        name: "自动化".to_string(),
+        level: SHELL_WORKSPACE_LEVEL_SECONDARY.to_string(),
+        access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+        built_in: false,
+        path: automation_dir,
+    });
+}
+
 /// 本会话的权限白名单：读、写、执行 cwd、补丁目标统一以它为准，判定口径唯一。
 /// - 工作树模式且已绑定有效工作树：只放行「主工作区/.pai」资产目录与「绑定的工作树」，
 ///   两者都继承会话主工作区的访问级别；
 /// - 其他情况：会话可见的全部 shell 工作区。
+/// - 主工作区为完全权限时，额外放行本会话的私有自动化目录。
 fn terminal_session_permitted_workspaces(
     state: &AppState,
     conversation: Option<&Conversation>,
@@ -897,7 +933,22 @@ fn terminal_session_permitted_workspaces(
             .flatten()
     });
     let Some(worktree) = bound_worktree else {
-        return terminal_allowed_workspaces_for_conversation_canonical(state, conversation);
+        let mut permitted =
+            terminal_allowed_workspaces_for_conversation_canonical(state, conversation)?;
+        let full_access = permitted.iter().any(|workspace| {
+            workspace.level == SHELL_WORKSPACE_LEVEL_MAIN
+                && workspace.access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS
+        });
+        if full_access {
+            if let Some(conversation) = conversation {
+                terminal_append_conversation_automation_workspace(
+                    state,
+                    conversation,
+                    &mut permitted,
+                );
+            }
+        }
+        return Ok(permitted);
     };
     let access = default_workspace.access.clone();
     let worktree_key = normalize_terminal_path_for_compare(&worktree);
@@ -905,7 +956,7 @@ fn terminal_session_permitted_workspaces(
         .file_name()
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_else(|| "worktree".to_string());
-    Ok(vec![
+    let mut workspaces = vec![
         TerminalWorkspaceResolved {
             id: "session-worktree-assets".to_string(),
             name: ".pai".to_string(),
@@ -918,11 +969,21 @@ fn terminal_session_permitted_workspaces(
             id: format!("session-worktree-{worktree_key}"),
             name: worktree_name,
             level: SHELL_WORKSPACE_LEVEL_SECONDARY.to_string(),
-            access,
+            access: access.clone(),
             built_in: false,
             path: worktree,
         },
-    ])
+    ];
+    if access == SHELL_WORKSPACE_ACCESS_FULL_ACCESS {
+        if let Some(conversation) = conversation {
+            terminal_append_conversation_automation_workspace(
+                state,
+                conversation,
+                &mut workspaces,
+            );
+        }
+    }
+    Ok(workspaces)
 }
 
 fn terminal_match_workspace_for_target_in_conversation(
@@ -1955,6 +2016,178 @@ mod terminal_workspace_tests {
 
         assert_eq!(workspace.access, SHELL_WORKSPACE_ACCESS_FULL_ACCESS);
         assert_eq!(workspace.name, "给予本会话最大权限");
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    fn build_automation_test_conversation(
+        conversation_id: &str,
+        project_path: &Path,
+        access: &str,
+    ) -> Conversation {
+        let mut conversation = build_workspace_test_conversation(conversation_id);
+        conversation.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "main-workspace-1".to_string(),
+            name: "项目主目录".to_string(),
+            path: terminal_path_for_user(project_path),
+            level: SHELL_WORKSPACE_LEVEL_MAIN.to_string(),
+            access: access.to_string(),
+            built_in: false,
+        }];
+        conversation
+    }
+
+    #[test]
+    fn conversation_automation_dir_should_be_writable_only_in_full_access() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-automation-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let project_path = temp_root.join("project");
+        let app_data_root = temp_root.join("app-data");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&project_path).expect("create project");
+        std::fs::create_dir_all(&app_data_root).expect("create app data");
+        let mut state = build_test_state(llm_workspace_path.clone());
+        state.data_path = app_data_root.join("config_mark");
+        let mut config = AppConfig::default();
+        config.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "system-workspace".to_string(),
+            name: "系统工作目录".to_string(),
+            path: terminal_path_for_user(&llm_workspace_path),
+            level: SHELL_WORKSPACE_LEVEL_SYSTEM.to_string(),
+            access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+            built_in: true,
+        }];
+        state_write_config_cached(&state, &config).expect("write config");
+
+        let conversation_id = "conv-automation";
+        let automation_file = automation_dir_for_conversation(&state.data_path, conversation_id)
+            .join("automations.json");
+        for (access, expect_allowed) in [
+            (SHELL_WORKSPACE_ACCESS_FULL_ACCESS, true),
+            (SHELL_WORKSPACE_ACCESS_APPROVAL, false),
+            (SHELL_WORKSPACE_ACCESS_READ_ONLY, false),
+        ] {
+            let conversation =
+                build_automation_test_conversation(conversation_id, &project_path, access);
+            let matched = terminal_match_workspace_for_target_in_conversation(
+                &state,
+                Some(&conversation),
+                &automation_file,
+            )
+            .expect("match workspace");
+            assert_eq!(
+                matched.is_some(),
+                expect_allowed,
+                "自动化目录放行必须只在完全权限下生效 access={access}"
+            );
+            if expect_allowed {
+                assert_eq!(
+                    matched.map(|workspace| workspace.access),
+                    Some(SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string())
+                );
+            }
+        }
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn conversation_automation_dir_should_remain_blocked_for_other_conversation() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-automation-scope-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let project_path = temp_root.join("project");
+        let app_data_root = temp_root.join("app-data");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&project_path).expect("create project");
+        std::fs::create_dir_all(&app_data_root).expect("create app data");
+        let mut state = build_test_state(llm_workspace_path.clone());
+        state.data_path = app_data_root.join("config_mark");
+        let mut config = AppConfig::default();
+        config.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "system-workspace".to_string(),
+            name: "系统工作目录".to_string(),
+            path: terminal_path_for_user(&llm_workspace_path),
+            level: SHELL_WORKSPACE_LEVEL_SYSTEM.to_string(),
+            access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+            built_in: true,
+        }];
+        state_write_config_cached(&state, &config).expect("write config");
+        let conversation = build_automation_test_conversation(
+            "conv-own",
+            &project_path,
+            SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+        );
+        let other_automation_file =
+            automation_dir_for_conversation(&state.data_path, "conv-other")
+                .join("automations.json");
+        let matched = terminal_match_workspace_for_target_in_conversation(
+            &state,
+            Some(&conversation),
+            &other_automation_file,
+        )
+        .expect("match workspace");
+        assert!(
+            matched.is_none(),
+            "完全权限只放行本会话自己的自动化目录，不能顺带放行其他会话"
+        );
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn conversation_automation_dir_should_be_writable_in_worktree_full_access() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-automation-worktree-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        let project_path = temp_root.join("project");
+        let worktree_path = temp_root.join("worktree");
+        let app_data_root = temp_root.join("app-data");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        std::fs::create_dir_all(&project_path).expect("create project");
+        std::fs::create_dir_all(&worktree_path).expect("create worktree");
+        std::fs::create_dir_all(&app_data_root).expect("create app data");
+        std::fs::write(worktree_path.join(".git"), "gitdir: ../.git/worktrees/demo\n")
+            .expect("write worktree git file");
+        let mut state = build_test_state(llm_workspace_path.clone());
+        state.data_path = app_data_root.join("config_mark");
+        let mut config = AppConfig::default();
+        config.shell_workspaces = vec![ShellWorkspaceConfig {
+            id: "system-workspace".to_string(),
+            name: "系统工作目录".to_string(),
+            path: terminal_path_for_user(&llm_workspace_path),
+            level: SHELL_WORKSPACE_LEVEL_SYSTEM.to_string(),
+            access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+            built_in: true,
+        }];
+        state_write_config_cached(&state, &config).expect("write config");
+        let mut conversation = build_automation_test_conversation(
+            "conv-worktree",
+            &project_path,
+            SHELL_WORKSPACE_ACCESS_FULL_ACCESS,
+        );
+        conversation.shell_work_mode = SHELL_WORK_MODE_WORKTREE.to_string();
+        conversation.shell_worktree_path = terminal_path_for_user(&worktree_path);
+        let automation_file = automation_dir_for_conversation(&state.data_path, "conv-worktree")
+            .join("automations.json");
+        let matched = terminal_match_workspace_for_target_in_conversation(
+            &state,
+            Some(&conversation),
+            &automation_file,
+        )
+        .expect("match workspace");
+        assert_eq!(
+            matched.map(|workspace| workspace.access),
+            Some(SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string()),
+            "工作树模式也必须按主工作区的完全权限放行自动化目录"
+        );
 
         let _ = std::fs::remove_dir_all(temp_root);
     }
