@@ -347,7 +347,8 @@
           </div>
         </div>
         <!-- 底部栈：报错条、会话悬浮操作区、输入区同处一条正常流的纵向栈，谁在上面由布局排定，
-             不再各自绝对定位抢层或互相测高让位 -->
+             不再各自绝对定位抢层或互相测高让位。悬浮操作区与输入区各自隔离成层叠上下文，
+             靠文档顺序定先后（输入区在后），操作区内部的高 z-index 弹层不会泄漏出来盖住输入区。 -->
         <div
           data-chat-bottom-stack="true"
           class="pointer-events-none absolute inset-x-0 bottom-0 z-30 flex flex-col"
@@ -413,10 +414,11 @@
           </div>
         </Transition>
         <!-- 会话悬浮操作区：下排工作区 bar（贴底时出现），上排预览条 + 时间线按钮（离底时出现），两排共占同一格互斥淡入淡出。
-             用 grid 同格叠放让浮区有真实高度，报错条按正常流排在它上方，不再互相压层 -->
+             用 grid 同格叠放让浮区有真实高度，报错条按正常流排在它上方，不再互相压层。
+             isolate 把操作区内部层级收在本层，整层永远是输入区下面的背景层。 -->
         <div
           data-session-float-dock="true"
-          class="pointer-events-none relative inset-x-0 z-10 mb-2 grid"
+          class="pointer-events-none relative inset-x-0 isolate mb-2 grid"
         >
         <div
           v-if="supportsFloatingSessionToolbar"
@@ -702,9 +704,11 @@
           @update:enabled="autoPushEnabled = $event"
           @update:selected-contact-id="autoPushSelectedContactId = $event"
         />
+        <!-- 输入区整层压在悬浮操作区之上：isolate 把输入区所有弹层收在本层，
+             再用文档顺序（它在操作区之后）整体胜过操作区；不靠更大的 z-index 抢层。 -->
         <div
           ref="composerContainer"
-          class="pointer-events-none relative inset-x-0 z-0 p-0"
+          class="pointer-events-none relative inset-x-0 isolate p-0"
         >
           <div class="pointer-events-auto w-full">
           <div
