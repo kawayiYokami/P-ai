@@ -354,10 +354,9 @@ const modelTree = computed(() => {
           : sortReasoningEffortValues([effortOf(left.item), effortOf(right.item)]);
         return ordered.indexOf(effortOf(left.item)) - ordered.indexOf(effortOf(right.item));
       });
-      if (orderedLeaves.length === 0) return { ...group, leaves: [], hasMultipleEfforts: false };
-      const hasMultipleEfforts = orderedLeaves.length > 1;
+      if (orderedLeaves.length === 0) return { ...group, leaves: [] };
       const activeLeaf = orderedLeaves.find((leaf) => leaf.id === props.modelValue);
-      if (activeLeaf) return { ...group, leaves: orderedLeaves, hasMultipleEfforts };
+      if (activeLeaf) return { ...group, leaves: orderedLeaves };
       const indexEntry = groupIndex.value.get(orderedLeaves[0].id);
       const preview = indexEntry
         ? resolveModelEffortSelection(
@@ -369,7 +368,7 @@ const modelTree = computed(() => {
         )
         : null;
       const previewLeaf = (preview && orderedLeaves.find((leaf) => leaf.id === preview.leafId)) || orderedLeaves[0];
-      return { ...group, leaves: [previewLeaf], hasMultipleEfforts };
+      return { ...group, leaves: [previewLeaf] };
     }),
   }));
 });

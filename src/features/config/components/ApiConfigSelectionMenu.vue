@@ -59,11 +59,6 @@
                     </span>
                   </template>
                   <span v-if="isModelSelected(model)" class="badge badge-xs badge-primary shrink-0">✓</span>
-                  <AppIcon
-                    v-if="model.hasMultipleEfforts || model.leaves.length > 1"
-                    name="chevron-right"
-                    class="size-3 shrink-0 text-base-content/45"
-                  />
                 </button>
               </li>
             </template>
@@ -77,7 +72,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
-import AppIcon from "../../shared/components/AppIcon.vue";
 import type { ApiConfigItem } from "../../../types/app";
 import {
   apiConfigSelectionSummary,
@@ -87,7 +81,7 @@ import {
 } from "../utils/api-config-selection-tree";
 
 export type ApiConfigSelectionMenuProvider = Omit<ApiConfigSelectionProvider, "models"> & {
-  models: Array<ApiConfigSelectionModel & { hasMultipleEfforts?: boolean }>;
+  models: ApiConfigSelectionModel[];
 };
 
 const props = withDefaults(defineProps<{
