@@ -17,68 +17,6 @@
         >
           <AppIcon name="refresh-cw" class="size-4" />
         </button>
-        <DropdownMenuRoot v-if="viewMode === 'archive'">
-          <DropdownMenuTrigger as-child>
-            <button
-              type="button"
-              class="btn btn-ghost btn-md btn-square"
-              :title="t('archives.actions')"
-              :aria-label="t('archives.actions')"
-            >
-              <AppIcon name="more-horizontal" class="size-4" />
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuPortal>
-            <DropdownMenuContent
-              as="ul"
-              :data-theme="teleportTheme"
-              align="end"
-              :side-offset="6"
-              class="menu z-[1300] w-48 rounded-box border border-base-300 bg-base-100 p-1 text-base-content shadow-xl"
-            >
-              <li>
-                <DropdownMenuItem as="button" type="button" @select="handleArchiveMenuImport">
-                  <AppIcon name="import" class="size-4" />
-                  <span>{{ t("archives.importJson") }}</span>
-                </DropdownMenuItem>
-              </li>
-              <li>
-                <DropdownMenuItem
-                  as="button"
-                  type="button"
-                  :disabled="!selectedArchiveId"
-                  @select="handleArchiveMenuUnarchive"
-                >
-                  <AppIcon name="undo" class="size-4" />
-                  <span>{{ t("archives.unarchive") }}</span>
-                </DropdownMenuItem>
-              </li>
-              <DropdownMenuSeparator as="li" class="my-0.5 h-px bg-base-200" />
-              <li>
-                <DropdownMenuItem
-                  as="button"
-                  type="button"
-                  :disabled="!selectedArchiveId"
-                  @select="handleArchiveMenuExportMarkdown"
-                >
-                  <AppIcon name="file-down" class="size-4" />
-                  <span>{{ t("archives.exportMarkdown") }}</span>
-                </DropdownMenuItem>
-              </li>
-              <li>
-                <DropdownMenuItem
-                  as="button"
-                  type="button"
-                  :disabled="!selectedArchiveId"
-                  @select="handleArchiveMenuExportJson"
-                >
-                  <AppIcon name="file-json" class="size-4" />
-                  <span>{{ t("archives.exportJson") }}</span>
-                </DropdownMenuItem>
-              </li>
-            </DropdownMenuContent>
-          </DropdownMenuPortal>
-        </DropdownMenuRoot>
         <button
           type="button"
           class="btn btn-ghost btn-md btn-square text-error"
@@ -412,7 +350,6 @@ import {
   DropdownMenuItem,
   DropdownMenuPortal,
   DropdownMenuRoot,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
   ListboxContent,
   ListboxItem,
@@ -471,7 +408,7 @@ const conversationDataTabs = computed<Array<{ key: ConversationDataViewMode; lab
   { key: "remoteIm", label: t("archives.remoteImMessages") },
 ]);
 
-const viewMode = ref<ConversationDataViewMode>("archive");
+const viewMode = ref<ConversationDataViewMode>("current");
 
 function onConversationDataTabChange(key: string) {
   viewMode.value = key as ConversationDataViewMode;
@@ -529,7 +466,6 @@ const {
   deleteRemoteImContactConversation,
   deleteArchive,
   unarchiveArchive,
-  exportArchive,
   buildArchiveImportPreview,
   importArchivePayload,
 } = useArchivesView({
@@ -892,10 +828,6 @@ function triggerArchiveImport() {
   }
 }
 
-function handleArchiveMenuImport() {
-  triggerArchiveImport();
-}
-
 function moveArchiveToActive(archiveId: string) {
   if (!archiveId) return;
   void unarchiveArchive(archiveId);
@@ -906,18 +838,6 @@ function requestArchiveItemDelete(archiveId: string) {
   requestDeleteConfirm(t("archives.deleteConfirm"), () => {
     void deleteArchive(archiveId);
   });
-}
-
-function handleArchiveMenuUnarchive() {
-  if (selectedArchiveId.value) void unarchiveArchive(selectedArchiveId.value);
-}
-
-function handleArchiveMenuExportMarkdown() {
-  if (selectedArchiveId.value) void exportArchive({ format: "markdown" });
-}
-
-function handleArchiveMenuExportJson() {
-  if (selectedArchiveId.value) void exportArchive({ format: "json" });
 }
 
 function onArchiveImportChange(event: Event) {
