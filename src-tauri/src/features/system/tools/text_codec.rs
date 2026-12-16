@@ -169,6 +169,256 @@ fn decode_text_file_from_path(path: &std::path::Path) -> Result<DecodedTextFile,
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReadTextDecodeTruncationReason {
+    NulByte,
+    InvalidBytes,
+}
+
+impl ReadTextDecodeTruncationReason {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::NulByte => "nul_byte",
+            Self::InvalidBytes => "invalid_bytes",
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct DecodedReadTextFile {
+    decoded: DecodedTextFile,
+    truncation: Option<ReadTextDecodeTruncationReason>,
+}
+
+fn decode_read_text_file_from_path(path: &std::path::Path) -> Result<DecodedReadTextFile, String> {
+    let bytes =
+        std::fs::read(path).map_err(|err| format!("读取文件失败（{}）：{err}", terminal_path_for_user(path)))?;
+    decode_read_text_file_bytes(&bytes).map_err(|err| {
+        format!(
+            "{}：{}",
+            err,
+            terminal_path_for_user(path)
+        )
+    })
+}
+
+/// read 工具专用的宽容解码：
+/// 严格编码链成功时行为不变；有效文本前缀之后遇到 NUL 或坏字节时，在损坏处截断并标记原因。
+/// 共享 `decode_text_file_bytes` 仍保持整份严格语义，供 patch/预览等写链路使用。
+fn decode_read_text_file_bytes(bytes: &[u8]) -> Result<DecodedReadTextFile, String> {
+    if bytes.is_empty() {
+        return Ok(DecodedReadTextFile {
+            decoded: DecodedTextFile {
+                text: String::new(),
+                encoding: encoding_rs::UTF_8,
+                bom: TextFileBom::None,
+                line_ending: TextLineEnding::Lf,
+            },
+            truncation: None,
+        });
+    }
+
+    if bytes.starts_with(&[0xef, 0xbb, 0xbf]) {
+        return decode_read_utf8_bom(&bytes[3..]);
+    }
+    if bytes.starts_with(&[0xff, 0xfe]) {
+        return decode_read_utf16_bom(&bytes[2..], encoding_rs::UTF_16LE, TextFileBom::Utf16Le);
+    }
+    if bytes.starts_with(&[0xfe, 0xff]) {
+        return decode_read_utf16_bom(&bytes[2..], encoding_rs::UTF_16BE, TextFileBom::Utf16Be);
+    }
+
+    let nul_pos = bytes.iter().position(|&byte| byte == 0);
+    let candidate = &bytes[..nul_pos.unwrap_or(bytes.len())];
+    if candidate.is_empty() {
+        return Err("无法识别文本编码，已拒绝按有损方式读取".to_string());
+    }
+    let utf8_valid_prefix = match std::str::from_utf8(candidate) {
+        Ok(_) => None,
+        Err(err) => Some(err.valid_up_to()),
+    };
+    if let Ok(decoded) = decode_text_file_bytes(candidate) {
+        // 没有任何 UTF-8 有效前缀的纯高位字节落到单字节猜测（如 IBM866）时属于乱码兜底，
+        // 不能把「只有坏字节」的未知文件当文本交付。
+        if matches!(utf8_valid_prefix, Some(0)) && decoded.encoding.is_single_byte() {
+            return Err("无法识别文本编码，已拒绝按有损方式读取".to_string());
+        }
+        let prefer_utf8_prefix_truncation = utf8_valid_prefix
+            .map(|valid_up_to| valid_up_to > 0 && decoded.encoding.is_single_byte())
+            .unwrap_or(false);
+        if !prefer_utf8_prefix_truncation {
+            return Ok(DecodedReadTextFile {
+                decoded,
+                truncation: nul_pos.map(|_| ReadTextDecodeTruncationReason::NulByte),
+            });
+        }
+    }
+    if let Some(valid_up_to) = utf8_valid_prefix {
+        if valid_up_to > 0 {
+            let prefix = std::str::from_utf8(&candidate[..valid_up_to])
+                .map_err(|error| format!("UTF-8 前缀校验失败：{error}"))?;
+            let (text, line_ending) = normalize_line_endings(prefix);
+            return Ok(DecodedReadTextFile {
+                decoded: DecodedTextFile {
+                    text,
+                    encoding: encoding_rs::UTF_8,
+                    bom: TextFileBom::None,
+                    line_ending,
+                },
+                truncation: Some(ReadTextDecodeTruncationReason::InvalidBytes),
+            });
+        }
+    }
+    let decoded = decode_longest_readable_text_prefix(candidate)?;
+    Ok(DecodedReadTextFile {
+        decoded,
+        truncation: Some(ReadTextDecodeTruncationReason::InvalidBytes),
+    })
+}
+
+fn decode_read_utf8_bom(rest: &[u8]) -> Result<DecodedReadTextFile, String> {
+    let (prefix_text, truncation) = match std::str::from_utf8(rest) {
+        Ok(text) => match text.find('\0') {
+            Some(index) => (
+                text[..index].to_string(),
+                Some(ReadTextDecodeTruncationReason::NulByte),
+            ),
+            None => (text.to_string(), None),
+        },
+        Err(err) => {
+            let valid = &rest[..err.valid_up_to()];
+            let valid_text =
+                std::str::from_utf8(valid).map_err(|error| format!("UTF-8 前缀校验失败：{error}"))?;
+            match valid_text.find('\0') {
+                Some(index) => (
+                    valid_text[..index].to_string(),
+                    Some(ReadTextDecodeTruncationReason::NulByte),
+                ),
+                None => (
+                    valid_text.to_string(),
+                    Some(ReadTextDecodeTruncationReason::InvalidBytes),
+                ),
+            }
+        }
+    };
+    if truncation.is_some() && prefix_text.is_empty() {
+        return Err("无法识别文本编码，已拒绝按有损方式读取".to_string());
+    }
+    let (text, line_ending) = normalize_line_endings(&prefix_text);
+    Ok(DecodedReadTextFile {
+        decoded: DecodedTextFile {
+            text,
+            encoding: encoding_rs::UTF_8,
+            bom: TextFileBom::Utf8,
+            line_ending,
+        },
+        truncation,
+    })
+}
+
+fn decode_read_utf16_bom(
+    rest: &[u8],
+    encoding: &'static encoding_rs::Encoding,
+    bom: TextFileBom,
+) -> Result<DecodedReadTextFile, String> {
+    match decode_with_encoding(rest, encoding, bom) {
+        Ok(decoded) => Ok(DecodedReadTextFile {
+            decoded,
+            truncation: None,
+        }),
+        Err(_) => {
+            let (decoded, _, _) = encoding.decode(rest);
+            let prefix = match decoded.find('\u{FFFD}') {
+                Some(index) => &decoded[..index],
+                None => decoded.as_ref(),
+            };
+            if prefix.is_empty() {
+                return Err("无法识别文本编码，已拒绝按有损方式读取".to_string());
+            }
+            let (text, line_ending) = normalize_line_endings(prefix);
+            Ok(DecodedReadTextFile {
+                decoded: DecodedTextFile {
+                    text,
+                    encoding,
+                    bom,
+                    line_ending,
+                },
+                truncation: Some(ReadTextDecodeTruncationReason::InvalidBytes),
+            })
+        }
+    }
+}
+
+fn decode_longest_readable_text_prefix(candidate: &[u8]) -> Result<DecodedTextFile, String> {
+    let mut best: Option<(usize, DecodedTextFile)> = None;
+
+    if let Err(err) = std::str::from_utf8(candidate) {
+        let prefix = &candidate[..err.valid_up_to()];
+        if !prefix.is_empty() {
+            if let Ok(text) = std::str::from_utf8(prefix) {
+                let (text, line_ending) = normalize_line_endings(text);
+                let score = text.chars().count();
+                best = Some((
+                    score,
+                    DecodedTextFile {
+                        text,
+                        encoding: encoding_rs::UTF_8,
+                        bom: TextFileBom::None,
+                        line_ending,
+                    },
+                ));
+            }
+        }
+    }
+
+    let mut detector = chardetng::EncodingDetector::new(chardetng::Iso2022JpDetection::Allow);
+    detector.feed(candidate, true);
+    let guessed = detector.guess(None, chardetng::Utf8Detection::Allow);
+    consider_lossy_read_prefix(&mut best, candidate, guessed, TextFileBom::None);
+
+    #[cfg(target_os = "windows")]
+    consider_lossy_read_prefix(&mut best, candidate, encoding_rs::GBK, TextFileBom::None);
+
+    best.map(|(_, decoded)| decoded)
+        .ok_or_else(|| "无法识别文本编码，已拒绝按有损方式读取".to_string())
+}
+
+fn consider_lossy_read_prefix(
+    best: &mut Option<(usize, DecodedTextFile)>,
+    candidate: &[u8],
+    encoding: &'static encoding_rs::Encoding,
+    bom: TextFileBom,
+) {
+    let (decoded, _, had_errors) = encoding.decode(candidate);
+    if !had_errors {
+        return;
+    }
+    let prefix = match decoded.find('\u{FFFD}') {
+        Some(index) => &decoded[..index],
+        None => return,
+    };
+    if prefix.is_empty() {
+        return;
+    }
+    let (text, line_ending) = normalize_line_endings(prefix);
+    let score = text.chars().count();
+    if best
+        .as_ref()
+        .map(|(best_score, _)| score > *best_score)
+        .unwrap_or(true)
+    {
+        *best = Some((
+            score,
+            DecodedTextFile {
+                text,
+                encoding,
+                bom,
+                line_ending,
+            },
+        ));
+    }
+}
+
 fn decode_with_encoding(
     bytes: &[u8],
     encoding: &'static encoding_rs::Encoding,
@@ -337,6 +587,36 @@ mod text_codec_tests {
         // 平票按 LF：Claude Code 是 crlfCount > lfCount ? 'CRLF' : 'LF'，相等时落在 LF。
         let tie = decode_text_file_bytes(b"a\r\nb\n").expect("decode mixed tie");
         assert_eq!(tie.line_ending, TextLineEnding::Lf);
+    }
+
+    #[test]
+    fn decode_should_truncate_invalid_tail_only_in_read_path() {
+        // 共享严格解码仍保持原行为；read 专用路径在有效 UTF-8 前缀后的坏字节处截断。
+        assert!(decode_text_file_bytes(b"hello\n\xff\xff\n").is_ok());
+        let decoded = decode_read_text_file_bytes(b"hello\n\xff\xff\n").expect("decode read invalid tail");
+        assert_eq!(decoded.decoded.text, "hello\n");
+        assert_eq!(
+            decoded.truncation,
+            Some(ReadTextDecodeTruncationReason::InvalidBytes)
+        );
+    }
+
+    #[test]
+    fn decode_read_should_reject_invalid_bytes_only_and_preserve_utf16_bom_nul() {
+        assert!(decode_read_text_file_bytes(&[0x80, 0x81, 0x82, 0x83]).is_err());
+
+        let mut utf16le = vec![0xff, 0xfe];
+        utf16le.extend("hello".encode_utf16().flat_map(u16::to_le_bytes));
+        let decoded = decode_read_text_file_bytes(&utf16le).expect("decode utf16le bom");
+        assert_eq!(decoded.decoded.text, "hello");
+        assert_eq!(decoded.truncation, None);
+
+        let truncated = decode_read_text_file_bytes(b"hello\n\0tail").expect("decode nul tail");
+        assert_eq!(truncated.decoded.text, "hello\n");
+        assert_eq!(
+            truncated.truncation,
+            Some(ReadTextDecodeTruncationReason::NulByte)
+        );
     }
 
     #[test]

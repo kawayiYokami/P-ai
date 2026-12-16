@@ -238,7 +238,6 @@ fn probe_read_file_type_from_bytes(head: &[u8]) -> Option<ReadFileDetectedType> 
     let is_opaque_binary = head.starts_with(&[0x50, 0x4B, 0x03, 0x04])
         || head.starts_with(&[0x50, 0x4B, 0x05, 0x06])
         || head.starts_with(&[0xD0, 0xCF, 0x11, 0xE0])
-        || head.starts_with(b"MZ")
         || head.starts_with(&[0x7F, b'E', b'L', b'F']);
     if is_opaque_binary {
         return None;
@@ -250,17 +249,65 @@ fn probe_read_file_type_from_bytes(head: &[u8]) -> Option<ReadFileDetectedType> 
 }
 
 fn looks_like_text_head(head: &[u8]) -> bool {
+    if head.is_empty() {
+        return true;
+    }
     if head.starts_with(&[0xFF, 0xFE]) || head.starts_with(&[0xFE, 0xFF]) {
         return true;
     }
-    if head.contains(&0) {
+    // 无 BOM 的 UTF-16LE 常见形态是 ASCII 字符与 NUL 交替；维持不支持，避免只吐出首字符。
+    if looks_like_bomless_utf16le(head) {
         return false;
     }
-    let control = head
-        .iter()
-        .filter(|&&byte| byte < 0x20 && !matches!(byte, b'\t' | b'\n' | b'\r' | 0x0B | 0x0C))
-        .count();
-    control * 50 <= head.len()
+    // 只看到第一个 NUL 之前的前缀：NUL 在第 1 字节或强容器/可执行格式才判非文本，
+    // 有效前缀后的 NUL 不再否决整份文件。NUL 在 8 KiB 内或外口径一致。
+    let before_nul = match head.iter().position(|&byte| byte == 0) {
+        Some(0) => return false,
+        Some(index) => &head[..index],
+        None => head,
+    };
+    if before_nul.is_empty() {
+        return false;
+    }
+    // MZ 不再是强二进制一票否决：纯文本以 MZ 开头仍可读，真实 PE 因前缀无法按文本解码而拒绝。
+    if head.starts_with(b"MZ") && !looks_like_decoded_text_bytes(before_nul) {
+        return false;
+    }
+    if std::str::from_utf8(before_nul).is_ok() {
+        return true;
+    }
+    if looks_like_decoded_text_bytes(before_nul) {
+        return true;
+    }
+    // 有效 UTF-8 前缀后跟着损坏字节时仍按文本处理，由 read 专用解码在损坏处截断。
+    if let Err(err) = std::str::from_utf8(before_nul) {
+        if err.valid_up_to() > 0 {
+            return true;
+        }
+    }
+    false
+}
+
+fn looks_like_decoded_text_bytes(bytes: &[u8]) -> bool {
+    match decode_text_file_bytes(bytes) {
+        Ok(decoded) => {
+            !decoded.encoding.is_single_byte()
+                && !decoded
+                    .text
+                    .chars()
+                    .any(|ch| matches!(ch, '\u{0080}'..='\u{009F}'))
+        }
+        Err(_) => false,
+    }
+}
+
+fn looks_like_bomless_utf16le(head: &[u8]) -> bool {
+    if head.len() < 4 {
+        return false;
+    }
+    let pair_count = head.len().min(64) / 2;
+    pair_count >= 2
+        && (0..pair_count).all(|index| head[index * 2] != 0 && head[index * 2 + 1] == 0)
 }
 
 fn detect_read_media_type(path: &std::path::Path) -> Option<ReadMediaDetectedType> {
@@ -1659,10 +1706,22 @@ impl ReadFileReader for TextFileReader {
         detected: ReadFileDetectedType,
     ) -> Result<Value, String> {
         let path = ensure_absolute_file_path(request)?;
-        let decoded = decode_text_file_from_path(&path)
+        let decoded_file = decode_read_text_file_from_path(&path)
             .map_err(|err| format!("读取文本文件失败：{err}"))?;
+        let decoded = &decoded_file.decoded;
         let source_line_ending = decoded.line_ending.source_label();
-        Ok(build_text_read_result(
+        let mut extra = serde_json::Map::new();
+        if let Some(reason) = decoded_file.truncation {
+            extra.insert(
+                "decodeTruncated".to_string(),
+                Value::Bool(true),
+            );
+            extra.insert(
+                "decodeTruncationReason".to_string(),
+                Value::String(reason.as_str().to_string()),
+            );
+        }
+        let mut value = build_text_read_result(
             &path,
             detected,
             self.reader_kind(),
@@ -1670,8 +1729,29 @@ impl ReadFileReader for TextFileReader {
             Some(source_line_ending),
             request.offset,
             request.limit,
-            serde_json::json!({}),
-        ))
+            Value::Object(extra),
+        );
+        if let Some(reason) = decoded_file.truncation {
+            let notice = read_decode_truncation_notice(reason);
+            let original = value
+                .get("content")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            value["content"] = Value::String(format!("{notice}{original}"));
+        }
+        Ok(value)
+    }
+}
+
+fn read_decode_truncation_notice(reason: ReadTextDecodeTruncationReason) -> &'static str {
+    match reason {
+        ReadTextDecodeTruncationReason::NulByte => {
+            "文件在此处截断：有效文本前缀之后出现 NUL 字节，后面的内容无法按文本解码，未返回。\n\n"
+        }
+        ReadTextDecodeTruncationReason::InvalidBytes => {
+            "文件在此处截断：有效文本前缀之后出现无法解码的字节，后面的内容未返回。\n\n"
+        }
     }
 }
 
@@ -2418,6 +2498,83 @@ fn detect_read_file_type_should_probe_content_before_extension() {
 
 #[cfg(test)]
 #[test]
+fn detect_read_file_type_should_accept_text_prefix_before_damage() {
+        let root = std::env::temp_dir().join(format!(
+            "eca-read-probe-damage-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).expect("create temp dir");
+        let write = |name: &str, bytes: &[u8]| {
+            let path = root.join(name);
+            std::fs::write(&path, bytes).expect("write probe sample");
+            path
+        };
+
+        let ansi = write("ansi_short.log", b"\x1b[31mERROR\x1b[0m\n");
+        assert_eq!(detect_read_file_type(&ansi), ReadFileDetectedType::Text);
+
+        let text_then_nul = write("text_then_nul.log", b"hello\n\0tail");
+        assert_eq!(detect_read_file_type(&text_then_nul), ReadFileDetectedType::Text);
+
+        let mut nul_at_probe_end = vec![b'a'; 8191];
+        nul_at_probe_end.extend_from_slice(&[0, b't']);
+        let nul_at_probe_end = write("nul_at_probe_end.log", &nul_at_probe_end);
+        assert_eq!(detect_read_file_type(&nul_at_probe_end), ReadFileDetectedType::Text);
+
+        let invalid_tail = write("invalid_tail.log", b"hello\n\xff\xff\n");
+        assert_eq!(detect_read_file_type(&invalid_tail), ReadFileDetectedType::Text);
+
+        let invalid_only = write("invalid_only.bin", &[0x80, 0x81, 0x82, 0x83]);
+        assert_eq!(detect_read_file_type(&invalid_only), ReadFileDetectedType::Unknown);
+
+        let nul_only = write("nul_only.bin", &[0]);
+        assert_eq!(detect_read_file_type(&nul_only), ReadFileDetectedType::Unknown);
+
+        let mz_text = write("text-MZ.txt", b"MZ is just a sentence in a text file\n");
+        assert_eq!(detect_read_file_type(&mz_text), ReadFileDetectedType::Text);
+
+        let mut pe_sample = b"MZ\x90\x00\x03\x00\x00\x00\x04\x00\x00\x00\xff\xff\x00\x00".to_vec();
+        pe_sample.extend_from_slice(b"PE\x00\x00");
+        let pe = write("sample.exe", &pe_sample);
+        assert_eq!(detect_read_file_type(&pe), ReadFileDetectedType::Unknown);
+
+        let utf16le_no_bom = write("utf16le_no_bom.dat", &[b'h', 0, b'i', 0]);
+        assert_eq!(
+            detect_read_file_type(&utf16le_no_bom),
+            ReadFileDetectedType::Unknown
+        );
+
+        let plus_plus = write("note.c++", b"int main() {}\n");
+        assert_eq!(detect_read_file_type(&plus_plus), ReadFileDetectedType::Text);
+        let emoji_ext = write("代码.🎉", "中文正文\n".as_bytes());
+        assert_eq!(detect_read_file_type(&emoji_ext), ReadFileDetectedType::Text);
+        let text_named_pdf = write("fake.pdf", b"not a pdf, just text\n");
+        assert_eq!(
+            detect_read_file_type(&text_named_pdf),
+            ReadFileDetectedType::Text
+        );
+        let text_named_docx = write("fake.docx", b"plain text named docx\n");
+        assert_eq!(
+            detect_read_file_type(&text_named_docx),
+            ReadFileDetectedType::Text
+        );
+
+        let gbk = write("gbk.txt", &[0xd6, 0xd0, 0xce, 0xc4, b'\n']);
+        assert_eq!(detect_read_file_type(&gbk), ReadFileDetectedType::Text);
+
+        let mut utf16le_bom = vec![0xff, 0xfe];
+        utf16le_bom.extend("hello".encode_utf16().flat_map(u16::to_le_bytes));
+        let utf16le_bom = write("utf16le_bom.txt", &utf16le_bom);
+        assert_eq!(detect_read_file_type(&utf16le_bom), ReadFileDetectedType::Text);
+
+        let elf = write("probe.bin", b"\x7fELF\x02\x01\x01\x00");
+        assert_eq!(detect_read_file_type(&elf), ReadFileDetectedType::Unknown);
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+#[cfg(test)]
+#[test]
 fn detect_read_media_type_should_classify_common_formats() {
         assert_eq!(
             detect_read_media_type(std::path::Path::new("a.png")),
@@ -2746,11 +2903,135 @@ fn builtin_read_file_should_decode_gbk_text_file() {
 
 #[cfg(test)]
 #[test]
+fn builtin_read_file_should_truncate_at_nul_after_valid_prefix() {
+        let root = std::env::temp_dir().join(format!("eca-read-file-nul-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("create temp dir");
+        let file = root.join("broken.log");
+        std::fs::write(&file, b"hello\n\0tail\n").expect("write nul sample");
+        let state = test_read_file_state();
+        let value = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build tokio runtime")
+        .block_on(builtin_read_file(
+            &state,
+            "chat::conv-1",
+            "__frontend_tool_preview__",
+            ReadFileRequest {
+                path: file.to_string_lossy().to_string(),
+                offset: None,
+                limit: None,
+            },
+        ))
+        .expect("read text with nul tail");
+        let content = value.get("content").and_then(Value::as_str).unwrap_or_default();
+        assert!(content.starts_with("文件在此处截断："));
+        assert!(content.contains("hello\n"));
+        assert!(!content.contains("tail"));
+        let extra = value
+            .get("metadata")
+            .and_then(|item| item.get("extra"))
+            .expect("metadata extra");
+        assert_eq!(
+            extra.get("decodeTruncated").and_then(Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            extra.get("decodeTruncationReason").and_then(Value::as_str),
+            Some("nul_byte")
+        );
+        assert!(value.get("nextOffset").map(Value::is_null).unwrap_or(true));
+}
+
+#[cfg(test)]
+#[test]
+fn builtin_read_file_should_truncate_at_invalid_bytes_after_valid_prefix() {
+        let root = std::env::temp_dir().join(format!("eca-read-file-bad-tail-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("create temp dir");
+        let file = root.join("broken.log");
+        std::fs::write(&file, b"hello\n\xff\xff\n").expect("write invalid tail sample");
+        let state = test_read_file_state();
+        let value = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build tokio runtime")
+        .block_on(builtin_read_file(
+            &state,
+            "chat::conv-1",
+            "__frontend_tool_preview__",
+            ReadFileRequest {
+                path: file.to_string_lossy().to_string(),
+                offset: None,
+                limit: None,
+            },
+        ))
+        .expect("read text with invalid tail");
+        let content = value.get("content").and_then(Value::as_str).unwrap_or_default();
+        assert!(content.starts_with("文件在此处截断："));
+        assert!(content.contains("hello\n"));
+        let extra = value
+            .get("metadata")
+            .and_then(|item| item.get("extra"))
+            .expect("metadata extra");
+        assert_eq!(
+            extra.get("decodeTruncated").and_then(Value::as_bool),
+            Some(true)
+        );
+        assert_eq!(
+            extra.get("decodeTruncationReason").and_then(Value::as_str),
+            Some("invalid_bytes")
+        );
+        assert!(value.get("nextOffset").map(Value::is_null).unwrap_or(true));
+}
+
+#[cfg(test)]
+#[test]
+fn builtin_read_file_should_truncate_at_nul_outside_probe_head() {
+        let root = std::env::temp_dir().join(format!("eca-read-file-nul-outside-{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&root).expect("create temp dir");
+        let file = root.join("large.log");
+        let mut bytes = vec![b'a'; READ_FILE_PROBE_BYTES];
+        bytes.extend_from_slice(b"\0tail");
+        std::fs::write(&file, &bytes).expect("write large sample");
+        let state = test_read_file_state();
+        let value = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("build tokio runtime")
+        .block_on(builtin_read_file(
+            &state,
+            "chat::conv-1",
+            "__frontend_tool_preview__",
+            ReadFileRequest {
+                path: file.to_string_lossy().to_string(),
+                offset: None,
+                limit: None,
+            },
+        ))
+        .expect("read large text with nul outside probe");
+        assert_eq!(value.get("detectedType").and_then(Value::as_str), Some("text"));
+        let content = value.get("content").and_then(Value::as_str).unwrap_or_default();
+        assert!(content.starts_with("文件在此处截断："));
+        assert!(!content.contains("tail"));
+        let metadata = value.get("metadata").expect("metadata");
+        assert_eq!(
+            metadata
+                .get("extra")
+                .and_then(|item| item.get("decodeTruncationReason"))
+                .and_then(Value::as_str),
+            Some("nul_byte")
+        );
+}
+
+#[cfg(test)]
+#[test]
 fn builtin_read_file_should_redirect_image_input_to_read_media() {
         let root = std::env::temp_dir().join(format!("eca-read-file-image-{}", Uuid::new_v4()));
         std::fs::create_dir_all(&root).expect("create temp dir");
         let file = root.join("sample.png");
-        std::fs::write(&file, b"fake-png").expect("write sample image");
+        let mut png_bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        png_bytes.extend_from_slice(b"fake-png");
+        std::fs::write(&file, png_bytes).expect("write sample image");
         let state = test_read_file_state();
         let config = AppConfig {
             expert_api_config_id: "vision-a".to_string(),
