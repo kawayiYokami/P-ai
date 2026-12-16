@@ -208,7 +208,7 @@
                   </button>
                 </div>
                 <div v-if="qqBindQrImageSrc" class="flex flex-col items-center gap-2 pt-2">
-                  <img :src="qqBindQrImageSrc" alt="QQ 绑定二维码" class="w-48 h-48 rounded-box border border-base-300 object-contain bg-white p-2" />
+                  <img :src="qqBindQrImageSrc" :alt="t('config.remoteIm.qqBindQr')" class="w-48 h-48 rounded-box border border-base-300 object-contain bg-white p-2" />
                 </div>
               </div>
             </template>
@@ -1009,7 +1009,7 @@
                     </button>
                   </div>
                   <div v-if="qqBindQrImageSrc" class="flex flex-col items-center gap-2 pt-2">
-                    <img :src="qqBindQrImageSrc" alt="QQ 绑定二维码" class="w-48 h-48 rounded-box border border-base-300 object-contain bg-white p-2" />
+                    <img :src="qqBindQrImageSrc" :alt="t('config.remoteIm.qqBindQr')" class="w-48 h-48 rounded-box border border-base-300 object-contain bg-white p-2" />
                   </div>
                 </div>
               </template>

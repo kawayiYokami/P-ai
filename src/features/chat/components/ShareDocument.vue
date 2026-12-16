@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import ChatMessageItem from "./ChatMessageItem.vue";
 import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
 import type { ShareDocumentModel } from "./share-document-types";
 
 const props = defineProps<ShareDocumentModel>();
+const { t } = useI18n();
 
 /** 静态文件里这些操作都无处可去，给空实现即可 */
 const NO_OP = () => {};
@@ -35,7 +37,7 @@ const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
         <div class="min-w-0 flex-1">
           <div class="text-lg font-extrabold tracking-wide">P-ai</div>
           <div class="mt-0.5 text-xs leading-snug text-base-content/55">
-            漂亮、流畅、功能齐全的桌面 AI Harness
+            {{ t("chat.share.tagline") }}
           </div>
         </div>
       </div>
@@ -104,12 +106,12 @@ const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
 
     <footer class="mt-3 flex items-center justify-between gap-3.5 border border-base-300 bg-base-100 px-4 py-3.5">
       <div class="min-w-0 flex-1">
-        <div class="text-xs font-semibold text-base-content/70">开源项目 · GitHub</div>
+        <div class="text-xs font-semibold text-base-content/70">{{ t("chat.share.openSource") }}</div>
         <a class="link link-primary mt-1 block break-all text-xs" :href="props.projectUrl">{{ props.projectUrl }}</a>
       </div>
       <div v-if="props.qrDataUrl" class="flex shrink-0 items-center gap-2.5">
         <div class="text-right text-xs leading-snug text-base-content/55">
-          扫码查看项目
+          {{ t("chat.share.scanProject") }}
         </div>
         <img
           :src="props.qrDataUrl"

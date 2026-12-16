@@ -565,7 +565,7 @@
       <li v-if="isDevBuild">
         <button type="button" @click="handleContextMenuAction('showRawData')">
           <AppIcon name="braces" class="h-4 w-4" />
-          <span>显示原始 ChatMessage</span>
+          <span>{{ t('chat.showRawMessage') }}</span>
         </button>
       </li>
       <li v-if="mathContextCopyText">
@@ -597,8 +597,8 @@
   >
     <div class="modal-box flex max-h-[85vh] w-full max-w-3xl flex-col p-0 overflow-hidden">
       <header class="flex items-center justify-between border-b border-base-300 px-4 py-3">
-        <h2 class="font-semibold">原始 ChatMessage</h2>
-        <button type="button" class="btn btn-ghost btn-md" @click="closeRawMessageData">关闭</button>
+        <h2 class="font-semibold">{{ t("chat.rawMessage") }}</h2>
+        <button type="button" class="btn btn-ghost btn-md" @click="closeRawMessageData">{{ t("common.close") }}</button>
       </header>
       <!-- 未打开时不渲染：大消息 JSON 有数十万字符，visibility:hidden 仍参与布局 -->
       <pre v-if="rawMessageDataOpen" class="m-0 overflow-auto whitespace-pre-wrap break-all p-4 text-xs leading-relaxed"><code>{{ rawMessageData }}</code></pre>

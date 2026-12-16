@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import AppMarkdownRenderer from "../../markdown/AppMarkdownRenderer.vue";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import { estimateTokens, formatTokenCount, isJsonText, prettyJson, roleTone, type PreviewMessage } from "./prompt-preview";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   message: PreviewMessage;
@@ -24,6 +27,7 @@ const openAttachments = ref<Record<number, boolean>>({});
 const openToolCallJson = ref<Record<number, boolean>>({});
 
 const tone = computed(() => roleTone(props.message.role));
+const roleLabel = computed(() => t(`chat.promptPreview.roles.${props.message.role}`));
 const tokens = computed(() => estimateTokens(props.message.chars, props.tokenFactor));
 /** 工具回执基本是 JSON：走结构化展示，不走 markdown，否则会被压成一坨。 */
 const jsonBody = computed(() => (isJsonText(props.message.text) ? prettyJson(props.message.text) : ""));
@@ -36,15 +40,15 @@ const collapsed = computed(() => needsCollapse.value && !textExpanded.value);
 /** 一行说完的元信息：只留看得懂的，原始 role 与序号进悬浮提示。 */
 const metaLine = computed(() => {
   const parts: string[] = [];
-  if (props.message.toolName) parts.push(`工具 ${props.message.toolName}`);
-  if (props.message.images) parts.push(`图片 ${props.message.images}`);
-  if (props.message.audios) parts.push(`音频 ${props.message.audios}`);
+  if (props.message.toolName) parts.push(t("chat.promptPreview.toolName", { name: props.message.toolName }));
+  if (props.message.images) parts.push(t("chat.promptPreview.imageCount", { count: props.message.images }));
+  if (props.message.audios) parts.push(t("chat.promptPreview.audioCount", { count: props.message.audios }));
   if (props.message.userTimeText) parts.push(props.message.userTimeText);
   return parts.join(" · ");
 });
 
 const hoverTitle = computed(() =>
-  `#${props.message.index} · role=${props.message.rawRole} · ${props.message.chars} 字`,
+  t("chat.promptPreview.hoverTitle", { index: props.message.index, role: props.message.rawRole, chars: props.message.chars }),
 );
 
 function toggleToolCallJson(callIndex: number) {
@@ -70,7 +74,7 @@ function attachmentSummary(chars: number): string {
   <section class="pai-prompt-preview-message" :data-role="message.role" :title="hoverTitle">
     <header class="flex min-w-0 items-baseline gap-2">
       <span class="pai-prompt-preview-message__dot" :style="{ background: tone.accent }" aria-hidden="true" />
-      <span class="pai-prompt-preview-message__role" :style="{ color: tone.accent }">{{ tone.label }}</span>
+      <span class="pai-prompt-preview-message__role" :style="{ color: tone.accent }">{{ roleLabel }}</span>
       <span v-if="message.toolCallId" class="pai-prompt-preview-message__id font-mono">{{ message.toolCallId }}</span>
       <button
         v-if="message.text.trim()"
@@ -79,7 +83,7 @@ function attachmentSummary(chars: number): string {
         :class="{ 'is-active': markdownOpen }"
         @click="emit('toggle-markdown')"
       >
-        {{ markdownOpen ? "原文" : "Markdown" }}
+        {{ markdownOpen ? t("chat.promptPreview.source") : "Markdown" }}
       </button>
       <span class="shrink-0 text-caption tabular-nums text-base-content/35" :class="message.text.trim() ? '' : 'ml-auto'">~{{ formatTokenCount(tokens) }} tok</span>
     </header>
@@ -91,7 +95,7 @@ function attachmentSummary(chars: number): string {
       <div v-for="(attachment, attachmentIndex) in message.attachments" :key="`${attachment.label}-${attachmentIndex}`">
         <button type="button" class="pai-prompt-preview-toggle" @click="toggleAttachment(attachmentIndex)">
           <AppIcon :name="openAttachments[attachmentIndex] ? 'chevron-down' : 'chevron-right'" class="size-3" aria-hidden="true" />
-          附加 · {{ attachment.label }}
+          {{ t("chat.promptPreview.attachment", { label: attachment.label }) }}
           <span class="pai-prompt-preview-message__faint tabular-nums">{{ attachmentSummary(attachment.chars) }}</span>
         </button>
         <pre v-if="openAttachments[attachmentIndex]" class="pai-prompt-preview-json">{{ attachment.text }}</pre>
@@ -102,7 +106,7 @@ function attachmentSummary(chars: number): string {
     <div v-if="message.reasoning" class="mt-1">
       <button type="button" class="pai-prompt-preview-toggle" @click="reasoningOpen = !reasoningOpen">
         <AppIcon :name="reasoningOpen ? 'chevron-down' : 'chevron-right'" class="size-3" aria-hidden="true" />
-        思考
+        {{ t("chat.promptPreview.reasoning") }}
       </button>
       <pre v-if="reasoningOpen" class="pai-prompt-preview-reasoning">{{ message.reasoning }}</pre>
     </div>
@@ -114,7 +118,7 @@ function attachmentSummary(chars: number): string {
           <AppIcon name="wrench" class="pai-prompt-preview-call__icon size-3" aria-hidden="true" />
           <span class="min-w-0 flex-1 truncate">{{ call.name }}</span>
           <span class="pai-prompt-preview-message__faint shrink-0 tabular-nums">
-            {{ call.argumentsJson ? `${call.argumentsJson.length} 字符` : "无参数" }}
+            {{ call.argumentsJson ? t("chat.promptPreview.chars", { count: call.argumentsJson.length }) : t("chat.promptPreview.noArguments") }}
           </span>
           <AppIcon
             :name="openToolCallJson[callIndex] ? 'chevron-down' : 'chevron-right'"
@@ -136,7 +140,7 @@ function attachmentSummary(chars: number): string {
         @click="textExpanded = !textExpanded"
       >
         <AppIcon :name="textExpanded ? 'chevron-up' : 'chevron-down'" class="size-3" aria-hidden="true" />
-        {{ textExpanded ? "收起" : `展开全部 ${jsonBody.split("\n").length} 行` }}
+        {{ textExpanded ? t("chat.promptPreview.collapse") : t("chat.promptPreview.expandAll", { count: jsonBody.split("\n").length }) }}
       </button>
     </div>
     <div v-else-if="message.text" class="pai-prompt-preview-body mt-1" :class="{ 'is-collapsed': collapsed && markdownOpen }">
@@ -151,7 +155,7 @@ function attachmentSummary(chars: number): string {
       @click="textExpanded = !textExpanded"
     >
       <AppIcon :name="textExpanded ? 'chevron-up' : 'chevron-down'" class="size-3" aria-hidden="true" />
-      {{ textExpanded ? "收起" : `展开全文 ${textLineCount} 行` }}
+      {{ textExpanded ? t("chat.promptPreview.collapse") : t("chat.promptPreview.expandFull", { count: textLineCount }) }}
     </button>
   </section>
 </template>

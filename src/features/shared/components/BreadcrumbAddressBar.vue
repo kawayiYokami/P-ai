@@ -10,7 +10,7 @@
       :class="switchable ? 'hover:bg-base-200/60' : ''"
     >
       <div v-if="breadcrumbs.length === 0" class="truncate font-mono text-xs opacity-70">
-        驱动器
+        {{ t("fileReader.drive") }}
       </div>
       <div v-else class="breadcrumbs min-w-0 flex-1 py-0 text-xs">
         <ul class="flex flex-wrap">
@@ -34,13 +34,13 @@
         v-model="editValue"
         class="input input-bordered input-sm join-item min-w-0 flex-1 font-mono"
         type="text"
-        :placeholder="placeholder"
+        :placeholder="placeholder ?? t('fileReader.pathPlaceholder')"
         @keydown.enter.prevent="submitEdit"
         @keydown.esc.prevent="cancelEdit"
         @blur="onInputBlur"
       />
       <button type="button" class="btn btn-md join-item" :disabled="!editValue.trim()" @click="submitEdit">
-        前往
+        {{ t("fileReader.go") }}
       </button>
     </div>
   </div>
@@ -48,6 +48,9 @@
 
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 
 const props = withDefaults(
   defineProps<{
@@ -57,7 +60,7 @@ const props = withDefaults(
     disabled?: boolean;
   }>(),
   {
-    placeholder: "例如 E:/github/easy_call_ai 或 /home/me/project",
+    placeholder: undefined,
     switchable: true,
     disabled: false,
   },

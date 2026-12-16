@@ -287,7 +287,6 @@
       :on-regenerate-turn="handleRegenerateTurn"
       :request-recall-mode="requestRecallMode"
       :confirm-plan="handleConfirmPlan"
-      :on-lock-chat-workspace="openChatWorkspacePicker"
       :on-switch-conversation="switchChatConversation"
       :on-rename-conversation="renameCurrentConversation"
       :on-archive-conversation="archiveConversationFromList"
@@ -369,37 +368,6 @@
       @close-skill-placeholder-dialog="closeSkillPlaceholderDialog"
     />
     <Win10ResizeHandles :enabled="resizeHandlesEnabled" />
-    <ChatWorkspacePickerDialog
-      :open="chatWorkspacePickerOpen"
-      :saving="chatWorkspacePickerSaving"
-      :workspaces="chatWorkspaceDraftChoices"
-      :access-options="chatWorkspaceAccessOptions"
-      :show-git-features="chatWorkspaceShowGitFeatures"
-      :autonomous-mode="chatWorkspaceDraftAutonomousMode"
-      :work-mode="chatWorkspaceDraftWorkMode"
-      :selected-branch="chatWorkspaceDraftBranch"
-      :worktree-path="chatWorkspaceDraftWorktreePath"
-      :worktree-exists="chatWorkspaceWorktreeExists"
-      :worktree-available="chatWorkspaceWorktreeAvailable"
-      :worktree-check-message="chatWorkspaceWorktreeCheckMessage"
-      :validation-message="chatWorkspaceDraftError"
-      :sync-workspace-branch="syncChatWorkspaceBranch"
-      @close="closeChatWorkspacePicker"
-      @add-workspace="addChatWorkspace"
-      @add-secondary="addSecondaryPath"
-      @remove-secondary="removeSecondaryPath"
-      @update-main-path="setMainPath"
-      @set-main="setChatWorkspaceAsMain"
-      @set-access="setChatWorkspaceAccessLegacy"
-      @set-access-unified="setChatWorkspaceAccess"
-      @set-branch="setChatWorkspaceBranch"
-      @set-worktree-path="setChatWorkspaceWorktreePath"
-      @set-autonomous-mode="setChatWorkspaceAutonomousMode"
-      @set-work-mode="setChatWorkspaceWorkMode"
-      @remove-workspace="removeChatWorkspace"
-      @open-dir="openChatWorkspaceDir"
-      @save="saveChatWorkspacePicker"
-    />
     <StartupOverlay v-if="startupOverlayVisible" />
     <ConfigStatusToast :text="statusToastText" :tone="statusToastTone" />
     <!-- 招募人格时头像生成失败（快速模型不可用）弹在这里；保存人格的那一张在配置窗口。 -->
@@ -452,7 +420,6 @@ import { computed, defineComponent, onBeforeUnmount, shallowRef } from "vue";
 import ConfigStatusToast from "./features/config/components/ConfigStatusToast.vue";
 import QuickModelUnavailableCard from "./features/config/components/QuickModelUnavailableCard.vue";
 import Win10ResizeHandles from "./features/shell/components/Win10ResizeHandles.vue";
-import ChatWorkspacePickerDialog from "./features/chat/components/dialogs/ChatWorkspacePickerDialog.vue";
 import AppWindowContent from "./features/shell/components/AppWindowContent.vue";
 import AppWindowHeader from "./features/shell/components/AppWindowHeader.vue";
 import FirstLaunchOnboarding from "./features/onboarding/FirstLaunchOnboarding.vue";
@@ -461,7 +428,6 @@ import StartupOverlay from "./features/shell/components/StartupOverlay.vue";
 import { useChatWindowApp } from "./features/chat/composables/use-chat-window-app";
 import { isMobileDevice } from "./features/shared/utils/mobile-device";
 import { onTransportNotification, onTransportRemoteChatCommand, transportDraftHostWorkspaces } from "./services/tauri-api";
-import type { ShellWorkspaceAccess } from "./types/app";
 
 /** iframe 嵌入且非 VSCode 宿主时隐藏窗口栏：远程前端模式下由宿主壳层提供 header。 */
 function isEmbeddedWebHost(): boolean {
@@ -478,7 +444,6 @@ export default defineComponent({
   name: "ChatWindowApp",
   components: {
     Win10ResizeHandles,
-    ChatWorkspacePickerDialog,
     AppWindowContent,
     AppWindowHeader,
     FirstLaunchOnboarding,
@@ -490,14 +455,6 @@ export default defineComponent({
   setup() {
     const app = useChatWindowApp();
     const embedded = isEmbeddedWebHost();
-    const chatWorkspaceAccessOptions = computed<ShellWorkspaceAccess[]>(() =>
-      app.currentConversationIsRemoteContact?.value
-        ? ["read_only", "full_access"]
-        : ["approval", "full_access"],
-    );
-    // 远程联系人没有本地仓库可切：面板不渲染工作树/分支，也不查 git。
-    const chatWorkspaceShowGitFeatures = computed(() => !app.currentConversationIsRemoteContact?.value);
-
     // 开发构建标题栏入口：强制打开首次启动向导（仅 dev 按钮会触发）。
     const firstLaunchOnboardingRef = shallowRef<InstanceType<typeof FirstLaunchOnboarding> | null>(null);
     function openFirstLaunchWizard() {
@@ -642,8 +599,6 @@ export default defineComponent({
       handleStartPaneResize,
       // 有待审批工具请求的会话集合：侧边栏指示位用它点灯
       pendingApprovalConversationIds: computed<Set<string>>(() => app.pendingConversationIds?.value ?? new Set<string>()),
-      chatWorkspaceAccessOptions,
-      chatWorkspaceShowGitFeatures,
       quickModelUnavailableState,
       quickModelUnavailableModelId,
       selectQuickModelUnavailable,

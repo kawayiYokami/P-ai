@@ -130,8 +130,8 @@
               </div>
               <div class="flex items-center justify-between gap-3 rounded-box border border-warning/40 bg-warning/10 p-3">
                 <div class="text-xs">
-                  <div class="font-medium">可用重置券：{{ currentCodexResetCreditCount }}</div>
-                  <div class="mt-1 opacity-70">重置会消耗一张券，并立即重置符合条件的 Codex 限额窗口。</div>
+                  <div class="font-medium">{{ t("config.api.codexResetCreditsAvailable", { count: currentCodexResetCreditCount }) }}</div>
+                  <div class="mt-1 opacity-70">{{ t("config.api.codexResetCreditsHint") }}</div>
                 </div>
                 <button
                   class="btn btn-md btn-warning"
@@ -140,7 +140,7 @@
                   @click="consumeCodexResetCredit"
                 >
                   <span v-if="codexResetBusy" class="loading loading-spinner loading-xs"></span>
-                  重置额度
+                  {{ t("config.api.codexResetQuota") }}
                 </button>
               </div>
             </div>

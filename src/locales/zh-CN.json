@@ -7,6 +7,11 @@
   },
   "common": {
     "all": "全部",
+    "nextPage": "下一页",
+    "previousPage": "上一页",
+    "pageOf": "第 {page} 页 / 共 {total} 页",
+    "pleaseWait": "请稍候",
+    "startingApp": "正在启动应用",
     "refresh": "刷新",
     "close": "关闭",
     "cancel": "取消",
@@ -49,6 +54,15 @@
     "startChat": "开始对话"
   },
   "config": {
+    "openNavigation": "打开设置导航",
+    "webShell": {
+      "title": "Web 设置",
+      "connecting": "正在连接...",
+      "connected": "已连接",
+      "notRunning": "未运行",
+      "failed": "连接失败",
+      "retry": "重试"
+    },
     "tabs": {
       "welcome": "用量",
       "hotkey": "快捷键",
@@ -200,6 +214,9 @@
       "desktopNoticeHint": "模型即将执行鼠标、键盘、文本输入或截图操作时，提前弹出系统通知提醒你。"
     },
     "api": {
+      "codexResetCreditsAvailable": "可用重置券：{count}",
+      "codexResetCreditsHint": "重置会消耗一张券，并立即重置符合条件的 Codex 限额窗口。",
+      "codexResetQuota": "重置额度",
       "saving": "保存中...",
       "saveConfig": "保存供应商",
       "saved": "已保存",
@@ -1056,6 +1073,7 @@
       "copyFailed": "复制失败"
     },
     "remoteIm": {
+      "qqBindQr": "QQ 绑定二维码",
       "title": "平台列表",
       "overview": "平台列表",
       "contactsCount": "{count} 联系人",
@@ -1498,6 +1516,15 @@
       "rerankScoreLabel": "重排"
     },
     "mcp": {
+      "transportStdio": "stdio · 本地进程",
+      "transportHttp": "http · 远程服务",
+      "command": "命令",
+      "workingDirectory": "工作目录",
+      "arguments": "参数",
+      "url": "地址",
+      "secret": "密钥",
+      "addEnvVar": "添加环境变量",
+      "addHeader": "添加请求头",
       "overview": "MCP 工具总览",
       "backToList": "返回 MCP 工具列表",
       "searchPlaceholder": "搜索 MCP 工具名称或 ID...",
@@ -1762,6 +1789,105 @@
     }
   },
   "chat": {
+    "attachmentImage": "图片 {index}",
+    "removeImage": "删除图片",
+    "share": {
+      "tagline": "漂亮、流畅、功能齐全的桌面 AI Harness",
+      "openSource": "开源项目 · GitHub",
+      "scanProject": "扫码查看项目"
+    },
+    "running": "运行中",
+    "ended": "已结束",
+    "toolCallCount": "{count} 次工具调用",
+    "elapsed": "耗时",
+    "composerMentionTitle": "提及",
+    "composerReferenceTitle": "引用",
+    "readOnlySecretaryHint": "秘书会话只读",
+    "copyCode": "复制代码",
+    "emptyMessage": "（空消息）",
+    "generating": "正在生成…",
+    "scheduleFailed": "排程失败",
+    "showRawMessage": "显示原始消息",
+    "rawMessage": "原始消息",
+    "speakerMe": "我",
+    "speakerAssistant": "助理",
+    "imagePreview": {
+      "zoomReset": "重置缩放",
+      "openInRightPanel": "在右侧面板打开"
+    },
+    "diffFlow": {
+      "collapseGroupHint": "折叠（右键折叠同组）",
+      "noContent": "（无内容）",
+      "patchAdd": "新增",
+      "patchDelete": "删除",
+      "patchUpdate": "修改",
+      "patchChange": "改动",
+      "toggleHint": "{title}（点击{action}，右键折叠/展开全部）",
+      "expand": "展开",
+      "collapse": "收起",
+      "openFile": "打开文件",
+      "multiToggleHint": "左键折叠当前文件，右键折叠全部",
+      "openSourceFile": "打开源文件",
+      "binary": "二进制",
+      "renamed": "重命名",
+      "binaryNoDiff": "二进制文件，无法显示差异",
+      "noDiff": "无差异内容"
+    },
+    "remoteEnergy": {
+      "title": "远程会话能量",
+      "inspecting": "巡检中 · {time}",
+      "recoveryRate": "恢复速率",
+      "lastPresence": "最近在场",
+      "inProgress": "进行中",
+      "nextInspection": "下次巡检",
+      "present": "在场",
+      "absent": "离场",
+      "perSecond": "+{value} / 秒",
+      "busyExpertShort": "应答中",
+      "busyInspectionShort": "秘书调度中",
+      "busyExpertDetail": "专家会话应答中",
+      "busyInspectionDetail": "秘书判断调度中",
+      "listSeparator": "、",
+      "dashboardTitle": "{presence}，能量 {energy}"
+    },
+    "promptPreview": {
+      "title": "提示词预览",
+      "messageCount": "{count} 条",
+      "systemTokens": "系统 ~{tokens} tok",
+      "tools": "工具 {count}",
+      "totalTokens": "合计 ~{tokens} tok",
+      "windowPercent": "占窗口 {percent}%",
+      "roleStatTitle": "{label} {count} 条 · ~{tokens} tok",
+      "loading": "正在装配这一轮的请求…",
+      "empty": "这条会话还没有可预览的内容。",
+      "footerHint": "顺序即真实请求顺序；token 为按字符比例估算。",
+      "escToClose": "Esc 关闭",
+      "hoverTitle": "#{index} · role={role} · {chars} 字",
+      "source": "原文",
+      "attachment": "附加 · {label}",
+      "reasoning": "思考",
+      "toolName": "工具 {name}",
+      "imageCount": "图片 {count}",
+      "audioCount": "音频 {count}",
+      "chars": "{count} 字符",
+      "noArguments": "无参数",
+      "collapse": "收起",
+      "expandAll": "展开全部 {count} 行",
+      "expandFull": "展开全文 {count} 行",
+      "mountedTools": "挂载的工具",
+      "toolsSummary": "{tools} 个 · {params} 个参数",
+      "noTools": "这一轮没有挂载工具。",
+      "noDescription": "无描述",
+      "paramCount": "{count} 参数",
+      "noSchema": "无参数 schema",
+      "roles": {
+        "system": "系统",
+        "user": "用户",
+        "assistant": "助理",
+        "tool": "工具",
+        "other": "其他"
+      }
+    },
     "mobileChat": {
       "tilesList": "磁贴列表"
     },
@@ -1889,6 +2015,13 @@
       "defaultWorkspace": "默认会话目录"
     },
     "delegateStatus": {
+      "viewProgress": "查看进度",
+      "abortTitle": "打断委托",
+      "detailTitle": "委托详情",
+      "executionProcess": "执行过程",
+      "finalAnswer": "最终答复",
+      "scheduleEmpty": "暂无排程",
+      "statusInProgress": "进行中",
       "elapsed": "用时 {elapsed}",
       "steps": "{count}步",
       "lastTool": "最近工具 {name}",
@@ -2179,6 +2312,7 @@
     "workspaceStatusPermissionReadOnly": "只读",
     "workspaceStatusPermissionApproval": "审查",
     "workspaceStatusPermissionFull": "全权",
+    "workspaceStatusPermissionWorkspace": "工作区内",
     "workspaceStatusPermissionAutonomous": "无限制",
     "workspacePickerAutonomous": "本会话始终批准一切请求",
     "workspacePickerAutonomousHint": "开启后，终端与补丁工具可访问任意目录，并跳过目录权限、智能评估与人工审批。",
@@ -2367,6 +2501,9 @@
       "viewRunningTitle": "查看运行中：{summary}"
     },
     "toolReview": {
+      "approvalIntent": "{persona}想要{target}",
+      "delegateResultTitle": "委托结果",
+      "optionPlaceholderRequired": "补充说明（必填）",
       "button": "评估（{count}）",
       "title": "工具评估",
       "empty": "当前还没有可评估的终端或补丁改动。",
@@ -2584,6 +2721,7 @@
     "deleteConversationFailed": "删除会话失败",
     "readCommitFailed": "读取 commit 失败",
     "startCodeReviewFailed": "发起代码审查失败",
+    "startDelegateFailed": "发起委托失败",
     "workspaceWorkModeWorktree": "在此目录的会话工作树工作",
     "draftWorkModeWorktree": "工作树",
     "workspaceBranchPlaceholder": "选择分支",
@@ -2597,6 +2735,7 @@
     "workspaceBranchRebasing": "变基进行中，无法切换分支",
     "workspaceWorktreeLabel": "工作树",
     "workspaceSelectorLabel": "会话工作区选择器",
+    "workspacePermissionLabel": "会话权限档位",
     "addOtherProject": "提及其他项目",
     "teamModeLabel": "会话模式",
     "teamModeSingle": "单人",
@@ -3516,6 +3655,14 @@
     "webRestartDisconnectHint": "更新完成后程序会重启，当前页面与后端的连接会断开，请刷新页面或重新打开后继续使用。"
   },
   "fileReader": {
+    "changed": "更改",
+    "staged": "已暂存",
+    "drive": "驱动器",
+    "go": "前往",
+    "pathPlaceholder": "例如 E:/project 或 /home/me/project",
+    "emptyTitle": "选择文件开始阅读",
+    "emptyDescription": "右侧目录会跟随当前会话工作区，也可以通过文件标签页同时阅读多个文件。",
+    "switchOpenTarget": "切换打开目标",
     "openFile": "打开文件",
     "tabs": "文件标签页",
     "close": "关闭",

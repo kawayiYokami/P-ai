@@ -3,21 +3,21 @@
     <template v-if="mode === 'form'">
       <div class="space-y-2">
         <div class="grid grid-cols-10 items-center gap-3">
-          <span class="col-span-3 text-sm text-base-content/70">传输方式</span>
+          <span class="col-span-3 text-sm text-base-content/70">{{ t("config.mcp.transport") }}</span>
           <select
             :value="transport"
             class="select select-sm select-bordered col-span-7 w-full"
             :disabled="disabled"
             @change="onTransportSelect"
           >
-            <option value="stdio">stdio · 本地进程</option>
-            <option value="http">http · 远程服务</option>
+            <option value="stdio">{{ t("config.mcp.transportStdio") }}</option>
+            <option value="http">{{ t("config.mcp.transportHttp") }}</option>
           </select>
         </div>
 
         <template v-if="transport === 'stdio'">
           <div class="grid grid-cols-10 items-center gap-3">
-            <span class="col-span-3 text-sm text-base-content/70">命令<span class="text-error">*</span></span>
+            <span class="col-span-3 text-sm text-base-content/70">{{ t("config.mcp.command") }}<span class="text-error">*</span></span>
             <input
               v-model="form.command"
               type="text"
@@ -29,7 +29,7 @@
           </div>
 
           <div class="grid grid-cols-10 items-center gap-3">
-            <span class="col-span-3 text-sm text-base-content/70">工作目录</span>
+            <span class="col-span-3 text-sm text-base-content/70">{{ t("config.mcp.workingDirectory") }}</span>
             <input
               v-model="form.cwd"
               type="text"
@@ -40,7 +40,7 @@
           </div>
 
           <div class="grid grid-cols-10 items-start gap-3">
-            <span class="col-span-3 pt-2 text-sm text-base-content/70">参数</span>
+            <span class="col-span-3 pt-2 text-sm text-base-content/70">{{ t("config.mcp.arguments") }}</span>
             <div class="col-span-7 space-y-2">
               <div v-if="form.args.length" class="flex flex-wrap gap-1">
                 <span
@@ -73,7 +73,7 @@
 
         <template v-else>
           <div class="grid grid-cols-10 items-center gap-3">
-            <span class="col-span-3 text-sm text-base-content/70">地址<span class="text-error">*</span></span>
+            <span class="col-span-3 text-sm text-base-content/70">{{ t("config.mcp.url") }}<span class="text-error">*</span></span>
             <input
               v-model="form.url"
               type="text"
@@ -85,7 +85,7 @@
           </div>
 
           <div class="grid grid-cols-10 items-center gap-3">
-            <span class="col-span-3 text-sm text-base-content/70">密钥</span>
+            <span class="col-span-3 text-sm text-base-content/70">{{ t("config.mcp.secret") }}</span>
             <input
               v-model="form.bearerTokenEnvVar"
               type="text"
@@ -114,7 +114,7 @@
             @click="addRow(transport === 'stdio' ? 'env' : 'headers')"
           >
             <AppIcon name="plus" class="size-4" />
-            {{ transport === "stdio" ? "添加环境变量" : "添加请求头" }}
+            {{ transport === "stdio" ? t("config.mcp.addEnvVar") : t("config.mcp.addHeader") }}
           </button>
         </div>
       </div>

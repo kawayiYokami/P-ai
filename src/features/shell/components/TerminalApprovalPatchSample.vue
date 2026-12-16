@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import { isDarkAppTheme, useAppTheme } from "../composables/use-app-theme";
 import { countTerminalApprovalPatchDelta, getTerminalApprovalPatchKind } from "../utils/terminal-approval-preview";
@@ -12,6 +13,8 @@ type ParsedLine = {
   newPrefix: string;
   marker: string;
 };
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   lines: string[];
@@ -135,10 +138,10 @@ const kindLabel = computed(() => {
   const explicit = String(props.title || "").trim();
   if (explicit) return explicit;
   const kind = getTerminalApprovalPatchKind(props.lines);
-  if (kind === "add") return "新增";
-  if (kind === "delete") return "删除";
-  if (kind === "update") return "修改";
-  return "改动";
+  if (kind === "add") return t("chat.diffFlow.patchAdd");
+  if (kind === "delete") return t("chat.diffFlow.patchDelete");
+  if (kind === "update") return t("chat.diffFlow.patchUpdate");
+  return t("chat.diffFlow.patchChange");
 });
 
 const delta = computed(() => countTerminalApprovalPatchDelta(props.lines));
@@ -156,7 +159,7 @@ const showTitleBar = computed(() => !props.hideHeader && props.showPrefixes !== 
       class="approval-patch-sample__title"
       role="button"
       tabindex="0"
-      :title="isCollapsed ? '展开' : '折叠（右键折叠同组）'"
+      :title="isCollapsed ? t('chat.diffFlow.expand') : t('chat.diffFlow.collapseGroupHint')"
       @click="toggleCollapsed"
       @contextmenu="requestCollapseAll"
       @keydown.enter.prevent="toggleCollapsed"
@@ -191,7 +194,7 @@ const showTitleBar = computed(() => !props.hideHeader && props.showPrefixes !== 
         :class="{ 'approval-patch-sample__row--no-prefix': !showPrefixes }"
       >
         <span v-if="showPrefixes" class="approval-patch-sample__lineno" />
-        <code class="approval-patch-sample__code">（无内容）</code>
+        <code class="approval-patch-sample__code">{{ t("chat.diffFlow.noContent") }}</code>
       </div>
     </div>
   </div>

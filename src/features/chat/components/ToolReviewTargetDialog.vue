@@ -46,9 +46,9 @@
           </div>
           <div v-if="scope === 'commit'" class="flex min-h-0 flex-1 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100">
             <div class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 bg-base-100 px-4 py-3 text-sm">
-              <button type="button" class="btn btn-md shrink-0" :disabled="commitOptionsLoading || commitPage <= 1" @click="requestCommitPage(commitPage - 1)">上一页</button>
-              <span class="min-w-0 flex-1 text-center text-base-content/70">第 {{ commitPage }} 页 / 共 {{ commitTotalPages }} 页</span>
-              <button type="button" class="btn btn-md shrink-0" :disabled="commitOptionsLoading || commitPage >= commitTotalPages" @click="requestCommitPage(commitPage + 1)">下一页</button>
+              <button type="button" class="btn btn-md shrink-0" :disabled="commitOptionsLoading || commitPage <= 1" @click="requestCommitPage(commitPage - 1)">{{ t("common.previousPage") }}</button>
+              <span class="min-w-0 flex-1 text-center text-base-content/70">{{ t("common.pageOf", { page: commitPage, total: commitTotalPages }) }}</span>
+              <button type="button" class="btn btn-md shrink-0" :disabled="commitOptionsLoading || commitPage >= commitTotalPages" @click="requestCommitPage(commitPage + 1)">{{ t("common.nextPage") }}</button>
             </div>
             <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain">
               <div v-if="commitOptionsLoading" class="px-4 py-3 text-sm text-base-content/70">{{ t("chat.toolReview.commitPickerLoading") }}</div>

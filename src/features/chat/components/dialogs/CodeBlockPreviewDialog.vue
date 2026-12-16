@@ -75,11 +75,11 @@ onBeforeUnmount(() => {
           <button
             type="button"
             class="btn btn-ghost btn-xs gap-1"
-            :title="copyFailed ? t('chat.copyFailed') : (copied ? '已复制' : t('common.copy'))"
+            :title="copyFailed ? t('chat.copyFailed') : (copied ? t('chat.copyDone') : t('chat.copyCode'))"
             @click="copyCode"
           >
             <AppIcon name="copy" class="h-3.5 w-3.5" />
-            <span>{{ copyFailed ? t("chat.copyFailed") : (copied ? "已复制" : t("common.copy")) }}</span>
+            <span>{{ copyFailed ? t("chat.copyFailed") : (copied ? t("chat.copyDone") : t("common.copy")) }}</span>
           </button>
           <button
             type="button"

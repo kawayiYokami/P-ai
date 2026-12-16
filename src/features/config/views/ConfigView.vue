@@ -131,8 +131,8 @@
       <div class="flex shrink-0 items-center gap-2 border-b border-base-300 bg-base-100/80 px-3 py-2 md:hidden">
         <button
           class="btn btn-square btn-ghost btn-md"
-          aria-label="打开设置导航"
-          title="打开设置导航"
+          :aria-label="t('config.openNavigation')"
+          :title="t('config.openNavigation')"
           @click="configDrawerOpen = true"
         >
           <AppIcon name="menu" class="h-4 w-4" />

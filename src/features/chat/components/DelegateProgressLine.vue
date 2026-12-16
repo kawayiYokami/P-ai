@@ -7,7 +7,7 @@
       </template>
       <span>{{ elapsedText }}</span>
       <span class="mx-1">·</span>
-      <span>{{ requestCount }}步</span>
+      <span>{{ t("chat.delegateStatus.steps", { count: requestCount }) }}</span>
       <span class="mx-1">·</span>
       <span>{{ tokenText }}</span>
       <template v-if="lastToolName">
@@ -21,6 +21,9 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   elapsedMs?: number;
@@ -45,13 +48,13 @@ function formatTokenK(value: number) {
 }
 
 function formatElapsedMs(value: number) {
-  if (!Number.isFinite(value) || value <= 0) return "0秒";
+  if (!Number.isFinite(value) || value <= 0) return t("chat.delegateStatus.durationZero");
   const totalSeconds = Math.floor(value / 1000);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  if (hours > 0) return `${hours}时${minutes}分`;
-  if (minutes > 0) return `${minutes}分${seconds}秒`;
-  return `${seconds}秒`;
+  if (hours > 0) return t("chat.delegateStatus.durationHoursMinutes", { hours, minutes });
+  if (minutes > 0) return t("chat.delegateStatus.durationMinutesSeconds", { minutes, seconds });
+  return t("chat.delegateStatus.durationSeconds", { seconds });
 }
 </script>

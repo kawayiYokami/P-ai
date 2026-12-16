@@ -151,7 +151,7 @@
               :title="t('gitPanel.amend')"
               @click="runCommit(true)"
             >
-              修正
+              {{ t("gitPanel.amend") }}
             </button>
           </div>
         </div>

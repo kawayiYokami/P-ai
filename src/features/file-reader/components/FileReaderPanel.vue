@@ -54,7 +54,7 @@
               class="btn btn-md btn-square join-item border-0 bg-base-100/60 shadow-none hover:bg-base-300"
               type="button"
               :disabled="(directoryTreeRoot?.loading ?? false) || directoryOpenTargetsLoading"
-              title="切换打开目标"
+              :title="t('fileReader.switchOpenTarget')"
               @click.stop="toggleDirectoryOpenTargetDropdown"
             >
               <AppIcon name="chevron-down" class="h-4 w-4" />
@@ -264,7 +264,7 @@
             v-if="activeTab?.kind === 'diff' && activeTab.diffSource?.path && !isMultiFileDiff"
             class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0"
             type="button"
-            title="打开源文件"
+            :title="t('chat.diffFlow.openSourceFile')"
             @click.stop="openDiffTargetFile"
           >
             <AppIcon name="file-text" class="h-4 w-4" />
@@ -2749,7 +2749,7 @@ function buildGitDiffTabTitle(source: GitDiffTabSource) {
     return `${source.hash.slice(0, 7)} ${titleFromPath(source.path)}`;
   }
   const base = titleFromPath(source.path);
-  return source.staged ? `${base} (已暂存)` : `${base} (更改)`;
+  return source.staged ? `${base} (${t("fileReader.staged")})` : `${base} (${t("fileReader.changed")})`;
 }
 
 async function openGitDiffTab(source: GitDiffTabSource) {

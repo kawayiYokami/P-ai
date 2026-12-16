@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import PromptPreviewMessage from "./PromptPreviewMessage.vue";
 import PromptPreviewToolDialog from "./PromptPreviewToolDialog.vue";
@@ -29,6 +30,7 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ (event: "close"): void }>();
+const { t } = useI18n();
 
 const toolsOpen = ref(false);
 /** 同一时刻只允许一条消息以 markdown 渲染；null 表示全是原文。 */
@@ -67,7 +69,7 @@ const roleStats = computed(() => {
     }
     buckets.set(message.role, {
       role: message.role,
-      label: tone.label,
+      label: t(`chat.promptPreview.roles.${message.role}`),
       accent: tone.accent,
       count: 1,
       tokens,
@@ -87,9 +89,9 @@ const roleStats = computed(() => {
         <div class="flex items-center gap-2">
           <AppIcon name="file-text" class="size-4 text-primary" aria-hidden="true" />
           <h2 class="min-w-0 flex-1 truncate text-sm font-semibold">
-            提示词预览<template v-if="title"> · {{ title }}</template>
+            {{ t("chat.promptPreview.title") }}<template v-if="title"> · {{ title }}</template>
           </h2>
-          <button type="button" class="pai-preview-dialog__close" aria-label="关闭" @click="emit('close')">
+          <button type="button" class="pai-preview-dialog__close" :aria-label="t('common.close')" @click="emit('close')">
             <AppIcon name="close" class="size-4" aria-hidden="true" />
           </button>
         </div>
@@ -97,13 +99,13 @@ const roleStats = computed(() => {
         <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-caption text-base-content/45">
           <span v-if="model">{{ model }}</span>
           <span v-if="model" aria-hidden="true">·</span>
-          <span>{{ messages.length }} 条</span>
+          <span>{{ t("chat.promptPreview.messageCount", { count: messages.length }) }}</span>
           <span aria-hidden="true">·</span>
-          <span>系统 ~{{ formatTokenCount(systemTokens) }} tok</span>
+          <span>{{ t("chat.promptPreview.systemTokens", { tokens: formatTokenCount(systemTokens) }) }}</span>
           <span aria-hidden="true">·</span>
-          <button type="button" class="pai-preview-dialog__tools" @click="toolsOpen = true">工具 {{ tools.length }}</button>
-          <span class="ml-auto tabular-nums">合计 ~{{ formatTokenCount(totalTokens) }} tok</span>
-          <span v-if="windowTokens" class="tabular-nums">占窗口 {{ windowPercent }}%</span>
+          <button type="button" class="pai-preview-dialog__tools" @click="toolsOpen = true">{{ t("chat.promptPreview.tools", { count: tools.length }) }}</button>
+          <span class="ml-auto tabular-nums">{{ t("chat.promptPreview.totalTokens", { tokens: formatTokenCount(totalTokens) }) }}</span>
+          <span v-if="windowTokens" class="tabular-nums">{{ t("chat.promptPreview.windowPercent", { percent: windowPercent }) }}</span>
         </div>
 
         <!-- 占比条：role 越占钱越先画，颜色与消息色条同源 -->
@@ -113,15 +115,15 @@ const roleStats = computed(() => {
             :key="item.role"
             class="pai-preview-dialog__bar-seg"
             :style="{ background: item.accent, flexGrow: item.tokens }"
-            :title="`${item.label} ${item.count} 条 · ~${formatTokenCount(item.tokens)} tok`"
+            :title="t('chat.promptPreview.roleStatTitle', { label: item.label, count: item.count, tokens: formatTokenCount(item.tokens) })"
           />
         </div>
       </header>
 
       <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-        <p v-if="loading" class="py-10 text-center text-xs text-base-content/45">正在装配这一轮的请求…</p>
+        <p v-if="loading" class="py-10 text-center text-xs text-base-content/45">{{ t("chat.promptPreview.loading") }}</p>
         <p v-else-if="errorText" class="py-10 text-center text-xs text-error">{{ errorText }}</p>
-        <p v-else-if="!messages.length" class="py-10 text-center text-xs text-base-content/45">这条会话还没有可预览的内容。</p>
+        <p v-else-if="!messages.length" class="py-10 text-center text-xs text-base-content/45">{{ t("chat.promptPreview.empty") }}</p>
         <div v-else class="pai-preview-dialog__list">
           <PromptPreviewMessage
             v-for="message in messages"
@@ -136,8 +138,8 @@ const roleStats = computed(() => {
       </div>
 
       <footer class="flex items-center gap-2 border-t border-base-300/70 px-5 py-2 text-caption text-base-content/40">
-        <span>顺序即真实请求顺序；token 为按字符比例估算。</span>
-        <span class="ml-auto">Esc 关闭</span>
+        <span>{{ t("chat.promptPreview.footerHint") }}</span>
+        <span class="ml-auto">{{ t("chat.promptPreview.escToClose") }}</span>
       </footer>
     </div>
     <PromptPreviewToolDialog

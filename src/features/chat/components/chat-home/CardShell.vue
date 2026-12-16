@@ -15,7 +15,7 @@
       <span
         v-else-if="hasError"
         class="badge badge-sm badge-error p-1 text-error-content shadow-xs ring-1 ring-base-100"
-        title="调度失败"
+        :title="t('chat.scheduleFailed')"
       ><AppIcon name="circle-alert" class="size-3" aria-hidden="true" /></span>
       <span
         v-else-if="unreadCount > 0"
@@ -81,10 +81,13 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import { computed } from "vue";
 import type { AppIconName } from "../../../shared/icons/icon-map";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import AppLoading from "../../../shared/components/AppLoading.vue";
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   label: string;

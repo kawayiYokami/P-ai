@@ -52,10 +52,10 @@
           <button
             type="button"
             class="pai-plain-markdown-copy"
-            :title="copyFailedCodeKey === block.key ? t('chat.copyFailed') : (copiedCodeKey === block.key ? '已复制' : '复制代码')"
+            :title="copyFailedCodeKey === block.key ? t('chat.copyFailed') : (copiedCodeKey === block.key ? t('chat.copyDone') : t('chat.copyCode'))"
             @click="copyCodeBlock(block.key, block.text)"
           >
-            {{ copyFailedCodeKey === block.key ? t("chat.copyFailed") : (copiedCodeKey === block.key ? "已复制" : "复制") }}
+            {{ copyFailedCodeKey === block.key ? t("chat.copyFailed") : (copiedCodeKey === block.key ? t("chat.copyDone") : t("common.copy")) }}
           </button>
         </div>
         <pre class="pai-plain-markdown-code"><code>{{ block.text }}</code></pre>

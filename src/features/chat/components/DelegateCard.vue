@@ -5,7 +5,7 @@
         type="button"
         class="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
         :disabled="!showResult"
-        :title="showResult ? (running ? '查看进度' : '查看结果') : undefined"
+        :title="showResult ? (running ? t('chat.delegateStatus.viewProgress') : t('chat.toolReview.viewResult')) : undefined"
         @click="showResult && emit('openDetail')"
       >
         <img v-if="avatarUrl" :src="avatarUrl" class="h-10 w-10 shrink-0 rounded-full object-cover" />
@@ -36,11 +36,11 @@
           v-if="running"
           type="button"
           class="btn btn-ghost btn-md shrink-0 gap-1.5 font-normal hover:bg-warning hover:text-warning-content"
-          title="打断委托"
+          :title="t('chat.delegateStatus.abortTitle')"
           @click.stop="emit('abort')"
         >
           <AppIcon name="close" class="size-3.5" aria-hidden="true" />
-          <span>打断</span>
+          <span>{{ t("chat.delegateStatus.abort") }}</span>
         </button>
       </div>
     </div>
@@ -48,8 +48,11 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import DelegateProgressLine from "./DelegateProgressLine.vue";
+
+const { t } = useI18n();
 
 defineProps<{
   title: string;

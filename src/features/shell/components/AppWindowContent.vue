@@ -271,7 +271,6 @@
         @selection-action-delegate="handleUserAsyncDelegateFromSelection"
         @selection-action-share="handleSelectionShareAction($event)"
         @attach-tool-review-report="attachToolReviewReport"
-        @lock-workspace="onLockChatWorkspace"
         @open-code-review="$emit('open-code-review')"
         @open-goal-task="openGoalTaskDialog"
         @start-goal-task="startGoalTaskWithObjective"
@@ -832,7 +831,6 @@ const props = defineProps<{
     conversationId?: string;
   }) => Promise<"with_patch" | "message_only" | "cancel">;
   confirmPlan: (payload: { messageId: string }) => void;
-  onLockChatWorkspace: () => void;
   openGoalTaskDialog: () => void;
   startGoalTaskWithObjective: (objective: string) => void;
   closeGoalTaskDialog: () => void;

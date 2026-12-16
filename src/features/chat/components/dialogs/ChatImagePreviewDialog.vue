@@ -1,7 +1,7 @@
 <template>
   <dialog ref="dialogRef" class="modal pai-image-preview-modal" @close="onDialogClose" @cancel.prevent="onDialogClose">
     <div class="modal-box relative flex h-[92vh] max-h-[92vh] w-[92vw] max-w-[92vw] flex-col overflow-hidden rounded-box bg-black/95 p-0 text-white shadow-2xl">
-      <button class="btn btn-lg btn-circle absolute right-4 top-4 z-20 border-0 bg-black/55 text-white/85 shadow-lg hover:bg-white/15 hover:text-white" type="button" title="关闭" aria-label="关闭" @click="emit('close')">
+      <button class="btn btn-lg btn-circle absolute right-4 top-4 z-20 border-0 bg-black/55 text-white/85 shadow-lg hover:bg-white/15 hover:text-white" type="button" :title="t('common.close')" :aria-label="t('common.close')" @click="emit('close')">
         <AppIcon name="close" class="h-7 w-7" />
       </button>
       <div class="absolute bottom-4 left-1/2 z-10 flex max-w-[calc(92vw-2rem)] -translate-x-1/2 items-center gap-1 rounded-2xl border border-white/18 bg-black/60 px-2 py-1.5 backdrop-blur-md shadow-xl">
@@ -14,7 +14,7 @@
         <button
           class="btn btn-md border-0 bg-transparent text-white/85 shadow-none hover:bg-white/12 hover:text-white"
           :disabled="atFullZoom"
-          :title="`当前 ${zoomPercentLabel}，点击恢复 100%`"
+          :title="t('chat.imagePreview.zoomReset', { percent: zoomPercentLabel })"
           @click="emit('reset')"
         >
           {{ zoomPercentLabel }}
@@ -22,7 +22,7 @@
         <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" @click="emit('rotate')">
           <AppIcon name="rotate-cw" class="h-4 w-4" />
         </button>
-        <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" type="button" title="在右栏打开" aria-label="在右栏打开" @click="emit('openInRightPanel')">
+        <button class="btn btn-md btn-ghost border-0 text-white/85 shadow-none hover:bg-white/12 hover:text-white" type="button" :title="t('chat.imagePreview.openInRightPanel')" :aria-label="t('chat.imagePreview.openInRightPanel')" @click="emit('openInRightPanel')">
           <AppIcon name="panel-right" class="h-4 w-4" />
         </button>
         <template v-if="localPath && localFileSystemAvailable">
@@ -62,8 +62,11 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import { getTransportCapabilities } from "../../../../services/tauri-api";
+
+const { t } = useI18n();
 
 const localFileSystemAvailable = getTransportCapabilities().localFileSystem;
 

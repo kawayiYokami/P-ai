@@ -31,10 +31,10 @@
           </button>
         </div>
       </div>
-      <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" title="最小化" @click.stop="minimizeWindow">
+      <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" :title="t('window.minimize')" @click.stop="minimizeWindow">
         <AppIcon name="minus" class="h-4 w-4" />
       </button>
-      <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" :title="maximized ? '还原窗口' : '最大化'" @click.stop="toggleMaximizeWindow">
+      <button class="btn btn-ghost btn-md btn-square shrink-0" type="button" :title="maximized ? t('window.restore') : t('window.maximize')" @click.stop="toggleMaximizeWindow">
         <AppIcon name="square" class="h-4 w-4" />
       </button>
       <button class="btn btn-md btn-ghost btn-square shrink-0 hover:bg-error" type="button" :title="t('fileReader.close')" @click.stop="closeWindow">

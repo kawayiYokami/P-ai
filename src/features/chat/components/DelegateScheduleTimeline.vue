@@ -8,12 +8,12 @@
     <!-- 加载中 -->
     <div v-else-if="loading && !currentRun && activityItems.length === 0" class="flex items-center justify-center gap-2 py-12 text-xs text-base-content/40">
       <AppLoading size="xs" class="text-primary" />
-      <span>加载中...</span>
+      <span>{{ t("common.loading") }}</span>
     </div>
 
     <!-- 空状态：无记录且无正文 -->
     <div v-else-if="!currentRun && activityItems.length === 0 && !finalText" class="py-12 text-center text-xs text-base-content/40">
-      <div>暂无调度记录与内容</div>
+      <div>{{ t("chat.delegateStatus.scheduleEmpty") }}</div>
     </div>
 
     <!-- 内容展示 -->
@@ -28,21 +28,21 @@
               class="inline-flex items-center gap-1.5 font-medium text-warning"
             >
               <span class="size-2 animate-pulse rounded-full bg-warning"></span>
-              <span>进行中</span>
+              <span>{{ t("chat.delegateStatus.statusInProgress") }}</span>
             </span>
             <span
               v-else-if="isError"
               class="inline-flex items-center gap-1.5 font-medium text-error"
             >
               <AppIcon name="alert-circle" class="h-3.5 w-3.5" />
-              <span>失败</span>
+              <span>{{ t("chat.delegateStatus.statusFailed") }}</span>
             </span>
             <span
               v-else
               class="inline-flex items-center gap-1.5 font-medium text-success"
             >
               <AppIcon name="check-circle" class="h-3.5 w-3.5" />
-              <span>已完成</span>
+              <span>{{ t("chat.delegateStatus.statusCompleted") }}</span>
             </span>
 
             <span class="text-base-content/20">|</span>
@@ -56,7 +56,7 @@
               <span>{{ formatElapsed(displayElapsedMs) }}</span>
             </span>
             <span class="text-base-content/20">·</span>
-            <span class="tabular-nums">{{ displayRequestCount }} 步</span>
+            <span class="tabular-nums">{{ t("chat.delegateStatus.steps", { count: displayRequestCount }) }}</span>
             <template v-if="runModelName">
               <span class="text-base-content/20">·</span>
               <span class="inline-flex items-center gap-1 font-mono text-caption text-base-content/70 max-w-[200px] truncate" :title="runModelName">
@@ -70,7 +70,7 @@
 
       <!-- 2. 思考与工具活动流：与消息内共用同一套渲染 -->
       <section v-if="activityItems.length > 0" class="space-y-2 min-w-0 w-full">
-        <div class="text-caption font-medium text-base-content/50 px-0.5">执行过程</div>
+        <div class="text-caption font-medium text-base-content/50 px-0.5">{{ t("chat.delegateStatus.executionProcess") }}</div>
         <ActivityTimeline :items="activityItems" :dark="markdownIsDark" :state="timelineState" />
       </section>
 
@@ -79,7 +79,7 @@
         <div class="flex items-center justify-between mb-3 border-b border-base-300/40 pb-2">
           <div class="flex items-center gap-1.5 text-xs font-semibold text-base-content/85">
             <AppIcon name="check-circle" class="h-4 w-4 text-success" />
-            <span>最终答复</span>
+            <span>{{ t("chat.delegateStatus.finalAnswer") }}</span>
           </div>
           <button
             type="button"
@@ -88,7 +88,7 @@
           >
             <AppIcon name="check" v-if="copied" class="h-3 w-3 text-success" />
             <AppIcon name="copy" v-else class="h-3 w-3" />
-            <span>{{ copied ? '已复制' : '复制' }}</span>
+            <span>{{ copied ? t("chat.copyDone") : t("common.copy") }}</span>
           </button>
         </div>
         <div class="assistant-markdown text-sm leading-6 text-base-content/90">

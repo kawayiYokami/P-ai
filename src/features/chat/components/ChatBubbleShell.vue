@@ -35,7 +35,7 @@
               class="pai-chat-bubble-meta pai-chat-bubble-streaming-meta"
             >
               <AppLoading size="0.62rem" />
-              <span class="pai-chat-bubble-status-text">{{ streamingText || "正在生成" }}</span>
+              <span class="pai-chat-bubble-status-text">{{ streamingText || t("chat.generating") }}</span>
             </span>
             <span v-else-if="meta" class="pai-chat-bubble-meta">
               <span class="pai-chat-bubble-status-text">{{ meta }}</span>
@@ -75,7 +75,10 @@
 
 <script setup lang="ts">
 import { computed, type StyleValue } from "vue";
+import { useI18n } from "vue-i18n";
 import AppLoading from "../../shared/components/AppLoading.vue";
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   tone?: "assistant" | "user" | "system";

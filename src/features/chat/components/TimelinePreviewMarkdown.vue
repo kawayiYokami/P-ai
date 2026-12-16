@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, defineComponent, h, type PropType, type VNodeChild } from "vue";
+import { useI18n } from "vue-i18n";
 import { parseInlineSegments, type InlineSegment } from "../markdown/parse-markdown";
 
 /**
@@ -8,6 +9,8 @@ import { parseInlineSegments, type InlineSegment } from "../markdown/parse-markd
  * - 内联仅保留 strong/em/code/kbd/mark/链接文本，跟随正文字号不放大
  * - 段落 margin 0.12em 无大间距
  */
+const { t } = useI18n();
+
 const props = defineProps<{
   text: string;
   clamp?: number;
@@ -111,7 +114,7 @@ const Inline = defineComponent({
 <template>
   <span class="pai-timeline-preview-markdown inline">
     <Inline v-if="segments.length > 0" :segments="segments" />
-    <span v-else class="opacity-60">{{ previewMarkdown || "（空消息）" }}</span>
+    <span v-else class="opacity-60">{{ previewMarkdown || t('chat.emptyMessage') }}</span>
   </span>
 </template>
 

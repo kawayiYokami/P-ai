@@ -12,6 +12,7 @@
       <div
         v-if="isOpen && !teleport"
         ref="inlinePanelRef"
+        data-pai-dropdown-panel
         class="z-30 overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
         :class="panelClass"
         :style="resolvedPanelStyle"
@@ -36,6 +37,7 @@
         <div
           v-if="isOpen"
           ref="teleportedPanelRef"
+          data-pai-dropdown-panel
           :class="[
             sheet
               ? 'fixed inset-x-0 bottom-0 z-[1200] flex max-h-[65vh] w-full flex-col overflow-hidden rounded-t-[20px] border border-base-300/80 bg-base-100/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-base-content shadow-2xl backdrop-blur-md'
@@ -273,6 +275,9 @@ function handleDocumentPointerDown(event: PointerEvent) {
   if (rootRef.value?.contains(target)) return;
   if (props.teleport && teleportedPanelRef.value?.contains(target)) return;
   if (!props.teleport && inlinePanelRef.value?.contains(target)) return;
+  // 面板里再挂出的浮层（嵌套下拉、目录选择器、弹窗）同样渲染在 body：
+  // 点它们不算点在外面，否则外层面板会在内层指针按下的瞬间卸载掉。
+  if ((target as Element).closest?.("[data-pai-dropdown-panel], [data-pai-floating-layer], dialog[open]")) return;
   // 点击到 Teleport 面板内部已在上面 return，不会关闭；此处统一关闭
   close();
 }

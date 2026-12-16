@@ -210,8 +210,11 @@
         :workspace-work-mode="workspaceWorkMode || 'directory'"
         :workspace-permission-kind="workspacePermissionKind"
         :auto-push-active="autoPushActive"
-        @lock-workspace="emit('lockWorkspace')"
-      />
+      >
+        <template #workspace-panel>
+          <slot name="workspace-panel" />
+        </template>
+      </SessionControlItems>
 
       <!-- 右侧组：监控与时间线放在同一个靠右容器里。两个 auto margin 会把剩余空白撕成两半，中间就空了 -->
       <div class="ml-auto flex min-w-0 items-center">
@@ -402,7 +405,6 @@ const props = withDefaults(defineProps<{
 });
 
 const emit = defineEmits<{
-  (e: "lockWorkspace"): void;
   (e: "openBranchSelection"): void;
   (e: "openTimerCreate"): void;
   (e: "openDelegateSelection"): void;

@@ -16,7 +16,7 @@
             role="button"
             tabindex="0"
             :aria-expanded="!isCollapsed(item.key)"
-            :title="`${itemTitle(item)}（点击${isCollapsed(item.key) ? '展开' : '收起'}，右键折叠/展开全部）`"
+            :title="t('chat.diffFlow.toggleHint', { title: itemTitle(item), action: isCollapsed(item.key) ? t('chat.diffFlow.expand') : t('chat.diffFlow.collapse') })"
             class="flex cursor-pointer select-none items-center gap-2 border-b border-base-content/5 bg-base-200 px-3 py-2 font-mono text-xs transition-colors hover:bg-base-300"
             @click="toggleCollapsed(item.key)"
             @contextmenu.prevent="toggleAll"
@@ -44,7 +44,7 @@
             <button
               type="button"
               class="shrink-0 rounded-sm p-0.5 text-base-content/40 transition-colors hover:text-base-content"
-              title="打开文件"
+              :title="t('chat.diffFlow.openFile')"
               @click.stop="emit('openFile', item.sourcePath || item.path)"
             >
               <AppIcon name="external-link" class="size-3" />
@@ -70,11 +70,14 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import TerminalApprovalPatchSample from "../../shell/components/TerminalApprovalPatchSample.vue";
 import { resolveFileTreeIcon } from "../../file-reader/file-tree-icons";
 import type { DiffFlowItem } from "./diff-flow-types";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   items: DiffFlowItem[];

@@ -15,28 +15,28 @@
         <button
           type="button"
           class="file-section-header sticky top-0 z-10 flex w-full items-center gap-2 bg-base-300 px-3 py-1.5 text-left hover:bg-base-300/80"
-          title="左键折叠当前文件，右键折叠全部"
+          :title="t('chat.diffFlow.multiToggleHint')"
           @click="toggle(section.key)"
           @contextmenu.prevent="collapseAll"
         >
           <AppIcon name="chevron-right" class="h-3.5 w-3.5 shrink-0 opacity-60 transition-transform" :class="{ 'rotate-90': isExpanded(section.key) }" />
           <span class="min-w-0 flex-1 truncate font-mono text-xs font-medium">{{ section.path }}</span>
-          <span v-if="section.isBinary" class="badge badge-ghost badge-xs">二进制</span>
+          <span v-if="section.isBinary" class="badge badge-ghost badge-xs">{{ t('chat.diffFlow.binary') }}</span>
           <template v-else>
             <span class="mf-stat mf-add shrink-0 font-mono text-xs font-bold tabular-nums">+{{ section.added }}</span>
             <span class="mf-stat mf-remove shrink-0 font-mono text-xs font-bold tabular-nums">-{{ section.removed }}</span>
           </template>
-          <span v-if="section.isRename" class="badge badge-ghost badge-xs shrink-0">重命名</span>
+          <span v-if="section.isRename" class="badge badge-ghost badge-xs shrink-0">{{ t('chat.diffFlow.renamed') }}</span>
           <span
             class="btn btn-ghost btn-xs h-5 min-h-5 w-5 shrink-0 px-0"
-            title="打开源文件"
+            :title="t('chat.diffFlow.openSourceFile')"
             @click.stop="emit('openFile', { path: section.path })"
           >
             <AppIcon name="file-text" class="h-3 w-3" />
           </span>
         </button>
         <div v-if="isExpanded(section.key)" class="file-section-body bg-base-100">
-          <div v-if="section.isBinary" class="px-3 py-3 text-xs opacity-60">二进制文件，无法显示差异</div>
+          <div v-if="section.isBinary" class="px-3 py-3 text-xs opacity-60">{{ t('chat.diffFlow.binaryNoDiff') }}</div>
           <ToolReviewCodePreview
             v-else
             :code="section.diffText"
@@ -49,17 +49,20 @@
           />
         </div>
       </div>
-      <div v-if="sections.length === 0" class="px-3 py-6 text-center text-xs opacity-50">无差异内容</div>
+      <div v-if="sections.length === 0" class="px-3 py-6 text-center text-xs opacity-50">{{ t('chat.diffFlow.noDiff') }}</div>
     </div>
   </OverlayScrollArea>
 </template>
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import ToolReviewCodePreview from "./ToolReviewCodePreview.vue";
 import { parseMultiFileDiff, type FileDiffSection } from "../../file-reader/utils/multiFileDiff";
+
+const { t } = useI18n();
 
 const props = defineProps<{
   diffText: string;

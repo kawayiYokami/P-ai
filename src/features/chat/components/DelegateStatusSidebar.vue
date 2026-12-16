@@ -50,7 +50,7 @@
     <div class="modal-box flex max-h-[80vh] max-w-2xl flex-col overflow-hidden p-0">
       <div class="flex shrink-0 items-center justify-between gap-3 border-b border-base-300 px-5 py-3">
         <div class="min-w-0 truncate text-sm font-semibold text-base-content">{{ detailDialogTitle }}</div>
-        <button type="button" class="btn btn-ghost btn-md gap-1 shrink-0" @click="closeDetailDialog"><span class="text-base leading-none">×</span><span>关闭</span></button>
+        <button type="button" class="btn btn-ghost btn-md gap-1 shrink-0" @click="closeDetailDialog"><span class="text-base leading-none">×</span><span>{{ t("common.close") }}</span></button>
       </div>
       <div class="min-h-0 flex-1 overflow-y-auto bg-base-200 px-5 py-4">
         <DelegateScheduleTimeline
@@ -119,7 +119,7 @@ function openDetailWithTimeline(status: ConversationDelegateStatusSummary) {
   const conversationId = String(status?.conversationId || status?.delegateId || "").trim();
   const delegateId = String(status?.delegateId || "").trim();
   if (!conversationId) return;
-  detailDialogTitle.value = String(status?.title || status?.delegateId || "委托详情");
+  detailDialogTitle.value = String(status?.title || status?.delegateId || t("chat.delegateStatus.detailTitle"));
   detailDialogConversationId.value = conversationId;
   detailDialogDelegateId.value = delegateId;
   detailDialogRefreshKey.value = `${status.status}:${status.updatedAt}`;

@@ -9,13 +9,16 @@
     :value="props.modelValue || 'auto'"
     @change="onChange"
   >
-    <option value="auto">{{ autoLabel }}</option>
+    <option value="auto">{{ autoLabel ?? t("appearance.fontAuto") }}</option>
     <option v-for="font in options" :key="font" :value="font">{{ font }}</option>
   </select>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { useI18n } from "vue-i18n";
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
   modelValue?: string;
@@ -25,7 +28,7 @@ const props = withDefaults(defineProps<{
 }>(), {
   modelValue: "auto",
   options: () => [],
-  autoLabel: "自动",
+  autoLabel: undefined,
   disabled: false,
 });
 

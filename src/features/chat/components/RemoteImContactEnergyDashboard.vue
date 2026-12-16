@@ -22,7 +22,7 @@
       <template v-if="inspectionText">
         <span class="h-4 w-px bg-base-300"></span>
         <AppIcon name="clock" class="size-3.5 text-base-content/55" aria-hidden="true" />
-        <span class="text-xs tabular-nums text-base-content/70">巡检中 · {{ inspectionText }}</span>
+        <span class="text-xs tabular-nums text-base-content/70">{{ t("chat.remoteEnergy.inspecting", { time: inspectionText }) }}</span>
       </template>
     </button>
 
@@ -32,7 +32,7 @@
         class="absolute bottom-full left-1/2 z-30 mb-2 w-64 -translate-x-1/2 rounded-box border border-base-300 bg-base-100/95 p-3 shadow-xl backdrop-blur-md"
       >
         <div class="flex items-center justify-between gap-3">
-          <span class="text-xs font-semibold">远程会话能量</span>
+          <span class="text-xs font-semibold">{{ t("chat.remoteEnergy.title") }}</span>
           <span class="inline-flex items-center gap-1.5 text-xs" :class="presenceClass">
             <span class="size-1.5 rounded-full" :class="presenceDotClass"></span>
             {{ presenceText }}
@@ -50,19 +50,19 @@
           ></div>
         </div>
         <div class="mt-3 flex items-center justify-between gap-3 text-xs text-base-content/60">
-          <span>恢复速率</span>
+          <span>{{ t("chat.remoteEnergy.recoveryRate") }}</span>
           <span class="tabular-nums">{{ recoveryText }}</span>
         </div>
         <div v-if="lastPresenceText" class="mt-1 flex items-center justify-between gap-3 text-xs text-base-content/60">
-          <span>最近在场</span>
+          <span>{{ t("chat.remoteEnergy.lastPresence") }}</span>
           <span class="tabular-nums">{{ lastPresenceText }}</span>
         </div>
         <div v-if="busyCardText" class="mt-1 flex items-center justify-between gap-3 text-xs text-base-content/60">
-          <span class="shrink-0">进行中</span>
+          <span class="shrink-0">{{ t("chat.remoteEnergy.inProgress") }}</span>
           <span class="min-w-0 text-right text-warning">{{ busyCardText }}</span>
         </div>
         <div v-if="inspectionText" class="mt-1 flex items-center justify-between gap-3 text-xs text-base-content/60">
-          <span>下次巡检</span>
+          <span>{{ t("chat.remoteEnergy.nextInspection") }}</span>
           <span class="tabular-nums">{{ inspectionDetailText }}</span>
         </div>
       </section>
@@ -72,6 +72,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import type { RemoteImContactDashboardSnapshot } from "../../../types/app";
 
@@ -79,9 +80,10 @@ const props = defineProps<{
   snapshot: RemoteImContactDashboardSnapshot | null;
 }>();
 
+const { t } = useI18n();
 const expanded = ref(false);
 const isPresent = computed(() => props.snapshot?.presence === "present");
-const presenceText = computed(() => isPresent.value ? "在场" : "离场");
+const presenceText = computed(() => isPresent.value ? t("chat.remoteEnergy.present") : t("chat.remoteEnergy.absent"));
 const presenceClass = computed(() => isPresent.value ? "text-success" : "text-base-content/45");
 const presenceDotClass = computed(() => isPresent.value ? "bg-success" : "bg-base-content/45");
 const presencePulseClass = computed(() => isPresent.value ? "animate-ping bg-success/35" : "bg-transparent");
@@ -96,7 +98,7 @@ const energyFillClass = computed(() => energy.value > 0 ? "bg-info" : "bg-error"
 const energyText = computed(() => formatNumber(energy.value));
 const maximumEnergyText = computed(() => formatNumber(maximumEnergy.value));
 const compactEnergyText = computed(() => `${energyText.value}/${maximumEnergyText.value}`);
-const recoveryText = computed(() => `+${formatNumber(finiteNumber(props.snapshot?.energyRecoveryPerSecond))} / 秒`);
+const recoveryText = computed(() => t("chat.remoteEnergy.perSecond", { value: formatNumber(finiteNumber(props.snapshot?.energyRecoveryPerSecond)) }));
 const lastPresenceText = computed(() => formatDate(props.snapshot?.lastPresenceAt));
 const inspectionRemainingSeconds = computed(() => {
   const raw = props.snapshot?.nextInspectionRemainingSeconds;
@@ -121,11 +123,14 @@ type BusyKind = "expertReply" | "inspection";
 
 /** 展示优先级：胶囊只显示第一个，展开卡按这个顺序列全部。 */
 const BUSY_KIND_ORDER: readonly BusyKind[] = ["expertReply", "inspection"];
-const BUSY_SHORT_TEXT: Record<BusyKind, string> = { expertReply: "应答中", inspection: "秘书调度中" };
-const BUSY_DETAIL_TEXT: Record<BusyKind, string> = {
-  expertReply: "专家会话应答中",
-  inspection: "秘书判断调度中",
-};
+const busyShortText = computed<Record<BusyKind, string>>(() => ({
+  expertReply: t("chat.remoteEnergy.busyExpertShort"),
+  inspection: t("chat.remoteEnergy.busyInspectionShort"),
+}));
+const busyDetailText = computed<Record<BusyKind, string>>(() => ({
+  expertReply: t("chat.remoteEnergy.busyExpertDetail"),
+  inspection: t("chat.remoteEnergy.busyInspectionDetail"),
+}));
 
 /** 后端字段可能缺失，也可能带未知取值；只保留认识的类型并按固定顺序归一。 */
 const busyKinds = computed<BusyKind[]>(() => {
@@ -134,13 +139,13 @@ const busyKinds = computed<BusyKind[]>(() => {
   return BUSY_KIND_ORDER.filter((kind) => raw.includes(kind));
 });
 const busyPrimaryKind = computed<BusyKind | null>(() => busyKinds.value[0] ?? null);
-const busyPrimaryText = computed(() => (busyPrimaryKind.value ? BUSY_SHORT_TEXT[busyPrimaryKind.value] : ""));
+const busyPrimaryText = computed(() => (busyPrimaryKind.value ? busyShortText.value[busyPrimaryKind.value] : ""));
 const busyExtraCount = computed(() => Math.max(0, busyKinds.value.length - 1));
-const busySummaryText = computed(() => busyKinds.value.map((kind) => BUSY_SHORT_TEXT[kind]).join("、"));
-const busyCardText = computed(() => busyKinds.value.map((kind) => BUSY_DETAIL_TEXT[kind]).join(" · "));
+const busySummaryText = computed(() => busyKinds.value.map((kind) => busyShortText.value[kind]).join(t("chat.remoteEnergy.listSeparator")));
+const busyCardText = computed(() => busyKinds.value.map((kind) => busyDetailText.value[kind]).join(" · "));
 const dashboardTitle = computed(() => {
-  const base = `${presenceText.value}，能量 ${compactEnergyText.value}`;
-  return busyPrimaryKind.value ? `${base}，${busySummaryText.value}` : base;
+  const base = t("chat.remoteEnergy.dashboardTitle", { presence: presenceText.value, energy: compactEnergyText.value });
+  return busyPrimaryKind.value ? `${base} · ${busySummaryText.value}` : base;
 });
 
 function finiteNumber(value: unknown) {

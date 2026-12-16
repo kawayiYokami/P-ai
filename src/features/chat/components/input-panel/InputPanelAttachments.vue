@@ -13,17 +13,17 @@
               v-if="img.previewDataUrl"
               class="input-panel-image-preview-media"
               :src="img.previewDataUrl"
-              :alt="img.label || `图片 ${idx + 1}`"
+              :alt="img.label || t('chat.attachmentImage', { index: idx + 1 })"
               draggable="false"
             />
             <div v-else class="input-panel-file-preview">
               <AppIcon name="file-text" class="h-5 w-5" />
-              <span class="text-xs">{{ img.label || `图片 ${idx + 1}` }}</span>
+              <span class="text-xs">{{ img.label || t('chat.attachmentImage', { index: idx + 1 }) }}</span>
             </div>
             <button
               type="button"
               class="input-panel-image-remove"
-              aria-label="删除图片"
+              :aria-label="t('chat.removeImage')"
               @pointerdown.prevent
               @mousedown.prevent
               @click.stop="$emit('removeImage', idx)"
@@ -91,9 +91,12 @@
 </template>
 
 <script setup lang="ts">
+import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import AppLoading from "../../../shared/components/AppLoading.vue";
 import InputPanelCollapse from "./InputPanelCollapse.vue";
+
+const { t } = useI18n();
 
 export type InputPanelImageItem = {
   mime: string;

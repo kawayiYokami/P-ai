@@ -15,7 +15,7 @@
       <div
         v-if="showSideConversationList"
         :class="leftPaneLayoutSnapshot ? 'relative flex h-full min-h-0 shrink-0 overflow-hidden' : 'absolute bottom-0 left-0 top-0 z-50 flex h-full min-h-0 shadow-2xl overflow-hidden pai-frost-solid'"
-        :style="{ width: mobileView ? '100%' : `${leftPaneVisibleWidth}px`, paddingTop: mobileView ? 'max(0.25rem, env(safe-area-inset-top))' : undefined }"
+        :style="{ width: mobileView ? '100%' : `${leftPaneVisibleWidth}px`, paddingTop: mobileView ? 'env(safe-area-inset-top)' : undefined }"
       >
         <ChatConversationSidebar
           class="min-w-0 flex-1"
@@ -52,7 +52,7 @@
               :aria-label="t('common.collapse')"
               @click="emit('sideConversationListVisibleChange', false)"
             >
-              <AppIcon name="arrow-right" class="h-4 w-4" />
+              <AppIcon name="close" class="h-4 w-4" />
             </button>
           </template>
         </ChatConversationSidebar>
@@ -124,48 +124,51 @@
           @select="handleConversationSearchSelect"
         />
 
-        <!-- 手机端顶部三颗悬浮大按钮：会话列表从左滑入、新会话直达草稿、磁贴列表从右滑入 -->
+        <!-- 手机端透明顶栏：融入聊天底色，随滚动下滑隐藏、上滑出现 -->
         <div
           v-if="mobileView && !mobilePaneOpen"
-          class="pointer-events-none absolute inset-x-0 top-0 z-40 px-3 transition-all duration-200 ease-out"
+          class="pointer-events-none absolute inset-x-0 top-0 z-40 transition-all duration-200 ease-out"
           :class="mobileActionsVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0'"
           :inert="!mobileActionsVisible || undefined"
           :aria-hidden="!mobileActionsVisible ? 'true' : undefined"
-          :style="{ paddingTop: 'max(0.5rem, env(safe-area-inset-top))' }"
+          :style="{ paddingTop: 'env(safe-area-inset-top)' }"
           data-mobile-chat-actions
         >
-          <div class="flex items-start justify-between gap-3">
-            <div class="flex items-center gap-3">
+          <div class="relative flex h-11 items-center justify-between gap-0.5 bg-gradient-to-b from-base-200 via-base-200/70 to-transparent px-2">
+            <div class="flex items-center gap-0.5">
               <button
                 type="button"
-                class="btn btn-circle h-14 min-h-14 w-14 touch-manipulation border border-base-300 bg-base-100/95 p-0 text-base-content shadow-lg backdrop-blur"
+                class="btn btn-sm btn-square shrink-0 border-0 bg-base-200 text-base-content shadow-none touch-manipulation hover:bg-base-300"
                 :class="mobileActionsVisible ? 'pointer-events-auto' : 'pointer-events-none'"
                 :title="t('chat.conversationList')"
                 :aria-label="t('chat.conversationList')"
                 @click="openMobileConversationDrawer"
               >
-                <AppIcon name="panel-left" class="h-6 w-6" />
+                <AppIcon name="menu-09" class="h-5 w-5" />
               </button>
               <button
                 type="button"
-                class="btn btn-circle btn-primary h-14 min-h-14 w-14 touch-manipulation p-0 shadow-lg"
+                class="btn btn-sm btn-square shrink-0 border-0 bg-base-200 text-base-content shadow-none touch-manipulation hover:bg-base-300"
                 :class="mobileActionsVisible ? 'pointer-events-auto' : 'pointer-events-none'"
                 :title="t('chat.newConversation')"
                 :aria-label="t('chat.newConversation')"
                 @click="createMobileConversation"
               >
-                <AppIcon name="square-pen" class="h-6 w-6" />
+                <AppIcon name="square-pen" class="h-5 w-5" />
               </button>
+            </div>
+            <div class="pointer-events-none absolute left-1/2 top-1/2 max-w-[calc(100%-6.5rem)] -translate-x-1/2 -translate-y-1/2 truncate text-sm font-medium text-base-content/80">
+              {{ mobileHeaderTitle }}
             </div>
             <button
               type="button"
-              class="btn btn-circle h-14 min-h-14 w-14 touch-manipulation border border-base-300 bg-base-100/95 p-0 text-base-content shadow-lg backdrop-blur"
+              class="btn btn-sm btn-square shrink-0 border-0 bg-base-200 text-base-content shadow-none touch-manipulation hover:bg-base-300"
               :class="mobileActionsVisible ? 'pointer-events-auto' : 'pointer-events-none'"
               :title="t('chat.mobileChat.tilesList')"
               :aria-label="t('chat.mobileChat.tilesList')"
               @click="openMobileTilesDrawer"
             >
-              <AppIcon name="layout-grid" class="h-6 w-6" />
+              <AppIcon name="layout-grid" class="h-5 w-5" />
             </button>
           </div>
         </div>
@@ -455,7 +458,7 @@
               :show-team-button="Boolean(props.teamVisible)"
               :team-members="teamMembers"
               :team-member-avatar-url-map="props.personaAvatarUrlMap"
-              @lock-workspace="$emit('lockWorkspace')" @open-branch-selection="openBranchSelectionMenu"
+              @open-branch-selection="openBranchSelectionMenu"
               @open-timer-create="openTimerCreateDialog"
               @open-delegate-selection="openDelegateSelectionMenu" @open-forward-selection="openForwardSelectionMenu"
               @open-auto-push="openAutoPushCard"
@@ -468,7 +471,54 @@
               @select-team-member="$emit('openTeamMember', $event)"
               @add-mention="$emit('addMention', $event)"
               @remove-mention="$emit('removeMention', $event)"
-            />
+            >
+              <!-- 工作区上拉面板：权限三档 + 工作区条 + 额外工作区 -->
+              <template #workspace-panel>
+                <div class="flex w-[min(28rem,calc(100vw-1.5rem))] flex-col gap-3 p-3">
+                  <div class="flex justify-center">
+                    <div
+                      class="flex max-w-full flex-wrap shrink-0 items-center rounded-selector border border-base-content/10 bg-base-content/5 p-0.5"
+                      role="group"
+                      :aria-label="t('chat.workspacePermissionLabel')"
+                    >
+                      <button
+                        v-for="tier in workspacePermissionTiers"
+                        :key="tier"
+                        type="button"
+                        class="flex items-center gap-1 rounded-selector px-3.5 py-2 text-xs font-medium leading-none transition-colors"
+                        :class="currentWorkspacePermissionKind === tier
+                          ? 'bg-base-100 text-base-content'
+                          : 'text-base-content/55 hover:text-base-content'"
+                        :data-workspace-permission-tier="tier"
+                        @click="handleWorkspacePermissionChange(tier)"
+                      >
+                        <AppIcon :name="WORKSPACE_PERMISSION_ICONS[tier]" class="h-3.5 w-3.5 shrink-0" />
+                        <span>{{ t(WORKSPACE_PERMISSION_LABEL_KEYS[tier]) }}</span>
+                      </button>
+                    </div>
+                  </div>
+                  <WorkspaceConfigCard
+                    :main-path="workspacePanelMainPath"
+                    :secondary-paths="workspacePanelSecondaryPaths"
+                    :access="currentWorkspaceAccess"
+                    :work-mode="workspacePanelWorkMode"
+                    :selected-branch="workspacePanelBranch"
+                    :selected-worktree-path="workspacePanelWorktreePath"
+                    :available-workspaces="draftWorkspaceOptions"
+                    :show-git-features="!activeConversationIsRemoteContact"
+                    :hide-access-row="true"
+                    :sync-workspace-branch="props.syncWorkspaceBranch"
+                    :git-root-check="props.draftWorkspaceGitRootCheck"
+                    @update:main-path="handleWorkspacePanelMainPath"
+                    @update:work-mode="handleWorkspacePanelWorkMode"
+                    @update:branch="handleWorkspacePanelBranch"
+                    @update:worktree-path="handleWorkspacePanelWorktreePath"
+                    @add-secondary="handleWorkspacePanelAddSecondary"
+                    @remove-secondary="handleWorkspacePanelRemoveSecondary"
+                  />
+                </div>
+              </template>
+            </ChatWorkspaceToolbar>
           </div>
         </div>
         <!-- 上排：离底时出现（预览条 + 时间线按钮）。它压在操作条之上（DOM 顺序在后，同 z 即胜出）：
@@ -980,7 +1030,7 @@
       >
         <div v-if="effectiveToolReviewPanelOpen"
           :class="rightPaneLayoutSnapshot ? 'relative flex h-full min-h-0 shrink-0 border-l border-base-300 bg-base-100 overflow-hidden' : 'absolute bottom-0 right-0 top-0 z-50 flex h-full min-h-0 border-l border-base-300 bg-base-100 shadow-2xl overflow-hidden'"
-          :style="{ width: mobileView ? '100%' : `${rightPaneVisibleWidth}px`, paddingTop: mobileView ? 'max(0.25rem, env(safe-area-inset-top))' : undefined }">
+          :style="{ width: mobileView ? '100%' : `${rightPaneVisibleWidth}px`, paddingTop: mobileView ? 'env(safe-area-inset-top)' : undefined }">
           <div
             v-if="!mobileView"
             class="pai-pane-splitter absolute bottom-0 top-0 left-0 z-10 w-1 cursor-col-resize"
@@ -1020,7 +1070,7 @@
               :aria-label="t('common.collapse')"
               @click="emit('toolReviewPanelOpenChange', false)"
             >
-              <AppIcon name="arrow-left" class="h-4 w-4" />
+              <AppIcon name="close" class="h-4 w-4" />
             </button>
             <ChatRightPanelNav
               :can-go-back="chatRightPanelCanGoBack"
@@ -1187,8 +1237,8 @@
         >
           <template #empty>
             <div class="space-y-2 px-5 text-center">
-              <div class="font-medium text-base-content/70">选择文件开始阅读</div>
-              <div class="text-xs leading-relaxed text-base-content/50">右侧目录会跟随当前会话工作区，也可以通过文件标签页同时阅读多个文件。</div>
+              <div class="font-medium text-base-content/70">{{ t("fileReader.emptyTitle") }}</div>
+              <div class="text-xs leading-relaxed text-base-content/50">{{ t("fileReader.emptyDescription") }}</div>
             </div>
           </template>
         </FileReaderPanel>
@@ -1275,6 +1325,7 @@ import {
 } from "../../shell/composables/use-chat-composer-appearance";
 import { useChatMessageAppearance } from "../../shell/composables/use-chat-message-appearance";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import { isMobileDevice } from "../../shared/utils/mobile-device";
 import {
   copyTransportChatImageToClipboard,
@@ -1310,6 +1361,7 @@ import FloatingScrollbar from "../../shell/components/FloatingScrollbar.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import ChatConversationSidebar from "../components/ChatConversationSidebar.vue";
 import ChatWorkspaceToolbar from "../components/ChatWorkspaceToolbar.vue";
+import WorkspaceConfigCard from "../../shared/components/WorkspaceConfigCard.vue";
 import TeamRecruitMenu from "../components/TeamRecruitMenu.vue";
 import ToolReviewSidebar from "../components/ToolReviewSidebar.vue";
 import ChatHomePanel from "../components/ChatHomePanel.vue";
@@ -1351,7 +1403,7 @@ import type { TerminalApprovalConversationItem } from "../../shell/composables/u
 import { isAbsoluteLocalPath, isAssistantSpacePath, normalizeLocalLinkHref, parseLocalFileReference } from "../utils/local-link";
 import { buildConversationSections, buildWorkspaceConversationSections, canonicalWorkspaceRootForComparison, type ConversationSection } from "../utils/conversation-sections";
 import { defaultWorkspaceNameFromPath, normalizeWorkspacePathKey, stripExtendedPathPrefix } from "../../../utils/shell-workspaces";
-import { recentWorkspacePaths } from "../../../utils/recent-workspaces";
+import { pushRecentWorkspacePath, recentWorkspacePaths } from "../../../utils/recent-workspaces";
 import { type ChatRenderItem, isRightAlignedMessage, isCompactionBlock, isPlanExecutionCompactionBlock, canOpenInFileReader, fileExtensionFromPath } from "../utils/chat-render";
 import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import { CHAT_USAGE_PERCENT_KEY } from "../components/input-panel/chat-context-usage-key";
@@ -1601,7 +1653,7 @@ const emit = defineEmits<{
   (e: "recallTurn", payload: { turnId: string }): void;
   (e: "regenerateTurn", payload: { turnId: string }): void;
   (e: "confirmPlan", payload: { messageId: string }): void;
-  (e: "lockWorkspace"): void; (e: "openGoalTask"): void; (e: "startGoalTask", objective: string): void; (e: "openCodeReview"): void;
+  (e: "openGoalTask"): void; (e: "startGoalTask", objective: string): void; (e: "openCodeReview"): void;
   (e: "closeGoalTask"): void;
   (e: "saveGoalTask", payload: { durationHours: number; goal: string; why: string; todo: string }): void;
   (e: "stopGoalTask"): void;
@@ -1990,14 +2042,14 @@ const approvalQuestionItems = computed(() => {
     let desc: string | undefined = undefined;
 
     if (des) {
-      title = `${persona}想要${des}`;
+      title = t("chat.toolReview.approvalIntent", { persona, target: des });
       const reason = String(item.reason || "").trim();
       if (reason && reason !== des) {
         desc = reason;
       }
     } else {
       const fallbackSummary = String(item.toolName || item.approvalKind || "").trim();
-      title = fallbackSummary ? `${persona}想要${fallbackSummary}` : (t("chat.toolReview.title") || "终端审批");
+      title = fallbackSummary ? t("chat.toolReview.approvalIntent", { persona, target: fallbackSummary }) : t("terminalApproval.title");
       desc = String(item.message || item.reason || "").trim() || undefined;
     }
 
@@ -2017,8 +2069,8 @@ const approvalQuestionItems = computed(() => {
       canRememberWorkspace: !!item.canRememberWorkspace,
       workspaceLabel: workspaceLabel || undefined,
       options: [
-        { id: "approve", label: "同意", kind: "direct" as const },
-        { id: "deny", label: "拒绝", kind: "withInput" as const, placeholder: "补充说明（拒绝必填）", inputRequired: true },
+        { id: "approve", label: t("terminalApproval.approve"), kind: "direct" as const },
+        { id: "deny", label: t("terminalApproval.deny"), kind: "withInput" as const, placeholder: t("chat.toolReview.optionPlaceholderRequired"), inputRequired: true },
       ],
     };
   });
@@ -2187,7 +2239,7 @@ const chatStatusBanner = computed(() => {
 const requestErrorTitle = computed(() => {
   if (linkOpenErrorText.value) return t("status.openLinkFailedTitle");
   const title = t("status.errorTitleRequest");
-  return title === "status.errorTitleRequest" ? "请求发生错误" : title;
+  return title;
 });
 /** 报错条上的关闭：只清这条横幅自己的来源，不顺手把请求错误一起清掉。 */
 function dismissChatErrorBanner() {
@@ -2227,6 +2279,19 @@ const draftSelectedAgentId = ref("");
 const draftConversationTitle = computed(() =>
   String(activeConversationSummary.value?.title || "").trim(),
 );
+
+// 手机端顶栏标题：与侧栏/归档页共用同一取法；草稿优先显示用户填的标题或「新对话」
+const mobileHeaderTitle = computed(() => {
+  const summary = activeConversationSummary.value;
+  if (!summary || activeConversationIsDraft.value) {
+    return draftConversationTitle.value || t("chat.newConversation");
+  }
+  return resolveConversationDisplayTitle(summary, {
+    locale: locale.value,
+    untitledLabel: t("chat.untitledConversation"),
+    systemNotificationLabel: t("chat.systemPersona"),
+  });
+});
 
 const DRAFT_RECENT_RECIPIENT_LIMIT = 6;
 
@@ -3329,10 +3394,10 @@ const isSessionPersonaBlock = (block: ChatMessageBlock): boolean =>
   isSessionPersonaBlockShared(block, currentSessionAgentId.value);
 
 function timelineSpeakerName(block: ChatMessageBlock): string {
-  if (isUserBlock(block)) return String(props.userAlias || "").trim() || "我";
+  if (isUserBlock(block)) return String(props.userAlias || "").trim() || t("chat.speakerMe");
   const speakerId = String(block.speakerAgentId || "").trim();
   if (speakerId && props.personaNameMap?.[speakerId]) return props.personaNameMap[speakerId];
-  return String(props.personaName || "").trim() || "助理";
+  return String(props.personaName || "").trim() || t("chat.speakerAssistant");
 }
 
 function timelineSpeakerAvatar(block: ChatMessageBlock): string {
@@ -4075,7 +4140,9 @@ const currentWorkspaceAccess = computed<"approval" | "full_access">(() => {
 
 const supportsFloatingSessionToolbar = computed(() =>
   !props.hideConversationControlPanel
-  && !activeConversationIsSystemNotification.value,
+  && !activeConversationIsSystemNotification.value
+  // 开启新对话（草稿）界面由草稿卡片自己配置工作区，不显示悬浮条
+  && !activeConversationIsDraft.value,
 );
 
 const sessionToolbarBehindElasticSpace = computed(() => false);
@@ -5639,6 +5706,219 @@ async function handleDraftWorkspaceSave(workspaces: ShellWorkspace[], autonomous
 async function handleDraftWorkspaceSaveLegacy(payload: { path: string; name: string; access: ShellWorkspace["access"]; workMode: ShellWorkMode }) {
   if (!props.saveDraftWorkspaces) return;
   await props.saveDraftWorkspaces([{ id: `conversation-workspace-${Date.now().toString(36)}`, name: payload.name, path: payload.path, level: "main", access: payload.access, builtIn: false }], Boolean(props.currentWorkspaceAutonomousMode), payload.workMode);
+}
+
+// ==================== 悬浮条工作区面板（上拉面板，替代独立弹窗） ====================
+type WorkspacePermissionTier = "approval" | "read_only" | "full_access" | "autonomous";
+
+const WORKSPACE_PERMISSION_LABEL_KEYS: Record<WorkspacePermissionTier, string> = {
+  read_only: "chat.workspaceStatusPermissionReadOnly",
+  approval: "chat.workspaceStatusPermissionApproval",
+  full_access: "chat.workspaceStatusPermissionWorkspace",
+  autonomous: "chat.workspaceStatusPermissionAutonomous",
+};
+
+const WORKSPACE_PERMISSION_ICONS: Record<WorkspacePermissionTier, "eye" | "shield-question" | "shield-check" | "shield-off"> = {
+  read_only: "eye",
+  approval: "shield-question",
+  full_access: "shield-check",
+  autonomous: "shield-off",
+};
+
+const workspacePanelMainPath = ref("");
+const workspacePanelSecondaryPaths = ref<string[]>([]);
+const workspacePanelWorkMode = ref<ShellWorkMode>("directory");
+const workspacePanelBranch = ref("");
+const workspacePanelWorktreePath = ref("");
+
+const workspacePermissionTiers = computed<WorkspacePermissionTier[]>(() =>
+  activeConversationIsRemoteContact.value
+    ? ["read_only", "full_access"]
+    : ["approval", "full_access", "autonomous"],
+);
+
+function propsWorkspaceMainPath(): string {
+  const list = Array.isArray(props.workspaces) ? props.workspaces : [];
+  const main = list.find((item) => item.level === "main");
+  return stripExtendedPathPrefix(String(main?.path || props.currentWorkspaceRootPath || "").trim());
+}
+
+function propsWorkspaceSecondaryPaths(): string[] {
+  const list = Array.isArray(props.workspaces) ? props.workspaces : [];
+  return list
+    .filter((item) => item.level === "secondary")
+    .map((item) => stripExtendedPathPrefix(String(item.path || "").trim()))
+    .filter(Boolean);
+}
+
+function syncWorkspacePanelFromProps() {
+  workspacePanelMainPath.value = propsWorkspaceMainPath();
+  workspacePanelSecondaryPaths.value = propsWorkspaceSecondaryPaths();
+  workspacePanelWorkMode.value = props.currentWorkspaceWorkMode === "worktree" ? "worktree" : "directory";
+  workspacePanelBranch.value = String(props.currentWorkspaceBranch || "").trim();
+  workspacePanelWorktreePath.value = String(props.currentWorkspaceWorktreePath || "").trim();
+}
+
+watch(
+  () => [
+    props.workspaces,
+    props.currentWorkspaceRootPath,
+    props.currentWorkspaceWorkMode,
+    props.currentWorkspaceBranch,
+    props.currentWorkspaceWorktreePath,
+  ] as const,
+  syncWorkspacePanelFromProps,
+  { immediate: true, deep: true },
+);
+
+/** 当前生效的统一权限档（与胶囊左段三档一一对应，无限制时底层仍按工作区内存） */
+function resolveCurrentWorkspaceAccess(): ShellWorkspace["access"] {
+  const kind = currentWorkspacePermissionKind.value;
+  if (kind === "read_only") return "read_only";
+  if (kind === "full_access" || kind === "autonomous") return "full_access";
+  return "approval";
+}
+
+function workspaceNameForPath(path: string): string {
+  const normalized = stripExtendedPathPrefix(String(path || "").trim());
+  const matched = draftWorkspaceOptions.value.find(
+    (option) => normalizeWorkspacePathKey(option.path) === normalizeWorkspacePathKey(normalized),
+  );
+  return matched?.name || defaultWorkspaceNameFromPath(normalized) || normalized;
+}
+
+function buildWorkspaceSnapshot(
+  access: ShellWorkspace["access"],
+  mainPath: string,
+  secondaryPaths: string[],
+): ShellWorkspace[] {
+  const normalizedMain = stripExtendedPathPrefix(String(mainPath || "").trim());
+  const items: ShellWorkspace[] = [];
+  if (normalizedMain) {
+    items.push({
+      id: `conversation-workspace-main-${Date.now().toString(36)}`,
+      name: workspaceNameForPath(normalizedMain),
+      path: normalizedMain,
+      level: "main",
+      access,
+      builtIn: false,
+    });
+  }
+  const seen = new Set<string>([normalizedMain.toLowerCase()]);
+  for (const rawPath of secondaryPaths) {
+    const path = stripExtendedPathPrefix(String(rawPath || "").trim());
+    if (!path) continue;
+    const key = path.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push({
+      id: `conversation-workspace-sec-${key}`,
+      name: workspaceNameForPath(path),
+      path,
+      level: "secondary",
+      access,
+      builtIn: false,
+    });
+  }
+  return items;
+}
+
+let workspacePanelSaveScheduled = false;
+let workspacePanelSaveChain: Promise<void> = Promise.resolve();
+
+/** 面板内的多点联动事件（选工作树会连发 3 个事件）合并成一次保存，串行执行避免互相覆盖 */
+function queueWorkspacePanelSave() {
+  if (!props.saveDraftWorkspaces) return;
+  if (workspacePanelSaveScheduled) return;
+  workspacePanelSaveScheduled = true;
+  void Promise.resolve().then(() => {
+    workspacePanelSaveScheduled = false;
+    workspacePanelSaveChain = workspacePanelSaveChain
+      .then(async () => {
+        const save = props.saveDraftWorkspaces;
+        if (!save) return;
+        const access = resolveCurrentWorkspaceAccess();
+        const workspaces = buildWorkspaceSnapshot(
+          access,
+          workspacePanelMainPath.value,
+          workspacePanelSecondaryPaths.value,
+        );
+        const workMode = workspacePanelWorkMode.value;
+        const branch = workMode === "worktree" ? workspacePanelBranch.value : "";
+        const worktreePath = workMode === "worktree" ? workspacePanelWorktreePath.value : "";
+        await save(workspaces, Boolean(props.currentWorkspaceAutonomousMode), workMode, branch, worktreePath);
+      })
+      .catch((error) => {
+        console.warn("[工作区] 保存会话工作区失败", error);
+      });
+  });
+}
+
+function handleWorkspacePanelMainPath(path: string) {
+  const normalized = stripExtendedPathPrefix(String(path || "").trim());
+  workspacePanelMainPath.value = normalized;
+  if (normalized) pushRecentWorkspacePath(normalized);
+  workspacePanelWorkMode.value = "directory";
+  workspacePanelBranch.value = "";
+  workspacePanelWorktreePath.value = "";
+  queueWorkspacePanelSave();
+}
+
+function handleWorkspacePanelWorkMode(mode: ShellWorkMode) {
+  workspacePanelWorkMode.value = mode === "worktree" ? "worktree" : "directory";
+  queueWorkspacePanelSave();
+}
+
+function handleWorkspacePanelBranch(branch: string) {
+  const normalized = String(branch || "").trim();
+  if (workspacePanelBranch.value === normalized) return;
+  workspacePanelBranch.value = normalized;
+  // 目录模式的分支记录由切分支时的同步逻辑接管；只有工作树模式才需要落进会话记录。
+  // 打开面板时的初始分支探测不改记录，避免一展开就触发保存。
+  if (workspacePanelWorkMode.value === "worktree") queueWorkspacePanelSave();
+}
+
+function handleWorkspacePanelWorktreePath(payload: { worktreePath: string; branch: string; isMain: boolean }) {
+  workspacePanelWorkMode.value = payload.isMain ? "directory" : "worktree";
+  workspacePanelWorktreePath.value = payload.isMain ? "" : String(payload.worktreePath || "").trim();
+  workspacePanelBranch.value = String(payload.branch || "").trim();
+  queueWorkspacePanelSave();
+}
+
+function handleWorkspacePanelAddSecondary(path: string) {
+  const normalized = stripExtendedPathPrefix(String(path || "").trim());
+  if (!normalized) return;
+  const key = normalized.toLowerCase();
+  if (workspacePanelMainPath.value.trim().toLowerCase() === key) return;
+  if (workspacePanelSecondaryPaths.value.some((item) => item.toLowerCase() === key)) return;
+  pushRecentWorkspacePath(normalized);
+  workspacePanelSecondaryPaths.value = [...workspacePanelSecondaryPaths.value, normalized];
+  queueWorkspacePanelSave();
+}
+
+function handleWorkspacePanelRemoveSecondary(path: string) {
+  const key = String(path || "").trim().toLowerCase();
+  if (!key) return;
+  workspacePanelSecondaryPaths.value = workspacePanelSecondaryPaths.value.filter((item) => item.toLowerCase() !== key);
+  queueWorkspacePanelSave();
+}
+
+function handleWorkspacePermissionChange(tier: WorkspacePermissionTier) {
+  const save = props.saveDraftWorkspaces;
+  if (!save) return;
+  const autonomous = tier === "autonomous";
+  const access: ShellWorkspace["access"] = tier === "read_only"
+    ? "read_only"
+    : (tier === "full_access" || autonomous)
+      ? "full_access"
+      : "approval";
+  const workspaces = buildWorkspaceSnapshot(access, propsWorkspaceMainPath(), propsWorkspaceSecondaryPaths());
+  const workMode: ShellWorkMode = props.currentWorkspaceWorkMode === "worktree" ? "worktree" : "directory";
+  const branch = workMode === "worktree" ? String(props.currentWorkspaceBranch || "").trim() : "";
+  const worktreePath = workMode === "worktree" ? String(props.currentWorkspaceWorktreePath || "").trim() : "";
+  void save(workspaces, autonomous, workMode, branch, worktreePath).catch((error) => {
+    console.warn("[工作区] 切换权限档失败", error);
+  });
 }
 
 function handleShiftWheel(event: WheelEvent) {

@@ -7,6 +7,11 @@
   },
   "common": {
     "all": "All",
+    "nextPage": "Next page",
+    "previousPage": "Previous page",
+    "pageOf": "Page {page} of {total}",
+    "pleaseWait": "Please wait",
+    "startingApp": "Starting app",
     "refresh": "Refresh",
     "close": "Close",
     "cancel": "Cancel",
@@ -49,6 +54,15 @@
     "startChat": "Start Chat"
   },
   "config": {
+    "openNavigation": "Open settings navigation",
+    "webShell": {
+      "title": "Web Settings",
+      "connecting": "Connecting...",
+      "connected": "Connected",
+      "notRunning": "Not running",
+      "failed": "Connection failed",
+      "retry": "Retry"
+    },
     "tabs": {
       "welcome": "Usage",
       "hotkey": "Hotkey",
@@ -200,6 +214,9 @@
       "desktopNoticeHint": "Show a system notification before the model performs mouse, keyboard, text input, or screenshot actions on your PC."
     },
     "api": {
+      "codexResetCreditsAvailable": "Reset credits available: {count}",
+      "codexResetCreditsHint": "Resetting consumes one credit and immediately resets eligible Codex limit windows.",
+      "codexResetQuota": "Reset quota",
       "saving": "Saving...",
       "saveConfig": "Save Provider",
       "saved": "Saved",
@@ -1056,6 +1073,7 @@
       "copyFailed": "Copy failed"
     },
     "remoteIm": {
+      "qqBindQr": "QQ binding QR code",
       "title": "Contact Platforms",
       "overview": "Platform List",
       "contactsCount": "{count} contacts",
@@ -1498,6 +1516,15 @@
       "rerankScoreLabel": "Rerank"
     },
     "mcp": {
+      "transportStdio": "stdio · Local process",
+      "transportHttp": "http · Remote service",
+      "command": "Command",
+      "workingDirectory": "Working directory",
+      "arguments": "Arguments",
+      "url": "URL",
+      "secret": "Secret",
+      "addEnvVar": "Add environment variable",
+      "addHeader": "Add request header",
       "overview": "MCP Tools Overview",
       "backToList": "Back to MCP Tools",
       "searchPlaceholder": "Search MCP tools by name or ID...",
@@ -1762,6 +1789,105 @@
     }
   },
   "chat": {
+    "attachmentImage": "Image {index}",
+    "removeImage": "Remove image",
+    "share": {
+      "tagline": "A beautiful, fluid, full-featured desktop AI harness",
+      "openSource": "Open source · GitHub",
+      "scanProject": "Scan to view project"
+    },
+    "running": "Running",
+    "ended": "Ended",
+    "toolCallCount": "{count} tool calls",
+    "elapsed": "Elapsed",
+    "composerMentionTitle": "Mention",
+    "composerReferenceTitle": "Reference",
+    "readOnlySecretaryHint": "Secretary session is read-only",
+    "copyCode": "Copy code",
+    "emptyMessage": "(Empty message)",
+    "generating": "Generating...",
+    "scheduleFailed": "Schedule failed",
+    "showRawMessage": "Show raw message",
+    "rawMessage": "Raw message",
+    "speakerMe": "Me",
+    "speakerAssistant": "Assistant",
+    "imagePreview": {
+      "zoomReset": "Reset zoom",
+      "openInRightPanel": "Open in right panel"
+    },
+    "diffFlow": {
+      "collapseGroupHint": "Collapse (right-click to collapse group)",
+      "noContent": "(No content)",
+      "patchAdd": "Added",
+      "patchDelete": "Deleted",
+      "patchUpdate": "Modified",
+      "patchChange": "Changed",
+      "toggleHint": "{title} (click to {action}, right-click to collapse/expand all)",
+      "expand": "expand",
+      "collapse": "collapse",
+      "openFile": "Open file",
+      "multiToggleHint": "Click to collapse this file, right-click to collapse all",
+      "openSourceFile": "Open source file",
+      "binary": "Binary",
+      "renamed": "Renamed",
+      "binaryNoDiff": "Binary file; diff cannot be displayed",
+      "noDiff": "No diff content"
+    },
+    "remoteEnergy": {
+      "title": "Remote session energy",
+      "inspecting": "Inspecting · {time}",
+      "recoveryRate": "Recovery rate",
+      "lastPresence": "Last present",
+      "inProgress": "In progress",
+      "nextInspection": "Next inspection",
+      "present": "Present",
+      "absent": "Away",
+      "perSecond": "+{value} / s",
+      "busyExpertShort": "Replying",
+      "busyInspectionShort": "Secretary scheduling",
+      "busyExpertDetail": "Expert session replying",
+      "busyInspectionDetail": "Secretary evaluating schedule",
+      "listSeparator": ", ",
+      "dashboardTitle": "{presence}, energy {energy}"
+    },
+    "promptPreview": {
+      "title": "Prompt preview",
+      "messageCount": "{count} messages",
+      "systemTokens": "System ~{tokens} tok",
+      "tools": "Tools {count}",
+      "totalTokens": "Total ~{tokens} tok",
+      "windowPercent": "{percent}% of window",
+      "roleStatTitle": "{label} {count} messages · ~{tokens} tok",
+      "loading": "Assembling this turn's request...",
+      "empty": "This conversation has no content to preview yet.",
+      "footerHint": "Order matches the real request order; tokens are estimated from character ratio.",
+      "escToClose": "Esc to close",
+      "hoverTitle": "#{index} · role={role} · {chars} chars",
+      "source": "Source",
+      "attachment": "Attachment · {label}",
+      "reasoning": "Reasoning",
+      "toolName": "Tool {name}",
+      "imageCount": "Images {count}",
+      "audioCount": "Audio {count}",
+      "chars": "{count} chars",
+      "noArguments": "No arguments",
+      "collapse": "Collapse",
+      "expandAll": "Expand all {count} lines",
+      "expandFull": "Expand all {count} lines",
+      "mountedTools": "Mounted tools",
+      "toolsSummary": "{tools} tools · {params} params",
+      "noTools": "No tools are mounted in this turn.",
+      "noDescription": "No description",
+      "paramCount": "{count} params",
+      "noSchema": "No parameter schema",
+      "roles": {
+        "system": "System",
+        "user": "User",
+        "assistant": "Assistant",
+        "tool": "Tool",
+        "other": "Other"
+      }
+    },
     "mobileChat": {
       "tilesList": "Tile List"
     },
@@ -2033,6 +2159,7 @@
     "workspaceStatusPermissionReadOnly": "Read-only",
     "workspaceStatusPermissionApproval": "Review",
     "workspaceStatusPermissionFull": "Full access",
+    "workspaceStatusPermissionWorkspace": "In workspace",
     "workspaceStatusPermissionAutonomous": "Unrestricted",
     "workspacePickerAutonomous": "Always approve all requests in this conversation",
     "workspacePickerAutonomousHint": "When enabled, terminal and patch tools can access any directory and skip directory permissions, smart assessment, and manual approval.",
@@ -2169,6 +2296,13 @@
       "defaultWorkspace": "Default session directory"
     },
     "delegateStatus": {
+      "viewProgress": "View progress",
+      "abortTitle": "Abort delegate",
+      "detailTitle": "Delegate details",
+      "executionProcess": "Execution process",
+      "finalAnswer": "Final answer",
+      "scheduleEmpty": "No schedule yet",
+      "statusInProgress": "In progress",
       "elapsed": "Elapsed {elapsed}",
       "steps": "{count} steps",
       "lastTool": "Last tool {name}",
@@ -2396,6 +2530,9 @@
       "viewRunningTitle": "View running: {summary}"
     },
     "toolReview": {
+      "approvalIntent": "{persona} wants to {target}",
+      "delegateResultTitle": "Delegate result",
+      "optionPlaceholderRequired": "Additional details (required)",
       "button": "Assess ({count})",
       "title": "Tool Assessment",
       "empty": "No terminal or patch changes are available for assessment yet.",
@@ -2584,6 +2721,7 @@
     "deleteConversationFailed": "Failed to delete conversation",
     "readCommitFailed": "Failed to read commit",
     "startCodeReviewFailed": "Failed to start code review",
+    "startDelegateFailed": "Failed to start delegation",
     "workspaceWorkModeWorktree": "Work in this conversation's worktree",
     "draftWorkModeWorktree": "Worktree",
     "workspaceBranchPlaceholder": "Select branch",
@@ -2597,6 +2735,7 @@
     "workspaceBranchRebasing": "Rebase in progress, cannot switch branch",
     "workspaceWorktreeLabel": "Tree",
     "workspaceSelectorLabel": "Conversation workspace selector",
+    "workspacePermissionLabel": "Conversation permission",
     "addOtherProject": "Mention another project",
     "teamModeLabel": "Session mode",
     "teamModeSingle": "Solo",
@@ -3516,6 +3655,14 @@
     "webRestartDisconnectHint": "The app restarts after the update, so this page will lose its connection to the backend. Refresh the page or open it again to continue."
   },
   "fileReader": {
+    "changed": "Changed",
+    "staged": "Staged",
+    "drive": "Drive",
+    "go": "Go",
+    "pathPlaceholder": "e.g. E:/project or /home/me/project",
+    "emptyTitle": "Select a file to start reading",
+    "emptyDescription": "The folder tree on the right follows the current conversation workspace, and you can read multiple files through tabs.",
+    "switchOpenTarget": "Switch open target",
     "openFile": "Open file",
     "tabs": "File tabs",
     "close": "Close",

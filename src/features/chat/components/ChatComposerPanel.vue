@@ -191,13 +191,13 @@
         </template>
         <template #deck-top>
           <div v-if="showLegacyActionRow" class="flex items-center gap-1 pb-1 pl-1">
-            <button type="button" class="btn btn-md btn-ghost btn-square" title="@ 提及">
+            <button type="button" class="btn btn-md btn-ghost btn-square" :title="t('chat.composerMentionTitle')">
               <AppIcon name="at-sign" class="h-4 w-4" />
             </button>
-            <button type="button" class="btn btn-md btn-ghost btn-square" title="# 引用">
+            <button type="button" class="btn btn-md btn-ghost btn-square" :title="t('chat.composerReferenceTitle')">
               <AppIcon name="hash" class="h-4 w-4" />
             </button>
-            <button type="button" class="btn btn-md btn-ghost btn-square" title="图片">
+            <button type="button" class="btn btn-md btn-ghost btn-square" :title="t('chat.openImage')">
               <AppIcon name="image" class="h-4 w-4" />
             </button>
             <button
@@ -454,7 +454,7 @@
               </div>
             </Transition>
             <div v-if="readOnly" class="px-2 pt-1 text-xs text-base-content/55">
-              秘书会话只读，只记录群聊流水
+              {{ t("chat.readOnlySecretaryHint") }}
             </div>
             <textarea
               ref="chatInputRef"
@@ -719,8 +719,8 @@
                   class="btn btn-circle btn-md shrink-0 transition-transform duration-150 ease-out active:scale-90"
                   :class="composerInputBlank || readOnly ? 'bg-base-300' : 'btn-success'"
                   :disabled="readOnly || (!composerInputBlank && (frozen || busy))"
-                  :aria-label="readOnly ? '只读会话' : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
-                  :title="readOnly ? '秘书会话只读，只记录群聊流水' : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
+                  :aria-label="readOnly ? t('chat.readOnlySecretaryHint') : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
+                  :title="readOnly ? t('chat.readOnlySecretaryHint') : (composerInputBlank ? t('chat.sendModeMenu') : t('chat.send'))"
                   @pointerdown.prevent
                   @mousedown.prevent
                   @click="readOnly ? undefined : (composerInputBlank ? (sendModeMenuOpen = !sendModeMenuOpen) : handleSendChat())"
@@ -1089,7 +1089,7 @@ const queueUserPersonaName = computed(() =>
 /** 输入框占位文案：按忙碌/队列/引导状态切换，忙碌态嵌入人格名。 */
 const effectiveChatInputPlaceholder = computed(() => {
   if (props.readOnly) {
-    return "秘书会话只读，只记录群聊流水";
+    return t("chat.readOnlySecretaryHint");
   }
   const personaName = String(props.personaName || "").trim();
   if (visibleQueueEvents.value.some((event) => event.queueMode === "guided")) {

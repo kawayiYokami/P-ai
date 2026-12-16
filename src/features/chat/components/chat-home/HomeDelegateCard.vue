@@ -29,7 +29,7 @@
 
     <template #trailing>
       <div class="flex shrink-0 items-center gap-1.5">
-        <span v-if="pulsing" class="relative flex size-2 shrink-0 items-center justify-center" title="运行中">
+        <span v-if="pulsing" class="relative flex size-2 shrink-0 items-center justify-center" :title="t('chat.running')">
           <span class="absolute inline-flex size-full animate-ping rounded-full bg-primary/75 opacity-75" />
           <span class="relative inline-flex size-1.5 rounded-full bg-primary" />
         </span>
@@ -37,10 +37,10 @@
           <span
             class="inline-flex size-1.5 shrink-0 rounded-full"
             :class="statusDotClass"
-            :title="metaLabel || '已结束'"
+            :title="metaLabel || t('chat.ended')"
           />
           <span class="text-xs text-base-content/50" :title="elapsedTitle">
-            {{ metaLabel || "已结束" }}
+            {{ metaLabel || t("chat.ended") }}
           </span>
         </template>
       </div>
@@ -60,7 +60,7 @@
         </span>
         <template v-if="toolCallCount > 0">
           <span class="shrink-0 text-base-content/30">·</span>
-          <span class="inline-flex shrink-0 items-center gap-0.5" :title="`${toolCallCount} 次工具调用`">
+          <span class="inline-flex shrink-0 items-center gap-0.5" :title="t('chat.toolCallCount', { count: toolCallCount })">
             <AppIcon name="wrench" class="size-3 text-base-content/45" aria-hidden="true" />
             <span class="pai-home-num">{{ toolCallCount }}</span>
           </span>
@@ -133,9 +133,9 @@ const elapsedText = computed(() => formatElapsedTimer(props.elapsedMs || 0));
 
 const elapsedTitle = computed(() => {
   if (props.metaLabel && props.elapsedMs) {
-    return `${props.metaLabel} · 耗时 ${formatElapsedChinese(props.elapsedMs)}`;
+    return `${props.metaLabel} · ${t("chat.elapsed")} ${formatElapsedChinese(props.elapsedMs)}`;
   }
-  return props.elapsedMs ? `耗时 ${formatElapsedChinese(props.elapsedMs)}` : "";
+  return props.elapsedMs ? `${t("chat.elapsed")} ${formatElapsedChinese(props.elapsedMs)}` : "";
 });
 
 const statusDotClass = computed(() => {

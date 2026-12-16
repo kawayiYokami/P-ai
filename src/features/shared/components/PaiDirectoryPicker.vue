@@ -31,6 +31,7 @@
           class="z-[1300] flex flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl outline-none"
           :style="panelStyle"
           :data-theme="teleportTheme"
+          data-pai-floating-layer
           @open-auto-focus.prevent
           @close-auto-focus.prevent
         >
