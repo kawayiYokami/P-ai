@@ -117,16 +117,17 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
 
   async function setChatWorkspaceAsMain(workspaceId: string) {
     chatWorkspaceDraftError.value = "";
-    const draft: ChatWorkspaceChoice[] = cloneChatWorkspaceChoices(chatWorkspaceDraftChoices.value).map((item): ChatWorkspaceChoice => {
-      if (item.level === "system") return item;
-      if (item.id === workspaceId) {
-        return { ...item, level: "main", access: item.access || defaultAccess() };
-      }
-      if (item.level === "main") {
-        return { ...item, level: "secondary" };
-      }
-      return item;
-    });
+    // 换主目录时旧主目录直接移除，不降级成次要目录：
+    // 次要目录（提及其他项目）只由用户显式添加，切换目录不应顺手塞进来。
+    const draft: ChatWorkspaceChoice[] = cloneChatWorkspaceChoices(chatWorkspaceDraftChoices.value)
+      .filter((item) => item.level !== "main" || item.id === workspaceId)
+      .map((item): ChatWorkspaceChoice => {
+        if (item.level === "system") return item;
+        if (item.id === workspaceId) {
+          return { ...item, level: "main", access: item.access || defaultAccess() };
+        }
+        return item;
+      });
     chatWorkspaceDraftChoices.value = draft;
   }
 
@@ -227,29 +228,17 @@ export function useChatWorkspacePickerFlow(options: UseChatWorkspacePickerFlowOp
       void setChatWorkspaceAsMain(existing.id);
       return;
     }
-    const hasMain = draft.some((item) => item.level === "main");
-    if (hasMain) {
-      const newDraft = draft.map((item) => item.level === "main" ? { ...item, level: "secondary" as const } : item);
-      const unifiedAccess = normalizeAccess(String(newDraft.find((w) => w.level === "secondary")?.access || newDraft[0]?.access || ""));
-      newDraft.push({
-        id: `conversation-workspace-${Math.random().toString(36).slice(2, 8)}`,
-        name: normalized.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || normalized,
-        path: normalized,
-        level: "main",
-        access: unifiedAccess,
-      });
-      chatWorkspaceDraftChoices.value = newDraft;
-    } else {
-      const unifiedAccess = normalizeAccess(String(draft[0]?.access || ""));
-      draft.push({
-        id: `conversation-workspace-${Math.random().toString(36).slice(2, 8)}`,
-        name: normalized.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || normalized,
-        path: normalized,
-        level: "main",
-        access: unifiedAccess,
-      });
-      chatWorkspaceDraftChoices.value = draft;
-    }
+    // 换主目录时旧主目录直接移除，不降级成次要目录（次要目录只由「提及其他项目」显式添加）
+    const kept = draft.filter((item) => item.level !== "main");
+    const unifiedAccess = normalizeAccess(String(kept[0]?.access || draft[0]?.access || ""));
+    kept.push({
+      id: `conversation-workspace-${Math.random().toString(36).slice(2, 8)}`,
+      name: normalized.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || normalized,
+      path: normalized,
+      level: "main",
+      access: unifiedAccess,
+    });
+    chatWorkspaceDraftChoices.value = kept;
     chatWorkspaceDraftBranch.value = "";
     chatWorkspaceDraftWorktreePath.value = "";
   }

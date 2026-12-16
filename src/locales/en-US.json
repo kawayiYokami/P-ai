@@ -2596,6 +2596,8 @@
     "workspaceBranchCheckFailed": "Failed to check branch: {message}",
     "workspaceBranchRebasing": "Rebase in progress, cannot switch branch",
     "workspaceWorktreeLabel": "Tree",
+    "workspaceSelectorLabel": "Conversation workspace selector",
+    "addOtherProject": "Mention another project",
     "teamModeLabel": "Session mode",
     "teamModeSingle": "Solo",
     "teamModeTeam": "Team",

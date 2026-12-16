@@ -2596,6 +2596,8 @@
     "workspaceBranchCheckFailed": "检查分支失败：{message}",
     "workspaceBranchRebasing": "变基进行中，无法切换分支",
     "workspaceWorktreeLabel": "工作树",
+    "workspaceSelectorLabel": "会话工作区选择器",
+    "addOtherProject": "提及其他项目",
     "teamModeLabel": "会话模式",
     "teamModeSingle": "单人",
     "teamModeTeam": "组队",

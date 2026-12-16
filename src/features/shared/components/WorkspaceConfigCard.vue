@@ -1,18 +1,23 @@
 <template>
   <div class="flex w-full flex-col gap-2">
-    <!-- 文件 + 分支/worktree 同排居中：超宽自动折行居中 -->
-    <div class="flex w-full flex-wrap items-center justify-center gap-2">
-      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" root-class="min-w-[180px] flex-1" panel-class="w-full">
+    <!-- 会话工作区选择器：目录 / 工作树 / 分支同一容器，用发丝线分段，整条按内容自适应宽度 -->
+    <div class="flex w-full justify-center">
+      <div
+        class="flex h-9 max-w-full items-stretch overflow-hidden rounded-field border border-base-content/10 bg-base-100"
+        role="group"
+        :aria-label="t('chat.workspaceSelectorLabel')"
+      >
+      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" root-class="flex h-full min-w-0 items-center" panel-class="w-64">
         <template #trigger="{ toggle, open }">
-          <div class="flex h-9 w-full items-center gap-1 rounded-field border border-base-content/10 bg-base-100 pl-3.5 pr-1">
+          <div class="flex h-full min-w-0 items-center gap-1 pl-3.5 pr-1">
             <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
             <button
               type="button"
-              class="min-w-0 flex-1 cursor-pointer text-left text-xs font-medium text-base-content outline-none"
+              class="min-w-0 cursor-pointer text-left text-xs font-medium text-base-content outline-none"
               :disabled="availableWorkspaces.length === 0 && !mainPath"
               @click="toggle"
             >
-              <span class="block w-full truncate" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
+              <span class="block max-w-[min(60vw,18rem)] truncate" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
                 {{ isAssistantSpaceSelected ? t("chat.workspacePickerNoProject") : (displayMainName || t("chat.draftWorkspacePlaceholder")) }}
               </span>
             </button>
@@ -93,10 +98,17 @@
         </template>
       </PaiDropdown>
 
-      <!-- 工作树与分支一体化双段胶囊：非 git 目录或远程联系人会话整块不渲染 -->
+      <!-- 目录与工作树之间的分段线：非 git 目录时整块不渲染 -->
       <div
         v-if="showGitFeatures && gitRootAvailable"
-        class="flex h-9 shrink-0 items-stretch overflow-hidden rounded-field border border-base-content/10 bg-base-100 transition-colors"
+        class="my-auto h-4 w-px shrink-0 bg-base-content/15"
+        aria-hidden="true"
+      />
+
+      <!-- 工作树与分支：非 git 目录或远程联系人会话整块不渲染 -->
+      <div
+        v-if="showGitFeatures && gitRootAvailable"
+        class="flex h-full shrink-0 items-stretch"
       >
         <!-- 左段：工作树下拉 -->
         <PaiDropdown
@@ -242,7 +254,7 @@
           </template>
         </PaiDropdown>
       </div>
-
+      </div>
     </div>
 
     <!-- 权限 + 额外目录胶囊 + 添加目录：同排居中，放不下自动折行 -->
@@ -292,10 +304,10 @@
             <button
               type="button"
               class="flex shrink-0 items-center gap-1 rounded-full border border-dashed border-base-300 bg-base-100 px-3 py-1.5 text-xs font-medium text-base-content/55 transition-colors hover:border-primary/40 hover:bg-primary/10 hover:text-primary"
-              :title="t('config.tools.addWorkspace')"
+              :title="t('chat.addOtherProject')"
             >
               <AppIcon name="folder-plus" class="h-3 w-3 shrink-0 opacity-70" />
-              <span>{{ t("config.tools.addWorkspace") }}</span>
+              <span>{{ t("chat.addOtherProject") }}</span>
             </button>
           </template>
         </PaiDirectoryPicker>

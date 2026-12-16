@@ -86,6 +86,24 @@ describe("useChatWorkspacePickerFlow", () => {
     expect(checkChatWorkspaceGitRoot).not.toHaveBeenCalled();
     expect(saveChatWorkspaces).toHaveBeenCalledWith(expect.any(Array), false, "directory", "", "");
   });
+  it("切换主目录时移除旧主目录，不降级成次要目录", async () => {
+    const { flow } = createFlow("approval", "directory", true);
+    flow.addSecondaryPath("E:/other");
+    flow.setMainPath("E:/next");
+    const choices = flow.chatWorkspaceDraftChoices.value;
+    expect(choices.filter((item) => item.level === "main").map((item) => item.path)).toEqual(["E:/next"]);
+    expect(choices.filter((item) => item.level === "secondary").map((item) => item.path)).toEqual(["E:/other"]);
+    expect(choices.some((item) => item.path === "E:/project")).toBe(false);
+  });
+  it("把已有次要目录设为主目录时同样移除旧主目录", async () => {
+    const { flow } = createFlow("approval", "directory", true);
+    flow.addSecondaryPath("E:/other");
+    const target = flow.chatWorkspaceDraftChoices.value.find((item) => item.path === "E:/other");
+    await flow.setChatWorkspaceAsMain(String(target?.id || ""));
+    const choices = flow.chatWorkspaceDraftChoices.value;
+    expect(choices.filter((item) => item.level === "main").map((item) => item.path)).toEqual(["E:/other"]);
+    expect(choices.filter((item) => item.level === "secondary")).toHaveLength(0);
+  });
   it("keeps the worktree binding when the branch is checked out in-place", async () => {
     const { flow, saveChatWorkspaces } = createFlow("approval", "worktree", true);
     flow.setChatWorkspaceWorktreePath("E:/repo/.pai/.worktree/20260921-a1b2c3d4");
