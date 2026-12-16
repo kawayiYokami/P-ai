@@ -23,7 +23,7 @@ import type { GithubUpdateMethod } from "../../../types/app";
 
 const t = i18n.global.t;
 
-type ViewModeRef = Ref<"chat" | "archives" | "config">;
+type ViewModeRef = Ref<"chat" | "config">;
 
 type UseGithubUpdateOptions = {
   viewMode: ViewModeRef;
@@ -360,7 +360,6 @@ export function useGithubUpdate(options: UseGithubUpdateOptions) {
 
   async function checkGithubUpdate(silent: boolean, respectCooldown = false) {
     if (!canCheckGithubUpdate()) return null;
-    if (options.viewMode.value === "archives") return;
     if (checkingUpdate.value) return;
     checkingUpdateRequest.value = true;
     try {

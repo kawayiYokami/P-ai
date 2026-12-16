@@ -15,7 +15,7 @@ export function useWindowShell() {
   const alwaysOnTop = ref(false);
   const maximized = ref(false);
 
-  function initWindow(): "chat" | "archives" | "config" {
+  function initWindow(): "chat" | "config" {
     const role = getCurrentTransportWindowRole();
     windowReady.value = true;
     void syncWindowControlsState();

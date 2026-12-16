@@ -21,7 +21,7 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
   const OLDER_HISTORY_PAGE_SIZE = 4;
   type BackgroundConversationBadgeState = "completed" | "failed";
 
-  const viewMode = ref<"chat" | "archives" | "config">("config");
+  const viewMode = ref<"chat" | "config">("config");
   const config = reactive<AppConfig>({
     hotkey: "Alt+·",
     uiLanguage: "zh-CN",

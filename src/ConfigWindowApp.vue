@@ -100,6 +100,8 @@
         :restore-config-action="restoreLastSavedConfigSnapshot"
         :last-saved-config-json="lastSavedConfigJson"
         :set-status-action="setStatus"
+        :user-alias="userAlias"
+        :persona-name-map="chatPersonaNameMap"
         @update:config-tab="(value) => { configTab = value; }"
         @update:config-search-query="updateConfigSearchQuery"
         @select-config-search-result="handleSelectConfigSearchResult"
@@ -133,7 +135,6 @@
         @open-prompt-preview="openPromptPreviewFromConfig"
         @open-system-prompt-preview="openSystemPromptPreviewFromConfig"
         @open-memory-viewer="openMemoryViewer"
-        @open-runtime-logs="openRuntimeLogs"
         @start-hotkey-record-test="startHotkeyRecordTest"
         @stop-hotkey-record-test="stopHotkeyRecordTest"
         @play-hotkey-record-test="playHotkeyRecordTest"
@@ -228,10 +229,6 @@
       :portable-pending="portablePending"
       :is-portable-pending="!!portablePending"
       :markdown-is-dark="markdownIsDark"
-      :runtime-logs-dialog-open="false"
-      :runtime-logs="[]"
-      :runtime-logs-loading="false"
-      runtime-logs-error=""
       :rewind-confirm-dialog-open="false"
       :rewind-confirm-can-undo-patch="false"
       :branch-from-message-confirm-dialog-open="false"
@@ -239,9 +236,6 @@
       :config-save-error-dialog-title="configSaveErrorDialogTitle"
       :config-save-error-dialog-body="configSaveErrorDialogBody"
       :config-save-error-dialog-kind="configSaveErrorDialogKind"
-      :archive-import-preview-dialog-open="false"
-      :archive-import-preview="null"
-      :archive-import-running="false"
       :skill-placeholder-dialog-open="false"
       @close-update-dialog="closeUpdateDialog"
       @confirm-update-dialog-primary="confirmUpdateDialogPrimary"
@@ -339,6 +333,8 @@ import { useConfigPersistence } from "./features/config/composables/use-config-p
 import { useConfigEditors } from "./features/config/composables/use-config-editors";
 import { useAppWatchers } from "./features/shell/composables/use-app-watchers";
 import { searchConfigTabs, type ConfigSearchTab } from "./features/config/search/config-search";
+import { isConfigTab, type ConfigTab } from "./features/config/types/config-tab";
+import { clearPendingConfigTabRequest, readPendingConfigTabRequest } from "./features/config/utils/config-navigation";
 import { applyCodeFont, applyUiFont, normalizeUiFont } from "./features/shell/composables/use-ui-font";
 import { normalizeUiSizeScale, useUiSizeAppearance } from "./features/shell/composables/use-ui-size-appearance";
 import { useGithubUpdateMethod } from "./features/shell/composables/use-github-update-method";
@@ -377,27 +373,6 @@ const hideWindowHeader = (() => {
     || window.location.protocol === "vscode-webview:";
   return !isVscodeHost;
 })();
-
-type ConfigTab =
-  | "welcome"
-  | "hotkey"
-  | "api"
-  | "mcp"
-  | "skill"
-  | "catalog"
-  | "persona"
-  | "subagent"
-  | "chatSettings"
-  | "notification"
-  | "networkAccess"
-  | "remoteIm"
-  | "usage"
-  | "memory"
-  | "timer"
-  | "logs"
-  | "appearance"
-  | "migration"
-  | "about";
 
 const config = reactive<AppConfig>({
   hotkey: "Alt+·",
@@ -465,7 +440,7 @@ const toolStatuses = ref([] as import("./types/app").ToolLoadStatus[]);
 const avatarSaving = ref(false);
 const avatarError = ref("");
 
-const viewMode = ref<"chat" | "archives" | "config">("config");
+const viewMode = ref<"chat" | "config">("config");
 const {
   windowReady,
   maximized,
@@ -944,11 +919,10 @@ async function updatePersonaEditorIdWithNotice(value: string) {
 }
 
 async function openConversationList() {
-  try {
-    await openTransportWindow("archives");
-  } catch (error) {
-    setStatusError("status.requestFailed", error);
-  }
+  const allow = await unsavedGuard.confirmLeaveIfDirty();
+  if (!allow) return;
+  configSearchQuery.value = "";
+  configTab.value = "conversationData";
 }
 
 async function openPromptPreviewFromConfig() {
@@ -963,12 +937,6 @@ async function openSystemPromptPreviewFromConfig() {
   const agentId = String(assistantAgentId.value || "").trim();
   if (!apiConfigId || !agentId) return;
   await openSystemPromptPreview(apiConfigId, agentId);
-}
-
-function openRuntimeLogs() {
-  void openTransportWindow("runtimeLogs").catch((error) => {
-    console.warn("[运行日志] 打开日志窗口失败", error);
-  });
 }
 
 async function refreshAllViewData() {
@@ -1095,17 +1063,26 @@ function collectGlobalConfigDirtyFields(): DirtyFieldDiff[] {
 }
 
 onMounted(() => {
+  const applyConfigNavigate = (payload?: { tab?: string; exitSimpleSetup?: boolean } | null) => {
+    if (payload?.exitSimpleSetup !== false) {
+      config.simpleSetupMode = false;
+    }
+    configSearchQuery.value = "";
+    configTab.value = isConfigTab(payload?.tab) ? payload.tab : "welcome";
+    clearPendingConfigTabRequest();
+  };
   const stopConfigNavigate = onTransportNotification<{ tab?: string; exitSimpleSetup?: boolean }>(
     "config.navigate",
     (payload) => {
-      if (payload?.exitSimpleSetup !== false) {
-        config.simpleSetupMode = false;
-      }
-      configSearchQuery.value = "";
-      configTab.value = "welcome";
+      applyConfigNavigate(payload);
     },
   );
   onBeforeUnmount(stopConfigNavigate);
+
+  const pendingTab = readPendingConfigTabRequest();
+  if (pendingTab) {
+    applyConfigNavigate({ tab: pendingTab, exitSimpleSetup: true });
+  }
 
   unsavedGuard.registerDirtyChecker("global-config", {
     isDirty: () => {

@@ -1,5 +1,6 @@
 import { computed, ref, watch, onMounted, onBeforeUnmount, type Ref } from "vue";
-import { invokeTauri, onTransportNotification, onTransportRecovered, openTransportWindow } from "../../../services/tauri-api";
+import { invokeTauri, onTransportNotification, onTransportRecovered } from "../../../services/tauri-api";
+import { openConfigTab } from "../../config/utils/config-navigation";
 import type { ConversationDelegateStatusSummary } from "../../../types/app";
 
 const ARCHIVE_FOCUS_REQUEST_STORAGE_KEY = "easy_call.archives.focus_request.v1";
@@ -138,7 +139,7 @@ export function useDelegateStatus(options: UseDelegateStatusOptions) {
           createdAt: Date.now(),
         }));
       }
-      await openTransportWindow("archives");
+      await openConfigTab("conversationData");
     } catch (error) {
       delegateStatusesErrorText.value = `打开委托归档失败：${String(error)}`;
     }

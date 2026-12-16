@@ -62,6 +62,8 @@
       :restore-config-action="restoreConfig"
       :last-saved-config-json="lastSavedConfigJson"
       :set-status-action="setStatus"
+      :user-alias="userAlias"
+      :persona-name-map="chatPersonaNameMap"
       @update:config-tab="updateConfigTab"
       @update:ui-language="setUiLanguage"
       @update:persona-editor-id="updatePersonaEditorId"
@@ -90,7 +92,6 @@
       @open-prompt-preview="openPromptPreview"
       @open-system-prompt-preview="openSystemPromptPreview"
       @open-memory-viewer="openMemoryViewer"
-      @open-runtime-logs="openRuntimeLogs"
       @start-hotkey-record-test="startHotkeyRecordTest"
       @stop-hotkey-record-test="stopHotkeyRecordTest"
       @play-hotkey-record-test="playHotkeyRecordTest"
@@ -421,56 +422,6 @@
       </div>
     </div>
 
-    <ArchivesView
-      v-else
-      :archives="archives"
-      :selected-archive-id="selectedArchiveId"
-      :archive-blocks="archiveBlocks"
-      :selected-archive-block-id="selectedArchiveBlockId"
-      :archive-has-prev-block="archiveHasPrevBlock"
-      :archive-has-next-block="archiveHasNextBlock"
-      :archive-messages="archiveMessages"
-      :unarchived-conversations="unarchivedConversations"
-      :unarchived-blocks="unarchivedBlocks"
-      :selected-unarchived-conversation-id="selectedUnarchivedConversationId"
-      :selected-unarchived-block-id="selectedUnarchivedBlockId"
-      :unarchived-has-prev-block="unarchivedHasPrevBlock"
-      :unarchived-has-next-block="unarchivedHasNextBlock"
-      :unarchived-messages="unarchivedMessages"
-      :delegate-conversations="delegateConversations"
-      :delegate-blocks="delegateBlocks"
-      :selected-delegate-conversation-id="selectedDelegateConversationId"
-      :selected-delegate-block-id="selectedDelegateBlockId"
-      :delegate-has-prev-block="delegateHasPrevBlock"
-      :delegate-has-next-block="delegateHasNextBlock"
-      :delegate-messages="delegateMessages"
-      :remote-im-contact-conversations="remoteImContactConversations"
-      :remote-im-contact-blocks="remoteImContactBlocks"
-      :selected-remote-im-contact-id="selectedRemoteImContactId"
-      :selected-remote-im-contact-block-id="selectedRemoteImContactBlockId"
-      :remote-im-has-prev-block="remoteImHasPrevBlock"
-      :remote-im-has-next-block="remoteImHasNextBlock"
-      :remote-im-contact-messages="remoteImContactMessages"
-      :user-alias="userAlias"
-      :persona-name-map="chatPersonaNameMap"
-      :current-theme="currentTheme"
-      @load-archives="loadArchives"
-      @select-archive="selectArchive"
-      @select-archive-block="selectArchiveBlock"
-      @select-unarchived-conversation="selectUnarchivedConversation"
-      @select-unarchived-block="selectUnarchivedConversationBlock"
-      @select-delegate-conversation="selectDelegateConversation"
-      @select-delegate-block="selectDelegateConversationBlock"
-      @select-remote-im-contact-conversation="selectRemoteImContactConversation"
-      @select-remote-im-contact-block="selectRemoteImContactConversationBlock"
-      @export-archive="exportArchive"
-      @import-archive-file="importArchiveFile"
-      @unarchive-archive="unarchiveArchive"
-      @delete-archive="deleteArchive"
-      @delete-unarchived-conversation="deleteUnarchivedConversation"
-      @delete-delegate-conversation="deleteDelegateConversation"
-      @delete-remote-im-contact-conversation="deleteRemoteImContactConversation"
-    />
     <dialog :ref="memoryDialogVNodeRef" class="modal">
       <MemoryDialog
         :title="t('memory.title')"
@@ -554,7 +505,6 @@ import { resolveConversationDisplayTitle } from "../../chat/utils/conversation-t
 import { conversationRuntimeBusy } from "../../chat/utils/conversation-item-display";
 import type { TerminalApprovalConversationItem } from "../composables/use-terminal-approval";
 import type { BranchGuardCheck } from "../../chat/composables/use-chat-branch-guard";
-import ArchivesView from "../../archive/views/ArchivesView.vue";
 import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import MemoryDialog from "../../memory/components/dialogs/MemoryDialog.vue";
 import TeamManagementDialog, { type TeamManageMember } from "../../chat/components/dialogs/TeamManagementDialog.vue";
@@ -566,22 +516,19 @@ import type {
   ApiConfigItem,
   ApiProviderConfigItem,
   AppConfig,
-  ArchiveSummary,
   ChatConversationOverviewItem,
   ChatMentionEntry,
   ChatMentionTarget,
-  ChatMessage,
   ChatMessageBlock,
   ChatTodoItem,
   ChildConversationSummary,
-  DelegateConversationSummary,
   RemoteImContactConversationSummary,
   PersonaProfile,
   ShellWorkMode,
   ShellWorkspace,
   ToolLoadStatus,
-  UnarchivedConversationSummary,
 } from "../../../types/app";
+import type { ConfigTab } from "../../config/types/config-tab";
 import type { GeneratedThemeControls, GeneratedThemeTokens, ThemeMode, ThemeModeKind, ThemeSourceKind } from "../../shell/theme/theme-types";
 import type { AgentPersonaOption } from "../../shared/agent-persona-options";
 import type { ChatMonitorPanelMode, ChatRightPanelMode } from "../../chat/composables/chat-ui-layout-storage";
@@ -623,7 +570,7 @@ type SelectionSharePayload = {
 
 const props = defineProps<{
   t: (key: string, params?: Record<string, unknown>) => string;
-  viewMode: "chat" | "archives" | "config";
+  viewMode: "chat" | "config";
   sideConversationListVisible: boolean;
   initialToolReviewPanelOpen: boolean;
   conversationListTab: "local" | "contact" | "timer";
@@ -631,7 +578,7 @@ const props = defineProps<{
   chatRightPanelMode: ChatRightPanelMode;
   chatMonitorPanelMode: ChatMonitorPanelMode;
   config: AppConfig;
-  configTab: "welcome" | "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about";
+  configTab: ConfigTab;
   localeOptions: Array<{ value: "zh-CN" | "en-US" | "zh-TW"; label: string }>;
   currentTheme: string;
   themeMode: ThemeModeKind;
@@ -780,36 +727,7 @@ const props = defineProps<{
   createConversationAgentOptions: AgentPersonaOption[];
   recipientOptionsReady?: boolean;
   defaultCreateConversationAgentId: string;
-  archives: ArchiveSummary[];
-  selectedArchiveId: string;
-  archiveBlocks: import("../../../types/app").ConversationBlockSummary[];
-  selectedArchiveBlockId?: number | null;
-  archiveHasPrevBlock?: boolean;
-  archiveHasNextBlock?: boolean;
-  archiveMessages: ChatMessage[];
-  unarchivedConversations: UnarchivedConversationSummary[];
-  unarchivedBlocks: import("../../../types/app").ConversationBlockSummary[];
-  selectedUnarchivedConversationId: string;
-  selectedUnarchivedBlockId?: number | null;
-  unarchivedHasPrevBlock?: boolean;
-  unarchivedHasNextBlock?: boolean;
-  unarchivedMessages: ChatMessage[];
-  delegateConversations: DelegateConversationSummary[];
-  delegateBlocks: import("../../../types/app").ConversationBlockSummary[];
-  selectedDelegateConversationId: string;
-  selectedDelegateBlockId?: number | null;
-  delegateHasPrevBlock?: boolean;
-  delegateHasNextBlock?: boolean;
-  delegateMessages: ChatMessage[];
   remoteImContactConversations: RemoteImContactConversationSummary[];
-  remoteImContactBlocks: import("../../../types/app").ConversationBlockSummary[];
-  selectedRemoteImContactId: string;
-  selectedRemoteImContactBlockId?: number | null;
-  remoteImHasPrevBlock?: boolean;
-  remoteImHasNextBlock?: boolean;
-  remoteImContactMessages: ChatMessage[];
-  messageText: (message: ChatMessage) => string;
-  extractMessageImages: (message?: ChatMessage) => Array<{ mime: string; bytesBase64?: string; mediaRef?: string }>;
   memoryList: MemoryItem[];
   memoryPage: number;
   memoryPageCount: number;
@@ -830,7 +748,7 @@ const props = defineProps<{
   setPromptPreviewDialogRef: (el: Element | null) => void;
   promptPreviewDialogOpen: boolean;
   markPromptPreviewDialogClosed: () => void;
-  updateConfigTab: (value: "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "memory" | "timer" | "logs" | "appearance" | "about") => void;
+  updateConfigTab: (value: ConfigTab) => void;
   setUiLanguage: (value: string) => void;
   updatePersonaEditorId: (value: string) => void;
   updateSelectedPdfReadMode: (value: "text" | "image") => void;
@@ -861,13 +779,11 @@ const props = defineProps<{
   savePersonas: () => Promise<boolean> | boolean;
   importPersonaMemories: (payload: { agentId: string; file: File }) => void;
   openConversationList: () => void;
-  openConversationSummary: (conversationId: string) => void;
   trimCompactNow: () => Promise<void>;
   openSettingsWindow: () => void;
   openPromptPreview: () => void;
   openSystemPromptPreview: () => void;
   openMemoryViewer: () => void;
-  openRuntimeLogs: () => void;
   startHotkeyRecordTest: () => void;
   stopHotkeyRecordTest: () => void;
   playHotkeyRecordTest: () => void;
@@ -934,22 +850,6 @@ const props = defineProps<{
   onBranchConversationFromCurrent: (sourceConversationId?: string) => void;
   onForwardConversationFromSelection: (payload: { count: number; messageIds: string[]; target: { kind: "local_unarchived" | "remote_im_contact"; conversationId: string; remoteContactId?: string } }) => void;
   onUserAsyncDelegateFromSelection: (payload: { count: number; messageIds: string[]; agentId: string; presetId: string; why: string; goal: string; todo: string; apiConfigId?: string }) => Promise<boolean> | boolean;
-  loadArchives: () => void;
-  selectArchive: (id: string) => void;
-  selectArchiveBlock: (blockId?: number | null) => void;
-  selectUnarchivedConversation: (id: string) => void;
-  selectUnarchivedConversationBlock: (blockId?: number | null) => void;
-  selectDelegateConversation: (id: string) => void;
-  selectDelegateConversationBlock: (blockId?: number | null) => void;
-  selectRemoteImContactConversation: (id: string) => void;
-  selectRemoteImContactConversationBlock: (blockId?: number | null) => void;
-  exportArchive: (payload: { format: "markdown" | "json" }) => void;
-  importArchiveFile: (file: File) => void;
-  unarchiveArchive: (id: string) => void;
-  deleteArchive: (id: string) => void;
-  deleteUnarchivedConversation: (id: string) => void;
-  deleteDelegateConversation: (id: string) => void;
-  deleteRemoteImContactConversation: (id: string) => void;
   closeMemoryViewer: () => void;
   prevMemoryPage: () => void;
   nextMemoryPage: () => void;

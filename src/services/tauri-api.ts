@@ -753,13 +753,11 @@ export async function openTransportExternalUrl(url: string): Promise<boolean> {
  * Web 没有同等的原生窗口控制；调用方可据返回值决定是否显示/提示，
  * 但不需要再自行探测运行时。
  */
-export type TransportWindowTarget = "main" | "chat" | "archives" | "runtimeLogs";
+export type TransportWindowTarget = "main" | "chat";
 
 const TRANSPORT_WINDOW_COMMANDS: Record<TransportWindowTarget, string> = {
   main: "show_main_window",
   chat: "show_chat_window",
-  archives: "show_archives_window",
-  runtimeLogs: "open_runtime_logs_window",
 };
 
 export async function openTransportWindow(target: TransportWindowTarget): Promise<boolean> {
@@ -1749,7 +1747,6 @@ function getCurrentTransportWindowLabel(): string {
     if (globals.__PAI_SIDEBAR_BRIDGE__ || pathname.endsWith("/sidebar.html") || pathname.endsWith("/chat.html")) {
       return "chat";
     }
-    if (pathname.endsWith("/archives.html")) return "archives";
     return "config";
   }
   try {
@@ -1763,12 +1760,11 @@ function isPrimaryTransportChatView(): boolean {
   return isTauriRuntimeAvailable() && getCurrentTransportWindowLabel() === "chat";
 }
 
-export type TransportWindowRole = "chat" | "archives" | "config";
+export type TransportWindowRole = "chat" | "config";
 
 export function getCurrentTransportWindowRole(): TransportWindowRole {
   const label = getCurrentTransportWindowLabel();
   if (label === "chat") return "chat";
-  if (label === "archives") return "archives";
   return "config";
 }
 
@@ -1980,14 +1976,12 @@ const WEB_BRIDGE_NATIVE_ONLY_COMMANDS = new Set([
   "open_external_url",
   "show_main_window",
   "show_chat_window",
-  "show_archives_window",
   "show_quick_setup_window",
   "complete_quick_setup_and_open_chat",
   "list_system_fonts",
   "get_autostart_enabled",
   "set_autostart_enabled",
   "list_genai_chat_adapters",
-  "open_runtime_logs_window",
   "sync_tray_icon",
   "get_portable_pending_manual_replace",
   "dismiss_portable_pending_manual_replace",

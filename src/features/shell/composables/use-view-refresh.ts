@@ -1,6 +1,6 @@
 import { ref, type Ref } from "vue";
 
-type ViewMode = "chat" | "archives" | "config";
+type ViewMode = "chat" | "config";
 
 type UseViewRefreshOptions = {
   viewMode: Ref<ViewMode>;
@@ -9,7 +9,6 @@ type UseViewRefreshOptions = {
   loadPersonas: () => Promise<void>;
   loadChatSettings: () => Promise<void>;
   refreshConversationHistory: () => Promise<void>;
-  loadArchives: () => Promise<void>;
   resetVisibleTurnCount: () => void;
   perfNow: () => number;
   perfLog: (label: string, startedAt: number) => void;
@@ -96,15 +95,6 @@ export function useViewRefresh(options: UseViewRefreshOptions) {
         await runRefreshStep("refreshConversationHistory", options.refreshConversationHistory, options.onRefreshStepSlow, options.onRefreshStepFailed);
         options.perfLog("refreshAll/refreshConversationHistory", tMessages);
         options.resetVisibleTurnCount();
-      } else if (options.viewMode.value === "archives") {
-        emitRefreshStepChange("refreshConversationHistory", 1, 2);
-        const tMessages = options.perfNow();
-        await runRefreshStep("refreshConversationHistory", options.refreshConversationHistory, options.onRefreshStepSlow, options.onRefreshStepFailed);
-        options.perfLog("refreshAll/refreshConversationHistory", tMessages);
-        emitRefreshStepChange("loadArchives", 2, 2);
-        const tArchives = options.perfNow();
-        await runRefreshStep("loadArchives", options.loadArchives, options.onRefreshStepSlow, options.onRefreshStepFailed);
-        options.perfLog("refreshAll/loadArchives", tArchives);
       }
     } finally {
       suppressChatReloadWatch.value = false;
@@ -126,9 +116,6 @@ export function useViewRefresh(options: UseViewRefreshOptions) {
       await options.refreshConversationHistory();
     } else if (options.viewMode.value === "config") {
       await refreshAllViewData();
-    } else if (options.viewMode.value === "archives") {
-      await options.refreshConversationHistory();
-      await options.loadArchives();
     }
   }
 

@@ -1,6 +1,7 @@
 import { LOCALE_MESSAGES, type SupportedLocale } from "../../../i18n";
 
 export type ConfigSearchTab =
+  | "welcome"
   | "hotkey"
   | "api"
   | "mcp"
@@ -12,12 +13,12 @@ export type ConfigSearchTab =
   | "notification"
   | "networkAccess"
   | "remoteIm"
-  | "usage"
   | "memory"
-  | "timer"
   | "logs"
   | "appearance"
-  | "migration"
+  | "importExport"
+  | "conversationData"
+  | "storage"
   | "about";
 
 export type ConfigSearchResult = {
@@ -40,6 +41,7 @@ type ConfigSearchSource = {
 };
 
 const CONFIG_SEARCH_SOURCES: ConfigSearchSource[] = [
+  { tab: "welcome", titleKey: "config.tabs.welcome", titleFallback: "Usage", prefixes: ["config.welcome"] },
   { tab: "hotkey", titleKey: "config.tabs.hotkey", titleFallback: "Hotkey", prefixes: ["config.hotkey"] },
   { tab: "api", titleKey: "config.tabs.api", titleFallback: "API", prefixes: ["config.api", "config.imageGeneration", "config.searchEngines"] },
   { tab: "mcp", titleFallback: "MCP", prefixes: ["config.mcp"] },
@@ -51,12 +53,12 @@ const CONFIG_SEARCH_SOURCES: ConfigSearchSource[] = [
   { tab: "notification", titleKey: "config.tabs.notification", titleFallback: "Notification", prefixes: ["config.notification"] },
   { tab: "networkAccess", titleKey: "config.tabs.networkAccess", titleFallback: "Network Access", prefixes: ["config.networkAccess"] },
   { tab: "remoteIm", titleKey: "config.tabs.remoteIm", titleFallback: "Contacts", prefixes: ["config.remoteIm"] },
-  { tab: "usage", titleKey: "config.tabs.usage", titleFallback: "Usage", prefixes: ["usage", "token", "config.usage"] },
   { tab: "memory", titleKey: "config.tabs.memory", titleFallback: "Memory", prefixes: ["config.memory", "memory"] },
-  { tab: "timer", titleKey: "config.tabs.timer", titleFallback: "Timer", prefixes: ["config.timer"] },
   { tab: "logs", titleKey: "config.tabs.logs", titleFallback: "Logs", prefixes: ["config.logs"] },
   { tab: "appearance", titleKey: "config.tabs.appearance", titleFallback: "Appearance", prefixes: ["appearance"] },
-  { tab: "migration", titleKey: "config.tabs.migration", titleFallback: "Storage", prefixes: ["config.storage", "config.migration"] },
+  { tab: "importExport", titleKey: "config.tabs.importExport", titleFallback: "Import / Export", prefixes: ["config.migration"] },
+  { tab: "conversationData", titleKey: "config.tabs.conversationData", titleFallback: "Conversation Data", prefixes: ["archives"] },
+  { tab: "storage", titleKey: "config.tabs.storage", titleFallback: "Storage", prefixes: ["config.storage"] },
   { tab: "about", titleKey: "config.tabs.about", titleFallback: "About", prefixes: ["about"] },
 ];
 

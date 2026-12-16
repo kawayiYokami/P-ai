@@ -35,7 +35,7 @@ type ChatWindowPaneExpansionBindings = {
 };
 
 export type ChatUiStateBindings = {
-  viewMode: Ref<"chat" | "archives" | "config">;
+  viewMode: Ref<"chat" | "config">;
   currentChatConversationId: Ref<string>;
   clearConversationStatus: (conversationId: string, status?: ConversationPipelineStatus) => void;
   searchConfigTabs: typeof searchConfigTabs;

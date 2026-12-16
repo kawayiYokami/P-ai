@@ -9,19 +9,6 @@ fn show_chat_window(app: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn show_archives_window(app: AppHandle) -> Result<(), String> {
-    show_window(&app, "archives")
-}
-
-#[tauri::command]
-async fn open_runtime_logs_window(app: AppHandle) -> Result<(), String> {
-    offload_blocking("open_runtime_logs_window", move || {
-        show_runtime_logs_window(&app)
-    })
-    .await
-}
-
-#[tauri::command]
 fn hide_current_window(window: tauri::Window) -> Result<(), String> {
     window.hide().map_err(|err| format!("隐藏当前窗口失败：{err}"))
 }

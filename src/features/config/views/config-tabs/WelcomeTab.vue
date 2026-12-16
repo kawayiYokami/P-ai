@@ -143,9 +143,8 @@ import {
   openTransportExternalUrl,
 } from "../../../../services/tauri-api";
 import { toErrorMessage } from "../../../../utils/error";
+import type { ConfigTab } from "../../types/config-tab";
 import appIconUrl from "../../../../../src-tauri/icons/128x128.png";
-
-type ConfigTab = "welcome" | "hotkey" | "api" | "mcp" | "skill" | "persona" | "chatSettings" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about";
 type HostRuntimePrerequisiteKind = "git" | "node" | "rg";
 type HostRuntimePrerequisites = {
   gitInstalled?: boolean;

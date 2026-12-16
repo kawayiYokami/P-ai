@@ -4,8 +4,6 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { AppMarkdownRenderer, initKatex } from "../../chat/markdown";
-import type { RuntimeLogEntry } from "../../../types/app";
-import RuntimeLogsDialog from "./RuntimeLogsDialog.vue";
 
 initKatex();
 
@@ -18,12 +16,6 @@ type PortablePendingProp = {
   created_at: string;
 } | null;
 type ConfigSaveErrorDialogKind = "warning" | "error";
-type ArchiveImportPreview = {
-  fileName: string;
-  total: number;
-  imported: number;
-  replaced: number;
-} | null;
 const props = defineProps<{
   updateDialogOpen: boolean;
   updateDialogTitle: string;
@@ -38,10 +30,6 @@ const props = defineProps<{
   portablePending?: PortablePendingProp;
   isPortablePending?: boolean;
   markdownIsDark?: boolean;
-  runtimeLogsDialogOpen: boolean;
-  runtimeLogs: RuntimeLogEntry[];
-  runtimeLogsLoading: boolean;
-  runtimeLogsError: string;
   rewindConfirmDialogOpen: boolean;
   rewindConfirmCanUndoPatch: boolean;
   rewindConfirmUndoHint?: string;
@@ -50,9 +38,6 @@ const props = defineProps<{
   configSaveErrorDialogTitle: string;
   configSaveErrorDialogBody: string;
   configSaveErrorDialogKind: ConfigSaveErrorDialogKind;
-  archiveImportPreviewDialogOpen: boolean;
-  archiveImportPreview: ArchiveImportPreview;
-  archiveImportRunning: boolean;
   skillPlaceholderDialogOpen: boolean;
 }>();
 
@@ -66,17 +51,12 @@ const emit = defineEmits<{
   openUpdateRepository: [];
   skipUpdateVersion: [];
   cancelUpdate: [];
-  closeRuntimeLogsDialog: [];
-  refreshRuntimeLogs: [];
-  clearRuntimeLogs: [];
   confirmRewindWithPatch: [];
   confirmRewindMessageOnly: [];
   cancelRewindConfirm: [];
   confirmBranchFromMessage: [];
   cancelBranchFromMessageConfirm: [];
   closeSettingsSaveErrorDialog: [];
-  closeArchiveImportPreviewDialog: [];
-  confirmArchiveImport: [];
   closeSkillPlaceholderDialog: [];
 }>();
 
@@ -86,7 +66,6 @@ const updateDialogRef = ref<HTMLDialogElement | null>(null);
 const rewindConfirmDialogRef = ref<HTMLDialogElement | null>(null);
 const branchFromMessageConfirmDialogRef = ref<HTMLDialogElement | null>(null);
 const configSaveErrorDialogRef = ref<HTMLDialogElement | null>(null);
-const archiveImportPreviewDialogRef = ref<HTMLDialogElement | null>(null);
 const skillPlaceholderDialogRef = ref<HTMLDialogElement | null>(null);
 
 function onUpdateDialogClose() {
@@ -129,21 +108,6 @@ function syncConfigSaveErrorDialog() {
     if (!d.open) d.showModal();
   } else if (d.open) d.close();
 }
-function onArchiveImportPreviewDialogClose() {
-  if (props.archiveImportRunning) {
-    const d = archiveImportPreviewDialogRef.value;
-    if (d && !d.open && props.archiveImportPreviewDialogOpen) d.showModal();
-    return;
-  }
-  emit("closeArchiveImportPreviewDialog");
-}
-function syncArchiveImportPreviewDialog() {
-  const d = archiveImportPreviewDialogRef.value;
-  if (!d) return;
-  if (props.archiveImportPreviewDialogOpen) {
-    if (!d.open) d.showModal();
-  } else if (d.open) d.close();
-}
 function onSkillPlaceholderDialogClose() {
   emit("closeSkillPlaceholderDialog");
 }
@@ -163,8 +127,6 @@ watch(() => props.branchFromMessageConfirmDialogOpen, syncBranchFromMessageDialo
 watch(branchFromMessageConfirmDialogRef, syncBranchFromMessageDialog);
 watch(() => props.configSaveErrorDialogOpen, syncConfigSaveErrorDialog);
 watch(configSaveErrorDialogRef, syncConfigSaveErrorDialog);
-watch(() => props.archiveImportPreviewDialogOpen, syncArchiveImportPreviewDialog);
-watch(archiveImportPreviewDialogRef, syncArchiveImportPreviewDialog);
 watch(() => props.skillPlaceholderDialogOpen, syncSkillPlaceholderDialog);
 watch(skillPlaceholderDialogRef, syncSkillPlaceholderDialog);
 
@@ -267,16 +229,6 @@ function canShowUpdateSecondaryActions() {
     </form>
   </dialog>
 
-  <RuntimeLogsDialog
-    :open="runtimeLogsDialogOpen"
-    :logs="runtimeLogs"
-    :loading="runtimeLogsLoading"
-    :error-text="runtimeLogsError"
-    @close="emit('closeRuntimeLogsDialog')"
-    @refresh="emit('refreshRuntimeLogs')"
-    @clear="emit('clearRuntimeLogs')"
-  />
-
   <dialog ref="rewindConfirmDialogRef" class="modal" @close="onRewindConfirmDialogClose" @cancel.prevent="onRewindConfirmDialogClose">
     <div class="modal-box max-w-md">
       <h3 class="font-semibold text-base">{{ t("dialogs.rewind.title") }}</h3>
@@ -334,32 +286,6 @@ function canShowUpdateSecondaryActions() {
     </div>
     <form method="dialog" class="modal-backdrop">
       <button @click.prevent="onConfigSaveErrorDialogClose">close</button>
-    </form>
-  </dialog>
-
-  <dialog ref="archiveImportPreviewDialogRef" class="modal" @close="onArchiveImportPreviewDialogClose" @cancel.prevent="onArchiveImportPreviewDialogClose">
-    <div class="modal-box max-w-md">
-      <h3 class="font-semibold text-base">
-        {{ t("archives.importPreviewTitle") }}
-      </h3>
-      <div v-if="archiveImportPreview" class="mt-3 space-y-1 text-sm">
-        <div>{{ t("archives.importPreviewFile", { name: archiveImportPreview.fileName }) }}</div>
-        <div>{{ t("archives.importPreviewTotal", { count: archiveImportPreview.total }) }}</div>
-        <div>{{ t("archives.importPreviewAdd", { count: archiveImportPreview.imported }) }}</div>
-        <div>{{ t("archives.importPreviewReplace", { count: archiveImportPreview.replaced }) }}</div>
-        <div class="text-sm opacity-70 mt-2">{{ t("archives.importPreviewHint") }}</div>
-      </div>
-      <div class="modal-action">
-        <button class="btn btn-md" :disabled="archiveImportRunning" @click="emit('closeArchiveImportPreviewDialog')">
-          {{ t("common.cancel") }}
-        </button>
-        <button class="btn btn-md btn-primary" :disabled="archiveImportRunning" @click="emit('confirmArchiveImport')">
-          {{ archiveImportRunning ? t("common.loading") : t("archives.importConfirm") }}
-        </button>
-      </div>
-    </div>
-    <form method="dialog" class="modal-backdrop">
-      <button @click.prevent="onArchiveImportPreviewDialogClose">close</button>
     </form>
   </dialog>
 

@@ -16,7 +16,7 @@ function createMedia() {
     setStatus: vi.fn(),
     setChatError: vi.fn(),
     setStatusError: vi.fn(),
-    viewMode: ref<"chat" | "archives" | "config">("chat"),
+    viewMode: ref<"chat" | "config">("chat"),
     chatting: ref(false),
     trimming: ref(false),
     isRecording: () => false,

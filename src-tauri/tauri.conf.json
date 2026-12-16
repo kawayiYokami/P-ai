@@ -40,20 +40,6 @@
         "visible": false,
         "decorations": false,
         "shadow": true
-      },
-      {
-        "label": "archives",
-        "create": false,
-        "url": "archives.html",
-        "title": "PAI - 归档窗口",
-        "width": 900,
-        "height": 900,
-        "devtools": false,
-        "dragDropEnabled": false,
-        "resizable": true,
-        "visible": false,
-        "decorations": false,
-        "shadow": true
       }
     ],
     "security": {

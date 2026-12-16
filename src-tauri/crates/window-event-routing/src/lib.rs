@@ -16,9 +16,7 @@ use tauri::{AppHandle, Emitter};
 pub enum WindowAudience {
     /// 只被对话页消费。
     Chat,
-    /// 对话页 + 归档页共同消费（会话概览、待答问题这类两边都要刷新的账本）。
-    ChatArchives,
-    /// 三个常驻窗口都要（共享表头、配置字号、人格表这类全局态）。
+    /// 两个常驻窗口都要（共享表头、配置字号、人格表这类全局态）。
     AllResident,
     /// 只有配置页（主窗口）。
     Main,
@@ -33,7 +31,6 @@ pub enum WindowAudience {
 /// 窗口 label。集中在这里，变体的 label 集合不再各自写字面量。
 const MAIN_WINDOW: &str = "main";
 const CHAT_WINDOW: &str = "chat";
-const ARCHIVES_WINDOW: &str = "archives";
 const FILE_READER_WINDOW: &str = "file-reader";
 
 impl WindowAudience {
@@ -41,8 +38,7 @@ impl WindowAudience {
     pub fn labels(self) -> &'static [&'static str] {
         match self {
             Self::Chat => &[CHAT_WINDOW],
-            Self::ChatArchives => &[CHAT_WINDOW, ARCHIVES_WINDOW],
-            Self::AllResident => &[MAIN_WINDOW, CHAT_WINDOW, ARCHIVES_WINDOW],
+            Self::AllResident => &[MAIN_WINDOW, CHAT_WINDOW],
             Self::Main => &[MAIN_WINDOW],
             Self::MainChat => &[MAIN_WINDOW, CHAT_WINDOW],
             Self::ChatFileReader => &[CHAT_WINDOW, FILE_READER_WINDOW],
@@ -64,8 +60,8 @@ const EVENT_AUDIENCES: &[(&str, WindowAudience)] = &[
     ("easy-call:round-completed", WindowAudience::Chat),
     ("easy-call:round-failed", WindowAudience::Chat),
     ("easy-call:history-flushed", WindowAudience::Chat),
-    // 第 2 批：对话页的中频事件。这些事件三个窗口的 bootstrap 都会注册监听，
-    // 但只有对话页传了 handler（main / archives 传的是 undefined，收到也什么都不做），
+    // 第 2 批：对话页的中频事件。这些事件两个窗口的 bootstrap 都会注册监听，
+    // 但只有对话页传了 handler（main 传的是 undefined，收到也什么都不做），
     // 受众按「谁真的处理」算。
     ("easy-call:monitor-changed", WindowAudience::Chat),
     ("easy-call:tool-review-reports-updated", WindowAudience::Chat),
@@ -92,17 +88,17 @@ const EVENT_AUDIENCES: &[(&str, WindowAudience)] = &[
     // 第 3 批：多窗口事件。每条都要能回答「这个窗口为什么要收」。
     // 远程 IM 仪表盘的唯一消费者在对话页（ChatView 的侧栏）。
     ("easy-call:remote-im-contact-dashboard-updated", WindowAudience::Chat),
-    // 待答问题：对话页的提问卡与归档页的会话行计数都要刷（use-chat-window-events + use-archives-view）。
-    ("easy-call:conversation-question-updated", WindowAudience::ChatArchives),
-    // 会话概览与单会话概览：对话页列表 + 归档页未归档列表。
-    ("easy-call:conversation-overview-updated", WindowAudience::ChatArchives),
-    ("easy-call:conversation-overview-item-updated", WindowAudience::ChatArchives),
-    // 运行态：三个窗口共用 AppWindowHeader，表头里的运行态徽标都要跟。
+    // 待答问题：对话页的提问卡与设置页会话数据页的会话行计数都要刷（use-chat-window-events + use-archives-view）。
+    ("easy-call:conversation-question-updated", WindowAudience::MainChat),
+    // 会话概览与单会话概览：对话页列表 + 设置页会话数据页的未归档列表。
+    ("easy-call:conversation-overview-updated", WindowAudience::MainChat),
+    ("easy-call:conversation-overview-item-updated", WindowAudience::MainChat),
+    // 运行态：两个窗口共用 AppWindowHeader，表头里的运行态徽标都要跟。
     ("conversation_work_status", WindowAudience::AllResident),
-    // 全局配置与字号：archives 按 uiFont / uiSizeScale 调整自身排版，main 与 chat 各有一份配置视图。
+    // 全局配置与字号：main 与 chat 各有一份配置视图。
     ("easy-call:config-updated", WindowAudience::AllResident),
     ("easy-call:chat-settings-updated", WindowAudience::AllResident),
-    // 人格表：三处都要就地重拉名字（chat 气泡署名、config 列表、archives 列表）。
+    // 人格表：两处都要就地重拉名字（chat 气泡署名、config 列表）。
     ("easy-call:personas-updated", WindowAudience::AllResident),
     // reload 请求：各窗口收到都重载页面让新配置整体生效。
     ("easy-call:config-reload-requested", WindowAudience::AllResident),
@@ -215,9 +211,8 @@ mod tests {
     use super::*;
 
     /// 全部受众，新增变体时这里也要加，否则上一条测试覆盖不到。
-    const ALL_AUDIENCES: [WindowAudience; 7] = [
+    const ALL_AUDIENCES: [WindowAudience; 6] = [
         WindowAudience::Chat,
-        WindowAudience::ChatArchives,
         WindowAudience::AllResident,
         WindowAudience::Main,
         WindowAudience::MainChat,
@@ -246,8 +241,7 @@ mod tests {
     fn audience_label_sets_should_match_window_layout() {
         use WindowAudience::*;
         assert_eq!(Chat.labels(), &["chat"]);
-        assert_eq!(ChatArchives.labels(), &["chat", "archives"]);
-        assert_eq!(AllResident.labels(), &["main", "chat", "archives"]);
+        assert_eq!(AllResident.labels(), &["main", "chat"]);
         assert_eq!(Main.labels(), &["main"]);
         assert_eq!(MainChat.labels(), &["main", "chat"]);
         assert_eq!(ChatFileReader.labels(), &["chat", "file-reader"]);

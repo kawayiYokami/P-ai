@@ -63,8 +63,6 @@ fn ide_chat_web_native_only_method(method: &str) -> bool {
             | "open_external_url"
             | "show_main_window"
             | "show_chat_window"
-            | "show_archives_window"
-            | "open_runtime_logs_window"
             | "sync_tray_icon"
             | "get_portable_pending_manual_replace"
             | "dismiss_portable_pending_manual_replace"

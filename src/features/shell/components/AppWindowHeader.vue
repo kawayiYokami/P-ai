@@ -294,7 +294,7 @@ import { resolveConversationDisplayTitle } from "../../chat/utils/conversation-t
 import { usePipelineStatus } from "../composables/use-pipeline-status";
 
 const props = withDefaults(defineProps<{
-  viewMode: "chat" | "archives" | "config";
+  viewMode: "chat" | "config";
   currentTheme: string;
   titleText: string;
   currentPersonaName: string;
@@ -337,7 +337,6 @@ const pipelineStatus = props.pipelineStatusEnabled
   : null;
 
 const emit = defineEmits<{
-  (e: "open-archives"): void;
   (e: "toggle-side-conversation-list"): void;
   (e: "toggle-tool-review-panel"): void;
   /** 标题栏里那条右面板分界线开始拖动：交给面板自己的缩放逻辑处理 */

@@ -16,7 +16,6 @@ export function useChatWindowLifecycleOrchestrator(bindings: Record<string, any>
     loadPersonas: bindings.loadPersonas,
     loadChatSettings: bindings.loadChatSettings,
     refreshConversationHistory: bindings.refreshConversationHistory,
-    loadArchives: bindings.loadArchives,
     resetVisibleTurnCount: () => {},
     perfNow: bindings.perfNow,
     perfLog: bindings.perfLog,

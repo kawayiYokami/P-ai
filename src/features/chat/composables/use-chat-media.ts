@@ -24,7 +24,7 @@ type UseChatMediaOptions = {
   setStatus: (text: string) => void;
   setChatError: (text: string) => void;
   setStatusError: (key: string, error: unknown) => void;
-  viewMode: Ref<"chat" | "archives" | "config">;
+  viewMode: Ref<"chat" | "config">;
   chatting: Ref<boolean>;
   trimming: Ref<boolean>;
   isRecording: () => boolean;

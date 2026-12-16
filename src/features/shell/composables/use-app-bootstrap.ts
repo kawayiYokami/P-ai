@@ -7,7 +7,7 @@ import {
   writeLastActiveAppRoot,
 } from "../../chat/utils/last-active-conversation";
 
-type ViewMode = "chat" | "archives" | "config";
+type ViewMode = "chat" | "config";
 type ConversationApiSettingsPayload = {
   expertApiConfigId: string;
   visionApiConfigId?: string;

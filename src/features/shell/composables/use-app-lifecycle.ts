@@ -16,7 +16,7 @@ type UseAppLifecycleOptions = {
   afterInitialDataReady?: () => Promise<void> | void;
   refreshAllViewData: () => Promise<void>;
   afterRefreshData?: () => Promise<void> | void;
-  viewMode: Ref<"chat" | "archives" | "config">;
+  viewMode: Ref<"chat" | "config">;
   syncWindowControlsState: () => Promise<void>;
   stopRecording: (discard: boolean) => Promise<void>;
   cleanupSpeechRecording: () => void;

@@ -6,7 +6,7 @@ import { useRecordHotkey } from "./use-record-hotkey";
 type RecordingActivationSource = "foreground" | "background";
 
 type UseChatWindowRecordingOrchestratorOptions = {
-  viewMode: Ref<"chat" | "archives" | "config">;
+  viewMode: Ref<"chat" | "config">;
   config: AppConfig;
   recording: Ref<boolean>;
   recordHotkeyProbeLastSeq: Ref<number>;

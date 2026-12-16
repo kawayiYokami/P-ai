@@ -8,7 +8,7 @@
 use super::*;
 
 /// 需要挂载监控的常驻窗口；运行日志窗口与文件阅读窗口在各自创建处挂载。
-const MONITORED_WINDOW_LABELS: [&str; 3] = ["main", "chat", "archives"];
+const MONITORED_WINDOW_LABELS: [&str; 2] = ["main", "chat"];
 
 /// 无响应事件每约 15 秒重复触发一次，且没有「已恢复」信号，累计到该次数才判定
 /// 为一次需要恢复的 episode，避免第一次告警就把页面状态丢掉。

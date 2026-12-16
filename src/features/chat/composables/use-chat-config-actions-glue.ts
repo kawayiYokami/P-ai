@@ -67,7 +67,7 @@ export function useChatConfigActionsGlue(options: UseChatConfigActionsGlueOption
   }
 
   function handleToolsChanged() {
-    if (options.configTab.value === "tools") {
+    if (options.configTab.value === "chatSettings") {
       void options.refreshToolsStatus();
     }
   }

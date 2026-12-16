@@ -1252,7 +1252,6 @@ export function useChatWindowApp() {
     ...shellData.conversationPlanMode,
     ...shellData.conversationWheelchairMode,
     ...shellData.goalTask,
-    ...shellData.archiveImport,
     ...configDerived,
     ...configCore,
     ...configUi,

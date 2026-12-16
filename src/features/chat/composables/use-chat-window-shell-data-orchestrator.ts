@@ -2,7 +2,6 @@ import { computed } from "vue";
 import { useGithubUpdateView } from "../../shell/composables/use-github-update-view";
 import type { GithubUpdateMethod } from "../../../types/app";
 import { useAgentWorkPresence } from "./use-agent-work-presence";
-import { useArchiveImport } from "./use-archive-import";
 import { useArchivesView } from "./use-archives-view";
 import { useConversationPlanMode } from "./use-conversation-plan-mode";
 import { useConversationWheelchairMode } from "./use-conversation-wheelchair-mode";
@@ -27,11 +26,6 @@ export function useChatWindowShellDataOrchestrator(bindings: Record<string, any>
     setStatus: bindings.setStatus,
     setStatusError: bindings.setStatusError,
   });
-  const archiveImport = useArchiveImport({
-    buildArchiveImportPreview: archivesView.buildArchiveImportPreview,
-    importArchivePayload: archivesView.importArchivePayload,
-    setStatusError: bindings.setStatusError,
-  });
 
   const conversationPlanMode = useConversationPlanMode({
     currentConversationId: bindings.currentChatConversationId,
@@ -51,7 +45,6 @@ export function useChatWindowShellDataOrchestrator(bindings: Record<string, any>
   return {
     githubUpdate,
     archivesView,
-    archiveImport,
     conversationPlanMode,
     conversationWheelchairMode,
     goalTask,

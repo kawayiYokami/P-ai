@@ -555,7 +555,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       (item) => String(item.conversationId || "").trim() === conversationId,
     );
     if (summary?.isSystemNotificationConversation) {
-      options.setStatus("系统通知会话暂不支持删除。");
+      options.setStatus(options.t("status.systemNotificationConversationDeleteUnsupported"));
       return null;
     }
     try {
@@ -589,7 +589,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       await invokeTauri<boolean>("remoteIm.conversation.clear", {
         input: { contactId },
       });
-      options.setStatus("联系人会话已删除。");
+      options.setStatus(options.t("status.remoteImContactConversationDeleted"));
       await loadRemoteImContactConversations();
     } catch (e) {
       options.setStatusError("status.deleteUnarchivedConversationFailed", e);
@@ -602,7 +602,7 @@ export function useArchivesView(options: UseArchivesViewOptions) {
       const result = await invokeTauri<DeleteDelegateConversationResult>("delegate.delete", {
         input: { conversationId },
       });
-      options.setStatus("委托会话已删除。");
+      options.setStatus(options.t("status.delegateConversationDeleted"));
       if (selectedDelegateConversationId.value === conversationId) {
         selectedDelegateConversationId.value = "";
         selectedDelegateBlockId.value = null;

@@ -45,47 +45,22 @@
           <template v-for="(group, groupIndex) in CONFIG_NAV_GROUPS" :key="group.id">
             <li class="menu-title px-1 pb-0.5" :class="groupIndex > 0 ? 'pt-2.5' : 'pt-1'">
               <div
-                v-if="group.collapsible"
-                role="button"
-                tabindex="0"
-                class="flex w-full cursor-pointer items-center justify-between gap-1 rounded px-1.5 py-1 text-caption font-medium tracking-wider text-base-content/50 uppercase select-none hover:text-base-content/80 hover:bg-base-300/40 transition-colors"
-                @click="toggleNavGroup(group)"
-                @keydown.enter.prevent="toggleNavGroup(group)"
-                @keydown.space.prevent="toggleNavGroup(group)"
-              >
-                <span class="min-w-0 truncate">{{ t(group.titleKey) }}</span>
-                <span class="flex shrink-0 items-center gap-1">
-                  <span
-                    v-if="isNavGroupCollapsed(group) && groupHasBadge(group)"
-                    class="inline-flex h-2 w-2 shrink-0 rounded-full bg-error"
-                    :title="t('about.updateAvailableBadge')"
-                  ></span>
-                  <AppIcon name="chevron-right"
-                    class="h-3 w-3 shrink-0 transition-transform duration-150"
-                    :class="{ 'rotate-90': !isNavGroupCollapsed(group) }"
-                  />
-                </span>
-              </div>
-              <div
-                v-else
                 class="px-1.5 py-1 text-caption font-medium tracking-wider text-base-content/50 uppercase select-none"
               >
                 <span class="min-w-0 truncate">{{ t(group.titleKey) }}</span>
               </div>
             </li>
-            <template v-if="!isNavGroupCollapsed(group)">
-              <li v-for="item in group.items" :key="item.tab">
-                <a :class="configNavLinkClass(item.tab)" @click="selectConfigNavTab(item.tab)">
-                  <AppIcon :name="item.icon" class="h-4 w-4 shrink-0" />
-                  <span class="min-w-0 truncate">{{ item.labelKey ? t(item.labelKey) : item.label }}</span>
-                  <span
-                    v-if="item.tab === 'about' && props.hasAvailableUpdate"
-                    class="ml-auto inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-error"
-                    :title="t('about.updateAvailableBadge')"
-                  ></span>
-                </a>
-              </li>
-            </template>
+            <li v-for="item in group.items" :key="item.tab">
+              <a :class="configNavLinkClass(item.tab)" @click="selectConfigNavTab(item.tab)">
+                <AppIcon :name="item.icon" class="h-4 w-4 shrink-0" />
+                <span class="min-w-0 truncate">{{ item.labelKey ? t(item.labelKey) : item.label }}</span>
+                <span
+                  v-if="item.tab === 'about' && props.hasAvailableUpdate"
+                  class="ml-auto inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-error"
+                  :title="t('about.updateAvailableBadge')"
+                ></span>
+              </a>
+            </li>
           </template>
         </ul>
       </OverlayScrollArea>
@@ -119,47 +94,22 @@
             <template v-for="(group, groupIndex) in CONFIG_NAV_GROUPS" :key="group.id">
               <li class="menu-title px-1 pb-0.5" :class="groupIndex > 0 ? 'pt-2.5' : 'pt-1'">
                 <div
-                  v-if="group.collapsible"
-                  role="button"
-                  tabindex="0"
-                  class="flex w-full cursor-pointer items-center justify-between gap-1 rounded px-1.5 py-1 text-caption font-medium tracking-wider text-base-content/50 uppercase select-none hover:text-base-content/80 hover:bg-base-300/40 transition-colors"
-                  @click="toggleNavGroup(group)"
-                  @keydown.enter.prevent="toggleNavGroup(group)"
-                  @keydown.space.prevent="toggleNavGroup(group)"
-                >
-                  <span class="min-w-0 truncate">{{ t(group.titleKey) }}</span>
-                  <span class="flex shrink-0 items-center gap-1">
-                    <span
-                      v-if="isNavGroupCollapsed(group) && groupHasBadge(group)"
-                      class="inline-flex h-2 w-2 shrink-0 rounded-full bg-error"
-                      :title="t('about.updateAvailableBadge')"
-                    ></span>
-                    <AppIcon name="chevron-right"
-                      class="h-3 w-3 shrink-0 transition-transform duration-150"
-                      :class="{ 'rotate-90': !isNavGroupCollapsed(group) }"
-                    />
-                  </span>
-                </div>
-                <div
-                  v-else
                   class="px-1.5 py-1 text-caption font-medium tracking-wider text-base-content/50 uppercase select-none"
                 >
                   <span class="min-w-0 truncate">{{ t(group.titleKey) }}</span>
                 </div>
               </li>
-              <template v-if="!isNavGroupCollapsed(group)">
-                <li v-for="item in group.items" :key="item.tab">
-                  <a :class="configNavLinkClass(item.tab)" @click="selectConfigNavTab(item.tab)">
-                    <component :is="item.icon" class="h-4 w-4 shrink-0" />
-                    <span class="min-w-0 truncate">{{ item.labelKey ? t(item.labelKey) : item.label }}</span>
-                    <span
-                      v-if="item.tab === 'about' && props.hasAvailableUpdate"
-                      class="ml-auto inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-error"
-                      :title="t('about.updateAvailableBadge')"
-                    ></span>
-                  </a>
-                </li>
-              </template>
+              <li v-for="item in group.items" :key="item.tab">
+                <a :class="configNavLinkClass(item.tab)" @click="selectConfigNavTab(item.tab)">
+                  <AppIcon :name="item.icon" class="h-4 w-4 shrink-0" />
+                  <span class="min-w-0 truncate">{{ item.labelKey ? t(item.labelKey) : item.label }}</span>
+                  <span
+                    v-if="item.tab === 'about' && props.hasAvailableUpdate"
+                    class="ml-auto inline-flex h-2.5 w-2.5 shrink-0 rounded-full bg-error"
+                    :title="t('about.updateAvailableBadge')"
+                  ></span>
+                </a>
+              </li>
             </template>
           </ul>
         </OverlayScrollArea>
@@ -206,6 +156,15 @@
         :set-status-action="setStatusAction"
         @switch-to-advanced="emit('update:simpleSetupMode', false)"
       />
+      <div v-else-if="props.configTab === 'conversationData'" class="flex-1 min-h-0">
+        <PaiConversationDataTab
+          :user-alias="props.userAlias"
+          :persona-name-map="props.personaNameMap"
+          :current-theme="currentTheme"
+          :set-status-action="setStatusAction"
+        />
+      </div>
+
       <div v-else-if="props.configTab === 'api'" class="flex-1 min-h-0">
         <ApiTab
           :config="config"
@@ -350,10 +309,6 @@
             :save-config-action="saveConfigAction"
             :last-saved-config-json="lastSavedConfigJson"
           />
-          <UsageTab
-            v-else-if="props.configTab === 'usage'"
-          />
-
           <MemoryTab
             v-else-if="props.configTab === 'memory'"
             :sync-locked="memorySyncLocked"
@@ -361,17 +316,9 @@
             @sync-lock-change="onMemorySyncLockChange"
           />
 
-          <TimerTab
-            v-else-if="props.configTab === 'timer'"
-            :config="config"
-            :personas="personas"
-            :persona-avatar-url-map="props.personaAvatarUrlMap"
-          />
-
           <LogTab
             v-else-if="props.configTab === 'logs'"
             :config="config"
-            :open-runtime-logs="() => $emit('openRuntimeLogs')"
             :open-conversation-list="() => $emit('openConversationList')"
             :open-prompt-preview="() => $emit('openPromptPreview')"
             :open-system-prompt-preview="() => $emit('openSystemPromptPreview')"
@@ -405,7 +352,11 @@
           />
 
           <StorageTab
-            v-else-if="props.configTab === 'migration'"
+            v-else-if="props.configTab === 'storage'"
+          />
+
+          <PaiImportExportTab
+            v-else-if="props.configTab === 'importExport'"
           />
 
           <AboutTab
@@ -492,12 +443,12 @@ import ChatSettingsTab from "./config-tabs/ChatSettingsTab.vue";
 import NotificationTab from "./config-tabs/NotificationTab.vue";
 import NetworkAccessTab from "./config-tabs/NetworkAccessTab.vue";
 import RemoteImTab from "./config-tabs/RemoteImTab.vue";
-import UsageTab from "./config-tabs/UsageTab.vue";
 import MemoryTab from "./config-tabs/MemoryTab.vue";
-import TimerTab from "./config-tabs/TimerTab.vue";
 import LogTab from "./config-tabs/LogTab.vue";
 import AppearanceTab from "./config-tabs/AppearanceTab.vue";
 import StorageTab from "./config-tabs/StorageTab.vue";
+import PaiImportExportTab from "./config-tabs/PaiImportExportTab.vue";
+import PaiConversationDataTab from "./config-tabs/PaiConversationDataTab.vue";
 import AboutTab from "./config-tabs/AboutTab.vue";
 import SimpleSetupPanel from "./config-tabs/SimpleSetupPanel.vue";
 import { toErrorMessage } from "../../../utils/error";
@@ -508,8 +459,8 @@ import { useUnsavedChangesGuard } from "../composables/use-unsaved-changes-guard
 import SettingsBreadcrumb from "../components/SettingsBreadcrumb.vue";
 import type { SettingsBreadcrumbItem } from "../components/settings-breadcrumb-types";
 import { provideSettingsBreadcrumb } from "../composables/use-settings-breadcrumb";
+import type { ConfigTab } from "../types/config-tab";
 
-type ConfigTab = "welcome" | "hotkey" | "api" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about";
 type AvatarTarget = { agentId: string };
 type ConfigNavItem = {
   tab: ConfigTab;
@@ -520,8 +471,6 @@ type ConfigNavItem = {
 type ConfigNavGroup = {
   id: string;
   titleKey: string;
-  collapsible?: boolean;
-  defaultCollapsed?: boolean;
   items: ConfigNavItem[];
 };
 const CONFIG_NAV_GROUPS: ConfigNavGroup[] = [
@@ -529,7 +478,6 @@ const CONFIG_NAV_GROUPS: ConfigNavGroup[] = [
     id: "general",
     titleKey: "config.navGroups.general",
     items: [
-      { tab: "welcome", icon: "home", labelKey: "config.tabs.welcome" },
       { tab: "chatSettings", icon: "star", labelKey: "config.tabs.chatSettings" },
       { tab: "appearance", icon: "palette", labelKey: "config.tabs.appearance" },
       { tab: "hotkey", icon: "keyboard", labelKey: "config.tabs.hotkey" },
@@ -537,17 +485,23 @@ const CONFIG_NAV_GROUPS: ConfigNavGroup[] = [
     ],
   },
   {
-    id: "ai",
-    titleKey: "config.navGroups.ai",
+    id: "agents",
+    titleKey: "config.navGroups.agents",
     items: [
       { tab: "persona", icon: "user", labelKey: "config.tabs.persona" },
       // 子智能体单列一页：它们是固定三个、提示词只读，与人格页的可编辑项不是一回事。
       { tab: "subagent", icon: "git-branch", labelKey: "config.tabs.subagent" },
+      { tab: "memory", icon: "database", labelKey: "config.tabs.memory" },
+    ],
+  },
+  {
+    id: "modelsExtensions",
+    titleKey: "config.navGroups.modelsExtensions",
+    items: [
       { tab: "api", icon: "cpu", labelKey: "config.tabs.api" },
       { tab: "mcp", icon: "puzzle", labelKey: "config.tabs.mcp" },
       { tab: "skill", icon: "code", labelKey: "config.tabs.skill" },
       { tab: "catalog", icon: "store", labelKey: "config.tabs.catalog" },
-      { tab: "memory", icon: "database", labelKey: "config.tabs.memory" },
     ],
   },
   {
@@ -559,22 +513,19 @@ const CONFIG_NAV_GROUPS: ConfigNavGroup[] = [
     ],
   },
   {
-    id: "data",
-    titleKey: "config.navGroups.data",
-    collapsible: true,
-    defaultCollapsed: true,
+    id: "dataMaintenance",
+    titleKey: "config.navGroups.dataMaintenance",
     items: [
-      { tab: "timer", icon: "clock", labelKey: "config.tabs.timer" },
-      { tab: "usage", icon: "scroll-text", labelKey: "config.tabs.usage" },
+      { tab: "importExport", icon: "arrow-left-right", labelKey: "config.tabs.importExport" },
+      { tab: "welcome", icon: "gantt-chart", labelKey: "config.tabs.welcome" },
+      { tab: "conversationData", icon: "archive", labelKey: "config.tabs.conversationData" },
     ],
   },
   {
     id: "system",
     titleKey: "config.navGroups.system",
-    collapsible: true,
-    defaultCollapsed: true,
     items: [
-      { tab: "migration", icon: "arrow-left-right", labelKey: "config.tabs.migration" },
+      { tab: "storage", icon: "hard-drive", labelKey: "config.tabs.storage" },
       { tab: "logs", icon: "scroll-text", labelKey: "config.tabs.logs" },
       { tab: "about", icon: "info", labelKey: "config.tabs.about" },
     ],
@@ -681,6 +632,8 @@ const props = defineProps<{
   restoreConfigAction: () => boolean;
   lastSavedConfigJson: string;
   setStatusAction: (text: string, tone?: StatusTone, sticky?: boolean) => void;
+  userAlias: string;
+  personaNameMap?: Record<string, string>;
 }>();
 
 const emit = defineEmits<{
@@ -717,7 +670,6 @@ const emit = defineEmits<{
   (e: "openConversationList"): void;
   (e: "openPromptPreview"): void;
   (e: "openSystemPromptPreview"): void;
-  (e: "openRuntimeLogs"): void;
   (e: "startHotkeyRecordTest"): void;
   (e: "stopHotkeyRecordTest"): void;
   (e: "playHotkeyRecordTest"): void;
@@ -745,39 +697,6 @@ let cropTarget: AvatarTarget | null = null;
 const MIN_RECORD_SECONDS = 1;
 const MAX_MIN_RECORD_SECONDS = 30;
 const MAX_RECORD_SECONDS = 600;
-const collapsedNavGroups = ref<Record<string, boolean>>({
-  data: true,
-  system: true,
-});
-
-function isNavGroupCollapsed(group: ConfigNavGroup): boolean {
-  if (!group.collapsible) return false;
-  return !!collapsedNavGroups.value[group.id];
-}
-
-function toggleNavGroup(group: ConfigNavGroup) {
-  if (!group.collapsible) return;
-  collapsedNavGroups.value[group.id] = !collapsedNavGroups.value[group.id];
-}
-
-function groupHasBadge(group: { items: ConfigNavItem[] }): boolean {
-  return group.items.some((item) => item.tab === "about" && props.hasAvailableUpdate);
-}
-
-function ensureActiveNavGroupExpanded(tab: ConfigTab) {
-  const group = CONFIG_NAV_GROUPS.find((g) => g.items.some((item) => item.tab === tab));
-  if (group && collapsedNavGroups.value[group.id]) {
-    collapsedNavGroups.value[group.id] = false;
-  }
-}
-
-watch(
-  () => props.configTab,
-  (newTab) => {
-    ensureActiveNavGroupExpanded(newTab);
-  },
-  { immediate: true },
-);
 
 const activeConfigNavItem = computed(() =>
   CONFIG_NAV_ITEMS.find((item) => item.tab === props.configTab)

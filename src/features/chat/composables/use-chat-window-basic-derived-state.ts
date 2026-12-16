@@ -2,7 +2,7 @@ import { computed, type Ref } from "vue";
 
 type UseChatWindowBasicDerivedStateOptions<MessageBlock, TerminalApproval> = {
   t: (key: string, params?: Record<string, unknown>) => string;
-  viewMode: Ref<"chat" | "archives" | "config">;
+  viewMode: Ref<"chat" | "config">;
   maximized: Ref<boolean>;
   trimming: Ref<boolean>;
   compactingConversation: Ref<boolean>;
@@ -17,7 +17,7 @@ export function useChatWindowBasicDerivedState<MessageBlock, TerminalApproval>(
 ) {
   const resizeHandlesEnabled = computed(() => {
     if (options.maximized.value) return false;
-    return options.viewMode.value === "chat" || options.viewMode.value === "archives";
+    return options.viewMode.value === "chat";
   });
   const conversationBusy = computed(() => options.trimming.value || options.compactingConversation.value);
   const titleText = computed(() => {
@@ -25,9 +25,6 @@ export function useChatWindowBasicDerivedState<MessageBlock, TerminalApproval>(
       return options.t("window.chatTitle", {
         name: options.currentForegroundPersona.value?.name || options.t("archives.roleAssistant"),
       });
-    }
-    if (options.viewMode.value === "archives") {
-      return options.t("window.archivesTitle");
     }
     return options.t("window.configTitle");
   });

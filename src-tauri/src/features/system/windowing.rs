@@ -350,7 +350,6 @@ fn default_window_size(label: &str) -> (u32, u32) {
     match label {
         "main" => (900_u32, 900_u32),
         "chat" => (618_u32, 1000_u32),
-        "archives" => (900_u32, 900_u32),
         FILE_READER_WINDOW_LABEL => (1040_u32, 760_u32),
         _ => (900_u32, 900_u32),
     }
@@ -360,7 +359,6 @@ fn minimum_window_size(label: &str) -> (u32, u32) {
     match label {
         "main" => (900_u32, 600_u32),
         "chat" => (520_u32, 520_u32),
-        "archives" => (560_u32, 560_u32),
         FILE_READER_WINDOW_LABEL => (720_u32, 520_u32),
         _ => (520_u32, 520_u32),
     }
@@ -1290,7 +1288,7 @@ fn run_window_layout_dirty_worker(
 
 fn attach_window_layout_persistence(app: &AppHandle) {
     start_window_layout_persist_debouncer(app);
-    for label in ["main", "chat", "archives"] {
+    for label in ["main", "chat"] {
         let Some(window) = app.get_webview_window(label) else {
             continue;
         };
@@ -1410,7 +1408,7 @@ fn attach_webview_data_directory<'a, R: tauri::Runtime, M: tauri::Manager<R>>(
     builder
 }
 
-/// 按 tauri.conf.json 的声明创建主窗口（main / chat / archives）。
+/// 按 tauri.conf.json 的声明创建主窗口（main / chat）。
 /// 配置里这些窗口带 `"create": false`，Tauri 不再自己建：只有走建窗器这条
 /// 路径才能指定 WebView2 数据目录，Tauri 内置的创建路径不接受该参数。
 fn create_configured_windows(app: &AppHandle) -> Result<(), String> {
@@ -1670,8 +1668,6 @@ fn run_tray_action(app: &AppHandle, action: &str) -> Result<(), String> {
             show_file_reader_window(app)?;
             Ok(())
         }
-        "archives" => show_window(app, "archives"),
-        "runtime-logs" => show_runtime_logs_window(app),
         other => Err(format!("未知托盘动作：{other}")),
     }
 }
@@ -1703,64 +1699,6 @@ fn dispatch_tray_action(app: &AppHandle, source: &'static str, action: &'static 
     }
 }
 
-// ==================== 运行日志窗口 ====================
-
-const RUNTIME_LOGS_WINDOW_LABEL: &str = "runtime-logs";
-
-fn show_runtime_logs_window(app: &AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(RUNTIME_LOGS_WINDOW_LABEL) {
-        let _ = window.unminimize();
-        let _ = window.show();
-        ensure_window_visible_after_show(app, RUNTIME_LOGS_WINDOW_LABEL);
-        let _ = window.set_focus();
-        return Ok(());
-    }
-    let app_handle = app.clone();
-    std::thread::Builder::new()
-        .name("runtime-logs-window-create".to_string())
-        .spawn(move || {
-            if app_handle.get_webview_window(RUNTIME_LOGS_WINDOW_LABEL).is_some() {
-                return;
-            }
-            let window = match attach_webview_data_directory(
-                tauri::WebviewWindowBuilder::new(
-                    &app_handle,
-                    RUNTIME_LOGS_WINDOW_LABEL,
-                    tauri::WebviewUrl::App("runtime-logs.html".into()),
-                )
-                .title("PAI - 运行日志")
-                .inner_size(900.0, 600.0)
-                .min_inner_size(600.0, 400.0)
-                .resizable(true)
-                .decorations(false)
-                .shadow(true)
-                .visible(false),
-                webview_data_directory(&app_handle),
-            )
-            .build()
-            {
-                Ok(w) => w,
-                Err(_) => return,
-            };
-            let _ = apply_window_layout_before_show(&app_handle, RUNTIME_LOGS_WINDOW_LABEL);
-            #[cfg(target_os = "windows")]
-            webview_health::attach_webview_process_failed_monitor(&window, &app_handle);
-            let _ = window.unminimize();
-            let _ = window.show();
-            ensure_window_visible_after_show(&app_handle, RUNTIME_LOGS_WINDOW_LABEL);
-            let _ = window.set_focus();
-            let cloned = window.clone();
-            let _ = window.on_window_event(move |event| {
-                if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                    api.prevent_close();
-                    let _ = cloned.hide();
-                }
-            });
-        })
-        .map_err(|err| format!("调度创建运行日志窗口失败：{err}"))?;
-    Ok(())
-}
-
 fn build_tray(app: &AppHandle) -> Result<(), String> {
     let config = MenuItem::with_id(app, "config", "配置", true, None::<&str>)
         .map_err(|err| format!("Create tray menu item failed: {err}"))?;
@@ -1768,14 +1706,10 @@ fn build_tray(app: &AppHandle) -> Result<(), String> {
         .map_err(|err| format!("Create tray menu item failed: {err}"))?;
     let file_reader = MenuItem::with_id(app, "file-reader", "文件浏览器", true, None::<&str>)
         .map_err(|err| format!("Create tray menu item failed: {err}"))?;
-    let archives = MenuItem::with_id(app, "archives", "归档", true, None::<&str>)
-        .map_err(|err| format!("Create tray menu item failed: {err}"))?;
-    let runtime_logs = MenuItem::with_id(app, "runtime-logs", "运行日志", true, None::<&str>)
-        .map_err(|err| format!("Create tray menu item failed: {err}"))?;
     let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)
         .map_err(|err| format!("Create tray menu item failed: {err}"))?;
 
-    let menu = Menu::with_items(app, &[&config, &chat, &file_reader, &archives, &runtime_logs, &quit])
+    let menu = Menu::with_items(app, &[&config, &chat, &file_reader, &quit])
         .map_err(|err| format!("Create tray menu failed: {err}"))?;
 
     let mut tray = TrayIconBuilder::with_id(MAIN_TRAY_ID).menu(&menu);
@@ -1803,10 +1737,6 @@ fn build_tray(app: &AppHandle) -> Result<(), String> {
                 dispatch_tray_action(app, "menu", "chat");
             } else if id == "file-reader" {
                 dispatch_tray_action(app, "menu", "file-reader");
-            } else if id == "archives" {
-                dispatch_tray_action(app, "menu", "archives");
-            } else if id == "runtime-logs" {
-                dispatch_tray_action(app, "menu", "runtime-logs");
             } else if id == "quit" {
                 runtime_log_info(format!("[系统] 收到动作 来源=menu 动作=quit"));
                 let reason_state = app.state::<AppState>();
@@ -1852,7 +1782,7 @@ fn install_hide_on_close(window: &tauri::WebviewWindow, app: &AppHandle) {
 }
 
 fn hide_on_close(app: &AppHandle) {
-    for label in ["main", "chat", "archives"] {
+    for label in ["main", "chat"] {
         if let Some(window) = app.get_webview_window(label) {
             install_hide_on_close(&window, app);
         }

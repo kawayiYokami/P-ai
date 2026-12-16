@@ -4,7 +4,7 @@ import type { GithubUpdateMethod } from "../../../types/app";
 
 export type GithubUpdateViewBindings = {
   t: (key: string, params?: Record<string, unknown>) => string;
-  viewMode: Ref<"chat" | "archives" | "config">;
+  viewMode: Ref<"chat" | "config">;
   status: Ref<string>;
   updateMethod: Ref<GithubUpdateMethod | undefined>;
   skippedVersion: Ref<string | undefined>;

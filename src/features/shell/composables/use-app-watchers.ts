@@ -1,13 +1,14 @@
 import { watch, type ComputedRef, type Ref } from "vue";
 import type { ApiConfigItem, AppConfig, PersonaProfile, ToolLoadStatus } from "../../../types/app";
 import { defaultToolBindings } from "../../config/utils/builtin-tools";
+import type { ConfigTab } from "../../config/types/config-tab";
 
 type TrFn = (key: string, params?: Record<string, unknown>) => string;
 
 export type UseAppWatchersOptions = {
   config: AppConfig;
-  configTab: Ref<"welcome" | "hotkey" | "api" | "imageGeneration" | "tools" | "mcp" | "skill" | "catalog" | "persona" | "subagent" | "chatSettings" | "notification" | "networkAccess" | "remoteIm" | "usage" | "memory" | "timer" | "logs" | "appearance" | "migration" | "about">;
-  viewMode: Ref<"chat" | "archives" | "config">;
+  configTab: Ref<ConfigTab>;
+  viewMode: Ref<"chat" | "config">;
   personas: Ref<PersonaProfile[]>;
   userPersona: ComputedRef<PersonaProfile | null>;
   assistantPersonas: ComputedRef<PersonaProfile[]>;
@@ -93,7 +94,7 @@ export function useAppWatchers(options: UseAppWatchersOptions) {
       ),
     ],
     async ([id]) => {
-      if (options.configTab.value !== "tools") return;
+      if (options.configTab.value !== "chatSettings") return;
       if (!id) return;
       try {
         await options.refreshToolsStatus();

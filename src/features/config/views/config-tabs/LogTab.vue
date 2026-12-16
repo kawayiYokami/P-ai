@@ -1,5 +1,77 @@
 <template>
   <div class="grid gap-3">
+    <div class="min-w-0">
+      <UnderlineTabs
+        :tabs="logPageTabs"
+        :active-key="activeLogTab"
+        bordered
+        @update:active-key="setActiveLogTab"
+      />
+    </div>
+
+    <div v-if="activeLogTab === 'runtime'" class="grid min-w-0 gap-2">
+      <div class="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+        <label class="flex items-center gap-1">
+          <span class="opacity-60">{{ t("runtimeLogs.level") }}</span>
+          <select v-model="runtimeLevelFilter" class="select select-bordered select-xs w-28">
+            <option value="all">{{ t("runtimeLogs.all") }}</option>
+            <option v-for="level in runtimeLevelOptions" :key="level" :value="level">
+              {{ level.toUpperCase() }}
+            </option>
+          </select>
+        </label>
+        <label class="flex items-center gap-1">
+          <span class="opacity-60">{{ t("runtimeLogs.module") }}</span>
+          <select v-model="runtimeModuleFilter" class="select select-bordered select-xs w-44 max-w-full">
+            <option value="all">{{ t("runtimeLogs.all") }}</option>
+            <option v-for="moduleName in runtimeModuleOptions" :key="moduleName" :value="moduleName">
+              {{ moduleName }}
+            </option>
+          </select>
+        </label>
+        <span class="opacity-60">
+          {{ t("runtimeLogs.visibleCount", { visible: filteredRuntimeLogs.length, total: runtimeLogs.length }) }}
+        </span>
+        <div class="ml-auto flex items-center gap-1">
+          <button
+            class="btn btn-md bg-base-100"
+            type="button"
+            :disabled="filteredRuntimeLogs.length === 0"
+            @click="copyRuntimeLogs"
+          >
+            {{ t("common.copy") }}
+          </button>
+          <button
+            class="btn btn-md bg-base-100"
+            type="button"
+            :disabled="runtimeLogsLoading"
+            @click="refreshRuntimeLogs()"
+          >
+            {{ t("common.refresh") }}
+          </button>
+          <button
+            class="btn btn-md bg-base-100"
+            type="button"
+            :disabled="runtimeLogs.length === 0"
+            @click="clearRuntimeLogs"
+          >
+            {{ t("common.clear") }}
+          </button>
+        </div>
+      </div>
+
+      <div class="flex min-w-0 flex-wrap items-center gap-2 text-xs text-base-content/60">
+        <span>{{ t("runtimeLogs.hint") }}</span>
+        <span v-if="runtimeCopyStatus">{{ runtimeCopyStatus }}</span>
+        <span v-if="runtimeLogsError" class="break-all text-error">{{ runtimeLogsError }}</span>
+      </div>
+
+      <OverlayScrollArea class="max-h-[60vh]" scroller-class="max-h-[60vh] rounded-box border border-base-300 bg-base-100 p-3">
+        <pre class="m-0 text-xs leading-5 whitespace-pre-wrap break-words [font-family:var(--app-code-font-family)]">{{ runtimeLogText }}</pre>
+      </OverlayScrollArea>
+    </div>
+
+    <template v-else>
     <ConfigTemplate :model-value="templateValues" :groups="templateGroups">
     <template #row-log-panel>
       <div class="grid min-w-0 gap-4">
@@ -24,9 +96,6 @@
         </div>
 
         <div class="flex min-w-0 flex-wrap items-center gap-2 border-t border-base-300 pt-4">
-          <button :class="actionButtonClass" @click="props.openRuntimeLogs">
-            {{ t("config.logs.backendLogs") }}
-          </button>
           <button :class="actionButtonClass" :disabled="loading" @click="reload">
             {{ t("config.logs.refreshPipelineLogs") }}
           </button>
@@ -208,6 +277,7 @@
         </article>
       </section>
     </div>
+    </template>
   </div>
 
   <dialog ref="selectedRoundDialogRef" class="modal" @close="closeRound" @cancel.prevent="closeRound">
@@ -374,13 +444,16 @@
 </template>
 
 <script setup lang="ts">
-import { computed, defineComponent, h, onMounted, ref, shallowRef, watch, type PropType } from "vue";
+import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, shallowRef, watch, type PropType } from "vue";
 import PipelineScheduleTimeline from "../../components/PipelineScheduleTimeline.vue";
 import { useI18n } from "vue-i18n";
-import { invokeTauri } from "../../../../services/tauri-api";
+import { invokeTauri, writeTransportClipboardText } from "../../../../services/tauri-api";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
+import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
+import UnderlineTabs from "../../../shared/components/UnderlineTabs.vue";
+import type { UnderlineTabItem } from "../../../shared/components/underline-tabs-types";
 import type { ConfigTemplateGroup } from "../../components/config-template";
-import type { AppConfig, FrontendToolDefinition, LlmRoundLogEntry, LlmRoundLogStage } from "../../../../types/app";
+import type { AppConfig, FrontendToolDefinition, LlmRoundLogEntry, LlmRoundLogStage, RuntimeLogEntry } from "../../../../types/app";
 import { toErrorMessage } from "../../../../utils/error";
 
 type Metric = {
@@ -467,7 +540,6 @@ const ToolNameSection = defineComponent({
 
 const props = defineProps<{
   config: AppConfig;
-  openRuntimeLogs: () => void;
   openConversationList: () => void;
   openPromptPreview: () => void;
   openSystemPromptPreview: () => void;
@@ -475,6 +547,163 @@ const props = defineProps<{
 }>();
 
 const { t, locale } = useI18n();
+type LogPageTab = "runtime" | "requests";
+const activeLogTab = ref<LogPageTab>("runtime");
+const logPageTabs = computed<UnderlineTabItem[]>(() => [
+  { key: "runtime", label: t("config.logs.runtimeTab") },
+  { key: "requests", label: t("config.logs.requestsTab") },
+]);
+
+function setActiveLogTab(key: string) {
+  const next = key === "runtime" ? "runtime" : "requests";
+  if (activeLogTab.value === next) return;
+  activeLogTab.value = next;
+  if (next === "runtime") {
+    void refreshRuntimeLogs({ silent: true });
+    startRuntimeLogPolling();
+    return;
+  }
+  stopRuntimeLogPolling();
+}
+
+// ========== 运行日志（内存） ==========
+
+const RUNTIME_LOG_POLL_INTERVAL_MS = 1000;
+const runtimeLevelOptions = ["info", "warn", "error", "debug", "trace"] as const;
+const runtimeLogs = shallowRef<RuntimeLogEntry[]>([]);
+const runtimeLogsLoading = ref(false);
+const runtimeLogsError = ref("");
+const runtimeCopyStatus = ref("");
+const runtimeLevelFilter = ref<"all" | (typeof runtimeLevelOptions)[number]>("info");
+const runtimeModuleFilter = ref("all");
+let runtimePollTimer: ReturnType<typeof setInterval> | null = null;
+let runtimeFetchInFlight = false;
+let runtimeLogsGeneration = 0;
+
+const runtimeModuleOptions = computed(() => {
+  const moduleSet = new Set<string>();
+  for (const item of runtimeLogs.value) {
+    const moduleName = extractRuntimeModule(item.message);
+    if (moduleName) moduleSet.add(moduleName);
+  }
+  return Array.from(moduleSet).sort((a, b) => a.localeCompare(b, "zh-CN"));
+});
+
+const filteredRuntimeLogs = computed(() =>
+  runtimeLogs.value.filter((item) => {
+    if (runtimeLevelFilter.value !== "all" && item.level !== runtimeLevelFilter.value) return false;
+    if (runtimeModuleFilter.value !== "all" && extractRuntimeModule(item.message) !== runtimeModuleFilter.value) return false;
+    return true;
+  }),
+);
+
+const runtimeLogText = computed(() => {
+  if (runtimeLogsLoading.value && runtimeLogs.value.length === 0) {
+    return t("runtimeLogs.loading");
+  }
+  if (filteredRuntimeLogs.value.length === 0) {
+    return t("runtimeLogs.empty");
+  }
+  return filteredRuntimeLogs.value.map(formatRuntimeLogLine).join("\n");
+});
+
+function extractRuntimeModule(message: string): string | null {
+  const text = String(message || "").trim();
+  if (!text.startsWith("[")) return null;
+  const matched = text.match(/^\[([^\]]+)\]/);
+  return matched?.[1]?.trim() || null;
+}
+
+function formatRuntimeLogLine(item: RuntimeLogEntry): string {
+  const parts = [`[${formatRuntimeLogTime(item.createdAt)}]`, String(item.level || "").toUpperCase(), item.message];
+  if (item.repeat > 1) parts.push(`x${item.repeat}`);
+  return parts.join(" ");
+}
+
+function formatRuntimeLogTime(value: string): string {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) {
+    return raw.replace("T", " ").replace(/(\.\d+)?Z?$/, "");
+  }
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+async function refreshRuntimeLogs(options: { silent?: boolean } = {}) {
+  if (runtimeFetchInFlight) return;
+  runtimeFetchInFlight = true;
+  if (!options.silent) runtimeLogsLoading.value = true;
+  const generation = runtimeLogsGeneration;
+  try {
+    const items = await invokeTauri<RuntimeLogEntry[]>("list_recent_runtime_logs");
+    if (generation !== runtimeLogsGeneration) return;
+    const nextLogs = Array.isArray(items) ? items : [];
+    const previous = runtimeLogs.value;
+    const previousLast = previous[previous.length - 1];
+    const nextLast = nextLogs[nextLogs.length - 1];
+    const unchanged = previous.length === nextLogs.length
+      && previous[0]?.id === nextLogs[0]?.id
+      && previousLast?.id === nextLast?.id
+      && previousLast?.createdAt === nextLast?.createdAt
+      && previousLast?.repeat === nextLast?.repeat;
+    if (!unchanged) {
+      runtimeLogs.value = nextLogs;
+    }
+    runtimeLogsError.value = "";
+  } catch (error) {
+    if (generation !== runtimeLogsGeneration) return;
+    runtimeLogsError.value = toErrorMessage(error);
+  } finally {
+    runtimeFetchInFlight = false;
+    if (!options.silent) runtimeLogsLoading.value = false;
+  }
+}
+
+async function clearRuntimeLogs() {
+  runtimeLogsGeneration += 1;
+  try {
+    await invokeTauri<boolean>("clear_recent_runtime_logs");
+    runtimeLogs.value = [];
+    runtimeLogsError.value = "";
+    runtimeCopyStatus.value = "";
+  } catch (error) {
+    runtimeLogsError.value = toErrorMessage(error);
+  }
+}
+
+async function copyRuntimeLogs() {
+  const text = filteredRuntimeLogs.value.map(formatRuntimeLogLine).join("\n");
+  if (!text) {
+    runtimeCopyStatus.value = t("runtimeLogs.noCopyableLogs");
+    return;
+  }
+  try {
+    await writeTransportClipboardText(text);
+    runtimeCopyStatus.value = t("runtimeLogs.copied", { count: filteredRuntimeLogs.value.length });
+  } catch {
+    runtimeCopyStatus.value = t("runtimeLogs.copyFailed");
+  }
+}
+
+function startRuntimeLogPolling() {
+  if (runtimePollTimer) return;
+  runtimePollTimer = setInterval(() => {
+    void refreshRuntimeLogs({ silent: true });
+  }, RUNTIME_LOG_POLL_INTERVAL_MS);
+}
+
+function stopRuntimeLogPolling() {
+  if (!runtimePollTimer) return;
+  clearInterval(runtimePollTimer);
+  runtimePollTimer = null;
+}
+
+watch([runtimeLevelFilter, runtimeModuleFilter], () => {
+  runtimeCopyStatus.value = "";
+});
+
 const templateValues = {};
 const templateGroups = computed<ConfigTemplateGroup[]>(() => [
   {
@@ -1216,6 +1445,12 @@ function toolParameterExamples(id: string): string[] {
 }
 
 onMounted(() => {
+  void refreshRuntimeLogs();
+  startRuntimeLogPolling();
   void reload();
+});
+
+onBeforeUnmount(() => {
+  stopRuntimeLogPolling();
 });
 </script>

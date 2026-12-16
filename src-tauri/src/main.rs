@@ -1483,8 +1483,6 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             show_main_window,
             show_chat_window,
-            show_archives_window,
-            open_runtime_logs_window,
             hide_current_window,
             toggle_current_window_maximize,
             start_current_window_drag,
