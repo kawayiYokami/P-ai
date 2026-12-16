@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-14T14:43:50.756Z",
-  "latestVersion": "v1.0.2",
+  "generatedAt": "2026-12-16T10:37:55.394Z",
+  "latestVersion": "v1.1.0",
   "releases": [
+    {
+      "version": "v1.1.0",
+      "path": "docs/changelog/releases/v1.1.0.md",
+      "summary": "首次启动新增全屏向导：没有可用聊天模型时依次选择界面语言、浅色/深色/跟随系统、主助理和你的称呼、模型供应商及快速/默认模型、是否开启默认主助理的记忆；完成后开启一份新对话并自动用上刚配置的默认模型，再按你的选择进入新手标注、打开设置欢迎页或直接开始聊天。"
+    },
     {
       "version": "v1.0.2",
       "path": "docs/changelog/releases/v1.0.2.md",
