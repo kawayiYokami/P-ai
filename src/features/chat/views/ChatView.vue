@@ -802,6 +802,7 @@
             :submit-pending="submitPending"
             :frozen="frozen"
             :goal-active="goalActive"
+            :goal-objective="activeGoalTask?.goal || ''"
             :goal-disabled="activeConversationSummary?.kind === 'remote_im_contact'"
             :system-notification-mode="activeConversationIsSystemNotification"
             :remote-contact-mode="activeConversationIsRemoteContact"

@@ -32,6 +32,7 @@
         <span class="text-xs text-base-content/60">功能：</span>
         <button type="button" class="btn btn-xs" :class="demoMentions.length > 0 ? 'btn-primary' : 'btn-ghost'" @click="demoMentions.length > 0 ? (demoMentions = []) : resetDemoMentions()">提及</button>
         <button type="button" class="btn btn-xs" :class="goalActive ? 'btn-primary' : 'btn-ghost'" @click="goalActive = !goalActive">目标</button>
+        <span v-if="demoGoalDialogOpened" class="text-xs text-success">已打开目标编辑弹窗</span>
         <button type="button" class="btn btn-xs" :class="planModeEnabled ? 'btn-primary' : 'btn-ghost'" @click="planModeEnabled = !planModeEnabled">计划模式</button>
         <button type="button" class="btn btn-xs" :class="demoWheelchairSuggestionKind !== 'off' ? 'btn-primary' : 'btn-ghost'" @click="cycleDemoWheelchairSuggestion">建议：{{ demoWheelchairSuggestionLabel }}</button>
       </GalleryControls>
@@ -86,6 +87,7 @@
           :busy="demoBusy"
           :frozen="false"
           :goal-active="goalActive"
+          :goal-objective="demoGoalObjective"
           :goal-disabled="false"
           :system-notification-mode="false"
           :remote-contact-mode="remoteContactMode"
@@ -132,7 +134,7 @@
           @remove-slash-command="handleDemoRemoveSlashCommand"
           @send-chat="handleDemoSend"
           @stop-chat="demoBusy = false"
-          @open-goal-task="goalActive = !goalActive"
+          @open-goal-task="demoGoalDialogOpened = true"
           @queue-recall="handleDemoRecall"
           @queue-mark-guided="handleDemoMarkGuided"
           @queue-set-held="handleDemoSetHeld"
@@ -259,6 +261,8 @@ const demoFiles = ref(makeDemoFiles());
 const demoBridges = ref(makeDemoBridges());
 const demoMentions = ref<ChatMentionTarget[]>(makeDemoMentions());
 const goalActive = ref(false);
+const demoGoalObjective = ref("把设置页「会话数据」改成左列表右消息两栏，并逐档截图复核");
+const demoGoalDialogOpened = ref(false);
 const planModeEnabled = ref(false);
 const WHEELCHAIR_SUGGESTION_CYCLE = ["off", "suggest", "options"] as const;
 type DemoWheelchairSuggestionKind = (typeof WHEELCHAIR_SUGGESTION_CYCLE)[number];

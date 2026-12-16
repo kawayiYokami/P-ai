@@ -108,7 +108,7 @@
     </DoubleDeckCard>
     <template v-else>
     <InputPanelDock
-      :deck-extra-visible="!!wheelchairSuggestion || !!questionActive"
+      :deck-extra-visible="!!wheelchairSuggestion || !!questionActive || goalActive"
       :queue-events="queueEnabled && !systemNotificationMode && !remoteContactMode ? visibleQueueEvents : []"
       :user-persona-name="queueUserPersonaName"
       :queue-visible="props.queueVisible ?? true"
@@ -139,6 +139,22 @@
               </button>
             </div>
           </template>
+          <!-- 进行中的目标：直接亮出目标正文，右侧给编辑入口；不再只在模式菜单里藏着 -->
+          <div v-if="goalActive" class="flex items-center gap-2 px-2 pb-1.5">
+            <AppIcon name="target" class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
+            <span class="shrink-0 text-xs font-medium text-primary">{{ t("chat.goal.goalLabel") }}</span>
+            <span class="min-w-0 flex-1 truncate text-sm" :title="goalObjective">{{ goalObjective }}</span>
+            <button
+              type="button"
+              class="btn btn-xs shrink-0 gap-1"
+              :title="t('common.edit')"
+              :disabled="frozen"
+              @click="emit('openGoalTask')"
+            >
+              <AppIcon name="pencil" class="h-3 w-3" aria-hidden="true" />
+              <span>{{ t("common.edit") }}</span>
+            </button>
+          </div>
           <!-- 护航建议：贴在底盘露头层，与队列同层，不进输入卡内部 -->
           <div
             v-if="wheelchairSuggestion"
@@ -602,13 +618,27 @@
                   >
                     <div class="min-h-0 overflow-hidden">
                       <div class="px-2 pb-2">
-                        <div v-if="goalActive" class="flex justify-end">
-                          <button
-                            type="button"
-                            class="btn btn-xs btn-error shrink-0"
-                            :disabled="frozen"
-                            @click="emit('stopGoalTask')"
-                          >{{ t("chat.goal.stopAction") }}</button>
+                        <div v-if="goalActive" class="flex flex-col gap-1.5">
+                          <div class="line-clamp-3 whitespace-pre-wrap break-words text-xs text-base-content/75">
+                            {{ goalObjective }}
+                          </div>
+                          <div class="flex justify-end gap-1">
+                            <button
+                              type="button"
+                              class="btn btn-xs gap-1"
+                              :disabled="frozen"
+                              @click="emit('openGoalTask')"
+                            >
+                              <AppIcon name="pencil" class="h-3 w-3" aria-hidden="true" />
+                              <span>{{ t("common.edit") }}</span>
+                            </button>
+                            <button
+                              type="button"
+                              class="btn btn-xs btn-error shrink-0"
+                              :disabled="frozen"
+                              @click="emit('stopGoalTask')"
+                            >{{ t("chat.goal.stopAction") }}</button>
+                          </div>
                         </div>
                         <template v-else>
                           <textarea
@@ -835,6 +865,8 @@ const props = withDefaults(defineProps<{
   busy: boolean;
   frozen: boolean;
   goalActive: boolean;
+  /** 进行中目标的正文：露头层直接展示，避免目标只藏在模式菜单里看不到 */
+  goalObjective?: string;
   goalDisabled?: boolean;
   systemNotificationMode?: boolean;
   remoteContactMode?: boolean;
@@ -915,6 +947,8 @@ const emit = defineEmits<{
   /** 模式面板里直接填目标内容启动，不走完整的目标弹窗 */
   (e: "startGoalTask", objective: string): void;
   (e: "stopGoalTask"): void;
+  /** 点目标条上的编辑：打开目标编辑弹窗 */
+  (e: "openGoalTask"): void;
   (e: "open-conversation-list"): void;
   (e: "open-settings"): void;
   (e: "trim-conversation"): void;
