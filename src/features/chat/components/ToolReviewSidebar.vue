@@ -193,9 +193,8 @@ import type { ArchiveBlockPage, BackgroundShellTaskSummary, ChatMessage, Convers
 import { toErrorMessage } from "../../../utils/error";
 import { defaultWorkspaceNameFromPath, inferWorkspaceName, isLegacyGenericWorkspaceName, normalizeWorkspaceLevel } from "../../../utils/shell-workspaces";
 import type { ToolReviewBatchSummary, ToolReviewItemDetail, ToolReviewItemSummary, ToolReviewSegment } from "../composables/use-chat-tool-review";
-import { groupSegmentsByFile, segmentDiffStats } from "../composables/tool-review-segments";
+import { segmentDiffStats } from "../composables/tool-review-segments";
 import { formatConversationListTimeWithMinuteDetails } from "../utils/conversation-time";
-import { AppMarkdownRenderer, initKatex } from "../markdown";
 import ToolAssessmentCard from "./ToolAssessmentCard.vue";
 import DelegateCard from "./DelegateCard.vue";
 import DelegateScheduleTimeline from "./DelegateScheduleTimeline.vue";
@@ -207,8 +206,6 @@ import TimerListItem from "./TimerListItem.vue";
 import TimerCreateCard from "./dialogs/TimerCreateCard.vue";
 import FastRequestTurnsPanel from "./FastRequestTurnsPanel.vue";
 import type { TimerEntry } from "../utils/timer-entry";
-
-initKatex();
 
 type ToolReviewSidebarTab = "tools" | "delegates" | "timers" | "fastRequests";
 
@@ -342,7 +339,7 @@ function toggleToolAssessmentSection(key: string) {
   const next = { ...collapsedToolAssessmentSectionKeys.value, [key]: nextCollapsed };
   if (!nextCollapsed) {
     // 手风琴：展开当前分组时，折叠其余所有分组
-    for (const section of reviewGroups.value) {
+    for (const section of nonFileReviewGroups.value) {
       if (section.key !== key) next[section.key] = true;
     }
   }
@@ -350,7 +347,7 @@ function toggleToolAssessmentSection(key: string) {
 }
 
 function collapseAllToolAssessmentSections() {
-  collapsedToolAssessmentSectionKeys.value = reviewGroups.value.reduce((next, section) => {
+  collapsedToolAssessmentSectionKeys.value = nonFileReviewGroups.value.reduce((next, section) => {
     next[section.key] = true;
     return next;
   }, { ...collapsedToolAssessmentSectionKeys.value } as Record<string, boolean>);
@@ -428,7 +425,6 @@ type ToolReviewGroup = {
   title: string;
   firstOrderIndex: number;
   items: ToolReviewItemSummary[];
-  segments: ToolReviewSegment[];
 };
 
 function isTerminalTool(toolName: string) {
@@ -445,7 +441,12 @@ function isFileChangeTool(toolName: string) {
     || normalized === "move";
 }
 
-const reviewGroups = computed<ToolReviewGroup[]>(() => {
+/**
+ * 没有 diff 可铺的工具调用：按终端 / 其他工具名折叠成评估卡。
+ * 文件改动的数据源是 `props.segmentMap[currentBatchKey]`，由 `diffFlowItems`
+ * 平铺给 DiffFlowView，不再参与这里的按文件分组。
+ */
+const nonFileReviewGroups = computed<ToolReviewGroup[]>(() => {
   const terminalItems = [] as ToolReviewItemSummary[];
   const otherGroups = new Map<string, ToolReviewGroup>();
   for (const item of currentBatch.value?.items ?? []) {
@@ -461,7 +462,6 @@ const reviewGroups = computed<ToolReviewGroup[]>(() => {
         title: toolName,
         firstOrderIndex: Number(item.orderIndex || 0),
         items: [],
-        segments: [],
       };
       group.firstOrderIndex = Math.min(group.firstOrderIndex, Number(item.orderIndex || 0));
       group.items.push(item);
@@ -470,19 +470,6 @@ const reviewGroups = computed<ToolReviewGroup[]>(() => {
     }
   }
 
-  const segments = Array.isArray(props.segmentMap[props.currentBatchKey]) ? props.segmentMap[props.currentBatchKey] : [];
-  const fileGroups = new Map<string, ToolReviewGroup>();
-  groupSegmentsByFile(segments).forEach((fileGroup, index) => {
-    const key = `file:${fileGroup.path || "__unknown__"}`;
-    fileGroups.set(key, {
-      key,
-      title: formatPatchGroupTitle(fileGroup.path),
-      firstOrderIndex: index,
-      items: [],
-      segments: fileGroup.segments,
-    });
-  });
-
   const groups = [] as ToolReviewGroup[];
   if (terminalItems.length > 0) {
     groups.push({
@@ -490,13 +477,8 @@ const reviewGroups = computed<ToolReviewGroup[]>(() => {
       title: t("chat.toolReview.terminalGroup"),
       firstOrderIndex: Math.min(...terminalItems.map((item) => Number(item.orderIndex || 0))),
       items: terminalItems.sort(sortByOrderIndex),
-      segments: [],
     });
   }
-  groups.push(
-    ...Array.from(fileGroups.values())
-      .sort((a, b) => a.firstOrderIndex - b.firstOrderIndex)
-  );
   groups.push(
     ...Array.from(otherGroups.values())
       .map((group) => ({ ...group, items: group.items.sort(sortByOrderIndex) }))
@@ -530,10 +512,6 @@ const diffFlowItems = computed<DiffFlowItem[]>(() =>
 );
 
 /** 没有 diff 的工具调用：仍按工具名折叠在文件改动之后 */
-const nonFileReviewGroups = computed(() =>
-  reviewGroups.value.filter((group) => group.segments.length === 0),
-);
-
 function formatPatchGroupTitle(path: string) {
   const normalized = String(path || "").replace(/\\/g, "/").trim();
   if (!normalized) return t("chat.toolReview.patchUnknownFileGroup");
@@ -722,157 +700,3 @@ onBeforeUnmount(() => {
   unlistenTimerRecovered = null;
 });
 </script>
-
-<style scoped>
-
-.assistant-markdown :deep(.pai-markdown-content.prose) {
-  --tw-prose-body: currentColor;
-  --tw-prose-headings: currentColor;
-  --tw-prose-lead: currentColor;
-  --tw-prose-links: var(--color-base-content);
-  --tw-prose-bold: currentColor;
-  --tw-prose-counters: currentColor;
-  --tw-prose-bullets: color-mix(in srgb, var(--color-base-content) 50%, transparent);
-  --tw-prose-hr: color-mix(in srgb, var(--color-base-content) 15%, transparent);
-  --tw-prose-quotes: currentColor;
-  --tw-prose-quote-borders: color-mix(in srgb, var(--color-base-content) 20%, transparent);
-  --tw-prose-captions: color-mix(in srgb, var(--color-base-content) 75%, transparent);
-  --tw-prose-code: currentColor;
-  --tw-prose-pre-code: currentColor;
-  --tw-prose-pre-bg: var(--color-base-200);
-  --tw-prose-th-borders: color-mix(in srgb, var(--color-base-content) 20%, transparent);
-  --tw-prose-td-borders: color-mix(in srgb, var(--color-base-content) 15%, transparent);
-}
-
-.assistant-markdown :deep(.pai-markdown-content) {
-  min-width: 0;
-  max-width: 100%;
-  overflow-x: hidden;
-  font-family: inherit;
-  font-size: var(--app-text-sm-size);
-  line-height: 1.5;
-}
-
-.assistant-markdown :deep(.pai-markdown-content .paragraph-node),
-.assistant-markdown :deep(.pai-markdown-content .heading-node),
-.assistant-markdown :deep(.pai-markdown-content .list-node),
-.assistant-markdown :deep(.pai-markdown-content .list-item),
-.assistant-markdown :deep(.pai-markdown-content .blockquote),
-.assistant-markdown :deep(.pai-markdown-content .link-node),
-.assistant-markdown :deep(.pai-markdown-content .strong-node),
-.assistant-markdown :deep(.pai-markdown-content .inline-code),
-.assistant-markdown :deep(.pai-markdown-content .table-node-wrapper),
-.assistant-markdown :deep(.pai-markdown-content .hr-node) {
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.assistant-markdown :deep(.pai-markdown-content.markdown-renderer) {
-  content-visibility: visible !important;
-  contain: none !important;
-  contain-intrinsic-size: auto !important;
-}
-
-.assistant-markdown :deep(.pai-markdown-content .markdown-renderer),
-.assistant-markdown :deep(.pai-markdown-content .node-slot),
-.assistant-markdown :deep(.pai-markdown-content .node-content),
-.assistant-markdown :deep(.pai-markdown-content .text-node) {
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.assistant-markdown :deep(.pai-markdown-content .code-block-container),
-.assistant-markdown :deep(.pai-markdown-content ._mermaid) {
-  content-visibility: visible !important;
-  contain: none !important;
-  contain-intrinsic-size: auto !important;
-}
-
-.assistant-markdown :deep(.pai-markdown-content > :first-child) {
-  margin-top: 0;
-}
-
-.assistant-markdown :deep(.pai-markdown-content > :last-child) {
-  margin-bottom: 0;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {
-  margin-top: 0.25rem;
-  margin-bottom: 0.25rem;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(h1,h2,h3,h4,.heading-node)) {
-  margin-top: 0.7rem;
-  margin-bottom: 0.32rem;
-  line-height: 1.5;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(h1,.heading-node.heading-1)) {
-  font-size: var(--app-text-markdown-heading-1-size);
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(h2,.heading-node.heading-2)) {
-  font-size: var(--app-text-markdown-heading-2-size);
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(h3,.heading-node.heading-3)) {
-  font-size: var(--app-text-markdown-heading-3-size);
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(h4,.heading-node.heading-4)) {
-  font-size: var(--app-text-markdown-heading-4-size);
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(ul,ol,.list-node)) {
-  padding-left: 1.05rem;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(li,.list-item)) {
-  margin: 0.12rem 0;
-  padding-left: 0;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(li,.list-item) > :where(p,ul,ol,.paragraph-node,.list-node)) {
-  margin-top: 0.16rem;
-  margin-bottom: 0.16rem;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(blockquote,.blockquote)) {
-  padding: 0.5rem 0.68rem 0.5rem 0.82rem;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(blockquote,.blockquote) .markdown-renderer),
-.assistant-markdown :deep(.pai-markdown-content :where(ul,ol,.list-node,li,.list-item) .markdown-renderer) {
-  font-size: inherit;
-  line-height: inherit;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(hr,.hr-node)) {
-  margin: 0.65rem 0;
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(:not(pre) > code,.inline-code):not(.code-block-container *)) {
-  font-size: var(--app-text-xs-size);
-}
-
-.assistant-markdown :deep(.pai-markdown-content :where(table,.table-node)) {
-  font-size: var(--app-text-sm-size);
-}
-
-.assistant-markdown :deep(.pai-markdown-content ._mermaid) {
-  width: 100%;
-}
-
-.tool-review-report-markdown:deep(.code-block-container),
-.tool-review-report-markdown:deep(._mermaid) {
-  margin: 1rem 0;
-}
-
-.tool-review-report-markdown:deep(> :first-child) {
-  margin-top: 0;
-}
-
-.tool-review-report-markdown:deep(> :last-child) {
-  margin-bottom: 0;
-}
-</style>
