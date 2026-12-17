@@ -181,17 +181,17 @@ fn todo_provider_tool_definition() -> ProviderToolDefinition {
     ProviderToolDefinition::new(
         TODO_TOOL_NAME,
         "更新展示在用户最新消息下方的回合任务清单（纯内存态，仅在当前回合跟踪进度）。\n\
-         - 首次建表：与本回合的**第一个**工具调用（哪怕只是读文件或列目录）在同一条消息里并行发出，传入完整 `todos` 数组（3~7 步，简短祈使短语、不编号），正在开始的那步标为 `in_progress`，其余 `pending`。\n\
+         - 首次建表：与本回合的**第一个**工具调用（哪怕只是读文件或列目录）在同一条消息里并行发出，传入完整 `todos` 数组（建议 3~7 步，简短祈使短语、不编号），正在开始的那步标为 `in_progress`，其余 `pending`。\n\
          - 顺序推进：每完成当前步骤并开始下一步时，传 `{\"advance\": true}`，与开始下一步的工具调用在同一条消息里并行发出（自动将当前 `in_progress` 标为 `completed`，并把下一条 `pending` 设为 `in_progress`；若已无 `pending` 则全部标记完成）。\n\
          - 乱序/跳步：传 `{\"done\": [2], \"start\": 4}`（1-based 序号），标记指定步骤完成并切换到目标步骤。\n\
          - 重设计划：仅当计划方向被推翻需要重排步骤时，再次传入完整 `todos` 覆盖旧清单。\n\
-         - 状态约束：工作时始终保持**恰好 1 条** `in_progress`；全部完成时 **0 条** `in_progress`（最后一步通过 `advance`/`done` 或完整 `todos` 标为 `completed`，不要传空数组清空；若紧接着调用 `wrap_up` 收尾，则由 `wrap_up` 自动勾掉并收起，无需再补调本工具）。不要在回复正文里再写编号计划列表。",
+         - 状态约束：工作时始终保持**恰好 1 条** `in_progress`；全部完成时 **0 条** `in_progress`（最后一步通过 `advance`/`done` 或完整 `todos` 标为 `completed`；可用空数组清空清单，但通常无需这么做；若紧接着调用 `wrap_up` 收尾，则由 `wrap_up` 自动勾掉并收起，无需再补调本工具）。不要在回复正文里再写编号计划列表。",
         serde_json::json!({
             "type": "object",
             "properties": {
                 "todos": {
                     "type": "array",
-                    "description": "完整任务清单（仅在首次建表或推翻重设计划时传入）。步骤应简短祈使（约 3~15 字，不编号），工作时恰好 1 条 in_progress，完成收尾时全部标为 completed（不要传空数组）。",
+                    "description": "完整任务清单（仅在首次建表或推翻重设计划时传入）。步骤应简短祈使（约 3~15 字，不编号），工作时恰好 1 条 in_progress，完成收尾时全部标为 completed；可用空数组清空清单，但通常无需这么做。",
                     "items": {
                         "type": "object",
                         "properties": {
@@ -296,7 +296,7 @@ fn build_todo_guide_block(wrap_up_enabled: bool) -> String {
     ];
     if wrap_up_enabled {
         lines.push(
-            "- **状态与完成约束**：保持 3~7 步、简短祈使短语（不编号）；工作时始终保持**恰好 1 条** `in_progress`，全部完成时 **0 条** `in_progress`（最后一步通过 `advance`/`done` 或完整列表全部标为 `completed`，**不要传空数组清空**）。若工作已收尾并准备调用 `wrap_up`，直接调用 `wrap_up` 即可自动勾掉全部步骤并收起清单，无需再补调 `update_todo`。".to_string(),
+            "- **状态与完成约束**：建议保持 3~7 步、简短祈使短语（不编号）；工作时始终保持**恰好 1 条** `in_progress`，全部完成时 **0 条** `in_progress`（最后一步通过 `advance`/`done` 或完整列表全部标为 `completed`；可用空数组清空清单，但通常无需这么做）。若工作已收尾并准备调用 `wrap_up`，直接调用 `wrap_up` 即可自动勾掉全部步骤并收起清单，无需再补调 `update_todo`。".to_string(),
         );
         lines.push(
             "- **变更与打断**：清单为内存态（调度被打断时系统会自动重置）。当方向被推翻或用户中途发来新指令时，立即用 `todos` 重发新的完整列表覆盖旧清单，绝不让界面残留已废弃的计划。".to_string(),
@@ -309,7 +309,7 @@ fn build_todo_guide_block(wrap_up_enabled: bool) -> String {
         );
     } else {
         lines.push(
-            "- **状态与完成约束**：保持 3~7 步、简短祈使短语（不编号）；工作时始终保持**恰好 1 条** `in_progress`，全部完成时 **0 条** `in_progress`（最后一步通过 `advance`/`done` 或完整列表全部标为 `completed` 后清单会自动收起，**不要传空数组清空**）。".to_string(),
+            "- **状态与完成约束**：建议保持 3~7 步、简短祈使短语（不编号）；工作时始终保持**恰好 1 条** `in_progress`，全部完成时 **0 条** `in_progress`（最后一步通过 `advance`/`done` 或完整列表全部标为 `completed` 后清单会自动收起；可用空数组清空清单，但通常无需这么做）。".to_string(),
         );
         lines.push(
             "- **变更与打断**：清单为内存态（调度被打断时系统会自动重置）。当方向被推翻或用户中途发来新指令时，立即用 `todos` 重发新的完整列表覆盖旧清单，绝不让界面残留已废弃的计划。".to_string(),
@@ -330,11 +330,11 @@ fn wrap_up_provider_tool_definition() -> ProviderToolDefinition {
             "properties": {
                 "recap": {
                     "type": "string",
-                    "description": "必须自成一体（会在脱离对话记录的地方被读到），绝不要指向对话里的其他内容（禁止“如上所述”“见下文”“前面提到的”）。把话说完整自然，不用需要共享语境才懂的黑话缩写。写清现在什么是真的或改了什么、目前处于什么状态（包括哪些没做完、哪些没验证）。2~3 句短句，上限 300 字，这里不放推荐意见。"
+                    "description": "必须自成一体（会在脱离对话记录的地方被读到），绝不要指向对话里的其他内容（禁止“如上所述”“见下文”“前面提到的”）。把话说完整自然，不用需要共享语境才懂的黑话缩写。写清现在什么是真的或改了什么、目前处于什么状态（包括哪些没做完、哪些没验证）。建议 2~3 句短句、不超过 300 字，这里不放推荐意见。"
                 },
                 "ask": {
                     "type": "string",
-                    "description": "可选。只问那一个需要用户拍板的决定，一句话（上限 100 字），绝不用“和”把两个问题连起来，不写理由或倾向，也不要复述按钮选项。"
+                    "description": "可选。只问那一个需要用户拍板的决定，一句话（建议不超过 100 字），绝不用“和”把两个问题连起来，不写理由或倾向，也不要复述按钮选项。"
                 },
                 "actions": {
                     "type": "array",

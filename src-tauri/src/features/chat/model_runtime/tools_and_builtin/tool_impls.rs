@@ -1952,7 +1952,7 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_send",
-            "可续发的邮件：向已在队里的队员发送 Markdown 邮件派活、补背景或纠偏，同一队员可反复发信、方向能中途改，代价是它在一条会持续演进的会话里工作、上下文一直留着。消息会在对方执行完当前工具后插入并生效；任务完成或失败会自动通知并唤醒你，不要用 shell 轮询等待。context=fresh 仅适合按新计划或全新起点重做，严禁对外部智能体使用。",
+            "可续发的邮件：向已在队里的队员发送 Markdown 邮件派活、补背景或纠偏，同一队员可反复发信、方向能中途改，代价是它在一条会持续演进的会话里工作、上下文一直留着。消息会在对方执行完当前工具后插入并生效；任务完成或失败会自动通知并唤醒你，不要用 shell 轮询等待。context=fresh 用于按新计划或全新起点重做，支持队员与外部智能体：会先清空对端旧会话（对端不支持清理时照常发信并说明对端历史仍在），再落一条本地上下文分界。",
             serde_json::json!({
               "type": "object",
               "properties": {
