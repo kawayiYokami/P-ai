@@ -1,0 +1,162 @@
+/* Modern UI layer. Every rule is scoped under html[data-ui-style="modern"]. */
+
+html[data-ui-style="modern"] {
+  --pai-modern-canvas: #ffffff;
+  --pai-modern-sidebar: #f7f7f7;
+  --pai-modern-raised: #efefef;
+  --pai-modern-border: color-mix(in srgb, #1f1f1f 10%, transparent);
+  --pai-modern-border-strong: color-mix(in srgb, #1f1f1f 16%, transparent);
+  --pai-modern-text: #1f1f1f;
+  --pai-modern-muted: color-mix(in srgb, #1f1f1f 55%, transparent);
+  --pai-modern-hover-surface: color-mix(in srgb, #1f1f1f 6%, transparent);
+  --pai-modern-active-surface: color-mix(in srgb, #1f1f1f 8%, transparent);
+  --pai-modern-fade-size: 2rem;
+  --pai-radius-tag: calc(var(--pai-radius-step, 8px) * 0.5);
+  --pai-radius-control: calc(var(--pai-radius-step, 8px) * 0.75);
+  --pai-radius-container: calc(var(--pai-radius-step, 8px) * 1.25);
+  --radius-selector: var(--pai-radius-tag);
+  --radius-field: var(--pai-radius-control);
+  --radius-box: var(--pai-radius-container);
+  --color-base-100: var(--pai-modern-canvas);
+  --color-base-200: var(--pai-modern-sidebar);
+  --color-base-300: var(--pai-modern-raised);
+  --color-base-content: var(--pai-modern-text);
+}
+
+html[data-ui-style="modern"][data-surface-tone="warm"] {
+  --pai-modern-canvas: #faf9f5;
+  --pai-modern-sidebar: #f4f3ee;
+  --pai-modern-raised: #ebe9e2;
+  --pai-modern-border: color-mix(in srgb, #2b2926 11%, transparent);
+  --pai-modern-border-strong: color-mix(in srgb, #2b2926 17%, transparent);
+  --pai-modern-text: #2b2926;
+  --pai-modern-muted: color-mix(in srgb, #2b2926 55%, transparent);
+  --pai-modern-hover-surface: color-mix(in srgb, #2b2926 6%, transparent);
+  --pai-modern-active-surface: color-mix(in srgb, #2b2926 8%, transparent);
+  --color-base-100: var(--pai-modern-canvas);
+  --color-base-200: var(--pai-modern-sidebar);
+  --color-base-300: var(--pai-modern-raised);
+  --color-base-content: var(--pai-modern-text);
+}
+
+html[data-ui-style="modern"][data-pai-color-scheme="dark"] {
+  --pai-modern-canvas: #18181a;
+  --pai-modern-sidebar: #111113;
+  --pai-modern-raised: #232326;
+  --pai-modern-border: color-mix(in srgb, #ecece8 12%, transparent);
+  --pai-modern-border-strong: color-mix(in srgb, #ecece8 18%, transparent);
+  --pai-modern-text: #ecece8;
+  --pai-modern-muted: color-mix(in srgb, #ecece8 52%, transparent);
+  --pai-modern-hover-surface: color-mix(in srgb, #ecece8 7%, transparent);
+  --pai-modern-active-surface: color-mix(in srgb, #ecece8 10%, transparent);
+  --color-base-100: var(--pai-modern-canvas);
+  --color-base-200: var(--pai-modern-sidebar);
+  --color-base-300: var(--pai-modern-raised);
+  --color-base-content: var(--pai-modern-text);
+}
+
+html[data-ui-style="modern"][data-pai-color-scheme="dark"][data-surface-tone="warm"] {
+  --pai-modern-canvas: #262624;
+  --pai-modern-sidebar: #1f1e1d;
+  --pai-modern-raised: #33312e;
+  --pai-modern-text: #ece9e3;
+  --pai-modern-border: color-mix(in srgb, #ece9e3 12%, transparent);
+  --pai-modern-border-strong: color-mix(in srgb, #ece9e3 18%, transparent);
+  --pai-modern-muted: color-mix(in srgb, #ece9e3 52%, transparent);
+  --pai-modern-hover-surface: color-mix(in srgb, #ece9e3 7%, transparent);
+  --pai-modern-active-surface: color-mix(in srgb, #ece9e3 10%, transparent);
+  --color-base-100: var(--pai-modern-canvas);
+  --color-base-200: var(--pai-modern-sidebar);
+  --color-base-300: var(--pai-modern-raised);
+  --color-base-content: var(--pai-modern-text);
+}
+
+html[data-ui-style="modern"][data-pai-color-scheme="dark"][data-oled-black="true"] {
+  --pai-modern-canvas: #000000;
+  --pai-modern-sidebar: #000000;
+  --pai-modern-raised: #171719;
+  --color-base-100: #000000;
+  --color-base-200: #000000;
+  --color-base-300: #171719;
+}
+
+/* ---- transition tokens ---- */
+:root {
+  --pai-push-duration: 220ms;
+  --pai-push-ease: cubic-bezier(0.2, 0, 0, 1);
+  --pai-fade-duration: 160ms;
+  --pai-fold-duration: 180ms;
+  --pai-hover-duration: 150ms;
+}
+
+.pai-fade-enter-active,
+.pai-fade-leave-active {
+  transition: opacity var(--pai-fade-duration) ease;
+}
+.pai-fade-enter-from,
+.pai-fade-leave-to {
+  opacity: 0;
+}
+
+.pai-fold-enter-active,
+.pai-fold-leave-active {
+  transition: opacity var(--pai-fold-duration) ease, transform var(--pai-fold-duration) ease;
+}
+.pai-fold-enter-from,
+.pai-fold-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+.pai-slide-enter-active,
+.pai-slide-leave-active {
+  transition: opacity var(--pai-push-duration) var(--pai-push-ease), transform var(--pai-push-duration) var(--pai-push-ease);
+}
+.pai-slide-enter-from {
+  opacity: 0;
+  transform: translateX(8px);
+}
+.pai-slide-leave-to {
+  opacity: 0;
+  transform: translateX(-8px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pai-fade-enter-active,
+  .pai-fade-leave-active,
+  .pai-fold-enter-active,
+  .pai-fold-leave-active,
+  .pai-slide-enter-active,
+  .pai-slide-leave-active {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---- radius scale ---- */
+html[data-ui-style="modern"] :where(.btn, .input, .select, .textarea) {
+  border-radius: var(--pai-radius-control);
+  box-shadow: none;
+}
+html[data-ui-style="modern"] :where(.card, .modal-box, .dropdown-content) {
+  border-radius: var(--pai-radius-container);
+}
+
+/* ---- anti pill ---- */
+html[data-ui-style="modern"] :where(.rounded-full):not(
+  .avatar,
+  .avatar *,
+  .pai-allow-round,
+  .loading,
+  .toggle,
+  .pai-conv-lamp,
+  .pai-conv-dot
+) {
+  border-radius: var(--pai-radius-control);
+}
+html[data-ui-style="modern"] :where(.btn-circle) {
+  border-radius: var(--pai-radius-control);
+}
+html[data-ui-style="modern"] :where(.pai-theme-send-wrap > button:first-child, .pai-theme-stop) {
+  border-radius: 9999px;
+}
