@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const { listeners, listenMock, invokeMock } = vi.hoisted(() => {
   const listeners = new Map<string, (event: { payload: unknown }) => void>();
-  const listenMock = vi.fn((event: string, handler: (event: { payload: unknown }) => void) => {
+  const listenMock = vi.fn((event: string, handler: (event: { payload: unknown }) => void, _options?: unknown) => {
     listeners.set(event, handler);
     return Promise.resolve(() => listeners.delete(event));
   });
@@ -33,7 +33,7 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 
 vi.mock("@tauri-apps/api/webview", () => ({
-  getCurrentWebview: () => ({ onDragDropEvent: vi.fn(async () => () => {}) }),
+  getCurrentWebview: () => ({ label: "chat", onDragDropEvent: vi.fn(async () => () => {}) }),
 }));
 
 import {
@@ -182,6 +182,21 @@ describe("统一传输通知适配器", () => {
     expect(handler).toHaveBeenNthCalledWith(1, { status: "completed" });
     expect(handler).toHaveBeenNthCalledWith(2, { status: "failed" });
 
+    stop();
+  });
+
+  it("Tauri 事件监听按当前 webview label 定向（AnyLabel），不再用 Any 通配", async () => {
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: { __TAURI_INTERNALS__: { invoke: vi.fn() }, parent: null },
+    });
+    const handler = vi.fn();
+    const stop = onTransportNotification("gitPanel.watchChanged", handler);
+    await Promise.resolve();
+
+    expect(listenMock).toHaveBeenCalledTimes(1);
+    // AnyLabel 能同时匹配后端按 Window/Webview/WebviewWindow/AnyLabel 的定向投递
+    expect(listenMock.mock.calls[0]?.[2]).toEqual({ target: { kind: "AnyLabel", label: "chat" } });
     stop();
   });
 

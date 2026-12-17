@@ -2408,12 +2408,33 @@ function invokeNativeTransportBinary<T>(
   return invoke<T>(command, payload, options as any);
 }
 
+function currentTransportWebviewLabel(): string {
+  try {
+    const webviewLabel = String(getCurrentWebview().label || "").trim();
+    if (webviewLabel) return webviewLabel;
+  } catch {
+    // 宿主的 currentWebview 元数据缺失时退回窗口 label
+  }
+  try {
+    return String(getCurrentWindow().label || "").trim();
+  } catch {
+    return "";
+  }
+}
+
 async function listenTauriEvent<T>(
   event: string,
   handler: EventCallback<T>,
 ): Promise<UnlistenFn> {
   if (!isTauriRuntimeAvailable()) return () => {};
-  return listen<T>(event, handler);
+  // Tauri 默认 listen 目标是 Any：emit_to 按 label 逐个投递时，Any 通配会让同一窗口
+  // 收到多次（受众含两个 label 的事件在 chat 里跑两遍）。定向到当前 webview label 后，
+  // 只收全局广播（emit）与投递给本窗口的事件；Web / VS Code 走桥接，不进这里。
+  // 用 AnyLabel 而不是 Webview/WebviewWindow：Tauri filter_target 只在 AnyLabel 一侧
+  // 匹配任意定向类型，后端按 Window/Webview/WebviewWindow 投递都能收到。
+  const label = currentTransportWebviewLabel();
+  if (!label) return listen<T>(event, handler);
+  return listen<T>(event, handler, { target: { kind: "AnyLabel", label } });
 }
 
 export async function emitTransportEvent<T>(method: string, payload?: T): Promise<void> {
