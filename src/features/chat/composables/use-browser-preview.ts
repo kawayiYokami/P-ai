@@ -51,6 +51,8 @@ export type BrowserViewport = {
   width: number;
   height: number;
   device: BrowserDevice;
+  /** 后端当前生效的明暗偏好；由快照与命令回包下发，前端不自行保存。 */
+  colorScheme?: BrowserColorScheme;
   url?: string;
   title?: string;
   /** 当前实例的会话标识；帧里的 `sessionId` 与它一致才可认领。 */
@@ -136,9 +138,7 @@ const ACTIVITY_THROTTLE_MS = 5_000;
 export function useBrowserPreview(getConversationId: () => string | null) {
   /** 后端生命周期快照的本地视图；版本号是唯一排序键。 */
   const state = ref<BrowserStateView>({ ...EMPTY_BROWSER_STATE });
-  /** 画面当前真正在显示的那一档；由「被接受的帧」决定，不由点击决定。 */
-  const confirmedDevice = ref<BrowserDevice>("phone");
-  /** 用户点了但还没拿到新帧的那一档；null 表示没有正在进行的切换。 */
+  /** 用户点了但还没拿到后端回包的那一档；仅作请求在途标记，不参与展示与下发。 */
   const pendingDevice = ref<BrowserDevice | null>(null);
   const viewport = shallowRef<BrowserViewport | null>(null);
   const frame = shallowRef<BrowserFrame | null>(null);
@@ -152,8 +152,6 @@ export function useBrowserPreview(getConversationId: () => string | null) {
   const pageTitle = ref("");
   /** 当前推流路径；空串表示还没收到帧，未知。 */
   const streamMode = ref<BrowserStreamMode | "">("");
-  /** 明暗偏好：跟着档位一起下发，改它不换 viewport，只重发一次页面设置。 */
-  const colorScheme = ref<BrowserColorScheme>("light");
   /** 明暗设置失败的原因。与推流错误分开：推流还好好的，别把状态栏打成「出错了」。 */
   const schemeError = ref("");
   /**
@@ -205,7 +203,6 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     streamMode.value = "";
     pageUrl.value = "";
     pageTitle.value = "";
-    confirmedDevice.value = "phone";
     pendingDevice.value = null;
     switchStartedAt = 0;
     switchTimedOut.value = false;
@@ -253,10 +250,13 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     return currentId;
   }
 
-  /** 面板上该高亮哪一档：正在切就显示目标档，其余时候显示画面上真实的那一档。 */
-  const selectedDevice = computed<BrowserDevice>(
-    () => pendingDevice.value ?? confirmedDevice.value,
-  );
+  /**
+   * 面板上显示的档位只认后端：viewport 的每一次写入都来自后端快照、命令回包或推流帧。
+   * 前端不保存设备真源，后端给什么就显示什么。
+   */
+  const selectedDevice = computed<BrowserDevice | undefined>(() => viewport.value?.device);
+  /** 明暗偏好同样只认后端：取后端快照、命令回包写入的 viewport.colorScheme。 */
+  const colorScheme = computed<BrowserColorScheme | undefined>(() => viewport.value?.colorScheme);
   const switching = computed(() => pendingDevice.value !== null);
   /** 生命周期状态：面板的四个分支（空态 / 启动中 / 画面 / 失败）都由它决定。 */
   const lifecycle = computed<BrowserLifecycleStatus>(() => state.value.status);
@@ -315,25 +315,24 @@ export function useBrowserPreview(getConversationId: () => string | null) {
       const staleGeneration = view.epoch < localEpoch;
       if (!staleGeneration) {
         localEpoch = view.epoch;
+        const scheme = view.viewport.colorScheme;
+        const colorSchemeValue: BrowserColorScheme | undefined =
+          scheme === "light" || scheme === "dark" || scheme === "noPreference" ? scheme : undefined;
         viewport.value = {
           width: view.viewport.width,
           height: view.viewport.height,
           device,
+          colorScheme: colorSchemeValue,
           url: view.url || undefined,
           title: view.title || undefined,
         };
       }
       if (device === "phone" || device === "tablet" || device === "desktop") {
-        confirmedDevice.value = device;
         if (pendingDevice.value !== null && pendingDevice.value === device) {
           pendingDevice.value = null;
           switchStartedAt = 0;
           switchTimedOut.value = false;
         }
-      }
-      const scheme = view.viewport.colorScheme as BrowserColorScheme;
-      if (scheme === "light" || scheme === "dark" || scheme === "noPreference") {
-        colorScheme.value = scheme;
       }
       if (view.url) pageUrl.value = view.url;
       if (view.title) pageTitle.value = view.title;
@@ -389,17 +388,11 @@ export function useBrowserPreview(getConversationId: () => string | null) {
         if (reply && reply.width > 0 && reply.height > 0) {
           viewport.value = reply;
           if (typeof reply.epoch === "number" && reply.epoch > localEpoch) localEpoch = reply.epoch;
-          const device = reply.device;
-          if (device === "phone" || device === "tablet" || device === "desktop") {
-            confirmedDevice.value = device;
-          }
           if (reply.url) pageUrl.value = reply.url;
           if (typeof reply.title === "string") pageTitle.value = reply.title;
         }
         startWatchdog();
         startHeartbeat();
-        // 推流起来后补一次页面设置：明暗是页面级 emulation，不随订阅命令下发。
-        void applyColorScheme(confirmedDevice.value);
       } catch (error) {
         // 切会话后的迟到失败不算新会话的错，不把新面板打成错误态。
         if (resolveConversationId() !== conversationId) return;
@@ -488,9 +481,9 @@ export function useBrowserPreview(getConversationId: () => string | null) {
       width: next.width,
       height: next.height,
       device: next.device,
+      colorScheme: current?.colorScheme,
       url: next.url || undefined,
     };
-    confirmedDevice.value = next.device;
     if (pendingDevice.value !== null && pendingDevice.value === next.device) {
       pendingDevice.value = null;
       switchStartedAt = 0;
@@ -522,18 +515,18 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     if (watchdog !== null) return;
     watchdog = setInterval(() => {
       const now = Date.now();
-      // 换档超时：退回原档，命令再发一次让后端与界面重新对齐（同档是空操作）。
+      // 换档超时：撤销在途标记，并按后端当前档位重新对齐（同档是空操作）。
       if (pendingDevice.value !== null && switchStartedAt > 0 && now - switchStartedAt > SWITCH_TIMEOUT_MS) {
-        const fallback = confirmedDevice.value;
+        const fallback = selectedDevice.value;
         pendingDevice.value = null;
         switchStartedAt = 0;
         switchTimedOut.value = true;
-        void applyDevice(fallback, { restore: true });
+        if (fallback) void applyDevice(fallback);
       }
     }, WATCHDOG_TICK_MS);
   }
 
-  async function applyDevice(device: BrowserDevice, options: { restore?: boolean } = {}): Promise<void> {
+  async function applyDevice(device: BrowserDevice): Promise<void> {
     const conversationId = ensureConversationSynced();
     if (!conversationId) return;
     const seq = ++requestSeq;
@@ -548,45 +541,47 @@ export function useBrowserPreview(getConversationId: () => string | null) {
       viewport.value = next;
       // 换档回包带新世代：先推进本地世代，避免上一代的残帧被当成新画面认领。
       if (typeof next.epoch === "number" && next.epoch > localEpoch) localEpoch = next.epoch;
-      if (options.restore) {
-        // 超时回退：后端可能已经在新档上，也可能没动过；以返回值为准重新对齐。
-        confirmedDevice.value = next.device;
-      }
-      // 明暗是页面设置，跟档位同一拍下发；失败只影响明暗，不动推流状态。
-      void applyColorScheme(next.device ?? device);
+      // 后端已给出新档位，这次切换就算落地，在途标记随即撤掉。
+      pendingDevice.value = null;
+      switchStartedAt = 0;
+      switchTimedOut.value = false;
     } catch (error) {
       if (seq !== requestSeq) return;
       pendingDevice.value = null;
       switchStartedAt = 0;
       // notRunning：实例已经不在了，这不是「换档失败」，让面板回到空态即可。
       if (browserCommandErrorKind(error) === "notRunning") return;
-      // 回退失败也保持原样：confirmedDevice 记的一直是「画面上真正在显示的那一档」，
-      // 没换成新帧它就不会变，界面因此不会停在假的选中态上。
+      // 回退失败也保持原样：选中项一直取后端档位，不留下前端自造的选中态。
       fail("switch", error);
     }
   }
 
-  /**
-   * 下发页面档位 + 明暗。与推流换档分开调：`browser_stream_set_device` 决定 viewport，
-   * 这条决定页面按哪个设备与配色渲染，两条失败互不牵连。
-   */
-  async function applyColorScheme(device: BrowserDevice): Promise<void> {
+  /** 只改明暗：把目标偏好发给后端，回包里的 viewport 写回前端，不做本地乐观更新。 */
+  async function setColorScheme(next: BrowserColorScheme): Promise<void> {
+    if (next === colorScheme.value) return;
     const conversationId = ensureConversationSynced();
     if (!conversationId) return;
+    const device = selectedDevice.value;
+    if (!device) return;
     try {
-      await invokeTauri("browser_set_device", { device, colorScheme: colorScheme.value, conversationId });
+      const reply = await invokeTauri<BrowserViewport>("browser_set_device", {
+        device,
+        colorScheme: next,
+        conversationId,
+      });
+      if (resolveConversationId() !== conversationId) return;
+      if (reply && reply.width > 0 && reply.height > 0) {
+        viewport.value = reply;
+        if (reply.url) pageUrl.value = reply.url;
+        if (typeof reply.title === "string") pageTitle.value = reply.title;
+      }
       schemeError.value = "";
     } catch (error) {
+      if (resolveConversationId() !== conversationId) return;
+      if (browserCommandErrorKind(error) === "notRunning") return;
       schemeError.value = browserCommandErrorText(error);
       console.warn("[内置浏览器] 明暗设置失败", { device, error: schemeError.value });
     }
-  }
-
-  /** 只改明暗：viewport 不变，所以不进入换档状态机。 */
-  async function setColorScheme(next: BrowserColorScheme): Promise<void> {
-    if (next === colorScheme.value) return;
-    colorScheme.value = next;
-    await applyColorScheme(selectedDevice.value);
   }
 
   /**
@@ -737,7 +732,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     switching,
     switchTimedOut,
     selectedDevice,
-    confirmedDevice,
+    pendingDevice,
     colorScheme,
     schemeError,
     errorKind,

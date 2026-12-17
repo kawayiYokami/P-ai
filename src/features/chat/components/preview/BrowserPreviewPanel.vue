@@ -275,7 +275,7 @@ const {
   switching,
   switchTimedOut,
   selectedDevice,
-  confirmedDevice,
+  pendingDevice,
   colorScheme,
   schemeError,
   errorDetail,
@@ -372,12 +372,16 @@ const effectiveDark = computed(() => {
   if (colorScheme.value === "light") return false;
   return systemPrefersDark();
 });
-const deviceLabel = computed(() => t(deviceLabelKey(selectedDevice.value)));
+const switchingDeviceLabel = computed(() =>
+  pendingDevice.value ? t(deviceLabelKey(pendingDevice.value)) : "",
+);
 /** 档位下拉的选项：value 原样，label 走 t() 映射，图标走 icon-map 的语义键。 */
 const deviceSelectOptions = computed(() =>
   DEVICE_OPTIONS.map((option) => ({ value: option.value, label: t(option.labelKey), icon: option.icon })),
 );
-const switchingLabel = computed(() => t("chat.browserPreview.switching", { device: deviceLabel.value }));
+const switchingLabel = computed(() =>
+  t("chat.browserPreview.switching", { device: switchingDeviceLabel.value }),
+);
 const recordingLabel = computed(() => formatRecordingDuration(recordingElapsedMs.value));
 const recordingBusy = computed(() => recordingStarting.value || recordingStopping.value);
 /** 地址栏只关心导航失败，跟录制的错误分开显示。 */
@@ -707,8 +711,9 @@ watch(
 );
 
 // 换档清空：页面坐标整套换了，旧框全部失效，留着只会误导；对应附件同样失效，一并删。
-watch(confirmedDevice, (next, previous) => {
-  if (!previous || next === previous) return;
+// 只跟后端返回的档位走，前端不记第二份设备档。
+watch(selectedDevice, (next, previous) => {
+  if (!previous || !next || next === previous) return;
   clearAnnotationsAndAttachments();
 });
 

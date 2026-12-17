@@ -582,16 +582,31 @@ impl BrowserManager {
             .try_get_running()
             .await
             .ok_or(BrowserError::NotRunning)?;
-        let device = self.device().await;
-        // 页面账本可能落后于 manager：起流前按 manager 档位对齐一次。
+        let mut device = self.device().await;
+        // 页面账本可能落后于 manager：起流前只下发设备档 metrics 对齐，不做校验截图。
+        // 起流走的是 screencast 串流，首帧由推流/补拍产生；在这里额外抓一帧
+        // Page.captureScreenshot 既拖慢订阅，页面忙时还会超时把面板打成「出错了」。
         let previous_device = page.device_profile();
         if device != previous_device {
             // 录制中换档会让在录的帧尺寸对不上首帧，直接拒绝。
             self.ensure_device_change_allowed().await?;
-        }
-        if let Err(err) = stream::switch_device_verified(&*page, device, previous_device).await {
-            *self.device.lock().await = page.device_profile();
-            return Err(err);
+            if let Err(err) = stream::apply_device(&page, device).await {
+                match err {
+                    BrowserError::Closed | BrowserError::Pipe { .. } => {
+                        *self.device.lock().await = page.device_profile();
+                        return Err(err);
+                    }
+                    err => {
+                        // 下发 metrics 失败不阻断起流：按页面实际档位继续。
+                        let actual = page.device_profile();
+                        *self.device.lock().await = actual;
+                        log::warn!(
+                            "[LLM 浏览器] 失败 任务=起流对齐设备档 目标={device:?} 实际={actual:?} 原因={err} 动作=按实际档位继续起流"
+                        );
+                        device = actual;
+                    }
+                }
+            }
         }
         // 明暗跟档位同一层级：起流时把当前偏好下发一遍，失败只记 warn，不阻断推流。
         let scheme = self.color_scheme().await;
