@@ -164,7 +164,7 @@
           class="input input-bordered input-sm w-full"
           type="text"
           :value="props.config.pythonExecutorPath || ''"
-          :placeholder="t('config.chatSettings.pythonExecutorPlaceholder')"
+          :placeholder="pythonExecutorPlaceholder"
           @input="onPythonExecutorInput"
         />
       </ConfigRowField>
@@ -552,6 +552,30 @@ function onPythonExecutorInput(event: Event) {
   props.config.pythonExecutorPath = String(target?.value ?? "");
 }
 
+// 自动探测的 Python 路径由后端只探一次并写进配置；手填框留空时用真实探测结果占位
+const detectedPythonExecutorPath = ref("");
+const pythonExecutorPlaceholder = computed(() =>
+  detectedPythonExecutorPath.value
+    ? t("config.chatSettings.pythonExecutorDetectedPlaceholder", { path: detectedPythonExecutorPath.value })
+    : t("config.chatSettings.pythonExecutorPlaceholder"),
+);
+
+async function loadPythonExecutorDetectedPath() {
+  try {
+    const path = await invokeTauri<string>("python_executor_get_detected_path");
+    detectedPythonExecutorPath.value = String(path || "").trim();
+  } catch {
+    detectedPythonExecutorPath.value = "";
+  }
+}
+
+watch(
+  () => props.savingConfig,
+  (now, before) => {
+    if (before && !now) void loadPythonExecutorDetectedPath();
+  },
+);
+
 // 开机自启：桌面宿主专属能力，状态以系统注册项为准，不落配置
 const canAutostart = canUseTransportAutostart();
 const autostartEnabled = ref(false);
@@ -617,6 +641,7 @@ onMounted(() => {
   void loadTerminalShellCandidates();
   void loadAutostart();
   void loadMemoryProviderBindings();
+  void loadPythonExecutorDetectedPath();
 });
 const templateGroups = computed<ConfigTemplateGroup[]>(() => [
   {

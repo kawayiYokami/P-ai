@@ -211,6 +211,7 @@ async fn pai_mcp_start(state: AppState) {
 struct PaiMcpServerState {
     app_state: AppState,
     token: String,
+    open_mcp_sessions: Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
 }
 
 fn pai_mcp_router(state: AppState, token: String) -> axum::Router {
@@ -219,9 +220,22 @@ fn pai_mcp_router(state: AppState, token: String) -> axum::Router {
             "/mcp/{token}/{conversation_id}",
             axum::routing::post(pai_mcp_handler),
         )
+        .route(
+            "/mcp",
+            axum::routing::post(open_mcp_root_post_handler)
+                .get(open_mcp_root_get_handler)
+                .delete(open_mcp_root_delete_handler),
+        )
+        .route(
+            "/mcp/{token}",
+            axum::routing::post(open_mcp_path_post_handler)
+                .get(open_mcp_path_get_handler)
+                .delete(open_mcp_path_delete_handler),
+        )
         .with_state(PaiMcpServerState {
             app_state: state,
             token,
+            open_mcp_sessions: Arc::new(std::sync::Mutex::new(std::collections::HashSet::new())),
         })
 }
 

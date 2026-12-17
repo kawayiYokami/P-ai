@@ -1389,9 +1389,61 @@ fn build_builtin_runtime_tool_executor(
     tool_name: &str,
     ptc_build: Option<&PtcExecutorBuildInput>,
 ) -> Result<Arc<dyn RuntimeToolDyn>, String> {
+    let executor_agent_id = agent.id.trim().to_string();
+    let tool = build_builtin_runtime_tool_instance(
+        state,
+        selected_api,
+        &executor_agent_id,
+        memory_context,
+        tool_session_id,
+        tool_name,
+        ptc_build,
+    )?;
+    let tool: Arc<dyn RuntimeToolDyn> = Arc::from(tool);
+    if builtin_tool_requires_execution_reauthorization(tool_name) {
+        return Ok(Arc::new(AuthorizationCheckedRuntimeTool {
+            inner: tool,
+            app_state: state.clone(),
+            tool_name: tool_name.to_string(),
+            tool_session_id: tool_session_id.to_string(),
+            executor_agent_id,
+        }));
+    }
+    Ok(tool)
+}
+
+/// openmcp 无会话执行：不套人格权限复核包装，执行体本身只依赖占位会话键与共享记忆上下文。
+fn build_openmcp_builtin_runtime_tool_executor(
+    state: &AppState,
+    selected_api: &ApiConfig,
+    memory_context: &MemoryAgentContext,
+    tool_session_id: &str,
+    tool_name: &str,
+) -> Result<Arc<dyn RuntimeToolDyn>, String> {
+    let tool = build_builtin_runtime_tool_instance(
+        state,
+        selected_api,
+        "",
+        Some(memory_context),
+        tool_session_id,
+        tool_name,
+        None,
+    )?;
+    Ok(Arc::from(tool))
+}
+
+fn build_builtin_runtime_tool_instance(
+    state: &AppState,
+    selected_api: &ApiConfig,
+    executor_agent_id: &str,
+    memory_context: Option<&MemoryAgentContext>,
+    tool_session_id: &str,
+    tool_name: &str,
+    ptc_build: Option<&PtcExecutorBuildInput>,
+) -> Result<Box<dyn RuntimeToolDyn>, String> {
     let state = state.clone();
     let memory_context = memory_context.cloned();
-    let executor_agent_id = agent.id.trim().to_string();
+    let executor_agent_id = executor_agent_id.trim().to_string();
     let tool: Box<dyn RuntimeToolDyn> = match tool_name {
         "code_execution" => {
             let ptc_build = ptc_build
@@ -1564,26 +1616,26 @@ fn build_builtin_runtime_tool_executor(
         "delegate" => Box::new(BuiltinDelegateTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
-            source_agent_id: agent.id.trim().to_string(),
+            source_agent_id: executor_agent_id.clone(),
         }),
         "deeprecall" => Box::new(BuiltinDeepRecallTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
-            source_agent_id: agent.id.trim().to_string(),
+            source_agent_id: executor_agent_id.clone(),
         }),
         "deeprecall_search" => Box::new(BuiltinDeepRecallSearchTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
-            agent_id: agent.id.trim().to_string(),
+            agent_id: executor_agent_id.clone(),
         }),
         "deeprecall_context" => Box::new(BuiltinDeepRecallContextTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
-            agent_id: agent.id.trim().to_string(),
+            agent_id: executor_agent_id.clone(),
         }),
         "meme" => Box::new(BuiltinMemeTool {
             app_state: state.clone(),
-            agent_id: agent.id.trim().to_string(),
+            agent_id: executor_agent_id.clone(),
         }),
         "image_generate" => Box::new(BuiltinImageGenerateTool { app_state: state.clone() }),
         "image_edit" => Box::new(BuiltinImageEditTool { app_state: state.clone() }),
@@ -1612,26 +1664,15 @@ fn build_builtin_runtime_tool_executor(
         }
         _ => return Err(format!("未知内置工具：{tool_name}")),
     };
-    let tool: Arc<dyn RuntimeToolDyn> = Arc::from(tool);
-    if builtin_tool_requires_execution_reauthorization(tool_name) {
-        return Ok(Arc::new(AuthorizationCheckedRuntimeTool {
-            inner: tool,
-            app_state: state,
-            tool_name: tool_name.to_string(),
-            tool_session_id: tool_session_id.to_string(),
-            executor_agent_id: executor_agent_id.clone(),
-        }));
-    }
     Ok(tool)
 }
 
-fn build_cached_mcp_runtime_tool_executor(
+fn prepare_cached_mcp_runtime_definition(
     state: &AppState,
     server_id: &str,
-    executor_agent_id: &str,
     runtime_tool_name: &str,
     definition: &ProviderToolDefinition,
-) -> Result<Arc<dyn RuntimeToolDyn>, String> {
+) -> Result<(String, rmcp::model::Tool), String> {
     let server = load_server_by_id(state, server_id)?;
     if !server.enabled {
         return Err(format!("MCP 服务器当前未启用：{}", server.id));
@@ -1649,9 +1690,45 @@ fn build_cached_mcp_runtime_tool_executor(
         current_tool.description,
         input_schema,
     );
+    Ok((server.id, runtime_definition))
+}
+
+fn build_openmcp_mcp_runtime_tool_executor(
+    state: &AppState,
+    server_id: &str,
+    runtime_tool_name: &str,
+    definition: &ProviderToolDefinition,
+) -> Result<Arc<dyn RuntimeToolDyn>, String> {
+    let (server_id, runtime_definition) = prepare_cached_mcp_runtime_definition(
+        state,
+        server_id,
+        runtime_tool_name,
+        definition,
+    )?;
+    Ok(Arc::new(OpenMcpCachedMcpRuntimeTool {
+        app_state: state.clone(),
+        server_id,
+        runtime_tool_name: runtime_tool_name.to_string(),
+        definition: runtime_definition,
+    }))
+}
+
+fn build_cached_mcp_runtime_tool_executor(
+    state: &AppState,
+    server_id: &str,
+    executor_agent_id: &str,
+    runtime_tool_name: &str,
+    definition: &ProviderToolDefinition,
+) -> Result<Arc<dyn RuntimeToolDyn>, String> {
+    let (server_id, runtime_definition) = prepare_cached_mcp_runtime_definition(
+        state,
+        server_id,
+        runtime_tool_name,
+        definition,
+    )?;
     let cached: Arc<dyn RuntimeToolDyn> = Arc::new(CachedMcpRuntimeTool {
         app_state: state.clone(),
-        server_id: server.id,
+        server_id,
         executor_agent_id: executor_agent_id.to_string(),
         runtime_tool_name: runtime_tool_name.to_string(),
         definition: runtime_definition,

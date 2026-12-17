@@ -709,25 +709,163 @@ fn config_for_transport(mut config: AppConfig) -> AppConfig {
     config
 }
 
-/// Python 执行器：保存前真跑一次探测。手填路径不可用时返回 Err（不写盘、不动缓存）；
-/// 自动探测不可用允许保存，并把结果写进进程级静态缓存供工具装配读取。
-fn validate_python_executor_for_save(configured_path: &str) -> Result<(), String> {
-    let configured = configured_path.trim();
-    let probe_json = pai_ptc::interpreter::probe_python_executor_json(configured);
-    let probe: serde_json::Value = serde_json::from_str(&probe_json)
-        .map_err(|err| format!("Python 执行器探测结果解析失败：{err}"))?;
-    if !configured.is_empty()
-        && probe.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
-    {
-        let reason = probe
-            .get("reason")
-            .and_then(serde_json::Value::as_str)
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or("Python 执行器不可用");
-        return Err(format!("Python 执行器不可用：{reason}"));
+/// 把已确定的 Python 路径写进进程级缓存，不跑探测子进程。
+fn cache_stored_python_executor(program: &str, leading_args: &[String]) {
+    pai_ptc::interpreter::cache_python_executor_json(
+        &pai_ptc::interpreter::interpreter_json_from_stored(program, leading_args),
+    );
+}
+
+fn python_probe_leading_args(probe: &serde_json::Value) -> Vec<String> {
+    probe
+        .get("leadingArgs")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(ToString::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// 自动探测只在从未探过（或用户清空手填路径要求重探）时真跑一次，结果写进
+/// `python_executor_detected`，以后启动与保存都直接用记下的路径、不再跑子进程。
+fn ensure_auto_python_executor(config: &mut AppConfig, re_detect: bool) {
+    if re_detect {
+        config.python_executor_detected = PythonExecutorDetectedConfig::default();
     }
-    pai_ptc::interpreter::cache_python_executor_json(&probe_json);
+    if config.python_executor_detected.attempted {
+        cache_stored_python_executor(
+            &config.python_executor_detected.path,
+            &config.python_executor_detected.leading_args,
+        );
+        return;
+    }
+    let probe_json = pai_ptc::interpreter::probe_python_executor_json("");
+    config.python_executor_detected.attempted = true;
+    match serde_json::from_str::<serde_json::Value>(&probe_json) {
+        Ok(probe) => {
+            if probe.get("ok").and_then(serde_json::Value::as_bool) == Some(true) {
+                let program = probe
+                    .get("program")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                let sys_executable = probe
+                    .get("sysExecutable")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                if sys_executable.is_empty() {
+                    config.python_executor_detected.path = program;
+                    config.python_executor_detected.leading_args = python_probe_leading_args(&probe);
+                } else {
+                    config.python_executor_detected.path = sys_executable;
+                    config.python_executor_detected.leading_args = Vec::new();
+                }
+            }
+            pai_ptc::interpreter::cache_python_executor_json(&probe_json);
+        }
+        Err(err) => {
+            runtime_log_warn(format!("[Python执行器] 失败 任务=解析自动探测结果 错误={err}"));
+            cache_stored_python_executor("", &[]);
+        }
+    }
+    runtime_log_info(format!(
+        "[Python执行器] 完成 任务=自动探测 路径={} 已写入配置",
+        if config.python_executor_detected.path.is_empty() {
+            "未找到可用解释器"
+        } else {
+            config.python_executor_detected.path.as_str()
+        }
+    ));
+}
+
+/// Python 执行器：只有用户改了手填路径、或清空手填路径时才真跑一次探测；
+/// 其余保存沿用已记下的路径，不跑探测子进程。手填路径不可用时返回 Err（不写盘）。
+fn prepare_python_executor_on_save(
+    base_config: &AppConfig,
+    config: &mut AppConfig,
+) -> Result<(), String> {
+    let configured = config.python_executor_path.trim().to_string();
+    config.python_executor_path = configured.clone();
+    // 探测结果由后端维护，前端整份回写时一律沿用磁盘上已有结果。
+    config.python_executor_detected = base_config.python_executor_detected.clone();
+    let previous = base_config.python_executor_path.trim().to_string();
+    if !configured.is_empty() {
+        if configured == previous {
+            cache_stored_python_executor(&configured, &[]);
+            return Ok(());
+        }
+        let probe_json = pai_ptc::interpreter::probe_python_executor_json(&configured);
+        let probe: serde_json::Value = serde_json::from_str(&probe_json)
+            .map_err(|err| format!("Python 执行器探测结果解析失败：{err}"))?;
+        if probe.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+            let reason = probe
+                .get("reason")
+                .and_then(serde_json::Value::as_str)
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or("Python 执行器不可用");
+            return Err(format!("Python 执行器不可用：{reason}"));
+        }
+        pai_ptc::interpreter::cache_python_executor_json(&probe_json);
+        return Ok(());
+    }
+    ensure_auto_python_executor(config, !previous.is_empty());
     Ok(())
+}
+
+/// 启动时把 Python 执行器缓存备好：手填路径或已探测过的都用记下的路径，
+/// 从未探测过才真跑一次探测并写回配置。
+fn python_executor_ensure_ready_at_startup(state: &AppState) {
+    let started_at = std::time::Instant::now();
+    let result = (|| -> Result<(), String> {
+        let base_config = state_read_config_cached(state)?;
+        let configured = base_config.python_executor_path.trim().to_string();
+        if !configured.is_empty() {
+            cache_stored_python_executor(&configured, &[]);
+            return Ok(());
+        }
+        if base_config.python_executor_detected.attempted {
+            cache_stored_python_executor(
+                &base_config.python_executor_detected.path,
+                &base_config.python_executor_detected.leading_args,
+            );
+            return Ok(());
+        }
+        let mut updated = base_config.clone();
+        ensure_auto_python_executor(&mut updated, false);
+        let detected = updated.python_executor_detected.clone();
+        state_mutate_config_cached(state, |config| {
+            config.python_executor_detected = detected;
+            Ok(())
+        })?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => runtime_log_debug(format!(
+            "[Python执行器] 完成 任务=启动准备 耗时毫秒={}",
+            started_at.elapsed().as_millis()
+        )),
+        Err(err) => runtime_log_warn(format!(
+            "[Python执行器] 失败 任务=启动准备 错误={err} 耗时毫秒={}",
+            started_at.elapsed().as_millis()
+        )),
+    }
+}
+
+/// 设置页显示自动探测到的 Python 路径（只读，手填框留空时用它占位）。
+#[tauri::command]
+async fn python_executor_get_detected_path(state: State<'_, AppState>) -> Result<String, String> {
+    let app_state = state.inner().clone();
+    offload_blocking_with_error("python_executor_get_detected_path", move || {
+        let config = state_read_config_cached(&app_state)?;
+        Ok(config.python_executor_detected.path.trim().to_string())
+    })
+    .await
 }
 
 fn save_config_inner(
@@ -741,12 +879,12 @@ fn save_config_inner(
     }
     let mut config = config;
     normalize_app_config(&mut config);
-    validate_python_executor_for_save(&config.python_executor_path)?;
     remote_im_migrate_channel_private_states(&state, &mut config)?;
     let _ = ensure_default_shell_workspace_in_config(&mut config, &state);
     set_record_hotkey_probe_background_wake_enabled(config.record_background_wake_enabled);
 
     let base_config = state_read_config_cached(&state)?;
+    prepare_python_executor_on_save(&base_config, &mut config)?;
     // 前端带回的密钥是掩码：能对上旧值就沿用，绝不把掩码写进配置。
     merge_masked_search_engine_keys(&base_config, &mut config);
     let removed_remote_im_channels = removed_remote_im_channels(&base_config, &config);
@@ -900,7 +1038,10 @@ mod python_executor_save_tests {
 
     #[test]
     fn save_validation_should_reject_missing_manual_python_path() {
-        let err = validate_python_executor_for_save("definitely-not-a-real-python-executable-xyz")
+        let base = AppConfig::default();
+        let mut next = base.clone();
+        next.python_executor_path = "definitely-not-a-real-python-executable-xyz".to_string();
+        let err = prepare_python_executor_on_save(&base, &mut next)
             .expect_err("不存在的手填路径应拒绝保存");
         assert!(err.starts_with("Python 执行器不可用："), "err={err}");
     }
@@ -911,7 +1052,30 @@ mod python_executor_save_tests {
         if !probe.ok {
             return;
         }
-        validate_python_executor_for_save(&probe.sys_executable).expect("系统 Python 路径应通过校验");
+        let base = AppConfig::default();
+        let mut next = base.clone();
+        next.python_executor_path = probe.sys_executable.clone();
+        prepare_python_executor_on_save(&base, &mut next).expect("系统 Python 路径应通过校验");
         assert!(pai_ptc::interpreter::cached_python_interpreter().is_ok());
+    }
+
+    #[test]
+    fn auto_detect_should_write_once_and_never_probe_again() {
+        let base = AppConfig::default();
+        let mut next = base.clone();
+        ensure_auto_python_executor(&mut next, false);
+        assert!(next.python_executor_detected.attempted, "探测过必须记下 attempted");
+        let first = next.python_executor_detected.clone();
+
+        // 第二次调用：即使路径被清空也不会重新探测，只沿用记下的结果。
+        let mut again = next.clone();
+        ensure_auto_python_executor(&mut again, false);
+        assert_eq!(again.python_executor_detected, first);
+
+        // 保存时探测结果不允许被调用方整份回写覆盖掉。
+        let mut incoming = AppConfig::default();
+        incoming.python_executor_detected = PythonExecutorDetectedConfig::default();
+        prepare_python_executor_on_save(&next, &mut incoming).expect("自动探测允许保存");
+        assert_eq!(incoming.python_executor_detected, first);
     }
 }

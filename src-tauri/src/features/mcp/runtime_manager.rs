@@ -123,6 +123,14 @@ struct CachedMcpRuntimeTool {
     definition: rmcp::model::Tool,
 }
 
+#[derive(Clone)]
+struct OpenMcpCachedMcpRuntimeTool {
+    app_state: AppState,
+    server_id: String,
+    runtime_tool_name: String,
+    definition: rmcp::model::Tool,
+}
+
 fn normalize_mcp_display_text(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
@@ -345,6 +353,117 @@ impl RuntimeToolDyn for McpRuntimeTool {
     }
 }
 
+fn load_enabled_mcp_server_for_call(
+    app_state: &AppState,
+    server_id: &str,
+    tool_name: &str,
+) -> Result<McpServerConfig, ProviderToolResult> {
+    match load_server_by_id(app_state, server_id) {
+        Ok(server) if server.enabled => Ok(server),
+        Ok(_) => Err(ProviderToolResult::error(format!(
+            "MCP 工具 `{tool_name}` 当前不可用：服务器已停用"
+        ))),
+        Err(err) => Err(ProviderToolResult::error(format!(
+            "MCP 工具 `{tool_name}` 当前不可用：{err}"
+        ))),
+    }
+}
+
+fn find_enabled_runtime_mcp_tool(
+    server: &McpServerConfig,
+    runtime_tool_name: &str,
+    tool_name: &str,
+) -> Result<McpToolDescriptor, ProviderToolResult> {
+    list_tools_from_runtime(server)
+        .into_iter()
+        .find(|tool| tool.tool_name == runtime_tool_name && tool.enabled)
+        .ok_or_else(|| {
+            ProviderToolResult::error(format!(
+                "MCP 工具 `{tool_name}` 当前不可用：工具已停用或运行态已失效"
+            ))
+        })
+}
+
+fn mcp_raw_tool_name_for_call(current_tool: &McpToolDescriptor, tool_name: &str) -> String {
+    if current_tool.raw_tool_name.is_empty() {
+        tool_name.to_string()
+    } else {
+        current_tool.raw_tool_name.clone()
+    }
+}
+
+async fn execute_mcp_call_with_peer(
+    server: &McpServerConfig,
+    runtime_tool_name: &str,
+    member_name: &str,
+    tool_name: String,
+    raw_tool_name: String,
+    definition: rmcp::model::Tool,
+    args_json: String,
+) -> ProviderToolResult {
+    let (peer, _) =
+        match mcp_get_or_connect_peer_for_tool(server, runtime_tool_name, member_name).await {
+            Ok(result) => result,
+            Err(err) => {
+                return ProviderToolResult::error(format!(
+                    "MCP 工具 `{tool_name}` 暂时不可用，已跳过本次调用：{err}"
+                ))
+            }
+        };
+    let tool = McpRuntimeTool {
+        definition,
+        raw_tool_name,
+        client: peer,
+    };
+    match tool.call_json(args_json).await {
+        Ok(result) => result,
+        Err(err) => ProviderToolResult::error(format!(
+            "MCP 工具 `{tool_name}` 执行失败，聊天将继续：{err}"
+        )),
+    }
+}
+
+impl RuntimeToolDyn for OpenMcpCachedMcpRuntimeTool {
+    fn name(&self) -> String {
+        self.definition.name.to_string()
+    }
+
+    fn is_mcp_tool(&self) -> bool {
+        true
+    }
+
+    fn call_json(&self, args_json: String) -> RuntimeToolCallFuture<'_> {
+        let app_state = self.app_state.clone();
+        let server_id = self.server_id.clone();
+        let runtime_tool_name = self.runtime_tool_name.clone();
+        let definition = self.definition.clone();
+        Box::pin(async move {
+            let tool_name = definition.name.to_string();
+            let server = match load_enabled_mcp_server_for_call(&app_state, &server_id, &tool_name)
+            {
+                Ok(server) => server,
+                Err(result) => return Ok(result),
+            };
+            let current_tool =
+                match find_enabled_runtime_mcp_tool(&server, &runtime_tool_name, &tool_name) {
+                    Ok(tool) => tool,
+                    Err(result) => return Ok(result),
+                };
+            let raw_tool_name = mcp_raw_tool_name_for_call(&current_tool, &tool_name);
+            Ok(execute_mcp_call_with_peer(
+                &server,
+                &runtime_tool_name,
+                &current_tool.member_name,
+                tool_name,
+                raw_tool_name,
+                definition,
+                args_json,
+            )
+            .await)
+        })
+    }
+}
+
 impl RuntimeToolDyn for CachedMcpRuntimeTool {
     fn name(&self) -> String {
         self.definition.name.to_string()
@@ -361,35 +480,18 @@ impl RuntimeToolDyn for CachedMcpRuntimeTool {
         let runtime_tool_name = self.runtime_tool_name.clone();
         let definition = self.definition.clone();
         Box::pin(async move {
-            let server = match load_server_by_id(&app_state, &server_id) {
-                Ok(server) if server.enabled => server,
-                Ok(_) => {
-                    return Ok(ProviderToolResult::error(format!(
-                        "MCP 工具 `{}` 当前不可用：服务器已停用",
-                        definition.name.as_ref()
-                    )))
-                }
-                Err(err) => {
-                    return Ok(ProviderToolResult::error(format!(
-                        "MCP 工具 `{}` 当前不可用：{err}",
-                        definition.name.as_ref()
-                    )))
-                }
-            };
             let tool_name = definition.name.to_string();
-            let current_tool = list_tools_from_runtime(&server)
-                .into_iter()
-                .find(|tool| tool.tool_name == runtime_tool_name && tool.enabled);
-            let Some(current_tool) = current_tool else {
-                return Ok(ProviderToolResult::error(format!(
-                    "MCP 工具 `{tool_name}` 当前不可用：工具已停用或运行态已失效"
-                )));
+            let server = match load_enabled_mcp_server_for_call(&app_state, &server_id, &tool_name)
+            {
+                Ok(server) => server,
+                Err(result) => return Ok(result),
             };
-            let raw_tool_name = if current_tool.raw_tool_name.is_empty() {
-                tool_name.clone()
-            } else {
-                current_tool.raw_tool_name.clone()
-            };
+            let current_tool =
+                match find_enabled_runtime_mcp_tool(&server, &runtime_tool_name, &tool_name) {
+                    Ok(tool) => tool,
+                    Err(result) => return Ok(result),
+                };
+            let raw_tool_name = mcp_raw_tool_name_for_call(&current_tool, &tool_name);
             let agents = match state_read_agents_cached(&app_state) {
                 Ok(agents) => agents,
                 Err(err) => {
@@ -411,31 +513,16 @@ impl RuntimeToolDyn for CachedMcpRuntimeTool {
                     "MCP 工具 `{tool_name}` 当前不可用：人格权限已撤销"
                 )));
             }
-            let (peer, _) = match mcp_get_or_connect_peer_for_tool(
+            Ok(execute_mcp_call_with_peer(
                 &server,
                 &runtime_tool_name,
                 &current_tool.member_name,
-            )
-            .await
-            {
-                Ok(result) => result,
-                Err(err) => {
-                    return Ok(ProviderToolResult::error(format!(
-                        "MCP 工具 `{tool_name}` 暂时不可用，已跳过本次调用：{err}"
-                    )))
-                }
-            };
-            let tool = McpRuntimeTool {
-                definition,
+                tool_name,
                 raw_tool_name,
-                client: peer,
-            };
-            match tool.call_json(args_json).await {
-                Ok(result) => Ok(result),
-                Err(err) => Ok(ProviderToolResult::error(format!(
-                    "MCP 工具 `{tool_name}` 执行失败，聊天将继续：{err}"
-                ))),
-            }
+                definition,
+                args_json,
+            )
+            .await)
         })
     }
 }

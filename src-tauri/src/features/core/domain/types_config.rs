@@ -1305,6 +1305,21 @@ fn default_remote_im_channels() -> Vec<RemoteImChannelConfig> {
     Vec::new()
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct OpenMcpConfig {
+    enabled: bool,
+}
+
+/// 自动探测到的 Python 解释器：`attempted` 表示已经探过一次（无论成败都不再重复探）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct PythonExecutorDetectedConfig {
+    attempted: bool,
+    path: String,
+    leading_args: Vec<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct AppConfig {
@@ -1328,6 +1343,8 @@ struct AppConfig {
     web_access_enabled: bool,
     #[serde(default = "default_web_access_password")]
     web_access_password: String,
+    #[serde(default)]
+    open_mcp: OpenMcpConfig,
     #[serde(default = "default_github_update_method")]
     github_update_method: String,
     #[serde(default = "default_skipped_github_update_version")]
@@ -1368,9 +1385,12 @@ struct AppConfig {
     stt_auto_send: bool,
     #[serde(default = "default_terminal_shell_kind")]
     terminal_shell_kind: String,
-    /// Python 执行器路径：空串 = 自动探测系统 Python；非空 = 用户手填的 python.exe 路径。
+    /// Python 执行器路径：空串 = 使用自动探测结果；非空 = 用户手填的 python.exe 路径。
     #[serde(default)]
     python_executor_path: String,
+    /// 自动探测结果（后端维护）：只探测一次并记下来，之后启动与保存都不再重复探测。
+    #[serde(default)]
+    python_executor_detected: PythonExecutorDetectedConfig,
     #[serde(default = "default_simple_setup_mode")]
     simple_setup_mode: bool,
     #[serde(default)]
@@ -1409,6 +1429,7 @@ impl Default for AppConfig {
             web_access_port: default_web_access_port(),
             web_access_enabled: default_web_access_enabled(),
             web_access_password: default_web_access_password(),
+            open_mcp: OpenMcpConfig::default(),
             github_update_method: default_github_update_method(),
             skipped_github_update_version: default_skipped_github_update_version(),
             record_hotkey: default_record_hotkey(),
@@ -1430,6 +1451,7 @@ impl Default for AppConfig {
             stt_auto_send: false,
             terminal_shell_kind: default_terminal_shell_kind(),
             python_executor_path: String::new(),
+            python_executor_detected: PythonExecutorDetectedConfig::default(),
             simple_setup_mode: true,
             shell_workspaces: Vec::new(),
             mcp_servers: default_mcp_servers(),

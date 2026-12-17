@@ -338,6 +338,34 @@ pub fn probe_python_executor_json(configured_path: &str) -> String {
     .to_string()
 }
 
+/// 用已确定并记下来的解释器路径直接构造缓存 JSON，不跑探测子进程。
+/// 空路径表示本机自动探测也没有结果。
+pub fn interpreter_json_from_stored(program: &str, leading_args: &[String]) -> String {
+    let program = program.trim();
+    if program.is_empty() {
+        return serde_json::json!({
+            "ok": false,
+            "program": "",
+            "leadingArgs": [],
+            "version": "",
+            "sysExecutable": "",
+            "reason": format!(
+                "未找到可用的 Python 解释器（需 Python {MIN_PYTHON_MAJOR}.{MIN_PYTHON_MINOR}+）"
+            ),
+        })
+        .to_string();
+    }
+    serde_json::json!({
+        "ok": true,
+        "program": program,
+        "leadingArgs": leading_args,
+        "version": "",
+        "sysExecutable": program,
+        "reason": "",
+    })
+    .to_string()
+}
+
 /// 把一次探测的 JSON 写进进程级缓存（保存成功或启动预热后调用）。
 pub fn cache_python_executor_json(json: &str) {
     if let Ok(mut slot) = python_executor_cache().lock() {

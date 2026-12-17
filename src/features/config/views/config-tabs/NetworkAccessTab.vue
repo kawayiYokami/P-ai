@@ -105,6 +105,30 @@
       </div>
     </template>
 
+    <template #row-network-open-mcp>
+      <div class="grid min-w-0 gap-2">
+        <label class="flex min-w-0 cursor-pointer items-center justify-between gap-4">
+          <div class="min-w-0">
+            <div class="text-sm">{{ t("config.networkAccess.openMcpTitle") }}</div>
+            <div class="mt-1 text-xs text-base-content/60">{{ t("config.networkAccess.openMcpHint") }}</div>
+          </div>
+          <input
+            type="checkbox"
+            class="toggle toggle-sm toggle-primary shrink-0"
+            :checked="!!openMcpStatus?.enabled"
+            :disabled="openMcpBusy"
+            @change="onOpenMcpToggle"
+          />
+        </label>
+        <div class="flex min-w-0 items-center justify-between gap-3">
+          <div class="min-w-0 break-all font-mono text-xs text-base-content/70">{{ openMcpAddressText }}</div>
+          <button class="btn btn-md btn-ghost shrink-0" :disabled="!openMcpUrl" @click="copyText(openMcpUrl)">
+            <AppIcon name="copy" class="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+    </template>
+
     <template #row-network-connections>
       <div class="grid min-w-0 gap-3">
         <div>
@@ -177,6 +201,13 @@ type WebAccessInfo = {
   }>;
 };
 
+type OpenMcpStatus = {
+  enabled: boolean;
+  url: string;
+  statusKind: string;
+  statusText: string;
+};
+
 const props = defineProps<{
   config: AppConfig;
   savingConfig: boolean;
@@ -196,13 +227,16 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
       { key: "network-local-link", items: [] },
       { key: "network-password", items: [] },
       { key: "network-links", items: [] },
+      { key: "network-open-mcp", items: [] },
       { key: "network-connections", items: [] },
       { key: "network-status", items: [] },
     ],
   },
 ]);
 const webInfo = ref<WebAccessInfo | null>(null);
+const openMcpStatus = ref<OpenMcpStatus | null>(null);
 const loading = ref(false);
+const openMcpBusy = ref(false);
 const statusText = ref("");
 const statusError = ref(false);
 const portInput = ref("");
@@ -240,6 +274,8 @@ const settingsDirty = computed(() => portDirty.value || enabledDirty.value || pa
 const remoteUrls = computed(() => webInfo.value?.remoteUrls || []);
 const activeConnections = computed(() => webInfo.value?.activeConnections || []);
 const localUrlText = computed(() => webInfo.value?.enabled === false ? t("config.networkAccess.disabled") : (webInfo.value?.localUrl || t("config.networkAccess.waiting")));
+const openMcpUrl = computed(() => String(openMcpStatus.value?.url || "").trim());
+const openMcpAddressText = computed(() => openMcpUrl.value || String(openMcpStatus.value?.statusText || "").trim() || t("config.networkAccess.waiting"));
 const linkStatusText = computed(() => {
   const info = webInfo.value;
   if (!info) return t("config.networkAccess.waiting");
@@ -323,7 +359,10 @@ async function saveSettings() {
   props.config.webAccessPassword = passwordInput.value.trim();
   const saved = await Promise.resolve(props.saveConfigAction());
   if (saved !== false) {
-    window.setTimeout(() => void refreshInfoInternal(true), 500);
+    window.setTimeout(() => {
+      void refreshInfoInternal(true);
+      void loadOpenMcpStatus();
+    }, 500);
   }
 }
 
@@ -351,9 +390,39 @@ async function copyText(text: string) {
   }
 }
 
+async function loadOpenMcpStatus() {
+  openMcpBusy.value = true;
+  try {
+    openMcpStatus.value = await invokeTauri<OpenMcpStatus>("open_mcp_get_status");
+  } catch (error) {
+    statusError.value = true;
+    statusText.value = String(error || t("config.networkAccess.openMcpFailed"));
+  } finally {
+    openMcpBusy.value = false;
+  }
+}
+
+async function onOpenMcpToggle(event: Event) {
+  const target = event.target as HTMLInputElement;
+  const enabled = target.checked;
+  openMcpBusy.value = true;
+  try {
+    openMcpStatus.value = await invokeTauri<OpenMcpStatus>("open_mcp_set_enabled", { enabled });
+    statusError.value = false;
+    statusText.value = "";
+  } catch (error) {
+    target.checked = !!openMcpStatus.value?.enabled;
+    statusError.value = true;
+    statusText.value = String(error || t("config.networkAccess.openMcpFailed"));
+  } finally {
+    openMcpBusy.value = false;
+  }
+}
+
 onMounted(() => {
   portInput.value = String(normalizePort(props.config.webAccessPort));
   passwordInput.value = String(props.config.webAccessPassword || "").trim();
   void refreshInfoInternal(false);
+  void loadOpenMcpStatus();
 });
 </script>
