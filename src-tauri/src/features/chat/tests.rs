@@ -9676,6 +9676,8 @@
             recall_chat_queue_event_inner("missing-event-id", &state).expect("recall miss");
         assert!(!result.removed);
         assert!(result.not_in_queue);
+        assert!(result.images.is_empty());
+        assert!(result.attachments.is_empty());
     }
 
     #[test]
@@ -9703,6 +9705,60 @@
         assert!(result.removed);
         assert!(!result.not_in_queue);
         assert_eq!(result.message_text, "hello");
+        assert!(result.images.is_empty());
+        assert!(result.attachments.is_empty());
+    }
+
+    #[test]
+    fn recall_chat_queue_event_inner_should_return_images_and_attachments() {
+        let state = test_chat_runtime_state();
+        set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
+            .expect("set streaming state");
+        let created_at = now_iso();
+        let mut message = test_text_message("user", "hello with files", &created_at);
+        message.parts = vec![
+            MessagePart::Image {
+                mime: "image/png".to_string(),
+                bytes_base64: "iVBORw0KGgo=".to_string(),
+                name: Some("screenshot.png".to_string()),
+                compressed: false,
+            },
+            MessagePart::Text {
+                text: "hello with files".to_string(),
+                reasoning_content: None,
+            },
+            MessagePart::Attachment {
+                path: "D:/tmp/report.pdf".to_string(),
+                mime: "application/pdf".to_string(),
+                name: "report.pdf".to_string(),
+            },
+            MessagePart::Audio {
+                mime: "audio/wav".to_string(),
+                bytes_base64: "UklGRg==".to_string(),
+                name: Some("voice.wav".to_string()),
+                compressed: false,
+            },
+        ];
+        let mut event = test_pending_event("conversation-a");
+        event.messages = vec![message];
+        let ingress = ingress_chat_event(&state, event).expect("queue event");
+        let event_id = match ingress {
+            ChatEventIngress::Queued { event_id } => event_id,
+            _ => panic!("expected queued recall candidate"),
+        };
+
+        let result = recall_chat_queue_event_inner(&event_id, &state).expect("recall hit");
+        assert!(result.removed);
+        assert!(!result.not_in_queue);
+        assert_eq!(result.message_text, "hello with files");
+        assert_eq!(result.images.len(), 1);
+        assert_eq!(result.images[0].mime, "image/png");
+        assert_eq!(result.images[0].bytes_base64, "iVBORw0KGgo=");
+        assert_eq!(result.images[0].name.as_deref(), Some("screenshot.png"));
+        assert_eq!(result.attachments.len(), 1);
+        assert_eq!(result.attachments[0].path, "D:/tmp/report.pdf");
+        assert_eq!(result.attachments[0].mime, "application/pdf");
+        assert_eq!(result.attachments[0].name, "report.pdf");
     }
 
     #[test]

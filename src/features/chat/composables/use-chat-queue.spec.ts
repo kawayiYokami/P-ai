@@ -9,7 +9,10 @@ vi.mock("../../../services/tauri-api", () => ({
 }));
 
 import {
+  buildRecalledAttachmentNotices,
+  buildRecalledClipboardImages,
   CHAT_QUEUE_OUT_OF_SYNC_EVENT,
+  normalizeChatQueueRecallResult,
   useChatQueue,
 } from "./use-chat-queue";
 
@@ -394,5 +397,83 @@ describe("useChatQueue 失配准确反馈", () => {
     });
     queue.stopPolling();
     scope.stop();
+  });
+});
+
+describe("队列撤回附带图片与附件", () => {
+  it("归一化原样带出 images/attachments，缺省字段回退为空数组", () => {
+    const images = [{ mime: "image/png", bytesBase64: "AQID", name: "queued.png" }];
+    const attachments = [{
+      path: "C:/tmp/report.pdf",
+      mime: "application/pdf",
+      name: "report.pdf",
+    }];
+    const normalized = normalizeChatQueueRecallResult({
+      removed: true,
+      messageText: "hello",
+      images,
+      attachments,
+    });
+
+    expect(normalized).toEqual({
+      removed: true,
+      messageText: "hello",
+      notInQueue: false,
+      images,
+      attachments,
+    });
+    expect(normalized.images).toBe(images);
+    expect(normalized.attachments).toBe(attachments);
+    expect(normalizeChatQueueRecallResult({ removed: false, messageText: "" })).toEqual({
+      removed: false,
+      messageText: "",
+      notInQueue: false,
+      images: [],
+      attachments: [],
+    });
+  });
+
+  it("图片回填为预览数据地址并保留可选 name，不携带 browserSourceKey", () => {
+    const result = buildRecalledClipboardImages([
+      { mime: "image/png", bytesBase64: "AQID", name: "queued.png" },
+      { mime: "image/webp", bytesBase64: "BAUG" },
+    ]);
+
+    expect(result).toEqual([
+      {
+        mime: "image/png",
+        bytesBase64: "AQID",
+        previewDataUrl: "data:image/png;base64,AQID",
+        name: "queued.png",
+      },
+      {
+        mime: "image/webp",
+        bytesBase64: "BAUG",
+        previewDataUrl: "data:image/webp;base64,BAUG",
+      },
+    ]);
+    expect("browserSourceKey" in result[0]).toBe(false);
+  });
+
+  it("附件回填为队列磁贴，名称空时回退 path", () => {
+    const result = buildRecalledAttachmentNotices([
+      { path: "C:/tmp/report.pdf", mime: "application/pdf", name: "report.pdf" },
+      { path: "C:/tmp/raw.bin", mime: "application/octet-stream", name: "" },
+    ], 1700000000000);
+
+    expect(result).toEqual([
+      {
+        id: "recall-1700000000000-0",
+        fileName: "report.pdf",
+        path: "C:/tmp/report.pdf",
+        mime: "application/pdf",
+      },
+      {
+        id: "recall-1700000000000-1",
+        fileName: "C:/tmp/raw.bin",
+        path: "C:/tmp/raw.bin",
+        mime: "application/octet-stream",
+      },
+    ]);
   });
 });

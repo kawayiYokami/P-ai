@@ -14,11 +14,85 @@ export type ChatQueueEvent = {
   senderName?: string;
 };
 
+export type ChatQueueRecallImage = {
+  mime: string;
+  bytesBase64: string;
+  name?: string;
+};
+
+export type ChatQueueRecallAttachment = {
+  path: string;
+  mime: string;
+  name: string;
+};
+
 export type ChatQueueRecallResult = {
   removed: boolean;
   messageText: string;
   notInQueue?: boolean;
+  images: ChatQueueRecallImage[];
+  attachments: ChatQueueRecallAttachment[];
 };
+
+export type RecalledClipboardImage = {
+  mime: string;
+  bytesBase64: string;
+  previewDataUrl: string;
+  name?: string;
+};
+
+export type RecalledQueuedAttachmentNotice = {
+  id: string;
+  fileName: string;
+  path: string;
+  mime: string;
+};
+
+export function normalizeChatQueueRecallResult(
+  raw: Partial<ChatQueueRecallResult> | null | undefined,
+): ChatQueueRecallResult {
+  return {
+    removed: !!raw?.removed,
+    messageText: String(raw?.messageText || ""),
+    notInQueue: raw?.notInQueue === true,
+    images: Array.isArray(raw?.images) ? raw.images : [],
+    attachments: Array.isArray(raw?.attachments) ? raw.attachments : [],
+  };
+}
+
+export function buildRecalledClipboardImages(
+  images: ChatQueueRecallImage[] | null | undefined,
+): RecalledClipboardImage[] {
+  return (Array.isArray(images) ? images : []).map((image) => {
+    const mime = String(image?.mime || "");
+    const bytesBase64 = String(image?.bytesBase64 || "");
+    const normalized: RecalledClipboardImage = {
+      mime,
+      bytesBase64,
+      previewDataUrl: `data:${mime};base64,${bytesBase64}`,
+    };
+    if (image?.name) {
+      normalized.name = image.name;
+    }
+    return normalized;
+  });
+}
+
+export function buildRecalledAttachmentNotices(
+  attachments: ChatQueueRecallAttachment[] | null | undefined,
+  timestamp = Date.now(),
+): RecalledQueuedAttachmentNotice[] {
+  return (Array.isArray(attachments) ? attachments : []).map((attachment, index) => {
+    const path = String(attachment?.path || "");
+    const name = String(attachment?.name || "");
+    return {
+      id: `recall-${timestamp}-${index}`,
+      fileName: name || path,
+      path,
+      mime: String(attachment?.mime || ""),
+    };
+  });
+}
 
 export type ChatQueueMarkGuidedResult = {
   updated: boolean;
@@ -135,14 +209,12 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
   }
 
   async function recallQueueEvent(eventId: string): Promise<ChatQueueRecallResult> {
-    if (!enabled.value) return { removed: false, messageText: "", notInQueue: false };
+    if (!enabled.value) {
+      return { removed: false, messageText: "", notInQueue: false, images: [], attachments: [] };
+    }
     try {
       const raw = await invokeTauri<ChatQueueRecallResult>("chat.queueRecall", { eventId }, 10000);
-      const result: ChatQueueRecallResult = {
-        removed: !!raw?.removed,
-        messageText: String(raw?.messageText || ""),
-        notInQueue: raw?.notInQueue === true,
-      };
+      const result = normalizeChatQueueRecallResult(raw);
       if (result.removed) {
         await refreshQueue();
         return result;
@@ -156,7 +228,7 @@ export function useChatQueue(options: UseChatQueueOptions = {}) {
       return result;
     } catch (error) {
       console.error("[聊天队列] Failed to recall queue event:", error);
-      return { removed: false, messageText: "", notInQueue: false };
+      return { removed: false, messageText: "", notInQueue: false, images: [], attachments: [] };
     }
   }
 

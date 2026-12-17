@@ -2574,9 +2574,39 @@ fn recall_chat_queue_event_inner(
             })
         })
         .unwrap_or_default();
+    let mut images = Vec::new();
+    let mut attachments = Vec::new();
+    if let Some(event) = removed.as_ref() {
+        for message in &event.messages {
+            for part in &message.parts {
+                match part {
+                    MessagePart::Image {
+                        mime,
+                        bytes_base64,
+                        name,
+                        ..
+                    } => images.push(ChatQueueRecallImage {
+                        mime: mime.clone(),
+                        bytes_base64: bytes_base64.clone(),
+                        name: name.clone(),
+                    }),
+                    MessagePart::Attachment { path, mime, name } => {
+                        attachments.push(ChatQueueRecallAttachment {
+                            path: path.clone(),
+                            mime: mime.clone(),
+                            name: name.clone(),
+                        })
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     Ok(ChatQueueRecallResult {
         removed: removed.is_some(),
         message_text,
+        images,
+        attachments,
         not_in_queue: removed.is_none(),
     })
 }

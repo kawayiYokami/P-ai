@@ -792,7 +792,12 @@ import InputPanelAttachments from "./input-panel/InputPanelAttachments.vue";
 import DoubleDeckCard from "./input-panel/DoubleDeckCard.vue";
 import InputPanelDock from "./input-panel/InputPanelDock.vue";
 import InputPanelToolbar from "./input-panel/InputPanelToolbar.vue";
-import { useChatQueue, type ChatQueueEvent } from "../composables/use-chat-queue";
+import {
+  buildRecalledAttachmentNotices,
+  buildRecalledClipboardImages,
+  useChatQueue,
+  type ChatQueueEvent,
+} from "../composables/use-chat-queue";
 import {
   buildQuickPhraseInput,
   useChatQuickPhrases,
@@ -825,7 +830,7 @@ import {
   type ChatSlashCommand,
 } from "../composables/use-chat-slash-commands";
 
-type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string; browserSourceKey?: string };
+type BinaryAttachment = { mime: string; bytesBase64: string; previewDataUrl?: string; name?: string; browserSourceKey?: string };
 type QueuedAttachmentNotice = { id: string; fileName: string; path: string; mime: string; pending?: boolean };
 type MentionOptionView = {
   agentId: string;
@@ -2474,6 +2479,9 @@ function isMentionSelected(target: Pick<ChatMentionTarget, "agentId"> | undefine
   );
 }
 
+const recallInFlightEventIds = new Set<string>();
+const recallHandledEventIds = new Set<string>();
+
 async function handleRecallToInput(event: {
   source?: string;
   messagePreview?: string;
@@ -2486,13 +2494,21 @@ async function handleRecallToInput(event: {
     nextTick(() => focusInput({ preventScroll: true }));
     return;
   }
-  if (event.source === "user" && event.queueMode !== "guided") {
-    if (event.id) {
-      const result = await recallQueueEvent(event.id);
+  if (event.source === "user" && event.queueMode !== "guided" && event.id) {
+    const eventId = event.id;
+    if (recallHandledEventIds.has(eventId) || recallInFlightEventIds.has(eventId)) return;
+    recallInFlightEventIds.add(eventId);
+    try {
+      const result = await recallQueueEvent(eventId);
       if (result.removed) {
+        recallHandledEventIds.add(eventId);
         localChatInput.value = result.messageText || event.messageText || event.messagePreview || "";
+        props.clipboardImages.push(...buildRecalledClipboardImages(result.images));
+        props.queuedAttachmentNotices.push(...buildRecalledAttachmentNotices(result.attachments));
         nextTick(() => focusInput({ preventScroll: true }));
       }
+    } finally {
+      recallInFlightEventIds.delete(eventId);
     }
   }
 }

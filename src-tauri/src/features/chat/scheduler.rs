@@ -180,9 +180,28 @@ pub(crate) struct ChatQueueEventSummary {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub(crate) struct ChatQueueRecallImage {
+    pub mime: String,
+    pub bytes_base64: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ChatQueueRecallAttachment {
+    pub path: String,
+    pub mime: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct ChatQueueRecallResult {
     pub removed: bool,
     pub message_text: String,
+    pub images: Vec<ChatQueueRecallImage>,
+    pub attachments: Vec<ChatQueueRecallAttachment>,
     pub not_in_queue: bool,
 }
 
