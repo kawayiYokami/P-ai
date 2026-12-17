@@ -48,6 +48,27 @@ pub(crate) fn spawn(
     mut command: Command,
     killer: Option<&std::sync::Arc<crate::ProcessTreeKiller>>,
 ) -> Result<(Child, GroupTree), ExecError> {
+    command.stdout(std::process::Stdio::piped());
+    command.stderr(std::process::Stdio::piped());
+    command.stdin(std::process::Stdio::null());
+    spawn_with_tree(command, killer)
+}
+
+/// 交互式启动：stdin/stdout/stderr 都用管道（PTC 需要双向 stdio）。
+pub(crate) fn spawn_interactive(
+    mut command: Command,
+    killer: Option<&std::sync::Arc<crate::ProcessTreeKiller>>,
+) -> Result<(Child, GroupTree), ExecError> {
+    command.stdout(std::process::Stdio::piped());
+    command.stderr(std::process::Stdio::piped());
+    command.stdin(std::process::Stdio::piped());
+    spawn_with_tree(command, killer)
+}
+
+fn spawn_with_tree(
+    mut command: Command,
+    killer: Option<&std::sync::Arc<crate::ProcessTreeKiller>>,
+) -> Result<(Child, GroupTree), ExecError> {
     command.kill_on_drop(true);
     // 自成进程组，超时或取消时能对整组发信号。
     command.process_group(0);
@@ -72,9 +93,6 @@ pub(crate) fn spawn(
             });
         }
     }
-    command.stdout(std::process::Stdio::piped());
-    command.stderr(std::process::Stdio::piped());
-    command.stdin(std::process::Stdio::null());
 
     let child = command
         .spawn()

@@ -2,6 +2,7 @@
 [workspace]
 members = [
     "crates/pai-exec",
+    "crates/pai-ptc",
     "crates/llm-browser",
     "crates/browser-tools",
     "crates/window-event-routing",

@@ -74,6 +74,24 @@ pub(crate) fn spawn(
     command.stdout(Stdio::piped());
     command.stderr(Stdio::piped());
     command.stdin(Stdio::null());
+    spawn_with_tree(command, killer)
+}
+
+/// 交互式启动：stdin/stdout/stderr 都用管道（PTC 需要双向 stdio）。
+pub(crate) fn spawn_interactive(
+    mut command: Command,
+    killer: Option<&std::sync::Arc<crate::ProcessTreeKiller>>,
+) -> Result<(Child, JobTree), ExecError> {
+    command.stdout(Stdio::piped());
+    command.stderr(Stdio::piped());
+    command.stdin(Stdio::piped());
+    spawn_with_tree(command, killer)
+}
+
+fn spawn_with_tree(
+    mut command: Command,
+    killer: Option<&std::sync::Arc<crate::ProcessTreeKiller>>,
+) -> Result<(Child, JobTree), ExecError> {
     // Future 被丢弃时 tokio 杀掉直接子进程；整棵树由作业对象兜底。
     command.kill_on_drop(true);
     // 挂起创建：入作业之前子进程一条指令都不执行。

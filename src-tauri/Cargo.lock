@@ -5765,6 +5765,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pai-ptc"
+version = "0.1.0"
+dependencies = [
+ "pai-exec",
+ "serde",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "pango"
 version = "0.22.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"

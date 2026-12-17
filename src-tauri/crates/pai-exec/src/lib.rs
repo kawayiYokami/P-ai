@@ -242,6 +242,58 @@ pub(crate) trait ProcessTree {
     fn release(&mut self) {}
 }
 
+/// 交互式子进程：三路 stdio 都是管道，由调用方接管读写与退出等待。
+///
+/// 与 [`run`] 的区别：`run` 会接管 stdio 并在命令结束时收齐输出；需要双向管道
+/// （NDJSON 协议驱动的长驻子进程）时用 [`spawn_tree_process`]。
+/// 取消/超时路径先调 [`TreeProcess::terminate`]，正常结束调 [`TreeProcess::release`]；
+/// `Drop` 也会兜底 `release`。
+pub struct TreeProcess {
+    pub child: tokio::process::Child,
+    tree: Box<dyn ProcessTree>,
+}
+
+impl TreeProcess {
+    /// 强杀整棵进程树（超时或取消路径用）。
+    pub fn terminate(&mut self) {
+        self.tree.terminate();
+    }
+
+    /// 先礼后兵的第一步：让认信号的进程自己收尾。返回 `false` 表示该平台只能硬杀。
+    pub fn terminate_gracefully(&mut self) -> bool {
+        self.tree.terminate_gracefully()
+    }
+
+    /// 正常结束后的收尾：释放作业对象或摘除进程组登记，让残余后代被一起带走。
+    pub fn release(&mut self) {
+        self.tree.release();
+    }
+}
+
+impl Drop for TreeProcess {
+    fn drop(&mut self) {
+        self.tree.release();
+    }
+}
+
+/// 以交互式 stdio（stdin/stdout/stderr 全管道）启动子进程，并接入轮次强杀表。
+///
+/// 不等待退出、不收齐输出：管道由调用方自行读写。`killer` 给了就把整棵树的
+/// 强杀句柄登记进去，停止方不必等 future 被调度到也能直接杀掉。
+pub fn spawn_tree_process(
+    command: Command,
+    killer: Option<&std::sync::Arc<ProcessTreeKiller>>,
+) -> Result<TreeProcess, ExecError> {
+    #[cfg(unix)]
+    let (child, tree) = unix::spawn_interactive(command, killer)?;
+    #[cfg(windows)]
+    let (child, tree) = windows::spawn_interactive(command, killer)?;
+    Ok(TreeProcess {
+        child,
+        tree: Box::new(tree),
+    })
+}
+
 /// 执行一次命令。管道由本模块接管；调用方只管准备命令行。
 ///
 /// `killer` 是轮次级的强杀句柄集合：给了就在起进程后把整棵树的强杀句柄登记进去，
