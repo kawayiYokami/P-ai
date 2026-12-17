@@ -143,7 +143,7 @@ incremental = true
 debug = 0
 
 [profile.test]
-debug = 1
+debug = 0
 incremental = true
 
 [profile.test.package."*"]
