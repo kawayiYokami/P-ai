@@ -3198,6 +3198,8 @@ const TOOL_RULE_QUESTION_MD: &str = include_str!("../../../resources/prompts/too
 const TOOL_RULE_CONTACT_MD: &str = include_str!("../../../resources/prompts/tools/contact.md");
 const TOOL_RULE_PLAN_MD: &str = include_str!("../../../resources/prompts/tools/plan.md");
 const TOOL_RULE_BROWSER_MD: &str = include_str!("../../../resources/prompts/tools/browser.md");
+const TOOL_RULE_CODE_EXECUTION_MD: &str =
+    include_str!("../../../resources/prompts/tools/code-execution.md");
 
 /// 工具规则块的选项：只影响文案里加不加环境相关的那几句。
 #[derive(Default, Clone, Copy)]
@@ -3278,6 +3280,7 @@ fn build_builtin_tool_rule_block(tool_id: &str, options: ToolRuleOptions) -> Vec
             tool_rule_lines(TOOL_RULE_FILE_EDIT_MD)
         }
         "browser" => tool_rule_lines(TOOL_RULE_BROWSER_MD),
+        "code_execution" => tool_rule_lines(TOOL_RULE_CODE_EXECUTION_MD),
         _ => Vec::new(),
     }
 }
@@ -3311,7 +3314,7 @@ fn build_system_tools_rule_blocks(
     let current_agent = agent_by_id(agents, current_agent_id);
     let options = ToolRuleOptions { rg_installed };
     let mut blocks = Vec::<(String, String)>::new();
-    for rule_id in ["delegate", "timer", "exec", "file_edit", "browser"] {
+    for rule_id in ["delegate", "timer", "exec", "file_edit", "browser", "code_execution"] {
         let rule_enabled = builtin_tool_ids_for_prompt_rule(rule_id)
             .into_iter()
             .any(|tool_id| agent_builtin_tool_enabled(current_agent, tool_id));

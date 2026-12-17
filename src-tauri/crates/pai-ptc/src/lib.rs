@@ -2,10 +2,13 @@
 //! 经 NDJSON 协议回到宿主执行。
 //!
 //! 本 crate 不依赖主仓类型：宿主工具清单以 [`PtcTool`] 传入，嵌套工具调用只经过
-//! [`protocol`] 的消息往返。本阶段（S1）包含协议编解码、Python 包装函数生成与嵌入的
-//! Python 侧脚本；子进程生命周期与解释器探测在后续切片接入（`interpreter.rs`、`process.rs`）。
+//! [`protocol`] 的消息往返与 [`session::ToolDispatcher`] 回调。包含协议编解码、Python 包装
+//! 函数生成、系统 Python 探测、子进程管理与事件循环。
 
+pub mod interpreter;
+pub mod process;
 pub mod protocol;
+pub mod session;
 pub mod wrapper;
 
 /// 嵌入的 Python 侧 RPC 客户端源码。拼装执行脚本时放在最前面（包装函数依赖它提供的
@@ -47,6 +50,14 @@ pub enum PtcError {
     Protocol(String),
     /// 工具定义无法生成 Python 包装函数。
     Wrapper { tool: String, reason: String },
+    /// 用户代码抛异常或运行时错误；`traceback` 是 Python 格式化后的完整栈。
+    PythonExecution { message: String, traceback: String },
+    /// 子进程拉起失败（解释器不可执行、Job 登记失败等）。
+    Spawn(String),
+    /// 子进程非零退出且没有收到 `error` 事件（语法错误、崩溃等）。
+    ProcessExited { code: Option<i32>, stderr: String },
+    /// 临时脚本文件或管道读写出错。
+    Io(String),
 }
 
 impl std::fmt::Display for PtcError {
@@ -56,6 +67,29 @@ impl std::fmt::Display for PtcError {
             Self::Wrapper { tool, reason } => {
                 write!(formatter, "PTC 工具包装生成失败 工具={tool}：{reason}")
             }
+            Self::PythonExecution { message, traceback } => {
+                if traceback.trim().is_empty() {
+                    write!(formatter, "Python 执行失败：{message}")
+                } else {
+                    write!(formatter, "Python 执行失败：{message}\n{traceback}")
+                }
+            }
+            Self::Spawn(detail) => write!(formatter, "Python 子进程启动失败：{detail}"),
+            Self::ProcessExited { code, stderr } => {
+                let code_text = code
+                    .map(|value| value.to_string())
+                    .unwrap_or_else(|| "unknown".to_string());
+                if stderr.trim().is_empty() {
+                    write!(formatter, "Python 子进程异常退出：exit={code_text}")
+                } else {
+                    write!(
+                        formatter,
+                        "Python 子进程异常退出：exit={code_text}\n{}",
+                        stderr.trim()
+                    )
+                }
+            }
+            Self::Io(detail) => write!(formatter, "PTC 运行失败：{detail}"),
         }
     }
 }

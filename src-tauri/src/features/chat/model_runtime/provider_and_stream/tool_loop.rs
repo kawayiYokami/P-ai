@@ -844,12 +844,12 @@ mod tool_loop_tests {
 
     #[tokio::test]
     async fn executor_keeps_finished_results_when_a_sibling_call_aborts() {
-        let tools: Vec<Box<dyn RuntimeToolDyn>> = vec![
-            Box::new(TestRuntimeTool {
+        let tools: Vec<Arc<dyn RuntimeToolDyn>> = vec![
+            Arc::new(TestRuntimeTool {
                 name: "read_file",
                 mcp: false,
             }),
-            Box::new(AbortRuntimeTool),
+            Arc::new(AbortRuntimeTool),
         ];
         let on_delta = tauri::ipc::Channel::new(|_| Ok(()));
         let calls = vec![
@@ -911,7 +911,7 @@ mod tool_loop_tests {
     async fn stop_during_tool_returns_within_100ms() {
         let state = crate::tests::test_chat_runtime_state();
         let conversation_id = "conversation-stop-during-tool";
-        let tools: Vec<Box<dyn RuntimeToolDyn>> = vec![Box::new(HangingRuntimeTool)];
+        let tools: Vec<Arc<dyn RuntimeToolDyn>> = vec![Arc::new(HangingRuntimeTool)];
         let on_delta = tauri::ipc::Channel::new(|_| Ok(()));
         let calls = vec![PreparedToolCall {
             tool_call_id: "call-hang".to_string(),
@@ -983,8 +983,8 @@ mod tool_loop_tests {
         }
     }
 
-    fn test_tool(name: &'static str, mcp: bool) -> Box<dyn RuntimeToolDyn> {
-        Box::new(TestRuntimeTool { name, mcp })
+    fn test_tool(name: &'static str, mcp: bool) -> Arc<dyn RuntimeToolDyn> {
+        Arc::new(TestRuntimeTool { name, mcp })
     }
 
     fn resolved_api_for_gate() -> ResolvedApiConfig {
@@ -1145,7 +1145,7 @@ mod tool_loop_tests {
 
     #[tokio::test]
     async fn read_media_timeout_should_return_normal_tool_result() {
-        let tools: Vec<Box<dyn RuntimeToolDyn>> = vec![Box::new(TimeoutReadMediaTool)];
+        let tools: Vec<Arc<dyn RuntimeToolDyn>> = vec![Arc::new(TimeoutReadMediaTool)];
         let result = call_runtime_tool_by_name(&tools, READ_MEDIA_TOOL_NAME, "{}")
             .await
             .expect("read_media timeout should be a tool result");
@@ -1156,7 +1156,7 @@ mod tool_loop_tests {
 
     #[tokio::test]
     async fn read_media_inner_timeout_should_return_normal_tool_result() {
-        let tools: Vec<Box<dyn RuntimeToolDyn>> = vec![Box::new(InnerTimeoutReadMediaTool)];
+        let tools: Vec<Arc<dyn RuntimeToolDyn>> = vec![Arc::new(InnerTimeoutReadMediaTool)];
         let result = call_runtime_tool_by_name(&tools, READ_MEDIA_TOOL_NAME, "{}")
             .await
             .expect("read_media inner timeout should be a tool result");
@@ -1251,6 +1251,10 @@ mod tool_loop_tests {
         assert!(!runtime_tool_call_requires_serial_execution(&tools, &definitions, "fetch"));
         assert!(!runtime_tool_call_requires_serial_execution(&tools, &definitions, "websearch"));
         assert!(!runtime_tool_call_requires_serial_execution(&tools, &definitions, "recall"));
+        assert!(
+            !runtime_tool_call_requires_serial_execution(&tools, &definitions, "code_execution"),
+            "code_execution 允许并发，不能进入串行名单"
+        );
     }
 
     fn prepared_test_call(id: &str, name: &str) -> PreparedToolCall {

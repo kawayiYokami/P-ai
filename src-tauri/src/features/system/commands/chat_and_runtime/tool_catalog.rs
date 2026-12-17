@@ -53,6 +53,7 @@ async fn builtin_tool_definitions_for_frontend(
         frontend_tool_definition(operate_provider_tool_definition()),
         frontend_tool_definition(read_provider_tool_definition()),
         frontend_tool_definition(read_media_provider_tool_definition()),
+        frontend_tool_definition(code_execution_provider_tool_definition()),
         frontend_tool_definition(
             BuiltinPlanTool {
                 app_state: state.clone(),
@@ -428,6 +429,20 @@ mod tool_catalog_tests {
             "frontend catalog read definition drifted from builtin definition"
         );
 
+        let code_execution_catalog = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("build tokio runtime for tool catalog tests should succeed")
+            .block_on(catalog_tool_definition_by_name("code_execution"))
+            .expect("load code_execution definition from frontend catalog should succeed");
+        let code_execution_runtime =
+            frontend_tool_definition(code_execution_provider_tool_definition());
+        assert_eq!(
+            frontend_definition_json(&code_execution_catalog),
+            frontend_definition_json(&code_execution_runtime),
+            "frontend catalog code_execution definition drifted from builtin definition"
+        );
+
         let config_catalog = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -535,6 +550,10 @@ mod tool_catalog_tests {
         assert!(
             builtin_names.contains("exec"),
             "permission catalog should still include adjustable builtin tools"
+        );
+        assert!(
+            builtin_names.contains("code_execution"),
+            "permission catalog should include code_execution for persona permission control"
         );
     }
 }

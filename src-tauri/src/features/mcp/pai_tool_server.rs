@@ -716,7 +716,7 @@ mod pai_mcp_tool_server_tests {
         }
 
         // 白名单外的名字两种身份都拿不到（code 工具、记忆、内部机制都在此列）。
-        for denied in ["read", "exec", "remember", "recall", "config", "delegate"] {
+        for denied in ["read", "exec", "remember", "recall", "config", "delegate", "code_execution"] {
             assert!(
                 !pai_mcp_tool_allowed(TeamToolRole::Leader, denied),
                 "{denied} 不应放行"

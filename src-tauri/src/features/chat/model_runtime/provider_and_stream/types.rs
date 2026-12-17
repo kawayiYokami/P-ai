@@ -20,7 +20,7 @@ struct ScreenshotArtifactEntry {
 const SCREENSHOT_ARTIFACT_MAX_ITEMS: usize = 24;
 
 pub struct RuntimeToolAssembly {
-    tools: Vec<Box<dyn RuntimeToolDyn>>,
+    tools: Vec<Arc<dyn RuntimeToolDyn>>,
     pub tool_definitions: Vec<ProviderToolDefinition>,
     tool_manifest: Vec<Value>,
 }

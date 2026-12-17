@@ -227,7 +227,7 @@ impl ExecExpiration {
 }
 
 /// 进程树的收口方式。两个平台各一份：Windows 是作业对象，Unix 是进程组。
-pub(crate) trait ProcessTree {
+pub(crate) trait ProcessTree: Send {
     /// 超时或取消时调用：杀掉整棵树。
     fn terminate(&mut self);
     /// 先礼后兵的第一步：发一个可被捕获的信号，让认信号的进程自己收尾。

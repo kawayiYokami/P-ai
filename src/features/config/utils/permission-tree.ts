@@ -64,6 +64,7 @@ type BuiltinToolGroupDef = { key: string; tools: readonly string[] };
 const BUILTIN_TOOL_GROUP_DEFS: readonly BuiltinToolGroupDef[] = [
   { key: "files", tools: ["read", "read_file", "read_media", "write", "update", "delete", "move"] },
   { key: "execConfig", tools: ["exec", "config"] },
+  { key: "codeExecution", tools: ["code_execution"] },
   { key: "desktop", tools: ["operate", "windows"] },
   { key: "web", tools: ["fetch", "websearch"] },
   { key: "delegate", tools: ["delegate"] },

@@ -64,6 +64,7 @@ time = { version = "=0.3.55", features = ["local-offset"] }
 rmcp = { version = "=3.11.0", features = ["auth", "client", "macros", "transport-child-process", "transport-io", "transport-streamable-http-client", "transport-streamable-http-client-reqwest"] }
 async-trait = "=0.1.92"
 pai-exec = { path = "crates/pai-exec" }
+pai-ptc = { path = "crates/pai-ptc" }
 llm-browser = { path = "crates/llm-browser" }
 browser-tools = { path = "crates/browser-tools" }
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "sync", "time", "process", "io-util"] }

@@ -11,6 +11,7 @@ function createPresentation(agentNames: Record<string, string> = {}) {
     "status.toolTimeline.actionDelegate": "委托",
     "status.toolTimeline.actionDelete": "删除文件",
     "status.toolTimeline.actionExec": "执行命令",
+    "status.toolTimeline.actionCodeExecution": "执行代码",
     "status.toolTimeline.actionFetch": "访问网页",
     "status.toolTimeline.actionGetSession": "查询会话",
     "status.toolTimeline.actionGoal": "目标",
@@ -320,6 +321,27 @@ describe("createToolCallPresentation", () => {
     expect(described.action).toBe("执行命令");
     expect(described.summary).toBe("查找本地 genai 仓库位置");
     expect(described.text).toBe("执行命令（查找本地 genai 仓库位置）");
+  });
+
+  it("代码执行：description 进摘要，缺省回退默认摘要", () => {
+    const presentation = createPresentation();
+    const described = presentation.toolCallSemanticPresentation({
+      name: "code_execution",
+      argsText: JSON.stringify({ code: "print(1)", description: "汇总多条工具结果" }),
+    });
+    expect(described.action).toBe("执行代码");
+    expect(described.summary).toBe("汇总多条工具结果");
+    expect(described.text).toBe("执行代码（汇总多条工具结果）");
+
+    const fallback = presentation.toolCallSemanticPresentation({
+      name: "code_execution",
+      argsText: JSON.stringify({ code: "print(1)" }),
+    });
+    expect(fallback.action).toBe("执行代码");
+    expect(fallback.summary).toBe("执行 Python 脚本");
+    expect(fallback.text).toBe("执行代码（执行 Python 脚本）");
+    expect(presentation.toolCallDisplayName("code_execution")).toBe("执行代码");
+    expect(presentation.internalToolNames.has("code_execution")).toBe(true);
   });
 
   it("配置 PAI：提取 command 命令", () => {

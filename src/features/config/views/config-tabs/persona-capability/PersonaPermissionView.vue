@@ -80,6 +80,7 @@ const skillListDisabled = computed(() => listDisabled.value || skillPermissionRe
 const BUILTIN_TOOL_GROUP_LABEL_KEYS: Record<string, string> = {
   files: "config.persona.permission.groupFiles",
   execConfig: "config.persona.permission.groupExecConfig",
+  codeExecution: "config.persona.permission.groupCodeExecution",
   desktop: "config.persona.permission.groupDesktop",
   web: "config.persona.permission.groupWeb",
   delegate: "config.persona.permission.groupDelegate",

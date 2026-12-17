@@ -810,11 +810,13 @@ impl ConversationPromptService {
         let mut deferred_tool_entries = Vec::<(String, String)>::new();
         let mut timer_entries = Vec::<(String, String)>::new();
         let mut browser_entries = Vec::<(String, String)>::new();
+        let mut code_execution_entries = Vec::<(String, String)>::new();
         for (rule_id, text) in agent_snapshot.agent_tool_rule_blocks.iter().cloned() {
             match rule_id.as_str() {
-                // timer 与 browser 还要按会话运行态再筛一次，先单独收着；它们可能有多条陈列。
+                // timer / browser / code_execution 还要按会话运行态再筛一次，先单独收着；它们可能有多条陈列。
                 "timer" => timer_entries.push((rule_id, text)),
                 "browser" => browser_entries.push((rule_id, text)),
+                "code_execution" => code_execution_entries.push((rule_id, text)),
                 _ => deferred_tool_entries.push((rule_id, text)),
             }
         }
@@ -843,6 +845,22 @@ impl ConversationPromptService {
             prompt_runtime_policy.deep_recall_delegate,
         ) {
             tool_entries.extend(browser_entries);
+        }
+        // code_execution 只在本地主会话挂载（LocalMainChatOnly 档），
+        // 追问、队员与远程会话不该背这套 Python 脚本规则。
+        if prompt_runtime_policy.main_chat_conversation
+            && builtin_tool_prompt_rule_allowed_in_runtime(
+                "code_execution",
+                prompt_runtime_policy.origin_scope,
+                prompt_runtime_policy.conversation_resolved,
+                prompt_runtime_policy.local_conversation,
+                prompt_runtime_policy.delegate_conversation,
+                prompt_runtime_policy.remote_reply_delegate,
+                prompt_runtime_policy.contact_send_files_allowed,
+                prompt_runtime_policy.deep_recall_delegate,
+            )
+        {
+            tool_entries.extend(code_execution_entries);
         }
         if builtin_tool_prompt_rule_allowed_in_runtime(
             "deeprecall",

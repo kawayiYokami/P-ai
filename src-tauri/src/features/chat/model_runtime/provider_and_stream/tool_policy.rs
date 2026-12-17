@@ -106,6 +106,14 @@ const BUILTIN_TOOL_POLICY_TABLE: &[BuiltinToolPolicy] = &[
         prompt_rule_id: Some("server"),
         ..DEFAULT_BUILTIN_TOOL_POLICY
     },
+    // 程序化工具调用：在 Python 子进程里批量组合调用本会话已装配的兄弟工具。
+    // 只给本地主会话（LocalMainChatOnly），与 exec 同级受人格权限控制，不加入串行名单。
+    BuiltinToolPolicy {
+        id: "code_execution",
+        runtime_scope: BuiltinToolRuntimeScope::LocalMainChatOnly,
+        prompt_rule_id: Some("code_execution"),
+        ..DEFAULT_BUILTIN_TOOL_POLICY
+    },
     BuiltinToolPolicy {
         id: "config",
         ..DEFAULT_BUILTIN_TOOL_POLICY
@@ -627,6 +635,24 @@ mod builtin_tool_policy_tests {
         assert!(
             builtin_tool_is_permission_controlled_from_policy("server"),
             "server 与 exec 一样受人格权限控制"
+        );
+    }
+
+    #[test]
+    fn code_execution_tool_should_be_registered_for_main_chat_only() {
+        assert!(
+            builtin_tool_policy_is_explicit("code_execution"),
+            "code_execution 缺少策略表条目"
+        );
+        assert_eq!(
+            builtin_tool_ids_for_prompt_rule("code_execution"),
+            vec!["code_execution"]
+        );
+        assert!(builtin_tool_visible_in_permission_lists_from_policy("code_execution"));
+        assert!(builtin_tool_is_permission_controlled_from_policy("code_execution"));
+        assert_eq!(
+            builtin_tool_policy("code_execution").runtime_scope,
+            BuiltinToolRuntimeScope::LocalMainChatOnly
         );
     }
 

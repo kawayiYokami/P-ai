@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import os
 import sys
 import threading
 
@@ -36,23 +37,37 @@ class RpcClient:
         thread.start()
 
     def _stdin_reader(self):
+        # 用 os.read 原始字节读，不碰 sys.stdin.buffer 的锁：Python 3.13 解释器收尾时
+        # 守护线程若正持有/等待 BufferedReader 锁，会触发 _enter_buffered_busy fatal error。
         try:
-            for raw_line in sys.stdin.buffer:
-                line = raw_line.decode("utf-8", errors="replace").strip()
-                if not line:
-                    continue
-                try:
-                    message = json.loads(line)
-                except json.JSONDecodeError as error:
-                    print(f"ptc: 宿主消息解析失败：{error}", file=sys.stderr, flush=True)
-                    continue
-                if self._loop is not None:
-                    self._loop.call_soon_threadsafe(self._handle_message, message)
+            pending = b""
+            while True:
+                chunk = os.read(sys.stdin.fileno(), 65536)
+                if not chunk:
+                    break
+                pending += chunk
+                while b"\n" in pending:
+                    raw_line, pending = pending.split(b"\n", 1)
+                    self._dispatch_raw_line(raw_line)
+            if pending.strip():
+                self._dispatch_raw_line(pending)
         except Exception as error:
             print(f"ptc: 读取宿主输入失败：{error}", file=sys.stderr, flush=True)
         finally:
             if self._loop is not None:
                 self._loop.call_soon_threadsafe(self._fail_pending, "宿主已关闭输入通道")
+
+    def _dispatch_raw_line(self, raw_line):
+        line = raw_line.decode("utf-8", errors="replace").strip()
+        if not line:
+            return
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError as error:
+            print(f"ptc: 宿主消息解析失败：{error}", file=sys.stderr, flush=True)
+            return
+        if self._loop is not None:
+            self._loop.call_soon_threadsafe(self._handle_message, message)
 
     def _handle_message(self, message):
         if not isinstance(message, dict):

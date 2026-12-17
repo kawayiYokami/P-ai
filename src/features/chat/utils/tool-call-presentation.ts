@@ -25,6 +25,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "apply_patch",
     "exec",
     "shell_exec",
+    "code_execution",
     "read",
     "read_file",
     "read_media",
@@ -760,6 +761,18 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       };
     }
 
+    // 8a. 执行 Python 脚本 (code_execution)：摘要优先讲用途，没填时回退默认文案
+    if (toolName === "code_execution") {
+      const description = safeStringValue(obj, "description");
+      const target = compactText(description || "执行 Python 脚本", 50);
+      const action = toolTimelineText("actionCodeExecution");
+      return {
+        action,
+        summary: target,
+        text: `${action}（${target}）`,
+      };
+    }
+
     // 8b. 启动服务 (server)：还在跑的后台服务，摘要同样优先讲用途而不是命令本身
     if (toolName === "server") {
       const description = safeStringValue(obj, "description");
@@ -1488,6 +1501,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (raw === "move" || raw === "move_file" || raw === "rename_file") return toolTimelineText("actionMove");
     if (raw === "apply_patch") return toolTimelineText("actionPatch");
     if (raw === "exec" || raw === "shell_exec") return toolTimelineText("actionExec");
+    if (raw === "code_execution") return toolTimelineText("actionCodeExecution");
     if (raw === "config" || raw === "pai_config" || raw === "configure_pai" || raw === "app_config") return toolTimelineText("actionConfig");
     if (raw === "plan") return toolTimelineText("actionPlan");
     if (raw === "list_dir" || raw === "read_dir") return toolTimelineText("actionListDir");

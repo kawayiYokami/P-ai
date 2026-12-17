@@ -2054,6 +2054,7 @@ dependencies = [
  "once_cell",
  "os_info",
  "pai-exec",
+ "pai-ptc",
  "parking_lot 0.13.0",
  "pdf_oxide",
  "qrcode",

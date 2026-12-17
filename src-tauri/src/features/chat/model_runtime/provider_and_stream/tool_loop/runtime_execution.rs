@@ -75,7 +75,7 @@ fn runtime_tool_fallback_timeout(tool_args: &str) -> std::time::Duration {
 }
 
 async fn call_runtime_tool_by_name(
-    tools: &[Box<dyn RuntimeToolDyn>],
+    tools: &[Arc<dyn RuntimeToolDyn>],
     tool_name: &str,
     tool_args: &str,
 ) -> Result<ProviderToolResult, String> {
@@ -91,7 +91,7 @@ async fn call_runtime_tool_by_name(
 /// 兜底超时可注入的版本：生产路径用 DEFAULT_RUNTIME_TOOL_TIMEOUT，
 /// 测试需要一个能立刻到点的值才能证明「没有 override 的工具同样会被掐断」。
 async fn call_runtime_tool_by_name_with_default_timeout(
-    tools: &[Box<dyn RuntimeToolDyn>],
+    tools: &[Arc<dyn RuntimeToolDyn>],
     tool_name: &str,
     tool_args: &str,
     default_timeout: std::time::Duration,
@@ -154,9 +154,9 @@ fn normalize_runtime_tool_name(name: &str) -> String {
 }
 
 fn runtime_tool_by_name<'a>(
-    tools: &'a [Box<dyn RuntimeToolDyn>],
+    tools: &'a [Arc<dyn RuntimeToolDyn>],
     tool_name: &str,
-) -> Option<&'a Box<dyn RuntimeToolDyn>> {
+) -> Option<&'a Arc<dyn RuntimeToolDyn>> {
     tools.iter().find(|tool| {
         let name = tool.name();
         name == tool_name || (tool_name == "read_file" && name == READ_TOOL_NAME)
@@ -218,7 +218,7 @@ fn mcp_tool_definition_looks_mutating(definition: Option<&ProviderToolDefinition
 }
 
 fn runtime_tool_call_requires_serial_execution(
-    tools: &[Box<dyn RuntimeToolDyn>],
+    tools: &[Arc<dyn RuntimeToolDyn>],
     definitions: &[ProviderToolDefinition],
     tool_name: &str,
 ) -> bool {
@@ -280,7 +280,7 @@ fn prepared_tool_call_from_genai(tool_call: genai::chat::ToolCall) -> PreparedTo
 }
 
 fn split_prepared_tool_calls_into_execution_batches(
-    tools: &[Box<dyn RuntimeToolDyn>],
+    tools: &[Arc<dyn RuntimeToolDyn>],
     definitions: &[ProviderToolDefinition],
     tool_calls: Vec<PreparedToolCall>,
 ) -> Vec<PreparedToolCallBatch> {
@@ -310,7 +310,7 @@ fn split_prepared_tool_calls_into_execution_batches(
 }
 
 async fn execute_prepared_tool_call(
-    tools: &[Box<dyn RuntimeToolDyn>],
+    tools: &[Arc<dyn RuntimeToolDyn>],
     on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
     call: PreparedToolCall,
 ) -> Result<ExecutedToolCall, String> {
@@ -525,7 +525,7 @@ async fn execute_prepared_tool_call_group(
     tool_abort_state: Option<&AppState>,
     chat_session_key: &str,
     stop_conversation_id: Option<&str>,
-    tools: &[Box<dyn RuntimeToolDyn>],
+    tools: &[Arc<dyn RuntimeToolDyn>],
     on_delta: &tauri::ipc::Channel<AssistantDeltaEvent>,
     request_id: Option<&str>,
     calls: Vec<PreparedToolCall>,
@@ -807,8 +807,8 @@ mod runtime_execution_tool_timeout_tests {
     fn pending_tool(
         name: &'static str,
         timeout_override: Option<std::time::Duration>,
-    ) -> Vec<Box<dyn RuntimeToolDyn>> {
-        vec![Box::new(PendingTool {
+    ) -> Vec<Arc<dyn RuntimeToolDyn>> {
+        vec![Arc::new(PendingTool {
             name,
             timeout_override,
         })]

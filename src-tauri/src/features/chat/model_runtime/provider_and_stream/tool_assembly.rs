@@ -289,6 +289,7 @@ fn build_global_tool_schema_cache(state: &AppState) -> Vec<CachedRuntimeToolSche
         windows_provider_tool_definition(),
         read_provider_tool_definition(),
         read_media_provider_tool_definition(),
+        code_execution_provider_tool_definition(),
         BuiltinTerminalExecTool {
             app_state: state.clone(),
             session_id: preview_session_id.clone(),
@@ -923,7 +924,7 @@ fn resolve_legal_runtime_tools(
 }
 
 struct AuthorizationCheckedRuntimeTool {
-    inner: Box<dyn RuntimeToolDyn>,
+    inner: Arc<dyn RuntimeToolDyn>,
     app_state: AppState,
     tool_name: String,
     tool_session_id: String,
@@ -1213,10 +1214,23 @@ pub(crate) async fn assemble_runtime_tools(
         memory_context.as_ref(),
         &discoverable_tools,
     );
-    let mut tools: Vec<Box<dyn RuntimeToolDyn>> = Vec::new();
-    let mut tool_definitions = Vec::<ProviderToolDefinition>::new();
-    let mut tool_manifest = resolved.manifest;
-    for descriptor in resolved.attached {
+    // code_execution 的执行器要拿到本会话已装配的兄弟工具快照，先构建它并收集
+    // 其余成功装配且允许在 Python 里调用的工具，再回填到原顺序槽位。
+    let code_execution_slot = resolved
+        .attached
+        .iter()
+        .position(|descriptor| descriptor.definition.name == CODE_EXECUTION_TOOL_NAME);
+    let ptc_probe_handle = code_execution_slot
+        .map(|_| tokio::task::spawn_blocking(pai_ptc::interpreter::detect_system_python_interpreter));
+    let mut built_slots: Vec<Option<Arc<dyn RuntimeToolDyn>>> =
+        (0..resolved.attached.len()).map(|_| None).collect();
+    let mut manifest_slots: Vec<Option<Value>> =
+        (0..resolved.attached.len()).map(|_| None).collect();
+    let mut sibling_entries: Vec<(ProviderToolDefinition, Arc<dyn RuntimeToolDyn>)> = Vec::new();
+    for (index, descriptor) in resolved.attached.iter().enumerate() {
+        if descriptor.definition.name == CODE_EXECUTION_TOOL_NAME {
+            continue;
+        }
         let executor = match &descriptor.source {
             CachedRuntimeToolSource::Builtin => build_builtin_runtime_tool_executor(
                 state,
@@ -1225,6 +1239,7 @@ pub(crate) async fn assemble_runtime_tools(
                 memory_context.as_ref(),
                 tool_session_id,
                 &descriptor.definition.name,
+                None,
             ),
             CachedRuntimeToolSource::Mcp {
                 server_id,
@@ -1250,7 +1265,7 @@ pub(crate) async fn assemble_runtime_tools(
                         descriptor.source_label(),
                         executor_name
                     ));
-                    tool_manifest.push(tool_manifest_item(
+                    manifest_slots[index] = Some(tool_manifest_item(
                         &descriptor.source_label(),
                         &descriptor.definition.name,
                         true,
@@ -1259,9 +1274,11 @@ pub(crate) async fn assemble_runtime_tools(
                     ));
                     continue;
                 }
-                tool_definitions.push(descriptor.definition.clone());
-                tool_manifest.push(cached_tool_to_manifest_item(&descriptor));
-                tools.push(executor);
+                if ptc_nested_tool_allowed(&descriptor.definition.name) {
+                    sibling_entries.push((descriptor.definition.clone(), executor.clone()));
+                }
+                manifest_slots[index] = Some(cached_tool_to_manifest_item(descriptor));
+                built_slots[index] = Some(executor);
             }
             Err(err) => {
                 runtime_log_warn(format!(
@@ -1269,7 +1286,7 @@ pub(crate) async fn assemble_runtime_tools(
                     descriptor.definition.name,
                     descriptor.source_label()
                 ));
-                tool_manifest.push(tool_manifest_item(
+                manifest_slots[index] = Some(tool_manifest_item(
                     &descriptor.source_label(),
                     &descriptor.definition.name,
                     true,
@@ -1279,10 +1296,83 @@ pub(crate) async fn assemble_runtime_tools(
             }
         }
     }
+    if let Some(index) = code_execution_slot {
+        let interpreter = match ptc_probe_handle {
+            Some(handle) => match handle.await {
+                Ok(result) => result,
+                Err(err) => Err(format!("Python 解释器探测任务失败：{err}")),
+            },
+            None => Err("缺少 Python 解释器探测任务".to_string()),
+        };
+        let siblings = Arc::new(PtcSiblingTable::from_entries(sibling_entries));
+        let ptc_build = PtcExecutorBuildInput {
+            interpreter,
+            siblings,
+        };
+        let descriptor = &resolved.attached[index];
+        let executor = build_builtin_runtime_tool_executor(
+            state,
+            selected_api,
+            agent,
+            memory_context.as_ref(),
+            tool_session_id,
+            &descriptor.definition.name,
+            Some(&ptc_build),
+        );
+        match executor {
+            Ok(executor) => {
+                let executor_name = executor.name();
+                if executor_name != descriptor.definition.name {
+                    runtime_log_warn(format!(
+                        "[工具] 单工具降级 工具={} 来源={} 原因=执行器名称不一致（执行器={}）",
+                        descriptor.definition.name,
+                        descriptor.source_label(),
+                        executor_name
+                    ));
+                    manifest_slots[index] = Some(tool_manifest_item(
+                        &descriptor.source_label(),
+                        &descriptor.definition.name,
+                        true,
+                        false,
+                        Some(format!("执行器名称不一致，已跳过：{executor_name}")),
+                    ));
+                } else {
+                    manifest_slots[index] = Some(cached_tool_to_manifest_item(descriptor));
+                    built_slots[index] = Some(executor);
+                }
+            }
+            Err(err) => {
+                runtime_log_warn(format!(
+                    "[工具] 单工具降级 工具={} 来源={} 原因={err}",
+                    descriptor.definition.name,
+                    descriptor.source_label()
+                ));
+                manifest_slots[index] = Some(tool_manifest_item(
+                    &descriptor.source_label(),
+                    &descriptor.definition.name,
+                    true,
+                    false,
+                    Some(format!("执行器不可用，已跳过：{err}")),
+                ));
+            }
+        }
+    }
+    let mut tools: Vec<Arc<dyn RuntimeToolDyn>> = Vec::new();
+    let mut tool_definitions = Vec::<ProviderToolDefinition>::new();
+    let mut tool_manifest = resolved.manifest;
+    for (index, descriptor) in resolved.attached.iter().enumerate() {
+        if let Some(executor) = built_slots[index].take() {
+            tool_definitions.push(descriptor.definition.clone());
+            tools.push(executor);
+        }
+        if let Some(item) = manifest_slots[index].take() {
+            tool_manifest.push(item);
+        }
+    }
     // 护航委托额外挂一个 advise 工具：建议以结构化参数回来，不再解析正文。
     if wheelchair_delegate_tool_session(state, tool_session_id) {
         tool_definitions.push(advise_provider_tool_definition());
-        tools.push(Box::new(BuiltinAdviseTool {}));
+        tools.push(Arc::new(BuiltinAdviseTool {}));
         tool_manifest.push(tool_manifest_item(
             "builtin",
             ADVISE_TOOL_NAME,
@@ -1305,11 +1395,23 @@ fn build_builtin_runtime_tool_executor(
     memory_context: Option<&MemoryAgentContext>,
     tool_session_id: &str,
     tool_name: &str,
-) -> Result<Box<dyn RuntimeToolDyn>, String> {
+    ptc_build: Option<&PtcExecutorBuildInput>,
+) -> Result<Arc<dyn RuntimeToolDyn>, String> {
     let state = state.clone();
     let memory_context = memory_context.cloned();
     let executor_agent_id = agent.id.trim().to_string();
     let tool: Box<dyn RuntimeToolDyn> = match tool_name {
+        "code_execution" => {
+            let ptc_build = ptc_build
+                .ok_or_else(|| "缺少 Python 执行器装配上下文".to_string())?;
+            let interpreter = ptc_build.interpreter.clone()?;
+            Box::new(BuiltinCodeExecutionTool {
+                app_state: state.clone(),
+                session_id: tool_session_id.to_string(),
+                interpreter,
+                siblings: ptc_build.siblings.clone(),
+            })
+        }
         "fetch" => Box::new(BuiltinFetchTool { app_state: state.clone() }),
         "websearch" => Box::new(BuiltinWebSearchTool {
             app_state: state.clone(),
@@ -1518,8 +1620,9 @@ fn build_builtin_runtime_tool_executor(
         }
         _ => return Err(format!("未知内置工具：{tool_name}")),
     };
+    let tool: Arc<dyn RuntimeToolDyn> = Arc::from(tool);
     if builtin_tool_requires_execution_reauthorization(tool_name) {
-        return Ok(Box::new(AuthorizationCheckedRuntimeTool {
+        return Ok(Arc::new(AuthorizationCheckedRuntimeTool {
             inner: tool,
             app_state: state,
             tool_name: tool_name.to_string(),
@@ -1536,7 +1639,7 @@ fn build_cached_mcp_runtime_tool_executor(
     executor_agent_id: &str,
     runtime_tool_name: &str,
     definition: &ProviderToolDefinition,
-) -> Result<Box<dyn RuntimeToolDyn>, String> {
+) -> Result<Arc<dyn RuntimeToolDyn>, String> {
     let server = load_server_by_id(state, server_id)?;
     if !server.enabled {
         return Err(format!("MCP 服务器当前未启用：{}", server.id));
@@ -1554,13 +1657,14 @@ fn build_cached_mcp_runtime_tool_executor(
         current_tool.description,
         input_schema,
     );
-    Ok(Box::new(CachedMcpRuntimeTool {
+    let cached: Arc<dyn RuntimeToolDyn> = Arc::new(CachedMcpRuntimeTool {
         app_state: state.clone(),
         server_id: server.id,
         executor_agent_id: executor_agent_id.to_string(),
         runtime_tool_name: runtime_tool_name.to_string(),
         definition: runtime_definition,
-    }))
+    });
+    Ok(cached)
 }
 
 /// 模型即将操作电脑（operate 工具）时，发送一条系统通知提醒用户。
@@ -2376,6 +2480,40 @@ mod tool_assembly_permission_tests {
                 "队伍工具必须显式登记为 SystemExempt：{name}"
             );
         }
+    }
+
+    #[test]
+    fn code_execution_tool_scope_should_follow_local_main_chat_only() {
+        for (kind, should_attach) in [
+            (CONVERSATION_KIND_CHAT, true),
+            (CONVERSATION_KIND_SIDE_CHAT, false),
+            (CONVERSATION_KIND_DELEGATE, false),
+            (CONVERSATION_KIND_REMOTE_IM_CONTACT, false),
+        ] {
+            let conversation = test_conversation_with_kind(kind);
+            let policy = RuntimeToolPolicy::from_conversation(Some(&conversation));
+            let reason = policy.tool_unavailable_reason("code_execution");
+            assert_eq!(
+                reason.is_none(),
+                should_attach,
+                "kind={kind} 挂载结论错误，reason={reason:?}"
+            );
+        }
+        let policy = RuntimeToolPolicy::from_conversation(None);
+        assert!(policy.tool_unavailable_reason("code_execution").is_some());
+    }
+
+    #[test]
+    fn code_execution_tool_should_be_registered_in_global_schema_cache() {
+        let state = AppState::new().expect("create state for code_execution schema coverage");
+        let names = build_global_tool_schema_cache(&state)
+            .into_iter()
+            .map(|tool| tool.definition.name)
+            .collect::<Vec<_>>();
+        assert!(
+            names.iter().any(|item| item == "code_execution"),
+            "code_execution 未进入全局工具 Schema 缓存，装配阶段将永远挂不上"
+        );
     }
 
     #[test]
