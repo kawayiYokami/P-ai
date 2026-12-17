@@ -342,6 +342,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       ...(options.config.sttApiConfigId ? { sttApiConfigId: options.config.sttApiConfigId } : {}),
       ...(options.config.sttAutoSend ? { sttAutoSend: true } : {}),
       terminalShellKind: String(options.config.terminalShellKind ?? ""),
+      pythonExecutorPath: String(options.config.pythonExecutorPath ?? ""),
       simpleSetupMode: false,
       shellWorkspaces: [...(options.config.shellWorkspaces || [])],
       // `cachedTools` is runtime-derived and should not be client-controlled on save.
@@ -490,6 +491,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       sttApiConfigId: options.config.sttApiConfigId,
       sttAutoSend: !!options.config.sttAutoSend,
       terminalShellKind: String(options.config.terminalShellKind ?? ""),
+      pythonExecutorPath: String(options.config.pythonExecutorPath ?? ""),
       simpleSetupMode: false,
       // 与 buildConfigPayload 同形：搜索改动同样要参与脏判定，否则改完直接切页会静默丢改动。
       searchEngines: (options.config.searchEngines || []).map((item) => ({

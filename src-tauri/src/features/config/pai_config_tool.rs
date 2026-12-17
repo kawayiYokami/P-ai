@@ -639,6 +639,7 @@ const APP_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "imageToVideoModelId", ty: "string | null", required: false, desc: "图生视频模型：`图像供应商::模型名`。" },
     FieldSpec { name: "sttAutoSend", ty: "boolean", required: false, desc: "转写完成后自动发送。" },
     FieldSpec { name: "terminalShellKind", ty: "string", required: false, desc: "终端 shell 类型。" },
+    FieldSpec { name: "pythonExecutorPath", ty: "string", required: false, desc: "Python 执行器路径；空串表示自动探测系统 Python（需 3.10+）。" },
     FieldSpec { name: "simpleSetupMode", ty: "boolean", required: false, desc: "是否精简设置模式。" },
     FieldSpec { name: "searchMode", ty: "object", required: false, desc: "搜索调度模式：{ \"mode\": \"auto\" } 或 { \"mode\": \"fixed\", \"engineId\": \"<搜索引擎id>\" }。" },
     FieldSpec { name: "shellWorkspaces", ty: "array<object>", required: false, desc: "工作区列表，元素：name / path / level。" },
@@ -1900,6 +1901,7 @@ mod tests {
             "imageToVideoModelId": "image-provider::video-model",
             "sttAutoSend": false,
             "terminalShellKind": "git-bash",
+            "pythonExecutorPath": "",
             "simpleSetupMode": false,
             "searchMode": { "mode": "auto" },
             "shellWorkspaces": [{

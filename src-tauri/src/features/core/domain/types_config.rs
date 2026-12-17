@@ -1368,6 +1368,9 @@ struct AppConfig {
     stt_auto_send: bool,
     #[serde(default = "default_terminal_shell_kind")]
     terminal_shell_kind: String,
+    /// Python 执行器路径：空串 = 自动探测系统 Python；非空 = 用户手填的 python.exe 路径。
+    #[serde(default)]
+    python_executor_path: String,
     #[serde(default = "default_simple_setup_mode")]
     simple_setup_mode: bool,
     #[serde(default)]
@@ -1426,6 +1429,7 @@ impl Default for AppConfig {
             image_to_video_model_id: None,
             stt_auto_send: false,
             terminal_shell_kind: default_terminal_shell_kind(),
+            python_executor_path: String::new(),
             simple_setup_mode: true,
             shell_workspaces: Vec::new(),
             mcp_servers: default_mcp_servers(),

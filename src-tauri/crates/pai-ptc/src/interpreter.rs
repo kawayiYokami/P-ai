@@ -10,6 +10,7 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 pub const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -296,6 +297,101 @@ pub fn is_windows_store_stub_path(path: &Path) -> bool {
     }
 }
 
+/// 进程级 Python 执行器探测缓存：只存一段 JSON 字符串，不挂任何公共状态结构。
+static PYTHON_EXECUTOR_CACHE: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+
+fn python_executor_cache() -> &'static Mutex<Option<String>> {
+    PYTHON_EXECUTOR_CACHE.get_or_init(|| Mutex::new(None))
+}
+
+/// 按配置路径（空串 = 自动探测）真跑一次探测，返回结果 JSON（不写缓存）。
+pub fn probe_python_executor_json(configured_path: &str) -> String {
+    let configured = configured_path.trim();
+    let (interpreter, probe) = if configured.is_empty() {
+        match find_system_python() {
+            Ok((interpreter, probe)) => (Some(interpreter), probe),
+            Err(reason) => (None, PythonProbe::unavailable(String::new(), reason)),
+        }
+    } else {
+        let probe = probe_python(Path::new(configured));
+        let interpreter = if probe.ok {
+            Some(PythonInterpreter::from_program(configured))
+        } else {
+            None
+        };
+        (interpreter, probe)
+    };
+    serde_json::json!({
+        "ok": probe.ok,
+        "program": interpreter
+            .as_ref()
+            .map(|item| item.program.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        "leadingArgs": interpreter
+            .as_ref()
+            .map(|item| item.leading_args.clone())
+            .unwrap_or_default(),
+        "version": probe.version,
+        "sysExecutable": probe.sys_executable,
+        "reason": probe.reason,
+    })
+    .to_string()
+}
+
+/// 把一次探测的 JSON 写进进程级缓存（保存成功或启动预热后调用）。
+pub fn cache_python_executor_json(json: &str) {
+    if let Ok(mut slot) = python_executor_cache().lock() {
+        *slot = Some(json.to_string());
+    }
+}
+
+/// 读缓存 JSON；未探测过时为 None。
+pub fn cached_python_executor_json() -> Option<String> {
+    python_executor_cache()
+        .lock()
+        .ok()
+        .and_then(|slot| slot.clone())
+}
+
+/// 从缓存 JSON 还原可启动的解释器。只读内存，不跑探测子进程。
+pub fn cached_python_interpreter() -> Result<PythonInterpreter, String> {
+    let raw =
+        cached_python_executor_json().ok_or_else(|| "Python 解释器尚未探测".to_string())?;
+    let value: serde_json::Value =
+        serde_json::from_str(&raw).map_err(|err| format!("Python 解释器缓存解析失败：{err}"))?;
+    if value.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(value
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .filter(|reason| !reason.trim().is_empty())
+            .unwrap_or("未找到可用的 Python 解释器（需 Python 3.10+）")
+            .to_string());
+    }
+    let program = value
+        .get("program")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    if program.is_empty() {
+        return Err("Python 解释器缓存缺少程序路径".to_string());
+    }
+    let leading_args = value
+        .get("leadingArgs")
+        .and_then(serde_json::Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str().map(ToString::to_string))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    Ok(PythonInterpreter {
+        program: PathBuf::from(program),
+        leading_args,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -324,5 +420,65 @@ mod tests {
     fn windows_store_stub_path_should_be_recognized() {
         let path = Path::new(r"C:\Users\tester\AppData\Local\Microsoft\WindowsApps\python.exe");
         assert!(is_windows_store_stub_path(path));
+    }
+
+    #[test]
+    fn probe_json_for_missing_manual_path_should_report_unavailable() {
+        let json = probe_python_executor_json("definitely-not-a-real-python-executable-xyz");
+        let value: serde_json::Value = serde_json::from_str(&json).expect("探测结果应为 JSON");
+        assert_eq!(value.get("ok").and_then(serde_json::Value::as_bool), Some(false));
+        assert!(!value
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .trim()
+            .is_empty());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn probe_json_should_reject_windows_store_stub() {
+        let json = probe_python_executor_json(
+            r"C:\Users\tester\AppData\Local\Microsoft\WindowsApps\python.exe",
+        );
+        let value: serde_json::Value = serde_json::from_str(&json).expect("探测结果应为 JSON");
+        assert_eq!(value.get("ok").and_then(serde_json::Value::as_bool), Some(false));
+        assert!(value
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .contains("占位程序"));
+    }
+
+    #[test]
+    fn cached_interpreter_should_roundtrip_ok_and_unavailable_json() {
+        cache_python_executor_json(
+            &serde_json::json!({
+                "ok": true,
+                "program": "C:/fake/python.exe",
+                "leadingArgs": ["-3"],
+                "version": "3.12",
+                "sysExecutable": "C:/fake/python.exe",
+                "reason": ""
+            })
+            .to_string(),
+        );
+        let interpreter = cached_python_interpreter().expect("缓存应可还原解释器");
+        assert_eq!(interpreter.program, PathBuf::from("C:/fake/python.exe"));
+        assert_eq!(interpreter.leading_args, vec!["-3".to_string()]);
+
+        cache_python_executor_json(
+            &serde_json::json!({
+                "ok": false,
+                "program": "",
+                "leadingArgs": [],
+                "version": "",
+                "sysExecutable": "",
+                "reason": "未找到可用的 Python 解释器"
+            })
+            .to_string(),
+        );
+        let err = cached_python_interpreter().expect_err("不可用缓存应返回错误");
+        assert!(err.contains("未找到可用的 Python 解释器"), "err={err}");
     }
 }

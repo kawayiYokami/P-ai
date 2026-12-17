@@ -1220,8 +1220,6 @@ pub(crate) async fn assemble_runtime_tools(
         .attached
         .iter()
         .position(|descriptor| descriptor.definition.name == CODE_EXECUTION_TOOL_NAME);
-    let ptc_probe_handle = code_execution_slot
-        .map(|_| tokio::task::spawn_blocking(pai_ptc::interpreter::detect_system_python_interpreter));
     let mut built_slots: Vec<Option<Arc<dyn RuntimeToolDyn>>> =
         (0..resolved.attached.len()).map(|_| None).collect();
     let mut manifest_slots: Vec<Option<Value>> =
@@ -1297,13 +1295,7 @@ pub(crate) async fn assemble_runtime_tools(
         }
     }
     if let Some(index) = code_execution_slot {
-        let interpreter = match ptc_probe_handle {
-            Some(handle) => match handle.await {
-                Ok(result) => result,
-                Err(err) => Err(format!("Python 解释器探测任务失败：{err}")),
-            },
-            None => Err("缺少 Python 解释器探测任务".to_string()),
-        };
+        let interpreter = pai_ptc::interpreter::cached_python_interpreter();
         let siblings = Arc::new(PtcSiblingTable::from_entries(sibling_entries));
         let ptc_build = PtcExecutorBuildInput {
             interpreter,

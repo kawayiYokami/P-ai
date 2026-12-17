@@ -49,6 +49,7 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
     sttApiConfigId: undefined,
     sttAutoSend: false,
     terminalShellKind: "auto",
+    pythonExecutorPath: "",
     shellWorkspaces: [],
     mcpServers: [],
     remoteImChannels: [],

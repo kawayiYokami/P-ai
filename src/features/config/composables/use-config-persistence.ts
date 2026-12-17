@@ -295,6 +295,7 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
     options.config.sttApiConfigId = cfg.sttApiConfigId ?? undefined;
     options.config.sttAutoSend = !!cfg.sttAutoSend;
     options.config.terminalShellKind = String((cfg as AppConfig).terminalShellKind ?? "");
+    options.config.pythonExecutorPath = String((cfg as Partial<AppConfig>).pythonExecutorPath ?? "");
     options.config.simpleSetupMode = false;
     options.config.shellWorkspaces = Array.isArray(cfg.shellWorkspaces)
       ? cfg.shellWorkspaces
@@ -559,6 +560,7 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       options.config.sttApiConfigId = saved.sttApiConfigId ?? undefined;
       options.config.sttAutoSend = !!saved.sttAutoSend;
       options.config.terminalShellKind = String((saved as AppConfig).terminalShellKind ?? "");
+      options.config.pythonExecutorPath = String((saved as Partial<AppConfig>).pythonExecutorPath ?? "");
       options.config.shellWorkspaces = Array.isArray(saved.shellWorkspaces)
         ? saved.shellWorkspaces
             .map((v) => ({

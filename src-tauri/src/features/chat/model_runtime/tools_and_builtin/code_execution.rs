@@ -442,4 +442,28 @@ mod code_execution_tests {
         assert!(full_text.contains(&"x".repeat(1000)), "落盘文件应保存完整输出");
         let _ = std::fs::remove_dir_all(&workspace_path);
     }
+
+    #[tokio::test]
+    async fn builtin_code_execution_should_return_utf8_chinese_output() {
+        let Ok(interpreter) = pai_ptc::interpreter::detect_system_python_interpreter() else {
+            return;
+        };
+        let state = crate::tests::test_chat_runtime_state();
+        let tool = BuiltinCodeExecutionTool {
+            app_state: state.clone(),
+            session_id: "code-execution-test-session".to_string(),
+            interpreter,
+            siblings: Arc::new(PtcSiblingTable::from_entries(Vec::new())),
+        };
+        let value = tool
+            .call_typed(CodeExecutionArgs {
+                code: "print(\"你好\")".to_string(),
+                description: None,
+            })
+            .await
+            .expect("中文输出脚本应成功返回");
+        let output = value.as_str().expect("输出应为字符串");
+        assert!(output.contains("你好"), "中文输出应保持 UTF-8 不乱码：{output}");
+        let _ = std::fs::remove_dir_all(&state.llm_workspace_path);
+    }
 }

@@ -40,6 +40,7 @@ function createConfig(): AppConfig {
     sttApiConfigId: undefined,
     sttAutoSend: false,
     terminalShellKind: "auto",
+    pythonExecutorPath: "",
     shellWorkspaces: [],
     mcpServers: [],
     remoteImChannels: [],

@@ -417,6 +417,7 @@ export type AppConfig = {
   sttApiConfigId?: string;
   sttAutoSend?: boolean;
   terminalShellKind?: string;
+  pythonExecutorPath?: string;
   simpleSetupMode?: boolean;
   shellWorkspaces: ShellWorkspace[];
   mcpServers: McpServerConfig[];

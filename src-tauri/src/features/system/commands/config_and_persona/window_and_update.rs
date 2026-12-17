@@ -709,6 +709,27 @@ fn config_for_transport(mut config: AppConfig) -> AppConfig {
     config
 }
 
+/// Python 执行器：保存前真跑一次探测。手填路径不可用时返回 Err（不写盘、不动缓存）；
+/// 自动探测不可用允许保存，并把结果写进进程级静态缓存供工具装配读取。
+fn validate_python_executor_for_save(configured_path: &str) -> Result<(), String> {
+    let configured = configured_path.trim();
+    let probe_json = pai_ptc::interpreter::probe_python_executor_json(configured);
+    let probe: serde_json::Value = serde_json::from_str(&probe_json)
+        .map_err(|err| format!("Python 执行器探测结果解析失败：{err}"))?;
+    if !configured.is_empty()
+        && probe.get("ok").and_then(serde_json::Value::as_bool) != Some(true)
+    {
+        let reason = probe
+            .get("reason")
+            .and_then(serde_json::Value::as_str)
+            .filter(|value| !value.trim().is_empty())
+            .unwrap_or("Python 执行器不可用");
+        return Err(format!("Python 执行器不可用：{reason}"));
+    }
+    pai_ptc::interpreter::cache_python_executor_json(&probe_json);
+    Ok(())
+}
+
 fn save_config_inner(
     config: AppConfig,
     app: &AppHandle,
@@ -720,6 +741,7 @@ fn save_config_inner(
     }
     let mut config = config;
     normalize_app_config(&mut config);
+    validate_python_executor_for_save(&config.python_executor_path)?;
     remote_im_migrate_channel_private_states(&state, &mut config)?;
     let _ = ensure_default_shell_workspace_in_config(&mut config, &state);
     set_record_hotkey_probe_background_wake_enabled(config.record_background_wake_enabled);
@@ -870,4 +892,26 @@ fn request_format_from_genai_adapter(kind: genai::adapter::AdapterKind) -> Optio
         // BedrockSigv4(feature-gated) —— 均返回 None，仅候选展示。
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod python_executor_save_tests {
+    use super::*;
+
+    #[test]
+    fn save_validation_should_reject_missing_manual_python_path() {
+        let err = validate_python_executor_for_save("definitely-not-a-real-python-executable-xyz")
+            .expect_err("不存在的手填路径应拒绝保存");
+        assert!(err.starts_with("Python 执行器不可用："), "err={err}");
+    }
+
+    #[test]
+    fn save_validation_should_accept_existing_system_python_when_manual() {
+        let probe = pai_ptc::interpreter::detect_system_python();
+        if !probe.ok {
+            return;
+        }
+        validate_python_executor_for_save(&probe.sys_executable).expect("系统 Python 路径应通过校验");
+        assert!(pai_ptc::interpreter::cached_python_interpreter().is_ok());
+    }
 }

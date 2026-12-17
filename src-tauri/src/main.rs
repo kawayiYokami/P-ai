@@ -1403,6 +1403,15 @@ fn main() {
             hide_on_close(&app_handle);
             // 已开启自启时按当前可执行文件路径刷新注册项，便携版挪目录后自愈
             refresh_autostart_target(&app_handle);
+            // Python 执行器探测缓存：启动时后台预热一次，工具装配只读缓存、不再跑探测子进程。
+            let python_probe_state = app_handle.state::<AppState>().inner().clone();
+            tauri::async_runtime::spawn_blocking(move || {
+                let configured = state_read_config_cached(&python_probe_state)
+                    .map(|config| config.python_executor_path)
+                    .unwrap_or_default();
+                let json = pai_ptc::interpreter::probe_python_executor_json(&configured);
+                pai_ptc::interpreter::cache_python_executor_json(&json);
+            });
             let startup_window_label = match state_read_config_cached(app_state.inner()) {
                 Ok(mut config) => {
                     normalize_app_config(&mut config);

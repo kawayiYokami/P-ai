@@ -56,6 +56,7 @@ export const CONFIG_BOOTSTRAP_SYNC_FIELDS = [
   "sttApiConfigId",
   "sttAutoSend",
   "terminalShellKind",
+  "pythonExecutorPath",
   "simpleSetupMode",
   "shellWorkspaces",
   "mcpServers",
@@ -204,6 +205,7 @@ export function applyConfigBootstrapUpdate(bindings: {
   if ("sttApiConfigId" in payload) bindings.config.sttApiConfigId = payload.sttApiConfigId as string | undefined;
   if ("sttAutoSend" in payload) bindings.config.sttAutoSend = !!payload.sttAutoSend;
   if ("terminalShellKind" in payload) bindings.config.terminalShellKind = String(payload.terminalShellKind ?? "");
+  if ("pythonExecutorPath" in payload) bindings.config.pythonExecutorPath = String(payload.pythonExecutorPath ?? "");
   if ("simpleSetupMode" in payload) bindings.config.simpleSetupMode = !!payload.simpleSetupMode;
   if ("shellWorkspaces" in payload) {
     bindings.config.shellWorkspaces = Array.isArray(payload.shellWorkspaces)

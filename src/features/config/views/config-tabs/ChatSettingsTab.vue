@@ -155,6 +155,21 @@
       </div>
     </template>
 
+    <template #row-python-executor>
+      <ConfigRowField
+        :label="t('config.chatSettings.pythonExecutorTitle')"
+        :hint="t('config.chatSettings.pythonExecutorHint')"
+      >
+        <input
+          class="input input-bordered input-sm w-full"
+          type="text"
+          :value="props.config.pythonExecutorPath || ''"
+          :placeholder="t('config.chatSettings.pythonExecutorPlaceholder')"
+          @input="onPythonExecutorInput"
+        />
+      </ConfigRowField>
+    </template>
+
     <template #row-assistant-space-dir>
       <div class="grid min-w-0 gap-2">
         <div class="text-sm">{{ t("config.chatSettings.assistantSpaceDirTitle") }}</div>
@@ -532,6 +547,11 @@ async function onTerminalShellKindChange(event: Event) {
   }
 }
 
+function onPythonExecutorInput(event: Event) {
+  const target = event.target as HTMLInputElement | null;
+  props.config.pythonExecutorPath = String(target?.value ?? "");
+}
+
 // 开机自启：桌面宿主专属能力，状态以系统注册项为准，不落配置
 const canAutostart = canUseTransportAutostart();
 const autostartEnabled = ref(false);
@@ -625,6 +645,7 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
     title: t("config.chatSettings.execTerminalTitle"),
     rows: [
       { key: "exec-terminal", items: [] },
+      { key: "python-executor", items: [] },
       { key: "assistant-space-dir", items: [] },
     ],
   },
