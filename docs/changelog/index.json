@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-16T23:59:09.574Z",
-  "latestVersion": "v1.1.1",
+  "generatedAt": "2026-12-17T12:00:54.795Z",
+  "latestVersion": "v1.1.2",
   "releases": [
+    {
+      "version": "v1.1.2",
+      "path": "docs/changelog/releases/v1.1.2.md",
+      "summary": "修复进行中的目标只显示「进行中」徽标和按钮、看不到目标正文的问题；现在模式菜单展开后能完整查看正文，并可直接在菜单内编辑或退出，按钮尺寸也恢复到正常大小。"
+    },
     {
       "version": "v1.1.1",
       "path": "docs/changelog/releases/v1.1.1.md",
