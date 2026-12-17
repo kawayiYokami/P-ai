@@ -2,13 +2,15 @@
 // 需要调用本会话已装配工具时经 NDJSON RPC 回宿主执行。
 
 use pai_ptc::interpreter::PythonInterpreter;
-use pai_ptc::session::{PtcRequest, PtcSession, ToolCallOutcome, ToolDispatcher};
+use pai_ptc::session::{
+    PtcExecutionControl, PtcRequest, PtcSession, ToolCallOutcome, ToolDispatcher,
+};
 use pai_ptc::PtcTool;
 
 const CODE_EXECUTION_TOOL_NAME: &str = "code_execution";
 const CODE_EXECUTION_DEFAULT_SUMMARY: &str = "执行 Python 脚本";
-const CODE_EXECUTION_NESTED_TOOL_TIMEOUT: std::time::Duration =
-    std::time::Duration::from_secs(300);
+const CODE_EXECUTION_TIMEOUT: std::time::Duration = pai_ptc::session::PTC_DEFAULT_TIMEOUT;
+const CODE_EXECUTION_NESTED_TOOL_TIMEOUT: std::time::Duration = CODE_EXECUTION_TIMEOUT;
 
 /// 禁止在 Python 脚本里嵌套调用的工具名：会话控制/交互、独占桌面、多模态与外发。
 const PTC_EXCLUDED_TOOL_NAMES: &[&str] = &[
@@ -198,6 +200,10 @@ impl RuntimeValueTool for BuiltinCodeExecutionTool {
     type Args = CodeExecutionArgs;
     type Error = ToolInvokeError;
 
+    fn timeout_override(_args_json: &str) -> Option<std::time::Duration> {
+        Some(CODE_EXECUTION_TIMEOUT)
+    }
+
     fn call_typed(&self, args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
         Box::pin(async move {
             let args_payload = serde_json::to_string(&args).unwrap_or_default();
@@ -220,12 +226,17 @@ impl RuntimeValueTool for BuiltinCodeExecutionTool {
                 tools: self.siblings.ptc_tools.clone(),
             };
             let killer = current_exec_tool_killer();
-            let result = PtcSession::run(
+            let control = PtcExecutionControl {
+                timeout: CODE_EXECUTION_TIMEOUT,
+                cancellation: current_exec_cancellation_token(),
+            };
+            let result = PtcSession::run_with_control(
                 &self.interpreter,
                 &request,
                 Some(cwd.as_path()),
                 &dispatcher,
                 killer,
+                control,
             )
             .await
             .map(|output| serde_json::Value::String(output.text))
@@ -351,6 +362,16 @@ mod code_execution_tests {
         }
     }
 
+    #[test]
+    fn code_execution_timeout_override_should_be_300_seconds() {
+        assert_eq!(CODE_EXECUTION_TIMEOUT.as_secs(), 300);
+        assert_eq!(CODE_EXECUTION_NESTED_TOOL_TIMEOUT, CODE_EXECUTION_TIMEOUT);
+        assert_eq!(
+            <BuiltinCodeExecutionTool as RuntimeValueTool>::timeout_override("{}"),
+            Some(CODE_EXECUTION_TIMEOUT)
+        );
+    }
+
     #[tokio::test]
     async fn builtin_code_execution_should_run_python_call_sibling_tool() {
         let Ok(interpreter) = pai_ptc::interpreter::detect_system_python_interpreter() else {
@@ -378,5 +399,47 @@ mod code_execution_tests {
         let text = value.as_str().expect("输出应为字符串");
         assert!(text.contains("hi"), "text={text}");
         assert!(text.contains("read:C:/a.txt"), "text={text}");
+    }
+
+    #[tokio::test]
+    async fn builtin_code_execution_large_output_should_be_projected_to_file() {
+        let Ok(interpreter) = pai_ptc::interpreter::detect_system_python_interpreter() else {
+            return;
+        };
+        let state = crate::tests::test_chat_runtime_state();
+        let workspace_path = state.llm_workspace_path.clone();
+        let tool = BuiltinCodeExecutionTool {
+            app_state: state.clone(),
+            session_id: "code-execution-test-session".to_string(),
+            interpreter,
+            siblings: Arc::new(PtcSiblingTable::from_entries(Vec::new())),
+        };
+        let value = tool
+            .call_typed(CodeExecutionArgs {
+                code: "print(\"x\" * 60000)".to_string(),
+                description: None,
+            })
+            .await
+            .expect("大输出脚本应成功返回");
+        let output = value.as_str().expect("输出应为字符串");
+        assert!(output.len() > 48_000, "output_len={}", output.len());
+
+        let result = ProviderToolResult::text(output.to_string());
+        let projected =
+            project_provider_tool_result(Some(&state), CODE_EXECUTION_TOOL_NAME, &result);
+        assert!(projected.metadata.truncated, "超过投影预算应标记截断");
+        assert!(
+            projected.text.contains("Full output saved to:"),
+            "投影结果应带完整输出落盘提示"
+        );
+        let output_dir = workspace_path.join("tool-output");
+        let entries = std::fs::read_dir(&output_dir)
+            .expect("应生成 tool-output 目录")
+            .flatten()
+            .collect::<Vec<_>>();
+        assert_eq!(entries.len(), 1, "应落盘一个完整输出文件");
+        let full_text = std::fs::read_to_string(entries[0].path()).expect("读取完整输出");
+        assert!(full_text.contains(&"x".repeat(1000)), "落盘文件应保存完整输出");
+        let _ = std::fs::remove_dir_all(&workspace_path);
     }
 }

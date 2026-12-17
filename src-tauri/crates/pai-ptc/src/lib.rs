@@ -56,6 +56,10 @@ pub enum PtcError {
     Spawn(String),
     /// 子进程非零退出且没有收到 `error` 事件（语法错误、崩溃等）。
     ProcessExited { code: Option<i32>, stderr: String },
+    /// 执行总超时：宿主已终止整棵进程树。
+    TimedOut { timeout_ms: u64 },
+    /// 用户停止：宿主已终止整棵进程树。
+    Cancelled,
     /// 临时脚本文件或管道读写出错。
     Io(String),
 }
@@ -89,6 +93,15 @@ impl std::fmt::Display for PtcError {
                     )
                 }
             }
+            Self::TimedOut { timeout_ms } => {
+                let seconds = *timeout_ms as f64 / 1000.0;
+                write!(
+                    formatter,
+                    "Python 执行超时：已运行 {seconds:.1} 秒（上限 {} 毫秒），进程树已终止",
+                    timeout_ms
+                )
+            }
+            Self::Cancelled => write!(formatter, "Python 执行已取消，进程树已终止"),
             Self::Io(detail) => write!(formatter, "PTC 运行失败：{detail}"),
         }
     }

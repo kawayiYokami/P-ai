@@ -20,6 +20,8 @@ pub enum HostToPython {
         content: String,
         is_error: bool,
     },
+    /// 宿主请求中止当前脚本：Python 侧取消用户协程并正常退出，不输出 error/traceback。
+    Abort,
 }
 
 /// Python → 宿主事件（解析一行 stdout 的结果）。
@@ -155,6 +157,14 @@ mod tests {
         assert_eq!(parsed["id"], 7);
         assert_eq!(parsed["content"], "hello");
         assert_eq!(parsed["is_error"], true);
+    }
+
+    #[test]
+    fn protocol_should_encode_host_abort_line() {
+        let line = encode_host_line(&HostToPython::Abort).expect("encode abort message");
+        assert!(line.ends_with('\n'));
+        let parsed: Value = serde_json::from_str(line.trim()).expect("valid json line");
+        assert_eq!(parsed["type"], "abort");
     }
 
     #[test]

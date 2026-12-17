@@ -23,9 +23,13 @@ class RpcClient:
         self._pending = {}
         self._loop = None
         self._reader_started = False
+        self._aborted = False
+        self._abort_event = None
 
     async def start_reader(self):
         self._loop = asyncio.get_running_loop()
+        if self._abort_event is None:
+            self._abort_event = asyncio.Event()
         if self._reader_started:
             return
         self._reader_started = True
@@ -35,6 +39,13 @@ class RpcClient:
             daemon=True,
         )
         thread.start()
+
+    async def wait_abort(self):
+        if self._abort_event is None:
+            self._abort_event = asyncio.Event()
+        if self._aborted:
+            return
+        await self._abort_event.wait()
 
     def _stdin_reader(self):
         # 用 os.read 原始字节读，不碰 sys.stdin.buffer 的锁：Python 3.13 解释器收尾时
@@ -71,6 +82,12 @@ class RpcClient:
 
     def _handle_message(self, message):
         if not isinstance(message, dict):
+            return
+        if message.get("type") == "abort":
+            self._aborted = True
+            if self._abort_event is not None:
+                self._abort_event.set()
+            self._fail_pending("Python 执行已取消")
             return
         call_id = message.get("id")
         future = self._pending.pop(call_id, None)

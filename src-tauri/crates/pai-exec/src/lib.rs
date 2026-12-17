@@ -247,32 +247,48 @@ pub(crate) trait ProcessTree: Send {
 /// 与 [`run`] 的区别：`run` 会接管 stdio 并在命令结束时收齐输出；需要双向管道
 /// （NDJSON 协议驱动的长驻子进程）时用 [`spawn_tree_process`]。
 /// 取消/超时路径先调 [`TreeProcess::terminate`]，正常结束调 [`TreeProcess::release`]；
-/// `Drop` 也会兜底 `release`。
+/// 未显式 `release` 就被丢弃时，`Drop` 会兜底 `terminate` + `release` 清掉整棵树。
 pub struct TreeProcess {
     pub child: tokio::process::Child,
     tree: Box<dyn ProcessTree>,
+    released: bool,
 }
 
 impl TreeProcess {
     /// 强杀整棵进程树（超时或取消路径用）。
     pub fn terminate(&mut self) {
+        if self.released {
+            return;
+        }
         self.tree.terminate();
     }
 
     /// 先礼后兵的第一步：让认信号的进程自己收尾。返回 `false` 表示该平台只能硬杀。
     pub fn terminate_gracefully(&mut self) -> bool {
+        if self.released {
+            return false;
+        }
         self.tree.terminate_gracefully()
     }
 
     /// 正常结束后的收尾：释放作业对象或摘除进程组登记，让残余后代被一起带走。
     pub fn release(&mut self) {
+        if self.released {
+            return;
+        }
         self.tree.release();
+        self.released = true;
     }
 }
 
 impl Drop for TreeProcess {
     fn drop(&mut self) {
-        self.tree.release();
+        // 正常路径会先调 `release()`；没走正常路径（future 被丢弃/panic）时
+        // 必须连后代一起杀，不能只让 `kill_on_drop` 杀直接子进程。
+        if !self.released {
+            self.tree.terminate();
+            self.tree.release();
+        }
     }
 }
 
@@ -291,6 +307,7 @@ pub fn spawn_tree_process(
     Ok(TreeProcess {
         child,
         tree: Box::new(tree),
+        released: false,
     })
 }
 
