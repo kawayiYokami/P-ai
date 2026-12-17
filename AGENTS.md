@@ -50,8 +50,10 @@ pnpm dev                                            # 仅前端
 # 检查与测试
 pnpm typecheck                                      # 前端类型检查
 CARGO_TARGET_DIR=src-tauri/target-tests cargo check --manifest-path src-tauri/Cargo.toml
+CARGO_TARGET_DIR=src-tauri/target-tests cargo check --manifest-path src-tauri/Cargo.toml --tests
 pnpm test                                           # 前端 vitest
-CARGO_TARGET_DIR=src-tauri/target-tests cargo test --manifest-path src-tauri/Cargo.toml <单测名或过滤词>
+CARGO_TARGET_DIR=src-tauri/target-tests cargo nextest run --manifest-path src-tauri/Cargo.toml <单测名或过滤词>
+# nextest 不运行 doctest，需跑 doctest 时仍用 cargo test --doc
 pnpm smoke                                          # Windows 集成冒烟测试（PowerShell）
 
 # 缓存清理（禁止手删 target-* 目录）
@@ -179,7 +181,7 @@ pnpm publish:vscode-sidebar
 
 ## 验证与日志
 
-**T1. 开发阶段只运行与本次改动直接相关的最小测试（`cargo test` 每次只传一个过滤名）；仅在最终提交前执行全量 typecheck / `cargo check` / 相关测试，存在失败禁止提交。**
+**T1. 开发阶段先运行 `cargo check --tests`；只有确实需要执行测试时，才运行 `cargo nextest run` 并只传一个过滤名（nextest 不运行 doctest，`--doc` 仍用 `cargo test`）；仅在最终提交前执行全量 typecheck / `cargo check` / 相关测试，存在失败禁止提交。**
 理由：控制单轮迭代反馈耗时，同时保证主干零破损。
 
 **T2. 禁止在代码、配置、测试、日志中硬编码本机绝对路径（如 `C:\...`、`/Users/...`），统一使用相对仓库根路径或运行时推导路径；不默认执行全仓 `cargo fmt`。**
