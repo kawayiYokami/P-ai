@@ -3498,7 +3498,6 @@
     "level": "级别",
     "module": "模块",
     "all": "全部",
-    "visibleCount": "显示 {visible} / {total}",
     "loading": "正在加载运行日志...",
     "empty": "暂无日志",
     "noCopyableLogs": "当前没有可复制的日志",

@@ -3498,7 +3498,6 @@
     "level": "級別",
     "module": "模組",
     "all": "全部",
-    "visibleCount": "顯示 {visible} / {total}",
     "loading": "正在載入執行日誌...",
     "empty": "暫無日誌",
     "noCopyableLogs": "目前沒有可複製的日誌",

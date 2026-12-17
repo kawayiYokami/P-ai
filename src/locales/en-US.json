@@ -3498,7 +3498,6 @@
     "level": "Level",
     "module": "Module",
     "all": "All",
-    "visibleCount": "Showing {visible} / {total}",
     "loading": "Loading runtime logs...",
     "empty": "No logs",
     "noCopyableLogs": "There are no logs to copy",
