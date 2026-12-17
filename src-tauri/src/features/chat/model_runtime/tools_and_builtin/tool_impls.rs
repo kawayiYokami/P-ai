@@ -2016,7 +2016,7 @@ impl RuntimeToolMetadata for BuiltinSubmitDiscussionTool {
             serde_json::json!({
               "type": "object",
               "properties": {
-                "conclusion": { "type": "string", "description": "结论正文，必填：结论句打头，后面放依据与未验证项。正例：\"建议保留普通队列，提醒消息只落历史不激活，因为全队只剩提醒时空转不起调度。未验证：空闲会话下解除留中能否自启流程。\"；反例：\"\"（空结论会被拒）。" },
+                "conclusion": { "type": "string", "description": "结论正文，必填：结论句打头，后面放依据与未验证项。正例：\"建议保留普通队列，提醒消息只落历史不激活，因为全队只剩提醒时空转不起调度。未验证：空闲会话下解除挂起能否自启流程。\"；反例：\"\"（空结论会被拒）。" },
                 "issue_numbers": { "type": "array", "items": { "type": "integer" }, "description": "可选：这次讨论实际围绕的议题编号，只填主会话看板上确实存在的编号；没有关联议题就留空，不要编造编号（不存在的编号会被整单拒绝）。正例：[5, 7]；反例：[\"#5\"]（字符串带 # 不是编号）。" }
               },
               "required": ["conclusion"],

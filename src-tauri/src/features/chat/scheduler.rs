@@ -121,7 +121,7 @@ pub(crate) struct ChatPendingEvent {
     /// 队列模式
     #[serde(default = "default_chat_queue_mode")]
     pub queue_mode: ChatQueueMode,
-    /// 是否留中（认领跳过，不计入「待处理」判空；落盘例外见 sync_active_dispatch）
+    /// 是否挂起（认领跳过，不计入「待处理」判空；落盘例外见 sync_active_dispatch）
     #[serde(default)]
     pub held: bool,
     /// 要写入的消息集合
@@ -644,7 +644,7 @@ fn claim_queued_conversation_batches(
     for (conversation_id, _) in eligible.into_iter().take(available_slots) {
         let slot = conversation_slot_mut(&mut slots, &conversation_id);
         // 出队发生在打断之后：这条消息是用户在停止之后仍然要发的，照常认领。
-        // 留中跳过：取第一个非留中事件按位置移除，留中原位不动。
+        // 挂起跳过：取第一个非挂起事件按位置移除，挂起原位不动。
         let Some(pos) = slot.pending_queue.iter().position(|event| !event.held) else {
             continue;
         };

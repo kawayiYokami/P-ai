@@ -2,7 +2,7 @@
   <!-- 输入面板独立底座：直接套双层卡，底卡包面卡永远两层，队列为露头、输入为面卡，手机桌面共用单布局 -->
   <DoubleDeckCard :extra-visible="hasExtra" :is-rounded="!!isRounded" :bg="dockBg">
     <template #extra>
-      <!-- 留中被后端拒绝时原文摊在队列上方一行：一次点击一条，不弹窗；下次 setHeld 时清掉 -->
+      <!-- 挂起被后端拒绝时原文摊在队列上方一行：一次点击一条，不弹窗；下次 setHeld 时清掉 -->
       <div
         v-if="heldActionError"
         class="mx-2 mt-1 rounded bg-error/10 px-2 py-1 text-xs text-error"
@@ -51,7 +51,7 @@ const props = withDefaults(defineProps<{
   dockBg?: "base-100" | "base-200" | "base-300" | "chat-surface";
   /** 外部智能体会话：队列上的撤回与引导都不适用 */
   queueReorderDisabled?: boolean;
-  /** 留中被后端拒绝的原文：非空时在队列上方显示一行 */
+  /** 挂起被后端拒绝的原文：非空时在队列上方显示一行 */
   heldActionError?: string;
 }>(), {
   queueEvents: () => [],

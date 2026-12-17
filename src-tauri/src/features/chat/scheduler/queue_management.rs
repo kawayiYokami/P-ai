@@ -231,7 +231,7 @@ pub(crate) fn mark_queue_event_guided(
     mark_queue_event_guided_with_log(state, event_id, true)
 }
 
-/// 事件是否算「待处理工作」：留中事件不算，它只是留在队列里等用户放行。
+/// 事件是否算「待处理工作」：挂起事件不算，它只是留在队列里等用户放行。
 fn queue_event_is_pending_work(event: &ChatPendingEvent) -> bool {
     !event.held
 }
@@ -775,8 +775,8 @@ fn tool_loop_should_close_for_guided_queue(
 ///
 /// 调用方只管改内存、报一个会话 id，不拼 JSON、不碰表、不等磁盘。判据是
 /// 「正在跑」或「还有排队」——两者都不成立才删行。
-/// 例外：这里故意用原始判空而非「非留中」判空——只剩留中时队列行仍须落盘，
-/// 否则重启会丢掉留中条目（留中不算待处理，但仍是待用户放行的排队行）。
+/// 例外：这里故意用原始判空而非「非挂起」判空——只剩挂起时队列行仍须落盘，
+/// 否则重启会丢掉挂起条目（挂起不算待处理，但仍是待用户放行的排队行）。
 /// 只在进调度与队列变动时调用；
 /// 执行过程（流式、工具、整理上下文）一律不碰。
 fn sync_active_dispatch(state: &AppState, conversation_id: &str) {
