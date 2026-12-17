@@ -82,7 +82,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import type { ToolReviewItemDetail, ToolReviewItemSummary } from "../composables/use-chat-tool-review";
@@ -223,15 +223,27 @@ function handleGlobalEscape(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => {
+// 右键菜单按需挂全局监听：每张卡常驻 window 监听会随卡片数量线性增长，
+// 菜单关闭即摘除，卸载时兜底清理。
+function attachContextMenuListeners() {
   window.addEventListener("pointerdown", handleGlobalPointerDown);
   window.addEventListener("keydown", handleGlobalEscape);
-});
+}
 
-onBeforeUnmount(() => {
+function detachContextMenuListeners() {
   window.removeEventListener("pointerdown", handleGlobalPointerDown);
   window.removeEventListener("keydown", handleGlobalEscape);
+}
+
+watch(contextMenuOpen, (open) => {
+  if (open) {
+    attachContextMenuListeners();
+  } else {
+    detachContextMenuListeners();
+  }
 });
+
+onBeforeUnmount(detachContextMenuListeners);
 
 function patchFileName() {
   const paths = Array.isArray(props.item.affectedPaths) ? props.item.affectedPaths : [];
