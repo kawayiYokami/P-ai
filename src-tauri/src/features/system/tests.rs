@@ -1291,30 +1291,14 @@
         let with_avatar_id = format!("agent-save-existing-{}", Uuid::new_v4());
         let without_avatar_id = format!("agent-save-missing-{}", Uuid::new_v4());
         let make_agent = |id: &str, avatar: Option<String>, is_built_in_user: bool| AgentProfile {
-            short_id: None,
             id: id.to_string(),
             name: id.to_string(),
             system_prompt: "我是设定".to_string(),
             created_at: "2026-04-15T00:00:00Z".to_string(),
             updated_at: "2026-04-15T00:00:00Z".to_string(),
             avatar_path: avatar,
-            avatar_updated_at: None,
             is_built_in_user,
-            is_built_in_system: false,
-            is_subagent: false,
-            private_memory_enabled: false,
-            memory_recall_mode: default_agent_memory_recall_mode(),
-            scope: default_global_scope(),
-            summary: String::new(),
-            resident_skill_names: Vec::new(),
-            optional_skill_names: Vec::new(),
-            include_system_rules: true,
-            api_config_ids: Vec::new(),
-            api_config_id: String::new(),
-            model_failure_fallback_enabled: false,
-            permission_control: AgentPermissionControl::default(),
-            child_agent_ids: Vec::new(),
-            external: None,
+            ..Default::default()
         };
 
         save_agents_inner(
@@ -1355,30 +1339,13 @@
         let stale_missing_id = format!("agent-touched-stale-missing-{}", Uuid::new_v4());
         let new_missing_id = format!("agent-touched-new-missing-{}", Uuid::new_v4());
         let make_agent = |id: &str, avatar: Option<String>| AgentProfile {
-            short_id: None,
             id: id.to_string(),
             name: id.to_string(),
             system_prompt: "我是设定".to_string(),
             created_at: "2026-04-15T00:00:00Z".to_string(),
             updated_at: "2026-04-15T00:00:00Z".to_string(),
             avatar_path: avatar,
-            avatar_updated_at: None,
-            is_built_in_user: false,
-            is_built_in_system: false,
-            is_subagent: false,
-            private_memory_enabled: false,
-            memory_recall_mode: default_agent_memory_recall_mode(),
-            scope: default_global_scope(),
-            summary: String::new(),
-            resident_skill_names: Vec::new(),
-            optional_skill_names: Vec::new(),
-            include_system_rules: true,
-            api_config_ids: Vec::new(),
-            api_config_id: String::new(),
-            model_failure_fallback_enabled: false,
-            permission_control: AgentPermissionControl::default(),
-            child_agent_ids: Vec::new(),
-            external: None,
+            ..Default::default()
         };
 
         // 先造一版旧库：一个已带头像，一个本来就缺头像。
@@ -1759,30 +1726,13 @@
         // 人格必须进 system 且全文不截断：超出旧版 600 字摘录的长度也要一字不少。
         let persona = format!("我是设定。{}收尾句", "长".repeat(900));
         let prompt = agent_avatar_svg_prepared_prompt(&AgentProfile {
-            short_id: None,
             id: "agent-avatar-prompt".to_string(),
             name: "被折叠的名字".to_string(),
             system_prompt: persona.clone(),
             created_at: "2026-04-15T00:00:00Z".to_string(),
             updated_at: "2026-04-15T00:00:00Z".to_string(),
-            avatar_path: None,
-            avatar_updated_at: None,
-            is_built_in_user: false,
-            is_built_in_system: false,
-            is_subagent: false,
-            private_memory_enabled: false,
-            memory_recall_mode: default_agent_memory_recall_mode(),
-            scope: default_global_scope(),
             summary: "被折叠的简介".to_string(),
-            resident_skill_names: Vec::new(),
-            optional_skill_names: Vec::new(),
-            include_system_rules: true,
-            api_config_ids: Vec::new(),
-            api_config_id: String::new(),
-            model_failure_fallback_enabled: false,
-            permission_control: AgentPermissionControl::default(),
-            child_agent_ids: Vec::new(),
-            external: None,
+            ..Default::default()
         });
         assert_eq!(prompt.preamble, persona, "system 段应等于人格 systemPrompt 全文");
         assert!(

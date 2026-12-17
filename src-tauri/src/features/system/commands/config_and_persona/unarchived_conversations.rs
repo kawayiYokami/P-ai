@@ -4963,30 +4963,11 @@ mod unarchived_conversations_tests {
     fn build_branch_conversation_record_should_copy_latest_compaction_and_selected_messages() {
         let mut data = AppData::default();
         data.agents.push(AgentProfile {
-            short_id: None,
             id: "agent-a".to_string(),
             name: "助手".to_string(),
-            system_prompt: String::new(),
             created_at: "2026-04-18T10:00:00Z".to_string(),
             updated_at: "2026-04-18T10:00:00Z".to_string(),
-            avatar_path: None,
-            avatar_updated_at: None,
-            is_built_in_user: false,
-            is_built_in_system: false,
-            is_subagent: false,
-            private_memory_enabled: false,
-            memory_recall_mode: default_agent_memory_recall_mode(),
-            scope: "global".to_string(),
-            summary: String::new(),
-            resident_skill_names: Vec::new(),
-            optional_skill_names: Vec::new(),
-            include_system_rules: true,
-            api_config_ids: Vec::new(),
-            api_config_id: String::new(),
-            model_failure_fallback_enabled: false,
-            permission_control: AgentPermissionControl::default(),
-            child_agent_ids: Vec::new(),
-            external: None,
+            ..Default::default()
         });
         let source = Conversation {
             messages: vec![

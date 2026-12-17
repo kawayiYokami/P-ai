@@ -3377,30 +3377,12 @@ async fn team_create_member(
 fn team_recruit_new_persona(name: &str, system_prompt: &str) -> AgentProfile {
     let now = now_iso();
     AgentProfile {
-        short_id: None,
         id: format!("agent-{}", Uuid::new_v4()),
         name: name.trim().to_string(),
         system_prompt: system_prompt.to_string(),
         created_at: now.clone(),
         updated_at: now,
-        avatar_path: None,
-        avatar_updated_at: None,
-        is_built_in_user: false,
-        is_built_in_system: false,
-        is_subagent: false,
-        private_memory_enabled: false,
-        memory_recall_mode: default_agent_memory_recall_mode(),
-        scope: default_global_scope(),
-        summary: String::new(),
-        resident_skill_names: Vec::new(),
-        optional_skill_names: Vec::new(),
-        include_system_rules: true,
-        api_config_ids: Vec::new(),
-        api_config_id: String::new(),
-        model_failure_fallback_enabled: false,
-        permission_control: AgentPermissionControl::default(),
-        child_agent_ids: Vec::new(),
-        external: None,
+        ..Default::default()
     }
 }
 
@@ -3957,33 +3939,13 @@ mod team_model_list_others_tests {
 
     fn info_test_api_config(id: &str, name: &str) -> ApiConfig {
         ApiConfig {
-            short_id: None,
             id: id.to_string(),
             name: name.to_string(),
-            request_format: RequestFormat::OpenAI,
             allow_concurrent_requests: false,
-            max_concurrent_requests: None,
-            enable_text: true,
-            enable_image: false,
-            enable_audio: false,
-            enable_video: false,
-            enable_tools: true,
-            base_url: "https://api.openai.com/v1".to_string(),
             api_key: "k".to_string(),
-            codex_auth_mode: default_codex_auth_mode(),
-            codex_local_auth_path: default_codex_local_auth_path(),
-            codex_custom_url: None,
-            codex_custom_api_key: None,
-            codex_originator: default_codex_originator(),
-            codex_residency_requirement: None,
             model: id.rsplit("::").next().unwrap_or(id).to_string(),
-            reasoning_effort: default_reasoning_effort(),
-            temperature: 1.0,
-            custom_temperature_enabled: false,
-            context_window_tokens: 128_000,
-            max_output_tokens: 4_096,
-            custom_max_output_tokens_enabled: false,
             failure_retry_count: 0,
+            ..Default::default()
         }
     }
 

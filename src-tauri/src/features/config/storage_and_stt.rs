@@ -374,6 +374,7 @@ fn expand_api_configs_from_providers(config: &mut AppConfig) {
                     max_output_tokens: model.max_output_tokens,
                     custom_max_output_tokens_enabled: model.custom_max_output_tokens_enabled,
                     failure_retry_count: provider.failure_retry_count,
+                    ..Default::default()
                 });
             }
         }
@@ -727,7 +728,6 @@ fn normalize_mcp_servers(config: &mut AppConfig) {
             });
         }
         out.push(McpServerConfig {
-            short_id: None,
             id,
             name,
             enabled: raw.enabled,
@@ -736,10 +736,10 @@ fn normalize_mcp_servers(config: &mut AppConfig) {
             has_oauth_token: raw.has_oauth_token,
             tool_policies,
             cached_tools,
-            instructions: String::new(),
             last_status: raw.last_status.trim().to_string(),
             last_error: raw.last_error.trim().to_string(),
             updated_at: raw.updated_at.trim().to_string(),
+            ..Default::default()
         });
     }
     config.mcp_servers = out;

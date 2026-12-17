@@ -161,19 +161,11 @@ fn parse_workspace_mcp_server_from_file(path: &PathBuf) -> Result<McpServerConfi
         .unwrap_or(parsed_name);
 
     Ok(McpServerConfig {
-        short_id: None,
         id,
         name,
         enabled: false,
         definition_json,
-        oauth_capable: false,
-        has_oauth_token: false,
-        tool_policies: Vec::new(),
-        cached_tools: Vec::new(),
-        instructions: String::new(),
-        last_status: String::new(),
-        last_error: String::new(),
-        updated_at: String::new(),
+        ..Default::default()
     })
 }
 

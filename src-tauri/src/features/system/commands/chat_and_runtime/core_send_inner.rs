@@ -2546,33 +2546,17 @@ mod core_send_inner_tests {
 
     fn test_chat_api(id: &str, enable_image: bool) -> ApiConfig {
         ApiConfig {
-            short_id: None,
             id: id.to_string(),
             name: id.to_string(),
-            request_format: RequestFormat::OpenAI,
             allow_concurrent_requests: false,
-            max_concurrent_requests: None,
-            enable_text: true,
             enable_image,
-            enable_audio: false,
-            enable_video: false,
             enable_tools: false,
             base_url: "https://example.com/v1".to_string(),
             api_key: "k".to_string(),
-            codex_auth_mode: default_codex_auth_mode(),
-            codex_local_auth_path: default_codex_local_auth_path(),
-            codex_custom_url: None,
-            codex_custom_api_key: None,
-            codex_originator: default_codex_originator(),
-            codex_residency_requirement: None,
             model: format!("model-{id}"),
-            reasoning_effort: default_reasoning_effort(),
             temperature: 0.7,
-            custom_temperature_enabled: false,
-            context_window_tokens: 128_000,
-            max_output_tokens: 4_096,
-            custom_max_output_tokens_enabled: false,
             failure_retry_count: 0,
+            ..Default::default()
         }
     }
 

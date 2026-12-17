@@ -348,6 +348,26 @@ struct McpServerConfig {
     updated_at: String,
 }
 
+impl Default for McpServerConfig {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            short_id: None,
+            name: String::new(),
+            enabled: true,
+            definition_json: String::new(),
+            oauth_capable: false,
+            has_oauth_token: false,
+            tool_policies: Vec::new(),
+            cached_tools: Vec::new(),
+            instructions: String::new(),
+            last_status: String::new(),
+            last_error: String::new(),
+            updated_at: String::new(),
+        }
+    }
+}
+
 fn default_mcp_servers() -> Vec<McpServerConfig> {
     Vec::new()
 }

@@ -203,19 +203,11 @@ fn multi_server_definition_parse_first_for_single_api() {
 
 fn test_server_with_definition(definition_json: &str) -> McpServerConfig {
     McpServerConfig {
-        short_id: None,
         id: "mcp-test".to_string(),
         name: "测试组".to_string(),
         enabled: false,
         definition_json: definition_json.to_string(),
-        oauth_capable: false,
-        has_oauth_token: false,
-        tool_policies: Vec::new(),
-        cached_tools: Vec::new(),
-        instructions: String::new(),
-        last_status: String::new(),
-        last_error: String::new(),
-        updated_at: String::new(),
+        ..Default::default()
     }
 }
 

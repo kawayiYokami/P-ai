@@ -2727,30 +2727,9 @@ mod agent_org_migration_tests {
 
     fn test_agent(id: &str) -> AgentProfile {
         AgentProfile {
-            short_id: None,
             id: id.to_string(),
             name: id.to_string(),
-            system_prompt: String::new(),
-            created_at: String::new(),
-            updated_at: String::new(),
-            avatar_path: None,
-            avatar_updated_at: None,
-            is_built_in_user: false,
-            is_built_in_system: false,
-            is_subagent: false,
-            private_memory_enabled: false,
-            memory_recall_mode: default_agent_memory_recall_mode(),
-            scope: "global".to_string(),
-            summary: String::new(),
-            resident_skill_names: Vec::new(),
-            optional_skill_names: Vec::new(),
-            include_system_rules: true,
-            api_config_ids: Vec::new(),
-            api_config_id: String::new(),
-            model_failure_fallback_enabled: false,
-            permission_control: AgentPermissionControl::default(),
-            child_agent_ids: Vec::new(),
-            external: None,
+            ..Default::default()
         }
     }
 
@@ -2780,30 +2759,13 @@ mod agent_org_migration_tests {
         let plan = plan_agent_org_migration(&[department]);
 
         let mut agents = vec![AgentProfile {
-            short_id: None,
             id: "yae-miko".to_string(),
             name: "八重神子".to_string(),
             system_prompt: "existing".to_string(),
-            created_at: String::new(),
-            updated_at: String::new(),
-            avatar_path: None,
-            avatar_updated_at: None,
-            is_built_in_user: false,
-            is_built_in_system: false,
-            is_subagent: false,
-            private_memory_enabled: false,
-            memory_recall_mode: default_agent_memory_recall_mode(),
-            scope: "global".to_string(),
             summary: "人格已有简介".to_string(),
-            resident_skill_names: Vec::new(),
-            optional_skill_names: Vec::new(),
-            include_system_rules: true,
             api_config_ids: vec!["model-existing".to_string()],
             api_config_id: "model-existing".to_string(),
-            model_failure_fallback_enabled: false,
-            permission_control: AgentPermissionControl::default(),
-            child_agent_ids: Vec::new(),
-            external: None,
+            ..Default::default()
         }];
 
         assert!(apply_agent_org_migration_plan(&mut agents, &plan));

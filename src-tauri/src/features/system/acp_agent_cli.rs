@@ -728,19 +728,10 @@ fn acp_session_mcp_servers(
         })
         .to_string();
         configs.push(McpServerConfig {
-            short_id: None,
             id: format!("acp-{}-{index}", acp_mcp_id_slug(session_id)),
             name: label,
-            enabled: true,
             definition_json,
-            oauth_capable: false,
-            has_oauth_token: false,
-            tool_policies: Vec::new(),
-            cached_tools: Vec::new(),
-            instructions: String::new(),
-            last_status: String::new(),
-            last_error: String::new(),
-            updated_at: String::new(),
+            ..Default::default()
         });
     }
     (configs, errors)

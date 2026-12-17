@@ -1315,20 +1315,12 @@ mod pai_mcp_tool_server_tests {
             parameters: serde_json::json!({"type": "object", "properties": {}}),
         };
         let server = McpServerConfig {
-            short_id: None,
             id: "pai-mcp-forward".to_string(),
             name: "转发测试服".to_string(),
-            enabled: true,
             definition_json:
                 r#"{"mcpServers":{"forward":{"command":"node","args":["server.js"]}}}"#.to_string(),
-            oauth_capable: false,
-            has_oauth_token: false,
-            tool_policies: Vec::new(),
-            cached_tools: Vec::new(),
-            instructions: String::new(),
-            last_status: String::new(),
-            last_error: String::new(),
             updated_at: now_iso(),
+            ..Default::default()
         };
         save_workspace_mcp_server(state, &server).expect("写入转发测试服定义");
         save_workspace_mcp_server_policy(

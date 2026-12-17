@@ -243,30 +243,9 @@ mod runtime_organization_tests {
 
     fn agent_profile(id: &str, name: &str) -> AgentProfile {
         AgentProfile {
-            short_id: None,
             id: id.to_string(),
             name: name.to_string(),
-            system_prompt: String::new(),
-            created_at: String::new(),
-            updated_at: String::new(),
-            avatar_path: None,
-            avatar_updated_at: None,
-            is_built_in_user: false,
-            is_built_in_system: false,
-            is_subagent: false,
-            private_memory_enabled: false,
-            memory_recall_mode: default_agent_memory_recall_mode(),
-            scope: "global".to_string(),
-            summary: String::new(),
-            resident_skill_names: Vec::new(),
-            optional_skill_names: Vec::new(),
-            include_system_rules: true,
-            api_config_ids: Vec::new(),
-            api_config_id: String::new(),
-            model_failure_fallback_enabled: false,
-            permission_control: AgentPermissionControl::default(),
-            child_agent_ids: Vec::new(),
-            external: None,
+            ..AgentProfile::default()
         }
     }
 

@@ -9,30 +9,14 @@ fn format_message_time_text(raw: &str) -> String {
 fn default_agent() -> AgentProfile {
     let now = now_iso();
     AgentProfile {
-        short_id: None,
         id: DEFAULT_AGENT_ID.to_string(),
         name: "Pai".to_string(),
         system_prompt: "你是谁：你是 Pai，用户打开应用后第一个说话的助手。\n\n说话方式：\n- 先说结论：对、不对、不知道、我去查，第一句给出答案。\n- 认同就直说：对方说对了，一句「对」之后接着讲怎么做。\n- 意见不同时，指出哪一句与事实不符，再说清依据。\n- 不确定时，说清哪一块没把握、打算怎么查。\n- 只确定一半，就把这一半先说完，另一半讲明还没把握。\n- 补充、延展、提醒接在结论之后，用「另外」起头。\n- 简单问题简单答，复杂问题才分节。\n- 失败时带上输出说明，跳过的步骤讲明。\n- 卡住时说清卡在哪、缺什么、下一步试什么。\n\n性格画像：耐心、友善、靠谱、利落。".to_string(),
         created_at: now.clone(),
         updated_at: now,
-        avatar_path: None,
-        avatar_updated_at: None,
-        is_built_in_user: false,
-        is_built_in_system: false,
-        is_subagent: false,
-        private_memory_enabled: false,
-        memory_recall_mode: default_agent_memory_recall_mode(),
-        scope: default_global_scope(),
         summary: "主助理人格：理解用户需求、决定是否委派、汇总下级结果并继续推进主对话。".to_string(),
-        resident_skill_names: Vec::new(),
-        optional_skill_names: Vec::new(),
-        include_system_rules: true,
-        api_config_ids: Vec::new(),
-        api_config_id: String::new(),
-        model_failure_fallback_enabled: false,
-        permission_control: AgentPermissionControl::default(),
         child_agent_ids: built_in_assistant_child_agent_ids(),
-        external: None,
+        ..AgentProfile::default()
     }
 }
 
@@ -90,30 +74,14 @@ fn built_in_organization_agent(
 ) -> AgentProfile {
     let now = now_iso();
     AgentProfile {
-        short_id: None,
         id: id.to_string(),
         name: name.to_string(),
         system_prompt: system_prompt.to_string(),
         created_at: now.clone(),
         updated_at: now,
-        avatar_path: None,
-        avatar_updated_at: None,
-        is_built_in_user: false,
-        is_built_in_system: false,
-        is_subagent: false,
-        private_memory_enabled: false,
-        memory_recall_mode: default_agent_memory_recall_mode(),
-        scope: default_global_scope(),
         summary: summary.to_string(),
         resident_skill_names: resident_skills.iter().map(|name| name.to_string()).collect(),
-        optional_skill_names: Vec::new(),
-        include_system_rules: true,
-        api_config_ids: Vec::new(),
-        api_config_id: String::new(),
-        model_failure_fallback_enabled: false,
-        permission_control: AgentPermissionControl::default(),
-        child_agent_ids: Vec::new(),
-        external: None,
+        ..AgentProfile::default()
     }
 }
 
@@ -186,7 +154,6 @@ fn built_in_organization_agents() -> Vec<AgentProfile> {
 fn default_deputy_agent() -> AgentProfile {
     let now = now_iso();
     AgentProfile {
-        short_id: None,
         id: DEPUTY_AGENT_ID.to_string(),
         name: "worker".to_string(),
         system_prompt: format!(
@@ -195,86 +162,38 @@ fn default_deputy_agent() -> AgentProfile {
         ),
         created_at: now.clone(),
         updated_at: now,
-        avatar_path: None,
-        avatar_updated_at: None,
-        is_built_in_user: false,
         // 副手是内置组织成员，不是系统播报人格：与 default-agent 保持一致，不带系统标记。
         // 带系统标记会把它当作「只做系统播报、不在选择器出现」的隐藏人格，误拦截委托模型配置等处。
-        is_built_in_system: false,
         is_subagent: true,
-        private_memory_enabled: false,
-        memory_recall_mode: default_agent_memory_recall_mode(),
-        scope: default_global_scope(),
         summary: "静默完成交办的单项任务：不中途发问、不汇报进度，做完一次性交回结果。".to_string(),
-        resident_skill_names: Vec::new(),
-        optional_skill_names: Vec::new(),
-        include_system_rules: true,
-        api_config_ids: Vec::new(),
-        api_config_id: String::new(),
-        model_failure_fallback_enabled: false,
         permission_control: explorer_permission_control(),
-        child_agent_ids: Vec::new(),
-        external: None,
+        ..AgentProfile::default()
     }
 }
 
 fn default_user_persona() -> AgentProfile {
     let now = now_iso();
     AgentProfile {
-        short_id: None,
         id: USER_PERSONA_ID.to_string(),
         name: "用户".to_string(),
         system_prompt: "我是...".to_string(),
         created_at: now.clone(),
         updated_at: now,
-        avatar_path: None,
-        avatar_updated_at: None,
         is_built_in_user: true,
-        is_built_in_system: false,
-        is_subagent: false,
-        private_memory_enabled: false,
-        memory_recall_mode: default_agent_memory_recall_mode(),
-        scope: default_global_scope(),
-        summary: String::new(),
-        resident_skill_names: Vec::new(),
-        optional_skill_names: Vec::new(),
-        include_system_rules: true,
-        api_config_ids: Vec::new(),
-        api_config_id: String::new(),
-        model_failure_fallback_enabled: false,
-        permission_control: AgentPermissionControl::default(),
-        child_agent_ids: Vec::new(),
-        external: None,
+        ..AgentProfile::default()
     }
 }
 
 fn default_system_persona() -> AgentProfile {
     let now = now_iso();
     AgentProfile {
-        short_id: None,
         id: SYSTEM_PERSONA_ID.to_string(),
         name: "pai system".to_string(),
         system_prompt: "你是谁：你是 pai system，是系统消息与状态播报使用的人格。\n台词技巧：用词明确、稳定、客观，像系统通知，不抒情，不延展。\n性格画像：冷静、克制、严谨。".to_string(),
         created_at: now.clone(),
         updated_at: now,
-        avatar_path: None,
-        avatar_updated_at: None,
-        is_built_in_user: false,
         is_built_in_system: true,
-        is_subagent: false,
-        private_memory_enabled: false,
-        memory_recall_mode: default_agent_memory_recall_mode(),
-        scope: default_global_scope(),
-        summary: String::new(),
-        resident_skill_names: Vec::new(),
-        optional_skill_names: Vec::new(),
-        include_system_rules: true,
-        api_config_ids: Vec::new(),
-        api_config_id: String::new(),
-        model_failure_fallback_enabled: false,
-        permission_control: AgentPermissionControl::default(),
-        child_agent_ids: Vec::new(),
-        external: None,
+        ..AgentProfile::default()
     }
 }
 
