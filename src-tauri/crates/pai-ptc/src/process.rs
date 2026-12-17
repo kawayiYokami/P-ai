@@ -53,6 +53,7 @@ pub(crate) fn build_python_command(
     interpreter: &PythonInterpreter,
     script: &Path,
     cwd: Option<&Path>,
+    protocol_prefix: &str,
 ) -> Command {
     let mut command = Command::new(&interpreter.program);
     for arg in &interpreter.leading_args {
@@ -71,6 +72,7 @@ pub(crate) fn build_python_command(
     }
     command.env("PYTHONIOENCODING", "utf-8");
     command.env("PYTHONUTF8", "1");
+    command.env("PAI_PTC_PROTOCOL_PREFIX", protocol_prefix);
     if let Some(cwd) = cwd {
         command.current_dir(cwd);
     }
@@ -82,8 +84,9 @@ pub(crate) fn spawn_python_process(
     script: &Path,
     cwd: Option<&Path>,
     killer: Option<Arc<ProcessTreeKiller>>,
+    protocol_prefix: &str,
 ) -> Result<TreeProcess, PtcError> {
-    let command = build_python_command(interpreter, script, cwd);
+    let command = build_python_command(interpreter, script, cwd, protocol_prefix);
     spawn_tree_process(command, killer.as_ref())
         .map_err(|err| PtcError::Spawn(format!("启动 Python 子进程失败：{err:?}")))
 }
@@ -98,6 +101,7 @@ mod tests {
             &PythonInterpreter::from_program("python3"),
             Path::new("script.py"),
             None,
+            "__TEST_PROTOCOL_PREFIX__",
         );
         let command = command.as_std();
         let envs: Vec<(String, Option<String>)> = command
@@ -115,6 +119,10 @@ mod tests {
         assert!(envs
             .iter()
             .any(|(key, value)| key == "PYTHONUTF8" && value.as_deref() == Some("1")));
+        assert!(envs.iter().any(|(key, value)| {
+            key == "PAI_PTC_PROTOCOL_PREFIX"
+                && value.as_deref() == Some("__TEST_PROTOCOL_PREFIX__")
+        }));
         assert!(envs
             .iter()
             .all(|(key, _)| key != "OPENAI_API_KEY" && key != "PAI_API_KEY"));

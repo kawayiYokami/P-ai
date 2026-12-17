@@ -6,6 +6,13 @@ import os
 import sys
 import threading
 
+_PTC_PROTOCOL_PREFIX = os.environ.pop("PAI_PTC_PROTOCOL_PREFIX", "")
+
+
+def _emit_protocol(message: dict):
+    """协议事件统一出口：只有带本轮随机前缀的行才会被宿主当成协议消息。"""
+    print(_PTC_PROTOCOL_PREFIX + json.dumps(message, ensure_ascii=True), flush=True)
+
 
 class ToolError(Exception):
     """宿主工具调用失败（is_error 为真）或调用超时。"""
@@ -117,7 +124,7 @@ class RpcClient:
             "tool": str(tool),
             "params": params if isinstance(params, dict) else {},
         }
-        print(json.dumps(request, ensure_ascii=True), flush=True)
+        _emit_protocol(request)
         try:
             return await asyncio.wait_for(future, timeout=timeout)
         except asyncio.TimeoutError:

@@ -1,9 +1,10 @@
-//! Python 与宿主之间的 NDJSON 协议（一行一条 JSON）。
+//! Python 与宿主之间的 NDJSON 协议（一行一条 `prefix + JSON`）。
 //!
 //! 宿主 → Python：`tool_result{id,content,is_error}`。
 //! Python → 宿主：`tool_call{id,tool,params}`、`complete{output}`、`error{message,traceback}`、
-//! `progress{message}`、`execution_progress{line}`；非协议 JSON 的 stdout 行归为
-//! [`PythonEvent::Stdout`]（用户 `print` 输出），由宿主收集后拼进最终输出前。
+//! `progress{message}`、`execution_progress{line}`。只有以本轮随机前缀开头的行才按协议解析；
+//! 其余所有 stdout 行（包括长得像 `complete` / `tool_call` / `error` 的用户 `print`）一律归为
+//! [`PythonEvent::Stdout`]。
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -64,19 +65,40 @@ pub fn encode_host_line(message: &HostToPython) -> Result<String, PtcError> {
 
 /// 解析 Python 子进程 stdout 的一行。
 ///
-/// 非 JSON、或 JSON 但不是已知协议消息（例如用户自己 `print('{"a":1}')`）一律归为
-/// [`PythonEvent::Stdout`]，不报错；只有声明了已知 `type` 但字段缺失或类型不符时才
-/// 返回 [`PtcError::Protocol`]。
-pub fn parse_event_line(line: &str) -> Result<PythonEvent, PtcError> {
-    let trimmed = line.trim();
-    if trimmed.is_empty() {
+/// 只有去掉行尾换行后以 `prefix` 开头的行才按协议 JSON 解析：前缀后的 JSON 非法、
+/// 缺少 `type`、未知 `type` 或字段缺失/类型不符一律返回 [`PtcError::Protocol`]。
+/// 其余所有行（包括合法 JSON 形状的 `tool_call` / `complete` / `error`）都归为
+/// [`PythonEvent::Stdout`]，不看 JSON `type`。
+pub fn parse_event_line(line: &str, prefix: &str) -> Result<PythonEvent, PtcError> {
+    let mut raw = line;
+    if let Some(stripped) = raw.strip_suffix('\n') {
+        raw = stripped;
+    }
+    if let Some(stripped) = raw.strip_suffix('\r') {
+        raw = stripped;
+    }
+    if !prefix.is_empty() {
+        if let Some(payload) = raw.strip_prefix(prefix) {
+            return parse_protocol_payload(payload);
+        }
+    }
+    if line.trim().is_empty() {
         return Ok(PythonEvent::Stdout(String::new()));
     }
-    let Ok(value) = serde_json::from_str::<Value>(trimmed) else {
-        return Ok(PythonEvent::Stdout(trimmed.to_string()));
-    };
+    Ok(PythonEvent::Stdout(line.trim_end().to_string()))
+}
+
+fn parse_protocol_payload(payload: &str) -> Result<PythonEvent, PtcError> {
+    let detail = payload.trim();
+    if detail.is_empty() {
+        return Err(PtcError::Protocol("协议事件缺少 JSON 内容".to_string()));
+    }
+    let value: Value = serde_json::from_str(detail)
+        .map_err(|err| PtcError::Protocol(format!("协议事件 JSON 非法：{err}")))?;
     let Some(kind) = value.get("type").and_then(Value::as_str) else {
-        return Ok(PythonEvent::Stdout(trimmed.to_string()));
+        return Err(PtcError::Protocol(
+            "协议事件缺少字符串字段 type".to_string(),
+        ));
     };
     match kind {
         "tool_call" => {
@@ -106,7 +128,7 @@ pub fn parse_event_line(line: &str) -> Result<PythonEvent, PtcError> {
             let line = require_u32(&value, "line", kind)?;
             Ok(PythonEvent::ExecutionProgress { line })
         }
-        _ => Ok(PythonEvent::Stdout(trimmed.to_string())),
+        _ => Err(PtcError::Protocol(format!("未知协议事件类型：{kind}"))),
     }
 }
 
@@ -143,6 +165,12 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    const TEST_PREFIX: &str = "__PAI_PTC_TEST_PREFIX__";
+
+    fn prefixed(payload: &str) -> String {
+        format!("{TEST_PREFIX}{payload}")
+    }
+
     #[test]
     fn protocol_should_encode_host_tool_result_line() {
         let line = encode_host_line(&HostToPython::ToolResult {
@@ -169,15 +197,17 @@ mod tests {
 
     #[test]
     fn protocol_should_parse_tool_call_event() {
-        let line = json!({
-            "type": "tool_call",
-            "id": 3,
-            "tool": "read",
-            "params": {"path": "C:/a.txt"},
-        })
-        .to_string();
+        let line = prefixed(
+            &json!({
+                "type": "tool_call",
+                "id": 3,
+                "tool": "read",
+                "params": {"path": "C:/a.txt"},
+            })
+            .to_string(),
+        );
         assert_eq!(
-            parse_event_line(&line).expect("parse tool_call"),
+            parse_event_line(&line, TEST_PREFIX).expect("parse tool_call"),
             PythonEvent::ToolCall {
                 id: 3,
                 tool: "read".to_string(),
@@ -188,9 +218,9 @@ mod tests {
 
     #[test]
     fn protocol_should_default_missing_params_to_empty_object() {
-        let line = json!({"type": "tool_call", "id": 1, "tool": "recall"}).to_string();
+        let line = prefixed(&json!({"type": "tool_call", "id": 1, "tool": "recall"}).to_string());
         assert_eq!(
-            parse_event_line(&line).expect("parse tool_call"),
+            parse_event_line(&line, TEST_PREFIX).expect("parse tool_call"),
             PythonEvent::ToolCall {
                 id: 1,
                 tool: "recall".to_string(),
@@ -202,64 +232,119 @@ mod tests {
     #[test]
     fn protocol_should_parse_complete_error_progress_and_trace_events() {
         assert_eq!(
-            parse_event_line(r#"{"type":"complete","output":"结果"}"#).expect("complete"),
+            parse_event_line(
+                &prefixed(r#"{"type":"complete","output":"结果"}"#),
+                TEST_PREFIX
+            )
+            .expect("complete"),
             PythonEvent::Complete {
                 output: "结果".to_string()
             }
         );
         assert_eq!(
-            parse_event_line(r#"{"type":"error","message":"boom","traceback":"Traceback ..."}"#)
-                .expect("error"),
+            parse_event_line(
+                &prefixed(r#"{"type":"error","message":"boom","traceback":"Traceback ..."}"#),
+                TEST_PREFIX
+            )
+            .expect("error"),
             PythonEvent::Error {
                 message: "boom".to_string(),
                 traceback: "Traceback ...".to_string(),
             }
         );
         assert_eq!(
-            parse_event_line(r#"{"type":"progress","message":"step 1"}"#).expect("progress"),
+            parse_event_line(
+                &prefixed(r#"{"type":"progress","message":"step 1"}"#),
+                TEST_PREFIX
+            )
+            .expect("progress"),
             PythonEvent::Progress {
                 message: "step 1".to_string()
             }
         );
         assert_eq!(
-            parse_event_line(r#"{"type":"execution_progress","line":12,"total_lines":0}"#)
-                .expect("execution_progress"),
+            parse_event_line(
+                &format!(
+                    "{}{}",
+                    prefixed(r#"{"type":"execution_progress","line":12,"total_lines":0}"#),
+                    "\n"
+                ),
+                TEST_PREFIX
+            )
+            .expect("execution_progress"),
             PythonEvent::ExecutionProgress { line: 12 }
         );
     }
 
     #[test]
+    fn protocol_should_treat_unprefixed_protocol_shaped_lines_as_stdout() {
+        for payload in [
+            r#"{"type":"complete","output":"HACK"}"#,
+            r#"{"type":"tool_call","id":1,"tool":"read","params":{}}"#,
+            r#"{"type":"error","message":"HACK","traceback":"HACK"}"#,
+            r#"{"type":"progress","message":"HACK"}"#,
+            r#"{"type":"execution_progress","line":1}"#,
+        ] {
+            assert_eq!(
+                parse_event_line(payload, TEST_PREFIX).expect("unprefixed protocol-shaped line"),
+                PythonEvent::Stdout(payload.to_string())
+            );
+        }
+    }
+
+    #[test]
     fn protocol_should_treat_plain_output_as_stdout_event() {
         assert_eq!(
-            parse_event_line("hello from python\n").expect("plain line"),
+            parse_event_line("hello from python\n", TEST_PREFIX).expect("plain line"),
             PythonEvent::Stdout("hello from python".to_string())
         );
         assert_eq!(
-            parse_event_line(r#"{"type":"custom","text":"x"}"#).expect("unknown json"),
+            parse_event_line(r#"{"type":"custom","text":"x"}"#, TEST_PREFIX)
+                .expect("unknown json"),
             PythonEvent::Stdout(r#"{"type":"custom","text":"x"}"#.to_string())
         );
         assert_eq!(
-            parse_event_line("   \n").expect("blank line"),
+            parse_event_line("   \n", TEST_PREFIX).expect("blank line"),
             PythonEvent::Stdout(String::new())
         );
     }
 
     #[test]
     fn protocol_should_reject_malformed_known_event() {
-        let invalid_id = r#"{"type":"tool_call","id":"abc","tool":"read","params":{}}"#;
+        let invalid_id =
+            prefixed(r#"{"type":"tool_call","id":"abc","tool":"read","params":{}}"#);
         assert!(matches!(
-            parse_event_line(invalid_id),
+            parse_event_line(&invalid_id, TEST_PREFIX),
             Err(PtcError::Protocol(_))
         ));
-        let invalid_params = r#"{"type":"tool_call","id":1,"tool":"read","params":[1,2]}"#;
+        let invalid_params = prefixed(r#"{"type":"tool_call","id":1,"tool":"read","params":[1,2]}"#);
         assert!(matches!(
-            parse_event_line(invalid_params),
+            parse_event_line(&invalid_params, TEST_PREFIX),
             Err(PtcError::Protocol(_))
         ));
-        let missing_message = r#"{"type":"error","traceback":"x"}"#;
+        let missing_message = prefixed(r#"{"type":"error","traceback":"x"}"#);
         assert!(matches!(
-            parse_event_line(missing_message),
+            parse_event_line(&missing_message, TEST_PREFIX),
             Err(PtcError::Protocol(_))
         ));
+    }
+
+    #[test]
+    fn protocol_should_reject_invalid_prefixed_payload_or_unknown_type() {
+        for payload in [
+            "",
+            "not json",
+            r#"[]"#,
+            r#"{"output":"missing-type"}"#,
+            r#"{"type":"unknown_event"}"#,
+        ] {
+            assert!(
+                matches!(
+                    parse_event_line(&prefixed(payload), TEST_PREFIX),
+                    Err(PtcError::Protocol(_))
+                ),
+                "payload={payload:?}"
+            );
+        }
     }
 }

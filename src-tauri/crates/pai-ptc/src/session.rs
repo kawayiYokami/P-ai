@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,22 @@ pub const PTC_DEFAULT_TIMEOUT: Duration = Duration::from_secs(300);
 const PYTHON_ABORT_GRACE: Duration = Duration::from_millis(500);
 /// 正常结束后等 stderr 排空的上限（后代若继承写端，不能无限等）。
 const STDERR_DRAIN_TIMEOUT: Duration = Duration::from_secs(2);
+
+static PROTOCOL_PREFIX_SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+fn generate_protocol_prefix() -> String {
+    let sequence = PROTOCOL_PREFIX_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_nanos())
+        .unwrap_or(0);
+    format!(
+        "__PAI_PTC_EVT_{:x}_{:x}_{:x}__",
+        std::process::id(),
+        nanos,
+        sequence
+    )
+}
 
 /// 一次 PTC 执行的超时与取消控制。
 #[derive(Debug, Clone)]
@@ -127,7 +144,7 @@ impl PtcSession {
         control: PtcExecutionControl,
     ) -> Result<PtcOutput, PtcError> {
         let wrappers = generate_wrappers(&request.tools)?;
-        let script_source = build_script_source(&wrappers.source, &request.code);
+        let script_source = build_script_source(&wrappers.source, &request.code)?;
         let temp_script = TempScript::create(&script_source).await?;
         let result = run_script(
             interpreter,
@@ -144,7 +161,10 @@ impl PtcSession {
     }
 }
 
-fn build_script_source(wrappers_source: &str, user_code: &str) -> String {
+fn build_script_source(wrappers_source: &str, user_code: &str) -> Result<String, PtcError> {
+    let normalized = user_code.replace("\r\n", "\n").replace('\r', "\n");
+    let code_literal = serde_json::to_string(&normalized)
+        .map_err(|err| PtcError::Io(format!("序列化用户代码失败：{err}")))?;
     let mut source = String::new();
     source.push_str("# --- host rpc client ---\n");
     source.push_str(PYTHON_RPC_CLIENT_SOURCE);
@@ -152,24 +172,10 @@ fn build_script_source(wrappers_source: &str, user_code: &str) -> String {
     source.push_str(wrappers_source);
     source.push_str("\n\n# --- runtime ---\n");
     source.push_str(PYTHON_RUNTIME_SOURCE);
-    source.push_str("\n\nasync def user_main():\n");
-    let normalized = user_code.replace("\r\n", "\n").replace('\r', "\n");
-    let mut wrote_line = false;
-    for line in normalized.lines() {
-        if line.trim().is_empty() {
-            source.push('\n');
-            continue;
-        }
-        source.push_str("    ");
-        source.push_str(line);
-        source.push('\n');
-        wrote_line = true;
-    }
-    if !wrote_line {
-        source.push_str("    pass\n");
-    }
-    source.push_str("\nimport asyncio\nasyncio.run(_runtime_main(user_main))\n");
-    source
+    source.push_str("\nimport asyncio\nasyncio.run(_runtime_main(");
+    source.push_str(&code_literal);
+    source.push_str("))\n");
+    Ok(source)
 }
 
 async fn run_script(
@@ -195,7 +201,9 @@ async fn run_script(
     tokio::pin!(cancel_fut);
 
     let allowed_names: HashSet<String> = tools.iter().map(|tool| tool.name.clone()).collect();
-    let mut process = process::spawn_python_process(interpreter, script, cwd, killer)?;
+    let protocol_prefix = generate_protocol_prefix();
+    let mut process =
+        process::spawn_python_process(interpreter, script, cwd, killer, &protocol_prefix)?;
     let Some(stdin) = process.child.stdin.take() else {
         return Err(PtcError::Io("Python 子进程缺少 stdin 管道".to_string()));
     };
@@ -240,7 +248,7 @@ async fn run_script(
         if bytes == 0 {
             break;
         }
-        let event = match parse_event_line(&line) {
+        let event = match parse_event_line(&line, &protocol_prefix) {
             Ok(event) => event,
             Err(err) => {
                 loop_error = Some(err);
@@ -282,6 +290,7 @@ async fn run_script(
                 break;
             }
             PythonEvent::ToolCall { id, tool, params } => {
+                let tool = tool.trim().to_string();
                 let outcome = if allowed_names.contains(&tool) {
                     tokio::select! {
                         biased;
@@ -377,7 +386,11 @@ async fn run_script(
         _ => String::new(),
     };
     if let Some((message, traceback)) = error_event {
-        return Err(PtcError::PythonExecution { message, traceback });
+        return Err(PtcError::PythonExecution {
+            message,
+            traceback,
+            prints,
+        });
     }
     if !status.success() {
         let exit_code = status.code();
@@ -385,6 +398,7 @@ async fn run_script(
         return Err(PtcError::ProcessExited {
             code: exit_code,
             stderr: stderr_tail,
+            prints,
         });
     }
     let output = completed_output.unwrap_or_default();
@@ -477,7 +491,17 @@ mod tests {
     use crate::interpreter::detect_system_python_interpreter;
     use serde_json::json;
 
+    use std::sync::atomic::AtomicUsize;
+
     struct EchoReadDispatcher;
+
+    fn echo_outcome(tool: &str, params: &Value) -> ToolCallOutcome {
+        let path = params
+            .get("path")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        ToolCallOutcome::text(format!("{tool}:{path}"))
+    }
 
     impl ToolDispatcher for EchoReadDispatcher {
         fn dispatch(
@@ -486,14 +510,35 @@ mod tests {
             params: Value,
         ) -> Pin<Box<dyn Future<Output = ToolCallOutcome> + Send + '_>> {
             let tool = tool.to_string();
-            Box::pin(async move {
-                let path = params
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string();
-                ToolCallOutcome::text(format!("{tool}:{path}"))
-            })
+            Box::pin(async move { echo_outcome(&tool, &params) })
+        }
+    }
+
+    struct CountingDispatcher {
+        calls: AtomicUsize,
+    }
+
+    impl CountingDispatcher {
+        fn new() -> Self {
+            Self {
+                calls: AtomicUsize::new(0),
+            }
+        }
+
+        fn call_count(&self) -> usize {
+            self.calls.load(Ordering::SeqCst)
+        }
+    }
+
+    impl ToolDispatcher for CountingDispatcher {
+        fn dispatch(
+            &self,
+            tool: &str,
+            params: Value,
+        ) -> Pin<Box<dyn Future<Output = ToolCallOutcome> + Send + '_>> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            let tool = tool.to_string();
+            Box::pin(async move { echo_outcome(&tool, &params) })
         }
     }
 
@@ -564,13 +609,178 @@ mod tests {
         let error = PtcSession::run(&interpreter, &request, None, &EchoReadDispatcher, None)
             .await
             .expect_err("用户异常应返回 PythonExecution");
+        let display = error.to_string();
         match error {
-            PtcError::PythonExecution { message, traceback } => {
+            PtcError::PythonExecution {
+                message, traceback, ..
+            } => {
                 assert!(message.contains("boom"), "message={message}");
                 assert!(traceback.contains("RuntimeError"), "traceback={traceback}");
+                assert!(
+                    traceback.contains("<code_execution>"),
+                    "traceback={traceback}"
+                );
+                assert!(traceback.contains("line 1"), "traceback={traceback}");
+                assert!(!traceback.contains("pai-ptc-"), "traceback={traceback}");
             }
             other => panic!("应返回 PythonExecution，实际：{other:?}"),
         }
+        assert!(display.contains("<code_execution>"), "display={display}");
+        assert!(!display.contains("pai-ptc-"), "display={display}");
+    }
+
+    #[tokio::test]
+    async fn session_should_keep_printed_protocol_shaped_json_as_stdout() {
+        let Ok(interpreter) = detect_system_python_interpreter() else {
+            return;
+        };
+        let dispatcher = CountingDispatcher::new();
+        let request = PtcRequest {
+            code: r#"print('{"type":"tool_call","id":99,"tool":"read","params":{"path":"hack.txt"}}')
+print('{"type":"complete","output":"HACK"}')
+print('{"type":"error","message":"HACK","traceback":"HACK"}')
+print("real-print")
+return "REAL""#
+                .to_string(),
+            tools: vec![read_tool()],
+        };
+        let output = PtcSession::run(&interpreter, &request, None, &dispatcher, None)
+            .await
+            .expect("伪造协议形状的 print 不应影响真实执行");
+        assert_eq!(output.output, "REAL");
+        assert_eq!(dispatcher.call_count(), 0, "伪造 tool_call 不应触发 dispatch");
+        assert!(output.prints.contains("real-print"), "prints={:?}", output.prints);
+        assert!(
+            output.prints.contains(r#"{"type":"tool_call""#),
+            "prints={:?}",
+            output.prints
+        );
+        assert!(
+            output.prints.contains(r#"{"type":"complete""#),
+            "prints={:?}",
+            output.prints
+        );
+        assert!(
+            output.prints.contains(r#"{"type":"error""#),
+            "prints={:?}",
+            output.prints
+        );
+    }
+
+    #[tokio::test]
+    async fn session_should_preserve_multiline_triple_quoted_string() {
+        let Ok(interpreter) = detect_system_python_interpreter() else {
+            return;
+        };
+        let request = PtcRequest {
+            code: "value = \"\"\"line one\n    indented line\nline three\"\"\"\nprint(value)\nreturn value"
+                .to_string(),
+            tools: Vec::new(),
+        };
+        let output = PtcSession::run(&interpreter, &request, None, &EchoReadDispatcher, None)
+            .await
+            .expect("三引号多行字符串应原样保留");
+        assert_eq!(output.output, "line one\n    indented line\nline three");
+        assert_eq!(
+            output.prints.lines().collect::<Vec<_>>(),
+            vec!["line one", "    indented line", "line three"]
+        );
+    }
+
+    #[tokio::test]
+    async fn session_should_run_comment_only_script() {
+        let Ok(interpreter) = detect_system_python_interpreter() else {
+            return;
+        };
+        let request = PtcRequest {
+            code: "# 只有注释\n   \n# 结束".to_string(),
+            tools: Vec::new(),
+        };
+        let output = PtcSession::run(&interpreter, &request, None, &EchoReadDispatcher, None)
+            .await
+            .expect("纯注释脚本应可执行");
+        assert_eq!(
+            output,
+            PtcOutput {
+                prints: String::new(),
+                output: String::new(),
+                text: String::new(),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn session_should_report_syntax_error_with_user_location_without_temp_path() {
+        let Ok(interpreter) = detect_system_python_interpreter() else {
+            return;
+        };
+        let request = PtcRequest {
+            code: "x = 1\nif True\n    pass".to_string(),
+            tools: Vec::new(),
+        };
+        let error = PtcSession::run(&interpreter, &request, None, &EchoReadDispatcher, None)
+            .await
+            .expect_err("语法错误应返回 PythonExecution");
+        let display = error.to_string();
+        assert!(display.contains("<code_execution>"), "display={display}");
+        assert!(display.contains("line 2"), "display={display}");
+        assert!(!display.contains("pai-ptc-"), "display={display}");
+        match error {
+            PtcError::PythonExecution {
+                message, traceback, ..
+            } => {
+                let combined = format!("{message}\n{traceback}");
+                assert!(combined.contains("<code_execution>"), "combined={combined}");
+                assert!(combined.contains("line 2"), "combined={combined}");
+                assert!(!combined.contains("pai-ptc-"), "combined={combined}");
+            }
+            other => panic!("应返回 PythonExecution，实际：{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn session_should_keep_prints_before_runtime_exception() {
+        let Ok(interpreter) = detect_system_python_interpreter() else {
+            return;
+        };
+        let request = PtcRequest {
+            code: "print(\"before-crash\")\nraise RuntimeError(\"boom-after-print\")".to_string(),
+            tools: Vec::new(),
+        };
+        let error = PtcSession::run(&interpreter, &request, None, &EchoReadDispatcher, None)
+            .await
+            .expect_err("异常应返回 PythonExecution");
+        let display = error.to_string();
+        assert!(display.contains("before-crash"), "display={display}");
+        match error {
+            PtcError::PythonExecution {
+                message,
+                traceback,
+                prints,
+            } => {
+                assert!(message.contains("boom-after-print"), "message={message}");
+                assert!(traceback.contains("<code_execution>"), "traceback={traceback}");
+                assert!(traceback.contains("line 2"), "traceback={traceback}");
+                assert!(!traceback.contains("pai-ptc-"), "traceback={traceback}");
+                assert_eq!(prints, "before-crash\n");
+            }
+            other => panic!("应返回 PythonExecution，实际：{other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn session_should_trim_whitespace_padded_tool_name() {
+        let Ok(interpreter) = detect_system_python_interpreter() else {
+            return;
+        };
+        let request = PtcRequest {
+            code: "return await call_tool(\" read \", {\"path\": \"trimmed.txt\"})".to_string(),
+            tools: vec![read_tool()],
+        };
+        let output = PtcSession::run(&interpreter, &request, None, &EchoReadDispatcher, None)
+            .await
+            .expect("带两侧空格的工具名应 trim 后调用成功");
+        assert_eq!(output.output, "read:trimmed.txt");
     }
 
     fn unique_temp_dir(tag: &str) -> std::path::PathBuf {

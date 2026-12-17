@@ -51,11 +51,19 @@ pub enum PtcError {
     /// 工具定义无法生成 Python 包装函数。
     Wrapper { tool: String, reason: String },
     /// 用户代码抛异常或运行时错误；`traceback` 是 Python 格式化后的完整栈。
-    PythonExecution { message: String, traceback: String },
+    PythonExecution {
+        message: String,
+        traceback: String,
+        prints: String,
+    },
     /// 子进程拉起失败（解释器不可执行、Job 登记失败等）。
     Spawn(String),
     /// 子进程非零退出且没有收到 `error` 事件（语法错误、崩溃等）。
-    ProcessExited { code: Option<i32>, stderr: String },
+    ProcessExited {
+        code: Option<i32>,
+        stderr: String,
+        prints: String,
+    },
     /// 执行总超时：宿主已终止整棵进程树。
     TimedOut { timeout_ms: u64 },
     /// 用户停止：宿主已终止整棵进程树。
@@ -71,7 +79,12 @@ impl std::fmt::Display for PtcError {
             Self::Wrapper { tool, reason } => {
                 write!(formatter, "PTC 工具包装生成失败 工具={tool}：{reason}")
             }
-            Self::PythonExecution { message, traceback } => {
+            Self::PythonExecution {
+                message,
+                traceback,
+                prints,
+            } => {
+                write_prints(formatter, prints)?;
                 if traceback.trim().is_empty() {
                     write!(formatter, "Python 执行失败：{message}")
                 } else {
@@ -79,7 +92,12 @@ impl std::fmt::Display for PtcError {
                 }
             }
             Self::Spawn(detail) => write!(formatter, "Python 子进程启动失败：{detail}"),
-            Self::ProcessExited { code, stderr } => {
+            Self::ProcessExited {
+                code,
+                stderr,
+                prints,
+            } => {
+                write_prints(formatter, prints)?;
                 let code_text = code
                     .map(|value| value.to_string())
                     .unwrap_or_else(|| "unknown".to_string());
@@ -108,3 +126,14 @@ impl std::fmt::Display for PtcError {
 }
 
 impl std::error::Error for PtcError {}
+
+fn write_prints(formatter: &mut std::fmt::Formatter<'_>, prints: &str) -> std::fmt::Result {
+    if prints.is_empty() {
+        return Ok(());
+    }
+    write!(formatter, "Python 输出（失败前）：\n{prints}")?;
+    if !prints.ends_with('\n') {
+        writeln!(formatter)?;
+    }
+    Ok(())
+}
