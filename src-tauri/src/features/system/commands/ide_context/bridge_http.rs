@@ -15,7 +15,16 @@ fn ide_context_chat_bridge_url(port: u16) -> String {
 }
 
 fn ide_context_sidebar_url_for_host(host: &str, port: u16) -> String {
-    format!("http://{}:{}/sidebar", host, port)
+    let formatted_host = if host.contains(':') && !host.starts_with('[') {
+        format!("[{host}]")
+    } else {
+        host.to_string()
+    };
+    format!("http://{}:{}/sidebar", formatted_host, port)
+}
+
+fn ide_context_local_urls_for_listen_addr(_listen_addr: &str, port: u16) -> Vec<String> {
+    vec![ide_context_sidebar_url_for_host(IDE_CONTEXT_BRIDGE_HOST, port)]
 }
 
 fn ide_context_bridge_discovery_path() -> std::path::PathBuf {
@@ -135,7 +144,7 @@ async fn prepare_ide_context_bridge_server_start(
         .await;
     port_service.set_last_error(WEB_ACCESS_SERVICE_ID, None).await;
     let preferred_port = normalize_web_access_port(config.web_access_port);
-    let (listener, port) = match bind_ide_context_bridge_listener(preferred_port).await {
+    let (listener, port, listen_addr) = match bind_ide_context_bridge_listener(preferred_port).await {
         Ok(result) => result,
         Err(err) => {
             IDE_CONTEXT_BRIDGE_STARTED.store(false, Ordering::SeqCst);
@@ -157,7 +166,7 @@ async fn prepare_ide_context_bridge_server_start(
     activation_api_set_port(port);
     let bridge_url = ide_context_bridge_url(port);
     port_service
-        .set_listen_addr(WEB_ACCESS_SERVICE_ID, Some(format!("{}:{}", IDE_CONTEXT_BRIDGE_BIND_HOST, port)))
+        .set_listen_addr(WEB_ACCESS_SERVICE_ID, Some(listen_addr))
         .await;
     let remote_password = match ide_context_effective_remote_password(state, ide_context_runtime) {
         Ok(password) => password,
@@ -268,22 +277,41 @@ fn spawn_ide_context_bridge_server_task(
     ide_context_bridge_set_server_task(server_task);
 }
 
+fn ide_context_bridge_bind_error(port: u16, addr: &str, err: &std::io::Error) -> String {
+    if err.kind() == std::io::ErrorKind::AddrInUse {
+        runtime_log_info(format!("[系统] 固定端口已占用，无法启动: {}", addr));
+        format!("固定端口 {} 已被占用，请释放后重试", port)
+    } else {
+        runtime_log_error(format!("[系统] 固定端口监听失败 {}: {}", addr, err));
+        format!("固定端口 {} 监听失败: {}", port, err)
+    }
+}
+
 async fn bind_ide_context_bridge_listener(
     preferred_port: u16,
-) -> Result<(tokio::net::TcpListener, u16), String> {
+) -> Result<(tokio::net::TcpListener, u16, String), String> {
     let port = normalize_web_access_port(preferred_port);
-    let addr = format!("{}:{}", IDE_CONTEXT_BRIDGE_BIND_HOST, port);
-    match tokio::net::TcpListener::bind(&addr).await {
-        Ok(listener) => Ok((listener, port)),
-        Err(err) => {
-            if err.kind() == std::io::ErrorKind::AddrInUse {
-                runtime_log_info(format!("[系统] 固定端口已占用，无法启动: {}", addr));
-                Err(format!("固定端口 {} 已被占用，请释放后重试", port))
-            } else {
-                runtime_log_error(format!("[系统] 固定端口监听失败 {}: {}", addr, err));
-                Err(format!("固定端口 {} 监听失败: {}", port, err))
+    let ipv4_addr = format!("{}:{}", IDE_CONTEXT_BRIDGE_BIND_HOST, port);
+    match tokio::net::TcpListener::bind(&ipv4_addr).await {
+        Ok(probe) => drop(probe),
+        Err(err) if err.kind() == std::io::ErrorKind::AddrInUse => {
+            return Err(ide_context_bridge_bind_error(port, &ipv4_addr, &err));
+        }
+        Err(_) => {}
+    }
+    if let Ok(socket) = tokio::net::TcpSocket::new_v6() {
+        let ipv6_addr = std::net::SocketAddr::from((std::net::Ipv6Addr::UNSPECIFIED, port));
+        if socket2::SockRef::from(&socket).set_only_v6(false).is_ok()
+            && socket.bind(ipv6_addr).is_ok()
+        {
+            if let Ok(listener) = socket.listen(1024) {
+                return Ok((listener, port, format!("[::]:{port}")));
             }
         }
+    }
+    match tokio::net::TcpListener::bind(&ipv4_addr).await {
+        Ok(listener) => Ok((listener, port, ipv4_addr)),
+        Err(err) => Err(ide_context_bridge_bind_error(port, &ipv4_addr, &err)),
     }
 }
 
@@ -811,6 +839,46 @@ mod bridge_http_tests {
             });
         let headers = ide_context_http_build_headers(status, &content_type, body.len(), cache_control);
         (status, headers)
+    }
+
+    #[test]
+    fn ide_context_sidebar_url_should_bracket_ipv6_host_only() {
+        assert_eq!(
+            ide_context_sidebar_url_for_host("127.0.0.1", 8429),
+            "http://127.0.0.1:8429/sidebar"
+        );
+        assert_eq!(
+            ide_context_sidebar_url_for_host("192.168.1.20", 8429),
+            "http://192.168.1.20:8429/sidebar"
+        );
+        assert_eq!(
+            ide_context_sidebar_url_for_host("pai.local", 8429),
+            "http://pai.local:8429/sidebar"
+        );
+        assert_eq!(
+            ide_context_sidebar_url_for_host("2001:db8::1", 8429),
+            "http://[2001:db8::1]:8429/sidebar"
+        );
+        assert_eq!(
+            ide_context_sidebar_url_for_host("fd12:3456::1", 8429),
+            "http://[fd12:3456::1]:8429/sidebar"
+        );
+        assert_eq!(
+            ide_context_sidebar_url_for_host("[::1]", 8429),
+            "http://[::1]:8429/sidebar"
+        );
+    }
+
+    #[test]
+    fn ide_context_local_urls_should_only_expose_ipv4_loopback() {
+        assert_eq!(
+            ide_context_local_urls_for_listen_addr("[::]:8429", 8429),
+            vec!["http://127.0.0.1:8429/sidebar".to_string()]
+        );
+        assert_eq!(
+            ide_context_local_urls_for_listen_addr("0.0.0.0:8429", 8429),
+            vec!["http://127.0.0.1:8429/sidebar".to_string()]
+        );
     }
 
     #[test]

@@ -328,6 +328,7 @@ async fn get_web_access_info_inner(
             status_text: status_snapshot.status_text,
             last_error: status_snapshot.last_error,
             local_url: String::new(),
+            local_urls: Vec::new(),
             remote_urls: Vec::new(),
             remote_password: String::new(),
             active_connections: Vec::new(),
@@ -349,15 +350,16 @@ async fn get_web_access_info_inner(
     let running = IDE_CONTEXT_BRIDGE_STARTED.load(Ordering::SeqCst);
     let actual_port = ide_context_current_port(ide_context_runtime);
     let port = actual_port.unwrap_or(configured_port);
-    let (local_url, remote_urls) = match actual_port {
+    let (local_url, local_urls, remote_urls) = match actual_port {
         Some(actual_port) => (
             ide_context_sidebar_url_for_host(IDE_CONTEXT_BRIDGE_HOST, actual_port),
+            ide_context_local_urls_for_listen_addr(&status_snapshot.listen_addr, actual_port),
             ide_context_get_cached_lan_hosts(ide_context_runtime, force_refresh)?
                 .into_iter()
                 .map(|host| ide_context_sidebar_url_for_host(&host, actual_port))
                 .collect::<Vec<_>>(),
         ),
-        None => (String::new(), Vec::new()),
+        None => (String::new(), Vec::new(), Vec::new()),
     };
     Ok(WebAccessInfoOutput {
         running,
@@ -368,6 +370,7 @@ async fn get_web_access_info_inner(
         status_text: status_snapshot.status_text,
         last_error: status_snapshot.last_error,
         local_url,
+        local_urls,
         remote_urls,
         remote_password: ide_context_effective_remote_password(state, ide_context_runtime)?,
         active_connections: web_access_connection_summaries(),

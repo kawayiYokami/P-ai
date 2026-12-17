@@ -251,6 +251,7 @@ struct WebAccessInfoOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     last_error: Option<String>,
     local_url: String,
+    local_urls: Vec<String>,
     remote_urls: Vec<String>,
     remote_password: String,
     active_connections: Vec<WebAccessConnectionSummary>,
@@ -843,14 +844,14 @@ mod ide_context_tests {
     #[test]
     fn ide_context_lan_host_rank_prefers_real_gateway_adapter() {
         let ethernet = IdeContextLanHostCandidate {
-            ip: "192.168.5.23".parse().expect("ethernet ip"),
+            ip: "192.168.5.23".parse::<std::net::IpAddr>().expect("ethernet ip"),
             adapter_name: "以太网".to_string(),
             adapter_description: "Realtek PCIe GbE Family Controller".to_string(),
             has_gateway: true,
             active: true,
         };
         let hyperv = IdeContextLanHostCandidate {
-            ip: "192.168.240.1".parse().expect("hyperv ip"),
+            ip: "192.168.240.1".parse::<std::net::IpAddr>().expect("hyperv ip"),
             adapter_name: "vEthernet (Default Switch)".to_string(),
             adapter_description: "Hyper-V Virtual Ethernet Adapter".to_string(),
             has_gateway: false,
@@ -858,6 +859,23 @@ mod ide_context_tests {
         };
 
         assert!(ide_context_lan_host_rank(&ethernet) < ide_context_lan_host_rank(&hyperv));
+    }
+
+    #[test]
+    fn ide_context_ipv6_lan_host_filter_allows_only_global_unicast_and_ula() {
+        let global_unicast: std::net::Ipv6Addr = "2408:8207::1".parse().expect("global unicast ip");
+        let ula: std::net::Ipv6Addr = "fd12:3456:789a::1".parse().expect("ula ip");
+        let link_local: std::net::Ipv6Addr = "fe80::1".parse().expect("link local ip");
+        let loopback: std::net::Ipv6Addr = "::1".parse().expect("loopback ip");
+        let site_local: std::net::Ipv6Addr = "fec0::1".parse().expect("site local ip");
+        let unspecified: std::net::Ipv6Addr = "::".parse().expect("unspecified ip");
+
+        assert!(ide_context_ipv6_is_remote_link_candidate(global_unicast));
+        assert!(ide_context_ipv6_is_remote_link_candidate(ula));
+        assert!(!ide_context_ipv6_is_remote_link_candidate(link_local));
+        assert!(!ide_context_ipv6_is_remote_link_candidate(loopback));
+        assert!(!ide_context_ipv6_is_remote_link_candidate(site_local));
+        assert!(!ide_context_ipv6_is_remote_link_candidate(unspecified));
     }
 
     #[tokio::test]

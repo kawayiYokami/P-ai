@@ -118,7 +118,7 @@ fn ide_context_ws_forbidden_response(message: &str) -> tokio_tungstenite::tungst
 
 #[derive(Debug, Clone)]
 struct IdeContextLanHostCandidate {
-    ip: std::net::Ipv4Addr,
+    ip: std::net::IpAddr,
     adapter_name: String,
     adapter_description: String,
     has_gateway: bool,
@@ -154,6 +154,26 @@ fn ide_context_ipv4_is_remote_link_candidate(ip: std::net::Ipv4Addr) -> bool {
         && ide_context_ipv4_is_private_lan(ip)
 }
 
+fn ide_context_ipv6_is_remote_link_candidate(ip: std::net::Ipv6Addr) -> bool {
+    let first_segment = ip.segments()[0];
+    let is_global_unicast = (first_segment & 0xe000) == 0x2000;
+    let is_unique_local = (first_segment & 0xfe00) == 0xfc00;
+    let is_link_local = (first_segment & 0xffc0) == 0xfe80;
+    let is_site_local = (first_segment & 0xffc0) == 0xfec0;
+    !ip.is_loopback()
+        && !ip.is_unspecified()
+        && !is_link_local
+        && !is_site_local
+        && (is_global_unicast || is_unique_local)
+}
+
+fn ide_context_ip_is_remote_link_candidate(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(ip) => ide_context_ipv4_is_remote_link_candidate(ip),
+        std::net::IpAddr::V6(ip) => ide_context_ipv6_is_remote_link_candidate(ip),
+    }
+}
+
 fn ide_context_adapter_name_is_virtual(name: &str, description: &str) -> bool {
     let text = format!("{name} {description}").to_ascii_lowercase();
     [
@@ -178,16 +198,21 @@ fn ide_context_adapter_name_is_virtual(name: &str, description: &str) -> bool {
     .any(|needle| text.contains(needle))
 }
 
-fn ide_context_lan_host_rank(candidate: &IdeContextLanHostCandidate) -> (u8, u8, u8, u32) {
+fn ide_context_lan_host_rank(candidate: &IdeContextLanHostCandidate) -> (u8, u8, u8, u8, u128) {
     let virtual_adapter = ide_context_adapter_name_is_virtual(
         &candidate.adapter_name,
         &candidate.adapter_description,
     );
+    let (address_family, address_bits) = match candidate.ip {
+        std::net::IpAddr::V4(ip) => (0_u8, u128::from(u32::from(ip))),
+        std::net::IpAddr::V6(ip) => (1_u8, u128::from(ip)),
+    };
     (
         if virtual_adapter { 1 } else { 0 },
         if candidate.has_gateway { 0 } else { 1 },
         if candidate.active { 0 } else { 1 },
-        u32::from(candidate.ip),
+        address_family,
+        address_bits,
     )
 }
 
@@ -198,7 +223,7 @@ fn ide_context_collect_default_route_lan_host() -> Vec<IdeContextLanHostCandidat
         if let Ok(addr) = socket.local_addr() {
             if let std::net::IpAddr::V4(ip) = addr.ip() {
                 hosts.push(IdeContextLanHostCandidate {
-                    ip,
+                    ip: std::net::IpAddr::V4(ip),
                     adapter_name: "default-route".to_string(),
                     adapter_description: String::new(),
                     has_gateway: true,
@@ -254,14 +279,28 @@ fn ide_context_parse_windows_lan_host_candidates(
             .and_then(|value| value.as_str())
             .map(|value| value.eq_ignore_ascii_case("up"))
             .unwrap_or(true);
-        let has_gateway = !ide_context_json_strings(object.get("IPv4DefaultGateway")).is_empty();
+        let has_ipv4_gateway =
+            !ide_context_json_strings(object.get("IPv4DefaultGateway")).is_empty();
+        let has_ipv6_gateway =
+            !ide_context_json_strings(object.get("IPv6DefaultGateway")).is_empty();
         for ip_text in ide_context_json_strings(object.get("IPv4Address")) {
             if let Ok(ip) = ip_text.parse::<std::net::Ipv4Addr>() {
                 candidates.push(IdeContextLanHostCandidate {
-                    ip,
+                    ip: std::net::IpAddr::V4(ip),
                     adapter_name: adapter_name.clone(),
                     adapter_description: adapter_description.clone(),
-                    has_gateway,
+                    has_gateway: has_ipv4_gateway,
+                    active,
+                });
+            }
+        }
+        for ip_text in ide_context_json_strings(object.get("IPv6Address")) {
+            if let Ok(ip) = ip_text.parse::<std::net::Ipv6Addr>() {
+                candidates.push(IdeContextLanHostCandidate {
+                    ip: std::net::IpAddr::V6(ip),
+                    adapter_name: adapter_name.clone(),
+                    adapter_description: adapter_description.clone(),
+                    has_gateway: has_ipv6_gateway,
                     active,
                 });
             }
@@ -281,6 +320,8 @@ Get-NetIPConfiguration | ForEach-Object {
     Status = $_.NetAdapter.Status
     IPv4Address = @($_.IPv4Address | ForEach-Object { $_.IPAddress })
     IPv4DefaultGateway = @($_.IPv4DefaultGateway | ForEach-Object { $_.NextHop })
+    IPv6Address = @($_.IPv6Address | ForEach-Object { $_.IPAddress })
+    IPv6DefaultGateway = @($_.IPv6DefaultGateway | ForEach-Object { $_.NextHop })
   }
 } | ConvertTo-Json -Depth 5 -Compress
 "#;
@@ -319,7 +360,7 @@ fn ide_context_lan_hosts() -> Vec<String> {
     if candidates.is_empty() {
         candidates = ide_context_collect_default_route_lan_host();
     }
-    candidates.retain(|candidate| ide_context_ipv4_is_remote_link_candidate(candidate.ip));
+    candidates.retain(|candidate| ide_context_ip_is_remote_link_candidate(candidate.ip));
     candidates.sort_by_key(ide_context_lan_host_rank);
     let mut seen = std::collections::HashSet::<String>::new();
     candidates
