@@ -81,8 +81,6 @@ struct MemoryCurationDraft {
     title: String,
     #[serde(default)]
     summary: String,
-    #[serde(default, deserialize_with = "deserialize_stringish_ids")]
-    useful_memory_ids: Vec<String>,
     #[serde(default)]
     memory_actions: Vec<ArchiveMemoryActionDraft>,
 }
@@ -93,8 +91,7 @@ fn memory_curation_uses_removed_legacy_fields(obj: &serde_json::Map<String, serd
 
 fn parse_memory_curation_draft_from_value(value: serde_json::Value) -> Option<MemoryCurationDraft> {
     let obj = value.as_object()?;
-    let has_any_useful_key = obj.contains_key("usefulMemoryIds")
-        || obj.contains_key("title")
+    let has_any_useful_key = obj.contains_key("title")
         || obj.contains_key("summary")
         || obj.contains_key("memoryActions");
     if !has_any_useful_key {
@@ -137,7 +134,6 @@ fn parse_memory_curation_draft(raw: &str) -> Option<MemoryCurationDraft> {
         &[
             "title",
             "summary",
-            "usefulMemoryIds",
             "memoryActions",
         ],
     )?;
@@ -159,7 +155,6 @@ mod archive_summary_parser_tests {
         assert!(properties.contains_key("title"));
         assert!(properties.contains_key("summary"));
         assert!(!properties.contains_key("openLoops"));
-        assert!(properties.contains_key("usefulMemoryIds"));
         assert!(properties.contains_key("memoryActions"));
     }
 
@@ -168,7 +163,6 @@ mod archive_summary_parser_tests {
         let raw = r#"{
           "summary": "归档摘要",
           "openLoops": ["继续改 archive pipeline"],
-          "usefulMemoryIds": ["mem-1"],
           "memoryActions": [
             {
               "action": "create",
@@ -193,7 +187,6 @@ mod archive_summary_parser_tests {
         }"#;
         let parsed = parse_memory_curation_draft(raw).expect("parse canonical actions");
         assert_eq!(parsed.summary, "归档摘要".to_string());
-        assert_eq!(parsed.useful_memory_ids, vec!["mem-1".to_string()]);
         assert_eq!(parsed.memory_actions.len(), 2);
         assert_eq!(
             parsed.memory_actions[1].source_memory_ids,
@@ -204,13 +197,11 @@ mod archive_summary_parser_tests {
     #[test]
     fn parse_memory_curation_should_support_archive_reflection_shape() {
         let raw = r#"{
-          "usefulMemoryIds": ["mem-1"],
           "memoryActions": []
         }"#;
         let parsed = parse_memory_curation_draft(raw).expect("parse archive reflection");
         assert_eq!(parsed.title, "");
         assert_eq!(parsed.summary, "");
-        assert_eq!(parsed.useful_memory_ids, vec!["mem-1".to_string()]);
     }
 
     #[test]
@@ -219,20 +210,17 @@ mod archive_summary_parser_tests {
           "title": "旧格式标题",
           "summary": "旧格式摘要",
           "openLoops": ["旧格式待办"],
-          "usefulMemoryIds": ["mem-1"],
           "memoryActions": []
         }"#;
         let parsed = parse_memory_curation_draft(raw).expect("parse compatible archive reflection");
         assert_eq!(parsed.title, "旧格式标题");
         assert_eq!(parsed.summary, "旧格式摘要");
-        assert_eq!(parsed.useful_memory_ids, vec!["mem-1".to_string()]);
     }
 
     #[test]
     fn parse_memory_curation_should_accept_numeric_short_ids() {
         let raw = r#"{
           "summary": "归档摘要",
-          "usefulMemoryIds": [12, "19"],
           "memoryActions": [
             {
               "action": "merge",
@@ -247,7 +235,6 @@ mod archive_summary_parser_tests {
           ]
         }"#;
         let parsed = parse_memory_curation_draft(raw).expect("parse numeric ids");
-        assert_eq!(parsed.useful_memory_ids, vec!["12".to_string(), "19".to_string()]);
         assert_eq!(
             parsed.memory_actions[0].source_memory_ids,
             vec!["12".to_string(), "19".to_string()]
@@ -258,7 +245,6 @@ mod archive_summary_parser_tests {
     fn parse_memory_curation_should_reject_legacy_shape() {
         let raw = r#"{
           "summary": "归档摘要",
-          "usefulMemoryIds": ["12"],
           "newMemories": [
             {
               "memoryType": "knowledge",
@@ -326,7 +312,6 @@ mod archive_summary_parser_tests {
 {{
   "summary": "归档摘要",
   "openLoops": ["补 archive 测试"],
-  "usefulMemoryIds": ["12"],
   "memoryActions": []
 }}
 {}
@@ -334,7 +319,6 @@ mod archive_summary_parser_tests {
 请查收。"#, fence, fence);
         let parsed = parse_memory_curation_draft(&raw).expect("extract wrapped json");
         assert_eq!(parsed.summary, "归档摘要".to_string());
-        assert_eq!(parsed.useful_memory_ids, vec!["12".to_string()]);
     }
 
     #[test]
@@ -361,12 +345,25 @@ mod archive_summary_parser_tests {
 {
   "summary": "归档摘要",
   "openLoops": [" 继续推进  ", " ", ""],
-  "usefulMemoryIds": [" 12 ", ""],
-  "memoryActions": []
+  "memoryActions": [
+    {
+      "action": "merge",
+      "sourceMemoryIds": [" 12 ", "", 19],
+      "memory": {
+        "memoryType": "knowledge",
+        "judgment": "合并后的记忆",
+        "reasoning": "同义重复",
+        "tags": ["合并"]
+      }
+    }
+  ]
 }
 尾注"#;
         let parsed = parse_memory_curation_draft(raw).expect("trim salvaged json");
-        assert_eq!(parsed.useful_memory_ids, vec!["12".to_string()]);
+        assert_eq!(
+            parsed.memory_actions[0].source_memory_ids,
+            vec!["12".to_string(), "19".to_string()]
+        );
     }
 
     #[test]

@@ -19,7 +19,6 @@
 描述用户及其画像时，必须使用这个用户称谓；不要用“用户”泛称当前人类用户。
 
 你只需要在这次归档反思里判断记忆：
-- usefulMemoryIds 表示本次上下文仍然有用的旧记忆。
 - memoryActions 表示需要新增、修正或合并的记忆。
 
 <memory generation rules>

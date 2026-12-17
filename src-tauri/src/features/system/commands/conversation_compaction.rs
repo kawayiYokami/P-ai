@@ -217,7 +217,6 @@ async fn run_context_compaction_pipeline_inner(
             warning: None,
             reason_code: Some("empty_conversation".to_string()),
             elapsed_ms: Some(started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
-            memory_feedback: None,
             merge_groups: None,
         });
     }
@@ -244,7 +243,6 @@ async fn run_context_compaction_pipeline_inner(
             warning: None,
             reason_code: Some("no_assistant_reply_deleted".to_string()),
             elapsed_ms: Some(started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
-            memory_feedback: None,
             merge_groups: None,
         });
     }
@@ -284,14 +282,8 @@ async fn run_context_compaction_pipeline_inner(
         trace_id,
     )
     .await;
-    let deduped_recall =
-        archive_pipeline_dedup_recall_table(&compaction_source.memory_recall_table);
-    let applied_report = apply_summary_context_result(
-        &state.data_path,
-        &owner_agent,
-        &deduped_recall,
-        &summary_draft,
-    )?;
+    let applied_report =
+        apply_summary_context_result(&state.data_path, &owner_agent, &summary_draft)?;
     let refreshed_user_profile_snapshot =
         if conversation_is_delegate(source) || conversation_is_remote_im_contact(source) {
             None
@@ -364,15 +356,12 @@ async fn run_context_compaction_pipeline_inner(
     );
 
     runtime_log_debug(format!(
-        "[聊天] 完成 场景=compaction 追踪={} 合并记忆数={} 合并组数={} 画像应用数={} 画像跳过数={} 有用采纳数={} 降权数={} 自然衰减数={}",
+        "[聊天] 完成 场景=compaction 追踪={} 合并记忆数={} 合并组数={} 画像应用数={} 画像跳过数={}",
         trace_id,
         applied_report.merged_memories,
         applied_report.merged_groups,
         applied_report.applied_profile_memories,
-        applied_report.skipped_profile_memories,
-        applied_report.memory_feedback.useful_accepted_count,
-        applied_report.memory_feedback.penalized_count,
-        applied_report.memory_feedback.natural_decay_count
+        applied_report.skipped_profile_memories
     ));
 
     Ok(ForceArchiveResult {
@@ -385,7 +374,6 @@ async fn run_context_compaction_pipeline_inner(
         warning: compaction_warning,
         reason_code: None,
         elapsed_ms: Some(started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
-        memory_feedback: Some(applied_report.memory_feedback),
         merge_groups: Some(applied_report.merged_groups),
     })
 }

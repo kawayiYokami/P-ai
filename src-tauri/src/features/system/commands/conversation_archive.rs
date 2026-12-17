@@ -595,12 +595,9 @@ async fn run_archive_pipeline_inner(
                                 &memories,
                             )
                             .await;
-                        let deduped_recall =
-                            archive_pipeline_dedup_recall_table(&source.memory_recall_table);
                         let applied_report = apply_summary_context_result(
                             &state.data_path,
                             &owner_agent,
-                            &deduped_recall,
                             &summary_draft,
                         )?;
                         (archive_warning, Some(applied_report), archive_body_tokens)
@@ -699,15 +696,12 @@ async fn run_archive_pipeline_inner(
 
     if let Some(applied_report) = applied_report.as_ref() {
         runtime_log_debug(format!(
-            "[聊天] 完成 场景=archive 追踪={} 合并记忆数={} 合并组数={} 画像应用数={} 画像跳过数={} 有用采纳数={} 降权数={} 自然衰减数={}",
+            "[聊天] 完成 场景=archive 追踪={} 合并记忆数={} 合并组数={} 画像应用数={} 画像跳过数={}",
             trace_id,
             applied_report.merged_memories,
             applied_report.merged_groups,
             applied_report.applied_profile_memories,
-            applied_report.skipped_profile_memories,
-            applied_report.memory_feedback.useful_accepted_count,
-            applied_report.memory_feedback.penalized_count,
-            applied_report.memory_feedback.natural_decay_count
+            applied_report.skipped_profile_memories
         ));
     } else {
         runtime_log_warn(format!(
@@ -723,7 +717,6 @@ async fn run_archive_pipeline_inner(
     let merge_groups = applied_report
         .as_ref()
         .map(|report| report.merged_groups);
-    let memory_feedback = applied_report.map(|report| report.memory_feedback);
 
     Ok(ForceArchiveResult {
         archived: true,
@@ -735,7 +728,6 @@ async fn run_archive_pipeline_inner(
         warning: archive_warning,
         reason_code: None,
         elapsed_ms: Some(started_at.elapsed().as_millis().min(u128::from(u64::MAX)) as u64),
-        memory_feedback,
         merge_groups,
     })
 }

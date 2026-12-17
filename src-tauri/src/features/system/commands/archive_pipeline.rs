@@ -201,8 +201,6 @@ struct ForceArchiveResult {
     #[serde(skip_serializing_if = "Option::is_none")]
     elapsed_ms: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    memory_feedback: Option<MemoryArchiveFeedbackReport>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     merge_groups: Option<usize>,
 }
 
@@ -516,7 +514,6 @@ async fn summarize_archived_conversation_with_model_v2(
     source_conversation: &Conversation,
     scene: SummaryContextScene,
     memories: &[MemoryEntry],
-    _recall_table: &[String],
 ) -> Result<MemoryCurationDraft, SummaryContextModelError> {
     let runtime_snapshot = load_runtime_organization_snapshot(state)?;
     let app_config = runtime_snapshot.config;
@@ -618,7 +615,6 @@ async fn summarize_archived_conversation_with_model_v2(
             normalize_summary_context_title(&parsed.title).unwrap_or_default()
         },
         summary,
-        useful_memory_ids: resolve_memory_curation_ids(&parsed.useful_memory_ids, &id_alias_map),
         memory_actions: resolve_memory_action_drafts(&parsed.memory_actions, &id_alias_map),
     })
 }
@@ -735,21 +731,6 @@ fn archive_pipeline_is_context_compaction_message(message: &ChatMessage) -> bool
             .map(str::trim),
         Some("context_compaction") | Some("summary_context_seed")
     )
-}
-
-fn archive_pipeline_dedup_recall_table(recall_table: &[String]) -> Vec<String> {
-    let mut seen = HashSet::<String>::new();
-    let mut deduped = Vec::<String>::new();
-    for id in recall_table
-        .iter()
-        .map(|id| id.trim())
-        .filter(|id| !id.is_empty())
-    {
-        if seen.insert(id.to_string()) {
-            deduped.push(id.to_string());
-        }
-    }
-    deduped
 }
 
 fn memory_curation_id_alias_map(memories: &[MemoryEntry]) -> HashMap<String, String> {
@@ -1206,13 +1187,11 @@ struct SummaryContextApplyReport {
     merged_groups: usize,
     applied_profile_memories: usize,
     skipped_profile_memories: usize,
-    memory_feedback: MemoryArchiveFeedbackReport,
 }
 
 fn apply_summary_context_result(
     data_path: &PathBuf,
     host_agent: &AgentProfile,
-    recall_ids: &[String],
     draft: &MemoryCurationDraft,
 ) -> Result<SummaryContextApplyReport, String> {
     let owner_agent_id = if host_agent.private_memory_enabled && !host_agent.is_built_in_user {
@@ -1222,14 +1201,11 @@ fn apply_summary_context_result(
     };
     if !agent_memory_recall_enabled(host_agent) {
         runtime_log_info(format!(
-            "[聊天] 完成 任务=归档记忆落库 结果=跳过 原因=回忆方式=完全关闭 丢弃记忆动作={} 丢弃有用记忆={}",
-            draft.memory_actions.len(),
-            draft.useful_memory_ids.len()
+            "[聊天] 完成 任务=归档记忆落库 结果=跳过 原因=回忆方式=完全关闭 丢弃记忆动作={}",
+            draft.memory_actions.len()
         ));
         return Ok(SummaryContextApplyReport::default());
     }
-    let memory_feedback =
-        memory_store_apply_archive_feedback(data_path, recall_ids, &draft.useful_memory_ids)?;
     let memory_stats =
         apply_memory_actions_into_store(data_path, &draft.memory_actions, owner_agent_id)?;
     Ok(SummaryContextApplyReport {
@@ -1237,7 +1213,6 @@ fn apply_summary_context_result(
         merged_groups: memory_stats.merged_groups,
         applied_profile_memories: memory_stats.applied_profile_memories,
         skipped_profile_memories: memory_stats.skipped_profile_memories,
-        memory_feedback,
     })
 }
 
@@ -1253,7 +1228,6 @@ async fn summarize_archive_summary_with_fallback(
     const MAX_JSON_RETRIES: usize = 3;
     const RETRY_DELAY_SECS: u64 = 5;
 
-    let deduped_recall = archive_pipeline_dedup_recall_table(&reporting_source.memory_recall_table);
     let mut last_err = String::new();
 
     for attempt in 1..=MAX_JSON_RETRIES {
@@ -1266,7 +1240,6 @@ async fn summarize_archive_summary_with_fallback(
             reporting_source,
             SummaryContextScene::Archive,
             memories,
-            &deduped_recall,
         )
         .await
         {
@@ -1282,7 +1255,6 @@ async fn summarize_archive_summary_with_fallback(
                         MemoryCurationDraft {
                             title: String::new(),
                             summary: String::new(),
-                            useful_memory_ids: Vec::new(),
                             memory_actions: Vec::new(),
                         },
                         Some(format!(
@@ -1333,7 +1305,6 @@ fn empty_memory_curation_draft() -> MemoryCurationDraft {
     MemoryCurationDraft {
         title: String::new(),
         summary: String::new(),
-        useful_memory_ids: Vec::new(),
         memory_actions: Vec::new(),
     }
 }
@@ -1447,7 +1418,6 @@ async fn summarize_compaction_with_model_attempt(
     user_alias: &str,
     source: &Conversation,
     visible_memories: &[MemoryEntry],
-    deduped_recall: &[String],
     model_role: CompactionSummaryModelRole,
     trace_id: &str,
 ) -> Result<MemoryCurationDraft, String> {
@@ -1465,7 +1435,6 @@ async fn summarize_compaction_with_model_attempt(
             source,
             SummaryContextScene::Compaction,
             visible_memories,
-            deduped_recall,
         )
         .await
         {
@@ -1544,7 +1513,6 @@ async fn summarize_compaction_with_fallback(
             )
         }
     };
-    let deduped_recall = archive_pipeline_dedup_recall_table(&source.memory_recall_table);
     let mut failures = Vec::<String>::new();
 
     match summarize_compaction_with_model_attempt(
@@ -1555,7 +1523,6 @@ async fn summarize_compaction_with_fallback(
         user_alias,
         source,
         &visible_memories,
-        &deduped_recall,
         CompactionSummaryModelRole::Conversation,
         trace_id,
     )
@@ -1582,7 +1549,6 @@ async fn summarize_compaction_with_fallback(
                 user_alias,
                 source,
                 &visible_memories,
-                &deduped_recall,
                 CompactionSummaryModelRole::Quick,
                 trace_id,
             )
@@ -2290,7 +2256,6 @@ mod archive_pipeline_tests {
         let draft = MemoryCurationDraft {
             title: String::new(),
             summary: String::new(),
-            useful_memory_ids: Vec::new(),
             memory_actions: vec![ArchiveMemoryActionDraft {
                 action: ArchiveMemoryActionKind::Create,
                 source_memory_ids: Vec::new(),
@@ -2303,7 +2268,7 @@ mod archive_pipeline_tests {
             }],
         };
 
-        let report = apply_summary_context_result(&data_path, &host_agent, &[], &draft)
+        let report = apply_summary_context_result(&data_path, &host_agent, &draft)
             .expect("apply off mode report");
 
         assert_eq!(report.merged_memories, 0);

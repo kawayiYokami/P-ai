@@ -12,7 +12,6 @@ fn memory_curation_example_output_block() -> &'static str {
     r###"{
   "title": "string",
   "summary": "string",
-  "usefulMemoryIds": ["12"],
   "memoryActions": [
     {
       "action": "create",
@@ -49,7 +48,6 @@ fn memory_curation_example_output_block() -> &'static str {
 
 fn archive_reflection_example_output_block() -> &'static str {
     r###"{
-  "usefulMemoryIds": ["12"],
   "memoryActions": [
     {
       "action": "create",

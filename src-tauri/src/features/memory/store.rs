@@ -10,7 +10,6 @@ include!("store/db.rs");
 include!("store/crud.rs");
 include!("store/ownership.rs");
 include!("store/import_export.rs");
-include!("store/archive_feedback.rs");
 include!("store/provider_index.rs");
 include!("store/maintenance.rs");
 include!("store/tests.rs");
