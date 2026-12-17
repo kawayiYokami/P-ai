@@ -39,7 +39,7 @@
             </span>
             <AppIcon :name="workspacePermissionIcon" class="h-3.5 w-3.5 shrink-0 opacity-70" />
             <span class="shrink-0 text-base-content">{{ workspacePermissionText }}</span>
-            <span class="h-4 w-px shrink-0 bg-base-300"></span>
+            <span class="h-3.5 w-px shrink-0 bg-base-300"></span>
             <span class="min-w-0 truncate max-w-[min(14rem,40vw)]">{{ workspaceButtonName || workspaceButtonLabel }}</span>
             <AppIcon
               name="chevron-up"
@@ -67,7 +67,7 @@
       class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-info/30 bg-info/15 text-info backdrop-blur-md"
       :title="autoPushTitle"
     >
-      <AppIcon name="send" class="size-[1.125rem]" />
+      <AppIcon name="send" class="size-4" />
     </span>
   </Transition>
 

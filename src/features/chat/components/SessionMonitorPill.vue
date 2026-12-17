@@ -23,8 +23,8 @@
       <template v-else>
         <span class="shrink-0 font-semibold tabular-nums">{{ monitorPrimaryText }}</span>
         <template v-if="delegateRunningCount > 0">
-          <span class="h-4 w-px shrink-0 bg-base-300"></span>
-          <span class="flex min-w-0 items-center gap-2 overflow-hidden text-base-content/75">
+          <span class="h-3.5 w-px shrink-0 bg-base-300"></span>
+          <span class="flex min-w-0 items-center gap-1.5 overflow-hidden text-base-content/75">
             <span class="truncate tabular-nums">{{ elapsedText }}</span>
             <span class="truncate tabular-nums">{{ t("chat.monitorBar.requestCountLabel", { count: requestCount }) }}</span>
           </span>

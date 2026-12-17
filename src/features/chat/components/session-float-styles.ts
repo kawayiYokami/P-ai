@@ -28,7 +28,7 @@ export const SESSION_TIMELINE_CIRCLE =
 
 // 胶囊元素：工作区、运行监控；工作条是特殊胶囊 UI，显式 rounded-full，不跟全局 --radius-field。
 // 不写 shrink-0，窄容器里可收缩截断
-const GHOST_BASE = "btn btn-md btn-ghost";
+const GHOST_BASE = "btn btn-sm btn-ghost";
 export const SESSION_GHOST_PILL = `${GHOST_BASE} rounded-full shrink min-w-0 font-normal disabled:cursor-not-allowed disabled:opacity-50`;
 
 // 圆钮落在工作条里时的形态：与条内其他按钮同为 ghost，不画底色与描边

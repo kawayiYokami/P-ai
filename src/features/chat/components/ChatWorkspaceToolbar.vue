@@ -8,7 +8,7 @@
   -->
   <div
     v-bind="attrs"
-    class="flex flex-nowrap items-center rounded-full border border-base-300 bg-base-100 px-4 py-2.5 text-xs"
+    class="flex flex-nowrap items-center gap-0.5 rounded-full border border-base-300 bg-base-100 px-2 py-1 text-xs"
   >
     <Transition
       enter-active-class="transition duration-200 ease-out"
@@ -27,7 +27,7 @@
           ref="menuButtonRef"
           type="button"
           tabindex="0"
-          class="btn btn-ghost btn-md btn-circle shrink-0"
+          class="btn btn-ghost btn-sm btn-circle shrink-0"
           :title="t('chat.conversationMenu.title')"
           @mousedown="updateMenuPlacement"
         >
@@ -236,7 +236,7 @@
             <HoverTip :text="t('chat.teamMember.listHint')">
               <button
                 type="button"
-                class="btn btn-ghost btn-md btn-circle shrink-0"
+                class="btn btn-ghost btn-sm btn-circle shrink-0"
                 data-team-entry-trigger
                 data-onboarding-anchor="team-entry"
                 :aria-label="t('chat.teamMember.listHint')"

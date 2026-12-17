@@ -581,7 +581,7 @@
                 @mouseleave="handleTimelineButtonLeave"
                 @click="handleTimelineEntryButtonClick"
               >
-                <AppIcon name="route" class="size-[1.125rem] shrink-0" />
+                <AppIcon name="route" class="size-4 shrink-0" />
               </button>
             </div>
           </div>
