@@ -553,7 +553,7 @@
               <AppIcon name="arrow-down-to-line" class="h-4 w-4 shrink-0" :stroke-width="2.5" />
             </button>
             <!-- 时间线按钮：两排共用一个，常驻在这里，只随排切换底座、不随排重建。
-                 离底那排悬停即在原位向上展开蛇形时间线；贴底时它就是操作条里的那个按钮，点一下直接开概览 -->
+                 只在点击时展开：离底那排点一下钉住蛇形时间线，贴底时它就是操作条里的那个按钮，点一下直接开概览 -->
             <div ref="sessionTopTimelineBoxRef" class="relative flex h-10 shrink-0 items-center">
               <TimelineSnakeBoard
                 ref="timelineSnakeBoardRef"
@@ -565,8 +565,6 @@
                 :preview-enabled="true"
                 :preview-label="t('chat.timelinePreviewButtonLabel')"
                 @hover="hoveredTimelineIndex = $event"
-                @enter-zone="handleTimelineFloatEnter"
-                @leave-zone="handleTimelineFloatLeave"
                 @jump="handleTimelineJump"
                 @preview="openTimelinePanel"
               />
@@ -577,8 +575,6 @@
                 :class="[timelineEntryButtonClass, timelineFloatPanelVisible ? 'invisible' : 'pointer-events-auto']"
                 :aria-label="t('chat.timelineButtonAria')"
                 :aria-expanded="timelineFloatPanelVisible ? 'true' : 'false'"
-                @mouseenter="handleTimelineFloatEnter"
-                @mouseleave="handleTimelineButtonLeave"
                 @click="handleTimelineEntryButtonClick"
               >
                 <AppIcon name="route" class="size-4 shrink-0" />
@@ -3803,17 +3799,11 @@ const timelineFloatButtonRef = ref<HTMLElement | null>(null);
 // 蛇板实例：外点关闭按它判归属，避免主会话与追问面板的蛇板互相关闭
 const timelineSnakeBoardRef = ref<{ containsNode: (node: Node | null) => boolean } | null>(null);
 const timelineFloatOpen = ref(false);
-// 悬停展开的微防抖：避免光标扫过按钮误触弹开
-const TIMELINE_FLOAT_OPEN_DELAY_MS = 120;
-// 收起前的逗留时间：光标在按钮与卡片之间移动时靠它兜住
-const TIMELINE_FLOAT_CLOSE_DELAY_MS = 320;
-let timelineFloatOpenTimer: ReturnType<typeof setTimeout> | null = null;
-let timelineFloatCloseTimer: ReturnType<typeof setTimeout> | null = null;
 
 // 时间线面板：点击「预览」按钮弹出，几乎盖满聊天区；点节点跳转到该条消息并收起面板。
 const timelinePanelOpen = ref(false);
 
-// 悬停展开与排无关：贴底时按钮在操作条里、离底时在上排，两处都要能悬停展开
+// 展开与排无关：贴底时按钮在操作条里、离底时在上排，两处都只由点击展开
 const timelineButtonVisible = computed(() =>
   canShowTimeline.value && !timelinePanelOpen.value,
 );
@@ -3826,19 +3816,7 @@ const timelineEntryButtonClass = computed(() =>
 );
 const timelineFloatPanelVisible = computed(() => timelineFloatOpen.value && timelineButtonVisible.value);
 
-function clearTimelineFloatOpenTimer() {
-  if (!timelineFloatOpenTimer) return;
-  clearTimeout(timelineFloatOpenTimer);
-  timelineFloatOpenTimer = null;
-}
-function clearTimelineFloatCloseTimer() {
-  if (!timelineFloatCloseTimer) return;
-  clearTimeout(timelineFloatCloseTimer);
-  timelineFloatCloseTimer = null;
-}
 function closeTimelineFloat() {
-  clearTimelineFloatOpenTimer();
-  clearTimelineFloatCloseTimer();
   timelineFloatOpen.value = false;
   hoveredTimelineIndex.value = null;
 }
@@ -3847,36 +3825,8 @@ function openTimelinePanel() {
   if (!canShowTimeline.value) return;
   timelinePanelOpen.value = true;
 }
-function handleTimelineFloatEnter() {
-  clearTimelineFloatCloseTimer();
-  if (timelineFloatPanelVisible.value) return;
-  if (!timelineButtonVisible.value) return;
-  if (timelineFloatOpenTimer) return;
-  timelineFloatOpenTimer = setTimeout(() => {
-    timelineFloatOpenTimer = null;
-    // 延时窗口里触发源可能已经消失（锚点不足、切回下排、面板打开），执行前重新校验
-    if (!timelineButtonVisible.value) return;
-    timelineFloatOpen.value = true;
-  }, TIMELINE_FLOAT_OPEN_DELAY_MS);
-}
-function handleTimelineFloatLeave() {
-  clearTimelineFloatOpenTimer();
-  clearTimelineFloatCloseTimer();
-  timelineFloatCloseTimer = setTimeout(() => {
-    timelineFloatCloseTimer = null;
-    timelineFloatOpen.value = false;
-    hoveredTimelineIndex.value = null;
-  }, TIMELINE_FLOAT_CLOSE_DELAY_MS);
-}
-// 展开后按钮已被卡片整个盖住，此时的 mouseleave 只代表光标进了卡片，不排程收起；
-// 真正离开交给卡片的 leave-zone，不依赖浏览器在按钮隐藏时补发事件
-function handleTimelineButtonLeave() {
-  if (timelineFloatPanelVisible.value) return;
-  handleTimelineFloatLeave();
-}
 function handleTimelineButtonClick() {
-  // 点按钮只是把蛇板钉住展开；「预览」在展开后卡片右下角那个按钮上
-  clearTimelineFloatCloseTimer();
+  // 点按钮把蛇板钉住展开；「预览」在展开后卡片右下角那个按钮上
   if (!timelineButtonVisible.value) return;
   timelineFloatOpen.value = true;
 }
@@ -3902,7 +3852,7 @@ function handleTimelineFloatKeydown(event: KeyboardEvent) {
   if (event.key !== "Escape") return;
   // 面板打开时交给面板自己的 Esc 处理，这里不抢
   if (timelinePanelOpen.value) return;
-  if (!timelineFloatOpen.value && !timelineFloatOpenTimer) return;
+  if (!timelineFloatOpen.value) return;
   closeTimelineFloat();
 }
 // 按钮所在的那一排消失（贴底换成工作区 bar、锚点不足、面板打开）时，蛇板一并收起
