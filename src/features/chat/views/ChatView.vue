@@ -327,7 +327,6 @@
                           @open-image-preview="openChatMessageImagePreview"
                           @toggle-audio-playback="toggleAudioPlayback($event.id, $event.audio)"
                           @assistant-link-click="handleAssistantLinkClick"
-                          @activity-toggle="handleActivityToggle"
                         />
                       </div>
                     </div>
@@ -416,7 +415,7 @@
             </div>
           </div>
         </Transition>
-        <!-- 会话悬浮操作区：下排工作区 bar（贴底时出现），上排预览条 + 时间线按钮（离底时出现），两排共占同一格互斥淡入淡出。
+        <!-- 会话悬浮操作区：下排工作区 bar（贴底时出现），上排时间线按钮（离底时出现），两排共占同一格互斥淡入淡出。
              用 grid 同格叠放让浮区有真实高度，报错条按正常流排在它上方，不再互相压层。
              isolate 把操作区内部层级收在本层，整层永远是输入区下面的背景层。 -->
         <div
@@ -521,22 +520,12 @@
             </ChatWorkspaceToolbar>
           </div>
         </div>
-        <!-- 上排：离底时出现（预览条 + 时间线按钮）。它压在操作条之上（DOM 顺序在后，同 z 即胜出）：
+        <!-- 上排：离底时出现（回到底部 + 时间线按钮）。它压在操作条之上（DOM 顺序在后，同 z 即胜出）：
              时间线按钮两排共用一个，贴底时它仍要能点到，不能被操作条盖住 -->
         <div
           class="pointer-events-none col-start-1 row-start-1 z-20 self-end"
         >
-        <div class="flex w-full items-end justify-between gap-2 px-4">
-          <div class="pointer-events-none min-w-0 flex-1">
-            <ChatThinkingPreviewBar
-              :blocks="thinkingPreviewBlocks"
-              :idle-text="idlePreviewText"
-              :avatar-url="previewAvatarUrl"
-              :visible="previewBarVisible"
-              :streaming="chatting"
-              @jump-to-bottom="handleJumpToBottomWithFollow"
-            />
-          </div>
+        <div class="flex w-full items-end justify-end gap-2 px-4">
           <!-- 右侧竖列：上=回到底部，下=时间线按钮。整体位移使时间线按钮与下排操作条里的那个重合 -->
           <div
             ref="sessionTopColumnRef"
@@ -1311,7 +1300,7 @@
 
 <script setup lang="ts">
 import "../../../themes/scholar/chat-stage.css";
-import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRef, watch, watchEffect, type Ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, reactive, ref, shallowRef, toRef, watch, type Ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { alertDialog } from "../../shared/services/confirm-dialog";
 import { isDarkAppTheme, isVscodeHost } from "../../shell/composables/use-app-theme";
@@ -1338,14 +1327,13 @@ import {
   setConversationExternalModel,
   writeTransportClipboardText,
 } from "../../../services/tauri-api";
-import type { ApiConfigItem, ApiProviderConfigItem, AssistantStreamBlock, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
+import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem, ChatMentionEntry, ChatMentionTarget, ChatMessageBlock, ChatPersonaPresenceChip, ChatTodoItem, ConversationDelegateStatusSummary, ConversationForwardTarget, IdeContextReferenceItem, IdeContextWorkspaceGroup, RemoteImContactConversationOption, ShellWorkMode, ShellWorkspace } from "../../../types/app";
 import ChatMessageItem from "../components/ChatMessageItem.vue";
 import ChatSystemNoticeItem from "../components/ChatSystemNoticeItem.vue";
 import ChatQuestionPanel from "../components/ChatQuestionPanel.vue";
 import ChatBranchGuardDialog from "../components/dialogs/ChatBranchGuardDialog.vue";
 import type { BranchGuardCheck } from "../composables/use-chat-branch-guard";
 import ChatComposerPanel from "../components/ChatComposerPanel.vue";
-import ChatThinkingPreviewBar from "../components/ChatThinkingPreviewBar.vue";
 import TimelineSnakeBoard from "../components/TimelineSnakeBoard.vue";
 import { SESSION_FLOAT_FROST_CIRCLE, SESSION_GHOST_CIRCLE, SESSION_TIMELINE_CIRCLE } from "../components/session-float-styles";
 import RemoteImContactEnergyDashboard from "../components/RemoteImContactEnergyDashboard.vue";
@@ -2896,7 +2884,7 @@ const {
   composerReservedHeight,
   atConversationBottom, userScrollingDown, userScrollingUp,
   followBottom, startFollowBottom, stopFollowBottom,
-  sessionControlPanelVisible, scrollIdle, onScroll,
+  sessionControlPanelVisible, onScroll,
   noteWheelScrollIntent, noteTouchScrollIntent, noteKeyboardScrollIntent, beginPointerScrollIntent,
   setFollowAnimating, prepareBottomAlignmentLayout,
 } = useChatScrollLayout({
@@ -4097,15 +4085,9 @@ const supportsFloatingSessionToolbar = computed(() =>
 
 const sessionToolbarBehindElasticSpace = computed(() => false);
 
-// 上排占位声明：预览条要用时，操作条让位。用 ref 中转而不是直接读 previewBarVisible，
-// 是因为它定义在后面，直接读会在首次求值时撞上未初始化。
-const sessionTopRowClaimed = ref(false);
-
 // 会话悬浮操作区：下排工作区 bar 在贴底或背靠弹性空间（不遮挡消息）时显性，离底且消息进入背后时收起。
-// 判断顺序：预览条先——留白区里预览条该显示时操作条让位；预览条不显示时操作条照旧在留白区出现。
 const showFloatingSessionToolbar = computed(() => {
   if (!supportsFloatingSessionToolbar.value) return false;
-  if (sessionTopRowClaimed.value) return false;
   return sessionControlPanelVisible.value || sessionToolbarBehindElasticSpace.value;
 });
 
@@ -4213,7 +4195,7 @@ onBeforeUnmount(() => {
   window.removeEventListener("resize", updateSessionTopColumnOffset);
 });
 
-// 会话悬浮操作区上排（预览条 + 时间线按钮）直接贴容器底边：
+// 会话悬浮操作区上排（回到底部 + 时间线按钮）直接贴容器底边：
 // 上下两排不会同时出现（贴底出下排、离底出上排），不需要为上排预留下排的高度；
 // 上排时间线按钮靠 sessionTopColumnOffset 与下排操作条里的那个对齐。
 
@@ -5087,105 +5069,12 @@ function handleJumpToBottomWithFollow() {
   handleJumpToBottom(resolveManualScrollToBottomBehavior());
 }
 
-// 思维链预览：数据源取当前回合最后一条助理块的内容源（contentBlocks），按节点顺序交给预览条。
-// activityItems 在流式期 text 为空，不能作为流式预览来源。
-// 必须停在最新一条助理消息上，即使它此刻 contentBlocks 还是空的：新回合首个旁白出现前
-// contentBlocks 为空，若继续往前找非空块，会回退取到「上一条助理消息」的内容，正文行跟着串台。
-const thinkingPreviewBlocks = computed<AssistantStreamBlock[]>(() => {
-  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) {
-    const block = blocks[i];
-    if (block.isExtraTextBlock || block.remoteImOrigin) continue;
-    if (String(block.role || "") !== "assistant") return [];
-    return block.contentBlocks || [];
-  }
-  return [];
-});
-
-
-// 非流式预览：取最新一条助理消息的正文。
-// 不能只看 contentBlocks——历史消息常常没有这个字段，会取成空。
-const idlePreviewText = computed(() => {
-  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) {
-    const block = blocks[i];
-    if (block.isExtraTextBlock || block.remoteImOrigin) continue;
-    if (String(block.role || "") !== "assistant") continue;
-    const text = String(block.text || "").trim();
-    if (text) return text;
-  }
-  return "";
-});
-
-// 预览条：离底、滚动已静止三秒才显示；思维链已展开时用户正在看思维链，不再预览。
-// 不设「已读/未读」判据：预览条只表达「现在正在产出什么」，不追问用户看没看过。
-// 也不等「上排排位」：排位切换有 150ms 空窗，那一瞬间两排都不显示，看起来就像它卡住不出来。
-// 与操作条的先后由 sessionTopRowClaimed 表达——预览条该显示时操作条让位，两者不同时出现。
-const previewBarVisible = computed(() =>
-  !atConversationBottom.value
-  && scrollIdle.value
-  && !thinkingPreviewCollapsed.value
-  && !chatStatusBanner.value
-  && !timelinePanelOpen.value
-  && !timelineFloatPanelVisible.value
-);
-
-// 预览条一显示就占住那一排，操作条据此让位；预览条退回（贴底、或内容不满足）时操作条立刻接班。
-watchEffect(() => {
-  sessionTopRowClaimed.value = previewBarVisible.value;
-});
-
-// 回到底部圆钮：与预览条同一排，离底就出现
+// 回到底部圆钮：离底就出现
 const jumpToBottomButtonVisible = computed(() =>
   !atConversationBottom.value
   && !timelinePanelOpen.value
   && !timelineFloatPanelVisible.value
   && displayedSessionRow.value === "top",
-);
-
-// 预览条正文行前的头像：与聊天气泡同源，取最新一条助理消息的人格头像
-const previewAvatarUrl = computed(() => {
-  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) {
-    const block = blocks[i];
-    if (block.isExtraTextBlock || block.remoteImOrigin) continue;
-    if (String(block.role || "") !== "assistant") continue;
-    const speakerId = String(block.speakerAgentId || "").trim();
-    return speakerId ? String(props.personaAvatarUrlMap?.[speakerId] || "").trim() : "";
-  }
-  return "";
-});
-
-// 正在流式的那条助理消息：预览条按它的思维链展开状态决定形态
-const latestAssistantBlockId = computed(() => {
-  const blocks = (props.messageBlocks || []) as ChatMessageBlock[];
-  for (let i = blocks.length - 1; i >= 0; i -= 1) {
-    const block = blocks[i];
-    if (block.isExtraTextBlock || block.remoteImOrigin) continue;
-    if (String(block.role || "") !== "assistant") return "";
-    return String(block.id || "");
-  }
-  return "";
-});
-
-// 活动面板的开合是消息组件内部的状态，父级读不到，只能由它上报后在这里记账。
-// 多条消息可以同时开着，这里只记录哪些块开着，供流式预览条判断。
-const expandedActivityBlockIds = ref<Record<string, boolean>>({});
-
-function handleActivityToggle(payload: { blockId: string; open: boolean }) {
-  const blockId = String(payload.blockId || "").trim();
-  if (!blockId) return;
-  const next = { ...expandedActivityBlockIds.value };
-  if (payload.open) next[blockId] = true;
-  else delete next[blockId];
-  expandedActivityBlockIds.value = next;
-}
-
-// 最新一条助理消息的活动面板开着：用户正在看思考与工具，预览条不再预览，退化成回到底部。
-const thinkingPreviewCollapsed = computed(
-  () =>
-    latestAssistantBlockId.value !== "" &&
-    expandedActivityBlockIds.value[latestAssistantBlockId.value] === true,
 );
 
 function scrollToUserMessageTarget(target: { index: number; item: ChatRenderItem }) {

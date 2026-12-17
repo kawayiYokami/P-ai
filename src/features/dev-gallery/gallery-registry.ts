@@ -114,9 +114,6 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("thinking-and-tools", "ChatThinkingAndTools", "思考与工具", "chat/components/ChatThinkingAndToolsDemo.vue", () =>
         import("../chat/components/ChatThinkingAndToolsDemo.vue"),
       ),
-      entry("thinking-preview", "ChatThinkingPreviewBar", "思考预览", "chat/components/ChatThinkingPreviewBarDemo.vue", () =>
-        import("../chat/components/ChatThinkingPreviewBarDemo.vue"),
-      ),
       entry("rich-block-embed", "ChatRichBlockEmbed", "代码块与图表", "chat/components/ChatRichBlockEmbedDemo.vue", () =>
         import("../chat/components/ChatRichBlockEmbedDemo.vue"),
       ),

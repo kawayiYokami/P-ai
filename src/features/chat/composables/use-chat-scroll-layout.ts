@@ -3,8 +3,6 @@ import { isMobileDevice } from "../../shared/utils/mobile-device";
 import { probeChatScroll } from "./chat-scroll-probe";
 
 const SESSION_CONTROL_PANEL_HIDE_DELAY_MS = 200;
-// 思维链预览条：滚动停止满这么久才出现；期间任何一次滚动都重新计时，也就是一滚动就收起
-const PREVIEW_IDLE_DELAY_MS = 3_000;
 
 type UseChatScrollLayoutOptions = {
   activeConversationId: Ref<string>;
@@ -31,8 +29,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
   const userScrollingDown = ref(false);
   const userScrollingUp = ref(false);
   const sessionControlPanelVisible = ref(true);
-  // 滚动是否已静止到可以出预览条
-  const scrollIdle = ref(false);
   let composerResizeObserver: ResizeObserver | null = null;
   let chatLayoutResizeObserver: ResizeObserver | null = null;
   let pendingComposerResizeFrame = 0;
@@ -45,7 +41,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
   // 用户手势先 interrupt 瞬冻，再按正常意图归因。
   let followAnimTarget: number | null = null;
   let sessionControlPanelHideTimer: ReturnType<typeof setTimeout> | null = null;
-  let previewIdleTimer: ReturnType<typeof setTimeout> | null = null;
 
   function updateJumpToBottomOffset() {
     const composerHeight = composerContainer.value?.offsetHeight ?? 0;
@@ -98,19 +93,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
     }, SESSION_CONTROL_PANEL_HIDE_DELAY_MS);
   }
 
-  // 滚动静止计时：任一滚动事件都把预览条打回收起态并重新计时
-  function restartScrollIdleTimer() {
-    if (previewIdleTimer) {
-      clearTimeout(previewIdleTimer);
-      previewIdleTimer = null;
-    }
-    scrollIdle.value = false;
-    previewIdleTimer = setTimeout(() => {
-      previewIdleTimer = null;
-      scrollIdle.value = true;
-    }, PREVIEW_IDLE_DELAY_MS);
-  }
-
   function updateScrollPositionState(el: HTMLElement, optionsOverride: { notifyReachedBottom?: boolean } = {}) {
     const nearBottom = isNearBottom(el);
     if (optionsOverride.notifyReachedBottom && nearBottom && !lastBottomState.value) {
@@ -140,9 +122,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
     const followAnimating = followAnimTarget !== null;
     const userInitiatedScroll = pointerScrollIntentActive || Date.now() <= wheelScrollIntentUntil || Date.now() <= touchScrollIntentUntil;
     if (userInitiatedScroll) {
-      // 静止计时只认用户手势：流式跟随、贴底动画这类程序化滚动每帧都在触发 scroll，
-      // 若一并重置，计时永远走不完，预览条就永远不出现。
-      restartScrollIdleTimer();
       if (nextScrollTop > previousScrollTop) {
         userScrollingDown.value = true;
         userScrollingUp.value = false;
@@ -248,7 +227,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
   onMounted(() => {
     nextTick(() => {
       updateJumpToBottomOffset();
-      restartScrollIdleTimer();
       if (composerContainer.value && typeof ResizeObserver !== "undefined") {
         composerResizeObserver = new ResizeObserver(() => {
           if (typeof window === "undefined") {
@@ -312,10 +290,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
       clearTimeout(sessionControlPanelHideTimer);
       sessionControlPanelHideTimer = null;
     }
-    if (previewIdleTimer) {
-      clearTimeout(previewIdleTimer);
-      previewIdleTimer = null;
-    }
   });
 
   watch(
@@ -343,7 +317,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
     () => {
       nextTick(() => {
         updateJumpToBottomOffset();
-        restartScrollIdleTimer();
         const el = scrollContainer.value;
         if (el) {
           sessionControlPanelVisible.value = updateScrollPositionState(el);
@@ -386,7 +359,6 @@ export function useChatScrollLayout(options: UseChatScrollLayoutOptions) {
     userScrollingDown,
     userScrollingUp,
     sessionControlPanelVisible,
-    scrollIdle,
     onScroll,
     noteWheelScrollIntent,
     noteTouchScrollIntent,

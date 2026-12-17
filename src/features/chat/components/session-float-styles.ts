@@ -1,5 +1,5 @@
-// 会话悬浮操作区元素的底座外观：圆钮、胶囊与预览卡共用同一套底座
-// 聊天窗（工具栏对话菜单、工作区/运行监控、时间线圆钮、思维链预览条）与 Demo 页共用同一份
+// 会话悬浮操作区元素的底座外观：圆钮与胶囊共用同一套底座
+// 聊天窗（工具栏对话菜单、工作区/运行监控、时间线圆钮）与 Demo 页共用同一份
 // 工作条内的按钮统一走 daisyUI ghost：不画底色与描边，层次只靠文字与悬停底色；
 // 悬浮区其他独立面仍用无阴影描边（不透明 base-100 底色 + 边框），非交互面（如覆盖层卡片）用磨砂 FROST_GLASS
 const FROST_BORDER = "border border-base-300";
@@ -33,6 +33,3 @@ export const SESSION_GHOST_PILL = `${GHOST_BASE} rounded-full shrink min-w-0 fon
 
 // 圆钮落在工作条里时的形态：与条内其他按钮同为 ghost，不画底色与描边
 export const SESSION_GHOST_CIRCLE = `${GHOST_BASE} btn-circle shrink-0`;
-
-// 预览卡元素：思维链预览条等
-export const SESSION_FLOAT_FROST_CARD = `w-fit min-w-0 max-w-full cursor-pointer rounded-2xl px-3 py-2 text-left text-xs ${FROST_SURFACE}`;

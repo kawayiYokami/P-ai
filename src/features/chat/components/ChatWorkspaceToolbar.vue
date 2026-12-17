@@ -355,7 +355,7 @@ defineOptions({
   inheritAttrs: false,
 });
 
-// 与思维链预览条同一套磨砂外观；圆钮用这个底座
+// 与悬浮圆钮同一套磨砂外观；圆钮用这个底座
 const props = withDefaults(defineProps<{
   chatting: boolean;
   frozen: boolean;

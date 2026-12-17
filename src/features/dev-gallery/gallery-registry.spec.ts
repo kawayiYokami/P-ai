@@ -27,7 +27,6 @@ const BASELINE_KEYS = [
   "bubbles",
   "chat-message",
   "thinking-and-tools",
-  "thinking-preview",
   "rich-block-embed",
   "diff-flow",
   "markdown-view",

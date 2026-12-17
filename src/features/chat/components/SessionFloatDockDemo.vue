@@ -3,10 +3,6 @@
     <!-- 状态开关：直接驱动下排真实组件的 props -->
     <GalleryControls>
       <label class="flex cursor-pointer items-center gap-1">
-        <input v-model="showPreviewRow" type="checkbox" class="checkbox checkbox-xs" />
-        上排预览条
-      </label>
-      <label class="flex cursor-pointer items-center gap-1">
         <input v-model="showTimelineButton" type="checkbox" class="checkbox checkbox-xs" />
         时间线按钮
       </label>
@@ -106,17 +102,8 @@
 
       <!-- 会话悬浮操作区 -->
       <div class="absolute inset-x-0" style="bottom: 64px">
-        <!-- 上排：预览条（左） + 时间线按钮（右），底边齐平 -->
-        <div v-if="showPreviewRow || showTimelineButton" class="flex w-full items-end justify-between gap-2 px-4 pb-2">
-          <div class="min-w-0 flex-1">
-            <ChatThinkingPreviewBar
-              :visible="showPreviewRow"
-              :blocks="previewBlocks"
-              :streaming="true"
-              :idle-text="previewIdleText"
-              :lines="2"
-            />
-          </div>
+        <!-- 上排：时间线按钮（右） -->
+        <div v-if="showTimelineButton" class="flex w-full items-end justify-end gap-2 px-4 pb-2">
           <Transition
             enter-active-class="transition duration-200 ease-out"
             enter-from-class="opacity-0 translate-y-1"
@@ -124,7 +111,6 @@
             leave-to-class="opacity-0 translate-y-1"
           >
             <button
-              v-if="showTimelineButton"
               type="button"
               :class="SESSION_TIMELINE_CIRCLE"
               aria-label="展开时间线"
@@ -159,7 +145,7 @@
     </div>
 
     <div class="text-xs text-base-content/50">
-      下排直接挂的就是聊天窗那条工作条真件（<code>ChatWorkspaceToolbar</code>），开关和下拉喂给它不同的 props；上排两个元素是模拟。菜单能点开，项与聊天窗一致，只是这里不接后续动作。
+      下排直接挂的就是聊天窗那条工作条真件（<code>ChatWorkspaceToolbar</code>），开关和下拉喂给它不同的 props；上排时间线按钮是模拟。菜单能点开，项与聊天窗一致，只是这里不接后续动作。
       <br />
       @ 按钮的候选取自输入栏那一份（同一个 <code>mentionEntries</code>）：点条目切换选中，已选中的会带 @ 角标，有后台任务的带转圈角标。聊天窗里它的选中态与输入栏的 @ 面板共享同一份。
       <br />
@@ -176,13 +162,11 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 import type { ChatMentionEntry, ChatMentionTarget, ConversationDelegateStatusSummary, ShellWorkMode } from "../../../types/app";
-import ChatThinkingPreviewBar from "./ChatThinkingPreviewBar.vue";
 import ChatWorkspaceToolbar from "./ChatWorkspaceToolbar.vue";
 import { SESSION_TIMELINE_CIRCLE } from "./session-float-styles";
 
 const { t } = useI18n();
 
-const showPreviewRow = ref(true);
 const showTimelineButton = ref(true);
 const showMenu = ref(true);
 const showWorkspace = ref(true);
@@ -199,15 +183,6 @@ const workspaceName = computed(() =>
     ? "easy_call_ai/src/features/chat/super-long-module-directory"
     : "easy_call_ai",
 );
-
-// 上排预览条内容：一段思维链 + 一段正文，够长到能看出宽度表现
-const previewBlocks = ref<Array<{ reasoning?: string; text?: string }>>([
-  {
-    reasoning: "先看第二排现在由哪些控件组成，再决定哪些要拆成独立按钮。\n工作区按钮和监控按钮现在会互相抢展开权。",
-    text: "把工作区 bar 拆成一排独立的磨砂元素，左对齐、放不下换行。",
-  },
-]);
-const previewIdleText = "把工作区 bar 拆成一排独立的磨砂元素，左对齐、放不下换行。";
 
 // 委派假数据：口径与 DemoTab 的委派样本一致（运行中 + 一组固定细节数字，不跑计时器）
 const demoRunningDelegate: ConversationDelegateStatusSummary = {
