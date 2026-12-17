@@ -1,10 +1,3 @@
-fn is_shortcut_match(shortcut: &Shortcut, raw_hotkey: &str) -> bool {
-    match parse_hotkey(raw_hotkey) {
-        Ok(parsed) => parsed == *shortcut,
-        Err(_) => false,
-    }
-}
-
 // 说明：macOS 分支的录音热键探针实现当前在 main.rs 的平台门控（any(windows, linux)）里
 // 没有入口，macOS 下这些项恒为 dead_code。这里逐项加 allow(dead_code) 保留实现不动行为。
 #[cfg(any(target_os = "windows", target_os = "macos", target_os = "linux"))]
@@ -32,19 +25,8 @@ static RECORD_HOTKEY_PROBE_PARSED: std::sync::OnceLock<
     std::sync::Arc<std::sync::Mutex<Option<ParsedRecordHotkey>>>,
 > = std::sync::OnceLock::new();
 
-fn handle_global_shortcut_probe(app: &AppHandle, shortcut: &Shortcut, state: ShortcutState) {
-    if state != ShortcutState::Pressed {
-        return;
-    }
-    let app_state = app.state::<AppState>();
-    let config = match state_read_config_cached(app_state.inner()) {
-        Ok(config) => config,
-        Err(err) => {
-            runtime_log_error(format!("[系统] 读取配置失败 错误={err}"));
-            return;
-        }
-    };
-    if is_shortcut_match(shortcut, &config.hotkey) {
+fn handle_summon_shortcut(app: &AppHandle, state: ShortcutState) {
+    if state == ShortcutState::Pressed {
         let app_handle = app.clone();
         if let Err(err) = std::thread::Builder::new()
             .name("global-shortcut-chat-toggle".to_string())

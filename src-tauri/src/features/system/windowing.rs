@@ -1615,7 +1615,9 @@ fn register_hotkeys_from_config(app: &AppHandle, config: &AppConfig) -> Result<(
         .unregister_all()
         .map_err(|err| format!("Unregister hotkeys failed: {err}"))?;
     manager
-        .register(summon_shortcut)
+        .on_shortcut(summon_shortcut, |app, _, event| {
+            handle_summon_shortcut(app, event.state());
+        })
         .map_err(|err| format!("Register summon hotkey failed: {err}"))
 }
 

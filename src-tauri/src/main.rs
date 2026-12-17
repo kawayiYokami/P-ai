@@ -1311,13 +1311,7 @@ fn main() {
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_clipboard_manager::init())
-        .plugin(
-            tauri_plugin_global_shortcut::Builder::new()
-                .with_handler(|app, shortcut, event| {
-                    handle_global_shortcut_probe(app, shortcut, event.state());
-                })
-                .build(),
-        )
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(state)
         .manage(ide_context_runtime)
         .manage(browser::StateSubscriptions::default())
