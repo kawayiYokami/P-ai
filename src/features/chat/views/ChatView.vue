@@ -473,7 +473,7 @@
             >
               <!-- 工作区上拉面板：权限三档 + 工作区条 + 额外工作区 -->
               <template #workspace-panel>
-                <div class="flex w-[min(28rem,calc(100vw-1.5rem))] flex-col gap-3 p-3">
+                <div class="flex w-max max-w-[calc(100vw-1.5rem)] flex-col gap-3 p-3">
                   <div class="flex justify-center">
                     <div
                       class="flex max-w-full flex-wrap shrink-0 items-center rounded-selector border border-base-content/10 bg-base-content/5 p-0.5"
@@ -506,6 +506,7 @@
                     :available-workspaces="draftWorkspaceOptions"
                     :show-git-features="!activeConversationIsRemoteContact"
                     :hide-access-row="true"
+                    :busy="workspacePanelSaving"
                     :sync-workspace-branch="props.syncWorkspaceBranch"
                     :git-root-check="props.draftWorkspaceGitRootCheck"
                     @update:main-path="handleWorkspacePanelMainPath"
@@ -542,7 +543,7 @@
               <AppIcon name="arrow-down-to-line" class="h-4 w-4 shrink-0" :stroke-width="2.5" />
             </button>
             <!-- 时间线按钮：两排共用一个，常驻在这里，只随排切换底座、不随排重建。
-                 只在点击时展开：离底那排点一下钉住蛇形时间线，贴底时它就是操作条里的那个按钮，点一下直接开概览 -->
+                 只在点击时展开：点一下钉住蛇形时间线，概览由展开后卡片里的按钮点开 -->
             <div ref="sessionTopTimelineBoxRef" class="relative flex h-10 shrink-0 items-center">
               <TimelineSnakeBoard
                 ref="timelineSnakeBoardRef"
@@ -3819,12 +3820,7 @@ function handleTimelineButtonClick() {
   timelineFloatOpen.value = true;
 }
 function handleTimelineEntryButtonClick() {
-  // 贴底时这个按钮就是操作条里的那个：点一下直接开概览，不必先展开蛇板；
-  // 离底那排沿用原来的「钉住蛇板」语义
-  if (displayedSessionRow.value === "toolbar") {
-    openTimelinePanel();
-    return;
-  }
+  // 两排统一：点按钮只把蛇板钉住展开；概览由展开后卡片里的按钮点开
   handleTimelineButtonClick();
 }
 function handleTimelineFloatDocumentPointerDown(event: MouseEvent | TouchEvent) {
@@ -5569,6 +5565,27 @@ const workspacePanelSecondaryPaths = ref<string[]>([]);
 const workspacePanelWorkMode = ref<ShellWorkMode>("directory");
 const workspacePanelBranch = ref("");
 const workspacePanelWorktreePath = ref("");
+const workspacePanelSaving = ref(false);
+/** 本轮待保存的改动：只在这一个对象里累积，回执到达前不改面板显示 */
+type WorkspacePanelPending = {
+  mainPath?: string;
+  secondaryPaths?: string[];
+  workMode?: ShellWorkMode;
+  branch?: string;
+  worktreePath?: string;
+};
+let workspacePanelPending: WorkspacePanelPending = {};
+
+function workspacePanelEffectiveState() {
+  const pending = workspacePanelPending;
+  return {
+    mainPath: pending.mainPath !== undefined ? pending.mainPath : workspacePanelMainPath.value,
+    secondaryPaths: pending.secondaryPaths !== undefined ? pending.secondaryPaths : workspacePanelSecondaryPaths.value,
+    workMode: pending.workMode !== undefined ? pending.workMode : workspacePanelWorkMode.value,
+    branch: pending.branch !== undefined ? pending.branch : workspacePanelBranch.value,
+    worktreePath: pending.worktreePath !== undefined ? pending.worktreePath : workspacePanelWorktreePath.value,
+  };
+}
 
 const workspacePermissionTiers = computed<WorkspacePermissionTier[]>(() =>
   activeConversationIsRemoteContact.value
@@ -5665,7 +5682,7 @@ function buildWorkspaceSnapshot(
 let workspacePanelSaveScheduled = false;
 let workspacePanelSaveChain: Promise<void> = Promise.resolve();
 
-/** 面板内的多点联动事件（选工作树会连发 3 个事件）合并成一次保存，串行执行避免互相覆盖 */
+/** 面板内的多点联动事件（选工作树会连发 3 个事件）合并成一次保存，回执到达前保持 loading */
 function queueWorkspacePanelSave() {
   if (!props.saveDraftWorkspaces) return;
   if (workspacePanelSaveScheduled) return;
@@ -5676,16 +5693,22 @@ function queueWorkspacePanelSave() {
       .then(async () => {
         const save = props.saveDraftWorkspaces;
         if (!save) return;
+        const state = workspacePanelEffectiveState();
+        workspacePanelPending = {};
         const access = resolveCurrentWorkspaceAccess();
-        const workspaces = buildWorkspaceSnapshot(
-          access,
-          workspacePanelMainPath.value,
-          workspacePanelSecondaryPaths.value,
-        );
-        const workMode = workspacePanelWorkMode.value;
-        const branch = workMode === "worktree" ? workspacePanelBranch.value : "";
-        const worktreePath = workMode === "worktree" ? workspacePanelWorktreePath.value : "";
-        await save(workspaces, Boolean(props.currentWorkspaceAutonomousMode), workMode, branch, worktreePath);
+        const workspaces = buildWorkspaceSnapshot(access, state.mainPath, state.secondaryPaths);
+        workspacePanelSaving.value = true;
+        try {
+          await save(
+            workspaces,
+            Boolean(props.currentWorkspaceAutonomousMode),
+            state.workMode,
+            state.workMode === "worktree" ? state.branch : "",
+            state.workMode === "worktree" ? state.worktreePath : "",
+          );
+        } finally {
+          workspacePanelSaving.value = false;
+        }
       })
       .catch((error) => {
         console.warn("[工作区] 保存会话工作区失败", error);
@@ -5695,32 +5718,42 @@ function queueWorkspacePanelSave() {
 
 function handleWorkspacePanelMainPath(path: string) {
   const normalized = stripExtendedPathPrefix(String(path || "").trim());
-  workspacePanelMainPath.value = normalized;
   if (normalized) pushRecentWorkspacePath(normalized);
-  workspacePanelWorkMode.value = "directory";
-  workspacePanelBranch.value = "";
-  workspacePanelWorktreePath.value = "";
+  workspacePanelPending = {
+    ...workspacePanelPending,
+    mainPath: normalized,
+    workMode: "directory",
+    branch: "",
+    worktreePath: "",
+  };
   queueWorkspacePanelSave();
 }
 
 function handleWorkspacePanelWorkMode(mode: ShellWorkMode) {
-  workspacePanelWorkMode.value = mode === "worktree" ? "worktree" : "directory";
+  workspacePanelPending = {
+    ...workspacePanelPending,
+    workMode: mode === "worktree" ? "worktree" : "directory",
+  };
   queueWorkspacePanelSave();
 }
 
 function handleWorkspacePanelBranch(branch: string) {
   const normalized = String(branch || "").trim();
-  if (workspacePanelBranch.value === normalized) return;
-  workspacePanelBranch.value = normalized;
+  const state = workspacePanelEffectiveState();
+  if (state.branch === normalized) return;
+  workspacePanelPending = { ...workspacePanelPending, branch: normalized };
   // 目录模式的分支记录由切分支时的同步逻辑接管；只有工作树模式才需要落进会话记录。
   // 打开面板时的初始分支探测不改记录，避免一展开就触发保存。
-  if (workspacePanelWorkMode.value === "worktree") queueWorkspacePanelSave();
+  if (state.workMode === "worktree") queueWorkspacePanelSave();
 }
 
 function handleWorkspacePanelWorktreePath(payload: { worktreePath: string; branch: string; isMain: boolean }) {
-  workspacePanelWorkMode.value = payload.isMain ? "directory" : "worktree";
-  workspacePanelWorktreePath.value = payload.isMain ? "" : String(payload.worktreePath || "").trim();
-  workspacePanelBranch.value = String(payload.branch || "").trim();
+  workspacePanelPending = {
+    ...workspacePanelPending,
+    workMode: payload.isMain ? "directory" : "worktree",
+    worktreePath: payload.isMain ? "" : String(payload.worktreePath || "").trim(),
+    branch: String(payload.branch || "").trim(),
+  };
   queueWorkspacePanelSave();
 }
 
@@ -5728,17 +5761,25 @@ function handleWorkspacePanelAddSecondary(path: string) {
   const normalized = stripExtendedPathPrefix(String(path || "").trim());
   if (!normalized) return;
   const key = normalized.toLowerCase();
-  if (workspacePanelMainPath.value.trim().toLowerCase() === key) return;
-  if (workspacePanelSecondaryPaths.value.some((item) => item.toLowerCase() === key)) return;
+  const state = workspacePanelEffectiveState();
+  if (state.mainPath.trim().toLowerCase() === key) return;
+  if (state.secondaryPaths.some((item) => item.toLowerCase() === key)) return;
   pushRecentWorkspacePath(normalized);
-  workspacePanelSecondaryPaths.value = [...workspacePanelSecondaryPaths.value, normalized];
+  workspacePanelPending = {
+    ...workspacePanelPending,
+    secondaryPaths: [...state.secondaryPaths, normalized],
+  };
   queueWorkspacePanelSave();
 }
 
 function handleWorkspacePanelRemoveSecondary(path: string) {
   const key = String(path || "").trim().toLowerCase();
   if (!key) return;
-  workspacePanelSecondaryPaths.value = workspacePanelSecondaryPaths.value.filter((item) => item.toLowerCase() !== key);
+  const state = workspacePanelEffectiveState();
+  workspacePanelPending = {
+    ...workspacePanelPending,
+    secondaryPaths: state.secondaryPaths.filter((item) => item.toLowerCase() !== key),
+  };
   queueWorkspacePanelSave();
 }
 

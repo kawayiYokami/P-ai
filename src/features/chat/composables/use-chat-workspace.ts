@@ -194,21 +194,6 @@ export function useChatWorkspace(options: UseChatWorkspaceOptions) {
     }
   }
 
-  function applyChatWorkspaceDraft(workspaces: ChatWorkspaceChoice[]) {
-    chatWorkspaceItems.value = workspaces.map((item) => ({
-      id: item.id,
-      name: item.name,
-      path: item.path,
-      level: item.level,
-      access: item.access,
-      builtIn: item.level === "system",
-    }));
-    chatWorkspaceName.value = resolveWorkspaceDisplayName(
-      chatWorkspacePath.value,
-      chatWorkspaceName.value,
-    );
-  }
-
   async function refreshChatWorkspaceState() {
     const conversationId = String(options.activeConversationId.value || "").trim();
     const sequence = ++workspaceRefreshSequence;
@@ -329,28 +314,20 @@ export function useChatWorkspace(options: UseChatWorkspaceOptions) {
       return;
     }
     const previousItems = [...chatWorkspaceItems.value];
-    const previousName = chatWorkspaceName.value;
-    const previousAutonomousMode = chatWorkspaceAutonomousMode.value;
-    const previousWorkMode = chatWorkspaceWorkMode.value;
-    const previousBranch = chatWorkspaceBranch.value;
-    const previousRecordedBranch = chatWorkspaceRecordedBranch.value;
     // 统一权限：全部目录共享同一 access（取主目录或首个），避免旧按目录分离
     const unifiedAccess = resolveWorkspaceAccess(
       String(workspaces.find((w) => w.level === "main")?.access || workspaces[0]?.access || ""),
     );
     const normalizedWorkspaces = workspaces.map((w) => ({ ...w, access: unifiedAccess as ChatWorkspaceChoice["access"] }));
-    applyChatWorkspaceDraft(normalizedWorkspaces);
-    chatWorkspaceAutonomousMode.value = Boolean(autonomousMode);
-    chatWorkspaceWorkMode.value = normalizeShellWorkMode(String(workMode || ""));
-    const nextBranch = shellWorkBranch !== undefined ? String(shellWorkBranch || "").trim() : previousBranch;
-    chatWorkspaceBranch.value = nextBranch;
+    const nextWorkMode = normalizeShellWorkMode(String(workMode || ""));
+    const nextBranch = shellWorkBranch !== undefined ? String(shellWorkBranch || "").trim() : chatWorkspaceBranch.value;
     const workspacesChanged = workspacePathSignature(previousItems) !== workspacePathSignature(normalizedWorkspaces);
     try {
       const state = await invokeTauri<ChatShellWorkspaceState>("workspace.layout.save", {
         conversationId,
         autonomousMode: Boolean(autonomousMode),
-        shellWorkMode: chatWorkspaceWorkMode.value,
-        shellWorkBranch: chatWorkspaceBranch.value || null,
+        shellWorkMode: nextWorkMode,
+        shellWorkBranch: nextBranch || null,
         // 选中已有工作树时显式绑定；未选中（含切回 directory）传空串让后端重新推导
         ...(shellWorktreePath !== undefined
           ? { shellWorktreePath: String(shellWorktreePath || "").trim() }
@@ -372,12 +349,7 @@ export function useChatWorkspace(options: UseChatWorkspaceOptions) {
       if (String(options.activeConversationId.value || "").trim() !== conversationId) return;
       applyChatWorkspaceState(state);
     } catch (error) {
-      chatWorkspaceItems.value = previousItems;
-      chatWorkspaceName.value = previousName;
-      chatWorkspaceAutonomousMode.value = previousAutonomousMode;
-      chatWorkspaceWorkMode.value = previousWorkMode;
-      chatWorkspaceBranch.value = previousBranch;
-      chatWorkspaceRecordedBranch.value = previousRecordedBranch;
+      // 保存前没有改内存态，失败时界面停在原状态，交给回执/错误提示收口
       options.setStatusError("status.requestFailed", error);
       throw error;
     }

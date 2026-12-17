@@ -117,6 +117,7 @@
       :current-chat-workspace-team-agent-ids="chatWorkspaceTeamAgentIds"
       :current-chat-workspaces="chatWorkspaceChoices"
       :current-chat-work-mode="chatWorkspaceWorkMode"
+      :current-chat-work-branch="chatWorkspaceBranch"
       :current-chat-worktree-path="chatWorkspaceWorktreePath"
       :current-chat-worktree-exists="chatWorkspaceWorktreeExists"
       :check-branch-before-send="checkBranchBeforeSend"

@@ -1,23 +1,27 @@
 <template>
-  <div class="flex w-full flex-col gap-2">
+  <div
+    class="flex w-full flex-col gap-2 transition-opacity"
+    :class="busy ? 'pointer-events-none opacity-60' : ''"
+    :aria-busy="busy ? 'true' : undefined"
+  >
     <!-- 会话工作区选择器：目录 / 工作树 / 分支同一容器，用发丝线分段，整条按内容自适应宽度 -->
     <div class="flex w-full justify-center">
       <div
-        class="flex h-9 max-w-full items-stretch overflow-hidden rounded-field border border-base-content/10 bg-base-100 max-[480px]:h-auto max-[480px]:w-full max-[480px]:flex-col"
+        class="flex h-9 max-w-full items-stretch overflow-hidden rounded-field border border-base-content/10 bg-base-100 max-[640px]:h-auto max-[640px]:w-full max-[640px]:flex-col"
         role="group"
         :aria-label="t('chat.workspaceSelectorLabel')"
       >
-      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-0 items-center max-[480px]:h-auto max-[480px]:w-full" panel-class="w-64">
+      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-0 items-center max-[640px]:h-auto max-[640px]:w-full" panel-class="w-64">
         <template #trigger="{ toggle, open }">
-          <div class="flex h-full min-w-0 items-center gap-1 pl-3.5 pr-1 max-[480px]:h-auto max-[480px]:w-full max-[480px]:py-1 max-[480px]:pr-2">
+          <div class="flex h-full min-w-0 items-center gap-1 pl-3.5 pr-1 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1 max-[640px]:pr-2">
             <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
             <button
               type="button"
-              class="min-w-0 cursor-pointer text-left text-xs font-medium text-base-content outline-none max-[480px]:flex-1"
+              class="min-w-0 cursor-pointer text-left text-xs font-medium text-base-content outline-none max-[640px]:flex-1"
               :disabled="availableWorkspaces.length === 0 && !mainPath"
               @click="toggle"
             >
-              <span class="block max-w-[min(60vw,18rem)] truncate max-[480px]:max-w-none" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
+              <span class="block max-w-[min(60vw,18rem)] truncate max-[640px]:max-w-none" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
                 {{ isAssistantSpaceSelected ? t("chat.workspacePickerNoProject") : (displayMainName || t("chat.draftWorkspacePlaceholder")) }}
               </span>
             </button>
@@ -101,14 +105,14 @@
       <!-- 目录与工作树之间的分段线：非 git 目录时整块不渲染 -->
       <div
         v-if="showGitFeatures && gitRootAvailable"
-        class="my-auto h-4 w-px shrink-0 bg-base-content/15 max-[480px]:my-0 max-[480px]:h-px max-[480px]:w-full"
+        class="my-auto h-4 w-px shrink-0 bg-base-content/15 max-[640px]:my-0 max-[640px]:h-px max-[640px]:w-full"
         aria-hidden="true"
       />
 
       <!-- 工作树与分支：非 git 目录或远程联系人会话整块不渲染；窄屏改为竖排 -->
       <div
         v-if="showGitFeatures && gitRootAvailable"
-        class="flex h-full shrink-0 items-stretch max-[480px]:h-auto max-[480px]:w-full max-[480px]:flex-col"
+        class="flex h-full shrink-0 items-stretch max-[640px]:h-auto max-[640px]:w-full max-[640px]:flex-col"
       >
         <!-- 左段：工作树下拉 -->
         <PaiDropdown
@@ -117,13 +121,13 @@
           :teleport="dropdownTeleport"
           :teleport-to="dropdownTeleportTo"
           :match-trigger-width="false"
-          root-class="h-full flex items-center max-[480px]:h-auto max-[480px]:w-full"
+          root-class="h-full min-w-0 flex items-center max-[640px]:h-auto max-[640px]:w-full"
           panel-class="w-max max-w-[calc(100vw_-_1.5rem)]"
         >
           <template #trigger="{ toggle, open }">
             <button
               type="button"
-              class="flex h-full items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[480px]:h-auto max-[480px]:w-full max-[480px]:py-2"
+              class="flex h-full items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
               :disabled="worktreeEntries.length === 0 && !selectedWorktreePath"
               :title="t('chat.workspaceWorktreeLabel') + ': ' + (displayWorktreeName || t('chat.workspaceWorktreePlaceholder'))"
               @click="toggle"
@@ -132,7 +136,7 @@
               <span class="shrink-0 text-caption font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceWorktreeLabel") }}
               </span>
-              <span class="max-w-[100px] truncate text-xs font-medium text-base-content max-[480px]:max-w-none max-[480px]:min-w-0 max-[480px]:flex-1 max-[480px]:text-left" :class="displayWorktreeName ? '' : 'text-base-content/45'">
+              <span class="max-w-[100px] truncate text-xs font-medium text-base-content max-[640px]:max-w-none max-[640px]:min-w-0 max-[640px]:flex-1 max-[640px]:text-left" :class="displayWorktreeName ? '' : 'text-base-content/45'">
                 {{ displayWorktreeName || t("chat.workspaceWorktreePlaceholder") }}
               </span>
               <AppIcon name="chevron-down"
@@ -164,6 +168,8 @@
                   class="h-3 w-3 shrink-0 text-primary"
                 />
               </button>
+            </OverlayScrollArea>
+            <div class="border-t border-base-300/70 p-1">
               <button
                 type="button"
                 class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-300/70"
@@ -172,12 +178,12 @@
                 <AppIcon name="folder-plus" class="h-4 w-4 shrink-0 opacity-60" />
                 <span class="min-w-0 flex-1 truncate">{{ t("chat.worktreeNew") }}</span>
               </button>
-            </OverlayScrollArea>
+            </div>
           </template>
         </PaiDropdown>
 
         <!-- 中间细分割线 -->
-        <div class="my-auto h-4 w-px bg-base-content/15 shrink-0 max-[480px]:my-0 max-[480px]:h-px max-[480px]:w-full" />
+        <div class="my-auto h-4 w-px bg-base-content/15 shrink-0 max-[640px]:my-0 max-[640px]:h-px max-[640px]:w-full" />
 
         <!-- 右段：分支下拉 -->
         <PaiDropdown
@@ -186,13 +192,13 @@
           :teleport="dropdownTeleport"
           :teleport-to="dropdownTeleportTo"
           :match-trigger-width="false"
-          root-class="h-full flex items-center max-[480px]:h-auto max-[480px]:w-full"
+          root-class="h-full min-w-0 flex items-center max-[640px]:h-auto max-[640px]:w-full"
           panel-class="w-max max-w-[calc(100vw_-_1.5rem)]"
         >
           <template #trigger="{ toggle, open }">
             <button
               type="button"
-              class="flex h-full items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[480px]:h-auto max-[480px]:w-full max-[480px]:py-2"
+              class="flex h-full items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
               :disabled="branchSwitchLocked || (branchEntries.length === 0 && !selectedBranch && !isCurrentHeadDetached)"
               :title="t('chat.workspaceBranchLabel') + ': ' + (displayBranchName || t('chat.workspaceBranchPlaceholder'))"
               @click="toggle"
@@ -201,7 +207,7 @@
               <span class="shrink-0 text-caption font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceBranchLabel") }}
               </span>
-              <span class="max-w-[120px] truncate text-xs font-medium max-[480px]:max-w-none max-[480px]:min-w-0 max-[480px]:flex-1 max-[480px]:text-left" :class="displayBranchName ? (isCurrentHeadDetached ? 'text-warning font-semibold' : 'text-base-content') : 'text-base-content/45'">
+              <span class="max-w-[120px] truncate text-xs font-medium max-[640px]:max-w-none max-[640px]:min-w-0 max-[640px]:flex-1 max-[640px]:text-left" :class="displayBranchName ? (isCurrentHeadDetached ? 'text-warning font-semibold' : 'text-base-content') : 'text-base-content/45'">
                 {{ displayBranchName || (branchLoading ? t("common.loading") : t("chat.workspaceBranchPlaceholder")) }}
               </span>
               <AppIcon name="chevron-down"
@@ -496,6 +502,8 @@ const props = withDefaults(defineProps<{
   gitRootCheck?: (path: string) => Promise<boolean>;
   /** 远程联系人会话没有本地仓库可切：不渲染工作树/分支选择器，也不发起 git 查询 */
   showGitFeatures?: boolean;
+  /** 保存中：回执到达前锁定交互，避免连续操作叠加 */
+  busy?: boolean;
 }>(), {
   secondaryPaths: () => [],
   accessOptions: () => ["approval", "full_access"],
@@ -508,6 +516,7 @@ const props = withDefaults(defineProps<{
   dropdownTeleport: true,
   dropdownTeleportTo: "body",
   showGitFeatures: true,
+  busy: false,
 });
 
 const emit = defineEmits<{
@@ -602,6 +611,7 @@ function isWorktreeEntrySelected(entry: GitPanelWorktreeEntry): boolean {
 }
 
 function handleWorktreeSelect(entry: GitPanelWorktreeEntry, close: () => void) {
+  if (props.busy) return;
   close();
   checkoutError.value = "";
   const isMain = Boolean(entry.isMain || isSamePath(entry.path, props.mainPath));
@@ -655,10 +665,6 @@ const isAssistantSpaceSelected = computed(() =>
   isAssistantSpacePath(props.mainPath) || !String(props.mainPath || "").trim(),
 );
 
-watch(mainDropdownOpen, (open) => {
-  if (open) mainOptionQuery.value = "";
-});
-
 /** 分支锁定原因非空时，分支下拉整体禁用并显示原因 */
 const branchSwitchLocked = computed(() => Boolean(String(branchLockedReason.value || "").trim()));
 const branchLockedReason = computed(() => (rebaseInProgress.value ? t("chat.workspaceBranchRebasing") : ""));
@@ -671,6 +677,7 @@ function secondaryDisplayName(path: string): string {
 }
 
 function handleMainSelect(path: string, close: () => void) {
+  if (props.busy) return;
   close();
   void nextTick(() => emit("update:mainPath", path));
 }
@@ -879,6 +886,7 @@ const branchTreeNodes = computed<GitTreeNode<BranchRowData>[]>(() => {
 });
 
 async function onBranchRowClick(row: GitTreeFlatRow<BranchRowData>, close: () => void) {
+  if (props.busy) return;
   const data = row.node.data;
   if (data.kind !== "branch" || data.disabled) return;
   close();
@@ -935,6 +943,24 @@ const newWorktreeBase = ref("");
 const newWorktreeBaseOpen = ref(false);
 const newWorktreeBusy = ref(false);
 const newWorktreeError = ref("");
+
+/** 同一时间只允许一个下拉展开：主目录 / 工作树 / 分支 / 新建工作树的基分支互相关闭对方 */
+watch([mainDropdownOpen, worktreeDropdownOpen, branchDropdownOpen, newWorktreeBaseOpen], () => {
+  const openOne = mainDropdownOpen.value
+    ? mainDropdownOpen
+    : worktreeDropdownOpen.value
+      ? worktreeDropdownOpen
+      : branchDropdownOpen.value
+        ? branchDropdownOpen
+        : newWorktreeBaseOpen.value
+          ? newWorktreeBaseOpen
+          : null;
+  if (!openOne) return;
+  if (openOne === mainDropdownOpen && mainOptionQuery.value) mainOptionQuery.value = "";
+  for (const target of [mainDropdownOpen, worktreeDropdownOpen, branchDropdownOpen, newWorktreeBaseOpen]) {
+    if (target !== openOne && target.value) target.value = false;
+  }
+}, { flush: "sync" });
 
 const newWorktreeBranchLabelKey = computed(() =>
   newWorktreeMode.value === "target" ? "chat.worktreeNewTarget" : "chat.worktreeNewBase",
@@ -1000,6 +1026,7 @@ function newWorktreeTargetPath(name: string): string {
 }
 
 async function confirmNewWorktree() {
+  if (props.busy) return;
   const name = String(newWorktreeName.value || "").trim();
   const base = String(newWorktreeBase.value || "").trim();
   const isTarget = newWorktreeMode.value === "target";
@@ -1045,6 +1072,7 @@ async function confirmNewWorktree() {
 // ========== 目录选择 ==========
 
 function onMainDirectoryPicked(pickedPath: string) {
+  if (props.busy) return;
   const path = stripExtendedPathPrefix(String(pickedPath || "").trim());
   if (!path) return;
   handleMainSelect(path, () => {});

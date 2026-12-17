@@ -2226,9 +2226,17 @@ fn update_chat_shell_workspace_layout_inner(
         .filter(|value| !value.is_empty())
     {
         Some(worktree_path) => {
-            let probed = std::process::Command::new("git")
+            let mut command = std::process::Command::new("git");
+            command
                 .args(["branch", "--show-current"])
-                .current_dir(worktree_path)
+                .current_dir(worktree_path);
+            #[cfg(target_os = "windows")]
+            {
+                use std::os::windows::process::CommandExt as _;
+                // Git 是控制台程序，GUI 应用里每次保存都会探一次分支，不能弹出控制台窗口。
+                command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+            }
+            let probed = command
                 .output()
                 .ok()
                 .filter(|output| output.status.success())
