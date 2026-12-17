@@ -277,49 +277,23 @@ fn notify_local_chat_round_completed(
     conversation_id: &str,
     assistant_text: &str,
 ) {
-    let conversation_meta = match conversation_service_v2().get_conversation_meta(state, conversation_id) {
-        Ok(conversation_meta) => conversation_meta,
-        Err(err) => {
-            runtime_log_warn(format!(
-                "[聊天] 跳过 任务=读取本地会话完成通知上下文 原因={}",
-                err
+    let (conversation_meta, notification_settings) = match local_chat_round_notification_decision(
+        state,
+        conversation_id,
+        LocalChatRoundNotificationKind::Completed,
+    ) {
+        LocalChatRoundNotificationDecision::Notify {
+            conversation_meta,
+            settings,
+        } => (conversation_meta, settings),
+        LocalChatRoundNotificationDecision::Skip(reason) => {
+            runtime_log_debug(format!(
+                "[聊天] 跳过 任务=本地会话完成通知 原因={}",
+                reason
             ));
             return;
         }
     };
-    if !conversation_meta_is_local_normal_chat_for_notification(&conversation_meta) {
-        return;
-    }
-    if conversation_has_focused_chat_view(state, conversation_id) {
-        runtime_log_debug(format!(
-            "[聊天] 跳过 任务=本地会话完成通知 原因=chat_view_focused"
-        ));
-        return;
-    }
-    // 队列里还压着待处理消息（排队的或引导的）时不提醒：这一轮不是用户真正在等的结果，
-    // 引导消息更是会把当前轮次在工具切点截断后另起一轮。等这些消息都处理完、会话真正
-    // 空下来那一轮再发，一次交互只提醒一次。
-    if conversation_has_pending_queue_events(state, conversation_id).unwrap_or(false) {
-        runtime_log_debug(format!(
-            "[聊天] 跳过 任务=本地会话完成通知 原因=pending_queue"
-        ));
-        return;
-    }
-    // 队员与委托都收摊了才算「整个会话真的空下来」：否则一个活会连响几次。
-    if let Some(reason) = conversation_related_work_busy_reason(state, &conversation_meta) {
-        runtime_log_debug(format!(
-            "[聊天] 跳过 任务=本地会话完成通知 原因={}",
-            reason
-        ));
-        return;
-    }
-    let notification_settings = local_chat_notification_settings(state, conversation_id);
-    if !notification_settings.enabled {
-        runtime_log_debug(format!(
-            "[聊天] 跳过 任务=本地会话完成通知 原因=notification_disabled"
-        ));
-        return;
-    }
     let app_handle = match state.app_handle.lock() {
         Ok(guard) => guard.as_ref().cloned(),
         Err(_) => None,
@@ -483,16 +457,99 @@ fn local_chat_notification_text(
     }
 }
 
-fn conversation_meta_is_local_normal_chat_for_notification(
+/// 会话归属：只有用户自己在前台对话列表里看得到的本地会话才配弹系统通知。
+///
+/// - `chat`：用户普通会话，通过；
+/// - `side_chat`：用户自己开的追问（父会话为普通 `chat` 且无队员身份）通过；
+///   队员会话（带 `team.membership`）与秘书会话（父会话为 `remote_im_contact`）拒绝；
+/// - 其余（`delegate` / `remote_im_contact` / `system_notification` / `acp` / 未知）拒绝。
+fn conversation_meta_is_notifiable_user_conversation(
+    state: &AppState,
     conversation_meta: &ConversationMetaView,
 ) -> bool {
-    matches!(
-        conversation_meta.conversation_kind.trim(),
-        CONVERSATION_KIND_CHAT | CONVERSATION_KIND_SIDE_CHAT
-    )
-        && conversation_meta.conversation_kind.trim() != CONVERSATION_KIND_SYSTEM_NOTIFICATION
-        && conversation_meta.conversation_kind.trim() != CONVERSATION_KIND_DELEGATE
-        && conversation_meta.conversation_kind.trim() != CONVERSATION_KIND_REMOTE_IM_CONTACT
+    match conversation_meta.conversation_kind.trim() {
+        CONVERSATION_KIND_CHAT => true,
+        CONVERSATION_KIND_SIDE_CHAT => {
+            conversation_meta.team.membership.is_none()
+                && conversation_meta
+                    .parent_conversation_id
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|parent_id| !parent_id.is_empty())
+                    .and_then(|parent_id| {
+                        conversation_service_v2()
+                            .get_conversation_meta(state, parent_id)
+                            .ok()
+                    })
+                    .map(|parent_meta| {
+                        parent_meta.conversation_kind.trim() == CONVERSATION_KIND_CHAT
+                    })
+                    .unwrap_or(false)
+        }
+        _ => false,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LocalChatRoundNotificationKind {
+    Completed,
+    Failed,
+}
+
+enum LocalChatRoundNotificationDecision {
+    Notify {
+        conversation_meta: ConversationMetaView,
+        settings: LocalChatNotificationSettings,
+    },
+    Skip(&'static str),
+}
+
+/// 「本地会话这一轮收口该不该弹系统通知」的唯一判定方法。
+///
+/// 完成通知与失败通知共用；失败通知刻意不查 pending queue 与队员/委托忙闲
+/// （既有口径：失败必须让用户看到）。
+fn local_chat_round_notification_decision(
+    state: &AppState,
+    conversation_id: &str,
+    kind: LocalChatRoundNotificationKind,
+) -> LocalChatRoundNotificationDecision {
+    let conversation_meta = match conversation_service_v2().get_conversation_meta(state, conversation_id) {
+        Ok(conversation_meta) => conversation_meta,
+        Err(err) => {
+            let task = match kind {
+                LocalChatRoundNotificationKind::Completed => "读取本地会话完成通知上下文",
+                LocalChatRoundNotificationKind::Failed => "读取本地会话失败通知上下文",
+            };
+            runtime_log_warn(format!("[聊天] 跳过 任务={} 原因={}", task, err));
+            return LocalChatRoundNotificationDecision::Skip("meta_unavailable");
+        }
+    };
+    if !conversation_meta_is_notifiable_user_conversation(state, &conversation_meta) {
+        return LocalChatRoundNotificationDecision::Skip("not_user_conversation");
+    }
+    if conversation_has_focused_chat_view(state, conversation_id) {
+        return LocalChatRoundNotificationDecision::Skip("chat_view_focused");
+    }
+    if kind == LocalChatRoundNotificationKind::Completed {
+        // 队列里还压着待处理消息（排队的或引导的）时不提醒：这一轮不是用户真正在等的结果，
+        // 引导消息更是会把当前轮次在工具切点截断后另起一轮。等这些消息都处理完、会话真正
+        // 空下来那一轮再发，一次交互只提醒一次。
+        if conversation_has_pending_queue_events(state, conversation_id).unwrap_or(false) {
+            return LocalChatRoundNotificationDecision::Skip("pending_queue");
+        }
+        // 队员与委托都收摊了才算「整个会话真的空下来」：否则一个活会连响几次。
+        if let Some(reason) = conversation_related_work_busy_reason(state, &conversation_meta) {
+            return LocalChatRoundNotificationDecision::Skip(reason);
+        }
+    }
+    let settings = local_chat_notification_settings(state, conversation_id);
+    if !settings.enabled {
+        return LocalChatRoundNotificationDecision::Skip("notification_disabled");
+    }
+    LocalChatRoundNotificationDecision::Notify {
+        conversation_meta,
+        settings,
+    }
 }
 
 fn notification_speaker_name_for_conversation_meta(
@@ -682,32 +739,23 @@ fn emit_round_failed_event(
 }
 
 fn notify_local_chat_round_failed(state: &AppState, conversation_id: &str, error_text: &str) {
-    let conversation_meta = match conversation_service_v2().get_conversation_meta(state, conversation_id) {
-        Ok(conversation_meta) => conversation_meta,
-        Err(err) => {
-            runtime_log_warn(format!(
-                "[聊天] 跳过 任务=读取本地会话失败通知上下文 原因={}",
-                err
+    let (conversation_meta, notification_settings) = match local_chat_round_notification_decision(
+        state,
+        conversation_id,
+        LocalChatRoundNotificationKind::Failed,
+    ) {
+        LocalChatRoundNotificationDecision::Notify {
+            conversation_meta,
+            settings,
+        } => (conversation_meta, settings),
+        LocalChatRoundNotificationDecision::Skip(reason) => {
+            runtime_log_debug(format!(
+                "[聊天] 跳过 任务=本地会话失败通知 原因={}",
+                reason
             ));
             return;
         }
     };
-    if !conversation_meta_is_local_normal_chat_for_notification(&conversation_meta) {
-        return;
-    }
-    if conversation_has_focused_chat_view(state, conversation_id) {
-        runtime_log_debug(format!(
-            "[聊天] 跳过 任务=本地会话失败通知 原因=chat_view_focused"
-        ));
-        return;
-    }
-    let notification_settings = local_chat_notification_settings(state, conversation_id);
-    if !notification_settings.enabled {
-        runtime_log_debug(format!(
-            "[聊天] 跳过 任务=本地会话失败通知 原因=notification_disabled"
-        ));
-        return;
-    }
     let app_handle = match state.app_handle.lock() {
         Ok(guard) => guard.as_ref().cloned(),
         Err(_) => None,
@@ -868,5 +916,138 @@ mod round_notification_busy_tests {
             !delegate_store_conversation_has_unfinished(&state.data_path, "conversation-without-store")
                 .expect("query without store file")
         );
+    }
+
+    fn persist_notification_test_conversation(
+        state: &AppState,
+        conversation_id: &str,
+        kind: &str,
+    ) -> Conversation {
+        let now = now_iso();
+        let mut conversation =
+            crate::tests::test_chat_conversation(conversation_id, "active", &now);
+        conversation.conversation_kind = kind.to_string();
+        state_schedule_conversation_persist(state, &conversation).expect("persist conversation");
+        flush_pending_persists_blocking(state).expect("flush conversation");
+        conversation
+    }
+
+    /// 会话归属判据：只放行用户自己的本地会话，队员/秘书/委托等一律拒绝。
+    #[test]
+    fn notifiable_user_conversation_should_cover_kinds_and_side_chat_owners() {
+        let state = test_state();
+        persist_notification_test_conversation(&state, "notify-parent-chat", CONVERSATION_KIND_CHAT);
+        persist_notification_test_conversation(
+            &state,
+            "notify-parent-remote",
+            CONVERSATION_KIND_REMOTE_IM_CONTACT,
+        );
+        let base_meta = conversation_service_v2()
+            .get_conversation_meta(&state, "notify-parent-chat")
+            .expect("get base chat meta");
+
+        let cases: Vec<(&str, ConversationMetaView, bool)> = vec![
+            ("chat", base_meta.clone(), true),
+            (
+                "用户追问 side_chat",
+                ConversationMetaView {
+                    conversation_kind: CONVERSATION_KIND_SIDE_CHAT.to_string(),
+                    parent_conversation_id: Some("notify-parent-chat".to_string()),
+                    ..base_meta.clone()
+                },
+                true,
+            ),
+            (
+                "队员会话",
+                ConversationMetaView {
+                    conversation_kind: CONVERSATION_KIND_SIDE_CHAT.to_string(),
+                    parent_conversation_id: Some("notify-parent-chat".to_string()),
+                    team: TeamState {
+                        membership: Some(TeamMembership::default()),
+                        ..Default::default()
+                    },
+                    ..base_meta.clone()
+                },
+                false,
+            ),
+            (
+                "秘书会话",
+                ConversationMetaView {
+                    conversation_kind: CONVERSATION_KIND_SIDE_CHAT.to_string(),
+                    parent_conversation_id: Some("notify-parent-remote".to_string()),
+                    ..base_meta.clone()
+                },
+                false,
+            ),
+            (
+                "delegate",
+                ConversationMetaView {
+                    conversation_kind: CONVERSATION_KIND_DELEGATE.to_string(),
+                    ..base_meta.clone()
+                },
+                false,
+            ),
+            (
+                "system_notification",
+                ConversationMetaView {
+                    conversation_kind: CONVERSATION_KIND_SYSTEM_NOTIFICATION.to_string(),
+                    ..base_meta.clone()
+                },
+                false,
+            ),
+            (
+                "remote_im_contact",
+                ConversationMetaView {
+                    conversation_kind: CONVERSATION_KIND_REMOTE_IM_CONTACT.to_string(),
+                    ..base_meta.clone()
+                },
+                false,
+            ),
+            (
+                "acp",
+                ConversationMetaView {
+                    conversation_kind: CONVERSATION_KIND_ACP.to_string(),
+                    ..base_meta.clone()
+                },
+                false,
+            ),
+        ];
+
+        for (label, meta, expected) in cases {
+            assert_eq!(
+                conversation_meta_is_notifiable_user_conversation(&state, &meta),
+                expected,
+                "{}",
+                label
+            );
+        }
+    }
+
+    /// 队员会话这一轮完成时，独立判定方法必须直接跳过，不进 focused/queue 检查。
+    #[test]
+    fn member_conversation_completed_decision_should_skip_not_user_conversation() {
+        let state = test_state();
+        persist_notification_test_conversation(&state, "notify-decision-parent", CONVERSATION_KIND_CHAT);
+        let now = now_iso();
+        let mut member =
+            crate::tests::test_chat_conversation("notify-decision-member", "active", &now);
+        member.conversation_kind = CONVERSATION_KIND_SIDE_CHAT.to_string();
+        member.parent_conversation_id = Some("notify-decision-parent".to_string());
+        member.team.membership = Some(TeamMembership::default());
+        state_schedule_conversation_persist(&state, &member).expect("persist member conversation");
+        flush_pending_persists_blocking(&state).expect("flush member conversation");
+
+        match local_chat_round_notification_decision(
+            &state,
+            "notify-decision-member",
+            LocalChatRoundNotificationKind::Completed,
+        ) {
+            LocalChatRoundNotificationDecision::Skip(reason) => {
+                assert_eq!(reason, "not_user_conversation");
+            }
+            LocalChatRoundNotificationDecision::Notify { .. } => {
+                panic!("队员会话不应触发本地完成通知");
+            }
+        }
     }
 }

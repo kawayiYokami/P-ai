@@ -211,7 +211,7 @@ fn assistant_delta_broadcast_conversation_title(
         Ok(meta) => meta,
         Err(_) => return None,
     };
-    if !conversation_meta_is_local_normal_chat_for_notification(&meta) {
+    if !conversation_meta_is_notifiable_user_conversation(state, &meta) {
         return None;
     }
     Some(notification_title_for_conversation_meta(
