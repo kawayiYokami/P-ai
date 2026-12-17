@@ -22,8 +22,8 @@
       @click="handleSingleRowClick"
       @keydown.enter.prevent="handleConversationCardClick"
       @keydown.space.prevent="handleConversationCardClick"
-      @mouseenter="scheduleHoverPeek"
-      @mouseleave="hideHoverPeek"
+      @mouseenter="onSingleRowMouseEnter"
+      @mouseleave="onSingleRowMouseLeave"
     >
     <div
       ref="singleRowRef"
@@ -141,14 +141,13 @@
 
       <span class="flex-1" aria-hidden="true"></span>
 
-      <!-- 指示位：第一行只有「标题 - 折叠 - 指示位」。同一格按优先级只显示一个状态：
-           悬停出更多按钮，否则有信号灯就亮灯，再否则出时间；打开的那条只留更多 -->
+      <!-- 指示位：同一格同一时刻只渲染一个元素，互斥由具体信号决定（moreButtonVisible / visibleSignalLamp），
+           不靠容器 :hover 叠两份再互相用 opacity 盖 -->
       <div v-if="!editing" class="pai-indicator-slot shrink-0">
         <button
-          v-if="isLocalConversation"
+          v-if="moreButtonVisible"
           type="button"
-          class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-base-content transition-opacity duration-150 hover:bg-base-200"
-          :class="isActiveConversation ? 'pointer-events-auto opacity-65 hover:opacity-100' : 'pointer-events-none opacity-0 group-hover/item:pointer-events-auto group-hover/item:opacity-65 hover:!opacity-100'"
+          class="flex h-6 w-6 shrink-0 items-center justify-center rounded text-base-content opacity-65 transition-opacity duration-150 hover:bg-base-200 hover:opacity-100"
           :title="t('common.more')"
           :aria-label="t('common.more')"
           @keydown.stop
@@ -157,38 +156,38 @@
           <AppIcon name="more-horizontal" class="h-4 w-4" aria-hidden="true" />
         </button>
 
-        <!-- 五态信号灯：待审批 > 错误 > 待审查 > 未读 > 执行中；未读对当前激活会话也可见 -->
+        <!-- 五态信号灯：待审批 > 错误 > 待审查 > 未读 > 执行中；更多按钮占位时直接不渲染 -->
         <span
-          v-if="!isActiveConversation && signalLamp === 'approval'"
-          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-primary transition-opacity duration-150 group-hover/item:opacity-0"
+          v-else-if="visibleSignalLamp === 'approval'"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-primary"
           :title="t('terminalApproval.title')"
           role="status"
           :aria-label="t('terminalApproval.title')"
         ></span>
         <span
-          v-else-if="!isActiveConversation && signalLamp === 'busy'"
-          class="pai-conv-dot pointer-events-none shrink-0 rounded-full bg-base-content transition-opacity duration-150 group-hover/item:opacity-0"
+          v-else-if="visibleSignalLamp === 'busy'"
+          class="pai-conv-dot pointer-events-none shrink-0 rounded-full bg-base-content"
           :title="t('chat.runtimeStreaming')"
           role="status"
           :aria-label="t('chat.runtimeStreaming')"
         ></span>
         <span
-          v-else-if="!isActiveConversation && signalLamp === 'error'"
-          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-error transition-opacity duration-150 group-hover/item:opacity-0"
+          v-else-if="visibleSignalLamp === 'error'"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-error"
           :title="t('common.failed')"
           role="status"
           :aria-label="t('common.failed')"
         ></span>
         <span
-          v-else-if="!isActiveConversation && signalLamp === 'review'"
-          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-warning transition-opacity duration-150 group-hover/item:opacity-0"
+          v-else-if="visibleSignalLamp === 'review'"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-warning"
           :title="t('chat.pendingQuestionsTooltip', { count: Number(props.item.questionCount || 0) })"
           role="status"
           :aria-label="t('chat.pendingQuestionsTooltip', { count: Number(props.item.questionCount || 0) })"
         ></span>
         <span
-          v-else-if="signalLamp === 'unread'"
-          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-info transition-opacity duration-150 group-hover/item:opacity-0"
+          v-else-if="visibleSignalLamp === 'unread'"
+          class="pai-conv-lamp pointer-events-none shrink-0 rounded-full bg-info"
           :title="unreadBadge || String(props.item.unreadCount || '')"
           role="status"
           :aria-label="unreadBadge || String(props.item.unreadCount || '')"
@@ -197,7 +196,7 @@
         <!-- 没有任何信号灯时，这一格显示时间 -->
         <span
           v-else-if="!isActiveConversation"
-          class="conversation-time-label pointer-events-none shrink-0 text-xs text-base-content/60 transition-opacity duration-150 group-hover/item:opacity-0"
+          class="conversation-time-label pointer-events-none shrink-0 text-xs text-base-content/60"
         >
           {{ formatTime(item.updatedAt) }}
         </span>
@@ -902,6 +901,28 @@ const signalLamp = computed(() =>
   resolveConversationSignalLamp(props.item, props.activeConversationId, pipelineStatus.value, props.pendingApproval),
 );
 
+// 行尾指示位只渲染一个元素：更多按钮占位（激活会话恒显示 / 指针悬停在行上）时，
+// 信号灯与时间一律不渲染；这是结构级互斥，不再让两份内容叠在同一个格子里比 opacity。
+const isHoveringItem = ref(false);
+const moreButtonVisible = computed(
+  () => isLocalConversation.value && (isActiveConversation.value || isHoveringItem.value),
+);
+const visibleSignalLamp = computed(() => {
+  if (moreButtonVisible.value) return "none";
+  if (isActiveConversation.value && signalLamp.value !== "unread") return "none";
+  return signalLamp.value;
+});
+
+function onSingleRowMouseEnter() {
+  isHoveringItem.value = true;
+  scheduleHoverPeek();
+}
+
+function onSingleRowMouseLeave() {
+  isHoveringItem.value = false;
+  hideHoverPeek();
+}
+
 const peekVisible = ref(false);
 const peekPosition = ref<{ left: number; top: number }>({ left: 0, top: 0 });
 let hoverPeekTimer: ReturnType<typeof setTimeout> | null = null;
@@ -994,15 +1015,6 @@ onBeforeUnmount(() => {
 
 .pai-indicator-slot > * {
   grid-area: 1 / 1 / 2 / 2;
-}
-
-/* 悬停时这一格只留更多按钮。执行中的呼吸灯用 animation 逐帧写 opacity，
-   动画优先级高于 group-hover/item:opacity-0，必须先在悬停态停掉动画才藏得住 */
-.group\/item:hover .pai-indicator-slot > .pai-conv-dot,
-.group\/item:hover .pai-indicator-slot > .pai-conv-lamp,
-.group\/item:hover .pai-indicator-slot > .conversation-time-label {
-  animation: none;
-  opacity: 0;
 }
 
 /* 运行中：摘要行文字扫光——仅用 ::after + transform 走 GPU 合成层，避免背景位移触发每帧主线程 Paint */
