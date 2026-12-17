@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-16T10:37:55.394Z",
-  "latestVersion": "v1.1.0",
+  "generatedAt": "2026-12-16T23:59:09.574Z",
+  "latestVersion": "v1.1.1",
   "releases": [
+    {
+      "version": "v1.1.1",
+      "path": "docs/changelog/releases/v1.1.1.md",
+      "summary": "设置页新增「数据与维护」分组，包含「导入导出」「用量」「会话数据」；所有导航分组默认展开，「连接器」改称「MCP 工具」，「存储与缓存」改称「储存管理」并归入「系统与维护」，「关于与更新」改称「关于」，原「欢迎」页改名为「用量」，并移除定时任务与旧用量统计设置页（聊天内定时器保留）。"
+    },
     {
       "version": "v1.1.0",
       "path": "docs/changelog/releases/v1.1.0.md",
