@@ -1115,19 +1115,34 @@ async fn grok_auth_refresh_command(app: AppHandle, input: GrokProviderInput) -> 
     grok_auth_refresh(app, input).await
 }
 
+// 凭证和账号选择文件使用同步文件 IO，交给阻塞线程池处理。
+async fn run_grok_file_task(
+    task: impl FnOnce() -> Result<GrokAuthStatus, String> + Send + 'static,
+) -> Result<GrokAuthStatus, String> {
+    // 保持原先三个命令的串行顺序，避免并发读改写同一份账号选择文件。
+    static FILE_GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let guard = FILE_GATE.lock().await;
+    tokio::task::spawn_blocking(move || {
+        let _guard = guard;
+        task()
+    })
+    .await
+    .map_err(|err| format!("Grok 凭证文件任务失败：{err}"))?
+}
+
 #[tauri::command(rename = "grok_auth_logout")]
-fn grok_auth_logout_command(app: AppHandle, input: GrokProviderInput) -> Result<GrokAuthStatus, String> {
-    grok_auth_logout(app, input)
+async fn grok_auth_logout_command(app: AppHandle, input: GrokProviderInput) -> Result<GrokAuthStatus, String> {
+    run_grok_file_task(move || grok_auth_logout(app, input)).await
 }
 
 #[tauri::command(rename = "grok_auth_status")]
-fn grok_auth_status_command(app: AppHandle, input: GrokProviderInput) -> Result<GrokAuthStatus, String> {
-    grok_auth_status(app, input)
+async fn grok_auth_status_command(app: AppHandle, input: GrokProviderInput) -> Result<GrokAuthStatus, String> {
+    run_grok_file_task(move || grok_auth_status(app, input)).await
 }
 
 #[tauri::command(rename = "grok_auth_import")]
-fn grok_auth_import_command(app: AppHandle, input: GrokImportInput) -> Result<GrokAuthStatus, String> {
-    grok_auth_import(app, input)
+async fn grok_auth_import_command(app: AppHandle, input: GrokImportInput) -> Result<GrokAuthStatus, String> {
+    run_grok_file_task(move || grok_auth_import(app, input)).await
 }
 
 /// 窗口事件路由的日志落点：路由 crate 不认识应用的运行时日志，由这里注入，
