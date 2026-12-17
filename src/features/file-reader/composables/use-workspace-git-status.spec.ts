@@ -3,8 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const { statusMock, logMock, watchStartMock, watchStopMock, notificationListeners } = vi.hoisted(() => ({
   statusMock: vi.fn(),
   logMock: vi.fn(),
-  watchStartMock: vi.fn(async () => ({})),
-  watchStopMock: vi.fn(async () => ({})),
+  watchStartMock: vi.fn(async (_workspacePath: string, _sessionKey: string, _subscriptionToken: string) => ({})),
+  watchStopMock: vi.fn(async (_workspacePath: string, _sessionKey: string, _subscriptionToken: string) => ({})),
   notificationListeners: new Map<string, Set<(payload: unknown) => void>>(),
 }));
 
@@ -243,6 +243,60 @@ describe("状态归属标记与过期响应", () => {
     git.release();
     git.setRepoRoot("");
     git.setSessionKey("");
+  });
+});
+
+describe("仓库监听订阅令牌", () => {
+  beforeEach(() => {
+    watchStartMock.mockClear();
+    watchStopMock.mockClear();
+    statusMock.mockReset();
+    logMock.mockReset();
+    statusMock.mockResolvedValue({
+      entries: [],
+      truncated: false,
+      stagedTotal: 0,
+      unstagedTotal: 0,
+      branch: "main",
+      repoRoot: "",
+    });
+    logMock.mockResolvedValue({ entries: [] });
+  });
+
+  it("同一窗口同仓库重复 acquire 不重复 start，换会话时旧 stop 带旧令牌", async () => {
+    const git = useWorkspaceGitStatus();
+    git.setRepoRoot("");
+    git.setSessionKey("");
+    git.setRepoRoot("E:/repo-token");
+    git.setSessionKey("session-a");
+    git.acquire();
+    await flushAsync();
+    expect(watchStartMock).toHaveBeenCalledTimes(1);
+    const firstToken = String(watchStartMock.mock.calls[0]?.[2] || "");
+    expect(firstToken).not.toBe("");
+
+    // 同一窗口同一仓库同一会话再次 acquire：不重复 start
+    git.acquire();
+    await flushAsync();
+    expect(watchStartMock).toHaveBeenCalledTimes(1);
+
+    // 同窗口换会话：旧订阅按旧令牌 stop，新订阅换新令牌 start
+    git.setSessionKey("session-b");
+    await flushAsync();
+    expect(watchStopMock).toHaveBeenCalledTimes(1);
+    expect(watchStopMock.mock.calls[0]?.[0]).toBe("E:/repo-token");
+    expect(watchStopMock.mock.calls[0]?.[1]).toBe("session-a");
+    expect(watchStopMock.mock.calls[0]?.[2]).toBe(firstToken);
+    expect(watchStartMock).toHaveBeenCalledTimes(2);
+    expect(watchStartMock.mock.calls[1]?.[1]).toBe("session-b");
+    const secondToken = String(watchStartMock.mock.calls[1]?.[2] || "");
+    expect(secondToken).not.toBe("");
+    expect(secondToken).not.toBe(firstToken);
+
+    git.release();
+    git.release();
+    git.setSessionKey("");
+    git.setRepoRoot("");
   });
 });
 

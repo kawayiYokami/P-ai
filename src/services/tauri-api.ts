@@ -3743,17 +3743,19 @@ export interface GitPanelWatchEventPayload {
   refsChanged: boolean;
 }
 
-export async function gitPanelWatchStart(workspacePath: string, sessionKey: string): Promise<void> {
+export async function gitPanelWatchStart(workspacePath: string, sessionKey: string, subscriptionToken = ""): Promise<void> {
   await invokeTauri<void>("git_panel_watch_start", {
     ...gitPanelWorkspaceArgs(gitPanelRequiredWorkspace(workspacePath)),
     sessionKey: String(sessionKey || "").trim(),
+    subscriptionToken: String(subscriptionToken || "").trim(),
   });
 }
 
-export async function gitPanelWatchStop(workspacePath: string, sessionKey: string): Promise<void> {
+export async function gitPanelWatchStop(workspacePath: string, sessionKey: string, subscriptionToken = ""): Promise<void> {
   await invokeTauri<void>("git_panel_watch_stop", {
     ...gitPanelWorkspaceArgs(gitPanelRequiredWorkspace(workspacePath)),
     sessionKey: String(sessionKey || "").trim(),
+    subscriptionToken: String(subscriptionToken || "").trim(),
   });
 }
 

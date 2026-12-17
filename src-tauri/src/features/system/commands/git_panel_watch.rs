@@ -182,22 +182,201 @@ struct GitPanelWatcherHandle {
     inner: Box<dyn std::any::Any + Send>,
 }
 
+/// 一个订阅归属登记：桌面窗口（`window:<label>`）或桥接客户端（`bridge:<client_id>`）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct GitPanelWatchSubscriber {
+    owner: String,
+    /// 本次 start 的订阅令牌：同一归属重新 start 会换新令牌，旧令牌的迟到 stop 不生效。
+    token: String,
+    session_key: String,
+}
+
+/// 订阅归属表：同一归属重复 start 只覆盖登记（去重），停监听只在表空时发生。
+#[derive(Debug, Clone, Default)]
+struct GitPanelWatchSubscriptions {
+    entries: Vec<GitPanelWatchSubscriber>,
+}
+
+impl GitPanelWatchSubscriptions {
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// 需要投递的会话键：按非空去重，保持最近登记的顺序。
+    /// 同一窗口同键只推一次；不同窗口看同一仓库的不同会话时各送一次。
+    fn distinct_session_keys(&self) -> Vec<String> {
+        let mut keys: Vec<String> = Vec::new();
+        for subscriber in self.entries.iter().rev() {
+            let key = subscriber.session_key.trim();
+            if key.is_empty() || keys.iter().any(|existing| existing == key) {
+                continue;
+            }
+            keys.push(key.to_string());
+        }
+        keys
+    }
+
+    /// 当前对外推送的会话键：取最近一次登记的非空会话键（与改造前「新会话接管」一致）。
+    fn active_session_key(&self) -> String {
+        self.distinct_session_keys().into_iter().next().unwrap_or_default()
+    }
+
+    /// 登记订阅：同一归属覆盖旧登记（刷新/会话切换/重复 start 都不会累加计数）。
+    fn upsert(&mut self, owner: &str, token: &str, session_key: &str) {
+        let entry = GitPanelWatchSubscriber {
+            owner: owner.to_string(),
+            token: token.to_string(),
+            session_key: session_key.to_string(),
+        };
+        match self.entries.iter_mut().find(|subscriber| subscriber.owner == owner) {
+            Some(existing) => *existing = entry,
+            None => self.entries.push(entry),
+        }
+    }
+
+    /// 退订：只有归属对得上才生效。
+    /// - 带令牌时按令牌比对：刷新后新订阅换了令牌，旧 stop 不摘新订阅；
+    /// - 旧客户端没令牌时退回会话键比对：旧会话的迟到 stop 不摘新会话订阅。
+    fn remove(&mut self, owner: &str, token: &str, session_key: &str) -> bool {
+        let Some(index) = self
+            .entries
+            .iter()
+            .position(|subscriber| subscriber.owner == owner)
+        else {
+            return false;
+        };
+        let subscriber = &self.entries[index];
+        if !token.is_empty() {
+            // 带令牌的 stop 必须与当前登记令牌完全一致：当前登记没令牌也算对不上，
+            // 旧令牌的迟到 stop 不得摘掉不带令牌的新登记。
+            if subscriber.token != token {
+                return false;
+            }
+        } else if !session_key.is_empty()
+            && !subscriber.session_key.is_empty()
+            && subscriber.session_key != session_key
+        {
+            return false;
+        }
+        self.entries.remove(index);
+        true
+    }
+
+    /// 无条件摘掉某归属（页面刷新 / 窗口销毁 / 桥接断开时旧文档已无法再发 stop）。
+    fn remove_owner(&mut self, owner: &str) -> bool {
+        let before = self.entries.len();
+        self.entries.retain(|subscriber| subscriber.owner != owner);
+        self.entries.len() != before
+    }
+}
+
 struct GitPanelWatchState {
     repo_root: String,
     handle: Option<GitPanelWatcherHandle>,
     degraded: bool,
-    /// 当前仓库的活跃实例数：多实例并存时，stop 只减计数，归零才真正停止监听。
-    /// 全局单例同时只监听一个仓库，实例切仓库时由命令层重置为新仓库计数。
-    ref_count: usize,
-    /// 订阅这个仓库的会话 key：全局只有一个订阅者——当前打开着的那个会话。
-    /// 事件只按它推一条，别的会话收不到，也就不会拿别的仓库的变化去刷自己的状态。
-    session_key: String,
+    /// 当前仓库的订阅归属表：全局单例同时只监听一个仓库，实例切仓库时由命令层重置。
+    subscriptions: GitPanelWatchSubscriptions,
+}
+
+impl GitPanelWatchState {
+    fn active_session_key(&self) -> String {
+        self.subscriptions.active_session_key()
+    }
 }
 
 static GIT_PANEL_WATCH_STATE: std::sync::OnceLock<parking_lot::Mutex<Option<GitPanelWatchState>>> =
     std::sync::OnceLock::new();
 /// 最近一次 refs 指纹：用于把「.git 内部噪音写入但引用未真变」的事件折叠为 workdir。
 static GIT_PANEL_LAST_REFS_FINGERPRINT: parking_lot::Mutex<u64> = parking_lot::Mutex::new(0);
+/// start/stop 的异步入口串行化：resolve_root 有 await，不串行会让并发的 start/stop 乱序覆盖状态。
+static GIT_PANEL_WATCH_OP_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+/// 在途 start 的失效标记：页面刷新 / 窗口销毁 / 桥接断开时由 release_owner
+/// 从映射里移除并置失效；在途 start 最终提交时比对存活标记，失效就放弃登记。
+/// 映射只保存在途 start 条目（start 结束时由 Drop 清掉），不会永久积累 bridge client_id。
+struct GitPanelWatchOwnerTicketState {
+    alive: std::sync::atomic::AtomicBool,
+}
+
+type GitPanelWatchOwnerTicket = std::sync::Arc<GitPanelWatchOwnerTicketState>;
+
+static GIT_PANEL_WATCH_OWNER_TICKETS: std::sync::OnceLock<
+    parking_lot::Mutex<std::collections::HashMap<String, GitPanelWatchOwnerTicket>>,
+> = std::sync::OnceLock::new();
+
+fn git_panel_watch_owner_tickets(
+) -> &'static parking_lot::Mutex<std::collections::HashMap<String, GitPanelWatchOwnerTicket>> {
+    GIT_PANEL_WATCH_OWNER_TICKETS.get_or_init(|| parking_lot::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn git_panel_watch_ticket_alive(ticket: &GitPanelWatchOwnerTicket) -> bool {
+    ticket.alive.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// 吊销某归属的在途 start：移除映射条目并置失效。
+/// 之后的 release_owner 再调不会对旧条目重复生效。
+fn git_panel_watch_invalidate_owner_ticket(owner: &str) {
+    let removed = {
+        let mut tickets = git_panel_watch_owner_tickets().lock();
+        tickets.remove(owner)
+    };
+    if let Some(ticket) = removed {
+        ticket.alive.store(false, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// 一次 start 的在途凭证。同一归属的并发 start 共用同一份存活标记（同一 Arc），
+/// 全部在途 start 结束后由 Drop 清理映射，避免 bridge client_id 的条目永久残留。
+struct GitPanelWatchOwnerTicketGuard {
+    owner: String,
+    ticket: GitPanelWatchOwnerTicket,
+}
+
+impl GitPanelWatchOwnerTicketGuard {
+    fn acquire(owner: &str) -> Self {
+        let mut tickets = git_panel_watch_owner_tickets().lock();
+        let ticket = match tickets.get(owner) {
+            Some(existing) => existing.clone(),
+            None => {
+                let ticket = std::sync::Arc::new(GitPanelWatchOwnerTicketState {
+                    alive: std::sync::atomic::AtomicBool::new(true),
+                });
+                tickets.insert(owner.to_string(), ticket.clone());
+                ticket
+            }
+        };
+        Self {
+            owner: owner.to_string(),
+            ticket,
+        }
+    }
+
+    fn is_alive(&self) -> bool {
+        git_panel_watch_ticket_alive(&self.ticket)
+    }
+
+    fn ticket(&self) -> GitPanelWatchOwnerTicket {
+        self.ticket.clone()
+    }
+}
+
+impl Drop for GitPanelWatchOwnerTicketGuard {
+    fn drop(&mut self) {
+        let mut tickets = git_panel_watch_owner_tickets().lock();
+        let Some(current) = tickets.get(&self.owner) else {
+            return;
+        };
+        // 期间若已释放/重建出新的标记，不能误删新条目；仅剩本凭证与映射两份引用时收尾
+        if std::sync::Arc::ptr_eq(current, &self.ticket)
+            && std::sync::Arc::strong_count(&self.ticket) <= 2
+        {
+            tickets.remove(&self.owner);
+        }
+    }
+}
 
 type GitPanelWatchTx = tokio::sync::mpsc::Sender<GitPanelWatchSignals>;
 
@@ -271,6 +450,18 @@ fn git_panel_watch_dispatch_batch(
     }
 }
 
+/// 取当前监听状态里属于指定仓库的订阅会话键。
+/// 旧仓库的 consumer 合并等待期间若已切到新仓库，不能套用新仓库的会话键推送旧仓库路径。
+fn git_panel_watch_session_keys_for_repo(repo_root: &str) -> Vec<String> {
+    let cell = git_panel_watch_state_cell();
+    let guard = cell.lock();
+    guard
+        .as_ref()
+        .filter(|state| state.repo_root == repo_root)
+        .map(|state| state.subscriptions.distinct_session_keys())
+        .unwrap_or_default()
+}
+
 async fn git_panel_watch_consumer(
     mut rx: tokio::sync::mpsc::Receiver<GitPanelWatchSignals>,
     repo_root: String,
@@ -306,45 +497,41 @@ async fn git_panel_watch_consumer(
             "[系统] 推送变化信号 工作区={} 工作目录={} 提交={} 引用={}",
             repo_root, signals.workdir_changed, signals.head_changed, signals.refs_changed
         ));
-        // 只推给当前订阅这个仓库的那个会话：全局唯一订阅者，
-        // 事件只发一条并带上它的 session key，别的会话收不到自己的 key 就不处理。
-        let session_key: String = {
-            let cell = git_panel_watch_state_cell();
-            let guard = cell.lock();
-            guard
-                .as_ref()
-                .map(|state| state.session_key.clone())
-                .unwrap_or_default()
-        };
-        if session_key.trim().is_empty() {
+        // 去重后的非空订阅会话键：每个键推一次（单会话仍是一条，同键双窗不重复），
+        // 不同窗口看同一仓库的不同会话时各收到属于自己的那条事件。
+        // 只取属于本 consumer 仓库的订阅：旧仓库残留事件不能套用新仓库的会话键。
+        let session_keys = git_panel_watch_session_keys_for_repo(&repo_root);
+        if session_keys.is_empty() {
             // 没有会话登记订阅（已被 stop 掉）：不再广播，避免影响其他会话的状态
             continue;
         }
-        let payload = GitPanelWatchEventPayload {
-            workspace_path: repo_root.clone(),
-            session_key: session_key.clone(),
-            workdir_changed: signals.workdir_changed,
-            head_changed: signals.head_changed,
-            refs_changed: signals.refs_changed,
-        };
         // 广播范围记录：原生事件覆盖全部窗口，桥接客户端逐个列举，排障时据此判断
         // 「后端发了」与「某个消费者没收到」之间的断点。
         let client_ids = ide_context_chat_client_ids();
-        runtime_log_debug(format!(
-            "[系统] 广播变化信号 工作区={} 会话={} 原生事件={} 桥接客户端={}",
-            repo_root,
-            payload.session_key,
-            GIT_PANEL_WATCH_EVENT,
-            client_ids.len()
-        ));
-        // 对话页内嵌阅读器与独立阅读窗共用这份订阅
-        window_event_routing::emit_to_audience(&app, GIT_PANEL_WATCH_EVENT, payload.clone());
-        // Web/VS Code 客户端经 WS bridge 收不到 Tauri 原生事件，必须主动广播
-        // notification（method 与前端 onTransportNotification 的 canonical 名一致）。
-        ide_chat_broadcast_notification(
-            "gitPanel.watchChanged",
-            serde_json::to_value(payload).unwrap_or(serde_json::Value::Null),
-        );
+        for session_key in session_keys {
+            let payload = GitPanelWatchEventPayload {
+                workspace_path: repo_root.clone(),
+                session_key: session_key.clone(),
+                workdir_changed: signals.workdir_changed,
+                head_changed: signals.head_changed,
+                refs_changed: signals.refs_changed,
+            };
+            runtime_log_debug(format!(
+                "[系统] 广播变化信号 工作区={} 会话={} 原生事件={} 桥接客户端={}",
+                repo_root,
+                payload.session_key,
+                GIT_PANEL_WATCH_EVENT,
+                client_ids.len()
+            ));
+            // 对话页内嵌阅读器与独立阅读窗共用这份订阅
+            window_event_routing::emit_to_audience(&app, GIT_PANEL_WATCH_EVENT, payload.clone());
+            // Web/VS Code 客户端经 WS bridge 收不到 Tauri 原生事件，必须主动广播
+            // notification（method 与前端 onTransportNotification 的 canonical 名一致）。
+            ide_chat_broadcast_notification(
+                "gitPanel.watchChanged",
+                serde_json::to_value(payload).unwrap_or(serde_json::Value::Null),
+            );
+        }
     }
 }
 
@@ -481,7 +668,81 @@ fn git_panel_watch_try_poll(
 
 // ---------- 启停与命令 ----------
 
-async fn git_panel_watch_start_internal(app: tauri::AppHandle, repo_root: String) -> Result<(), String> {
+/// watcher 持柄的 drop 会停监视线程，可能阻塞；统一拿到状态锁外交给后台线程销毁。
+fn git_panel_watch_dispose_handle(handle: GitPanelWatcherHandle) {
+    tauri::async_runtime::spawn_blocking(move || {
+        drop(handle);
+    });
+}
+
+/// start_internal 最终提交时的发起资格：
+/// - Owner：普通 start，校验发起归属的在途凭证仍存活；
+/// - DegradedRecovery：降级恢复重建，复核状态仍是同一仓库、仍降级、无存活 handle 且仍有订阅者。
+enum GitPanelWatchStartValidity {
+    Owner(GitPanelWatchOwnerTicket),
+    DegradedRecovery,
+}
+
+/// 在同一个状态 cell 锁内完成资格复核、取当下订阅表与写入新 watcher，返回是否提交成功。
+/// 创建 watcher 期间可能发生 release_owner（同步回调不拿 OP_LOCK）：会摘掉其他归属的订阅、
+/// 甚至回收整个状态；因此不能拿创建前的订阅快照回写，必须取锁内当下的订阅。
+/// 资格失效时新 handle 在锁外销毁，绝不覆盖现有状态。
+fn git_panel_watch_commit_start(
+    repo_root: &str,
+    handle: GitPanelWatcherHandle,
+    validity: &GitPanelWatchStartValidity,
+) -> bool {
+    let cell = git_panel_watch_state_cell();
+    let mut guard = cell.lock();
+    let allowed_subscriptions: Option<GitPanelWatchSubscriptions> = match validity {
+        GitPanelWatchStartValidity::Owner(ticket) => {
+            if git_panel_watch_ticket_alive(ticket) {
+                // 同仓库保留锁内当下订阅（已被释放的归属不会回来）；切仓库则旧归属跟不过来
+                Some(match guard.as_ref() {
+                    Some(state) if state.repo_root == repo_root => state.subscriptions.clone(),
+                    Some(_) | None => GitPanelWatchSubscriptions::default(),
+                })
+            } else {
+                None
+            }
+        }
+        GitPanelWatchStartValidity::DegradedRecovery => match guard.as_ref() {
+            Some(state)
+                if state.repo_root == repo_root
+                    && state.degraded
+                    && state.handle.is_none()
+                    && !state.subscriptions.is_empty() =>
+            {
+                Some(state.subscriptions.clone())
+            }
+            _ => None,
+        },
+    };
+    let Some(subscriptions) = allowed_subscriptions else {
+        drop(guard);
+        git_panel_watch_dispose_handle(handle);
+        return false;
+    };
+    let previous_handle = guard.take().and_then(|state| state.handle);
+    *guard = Some(GitPanelWatchState {
+        repo_root: repo_root.to_string(),
+        handle: Some(handle),
+        degraded: false,
+        subscriptions,
+    });
+    *GIT_PANEL_LAST_REFS_FINGERPRINT.lock() = 0;
+    drop(guard);
+    if let Some(previous_handle) = previous_handle {
+        git_panel_watch_dispose_handle(previous_handle);
+    }
+    true
+}
+
+async fn git_panel_watch_start_internal(
+    app: tauri::AppHandle,
+    repo_root: String,
+    validity: GitPanelWatchStartValidity,
+) -> Result<(), String> {
     let cell = git_panel_watch_state_cell();
     {
         let guard = cell.lock();
@@ -491,17 +752,6 @@ async fn git_panel_watch_start_internal(app: tauri::AppHandle, repo_root: String
             }
         }
     }
-    // 重建（降级恢复/切仓库）时保留旧实例的引用计数与订阅会话；命令层切仓库后另行重置
-    let (previous_ref_count, previous_session_key) = {
-        let guard = cell.lock();
-        match guard.as_ref() {
-            Some(state) if state.repo_root == repo_root => {
-                (state.ref_count, state.session_key.clone())
-            }
-            // 换仓库：旧仓库的计数与订阅者跟不过去
-            Some(..) | None => (0, String::new()),
-        }
-    };
 
     let filter = std::sync::Arc::new(GitPanelIgnoreFilter::load(std::path::Path::new(&repo_root)));
     let (tx, rx) = tokio::sync::mpsc::channel::<GitPanelWatchSignals>(64);
@@ -536,103 +786,241 @@ async fn git_panel_watch_start_internal(app: tauri::AppHandle, repo_root: String
         git_panel_watch_consumer(rx, consumer_repo, app).await;
     });
 
-    *cell.lock() = Some(GitPanelWatchState {
-        repo_root,
-        handle: Some(handle),
-        degraded: false,
-        ref_count: previous_ref_count,
-        // 降级恢复是同一个仓库重建：订阅会话照旧；切仓库时这里是空值，
-        // 随后由 start 命令登记新会话。
-        session_key: previous_session_key,
-    });
-    *GIT_PANEL_LAST_REFS_FINGERPRINT.lock() = 0;
+    if !git_panel_watch_commit_start(&repo_root, handle, &validity) {
+        runtime_log_debug(format!(
+            "[系统] 跳过 任务=提交仓库监听 原因=发起资格已失效 工作区={repo_root}"
+        ));
+    }
+    Ok(())
+}
+
+/// 页面刷新 / 窗口销毁 / 桥接断开时按归属清理订阅：旧文档已不能再发 stop，
+/// 不清掉会让订阅表只增不减，最后一个窗口关掉后 watcher 也停不下来。
+/// 只做内存标记与状态清理，不等待磁盘/异步锁，可在同步回调里直接调用；
+/// 唯一可能阻塞的 watcher drop 会 take 出来交给锁外后台线程。
+fn git_panel_watch_release_owner(owner: &str) {
+    let owner = owner.trim();
+    if owner.is_empty() {
+        return;
+    }
+    let cell = git_panel_watch_state_cell();
+    let mut guard = cell.lock();
+    // 先同步吊销该归属的在途 start 凭证：正在等待 resolve_root 或重建的旧 start
+    // 最终提交时校验存活标记会放弃登记，不会把刚清理的订阅复活。
+    git_panel_watch_invalidate_owner_ticket(owner);
+    let Some(state) = guard.as_mut() else {
+        return;
+    };
+    if !state.subscriptions.remove_owner(owner) {
+        return;
+    }
+    let repo_root = state.repo_root.clone();
+    let remaining = state.subscriptions.len();
+    let active_key = state.active_session_key();
+    let mut disposed_handle: Option<GitPanelWatcherHandle> = None;
+    if remaining == 0 {
+        // 不能在状态锁内 drop watcher（停监视线程可能阻塞主线程回调）
+        disposed_handle = guard.take().and_then(|state| state.handle);
+        runtime_log_info(format!(
+            "[系统] 停止监听仓库（订阅归属已释放）归属={owner} 工作区={repo_root}"
+        ));
+    } else {
+        runtime_log_debug(format!(
+            "[系统] 订阅归属释放 归属={owner} 剩余订阅={remaining} 当前会话={active_key} 工作区={repo_root}"
+        ));
+    }
+    drop(guard);
+    if let Some(handle) = disposed_handle {
+        git_panel_watch_dispose_handle(handle);
+    }
+}
+
+fn git_panel_watch_release_window(window_label: &str) {
+    let label = window_label.trim();
+    if label.is_empty() {
+        return;
+    }
+    git_panel_watch_release_owner(&format!("window:{label}"));
+}
+
+async fn git_panel_watch_start_for_owner(
+    app: tauri::AppHandle,
+    input: GitPanelWorkspaceInput,
+    session_key: String,
+    owner: &str,
+    token: String,
+) -> Result<(), String> {
+    let owner = owner.trim().to_string();
+    let session_key = session_key.trim().to_string();
+    let token = token.trim().to_string();
+    // 在途凭证必须在等待操作锁之前取：等待锁期间发生的释放也要吊销本次 start
+    let owner_ticket = GitPanelWatchOwnerTicketGuard::acquire(&owner);
+    // resolve_root 有 await：同批 start/stop 串行执行，避免并发覆盖订阅表
+    let _op_guard = GIT_PANEL_WATCH_OP_LOCK.lock().await;
+    let repo_root = git_panel_resolve_root(&input.workspace_path).await?;
+    if !owner_ticket.is_alive() {
+        runtime_log_debug(format!(
+            "[系统] 跳过 任务=仓库监听订阅登记 原因=归属在探测仓库期间已释放 归属={owner} 工作区={repo_root}"
+        ));
+        return Ok(());
+    }
+    let cell = git_panel_watch_state_cell();
+    // 同仓库且监听正常：按归属覆盖登记（同一归属重复 start 不累加订阅数），不重建 watcher
+    {
+        let mut guard = cell.lock();
+        if let Some(state) = guard.as_mut() {
+            if state.repo_root == repo_root && state.handle.is_some() && !state.degraded {
+                // 与 release_owner 同锁互斥：拿到状态锁后复查凭证，释放已发生则不再登记
+                if !owner_ticket.is_alive() {
+                    runtime_log_debug(format!(
+                        "[系统] 跳过 任务=仓库监听订阅登记 原因=归属已释放 归属={owner} 工作区={repo_root}"
+                    ));
+                    return Ok(());
+                }
+                let previous_key = state.active_session_key();
+                state.subscriptions.upsert(&owner, &token, &session_key);
+                let current_key = state.active_session_key();
+                if previous_key != current_key {
+                    runtime_log_debug(format!(
+                        "[系统] 订阅会话接管 工作区={repo_root} 原会话={previous_key} 新会话={current_key}"
+                    ));
+                }
+                runtime_log_debug(format!(
+                    "[系统] 同仓库订阅登记 归属={owner} 订阅数={} 当前会话={current_key} 工作区={repo_root}",
+                    state.subscriptions.len()
+                ));
+                return Ok(());
+            }
+        }
+    }
+    git_panel_watch_start_internal(
+        app,
+        repo_root.clone(),
+        GitPanelWatchStartValidity::Owner(owner_ticket.ticket()),
+    )
+    .await?;
+    // 重建（降级恢复）或切仓库后的登记：
+    // - 切仓库：提交时订阅表已按当下状态重置，只剩本次登记；
+    // - 降级恢复：提交时保留了锁内当下订阅，本次按归属覆盖或追加。
+    let mut guard = cell.lock();
+    if !owner_ticket.is_alive() {
+        // 重建期间归属被释放：旧订阅不能复活；清掉可能带出来的旧归属登记，
+        // 没有任何订阅者时一并回收监听，避免留下无主 watcher。
+        let mut clear_state = false;
+        if let Some(state) = guard.as_mut() {
+            if state.repo_root == repo_root {
+                state.subscriptions.remove_owner(&owner);
+                clear_state = state.subscriptions.is_empty();
+            }
+        }
+        let disposed_handle = if clear_state {
+            guard.take().and_then(|state| state.handle)
+        } else {
+            None
+        };
+        drop(guard);
+        if let Some(handle) = disposed_handle {
+            git_panel_watch_dispose_handle(handle);
+        }
+        runtime_log_debug(format!(
+            "[系统] 跳过 任务=仓库监听订阅登记 原因=重建期间归属已释放 归属={owner} 工作区={repo_root} 已回收监听={clear_state}"
+        ));
+        return Ok(());
+    }
+    if let Some(state) = guard.as_mut() {
+        if state.repo_root == repo_root {
+            state.subscriptions.upsert(&owner, &token, &session_key);
+            runtime_log_debug(format!(
+                "[系统] 订阅登记 归属={owner} 订阅数={} 当前会话={} 工作区={repo_root}",
+                state.subscriptions.len(),
+                state.active_session_key()
+            ));
+        }
+    }
+    Ok(())
+}
+
+async fn git_panel_watch_stop_for_owner(
+    input: GitPanelWorkspaceInput,
+    session_key: String,
+    owner: &str,
+    token: String,
+) -> Result<(), String> {
+    let _op_guard = GIT_PANEL_WATCH_OP_LOCK.lock().await;
+    // 解析失败（仓库已不存在等）时静默返回：没有可停的监听对象
+    let Ok(repo_root) = git_panel_resolve_root(&input.workspace_path).await else {
+        return Ok(());
+    };
+    let session_key = session_key.trim().to_string();
+    let owner = owner.trim().to_string();
+    let token = token.trim().to_string();
+    let cell = git_panel_watch_state_cell();
+    let mut guard = cell.lock();
+    let Some(state) = guard.as_mut() else {
+        return Ok(());
+    };
+    if state.repo_root != repo_root {
+        // 仓库不匹配：不是本实例的监听，保护其他并存实例的全局监听状态
+        return Ok(());
+    }
+    if !state.subscriptions.remove(&owner, &token, &session_key) {
+        // 旧 stop（令牌/会话已对不上）或归属不存在：不摘别人的订阅
+        return Ok(());
+    }
+    let remaining = state.subscriptions.len();
+    let active_key = state.active_session_key();
+    let mut disposed_handle: Option<GitPanelWatcherHandle> = None;
+    if remaining == 0 {
+        disposed_handle = guard.take().and_then(|state| state.handle);
+        runtime_log_info(format!(
+            "[系统] 停止监听仓库（最后一个订阅退出）工作区={repo_root}"
+        ));
+    } else {
+        runtime_log_debug(format!(
+            "[系统] 订阅退出 归属={owner} 会话={session_key} 剩余订阅={remaining} 当前会话={active_key}，继续监听 工作区={repo_root}"
+        ));
+    }
+    drop(guard);
+    if let Some(handle) = disposed_handle {
+        git_panel_watch_dispose_handle(handle);
+    }
     Ok(())
 }
 
 #[tauri::command]
 async fn git_panel_watch_start(
     app: tauri::AppHandle,
+    window: tauri::Window,
     input: GitPanelWorkspaceInput,
     session_key: String,
+    subscription_token: Option<String>,
 ) -> Result<(), String> {
-    let repo_root = git_panel_resolve_root(&input.workspace_path).await?;
-    let session_key = session_key.trim().to_string();
-    let cell = git_panel_watch_state_cell();
-    // 同仓库且监听正常：只增加引用计数，不重建 watcher；订阅会话由本次调用接管
-    {
-        let mut guard = cell.lock();
-        if let Some(state) = guard.as_mut() {
-            if state.repo_root == repo_root && state.handle.is_some() && !state.degraded {
-                state.ref_count += 1;
-                if !session_key.is_empty() && state.session_key != session_key {
-                    runtime_log_debug(format!(
-                        "[系统] 订阅会话接管 工作区={repo_root} 原会话={} 新会话={}",
-                        state.session_key, session_key
-                    ));
-                    state.session_key = session_key.clone();
-                }
-                runtime_log_debug(format!(
-                    "[系统] 同仓库新实例启动，引用计数 {} 会话={} 工作区={repo_root}",
-                    state.ref_count, session_key
-                ));
-                return Ok(());
-            }
-        }
-    }
-    git_panel_watch_start_internal(app, repo_root.clone()).await?;
-    // 重建（降级恢复）或切仓库后的登记：
-    // - 切仓库：计数从 0 变 1，订阅会话只剩本次；
-    // - 降级恢复：计数与会话都已由 start_internal 保留，本次会话直接接管。
-    let mut guard = cell.lock();
-    if let Some(state) = guard.as_mut() {
-        if state.repo_root == repo_root {
-            state.ref_count = state.ref_count.max(1);
-            if !session_key.is_empty() {
-                state.session_key = session_key;
-            }
-        }
-    }
-    Ok(())
+    let owner = format!("window:{}", window.label().trim());
+    git_panel_watch_start_for_owner(
+        app,
+        input,
+        session_key,
+        &owner,
+        subscription_token.unwrap_or_default(),
+    )
+    .await
 }
 
 #[tauri::command]
-async fn git_panel_watch_stop(input: GitPanelWorkspaceInput, session_key: String) -> Result<(), String> {
-    // 解析失败（仓库已不存在等）时静默返回：没有可停的监听对象
-    let Ok(repo_root) = git_panel_resolve_root(&input.workspace_path).await else {
-        return Ok(());
-    };
-    let session_key = session_key.trim().to_string();
-    let cell = git_panel_watch_state_cell();
-    let mut guard = cell.lock();
-    let is_current = guard
-        .as_ref()
-        .is_some_and(|state| state.repo_root == repo_root);
-    if !is_current {
-        // 仓库不匹配：不是本实例的监听，保护其他并存实例的全局监听状态
-        return Ok(());
-    }
-    // 只有订阅者本人能退订：别的会话的 stop 不许把当前订阅会话清掉
-    if let Some(state) = guard.as_mut() {
-        if !session_key.is_empty() && state.session_key == session_key {
-            state.session_key.clear();
-        }
-    }
-    let is_last = guard
-        .as_ref()
-        .is_some_and(|state| state.ref_count <= 1);
-    if is_last {
-        guard.take();
-        runtime_log_info(format!(
-            "[系统] 停止监听仓库（最后一个实例退出）工作区={repo_root}"
-        ));
-    } else if let Some(state) = guard.as_mut() {
-        state.ref_count -= 1;
-        runtime_log_debug(format!(
-            "[系统] 实例退出，引用计数 {} 会话={}，继续监听 工作区={repo_root}",
-            state.ref_count, session_key
-        ));
-    }
-    Ok(())
+async fn git_panel_watch_stop(
+    window: tauri::Window,
+    input: GitPanelWorkspaceInput,
+    session_key: String,
+    subscription_token: Option<String>,
+) -> Result<(), String> {
+    let owner = format!("window:{}", window.label().trim());
+    git_panel_watch_stop_for_owner(
+        input,
+        session_key,
+        &owner,
+        subscription_token.unwrap_or_default(),
+    )
+    .await
 }
 
 // ---------- 自适应降级状态机 ----------
@@ -687,11 +1075,13 @@ async fn git_panel_watch_adapt_after_status(
         GitPanelWatchTimingAction::EnterDegraded => {
             let cell = git_panel_watch_state_cell();
             let mut guard = cell.lock();
+            let mut disposed_handle: Option<GitPanelWatcherHandle> = None;
             if let Some(state) = guard.as_mut() {
                 if state.repo_root == repo_root {
                     if let Some(handle) = state.handle.take() {
                         let handle_mode = handle.mode;
                         state.degraded = true;
+                        disposed_handle = Some(handle);
                         runtime_log_warn(format!(
                             "[系统] status 耗时 {elapsed_ms}ms 超过阈值 {}ms，暂停自动刷新（大仓库降级，等待下一次快速 status 恢复；原监视模式：{handle_mode}）工作区={repo_root}",
                             GIT_PANEL_WATCH_DEGRADE_MS,
@@ -699,13 +1089,48 @@ async fn git_panel_watch_adapt_after_status(
                     }
                 }
             }
+            drop(guard);
+            if let Some(handle) = disposed_handle {
+                git_panel_watch_dispose_handle(handle);
+            }
         }
         GitPanelWatchTimingAction::ExitDegraded => {
+            // 与 start/stop 命令共用同一把操作锁：恢复重建期间不允许并发改订阅表
+            let _op_guard = GIT_PANEL_WATCH_OP_LOCK.lock().await;
+            // 拿锁后复查：等待锁期间可能已切仓库、重新降级、已重建或已回收，
+            // 只有仍是同一仓库、仍处于降级且确实没有存活 handle 时才重建，
+            // 否则会把切仓库后的新 watcher 覆盖掉。最终提交时 commit_start 会再复核一次。
+            {
+                let cell = git_panel_watch_state_cell();
+                let guard = cell.lock();
+                let Some(state) = guard.as_ref() else {
+                    return;
+                };
+                if state.repo_root != repo_root
+                    || !state.degraded
+                    || state.handle.is_some()
+                    || state.subscriptions.is_empty()
+                {
+                    runtime_log_debug(format!(
+                        "[系统] 跳过 任务=降级恢复重建 原因=拿锁后状态已变化 工作区={repo_root} 当前工作区={} 降级={} 已有监听={} 订阅数={}",
+                        state.repo_root,
+                        state.degraded,
+                        state.handle.is_some(),
+                        state.subscriptions.len()
+                    ));
+                    return;
+                }
+            }
             runtime_log_info(format!(
                 "[系统] status 耗时 {elapsed_ms}ms 已回落到阈值 {}ms 内，恢复自动刷新 工作区={repo_root}",
                 GIT_PANEL_WATCH_DEGRADE_MS
             ));
-            let _ = git_panel_watch_start_internal(app, repo_root.to_string()).await;
+            let _ = git_panel_watch_start_internal(
+                app,
+                repo_root.to_string(),
+                GitPanelWatchStartValidity::DegradedRecovery,
+            )
+            .await;
         }
     }
 }
@@ -880,5 +1305,266 @@ mod git_panel_watch_tests {
         assert!(!filter.is_ignored(&base.join("outside/file.txt")));
 
         let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn subscriptions_dedupe_repeated_start_from_same_window() {
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:chat", "token-1", "conv-a");
+        subs.upsert("window:chat", "token-2", "conv-a");
+        subs.upsert("window:chat", "token-3", "conv-a");
+        // 同一窗口同仓库刷新（重复 start）只覆盖登记，订阅数保持 1，不再 1→2→3
+        assert_eq!(subs.len(), 1);
+        assert_eq!(subs.active_session_key(), "conv-a");
+        assert!(subs.remove("window:chat", "token-3", "conv-a"));
+        assert!(subs.is_empty());
+    }
+
+    #[test]
+    fn subscriptions_keep_other_window_alive_when_one_stops() {
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:chat", "chat-1", "conv-a");
+        subs.upsert("window:file-reader", "reader-1", "conv-a");
+        assert_eq!(subs.len(), 2);
+        assert!(subs.remove("window:chat", "chat-1", "conv-a"));
+        assert_eq!(subs.len(), 1);
+        // 另一个窗口仍在：会话键不因先退出的窗口被清掉
+        assert_eq!(subs.active_session_key(), "conv-a");
+        assert!(subs.remove("window:file-reader", "reader-1", "conv-a"));
+        assert!(subs.is_empty());
+    }
+
+    #[test]
+    fn subscriptions_ignore_stale_stop_with_old_token_or_session() {
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:chat", "old-token", "conv-old");
+        // 同一归属切换会话/刷新：新 start 换新令牌并覆盖登记
+        subs.upsert("window:chat", "new-token", "conv-new");
+        assert_eq!(subs.len(), 1);
+        // 旧令牌的迟到 stop 不摘新订阅
+        assert!(!subs.remove("window:chat", "old-token", "conv-old"));
+        assert_eq!(subs.len(), 1);
+        // 无令牌客户端按会话键兜底：旧会话的迟到 stop 同样不生效
+        assert!(!subs.remove("window:chat", "", "conv-old"));
+        assert_eq!(subs.active_session_key(), "conv-new");
+        // 本人带当前令牌的 stop 才生效
+        assert!(subs.remove("window:chat", "new-token", "conv-new"));
+        assert!(subs.is_empty());
+
+        // 带令牌的旧 stop 不能摘掉不带令牌的新登记（即使会话键相同）
+        let mut legacy = GitPanelWatchSubscriptions::default();
+        legacy.upsert("window:chat", "", "conv-new");
+        assert!(!legacy.remove("window:chat", "old-token", "conv-new"));
+        assert_eq!(legacy.len(), 1);
+    }
+
+    #[test]
+    fn subscriptions_release_window_cleans_refresh_entries_without_touching_others() {
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:chat", "chat-1", "conv-a");
+        subs.upsert("window:file-reader", "reader-1", "conv-b");
+        // 刷新/销毁按归属清理，不影响另一个窗口
+        assert!(subs.remove_owner("window:chat"));
+        assert_eq!(subs.len(), 1);
+        assert_eq!(subs.active_session_key(), "conv-b");
+        // 重复清理与旧 stop 都是无操作
+        assert!(!subs.remove_owner("window:chat"));
+        assert!(!subs.remove("window:chat", "chat-1", "conv-a"));
+    }
+
+    #[test]
+    fn subscriptions_active_session_key_skips_empty_keys() {
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:chat", "chat-1", "conv-a");
+        subs.upsert("window:file-reader", "reader-1", "");
+        assert_eq!(subs.active_session_key(), "conv-a");
+        assert!(subs.remove("window:chat", "chat-1", "conv-a"));
+        assert_eq!(subs.active_session_key(), "");
+    }
+
+    #[test]
+    fn distinct_session_keys_delivers_each_session_once() {
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:chat", "chat-1", "conv-a");
+        subs.upsert("window:file-reader", "reader-1", "conv-b");
+        subs.upsert("bridge:client-2", "bridge-2", "conv-b");
+        subs.upsert("bridge:client-3", "bridge-3", "");
+        // 同仓库两个不同会话各推一次；同会话（含桥接）去重；空会话键跳过
+        assert_eq!(
+            subs.distinct_session_keys(),
+            vec!["conv-b".to_string(), "conv-a".to_string()]
+        );
+        // 单会话订阅仍只推一次
+        let mut single = GitPanelWatchSubscriptions::default();
+        single.upsert("window:chat", "chat-1", "conv-a");
+        assert_eq!(single.distinct_session_keys(), vec!["conv-a".to_string()]);
+    }
+
+    static GIT_PANEL_WATCH_TEST_STATE_LOCK: parking_lot::Mutex<()> =
+        parking_lot::Mutex::new(());
+
+    fn git_panel_watch_test_fake_handle() -> GitPanelWatcherHandle {
+        GitPanelWatcherHandle {
+            mode: "测试",
+            inner: Box::new(()),
+        }
+    }
+
+    fn git_panel_watch_test_set_state(
+        repo_root: &str,
+        degraded: bool,
+        subscriptions: GitPanelWatchSubscriptions,
+    ) {
+        *git_panel_watch_state_cell().lock() = Some(GitPanelWatchState {
+            repo_root: repo_root.to_string(),
+            handle: None,
+            degraded,
+            subscriptions,
+        });
+    }
+
+    fn git_panel_watch_test_take_state() -> Option<GitPanelWatchState> {
+        git_panel_watch_state_cell().lock().take()
+    }
+
+    #[test]
+    fn owner_ticket_cleans_bridge_entry_and_release_invalidates() {
+        let _test_guard = GIT_PANEL_WATCH_TEST_STATE_LOCK.lock();
+        let owner = format!("bridge:ticket-test-{}", std::process::id());
+        let guard1 = GitPanelWatchOwnerTicketGuard::acquire(&owner);
+        let guard2 = GitPanelWatchOwnerTicketGuard::acquire(&owner);
+        assert!(guard1.is_alive());
+        assert!(git_panel_watch_owner_tickets().lock().contains_key(&owner));
+        // 仍有在途 start 持有时映射条目保留
+        drop(guard1);
+        assert!(git_panel_watch_owner_tickets().lock().contains_key(&owner));
+        // 最后一个在途 start 结束：映射条目被清掉，bridge client_id 不永久积累
+        drop(guard2);
+        assert!(!git_panel_watch_owner_tickets().lock().contains_key(&owner));
+
+        let in_flight = GitPanelWatchOwnerTicketGuard::acquire(&owner);
+        git_panel_watch_release_owner(&owner);
+        // 释放立即吊销在途凭证并移除映射
+        assert!(!in_flight.is_alive());
+        assert!(!git_panel_watch_owner_tickets().lock().contains_key(&owner));
+    }
+
+    #[test]
+    fn commit_start_owner_keeps_current_subscriptions_only() {
+        let _test_guard = GIT_PANEL_WATCH_TEST_STATE_LOCK.lock();
+        let repo = "repo-commit-owner-test";
+        let owner = format!("window:commit-owner-{}", std::process::id());
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:other", "other-1", "conv-other");
+        git_panel_watch_test_set_state(repo, true, subs);
+
+        let ticket = GitPanelWatchOwnerTicketGuard::acquire(&owner);
+        // 模拟 watcher 创建期间另一个归属释放，状态被整体回收
+        git_panel_watch_release_owner("window:other");
+        assert!(git_panel_watch_state_cell().lock().is_none());
+
+        // 发起归属仍有效：提交成功，但订阅表取锁内当下（空），不复活已释放的 window:other
+        let committed = git_panel_watch_commit_start(
+            repo,
+            git_panel_watch_test_fake_handle(),
+            &GitPanelWatchStartValidity::Owner(ticket.ticket()),
+        );
+        assert!(committed);
+        {
+            let guard = git_panel_watch_state_cell().lock();
+            let state = guard.as_ref().expect("应提交新状态");
+            assert_eq!(state.repo_root, repo);
+            assert!(!state.degraded);
+            assert!(state.handle.is_some());
+            assert!(state.subscriptions.is_empty(), "不能复活创建期间已释放的归属");
+        }
+        assert!(git_panel_watch_session_keys_for_repo(repo).is_empty());
+        drop(ticket);
+        drop(git_panel_watch_test_take_state());
+    }
+
+    #[test]
+    fn commit_start_rejects_invalidated_ticket_without_touching_other_repo() {
+        let _test_guard = GIT_PANEL_WATCH_TEST_STATE_LOCK.lock();
+        let other_repo = "repo-keep-other";
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:keep", "keep-1", "conv-keep");
+        git_panel_watch_test_set_state(other_repo, false, subs);
+
+        let owner = format!("bridge:commit-invalid-{}", std::process::id());
+        let ticket = GitPanelWatchOwnerTicketGuard::acquire(&owner);
+        // 在途期间归属被释放
+        git_panel_watch_release_owner(&owner);
+        let committed = git_panel_watch_commit_start(
+            "repo-new",
+            git_panel_watch_test_fake_handle(),
+            &GitPanelWatchStartValidity::Owner(ticket.ticket()),
+        );
+        assert!(!committed);
+        {
+            let guard = git_panel_watch_state_cell().lock();
+            let state = guard.as_ref().expect("其他仓库状态不能被覆盖");
+            assert_eq!(state.repo_root, other_repo);
+            assert_eq!(state.subscriptions.active_session_key(), "conv-keep");
+        }
+        drop(ticket);
+        drop(git_panel_watch_test_take_state());
+    }
+
+    #[test]
+    fn commit_start_degraded_recovery_requires_live_state_and_current_subs() {
+        let _test_guard = GIT_PANEL_WATCH_TEST_STATE_LOCK.lock();
+        let repo = "repo-degraded-commit";
+        // 1) 重建期间最后一个订阅者释放、状态回收：恢复提交被拒绝，不复活状态
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:other", "other-1", "conv-other");
+        git_panel_watch_test_set_state(repo, true, subs);
+        // 模拟 watcher 创建期间最后一个订阅者释放，状态被整体回收
+        git_panel_watch_release_owner("window:other");
+        assert!(git_panel_watch_state_cell().lock().is_none());
+        let ticket = git_panel_watch_commit_start(
+            repo,
+            git_panel_watch_test_fake_handle(),
+            &GitPanelWatchStartValidity::DegradedRecovery,
+        );
+        assert!(!ticket);
+        assert!(git_panel_watch_state_cell().lock().is_none());
+
+        // 2) 重建期间只释放部分归属：提交保留锁内当下订阅，不复活被释放的那个
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:keep", "keep-1", "conv-keep");
+        subs.upsert("window:gone", "gone-1", "conv-gone");
+        git_panel_watch_test_set_state(repo, true, subs);
+        git_panel_watch_release_owner("window:gone");
+        let committed = git_panel_watch_commit_start(
+            repo,
+            git_panel_watch_test_fake_handle(),
+            &GitPanelWatchStartValidity::DegradedRecovery,
+        );
+        assert!(committed);
+        {
+            let guard = git_panel_watch_state_cell().lock();
+            let state = guard.as_ref().expect("降级恢复应提交");
+            assert!(!state.degraded);
+            assert!(state.handle.is_some());
+            assert_eq!(state.subscriptions.len(), 1);
+            assert_eq!(state.subscriptions.active_session_key(), "conv-keep");
+        }
+        drop(git_panel_watch_test_take_state());
+    }
+
+    #[test]
+    fn session_keys_for_repo_ignore_state_of_other_repo() {
+        let _test_guard = GIT_PANEL_WATCH_TEST_STATE_LOCK.lock();
+        let mut subs = GitPanelWatchSubscriptions::default();
+        subs.upsert("window:chat", "chat-1", "conv-new-repo");
+        git_panel_watch_test_set_state("repo-new", false, subs);
+        // 旧仓库 consumer 取会话键：状态已属于新仓库，返回空，避免套用新仓库会话键
+        assert!(git_panel_watch_session_keys_for_repo("repo-old").is_empty());
+        assert_eq!(
+            git_panel_watch_session_keys_for_repo("repo-new"),
+            vec!["conv-new-repo".to_string()]
+        );
+        drop(git_panel_watch_test_take_state());
     }
 }

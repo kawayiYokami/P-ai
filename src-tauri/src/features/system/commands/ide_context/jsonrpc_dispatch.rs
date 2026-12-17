@@ -321,7 +321,7 @@ async fn ide_chat_handle_jsonrpc_request(
         // git 面板：Web 与 channel 双接口，与 tauri 命令共用同一套 git_panel 内部实现。
         // 路由全部收敛到 git_panel_dispatch，避免超长函数内堆积 30+ 个内联分支。
         git_panel_method if git_panel_method.starts_with("git_panel_") => {
-            git_panel_dispatch(request.clone(), state, app).await
+            git_panel_dispatch(request.clone(), state, app, client_id).await
         }
         "fileReader.directory.list" => ide_chat_file_reader_directory_list(state, request.params).await,
         "fileReader.readFile" => ide_chat_file_reader_read(request.params).await,
@@ -906,7 +906,10 @@ async fn git_panel_dispatch(
     request: IdeChatJsonRpcRequest,
     state: &AppState,
     app: &AppHandle,
+    client_id: &str,
 ) -> Result<Value, String> {
+    // 桥接订阅归属按连接区分：同一连接重复 start 去重，断开后按这个归属统一清理
+    let watch_owner = format!("bridge:{}", client_id.trim());
     match request.method.as_str() {
         "git_panel_repos" => {
             let refresh = request.params.get("refresh").and_then(Value::as_bool).unwrap_or(false);
@@ -915,13 +918,32 @@ async fn git_panel_dispatch(
         }
         "git_panel_watch_start" => {
             let session_key = ide_chat_param_text(&request.params, "sessionKey");
+            let subscription_token = ide_chat_param_text(&request.params, "subscriptionToken");
             let input = ide_chat_parse_param_field::<GitPanelWorkspaceInput>(request.params, "input")?;
-            ide_chat_serialize(git_panel_watch_start(app.clone(), input, session_key).await?)
+            ide_chat_serialize(
+                git_panel_watch_start_for_owner(
+                    app.clone(),
+                    input,
+                    session_key,
+                    &watch_owner,
+                    subscription_token,
+                )
+                .await?,
+            )
         }
         "git_panel_watch_stop" => {
             let session_key = ide_chat_param_text(&request.params, "sessionKey");
+            let subscription_token = ide_chat_param_text(&request.params, "subscriptionToken");
             let input = ide_chat_parse_param_field::<GitPanelWorkspaceInput>(request.params, "input")?;
-            ide_chat_serialize(git_panel_watch_stop(input, session_key).await?)
+            ide_chat_serialize(
+                git_panel_watch_stop_for_owner(
+                    input,
+                    session_key,
+                    &watch_owner,
+                    subscription_token,
+                )
+                .await?,
+            )
         }
         "git_panel_detect" => {
             let input = ide_chat_parse_param_field::<GitPanelWorkspaceInput>(request.params, "input")?;

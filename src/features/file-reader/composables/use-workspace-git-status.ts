@@ -67,6 +67,12 @@ const panelCount = ref(0);
 let watchedRoot = "";
 /** 当前监听登记在哪个会话名下：会话变了要按新会话重新登记 */
 let watchedKey = "";
+/**
+ * 本次订阅的令牌：每次 start 换新值，旧订阅迟到的 stop 带的是旧令牌，
+ * 后端据此忽略旧 stop，不会摘掉刷新/切换后刚登记的新订阅。
+ */
+let watchedToken = "";
+let watchTokenSeq = 0;
 let unlistenWatch: (() => void) | null = null;
 let lastStatusLoad = 0;
 let loadSeq = 0;
@@ -327,6 +333,12 @@ function handleWatchEvent(payload: GitPanelWatchEventPayload) {
   for (const handler of externalChangeHandlers) handler(payload);
 }
 
+/** 生成一次订阅的令牌；时间戳避免页面刷新后序号从头撞上旧令牌 */
+function nextWatchToken(): string {
+  watchTokenSeq += 1;
+  return `${Date.now().toString(36)}-${watchTokenSeq}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 /** 让后端监听跟随「是否有消费方 + 当前仓库 + 当前会话」，三者任一变了才重启 */
 function syncWatcher() {
   const target = consumerCount > 0 ? repoRoot.value : "";
@@ -338,8 +350,10 @@ function syncWatcher() {
   }
   const prev = watchedRoot;
   const prevKey = watchedKey;
+  const prevToken = watchedToken;
   watchedRoot = target;
   watchedKey = target ? key : "";
+  watchedToken = target ? nextWatchToken() : "";
   gitWatchProbe("同步仓库监听", {
     from: prev,
     to: target,
@@ -348,10 +362,10 @@ function syncWatcher() {
     consumers: consumerCount,
   });
   if (prev) {
-    gitPanelWatchStop(prev, prevKey).catch((error) => console.warn("[Git状态] 停止仓库监听失败", error));
+    gitPanelWatchStop(prev, prevKey, prevToken).catch((error) => console.warn("[Git状态] 停止仓库监听失败", error));
   }
   if (target) {
-    gitPanelWatchStart(target, key).catch((error) => console.warn("[Git状态] 开启仓库监听失败", error));
+    gitPanelWatchStart(target, key, watchedToken).catch((error) => console.warn("[Git状态] 开启仓库监听失败", error));
     subscribeWatch();
   } else {
     unsubscribeWatch();

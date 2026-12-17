@@ -580,6 +580,8 @@ async fn ide_context_chat_ws_handle_connection(
     if let Ok(mut conversations) = ide_context_chat_client_conversations().lock() {
         conversations.remove(&client_id);
     }
+    // 桥接连接断开：该客户端基于同一连接的仓库监听订阅一并释放，避免订阅表残留
+    git_panel_watch_release_owner(&format!("bridge:{}", client_id.trim()));
     if opened_conversation_id.is_some() {
         let sidebar_label = ide_chat_sidebar_window_label(&client_id);
         if let Err(err) = ide_chat_release_sidebar_conversation(&state, &sidebar_label) {

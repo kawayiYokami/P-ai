@@ -1334,6 +1334,8 @@ fn main() {
             // 刷新不会销毁窗口，但上一份文档的 JS Channel 已全部失效。
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Started) {
                 webview.state::<browser::StateSubscriptions>().remove_window(webview.label());
+                // 上一份文档登记的仓库监听订阅同样作废：旧文档不会再来 stop
+                git_panel_watch_release_window(webview.label());
             }
         })
         // 窗口销毁即退订推流：进程与页面保留，最后一个订阅者离开才停 screencast。
@@ -1341,6 +1343,7 @@ fn main() {
             if let tauri::WindowEvent::Destroyed = event {
                 let label = window.label().to_string();
                 window.state::<browser::StateSubscriptions>().remove_window(&label);
+                git_panel_watch_release_window(&label);
                 if let Some(registry) = llm_browser::registry() {
                     tauri::async_runtime::spawn(async move {
                         for manager in registry.managers() {
