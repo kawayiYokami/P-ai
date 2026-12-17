@@ -15,6 +15,7 @@
 | [data-schema-v2.md](data-schema-v2.md) | 本地存储布局与现役 SQLite / 压缩块 |
 | [migration.md](migration.md) | 旧格式如何迁到最新，生产路径只认最新 |
 | [queue-and-guided-semantics.md](queue-and-guided-semantics.md) | 队列与引导的产品语义 |
+| [glossary.md](glossary.md) | 现役术语表（以代码为准） |
 | [chat_transport_and_state_machine.md](chat_transport_and_state_machine.md) | 聊天通信、调度与前台状态机 |
 | [chat-message-flow-assertions.md](chat-message-flow-assertions.md) | 消息真相层格式与流转断言 |
 | [chat-message-group-to-ui.md](chat-message-group-to-ui.md) | 聚合消息如何映射到聊天 UI |
