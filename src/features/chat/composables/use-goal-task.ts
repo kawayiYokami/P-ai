@@ -43,10 +43,13 @@ function goalIsActive(goal?: ConversationGoalState | null): goal is Conversation
   return String(goal?.status || "").trim() === "active";
 }
 
-function activeGoalTaskFromGoal(goal: ConversationGoalState): ActiveGoalTaskSummary {
+function activeGoalTaskFromGoal(
+  goal: ConversationGoalState,
+  fallbackObjective = "",
+): ActiveGoalTaskSummary {
   return {
     taskId: String(goal.goalId || "").trim(),
-    goal: String(goal.objective || "").trim(),
+    goal: String(goal.objective || fallbackObjective).trim(),
     why: "",
     todo: "",
     endAtLocal: String(goal.startedAt || "").trim(),
@@ -209,7 +212,7 @@ export function useGoalTask(options: UseGoalTaskOptions) {
         },
       });
       activeGoalTask.value = goalIsActive(created.goal)
-        ? activeGoalTaskFromGoal(created.goal)
+        ? activeGoalTaskFromGoal(created.goal, objective)
         : null;
       options.setStatus(
         options.t(hadActiveGoal ? "chat.goal.updatedStatus" : "chat.goal.createdStatus"),
@@ -270,7 +273,7 @@ export function useGoalTask(options: UseGoalTaskOptions) {
         input: { conversationId, objective: goal },
       });
       activeGoalTask.value = goalIsActive(created.goal)
-        ? activeGoalTaskFromGoal(created.goal)
+        ? activeGoalTaskFromGoal(created.goal, goal)
         : null;
       options.setStatus(
         options.t(hadActiveGoal ? "chat.goal.updatedStatus" : "chat.goal.createdStatus"),

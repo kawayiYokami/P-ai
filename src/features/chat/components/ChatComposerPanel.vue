@@ -108,7 +108,7 @@
     </DoubleDeckCard>
     <template v-else>
     <InputPanelDock
-      :deck-extra-visible="!!wheelchairSuggestion || !!questionActive || goalActive"
+      :deck-extra-visible="!!wheelchairSuggestion || !!questionActive"
       :queue-events="queueEnabled && !systemNotificationMode && !remoteContactMode ? visibleQueueEvents : []"
       :user-persona-name="queueUserPersonaName"
       :queue-visible="props.queueVisible ?? true"
@@ -139,22 +139,6 @@
               </button>
             </div>
           </template>
-          <!-- 进行中的目标：直接亮出目标正文，右侧给编辑入口；不再只在模式菜单里藏着 -->
-          <div v-if="goalActive" class="flex items-center gap-2 px-2 pb-1.5">
-            <AppIcon name="target" class="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-            <span class="shrink-0 text-xs font-medium text-primary">{{ t("chat.goal.goalLabel") }}</span>
-            <span class="min-w-0 flex-1 truncate text-sm" :title="goalObjective">{{ goalObjective }}</span>
-            <button
-              type="button"
-              class="btn btn-xs shrink-0 gap-1"
-              :title="t('common.edit')"
-              :disabled="frozen"
-              @click="emit('openGoalTask')"
-            >
-              <AppIcon name="pencil" class="h-3 w-3" aria-hidden="true" />
-              <span>{{ t("common.edit") }}</span>
-            </button>
-          </div>
           <!-- 护航建议：贴在底盘露头层，与队列同层，不进输入卡内部 -->
           <div
             v-if="wheelchairSuggestion"
@@ -614,31 +598,57 @@
                   </ul>
                   <div
                     class="grid transition-[grid-template-rows] duration-200 ease-out"
-                    :class="goalSectionOpen || goalActive ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+                    :class="goalSectionOpen ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
                   >
                     <div class="min-h-0 overflow-hidden">
                       <div class="px-2 pb-2">
                         <div v-if="goalActive" class="flex flex-col gap-1.5">
-                          <div class="line-clamp-3 whitespace-pre-wrap break-words text-xs text-base-content/75">
-                            {{ goalObjective }}
-                          </div>
-                          <div class="flex justify-end gap-1">
-                            <button
-                              type="button"
-                              class="btn btn-xs gap-1"
+                          <template v-if="goalEditing">
+                            <textarea
+                              v-model="goalObjectiveDraft"
+                              class="textarea textarea-bordered w-full text-sm"
+                              rows="3"
+                              :placeholder="t('chat.goal.goalPlaceholder')"
                               :disabled="frozen"
-                              @click="emit('openGoalTask')"
-                            >
-                              <AppIcon name="pencil" class="h-3 w-3" aria-hidden="true" />
-                              <span>{{ t("common.edit") }}</span>
-                            </button>
-                            <button
-                              type="button"
-                              class="btn btn-xs btn-error shrink-0"
-                              :disabled="frozen"
-                              @click="emit('stopGoalTask')"
-                            >{{ t("chat.goal.stopAction") }}</button>
-                          </div>
+                              @keydown.enter.exact.prevent="submitGoalObjective"
+                            ></textarea>
+                            <div class="flex items-center gap-1">
+                              <button
+                                type="button"
+                                class="btn btn-md btn-ghost flex-1"
+                                :disabled="frozen"
+                                @click="cancelGoalEdit"
+                              >{{ t("common.cancel") }}</button>
+                              <button
+                                type="button"
+                                class="btn btn-md btn-primary flex-1"
+                                :disabled="!goalObjectiveDraft.trim() || frozen || goalDisabled"
+                                @click="submitGoalObjective"
+                              >{{ t("chat.goal.updateAction") }}</button>
+                            </div>
+                          </template>
+                          <template v-else>
+                            <div class="whitespace-pre-wrap break-words text-xs leading-5 text-base-content/75">
+                              {{ goalObjective }}
+                            </div>
+                            <div class="flex items-center gap-1">
+                              <button
+                                type="button"
+                                class="btn btn-md gap-1 flex-1"
+                                :disabled="frozen"
+                                @click="startGoalEdit"
+                              >
+                                <AppIcon name="edit" class="h-4 w-4" aria-hidden="true" />
+                                <span>{{ t("common.edit") }}</span>
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn-md btn-error flex-1"
+                                :disabled="frozen"
+                                @click="emit('stopGoalTask')"
+                              >{{ t("chat.goal.stopAction") }}</button>
+                            </div>
+                          </template>
                         </div>
                         <template v-else>
                           <textarea
@@ -1176,6 +1186,7 @@ function forwardTrimConversation() {
 /** 旧的 deck-top 操作行：默认隐藏，保留实现以便随时切回 */
 const showLegacyActionRow = ref(false);
 const goalSectionOpen = ref(false);
+const goalEditing = ref(false);
 const goalObjectiveDraft = ref("");
 const mentionPanelOpen = ref(false);
 const mentionQuery = ref("");
@@ -1965,11 +1976,32 @@ function toggleGoalSection() {
   goalSectionOpen.value = !goalSectionOpen.value;
 }
 
+watch(
+  () => props.goalActive,
+  (active) => {
+    if (active) return;
+    goalEditing.value = false;
+    goalObjectiveDraft.value = "";
+  },
+);
+
+function startGoalEdit() {
+  if (props.frozen) return;
+  goalObjectiveDraft.value = String(props.goalObjective || "").trim();
+  goalEditing.value = true;
+}
+
+function cancelGoalEdit() {
+  goalObjectiveDraft.value = "";
+  goalEditing.value = false;
+}
+
 function submitGoalObjective() {
   const objective = goalObjectiveDraft.value.trim();
   if (!objective || props.frozen || props.goalDisabled) return;
   emit("startGoalTask", objective);
   goalObjectiveDraft.value = "";
+  goalEditing.value = false;
   goalSectionOpen.value = false;
 }
 
