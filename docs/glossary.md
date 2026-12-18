@@ -37,8 +37,12 @@
 - 出处：`src-tauri/src/features/chat/scheduler.rs:67`
 
 ### 挂起（held）
-- 定义：`ChatPendingEvent.held = true` 表示该事件挂起，认领时跳过且不计入「待处理」判空口径，事件仍留在 `pending_queue` 中；仅 `ChatEventSource::User` 可挂起，`Guided` 与 `Reminder` 不可挂起，界面文案为「挂起」「解除挂起」。
-- 出处：`src-tauri/src/features/chat/scheduler/queue_management.rs:239`、`src/locales/zh-CN.json:2687`
+- 定义：`ChatPendingEvent.held = true` 表示该事件挂起，认领与引导/提醒触发都跳过它，也不计入「待处理」判空口径，事件仍留在 `pending_queue` 中；手动挂起命令只接受非 `Guided`/非 `Reminder` 的 `ChatEventSource::User` 事件（界面文案「挂起」「解除挂起」），调度失败时系统会把当前会话未认领的全部 `User` 事件自动置为挂起（不论其队列模式），其它来源不挂起；解除挂起时按原队列模式唤醒引导队列或普通队列处理。
+- 出处：`src-tauri/src/features/chat/scheduler/queue_management.rs:239`、`src-tauri/src/features/chat/scheduler/queue_management.rs:310`、`src-tauri/src/features/chat/scheduler/continuation_processing.rs:319`、`src/locales/zh-CN.json:2687`
+
+### 调度失败队列处理（failure hold）
+- 定义：一轮调度 `batch_outcome = Err` 时先回传本批错误，再把当前会话队列中未认领的 `source = User` 事件自动置为 `held = true`；系统、远程 IM、队伍、委托等其它来源不挂起，随后照常走引导优先与普通队列认领，系统引导仍可插入并重开一轮，队列只剩挂起用户消息时按「会话已停下」收口。
+- 出处：`src-tauri/src/features/chat/scheduler/continuation_processing.rs:319`、`src-tauri/src/features/chat/scheduler/continuation_processing.rs:468`、`src-tauri/src/features/chat/scheduler/queue_management.rs:310`
 
 ### 事件入站（ingress_chat_event）
 - 定义：进入调度队列的唯一入口，在同一把流程锁内完成阻塞判定与入队——会话空闲、队列无待处理工作、无处理认领且并发未达上限时返回 `Direct` 由调用方直接开跑，否则压入 `ConversationRuntimeSlot.pending_queue` 返回 `Queued`，非目标续跑事件入站会清除该会话的 goal_continue 抑制标记。

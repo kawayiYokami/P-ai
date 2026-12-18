@@ -121,7 +121,8 @@ pub(crate) struct ChatPendingEvent {
     /// 队列模式
     #[serde(default = "default_chat_queue_mode")]
     pub queue_mode: ChatQueueMode,
-    /// 是否挂起（认领跳过，不计入「待处理」判空；落盘例外见 sync_active_dispatch）
+    /// 是否挂起（认领与引导/提醒唤醒都跳过，不计入「待处理」判空；调度失败时
+    /// 系统会把当前会话未认领的 `User` 事件自动置为挂起；落盘例外见 sync_active_dispatch）
     #[serde(default)]
     pub held: bool,
     /// 要写入的消息集合
@@ -777,7 +778,7 @@ async fn process_conversation_batch(
         Err(err) => Err(err),
     };
     if let Err(error) = &outcome {
-        report_dispatch_batch_failure(state, &round, error);
+        report_dispatch_batch_failure(state, &mut round, error);
     }
     outcome
 }

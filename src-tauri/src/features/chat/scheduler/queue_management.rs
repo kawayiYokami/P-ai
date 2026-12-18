@@ -248,6 +248,7 @@ pub(crate) fn set_queue_event_held_with_log(
         .map_err(|_| "Failed to lock dequeue lock".to_string())?;
     let mut slots = lock_conversation_runtime_slots(state)?;
     let mut updated_conversation_id = None::<String>;
+    let mut unheld_queue_mode = None::<ChatQueueMode>;
     for slot in slots.values_mut() {
         if let Some(event) = slot.pending_queue.iter_mut().find(|item| item.id == event_id) {
             if !matches!(event.source, ChatEventSource::User) {
@@ -260,6 +261,9 @@ pub(crate) fn set_queue_event_held_with_log(
                 return Err("提醒消息不能挂起".to_string());
             }
             event.held = held;
+            if !held {
+                unheld_queue_mode = Some(event.queue_mode.clone());
+            }
             let conversation_id = event.conversation_id.clone();
             updated_conversation_id = Some(conversation_id);
             break;
@@ -276,7 +280,12 @@ pub(crate) fn set_queue_event_held_with_log(
             ));
         }
         if !held {
-            trigger_chat_queue_processing(state);
+            match unheld_queue_mode {
+                Some(ChatQueueMode::Guided) | Some(ChatQueueMode::Reminder) => {
+                    trigger_guided_queue_processing(state, conversation_id);
+                }
+                _ => trigger_chat_queue_processing(state),
+            }
         }
         emit_chat_queue_snapshot(state);
     }
@@ -289,6 +298,51 @@ pub(crate) fn set_queue_event_held(
     held: bool,
 ) -> Result<Option<String>, String> {
     set_queue_event_held_with_log(state, event_id, held, true)
+}
+
+/// 调度失败后，把当前会话尚未被认领的用户消息原地挂起。
+///
+/// 只挂 `source = User`（本机会话用户自己发的消息，不论原先是否为引导）；系统、
+/// 远程 IM、队伍、委托等来源不挂起，随后仍按原队列语义继续调度，系统引导仍可
+/// 插入并重开一轮。挂起事件留在 `pending_queue` 原位，等用户解除挂起后按原顺序出队。
+/// 这里是失败收口专用的批量入口，绕开手动挂起命令「引导/提醒不能挂起」的界面限制，
+/// 但不改变手动挂起命令本身的校验。
+pub(crate) fn hold_pending_user_queue_events_after_failure(
+    state: &AppState,
+    conversation_id: &str,
+) -> Result<usize, String> {
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Ok(0);
+    }
+    let _dequeue_guard = state
+        .dequeue_lock
+        .lock()
+        .map_err(|_| "Failed to lock dequeue lock".to_string())?;
+    let mut slots = lock_conversation_runtime_slots(state)?;
+    let Some(slot) = slots.get_mut(conversation_id) else {
+        return Ok(0);
+    };
+    let mut held_count = 0usize;
+    for event in slot.pending_queue.iter_mut() {
+        if matches!(event.source, ChatEventSource::User) && !event.held {
+            event.held = true;
+            held_count += 1;
+        }
+    }
+    if held_count == 0 {
+        return Ok(0);
+    }
+    slot.last_activity_at = now_iso();
+    drop(slots);
+    drop(_dequeue_guard);
+    sync_active_dispatch(state, conversation_id);
+    runtime_log_info(format!(
+        "[聊天] 完成 任务=调度失败挂起用户队列 会话={} 挂起数={}",
+        conversation_id, held_count
+    ));
+    emit_chat_queue_snapshot(state);
+    Ok(held_count)
 }
 
 /// 这条事件能不能参与调序：三关在边界查一次，下游不再复查。
@@ -634,7 +688,7 @@ fn conversation_has_reminder_queue_events(
         .map(|slot| {
             slot.pending_queue
                 .iter()
-                .any(|event| event.queue_mode == ChatQueueMode::Reminder)
+                .any(|event| event.queue_mode == ChatQueueMode::Reminder && !event.held)
         })
         .unwrap_or(false))
 }

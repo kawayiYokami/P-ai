@@ -10338,12 +10338,163 @@
                 vec![second_id.as_str()],
                 "失败后不得自动认领下一条队列事件"
             );
+            assert!(
+                slot.pending_queue.front().map(|event| event.held) == Some(true),
+                "失败后未认领的用户消息必须转为挂起"
+            );
         }
         let claims = state
             .conversation_processing_claims
             .lock()
             .expect("lock claims");
         assert!(!claims.contains(conversation_id));
+    }
+
+    #[test]
+    fn failed_claimed_batch_should_hold_user_messages_and_continue_with_system_guided() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conversation-failure-hold-system-guided";
+        let first = test_pending_event(conversation_id);
+
+        let user_normal = test_pending_event(conversation_id);
+        let mut user_guided = test_pending_event(conversation_id);
+        user_guided.queue_mode = ChatQueueMode::Guided;
+        user_guided.activate_assistant = true;
+        let mut system_guided = test_pending_event(conversation_id);
+        system_guided.source = ChatEventSource::System;
+        system_guided.queue_mode = ChatQueueMode::Guided;
+        system_guided.activate_assistant = true;
+        system_guided.runtime_context =
+            Some(runtime_context_new("session_notification", "system_notification"));
+
+        let user_normal_id = user_normal.id.clone();
+        let user_guided_id = user_guided.id.clone();
+        let system_guided_id = system_guided.id.clone();
+        {
+            let mut slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = conversation_slot_mut(&mut slots, conversation_id);
+            slot.state = MainSessionState::Idle;
+            slot.pending_queue.push_back(user_normal);
+            slot.pending_queue.push_back(user_guided);
+            slot.pending_queue.push_back(system_guided);
+        }
+
+        let (system_result_tx, system_result_rx) = tokio::sync::oneshot::channel();
+        state
+            .pending_chat_result_senders
+            .lock()
+            .expect("lock pending senders")
+            .insert(system_guided_id.clone(), system_result_tx);
+
+        let runtime = test_runtime();
+        let err = runtime
+            .block_on(process_claimed_conversation_batch(
+                &state,
+                conversation_id,
+                vec![first],
+            ))
+            .expect_err("missing conversation batch should fail");
+        assert!(err.contains("目标会话不存在"), "错误={err}");
+
+        let guided_result = runtime
+            .block_on(system_result_rx)
+            .expect("系统引导被继续认领并尝试执行，必须收到失败回传");
+        assert!(guided_result.is_err(), "系统引导失败必须回传错误");
+
+        {
+            let slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = slots.get(conversation_id).expect("conversation slot");
+            let remaining = slot
+                .pending_queue
+                .iter()
+                .map(|event| (event.id.as_str(), event.held))
+                .collect::<Vec<_>>();
+            assert_eq!(
+                remaining,
+                vec![(user_normal_id.as_str(), true), (user_guided_id.as_str(), true)],
+                "两条用户消息都应自动挂起并留在队列原位，系统引导已被取走"
+            );
+        }
+        let claims = state
+            .conversation_processing_claims
+            .lock()
+            .expect("lock claims");
+        assert!(!claims.contains(conversation_id));
+    }
+
+    #[test]
+    fn process_guided_queue_when_idle_failure_should_hold_remaining_user_message() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conversation-guided-idle-fail-hold";
+        let mut guided = test_pending_event(conversation_id);
+        guided.queue_mode = ChatQueueMode::Guided;
+        guided.activate_assistant = true;
+        let pending_user = test_pending_event(conversation_id);
+        let pending_user_id = pending_user.id.clone();
+        {
+            let mut slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = conversation_slot_mut(&mut slots, conversation_id);
+            slot.state = MainSessionState::Idle;
+            slot.pending_queue.push_back(pending_user);
+            slot.pending_queue.push_back(guided);
+        }
+
+        let err = test_runtime()
+            .block_on(process_guided_queue_when_idle(&state, conversation_id))
+            .expect_err("guided processing should fail without conversation");
+        assert!(err.contains("目标会话不存在"), "错误={err}");
+
+        let slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+        let slot = slots.get(conversation_id).expect("conversation slot");
+        assert_eq!(slot.pending_queue.len(), 1);
+        assert_eq!(slot.pending_queue[0].id, pending_user_id);
+        assert!(slot.pending_queue[0].held, "空闲引导失败后剩余用户消息必须挂起");
+        drop(slots);
+        assert_eq!(
+            get_conversation_runtime_state(&state, conversation_id).expect("runtime state"),
+            MainSessionState::Idle
+        );
+        let claims = state
+            .conversation_processing_claims
+            .lock()
+            .expect("lock claims");
+        assert!(!claims.contains(conversation_id));
+    }
+
+    #[test]
+    fn unholding_auto_held_user_guided_event_keeps_guided_mode() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conversation-unhold-guided";
+        set_conversation_runtime_state(
+            &state,
+            conversation_id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("set streaming state");
+        let mut guided = test_pending_event(conversation_id);
+        guided.queue_mode = ChatQueueMode::Guided;
+        guided.held = true;
+        guided.activate_assistant = true;
+        let guided_id = guided.id.clone();
+        {
+            let mut slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = conversation_slot_mut(&mut slots, conversation_id);
+            slot.pending_queue.push_back(guided);
+        }
+
+        let updated = set_queue_event_held_with_log(&state, &guided_id, false, false)
+            .expect("unhold event");
+        assert_eq!(updated.as_deref(), Some(conversation_id));
+        let slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+        let event = slots
+            .get(conversation_id)
+            .expect("conversation slot")
+            .pending_queue
+            .iter()
+            .find(|event| event.id == guided_id)
+            .expect("guided event remains");
+        assert!(!event.held, "解除挂起后 held 必须归零");
+        assert_eq!(event.queue_mode, ChatQueueMode::Guided, "必须保留原引导模式");
     }
 
     #[test]

@@ -263,7 +263,7 @@ fn handle_conversation_stopped(
     trigger_chat_queue_processing(state);
 }
 
-fn report_dispatch_batch_failure(state: &AppState, round: &DispatchRound, error: &str) {
+fn report_dispatch_batch_failure(state: &AppState, round: &mut DispatchRound, error: &str) {
     if let Err(complete_err) =
         complete_pending_chat_events_with_error(state, &round.event_ids, error)
     {
@@ -284,6 +284,9 @@ fn report_dispatch_batch_failure(state: &AppState, round: &DispatchRound, error:
         identity,
         identity,
     );
+    // 本批失败已经上报：外层批次入口或同轮后续批次结束时不得再发一次 round_failed；
+    // 若状态 7 换批继续跑，调用方会在换批时把该标记清回 false。
+    round.failure_reported = true;
 }
 
 async fn process_claimed_conversation_batch(
@@ -298,7 +301,7 @@ async fn process_claimed_conversation_batch(
         Err(err) => Err(err),
     };
     if let Err(error) = &outcome {
-        report_dispatch_batch_failure(state, &round, error);
+        report_dispatch_batch_failure(state, &mut round, error);
     }
     outcome.map(|_| ())
 }
@@ -308,6 +311,11 @@ async fn process_claimed_conversation_batch(
 /// 收尾顺序与原 `process_claimed_conversation_batch` 一致：清残留提交期取消 → 释放占位 →
 /// 队列快照 → 触发引导队列。然后看本会话还有没有活：
 /// 有 → 回状态 1 再跑一批（真实转移，不再靠外面重新 spawn）；没有 → 结束调度。
+///
+/// 本轮失败（`batch_outcome = Err`）时先回传本批错误，再把本会话尚未认领的
+/// `source = User` 事件自动挂起；不会冻结系统等其它来源：系统引导/提醒和其它
+/// 未挂起事件仍走下面的引导优先与普通队列认领。队列只剩挂起用户消息时按
+/// 「会话已停下」收口，进入失败态清理（队伍待汇报、残留 todo 等）。
 fn dispatch_hook_chat_check_continuation<'a>(
     round: &'a mut DispatchRound,
 ) -> DispatchHookFuture<'a> {
@@ -340,11 +348,20 @@ fn dispatch_hook_chat_check_continuation<'a>(
             ));
         }
         emit_chat_queue_snapshot(state);
-        if !result_ok {
+        if let Err(failure) = round.batch_outcome.clone() {
+            // 先上报失败批次本身，避免随后换批续跑把这一批的 batch_outcome 覆盖掉。
+            report_dispatch_batch_failure(state, round, &failure);
             if !round.round_chat_key.is_empty() {
                 unregister_inflight_chat_round(state, &round.round_chat_key, &round.round_stop_ids);
             }
-            return Ok(HookOutcome::End);
+            if let Err(hold_err) =
+                hold_pending_user_queue_events_after_failure(state, conversation_id)
+            {
+                runtime_log_warn(format!(
+                    "[聊天] 失败 任务=调度失败挂起用户队列 会话={} 原因={}",
+                    conversation_id, hold_err
+                ));
+            }
         }
         trigger_pending_guided_queue_processing(state);
 
@@ -354,6 +371,7 @@ fn dispatch_hook_chat_check_continuation<'a>(
         if !guided_events.is_empty() {
             round.replace_events(guided_events);
             round.batch_outcome = Ok(false);
+            round.failure_reported = false;
             trigger_chat_queue_processing(state);
             return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
         }
@@ -362,6 +380,7 @@ fn dispatch_hook_chat_check_continuation<'a>(
             if let Some(next_events) = claim_next_event_for_conversation(state, conversation_id)? {
                 round.replace_events(next_events);
                 round.batch_outcome = Ok(false);
+                round.failure_reported = false;
                 trigger_chat_queue_processing(state);
                 return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
             }
@@ -372,6 +391,7 @@ fn dispatch_hook_chat_check_continuation<'a>(
             if let Some(next_events) = claim_next_event_for_conversation(state, conversation_id)? {
                 round.replace_events(next_events);
                 round.batch_outcome = Ok(false);
+                round.failure_reported = false;
                 trigger_chat_queue_processing(state);
                 return Ok(HookOutcome::Next(DispatchState::RefineActivationWords));
             }
@@ -441,6 +461,10 @@ async fn process_guided_queue_after_round(
     Ok(round_completed)
 }
 
+/// 空闲会话消费引导/提醒队列。
+///
+/// 本批失败时先把当前会话尚未认领的用户消息自动挂起，但继续唤醒其它来源的引导/提醒
+/// 并走后续收口；错误仍由返回值带回调用方，不由这里吞掉。
 async fn process_guided_queue_when_idle(
     state: &AppState,
     conversation_id: &str,
@@ -474,7 +498,14 @@ async fn process_guided_queue_when_idle(
     }
     emit_chat_queue_snapshot(state);
     if !guided_result_ok {
-        return guided_round_outcome.map(|_| ());
+        if let Err(hold_err) =
+            hold_pending_user_queue_events_after_failure(state, conversation_id)
+        {
+            runtime_log_warn(format!(
+                "[聊天] 失败 任务=调度失败挂起用户队列 会话={} 原因={}",
+                conversation_id, hold_err
+            ));
+        }
     }
     trigger_pending_guided_queue_processing(state);
     if conversation_has_guided_queue_events(state, conversation_id).unwrap_or(false)
@@ -519,8 +550,9 @@ fn trigger_pending_guided_queue_processing(state: &AppState) {
                 .iter()
                 .filter(|(_, slot)| {
                     slot.pending_queue.iter().any(|event| {
-                        event.queue_mode == ChatQueueMode::Guided
-                            || event.queue_mode == ChatQueueMode::Reminder
+                        !event.held
+                            && (event.queue_mode == ChatQueueMode::Guided
+                                || event.queue_mode == ChatQueueMode::Reminder)
                     })
                 })
                 .map(|(conversation_id, _)| conversation_id.clone())
