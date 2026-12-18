@@ -24,30 +24,25 @@ export function useChatConfigDerivedState(config: AppConfig, conversationApiConf
     config.apiConfigs.filter((a) => a.requestFormat === "openai_stt" || a.requestFormat === "mimo_asr"),
   );
 
-  function agentPrimaryApiConfigId(
-    agent?: { apiConfigId?: string; apiConfigIds?: string[] } | null,
-  ): string {
-    const ids = Array.isArray(agent?.apiConfigIds)
+  type AgentModelFields = {
+    isSubagent?: boolean;
+    apiConfigIds?: string[];
+  };
+
+  function agentOrderedApiConfigIds(agent?: AgentModelFields | null): string[] {
+    // 只有子智能体读取 apiConfigIds；普通智能体忽略该字段，与后端 agent_api_config_ids 一致。
+    const ids = agent?.isSubagent && Array.isArray(agent.apiConfigIds)
       ? agent.apiConfigIds.map((id) => String(id || "").trim()).filter(Boolean)
       : [];
-    if (ids.length > 0) return ids[0];
-    return String(agent?.apiConfigId || "").trim();
+    // 模型失败自动降级已停用：只保留主模型；未配置时回退「专家」模型角色。
+    return [ids[0] || MODEL_ROLE_EXPERT_API_CONFIG_ID];
   }
 
-  function agentOrderedApiConfigIds(
-    agent?: { apiConfigId?: string; apiConfigIds?: string[] } | null,
-  ): string[] {
-    const ordered = Array.from(new Set([
-      ...((Array.isArray(agent?.apiConfigIds) ? agent.apiConfigIds : []).map((id) => String(id || "").trim()).filter(Boolean)),
-      String(agent?.apiConfigId || "").trim(),
-    ].filter(Boolean)));
-    // 模型失败自动降级已停用：只保留主模型。
-    return ordered.slice(0, 1);
+  function agentPrimaryApiConfigId(agent?: AgentModelFields | null): string {
+    return agentOrderedApiConfigIds(agent)[0] || "";
   }
 
-  function agentConversationApiConfigId(
-    agent?: { id?: string; isBuiltInAssistant?: boolean; apiConfigId?: string; apiConfigIds?: string[] } | null,
-  ): string {
+  function agentConversationApiConfigId(agent?: AgentModelFields | null): string {
     const directId = agentPrimaryApiConfigId(agent);
     // 人格未显式指定模型时回退到「专家」模型角色，与后端 agent_api_config_ids 的默认一致。
     const rawId = directId || MODEL_ROLE_EXPERT_API_CONFIG_ID;
@@ -55,21 +50,17 @@ export function useChatConfigDerivedState(config: AppConfig, conversationApiConf
   }
 
   function applyAgentPrimaryApiConfigLocally(
-    agent: { id?: string; isBuiltInAssistant?: boolean; apiConfigId?: string; apiConfigIds?: string[]; updatedAt?: string } | null | undefined,
+    agent: (AgentModelFields & { id?: string; isBuiltInAssistant?: boolean; updatedAt?: string }) | null | undefined,
     apiConfigId: string,
   ): boolean {
-    if (!agent) return false;
+    if (!agent || !agent.isSubagent) return false;
     const nextId = String(apiConfigId || "").trim();
     if (!nextId) return false;
     const next = agentOrderedApiConfigIds(agent);
     if ((next[0] || "") === nextId) {
       return false;
     }
-    const filtered: string[] = [];
-    filtered.unshift(nextId);
-    const deduped = Array.from(new Set(filtered.filter(Boolean)));
-    agent.apiConfigIds = deduped;
-    agent.apiConfigId = deduped[0] || "";
+    agent.apiConfigIds = [nextId];
     agent.updatedAt = new Date().toISOString();
     return true;
   }

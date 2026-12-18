@@ -206,6 +206,12 @@ fn normalize_agent(agent: &mut AgentProfile) -> bool {
         changed = true;
     }
 
+    // 旧单值模型字段已停用：只认 apiConfigIds；读到旧值就清掉，写回时不再输出。
+    if !agent.api_config_id.is_empty() {
+        agent.api_config_id.clear();
+        changed = true;
+    }
+
     // 外部智能体：`backend` 去空白后为空就是内置智能体，归一成 `None`。
     // 未知 `backend` 原样保留——认不认得是执行那一步的事，这里不拦。
     let external = match agent.external.take() {
@@ -424,7 +430,6 @@ fn subagent_whitelist_changed(agent: &AgentProfile, default: &AgentProfile) -> b
         || agent.avatar_path != default.avatar_path
         || agent.avatar_updated_at != default.avatar_updated_at
         || agent.api_config_ids != default.api_config_ids
-        || agent.api_config_id != default.api_config_id
 }
 
 /// 只落盘「需要保留的部分」：自定义人格 + 被用户改过的内置人格。

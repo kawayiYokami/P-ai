@@ -12096,6 +12096,7 @@
         let mut agent = default_agent();
         agent.id = "agent-a".to_string();
         agent.name = "人格 A".to_string();
+        agent.is_subagent = true;
         agent.api_config_ids = vec!["provider-a::model-a".to_string(), "provider-a".to_string()];
         agent.api_config_id = "provider-a::model-a".to_string();
         agent.model_failure_fallback_enabled = true;
@@ -12138,6 +12139,7 @@
         let mut agent = default_agent();
         agent.id = "agent-a".to_string();
         agent.name = "人格 A".to_string();
+        agent.is_subagent = true;
         agent.api_config_ids = vec![
             MODEL_ROLE_EXPERT_API_CONFIG_ID.to_string(),
             MODEL_ROLE_QUICK_API_CONFIG_ID.to_string(),
@@ -12270,6 +12272,7 @@
         let mut agent = default_agent();
         agent.id = "agent-a".to_string();
         agent.name = "人格 A".to_string();
+        agent.is_subagent = true;
         agent.api_config_ids = vec!["provider-a".to_string()];
         agent.api_config_id = "provider-a".to_string();
         agent.model_failure_fallback_enabled = false;
@@ -12277,6 +12280,57 @@
         let resolved = delegate_target_chat_api_config_ids(&app_config, &agent);
 
         assert!(resolved.is_empty());
+    }
+
+    #[test]
+    fn agent_delegate_model_should_only_read_subagent_api_config_ids() {
+        let mut normal = default_agent();
+        normal.api_config_ids = vec!["provider-a::delegate".to_string()];
+        normal.api_config_id = "provider-a::legacy".to_string();
+        assert!(agent_delegate_api_config_ids(&normal).is_empty());
+        assert!(agent_follows_session_delegate_model(&normal));
+
+        let mut subagent = default_agent();
+        subagent.is_subagent = true;
+        subagent.api_config_id = "provider-a::legacy".to_string();
+        assert!(agent_delegate_api_config_ids(&subagent).is_empty());
+        assert_eq!(
+            agent_api_config_ids(&subagent),
+            vec![MODEL_ROLE_EXPERT_API_CONFIG_ID.to_string()]
+        );
+
+        subagent.api_config_ids = vec!["provider-a::delegate".to_string()];
+        assert_eq!(
+            agent_delegate_api_config_ids(&subagent),
+            vec!["provider-a::delegate".to_string()]
+        );
+    }
+
+    #[test]
+    fn deep_recall_model_should_use_source_conversation_not_agent_delegate_model() {
+        let state = test_chat_runtime_state();
+        let config = test_model_config(
+            vec![
+                test_model_api_config("provider-a::source"),
+                test_model_api_config("provider-a::delegate"),
+            ],
+            "",
+        );
+        state_write_config_cached(&state, &config).expect("write config");
+        let conversation = persist_session_with_model(
+            &state,
+            "conversation-deep-recall-model",
+            CONVERSATION_KIND_CHAT,
+            "provider-a::source",
+        );
+
+        let ids = resolve_deep_recall_source_api_config_ids(
+            &state,
+            &config,
+            Some(&conversation.id),
+        )
+        .expect("initiator conversation model");
+        assert_eq!(ids, vec!["provider-a::source".to_string()]);
     }
 
     #[test]
@@ -14566,16 +14620,21 @@
     #[test]
     fn agent_follows_session_delegate_model_should_recognize_role_session_sentinel_and_empty() {
         let mut agent = default_agent();
+        agent.id = "agent-a".to_string();
+        agent.name = "人格 A".to_string();
+        agent.is_subagent = true;
         agent.api_config_ids = vec!["role:session".to_string()];
         assert!(agent_follows_session_delegate_model(&agent));
 
         // 存量 role:expert 按「跟随会话」解释：专家模型已改为隐形兜底，
         // 委托再直接指向它，等于把任务交给一个用户已经看不见的模型。
         let mut agent_expert = default_agent();
+        agent_expert.is_subagent = true;
         agent_expert.api_config_ids = vec!["role:expert".to_string()];
         assert!(agent_follows_session_delegate_model(&agent_expert));
 
         let mut agent_custom = default_agent();
+        agent_custom.is_subagent = true;
         agent_custom.api_config_ids = vec!["provider-a::model-a".to_string()];
         assert!(!agent_follows_session_delegate_model(&agent_custom));
 
@@ -19715,6 +19774,7 @@
         let mut persona = default_agent();
         persona.id = "persona-explicit-model".to_string();
         persona.name = "显式模型人格".to_string();
+        persona.is_subagent = true;
         persona.api_config_ids = vec!["provider-a::persona".to_string()];
         state_write_agents_cached(
             &state,

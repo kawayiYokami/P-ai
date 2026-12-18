@@ -3,8 +3,9 @@ import type { ApiConfigItem, PersonaProfile } from "../../types/app";
 import { buildAgentPersonaOptions } from "./agent-persona-options";
 
 const personas = [
-  { id: "alice", name: "爱丽丝", isBuiltInUser: false, apiConfigIds: ["role:expert"] },
-  { id: "bob", name: "鲍勃", isBuiltInUser: false, apiConfigIds: ["model-ops"] },
+  { id: "alice", name: "爱丽丝", isBuiltInUser: false, isSubagent: true, apiConfigIds: ["role:expert"] },
+  { id: "bob", name: "鲍勃", isBuiltInUser: false, isSubagent: true, apiConfigIds: ["model-ops"] },
+  { id: "carol", name: "卡罗尔", isBuiltInUser: false, apiConfigIds: ["model-ops"] },
 ] as PersonaProfile[];
 
 const apiConfigs = [
@@ -18,12 +19,23 @@ describe("buildAgentPersonaOptions", () => {
       apiConfigs,
       expertApiConfigId: "model-gone",
     });
-    expect(options).toHaveLength(2);
+    expect(options).toHaveLength(3);
     const alice = options.find((option) => option.agentId === "alice");
     expect(alice).toBeDefined();
     expect(alice?.modelName).toBeUndefined();
     const bob = options.find((option) => option.agentId === "bob");
     expect(bob?.modelName).toBe("ops-1");
+    const carol = options.find((option) => option.agentId === "carol");
+    expect(carol?.modelName).toBeUndefined();
+    expect(carol?.apiConfigId).not.toBe("model-ops");
+  });
+
+  it("ignores the legacy apiConfigId field even on subagents", () => {
+    const legacy = [
+      { id: "dave", name: "戴夫", isBuiltInUser: false, isSubagent: true, apiConfigId: "model-ops", apiConfigIds: [] },
+    ] as unknown as PersonaProfile[];
+    const options = buildAgentPersonaOptions({ personas: legacy, apiConfigs, expertApiConfigId: "model-gone" });
+    expect(options[0]?.modelName).toBeUndefined();
   });
 
   it("exposes the persona direct child agents as childAgentIds", () => {
@@ -41,7 +53,7 @@ describe("buildAgentPersonaOptions", () => {
       ...personas,
     ] as PersonaProfile[];
     const options = buildAgentPersonaOptions({ personas: withUser, apiConfigs });
-    expect(options.map((option) => option.agentId)).toEqual(["alice", "bob"]);
+    expect(options.map((option) => option.agentId)).toEqual(["alice", "bob", "carol"]);
   });
 
   it("skips the built-in system personas", () => {
@@ -51,6 +63,6 @@ describe("buildAgentPersonaOptions", () => {
       ...personas,
     ] as PersonaProfile[];
     const options = buildAgentPersonaOptions({ personas: withSystem, apiConfigs });
-    expect(options.map((option) => option.agentId)).toEqual(["alice", "bob"]);
+    expect(options.map((option) => option.agentId)).toEqual(["alice", "bob", "carol"]);
   });
 });

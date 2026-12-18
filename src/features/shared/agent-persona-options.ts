@@ -28,12 +28,14 @@ function trimText(value: unknown): string {
   return String(value || "").trim();
 }
 
+/** 只有子智能体读取 `apiConfigIds`；普通智能体忽略该字段，与后端 `agent_api_config_ids` 一致。 */
+function agentConfiguredApiConfigIds(persona: PersonaProfile | null | undefined): string[] {
+  if (!persona?.isSubagent || !Array.isArray(persona.apiConfigIds)) return [];
+  return persona.apiConfigIds.map(trimText).filter(Boolean);
+}
+
 function agentPrimaryApiConfigId(persona: PersonaProfile | null | undefined): string {
-  const ids = Array.isArray(persona?.apiConfigIds)
-    ? persona.apiConfigIds.map(trimText).filter(Boolean)
-    : [];
-  if (ids.length > 0) return ids[0];
-  return trimText((persona as { apiConfigId?: unknown } | null | undefined)?.apiConfigId);
+  return agentConfiguredApiConfigIds(persona)[0] || "";
 }
 
 function agentConversationApiConfigId(
@@ -41,7 +43,7 @@ function agentConversationApiConfigId(
   input: BuildAgentPersonaOptionsInput,
 ): string {
   const directId = agentPrimaryApiConfigId(persona);
-  // 人格未显式指定模型时回退到「专家」模型角色，与后端 agent_api_config_ids 的默认一致。
+  // 未指定委托模型时回退到「专家」模型角色，与后端 agent_api_config_ids 的默认一致。
   const rawId = directId || MODEL_ROLE_EXPERT_API_CONFIG_ID;
   return resolveModelRoleApiConfigId(rawId, {
     expertApiConfigId: trimText(input.expertApiConfigId),

@@ -807,7 +807,6 @@ struct AgentOrgIncrement {
     summary: String,
     resident_skill_names: Vec<String>,
     api_config_ids: Vec<String>,
-    api_config_id: String,
     model_failure_fallback_enabled: bool,
     permission_control: AgentPermissionControl,
 }
@@ -1018,7 +1017,6 @@ fn plan_agent_org_migration(departments: &[LegacyDepartment]) -> AgentOrgMigrati
                 }
                 if !api_config_ids.is_empty() {
                     increment.api_config_ids = api_config_ids;
-                    increment.api_config_id = increment.api_config_ids[0].clone();
                     increment.model_failure_fallback_enabled =
                         department.model_failure_fallback_enabled;
                 }
@@ -1066,12 +1064,8 @@ fn apply_agent_org_migration_plan(
                     changed = true;
                 }
             }
-            if agent.api_config_ids.is_empty()
-                && agent.api_config_id.trim().is_empty()
-                && !increment.api_config_ids.is_empty()
-            {
+            if agent.api_config_ids.is_empty() && !increment.api_config_ids.is_empty() {
                 agent.api_config_ids = increment.api_config_ids.clone();
-                agent.api_config_id = increment.api_config_id.clone();
                 agent.model_failure_fallback_enabled = increment.model_failure_fallback_enabled;
                 changed = true;
             }
@@ -2776,6 +2770,27 @@ mod agent_org_migration_tests {
 
         // 再次应用：已无增量，幂等。
         assert!(!apply_agent_org_migration_plan(&mut agents, &plan));
+    }
+
+    #[test]
+    fn apply_should_write_only_api_config_ids_and_not_legacy_field() {
+        let mut department = dept("department-1", "八重堂", &["yae-miko"], &[]);
+        department.api_config_ids = vec!["model-dept".to_string()];
+        let plan = plan_agent_org_migration(&[department]);
+
+        let mut agents = vec![AgentProfile {
+            id: "yae-miko".to_string(),
+            name: "八重神子".to_string(),
+            system_prompt: "existing".to_string(),
+            ..Default::default()
+        }];
+
+        assert!(apply_agent_org_migration_plan(&mut agents, &plan));
+        assert_eq!(agents[0].api_config_ids, vec!["model-dept".to_string()]);
+        assert!(
+            agents[0].api_config_id.is_empty(),
+            "迁移只写 apiConfigIds，不得回写已停用的旧单值字段"
+        );
     }
 
     #[test]

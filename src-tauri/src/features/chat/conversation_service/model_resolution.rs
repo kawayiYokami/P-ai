@@ -59,7 +59,7 @@ fn agent_explicit_chat_model(
     let agent = agents
         .iter()
         .find(|agent| agent.id.trim() == agent_id)?;
-    merge_api_config_ids(&agent.api_config_ids, &agent.api_config_id)
+    agent_delegate_api_config_ids(agent)
         .into_iter()
         .find_map(|raw_id| resolve_concrete_chat_model(app_config, Some(&raw_id)))
 }

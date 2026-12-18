@@ -537,10 +537,10 @@ const toolApiConfig = computed(() => {
   const persona = personas.value.find(
     (item) => String(item.id || "").trim() === String(assistantAgentId.value || "").trim(),
   ) ?? null;
-  const ids = Array.isArray(persona?.apiConfigIds)
+  const ids = persona?.isSubagent && Array.isArray(persona.apiConfigIds)
     ? persona.apiConfigIds.map((id) => String(id || "").trim()).filter(Boolean)
     : [];
-  // 人格未显式指定模型时按「专家」模型角色解析，与后端 agent_api_config_ids 的默认一致。
+  // 只有子智能体读取 apiConfigIds；普通智能体按「专家」模型角色展示，与后端一致。
   const resolved = resolveModelRoleApiConfigId(ids[0] || MODEL_ROLE_EXPERT_API_CONFIG_ID, config);
   return config.apiConfigs.find((a) => a.id === resolved) ?? null;
 });

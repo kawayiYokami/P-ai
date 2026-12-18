@@ -1,45 +1,5 @@
 <template>
-  <!-- 1. 委托模型：任务怎么分派给下一个人格 -->
-  <div v-if="showAgentOnlySettings" class="space-y-2">
-    <ConfigCard :title="t('config.persona.delegateModelSettings')" flush>
-      <div class="divide-y divide-base-200/60">
-        <!-- 三选一 -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 min-w-0">
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-medium text-base-content">{{ t("config.persona.delegateModelTitle") }}</div>
-            <div class="mt-0.5 text-xs text-base-content/50 leading-relaxed">{{ t("config.persona.delegateModelHint", { name: personaName }) }}</div>
-          </div>
-          <PaiSegmentedControl
-            :model-value="delegateModelSelection"
-            :options="delegateModelOptions"
-            :disabled="saving"
-            :full-width="false"
-            size="sm"
-            class="shrink-0 self-start sm:self-auto"
-            @change="setDelegateModelOption"
-          />
-        </div>
-
-        <!-- 自定义模型选择 -->
-        <div v-if="delegateModelSelection === 'custom'" class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 min-w-0">
-          <div class="min-w-0 flex-1">
-            <div class="text-sm font-medium text-base-content">{{ t("config.persona.delegateCustomModel") }}</div>
-            <div class="mt-0.5 text-xs text-base-content/50 leading-relaxed">{{ t("config.persona.delegateCustomModelHint") }}</div>
-          </div>
-          <ApiConfigPicker
-            class="min-w-0 sm:w-72 shrink-0"
-            variant="field"
-            :model-value="delegateCustomModelId"
-            :api-providers="apiProviders"
-            :disabled="saving"
-            @update:model-value="setDelegateCustomModel"
-          />
-        </div>
-      </div>
-    </ConfigCard>
-  </div>
-
-  <!-- 2. 随身技能与上下文注入顺序 -->
+  <!-- 1. 随身技能与上下文注入顺序 -->
   <PersonaInjectionTable
     :persona="persona"
     :skills="skills"
@@ -153,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../../shared/components/AppIcon.vue";
 import type { ApiConfigItem, ApiProviderConfigItem, MemoryRecallMode, PersonaProfile, SkillSummaryItem } from "../../../../../types/app";
@@ -161,17 +121,9 @@ import {
   exportTransportAgentPrivateMemories,
   invokeTauri,
 } from "../../../../../services/tauri-api";
-import ApiConfigPicker from "../../../components/ApiConfigPicker.vue";
 import ConfigCard from "../../../components/ConfigCard.vue";
 import PaiSegmentedControl from "../../../../shared/components/PaiSegmentedControl.vue";
 import PersonaInjectionTable from "./PersonaInjectionTable.vue";
-import {
-  DELEGATE_MODEL_ROLE_QUICK,
-  DELEGATE_MODEL_ROLE_SESSION,
-  delegateModelCustomIdOf,
-  delegateModelOptionFromStorage,
-  type DelegateModelOption,
-} from "../../../utils/persona-delegate-model";
 
 /**
  * 能力页：这个智能体拿什么模型干活、带什么准则与技能、记得什么。
@@ -196,70 +148,11 @@ const emit = defineEmits<{
 
 const { t } = useI18n();
 
-// 用户人格与系统人格没有「委托给谁」「记不记私有记忆」这些问题。
+// 用户人格与系统人格没有「记不记私有记忆」这类问题。
 const showAgentOnlySettings = computed(() => !props.persona.isBuiltInUser && !props.persona.isBuiltInSystem);
 
 // 文案里不写死「该人格」，统一显示当前人格名。
 const personaName = computed(() => String(props.persona?.name || "").trim());
-
-// ==================== 委托模型配置 ====================
-// 存储映射与三选一解析在 `utils/persona-delegate-model.ts`，与子智能体页共用同一份。
-
-const delegateModelOptions = computed(() => [
-  { value: "follow_session" as DelegateModelOption, label: t("config.persona.delegateModelFollowSession") },
-  { value: "quick" as DelegateModelOption, label: t("config.persona.delegateModelQuick") },
-  { value: "custom" as DelegateModelOption, label: t("config.persona.delegateModelCustom") },
-]);
-
-function delegateModelSelectionFromStorage(): DelegateModelOption {
-  return delegateModelOptionFromStorage(props.persona?.apiConfigIds);
-}
-
-// UI 当前选中项：与存储解耦，避免「点自定义无模型时被存储值顶回」
-const delegateModelSelection = ref<DelegateModelOption>(delegateModelSelectionFromStorage());
-
-watch(
-  () => props.persona?.id,
-  () => {
-    delegateModelSelection.value = delegateModelSelectionFromStorage();
-  },
-);
-
-const delegateCustomModelId = computed(() => delegateModelCustomIdOf(props.persona?.apiConfigIds));
-
-function writeDelegateModel(rawId: string) {
-  const persona = props.persona;
-  if (!persona) return;
-  persona.apiConfigIds = rawId ? [rawId] : [];
-}
-
-function setDelegateModelOption(option: DelegateModelOption) {
-  delegateModelSelection.value = option;
-  switch (option) {
-    case "follow_session":
-      // 跟随会话：显式写 role:session 哨兵，与存储映射注释保持一致
-      writeDelegateModel(DELEGATE_MODEL_ROLE_SESSION);
-      break;
-    case "quick":
-      writeDelegateModel(DELEGATE_MODEL_ROLE_QUICK);
-      break;
-    case "custom": {
-      // 进入自定义：保留已有自定义模型；没有则只切 UI 选项，不写回专家
-      const current = delegateCustomModelId.value;
-      if (current) {
-        writeDelegateModel(current);
-      }
-      break;
-    }
-  }
-}
-
-function setDelegateCustomModel(modelId: string) {
-  const trimmed = String(modelId || "").trim();
-  if (trimmed) {
-    writeDelegateModel(trimmed);
-  }
-}
 
 // ==================== 私有记忆 ====================
 const personaMemoryImportInput = ref<HTMLInputElement | null>(null);

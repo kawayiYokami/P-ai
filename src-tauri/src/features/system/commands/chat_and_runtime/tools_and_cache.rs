@@ -36,9 +36,14 @@ fn check_tools_status_inner(
     let delegate_unavailable_reason =
         agent_builtin_tool_unavailable_reason(Some(&target_agent), "delegate");
 
-    let effective_api_id = (!target_agent.api_config_id.trim().is_empty())
-        .then(|| target_agent.api_config_id.trim().to_string())
-        .or_else(|| input.api_config_id.clone());
+    // 工具状态跟随调用方显式传入的模型；未传入时按当前人格的生效聊天模型（普通智能体回落 role:expert）。
+    let effective_api_id = input
+        .api_config_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| agent_primary_chat_api_config_id(&config, &target_agent));
     let selected = effective_api_id
         .as_deref()
         .and_then(|api_id| resolve_selected_api_config(&config, Some(api_id)));

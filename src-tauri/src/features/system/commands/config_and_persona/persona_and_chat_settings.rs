@@ -1298,8 +1298,13 @@ fn set_agent_primary_api_config_inner(
         else {
             return Err(format!("Agent '{agent_id}' not found."));
         };
+        if !target_agent.is_subagent {
+            return Err(format!(
+                "Agent '{agent_id}' does not accept a delegate model; only subagents read apiConfigIds."
+            ));
+        }
 
-        let mut next_ids = merge_api_config_ids(&target_agent.api_config_ids, &target_agent.api_config_id);
+        let mut next_ids = target_agent.api_config_ids.clone();
         if next_ids.first().map(|item| item.trim()) == Some(api_config_id) {
             // 顺序已正确，保持不动。
         } else {
@@ -1318,11 +1323,8 @@ fn set_agent_primary_api_config_inner(
             .filter(|item| !item.is_empty())
             .filter(|item| seen.insert(item.to_ascii_lowercase()))
             .collect::<Vec<_>>();
-        target_agent.api_config_id = target_agent
-            .api_config_ids
-            .first()
-            .cloned()
-            .unwrap_or_default();
+        // 旧单值字段已停用：读取只认 apiConfigIds，写回时顺手清空。
+        target_agent.api_config_id.clear();
         target_agent.updated_at = now_iso();
     }
     // 配置本体没动过，不写盘：全局端点字段删除后 config 已是只读原样，

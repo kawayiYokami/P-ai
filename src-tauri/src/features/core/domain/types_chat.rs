@@ -83,10 +83,10 @@ struct AgentProfile {
     /// 关闭后该人格失去上下文与工具、执行边界、代码与设计、输出风格等基础约束，行为不可预测，故默认开启。
     #[serde(default = "default_true")]
     include_system_rules: bool,
-    /// 人格驱动模型（会话基线，可被会话级首选覆盖）。
     #[serde(default)]
     api_config_ids: Vec<String>,
-    #[serde(default)]
+    /// 已停用的旧单值字段：仅为了读旧文件不报错，不再参与任何模型解析，写回时省略。
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     api_config_id: String,
     #[serde(default)]
     model_failure_fallback_enabled: bool,

@@ -1170,6 +1170,21 @@ fn delegate_tool_entry(entry: DelegateEntry, applied_model: Option<&str>) -> Val
     value
 }
 
+/// 深度回忆走发起会话自己的当前模型，不读取任何智能体的委托模型配置。
+fn resolve_deep_recall_source_api_config_ids(
+    app_state: &AppState,
+    config: &AppConfig,
+    source_conversation_id: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let conversation_id = source_conversation_id
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "深度回忆无法确定发起会话的当前模型".to_string())?;
+    let resolved = resolve_effective_conversation_model(app_state, config, conversation_id)
+        .ok_or_else(|| NO_USABLE_CHAT_MODEL_MESSAGE.to_string())?;
+    Ok(vec![resolved])
+}
+
 async fn delegate_execute_sync(
     app_state: &AppState,
     session_id: &str,
@@ -1224,9 +1239,19 @@ async fn delegate_execute_sync(
 
     // 同 background 分支：模型候选先算、再落记录。解析失败（模型名写错、同名多义）若发生在
     // 建记录之后，同样会留下一条无人收尾的 delivered 委托；错误也统一走 `delegate_failed_result`。
+    // 深度回忆不是委托：它永远用发起会话当前生效模型，不走目标智能体的委托模型。
+    let base_api_config_ids = if kind == DELEGATE_TOOL_KIND_DEEP_RECALL {
+        resolve_deep_recall_source_api_config_ids(
+            app_state,
+            &preflight.config,
+            source_conversation_id.as_deref(),
+        )?
+    } else {
+        resolve_delegate_target_api_config_ids(app_state, &preflight, Some(session_id))?
+    };
     let target_api_config_ids = match apply_delegate_model_override(
         &preflight.config,
-        resolve_delegate_target_api_config_ids(app_state, &preflight, Some(session_id))?,
+        base_api_config_ids,
         effective_model_override,
     ) {
         Ok(value) => value,

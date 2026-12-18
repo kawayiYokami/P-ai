@@ -635,34 +635,30 @@ fn remove_cyclic_child_edges(
     removed
 }
 
-fn merge_api_config_ids(api_config_ids: &[String], api_config_id: &str) -> Vec<String> {
+/// 子智能体的委托模型配置：只有子智能体读取；普通智能体上残留的旧配置不再生效。
+/// 只认 `apiConfigIds`，不合并旧的 `apiConfigId`。
+fn agent_delegate_api_config_ids(agent: &AgentProfile) -> Vec<String> {
+    if !agent.is_subagent {
+        return Vec::new();
+    }
     let mut out = Vec::<String>::new();
     let mut seen = std::collections::HashSet::<String>::new();
-    for api_id in api_config_ids {
-        let api_id = api_id.trim().to_string();
+    for raw in &agent.api_config_ids {
+        let api_id = raw.trim();
         if api_id.is_empty() {
             continue;
         }
-        let key = api_id.to_ascii_lowercase();
-        if seen.insert(key) {
-            out.push(api_id);
-        }
-    }
-    let legacy = api_config_id.trim().to_string();
-    if !legacy.is_empty() {
-        let key = legacy.to_ascii_lowercase();
-        if seen.insert(key) {
-            out.push(legacy);
+        if seen.insert(api_id.to_ascii_lowercase()) {
+            out.push(api_id.to_string());
         }
     }
     out
 }
 
 fn agent_api_config_ids(agent: &AgentProfile) -> Vec<String> {
-    let mut ids = merge_api_config_ids(&agent.api_config_ids, &agent.api_config_id);
-    // 人格未显式指定模型时，回退到默认「专家」模型角色。
-    // 这是与「内置部门默认指向 role:expert」等价的人格化翻译：内置人格（含主助理）本就不带模型字段，
-    // 任务派发与委托目标解析改走人格后，必须保留同一默认模型，否则内置人格将解析不到可用模型。
+    let mut ids = agent_delegate_api_config_ids(agent);
+    // 子智能体未显式指定模型时，回退到默认「专家」模型角色。
+    // 普通智能体不读取人格模型字段，同样落到默认「专家」模型角色。
     if ids.is_empty() {
         ids.push(MODEL_ROLE_EXPERT_API_CONFIG_ID.to_string());
     }
@@ -673,7 +669,7 @@ fn agent_primary_api_config_id(agent: &AgentProfile) -> String {
     agent_api_config_ids(agent)
         .into_iter()
         .next()
-        .unwrap_or_else(|| agent.api_config_id.trim().to_string())
+        .unwrap_or_default()
 }
 
 fn resolve_chat_api_config_id(
@@ -746,7 +742,7 @@ fn agent_effective_chat_api_config_ids(
 /// 以及存量的 role:expert —— 专家模型已改为隐形兜底，委托不再直接指向它，
 /// 按「跟随会话」解释才不会让委托落在一个用户已经看不见的模型上。
 fn agent_follows_session_delegate_model(agent: &AgentProfile) -> bool {
-    let ids = merge_api_config_ids(&agent.api_config_ids, &agent.api_config_id);
+    let ids = agent_delegate_api_config_ids(agent);
     match ids.first().map(|value| value.trim()) {
         Some(MODEL_ROLE_SESSION_API_CONFIG_ID) => true,
         Some(MODEL_ROLE_EXPERT_API_CONFIG_ID) => true,
