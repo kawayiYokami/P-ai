@@ -795,6 +795,7 @@ import InputPanelToolbar from "./input-panel/InputPanelToolbar.vue";
 import {
   buildRecalledAttachmentNotices,
   buildRecalledClipboardImages,
+  isUserVisibleQueueEvent,
   useChatQueue,
   type ChatQueueEvent,
 } from "../composables/use-chat-queue";
@@ -1090,10 +1091,8 @@ const visibleQueueEvents = computed(() => {
   }
   const activeConversationId = String(props.activeConversationId || "").trim();
   if (!activeConversationId) return [];
-  return queueEvents.value.filter(
-    (event) => String(event.conversationId || "").trim() === activeConversationId
-      // 系统消息不进队列露头：它不是用户能撤回、挂起或调序的东西
-      && event.source !== "system",
+  return queueEvents.value.filter((event) =>
+    isUserVisibleQueueEvent(event, activeConversationId),
   );
 });
 

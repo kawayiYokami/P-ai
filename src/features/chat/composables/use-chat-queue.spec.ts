@@ -12,6 +12,7 @@ import {
   buildRecalledAttachmentNotices,
   buildRecalledClipboardImages,
   CHAT_QUEUE_OUT_OF_SYNC_EVENT,
+  isUserVisibleQueueEvent,
   normalizeChatQueueRecallResult,
   useChatQueue,
 } from "./use-chat-queue";
@@ -475,5 +476,31 @@ describe("队列撤回附带图片与附件", () => {
         mime: "application/octet-stream",
       },
     ]);
+  });
+});
+
+describe("队列面板只列用户自己的消息", () => {
+  const base = {
+    id: "evt-1",
+    queueMode: "guided",
+    createdAt: "2026-12-19T07:00:00+08:00",
+    messagePreview: "计划文件已读完",
+    conversationId: "conv-a",
+  } as const;
+
+  it("用户的排队消息照常显示", () => {
+    expect(isUserVisibleQueueEvent({ ...base, source: "user" }, "conv-a")).toBe(true);
+  });
+
+  it("系统消息与队伍内部传信不进队列", () => {
+    expect(isUserVisibleQueueEvent({ ...base, source: "system" }, "conv-a")).toBe(false);
+    expect(isUserVisibleQueueEvent({ ...base, source: "team" }, "conv-a")).toBe(false);
+  });
+
+  it("只留当前会话的事件", () => {
+    expect(
+      isUserVisibleQueueEvent({ ...base, source: "user", conversationId: "conv-b" }, "conv-a"),
+    ).toBe(false);
+    expect(isUserVisibleQueueEvent({ ...base, source: "user" }, "")).toBe(false);
   });
 });

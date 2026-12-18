@@ -148,6 +148,20 @@ function isQueueCommandUnavailable(message: string): boolean {
 
 export type MainSessionState = "idle" | "assistant_streaming" | "organizing_context";
 
+/**
+ * 队列面板只展示用户自己的排队消息：系统消息与队伍内部传信（team）不是用户发的话，
+ * 不进队列露头，否则队员会话里的邮件会被当成用户待发消息列出来。
+ */
+export function isUserVisibleQueueEvent(
+  event: ChatQueueEvent,
+  activeConversationId: string,
+): boolean {
+  const wantedId = String(activeConversationId || "").trim();
+  if (!wantedId) return false;
+  if (String(event.conversationId || "").trim() !== wantedId) return false;
+  return event.source !== "system" && event.source !== "team";
+}
+
 type ChatQueueSnapshotPush = {
   queueEvents: ChatQueueEvent[];
   sessionState: MainSessionState;
