@@ -3075,6 +3075,8 @@
       "actionServer": "启动服务",
       "actionTimer": "定时",
       "actionTeamInfo": "队伍",
+      "actionTeamCandidates": "查看候选",
+      "teamCandidatesSummary": "可招募名单",
       "actionTeamRead": "读信",
       "actionTeamRecruit": "招募",
       "actionTeamReport": "汇报",

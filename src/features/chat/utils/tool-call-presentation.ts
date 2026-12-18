@@ -78,6 +78,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     "kanban_set_plan",
     "kanban_upsert",
     "team_info",
+    "team_candidates",
     "team_recruit",
     "team_send",
     "team_read",
@@ -1254,13 +1255,23 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     }
 
 
-    // 25. 队伍工具 (team_info / team_recruit / team_send / team_read / team_report)
+    // 25. 队伍工具 (team_info / team_candidates / team_recruit / team_send / team_read / team_report)
     if (toolName === "team_info") {
       const action = toolTimelineText("actionTeamInfo");
       const scope = safeStringValue(obj, "scope");
       const target = scope === "history"
         ? toolTimelineText("teamScopeHistory")
         : toolTimelineText("teamScopeActive");
+      return {
+        action,
+        summary: target,
+        text: formatFullText(action, target),
+      };
+    }
+
+    if (toolName === "team_candidates") {
+      const action = toolTimelineText("actionTeamCandidates");
+      const target = toolTimelineText("teamCandidatesSummary");
       return {
         action,
         summary: target,
@@ -1538,6 +1549,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (raw === "contact_no_reply") return toolTimelineText("actionContactNoReply");
     if (raw === "wait") return toolTimelineText("actionWait");
     if (raw === "team_info") return toolTimelineText("actionTeamInfo");
+    if (raw === "team_candidates") return toolTimelineText("actionTeamCandidates");
     if (raw === "team_recruit") return toolTimelineText("actionTeamRecruit");
     if (raw === "team_send") return toolTimelineText("actionTeamSend");
     if (raw === "team_read") return toolTimelineText("actionTeamRead");

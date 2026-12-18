@@ -3075,6 +3075,8 @@
       "actionServer": "Start service",
       "actionTimer": "Scheduled",
       "actionTeamInfo": "View team",
+      "actionTeamCandidates": "View candidates",
+      "teamCandidatesSummary": "available members",
       "actionTeamRead": "Read member messages",
       "actionTeamRecruit": "Recruit member",
       "actionTeamReport": "Report to leader",

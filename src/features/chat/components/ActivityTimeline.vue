@@ -739,6 +739,7 @@ const TOOL_ICON_BY_NAME: Record<string, AppIconName> = {
   contact_no_reply: "send",
   contact_send_files: "send",
   team_info: "users",
+  team_candidates: "users",
   team_read: "users",
   team_recruit: "users",
   team_send: "users",

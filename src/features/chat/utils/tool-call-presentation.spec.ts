@@ -55,6 +55,8 @@ function createPresentation(agentNames: Record<string, string> = {}) {
     "status.toolTimeline.actionSearch": "搜索文件",
     "status.toolTimeline.actionTimer": "定时",
     "status.toolTimeline.actionTeamInfo": "查看队伍",
+    "status.toolTimeline.actionTeamCandidates": "查看候选",
+    "status.toolTimeline.teamCandidatesSummary": "可招募名单",
     "status.toolTimeline.actionTeamRead": "读队员消息",
     "status.toolTimeline.actionTeamRecruit": "招募队员",
     "status.toolTimeline.actionTeamReport": "汇报队长",
@@ -495,7 +497,7 @@ describe("createToolCallPresentation", () => {
     expect(editRes.summary).toBe("去除背景人物");
   });
 
-  it("队伍工具：名册、招募、请离、发送与汇报", () => {
+  it("队伍工具：名册、候选、招募、请离、发送与汇报", () => {
     const presentation = createPresentation();
 
     const infoActive = presentation.toolCallSemanticPresentation({
@@ -511,6 +513,17 @@ describe("createToolCallPresentation", () => {
       argsText: JSON.stringify({ scope: "history" }),
     });
     expect(infoHistory.summary).toBe("历史队员");
+
+    const candidates = presentation.toolCallSemanticPresentation({
+      name: "team_candidates",
+      argsText: "{}",
+    });
+    expect(candidates.action).toBe("查看候选");
+    expect(candidates.summary).toBe("可招募名单");
+    expect(candidates.text).toBe("查看候选 可招募名单");
+    expect(presentation.toolCallDisplayName("team_candidates")).toBe("查看候选");
+    expect(presentation.toolCallDisplayName("team_candidates")).not.toContain("team_candidates");
+    expect(presentation.internalToolNames.has("team_candidates")).toBe(true);
 
     const recruit = presentation.toolCallSemanticPresentation({
       name: "team_recruit",
