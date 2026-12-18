@@ -664,6 +664,182 @@ fn chat_metadata_source_usage_trail(
     Ok(rows)
 }
 
+/// 自动重建会话索引：块文件是唯一真相。先校验并截掉所有 V4 压缩块末尾的
+/// torn 帧/垃圾尾（只保留到最后一个完整 zstd 帧），再按块文件重放
+/// conversation_blocks/message_locator，并递增会话 storage_revision。
+/// 保留 conversation_metadata 行本身（metadata_json 等字段不动）。
+/// 调用方必须已持有会话 writer gate 时使用另一个入口；外部统一走本函数。
+pub(super) fn chat_metadata_store_rebuild_conversation_from_blocks(
+    paths: &MessageStorePaths,
+) -> Result<usize, String> {
+    chat_metadata_store_with_writer_gate(paths, || {
+        let publication_gate = chat_metadata_store_publication_gate(paths);
+        let _publication_guard = publication_gate
+            .write()
+            .unwrap_or_else(|poison| poison.into_inner());
+        chat_metadata_store_rebuild_conversation_from_blocks_locked(paths)
+    })
+}
+
+fn chat_metadata_store_rebuild_conversation_from_blocks_locked(
+    paths: &MessageStorePaths,
+) -> Result<usize, String> {
+    let conversation_id = &paths.conversation_id;
+    runtime_log_warn(format!(
+        "[聊天] 开始 自动按块文件重建会话索引 会话={conversation_id}"
+    ));
+    chat_metadata_prepare_compressed_blocks_for_rebuild(paths)?;
+    let rebuilt = rebuild_message_store_snapshot_from_blocks(paths).map_err(|err| {
+        format!(
+            "按块文件重建会话索引失败，conversation_id={conversation_id}，error={err}"
+        )
+    })?;
+    if rebuilt.index.items.is_empty() {
+        return Err(format!(
+            "按块文件重建会话索引失败：会话没有可读取的块文件，conversation_id={conversation_id}，path={}",
+            paths.blocks_dir.display()
+        ));
+    }
+
+    let mut conn = chat_metadata_store_open(&paths.data_path)?;
+    let transaction = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| {
+            format!("开启自动重建会话索引事务失败，conversation_id={conversation_id}，error={err}")
+        })?;
+    let updated_revision = transaction
+        .execute(
+            "UPDATE conversation_metadata SET storage_revision=storage_revision+1 WHERE conversation_id=?1",
+            [conversation_id],
+        )
+        .map_err(|err| {
+            format!("递增会话 storage_revision 失败，conversation_id={conversation_id}，error={err}")
+        })?;
+    if updated_revision != 1 {
+        return Err(format!(
+            "按块文件重建会话索引失败：会话元数据不存在，conversation_id={conversation_id}"
+        ));
+    }
+    transaction
+        .execute(
+            "DELETE FROM message_locator WHERE conversation_id=?1",
+            [conversation_id],
+        )
+        .map_err(|err| {
+            format!("清理旧会话消息定位失败，conversation_id={conversation_id}，error={err}")
+        })?;
+    transaction
+        .execute(
+            "DELETE FROM conversation_blocks WHERE conversation_id=?1",
+            [conversation_id],
+        )
+        .map_err(|err| {
+            format!("清理旧会话块索引失败，conversation_id={conversation_id}，error={err}")
+        })?;
+    let mut rebuilt_message_count = 0usize;
+    chat_metadata_write_rebuilt_conversation_rows(
+        paths,
+        &transaction,
+        &rebuilt,
+        &mut rebuilt_message_count,
+    )?;
+    transaction.commit().map_err(|err| {
+        format!("提交自动重建会话索引事务失败，conversation_id={conversation_id}，error={err}")
+    })?;
+    // 块尾可能被截短；清空块文件缓存，避免旧长度/旧内容被继续命中。
+    retain_message_store_block_file_cache_paths(&std::collections::HashSet::new());
+    runtime_log_info(format!(
+        "[聊天] 完成 自动按块文件重建会话索引 会话={conversation_id} 重建消息={rebuilt_message_count}"
+    ));
+    Ok(rebuilt_message_count)
+}
+
+/// 校验块文件并收集需要截掉的 torn/垃圾尾；全部块都至少有一个完整帧才会动手截断。
+fn chat_metadata_prepare_compressed_blocks_for_rebuild(
+    paths: &MessageStorePaths,
+) -> Result<(), String> {
+    let entries = fs::read_dir(&paths.blocks_dir).map_err(|err| {
+        format!(
+            "按块文件重建会话索引失败：读取会话块目录失败，conversation_id={}，path={}，error={err}",
+            paths.conversation_id,
+            paths.blocks_dir.display()
+        )
+    })?;
+    let mut block_paths = Vec::<PathBuf>::new();
+    for entry in entries {
+        let entry = entry.map_err(|err| {
+            format!(
+                "按块文件重建会话索引失败：读取会话块目录项失败，conversation_id={}，path={}，error={err}",
+                paths.conversation_id,
+                paths.blocks_dir.display()
+            )
+        })?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let is_compressed = path
+            .file_name()
+            .map(|name| name.to_string_lossy().ends_with(".jsonl.zstd"))
+            .unwrap_or(false);
+        if is_compressed {
+            block_paths.push(path);
+        }
+    }
+    block_paths.sort();
+
+    let mut truncations = Vec::<(PathBuf, usize, usize)>::new();
+    for block_path in block_paths {
+        let raw = fs::read(&block_path).map_err(|err| {
+            format!(
+                "按块文件重建会话索引失败：读取 V4 压缩块失败，conversation_id={}，path={}，error={err}",
+                paths.conversation_id,
+                block_path.display()
+            )
+        })?;
+        let frames = zstd_scan_frames(&raw);
+        let Some((last_offset, last_len)) = frames.last().copied() else {
+            return Err(format!(
+                "按块文件重建会话索引失败：V4 压缩块没有完整 zstd 帧，conversation_id={}，path={}，len={}",
+                paths.conversation_id,
+                block_path.display(),
+                raw.len()
+            ));
+        };
+        let keep_len = (last_offset + last_len) as usize;
+        if keep_len < raw.len() {
+            truncations.push((block_path, raw.len(), keep_len));
+        }
+    }
+    for (block_path, original_len, keep_len) in truncations {
+        runtime_log_warn(format!(
+            "[存储] 自动重建前清理孤儿/损坏尾部 文件={} 文件长度={} 保留长度={}",
+            block_path.display(),
+            original_len,
+            keep_len
+        ));
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&block_path)
+            .map_err(|err| {
+                format!(
+                    "按块文件重建会话索引失败：打开块文件失败（清理尾部），conversation_id={}，path={}，error={err}",
+                    paths.conversation_id,
+                    block_path.display()
+                )
+            })?
+            .set_len(keep_len as u64)
+            .map_err(|err| {
+                format!(
+                    "按块文件重建会话索引失败：截断块文件失败（清理尾部），conversation_id={}，path={}，error={err}",
+                    paths.conversation_id,
+                    block_path.display()
+                )
+            })?;
+    }
+    Ok(())
+}
+
 /// 索引行读不出来时，按块文件重放该会话的块索引与消息定位。
 /// 全程包在保存点里：两类行要么都写进去，要么都不留，避免会话重建失败后留下半个索引。
 fn chat_metadata_rebuild_conversation_rows(
@@ -718,7 +894,21 @@ fn chat_metadata_rebuild_conversation_rows_inner(
             paths.blocks_dir.display()
         ));
     }
+    chat_metadata_write_rebuilt_conversation_rows(
+        &paths,
+        transaction,
+        &rebuilt,
+        rebuilt_message_count,
+    )
+}
 
+fn chat_metadata_write_rebuilt_conversation_rows(
+    paths: &MessageStorePaths,
+    transaction: &rusqlite::Transaction<'_>,
+    rebuilt: &RebuiltReadyMessageStoreSnapshot,
+    rebuilt_message_count: &mut usize,
+) -> Result<(), String> {
+    let conversation_id = paths.conversation_id.as_str();
     let mut counts = std::collections::BTreeMap::<u32, i64>::new();
     for item in &rebuilt.index.items {
         let block_id = item.block_id.ok_or_else(|| {
@@ -730,7 +920,7 @@ fn chat_metadata_rebuild_conversation_rows_inner(
         *counts.entry(block_id).or_default() += 1;
     }
     for (block_id, message_count) in &counts {
-        let (block_file, byte_len) = chat_metadata_existing_block_file(&paths, *block_id)?;
+        let (block_file, byte_len) = chat_metadata_existing_block_file(paths, *block_id)?;
         transaction
             .execute(
                 "INSERT OR REPLACE INTO conversation_blocks(conversation_id, block_id, block_file, byte_len, message_count) VALUES(?1, ?2, ?3, ?4, ?5)",

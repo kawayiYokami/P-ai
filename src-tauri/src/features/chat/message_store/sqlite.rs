@@ -102,11 +102,46 @@ fn chat_metadata_store_publication_gate(
     gate
 }
 
+/// 读/追加路径遇到的「块文件短于 SQLite locator 期望或坐标越界」错误。
+/// 只有这些可证明是索引与块文件失配的错误才触发按块重建，并最多重试一次。
+fn chat_metadata_store_is_block_index_mismatch(error: &str) -> bool {
+    error.contains("V4 组坐标越界")
+        || error.contains("明文行坐标越界")
+        || error.contains("V4 索引与消息不一致")
+        || error.contains("JSONL 索引与消息不一致")
+        || error.contains("V4 索引与块内容不一致")
+        || error.contains("zstd 追加前验证失败：明文长度不足")
+        || error.contains("zstd 整块解压失败")
+}
+
 fn chat_metadata_store_with_read_snapshot<T>(
     paths: &MessageStorePaths,
-    operation: impl FnOnce() -> Result<T, String>,
+    mut operation: impl FnMut() -> Result<T, String>,
 ) -> Result<T, String> {
-    // 库级读锁：修复换库期间不能有连接在读这个文件。
+    let first = {
+        // 库级读锁：修复换库期间不能有连接在读这个文件。
+        let library_gate = chat_metadata_library_gate(&paths.data_path);
+        let _library_guard = library_gate
+            .read()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let gate = chat_metadata_store_publication_gate(paths);
+        let _guard = gate.read().unwrap_or_else(|poison| poison.into_inner());
+        operation()
+    };
+    let error = match first {
+        Ok(value) => return Ok(value),
+        Err(error) if chat_metadata_store_is_block_index_mismatch(&error) => error,
+        Err(error) => return Err(error),
+    };
+    runtime_log_warn(format!(
+        "[聊天] 读取发现块文件与 SQLite 索引不一致，自动按块文件重建 会话={} 原因={error}",
+        paths.conversation_id
+    ));
+    // 先释放读锁再取写锁重建，避免读锁升级死锁。
+    chat_metadata_store_rebuild_conversation_from_blocks(paths).map_err(|rebuild_error| {
+        format!("{error}；自动按块文件重建会话索引失败：{rebuild_error}")
+    })?;
+    // 重建完成后只重试一次当前操作；再失败直接返回，避免无限循环。
     let library_gate = chat_metadata_library_gate(&paths.data_path);
     let _library_guard = library_gate
         .read()
@@ -2421,8 +2456,34 @@ fn chat_metadata_store_append_messages(
     if messages.is_empty() {
         return Err(format!("追加 SQLite 消息失败：消息为空，conversation_id={}", paths.conversation_id));
     }
-    let shard_meta = meta;
+    let first = chat_metadata_store_with_writer_gate(paths, || {
+        chat_metadata_store_append_messages_locked(paths, meta, messages)
+    });
+    let error = match first {
+        Ok(value) => return Ok(value),
+        Err(error) if chat_metadata_store_is_block_index_mismatch(&error) => error,
+        Err(error) => return Err(error),
+    };
+    runtime_log_warn(format!(
+        "[聊天] 追加发现块文件与 SQLite 索引不一致，自动按块文件重建后重试 会话={} 原因={error}",
+        paths.conversation_id
+    ));
+    chat_metadata_store_rebuild_conversation_from_blocks(paths).map_err(|rebuild_error| {
+        format!("{error}；自动按块文件重建会话索引失败：{rebuild_error}")
+    })?;
+    // 重建后只重试一次当前追加，重组索引与尾块坐标。
     chat_metadata_store_with_writer_gate(paths, || {
+        chat_metadata_store_append_messages_locked(paths, meta, messages)
+    })
+}
+
+fn chat_metadata_store_append_messages_locked(
+    paths: &MessageStorePaths,
+    meta: &ConversationStoredMeta,
+    messages: &[ChatMessage],
+) -> Result<MessageStoreDirectorySnapshotWrite, String> {
+    let shard_meta = meta;
+    {
         // 读侧一次连接读完，随后立即释放：写路径（物理追加 / publish）各自要拿写事务与 publication gate，不复用读连接。
         let conn = chat_metadata_store_open(&paths.data_path)?;
         let index = chat_metadata_store_read_append_index(&conn, paths)?;
@@ -2549,7 +2610,7 @@ fn chat_metadata_store_append_messages(
             changed_blocks.push(block);
         }
         chat_metadata_store_publish_blocks(paths, shard_meta, &changed_blocks, &[], &rows)
-    })
+    }
 }
 
 /// 物理追加：新消息直接写尾块文件尾，成功后更新 SQLite。
@@ -2722,6 +2783,59 @@ fn chat_metadata_store_append_physical(
 /// 目标组新增的子行明文（工具行或正文行，含换行符）。调用方还需保证目标组形态
 /// 与新增行匹配（工具事件追加工具行、正文累积追加正文行）。
 fn chat_metadata_store_append_line_to_group_physical(
+    paths: &MessageStorePaths,
+    meta: &ConversationStoredMeta,
+    block_id: u32,
+    target_row: &ChatMetadataLocator,
+    new_lines: &[String],
+) -> Result<MessageStoreDirectorySnapshotWrite, String> {
+    let first = chat_metadata_store_with_writer_gate(paths, || {
+        chat_metadata_store_append_line_to_group_physical_locked(
+            paths, meta, block_id, target_row, new_lines,
+        )
+    });
+    let error = match first {
+        Ok(value) => return Ok(value),
+        Err(error) if chat_metadata_store_is_block_index_mismatch(&error) => error,
+        Err(error) => return Err(error),
+    };
+    runtime_log_warn(format!(
+        "[聊天] 组内追加发现块文件与 SQLite 索引不一致，自动按块文件重建后重试 会话={} 原因={error}",
+        paths.conversation_id
+    ));
+    chat_metadata_store_rebuild_conversation_from_blocks(paths).map_err(|rebuild_error| {
+        format!("{error}；自动按块文件重建会话索引失败：{rebuild_error}")
+    })?;
+    // 重建后目标组坐标已变化：在写锁内重新读取目标 locator 并确认仍是块尾组，再重试一次。
+    let target_message_id = target_row.item.message_id.trim().to_string();
+    chat_metadata_store_with_writer_gate(paths, || {
+        let fresh = chat_metadata_store_read_locator_by_id(paths, &target_message_id)?
+            .ok_or_else(|| {
+                format!(
+                    "自动重建后目标消息不存在，无法组内追加，conversation_id={}，message_id={target_message_id}",
+                    paths.conversation_id
+                )
+            })?;
+        let fresh_block_id = fresh.item.block_id.ok_or_else(|| {
+            format!(
+                "自动重建后目标 locator 缺少 block id，无法组内追加，conversation_id={}，message_id={target_message_id}",
+                paths.conversation_id
+            )
+        })?;
+        let block_rows = chat_metadata_store_read_locators_for_block(paths, fresh_block_id)?;
+        if block_rows.last().map(|row| row.sequence) != Some(fresh.sequence) {
+            return Err(format!(
+                "自动重建后目标消息不再是块尾组，无法组内追加，conversation_id={}，message_id={target_message_id}",
+                paths.conversation_id
+            ));
+        }
+        chat_metadata_store_append_line_to_group_physical_locked(
+            paths, meta, fresh_block_id, &fresh, new_lines,
+        )
+    })
+}
+
+fn chat_metadata_store_append_line_to_group_physical_locked(
     paths: &MessageStorePaths,
     meta: &ConversationStoredMeta,
     block_id: u32,
@@ -5423,4 +5537,291 @@ fn block_page_should_stay_empty_for_conversation_without_blocks() {
     assert_eq!(page.selected_block_id, 0);
     assert!(!page.has_prev_block && !page.has_next_block);
     let _ = fs::remove_dir_all(root);
+}
+
+#[cfg(test)]
+mod block_index_auto_rebuild_tests {
+    use super::*;
+
+    fn message(id: &str, role: &str) -> ChatMessage {
+        ChatMessage {
+            id: id.to_string(),
+            role: role.to_string(),
+            created_at: "2026-10-23T00:00:00Z".to_string(),
+            speaker_agent_id: None,
+            parts: vec![MessagePart::Text {
+                text: format!("text-{id}"),
+                reasoning_content: None,
+            }],
+            extra_text_blocks: Vec::new(),
+            provider_meta: None,
+            tool_call: None,
+            mcp_call: None,
+            meme_annotations: None,
+        }
+    }
+
+    fn test_conversation(conversation_id: &str, messages: Vec<ChatMessage>) -> Conversation {
+        Conversation {
+            short_id: None,
+            questions: Vec::new(),
+            question_next_number: 0,
+            issues: Vec::new(),
+            issue_next_number: 0,
+            loaded_mcp_tools: Vec::new(),
+            id: conversation_id.to_string(),
+            title: "auto rebuild".to_string(),
+            agent_id: DEFAULT_AGENT_ID.to_string(),
+            bound_conversation_id: None,
+            parent_conversation_id: None,
+            child_conversation_ids: Vec::new(),
+            fork_message_cursor: None,
+            unread_count: 0,
+            conversation_kind: CONVERSATION_KIND_CHAT.to_string(),
+            root_conversation_id: None,
+            delegate_id: None,
+            created_at: "2026-10-23T00:00:00Z".to_string(),
+            updated_at: "2026-10-23T00:00:00Z".to_string(),
+            last_user_at: None,
+            last_assistant_at: None,
+            status: "active".to_string(),
+            user_profile_snapshot: String::new(),
+            shell_workspace_path: None,
+            shell_workspaces: Vec::new(),
+            shell_autonomous_mode: false,
+            shell_work_mode: default_shell_work_mode(),
+            shell_work_branch: String::new(),
+            shell_worktree_path: String::new(),
+            shell_recorded_branch: String::new(),
+            archived_at: None,
+            messages,
+            fast_request_turns: Vec::new(),
+            current_todos: Vec::new(),
+            memory_recall_table: Vec::new(),
+            preferred_api_config_id: None,
+            auto_push_remote_contact_id: None,
+            active_goal: None,
+            team: TeamState::default(),
+            last_error: None,
+            cumulative_usage: ConversationCumulativeUsage::default(),
+            external_agent: None,
+            is_draft: false,
+        }
+    }
+
+    fn prepare_v4_store(
+        conversation_id: &str,
+    ) -> (PathBuf, PathBuf, MessageStorePaths, Conversation) {
+        let root = std::env::temp_dir().join(format!(
+            "eca-chat-auto-rebuild-{}-{}",
+            conversation_id,
+            Uuid::new_v4()
+        ));
+        let data_path = root.join("config_mark");
+        let paths = message_store_paths(&data_path, conversation_id).expect("paths");
+        let conversation = test_conversation(conversation_id, vec![message("m0", "user")]);
+        write_jsonl_snapshot_directory_shard(&paths, &conversation).expect("write v2 fixture");
+        chat_metadata_store_run_v3_migration(&data_path).expect("migrate v3");
+        migration_v3_to_v4(&data_path, None).expect("migrate v4");
+        (root, data_path, paths, conversation)
+    }
+
+    fn block_path(paths: &MessageStorePaths, block_id: u32) -> PathBuf {
+        paths.shard_dir.join(format!(
+            "{MESSAGE_STORE_BLOCKS_DIR_NAME}/{block_id:06}.jsonl.zstd"
+        ))
+    }
+
+    fn read_meta_snapshot(
+        data_path: &PathBuf,
+        conversation_id: &str,
+    ) -> (i64, String) {
+        let conn = chat_metadata_store_open(data_path).expect("open store");
+        conn.query_row(
+            "SELECT storage_revision, metadata_json FROM conversation_metadata WHERE conversation_id=?1",
+            [conversation_id],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .expect("read metadata row")
+    }
+
+    #[test]
+    fn v4_read_should_auto_rebuild_short_block_and_truncate_torn_tail() {
+        let (root, data_path, paths, conversation) = prepare_v4_store("auto-read");
+        let m1 = message("m1", "assistant");
+        let mut appended = conversation.clone();
+        appended.messages.push(m1.clone());
+        chat_metadata_store_append_messages(
+            &paths,
+            &ConversationStoredMeta::from_conversation(&appended),
+            &[m1],
+        )
+        .expect("append m1 physically");
+
+        let path = block_path(&paths, 0);
+        let raw = fs::read(&path).expect("read block");
+        let frames = zstd_scan_frames(&raw);
+        assert!(frames.len() >= 2, "物理追加后块应有两帧，实际={}", frames.len());
+        let keep_len = (frames[0].0 + frames[0].1) as usize;
+        let second_start = frames[1].0 as usize;
+        let second_len = frames[1].1 as usize;
+        {
+            use std::io::{Seek, SeekFrom, Write as _};
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .open(&path)
+                .expect("open block for torn tail");
+            file.set_len(keep_len as u64).expect("drop second frame");
+            file.seek(SeekFrom::Start(keep_len as u64)).expect("seek tail");
+            file.write_all(&raw[second_start..second_start + second_len / 2])
+                .expect("append torn frame tail");
+        }
+        let (revision_before, metadata_before) = read_meta_snapshot(&data_path, "auto-read");
+
+        let page = chat_metadata_store_read_recent_page(&paths, 10, false)
+            .expect("read should rebuild from block truth and succeed");
+        assert_eq!(
+            page.messages.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["m0"],
+            "块内只剩 m0 完整帧，重建后应只保留真实存在的消息"
+        );
+        assert_eq!(
+            fs::metadata(&path).expect("block metadata").len(),
+            keep_len as u64,
+            "torn 尾应被截到最后一个完整帧末尾"
+        );
+        let (revision_after, metadata_after) = read_meta_snapshot(&data_path, "auto-read");
+        assert_eq!(revision_after, revision_before + 1, "自动重建应递增一次 revision");
+        assert_eq!(metadata_after, metadata_before, "自动重建不得改写会话 metadata_json");
+        let locator_count: i64 = {
+            let conn = chat_metadata_store_open(&data_path).expect("open store");
+            conn.query_row(
+                "SELECT COUNT(*) FROM message_locator WHERE conversation_id=?1",
+                ["auto-read"],
+                |row| row.get(0),
+            )
+            .expect("count locators")
+        };
+        assert_eq!(locator_count, 1, "旧 locator 应清理，只重建块内真实消息");
+
+        let m2 = message("m2", "user");
+        let mut after_repair = test_conversation("auto-read", vec![message("m0", "user"), m2.clone()]);
+        after_repair.messages[0] = conversation.messages[0].clone();
+        chat_metadata_store_append_messages(
+            &paths,
+            &ConversationStoredMeta::from_conversation(&after_repair),
+            &[m2],
+        )
+        .expect("second operation append after rebuild");
+        let page_after = chat_metadata_store_read_recent_page(&paths, 10, false)
+            .expect("read after second append");
+        assert_eq!(
+            page_after.messages.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["m0", "m2"]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn append_should_auto_rebuild_when_block_shorter_than_locator() {
+        let (root, data_path, paths, conversation) = prepare_v4_store("auto-append");
+        let m1 = message("m1", "assistant");
+        let mut appended = conversation.clone();
+        appended.messages.push(m1);
+        chat_metadata_store_append_messages(
+            &paths,
+            &ConversationStoredMeta::from_conversation(&appended),
+            &[appended.messages[1].clone()],
+        )
+        .expect("append m1 physically");
+
+        let path = block_path(&paths, 0);
+        let raw = fs::read(&path).expect("read block");
+        let frames = zstd_scan_frames(&raw);
+        assert!(frames.len() >= 2, "物理追加后块应有两帧，实际={}", frames.len());
+        let keep_len = frames[0].0 + frames[0].1;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .expect("open block")
+            .set_len(keep_len)
+            .expect("truncate block to first frame");
+        let (revision_before, _metadata_before) = read_meta_snapshot(&data_path, "auto-append");
+
+        let m2 = message("m2", "user");
+        let mut after_repair = conversation.clone();
+        after_repair.messages.push(m2.clone());
+        chat_metadata_store_append_messages(
+            &paths,
+            &ConversationStoredMeta::from_conversation(&after_repair),
+            &[m2],
+        )
+        .expect("append should auto rebuild then retry once");
+        let page = chat_metadata_store_read_recent_page(&paths, 10, false)
+            .expect("read after auto repaired append");
+        assert_eq!(
+            page.messages.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["m0", "m2"],
+            "块真相只有 m0，重建后追加 m2 应得到 m0+m2"
+        );
+        let (revision_after, metadata_after) = read_meta_snapshot(&data_path, "auto-append");
+        assert_eq!(
+            revision_after,
+            revision_before + 2,
+            "一次自动重建 + 一次追加各递增一次 revision"
+        );
+        assert!(
+            metadata_after.contains("\"lastMessageId\":\"m2\"")
+                && metadata_after.contains("\"messageCount\":2"),
+            "重建后重试追加应成功发布新消息 metadata，实际={metadata_after}"
+        );
+        let m3 = message("m3", "assistant");
+        let mut after_second = after_repair.clone();
+        after_second.messages.push(m3.clone());
+        chat_metadata_store_append_messages(
+            &paths,
+            &ConversationStoredMeta::from_conversation(&after_second),
+            &[m3],
+        )
+        .expect("second append should stay normal");
+        let page_after = chat_metadata_store_read_recent_page(&paths, 10, false)
+            .expect("read after second append");
+        assert_eq!(
+            page_after.messages.iter().map(|item| item.id.as_str()).collect::<Vec<_>>(),
+            vec!["m0", "m2", "m3"]
+        );
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn read_should_report_explicit_error_without_deleting_rows_when_block_unrecoverable() {
+        let (root, data_path, paths, _conversation) = prepare_v4_store("auto-unrecoverable");
+        let path = block_path(&paths, 0);
+        let broken = b"not-a-complete-zstd-frame".to_vec();
+        fs::write(&path, &broken).expect("write broken block");
+        let (revision_before, metadata_before) = read_meta_snapshot(&data_path, "auto-unrecoverable");
+
+        let error = chat_metadata_store_read_message_by_id(&paths, "m0")
+            .expect_err("unrecoverable block must fail");
+        assert!(
+            error.contains("没有完整 zstd 帧"),
+            "错误应明确指出块文件没有完整帧，实际={error}"
+        );
+        assert!(
+            error.contains("自动按块文件重建会话索引失败"),
+            "错误应标明自动重建失败，实际={error}"
+        );
+        assert_eq!(
+            fs::read(&path).expect("read broken block after failure"),
+            broken,
+            "不可恢复时不得截断/删除块文件"
+        );
+        let locator = chat_metadata_store_read_locator_by_id(&paths, "m0")
+            .expect("read locator after failure");
+        assert!(locator.is_some(), "重建失败不得清掉旧 locator");
+        let (revision_after, metadata_after) = read_meta_snapshot(&data_path, "auto-unrecoverable");
+        assert_eq!(revision_after, revision_before, "失败事务不得递增 revision");
+        assert_eq!(metadata_after, metadata_before);
+        let _ = fs::remove_dir_all(root);
+    }
 }

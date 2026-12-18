@@ -1456,4 +1456,117 @@ mod message_store_persist_tests {
         assert_eq!(a1.provider_meta, Some(serde_json::json!({ "model": "gpt-4" })));
         let _ = fs::remove_dir_all(root);
     }
+
+    #[test]
+    fn message_store_append_line_to_group_should_auto_rebuild_stale_locator() {
+        let root = std::env::temp_dir().join(format!(
+            "easy-call-message-store-append-line-auto-rebuild-{}",
+            Uuid::new_v4()
+        ));
+        let data_path = root.join("config_mark");
+        let paths = message_store_paths(&data_path, "conversation-persist").expect("paths");
+        let conversation = test_conversation(vec![test_message("m1")]);
+        chat_store_write_snapshot(&paths, &conversation).expect("write ready snapshot");
+
+        let tool_message = test_tool_message(
+            "a1",
+            vec![(tool_call_event("call-1"), tool_result_event("call-1"))],
+            "",
+        );
+        let mut updated = conversation.clone();
+        updated.messages.push(tool_message.clone());
+        let meta = ConversationStoredMeta::from_conversation(&updated);
+        chat_store_append_message(&paths, &meta, &tool_message)
+            .expect("append tool message");
+
+        // 模拟 SQLite locator 组尾长度超出块明文末尾：下次组内追加先触发自动重建。
+        let (revision_before, metadata_before) = {
+            let conn = chat_metadata_store_open(&data_path).expect("open store");
+            let changed = conn
+                .execute(
+                    "UPDATE message_locator SET byte_len=byte_len+100 WHERE conversation_id=?1 AND message_id=?2",
+                    rusqlite::params![paths.conversation_id, "a1"],
+                )
+                .expect("inflate locator byte_len");
+            assert_eq!(changed, 1);
+            conn.query_row(
+                "SELECT storage_revision, metadata_json FROM conversation_metadata WHERE conversation_id=?1",
+                [&paths.conversation_id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .expect("read metadata row")
+        };
+
+        let mut with_second_tool = tool_message.clone();
+        with_second_tool.tool_call = Some(vec![
+            tool_call_event("call-1"),
+            tool_result_event("call-1"),
+            tool_call_event("call-2"),
+            tool_result_event("call-2"),
+        ]);
+        let mut updated2 = updated.clone();
+        updated2.messages.pop();
+        updated2.messages.push(with_second_tool.clone());
+        let meta2 = ConversationStoredMeta::from_conversation(&updated2);
+        chat_store_append_line_to_group(&paths, &meta2, &tool_message, &with_second_tool)
+            .expect("group append should auto rebuild and retry once");
+
+        let loaded = chat_store_read_conversation(&paths)
+            .expect("read ready snapshot")
+            .expect("ready snapshot exists");
+        let a1 = loaded.messages.iter().find(|message| message.id == "a1").expect("a1 exists");
+        assert_eq!(a1.tool_call.as_ref().expect("tool_call").len(), 4);
+        assert!(a1.parts.is_empty(), "未闭合组无正文");
+        let (revision_after, metadata_after) = {
+            let conn = chat_metadata_store_open(&data_path).expect("open store");
+            conn.query_row(
+                "SELECT storage_revision, metadata_json FROM conversation_metadata WHERE conversation_id=?1",
+                [&paths.conversation_id],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .expect("read metadata row after group append")
+        };
+        assert_eq!(
+            revision_after,
+            revision_before + 2,
+            "一次自动重建 + 一次组内追加各递增一次 revision"
+        );
+        assert_eq!(metadata_after, metadata_before, "自动重建不得改写 metadata_json");
+
+        let block_path = paths.shard_dir.join(format!(
+            "{MESSAGE_STORE_BLOCKS_DIR_NAME}/000000.jsonl.zstd"
+        ));
+        let plain = zstd_decompress_block(&fs::read(&block_path).expect("read block"))
+            .expect("decompress block after group append");
+        let locator = chat_metadata_store_read_locator_by_id(&paths, "a1")
+            .expect("read a1 locator")
+            .expect("a1 locator exists");
+        assert_eq!(
+            plain.len() as u64,
+            locator.item.offset + locator.item.byte_len,
+            "重试后的组 locator 必须重新贴合块明文尾部"
+        );
+
+        let mut with_third_tool = with_second_tool.clone();
+        with_third_tool.tool_call = Some(vec![
+            tool_call_event("call-1"),
+            tool_result_event("call-1"),
+            tool_call_event("call-2"),
+            tool_result_event("call-2"),
+            tool_call_event("call-3"),
+            tool_result_event("call-3"),
+        ]);
+        let mut updated3 = updated2.clone();
+        updated3.messages.pop();
+        updated3.messages.push(with_third_tool.clone());
+        let meta3 = ConversationStoredMeta::from_conversation(&updated3);
+        chat_store_append_line_to_group(&paths, &meta3, &with_second_tool, &with_third_tool)
+            .expect("second group append should stay normal");
+        let loaded = chat_store_read_conversation(&paths)
+            .expect("read after second group append")
+            .expect("ready snapshot exists");
+        let a1 = loaded.messages.iter().find(|message| message.id == "a1").expect("a1 exists");
+        assert_eq!(a1.tool_call.as_ref().expect("tool_call").len(), 6);
+        let _ = fs::remove_dir_all(root);
+    }
 }
