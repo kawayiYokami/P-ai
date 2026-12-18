@@ -98,6 +98,7 @@ export function useChatServiceAssemblies(bindings: Record<string, any>) {
     allMessages: bindings.allMessages,
     refreshUnarchivedConversations: bindings.refreshChatUnarchivedConversations,
     syncUnarchivedConversations: bindings.syncUnarchivedConversationOverviewChangedSinceWatermark,
+    switchUnarchivedConversation: bindings.switchUnarchivedConversation,
     perfNow: bindings.perfNow,
     perfLog: bindings.perfLog,
     perfDebug: bindings.PERF_DEBUG,

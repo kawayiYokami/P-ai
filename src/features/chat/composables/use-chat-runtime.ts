@@ -9,6 +9,7 @@ const FOREGROUND_SNAPSHOT_RECENT_LIMIT = 4;
 
 type ConversationCommandStatus = {
   success: boolean;
+  activeConversationId?: string;
 };
 
 type UseChatRuntimeOptions = {
@@ -29,6 +30,7 @@ type UseChatRuntimeOptions = {
   allMessages: ShallowRef<ChatMessage[]>;
   refreshUnarchivedConversations?: () => Promise<void>;
   syncUnarchivedConversations?: (reason: string) => Promise<void>;
+  switchUnarchivedConversation?: (conversationId: string) => Promise<void>;
   perfNow: () => number;
   perfLog: (label: string, startedAt: number) => void;
   perfDebug: boolean;
@@ -140,7 +142,24 @@ export function useChatRuntime(options: UseChatRuntimeOptions) {
       if (action.lockForeground && !targetIsForeground) {
         return;
       }
-      if (!action.lockForeground && currentConversationIdOrNull() !== sourceConversationId) {
+      const currentConversationIdAfter = currentConversationIdOrNull();
+      if (
+        result.success
+        && action.command === "conversation.archive"
+        && targetIsForeground
+        && currentConversationIdAfter === sourceConversationId
+      ) {
+        const activeConversationId = String(result.activeConversationId || "").trim();
+        if (
+          activeConversationId
+          && activeConversationId !== sourceConversationId
+          && options.switchUnarchivedConversation
+        ) {
+          await options.switchUnarchivedConversation(activeConversationId);
+        }
+        return;
+      }
+      if (!action.lockForeground && currentConversationIdAfter !== sourceConversationId) {
         return;
       }
       await loadAllMessages(action.lockForeground ? undefined : sourceConversationId);

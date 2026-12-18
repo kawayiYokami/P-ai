@@ -74,6 +74,7 @@ export function useChatWindowRuntimeOrchestrator(bindings: Record<string, any>) 
     suppressNextCompactionReload: bindings.suppressNextCompactionReload,
     allMessages: bindings.allMessages,
     refreshChatUnarchivedConversations: bindings.refreshChatUnarchivedConversations,
+    switchUnarchivedConversation: bindings.switchUnarchivedConversation,
     perfNow: bindings.perfNow,
     perfLog: bindings.perfLog,
     PERF_DEBUG: bindings.PERF_DEBUG,

@@ -54,7 +54,10 @@ async fn compact_conversation_inner(
     )
     .await?;
     trigger_chat_queue_processing(state);
-    Ok(ConversationCommandStatus { success: true })
+    Ok(ConversationCommandStatus {
+        success: true,
+        active_conversation_id: None,
+    })
 }
 
 fn build_trim_compaction_preview_result(

@@ -8,6 +8,8 @@ struct ConversationIdOnlyInput {
 #[serde(rename_all = "camelCase")]
 struct ConversationCommandStatus {
     success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    active_conversation_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,7 +159,10 @@ async fn archive_conversation_inner(
         "[存储] 完成 任务=手动归档 已归档={}",
         archive_result.already_archived
     ));
-    Ok(ConversationCommandStatus { success: true })
+    Ok(ConversationCommandStatus {
+        success: true,
+        active_conversation_id: Some(active_conversation_id),
+    })
 }
 
 #[tauri::command]
