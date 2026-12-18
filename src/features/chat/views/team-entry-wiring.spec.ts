@@ -16,13 +16,30 @@ import chatViewSource from "./ChatView.vue?raw";
  */
 describe("队友入口的接线", () => {
   it("工具栏拿到队友数据，并把选中项抛给宿主的打开链路", () => {
-    expect(chatViewSource).toContain(':show-team-button="Boolean(props.teamVisible)"');
     expect(chatViewSource).toContain(':team-members="teamMembers"');
     expect(chatViewSource).toContain(':team-member-avatar-url-map="props.personaAvatarUrlMap"');
     expect(
       chatViewSource,
       "点队友项必须走既有的 openTeamMember（→ openTeamMemberFromHome），不要在这里另开一条",
     ).toContain('@select-team-member="$emit(\'openTeamMember\', $event)"');
+  });
+
+  it("队友按钮任何时候都在，不受会话能否拥有名册影响", () => {
+    expect(chatViewSource, "工具栏队友按钮不能再挂显示条件").not.toContain("show-team-button");
+  });
+
+  it("队伍面板的数字框按钮常驻（标签不溢出也在），不另造第二颗", () => {
+    expect(chatViewSource).toContain(
+      ':persistent-more-count="chatRightPanelMode === \'teamMember\' ? activeTeamMemberCount : undefined"',
+    );
+    expect(chatViewSource).not.toContain("data-team-roster-trigger");
+  });
+
+  it("队员溢出菜单只能点击打开，悬停不能弹卡片", () => {
+    expect(
+      chatViewSource,
+      "右上角队员菜单不能跟随悬停展开；只有点击数字按钮才打开",
+    ).toContain(':open-more-on-hover="chatRightPanelMode !== \'teamMember\'"');
   });
 
   it("队员栏加号换成招募下拉，追问栏加号仍是新建空白会话", () => {

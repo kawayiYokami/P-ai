@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  orderTeamMemberTabsForDisplay,
   resolveSideConversationPanel,
   resolveSideConversationTabsToClose,
   resolveSideConversationToSelect,
@@ -115,5 +116,27 @@ describe("父会话切换后选中哪个子会话", () => {
   it("按面板取 id 序列时保持原顺序", () => {
     expect(sideConversationIdsOfPanel(children, "sideChat")).toEqual(["s1", "s2"]);
     expect(sideConversationIdsOfPanel(children, "teamMember")).toEqual(["t1", "t2"]);
+  });
+});
+
+describe("队员标签栏展示顺序", () => {
+  const tabs = [
+    { key: "t1", finished: false },
+    { key: "t2", finished: true },
+    { key: "t3", finished: false },
+    { key: "t4", finished: true },
+  ];
+
+  it("当前打开的标签排第一，其余隐藏已结束", () => {
+    expect(orderTeamMemberTabsForDisplay(tabs, "t3").map((tab) => tab.key)).toEqual(["t3", "t1"]);
+  });
+
+  it("当前打开的就是已结束会话时仍然保留并排第一", () => {
+    expect(orderTeamMemberTabsForDisplay(tabs, "t4").map((tab) => tab.key)).toEqual(["t4", "t1", "t3"]);
+  });
+
+  it("没有匹配的激活标签时保持原顺序，仅过滤已结束", () => {
+    expect(orderTeamMemberTabsForDisplay(tabs, "missing").map((tab) => tab.key)).toEqual(["t1", "t3"]);
+    expect(orderTeamMemberTabsForDisplay(tabs, "").map((tab) => tab.key)).toEqual(["t1", "t3"]);
   });
 });

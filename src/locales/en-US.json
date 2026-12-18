@@ -2074,6 +2074,7 @@
       "recruitBusy": "Recruiting",
       "recruitFailedGeneric": "Recruiting did not finish. Please try again.",
       "workingOn": "{issue}",
+      "finished": "Finished",
       "state": {
         "busy": "Busy",
         "idle": "Idle",

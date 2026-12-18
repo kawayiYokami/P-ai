@@ -29,6 +29,18 @@
       </HomeTileFlow>
     </div>
 
+    <div class="demo-panel-box" :style="{ width: `min(${demoWidth}px, 100%)` }">
+      <div class="pb-2 text-xs text-base-content/60">选择面板：在役与已结束分组</div>
+      <div class="px-3 pb-3">
+        <TeamMemberTileGrid
+          :members="selectionMembers"
+          :avatar-url-map="avatarUrlMap"
+          collapse-finished
+          @select-member="noop"
+        />
+      </div>
+    </div>
+
     <div class="demo-notes rounded-box border border-base-300 bg-base-200/40 p-3 text-xs leading-relaxed text-base-content/60">
       <div>数据是 mock，交互一律不写库。当前档位：{{ presetLabel }}。</div>
       <div>「讨论入口（占位）」是磁贴墙里相邻的另一块，用来看跨列块和它的对齐关系，不是本次组件。</div>
@@ -43,6 +55,7 @@ import { computed, ref } from "vue";
 import type { TeamMemberTileItem } from "./team-member-tile";
 import HomeTileFlow from "./chat-home/HomeTileFlow.vue";
 import HomeTeamMemberBlock from "./chat-home/HomeTeamMemberBlock.vue";
+import TeamMemberTileGrid from "./TeamMemberTileGrid.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 
 const demoWidth = ref(586);
@@ -137,6 +150,30 @@ const noIssueMembers: TeamMemberTileItem[] = [
   { conversationId: "n2", title: "钟离的会话", teamName: "钟离", agentId: "zhongli", agentName: "钟离", memberState: "error" },
 ];
 
+const selectionMembers: TeamMemberTileItem[] = [
+  {
+    conversationId: "s1",
+    title: "刻晴的会话",
+    teamName: "刻晴-1",
+    agentId: "keqing",
+    agentName: "刻晴",
+    activeIssue: { number: 3, title: "修复登录超时", status: "in_progress" },
+  },
+  {
+    conversationId: "s2",
+    title: "甘雨的会话",
+    teamName: "甘雨-2",
+    agentId: "ganyu",
+    agentName: "甘雨",
+    memberState: "busy",
+  },
+  { conversationId: "s3", title: "胡桃的会话", teamName: "胡桃-3", agentId: "hutao", agentName: "胡桃", memberState: "idle" },
+  { conversationId: "s4", title: "钟离的会话", teamName: "钟离-4", agentId: "zhongli", agentName: "钟离", memberState: "idle" },
+  { conversationId: "s5", title: "温迪的会话", teamName: "温迪-5", memberState: "idle" },
+];
+
+const noop = () => {};
+
 const members = computed(() => {
   if (demoPreset.value === "remote") return remoteMembers;
   if (demoPreset.value === "with-issue") return withIssueMembers;
@@ -146,6 +183,14 @@ const members = computed(() => {
 </script>
 
 <style scoped>
+.demo-panel-box {
+  min-width: 0;
+  border: 1px solid var(--color-base-300, #d1d5db);
+  border-radius: var(--radius-box, 1rem);
+  background: var(--color-base-100, #fff);
+  padding-top: 0.75rem;
+}
+
 /* 占位块只提供参照，样式故意做轻，别让人误认成产品界面 */
 .demo-home-card {
   display: flex;

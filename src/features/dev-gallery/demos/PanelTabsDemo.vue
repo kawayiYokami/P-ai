@@ -104,7 +104,6 @@
             workspace-button-name="easy_call_ai"
             workspace-work-mode="worktree"
             workspace-permission-kind="approval"
-            :show-team-button="true"
             :team-members="teamMembers"
             :team-member-avatar-url-map="avatarMap"
           />

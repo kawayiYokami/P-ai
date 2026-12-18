@@ -109,7 +109,7 @@ describe("PanelTabStrip 溢出面板", () => {
     expect(SFC_SOURCE).toContain("overflowPanelOpen");
     expect(SFC_SOURCE).toContain("<OverlayScrollArea");
     expect(SFC_SOURCE).toContain("v-for=\"tab in overflowTabs\"");
-    expect(SFC_SOURCE).toContain("v-if=\"hasOverflow\"");
+    expect(SFC_SOURCE).toContain("v-if=\"hasOverflow || persistentMoreCount !== undefined\"");
   });
 
   it("菜单内部能滚：scroller 必须是 flex 子项，只写 h-full 拿不到受限高度", () => {

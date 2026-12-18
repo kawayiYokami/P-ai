@@ -145,13 +145,13 @@
     </div>
 
     <div
-      v-if="hasOverflow || $slots.tabTrailing"
+      v-if="hasOverflow || persistentMoreCount !== undefined || $slots.tabTrailing"
       ref="fixedControlsRef"
       class="flex shrink-0 items-center gap-1"
       data-panel-fixed-controls
     >
       <!-- 溢出：数字框点开（或悬停展开）项目统一的下拉菜单，毛玻璃、定位、点外部关闭、开合动画都由 PaiDropdown 提供 -->
-      <div v-if="hasOverflow" class="flex shrink-0 items-center">
+      <div v-if="hasOverflow || persistentMoreCount !== undefined" class="flex shrink-0 items-center">
         <PaiDropdown
           v-model="overflowPanelOpen"
           :open-on-hover="openMoreOnHover"
@@ -172,7 +172,7 @@
               :title="overflowButtonTitle"
               @click.stop="toggle"
             >
-              {{ overflowTabs.length }}
+              {{ moreButtonCount }}
             </button>
           </template>
 
@@ -301,6 +301,8 @@ const props = withDefaults(defineProps<{
   minTabWidth?: number;
   /** 更多按钮下拉菜单是否悬停触发，默认 true */
   openMoreOnHover?: boolean;
+  /** 常驻更多按钮：无标签溢出也显示（造型沿用数字框），并显示给定数字；缺省只在溢出时出现 */
+  persistentMoreCount?: number;
   /** 溢出菜单面板类名，默认保持窄标签列表；队员栏可放宽以容纳头像与议题 */
   overflowPanelClass?: string;
 }>(), {
@@ -368,7 +370,11 @@ const { visibleTabs, overflowTabs, hasOverflow, activeInOverflow } = usePanelTab
   gap: computed(() => (fileVariant.value ? 4 : 2)),
 });
 
+const moreButtonCount = computed(() => props.persistentMoreCount ?? overflowTabs.value.length);
 const overflowButtonTitle = computed(() => {
+  if (props.persistentMoreCount !== undefined) {
+    return `${t("chat.teamMember.listHint")} (${props.persistentMoreCount})`;
+  }
   return `${t("chat.moreTabs")} (${overflowTabs.value.length})`;
 });
 

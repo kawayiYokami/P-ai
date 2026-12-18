@@ -39,6 +39,30 @@ export function sideConversationIdsOfPanel(
     .filter(Boolean);
 }
 
+export type TeamMemberTabLike = {
+  key: string;
+  finished?: boolean;
+};
+
+/**
+ * 队员标签栏展示顺序：当前打开中的会话永远排第一（即使它已结束），
+ * 其余标签隐藏已结束会话；无激活会话时保持原顺序并过滤已结束。
+ */
+export function orderTeamMemberTabsForDisplay<T extends TeamMemberTabLike>(
+  tabs: T[],
+  activeKey: string,
+): T[] {
+  const active = String(activeKey || "").trim();
+  const visible = tabs.filter((tab) => tab.key === active || !tab.finished);
+  const activeIndex = visible.findIndex((tab) => tab.key === active);
+  if (activeIndex <= 0) return visible;
+  return [
+    visible[activeIndex],
+    ...visible.slice(0, activeIndex),
+    ...visible.slice(activeIndex + 1),
+  ];
+}
+
 /**
  * 父会话切换后该选中哪个子会话。
  *

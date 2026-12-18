@@ -507,7 +507,12 @@ import type { BranchGuardCheck } from "../../chat/composables/use-chat-branch-gu
 import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors";
 import MemoryDialog from "../../memory/components/dialogs/MemoryDialog.vue";
 import TeamManagementDialog, { type TeamManageMember } from "../../chat/components/dialogs/TeamManagementDialog.vue";
-import { resolveSideConversationPanel, resolveSideConversationTabsToClose } from "../../chat/composables/side-conversation-panel";
+import { isTeamMemberFinished } from "../../chat/components/team-member-tile";
+import {
+  orderTeamMemberTabsForDisplay,
+  resolveSideConversationPanel,
+  resolveSideConversationTabsToClose,
+} from "../../chat/composables/side-conversation-panel";
 import PromptPreviewDialog from "../../chat/components/dialogs/PromptPreviewDialog.vue";
 import SelectionShareDialog from "../../chat/components/dialogs/SelectionShareDialog.vue";
 import { computed, defineAsyncComponent, ref, type VNodeRef } from "vue";
@@ -938,6 +943,11 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
   // 队员标签不挂胶囊；普通追问保持对话图标。
   const panel = resolveSideConversationPanel(teamName);
   const isTeamMember = panel === "teamMember";
+  const finished = isTeamMember && isTeamMemberFinished({
+    runtimeState: String(conversation.runtimeState || "").trim(),
+    memberState: String(conversation.memberState || "").trim(),
+    activeIssue: conversation.activeIssue,
+  });
   const isSecretary = !isTeamMember && Boolean(conversation.readOnly);
   // 所有追问都优先用会话自己的人格头像；没头像时队员退回队员图标、普通追问保持对话图标。
   const teamAgentId = String(conversation.agentId || "").trim();
@@ -1013,6 +1023,8 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
     closeable: !isTeamMember && !isSecretary,
     // 归属判据只有一条：角色名有没有值。两个面板各自按它过滤，不再共用一个列表。
     panel,
+    // 没有议题且不在工作：选择面板归入「已结束」，标签栏隐藏（当前打开的那项除外）。
+    finished,
   };
 }
 
@@ -1022,8 +1034,16 @@ const sideConversationTabs = computed(() => (props.sideConversations || []).map(
 /** 追问面板：只留普通追问。队员会话从这里移出去，避免两个面板共用一个列表。 */
 const sideChatTabs = computed(() => sideConversationTabs.value.filter((tab) => tab.panel === "sideChat"));
 
-/** 队员面板：只留队员会话 */
-const teamMemberTabs = computed(() => sideConversationTabs.value.filter((tab) => tab.panel === "teamMember"));
+/**
+ * 全部队员会话（含已结束）：名册/磁贴/选择面板要用全量，
+ * 不能拿标签栏那份过滤后的列表去派生，否则已结束的队员会在名册里凭空消失。
+ */
+const teamMemberAllTabs = computed(() => sideConversationTabs.value.filter((tab) => tab.panel === "teamMember"));
+
+/** 队员面板标签：隐藏已结束会话，当前打开的那一项永远排在最前（只给标签栏用） */
+const teamMemberTabs = computed(() =>
+  orderTeamMemberTabsForDisplay(teamMemberAllTabs.value, String(props.sideConversationId || "").trim()),
+);
 
 /**
  * 两个面板共用同一个激活会话 id，各有各的会话范围。
@@ -1048,7 +1068,7 @@ const teamMemberPanelConversationId = computed(() =>
  * 头像不在这里查——磁贴自己按 agentId 去 avatarUrlMap 里取，无人格头像时用名字首字兜底。
  */
 const teamMemberStatusItems = computed(() => {
-  const tabs = teamMemberTabs.value;
+  const tabs = teamMemberAllTabs.value;
   if (tabs.length > 0) {
     return tabs.map((tab) => ({
       conversationId: String(tab.key || "").trim(),

@@ -64,7 +64,7 @@ describe("HomeTeamMemberBlock", () => {
     expect(html).toContain("王工");
   });
 
-  it("全体队员都上表：空闲与出错也显示，不按工作状态筛人", async () => {
+  it("已结束（没有在办议题且不在工作）的队员不上表，在役的都保留", async () => {
     const html = await renderBlock([
       busy("m1", "忙碌的"),
       withIssue("m2", "有议题的"),
@@ -73,8 +73,15 @@ describe("HomeTeamMemberBlock", () => {
     ]);
     expect(html).toContain("忙碌的");
     expect(html).toContain("有议题的");
-    expect(html).toContain("空闲的");
-    expect(html).toContain("出错的");
+    // 出错但没有在办议题、也不在跑，按同一口径同样归入已结束，不上表
+    expect(html).not.toContain("出错的");
+    expect(html).not.toContain("空闲的");
+  });
+
+  it("只有在已结束队员时按空态处理，不渲染滚动区", async () => {
+    const html = await renderBlock([idle("m1", "空闲的")]);
+    expect(html).not.toContain("pai-home-team-scroller");
+    expect(html).toContain("队伍里还没有队员");
   });
 
   it("队伍为空时才显示空文案", async () => {

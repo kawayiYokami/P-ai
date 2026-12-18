@@ -4,13 +4,21 @@
     跨列写在这里没有意义——块本身是磁贴墙的格子，跨格由墙那侧决定。
   -->
   <div class="team-member-tile-block">
-    <div class="team-member-tile-grid">
-      <HoverTip
-        v-for="member in members"
-        :key="memberId(member)"
-        :text="memberHoverText(member)"
-        class="w-full min-w-0"
-      >
+    <MemberGroupShell
+      v-for="group in memberGroups"
+      :key="group.key"
+      :group="group"
+      :collapsed="finishedCollapsed"
+      :finished-title="t('chat.teamMember.finished')"
+      @update:collapsed="finishedCollapsed = $event"
+    >
+      <div class="team-member-tile-grid">
+        <HoverTip
+          v-for="member in group.members"
+          :key="memberId(member)"
+          :text="memberHoverText(member)"
+          class="w-full min-w-0"
+        >
         <div
           data-team-member-row
           class="flex h-full w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-field py-1.5 transition-colors hover:bg-base-300/85 focus-visible:bg-base-300/85 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50 active:scale-[0.99]"
@@ -67,7 +75,7 @@
           吃满剩余宽度并单行截断，窄屏下先截这句，不撑破磁贴。
         -->
         <div
-          v-if="activeIssue(member)"
+          v-if="workingOnLabel(member)"
           class="min-w-0 flex-1 truncate text-xs text-base-content/50"
           :title="workingOnLabel(member)"
         >
@@ -79,14 +87,20 @@
           运行时三态只在没有在办议题时出现：有议题时这格让给那句「负责」，
           议题状态也不再单独占一只徽章。忙碌 / 空闲 / 出错说的是他此刻在不在跑，
           与议题是两件事，不合并成一个字段。
+          已结束组里全是未在工作的队员，不再重复挂「空闲」。
         -->
         <span
-          v-if="!activeIssue(member)"
+          v-if="!activeIssue(member) && !(group.key === 'finished' && memberState(member) === 'idle')"
           class="badge badge-xs shrink-0"
           :class="memberStateChip(member)"
         >
           {{ memberStateLabel(member) }}
         </span>
+        <!-- 议题编号放行尾：紧挨在转圈之前 -->
+        <span
+          v-if="activeIssue(member)"
+          class="shrink-0 text-xs tabular-nums text-base-content/50"
+        >{{ activeIssueNumber(member) }}</span>
         <!-- 最右边永远是转圈：调度进行中就把这圈转起来，不被别的元素挤占 -->
         <AppLoading
           v-if="memberBusy(member)"
@@ -95,16 +109,20 @@
           :label="t('chat.teamMember.busy')"
         />
         </div>
-      </HoverTip>
-    </div>
+        </HoverTip>
+      </div>
+    </MemberGroupShell>
   </div>
 </template>
 
 <script setup lang="ts">
+import { computed, defineComponent, h, ref, type PropType } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
+import CollapsibleGroup from "./CollapsibleGroup.vue";
+import { isTeamMemberFinished } from "./team-member-tile";
 import { conversationRuntimeBusy } from "../utils/conversation-item-display";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import type { TeamMemberActiveIssue, TeamMemberTileItem } from "./team-member-tile";
@@ -112,12 +130,67 @@ import type { TeamMemberActiveIssue, TeamMemberTileItem } from "./team-member-ti
 const props = withDefaults(defineProps<{
   members?: TeamMemberTileItem[];
   avatarUrlMap?: Record<string, string>;
+  /** 选择面板里把无议题且不在工作的队员收进「已结束」折叠组；默认不分组 */
+  collapseFinished?: boolean;
 }>(), {
   members: () => [],
   avatarUrlMap: () => ({}),
+  collapseFinished: false,
 });
 
 const { t, locale } = useI18n();
+
+type MemberGroup = {
+  key: "all" | "active" | "finished";
+  members: TeamMemberTileItem[];
+  collapsible: boolean;
+};
+
+const finishedCollapsed = ref(true);
+
+const memberGroups = computed<MemberGroup[]>(() => {
+  if (!props.collapseFinished) {
+    return props.members.length
+      ? [{ key: "all", members: props.members, collapsible: false }]
+      : [];
+  }
+  const active = props.members.filter((member) => !memberFinished(member));
+  const finished = props.members.filter(memberFinished);
+  const groups: MemberGroup[] = [];
+  if (active.length) groups.push({ key: "active", members: active, collapsible: false });
+  if (finished.length) groups.push({ key: "finished", members: finished, collapsible: true });
+  return groups;
+});
+
+const MemberGroupShell = defineComponent({
+  name: "MemberGroupShell",
+  props: {
+    group: { type: Object as PropType<MemberGroup>, required: true },
+    collapsed: { type: Boolean, default: true },
+    finishedTitle: { type: String, default: "" },
+  },
+  emits: ["update:collapsed"],
+  setup(props, { slots, emit }) {
+    return () => {
+      const children = slots.default?.();
+      const attrs = { "data-team-member-group": props.group.key };
+      if (!props.group.collapsible) {
+        return h("div", { ...attrs, class: "contents" }, children);
+      }
+      return h(
+        CollapsibleGroup,
+        {
+          ...attrs,
+          title: props.finishedTitle,
+          count: props.group.members.length,
+          modelValue: props.collapsed,
+          "onUpdate:modelValue": (value: boolean) => emit("update:collapsed", value),
+        },
+        { default: () => children },
+      );
+    };
+  },
+});
 
 /**
  * 点一格就打开这名队员的会话。
@@ -190,6 +263,11 @@ function memberBusy(member: TeamMemberTileItem): boolean {
   return conversationRuntimeBusy(member.runtimeState as Parameters<typeof conversationRuntimeBusy>[0]);
 }
 
+/** 在役/已结束判定共用同一口径，标签栏与选择面板不会各自维护一份 */
+function memberFinished(member: TeamMemberTileItem): boolean {
+  return isTeamMemberFinished(member);
+}
+
 /** 运行时三态取色：忙 = 正在跑，空闲 = 中性，出错 = 错误色 */
 const MEMBER_STATE_CHIP: Record<string, string> = {
   busy: "badge-primary",
@@ -211,15 +289,13 @@ function activeIssueNumber(member: TeamMemberTileItem): string {
 }
 
 /**
- * 有在办议题时那一整句：「负责 #3 磁贴徽章口径重做」。
- * 状态词不再单独占一只徽章——一句话说清他在做什么，比拆成「标题 + 状态」两截好读。
+ * 有在办议题时那一行文字：只写标题（「修复登录超时」）。
+ * 议题编号另起一截放在行尾（转圈之前），不再跟在文字前面。
  */
 function workingOnLabel(member: TeamMemberTileItem): string {
   const issue = activeIssue(member);
   if (!issue) return "";
-  const title = String(issue.title || "").trim();
-  const target = title ? `${activeIssueNumber(member)} ${title}` : activeIssueNumber(member);
-  return t("chat.teamMember.workingOn", { issue: target });
+  return String(issue.title || "").trim();
 }
 
 /**
@@ -273,6 +349,9 @@ function memberHoverText(member: TeamMemberTileItem): string {
 <style scoped>
 /* 块自身不做跨格：占几格由磁贴墙那侧决定，这里只管内部排布 */
 .team-member-tile-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--pai-team-member-gap, 0.5rem);
   min-width: 0;
 }
 
@@ -287,5 +366,20 @@ function memberHoverText(member: TeamMemberTileItem): string {
   gap: var(--pai-team-member-gap, 0.5rem);
   grid-template-columns: minmax(0, 1fr);
   grid-auto-rows: var(--pai-team-member-row, 2rem);
+}
+
+/*
+ * 选择面板的「已结束」折叠头与队员行左缘对齐：
+ * 行首是 24px 头像位 + 8px 间距，折叠头把 16px 箭头撑到同一 24px 槽位。
+ */
+:deep([data-team-member-group="finished"] > [role="button"]) {
+  margin-left: 0;
+  margin-right: 0;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+:deep([data-team-member-group="finished"] > [role="button"] > svg) {
+  width: 1.5rem;
 }
 </style>

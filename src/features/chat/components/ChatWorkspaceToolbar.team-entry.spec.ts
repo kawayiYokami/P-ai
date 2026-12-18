@@ -19,8 +19,8 @@ import ChatWorkspaceToolbar from "./ChatWorkspaceToolbar.vue";
  * 守卫：工具栏右侧那颗队友按钮是「直接打开队友会话」的入口。
  *
  * 之前这个入口只存在于首页磁贴；在会话里想看一眼某个队员必须回到首页。
- * 三条口径钉在这里：按钮只在能拥有名册的会话出现、点一行抛 selectTeamMember 并收起面板、
- * 没有队员时写空态而不是一张空白色板。
+ * 三条口径钉在这里：按钮任何时候都要在（不看会话能不能拥有名册）、
+ * 点一行抛 selectTeamMember 并收起面板、没有队员时写空态而不是一张空白色板。
  */
 
 function member(overrides: Partial<TeamMemberTileItem> = {}): TeamMemberTileItem {
@@ -45,7 +45,6 @@ function mountToolbar(props: Record<string, unknown> = {}) {
         frozen: false,
         workspaceButtonLabel: "工作区",
         workspaceButtonName: "easy_call_ai",
-        showTeamButton: true,
         teamMembers: [member()],
         ...props,
         onSelectTeamMember: (conversationId: string) => {
@@ -90,9 +89,15 @@ describe("输入面板工具栏的队友入口", () => {
     toolbar.unmount();
   });
 
-  it("点名册不能拥有的会话（群聊 / 追问）不显示这颗按钮", () => {
-    const toolbar = mountToolbar({ showTeamButton: false });
-    expect(toolbar.trigger()).toBeNull();
+  it("任何时候都显示队友按钮，不依赖会话能否拥有名册", async () => {
+    // 群聊 / 追问这类会话（teamVisible = false）以前会把按钮藏起来，现在一律常驻
+    const toolbar = mountToolbar({ teamMembers: [] });
+    expect(toolbar.trigger()).not.toBeNull();
+
+    await toolbar.openPanel();
+    expect(toolbar.memberRows()).toHaveLength(0);
+    expect(document.body.textContent).toContain("队伍里还没有队员");
+
     toolbar.unmount();
   });
 

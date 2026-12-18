@@ -219,12 +219,10 @@
       <!-- 右侧组：监控与时间线放在同一个靠右容器里。两个 auto margin 会把剩余空白撕成两半，中间就空了 -->
       <div class="ml-auto flex min-w-0 items-center">
         <!--
-          队友入口：点开就是队员列表（与首页磁贴同一套行样式），点一行直接在右栏打开他的会话。
-          没有名册的会话（群聊、追问）不显示这颗按钮，与首页队伍块的显隐口径一致。
+          队友入口始终显示：点开就是队员列表（与首页磁贴同一套行样式），点一行直接在右栏打开他的会话。
           浮层走 teleport：这条工具栏贴在聊天区底部、祖先有 overflow 裁剪，内联面板会被切掉。
         -->
         <PaiDropdown
-          v-if="showTeamButton"
           v-model="teamPanelOpen"
           teleport
           placement="top"
@@ -257,6 +255,7 @@
               <TeamMemberTileGrid
                 :members="teamMemberList"
                 :avatar-url-map="props.teamMemberAvatarUrlMap"
+                collapse-finished
                 @select-member="handleSelectTeamMember(close, $event)"
               />
             </OverlayScrollArea>
@@ -341,8 +340,6 @@ const props = withDefaults(defineProps<{
   mentionEntries?: ChatMentionEntry[];
   selectedMentions?: ChatMentionTarget[];
   showTimelineSlot?: boolean;
-  /** 当前会话能不能拥有名册：不能（群聊 / 追问）时不显示队友入口 */
-  showTeamButton?: boolean;
   /** 队友入口的列表数据：与首页队员磁贴同一份 */
   teamMembers?: TeamMemberTileItem[];
   /** 队员头像来源：按 agentId 查 */
@@ -356,7 +353,6 @@ const props = withDefaults(defineProps<{
   showShareMenuItem: true,
   showBrowserPreviewMenuItem: true,
   showOpenInBrowserButton: false,
-  showTeamButton: false,
   teamMembers: () => [],
   teamMemberAvatarUrlMap: () => ({}),
 });

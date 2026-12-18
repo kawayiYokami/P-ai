@@ -40,14 +40,14 @@ import AppIcon from "../../../shared/components/AppIcon.vue";
 import CardShell from "./CardShell.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
 import TeamMemberTileGrid from "../TeamMemberTileGrid.vue";
-import { teamMemberWorkRank, type TeamMemberTileItem } from "../team-member-tile";
+import { isTeamMemberFinished, teamMemberWorkRank, type TeamMemberTileItem } from "../team-member-tile";
 
 /**
  * 首页「队员状态表」整块：标题行 + 全体队员 + 内部滚动。
  *
- * 全部队员都上表，不按工作状态筛：这一块回答的是「我的队伍里都有谁」，
- * 谁暂时闲着不该从列表里消失。排序仍走 teamMemberWorkRank，
- * 调度中（0 忙碌且有议题、1 仅忙碌）自然排在最前，出错与空闲跟在后。
+ * 只列在役队员：已结束（没有在办议题且不在工作）的不上这块表，
+ * 判定复用 isTeamMemberFinished，和「已结束」分组、数字框计数同一口径。
+ * 排序仍走 teamMemberWorkRank，调度中（0 忙碌且有议题、1 仅忙碌）自然排在最前，出错排在后。
  *
  * 占几行几列由宿主 ChatHomePanel 算好通过 colSpan / rowSpan 下发，
  * 这一块不按人数自己涨高；超出可用高度后在内部平滑滚动，
@@ -70,7 +70,9 @@ const props = withDefaults(defineProps<{
 });
 
 const orderedMembers = computed(() => {
-  const indexed = props.members.map((member, index) => ({ member, index }));
+  const indexed = props.members
+    .filter((member) => !isTeamMemberFinished(member))
+    .map((member, index) => ({ member, index }));
   indexed.sort((a, b) =>
     teamMemberWorkRank(a.member) - teamMemberWorkRank(b.member)
     || a.index - b.index,

@@ -45,6 +45,18 @@ export type TeamMemberActiveIssue = {
   status: string;
 };
 
+/** 在役：手上有议题，或正在工作（忙态也来自会话状态）；其余归入已结束 */
+export function isTeamMemberFinished(member: Pick<
+  TeamMemberTileItem,
+  "runtimeState" | "memberState" | "activeIssue"
+>): boolean {
+  const hasIssue = Boolean(member.activeIssue && String(member.activeIssue.status || "").trim());
+  const busy = conversationRuntimeBusy(
+    member.runtimeState as Parameters<typeof conversationRuntimeBusy>[0],
+  ) || member.memberState === "busy";
+  return !hasIssue && !busy;
+}
+
 /**
  * 队员工作状态排序优先级（数值越小越靠前）：
  * 0: 正在跑调度且有在办议题（双重活跃）

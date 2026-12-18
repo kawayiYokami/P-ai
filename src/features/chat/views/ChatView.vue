@@ -454,7 +454,6 @@
               :mention-entries="mentionEntries"
               :selected-mentions="selectedMentions"
               :show-timeline-slot="canShowTimeline"
-              :show-team-button="Boolean(props.teamVisible)"
               :team-members="teamMembers"
               :team-member-avatar-url-map="props.personaAvatarUrlMap"
               @open-branch-selection="openBranchSelectionMenu"
@@ -1075,6 +1074,8 @@
             :active-key="rightPanelHeaderActiveKey"
             :variant="rightPanelHeaderVariant"
             :aria-label="rightPanelHeaderAriaLabel"
+            :open-more-on-hover="chatRightPanelMode !== 'teamMember'"
+            :persistent-more-count="chatRightPanelMode === 'teamMember' ? activeTeamMemberCount : undefined"
             :close-title="t('fileReader.close')"
             :close-left-title="t('fileReader.closeLeft')"
             :close-right-title="t('fileReader.closeRight')"
@@ -1092,6 +1093,7 @@
                 <TeamMemberTileGrid
                   :members="orderedTeamMembers"
                   :avatar-url-map="props.personaAvatarUrlMap"
+                  collapse-finished
                   @select-member="handleTeamMemberOverflowSelect(closePanel, $event)"
                 />
               </div>
@@ -1359,7 +1361,7 @@ import ChatWorkspaceToolbar from "../components/ChatWorkspaceToolbar.vue";
 import WorkspaceConfigCard from "../../shared/components/WorkspaceConfigCard.vue";
 import TeamRecruitMenu from "../components/TeamRecruitMenu.vue";
 import TeamMemberTileGrid from "../components/TeamMemberTileGrid.vue";
-import { teamMemberWorkRank, type TeamMemberTileItem } from "../components/team-member-tile";
+import { isTeamMemberFinished, teamMemberWorkRank, type TeamMemberTileItem } from "../components/team-member-tile";
 import ToolReviewSidebar from "../components/ToolReviewSidebar.vue";
 import ChatHomePanel from "../components/ChatHomePanel.vue";
 import BrowserPreviewPanel from "../components/preview/BrowserPreviewPanel.vue";
@@ -4528,6 +4530,11 @@ const orderedTeamMembers = computed<TeamMemberTileItem[]>(() => {
   );
   return indexed.map((entry) => entry.member);
 });
+
+/** 数字框按钮上的计数只算在役队员：已结束的不计数（与「已结束」折叠分组同一套判定） */
+const activeTeamMemberCount = computed(
+  () => orderedTeamMembers.value.filter((member) => !isTeamMemberFinished(member)).length,
+);
 
 /** 右上角队员菜单选中某人：收起菜单后走既有标签切换链路 */
 function handleTeamMemberOverflowSelect(closePanel: () => void, conversationId: string) {
