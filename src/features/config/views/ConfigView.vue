@@ -7,8 +7,13 @@
       class="hidden md:flex relative h-full min-h-0 w-44 shrink-0 flex-col px-2"
       data-tauri-drag-region
     >
-      <!-- 搜索框放在侧边栏顶部：标题栏中间只留「设置」，这里负责搜索并跳转 -->
-      <div ref="configSearchRootRef" class="relative shrink-0 px-1 pb-1.5 pt-2">
+      <!-- 搜索框放在侧边栏顶部：标题栏中间只留「设置」，这里负责搜索并跳转。
+           macOS 系统交通灯占住顶部标题栏行，搜索框放到交通灯下方，不再横向挤在同一行。 -->
+      <div
+        ref="configSearchRootRef"
+        class="relative shrink-0 px-1 pb-1.5"
+        :class="macWindowChrome ? 'pt-10' : 'pt-2'"
+      >
         <label class="input input-sm flex h-8 w-full items-center gap-2 rounded-field border-none bg-base-200">
           <AppIcon name="search" class="size-4 shrink-0 text-base-content/45" />
           <input
@@ -456,6 +461,7 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { useUnsavedChangesGuard } from "../composables/use-unsaved-changes-guard";
+import { usesMacWindowChrome } from "../../shared/host-platform";
 import SettingsBreadcrumb from "../components/SettingsBreadcrumb.vue";
 import type { SettingsBreadcrumbItem } from "../components/settings-breadcrumb-types";
 import { provideSettingsBreadcrumb } from "../composables/use-settings-breadcrumb";
@@ -536,6 +542,8 @@ const CONFIG_NAV_ITEMS: ConfigNavItem[] = CONFIG_NAV_GROUPS.flatMap((group) => g
 
 // ==================== 侧边栏搜索 ====================
 
+// macOS 使用系统交通灯（覆盖式标题栏），顶部标题栏行留给交通灯，搜索框放到它下面。
+const macWindowChrome = usesMacWindowChrome();
 const configSearchRootRef = ref<HTMLElement | null>(null);
 const configSearchOpen = ref(false);
 
