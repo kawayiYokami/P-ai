@@ -972,8 +972,12 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             } else {
                 format!("dismissed {role}")
             };
+            let note = value_string(value, "note")
+                .filter(|note| !note.trim().is_empty())
+                .map(|note| format!("\n{note}"))
+                .unwrap_or_default();
             Some(format!(
-                "{head}\n该队员已从在队名册请离并停止后续派活，其历史编号永久保留不复用，用户侧历史记录仍可查阅；请继续当前任务或调用 team_info 核对剩余在队队员，如需替补可重新调用 team_recruit。"
+                "{head}\n该队员已从在队名册请离并停止后续派活，其历史编号永久保留不复用，用户侧历史记录仍可查阅；请继续当前任务或调用 team_info 核对剩余在队队员，如需替补可重新调用 team_recruit。{note}"
             ))
         }
         "team_send" => {
@@ -1061,8 +1065,14 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     "{status_note}消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；无需 shell 轮询，也不要在正文重复粘贴整封邮件，继续其他无依赖编排或等待回调即可。{issue_reminder}"
                 )
             };
+            let pending_todo = value_string(value, "pendingTodoText")
+                .map(|text| receipt_inline_text(&text, 400))
+                .filter(|text| !text.is_empty());
+            let pending_segment = pending_todo
+                .map(|text| format!("\n{text}"))
+                .unwrap_or_default();
             Some(format!(
-                "{head}\nno shell wait needed, done/fail auto-notifies and activates you\n{detail}"
+                "{head}\nno shell wait needed, done/fail auto-notifies and activates you\n{detail}{pending_segment}"
             ))
         }
         "submit_discussion" => {

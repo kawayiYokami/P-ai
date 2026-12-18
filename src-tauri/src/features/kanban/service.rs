@@ -593,19 +593,109 @@ pub(crate) fn kanban_apply_upsert(
     leader_conversation_id: &str,
     items: &[KanbanIssueUpsertItem],
 ) -> Result<KanbanUpsertResult, String> {
+    kanban_apply_upsert_with_plan_impl(state, leader_conversation_id, items, None)
+}
+
+/// 同一次写入里同时做议题变更与计划字段绑定：只提交一次、只广播一次。
+pub(crate) fn kanban_apply_upsert_with_plan(
+    state: &AppState,
+    leader_conversation_id: &str,
+    items: &[KanbanIssueUpsertItem],
+    plan_update: Option<(u32, &str)>,
+) -> Result<KanbanUpsertResult, String> {
+    kanban_apply_upsert_with_plan_impl(state, leader_conversation_id, items, plan_update)
+}
+
+fn kanban_apply_upsert_with_plan_impl(
+    state: &AppState,
+    leader_conversation_id: &str,
+    items: &[KanbanIssueUpsertItem],
+    plan_update: Option<(u32, &str)>,
+) -> Result<KanbanUpsertResult, String> {
+    if items.is_empty() && plan_update.is_none() {
+        return Err("kanban upsert 至少要提供一条议题".to_string());
+    }
     let roster = kanban_board_roster(state, leader_conversation_id)?;
     kanban_validate_member_assignees(&roster, items)?;
-    let mut outcome: Option<KanbanUpsertResult> = None;
+    kanban_commit_with(state, leader_conversation_id, |issues, next_number| {
+        let result = if items.is_empty() {
+            KanbanUpsertResult {
+                created: Vec::new(),
+                updated: Vec::new(),
+                warnings: Vec::new(),
+            }
+        } else {
+            kanban_apply_upsert_in(issues, next_number, &roster, items)?
+        };
+        if let Some((number, plan_path)) = plan_update {
+            kanban_set_plan_in(issues, number, plan_path)?;
+        }
+        Ok(result)
+    })
+}
+
+/// 看板写入的唯一出口：读出议题与编号游标 → 在副本上做完全部变更与校验
+/// → 统一按最终状态摘负责人 → 写回 → 广播一次。变更闭包返回 Err 时什么都不写、也不广播。
+fn kanban_commit_with<T>(
+    state: &AppState,
+    leader_conversation_id: &str,
+    mutate: impl FnOnce(&mut Vec<KanbanIssueEntry>, &mut u32) -> Result<T, String>,
+) -> Result<T, String> {
+    let mut outcome: Option<T> = None;
     state_update_conversation_metadata_cached(state, leader_conversation_id, |conversation| {
         let mut issues = conversation.issues.clone();
         let mut next_number = conversation.issue_next_number;
-        let result = kanban_apply_upsert_in(&mut issues, &mut next_number, &roster, items)?;
+        let result = mutate(&mut issues, &mut next_number)?;
+        kanban_enforce_terminal_assignee(&mut issues);
         conversation.issues = issues;
         conversation.issue_next_number = next_number;
         outcome = Some(result);
         Ok(())
     })?;
-    outcome.ok_or_else(|| "写入议题后未能取得结果".to_string())
+    let result = outcome.ok_or_else(|| "写入议题后未能取得结果".to_string())?;
+    kanban_emit_updated(state, leader_conversation_id);
+    Ok(result)
+}
+
+/// 阻塞与已完成都不归任何人办：统一出口按最终状态摘掉负责人。
+/// 历史里残留负责人的旧数据也顺手清掉（不动版本号与更新时间）。
+fn kanban_enforce_terminal_assignee(issues: &mut [KanbanIssueEntry]) {
+    for issue in issues {
+        let status = issue.status.trim();
+        if status != KANBAN_STATUS_BLOCKED && status != KANBAN_STATUS_DONE {
+            continue;
+        }
+        if issue.assignee.kind.trim() == KANBAN_ASSIGNEE_NONE && issue.assignee.member_number.is_none() {
+            continue;
+        }
+        issue.assignee = KanbanAssigneeRef {
+            kind: KANBAN_ASSIGNEE_NONE.to_string(),
+            member_number: None,
+        };
+    }
+}
+
+/// 回执里的待办提醒：看板当前处于待办的议题（编号 + 标题，按编号升序）。
+/// 看板没有待办时返回 None，整段不输出。
+pub(crate) fn kanban_pending_todo_reminder(
+    state: &AppState,
+    leader_conversation_id: &str,
+) -> Option<String> {
+    let (issues, _) = kanban_read_board(state, leader_conversation_id).ok()?;
+    let mut pending = issues
+        .iter()
+        .filter(|issue| issue.status.trim() == KANBAN_STATUS_TODO)
+        .collect::<Vec<_>>();
+    pending.sort_by_key(|issue| issue.number);
+    if pending.is_empty() {
+        return None;
+    }
+    let listed = pending
+        .iter()
+        .map(|issue| format!("#{} {}", issue.number, issue.title.trim()))
+        .collect::<Vec<_>>()
+        .join("；");
+    Some(format!("待办还挂着：{listed}。请及时安排。"))
 }
 
 /// 用户在看板上点「通过」：把待审查推进到已完成。
@@ -618,17 +708,9 @@ fn kanban_apply_approve(
     note: &str,
 ) -> Result<KanbanIssueView, String> {
     let roster = kanban_board_roster(state, leader_conversation_id)?;
-    let mut outcome: Option<KanbanIssueView> = None;
-    state_update_conversation_metadata_cached(state, leader_conversation_id, |conversation| {
-        outcome = Some(kanban_approve_in(
-            &mut conversation.issues,
-            &roster,
-            number,
-            note,
-        )?);
-        Ok(())
-    })?;
-    outcome.ok_or_else(|| format!("议题 #{number} 在通过后读不回来了"))
+    kanban_commit_with(state, leader_conversation_id, |issues, _next_number| {
+        kanban_approve_in(issues, &roster, number, note)
+    })
 }
 
 fn kanban_approve_in(

@@ -258,7 +258,6 @@ pub(crate) fn builtin_kanban_upsert(
     let leader_conversation_id = kanban_leader_conversation_id(app_state, session_id)?;
     let review_numbers = kanban_pending_review_numbers(&args.issues);
     let result = kanban_apply_upsert(app_state, &leader_conversation_id, &args.issues)?;
-    kanban_emit_updated(app_state, &leader_conversation_id);
     // 只回这次的变更：整张看板要看得用 kanban_list。
     let mut lines = Vec::<String>::new();
     let mut unplanned_in_progress = Vec::<u32>::new();

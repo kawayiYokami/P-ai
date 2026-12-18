@@ -17175,24 +17175,28 @@
             "conv-member",
             "查完了",
             &TeamReportPromptKind::Completed(None, false),
+            None,
         );
         let alive_question = team_member_report_hidden_prompt(
             "李工-1",
             "conv-member",
             "卡在这了",
             &TeamReportPromptKind::Question,
+            None,
         );
         let forwarded = team_member_report_hidden_prompt(
             "李工-1",
             "conv-member",
             "查完了",
-            &TeamReportPromptKind::ForwardedStop(None),
+            &TeamReportPromptKind::ForwardedStop(None, false),
+            None,
         );
         let failed = team_member_report_hidden_prompt(
             "李工-1",
             "conv-member",
             "请求失败",
-            &TeamReportPromptKind::Failed(None),
+            &TeamReportPromptKind::Failed(None, false),
+            None,
         );
 
         for alive in [&alive_report, &alive_question] {
@@ -23071,5 +23075,564 @@
             "没有错误时不重复清理或广播"
         );
         assert!(clear_conversation_error_report(&state, "  ").is_err());
+    }
+
+    // ==================== 议题状态自动切换与工具联动 ====================
+
+    /// 读看板某条的（状态、负责人 kind、计划路径、备注）。
+    fn kanban_issue_fields(
+        state: &AppState,
+        leader_id: &str,
+        number: u32,
+    ) -> (String, String, String, String) {
+        let meta = conversation_service_v2()
+            .get_conversation_meta(state, leader_id)
+            .expect("leader meta");
+        let issue = meta
+            .issues
+            .into_iter()
+            .find(|issue| issue.number == number)
+            .expect("issue exists");
+        (
+            issue.status,
+            issue.assignee.kind,
+            issue.plan_path,
+            issue.note,
+        )
+    }
+
+    /// 建一条议题并把它设成指定状态与负责人。
+    fn seed_issue_with_status(
+        state: &AppState,
+        leader_id: &str,
+        title: &str,
+        status: &str,
+        assignee: Option<&str>,
+    ) -> u32 {
+        let issue = seed_kanban_issue(state, leader_id, title);
+        if status != "discussing" || assignee.is_some() {
+            let mut request = kanban_upsert_request(Some(title), Some(issue), Some(status));
+            request.issues[0].assignee = assignee.map(str::to_string);
+            kanban::builtin_kanban_upsert(state, &team_session_id(leader_id), request)
+                .expect("设置议题状态与负责人");
+        }
+        issue
+    }
+
+    #[test]
+    fn team_send_unknown_issue_should_not_fall_back_to_bound_issue() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-ts-unknown-no-fallback");
+        recruit_member(&state, &leader.id, "李工");
+        let issue = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "待开工",
+            "todo",
+            Some("member:李工-1"),
+        );
+        let sent = builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue: 99,
+                role: "李工".to_string(),
+                title: "开工".to_string(),
+                content: "开工".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Keep,
+                plan_path: None,
+            },
+        )
+        .expect("编号不存在仍要发信");
+        let (status, assignee, _, _) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "todo", "显式编号不存在时不得回落改名下议题");
+        assert_eq!(assignee, "member", "名下议题的负责人也不该被动");
+        let note = sent["note"].as_str().unwrap_or_default();
+        assert!(
+            note.contains("99") && note.contains("没有改动任何议题"),
+            "回执要说清没改任何议题：{note}"
+        );
+        let pending = sent["pendingTodoText"].as_str().unwrap_or_default();
+        assert!(
+            pending.contains(&format!("#{issue} 待开工")),
+            "传信成功回执要带上当前待办：{sent}"
+        );
+    }
+
+    #[test]
+    fn team_send_should_push_in_review_issue_back_to_in_progress() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-ts-in-review-rollback");
+        recruit_member(&state, &leader.id, "李工");
+        let issue = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "改鉴权",
+            "in_review",
+            Some("member:李工-1"),
+        );
+        let sent = builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue,
+                role: "李工".to_string(),
+                title: "打回重做".to_string(),
+                content: "这版不行".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Keep,
+                plan_path: None,
+            },
+        )
+        .expect("传信要发出去");
+        let (status, assignee, _, _) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "in_progress", "待审被传信打回要进行中");
+        assert_eq!(assignee, "member");
+        assert_eq!(
+            sent["issueStatusText"],
+            serde_json::json!(format!("议题 #{issue} 已置为「进行中」"))
+        );
+    }
+
+    #[test]
+    fn team_send_fresh_should_reject_member_with_unfinished_issue() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-ts-fresh-reject");
+        recruit_member(&state, &leader.id, "李工");
+        let issue = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "还没收口",
+            "in_progress",
+            Some("member:李工-1"),
+        );
+        let err = builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue: 0,
+                role: "李工".to_string(),
+                title: "开新起点".to_string(),
+                content: "清上下文重来".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Fresh,
+                plan_path: None,
+            },
+        )
+        .expect_err("名下还有未收口议题时 fresh 必须拒绝");
+        assert!(
+            err.contains(&format!("#{issue}")) && err.contains("未收口") && err.contains("in_progress"),
+            "报错要带上议题编号与状态：{err}"
+        );
+        let (status, assignee, _, _) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "in_progress", "被拒绝时议题状态不能变");
+        assert_eq!(assignee, "member");
+    }
+
+    #[test]
+    fn team_send_fresh_plan_should_sync_plan_in_single_write() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-ts-fresh-plan-sync");
+        recruit_member(&state, &leader.id, "李工");
+        let issue = seed_kanban_issue(&state, &leader.id, "执行计划");
+        std::fs::create_dir_all(&state.llm_workspace_path).expect("create workspace");
+        let plan = state.llm_workspace_path.join("team-fresh-plan.md");
+        std::fs::write(&plan, "# 计划\n").expect("write plan");
+        let plan_raw = plan.to_string_lossy().to_string();
+
+        kanban::kanban_emit_count_reset_for(&leader.id);
+        let sent = builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue,
+                role: "李工".to_string(),
+                title: "按计划执行".to_string(),
+                content: "照计划做".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Fresh,
+                plan_path: Some(plan_raw.clone()),
+            },
+        )
+        .expect("fresh 带计划且未绑定在办议题时应放行");
+
+        let (status, assignee, stored_plan, _) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "in_progress");
+        assert_eq!(assignee, "member");
+        assert_eq!(
+            stored_plan,
+            sent["planPath"].as_str().unwrap_or_default(),
+            "议题计划字段要写成解析后的绝对路径，与回执一致"
+        );
+        assert!(
+            std::path::Path::new(&stored_plan).is_absolute(),
+            "计划字段应为绝对路径：{stored_plan}"
+        );
+        assert_eq!(
+            kanban::kanban_emit_count_for(&leader.id),
+            1,
+            "状态与计划同一次写入，只广播一次"
+        );
+    }
+
+    #[test]
+    fn kanban_set_plan_should_move_discussing_issue_to_todo_only() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-kanban-set-plan-auto-todo");
+        let session = team_session_id(&leader.id);
+        let discussing = seed_kanban_issue(&state, &leader.id, "还没定方向");
+        let moving = seed_issue_with_status(&state, &leader.id, "已经在干", "in_progress", None);
+        let plan_raw = std::env::temp_dir()
+            .join("kanban-auto-todo-plan.md")
+            .to_string_lossy()
+            .to_string();
+
+        kanban::kanban_emit_count_reset_for(&leader.id);
+        kanban::builtin_kanban_set_plan(
+            &state,
+            &session,
+            kanban::KanbanSetPlanToolRequest {
+                number: Some(discussing),
+                plan_path: Some(plan_raw.clone()),
+            },
+        )
+        .expect("待议挂计划");
+        kanban::builtin_kanban_set_plan(
+            &state,
+            &session,
+            kanban::KanbanSetPlanToolRequest {
+                number: Some(moving),
+                plan_path: Some(plan_raw),
+            },
+        )
+        .expect("进行中挂计划");
+
+        let (status, _, _, note) = kanban_issue_fields(&state, &leader.id, discussing);
+        assert_eq!(status, "todo", "待议挂计划要自动转待办");
+        assert!(
+            note.contains("已挂计划，自动转为待办"),
+            "理由要自动写进去：{note}"
+        );
+        let (moving_status, _, _, _) = kanban_issue_fields(&state, &leader.id, moving);
+        assert_eq!(moving_status, "in_progress", "其他状态挂计划不改状态");
+        assert_eq!(
+            kanban::kanban_emit_count_for(&leader.id),
+            2,
+            "两次设置计划各广播一次"
+        );
+    }
+
+    #[test]
+    fn kanban_done_should_clear_assignee_and_failed_write_should_not_broadcast() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-kanban-done-clears-assignee");
+        recruit_member(&state, &leader.id, "李工");
+        let issue = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "做完了",
+            "in_progress",
+            Some("member:李工-1"),
+        );
+        let session = team_session_id(&leader.id);
+
+        kanban::kanban_emit_count_reset_for(&leader.id);
+        kanban::builtin_kanban_upsert(
+            &state,
+            &session,
+            kanban_upsert_request(None, Some(issue), Some("done")),
+        )
+        .expect("直接设已完成");
+        let (status, assignee, _, _) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "done");
+        assert_eq!(assignee, "none", "已完成要和用户通过路径一样摘掉负责人");
+        assert_eq!(kanban::kanban_emit_count_for(&leader.id), 1);
+
+        kanban::kanban_emit_count_reset_for(&leader.id);
+        let mut invalid = kanban_upsert_request(None, Some(issue), Some("discussing"));
+        invalid.issues[0].note = None;
+        assert!(
+            kanban::builtin_kanban_upsert(&state, &session, invalid).is_err(),
+            "改状态缺理由必须拒绝"
+        );
+        assert_eq!(
+            kanban::kanban_emit_count_for(&leader.id),
+            0,
+            "校验失败不广播"
+        );
+        let (status, _, _, _) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "done", "失败不改数据");
+    }
+
+    #[test]
+    fn team_stop_fallback_should_roll_back_issue_to_todo_and_remind_pending() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-stop-rollback");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        let issue = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "干到一半",
+            "in_progress",
+            Some("member:李工-1"),
+        );
+        // 队长派过一封信，置上待汇报标记；停下兜底转发才会触发。
+        builtin_team_send_sync(
+            &state,
+            &team_session_id(&leader.id),
+            TeamSendToolArgs {
+                issue,
+                role: "李工".to_string(),
+                title: "把活干了".to_string(),
+                content: "把活干了".to_string(),
+                conversation_id: None,
+                context: TeamSendContext::Keep,
+                plan_path: None,
+            },
+        )
+        .expect("leader send");
+        let pending_issue = seed_issue_with_status(&state, &leader.id, "还等着派", "todo", None);
+        set_conversation_runtime_state_and_emit(
+            &state,
+            &leader.id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark leader busy");
+
+        kanban::kanban_emit_count_reset_for(&leader.id);
+        team_forward_member_stop_report(&state, &member_id, true);
+
+        let (status, assignee, _, note) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "todo", "停下兜底要退回待办");
+        assert_eq!(assignee, "member", "人还在队里，负责人保留");
+        assert!(note.contains("队员中断工作，自动退回待办"), "{note}");
+        assert_eq!(kanban::kanban_emit_count_for(&leader.id), 1, "退回待办要广播");
+
+        let mails = queued_team_mails_for(&state, &leader.id);
+        assert_eq!(mails.len(), 1);
+        let hidden = mails[0]
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("兜底转发挂隐藏提醒");
+        assert!(
+            hidden.contains("已自动退回 `todo`（待办），等你重新安排"),
+            "提醒话术要对齐成已自动退回待办：{hidden}"
+        );
+        assert!(
+            hidden.contains("待办还挂着：") && hidden.contains(&format!("#{pending_issue} 还等着派")),
+            "给队长的提醒要附上当前待办摘要：{hidden}"
+        );
+    }
+
+    #[test]
+    fn team_failure_notice_should_roll_back_issue_to_todo() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-failure-rollback");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        let issue = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "跑失败了",
+            "in_progress",
+            Some("member:李工-1"),
+        );
+        set_conversation_runtime_state_and_emit(
+            &state,
+            &leader.id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark leader busy");
+
+        kanban::kanban_emit_count_reset_for(&leader.id);
+        team_notify_leader_member_failed(&state, &member_id, "模型请求失败");
+
+        let (status, assignee, _, note) = kanban_issue_fields(&state, &leader.id, issue);
+        assert_eq!(status, "todo", "本轮失败要退回待办");
+        assert_eq!(assignee, "member", "负责人保留");
+        assert!(note.contains("队员本轮失败，自动退回待办"), "{note}");
+        assert_eq!(kanban::kanban_emit_count_for(&leader.id), 1);
+
+        let mails = queued_team_mails_for(&state, &leader.id);
+        assert!(!mails.is_empty(), "失败通知要照发");
+        let hidden = mails
+            .iter()
+            .find_map(|message| {
+                message
+                    .provider_meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("hiddenPromptText"))
+                    .and_then(Value::as_str)
+            })
+            .expect("失败通知挂隐藏提醒");
+        assert!(
+            hidden.contains("已自动退回 `todo`（待办），等你重新安排"),
+            "{hidden}"
+        );
+        assert!(
+            hidden.contains("待办还挂着：") && hidden.contains(&format!("#{issue} 跑失败了")),
+            "失败提醒要附带当前待办摘要：{hidden}"
+        );
+    }
+
+    #[test]
+    fn team_dismiss_should_roll_back_in_progress_and_detach_all() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-dismiss-rollback");
+        recruit_member(&state, &leader.id, "李工");
+        recruit_member(&state, &leader.id, "王工");
+        let in_progress = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "李工在干",
+            "in_progress",
+            Some("member:李工-1"),
+        );
+        let in_review = seed_issue_with_status(
+            &state,
+            &leader.id,
+            "王工交差",
+            "in_review",
+            Some("member:王工-2"),
+        );
+        let session = team_session_id(&leader.id);
+        kanban::kanban_emit_count_reset_for(&leader.id);
+
+        let first = test_runtime()
+            .block_on(builtin_team_dismiss_member(
+                &state,
+                &session,
+                TeamDismissMemberToolArgs {
+                    display_name: "李工-1".to_string(),
+                    conversation_id: None,
+                },
+            ))
+            .expect("请离李工");
+        assert_eq!(first["ok"].as_bool(), Some(true));
+        let (status, assignee, _, note) = kanban_issue_fields(&state, &leader.id, in_progress);
+        assert_eq!(status, "todo", "进行中退待办");
+        assert_eq!(assignee, "none", "请离一律摘负责人");
+        assert!(note.contains("自动退回待办并解除指派"), "{note}");
+
+        test_runtime()
+            .block_on(builtin_team_dismiss_member(
+                &state,
+                &session,
+                TeamDismissMemberToolArgs {
+                    display_name: "王工-2".to_string(),
+                    conversation_id: None,
+                },
+            ))
+            .expect("请离王工");
+        let (status, assignee, _, note) = kanban_issue_fields(&state, &leader.id, in_review);
+        assert_eq!(status, "in_review", "待审保持待审");
+        assert_eq!(assignee, "none", "待审也要摘负责人");
+        assert!(note.contains("自动解除指派"), "{note}");
+        assert_eq!(kanban::kanban_emit_count_for(&leader.id), 2);
+    }
+
+    #[test]
+    fn team_report_hidden_reminder_should_carry_pending_todo_summary() {
+        let state = team_test_state();
+        let leader = persist_team_leader(&state, "conversation-team-report-pending-todo");
+        let output = recruit_member(&state, &leader.id, "李工");
+        let member_id = output["conversationId"]
+            .as_str()
+            .expect("member id")
+            .to_string();
+        seed_issue_with_status(
+            &state,
+            &leader.id,
+            "改鉴权",
+            "in_progress",
+            Some("member:李工-1"),
+        );
+        let pending_issue = seed_issue_with_status(&state, &leader.id, "等派活", "todo", None);
+        set_conversation_runtime_state_and_emit(
+            &state,
+            &leader.id,
+            MainSessionState::AssistantStreaming,
+        )
+        .expect("mark leader busy");
+
+        kanban::kanban_emit_count_reset_for(&leader.id);
+        builtin_team_report(
+            &state,
+            &team_session_id(&member_id),
+            TeamReportToolArgs {
+                title: "改完了".to_string(),
+                content: "结论".to_string(),
+                intent: TeamReportIntent::Report,
+            },
+        )
+        .expect("team report");
+        assert_eq!(kanban::kanban_emit_count_for(&leader.id), 1, "自动改状态要广播");
+
+        let mails = queued_team_mails_for(&state, &leader.id);
+        assert_eq!(mails.len(), 1);
+        let hidden = mails[0]
+            .provider_meta
+            .as_ref()
+            .and_then(|meta| meta.get("hiddenPromptText"))
+            .and_then(Value::as_str)
+            .expect("汇报挂隐藏提醒");
+        assert!(
+            hidden.contains(&format!(
+                "待办还挂着：#{pending_issue} 等派活。请及时安排。"
+            )),
+            "给队长的提醒只列真正待办的那条：{hidden}"
+        );
+        let reported = builtin_team_report(
+            &state,
+            &team_session_id(&member_id),
+            TeamReportToolArgs {
+                title: "卡住了".to_string(),
+                content: "缺口径".to_string(),
+                intent: TeamReportIntent::Question,
+            },
+        )
+        .expect("team question");
+        assert!(
+            !reported
+                .to_string()
+                .contains("待办还挂着"),
+            "队员侧回执不列待办清单：{reported}"
+        );
+    }
+
+    #[test]
+    fn team_send_receipt_should_render_pending_todo_text() {
+        let value = serde_json::json!({
+            "displayName": "李工-1",
+            "issueNumber": 0,
+            "context": "keep",
+            "pendingTodoText": "待办还挂着：#12 标题。请及时安排。",
+        });
+        let text = provider_tool_output_from_value("team_send", &value);
+        assert!(
+            text.contains("待办还挂着：#12 标题。请及时安排。"),
+            "传信回执正文要带待办提醒：{text}"
+        );
+
+        let plain = serde_json::json!({
+            "displayName": "李工-1",
+            "issueNumber": 0,
+            "context": "keep",
+        });
+        let plain_text = provider_tool_output_from_value("team_send", &plain);
+        assert!(
+            !plain_text.contains("待办还挂着"),
+            "没有待办时不出这一段：{plain_text}"
+        );
     }
 

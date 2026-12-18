@@ -4,6 +4,36 @@
 
 pub(crate) const KANBAN_UPDATED_EVENT: &str = "easy-call:kanban-updated";
 
+/// 测试里按队长会话分桶数看板广播次数：验证「一次写入只广播一次、失败不广播」。
+/// 按会话分桶，并行测试各用各的 leader id，互不干扰。
+#[cfg(test)]
+static KANBAN_EMIT_COUNTS: std::sync::OnceLock<
+    std::sync::Mutex<std::collections::HashMap<String, usize>>,
+> = std::sync::OnceLock::new();
+
+#[cfg(test)]
+fn kanban_emit_counter() -> &'static std::sync::Mutex<std::collections::HashMap<String, usize>> {
+    KANBAN_EMIT_COUNTS.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+#[cfg(test)]
+pub(crate) fn kanban_emit_count_for(leader_conversation_id: &str) -> usize {
+    kanban_emit_counter()
+        .lock()
+        .expect("emit counter lock")
+        .get(leader_conversation_id)
+        .copied()
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+pub(crate) fn kanban_emit_count_reset_for(leader_conversation_id: &str) {
+    kanban_emit_counter()
+        .lock()
+        .expect("emit counter lock")
+        .remove(leader_conversation_id);
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct KanbanBoardRequest {
@@ -28,6 +58,11 @@ pub(crate) struct KanbanBoardView {
 
 /// 广播看板变更。磁贴与看板页都订阅它，不需要各自轮询。
 fn kanban_emit_updated(state: &AppState, leader_conversation_id: &str) {
+    #[cfg(test)]
+    {
+        let mut counts = kanban_emit_counter().lock().expect("emit counter lock");
+        *counts.entry(leader_conversation_id.to_string()).or_insert(0) += 1;
+    }
     let app_handle = match state.app_handle.lock() {
         Ok(guard) => guard.as_ref().cloned(),
         Err(_) => None,
@@ -85,6 +120,6 @@ pub(crate) fn kanban_approve_issue_inner(
 ) -> Result<KanbanIssueView, String> {
     let conversation_id = kanban_leader_conversation_id(state, &input.conversation_id)?;
     let view = kanban_apply_approve(state, &conversation_id, input.number, &input.note)?;
-    kanban_emit_updated(state, &conversation_id);
+    // 广播由看板写入出口统一发（见 service 里的 kanban_commit_with）。
     Ok(view)
 }

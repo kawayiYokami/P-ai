@@ -55,7 +55,7 @@ pub(crate) fn builtin_kanban_set_plan(
         .ok_or_else(|| "kanban_set_plan 必须提供 planPath：计划只能更新不能清空".to_string())?;
 
     let result = kanban_set_plan(app_state, &leader_conversation_id, number, plan_path)?;
-    kanban_emit_updated(app_state, &leader_conversation_id);
+    // 广播由看板写入出口统一发（见 service 里的 kanban_commit_with）。
 
     Ok(format!("#{} plan set\n{}", result.number, result.plan_path))
 }

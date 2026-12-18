@@ -8,7 +8,7 @@
 // 顺序只用来决定看板里的展示次序，不代表流转规则。
 // 没有「放弃」态：不做了就是阻塞，不必为它单开一格。
 pub(crate) const KANBAN_STATUS_DISCUSSING: &str = "discussing";
-const KANBAN_STATUS_TODO: &str = "todo";
+pub(crate) const KANBAN_STATUS_TODO: &str = "todo";
 pub(crate) const KANBAN_STATUS_IN_PROGRESS: &str = "in_progress";
 pub(crate) const KANBAN_STATUS_IN_REVIEW: &str = "in_review";
 const KANBAN_STATUS_BLOCKED: &str = "blocked";

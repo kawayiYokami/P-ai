@@ -41,15 +41,9 @@ fn kanban_set_plan(
     number: u32,
     plan_path: &str,
 ) -> Result<KanbanSetPlanResult, String> {
-    let mut outcome: Option<KanbanSetPlanResult> = None;
-    state_update_conversation_metadata_cached(state, leader_conversation_id, |conversation| {
-        let mut issues = conversation.issues.clone();
-        let result = kanban_set_plan_in(&mut issues, number, plan_path)?;
-        conversation.issues = issues;
-        outcome = Some(result);
-        Ok(())
-    })?;
-    outcome.ok_or_else(|| format!("议题 #{number} 在设置计划后读不回来了"))
+    kanban_commit_with(state, leader_conversation_id, |issues, _next_number| {
+        kanban_set_plan_in(issues, number, plan_path)
+    })
 }
 
 /// 已挂的直接覆盖：没有卸载动作，所以重复设置是常态，不是错误。
@@ -64,6 +58,11 @@ fn kanban_set_plan_in(
         .find(|issue| issue.number == number)
         .ok_or_else(|| format!("议题 #{number} 不存在"))?;
     issue.plan_path = plan_path;
+    // 待议挂上计划：方向定了、只等派活，自动转待办；其他状态挂计划只是补依据，不动状态。
+    if issue.status.trim() == KANBAN_STATUS_DISCUSSING {
+        issue.status = KANBAN_STATUS_TODO.to_string();
+        issue.note = "已挂计划，自动转为待办".to_string();
+    }
     issue.updated_at = now_utc_rfc3339();
     issue.version += 1;
     Ok(KanbanSetPlanResult {
