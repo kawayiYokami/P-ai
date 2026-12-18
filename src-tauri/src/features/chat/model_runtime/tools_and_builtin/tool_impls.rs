@@ -1883,7 +1883,7 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_info",
-            "查看当前队伍名册与成员运行态（忙/闲/离）。对外显示名为「人格名 #全队编号」，编号从 1 起全队递增、请离后不复用。scope=active 只列在队成员；scope=history 含已请离成员（保留原编号，不会被后来者冒名）。state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），派活前注意避开正忙的队员。同一轮里刚查过名册、中间没派活也没请离，就不必重复查。新成员入队留痕的系统提醒仅作记录，不会唤醒你替用户说话，看到无需回复。",
+            "查看当前队伍名册与成员运行态（忙/闲/离）。对外显示名为「人格名 #全队编号」，编号从 1 起全队递增、请离后不复用。scope=active 只列在队成员；scope=history 含已请离成员（保留原编号，不会被后来者冒名）。state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），正忙的队员也能用 team_send 派活，消息会在他执行完当前工具后插入生效；急着开工的活优先派给空闲队员。同一轮里刚查过名册、中间没派活也没请离，就不必重复查。新成员入队留痕的系统提醒仅作记录，不会唤醒你替用户说话，看到无需回复。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1900,7 +1900,7 @@ impl RuntimeToolMetadata for BuiltinTeamCandidatesTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_candidates",
-            "列出本会话可招募的候选：准备招募前、或想知道有哪些智能体（含外部智能体）能进队时调用。返回按「智能体 / 外部智能体」分组的候选名单，每个附智能体配置里的职责描述；外部智能体没有会话与摘要，只给名字和配置描述。同时列出当前已在队成员的显示名（形如 `worker #1`）。它列的是候选，不是当前名册——查在队成员请用 team_info。无参数。",
+            "列出本会话可招募的候选：招募前先调用它拿候选名单，或想知道有哪些智能体（含外部智能体）能进队时调用。返回按「智能体 / 外部智能体」分组的候选名单，每个附智能体配置里的职责描述；外部智能体没有会话与摘要，只给名字和配置描述。同时列出当前已在队成员的显示名（形如 `worker #1`）。它列的是候选，不是当前名册——查在队成员请用 team_info。无参数。",
             serde_json::json!({
               "type": "object",
               "properties": {},
@@ -1915,7 +1915,7 @@ impl RuntimeToolMetadata for BuiltinTeamRecruitTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_recruit",
-            "为需要持续跟进、多步推进的独立职责新建一个只属于它的队员会话并招募队员，会分配不可回收的全队编号但不会立即激活队员，之后需调用 team_send 派活；一次性、无需看过程的任务优先用 delegate，但需要修改文件且候选是外部智能体时必须用本工具招募为队友，不能委托外部智能体修改文件。同一智能体可招募多名，编号全队递增永不复用，请离后保留原编号不被冒名。队长不能招自己（同一智能体会被拒；若需同一智能体多人协作，应由其他智能体担任队长）。新成员入队留痕不会自动叫醒你替用户回复。role 先按名字或 id 精确匹配：命中就直接招；没命中但名字相近时会返回相近候选名单（附职责首句），此时不会创建任何东西，确认准确名字后重发；连相近候选都没有时，才用 role 作新智能体名现场新建并招入队。新建时最终提示词统一为「You are {role}, {智能体内容}」：内容取 persona，没给 persona 则用预置的通用队员提示词；名字只由 role 提供，persona 不写「你叫什么」，也不做中英文切换。role 已存在时传 persona 会被拒绝，绝不覆盖已有智能体。不确定有谁可招时，先调用 team_candidates 拿候选名单，再从名单里挑名字来招；不查名单直接猜名字是失败用法，只有明确要给队伍补一个名单里没有的全新能力时，才用新名字新建。",
+            "为需要持续跟进、多步推进的独立职责新建一个只属于它的队员会话并招募队员，会分配不可回收的全队编号但不会立即激活队员，之后需调用 team_send 派活；一次性、无需看过程的任务优先用 delegate，但需要修改文件且候选是外部智能体时必须用本工具招募为队友，不能委托外部智能体修改文件。同一智能体可招募多名，编号全队递增永不复用，请离后保留原编号不被冒名。队长不能招自己（同一智能体会被拒；若需同一智能体多人协作，应由其他智能体担任队长）。新成员入队留痕不会自动叫醒你替用户回复。role 先按名字或 id 精确匹配：命中就直接招；没命中但名字相近时会返回相近候选名单（附职责首句），此时不会创建任何东西，确认准确名字后重发；连相近候选都没有时，才用 role 作新智能体名现场新建并招入队。新建时最终提示词统一为「You are {role}, {智能体内容}」：内容取 persona，没给 persona 则用预置的通用队员提示词；名字只由 role 提供，persona 不写「你叫什么」，也不做中英文切换。role 已存在时传 persona 会被拒绝，绝不覆盖已有智能体。招募前先调用 team_candidates 拿候选名单，再从名单里挑名字来招；不查名单直接猜名字是失败用法，只有明确要给队伍补一个名单里没有的全新能力时，才用新名字新建。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1961,7 +1961,7 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
                 "content": { "type": "string", "description": "邮件正文，必填，可长写。界面折叠块内默认收起，点开读全文，细节放这里。正例：\"请先排查 src/auth.rs 并给出迁移方案...\"；反例：\"\"。" },
                 "issue": { "type": "integer", "minimum": 0, "description": "关联议题编号（看板 #N）；无看板场景填 0。正例：12 或 0；反例：-1。" },
                 "conversation_id": { "type": "string", "description": "可选，用 team_info 给出的 conversationId 精确定位；同一智能体多名在队时最稳。正例：\"conv-abc123\"；反例：\"\"。" },
-                "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文：keep=继承原有上下文；fresh=插入全新上下文分界并清空原有上下文、todo 与已加载 MCP 工具。fresh 仅用于按新计划或全新起点重做；队员仍有未收口议题，尤其是待审（in_review）且用户未确认时，不得使用。正例：\"keep\"；反例：\"reset\"。" },
+                "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文：keep=继承原有上下文；fresh=插入全新上下文分界并清空原有上下文、todo 与已加载 MCP 工具。fresh 仅用于按新计划或全新起点重做；队员名下仍有未收口议题（包括待审且用户未确认的）时会被直接拒绝，先收口或改派再用。正例：\"keep\"；反例：\"reset\"。" },
                 "plan_path": { "type": "string", "description": "可选，仅 context=\"fresh\" 时允许传入；必须是目标工作区可读的现有 .md 文件且 ≤512 KiB，不读正文。正例：\".pai/plan/auth.md\"；反例：context=\"keep\" 时传入。" }
               },
               "required": ["role", "title", "content", "issue"],
