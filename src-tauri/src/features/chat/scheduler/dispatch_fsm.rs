@@ -123,6 +123,8 @@ pub(crate) struct DispatchRound {
     pub(crate) batch_agent_id: Option<String>,
     /// 本批的执行结果。true = 真的跑完了一轮助理回复。
     pub(crate) batch_outcome: Result<bool, String>,
+    /// 失败事件是否已由激活阶段直接发出，批次入口收口时不再重复上报。
+    pub(crate) failure_reported: bool,
     /// 状态 3~6 的执行上下文。
     ///
     /// 批次入口（chat 外壳）只跑 1~3，这里为 None；核心执行器路径（chat 的 3~6、
@@ -166,6 +168,7 @@ impl DispatchRound {
             activated_remote_im_sources: Vec::new(),
             batch_agent_id,
             batch_outcome: Ok(false),
+            failure_reported: false,
             core: None,
         }
     }
@@ -208,6 +211,7 @@ impl DispatchRound {
             activated_remote_im_sources: Vec::new(),
             batch_agent_id: None,
             batch_outcome: Ok(false),
+            failure_reported: false,
             core: Some(exec),
         }
     }

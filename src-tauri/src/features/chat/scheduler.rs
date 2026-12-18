@@ -771,8 +771,15 @@ async fn process_conversation_batch(
     events: Vec<ChatPendingEvent>,
 ) -> Result<bool, String> {
     let mut round = DispatchRound::new(state, conversation_id, events);
-    run_dispatch_fsm(&mut round, Some(DispatchState::CheckContinuation)).await?;
-    round.batch_outcome
+    let run_result = run_dispatch_fsm(&mut round, Some(DispatchState::CheckContinuation)).await;
+    let outcome = match run_result {
+        Ok(()) => round.batch_outcome.clone(),
+        Err(err) => Err(err),
+    };
+    if let Err(error) = &outcome {
+        report_dispatch_batch_failure(state, &round, error);
+    }
+    outcome
 }
 
 /// 状态 1：修饰激活词。
@@ -1349,6 +1356,7 @@ fn dispatch_hook_chat_activate_round<'a>(round: &'a mut DispatchRound) -> Dispat
                             }
                             Err(err) => {
                                 // 停止不走 Err：走到这里的续跑失败是真的失败，照常上报。
+                                round.failure_reported = true;
                                 emit_round_failed_event(
                                     state,
                                     conversation_id,
@@ -1376,6 +1384,7 @@ fn dispatch_hook_chat_activate_round<'a>(round: &'a mut DispatchRound) -> Dispat
                 }
                 Err(err) => {
                     // 这里的 Err 只代表真正的失败：停止不再走 Err，worker 正常返回 Ok 收尾。
+                    round.failure_reported = true;
                     emit_round_failed_event(
                         state,
                         conversation_id,

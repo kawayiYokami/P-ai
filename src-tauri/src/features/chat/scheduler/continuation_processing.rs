@@ -263,14 +263,44 @@ fn handle_conversation_stopped(
     trigger_chat_queue_processing(state);
 }
 
+fn report_dispatch_batch_failure(state: &AppState, round: &DispatchRound, error: &str) {
+    if let Err(complete_err) =
+        complete_pending_chat_events_with_error(state, &round.event_ids, error)
+    {
+        runtime_log_error(format!(
+            "[聊天] 调度失败回传待处理事件失败 会话={} 原因={}",
+            round.conversation_id, complete_err
+        ));
+    }
+    if round.failure_reported {
+        return;
+    }
+    let request_id = round.round_request_id.trim();
+    let identity = (!request_id.is_empty()).then_some(request_id);
+    emit_round_failed_event(
+        state,
+        &round.conversation_id,
+        error,
+        identity,
+        identity,
+    );
+}
+
 async fn process_claimed_conversation_batch(
     state: &AppState,
     conversation_id: &str,
     events: Vec<ChatPendingEvent>,
 ) -> Result<(), String> {
     let mut round = DispatchRound::new(state, conversation_id, events);
-    run_dispatch_fsm(&mut round, None).await?;
-    round.batch_outcome.map(|_| ())
+    let run_result = run_dispatch_fsm(&mut round, None).await;
+    let outcome = match run_result {
+        Ok(()) => round.batch_outcome.clone(),
+        Err(err) => Err(err),
+    };
+    if let Err(error) = &outcome {
+        report_dispatch_batch_failure(state, &round, error);
+    }
+    outcome.map(|_| ())
 }
 
 /// 状态 7：续调度检查。
@@ -310,6 +340,12 @@ fn dispatch_hook_chat_check_continuation<'a>(
             ));
         }
         emit_chat_queue_snapshot(state);
+        if !result_ok {
+            if !round.round_chat_key.is_empty() {
+                unregister_inflight_chat_round(state, &round.round_chat_key, &round.round_stop_ids);
+            }
+            return Ok(HookOutcome::End);
+        }
         trigger_pending_guided_queue_processing(state);
 
         // 引导优先：取到引导就回状态 1。认领已把本会话记回占位，随后唤醒一次调度器，
@@ -437,6 +473,9 @@ async fn process_guided_queue_when_idle(
         ));
     }
     emit_chat_queue_snapshot(state);
+    if !guided_result_ok {
+        return guided_round_outcome.map(|_| ());
+    }
     trigger_pending_guided_queue_processing(state);
     if conversation_has_guided_queue_events(state, conversation_id).unwrap_or(false)
         || conversation_has_reminder_queue_events(state, conversation_id).unwrap_or(false)

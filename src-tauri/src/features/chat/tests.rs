@@ -10291,6 +10291,62 @@
     }
 
     #[test]
+    fn failed_claimed_batch_should_report_error_and_stop_before_next_queue_event() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conversation-missing-batch-failure";
+        let first = test_pending_event(conversation_id);
+        let second = test_pending_event(conversation_id);
+        let first_id = first.id.clone();
+        let second_id = second.id.clone();
+        {
+            let mut slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = conversation_slot_mut(&mut slots, conversation_id);
+            slot.state = MainSessionState::Idle;
+            slot.pending_queue.push_back(second);
+        }
+        let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+        state
+            .pending_chat_result_senders
+            .lock()
+            .expect("lock pending senders")
+            .insert(first_id, result_tx);
+
+        let runtime = test_runtime();
+        let err = runtime
+            .block_on(process_claimed_conversation_batch(
+                &state,
+                conversation_id,
+                vec![first],
+            ))
+            .expect_err("missing conversation batch should fail");
+        assert!(err.contains("目标会话不存在"), "错误={err}");
+
+        let delivered = runtime
+            .block_on(result_rx)
+            .expect("待处理事件必须收到失败结果");
+        assert!(delivered.is_err(), "失败批次必须回传错误，不能静默挂起");
+        {
+            let slots = lock_conversation_runtime_slots(&state).expect("lock slots");
+            let slot = slots.get(conversation_id).expect("conversation slot");
+            let pending_ids = slot
+                .pending_queue
+                .iter()
+                .map(|event| event.id.as_str())
+                .collect::<Vec<_>>();
+            assert_eq!(
+                pending_ids,
+                vec![second_id.as_str()],
+                "失败后不得自动认领下一条队列事件"
+            );
+        }
+        let claims = state
+            .conversation_processing_claims
+            .lock()
+            .expect("lock claims");
+        assert!(!claims.contains(conversation_id));
+    }
+
+    #[test]
     fn process_guided_queue_when_idle_should_remove_claimed_guided_event_after_failure() {
         let state = test_chat_runtime_state();
         set_conversation_runtime_state(&state, "conversation-a", MainSessionState::AssistantStreaming)
