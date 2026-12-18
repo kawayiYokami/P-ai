@@ -507,20 +507,20 @@ fn strip_legacy_member_number_prefix(name: &str) -> String {
     tail.to_string()
 }
 
-/// 按人格基名和全队编号拼对外名字：第 1 名起就带编号（`worker #1`）。
+/// 按人格基名和全队编号拼对外名字：第 1 名起就带编号（`worker-1`）。
 /// number=0（未分配的占位/残缺条目）不拼后缀，只有裸人格名。
 fn team_display_name_with_number(base_name: &str, number: u32) -> String {
     let base_name = base_name.trim();
     if number == 0 {
         base_name.to_string()
     } else {
-        format!("{base_name} #{number}")
+        format!("{base_name}-{number}")
     }
 }
 
-/// 落库显示名去掉我们追加过的「 #N」，还原成人格基名。
+/// 落库显示名去掉我们追加过的「 #N」或「-N」，还原成人格基名。
 /// 存量条目的 display_name 是按 per-agent `seq` 写的（如 `worker #1`），
-/// 跟当前全队 `number` 对不上时也不能原样拼，避免 `worker #1 #2` 双编号：
+/// 跟当前全队 `number` 对不上时也不能原样拼，避免 `worker-1 #2` 双编号：
 /// 只要尾部是「 #纯数字」，就剥掉它，显示层会按当前 number 重新拼
 /// （`display_name` 只在招募时写过，只是渲染缓存，用户没法在名册里编辑它）。
 fn team_display_base_name(member: &TeamMemberEntry) -> String {
@@ -537,11 +537,19 @@ fn team_display_base_name(member: &TeamMemberEntry) -> String {
             return base.trim().to_string();
         }
     }
+    if member.number > 0 {
+        let suffix = format!("-{}", member.number);
+        if let Some(base) = stored.strip_suffix(&suffix) {
+            if !base.trim().is_empty() {
+                return base.trim().to_string();
+            }
+        }
+    }
     stored.to_string()
 }
 
 /// 名册条目的对外显示名：全队编号在招募时就定死、永不改变，所以任何一名在队
-/// 队员（含刚被请离的历史条目，按规则读时重拼）都显示 `人格名 #number`。
+/// 队员（含刚被请离的历史条目，按规则读时重拼）都显示 `人格名-number`。
 /// number=0 的占位条目没有编号，只显示裸人格名。只改显示，不回写库。
 fn team_member_display_name(member: &TeamMemberEntry) -> String {
     team_display_name_with_number(&team_display_base_name(member), member.number)

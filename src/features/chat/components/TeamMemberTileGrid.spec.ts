@@ -7,7 +7,7 @@ import { i18n } from "../../../i18n";
 
 /**
  * 磁贴的口径：
- * 有在办议题就写一整句「负责 #3 标题」，没有才显示自己的运行时三态。
+ * 有在办议题就直接写「#3 标题」，没有才显示自己的运行时三态。
  * 议题状态不再单独占一只徽章；队员名从会话绑定的 agent 取，不读会话标题。
  */
 async function render(items: TeamMemberTileItem[]): Promise<string> {
@@ -45,7 +45,7 @@ function member(overrides: Partial<TeamMemberTileItem> = {}): TeamMemberTileItem
 }
 
 describe("TeamMemberTileGrid 状态口径", () => {
-  it("名下有一条在办议题时，写一整句「负责 #编号 标题」", async () => {
+  it("名下有一条在办议题时，直接写「#编号 标题」", async () => {
     const html = visibleHtml(
       await render([
         member({
@@ -54,7 +54,8 @@ describe("TeamMemberTileGrid 状态口径", () => {
         }),
       ]),
     );
-    expect(html).toContain("负责 #3 修复登录超时");
+    expect(html).toContain("#3 修复登录超时");
+    expect(html).not.toContain("负责");
     // 议题状态不再单独占一只徽章：解决中 / 待审这些词不该出现在磁贴上
     expect(html).not.toContain("解决中");
     expect(badgeTexts(html)).toEqual([]);
@@ -64,10 +65,10 @@ describe("TeamMemberTileGrid 状态口径", () => {
     const html = visibleHtml(
       await render([member({ activeIssue: { number: 7, title: "  ", status: "blocked" } })]),
     );
-    expect(html).toContain("负责 #7");
+    expect(html).toContain("#7");
   });
 
-  it("没有议题时不写「负责」，只显示运行时状态：忙碌", async () => {
+  it("没有议题时不写工作内容，只显示运行时状态：忙碌", async () => {
     const html = visibleHtml(await render([member({ memberState: "busy" })]));
     expect(html).not.toContain("负责");
     expect(badgeTexts(html)).toEqual(["忙碌"]);

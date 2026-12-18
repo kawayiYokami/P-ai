@@ -1372,6 +1372,10 @@ export type ChildConversationSummary = {
   };
   /** 他此刻在不在跑：busy / idle / error，只在队员会话上有值 */
   memberState?: string;
+  /** 该会话当前生效模型的模型名 */
+  modelName?: string;
+  /** 该会话自己的待办列表 */
+  currentTodos?: ChatTodoItem[];
   /** 磁贴直显基线：后端持久化的未读、运行态、轮次错误 */
   unreadCount?: number;
   runtimeState?: string;

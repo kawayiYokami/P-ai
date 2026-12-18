@@ -1080,12 +1080,22 @@
             :close-right-title="t('fileReader.closeRight')"
             :close-others-title="t('fileReader.closeOthers')"
             :context-menu-items="rightPanelHeaderContextMenu"
+            :overflow-panel-class="chatRightPanelMode === 'teamMember' ? 'overflow-menu-panel w-80 max-w-[calc(100vw-1rem)]' : undefined"
             @select-tab="handleRightPanelHeaderSelect"
             @close-tab="handleRightPanelHeaderClose"
             @close-tabs-to-left="(key) => handleRightPanelHeaderCloseScoped(key, 'left')"
             @close-tabs-to-right="(key) => handleRightPanelHeaderCloseScoped(key, 'right')"
             @close-other-tabs="(key) => handleRightPanelHeaderCloseScoped(key, 'others')"
           >
+            <template v-if="chatRightPanelMode === 'teamMember'" #overflowContent="{ closePanel }">
+              <div class="px-1">
+                <TeamMemberTileGrid
+                  :members="orderedTeamMembers"
+                  :avatar-url-map="props.personaAvatarUrlMap"
+                  @select-member="handleTeamMemberOverflowSelect(closePanel, $event)"
+                />
+              </div>
+            </template>
             <template v-if="(chatRightPanelMode === 'sideChat' || chatRightPanelMode === 'teamMember') && !activeSideConversationReadOnly" #tabTrailing>
               <!-- 队员栏的加号是招募：点开列出可招募的智能体（队长已排掉），选中即建新队员会话；
                    追问栏的加号仍是新建空白会话，两个面板各管各的 -->
@@ -1348,6 +1358,8 @@ import ChatConversationSidebar from "../components/ChatConversationSidebar.vue";
 import ChatWorkspaceToolbar from "../components/ChatWorkspaceToolbar.vue";
 import WorkspaceConfigCard from "../../shared/components/WorkspaceConfigCard.vue";
 import TeamRecruitMenu from "../components/TeamRecruitMenu.vue";
+import TeamMemberTileGrid from "../components/TeamMemberTileGrid.vue";
+import { teamMemberWorkRank, type TeamMemberTileItem } from "../components/team-member-tile";
 import ToolReviewSidebar from "../components/ToolReviewSidebar.vue";
 import ChatHomePanel from "../components/ChatHomePanel.vue";
 import BrowserPreviewPanel from "../components/preview/BrowserPreviewPanel.vue";
@@ -1562,6 +1574,8 @@ const props = defineProps<{
     activeIssue?: { number: number; title: string; status: string };
     /** 运行时三态：busy / idle / error */
     memberState?: string;
+    modelName?: string;
+    currentTodos?: ChatTodoItem[];
   }>;
   /** 队员磁贴的头像来源：按 agentId 查，不在这里按人格名反查 */
   teamMemberAvatarUrlMap?: Record<string, string>;
@@ -4485,7 +4499,7 @@ function selectMonitorPanelTab(key: string) {
 }
 
 /** 首页队员状态表：字段由宿主容器从队员会话派生，这里只做空值与类型收敛 */
-const teamMembers = computed(() =>
+const teamMembers = computed<TeamMemberTileItem[]>(() =>
   (Array.isArray(props.teamMembers) ? props.teamMembers : [])
     .map((member) => ({
       conversationId: String(member?.conversationId || "").trim(),
@@ -4499,9 +4513,27 @@ const teamMembers = computed(() =>
       runtimeState: String(member?.runtimeState || "").trim(),
       activeIssue: member?.activeIssue,
       memberState: String(member?.memberState || "").trim(),
+      modelName: String(member?.modelName || "").trim(),
+      currentTodos: Array.isArray(member?.currentTodos) ? member.currentTodos : [],
     }))
     .filter((member) => member.conversationId),
 );
+
+/** 队员栏右上角菜单与左下角队员入口共用同一套排序口径 */
+const orderedTeamMembers = computed<TeamMemberTileItem[]>(() => {
+  const indexed = teamMembers.value.map((member, index) => ({ member, index }));
+  indexed.sort((a, b) =>
+    teamMemberWorkRank(a.member) - teamMemberWorkRank(b.member)
+    || a.index - b.index,
+  );
+  return indexed.map((entry) => entry.member);
+});
+
+/** 右上角队员菜单选中某人：收起菜单后走既有标签切换链路 */
+function handleTeamMemberOverflowSelect(closePanel: () => void, conversationId: string) {
+  closePanel();
+  handleRightPanelHeaderSelect(conversationId);
+}
 
 /** 主页「工作目录」入口卡：切到阅读器面板并展开工作区目录树 */
 async function openHomeWorkspaceDirectory() {

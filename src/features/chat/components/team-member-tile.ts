@@ -1,3 +1,4 @@
+import type { ChatTodoItem } from "../../../types/app";
 import { conversationRuntimeBusy } from "../utils/conversation-item-display";
 
 /**
@@ -28,6 +29,10 @@ export type TeamMemberTileItem = {
    * 与议题状态是两个维度，磁贴只在没有在办议题时显示它。
    */
   memberState?: string;
+  /** 该会话当前生效模型名（悬停详情用） */
+  modelName?: string;
+  /** 该会话自己的待办列表（悬停详情用） */
+  currentTodos?: ChatTodoItem[];
   /** 以下三项只喂标题降级链，磁贴自己不显示 */
   summaryTitle?: string;
   updatedAt?: string;

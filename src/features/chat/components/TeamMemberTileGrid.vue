@@ -5,16 +5,21 @@
   -->
   <div class="team-member-tile-block">
     <div class="team-member-tile-grid">
-      <div
+      <HoverTip
         v-for="member in members"
         :key="memberId(member)"
-        class="flex h-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-field py-1.5 transition-colors hover:bg-base-200/60 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50"
-        role="button"
-        tabindex="0"
-        @click="selectMember(member)"
-        @keydown.enter.prevent="selectMember(member)"
-        @keydown.space.prevent="selectMember(member)"
+        :text="memberHoverText(member)"
+        class="w-full min-w-0"
       >
+        <div
+          data-team-member-row
+          class="flex h-full w-full min-w-0 cursor-pointer items-center gap-2 overflow-hidden rounded-field py-1.5 transition-colors hover:bg-base-300/85 focus-visible:bg-base-300/85 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50 active:scale-[0.99]"
+          role="button"
+          tabindex="0"
+          @click="selectMember(member)"
+          @keydown.enter.prevent="selectMember(member)"
+          @keydown.space.prevent="selectMember(member)"
+        >
         <!--
           头像三级兜底：有缓存头像用图，无人格头像时用名字首字，两者都没有才退回图标。
           首字规则与招募区 agentInitials 一致（英文取前两位大写、中文取首字）。
@@ -89,7 +94,8 @@
           class="shrink-0 text-base-content/60"
           :label="t('chat.teamMember.busy')"
         />
-      </div>
+        </div>
+      </HoverTip>
     </div>
   </div>
 </template>
@@ -98,6 +104,7 @@
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
+import HoverTip from "../../shared/components/HoverTip.vue";
 import { conversationRuntimeBusy } from "../utils/conversation-item-display";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import type { TeamMemberActiveIssue, TeamMemberTileItem } from "./team-member-tile";
@@ -230,6 +237,36 @@ function memberStateChip(member: TeamMemberTileItem): string {
 
 function memberStateLabel(member: TeamMemberTileItem): string {
   return t(`chat.teamMember.state.${memberState(member)}`);
+}
+
+/** 模型只展示最后一段模型名；后端没下发就整行省略 */
+function shortModelName(member: TeamMemberTileItem): string {
+  const raw = String(member.modelName || "").trim();
+  if (!raw) return "";
+  const tail = raw.split("/").pop()?.trim() || raw;
+  return tail;
+}
+
+/**
+ * 悬停详情：只拼当前拿得到的字段——模型、会话自己的待办。
+ * 没有的字段不占行，不在这里显示「暂无」。
+ */
+function memberHoverText(member: TeamMemberTileItem): string {
+  const lines: string[] = [];
+  const model = shortModelName(member);
+  if (model) lines.push(`模型：${model}`);
+  const todos = Array.isArray(member.currentTodos) ? member.currentTodos : [];
+  if (todos.length > 0) {
+    const done = todos.filter((item) => item.status === "completed").length;
+    lines.push(`待办 ${done}/${todos.length}`);
+    for (const item of todos) {
+      const content = String(item.content || "").trim();
+      if (!content) continue;
+      const mark = item.status === "completed" ? "✓" : item.status === "in_progress" ? "…" : "·";
+      lines.push(`${mark} ${content}`);
+    }
+  }
+  return lines.join("\n");
 }
 </script>
 

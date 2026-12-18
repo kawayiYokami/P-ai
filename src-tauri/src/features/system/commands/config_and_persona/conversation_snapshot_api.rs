@@ -137,6 +137,12 @@ pub(crate) struct ChildConversationSummary {
     /// 只在队员会话上有值；磁贴在名下没有在办议题时显示它。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     member_state: Option<String>,
+    /// 该会话当前生效模型的模型名（会话 meta 的模型配置解析而来）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model_name: Option<String>,
+    /// 该会话自己的待办列表，直接取会话 meta 里的 current_todos。
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    current_todos: Vec<ConversationTodoItem>,
     /// 磁贴直显基线：未读数、运行态、轮次错误，后端持久化，前端打开即清零。
     #[serde(default)]
     unread_count: usize,
@@ -655,6 +661,7 @@ pub(crate) fn build_child_conversation_summaries(
     conversation_meta: &ConversationMetaView,
     kanban: &mut crate::kanban::KanbanSession,
 ) -> Vec<ChildConversationSummary> {
+    let app_config = state_read_config_cached(state).ok();
     conversation_meta
         .child_conversation_ids
         .iter()
@@ -691,6 +698,15 @@ pub(crate) fn build_child_conversation_summaries(
             let read_only = conversation_meta.conversation_kind.trim()
                 == CONVERSATION_KIND_REMOTE_IM_CONTACT
                 && membership.is_none();
+            let model_name = app_config.as_ref().and_then(|config| {
+                let api_id = resolve_effective_conversation_model(state, config, &child.id)?;
+                let api = config
+                    .api_configs
+                    .iter()
+                    .find(|api| api.id.trim() == api_id.trim())?;
+                let model = api.model.trim();
+                (!model.is_empty()).then(|| model.to_string())
+            });
             ChildConversationSummary {
                 conversation_id: child.id.clone(),
                 title: child.title.clone(),
@@ -702,6 +718,8 @@ pub(crate) fn build_child_conversation_summaries(
                 team_name,
                 active_issue,
                 member_state,
+                model_name,
+                current_todos: child.current_todos.clone(),
                 unread_count: child.unread_count,
                 runtime_state: unarchived_conversation_runtime_state(state, &child.id),
                 last_error: child.last_error.clone(),

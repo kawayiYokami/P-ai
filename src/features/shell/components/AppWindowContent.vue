@@ -988,6 +988,8 @@ function buildSideConversationTab(conversation: ChildConversationSummary) {
     // 没有时退回后者。两个都由后端算好，这里不做角色名匹配。
     activeIssue: conversation.activeIssue,
     memberState: String(conversation.memberState || "").trim(),
+    modelName: String(conversation.modelName || "").trim(),
+    currentTodos: Array.isArray(conversation.currentTodos) ? conversation.currentTodos : [],
     // 忙碌态转圈只看会话调度：运行态在跑就转，其余一律不转。
     // 不用 memberState——那份是父概览快照里的值，子会话（追问与队员同属 side_chat）
     // 不进概览广播，跑完了它也不会回落，转圈会一直挂着。
@@ -1062,6 +1064,8 @@ const teamMemberStatusItems = computed(() => {
       // 在办议题与运行时三态：有议题时磁贴显示议题状态，没有才显示后者
       activeIssue: tab.activeIssue,
       memberState: String(tab.memberState || "").trim(),
+      modelName: String(tab.modelName || "").trim(),
+      currentTodos: tab.currentTodos || [],
     }));
   }
   // 远程私聊队长：名册随联系人会话摘要下发，没有会话级状态字段

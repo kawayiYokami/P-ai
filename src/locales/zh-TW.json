@@ -2225,7 +2225,7 @@
       "recruitEmpty": "沒有可招募的智能體",
       "recruitBusy": "正在招募",
       "recruitFailedGeneric": "招募沒有完成，請再試一次",
-      "workingOn": "負責 {issue}",
+      "workingOn": "{issue}",
       "state": {
         "busy": "忙碌",
         "idle": "空閒",

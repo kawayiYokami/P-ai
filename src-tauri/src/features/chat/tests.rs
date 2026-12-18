@@ -15418,7 +15418,7 @@
         let leader = persist_team_leader(&state, "conversation-team-leader");
         let output = recruit_member(&state, &leader.id, "李工");
         assert_eq!(output["role"].as_str(), Some("李工"));
-        assert_eq!(output["displayName"].as_str(), Some("李工 #1"));
+        assert_eq!(output["displayName"].as_str(), Some("李工-1"));
         assert_eq!(output["agentId"].as_str(), Some("agent-li"));
         let member_id = output["conversationId"].as_str().expect("member id").to_string();
 
@@ -15429,7 +15429,7 @@
         assert_eq!(leader_meta.team.next_number, 2);
         let entry = &leader_meta.team.members[0];
         assert_eq!(entry.number, 1, "全队编号从 1 起");
-        assert_eq!(entry.display_name, "李工 #1");
+        assert_eq!(entry.display_name, "李工-1");
         assert_eq!(entry.agent_id, "agent-li");
         assert_eq!(entry.name, "李工");
         assert_eq!(entry.status, TEAM_MEMBER_STATUS_ACTIVE);
@@ -15511,13 +15511,9 @@
             .iter()
             .map(|m| m["displayName"].as_str().unwrap_or_default().to_string())
             .collect::<Vec<_>>();
-        assert!(
-            rendered.iter().all(|name| name.matches('#').count() == 1),
-            "每人只带一个编号：{rendered:?}"
-        );
         assert_eq!(
-            rendered[1],
-            "worker #2",
+            rendered,
+            vec!["worker-1", "worker-2"],
             "存量条目按全队 number 重拼，不再留旧后缀"
         );
         // 库里原值不动，不回写。
@@ -15540,11 +15536,11 @@
         let leader = persist_team_leader(&state, "conversation-team-duplicate");
 
         let first = recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(first["displayName"].as_str(), Some("worker #1"), "外部智能体首个也带编号");
+        assert_eq!(first["displayName"].as_str(), Some("worker-1"), "外部智能体首个也带编号");
         let second = recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(second["displayName"].as_str(), Some("worker #2"));
+        assert_eq!(second["displayName"].as_str(), Some("worker-2"));
         let third = recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(third["displayName"].as_str(), Some("worker #3"));
+        assert_eq!(third["displayName"].as_str(), Some("worker-3"));
 
         let leader_meta = conversation_service_v2()
             .get_conversation_meta(&state, &leader.id)
@@ -15566,7 +15562,7 @@
                 .iter()
                 .map(|member| member.display_name.as_str())
                 .collect::<Vec<_>>(),
-            vec!["worker #1", "worker #2", "worker #3"]
+            vec!["worker-1", "worker-2", "worker-3"]
         );
         assert_eq!(
             entries.iter().map(|member| member.number).collect::<Vec<_>>(),
@@ -15586,7 +15582,7 @@
                 },
             ))
             .expect("按人格 id 再招一名");
-        assert_eq!(by_id["displayName"].as_str(), Some("worker #4"));
+        assert_eq!(by_id["displayName"].as_str(), Some("worker-4"));
     }
 
     #[test]
@@ -15595,7 +15591,7 @@
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-builtin-dup");
         let first = recruit_member(&state, &leader.id, "李工");
-        assert_eq!(first["displayName"].as_str(), Some("李工 #1"));
+        assert_eq!(first["displayName"].as_str(), Some("李工-1"));
         let first_id = first["conversationId"].as_str().expect("first id").to_string();
 
         let second = test_runtime()
@@ -15609,7 +15605,7 @@
                 },
             ))
             .expect("内置人格招第二名应放行");
-        assert_eq!(second["displayName"].as_str(), Some("李工 #2"));
+        assert_eq!(second["displayName"].as_str(), Some("李工-2"));
 
         // 改成按人格 id 指同一个内置人格，同样放行。
         let by_id = test_runtime()
@@ -15623,7 +15619,7 @@
                 },
             ))
             .expect("按人格 id 招内置人格第三名应放行");
-        assert_eq!(by_id["displayName"].as_str(), Some("李工 #3"));
+        assert_eq!(by_id["displayName"].as_str(), Some("李工-3"));
 
         let meta = conversation_service_v2()
             .get_conversation_meta(&state, &leader.id)
@@ -15680,7 +15676,7 @@
         }
         assert!(view["inRoster"].as_array().expect("roster").is_empty());
 
-        // 招一名李工后显示名是「李工 #1」：与候选名不同，同人格仍可再招，不能按人格名误删。
+        // 招一名李工后显示名是「李工-1」：与候选名不同，同人格仍可再招，不能按人格名误删。
         recruit_member(&state, &leader.id, "李工");
         let view =
             builtin_team_candidates(&state, &team_session_id(&leader.id)).expect("candidates");
@@ -15692,7 +15688,7 @@
                 .any(|item| item["name"] == json!("李工")),
             "同人格可招多名，显示名对照不应把它判成已入队：{view}"
         );
-        assert_eq!(view["inRoster"], json!(["李工 #1"]));
+        assert_eq!(view["inRoster"], json!(["李工-1"]));
 
         // 无编号的占位显示名与候选同名时，才说明它已在队，候选列表不再重复列出。
         state_update_conversation_metadata_cached(&state, &leader.id, |conversation| {
@@ -15730,10 +15726,10 @@
         let state = team_test_state();
         let leader = persist_team_leader(&state, "conversation-team-ext-dup");
         let first = recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(first["displayName"].as_str(), Some("worker #1"));
+        assert_eq!(first["displayName"].as_str(), Some("worker-1"));
 
         let second = recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(second["displayName"].as_str(), Some("worker #2"));
+        assert_eq!(second["displayName"].as_str(), Some("worker-2"));
         assert_eq!(second["agentId"].as_str(), Some("agent-ext"));
         let second_id = second["conversationId"]
             .as_str()
@@ -15750,7 +15746,7 @@
             .find(|member| member.conversation_id.trim() == second_id)
             .expect("第二名外部智能体名册条目");
         assert_eq!(entry.number, 2, "全队编号继续递增");
-        assert_eq!(entry.display_name, "worker #2");
+        assert_eq!(entry.display_name, "worker-2");
         assert_eq!(entry.status.trim(), TEAM_MEMBER_STATUS_ACTIVE);
     }
 
@@ -15761,8 +15757,8 @@
         let first = recruit_member(&state, &leader.id, "agent-ext");
         let second = recruit_member(&state, &leader.id, "agent-ext");
         recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(first["displayName"].as_str(), Some("worker #1"));
-        assert_eq!(second["displayName"].as_str(), Some("worker #2"));
+        assert_eq!(first["displayName"].as_str(), Some("worker-1"));
+        assert_eq!(second["displayName"].as_str(), Some("worker-2"));
         let second_id = second["conversationId"].as_str().expect("second id").to_string();
 
         // 请离中间的 2 号：下一个不补空号，继续往上排。
@@ -15779,11 +15775,11 @@
         })
         .expect("dismiss number 2");
         let next = recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(next["displayName"].as_str(), Some("worker #4"), "不补空号");
+        assert_eq!(next["displayName"].as_str(), Some("worker-4"), "不补空号");
         let next_number: u32 = next["displayName"]
             .as_str()
             .expect("displayName")
-            .rsplit('#')
+            .rsplit('-')
             .next()
             .expect("suffix")
             .parse()
@@ -15804,7 +15800,7 @@
         let after_all = recruit_member(&state, &leader.id, "agent-ext");
         assert_eq!(
             after_all["displayName"].as_str(),
-            Some("worker #5"),
+            Some("worker-5"),
             "全离队后重新招募继续往上排"
         );
 
@@ -15851,7 +15847,7 @@
         .expect("team info legacy entry");
         assert_eq!(
             info["members"][0]["displayName"].as_str(),
-            Some("worker #1"),
+            Some("worker-1"),
             "存量条目按全队编号显示"
         );
         assert_eq!(info["members"][0]["number"].as_u64(), Some(1));
@@ -15859,7 +15855,7 @@
 
         // 旧条目按第 1 个算：再招同一智能体，新的是 #2，而不是和它撞成两个裸名。
         let second = recruit_member(&state, &leader.id, "agent-ext");
-        assert_eq!(second["displayName"].as_str(), Some("worker #2"));
+        assert_eq!(second["displayName"].as_str(), Some("worker-2"));
         let leader_meta = conversation_service_v2()
             .get_conversation_meta(&state, &leader.id)
             .expect("leader meta");
@@ -15884,7 +15880,7 @@
             &state,
             &team_session_id(&leader.id),
             TeamSendToolArgs {
-                role: "worker #2".to_string(),
+                role: "worker-2".to_string(),
                 title: "去查 A".to_string(),
                 content: "去查 A".to_string(),
                 issue,
@@ -15895,7 +15891,7 @@
         )
         .expect("send to numbered member");
         assert_eq!(sent["conversationId"].as_str(), Some(second_id.as_str()));
-        assert_eq!(sent["displayName"].as_str(), Some("worker #2"));
+        assert_eq!(sent["displayName"].as_str(), Some("worker-2"));
         assert_eq!(sent["agentId"].as_str(), Some("agent-ext"));
 
         // 裸人格名有两名在队队员：判歧义并回候选，不投递。
@@ -15934,7 +15930,7 @@
         )
         .expect("裸编号应定位到 2 号队员");
         assert_eq!(bare["conversationId"].as_str(), Some(second_id.as_str()));
-        assert_eq!(bare["displayName"].as_str(), Some("worker #2"));
+        assert_eq!(bare["displayName"].as_str(), Some("worker-2"));
 
         // 编号不在队里时必须拒绝，不静默挑人、不退回按名字猜。
         let missing_number = builtin_team_send_sync(
@@ -15954,7 +15950,7 @@
         assert!(missing_number.contains("99 号队员不在当前在队名册中"), "{missing_number}");
 
         // team_read 走同一个解析器。
-        let read = team_read_output(&state, &leader.id, Some("worker #2"), None, None)
+        let read = team_read_output(&state, &leader.id, Some("worker-2"), None, None)
             .expect("team read numbered member");
         assert_eq!(read["conversationId"].as_str(), Some(second_id.as_str()));
         let read_err = team_read_output(&state, &leader.id, Some("worker"), None, None)
@@ -15985,8 +15981,8 @@
         )
         .expect("team info");
         let members = info["members"].as_array().expect("members");
-        assert_eq!(members[0]["displayName"].as_str(), Some("worker #1"));
-        assert_eq!(members[1]["displayName"].as_str(), Some("worker #2"));
+        assert_eq!(members[0]["displayName"].as_str(), Some("worker-1"));
+        assert_eq!(members[1]["displayName"].as_str(), Some("worker-2"));
         assert_eq!(members[1]["agentId"].as_str(), Some("agent-ext"));
         assert_eq!(members[1]["number"].as_u64(), Some(2));
     }
@@ -16018,10 +16014,10 @@
         let members = info["members"].as_array().expect("members");
         assert_eq!(
             members[1]["displayName"].as_str(),
-            Some("worker #2"),
+            Some("worker-2"),
             "已发出的多实例编号不因人格删除退回裸名"
         );
-        assert_eq!(members[0]["displayName"].as_str(), Some("worker #1"));
+        assert_eq!(members[0]["displayName"].as_str(), Some("worker-1"));
     }
 
     #[test]
@@ -16036,7 +16032,7 @@
         let active = team_member_number_roles(&state, &leader.id, false).expect("kanban roster");
         assert_eq!(
             active,
-            vec![(1, "worker #1".to_string()), (2, "worker #2".to_string())],
+            vec![(1, "worker-1".to_string()), (2, "worker-2".to_string())],
             "名册回传的必须是实例显示名，裸名在多个实例之间无法区分"
         );
     }
@@ -16071,11 +16067,11 @@
         let meta = message.provider_meta.as_ref().expect("provider meta");
         assert_eq!(
             meta.get("teamName").and_then(Value::as_str),
-            Some("worker #2"),
+            Some("worker-2"),
             "汇报署名要能分辨同一智能体的第几个实例"
         );
         assert!(
-            message_text_content(message).contains("发件人：worker #2"),
+            message_text_content(message).contains("发件人：worker-2"),
             "折叠体正文也要带署名：{}",
             message_text_content(message)
         );
@@ -16106,11 +16102,11 @@
             .and_then(Value::as_str)
             .unwrap_or_default();
         assert!(
-            title.starts_with("队员「worker #2」请求失败："),
+            title.starts_with("队员「worker-2」请求失败："),
             "失败通知也要能分辨实例：{title}"
         );
         assert!(
-            message_text_content(message).contains("发件人：worker #2"),
+            message_text_content(message).contains("发件人：worker-2"),
             "失败通知的折叠体正文也要带署名：{}",
             message_text_content(message)
         );
@@ -16122,7 +16118,7 @@
             .expect("失败通知也要挂队员汇报隐藏提醒");
         assert!(
             hidden.contains(&format!(
-                "队员 worker #2（{member_id}）的请求已经失败，该队员已停止工作。标题是「{title}」"
+                "队员 worker-2（{member_id}）的请求已经失败，该队员已停止工作。标题是「{title}」"
             )),
             "失败通知的隐藏提醒首行要写清是谁、失败了、已停止工作：{hidden}"
         );
@@ -16492,7 +16488,7 @@
             format!("You are 发布观察员, {}", TEAM_DEFAULT_PERSONA_MD.trim()),
             "缺省提示词必须来自资源文件，并在落盘前拼上名字"
         );
-        assert_eq!(output["displayName"].as_str(), Some("发布观察员 #1"));
+        assert_eq!(output["displayName"].as_str(), Some("发布观察员-1"));
     }
 
     #[test]
@@ -16867,7 +16863,7 @@
         assert_eq!(closed.len(), 1, "失效队员要能被看见");
         assert_eq!(
             closed[0]["role"].as_str(),
-            Some("李工 #1"),
+            Some("李工-1"),
             "收口名单同样带全队编号，原来是几号还是几号"
         );
 
@@ -16935,7 +16931,7 @@
         )
         .expect("team info legacy name");
         assert_eq!(info["members"][0]["role"].as_str(), Some("欧科塔维亚"));
-        assert_eq!(info["members"][0]["displayName"].as_str(), Some("欧科塔维亚 #1"));
+        assert_eq!(info["members"][0]["displayName"].as_str(), Some("欧科塔维亚-1"));
         let leader_meta = conversation_service_v2()
             .get_conversation_meta(&state, &leader.id)
             .expect("leader meta");
@@ -17150,7 +17146,7 @@
             assert!(text.contains("结论 A"), "队员原文要原样保留：{text}");
             let meta = message.provider_meta.as_ref().expect("provider meta");
             let expected_hidden = format!(
-                "[系统提醒] 队员 李工 #1（{member_id}）刚发来汇报，标题是「查完了」。这个队员已经完成工作 / 交回了阶段结论，但它仍在队内、没有退出，随时可以继续用 `team_send` 给它派活。\n\
+                "[系统提醒] 队员 李工-1（{member_id}）刚发来汇报，标题是「查完了」。这个队员已经完成工作 / 交回了阶段结论，但它仍在队内、没有退出，随时可以继续用 `team_send` 给它派活。\n\
                  他在等你处理这一步，不是给你参考。\n\
                  请先用 `update_todo` 把所有还没回应的队员消息建成清单，一条消息一项，逐个回应、回应完逐项勾掉，不要几条合并成一句概括就算回应完了；再看用户此刻的话，用户的问题若与清单里某条相关，合并协调处理。\n\
                  该队员未绑定议题，没有议题状态需要更新。\n\
@@ -17175,25 +17171,25 @@
         // 还在队内的明说可以继续 `team_send` 派活；已停止（自动转发 / 请求失败）
         // 必须先讲清它不会再自己继续，下一步由队长决定。
         let alive_report = team_member_report_hidden_prompt(
-            "李工 #1",
+            "李工-1",
             "conv-member",
             "查完了",
             &TeamReportPromptKind::Completed(None, false),
         );
         let alive_question = team_member_report_hidden_prompt(
-            "李工 #1",
+            "李工-1",
             "conv-member",
             "卡在这了",
             &TeamReportPromptKind::Question,
         );
         let forwarded = team_member_report_hidden_prompt(
-            "李工 #1",
+            "李工-1",
             "conv-member",
             "查完了",
             &TeamReportPromptKind::ForwardedStop(None),
         );
         let failed = team_member_report_hidden_prompt(
-            "李工 #1",
+            "李工-1",
             "conv-member",
             "请求失败",
             &TeamReportPromptKind::Failed(None),
@@ -17215,7 +17211,7 @@
             );
         }
         assert!(
-            forwarded.contains("本消息是队员 李工 #1（conv-member）的自动转发，该队员已停止工作。"),
+            forwarded.contains("本消息是队员 李工-1（conv-member）的自动转发，该队员已停止工作。"),
             "停下兜底转发首行必须显式写明自动转发与已停止工作：{forwarded}"
         );
         for stopped in [&forwarded, &failed] {
@@ -17237,7 +17233,7 @@
             );
         }
         assert!(
-            failed.contains("队员 李工 #1（conv-member）的请求已经失败，该队员已停止工作。"),
+            failed.contains("队员 李工-1（conv-member）的请求已经失败，该队员已停止工作。"),
             "失败通知要写明请求失败且队员已停止工作：{failed}"
         );
         // 没绑议题时把话说全，不拼空编号：三档共用同一段格式化，这条对三档一起生效。
@@ -17266,7 +17262,7 @@
         let issue = seed_kanban_issue(state, leader_id, title);
         let mut assign =
             kanban_upsert_request(Some(title), Some(issue), Some("in_progress"));
-        assign.issues[0].assignee = Some("member:李工 #1".to_string());
+        assign.issues[0].assignee = Some("member:李工-1".to_string());
         kanban::builtin_kanban_upsert(state, &team_session_id(leader_id), assign)
             .expect("把议题指派给队员");
         issue
@@ -19035,7 +19031,7 @@
                         .collect()
                 })
                 .unwrap_or_default();
-            if history_texts.iter().any(|t| t.contains("王工 #1 加入了队伍")) {
+            if history_texts.iter().any(|t| t.contains("王工-1 加入了队伍")) {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
@@ -19048,14 +19044,14 @@
             leader_after
                 .messages
                 .iter()
-                .any(|m| message_text_content(m).contains("王工 #1 加入了队伍")),
+                .any(|m| message_text_content(m).contains("王工-1 加入了队伍")),
             "招募后提醒必须落进队长历史"
         );
         assert!(
             leader_after
                 .messages
                 .iter()
-                .filter(|m| message_text_content(m).contains("王工 #1 加入了队伍"))
+                .filter(|m| message_text_content(m).contains("王工-1 加入了队伍"))
                 .count()
                 >= 1
         );
@@ -19360,7 +19356,7 @@
             .and_then(Value::as_str)
             .unwrap_or_default();
         assert!(
-            title.starts_with("队员「李工 #1」请求失败："),
+            title.starts_with("队员「李工-1」请求失败："),
             "标题要一句话说清哪个队员、什么错：{title}"
         );
         assert!(title.contains("429"), "标题要带上错误摘要：{title}");
@@ -19602,7 +19598,7 @@
             .expect("兜底转发也要挂队员汇报隐藏提醒");
         assert!(
             hidden.contains(&format!(
-                "本消息是队员 李工 #1（{member_id}）的自动转发，该队员已停止工作。标题是「三条回归都跑完了，结论是没问题。」"
+                "本消息是队员 李工-1（{member_id}）的自动转发，该队员已停止工作。标题是「三条回归都跑完了，结论是没问题。」"
             )),
             "兜底转发的隐藏提醒首行要明说这是自动转发、队员已停止工作：{hidden}"
         );
@@ -22524,7 +22520,7 @@
             ("team_info", json!({"ok": true, "scope": "active", "activeMemberCount": 1, "members": [{"role": "r", "duty": "d", "status": "active", "conversationId": "c", "recruitedAt": "t", "dismissedAt": null, "worktreePath": "", "workBranch": "", "state": "idle"}], "hasActiveMember": true})),
             ("team_candidates", json!({"internal": [{"name": "worker", "duty": "改前端组件"}], "external": [{"name": "小码", "duty": "外部执行"}], "inRoster": ["worker #1"]})),
             ("team_recruit", json!({"ok": true, "role": "r", "duty": "d", "conversationId": "c", "note": "n"})),
-            ("team_dismiss_member", json!({"ok": true, "displayName": "worker #2", "conversationId": "c"})),
+            ("team_dismiss_member", json!({"ok": true, "displayName": "worker-2", "conversationId": "c"})),
             ("team_send", json!({"role": "r", "issueNumber": null, "issueTitle": null, "issueStatus": null, "conversationId": "c", "messageId": "m"})),
             ("team_report", json!({"leaderConversationId": "c", "messageId": "m", "intent": "report", "issueNumber": null, "issueTitle": null})),
             ("submit_discussion", json!({"parentConversationId": "c", "messageId": "m", "issueNumbers": [5, 7]})),
@@ -22788,7 +22784,7 @@
     fn team_send_receipt_should_truncate_a_long_issue_title_to_one_line() {
         let long_title = "很长的议题标题".repeat(12);
         let value = serde_json::json!({
-            "displayName": "worker #2",
+            "displayName": "worker-2",
             "issueNumber": 7,
             "issueTitle": long_title,
             "issueStatus": "in_progress",
@@ -22810,24 +22806,24 @@
     #[test]
     fn team_model_share_receipt_should_use_the_model_name_never_the_config_id() {
         let value = serde_json::json!({
-            "displayName": "worker #2",
+            "displayName": "worker-2",
             "modelApiConfigId": "provider-a::member-old",
             "effectiveTiming": "next_dispatch",
         });
         let text = provider_tool_output_from_value("team_model", &value);
-        assert!(text.contains("已把 worker #2 的模型切到 新模型"), "{text}");
+        assert!(text.contains("已把 worker-2 的模型切到 新模型"), "{text}");
         assert!(!text.contains("provider-a::member-old"), "配置 id 不得外显：{text}");
         assert!(!text.contains("member-old"), "配置 id 不得外显：{text}");
         assert!(text.contains("下一次调度生效"), "{text}");
 
         let named = serde_json::json!({
-            "displayName": "worker #2",
+            "displayName": "worker-2",
             "modelName": "Claude Sonnet",
             "effectiveTiming": "after_current_round",
         });
         let named_text = provider_tool_output_from_value("team_model", &named);
         assert!(
-            named_text.contains("已把 worker #2 的模型切到 Claude Sonnet，当前这一轮结束后生效"),
+            named_text.contains("已把 worker-2 的模型切到 Claude Sonnet，当前这一轮结束后生效"),
             "{named_text}"
         );
     }

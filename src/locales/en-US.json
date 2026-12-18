@@ -2073,7 +2073,7 @@
       "recruitEmpty": "No agents available to recruit",
       "recruitBusy": "Recruiting",
       "recruitFailedGeneric": "Recruiting did not finish. Please try again.",
-      "workingOn": "Owns {issue}",
+      "workingOn": "{issue}",
       "state": {
         "busy": "Busy",
         "idle": "Idle",

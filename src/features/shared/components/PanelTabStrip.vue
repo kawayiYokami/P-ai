@@ -159,7 +159,7 @@
           :match-trigger-width="false"
           placement="bottom"
           :max-height="overflowMenuMaxHeight"
-          panel-class="overflow-menu-panel w-52 max-w-[calc(100vw-1rem)]"
+          :panel-class="overflowPanelClass"
         >
           <template #trigger="{ toggle }">
             <button
@@ -178,20 +178,24 @@
 
           <div class="flex max-h-[inherit] flex-col overflow-hidden">
             <OverlayScrollArea class="flex min-h-0 flex-1 flex-col" scroller-class="min-h-0 flex-1 p-2">
-              <!-- 列表形态：一行一项（头像 + 名字），一屏能看清明显更多的溢出标签 -->
-              <div class="flex flex-col gap-0.5">
-                <PanelTabOverflowRow
-                  v-for="tab in overflowTabs"
-                  :key="tab.key"
-                  :tab="tab"
-                  :active="tab.key === activeKey"
-                  :close-title="closeTitle"
-                  :file-variant="fileVariant"
-                  @select="handleOverflowRowSelect"
-                  @close="handleOverflowRowClose"
-                  @contextmenu="handleTabContextMenu"
-                />
-              </div>
+              <!-- 调用方可接管菜单内容（如队员栏展开完整名册）；未接管时仍是隐藏标签列表 -->
+              <slot v-if="$slots.overflowContent" name="overflowContent" :close-panel="closeOverflowPanel" />
+              <template v-else>
+                <!-- 列表形态：一行一项（头像 + 名字），一屏能看清明显更多的溢出标签 -->
+                <div class="flex flex-col gap-0.5">
+                  <PanelTabOverflowRow
+                    v-for="tab in overflowTabs"
+                    :key="tab.key"
+                    :tab="tab"
+                    :active="tab.key === activeKey"
+                    :close-title="closeTitle"
+                    :file-variant="fileVariant"
+                    @select="handleOverflowRowSelect"
+                    @close="handleOverflowRowClose"
+                    @contextmenu="handleTabContextMenu"
+                  />
+                </div>
+              </template>
             </OverlayScrollArea>
           </div>
         </PaiDropdown>
@@ -297,6 +301,8 @@ const props = withDefaults(defineProps<{
   minTabWidth?: number;
   /** 更多按钮下拉菜单是否悬停触发，默认 true */
   openMoreOnHover?: boolean;
+  /** 溢出菜单面板类名，默认保持窄标签列表；队员栏可放宽以容纳头像与议题 */
+  overflowPanelClass?: string;
 }>(), {
   activeKey: "",
   ariaLabel: "",
@@ -308,6 +314,7 @@ const props = withDefaults(defineProps<{
   variant: "default",
   minTabWidth: undefined,
   openMoreOnHover: true,
+  overflowPanelClass: "overflow-menu-panel w-52 max-w-[calc(100vw-1rem)]",
 });
 
 const emit = defineEmits<{
@@ -408,6 +415,11 @@ function selectTab(tab: PanelTabStripItem) {
 function selectOverflowTab(tab: PanelTabStripItem) {
   overflowPanelOpen.value = false;
   selectTab(tab);
+}
+
+/** 自定义溢出内容选中后收起菜单 */
+function closeOverflowPanel() {
+  overflowPanelOpen.value = false;
 }
 
 /** 溢出行只带 key 回来，这里按 key 找回标签再走原来的选中/关闭逻辑 */
