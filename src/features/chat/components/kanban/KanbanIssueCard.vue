@@ -3,8 +3,6 @@
     class="pai-issue-shell flex shrink-0 flex-col transition-colors"
     :class="[
       densityClass,
-      issue.status === 'in_review' ? 'pai-issue-shell--review' : '',
-      issue.status === 'blocked' ? 'pai-issue-shell--blocked' : '',
       highlighted ? 'pai-issue-shell--highlighted' : '',
       canTapCard ? 'cursor-pointer' : '',
     ]"
@@ -229,14 +227,6 @@ function handleReference(): void {
 
 .pai-issue-shell:hover {
   border-color: var(--pai-issue-border-hover, color-mix(in oklab, var(--color-base-content) 25%, transparent));
-}
-
-.pai-issue-shell--review {
-  border-color: var(--pai-issue-border-review, color-mix(in oklab, var(--color-warning) 40%, transparent));
-}
-
-.pai-issue-shell--blocked {
-  border-color: var(--pai-issue-border-blocked, color-mix(in oklab, var(--color-error) 40%, transparent));
 }
 
 .pai-issue-shell--highlighted {

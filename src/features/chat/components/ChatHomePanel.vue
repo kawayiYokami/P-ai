@@ -546,8 +546,6 @@ onBeforeUnmount(() => {
   --pai-issue-bg-hover: color-mix(in oklab, var(--color-base-100) 45%, transparent);
   --pai-issue-border: transparent;
   --pai-issue-border-hover: transparent;
-  --pai-issue-border-review: transparent;
-  --pai-issue-border-blocked: transparent;
   --pai-issue-radius: 0px;
   --pai-kanban-divider-width: 1px;
   --pai-kanban-divider-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);

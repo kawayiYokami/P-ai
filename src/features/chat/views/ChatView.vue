@@ -1773,24 +1773,17 @@ const rightPanelHeaderTabs = computed<PanelTabStripItem[]>(() => {
   const mode = props.chatRightPanelMode;
   if (mode === "reader") return chatReaderPanelRef.value?.headerTabs || EMPTY_PANEL_TABS;
   if (mode === "monitor") return monitorPanelTabs.value;
-  if (mode === "kanban") return kanbanHeaderTabs.value;
-  // 内置浏览器只有一个页面，标签栏是纯占地方：整条不渲染，标题仍由 mode 的 aria-label 表达。
-  if (mode === "browser") return EMPTY_PANEL_TABS;
+  // 议题页、内置浏览器页都只有一个视图：标签栏是纯占地方，整条不渲染，标题由 mode 的 aria-label 表达。
+  if (mode === "kanban" || mode === "browser") return EMPTY_PANEL_TABS;
   if (mode === "sideChat") return props.sideChatTabs || EMPTY_PANEL_TABS;
   if (mode === "teamMember") return props.teamMemberTabs || EMPTY_PANEL_TABS;
   return EMPTY_PANEL_TABS;
 });
 
-/** 议题页只有一个标签，与其他页面一样挂在右面板通用标题栏上，不在面板内自绘第二条 */
-const kanbanHeaderTabs = computed<PanelTabStripItem[]>(() => [
-  { key: "kanban-board", label: t("chat.kanban.boardTab"), icon: "task-02" },
-]);
-
 const rightPanelHeaderActiveKey = computed(() => {
   const mode = props.chatRightPanelMode;
   if (mode === "reader") return String(chatReaderPanelRef.value?.activePath || "");
   if (mode === "monitor") return String(props.chatMonitorPanelMode || "");
-  if (mode === "kanban") return "kanban-board";
   if (mode === "sideChat" || mode === "teamMember") return String(props.activeSideConversationId || "");
   return "";
 });
