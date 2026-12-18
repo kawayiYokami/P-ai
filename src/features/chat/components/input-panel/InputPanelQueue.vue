@@ -49,8 +49,8 @@
               data-queue-preview
               class="min-w-0 flex-1 truncate"
               :class="event.held ? 'line-through decoration-base-content/30' : 'text-base-content'"
-              :title="event.messagePreview"
-            >{{ event.messagePreview }}</span>
+              :title="queuePreviewTitle(event)"
+            ><InlineMarkdownText :text="queuePreviewText(event)" /></span>
             <!--
               操作三级（样板口径：都是「图标 + 文字」的胶囊，主次靠颜色与边框，不用实心重底）：
               从左到右：撤回 → 挂起/排队 → 引导（最弱的在最左，主操作压在最右）。
@@ -138,7 +138,9 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
+import InlineMarkdownText from "../../markdown/InlineMarkdownText.vue";
 import type { ChatQueueEvent } from "../../composables/use-chat-queue";
+import { normalizePreviewInlineMarkdown, stripPreviewMarkdown } from "../../../../utils/chat-message-semantics";
 
 const props = withDefaults(
   defineProps<{
@@ -259,6 +261,14 @@ function sourceBadgeClass(source: string): string {
     case "remote_im": return "badge-accent";
     default: return "badge-neutral";
   }
+}
+
+function queuePreviewText(event: ChatQueueEvent): string {
+  return normalizePreviewInlineMarkdown(event.messagePreview || event.messageText || "");
+}
+
+function queuePreviewTitle(event: ChatQueueEvent): string {
+  return stripPreviewMarkdown(event.messagePreview || event.messageText || "");
 }
 
 function sourceText(source: string): string {

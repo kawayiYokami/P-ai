@@ -9,7 +9,7 @@
         class="line-clamp-3 whitespace-pre-wrap break-words text-sm leading-relaxed text-base-content/75"
         :class="index > 0 ? 'mt-1.5' : ''"
       >
-        <strong v-if="line.speaker" class="font-medium text-base-content/55">{{ line.speaker }}：</strong>{{ line.text }}
+        <strong v-if="line.speaker" class="font-medium text-base-content/55">{{ line.speaker }}：</strong><InlineMarkdownText :text="line.text" />
       </div>
     </template>
     <div v-else class="text-sm leading-relaxed text-base-content/55">
@@ -20,6 +20,7 @@
 
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
+import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
 
 export type ConversationPeekLine = {
   speaker?: string;

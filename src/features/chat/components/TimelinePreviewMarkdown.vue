@@ -2,6 +2,7 @@
 import { computed, defineComponent, h, type PropType, type VNodeChild } from "vue";
 import { useI18n } from "vue-i18n";
 import { parseInlineSegments, type InlineSegment } from "../markdown/parse-markdown";
+import { resolvePreviewFoldText } from "../../../utils/chat-message-semantics";
 
 /**
  * previewMarkdown 轻量白名单渲染
@@ -17,7 +18,7 @@ const props = defineProps<{
 }>();
 
 function stripHeavyBlocks(raw: string): string {
-  const normalized = String(raw || "")
+  const normalized = resolvePreviewFoldText(raw)
     .replace(/\s*\[toolcall:[^\]\n]+\]/g, "")
     .replace(/\r\n?/g, "\n");
   const lines = normalized.split("\n");
@@ -40,8 +41,6 @@ function stripHeavyBlocks(raw: string): string {
     if (/^\s*(```)?\s*mermaid\b/i.test(trimmed)) continue;
     // hr
     if (/^\s*([-*_])\s*(\1\s*){2,}$/.test(trimmed)) continue;
-    // details/html 块标签
-    if (/^\s*<\/?(details|summary)\b/i.test(trimmed)) continue;
     out.push(line);
   }
   return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();

@@ -144,7 +144,7 @@
                   class="block w-full rounded-lg bg-base-100 px-3 py-2 text-left text-xs leading-relaxed text-base-content/70 transition-colors hover:text-base-content"
                   @click="emit('select', group.conversationId)"
                 >
-                  <span class="line-clamp-2"><InlineMarkdownText :text="hit.snippet" /></span>
+                  <span class="line-clamp-2"><InlineMarkdownText :text="normalizePreviewInlineMarkdown(hit.snippet)" /></span>
                 </button>
               </div>
               <div v-if="hits.length === 0" class="px-2 py-10 text-center text-sm text-base-content/40">
@@ -174,6 +174,7 @@ import AppLoading from "../../shared/components/AppLoading.vue";
 import { useI18n } from "vue-i18n";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
+import { normalizePreviewInlineMarkdown } from "../../../utils/chat-message-semantics";
 import ConfigValueSelect from "../../config/components/ConfigValueSelect.vue";
 import PaiSegmentedControl, { type PaiSegmentedControlOption } from "../../shared/components/PaiSegmentedControl.vue";
 import { formatConversationListTime } from "../utils/conversation-time";

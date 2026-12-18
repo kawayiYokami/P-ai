@@ -337,27 +337,68 @@ function stripToolcallMarkersPreserveWhitespace(text: string): string {
   return raw.replace(/[ \t]*\[toolcall:[^\]\n]+\]/g, "");
 }
 
+function stripPreviewFoldTags(text: string): string {
+  return text
+    .replace(/<\/?(?:details|summary)\b[^>]*>/gi, " ")
+    // 摘要被截断时可能停在标签中段：<details、<summary class="x、</summ、</details
+    .replace(
+      /<\/?(?:details(?:\s[^>]*)?|summary(?:\s[^>]*)?|d(?:e(?:t(?:a(?:i(?:l)?)?)?)?)?|s(?:u(?:m(?:m(?:a(?:r)?)?)?)?)?)$/i,
+      " ",
+    )
+    .trim();
+}
+
 /**
- * 会话列表摘要预览用的 markdown 去样式：把常见标记剥成纯文本，
- * 避免反引号、星号、井号等原样露在单行摘要里。
- * 只处理成对标记与行首标记；单下划线斜体不处理，否则会误伤 snake_case 标识符。
+ * 折叠消息（<details><summary>…</summary>…</details>）在正文里默认只露出 summary，
+ * 摘要预览优先解析 summary 文本；预览可能截断在标签之间，因此未闭合的 details
+ * 也按「从开标签到文末」只保留 summary，没有 summary 时再退回去掉标签后的正文。
  */
-export function stripPreviewMarkdown(text: string): string {
-  return String(text || "")
+export function resolvePreviewFoldText(text: string): string {
+  const raw = String(text || "");
+  if (!raw) return "";
+  const summaryFromInner = (inner: string): string => {
+    const sm = inner.match(/<summary\b[^>]*>([\s\S]*?)(?:<\/summary\s*>|$)/i);
+    if (sm) return stripPreviewFoldTags(sm[1]);
+    return stripPreviewFoldTags(inner);
+  };
+  return raw
+    // 完整折叠块：只保留 summary 文本，丢掉折叠正文
+    .replace(/<details\b[^>]*>([\s\S]*?)<\/details\s*>/gi, (_match, inner: string) => (
+      ` ${summaryFromInner(String(inner || ""))} `
+    ))
+    // 预览/原文截断导致 details 未闭合：从开标签到文末按折叠块处理
+    .replace(/<details\b[^>]*>([\s\S]*)$/i, (_match, inner: string) => (
+      ` ${summaryFromInner(String(inner || ""))} `
+    ))
+    // 预览截断在 details 开标签本身（如 <details / <details open）
+    .replace(
+      /<details(?:\s[^>]*)?$|<details\b[^>]*$/i,
+      " ",
+    )
+    // 零散 summary 标签或无 details 包裹的情况：保留其中文字
+    .replace(/<summary\b[^>]*>([\s\S]*?)(?:<\/summary\s*>|$)/gi, (_match, inner: string) => (
+      ` ${stripPreviewFoldTags(String(inner || ""))} `
+    ))
+    .replace(/<\/?(?:details|summary)\b[^>]*>/gi, " ")
+    .replace(
+      /<\/?(?:details(?:\s[^>]*)?|summary(?:\s[^>]*)?|d(?:e(?:t(?:a(?:i(?:l)?)?)?)?)?|s(?:u(?:m(?:m(?:a(?:r)?)?)?)?)?)$/i,
+      " ",
+    )
+    .trim();
+}
+
+/**
+ * 把摘要文本整理成单行行内 Markdown：解析折叠 summary、去掉块级标记与链接语法、
+ * 压掉换行与多余空白，但保留粗体/斜体/行内代码/删除线交给 InlineMarkdownText 渲染。
+ */
+export function normalizePreviewInlineMarkdown(text: string): string {
+  return resolvePreviewFoldText(stripToolcallMarkers(text))
     // 围栏代码标记：只去围栏本身，保留内部文本
     .replace(/^\s*(?:```|~~~)[^\n]*$/gm, "")
     .replace(/```|~~~/g, "")
-    // 行内代码
-    .replace(/`+([^`]*)`+/g, "$1")
     // 图片 / 链接：只保留可见文字
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    // 加粗（** / __）
-    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
-    // 删除线
-    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1")
-    // 斜体星号：不做防误伤判断，算式里的 `2*3...*5` 会被一起吃掉落为 `2 3...5`
-    .replace(/\*([^*\n]+)\*/g, "$1")
     // 行首标记：标题 / 引用 / 列表 / 水平线
     .replace(/^\s{0,3}#{1,6}\s+/gm, "")
     .replace(/\s+#{1,6}\s*$/gm, "")
@@ -365,6 +406,25 @@ export function stripPreviewMarkdown(text: string): string {
     .replace(/^\s{0,3}[-*+]\s+/gm, "")
     .replace(/^\s{0,3}\d+\.\s+/gm, "")
     .replace(/^\s{0,3}(?:[-*_]\s*){3,}$/gm, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * 会话列表摘要预览用的 markdown 去样式：把常见标记剥成纯文本，
+ * 避免反引号、星号、井号等原样露在单行摘要里。
+ * 只处理成对标记与行首标记；单下划线斜体不处理，否则会误伤 snake_case 标识符。
+ */
+export function stripPreviewMarkdown(text: string): string {
+  return normalizePreviewInlineMarkdown(text)
+    // 行内代码
+    .replace(/`+([^`]*)`+/g, "$1")
+    // 加粗（** / __）
+    .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, "$2")
+    // 删除线
+    .replace(/~~(?=\S)([\s\S]*?\S)~~/g, "$1")
+    // 斜体星号：不做防误伤判断，算式里的 `2*3...*5` 会被一起吃掉落为 `2 3...5`
+    .replace(/\*([^*\n]+)\*/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripPreviewMarkdown } from "./chat-message-semantics";
+import { normalizePreviewInlineMarkdown, resolvePreviewFoldText, stripPreviewMarkdown } from "./chat-message-semantics";
 
 describe("stripPreviewMarkdown", () => {
   it("去掉行内代码的反引号，保留文字", () => {
@@ -37,5 +37,49 @@ describe("stripPreviewMarkdown", () => {
 
   it("普通文本原样保留", () => {
     expect(stripPreviewMarkdown("分五笔提交完成，工作区干净了。")).toBe("分五笔提交完成，工作区干净了。");
+  });
+
+  it("折叠消息只保留 summary 纯文本，不露出折叠正文", () => {
+    const text = "<details><summary>提交 **三笔** 修复</summary>正文第一行\n正文第二行</details>";
+    expect(stripPreviewMarkdown(text)).toBe("提交 三笔 修复");
+  });
+});
+
+describe("resolvePreviewFoldText", () => {
+  it("完整折叠块只取 summary，丢掉折叠正文", () => {
+    expect(
+      resolvePreviewFoldText("<details><summary>执行结果</summary>\n大量输出\n</details>"),
+    ).toBe("执行结果");
+  });
+
+  it("摘要截断在未闭合的 summary 内也保留半截摘要并去掉标签", () => {
+    expect(resolvePreviewFoldText("<details><summary>已修改三处")).toBe("已修改三处");
+    expect(resolvePreviewFoldText("<details><summary>已修改</summ")).toBe("已修改");
+    expect(resolvePreviewFoldText("<details><summary>已修改</summary>正文")).toBe("已修改");
+  });
+
+  it("截断在开标签中段时不残留折叠标记", () => {
+    expect(resolvePreviewFoldText("<details><summary")).toBe("");
+    expect(resolvePreviewFoldText("<details open")).toBe("");
+    expect(resolvePreviewFoldText("<det")).toBe("");
+    expect(resolvePreviewFoldText("前缀 <summary class=\"x")).toBe("前缀");
+  });
+
+  it("没有 summary 时退回去掉标签后的正文", () => {
+    expect(resolvePreviewFoldText("<details>只有正文</details>")).toBe("只有正文");
+    expect(resolvePreviewFoldText("<details>截断的正文")).toBe("截断的正文");
+  });
+});
+
+describe("normalizePreviewInlineMarkdown", () => {
+  it("解析 summary 后保留行内 Markdown 标记", () => {
+    expect(
+      normalizePreviewInlineMarkdown("<details><summary>**重点** 与 `code`</summary>正文</details>"),
+    ).toBe("**重点** 与 `code`");
+  });
+
+  it("摘要里的链接和块级标记收敛为单行", () => {
+    const text = "<details><summary>- 见 [文档](https://example.com)\n`a`</summary>正文</details>";
+    expect(normalizePreviewInlineMarkdown(text)).toBe("见 文档 `a`");
   });
 });

@@ -208,7 +208,9 @@
         v-if="showSummaryLine"
         class="pai-single-summary truncate pb-1 text-xs text-base-content/60"
         :class="isTypingHeadline ? 'pai-conv-typing' : ''"
-      >{{ latestPreviewLine }}</div>
+      >
+        <InlineMarkdownText :text="latestPreviewLine" />
+      </div>
       </div>
     </div>
     </div>
@@ -316,7 +318,7 @@
                 aria-hidden="true"
               ></span>
               <span class="min-w-0 truncate" :class="isTypingHeadline ? 'pai-conv-typing' : 'opacity-60'">
-                {{ latestPreviewLine }}
+                <InlineMarkdownText :text="latestPreviewLine" />
               </span>
             </div>
             <!-- 第二行右端簇，两件事各说各的，谁也不吞谁：
@@ -434,10 +436,11 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import ConversationPeekCard from "./ConversationPeekCard.vue";
 import FloatingConversationMenu from "./FloatingConversationMenu.vue";
+import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
 import type { ChatConversationOverviewItem, ConversationPreviewMessage } from "../../../types/app";
 import type { ConversationPipelineStatus } from "../../shell/composables/use-pipeline-status";
 import { isDarkAppTheme, useAppTheme } from "../../shell/composables/use-app-theme";
-import { stripPreviewMarkdown, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
+import { normalizePreviewInlineMarkdown } from "../../../utils/chat-message-semantics";
 import { formatConversationListTime } from "../utils/conversation-time";
 import { workspaceNameFromPath } from "../utils/conversation-sections";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
@@ -552,7 +555,7 @@ const normalizedPreviewMessages = computed<ConversationPreviewMessage[]>(() =>
 );
 
 function previewText(preview: ConversationPreviewMessage): string {
-  const text = stripPreviewMarkdown(stripToolcallMarkers(preview.textPreview || ""));
+  const text = normalizePreviewInlineMarkdown(preview.textPreview || "");
   if (text) return text;
   if (preview.hasPdf) return t("chat.previewPdf");
   if (preview.hasImage) return t("chat.previewImage");
@@ -562,7 +565,7 @@ function previewText(preview: ConversationPreviewMessage): string {
 }
 
 function hasVisiblePreview(preview: ConversationPreviewMessage): boolean {
-  return !!stripToolcallMarkers(preview.textPreview || "")
+  return !!normalizePreviewInlineMarkdown(preview.textPreview || "")
     || !!preview.hasPdf
     || !!preview.hasImage
     || !!preview.hasAudio

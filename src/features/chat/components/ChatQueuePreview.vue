@@ -25,7 +25,7 @@
         >
           {{ sourceText(event) }}
         </span>
-        <span class="flex-1 truncate opacity-80">{{ event.messagePreview }}</span>
+        <span class="min-w-0 flex-1 truncate"><InlineMarkdownText :text="queuePreviewText(event)" /></span>
         <button
           v-if="event.source === 'user' && event.queueMode !== 'guided'"
           class="btn btn-ghost btn-xs btn-square"
@@ -52,7 +52,9 @@
 <script setup lang="ts">
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
 import type { ChatQueueEvent, MainSessionState } from "../composables/use-chat-queue";
+import { normalizePreviewInlineMarkdown } from "../../../utils/chat-message-semantics";
 
 const props = defineProps<{
   queueEvents: ChatQueueEvent[];
@@ -66,6 +68,10 @@ defineEmits<{
 }>();
 
 const { t } = useI18n();
+
+function queuePreviewText(event: ChatQueueEvent): string {
+  return normalizePreviewInlineMarkdown(event.messagePreview || "");
+}
 
 function sourceText(event: ChatQueueEvent): string {
   switch (event.source) {
