@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-17T16:09:03.341Z",
-  "latestVersion": "v1.1.3",
+  "generatedAt": "2026-12-18T12:55:32.083Z",
+  "latestVersion": "v1.1.4",
   "releases": [
+    {
+      "version": "v1.1.4",
+      "path": "docs/changelog/releases/v1.1.4.md",
+      "summary": "助手可以用 Python 脚本一次编排当前会话允许使用的工具，循环、分支、汇总都能在一条脚本里跑完。"
+    },
     {
       "version": "v1.1.3",
       "path": "docs/changelog/releases/v1.1.3.md",
