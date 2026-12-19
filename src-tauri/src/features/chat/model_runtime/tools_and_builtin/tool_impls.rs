@@ -1883,7 +1883,7 @@ impl RuntimeToolMetadata for BuiltinTeamInfoTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_info",
-            "查看当前队伍名册与成员运行态（忙/闲/离）。对外显示名为「人格名 #全队编号」，编号从 1 起全队递增、请离后不复用。scope=active 只列在队成员；scope=history 含已请离成员（保留原编号，不会被后来者冒名）。state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），正忙的队员也能用 team_send 派活，消息会在他执行完当前工具后插入生效；急着开工的活优先派给空闲队员。同一轮里刚查过名册、中间没派活也没请离，就不必重复查。新成员入队留痕的系统提醒仅作记录，不会唤醒你替用户说话，看到无需回复。",
+            "查看当前队伍名册与成员运行态（忙/闲/离）。对外显示名为「人格名 #全队编号」，编号从 1 起全队递增、请离后不复用。scope=active 只列在队成员；scope=history 含已请离成员（保留原编号，不会被后来者冒名）。state=busy 表示正在跑（stateDetail 写明在生成回复还是整理上下文），正忙的队员也能用 team_send 派活，消息会在他执行完当前工具后插入生效；先挑适合任务的队员，再看谁空闲。同一轮里刚查过名册、中间没派活也没请离，就不必重复查。新成员入队留痕的系统提醒仅作记录，不会唤醒你替用户说话，看到无需回复。",
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -1934,7 +1934,7 @@ impl RuntimeToolMetadata for BuiltinTeamDismissMemberTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_dismiss_member",
-            "仅在目标队员会话损坏且推模型也无法救活时请离该队员；队员只是暂时忙、需换模型（用 team_model）或需改方向/清上下文（用 team_send）时不要请离。请离会终止其在队状态并清理会话，停止后续派活，但历史编号永久保留不复用，历史记录仍可查阅。",
+            "在队员不再需要、短期内可预见不会再用到，或目标队员会话损坏且推模型也无法救活时请离该队员；队员只是暂时忙、需换模型（用 team_model）或需改方向/清上下文（用 team_send）时不要请离。请离会终止其在队状态并清理会话，停止后续派活，但历史编号永久保留不复用，历史记录仍可查阅。",
             serde_json::json!({
               "type": "object",
               "properties": {
