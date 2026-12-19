@@ -1464,14 +1464,13 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       };
     }
 
-    // 27. 外部 / MCP 工具：统一显示「链接到 {mcp工具名}」
+    // 27. 外部 / MCP 工具：统一显示「链接到 {mcp工具名}」。参数不往摘要里塞，
+    // 流式期间参数还在长，塞进来只会把摘要刷成一串半截内容。
     const action = toolTimelineText("actionConnectMcp");
     const target = toolName;
-    const compactArg = toCompactValue(args);
     return {
       action,
       summary: target,
-      extra: compactArg ? compactText(compactArg, 40) : undefined,
       text: formatFullText(action, target),
     };
   }
