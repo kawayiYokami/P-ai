@@ -2284,6 +2284,8 @@
       "shellInterrupt": "打斷",
       "shellUrlOpenFailed": "開啟 {target} 失敗",
       "delegateLabel": "委託",
+      "delegateRunningCount": "{n} 執行中",
+      "delegateFinishedCount": "{n} 已完成",
       "timerLabel": "定時器",
       "toolLabel": "最近變更",
       "toolChangedFiles": "修改了 {n} 個檔案",

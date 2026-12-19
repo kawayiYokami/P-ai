@@ -1286,7 +1286,6 @@
             :agent-options="toolReviewAgentOptions"
             :delegate-statuses="delegateStatuses"
             :delegate-statuses-error-text="delegateStatusesErrorText"
-            :persona-avatar-url-map="personaAvatarUrlMap"
             @select-batch="setToolReviewCurrentBatchKey" @load-item-detail="loadToolReviewItemDetail"
             @review-item="runToolReviewForCall" @review-batch="runToolReviewForBatch"
             @open-delegate-detail="openDelegateArchiveDetail"

@@ -198,6 +198,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("home-browser-card", "HomeBrowserCard", "浏览器磁贴", "chat/components/chat-home/HomeBrowserCardDemo.vue", () =>
         import("../chat/components/chat-home/HomeBrowserCardDemo.vue"),
       ),
+      entry("home-delegate-block", "HomeDelegateBlock", "委托磁贴", "chat/components/chat-home/HomeDelegateBlockDemo.vue", () =>
+        import("../chat/components/chat-home/HomeDelegateBlockDemo.vue"),
+      ),
       entry("kanban-card", "HomeKanbanCard", "看板磁贴", "demos/KanbanCardDemo.vue", () =>
         import("./demos/KanbanCardDemo.vue"),
       ),

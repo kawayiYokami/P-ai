@@ -8,7 +8,6 @@
         :title="showResult ? (running ? t('chat.delegateStatus.viewProgress') : t('chat.toolReview.viewResult')) : undefined"
         @click="showResult && emit('openDetail')"
       >
-        <img v-if="avatarUrl" :src="avatarUrl" class="h-10 w-10 shrink-0 rounded-full object-cover" />
         <div class="min-w-0 flex-1 overflow-hidden">
           <div class="flex min-w-0 items-start justify-between gap-2">
             <span class="block min-w-0 flex-1 truncate whitespace-nowrap text-xs font-normal text-base-content">{{ title }}</span>
@@ -56,7 +55,6 @@ const { t } = useI18n();
 
 defineProps<{
   title: string;
-  avatarUrl?: string;
   running?: boolean;
   elapsedMs?: number;
   requestCount?: number;

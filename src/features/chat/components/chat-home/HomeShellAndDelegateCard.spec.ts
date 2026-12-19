@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
-import HomeDelegateCard from "./HomeDelegateCard.vue";
+import HomeDelegateBlock from "./HomeDelegateBlock.vue";
 import HomeShellCard from "./HomeShellCard.vue";
 import { i18n } from "../../../../i18n";
 
@@ -84,46 +84,61 @@ describe("HomeShellCard", () => {
   });
 });
 
-describe("HomeDelegateCard", () => {
-  it("运行中将计时器归入底栏度量组，顶栏仅保留身份与脉冲点", async () => {
-    const html = await renderComponent(HomeDelegateCard, {
-      title: "排查后台任务页加载失败",
-      elapsedMs: 62_000,
-      toolCallCount: 34,
-      tokenCount: 29_000,
-      pulsing: true,
-      starterName: "桑多涅",
+describe("HomeDelegateBlock", () => {
+  const baseTime = Date.parse("2026-12-19T10:00:00.000Z");
+
+  it("全部运行中的委托都列在同一张卡里，不显示头像，标题行给运行中与已完成计数", async () => {
+    const html = await renderComponent(HomeDelegateBlock, {
+      delegates: [
+        {
+          delegateId: "d-1",
+          title: "排查后台任务页加载失败",
+          status: "running",
+          active: true,
+          elapsedMs: 62_000,
+          updatedAt: new Date(baseTime).toISOString(),
+          sourceAgentId: "agent-a",
+        },
+        {
+          delegateId: "d-2",
+          title: "补齐单元测试",
+          status: "delivered",
+          active: true,
+          elapsedMs: 125_000,
+          updatedAt: new Date(baseTime + 1000).toISOString(),
+          sourceAgentId: "agent-b",
+        },
+        {
+          delegateId: "d-3",
+          title: "整理发布说明",
+          status: "completed",
+          active: false,
+          elapsedMs: 30_000,
+          updatedAt: new Date(baseTime - 1000).toISOString(),
+          sourceAgentId: "agent-c",
+        },
+      ],
     });
 
-    const titleIdx = html.indexOf("排查后台任务页加载失败");
-    const timerIdx = html.indexOf("01:02");
-    const wrenchIdx = html.indexOf("34 次工具调用");
-    const tokenIdx = html.indexOf("29k tok");
-
-    expect(titleIdx).toBeGreaterThan(-1);
-    expect(timerIdx).toBeGreaterThan(titleIdx);
-    expect(wrenchIdx).toBeGreaterThan(timerIdx);
-    expect(tokenIdx).toBeGreaterThan(wrenchIdx);
+    expect(html).toContain("2 运行中");
+    expect(html).toContain("1 已完成");
+    const firstRunningIdx = html.indexOf("补齐单元测试");
+    const secondRunningIdx = html.indexOf("排查后台任务页加载失败");
+    const finishedIdx = html.indexOf("整理发布说明");
+    expect(firstRunningIdx).toBeGreaterThan(-1);
+    expect(secondRunningIdx).toBeGreaterThan(firstRunningIdx);
+    expect(finishedIdx).toBeGreaterThan(secondRunningIdx);
+    expect(html).toContain("02:05");
+    expect(html).toContain("01:02");
+    expect(html).toContain("00:30");
+    expect(html).not.toContain("<img");
   });
 
-  it("已结束后顶栏显示状态标签，底栏仍保留总耗时不被顶掉", async () => {
-    const html = await renderComponent(HomeDelegateCard, {
-      title: "补齐单元测试",
-      elapsedMs: 125_000,
-      toolCallCount: 8,
-      tokenCount: 4_500,
-      metaLabel: "已完成",
-      pulsing: false,
-      starterName: "桑多涅",
-    });
+  it("没有委托时计数区不显示，只留空态文案", async () => {
+    const html = await renderComponent(HomeDelegateBlock, { delegates: [] });
 
-    const statusIdx = html.indexOf("已完成");
-    const titleIdx = html.indexOf("补齐单元测试");
-    const timerIdx = html.indexOf("02:05");
-
-    expect(statusIdx).toBeGreaterThan(-1);
-    expect(titleIdx).toBeGreaterThan(statusIdx);
-    expect(timerIdx).toBeGreaterThan(titleIdx);
-    expect(html).toContain("4.5k tok");
+    expect(html).toContain("暂无进行中的内容");
+    expect(html).not.toContain("运行中");
+    expect(html).not.toContain("已完成");
   });
 });

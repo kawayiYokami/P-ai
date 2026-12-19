@@ -74,7 +74,6 @@
                 :time-date-label="delegateTimeLabel(delegate).dateLabel"
                 :time-minute-label="delegateTimeLabel(delegate).timeLabel"
                 :started-label="delegateStartedLabel(delegate)"
-                :avatar-url="personaAvatarUrlMap[delegate.targetAgentId || ''] || ''"
                 @abort="emit('abortDelegate', delegate)"
                 @open-detail="openDelegateResult(delegate)"
               />
@@ -227,7 +226,6 @@ const props = defineProps<{
   agentOptions: Array<{ id: string; name: string; ownerName: string; providerName?: string; modelName?: string }>;
   delegateStatuses: ConversationDelegateStatusSummary[];
   delegateStatusesErrorText: string;
-  personaAvatarUrlMap: Record<string, string>;
 }>();
 
 const emit = defineEmits<{

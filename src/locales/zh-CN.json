@@ -2285,6 +2285,8 @@
       "shellInterrupt": "打断",
       "shellUrlOpenFailed": "打开 {target} 失败",
       "delegateLabel": "委托",
+      "delegateRunningCount": "{n} 运行中",
+      "delegateFinishedCount": "{n} 已完成",
       "timerLabel": "定时器",
       "toolLabel": "最近变更",
       "toolChangedFiles": "修改了 {n} 个文件",

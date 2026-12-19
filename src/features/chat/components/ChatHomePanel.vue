@@ -105,34 +105,12 @@
           @interrupt="emit('interruptShell', shell.id)"
           @open-failed="handleShellOpenFailed"
         />
-        <HomeDelegateCard
-          v-for="delegate in runningDelegates"
-          :key="`delegate-${delegate.delegateId}`"
-          :title="delegate.title || delegate.delegateId"
-          :elapsed-ms="delegate.elapsedMs"
-          :request-count="delegate.requestCount"
-          :tool-call-count="delegate.toolCallCount"
-          :token-count="delegate.tokenCount"
-          :last-tool-name="delegate.lastToolName"
-          :col-span="2"
-          :row-span="1"
-          pulsing
-          :starter-avatar-url="starterAvatarUrl(delegate.sourceAgentId)"
-          :starter-name="starterName(delegate.sourceAgentId)"
-          @open="emit('openMonitorTab', 'delegate')"
-        />
-        <HomeDelegateCard
-          v-if="latestFinishedDelegate"
-          :key="`finished-delegate-${latestFinishedDelegate.delegateId}`"
-          :title="latestFinishedDelegate.title || latestFinishedDelegate.delegateId"
-          :meta-label="finishedDelegateMeta"
-          :col-span="2"
-          :row-span="1"
-          :elapsed-ms="latestFinishedDelegate.elapsedMs"
-          :tool-call-count="latestFinishedDelegate.toolCallCount"
-          :token-count="latestFinishedDelegate.tokenCount"
-          :starter-avatar-url="starterAvatarUrl(latestFinishedDelegate.sourceAgentId)"
-          :starter-name="starterName(latestFinishedDelegate.sourceAgentId)"
+        <!-- 委托卡：整块聚合，运行中与已结束都在同一张卡里，不再一条委托一张卡 -->
+        <HomeDelegateBlock
+          v-if="props.delegates.length"
+          :delegates="props.delegates"
+          :col-span="DELEGATE_TILE_COL_SPAN"
+          :row-span="delegateTileRowSpan"
           @open="emit('openMonitorTab', 'delegate')"
         />
         <HomeTimerCard
@@ -201,7 +179,7 @@ import HomeTileFlow from "./chat-home/HomeTileFlow.vue";
 import HomeTeamMemberBlock from "./chat-home/HomeTeamMemberBlock.vue";
 import HomeToolCard from "./chat-home/HomeToolCard.vue";
 import HomeShellCard from "./chat-home/HomeShellCard.vue";
-import HomeDelegateCard from "./chat-home/HomeDelegateCard.vue";
+import HomeDelegateBlock from "./chat-home/HomeDelegateBlock.vue";
 import HomeTimerCard from "./chat-home/HomeTimerCard.vue";
 import HomeAutomationCard from "./chat-home/HomeAutomationCard.vue";
 import HomePlanCard, { type LatestPlanSummary } from "./chat-home/HomePlanCard.vue";
@@ -403,33 +381,9 @@ const TEAM_TILE_COL_SPAN = 2;
  */
 const TEAM_TILE_ROW_SPAN = computed(() => (props.teamMembers.length > 3 ? 2 : 1));
 
-const runningDelegates = computed(() =>
-  props.delegates.filter((delegate) => {
-    const status = String(delegate.status || "").trim();
-    return delegate.active && (status === "running" || status === "delivered");
-  }),
-);
-
-/** 最近一条已结束的委托：跑完不消失，像「最近工具」那样留一张卡 */
-const latestFinishedDelegate = computed<ConversationDelegateStatusSummary | null>(() => {
-  const finished = props.delegates.filter((delegate) => !delegate.active);
-  if (!finished.length) return null;
-  return finished
-    .slice()
-    .sort((left, right) => timestampMs(right.updatedAt) - timestampMs(left.updatedAt))[0] || null;
-});
-
-const finishedDelegateMeta = computed(() => {
-  const status = String(latestFinishedDelegate.value?.status || "").trim();
-  if (status === "failed") return "已失败";
-  if (status === "completed") return "已完成";
-  return "被中断";
-});
-
-function timestampMs(value: unknown) {
-  const ms = Date.parse(String(value || ""));
-  return Number.isFinite(ms) ? ms : 0;
-}
+/** 委托聚合卡：恒占 2 列；3 条以内一行高，4 条起撑到 2 行高，再多的在卡内滚动。 */
+const DELEGATE_TILE_COL_SPAN = 2;
+const delegateTileRowSpan = computed(() => (props.delegates.length > 3 ? 2 : 1));
 
 /** 没有工具调用的轮次不构成卡片：红豆口径是「没工具自然就不显示」 */
 const activeToolBatches = computed(() =>
@@ -453,7 +407,7 @@ const hasAnyCard = computed(
     || Boolean(props.kanbanVisible)
     || props.openFiles.length > 0
     || runningShells.value.length > 0
-    || runningDelegates.value.length > 0
+    || props.delegates.length > 0
     || props.runningTimers.length > 0
     || props.automations.length > 0
     || activeToolBatches.value.length > 0,

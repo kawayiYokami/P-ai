@@ -2132,6 +2132,8 @@
       "shellInterrupt": "Interrupt",
       "shellUrlOpenFailed": "Could not open {target}",
       "delegateLabel": "Delegate",
+      "delegateRunningCount": "{n} running",
+      "delegateFinishedCount": "{n} finished",
       "timerLabel": "Timers",
       "toolLabel": "Recent changes",
       "toolChangedFiles": "{n} files changed",
