@@ -271,6 +271,7 @@ mod foreground_resume_projection_tests {
             has_pending_queue: false,
             pending_queue_count: 0,
             stream_cache,
+            current_todos: Vec::new(),
         }
     }
 

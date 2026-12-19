@@ -97,6 +97,7 @@ type ConversationRuntimeSnapshot = {
   isProcessing?: boolean;
   hasPendingQueue?: boolean;
   pendingQueueCount?: number;
+  currentTodos?: ChatTodoItem[];
   streamCache?: ConversationRuntimeStreamCacheSnapshot | null;
 };
 
@@ -156,6 +157,8 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
   // 视图层交互忙碌由组件层统一调用 isViewLayerBusy 判定（chat-view-busy.ts），
   // 不再在 runtime 内自建一份拼装，避免与主会话外壳分叉。
   let snapshotRequestSequence = 0;
+  let todosUpdateSequence = 0;
+  let runtimeTodoSnapshotRequestSequence = 0;
   let disposed = false;
   const foregroundTailWatermark = createForegroundTailWatermarkCoordinator({
     requestFreshness: async (conversationId) => {
@@ -211,6 +214,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
     const snapshotApiConfigId = String(snapshot?.preferredApiConfigId || "").trim();
     if (snapshotApiConfigId) preferredApiConfigId.value = snapshotApiConfigId;
     hasMoreHistory.value = !!snapshot?.hasMoreHistory;
+    todosUpdateSequence += 1;
     currentTodos.value = Array.isArray(snapshot?.currentTodos) ? snapshot.currentTodos : [];
     // 快照带的就是权威清单：切会话一次到位，不需要推送水位也不需要补拉。
     currentQuestions.value = normalizeConversationQuestions(snapshot?.conversationMeta?.questions);
@@ -515,9 +519,21 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
   });
 
   async function requestRuntimeSnapshot(conversationId: string) {
-    return invokeTauri<ConversationRuntimeSnapshot>("conversation.runtimeSnapshot", {
+    const requestSequence = ++runtimeTodoSnapshotRequestSequence;
+    const todoSequence = todosUpdateSequence;
+    const snapshot = await invokeTauri<ConversationRuntimeSnapshot>("conversation.runtimeSnapshot", {
       conversationId,
     });
+    if (
+      !disposed
+      && conversationId === currentConversationId()
+      && requestSequence === runtimeTodoSnapshotRequestSequence
+      && todoSequence === todosUpdateSequence
+      && Array.isArray(snapshot?.currentTodos)
+    ) {
+      currentTodos.value = snapshot.currentTodos;
+    }
+    return snapshot;
   }
 
   async function requestLatestFormalTailMessageId(conversationId: string) {
@@ -661,6 +677,7 @@ export function useConversationViewRuntime(options: ConversationViewRuntimeOptio
       if (!payload || typeof payload !== "object") return;
       const record = payload as { conversationId?: string; currentTodos?: ChatTodoItem[] };
       if (String(record.conversationId || "").trim() !== currentConversationId()) return;
+      todosUpdateSequence += 1;
       currentTodos.value = Array.isArray(record.currentTodos) ? record.currentTodos : [];
     },
     handleExternalQuestionItemsUpdated(payload: unknown) {

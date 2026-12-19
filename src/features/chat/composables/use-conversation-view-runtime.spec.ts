@@ -382,6 +382,95 @@ describe("useConversationViewRuntime", () => {
     scope.stop();
   });
 
+  it("回前台对账按运行态快照刷新待办，全部完成后清空且不回退旧清单", async () => {
+    let foregroundLightSnapshotCalls = 0;
+    let runtimeTodos: any[] = [{ content: "旧步骤", status: "in_progress" }];
+    invokeTauriMock.mockImplementation((command: string) => {
+      if (command === "conversation.foregroundLightSnapshot") {
+        foregroundLightSnapshotCalls += 1;
+        return Promise.resolve({
+          conversationId: "conversation-a",
+          messages: [message("assistant-a", "正文")],
+          runtimeState: "idle",
+          shouldBindStream: false,
+          currentTodos: [{ content: "旧步骤", status: "in_progress" }],
+        });
+      }
+      if (command === "conversation.freshnessSnapshot") {
+        return Promise.resolve({ lastMessageId: "assistant-a", updatedAt: "2026-12-19T00:00:00Z" });
+      }
+      if (command === "conversation.runtimeSnapshot") {
+        return Promise.resolve({
+          conversationId: "conversation-a",
+          runtimeState: "idle",
+          currentTodos: runtimeTodos,
+        });
+      }
+      if (command === "conversation.messageById") return Promise.resolve(message("assistant-a", "正文"));
+      return Promise.resolve({});
+    });
+
+    const { runtime, scope, windowTarget } = await createRuntime();
+    await vi.waitFor(() => expect(runtime.allMessages.value).toHaveLength(1));
+    expect(runtime.currentTodos.value).toEqual([{ content: "旧步骤", status: "in_progress" }]);
+
+    runtimeTodos = [{ content: "新步骤", status: "in_progress" }];
+    windowTarget.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(runtime.currentTodos.value).toEqual([{ content: "新步骤", status: "in_progress" }]));
+    expect(foregroundLightSnapshotCalls).toBe(1);
+
+    runtimeTodos = [];
+    windowTarget.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(runtime.currentTodos.value).toEqual([]));
+    expect(foregroundLightSnapshotCalls).toBe(1);
+    scope.stop();
+  });
+
+  it("运行态快照在待办推送之后返回时不覆盖更新后的待办", async () => {
+    let resolveRuntimeSnapshot: ((value: unknown) => void) | undefined;
+    invokeTauriMock.mockImplementation((command: string) => {
+      if (command === "conversation.foregroundLightSnapshot") {
+        return Promise.resolve({
+          conversationId: "conversation-a",
+          messages: [message("assistant-a", "正文")],
+          runtimeState: "idle",
+          shouldBindStream: false,
+          currentTodos: [{ content: "旧步骤", status: "in_progress" }],
+        });
+      }
+      if (command === "conversation.freshnessSnapshot") {
+        return Promise.resolve({ lastMessageId: "assistant-a", updatedAt: "2026-12-19T00:00:00Z" });
+      }
+      if (command === "conversation.runtimeSnapshot") {
+        return new Promise((resolve) => {
+          resolveRuntimeSnapshot = resolve;
+        });
+      }
+      if (command === "conversation.messageById") return Promise.resolve(message("assistant-a", "正文"));
+      return Promise.resolve({});
+    });
+
+    const { runtime, scope, windowTarget } = await createRuntime();
+    await vi.waitFor(() => expect(runtime.allMessages.value).toHaveLength(1));
+    windowTarget.dispatchEvent(new Event("focus"));
+    await vi.waitFor(() => expect(resolveRuntimeSnapshot).toBeTypeOf("function"));
+
+    runtime.flow.handleExternalTodosUpdated({
+      conversationId: "conversation-a",
+      currentTodos: [{ content: "更新步骤", status: "in_progress" }],
+    });
+    resolveRuntimeSnapshot?.({
+      conversationId: "conversation-a",
+      runtimeState: "idle",
+      currentTodos: [{ content: "旧步骤", status: "in_progress" }],
+    });
+    await nextTick();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(runtime.currentTodos.value).toEqual([{ content: "更新步骤", status: "in_progress" }]);
+    scope.stop();
+  });
+
   it("焦点对账会在压缩消息之后补上后端新增的正式 assistant 消息", async () => {
     const compaction = message("compaction-a", "上下文已压缩", "assistant");
     const assistantReply = message("assistant-b", "压缩后的正式回复", "assistant");

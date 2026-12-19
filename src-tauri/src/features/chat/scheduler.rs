@@ -243,6 +243,7 @@ pub(crate) struct ConversationRuntimeSnapshot {
     pub has_pending_queue: bool,
     pub pending_queue_count: usize,
     pub stream_cache: ConversationStreamRuntimeCacheSnapshot,
+    pub current_todos: Vec<ConversationTodoItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -388,13 +389,14 @@ pub(crate) fn read_conversation_runtime_snapshot(
     let is_processing = claims.contains(cid);
     drop(claims);
     let slots = lock_conversation_runtime_slots(state)?;
-    let (runtime_state, pending_queue_count, stream_cache) = slots
+    let (runtime_state, pending_queue_count, stream_cache, current_todos) = slots
         .get(cid)
         .map(|slot| {
             (
                 slot.state.clone(),
                 slot.pending_queue.len(),
                 slot.stream_cache.clone(),
+                slot.current_todos.clone(),
             )
         })
         .unwrap_or_else(|| {
@@ -402,6 +404,7 @@ pub(crate) fn read_conversation_runtime_snapshot(
                 MainSessionState::Idle,
                 0,
                 ConversationStreamRuntimeCache::default(),
+                Vec::new(),
             )
         });
     let stream_cache = conversation_stream_runtime_cache_snapshot(stream_cache);
@@ -412,6 +415,7 @@ pub(crate) fn read_conversation_runtime_snapshot(
         has_pending_queue: pending_queue_count > 0,
         pending_queue_count,
         stream_cache,
+        current_todos,
     })
 }
 
