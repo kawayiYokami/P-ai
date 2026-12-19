@@ -2308,39 +2308,44 @@ async fn get_tool_review_item_detail(
     .map_err(|err| format!("读取工具评审条目详情任务异常：{err}"))?
 }
 
+fn get_tool_review_batch_details_internal(
+    state: &AppState,
+    input: ToolReviewBatchActionInput,
+) -> Result<ToolReviewBatchDetailsOutput, String> {
+    let conversation_id = input.conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err("conversationId 不能为空。".to_string());
+    }
+    with_tool_review_conversation(state, conversation_id, |conversation| {
+        let (_display_number, batch) = tool_review_find_batch_by_index(conversation, input.batch_index)?;
+        let mut segments = Vec::<ToolReviewSegment>::new();
+        for item in batch.items.iter() {
+            if !tool_review_is_item_successful(item) {
+                continue;
+            }
+            if matches!(
+                item.tool_name.as_str(),
+                "apply_patch" | "write" | "delete" | "update" | "move"
+            ) {
+                segments.extend(tool_review_segments_for_item(item));
+            }
+        }
+        Ok(ToolReviewBatchDetailsOutput {
+            batch_key: batch.batch_key,
+            segments,
+        })
+    })
+}
+
 #[tauri::command]
 async fn get_tool_review_batch_details(
     input: ToolReviewBatchActionInput,
     state: State<'_, AppState>,
 ) -> Result<ToolReviewBatchDetailsOutput, String> {
     let app_state = state.inner().clone();
-    tokio::task::spawn_blocking(move || {
-        let conversation_id = input.conversation_id.trim();
-        if conversation_id.is_empty() {
-            return Err("conversationId 不能为空。".to_string());
-        }
-        with_tool_review_conversation(&app_state, conversation_id, |conversation| {
-            let (_display_number, batch) = tool_review_find_batch_by_index(conversation, input.batch_index)?;
-            let mut segments = Vec::<ToolReviewSegment>::new();
-            for item in batch.items.iter() {
-                if !tool_review_is_item_successful(item) {
-                    continue;
-                }
-                if matches!(
-                    item.tool_name.as_str(),
-                    "apply_patch" | "write" | "delete" | "update" | "move"
-                ) {
-                    segments.extend(tool_review_segments_for_item(item));
-                }
-            }
-            Ok(ToolReviewBatchDetailsOutput {
-                batch_key: batch.batch_key,
-                segments,
-            })
-        })
-    })
-    .await
-    .map_err(|err| format!("读取工具评审批次详情任务异常：{err}"))?
+    tokio::task::spawn_blocking(move || get_tool_review_batch_details_internal(&app_state, input))
+        .await
+        .map_err(|err| format!("读取工具评审批次详情任务异常：{err}"))?
 }
 
 #[tauri::command]

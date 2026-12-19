@@ -1216,6 +1216,12 @@ fn ide_chat_tool_review_batches(state: &AppState, params: Value) -> Result<Value
         .map_err(|err| format!("Serialize tool review batches failed: {err}"))
 }
 
+fn ide_chat_tool_review_batch_details(state: &AppState, params: Value) -> Result<Value, String> {
+    let input = ide_chat_parse_params::<ToolReviewBatchActionInput>(params)?;
+    serde_json::to_value(get_tool_review_batch_details_internal(state, input)?)
+        .map_err(|err| format!("Serialize tool review batch details failed: {err}"))
+}
+
 fn ide_chat_tool_review_current_turn_batch(state: &AppState, params: Value) -> Result<Value, String> {
     let input = ide_chat_parse_params::<ToolReviewConversationInput>(params)?;
     serde_json::to_value(get_tool_review_current_turn_batch_internal(state, input)?)

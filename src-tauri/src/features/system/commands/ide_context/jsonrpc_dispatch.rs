@@ -887,6 +887,7 @@ async fn ide_chat_handle_jsonrpc_request(
         "toolReview.commitOptions.list" => ide_chat_tool_review_commit_options(state, request.params).await,
         "toolReview.code.submit" => ide_chat_tool_review_submit_code(state, request.params).await,
         "toolReview.batches.list" => ide_chat_tool_review_batches(state, request.params),
+        "toolReview.batch.details" => ide_chat_tool_review_batch_details(state, request.params),
         "toolReview.currentTurnBatch" => ide_chat_tool_review_current_turn_batch(state, request.params),
         "toolReview.item.detail" => ide_chat_tool_review_item_detail(state, request.params),
         "toolReview.item.review" => ide_chat_tool_review_item_review(state, request.params).await,
@@ -1422,5 +1423,35 @@ mod web_native_capability_tests {
             "messageId": "message-1"
         }))
         .is_err());
+    }
+
+    #[test]
+    fn tool_review_aliases_should_all_have_web_dispatch_arms() {
+        let frontend_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src");
+        let api_source = std::fs::read_to_string(frontend_root.join("services/tauri-api.ts"))
+            .expect("读取前端命令别名表");
+        let alias_block = api_source
+            .split("const TAURI_COMMAND_ALIASES")
+            .nth(1)
+            .and_then(|rest| rest.split("};").next())
+            .expect("定位前端命令别名表");
+        let aliases = alias_block
+            .lines()
+            .filter_map(|line| {
+                let key = line.trim().split_once(':')?.0.strip_prefix('"')?.strip_suffix('"')?;
+                key.starts_with("toolReview.").then(|| key.to_string())
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        assert!(!aliases.is_empty(), "前端别名表应包含工具审查命令");
+
+        let covered = web_covered_methods(include_str!("jsonrpc_dispatch.rs"));
+        let missing = aliases
+            .into_iter()
+            .filter(|method| !covered.contains(method))
+            .collect::<Vec<_>>();
+        assert!(
+            missing.is_empty(),
+            "工具审查的 Web 桥接方法必须都有分发分支: {missing:?}"
+        );
     }
 }
