@@ -143,7 +143,7 @@ pub(crate) struct ChildConversationSummary {
     /// 该会话当前生效模型的模型名（会话 meta 的模型配置解析而来）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     model_name: Option<String>,
-    /// 该会话自己的待办列表，直接取会话 meta 里的 current_todos。
+    /// 该会话自己的待办列表，取运行时槽里的最新值（待办已是纯内存态，不读持久化 meta）。
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     current_todos: Vec<ConversationTodoItem>,
     /// 磁贴直显基线：未读数、运行态、轮次错误，后端持久化，前端打开即清零。
@@ -710,6 +710,10 @@ pub(crate) fn build_child_conversation_summaries(
                 let model = api.model.trim();
                 (!model.is_empty()).then(|| model.to_string())
             });
+            // 待办已改为纯内存态，持久化 meta 里的 current_todos 不再更新；
+            // 子会话 / 队员磁贴必须读运行时槽，否则一直显示旧清单。
+            let current_todos =
+                get_conversation_runtime_todos(state, &child.id).unwrap_or_default();
             ChildConversationSummary {
                 conversation_id: child.id.clone(),
                 title: child.title.clone(),
@@ -722,7 +726,7 @@ pub(crate) fn build_child_conversation_summaries(
                 active_issue,
                 member_state,
                 model_name,
-                current_todos: child.current_todos.clone(),
+                current_todos,
                 unread_count: child.unread_count,
                 runtime_state: unarchived_conversation_runtime_state(state, &child.id),
                 last_error: child.last_error.clone(),
@@ -1694,6 +1698,39 @@ fn emit_unarchived_conversation_overview_item_updated_payload(
     overview_register_item_broadcast(state, payload);
 }
 
+/// 追问 / 队员会话（side_chat）挂在前台会话的概览项里，沿父链向上找到
+/// 真正出现在「未归档会话列表」的那条会话（正常就是它的父会话）。
+/// 带环保护：脏数据里父链打结时返回 `None`，宁可这次不广播也不死循环。
+fn side_chat_overview_owner_conversation_id(
+    state: &AppState,
+    conversation: &UnarchivedConversationSummary,
+) -> Result<Option<String>, String> {
+    let mut visited = std::collections::HashSet::<String>::new();
+    visited.insert(conversation.conversation_id.trim().to_string());
+    let mut parent_id = conversation
+        .parent_conversation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned);
+    while let Some(candidate) = parent_id {
+        if !visited.insert(candidate.clone()) {
+            return Ok(None);
+        }
+        let meta = conversation_service_v2().get_conversation_meta(state, &candidate)?;
+        if meta.conversation_kind.trim() != CONVERSATION_KIND_SIDE_CHAT {
+            return Ok(Some(candidate));
+        }
+        parent_id = meta
+            .parent_conversation_id
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned);
+    }
+    Ok(None)
+}
+
 fn emit_unarchived_conversation_overview_item_updated_from_state(
     state: &AppState,
     conversation_id: &str,
@@ -1705,10 +1742,26 @@ fn emit_unarchived_conversation_overview_item_updated_from_state(
         return Ok(false);
     };
     // 追问会话（side_chat）只出现在侧边追问视图，不参与前台会话列表：
-    // 不广播列表项更新事件，避免其被前端 applyConversationOverviewItemUpdated
-    // 无条件 push 进「最近会话」列表。追问视图运行时依赖的是
-    // runtimeStateUpdated / messageAppended 等事件，与本事件无关。
+    // 不能把它自己当概览项广播，否则前端 applyConversationOverviewItemUpdated
+    // 会无条件 push 进「最近会话」列表。但侧会话与队员磁贴的待办 / 状态读的正是
+    // 父会话概览项里的 childConversations，所以改发父会话概览项：前端按同一
+    // conversationId 原位替换，不会往列表里新增条目。
     if conversation.conversation_kind.trim() == CONVERSATION_KIND_SIDE_CHAT {
+        let Some(owner_id) = side_chat_overview_owner_conversation_id(state, &conversation)? else {
+            return Ok(true);
+        };
+        let Some(owner) = conversation_service_v2()
+            .read_unarchived_conversation_summary(state, &owner_id)?
+        else {
+            return Ok(true);
+        };
+        emit_unarchived_conversation_overview_item_updated_payload(
+            state,
+            &UnarchivedConversationOverviewItemUpdatedPayload {
+                conversation: owner,
+                server_time: String::new(),
+            },
+        );
         return Ok(true);
     }
     emit_unarchived_conversation_overview_item_updated_payload(
@@ -2000,6 +2053,142 @@ mod conversation_snapshot_api_tests {
         assert_eq!(
             build_conversation_preview_text(&message),
             "12345678901234567890"
+        );
+    }
+
+    /// 父会话 + side_chat 子会话：子会话的持久化 meta 里留旧待办，运行时槽里是新待办。
+    fn persist_parent_with_side_chat(
+        state: &AppState,
+        parent_id: &str,
+        side_id: &str,
+        persisted_todos: Vec<ConversationTodoItem>,
+    ) -> Conversation {
+        let now = now_iso();
+        let mut parent = crate::tests::test_chat_conversation(parent_id, "active", &now);
+        parent.child_conversation_ids = vec![side_id.to_string()];
+        write_conversation_shard(&state.data_path, &parent).expect("write parent shard");
+        state_mark_conversation_direct_persisted(state, &parent).expect("mark parent persisted");
+
+        let mut side = crate::tests::test_chat_conversation(side_id, "active", &now);
+        side.conversation_kind = CONVERSATION_KIND_SIDE_CHAT.to_string();
+        side.parent_conversation_id = Some(parent_id.to_string());
+        side.current_todos = persisted_todos;
+        write_conversation_shard(&state.data_path, &side).expect("write side chat shard");
+        state_mark_conversation_direct_persisted(state, &side).expect("mark side chat persisted");
+        parent
+    }
+
+    #[test]
+    fn child_conversation_summary_should_read_runtime_todos_instead_of_persisted_meta() {
+        // 守的是「待办改为纯内存态后，子会话概览仍读持久化 meta」这条退化：
+        // 队员磁贴 / 侧会话标签会一直停在旧清单上。
+        let state = crate::tests::test_chat_runtime_state();
+        let parent_id = "conv-child-summary-todo-parent";
+        let side_id = "conv-child-summary-todo-side";
+        let parent = persist_parent_with_side_chat(
+            &state,
+            parent_id,
+            side_id,
+            vec![ConversationTodoItem {
+                content: "持久化旧步骤".to_string(),
+                status: "in_progress".to_string(),
+            }],
+        );
+
+        set_conversation_runtime_todos(
+            &state,
+            side_id,
+            vec![ConversationTodoItem {
+                content: "运行时新步骤".to_string(),
+                status: "in_progress".to_string(),
+            }],
+        )
+        .expect("seed runtime todos for side chat");
+
+        let parent_meta = conversation_service_v2()
+            .get_conversation_meta(&state, &parent.id)
+            .expect("read parent meta");
+        let mut kanban = crate::kanban::KanbanSession::new();
+        let children = build_child_conversation_summaries(&state, &parent_meta, &mut kanban);
+
+        assert_eq!(children.len(), 1, "父会话下应有一条 side_chat 子会话");
+        assert_eq!(children[0].conversation_id, side_id);
+        assert_eq!(
+            children[0].current_todos,
+            vec![ConversationTodoItem {
+                content: "运行时新步骤".to_string(),
+                status: "in_progress".to_string(),
+            }],
+            "子会话概览必须读运行时待办，不能读持久化 meta 里的旧值"
+        );
+    }
+
+    #[test]
+    fn side_chat_overview_update_should_broadcast_parent_item_and_keep_side_chat_out_of_list() {
+        // 守的是「side_chat 概览更新早退不广播」这条退化：侧会话待办变了，
+        // 父会话概览项里的 childConversations 不刷新，队员磁贴 / 侧会话标签拿不到最新待办；
+        // 但也不能把 side_chat 自己播成列表项，否则前端会把它推进「最近会话」列表。
+        let state = crate::tests::test_chat_runtime_state();
+        let parent_id = "conv-side-overview-parent";
+        let side_id = "conv-side-overview-child";
+        persist_parent_with_side_chat(&state, parent_id, side_id, Vec::new());
+
+        let (probe_tx, mut probe_rx) = tokio::sync::mpsc::unbounded_channel::<serde_json::Value>();
+        let probe_id = format!("side-chat-todo-probe-{}", Uuid::new_v4());
+        if let Ok(mut clients) = ide_context_chat_clients().lock() {
+            clients.insert(probe_id.clone(), probe_tx);
+        }
+
+        let next_todos = vec![ConversationTodoItem {
+            content: "侧会话新待办".to_string(),
+            status: "in_progress".to_string(),
+        }];
+        let emit_result = update_conversation_todos_and_emit(&state, side_id, next_todos.clone());
+
+        if let Ok(mut clients) = ide_context_chat_clients().lock() {
+            clients.remove(&probe_id);
+        }
+        emit_result.expect("update side chat todos and emit");
+
+        let mut parent_items = Vec::new();
+        let mut side_chat_items = Vec::new();
+        while let Ok(message) = probe_rx.try_recv() {
+            if message["method"].as_str() != Some("conversation.overviewItemUpdated") {
+                continue;
+            }
+            let conversation = &message["params"]["conversation"];
+            let conversation_id = conversation["conversationId"]
+                .as_str()
+                .unwrap_or_default()
+                .to_string();
+            if conversation_id == parent_id {
+                parent_items.push(conversation.clone());
+            }
+            if conversation_id == side_id {
+                side_chat_items.push(conversation.clone());
+            }
+        }
+
+        assert!(
+            side_chat_items.is_empty(),
+            "side_chat 不得作为概览项单独广播，否则前端会把它推进最近会话列表：{side_chat_items:?}"
+        );
+        assert_eq!(
+            parent_items.len(),
+            1,
+            "侧会话待办变更必须重发父会话概览项，让 childConversations 带上最新待办"
+        );
+        let children = parent_items[0]["childConversations"]
+            .as_array()
+            .expect("父会话概览项必须带 childConversations");
+        let side_child = children
+            .iter()
+            .find(|child| child["conversationId"].as_str() == Some(side_id))
+            .expect("父会话概览项里必须有这条侧会话");
+        assert_eq!(
+            side_child["currentTodos"],
+            serde_json::json!([{"content": "侧会话新待办", "status": "in_progress"}]),
+            "重发的父会话概览项里，侧会话待办必须是运行时最新值"
         );
     }
 }
