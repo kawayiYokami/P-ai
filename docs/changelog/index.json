@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-18T13:30:20.173Z",
-  "latestVersion": "v1.1.4",
+  "generatedAt": "2026-12-19T01:30:57.080Z",
+  "latestVersion": "v1.1.5",
   "releases": [
+    {
+      "version": "v1.1.5",
+      "path": "docs/changelog/releases/v1.1.5.md",
+      "summary": "助手会更顺手地把任务推进到实施、验证和交付，不再频繁停在半路等待确认，只有超出授权范围或遇到真正的方向分歧时才会来问。"
+    },
     {
       "version": "v1.1.4",
       "path": "docs/changelog/releases/v1.1.4.md",
