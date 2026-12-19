@@ -1389,6 +1389,9 @@ struct AppConfig {
     python_executor_detected: PythonExecutorDetectedConfig,
     #[serde(default = "default_simple_setup_mode")]
     simple_setup_mode: bool,
+    /// 已完成首次启动引导页的稳定 id 列表。
+    #[serde(default)]
+    onboarding_completed_pages: Vec<String>,
     #[serde(default)]
     shell_workspaces: Vec<ShellWorkspaceConfig>,
     /// 运行态：MCP 定义与策略的真身在 workspace 的 `mcp/servers/`、`mcp/policies/`，
@@ -1449,6 +1452,7 @@ impl Default for AppConfig {
             python_executor_path: String::new(),
             python_executor_detected: PythonExecutorDetectedConfig::default(),
             simple_setup_mode: true,
+            onboarding_completed_pages: Vec::new(),
             shell_workspaces: Vec::new(),
             mcp_servers: default_mcp_servers(),
             remote_im_channels: default_remote_im_channels(),
@@ -1459,6 +1463,17 @@ impl Default for AppConfig {
             image_providers: default_image_generation_providers(),
             api_configs: vec![api_config],
         }
+    }
+}
+
+#[cfg(test)]
+mod onboarding_completed_pages_tests {
+    use super::*;
+
+    #[test]
+    fn legacy_app_config_without_field_defaults_to_empty() {
+        let config: AppConfig = serde_json::from_str(r#"{"hotkey":"Alt+·"}"#).expect("解析旧 app_config.json");
+        assert!(config.onboarding_completed_pages.is_empty());
     }
 }
 

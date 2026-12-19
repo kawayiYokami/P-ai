@@ -6,6 +6,9 @@ import type { AppConfig, PersonaProfile } from "../../types/app";
 import FirstLaunchWizard from "./FirstLaunchWizard.vue";
 import { useAppTheme } from "../shell/composables/use-app-theme";
 import { simpleSetupEndpointId } from "../config/quick-setup/quick-setup-provider";
+import { ONBOARDING_PAGES, type OnboardingPageDefinition } from "./onboarding-pages";
+
+const configState: { current: AppConfig | null } = { current: null };
 
 const invokeMock = vi.hoisted(() => vi.fn());
 const emitTransportEventMock = vi.hoisted(() => vi.fn(async () => {}));
@@ -84,24 +87,36 @@ async function setInputValue(input: HTMLInputElement, value: string) {
   await nextTick();
 }
 
-async function mountWizard(configOverrides: Partial<AppConfig> = {}) {
+async function mountWizard(
+  configOverrides: Partial<AppConfig> = {},
+  options: { pendingPages?: OnboardingPageDefinition[]; isFirstRun?: boolean } = {},
+) {
   const host = document.createElement("div");
   document.body.appendChild(host);
-  const emitted = { initialized: 0, guide: 0, expert: 0, chat: 0 };
+  const emitted = { initialized: 0, completed: 0, guide: 0, expert: 0, chat: 0 };
   const initializedPayloads: Array<{ defaultModelId: string }> = [];
   const config = makeConfig(configOverrides);
+  configState.current = config;
   const app = createApp({
     render: () => h(FirstLaunchWizard, {
       config,
       personas: agents,
       assistantAgentId: "default-agent",
       userAlias: "红豆",
+      pendingPages: options.pendingPages ?? [...ONBOARDING_PAGES],
+      isFirstRun: options.isFirstRun ?? true,
       hideWindowHeader: false,
-      buildConfigPayload: () => makeConfig({ ...config, uiLanguage: config.uiLanguage }),
+      buildConfigPayload: () => ({
+        ...(configState.current || config),
+        onboardingCompletedPages: [...((configState.current || config).onboardingCompletedPages || [])],
+      }),
       loadBootstrapSnapshot: vi.fn(async () => true),
       onInitialized: (payload: { defaultModelId: string }) => {
         emitted.initialized += 1;
         initializedPayloads.push(payload);
+      },
+      onCompleted: () => {
+        emitted.completed += 1;
       },
       onGuide: () => {
         emitted.guide += 1;
@@ -174,6 +189,7 @@ function mockInitInvoke(options: { failSave?: boolean } = {}) {
     }
     if (command === "save_config") {
       if (options.failSave) throw new Error("保存失败");
+      configState.current = args.config as AppConfig;
       return { config: args.config as AppConfig };
     }
     return undefined;
@@ -256,9 +272,14 @@ describe("FirstLaunchWizard 步骤与预览", () => {
       input: { agentId: "default-agent", mode: "off" },
     });
     expect(invokeMock.mock.calls.map((call) => call[0])).toEqual([
+      "save_config",
+      "save_config",
       "patch_chat_settings",
       "load_agents",
       "save_agents",
+      "save_config",
+      "save_config",
+      "load_agents",
       "set_agent_memory_recall_mode",
       "save_config",
     ]);
@@ -266,7 +287,7 @@ describe("FirstLaunchWizard 步骤与预览", () => {
     await findButton(host, i18n.global.t("onboarding.choices.guide")).click();
     await findButton(host, i18n.global.t("onboarding.choices.expert")).click();
     await findButton(host, i18n.global.t("onboarding.choices.chat")).click();
-    expect(emitted).toEqual({ initialized: 1, guide: 1, expert: 1, chat: 1 });
+    expect(emitted).toEqual({ initialized: 1, completed: 0, guide: 1, expert: 1, chat: 1 });
     expect(initializedPayloads).toEqual([
       { defaultModelId: simpleSetupEndpointId("expert-model") },
     ]);
@@ -275,10 +296,11 @@ describe("FirstLaunchWizard 步骤与预览", () => {
   });
 
   it("初始化失败停留在第 5 步显示错误，修正后可直接重试", async () => {
-    mockInitInvoke({ failSave: true });
+    mockInitInvoke();
     const { host, app, emitted } = await mountWizard();
     await goToMemoryStep(host);
 
+    mockInitInvoke({ failSave: true });
     findButton(host, i18n.global.t("onboarding.actions.initialize")).click();
     await settle();
     await settle();
@@ -294,6 +316,53 @@ describe("FirstLaunchWizard 步骤与预览", () => {
     await settle();
     expect(host.textContent).toContain(i18n.global.t("onboarding.choices.title"));
     expect(emitted.initialized).toBe(1);
+
+    app.unmount();
+  });
+
+  it("任意页提交失败时停留在当前页并显示错误，重试后可继续", async () => {
+    mockInitInvoke({ failSave: true });
+    const { host, app } = await mountWizard();
+
+    await findButton(host, i18n.global.t("onboarding.actions.next")).click();
+    await settle();
+    await settle();
+
+    expect(host.textContent).toContain(i18n.global.t("onboarding.steps.language.title"));
+    expect(host.textContent).toContain("保存失败");
+
+    mockInitInvoke();
+    await findButton(host, i18n.global.t("onboarding.actions.next")).click();
+    await settle();
+    await settle();
+    expect(host.textContent).toContain(i18n.global.t("onboarding.steps.theme.title"));
+
+    app.unmount();
+  });
+
+  it("老用户单独补页：进度 1/1、无返回键，完成走 completed 且不进三选一", async () => {
+    mockInitInvoke();
+    const dummyPage: OnboardingPageDefinition = {
+      id: "dummy",
+      titleKey: "onboarding.steps.language.title",
+      descriptionKey: "onboarding.steps.language.description",
+    };
+    const { host, app, emitted } = await mountWizard({}, {
+      pendingPages: [dummyPage],
+      isFirstRun: false,
+    });
+
+    expect(host.textContent).toContain(i18n.global.t("onboarding.steps.progress", { current: 1, total: 1 }));
+    expect(host.textContent).not.toContain(i18n.global.t("onboarding.actions.back"));
+
+    findButton(host, i18n.global.t("onboarding.actions.initialize")).click();
+    await settle();
+    await settle();
+
+    expect(host.textContent).not.toContain(i18n.global.t("onboarding.choices.title"));
+    expect(emitted.initialized).toBe(0);
+    expect(emitted.completed).toBe(1);
+    expect(configState.current?.onboardingCompletedPages).toContain("dummy");
 
     app.unmount();
   });

@@ -16,12 +16,12 @@ import {
   FIRST_LAUNCH_ASSISTANT_FALLBACK,
   resolveOnboardingAssistantName,
 } from "./first-launch";
+import type { OnboardingPageDefinition } from "./onboarding-pages";
 import {
   FirstLaunchInitializationError,
-  completeFirstLaunchOnboarding,
+  submitFirstLaunchPage,
 } from "./first-launch-service";
 
-export type FirstLaunchStep = 1 | 2 | 3 | 4 | 5;
 export type FirstLaunchPhase = "wizard" | "choices";
 
 export interface FirstLaunchWizardOptions {
@@ -29,6 +29,10 @@ export interface FirstLaunchWizardOptions {
   personas: PersonaProfile[];
   assistantAgentId: string;
   userAlias: string;
+  /** 待补页列表，由 FirstLaunchOnboarding 解析传入。 */
+  pendingPages: OnboardingPageDefinition[];
+  /** 原先没有可用聊天模型（完整首次运行）还是老用户单独补页。 */
+  isFirstRun: boolean;
   buildConfigPayload: () => AppConfig;
   loadBootstrapSnapshot: () => Promise<boolean>;
   /** 单测可注入；运行态走 invokeTauri。 */
@@ -39,13 +43,15 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
   const { t, locale } = useI18n();
   const { themeMode, setThemeMode } = useAppTheme();
 
-  const totalSteps = 5;
-  const step = ref<FirstLaunchStep>(1);
+  const pendingPages = Array.isArray(options.pendingPages) ? [...options.pendingPages] : [];
+  const pageIndex = ref(0);
+  const currentPage = computed<OnboardingPageDefinition | undefined>(() => pendingPages[pageIndex.value]);
+  const isLastPage = computed(() => pageIndex.value >= pendingPages.length - 1);
   const phase = ref<FirstLaunchPhase>("wizard");
   const initializing = ref(false);
   const errorText = ref("");
   const statusText = ref("");
-  /** 初始化保存回执里的默认模型端点 id，供父级绑定到向导后新开的草稿。 */
+  /** 保存回执里的默认模型端点 id，供父级绑定到向导后新开的草稿。 */
   const savedDefaultModelId = ref("");
 
   const selectedThemeMode = ref<ThemeModeKind>(themeMode.value);
@@ -67,10 +73,10 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
   } = useQuickModelSetup({ draft, errorText, statusText });
 
   const canAdvance = computed(() => (
-    step.value !== 4 || isSimpleSetupDraftComplete(draft)
+    currentPage.value?.id !== "models" || isSimpleSetupDraftComplete(draft)
   ));
   const showModelIncompleteHint = computed(() => (
-    step.value === 4 && !isSimpleSetupDraftComplete(draft)
+    currentPage.value?.id === "models" && !isSimpleSetupDraftComplete(draft)
   ));
 
   function previewLanguage(value: AppConfig["uiLanguage"]) {
@@ -89,7 +95,7 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
     setThemeMode(mode);
   }
 
-  function goNext() {
+  async function goNext() {
     if (initializing.value) return;
     if (!canAdvance.value) {
       errorText.value = t("onboarding.errors.modelIncomplete");
@@ -97,8 +103,10 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
     }
     errorText.value = "";
     statusText.value = "";
-    if (step.value < totalSteps) {
-      step.value = (step.value + 1) as FirstLaunchStep;
+    const ok = await submit();
+    if (!ok) return;
+    if (pageIndex.value < pendingPages.length - 1) {
+      pageIndex.value += 1;
     }
   }
 
@@ -106,8 +114,8 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
     if (initializing.value) return;
     errorText.value = "";
     statusText.value = "";
-    if (step.value > 1) {
-      step.value = (step.value - 1) as FirstLaunchStep;
+    if (pageIndex.value > 0) {
+      pageIndex.value -= 1;
     }
   }
 
@@ -124,16 +132,18 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
 
   async function submit(): Promise<boolean> {
     if (initializing.value) return false;
-    if (!isSimpleSetupDraftComplete(draft)) {
+    const page = currentPage.value;
+    if (!page) return false;
+    if (page.id === "models" && !isSimpleSetupDraftComplete(draft)) {
       errorText.value = t("onboarding.errors.modelIncomplete");
-      step.value = 4;
       return false;
     }
     initializing.value = true;
     errorText.value = "";
     statusText.value = "";
     try {
-      const initialized = await completeFirstLaunchOnboarding(
+      const result = await submitFirstLaunchPage(
+        page.id,
         {
           draft: snapshotDraft(),
           assistantName: assistantName.value,
@@ -150,8 +160,10 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
           fallbackUserAlias: t("archives.roleUser"),
         },
       );
-      savedDefaultModelId.value = String(initialized.config?.expertApiConfigId || "").trim();
-      phase.value = "choices";
+      savedDefaultModelId.value = String(result.config?.expertApiConfigId || "").trim();
+      if (isLastPage.value && options.isFirstRun) {
+        phase.value = "choices";
+      }
       return true;
     } catch (error) {
       if (error instanceof FirstLaunchInitializationError) {
@@ -166,8 +178,10 @@ export function useFirstLaunchWizard(options: FirstLaunchWizardOptions) {
   }
 
   return {
-    totalSteps,
-    step,
+    pageIndex,
+    pendingPages,
+    currentPage,
+    isLastPage,
     phase,
     initializing,
     errorText,

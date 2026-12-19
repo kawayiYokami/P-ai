@@ -131,6 +131,7 @@ describe("applyConfigBootstrapUpdate", () => {
       desktopOperationNoticeEnabled: false,
       desktopOperateEnabled: false,
       simpleSetupMode: true,
+      onboardingCompletedPages: ["language", " dummy ", ""],
       shellWorkspaces: [{ id: "ws1", name: "工作区", path: "E:/repo", level: "system", access: "full_access", builtIn: true }],
       searchMode: { mode: "fixed", engineId: "bing" },
       providerNonStreamBaseUrls: [" https://a.example ", "", "https://a.example", "https://b.example"],
@@ -144,6 +145,7 @@ describe("applyConfigBootstrapUpdate", () => {
     expect(config.desktopOperationNoticeEnabled).toBe(false);
     expect(config.desktopOperateEnabled).toBe(false);
     expect(config.simpleSetupMode).toBe(true);
+    expect(config.onboardingCompletedPages).toEqual(["language", "dummy"]);
     expect(config.shellWorkspaces).toHaveLength(1);
     expect(config.searchMode).toEqual({ mode: "fixed", engineId: "bing" });
     expect(config.providerNonStreamBaseUrls).toEqual(["https://a.example", "https://b.example"]);

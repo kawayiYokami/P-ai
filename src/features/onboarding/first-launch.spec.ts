@@ -3,10 +3,17 @@ import type { AppConfig, ApiConfigItem, PersonaProfile } from "../../types/app";
 import {
   buildOnboardingAgents,
   buildOnboardingConfig,
+  resolveCompletedOnboardingPages,
   resolveOnboardingAssistantName,
   resolveOnboardingTargetAgentId,
+  resolvePendingOnboardingPages,
   shouldShowFirstLaunchWizard,
 } from "./first-launch";
+import {
+  LEGACY_COMPLETED_ONBOARDING_PAGES,
+  ONBOARDING_PAGES,
+  type OnboardingPageDefinition,
+} from "./onboarding-pages";
 import {
   defaultSimpleSetupDraft,
   SIMPLE_SETUP_PROVIDER_ID,
@@ -100,6 +107,78 @@ describe("shouldShowFirstLaunchWizard", () => {
     const endpoint = makeEndpoint({ id: "existing::m1" });
     const config = makeConfig({ apiConfigs: [endpoint], expertApiConfigId: "existing::m1" });
     expect(shouldShowFirstLaunchWizard(config)).toBe(false);
+  });
+
+  it("显式完成记录优先于老用户基线推导", () => {
+    const config = makeConfig({
+      apiConfigs: [makeEndpoint()],
+      expertApiConfigId: "existing::m1",
+      onboardingCompletedPages: ["language"],
+    });
+    expect(resolveCompletedOnboardingPages(config)).toEqual(["language"]);
+    expect(resolvePendingOnboardingPages(config).map((page) => page.id)).toEqual([
+      "theme",
+      "names",
+      "models",
+      "memory",
+    ]);
+  });
+});
+
+describe("resolveCompletedOnboardingPages / resolvePendingOnboardingPages", () => {
+  it("无可用模型且无记录时待补页为完整 5 页", () => {
+    const config = makeConfig();
+    expect(resolveCompletedOnboardingPages(config)).toEqual([]);
+    expect(resolvePendingOnboardingPages(config).map((page) => page.id)).toEqual([
+      "language",
+      "theme",
+      "names",
+      "models",
+      "memory",
+    ]);
+  });
+
+  it("有可用模型且记录为空的老用户按基线 5 页推导", () => {
+    const config = makeConfig({
+      apiConfigs: [makeEndpoint()],
+      expertApiConfigId: "existing::m1",
+    });
+    expect(resolveCompletedOnboardingPages(config)).toEqual([...LEGACY_COMPLETED_ONBOARDING_PAGES]);
+    expect(resolvePendingOnboardingPages(config)).toEqual([]);
+  });
+
+  it("老用户已完成基线 5 页时只弹出新注册页", () => {
+    const config = makeConfig({
+      apiConfigs: [makeEndpoint()],
+      expertApiConfigId: "existing::m1",
+      onboardingCompletedPages: [...LEGACY_COMPLETED_ONBOARDING_PAGES],
+    });
+    const dummy: OnboardingPageDefinition = {
+      id: "dummy",
+      titleKey: "dummy.title",
+      descriptionKey: "dummy.description",
+    };
+    const pages = [...ONBOARDING_PAGES, dummy];
+    expect(resolvePendingOnboardingPages(config, pages).map((page) => page.id)).toEqual(["dummy"]);
+    // 默认注册表里没有 dummy，不显示向导
+    expect(shouldShowFirstLaunchWizard(config)).toBe(false);
+  });
+
+  it("过滤不适用的注册页", () => {
+    const config = makeConfig();
+    const pages: OnboardingPageDefinition[] = [
+      ...ONBOARDING_PAGES,
+      {
+        id: "english-only",
+        titleKey: "x.title",
+        descriptionKey: "x.description",
+        isApplicable: (cfg) => cfg.uiLanguage === "en-US",
+      },
+    ];
+    expect(resolvePendingOnboardingPages(config, pages).map((page) => page.id)).not.toContain("english-only");
+    expect(
+      resolvePendingOnboardingPages({ ...config, uiLanguage: "en-US" }, pages).map((page) => page.id),
+    ).toContain("english-only");
   });
 });
 

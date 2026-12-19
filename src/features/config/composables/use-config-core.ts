@@ -344,6 +344,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       terminalShellKind: String(options.config.terminalShellKind ?? ""),
       pythonExecutorPath: String(options.config.pythonExecutorPath ?? ""),
       simpleSetupMode: false,
+      onboardingCompletedPages: [...(options.config.onboardingCompletedPages || [])],
       shellWorkspaces: [...(options.config.shellWorkspaces || [])],
       // `cachedTools` is runtime-derived and should not be client-controlled on save.
       mcpServers: (options.config.mcpServers || []).map((item) => ({
@@ -493,6 +494,7 @@ export function useConfigCore(options: UseConfigCoreOptions) {
       terminalShellKind: String(options.config.terminalShellKind ?? ""),
       pythonExecutorPath: String(options.config.pythonExecutorPath ?? ""),
       simpleSetupMode: false,
+      onboardingCompletedPages: [...(options.config.onboardingCompletedPages || [])],
       // 与 buildConfigPayload 同形：搜索改动同样要参与脏判定，否则改完直接切页会静默丢改动。
       searchEngines: (options.config.searchEngines || []).map((item) => ({
         id: String(item.id || "").trim(),

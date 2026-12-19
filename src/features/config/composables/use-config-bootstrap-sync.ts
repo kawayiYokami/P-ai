@@ -58,6 +58,7 @@ export const CONFIG_BOOTSTRAP_SYNC_FIELDS = [
   "terminalShellKind",
   "pythonExecutorPath",
   "simpleSetupMode",
+  "onboardingCompletedPages",
   "shellWorkspaces",
   "mcpServers",
   "remoteImChannels",
@@ -207,6 +208,13 @@ export function applyConfigBootstrapUpdate(bindings: {
   if ("terminalShellKind" in payload) bindings.config.terminalShellKind = String(payload.terminalShellKind ?? "");
   if ("pythonExecutorPath" in payload) bindings.config.pythonExecutorPath = String(payload.pythonExecutorPath ?? "");
   if ("simpleSetupMode" in payload) bindings.config.simpleSetupMode = !!payload.simpleSetupMode;
+  if ("onboardingCompletedPages" in payload) {
+    bindings.config.onboardingCompletedPages = Array.isArray(payload.onboardingCompletedPages)
+      ? payload.onboardingCompletedPages
+          .map((item: unknown) => String(item ?? "").trim())
+          .filter(Boolean)
+      : [];
+  }
   if ("shellWorkspaces" in payload) {
     bindings.config.shellWorkspaces = Array.isArray(payload.shellWorkspaces)
       ? payload.shellWorkspaces.map((item: any) => ({ ...(item || {}) }))

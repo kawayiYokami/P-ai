@@ -1,13 +1,40 @@
 import type { AppConfig, PersonaProfile } from "../../types/app";
 import { applyLlmDraftToConfig, type SimpleSetupDraft } from "../config/quick-setup/quick-setup-provider";
 import { hasUsableTextLlm } from "../config/quick-setup/usable-text-llm";
+import {
+  LEGACY_COMPLETED_ONBOARDING_PAGES,
+  ONBOARDING_PAGES,
+  type OnboardingPageDefinition,
+} from "./onboarding-pages";
 
 export const FIRST_LAUNCH_ASSISTANT_FALLBACK = "Pai";
 
-/** 启动就绪后是否展示首次启动向导：判据沿用可用聊天模型，而不是供应商数量。 */
+/** 已完成引导页：读记录；缺失或为空时，有可用模型的老用户按基线推导（不写盘）。 */
+export function resolveCompletedOnboardingPages(config: AppConfig | null | undefined): string[] {
+  if (!config) return [];
+  const recorded = Array.isArray(config.onboardingCompletedPages)
+    ? config.onboardingCompletedPages.map((id) => String(id || "").trim()).filter(Boolean)
+    : [];
+  if (recorded.length > 0) return Array.from(new Set(recorded));
+  return hasUsableTextLlm(config) ? [...LEGACY_COMPLETED_ONBOARDING_PAGES] : [];
+}
+
+/** 待补页：注册表中适用于当前用户且尚未完成的页，按注册顺序排列。 */
+export function resolvePendingOnboardingPages(
+  config: AppConfig | null | undefined,
+  pages: readonly OnboardingPageDefinition[] = ONBOARDING_PAGES,
+): OnboardingPageDefinition[] {
+  if (!config) return [];
+  const completed = new Set(resolveCompletedOnboardingPages(config));
+  return pages.filter((page) => (
+    !completed.has(page.id) && (page.isApplicable ? page.isApplicable(config) : true)
+  ));
+}
+
+/** 启动就绪后是否展示首次启动向导：存在待补页就展示。 */
 export function shouldShowFirstLaunchWizard(config: AppConfig | null | undefined): boolean {
   if (!config) return false;
-  return !hasUsableTextLlm(config);
+  return resolvePendingOnboardingPages(config).length > 0;
 }
 
 /** 向导第 3 步预填的主助理称呼：当前主助理名，空值时回退 Pai。 */

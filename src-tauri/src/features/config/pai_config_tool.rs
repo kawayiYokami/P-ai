@@ -223,6 +223,8 @@ struct AppConfigProbe {
     terminal_shell_kind: String,
     #[serde(default)]
     simple_setup_mode: bool,
+    #[serde(default)]
+    onboarding_completed_pages: Vec<String>,
     /// 真实类型是 `SearchMode`（内部标记枚举），序列化形态是 `{ "mode": "auto" }`。
     /// 带自定义 serde 的字段不复刻类型，按结构轻量校验，避免与应用侧判定漂移。
     #[serde(default)]
@@ -643,6 +645,7 @@ const APP_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "pythonExecutorPath", ty: "string", required: false, desc: "Python 执行器路径；空串表示使用自动探测到的 Python（需 3.10+）。" },
     FieldSpec { name: "pythonExecutorDetected", ty: "object", required: false, desc: "自动探测结果（后端维护，只探测一次即写入）：{ attempted, path, leadingArgs }。" },
     FieldSpec { name: "simpleSetupMode", ty: "boolean", required: false, desc: "是否精简设置模式。" },
+    FieldSpec { name: "onboardingCompletedPages", ty: "array<string>", required: false, desc: "已完成首次启动引导页的稳定 id 列表。" },
     FieldSpec { name: "searchMode", ty: "object", required: false, desc: "搜索调度模式：{ \"mode\": \"auto\" } 或 { \"mode\": \"fixed\", \"engineId\": \"<搜索引擎id>\" }。" },
     FieldSpec { name: "shellWorkspaces", ty: "array<object>", required: false, desc: "工作区列表，元素：name / path / level。" },
     FieldSpec { name: "providerNonStreamBaseUrls", ty: "array<string>", required: false, desc: "走非流式接口的 base URL 名单。" },

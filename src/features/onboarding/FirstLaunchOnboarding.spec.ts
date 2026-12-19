@@ -6,6 +6,7 @@ import type { AppConfig, ApiConfigItem } from "../../types/app";
 
 const openTransportSettingsMock = vi.hoisted(() => vi.fn(async () => true));
 const emitTransportEventMock = vi.hoisted(() => vi.fn(async () => {}));
+const wizardPropsLog: Array<{ pendingPages: unknown[]; isFirstRun: boolean }> = [];
 
 vi.mock("../../services/tauri-api", () => ({
   openTransportSettings: openTransportSettingsMock,
@@ -17,13 +18,29 @@ vi.mock("./FirstLaunchWizard.vue", async () => {
   return {
     default: defineComponent({
       name: "FirstLaunchWizardStub",
-      emits: ["initialized", "guide", "expert", "chat"],
-      setup(_props, { emit }) {
+      props: [
+        "config",
+        "personas",
+        "assistantAgentId",
+        "userAlias",
+        "pendingPages",
+        "isFirstRun",
+        "hideWindowHeader",
+        "buildConfigPayload",
+        "loadBootstrapSnapshot",
+      ],
+      emits: ["initialized", "completed", "guide", "expert", "chat"],
+      setup(props, { emit }) {
+        wizardPropsLog.push({
+          pendingPages: Array.isArray(props.pendingPages) ? [...(props.pendingPages as unknown[])] : [],
+          isFirstRun: !!props.isFirstRun,
+        });
         return () => h("div", { "data-test-wizard": "" }, [
           h("button", {
             "data-test-initialized": "",
             onClick: () => emit("initialized", { defaultModelId: "simple-setup-provider::expert-model" }),
           }, "initialized"),
+          h("button", { "data-test-completed": "", onClick: () => emit("completed") }, "completed"),
           h("button", { "data-test-guide": "", onClick: () => emit("guide") }, "guide"),
           h("button", { "data-test-expert": "", onClick: () => emit("expert") }, "expert"),
           h("button", { "data-test-chat": "", onClick: () => emit("chat") }, "chat"),
@@ -128,6 +145,7 @@ function mountHost(options: {
 }
 
 beforeEach(() => {
+  wizardPropsLog.length = 0;
   openTransportSettingsMock.mockReset();
   openTransportSettingsMock.mockResolvedValue(true);
   emitTransportEventMock.mockReset();
@@ -155,14 +173,42 @@ describe("FirstLaunchOnboarding", () => {
     const needsSetup = mountHost({ config: makeConfig() });
     await settle();
     expect(needsSetup.host.querySelector("[data-test-wizard]")).not.toBeNull();
+    expect(wizardPropsLog[wizardPropsLog.length - 1]).toMatchObject({
+      isFirstRun: true,
+    });
+    expect(wizardPropsLog[wizardPropsLog.length - 1].pendingPages).toHaveLength(5);
     needsSetup.app.unmount();
+  });
+
+  it("老用户已完成基线 5 页时不显示向导；记录缺失但有可用模型也按基线推导", async () => {
+    const baseline = mountHost({
+      config: makeConfig({
+        apiConfigs: [usableEndpoint()],
+        expertApiConfigId: "usable::model",
+        onboardingCompletedPages: ["language", "theme", "names", "models", "memory"],
+      }),
+    });
+    await settle();
+    expect(baseline.host.querySelector("[data-test-wizard]")).toBeNull();
+    baseline.app.unmount();
+  });
+
+  it("老用户单独补页收到 completed 后关闭覆盖层", async () => {
+    const { host, app } = mountHost({ config: makeConfig() });
+    await settle();
+    expect(host.querySelector("[data-test-wizard]")).not.toBeNull();
+
+    host.querySelector<HTMLButtonElement>("[data-test-completed]")!.click();
+    await settle();
+    expect(host.querySelector("[data-test-wizard]")).toBeNull();
+    app.unmount();
   });
 
   it("开发入口强制打开：已有可用模型、启动时未展示时，调用 open 也能拉起向导", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
     const config = makeConfig({ apiConfigs: [usableEndpoint()], expertApiConfigId: "usable::model" });
-    const onboardingRef = ref<{ open: () => void } | null>(null);
+    const onboardingRef = ref<{ open: (pageId?: string) => void } | null>(null);
     const app = createApp({
       render: () => h(FirstLaunchOnboarding, {
         ref: onboardingRef,
@@ -183,14 +229,18 @@ describe("FirstLaunchOnboarding", () => {
     onboardingRef.value!.open();
     await settle();
     expect(host.querySelector("[data-test-wizard]")).not.toBeNull();
+    expect(wizardPropsLog[wizardPropsLog.length - 1]).toMatchObject({ isFirstRun: true });
+    expect(wizardPropsLog[wizardPropsLog.length - 1].pendingPages).toHaveLength(5);
 
     host.querySelector<HTMLButtonElement>("[data-test-chat]")!.click();
     await settle();
     expect(host.querySelector("[data-test-wizard]")).toBeNull();
 
-    onboardingRef.value!.open();
+    onboardingRef.value!.open("theme");
     await settle();
     expect(host.querySelector("[data-test-wizard]")).not.toBeNull();
+    expect(wizardPropsLog[wizardPropsLog.length - 1]).toMatchObject({ isFirstRun: false });
+    expect(wizardPropsLog[wizardPropsLog.length - 1].pendingPages).toHaveLength(1);
     app.unmount();
   });
 

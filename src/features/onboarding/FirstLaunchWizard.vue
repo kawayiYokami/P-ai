@@ -22,23 +22,23 @@
               <div class="grid gap-2">
                 <div class="flex items-center justify-between gap-3">
                   <span class="text-xs font-medium text-base-content/65">
-                    {{ t("onboarding.steps.progress", { current: step, total: totalSteps }) }}
+                    {{ t("onboarding.steps.progress", { current: pageIndex + 1, total: pendingPages.length }) }}
                   </span>
                   <div class="flex min-w-0 flex-1 items-center gap-1.5" aria-hidden="true">
                     <span
-                      v-for="index in totalSteps"
+                      v-for="index in pendingPages.length"
                       :key="index"
                       class="h-1 flex-1 rounded-full transition-colors duration-300"
-                      :class="index <= step ? 'bg-primary' : 'bg-base-300'"
+                      :class="index <= pageIndex + 1 ? 'bg-primary' : 'bg-base-300'"
                     ></span>
                   </div>
                 </div>
                 <div class="grid gap-1">
                   <h1 class="text-lg font-semibold tracking-tight text-base-content">
-                    {{ t(stepMeta.titleKey) }}
+                    {{ currentPage ? t(currentPage.titleKey) : "" }}
                   </h1>
                   <p class="text-sm leading-relaxed text-base-content/65">
-                    {{ t(stepMeta.descriptionKey) }}
+                    {{ currentPage ? t(currentPage.descriptionKey) : "" }}
                   </p>
                 </div>
               </div>
@@ -46,7 +46,7 @@
 
             <div class="mt-5 grid gap-4" :class="initializing ? 'pointer-events-none opacity-70' : ''">
               <!-- 1. 界面语言 -->
-              <div v-if="step === 1" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <div v-if="currentPage?.id === 'language'" class="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 <button
                   v-for="option in languageOptions"
                   :key="option.value"
@@ -61,7 +61,7 @@
               </div>
 
               <!-- 2. 明暗配色 -->
-              <div v-else-if="step === 2" class="grid grid-cols-3 gap-2">
+              <div v-else-if="currentPage?.id === 'theme'" class="grid grid-cols-3 gap-2">
                 <button
                   v-for="option in themeOptions"
                   :key="option.value"
@@ -77,7 +77,7 @@
               </div>
 
               <!-- 3. 称呼 -->
-              <div v-else-if="step === 3" class="grid gap-4">
+              <div v-else-if="currentPage?.id === 'names'" class="grid gap-4">
                 <label class="grid gap-1.5">
                   <span class="text-xs font-medium text-base-content/65">
                     {{ t("onboarding.names.assistantLabel") }}
@@ -113,7 +113,7 @@
               </div>
 
               <!-- 4. 模型配置：与快速设置页共用同一份表单 -->
-              <div v-else-if="step === 4" class="grid gap-3">
+              <div v-else-if="currentPage?.id === 'models'" class="grid gap-3">
                 <QuickModelSetupFields
                   :draft="draft"
                   :refreshing-models="refreshingCustomModels"
@@ -131,7 +131,7 @@
               </div>
 
               <!-- 5. 记忆选择 -->
-              <div v-else class="grid gap-2">
+              <div v-else-if="currentPage?.id === 'memory'" class="grid gap-2">
                 <label
                   class="flex cursor-pointer items-start gap-3 rounded-box p-3 transition-colors"
                   :class="memoryEnabled ? 'bg-primary/10' : 'bg-base-200/60'"
@@ -191,7 +191,7 @@
               </p>
               <div class="flex items-center justify-between gap-2">
                 <button
-                  v-if="step > 1"
+                  v-if="pageIndex > 0"
                   type="button"
                   class="btn btn-md bg-base-200"
                   :disabled="initializing"
@@ -205,15 +205,15 @@
                   type="button"
                   class="btn btn-primary btn-md"
                   :disabled="initializing || !canAdvance"
-                  @click="step === 5 ? handleSubmit() : goNext()"
+                  @click="isLastPage ? handleSubmit() : goNext()"
                 >
                   <span v-if="initializing" class="loading loading-spinner loading-xs"></span>
-                  <AppIcon v-else-if="step === 5" name="check" class="size-4" />
+                  <AppIcon v-else-if="isLastPage" name="check" class="size-4" />
                   <AppIcon v-else name="arrow-right" class="size-4" />
                   {{
-                    initializing
+                    initializing && isLastPage
                       ? t("onboarding.actions.initializing")
-                      : step === 5
+                      : isLastPage
                         ? t("onboarding.actions.initialize")
                         : t("onboarding.actions.next")
                   }}
@@ -293,6 +293,7 @@ import type { AppIconName } from "../shared/icons/icon-map";
 import OverlayScrollArea from "../shared/components/OverlayScrollArea.vue";
 import QuickModelSetupFields from "../config/quick-setup/QuickModelSetupFields.vue";
 import { useFirstLaunchWizard } from "./use-first-launch-wizard";
+import type { OnboardingPageDefinition } from "./onboarding-pages";
 import type { AppConfig, PersonaProfile } from "../../types/app";
 
 const props = defineProps<{
@@ -300,6 +301,8 @@ const props = defineProps<{
   personas: PersonaProfile[];
   assistantAgentId: string;
   userAlias: string;
+  pendingPages: OnboardingPageDefinition[];
+  isFirstRun: boolean;
   hideWindowHeader: boolean;
   buildConfigPayload: () => AppConfig;
   loadBootstrapSnapshot: () => Promise<boolean>;
@@ -308,6 +311,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 初始化保存成功、进入三选一时触发：父级据此打开新对话草稿并绑定默认模型 */
   (e: "initialized", payload: { defaultModelId: string }): void;
+  /** 老用户单独补页走完最后一页时触发：父级据此关闭覆盖层 */
+  (e: "completed"): void;
   (e: "guide"): void;
   (e: "expert"): void;
   (e: "chat"): void;
@@ -316,8 +321,10 @@ const emit = defineEmits<{
 const { t } = useI18n();
 
 const {
-  totalSteps,
-  step,
+  pageIndex,
+  pendingPages,
+  currentPage,
+  isLastPage,
   phase,
   initializing,
   errorText,
@@ -345,15 +352,20 @@ const {
   personas: props.personas,
   assistantAgentId: props.assistantAgentId,
   userAlias: props.userAlias,
+  pendingPages: props.pendingPages,
+  isFirstRun: props.isFirstRun,
   buildConfigPayload: props.buildConfigPayload,
   loadBootstrapSnapshot: props.loadBootstrapSnapshot,
 });
 
-/** 初始化成功后先通知父级开启新对话，再进入三选一。 */
+/** 初始化成功后先通知父级开启新对话，再进入三选一；老用户单独补页走完则通知父级关闭。 */
 async function handleSubmit() {
   const ok = await submit();
-  if (ok) {
+  if (!ok) return;
+  if (props.isFirstRun) {
     emit("initialized", { defaultModelId: String(savedDefaultModelId.value || "").trim() });
+  } else {
+    emit("completed");
   }
 }
 
@@ -368,37 +380,6 @@ const themeOptions = computed<Array<{ value: "light" | "dark" | "auto"; label: s
   { value: "dark", label: t("onboarding.theme.dark"), icon: "moon" },
   { value: "auto", label: t("onboarding.theme.auto"), icon: "sun-moon" },
 ]);
-
-const stepMeta = computed(() => {
-  if (step.value === 1) {
-    return {
-      titleKey: "onboarding.steps.language.title",
-      descriptionKey: "onboarding.steps.language.description",
-    };
-  }
-  if (step.value === 2) {
-    return {
-      titleKey: "onboarding.steps.theme.title",
-      descriptionKey: "onboarding.steps.theme.description",
-    };
-  }
-  if (step.value === 3) {
-    return {
-      titleKey: "onboarding.steps.names.title",
-      descriptionKey: "onboarding.steps.names.description",
-    };
-  }
-  if (step.value === 4) {
-    return {
-      titleKey: "onboarding.steps.models.title",
-      descriptionKey: "onboarding.steps.models.description",
-    };
-  }
-  return {
-    titleKey: "onboarding.steps.memory.title",
-    descriptionKey: "onboarding.steps.memory.description",
-  };
-});
 </script>
 
 <style scoped>

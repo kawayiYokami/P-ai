@@ -126,6 +126,26 @@ describe("useConfigCore search engines", () => {
   });
 });
 
+describe("useConfigCore onboarding completed pages", () => {
+  it("保存载荷与脏检查快照都带上完成记录，配置窗口保存不丢", () => {
+    const config = createConfig();
+    config.onboardingCompletedPages = ["language", "theme"];
+    const core = useConfigCore({
+      config,
+      textCapableApiConfigs: computed(() => []),
+    });
+
+    const payload = core.buildConfigPayload();
+    const snapshot = JSON.parse(core.buildConfigSnapshotJson()) as AppConfig;
+
+    expect(payload.onboardingCompletedPages).toEqual(["language", "theme"]);
+    expect(snapshot.onboardingCompletedPages).toEqual(["language", "theme"]);
+    // 载荷是新数组，避免后续改写污染当前配置
+    config.onboardingCompletedPages!.push("names");
+    expect(payload.onboardingCompletedPages).toEqual(["language", "theme"]);
+  });
+});
+
 describe("useConfigCore api provider displayName", () => {
   it("应在保存载荷与脏检查快照中保留模型显示名", () => {
     const config = createConfig();

@@ -419,6 +419,8 @@ export type AppConfig = {
   terminalShellKind?: string;
   pythonExecutorPath?: string;
   simpleSetupMode?: boolean;
+  /** 已完成首次启动引导页的稳定 id 列表。 */
+  onboardingCompletedPages?: string[];
   shellWorkspaces: ShellWorkspace[];
   mcpServers: McpServerConfig[];
   remoteImChannels: RemoteImChannelConfig[];
