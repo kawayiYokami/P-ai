@@ -460,81 +460,6 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     return `${firstLine} (${lines.length} 行)`;
   }
 
-  function toSingleLineJsonText(payload: unknown): string {
-    if (payload === undefined || payload === null) return "";
-    if (typeof payload === "string") return payload.trim() || "";
-    try {
-      return JSON.stringify(payload);
-    } catch {
-      return String(payload);
-    }
-  }
-
-  function compactSingleLineJson(payload: unknown, maxLen = 120): string {
-    const text = toSingleLineJsonText(payload);
-    if (!text) return "";
-    const oneLine = text.replace(/\s+/g, " ").trim();
-    if (oneLine.length <= maxLen) return oneLine;
-    return `${oneLine.slice(0, maxLen - 3)}...`;
-  }
-
-  function toCompactValue(value: unknown, depth = 0): string {
-    if (value === undefined || value === null) return "";
-    if (typeof value === "string") return value.trim();
-    if (typeof value === "number" || typeof value === "boolean") return String(value);
-    if (depth > 1) return "";
-
-    if (Array.isArray(value)) {
-      const parts = value
-        .map((item) => toCompactValue(item, depth + 1))
-        .filter((item) => item !== "")
-        .slice(0, 3);
-      return parts.join(" | ");
-    }
-
-    if (typeof value === "object") {
-      const obj = value as Record<string, unknown>;
-      const orderedKeys = [
-        "path",
-        "file",
-        "target",
-        "source",
-        "destination",
-        "from",
-        "to",
-        "command",
-        "cmd",
-        "url",
-        "query",
-        "name",
-        "id",
-        "text",
-        "content",
-        "input",
-        "output",
-        "method",
-      ];
-
-      for (const key of orderedKeys) {
-        const valueText = toCompactValue(obj[key], depth + 1);
-        if (valueText) return `${key}: ${valueText}`;
-      }
-
-      const pairs = Object.entries(obj)
-        .map(([key, rawValue]) => {
-          const compactVal = toCompactValue(rawValue, depth + 1);
-          return compactVal ? `${key}: ${compactVal}` : "";
-        })
-        .filter(Boolean)
-        .slice(0, 2);
-      if (pairs.length > 0) {
-        return pairs.join("；");
-      }
-    }
-
-    return "";
-  }
-
   function taskTriggerSummary(value: unknown): string {
     if (typeof value !== "object" || value === null) return "";
     const obj = value as Record<string, unknown>;
@@ -799,7 +724,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (toolName === "config" || toolName === "pai_config" || toolName === "configure_pai" || toolName === "app_config") {
       const action = toolTimelineText("actionConfig");
       const cmd = safeStringValue(obj, "command") || safeStringValue(obj, "cmd") || (typeof args === "string" ? args : "");
-      const target = cmd ? collapseCommandForSummary(cmd) : (toCompactValue(args) || toolTimelineText("checkArgs"));
+      const target = cmd ? collapseCommandForSummary(cmd) : toolTimelineText("checkArgs");
       return {
         action,
         summary: target,
@@ -878,8 +803,8 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       }
       return {
         action,
-        summary: compactSingleLineJson(args, 40),
-        text: formatFullText(action, compactSingleLineJson(args, 40)),
+        summary: toolTimelineText("missingArgs"),
+        text: formatFullText(action, toolTimelineText("missingArgs")),
       };
     }
 
@@ -930,7 +855,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const status = safeStringValue(obj, "status");
       const evidence = safeStringValue(obj, "evidence") || safeStringValue(obj, "blocking_condition");
       const statusLabel = status === "complete" ? "完成" : (status === "blocked" ? "阻塞" : status);
-      const target = compactText(objText || (statusLabel && evidence ? `${statusLabel}: ${evidence}` : (statusLabel || toCompactValue(args))), 50);
+      const target = compactText(objText || (statusLabel && evidence ? `${statusLabel}: ${evidence}` : (statusLabel || toolTimelineText("missingArgs"))), 50);
       return {
         action,
         summary: target,
@@ -966,7 +891,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const action = toolTimelineText("actionInformSession");
       const sessionId = safeStringValue(obj, "session_id");
       const content = safeStringValue(obj, "content");
-      const target = sessionId ? compactText(sessionId, 30) : (toCompactValue(args) || toolTimelineText("missingArgs"));
+      const target = sessionId ? compactText(sessionId, 30) : toolTimelineText("missingArgs");
       const extra = content ? compactText(content, 30) : undefined;
       return {
         action,
@@ -982,7 +907,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const act = safeStringValue(obj, "action");
       const goal = safeStringValue(obj, "goal");
       const trigger = taskTriggerSummary(obj.trigger);
-      const target = compactText(joinNonEmpty([act, goal || trigger]), 50) || toCompactValue(args);
+      const target = compactText(joinNonEmpty([act, goal || trigger]), 50) || toolTimelineText("missingArgs");
       return {
         action,
         summary: target,
@@ -994,7 +919,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (toolName === "deeprecall" || toolName === "deeprecall_search") {
       const action = toolTimelineText("actionDeepRecall");
       const query = safeStringValue(obj, "query") || (typeof args === "string" ? args : "");
-      const target = compactText(query || toCompactValue(args), 50);
+      const target = compactText(query || toolTimelineText("missingArgs"), 50);
       return {
         action,
         summary: target,
@@ -1008,7 +933,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const startIdx = obj.start_index ?? obj.startIndex;
       const endIdx = obj.end_index ?? obj.endIndex;
       const range = (startIdx !== undefined && endIdx !== undefined) ? `#${startIdx}-${endIdx}` : (startIdx ? `#${startIdx}` : "");
-      const target = convIdx !== undefined ? `会话 ${convIdx}${range ? ` ${range}` : ""}` : (toCompactValue(args) || toolTimelineText("missingArgs"));
+      const target = convIdx !== undefined ? `会话 ${convIdx}${range ? ` ${range}` : ""}` : toolTimelineText("missingArgs");
       return {
         action,
         summary: target,
@@ -1019,18 +944,26 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     // 16. 委托 (delegate)
     if (toolName === "delegate") {
       const action = toolTimelineText("actionDelegate");
-      const targetAgent = delegateAgentDisplayText(safeStringValue(obj, "agent_id"));
+      // 目标智能体：内置 agent_id、外置/新版 targetAgent / agent。
+      const targetAgent = delegateAgentDisplayText(
+        safeStringValue(obj, "agent_id")
+          || safeStringValue(obj, "targetAgent")
+          || safeStringValue(obj, "agent"),
+      );
       const content = compactText(
         safeStringValue(obj, "goal")
           || safeStringValue(obj, "task_name")
           || safeStringValue(obj, "question")
           || safeStringValue(obj, "specific_goal")
           || safeStringValue(obj, "instruction")
-          // Claude Code 的 Agent 把子任务写成 description，正文在 prompt 里。
-          || safeStringValue(obj, "description"),
-        40,
+          // Claude Code 的 Agent 用 description 做短标题（正文在 prompt 里），先报短标题；
+          // 原生委托只有 prompt，兜底取它。
+          || safeStringValue(obj, "description")
+          || safeStringValue(obj, "prompt"),
+        28,
       );
-      const target = targetAgent || content || toCompactValue(args);
+      // 智能体和任务正文都有一并显示；mode 之类无关参数不进摘要，缺参时给短文案。
+      const target = joinNonEmpty([targetAgent, content], " ") || toolTimelineText("missingArgs");
       return {
         action,
         summary: target,
@@ -1045,7 +978,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const judgment = safeStringValue(mem, "judgment") || safeStringValue(obj, "judgment");
       const memType = safeStringValue(mem, "memoryType") || safeStringValue(obj, "memoryType");
       const act = safeStringValue(obj, "action");
-      const target = compactText(judgment || toCompactValue(args), 50);
+      const target = compactText(judgment || toolTimelineText("missingArgs"), 50);
       const extraParts = [act, memType].filter(Boolean);
       const extra = extraParts.length > 0 ? extraParts.join(" · ") : undefined;
       return {
@@ -1071,7 +1004,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     // 18. 网络 / 网页搜索 (fetch / websearch / tavily_*)
     if (toolName === "fetch") {
       const action = toolTimelineText("actionFetch");
-      const target = safeStringValue(obj, "url") || toCompactValue(args);
+      const target = safeStringValue(obj, "url") || toolTimelineText("missingArgs");
       return {
         action,
         summary: compactText(target, 50),
@@ -1081,7 +1014,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
 
     if (toolName === "websearch") {
       const action = toolTimelineText("actionWebSearch");
-      const target = safeStringValue(obj, "query") || safeStringValue(obj, "url") || toCompactValue(args);
+      const target = safeStringValue(obj, "query") || safeStringValue(obj, "url") || toolTimelineText("missingArgs");
       return {
         action,
         summary: compactText(target, 50),
@@ -1098,7 +1031,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       if (lines.length > 0) {
         target = lines.length > 1 ? `${compactText(lines[0], 40)} (${lines.length} 步)` : compactText(lines[0], 50);
       } else {
-        target = toCompactValue(args) || toolTimelineText("missingArgs");
+        target = toolTimelineText("missingArgs");
       }
       return {
         action,
@@ -1123,7 +1056,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
             ...steps.slice(0, 2).map(describeStep),
             steps.length > 2 ? toolTimelineText("windowsMoreSteps", { count: steps.length - 2 }) : "",
           ])
-        : (toCompactValue(args) || toolTimelineText("missingArgs"));
+        : toolTimelineText("missingArgs");
       return {
         action,
         summary: target,
@@ -1136,7 +1069,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const action = toolTimelineText("actionContactSendFiles");
       const filePaths = Array.isArray(obj.file_paths) ? obj.file_paths : (Array.isArray(obj.files) ? obj.files : []);
       const fileNames = filePaths.map((p) => fileNameFromPath(p)).filter(Boolean);
-      const target = fileNames.length > 0 ? compactText(fileNames.join(", "), 50) : (toCompactValue(args) || toolTimelineText("missingArgs"));
+      const target = fileNames.length > 0 ? compactText(fileNames.join(", "), 50) : toolTimelineText("missingArgs");
       return {
         action,
         fileExt: fileNames[0] ? extractFileExt(fileNames[0]) : undefined,
@@ -1169,7 +1102,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const emotion = safeStringValue(obj, "emotion");
       const rawPath = safeStringValue(obj, "path");
       const fileName = fileNameFromPath(rawPath);
-      const target = emotion ? `:${emotion}:` : (fileName || toCompactValue(args));
+      const target = emotion ? `:${emotion}:` : (fileName || toolTimelineText("missingArgs"));
       return {
         action,
         summary: target,
@@ -1183,7 +1116,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const action = toolTimelineText("actionImageGenerate");
       const prompt = safeStringValue(obj, "prompt") || (typeof args === "string" ? args : "");
       const resolution = safeStringValue(obj, "resolution");
-      const target = compactText(prompt || toCompactValue(args), 50);
+      const target = compactText(prompt || toolTimelineText("missingArgs"), 50);
       return {
         action,
         summary: target,
@@ -1196,7 +1129,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const action = toolTimelineText("actionImageToVideo");
       const prompt = safeStringValue(obj, "prompt") || (typeof args === "string" ? args : "");
       const image = fileNameFromPath(safeStringValue(obj, "image"));
-      const target = compactText(prompt || image || toCompactValue(args), 50);
+      const target = compactText(prompt || image || toolTimelineText("missingArgs"), 50);
       return {
         action,
         summary: target,
@@ -1210,7 +1143,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const prompt = safeStringValue(obj, "prompt") || (typeof args === "string" ? args : "");
       const images = Array.isArray(obj.images) ? obj.images : [];
       const firstImg = images[0] ? fileNameFromPath(images[0]) : "";
-      const target = compactText(prompt || toCompactValue(args), 50);
+      const target = compactText(prompt || toolTimelineText("missingArgs"), 50);
       return {
         action,
         fileExt: firstImg ? extractFileExt(firstImg) : undefined,
@@ -1234,7 +1167,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
 
     if (toolName === "find" || toolName === "search") {
       const action = toolTimelineText("actionSearch");
-      const target = safeTextFromRecord(obj, ["pattern", "query", "path", "keyword"]) || toCompactValue(args) || toolTimelineText("missingArgs");
+      const target = safeTextFromRecord(obj, ["pattern", "query", "path", "keyword"]) || toolTimelineText("missingArgs");
       return {
         action,
         summary: compactText(target, 40),
@@ -1245,8 +1178,11 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     // 24. 等待 (wait)
     if (toolName === "wait") {
       const action = toolTimelineText("actionWait");
-      const ms = obj.ms ?? obj.timeout_ms ?? args;
-      const target = ms !== undefined && ms !== null ? `${ms}ms` : "";
+      const rawMs = obj.ms ?? obj.timeout_ms ?? (typeof args === "number" || typeof args === "string" ? args : undefined);
+      const msText = typeof rawMs === "number" || (typeof rawMs === "string" && rawMs.trim() !== "")
+        ? String(rawMs).trim()
+        : "";
+      const target = msText ? `${msText}ms` : toolTimelineText("missingArgs");
       return {
         action,
         summary: target,
@@ -1282,7 +1218,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (toolName === "team_recruit") {
       const action = toolTimelineText("actionTeamRecruit");
       const role = safeStringValue(obj, "role");
-      const target = compactText(role || toCompactValue(args), 40);
+      const target = compactText(role || toolTimelineText("missingArgs"), 40);
       return {
         action,
         summary: target,
@@ -1293,7 +1229,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (toolName === "team_send") {
       const action = toolTimelineText("actionTeamSend");
       const role = compactText(safeStringValue(obj, "role"), 40);
-      const content = compactText(safeStringValue(obj, "content") || toCompactValue(args), 40);
+      const content = compactText(safeStringValue(obj, "content") || toolTimelineText("missingArgs"), 40);
       const target = [role, content].filter(Boolean).join(" ");
       return {
         action,
@@ -1306,7 +1242,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
       const action = toolTimelineText("actionTeamRead");
       const role = compactText(safeStringValue(obj, "role"), 40);
       const conversationId = compactText(safeStringValue(obj, "conversation_id"), 40);
-      const target = role || conversationId || toCompactValue(args);
+      const target = role || conversationId || toolTimelineText("missingArgs");
       return {
         action,
         summary: target,
@@ -1330,7 +1266,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
 
     if (toolName === "team_report") {
       const action = toolTimelineText("actionTeamReport");
-      const target = compactText(safeStringValue(obj, "content") || toCompactValue(args), 40);
+      const target = compactText(safeStringValue(obj, "content") || toolTimelineText("missingArgs"), 40);
       return {
         action,
         summary: target,
@@ -1341,7 +1277,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
     if (toolName === "team_dismiss_member") {
       const action = toolTimelineText("actionTeamDismissMember");
       const displayName = compactText(safeStringValue(obj, "displayName"), 40);
-      const target = displayName || toCompactValue(args);
+      const target = displayName || toolTimelineText("missingArgs");
       return {
         action,
         summary: target,
@@ -1428,7 +1364,7 @@ export function createToolCallPresentation(options: ToolCallPresentationOptions)
         : [];
       const target = names.length > 0
         ? compactText(names.join("、"), 50)
-        : (toCompactValue(args) || toolTimelineText("missingArgs"));
+        : toolTimelineText("missingArgs");
       return {
         action,
         summary: target,

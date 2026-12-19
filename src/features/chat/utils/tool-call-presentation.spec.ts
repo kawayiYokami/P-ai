@@ -76,6 +76,7 @@ function createPresentation(agentNames: Record<string, string> = {}) {
     "status.toolTimeline.actionWait": "等待",
     "status.toolTimeline.actionWebSearch": "搜索网页",
     "status.toolTimeline.actionWrite": "写入文件",
+    "status.toolTimeline.checkArgs": "查看参数",
     "status.toolTimeline.missingArgs": "缺少参数",
   };
 
@@ -99,9 +100,10 @@ function createPresentation(agentNames: Record<string, string> = {}) {
 }
 
 describe("createToolCallPresentation", () => {
-  it("委派：摘要只报人格名，不把任务正文拼进摘要行", () => {
+  it("委派：智能体与任务正文都进摘要，不显示 mode / prompt 键名", () => {
     const presentation = createPresentation({ persona1: "八重神子" });
-    const result = presentation.toolCallSemanticPresentation({
+
+    const legacy = presentation.toolCallSemanticPresentation({
       name: "delegate",
       argsText: JSON.stringify({
         agent_id: "persona1",
@@ -109,10 +111,99 @@ describe("createToolCallPresentation", () => {
         mode: "guided",
       }),
     });
+    expect(legacy.action).toBe("委托");
+    expect(legacy.summary).toBe("八重神子 直接回答：你今年多大？说说你的年龄，或者你愿意讲的...");
+    expect(legacy.text).toBe(`委托 ${legacy.summary}`);
+    expect(legacy.summary).not.toContain("mode:");
+    expect(legacy.summary).not.toContain("goal:");
 
-    expect(result.action).toBe("委托");
-    expect(result.summary).toBe("八重神子");
-    expect(result.text).toBe("委托 八重神子");
+    // 实际 delegate 参数是 targetAgent / prompt：两者都报，正文截短
+    const native = presentation.toolCallSemanticPresentation({
+      name: "delegate",
+      argsText: JSON.stringify({
+        targetAgent: "reviewer",
+        prompt: "审查工作区未提交改动（仓库 E:/github/easy_call_ai，只改一个文件）",
+        mode: "wait",
+      }),
+    });
+    expect(native.action).toBe("委托");
+    expect(native.summary).toBe("reviewer 审查工作区未提交改动（仓库 E:/github/e...");
+    expect(native.text).toBe(`委托 ${native.summary}`);
+    expect(native.summary).not.toContain("mode");
+    expect(native.summary).not.toContain("prompt:");
+
+    // agent 别名同样认
+    const alias = presentation.toolCallSemanticPresentation({
+      name: "delegate",
+      argsText: JSON.stringify({ agent: "reviewer", instruction: "只读检查" }),
+    });
+    expect(alias.summary).toBe("reviewer 只读检查");
+
+    // 只有智能体时报智能体；没有智能体时用正文；都没有时不拼整包参数
+    const agentOnly = presentation.toolCallSemanticPresentation({
+      name: "delegate",
+      argsText: JSON.stringify({ agent_id: "reviewer", mode: "wait" }),
+    });
+    expect(agentOnly.summary).toBe("reviewer");
+
+    const promptOnly = presentation.toolCallSemanticPresentation({
+      name: "delegate",
+      argsText: JSON.stringify({ prompt: "在仓库里找打断与取消的实现" }),
+    });
+    expect(promptOnly.summary).toBe("在仓库里找打断与取消的实现");
+
+    const missing = presentation.toolCallSemanticPresentation({
+      name: "delegate",
+      argsText: JSON.stringify({ mode: "wait" }),
+    });
+    expect(missing.summary).toBe("缺少参数");
+  });
+
+  it("工具参数缺失或不认识时用短文案兜底，不把整包参数拼进摘要", () => {
+    const presentation = createPresentation();
+
+    const waited = presentation.toolCallSemanticPresentation({
+      name: "wait",
+      argsText: JSON.stringify({ ms: 500 }),
+    });
+    expect(waited.summary).toBe("500ms");
+
+    const cases: { name: string; expected: string }[] = [
+      { name: "config", expected: "查看参数" },
+      { name: "update_todo", expected: "缺少参数" },
+      { name: "create_goal", expected: "缺少参数" },
+      { name: "inform_session", expected: "缺少参数" },
+      { name: "task", expected: "缺少参数" },
+      { name: "deeprecall", expected: "缺少参数" },
+      { name: "deeprecall_context", expected: "缺少参数" },
+      { name: "remember", expected: "缺少参数" },
+      { name: "fetch", expected: "缺少参数" },
+      { name: "websearch", expected: "缺少参数" },
+      { name: "operate", expected: "缺少参数" },
+      { name: "windows", expected: "缺少参数" },
+      { name: "wait", expected: "缺少参数" },
+      { name: "contact_send_files", expected: "缺少参数" },
+      { name: "meme", expected: "缺少参数" },
+      { name: "image_generate", expected: "缺少参数" },
+      { name: "image_to_video", expected: "缺少参数" },
+      { name: "image_edit", expected: "缺少参数" },
+      { name: "find", expected: "缺少参数" },
+      { name: "team_recruit", expected: "缺少参数" },
+      { name: "team_send", expected: "缺少参数" },
+      { name: "team_read", expected: "缺少参数" },
+      { name: "team_report", expected: "缺少参数" },
+      { name: "team_dismiss_member", expected: "缺少参数" },
+      { name: "get_tool", expected: "缺少参数" },
+    ];
+
+    for (const item of cases) {
+      const result = presentation.toolCallSemanticPresentation({
+        name: item.name,
+        argsText: JSON.stringify({ unknown_key: "secret" }),
+      });
+      expect(result.summary).toBe(item.expected);
+      expect(result.text).not.toContain("unknown_key");
+    }
   });
 
   it("阅读媒体：描述进摘要行，一眼看出这次读它是为了核对什么", () => {
