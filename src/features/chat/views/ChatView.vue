@@ -84,7 +84,7 @@
       <!--
         标题栏右侧的快捷入口（打开目标 + 下拉 / 文件夹管理器 / 队伍）。
         三颗都是右面板自己的视图入口，右面板没展开时整组不渲染，免得标题栏里出现点不动的按钮。
-        只在桌面端有标题栏时挂上去：嵌入模式没有宿主，整组不渲染，也不退回面板内。
+        有标题栏宿主时挂到标题栏；无宿主（Web / 移动端 / 嵌入）时由右面板内部顶栏渲染同一组入口。
       -->
       <Teleport
         v-if="titlebarQuickActionsTarget && effectiveToolReviewPanelOpen"
@@ -1036,7 +1036,8 @@
           <!--
             右面板的导航按钮（后退 / 回到主页 + 样式下拉）挂在窗口标题栏里，
             不在面板自己身上再起一条——面板里只留标签栏这一条。
-            标题栏不存在的宿主（嵌入模式）退回面板内渲染。
+            标题栏不存在的宿主（嵌入模式 / Web / 移动端）退回面板内渲染，
+            并在同一条顶栏右侧补上快捷入口；标题栏宿主存在时仍走上面的 Teleport，这里不重复渲染。
           -->
           <Teleport
             v-if="rightPanelNavTeleportTarget && effectiveToolReviewPanelOpen"
@@ -1048,7 +1049,7 @@
               @select-home="selectChatRightPanelMode('home')"
             />
           </Teleport>
-          <div v-else class="flex shrink-0 items-center border-b border-base-300 bg-base-200 px-1 py-1">
+          <div v-else class="flex shrink-0 items-center gap-1 overflow-hidden border-b border-base-300 bg-base-200 px-1 py-1">
             <button
               v-if="mobileView"
               type="button"
@@ -1064,6 +1065,25 @@
               @go-back="emit('goBackChatRightPanel')"
               @select-home="selectChatRightPanelMode('home')"
             />
+            <!--
+              无标题栏宿主时快捷入口的落点。外层 min-w-0 + overflow-hidden 防止窄屏挤出横向滚动；
+              组件自身仍按能力决定是否显示桌面打开目标，这里不改它的造型与条件。
+            -->
+            <div
+              v-if="!titlebarQuickActionsTarget"
+              class="ml-auto flex min-w-0 items-center justify-end overflow-hidden"
+            >
+              <ChatTitlebarQuickActions
+                :workspace-root-path="currentWorkspaceRootPath"
+                :show-team="Boolean(props.teamVisible)"
+                :files-panel-active="chatRightPanelMode === 'reader'"
+                :team-panel-active="chatRightPanelMode === 'teamMember'"
+                :browser-panel-active="chatRightPanelMode === 'browser'"
+                @open-files="selectChatRightPanelMode('reader')"
+                @open-team="emit('openTeamManagement')"
+                @open-browser="selectChatRightPanelMode('browser')"
+              />
+            </div>
           </div>
           <!--
             右面板第二层：标签条。只在真有标签时渲染——主页态、文件页没开文件时整条不存在，
@@ -4409,7 +4429,7 @@ function handleMobileOpenDraftConversationEvent(event: Event) {
  * 嵌入模式（无标题栏）时宿主不存在，退回面板内渲染，按钮不消失。
  */
 const rightPanelNavTeleportTarget = ref(false);
-/** 标题栏右侧快捷入口的宿主；嵌入模式没有标题栏，整组入口不渲染 */
+/** 标题栏右侧快捷入口的宿主；无标题栏宿主时快捷入口退回右面板内部顶栏渲染 */
 const titlebarQuickActionsTarget = ref(false);
 
 onMounted(async () => {
