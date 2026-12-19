@@ -10,7 +10,7 @@
   >
     <header class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3">
       <slot name="title">
-        <h3 v-if="title" class="text-sm font-semibold text-base-content/75">{{ title }}</h3>
+        <h3 v-if="title" class="text-sm text-base-content/75">{{ title }}</h3>
         <div v-else />
       </slot>
       <div v-if="$slots.actions" class="flex items-center gap-2">
