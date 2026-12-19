@@ -611,6 +611,15 @@ mod prompt_assembly_tests {
 
         assert!(local.contains("桌面应用的本地 WebUI"));
         assert!(local.contains("排版与呈现能力"));
+        assert!(local.contains("普通问候、确认、简短追问直接用自然句子回答"));
+        assert!(local.contains("保持自然的语流节奏"));
+        assert!(local.contains("行内代码用来标明精确字面"));
+        assert!(local.contains("先让读者建立整体认识"));
+        assert!(local.contains("细节服务于理解"));
+        assert!(local.contains("不要在每条结论"));
+        assert!(!local.contains("中文"));
+        assert!(!local.contains("行列从 1 开始"));
+        assert!(!local.contains("积极使用"));
         assert!(!local.contains("调用工具、研读文件"));
         assert!(private.contains("Todo 发生实质变化"));
         assert!(private.contains("后台发生即可"));
