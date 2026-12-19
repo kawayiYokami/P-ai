@@ -60,6 +60,9 @@
       "icons/icon.png",
       "icons/icon.ico"
     ],
+    "windows": {
+      "minimumWebview2Version": "111.0.1661.62"
+    },
     "macOS": {
       "infoPlist": "Info.plist"
     },

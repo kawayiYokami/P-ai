@@ -1359,6 +1359,9 @@ fn main() {
             // 再画启动分隔线（它是区分两次启动的判据）。
             runtime_log_flush_pending();
             runtime_log_write_startup_banner();
+            // 在创建任何 WebView 窗口前检查 WebView2 运行时：前端拉不起来时也能收到原生提示。
+            #[cfg(target_os = "windows")]
+            webview_health::check_webview2_version_at_startup(&app_handle);
             // 执行层 crate 的告警接到同一条日志出口，进程组/作业对象清理失败才有记录。
             pai_exec::set_warn_handler(|message| runtime_log_warn(message.to_string()));
             // 执行层的观测点走信息级，并与停止链用同一时间基准，便于直接相减。

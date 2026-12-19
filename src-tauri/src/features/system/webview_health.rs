@@ -14,6 +14,122 @@ const MONITORED_WINDOW_LABELS: [&str; 2] = ["main", "chat"];
 /// 为一次需要恢复的 episode，避免第一次告警就把页面状态丢掉。
 const UNRESPONSIVE_RECOVERY_THRESHOLD: u32 = 3;
 
+/// 项目界面依赖 Tailwind CSS v4 的 oklch() 与 color-mix()，Chromium 111 起才同时支持。
+const MINIMUM_WEBVIEW2_VERSION_TEXT: &str = "111.0.1661.62";
+const MINIMUM_WEBVIEW2_VERSION: [u64; 4] = [111, 0, 1661, 62];
+const WEBVIEW2_DOWNLOAD_URL: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WebView2StartupIssue {
+    Missing,
+    TooOld { current: String },
+}
+
+fn parse_webview2_version(raw: &str) -> Option<[u64; 4]> {
+    let core = raw.trim().split_whitespace().next()?;
+    let mut parts = core.split('.');
+    let mut version = [0u64; 4];
+    for slot in &mut version {
+        *slot = parts.next()?.parse().ok()?;
+    }
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(version)
+}
+
+fn is_webview2_version_supported(raw: &str) -> Option<bool> {
+    parse_webview2_version(raw).map(|version| version >= MINIMUM_WEBVIEW2_VERSION)
+}
+
+#[cfg(target_os = "windows")]
+fn read_available_webview2_version() -> Result<String, String> {
+    use webview2_com::take_pwstr;
+    use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
+    use windows_core::{PCWSTR, PWSTR};
+
+    let mut value = PWSTR::null();
+    match unsafe { GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(), &mut value) } {
+        Ok(()) => {
+            let version = take_pwstr(value);
+            if version.trim().is_empty() {
+                Err("WebView2 返回了空版本号".to_string())
+            } else {
+                Ok(version)
+            }
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+/// 启动阶段在创建任何 WebView 窗口之前检查 WebView2 运行时版本；
+/// 不兼容时用原生对话框提示，避免前端根本拉不起来时没有任何提示。
+#[cfg(target_os = "windows")]
+pub fn check_webview2_version_at_startup(app: &AppHandle) {
+    let issue = match read_available_webview2_version() {
+        Ok(version) => match is_webview2_version_supported(&version) {
+            Some(true) => {
+                runtime_log_info(format!(
+                    "[系统] 启动 WebView2 版本检查 完成 当前版本={} 最低版本={}",
+                    version, MINIMUM_WEBVIEW2_VERSION_TEXT
+                ));
+                return;
+            }
+            Some(false) => WebView2StartupIssue::TooOld { current: version },
+            None => {
+                runtime_log_warn(format!(
+                    "[系统] 启动 WebView2 版本检查 跳过 当前版本无法解析={}",
+                    version
+                ));
+                return;
+            }
+        },
+        Err(err) => {
+            runtime_log_warn(format!(
+                "[系统] 启动 WebView2 版本检查 完成 状态=未检测到运行时 错误={err}"
+            ));
+            WebView2StartupIssue::Missing
+        }
+    };
+
+    let (title, current, message) = match &issue {
+        WebView2StartupIssue::Missing => (
+            "未检测到 WebView2 运行时",
+            "未检测到",
+            "未检测到 WebView2 运行时，PAI 界面可能无法显示。请安装 WebView2 运行时后重新打开 PAI。"
+                .to_string(),
+        ),
+        WebView2StartupIssue::TooOld { current } => (
+            "WebView2 运行时需要升级",
+            current.as_str(),
+            format!(
+                "当前 WebView2 运行时版本为 {current}，低于要求的 {MINIMUM_WEBVIEW2_VERSION_TEXT}，部分界面可能显示异常或无法加载。请升级后重新打开 PAI。"
+            ),
+        ),
+    };
+    runtime_log_warn(format!(
+        "[系统] 启动 WebView2 版本检查 完成 状态=不兼容 当前版本={} 最低版本={}",
+        current, MINIMUM_WEBVIEW2_VERSION_TEXT
+    ));
+    app.dialog()
+        .message(format!("{message}\n\n是否打开 WebView2 官方下载页面？"))
+        .title(title)
+        .kind(MessageDialogKind::Warning)
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(
+            "前往升级".to_string(),
+            "知道了".to_string(),
+        ))
+        .show(|open_upgrade| {
+            if open_upgrade {
+                if let Err(err) = webbrowser::open(WEBVIEW2_DOWNLOAD_URL) {
+                    runtime_log_warn(format!(
+                        "[系统] 启动 WebView2 升级页面打开失败 错误={err}"
+                    ));
+                }
+            }
+        });
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProcessFailureKind {
     BrowserProcessExited,
@@ -587,6 +703,24 @@ mod webview_health_tests {
             failure_source_module: String::new(),
             runtime_version: "131.0.2903.86".to_string(),
         }
+    }
+
+    #[test]
+    fn parses_four_part_webview2_versions() {
+        assert_eq!(parse_webview2_version("111.0.1661.62"), Some([111, 0, 1661, 62]));
+        assert_eq!(parse_webview2_version(" 109.0.1518.78 "), Some([109, 0, 1518, 78]));
+        assert_eq!(parse_webview2_version("111.0.1661"), None);
+        assert_eq!(parse_webview2_version("111.0.1661.62.1"), None);
+        assert_eq!(parse_webview2_version("not-a-version"), None);
+    }
+
+    #[test]
+    fn detects_webview2_versions_below_minimum() {
+        assert_eq!(is_webview2_version_supported("111.0.1661.61"), Some(false));
+        assert_eq!(is_webview2_version_supported("109.0.1518.78"), Some(false));
+        assert_eq!(is_webview2_version_supported("111.0.1661.62"), Some(true));
+        assert_eq!(is_webview2_version_supported("112.0.0.0"), Some(true));
+        assert_eq!(is_webview2_version_supported("unknown"), None);
     }
 
     #[test]
