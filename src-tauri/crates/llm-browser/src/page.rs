@@ -1635,7 +1635,7 @@ impl PageSession {
             })
     }
 
-    pub async fn close(self) -> Result<(), BrowserError> {
+    pub async fn close(&self) -> Result<(), BrowserError> {
         self.connection
             .call("Target.closeTarget", json!({ "targetId": self.target_id }))
             .await?;

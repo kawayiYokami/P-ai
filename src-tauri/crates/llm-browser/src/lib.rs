@@ -5,6 +5,7 @@
 
 mod cpu_profile;
 mod discovery;
+mod engine;
 mod error;
 mod launch;
 mod interact;
@@ -29,6 +30,7 @@ pub use manager::BrowserManager;
 pub use registry::{
     init, registry, shutdown_all, BrowserRegistry, BrowserRegistryError, EnsureRunningError,
     BrowserStateEvent, InstanceClosedHook, InstanceClosedNotice, InstanceClosedReason,
+    SHARED_PROFILE_DIR_NAME,
 };
 pub use interact::{
     CheckResult, ClickResult, DialogResult, DragResult, FillResult, HoverResult, KeyResult,

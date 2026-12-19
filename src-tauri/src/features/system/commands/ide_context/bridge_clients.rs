@@ -20,24 +20,6 @@ fn ide_context_chat_client_conversations() -> Arc<Mutex<std::collections::HashMa
         .clone()
 }
 
-/// 当前打开中的侧边栏会话 id 去重清单：共享浏览器推送状态时按会话 id 分别投递。
-pub(crate) fn ide_chat_sidebar_conversation_ids() -> Vec<String> {
-    let mut ids = ide_context_chat_client_conversations()
-        .lock()
-        .ok()
-        .map(|conversations| {
-            conversations
-                .values()
-                .map(|id| id.trim().to_string())
-                .filter(|id| !id.is_empty())
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-    ids.sort_unstable();
-    ids.dedup();
-    ids
-}
-
 fn web_access_connections() -> Arc<Mutex<std::collections::HashMap<String, WebAccessConnectionEntry>>> {
     WEB_ACCESS_CONNECTIONS
         .get_or_init(|| Arc::new(Mutex::new(std::collections::HashMap::new())))

@@ -340,15 +340,15 @@ fn conversation_is_local_main_chat(conversation: &Conversation) -> bool {
         && !conversation_is_remote_im_contact(conversation)
 }
 
-/// 浏览器实例键：所有获得授权的主会话与在役队员会话共用同一个实例键，
-/// 全应用只有一份 Chromium profile 与一个浏览器实例。
+/// 浏览器实例键：每个本地主会话各自一把键，键值为该主会话 id；
+/// 在役队员会话解析到队长会话 id，与队长共用同一个会话页面。
+/// 所有会话页面共用同一个 Chromium 进程与一份 profile（`browser/shared/`），
+/// 因此登录态、缓存和站点设置跨会话共用，但页面各自独立、切换会话不会串页面。
 ///
 /// 队员身份优先取建队时写入的 `team.membership.leader_conversation_id`；存量数据缺该
 /// 字段时按根会话兜底。两条路径用同一套校验：队长必须存在、是普通会话，且本会话仍
 /// 在队长名册里处于 active。返回 `None` 表示该会话不授浏览器工具，调用方必须报错，
-/// 不得回落到默认实例。
-pub(crate) const BROWSER_SHARED_INSTANCE_KEY: &str = "shared";
-
+/// 不得回落到默认页面。
 pub(crate) fn browser_instance_key_for_conversation(
     state: &AppState,
     conversation_id: &str,
@@ -361,7 +361,7 @@ pub(crate) fn browser_instance_key_for_conversation(
         .get_conversation_meta(state, conversation_id)
         .ok()?;
     if meta.conversation_kind.trim() == CONVERSATION_KIND_CHAT {
-        return Some(BROWSER_SHARED_INSTANCE_KEY.to_string());
+        return Some(conversation_id.to_string());
     }
     let leader = meta
         .team
@@ -386,7 +386,7 @@ pub(crate) fn browser_instance_key_for_conversation(
         member.conversation_id.trim() == conversation_id
             && member.status.trim() == TEAM_MEMBER_STATUS_ACTIVE
     });
-    is_active_member.then(|| BROWSER_SHARED_INSTANCE_KEY.to_string())
+    is_active_member.then_some(leader)
 }
 
 /// 是否可作为分支、复制等会话操作的源：未归档的本地普通会话。

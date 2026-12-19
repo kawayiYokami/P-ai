@@ -1452,17 +1452,18 @@ fn main() {
                 .store(true, std::sync::atomic::Ordering::Release);
             runtime_log_info(format!("[系统] 启动 后端已就绪（阶段 1 完成）"));
 
-            // 内置浏览器只登记实例根目录，首次使用才拉起会话自己的进程；
-            // 退出时由 RunEvent 钩子逐实例优雅关闭。
+            // 内置浏览器登记共享 profile 根目录；全应用只拉起一个 Chromium 进程，
+            // 每个主会话在其中各自打开自己的页面，退出时统一优雅关闭。
             let browser_profile_root = app_layout_browser_instance_root(
                 &app_handle.state::<AppState>().data_path,
             );
             let browser_registry = llm_browser::init(browser_profile_root.clone());
             let browser_bindings = app_handle.state::<browser::StateSubscriptions>().inner().clone();
+            let browser_notify_state = app_handle.state::<AppState>().inner().clone();
             browser_registry.set_state_sink(std::sync::Arc::new(move |event| {
-                browser::notify_subscribers(&browser_bindings, event);
+                browser::notify_subscribers(&browser_notify_state, &browser_bindings, event);
             }));
-            // 进程数上限与关闭通知都由主 crate 注入：`llm-browser` 不反向依赖调度与队列。
+            // 会话页面数量上限与关闭通知都由主 crate 注入：`llm-browser` 不反向依赖调度与队列。
             // 上限与调度/记忆 worker 共用同一份进程级并发口径。
             browser_registry.set_process_limit(cpu_concurrency_limit());
             let closed_notice_state = app_handle.state::<AppState>().inner().clone();

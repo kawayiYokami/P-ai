@@ -18,7 +18,7 @@ use llm_browser::{
 
 use crate::{
     conversation_downloads_dir_from_data_path, enqueue_reminder_message, now_iso,
-    runtime_log_info, runtime_log_warn, AppState, ChatMessage, MessagePart, SYSTEM_PERSONA_ID,
+    runtime_log_warn, AppState, ChatMessage, MessagePart, SYSTEM_PERSONA_ID,
 };
 
 /// 截图帧事件名。受众声明见 `window-event-routing`。
@@ -94,30 +94,72 @@ pub fn browser_unsubscribe_state(
 
 /// 只持锁选出匹配的实例通道，图片序列化和发送在锁外执行。
 ///
-/// 事件内部以实例键标识归属；共享实例的通知在发给具体订阅者前改写成订阅者自己的
-/// 会话 id，前端按当前打开的会话 id 过滤时才能收到。
-pub(crate) fn notify_subscribers(bindings: &StateSubscriptions, event: llm_browser::BrowserStateEvent) {
-    let targets = bindings.0.lock().map(|views| {
-        views
+/// 事件内部以会话页面键标识归属；队员共享队长页面时，通知在发给具体订阅者前
+/// 改写成订阅者自己的会话 id，前端按当前打开的会话 id 过滤时才能收到。
+/// Web / VS Code 侧栏不登记桌面通道，需按各自当前打开的会话解析实例键后定向投递。
+pub(crate) fn notify_subscribers(
+    state: &AppState,
+    bindings: &StateSubscriptions,
+    event: llm_browser::BrowserStateEvent,
+) {
+    let open_sidebar_ids = crate::ide_context_chat_client_conversations()
+        .lock()
+        .ok()
+        .map(|conversations| {
+            let mut ids = Vec::new();
+            for conversation_id in conversations.values() {
+                let id = conversation_id.trim();
+                if !id.is_empty() && !ids.iter().any(|existing| existing == id) {
+                    ids.push(id.to_string());
+                }
+            }
+            ids
+        })
+        .unwrap_or_default();
+    let sidebar_instances = open_sidebar_ids
+        .into_iter()
+        .filter_map(|conversation_id| {
+            crate::browser_instance_key_for_conversation(state, &conversation_id)
+                .map(|instance_key| (conversation_id, instance_key))
+        })
+        .collect::<Vec<_>>();
+    notify_subscribers_with_sidebar_instances(bindings, event, sidebar_instances);
+}
+
+fn notify_subscribers_with_sidebar_instances(
+    bindings: &StateSubscriptions,
+    event: llm_browser::BrowserStateEvent,
+    sidebar_instances: Vec<(String, String)>,
+) {
+    let (targets, mut web_conversation_ids) = bindings.0.lock().map(|views| {
+        let mut targets = Vec::new();
+        let mut web_ids = Vec::new();
+        for subscription in views
             .values()
             .filter(|subscription| subscription.instance_key == event.conversation_id)
-            .map(|subscription| {
-                let mut scoped = event.clone();
-                scoped.conversation_id = subscription.conversation_id.clone();
-                (subscription.channel.clone(), scoped)
-            })
-            .collect::<Vec<_>>()
-    }).unwrap_or_default();
+        {
+            let mut scoped = event.clone();
+            scoped.conversation_id = subscription.conversation_id.clone();
+            targets.push((subscription.channel.clone(), scoped));
+            if !web_ids.contains(&subscription.conversation_id) {
+                web_ids.push(subscription.conversation_id.clone());
+            }
+        }
+        (targets, web_ids)
+    }).unwrap_or_else(|_| (Vec::new(), Vec::new()));
+    for (conversation_id, instance_key) in sidebar_instances {
+        if instance_key == event.conversation_id && !web_conversation_ids.contains(&conversation_id) {
+            web_conversation_ids.push(conversation_id);
+        }
+    }
+    if !web_conversation_ids.contains(&event.conversation_id) {
+        web_conversation_ids.push(event.conversation_id.clone());
+    }
     for (target, scoped) in targets {
         if let Err(err) = target.send(scoped) {
             runtime_log_warn(format!("[内置浏览器] 失败 任务=推送会话状态 原因={err:?}"));
         }
     }
-    let web_conversation_ids = if event.conversation_id == crate::BROWSER_SHARED_INSTANCE_KEY {
-        crate::ide_chat_sidebar_conversation_ids()
-    } else {
-        vec![event.conversation_id.clone()]
-    };
     for conversation_id in web_conversation_ids {
         let mut scoped = event.clone();
         scoped.conversation_id = conversation_id.clone();
@@ -380,9 +422,6 @@ pub(crate) async fn heartbeat_stream(
     if matches!(kind, BrowserHeartbeatKind::Activity) {
         if let Some(manager) = subscribed.as_ref() {
             manager.touch_activity().await;
-        } else if let Some(manager) = registry.peek_most_recent() {
-            // 任何实例都没有该订阅者的记录时才兜底记活动，且不续命 LRU 顺序。
-            manager.touch_activity().await;
         }
     }
     BrowserHeartbeatResult {
@@ -390,22 +429,38 @@ pub(crate) async fn heartbeat_stream(
     }
 }
 
-/// 实例被回收（空闲／超出并发上限）时，向它所属的会话投递一条系统提醒：
-/// 只留痕、不激活会话、不打断正在跑的轮次。共享实例没有单一归属会话，只记日志不投递。
+/// Web / VS Code 侧栏没有推流订阅，活动心跳必须落到当前打开会话自己的页面上，
+/// 不能按“最近使用实例”跨会话兜底。
+pub(crate) async fn heartbeat_stream_for_conversation(
+    state: &AppState,
+    conversation_id: &str,
+    kind: BrowserHeartbeatKind,
+) -> BrowserHeartbeatResult {
+    if !matches!(kind, BrowserHeartbeatKind::Activity) {
+        return BrowserHeartbeatResult { active: false };
+    }
+    let Some(key) = crate::browser_instance_key_for_conversation(state, conversation_id) else {
+        return BrowserHeartbeatResult { active: false };
+    };
+    let Some(registry) = llm_browser::registry() else {
+        return BrowserHeartbeatResult { active: false };
+    };
+    let Some(manager) = registry.get(&key) else {
+        return BrowserHeartbeatResult { active: false };
+    };
+    manager.touch_activity().await;
+    BrowserHeartbeatResult { active: false }
+}
+
+/// 实例被回收（空闲／超出页面数量上限）时，向它所属的会话投递一条系统提醒：
+/// 只留痕、不激活会话、不打断正在跑的轮次。
 pub fn deliver_instance_closed_notice(
     state: &AppState,
     notice: &llm_browser::InstanceClosedNotice,
 ) {
-    if notice.session_key == crate::BROWSER_SHARED_INSTANCE_KEY {
-        runtime_log_info(
-            "[LLM 浏览器] 跳过 任务=关闭通知投递 原因=共享浏览器实例没有单一归属会话"
-                .to_string(),
-        );
-        return;
-    }
     let reason = match notice.reason {
         llm_browser::InstanceClosedReason::Idle => "空闲回收",
-        llm_browser::InstanceClosedReason::ProcessLimit => "超出并发上限",
+        llm_browser::InstanceClosedReason::ProcessLimit => "超出页面上限",
     };
     let message = ChatMessage {
         id: Uuid::new_v4().to_string(),
@@ -414,7 +469,7 @@ pub fn deliver_instance_closed_notice(
         speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
         parts: vec![MessagePart::Text {
             text: format!(
-                "内置浏览器实例已关闭（原因：{reason}）。已打开的页面与标签已释放；登录态仍保存在共享浏览器目录里，再调用任一 browser_* 工具会自动重新打开。"
+                "内置浏览器页面已关闭（原因：{reason}）。已打开的页面与标签已释放；登录态仍保存在共享浏览器目录里，再调用任一 browser_* 工具会自动重新打开。"
             ),
             reasoning_content: None,
         }],
@@ -906,12 +961,12 @@ mod subscription_tests {
             conversation_id: "tile-a".into(),
             snapshot: BrowserStateSnapshot::Stopped { version: 7 },
         };
-        notify_subscribers(&bindings, event.clone());
+        notify_subscribers_with_sidebar_instances(&bindings, event.clone(), Vec::new());
         for (label, _) in &remote {
             bindings.remove_window(label);
             subscriptions.lock().expect("订阅表").remove(*label);
         }
-        notify_subscribers(&bindings, event);
+        notify_subscribers_with_sidebar_instances(&bindings, event, Vec::new());
         let mut received: Vec<_> = rx.try_iter().collect();
         received.sort_unstable();
         assert_eq!(received, ["tile-1", "tile-2"]);
@@ -925,39 +980,58 @@ mod subscription_tests {
             assert!(receiver.try_recv().is_err(), "其他会话或退订后不得收到状态");
         }
 
-        // 共享实例的状态事件要按各订阅会话自己的 id 投递。
+        // 队友订阅的是队长的浏览器页面：状态事件仍要按订阅者自己的会话 id 投递。
         let (shared_tx, shared_rx) = std::sync::mpsc::channel();
         let mut shared_remote = Vec::new();
-        for (label, id) in [("shared-1", "conv-a"), ("shared-2", "conv-b")] {
+        for (label, id) in [("shared-1", "conv-leader"), ("shared-2", "conv-member")] {
             let sent = shared_tx.clone();
             let channel = Channel::new(move |_| {
                 sent.send(label).expect("记录接收端");
                 Ok(())
             });
             bindings
-                .subscribe(label, id, crate::BROWSER_SHARED_INSTANCE_KEY, channel)
-                .expect("登记共享状态通道");
+                .subscribe(label, id, "conv-leader", channel)
+                .expect("登记共享页面状态通道");
             let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
             clients.lock().expect("客户端表").insert(label.into(), sender);
             subscriptions.lock().expect("订阅表").insert(label.into(), id.into());
             shared_remote.push((label, id, receiver));
         }
         let shared_event = llm_browser::BrowserStateEvent {
-            conversation_id: crate::BROWSER_SHARED_INSTANCE_KEY.into(),
+            conversation_id: "conv-leader".into(),
             snapshot: BrowserStateSnapshot::Stopped { version: 8 },
         };
-        notify_subscribers(&bindings, shared_event);
+        // Web 侧栏不登记桌面状态通道，只按当前打开会话解析出的实例键接收状态。
+        let (web_sender, mut web_receiver) = tokio::sync::mpsc::unbounded_channel();
+        clients.lock().expect("客户端表").insert("web-member".into(), web_sender);
+        subscriptions
+            .lock()
+            .expect("订阅表")
+            .insert("web-member".into(), "conv-member".into());
+        notify_subscribers_with_sidebar_instances(
+            &bindings,
+            shared_event,
+            vec![("conv-member".into(), "conv-leader".into())],
+        );
         let mut received: Vec<_> = shared_rx.try_iter().collect();
         received.sort_unstable();
         assert_eq!(received, ["shared-1", "shared-2"]);
         bindings.remove_window("shared-1");
         bindings.remove_window("shared-2");
         for (label, id, mut receiver) in shared_remote {
-            let message = receiver.try_recv().expect("共享实例应推到每个打开的会话");
+            let message = receiver.try_recv().expect("队长页面状态应推到队长与队员会话");
             assert_eq!(message["method"], "browser.state");
             assert_eq!(message["params"]["conversationId"], id);
             clients.lock().expect("客户端表").remove(label);
             subscriptions.lock().expect("订阅表").remove(label);
         }
+        let web_message = web_receiver
+            .try_recv()
+            .expect("Web 队员会话应收到队长页面状态");
+        assert_eq!(web_message["method"], "browser.state");
+        assert_eq!(web_message["params"]["conversationId"], "conv-member");
+        assert!(web_receiver.try_recv().is_err(), "只应发送一次");
+        clients.lock().expect("客户端表").remove("web-member");
+        subscriptions.lock().expect("订阅表").remove("web-member");
     }
 }

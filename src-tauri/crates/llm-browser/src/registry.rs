@@ -1,7 +1,9 @@
-//! 全局共享浏览器实例登记：实例 = Chromium 进程，1:1，全应用只有一份 profile 与一个实例。
+//! 会话级浏览器页面登记：全应用共用一份 profile 与一个 Chromium 进程，
+//! 每个会话键在这个共享进程里拥有自己的页面（tab）。
 //!
-//! 键由上层统一解析为共享键 `shared`；拿不到键一律报错，不存在「无键默认实例」的回落。
-//! 实例进程被空闲回收后 user-data-dir 保留，下次调用按同一目录现场拉起，登录态不丢。
+//! 键是主会话（队长）会话 id；队员会话在工具层解析成队长 id 后再来这里取页面，
+//! 取不到键一律报错，不存在「无键默认页面」的回落。页面空闲回收后共享进程与
+//! user-data-dir 保留，下次调用按同一 profile 现场拉起或重新开页，登录态不丢。
 
 use std::collections::HashMap;
 use std::fmt;
@@ -10,10 +12,14 @@ use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use crate::engine::SharedEngine;
 use crate::error::BrowserError;
 use crate::manager::BrowserManager;
 use crate::page::PageSession;
 use crate::state::BrowserStateSnapshot;
+
+/// 共享 Chromium profile 的固定目录名；全应用唯一，储存清理永远保留。
+pub const SHARED_PROFILE_DIR_NAME: &str = "shared";
 
 /// 广播携带实例所属会话，快照字段保持在顶层，供面板与首页共同消费。
 #[derive(Clone, serde::Serialize)]
@@ -35,19 +41,19 @@ fn bind_state_sink(manager: &BrowserManager, conversation_id: String, sink: Regi
     }));
 }
 
-/// 后台维护周期：回收空闲实例后由调用路径现场重新拉起。
+/// 后台维护周期：回收空闲会话页面后由调用路径现场重新拉起。
 const MAINTENANCE_INTERVAL: Duration = Duration::from_secs(30);
 
-/// 实例进程被关闭的原因。实例随进程消失，user-data-dir 保留。
+/// 会话页面被关闭的原因。页面关闭但共享 Chromium 进程与 profile 保留。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstanceClosedReason {
     /// 超过空闲时限且无人订阅。
     Idle,
-    /// 拉起新实例时超出注入的并发上限，按最后活动时间回收最久未用的那个。
+    /// 拉起新页面时超出注入的会话页面数量上限，按最后活动时间回收最久未用的那个。
     ProcessLimit,
 }
 
-/// 关闭通知的载荷：键是队长会话 id，主 crate 据此向该会话投递不激活的系统提醒。
+/// 关闭通知的载荷：键是会话页面键（主会话 id），主 crate 据此向该会话投递不激活的系统提醒。
 #[derive(Debug, Clone)]
 pub struct InstanceClosedNotice {
     pub session_key: String,
@@ -93,13 +99,15 @@ impl fmt::Display for BrowserRegistryError {
 
 impl std::error::Error for BrowserRegistryError {}
 
-/// 进程级实例表：每条都是一个 Chromium 实例（进程）。数量受注入的并发上限约束。
+/// 进程级登记表：每个会话键对应共享 Chromium 进程里的一个页面；
+/// 共享进程与 profile 只有一份。会话页面数量受注入的并发上限约束。
 pub struct BrowserRegistry {
-    profile_root: PathBuf,
+    /// 全应用唯一的 Chromium 进程与共享 profile。
+    engine: Arc<SharedEngine>,
     managers: Mutex<HashMap<String, Arc<BrowserManager>>>,
     last_used: Mutex<HashMap<String, Instant>>,
     state_sink: OnceLock<RegistryStateSink>,
-    /// 同时存在的实例数上限，由主 crate 用同一份并发口径注入；未注入时不回收。
+    /// 同时存在的会话页面数上限，由主 crate 用同一份并发口径注入；未注入时不回收。
     process_limit: OnceLock<usize>,
     on_instance_closed: OnceLock<InstanceClosedHook>,
     /// 进程级快照版本单调源：状态快照的版本号从这里取，实例重建不退回旧号。
@@ -110,8 +118,9 @@ pub struct BrowserRegistry {
 
 impl BrowserRegistry {
     fn new(profile_root: PathBuf) -> Self {
+        let shared_profile = profile_root.join(SHARED_PROFILE_DIR_NAME);
         Self {
-            profile_root,
+            engine: Arc::new(SharedEngine::new(shared_profile)),
             managers: Mutex::new(HashMap::new()),
             last_used: Mutex::new(HashMap::new()),
             state_sink: OnceLock::new(),
@@ -122,17 +131,17 @@ impl BrowserRegistry {
         }
     }
 
-    /// 注入同时运行的进程数上限；重复调用忽略后来者。
+    /// 注入同时存在的会话页面数上限；重复调用忽略后来者。
     pub fn set_process_limit(&self, limit: usize) {
         let _ = self.process_limit.set(limit.max(1));
     }
 
-    /// 注入实例进程关闭通知；重复调用忽略后来者。
+    /// 注入会话页面关闭通知；重复调用忽略后来者。
     pub fn set_on_instance_closed(&self, hook: InstanceClosedHook) {
         let _ = self.on_instance_closed.set(hook);
     }
 
-    /// 安装状态广播落点：已创建的实例逐个补装，之后新建的自动继承。
+    /// 安装状态广播落点：已创建的会话页面逐个补装，之后新建的自动继承。
     pub fn set_state_sink(&self, sink: RegistryStateSink) {
         if self.state_sink.set(sink.clone()).is_err() {
             return;
@@ -142,7 +151,7 @@ impl BrowserRegistry {
         }
     }
 
-    /// 取该会话的实例；没有就按 `profile_root/<session_key>` 建一个。是否超限由拉起路径判定。
+    /// 取该会话的页面管理器；没有就建一个（共享同一个 Chromium 进程与 profile）。
     fn manager_for(&self, session_key: &str) -> Result<Arc<BrowserManager>, BrowserRegistryError> {
         let session_key = session_key.trim();
         validate_session_key(session_key)?;
@@ -156,7 +165,7 @@ impl BrowserRegistry {
             return Ok(manager);
         }
         let manager = Arc::new(BrowserManager::new_in_registry(
-            self.profile_root.join(session_key),
+            self.engine.clone(),
             self.version_seq.clone(),
         ));
         if let Ok(mut managers) = self.managers.lock() {
@@ -172,16 +181,17 @@ impl BrowserRegistry {
         }
         self.touch(session_key);
         log::info!(
-            "[LLM 浏览器] 完成 任务=登记实例 会话={session_key} profile={}",
-            self.profile_root.join(session_key).display()
+            "[LLM 浏览器] 完成 任务=登记会话页面 会话={session_key} profile={}",
+            self.engine.profile_dir().display()
         );
         Ok(manager)
     }
 
-    /// 拉起该会话的实例并取页面：已运行直接复用；否则先按并发上限回收最久未用的实例再拉起。
+    /// 拉起该会话页面：已运行直接复用；否则先按页面数量上限回收最久未用的会话页面，
+    /// 再在共享进程里开自己的页面。
     ///
-    /// 被回收的实例连同会话条目一起移除，user-data-dir 留在盘上供下次拉起复用；
-    /// 键取不到一律报错，不回落任何默认实例。
+    /// 共享进程只拉起一次，所有会话页面共用一个 profile；被回收的会话页面连同登记项一起移除，
+    /// user-data-dir 留在盘上供下次拉起复用；键取不到一律报错，不回落任何默认页面。
     pub async fn ensure_running_session(
         &self,
         session_key: &str,
@@ -246,21 +256,14 @@ impl BrowserRegistry {
         managers.get(&key).cloned()
     }
 
-    /// 最近使用的实例，但不续命最后使用时间：心跳兜底不能扰动回收顺序。
-    pub fn peek_most_recent(&self) -> Option<Arc<BrowserManager>> {
-        let managers = self.managers.lock().ok()?;
-        let last_used = self.last_used.lock().ok()?;
-        let (key, _) = last_used.iter().max_by_key(|(_key, at)| **at)?;
-        managers.get(key).cloned()
-    }
-
-    /// 退出钩子：持拉起锁快照并逐一组优雅关闭，期间不允许新的拉起插入。
+    /// 退出钩子：持拉起锁快照并逐一组优雅关闭，最后关闭共享进程。
     pub async fn shutdown_all(&self) {
         let _launch = self.launch_lock.lock().await;
         let managers = self.managers();
         for manager in managers {
             manager.shutdown().await;
         }
+        self.engine.shutdown().await;
     }
 
     /// 后台维护：清超时订阅者，并回收空闲或已自行退出的实例。
@@ -295,29 +298,43 @@ impl BrowserRegistry {
                 }
             }
             if reclaim.is_empty() {
+                let _launch = self.launch_lock.lock().await;
+                if self.entries().is_empty() {
+                    self.engine.shutdown().await;
+                }
                 continue;
             }
             for (key, manager, idle) in reclaim {
                 match idle {
-                    Some(idle) => log::info!(
-                        "[LLM 浏览器] 开始 任务=空闲回收浏览器 会话={key} 空闲秒数={}",
-                        idle.as_secs()
-                    ),
-                    None => log::info!(
-                        "[LLM 浏览器] 开始 任务=回收已退出的浏览器进程 会话={key}"
-                    ),
+                    Some(idle) => {
+                        log::info!(
+                            "[LLM 浏览器] 开始 任务=空闲回收浏览器页面 会话={key} 空闲秒数={}",
+                            idle.as_secs()
+                        );
+                        manager.shutdown().await;
+                        self.notify_instance_closed(&key, InstanceClosedReason::Idle);
+                    }
+                    None => {
+                        // 显式关闭或启动失败留下的空壳：只摘表，不向会话投递“空闲回收”提醒。
+                        log::info!(
+                            "[LLM 浏览器] 开始 任务=回收已退出的浏览器页面 会话={key}"
+                        );
+                        manager.shutdown().await;
+                    }
                 }
-                manager.shutdown().await;
-                self.notify_instance_closed(&key, InstanceClosedReason::Idle);
             }
             self.log_process_summary_async("空闲回收", None).await;
+            let _launch = self.launch_lock.lock().await;
+            if self.entries().is_empty() {
+                self.engine.shutdown().await;
+            }
         }
     }
 
-    /// 拉起前按注入的并发上限回收最久未用的实例（进程随之退出）。
+    /// 拉起前按注入的并发上限回收最久未用的会话页面（只关页面，不关共享进程）。
     ///
-    /// 候选只算存活进程；有订阅者或在录制的实例跳过——宁可本轮暂时超出上限，
-    /// 也不关掉用户正在看 / 正在录的实例。可回收的数量不足时就不回收。
+    /// 候选只算存活页面；有订阅者或在录制的页面跳过——宁可本轮暂时超出上限，
+    /// 也不关掉用户正在看 / 正在录的页面。可回收的数量不足时就不回收。
     async fn enforce_process_limit(&self, keep_key: &str) {
         let Some(limit) = self.process_limit.get().copied() else {
             return;
@@ -330,7 +347,7 @@ impl BrowserRegistry {
             let last_activity = manager.last_activity_at().await;
             live.push((key, manager, last_activity));
         }
-        // 本次要拉起的新实例占一个名额：超出部分按最后活动时间从旧到新回收。
+        // 本次要拉起的新页面占一个名额：超出部分按最后活动时间从旧到新回收。
         let excess = (live.len() + 1).saturating_sub(limit);
         if excess == 0 {
             return;
@@ -348,7 +365,7 @@ impl BrowserRegistry {
                 continue;
             }
             log::info!(
-                "[LLM 浏览器] 开始 任务=关闭实例 原因=超出并发上限 会话={key}"
+                "[LLM 浏览器] 开始 任务=关闭会话页面 原因=超出页面上限 会话={key}"
             );
             self.drop_instance(&key);
             manager.shutdown().await;
@@ -364,7 +381,7 @@ impl BrowserRegistry {
         }
     }
 
-    /// 从实例表移除一条并清掉最近使用时间；进程关闭由调用方负责。
+    /// 从会话登记表移除一条并清掉最近使用时间；页面关闭由调用方负责。
     fn drop_instance(&self, session_key: &str) {
         drop(self.take_instance_manager(session_key));
     }
@@ -390,7 +407,7 @@ impl BrowserRegistry {
         }
     }
 
-    /// 拉起/回收后打印一次进程压力：活跃进程数按实际存活判据统计，不是登记数。
+    /// 拉起/回收后打印一次页面压力：共享进程至多一个，页面数按实际存活判据统计。
     pub async fn log_process_summary_async(&self, action: &str, session_key: Option<&str>) {
         let managers = self.managers();
         let mut running = 0usize;
@@ -399,8 +416,9 @@ impl BrowserRegistry {
                 running += 1;
             }
         }
+        let engine_alive = self.engine.is_alive().await;
         log::info!(
-            "[LLM 浏览器] 完成 任务=实例进程 动作={action} 会话={} 活跃进程数={running} 登记实例数={}",
+            "[LLM 浏览器] 完成 任务=浏览器页面 动作={action} 会话={} 共享进程存活={engine_alive} 活跃页面数={running} 登记会话数={}",
             session_key.unwrap_or("-"),
             managers.len()
         );

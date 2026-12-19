@@ -554,7 +554,7 @@ fn storage_scan_legacy_browser_profiles(
             continue;
         }
         let is_shared = path.file_name().and_then(|value| value.to_str())
-            == Some(crate::BROWSER_SHARED_INSTANCE_KEY);
+            == Some(llm_browser::SHARED_PROFILE_DIR_NAME);
         if is_shared {
             continue;
         }
@@ -579,7 +579,7 @@ fn cleanup_storage_legacy_browser_profiles(
     for path in scan.cleanable_dirs {
         if path.parent() != Some(expected_dir.as_path())
             || path.file_name().and_then(|value| value.to_str())
-                == Some(crate::BROWSER_SHARED_INSTANCE_KEY)
+                == Some(llm_browser::SHARED_PROFILE_DIR_NAME)
         {
             return Err(format!(
                 "拒绝清理旧浏览器 profile：候选路径不在预期目录内或指向共享 profile，path={}，expected_dir={}",
@@ -2363,7 +2363,7 @@ mod storage_usage_tests {
         let state = storage_usage_test_state();
         let root = state.config_path.parent().expect("test root").to_path_buf();
         let browser_dir = app_layout_browser_instance_root(&state.data_path);
-        let shared_dir = browser_dir.join(crate::BROWSER_SHARED_INSTANCE_KEY);
+        let shared_dir = browser_dir.join(llm_browser::SHARED_PROFILE_DIR_NAME);
         let old_a = browser_dir.join("old-profile-a");
         let old_b = browser_dir.join("old-profile-b");
         fs::create_dir_all(shared_dir.join("Default")).expect("create shared profile");

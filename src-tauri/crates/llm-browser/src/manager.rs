@@ -1,4 +1,5 @@
-//! 生命周期管理：单实例、单页面、崩溃后按退避重启、退出时优雅关闭。
+//! 生命周期管理：每会话一个页面、共享同一个 Chromium 进程与 profile、
+//! 崩溃后按退避重启、退出时优雅关闭。
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -9,9 +10,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::json;
 use tokio::sync::{Mutex, Notify};
 
-use crate::discovery::discover;
+use crate::engine::SharedEngine;
 use crate::error::BrowserError;
-use crate::launch::{EngineProcess, LaunchOptions};
 use crate::page::PageSession;
 use crate::record::{self, GifResult, RecordingStarted, RecordingState};
 use crate::state::{BrowserStateSnapshot, StateSink, StateViewport, CURRENT_DPR};
@@ -21,20 +21,18 @@ use crate::stream::{
 };
 use crate::transport::CdpConnection;
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(15);
-const CLOSE_TIMEOUT: Duration = Duration::from_secs(3);
-const EXIT_TIMEOUT: Duration = Duration::from_secs(5);
 /// 自动收割的唤醒余量：抓帧任务按时刻表在时长上限附近退出，留一点窗口让最后一帧入缓冲。
 const AUTO_HARVEST_MARGIN_MS: u64 = 300;
-/// 最后一个模型动作后多久回收实例：面板关了、模型也不再调用，进程不该常驻。
-/// 实例 = 进程，回收即实例消失；登录态留在 user-data-dir 里，下次调用现场拉起。
+/// 最后一个模型动作后多久回收本会话页面：面板关了、模型也不再调用，页面不该常驻。
+/// 页面关闭后共享进程仍归登记表所有；没有会话页面时登记表会关掉进程，登录态留在 profile 里。
 const IDLE_TTL: Duration = Duration::from_secs(600);
 /// 订阅心跳有效期：前端约每 30 秒续一次；超过这个时长没续就视为窗口已不可见。
 const SUBSCRIBER_TTL: Duration = Duration::from_secs(120);
 struct Running {
-    process: EngineProcess,
-    connection: Arc<CdpConnection>,
     page: Arc<PageSession>,
+    /// 本会话页面打开时共享进程所使用的那条 CDP 连接。
+    /// 共享进程由其他会话重启后旧连接会失效，必须据此收尸并重新开页面。
+    connection: Arc<CdpConnection>,
     /// 磁贴缩略图 watcher：挂在这里，Running 被 take 走即 drop 掉它（任务 abort）。
     /// 拉起成功那一刻才装（需要当次 `session_id` 对账），装前为 None。
     thumbnail: Option<stream::ThumbnailWatcher>,
@@ -42,7 +40,6 @@ struct Running {
 
 struct State {
     running: Option<Running>,
-    consecutive_failures: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -118,8 +115,11 @@ impl Lifecycle {
 }
 
 pub struct BrowserManager {
-    profile_dir: PathBuf,
-    extra_args: Vec<String>,
+    /// 共享的 Chromium 进程与 profile；本 manager 只负责其中一个会话页面。
+    engine: Arc<SharedEngine>,
+    /// 单独构造（单测与真机冒烟）时由本 manager 负责关掉共享进程；
+    /// 登记表创建的 manager 只关自己的页面，进程归登记表所有。
+    owns_engine: bool,
     state: Mutex<State>,
     /// 拉起闸门：并发工具调用共享同一次启动，不会叠出两个进程。
     /// 锁序：先拿它，再拿 `state`；启动期间的等待不得持 `state`，否则状态广播无法出锁。
@@ -170,27 +170,31 @@ pub struct BrowserManager {
 
 impl BrowserManager {
     pub fn new(profile_dir: PathBuf) -> Self {
-        Self::build(profile_dir, None)
+        Self::build(Arc::new(SharedEngine::new(profile_dir)), None, true)
     }
 
     /// 登记表创建实例：版本号从进程级单调源取，保证实例重建后首个快照仍大于前端
     /// 已经见过的版本号；否则前端按版本去重会把新实例的 Starting/Running 全丢掉。
-    pub(crate) fn new_in_registry(profile_dir: PathBuf, version_source: Arc<AtomicU64>) -> Self {
-        Self::build(profile_dir, Some(version_source))
+    pub(crate) fn new_in_registry(
+        engine: Arc<SharedEngine>,
+        version_source: Arc<AtomicU64>,
+    ) -> Self {
+        Self::build(engine, Some(version_source), false)
     }
 
-    fn build(profile_dir: PathBuf, version_source: Option<Arc<AtomicU64>>) -> Self {
+    fn build(
+        engine: Arc<SharedEngine>,
+        version_source: Option<Arc<AtomicU64>>,
+        owns_engine: bool,
+    ) -> Self {
         let initial_version = version_source
             .as_ref()
             .map(|source| source.fetch_add(1, Ordering::Relaxed) + 1)
             .unwrap_or(0);
         Self {
-            profile_dir,
-            extra_args: Vec::new(),
-            state: Mutex::new(State {
-                running: None,
-                consecutive_failures: 0,
-            }),
+            engine,
+            owns_engine,
+            state: Mutex::new(State { running: None }),
             launch_op: Mutex::new(()),
             lifecycle: Mutex::new(Lifecycle::new(initial_version)),
             version_source,
@@ -489,15 +493,21 @@ impl BrowserManager {
         lifecycle.snapshot(viewport)
     }
 
-    /// 当前是否有活着的浏览器运行（连接未关、进程还在）。
+    /// 当前是否有活着且仍绑定当前共享进程连接的会话页面。
     ///
     /// 与 [`Self::ensure_running`] / [`Self::try_get_running`] 的存活判据同一口径。
     pub async fn is_running(&self) -> bool {
-        let mut state = self.state.lock().await;
-        state
+        let Some(connection) = self
+            .state
+            .lock()
+            .await
             .running
-            .as_mut()
-            .is_some_and(|running| !running.connection.is_closed() && running.process.is_alive())
+            .as_ref()
+            .map(|running| running.connection.clone())
+        else {
+            return false;
+        };
+        self.engine.is_connection_alive(&connection).await
     }
 
     /// 订阅截图推流（`browser_stream_start` 的后端语义）。
@@ -1038,30 +1048,21 @@ impl BrowserManager {
         })
     }
 
-    /// 保证浏览器在跑并返回当前唯一页面；并发调用共享同一页面。
+    /// 保证本会话页面在跑并返回它；同一会话的并发调用共享这一页面。
     ///
-    /// **只允许模型侧工具调用**：没有存活实例就现场拉起。前端查询、订阅、
+    /// 共享进程由登记表统一拉起；本方法只在共享进程里为这个会话打开自己的页面。
+    /// **只允许模型侧工具调用**：没有存活页面就现场打开。前端查询、订阅、
     /// 推流一律走 [`Self::try_get_running`]，否则用户点开面板就会开机。
     pub async fn ensure_running(self: &Arc<Self>) -> Result<Arc<PageSession>, BrowserError> {
         // 模型每次调用都算活动：空闲计时从最后一次真实使用开始算。
         self.touch_activity().await;
         let _op = self.launch_op.lock().await;
-        {
-            let mut state = self.state.lock().await;
-            if let Some(running) = state.running.as_mut() {
-                if !running.connection.is_closed() && running.process.is_alive() {
-                    return Ok(running.page.clone());
-                }
-                log::warn!("[LLM 浏览器] 开始 任务=重启浏览器 原因=连接已断开");
-            }
-            // stale 在块末 drop：它身上的缩略图 watcher 跟着 abort，不必另行清理。
-            if let Some(mut stale) = state.running.take() {
-                stale.process.kill();
-            }
+        if let Some(page) = self.try_get_running().await {
+            return Ok(page);
         }
 
         self.emit_starting().await;
-        match self.launch().await {
+        match self.open_page().await {
             Ok(page) => {
                 let session_id = self.emit_running_started().await;
                 // watcher 装进 Running：不依赖推流订阅，没开面板也有首图与导航图；
@@ -1084,177 +1085,100 @@ impl BrowserManager {
         }
     }
 
-    /// 取当前存活实例；**绝不拉起**。实例已死时只收尸并广播 `failed`。
+    async fn open_page(&self) -> Result<Arc<PageSession>, BrowserError> {
+        let connection = self.engine.ensure_running().await?;
+        let page = Arc::new(PageSession::open(connection.clone(), "about:blank").await?);
+        let mut state = self.state.lock().await;
+        state.running = Some(Running {
+            page: page.clone(),
+            connection,
+            thumbnail: None,
+        });
+        Ok(page)
+    }
+
+    /// 取当前存活页面；**绝不拉起**。共享进程已死或连接已被重启替换时只收尸并广播 `failed`。
     pub async fn try_get_running(&self) -> Option<Arc<PageSession>> {
+        let running = self
+            .state
+            .lock()
+            .await
+            .running
+            .as_ref()
+            .map(|running| (running.page.clone(), running.connection.clone()));
+        let Some((page, connection)) = running else {
+            return None;
+        };
+        if self.engine.is_connection_alive(&connection).await {
+            return Some(page);
+        }
+        // 连接已经不属于当前共享进程（或共享进程已死）：回收本会话的旧页面。
+        // 只清理仍绑定这条旧连接的登记项，避免误伤并发重开的新页面。
+        self.engine.reap_if_dead().await;
         let stale = {
             let mut state = self.state.lock().await;
-            let alive = state.running.as_mut().is_some_and(|running| {
-                !running.connection.is_closed() && running.process.is_alive()
-            });
-            if alive {
-                return state.running.as_ref().map(|running| running.page.clone());
+            if state
+                .running
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(&current.connection, &connection))
+            {
+                state.running.take()
+            } else {
+                None
             }
-            state.running.take()
         };
-        let mut stale = stale?;
-        stale.process.kill();
-        log::warn!(
-            "[LLM 浏览器] 完成 任务=收尸 原因=浏览器进程已退出或连接已断开"
-        );
-        self.emit_failed("浏览器进程已退出或连接已断开".to_string())
-            .await;
+        if stale.is_some() {
+            log::warn!(
+                "[LLM 浏览器] 完成 任务=收尸 原因=浏览器进程已退出或连接已断开"
+            );
+            self.emit_failed("浏览器进程已退出或连接已断开".to_string())
+                .await;
+        }
         None
     }
 
-    async fn launch(&self) -> Result<Arc<PageSession>, BrowserError> {
-        let failures = self.state.lock().await.consecutive_failures;
-        if failures > 0 {
-            let exponent = failures.min(5) - 1;
-            let delay = Duration::from_millis(250u64 << exponent).min(Duration::from_secs(5));
-            log::info!(
-                "[LLM 浏览器] 开始 任务=退避重试 失败次数={failures} 等待毫秒={}",
-                delay.as_millis()
-            );
-            tokio::time::sleep(delay).await;
-        }
-
-        let discovery = discover();
-        if discovery.found.is_empty() {
-            self.state.lock().await.consecutive_failures = failures.saturating_add(1);
-            return Err(BrowserError::NoBrowserFound {
-                searched: discovery.searched,
-            });
-        }
-
-        let mut reasons = Vec::new();
-        for executable in discovery.found {
-            match self.launch_one(&executable).await {
-                Ok(running) => {
-                    let page = running.page.clone();
-                    let mut state = self.state.lock().await;
-                    state.consecutive_failures = 0;
-                    state.running = Some(running);
-                    return Ok(page);
-                }
-                Err(err) => {
-                    log::warn!(
-                        "[LLM 浏览器] 失败 任务=启动候选 路径={} 原因={err}",
-                        executable.display()
-                    );
-                    reasons.push(err.to_string());
-                }
-            }
-        }
-        self.state.lock().await.consecutive_failures = failures.saturating_add(1);
-        Err(BrowserError::AllCandidatesFailed { reasons })
-    }
-
-    async fn launch_one(&self, executable: &PathBuf) -> Result<Running, BrowserError> {
-        let options = LaunchOptions {
-            executable: executable.clone(),
-            user_data_dir: self.profile_dir.clone(),
-            extra_args: self.extra_args.clone(),
-        };
-        let mut process = EngineProcess::spawn(&options)?;
-        let (reader, writer) = process.take_pipes();
-        let connection = CdpConnection::connect(reader, writer);
-
-        let version = match tokio::time::timeout(
-            HANDSHAKE_TIMEOUT,
-            connection.call("Browser.getVersion", json!({})),
-        )
-        .await
-        {
-            Ok(Ok(version)) => version,
-            Ok(Err(err)) => {
-                process.kill();
-                return Err(err);
-            }
-            Err(_) => {
-                process.kill();
-                return Err(BrowserError::Timeout {
-                    operation: "等待浏览器握手".to_string(),
-                });
-            }
-        };
-        let product = version
-            .get("product")
-            .and_then(serde_json::Value::as_str)
-            .unwrap_or("未知版本");
-        let page = match PageSession::open(connection.clone(), "about:blank").await {
-            Ok(page) => page,
-            Err(err) => {
-                process.kill();
-                return Err(err);
-            }
-        };
-        log::info!(
-            "[LLM 浏览器] 完成 任务=启动浏览器 路径={} 版本={product} 进程={}",
-            executable.display(),
-            process.pid()
-        );
-        Ok(Running {
-            process,
-            connection,
-            page: Arc::new(page),
-            thumbnail: None,
-        })
-    }
-
-    /// 先 `Browser.close`，等进程自行退出；超时才落到作业对象强杀。
+    /// 关闭本会话页面；共享进程与 profile 由登记表保留给其他会话。
     pub async fn shutdown(&self) {
-        // 与拉起互斥：退出过程中不允许再有新的启动把进程塞回来。
+        // 与拉起互斥：关闭过程中不允许同一会话再把页面塞回来。
         let _launch = self.launch_op.lock().await;
-        // 进程要没了：订阅与空闲计时一起归零，下次工具调用重新绑定。
+        // 本会话页面要没了：订阅与空闲计时一起归零，下次工具调用重新绑定。
         self.subscribers.lock().await.clear();
         *self.last_activity.lock().await = Instant::now();
-        // 先停推流与录制：否则截图任务会在关连接的同时继续发命令。
-        // 退出时录制的帧直接丢弃不编码——进程都要没了，产物来不及交到用户手里。
+        // 先停推流与录制：否则截图任务会在关页面与连接的同时继续发命令。
+        // 退出时录制的帧直接丢弃不编码——页面都要没了，产物来不及交到用户手里。
         if let Some(state) = self.recording.lock().await.take() {
             state.stop.store(true, Ordering::Release);
         }
         self.stop_stream().await;
         let running = self.state.lock().await.running.take();
-        let Some(running) = running else {
+        let Some(Running {
+            page,
+            thumbnail,
+            connection: _,
+        }) = running
+        else {
+            if self.owns_engine {
+                self.engine.shutdown().await;
+            }
             self.emit_stopped().await;
             return;
         };
-        let Running {
-            mut process,
-            connection,
-            page,
-            thumbnail,
-        } = running;
-        drop(page);
-        // watcher 随 Running 析构：显式 drop 在关进程前 abort 它，免得它还在抓图。
+        // watcher 随 Running 析构：显式 drop 在关页面前 abort 它，免得它还在抓图。
         drop(thumbnail);
-
-        let closed = tokio::time::timeout(
-            CLOSE_TIMEOUT,
-            connection.call("Browser.close", json!({})),
-        )
-        .await;
-        match closed {
-            Ok(Ok(_)) => log::info!("[LLM 浏览器] 完成 任务=Browser.close"),
-            Ok(Err(err)) => log::warn!("[LLM 浏览器] 跳过 任务=Browser.close 原因={err}"),
-            Err(_) => log::warn!("[LLM 浏览器] 跳过 任务=Browser.close 原因=等待超时"),
+        let target_id = page.target_id().to_string();
+        if let Err(err) = page.close().await {
+            log::warn!(
+                "[LLM 浏览器] 跳过 任务=关闭会话页面 target={target_id} 原因={err}"
+            );
         }
-
-        let pid = process.pid();
-        let exited = tokio::task::spawn_blocking(move || {
-            let exited = process.wait_for_exit(EXIT_TIMEOUT);
-            if !exited {
-                log::warn!("[LLM 浏览器] 开始 任务=强制结束浏览器 进程={pid}");
-                process.kill();
-            }
-            exited
-        })
-        .await
-        .unwrap_or(false);
-        if exited {
-            log::info!("[LLM 浏览器] 完成 任务=关闭浏览器 进程={pid}");
+        drop(page);
+        if self.owns_engine {
+            self.engine.shutdown().await;
         } else {
-            log::warn!("[LLM 浏览器] 完成 任务=强制关闭浏览器 进程={pid}");
+            log::info!(
+                "[LLM 浏览器] 完成 任务=关闭会话页面 target={target_id} profile={}",
+                self.engine.profile_dir().display()
+            );
         }
         self.emit_stopped().await;
     }

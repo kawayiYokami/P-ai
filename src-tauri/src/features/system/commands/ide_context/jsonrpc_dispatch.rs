@@ -179,7 +179,12 @@ async fn ide_chat_handle_jsonrpc_request(
                 "activity" => browser::BrowserHeartbeatKind::Activity,
                 _ => browser::BrowserHeartbeatKind::Alive,
             };
-            let result = browser::heartbeat_stream(&sidebar_label, kind).await;
+            let result = match opened_conversation_id.as_deref() {
+                Some(conversation_id) => {
+                    browser::heartbeat_stream_for_conversation(state, conversation_id, kind).await
+                }
+                None => browser::BrowserHeartbeatResult { active: false },
+            };
             Ok(serde_json::to_value(result).unwrap_or(Value::Null))
         }
         "browser_stream_set_device" | "browser_set_device" => {
