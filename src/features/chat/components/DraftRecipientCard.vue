@@ -62,7 +62,7 @@
 
       <div
         v-if="hasWorkspaceCapability"
-        class="flex w-full max-w-md flex-col items-center gap-2"
+        class="flex w-full max-w-2xl flex-col items-center gap-2"
       >
         <WorkspaceConfigCard
           :main-path="selectedPath"

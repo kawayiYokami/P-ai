@@ -11,13 +11,13 @@
         role="group"
         :aria-label="t('chat.workspaceSelectorLabel')"
       >
-      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-0 items-center max-[640px]:h-auto max-[640px]:w-full" panel-class="w-64">
+      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-[10rem] items-center max-[640px]:h-auto max-[640px]:w-full max-[640px]:min-w-0" panel-class="w-64">
         <template #trigger="{ toggle, open }">
-          <div class="flex h-full min-w-0 items-center gap-1 pl-3.5 pr-1 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1 max-[640px]:pr-2">
+          <div class="flex h-full min-w-0 flex-1 items-center gap-1 pl-3.5 pr-1 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1 max-[640px]:pr-2">
             <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
             <button
               type="button"
-              class="min-w-0 cursor-pointer text-left text-xs font-medium text-base-content outline-none max-[640px]:flex-1"
+              class="min-w-0 flex-1 cursor-pointer text-left text-xs font-medium text-base-content outline-none"
               :disabled="availableWorkspaces.length === 0 && !mainPath"
               @click="toggle"
             >
@@ -109,10 +109,11 @@
         aria-hidden="true"
       />
 
-      <!-- 工作树与分支：非 git 目录或远程联系人会话整块不渲染；窄屏改为竖排 -->
+      <!-- 工作树与分支：非 git 目录或远程联系人会话整块不渲染；窄屏改为竖排。
+           横排时这一组吃剩余宽度，由分支名称截断让位，给左侧项目名保留最小可见宽度。 -->
       <div
         v-if="showGitFeatures && gitRootAvailable"
-        class="flex h-full shrink-0 items-stretch max-[640px]:h-auto max-[640px]:w-full max-[640px]:flex-col"
+        class="flex h-full min-w-0 items-stretch max-[640px]:h-auto max-[640px]:w-full max-[640px]:flex-col"
       >
         <!-- 左段：工作树下拉 -->
         <PaiDropdown
@@ -121,7 +122,7 @@
           :teleport="dropdownTeleport"
           :teleport-to="dropdownTeleportTo"
           :match-trigger-width="false"
-          root-class="h-full min-w-0 flex items-center max-[640px]:h-auto max-[640px]:w-full"
+          root-class="h-full shrink-0 flex items-center max-[640px]:h-auto max-[640px]:w-full"
           panel-class="w-max max-w-[calc(100vw_-_1.5rem)]"
         >
           <template #trigger="{ toggle, open }">
@@ -192,13 +193,13 @@
           :teleport="dropdownTeleport"
           :teleport-to="dropdownTeleportTo"
           :match-trigger-width="false"
-          root-class="h-full min-w-0 flex items-center max-[640px]:h-auto max-[640px]:w-full"
+          root-class="h-full min-w-0 flex-1 flex items-center max-[640px]:h-auto max-[640px]:w-full"
           panel-class="w-max max-w-[calc(100vw_-_1.5rem)]"
         >
           <template #trigger="{ toggle, open }">
             <button
               type="button"
-              class="flex h-full items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
+              class="flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
               :disabled="branchSwitchLocked || (branchEntries.length === 0 && !selectedBranch && !isCurrentHeadDetached)"
               :title="t('chat.workspaceBranchLabel') + ': ' + (displayBranchName || t('chat.workspaceBranchPlaceholder'))"
               @click="toggle"
@@ -207,7 +208,7 @@
               <span class="shrink-0 text-caption font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceBranchLabel") }}
               </span>
-              <span class="max-w-[120px] truncate text-xs font-medium max-[640px]:max-w-none max-[640px]:min-w-0 max-[640px]:flex-1 max-[640px]:text-left" :class="displayBranchName ? (isCurrentHeadDetached ? 'text-warning font-semibold' : 'text-base-content') : 'text-base-content/45'">
+              <span class="min-w-0 flex-1 max-w-[120px] truncate text-xs font-medium max-[640px]:max-w-none" :class="displayBranchName ? (isCurrentHeadDetached ? 'text-warning font-semibold' : 'text-base-content') : 'text-base-content/45'">
                 {{ displayBranchName || (branchLoading ? t("common.loading") : t("chat.workspaceBranchPlaceholder")) }}
               </span>
               <AppIcon name="chevron-down"
