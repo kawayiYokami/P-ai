@@ -2,20 +2,12 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, watch, type PropType } from "vue";
 import { isDesktopTauriHost, readTransportChatImage, resolveLocalFileUrl } from "../../../services/tauri-api";
 import { markdownImageDisplayMode, resolveMarkdownImageSource, type MarkdownImagePreviewPayload, type MarkdownImageSource } from "./MarkdownImage";
+import { createTransportThumbnailCache } from "./transport-thumbnail-cache";
 
-const transportThumbnailCache = new Map<string, string>();
-const transportThumbnailPromiseCache = new Map<string, Promise<string>>();
-const TRANSPORT_THUMBNAIL_CACHE_LIMIT = 40;
-
-function cacheTransportThumbnail(path: string, dataUrl: string) {
-  transportThumbnailCache.delete(path);
-  transportThumbnailCache.set(path, dataUrl);
-  while (transportThumbnailCache.size > TRANSPORT_THUMBNAIL_CACHE_LIMIT) {
-    const oldestPath = transportThumbnailCache.keys().next().value;
-    if (!oldestPath) break;
-    transportThumbnailCache.delete(oldestPath);
-  }
-}
+const transportThumbnailCache = createTransportThumbnailCache({
+  fetchThumbnail: (params) => readTransportChatImage(params),
+  onError: (error, path) => console.warn("[Markdown图片] 本地缩略图加载失败", { path, error }),
+});
 
 function localAssetUrl(source: MarkdownImageSource): string {
   if (source.kind !== "local") return "";
@@ -32,6 +24,7 @@ export default defineComponent({
     src: { type: String, required: true },
     alt: { type: String, default: "" },
     localImageBasePath: { type: String, default: "" },
+    messageId: { type: String, default: "" },
     onOpenPreview: {
       type: Function as PropType<(payload: MarkdownImagePreviewPayload) => void>,
       default: undefined,
@@ -90,35 +83,24 @@ export default defineComponent({
     });
 
     watch(
-      [source, inViewport],
+      [source, inViewport, () => imageProps.messageId],
       ([current, visible]) => {
         const version = ++thumbnailLoadVersion;
-        transportThumbnailSrc.value = "";
-        if (!visible || markdownImageDisplayMode(current, localAssetUrl(current), isDesktopTauriHost()) !== "transport" || current.kind !== "local") return;
-        const path = current.path;
-        const cached = transportThumbnailCache.get(path);
-        if (cached) {
-          transportThumbnailSrc.value = cached;
+        if (!visible || markdownImageDisplayMode(current, localAssetUrl(current), isDesktopTauriHost()) !== "transport" || current.kind !== "local") {
+          transportThumbnailSrc.value = "";
           return;
         }
-        const existing = transportThumbnailPromiseCache.get(path);
-        const task = existing || readTransportChatImage({ path })
-          .then((result) => {
-            const dataUrl = String(result?.dataUrl || "").trim();
-            if (dataUrl) cacheTransportThumbnail(path, dataUrl);
-            transportThumbnailPromiseCache.delete(path);
-            return dataUrl;
-          })
-          .catch((error) => {
-            transportThumbnailPromiseCache.delete(path);
-            console.warn("[Markdown图片] 本地缩略图加载失败", { path, error });
-            return "";
-          });
-        if (!existing) transportThumbnailPromiseCache.set(path, task);
-        void task.then((dataUrl) => {
+        const path = current.path;
+        // 已有缓存先顶上，避免重复渲染闪烁；是否真要刷新交给缓存按 messageId 判定。
+        transportThumbnailSrc.value = transportThumbnailCache.peek(path);
+        void transportThumbnailCache.resolve(path, imageProps.messageId).then((dataUrl) => {
           if (version !== thumbnailLoadVersion) return;
-          transportThumbnailSrc.value = dataUrl;
-          if (!dataUrl) imageErrored.value = true;
+          if (dataUrl) {
+            transportThumbnailSrc.value = dataUrl;
+            return;
+          }
+          transportThumbnailSrc.value = "";
+          imageErrored.value = true;
         });
       },
       { immediate: true },

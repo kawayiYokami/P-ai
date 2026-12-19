@@ -11,6 +11,7 @@
       :is-dark="isDark"
       :streaming="streaming"
       :local-image-base-path="localImageBasePath"
+      :message-id="messageId"
       :footnote-index-map="footnoteIndexMap"
       :on-image-preview="handleImagePreview"
     />
@@ -66,6 +67,8 @@ const props = defineProps<{
   streaming?: boolean;
   variant?: "chat" | "document";
   localImageBasePath?: string;
+  /** 当前渲染所属消息 id：本地图片缓存据此判断「新消息首次带图」并校验文件修改时间。 */
+  messageId?: string;
 }>();
 const emit = defineEmits<{
   (e: "click", event: MouseEvent): void;
@@ -375,6 +378,7 @@ const InlineRenderer = defineComponent({
       required: true,
     },
     localImageBasePath: { type: String, default: "" },
+    messageId: { type: String, default: "" },
     footnoteIndexMap: {
       type: Object as PropType<Record<string, number>>,
       default: () => ({}),
@@ -392,6 +396,7 @@ const InlineRenderer = defineComponent({
       {
         footnoteIndexMap: inlineProps.footnoteIndexMap,
         onImagePreview: inlineProps.onImagePreview,
+        messageId: inlineProps.messageId,
       },
     );
   },
@@ -402,6 +407,7 @@ type BlockRenderContext = {
   streaming: boolean;
   isLast: boolean;
   localImageBasePath: string;
+  messageId: string;
   footnoteIndexMap: Record<string, number>;
   onImagePreview?: (payload: MarkdownImagePreviewPayload) => void;
 };
@@ -416,6 +422,7 @@ const BlockRenderer = defineComponent({
     isDark: { type: Boolean, default: false },
     streaming: { type: Boolean, default: false },
     localImageBasePath: { type: String, default: "" },
+    messageId: { type: String, default: "" },
     footnoteIndexMap: {
       type: Object as PropType<Record<string, number>>,
       default: () => ({}),
@@ -445,6 +452,7 @@ const BlockRenderer = defineComponent({
         streaming: { type: Boolean, default: false },
         isDark: { type: Boolean, default: false },
         localImageBasePath: { type: String, default: "" },
+        messageId: { type: String, default: "" },
         footnoteIndexMap: { type: Object as PropType<Record<string, number>>, default: () => ({}) },
         onImagePreview: {
           type: Function as PropType<(payload: MarkdownImagePreviewPayload) => void>,
@@ -480,6 +488,7 @@ const BlockRenderer = defineComponent({
           h(InlineRenderer, {
             segments: cachedParseInlineSegments(block.text),
             localImageBasePath: blockProps.localImageBasePath,
+            messageId: blockProps.messageId,
             footnoteIndexMap: blockProps.footnoteIndexMap,
             onImagePreview: blockProps.onImagePreview,
           }),
@@ -495,6 +504,7 @@ const BlockRenderer = defineComponent({
             isDark: blockProps.isDark,
             streaming: nestedStreaming,
             localImageBasePath: blockProps.localImageBasePath,
+            messageId: blockProps.messageId,
             footnoteIndexMap: blockProps.footnoteIndexMap,
             onImagePreview: blockProps.onImagePreview,
           }),
@@ -512,6 +522,7 @@ const BlockRenderer = defineComponent({
           h(InlineRenderer, {
             segments: cachedParseInlineSegments(item.text),
             localImageBasePath: blockProps.localImageBasePath,
+            messageId: blockProps.messageId,
             footnoteIndexMap: blockProps.footnoteIndexMap,
             onImagePreview: blockProps.onImagePreview,
           }),
@@ -525,6 +536,7 @@ const BlockRenderer = defineComponent({
                 h(InlineRenderer, {
                   segments: cachedParseInlineSegments(cell),
                   localImageBasePath: blockProps.localImageBasePath,
+                  messageId: blockProps.messageId,
                   footnoteIndexMap: blockProps.footnoteIndexMap,
                   onImagePreview: blockProps.onImagePreview,
                 }),
@@ -534,6 +546,7 @@ const BlockRenderer = defineComponent({
               h(InlineRenderer, {
                 segments: cachedParseInlineSegments(cell),
                 localImageBasePath: blockProps.localImageBasePath,
+                messageId: blockProps.messageId,
                 footnoteIndexMap: blockProps.footnoteIndexMap,
                 onImagePreview: blockProps.onImagePreview,
               }),
@@ -578,6 +591,7 @@ const BlockRenderer = defineComponent({
             h(InlineRenderer, {
               segments: cachedParseInlineSegments(block.summary),
               localImageBasePath: blockProps.localImageBasePath,
+              messageId: blockProps.messageId,
               footnoteIndexMap: blockProps.footnoteIndexMap,
               onImagePreview: blockProps.onImagePreview,
             }),
@@ -589,6 +603,7 @@ const BlockRenderer = defineComponent({
                 isDark: blockProps.isDark,
                 streaming: nestedStreaming,
                 localImageBasePath: blockProps.localImageBasePath,
+                messageId: blockProps.messageId,
                 footnoteIndexMap: blockProps.footnoteIndexMap,
                 onImagePreview: blockProps.onImagePreview,
               }),
@@ -606,6 +621,7 @@ const BlockRenderer = defineComponent({
             h(InlineRenderer, {
               segments: cachedParseInlineSegments(item.text),
               localImageBasePath: blockProps.localImageBasePath,
+              messageId: blockProps.messageId,
               footnoteIndexMap: blockProps.footnoteIndexMap,
               onImagePreview: blockProps.onImagePreview,
             }),
@@ -619,6 +635,7 @@ const BlockRenderer = defineComponent({
         h(InlineRenderer, {
           segments: cachedParseInlineSegments(block.text),
           localImageBasePath: blockProps.localImageBasePath,
+          messageId: blockProps.messageId,
           footnoteIndexMap: blockProps.footnoteIndexMap,
           onImagePreview: blockProps.onImagePreview,
         }),
@@ -638,6 +655,7 @@ const BlockRenderer = defineComponent({
           streaming: blockProps.streaming && isGrowingBlock(index),
           isDark: blockProps.isDark,
           localImageBasePath: blockProps.localImageBasePath,
+          messageId: blockProps.messageId,
           footnoteIndexMap: blockProps.footnoteIndexMap,
           onImagePreview: blockProps.onImagePreview,
         }));
@@ -650,6 +668,7 @@ const BlockRenderer = defineComponent({
 type RenderSegmentOptions = {
   footnoteIndexMap?: Record<string, number>;
   onImagePreview?: (payload: MarkdownImagePreviewPayload) => void;
+  messageId?: string;
 };
 
 function footnoteDomId(rawId: string): string {
@@ -776,6 +795,7 @@ function renderSegments(
         src: segment.src,
         alt: segment.alt,
         localImageBasePath,
+        messageId: options.messageId || "",
         onOpenPreview: options.onImagePreview,
       }));
       continue;
@@ -786,6 +806,7 @@ function renderSegments(
         src: segment.src,
         alt: segment.alt,
         localImageBasePath,
+        messageId: options.messageId || "",
         onOpenPreview: options.onImagePreview,
       });
       if (!href) {

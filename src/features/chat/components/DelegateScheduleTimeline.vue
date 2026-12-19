@@ -92,7 +92,7 @@
           </button>
         </div>
         <div class="assistant-markdown text-sm leading-6 text-base-content/90">
-          <AppMarkdownRenderer :text="finalText" :is-dark="markdownIsDark" />
+          <AppMarkdownRenderer :text="finalText" :is-dark="markdownIsDark" :message-id="finalMessageId" />
         </div>
       </section>
     </div>
@@ -157,6 +157,8 @@ let fetchInFlight = false;
 const cursor = createDelegateTimelineCursor();
 
 const currentRun = computed(() => runs.value[0] || null);
+/** 最终答复的渲染身份：一次调度跑一轮，runId 变化即视为新结果，用于触发本地图片缓存校验。 */
+const finalMessageId = computed(() => String(currentRun.value?.runId || "").trim());
 
 // 详情里的耗时、步数一律取状态汇总那一份，和列表行同源；run 只提供状态与模型名。
 const displaySnapshot = computed(() => liveStatus.value || props.statusSnapshot || null);

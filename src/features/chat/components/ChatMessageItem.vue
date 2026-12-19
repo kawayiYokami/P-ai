@@ -190,6 +190,7 @@
                     :is-dark="markdownIsDark"
                     :streaming="!!block.isStreaming"
                     :local-image-base-path="currentWorkspaceRootPath"
+                    :message-id="markdownMessageId"
                     @math-context-menu="openMathContextMenu"
                     @open-image-preview="handleOpenImagePreview"
                     @click="handleAssistantLinkClick"
@@ -837,6 +838,8 @@ function resetTimelineItemExpansion(): void {
 }
 /** 工具结果按需加载要的消息定位：优先用源消息 id，回落到块 id。 */
 const activityMessageId = computed(() => String(props.block.sourceMessageId || props.block.id || "").trim());
+/** markdown 本地图片缓存按消息刷新用的定位：口径同语音/图片下载。 */
+const markdownMessageId = computed(() => String(props.block.sourceMessageId || props.block.rawMessage?.id || props.block.id || "").trim());
 /** 时间线里点开了某个条目：告诉会话层这条消息的活动面板打开了。
  * 消息之间、条目之间都不互斥，所以不往外传任何收起信号。 */
 function onTimelineItemExpanded(payload: { expanded: boolean }): void {

@@ -710,6 +710,7 @@
           :visible="conversationSummaryCard.visible"
           :text="conversationSummaryCard.text"
           :is-dark="markdownIsDark"
+          :message-id="conversationSummaryCard.messageId"
           @close="closeConversationSummaryCard"
         />
         <Teleport to="body">
@@ -1694,7 +1695,7 @@ function handleWrapUpAction(payload: { text: string }) {
 const chatReaderPanelRef = ref<InstanceType<typeof FileReaderPanel> | null>(null);
 const chatScrollbarRef = ref<InstanceType<typeof FloatingScrollbar> | null>(null);
 const linkOpenErrorText = ref("");
-const conversationSummaryCard = ref<{ visible: boolean; text: string }>({ visible: false, text: "" });
+const conversationSummaryCard = ref<{ visible: boolean; text: string; messageId: string }>({ visible: false, text: "", messageId: "" });
 const compactionSummaryContextMenu = ref<{ x: number; y: number; block: ChatMessageBlock } | null>(null);
 const composerPanelRef = ref<{ focusInput: (opts?: FocusOptions) => void } | null>(null);
 const timerDialogOpen = ref(false);
@@ -2559,7 +2560,8 @@ function openConversationSummary(block: ChatMessageBlock, event?: MouseEvent) {
   event?.stopPropagation();
   const text = String(block?.text || "").trim();
   if (!text) return;
-  conversationSummaryCard.value = { visible: true, text };
+  const messageId = String(block.sourceMessageId || block.rawMessage?.id || block.id || "").trim();
+  conversationSummaryCard.value = { visible: true, text, messageId };
 }
 
 function openCompactionSummaryContextMenu(block: ChatMessageBlock, event: MouseEvent) {
@@ -2588,7 +2590,7 @@ function handleCompactionSummaryContextMenuKeydown(event: KeyboardEvent) {
 }
 
 function closeConversationSummaryCard() {
-  conversationSummaryCard.value = { visible: false, text: "" };
+  conversationSummaryCard.value = { visible: false, text: "", messageId: "" };
 }
 
 function openAutoPushCard() {

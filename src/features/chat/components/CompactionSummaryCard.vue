@@ -19,6 +19,7 @@
           class="pai-markdown-content max-w-none text-sm text-base-content/85"
           :text="text"
           :is-dark="isDark"
+          :message-id="messageId"
         />
       </div>
     </div>
@@ -33,6 +34,8 @@ defineProps<{
   visible: boolean;
   text: string;
   isDark: boolean;
+  /** 摘要所属消息 id：本地图片缓存据此在新摘要引用同一路径时校验文件是否变化。 */
+  messageId?: string;
 }>();
 
 defineEmits<{

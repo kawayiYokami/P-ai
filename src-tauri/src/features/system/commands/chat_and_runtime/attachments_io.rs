@@ -567,6 +567,9 @@ struct ReadLocalChatImageThumbnailInput {
     path: String,
     #[serde(default)]
     max_edge: Option<u32>,
+    /// 前端缓存的图片最后修改时间（Unix 毫秒）；相等时只回 `unchanged`，不解码不传图。
+    #[serde(default)]
+    modified_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -587,6 +590,25 @@ struct ReadLocalChatImageThumbnailOutput {
     height: u32,
     original_width: u32,
     original_height: u32,
+    /// 当前文件 mtime（Unix 毫秒）；取不到时为 0。
+    #[serde(default)]
+    modified_ms: u64,
+    /// 入参 modified_ms 与当前文件 mtime 一致时为 true，此时 data_url 为空。
+    #[serde(default)]
+    unchanged: bool,
+}
+
+fn local_image_modified_ms(path: &std::path::Path) -> u64 {
+    std::fs::metadata(path)
+        .and_then(|meta| meta.modified())
+        .ok()
+        .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis().min(u64::MAX as u128) as u64)
+        .unwrap_or(0)
+}
+
+fn thumbnail_modified_unchanged(requested_ms: Option<u64>, current_ms: u64) -> bool {
+    current_ms > 0 && requested_ms == Some(current_ms)
 }
 
 fn assistant_space_relative_image_path(path: &str) -> Result<Option<PathBuf>, String> {
@@ -655,6 +677,19 @@ async fn read_local_chat_image_thumbnail_inner(
     let app_state = state.clone();
     tokio::task::spawn_blocking(move || {
         let path = resolve_local_chat_image_path(&app_state, &input.path)?;
+        let modified_ms = local_image_modified_ms(&path);
+        if thumbnail_modified_unchanged(input.modified_ms, modified_ms) {
+            return Ok(ReadLocalChatImageThumbnailOutput {
+                data_url: String::new(),
+                mime: String::new(),
+                width: 0,
+                height: 0,
+                original_width: 0,
+                original_height: 0,
+                modified_ms,
+                unchanged: true,
+            });
+        }
         let max_edge = input.max_edge.unwrap_or(LOCAL_IMAGE_THUMBNAIL_MAX_EDGE);
         let render = local_image_read_for_display(&path, max_edge)?;
         let data_url = format!("data:{};base64,{}", render.mime, B64.encode(&render.bytes));
@@ -665,6 +700,8 @@ async fn read_local_chat_image_thumbnail_inner(
             height: render.output_height,
             original_width: render.original_width,
             original_height: render.original_height,
+            modified_ms,
+            unchanged: false,
         })
     })
     .await
@@ -814,6 +851,14 @@ async fn save_local_chat_image_as(
 #[cfg(test)]
 mod assistant_space_image_path_tests {
     use super::*;
+
+    #[test]
+    fn thumbnail_modified_check_only_matches_valid_mtime() {
+        assert!(thumbnail_modified_unchanged(Some(1700000000000), 1700000000000));
+        assert!(!thumbnail_modified_unchanged(Some(1700000000000), 1700000000001));
+        assert!(!thumbnail_modified_unchanged(None, 1700000000000));
+        assert!(!thumbnail_modified_unchanged(Some(0), 0));
+    }
 
     #[test]
     fn assistant_space_image_path_should_parse_safe_relative_path() {

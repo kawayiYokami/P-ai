@@ -878,6 +878,8 @@ export type TransportChatImageData = {
   height?: number;
   originalWidth?: number;
   originalHeight?: number;
+  modifiedMs?: number;
+  unchanged?: boolean;
 };
 
 /**
@@ -906,6 +908,7 @@ export async function readTransportChatImage(input: {
   mime?: string;
   original?: boolean;
   maxEdge?: number;
+  modifiedMs?: number;
 }): Promise<TransportChatImageData | null> {
   const mediaRef = String(input.mediaRef || "").trim();
   if (mediaRef) {
@@ -923,6 +926,9 @@ export async function readTransportChatImage(input: {
       input: {
         path,
         ...(Number.isFinite(input.maxEdge) ? { maxEdge: Number(input.maxEdge) } : {}),
+        ...(!input.original && Number.isFinite(input.modifiedMs)
+          ? { modifiedMs: Math.round(Number(input.modifiedMs)) }
+          : {}),
       },
     },
   );
