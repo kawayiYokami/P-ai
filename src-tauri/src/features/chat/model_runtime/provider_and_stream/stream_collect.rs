@@ -168,13 +168,23 @@ where
                 }
             }
             Err(err) => {
+                if let Some(guard) = stream_guard {
+                    guard.note_stream_error(&err);
+                }
+                // 传输中断 / 块解析失败多半是供应商不规范：当作流正常结束，
+                // 已收到的增量照常保留，只留 warning；空回复会由既有重试接住。
+                if is_stream_anomaly(&err) {
+                    runtime_log_warn(format!(
+                        "[聊天] 流式异常，按正常结束收口 任务=stream_collect 已收正文长度={} 原因={}",
+                        assistant_text.len(),
+                        err
+                    ));
+                    break;
+                }
                 runtime_log_error(format!(
                     "[聊天] GenAI 流式收集失败 原因={}",
                     err
                 ));
-                if let Some(guard) = stream_guard {
-                    guard.note_stream_error(&err);
-                }
                 return Err(format!("GenAI 流式收集失败：{:?}", err));
             }
         }
@@ -485,5 +495,71 @@ mod stream_collect_tests {
                 "空文本块也是「推过」：门禁只看动作，不看内容"
             );
         });
+    }
+
+    fn sample_model_iden() -> genai::ModelIden {
+        genai::ModelIden::new(genai::adapter::AdapterKind::OpenAI, "gpt-test")
+    }
+
+    /// 流中途断流或数据块解析失败：当作流正常结束，已收到的正文必须完整保留，不能向上报错。
+    #[tokio::test]
+    async fn stream_anomaly_keeps_partial_text_and_returns_ok() {
+        let chunks: Vec<Result<genai::chat::ChatStreamEvent, genai::Error>> = vec![
+            Ok(genai::chat::ChatStreamEvent::Chunk(
+                genai::chat::StreamChunk {
+                    content: "已经说了一半".to_string(),
+                },
+            )),
+            Err(genai::Error::WebStream {
+                model_iden: sample_model_iden(),
+                cause: "unexpected eof".to_string(),
+                error: Box::new(std::io::Error::new(
+                    std::io::ErrorKind::UnexpectedEof,
+                    "unexpected eof",
+                )),
+            }),
+        ];
+
+        let mut pushed_any = false;
+        let reply = collect_streaming_model_reply_genai(
+            futures_util::stream::iter(chunks),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &mut pushed_any,
+        )
+        .await
+        .expect("流式异常不应再变成失败");
+
+        assert_eq!(reply.assistant_text, "已经说了一半");
+    }
+
+    /// 非流式异常（对端在流里返回标准错误）仍按失败处理，不能被一并吞掉。
+    #[tokio::test]
+    async fn non_anomaly_stream_error_still_returns_err() {
+        let chunks: Vec<Result<genai::chat::ChatStreamEvent, genai::Error>> = vec![Err(
+            genai::Error::ChatResponse {
+                model_iden: sample_model_iden(),
+                body: serde_json::json!({ "error": "rate limited" }),
+            },
+        )];
+
+        let mut pushed_any = false;
+        let outcome = collect_streaming_model_reply_genai(
+            futures_util::stream::iter(chunks),
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            &mut pushed_any,
+        )
+        .await;
+
+        assert!(outcome.is_err());
     }
 }

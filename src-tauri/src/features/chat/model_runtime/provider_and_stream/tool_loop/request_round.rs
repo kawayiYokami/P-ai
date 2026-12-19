@@ -257,6 +257,17 @@ async fn request_round_stream(
                         }
                         Err(err) => {
                             stream_guard.note_stream_error(&err);
+                            // 传输中断 / 块解析失败多半是供应商不规范：当作流正常结束，
+                            // 已收到的增量照常保留，只留 warning；空回复会由既有重试接住。
+                            if is_stream_anomaly(&err) {
+                                runtime_log_warn(format!(
+                                    "[聊天] 流式异常，按正常结束收口 任务=tool_loop.round_model_request 轮次={} 已收正文长度={} 原因={}",
+                                    round_index + 1,
+                                    turn_text.len(),
+                                    err
+                                ));
+                                break;
+                            }
                             // 零 delta 门禁上报：本闭包只在 turn 非空或推理已推时才真正
                             // 推过（推正文/思考时内部过滤空内容），派生值精确。
                             pushed_any =
