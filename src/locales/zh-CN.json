@@ -502,6 +502,7 @@
         "workspace": "LLM 工作区",
         "toolReview": "工具审查报告",
         "temp": "临时文件",
+        "browserProfiles": "浏览器 Profile",
         "other": "其他"
       }
     },

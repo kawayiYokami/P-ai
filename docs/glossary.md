@@ -413,7 +413,7 @@
 - 出处：`src-tauri/src/features/chat/model_runtime/provider_and_stream/tool_policy.rs:373`
 
 ### 浏览器工具组（BROWSER_TOOL_NAMES）
-- 定义：`browser_operate`、`browser_snapshot`、`browser_inspect`、`browser_console_logs`、`browser_network`、`browser_set_device`、`browser_pick_element`、`browser_gif_start`、`browser_gif_stop` 共 9 个工具，定义在 `crates/browser-tools`，作用域 `LocalConversation`，实例键 `browser_instance_key` 在主会话用自己、队员取队长、委托会话无实例。
+- 定义：`browser_operate`、`browser_snapshot`、`browser_inspect`、`browser_console_logs`、`browser_network`、`browser_set_device`、`browser_pick_element`、`browser_gif_start`、`browser_gif_stop` 共 9 个工具，定义在 `crates/browser-tools`，作用域 `LocalConversation`，实例键 `browser_instance_key` 对主会话及在役队员统一为共享键 `shared`、委托会话无实例。
 - 出处：`src-tauri/crates/browser-tools/src/tools.rs:10`、`src-tauri/src/features/chat/model_runtime/provider_and_stream/tool_policy.rs:58`
 
 ### 自动化哨兵（automation）

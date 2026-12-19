@@ -37,7 +37,7 @@ struct BuiltinBrowserTool {
     tool_name: String,
     /// 当前会话 id：截图与 `.cpuprofile` 落在该会话自己的附件目录。
     conversation_id: Option<String>,
-    /// 浏览器实例键（队长会话 id）：主会话取自身、队员会话取队长；缺失即工具层报错。
+    /// 浏览器实例键：主会话与在役队员会话统一为共享键；缺失即工具层报错。
     browser_instance_key: Option<String>,
 }
 

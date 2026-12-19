@@ -144,7 +144,7 @@ async fn ide_chat_handle_jsonrpc_request(
                 state, request.params, client_id, opened_conversation_id,
             );
             if let (Ok(_), Some(id)) = (&result, opened_conversation_id.as_deref()) {
-                if let Some(event) = browser::current_state_event(id).await {
+                if let Some(event) = browser::current_state_event(state, id).await {
                     ide_chat_emit_notification_to_client(client_id, "browser.state", serde_json::json!(event));
                 }
             }
@@ -165,7 +165,7 @@ async fn ide_chat_handle_jsonrpc_request(
             if id.is_empty() || opened_conversation_id.as_deref() != Some(id) {
                 Err("当前客户端未订阅该会话".to_string())
             } else {
-                let snapshot = browser::current_state_event(id).await
+                let snapshot = browser::current_state_event(state, id).await
                     .map(|event| event.snapshot)
                     .unwrap_or(llm_browser::BrowserStateSnapshot::Stopped { version: 0 });
                 Ok(serde_json::json!(snapshot))

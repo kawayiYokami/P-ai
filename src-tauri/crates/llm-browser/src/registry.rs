@@ -1,10 +1,7 @@
-//! 会话级浏览器实例登记：实例 = Chromium 进程，1:1。
+//! 全局共享浏览器实例登记：实例 = Chromium 进程，1:1，全应用只有一份 profile 与一个实例。
 //!
-//! 键是队长会话 id；队员会话在工具层解析成队长 id 后再来这里取实例，
-//! 取不到键一律报错，不存在「无键默认实例」的回落。
-//!
-//! 同时存在的实例数受主 crate 注入的进程并发上限约束：拉起新实例前回收最久未用的那个，
-//! 进程随之退出；user-data-dir 留在盘上，下次调用按同一目录现场拉起，登录态不丢。
+//! 键由上层统一解析为共享键 `shared`；拿不到键一律报错，不存在「无键默认实例」的回落。
+//! 实例进程被空闲回收后 user-data-dir 保留，下次调用按同一目录现场拉起，登录态不丢。
 
 use std::collections::HashMap;
 use std::fmt;
@@ -255,32 +252,6 @@ impl BrowserRegistry {
         let last_used = self.last_used.lock().ok()?;
         let (key, _) = last_used.iter().max_by_key(|(_key, at)| **at)?;
         managers.get(key).cloned()
-    }
-
-    /// 会话删除：移除实例并关闭进程。user-data-dir 由上层按会话清理。
-    pub async fn remove_session(&self, session_key: &str) {
-        let session_key = session_key.trim();
-        let _launch = self.launch_lock.lock().await;
-        let Some(manager) = self.take_instance_manager(session_key) else {
-            return;
-        };
-        log::info!("[LLM 浏览器] 开始 任务=关闭实例 原因=会话已删除 会话={session_key}");
-        manager.shutdown().await;
-        self.log_process_summary_async("会话删除后关闭", Some(session_key))
-            .await;
-    }
-
-    /// 会话归档：移除实例并关闭进程；user-data-dir 保留，恢复会话后按需重新拉起。
-    pub async fn close_session(&self, session_key: &str) {
-        let session_key = session_key.trim();
-        let _launch = self.launch_lock.lock().await;
-        let Some(manager) = self.take_instance_manager(session_key) else {
-            return;
-        };
-        log::info!("[LLM 浏览器] 开始 任务=关闭实例 原因=会话已归档 会话={session_key}");
-        manager.shutdown().await;
-        self.log_process_summary_async("会话归档后关闭", Some(session_key))
-            .await;
     }
 
     /// 退出钩子：持拉起锁快照并逐一组优雅关闭，期间不允许新的拉起插入。

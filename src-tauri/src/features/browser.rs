@@ -18,15 +18,19 @@ use llm_browser::{
 
 use crate::{
     conversation_downloads_dir_from_data_path, enqueue_reminder_message, now_iso,
-    runtime_log_warn, AppState, ChatMessage, MessagePart, SYSTEM_PERSONA_ID,
+    runtime_log_info, runtime_log_warn, AppState, ChatMessage, MessagePart, SYSTEM_PERSONA_ID,
 };
 
 /// 截图帧事件名。受众声明见 `window-event-routing`。
 pub const LLM_BROWSER_SCREENSHOT_EVENT: &str = "llm-browser:screenshot";
 
 /// 订阅建立后补回最新状态，不启动或续期浏览器。
-pub(crate) async fn current_state_event(conversation_id: &str) -> Option<llm_browser::BrowserStateEvent> {
-    let manager = llm_browser::registry()?.get(conversation_id)?;
+pub(crate) async fn current_state_event(
+    state: &AppState,
+    conversation_id: &str,
+) -> Option<llm_browser::BrowserStateEvent> {
+    let key = crate::browser_instance_key_for_conversation(state, conversation_id)?;
+    let manager = llm_browser::registry()?.get(&key)?;
     Some(llm_browser::BrowserStateEvent {
         conversation_id: conversation_id.to_owned(),
         snapshot: manager.snapshot().await,
@@ -35,10 +39,17 @@ pub(crate) async fn current_state_event(conversation_id: &str) -> Option<llm_bro
 
 type StateChannel = tauri::ipc::Channel<llm_browser::BrowserStateEvent>;
 
+#[derive(Clone)]
+struct StateSubscription {
+    conversation_id: String,
+    instance_key: String,
+    channel: StateChannel,
+}
+
 /// 桌面首页即使没有聊天文字流也要收图。窗口销毁和面板卸载都能释放订阅。
 #[derive(Clone, Default)]
 pub(crate) struct StateSubscriptions(
-    Arc<std::sync::Mutex<std::collections::HashMap<(String, u32), (String, StateChannel)>>>,
+    Arc<std::sync::Mutex<std::collections::HashMap<(String, u32), StateSubscription>>>,
 );
 
 impl StateSubscriptions {
@@ -48,11 +59,24 @@ impl StateSubscriptions {
         }
     }
 
-    fn subscribe(&self, label: &str, id: &str, channel: StateChannel) -> Result<(), BrowserCommandError> {
+    fn subscribe(
+        &self,
+        label: &str,
+        conversation_id: &str,
+        instance_key: &str,
+        channel: StateChannel,
+    ) -> Result<(), BrowserCommandError> {
         let mut views = self.0.lock().map_err(|_| BrowserCommandError::Internal {
             reason: "浏览器状态订阅表不可用".into(),
         })?;
-        views.insert((label.into(), channel.id()), (id.into(), channel));
+        views.insert(
+            (label.into(), channel.id()),
+            StateSubscription {
+                conversation_id: conversation_id.into(),
+                instance_key: instance_key.into(),
+                channel,
+            },
+        );
         Ok(())
     }
 }
@@ -68,22 +92,39 @@ pub fn browser_unsubscribe_state(
     }
 }
 
-/// 只持锁选出匹配的会话通道，图片序列化和发送在锁外执行。
+/// 只持锁选出匹配的实例通道，图片序列化和发送在锁外执行。
+///
+/// 事件内部以实例键标识归属；共享实例的通知在发给具体订阅者前改写成订阅者自己的
+/// 会话 id，前端按当前打开的会话 id 过滤时才能收到。
 pub(crate) fn notify_subscribers(bindings: &StateSubscriptions, event: llm_browser::BrowserStateEvent) {
     let targets = bindings.0.lock().map(|views| {
-        views.values()
-            .filter(|(id, _)| id == &event.conversation_id)
-            .map(|(_, channel)| channel.clone())
+        views
+            .values()
+            .filter(|subscription| subscription.instance_key == event.conversation_id)
+            .map(|subscription| {
+                let mut scoped = event.clone();
+                scoped.conversation_id = subscription.conversation_id.clone();
+                (subscription.channel.clone(), scoped)
+            })
             .collect::<Vec<_>>()
     }).unwrap_or_default();
-    for target in targets {
-        if let Err(err) = target.send(event.clone()) {
+    for (target, scoped) in targets {
+        if let Err(err) = target.send(scoped) {
             runtime_log_warn(format!("[内置浏览器] 失败 任务=推送会话状态 原因={err:?}"));
         }
     }
-    crate::ide_chat_emit_notification_to_sidebar_conversation(
-        &event.conversation_id, "browser.state", &event,
-    );
+    let web_conversation_ids = if event.conversation_id == crate::BROWSER_SHARED_INSTANCE_KEY {
+        crate::ide_chat_sidebar_conversation_ids()
+    } else {
+        vec![event.conversation_id.clone()]
+    };
+    for conversation_id in web_conversation_ids {
+        let mut scoped = event.clone();
+        scoped.conversation_id = conversation_id.clone();
+        crate::ide_chat_emit_notification_to_sidebar_conversation(
+            &conversation_id, "browser.state", &scoped,
+        );
+    }
 }
 
 /// 命令层错误：按调用方动作分类，判据由字段携带，上层不解析文案。
@@ -349,23 +390,19 @@ pub(crate) async fn heartbeat_stream(
     }
 }
 
-/// 会话归档时关闭并移除它的浏览器实例；user-data-dir 保留，恢复会话后按需重新拉起。
-pub fn schedule_close_if_owned(conversation_id: &str) {
-    let Some(registry) = llm_browser::registry() else {
-        return;
-    };
-    let conversation_id = conversation_id.to_string();
-    tauri::async_runtime::spawn(async move {
-        registry.close_session(&conversation_id).await;
-    });
-}
-
 /// 实例被回收（空闲／超出并发上限）时，向它所属的会话投递一条系统提醒：
-/// 只留痕、不激活会话、不打断正在跑的轮次。
+/// 只留痕、不激活会话、不打断正在跑的轮次。共享实例没有单一归属会话，只记日志不投递。
 pub fn deliver_instance_closed_notice(
     state: &AppState,
     notice: &llm_browser::InstanceClosedNotice,
 ) {
+    if notice.session_key == crate::BROWSER_SHARED_INSTANCE_KEY {
+        runtime_log_info(
+            "[LLM 浏览器] 跳过 任务=关闭通知投递 原因=共享浏览器实例没有单一归属会话"
+                .to_string(),
+        );
+        return;
+    }
     let reason = match notice.reason {
         llm_browser::InstanceClosedReason::Idle => "空闲回收",
         llm_browser::InstanceClosedReason::ProcessLimit => "超出并发上限",
@@ -377,7 +414,7 @@ pub fn deliver_instance_closed_notice(
         speaker_agent_id: Some(SYSTEM_PERSONA_ID.to_string()),
         parts: vec![MessagePart::Text {
             text: format!(
-                "内置浏览器实例已关闭（原因：{reason}）。已打开的页面与标签已释放；登录态仍保存在这个会话自己的浏览器目录里，再调用任一 browser_* 工具会自动重新打开。"
+                "内置浏览器实例已关闭（原因：{reason}）。已打开的页面与标签已释放；登录态仍保存在共享浏览器目录里，再调用任一 browser_* 工具会自动重新打开。"
             ),
             reasoning_content: None,
         }],
@@ -393,17 +430,6 @@ pub fn deliver_instance_closed_notice(
             notice.session_key
         ));
     }
-}
-
-/// 会话删除时移除它的浏览器实例并关闭进程。
-pub fn schedule_remove_if_owned(conversation_id: &str) {
-    let Some(registry) = llm_browser::registry() else {
-        return;
-    };
-    let conversation_id = conversation_id.to_string();
-    tauri::async_runtime::spawn(async move {
-        registry.remove_session(&conversation_id).await;
-    });
 }
 
 /// 只读查询生命周期快照：**绝不拉起**，也不升级版本。
@@ -429,7 +455,7 @@ pub async fn browser_get_state(
         return Ok(BrowserStateSnapshot::Stopped { version: 0 });
     };
     // 先注册再取快照，实例尚未启动时也不能漏掉第一次导航。
-    subscriptions.subscribe(window.label(), &key, on_state)?;
+    subscriptions.subscribe(window.label(), conversation_id, &key, on_state)?;
     let Some(manager) = browser_registry()?.get(&key) else {
         // 这个会话还没有实例：前端应显示空态，而不是收到一条错误。
         return Ok(BrowserStateSnapshot::Stopped { version: 0 });
@@ -870,7 +896,7 @@ mod subscription_tests {
                 sent.send(label).expect("记录接收端");
                 Ok(())
             });
-            bindings.subscribe(label, id, channel).expect("登记状态通道");
+            bindings.subscribe(label, id, id, channel).expect("登记状态通道");
             let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
             clients.lock().expect("客户端表").insert(label.into(), sender);
             subscriptions.lock().expect("订阅表").insert(label.into(), id.into());
@@ -897,6 +923,41 @@ mod subscription_tests {
                 assert_eq!(message["params"]["conversationId"], "tile-a");
             }
             assert!(receiver.try_recv().is_err(), "其他会话或退订后不得收到状态");
+        }
+
+        // 共享实例的状态事件要按各订阅会话自己的 id 投递。
+        let (shared_tx, shared_rx) = std::sync::mpsc::channel();
+        let mut shared_remote = Vec::new();
+        for (label, id) in [("shared-1", "conv-a"), ("shared-2", "conv-b")] {
+            let sent = shared_tx.clone();
+            let channel = Channel::new(move |_| {
+                sent.send(label).expect("记录接收端");
+                Ok(())
+            });
+            bindings
+                .subscribe(label, id, crate::BROWSER_SHARED_INSTANCE_KEY, channel)
+                .expect("登记共享状态通道");
+            let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
+            clients.lock().expect("客户端表").insert(label.into(), sender);
+            subscriptions.lock().expect("订阅表").insert(label.into(), id.into());
+            shared_remote.push((label, id, receiver));
+        }
+        let shared_event = llm_browser::BrowserStateEvent {
+            conversation_id: crate::BROWSER_SHARED_INSTANCE_KEY.into(),
+            snapshot: BrowserStateSnapshot::Stopped { version: 8 },
+        };
+        notify_subscribers(&bindings, shared_event);
+        let mut received: Vec<_> = shared_rx.try_iter().collect();
+        received.sort_unstable();
+        assert_eq!(received, ["shared-1", "shared-2"]);
+        bindings.remove_window("shared-1");
+        bindings.remove_window("shared-2");
+        for (label, id, mut receiver) in shared_remote {
+            let message = receiver.try_recv().expect("共享实例应推到每个打开的会话");
+            assert_eq!(message["method"], "browser.state");
+            assert_eq!(message["params"]["conversationId"], id);
+            clients.lock().expect("客户端表").remove(label);
+            subscriptions.lock().expect("订阅表").remove(label);
         }
     }
 }

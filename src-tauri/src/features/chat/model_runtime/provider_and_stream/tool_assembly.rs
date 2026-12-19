@@ -579,7 +579,7 @@ struct RuntimeToolPolicy {
     origin_scope: RuntimeToolOriginScope,
     /// 当前会话是否为 deeprecall 发起的深度回忆委托（决定检索工具是否挂载）。
     deep_recall_delegate: bool,
-    /// 浏览器实例键：主会话取自身、队员会话取队长；`None` 表示不授浏览器工具。
+    /// 浏览器实例键：主会话及在役队员会话共用共享键；`None` 表示不授浏览器工具。
     browser_instance_key: Option<String>,
 }
 
@@ -1648,7 +1648,7 @@ fn build_builtin_runtime_tool_instance(
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
         }),
-        // 浏览器工具按会话实例键取页面：主会话取自身、队员会话取队长；
+        // 浏览器工具按会话取共享实例键：主会话与在役队员都解析为同一实例；
         // 后续仍走下方的 AuthorizationCheckedRuntimeTool 包装复核会话范围。
         _ if BROWSER_TOOL_NAMES.contains(&tool_name) => {
             let conversation_id = delegate_session_conversation_id(tool_session_id);

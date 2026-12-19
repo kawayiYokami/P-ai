@@ -61,7 +61,7 @@
 | `temp/` | 目录 | 临时产物 |
 | `tool-review-reports/` | 目录 | 工具审查报告 |
 | `delegate-conversations/` | 目录 | 委托会话存储 |
-| `browser/profile/` | 目录 | 内置浏览器的独立 Chromium profile（登录态、站点设置跨次保留）；浏览器进程只经 `--remote-debugging-pipe` 与本进程通信，不开调试端口 |
+| `browser/shared/` | 目录 | 内置浏览器的共享 Chromium profile（登录态、站点设置跨次保留与全会话共用）；浏览器进程只经 `--remote-debugging-pipe` 与本进程通信，不开调试端口 |
 
 ## 1. config/app_config.json
 

@@ -501,7 +501,8 @@
         "backups": "備份",
         "workspace": "LLM 工作區",
         "toolReview": "工具審查報告",
-        "temp": "臨時檔案",
+        "temp": "暫存檔案",
+        "browserProfiles": "瀏覽器 Profile",
         "other": "其他"
       }
     },

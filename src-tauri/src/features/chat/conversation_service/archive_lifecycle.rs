@@ -727,8 +727,6 @@ impl ConversationServiceV2 {
                     ));
                 }
             }
-            // 归档等同会话结束：关闭本会话启动的内置浏览器实例。
-            crate::browser::schedule_close_if_owned(&conversation_id);
         }
         Ok(mutation_result)
     }

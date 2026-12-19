@@ -502,6 +502,7 @@
         "workspace": "LLM Workspace",
         "toolReview": "Tool Review Reports",
         "temp": "Temporary Files",
+        "browserProfiles": "Browser Profiles",
         "other": "Other"
       }
     },

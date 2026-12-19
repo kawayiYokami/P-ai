@@ -2,6 +2,7 @@ const STORAGE_CLEANUP_LEGACY_CONVERSATIONS: &str = "legacyConversations";
 const STORAGE_CLEANUP_LEGACY_DELEGATE_CONVERSATIONS: &str = "legacyDelegateConversations";
 const STORAGE_CLEANUP_ABNORMAL_CONVERSATIONS: &str = "abnormalConversations";
 const STORAGE_CLEANUP_IMAGE_TEXT_CACHE: &str = "imageTextCache";
+const STORAGE_CLEANUP_LEGACY_BROWSER_PROFILES: &str = "legacyBrowserProfiles";
 
 #[derive(Debug, Clone, Default)]
 struct StorageSizeStats {
@@ -206,6 +207,14 @@ struct StorageAbnormalConversationCandidate {
 struct StorageAbnormalConversationScan {
     candidates: Vec<StorageAbnormalConversationCandidate>,
     stats: StorageSizeStats,
+}
+
+#[derive(Debug, Clone, Default)]
+struct StorageLegacyBrowserProfileScan {
+    total_stats: StorageSizeStats,
+    cleanable_dirs: Vec<PathBuf>,
+    cleanable_bytes: u64,
+    cleanable_file_count: usize,
 }
 
 fn storage_usage_item(
@@ -509,6 +518,92 @@ fn storage_abnormal_conversation_scan(
     Ok(scan)
 }
 
+fn storage_scan_legacy_browser_profiles(
+    data_path: &PathBuf,
+) -> Result<StorageLegacyBrowserProfileScan, String> {
+    let browser_dir = app_layout_browser_instance_root(data_path);
+    let mut scan = StorageLegacyBrowserProfileScan::default();
+    if !browser_dir.exists() {
+        return Ok(scan);
+    }
+    let entries = fs::read_dir(&browser_dir).map_err(|err| {
+        format!(
+            "读取浏览器 profile 目录失败，path={}，error={err}",
+            browser_dir.display()
+        )
+    })?;
+    for entry in entries {
+        let entry = entry.map_err(|err| {
+            format!(
+                "读取浏览器 profile 目录项失败，path={}，error={err}",
+                browser_dir.display()
+            )
+        })?;
+        let path = entry.path();
+        let file_type = entry.file_type().map_err(|err| {
+            format!(
+                "读取浏览器 profile 目录项类型失败，path={}，error={err}",
+                path.display()
+            )
+        })?;
+        let stats = storage_stats_for_paths(vec![path.clone()])?;
+        scan.total_stats.bytes = scan.total_stats.bytes.saturating_add(stats.bytes);
+        scan.total_stats.file_count += stats.file_count;
+        scan.total_stats.directory_count += stats.directory_count;
+        if !file_type.is_dir() {
+            continue;
+        }
+        let is_shared = path.file_name().and_then(|value| value.to_str())
+            == Some(crate::BROWSER_SHARED_INSTANCE_KEY);
+        if is_shared {
+            continue;
+        }
+        scan.cleanable_bytes = scan.cleanable_bytes.saturating_add(stats.bytes);
+        scan.cleanable_file_count += stats.file_count;
+        scan.cleanable_dirs.push(path);
+    }
+    Ok(scan)
+}
+
+fn cleanup_storage_legacy_browser_profiles(
+    state: &AppState,
+) -> Result<StorageCleanupResult, String> {
+    let scan = storage_scan_legacy_browser_profiles(&state.data_path)?;
+    let expected_dir = app_layout_browser_instance_root(&state.data_path);
+    let skipped_file_count = scan
+        .total_stats
+        .file_count
+        .saturating_sub(scan.cleanable_file_count);
+    let mut deleted_file_count = 0_usize;
+    let mut freed_bytes = 0_u64;
+    for path in scan.cleanable_dirs {
+        if path.parent() != Some(expected_dir.as_path())
+            || path.file_name().and_then(|value| value.to_str())
+                == Some(crate::BROWSER_SHARED_INSTANCE_KEY)
+        {
+            return Err(format!(
+                "拒绝清理旧浏览器 profile：候选路径不在预期目录内或指向共享 profile，path={}，expected_dir={}",
+                path.display(),
+                expected_dir.display()
+            ));
+        }
+        let stats = storage_stats_for_paths(vec![path.clone()])?;
+        fs::remove_dir_all(&path).map_err(|err| {
+            format!(
+                "删除旧浏览器 profile 失败，path={}，error={err}",
+                path.display()
+            )
+        })?;
+        deleted_file_count += stats.file_count;
+        freed_bytes = freed_bytes.saturating_add(stats.bytes);
+    }
+    Ok(StorageCleanupResult {
+        deleted_file_count,
+        skipped_file_count,
+        freed_bytes,
+    })
+}
+
 fn storage_subtract_bytes(mut stats: StorageSizeStats, bytes: u64) -> StorageSizeStats {
     stats.bytes = stats.bytes.saturating_sub(bytes);
     stats
@@ -562,6 +657,7 @@ fn storage_usage_target_path(state: &AppState, item_id: &str) -> Option<PathBuf>
         "workspace" => state.llm_workspace_path.clone(),
         "toolReview" => app_root.join("tool-review-reports"),
         "temp" => app_root.join("temp"),
+        "browserProfiles" => app_layout_browser_instance_root(&state.data_path),
         "other" => app_root,
         _ => return None,
     };
@@ -607,6 +703,7 @@ fn storage_root_other_stats(state: &AppState) -> Result<StorageSizeStats, String
                 | "llm-workspace"
                 | "tool-review-reports"
                 | "temp"
+                | LAYOUT_DIR_BROWSER
         ) && name != config_file_name
             && name != data_file_name
     })
@@ -619,6 +716,7 @@ fn build_storage_usage_overview(state: &AppState) -> Result<StorageUsageOverview
     let (legacy_delegate_stats, legacy_delegate_scan) =
         storage_legacy_conversation_stats(&state.data_path, StorageLegacyConversationScope::Delegate)?;
     let abnormal_conversation_scan = storage_abnormal_conversation_scan(state)?;
+    let browser_profile_scan = storage_scan_legacy_browser_profiles(&state.data_path)?;
     let image_text_cache_stats = storage_image_text_cache_stats(state)?;
     let runtime_state_stats = storage_subtract_bytes(
         storage_stats_for_paths(vec![app_layout_state_dir(&state.data_path)])?,
@@ -811,6 +909,14 @@ fn build_storage_usage_overview(state: &AppState) -> Result<StorageUsageOverview
             None,
             0,
             0,
+        ),
+        storage_usage_item(
+            "browserProfiles",
+            storage_usage_target_path(state, "browserProfiles").unwrap_or_else(|| app_root.clone()),
+            browser_profile_scan.total_stats.clone(),
+            Some(STORAGE_CLEANUP_LEGACY_BROWSER_PROFILES),
+            browser_profile_scan.cleanable_bytes,
+            browser_profile_scan.cleanable_file_count,
         ),
         storage_usage_item(
             "other",
@@ -2044,6 +2150,31 @@ fn cleanup_storage_legacy_items_inner(
             }
             return result;
         }
+        STORAGE_CLEANUP_LEGACY_BROWSER_PROFILES => {
+            runtime_log_info(format!(
+                "[存储] 开始 任务=清理旧浏览器 profile 清理类型={}",
+                cleanup_kind
+            ));
+            let started_at = std::time::Instant::now();
+            let result = cleanup_storage_legacy_browser_profiles(state);
+            match &result {
+                Ok(report) => runtime_log_warn(format!(
+                    "[存储] 完成 任务=清理旧浏览器 profile 清理类型={} 删除文件数={} 跳过文件数={} 释放字节={} 耗时毫秒={}",
+                    cleanup_kind,
+                    report.deleted_file_count,
+                    report.skipped_file_count,
+                    report.freed_bytes,
+                    started_at.elapsed().as_millis()
+                )),
+                Err(err) => runtime_log_error(format!(
+                    "[存储] 失败 任务=清理旧浏览器 profile 清理类型={} 错误={} 耗时毫秒={}",
+                    cleanup_kind,
+                    err,
+                    started_at.elapsed().as_millis()
+                )),
+            }
+            return result;
+        }
         _ => return Err(format!("未知存储清理类型：{cleanup_kind}")),
     };
     let _migration_guard = lock_message_store_migration();
@@ -2225,6 +2356,44 @@ mod storage_usage_tests {
         assert!(
             storage_image_text_cache_estimated_freed_bytes(&state).expect("cache bytes") > 0
         );
+    }
+
+    #[test]
+    fn storage_browser_profiles_mark_old_profiles_cleanable_and_keep_shared() {
+        let state = storage_usage_test_state();
+        let root = state.config_path.parent().expect("test root").to_path_buf();
+        let browser_dir = app_layout_browser_instance_root(&state.data_path);
+        let shared_dir = browser_dir.join(crate::BROWSER_SHARED_INSTANCE_KEY);
+        let old_a = browser_dir.join("old-profile-a");
+        let old_b = browser_dir.join("old-profile-b");
+        fs::create_dir_all(shared_dir.join("Default")).expect("create shared profile");
+        fs::create_dir_all(old_a.join("Default")).expect("create old profile a");
+        fs::create_dir_all(&old_b).expect("create old profile b");
+        fs::write(shared_dir.join("Default").join("data.bin"), vec![1_u8; 128])
+            .expect("write shared profile file");
+        fs::write(old_a.join("Default").join("data.bin"), vec![1_u8; 64])
+            .expect("write old profile a file");
+        fs::write(old_b.join("data.bin"), vec![1_u8; 32]).expect("write old profile b file");
+
+        let scan = storage_scan_legacy_browser_profiles(&state.data_path)
+            .expect("scan browser profiles");
+        assert_eq!(scan.total_stats.file_count, 3);
+        assert_eq!(scan.cleanable_dirs.len(), 2);
+        assert_eq!(scan.cleanable_file_count, 2);
+        assert_eq!(scan.cleanable_bytes, 96);
+        assert_eq!(
+            storage_usage_target_path(&state, "browserProfiles"),
+            Some(browser_dir.clone())
+        );
+
+        let result =
+            cleanup_storage_legacy_browser_profiles(&state).expect("cleanup old profiles");
+        assert_eq!(result.deleted_file_count, 2);
+        assert_eq!(result.freed_bytes, 96);
+        assert!(shared_dir.join("Default").join("data.bin").exists());
+        assert!(!old_a.exists());
+        assert!(!old_b.exists());
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]

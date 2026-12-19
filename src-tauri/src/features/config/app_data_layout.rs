@@ -52,8 +52,8 @@ fn app_layout_backups_dir(path: &PathBuf) -> PathBuf {
     app_root_from_data_path(path).join(LAYOUT_DIR_BACKUPS)
 }
 
-/// 浏览器实例根目录：`browser/`。每个会话在它下面按实例键各占一个
-/// `browser/<会话键>/`，Chromium 的登录态与站点设置随 user-data-dir 持久化。
+/// 浏览器实例根目录：`browser/`。全应用共用实例键 `shared`，profile 固定在
+/// `browser/shared/`，Chromium 的登录态与站点设置随 user-data-dir 持久化。
 /// 与 `chat/conversations/<id>/` 分开：Chromium 缓存可达数百 MB，不能进会话目录。
 fn app_layout_browser_instance_root(path: &PathBuf) -> PathBuf {
     app_root_from_data_path(path).join(LAYOUT_DIR_BROWSER)
