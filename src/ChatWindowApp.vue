@@ -413,6 +413,7 @@
         </div>
       </div>
     </div>
+    <KeyboardShortcutHost />
   </div>
 </template>
 
@@ -425,6 +426,8 @@ import AppWindowContent from "./features/shell/components/AppWindowContent.vue";
 import AppWindowHeader from "./features/shell/components/AppWindowHeader.vue";
 import FirstLaunchOnboarding from "./features/onboarding/FirstLaunchOnboarding.vue";
 import ShellDialogsHost from "./features/shell/components/ShellDialogsHost.vue";
+import KeyboardShortcutHost from "./features/shortcuts/KeyboardShortcutHost.vue";
+import { registerShortcutHandlers } from "./features/shortcuts/shortcut-store";
 import StartupOverlay from "./features/shell/components/StartupOverlay.vue";
 import { useChatWindowApp } from "./features/chat/composables/use-chat-window-app";
 import { isMobileDevice } from "./features/shared/utils/mobile-device";
@@ -449,6 +452,7 @@ export default defineComponent({
     AppWindowHeader,
     FirstLaunchOnboarding,
     ShellDialogsHost,
+    KeyboardShortcutHost,
     StartupOverlay,
     ConfigStatusToast,
     QuickModelUnavailableCard,
@@ -569,6 +573,14 @@ export default defineComponent({
       });
     });
     onBeforeUnmount(stopNotificationActivate);
+
+    // 全局快捷键：打开设置窗口。其余动作由主聊天视图在挂载时注册。
+    const stopOpenSettingsShortcut = registerShortcutHandlers({
+      "open-settings": {
+        run: () => app.openSettingsWindow(),
+      },
+    });
+    onBeforeUnmount(stopOpenSettingsShortcut);
 
     // 索引修复完成后重读当前会话，避免「报错卡片消失但内容还是旧的」。
     function refreshConversationAfterStorageRepair() {

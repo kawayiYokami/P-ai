@@ -44,6 +44,93 @@
     "goal": "Goal",
     "todo": "Todo"
   },
+  "shortcuts": {
+    "unassigned": "Unassigned",
+    "groups": {
+      "conversations": "Conversations",
+      "composer": "Composer",
+      "interface": "Interface",
+      "builtin": "Built-in shortcuts (fixed)"
+    },
+    "actions": {
+      "newConversation": {
+        "label": "New chat",
+        "description": "Start a new conversation."
+      },
+      "searchConversation": {
+        "label": "Search chats",
+        "description": "Open chat search to find and switch conversations."
+      },
+      "nextConversation": {
+        "label": "Next chat",
+        "description": "Switch to the next conversation in the list."
+      },
+      "prevConversation": {
+        "label": "Previous chat",
+        "description": "Switch to the previous conversation in the list."
+      },
+      "branchConversation": {
+        "label": "Branch chat",
+        "description": "Create a branch from the current chat."
+      },
+      "archiveConversation": {
+        "label": "Archive current chat",
+        "description": "Move the current chat to archives."
+      },
+      "openSideChat": {
+        "label": "Open side chat",
+        "description": "Open the current chat in the side chat panel."
+      },
+      "focusComposer": {
+        "label": "Focus composer",
+        "description": "Move keyboard focus to the chat input."
+      },
+      "attachFile": {
+        "label": "Attach files and folders",
+        "description": "Attach files or folders to the current input."
+      },
+      "attachImage": {
+        "label": "Attach image",
+        "description": "Attach an image to the current input."
+      },
+      "toggleLeftSidebar": {
+        "label": "Toggle chat sidebar",
+        "description": "Show or hide the left conversation list."
+      },
+      "toggleRightPanel": {
+        "label": "Toggle right panel",
+        "description": "Show or hide the right panel."
+      },
+      "openSettings": {
+        "label": "Open settings",
+        "description": "Open the settings window."
+      },
+      "showShortcuts": {
+        "label": "Show keyboard shortcuts",
+        "description": "Open the keyboard shortcut cheat sheet."
+      }
+    },
+    "builtin": {
+      "sendAltLabel": "Send directly",
+      "sendAlt": "Send the current input immediately regardless of send mode."
+    },
+    "help": {
+      "title": "Keyboard shortcuts",
+      "subtitle": "Shortcuts with modifiers can be customized in Settings › Hotkeys.",
+      "footer": "Press Esc to close."
+    },
+    "settings": {
+      "hint": "Click a shortcut and press a new key combination; Esc cancels, Backspace clears the binding.",
+      "resetAll": "Reset all",
+      "resetOne": "Reset shortcut",
+      "reset": "Reset",
+      "recording": "Press keys…",
+      "needModifier": "Include Ctrl / Alt / Meta, or use F1–F24.",
+      "conflictAction": "Conflicts with \"{name}\". Choose another combination.",
+      "conflictBuiltin": "Conflicts with built-in shortcut \"{name}\". Choose another combination.",
+      "conflictReserved": "Conflicts with global hotkey \"{name}\". Choose another combination."
+    }
+  },
   "window": {
     "configTitle": "P-ai - Config",
     "settingsTitle": "Settings",
@@ -143,7 +230,8 @@
     },
     "language": {},
     "hotkey": {
-      "label": "Hotkeys",
+      "label": "Quick Summon",
+      "shortcutsTitle": "Shortcuts",
       "recordButton": "Record Hotkey",
       "recording": "Listening...",
       "captureDefaultHint": "Click \"Record Hotkey\", then press a combo (e.g. Alt+·). Esc to cancel.",
@@ -155,8 +243,8 @@
       "captureUnrecognizedHint": "Key not recognized, please try again.",
       "captureCapturedHint": "Captured: {combo}",
       "voiceTitle": "Voice",
-      "recordKey": "Record Key",
-      "backgroundWakeTitle": "Background Voice Wake (hold record key)",
+      "recordKey": "Record",
+      "backgroundWakeTitle": "Background Voice Wake (hold record)",
       "backgroundWakeOn": "Background Wake: On",
       "backgroundWakeOff": "Background Wake: Off",
       "minRecordSeconds": "Min Record (s)",
@@ -173,7 +261,7 @@
       "holdToRecord": "Hold to record",
       "holdRecordButton": "Hold to record",
       "playRecord": "Play Record",
-      "sendMode": "Send Hotkey",
+      "sendMode": "Send Message",
       "sendModeHint": "Switch how Enter sends messages in the chat input: Enter or Ctrl+Enter.",
       "builtinTabInstruction": "Shortcut Command",
       "builtinTabInstructionHint": "Open the quick command panel to pick a command.",

@@ -44,6 +44,93 @@
     "goal": "目标",
     "todo": "待办"
   },
+  "shortcuts": {
+    "unassigned": "未分配",
+    "groups": {
+      "conversations": "会话",
+      "composer": "输入",
+      "interface": "界面",
+      "builtin": "内置快捷键（固定）"
+    },
+    "actions": {
+      "newConversation": {
+        "label": "新建聊天",
+        "description": "开始一个新的会话。"
+      },
+      "searchConversation": {
+        "label": "搜索并切换聊天",
+        "description": "打开会话搜索面板，搜索并切换会话。"
+      },
+      "nextConversation": {
+        "label": "下一个会话",
+        "description": "切换到会话列表中的下一个会话。"
+      },
+      "prevConversation": {
+        "label": "上一个会话",
+        "description": "切换到会话列表中的上一个会话。"
+      },
+      "branchConversation": {
+        "label": "创建聊天分支",
+        "description": "基于当前聊天创建一个分支。"
+      },
+      "archiveConversation": {
+        "label": "归档当前聊天",
+        "description": "把当前聊天移到归档。"
+      },
+      "openSideChat": {
+        "label": "打开侧边聊天",
+        "description": "在侧边聊天中打开当前对话。"
+      },
+      "focusComposer": {
+        "label": "聚焦主输入框",
+        "description": "将键盘焦点移至聊天输入框。"
+      },
+      "attachFile": {
+        "label": "添加文件和文件夹",
+        "description": "将文件或文件夹添加到当前输入框。"
+      },
+      "attachImage": {
+        "label": "添加图片",
+        "description": "将图片添加到当前输入框。"
+      },
+      "toggleLeftSidebar": {
+        "label": "显示/隐藏会话侧栏",
+        "description": "展开或收起左侧会话列表。"
+      },
+      "toggleRightPanel": {
+        "label": "显示/隐藏右侧面板",
+        "description": "展开或收起右侧面板。"
+      },
+      "openSettings": {
+        "label": "打开设置",
+        "description": "打开设置窗口。"
+      },
+      "showShortcuts": {
+        "label": "显示键盘快捷键",
+        "description": "打开键盘快捷键速查表。"
+      }
+    },
+    "builtin": {
+      "sendAltLabel": "直接发送",
+      "sendAlt": "无论发送方式如何，立即发送当前输入。"
+    },
+    "help": {
+      "title": "键盘快捷键",
+      "subtitle": "带修饰键的快捷键可在「设置 › 快捷键」中自定义。",
+      "footer": "Esc 关闭本表。"
+    },
+    "settings": {
+      "hint": "点击组合键后按下新按键；Esc 取消，Backspace 清空绑定。",
+      "resetAll": "全部恢复默认",
+      "resetOne": "恢复默认快捷键",
+      "reset": "恢复",
+      "recording": "请按下快捷键…",
+      "needModifier": "至少需要 Ctrl / Alt / Meta 之一，或使用 F1–F24。",
+      "conflictAction": "与「{name}」冲突，请换一个组合键。",
+      "conflictBuiltin": "与内置快捷键「{name}」冲突，请换一个组合键。",
+      "conflictReserved": "与全局快捷键「{name}」冲突，请换一个组合键。"
+    }
+  },
   "window": {
     "configTitle": "PAI - 配置窗口",
     "settingsTitle": "设置",
@@ -143,7 +230,8 @@
     },
     "language": {},
     "hotkey": {
-      "label": "快捷键",
+      "label": "快速唤出",
+      "shortcutsTitle": "快捷键",
       "recordButton": "录制快捷键",
       "recording": "按键中...",
       "captureDefaultHint": "点击「录制快捷键」，然后按下组合键（如 Alt+·）。Esc 取消。",
@@ -155,8 +243,8 @@
       "captureUnrecognizedHint": "未识别到按键，请重试。",
       "captureCapturedHint": "已捕获：{combo}",
       "voiceTitle": "语音",
-      "recordKey": "录音键",
-      "backgroundWakeTitle": "后台语音唤醒（按住录音键）",
+      "recordKey": "录音",
+      "backgroundWakeTitle": "后台语音唤醒（按住录音）",
       "backgroundWakeOn": "后台唤醒: 开",
       "backgroundWakeOff": "后台唤醒: 关",
       "minRecordSeconds": "最短录音(s)",
@@ -173,7 +261,7 @@
       "holdToRecord": "按住开始录音",
       "holdRecordButton": "按住录音",
       "playRecord": "播放录音",
-      "sendMode": "发送快捷键",
+      "sendMode": "发送消息",
       "sendModeHint": "切换聊天输入框的发送方式：Enter 或 Ctrl+Enter。",
       "builtinTabInstruction": "快捷指令",
       "builtinTabInstructionHint": "打开快捷指令面板，快速选择指令。",

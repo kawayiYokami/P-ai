@@ -168,50 +168,8 @@
       </div>
     </template>
 
-    <template #row-builtin-tab>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.builtinTabInstruction") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.hotkey.builtinTabInstructionHint") }}</p>
-        </div>
-        <input value="Tab" class="input input-bordered input-sm w-40 max-w-full shrink-0 text-center font-mono" disabled />
-      </div>
-    </template>
-    <template #row-builtin-esc>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.builtinEscStopReplying") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.hotkey.builtinEscStopReplyingHint") }}</p>
-        </div>
-        <input value="Esc" class="input input-bordered input-sm w-40 max-w-full shrink-0 text-center font-mono" disabled />
-      </div>
-    </template>
-    <template #row-builtin-shift-tab>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.builtinShiftTabPlanMode") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.hotkey.builtinShiftTabPlanModeHint") }}</p>
-        </div>
-        <input value="Shift + Tab" class="input input-bordered input-sm w-40 max-w-full shrink-0 text-center font-mono" disabled />
-      </div>
-    </template>
-    <template #row-builtin-alt-z>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.builtinAltZLineWrap") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.hotkey.builtinAltZLineWrapHint") }}</p>
-        </div>
-        <input value="Alt + Z" class="input input-bordered input-sm w-40 max-w-full shrink-0 text-center font-mono" disabled />
-      </div>
-    </template>
-    <template #row-builtin-wheel>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.builtinShiftWheelConversationSwitch") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.hotkey.builtinShiftWheelConversationSwitchHint") }}</p>
-        </div>
-        <input :value="`Shift + ${t('config.hotkey.builtinWheelKey')}`" class="input input-bordered input-sm w-40 max-w-full shrink-0 text-center font-mono" disabled />
-      </div>
+    <template #row-keyboard-shortcuts>
+      <KeyboardShortcutSettings :summon-hotkey="config.hotkey" :record-hotkey="config.recordHotkey" />
     </template>
   </ConfigTemplate>
 </template>
@@ -220,6 +178,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
+import KeyboardShortcutSettings from "../../../../features/shortcuts/KeyboardShortcutSettings.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
 import type { AppConfig, ChatSettingsPatch } from "../../../../types/app";
@@ -257,15 +216,11 @@ const templateValues = {};
 const templateGroups = computed<ConfigTemplateGroup[]>(() => [
   {
     key: "hotkey",
-    title: t("config.hotkey.label"),
+    title: t("config.hotkey.shortcutsTitle"),
     rows: [
       { key: "hotkey", items: [] },
       { key: "send-mode", items: [] },
-      { key: "builtin-tab", items: [] },
-      { key: "builtin-esc", items: [] },
-      { key: "builtin-shift-tab", items: [] },
-      { key: "builtin-alt-z", items: [] },
-      { key: "builtin-wheel", items: [] },
+      { key: "keyboard-shortcuts", items: [] },
     ],
   },
   {

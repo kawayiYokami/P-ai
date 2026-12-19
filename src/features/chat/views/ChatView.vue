@@ -1449,6 +1449,7 @@ import { applyTimerActivePush } from "../composables/use-timer-active-cache";
 import type { AgentPersonaOption } from "../../shared/agent-persona-options";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import { clearNativeTextSelection } from "../../../utils/native-selection";
+import { registerShortcutHandlers } from "../../shortcuts/shortcut-store";
 import ConversationSearchPanel from "../components/ConversationSearchPanel.vue";
 import KanbanBoardPanel from "../components/kanban/KanbanBoardPanel.vue";
 import { useKanbanBoard } from "../composables/use-kanban-board";
@@ -5494,6 +5495,22 @@ function handleConversationRename(payload: { conversationId: string; title: stri
   if (id) emit("renameConversation", { conversationId: id, title: String(payload?.title || "").trim() });
 }
 function handleConversationArchive(id: string) { emit("archiveConversation", String(id || "").trim()); }
+
+/** 快捷键：在当前会话列表里跳到上/下一个会话。 */
+function switchAdjacentConversation(direction: 1 | -1) {
+  const items = props.conversationItems || props.unarchivedConversationItems || [];
+  if (items.length === 0) return;
+  const currentId = String(props.activeConversationId || "").trim();
+  const currentIndex = items.findIndex((item) => String(item.conversationId || "").trim() === currentId);
+  if (currentIndex < 0) return;
+  const target = items[currentIndex + direction];
+  if (!target) return;
+  emit("switchConversation", {
+    conversationId: String(target.conversationId || "").trim(),
+    kind: target.kind,
+    remoteContactId: String(target.remoteContactId || "").trim() || undefined,
+  });
+}
 function handleConversationExport(id: string) { emit("exportConversation", String(id || "").trim()); }
 function handleConversationBranch(id: string) { emit("branchConversation", String(id || "").trim()); }
 function handleConversationDelete(id: string) { emit("deleteConversation", String(id || "").trim()); }
@@ -6055,6 +6072,8 @@ async function openDirectoryInReader(path: string): Promise<boolean> {
 
 let unlistenFileReaderAddToChat: (() => void) | null = null;
 
+let stopShortcutHandlers: (() => void) | null = null;
+
 onMounted(() => {
   void nextTick(() => chatScrollbarRef.value?.updateThumb());
   document.addEventListener("pointerdown", closeCompactionSummaryContextMenu);
@@ -6065,12 +6084,49 @@ onMounted(() => {
     unlistenFileReaderAddToChat = onTransportNotification<IdeContextReferenceItem>("fileReader.addToChat", (payload) => {
       handleAddFileReaderContextReference(payload);
     });
+    // 快捷键：只由主聊天视图注册，侧面板实例不抢这些全局动作。
+    stopShortcutHandlers = registerShortcutHandlers({
+      "new-conversation": {
+        run: () => window.dispatchEvent(new CustomEvent("easy-call:open-draft-conversation")),
+      },
+      "search-conversation": { run: openConversationSearch },
+      "next-conversation": { run: () => switchAdjacentConversation(1) },
+      "prev-conversation": { run: () => switchAdjacentConversation(-1) },
+      "branch-conversation": {
+        run: () => emit("branchConversationFromCurrent"),
+        isEnabled: () => !!String(props.activeConversationId || "").trim(),
+      },
+      "archive-conversation": {
+        run: () => {
+          const activeId = String(props.activeConversationId || "").trim();
+          if (activeId) handleConversationArchive(activeId);
+        },
+        isEnabled: () => !!String(props.activeConversationId || "").trim(),
+      },
+      "open-side-chat": {
+        run: () => emit("openSideChatPanel"),
+        isEnabled: () => !!props.sideChatPanelEnabled,
+      },
+      "focus-composer": {
+        run: () => composerPanelRef.value?.focusInput(),
+      },
+      "attach-file": { run: () => emit("pickAttachments") },
+      "attach-image": { run: () => emit("pickAttachments", "image") },
+      "toggle-left-sidebar": {
+        run: () => emit("sideConversationListVisibleChange", !props.sideConversationListVisible),
+      },
+      "toggle-right-panel": {
+        run: () => emit("toolReviewPanelOpenChange", !effectiveToolReviewPanelOpen.value),
+      },
+    });
   }
 });
 
 onBeforeUnmount(() => {
   document.removeEventListener("pointerdown", closeCompactionSummaryContextMenu);
   document.removeEventListener("keydown", handleCompactionSummaryContextMenuKeydown);
+  stopShortcutHandlers?.();
+  stopShortcutHandlers = null;
   unlistenFileReaderAddToChat?.();
   unlistenFileReaderAddToChat = null;
   if (transientNoticeTimer) window.clearTimeout(transientNoticeTimer);

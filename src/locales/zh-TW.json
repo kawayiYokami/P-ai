@@ -44,6 +44,93 @@
     "goal": "目標",
     "todo": "待辦"
   },
+  "shortcuts": {
+    "unassigned": "未分配",
+    "groups": {
+      "conversations": "會話",
+      "composer": "輸入",
+      "interface": "介面",
+      "builtin": "內建快捷鍵（固定）"
+    },
+    "actions": {
+      "newConversation": {
+        "label": "新增聊天",
+        "description": "開始一個新的會話。"
+      },
+      "searchConversation": {
+        "label": "搜尋並切換聊天",
+        "description": "開啟會話搜尋面板，搜尋並切換會話。"
+      },
+      "nextConversation": {
+        "label": "下一個會話",
+        "description": "切換到會話列表中的下一個會話。"
+      },
+      "prevConversation": {
+        "label": "上一個會話",
+        "description": "切換到會話列表中的上一個會話。"
+      },
+      "branchConversation": {
+        "label": "建立聊天分支",
+        "description": "以目前聊天建立一個分支。"
+      },
+      "archiveConversation": {
+        "label": "封存目前聊天",
+        "description": "將目前聊天移至封存。"
+      },
+      "openSideChat": {
+        "label": "開啟側邊聊天",
+        "description": "在側邊聊天中開啟目前對話。"
+      },
+      "focusComposer": {
+        "label": "聚焦主輸入框",
+        "description": "將鍵盤焦點移至聊天輸入框。"
+      },
+      "attachFile": {
+        "label": "附加檔案與資料夾",
+        "description": "將檔案或資料夾附加到目前輸入框。"
+      },
+      "attachImage": {
+        "label": "附加圖片",
+        "description": "將圖片附加到目前輸入框。"
+      },
+      "toggleLeftSidebar": {
+        "label": "顯示/隱藏會話側欄",
+        "description": "展開或收合左側會話列表。"
+      },
+      "toggleRightPanel": {
+        "label": "顯示/隱藏右側面板",
+        "description": "展開或收合右側面板。"
+      },
+      "openSettings": {
+        "label": "開啟設定",
+        "description": "開啟設定視窗。"
+      },
+      "showShortcuts": {
+        "label": "顯示鍵盤快捷鍵",
+        "description": "開啟鍵盤快捷鍵速查表。"
+      }
+    },
+    "builtin": {
+      "sendAltLabel": "直接傳送",
+      "sendAlt": "無論傳送方式為何，立即傳送目前輸入。"
+    },
+    "help": {
+      "title": "鍵盤快捷鍵",
+      "subtitle": "帶修飾鍵的快捷鍵可在「設定 › 快捷鍵」中自訂。",
+      "footer": "按 Esc 關閉本表。"
+    },
+    "settings": {
+      "hint": "點擊組合鍵後按下新按鍵；Esc 取消，Backspace 清空綁定。",
+      "resetAll": "全部恢復預設",
+      "resetOne": "恢復預設快捷鍵",
+      "reset": "恢復",
+      "recording": "請按下快捷鍵…",
+      "needModifier": "至少需要 Ctrl / Alt / Meta 之一，或使用 F1–F24。",
+      "conflictAction": "與「{name}」衝突，請換一個組合鍵。",
+      "conflictBuiltin": "與內建快捷鍵「{name}」衝突，請換一個組合鍵。",
+      "conflictReserved": "與全域快捷鍵「{name}」衝突，請換一個組合鍵。"
+    }
+  },
   "window": {
     "configTitle": "π師傅 - 配置視窗",
     "settingsTitle": "設定",
@@ -143,7 +230,8 @@
     },
     "language": {},
     "hotkey": {
-      "label": "快捷键",
+      "label": "快速喚出",
+      "shortcutsTitle": "快捷鍵",
       "recordButton": "录制快捷键",
       "recording": "按键中...",
       "captureDefaultHint": "点击「录制快捷键」，然后按下组合键（如 Alt+·）。Esc 取消。",
@@ -155,8 +243,8 @@
       "captureUnrecognizedHint": "未识别到按键，请重试。",
       "captureCapturedHint": "已捕获：{combo}",
       "voiceTitle": "語音",
-      "recordKey": "录音键",
-      "backgroundWakeTitle": "背景語音喚醒（按住錄音鍵）",
+      "recordKey": "錄音",
+      "backgroundWakeTitle": "背景語音喚醒（按住錄音）",
       "backgroundWakeOn": "背景喚醒: 開",
       "backgroundWakeOff": "背景喚醒: 關",
       "minRecordSeconds": "最短录音(s)",
@@ -173,7 +261,7 @@
       "holdToRecord": "按住开始录音",
       "holdRecordButton": "按住录音",
       "playRecord": "播放录音",
-      "sendMode": "發送快捷鍵",
+      "sendMode": "發送訊息",
       "sendModeHint": "切換聊天輸入框的發送方式：Enter 或 Ctrl+Enter。",
       "builtinTabInstruction": "快捷指令",
       "builtinTabInstructionHint": "開啟快捷指令面板，快速選擇指令。",

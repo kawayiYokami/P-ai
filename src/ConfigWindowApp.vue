@@ -298,6 +298,7 @@
 
     <Win10ResizeHandles :enabled="!maximized" />
     <UnsavedConfirmDialog />
+    <KeyboardShortcutHost />
   </div>
 </template>
 
@@ -306,6 +307,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from "vue"
 import { useI18n } from "vue-i18n";
 import ConfigView from "./features/config/views/ConfigView.vue";
 import UnsavedConfirmDialog from "./features/config/components/UnsavedConfirmDialog.vue";
+import KeyboardShortcutHost from "./features/shortcuts/KeyboardShortcutHost.vue";
 import { provideUnsavedChangesGuard } from "./features/config/composables/use-unsaved-changes-guard";
 import type { DirtyFieldDiff } from "./features/config/composables/use-unsaved-changes-guard";
 import { collectDirtyFields, parseDirtySnapshot } from "./features/config/utils/dirty-field-diff";
