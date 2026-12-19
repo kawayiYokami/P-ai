@@ -181,6 +181,9 @@ struct AppConfigProbe {
     web_access_enabled: bool,
     #[serde(default)]
     web_access_password: String,
+    /// openmcp 外部工具端点开关：真实类型是私有 `OpenMcpConfig`，按对象轻量校验。
+    #[serde(default)]
+    open_mcp: Option<JsonValue>,
     #[serde(default)]
     github_update_method: String,
     #[serde(default)]
@@ -221,6 +224,11 @@ struct AppConfigProbe {
     stt_auto_send: bool,
     #[serde(default)]
     terminal_shell_kind: String,
+    #[serde(default)]
+    python_executor_path: String,
+    /// 自动探测结果（后端维护）：真实类型是私有 `PythonExecutorDetectedConfig`，按对象轻量校验。
+    #[serde(default)]
+    python_executor_detected: Option<JsonValue>,
     #[serde(default)]
     simple_setup_mode: bool,
     #[serde(default)]
