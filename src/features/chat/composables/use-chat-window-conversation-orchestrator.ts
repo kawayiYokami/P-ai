@@ -85,6 +85,7 @@ export function useChatWindowConversationOrchestrator(bindings: Record<string, a
     logForegroundPaintTrace,
     requestConversationRuntimeSnapshot,
     applyConversationSnapshot,
+    applyConversationTodosUpdated,
     resumeForegroundRuntimeFromBackend,
     maybeResumeForegroundStreamingBubble,
     buildConversationMessagesAfterAnchor,

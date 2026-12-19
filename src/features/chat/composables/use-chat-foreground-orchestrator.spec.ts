@@ -10,6 +10,7 @@ vi.mock("../../../services/tauri-api", () => ({
 }));
 
 import { useChatForegroundOrchestrator } from "./use-chat-foreground-orchestrator";
+import { useChatConversationSync } from "./use-chat-conversation-sync";
 
 function createBindings(shouldBindStream: boolean, order: string[]) {
   let finishUnbind: (() => void) | null = null;
@@ -184,5 +185,131 @@ describe("useChatForegroundOrchestrator", () => {
       { conversationId: "conv-2", workspaceLabel: "proj-a", workspaceRootPath: "E:/github/proj-a" },
       { conversationId: "conv-3", workspaceLabel: "proj-a", workspaceRootPath: "E:/github/proj-a" },
     ]);
+  });
+});
+
+describe("前台回焦的概览差量补齐当前会话待办", () => {
+  function createWakeBindings() {
+    const { bindings } = createBindings(false, []);
+    bindings.currentChatConversationId.value = "conversation-a";
+    bindings.currentChatTodos.value = [{ content: "旧步骤", status: "in_progress" }];
+    bindings.lastOverviewSyncAt = ref("2026-12-19T01:00:00Z");
+    bindings.setConversationChatErrorText = vi.fn();
+    bindings.unarchivedConversations.value = [
+      {
+        conversationId: "conversation-a",
+        lastMessageAt: "2026-12-19T01:00:00Z",
+        currentTodo: "旧步骤",
+        currentTodos: [{ content: "旧步骤", status: "in_progress" }],
+      },
+    ];
+    const { applyConversationTodosUpdated } = useChatConversationSync({
+      ...bindings,
+      ensureConversationMessageIds: vi.fn(),
+    });
+    bindings.applyConversationTodosUpdated = applyConversationTodosUpdated;
+    return bindings;
+  }
+
+  it("切后台期间漏掉了 todosUpdated 推送，回前台同步概览差量时把视图待办刷到最新", async () => {
+    const bindings = createWakeBindings();
+    invokeTauriMock.mockImplementation(async (command: string) => {
+      if (command === "conversation.changedSince") {
+        return {
+          serverTime: "2026-12-19T02:00:00Z",
+          deletedIds: [],
+          changed: [{
+            conversationId: "conversation-a",
+            lastMessageAt: "2026-12-19T01:30:00Z",
+            currentTodo: "新步骤",
+            currentTodos: [{ content: "新步骤", status: "in_progress" }],
+          }],
+        };
+      }
+      throw new Error(`unexpected command: ${command}`);
+    });
+    const orchestrator = useChatForegroundOrchestrator(bindings);
+
+    await orchestrator.syncUnarchivedConversationOverviewChangedSinceWatermark("foreground_wake");
+
+    expect(bindings.currentChatTodos.value).toEqual([{ content: "新步骤", status: "in_progress" }]);
+    expect(bindings.unarchivedConversations.value[0]).toMatchObject({
+      conversationId: "conversation-a",
+      currentTodo: "新步骤",
+      currentTodos: [{ content: "新步骤", status: "in_progress" }],
+    });
+  });
+
+  it("回前台拿到全量概览（无水位基线）时同样刷新当前会话待办", async () => {
+    const bindings = createWakeBindings();
+    bindings.lastOverviewSyncAt.value = "";
+    invokeTauriMock.mockImplementation(async (command: string) => {
+      if (command === "conversation.changedSince") {
+        return {
+          serverTime: "2026-12-19T02:00:00Z",
+          deletedIds: [],
+          changed: [{
+            conversationId: "conversation-a",
+            lastMessageAt: "2026-12-19T01:30:00Z",
+            currentTodo: "",
+            currentTodos: [],
+          }],
+        };
+      }
+      throw new Error(`unexpected command: ${command}`);
+    });
+    const orchestrator = useChatForegroundOrchestrator(bindings);
+
+    await orchestrator.syncUnarchivedConversationOverviewChangedSinceWatermark("foreground_wake");
+
+    // 待办全部完成后后端下发空清单，卡片要跟着收起，不能停在旧步骤上。
+    expect(bindings.currentChatTodos.value).toEqual([]);
+  });
+
+  it("概览项没带 currentTodos 字段时不误清当前会话待办", async () => {
+    const bindings = createWakeBindings();
+    invokeTauriMock.mockImplementation(async (command: string) => {
+      if (command === "conversation.changedSince") {
+        return {
+          serverTime: "2026-12-19T02:00:00Z",
+          deletedIds: [],
+          changed: [{
+            conversationId: "conversation-a",
+            lastMessageAt: "2026-12-19T01:30:00Z",
+            currentTodo: "旧步骤",
+          }],
+        };
+      }
+      throw new Error(`unexpected command: ${command}`);
+    });
+    const orchestrator = useChatForegroundOrchestrator(bindings);
+
+    await orchestrator.syncUnarchivedConversationOverviewChangedSinceWatermark("foreground_wake");
+
+    expect(bindings.currentChatTodos.value).toEqual([{ content: "旧步骤", status: "in_progress" }]);
+  });
+
+  it("差量里只有别的会话时不碰当前会话待办", async () => {
+    const bindings = createWakeBindings();
+    invokeTauriMock.mockImplementation(async (command: string) => {
+      if (command === "conversation.changedSince") {
+        return {
+          serverTime: "2026-12-19T02:00:00Z",
+          deletedIds: [],
+          changed: [{
+            conversationId: "conversation-b",
+            lastMessageAt: "2026-12-19T01:30:00Z",
+            currentTodo: "别的会话",
+            currentTodos: [{ content: "别的会话", status: "in_progress" }],
+          }],
+        };
+      }
+      throw new Error(`unexpected command: ${command}`);
+    });
+    const orchestrator = useChatForegroundOrchestrator(bindings);
+
+    await orchestrator.syncUnarchivedConversationOverviewChangedSinceWatermark("foreground_wake");
+
+    expect(bindings.currentChatTodos.value).toEqual([{ content: "旧步骤", status: "in_progress" }]);
   });
 });

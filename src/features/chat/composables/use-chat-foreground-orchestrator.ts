@@ -28,6 +28,23 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
     });
   }
 
+  /**
+   * 概览差量里的当前会话项带着它自己的运行时待办：切后台期间 todosUpdated 推送丢了
+   * （Web 端切屏会断连）之后，回前台的这次同步是唯一还在跑的收敛口，视图待办必须
+   * 跟着它走，否则会一直停在旧清单上，直到下一次整份轻量快照（切会话/重载）才更新。
+   */
+  function syncCurrentConversationTodosFromOverviewItems(items: Record<string, any>[]) {
+    const currentId = currentConversationId();
+    if (!currentId || typeof bindings.applyConversationTodosUpdated !== "function") return;
+    const item = items.find((entry: any) => String(entry?.conversationId || "").trim() === currentId);
+    if (!item || !Array.isArray(item.currentTodos)) return;
+    bindings.applyConversationTodosUpdated({
+      conversationId: currentId,
+      currentTodo: item.currentTodo,
+      currentTodos: item.currentTodos,
+    });
+  }
+
   function applyOverviewChangedSincePayload(payload: Record<string, any> | null | undefined) {
     const serverTime = String(payload?.serverTime || "").trim();
     if (serverTime && bindings.lastOverviewSyncAt) {
@@ -59,6 +76,7 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
       bindings.unarchivedConversations.value = sortOverviewItems(nextItems);
     }
     syncOverviewLastErrors(changed);
+    syncCurrentConversationTodosFromOverviewItems(changed);
     for (const deletedId of deletedIds) {
       if (typeof bindings.setConversationChatErrorText === "function") {
         bindings.setConversationChatErrorText(deletedId, "");
@@ -244,6 +262,7 @@ export function useChatForegroundOrchestrator(bindings: Record<string, any>) {
     const items = Array.isArray(payload?.changed) ? payload.changed : [];
     bindings.unarchivedConversations.value = sortOverviewItems(items);
     syncOverviewLastErrors(items);
+    syncCurrentConversationTodosFromOverviewItems(items);
     if (serverTime && bindings.lastOverviewSyncAt) {
       bindings.lastOverviewSyncAt.value = serverTime;
     }
