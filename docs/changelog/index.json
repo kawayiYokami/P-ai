@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-19T01:30:57.080Z",
-  "latestVersion": "v1.1.5",
+  "generatedAt": "2026-12-19T04:04:42.892Z",
+  "latestVersion": "v1.1.6",
   "releases": [
+    {
+      "version": "v1.1.6",
+      "path": "docs/changelog/releases/v1.1.6.md",
+      "summary": "内置浏览器改为主会话和在役队员共用一个实例，切换会话后登录态与已打开页面继续保留。"
+    },
     {
       "version": "v1.1.5",
       "path": "docs/changelog/releases/v1.1.5.md",
