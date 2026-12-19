@@ -12,6 +12,7 @@
       <div
         v-if="isOpen && !teleport"
         ref="inlinePanelRef"
+        v-touch-tap
         data-pai-dropdown-panel
         class="z-30 overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
         :class="panelClass"
@@ -37,6 +38,7 @@
         <div
           v-if="isOpen"
           ref="teleportedPanelRef"
+          v-touch-tap
           data-pai-dropdown-panel
           :class="[
             sheet
@@ -62,6 +64,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue"
 import { autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/vue";
 import type { Placement } from "@floating-ui/vue";
 import { useTeleportTheme } from "../../../themes/use-teleport-theme";
+import { vTouchTap } from "../touch/touch-tap";
 
 const props = withDefaults(defineProps<{
   modelValue: boolean;

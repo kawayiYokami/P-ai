@@ -1,5 +1,5 @@
 <template>
-  <div class="pai-theme-composer-shell" data-onboarding-anchor="composer">
+  <div v-touch-tap class="pai-theme-composer-shell" data-onboarding-anchor="composer">
     <ChatSelectionActionPanel
       v-if="selectionModeEnabled"
       :show-conversation-actions="showConversationActions"
@@ -809,6 +809,7 @@ import { isMobileDevice } from "../../shared/utils/mobile-device";
 import { imeEnterConfirmsComposition } from "../../shared/ime/ime-enter";
 import { applyAfterDelete, applyNumberedListKeydown } from "../editor/numbered-list";
 import { clearChatComposerFocus, registerChatComposerFocus } from "../composables/chat-composer-focus";
+import { vTouchTap } from "../../shared/touch/touch-tap";
 import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";

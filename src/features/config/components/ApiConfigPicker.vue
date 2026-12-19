@@ -41,6 +41,7 @@
         >
           <div
             ref="panelBodyRef"
+            v-touch-tap
             class="flex min-h-0 flex-1 flex-col overflow-hidden"
             :class="mobileTouchViewport ? 'max-h-[65vh]' : ''"
           >
@@ -171,6 +172,7 @@ import { formatApiConfigOptionLabel, normalizeRawReasoningEffortValue, normalize
 import { buildApiConfigSelectionTree, buildSelectionApiConfigs, type ApiConfigSelectionCapability, type ApiConfigSelectionOptions } from "../utils/api-config-selection-tree";
 import { buildModelGroupIndex, getModelEffortMemory, rememberModelEffort, resolveModelEffortSelection } from "../utils/model-effort-memory";
 import { useTeleportTheme } from "../../../themes/use-teleport-theme";
+import { vTouchTap } from "../../shared/touch/touch-tap";
 
 defineOptions({ inheritAttrs: false });
 
