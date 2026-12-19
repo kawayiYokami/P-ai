@@ -105,6 +105,8 @@ describe("ChatMessageItem 第二行更新条", () => {
 
     expect(view.container.querySelector(".pai-chat-bubble-streaming-meta"), "名字右侧不该有流式胶囊").toBeNull();
     expect(view.secondLine()).toContain(i18n.global.t("chat.messageItem.thought"));
+    expect(view.secondLine()).toContain("1,365");
+    expect(view.secondLine()).not.toMatch(/[（(]\s*1,365\s*[)）]/);
     expect(view.secondLine()).not.toContain(i18n.global.t("chat.statusThinking"));
   });
 
@@ -179,5 +181,38 @@ describe("ChatMessageItem 第二行更新条", () => {
     expect(CHAT_BUBBLE_SHELL_SOURCE).toMatch(
       /\.pai-chat-bubble-shell:hover \.pai-chat-bubble-footer,\s*\.pai-chat-bubble-footer:has\(:focus-visible\) \{[^}]*opacity: 1;/,
     );
+  });
+
+  it("完成态摘要：改文件类工具合并为「编辑」，计数写在名字前面", async () => {
+    const tool = (id: string, name: string) => ({
+      kind: "tool" as const,
+      id,
+      name,
+      argsText: "{}",
+      resultText: "ok",
+      status: "done" as const,
+    });
+    const items = [
+      tool("t1", "write"),
+      tool("t2", "update"),
+      tool("t3", "delete"),
+      tool("t4", "apply_patch"),
+      ...Array.from({ length: 5 }, (_, i) => tool(`e${i}`, "exec")),
+      tool("m1", "akasha_search"),
+      tool("m2", "deepwiki_read_wiki_structure"),
+      tool("w1", "wrap_up"),
+    ];
+    const view = await mountItem(assistantBlock({ activityItems: items }));
+    mounted.push(view);
+
+    const text = view.secondLine();
+    expect(text).toContain("4 编辑");
+    expect(text).toContain("5 执行");
+    expect(text).toContain("2 MCP");
+    expect(text).not.toContain("编辑(4)");
+    expect(text).not.toContain("执行(5)");
+    expect(text).not.toContain("akasha_search");
+    expect(text).not.toContain("deepwiki_read_wiki_structure");
+    expect(text).not.toContain(i18n.global.t("status.toolTimeline.actionWrapUp"));
   });
 });

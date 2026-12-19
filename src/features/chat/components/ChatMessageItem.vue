@@ -775,9 +775,9 @@ const statusElapsedText = computed(() => {
   if (!entry || entry.kind !== "status") return "";
   return frontendDispatchElapsedLabel(props.block);
 });
-/** 流式中的思考量：没有也想显示「（0）」，所以不用会返回空串的 activityReasoningCountLabel */
+/** 流式中的思考量：没有也想显示「0」，所以不用会返回空串的 activityReasoningCountLabel */
 const streamingReasoningText = computed(
-  () => `(${Number(props.block.activityReasoningCharCount || 0).toLocaleString("zh-CN")})`,
+  () => ` ${Number(props.block.activityReasoningCharCount || 0).toLocaleString("zh-CN")}`,
 );
 /** 本轮已执行的步骤数：一次工具调用算一步，不按工具名合并 */
 const streamingStepText = computed(() => {
@@ -1279,7 +1279,7 @@ function hasActivityReasoning(block: ChatMessageBlock): boolean {
 function activityReasoningCountLabel(block: ChatMessageBlock): string {
   const count = Number(block.activityReasoningCharCount || 0);
   if (count <= 0) return "";
-  return `（${count.toLocaleString("zh-CN")}）`;
+  return ` ${count.toLocaleString("zh-CN")}`;
 }
 
 /** 用量浮层的开关；一条消息一个实例，互不干扰。 */
@@ -1332,12 +1332,40 @@ function usageDetailRows(block: ChatMessageBlock): Array<{ label: string; value:
   ];
 }
 
+/** 改文件类动作（写入/更新/删除/移动/补丁）在摘要里合并成一个「编辑」计数。 */
+function activityEditGroupLabels(): Set<string> {
+  return new Set([
+    toolTimelineText("actionWrite"),
+    toolTimelineText("actionUpdate"),
+    toolTimelineText("actionDelete"),
+    toolTimelineText("actionMove"),
+    toolTimelineText("actionPatch"),
+  ]);
+}
+
+/** 同类工具合并成一个类别：改文件、队伍、浏览器、看板、图像、外链工具。 */
+function activityToolFamilyLabel(rawName: string, displayName: string, editLabels: Set<string>): string {
+  if (editLabels.has(displayName)) return toolTimelineText("actionEdit");
+  const connectLabel = toolTimelineText("actionConnectMcp");
+  if (displayName.startsWith(`${connectLabel} `)) return toolTimelineText("actionMcp");
+  const raw = String(rawName || "").trim().toLowerCase();
+  if (raw.startsWith("team_")) return toolTimelineText("actionTeamInfo");
+  if (raw.startsWith("browser_")) return toolTimelineText("actionBrowser");
+  if (raw.startsWith("kanban_")) return toolTimelineText("actionKanban");
+  if (raw.startsWith("image_")) return toolTimelineText("actionImage");
+  return displayName;
+}
+
 function activityToolCountsLabel(block: ChatMessageBlock): string {
   const counts = new Map<string, number>();
   const order: string[] = [];
+  const editLabels = activityEditGroupLabels();
   for (const item of block.activityItems) {
     if (item.kind !== "tool") continue;
-    let name = toolCallDisplayName(item.name);
+    const displayName = toolCallDisplayName(item.name);
+    // 收尾只是这一轮结束的记号，不算干过的活，不进摘要
+    if (displayName === toolTimelineText("actionWrapUp")) continue;
+    let name = activityToolFamilyLabel(item.name, displayName, editLabels);
     const status = parseToolCallResultStatus(item.resultText);
     if (status.isDenied) {
       name = `${name}(${t("chat.toolReview.denied") || "已拒绝"})`;
@@ -1353,7 +1381,7 @@ function activityToolCountsLabel(block: ChatMessageBlock): string {
   return order
     .map((name) => {
       const total = counts.get(name) || 0;
-      return total > 1 ? `${name}(${total})` : name;
+      return total > 1 ? `${total} ${name}` : name;
     })
     .join(" · ");
 }
