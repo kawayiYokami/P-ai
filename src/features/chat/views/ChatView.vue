@@ -706,13 +706,6 @@
           </div>
         </Transition>
         </Teleport>
-        <CompactionSummaryCard
-          :visible="conversationSummaryCard.visible"
-          :text="conversationSummaryCard.text"
-          :is-dark="markdownIsDark"
-          :message-id="conversationSummaryCard.messageId"
-          @close="closeConversationSummaryCard"
-        />
         <Teleport to="body">
         <ul
           v-if="compactionSummaryContextMenu"
@@ -912,6 +905,14 @@
           </div>
         </div>
         </div>
+
+        <CompactionSummaryCard
+          :visible="conversationSummaryCard.visible"
+          :text="conversationSummaryCard.text"
+          :is-dark="markdownIsDark"
+          :message-id="conversationSummaryCard.messageId"
+          @close="closeConversationSummaryCard"
+        />
 
         <ChatImagePreviewDialog
           :open="imagePreviewOpen" :data-url="imagePreviewDataUrl" :zoom="imagePreviewZoom"
