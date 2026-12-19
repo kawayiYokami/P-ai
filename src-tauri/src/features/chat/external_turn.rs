@@ -1218,6 +1218,36 @@ fn external_tool_call_event(id: &str, name: &str, input: &serde_json::Value) -> 
     })
 }
 
+/// 落盘版工具调用事件：把本轮在工具调用前产出的思考与正文一起带进事件。
+///
+/// 上屏走逐条 delta，不需要重复携带内容；历史回放只有事件序列，不带的话这些轮次
+/// 就只剩一个工具，刷新后所有正文会被粘到最后一段。
+fn external_tool_call_persisted_event(
+    id: &str,
+    name: &str,
+    input: &serde_json::Value,
+    round_text: &str,
+    round_reasoning: &str,
+) -> serde_json::Value {
+    let mut event = external_tool_call_event(id, name, input);
+    let Some(object) = event.as_object_mut() else {
+        return event;
+    };
+    if !round_text.trim().is_empty() {
+        object.insert(
+            "content".to_string(),
+            serde_json::Value::String(round_text.to_string()),
+        );
+    }
+    if !round_reasoning.trim().is_empty() {
+        object.insert(
+            "reasoning_content".to_string(),
+            serde_json::Value::String(round_reasoning.to_string()),
+        );
+    }
+    event
+}
+
 fn external_tool_result_event(id: &str, output: &str, is_error: bool) -> serde_json::Value {
     serde_json::json!({
         "role": "tool",
@@ -1325,6 +1355,10 @@ struct ExternalTurnCollector<'a> {
     request_id: &'a str,
     text: String,
     thinking: String,
+    /// 当前工具轮次尚未归属的正文与思考。工具调用到达时并入该条调用事件落盘，
+    /// 这样历史里每一轮都有自己的思考、正文和工具，不会全粘到最后一段。
+    round_text: String,
+    round_thinking: String,
     session_id: Option<String>,
     /// 对端 `session/prompt` 应答里的原始 `usage`：这一轮的输入/输出/缓存分项。
     /// 只有能把用量读出来的协议族会给；拿不到就是 `None`，不补 0。
@@ -1348,10 +1382,12 @@ impl ExternalTurnCollector<'_> {
             ExternalStreamEvent::SessionId(id) => self.session_id = Some(id),
             ExternalStreamEvent::TextDelta(delta) => {
                 self.text.push_str(&delta);
+                self.round_text.push_str(&delta);
                 push_text_delta(self.batcher, self.request_id, delta);
             }
             ExternalStreamEvent::ThinkingDelta(delta) => {
                 self.thinking.push_str(&delta);
+                self.round_thinking.push_str(&delta);
                 push_thinking_delta(self.batcher, self.request_id, delta);
             }
             // 调用一到达就上屏、当场落盘：等结果才显示，慢工具期间界面上什么都看不到；
@@ -1362,8 +1398,17 @@ impl ExternalTurnCollector<'_> {
                 // 对端的待办工具才是这一轮进度的真值，先同步进会话清单再上屏。
                 sync_external_agent_todos(self.state, self.conversation_id, &name, &input);
                 let call_event = external_tool_call_event(&id, &name, &input);
+                let persisted_call_event = external_tool_call_persisted_event(
+                    &id,
+                    &name,
+                    &input,
+                    &self.round_text,
+                    &self.round_thinking,
+                );
+                self.round_text.clear();
+                self.round_thinking.clear();
                 send_assistant_tool_event(self.on_delta, &call_event);
-                self.persist_tool_event(call_event).await;
+                self.persist_tool_event(persisted_call_event).await;
             }
             ExternalStreamEvent::ToolResult {
                 id,
@@ -1595,6 +1640,8 @@ async fn run_external_turn(
         request_id: &request_id,
         text: String::new(),
         thinking: String::new(),
+        round_text: String::new(),
+        round_thinking: String::new(),
         session_id: None,
         turn_usage: None,
         context_usage: None,
@@ -1657,6 +1704,8 @@ async fn run_external_turn(
     let ExternalTurnCollector {
         text,
         thinking,
+        round_text,
+        round_thinking,
         session_id,
         turn_usage,
         context_usage,
@@ -1695,8 +1744,10 @@ async fn run_external_turn(
         ));
     } else {
         let final_text = match &failed_message {
-            Some(reason) if text.is_empty() => format!("外部执行失败：{reason}"),
-            _ => text.clone(),
+            Some(reason) if round_text.is_empty() && text.is_empty() => {
+                format!("外部执行失败：{reason}")
+            }
+            _ => round_text.clone(),
         };
         // 正文落盘失败不在这里返回：把续接写回、可见收尾都走完，再统一报错。
         // 提前 `?` 出去会让后面每一步都跳过，用户只看到一条 Err，界面停在流式中。
@@ -1705,10 +1756,10 @@ async fn run_external_turn(
             &conversation_id,
             &assistant_message_id,
             &final_text,
-            if thinking.is_empty() {
+            if round_thinking.is_empty() {
                 None
             } else {
-                Some(thinking.as_str())
+                Some(round_thinking.as_str())
             },
             turn_usage.as_ref().and_then(external_usage_octuple),
             context_usage,
@@ -1990,5 +2041,25 @@ mod external_cli_target_tests {
             external_cli_target("pi", Some(r"D:\tools\pi.cmd")),
             Some(("pi".to_string(), r"D:\tools\pi.cmd".to_string()))
         );
+    }
+
+    #[test]
+    fn persisted_tool_call_event_should_carry_round_text_and_reasoning() {
+        let input = serde_json::json!({ "path": "a.txt" });
+        let with_round = external_tool_call_persisted_event(
+            "call-a",
+            "read",
+            &input,
+            "我先读取 a.txt。",
+            "用户要看 a.txt",
+        );
+        assert_eq!(with_round["content"], "我先读取 a.txt。");
+        assert_eq!(with_round["reasoning_content"], "用户要看 a.txt");
+        assert_eq!(with_round["tool_calls"][0]["id"], "call-a");
+
+        let empty_round =
+            external_tool_call_persisted_event("call-b", "read", &input, "  ", "");
+        assert!(empty_round["content"].is_null());
+        assert!(empty_round.get("reasoning_content").is_none());
     }
 }

@@ -1293,7 +1293,8 @@ export function appendReasoningDeltaToStreamBlocks(rawBlocks: unknown, delta: st
   const blocks = copyAssistantStreamBlocksForAppend(rawBlocks);
   if (!text) return blocks;
   const lastBlock = blocks[blocks.length - 1];
-  if (lastBlock?.text?.trim() || (lastBlock?.tools || []).length > 0) {
+  // 工具轮次结束后的思考属于下一轮；同一轮内的思考/正文交错继续写进当前块。
+  if ((lastBlock?.tools || []).length > 0) {
     blocks.push({ reasoning: "", text: "", tools: [], pendingTextBreak: false });
   }
   const block = ensureAssistantStreamBlock(blocks);
@@ -1308,14 +1309,10 @@ export function appendTextDeltaToStreamBlocks(rawBlocks: unknown, delta: string)
   const blocks = copyAssistantStreamBlocksForAppend(rawBlocks);
   if (!text) return blocks;
   const block = ensureAssistantStreamBlock(blocks);
-  const lastHasReasoning = !!String(block.reasoning || "").trim()
-    || assistantStreamBlockReasoningCharCount(block) > 0;
-  const needNewBlockForReasoning = lastHasReasoning && !String(block.text || "").trim()
-    && (block.tools || []).length === 0;
   const needNewBlockForTools = (block.tools || []).length > 0;
   const needNewBlockForPendingBreak = !!block.pendingTextBreak && !!String(block.text || "").trim();
-  if (needNewBlockForReasoning || needNewBlockForTools || needNewBlockForPendingBreak) {
-    // 思维链块与正文块分离，工具块与后续正文块分离，确保按时间顺序拆分为独立气泡
+  if (needNewBlockForTools || needNewBlockForPendingBreak) {
+    // 同一轮里的思维链与正文共用一个块；只有工具调用结束后的后续内容才切新块。
     blocks.push({ reasoning: "", reasoningCharCount: 0, text: "", tools: [], pendingTextBreak: false });
   }
   const target = ensureAssistantStreamBlock(blocks);

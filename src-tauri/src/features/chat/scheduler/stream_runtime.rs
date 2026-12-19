@@ -307,16 +307,13 @@ fn append_stream_text_block(cache: &mut ConversationStreamRuntimeCache, delta: &
     if delta.is_empty() {
         return;
     }
-    // 思维链块与正文块分离，工具块与后续正文块分离，确保按时间顺序拆分为独立气泡
-    // （与前端 appendTextDeltaToStreamBlocks 保持同一语义，不再注入已废弃的 [toolcall:*] 标记）。
+    // 同一轮里的思维链与正文共用一个块；只有工具调用结束后的后续内容才切新块。
+    // 外部智能体 会把思考与正文小块交错发来，按类型切换切块会把同一句话切碎。
     let should_break = cache.stream_blocks.last().is_some_and(|block| {
-        let need_new_block_for_reasoning = !block.reasoning.trim().is_empty()
-            && block.text.trim().is_empty()
-            && block.tools.is_empty();
         let need_new_block_for_tools = !block.tools.is_empty();
         let need_new_block_for_pending_break =
             block.pending_text_break && !block.text.trim().is_empty();
-        need_new_block_for_reasoning || need_new_block_for_tools || need_new_block_for_pending_break
+        need_new_block_for_tools || need_new_block_for_pending_break
     });
     if should_break {
         cache.stream_blocks.push(AssistantStreamBlock::default());
@@ -330,10 +327,11 @@ fn append_stream_reasoning_block(cache: &mut ConversationStreamRuntimeCache, del
     if delta.is_empty() {
         return;
     }
+    // 工具轮次结束后的思考属于下一轮；同一轮内的思考/正文交错继续写进当前块。
     if cache
         .stream_blocks
         .last()
-        .is_some_and(|block| !block.text.trim().is_empty() || !block.tools.is_empty())
+        .is_some_and(|block| !block.tools.is_empty())
     {
         cache.stream_blocks.push(AssistantStreamBlock::default());
     }
@@ -707,16 +705,94 @@ mod scheduler_stream_block_tests {
     }
 
     #[test]
-    fn reasoning_followed_by_text_should_split_into_separate_stream_blocks() {
+    fn interleaved_reasoning_and_text_should_share_one_stream_block() {
         let mut cache = ConversationStreamRuntimeCache::default();
-        append_stream_reasoning_block(&mut cache, "先思考一下。");
-        append_stream_text_block(&mut cache, "再输出正文。");
+        append_stream_reasoning_block(&mut cache, "先思考");
+        append_stream_text_block(&mut cache, "src/");
+        append_stream_reasoning_block(&mut cache, "再看路径");
+        append_stream_text_block(&mut cache, "one_dragon_qt/");
+        append_stream_text_block(&mut cache, "WorldPatrolRouteRecorderPage.qml");
 
-        assert_eq!(cache.stream_blocks.len(), 2);
-        assert_eq!(cache.stream_blocks[0].reasoning, "先思考一下。");
-        assert!(cache.stream_blocks[0].text.is_empty());
-        assert_eq!(cache.stream_blocks[1].text, "再输出正文。");
-        assert!(!cache.stream_blocks[1].pending_text_break);
+        assert_eq!(cache.stream_blocks.len(), 1);
+        assert_eq!(cache.stream_blocks[0].reasoning, "先思考再看路径");
+        assert_eq!(
+            cache.stream_blocks[0].text,
+            "src/one_dragon_qt/WorldPatrolRouteRecorderPage.qml"
+        );
+        assert!(cache.stream_blocks[0].tools.is_empty());
+        assert!(!cache.stream_blocks[0].pending_text_break);
+    }
+
+    #[test]
+    fn tool_rounds_should_split_stream_blocks_at_tool_boundary() {
+        let mut cache = ConversationStreamRuntimeCache::default();
+
+        append_stream_reasoning_block(&mut cache, "先看 a.txt");
+        append_stream_text_block(&mut cache, "我先读取 a.txt。");
+        apply_assistant_tool_event_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "assistant",
+                "content": Value::Null,
+                "tool_calls": [{
+                    "id": "call-a",
+                    "type": "function",
+                    "function": { "name": "read", "arguments": "{\"path\":\"a.txt\"}" }
+                }]
+            })
+            .to_string(),
+        );
+        apply_tool_result_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "tool",
+                "tool_call_id": "call-a",
+                "content": "17"
+            })
+            .to_string(),
+        );
+
+        append_stream_reasoning_block(&mut cache, "再看 b.txt");
+        append_stream_text_block(&mut cache, "a.txt 的内容是 17。接下来读取 b.txt。");
+        apply_assistant_tool_event_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "assistant",
+                "content": Value::Null,
+                "tool_calls": [{
+                    "id": "call-b",
+                    "type": "function",
+                    "function": { "name": "read", "arguments": "{\"path\":\"b.txt\"}" }
+                }]
+            })
+            .to_string(),
+        );
+        apply_tool_result_to_stream_blocks(
+            &mut cache,
+            &serde_json::json!({
+                "role": "tool",
+                "tool_call_id": "call-b",
+                "content": "25"
+            })
+            .to_string(),
+        );
+
+        append_stream_reasoning_block(&mut cache, "汇总结果");
+        append_stream_text_block(&mut cache, "三个数字之和是 80。");
+
+        assert_eq!(cache.stream_blocks.len(), 3);
+        assert_eq!(cache.stream_blocks[0].reasoning, "先看 a.txt");
+        assert_eq!(cache.stream_blocks[0].text, "我先读取 a.txt。");
+        assert_eq!(cache.stream_blocks[0].tools[0].tool_call_id, "call-a");
+        assert_eq!(cache.stream_blocks[1].reasoning, "再看 b.txt");
+        assert_eq!(
+            cache.stream_blocks[1].text,
+            "a.txt 的内容是 17。接下来读取 b.txt。"
+        );
+        assert_eq!(cache.stream_blocks[1].tools[0].tool_call_id, "call-b");
+        assert_eq!(cache.stream_blocks[2].reasoning, "汇总结果");
+        assert_eq!(cache.stream_blocks[2].text, "三个数字之和是 80。");
+        assert!(cache.stream_blocks[2].tools.is_empty());
     }
 
     #[test]

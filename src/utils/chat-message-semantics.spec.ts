@@ -150,12 +150,130 @@ describe("projectAssistantBubbleSegments 一气泡一正文", () => {
     );
   });
 
+  it("外部工具轮次的流式块与落盘事件投影出相同气泡", () => {
+    let blocks = appendReasoningDeltaToStreamBlocks([], "先看 a.txt");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "我先读取 a.txt。");
+    blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: CALL_A, type: "function", function: { name: "read", arguments: "{\"path\":\"a.txt\"}" } }],
+    }));
+    blocks = applyAssistantToolResultToStreamBlocks(blocks, JSON.stringify({
+      role: "tool",
+      tool_call_id: CALL_A,
+      content: "17",
+    }));
+    blocks = appendReasoningDeltaToStreamBlocks(blocks, "再看 b.txt");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "a.txt 的内容是 17。接下来读取 b.txt。");
+    blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: CALL_B, type: "function", function: { name: "read", arguments: "{\"path\":\"b.txt\"}" } }],
+    }));
+    blocks = applyAssistantToolResultToStreamBlocks(blocks, JSON.stringify({
+      role: "tool",
+      tool_call_id: CALL_B,
+      content: "25",
+    }));
+    blocks = appendReasoningDeltaToStreamBlocks(blocks, "汇总结果");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "三个数字之和是 42。");
+
+    const persistedMsg = makeAssistantMessage("三个数字之和是 42。", [
+      makeToolCallEvent("assistant", "我先读取 a.txt。", [CALL_A], undefined, "先看 a.txt"),
+      makeToolCallEvent("tool", "17", [], CALL_A),
+      makeToolCallEvent(
+        "assistant",
+        "a.txt 的内容是 17。接下来读取 b.txt。",
+        [CALL_B],
+        undefined,
+        "再看 b.txt",
+      ),
+      makeToolCallEvent("tool", "25", [], CALL_B),
+    ]);
+    persistedMsg.parts = [{
+      type: "text",
+      text: "三个数字之和是 42。",
+      reasoningContent: "汇总结果",
+    }];
+
+    const streamSegments = projectAssistantBubbleSegments({
+      id: "m-external-stream",
+      role: "assistant",
+      parts: [{ type: "text", text: "" }],
+      contentBlocks: blocks,
+    }, { isStreaming: false });
+    const persistedSegments = projectAssistantBubbleSegments(persistedMsg, { isStreaming: false });
+
+    expect(streamSegments.map((segment) => segment.text)).toEqual([
+      "我先读取 a.txt。",
+      "a.txt 的内容是 17。接下来读取 b.txt。",
+      "三个数字之和是 42。",
+    ]);
+    expect(persistedSegments.map((segment) => segment.text)).toEqual(
+      streamSegments.map((segment) => segment.text),
+    );
+    expect(persistedSegments.map((segment) => segment.activityItems.map((item) => item.kind))).toEqual(
+      streamSegments.map((segment) => segment.activityItems.map((item) => item.kind)),
+    );
+  });
+
   it("无工具调用消息仅产出一个气泡且保持纯正文", () => {
     const msg = makeAssistantMessage("纯正文文本", []);
     const segments = projectAssistantBubbleSegments(msg);
     expect(segments).toHaveLength(1);
     expect(segments[0]?.text).toBe("纯正文文本");
     expect(projectMessageForDisplay(msg).text).toBe("纯正文文本");
+  });
+
+  it("同一轮内思考与正文交错小块发送仍合并为一个气泡", () => {
+    let blocks = appendReasoningDeltaToStreamBlocks([], "先思考");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "src/");
+    blocks = appendReasoningDeltaToStreamBlocks(blocks, "再看路径");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "one_dragon_qt/");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "WorldPatrolRouteRecorderPage.qml");
+
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.reasoning).toBe("先思考再看路径");
+    expect(blocks[0]?.text).toBe(
+      "src/one_dragon_qt/WorldPatrolRouteRecorderPage.qml",
+    );
+
+    const segments = projectAssistantBubbleSegments({
+      id: "m-interleaved",
+      role: "assistant",
+      parts: [{ type: "text", text: "" }],
+      contentBlocks: blocks,
+    }, { isStreaming: false });
+    expect(segments).toHaveLength(1);
+    expect(segments[0]?.text).toBe(
+      "src/one_dragon_qt/WorldPatrolRouteRecorderPage.qml",
+    );
+    expect(segments[0]?.activityItems.map((item) => item.kind)).toEqual(["reasoning"]);
+  });
+
+  it("工具轮次按 tool_call 边界拆块，不再按思考与正文交错拆块", () => {
+    let blocks = appendReasoningDeltaToStreamBlocks([], "先看 a.txt");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "我先读取 a.txt。");
+    blocks = applyAssistantToolEventToStreamBlocks(blocks, JSON.stringify({
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: CALL_A, type: "function", function: { name: "read", arguments: "{\"path\":\"a.txt\"}" } }],
+    }));
+    blocks = applyAssistantToolResultToStreamBlocks(blocks, JSON.stringify({
+      role: "tool",
+      tool_call_id: CALL_A,
+      content: "17",
+    }));
+    blocks = appendReasoningDeltaToStreamBlocks(blocks, "再看 b.txt");
+    blocks = appendTextDeltaToStreamBlocks(blocks, "a.txt 的内容是 17。接下来读取 b.txt。");
+
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0]?.reasoning).toBe("先看 a.txt");
+    expect(blocks[0]?.text).toBe("我先读取 a.txt。");
+    expect((blocks[0]?.tools || []).map((tool) => tool.toolCallId)).toEqual([CALL_A]);
+    expect(blocks[1]?.reasoning).toBe("再看 b.txt");
+    expect(blocks[1]?.text).toBe("a.txt 的内容是 17。接下来读取 b.txt。");
+    expect(blocks[1]?.tools).toEqual([]);
   });
 
   it("流式期间调用 wrap_up 不拆开当前正文气泡，后续收尾正文合并在同一气泡内", () => {
