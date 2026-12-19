@@ -601,17 +601,31 @@ const pendingQuestionTitle = computed(() =>
   t("chat.pendingQuestionsTooltip", { count: pendingQuestionBadge.value }),
 );
 
-// 运行中：主行按 runtimeState 说清是哪件事，压缩/归档不冒充「正在输入」。
-// 真正流式才是「正在输入......」并带闪烁；整理上下文/归档/压缩各有自己的词。
-const busyHeadline = computed(() => {
+// 运行中：主行按 runtimeState 说清是哪件事，压缩/归档不冒充「正在输入」；
+// 流式期间若有待办，就把当前那条待办顶上来，没有才回落到「正在输入」。
+const busySpecialStateText = computed(() => {
   const runtimeState = props.item.runtimeState;
   if (runtimeState === "organizing_context" || runtimeState === "archiving" || runtimeState === "compacting") {
     return runtimeStateText(runtimeState);
   }
+  return "";
+});
+
+const busyTodoText = computed(() => {
+  if (!busy.value) return "";
+  const todos = Array.isArray(props.item.currentTodos) ? props.item.currentTodos : [];
+  const active = todos.find((todo) => todo.status === "in_progress")
+    || todos.find((todo) => todo.status !== "completed");
+  return String(active?.content || "").trim() || String(props.item.currentTodo || "").trim();
+});
+
+const busyHeadline = computed(() => {
+  if (busySpecialStateText.value) return busySpecialStateText.value;
+  if (busyTodoText.value) return busyTodoText.value;
   return t("chat.runtimeTyping");
 });
 
-const isTypingHeadline = computed(() => busy.value && busyHeadline.value === t("chat.runtimeTyping"));
+const isTypingHeadline = computed(() => busy.value && !busySpecialStateText.value);
 
 /** 有真实摘要才把双行撑出来：没有可读内容的行保持单行 */
 const hasPreviewLine = computed(
@@ -1020,35 +1034,12 @@ onBeforeUnmount(() => {
   grid-area: 1 / 1 / 2 / 2;
 }
 
-/* 运行中：摘要行文字扫光——仅用 ::after + transform 走 GPU 合成层，避免背景位移触发每帧主线程 Paint */
+/* 运行中：摘要行文字自己呼吸闪动。直接复用 style.css 里既有的文字闪动动画，
+   不给整行铺扫光罩层——块级摘要的盒子比文字宽，罩层扫过时看的是整条容器在闪。 */
 .pai-conv-typing {
-  position: relative;
   font-weight: 500;
   color: color-mix(in oklab, var(--color-base-content) 75%, transparent);
-}
-
-.pai-conv-typing::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in oklab, var(--color-base-100) 65%, transparent) 50%,
-    transparent 100%
-  );
-  will-change: transform;
-  animation: pai-conv-typing 1.8s ease-in-out infinite;
-}
-
-@keyframes pai-conv-typing {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(100%);
-  }
+  animation: pai-reasoning-shimmer 1.8s ease-in-out infinite;
 }
 
 .pai-conv-dot {
@@ -1066,6 +1057,10 @@ onBeforeUnmount(() => {
   .pai-conv-dot {
     animation: none;
     opacity: 0.9;
+  }
+
+  .pai-conv-typing {
+    animation: none;
   }
 }
 

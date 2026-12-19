@@ -77,6 +77,9 @@ struct UnarchivedConversationSummary {
     runtime_state: Option<MainSessionState>,
     #[serde(skip_serializing_if = "Option::is_none")]
     current_todo: Option<String>,
+    /// 该会话自己的待办列表，直接取会话运行时待办，供列表行在「正在输入」时显示当前待办。
+    #[serde(default)]
+    current_todos: Vec<ConversationTodoItem>,
     #[serde(default)]
     wheelchair_mode_enabled: bool,
     /// 待用户处理的护航建议。只有用户点选项或直接发言才会清空，切换会话不清。
@@ -805,6 +808,7 @@ fn build_unarchived_conversation_summary_with_kanban(
         .iter()
         .map(|child| child.conversation_id.clone())
         .collect::<Vec<_>>();
+    let runtime_todos = get_conversation_runtime_todos(state, conversation_id).unwrap_or_default();
     Ok(UnarchivedConversationSummary {
         conversation_id: conversation_meta.id.clone(),
         title: conversation_meta.title.clone(),
@@ -841,9 +845,8 @@ fn build_unarchived_conversation_summary_with_kanban(
         is_draft: conversation_meta.is_draft,
         pin_index,
         runtime_state: unarchived_conversation_runtime_state(state, &conversation_meta.id),
-        current_todo: conversation_current_todo_text_from_items(
-            &get_conversation_runtime_todos(state, conversation_id).unwrap_or_default(),
-        ),
+        current_todo: conversation_current_todo_text_from_items(&runtime_todos),
+        current_todos: runtime_todos,
         wheelchair_mode_enabled: get_conversation_wheelchair_mode_enabled(state, conversation_id).unwrap_or(false),
         wheelchair_suggestion: get_conversation_wheelchair_suggestion(state, conversation_id)
             .unwrap_or(None),
@@ -1838,6 +1841,8 @@ fn update_conversation_todos_and_emit(
             current_todos: stored_todos,
         };
         emit_conversation_todos_updated_payload(state, &todo_payload);
+        // 待办也属于概览项内容：走同一份概览推送并登记水位线，列表才能按差量拿到最新待办。
+        emit_unarchived_conversation_overview_item_updated_from_state(state, cid)?;
         return Ok(());
     }
     // Todo 已改为纯内存态，只写 ConversationRuntimeSlot，不再持久化到 SQLite。
@@ -1925,6 +1930,7 @@ mod conversation_snapshot_api_tests {
             pin_index: None,
             runtime_state: None,
             current_todo: None,
+            current_todos: Vec::new(),
             wheelchair_mode_enabled: false,
             wheelchair_suggestion: None,
             detached_window_open: false,

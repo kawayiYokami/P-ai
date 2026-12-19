@@ -617,6 +617,8 @@ export function useChatConversationSync(bindings: Record<string, any>) {
       String(item.title || "").trim(),
       String(item.summary || "").trim(),
       String(item.currentTodo || "").trim(),
+      // 待办随概览项一起下发：只改待办不带动 updatedAt，漏判会把推送当无变化丢弃
+      JSON.stringify(item.currentTodos || []),
       String(item.lastError || "").trim(),
       Math.max(0, Number(item.unreadCount || 0)),
       !!item.isPinned,
