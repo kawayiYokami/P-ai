@@ -5,8 +5,6 @@ import { resolve } from "node:path";
 import { readdir, rename, rm } from "node:fs/promises";
 
 const entryDir = resolve(import.meta.dirname, "src/entries");
-const devWebBridgePort = Number(process.env.PAI_WEB_ACCESS_PORT) || 43129;
-const devWebBridgeOrigin = `http://127.0.0.1:${devWebBridgePort}`;
 // 隔离工作树位于 .pai/.worktree/* 下；若 ignored 里再排除 .pai，会把工作树自身
 // 的所有文件一并排除，watcher 收不到变更、HMR 完全失效。
 const isIsolatedWorktree = import.meta.dirname.replace(/\\/g, "/").includes("/.pai/.worktree/");
@@ -87,21 +85,6 @@ export default defineConfig({
     // 双栈监听：旧的 tauri dev 窗口可能还指向 localhost（::1），
     // 只绑 IPv4 会让它连不上。绑 "::" 时 IPv4 与 IPv6 都能进。
     host: "::",
-    // 开发页面走 Web 宿主模式，通过现有 /chat WebSocket 桥接连接正在运行的 PAI 后端，
-    // 让浏览器/LLM 打开 1420 时也能拿到真实数据。端口可用 PAI_WEB_ACCESS_PORT 覆盖。
-    proxy: {
-      "/chat": {
-        target: `ws://127.0.0.1:${devWebBridgePort}`,
-        ws: true,
-        changeOrigin: true,
-        configure(proxy: any) {
-          proxy.on("proxyReqWs", (proxyReq: any) => {
-            proxyReq.setHeader("origin", devWebBridgeOrigin);
-            proxyReq.setHeader("host", `127.0.0.1:${devWebBridgePort}`);
-          });
-        },
-      },
-    },
     watch: {
       ignored: [
         "**/.git/**",
