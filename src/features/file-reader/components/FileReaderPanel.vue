@@ -2570,8 +2570,15 @@ function buildGitDiffTabTitle(source: GitDiffTabSource) {
   return source.staged ? `${base} (${t("fileReader.staged")})` : `${base} (${t("fileReader.changed")})`;
 }
 
-async function openGitDiffTab(source: GitDiffTabSource) {
-  if (!localFileSystemAvailable) return;
+/** 短暂展示一条提示文案（空 diff 属正常提示，不套 actionFailed 模板） */
+function showTransientNotice(message: string) {
+  actionErrorMessage.value = message;
+  window.setTimeout(() => {
+    if (actionErrorMessage.value === message) actionErrorMessage.value = "";
+  }, 4500);
+}
+
+async function openGitDiffTab(source: GitDiffTabSource, trigger: "open" | "expand" = "open") {
   const workspacePath = normalizePath(source.workspacePath);
   if (!workspacePath) return;
   // 未跟踪文件：git diff 无内容，直接打开文件本体
@@ -2586,12 +2593,8 @@ async function openGitDiffTab(source: GitDiffTabSource) {
       : await gitPanelDiff({ workspacePath, path: source.path, staged: source.staged, context: source.context });
     const diffText = String(result?.diff || "");
     if (!diffText.trim()) {
-      // 空 diff 是正常提示而非操作失败，直接展示文案，不套 actionFailed 模板
-      const message = t('fileReader.noDiffContent');
-      actionErrorMessage.value = message;
-      window.setTimeout(() => {
-        if (actionErrorMessage.value === message) actionErrorMessage.value = "";
-      }, 4500);
+      // 展开隐藏行时重新拉取为空，说明这条更改已不在更改区（例如已被提交）
+      showTransientNotice(t(trigger === "expand" ? "fileReader.diffNotFoundInChanges" : "fileReader.noDiffContent"));
       return;
     }
     const existing = tabs.value.find((tab) => tab.path === tabPath);
@@ -2656,7 +2659,7 @@ async function expandGitDiffContext() {
     source.context ? source.context + 30 : 33,
     33,
   );
-  await openGitDiffTab({ ...source, context: nextContext });
+  await openGitDiffTab({ ...source, context: nextContext }, "expand");
 }
 
 /** 多文件 diff：仅展开单个文件内的隐藏行（按文件重拉并局部替换） */
@@ -2676,7 +2679,10 @@ async function expandFileDiffContext(payload: { path: string; nextContext: numbe
       const result = await gitPanelDiff({ workspacePath: source.workspacePath, path: targetPath, staged: source.staged, context: nextContext });
       newSegment = String(result?.diff || "");
     }
-    if (!newSegment.trim()) return;
+    if (!newSegment.trim()) {
+      showTransientNotice(t("fileReader.diffNotFoundInChanges"));
+      return;
+    }
     const updated = replaceFileSection(String(active.content || ""), targetPath, newSegment);
     // 更新当前 diff tab 的文本与上下文标记
     const nextTab: FileTab = { ...active, content: updated, diffSource: { ...source, context: Math.max(source.context || 3, nextContext) } };

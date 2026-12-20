@@ -35,7 +35,7 @@
             <AppIcon name="file-text" class="h-3 w-3" />
           </span>
         </button>
-        <div v-if="isExpanded(section.key)" class="file-section-body bg-base-100">
+        <div v-if="isExpanded(section.key)" class="file-section-body bg-base-200">
           <div v-if="section.isBinary" class="px-3 py-3 text-xs opacity-60">{{ t('chat.diffFlow.binaryNoDiff') }}</div>
           <ToolReviewCodePreview
             v-else
@@ -183,19 +183,19 @@ function onExpandGap(section: FileDiffSection) {
 }
 .file-section-body :deep(.tool-review-code-main) {
   flex: none;
-  background: var(--color-base-100);
+  background: var(--color-base-200);
 }
 /* embedded 模式由 ToolReviewCodePreview 的 embedded prop 控制为 horizontal，已是高度自适应；此处仅修正背景与 shiki 高度 */
 .file-section-body :deep(.tool-review-code-view) {
-  background: var(--color-base-100);
+  background: var(--color-base-200);
 }
 .file-section-body :deep(.tool-review-raw-pre) {
-  background: var(--color-base-100);
+  background: var(--color-base-200);
 }
 .file-section-body :deep(.tool-review-code-view .shiki) {
   min-height: auto;
   padding: 0 !important;
-  background: var(--color-base-100) !important;
+  background: var(--color-base-200) !important;
 }
 .file-section-body :deep(.tool-review-code-view .line:first-child) {
   margin-top: 0;
@@ -203,14 +203,14 @@ function onExpandGap(section: FileDiffSection) {
 .file-section-body :deep(.tool-review-code-view .line:last-child) {
   margin-bottom: 0;
 }
-/* 隐藏行折叠条改用 base-200，正文 base-100，文件头 base-300 已在模板层 */
+/* 隐藏行折叠条用 base-300，正文 base-200，文件头 base-300 已在模板层 */
 .file-section-body :deep(.tool-review-code-view .line.tool-review-gap-bar) {
-  background: var(--color-base-200);
+  background: var(--color-base-300);
   border-top-color: var(--color-base-300);
   border-bottom-color: var(--color-base-300);
 }
 .file-section-body :deep(.tool-review-code-view .line.tool-review-gap-bar:hover) {
-  background: var(--color-base-200);
+  background: var(--color-base-300);
   color: var(--color-primary);
 }
 </style>

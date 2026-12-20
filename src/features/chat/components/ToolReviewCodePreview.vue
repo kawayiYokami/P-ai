@@ -352,6 +352,18 @@ onBeforeUnmount(() => {
   --ap-remove-bg: rgba(248, 81, 73, 0.15);
   --ap-remove-fg: #f85149;
 }
+/* diff（patch）视图统一 base-200 底色，且首行顶部不留空隙 */
+.tool-review-code-main-with-patch-lines {
+  background: var(--color-base-200);
+}
+.tool-review-code-main-with-patch-lines .tool-review-code-view,
+.tool-review-code-main-with-patch-lines .tool-review-raw-pre {
+  background: var(--color-base-200);
+}
+.tool-review-code-main-with-patch-lines :deep(.tool-review-code-view .shiki) {
+  padding: 0;
+  background: var(--color-base-200) !important;
+}
 
 .tool-review-code-scroller {
   scrollbar-width: none;
@@ -455,7 +467,7 @@ onBeforeUnmount(() => {
   color: var(--color-base-content);
   opacity: 0.72;
   font-size: 0.75rem;
-  background: var(--color-base-200);
+  background: var(--color-base-300);
   border-top: 1px solid var(--color-base-300);
   border-bottom: 1px solid var(--color-base-300);
   user-select: none;
@@ -464,7 +476,7 @@ onBeforeUnmount(() => {
 :deep(.tool-review-code-view .line.tool-review-gap-bar:hover) {
   opacity: 1;
   color: var(--color-primary);
-  background: var(--color-base-200);
+  background: var(--color-base-300);
 }
 
 :deep(.tool-review-code-view .line.tool-review-gap-bar .line-code) {

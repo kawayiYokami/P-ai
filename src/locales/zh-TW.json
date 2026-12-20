@@ -3841,6 +3841,7 @@
     "filesTab": "檔案",
     "gitTab": "Git",
     "noDiffContent": "沒有可顯示的變更內容",
+    "diffNotFoundInChanges": "變更區內已找不到該變更",
     "loadGitDiffFailed": "載入 Git 變更",
     "backToProjectDirectory": "回到專案目錄"
   },

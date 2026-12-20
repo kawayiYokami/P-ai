@@ -3841,6 +3841,7 @@
     "filesTab": "Files",
     "gitTab": "Git",
     "noDiffContent": "No changes to display",
+    "diffNotFoundInChanges": "This change can no longer be found in Changes",
     "loadGitDiffFailed": "Load Git diff",
     "backToProjectDirectory": "Back to project directory"
   },
