@@ -112,6 +112,10 @@ export type FileReaderSessionState = {
   activePath?: string;
   directoryRootPath?: string;
   directoryTreeWidth?: number;
+  /** 侧栏宽度迁移版本：2 表示已不再把主动拖到的 320px 当成旧默认值 */
+  directoryTreeWidthVersion?: number;
+  /** 目录侧栏是否展开：会话级记忆，下次自动恢复 */
+  directoryTreeOpen?: boolean;
   /** 左侧栏模式：文件 / git，会话级记忆，下次自动恢复 */
   asideMode?: "files" | "git";
 };

@@ -1,5 +1,5 @@
 <template>
-  <div class="flex h-full min-h-0 w-full flex-col bg-base-200/35 text-base-content" @click="closeCommitCard">
+  <div class="flex h-full min-h-0 w-full flex-col bg-base-200 text-base-content" @click="closeCommitMenu(); closeGitActionMenu(); closeCommitCard()">
     <!-- 操作提示：进行中 / 成功 / 失败 -->
     <div v-if="toast" class="pointer-events-none absolute inset-x-0 top-10 z-50 flex justify-center px-4">
       <div
@@ -126,7 +126,7 @@
         </GitSectionBar>
         <div v-if="!changesCollapsed" class="flex min-h-0 flex-1 flex-col">
         <!-- 提交输入框（单行起，随内容增高，外观同 input） -->
-        <div class="shrink-0 border-b border-base-300 bg-base-200/35 p-2">
+        <div class="shrink-0 border-b border-base-300 bg-base-200 p-2">
           <textarea
             ref="commitInputRef"
             v-model="commitMessage"
@@ -135,10 +135,10 @@
             rows="1"
             @input="autoGrowCommitInput"
           ></textarea>
-          <div class="join mt-1.5 w-full">
+          <div class="join relative mt-1.5 w-full">
             <button
               type="button"
-              class="btn btn-primary btn-xs join-item w-[80%]"
+              class="btn btn-primary btn-xs join-item flex-1"
               :disabled="busy || !commitMessage.trim() || stagedEntries.length === 0"
               @click="runCommit(false)"
             >
@@ -146,13 +146,34 @@
             </button>
             <button
               type="button"
-              class="btn btn-xs join-item w-[20%] border-base-300 bg-base-100"
+              class="btn btn-primary btn-xs join-item w-9 border-l border-primary-content/20"
               :disabled="busy || stagedEntries.length === 0"
-              :title="t('gitPanel.amend')"
-              @click="runCommit(true)"
+              :title="t('gitPanel.moreCommitActions')"
+              :aria-label="t('gitPanel.moreCommitActions')"
+              aria-haspopup="menu"
+              :aria-expanded="commitMenuOpen"
+              @click.stop="toggleCommitMenu"
+              @keydown.escape.stop="closeCommitMenu"
             >
-              {{ t("gitPanel.amend") }}
+              <AppIcon name="chevron-down" class="h-3 w-3" />
             </button>
+            <div
+              v-if="commitMenuOpen"
+              class="absolute right-0 top-full z-30 mt-1 w-36 overflow-hidden rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+              role="menu"
+              @keydown.escape.stop="closeCommitMenu"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                class="flex w-full items-center rounded px-2 py-1 text-left text-xs hover:bg-base-300/40 disabled:opacity-50"
+                :disabled="busy || stagedEntries.length === 0"
+                :title="t('gitPanel.amend')"
+                @click.stop="runAmendCommit"
+              >
+                {{ t("gitPanel.amend") }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -221,7 +242,7 @@
             <button
               v-if="activeGitTab === 'commits'"
               type="button"
-              class="flex h-6 min-w-0 items-center gap-1 rounded px-1 text-xs font-medium hover:bg-base-300/40"
+              class="flex h-6 min-w-0 flex-1 items-center gap-1 overflow-hidden rounded px-1 text-xs font-medium hover:bg-base-300/40"
               :disabled="busy"
               @click="toggleBranchPicker"
             >
@@ -257,18 +278,40 @@
                 </template>
               </GitTree>
             </div>
-            <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.refresh')" :disabled="busy" @click="refreshHistory">
-              <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': busy }" />
-            </button>
-            <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.sync')" :disabled="busy" @click="runSync">
-              <AppIcon name="cloud-sync" class="h-4 w-4" :class="{ 'animate-spin': busy }" />
-            </button>
-            <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.pull')" :disabled="busy" @click="runPull">
-              <AppIcon name="arrow-down-to-line" class="h-4 w-4" />
-            </button>
-            <button v-if="activeGitTab === 'commits'" class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0" type="button" :title="t('gitPanel.push')" :disabled="busy" @click="runPush">
-              <AppIcon name="arrow-up-from-line" class="h-4 w-4" />
-            </button>
+            <div class="relative shrink-0">
+              <button
+                type="button"
+                class="btn btn-ghost btn-xs h-6 min-h-6 w-6 shrink-0 px-0"
+                :title="t('gitPanel.moreActions')"
+                :aria-label="t('gitPanel.moreActions')"
+                aria-haspopup="menu"
+                :aria-expanded="gitActionMenuOpen"
+                :disabled="busy"
+                @click.stop="toggleGitActionMenu"
+                @keydown.escape.stop="closeGitActionMenu"
+              >
+                <AppIcon name="more-horizontal" class="h-4 w-4" />
+              </button>
+              <div
+                v-if="gitActionMenuOpen"
+                class="absolute right-0 top-full z-30 mt-1 w-40 overflow-hidden rounded-box border border-base-300 bg-base-100 p-1 shadow-lg"
+                role="menu"
+                @keydown.escape.stop="closeGitActionMenu"
+              >
+                <button
+                  v-for="item in gitActionMenuItems"
+                  :key="item.key"
+                  type="button"
+                  role="menuitem"
+                  class="flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs hover:bg-base-300/40 disabled:opacity-50"
+                  :disabled="busy"
+                  @click.stop="runGitActionMenuItem(item.key)"
+                >
+                  <AppIcon :name="item.icon" class="h-3.5 w-3.5 shrink-0 opacity-70" />
+                  <span>{{ item.label }}</span>
+                </button>
+              </div>
+            </div>
           </template>
         </GitSectionBar>
         <div v-if="!historyCollapsed" class="flex min-h-0 flex-1 flex-col">
@@ -489,7 +532,7 @@
         </div>
 
           <!-- 底部标签页：提交 / 储藏 / 分支 -->
-          <div class="flex h-8 shrink-0 items-center gap-1 border-t border-base-300 bg-base-200/35 px-2">
+          <div class="flex h-8 shrink-0 items-center gap-1 border-t border-base-300 bg-base-200 px-2">
           <button
             v-for="item in gitPanelTabs"
             :key="item.key"
@@ -514,7 +557,7 @@
         @click.stop
         @contextmenu.prevent
       >
-        <div class="border-b border-base-300 bg-base-200/50 px-3 py-2">
+        <div class="border-b border-base-300 bg-base-200 px-3 py-2">
           <div class="git-panel-scroller max-h-40 overflow-y-auto whitespace-pre-wrap break-words text-xs font-medium">{{ commitCard.entry.message }}</div>
         </div>
         <div class="px-3 py-2 text-xs opacity-70">
@@ -793,6 +836,14 @@ const commitFilesLoading = ref<Record<string, boolean>>({});
 const stashFilesMap = ref<Record<string, GitPanelCommitFileEntry[]>>({});
 const stashFilesLoading = ref<Record<string, boolean>>({});
 const branchPickerOpen = ref(false);
+const gitActionMenuOpen = ref(false);
+const gitActionMenuItems = computed(() => [
+  { key: "refresh" as const, label: t("gitPanel.refresh"), icon: "refresh-cw" as const },
+  { key: "sync" as const, label: t("gitPanel.sync"), icon: "cloud-sync" as const },
+  { key: "pull" as const, label: t("gitPanel.pull"), icon: "arrow-down-to-line" as const },
+  { key: "push" as const, label: t("gitPanel.push"), icon: "arrow-up-from-line" as const },
+]);
+type GitActionMenuItemKey = (typeof gitActionMenuItems.value)[number]["key"];
 const branchPickerLoading = ref(false);
 // 相对时间基准：低频刷新，让「多久之前」跟随当前时刻（提交时间是历史值，60 秒粒度足够）
 const relativeNowTick = ref(Date.now());
@@ -800,6 +851,7 @@ let relativeNowTimer = 0;
 
 // ==================== 提交区 ====================
 const commitMessage = ref("");
+const commitMenuOpen = ref(false);
 const stashMessage = ref("");
 const newBranchName = ref("");
 const selectedBranch = ref("");
@@ -1438,11 +1490,31 @@ function selectGitTab(key: string) {
   activeGitTab.value = key;
   persistGitTab();
   branchPickerOpen.value = false;
+  closeGitActionMenu();
   closeCommitCard();
+}
+
+function toggleGitActionMenu() {
+  if (busy.value) return;
+  branchPickerOpen.value = false;
+  gitActionMenuOpen.value = !gitActionMenuOpen.value;
+}
+
+function closeGitActionMenu() {
+  gitActionMenuOpen.value = false;
+}
+
+function runGitActionMenuItem(key: GitActionMenuItemKey) {
+  closeGitActionMenu();
+  if (key === "refresh") refreshHistory();
+  else if (key === "sync") runSync();
+  else if (key === "pull") runPull();
+  else runPush();
 }
 
 // 分支下拉展开时才加载分支/远程数据（提交页底部的分支按钮也能用）
 function toggleBranchPicker() {
+  gitActionMenuOpen.value = false;
   branchPickerOpen.value = !branchPickerOpen.value;
   if (branchPickerOpen.value) {
     // 每次展开都重新拉：分支可能在命令行、其他工作树或本面板里变过，
@@ -1567,7 +1639,22 @@ async function discardPaths(paths: string[]) {
   void runGitAction(`restore --staged --worktree ${paths.join(" ")}`, () => gitPanelDiscard(repoRoot.value, paths), `已撤回 ${paths.length} 个文件`);
 }
 
+function toggleCommitMenu() {
+  if (busy.value || stagedEntries.value.length === 0) return;
+  commitMenuOpen.value = !commitMenuOpen.value;
+}
+
+function closeCommitMenu() {
+  commitMenuOpen.value = false;
+}
+
+function runAmendCommit() {
+  closeCommitMenu();
+  void runCommit(true);
+}
+
 async function runCommit(amend = false) {
+  closeCommitMenu();
   const message = commitMessage.value.trim();
   // amend 允许空消息（走 git commit --amend --no-edit），非 amend 必须填消息。
   if (stagedEntries.value.length === 0 || busy.value) return;

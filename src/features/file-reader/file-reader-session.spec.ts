@@ -76,11 +76,13 @@ describe("removeFilePathFromSessionState", () => {
 
   it("保留目录根、侧栏模式等其它字段", () => {
     const next = removeFilePathFromSessionState(
-      { tabs: [A, B], activePath: A, directoryRootPath: "E:/repo", directoryTreeWidth: 280, asideMode: "git" },
+      { tabs: [A, B], activePath: A, directoryRootPath: "E:/repo", directoryTreeWidth: 280, directoryTreeWidthVersion: 2, directoryTreeOpen: true, asideMode: "git" },
       B,
     );
     expect(next.directoryRootPath).toBe("E:/repo");
     expect(next.directoryTreeWidth).toBe(280);
+    expect(next.directoryTreeWidthVersion).toBe(2);
+    expect(next.directoryTreeOpen).toBe(true);
     expect(next.asideMode).toBe("git");
   });
 

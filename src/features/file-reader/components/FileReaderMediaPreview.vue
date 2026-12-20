@@ -26,7 +26,7 @@
   </div>
   <div
     v-else-if="kind === 'video'"
-    class="file-reader-media-stage h-full bg-base-200/35"
+    class="file-reader-media-stage h-full bg-base-200"
     @contextmenu.prevent="emit('contextMenu', $event)"
   >
     <video

@@ -3834,6 +3834,7 @@
     "noChanges": "No unstaged changes",
     "commitMessagePlaceholder": "Commit message…",
     "amend": "Amend previous commit",
+    "moreCommitActions": "More commit actions",
     "commit": "Commit",
     "stashes": "Stashes",
     "stash": "Stash",

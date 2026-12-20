@@ -33,7 +33,7 @@
       <template #actions>
         <div v-if="localFileSystemAvailable" class="join shrink-0">
           <button
-            class="btn btn-md btn-square join-item border-0 bg-base-100/60 shadow-none hover:bg-base-300"
+            class="btn btn-md btn-square join-item border-0 bg-base-100 shadow-none hover:bg-base-300"
             type="button"
             :disabled="directoryTreeRoot ? directoryTreeRoot.loading : !directoryToggleTargetPath"
             :title="selectedDirectoryOpenTargetTitle"
@@ -51,7 +51,7 @@
           </button>
           <div ref="directoryOpenTargetDropdownRef" class="dropdown dropdown-end z-20">
             <button
-              class="btn btn-md btn-square join-item border-0 bg-base-100/60 shadow-none hover:bg-base-300"
+              class="btn btn-md btn-square join-item border-0 bg-base-100 shadow-none hover:bg-base-300"
               type="button"
               :disabled="(directoryTreeRoot?.loading ?? false) || directoryOpenTargetsLoading"
               :title="t('fileReader.switchOpenTarget')"
@@ -69,14 +69,7 @@
             />
           </div>
         </div>
-        <div
-          ref="directoryTreeTopButtonsRef"
-          class="flex shrink-0 items-center gap-1"
-          @pointerenter="handleDirectoryTreeKeepZonePointerEnter"
-          @pointerleave="handleDirectoryTreeKeepZonePointerLeave($event)"
-          @focusin="handleDirectoryTreeKeepZoneFocusIn"
-          @focusout="handleDirectoryTreeKeepZoneFocusOut"
-        >
+        <div class="flex shrink-0 items-center gap-1">
         <button
           type="button"
           class="btn btn-md btn-square shrink-0"
@@ -105,39 +98,15 @@
       <Transition name="file-reader-aside">
         <aside
           v-if="directoryTreeRoot"
-          ref="directoryTreeAsideRef"
-          class="file-reader-aside-panel flex shrink-0 flex-col bg-base-200/35"
-          :class="[directoryOnly || directoryTreeFullscreen ? 'w-full' : '', directoryTreeRailCollapsed ? 'file-reader-aside-rail' : '', activeDirectoryTreeResize ? 'file-reader-aside-no-transition' : '']"
+          v-show="!directoryTreeRailCollapsed"
+          class="file-reader-aside-panel flex shrink-0 flex-col bg-base-200"
+          :class="[directoryOnly || directoryTreeFullscreen ? 'w-full' : 'border-l border-base-300', activeDirectoryTreeResize ? 'file-reader-aside-no-transition' : '']"
           :style="directoryAsideStyle"
-          :aria-expanded="directoryTreeRailCollapsed ? 'false' : 'true'"
-          @pointerenter="handleDirectoryTreeAsidePointerEnter"
-          @pointerleave="handleDirectoryTreeAsidePointerLeave($event)"
-          @focusin="handleDirectoryTreeAsideFocusIn"
-          @focusout="handleDirectoryTreeAsideFocusOut"
         >
-          <div v-if="directoryTreeRailContent === 'rail'" class="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-hidden py-2">
-            <button
-              type="button"
-              class="btn btn-ghost btn-md btn-square shrink-0"
-              :title="t('fileReader.expandDirectory')"
-              :aria-label="t('fileReader.expandDirectory')"
-              @click="expandDirectoryTreeFromRail"
-            >
-              <AppIcon name="chevrons-left" class="h-4 w-4" />
-            </button>
-            <div class="my-1 h-px w-6 shrink-0 bg-base-300"></div>
-            <span
-              class="flex size-8 shrink-0 items-center justify-center text-base-content/60"
-              :title="asideMode === 'git' ? t('fileReader.gitTab') : t('fileReader.filesTab')"
-            >
-              <AppIcon name="folder-git" v-if="asideMode === 'git'" class="h-4 w-4" />
-              <AppIcon name="files" v-else class="h-4 w-4" />
-            </span>
-          </div>
-          <div v-show="directoryTreeRailContent === 'full'" class="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div class="flex min-h-0 flex-1 flex-col overflow-hidden">
           <Transition name="file-reader-aside-content" mode="out-in">
             <div v-if="asideMode === 'files'" key="files" class="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div class="flex h-8 shrink-0 items-center gap-1.5 border-b border-base-300 bg-base-200/35 px-3 text-sm">
+          <div class="flex h-8 shrink-0 items-center gap-1.5 border-b border-base-300 bg-base-200 px-3 text-sm">
             <button
               v-if="localFileSystemAvailable"
               class="btn btn-ghost btn-xs min-w-0 flex-1 justify-start gap-1.5 overflow-hidden font-medium"
@@ -218,10 +187,10 @@
           </div>
         </aside>
       </Transition>
-      <main v-if="!directoryOnly" v-show="!directoryTreeFullscreen" class="flex min-h-0 flex-1 flex-col overflow-hidden bg-base-100" @pointerdown.capture="collapseDirectoryTreeToRail">
+      <main v-if="!directoryOnly" v-show="!directoryTreeFullscreen" class="flex min-h-0 flex-1 flex-col overflow-hidden bg-base-200">
         <div
           v-if="activeTab"
-          class="relative flex h-8 shrink-0 items-center gap-2 border-b border-base-300 bg-base-100 px-3 text-sm text-base-content/60"
+          class="relative flex h-8 shrink-0 items-center gap-2 border-b border-base-300 bg-base-200 px-3 text-sm text-base-content/60"
         >
           <div class="relative min-w-0 flex-1">
             <div
@@ -488,7 +457,7 @@
           </div>
         </div>
       </main>
-      <main v-else-if="!directoryTreeRoot" class="flex min-h-0 flex-1 items-center justify-center bg-base-100 px-4 text-center text-sm text-base-content/55">
+      <main v-else-if="!directoryTreeRoot" class="flex min-h-0 flex-1 items-center justify-center bg-base-200 px-4 text-center text-sm text-base-content/55">
         <slot name="empty">
           <span>{{ t('fileReader.noWorkspace') }}</span>
         </slot>
@@ -855,10 +824,11 @@ type FileReaderSelectionAction = {
 const localFileSystemAvailable = getTransportCapabilities().localFileSystem;
 const FILE_READER_DIRECTORY_TREE_MIN_WIDTH = 220;
 const FILE_READER_DIRECTORY_TREE_MAX_WIDTH = 640;
-const FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH = 320;
+/** 展开后的默认宽度就是最小宽度，不再默认占 320px。 */
+const FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH = FILE_READER_DIRECTORY_TREE_MIN_WIDTH;
+/** 旧版本默认宽度；读取到存量会话正好等于它时迁到新的最小默认宽度。 */
+const LEGACY_FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH = 320;
 const FILE_READER_CONTENT_MIN_WIDTH = 320;
-/** 悬停式收起的竖条宽度：只留图标，不断根、不重载 */
-const FILE_READER_DIRECTORY_TREE_RAIL_WIDTH = 48;
 const FILE_READER_DIRECTORY_TREE_COLLAPSE_EDGE_RATIO = 0.08;
 const FILE_READER_DIRECTORY_TREE_RESIZE_MOVE_THRESHOLD = 4;
 
@@ -938,151 +908,19 @@ const fileReaderWatchSessionId = computed(() => String(props.sessionKey || props
 const directoryTreeWidth = ref(FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH);
 const activeDirectoryTreeResize = ref(false);
 const fileReaderLayoutWidth = ref(0);
-/** 悬停式收起：同一套面板只压成竖条，目录数据不断根；悬停/聚焦即展开（进入零容差），离开带 100px 容差桥接才收起（触屏点按走同一状态） */
-const directoryTreeAutoCollapsed = ref(false);
-const directoryTreeAsideHovering = ref(false);
-const directoryTreeAsideRef = ref<HTMLElement | null>(null);
-/** 右上 Files/Git 按钮区：与侧边栏同属悬停保持区，移过去不断开 */
-const directoryTreeTopButtonsRef = ref<HTMLElement | null>(null);
+/** 目录侧栏默认收起为最小竖条；只由按钮切换展开/收起，不跟随鼠标悬停或滚动自动变化。 */
+const directoryTreeCollapsed = ref(true);
 const directoryTreeFilterInputRef = ref<HTMLInputElement | null>(null);
-/** 离开容差：离开触发范围比进入大一圈，按钮与侧边栏之间的缝隙、边缘抖动不会误收，否则文件树点不到 */
-const FILE_READER_DIRECTORY_TREE_HOVER_LEAVE_TOLERANCE_PX = 100;
-/** 离开兜底：指针离开后无后续移动事件（如移出窗口）时，最多等这么久就收 */
-const FILE_READER_DIRECTORY_TREE_HOVER_LEAVE_GRACE_MS = 400;
-let directoryTreeHoverLeaveTimer: number | null = null;
 
-function isPointerInsideRectWithTolerance(clientX: number, clientY: number, rect: DOMRect, tolerance: number): boolean {
-  return clientX >= rect.left - tolerance
-    && clientX <= rect.right + tolerance
-    && clientY >= rect.top - tolerance
-    && clientY <= rect.bottom + tolerance;
-}
-
-/** 保持区命中：侧边栏或右上按钮区，容差为 0 时就是元素本身 */
-function isPointerInsideDirectoryTreeKeepZone(clientX: number, clientY: number, tolerance: number): boolean {
-  const asideRect = directoryTreeAsideRef.value?.getBoundingClientRect();
-  if (asideRect && asideRect.width > 0 && asideRect.height > 0
-    && isPointerInsideRectWithTolerance(clientX, clientY, asideRect, tolerance)) return true;
-  const buttonsRect = directoryTreeTopButtonsRef.value?.getBoundingClientRect();
-  if (buttonsRect && buttonsRect.width > 0 && buttonsRect.height > 0
-    && isPointerInsideRectWithTolerance(clientX, clientY, buttonsRect, tolerance)) return true;
-  return false;
-}
-
-function cancelDirectoryTreeHoverLeaveWatch() {
-  if (directoryTreeHoverLeaveTimer !== null) {
-    window.clearTimeout(directoryTreeHoverLeaveTimer);
-    directoryTreeHoverLeaveTimer = null;
-  }
-  window.removeEventListener("pointermove", handleDirectoryTreeHoverLeaveMove);
-}
-
-/** 离开后的 pointermove 看守：在容差带里继续等，走出容差才收 */
-function handleDirectoryTreeHoverLeaveMove(event: PointerEvent) {
-  if (event.pointerType && event.pointerType !== "mouse" && event.pointerType !== "pen") return;
-  if (isPointerInsideDirectoryTreeKeepZone(event.clientX, event.clientY, FILE_READER_DIRECTORY_TREE_HOVER_LEAVE_TOLERANCE_PX)) return;
-  cancelDirectoryTreeHoverLeaveWatch();
-  collapseDirectoryTreeToRail();
-}
-
-function startDirectoryTreeHoverLeaveWatch() {
-  cancelDirectoryTreeHoverLeaveWatch();
-  window.addEventListener("pointermove", handleDirectoryTreeHoverLeaveMove);
-  directoryTreeHoverLeaveTimer = window.setTimeout(() => {
-    cancelDirectoryTreeHoverLeaveWatch();
-    collapseDirectoryTreeToRail();
-  }, FILE_READER_DIRECTORY_TREE_HOVER_LEAVE_GRACE_MS);
-}
-
-function canAutoCollapseDirectoryTree(): boolean {
-  if (!directoryTreeRoot.value) return false;
-  if (directoryOnly.value || directoryTreeFullscreen.value) return false;
-  // 收起要求左边有打开的文件：无文件在读时保持展开
-  if (!activeTab.value) return false;
-  if (activeDirectoryTreeResize.value) return false;
-  if (directoryTreeAsideHovering.value) return false;
-  if (contextMenuOpen.value || fileDragActive.value || selectionAction.value) return false;
-  // 正在过滤（输入框有字或焦点在里面）不收，避免打断找文件
-  if (directoryTreeFilter.value.trim()) return false;
-  const focused = typeof document === "undefined" ? null : document.activeElement;
-  if (focused && (focused === directoryTreeFilterInputRef.value || directoryTreeAsideRef.value?.contains(focused) || directoryTreeTopButtonsRef.value?.contains(focused))) return false;
-  return true;
-}
-
-/** 离开即收：指针离开侧边栏、正文滚动或焦点离开都走这里，条件不满足时保持展开 */
+/** 收起目录树：直接隐藏，不保留任何宽度。 */
 function collapseDirectoryTreeToRail() {
-  if (!canAutoCollapseDirectoryTree()) return;
-  directoryTreeAutoCollapsed.value = true;
+  if (!activeTab.value) return;
+  directoryTreeCollapsed.value = true;
 }
 
-/** 悬停即显：移回/点按/聚焦都走这里展开，保证桌面与触屏同一状态 */
+/** 展开目录树。 */
 function expandDirectoryTreeFromRail() {
-  directoryTreeAutoCollapsed.value = false;
-}
-
-function handleDirectoryTreeAsidePointerEnter() {
-  cancelDirectoryTreeHoverLeaveWatch();
-  directoryTreeAsideHovering.value = true;
-  if (directoryTreeAutoCollapsed.value) directoryTreeAutoCollapsed.value = false;
-}
-
-function handleDirectoryTreeKeepZonePointerEnter() {
-  cancelDirectoryTreeHoverLeaveWatch();
-  directoryTreeAsideHovering.value = true;
-  if (directoryTreeAutoCollapsed.value) directoryTreeAutoCollapsed.value = false;
-}
-
-/** 离开只启动带容差的看守，不立即收：触屏无悬停，走原立即收 */
-function handleDirectoryTreeAsidePointerLeave(event: PointerEvent) {
-  directoryTreeAsideHovering.value = false;
-  if (event.pointerType && event.pointerType !== "mouse" && event.pointerType !== "pen") {
-    collapseDirectoryTreeToRail();
-    return;
-  }
-  if (directoryTreeAutoCollapsed.value) return;
-  startDirectoryTreeHoverLeaveWatch();
-}
-
-function handleDirectoryTreeKeepZonePointerLeave(event: PointerEvent) {
-  directoryTreeAsideHovering.value = false;
-  if (event.pointerType && event.pointerType !== "mouse" && event.pointerType !== "pen") {
-    collapseDirectoryTreeToRail();
-    return;
-  }
-  if (directoryTreeAutoCollapsed.value) return;
-  startDirectoryTreeHoverLeaveWatch();
-}
-
-function handleDirectoryTreeAsideFocusIn() {
-  cancelDirectoryTreeHoverLeaveWatch();
-  directoryTreeAsideHovering.value = true;
-  if (directoryTreeAutoCollapsed.value) directoryTreeAutoCollapsed.value = false;
-}
-
-function handleDirectoryTreeAsideFocusOut(event: FocusEvent) {
-  const next = event.relatedTarget as Node | null;
-  if (next && (directoryTreeAsideRef.value?.contains(next) || directoryTreeTopButtonsRef.value?.contains(next))) return;
-  // 指针还停在侧栏上时不收：被点的按钮在执行期间变灰会把焦点强制丢回页面，
-  // 这种焦点丢失不代表用户离开，直接收会把包含该按钮的整条侧栏收掉（刷新即触发）。
-  // 真正的离开由 pointerleave 的看守路径负责。
-  if (directoryTreeAsideHovering.value) return;
-  directoryTreeAsideHovering.value = false;
-  collapseDirectoryTreeToRail();
-}
-
-function handleDirectoryTreeKeepZoneFocusIn() {
-  cancelDirectoryTreeHoverLeaveWatch();
-  directoryTreeAsideHovering.value = true;
-  if (directoryTreeAutoCollapsed.value) directoryTreeAutoCollapsed.value = false;
-}
-
-function handleDirectoryTreeKeepZoneFocusOut(event: FocusEvent) {
-  const next = event.relatedTarget as Node | null;
-  if (next && (directoryTreeTopButtonsRef.value?.contains(next) || directoryTreeAsideRef.value?.contains(next))) return;
-  // 同 Aside 版本：鼠标还在保持区内就说明用户没走，焦点丢失多半来自被点按钮变灰
-  if (directoryTreeAsideHovering.value) return;
-  directoryTreeAsideHovering.value = false;
-  collapseDirectoryTreeToRail();
+  directoryTreeCollapsed.value = false;
 }
 
 const hoverDirectoryTreeVisible = ref(false);
@@ -1236,8 +1074,8 @@ function backToProjectDirectory() {
 // Git 面板跟随目录树根；声明在 directoryTreeRoot 之后避免 TDZ
 const gitPanelWorkspacePath = computed(() => String(props.initialRootPath || directoryTreeRoot.value?.path || "").trim());
 
-const isFilesPanelOpen = computed(() => !!directoryRootPath.value && asideMode.value === "files");
-const isGitPanelOpen = computed(() => !!directoryRootPath.value && asideMode.value === "git");
+const isFilesPanelOpen = computed(() => !!directoryRootPath.value && asideMode.value === "files" && !directoryTreeRailCollapsed.value);
+const isGitPanelOpen = computed(() => !!directoryRootPath.value && asideMode.value === "git" && !directoryTreeRailCollapsed.value);
 
 const hoverDirectoryBridgeStyle = computed(() => {
   const style = hoverDirectoryTreeStyle.value;
@@ -1327,45 +1165,25 @@ const effectiveDirectoryTreeWidth = computed(() => {
   return clampDirectoryTreeWidth(directoryTreeWidth.value);
 });
 
-/** 竖条态：纯目录/占满态、有文件在读时才允许收起，其他形态各走自己的显隐 */
+/** 隐藏态：纯目录/占满态、有文件在读时才允许收起，其他形态各走自己的显隐 */
 const directoryTreeRailCollapsed = computed(() =>
-  directoryTreeAutoCollapsed.value
+  directoryTreeCollapsed.value
   && !!directoryTreeRoot.value
   && !directoryOnly.value
   && !directoryTreeFullscreen.value
   && !!activeTab.value,
 );
-/**
- * 里层内容态：跟着竖条态走，但收起时延迟 180ms 再换（宽度 200ms 动画先带着旧内容被裁剪，
- * 而不是文件列表瞬间闪掉；展开时立刻换，让全量内容随宽度长出来）。
- */
-const directoryTreeRailContent = ref<"rail" | "full">("full");
-let directoryTreeRailContentTimer: number | null = null;
-function cancelDirectoryTreeRailContentTimer() {
-  if (directoryTreeRailContentTimer !== null) {
-    window.clearTimeout(directoryTreeRailContentTimer);
-    directoryTreeRailContentTimer = null;
-  }
+
+/** 侧栏是否实际处于展开且可见状态，供外部窗口/会话持久化恢复。 */
+const isDirectoryTreeOpen = computed(() => !!directoryTreeRoot.value && !directoryTreeRailCollapsed.value);
+
+function setDirectoryTreeOpen(open: boolean) {
+  directoryTreeCollapsed.value = !open;
 }
-watch(directoryTreeRailCollapsed, (collapsed) => {
-  cancelDirectoryTreeRailContentTimer();
-  if (!collapsed) {
-    directoryTreeRailContent.value = "full";
-    return;
-  }
-  directoryTreeRailContentTimer = window.setTimeout(() => {
-    directoryTreeRailContentTimer = null;
-    // 仍是收起才换，中间又展开回来就不再闪
-    if (directoryTreeRailCollapsed.value) directoryTreeRailContent.value = "rail";
-  }, 180);
-}, { immediate: true });
 
 const directoryAsideStyle = computed(() => {
   if (directoryOnly.value || directoryTreeFullscreen.value) return undefined;
-  const width = directoryTreeRailCollapsed.value
-    ? FILE_READER_DIRECTORY_TREE_RAIL_WIDTH
-    : effectiveDirectoryTreeWidth.value;
-  return { width: `${width}px` };
+  return { width: `${effectiveDirectoryTreeWidth.value}px` };
 });
 
 const activePathSegments = computed(() => {
@@ -1428,7 +1246,7 @@ watch([() => props.sessionKey, () => props.initialRootPath], ([nextKey, nextRoot
 }, { immediate: true });
 
 watch(
-  [tabs, activePath, directoryRootPath, asideMode],
+  [tabs, activePath, directoryRootPath, asideMode, directoryTreeCollapsed],
   () => {
     persistFileReaderSession();
     scheduleFileReaderWatchTargetUpdate();
@@ -1446,12 +1264,6 @@ watch(activePath, (path) => {
 
 // 悬浮目录树加载了新目录后，也要把它纳入监听，才能收到它的变更事件
 watch(hoverDirectoryTreeNodes, () => scheduleFileReaderWatchTargetUpdate());
-
-// 无文件在读时保持展开；有文件且指针不在侧边栏上时收成竖条
-watch(() => activeTab.value, (tab) => {
-  if (!tab) expandDirectoryTreeFromRail();
-  else collapseDirectoryTreeToRail();
-});
 
 // ==================== Address Scroll ====================
 
@@ -1977,7 +1789,6 @@ function captureCurrentTextSelection() {
 function handleContentScroll() {
   closeSelectionAction();
   captureVisibleRangeContext();
-  collapseDirectoryTreeToRail();
 }
 
 function captureVisibleRangeContext() {
@@ -2108,6 +1919,8 @@ function persistFileReaderSession(key = props.sessionKey) {
     activePath: isPseudoTabPath(activePath.value) ? "" : normalizePath(activePath.value),
     directoryRootPath: normalizePath(directoryRootPath.value),
     directoryTreeWidth: effectiveDirectoryTreeWidth.value,
+    directoryTreeWidthVersion: 2,
+    directoryTreeOpen: isDirectoryTreeOpen.value,
     asideMode: asideMode.value,
   };
   window.localStorage.setItem(storageKey, JSON.stringify(state));
@@ -2126,7 +1939,7 @@ async function restoreFileReaderSession(key = props.sessionKey, fallbackRootPath
     resetVirtualCodeCaches();
     directoryRootPath.value = "";
     directoryTreeWidth.value = FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH;
-    expandDirectoryTreeFromRail();
+    directoryTreeCollapsed.value = true;
     clearDirectoryTreeFilter();
     directoryNodes.value = {};
     hoverDirectoryTreeNodes.value = {};
@@ -2147,12 +1960,17 @@ async function restoreFileReaderSession(key = props.sessionKey, fallbackRootPath
     if (state.asideMode === "files" || state.asideMode === "git") {
       asideMode.value = state.asideMode;
     }
+    directoryTreeCollapsed.value = state.directoryTreeOpen !== true;
 
     const restoredTabs = listSessionFilePaths(state);
     tabs.value = restoredTabs.map((path) => createRestoredTab(path));
     // 当前文件：与卡片墙同一口径，会话里存的是伪路径或已不在列表内时落到第一个
     activePath.value = sessionActiveFilePath(state);
-    setDirectoryTreeWidth(state.directoryTreeWidth || FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH);
+    const restoredDirectoryTreeWidth = state.directoryTreeWidthVersion !== 2
+      && state.directoryTreeWidth === LEGACY_FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH
+      ? FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH
+      : state.directoryTreeWidth;
+    setDirectoryTreeWidth(restoredDirectoryTreeWidth || FILE_READER_DIRECTORY_TREE_DEFAULT_WIDTH);
 
     const restoredDirectoryRoot = normalizePath(state.directoryRootPath || "");
 
@@ -3255,6 +3073,18 @@ async function toggleDirectoryTree() {
 
 async function toggleFilesPanel() {
   if (directoryTreeRoot.value && asideMode.value === "files") {
+    if (directoryTreeFullscreen.value) {
+      closeDirectoryTree();
+      return;
+    }
+    if (directoryTreeRailCollapsed.value) {
+      expandDirectoryTreeFromRail();
+      return;
+    }
+    if (activeTab.value) {
+      collapseDirectoryTreeToRail();
+      return;
+    }
     closeDirectoryTree();
     return;
   }
@@ -3307,6 +3137,18 @@ async function openGitPanel(tab?: "commits" | "stashes" | "branches") {
 
 async function toggleGitPanel() {
   if (directoryTreeRoot.value && asideMode.value === "git") {
+    if (directoryTreeFullscreen.value) {
+      closeDirectoryTree();
+      return;
+    }
+    if (directoryTreeRailCollapsed.value) {
+      expandDirectoryTreeFromRail();
+      return;
+    }
+    if (activeTab.value) {
+      collapseDirectoryTreeToRail();
+      return;
+    }
     closeDirectoryTree();
     return;
   }
@@ -3506,8 +3348,6 @@ onBeforeUnmount(() => {
   window.removeEventListener("pointerdown", handleGlobalPointerDown);
   window.removeEventListener("keydown", handleGlobalEscape);
   window.removeEventListener("keydown", handleFileReaderLineWrapShortcut);
-  cancelDirectoryTreeHoverLeaveWatch();
-  cancelDirectoryTreeRailContentTimer();
   stopDirectoryTreeResize();
   fileReaderLayoutResizeObserver?.disconnect();
   fileReaderLayoutResizeObserver = null;
@@ -3553,6 +3393,8 @@ defineExpose({
   directoryTreeRoot,
   directoryToggleTargetPath,
   gitPanelWorkspacePath,
+  isDirectoryTreeOpen,
+  setDirectoryTreeOpen,
   toggleFilesPanel,
   toggleGitPanel,
 });
@@ -3659,7 +3501,7 @@ defineExpose({
   overflow-x: auto;
 }
 .file-reader-code-virtual-scroller-shiki {
-  background: var(--color-base-100);
+  background: var(--color-base-200);
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
@@ -3712,10 +3554,10 @@ defineExpose({
   user-select: none;
 }
 .file-reader-code-virtual-gutter-raw {
-  background: color-mix(in srgb, var(--color-base-200) 60%, var(--color-base-100));
+  background: var(--color-base-200);
 }
 .file-reader-code-virtual-gutter-shiki {
-  background: color-mix(in srgb, var(--color-base-200) 60%, var(--color-base-100));
+  background: var(--color-base-200);
 }
 .file-reader-code-virtual-line-content {
   display: block;

@@ -103,7 +103,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import AppIcon from "../../features/shared/components/AppIcon.vue";
 import { useI18n } from "vue-i18n";
 import FileReaderPanel from "../../features/file-reader/components/FileReaderPanel.vue";
@@ -134,6 +134,7 @@ type FileReaderSessionState = {
   tabs?: string[];
   activePath?: string;
   directoryRootPath?: string;
+  directoryTreeOpen?: boolean;
 };
 
 const { applyTheme, currentTheme, restoreThemeFromStorage } = useAppTheme();
@@ -149,6 +150,7 @@ const { state: fileLinkMenuState, close: closeFileLinkMenu } = useFileLinkContex
   workspaceRoot: () => directoryFromPath(fileReaderPanelRef.value?.activePath || ""),
 });
 
+const sessionRestored = ref(false);
 let unlistenOpenPath: (() => void) | null = null;
 let unlistenThemeChanged: (() => void) | null = null;
 
@@ -205,6 +207,7 @@ function persistFileReaderSession() {
     tabs: uniqueTabs,
     activePath: normalizePath(panel.activePath),
     directoryRootPath: normalizePath(panel.directoryRootPath),
+    directoryTreeOpen: panel.isDirectoryTreeOpen,
   };
   localStorage.setItem(FILE_READER_SESSION_STORAGE_KEY, JSON.stringify(state));
 }
@@ -279,6 +282,7 @@ async function restoreFileReaderSession(loadActiveTab: boolean) {
   const restoredDirectoryRoot = normalizePath(state.directoryRootPath || "");
   if (restoredDirectoryRoot) {
     await panel.openDirectoryTree(restoredDirectoryRoot);
+    panel.setDirectoryTreeOpen(state.directoryTreeOpen === true);
   }
 }
 
@@ -327,6 +331,7 @@ onMounted(async () => {
   if (path) {
     void fileReaderPanelRef.value?.openPath(path);
   }
+  sessionRestored.value = true;
   try {
     unlistenOpenPath = onTransportNotification<{ path?: string }>("fileReader.openPath", (payload) => {
       void fileReaderPanelRef.value?.openPath(payload?.path || "");
@@ -342,4 +347,22 @@ onBeforeUnmount(() => {
   unlistenOpenPath?.();
   unlistenThemeChanged?.();
 });
+
+// 侧栏开合、目录或标签变化后立即保存，避免只靠关窗按钮才落盘。
+watch(
+  () => {
+    const panel = fileReaderPanelRef.value;
+    if (!sessionRestored.value || !panel) return "";
+    return JSON.stringify({
+      tabs: panel.tabs.map((tab) => normalizePath(tab.path)),
+      activePath: normalizePath(panel.activePath),
+      directoryRootPath: normalizePath(panel.directoryRootPath),
+      directoryTreeOpen: panel.isDirectoryTreeOpen,
+    });
+  },
+  (serialized) => {
+    if (serialized) persistFileReaderSession();
+  },
+  { flush: "post" },
+);
 </script>

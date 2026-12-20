@@ -1,6 +1,6 @@
 <template>
   <div
-    class="relative flex shrink-0 cursor-pointer select-none items-center gap-1 border-b border-base-300 bg-base-200/35 px-2 py-1"
+    class="relative flex shrink-0 cursor-pointer select-none items-center gap-1 border-b border-base-300 bg-base-200 px-2 py-1"
     @click="$emit('update:modelValue', !modelValue)"
   >
     <button
@@ -15,7 +15,7 @@
     <slot />
     <span class="flex-1"></span>
     <template v-if="!modelValue">
-      <div class="flex min-w-0 flex-wrap items-center gap-1" @click.stop>
+      <div class="flex min-w-0 flex-nowrap items-center gap-1" @click.stop>
         <slot name="actions" />
       </div>
     </template>
