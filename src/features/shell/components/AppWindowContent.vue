@@ -501,6 +501,7 @@ import ChatView from "../../chat/views/ChatView.vue";
 const ConfigView = defineAsyncComponent(() => import("../../config/views/ConfigView.vue"));
 import ConversationView from "../../chat/views/ConversationView.vue";
 import { resolveConversationDisplayTitle } from "../../chat/utils/conversation-title";
+import { conversationCanOwnTeamRoster } from "../../chat/utils/conversation-team-roster";
 import { conversationRuntimeBusy } from "../../chat/utils/conversation-item-display";
 import type { TerminalApprovalConversationItem } from "../composables/use-terminal-approval";
 import type { BranchGuardCheck } from "../../chat/composables/use-chat-branch-guard";
@@ -1170,17 +1171,6 @@ const currentOverviewItem = computed(() =>
     (item) => String(item.conversationId || "").trim() === String(props.currentChatConversationId || "").trim(),
   ) || null,
 );
-
-/** 与后端 conversation_meta_can_own_team_roster 同语义：chat 或远程私聊可拥有队伍名册；追问/delegate/群聊不。 */
-const conversationCanOwnTeamRoster = (item: any): boolean => {
-  if (!item) return false;
-  if (item.isDraft) return false;
-  if (String(item.parentConversationId || "").trim()) return false;
-  if (String(item.kind || "") === "remote_im_contact") {
-    return String(item.remoteContactType || "").trim().toLowerCase() === "private";
-  }
-  return String(item.conversationKind || "chat").trim() === "chat";
-};
 
 const teamManageVisible = computed(() => {
   const id = String(props.currentChatConversationId || "").trim();
