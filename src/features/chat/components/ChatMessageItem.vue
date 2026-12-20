@@ -6,7 +6,7 @@
     :data-active-turn-user="activeTurnUser ? 'true' : undefined"
     :class="[
       'pai-chat-message-row group/user-turn relative rounded-2xl transition-colors',
-      assistantBubbleBackgroundEnabled ? 'px-5' : 'px-8',
+      mobileView ? 'pai-chat-message-row-mobile' : (assistantBubbleBackgroundEnabled ? 'px-5' : 'px-8'),
       isOwnMessage(block) ? 'pai-chat-message-row-own' : 'pai-chat-message-row-other',
       isOwnMessage(block) && compactWithPrevious ? 'pai-message-continued' : '',
       selectionModeEnabled ? 'pai-chat-message-row-selectable' : '',
@@ -680,6 +680,8 @@ const props = defineProps<{
       只做 ① 的话，静态文件里工具行点开是空的。动它之前先看这两处：
       本组件 activityPanelOpen() 与模板里的 :force-tool-body。 */
   forceActivityExpanded?: boolean;
+  /** 手机端使用固定 8px 左右留白，与窗口宽度和气泡背景模式无关。 */
+  mobileView?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -2129,6 +2131,10 @@ function openAttachmentPath(path: string) {
 
 .pai-chat-message-row-selectable {
   padding-inline: 2rem;
+}
+
+.pai-chat-message-row.pai-chat-message-row-mobile {
+  padding-inline: 0.5rem;
 }
 
 .pai-message-selection-control {

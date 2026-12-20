@@ -224,7 +224,7 @@
             @change="handleDraftPersonaChange($event)"
             @update:title="handleDraftTitleChange($event)"
           />
-          <div ref="chatHistoryAnchor" class="pai-chat-history-flow flex min-w-0 shrink-0 flex-col">
+          <div ref="chatHistoryAnchor" class="pai-chat-history-flow flex min-w-0 shrink-0 flex-col" :class="mobileView ? 'pai-chat-history-flow-mobile' : ''">
             <Virtualizer
               v-if="scrollContainer"
               :data="turnContainers"
@@ -291,6 +291,7 @@
                       :expanded="expandedSystemNoticeIds.has(item.renderId)"
                       :markdown-is-dark="markdownIsDark"
                       :current-workspace-root-path="currentWorkspaceRootPath"
+                      :mobile-view="mobileView"
                       @toggle="toggleSystemNotice"
                       @open-image-preview="openChatMessageImagePreview"
                       @assistant-link-click="handleAssistantLinkClick"
@@ -308,6 +309,7 @@
                           :agent-name-map="agentNameMap"
                           :markdown-is-dark="markdownIsDark"
                           :playing-audio-id="playingAudioId" :active-turn-user="false"
+                          :mobile-view="mobileView"
                           :compact-with-previous="item.compactWithPrevious"
                           :can-regenerate="showConversationActions && canRegenerateBlock(item.block, item.blockIndex)"
                           :can-confirm-plan="canConfirmPlan(item.block)"
@@ -6189,6 +6191,10 @@ onBeforeUnmount(() => {
   font-size: 0.75rem;
   line-height: 1;
   user-select: none;
+}
+
+.pai-chat-history-flow-mobile .pai-chat-divider {
+  padding-inline: 0.5rem;
 }
 
 .pai-chat-divider::before,

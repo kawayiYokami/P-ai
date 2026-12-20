@@ -3,7 +3,7 @@
     :data-system-notice-id="noticeId"
     :class="[
       'pai-system-notice-row min-w-0 py-0.5',
-      assistantBubbleBackgroundEnabled ? 'px-5' : 'px-8',
+      mobileView ? 'pai-system-notice-row-mobile' : (assistantBubbleBackgroundEnabled ? 'px-5' : 'px-8'),
     ]"
   >
     <button
@@ -112,9 +112,11 @@ const props = withDefaults(defineProps<{
   expanded?: boolean;
   markdownIsDark: boolean;
   currentWorkspaceRootPath?: string;
+  mobileView?: boolean;
 }>(), {
   expanded: false,
   currentWorkspaceRootPath: "",
+  mobileView: false,
 });
 
 const emit = defineEmits<{
@@ -202,6 +204,10 @@ async function handleCopy(): Promise<void> {
 </script>
 
 <style scoped>
+.pai-system-notice-row.pai-system-notice-row-mobile {
+  padding-inline: 0.5rem;
+}
+
 .pai-system-notice-collapse {
   display: grid;
   grid-template-rows: 0fr;
