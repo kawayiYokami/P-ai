@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-19T15:57:00.897Z",
-  "latestVersion": "v1.1.7",
+  "generatedAt": "2026-12-20T01:25:56.459Z",
+  "latestVersion": "v1.1.8",
   "releases": [
+    {
+      "version": "v1.1.8",
+      "path": "docs/changelog/releases/v1.1.8.md",
+      "summary": "文件阅读器的目录侧栏默认收起且不占宽度，由顶部 Files 和 Git 按钮切换，展开后默认使用最小宽度，并记住每个会话与独立文档窗口的开关状态。"
+    },
     {
       "version": "v1.1.7",
       "path": "docs/changelog/releases/v1.1.7.md",
