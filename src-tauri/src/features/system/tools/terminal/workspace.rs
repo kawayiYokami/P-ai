@@ -279,21 +279,38 @@ fn terminal_paths_match(left: &Path, right: &Path) -> bool {
     normalize_terminal_path_for_compare(left) == normalize_terminal_path_for_compare(right)
 }
 
-fn legacy_default_shell_workspace_path() -> Option<PathBuf> {
-    ProjectDirs::from("ai", "easycall", "easy-call-ai").map(|dirs| {
-        dirs.config_dir()
-            .parent()
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| dirs.config_dir().to_path_buf())
-            .join("llm-workspace")
-    })
+fn legacy_default_shell_workspace_paths() -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for app_name in ["easy-call-ai", "p-ai"] {
+        let Some(dirs) = ProjectDirs::from("ai", "easycall", app_name) else {
+            continue;
+        };
+        let config_dir = dirs.config_dir().to_path_buf();
+        let candidates = [
+            config_dir.clone(),
+            config_dir
+                .parent()
+                .map(ToOwned::to_owned)
+                .unwrap_or_else(|| config_dir.clone()),
+        ];
+        for root in candidates {
+            let path = root.join("llm-workspace");
+            if !paths
+                .iter()
+                .any(|existing: &PathBuf| terminal_paths_match(existing, &path))
+            {
+                paths.push(path);
+            }
+        }
+    }
+    paths
 }
 
 fn ensure_default_shell_workspace_in_config(config: &mut AppConfig, state: &AppState) -> bool {
     let original_snapshot = serde_json::to_string(&config.shell_workspaces).unwrap_or_default();
     let default_path = terminal_path_for_user(&state.llm_workspace_path);
     let default_path_buf = PathBuf::from(&default_path);
-    let legacy_default_path = legacy_default_shell_workspace_path();
+    let legacy_default_paths = legacy_default_shell_workspace_paths();
     let mut prepared = Vec::<(ShellWorkspaceConfig, PathBuf)>::new();
     for raw in std::mem::take(&mut config.shell_workspaces) {
         let Some(candidate) = shell_workspace_resolve_path_candidate(state, &raw) else {
@@ -314,10 +331,9 @@ fn ensure_default_shell_workspace_in_config(config: &mut AppConfig, state: &AppS
     let recovery_system_index = explicit_system_index.and_then(|system_idx| {
         let (system_workspace, system_candidate) = &prepared[system_idx];
         let system_matches_default = terminal_paths_match(system_candidate, &default_path_buf)
-            || legacy_default_path
-                .as_deref()
-                .map(|path| terminal_paths_match(system_candidate, path))
-                .unwrap_or(false);
+            || legacy_default_paths
+                .iter()
+                .any(|path| terminal_paths_match(system_candidate, path));
         if !system_workspace.built_in || !system_matches_default {
             return None;
         }
@@ -339,10 +355,9 @@ fn ensure_default_shell_workspace_in_config(config: &mut AppConfig, state: &AppS
         .and_then(|idx| prepared.into_iter().nth(idx))
         .map(|(mut workspace, candidate)| {
             if workspace.built_in
-                && legacy_default_path
-                    .as_deref()
-                    .map(|legacy_path| terminal_paths_match(&candidate, legacy_path))
-                    .unwrap_or(false)
+                && legacy_default_paths
+                    .iter()
+                    .any(|legacy_path| terminal_paths_match(&candidate, legacy_path))
                 && !terminal_paths_match(&candidate, &default_path_buf)
             {
                 workspace.path = default_path.clone();
@@ -1658,7 +1673,9 @@ mod terminal_workspace_tests {
         let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
         std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
         let state = build_test_state(llm_workspace_path.clone());
-        let legacy_workspace_path = legacy_default_shell_workspace_path()
+        let legacy_workspace_path = legacy_default_shell_workspace_paths()
+            .into_iter()
+            .next()
             .expect("legacy default workspace path");
         let mut config = AppConfig::default();
         config.shell_workspaces = vec![ShellWorkspaceConfig {
@@ -1680,6 +1697,43 @@ mod terminal_workspace_tests {
         );
         assert!(config.shell_workspaces[0].built_in);
         assert!(changed);
+
+        let _ = std::fs::remove_dir_all(temp_root);
+    }
+
+    #[test]
+    fn ensure_default_shell_workspace_migrates_all_standard_builtin_paths() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "easy-call-ai-terminal-workspace-test-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let llm_workspace_path = temp_root.join("p-ai").join("llm-workspace");
+        std::fs::create_dir_all(&llm_workspace_path).expect("create llm workspace");
+        let state = build_test_state(llm_workspace_path.clone());
+        let standard_paths = legacy_default_shell_workspace_paths();
+        assert!(!standard_paths.is_empty());
+
+        for standard_path in standard_paths {
+            let mut config = AppConfig::default();
+            config.shell_workspaces = vec![ShellWorkspaceConfig {
+                id: "system-workspace".to_string(),
+                name: "派蒙的家".to_string(),
+                path: standard_path.to_string_lossy().to_string(),
+                level: SHELL_WORKSPACE_LEVEL_SYSTEM.to_string(),
+                access: SHELL_WORKSPACE_ACCESS_FULL_ACCESS.to_string(),
+                built_in: true,
+            }];
+
+            let changed = ensure_default_shell_workspace_in_config(&mut config, &state);
+
+            assert_eq!(
+                config.shell_workspaces[0].path,
+                terminal_path_for_user(&llm_workspace_path),
+                "标准默认路径 {} 应迁移到当前数据目录",
+                standard_path.display()
+            );
+            assert!(changed);
+        }
 
         let _ = std::fs::remove_dir_all(temp_root);
     }
