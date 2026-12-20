@@ -542,11 +542,12 @@
     },
     "welcome": {
       "autoInstall": "一鍵安裝",
-      "notInstalled": "未安裝",
+      "openDownloadPage": "開啟下載頁",
+      "downloadPageOpened": "已開啟官方下載頁，依頁面說明安裝即可。",
+      "notInstalled": "暫未安裝",
       "notSet": "未設置",
       "installing": "安裝中...",
       "installSuccess": "安裝完成，已重新偵測。",
-      "installFailedFallback": "自動安裝失敗，已開啟官方下載頁：{err}",
       "trail": {
         "title": "足跡",
         "viewToday": "今天",
@@ -616,6 +617,36 @@
       "startExpertSetup": "前往配置",
       "quickSetupBadgeNovice": "小白極簡",
       "quickSetupDescNovice": "初次上手或僅需單一常用供應商？一鍵填寫 Key 快速起步，隨時可前往完整設定。"
+    },
+    "envNotice": {
+      "title": "環境檢查",
+      "rescan": "重新檢查",
+      "checkedJustNow": "剛剛檢查",
+      "notInstalled": "未安裝",
+      "summary": "{count} 項可選依賴未安裝，不影響聊天等基礎功能",
+      "items": {
+        "git": {
+          "label": "Git Bash",
+          "hint": "終端命令",
+          "action": "安裝 Git"
+        },
+        "node": {
+          "label": "Node.js",
+          "hint": "MCP 工具",
+          "action": "安裝"
+        },
+        "rg": {
+          "label": "ripgrep",
+          "hint": "搜尋加速",
+          "action": "安裝"
+        },
+        "python": {
+          "label": "Python",
+          "hint": "程式碼執行",
+          "action": "選擇路徑",
+          "dialogTitle": "選擇 Python 可執行檔"
+        }
+      }
     },
     "imageGeneration": {
       "title": "獨立圖像生成",
@@ -1084,13 +1115,13 @@
       "pythonExecutorTitle": "Python 執行器",
       "pythonExecutorPlaceholder": "自動探測（留空）",
       "pythonExecutorDetectedPlaceholder": "自動探測：{path}",
-      "pythonExecutorHint": "留空就用自動探測到的 Python（只探測一次並記住，之後不再重複探測）；也可填入 python.exe 的完整路徑（需 Python 3.10+），修改後會校驗一次，不可用將拒絕儲存。",
+      "pythonExecutorHint": "留空就用自動探測到的 Python（只探測一次並記住，之後不再重複探測）；也可填入 python.exe 的完整路徑（需 Python 3.10+），修改後會校驗一次，暫時找不到可以先留空，讓 PAI 自動探測。",
       "assistantSpaceDirTitle": "助理空間目錄",
       "assistantSpaceDirEmpty": "未設定",
       "assistantSpaceDirModify": "修改目錄",
       "assistantSpaceDirSaveFailed": "目錄已遷移，但設定儲存失敗，請重試儲存。",
-      "gitRequiredHint": "檢測到未安裝可用終端。請先安裝 Git，並使用 Git Bash。",
-      "installGit": "安装 Git（Git Bash）",
+      "gitRequiredHint": "未找到 Git Bash。執行終端命令時會用到它；沒安裝不影響聊天和其他功能，需要時再裝即可。",
+      "installGit": "安裝 Git",
       "visionApi": "多模態分析模型（可選）",
       "visionApiHint": "給 `read_media` 綁定專用的多模態分析模型，可用於圖片、音訊、影片理解；選擇不設定時不會向模型提供 read_media 工具。",
       "toolReviewApi": "快速模型",

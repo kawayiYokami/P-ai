@@ -64,6 +64,9 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       entry("config-cards", "ConfigCards", "配置卡片", "config/components/ConfigCardsGalleryDemo.vue", () =>
         import("../config/components/ConfigCardsGalleryDemo.vue"),
       ),
+      entry("env-notice-bar", "EnvNoticeBar", "环境提示条", "config/components/EnvNoticeBarDemo.vue", () =>
+        import("../config/components/EnvNoticeBarDemo.vue"),
+      ),
       entry("quick-model-card", "QuickModelCard", "模型不可用卡", "config/components/QuickModelUnavailableCardDemo.vue", () =>
         import("../config/components/QuickModelUnavailableCardDemo.vue"),
       ),

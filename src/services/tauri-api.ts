@@ -3054,6 +3054,8 @@ function bridgeUrlFromCurrentLocation(): string {
 
 function ensureWebBridgeConfig(): WebBridgeConfig | null {
   if (typeof window === "undefined") return null;
+  // 组件库是纯展示页，不接真实后端；开发代理存在时也不能去连 /chat 触发远程访问密码。
+  if (window.location?.pathname?.endsWith("/demo.html")) return null;
   ensureTransportHostMessageListener();
   if (webBridgeConfig) return webBridgeConfig;
   const globals = window as WebBridgeGlobals;

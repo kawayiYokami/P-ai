@@ -1,4 +1,13 @@
 <template>
+  <div class="grid gap-4">
+  <EnvNoticeBar
+    :items="envNoticeItems"
+    :installing-key="envInstallingKey"
+    :scanning="envScanning"
+    :last-checked-text="envLastCheckedText"
+    @rescan="refreshEnvNotices"
+    @install="onEnvNoticeInstall"
+  />
   <ConfigTemplate :model-value="templateValues" :groups="templateGroups">
     <template #row-vision-api>
       <ConfigRowField
@@ -146,12 +155,6 @@
             {{ item.label }}
           </option>
         </select>
-        <div v-if="showGitInstallHintInWorkspace" class="text-xs bg-warning/10 text-base-content rounded px-2 py-1 flex items-center gap-2">
-          <span>{{ t("config.chatSettings.gitRequiredHint") }}</span>
-          <button class="btn btn-md bg-base-100" @click="openGitDownloadLink">
-            {{ t("config.chatSettings.installGit") }}
-          </button>
-        </div>
       </div>
     </template>
 
@@ -217,6 +220,7 @@
     </template>
 
   </ConfigTemplate>
+  </div>
   <dialog ref="migrateWorkspaceDialog" class="modal">
     <div class="modal-box max-w-lg p-4">
       <h3 class="text-sm font-semibold">{{ t("config.tools.migrateWorkspaceTitle") }}</h3>
@@ -276,6 +280,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
+import EnvNoticeBar, { type EnvNoticeBarItem } from "../../components/EnvNoticeBar.vue";
 import ApiConfigPicker from "../../components/ApiConfigPicker.vue";
 import ConfigRowField from "../../components/ConfigRowField.vue";
 import ConfigValueSelect from "../../components/ConfigValueSelect.vue";
@@ -283,12 +288,16 @@ import PaiDirectoryPicker from "../../../shared/components/PaiDirectoryPicker.vu
 import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, ToolLoadStatus } from "../../../../types/app";
 import {
   canUseTransportAutostart,
+  canUseTransportHostRuntimeCheck,
   getTransportAutostartEnabled,
   getTransportCapabilities,
+  getTransportHostRuntimePrerequisites,
+  installTransportHostRuntimePrerequisite,
   invokeTauri,
   migrateTransportShellWorkspaceDirectory,
   onTransportNotification,
   openTransportExternalUrl,
+  openTransportFileDialog,
   setTransportAutostartEnabled,
 } from "../../../../services/tauri-api";
 import { toErrorMessage } from "../../../../utils/error";
@@ -327,7 +336,11 @@ const templateValues = {};
 const terminalShellOptionsLoading = ref(false);
 const terminalShellOptions = ref<TerminalShellCandidate[]>([]);
 const GIT_DOWNLOAD_URL = "https://git-scm.com/downloads";
-const isWindowsHost = typeof navigator !== "undefined" && /windows/i.test(String(navigator.userAgent || ""));
+const NODE_DOWNLOAD_URL = "https://nodejs.org/en/download";
+const RG_DOWNLOAD_URL = "https://github.com/BurntSushi/ripgrep/releases";
+const hostUserAgent = typeof navigator !== "undefined" ? String(navigator.userAgent || "") : "";
+const isWindowsHost = /windows/i.test(hostUserAgent);
+const isMacHost = /macintosh|mac os x/i.test(hostUserAgent);
 const terminalShellKindValue = computed(() => String(props.config.terminalShellKind || "auto"));
 
 // ========== 助理空间目录（shellWorkspaces system 级条目） ==========
@@ -625,23 +638,121 @@ async function onDesktopOperateChange(event: Event) {
   }
 }
 
-function toolStatusById(id: string): ToolLoadStatus | undefined {
-  return props.toolStatuses.find((s) => s.id === id);
+// ========== 环境提示条（常用设置页顶部汇总） ==========
+
+type HostRuntimePrerequisites = {
+  gitInstalled?: boolean;
+  nodeInstalled?: boolean;
+  rgInstalled?: boolean;
+};
+
+const hostRuntimePrerequisites = ref<HostRuntimePrerequisites>({});
+const envScanning = ref(false);
+const envInstallingKey = ref<string | null>(null);
+const envLastCheckedText = ref("");
+const canCheckHostEnvironment = canUseTransportHostRuntimeCheck();
+
+const envNoticeItems = computed<EnvNoticeBarItem[]>(() => {
+  if (!canCheckHostEnvironment) return [];
+  const prereq = hostRuntimePrerequisites.value;
+  const pythonReady = Boolean(
+    String(props.config.pythonExecutorPath || "").trim() || detectedPythonExecutorPath.value.trim(),
+  );
+  return [
+    {
+      key: "git",
+      label: t("config.envNotice.items.git.label"),
+      hint: t("config.envNotice.items.git.hint"),
+      action: t("config.envNotice.items.git.action"),
+      installed: prereq.gitInstalled !== false,
+    },
+    {
+      key: "node",
+      label: t("config.envNotice.items.node.label"),
+      hint: t("config.envNotice.items.node.hint"),
+      action: t("config.envNotice.items.node.action"),
+      installed: prereq.nodeInstalled !== false,
+    },
+    {
+      key: "rg",
+      label: t("config.envNotice.items.rg.label"),
+      hint: t("config.envNotice.items.rg.hint"),
+      action: t("config.envNotice.items.rg.action"),
+      installed: prereq.rgInstalled !== false,
+    },
+    {
+      key: "python",
+      label: t("config.envNotice.items.python.label"),
+      hint: t("config.envNotice.items.python.hint"),
+      action: t("config.envNotice.items.python.action"),
+      installed: pythonReady,
+    },
+  ];
+});
+
+async function refreshEnvNotices() {
+  if (!canCheckHostEnvironment || envScanning.value) return;
+  envScanning.value = true;
+  try {
+    const [prereq] = await Promise.all([
+      getTransportHostRuntimePrerequisites<HostRuntimePrerequisites>().catch(() => null),
+      loadPythonExecutorDetectedPath(),
+    ]);
+    hostRuntimePrerequisites.value = prereq ?? {};
+    envLastCheckedText.value = t("config.envNotice.checkedJustNow");
+  } finally {
+    envScanning.value = false;
+  }
 }
 
-const showGitInstallHintInWorkspace = computed(
-  () => isWindowsHost && toolStatusById("exec")?.status === "unavailable",
-);
+function envDownloadUrl(kind: string): string {
+  if (kind === "git") return GIT_DOWNLOAD_URL;
+  if (kind === "node") return NODE_DOWNLOAD_URL;
+  return RG_DOWNLOAD_URL;
+}
 
-function openGitDownloadLink() {
-  void openTransportExternalUrl(GIT_DOWNLOAD_URL);
+async function choosePythonExecutorPath() {
+  const selected = await openTransportFileDialog({
+    multiple: false,
+    directory: false,
+    title: t("config.envNotice.items.python.dialogTitle"),
+  });
+  const path = typeof selected === "string" ? selected.trim() : "";
+  if (path) {
+    props.config.pythonExecutorPath = path;
+    envLastCheckedText.value = t("config.envNotice.checkedJustNow");
+  }
+}
+
+async function onEnvNoticeInstall(kind: string) {
+  if (envInstallingKey.value) return;
+  if (kind === "python") {
+    await choosePythonExecutorPath();
+    return;
+  }
+  const fallbackUrl = envDownloadUrl(kind);
+  if (!isWindowsHost && !isMacHost) {
+    void openTransportExternalUrl(fallbackUrl);
+    return;
+  }
+  envInstallingKey.value = kind;
+  try {
+    await installTransportHostRuntimePrerequisite(kind);
+    await refreshEnvNotices();
+  } catch (error) {
+    // 安装链路不可用时安静降级到官方下载页，不向用户显示失败文案。
+    console.warn("[env-notice] 自动安装未完成，打开官方下载页", error);
+    void openTransportExternalUrl(fallbackUrl);
+  } finally {
+    envInstallingKey.value = null;
+  }
 }
 
 onMounted(() => {
   void loadTerminalShellCandidates();
   void loadAutostart();
   void loadMemoryProviderBindings();
-  void loadPythonExecutorDetectedPath();
+  void refreshEnvNotices();
 });
 const templateGroups = computed<ConfigTemplateGroup[]>(() => [
   {

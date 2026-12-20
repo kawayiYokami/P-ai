@@ -457,6 +457,34 @@ fn command_exists_in_path(name: &str) -> bool {
             }
         }
     }
+    #[cfg(target_os = "macos")]
+    {
+        // GUI 应用从 Finder 启动时 PATH 往往不含 Homebrew 目录；刚用 brew 装好的工具
+        // 必须在这里也能被认出来，否则用户点完安装还会看到「未安装」。
+        for dir in ["/opt/homebrew/bin", "/usr/local/bin"] {
+            for candidate in &candidates {
+                if Path::new(dir).join(candidate).is_file() {
+                    return true;
+                }
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        // winget 安装后写入 WinGet Links，但当前进程的 PATH 不会立刻刷新；
+        // 直接查这个目录，避免安装成功后仍被判定为未安装。
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            let links_dir = PathBuf::from(local_app_data)
+                .join("Microsoft")
+                .join("WinGet")
+                .join("Links");
+            for candidate in &candidates {
+                if links_dir.join(candidate).is_file() {
+                    return true;
+                }
+            }
+        }
+    }
     false
 }
 
@@ -520,6 +548,86 @@ async fn get_host_runtime_prerequisites() -> HostRuntimePrerequisites {
         node_installed: false,
         rg_installed: false,
     })
+}
+
+#[cfg(target_os = "macos")]
+fn brew_formula_for_host_runtime(kind: &str) -> Result<&'static str, String> {
+    match kind.trim().to_ascii_lowercase().as_str() {
+        "git" => Ok("git"),
+        "node" => Ok("node"),
+        "rg" | "ripgrep" => Ok("ripgrep"),
+        other => Err(format!("不支持的运行时依赖：{other}")),
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn run_brew_host_runtime_install(kind: &str) -> Result<(), String> {
+    let formula = brew_formula_for_host_runtime(kind)?;
+    let brew = [
+        "/opt/homebrew/bin/brew",
+        "/usr/local/bin/brew",
+        "brew",
+    ]
+    .into_iter()
+    .find(|candidate| *candidate == "brew" || Path::new(candidate).is_file())
+    .ok_or_else(|| "未找到 Homebrew".to_string())?;
+    // 从 Finder 启动的 GUI 进程 PATH 往往缺少 Homebrew 目录，brew 自己调用的
+    // 子工具也会找不到；显式把两个常见前缀补到 PATH 前面。
+    let mut path_dirs = vec![
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+    ];
+    if let Some(current) = std::env::var_os("PATH") {
+        path_dirs.extend(std::env::split_paths(&current));
+    }
+    let brew_path = std::env::join_paths(path_dirs)
+        .map_err(|err| format!("准备 brew 环境失败：{err}"))?;
+    let output = std::process::Command::new(brew)
+        .args(["install", formula])
+        .env("PATH", brew_path)
+        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+        .env("HOMEBREW_NO_INSTALL_CLEANUP", "1")
+        .env("HOMEBREW_NO_ENV_HINTS", "1")
+        .output()
+        .map_err(|err| format!("启动 brew 失败：{err}"))?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let tail: String = stderr.chars().rev().take(300).collect::<String>().chars().rev().collect();
+        Err(format!(
+            "brew 安装退出码：{}，{}",
+            output.status.code().map_or_else(|| "未知".to_string(), |code| code.to_string()),
+            tail.trim()
+        ))
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn install_host_runtime_prerequisite_sync(
+    kind: String,
+) -> Result<HostRuntimePrerequisiteInstallResult, String> {
+    let normalized = kind.trim().to_ascii_lowercase();
+    if host_runtime_prerequisite_installed(&normalized)? {
+        return Ok(HostRuntimePrerequisiteInstallResult {
+            kind: normalized,
+            installed: true,
+            message: "已经检测到依赖，无需安装。".to_string(),
+        });
+    }
+    if !command_exists_in_path("brew") {
+        return Err("未找到 Homebrew".to_string());
+    }
+    run_brew_host_runtime_install(&normalized)?;
+    if host_runtime_prerequisite_installed(&normalized)? {
+        Ok(HostRuntimePrerequisiteInstallResult {
+            kind: normalized,
+            installed: true,
+            message: "安装完成。".to_string(),
+        })
+    } else {
+        Err("安装完成后暂未检测到依赖".to_string())
+    }
 }
 
 #[cfg(target_os = "windows")]
@@ -628,14 +736,14 @@ fn install_host_runtime_prerequisite_sync(
 async fn install_host_runtime_prerequisite(
     kind: String,
 ) -> Result<HostRuntimePrerequisiteInstallResult, String> {
-    #[cfg(target_os = "windows")]
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
     {
         tauri::async_runtime::spawn_blocking(move || install_host_runtime_prerequisite_sync(kind))
             .await
             .map_err(|err| format!("安装任务执行失败：{err}"))?
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         let normalized = kind.trim().to_ascii_lowercase();
         Err(format!(

@@ -104,11 +104,14 @@
               <span class="text-sm font-medium">{{ dep.label }}</span>
               <span class="text-xs opacity-60">{{ dep.hint }}</span>
             </div>
-            <span class="badge badge-error gap-1 font-medium">
+            <span class="badge badge-ghost gap-1 font-medium">
               {{ t("config.welcome.notInstalled") }}
             </span>
             <div class="flex-1" />
-            <span v-if="runtimeInstallStatusError[dep.kind]" class="text-xs text-error max-w-56 text-right">
+            <span
+              v-if="runtimeInstallStatus[dep.kind]"
+              class="text-xs max-w-56 text-right text-base-content/60"
+            >
               {{ runtimeInstallStatus[dep.kind] }}
             </span>
             <button
@@ -117,7 +120,7 @@
               :disabled="installingPrerequisite !== null"
               @click="installPrerequisite(dep.kind)"
             >
-              {{ installingPrerequisite === dep.kind ? t("config.welcome.installing") : t("config.welcome.autoInstall") }}
+              {{ installingPrerequisite === dep.kind ? t("config.welcome.installing") : runtimeDepActionLabel }}
             </button>
           </div>
         </div>
@@ -142,7 +145,6 @@ import {
   invokeTauri,
   openTransportExternalUrl,
 } from "../../../../services/tauri-api";
-import { toErrorMessage } from "../../../../utils/error";
 import type { ConfigTab } from "../../types/config-tab";
 import appIconUrl from "../../../../../src-tauri/icons/128x128.png";
 type HostRuntimePrerequisiteKind = "git" | "node" | "rg";
@@ -181,7 +183,6 @@ const RG_DOWNLOAD_URL = "https://github.com/BurntSushi/ripgrep/releases";
 const hostRuntimePrerequisites = ref<HostRuntimePrerequisites>({});
 const installingPrerequisite = ref<HostRuntimePrerequisiteKind | null>(null);
 const runtimeInstallStatus = ref<Record<string, string>>({});
-const runtimeInstallStatusError = ref<Record<string, boolean>>({});
 const appVersion = ref("");
 
 function findModel(apiConfigs: ApiConfigItem[], apiConfigId: string | undefined | null) {
@@ -226,27 +227,42 @@ const runtimeDeps = computed<MissingDep[]>(() => {
   ];
 });
 
+// Windows 走 winget，macOS 走 Homebrew；其他平台没有系统级自动安装链路，直接给官方下载页入口。
+const hostUserAgent = typeof navigator !== "undefined" ? String(navigator.userAgent || "") : "";
+const isWindowsHost = /windows/i.test(hostUserAgent);
+const isMacHost = /macintosh|mac os x/i.test(hostUserAgent);
+const runtimeInstallSupported = isWindowsHost || isMacHost;
+const runtimeDepActionLabel = computed(() =>
+  runtimeInstallSupported ? t("config.welcome.autoInstall") : t("config.welcome.openDownloadPage"),
+);
+
 const quickModel = computed(() => findModel(props.config.apiConfigs || [], props.config.toolReviewApiConfigId));
 const hasConfiguredProviders = computed(() => (props.config.apiProviders || []).length > 0);
 // 专家模型已改为隐形兜底，不再作为「能不能开始用」的判据：只要有一个可用的聊天文本模型就算配好了。
 const hasConfiguredModels = computed(() => Boolean(quickModel.value) || (props.config.apiConfigs || []).some((item) => Boolean(item.enableText)));
 
+function runtimeDepDownloadUrl(kind: HostRuntimePrerequisiteKind): string {
+  return kind === "git" ? GIT_DOWNLOAD_URL : kind === "node" ? NODE_DOWNLOAD_URL : RG_DOWNLOAD_URL;
+}
+
 async function installPrerequisite(kind: HostRuntimePrerequisiteKind) {
   if (installingPrerequisite.value) return;
+  const fallbackUrl = runtimeDepDownloadUrl(kind);
+  if (!runtimeInstallSupported) {
+    runtimeInstallStatus.value[kind] = t("config.welcome.downloadPageOpened");
+    void openTransportExternalUrl(fallbackUrl);
+    return;
+  }
   installingPrerequisite.value = kind;
   runtimeInstallStatus.value[kind] = t("config.welcome.installing");
-  runtimeInstallStatusError.value[kind] = false;
   try {
     const result = await installTransportHostRuntimePrerequisite<HostRuntimePrerequisiteInstallResult>(kind);
     runtimeInstallStatus.value[kind] = result.message || t("config.welcome.installSuccess");
-    runtimeInstallStatusError.value[kind] = false;
     await loadHostRuntimeState();
   } catch (error) {
-    const err = toErrorMessage(error);
-    runtimeInstallStatus.value[kind] = t("config.welcome.installFailedFallback", { err });
-    runtimeInstallStatusError.value[kind] = true;
-    // kind 当前只会是 rg；git/node 分支保留，与上方常量配套，供后续 UI 复用
-    const fallbackUrl = kind === "git" ? GIT_DOWNLOAD_URL : kind === "node" ? NODE_DOWNLOAD_URL : RG_DOWNLOAD_URL;
+    // 安装链路不可用（例如未装 Homebrew / winget）时不向用户展示失败，安静降级到官方下载页。
+    console.warn("[runtime-deps] 自动安装未完成，已切换到下载页", error);
+    runtimeInstallStatus.value[kind] = t("config.welcome.downloadPageOpened");
     void openTransportExternalUrl(fallbackUrl);
   } finally {
     installingPrerequisite.value = null;

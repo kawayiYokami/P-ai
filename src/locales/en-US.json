@@ -542,11 +542,12 @@
     },
     "welcome": {
       "autoInstall": "Install automatically",
-      "notInstalled": "not installed",
+      "openDownloadPage": "Open download page",
+      "downloadPageOpened": "Opened the official download page. Follow the instructions there to install.",
+      "notInstalled": "Not installed",
       "notSet": "not set",
       "installing": "Installing...",
       "installSuccess": "Installed and checked again.",
-      "installFailedFallback": "Automatic install failed. The official download page was opened: {err}",
       "trail": {
         "title": "Usage",
         "viewToday": "Today",
@@ -616,6 +617,36 @@
       "startExpertSetup": "Configure Providers",
       "quickSetupBadgeNovice": "Novice Simple",
       "quickSetupDescNovice": "First time or only need a single key? Set up quickly with defaults, switch to Full Settings anytime."
+    },
+    "envNotice": {
+      "title": "Environment check",
+      "rescan": "Check again",
+      "checkedJustNow": "Just checked",
+      "notInstalled": "Not installed",
+      "summary": "{count} optional dependencies are not installed; chat and other basic features still work.",
+      "items": {
+        "git": {
+          "label": "Git Bash",
+          "hint": "Terminal commands",
+          "action": "Install Git"
+        },
+        "node": {
+          "label": "Node.js",
+          "hint": "MCP tools",
+          "action": "Install"
+        },
+        "rg": {
+          "label": "ripgrep",
+          "hint": "Faster search",
+          "action": "Install"
+        },
+        "python": {
+          "label": "Python",
+          "hint": "Code execution",
+          "action": "Choose path",
+          "dialogTitle": "Choose Python executable"
+        }
+      }
     },
     "imageGeneration": {
       "title": "Independent image generation",
@@ -1084,13 +1115,13 @@
       "pythonExecutorTitle": "Python Executor",
       "pythonExecutorPlaceholder": "Auto-detect (leave empty)",
       "pythonExecutorDetectedPlaceholder": "Auto-detected: {path}",
-      "pythonExecutorHint": "Leave empty to use the auto-detected Python (detected once and remembered, never probed again); or enter the full path to python.exe (Python 3.10+ required). A changed path is validated once; an unusable path rejects the save.",
+      "pythonExecutorHint": "Leave empty to use the auto-detected Python (detected once and remembered, never probed again); or enter the full path to python.exe (Python 3.10+ required). A changed path is validated once; if it is not found yet, leave it empty and let PAI auto-detect.",
       "assistantSpaceDirTitle": "Assistant Space Directory",
       "assistantSpaceDirEmpty": "Not set",
       "assistantSpaceDirModify": "Change Directory",
       "assistantSpaceDirSaveFailed": "The directory was migrated, but saving the configuration failed. Please retry saving.",
-      "gitRequiredHint": "No supported shell was detected. Install Git first and use Git Bash.",
-      "installGit": "Install Git (Git Bash)",
+      "gitRequiredHint": "Git Bash was not found. Terminal commands use it; chat and other features work without it—install it when you need terminal commands.",
+      "installGit": "Install Git",
       "visionApi": "Multimodal Analysis Model (Optional)",
       "visionApiHint": "Bind a dedicated multimodal model for `read_media` to analyze images, audio, and video. When set to none, the read_media tool is not offered to the model.",
       "toolReviewApi": "Fast Model",

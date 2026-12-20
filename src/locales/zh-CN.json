@@ -542,11 +542,12 @@
     },
     "welcome": {
       "autoInstall": "一键安装",
-      "notInstalled": "未安装",
+      "openDownloadPage": "打开下载页",
+      "downloadPageOpened": "已打开官方下载页，按页面说明安装即可。",
+      "notInstalled": "暂未安装",
       "notSet": "未设置",
       "installing": "安装中...",
       "installSuccess": "安装完成，已重新检测。",
-      "installFailedFallback": "自动安装失败，已打开官方下载页：{err}",
       "trail": {
         "title": "足迹",
         "viewToday": "今天",
@@ -616,6 +617,36 @@
       "startExpertSetup": "前往配置",
       "quickSetupBadgeNovice": "小白极简",
       "quickSetupDescNovice": "初次上手或仅需单个常用供应商？一键填写 Key 快速起步，随时可前往完整设置。"
+    },
+    "envNotice": {
+      "title": "环境检查",
+      "rescan": "重新检查",
+      "checkedJustNow": "刚刚检查",
+      "notInstalled": "未安装",
+      "summary": "{count} 项可选依赖未安装，不影响聊天等基础功能",
+      "items": {
+        "git": {
+          "label": "Git Bash",
+          "hint": "终端命令",
+          "action": "安装 Git"
+        },
+        "node": {
+          "label": "Node.js",
+          "hint": "MCP 工具",
+          "action": "安装"
+        },
+        "rg": {
+          "label": "ripgrep",
+          "hint": "搜索加速",
+          "action": "安装"
+        },
+        "python": {
+          "label": "Python",
+          "hint": "代码执行",
+          "action": "选择路径",
+          "dialogTitle": "选择 Python 可执行文件"
+        }
+      }
     },
     "imageGeneration": {
       "title": "图像生成",
@@ -1084,13 +1115,13 @@
       "pythonExecutorTitle": "Python 执行器",
       "pythonExecutorPlaceholder": "自动探测（留空）",
       "pythonExecutorDetectedPlaceholder": "自动探测：{path}",
-      "pythonExecutorHint": "留空就用自动探测到的 Python（只探测一次并记住，之后不再重复探测）；也可填写 python.exe 的完整路径（需 Python 3.10+），修改后会校验一次，不可用将拒绝保存。",
+      "pythonExecutorHint": "留空就用自动探测到的 Python（只探测一次并记住，之后不再重复探测）；也可填写 python.exe 的完整路径（需 Python 3.10+），修改后会校验一次，暂时找不到可以先留空，让 PAI 自动探测。",
       "assistantSpaceDirTitle": "助理空间目录",
       "assistantSpaceDirEmpty": "未设置",
       "assistantSpaceDirModify": "修改目录",
       "assistantSpaceDirSaveFailed": "目录已迁移，但配置保存失败，请重试保存。",
-      "gitRequiredHint": "检测到未安装可用终端。请先安装 Git，并使用 Git Bash。",
-      "installGit": "安装 Git（Git Bash）",
+      "gitRequiredHint": "未找到 Git Bash。运行终端命令时会用到它；没安装不影响聊天和其他功能，需要时再装即可。",
+      "installGit": "安装 Git",
       "visionApi": "多模态分析模型（可选）",
       "visionApiHint": "给 `read_media` 绑定专用的多模态分析模型；可用于图片、音频、视频理解；选择不配置时不会向模型提供 read_media 工具。",
       "toolReviewApi": "快速模型",
