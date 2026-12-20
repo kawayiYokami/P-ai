@@ -1645,10 +1645,10 @@ fn team_member_number_roles(
 /// 分两支写：有名单时点明「上面的名字既能直接委托、也能招成队员」；
 /// 一个都不剩时只剩「用 config 工具新建人格」这一条路，不能还叫它去看上面。
 ///
-/// 名单分三组下发：智能体只能招成队友，子智能体只能当委托对象，外部智能体两样都行。
+/// 名单分三组下发：智能体只能招成队友，子智能体只能当委托对象，外部智能体只能招成队友。
 /// 内置两组按名字认，外部智能体要按 `delegate.targetAgent` 的 id 认，所以外部那组带 id。
 fn empty_roster_hint(teammate_entries: Vec<DelegateTeammateEntry>) -> Vec<(&'static str, Value)> {
-    const NOTICE_WITH_NAMES: &str = "No teammates on this roster yet. Only subagents and external executors above can take a delegate directly; every other agent above must be recruited as a teammate first. If none of them fits the task, create a new agent with the config tool and recruit it.";
+    const NOTICE_WITH_NAMES: &str = "No teammates on this roster yet. Only subagents above can take a delegate directly; every other agent above (including external executors) can only be recruited as a teammate first. If none of them fits the task, create a new agent with the config tool and recruit it.";
     const NOTICE_WITHOUT_NAMES: &str = "No teammates on this roster yet, and no other agent is available. Create a new agent with the config tool, then recruit it.";
     let groups = delegate_teammate_groups(&teammate_entries);
     if groups.agents.is_empty() && groups.subagents.is_empty() && groups.external.is_empty() {

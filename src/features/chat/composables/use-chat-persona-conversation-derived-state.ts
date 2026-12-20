@@ -3,7 +3,7 @@ import type { ChatMentionEntry } from "../../../types/app";
 import { resolveExternalAgentLogo } from "../../config/utils/external-agent-logo";
 import { resolveModelRoleApiConfigId } from "../../config/utils/model-role-options";
 import { isAssistantSelectablePersona } from "../../config/utils/assistant-persona-selectable";
-import { buildAgentPersonaOptions } from "../../shared/agent-persona-options";
+import { buildAgentPersonaOptions, isBuiltinDelegateAgentId } from "../../shared/agent-persona-options";
 
 export function useChatPersonaConversationDerivedState(bindings: Record<string, any>) {
   const userPersona = computed(
@@ -179,6 +179,7 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
         agentId,
       );
       const isUserPersona = agentId === "user-persona" || persona.isBuiltInUser;
+      const isExternalAgent = !!persona.external;
       const isCurrentRuntimeAgent = agentId === currentAgentId;
       const hasTextModel = bindings.agentOrderedApiConfigIds(persona).some((apiConfigId: string) => {
         const resolvedId = resolveModelRoleApiConfigId(apiConfigId, bindings.config);
@@ -195,6 +196,16 @@ export function useChatPersonaConversationDerivedState(bindings: Record<string, 
         mentionable = false;
         hidden = true;
         unavailableReason = bindings.t("chat.mentionUnavailableSelf");
+      } else if (isExternalAgent) {
+        // 外部智能体不能作为委托目标（@ 提及走委托链路），只能经 team_recruit 招募为队友。
+        mentionable = false;
+        hidden = true;
+        unavailableReason = bindings.t("chat.mentionUnavailableExternal");
+      } else if (!isBuiltinDelegateAgentId(agentId)) {
+        // 用户侧只能发起三种内置子智能体委托（worker / reviewer / explore）。
+        mentionable = false;
+        hidden = true;
+        unavailableReason = bindings.t("chat.mentionUnavailableNotSubagent");
       } else if (!hasTextModel) {
         mentionable = false;
         unavailableReason = bindings.t("chat.mentionUnavailableNoModel");

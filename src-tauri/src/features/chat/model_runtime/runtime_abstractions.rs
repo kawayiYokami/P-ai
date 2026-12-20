@@ -1682,7 +1682,7 @@ fn team_info_empty_roster_note(value: &Value) -> String {
     }
     let external = names_of("availableExternalTeammates");
     if !external.is_empty() {
-        parts.push(format!("外部智能体（可招募也可委托）：{}", external.join("、")));
+        parts.push(format!("外部智能体（只能招募为队员，不能作为委托目标）：{}", external.join("、")));
     }
     let available = if parts.is_empty() {
         "当前没有可用智能体，请先用 config 工具新建一个再招募".to_string()

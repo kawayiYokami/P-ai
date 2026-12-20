@@ -58,6 +58,15 @@ fn is_built_in_organization_agent_id(agent_id: &str) -> bool {
     )
 }
 
+/// 用户侧（委托弹窗、@ 提及）只能发起三种内置子智能体委托：
+/// worker（`deputy-agent`）、reviewer、explore（`explore-agent`）。
+fn is_built_in_subagent_agent_id(agent_id: &str) -> bool {
+    matches!(
+        agent_id.trim(),
+        DEPUTY_AGENT_ID | REVIEWER_AGENT_ID | EXPLORE_AGENT_ID
+    )
+}
+
 /// 内置人格的公共构造：只读内置、无模型、无权限、无下级。
 /// 标记与 `default-agent`（派师傅）保持一致：**不带系统标记**——「内置」与「系统」是两件事，
 /// 前者是出厂预设、靠一份写死的 id 名单实现只读；后者是「只作为系统播报、不在选择器出现」的隐藏标记。

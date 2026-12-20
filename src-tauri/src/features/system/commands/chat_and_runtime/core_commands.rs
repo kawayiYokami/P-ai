@@ -651,37 +651,35 @@ fn build_user_mention_dispatch_plans(
             });
             continue;
         }
-        // 与 delegate 工具、用户侧异步委托同一口径：@ 只能派给子智能体或外部智能体。
-        if !delegate_target_is_delegable(target_agent) {
+        // 与 delegate 工具、用户侧异步委托同一口径：@ 只能派给子智能体。
+        // 用户侧进一步收紧为三种内置子智能体（worker / reviewer / explore）。
+        if !delegate_target_is_delegable(target_agent)
+            || !is_built_in_subagent_agent_id(&target_agent.id)
+        {
             mention_failures.push(UserMentionFailurePlan {
                 root_conversation_id: root_conversation_id.to_string(),
                 source_agent_id: source_agent_id.to_string(),
                 target_agent_id: target_agent_id.clone(),
                 target_agent_name: target_agent_name.clone(),
                 reason: format!(
-                    "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，agentId={target_agent_id}"
+                    "用户侧只能委托三种内置子智能体（worker / reviewer / explore），目标智能体不在可委托名单里，agentId={target_agent_id}；外部智能体不能作为委托目标"
                 ),
             });
             continue;
         }
-        // 外部智能体：执行那一步交给外部智能体，PAI 侧没有模型可解析，跳过候选校验。
-        // 内置目标的规则原样保留——空列表仍是一条可见的失败原因，不是静默跳过。
-        let target_api_config_ids = if target_agent.external.is_some() {
-            Vec::new()
-        } else {
-            let ids = delegate_target_chat_api_config_ids(app_config, target_agent);
-            if ids.is_empty() {
-                mention_failures.push(UserMentionFailurePlan {
-                    root_conversation_id: root_conversation_id.to_string(),
-                    source_agent_id: source_agent_id.to_string(),
-                    target_agent_id: target_agent_id.clone(),
-                    target_agent_name: target_agent_name.clone(),
-                    reason: format!("目标智能体未配置可用模型，agentId={target_agent_id}"),
-                });
-                continue;
-            }
-            ids
-        };
+        // 内置目标按原规则解析候选；空列表仍是一条可见的失败原因，不是静默跳过。
+        let ids = delegate_target_chat_api_config_ids(app_config, target_agent);
+        if ids.is_empty() {
+            mention_failures.push(UserMentionFailurePlan {
+                root_conversation_id: root_conversation_id.to_string(),
+                source_agent_id: source_agent_id.to_string(),
+                target_agent_id: target_agent_id.clone(),
+                target_agent_name: target_agent_name.clone(),
+                reason: format!("目标智能体未配置可用模型，agentId={target_agent_id}"),
+            });
+            continue;
+        }
+        let target_api_config_ids = ids;
         mention_plans.push(UserMentionPlan {
             root_conversation_id: root_conversation_id.to_string(),
             source_agent_id: source_agent_id.to_string(),
@@ -874,18 +872,18 @@ fn resolve_user_async_delegate_plan(
         .iter()
         .find(|agent| agent.id == target_agent_id && !agent.is_built_in_user)
         .ok_or_else(|| format!("目标委任人不存在，agentId={target_agent_id}"))?;
-    // 与模型侧 delegate 同一口径：只能委托子智能体或外部智能体。
+    // 与模型侧 delegate 同一口径：只能委托子智能体；外部智能体不能作为委托目标。
+    // 用户侧进一步收紧为三种内置子智能体（worker / reviewer / explore）。
     // 只管这条用户主动派活路径；深度回忆等内部委托走同步入口，不经这里。
-    if !delegate_target_is_delegable(target_agent) {
+    if !delegate_target_is_delegable(target_agent)
+        || !is_built_in_subagent_agent_id(&target_agent.id)
+    {
         return Err(format!(
-            "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，agentId={target_agent_id}"
+            "用户侧只能委托三种内置子智能体（worker / reviewer / explore），目标智能体不在可委托名单里，agentId={target_agent_id}；外部智能体不能作为委托目标，请改用 team_recruit 招募为队友"
         ));
     }
-    // 外部智能体：执行那一步交给外部智能体，PAI 侧没有模型可解析，跳过模型列表校验。
-    // 这不是「没有模型也凑合跑」——内置智能体缺模型仍然是硬错误，规则原样保留。
-    let target_api_config_ids = if target_agent.external.is_some() {
-        Vec::new()
-    } else {
+    // 内置目标按原规则解析候选；空列表是硬错误，不静默跳过。
+    let target_api_config_ids = {
         let api_config_ids = apply_delegate_model_override(
             app_config,
             delegate_target_chat_api_config_ids(app_config, target_agent),

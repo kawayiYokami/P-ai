@@ -323,13 +323,13 @@ where
 struct DelegateToolArgs {
     #[serde(default)]
     mode: Option<String>,
-    /// 目标人格（id 或名称）。模型入口必填：只能是子智能体或外部智能体。
+    /// 目标人格（id 或名称）。模型入口必填：只能是子智能体，外部智能体不能作为委托目标。
     ///
     /// 内部入口（深度回忆、代码审查）不经模型选择，留空并由调用方用 override 指定目标。
     #[serde(rename = "targetAgent", default)]
     target_agent: Option<String>,
     /// 强制指定模型：先按 `apiConfigId` 精确匹配，不中再按「供应商/模型」或裸模型名唯一匹配。
-    /// 传了就置顶覆盖目标模型；外部智能体不接受该参数（传了直接报错）。
+    /// 传了就置顶覆盖目标模型。
     #[serde(default)]
     model: Option<String>,
     /// 交给子智能体完成的全部内容：要做什么、为什么、已知事实、交付要求与范围边界。

@@ -11923,7 +11923,7 @@
     #[test]
     fn subagent_target_should_be_delegable_without_organization_relation() {
         // 测的是「资格与组织关系无关」：目标是子智能体但不在任何父子边上，仍应可委托。
-        // 「任何人都能被委托」的旧不变量已被新需求覆盖（只有子智能体/外部智能体），不在此测。
+        // 「任何人都能被委托」的旧不变量已被新需求覆盖（只有子智能体），不在此测。
         let state = test_chat_runtime_state();
         let mut source_agent = default_agent();
         source_agent.id = "source-agent".to_string();
@@ -11970,7 +11970,7 @@
         assert_eq!(preflight.root_conversation_id, conversation.id);
         assert!(validate_delegate_target_is_teammate(&preflight).is_ok());
 
-        // 反向：同一位置换成普通人格，无组织关系不能放行——「可委托」只看子智能体/外部标记。
+        // 反向：同一位置换成普通人格，无组织关系不能放行——「可委托」只看子智能体标记。
         let mut plain_preflight = preflight.clone();
         plain_preflight.target_agent.is_subagent = false;
         plain_preflight
@@ -11981,7 +11981,7 @@
             .is_subagent = false;
         let err = validate_delegate_target_is_teammate(&plain_preflight)
             .expect_err("普通人格无组织关系也不能委托");
-        assert!(err.contains("只能委托子智能体或外部智能体"), "{err}");
+        assert!(err.contains("只能委托子智能体（worker / reviewer / explore）"), "{err}");
     }
 
     fn delegate_preflight_for(
@@ -12011,7 +12011,7 @@
 
     #[test]
     fn delegate_target_should_reject_plain_leader_persona() {
-        // 新口径：只有子智能体/外部智能体可被委托，普通队长人格也不放行（不再看组织关系）。
+        // 新口径：只有子智能体可被委托，普通队长人格也不放行（不再看组织关系）。
         let mut leader = default_agent();
         leader.id = "leader-agent".to_string();
         leader.name = "队长".to_string();
@@ -12027,7 +12027,32 @@
         );
 
         let err = validate_delegate_target_is_teammate(&preflight).expect_err("普通队长不可委托");
-        assert!(err.contains("只能委托子智能体或外部智能体"), "{err}");
+        assert!(err.contains("只能委托子智能体（worker / reviewer / explore）"), "{err}");
+    }
+
+    #[test]
+    fn delegate_target_should_reject_external_agent() {
+        // 外部智能体只能经 team_recruit 招募为队友，不能作为委托目标。
+        let mut source = default_agent();
+        source.id = "source-agent".to_string();
+        source.name = "源人格".to_string();
+        let mut external = default_agent();
+        external.id = "ext-codex".to_string();
+        external.name = "小码".to_string();
+        external.external = Some(ExternalAgentSpec {
+            backend: "codex".to_string(),
+            ..ExternalAgentSpec::default()
+        });
+
+        let preflight = delegate_preflight_for(
+            vec![source, external, default_user_persona()],
+            "source-agent",
+            "ext-codex",
+        );
+
+        let err = validate_delegate_target_is_teammate(&preflight)
+            .expect_err("外部智能体不能被委托");
+        assert!(err.contains("外部智能体不能作为委托目标"), "{err}");
     }
 
     #[test]
@@ -12112,7 +12137,7 @@
     }
 
     #[test]
-    fn resolve_user_async_delegate_plan_should_accept_direct_child_agent() {
+    fn resolve_user_async_delegate_plan_should_accept_builtin_subagent_and_reject_others() {
         let state = test_chat_runtime_state();
         let mut selected_api = ApiConfig::default();
         // 模型 id 用 `provider::model` 形式：`resolve_chat_api_config_id` 不做 endpoint 拆分，
@@ -12138,6 +12163,11 @@
             vec![api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort())];
         private_agent.api_config_id = api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort());
 
+        // 用户侧只能发起三种内置子智能体委托（worker / reviewer / explore）。
+        let mut builtin_worker = default_deputy_agent();
+        builtin_worker.api_config_ids = private_agent.api_config_ids.clone();
+        builtin_worker.api_config_id = private_agent.api_config_id.clone();
+
         let config = AppConfig {
             api_configs: vec![selected_api.clone()],
             api_providers: Vec::new(),
@@ -12158,6 +12188,7 @@
             &[
                 parent_agent.clone(),
                 private_agent.clone(),
+                builtin_worker.clone(),
                 plain_agent.clone(),
                 default_user_persona(),
             ],
@@ -12179,7 +12210,7 @@
             &state,
             &SubmitUserAsyncDelegateInput {
                 conversation_id: conversation.id.clone(),
-                target_agent_id: Some(private_agent.id.clone()),
+                target_agent_id: Some(builtin_worker.id.clone()),
                 preset_id: None,
                 why: None,
                 goal: Some("请调查这个问题".to_string()),
@@ -12196,35 +12227,37 @@
         assert_eq!(selected_count, 0);
         assert_eq!(plan.root_conversation_id, conversation.id);
         assert_eq!(plan.source_agent_id, parent_agent.id);
-        assert_eq!(plan.target_agent_id, private_agent.id);
-        assert_eq!(plan.target_agent_name, "私域人格");
+        assert_eq!(plan.target_agent_id, builtin_worker.id);
+        assert_eq!(plan.target_agent_name, "worker");
         assert_eq!(
             plan.target_api_config_ids,
             vec![api_endpoint_id("api-a", "api-a-model-default", &default_reasoning_effort())]
         );
 
-        // 同一口径：用户侧派给普通人格同样被拒，不允许前端点一下就绕过子智能体名单。
-        let rejected = resolve_user_async_delegate_plan(
-            &state,
-            &SubmitUserAsyncDelegateInput {
-                conversation_id: conversation.id.clone(),
-                target_agent_id: Some(plain_agent.id.clone()),
-                preset_id: None,
-                why: None,
-                goal: Some("请调查这个问题".to_string()),
-                todo: None,
-                api_config_id: None,
-                background: None,
-                question: None,
-                focus: None,
-                selected_message_ids: Vec::new(),
-            },
-        )
-        .expect_err("普通人格必须被拒");
-        assert!(
-            rejected.contains("只能委托子智能体或外部智能体"),
-            "拒绝文案必须说清口径: {rejected}"
-        );
+        // 自定义子智能体与普通人格一样被拒，用户侧只能委托三种内置子智能体。
+        for rejected_target in [&private_agent, &plain_agent] {
+            let rejected = resolve_user_async_delegate_plan(
+                &state,
+                &SubmitUserAsyncDelegateInput {
+                    conversation_id: conversation.id.clone(),
+                    target_agent_id: Some(rejected_target.id.clone()),
+                    preset_id: None,
+                    why: None,
+                    goal: Some("请调查这个问题".to_string()),
+                    todo: None,
+                    api_config_id: None,
+                    background: None,
+                    question: None,
+                    focus: None,
+                    selected_message_ids: Vec::new(),
+                },
+            )
+            .expect_err("非三种内置子智能体必须被拒");
+            assert!(
+                rejected.contains("用户侧只能委托三种内置子智能体（worker / reviewer / explore）"),
+                "拒绝文案必须说清口径: {rejected}"
+            );
+        }
     }
 
     /// 护航委托：正文是算出来的审查词，不是 `goal` 里那句泛化目标。
@@ -18515,7 +18548,7 @@
             "队员会话不该同时拿到队长规则块"
         );
         assert!(!member_block.contains("<team leader rule>"));
-        assert!(!member_block.contains("你是这个会话的项目负责人"));
+        assert!(!member_block.contains("你是这个会话的队长"));
 
         // 招募不再把身份写成会话消息：初始 messages 为空。
         assert!(
@@ -20652,8 +20685,8 @@
         assert!(notice.contains("config tool"), "提示要指向 config 工具：{notice}");
         assert!(notice.contains("recruit"), "提示要说明能被招募：{notice}");
         assert!(
-            notice.contains("Only subagents and external executors"),
-            "提示必须说清只有子智能体与外部智能体能直接接受委托：{notice}"
+            notice.contains("Only subagents above can take a delegate directly"),
+            "提示必须说清只有子智能体能直接接受委托：{notice}"
         );
         assert!(
             !notice.contains("Each persona above can take a delegate directly"),
@@ -20667,8 +20700,7 @@
 
     #[test]
     fn empty_roster_hint_should_group_external_agents_separately() {
-        // 外部智能体单独一组，但只写名字：名字本来就能被 targetAgent 认，
-        // id 是重名时的区分手段，不该成为常态噪音。
+        // 外部智能体单独一组，但只写名字：重名时 id 是区分手段，不该成为常态噪音。
         let hint = empty_roster_hint(vec![
             DelegateTeammateEntry { name: "副手".to_string(), external_agent_id: None, subagent: false },
             DelegateTeammateEntry {

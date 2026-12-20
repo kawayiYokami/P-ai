@@ -92,6 +92,13 @@ export function buildAgentPersonaOptions(input: BuildAgentPersonaOptionsInput): 
   return options;
 }
 
+/** 用户侧只能发起三种内置子智能体委托：worker / reviewer / explore。 */
+export const BUILTIN_DELEGATE_AGENT_IDS: readonly string[] = ["deputy-agent", "reviewer", "explore-agent"];
+
+export function isBuiltinDelegateAgentId(agentId?: string | null): boolean {
+  return BUILTIN_DELEGATE_AGENT_IDS.includes(trimText(agentId));
+}
+
 export function findAgentPersonaOption(
   options: AgentPersonaOption[],
   agentId?: string | null,

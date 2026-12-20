@@ -2057,6 +2057,8 @@
     "mentionUnavailableUserPersona": "用户智能体不能作为委派对象",
     "mentionUnavailableSelf": "当前前台身份不能召唤自己",
     "mentionUnavailableNoModel": "目标智能体未配置可用文本模型",
+    "mentionUnavailableExternal": "外部智能体不能作为委托目标",
+    "mentionUnavailableNotSubagent": "只能召唤 worker / reviewer / explore",
     "personaRemoved": "已移除",
     "draftWorkModeDirectory": "目录",
     "draftWorkModeIsolated": "项目内工作树",

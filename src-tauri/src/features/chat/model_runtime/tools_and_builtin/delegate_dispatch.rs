@@ -183,15 +183,13 @@ mod delegate_dispatch_tests {
         ]
     }
 
-    /// 模型显式指定目标：子智能体与外部智能体放行，普通人格、用户人格、不在名单里的引用都拒绝。
+    /// 模型显式指定目标：只有子智能体能委托；普通人格、外部智能体、用户人格、不在名单里的引用都拒绝。
     #[test]
-    fn delegate_target_agent_should_only_accept_subagents_and_external() {
+    fn delegate_target_agent_should_only_accept_subagents() {
         let agents = teammate_agents();
         let teammates = available_delegate_teammates(&agents, "source-agent");
 
         for (reference, expected_id) in [
-            ("ext-codex", "ext-codex"),
-            (" 小码 ", "ext-codex"),
             ("worker", DEPUTY_AGENT_ID),
             ("reviewer", REVIEWER_AGENT_ID),
             ("explore", EXPLORE_AGENT_ID),
@@ -209,7 +207,18 @@ mod delegate_dispatch_tests {
 
         let internal = resolve_delegate_target_teammate(&teammates, "internal-agent")
             .expect_err("普通人格不能被委托");
-        assert!(internal.contains("只能委托子智能体或外部智能体"), "{internal}");
+        assert!(
+            internal.contains("只能委托子智能体（worker / reviewer / explore）"),
+            "{internal}"
+        );
+        for external_ref in ["ext-codex", " 小码 "] {
+            let external = resolve_delegate_target_teammate(&teammates, external_ref)
+                .expect_err("外部智能体不能被委托");
+            assert!(
+                external.contains("外部智能体不能作为委托目标"),
+                "reference={external_ref} err={external}"
+            );
+        }
         let user = resolve_delegate_target_teammate(&teammates, USER_PERSONA_ID)
             .expect_err("用户人格在可委托名单之外");
         assert!(user.contains("可委托名单"), "{user}");
@@ -219,27 +228,29 @@ mod delegate_dispatch_tests {
         assert!(resolve_delegate_target_teammate(&teammates, "   ").is_err());
     }
 
-    /// 两个外部智能体同名时不擅自挑一个——模型必须改用 id。
+    /// 两个子智能体同名时不擅自挑一个——模型必须改用 id。
     #[test]
     fn delegate_target_agent_should_reject_ambiguous_names() {
         let mut source = default_agent();
         source.id = "source-agent".to_string();
         source.name = "发起者".to_string();
-        let agents = vec![
-            source,
-            external_agent_profile("ext-a", "同名"),
-            external_agent_profile("ext-b", "同名"),
-        ];
+        let mut first = default_agent();
+        first.id = "sub-a".to_string();
+        first.name = "同名".to_string();
+        first.is_subagent = true;
+        let mut second = first.clone();
+        second.id = "sub-b".to_string();
+        let agents = vec![source, first, second];
         let teammates = available_delegate_teammates(&agents, "source-agent");
 
         let err = resolve_delegate_target_teammate(&teammates, "同名").expect_err("名称不唯一");
         assert!(err.contains("名称不唯一"), "{err}");
         assert_eq!(
-            resolve_delegate_target_teammate(&teammates, "ext-b")
+            resolve_delegate_target_teammate(&teammates, "sub-b")
                 .expect("按 id 精确命中")
                 .id
                 .as_str(),
-            "ext-b"
+            "sub-b"
         );
     }
 
@@ -318,47 +329,6 @@ mod delegate_dispatch_tests {
         assert_eq!(validated.title, "一".repeat(32));
         assert_eq!(validated.prompt, prompt.trim());
         assert_eq!(delegate_title_from_goal("   "), "未命名委托");
-    }
-
-    /// 外部智能体传 `model` 必须报错（需求原文：不静默忽略）；不传时正常走外部空候选分支。
-    ///
-    /// 报错只差一个 `if`，删掉就退化成「假装生效」。所以两边都钉：
-    /// 传了报「外部智能体不接受 model」，不传则候选为空（由外部智能体自定、不是不可委派）。
-    #[test]
-    fn external_delegate_target_model_should_reject_and_empty_without_model() {
-        let state = crate::tests::test_chat_runtime_state();
-        let source = default_agent();
-        let external = external_agent_profile("ext-codex", "小码");
-        let preflight = DelegatePreflight {
-            config: AppConfig::default(),
-            agents: vec![source.clone(), external.clone(), default_user_persona()],
-            source_agent: source,
-            target_agent: external,
-            root_conversation_id: "conversation-ext-model".to_string(),
-            current_thread: None,
-        };
-
-        // 不传 model：外部目标不被拦死，候选为空（模型由外部智能体自定）。
-        let without_model = resolve_delegate_target_api_config_ids(&state, &preflight, None)
-            .expect("不传 model 时外部目标应正常解析为空候选");
-        assert!(without_model.is_empty(), "实际: {without_model:?}");
-
-        // 传 model + 外部目标：纯函数必须拒绝，文案说清不接受。
-        let rejected = delegate_external_target_rejects_model(Some("gpt-y"), true)
-            .expect("外部目标传 model 必须被拒");
-        assert!(rejected.contains("外部智能体不接受 model"), "{rejected}");
-
-        // 不传 model + 外部目标：不拦（外部目标照常可委派，候选由外部智能体自定）。
-        assert!(
-            delegate_external_target_rejects_model(None, true).is_none(),
-            "不传 model 时外部目标不能被拦死"
-        );
-
-        // 传 model + 子智能体：合法用法（强制模型功能本身），不能误拦。
-        assert!(
-            delegate_external_target_rejects_model(Some("gpt-y"), false).is_none(),
-            "子智能体传 model 是强制模型，不该拦"
-        );
     }
 
     /// 强制模型：apiConfigId 精确优先；供应商/模型与裸模型名唯一匹配；多义报错并列候选。
@@ -486,30 +456,12 @@ fn validate_delegate_args(
     })
 }
 
-/// 一个人格能不能被委托：只有子智能体与外部智能体。
+/// 一个人格能不能被委托：只有子智能体。外部智能体只能经 `team_recruit` 招募为队友，不能作为委托目标。
 ///
 /// 只在委托路径上判，不收紧共用的 `available_delegate_teammates`——那份名单还供
 /// 团队招募与摘要注入使用，收错了会连「把某个人格招进队伍」也一起封掉。
 fn delegate_target_is_delegable(agent: &AgentProfile) -> bool {
-    agent.is_subagent || agent.external.is_some()
-}
-
-/// 外部智能体不接受 `model`：模型由外部智能体自行决定，传了就报错，不静默忽略。
-///
-/// 单源在这里：模型入口与单测都调这一个函数，删掉入口那句判断测试立刻红。
-/// 函数只判「传没传 × 是不是外部目标」两个输入，子智能体传 `model` 是合法用法（强制模型），
-/// 不传 `model` 的外部目标照常可委派——这两条都不能误拦。
-fn delegate_external_target_rejects_model(
-    model: Option<&str>,
-    target_is_external: bool,
-) -> Option<String> {
-    if !target_is_external {
-        return None;
-    }
-    model
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|_| "外部智能体不接受 model：模型由外部智能体自行决定，请去掉 model 参数".to_string())
+    agent.is_subagent && agent.external.is_none()
 }
 
 fn check_and_push_call_stack(
@@ -565,7 +517,7 @@ fn common_delegate_preflight(
     })
 }
 
-/// 目标必须是可委托者：在共用队友名单之上再加一道「子智能体或外部智能体」过滤。
+/// 目标必须是可委托者：在共用队友名单之上再加一道「必须是子智能体」过滤。
 ///
 /// 共用名单本身不收紧（团队招募与摘要注入还要用它）；只有委托路径在这里判。
 fn validate_delegate_target_is_teammate(preflight: &DelegatePreflight) -> Result<(), String> {
@@ -579,16 +531,15 @@ fn validate_delegate_target_is_teammate(preflight: &DelegatePreflight) -> Result
     }
     runtime_log_debug(format!(
         "[工具] 目标不在可委托名单 来源人格名={} 目标人格名={}",
-        preflight.source_agent.name,
-        preflight.target_agent.name
+        preflight.source_agent.name, preflight.target_agent.name
     ));
     Err(format!(
-        "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，sourceAgentId={}，targetAgentId={}",
+        "只能委托子智能体（worker / reviewer / explore），目标智能体不在可委托名单里，sourceAgentId={}，targetAgentId={}；外部智能体不能作为委托目标，请用 team_recruit 招募为队友",
         preflight.source_agent.id, preflight.target_agent.id
     ))
 }
 
-/// 解析模型显式给出的 `targetAgent`：只认可委托名单里的子智能体与外部智能体。
+/// 解析模型显式给出的 `targetAgent`：只认可委托名单里的子智能体。
 ///
 /// 沿用人格引用口径——先按 id 精确匹配，再按名称忽略大小写匹配，名称不唯一时直接报错
 /// 让人格引用改回 id。名单本身取共用的 `available_delegate_teammates`，
@@ -616,22 +567,28 @@ fn resolve_delegate_target_teammate<'a>(
                 }
                 (None, _) => {
                     return Err(format!(
-                        "只能委托子智能体或外部智能体，目标智能体不在可委托名单里，targetAgent={agent_ref}；请照抄「当前可用智能体」名单里子智能体或外部智能体的名字"
+                        "只能委托子智能体（worker / reviewer / explore），目标智能体不在可委托名单里，targetAgent={agent_ref}；请照抄「当前可用智能体」名单里子智能体的名字"
                     ))
                 }
             }
         }
     };
     if !delegate_target_is_delegable(target) {
+        if target.external.is_some() {
+            return Err(format!(
+                "外部智能体不能作为委托目标，targetAgent={}；请用 team_recruit 招募为队友，再通过 team_send 派活",
+                target.id
+            ));
+        }
         return Err(format!(
-            "只能委托子智能体或外部智能体，targetAgent={} 不是子智能体或外部智能体",
+            "只能委托子智能体（worker / reviewer / explore），targetAgent={} 不是子智能体",
             target.id
         ));
     }
     Ok(target)
 }
 
-/// 模型入口的目标人格：必填且必须命中可委托名单（子智能体或外部智能体）。
+/// 模型入口的目标人格：必填且必须命中可委托名单（只能是子智能体，外部智能体不行）。
 /// 解析不出来直接报错，不静默回落到任何缺省人格。
 fn model_delegate_target_agent_id(
     app_state: &AppState,
@@ -663,11 +620,7 @@ fn resolve_delegate_target_api_config_ids(
     preflight: &DelegatePreflight,
     session_id: Option<&str>,
 ) -> Result<Vec<String>, String> {
-    // 外部智能体：执行那一步交给外部智能体，PAI 侧不需要候选模型。
-    // 只跳过外部目标的解析；内置目标仍按原规则（非跟随走人格模型、跟随走会话模型兜底）。
-    if preflight.target_agent.external.is_some() {
-        return Ok(Vec::new());
-    }
+    // 委托目标只能是子智能体（外部智能体不能作为委托目标），这里统一走内置模型解析。
     if !agent_follows_session_delegate_model(&preflight.target_agent) {
         return Ok(delegate_target_chat_api_config_ids(
             &preflight.config,
@@ -1027,7 +980,7 @@ async fn builtin_delegate(
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned)
         .unwrap_or(session_agent_id);
-    // 目标只能是子智能体或外部智能体；解析不出来直接报错，不回落缺省人格。
+    // 目标只能是子智能体（外部智能体不能作为委托目标）；解析不出来直接报错，不回落缺省人格。
     // 解析放在 preflight 之前，preflight 与校验拿到的是同一个目标。
     let target_agent_id = match model_delegate_target_agent_id(
         app_state,
@@ -1053,12 +1006,6 @@ async fn builtin_delegate(
     };
     if let Err(err) = validate_delegate_target_is_teammate(&preflight) {
         return Ok(delegate_failed_result(err));
-    }
-    if let Some(message) = delegate_external_target_rejects_model(
-        validated.model.as_deref(),
-        preflight.target_agent.external.is_some(),
-    ) {
-        return Ok(delegate_failed_result(message));
     }
     if validated.mode == DelegateMode::Wait {
         return delegate_execute_sync(
@@ -1162,7 +1109,6 @@ fn delegate_tool_entry(entry: DelegateEntry, applied_model: Option<&str>) -> Val
             map.remove(key);
         }
         // 回执带上实际生效的模型，方便调用方核对强制模型是否真的覆盖。
-        // 外部智能体没有 PAI 模型候选时不写该键。
         if let Some(model) = applied_model.map(str::trim).filter(|value| !value.is_empty()) {
             map.insert("model".to_string(), Value::String(model.to_string()));
         }

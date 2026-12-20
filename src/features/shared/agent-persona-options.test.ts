@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ApiConfigItem, PersonaProfile } from "../../types/app";
-import { buildAgentPersonaOptions } from "./agent-persona-options";
+import { buildAgentPersonaOptions, isBuiltinDelegateAgentId } from "./agent-persona-options";
 
 const personas = [
   { id: "alice", name: "爱丽丝", isBuiltInUser: false, isSubagent: true, apiConfigIds: ["role:expert"] },
@@ -64,5 +64,17 @@ describe("buildAgentPersonaOptions", () => {
     ] as PersonaProfile[];
     const options = buildAgentPersonaOptions({ personas: withSystem, apiConfigs });
     expect(options.map((option) => option.agentId)).toEqual(["alice", "bob", "carol"]);
+  });
+});
+
+describe("isBuiltinDelegateAgentId", () => {
+  it("only accepts the three built-in delegate subagents", () => {
+    expect(isBuiltinDelegateAgentId("deputy-agent")).toBe(true);
+    expect(isBuiltinDelegateAgentId("reviewer")).toBe(true);
+    expect(isBuiltinDelegateAgentId("explore-agent")).toBe(true);
+    expect(isBuiltinDelegateAgentId("leader-agent")).toBe(false);
+    expect(isBuiltinDelegateAgentId("ext-codex")).toBe(false);
+    expect(isBuiltinDelegateAgentId("")).toBe(false);
+    expect(isBuiltinDelegateAgentId(null)).toBe(false);
   });
 });

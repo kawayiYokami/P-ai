@@ -98,7 +98,7 @@ import type { ApiConfigItem, ApiProviderConfigItem } from "../../../types/app";
 import AgentPersonaSelect from "../../shared/components/AgentPersonaSelect.vue";
 import PaiSegmentedControl, { type PaiSegmentedControlOption } from "../../shared/components/PaiSegmentedControl.vue";
 import type { ToolReviewCodeReviewScope, ToolReviewCommitOption } from "../composables/use-chat-tool-review";
-import type { AgentPersonaOption } from "../../shared/agent-persona-options";
+import { isBuiltinDelegateAgentId, type AgentPersonaOption } from "../../shared/agent-persona-options";
 import { isModelRoleApiConfigId } from "../../config/utils/model-role-options";
 
 type LaunchPanel = "delegate" | "review";
@@ -212,6 +212,9 @@ const agentSelectOptions = computed<AgentPersonaOption[]>(() => {
     .filter((item) => {
       if (!item.agentId || !item.id || seen.has(item.id)) return false;
       if (excludeSelf && item.agentId === excludeSelf) return false;
+      // 用户侧只能发起三种内置子智能体委托（worker / reviewer / explore）：
+      // 普通人格与外部智能体都不出现在委托目标里。
+      if (panel.value === "delegate" && !isBuiltinDelegateAgentId(item.agentId)) return false;
       seen.add(item.id);
       return true;
     });

@@ -2057,6 +2057,8 @@
     "mentionUnavailableUserPersona": "The user persona cannot be delegated to",
     "mentionUnavailableSelf": "The current foreground identity cannot summon itself",
     "mentionUnavailableNoModel": "The target persona has no available text model",
+    "mentionUnavailableExternal": "External agents cannot be delegate targets",
+    "mentionUnavailableNotSubagent": "Only worker / reviewer / explore can be summoned",
     "personaRemoved": "Removed",
     "draftWorkModeDirectory": "Directory",
     "draftWorkModeIsolated": "Project worktrees",
