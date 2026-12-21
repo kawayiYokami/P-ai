@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-20T01:25:56.459Z",
-  "latestVersion": "v1.1.8",
+  "generatedAt": "2026-12-21T06:50:24.185Z",
+  "latestVersion": "v1.1.9",
   "releases": [
+    {
+      "version": "v1.1.9",
+      "path": "docs/changelog/releases/v1.1.9.md",
+      "summary": "内置浏览器顶栏新增当前会话服务按钮，点击即可在内置浏览器中打开正在运行的后台服务。"
+    },
     {
       "version": "v1.1.8",
       "path": "docs/changelog/releases/v1.1.8.md",
