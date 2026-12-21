@@ -143,8 +143,8 @@ async fn defect290_should_be_fixed() {
     );
     assert_eq!(
         (shot.width, shot.height),
-        (768, 1024),
-        "切 tablet 后截图必须是 768x1024（宽高来自 JPEG 头真实像素）"
+        (834, 1210),
+        "切 tablet 后截图必须是 834x1210（宽高来自 JPEG 头真实像素）"
     );
     assert_eq!(page.device_profile(), DeviceProfile::Tablet, "页面档位记录应为 Tablet");
     tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -154,16 +154,16 @@ async fn defect290_should_be_fixed() {
     for frame in &after_switch {
         let (dims, device) = frame.split_once(' ').expect("帧格式应为 宽x高 档位");
         let expected = match device {
-            "Phone" => "390x844",
-            "Tablet" => "768x1024",
-            "Desktop" => "1280x800",
+            "Phone" => "402x874",
+            "Tablet" => "834x1210",
+            "Desktop" => "1512x982",
             other => panic!("未知档位标记：{other}"),
         };
         assert_eq!(dims, expected, "帧尺寸与它自报的档位必须一致：{frame}");
     }
     assert!(
-        after_switch.iter().all(|f| !f.ends_with("Tablet") || f.starts_with("768x1024")),
-        "tablet 档的帧必须是 768x1024：{after_switch:?}"
+        after_switch.iter().all(|f| !f.ends_with("Tablet") || f.starts_with("834x1210")),
+        "tablet 档的帧必须是 834x1210：{after_switch:?}"
     );
     manager.stop_stream().await;
 

@@ -116,9 +116,9 @@ pub struct ElementRect {
 /// 两套坐标系必须分清（真机实测，手机档无 meta viewport 页面）：
 /// - `DOM.getBoxModel` / `DOM.getNodeForLocation` / `Input.dispatchMouseEvent`
 ///   吃的都是 CSS 视口坐标（布局宽 980 那套）；
-/// - 截图帧与前端面板坐标是帧像素（设备宽 390 那套），光标回显与 pick 返回的
+/// - 截图帧与前端面板坐标是帧像素（设备宽 402 那套），光标回显与 pick 返回的
 ///   rect 都在这一套里。
-/// 比例是 `cssVisualViewport.scale`（980→390 时为 0.398，桌面与带 meta viewport
+/// 比例是 `cssVisualViewport.scale`（980→402 时约为 0.410，桌面与带 meta viewport
 /// 的页面为 1），取自 `Page.getLayoutMetrics`。切记不能用两个视口的
 /// clientWidth 相除：手机档下两者都是 980，比值恒为 1，永远换算不到帧像素。
 /// `scale` 字段拿不到时才退回宽高比兜底（桌面场景两者一致）。
@@ -2152,18 +2152,18 @@ mod tests {
 
     #[test]
     fn viewport_scale_should_map_layout_to_frame() {
-        // 空白页：布局宽 980、帧宽 390（红豆点名的 2.5 倍差就出在这里）。
-        let scale = ViewportScale::from_layout_frame(980.0, 1960.0, 390.0, 844.0);
-        assert!((scale.x - 390.0 / 980.0).abs() < 1e-9);
-        assert!((scale.y - 844.0 / 1960.0).abs() < 1e-9);
+        // 空白页：布局宽 980、帧宽 402（红豆点名的 2.5 倍差就出在这里）。
+        let scale = ViewportScale::from_layout_frame(980.0, 1960.0, 402.0, 874.0);
+        assert!((scale.x - 402.0 / 980.0).abs() < 1e-9);
+        assert!((scale.y - 874.0 / 1960.0).abs() < 1e-9);
 
         let point = scale.point_to_frame(CursorPoint {
             x: 490.0,
             y: 980.0,
             visible: true,
         });
-        assert!((point.x - 195.0).abs() < 1e-9);
-        assert!((point.y - 422.0).abs() < 1e-9);
+        assert!((point.x - 201.0).abs() < 1e-9);
+        assert!((point.y - 437.0).abs() < 1e-9);
         assert!(point.visible);
 
         let rect = scale.rect_to_frame(ElementRect {
@@ -2172,12 +2172,12 @@ mod tests {
             width: 490.0,
             height: 980.0,
         });
-        assert!((rect.x - 39.0).abs() < 1e-9);
-        assert!((rect.y - 84.4).abs() < 1e-9);
-        assert!((rect.width - 195.0).abs() < 1e-9);
-        assert!((rect.height - 422.0).abs() < 1e-9);
+        assert!((rect.x - 40.2).abs() < 1e-9);
+        assert!((rect.y - 87.4).abs() < 1e-9);
+        assert!((rect.width - 201.0).abs() < 1e-9);
+        assert!((rect.height - 437.0).abs() < 1e-9);
 
-        let (layout_x, layout_y) = scale.point_to_layout(195.0, 422.0, ScrollOffset { x: 0.0, y: 0.0 });
+        let (layout_x, layout_y) = scale.point_to_layout(201.0, 437.0, ScrollOffset { x: 0.0, y: 0.0 });
         assert!((layout_x - 490.0).abs() < 1e-6);
         assert!((layout_y - 980.0).abs() < 1e-6);
     }
@@ -2613,18 +2613,18 @@ mod tests {
     #[test]
     fn viewport_scale_should_use_visual_scale_for_phone_without_meta_viewport() {
         // 真机实测（手机档、无 meta viewport）：两个视口 clientWidth 都是 980，
-        // 宽高比恒为 1；CSS→帧像素的真比值是 cssVisualViewport.scale = 0.398。
-        let scale = ViewportScale::from_visual_scale(0.3979591727256775)
+        // 宽高比恒为 1；CSS→帧像素的真比值是 cssVisualViewport.scale ≈ 402 / 980。
+        let scale = ViewportScale::from_visual_scale(0.41020408163265306)
             .expect("合法视觉缩放应被接受");
-        assert!((scale.x - 0.3979591727256775).abs() < 1e-12);
+        assert!((scale.x - 0.41020408163265306).abs() < 1e-12);
         assert_eq!(scale.x, scale.y, "pinch 缩放双轴同比");
-        // CSS 中心 (490, 1060) → 帧像素约 (195, 422)，与 390x844 设备帧对得上。
+        // CSS 中心 (490, 1060) → 帧像素约 (201, 434.8)，与 402x874 设备帧对得上。
         let point = scale.point_to_frame(CursorPoint {
             x: 490.0,
             y: 1060.0,
             visible: true,
         });
-        assert!((point.x - 195.0).abs() < 0.01, "帧宽中心应为 195：{point:?}");
+        assert!((point.x - 201.0).abs() < 0.01, "帧宽中心应为 201：{point:?}");
         let (css_x, css_y) = scale.point_to_layout(point.x, point.y, ScrollOffset::default());
         assert!((css_x - 490.0).abs() < 0.01);
         assert!((css_y - 1060.0).abs() < 0.01);
@@ -2637,11 +2637,11 @@ mod tests {
 
     #[test]
     fn viewport_scale_should_fallback_to_one_for_invalid_axis() {
-        let scale = ViewportScale::from_layout_frame(0.0, 844.0, 390.0, f64::NAN);
+        let scale = ViewportScale::from_layout_frame(0.0, 874.0, 402.0, f64::NAN);
         assert_eq!(scale.x, 1.0, "布局宽无效时 x 比例退回 1");
         assert_eq!(scale.y, 1.0, "帧高是 NaN 时 y 比例退回 1");
 
-        let same = ViewportScale::from_layout_frame(390.0, 844.0, 390.0, 844.0);
+        let same = ViewportScale::from_layout_frame(402.0, 874.0, 402.0, 874.0);
         assert_eq!(same, ViewportScale { x: 1.0, y: 1.0 }, "有 meta viewport 时两边相等");
     }
 

@@ -21,7 +21,7 @@ export type BrowserDrawnShape = Exclude<BrowserAnnotationShape, "element">;
 
 /**
  * 拖出来的形状小于这个尺寸就当没画。
- * 单位是页面像素：phone 档帧宽 390、desktop 档 1280，用屏幕像素会让两档手感差三倍。
+ * 单位是页面像素：phone 档帧宽 402、desktop 档 1512，用屏幕像素会让两档手感差三倍。
  */
 export const MIN_SHAPE_PAGE_PX = 4;
 

@@ -6,7 +6,7 @@
 //!    截图、点击落点、元素矩形全在这套坐标里；前端只按「面板宽度 / 帧宽」等比缩放显示，
 //!    用户在前端点击回页面坐标时用同一个比例。
 //! 2. **帧尺寸以 JPEG 头里的实际像素为准，不拿设备档去卡它**：滚动条、系统缩放会让
-//!    screencast 帧比设备档窄（实测 Desktop 1280x800 在带滚动条的页面出 1243x800）。
+//!    screencast 帧比设备档窄（曾实测旧 Desktop 1280×800 在带滚动条页面出 1243×800）。
 //!    帧自带真实宽高，前端与点击换算都按它算，所以只能丢弃读不出尺寸的帧；
 //!    按设备档硬校验并丢帧会让整条流在连续 5 帧后停掉，表现为画面冻结、反复重连。
 //! 3. **光标语义**：从没点过是 `None`（前端收到 `null`）；点过之后一直是 `visible: true`，
@@ -92,9 +92,9 @@ impl DeviceProfile {
     /// 该档的 viewport 逻辑尺寸（`deviceScaleFactor = 1` 时等于截图像素尺寸）。
     pub fn viewport(self) -> (u32, u32) {
         match self {
-            Self::Phone => (390, 844),
-            Self::Tablet => (768, 1024),
-            Self::Desktop => (1280, 800),
+            Self::Phone => (402, 874),
+            Self::Tablet => (834, 1210),
+            Self::Desktop => (1512, 982),
         }
     }
 
@@ -1891,8 +1891,8 @@ mod tests {
         let surface = FakeSurface::new(
             DeviceProfile::Phone,
             vec![FakeCapture::Frame {
-                width: 390,
-                height: 844,
+                width: 402,
+                height: 874,
             }],
         );
         let err = switch_device_verified(&surface, DeviceProfile::Tablet, DeviceProfile::Phone)
@@ -1932,8 +1932,8 @@ mod tests {
         let surface = FakeSurface::new(
             DeviceProfile::Phone,
             vec![FakeCapture::Frame {
-                width: 390,
-                height: 844,
+                width: 402,
+                height: 874,
             }],
         )
         .with_failed_rollback(DeviceProfile::Phone);
@@ -1974,12 +1974,12 @@ mod tests {
             DeviceProfile::Phone,
             vec![
                 FakeCapture::Frame {
-                    width: 390,
-                    height: 844,
+                    width: 402,
+                    height: 874,
                 },
                 FakeCapture::Frame {
-                    width: 768,
-                    height: 1024,
+                    width: 834,
+                    height: 1210,
                 },
             ],
         );
@@ -2025,7 +2025,7 @@ mod tests {
         // 复审 P2-3：抓帧一次都没成功时不许报「设备档没生效，实际 0x0」。
         assert_eq!(verify_failure_kind(None), VerifyFailureKind::Capture);
         assert_eq!(
-            verify_failure_kind(Some((390, 844))),
+            verify_failure_kind(Some((402, 874))),
             VerifyFailureKind::Dimensions
         );
     }
@@ -2121,8 +2121,8 @@ mod tests {
         let params = screencast_start_params(DeviceProfile::Phone);
         assert_eq!(params.get("format"), Some(&json!("jpeg")));
         assert_eq!(params.get("quality"), Some(&json!(85)));
-        assert_eq!(params.get("maxWidth"), Some(&json!(390)));
-        assert_eq!(params.get("maxHeight"), Some(&json!(844)));
+        assert_eq!(params.get("maxWidth"), Some(&json!(402)));
+        assert_eq!(params.get("maxHeight"), Some(&json!(874)));
         assert_eq!(params.get("everyNthFrame"), Some(&json!(1)));
     }
 
@@ -2184,8 +2184,8 @@ mod tests {
         let frames = frames.lock().unwrap();
         assert_eq!(frames.len(), 1);
         assert!(frames[0].data_url.starts_with("data:image/webp;base64,"));
-        assert_eq!(frames[0].width, 390);
-        assert_eq!(frames[0].height, 844);
+        assert_eq!(frames[0].width, 402);
+        assert_eq!(frames[0].height, 874);
         assert!(frames[0].seq > 0, "补拍帧必须占用全局帧号");
         assert_eq!(frames[0].mode, StreamMode::Screencast);
         assert_eq!(frames[0].url, "https://example.test/");
@@ -2314,7 +2314,7 @@ mod tests {
             &mut state,
             &sink,
             7,
-            &jpeg_base64(390, 844),
+            &jpeg_base64(402, 874),
             DeviceProfile::Phone,
             None,
             "https://example.test/",
@@ -2332,8 +2332,8 @@ mod tests {
             assert!(ops[1].starts_with("frame:"), "第二步必须是推帧，实际：{ops:?}");
         }
         let frames = sink.frames.lock().unwrap();
-        assert_eq!(frames[0].width, 390);
-        assert_eq!(frames[0].height, 844);
+        assert_eq!(frames[0].width, 402);
+        assert_eq!(frames[0].height, 874);
         assert!(frames[0].data_url.starts_with("data:image/jpeg;base64,"));
         assert!(frames[0].seq > 0, "推出去的帧必须有帧号");
         assert_eq!(frames[0].mode, StreamMode::Screencast, "screencast 帧必须标记来源");
@@ -2345,7 +2345,7 @@ mod tests {
         let sink = RecordingSink::default();
         let mut state = ScreencastState::default();
         let t0 = Instant::now();
-        let frame = jpeg_base64(390, 844);
+        let frame = jpeg_base64(402, 874);
         handle_frame(
             &mut state,
             &sink,
@@ -2380,14 +2380,14 @@ mod tests {
             assert_eq!(ops[2], "ack:1", "暂缓发送的帧也必须 ack");
         }
         assert_eq!(sink.frames.lock().unwrap().len(), 1);
-        let latest = jpeg_base64(388, 844);
+        let latest = jpeg_base64(400, 874);
         handle_frame(&mut state, &sink, 2, &latest, DeviceProfile::Phone, None, "",
             t0 + Duration::from_millis(30)).await.expect("尾帧");
         let deadline = state.pending_deadline().expect("静止后仍应唤醒");
         assert_eq!(deadline, t0 + SCREENCAST_THROTTLE);
         state.flush(&sink, deadline);
         assert!(state.pending_deadline().is_none());
-        assert_eq!(sink.frames.lock().expect("帧")[1].width, 388);
+        assert_eq!(sink.frames.lock().expect("帧")[1].width, 400);
         let t0 = deadline;
         // 满 66ms 后的帧恢复推送。
         let step = handle_frame(
@@ -2410,7 +2410,7 @@ mod tests {
     async fn screencast_seq_should_continue_across_task_restarts() {
         // 切档会重启推流任务；帧号若随任务归零，前端 `next.seq <= lastSeq` 会把新任务
         // 的前 N 帧全丢掉，5 秒 watchdiag 超时再回退换档，形成无限切档循环。
-        let frame = jpeg_base64(390, 844);
+        let frame = jpeg_base64(402, 874);
         let t0 = Instant::now();
 
         let first_sink = RecordingSink::default();
@@ -2458,7 +2458,7 @@ mod tests {
             method: "Page.screencastFrame".to_string(),
             params: json!({
                 "sessionId": frame_session_id,
-                "data": jpeg_base64(390, 844),
+                "data": jpeg_base64(402, 874),
             }),
             session_id: session_id.map(str::to_string),
         }
@@ -2662,13 +2662,13 @@ mod tests {
         let sink = RecordingSink::default();
         let mut state = ScreencastState::default();
         let t0 = Instant::now();
-        // 真机实测：Desktop 1280x800 在带滚动条的页面 screencast 帧是 1243x800。
+        // 真机实测：Desktop 1512x982 在带滚动条的页面 screencast 帧会窄约 37px（1475x982）。
         // 不能按设备档丢帧，否则连续 5 帧后停流；帧自带真实宽高，照常上屏。
         let step = handle_frame(
             &mut state,
             &sink,
             1,
-            &jpeg_base64(1243, 800),
+            &jpeg_base64(1475, 982),
             DeviceProfile::Desktop,
             None,
             "https://example.test/",
@@ -2679,7 +2679,7 @@ mod tests {
         assert_eq!(step, ScreencastStep::Emitted);
         let frames = sink.frames.lock().unwrap();
         assert_eq!(frames.len(), 1);
-        assert_eq!((frames[0].width, frames[0].height), (1243, 800));
+        assert_eq!((frames[0].width, frames[0].height), (1475, 982));
     }
 
     #[tokio::test]
@@ -2707,8 +2707,8 @@ mod tests {
         // 面板靠这个字段区分「编码糊」和「根本没走 screencast」，不能标错。
         let frame = fallback_frame(
             String::from("data:image/jpeg;base64,AA=="),
-            390,
-            844,
+            402,
+            874,
             DeviceProfile::Phone,
             None,
             String::from("https://example.test/"),
@@ -2853,7 +2853,7 @@ mod tests {
         );
 
         // 不超宽的源图不放大、不裁剪：原尺寸保留，只是重编码一次。
-        let narrow = ImageBuffer::from_pixel(390, 844, Rgb([220u8, 30, 30]));
+        let narrow = ImageBuffer::from_pixel(402, 874, Rgb([220u8, 30, 30]));
         let mut narrow_raw = Vec::new();
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut narrow_raw, 90)
             .encode_image(&narrow)
@@ -2868,7 +2868,7 @@ mod tests {
                 .expect("窄图全幅缩略图必须是 JPEG");
         assert_eq!(
             (narrow_decoded.width(), narrow_decoded.height()),
-            (390, 844),
+            (402, 874),
             "不超宽的源图不许放大或压扁"
         );
     }

@@ -59,7 +59,7 @@ async fn fixture(tag: &str) -> Fixture {
     ));
     let manager = Arc::new(BrowserManager::new(profile.clone()));
     let page = manager.ensure_running().await.expect("拉起浏览器失败");
-    // 手机档先行：无 meta viewport 页面按 980 CSS 宽布局、390 帧宽截图，坐标换算最容易错的组合。
+    // 手机档先行：无 meta viewport 页面按 980 CSS 宽布局、402 帧宽截图，坐标换算最容易错的组合。
     manager
         .set_device(DeviceProfile::Phone)
         .await
@@ -133,21 +133,27 @@ async fn tools_should_work_on_phone_without_meta_viewport() {
         .await
         .expect("切亮色失败");
 
-    // inspect：h1 文本与帧坐标矩形（帧宽 390 上应落在 390 内，而不是 980 的布局数）。
+    // inspect：h1 文本与两套坐标。`rect` 是页面 CSS 像素（无 meta viewport 时布局宽约 980），
+    // `frameRect` 才是 402 帧宽内的帧像素。
     let inspected = page.inspect(Some("h1"), None).await.expect("inspect h1 失败");
     assert_eq!(inspected.tag, "h1");
     assert_eq!(inspected.text, "Example Domain");
     assert!(
-        inspected.rect.x + inspected.rect.width <= 391.0,
-        "rect 应已归一到 390 帧宽内：{:?}",
+        inspected.rect.x + inspected.rect.width <= 980.0,
+        "rect 应保持 CSS 像素：{:?}",
         inspected.rect
+    );
+    assert!(
+        inspected.frame_rect.x + inspected.frame_rect.width <= 403.0,
+        "frameRect 应已归一到 402 帧宽内：{:?}",
+        inspected.frame_rect
     );
     let styles = inspected.styles.clone();
     eprintln!("inspect styles: {styles}");
 
     // pick：帧中心点 h1，返回非空且 rect 在帧内。
-    let center_x = inspected.rect.x + inspected.rect.width / 2.0;
-    let center_y = inspected.rect.y + inspected.rect.height / 2.0;
+    let center_x = inspected.frame_rect.x + inspected.frame_rect.width / 2.0;
+    let center_y = inspected.frame_rect.y + inspected.frame_rect.height / 2.0;
     let picked = page
         .pick_element(center_x, center_y)
         .await
@@ -239,7 +245,7 @@ async fn tools_should_work_on_phone_without_meta_viewport() {
         .hover_target(Some("#press"), None)
         .await
         .expect("hover 失败");
-    assert!(hovered.point.x >= 0.0 && hovered.point.x <= 390.0);
+    assert!(hovered.point.x >= 0.0 && hovered.point.x <= 402.0);
 
     // drag：pressed→moved×N→released 后页面计数应增加。
     let dragged = page
@@ -376,8 +382,8 @@ async fn gif_recording_should_produce_playable_file() {
         "GIF path={} bytes={} frames={} duration_ms={} {}x{} truncated={}",
         result.path, result.bytes, result.frames, result.duration_ms, result.width, result.height, result.truncated
     );
-    assert_eq!(result.width, 390, "帧宽应为手机档宽");
-    assert_eq!(result.height, 844, "帧高应为手机档高");
+    assert_eq!(result.width, 402, "帧宽应为手机档宽");
+    assert_eq!(result.height, 874, "帧高应为手机档高");
     assert!(
         result.frames >= 10,
         "约 1.8 秒录制（名义 10fps）至少应有 10 帧，帧率不应被抓帧耗时稀释一半：{}",
@@ -388,8 +394,8 @@ async fn gif_recording_should_produce_playable_file() {
 
     let bytes = std::fs::read(&result.path).expect("GIF 产物应能读回");
     assert_eq!(&bytes[0..6], b"GIF89a", "魔数应是 GIF89a");
-    assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 390);
-    assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 844);
+    assert_eq!(u16::from_le_bytes([bytes[6], bytes[7]]), 402);
+    assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 874);
 
     // gif crate 逐帧解出验证可播放（帧数与录制回包一致）。
     let mut options = gif::DecodeOptions::new();

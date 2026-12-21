@@ -23,7 +23,7 @@ function runningSnapshot(version: number, overrides: Record<string, unknown> = {
     epoch: 1,
     url: "https://example.com/a",
     title: "示例",
-    viewport: { width: 390, height: 844, device: "phone", colorScheme: "light" },
+    viewport: { width: 402, height: 874, device: "phone", colorScheme: "light" },
     dpr: 1,
     streamActive: false,
     ...overrides,
@@ -51,7 +51,7 @@ describe("browser-preview-state", () => {
 
   it("更大的版本被采纳，字段跟着换：stopped → running → failed", () => {
     const running = reduceBrowserState(EMPTY_BROWSER_STATE, runningSnapshot(2));
-    expect(running.viewport).toEqual({ width: 390, height: 844, device: "phone", colorScheme: "light" });
+    expect(running.viewport).toEqual({ width: 402, height: 874, device: "phone", colorScheme: "light" });
     expect(running.url).toBe("https://example.com/a");
 
     const stopped = reduceBrowserState(running, { status: "stopped", version: 3 });
@@ -155,7 +155,7 @@ describe("browser-preview-state", () => {
   it("认领旧 epoch 的帧：丢掉，世代不前进", () => {
     const running = reduceBrowserState(
       EMPTY_BROWSER_STATE,
-      runningSnapshot(1, { epoch: 3, viewport: { width: 390, height: 844, device: "phone", colorScheme: "light" } }),
+      runningSnapshot(1, { epoch: 3, viewport: { width: 402, height: 874, device: "phone", colorScheme: "light" } }),
     );
     const claim = claimBrowserFrame({
       view: running,
@@ -169,7 +169,7 @@ describe("browser-preview-state", () => {
   it("认领新 epoch 的帧：接受并标记世代前进，画布尺寸按这一帧同步", () => {
     const running = reduceBrowserState(
       EMPTY_BROWSER_STATE,
-      runningSnapshot(1, { epoch: 3, viewport: { width: 390, height: 844, device: "phone", colorScheme: "light" } }),
+      runningSnapshot(1, { epoch: 3, viewport: { width: 402, height: 874, device: "phone", colorScheme: "light" } }),
     );
     const claim = claimBrowserFrame({
       view: running,

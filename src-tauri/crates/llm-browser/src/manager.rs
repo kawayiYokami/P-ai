@@ -1110,6 +1110,16 @@ impl BrowserManager {
     async fn open_page(&self) -> Result<Arc<PageSession>, BrowserError> {
         let connection = self.engine.ensure_running().await?;
         let page = Arc::new(PageSession::open(connection.clone(), "about:blank").await?);
+        // 新页面默认账本就是 Desktop，但 CDP 还没下发过 metrics；不先应用当前档位，
+        // 初始推流会带出 Chrome 窗口的真实视口（例如 1254x807）而不是设备档尺寸。
+        let device = self.device().await;
+        if let Err(err) = stream::apply_device(&page, device).await {
+            log::warn!(
+                target: "p_ai",
+                "[LLM 浏览器] 失败 任务=启动对齐设备档 设备={device:?} 原因={err}"
+            );
+            return Err(err);
+        }
         let mut state = self.state.lock().await;
         state.running = Some(Running {
             page: page.clone(),
