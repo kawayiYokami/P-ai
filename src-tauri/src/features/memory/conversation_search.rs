@@ -48,6 +48,10 @@ struct ConversationSearchHit {
     snippet: String,
     /// 会话最近活动时间：标题为空时用来兜底显示，与侧栏标题口径一致。
     conversation_updated_at: String,
+    /// 会话所属主工作区路径；空表示未设置工作区。
+    workspace_path: String,
+    /// 会话归属智能体 id。
+    agent_id: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -70,6 +74,8 @@ struct ConversationSearchCandidate {
     /// 会话标题为空时用它兜底：这才是点进会话后看到的那行标题。
     summary_title: String,
     updated_at: String,
+    workspace_path: String,
+    agent_id: String,
 }
 
 /// 关键词提取：按空白切分并统一小写，不做分词器——搜索要的是够快，
@@ -281,6 +287,8 @@ fn conversation_search_collect_candidates(
                 .unwrap_or("")
                 .to_string(),
             updated_at: conversation_meta.updated_at.clone(),
+            workspace_path,
+            agent_id: owner_agent_id,
         });
     }
     // 最近活动的会话先扫：凑够条数就停，越靠前的会话越可能命中。
@@ -487,6 +495,8 @@ fn conversation_search_messages(
                                 created_at: message.created_at.clone(),
                                 snippet: conversation_search_snippet(&message.rendered, terms_ref),
                                 conversation_updated_at: candidate.updated_at.clone(),
+                                workspace_path: candidate.workspace_path.clone(),
+                                agent_id: candidate.agent_id.clone(),
                             },
                         });
                         if local_hits.len() >= stop_threshold {

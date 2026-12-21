@@ -11,6 +11,8 @@ export type ConversationSearchHit = {
   createdAt: string;
   snippet: string;
   conversationUpdatedAt?: string;
+  workspacePath?: string;
+  agentId?: string;
 };
 
 export type ConversationSearchAgentOption = { id: string; name: string };

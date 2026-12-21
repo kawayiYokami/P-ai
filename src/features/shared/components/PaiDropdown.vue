@@ -29,7 +29,7 @@
       <Transition name="pai-drawer-mask" :css="sheet" :appear="sheet">
         <div
           v-if="sheet && isOpen"
-          class="fixed inset-0 z-[1190] bg-black/40"
+          class="fixed inset-0 z-[1190] pointer-events-auto bg-black/40"
           :data-theme="teleportTheme"
           @click="close"
         ></div>
@@ -42,8 +42,8 @@
           data-pai-dropdown-panel
           :class="[
             sheet
-              ? 'fixed inset-x-0 bottom-0 z-[1200] flex max-h-[65vh] w-full flex-col overflow-hidden rounded-t-[20px] border border-base-300/80 bg-base-100/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-base-content shadow-2xl backdrop-blur-md'
-              : 'z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl',
+              ? 'pointer-events-auto fixed inset-x-0 bottom-0 z-[1200] flex max-h-[65vh] w-full flex-col overflow-hidden rounded-t-[20px] border border-base-300/80 bg-base-100/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-base-content shadow-2xl backdrop-blur-md'
+              : 'pointer-events-auto z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl',
             panelClass,
           ]"
           :style="sheet ? undefined : resolvedPanelStyle"

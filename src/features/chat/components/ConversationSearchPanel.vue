@@ -3,8 +3,9 @@
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-50 bg-neutral/30 backdrop-blur-[1px]" />
       <DialogContent
-        class="fixed left-1/2 top-[8%] z-50 flex max-h-[84vh] w-[min(92vw,42rem)] -translate-x-1/2 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-2xl outline-none"
+        class="fixed left-1/2 top-[8%] z-50 flex h-[84vh] max-h-[84vh] w-[min(92vw,42rem)] -translate-x-1/2 flex-col overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-2xl outline-none"
         @open-auto-focus="handleOpenAutoFocus"
+        @pointer-down-outside="handleDialogPointerDownOutside"
       >
         <DialogTitle class="sr-only">{{ t("chat.conversationSearchPanel.openTitle") }}</DialogTitle>
         <DialogDescription class="sr-only">{{ t("chat.conversationSearchPanel.description") }}</DialogDescription>
@@ -128,26 +129,43 @@
             </template>
 
             <template v-else>
-              <div v-for="group in hitGroups" :key="group.conversationId" class="flex flex-col gap-1.5 pb-4">
+              <div v-if="hits.length > 0" class="flex flex-col divide-y divide-base-200/70">
                 <button
+                  v-for="(hit, index) in hits"
+                  :key="`${hit.conversationId}-${index}`"
                   type="button"
-                  class="flex items-baseline gap-3 rounded-lg px-2 pb-0.5 text-left"
-                  @click="emit('select', group.conversationId)"
+                  class="flex w-full flex-col gap-1 rounded-field px-1 py-2.5 text-left transition-colors hover:bg-base-200/60"
+                  @click="emit('select', hit.conversationId)"
                 >
-                  <span class="min-w-0 flex-1 truncate text-sm font-medium">{{ group.title }}</span>
-                  <span class="shrink-0 text-xs text-base-content/40">{{ formatRecentTime(group.time) }}</span>
-                </button>
-                <button
-                  v-for="(hit, index) in group.hits"
-                  :key="`${group.conversationId}-${index}`"
-                  type="button"
-                  class="block w-full rounded-lg bg-base-100 px-3 py-2 text-left text-xs leading-relaxed text-base-content/70 transition-colors hover:text-base-content"
-                  @click="emit('select', group.conversationId)"
-                >
-                  <span class="line-clamp-2"><InlineMarkdownText :text="normalizePreviewInlineMarkdown(hit.snippet)" /></span>
+                  <span class="flex items-baseline gap-3">
+                    <span class="min-w-0 flex-1 truncate text-sm font-medium">
+                      <template v-for="(part, partIndex) in highlightSegments(hitTitle(hit))" :key="partIndex">
+                        <span v-if="part.hit" class="text-primary">{{ part.text }}</span>
+                        <template v-else>{{ part.text }}</template>
+                      </template>
+                    </span>
+                    <span class="shrink-0 text-xs text-base-content/45">{{ formatRecentTime(hit.conversationUpdatedAt || hit.createdAt) }}</span>
+                  </span>
+                  <span class="flex min-w-0 items-center gap-2 text-xs">
+                    <span
+                      v-if="hitWorkspaceLabel(hit)"
+                      class="min-w-0 truncate text-base-content/65"
+                      :title="hit.workspacePath"
+                    >{{ hitWorkspaceLabel(hit) }}</span>
+                    <span
+                      v-if="hitAgentLabel(hit)"
+                      class="shrink-0 text-base-content/45"
+                    >{{ hitAgentLabel(hit) }}</span>
+                  </span>
+                  <span class="line-clamp-2 break-words text-xs leading-5 text-base-content/65">
+                    <template v-for="(part, partIndex) in highlightSegments(stripPreviewMarkdown(hit.snippet))" :key="partIndex">
+                      <span v-if="part.hit" class="text-primary">{{ part.text }}</span>
+                      <template v-else>{{ part.text }}</template>
+                    </template>
+                  </span>
                 </button>
               </div>
-              <div v-if="hits.length === 0" class="px-2 py-10 text-center text-sm text-base-content/40">
+              <div v-else class="px-2 py-10 text-center text-sm text-base-content/45">
                 {{ error || t("chat.conversationSearchPanel.empty") }}
               </div>
             </template>
@@ -173,12 +191,12 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import { useI18n } from "vue-i18n";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
-import InlineMarkdownText from "../markdown/InlineMarkdownText.vue";
-import { normalizePreviewInlineMarkdown } from "../../../utils/chat-message-semantics";
+import { stripPreviewMarkdown } from "../../../utils/chat-message-semantics";
 import ConfigValueSelect from "../../config/components/ConfigValueSelect.vue";
 import PaiSegmentedControl, { type PaiSegmentedControlOption } from "../../shared/components/PaiSegmentedControl.vue";
 import { formatConversationListTime } from "../utils/conversation-time";
 import { formatConversationFallbackTitle, resolveConversationDisplayTitle } from "../utils/conversation-title";
+import { USER_PERSONA_ID } from "../../shared/builtin-persona-ids";
 import {
   conversationMatchesTitleSearch,
   type ConversationTitleSearchLabels,
@@ -222,6 +240,28 @@ const { query, sourceMode, agentId, workspacePath, days, hits, loading, error, s
 const contentError = error;
 
 const normalizedQuery = computed(() => String(query.value || "").trim().toLocaleLowerCase());
+const highlightRegexSource = computed(() => {
+  const terms = Array.from(new Set(normalizedQuery.value.split(/\s+/).filter(Boolean)));
+  if (terms.length === 0) return "";
+  return terms
+    .sort((left, right) => right.length - left.length)
+    .map((term) => term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
+    .join("|");
+});
+
+type HighlightSegment = { text: string; hit: boolean };
+
+function highlightSegments(text: string): HighlightSegment[] {
+  const raw = String(text || "");
+  if (!raw) return [];
+  const source = highlightRegexSource.value;
+  if (!source) return [{ text: raw, hit: false }];
+  const hitPattern = new RegExp(`^(?:${source})$`, "i");
+  return raw
+    .split(new RegExp(`(${source})`, "gi"))
+    .filter((part) => part !== "")
+    .map((part) => ({ text: part, hit: hitPattern.test(part) }));
+}
 
 const placeholderText = computed(() => (
   searchMode.value === "title"
@@ -271,25 +311,6 @@ const workspaceFilterOptions = computed<Array<{ value: string; label: string }>>
 
 const showIdle = computed(() => !searched.value);
 
-type HitGroup = { conversationId: string; title: string; time: string; hits: ConversationSearchHit[] };
-
-const HITS_PER_GROUP = 3;
-
-const hitGroups = computed<HitGroup[]>(() => {
-  const groups = new Map<string, HitGroup>();
-  for (const hit of hits.value) {
-    const id = String(hit.conversationId || "").trim();
-    if (!id) continue;
-    const existing = groups.get(id);
-    if (existing) {
-      if (existing.hits.length < HITS_PER_GROUP) existing.hits.push(hit);
-      continue;
-    }
-    groups.set(id, { conversationId: id, title: hitTitle(hit), time: hit.createdAt, hits: [hit] });
-  }
-  return Array.from(groups.values());
-});
-
 watch(
   () => props.open,
   async (open) => {
@@ -306,6 +327,14 @@ function handleOpenChange(value: boolean) {
 function handleOpenAutoFocus(event: Event) {
   event.preventDefault();
   void nextTick(() => inputRef.value?.focus());
+}
+
+function handleDialogPointerDownOutside(event: unknown) {
+  const customEvent = event as { detail?: { originalEvent?: Event }; preventDefault?: () => void };
+  const originalTarget = customEvent.detail?.originalEvent?.target;
+  if (originalTarget instanceof Element && originalTarget.closest("[data-pai-dropdown-panel]")) {
+    customEvent.preventDefault?.();
+  }
 }
 
 function setMode(mode: SearchMode) {
@@ -351,5 +380,27 @@ function formatRecentTime(raw: string): string {
   const value = String(raw || "").trim();
   if (!value) return "";
   return formatConversationListTime(value, locale.value);
+}
+
+const agentLabelById = computed(() => new Map(props.agentOptions.map((item) => [item.id, item.name])));
+const workspaceLabelByPath = computed(() => new Map(props.workspaceOptions.map((item) => [item.path, item.label])));
+
+function hitAgentLabel(hit: ConversationSearchHit): string {
+  const agentId = String(hit.agentId || "").trim();
+  if (!agentId) return "";
+  const known = agentLabelById.value.get(agentId);
+  if (known) return known;
+  if (agentId === USER_PERSONA_ID) return t("archives.roleUser");
+  return agentId;
+}
+
+function hitWorkspaceLabel(hit: ConversationSearchHit): string {
+  const path = String(hit.workspacePath || "").trim();
+  if (!path) return "";
+  const known = workspaceLabelByPath.value.get(path);
+  if (known) return known;
+  const normalized = path.replace(/[\\/]+$/, "");
+  const segments = normalized.split(/[\\/]+/).filter(Boolean);
+  return segments[segments.length - 1] || path;
 }
 </script>
