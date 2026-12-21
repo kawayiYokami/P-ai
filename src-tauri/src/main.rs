@@ -1956,6 +1956,7 @@ fn main() {
             browser::browser_file_upload,
             browser::browser_recording_start,
             browser::browser_recording_stop,
+            browser::browser_open_url,
             browser::browser_navigate_back,
             browser::browser_navigate_forward,
             browser::browser_reload,

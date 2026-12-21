@@ -17,6 +17,41 @@
         @reload="handleReload"
       />
       <!--
+        当前会话正在运行的后台服务：只有一个地址时一键直达；多个地址时先列出再选。
+        地址全部来自前端已有的 backgroundShells，这里不另做发现。
+      -->
+      <PaiDropdown
+        v-if="serverLinks.length"
+        v-model="serverMenuOpen"
+        teleport
+        :match-trigger-width="false"
+        placement="auto"
+        root-class="shrink-0"
+        panel-class="w-64 max-w-[90vw]"
+      >
+        <template #trigger="{ toggle }">
+          <button
+            type="button"
+            class="btn btn-square h-8 w-8 min-h-8 shrink-0"
+            :class="serverMenuOpen ? 'btn-active' : 'btn-ghost'"
+            :title="serverButtonTitle"
+            :aria-label="t('chat.browserPreview.openServer')"
+            :disabled="navigating"
+            @click="handleServerButton(toggle)"
+          >
+            <AppIcon name="server" class="size-4" />
+          </button>
+        </template>
+        <ul class="menu menu-sm w-full p-1">
+          <li v-for="link in serverLinks" :key="link.url">
+            <button type="button" class="text-sm" :title="link.url" @click="handleOpenServer(link.url)">
+              <AppIcon name="server" class="size-4 shrink-0" />
+              <span class="min-w-0 flex-1 truncate">{{ link.label || link.url }}</span>
+            </button>
+          </li>
+        </ul>
+      </PaiDropdown>
+      <!--
         档位：项目统一的 ConfigValueSelect（PaiDropdown + 自绘 trigger），
         顶栏是工具条气质而不是表单，所以走 `toolbar` 变体：有底色无边框，
         三档各配一个语义图标（手机/平板/显示器），脸上不摆汉字——设备名在 title 与
@@ -195,6 +230,7 @@ import { buildElementInfoMarkdown } from "../../utils/browser-element-info";
 import BrowserPreviewAddressBar from "./BrowserPreviewAddressBar.vue";
 import BrowserPreviewEmptyState from "./BrowserPreviewEmptyState.vue";
 import ConfigValueSelect from "../../../config/components/ConfigValueSelect.vue";
+import PaiDropdown from "../../../shared/components/PaiDropdown.vue";
 import BrowserPreviewFloatingBar from "./BrowserPreviewFloatingBar.vue";
 import BrowserPreviewStage from "./BrowserPreviewStage.vue";
 import BrowserPreviewToolDrawer from "./BrowserPreviewToolDrawer.vue";
@@ -206,6 +242,8 @@ const props = defineProps<{
    * 面板自己记着的键从这里消失 = 用户在附件区删了这条附件，对应标注要一并移除。
    */
   attachedSourceKeys?: string[];
+  /** 当前会话运行中的后台服务地址；只用于面板顶栏的快捷打开按钮。 */
+  serverUrls?: { url: string; label: string }[];
 }>();
 
 const emit = defineEmits<{
@@ -317,6 +355,7 @@ const {
   goBack,
   goForward,
   reload,
+  openUrl,
   reset: resetNavigation,
 } = useBrowserNavigation(() => props.conversationId);
 
@@ -340,6 +379,23 @@ const {
   start: startRecording,
   stop: stopRecording,
 } = useBrowserRecording(() => props.conversationId);
+
+const serverMenuOpen = ref(false);
+const serverLinks = computed(() => {
+  const seen = new Set<string>();
+  const items: { url: string; label: string }[] = [];
+  for (const item of props.serverUrls || []) {
+    const url = String(item?.url || "").trim();
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    items.push({ url, label: String(item?.label || "").trim() });
+  }
+  return items;
+});
+const serverButtonTitle = computed(() => {
+  if (serverLinks.value.length === 1) return `${t("chat.browserPreview.openServer")}：${serverLinks.value[0].url}`;
+  return t("chat.browserPreview.openServer");
+});
 
 const activeId = ref("");
 const inserting = ref(false);
@@ -458,6 +514,19 @@ function handleForward(): void {
 
 function handleReload(): void {
   void reload();
+}
+
+function handleServerButton(toggle: () => void): void {
+  if (serverLinks.value.length === 1) {
+    void openUrl(serverLinks.value[0].url);
+    return;
+  }
+  toggle();
+}
+
+function handleOpenServer(url: string): void {
+  serverMenuOpen.value = false;
+  void openUrl(url);
 }
 
 async function handlePick(point: { x: number; y: number }): Promise<void> {

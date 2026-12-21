@@ -1291,6 +1291,7 @@
             class="min-h-0 flex-1"
             :conversation-id="activeConversationId"
             :attached-source-keys="browserAttachedSourceKeys"
+            :server-urls="browserServerUrls"
             @insert-to-chat="handleBrowserPreviewInsert"
             @remove-attachment="handleBrowserPreviewRemoveAttachment"
           />
@@ -4738,6 +4739,13 @@ const {
 
 const runningShellCount = computed(() =>
   backgroundShells.value.filter((task) => String(task.status || "").trim() === "running").length,
+);
+
+/** 浏览器面板顶栏的快捷入口：复用首页 server 磁贴同一份运行中任务地址。 */
+const browserServerUrls = computed(() =>
+  backgroundShells.value
+    .filter((task) => String(task.status || "").trim() === "running")
+    .flatMap((task) => task.urls || []),
 );
 
 // ==================== running timer count for monitor bar ====================

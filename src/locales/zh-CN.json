@@ -2933,6 +2933,7 @@
       "goBack": "后退",
       "goForward": "前进",
       "reload": "刷新",
+      "openServer": "打开当前会话服务",
       "addressPlaceholder": "网址",
       "addressLabel": "页面地址（只读，可选中复制）",
       "emptyStoppedTitle": "模型还没开始用浏览器",

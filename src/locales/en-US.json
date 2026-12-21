@@ -2933,6 +2933,7 @@
       "goBack": "Back",
       "goForward": "Forward",
       "reload": "Reload",
+      "openServer": "Open current conversation server",
       "addressPlaceholder": "URL",
       "addressLabel": "Page address (read-only, selectable)",
       "emptyStoppedTitle": "The model hasn't opened a browser yet",

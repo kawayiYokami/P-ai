@@ -161,6 +161,7 @@ async fn ide_chat_handle_jsonrpc_request(
             }
         }
         "browser_click_point" | "browser_pick_element" | "browser_hover_element"
+        | "browser_open_url"
         | "browser_navigate_back" | "browser_navigate_forward" | "browser_reload" => {
             let id = request.params.get("conversationId").and_then(Value::as_str).unwrap_or("").trim();
             if id.is_empty() || opened_conversation_id.as_deref() != Some(id) {

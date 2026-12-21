@@ -5,8 +5,7 @@ import { browserCommandErrorText } from "../utils/browser-preview-tools";
 /**
  * 地址栏的导航状态机：前进、后退、刷新三条命令的结果都回同一份 `{ url, title }`。
  *
- * 地址栏只读之后没有「输入地址去导航」这条入口，`browser_navigate` 也就不再有前端调用点，
- * 那条命令与 `normalizeAddressInput` 一并删掉，不留在仓库里当没人调的导出。
+ * 地址栏本身只读；面板上的「打开会话服务」按钮走 `browser_open_url`，只打开后端登记过的地址。
  *
  * 三条口径：
  * - 地址栏显示的是**后端返回的 url**，不是用户敲进去的原文——重定向之后两者会不一样，
@@ -21,12 +20,13 @@ import { browserCommandErrorText } from "../utils/browser-preview-tools";
 export type BrowserPageInfo = { url: string; title: string };
 
 /** 正在进行的导航动作；空串表示空闲。 */
-export type BrowserNavigationAction = "back" | "forward" | "reload" | "";
+export type BrowserNavigationAction = "back" | "forward" | "reload" | "open" | "";
 
 const NAVIGATION_COMMANDS = Object.freeze({
   back: "browser_navigate_back",
   forward: "browser_navigate_forward",
   reload: "browser_reload",
+  open: "browser_open_url",
 } as const);
 
 /**
@@ -92,6 +92,32 @@ export function useBrowserNavigation(getConversationId: () => string | null) {
     }
   }
 
+  async function openUrl(target: string): Promise<void> {
+    if (loading.value) return;
+    const address = String(target ?? "").trim();
+    const conversationId = resolveConversationId();
+    if (!conversationId || !address) {
+      reset();
+      return;
+    }
+    action.value = "open";
+    errorText.value = "";
+    hintText.value = "";
+    try {
+      const reply = await invokeTauri<BrowserPageInfo>(NAVIGATION_COMMANDS.open, { conversationId, url: address });
+      if (resolveConversationId() !== conversationId) return;
+      const info = readPageInfo(reply);
+      if (info.url) url.value = info.url;
+      title.value = info.title;
+    } catch (error) {
+      if (resolveConversationId() !== conversationId) return;
+      errorText.value = browserCommandErrorText(error);
+      console.warn("[内置浏览器] 打开地址失败", { url: address, error: errorText.value });
+    } finally {
+      action.value = "";
+    }
+  }
+
   async function goBack(): Promise<void> {
     await run("back");
   }
@@ -123,6 +149,7 @@ export function useBrowserNavigation(getConversationId: () => string | null) {
     goBack,
     goForward,
     reload,
+    openUrl,
     reset,
   };
 }

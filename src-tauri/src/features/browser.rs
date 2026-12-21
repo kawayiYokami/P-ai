@@ -185,6 +185,8 @@ pub enum BrowserCommandError {
     NotRunning,
     /// 命令缺少会话 id：无法确定实例，绝不回落到任何默认实例。
     InvalidConversationId,
+    /// 打开的地址不是可导航的 http(s) 地址；`url` 原样回显便于定位。
+    InvalidUrl { url: String },
     /// 单条命令等待超时。
     Timeout { operation: String },
     /// 浏览器返回协议错误。
@@ -291,6 +293,20 @@ async fn running_page_active(
 ) -> Result<Arc<PageSession>, BrowserCommandError> {
     manager.touch_activity().await;
     running_page(manager).await
+}
+
+/// 面板按钮打开的地址只允许 http(s)：拒绝 javascript:/file: 这类非网页协议。
+fn normalize_open_url(url: &str) -> Result<String, BrowserCommandError> {
+    let trimmed = url.trim();
+    let parsed = reqwest::Url::parse(trimmed).map_err(|_| BrowserCommandError::InvalidUrl {
+        url: trimmed.to_string(),
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+        return Err(BrowserCommandError::InvalidUrl {
+            url: trimmed.to_string(),
+        });
+    }
+    Ok(trimmed.to_string())
 }
 
 /// 导航成功后记下地址，供状态快照回填（事件本身不因导航高频广播）。
@@ -532,6 +548,10 @@ pub(crate) async fn panel_request(
         "browser_pick_element" => browser_pick_element(state, id.into(), coordinate("x")?, coordinate("y")?).await.map(|v| serde_json::json!(v)),
         "browser_hover_element" => browser_hover_element(state, id.into(), coordinate("x")?, coordinate("y")?).await.map(|v| serde_json::json!(v)),
         "browser_click_point" => browser_click_point(state, id.into(), coordinate("x")?, coordinate("y")?).await.map(|()| serde_json::Value::Null),
+        "browser_open_url" => {
+            let url = params.get("url").and_then(|v| v.as_str()).unwrap_or("");
+            browser_open_url(state, id.into(), url.into()).await.map(|v| serde_json::json!(v))
+        }
         "browser_navigate_back" => browser_navigate_back(state, id.into()).await.map(|v| serde_json::json!(v)),
         "browser_navigate_forward" => browser_navigate_forward(state, id.into()).await.map(|v| serde_json::json!(v)),
         "browser_reload" => browser_reload(state, id.into()).await.map(|v| serde_json::json!(v)),
@@ -545,6 +565,35 @@ pub(crate) async fn panel_request(
         }
     }
     Ok(result)
+}
+
+/// 用户点击面板按钮打开当前会话服务：页面未运行时才由这次明确点击拉起，
+/// 面板打开或状态订阅本身仍然绝不拉起浏览器。
+#[tauri::command]
+pub async fn browser_open_url(
+    state: tauri::State<'_, AppState>,
+    conversation_id: String,
+    url: String,
+) -> Result<NavResult, BrowserCommandError> {
+    let target = normalize_open_url(&url)?;
+    let conversation_id = conversation_id.trim();
+    if conversation_id.is_empty() {
+        return Err(BrowserCommandError::InvalidConversationId);
+    }
+    let key = crate::browser_instance_key_for_conversation(state.inner(), conversation_id)
+        .ok_or(BrowserCommandError::NotRunning)?;
+    let registry = browser_registry()?;
+    let (manager, page) = registry
+        .ensure_running_session(&key)
+        .await
+        .map_err(|err| match err {
+            llm_browser::EnsureRunningError::Browser(err) => BrowserCommandError::from(err),
+            llm_browser::EnsureRunningError::Registry(err) => BrowserCommandError::Internal {
+                reason: format!("浏览器实例键不可用：{err}"),
+            },
+        })?;
+    manager.touch_activity().await;
+    navigate_and_remember(&manager, page.navigate_to(&target)).await
 }
 
 /// 后退一页；没有上一页时返回结构化错误。
@@ -966,6 +1015,24 @@ pub async fn browser_recording_stop(
 mod subscription_tests {
     use super::*;
     use tauri::ipc::Channel;
+
+    #[test]
+    fn open_url_accepts_only_http_and_https() {
+        assert_eq!(
+            normalize_open_url("  http://127.0.0.1:5173/app  ").expect("http 地址应放行"),
+            "http://127.0.0.1:5173/app"
+        );
+        assert_eq!(
+            normalize_open_url("https://example.com").expect("https 地址应放行"),
+            "https://example.com"
+        );
+        for bad in ["", "   ", "javascript:alert(1)", "file:///C:/a.html", "/relative", "http://"] {
+            assert!(
+                matches!(normalize_open_url(bad), Err(BrowserCommandError::InvalidUrl { .. })),
+                "非 http(s) 地址应被拒绝：{bad}"
+            );
+        }
+    }
 
     #[test]
     fn browser_state_only_reaches_bound_views_and_clients() {

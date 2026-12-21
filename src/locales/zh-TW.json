@@ -2933,6 +2933,7 @@
       "goBack": "上一頁",
       "goForward": "下一頁",
       "reload": "重新載入",
+      "openServer": "開啟目前會話服務",
       "addressPlaceholder": "網址",
       "addressLabel": "頁面位址（唯讀，可選取複製）",
       "emptyStoppedTitle": "模型還沒開始用瀏覽器",
