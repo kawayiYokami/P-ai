@@ -371,15 +371,15 @@ fn conversation_workspace_name_fallback(path_text: &str) -> String {
         .unwrap_or_else(|| path_text.trim().to_string())
 }
 
-fn conversation_default_workspace_summary_from_meta_view(
+fn conversation_default_workspace_summary_from_fields(
     state: &AppState,
-    conversation_meta: &ConversationMetaView,
+    shell_workspaces: &[ShellWorkspaceConfig],
+    shell_workspace_path: Option<&str>,
 ) -> (String, Option<String>) {
-    let fallback = conversation_meta
-        .shell_workspaces
+    let fallback = shell_workspaces
         .iter()
         .find(|workspace| normalize_shell_workspace_level_text(&workspace.level) == SHELL_WORKSPACE_LEVEL_MAIN)
-        .or_else(|| conversation_meta.shell_workspaces.first());
+        .or_else(|| shell_workspaces.first());
     if let Some(workspace) = fallback {
         let path = workspace.path.trim().to_string();
         let mut label = workspace.name.trim().to_string();
@@ -389,9 +389,7 @@ fn conversation_default_workspace_summary_from_meta_view(
         return (label, Some(path).filter(|value| !value.trim().is_empty()));
     }
 
-    if let Some(path) = conversation_meta
-        .shell_workspace_path
-        .as_deref()
+    if let Some(path) = shell_workspace_path
         .map(str::trim)
         .filter(|value| !value.is_empty())
     {
@@ -422,6 +420,17 @@ fn conversation_default_workspace_summary_from_meta_view(
     }
 
     (String::new(), None)
+}
+
+fn conversation_default_workspace_summary_from_meta_view(
+    state: &AppState,
+    conversation_meta: &ConversationMetaView,
+) -> (String, Option<String>) {
+    conversation_default_workspace_summary_from_fields(
+        state,
+        &conversation_meta.shell_workspaces,
+        conversation_meta.shell_workspace_path.as_deref(),
+    )
 }
 
 fn build_preview_messages_from_chat_messages(

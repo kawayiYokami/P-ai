@@ -104,10 +104,25 @@
                   v-for="item in titleMatches"
                   :key="String(item.conversationId || '').trim()"
                   type="button"
-                  class="flex w-full items-center gap-3 rounded-lg bg-base-100 px-3 py-2 text-left transition-colors hover:bg-base-200"
+                  class="flex w-full items-center gap-2 rounded-lg bg-base-100 px-3 py-2 text-left transition-colors hover:bg-base-200"
                   @click="emit('select', String(item.conversationId || '').trim())"
                 >
                   <span class="min-w-0 flex-1 truncate text-sm">{{ conversationTitle(item) }}</span>
+                  <span
+                    v-if="conversationWorkspaceLabel(item)"
+                    class="flex min-w-0 max-w-28 shrink-0 items-center gap-1 text-xs text-base-content/65"
+                    :title="item.workspaceRootPath || conversationWorkspaceLabel(item)"
+                  >
+                    <AppIcon name="folder" class="size-3 shrink-0" />
+                    <span class="truncate">{{ conversationWorkspaceLabel(item) }}</span>
+                  </span>
+                  <span
+                    v-if="conversationAgentLabel(item)"
+                    class="flex min-w-0 max-w-20 shrink-0 items-center gap-1 text-xs text-base-content/45"
+                  >
+                    <AppIcon name="user" class="size-3 shrink-0" />
+                    <span class="truncate">{{ conversationAgentLabel(item) }}</span>
+                  </span>
                   <span class="shrink-0 text-xs text-base-content/40">{{ formatRecentTime(item.lastMessageAt || item.updatedAt || "") }}</span>
                 </button>
               </div>
@@ -137,25 +152,29 @@
                   class="flex w-full flex-col gap-1 rounded-field px-1 py-2.5 text-left transition-colors hover:bg-base-200/60"
                   @click="emit('select', hit.conversationId)"
                 >
-                  <span class="flex items-baseline gap-3">
+                  <span class="flex min-w-0 items-center gap-2">
                     <span class="min-w-0 flex-1 truncate text-sm font-medium">
                       <template v-for="(part, partIndex) in highlightSegments(hitTitle(hit))" :key="partIndex">
                         <span v-if="part.hit" class="text-primary">{{ part.text }}</span>
                         <template v-else>{{ part.text }}</template>
                       </template>
                     </span>
-                    <span class="shrink-0 text-xs text-base-content/45">{{ formatRecentTime(hit.conversationUpdatedAt || hit.createdAt) }}</span>
-                  </span>
-                  <span class="flex min-w-0 items-center gap-2 text-xs">
                     <span
                       v-if="hitWorkspaceLabel(hit)"
-                      class="min-w-0 truncate text-base-content/65"
-                      :title="hit.workspacePath"
-                    >{{ hitWorkspaceLabel(hit) }}</span>
+                      class="flex min-w-0 max-w-28 shrink-0 items-center gap-1 text-xs font-normal text-base-content/65"
+                      :title="hit.workspacePath || hitWorkspaceLabel(hit)"
+                    >
+                      <AppIcon name="folder" class="size-3 shrink-0" />
+                      <span class="truncate">{{ hitWorkspaceLabel(hit) }}</span>
+                    </span>
                     <span
                       v-if="hitAgentLabel(hit)"
-                      class="shrink-0 text-base-content/45"
-                    >{{ hitAgentLabel(hit) }}</span>
+                      class="flex min-w-0 max-w-20 shrink-0 items-center gap-1 text-xs font-normal text-base-content/45"
+                    >
+                      <AppIcon name="user" class="size-3 shrink-0" />
+                      <span class="truncate">{{ hitAgentLabel(hit) }}</span>
+                    </span>
+                    <span class="shrink-0 text-xs text-base-content/45">{{ formatRecentTime(hit.conversationUpdatedAt || hit.createdAt) }}</span>
                   </span>
                   <span class="line-clamp-2 break-words text-xs leading-5 text-base-content/65">
                     <template v-for="(part, partIndex) in highlightSegments(stripPreviewMarkdown(hit.snippet))" :key="partIndex">
@@ -364,6 +383,26 @@ function conversationTitle(item: ChatConversationOverviewItem): string {
   });
 }
 
+function conversationWorkspaceLabel(item: ChatConversationOverviewItem): string {
+  const path = String(item.workspaceRootPath || "").trim();
+  const known = path ? workspaceLabelByPath.value.get(path) : "";
+  const label = String(item.workspaceLabel || "").trim() || known;
+  if (label) return label;
+  if (!path) return "";
+  const normalized = path.replace(/[\\/]+$/, "");
+  const segments = normalized.split(/[\\/]+/).filter(Boolean);
+  return segments[segments.length - 1] || path;
+}
+
+function conversationAgentLabel(item: ChatConversationOverviewItem): string {
+  const agentId = String(item.agentId || "").trim();
+  if (!agentId) return "";
+  const known = agentLabelById.value.get(agentId);
+  if (known) return known;
+  if (agentId === USER_PERSONA_ID) return t("archives.roleUser");
+  return agentId;
+}
+
 function hitTitle(hit: ConversationSearchHit): string {
   const conversationId = String(hit.conversationId || "").trim();
   const candidates = [hit.conversationTitle, hit.conversationSummaryTitle];
@@ -395,6 +434,8 @@ function hitAgentLabel(hit: ConversationSearchHit): string {
 }
 
 function hitWorkspaceLabel(hit: ConversationSearchHit): string {
+  const name = String(hit.workspaceName || "").trim();
+  if (name) return name;
   const path = String(hit.workspacePath || "").trim();
   if (!path) return "";
   const known = workspaceLabelByPath.value.get(path);

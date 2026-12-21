@@ -50,6 +50,8 @@ struct ConversationSearchHit {
     conversation_updated_at: String,
     /// 会话所属主工作区路径；空表示未设置工作区。
     workspace_path: String,
+    /// 主工作区名称，供结果列表直接显示。
+    workspace_name: String,
     /// 会话归属智能体 id。
     agent_id: String,
 }
@@ -75,6 +77,7 @@ struct ConversationSearchCandidate {
     summary_title: String,
     updated_at: String,
     workspace_path: String,
+    workspace_name: String,
     agent_id: String,
 }
 
@@ -220,6 +223,8 @@ fn conversation_search_collect_candidates(
     let all_conversations =
         message_store::chat_metadata_store_list_search_conversations(&state.data_path)?;
     let mut candidates = Vec::<ConversationSearchCandidate>::new();
+    // 会话自身没记工作区时，侧栏按默认工作区展示；搜索命中走同一口径，否则这些会话的工作区会空掉。
+    let mut default_workspace: Option<(String, String)> = None;
     for conversation_meta in &all_conversations {
         if conversation_meta.conversation_kind.trim() == CONVERSATION_KIND_DELEGATE {
             // 委托会话不是可搜索的会话。
@@ -266,12 +271,21 @@ fn conversation_search_collect_candidates(
                 continue;
             }
         }
-        let workspace_path = conversation_meta
+        let mut workspace_path = conversation_meta
             .shell_workspace_path
             .as_deref()
             .map(str::trim)
             .unwrap_or("")
             .to_string();
+        let mut workspace_name = conversation_meta.workspace_name.clone();
+        if workspace_path.is_empty() && workspace_name.is_empty() {
+            let (label, path) = default_workspace.get_or_insert_with(|| {
+                let (label, path) = conversation_default_workspace_summary_from_fields(state, &[], None);
+                (label, path.unwrap_or_default())
+            });
+            workspace_path = path.clone();
+            workspace_name = label.clone();
+        }
         if let Some(expected) = workspace_key {
             if conversation_search_workspace_key(&workspace_path) != expected {
                 continue;
@@ -288,6 +302,7 @@ fn conversation_search_collect_candidates(
                 .to_string(),
             updated_at: conversation_meta.updated_at.clone(),
             workspace_path,
+            workspace_name,
             agent_id: owner_agent_id,
         });
     }
@@ -496,6 +511,7 @@ fn conversation_search_messages(
                                 snippet: conversation_search_snippet(&message.rendered, terms_ref),
                                 conversation_updated_at: candidate.updated_at.clone(),
                                 workspace_path: candidate.workspace_path.clone(),
+                                workspace_name: candidate.workspace_name.clone(),
                                 agent_id: candidate.agent_id.clone(),
                             },
                         });

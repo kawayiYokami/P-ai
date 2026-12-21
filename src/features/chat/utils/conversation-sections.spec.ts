@@ -736,6 +736,20 @@ describe("「最近」超级区块按 tab 取候选与记账", () => {
     expect(recentCandidateItemsForTab(items, "contact", { nowMs: now })).toHaveLength(4);
   });
 
+  it("被打开的会话无视时间窗口，始终保留在最近候选里", () => {
+    const now = Date.parse("2026-11-29T12:00:00Z");
+    const items = [
+      item({ conversationId: "in-2h", kind: "remote_im_contact", lastMessageAt: "2026-11-29T10:00:00Z" }),
+      item({ conversationId: "in-20h", kind: "remote_im_contact", lastMessageAt: "2026-11-28T16:00:00Z" }),
+      item({ conversationId: "out-30h", kind: "remote_im_contact", lastMessageAt: "2026-11-28T06:00:00Z" }),
+    ];
+    expect(recentCandidateItemsForTab(items, "contact", {
+      activeHours: 24,
+      nowMs: now,
+      activeConversationId: "out-30h",
+    }).map((entry) => entry.conversationId)).toEqual(["in-2h", "in-20h", "out-30h"]);
+  });
+
   it("时间窗口外的异常会话必须保留在最近候选里，正常旧会话照常被过滤", () => {
     const now = Date.parse("2026-11-29T12:00:00Z");
     const old = (time: string) => `2026-11-20T${time}:00Z`;

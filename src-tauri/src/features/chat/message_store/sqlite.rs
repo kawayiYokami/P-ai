@@ -1371,6 +1371,18 @@ fn chat_metadata_store_list_chat_index_inner(
     Ok(Some(items))
 }
 
+fn chat_search_workspace_name(path: &str) -> String {
+    let normalized = path.trim().replace('\\', "/");
+    normalized
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .unwrap_or_default()
+}
+
 /// 全库检索用的会话视图：一次查询取回全部会话，供调用方在内存里按条件筛选。
 pub(super) struct ChatSearchConversationMeta {
     pub conversation_id: String,
@@ -1380,7 +1392,10 @@ pub(super) struct ChatSearchConversationMeta {
     pub status: String,
     pub archived_at: Option<String>,
     pub conversation_kind: String,
+    /// 主工作区路径：优先取 shellWorkspaces 的主工作区，旧数据回退 shellWorkspacePath。
     pub shell_workspace_path: Option<String>,
+    /// 主工作区名称：取工作区配置里的 name，空时回退路径末段。
+    pub workspace_name: String,
     pub updated_at: String,
 }
 
@@ -1426,6 +1441,26 @@ fn chat_metadata_store_list_search_conversations_inner(
                 continue;
             }
         };
+        let workspaces = payload.shell_workspaces();
+        let main_workspace = workspaces
+            .iter()
+            .find(|workspace| workspace.level.trim().eq_ignore_ascii_case("main"))
+            .or_else(|| workspaces.first());
+        let workspace_path = main_workspace
+            .map(|workspace| workspace.path.trim())
+            .filter(|value| !value.is_empty())
+            .or_else(|| {
+                payload
+                    .shell_workspace_path()
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+            })
+            .map(ToOwned::to_owned);
+        let workspace_name = main_workspace
+            .map(|workspace| workspace.name.trim())
+            .filter(|value| !value.is_empty())
+            .map(ToOwned::to_owned)
+            .unwrap_or_else(|| chat_search_workspace_name(workspace_path.as_deref().unwrap_or("")));
         out.push(ChatSearchConversationMeta {
             conversation_id,
             // 标题是高频变动的业务载荷，只住在 metadata_json 里，不建列。
@@ -1435,7 +1470,8 @@ fn chat_metadata_store_list_search_conversations_inner(
             status,
             archived_at: payload.archived_at().map(ToOwned::to_owned),
             conversation_kind,
-            shell_workspace_path: payload.shell_workspace_path().map(ToOwned::to_owned),
+            shell_workspace_path: workspace_path,
+            workspace_name,
             updated_at,
         });
     }

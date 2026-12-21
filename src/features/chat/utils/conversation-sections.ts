@@ -639,6 +639,7 @@ export function recentCandidateItemsForTab(
   return whitelistItems
     .filter((item) =>
       !(activeHours > 0)
+      || String(item.conversationId || "").trim() === normalizedActiveId
       || conversationRecencyMs(item) >= cutoffMs
       || recentCandidateNeedsAttention(item, options))
     .sort((left, right) => conversationRecencyMs(right) - conversationRecencyMs(left))

@@ -12,6 +12,7 @@ export type ConversationSearchHit = {
   snippet: string;
   conversationUpdatedAt?: string;
   workspacePath?: string;
+  workspaceName?: string;
   agentId?: string;
 };
 
