@@ -1952,13 +1952,13 @@ impl RuntimeToolMetadata for BuiltinTeamSendTool {
     fn provider_tool_definition(&self) -> ProviderToolDefinition {
         ProviderToolDefinition::new(
             "team_send",
-            "可续发的邮件：向已在队里的队员发送 Markdown 邮件派活、补背景或纠偏，同一队员可反复发信、方向能中途改，代价是它在一条会持续演进的会话里工作、上下文一直留着。消息会在对方执行完当前工具后插入并生效；任务完成或失败会自动通知并唤醒你，不要用 shell 轮询等待。context=fresh 用于按新计划或全新起点重做，支持队员与外部智能体：会先清空对端旧会话（对端不支持清理时照常发信并说明对端历史仍在），再落一条本地上下文分界。",
+            "向已在队里的队员发信派活、补背景或纠偏，可反复续发；任务完成、受阻或需要决定时会自动唤醒你，派完可继续其他独立任务或结束本轮等待唤醒。",
             serde_json::json!({
               "type": "object",
               "properties": {
                 "role": { "type": "string", "description": "队员显示名（如 \"worker #2\"），兼容智能体名或 id；显示名精确命中，裸名仅在队内仅一名该智能体时生效，多名报歧义。正例：\"worker #2\"；反例：同名多人时的 \"worker\"。" },
-                "title": { "type": "string", "description": "邮件标题，必填。界面折叠块始终露出的首行，短到一行能读完并写清要做什么（建议 ≤20 字）。正例：\"把登录鉴权改成 session 表\"；反例：\"关于 XX 的通知\"。" },
-                "content": { "type": "string", "description": "邮件正文，必填，可长写。界面折叠块内默认收起，点开读全文，细节放这里。正例：\"请先排查 src/auth.rs 并给出迁移方案...\"；反例：\"\"。" },
+                "title": { "type": "string", "description": "邮件标题，一句话写清要做什么（建议 ≤20 字）。正例：\"把登录鉴权改成 session 表\"；反例：\"关于 XX 的通知\"。" },
+                "content": { "type": "string", "description": "邮件正文：写清要做什么、相关背景、负责范围与完成标准；纠偏或补充时接上最新变化。" },
                 "issue": { "type": "integer", "minimum": 0, "description": "关联议题编号（看板 #N）；无看板场景填 0。正例：12 或 0；反例：-1。" },
                 "conversation_id": { "type": "string", "description": "可选，用 team_info 给出的 conversationId 精确定位；同一智能体多名在队时最稳。正例：\"conv-abc123\"；反例：\"\"。" },
                 "context": { "type": "string", "enum": ["keep", "fresh"], "default": "keep", "description": "发送上下文：keep=继承原有上下文；fresh=插入全新上下文分界并清空原有上下文、todo 与已加载 MCP 工具。fresh 仅用于按新计划或全新起点重做；队员名下仍有未收口议题（包括待审且用户未确认的）时会被直接拒绝，先收口或改派再用。正例：\"keep\"；反例：\"reset\"。" },
@@ -2257,15 +2257,14 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
 
 **何时用**（`targetAgent` 必填，照抄「当前可用智能体」名单里的名字或 id）：
 
-- `explore`（子智能体）—— 只读探索代码库：按模式找文件、用正则搜代码、读文件分析。复杂任务尚未掌握现状时，优先按互不重叠的问题并发发 1~3 个 `explore` 摸底，拿到结论简单核实后再拆活或动手。要改文件不要用它（它被固定提示词禁止编辑）。需要按模式找文件（例：src/components/**/*.tsx）、按关键词搜代码（例："API endpoints"）或回答代码库问题时用它；调用时写明详略程度：quick 只做基本搜索，medium 一般探索，very thorough 跨多处、多种命名约定全面查。结论带绝对路径。
+- `explore`（子智能体）—— 只读探索代码库：找文件、搜代码、梳理模块结构与调用链。不了解代码时，按模块或层次拆出 1~3 个 `explore`（`mode: background`）并发摸清地图，每个只查一块区域；定位具体故障与改代码由当前会话或队员在拿到地图后接手。调用时写明详略程度：quick 只做基本搜索，medium 一般探索，very thorough 跨多处全面排查；结论带绝对路径。
 - `reviewer`（子智能体）—— 审查一次改动，给出问题清单。对象是工作区改动（含未跟踪文件）、当前分支相对基线的差异、某次提交或一段说明。只报这次改动引入的、具体可修的问题；不报旧账，不报"可能影响别处"这种没有实据的。宁缺勿滥，没查出问题也要明说。一条问题一条，标题带 [P0]–[P3]，文件:行号要给，行范围尽量短。
 - `worker`（子智能体）—— 有标准流程、有多个被处理对象、需要并行走流程时用。调用时写明三样：标准流程（每一步做什么）、交付格式、这次带哪几个对象（例：一批图片的路径、一批模块名、一批待改文件）。一个 worker 只处理 1~3 个对象，对象多就一条消息发多个调用，各带各的对象并行走流程。
 
 **何时不用**：
 
-- 不需要额外调查就已经知道怎么改的小改动，或一两步就能直接答掉的简单问题 → 直接做，不要委托（多一轮等待与结果转述）。
-- 目标不是子智能体（普通智能体、自定义智能体、外部智能体等）→ 会被拒绝；只能委托子智能体（worker / reviewer / explore）。外部智能体不能作为委托目标，需要它干活时改用 `team_recruit` 招募为队友，再通过 `team_send` 派活。
-- 只是要一句答案或确认 → 自己答，不要为此起一个子会话。"#,
+- 边界和改法已经明确的小改动，或直接能答的问题 → 自己直接做。
+- 需要定位复杂故障、持续修改代码或来回确认方向 → 用 `team_recruit` 招募队友并通过 `team_send` 派活。"#,
             serde_json::json!({
               "type": "object",
               "properties": {
@@ -2273,11 +2272,11 @@ impl RuntimeToolMetadata for BuiltinDelegateTool {
                   "type": "string",
                   "enum": ["wait", "background"],
                   "default": "background",
-                  "description": "wait = 你在这里等它跑完；background = 后台跑完把结果写回当前来源会话。除非明确要求串行、顺序执行，或者必须拿到结果才能往下走，否则一律用 background；拿不准也用 background。要并发就发多个 background。"
+                  "description": "wait = 当前回合阻塞等待结果；background = 后台跑完自动把结果写回并唤醒当前会话。探索摸底与并发子任务一律发 background；只有单步且必须同步拿到结果的调用才用 wait。"
                 },
                 "targetAgent": {
                   "type": "string",
-                  "description": "必填。只能是子智能体（worker / reviewer / explore），取值填「当前可用智能体」名单里对应行的名字；重名时用该行跟在名字后面的 id。指向普通智能体或外部智能体会被拒绝；外部智能体需先用 team_recruit 招募为队友。"
+                  "description": "必填。只能是子智能体（worker / reviewer / explore），取值填「当前可用智能体」名单里对应行的名字；重名时用该行跟在名字后面的 id。"
                 },
                 "model": {
                   "type": "string",

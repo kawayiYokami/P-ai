@@ -1042,7 +1042,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
             } else {
                 format!("sent to {role}{issue_segment}")
             };
-            // 两支共用的中间行保留：模型最容易犯的错就是发完去 shell 里等。
+            // 两支共用的中间行保留：派完没有别的活时提醒模型结束本轮等唤醒，避免轮询或 sleep。
             let detail = if fresh {
                 let start = match plan_path.as_deref() {
                     Some(path) => format!("按计划文件 {path} 开始执行，未读正文"),
@@ -1054,7 +1054,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     .map(|note| format!("{note}"))
                     .unwrap_or_default();
                 format!(
-                    "{status_note}已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；{peer_note}无需 shell 轮询，继续其余编排或等待回调即可。{issue_reminder}"
+                    "{status_note}已插入全新上下文分界并投递，目标会话将清空此前对话、todo 与已加载 MCP 工具名单（{start}），同批后续引导将顺延至下一轮；{peer_note}有别的独立任务继续推进，没有就结束本轮等系统唤醒。{issue_reminder}"
                 )
             } else {
                 let note = match value_string(value, "note") {
@@ -1062,7 +1062,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                     None => String::new(),
                 };
                 format!(
-                    "{status_note}消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；无需 shell 轮询，也不要在正文重复粘贴整封邮件，继续其他无依赖编排或等待回调即可。{issue_reminder}"
+                    "{status_note}消息已投递，目标将在当前工具步骤后读取并接续原有上下文{note}；有别的独立任务继续推进，没有就结束本轮等系统唤醒。{issue_reminder}"
                 )
             };
             let pending_todo = value_string(value, "pendingTodoText")
@@ -1072,7 +1072,7 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                 .map(|text| format!("\n{text}"))
                 .unwrap_or_default();
             Some(format!(
-                "{head}\nno shell wait needed, done/fail auto-notifies and activates you\n{detail}{pending_segment}"
+                "{head}\ndone/fail auto-notifies and wakes you; end this turn if nothing else is ready\n{detail}{pending_segment}"
             ))
         }
         "submit_discussion" => {
