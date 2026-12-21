@@ -2899,6 +2899,12 @@
       "deviceDesktop": "电脑",
       "switching": "正在切换到{device}…",
       "switchTimeout": "档位切换未完成，已退回原档",
+      "connection": {
+        "connected": "已连接",
+        "connecting": "连接中",
+        "disconnected": "未连接",
+        "still": "静态预览"
+      },
       "waitingFrame": "等待第一帧画面…",
       "stale": "画面已更新，之前的标注框可能已失效",
       "clearAnnotations": "清除全部标注",

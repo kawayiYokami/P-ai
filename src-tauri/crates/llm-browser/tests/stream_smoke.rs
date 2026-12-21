@@ -54,6 +54,46 @@ async fn fixture(tag: &str) -> Fixture {
     Fixture { manager, profile }
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机 Chromium"]
+async fn static_panel_resubscribe_and_slow_click() {
+    let fixture = fixture("static-panel").await;
+    let manager = &fixture.manager;
+    let page = manager.try_get_running().await.expect("活动页面");
+    page.navigate("about:blank").await.expect("静止页");
+    page.eval(r#"document.body.innerHTML='<button style="position:fixed;inset:0">press</button>';
+        window.hits=0; document.onmousedown=()=>{const end=performance.now()+450;while(performance.now()<end){}};
+        document.onclick=()=>{window.hits++;document.body.textContent='clicked'};true"#).await.expect("按钮");
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    let sink = frames.clone();
+    let first = manager.subscribe("chat", move |frame| sink.lock().expect("帧").push(frame)).await.expect("订阅");
+    assert!(wait_for_frame(&frames, Duration::from_secs(5)).await);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let next = manager.subscribe("chat", move |frame| { let _ = tx.send(frame); }).await.expect("重订");
+    let replay = rx.try_recv().expect("不等重绘就能恢复画面");
+    assert_eq!(first.epoch, next.epoch);
+    assert_eq!(replay.session_id, next.session_id);
+    page.click_point(100.0, 100.0).await.expect("面板点击");
+    let hits = page.eval("window.hits").await.expect("读取点击次数");
+    page.eval("document.onclick=null;document.onmousedown=null;true").await.expect("静止页");
+    page.call("Page.stopScreencast", serde_json::json!({})).await.expect("隔离自然帧");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut previous = frames.lock().expect("帧").last().expect("首帧").seq;
+    for _ in 0..2 {
+        frames.lock().expect("帧").clear();
+        manager.click_panel(&page, 100.0, 100.0).await.expect("静止页点击");
+        assert!(wait_for_frame(&frames, Duration::from_secs(3)).await);
+        let received = frames.lock().expect("帧");
+        let frame = received.last().expect("补帧");
+        assert!(frame.seq > previous);
+        assert_eq!(frame.epoch, first.epoch);
+        assert!(frame.data_url.starts_with("data:image/jpeg;base64,"));
+        previous = frame.seq;
+    }
+    teardown(fixture).await;
+    assert_eq!(hits, 1);
+}
+
 async fn teardown(fixture: Fixture) {
     fixture.manager.stop_stream().await;
     fixture.manager.shutdown().await;
@@ -395,4 +435,89 @@ async fn repeated_start_should_not_stack_streams() {
     );
 
     teardown(fixture).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机 Chromium"]
+async fn navigation_keeps_final_pixels() {
+    use base64::Engine;
+    use std::io::{Read, Write};
+    let server = std::net::TcpListener::bind("127.0.0.1:0").expect("绑定本地端口");
+    let port = server.local_addr().expect("地址").port();
+    let color = Arc::new(AtomicUsize::new(0));
+    let current = color.clone();
+    std::thread::spawn(move || {
+        for stream in server.incoming().flatten() {
+            let current = current.clone();
+            std::thread::spawn(move || {
+                let mut stream = stream;
+                let mut buf = [0; 4096];
+                if stream.read(&mut buf).unwrap_or(0) == 0 { return; }
+                let rgb = ["red", "blue"][current.load(Ordering::SeqCst)];
+                let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n<body style='background:white'><script>requestAnimationFrame(()=>requestAnimationFrame(()=>document.body.style.background='{rgb}'))</script>");
+            });
+        }
+    });
+    let fixture = fixture("nav-pixels").await;
+    let page = fixture.manager.try_get_running().await.expect("页面");
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    let sink = frames.clone();
+    fixture.manager.subscribe("chat", move |frame| sink.lock().expect("帧").push(frame)).await.expect("订阅");
+    let mut errors = Vec::new();
+    for (i, host) in ["127.0.0.1", "127.0.0.1", "", "localhost", "", "127.0.0.1"].iter().enumerate() {
+        color.store(i % 2, Ordering::SeqCst);
+        if host.is_empty() { page.reload().await.expect("刷新"); }
+        else if i == 0 { page.navigate(&format!("http://{host}:{port}/{i}")).await.expect("导航"); }
+        else {
+            page.eval(&format!(r#"document.body.innerHTML='<a href="http://{host}:{port}/{i}" style="position:fixed;inset:0">next</a>';true"#)).await.expect("普通链接");
+            page.click_point(100.0, 100.0).await.expect("点击普通链接");
+        }
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        let actual = page.eval("document.body.style.background").await.expect("页面背景");
+        assert_eq!(actual, ["red", "blue"][i % 2]);
+        let frames = std::mem::take(&mut *frames.lock().expect("帧"));
+        let pixel = frames.last().and_then(|f| f.data_url.strip_prefix("data:image/jpeg;base64,")).map(|data| {
+            let bytes = base64::engine::general_purpose::STANDARD.decode(data).expect("解码");
+            image::load_from_memory(&bytes).expect("JPEG").into_rgb8().get_pixel(50, 50).0
+        });
+        if !pixel.is_some_and(|p| p[i % 2 * 2] > 200 && p[1] < 40) { errors.push((i, frames.len(), pixel)); }
+    }
+    teardown(fixture).await;
+    assert!(errors.is_empty(), "页面已变色但推流末帧不符 {errors:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "需要本机 Chromium"]
+async fn panel_link_opens_visible_page() {
+    let fixture = fixture("link").await;
+    let page = fixture.manager.try_get_running().await.expect("页面");
+    std::fs::write(fixture.profile.join("next.html"), "<title>next</title><body style='background:blue'>next</body>").expect("落地页");
+    page.eval(r#"document.body.innerHTML='<a style="position:fixed;inset:0" target="_blank" href="next.html">next</a>';true"#).await.expect("链接");
+    let frames = Arc::new(Mutex::new(Vec::new()));
+    let sink = frames.clone();
+    fixture.manager.subscribe("chat", move |frame| sink.lock().expect("帧").push(frame)).await.expect("订阅");
+    assert!(wait_for_frame(&frames, Duration::from_secs(5)).await);
+    page.click_point(100.0, 100.0).await.expect("点击链接");
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let actual = page.eval("[document.title,document.visibilityState,location.pathname.split('/').pop()]").await.expect("页面信息");
+    let url = frames.lock().expect("帧").last().expect("最后一帧").url.clone();
+    page.call("Page.stopScreencast", serde_json::json!({})).await.expect("模拟静默停流");
+    frames.lock().expect("帧").clear();
+    page.reload().await.expect("同址刷新");
+    let recovered = wait_for_frame(&frames, Duration::from_secs(4)).await;
+    let epoch = frames.lock().expect("帧").last().map(|frame| frame.epoch);
+    frames.lock().expect("帧").clear();
+    page.eval("document.body.style.background='red'").await.expect("恢复后再次重绘");
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let last = frames.lock().expect("帧").last().cloned();
+    teardown(fixture).await;
+    use base64::Engine;
+    let jpeg = last.expect("恢复后仍应持续出帧").data_url;
+    let data = jpeg.strip_prefix("data:image/jpeg;base64,").expect("实时 JPEG");
+    let bytes = base64::engine::general_purpose::STANDARD.decode(data).expect("解码");
+    let pixel = image::load_from_memory(&bytes).expect("图片").into_rgb8().get_pixel(50, 50).0;
+    assert!(pixel[0] > 200 && pixel[2] < 40, "重绘颜色 {pixel:?}");
+    assert!(recovered && epoch.is_some_and(|v| v > 1), "未恢复推流 {epoch:?}");
+    assert_eq!(actual[0], "next", "当前面板 {actual:?}，最后帧地址 {url}");
+    assert!(url.ends_with("next.html"), "最后帧地址 {url}");
 }

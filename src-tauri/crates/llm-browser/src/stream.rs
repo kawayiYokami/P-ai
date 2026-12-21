@@ -2,16 +2,17 @@
 //!
 //! 三条口径写死在这里，前端与上层都按它换算，不各自抄一份：
 //!
-//! 1. **设备档是唯一尺寸来源**：[`DeviceProfile`] 决定 viewport 逻辑尺寸与 `mobile`。
+//! 1. **设备档决定 emulation 的逻辑 viewport**：[`DeviceProfile`] 决定 viewport 逻辑尺寸与 `mobile`。
 //!    截图、点击落点、元素矩形全在这套坐标里；前端只按「面板宽度 / 帧宽」等比缩放显示，
 //!    用户在前端点击回页面坐标时用同一个比例。
-//! 2. **帧尺寸是截图的真实像素尺寸**：每帧从 JPEG 头里读，读出来与设备档不符就丢帧，
-//!    绝不推一个尺寸对不上的帧——前端全靠这个数换算坐标，错一个像素就是框全画偏。
-//!    screencast 会因滚动条/DPR 差 1~2px，所以两端各留 2px 容差。
+//! 2. **帧尺寸以 JPEG 头里的实际像素为准，不拿设备档去卡它**：滚动条、系统缩放会让
+//!    screencast 帧比设备档窄（实测 Desktop 1280x800 在带滚动条的页面出 1243x800）。
+//!    帧自带真实宽高，前端与点击换算都按它算，所以只能丢弃读不出尺寸的帧；
+//!    按设备档硬校验并丢帧会让整条流在连续 5 帧后停掉，表现为画面冻结、反复重连。
 //! 3. **光标语义**：从没点过是 `None`（前端收到 `null`）；点过之后一直是 `visible: true`，
 //!    不造 `false` 这个不会出现的状态。
 //!
-//! screencast 的收帧顺序固定为 **先 ack → 再节流 → 再处理**：Chrome 推一帧后停等
+//! screencast 的收帧顺序固定为 **先 ack → 再校验和节流**：Chrome 推一帧后停等
 //! `Page.screencastFrameAck`，ack 晚一步就停推，表现为画面卡死且不报错。
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -39,8 +40,6 @@ const JPEG_QUALITY: u8 = 60;
 pub(crate) const SCREENCAST_QUALITY: u8 = 85;
 /// 静止首帧补拍的质量：screencast 只支持 jpeg，首帧补拍用 webp 85（有损即可）。
 const SEED_QUALITY: u8 = 85;
-/// screencast 帧尺寸与设备档的容差：滚动条或非整数 DPR 会让帧差 1~2px。
-const SCREENCAST_SIZE_TOLERANCE: u32 = 2;
 /// 等待推流任务退出的上限：超过就终止任务并主动停 screencast，避免拖住切档。
 pub(crate) const STREAM_JOIN_TIMEOUT: Duration = Duration::from_secs(2);
 /// 单帧截图上限：页面正在导航时截图可能长时间不回，超时按失败计。
@@ -249,11 +248,48 @@ pub(crate) struct StreamHandle {
     pub(crate) id: u64,
     stop: watch::Sender<bool>,
     pub(crate) callback: FrameCallback,
+    publish: FrameCallback,
+    generation: StreamGeneration,
+    pub(crate) latest: watch::Receiver<Option<ScreenshotFrame>>,
     pub(crate) page: Arc<PageSession>,
     pub(crate) done: tokio::task::JoinHandle<()>,
 }
 
 impl StreamHandle {
+    pub(crate) fn capture_after_click(&self) {
+        let page = self.page.clone();
+        let stop = self.stop.subscribe();
+        let latest = self.latest.clone();
+        let publish = self.publish.clone();
+        let generation = self.generation.clone();
+        tokio::spawn(async move {
+            // 先占帧号，避免慢截图覆盖抓取期间已经送达的更新画面。
+            let seq = next_frame_seq();
+            let (data_url, width, height) = match capture(&page).await {
+                Ok(shot) => shot,
+                Err(err) => {
+                    log::warn!(
+                        target: "p_ai",
+                        "[LLM 浏览器] 跳过 任务=点击补帧 原因=抓帧失败 {err:?}"
+                    );
+                    return;
+                }
+            };
+            if *stop.borrow() || stop.has_changed().is_err() {
+                return;
+            }
+            let (url, mode) = match latest.borrow().as_ref() {
+                Some(frame) if frame.seq > seq => return,
+                Some(frame) => (frame.url.clone(), frame.mode),
+                None => (String::new(), StreamMode::Screencast),
+            };
+            publish(ScreenshotFrame {
+                data_url, width, height, seq, session_id: generation.session_id,
+                epoch: generation.epoch, device: page.device_profile(), cursor: page.cursor(), url, mode,
+            });
+        });
+    }
+
     pub(crate) fn request_stop(&self) {
         let _ = self.stop.send(true);
     }
@@ -268,17 +304,35 @@ pub(crate) fn spawn(
 ) -> StreamHandle {
     let id = STREAM_SEQ.fetch_add(1, Ordering::Relaxed);
     let (stop, stop_rx) = watch::channel(false);
+    // 回放缓存跟随这条流销毁。换档复用原始回调，避免套叠缓存。
+    let (sender, latest) = watch::channel(None::<ScreenshotFrame>);
+    let output = callback.clone();
+    let publish: FrameCallback = Arc::new(move |frame| {
+        // 自然帧和点击补拍并发完成，回放缓存只接受更大的帧号。
+        if sender.send_if_modified(|cached| {
+            if cached.as_ref().is_some_and(|current| current.seq >= frame.seq) {
+                return false;
+            }
+            *cached = Some(frame.clone());
+            true
+        }) {
+            output(frame);
+        }
+    });
     let done = tokio::spawn(run(
         Arc::downgrade(manager),
         page.clone(),
         stop_rx,
-        callback.clone(),
+        publish.clone(),
         id,
-        generation,
+        generation.clone(),
     ));
     StreamHandle {
         id,
+        publish,
+        generation,
         stop,
+        latest,
         callback,
         page,
         done,
@@ -362,7 +416,7 @@ async fn run(
 /// screencast 无帧时的轮询间隔：页面静止时只用来检查停止标志与浏览器是否还活着。
 const SCREENCAST_IDLE_POLL: Duration = Duration::from_millis(250);
 
-/// screencast 收帧循环：ack → 节流 → 尺寸校验 → 回调。
+/// screencast 收帧循环：ack → 尺寸校验 → 节流 → 回调。
 async fn run_screencast(
     manager: Weak<BrowserManager>,
     page: Arc<PageSession>,
@@ -385,6 +439,7 @@ async fn run_screencast(
     let mut consecutive_failures: u32 = 0;
     // 起流只记一次首帧实际尺寸：稳态每帧都打会把 5MB 轮转窗口打满。
     let mut logged_first_frame = false;
+    let mut navigation_deadline: Option<Instant> = None;
     // 帧里带「最后已知地址」。导航事件（含页面内部点链接）随时会改写它；
     // 空等拍里的刷新只兜底同文档跳转（pushState）这类不触发 frameNavigated 的变化。
     let mut last_url = String::new();
@@ -405,39 +460,63 @@ async fn run_screencast(
         if *stop.borrow() {
             break;
         }
-        let received = match tokio::time::timeout(SCREENCAST_IDLE_POLL, events.recv()).await {
-            Err(_) => {
-                // 管道关闭不会让 `recv` 返回 `Closed`；不在空等拍里验活，
-                // 浏览器崩了任务只会每 250ms 空转、推流槽永不自清。
-                if !browser_still_running(&manager).await {
-                    log::info!(
-                        target: "p_ai",
-                        "[LLM 浏览器] 跳过 任务=screencast 推流 原因=浏览器已不在运行"
-                    );
-                    break;
-                }
-                let previous_url = last_url.clone();
-                refresh_page_url(&page, &mut last_url).await;
-                if last_url != previous_url {
-                    // 同文档跳转（pushState）不产生 frameNavigated，这里兜底把新地址同步给状态快照。
-                    if let Some(manager) = manager.upgrade() {
-                        manager.remember_navigated_url(last_url.clone()).await;
-                    }
-                }
+        // 即使持续收到其他 CDP 事件，也要按时送出最后一次重绘。
+        let wait = if let Some(deadline) = state.pending_deadline() {
+            let now = Instant::now();
+            if now >= deadline {
+                state.flush(&sink, now);
+                consecutive_failures = 0;
                 continue;
             }
-            Ok(received) => received,
+            deadline - now
+        } else {
+            SCREENCAST_IDLE_POLL
         };
-        let event = match classify_receive(received) {
+        let wait = navigation_deadline.map_or(wait, |at| wait.min(at.saturating_duration_since(Instant::now())));
+        let verdict = if navigation_deadline.is_some_and(|at| Instant::now() >= at) {
+            ReceiveVerdict::NavigationStalled
+        } else {
+            match tokio::time::timeout(wait, events.recv()).await {
+                Err(_) if navigation_deadline.is_some() => continue,
+                Err(_) if state.pending.is_some() => continue,
+                Err(_) => {
+                    // 管道关闭不会让 `recv` 返回 `Closed`；不在空等拍里验活，
+                    // 浏览器崩了任务只会每 250ms 空转、推流槽永不自清。
+                    if !browser_still_running(&manager).await {
+                        log::info!(
+                            target: "p_ai",
+                            "[LLM 浏览器] 跳过 任务=screencast 推流 原因=浏览器已不在运行"
+                        );
+                        break;
+                    }
+                    let previous_url = last_url.clone();
+                    refresh_page_url(&page, &mut last_url).await;
+                    if last_url != previous_url {
+                        // 同文档跳转（pushState）不产生 frameNavigated，这里兜底把新地址同步给状态快照。
+                        if let Some(manager) = manager.upgrade() {
+                            manager.remember_navigated_url(last_url.clone()).await;
+                        }
+                    }
+                    continue;
+                }
+                Ok(received) => classify_receive(received),
+            }
+        };
+        let event = match verdict {
             ReceiveVerdict::Event(event) => event,
-            ReceiveVerdict::StopLag { skipped } => {
+            ReceiveVerdict::StopLag { .. } | ReceiveVerdict::NavigationStalled => {
+                navigation_deadline = None;
+                let reason = match verdict {
+                    ReceiveVerdict::StopLag { skipped } => format!("广播滞后 丢弃={skipped}"),
+                    _ => "主文档导航后未收到画面".to_string(),
+                };
                 // 丢掉的很可能正是待 ack 的 screencastFrame：Chrome 收不到 ack 已停推，
                 // `continue` 救不回来，只能原地重启。重启继续用同一个 `events`，不重建订阅。
                 let restart = LiveRestart {
                     page: &page,
                     device: page.device_profile(),
                 };
-                match recover_lagged(&restart, &mut state, &mut consecutive_failures, skipped).await
+                match recover_stream(&restart, &mut state, &mut consecutive_failures, &reason).await
                 {
                     StreamControl::Continue => {
                         // 重启等于新一代起流：让观察者看到 epoch 前进，旧世代帧可被丢弃。
@@ -480,7 +559,17 @@ async fn run_screencast(
                 break;
             }
         };
+        if event.session_id.as_deref() != Some(&target_session) {
+            continue;
+        }
+        if navigated_url(&event, &target_session).is_some() {
+            // 刷新也会提交新文档，地址相同不能跳过。旧文档的待发帧作废。
+            state.pending = None;
+            state.last_emit = None;
+            navigation_deadline = Some(Instant::now() + Duration::from_millis(750));
+        }
         if event.method == "Page.screencastFrame" {
+            navigation_deadline = None;
             if !logged_first_frame {
                 logged_first_frame = true;
                 let data = event
@@ -520,7 +609,10 @@ async fn run_screencast(
                 }
             }
             StreamControl::Stop(reason) => {
-                log::warn!("[LLM 浏览器] 跳过 任务=screencast 推流 原因={reason}");
+                log::warn!(
+                    target: "p_ai",
+                    "[LLM 浏览器] 跳过 任务=screencast 推流 原因={reason}"
+                );
                 break;
             }
         }
@@ -533,6 +625,7 @@ async fn run_screencast(
 
 /// 一次 `recv` 结果的去向。
 pub(crate) enum ReceiveVerdict {
+    NavigationStalled,
     Event(CdpEvent),
     StopLag { skipped: u64 },
     StopClosed,
@@ -940,23 +1033,15 @@ pub(crate) async fn process_event<S: ScreencastSink>(
             StreamControl::Continue
         }
         Ok(ScreencastStep::Throttled) => StreamControl::Continue,
-        Ok(ScreencastStep::BadSize(actual)) => {
+        Ok(ScreencastStep::UnreadableSize) => {
             *consecutive_failures += 1;
-            let (expected_width, expected_height) = device.viewport();
-            match actual {
-                Some((width, height)) => log::warn!(
-                    target: "p_ai",
-                    "[LLM 浏览器] 跳过 任务=screencast 帧 原因=尺寸与设备档不符 设备={device:?} 期望={expected_width}x{expected_height} 实际={width}x{height} 连续次数={}",
-                    *consecutive_failures
-                ),
-                None => log::warn!(
-                    target: "p_ai",
-                    "[LLM 浏览器] 跳过 任务=screencast 帧 原因=JPEG 头读不出尺寸 设备={device:?} 连续次数={}",
-                    *consecutive_failures
-                ),
-            }
+            log::warn!(
+                target: "p_ai",
+                "[LLM 浏览器] 跳过 任务=screencast 帧 原因=JPEG 头读不出尺寸 设备={device:?} 连续次数={}",
+                *consecutive_failures
+            );
             if *consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
-                StreamControl::Stop("连续尺寸异常帧达上限".to_string())
+                StreamControl::Stop("连续尺寸不可读帧达上限".to_string())
             } else {
                 StreamControl::Continue
             }
@@ -973,15 +1058,30 @@ pub(crate) async fn process_event<S: ScreencastSink>(
 pub(crate) enum ScreencastStep {
     Emitted,
     Throttled,
-    /// 尺寸超容差（`None` 表示 JPEG 头读不出尺寸）。
-    BadSize(Option<(u32, u32)>),
+    /// JPEG 头读不出尺寸（`None` 原因为数据损坏或为空）。
+    UnreadableSize,
 }
 
 #[derive(Default)]
 pub(crate) struct ScreencastState {
     last_emit: Option<Instant>,
+    pending: Option<ScreenshotFrame>,
     /// 本任务当前世代；`Lagged` 重启时由 manager 推进并就地更新。
     generation: StreamGeneration,
+}
+
+impl ScreencastState {
+    fn pending_deadline(&self) -> Option<Instant> {
+        self.pending.as_ref()?;
+        self.last_emit.map(|last| last + SCREENCAST_THROTTLE)
+    }
+
+    fn flush(&mut self, sink: &impl ScreencastSink, now: Instant) {
+        if let Some(frame) = self.pending.take() {
+            self.last_emit = Some(now);
+            sink.push_frame(frame);
+        }
+    }
 }
 
 /// ack 与推帧的注入面：单测用它断言「先 ack 再推帧」与节流仍 ack。
@@ -1056,21 +1156,21 @@ impl ScreencastRestart for LiveRestart<'_> {
 /// `consecutive_failures` 不清零：连续滞后用它累计重启次数，成功推出帧后由
 /// [`process_event`] 归零。超过 [`MAX_CONSECUTIVE_FAILURES`] 次仍滞后才放弃，
 /// 防止页面疯狂刷新时无限重启。
-pub(crate) async fn recover_lagged<R: ScreencastRestart>(
+pub(crate) async fn recover_stream<R: ScreencastRestart>(
     restart: &R,
     state: &mut ScreencastState,
     consecutive_failures: &mut u32,
-    skipped: u64,
+    reason: &str,
 ) -> StreamControl {
     *consecutive_failures += 1;
     log::warn!(
         target: "p_ai",
-        "[LLM 浏览器] 开始 任务=screencast 自愈 原因=广播滞后 丢弃={skipped} 连续次数={}",
+        "[LLM 浏览器] 开始 任务=screencast 自愈 原因={reason} 连续次数={}",
         *consecutive_failures
     );
     if *consecutive_failures > MAX_CONSECUTIVE_FAILURES {
         return StreamControl::Stop(format!(
-            "连续广播滞后达上限 次数={}",
+            "连续推流重启达上限 次数={}",
             *consecutive_failures
         ));
     }
@@ -1243,9 +1343,10 @@ fn spawn_seed(
     })
 }
 
-/// 处理一帧：顺序固定 **ack → 节流 → 尺寸校验 → 回调**。
+/// 处理一帧：顺序固定 **ack → 读真实尺寸 → 节流 → 回调**。
 ///
-/// 被节流丢掉的帧也必须 ack，否则 Chrome 停推。
+/// 暂缓发送的帧也必须 ack，否则 Chrome 停推。
+/// 帧宽高取 JPEG 头里的实际值：滚动条/系统缩放会让它与设备档不同，仍必须照常上屏。
 pub(crate) async fn handle_frame<S: ScreencastSink>(
     state: &mut ScreencastState,
     sink: &S,
@@ -1257,23 +1358,10 @@ pub(crate) async fn handle_frame<S: ScreencastSink>(
     now: Instant,
 ) -> Result<ScreencastStep, BrowserError> {
     sink.ack(frame_session_id).await?;
-    if state
-        .last_emit
-        .is_some_and(|last| now.saturating_duration_since(last) < SCREENCAST_THROTTLE)
-    {
-        return Ok(ScreencastStep::Throttled);
-    }
     let Some((width, height)) = jpeg_dimensions_from_base64(data) else {
-        return Ok(ScreencastStep::BadSize(None));
+        return Ok(ScreencastStep::UnreadableSize);
     };
-    let (expected_width, expected_height) = device.viewport();
-    if width.abs_diff(expected_width) > SCREENCAST_SIZE_TOLERANCE
-        || height.abs_diff(expected_height) > SCREENCAST_SIZE_TOLERANCE
-    {
-        return Ok(ScreencastStep::BadSize(Some((width, height))));
-    }
-    state.last_emit = Some(now);
-    sink.push_frame(ScreenshotFrame {
+    state.pending = Some(ScreenshotFrame {
         data_url: format!("data:image/jpeg;base64,{data}"),
         width,
         height,
@@ -1285,6 +1373,10 @@ pub(crate) async fn handle_frame<S: ScreencastSink>(
         url: url.to_string(),
         mode: StreamMode::Screencast,
     });
+    if state.pending_deadline().is_some_and(|deadline| now < deadline) {
+        return Ok(ScreencastStep::Throttled);
+    }
+    state.flush(sink, now);
     Ok(ScreencastStep::Emitted)
 }
 
@@ -1337,22 +1429,8 @@ async fn run_fallback(
             break;
         }
         let device = manager.device().await;
-        let (expected_width, expected_height) = device.viewport();
         match capture(&page).await {
             Ok((data_url, width, height)) => {
-                if width != expected_width || height != expected_height {
-                    // 尺寸对不上就丢：推出去会让前端把所有坐标换算画偏。
-                    consecutive_failures += 1;
-                    log::warn!(
-                        "[LLM 浏览器] 跳过 任务=截图 原因=尺寸与设备档不符 设备={device:?} 期望={expected_width}x{expected_height} 实际={width}x{height} 连续次数={consecutive_failures}"
-                    );
-                    if consecutive_failures >= MAX_CONSECUTIVE_FAILURES {
-                        log::warn!("[LLM 浏览器] 跳过 任务=截图推流 原因=连续截图失败达上限");
-                        break;
-                    }
-                    tokio::time::sleep(FALLBACK_INTERVAL).await;
-                    continue;
-                }
                 consecutive_failures = 0;
                 let cursor = page.cursor();
                 let changed = match previous.as_ref() {
@@ -2280,7 +2358,7 @@ mod tests {
         )
         .await
         .unwrap();
-        // 10ms 后的帧距上一推帧不足 66ms：丢弃，但仍要 ack。
+        // 10ms 后的帧距上一推帧不足 66ms：暂存，仍要 ack。
         let step = handle_frame(
             &mut state,
             &sink,
@@ -2299,9 +2377,18 @@ mod tests {
             assert_eq!(ops.len(), 3, "两帧都要 ack，只有第一帧推帧，实际：{ops:?}");
             assert_eq!(ops[0], "ack:1");
             assert!(ops[1].starts_with("frame:"));
-            assert_eq!(ops[2], "ack:1", "被节流丢掉的帧也必须 ack");
+            assert_eq!(ops[2], "ack:1", "暂缓发送的帧也必须 ack");
         }
         assert_eq!(sink.frames.lock().unwrap().len(), 1);
+        let latest = jpeg_base64(388, 844);
+        handle_frame(&mut state, &sink, 2, &latest, DeviceProfile::Phone, None, "",
+            t0 + Duration::from_millis(30)).await.expect("尾帧");
+        let deadline = state.pending_deadline().expect("静止后仍应唤醒");
+        assert_eq!(deadline, t0 + SCREENCAST_THROTTLE);
+        state.flush(&sink, deadline);
+        assert!(state.pending_deadline().is_none());
+        assert_eq!(sink.frames.lock().expect("帧")[1].width, 388);
+        let t0 = deadline;
         // 满 66ms 后的帧恢复推送。
         let step = handle_frame(
             &mut state,
@@ -2316,7 +2403,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(step, ScreencastStep::Emitted);
-        assert_eq!(sink.frames.lock().unwrap().len(), 2);
+        assert_eq!(sink.frames.lock().unwrap().len(), 3);
     }
 
     #[tokio::test]
@@ -2429,7 +2516,7 @@ mod tests {
         state.last_emit = Some(Instant::now());
         let mut failures = 0u32;
 
-        let control = recover_lagged(&restart, &mut state, &mut failures, 3).await;
+        let control = recover_stream(&restart, &mut state, &mut failures, "广播滞后").await;
         assert!(
             matches!(control, StreamControl::Continue),
             "Lagged 后必须继续收帧，不许退出"
@@ -2458,14 +2545,14 @@ mod tests {
         let mut state = ScreencastState::default();
         let mut failures = 0u32;
         for expected in 1..=MAX_CONSECUTIVE_FAILURES {
-            let control = recover_lagged(&restart, &mut state, &mut failures, 1).await;
+            let control = recover_stream(&restart, &mut state, &mut failures, "广播滞后").await;
             assert!(
                 matches!(control, StreamControl::Continue),
                 "第 {expected} 次滞后仍应重启"
             );
             assert_eq!(failures, expected);
         }
-        let control = recover_lagged(&restart, &mut state, &mut failures, 1).await;
+        let control = recover_stream(&restart, &mut state, &mut failures, "广播滞后").await;
         assert!(
             matches!(control, StreamControl::Stop(_)),
             "连续滞后超过 5 次必须退出"
@@ -2496,7 +2583,7 @@ mod tests {
             ReceiveVerdict::StopLag { .. }
         ));
 
-        let control = recover_lagged(&restart, &mut state, &mut failures, 1).await;
+        let control = recover_stream(&restart, &mut state, &mut failures, "广播滞后").await;
         assert!(matches!(control, StreamControl::Continue));
         assert_eq!(restart.restart_count(), 1);
 
@@ -2571,17 +2658,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn screencast_size_tolerance_should_allow_two_pixels() {
+    async fn screencast_should_emit_actual_size_when_chrome_shrinks_for_scrollbar() {
         let sink = RecordingSink::default();
         let mut state = ScreencastState::default();
         let t0 = Instant::now();
-        // 392x846 与 390x844 各差 2px：在容差内，照推。
+        // 真机实测：Desktop 1280x800 在带滚动条的页面 screencast 帧是 1243x800。
+        // 不能按设备档丢帧，否则连续 5 帧后停流；帧自带真实宽高，照常上屏。
         let step = handle_frame(
             &mut state,
             &sink,
             1,
-            &jpeg_base64(392, 846),
-            DeviceProfile::Phone,
+            &jpeg_base64(1243, 800),
+            DeviceProfile::Desktop,
             None,
             "https://example.test/",
             t0,
@@ -2589,21 +2677,29 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(step, ScreencastStep::Emitted);
-        // 393x844 超 2px：丢帧但已 ack。
+        let frames = sink.frames.lock().unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!((frames[0].width, frames[0].height), (1243, 800));
+    }
+
+    #[tokio::test]
+    async fn screencast_should_reject_only_unreadable_frame() {
+        let sink = RecordingSink::default();
+        let mut state = ScreencastState::default();
         let step = handle_frame(
             &mut state,
             &sink,
             1,
-            &jpeg_base64(393, 844),
-            DeviceProfile::Phone,
+            "not-a-jpeg",
+            DeviceProfile::Desktop,
             None,
             "https://example.test/",
-            t0 + SCREENCAST_THROTTLE,
+            Instant::now(),
         )
         .await
         .unwrap();
-        assert_eq!(step, ScreencastStep::BadSize(Some((393, 844))));
-        assert_eq!(sink.frames.lock().unwrap().len(), 1);
+        assert_eq!(step, ScreencastStep::UnreadableSize);
+        assert!(sink.frames.lock().unwrap().is_empty());
     }
 
     #[test]

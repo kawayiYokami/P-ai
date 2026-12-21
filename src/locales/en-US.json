@@ -2899,6 +2899,12 @@
       "deviceDesktop": "Desktop",
       "switching": "Switching to {device}…",
       "switchTimeout": "Device switch did not finish; reverted to the previous one",
+      "connection": {
+        "connected": "Connected",
+        "connecting": "Connecting",
+        "disconnected": "Disconnected",
+        "still": "Still preview"
+      },
       "waitingFrame": "Waiting for the first frame…",
       "stale": "The page changed; earlier boxes may no longer match",
       "clearAnnotations": "Clear all boxes",

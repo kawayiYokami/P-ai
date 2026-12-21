@@ -160,6 +160,15 @@ async fn ide_chat_handle_jsonrpc_request(
                 Ok(Value::Null)
             }
         }
+        "browser_click_point" | "browser_pick_element" | "browser_hover_element"
+        | "browser_navigate_back" | "browser_navigate_forward" | "browser_reload" => {
+            let id = request.params.get("conversationId").and_then(Value::as_str).unwrap_or("").trim();
+            if id.is_empty() || opened_conversation_id.as_deref() != Some(id) {
+                Err("当前客户端未订阅该会话".to_string())
+            } else {
+                browser::panel_request(app, id, &request.method, &request.params).await
+            }
+        }
         "browser_get_state" => {
             let id = request.params.get("conversationId").and_then(Value::as_str).unwrap_or("").trim();
             if id.is_empty() || opened_conversation_id.as_deref() != Some(id) {

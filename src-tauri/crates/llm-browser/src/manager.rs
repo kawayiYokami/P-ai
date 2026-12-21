@@ -472,7 +472,7 @@ impl BrowserManager {
 
     /// 换档后补拍缩略图：不等下一次导航，直接按当前（已校验落定的）视口抓一张，
     /// 产出两张图一起落账。失败只记日志，不影响换档本身的结果。
-    async fn spawn_thumbnail_refresh(self: &Arc<Self>, page: &Arc<PageSession>) {
+    pub async fn spawn_thumbnail_refresh(self: &Arc<Self>, page: &Arc<PageSession>) {
         let session_id = self.lifecycle.lock().await.session_id.clone();
         let manager = Arc::downgrade(self);
         let page = page.clone();
@@ -510,9 +510,25 @@ impl BrowserManager {
         self.engine.is_connection_alive(&connection).await
     }
 
+    /// 输入派发不依赖订阅。点击完成后仅向同一页面的现有流补拍。
+    pub async fn click_panel(
+        &self,
+        page: &Arc<PageSession>,
+        x: f64,
+        y: f64,
+    ) -> Result<(), BrowserError> {
+        page.click_point(x, y).await?;
+        if let Some(stream) = self.stream.lock().await.as_ref() {
+            if Arc::ptr_eq(page, &stream.page) {
+                stream.capture_after_click();
+            }
+        }
+        Ok(())
+    }
+
     /// 订阅截图推流（`browser_stream_start` 的后端语义）。
     ///
-    /// 同一窗口重复调用幂等：订阅集合去重，已有推流直接回当前视口并热重连；
+    /// 同一窗口重复调用幂等：订阅集合去重，已有推流回放最新帧并返回当前视口；
     /// 只有 `0 → 1` 才真正起 screencast（同时沿用 P1 的起流首帧补拍）。
     /// 没有存活实例时返回 `NotRunning`——订阅入口绝不拉起进程。
     pub async fn subscribe<F>(
@@ -529,8 +545,14 @@ impl BrowserManager {
             .await
             .insert(key.to_string(), Instant::now());
         self.touch_activity().await;
-        if self.stream.lock().await.is_some() {
-            return Ok(self.viewport_now().await);
+        let latest = self.stream.lock().await.as_ref().map(|stream| stream.latest.clone());
+        if let Some(latest) = latest {
+            let viewport = self.viewport_now().await;
+            let cached = latest.borrow().clone();
+            if let Some(frame) = cached.filter(|f| f.session_id == viewport.session_id && f.epoch == viewport.epoch) {
+                on_frame(frame);
+            }
+            return Ok(viewport);
         }
         match self.start_stream_locked(Arc::new(on_frame)).await {
             Ok(viewport) => Ok(viewport),

@@ -240,6 +240,10 @@ export function browserCommandErrorText(error: unknown): string {
  * 例如 `notRunning` 表示「没有存活实例」，是正常空态信号，不该弹成故障。
  */
 export function browserCommandErrorKind(error: unknown): string {
+  const raw = error instanceof Error ? error.message : error;
+  if (typeof raw === "string" && raw.startsWith("{")) {
+    try { error = JSON.parse(raw); } catch { return ""; }
+  }
   if (!error || typeof error !== "object") return "";
   const kind = (error as { kind?: unknown }).kind;
   return typeof kind === "string" ? kind.trim() : "";

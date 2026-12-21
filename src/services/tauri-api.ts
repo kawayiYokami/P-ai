@@ -2670,6 +2670,12 @@ export function onTransportNotification<T = unknown>(
   };
 }
 
+/** 在请求回放之前等桌面帧监听真正登记完成。 */
+export function listenBrowserFrames<T>(handler: (frame: T) => void): Promise<UnlistenFn> {
+  const [event] = transportNotificationEventNames("browser.screenshot");
+  return listenTauriEvent<T>(event, (message) => handler(message.payload));
+}
+
 /** 桌面把状态通道和快照请求一起登记，Web 复用服务器的会话订阅。 */
 export function subscribeBrowserState(conversationId: string, handler: (raw: unknown) => void) {
   let active = true;

@@ -227,6 +227,7 @@ impl PageSession {
         match tokio::time::timeout(INPUT_DISPATCH_GRACE, sequence).await {
             Ok(result) => result?,
             Err(_) => log::info!(
+                target: "p_ai",
                 "[LLM 浏览器] 跳过 任务=点击派发等待 原因=回执超时未回（疑似页面模态对话框挂起），弹框留待 handle_dialog 处理"
             ),
         }

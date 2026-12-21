@@ -2899,6 +2899,12 @@
       "deviceDesktop": "電腦",
       "switching": "正在切換到{device}…",
       "switchTimeout": "檔位切換未完成，已退回原檔",
+      "connection": {
+        "connected": "已連線",
+        "connecting": "連線中",
+        "disconnected": "未連線",
+        "still": "靜態預覽"
+      },
       "waitingFrame": "等待第一張畫面…",
       "stale": "畫面已更新，之前的標註框可能已失效",
       "clearAnnotations": "清除全部標註",

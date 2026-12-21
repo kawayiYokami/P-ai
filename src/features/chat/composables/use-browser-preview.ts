@@ -1,5 +1,5 @@
 import { computed, onUnmounted, ref, shallowRef } from "vue";
-import { invokeTauri, isDesktopTauriHost, onTransportNotification, subscribeBrowserState } from "../../../services/tauri-api";
+import { invokeTauri, isDesktopTauriHost, listenBrowserFrames, subscribeBrowserState } from "../../../services/tauri-api";
 import { browserCommandErrorKind, browserCommandErrorText } from "../utils/browser-preview-tools";
 import type { BrowserLifecycleStatus, BrowserStateView } from "../utils/browser-preview-state";
 import type { BrowserElementDetails } from "../utils/browser-element-info";
@@ -168,7 +168,16 @@ export function useBrowserPreview(getConversationId: () => string | null) {
   let unlistenState: (() => void) | null = null;
   let started = false;
   /** 已经登记订阅的 sessionId；空串表示还没订阅上。 */
-  let subscribedSessionId = "";
+  const subscribedSessionId = ref("");
+  const heartbeatFailed = ref(false);
+  const connection = computed(() => {
+    const view = state.value;
+    if (view.status === "starting") return "connecting";
+    if (view.status !== "running" || heartbeatFailed.value || errorKind.value === "start") return "disconnected";
+    if (!frame.value || frame.value.sessionId !== view.sessionId || frame.value.epoch < view.epoch) return "connecting";
+    if (stillPreview) return "still";
+    return subscribedSessionId.value === view.sessionId && view.streamActive ? "connected" : "connecting";
+  });
   /** 上次尝试订阅时的 `(sessionId, epoch)`：同一世代只试一次。 */
   let attemptedSubscribeKey = "";
   /** 本地已认领的最高世代，可能领先于快照（帧比状态事件先到）。 */
@@ -206,12 +215,13 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     pendingDevice.value = null;
     switchStartedAt = 0;
     switchTimedOut.value = false;
-    subscribedSessionId = "";
+    subscribedSessionId.value = "";
     attemptedSubscribeKey = "";
     streamStarting = false;
     localEpoch = 0;
     lastSeq.value = 0;
     lastActivityAt = 0;
+    heartbeatFailed.value = false;
     status.value = "idle";
     clearError();
     schemeError.value = "";
@@ -241,7 +251,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     const currentId = resolveConversationId();
     if (currentId === activeConversationId) return currentId;
     const previousId = activeConversationId;
-    const hadSubscription = Boolean(subscribedSessionId || attemptedSubscribeKey);
+    const hadSubscription = Boolean(subscribedSessionId.value || attemptedSubscribeKey);
     activeConversationId = currentId;
     // 在途的换档回包作废：请求序号推进后，旧会话的迟到结果一律丢弃。
     requestSeq += 1;
@@ -347,7 +357,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     lastSeq.value = 0;
     pendingDevice.value = null;
     switchStartedAt = 0;
-    subscribedSessionId = "";
+    subscribedSessionId.value = "";
     attemptedSubscribeKey = "";
     localEpoch = 0;
     if (view.status === "stopped") {
@@ -373,7 +383,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     const view = state.value;
     if (streamStarting) return;
     if (!shouldSubscribeBrowserStream(view, {
-      sessionId: subscribedSessionId,
+      sessionId: subscribedSessionId.value,
       attemptedKey: attemptedSubscribeKey,
     })) return;
     const key = browserStreamKey(view);
@@ -383,8 +393,10 @@ export function useBrowserPreview(getConversationId: () => string | null) {
       try {
         const reply = await invokeTauri<BrowserViewport>("browser_stream_start", { conversationId });
         // 切会话后到达的旧回包不认领：订阅归属已经换了，采纳它会把画布指向上一会话的实例。
-        if (resolveConversationId() !== conversationId) return;
-        subscribedSessionId = view.sessionId;
+        if (!started || resolveConversationId() !== conversationId || state.value.sessionId !== view.sessionId) return;
+        subscribedSessionId.value = view.sessionId;
+        heartbeatFailed.value = false;
+        if (errorKind.value === "start") clearError();
         if (reply && reply.width > 0 && reply.height > 0) {
           viewport.value = reply;
           if (typeof reply.epoch === "number" && reply.epoch > localEpoch) localEpoch = reply.epoch;
@@ -395,11 +407,11 @@ export function useBrowserPreview(getConversationId: () => string | null) {
         startHeartbeat();
       } catch (error) {
         // 切会话后的迟到失败不算新会话的错，不把新面板打成错误态。
-        if (resolveConversationId() !== conversationId) return;
+        if (!started || resolveConversationId() !== conversationId || state.value.sessionId !== view.sessionId) return;
         // notRunning 是正常空态信号：实例已经没了，等后端状态事件把面板带回空态，
         // 不弹提示、不打成错误态。把订阅键放回去，下一轮 running 还能再试。
         if (browserCommandErrorKind(error) === "notRunning") {
-          subscribedSessionId = "";
+          subscribedSessionId.value = "";
           attemptedSubscribeKey = "";
           return;
         }
@@ -414,14 +426,15 @@ export function useBrowserPreview(getConversationId: () => string | null) {
   async function heartbeatOnce(): Promise<void> {
     try {
       const reply = await invokeTauri<{ active: boolean }>("browser_stream_heartbeat", { kind: "alive" });
+      heartbeatFailed.value = !reply;
       if (!reply) return;
       if (!shouldResubscribeAfterHeartbeat(state.value, reply.active === true)) return;
       console.warn("[内置浏览器] 订阅已被回收，重新登记", { sessionId: state.value.sessionId });
-      subscribedSessionId = "";
+      subscribedSessionId.value = "";
       attemptedSubscribeKey = "";
       maybeSubscribeStream();
     } catch (error) {
-      // 心跳失败不改界面：实例没了会有状态事件，命令层报错不该把面板打成故障。
+      heartbeatFailed.value = true;
       console.warn("[内置浏览器] 订阅心跳失败", { error: browserCommandErrorText(error) });
     }
   }
@@ -612,7 +625,14 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     started = true;
     clearError();
     if (!stillPreview && !unlistenFrame) {
-      unlistenFrame = onTransportNotification<BrowserFrame>("browser.screenshot", onFrame);
+      try {
+        const stopListening = await listenBrowserFrames<BrowserFrame>(onFrame);
+        if (!started) return stopListening();
+        unlistenFrame = stopListening;
+      } catch (error) {
+        fail("start", error);
+        return;
+      }
     }
     await refreshSnapshot();
   }
@@ -639,7 +659,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
    */
   function syncConversation(): void {
     ensureConversationSynced();
-    if (!started) return;
+    if (!started || (!stillPreview && !unlistenFrame)) return;
     void refreshSnapshot();
   }
 
@@ -672,7 +692,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
       // 退订失败不该影响界面退出，记一条就够。
       console.warn("[内置浏览器] 退订失败", { error });
     }
-    subscribedSessionId = "";
+    subscribedSessionId.value = "";
     attemptedSubscribeKey = "";
     localEpoch = 0;
     status.value = "idle";
@@ -713,9 +733,14 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     noteActivity();
     try {
       await invokeTauri("browser_click_point", { x, y, conversationId });
+      if (conversationId === activeConversationId && errorKind.value === "clickPoint") clearError();
     } catch (error) {
-      if (browserCommandErrorKind(error) === "notRunning") return;
+      if (!started || conversationId !== activeConversationId) return;
       fail("clickPoint", error);
+      if (browserCommandErrorKind(error) === "notRunning") {
+        resetBrowserPanelState();
+        await refreshSnapshot();
+      }
     }
   }
 
@@ -727,6 +752,7 @@ export function useBrowserPreview(getConversationId: () => string | null) {
     frame,
     viewport,
     status,
+    connection,
     lifecycle,
     failedReason,
     switching,

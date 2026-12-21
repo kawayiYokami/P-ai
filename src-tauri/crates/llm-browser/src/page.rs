@@ -922,6 +922,27 @@ impl PageSession {
             profiler: Arc::default(),
             init_scripts: Arc::default(),
         };
+        // 面板只有一个目标。普通链接在原页导航，保留网页自己的事件和默认导航语义。
+        page.call("Page.addScriptToEvaluateOnNewDocument", json!({
+            "worldName": "pai-single-page",
+            "runImmediately": true,
+            "source": r#"if (window === window.top) {
+                window.addEventListener('click', event => {
+                    if (!event.isTrusted || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    const link = event.composedPath().find(node => node instanceof HTMLAnchorElement);
+                    if (!link || link.hasAttribute('download') || !link.hasAttribute('href')) return;
+                    const target = link.getAttribute('target') ?? document.querySelector('base[target]')?.target;
+                    if (target?.toLowerCase() !== '_blank' || !['http:', 'https:', 'file:'].includes(link.protocol)) return;
+                    const original = link.getAttribute('target');
+                    link.target = '_self';
+                    setTimeout(() => {
+                        if (link.target !== '_self') return;
+                        if (original === null) link.removeAttribute('target');
+                        else link.target = original;
+                    }, 0);
+                }, true);
+            }"#
+        })).await?;
         page.call("Page.enable", json!({})).await?;
         page.call("DOM.enable", json!({})).await?;
         // 计算样式在 CSS 域（DOM.getComputedStyleForNode 不存在，前端实测报 wasn't found）。
@@ -1585,7 +1606,7 @@ impl PageSession {
     /// 页面上的 JS 监听、焦点、默认行为都会照常触发。
     /// 入参与 [`Self::pick_element`] 同一个口径（帧像素），换算差别只在滚动量：
     /// 鼠标事件吃视口坐标，所以不加滚动偏移，见 [`ViewportScale::point_to_viewport`]。
-    /// 落点会由 `click_frame_point` 记进光标，随下一帧截图回显成指针。
+    /// 落点在派发完成后记进光标，随下一帧截图回显成指针。
     pub async fn click_point(&self, x: f64, y: f64) -> Result<(), BrowserError> {
         let scale = self.viewport_scale().await?;
         let (viewport_x, viewport_y) = scale.point_to_viewport(x, y);
@@ -1595,8 +1616,14 @@ impl PageSession {
             y: viewport_y,
             visible: true,
         };
-        self.click_frame_point(viewport_point, frame_point, false)
-            .await
+        // 面板必须等松开派发完成。模型工具为处理弹框设置的短宽限会取消慢页面的松开。
+        self.dispatch_mouse("mouseMoved", viewport_point, None, 0, 0, 0).await?;
+        let pressed = self.dispatch_mouse("mousePressed", viewport_point, Some("left"), 1, 1, 0).await;
+        let released = self.dispatch_mouse("mouseReleased", viewport_point, Some("left"), 0, 1, 0).await;
+        pressed?;
+        released?;
+        self.record_cursor(frame_point);
+        Ok(())
     }
 
     /// 向当前焦点插入文本（`Input.insertText`，不注入脚本）。

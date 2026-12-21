@@ -136,17 +136,19 @@
       @close="handleToggleTools"
     />
 
-    <!-- 状态行只在有画面时说话：空态已经把「为什么没有画面」讲完了，这里再叠一句只会重复。 -->
     <div
-      v-if="lifecycle === 'running'"
       class="shrink-0 border-t border-base-300/60 px-3 py-1 text-caption text-base-content/50"
     >
       <!-- 降级提示只在回退路径出现；screencast 正常时不占任何空间。 -->
       <div v-if="streamMode === 'fallback'" class="text-warning/80">
         {{ t("chat.browserPreview.streamFallback") }}
       </div>
-      <div>
-        {{ interactionHint }}
+      <div class="flex items-center gap-2">
+        <span role="status" class="inline-flex shrink-0 items-center gap-1 text-base-content/75">
+          <span class="status status-xs" :class="{ 'status-success': connection === 'connected', 'status-warning': connection === 'connecting' }" />
+          {{ t(`chat.browserPreview.connection.${connection}`) }}
+        </span>
+        <span v-if="lifecycle === 'running'" class="truncate" :title="interactionHint">{{ interactionHint }}</span>
       </div>
     </div>
   </div>
@@ -281,6 +283,7 @@ const {
   errorDetail,
   pageUrl,
   streamMode,
+  connection,
   setPageUrl,
   start,
   syncConversation: syncPreviewConversation,

@@ -518,6 +518,35 @@ pub async fn browser_get_state(
     Ok(manager.snapshot().await)
 }
 
+/// Web 面板只操作调用方已订阅的会话。静态预览在交互后需要新图。
+pub(crate) async fn panel_request(
+    app: &tauri::AppHandle,
+    id: &str,
+    method: &str,
+    params: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let state = tauri::Manager::state::<AppState>(app);
+    let coordinate = |name: &str| params[name].as_f64().filter(|v| v.is_finite() && *v >= 0.0)
+        .ok_or_else(|| format!("坐标 {name} 无效"));
+    let result = match method {
+        "browser_pick_element" => browser_pick_element(state, id.into(), coordinate("x")?, coordinate("y")?).await.map(|v| serde_json::json!(v)),
+        "browser_hover_element" => browser_hover_element(state, id.into(), coordinate("x")?, coordinate("y")?).await.map(|v| serde_json::json!(v)),
+        "browser_click_point" => browser_click_point(state, id.into(), coordinate("x")?, coordinate("y")?).await.map(|()| serde_json::Value::Null),
+        "browser_navigate_back" => browser_navigate_back(state, id.into()).await.map(|v| serde_json::json!(v)),
+        "browser_navigate_forward" => browser_navigate_forward(state, id.into()).await.map(|v| serde_json::json!(v)),
+        "browser_reload" => browser_reload(state, id.into()).await.map(|v| serde_json::json!(v)),
+        _ => return Err("未知浏览器操作".into()),
+    }.map_err(|err| serde_json::json!(err).to_string())?;
+    if !matches!(method, "browser_pick_element" | "browser_hover_element") {
+        if let Ok(manager) = manager_of_conversation(tauri::Manager::state::<AppState>(app).inner(), id) {
+            if let Some(page) = manager.try_get_running().await {
+                manager.spawn_thumbnail_refresh(&page).await;
+            }
+        }
+    }
+    Ok(result)
+}
+
 /// 后退一页；没有上一页时返回结构化错误。
 #[tauri::command]
 pub async fn browser_navigate_back(
@@ -593,7 +622,7 @@ pub async fn browser_click_point(
 ) -> Result<(), BrowserCommandError> {
     let manager = manager_for_conversation(&state, &conversation_id)?;
     let page = running_page_active(&manager).await?;
-    page.click_point(x, y).await?;
+    manager.click_panel(&page, x, y).await?;
     Ok(())
 }
 
