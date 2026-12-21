@@ -1,19 +1,24 @@
 include!("core_send_inner/user_message_memory.rs");
 include!("core_send_inner/dispatch_exec.rs");
-fn trim_conversation_for_prompt_request(conversation: &Conversation) -> Conversation {
-    let mut trimmed = conversation.clone();
-    if trimmed.messages.is_empty() {
-        return trimmed;
+/// 取当前上下文块：最后一次上下文压缩分界之后的消息。
+fn current_context_block_messages(messages: &[ChatMessage]) -> &[ChatMessage] {
+    if messages.is_empty() {
+        return messages;
     }
     let mut start_idx = 0usize;
-    for (idx, message) in conversation.messages.iter().enumerate() {
+    for (idx, message) in messages.iter().enumerate() {
         let should_start_new = idx > 0
             && is_context_compaction_message(message, message.role.trim());
         if should_start_new {
             start_idx = idx;
         }
     }
-    trimmed.messages = conversation.messages[start_idx..].to_vec();
+    &messages[start_idx..]
+}
+
+fn trim_conversation_for_prompt_request(conversation: &Conversation) -> Conversation {
+    let mut trimmed = conversation.clone();
+    trimmed.messages = current_context_block_messages(&conversation.messages).to_vec();
     trimmed
 }
 
@@ -50,23 +55,122 @@ mod plan_mode_prompt_tests {
     }
 }
 
-fn conversation_latest_user_has_plan_mode_block(
-    conversation: &Conversation,
-    effective_agent_id: &str,
-) -> bool {
-    let plan_block = plan_mode_prompt_block().trim();
-    conversation
-        .messages
+const PLAN_MODE_PROMPT_MESSAGE_KIND: &str = "plan_mode_prompt";
+const PLAN_MODE_STATE_MESSAGE_KIND: &str = "plan_mode_state";
+
+fn provider_meta_message_kind_text(message: &ChatMessage) -> Option<String> {
+    let meta = message.provider_meta.as_ref()?.as_object()?;
+    meta.get("messageKind")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToOwned::to_owned)
+        .or_else(|| {
+            meta.get("message_meta")
+                .or_else(|| meta.get("messageMeta"))
+                .and_then(Value::as_object)
+                .and_then(|nested| nested.get("kind"))
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .map(ToOwned::to_owned)
+        })
+}
+
+fn is_internal_plan_mode_message(message: &ChatMessage) -> bool {
+    matches!(
+        provider_meta_message_kind_text(message).as_deref(),
+        Some(PLAN_MODE_PROMPT_MESSAGE_KIND) | Some(PLAN_MODE_STATE_MESSAGE_KIND)
+    )
+}
+
+fn plan_mode_state_marker_enabled(message: &ChatMessage) -> Option<bool> {
+    if provider_meta_message_kind_text(message).as_deref() != Some(PLAN_MODE_STATE_MESSAGE_KIND) {
+        return None;
+    }
+    message
+        .provider_meta
+        .as_ref()
+        .and_then(|meta| meta.get("planModeEnabled"))
+        .and_then(Value::as_bool)
+}
+
+fn latest_plan_mode_state_marker_enabled(messages: &[ChatMessage]) -> Option<bool> {
+    messages
         .iter()
         .rev()
-        .find(|message| prompt_role_for_message(message, effective_agent_id).as_deref() == Some("user"))
-        .map(|message| {
-            message
-                .extra_text_blocks
-                .iter()
-                .any(|block| block.trim() == plan_block)
-        })
-        .unwrap_or(false)
+        .find_map(plan_mode_state_marker_enabled)
+}
+
+fn build_plan_mode_internal_message(
+    agent_id: &str,
+    message_kind: &str,
+    text: String,
+    created_at: &str,
+    plan_mode_enabled: Option<bool>,
+) -> ChatMessage {
+    let mut meta = serde_json::Map::<String, Value>::new();
+    meta.insert(
+        "messageKind".to_string(),
+        Value::String(message_kind.to_string()),
+    );
+    if let Some(enabled) = plan_mode_enabled {
+        meta.insert("planModeEnabled".to_string(), Value::Bool(enabled));
+    }
+    meta.insert("hiddenPromptText".to_string(), Value::String(text));
+    ChatMessage {
+        id: Uuid::new_v4().to_string(),
+        role: "assistant".to_string(),
+        created_at: created_at.to_string(),
+        speaker_agent_id: Some(agent_id.to_string()),
+        parts: Vec::new(),
+        extra_text_blocks: Vec::new(),
+        provider_meta: Some(Value::Object(meta)),
+        tool_call: None,
+        mcp_call: None,
+        meme_annotations: None,
+    }
+}
+
+fn plan_mode_state_message_text(enabled: bool) -> &'static str {
+    if enabled {
+        "<plan_mode_state enabled=\"true\">\n计划模式已开启。按前方计划模式提示执行。\n</plan_mode_state>"
+    } else {
+        "<plan_mode_state enabled=\"false\">\n计划模式已关闭，此前的计划模式提示与约束不再适用，回到普通对话。\n</plan_mode_state>"
+    }
+}
+
+/// 只根据压缩边界之后最近一条模式状态标记与会话目标状态比较：
+/// 开启时追加「计划提示词 + 开启标记」，关闭时只追加关闭标记，状态未变不追加。
+fn build_plan_mode_transition_messages(
+    agent_id: &str,
+    previous_messages: &[ChatMessage],
+    plan_mode_enabled: bool,
+    created_at: &str,
+) -> Vec<ChatMessage> {
+    let previous_marker = latest_plan_mode_state_marker_enabled(previous_messages);
+    if previous_marker.unwrap_or(false) == plan_mode_enabled {
+        return Vec::new();
+    }
+    let needs_prompt = previous_marker.is_none() && plan_mode_enabled;
+    let mut messages = Vec::new();
+    if needs_prompt {
+        messages.push(build_plan_mode_internal_message(
+            agent_id,
+            PLAN_MODE_PROMPT_MESSAGE_KIND,
+            plan_mode_prompt_block().to_string(),
+            created_at,
+            None,
+        ));
+    }
+    messages.push(build_plan_mode_internal_message(
+        agent_id,
+        PLAN_MODE_STATE_MESSAGE_KIND,
+        plan_mode_state_message_text(plan_mode_enabled).to_string(),
+        created_at,
+        Some(plan_mode_enabled),
+    ));
+    messages
 }
 
 include!("core_send_inner/remote_im_auto_send.rs");
@@ -2480,6 +2584,107 @@ fn should_create_assistant_provider_meta(
 #[cfg(test)]
 mod core_send_inner_tests {
     use super::*;
+
+    fn test_plan_mode_state_message(enabled: bool) -> ChatMessage {
+        build_plan_mode_internal_message(
+            "agent-1",
+            PLAN_MODE_STATE_MESSAGE_KIND,
+            plan_mode_state_message_text(enabled).to_string(),
+            "2026-01-01T00:00:00+08:00",
+            Some(enabled),
+        )
+    }
+
+    #[test]
+    fn plan_mode_transition_should_append_prompt_then_enabled_marker_on_first_enable() {
+        let messages = build_plan_mode_transition_messages("agent-1", &[], true, "2026-01-01T00:00:00+08:00");
+        assert_eq!(messages.len(), 2);
+        assert!(is_internal_plan_mode_message(&messages[0]));
+        assert_eq!(
+            provider_meta_message_kind_text(&messages[0]).as_deref(),
+            Some(PLAN_MODE_PROMPT_MESSAGE_KIND)
+        );
+        assert_eq!(
+            provider_meta_message_kind_text(&messages[1]).as_deref(),
+            Some(PLAN_MODE_STATE_MESSAGE_KIND)
+        );
+        assert_eq!(plan_mode_state_marker_enabled(&messages[1]), Some(true));
+        assert!(render_message_content_for_model(&messages[0]).contains("双向拷问"));
+    }
+
+    #[test]
+    fn plan_mode_internal_messages_are_hidden_but_visible_to_model() {
+        let messages = build_plan_mode_transition_messages("agent-1", &[], true, "2026-01-01T00:00:00+08:00");
+        assert_eq!(messages.len(), 2);
+        for message in &messages {
+            assert_eq!(message.role, "assistant");
+            assert_eq!(message.speaker_agent_id.as_deref(), Some("agent-1"));
+            assert!(message.parts.is_empty());
+            assert!(message
+                .provider_meta
+                .as_ref()
+                .and_then(|meta| meta.get("hiddenPromptText"))
+                .and_then(Value::as_str)
+                .map(|text| !text.trim().is_empty())
+                .unwrap_or(false));
+        }
+        assert!(render_message_content_for_model(&messages[0]).contains("双向拷问"));
+        assert!(render_message_content_for_model(&messages[1]).contains("计划模式已开启"));
+    }
+
+    #[test]
+    fn plan_mode_transition_reinjects_after_compaction_boundary() {
+        let mut compaction = test_plan_mode_state_message(true);
+        compaction.id = "compaction".to_string();
+        compaction.role = "user".to_string();
+        compaction.speaker_agent_id = None;
+        compaction.provider_meta = Some(serde_json::json!({ "message_meta": { "kind": "context_compaction" } }));
+        let history = vec![test_plan_mode_state_message(true), compaction];
+        let block = current_context_block_messages(&history);
+        assert!(latest_plan_mode_state_marker_enabled(block).is_none());
+        let messages = build_plan_mode_transition_messages("agent-1", block, true, "2026-01-01T00:00:00+08:00");
+        assert_eq!(messages.len(), 2);
+        assert_eq!(
+            provider_meta_message_kind_text(&messages[0]).as_deref(),
+            Some(PLAN_MODE_PROMPT_MESSAGE_KIND)
+        );
+        assert_eq!(plan_mode_state_marker_enabled(&messages[1]), Some(true));
+    }
+
+    #[test]
+    fn plan_mode_transition_should_not_append_when_latest_marker_matches_current_state() {
+        let history = vec![test_plan_mode_state_message(true)];
+        assert!(build_plan_mode_transition_messages("agent-1", &history, true, "2026-01-01T00:00:00+08:00").is_empty());
+        let off_history = vec![test_plan_mode_state_message(false)];
+        assert!(build_plan_mode_transition_messages("agent-1", &off_history, false, "2026-01-01T00:00:00+08:00").is_empty());
+        let empty_history: Vec<ChatMessage> = Vec::new();
+        assert!(build_plan_mode_transition_messages("agent-1", &empty_history, false, "2026-01-01T00:00:00+08:00").is_empty());
+    }
+
+    #[test]
+    fn plan_mode_transition_should_append_only_off_marker_when_disabled_after_enabled() {
+        let history = vec![test_plan_mode_state_message(true)];
+        let messages = build_plan_mode_transition_messages("agent-1", &history, false, "2026-01-01T00:00:00+08:00");
+        assert_eq!(messages.len(), 1);
+        assert_eq!(plan_mode_state_marker_enabled(&messages[0]), Some(false));
+        assert!(render_message_content_for_model(&messages[0]).contains("计划模式已关闭"));
+        assert!(render_message_content_for_model(&messages[0]).contains("不再适用"));
+    }
+
+    #[test]
+    fn plan_mode_transition_should_follow_nearest_marker_not_first() {
+        let history = vec![
+            test_plan_mode_state_message(true),
+            test_plan_mode_state_message(false),
+        ];
+        let messages = build_plan_mode_transition_messages("agent-1", &history, true, "2026-01-01T00:00:00+08:00");
+        assert_eq!(messages.len(), 1);
+        assert_eq!(
+            provider_meta_message_kind_text(&messages[0]).as_deref(),
+            Some(PLAN_MODE_STATE_MESSAGE_KIND)
+        );
+        assert_eq!(plan_mode_state_marker_enabled(&messages[0]), Some(true));
+    }
 
     #[test]
     fn user_abort_error_is_not_retryable() {

@@ -449,9 +449,12 @@ impl DispatchExec {
         let is_delegate_conversation = snapshot.prompt_conversation_before.conversation_kind.trim()
             == CONVERSATION_KIND_DELEGATE;
         let requested_plan_mode_enabled =
-            get_conversation_plan_mode_enabled(&self.state, &snapshot.prompt_conversation_before.id)
-                .unwrap_or(false);
-        let storage_conversation = if self.trigger_only {
+            get_conversation_plan_mode_enabled(
+                &self.state,
+                &snapshot.prompt_conversation_before.id,
+            )
+            .unwrap_or(false);
+        let mut storage_conversation = if self.trigger_only {
             snapshot.storage_conversation_before.clone()
         } else if !persist_user_message {
             snapshot.storage_conversation_before.clone()
@@ -680,6 +683,42 @@ impl DispatchExec {
         }
         let mut conversation = trim_conversation_for_prompt_request(&storage_conversation);
         conversation.agent_id = self.effective_agent_id.clone();
+        // 计划模式只看当前块最后一条状态标记与会话目标状态：不一致才追加内部消息。
+        let plan_mode_transition_messages = build_plan_mode_transition_messages(
+            &current_agent.id,
+            &conversation.messages,
+            requested_plan_mode_enabled,
+            &now_iso(),
+        );
+        if !plan_mode_transition_messages.is_empty() {
+            let insert_at = conversation
+                .messages
+                .iter()
+                .rposition(|message| {
+                    message.role.trim() == "user" && !is_internal_plan_mode_message(message)
+                })
+                .unwrap_or(conversation.messages.len());
+            conversation
+                .messages
+                .splice(insert_at..insert_at, plan_mode_transition_messages.clone());
+            if snapshot.is_runtime_conversation {
+                let mut updated = storage_conversation.clone();
+                updated.messages.extend(plan_mode_transition_messages);
+                delegate_runtime_thread_conversation_update(
+                    &self.state,
+                    snapshot.runtime_conversation_id.as_deref().unwrap_or_default(),
+                    updated,
+                )?;
+            } else {
+                conversation_service_v2()
+                    .append_messages(
+                        &self.state,
+                        &storage_conversation.id,
+                        &plan_mode_transition_messages,
+                    )
+                    .await?;
+            }
+        }
         let (mut latest_user_text, effective_images, effective_audios) = if self.trigger_only {
             (
                 conversation
@@ -782,17 +821,6 @@ impl DispatchExec {
             Some(&self.selected_api),
             Some(&self.resolved_api),
         )?;
-        if requested_plan_mode_enabled
-            && !conversation_latest_user_has_plan_mode_block(&conversation, &current_agent.id)
-        {
-            let plan_block = plan_mode_prompt_block().trim();
-            let existing_meta = prepared_prompt.latest_user_meta_text.trim();
-            prepared_prompt.latest_user_meta_text = if existing_meta.is_empty() {
-                plan_block.to_string()
-            } else {
-                format!("{plan_block}\n{existing_meta}")
-            };
-        }
         prepared_prompt.latest_user_meta_text = append_remote_im_reply_length_to_meta_text(
             &prepared_prompt.latest_user_meta_text,
             self.runtime_context.remote_im_reply_length_constraint,

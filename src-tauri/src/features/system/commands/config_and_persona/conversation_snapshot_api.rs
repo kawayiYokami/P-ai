@@ -82,6 +82,8 @@ struct UnarchivedConversationSummary {
     current_todos: Vec<ConversationTodoItem>,
     #[serde(default)]
     wheelchair_mode_enabled: bool,
+    #[serde(default)]
+    plan_mode_enabled: bool,
     /// 待用户处理的护航建议。只有用户点选项或直接发言才会清空，切换会话不清。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     wheelchair_suggestion: Option<WheelchairSuggestion>,
@@ -852,6 +854,7 @@ fn build_unarchived_conversation_summary_with_kanban(
         current_todo: conversation_current_todo_text_from_items(&runtime_todos),
         current_todos: runtime_todos,
         wheelchair_mode_enabled: get_conversation_wheelchair_mode_enabled(state, conversation_id).unwrap_or(false),
+        plan_mode_enabled: get_conversation_plan_mode_enabled(state, conversation_id).unwrap_or(false),
         wheelchair_suggestion: get_conversation_wheelchair_suggestion(state, conversation_id)
             .unwrap_or(None),
         auto_push_remote_contact_id: conversation_meta.auto_push_remote_contact_id.clone(),
@@ -1985,6 +1988,7 @@ mod conversation_snapshot_api_tests {
             current_todo: None,
             current_todos: Vec::new(),
             wheelchair_mode_enabled: false,
+            plan_mode_enabled: false,
             wheelchair_suggestion: None,
             detached_window_open: false,
             detached_window_label: None,
