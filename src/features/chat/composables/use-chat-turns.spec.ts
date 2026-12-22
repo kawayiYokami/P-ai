@@ -2,7 +2,7 @@ import { computed, shallowRef } from "vue";
 import { describe, expect, it } from "vitest";
 import type { ChatMessage } from "../../../types/app";
 import { useChatMessageBlocks } from "./use-chat-turns";
-import { blockRenderId, blockSelectionKey } from "./use-chat-virtual-list";
+import { blockRenderId } from "./use-chat-virtual-list";
 import {
   appendReasoningDeltaToStreamBlocks,
   appendTextDeltaToStreamBlocks,
@@ -79,9 +79,8 @@ describe("useChatMessageBlocks 按正文拆分气泡", () => {
     expect(visibleMessageBlocks.value[1]?.text).toBe("第二段正文");
     expect(visibleMessageBlocks.value[1]?.isStreaming).toBe(true);
 
-    // 同一聚合消息的所有气泡共享聚合消息选择键
-    expect(blockSelectionKey(visibleMessageBlocks.value[0]!)).toBe("stable-1");
-    expect(blockSelectionKey(visibleMessageBlocks.value[1]!)).toBe("stable-1");
+    // 同一聚合消息拆出的气泡各自持有独立 renderId，多选按气泡逐条处理
+    expect(blockRenderId(visibleMessageBlocks.value[0]!)).not.toBe(blockRenderId(visibleMessageBlocks.value[1]!));
 
     // 落盘后刷新重载（无 contentBlocks，仅 toolCall + parts）：气泡数、正文、活动归属与 renderId 完全一致
     allMessages.value = [{

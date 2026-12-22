@@ -2,7 +2,6 @@ import { computed, watch, type Ref } from "vue";
 import { writeTransportClipboardText } from "../../../services/tauri-api";
 import type { ChatMessageBlock, ConversationForwardTarget } from "../../../types/app";
 import { projectMessageForDisplay, stripToolcallMarkers } from "../../../utils/chat-message-semantics";
-import { blockSelectionKey } from "./use-chat-virtual-list";
 
 export interface UseChatSelectionOptions {
   chatRenderItems: Ref<{ renderId: string; block: ChatMessageBlock }[]>;
@@ -43,10 +42,7 @@ export function useChatSelection(options: UseChatSelectionOptions) {
   );
 
   const selectedMessageBlocks = computed(() =>
-    renderedMessageItems.value.filter((item) => (
-      selectedMessageRenderIdSet.value.has(blockSelectionKey(item.block))
-      || selectedMessageRenderIdSet.value.has(item.renderId)
-    )),
+    renderedMessageItems.value.filter((item) => selectedMessageRenderIdSet.value.has(item.renderId)),
   );
 
   function enterMessageSelectionMode(selectionKey: string) {
@@ -78,15 +74,11 @@ export function useChatSelection(options: UseChatSelectionOptions) {
   }
 
   function selectionPayload() {
-    // 同一聚合消息拆分出的多个气泡在多选、复制、分支、转发、分享时按聚合消息去重
+    // 每个渲染气泡是独立选择单位：同一聚合消息拆出的多段消息全部保留，不再按消息组去重
     const blocks: ChatMessageBlock[] = [];
-    const seenKeys = new Set<string>();
     const messageIds: string[] = [];
     for (const item of selectedMessageBlocks.value) {
       const block = item.block;
-      const dedupeKey = blockSelectionKey(block);
-      if (dedupeKey && seenKeys.has(dedupeKey)) continue;
-      if (dedupeKey) seenKeys.add(dedupeKey);
       blocks.push(block);
       const messageId = String(block.sourceMessageId || block.id || "").trim();
       if (messageId) messageIds.push(messageId);

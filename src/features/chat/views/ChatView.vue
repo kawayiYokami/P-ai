@@ -301,8 +301,8 @@
                       <div class="pai-elastic-item-shell">
                         <ChatMessageItem
                           :active-conversation-id="activeConversationId" :block="item.block"
-                          :selection-key="blockSelectionKey(item.block)" :selection-mode-enabled="messageSelectionModeEnabled"
-                          :selected="selectedMessageRenderIdSet.has(blockSelectionKey(item.block))"
+                          :selection-key="item.renderId" :selection-mode-enabled="messageSelectionModeEnabled"
+                          :selected="selectedMessageRenderIdSet.has(item.renderId)"
                           :chatting="chatting" :busy="conversationInteractionBusy" :frozen="frozen"
                           :user-alias="userAlias" :user-avatar-url="userAvatarUrl"
                           :persona-name-map="personaNameMap" :persona-avatar-url-map="personaAvatarUrlMap"
@@ -1458,7 +1458,7 @@ import { useIdeContext } from "../composables/use-ide-context";
 import { useDelegateStatus } from "../composables/use-delegate-status";
 import { useBackgroundShell } from "../composables/use-background-shell";
 import { useRemoteImContactDashboard } from "../composables/use-remote-im-contact-dashboard";
-import { blockSelectionKey, useChatVirtualList } from "../composables/use-chat-virtual-list";
+import { useChatVirtualList } from "../composables/use-chat-virtual-list";
 import { Virtualizer } from "virtua/vue";
 import { useChatPanes, PANE_WIDTH_LIMITS, type UseChatPanesOptions } from "../composables/use-chat-panes";
 import { useChatSelection } from "../composables/use-chat-selection";

@@ -84,6 +84,67 @@ describe("copy/share toolcall marker filtering", () => {
     expect(writeText).toHaveBeenCalledWith("[我]: 多选正文");
   });
 
+  it("keeps every split bubble from the same source message when sharing selection", () => {
+    const share = vi.fn();
+    const first = chatBlock({ id: "msg-1", sourceMessageId: "msg-1", text: "第一段", segmentIndex: 0 });
+    const second = chatBlock({ id: "msg-1", sourceMessageId: "msg-1", text: "第二段", segmentIndex: 1 });
+    const { emitSelectionAction } = useChatSelection({
+      chatRenderItems: ref([
+        { renderId: "stable-1", block: first },
+        { renderId: "stable-1::seg:1", block: second },
+      ]),
+      messageSelectionModeEnabled: ref(true),
+      selectedMessageRenderIds: ref(["stable-1", "stable-1::seg:1"]),
+      personaNameMap: {},
+      userAlias: "我",
+      t: (key) => key,
+      onEmit: {
+        selectionActionCopy: vi.fn(),
+        selectionActionCopyError: vi.fn(),
+        selectionActionBranch: vi.fn(),
+        selectionActionForward: vi.fn(),
+        selectionActionShare: share,
+      },
+    });
+
+    emitSelectionAction("share", "html");
+
+    expect(share).toHaveBeenCalledTimes(1);
+    expect(share.mock.calls[0]?.[0]).toMatchObject({
+      count: 2,
+      exportFormat: "html",
+      blocks: [first, second],
+    });
+  });
+
+  it("only includes the selected split bubble", () => {
+    const share = vi.fn();
+    const first = chatBlock({ id: "msg-1", sourceMessageId: "msg-1", text: "第一段", segmentIndex: 0 });
+    const second = chatBlock({ id: "msg-1", sourceMessageId: "msg-1", text: "第二段", segmentIndex: 1 });
+    const { emitSelectionAction } = useChatSelection({
+      chatRenderItems: ref([
+        { renderId: "stable-1", block: first },
+        { renderId: "stable-1::seg:1", block: second },
+      ]),
+      messageSelectionModeEnabled: ref(true),
+      selectedMessageRenderIds: ref(["stable-1::seg:1"]),
+      personaNameMap: {},
+      userAlias: "我",
+      t: (key) => key,
+      onEmit: {
+        selectionActionCopy: vi.fn(),
+        selectionActionCopyError: vi.fn(),
+        selectionActionBranch: vi.fn(),
+        selectionActionForward: vi.fn(),
+        selectionActionShare: share,
+      },
+    });
+
+    emitSelectionAction("share", "html");
+
+    expect(share.mock.calls[0]?.[0]).toMatchObject({ count: 1, blocks: [second] });
+  });
+
   it("filters toolcall markers from share entry text while keeping tool summaries", async () => {
     const entries = await prepareShareEntries({
       blocks: [

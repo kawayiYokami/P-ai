@@ -47,7 +47,7 @@ const { assistantBubbleBackgroundEnabled } = useChatMessageAppearance();
          pai-elastic-item-shell 的 container-type 是气泡缩进里 100cqw 的参照，
          少一层，缩进就跟着浏览器窗口宽度跑。 -->
     <section
-      class="pai-chat-surface overflow-hidden"
+      class="pai-chat-surface overflow-hidden border border-base-300"
       :data-bubble-background="assistantBubbleBackgroundEnabled ? 'on' : 'off'"
     >
       <div class="relative flex min-h-0 min-w-0 flex-col">

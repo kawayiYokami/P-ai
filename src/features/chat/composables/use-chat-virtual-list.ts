@@ -65,15 +65,6 @@ export function blockRenderId(block: ChatMessageBlock, ephemeralMap?: WeakMap<Ch
   return nextId;
 }
 
-/** 聚合消息级选择键：同一条聚合消息拆分出的多个气泡共享同一选择键。 */
-export function blockSelectionKey(block: ChatMessageBlock): string {
-  const stableRenderId = stableRenderIdFromBlock(block);
-  if (stableRenderId) return block.isExtraTextBlock ? `${stableRenderId}::extra` : stableRenderId;
-  const sourceMessageId = String(block.sourceMessageId || block.id || "").trim();
-  if (sourceMessageId) return block.isExtraTextBlock ? `${sourceMessageId}::extra` : sourceMessageId;
-  return blockRenderId(block);
-}
-
 // ==================== 高度估算 ====================
 
 export function estimateChatRenderItemHeight(item: ChatRenderItem): number {
@@ -111,8 +102,7 @@ export function useChatVirtualList(options: UseChatVirtualListOptions) {
   });
 
   function messageMemoKey(block: ChatMessageBlock, renderId: string, blockIndex: number, compactWithPrevious = false) {
-    const selectionKey = blockSelectionKey(block);
-    const selected = selectedMessageRenderIdSet.value.has(selectionKey) || selectedMessageRenderIdSet.value.has(renderId);
+    const selected = selectedMessageRenderIdSet.value.has(renderId);
     const canRegenerate = canRegenerateBlock(block, blockIndex);
     const canConfirm = canConfirmPlan(block);
     const requiresInteractionState = canRegenerate || canConfirm;
