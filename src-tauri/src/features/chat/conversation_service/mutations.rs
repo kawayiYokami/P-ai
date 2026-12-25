@@ -680,7 +680,6 @@ struct ChatStoreRewindState {
     remaining_last_message_at: Option<String>,
     remaining_last_user_at: Option<String>,
     remaining_last_assistant_at: Option<String>,
-    remaining_todos: Vec<ConversationTodoItem>,
     remaining_body_message_count: usize,
     remaining_body_text_length: usize,
     remaining_has_context_compaction_message: bool,
@@ -691,7 +690,6 @@ struct ChatStoreRewindState {
 fn read_chat_store_rewind_state_meta_view(
     _state: &AppState,
     store_paths: &message_store::MessageStorePaths,
-    conversation_meta: &ConversationMetaView,
     message_id: &str,
 ) -> Result<ChatStoreRewindState, String> {
     let rewind_slice = message_store::chat_store_read_rewind_slice(store_paths, message_id)?
@@ -700,7 +698,6 @@ fn read_chat_store_rewind_state_meta_view(
     let mut remaining_last_message_at = None::<String>;
     let mut remaining_last_user_at = None::<String>;
     let mut remaining_last_assistant_at = None::<String>;
-    let mut remaining_todos_collector = TodoHistoryCollector::default();
     let mut remaining_body_message_count = 0usize;
     let mut remaining_body_text_length = 0usize;
     let mut remaining_has_context_compaction_message = false;
@@ -746,9 +743,6 @@ fn read_chat_store_rewind_state_meta_view(
                 && message.role.trim().eq_ignore_ascii_case("assistant")
             {
                 remaining_last_assistant_at = Some(message.created_at.clone());
-            }
-            if !remaining_todos_collector.is_resolved() {
-                remaining_todos_collector.feed_message_reversed(message)?;
             }
             if !remaining_has_context_compaction_message
                 && is_context_compaction_message(message, message.role.trim())
@@ -801,9 +795,6 @@ fn read_chat_store_rewind_state_meta_view(
     }
 
     preview_messages_latest_first.reverse();
-    let remaining_todos = remaining_todos_collector
-        .finish()?
-        .unwrap_or_else(|| conversation_meta.current_todos.clone());
 
     Ok(ChatStoreRewindState {
         keep_count: rewind_slice.keep_count,
@@ -813,7 +804,6 @@ fn read_chat_store_rewind_state_meta_view(
         remaining_last_message_at,
         remaining_last_user_at,
         remaining_last_assistant_at,
-        remaining_todos,
         remaining_body_message_count,
         remaining_body_text_length,
         remaining_has_context_compaction_message,

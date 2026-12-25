@@ -2127,22 +2127,12 @@ async fn create_conversation_branch_from_message_internal(
             undo_apply_patch: false,
         };
         let rewind_started_at = std::time::Instant::now();
-        let rewind_result = conversation_service_v2().rewind_conversation(
+        let _ = conversation_service_v2().rewind_conversation(
             state,
             &rewind_input,
             &rewind_anchor_message_id,
             &rewind_started_at,
         )?;
-        if rewind_result.removed_count > 0 {
-            emit_conversation_todos_updated_payload(
-                state,
-                &ConversationTodosUpdatedPayload {
-                    conversation_id: conversation_id.clone(),
-                    current_todo: rewind_result.current_todo,
-                    current_todos: rewind_result.current_todos,
-                },
-            );
-        }
     }
     let _ = emit_unarchived_conversation_overview_item_updated_from_state(
         state,
@@ -4245,115 +4235,6 @@ fn validate_rewind_input(
     Ok(message_id)
 }
 
-#[cfg(test)]
-fn persist_rewind_conversation_state(
-    conversation: &mut Conversation,
-    remove_from: usize,
-) -> Result<(usize, usize, Option<String>, Vec<ConversationTodoItem>), String> {
-    let removed_count = conversation.messages.len().saturating_sub(remove_from);
-    conversation.messages.truncate(remove_from);
-    restore_conversation_todos_after_rewind(conversation)?;
-    conversation.updated_at = now_iso();
-    conversation.last_user_at = conversation
-        .messages
-        .iter()
-        .rev()
-        .find(|m| m.role == "user")
-        .map(|m| m.created_at.clone());
-    conversation.last_assistant_at = conversation
-        .messages
-        .iter()
-        .rev()
-        .find(|m| m.role == "assistant")
-        .map(|m| m.created_at.clone());
-    Ok((
-        removed_count,
-        remove_from,
-        conversation_current_todo_text(conversation),
-        conversation.current_todos.clone(),
-    ))
-}
-
-#[derive(Default)]
-struct TodoHistoryCollector {
-    trailing_incremental_reversed: Vec<TodoWriteRequest>,
-    resolved_base: Option<Vec<ConversationTodoItem>>,
-}
-
-impl TodoHistoryCollector {
-    fn is_resolved(&self) -> bool {
-        self.resolved_base.is_some()
-    }
-
-    fn feed_message_reversed(&mut self, message: &ChatMessage) -> Result<bool, String> {
-        if self.is_resolved() {
-            return Ok(true);
-        }
-        for event in normalize_message_tool_history_events(message, MessageToolHistoryView::Display)
-            .into_iter()
-            .rev()
-        {
-            if event.role != "assistant" {
-                continue;
-            }
-            for call in event.tool_calls.into_iter().rev() {
-                let Some(tool_name) = call.tool_name.as_deref().map(str::trim) else {
-                    continue;
-                };
-                if tool_name == WRAP_UP_TOOL_NAME {
-                    self.resolved_base = Some(Vec::new());
-                    return Ok(true);
-                }
-                if !matches!(tool_name, "update_todo" | "todo") {
-                    continue;
-                }
-                let raw_arguments = match &call.raw_arguments {
-                    Value::String(text) => text.clone(),
-                    other => other.to_string(),
-                };
-                let request = serde_json::from_str::<TodoWriteRequest>(&raw_arguments)
-                    .map_err(|err| format!("todo 参数不是合法 JSON：{err}"))?;
-                if request.todos.is_some() {
-                    let (base, _) = todo_apply_write_request(&[], &request)?;
-                    self.resolved_base = Some(base);
-                    return Ok(true);
-                }
-                self.trailing_incremental_reversed.push(request);
-            }
-        }
-        Ok(false)
-    }
-
-    fn finish(self) -> Result<Option<Vec<ConversationTodoItem>>, String> {
-        let Some(mut state) = self.resolved_base else {
-            return Ok(None);
-        };
-        for req in self.trailing_incremental_reversed.into_iter().rev() {
-            if let Ok((next, _)) = todo_apply_write_request(&state, &req) {
-                state = next;
-            }
-        }
-        let stored = if todo_items_all_completed(&state) {
-            Vec::new()
-        } else {
-            state
-        };
-        Ok(Some(stored))
-    }
-}
-
-#[cfg(test)]
-fn restore_conversation_todos_after_rewind(conversation: &mut Conversation) -> Result<(), String> {
-    let mut collector = TodoHistoryCollector::default();
-    for message in conversation.messages.iter().rev() {
-        if collector.feed_message_reversed(message)? {
-            break;
-        }
-    }
-    conversation.current_todos = collector.finish()?.unwrap_or_default();
-    Ok(())
-}
-
 #[tauri::command]
 async fn preview_rewind_conversation_from_message(
     input: RewindConversationInput,
@@ -4676,34 +4557,6 @@ mod unarchived_conversations_tests {
         message
     }
 
-    fn build_test_todo_tool_message(
-        id: &str,
-        todos: serde_json::Value,
-        tool_result: &str,
-    ) -> ChatMessage {
-        let mut message = build_test_message(id, "");
-        message.tool_call = Some(vec![
-            serde_json::json!({
-                "role": "assistant",
-                "content": "",
-                "tool_calls": [{
-                    "id": format!("call_{id}"),
-                    "type": "function",
-                    "function": {
-                        "name": "todo",
-                        "arguments": serde_json::json!({ "todos": todos }),
-                    }
-                }]
-            }),
-            serde_json::json!({
-                "role": "tool",
-                "tool_call_id": format!("call_{id}"),
-                "content": tool_result,
-            }),
-        ]);
-        message
-    }
-
     #[test]
     fn conversation_delegate_token_count_should_sum_latest_usage_per_compaction_segment() {
         let messages = vec![
@@ -4779,91 +4632,6 @@ mod unarchived_conversations_tests {
         assert_eq!(stats.request_count, 3);
         assert_eq!(stats.tool_call_count, 2);
         assert_eq!(stats.last_tool_name, "apply_patch");
-    }
-
-    #[test]
-    fn persist_rewind_conversation_state_should_restore_previous_todos_from_remaining_messages() {
-        let mut conversation = build_test_conversation();
-        conversation.messages = vec![
-            ChatMessage {
-                id: "user-1".to_string(),
-                role: "user".to_string(),
-                created_at: "2026-04-18T10:00:00Z".to_string(),
-                speaker_agent_id: None,
-                parts: vec![MessagePart::Text {
-                    text: "先做任务".to_string(),
-                reasoning_content: None,
-            }],
-                extra_text_blocks: Vec::new(),
-                provider_meta: None,
-                tool_call: None,
-                mcp_call: None,
-                meme_annotations: None,
-            },
-            build_test_todo_tool_message(
-                "assistant-1",
-                serde_json::json!([
-                    { "content": "第一步", "status": "completed" },
-                    { "content": "第二步", "status": "in_progress" }
-                ]),
-                "## Current Todo List\n\n✓ 第一步\n→ 第二步",
-            ),
-            ChatMessage {
-                id: "user-2".to_string(),
-                role: "user".to_string(),
-                created_at: "2026-04-18T10:02:00Z".to_string(),
-                speaker_agent_id: None,
-                parts: vec![MessagePart::Text {
-                    text: "再做一轮".to_string(),
-                reasoning_content: None,
-            }],
-                extra_text_blocks: Vec::new(),
-                provider_meta: None,
-                tool_call: None,
-                mcp_call: None,
-                meme_annotations: None,
-            },
-            build_test_todo_tool_message(
-                "assistant-2",
-                serde_json::json!([{ "content": "新步骤", "status": "in_progress" }]),
-                "## Current Todo List\n\n→ 新步骤",
-            ),
-        ];
-        conversation.current_todos = vec![ConversationTodoItem {
-            content: "新步骤".to_string(),
-            status: "in_progress".to_string(),
-        }];
-
-        let (removed_count, remaining_count, current_todo, current_todos) =
-            persist_rewind_conversation_state(&mut conversation, 2).expect("rewind state");
-
-        assert_eq!(removed_count, 2);
-        assert_eq!(remaining_count, 2);
-        assert_eq!(current_todo.as_deref(), Some("第二步"));
-        assert_eq!(current_todos.len(), 2);
-        assert_eq!(conversation.current_todos.len(), 2);
-        assert_eq!(conversation.current_todos[0].content, "第一步");
-        assert_eq!(conversation.current_todos[0].status, "completed");
-        assert_eq!(conversation.current_todos[1].content, "第二步");
-        assert_eq!(conversation.current_todos[1].status, "in_progress");
-    }
-
-    #[test]
-    fn persist_rewind_conversation_state_should_clear_todos_when_no_history_found() {
-        let mut conversation = build_test_conversation();
-        conversation.current_todos = vec![ConversationTodoItem {
-            content: "残留步骤".to_string(),
-            status: "in_progress".to_string(),
-        }];
-
-        let (removed_count, remaining_count, current_todo, current_todos) =
-            persist_rewind_conversation_state(&mut conversation, 1).expect("rewind state");
-
-        assert_eq!(removed_count, 1);
-        assert_eq!(remaining_count, 1);
-        assert_eq!(current_todo, None);
-        assert!(current_todos.is_empty());
-        assert!(conversation.current_todos.is_empty());
     }
 
     #[test]

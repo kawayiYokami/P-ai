@@ -1136,7 +1136,6 @@ impl ConversationShardMeta {
     pub(super) fn apply_truncated_rewind_state(
         &mut self,
         keep_count: usize,
-        current_todos: Vec<ConversationTodoItem>,
         updated_at: String,
         last_user_at: Option<String>,
         last_assistant_at: Option<String>,
@@ -1149,7 +1148,8 @@ impl ConversationShardMeta {
         latest_summary_title: Option<String>,
         preview_messages: Vec<ConversationShardPreviewMessage>,
     ) {
-        self.current_todos = current_todos;
+        // 撤回裁掉后段消息时清单不按历史重建：直接清空，与运行时待办的清空口径一致。
+        self.current_todos = Vec::new();
         self.updated_at = updated_at;
         self.last_user_at = last_user_at;
         self.last_assistant_at = last_assistant_at;

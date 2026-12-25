@@ -102,8 +102,6 @@ struct RewindConversationMutationResult {
     conversation_id: String,
     removed_count: usize,
     remaining_count: usize,
-    current_todo: Option<String>,
-    current_todos: Vec<ConversationTodoItem>,
     recalled_user_message: Option<ChatMessage>,
     git_snapshot: Option<git_ghost_snapshot::UserMessageGitGhostSnapshotRecord>,
 }

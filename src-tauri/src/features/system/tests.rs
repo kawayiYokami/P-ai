@@ -928,6 +928,69 @@
     }
 
     #[test]
+    fn rewind_conversation_should_not_replay_todo_tool_history() {
+        let state = test_chat_runtime_state();
+        let conversation_id = "conv-rewind-todo-history".to_string();
+        let now = now_iso();
+        let mut mixed_call_message = test_text_message("assistant", "", "2026-04-16T00:00:02Z");
+        mixed_call_message.id = "msg-2".to_string();
+        mixed_call_message.tool_call = Some(vec![serde_json::json!({
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [{
+                "id": "call-mixed",
+                "type": "function",
+                "function": {
+                    "name": "update_todo",
+                    "arguments": "{\"todos\":[{\"content\":\"重排\",\"status\":\"in_progress\"}],\"advance\":true}"
+                }
+            }]
+        })]);
+        let mut first_message = test_text_message("user", "先做一步", "2026-04-16T00:00:01Z");
+        first_message.id = "msg-1".to_string();
+        let mut target_message = test_text_message("user", "重来", "2026-04-16T00:00:03Z");
+        target_message.id = "msg-3".to_string();
+        let mut tail_message = test_text_message("assistant", "收到", "2026-04-16T00:00:04Z");
+        tail_message.id = "msg-4".to_string();
+
+        let mut conversation = test_active_conversation_with_messages(
+            vec![first_message, mixed_call_message, target_message, tail_message],
+            Some(now),
+        );
+        conversation.id = conversation_id.clone();
+        conversation.current_todos = vec![ConversationTodoItem {
+            content: "旧步骤".to_string(),
+            status: "in_progress".to_string(),
+        }];
+        let mut data = AppData::default();
+        data.conversations.push(conversation);
+        state_write_app_data_cached(&state, &data).expect("write app data");
+
+        let result = conversation_service_v2()
+            .rewind_conversation_from_message(
+                &state,
+                &RewindConversationInput {
+                    session: SessionSelector {
+                        api_config_id: None,
+                        agent_id: DEFAULT_AGENT_ID.to_string(),
+                        conversation_id: Some(conversation_id.clone()),
+                    },
+                    message_id: "msg-3".to_string(),
+                    undo_apply_patch: false,
+                },
+                "msg-3",
+                &std::time::Instant::now(),
+            )
+            .expect("历史里的坏 update_todo 调用不应阻塞撤回");
+
+        assert_eq!(result.removed_count, 2);
+        let meta = conversation_service_v2()
+            .get_conversation_meta(&state, &conversation_id)
+            .expect("read meta after rewind");
+        assert!(meta.current_todos.is_empty(), "撤回后遗留待办应清空");
+    }
+
+    #[test]
     fn build_compaction_message_should_not_include_todo_snapshot_or_user_profile_section() {
         let message = build_compaction_message(
             "这里是压缩摘要",

@@ -211,7 +211,7 @@ impl ConversationServiceV2 {
                 let store_paths = message_store::message_store_paths(&state.data_path, &conversation_id)?;
                 ensure_chat_store_conversation_readable(state, &conversation_id, &store_paths)?;
                 let rewind_state =
-                    read_chat_store_rewind_state_meta_view(state, &store_paths, &conversation_meta, message_id)?;
+                    read_chat_store_rewind_state_meta_view(state, &store_paths, message_id)?;
                 if is_context_compaction_message(
                     &rewind_state.recalled_user_message,
                     rewind_state.recalled_user_message.role.trim(),
@@ -242,7 +242,6 @@ impl ConversationServiceV2 {
                     |cached| {
                         cached.apply_truncated_rewind_state(
                             rewind_state.keep_count,
-                            rewind_state.remaining_todos.clone(),
                             updated_at.clone(),
                             rewind_state.remaining_last_user_at.clone(),
                             rewind_state.remaining_last_assistant_at.clone(),
@@ -262,7 +261,6 @@ impl ConversationServiceV2 {
                 let metadata_conversation =
                     self.build_conversation_snapshot_from_meta(&updated_meta, Vec::new());
                 state_upsert_chat_index_conversation_cached(state, &metadata_conversation)?;
-                let current_todo = conversation_current_todo_text_from_items(&rewind_state.remaining_todos);
                 message_store::chat_store_truncate_messages_from_meta(
                     &store_paths,
                     &updated_meta,
@@ -290,8 +288,6 @@ impl ConversationServiceV2 {
                     conversation_id,
                     removed_count: rewind_state.removed_messages.len(),
                     remaining_count: rewind_state.keep_count,
-                    current_todo,
-                    current_todos: rewind_state.remaining_todos,
                     recalled_user_message: Some(rewind_state.recalled_user_message),
                     git_snapshot,
                 })
