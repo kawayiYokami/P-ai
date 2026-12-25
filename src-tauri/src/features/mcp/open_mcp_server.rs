@@ -280,7 +280,7 @@ fn open_mcp_builtin_config_allows(
     tool_name: &str,
 ) -> bool {
     match tool_name {
-        "operate" => app_config.desktop_operate_enabled,
+        "operate" | "windows" => app_config.desktop_operate_enabled,
         "image_generate" | "image_edit" => app_config
             .image_generation_model_id
             .as_deref()
@@ -829,6 +829,7 @@ mod open_mcp_tests {
             CachedRuntimeToolSchema::builtin(definition("READ")),
             CachedRuntimeToolSchema::builtin(definition("code_execution")),
             CachedRuntimeToolSchema::builtin(definition("operate")),
+            CachedRuntimeToolSchema::builtin(definition("windows")),
             CachedRuntimeToolSchema::builtin(definition("read_media")),
             CachedRuntimeToolSchema::builtin(definition("image_generate")),
             CachedRuntimeToolSchema::mcp("srv", "Srv", "remote_tool", None, definition("mcp_remote")),
@@ -853,6 +854,7 @@ mod open_mcp_tests {
         selected.enable_image = true;
         let gated = vec![
             CachedRuntimeToolSchema::builtin(definition("operate")),
+            CachedRuntimeToolSchema::builtin(definition("windows")),
             CachedRuntimeToolSchema::builtin(definition("read_media")),
             CachedRuntimeToolSchema::builtin(definition("image_generate")),
             CachedRuntimeToolSchema::builtin(definition("image_edit")),
@@ -866,6 +868,7 @@ mod open_mcp_tests {
             names,
             vec![
                 "operate".to_string(),
+                "windows".to_string(),
                 "read_media".to_string(),
                 "image_generate".to_string(),
                 "image_edit".to_string(),

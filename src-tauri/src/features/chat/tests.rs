@@ -18748,6 +18748,34 @@
         .is_err());
     }
 
+    #[test]
+    fn discoverable_tools_should_gate_windows_with_desktop_operate_switch() {
+        let state = test_chat_runtime_state();
+        let mut enabled_config = AppConfig::default();
+        enabled_config.desktop_operate_enabled = true;
+        state_write_config_cached(&state, &enabled_config).expect("write config");
+        refresh_global_tool_schema_cache(&state);
+        let enabled_names: Vec<String> =
+            discoverable_runtime_tools_for_session(&state, "agent::conv-gate")
+                .into_iter()
+                .map(|tool| tool.definition.name)
+                .collect();
+        assert!(enabled_names.iter().any(|name| name == "operate"));
+        assert!(enabled_names.iter().any(|name| name == "windows"));
+
+        let mut disabled_config = AppConfig::default();
+        disabled_config.desktop_operate_enabled = false;
+        state_write_config_cached(&state, &disabled_config).expect("write config");
+        refresh_global_tool_schema_cache(&state);
+        let disabled_names: Vec<String> =
+            discoverable_runtime_tools_for_session(&state, "agent::conv-gate")
+                .into_iter()
+                .map(|tool| tool.definition.name)
+                .collect();
+        assert!(!disabled_names.iter().any(|name| name == "operate"));
+        assert!(!disabled_names.iter().any(|name| name == "windows"));
+    }
+
     fn team_assembly(state: &AppState, session_id: &str) -> RuntimeToolAssembly {
         let mut selected_api = ApiConfig::default();
         selected_api.id = "api-team-assembly".to_string();

@@ -1014,13 +1014,16 @@ fn discoverable_runtime_tools_for_session(
             .iter()
             .any(|name| tool.definition.name.trim().eq_ignore_ascii_case(name))
     });
-    // 电脑使用总开关：关闭时不提供 operate 工具（模型看不到、调不了）
+    // 电脑使用总开关：关闭时不提供 operate / windows 工具（模型看不到、调不了）
     let desktop_operate_enabled = state_read_config_cached(state)
         .map(|config| config.desktop_operate_enabled)
         .unwrap_or(true);
     if !desktop_operate_enabled {
-        discoverable_tools.retain(|tool| tool.definition.name != OPERATE_TOOL_NAME);
-        runtime_log_info("[工具] 电脑使用已关闭，operate 工具不挂载".to_string());
+        discoverable_tools.retain(|tool| {
+            tool.definition.name != OPERATE_TOOL_NAME
+                && tool.definition.name != WINDOWS_TOOL_NAME
+        });
+        runtime_log_info("[工具] 电脑使用已关闭，operate 与 windows 工具不挂载".to_string());
     }
     // MCP 按需加载：默认全折叠，只挂本会话已点名的临时名单。
     // 内置常驻不动；目录走 system 常驻，参数下轮尾部追加，按拿取顺序排。
@@ -1477,7 +1480,7 @@ fn build_builtin_runtime_tool_instance(
             model_supports_image: selected_api.enable_image,
             session_id: tool_session_id.to_string(),
         }),
-        "windows" => Box::new(BuiltinWindowsTool {}),
+        "windows" => Box::new(BuiltinWindowsTool { app_state: state.clone() }),
         "read" => Box::new(BuiltinReadFileTool {
             app_state: state.clone(),
             session_id: tool_session_id.to_string(),
@@ -2162,7 +2165,9 @@ struct BuiltinOperateTool {
 }
 
 #[derive(Debug, Clone)]
-struct BuiltinWindowsTool {}
+struct BuiltinWindowsTool {
+    app_state: AppState,
+}
 
 const ADVISE_TOOL_NAME: &str = "advise";
 
@@ -2347,12 +2352,22 @@ impl RuntimeValueTool for BuiltinWindowsTool {
     }
 
     fn call_typed(&self, args: Self::Args) -> RuntimeToolValueFuture<'_, Self::Error> {
+        let app_state = self.app_state.clone();
         let args_value = serde_json::to_value(&args).unwrap_or(Value::Null);
         runtime_log_debug(format!(
             "[工具] 内置工具执行开始 工具=windows 参数={}",
             debug_value_snippet(&args_value, 240)
         ));
         Box::pin(async move {
+            // 电脑使用总开关兜底：装配后开关被关闭时，执行前再拦一次
+            let windows_enabled = state_read_config_cached(&app_state)
+                .map(|config| config.desktop_operate_enabled)
+                .unwrap_or(true);
+            if !windows_enabled {
+                let err = ToolInvokeError::from("电脑使用已关闭，无法使用窗口管理".to_string());
+                runtime_log_info(format!("[工具] windows 被电脑使用总开关拦截 错误={err}"));
+                return Err(err);
+            }
             // windows 工具是同步阻塞调用（EnumWindows/UIA 遍历可能数百 ms），
             // 放到阻塞线程池执行，避免占用 Tokio 工作线程（与 operate 控件树扫描一致）。
             let result = tokio::task::spawn_blocking(move || run_windows_tool(args))
