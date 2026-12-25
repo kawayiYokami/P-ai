@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-21T06:50:24.185Z",
-  "latestVersion": "v1.1.9",
+  "generatedAt": "2026-12-25T04:53:26.776Z",
+  "latestVersion": "v1.1.10",
   "releases": [
+    {
+      "version": "v1.1.10",
+      "path": "docs/changelog/releases/v1.1.10.md",
+      "summary": "会话撤回不会因为历史里出现过被拒的待办更新而失败，点撤回可以正常完成。"
+    },
     {
       "version": "v1.1.9",
       "path": "docs/changelog/releases/v1.1.9.md",
