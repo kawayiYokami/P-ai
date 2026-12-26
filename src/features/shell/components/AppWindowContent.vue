@@ -279,7 +279,7 @@
         @stop-goal-task="stopGoalTask"
         @timer-saved="setStatus(props.t('config.timer.saved'))"
         @refresh-tool-review-message="onRefreshToolReviewMessage"
-        @switch-conversation="onSwitchConversation"
+        @switch-conversation="handleConversationSwitch"
         @rename-conversation="onRenameConversation"
         @archive-conversation="onArchiveConversation"
         @export-conversation="exportConversationShare"
@@ -509,6 +509,7 @@ import { FileReaderMissingFileError } from "../../file-reader/file-reader-errors
 import MemoryDialog from "../../memory/components/dialogs/MemoryDialog.vue";
 import TeamManagementDialog, { type TeamManageMember } from "../../chat/components/dialogs/TeamManagementDialog.vue";
 import { isTeamMemberFinished } from "../../chat/components/team-member-tile";
+import { createConversationSearchNavigation, type ConversationSearchNavigationTarget } from "../../chat/composables/use-conversation-search";
 import {
   orderTeamMemberTabsForDisplay,
   resolveSideConversationPanel,
@@ -843,7 +844,7 @@ const props = defineProps<{
   saveGoalTask: (payload: { durationHours: number; goal: string; why: string; todo: string }) => void;
   stopGoalTask: () => void;
   onRefreshToolReviewMessage: (payload: { conversationId: string; messageId: string }) => void;
-  onSwitchConversation: (payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }) => void;
+  onSwitchConversation: (payload: ConversationSearchNavigationTarget) => Promise<void> | void;
   onRenameConversation: (payload: { conversationId: string; title: string }) => void;
   onArchiveConversation: (conversationId: string) => void;
   onDeleteConversation: (conversationId: string) => void;
@@ -1313,6 +1314,25 @@ function closeSideChatTabsToRight(conversationId: string) {
 
 function closeOtherSideChatTabs(conversationId: string) {
   return closeScopedSideChatTabs(conversationId, "others");
+}
+
+const navigateConversationSearch = createConversationSearchNavigation({
+  switchConversation: (target) => props.onSwitchConversation(target),
+  currentConversationId: () => props.currentChatConversationId,
+  sideConversations: () => props.sideConversations || [],
+  selectSideConversation: (id) => props.selectSideChatConversation?.(id),
+  updatePanelMode: (panel) => props.updateChatRightPanelMode(panel),
+});
+
+async function handleConversationSwitch(target: ConversationSearchNavigationTarget) {
+  try {
+    const outcome = await navigateConversationSearch(target);
+    if (outcome === "missing") {
+      showChatNotice(props.t("chat.conversationSearchPanel.conversationMissing"), "error");
+    }
+  } catch (error) {
+    showChatNotice(String(error), "error");
+  }
 }
 
 function showChatNotice(text: string, tone: "default" | "error" | "info" = "info") {

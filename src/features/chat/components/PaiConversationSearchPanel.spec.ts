@@ -168,7 +168,7 @@ describe("PaiConversationSearchPanel", () => {
     expect(titles()).toHaveLength(60);
     expect(titles()[0]).toBe("会话-59");
     clickButton("会话-59");
-    expect(select).toHaveBeenCalledExactlyOnceWith("id-会话-59");
+    expect(select).toHaveBeenCalledExactlyOnceWith({ conversationId: "id-会话-59", parentConversationId: undefined, conversationKind: undefined });
     conversations.value = [conversation("新会话", "2026-02-01T00:00:00Z")];
     await settle();
     expect(titles()).toEqual(["新会话"]);
@@ -261,7 +261,7 @@ describe("PaiConversationSearchPanel", () => {
     expect(titles()).toEqual(expected);
     expect(hits.map((hit) => hit.conversationTitle)).toEqual(["Cedar", "Alpha", "Birch", "Delta"]);
     clickButton(expected[0]);
-    expect(select).toHaveBeenCalledExactlyOnceWith(`id-${expected[0]}`);
+    expect(select).toHaveBeenCalledExactlyOnceWith({ conversationId: `id-${expected[0]}`, parentConversationId: undefined, conversationKind: undefined });
     await inputQuery("");
     expect(titles()).toEqual(expected);
     expect(invokeMock).toHaveBeenCalledOnce();
@@ -279,6 +279,19 @@ describe("PaiConversationSearchPanel", () => {
     expect(titles()).toEqual(["项目10", "项目2"]);
     await selectSort("按智能体");
     expect(titles()).toEqual(["项目10", "项目2"]);
+  });
+
+  it("内容命中的子会话选择保留父 id 与侧会话类型", async () => {
+    invokeMock.mockResolvedValue({ hits: [{ conversationId: "discussion", parentConversationId: "parent", conversationKind: "side_chat", conversationTitle: "讨论命中", createdAt: "2026-01-03T00:00:00Z", snippet: "关键词" }] });
+    const { select } = mountPanel([conversation("parent", "2026-01-02T00:00:00Z")]);
+    await settle();
+    clickButton("搜内容");
+    await settle();
+    await inputQuery("关键词");
+    clickButton("搜索");
+    await settle();
+    clickButton("讨论命中");
+    expect(select).toHaveBeenCalledExactlyOnceWith({ conversationId: "discussion", parentConversationId: "parent", conversationKind: "side_chat" });
   });
 
   it("重新打开默认回到标题模式，内容模式空命中不列出全部会话", async () => {

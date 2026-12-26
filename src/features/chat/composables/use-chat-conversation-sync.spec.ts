@@ -21,6 +21,27 @@ function overviewItem(conversationId: string, lastMessageAt: string, unreadCount
 }
 
 describe("applyConversationOverviewItemUpdated", () => {
+  it("自动化数量变化时原位更新，即使会话时间与消息均未改变", () => {
+    const bindings = createBindings();
+    const original = { ...overviewItem("a", "2026-08-09T12:00:00"), automationCount: 1 };
+    bindings.unarchivedConversations.value = [original];
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+    applyConversationOverviewItemUpdated({ conversation: { ...original, automationCount: 3 } });
+    expect(bindings.unarchivedConversations.value[0].automationCount).toBe(3);
+    applyConversationOverviewItemUpdated({ conversation: { ...original, automationCount: 0 } });
+    expect(bindings.unarchivedConversations.value[0].automationCount).toBe(0);
+  });
+
+  it("远程会话收到概览更新时保留联系人信息并同步自动化数量", () => {
+    const bindings = {
+      ...createBindings(),
+      remoteImContactConversations: { value: [{ conversationId: "remote", contactId: "contact", automationCount: 1, title: "联系人" }] },
+    };
+    const { applyConversationOverviewItemUpdated } = useChatConversationSync(bindings);
+    applyConversationOverviewItemUpdated({ conversation: { ...overviewItem("remote", "2026-08-09T12:00:00"), conversationKind: "remote_im_contact", automationCount: 2 } });
+    expect(bindings.remoteImContactConversations.value[0]).toEqual({ conversationId: "remote", contactId: "contact", automationCount: 2, title: "联系人" });
+    expect(bindings.unarchivedConversations.value).toEqual([]);
+  });
   it("排序键未变化时原位替换目标项，不重排整个列表", () => {
     const bindings = createBindings();
     // 故意乱序：B 比 A 新，但数组里 B 在前（若发生重排，A 会被排到前面）

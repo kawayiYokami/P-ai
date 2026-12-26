@@ -44,10 +44,15 @@
     >
       <Transition :name="conversationTabTransitionName" mode="out-in" @after-enter="handleConversationTabTransitionSettled">
         <div :key="activeConversationTab" class="conversation-tab-panel">
-          <ChatTimerSidebarPanel
+          <PaiTimerSidebarPanel
             v-if="activeConversationTab === 'timer'"
             :conversation-items="items"
-            @edit-timer="requestTimerEdit"
+            :active-conversation-id="activeConversationId"
+            :grouping="conversationGrouping"
+            :persona-name-map="personaNameMap"
+            :persona-avatar-url-map="personaAvatarUrlMap"
+            :section-orders="conversationSectionOrders"
+            @select="emit('select', $event)"
             @layout-change="scheduleConversationListScrollbarUpdate"
           />
           <template v-else>
@@ -212,11 +217,11 @@
                       v-if="recentHiddenCount > 0"
                       type="button"
                       class="group flex h-7.5 items-center gap-1.5 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
-                      :title="t('chat.expandRecentConversations', { count: recentLoadMoreStep })"
+                      :title="t('chat.expandRecentConversations')"
                       @click.stop="loadMoreRecentConversations"
                     >
                       <AppIcon name="chevron-down" class="h-3.5 w-3.5 shrink-0" />
-                      <span>{{ t("chat.expandRecentConversations", { count: recentLoadMoreStep }) }}</span>
+                      <span>{{ t("chat.expandRecentConversations") }}</span>
                     </button>
                     <button
                       v-if="recentExpandedCount > 0"
@@ -660,7 +665,6 @@ import PaiConversationGroupingMenu from "./PaiConversationGroupingMenu.vue";
 import CollapsibleGroup from "./CollapsibleGroup.vue";
 import ChatConversationItem from "./ChatConversationItem.vue";
 import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem } from "../../../types/app";
-import type { TimerEntry } from "../utils/timer-entry";
 import { invokeTauri } from "../../../services/tauri-api";
 import { usePipelineStatus } from "../../shell/composables/use-pipeline-status";
 import { useAppTheme } from "../../shell/composables/use-app-theme";
@@ -698,7 +702,7 @@ import {
 import { conversationNeedsRecentAttention } from "../utils/conversation-item-display";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
-import ChatTimerSidebarPanel from "./ChatTimerSidebarPanel.vue";
+import PaiTimerSidebarPanel from "./PaiTimerSidebarPanel.vue";
 import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 
 type DisplayConversationSection = ConversationSection & {
@@ -761,7 +765,6 @@ const emit = defineEmits<{
   (e: "branchConversation", conversationId: string): void;
   (e: "deleteConversation", conversationId: string): void;
   (e: "update:activeTab", value: ConversationSidebarTab): void;
-  (e: "editTimer", timer: TimerEntry): void;
   (e: "batchArchiveCompleted", payload: { archivedConversationIds: string[]; activeConversationId?: string }): void;
   (e: "openSettings"): void;
   (e: "openConversationSearch"): void;
@@ -1652,10 +1655,6 @@ function conversationTabOrder(value: ConversationSidebarTab): number {
   if (value === "timer") return 2;
   if (value === "contact") return 1;
   return 0;
-}
-
-function requestTimerEdit(timer: TimerEntry) {
-  emit("editTimer", timer);
 }
 
 function scheduleConversationListScrollbarUpdate() {

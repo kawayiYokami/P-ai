@@ -2135,6 +2135,7 @@ const TAURI_COMMAND_ALIASES: Record<string, string> = {
   "remoteIm.dashboard.sync": "remote_im_sync_contact_dashboard",
   "workspace.directory.list": "list_file_reader_directory",
   "workspace.directory.create": "create_file_reader_directory",
+  "workspace.project.create": "create_workspace_project",
   "workspace.gitRootCheck": "check_git_workspace_root",
   "workspace.permission": "get_conversation_workspace_permission",
   "workspace.permission.select": "select_conversation_workspace_permission",
@@ -2400,6 +2401,38 @@ export function invokeTauri<T>(
     : prepareInvokeValue(runtimeArgs, false, new WeakSet<object>()) as Record<string, unknown>;
   return invoke<T>(wireCommand, prepared)
     .then((result) => normalizeTransportResult(canonicalCommand, result, false) as T);
+}
+
+export type WorkspaceProjectErrorKind = "invalidName" | "alreadyExists" | "unavailable" | "internal";
+
+export class WorkspaceProjectCreationError extends Error {
+  constructor(readonly kind: WorkspaceProjectErrorKind, readonly detail?: string) {
+    super(detail || kind);
+    this.name = "WorkspaceProjectCreationError";
+  }
+}
+
+export async function createWorkspaceProject(name: string): Promise<{ path: string; name: string }> {
+  try {
+    return await invokeTauri("workspace.project.create", { name });
+  } catch (error) {
+    let payload: unknown = error instanceof Error ? error.message : error;
+    if (typeof payload === "string") {
+      try {
+        payload = JSON.parse(payload);
+      } catch {
+        throw error;
+      }
+    }
+    if (payload && typeof payload === "object" && "kind" in payload) {
+      const { kind } = payload;
+      if (kind === "invalidName" || kind === "alreadyExists" || kind === "unavailable" || kind === "internal") {
+        const detail = "detail" in payload && typeof payload.detail === "string" ? payload.detail : undefined;
+        throw new WorkspaceProjectCreationError(kind, detail);
+      }
+    }
+    throw error;
+  }
 }
 
 /** 二进制 IPC 也必须经过同一通信适配器。 */

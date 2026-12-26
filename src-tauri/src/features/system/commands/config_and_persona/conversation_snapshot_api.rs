@@ -32,7 +32,7 @@ struct ConversationPreviewMessage {
     has_attachment: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct UnarchivedConversationSummary {
     conversation_id: String,
@@ -50,6 +50,8 @@ struct UnarchivedConversationSummary {
     /// 会话问题队列里待用户回答的条数；0 表示没有待定问题，界面不显示提醒。
     #[serde(default)]
     question_count: usize,
+    #[serde(default)]
+    automation_count: usize,
     agent_id: String,
     #[serde(default)]
     conversation_kind: String,
@@ -192,6 +194,23 @@ struct ConversationListItemState {
     failed_message: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     completed_at: Option<String>,
+}
+
+impl Default for ConversationListItemState {
+    fn default() -> Self {
+        Self {
+            activity: "idle".to_string(),
+            runtime_state: MainSessionState::Idle,
+            unread_count: 0,
+            open_state: "closed".to_string(),
+            open_viewer_id: None,
+            current_viewer_id: None,
+            opened_by: None,
+            disabled_reason: None,
+            failed_message: None,
+            completed_at: None,
+        }
+    }
 }
 
 const DESKTOP_CHAT_VIEWER_ID: &str = "desktop:chat";
@@ -836,6 +855,7 @@ fn build_unarchived_conversation_summary_with_kanban(
         has_assistant_reply: conversation_meta.has_assistant_reply,
         unread_count,
         question_count,
+        automation_count: conversation_automation_count(conversation_id)?,
         agent_id: conversation_meta.agent_id.clone(),
         conversation_kind: conversation_meta.conversation_kind.clone(),
         child_conversation_ids,
@@ -893,6 +913,7 @@ fn build_unarchived_conversation_summary_with_kanban(
         external_thinking_level: trusted_external_binding
             .and_then(|binding| binding.thinking_level.clone()),
         external_binding_present: trusted_external_binding.is_some(),
+        ..Default::default()
     })
 }
 
@@ -1970,55 +1991,20 @@ mod conversation_snapshot_api_tests {
         UnarchivedConversationSummary {
             conversation_id: conversation_id.to_string(),
             title: conversation_id.to_string(),
-            summary_title: None,
             updated_at: updated_at.to_string(),
             last_message_at: Some(updated_at.to_string()),
             message_count: 1,
             body_message_count: 1,
-            body_text_length: 0,
             has_assistant_reply: true,
-            unread_count: 0,
-            question_count: 0,
-            auto_push_remote_contact_id: None,
-            last_error: None,
             agent_id: "agent-a".to_string(),
             conversation_kind: CONVERSATION_KIND_CHAT.to_string(),
-            child_conversation_ids: Vec::new(),
-            child_conversations: Vec::new(),
             parent_conversation_id: parent_conversation_id.map(ToOwned::to_owned),
-            fork_message_cursor: None,
             workspace_label: "默认会话目录".to_string(),
-            workspace_root_path: None,
-            is_active: false,
-            is_system_notification_conversation: false,
-            is_pinned: false,
-            pin_index: None,
-            runtime_state: None,
-            current_todo: None,
-            current_todos: Vec::new(),
-            wheelchair_mode_enabled: false,
-            plan_mode_enabled: false,
-            wheelchair_suggestion: None,
-            detached_window_open: false,
-            detached_window_label: None,
             state: ConversationListItemState {
-                activity: "idle".to_string(),
-                runtime_state: MainSessionState::Idle,
-                unread_count: 0,
-                open_state: "closed".to_string(),
-                open_viewer_id: None,
                 current_viewer_id: Some(DESKTOP_CHAT_VIEWER_ID.to_string()),
-                opened_by: None,
-                disabled_reason: None,
-                failed_message: None,
-                completed_at: None,
+                ..Default::default()
             },
-            preview_messages: Vec::new(),
-            chapters: Vec::new(),
-            is_draft: false,
-            external_model: None,
-            external_thinking_level: None,
-            external_binding_present: false,
+            ..Default::default()
         }
     }
 

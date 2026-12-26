@@ -13,6 +13,14 @@ function bindingsWith(remoteImContactConversations: unknown[]) {
 }
 
 describe("未归档会话项的字段投影", () => {
+  it("本地和远程概览都保留自动化数量", () => {
+    const state = useChatConversationItemsDerivedState({
+      ...bindingsWith([{ conversationId: "remote", automationCount: 3 }]),
+      unarchivedConversations: ref([{ conversationId: "local", automationCount: 2 }]),
+    });
+    expect(state.chatUnarchivedConversationItems.value[0].automationCount).toBe(2);
+    expect(state.chatRemoteImConversationItems.value[0].automationCount).toBe(3);
+  });
   it("会话记录的外部模型、档位与绑定标记必须被投影保留", () => {
     // 逐字段重建的投影漏列一个字段就等于丢掉；主聊天窗口的模型行读的正是这份投影，
     // 漏了会让「会话里换过的模型」在刷新后回弹成人物默认值。

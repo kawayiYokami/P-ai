@@ -1,11 +1,64 @@
-import { computed, ref } from "vue";
+import { computed, nextTick, ref } from "vue";
 import { invokeTauri } from "../../../services/tauri-api";
+import type { ChatConversationOverviewItem, ChildConversationSummary } from "../../../types/app";
+import { resolveSideConversationPanel, type SideConversationPanel } from "./side-conversation-panel";
+
+export type ConversationSearchSelection = {
+  conversationId: string;
+  parentConversationId?: string | null;
+  conversationKind?: string;
+};
+
+export type ConversationSearchNavigationTarget = {
+  conversationId: string;
+  kind?: ChatConversationOverviewItem["kind"];
+  remoteContactId?: string;
+  sideConversationId?: string;
+};
+
+export function resolveConversationSearchTarget(
+  selection: ConversationSearchSelection,
+  conversations: ChatConversationOverviewItem[],
+): ConversationSearchNavigationTarget | null {
+  const id = selection.conversationId.trim();
+  const isSide = selection.conversationKind === "side_chat";
+  const targetId = isSide ? String(selection.parentConversationId || "").trim() : id;
+  const target = conversations.find((item) => item.conversationId.trim() === targetId);
+  if (!id || !target) return null;
+  return {
+    conversationId: targetId,
+    kind: target.kind || "local_unarchived",
+    remoteContactId: target.remoteContactId,
+    ...(isSide ? { sideConversationId: id } : {}),
+  };
+}
+
+export function createConversationSearchNavigation(bindings: {
+  switchConversation: (target: ConversationSearchNavigationTarget) => Promise<void> | void;
+  currentConversationId: () => string;
+  sideConversations: () => ChildConversationSummary[];
+  selectSideConversation: (id: string) => void;
+  updatePanelMode: (panel: SideConversationPanel) => void;
+}) {
+  let requestId = 0;
+  return async (target: ConversationSearchNavigationTarget): Promise<"opened" | "missing" | "superseded"> => {
+    const currentRequest = ++requestId;
+    await bindings.switchConversation(target);
+    if (!target.sideConversationId) return "opened";
+    await nextTick();
+    if (currentRequest !== requestId || bindings.currentConversationId() !== target.conversationId) return "superseded";
+    const child = bindings.sideConversations().find((item) => item.conversationId === target.sideConversationId);
+    if (!child) return "missing";
+    bindings.selectSideConversation(child.conversationId);
+    bindings.updatePanelMode(resolveSideConversationPanel(child.teamName));
+    return "opened";
+  };
+}
 
 /** 来源筛选：本地会话 / 远程联系人，二选一，不提供同时搜两边的入口。 */
 export type ConversationSearchSourceMode = "localConversation" | "contact";
 
-export type ConversationSearchHit = {
-  conversationId: string;
+export type ConversationSearchHit = ConversationSearchSelection & {
   conversationTitle: string;
   conversationSummaryTitle?: string;
   createdAt: string;

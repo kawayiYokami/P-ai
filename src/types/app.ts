@@ -527,6 +527,7 @@ export type RemoteImContactGroup = {
 };
 
 export type RemoteImContactConversationSummary = {
+  automationCount?: number;
   contactId: string;
   conversationId: string;
   title: string;
@@ -1316,6 +1317,7 @@ export type UnarchivedConversationSummary = {
   unreadCount: number;
   /** 待答问题数：提问工具按会话统计，0 表示没有待答问题（列表按 0 不渲染） */
   questionCount?: number;
+  automationCount?: number;
   agentId: string;
   conversationKind?: string;
   childConversationIds?: string[];
@@ -1437,6 +1439,7 @@ export type ChatConversationOverviewItem = {
   unreadCount?: number;
   /** 会话问题队列里待回答的条数；0/缺省表示没有待定问题，列表行不显示提醒 */
   questionCount?: number;
+  automationCount?: number;
   agentId?: string;
   parentConversationId?: string;
   forkMessageCursor?: string;

@@ -3155,11 +3155,7 @@ async fn create_file_reader_directory(parent_path: String, name: String) -> Resu
         .map_err(|err| format!("新建文件夹任务失败：{err}"))?
 }
 
-fn create_file_reader_directory_inner(parent_path: String, name: String) -> Result<FileReaderDirectoryPayload, String> {
-    let raw_parent = parent_path.trim();
-    if raw_parent.is_empty() {
-        return Err("请先选择上级目录".to_string());
-    }
+fn validate_file_reader_directory_name(name: &str) -> Result<&str, String> {
     let folder_name = name.trim();
     if folder_name.is_empty() {
         return Err("文件夹名称不能为空".to_string());
@@ -3177,6 +3173,15 @@ fn create_file_reader_directory_inner(parent_path: String, name: String) -> Resu
     {
         return Err("文件夹名称包含 Windows 不允许的字符或结尾".to_string());
     }
+    Ok(folder_name)
+}
+
+fn create_file_reader_directory_inner(parent_path: String, name: String) -> Result<FileReaderDirectoryPayload, String> {
+    let raw_parent = parent_path.trim();
+    if raw_parent.is_empty() {
+        return Err("请先选择上级目录".to_string());
+    }
+    let folder_name = validate_file_reader_directory_name(&name)?;
     let parent = PathBuf::from(raw_parent);
     if !parent.exists() {
         return Err(format!("上级目录不存在：{raw_parent}"));
@@ -3193,6 +3198,73 @@ fn create_file_reader_directory_inner(parent_path: String, name: String) -> Resu
     let resolved_target = target.canonicalize().unwrap_or(target);
     Ok(FileReaderDirectoryPayload {
         path: terminal_path_for_user(&resolved_target).replace('\\', "/"),
+        name: folder_name.to_string(),
+        entries: Vec::new(),
+    })
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum WorkspaceProjectError {
+    InvalidName,
+    AlreadyExists,
+    Unavailable { detail: String },
+    Internal { detail: String },
+}
+
+#[tauri::command]
+async fn create_workspace_project(name: String, state: State<'_, AppState>) -> Result<FileReaderDirectoryPayload, WorkspaceProjectError> {
+    create_workspace_project_inner(name, state.inner().clone()).await
+}
+
+async fn create_workspace_project_inner(name: String, state: AppState) -> Result<FileReaderDirectoryPayload, WorkspaceProjectError> {
+    let started = std::time::Instant::now();
+    // 配置读取与文件夹创建均为阻塞 IO，不能占用 Tokio worker。
+    let result = tokio::task::spawn_blocking(move || {
+        let root = configured_workspace_root_path(&state)
+            .map_err(|detail| WorkspaceProjectError::Unavailable { detail })?;
+        create_workspace_project_in_root(&root, &name)
+    })
+    .await
+    .map_err(|err| WorkspaceProjectError::Internal { detail: format!("{err:?}") })?;
+    match &result {
+        Ok(_) => runtime_log_info(format!("新建项目完成 任务=创建项目 触发=项目下拉 数量=1 耗时(ms)={}", started.elapsed().as_millis())),
+        Err(err) => runtime_log_error(format!("新建项目失败 任务=创建项目 触发=项目下拉 数量=0 耗时(ms)={} 异常={err:?}", started.elapsed().as_millis())),
+    }
+    result
+}
+
+fn create_workspace_project_in_root(root: &Path, name: &str) -> Result<FileReaderDirectoryPayload, WorkspaceProjectError> {
+    let folder_name = validate_file_reader_directory_name(name)
+        .map_err(|_| WorkspaceProjectError::InvalidName)?;
+    #[cfg(target_os = "windows")]
+    {
+        let stem = folder_name.split('.').next().unwrap_or(folder_name).to_ascii_uppercase();
+        if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || matches!(stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")), Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"))
+        {
+            return Err(WorkspaceProjectError::InvalidName);
+        }
+    }
+    let unavailable = |err: std::io::Error| WorkspaceProjectError::Unavailable { detail: format!("{err:?}") };
+    let root = ensure_workspace_root_ready(root)
+        .map_err(|detail| WorkspaceProjectError::Unavailable { detail })?;
+    let projects = root.join("projects");
+    fs::create_dir_all(&projects).map_err(unavailable)?;
+    let projects = projects.canonicalize().map_err(unavailable)?;
+    if !projects.starts_with(&root) {
+        return Err(WorkspaceProjectError::Unavailable { detail: "projects 目录链接指向助理空间之外".to_string() });
+    }
+    let target = projects.join(folder_name);
+    fs::create_dir(&target).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            WorkspaceProjectError::AlreadyExists
+        } else {
+            unavailable(err)
+        }
+    })?;
+    Ok(FileReaderDirectoryPayload {
+        path: terminal_path_for_user(&target).replace('\\', "/"),
         name: folder_name.to_string(),
         entries: Vec::new(),
     })
@@ -3451,6 +3523,89 @@ async fn open_file_with_default_program(path: String) -> Result<(), String> {
             .map_err(|err| format!("Failed to open file: {err}"))
     })
     .await
+}
+
+#[cfg(test)]
+mod workspace_project_tests {
+    use super::*;
+
+    struct ProjectTestDirectory(PathBuf);
+
+    impl ProjectTestDirectory {
+        fn new() -> Self {
+            let root = std::env::temp_dir().join(format!("pai-project-test-{}", uuid::Uuid::new_v4()));
+            fs::create_dir(&root).expect("隔离项目测试目录可创建");
+            Self(root)
+        }
+    }
+
+    impl Drop for ProjectTestDirectory {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn creates_projects_in_assistant_space() {
+        let dir = ProjectTestDirectory::new();
+        let root = dir.0.join("assistant");
+        let project = create_workspace_project_in_root(&root, " demo ").expect("项目可创建");
+        let target = root.join("projects").join("demo");
+        assert!(target.is_dir());
+        assert_eq!(project.name, "demo");
+        assert_eq!(project.path, terminal_path_for_user(&target.canonicalize().expect("项目目录存在")).replace('\\', "/"));
+        assert!(!target.join(".git").exists());
+    }
+
+    #[test]
+    fn existing_file_and_directory_are_not_overwritten() {
+        let dir = ProjectTestDirectory::new();
+        create_workspace_project_in_root(&dir.0, "demo").expect("项目可创建");
+        let existing = dir.0.join("projects/demo/keep.txt");
+        fs::write(&existing, "keep").expect("保留文件可创建");
+        assert!(matches!(create_workspace_project_in_root(&dir.0, "demo"), Err(WorkspaceProjectError::AlreadyExists)));
+        assert_eq!(fs::read_to_string(existing).expect("保留文件可读取"), "keep");
+        fs::write(dir.0.join("projects/file"), "keep").expect("同名文件可创建");
+        assert!(matches!(create_workspace_project_in_root(&dir.0, "file"), Err(WorkspaceProjectError::AlreadyExists)));
+    }
+
+    #[test]
+    fn rejects_invalid_names_without_creating_parent() {
+        let dir = ProjectTestDirectory::new();
+        let root = dir.0.join("assistant");
+        for name in ["", " ", ".", "..", "../escape", "child/name", "child\\name", "bad\0name", "bad\nname"] {
+            assert!(matches!(create_workspace_project_in_root(&root, name), Err(WorkspaceProjectError::InvalidName)), "非法名称被拒绝: {name:?}");
+        }
+        #[cfg(target_os = "windows")]
+        for name in ["C:escape", "bad?name", "name.", "CON", "NUL.txt", "LPT1", "COM9.md"] {
+            assert!(matches!(create_workspace_project_in_root(&root, name), Err(WorkspaceProjectError::InvalidName)), "Windows 非法名称被拒绝: {name:?}");
+        }
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn rejects_projects_link_outside_assistant_space() {
+        let dir = ProjectTestDirectory::new();
+        let root = dir.0.join("assistant");
+        let outside = dir.0.join("outside");
+        fs::create_dir(&root).expect("助理空间可创建");
+        fs::create_dir(&outside).expect("外部测试目录可创建");
+        let projects = root.join("projects");
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, &projects).expect("目录链接可创建");
+        #[cfg(windows)]
+        {
+            let output = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .arg(&projects)
+                .arg(&outside)
+                .output()
+                .expect("隔离测试目录联接命令可运行");
+            assert!(output.status.success(), "隔离测试目录联接可创建: {output:?}");
+        }
+        assert!(matches!(create_workspace_project_in_root(&root, "demo"), Err(WorkspaceProjectError::Unavailable { .. })));
+        assert!(!outside.join("demo").exists());
+    }
 }
 
 #[cfg(test)]

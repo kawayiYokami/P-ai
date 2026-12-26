@@ -71,6 +71,15 @@ impl ConversationAutomationTask {
     }
 }
 
+fn conversation_automation_count(conversation_id: &str) -> Result<usize, String> {
+    let tasks = conversation_automations()
+        .lock()
+        .map_err(|_| "自动化登记表不可用".to_string())?;
+    Ok(tasks
+        .get(conversation_id)
+        .map_or(0, std::collections::HashMap::len))
+}
+
 /// 把 serde_json 的错误翻成「第几行第几列 + 那一行长什么样」。
 ///
 /// 只报一句 `expected value at line 3 column 5` 的话，写清单的会话还得自己去数行；
@@ -1069,6 +1078,32 @@ fn automation_latest_archived_log(dir: &PathBuf) -> Option<PathBuf> {
 
 /// 通知前端：这份清单刚被重读过，任务列表需要刷新。
 fn conversation_automation_broadcast_updated(state: &AppState, conversation_id: &str) {
+    let started = std::time::Instant::now();
+    let overview_result = conversation_service_v2()
+        .get_conversation_meta(state, conversation_id)
+        .and_then(|meta| {
+            if meta.conversation_kind.trim() != CONVERSATION_KIND_REMOTE_IM_CONTACT {
+                return emit_unarchived_conversation_overview_item_updated_from_state(state, conversation_id);
+            }
+            // 远程会话不在本地概览列表，但其内存态仍通过同一个概览项通道下发。
+            let conversation = build_unarchived_conversation_summary_from_meta_view(
+                state, "", &[], &meta, None,
+            )?;
+            emit_unarchived_conversation_overview_item_updated_payload(
+                state,
+                &UnarchivedConversationOverviewItemUpdatedPayload {
+                    conversation,
+                    server_time: String::new(),
+                },
+            );
+            Ok(true)
+        });
+    if let Err(err) = overview_result {
+        runtime_log_warn(format!(
+            "[自动化] 失败 任务=刷新会话概览 触发=重读清单 会话={conversation_id} 概览数=1 耗时(ms)={} 异常={err:?}",
+            started.elapsed().as_millis()
+        ));
+    }
     let payload = serde_json::json!({ "conversationId": conversation_id });
     ide_chat_broadcast_notification("automation.updated", payload.clone());
     let app_handle = match state.app_handle.lock() {
@@ -1136,6 +1171,9 @@ fn conversation_automation_reload_all(state: &AppState) -> Result<AutomationRelo
         ..Default::default()
     };
     automation_reconcile(state, &desired, &mut outcome)?;
+    for conversation_id in desired.keys() {
+        conversation_automation_broadcast_updated(state, conversation_id);
+    }
     runtime_log_info(format!(
         "[自动化] 完成 任务=启动加载全部自动化清单 任务数={} 起任务数={} 错误数={}",
         outcome.tasks.len(),
@@ -1187,6 +1225,32 @@ fn conversation_automation_describe(
             })
         })
         .collect())
+}
+
+#[cfg(test)]
+mod automation_overview_tests {
+    use super::*;
+
+    #[test]
+    fn automation_overview_counts_registered_tasks_without_running_processes() {
+        let conversation_id = uuid::Uuid::new_v4().to_string();
+        let mut registered = std::collections::HashMap::new();
+        for id in ["periodic", "resident"] {
+            registered.insert(id.to_string(), RunningAutomationTask {
+                command: "unused-test-command".to_string(),
+                interval: (id == "periodic").then(|| std::time::Duration::from_secs(60)),
+                cancel: tokio_util::sync::CancellationToken::new(),
+                last_run: None,
+            });
+        }
+        conversation_automations().lock().expect("测试登记表锁应可用")
+            .insert(conversation_id.clone(), registered);
+        let count = conversation_automation_count(&conversation_id);
+        conversation_automations().lock().expect("测试登记表锁应可用")
+            .remove(&conversation_id);
+        assert_eq!(count.expect("读取测试计数应成功"), 2);
+        assert_eq!(conversation_automation_count(&conversation_id).expect("读取空计数应成功"), 0);
+    }
 }
 
 /// 前端读取当前会话的自动化任务列表：就是 describe 的那份，不做任何加工。

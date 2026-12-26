@@ -1386,6 +1386,7 @@ fn chat_search_workspace_name(path: &str) -> String {
 /// 全库检索用的会话视图：一次查询取回全部会话，供调用方在内存里按条件筛选。
 pub(super) struct ChatSearchConversationMeta {
     pub conversation_id: String,
+    pub parent_conversation_id: Option<String>,
     pub title: String,
     pub summary_title: Option<String>,
     pub agent_id: String,
@@ -1414,7 +1415,7 @@ fn chat_metadata_store_list_search_conversations_inner(
     let conn = chat_metadata_store_open(data_path)?;
     let mut statement = conn
         .prepare(
-            "SELECT conversation_id, agent_id, status, conversation_kind, updated_at, metadata_json
+            "SELECT conversation_id, agent_id, status, conversation_kind, updated_at, metadata_json, parent_conversation_id
                FROM conversation_metadata",
         )
         .map_err(|err| format!("准备读取 SQLite 会话元数据失败: {err}"))?;
@@ -1427,12 +1428,13 @@ fn chat_metadata_store_list_search_conversations_inner(
                 row.get::<_, String>(3)?,
                 row.get::<_, String>(4)?,
                 row.get::<_, String>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         })
         .map_err(|err| format!("读取 SQLite 会话元数据失败: {err}"))?;
     let mut out = Vec::new();
     for row in rows {
-        let (conversation_id, agent_id, status, conversation_kind, updated_at, raw) =
+        let (conversation_id, agent_id, status, conversation_kind, updated_at, raw, parent_conversation_id) =
             row.map_err(|err| format!("读取 SQLite 会话 metadata 失败: {err}"))?;
         let payload = match conversation_shard_meta_from_stored_json(&raw) {
             Ok(payload) => payload,
@@ -1463,6 +1465,7 @@ fn chat_metadata_store_list_search_conversations_inner(
             .unwrap_or_else(|| chat_search_workspace_name(workspace_path.as_deref().unwrap_or("")));
         out.push(ChatSearchConversationMeta {
             conversation_id,
+            parent_conversation_id,
             // 标题是高频变动的业务载荷，只住在 metadata_json 里，不建列。
             title: payload.title().to_string(),
             summary_title: payload.latest_summary_title().map(ToOwned::to_owned),
@@ -4374,6 +4377,28 @@ fn chat_metadata_store_recover_operations_inner(data_path: &PathBuf) -> Result<(
             .map_err(|err| format!("清理 v3 恢复操作记录失败: {err}"))?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn conversation_search_metadata_should_read_parent_from_sql_column() {
+    let root = std::env::temp_dir().join(format!("eca-search-parent-{}", Uuid::new_v4()));
+    let data_path = root.join("config_mark");
+    let conn = chat_metadata_store_open(&data_path).expect("打开隔离搜索元数据库");
+    let raw = serde_json::json!({
+        "id": "discussion", "title": "讨论", "updatedAt": now_iso(),
+        "parentConversationId": "stale-parent"
+    }).to_string();
+    conn.execute(
+        "INSERT INTO conversation_metadata(conversation_id, metadata_json, updated_at, conversation_kind, agent_id, parent_conversation_id) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params!["discussion", raw, now_iso(), CONVERSATION_KIND_SIDE_CHAT, DEFAULT_AGENT_ID, "parent"],
+    ).expect("写入隔离子会话元数据");
+    drop(conn);
+    let rows = chat_metadata_store_list_search_conversations(&data_path).expect("读取搜索元数据");
+    assert_eq!(rows.len(), 1, "搜索不能因父 id 只存在 SQL 列而漏掉子会话");
+    assert_eq!(rows[0].parent_conversation_id.as_deref(), Some("parent"), "搜索导航必须使用 SQL 列中的真实父会话");
+    assert_eq!(rows[0].conversation_kind, CONVERSATION_KIND_SIDE_CHAT);
+    let _ = fs::remove_dir_all(root);
 }
 
 #[cfg(test)]

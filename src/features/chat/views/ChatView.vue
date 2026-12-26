@@ -32,7 +32,6 @@
           :current-workspace-root-path="currentProjectWorkspaceRoot"
           :pending-approval-conversation-ids="terminalApprovalConversationIds"
           @update:active-tab="$emit('update:conversation-list-tab', $event)"
-          @edit-timer="openTimerEditDialog"
           @select="handleConversationListSelect"
           @rename="handleConversationRename"
           @archive-conversation="handleConversationArchive"
@@ -1475,6 +1474,7 @@ import type { AppIconName } from "../../shared/icons/icon-map";
 import { clearNativeTextSelection } from "../../../utils/native-selection";
 import { registerShortcutHandlers } from "../../shortcuts/shortcut-store";
 import PaiConversationSearchPanel from "../components/PaiConversationSearchPanel.vue";
+import { resolveConversationSearchTarget, type ConversationSearchSelection, type ConversationSearchNavigationTarget } from "../composables/use-conversation-search";
 import KanbanBoardPanel from "../components/kanban/KanbanBoardPanel.vue";
 import { useKanbanBoard } from "../composables/use-kanban-board";
 import { useKanbanIssueReferences } from "../composables/use-kanban-issue-references";
@@ -1684,7 +1684,7 @@ const emit = defineEmits<{
   (e: "saveGoalTask", payload: { durationHours: number; goal: string; why: string; todo: string }): void;
   (e: "stopGoalTask"): void;
   (e: "timerSaved"): void;
-  (e: "switchConversation", payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }): void;
+  (e: "switchConversation", payload: ConversationSearchNavigationTarget): void;
   (e: "renameConversation", payload: { conversationId: string; title: string }): void;
   (e: "archiveConversation", conversationId: string): void;
   (e: "exportConversation", conversationId: string): void;
@@ -2553,12 +2553,6 @@ function openBranchFromCurrentMessage() {
 function openTimerCreateDialog() {
   timerDialogMode.value = "create";
   timerDialogTimer.value = null;
-  timerDialogOpen.value = true;
-}
-
-function openTimerEditDialog(timer: TimerEntry) {
-  timerDialogMode.value = "edit";
-  timerDialogTimer.value = timer;
   timerDialogOpen.value = true;
 }
 
@@ -5489,23 +5483,14 @@ watch(() => props.activeConversationId, () => {
   if (conversationSearchOpen.value) closeConversationSearch();
 });
 
-/** 搜索结果与近期会话点击：按会话 id 回到既有切换链路，联系人会话会自动切到对应侧栏分组。 */
-function handleConversationSearchSelect(conversationId: string) {
-  const id = String(conversationId || "").trim();
-  if (!id) return;
-  const items = conversationSearchConversations.value;
-  const target = items.find((item) => String(item.conversationId || "").trim() === id);
+function handleConversationSearchSelect(selection: ConversationSearchSelection) {
+  const target = resolveConversationSearchTarget(selection, conversationSearchConversations.value);
   if (!target) {
     conversationSearchNotice.value = t("chat.conversationSearchPanel.conversationMissing");
     return;
   }
-  conversationSearchNotice.value = "";
-  conversationSearchOpen.value = false;
-  emit("switchConversation", {
-    conversationId: id,
-    kind: target.kind || "local_unarchived",
-    remoteContactId: String(target.remoteContactId || "").trim() || undefined,
-  });
+  closeConversationSearch();
+  emit("switchConversation", target);
 }
 
 function handleConversationListSelect(payload: { conversationId: string; kind?: "local_unarchived" | "remote_im_contact" | "acp_session"; remoteContactId?: string }) {

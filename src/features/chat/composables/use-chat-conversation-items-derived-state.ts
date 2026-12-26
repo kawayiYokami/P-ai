@@ -43,6 +43,7 @@ export function useChatConversationItemsDerivedState(bindings: Record<string, an
         unreadCount: Number(item.unreadCount || 0),
         // 待答问题数：随概览项下发，0 不渲染。逐字段重建的投影不列出这个字段就等于丢掉。
         questionCount: Number(item.questionCount || 0),
+        automationCount: item.automationCount ?? 0,
         agentId: String(item.agentId || "").trim(),
         parentConversationId: String(item.parentConversationId || "").trim() || undefined,
         forkMessageCursor: String(item.forkMessageCursor || "").trim() || undefined,
@@ -104,6 +105,7 @@ export function useChatConversationItemsDerivedState(bindings: Record<string, an
       channelId: String(item.channelId || item.channel_id || "").trim() || undefined,
       channelName: String(item.channelName || item.channel_name || "").trim() || undefined,
       messageCount: Number(item.messageCount || 0),
+      automationCount: item.automationCount ?? 0,
       agentId: String(item.boundAgentId || "").trim() || undefined,
       runtimeState: String(item.runtimeState || "").trim() || undefined,
       // 远程概览项的 lastMessageAt 后端取的是「最后一次 assistant 外发」，入站更晚时会偏旧；

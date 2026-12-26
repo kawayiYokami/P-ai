@@ -132,7 +132,7 @@
                   :key="String(item.conversationId || '').trim()"
                   type="button"
                   class="flex w-full items-center gap-2 rounded-lg bg-base-100 px-3 py-2 text-left transition-colors hover:bg-base-200"
-                  @click="emit('select', String(item.conversationId || '').trim())"
+                  @click="selectConversation(item)"
                 >
                   <span class="min-w-0 truncate text-sm">{{ conversationTitle(item) }}</span>
                   <span
@@ -177,7 +177,7 @@
                   :key="`${hit.conversationId}-${index}`"
                   type="button"
                   class="flex w-full flex-col gap-1 rounded-field px-1 py-2.5 text-left transition-colors hover:bg-base-200/60"
-                  @click="emit('select', hit.conversationId)"
+                  @click="selectConversation(hit)"
                 >
                   <span class="flex min-w-0 items-center gap-2">
                     <span class="min-w-0 truncate text-sm font-medium">
@@ -259,6 +259,7 @@ import {
   useConversationSearch,
   type ConversationSearchAgentOption,
   type ConversationSearchHit,
+  type ConversationSearchSelection,
   type ConversationSearchWorkspaceOption,
 } from "../composables/use-conversation-search";
 
@@ -281,8 +282,16 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: "close"): void;
-  (e: "select", conversationId: string): void;
+  (e: "select", selection: ConversationSearchSelection): void;
 }>();
+
+function selectConversation(selection: ConversationSearchSelection) {
+  emit("select", {
+    conversationId: selection.conversationId,
+    parentConversationId: selection.parentConversationId,
+    conversationKind: selection.conversationKind,
+  });
+}
 
 const { t, locale } = useI18n();
 const inputRef = ref<HTMLInputElement | null>(null);

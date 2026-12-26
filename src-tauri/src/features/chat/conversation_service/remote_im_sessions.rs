@@ -273,6 +273,7 @@ impl ConversationServiceV2 {
                     .read_remote_im_contact_preview_messages(state, &conversation_id, 2)
                     .unwrap_or_default();
                 Some(RemoteImContactConversationSummary {
+                    automation_count: conversation_automation_count(&conversation_id)?,
                     contact_id: contact.id.clone(),
                     conversation_id: conversation_id.clone(),
                     title: remote_im_contact_conversation_title(&contact),
@@ -313,6 +314,7 @@ impl ConversationServiceV2 {
                     _ => continue,
                 };
                 Some(RemoteImContactConversationSummary {
+                    automation_count: conversation_automation_count(&conversation_id)?,
                     contact_id: contact.id.clone(),
                     conversation_id: conversation.id.clone(),
                     title: remote_im_contact_conversation_title(&contact),

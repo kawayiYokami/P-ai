@@ -39,6 +39,8 @@ vi.mock("@tauri-apps/api/webview", () => ({
 import {
   bindTransportConversationStream,
   createTransportChannel,
+  createWorkspaceProject,
+  WorkspaceProjectCreationError,
   disconnectTransport,
   emitTransportEvent,
   ensureTransportReady,
@@ -160,6 +162,34 @@ describe("统一传输通知适配器", () => {
     webSockets.splice(0);
     Reflect.deleteProperty(globalThis, "window");
     Reflect.deleteProperty(globalThis, "WebSocket");
+  });
+
+  it("桌面新建项目只传名称并使用原生命令", async () => {
+    installNativeRuntime();
+    invokeMock.mockResolvedValue({ path: "/assistant/projects/demo", name: "demo" });
+    await expect(createWorkspaceProject("demo")).resolves.toEqual({ path: "/assistant/projects/demo", name: "demo" });
+    expect(invokeMock).toHaveBeenCalledWith("create_workspace_project", { name: "demo" });
+  });
+
+  it("桌面创建项目保留结构化错误判据", async () => {
+    installNativeRuntime();
+    invokeMock.mockRejectedValue({ kind: "alreadyExists" });
+    await expect(createWorkspaceProject("demo")).rejects.toBeInstanceOf(WorkspaceProjectCreationError);
+    await expect(createWorkspaceProject("demo")).rejects.toMatchObject({ kind: "alreadyExists" });
+  });
+
+  it("Web 新建项目使用同一路由且保留结构化错误", async () => {
+    installWebRuntime();
+    webRequestHandlers.set("workspace.project.create", (socket, request) => {
+      expect(request.params).toEqual({ name: "demo" });
+      socket.respond(request, { name: "demo", path: "/assistant/projects/demo" });
+    });
+    await expect(createWorkspaceProject("demo")).resolves.toEqual({ name: "demo", path: "/assistant/projects/demo" });
+    webRequestHandlers.set("workspace.project.create", (socket, request) => {
+      socket.reject(request, JSON.stringify({ kind: "alreadyExists" }));
+    });
+    await expect(createWorkspaceProject("demo")).rejects.toMatchObject({ kind: "alreadyExists" });
+    expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it("chat.roundFinished 同时收口 completed 与 failed 事件", async () => {

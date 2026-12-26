@@ -323,6 +323,15 @@ async fn ide_chat_handle_jsonrpc_request(
             .and_then(|input| record_conversation_workspace_branch_inner(input, state))
             .and_then(ide_chat_serialize),
         "workspace.directory.list" => ide_chat_workspace_directory_list(state, request.params).await,
+        "workspace.project.create" => async {
+            #[derive(Deserialize)]
+            struct CreateWorkspaceProjectInput { name: String }
+            let input: CreateWorkspaceProjectInput = ide_chat_parse_params(request.params)?;
+            create_workspace_project_inner(input.name, state.clone())
+                .await
+                .map_err(|err| serde_json::to_string(&err).expect("项目错误仅包含可序列化的枚举和字符串"))
+                .and_then(ide_chat_serialize)
+        }.await,
         "workspace.gitRootCheck" => ide_chat_workspace_git_root_check(request.params).await,
         // 旧命令保留为兼容别名，但必须落到同一套工作区实现；不再将其视为
         // Web 不可用的 App 专属能力。

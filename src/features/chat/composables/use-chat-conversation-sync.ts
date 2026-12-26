@@ -621,6 +621,7 @@ export function useChatConversationSync(bindings: Record<string, any>) {
       JSON.stringify(item.currentTodos || []),
       String(item.lastError || "").trim(),
       Math.max(0, Number(item.unreadCount || 0)),
+      item.automationCount ?? 0,
       !!item.isPinned,
       !!item.isSystemNotificationConversation,
       // 护航建议只改这个字段，不带动 updatedAt；漏判会把这类概览项更新当成无变化丢弃
@@ -653,6 +654,15 @@ export function useChatConversationSync(bindings: Record<string, any>) {
       if (!isNewerOverviewServerTime(serverTime, bindings.lastOverviewSyncAt.value)) return;
       bindings.lastOverviewSyncAt.value = serverTime;
     }
+    const remoteItems = bindings.remoteImContactConversations?.value;
+    if (Array.isArray(remoteItems) && remoteItems.some((item: any) =>
+      item.conversationId === conversationId && (item.automationCount ?? 0) !== (conversation.automationCount ?? 0),
+    )) {
+      bindings.remoteImContactConversations.value = remoteItems.map((item: any) =>
+        item.conversationId === conversationId ? { ...item, automationCount: conversation.automationCount ?? 0 } : item,
+      );
+    }
+    if (conversation.conversationKind === "remote_im_contact") return;
     const existing = bindings.unarchivedConversations.value.find(
       (item: any) => String(item?.conversationId || "").trim() === conversationId,
     );

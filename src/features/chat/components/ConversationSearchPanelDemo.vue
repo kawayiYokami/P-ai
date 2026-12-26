@@ -32,6 +32,7 @@
 import { ref } from "vue";
 import type { ChatConversationOverviewItem } from "../../../types/app";
 import PaiConversationSearchPanel from "./PaiConversationSearchPanel.vue";
+import type { ConversationSearchSelection } from "../composables/use-conversation-search";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 
 const panelOpen = ref(true);
@@ -115,8 +116,8 @@ const MOCK_CONVERSATIONS: ChatConversationOverviewItem[] = [
   },
 ];
 
-function handleSelect(conversationId: string) {
-  lastSelectedId.value = conversationId;
+function handleSelect(selection: ConversationSearchSelection) {
+  lastSelectedId.value = selection.conversationId;
   panelOpen.value = false;
 }
 </script>

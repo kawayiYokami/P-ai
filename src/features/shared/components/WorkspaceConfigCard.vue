@@ -11,14 +11,14 @@
         role="group"
         :aria-label="t('chat.workspaceSelectorLabel')"
       >
-      <PaiDropdown v-model="mainDropdownOpen" :disabled="availableWorkspaces.length === 0 && !mainPath" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-[10rem] items-center max-[640px]:h-auto max-[640px]:w-full max-[640px]:min-w-0" panel-class="w-64">
+      <PaiDropdown v-model="mainDropdownOpen" :disabled="busy || creatingProject" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-[10rem] items-center max-[640px]:h-auto max-[640px]:w-full max-[640px]:min-w-0" panel-class="flex w-64 max-h-[calc(100dvh-2rem)] flex-col">
         <template #trigger="{ toggle, open }">
           <div class="flex h-full min-w-0 flex-1 items-center gap-1 pl-3.5 pr-1 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1 max-[640px]:pr-2">
             <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
             <button
               type="button"
               class="min-w-0 flex-1 cursor-pointer text-left text-xs font-medium text-base-content outline-none"
-              :disabled="availableWorkspaces.length === 0 && !mainPath"
+              :disabled="busy || creatingProject"
               @click="toggle"
             >
               <span class="block max-w-[min(60vw,18rem)] truncate max-[640px]:max-w-none" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
@@ -50,7 +50,31 @@
           </div>
         </template>
         <template #default="{ close }">
-          <div class="border-b border-base-300/70 p-1.5">
+          <form v-if="showNewProject" class="flex shrink-0 flex-col gap-2 p-3" @submit.prevent="confirmNewProject">
+            <div class="text-xs font-medium">{{ t("chat.workspaceProjectNew") }}</div>
+            <input
+              ref="newProjectInput"
+              v-model="newProjectName"
+              type="text"
+              class="input input-bordered input-sm w-full"
+              :placeholder="t('chat.workspaceProjectName')"
+              :aria-label="t('chat.workspaceProjectName')"
+              :disabled="creatingProject"
+              @keydown.esc.stop.prevent="cancelNewProject"
+            />
+            <div class="text-xs text-base-content/55">{{ t("chat.workspaceProjectLocation") }}</div>
+            <div v-if="newProjectError" class="text-xs text-error" role="alert">{{ newProjectError }}</div>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="btn btn-sm btn-ghost" :disabled="creatingProject" @click="cancelNewProject">
+                {{ t("common.cancel") }}
+              </button>
+              <button type="submit" class="btn btn-sm btn-primary" :disabled="creatingProject || !newProjectName.trim()">
+                {{ t(creatingProject ? "chat.workspaceProjectCreating" : "chat.workspaceProjectCreate") }}
+              </button>
+            </div>
+          </form>
+          <template v-else>
+          <div class="shrink-0 border-b border-base-300/70 p-1.5">
             <label class="flex items-center gap-1.5 rounded-field bg-base-200/60 px-2 py-1.5">
               <AppIcon name="search" class="h-3 w-3 shrink-0 text-base-content/40" />
               <input
@@ -61,7 +85,7 @@
               />
             </label>
           </div>
-          <OverlayScrollArea scroller-class="max-h-60 overscroll-contain" class="p-1">
+          <OverlayScrollArea scroller-class="h-full overscroll-contain" class="h-60 min-h-0 shrink overflow-hidden p-1">
             <button
               v-for="option in filteredMainWorkspaceOptions"
               :key="option.path"
@@ -84,7 +108,11 @@
             </div>
           </OverlayScrollArea>
           <!-- 「不关联项目」固定在最底下：选中即回到助理空间，不再占用项目列表一行 -->
-          <div class="border-t border-base-300/70 p-1">
+          <div class="shrink-0 border-t border-base-300/70 p-1">
+            <button type="button" class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-300/70" @click="openNewProject">
+              <AppIcon name="folder-plus" class="h-4 w-4 shrink-0 text-base-content/45" />
+              <span>{{ t("chat.workspaceProjectNew") }}</span>
+            </button>
             <button
               type="button"
               class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors"
@@ -99,6 +127,7 @@
               />
             </button>
           </div>
+          </template>
         </template>
       </PaiDropdown>
 
@@ -453,6 +482,8 @@ import { formatRecentRelativeTime } from "../utils/relative-time";
 import type { ShellWorkspaceAccess, ShellWorkMode } from "../../../types/app";
 import {
   getTransportCapabilities,
+  createWorkspaceProject,
+  WorkspaceProjectCreationError,
   gitPanelBranchList,
   gitPanelCheckout,
   gitPanelCheckoutCheck,
@@ -682,6 +713,66 @@ function handleMainSelect(path: string, close: () => void) {
   close();
   void nextTick(() => emit("update:mainPath", path));
 }
+
+const showNewProject = ref(false);
+const newProjectName = ref("");
+const newProjectError = ref("");
+const creatingProject = ref(false);
+const newProjectInput = ref<HTMLInputElement | null>(null);
+
+function openNewProject() {
+  if (props.busy || creatingProject.value) return;
+  newProjectName.value = "";
+  newProjectError.value = "";
+  showNewProject.value = true;
+  void nextTick(() => newProjectInput.value?.focus());
+}
+
+function cancelNewProject() {
+  if (creatingProject.value) return;
+  showNewProject.value = false;
+  newProjectName.value = "";
+  newProjectError.value = "";
+}
+
+function closeMainDropdown() {
+  mainDropdownOpen.value = false;
+}
+
+async function confirmNewProject() {
+  const name = newProjectName.value.trim();
+  if (props.busy || creatingProject.value || !name) return;
+  creatingProject.value = true;
+  newProjectError.value = "";
+  try {
+    const project = await createWorkspaceProject(name);
+    showNewProject.value = false;
+    handleMainSelect(project.path, closeMainDropdown);
+  } catch (error) {
+    if (error instanceof WorkspaceProjectCreationError) {
+      const keys = {
+        invalidName: "chat.workspaceProjectInvalidName",
+        alreadyExists: "chat.workspaceProjectAlreadyExists",
+        unavailable: "chat.workspaceProjectUnavailable",
+        internal: "chat.workspaceProjectFailed",
+      } as const;
+      newProjectError.value = t(keys[error.kind]);
+    } else {
+      newProjectError.value = t("chat.workspaceProjectFailed");
+    }
+    console.warn("[工作区] 新建项目失败", error);
+  } finally {
+    creatingProject.value = false;
+  }
+}
+
+watch(mainDropdownOpen, (open) => {
+  if (!open) {
+    showNewProject.value = false;
+    newProjectName.value = "";
+    newProjectError.value = "";
+  }
+});
 
 // ========== Git 状态加载与切换 ==========
 

@@ -41,6 +41,8 @@ struct ConversationSearchInput {
 #[serde(rename_all = "camelCase")]
 struct ConversationSearchHit {
     conversation_id: String,
+    parent_conversation_id: Option<String>,
+    conversation_kind: String,
     conversation_title: String,
     /// 标题为空时的兜底标题：会话的最近摘要标题。
     conversation_summary_title: String,
@@ -72,6 +74,8 @@ struct ConversationSearchMatchedHit {
 
 struct ConversationSearchCandidate {
     id: String,
+    parent_conversation_id: Option<String>,
+    conversation_kind: String,
     title: String,
     /// 会话标题为空时用它兜底：这才是点进会话后看到的那行标题。
     summary_title: String,
@@ -293,6 +297,8 @@ fn conversation_search_collect_candidates(
         }
         candidates.push(ConversationSearchCandidate {
             id: conversation_meta.conversation_id.clone(),
+            parent_conversation_id: conversation_meta.parent_conversation_id.clone(),
+            conversation_kind: conversation_meta.conversation_kind.clone(),
             title: conversation_meta.title.clone(),
             summary_title: conversation_meta
                 .summary_title
@@ -505,6 +511,8 @@ fn conversation_search_messages(
                             msg_rank,
                             hit: ConversationSearchHit {
                                 conversation_id: candidate.id.clone(),
+                                parent_conversation_id: candidate.parent_conversation_id.clone(),
+                                conversation_kind: candidate.conversation_kind.clone(),
                                 conversation_title: candidate.title.clone(),
                                 conversation_summary_title: candidate.summary_title.clone(),
                                 created_at: message.created_at.clone(),
@@ -599,6 +607,27 @@ async fn search_conversation_messages(
 #[cfg(test)]
 mod conversation_search_tests {
     use super::*;
+
+    #[test]
+    fn conversation_search_hit_should_serialize_child_navigation() {
+        let hit = ConversationSearchHit {
+            conversation_id: "discussion".to_string(),
+            parent_conversation_id: Some("parent".to_string()),
+            conversation_kind: CONVERSATION_KIND_SIDE_CHAT.to_string(),
+            conversation_title: "讨论".to_string(),
+            conversation_summary_title: String::new(),
+            created_at: now_iso(),
+            snippet: "命中内容".to_string(),
+            conversation_updated_at: now_iso(),
+            workspace_path: String::new(),
+            workspace_name: String::new(),
+            agent_id: DEFAULT_AGENT_ID.to_string(),
+        };
+        let value = serde_json::to_value(hit).expect("搜索结果必须能序列化");
+        assert_eq!(value["conversationId"], "discussion");
+        assert_eq!(value["parentConversationId"], "parent", "子会话搜索命中不能丢失父 id");
+        assert_eq!(value["conversationKind"], CONVERSATION_KIND_SIDE_CHAT);
+    }
 
     #[test]
     fn conversation_search_workspace_key_should_normalize_slashes_and_prefix() {

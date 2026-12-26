@@ -333,6 +333,8 @@ struct RemoteImContactWorkspaceUpdateInput {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RemoteImContactConversationSummary {
+    #[serde(default)]
+    automation_count: usize,
     contact_id: String,
     conversation_id: String,
     title: String,
