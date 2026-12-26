@@ -37,7 +37,6 @@
         <details :open="expandAll || expandedProviderId === provider.id">
           <summary class="text-xs font-normal text-base-content/55" @click.prevent="toggleProvider(provider.id)">
             <span class="min-w-0 flex-1 truncate">{{ provider.name }}</span>
-            <span class="badge badge-ghost badge-xs shrink-0 font-normal text-base-content/60">{{ modelCount(provider) }}</span>
           </summary>
           <ul>
             <template v-for="model in provider.models" :key="model.key">
@@ -121,10 +120,6 @@ function isModelSelected(model: { leaves: Array<{ id: string }> }): boolean {
 
 function summaryValue(item: ApiConfigItem, field: ApiConfigSelectionSummaryField): string {
   return apiConfigSelectionSummary(item, [field], summaryFieldLabels.value);
-}
-
-function modelCount(provider: ApiConfigSelectionMenuProvider): number {
-  return provider.models.length;
 }
 
 const expandedProviderId = ref("");
