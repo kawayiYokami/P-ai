@@ -205,16 +205,15 @@
                   </div>
                   <div
                     v-if="recentHiddenCount > 0 || recentExpandedCount > 0"
-                    class="mx-1 flex min-w-0 items-center gap-2 pb-1.5 pt-0.5"
+                    class="mx-1 mt-1 flex min-w-0 items-center gap-2 border-t border-base-content/10 pb-1.5 pt-1.5"
                   >
                     <button
                       v-if="recentHiddenCount > 0"
                       type="button"
-                      class="group flex h-7.5 items-center gap-2 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
+                      class="group flex h-7.5 items-center gap-1.5 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
                       :title="t('chat.expandRecentConversations', { count: recentLoadMoreStep })"
                       @click.stop="loadMoreRecentConversations"
                     >
-                      <span class="shrink-0" :style="conversationSectionLeadStyle"></span>
                       <AppIcon name="chevron-down" class="h-3.5 w-3.5 shrink-0" />
                       <span>{{ t("chat.expandRecentConversations", { count: recentLoadMoreStep }) }}</span>
                     </button>
