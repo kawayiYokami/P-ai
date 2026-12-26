@@ -134,7 +134,7 @@
                   class="flex w-full items-center gap-2 rounded-lg bg-base-100 px-3 py-2 text-left transition-colors hover:bg-base-200"
                   @click="emit('select', String(item.conversationId || '').trim())"
                 >
-                  <span class="min-w-0 flex-1 truncate text-sm">{{ conversationTitle(item) }}</span>
+                  <span class="min-w-0 truncate text-sm">{{ conversationTitle(item) }}</span>
                   <span
                     v-if="conversationWorkspaceLabel(item)"
                     class="flex min-w-0 max-w-28 shrink-0 items-center gap-1 text-xs text-base-content/65"
@@ -150,7 +150,7 @@
                     <AppIcon name="user" class="size-3 shrink-0" />
                     <span class="truncate">{{ conversationAgentLabel(item) }}</span>
                   </span>
-                  <span class="shrink-0 text-xs text-base-content/40">{{ formatRecentTime(item.lastMessageAt || item.updatedAt || "") }}</span>
+                  <span class="ml-auto shrink-0 text-xs text-base-content/40">{{ formatRecentTime(item.lastMessageAt || item.updatedAt || "") }}</span>
                 </button>
               </div>
             </template>
@@ -180,7 +180,7 @@
                   @click="emit('select', hit.conversationId)"
                 >
                   <span class="flex min-w-0 items-center gap-2">
-                    <span class="min-w-0 flex-1 truncate text-sm font-medium">
+                    <span class="min-w-0 truncate text-sm font-medium">
                       <template v-for="(part, partIndex) in highlightSegments(hitTitle(hit))" :key="partIndex">
                         <span v-if="part.hit" class="text-primary">{{ part.text }}</span>
                         <template v-else>{{ part.text }}</template>
@@ -201,7 +201,7 @@
                       <AppIcon name="user" class="size-3 shrink-0" />
                       <span class="truncate">{{ hitAgentLabel(hit) }}</span>
                     </span>
-                    <span class="shrink-0 text-xs text-base-content/45">{{ formatRecentTime(hit.conversationUpdatedAt || hit.createdAt) }}</span>
+                    <span class="ml-auto shrink-0 text-xs text-base-content/45">{{ formatRecentTime(hit.conversationUpdatedAt || hit.createdAt) }}</span>
                   </span>
                   <span class="line-clamp-2 break-words text-xs leading-5 text-base-content/65">
                     <template v-for="(part, partIndex) in highlightSegments(stripPreviewMarkdown(hit.snippet))" :key="partIndex">

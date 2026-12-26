@@ -115,6 +115,27 @@ describe("PaiConversationSearchPanel", () => {
     expect(row.querySelector('[aria-label="搜索方式"]')).toBeTruthy();
   });
 
+  it.each(["overview", "content"])("%s 结果的项目和智能体紧贴标题，仅时间占据右侧空白", async (mode) => {
+    const item = conversation("短标题", "2026-01-03T00:00:00Z", { workspaceLabel: "测试项目", agentId: "agent" });
+    invokeMock.mockResolvedValue({ hits: [{ conversationId: item.conversationId, conversationTitle: item.title, createdAt: item.updatedAt, workspaceName: item.workspaceLabel, agentId: item.agentId, snippet: "关键词" }] });
+    mountPanel([item], [{ id: "agent", name: "测试智能体" }]);
+    await settle();
+    if (mode === "content") {
+      await inputQuery("关键词");
+      clickButton("搜索");
+      await settle();
+    }
+    const title = document.body.querySelector("button .truncate.text-sm")!;
+    const fields = Array.from(title.parentElement!.children);
+    expect(title.classList.contains("flex-1")).toBe(false);
+    expect(title.classList.contains("min-w-0")).toBe(true);
+    expect(title.classList.contains("truncate")).toBe(true);
+    expect(fields[1].textContent?.trim()).toBe("测试项目");
+    expect(fields[2].textContent?.trim()).toBe("测试智能体");
+    expect(fields[3].classList.contains("ml-auto")).toBe(true);
+    expect(fields[3].classList.contains("shrink-0")).toBe(true);
+  });
+
   it("默认内容模式展示所有概览项，按更新时间逆序且不按置顶排序", async () => {
     const items = [
       conversation("最旧置顶", "2026-01-01T00:00:00Z", { isPinned: true }),
