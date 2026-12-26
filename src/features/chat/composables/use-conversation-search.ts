@@ -1,4 +1,4 @@
-import { ref } from "vue";
+import { computed, ref } from "vue";
 import { invokeTauri } from "../../../services/tauri-api";
 
 /** 来源筛选：本地会话 / 远程联系人，二选一，不提供同时搜两边的入口。 */
@@ -36,10 +36,23 @@ export function useConversationSearch() {
   const loading = ref(false);
   const error = ref("");
   const searched = ref(false);
+  const resultSearchKey = ref<string | null>(null);
+  const searchInput = computed(() => ({
+    query: query.value.trim(),
+    limit: SEARCH_LIMIT,
+    agentId: agentId.value.trim() || null,
+    sourceKinds: [sourceMode.value],
+    workspacePath: workspacePath.value.trim() || null,
+    days: Number(days.value) || 0,
+  }));
+  const searchNeedsRefresh = computed(() => resultSearchKey.value === null
+    ? Boolean(searchInput.value.query)
+    : JSON.stringify(searchInput.value) !== resultSearchKey.value);
 
   async function search() {
-    const trimmed = query.value.trim();
-    if (!trimmed || loading.value) return;
+    const input = searchInput.value;
+    if (!input.query || loading.value) return;
+    const requestSearchKey = JSON.stringify(input);
     loading.value = true;
     // 一开始搜就切到结果态：搜索栏上移、结果区显示转圈，而不是停在居中的初始布局里毫无反馈。
     searched.value = true;
@@ -47,20 +60,13 @@ export function useConversationSearch() {
     try {
       const result = await invokeTauri<{ hits: ConversationSearchHit[] }>(
         "search_conversation_messages",
-        {
-          input: {
-            query: trimmed,
-            limit: SEARCH_LIMIT,
-            agentId: agentId.value.trim() || null,
-            sourceKinds: [sourceMode.value],
-            workspacePath: workspacePath.value.trim() || null,
-            days: Number(days.value) || 0,
-          },
-        },
+        { input },
       );
       hits.value = Array.isArray(result?.hits) ? result.hits : [];
+      resultSearchKey.value = requestSearchKey;
     } catch (err) {
       hits.value = [];
+      resultSearchKey.value = null;
       error.value = String(err);
     } finally {
       loading.value = false;
@@ -77,6 +83,7 @@ export function useConversationSearch() {
     loading,
     error,
     searched,
+    searchNeedsRefresh,
     search,
   };
 }

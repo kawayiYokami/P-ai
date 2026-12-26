@@ -30,7 +30,7 @@
                 v-if="searchMode === 'content'"
                 type="button"
                 class="btn btn-sm join-item shrink-0"
-                :class="query.trim() ? 'btn-primary' : ''"
+                :class="searchNeedsRefresh ? 'btn-primary' : ''"
                 :disabled="loading || !query.trim()"
                 @click="triggerSearch"
               >
@@ -122,7 +122,7 @@
 
         <OverlayScrollArea class="min-h-0 flex-1" scroller-class="h-full">
           <div class="px-3 py-3">
-            <template v-if="searchMode === 'title' || !normalizedQuery">
+            <template v-if="searchMode === 'title'">
               <div v-if="titleMatches.length === 0" class="px-2 py-10 text-center text-sm text-base-content/40">
                 {{ t("chat.conversationSearchPanel.empty") }}
               </div>
@@ -286,7 +286,7 @@ const emit = defineEmits<{
 
 const { t, locale } = useI18n();
 const inputRef = ref<HTMLInputElement | null>(null);
-const searchMode = ref<SearchMode>("content");
+const searchMode = ref<SearchMode>("title");
 const sortMode = ref<SearchSortMode>("time");
 const sortOptions = computed<Array<{ value: SearchSortMode; label: string }>>(() => [
   { value: "name", label: t("chat.conversationSearchPanel.sortName") },
@@ -300,7 +300,7 @@ const searchModeOptions = computed<Array<PaiSegmentedControlOption<SearchMode>>>
   { value: "title", label: t("chat.conversationSearchPanel.modeTitle") },
   { value: "content", label: t("chat.conversationSearchPanel.modeContent") },
 ]);
-const { query, sourceMode, agentId, workspacePath, days, hits, loading, error, searched, search } = useConversationSearch();
+const { query, sourceMode, agentId, workspacePath, days, hits, loading, error, searched, searchNeedsRefresh, search } = useConversationSearch();
 const contentError = error;
 
 const normalizedQuery = computed(() => String(query.value || "").trim().toLocaleLowerCase());
@@ -416,6 +416,7 @@ watch(
   () => props.open,
   async (open) => {
     if (!open) return;
+    searchMode.value = "title";
     await nextTick();
     inputRef.value?.focus();
   },

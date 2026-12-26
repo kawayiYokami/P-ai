@@ -25,14 +25,15 @@ function mountPanel(items: ChatConversationOverviewItem[], agentOptions: Array<{
   const host = document.createElement("div");
   document.body.appendChild(host);
   const conversations = ref(items);
+  const open = ref(true);
   const select = vi.fn();
   const app = createApp({
-    render: () => h(PaiConversationSearchPanel, { open: true, conversations: conversations.value, agentOptions, workspaceOptions, onSelect: select }),
+    render: () => h(PaiConversationSearchPanel, { open: open.value, conversations: conversations.value, agentOptions, workspaceOptions, onSelect: select }),
   });
   app.use(i18n);
   app.mount(host);
   apps.push(app);
-  return { conversations, select };
+  return { conversations, open, select };
 }
 
 function titles() {
@@ -109,7 +110,7 @@ describe("PaiConversationSearchPanel", () => {
     expect(row.classList.contains("flex-wrap")).toBe(false);
     expect(row.textContent).not.toContain("搜索历史");
     expect(row.querySelector('button[aria-label="关闭"]')).toBeTruthy();
-    clickButton("搜标题");
+    clickButton("搜内容");
     await settle();
     expect(input.closest(".join")!.parentElement).toBe(row);
     expect(row.querySelector('[aria-label="搜索方式"]')).toBeTruthy();
@@ -121,6 +122,8 @@ describe("PaiConversationSearchPanel", () => {
     mountPanel([item], [{ id: "agent", name: "测试智能体" }]);
     await settle();
     if (mode === "content") {
+      clickButton("搜内容");
+      await settle();
       await inputQuery("关键词");
       clickButton("搜索");
       await settle();
@@ -136,7 +139,7 @@ describe("PaiConversationSearchPanel", () => {
     expect(fields[3].classList.contains("shrink-0")).toBe(true);
   });
 
-  it("默认内容模式展示所有概览项，按更新时间逆序且不按置顶排序", async () => {
+  it("默认标题模式空关键词展示所有概览项，内容模式未搜索时不展示会话", async () => {
     const items = [
       conversation("最旧置顶", "2026-01-01T00:00:00Z", { isPinned: true }),
       conversation("远程会话", "2026-01-03T00:00:00Z", { kind: "remote_im_contact", lastMessageAt: "2025-01-01T00:00:00Z" }),
@@ -148,6 +151,11 @@ describe("PaiConversationSearchPanel", () => {
     expect(titles()).toEqual(["系统通知", "远程会话", "外部会话", "最旧置顶"]);
     expect(items.map((item) => item.title)).toEqual(["最旧置顶", "远程会话", "外部会话", "系统通知"]);
     expect(invokeMock).not.toHaveBeenCalled();
+    expect(document.body.querySelector(".join button")).toBeNull();
+    clickButton("搜内容");
+    await settle();
+    expect(titles()).toEqual([]);
+    expect(document.body.textContent).toContain("输入关键词后按回车");
     clickButton("搜标题");
     await settle();
     expect(titles()).toEqual(["系统通知", "远程会话", "外部会话", "最旧置顶"]);
@@ -186,9 +194,11 @@ describe("PaiConversationSearchPanel", () => {
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
-  it("内容搜索仍需手动触发，清空后不显示上次命中片段", async () => {
+  it("内容搜索手动触发，条件改变后保留已提交结果并高亮搜索按钮", async () => {
     invokeMock.mockResolvedValue({ hits: [{ conversationId: "命中", conversationTitle: "内容命中", createdAt: "2026-01-03T00:00:00Z", snippet: "上次片段" }] });
     mountPanel([conversation("未归档会话", "2026-01-02T00:00:00Z")]);
+    await settle();
+    clickButton("搜内容");
     await settle();
     await inputQuery("片段");
     expect(invokeMock).not.toHaveBeenCalled();
@@ -196,9 +206,18 @@ describe("PaiConversationSearchPanel", () => {
     await settle();
     expect(invokeMock).toHaveBeenCalledOnce();
     expect(document.body.textContent).toContain("上次片段");
+    const button = document.body.querySelector<HTMLButtonElement>(".join button")!;
+    expect(button.classList.contains("btn-primary")).toBe(false);
+    await inputQuery("新片段");
+    expect(titles()).toEqual(["内容命中"]);
+    expect(button.classList.contains("btn-primary")).toBe(true);
+    await inputQuery("  片段  ");
+    expect(button.classList.contains("btn-primary")).toBe(false);
     await inputQuery("");
-    expect(titles()).toEqual(["未归档会话"]);
-    expect(document.body.textContent).not.toContain("上次片段");
+    expect(titles()).toEqual(["内容命中"]);
+    expect(document.body.textContent).toContain("上次片段");
+    expect(button.disabled).toBe(true);
+    expect(button.classList.contains("btn-primary")).toBe(true);
     expect(invokeMock).toHaveBeenCalledOnce();
   });
 
@@ -233,6 +252,8 @@ describe("PaiConversationSearchPanel", () => {
     invokeMock.mockResolvedValue({ hits });
     const { select } = mountPanel(items, SORT_AGENTS, SORT_WORKSPACES);
     await settle();
+    clickButton("搜内容");
+    await settle();
     await inputQuery("片段");
     clickButton("搜索");
     await settle();
@@ -258,6 +279,33 @@ describe("PaiConversationSearchPanel", () => {
     expect(titles()).toEqual(["项目10", "项目2"]);
     await selectSort("按智能体");
     expect(titles()).toEqual(["项目10", "项目2"]);
+  });
+
+  it("重新打开默认回到标题模式，内容模式空命中不列出全部会话", async () => {
+    invokeMock.mockResolvedValue({ hits: [] });
+    const { open } = mountPanel([conversation("未归档会话", "2026-01-02T00:00:00Z")]);
+    await settle();
+    clickButton("搜内容");
+    await settle();
+    const button = document.body.querySelector<HTMLButtonElement>(".join button")!;
+    expect(button.disabled).toBe(true);
+    expect(button.classList.contains("btn-primary")).toBe(false);
+    await inputQuery("没有命中");
+    expect(titles()).toEqual([]);
+    expect(button.classList.contains("btn-primary")).toBe(true);
+    clickButton("搜索");
+    await settle();
+    expect(titles()).toEqual([]);
+    expect(document.body.textContent).toContain("没有匹配的记录");
+    expect(button.classList.contains("btn-primary")).toBe(false);
+    await inputQuery("");
+    expect(titles()).toEqual([]);
+    open.value = false;
+    await settle();
+    open.value = true;
+    await settle();
+    expect(document.body.querySelector(".join button")).toBeNull();
+    expect(titles()).toEqual(["未归档会话"]);
   });
 
   it("没有未归档会话时显示空态而不是输入提示", async () => {
