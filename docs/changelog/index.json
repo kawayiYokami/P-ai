@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-25T04:53:26.776Z",
-  "latestVersion": "v1.1.10",
+  "generatedAt": "2026-12-26T15:41:38.664Z",
+  "latestVersion": "v1.1.11",
   "releases": [
+    {
+      "version": "v1.1.11",
+      "path": "docs/changelog/releases/v1.1.11.md",
+      "summary": "侧栏的「定时器」页签改为「自动化」，按会话归类展示，沿用综合、项目或智能体分组（远程与 ACP 会话按各自分类归组），显示每个会话的定时器与自动化数量，点击即可切换到对应会话。"
+    },
     {
       "version": "v1.1.10",
       "path": "docs/changelog/releases/v1.1.10.md",
