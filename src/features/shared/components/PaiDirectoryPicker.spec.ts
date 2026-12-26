@@ -154,6 +154,13 @@ describe("PaiDirectoryPicker", () => {
     newFolderButton!.click();
     await settle();
 
+    const scrollArea = document.body.querySelector(".overlay-scroll-area") as HTMLElement;
+    const scroller = scrollArea.querySelector(".overlay-scroll-area-scroller") as HTMLElement;
+    expect(scrollArea.classList.contains("min-h-0")).toBe(true);
+    expect(scrollArea.classList.contains("overflow-hidden")).toBe(true);
+    expect(scroller.classList.contains("h-full")).toBe(true);
+    expect(scroller.classList.contains("h-56")).toBe(false);
+
     const input = document.body.querySelector('input[placeholder="输入文件夹名称"]') as HTMLInputElement | null;
     expect(input).not.toBeNull();
     input!.value = "newdir";

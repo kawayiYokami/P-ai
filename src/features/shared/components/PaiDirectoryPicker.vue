@@ -65,7 +65,7 @@
             </button>
           </div>
 
-          <OverlayScrollArea class="min-h-0 flex-1" scroller-class="h-56">
+          <OverlayScrollArea class="h-56 min-h-0 shrink overflow-hidden" scroller-class="h-full">
             <div class="py-1">
               <div v-if="loading" class="flex items-center gap-2 px-3 py-3 text-sm text-base-content/65">
                 <span class="loading loading-spinner loading-xs"></span>
