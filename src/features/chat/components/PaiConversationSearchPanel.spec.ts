@@ -60,6 +60,23 @@ afterEach(() => {
 });
 
 describe("PaiConversationSearchPanel", () => {
+  it("移除可见标题，搜索框与模式切换保持同一行", async () => {
+    mountPanel([]);
+    await settle();
+    const input = document.body.querySelector('input[type="search"]')!;
+    const modes = document.body.querySelector('[aria-label="搜索方式"]')!;
+    const row = input.closest(".join")!.parentElement!;
+    expect(row).toBe(modes.parentElement!.parentElement);
+    expect(row.classList.contains("flex")).toBe(true);
+    expect(row.classList.contains("flex-wrap")).toBe(false);
+    expect(row.textContent).not.toContain("搜索历史");
+    expect(row.querySelector('button[aria-label="关闭"]')).toBeTruthy();
+    clickButton("搜标题");
+    await settle();
+    expect(input.closest(".join")!.parentElement).toBe(row);
+    expect(row.querySelector('[aria-label="搜索方式"]')).toBeTruthy();
+  });
+
   it("默认内容模式展示所有概览项，按更新时间逆序且不按置顶排序", async () => {
     const items = [
       conversation("最旧置顶", "2026-01-01T00:00:00Z", { isPinned: true }),

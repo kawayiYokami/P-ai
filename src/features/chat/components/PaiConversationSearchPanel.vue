@@ -11,54 +11,51 @@
         <DialogDescription class="sr-only">{{ t("chat.conversationSearchPanel.description") }}</DialogDescription>
 
         <div class="shrink-0 border-b border-base-300 px-4 pb-2.5 pt-3">
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="truncate text-sm font-medium">{{ t("chat.searchHistory") }}</span>
-              <PaiSegmentedControl
-                :model-value="searchMode"
-                :options="searchModeOptions"
-                :full-width="false"
-                size="sm"
-                :aria-label="t('chat.conversationSearchPanel.modeLabel')"
-                @change="setMode"
-              />
+          <div class="flex items-center gap-2">
+            <div class="join flex min-w-0 flex-1">
+              <label class="input input-sm join-item min-w-0 flex-1 bg-base-100">
+                <AppIcon name="search" class="h-[1em] opacity-50" />
+                <input
+                  ref="inputRef"
+                  v-model="query"
+                  class="min-w-0 w-full"
+                  type="search"
+                  required
+                  :placeholder="placeholderText"
+                  @keydown.enter.prevent="handleEnter"
+                  @keydown.esc.prevent="emit('close')"
+                />
+              </label>
+              <button
+                v-if="searchMode === 'content'"
+                type="button"
+                class="btn btn-sm join-item shrink-0"
+                :class="query.trim() ? 'btn-primary' : ''"
+                :disabled="loading || !query.trim()"
+                @click="triggerSearch"
+              >
+                {{ loading ? t("chat.conversationSearchPanel.searching") : t("chat.conversationSearchPanel.searchAction") }}
+              </button>
             </div>
+            <PaiSegmentedControl
+              :model-value="searchMode"
+              :options="searchModeOptions"
+              :full-width="false"
+              class="shrink-0"
+              size="sm"
+              :aria-label="t('chat.conversationSearchPanel.modeLabel')"
+              @change="setMode"
+            />
             <DialogClose as-child>
               <button
                 type="button"
-                class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 p-0"
+                class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 shrink-0 p-0"
                 :title="t('chat.conversationSearchPanel.close')"
                 :aria-label="t('chat.conversationSearchPanel.close')"
               >
                 <AppIcon name="close" class="h-4 w-4" />
               </button>
             </DialogClose>
-          </div>
-
-          <!-- 搜索行 -->
-          <div class="join mt-2 w-full">
-            <label class="input input-sm join-item grow bg-base-100">
-              <AppIcon name="search" class="h-[1em] opacity-50" />
-              <input
-                ref="inputRef"
-                v-model="query"
-                type="search"
-                required
-                :placeholder="placeholderText"
-                @keydown.enter.prevent="handleEnter"
-                @keydown.esc.prevent="emit('close')"
-              />
-            </label>
-            <button
-              v-if="searchMode === 'content'"
-              type="button"
-              class="btn btn-md join-item shrink-0"
-              :class="query.trim() ? 'btn-primary' : ''"
-              :disabled="loading || !query.trim()"
-              @click="triggerSearch"
-            >
-              {{ loading ? t("chat.conversationSearchPanel.searching") : t("chat.conversationSearchPanel.searchAction") }}
-            </button>
           </div>
 
           <!-- 内容模式的筛选行；标题模式沿用旧过滤口径，不带这些筛选 -->
