@@ -53,6 +53,44 @@ async function inputQuery(value: string) {
   await settle();
 }
 
+async function selectSort(label: string) {
+  const trigger = document.body.querySelector<HTMLButtonElement>('button[aria-label="排序方式"]')!;
+  trigger.click();
+  await settle();
+  const option = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')).find((item) => item.textContent?.trim() === label);
+  expect(option).toBeTruthy();
+  option!.click();
+  await settle();
+  expect(trigger.getAttribute("aria-expanded")).toBe("false");
+}
+
+const SORT_CASES = [
+  ["按名称", ["Alpha", "Birch", "Cedar", "Delta"]],
+  ["按时间", ["Delta", "Cedar", "Birch", "Alpha"]],
+  ["按项目", ["Delta", "Birch", "Alpha", "Cedar"]],
+  ["按智能体", ["Cedar", "Delta", "Birch", "Alpha"]],
+] as const;
+
+const SORT_AGENTS = [
+  { id: "agent-z", name: "Amber" },
+  { id: "agent-a", name: "Cobalt" },
+  { id: "agent-b", name: "Birch" },
+];
+
+const SORT_WORKSPACES = [
+  { path: "/projects/z", label: "Alpha" },
+  { path: "/projects/a", label: "Gamma" },
+];
+
+function sortConversations() {
+  return [
+    conversation("Cedar", "2026-01-03T00:00:00Z", { workspaceRootPath: "/projects/a", agentId: "agent-z" }),
+    conversation("Alpha", "2026-01-01T00:00:00Z", { workspaceLabel: "Beta", agentId: "agent-a" }),
+    conversation("Birch", "2026-01-02T00:00:00Z", { workspaceRootPath: "/projects/z", agentId: "agent-b" }),
+    conversation("Delta", "2026-01-04T00:00:00Z", { workspaceRootPath: "/projects/z", agentId: "agent-b" }),
+  ];
+}
+
 afterEach(() => {
   for (const app of apps.splice(0)) app.unmount();
   invokeMock.mockReset();
@@ -141,6 +179,64 @@ describe("PaiConversationSearchPanel", () => {
     expect(titles()).toEqual(["未归档会话"]);
     expect(document.body.textContent).not.toContain("上次片段");
     expect(invokeMock).toHaveBeenCalledOnce();
+  });
+
+  it.each(SORT_CASES)("概览列表支持%s，过滤和模式切换不重置排序", async (label, expected) => {
+    const items = sortConversations();
+    mountPanel(items, SORT_AGENTS, SORT_WORKSPACES);
+    await settle();
+    await selectSort(label);
+    expect(titles()).toEqual(expected);
+    expect(items.map((item) => item.title)).toEqual(["Cedar", "Alpha", "Birch", "Delta"]);
+    clickButton("搜标题");
+    await settle();
+    await inputQuery("a");
+    expect(titles()).toEqual(expected.filter((name) => name.toLowerCase().includes("a")));
+    await inputQuery("");
+    expect(titles()).toEqual(expected);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it.each(SORT_CASES)("内容命中支持%s，切换排序不重复检索", async (label, expected) => {
+    const items = sortConversations();
+    const hits = items.map((item) => ({
+      conversationId: item.conversationId,
+      conversationTitle: item.title,
+      conversationUpdatedAt: item.updatedAt,
+      createdAt: "2025-01-01T00:00:00Z",
+      snippet: "命中片段",
+      workspacePath: item.workspaceRootPath,
+      workspaceName: item.workspaceLabel,
+      agentId: item.agentId,
+    }));
+    invokeMock.mockResolvedValue({ hits });
+    const { select } = mountPanel(items, SORT_AGENTS, SORT_WORKSPACES);
+    await settle();
+    await inputQuery("片段");
+    clickButton("搜索");
+    await settle();
+    await selectSort(label);
+    expect(titles()).toEqual(expected);
+    expect(hits.map((hit) => hit.conversationTitle)).toEqual(["Cedar", "Alpha", "Birch", "Delta"]);
+    clickButton(expected[0]);
+    expect(select).toHaveBeenCalledExactlyOnceWith(`id-${expected[0]}`);
+    await inputQuery("");
+    expect(titles()).toEqual(expected);
+    expect(invokeMock).toHaveBeenCalledOnce();
+  });
+
+  it("名称自然排序，缺少项目或智能体仍能切换排序", async () => {
+    mountPanel([
+      conversation("项目10", "2026-01-02T00:00:00Z"),
+      conversation("项目2", "2026-01-01T00:00:00Z"),
+    ]);
+    await settle();
+    await selectSort("按名称");
+    expect(titles()).toEqual(["项目2", "项目10"]);
+    await selectSort("按项目");
+    expect(titles()).toEqual(["项目10", "项目2"]);
+    await selectSort("按智能体");
+    expect(titles()).toEqual(["项目10", "项目2"]);
   });
 
   it("没有未归档会话时显示空态而不是输入提示", async () => {

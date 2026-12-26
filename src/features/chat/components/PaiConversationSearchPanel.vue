@@ -46,6 +46,39 @@
               :aria-label="t('chat.conversationSearchPanel.modeLabel')"
               @change="setMode"
             />
+            <DropdownMenuRoot>
+              <DropdownMenuTrigger as-child>
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs h-7 min-h-7 w-7 min-w-7 shrink-0 p-0"
+                  :title="sortButtonTitle"
+                  :aria-label="t('chat.conversationSearchPanel.sortLabel')"
+                >
+                  <AppIcon name="list-filter" class="h-4 w-4" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuPortal>
+                <DropdownMenuContent
+                  align="end"
+                  :side-offset="6"
+                  class="z-[1300] w-40 rounded-box border border-base-300 bg-base-100 p-1 text-base-content shadow-xl"
+                >
+                  <DropdownMenuRadioGroup v-model="sortMode" class="menu menu-sm w-full p-0">
+                    <DropdownMenuRadioItem
+                      v-for="option in sortOptions"
+                      :key="option.value"
+                      :value="option.value"
+                      class="flex cursor-pointer items-center gap-2 rounded-field px-3 py-2 text-sm outline-none data-[highlighted]:bg-base-200"
+                    >
+                      <span class="min-w-0 flex-1">{{ option.label }}</span>
+                      <DropdownMenuItemIndicator>
+                        <AppIcon name="check" class="h-3 w-3" />
+                      </DropdownMenuItemIndicator>
+                    </DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenuPortal>
+            </DropdownMenuRoot>
             <DialogClose as-child>
               <button
                 type="button"
@@ -140,7 +173,7 @@
             <template v-else>
               <div v-if="hits.length > 0" class="flex flex-col divide-y divide-base-200/70">
                 <button
-                  v-for="(hit, index) in hits"
+                  v-for="(hit, index) in sortedHits"
                   :key="`${hit.conversationId}-${index}`"
                   type="button"
                   class="flex w-full flex-col gap-1 rounded-field px-1 py-2.5 text-left transition-colors hover:bg-base-200/60"
@@ -199,6 +232,13 @@ import {
   DialogPortal,
   DialogRoot,
   DialogTitle,
+  DropdownMenuContent,
+  DropdownMenuItemIndicator,
+  DropdownMenuPortal,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuRoot,
+  DropdownMenuTrigger,
 } from "reka-ui";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
@@ -223,6 +263,8 @@ import {
 } from "../composables/use-conversation-search";
 
 type SearchMode = "title" | "content";
+type SearchSortMode = "name" | "time" | "project" | "agent";
+type SearchSortValues = { name: string; time: number; project: string; agent: string };
 
 const props = withDefaults(defineProps<{
   open: boolean;
@@ -245,6 +287,15 @@ const emit = defineEmits<{
 const { t, locale } = useI18n();
 const inputRef = ref<HTMLInputElement | null>(null);
 const searchMode = ref<SearchMode>("content");
+const sortMode = ref<SearchSortMode>("time");
+const sortOptions = computed<Array<{ value: SearchSortMode; label: string }>>(() => [
+  { value: "name", label: t("chat.conversationSearchPanel.sortName") },
+  { value: "time", label: t("chat.conversationSearchPanel.sortTime") },
+  { value: "project", label: t("chat.conversationSearchPanel.sortProject") },
+  { value: "agent", label: t("chat.conversationSearchPanel.sortAgent") },
+]);
+const sortButtonTitle = computed(() => `${t("chat.conversationSearchPanel.sortLabel")}: ${sortOptions.value.find((option) => option.value === sortMode.value)?.label}`);
+const sortCollator = computed(() => new Intl.Collator(locale.value, { numeric: true, sensitivity: "base" }));
 const searchModeOptions = computed<Array<PaiSegmentedControlOption<SearchMode>>>(() => [
   { value: "title", label: t("chat.conversationSearchPanel.modeTitle") },
   { value: "content", label: t("chat.conversationSearchPanel.modeContent") },
@@ -298,8 +349,46 @@ const titleMatches = computed<ChatConversationOverviewItem[]>(() => {
   return props.conversations
     .filter((item) => !keyword || (!item.isSystemNotificationConversation
       && conversationMatchesTitleSearch(item, keyword, titleSearchLabels.value)))
-    .sort((left, right) => conversationTimeValue(right) - conversationTimeValue(left));
+    .map((item) => ({
+      item,
+      name: conversationTitle(item),
+      time: conversationTimeValue(item),
+      project: conversationWorkspaceLabel(item),
+      agent: conversationAgentLabel(item),
+    }))
+    .sort(compareSearchSortValues)
+    .map(({ item }) => item);
 });
+
+const sortedHits = computed(() => hits.value
+  .map((hit) => ({
+    hit,
+    name: hitTitle(hit),
+    time: Date.parse(hit.conversationUpdatedAt || hit.createdAt) || 0,
+    project: hitWorkspaceLabel(hit),
+    agent: hitAgentLabel(hit),
+  }))
+  .sort(compareSearchSortValues)
+  .map(({ hit }) => hit));
+
+function compareSearchSortValues(left: SearchSortValues, right: SearchSortValues): number {
+  let order = 0;
+  switch (sortMode.value) {
+    case "name":
+      order = sortCollator.value.compare(left.name, right.name);
+      break;
+    case "time":
+      order = right.time - left.time;
+      break;
+    case "project":
+      order = sortCollator.value.compare(left.project, right.project);
+      break;
+    case "agent":
+      order = sortCollator.value.compare(left.agent, right.agent);
+      break;
+  }
+  return order || right.time - left.time || sortCollator.value.compare(left.name, right.name);
+}
 
 const sourceOptions = computed<Array<{ value: string; label: string }>>(() => [
   { value: "localConversation", label: t("chat.conversationSearchPanel.sourceLocal") },
