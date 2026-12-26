@@ -2078,6 +2078,7 @@
     "todoIntentionWithPersona": "{name} plans to {todo}",
     "todoIntention": "Plans to {todo}",
     "loadMore": "Load more",
+    "expandRecentConversations": "Show {count} more",
     "collapseSection": "Collapse",
     "noMoreHistory": "No more messages",
     "recipientMissingTitle": "This conversation needs a new owner",

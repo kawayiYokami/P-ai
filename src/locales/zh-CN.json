@@ -2078,6 +2078,7 @@
     "todoIntentionWithPersona": "{name} 打算{todo}",
     "todoIntention": "打算{todo}",
     "loadMore": "加载更多",
+    "expandRecentConversations": "展开{count}个",
     "collapseSection": "收起",
     "noMoreHistory": "已经没有更多消息",
     "recipientMissingTitle": "当前会话接管人不可用",

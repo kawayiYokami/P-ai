@@ -198,35 +198,36 @@
                     </CollapsibleGroup>
                   </template>
                   <div
-                    v-if="recentHiddenCount > 0 || recentExtraCount > 0"
+                    v-if="recentEmptyWithinWindowVisible"
+                    class="px-3 py-3 text-center text-xs text-base-content/50"
+                  >
+                    {{ t("chat.recentEmptyWithinWindow") }}
+                  </div>
+                  <div
+                    v-if="recentHiddenCount > 0 || recentExpandedCount > 0"
                     class="mx-1 flex min-w-0 items-center gap-2 pb-1.5 pt-0.5"
                   >
                     <button
                       v-if="recentHiddenCount > 0"
                       type="button"
                       class="group flex h-7.5 items-center gap-2 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
-                      :title="t('chat.loadMore')"
+                      :title="t('chat.expandRecentConversations', { count: recentLoadMoreStep })"
                       @click.stop="loadMoreRecentConversations"
                     >
                       <span class="shrink-0" :style="conversationSectionLeadStyle"></span>
-                      <span>{{ t("chat.loadMore") }}（{{ recentHiddenCount }}）</span>
+                      <AppIcon name="chevron-down" class="h-3.5 w-3.5 shrink-0" />
+                      <span>{{ t("chat.expandRecentConversations", { count: recentLoadMoreStep }) }}</span>
                     </button>
                     <button
-                      v-if="recentExtraCount > 0"
+                      v-if="recentExpandedCount > 0"
                       type="button"
-                      class="flex flex-1 h-7.5 items-center rounded-lg px-2 text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
+                      class="ml-auto flex h-7.5 items-center gap-1.5 rounded-lg px-2.5 text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
                       :title="t('chat.collapseSection')"
                       @click.stop="collapseRecentConversations"
                     >
+                      <AppIcon name="chevron-up" class="h-3.5 w-3.5" />
                       {{ t("chat.collapseSection") }}
                     </button>
-                  </div>
-                  <!-- 窗口内一条会话都没有：区块留着，这里给一行空态，别让人以为功能没了 -->
-                  <div
-                    v-if="recentEmptyWithinWindowVisible"
-                    class="px-3 py-3 text-center text-xs text-base-content/50"
-                  >
-                    {{ t("chat.recentEmptyWithinWindow") }}
                   </div>
                 </div>
               </div>
@@ -694,6 +695,7 @@ import {
   type ConversationSectionOrderState,
   type ConversationSidebarTab,
 } from "../utils/conversation-sections";
+import { conversationNeedsRecentAttention } from "../utils/conversation-item-display";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 import ChatConversationFloatingScroll from "./ChatConversationFloatingScroll.vue";
 import ChatTimerSidebarPanel from "./ChatTimerSidebarPanel.vue";
@@ -716,6 +718,7 @@ type BatchArchiveConversationsOutput = {
 const CONVERSATION_SECTION_UNUSED_DAYS = 7;
 const CONVERSATION_SECTION_MIN_VISIBLE = 5;
 const CONVERSATION_SECTION_LOAD_MORE_STEP = 10;
+const RECENT_CONVERSATION_LOAD_MORE_STEP = 5;
 const CONVERSATION_SECTION_RESET_DELAY_MS = 30_000;
 const CONVERSATION_GROUPING_STORAGE_KEY = "easy-call.chat.conversation-grouping.v1";
 const LEGACY_COMPACT_VIEW_STORAGE_KEY = "easy-call.chat.conversation-compact-view.v1";
@@ -934,21 +937,40 @@ const recentWhitelistItems = computed<ChatConversationOverviewItem[]>(() => {
   return recentWhitelistItemsForTab(props.items, tab, props.activeConversationId);
 });
 
-// 候选集合本身已经收敛为「窗口内正常会话 + 全部异常会话」，初始展示量覆盖全部候选，
-// 避免时间窗口外的异常会话被 maxCount 截掉；下限仍是 CONVERSATION_SECTION_MIN_VISIBLE。
-const recentBaseCount = computed(() =>
-  Math.max(
-    CONVERSATION_SECTION_MIN_VISIBLE,
-    allRecentCandidateItems.value.length,
-  ),
+const recentExpansionCandidateItems = computed(() => {
+  const tab = activeConversationTab.value;
+  if (tab !== "local" && tab !== "contact") return [];
+  return recentCandidateItemsForTab(props.items, tab, { activeConversationId: props.activeConversationId });
+});
+
+// 当前会话及需关注的会话不参与折叠，避免旧会话的异常状态被分页隐藏。
+const recentInitialItems = computed(() =>
+  allRecentCandidateItems.value.filter((item, index) => {
+    const id = item.conversationId;
+    return index < CONVERSATION_SECTION_MIN_VISIBLE
+      || id === props.activeConversationId
+      || conversationNeedsRecentAttention(
+        item,
+        props.activeConversationId,
+        conversationStatusById.value[id],
+        props.pendingApprovalConversationIds?.has(id),
+      );
+  }),
 );
+const recentFoldableItems = computed(() => {
+  const initialIds = new Set(recentInitialItems.value.map((item) => item.conversationId));
+  return recentExpansionCandidateItems.value.filter((item) => !initialIds.has(item.conversationId));
+});
 const recentExtraCount = computed(() =>
   recentLoadMoreCount(conversationSectionLoadMoreCounts.value, activeConversationTab.value),
 );
-const recentVisibleLimit = computed(() => recentBaseCount.value + recentExtraCount.value);
-const recentHiddenCount = computed(() =>
-  Math.max(0, allRecentCandidateItems.value.length - recentVisibleLimit.value),
-);
+const recentExpandedCount = computed(() => Math.min(recentExtraCount.value, recentFoldableItems.value.length));
+const recentHiddenCount = computed(() => recentFoldableItems.value.length - recentExpandedCount.value);
+const recentLoadMoreStep = computed(() => Math.min(RECENT_CONVERSATION_LOAD_MORE_STEP, recentHiddenCount.value));
+const recentVisibleItems = computed(() => {
+  const hiddenIds = new Set(recentFoldableItems.value.slice(recentExpandedCount.value).map((item) => item.conversationId));
+  return recentExpansionCandidateItems.value.filter((item) => !hiddenIds.has(item.conversationId));
+});
 
 function loadMoreRecentConversations() {
   const tab = activeConversationTab.value;
@@ -956,7 +978,7 @@ function loadMoreRecentConversations() {
   conversationSectionLoadMoreCounts.value = setRecentLoadMoreCount(
     conversationSectionLoadMoreCounts.value,
     tab,
-    current + CONVERSATION_SECTION_LOAD_MORE_STEP,
+    current + recentLoadMoreStep.value,
   );
   scheduleConversationListScrollbarUpdate();
 }
@@ -975,9 +997,7 @@ const rawRecentSections = computed<ConversationSection[]>(() => {
   // 「最近」超级区块两个 tab 共用：只有候选 kind 与桶标题按 tab 走
   if (tab !== "local" && tab !== "contact") return [];
   const isContact = tab === "contact";
-  // 数据源必须是**窗口过滤后**的候选：分组构建自己不看时间窗口，
-  // 把 props.items 直接喂进来会让窗口外的旧会话照样出现在「最近」里。
-  return buildRecentConversationSections(allRecentCandidateItems.value, {
+  return buildRecentConversationSections(recentVisibleItems.value, {
     includeKinds: RECENT_CANDIDATE_KINDS[tab],
     titles: {
       recent: t("chat.recentConversations"),
@@ -994,7 +1014,6 @@ const rawRecentSections = computed<ConversationSection[]>(() => {
     activeConversationId: props.activeConversationId,
     grouping: conversationGrouping.value,
     personaNameMap: props.personaNameMap,
-    maxCount: recentVisibleLimit.value,
   });
 });
 
@@ -1331,8 +1350,7 @@ function defaultVisibleConversationCount(section: ConversationSection): number {
   if (items.length <= CONVERSATION_SECTION_MIN_VISIBLE) return items.length;
   if (section.key === "pinned") return items.length;
   if (section.key.startsWith("recent:") || section.key === RECENT_CONVERSATION_SECTION_KEY) {
-    // 「最近」大区的可见量在上游按 maxCount（窗口内条数 + 加载更多步进）统一截断，
-    // 这里不再二次截断，否则「加载更多」放出来的条目会被重新砍回去。
+    // 最近已在分组前分页，此处二次截断会隐藏展开的条目。
     return items.length;
   }
   const thresholdMs = Date.now() - CONVERSATION_SECTION_UNUSED_DAYS * 24 * 60 * 60 * 1000;
