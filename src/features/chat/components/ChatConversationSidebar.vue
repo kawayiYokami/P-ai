@@ -54,7 +54,7 @@
             <!-- 1. 最近大区：本地与远程两个 tab 共用同一个超级区块。
                  窗口内一条都没有时区块照常渲染，只在列表位置给一行空态。 -->
             <div v-if="recentBlockVisible" class="super-section mb-1">
-              <div class="mx-1 mt-1 mb-0.5 flex select-none items-center justify-between rounded px-1.5 py-0.5 text-sm text-base-content/60">
+              <div class="conversation-section-heading mx-1 mt-1 mb-0.5 flex select-none items-center justify-between rounded px-1.5 py-0.5 text-sm text-base-content/60">
                 <!-- 左边：折叠/展开按钮（只控制内容区开合） -->
                 <button
                   type="button"
@@ -78,11 +78,12 @@
                     panel-class="w-36 p-1"
                     placement="bottom"
                   >
-                    <template #trigger="{ toggle: toggleTimeFilter }">
+                    <template #trigger="{ open, toggle: toggleTimeFilter }">
                       <button
                         type="button"
-                        class="btn btn-ghost btn-md btn-square text-base-content/60 hover:text-base-content"
+                        class="conversation-heading-action btn btn-ghost btn-md btn-square text-base-content/60 hover:text-base-content"
                         :title="currentRecentTimeLabel"
+                        :aria-expanded="open"
                         @click.stop="toggleTimeFilter"
                       >
                         <AppIcon name="clock" class="h-4 w-4" />
@@ -314,7 +315,7 @@
 
             <!-- 3. 本地 tab：分类名大区 -->
             <div v-if="displayedCategorySections.length > 0" class="super-section">
-              <div class="mx-1 mt-2 mb-0.5 flex select-none items-center justify-between rounded px-1.5 py-0.5 text-sm text-base-content/60">
+              <div class="conversation-section-heading mx-1 mt-2 mb-0.5 flex select-none items-center justify-between rounded px-1.5 py-0.5 text-sm text-base-content/60">
                 <!-- 左边：折叠/展开按钮（只控制内容区开合） -->
                 <button
                   type="button"
@@ -1804,6 +1805,26 @@ function formatConversationTime(value?: string): string {
 </script>
 
 <style scoped>
+.conversation-section-heading :deep(.conversation-heading-action) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+
+.conversation-section-heading:hover :deep(.conversation-heading-action),
+.conversation-section-heading:focus-within :deep(.conversation-heading-action),
+.conversation-section-heading:has([aria-expanded="true"]) :deep(.conversation-heading-action) {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .conversation-section-heading :deep(.conversation-heading-action) {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
 /* 分支子树收起/展开走 grid 行轨道过渡，与 CollapsibleGroup 同款：快速连点只改目标值，
    浏览器从当前计算值接着过渡，不会吞点击也不会留中间态 */
 .conv-branch-shell {

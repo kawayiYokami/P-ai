@@ -154,6 +154,26 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
     }
   });
 
+  it("时间筛选按钮的展开状态随打开、关闭和选择同步", async () => {
+    const view = await mountSidebar([localItem("fresh", hoursAgo(1)), localItem("older", hoursAgo(30))], "local");
+    try {
+      const trigger = view.container.querySelector<HTMLButtonElement>(`button[title="${i18n.global.t("chat.recentWithinHours", { count: 24 })}"]`);
+      expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+      trigger!.click();
+      await nextTick();
+      expect(trigger?.getAttribute("aria-expanded")).toBe("true");
+      trigger!.click();
+      await nextTick();
+      expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+      await pickTimeWindowHours(view, 48);
+      expect(trigger?.getAttribute("aria-expanded")).toBe("false");
+      expect(trigger?.title).toBe(i18n.global.t("chat.recentWithinHours", { count: 48 }));
+      expect(view.recentRowCount()).toBe(2);
+    } finally {
+      view.unmount();
+    }
+  });
+
   it("远程最近也提供分类入口，切换不会影响时间窗口筛选", async () => {
     const view = await mountSidebar([remoteItem("im-fresh", hoursAgo(1)), remoteItem("im-30h", hoursAgo(30))], "contact");
     try {

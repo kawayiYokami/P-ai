@@ -3,7 +3,7 @@
     <DropdownMenuTrigger as-child>
       <button
         type="button"
-        class="btn btn-ghost btn-md btn-square shrink-0 text-base-content/60 hover:text-base-content"
+        class="conversation-heading-action btn btn-ghost btn-md btn-square shrink-0 text-base-content/60 hover:text-base-content"
         :title="t('chat.conversationGroupingMode')"
         :aria-label="t('chat.conversationGroupingMode')"
       >
