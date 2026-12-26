@@ -114,7 +114,7 @@
           </div>
         </div>
 
-        <ConversationSearchPanel
+        <PaiConversationSearchPanel
           :open="conversationSearchOpen"
           :conversations="conversationSearchConversations"
           :agent-options="conversationSearchAgentOptions"
@@ -1474,7 +1474,7 @@ import type { AgentPersonaOption } from "../../shared/agent-persona-options";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import { clearNativeTextSelection } from "../../../utils/native-selection";
 import { registerShortcutHandlers } from "../../shortcuts/shortcut-store";
-import ConversationSearchPanel from "../components/ConversationSearchPanel.vue";
+import PaiConversationSearchPanel from "../components/PaiConversationSearchPanel.vue";
 import KanbanBoardPanel from "../components/kanban/KanbanBoardPanel.vue";
 import { useKanbanBoard } from "../composables/use-kanban-board";
 import { useKanbanIssueReferences } from "../composables/use-kanban-issue-references";

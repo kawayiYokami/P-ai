@@ -5,7 +5,7 @@
         <input v-model="panelOpen" type="checkbox" class="checkbox checkbox-xs" />
         打开搜索覆盖层
       </label>
-      <span class="text-base-content/45">真实 ConversationSearchPanel（reka-ui Dialog 覆盖层），标题模式可即时输入关键词过滤</span>
+      <span class="text-base-content/45">真实 PaiConversationSearchPanel（reka-ui Dialog 覆盖层），标题模式可即时输入关键词过滤</span>
     </GalleryControls>
 
     <div class="relative h-[420px] overflow-hidden rounded-box border border-base-300 bg-base-200 p-4">
@@ -16,7 +16,7 @@
       </div>
     </div>
 
-    <ConversationSearchPanel
+    <PaiConversationSearchPanel
       :open="panelOpen"
       :conversations="MOCK_CONVERSATIONS"
       :agent-options="MOCK_AGENTS"
@@ -31,7 +31,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { ChatConversationOverviewItem } from "../../../types/app";
-import ConversationSearchPanel from "./ConversationSearchPanel.vue";
+import PaiConversationSearchPanel from "./PaiConversationSearchPanel.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 
 const panelOpen = ref(true);

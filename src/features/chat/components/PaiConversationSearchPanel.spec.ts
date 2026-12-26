@@ -1,0 +1,137 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createApp, h, nextTick, ref, type App } from "vue";
+import { i18n } from "../../../i18n";
+import type { ChatConversationOverviewItem } from "../../../types/app";
+import PaiConversationSearchPanel from "./PaiConversationSearchPanel.vue";
+
+const invokeMock = vi.hoisted(() => vi.fn());
+vi.mock("../../../services/tauri-api", () => ({ invokeTauri: invokeMock }));
+
+const apps: App[] = [];
+
+async function settle() {
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+}
+
+function conversation(conversationId: string, updatedAt: string, extra: Partial<ChatConversationOverviewItem> = {}): ChatConversationOverviewItem {
+  return { conversationId: `id-${conversationId}`, title: conversationId, updatedAt, messageCount: 0, kind: "local_unarchived", ...extra };
+}
+
+function mountPanel(items: ChatConversationOverviewItem[], agentOptions: Array<{ id: string; name: string }> = [], workspaceOptions: Array<{ path: string; label: string }> = []) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const conversations = ref(items);
+  const select = vi.fn();
+  const app = createApp({
+    render: () => h(PaiConversationSearchPanel, { open: true, conversations: conversations.value, agentOptions, workspaceOptions, onSelect: select }),
+  });
+  app.use(i18n);
+  app.mount(host);
+  apps.push(app);
+  return { conversations, select };
+}
+
+function titles() {
+  return Array.from(document.body.querySelectorAll("button .truncate.text-sm")).map((item) => item.textContent?.trim());
+}
+
+function clickButton(text: string) {
+  const button = Array.from(document.body.querySelectorAll("button")).find((item) => item.textContent?.trim() === text
+    || item.querySelector(".truncate.text-sm")?.textContent?.trim() === text);
+  expect(button).toBeTruthy();
+  button!.click();
+}
+
+async function inputQuery(value: string) {
+  const input = document.body.querySelector('input[type="search"]') as HTMLInputElement;
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  await settle();
+}
+
+afterEach(() => {
+  for (const app of apps.splice(0)) app.unmount();
+  invokeMock.mockReset();
+  document.body.innerHTML = "";
+});
+
+describe("PaiConversationSearchPanel", () => {
+  it("默认内容模式展示所有概览项，按更新时间逆序且不按置顶排序", async () => {
+    const items = [
+      conversation("最旧置顶", "2026-01-01T00:00:00Z", { isPinned: true }),
+      conversation("远程会话", "2026-01-03T00:00:00Z", { kind: "remote_im_contact", lastMessageAt: "2025-01-01T00:00:00Z" }),
+      conversation("外部会话", "2026-01-02T00:00:00Z", { kind: "acp_session" }),
+      conversation("系统通知", "2026-01-04T00:00:00Z", { isSystemNotificationConversation: true }),
+    ];
+    mountPanel(items);
+    await settle();
+    expect(titles()).toEqual(["系统通知", "远程会话", "外部会话", "最旧置顶"]);
+    expect(items.map((item) => item.title)).toEqual(["最旧置顶", "远程会话", "外部会话", "系统通知"]);
+    expect(invokeMock).not.toHaveBeenCalled();
+    clickButton("搜标题");
+    await settle();
+    expect(titles()).toEqual(["系统通知", "远程会话", "外部会话", "最旧置顶"]);
+  });
+
+  it("不截断会话列表，概览变化即时更新并支持按 id 选择", async () => {
+    const items = Array.from({ length: 60 }, (_, index) => conversation(`会话-${index}`, new Date(index * 60_000).toISOString()));
+    const { conversations, select } = mountPanel(items);
+    await settle();
+    expect(titles()).toHaveLength(60);
+    expect(titles()[0]).toBe("会话-59");
+    clickButton("会话-59");
+    expect(select).toHaveBeenCalledExactlyOnceWith("id-会话-59");
+    conversations.value = [conversation("新会话", "2026-02-01T00:00:00Z")];
+    await settle();
+    expect(titles()).toEqual(["新会话"]);
+  });
+
+  it("标题搜索保留标题和预览匹配，清空或空白关键词恢复全部会话", async () => {
+    mountPanel([
+      conversation("旧会话", "2026-01-01T00:00:00Z", { previewMessages: [{ messageId: "m", role: "user", createdAt: "2026-01-01T00:00:00Z", textPreview: "特殊预览" }] }),
+      conversation("新会话", "2026-01-02T00:00:00Z"),
+    ]);
+    await settle();
+    clickButton("搜标题");
+    await settle();
+    await inputQuery("新会话");
+    expect(titles()).toEqual(["新会话"]);
+    await inputQuery("特殊预览");
+    expect(titles()).toEqual(["旧会话"]);
+    await inputQuery("找不到的关键词");
+    expect(titles()).toEqual([]);
+    expect(document.body.textContent).toContain("没有匹配的记录");
+    await inputQuery("   ");
+    expect(titles()).toEqual(["新会话", "旧会话"]);
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("内容搜索仍需手动触发，清空后不显示上次命中片段", async () => {
+    invokeMock.mockResolvedValue({ hits: [{ conversationId: "命中", conversationTitle: "内容命中", createdAt: "2026-01-03T00:00:00Z", snippet: "上次片段" }] });
+    mountPanel([conversation("未归档会话", "2026-01-02T00:00:00Z")]);
+    await settle();
+    await inputQuery("片段");
+    expect(invokeMock).not.toHaveBeenCalled();
+    clickButton("搜索");
+    await settle();
+    expect(invokeMock).toHaveBeenCalledOnce();
+    expect(document.body.textContent).toContain("上次片段");
+    await inputQuery("");
+    expect(titles()).toEqual(["未归档会话"]);
+    expect(document.body.textContent).not.toContain("上次片段");
+    expect(invokeMock).toHaveBeenCalledOnce();
+  });
+
+  it("没有未归档会话时显示空态而不是输入提示", async () => {
+    mountPanel([]);
+    await settle();
+    expect(titles()).toEqual([]);
+    expect(document.body.textContent).toContain("没有匹配的记录");
+    expect(document.body.textContent).not.toContain("输入关键词后按回车");
+    expect(invokeMock).not.toHaveBeenCalled();
+  });
+});

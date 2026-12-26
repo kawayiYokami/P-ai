@@ -92,11 +92,8 @@
 
         <OverlayScrollArea class="min-h-0 flex-1" scroller-class="h-full">
           <div class="px-3 py-3">
-            <template v-if="searchMode === 'title'">
-              <div v-if="!normalizedQuery" class="px-2 py-10 text-center text-sm text-base-content/40">
-                {{ t("chat.conversationSearchPanel.titleHint") }}
-              </div>
-              <div v-else-if="titleMatches.length === 0" class="px-2 py-10 text-center text-sm text-base-content/40">
+            <template v-if="searchMode === 'title' || !normalizedQuery">
+              <div v-if="titleMatches.length === 0" class="px-2 py-10 text-center text-sm text-base-content/40">
                 {{ t("chat.conversationSearchPanel.empty") }}
               </div>
               <div v-else class="flex flex-col gap-1">
@@ -301,10 +298,9 @@ const titleSearchLabels = computed<ConversationTitleSearchLabels>(() => ({
 
 const titleMatches = computed<ChatConversationOverviewItem[]>(() => {
   const keyword = normalizedQuery.value;
-  if (!keyword) return [];
   return props.conversations
-    .filter((item) => !item.isSystemNotificationConversation)
-    .filter((item) => conversationMatchesTitleSearch(item, keyword, titleSearchLabels.value))
+    .filter((item) => !keyword || (!item.isSystemNotificationConversation
+      && conversationMatchesTitleSearch(item, keyword, titleSearchLabels.value)))
     .sort((left, right) => conversationTimeValue(right) - conversationTimeValue(left));
 });
 
