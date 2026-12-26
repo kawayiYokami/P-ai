@@ -2368,6 +2368,7 @@
     "groupingByPersona": "智能體",
     "groupingByWorkspace": "專案",
     "groupingByMixed": "綜合",
+    "conversationGroupingMode": "切換分類",
     "conversationSearchEmpty": "沒有符合的會話",
     "conversationSearchPanel": {
       "openTitle": "搜尋全部會話",

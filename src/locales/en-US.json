@@ -2216,6 +2216,7 @@
     "groupingByPersona": "Agent",
     "groupingByWorkspace": "Project",
     "groupingByMixed": "Combined",
+    "conversationGroupingMode": "Change grouping",
     "conversationSearchEmpty": "No matching conversations",
     "conversationSearchPanel": {
       "openTitle": "Search all conversations",

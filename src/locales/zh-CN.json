@@ -2369,6 +2369,7 @@
     "groupingByPersona": "智能体",
     "groupingByWorkspace": "项目",
     "groupingByMixed": "综合",
+    "conversationGroupingMode": "切换分类",
     "conversationSearchEmpty": "没有匹配的会话",
     "conversationSearchPanel": {
       "openTitle": "搜索全部会话",

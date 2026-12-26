@@ -95,10 +95,63 @@ async function pickTimeWindowHours(view: { container: HTMLElement }, hours: numb
   await nextTick();
 }
 
+async function pickGrouping(view: { container: HTMLElement }, triggerIndex: number, label: string) {
+  const triggers = view.container.querySelectorAll<HTMLButtonElement>('button[aria-label="切换分类"]');
+  triggers[triggerIndex].click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+  const option = Array.from(document.body.querySelectorAll<HTMLElement>('[role="menuitemradio"]')).find((item) => item.textContent?.trim() === label);
+  expect(option).toBeTruthy();
+  option!.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTick();
+}
+
 describe("侧栏「最近」超级区块两个 tab 共用", () => {
   beforeEach(() => {
     // 时间窗口偏好会写 localStorage；每个用例回到默认 24 小时
     window.localStorage.clear();
+  });
+
+  it("最近与分类区共用分类状态，入口图标不会随选项改变", async () => {
+    const view = await mountSidebar([localItem("local-fresh", hoursAgo(1))], "local");
+    try {
+      const triggers = view.container.querySelectorAll<HTMLButtonElement>('button[aria-label="切换分类"]');
+      expect(triggers).toHaveLength(2);
+      expect(view.recentArea()?.contains(triggers[0])).toBe(true);
+      const icon = triggers[0].querySelector("svg")!.innerHTML;
+      expect(triggers[1].querySelector("svg")!.innerHTML).toBe(icon);
+      await pickGrouping(view, 0, i18n.global.t("chat.groupingByWorkspace"));
+      expect(view.container.querySelectorAll(".super-section")[1].firstElementChild?.textContent).toContain(i18n.global.t("chat.groupingByWorkspace"));
+      expect(document.body.querySelector('[role="menuitemradio"]')).toBeNull();
+      triggers[1].click();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const selected = document.body.querySelector('[role="menuitemradio"][aria-checked="true"]');
+      expect(selected?.textContent?.trim()).toBe(i18n.global.t("chat.groupingByWorkspace"));
+      selected!.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      await nextTick();
+      await pickGrouping(view, 1, i18n.global.t("chat.groupingByPersona"));
+      expect(view.container.querySelectorAll(".super-section")[1].firstElementChild?.textContent).toContain(i18n.global.t("chat.groupingByPersona"));
+      expect(triggers[0].querySelector("svg")!.innerHTML).toBe(icon);
+      expect(triggers[1].querySelector("svg")!.innerHTML).toBe(icon);
+      expect(window.localStorage.getItem("easy-call.chat.conversation-grouping.v1")).toBe("agent");
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it("远程最近也提供分类入口，切换不会影响时间窗口筛选", async () => {
+    const view = await mountSidebar([remoteItem("im-fresh", hoursAgo(1)), remoteItem("im-30h", hoursAgo(30))], "contact");
+    try {
+      expect(view.container.querySelectorAll('button[aria-label="切换分类"]')).toHaveLength(1);
+      await pickGrouping(view, 0, i18n.global.t("chat.groupingByPersona"));
+      expect(view.recentRowCount()).toBe(1);
+      await pickTimeWindowHours(view, 48);
+      expect(view.recentRowCount()).toBe(2);
+      expect(window.localStorage.getItem("easy-call.chat.conversation-grouping.v1")).toBe("agent");
+    } finally {
+      view.unmount();
+    }
   });
 
   it("contact tab 顶部渲染同一个超级区块，渠道分组仍在下方", async () => {

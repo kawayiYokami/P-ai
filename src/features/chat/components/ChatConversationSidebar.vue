@@ -69,8 +69,8 @@
                   />
                 </button>
 
-                <!-- 右边：时间窗口切换按钮（只负责打开选项） -->
-                <div class="shrink-0">
+                <div class="flex shrink-0 items-center">
+                  <PaiConversationGroupingMenu v-model="conversationGrouping" />
                   <PaiDropdown
                     v-model="recentTimeFilterOpen"
                     teleport
@@ -329,38 +329,7 @@
                   />
                 </button>
 
-                <!-- 右边：分组切换按钮（只负责打开选项） -->
-                <div class="shrink-0">
-                  <PaiDropdown
-                    v-model="groupingMenuOpen"
-                    teleport
-                    :match-trigger-width="false"
-                    panel-class="w-40 p-1"
-                    placement="bottom"
-                  >
-                    <template #trigger="{ toggle: toggleGroupingMenu }">
-                      <button
-                        type="button"
-                        class="btn btn-ghost btn-md btn-square text-base-content/60 hover:text-base-content"
-                        :title="conversationGroupingLabel"
-                        @click.stop="toggleGroupingMenu"
-                      >
-                        <AppIcon :name="currentGroupingIcon" class="h-4 w-4" />
-                      </button>
-                    </template>
-                    <template #default="{ close: closeGroupingMenu }">
-                      <ul class="menu w-full p-0">
-                        <li v-for="option in conversationGroupingOptions" :key="option.value">
-                          <button type="button" @click="selectConversationGrouping(option.value, closeGroupingMenu)">
-                            <AppIcon :name="option.icon" class="h-3.5 w-3.5" />
-                            <span>{{ option.label }}</span>
-                            <AppIcon name="check" v-if="conversationGrouping === option.value" class="ml-auto h-3.5 w-3.5 text-primary" />
-                          </button>
-                        </li>
-                      </ul>
-                    </template>
-                  </PaiDropdown>
-                </div>
+                <PaiConversationGroupingMenu v-model="conversationGrouping" />
               </div>
 
               <div class="super-section-shell" :class="{ 'is-collapsed': categorySuperCollapsed }">
@@ -686,7 +655,7 @@ import { buildSelectionApiConfigs } from "../../config/utils/api-config-selectio
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
-import type { AppIconName } from "../../shared/icons/icon-map";
+import PaiConversationGroupingMenu from "./PaiConversationGroupingMenu.vue";
 import CollapsibleGroup from "./CollapsibleGroup.vue";
 import ChatConversationItem from "./ChatConversationItem.vue";
 import type { ApiConfigItem, ApiProviderConfigItem, ChatConversationOverviewItem } from "../../../types/app";
@@ -822,23 +791,13 @@ const streamingSummaryRow = computed(() => conversationGrouping.value !== "proje
 /** 智能体分组依据：置顶会话留在所属智能体分组内并排最前 */
 const isPersonaGrouping = computed(() => conversationGrouping.value === "agent");
 
-/** 分组依据下拉：综合、项目、智能体三档 */
-const groupingMenuOpen = ref(false);
-const conversationGroupingOptions = computed<Array<{
-  value: ConversationSectionGrouping;
-  label: string;
-  icon: AppIconName;
-}>>(() => [
-  { value: "mixed", label: t("chat.groupingByMixed"), icon: "layout-list" },
-  { value: "project", label: t("chat.groupingByWorkspace"), icon: "folder" },
-  { value: "agent", label: t("chat.groupingByPersona"), icon: "user-round" },
-]);
-const conversationGroupingLabel = computed(() =>
-  conversationGroupingOptions.value.find((option) => option.value === conversationGrouping.value)?.label || "",
-);
-const currentGroupingIcon = computed(() =>
-  conversationGroupingOptions.value.find((option) => option.value === conversationGrouping.value)?.icon || "folder",
-);
+const conversationGroupingLabel = computed(() => {
+  switch (conversationGrouping.value) {
+    case "mixed": return t("chat.groupingByMixed");
+    case "project": return t("chat.groupingByWorkspace");
+    case "agent": return t("chat.groupingByPersona");
+  }
+});
 
 const RECENT_TIME_FILTER_KEY = "easy-call.chat.recent-time-filter.v1";
 const recentTimeFilterOpen = ref(false);
@@ -915,11 +874,6 @@ function toggleCategorySuperSection() {
   scheduleConversationListScrollbarUpdate();
 }
 
-function selectConversationGrouping(value: ConversationSectionGrouping, closeMenu?: () => void) {
-  conversationGrouping.value = value;
-  groupingMenuOpen.value = false;
-  closeMenu?.();
-}
 const batchArchiveCardOpen = ref(false);
 
 function handleBatchArchiveOpenChange(open: boolean) {
