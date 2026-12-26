@@ -35,16 +35,16 @@
     <template v-for="provider in tree" :key="provider.id">
       <li>
         <details :open="expandAll || expandedProviderId === provider.id">
-          <summary class="font-semibold text-sm" @click.prevent="toggleProvider(provider.id)">
+          <summary class="text-xs font-normal text-base-content/55" @click.prevent="toggleProvider(provider.id)">
             <span class="min-w-0 flex-1 truncate">{{ provider.name }}</span>
-            <span class="badge badge-ghost badge-xs shrink-0">{{ modelCount(provider) }}</span>
+            <span class="badge badge-ghost badge-xs shrink-0 font-normal text-base-content/60">{{ modelCount(provider) }}</span>
           </summary>
           <ul>
             <template v-for="model in provider.models" :key="model.key">
               <li v-if="model.leaves.length > 0">
                 <button
                   type="button"
-                  class="text-sm"
+                  class="text-sm font-medium text-base-content"
                   :class="isModelSelected(model) ? 'menu-active' : ''"
                   @click.stop="emitSelect(selectedOrFirstLeafId(model))"
                 >
