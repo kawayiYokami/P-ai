@@ -1,43 +1,57 @@
 <template>
   <aside class="h-chat-nav conversation-time-container flex h-full w-full shrink-0 flex-col">
-    <div class="flex items-center gap-1 px-2 pb-0 pt-0">
-      <div class="tabs tabs-border min-w-0 flex-1">
-        <button
-          v-for="option in conversationTabOptions"
-          :key="option.value"
-          type="button"
-          class="tab flex-1"
-          :class="activeConversationTab === option.value ? 'tab-active' : ''"
-          :aria-selected="activeConversationTab === option.value"
-          @click="activeConversationTab = option.value"
-        >
-          {{ option.label }}
-        </button>
-      </div>
-      <slot name="top-actions" />
+    <div
+      data-pai-part="sidebar-quick-actions"
+      class="flex flex-col gap-0.5 px-2 pb-1 pt-1.5"
+    >
+      <button
+        type="button"
+        data-pai-theme-create
+        class="flex h-7.5 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-normal text-base-content/80 transition-colors hover:bg-base-content/5 hover:text-base-content"
+        :title="t('chat.newConversation')"
+        :aria-label="t('chat.newConversation')"
+        @click="createConversationFromSidebar"
+      >
+        <AppIcon name="square-pen" class="h-4 w-4 shrink-0" />
+        <span class="truncate">{{ t("chat.newConversation") }}</span>
+      </button>
+      <button
+        type="button"
+        class="flex h-7.5 w-full items-center gap-2 rounded-md px-2 text-left text-xs font-normal text-base-content/80 transition-colors hover:bg-base-content/5 hover:text-base-content"
+        :title="t('chat.conversationSearchPanel.openTitle')"
+        :aria-label="t('chat.conversationSearchPanel.openTitle')"
+        @click="openConversationSearch"
+      >
+        <AppIcon name="search" class="h-4 w-4 shrink-0" />
+        <span class="truncate">{{ t("chat.searchHistory") }}</span>
+      </button>
     </div>
-    <button
-      v-if="activeConversationTab === 'local'"
-      type="button"
-      data-pai-theme-create
-      class="btn btn-ghost btn-md mx-1 mb-1 mt-1.5 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 text-left font-normal text-base-content/80 hover:text-base-content"
-      :title="t('chat.newConversation')"
-      @click="createConversationFromSidebar"
+    <div
+      data-pai-part="sidebar-mode-icons"
+      class="flex items-center gap-1 border-b border-base-300/80 px-2 pb-2 pt-0.5"
+      role="group"
+      :aria-label="t('chat.conversationModeTabsLabel')"
     >
-      <AppIcon name="square-pen" class="h-4 w-4" />
-      <span>{{ t("chat.newConversation") }}</span>
-    </button>
-    <button
-      v-if="activeConversationTab === 'local'"
-      type="button"
-      data-pai-theme-create
-      class="btn btn-ghost btn-md mx-1 mb-1 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 text-left font-normal text-base-content/80 hover:text-base-content"
-      :title="t('chat.conversationSearchPanel.openTitle')"
-      @click="emit('openConversationSearch')"
-    >
-      <AppIcon name="search" class="h-4 w-4" />
-      <span>{{ t("chat.searchHistory") }}</span>
-    </button>
+      <button
+        v-for="option in conversationModeIconOptions"
+        :key="option.value"
+        type="button"
+        class="flex h-7 w-7 shrink-0 items-center justify-center rounded-md transition-colors"
+        :class="activeConversationTab === option.value
+          ? 'bg-base-100 text-base-content shadow-xs ring-1 ring-base-300/90'
+          : 'text-base-content/55 hover:bg-base-content/5 hover:text-base-content'"
+        :data-active="activeConversationTab === option.value ? 'true' : undefined"
+        :aria-pressed="activeConversationTab === option.value"
+        :title="option.label"
+        :aria-label="option.label"
+        @click="handleActiveTabChange(option.value)"
+      >
+        <AppIcon :name="option.icon" class="h-4 w-4" />
+      </button>
+      <div class="ml-auto flex items-center gap-1">
+        <slot name="top-actions" />
+      </div>
+    </div>
     <ChatConversationFloatingScroll
       ref="conversationFloatingScrollRef"
       class="flex-1 min-h-0 p-1 pai-fade-bottom"
@@ -659,6 +673,7 @@ import {
 } from "reka-ui";
 import { buildSelectionApiConfigs } from "../../config/utils/api-config-selection-tree";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import type { AppIconName } from "../../shared/icons/icon-map";
 import AppLoading from "../../shared/components/AppLoading.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import PaiConversationGroupingMenu from "./PaiConversationGroupingMenu.vue";
@@ -908,11 +923,19 @@ const activeConversationTab = computed({
   },
   set: (value: ConversationSidebarTab) => emit("update:activeTab", value),
 });
-const conversationTabOptions = computed<Array<{ value: ConversationSidebarTab; label: string }>>(() => [
-  { value: "local", label: t("chat.localConversationTab") },
-  { value: "contact", label: t("chat.contactConversationTab") },
-  { value: "timer", label: t("chat.timerConversationTab") },
+const conversationModeIconOptions = computed<Array<{ value: ConversationSidebarTab; label: string; icon: AppIconName }>>(() => [
+  { value: "local", label: t("chat.localConversationTab"), icon: "message-square" },
+  { value: "contact", label: t("chat.contactConversationTab"), icon: "users" },
+  { value: "timer", label: t("chat.timerConversationTab"), icon: "clock" },
 ]);
+
+function handleActiveTabChange(value: ConversationSidebarTab) {
+  activeConversationTab.value = value;
+}
+
+function openConversationSearch() {
+  emit("openConversationSearch");
+}
 const { conversationStatusById, markConversationRead } = usePipelineStatus({
   activeConversationId: computed(() => String(props.activeConversationId || "").trim()),
 });

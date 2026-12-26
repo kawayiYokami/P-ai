@@ -2294,6 +2294,7 @@
     "localConversationTab": "本地",
     "contactConversationTab": "远程",
     "timerConversationTab": "自动化",
+    "conversationModeTabsLabel": "会话分类",
     "filePanelTab": "文件",
     "monitorPanelTab": "监控",
     "moreTabs": "更多标签页",

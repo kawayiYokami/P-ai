@@ -2293,6 +2293,7 @@
     "localConversationTab": "本地",
     "contactConversationTab": "遠端",
     "timerConversationTab": "自動化",
+    "conversationModeTabsLabel": "會話分類",
     "filePanelTab": "檔案",
     "monitorPanelTab": "監控",
     "moreTabs": "更多分頁",
