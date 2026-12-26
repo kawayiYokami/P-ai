@@ -63,7 +63,7 @@
                 <!-- 左边：折叠/展开按钮（只控制内容区开合） -->
                 <button
                   type="button"
-                  class="group flex items-center gap-1 min-w-0 rounded px-1 py-0.5 transition-colors hover:text-base-content/90"
+                  class="recent-super-toggle group flex items-center gap-1 min-w-0 rounded px-1 py-0.5 transition-colors hover:text-base-content/90"
                   :title="t('chat.recentConversations')"
                   @click="toggleRecentSuperSection"
                 >
@@ -211,12 +211,12 @@
                   </div>
                   <div
                     v-if="recentHiddenCount > 0 || recentExpandedCount > 0"
-                    class="mx-1 mt-1 flex min-w-0 items-center gap-2 border-t border-base-content/10 pb-1.5 pt-1.5"
+                    class="mx-1 mt-1 flex min-w-0 items-center gap-2 pb-1.5 pt-1.5"
                   >
                     <button
                       v-if="recentHiddenCount > 0"
                       type="button"
-                      class="group flex h-7.5 items-center gap-1.5 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
+                      class="recent-expand-more group flex h-7.5 items-center gap-1.5 rounded-lg px-2.5 text-left text-xs text-base-content/50 transition-colors hover:bg-base-300/50 hover:text-base-content active:bg-base-300/80"
                       :title="t('chat.expandRecentConversations')"
                       @click.stop="loadMoreRecentConversations"
                     >
@@ -1822,6 +1822,12 @@ function formatConversationTime(value?: string): string {
     opacity: 1;
     pointer-events: auto;
   }
+}
+
+/* 悬停或键盘聚焦「更多最近会话」时，把上方「最近」标题变深，标明它展开的是最近区块 */
+.super-section:has(.recent-expand-more:hover) .recent-super-toggle,
+.super-section:has(.recent-expand-more:focus-visible) .recent-super-toggle {
+  color: var(--color-base-content);
 }
 
 /* 分支子树收起/展开走 grid 行轨道过渡，与 CollapsibleGroup 同款：快速连点只改目标值，

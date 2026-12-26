@@ -197,6 +197,13 @@ describe("侧栏「最近」超级区块两个 tab 共用", () => {
     try {
       expect(view.recentRowCount()).toBe(5);
       expect(recentButton(view, collapse)).toBeUndefined();
+      const expandButton = recentButton(view, expandFive);
+      expect(expandButton).toBeTruthy();
+      expect(expandButton?.querySelector("svg")).toBeTruthy();
+      expect(expandButton?.classList.contains("text-xs")).toBe(true);
+      expect(expandButton?.classList.contains("recent-expand-more")).toBe(true);
+      expect(expandButton?.parentElement?.className).not.toContain("border-t");
+      expect(view.recentArea()?.querySelector(".recent-super-toggle")).toBeTruthy();
       await clickRecentButton(view, expandFive);
       expect(view.recentRowCount()).toBe(10);
       await clickRecentButton(view, expandFive);
