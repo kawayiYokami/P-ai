@@ -37,10 +37,12 @@
       </div>
     </template>
 
-    <!-- 线框网格：左列表 | 右消息，全幅铺开，只有发丝分割线，不套圆角卡片 -->
-    <div class="grid h-full min-h-0 grid-cols-1 bg-base-200 md:grid-cols-[15rem_minmax(0,1fr)]">
+    <!-- 卡片 + 分割线布局：左列表 | 右消息，同一张分组卡内用淡分割线分栏 -->
+    <div class="flex h-full min-h-0 flex-col px-5 pb-6 pt-6 sm:px-6">
+      <ConfigGroup flush fill>
+        <div class="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[15rem_minmax(0,1fr)]">
       <!-- 左列：会话列表（reka-ui Listbox） -->
-      <section class="flex h-40 min-h-0 flex-col border-b border-base-300 md:h-auto md:border-b-0 md:border-r">
+      <section class="flex h-40 min-h-0 flex-col border-b border-base-300/60 md:h-auto md:border-b-0 md:border-r">
         <OverlayScrollArea class="min-h-0 flex-1" scroller-class="h-full">
           <ListboxRoot
             :model-value="activeSelectedId"
@@ -48,12 +50,12 @@
             class="h-full"
             @update:model-value="onSelectActiveListItem"
           >
-            <ListboxContent class="flex min-h-full flex-col gap-0.5 p-1 outline-none">
+            <ListboxContent class="flex min-h-full flex-col divide-y divide-base-300/60 outline-none">
               <ListboxItem
                 v-for="item in activeListItems"
                 :key="item.key"
                 :value="item.key"
-                class="flex min-w-0 cursor-pointer items-start gap-2 rounded-field px-2.5 py-2 text-left outline-none transition-colors data-[highlighted]:bg-base-300/60 data-[state=checked]:bg-base-300 data-[state=checked]:font-medium data-[state=checked]:text-primary"
+                class="flex min-w-0 cursor-pointer items-start gap-2 px-3.5 py-2.5 text-left outline-none transition-colors data-[highlighted]:bg-base-200/60 data-[state=checked]:bg-base-200 data-[state=checked]:font-medium data-[state=checked]:text-primary"
               >
                 <span class="flex min-w-0 flex-1 flex-col gap-0.5">
                   <span class="block w-full truncate text-sm">{{ item.title }}</span>
@@ -123,7 +125,7 @@
             <div class="flex min-h-full flex-col">
               <div
                 v-if="visibleMessages.length > 0 && activeBlocks.length > 0"
-                class="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-base-300 bg-base-200 px-3 py-2"
+                class="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-base-300/60 bg-base-100 px-3 py-2"
               >
                 <button
                   type="button"
@@ -164,7 +166,7 @@
                 </button>
               </div>
 
-              <div v-else class="flex flex-col divide-y divide-base-content/10">
+              <div v-else class="flex flex-col divide-y divide-base-300/60">
                 <article
                   v-for="m in visibleMessages"
                   :key="m.id"
@@ -264,6 +266,8 @@
             </div>
         </OverlayScrollArea>
       </section>
+        </div>
+      </ConfigGroup>
     </div>
 
     <AlertDialogRoot :open="deleteConfirmOpen" @update:open="handleDeleteConfirmOpenChange">
@@ -357,6 +361,7 @@ import {
 } from "reka-ui";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import {
   downloadChatRemoteMedia,
