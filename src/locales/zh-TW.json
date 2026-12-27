@@ -845,6 +845,8 @@
       "addSkillGuide": "可點擊右上角「開啟目錄」將包含 SKILL.md 的技能目錄放入工作區",
       "noCustomSkills": "暫無自訂技能，可點擊右上角「開啟目錄」放入技能資料夾",
       "loading": "正在載入技能列表...",
+      "loadedCount": "已載入 {count} 個 SKILL",
+      "loadErrorsTitle": "{count} 個技能未載入",
       "previewMarkdown": "預覽 Markdown",
       "editText": "純文字編輯",
       "copyAll": "複製全部",

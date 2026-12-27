@@ -845,6 +845,8 @@
       "addSkillGuide": "Click \"Open Directory\" in top right to place folders containing SKILL.md",
       "noCustomSkills": "No custom skills yet. Click \"Open Directory\" to add one",
       "loading": "Loading skills...",
+      "loadedCount": "Loaded {count} skills",
+      "loadErrorsTitle": "{count} skills could not be loaded",
       "previewMarkdown": "Preview Markdown",
       "editText": "Plain Text Edit",
       "copyAll": "Copy All",

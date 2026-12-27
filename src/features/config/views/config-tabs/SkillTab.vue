@@ -556,6 +556,20 @@
           </div>
         </template>
 
+        <div v-if="loadErrors.length > 0" class="rounded-box border border-warning/40 bg-warning/10 px-3.5 py-3 text-xs">
+          <div class="flex items-center gap-1.5 font-medium text-warning">
+            <AppIcon name="alert-triangle" class="size-4 shrink-0" />
+            <span>{{ t("config.skill.loadErrorsTitle", { count: loadErrors.length }) }}</span>
+          </div>
+          <ul class="mt-2 grid gap-2">
+            <li v-for="item in loadErrors" :key="item.item" class="rounded-md bg-base-100/60 px-2.5 py-2">
+              <div class="font-mono text-[11px] break-all opacity-80">{{ item.item }}</div>
+              <div class="mt-1 break-words text-error">{{ item.error }}</div>
+              <div v-if="item.hint" class="mt-0.5 break-words opacity-60">{{ item.hint }}</div>
+            </li>
+          </ul>
+        </div>
+
         <div v-if="statusText" class="text-xs" :class="statusError ? 'text-error' : 'opacity-60'">
           {{ statusText }}
         </div>
@@ -637,7 +651,7 @@ import {
   setTransportSkillEnabled,
   writeTransportClipboardText,
 } from "../../../../services/tauri-api";
-import type { SkillFileItem, SkillListResult, SkillSummaryItem } from "../../../../types/app";
+import type { SkillFileItem, SkillListResult, SkillSummaryItem, WorkspaceLoadError } from "../../../../types/app";
 import { toErrorMessage } from "../../../../utils/error";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import type { SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
@@ -701,6 +715,7 @@ const savingSkill = ref(false);
 const statusText = ref("");
 const statusError = ref(false);
 const skills = ref<SkillSummaryItem[]>([]);
+const loadErrors = ref<WorkspaceLoadError[]>([]);
 const selectedSkillPath = ref<string | null>(null);
 const searchQuery = ref("");
 const copiedContent = ref(false);
@@ -843,7 +858,7 @@ async function toggleSkillEnabled(item: SkillSummaryItem) {
   togglingSkillName.value = item.name;
   try {
     const result = await setTransportSkillEnabled(item.name, target);
-    skills.value = result?.skills || [];
+    applySkillListResult(result);
     setStatus(t("config.skill.toggleSuccess", { name: item.name }));
   } catch (error) {
     setStatus(`${t("config.skill.toggleFailed")}: ${toErrorMessage(error)}`, true);
@@ -900,7 +915,7 @@ async function confirmRemoveSkill(skill: SkillSummaryItem) {
 async function removeSkill(skill: SkillSummaryItem) {
   try {
     const result = await removeTransportSkill(skill.path);
-    skills.value = result?.skills || [];
+    applySkillListResult(result);
     selectedSkillPath.value = null;
     setStatus(t("config.skill.deleted", { name: skill.name }));
   } catch (error) {
@@ -1094,19 +1109,20 @@ function setStatus(text: string, isError = false) {
   statusError.value = isError;
 }
 
+function applySkillListResult(result: SkillListResult | null | undefined) {
+  skills.value = result?.skills || [];
+  loadErrors.value = result?.errors || [];
+}
+
 async function reload() {
   loading.value = true;
   try {
     const result = await invokeTauri<SkillListResult>("mcp_list_skills");
-    skills.value = result?.skills || [];
+    applySkillListResult(result);
     if (selectedSkillPath.value && !skills.value.some((v) => v.path === selectedSkillPath.value)) {
       selectedSkillPath.value = null;
     }
-    if ((result?.errors?.length || 0) > 0) {
-      setStatus(`已加载 ${skills.value.length} 个 SKILL，${result.errors.length} 个目录读取失败`, true);
-    } else {
-      setStatus(`已加载 ${skills.value.length} 个 SKILL`);
-    }
+    setStatus(t("config.skill.loadedCount", { count: skills.value.length }));
   } catch (error) {
     setStatus(`刷新失败: ${toErrorMessage(error)}`, true);
   } finally {
