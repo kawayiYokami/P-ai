@@ -54,10 +54,16 @@ impl StreamFailureGuard {
 /// 流式异常只有两种：传输中断（reset / unexpected eof / 中途超时）和块解析失败。
 /// 对端在流里返回 error、HTTP 状态错误、429 这类，都算请求拿到了答复，不算异常。
 fn is_stream_anomaly(err: &genai::Error) -> bool {
-    matches!(
-        err,
-        genai::Error::StreamParse { .. } | genai::Error::WebStream { .. }
-    )
+    match err {
+        genai::Error::StreamParse { .. } => true,
+        // 非 2xx 响应由 genai 先包成 HttpError、再套进 WebStream，这里必须拆开看：
+        // HTTP 状态错误是「请求拿到了答复」，要上抛给上层，不能按流异常收口成空回复。
+        genai::Error::WebStream { error, .. } => !matches!(
+            error.downcast_ref::<genai::Error>(),
+            Some(genai::Error::HttpError { .. })
+        ),
+        _ => false,
+    }
 }
 
 fn write_stream_failure_record(
@@ -135,6 +141,37 @@ mod stream_failure_capture_tests {
         };
         assert!(!is_stream_anomaly(&provider));
         assert!(!is_stream_anomaly(&genai::Error::Internal("boom".to_string())));
+    }
+
+    /// 非 2xx 的 HTTP 响应被 genai 包进 WebStream 后仍是「拿到了答复」，必须上抛成 Err。
+    #[test]
+    fn web_stream_boxing_http_error_is_not_a_stream_anomaly() {
+        let http = genai::Error::HttpError {
+            status: reqwest::StatusCode::TOO_MANY_REQUESTS,
+            canonical_reason: "Too Many Requests".to_string(),
+            body: r#"{"type":"error","error":{"type":"GoUsageLimitError"}}"#.to_string(),
+            headers: Box::new(reqwest::header::HeaderMap::new()),
+        };
+        let wrapped = genai::Error::WebStream {
+            model_iden: sample_model_iden(),
+            cause: http.to_string(),
+            error: Box::new(http),
+        };
+        assert!(!is_stream_anomaly(&wrapped));
+    }
+
+    /// WebStream 内层不是 HTTP 错误的（连接断开、读流失败）仍按流异常收口。
+    #[test]
+    fn web_stream_boxing_transport_error_is_still_a_stream_anomaly() {
+        let wrapped = genai::Error::WebStream {
+            model_iden: sample_model_iden(),
+            cause: "connection reset".to_string(),
+            error: Box::new(std::io::Error::new(
+                std::io::ErrorKind::ConnectionReset,
+                "connection reset",
+            )),
+        };
+        assert!(is_stream_anomaly(&wrapped));
     }
 
     #[test]
