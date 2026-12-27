@@ -2141,6 +2141,7 @@
     "localConversationTab": "Local",
     "contactConversationTab": "Remote",
     "timerConversationTab": "Automation",
+    "conversationModeTabsLabel": "Conversation categories",
     "filePanelTab": "Files",
     "monitorPanelTab": "Monitor",
     "moreTabs": "More Tabs",
