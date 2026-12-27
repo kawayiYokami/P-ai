@@ -69,6 +69,7 @@ const BASELINE_KEYS = [
   "prompt-preview",
   "pai-dropdown",
   "subagent-tab",
+  "user-profile",
 ];
 
 /** 少数项靠 props 固定形态；类型侧由 types.ts 声明，这里只读不写。 */

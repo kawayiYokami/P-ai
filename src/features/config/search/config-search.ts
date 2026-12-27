@@ -10,6 +10,7 @@ export type ConfigSearchTab =
   | "persona"
   | "subagent"
   | "chatSettings"
+  | "userProfile"
   | "notification"
   | "networkAccess"
   | "remoteIm"

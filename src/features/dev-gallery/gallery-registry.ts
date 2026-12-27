@@ -87,6 +87,8 @@ export const GALLERY_GROUPS: GalleryGroup[] = [
       ),
       entry("persona-profile", "PersonaTab", "人格页", "config/components/PersonaTabDemo.vue", () =>
         import("../config/components/PersonaTabDemo.vue"), { view: "persona" }),
+      entry("user-profile", "UserProfileTab", "个人设定页", "config/components/UserProfileTabDemo.vue", () =>
+        import("../config/components/UserProfileTabDemo.vue")),
       entry("subagent-tab", "SubagentTab", "子智能体页", "config/components/SubagentTabDemo.vue", () =>
         import("../config/components/SubagentTabDemo.vue"),
       ),

@@ -1,33 +1,34 @@
 <template>
-  <div class="grid min-w-0 gap-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <p class="text-xs text-base-content/60">{{ t("shortcuts.settings.hint") }}</p>
-      <button
-        type="button"
-        class="btn btn-ghost btn-xs"
-        :disabled="!hasCustomized"
-        @click="resetAll"
+  <div class="flex min-w-0 flex-col gap-7">
+    <ConfigGroup :title="t('shortcuts.settings.appTitle')" flush>
+      <template #actions>
+        <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <span class="text-xs text-base-content/60">{{ t("shortcuts.settings.hint") }}</span>
+          <button
+            type="button"
+            class="btn btn-ghost btn-xs"
+            :disabled="!hasCustomized"
+            @click="resetAll"
+          >
+            {{ t("shortcuts.settings.resetAll") }}
+          </button>
+        </div>
+      </template>
+
+      <div
+        v-if="captureError"
+        class="border-b border-error/20 bg-error/10 px-3.5 py-2 text-xs text-error"
       >
-        {{ t("shortcuts.settings.resetAll") }}
-      </button>
-    </div>
-
-    <div v-if="captureError" class="rounded-box border border-error/40 bg-error/10 px-3 py-2 text-xs text-error">
-      {{ captureError }}
-    </div>
-
-    <div v-for="group in groups" :key="group.id" class="grid min-w-0 gap-1">
-      <div class="text-xs font-semibold tracking-wide text-base-content/50">
-        {{ t(`shortcuts.groups.${group.id}`) }}
+        {{ captureError }}
       </div>
-      <div class="divide-y divide-base-300/70">
+      <div class="divide-y divide-base-300/60">
         <div
-          v-for="action in group.actions"
+          v-for="action in SHORTCUT_ACTIONS"
           :key="action.id"
-          class="flex min-w-0 items-center justify-between gap-4 py-2"
+          class="flex min-w-0 items-center justify-between gap-4 px-3.5 py-3"
         >
           <div class="min-w-0">
-            <div class="text-sm">{{ t(action.labelKey) }}</div>
+            <div class="text-sm font-medium">{{ t(action.labelKey) }}</div>
             <p class="mt-0.5 text-xs text-base-content/60">{{ t(action.descriptionKey) }}</p>
           </div>
           <div class="flex shrink-0 items-center gap-1.5">
@@ -51,40 +52,36 @@
           </div>
         </div>
       </div>
-    </div>
+    </ConfigGroup>
 
-    <div class="grid min-w-0 gap-1 border-t border-base-300 pt-3">
-      <div class="text-xs font-semibold tracking-wide text-base-content/50">
-        {{ t("shortcuts.groups.builtin") }}
-      </div>
-      <div class="divide-y divide-base-300/70">
+    <ConfigGroup :title="t('shortcuts.settings.fixedTitle')" flush>
+      <div class="divide-y divide-base-300/60">
         <div
           v-for="item in BUILTIN_SHORTCUTS"
           :key="item.id"
-          class="flex min-w-0 items-center justify-between gap-4 py-2"
+          class="flex min-w-0 items-center justify-between gap-4 px-3.5 py-3"
         >
           <div class="min-w-0">
-            <div class="text-sm">{{ t(item.labelKey) }}</div>
+            <div class="text-sm font-medium">{{ t(item.labelKey) }}</div>
             <p class="mt-0.5 text-xs text-base-content/60">{{ t(item.descriptionKey) }}</p>
           </div>
-          <span class="shrink-0 rounded border border-base-300 bg-base-200/60 px-2 py-1 font-mono text-xs">
+          <span class="shrink-0 rounded-lg border border-base-300 bg-base-200/60 px-2.5 py-1 font-mono text-xs">
             {{ item.binding }}
           </span>
         </div>
       </div>
-    </div>
+    </ConfigGroup>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import ConfigGroup from "../config/components/ConfigGroup.vue";
 import {
   BUILTIN_SHORTCUTS,
   SHORTCUT_ACTIONS,
-  SHORTCUT_GROUP_ORDER,
   type ShortcutActionDefinition,
-  type ShortcutGroupId,
 } from "./shortcut-definitions";
 import {
   bindingFromKeyboardEvent,
@@ -125,15 +122,6 @@ const reservedBindings = computed<ShortcutReservedBinding[]>(() => {
     });
   }
   return list;
-});
-
-const groups = computed(() => {
-  const result: Array<{ id: ShortcutGroupId; actions: ShortcutActionDefinition[] }> = [];
-  for (const groupId of SHORTCUT_GROUP_ORDER) {
-    const actions = SHORTCUT_ACTIONS.filter((action) => action.group === groupId);
-    if (actions.length > 0) result.push({ id: groupId, actions });
-  }
-  return result;
 });
 
 const hasCustomized = computed(() => SHORTCUT_ACTIONS.some((action) => isShortcutCustomized(action.id)));

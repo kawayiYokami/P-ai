@@ -8,6 +8,7 @@ export const CONFIG_TABS = [
   "persona",
   "subagent",
   "chatSettings",
+  "userProfile",
   "notification",
   "networkAccess",
   "remoteIm",

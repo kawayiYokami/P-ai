@@ -8,6 +8,35 @@
     @rescan="refreshEnvNotices"
     @install="onEnvNoticeInstall"
   />
+  <ConfigGroup flush>
+    <button
+      type="button"
+      class="flex w-full items-center gap-3 px-3.5 py-3 text-left transition-colors hover:bg-base-200/50"
+      @click="emit('openUserProfile')"
+    >
+      <span class="avatar shrink-0">
+        <span class="block h-10 w-10 overflow-hidden rounded-full ring-1 ring-base-200">
+          <img
+            v-if="props.userPersonaAvatarUrl"
+            :src="props.userPersonaAvatarUrl"
+            :alt="props.userPersona?.name || t('config.chatSettings.userProfileTitle')"
+            class="h-full w-full object-cover"
+          />
+          <span
+            v-else
+            class="flex h-full w-full items-center justify-center rounded-full bg-primary/10 text-sm font-bold text-primary"
+          >
+            {{ userProfileInitial }}
+          </span>
+        </span>
+      </span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-sm font-medium text-base-content">{{ t("config.chatSettings.userProfileTitle") }}</span>
+        <span class="mt-0.5 block text-xs leading-relaxed text-base-content/60">{{ t("config.chatSettings.userProfileHint") }}</span>
+      </span>
+      <AppIcon name="chevron-right" class="size-4 shrink-0 text-base-content/45" />
+    </button>
+  </ConfigGroup>
   <ConfigTemplate :model-value="templateValues" :groups="templateGroups">
     <template #row-vision-api>
       <ConfigRowField
@@ -15,7 +44,7 @@
         :hint="t('config.chatSettings.visionApiHint')"
       >
         <ApiConfigPicker
-          class="w-auto max-w-[90vw]"
+          class="w-56 max-w-[90vw]"
           size="sm"
           :model-value="config.visionApiConfigId ?? ''"
           :api-providers="config.apiProviders"
@@ -32,7 +61,7 @@
         :hint="t('config.chatSettings.toolReviewApiHint')"
       >
         <ApiConfigPicker
-          class="w-auto max-w-[90vw]"
+          class="w-56 max-w-[90vw]"
           size="sm"
           :model-value="config.toolReviewApiConfigId ?? ''"
           :api-providers="config.apiProviders"
@@ -48,7 +77,7 @@
         :hint="t('config.imageGeneration.defaultModelHint')"
       >
         <ConfigValueSelect
-          class="w-auto max-w-[90vw]"
+          class="w-56 max-w-[90vw]"
           size="sm"
           :model-value="config.imageGenerationModelId || ''"
           :options="imageGenerationSelectOptions"
@@ -64,7 +93,7 @@
         :hint="t('config.imageGeneration.defaultVideoModelHint')"
       >
         <ConfigValueSelect
-          class="w-auto max-w-[90vw]"
+          class="w-56 max-w-[90vw]"
           size="sm"
           :model-value="config.imageToVideoModelId || ''"
           :options="imageToVideoSelectOptions"
@@ -80,7 +109,7 @@
         :hint="t('config.chatSettings.sttHint')"
       >
         <ConfigValueSelect
-          class="w-auto max-w-[90vw]"
+          class="w-56 max-w-[90vw]"
           size="sm"
           :model-value="config.sttApiConfigId ?? ''"
           :options="sttSelectOptions"
@@ -112,7 +141,7 @@
         :hint="t('config.chatSettings.embeddingApiHint')"
       >
         <ConfigValueSelect
-          class="w-auto max-w-[90vw]"
+          class="w-56 max-w-[90vw]"
           size="sm"
           :model-value="embeddingApiConfigId"
           :options="embeddingSelectOptions"
@@ -129,7 +158,7 @@
         :hint="t('config.chatSettings.rerankApiHint')"
       >
         <ConfigValueSelect
-          class="w-auto max-w-[90vw]"
+          class="w-56 max-w-[90vw]"
           size="sm"
           :model-value="rerankApiConfigId"
           :options="rerankSelectOptions"
@@ -141,32 +170,32 @@
     </template>
 
     <template #row-exec-terminal>
-      <div v-if="isWindowsHost" class="grid gap-2">
-        <div v-if="t('config.chatSettings.execTerminalHint')" class="text-xs opacity-70">
-          {{ t("config.chatSettings.execTerminalHint") }}
-        </div>
-        <select
-          class="select select-bordered select-sm w-full"
-          :value="terminalShellKindValue"
+      <ConfigRowField
+        v-if="isWindowsHost"
+        :label="t('config.chatSettings.execTerminalTitle')"
+        :hint="t('config.chatSettings.execTerminalHint')"
+      >
+        <ConfigValueSelect
+          class="w-56 max-w-[90vw]"
+          size="sm"
+          :model-value="terminalShellKindValue"
+          :options="terminalShellSelectOptions"
           :disabled="terminalShellOptionsLoading || savingConfig"
-          @change="onTerminalShellKindChange"
-        >
-          <option v-for="item in terminalShellOptions" :key="item.kind" :value="item.kind">
-            {{ item.label }}
-          </option>
-        </select>
-      </div>
+          @update:model-value="onTerminalShellKindChange"
+        />
+      </ConfigRowField>
     </template>
 
     <template #row-python-executor>
       <ConfigRowField
+        stacked
         :label="t('config.chatSettings.pythonExecutorTitle')"
         :hint="t('config.chatSettings.pythonExecutorHint')"
       >
         <input
           class="input input-bordered input-sm w-full"
           type="text"
-          :value="props.config.pythonExecutorPath || ''"
+          :value="pythonExecutorValue"
           :placeholder="pythonExecutorPlaceholder"
           @input="onPythonExecutorInput"
         />
@@ -174,8 +203,11 @@
     </template>
 
     <template #row-assistant-space-dir>
-      <div class="grid min-w-0 gap-2">
-        <div class="text-sm">{{ t("config.chatSettings.assistantSpaceDirTitle") }}</div>
+      <ConfigRowField
+        stacked
+        :label="t('config.chatSettings.assistantSpaceDirTitle')"
+        :hint="t('config.chatSettings.assistantSpaceDirHint')"
+      >
         <PaiDirectoryPicker
           :model-value="assistantSpacePath"
           :placeholder="t('config.chatSettings.assistantSpaceDirEmpty')"
@@ -185,30 +217,28 @@
         <div v-if="assistantSpaceStatus" class="text-xs" :class="assistantSpaceStatusError ? 'text-error' : 'opacity-70'">
           {{ assistantSpaceStatus }}
         </div>
-      </div>
+      </ConfigRowField>
     </template>
 
     <template #row-desktop-operate>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.chatSettings.desktopOperateEnabled") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.chatSettings.desktopOperateEnabledHint") }}</p>
-        </div>
+      <ConfigRowField
+        :label="t('config.chatSettings.desktopOperateEnabled')"
+        :hint="t('config.chatSettings.desktopOperateEnabledHint')"
+      >
         <input
           :checked="!!props.config.desktopOperateEnabled"
           type="checkbox"
           class="toggle toggle-sm toggle-primary shrink-0"
           @change="onDesktopOperateChange"
         />
-      </div>
+      </ConfigRowField>
     </template>
 
     <template #row-autostart>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.chatSettings.autostart") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.chatSettings.autostartHint") }}</p>
-        </div>
+      <ConfigRowField
+        :label="t('config.chatSettings.autostart')"
+        :hint="t('config.chatSettings.autostartHint')"
+      >
         <input
           :checked="autostartEnabled"
           type="checkbox"
@@ -216,7 +246,136 @@
           :disabled="autostartBusy"
           @change="onAutostartChange"
         />
-      </div>
+      </ConfigRowField>
+    </template>
+
+    <template #row-send-mode>
+      <ConfigRowField
+        :label="t('config.hotkey.sendMode')"
+        :hint="t('config.hotkey.sendModeHint')"
+      >
+        <PaiSelect
+          class="w-56 max-w-[90vw]"
+          size="sm"
+          :model-value="sendMode"
+          :options="sendModeSelectOptions"
+          :aria-label="t('config.hotkey.sendMode')"
+          @change="onSendModeChange"
+        />
+      </ConfigRowField>
+    </template>
+
+    <template v-if="isWindowsHost" #row-background-wake>
+      <ConfigRowField :label="t('config.hotkey.backgroundWakeTitle')">
+        <input
+          :checked="props.config.recordBackgroundWakeEnabled"
+          type="checkbox"
+          class="toggle toggle-sm toggle-primary shrink-0"
+          :aria-label="t('config.hotkey.backgroundWakeTitle')"
+          @change="$emit('update:recordBackgroundWakeEnabled', ($event.target as HTMLInputElement).checked)"
+        />
+      </ConfigRowField>
+    </template>
+
+    <template #row-min-record-seconds>
+      <ConfigRowField :label="t('config.hotkey.minRecordSeconds')">
+        <input
+          :value="config.minRecordSeconds"
+          type="number"
+          min="1"
+          max="30"
+          class="input input-bordered input-sm w-56 max-w-[90vw]"
+          @input="onMinRecordSecondsInput"
+        />
+      </ConfigRowField>
+    </template>
+
+    <template #row-max-record-seconds>
+      <ConfigRowField :label="t('config.hotkey.maxRecordSeconds')">
+        <input
+          :value="config.maxRecordSeconds"
+          type="number"
+          :min="config.minRecordSeconds"
+          max="600"
+          class="input input-bordered input-sm w-56 max-w-[90vw]"
+          @input="onMaxRecordSecondsInput"
+        />
+      </ConfigRowField>
+    </template>
+
+    <template #row-record-test>
+      <ConfigRowField
+        :label="t('config.hotkey.recordTest')"
+        :hint="`${t('config.hotkey.microphonePermissionLabel')}：${microphonePermissionLabel}`"
+      >
+        <div class="flex flex-wrap items-center justify-end gap-2">
+          <button
+            type="button"
+            class="btn btn-sm bg-base-200"
+            :disabled="microphonePermissionRequesting"
+            @click="$emit('requestMicrophonePermission')"
+          >
+            <span v-if="microphonePermissionRequesting" class="loading loading-spinner loading-xs"></span>
+            <span>{{ t("config.hotkey.requestMicrophonePermission") }}</span>
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm bg-base-200"
+            :class="{ 'btn-error text-error-content': hotkeyTestRecording }"
+            :title="hotkeyTestRecording ? t('config.hotkey.releaseToStop') : t('config.hotkey.holdToRecord')"
+            @mousedown.prevent="$emit('startHotkeyRecordTest')"
+            @mouseup.prevent="$emit('stopHotkeyRecordTest')"
+            @mouseleave.prevent="hotkeyTestRecording && $emit('stopHotkeyRecordTest')"
+            @touchstart.prevent="$emit('startHotkeyRecordTest')"
+            @touchend.prevent="$emit('stopHotkeyRecordTest')"
+          >
+            {{ hotkeyTestRecording ? t("chat.recording", { seconds: Math.max(1, Math.round(hotkeyTestRecordingMs / 1000)) }) : t("config.hotkey.holdRecordButton") }}
+          </button>
+          <button
+            type="button"
+            class="btn btn-sm bg-base-200"
+            :disabled="!hotkeyTestAudioReady"
+            @click="$emit('playHotkeyRecordTest')"
+          >
+            {{ t("config.hotkey.playRecord") }}
+          </button>
+        </div>
+      </ConfigRowField>
+    </template>
+
+    <template #row-background-voice-keywords>
+      <ConfigRowField
+        stacked
+        :label="t('config.chatSettings.backgroundVoiceScreenshotKeywords')"
+        :hint="t('config.chatSettings.backgroundVoiceScreenshotKeywordsHint')"
+      >
+        <div class="flex items-center gap-2">
+          <input
+            v-model="backgroundVoiceScreenshotKeywordsDraft"
+            type="text"
+            class="input input-bordered input-sm min-w-0 flex-1"
+            :placeholder="t('config.chatSettings.backgroundVoiceScreenshotKeywordsPlaceholder')"
+          />
+          <button type="button" class="btn btn-sm btn-primary shrink-0" :disabled="!backgroundVoiceScreenshotDirty" @click="saveBackgroundVoiceScreenshotSettings">
+            {{ t("common.save") }}
+          </button>
+        </div>
+      </ConfigRowField>
+    </template>
+
+    <template #row-background-voice-mode>
+      <ConfigRowField
+        stacked
+        :label="t('config.chatSettings.backgroundVoiceScreenshotMode')"
+        :hint="t('config.chatSettings.backgroundVoiceScreenshotModeHint')"
+      >
+        <PaiSegmentedControl
+          :model-value="backgroundVoiceScreenshotMode"
+          :options="backgroundVoiceScreenshotModeOptions"
+          size="sm"
+          @change="onBackgroundVoiceScreenshotModeChange"
+        />
+      </ConfigRowField>
     </template>
 
   </ConfigTemplate>
@@ -279,13 +438,17 @@ import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
 import EnvNoticeBar, { type EnvNoticeBarItem } from "../../components/EnvNoticeBar.vue";
 import ApiConfigPicker from "../../components/ApiConfigPicker.vue";
 import ConfigRowField from "../../components/ConfigRowField.vue";
 import ConfigValueSelect from "../../components/ConfigValueSelect.vue";
 import PaiDirectoryPicker from "../../../shared/components/PaiDirectoryPicker.vue";
-import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, ToolLoadStatus } from "../../../../types/app";
+import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
+import type { AppConfig, ApiConfigItem, ChatSettingsPatch, ConversationApiSettingsPatch, PersonaProfile, ToolLoadStatus } from "../../../../types/app";
 import {
   canUseTransportAutostart,
   canUseTransportHostRuntimeCheck,
@@ -325,7 +488,21 @@ const props = defineProps<{
   savingConfig: boolean;
   saveConfigAction: () => Promise<boolean> | boolean;
   setStatusAction?: (text: string, tone?: "default" | "success" | "error") => void;
+  userPersona?: PersonaProfile | null;
+  userPersonaAvatarUrl?: string;
+  hotkeyTestRecording: boolean;
+  hotkeyTestRecordingMs: number;
+  hotkeyTestAudioReady: boolean;
+  microphonePermissionState: "granted" | "denied" | "prompt" | "unsupported" | "unknown";
+  microphonePermissionRequesting: boolean;
+  backgroundVoiceScreenshotKeywords: string;
+  backgroundVoiceScreenshotMode: "desktop" | "focused_window";
 }>();
+
+const userProfileInitial = computed(() => {
+  const text = String(props.userPersona?.name ?? "").trim();
+  return text ? text[0].toUpperCase() : "?";
+});
 
 const { t } = useI18n();
 // 反馈统一走配置窗口的全局 toast（ConfigStatusToast），不在页面里堆状态行
@@ -342,6 +519,9 @@ const hostUserAgent = typeof navigator !== "undefined" ? String(navigator.userAg
 const isWindowsHost = /windows/i.test(hostUserAgent);
 const isMacHost = /macintosh|mac os x/i.test(hostUserAgent);
 const terminalShellKindValue = computed(() => String(props.config.terminalShellKind || "auto"));
+const terminalShellSelectOptions = computed(() =>
+  terminalShellOptions.value.map((item) => ({ value: item.kind, label: item.label })),
+);
 
 // ========== 助理空间目录（shellWorkspaces system 级条目） ==========
 
@@ -543,9 +723,8 @@ async function loadTerminalShellCandidates() {
 }
 
 // 终端 shell 类型没有独立保存按钮，改动后立即持久化，避免重启后配置丢失。
-async function onTerminalShellKindChange(event: Event) {
-  const target = event.target as HTMLSelectElement | null;
-  const next = String(target?.value || "auto").trim() || "auto";
+async function onTerminalShellKindChange(value: string) {
+  const next = String(value || "auto").trim() || "auto";
   const previous = String(props.config.terminalShellKind || "auto").trim() || "auto";
   props.config.terminalShellKind = next;
   try {
@@ -565,18 +744,26 @@ function onPythonExecutorInput(event: Event) {
   props.config.pythonExecutorPath = String(target?.value ?? "");
 }
 
-// 自动探测的 Python 路径由后端只探一次并写进配置；手填框留空时用真实探测结果占位
+// 自动探测的 Python 路径由后端只探一次并写进配置；手填框未填时直接显示探测结果占位
 const detectedPythonExecutorPath = ref("");
-const pythonExecutorPlaceholder = computed(() =>
-  detectedPythonExecutorPath.value
-    ? t("config.chatSettings.pythonExecutorDetectedPlaceholder", { path: detectedPythonExecutorPath.value })
-    : t("config.chatSettings.pythonExecutorPlaceholder"),
+const pythonExecutorValue = computed(
+  () => String(props.config.pythonExecutorPath || "") || detectedPythonExecutorPath.value,
 );
+const pythonExecutorPlaceholder = computed(() =>
+  t("config.chatSettings.pythonExecutorPlaceholder"),
+);
+
+type ConfigWithDetectedPython = {
+  pythonExecutorDetected?: {
+    path?: string;
+  };
+};
 
 async function loadPythonExecutorDetectedPath() {
   try {
-    const path = await invokeTauri<string>("python_executor_get_detected_path");
-    detectedPythonExecutorPath.value = String(path || "").trim();
+    // 探测结果随配置读取返回；直接取已有配置字段，不依赖额外的宿主探测命令。
+    const config = await invokeTauri<ConfigWithDetectedPython>("load_config");
+    detectedPythonExecutorPath.value = String(config?.pythonExecutorDetected?.path || "").trim();
   } catch {
     detectedPythonExecutorPath.value = "";
   }
@@ -691,15 +878,18 @@ const envNoticeItems = computed<EnvNoticeBarItem[]>(() => {
 });
 
 async function refreshEnvNotices() {
-  if (!canCheckHostEnvironment || envScanning.value) return;
+  if (envScanning.value) return;
   envScanning.value = true;
   try {
-    const [prereq] = await Promise.all([
-      getTransportHostRuntimePrerequisites<HostRuntimePrerequisites>().catch(() => null),
-      loadPythonExecutorDetectedPath(),
-    ]);
-    hostRuntimePrerequisites.value = prereq ?? {};
-    envLastCheckedText.value = t("config.envNotice.checkedJustNow");
+    // 探测路径来自后端配置状态；Web / 侧边栏同样要显示，不随本机环境探测一起禁用。
+    const prereqPromise = canCheckHostEnvironment
+      ? getTransportHostRuntimePrerequisites<HostRuntimePrerequisites>().catch(() => null)
+      : Promise.resolve(null);
+    const [prereq] = await Promise.all([prereqPromise, loadPythonExecutorDetectedPath()]);
+    if (canCheckHostEnvironment) {
+      hostRuntimePrerequisites.value = prereq ?? {};
+      envLastCheckedText.value = t("config.envNotice.checkedJustNow");
+    }
   } finally {
     envScanning.value = false;
   }
@@ -756,6 +946,11 @@ onMounted(() => {
 });
 const templateGroups = computed<ConfigTemplateGroup[]>(() => [
   {
+    key: "chat-input",
+    title: t("config.chatSettings.chatGroupTitle"),
+    rows: [{ key: "send-mode", items: [] }],
+  },
+  {
     key: "desktop-operate",
     title: t("config.chatSettings.desktopOperateTitle"),
     rows: [
@@ -777,8 +972,20 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
     ],
   },
   {
+    key: "voice",
+    title: t("config.hotkey.voiceTitle"),
+    rows: [
+      ...(isWindowsHost ? [{ key: "background-wake", items: [] }] : []),
+      { key: "min-record-seconds", items: [] },
+      { key: "max-record-seconds", items: [] },
+      { key: "record-test", items: [] },
+      { key: "background-voice-keywords", items: [] },
+      { key: "background-voice-mode", items: [] },
+    ],
+  },
+  {
     key: "exec-terminal",
-    title: t("config.chatSettings.execTerminalTitle"),
+    title: t("config.chatSettings.workGroupTitle"),
     rows: [
       { key: "exec-terminal", items: [] },
       { key: "python-executor", items: [] },
@@ -912,7 +1119,95 @@ const emit = defineEmits<{
   (e: "update:pdfReadMode", value: "text" | "image"): void;
   (e: "patchConversationApiSettings", value: ConversationApiSettingsPatch): void;
   (e: "patchChatSettings", value: ChatSettingsPatch): void;
+  (e: "openUserProfile"): void;
+  (e: "startHotkeyRecordTest"): void;
+  (e: "stopHotkeyRecordTest"): void;
+  (e: "playHotkeyRecordTest"): void;
+  (e: "requestMicrophonePermission"): void;
+  (e: "update:recordBackgroundWakeEnabled", value: boolean): void;
+  (e: "update:minRecordSeconds", value: number): void;
+  (e: "update:maxRecordSeconds", value: number): void;
+  (e: "update:backgroundVoiceScreenshotKeywords", value: string): void;
+  (e: "update:backgroundVoiceScreenshotMode", value: "desktop" | "focused_window"): void;
 }>();
+
+function onMinRecordSecondsInput(event: Event) {
+  const raw = Number((event.target as HTMLInputElement).value);
+  emit("update:minRecordSeconds", raw);
+}
+
+function onMaxRecordSecondsInput(event: Event) {
+  const raw = Number((event.target as HTMLInputElement).value);
+  emit("update:maxRecordSeconds", raw);
+}
+
+const microphonePermissionLabel = computed(() => {
+  if (props.microphonePermissionState === "granted") return t("config.hotkey.microphonePermissionGranted");
+  if (props.microphonePermissionState === "denied") return t("config.hotkey.microphonePermissionDenied");
+  if (props.microphonePermissionState === "prompt") return t("config.hotkey.microphonePermissionPrompt");
+  if (props.microphonePermissionState === "unsupported") return t("config.hotkey.microphonePermissionUnsupported");
+  return t("config.hotkey.microphonePermissionUnknown");
+});
+
+const SEND_MODE_STORAGE_KEY = "easy_call.send_mode.v1";
+const sendMode = ref<"enter" | "ctrl_enter">("enter");
+try {
+  if (window.localStorage.getItem(SEND_MODE_STORAGE_KEY) === "ctrl_enter") {
+    sendMode.value = "ctrl_enter";
+  }
+} catch {
+  // localStorage 不可用时沿用默认发送方式
+}
+
+const sendModeSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "enter", label: t("chat.sendModeEnter") },
+  { value: "ctrl_enter", label: t("chat.sendModeCtrlEnter") },
+]);
+
+function onSendModeChange(value: unknown) {
+  const next = String(value || "");
+  if (next !== "enter" && next !== "ctrl_enter") return;
+  sendMode.value = next;
+  try {
+    window.localStorage.setItem(SEND_MODE_STORAGE_KEY, next);
+  } catch {
+    // localStorage 不可用时仅保留内存态
+  }
+}
+
+const backgroundVoiceScreenshotKeywordsDraft = ref(String(props.backgroundVoiceScreenshotKeywords || ""));
+
+watch(
+  () => props.backgroundVoiceScreenshotKeywords,
+  (value) => {
+    backgroundVoiceScreenshotKeywordsDraft.value = String(value || "");
+  },
+);
+
+const backgroundVoiceScreenshotDirty = computed(
+  () => backgroundVoiceScreenshotKeywordsDraft.value !== String(props.backgroundVoiceScreenshotKeywords || ""),
+);
+
+const backgroundVoiceScreenshotModeOptions = computed(() => [
+  { value: "desktop" as const, label: t("config.chatSettings.backgroundVoiceScreenshotModeDesktop") },
+  { value: "focused_window" as const, label: t("config.chatSettings.backgroundVoiceScreenshotModeFocusedWindow") },
+]);
+
+function saveBackgroundVoiceScreenshotSettings() {
+  const keywords = backgroundVoiceScreenshotKeywordsDraft.value.replace(/，/g, ",");
+  backgroundVoiceScreenshotKeywordsDraft.value = keywords;
+  emit("update:backgroundVoiceScreenshotKeywords", keywords);
+  emit("patchChatSettings", {
+    backgroundVoiceScreenshotKeywords: keywords,
+  });
+}
+
+function onBackgroundVoiceScreenshotModeChange(value: "desktop" | "focused_window") {
+  emit("update:backgroundVoiceScreenshotMode", value);
+  emit("patchChatSettings", {
+    backgroundVoiceScreenshotMode: value,
+  });
+}
 
 function onVisionSelect(value: string) {
   props.config.visionApiConfigId = value || undefined;

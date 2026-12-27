@@ -1,328 +1,81 @@
 <template>
-  <ConfigTemplate :model-value="templateValues" :groups="templateGroups">
-    <template #row-hotkey>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.label") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ hotkeyCaptureHint }}</p>
+  <div class="grid gap-7">
+    <ConfigTemplate :model-value="templateValues" :groups="hotkeyTemplateGroups">
+      <template #row-hotkey>
+        <div class="flex min-w-0 items-center justify-between gap-4">
+          <div class="min-w-0">
+            <div class="text-sm font-medium">{{ t("config.hotkey.label") }}</div>
+            <p class="mt-1 text-xs text-base-content/60">{{ hotkeyCaptureHint }}</p>
+          </div>
+          <div class="flex min-w-0 shrink-0 items-center gap-2">
+            <input :value="config.hotkey" class="input input-bordered input-sm w-40 max-w-full" placeholder="Alt+·" readonly />
+            <button
+              class="btn btn-md bg-base-200"
+              :class="{ 'btn-primary': hotkeyCapturing }"
+              @click="toggleHotkeyCapture"
+            >
+              {{ hotkeyCapturing ? t("config.hotkey.recording") : t("config.hotkey.recordButton") }}
+            </button>
+          </div>
         </div>
-        <div class="flex min-w-0 shrink-0 items-center gap-2">
-          <input :value="config.hotkey" class="input input-bordered input-sm w-40 max-w-full" placeholder="Alt+·" readonly />
-          <button
-            class="btn btn-md bg-base-200"
-            :class="{ 'btn-primary': hotkeyCapturing }"
-            @click="toggleHotkeyCapture"
-          >
-            {{ hotkeyCapturing ? t("config.hotkey.recording") : t("config.hotkey.recordButton") }}
-          </button>
+      </template>
+
+      <template #row-record-hotkey>
+        <div class="flex min-w-0 items-center justify-between gap-4">
+          <div class="text-sm font-medium">{{ t("config.hotkey.recordKey") }}</div>
+          <div class="flex min-w-0 shrink-0 items-center gap-2">
+            <input :value="config.recordHotkey" class="input input-bordered input-sm w-40 max-w-full" readonly />
+            <button
+              class="btn btn-md bg-base-200"
+              :class="{ 'btn-primary': recordHotkeyCapturing }"
+              @click="toggleRecordHotkeyCapture"
+            >
+              {{ recordHotkeyCapturing ? t("config.hotkey.recording") : t("config.hotkey.recordButton") }}
+            </button>
+          </div>
         </div>
-      </div>
-    </template>
+      </template>
+    </ConfigTemplate>
 
-    <template #row-send-mode>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.sendMode") }}</div>
-          <p class="mt-1 text-xs text-base-content/60">{{ t("config.hotkey.sendModeHint") }}</p>
-        </div>
-        <select
-          class="select select-bordered select-sm w-56 max-w-full"
-          :value="sendMode"
-          @change="onSendModeChange"
-        >
-          <option value="enter">{{ t("chat.sendModeEnter") }}</option>
-          <option value="ctrl_enter">{{ t("chat.sendModeCtrlEnter") }}</option>
-        </select>
-      </div>
-    </template>
-
-    <template #row-record-hotkey>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="text-sm">{{ t("config.hotkey.recordKey") }}</div>
-        <div class="flex min-w-0 shrink-0 items-center gap-2">
-          <input :value="config.recordHotkey" class="input input-bordered input-sm w-40 max-w-full" readonly />
-          <button
-            class="btn btn-md bg-base-200"
-            :class="{ 'btn-primary': recordHotkeyCapturing }"
-            @click="toggleRecordHotkeyCapture"
-          >
-            {{ recordHotkeyCapturing ? t("config.hotkey.recording") : t("config.hotkey.recordButton") }}
-          </button>
-        </div>
-      </div>
-    </template>
-
-    <template v-if="isWindowsHost" #row-background-wake>
-      <div class="flex min-w-0 items-center justify-between gap-4">
-        <div class="text-sm">{{ t("config.hotkey.backgroundWakeTitle") }}</div>
-        <button
-          type="button"
-          class="btn btn-md shrink-0"
-          :class="config.recordBackgroundWakeEnabled ? 'btn-success text-success-content' : 'bg-base-200'"
-          :aria-pressed="config.recordBackgroundWakeEnabled ? 'true' : 'false'"
-          @click="$emit('update:recordBackgroundWakeEnabled', !config.recordBackgroundWakeEnabled)"
-        >
-          {{ config.recordBackgroundWakeEnabled ? t("config.hotkey.backgroundWakeOn") : t("config.hotkey.backgroundWakeOff") }}
-        </button>
-      </div>
-    </template>
-
-    <template #row-min-record-seconds>
-      <label class="flex min-w-0 items-center justify-between gap-4">
-        <span class="text-sm">{{ t("config.hotkey.minRecordSeconds") }}</span>
-        <input
-          :value="config.minRecordSeconds"
-          type="number"
-          min="1"
-          max="30"
-          class="input input-bordered input-sm w-40 max-w-full"
-          @input="onMinRecordSecondsInput"
-        />
-      </label>
-    </template>
-
-    <template #row-max-record-seconds>
-      <label class="flex min-w-0 items-center justify-between gap-4">
-        <span class="text-sm">{{ t("config.hotkey.maxRecordSeconds") }}</span>
-        <input
-          :value="config.maxRecordSeconds"
-          type="number"
-          min="1"
-          max="600"
-          class="input input-bordered input-sm w-40 max-w-full"
-          @input="onMaxRecordSecondsInput"
-        />
-      </label>
-    </template>
-
-    <template #row-record-test>
-      <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
-        <div class="min-w-0">
-          <div class="text-sm">{{ t("config.hotkey.recordTest") }}</div>
-          <div class="mt-1 text-xs text-base-content/60">{{ t("config.hotkey.microphonePermissionLabel") }}：{{ microphonePermissionLabel }}</div>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button
-            class="btn btn-md bg-base-200"
-            :disabled="microphonePermissionRequesting"
-            @click="$emit('requestMicrophonePermission')"
-          >
-            <span v-if="microphonePermissionRequesting" class="loading loading-spinner loading-xs"></span>
-            <span>{{ t("config.hotkey.requestMicrophonePermission") }}</span>
-          </button>
-          <button
-            class="btn btn-md bg-base-200"
-            :class="{ 'btn-error text-error-content': hotkeyTestRecording }"
-            :title="hotkeyTestRecording ? t('config.hotkey.releaseToStop') : t('config.hotkey.holdToRecord')"
-            @mousedown.prevent="$emit('startHotkeyRecordTest')"
-            @mouseup.prevent="$emit('stopHotkeyRecordTest')"
-            @mouseleave.prevent="hotkeyTestRecording && $emit('stopHotkeyRecordTest')"
-            @touchstart.prevent="$emit('startHotkeyRecordTest')"
-            @touchend.prevent="$emit('stopHotkeyRecordTest')"
-          >
-            {{ hotkeyTestRecording ? t("chat.recording", { seconds: Math.max(1, Math.round(hotkeyTestRecordingMs / 1000)) }) : t("config.hotkey.holdRecordButton") }}
-          </button>
-          <button
-            class="btn btn-md bg-base-200"
-            :disabled="!hotkeyTestAudioReady"
-            @click="$emit('playHotkeyRecordTest')"
-          >
-            {{ t("config.hotkey.playRecord") }}
-          </button>
-        </div>
-      </div>
-    </template>
-
-    <template #row-background-voice-keywords>
-      <label class="grid min-w-0 gap-2">
-        <div>
-          <div class="text-sm">{{ t("config.chatSettings.backgroundVoiceScreenshotKeywords") }}</div>
-          <div class="mt-1 text-xs text-base-content/60">{{ t("config.chatSettings.backgroundVoiceScreenshotKeywordsHint") }}</div>
-        </div>
-        <div class="flex items-center gap-2">
-          <input
-            v-model="backgroundVoiceScreenshotKeywordsDraft"
-            type="text"
-            class="input input-bordered input-sm min-w-0 flex-1"
-            :placeholder="t('config.chatSettings.backgroundVoiceScreenshotKeywordsPlaceholder')"
-          />
-          <button class="btn btn-md btn-primary shrink-0" :disabled="!backgroundVoiceScreenshotDirty" @click="saveBackgroundVoiceScreenshotSettings">
-            {{ t("common.save") }}
-          </button>
-        </div>
-      </label>
-    </template>
-
-    <template #row-background-voice-mode>
-      <div class="grid min-w-0 gap-2">
-        <div>
-          <div class="text-sm">{{ t("config.chatSettings.backgroundVoiceScreenshotMode") }}</div>
-          <div class="mt-1 text-xs text-base-content/60">{{ t("config.chatSettings.backgroundVoiceScreenshotModeHint") }}</div>
-        </div>
-        <PaiSegmentedControl
-          :model-value="backgroundVoiceScreenshotMode"
-          :options="backgroundVoiceScreenshotModeOptions"
-          size="sm"
-          @change="onBackgroundVoiceScreenshotModeChange"
-        />
-      </div>
-    </template>
-
-    <template #row-keyboard-shortcuts>
-      <KeyboardShortcutSettings :summon-hotkey="config.hotkey" :record-hotkey="config.recordHotkey" />
-    </template>
-  </ConfigTemplate>
+    <KeyboardShortcutSettings :summon-hotkey="config.hotkey" :record-hotkey="config.recordHotkey" />
+  </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, onBeforeUnmount, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
 import KeyboardShortcutSettings from "../../../../features/shortcuts/KeyboardShortcutSettings.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
-import type { AppConfig, ChatSettingsPatch } from "../../../../types/app";
+import type { AppConfig } from "../../../../types/app";
 
-const props = defineProps<{
+defineProps<{
   config: AppConfig;
-  hotkeyTestRecording: boolean;
-  hotkeyTestRecordingMs: number;
-  hotkeyTestAudioReady: boolean;
-  microphonePermissionState: "granted" | "denied" | "prompt" | "unsupported" | "unknown";
-  microphonePermissionRequesting: boolean;
-  backgroundVoiceScreenshotKeywords: string;
-  backgroundVoiceScreenshotMode: "desktop" | "focused_window";
 }>();
 
 const emit = defineEmits<{
-  (e: "startHotkeyRecordTest"): void;
-  (e: "stopHotkeyRecordTest"): void;
-  (e: "playHotkeyRecordTest"): void;
-  (e: "requestMicrophonePermission"): void;
   (e: "captureHotkey", value: string): void;
   (e: "update:recordHotkey", value: string): void;
-  (e: "update:recordBackgroundWakeEnabled", value: boolean): void;
-  (e: "update:minRecordSeconds", value: number): void;
-  (e: "update:maxRecordSeconds", value: number): void;
-  (e: "update:backgroundVoiceScreenshotKeywords", value: string): void;
-  (e: "update:backgroundVoiceScreenshotMode", value: "desktop" | "focused_window"): void;
-  (e: "patchChatSettings", value: ChatSettingsPatch): void;
 }>();
 
 const { t } = useI18n();
-// 录音后台唤醒仅 Windows 支持，其他平台直接隐藏开关
-const isWindowsHost = typeof navigator !== "undefined" && /windows/i.test(String(navigator.userAgent || ""));
 const templateValues = {};
-const templateGroups = computed<ConfigTemplateGroup[]>(() => [
+const hotkeyTemplateGroups = computed<ConfigTemplateGroup[]>(() => [
   {
-    key: "hotkey",
-    title: t("config.hotkey.shortcutsTitle"),
+    key: "global-hotkey",
+    title: t("config.hotkey.globalTitle"),
     rows: [
       { key: "hotkey", items: [] },
-      { key: "send-mode", items: [] },
-      { key: "keyboard-shortcuts", items: [] },
-    ],
-  },
-  {
-    key: "voice",
-    title: t("config.hotkey.voiceTitle"),
-    rows: [
       { key: "record-hotkey", items: [] },
-      { key: "background-wake", items: [] },
-      { key: "min-record-seconds", items: [] },
-      { key: "max-record-seconds", items: [] },
-      { key: "record-test", items: [] },
-      { key: "background-voice-keywords", items: [] },
-      { key: "background-voice-mode", items: [] },
     ],
   },
 ]);
-const backgroundVoiceScreenshotModeOptions = computed(() => [
-  { value: "desktop" as const, label: t("config.chatSettings.backgroundVoiceScreenshotModeDesktop") },
-  { value: "focused_window" as const, label: t("config.chatSettings.backgroundVoiceScreenshotModeFocusedWindow") },
-]);
-
-const microphonePermissionLabel = computed(() => {
-  if (props.microphonePermissionState === "granted") return t("config.hotkey.microphonePermissionGranted");
-  if (props.microphonePermissionState === "denied") return t("config.hotkey.microphonePermissionDenied");
-  if (props.microphonePermissionState === "prompt") return t("config.hotkey.microphonePermissionPrompt");
-  if (props.microphonePermissionState === "unsupported") return t("config.hotkey.microphonePermissionUnsupported");
-  return t("config.hotkey.microphonePermissionUnknown");
-});
-
-const microphonePermissionBadgeClass = computed(() => {
-  if (props.microphonePermissionState === "granted") return "badge-success";
-  if (props.microphonePermissionState === "denied") return "badge-error";
-  if (props.microphonePermissionState === "prompt") return "badge-warning";
-  return "badge-ghost";
-});
-
-const SEND_MODE_STORAGE_KEY = "easy_call.send_mode.v1";
-const sendMode = ref<"enter" | "ctrl_enter">("enter");
-
-onMounted(() => {
-  try {
-    const raw = window.localStorage.getItem(SEND_MODE_STORAGE_KEY);
-    if (raw === "ctrl_enter") sendMode.value = "ctrl_enter";
-  } catch {
-    // ignore storage failures
-  }
-});
-
-function onSendModeChange(event: Event) {
-  const next = String((event.target as HTMLSelectElement | null)?.value || "");
-  if (next !== "enter" && next !== "ctrl_enter") return;
-  sendMode.value = next;
-  try {
-    window.localStorage.setItem(SEND_MODE_STORAGE_KEY, next);
-  } catch {
-    // ignore persistence failures
-  }
-}
 
 const hotkeyCapturing = ref(false);
 const hotkeyCaptureHint = ref(t("config.hotkey.captureDefaultHint"));
 let hotkeyCaptureHandler: ((event: KeyboardEvent) => void) | null = null;
 const recordHotkeyCapturing = ref(false);
 let recordHotkeyCaptureHandler: ((event: KeyboardEvent) => void) | null = null;
-const backgroundVoiceScreenshotKeywordsDraft = ref(String(props.backgroundVoiceScreenshotKeywords || ""));
-
-watch(
-  () => props.backgroundVoiceScreenshotKeywords,
-  (value) => {
-    backgroundVoiceScreenshotKeywordsDraft.value = String(value || "");
-  },
-);
-
-const backgroundVoiceScreenshotDirty = computed(
-  () => backgroundVoiceScreenshotKeywordsDraft.value !== String(props.backgroundVoiceScreenshotKeywords || ""),
-);
-
-function onMinRecordSecondsInput(event: Event) {
-  const raw = Number((event.target as HTMLInputElement).value);
-  emit("update:minRecordSeconds", raw);
-}
-
-function onMaxRecordSecondsInput(event: Event) {
-  const raw = Number((event.target as HTMLInputElement).value);
-  emit("update:maxRecordSeconds", raw);
-}
-
-function saveBackgroundVoiceScreenshotSettings() {
-  const keywords = backgroundVoiceScreenshotKeywordsDraft.value.replace(/，/g, ",");
-  backgroundVoiceScreenshotKeywordsDraft.value = keywords;
-  emit("update:backgroundVoiceScreenshotKeywords", keywords);
-  emit("patchChatSettings", {
-    backgroundVoiceScreenshotKeywords: keywords,
-  });
-}
-
-function onBackgroundVoiceScreenshotModeChange(value: "desktop" | "focused_window") {
-  emit("update:backgroundVoiceScreenshotMode", value);
-  emit("patchChatSettings", {
-    backgroundVoiceScreenshotMode: value,
-  });
-}
 
 function isModifierKey(code: string): boolean {
   return code === "AltLeft"

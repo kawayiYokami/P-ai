@@ -121,6 +121,8 @@
     },
     "settings": {
       "hint": "點擊組合鍵後按下新按鍵；Esc 取消，Backspace 清空綁定。",
+      "appTitle": "應用內快捷鍵",
+      "fixedTitle": "固定快捷鍵",
       "resetAll": "全部恢復預設",
       "resetOne": "恢復預設快捷鍵",
       "reset": "恢復",
@@ -232,6 +234,7 @@
     "hotkey": {
       "label": "快速喚出",
       "shortcutsTitle": "快捷鍵",
+      "globalTitle": "全局快捷鍵",
       "recordButton": "录制快捷键",
       "recording": "按键中...",
       "captureDefaultHint": "点击「录制快捷键」，然后按下组合键（如 Alt+·）。Esc 取消。",
@@ -1123,13 +1126,15 @@
     "chatSettings": {
       "defaultModelsTitle": "模型分工",
       "defaultModelsHint": "這裡設定各類預設模型，其他地方沒設定時優先使用這裡。",
-      "execTerminalTitle": "執行終端",
-      "execTerminalHint": "",
+      "workGroupTitle": "工作",
+      "execTerminalTitle": "終端",
+      "execTerminalHint": "用於選擇執行終端命令時使用的命令列環境。",
       "pythonExecutorTitle": "Python 執行器",
       "pythonExecutorPlaceholder": "自動探測（留空）",
       "pythonExecutorDetectedPlaceholder": "自動探測：{path}",
       "pythonExecutorHint": "用於執行 Python，留空只自動查找一次（需 3.10+）。",
-      "assistantSpaceDirTitle": "助理空間目錄",
+      "assistantSpaceDirTitle": "預設助理空間",
+      "assistantSpaceDirHint": "助理的私人空間，可以儲存自己的技能、表情和一些臨時資料。",
       "assistantSpaceDirEmpty": "未設定",
       "assistantSpaceDirModify": "修改目錄",
       "assistantSpaceDirSaveFailed": "目錄已遷移，但設定儲存失敗，請重試儲存。",
@@ -1173,8 +1178,22 @@
       "desktopOperateEnabled": "允許操作電腦",
       "desktopOperateEnabledHint": "關閉後，模型無法使用滑鼠、鍵盤、截圖等電腦操作能力；開啟後仍受智能體的權限設定約束。",
       "startupTitle": "啟動",
+      "chatGroupTitle": "聊天",
       "autostart": "開機自啟",
-      "autostartHint": "登入系統後自動啟動 PAI，靜默常駐托盤，不彈出視窗。"
+      "autostartHint": "登入系統後自動啟動 PAI，靜默常駐托盤，不彈出視窗。",
+      "userProfileTitle": "個人設定",
+      "userProfileHint": "用來說明你是誰：稱呼、頭像和介紹，助理會據此認識你。"
+    },
+    "userProfile": {
+      "title": "個人設定",
+      "heading": "你是誰",
+      "intro": "用來說明你自己是誰。這裡的稱呼、頭像和介紹會作為使用者設定交給助理，讓每一次對話都更懂你。",
+      "nameLabel": "稱呼",
+      "namePlaceholder": "助理怎麼稱呼你",
+      "promptTitle": "關於我",
+      "promptPlaceholder": "介紹一下你自己：你是誰、在做什麼、希望助理怎麼稱呼你、有哪些習慣或偏好……",
+      "backToChatSettings": "返回常用",
+      "missing": "找不到使用者人格，暫時無法編輯個人設定。"
     },
     "networkAccess": {
       "title": "網路訪問",

@@ -121,6 +121,8 @@
     },
     "settings": {
       "hint": "点击组合键后按下新按键；Esc 取消，Backspace 清空绑定。",
+      "appTitle": "应用内快捷键",
+      "fixedTitle": "固定快捷键",
       "resetAll": "全部恢复默认",
       "resetOne": "恢复默认快捷键",
       "reset": "恢复",
@@ -232,6 +234,7 @@
     "hotkey": {
       "label": "快速唤出",
       "shortcutsTitle": "快捷键",
+      "globalTitle": "全局快捷键",
       "recordButton": "录制快捷键",
       "recording": "按键中...",
       "captureDefaultHint": "点击「录制快捷键」，然后按下组合键（如 Alt+·）。Esc 取消。",
@@ -1123,13 +1126,15 @@
     "chatSettings": {
       "defaultModelsTitle": "模型分工",
       "defaultModelsHint": "这里设置各类默认模型，其他地方没设置时优先使用这里。",
-      "execTerminalTitle": "执行终端",
-      "execTerminalHint": "",
+      "workGroupTitle": "工作",
+      "execTerminalTitle": "终端",
+      "execTerminalHint": "用于选择运行终端命令时使用的命令行环境。",
       "pythonExecutorTitle": "Python 执行器",
       "pythonExecutorPlaceholder": "自动探测（留空）",
       "pythonExecutorDetectedPlaceholder": "自动探测：{path}",
       "pythonExecutorHint": "用于执行 Python 代码，留空只自动查找一次（需 3.10+）。",
-      "assistantSpaceDirTitle": "助理空间目录",
+      "assistantSpaceDirTitle": "默认助理空间",
+      "assistantSpaceDirHint": "助理的私人空间，可以储存自己的技能、表情和一些临时资料。",
       "assistantSpaceDirEmpty": "未设置",
       "assistantSpaceDirModify": "修改目录",
       "assistantSpaceDirSaveFailed": "目录已迁移，但配置保存失败，请重试保存。",
@@ -1173,8 +1178,22 @@
       "desktopOperateEnabled": "允许操作电脑",
       "desktopOperateEnabledHint": "关闭后，模型无法使用鼠标、键盘、截图等电脑操作能力；开启后仍受智能体的权限设置约束。",
       "startupTitle": "启动",
+      "chatGroupTitle": "聊天",
       "autostart": "开机自启",
-      "autostartHint": "登录系统后自动启动 PAI，静默驻留托盘，不弹出窗口。"
+      "autostartHint": "登录系统后自动启动 PAI，静默驻留托盘，不弹出窗口。",
+      "userProfileTitle": "个人设定",
+      "userProfileHint": "用来说明你是谁：称呼、头像和自我介绍，助理会据此认识你。"
+    },
+    "userProfile": {
+      "title": "个人设定",
+      "heading": "你是谁",
+      "intro": "用来说明你自己是谁。这里的称呼、头像和介绍会作为用户设定交给助理，让每一次对话都更懂你。",
+      "nameLabel": "称呼",
+      "namePlaceholder": "助理怎么称呼你",
+      "promptTitle": "关于我",
+      "promptPlaceholder": "介绍一下你自己：你是谁、在做什么、希望助理怎么称呼你、有哪些习惯或偏好……",
+      "backToChatSettings": "返回常用",
+      "missing": "未找到用户人格，暂时无法编辑个人设定。"
     },
     "networkAccess": {
       "title": "网络访问",

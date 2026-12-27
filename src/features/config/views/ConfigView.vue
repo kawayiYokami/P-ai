@@ -159,6 +159,21 @@
         />
       </div>
 
+      <div v-else-if="props.configTab === 'userProfile'" class="flex-1 min-h-0">
+        <UserProfileTab
+          :persona="props.userPersona"
+          :avatar-url="props.userPersonaAvatarUrl"
+          :avatar-saving="avatarSaving"
+          :avatar-error="avatarError"
+          :persona-saving="personaSaving"
+          :persona-dirty="personaDirty"
+          @open-avatar-editor="openAvatarEditorForUser"
+          @save-personas="$emit('savePersonas')"
+          @reset-personas="$emit('resetPersonas')"
+          @back="requestTabChange('chatSettings')"
+        />
+      </div>
+
       <div v-else-if="props.configTab === 'api'" class="flex-1 min-h-0">
         <ApiTab
           :config="config"
@@ -255,25 +270,8 @@
           <HotkeyTab
             v-else-if="props.configTab === 'hotkey'"
             :config="config"
-            :hotkey-test-recording="hotkeyTestRecording"
-            :hotkey-test-recording-ms="hotkeyTestRecordingMs"
-            :hotkey-test-audio-ready="hotkeyTestAudioReady"
-            :microphone-permission-state="microphonePermissionState"
-            :microphone-permission-requesting="microphonePermissionRequesting"
-            :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
-            :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
-            @start-hotkey-record-test="$emit('startHotkeyRecordTest')"
-            @stop-hotkey-record-test="$emit('stopHotkeyRecordTest')"
-            @play-hotkey-record-test="$emit('playHotkeyRecordTest')"
-            @request-microphone-permission="$emit('requestMicrophonePermission')"
             @capture-hotkey="$emit('captureHotkey', $event)"
             @update:record-hotkey="onRecordHotkeyChanged"
-            @update:record-background-wake-enabled="onRecordBackgroundWakeChanged"
-            @update:min-record-seconds="onMinRecordSecondsChanged"
-            @update:max-record-seconds="onMaxRecordSecondsChanged"
-            @update:background-voice-screenshot-keywords="$emit('update:backgroundVoiceScreenshotKeywords', $event)"
-            @update:background-voice-screenshot-mode="$emit('update:backgroundVoiceScreenshotMode', $event)"
-            @patch-chat-settings="$emit('patchChatSettings', $event)"
           />
 
           <ChatSettingsTab
@@ -285,9 +283,28 @@
             :saving-config="savingConfig"
             :save-config-action="saveConfigAction"
             :set-status-action="setStatusAction"
+            :user-persona="props.userPersona"
+            :user-persona-avatar-url="props.userPersonaAvatarUrl"
+            :hotkey-test-recording="hotkeyTestRecording"
+            :hotkey-test-recording-ms="hotkeyTestRecordingMs"
+            :hotkey-test-audio-ready="hotkeyTestAudioReady"
+            :microphone-permission-state="microphonePermissionState"
+            :microphone-permission-requesting="microphonePermissionRequesting"
+            :background-voice-screenshot-keywords="backgroundVoiceScreenshotKeywords"
+            :background-voice-screenshot-mode="backgroundVoiceScreenshotMode"
             @update:pdf-read-mode="$emit('update:pdfReadMode', $event)"
             @patch-conversation-api-settings="$emit('patchConversationApiSettings', $event)"
             @patch-chat-settings="$emit('patchChatSettings', $event)"
+            @open-user-profile="requestTabChange('userProfile')"
+            @start-hotkey-record-test="$emit('startHotkeyRecordTest')"
+            @stop-hotkey-record-test="$emit('stopHotkeyRecordTest')"
+            @play-hotkey-record-test="$emit('playHotkeyRecordTest')"
+            @request-microphone-permission="$emit('requestMicrophonePermission')"
+            @update:record-background-wake-enabled="onRecordBackgroundWakeChanged"
+            @update:min-record-seconds="onMinRecordSecondsChanged"
+            @update:max-record-seconds="onMaxRecordSecondsChanged"
+            @update:background-voice-screenshot-keywords="$emit('update:backgroundVoiceScreenshotKeywords', $event)"
+            @update:background-voice-screenshot-mode="$emit('update:backgroundVoiceScreenshotMode', $event)"
           />
           <NotificationTab
             v-else-if="props.configTab === 'notification'"
@@ -432,6 +449,7 @@ import PersonaTab from "./config-tabs/PersonaTab.vue";
 import SubagentTab from "./config-tabs/SubagentTab.vue";
 // 组件库已从设置页移出，改为 dev 下独立访问 /demo.html（src/features/dev-gallery/）。
 import ChatSettingsTab from "./config-tabs/ChatSettingsTab.vue";
+import UserProfileTab from "./config-tabs/UserProfileTab.vue";
 import NotificationTab from "./config-tabs/NotificationTab.vue";
 import NetworkAccessTab from "./config-tabs/NetworkAccessTab.vue";
 import RemoteImTab from "./config-tabs/RemoteImTab.vue";
@@ -691,6 +709,7 @@ const activeConfigNavItem = computed(() =>
   ?? null,
 );
 const activeConfigTabTitle = computed(() => {
+  if (props.configTab === "userProfile") return t("config.userProfile.title");
   const item = activeConfigNavItem.value;
   if (!item) return "";
   return item.labelKey ? t(item.labelKey) : (item.label || "");
@@ -702,7 +721,9 @@ function isConfigNavItemLocked(tab: ConfigTab): boolean {
 
 function configNavLinkClass(tab: ConfigTab) {
   // 简单设置占着内容区时不属于任何导航项，不高亮任何一项，避免点进去看到「当前在这页」的假象。
-  const active = !props.simpleSetupMode && props.configTab === tab;
+  // 「个人设定」从常用进入、侧栏没有独立项，停留时仍把常用标成当前项。
+  const active = !props.simpleSetupMode
+    && (props.configTab === tab || (tab === "chatSettings" && props.configTab === "userProfile"));
   return {
     active,
     "menu-active": active,
@@ -736,6 +757,11 @@ function openAvatarPicker(target: AvatarTarget) {
 function openAvatarEditorForSelected() {
   if (!props.selectedPersona) return;
   openAvatarEditorForAgent(props.selectedPersona.id);
+}
+
+function openAvatarEditorForUser() {
+  if (!props.userPersona) return;
+  openAvatarEditorForAgent(props.userPersona.id);
 }
 
 // 头像编辑器按目标 id 打开：人格页用当前选中项，子智能体页传自己的 id。

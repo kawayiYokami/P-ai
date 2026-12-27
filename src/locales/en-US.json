@@ -121,6 +121,8 @@
     },
     "settings": {
       "hint": "Click a shortcut and press a new key combination; Esc cancels, Backspace clears the binding.",
+      "appTitle": "In-app shortcuts",
+      "fixedTitle": "Fixed shortcuts",
       "resetAll": "Reset all",
       "resetOne": "Reset shortcut",
       "reset": "Reset",
@@ -232,6 +234,7 @@
     "hotkey": {
       "label": "Quick Summon",
       "shortcutsTitle": "Shortcuts",
+      "globalTitle": "Global shortcuts",
       "recordButton": "Record Hotkey",
       "recording": "Listening...",
       "captureDefaultHint": "Click \"Record Hotkey\", then press a combo (e.g. Alt+·). Esc to cancel.",
@@ -1123,13 +1126,15 @@
     "chatSettings": {
       "defaultModelsTitle": "Model Roles",
       "defaultModelsHint": "Set the default model for each role here when nothing more specific is configured.",
-      "execTerminalTitle": "Execute Terminal",
-      "execTerminalHint": "",
+      "workGroupTitle": "Work",
+      "execTerminalTitle": "Terminal",
+      "execTerminalHint": "Choose the command-line environment used to run terminal commands.",
       "pythonExecutorTitle": "Python Executor",
       "pythonExecutorPlaceholder": "Auto-detect (leave empty)",
       "pythonExecutorDetectedPlaceholder": "Auto-detected: {path}",
       "pythonExecutorHint": "Used to run Python; if empty, it is looked up once automatically (3.10+).",
-      "assistantSpaceDirTitle": "Assistant Space Directory",
+      "assistantSpaceDirTitle": "Default Assistant Space",
+      "assistantSpaceDirHint": "The assistant's private space for storing its skills, stickers, and temporary files.",
       "assistantSpaceDirEmpty": "Not set",
       "assistantSpaceDirModify": "Change Directory",
       "assistantSpaceDirSaveFailed": "The directory was migrated, but saving the configuration failed. Please retry saving.",
@@ -1173,8 +1178,22 @@
       "desktopOperateEnabled": "Allow controlling your computer",
       "desktopOperateEnabledHint": "When off, the model cannot use mouse, keyboard, screenshot or other desktop operations; when on, it is still limited by the agent's permission settings.",
       "startupTitle": "Startup",
+      "chatGroupTitle": "Chat",
       "autostart": "Launch at login",
-      "autostartHint": "Start PAI automatically after you sign in, staying quietly in the tray without opening a window."
+      "autostartHint": "Start PAI automatically after you sign in, staying quietly in the tray without opening a window.",
+      "userProfileTitle": "Personal Profile",
+      "userProfileHint": "Describe who you are: your name, avatar and introduction, so assistants know you."
+    },
+    "userProfile": {
+      "title": "Personal Profile",
+      "heading": "Who are you",
+      "intro": "Describe who you are. Your name, avatar and introduction here are given to assistants as your user profile, so every conversation understands you better.",
+      "nameLabel": "How to address you",
+      "namePlaceholder": "What should the assistant call you",
+      "promptTitle": "About me",
+      "promptPlaceholder": "Introduce yourself: who you are, what you do, how the assistant should address you, and any habits or preferences...",
+      "backToChatSettings": "Back to Common",
+      "missing": "User persona not found; the personal profile is unavailable right now."
     },
     "networkAccess": {
       "title": "Network Access",
