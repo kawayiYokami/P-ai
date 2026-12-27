@@ -4,14 +4,14 @@ import "./features/chat/markdown/markdown-content.css";
 import "katex/dist/katex.min.css";
 import { i18n } from "./i18n";
 import { initMarkdownAppearance } from "./features/shell/composables/use-markdown-appearance";
-import { initUiSizeAppearance } from "./features/shell/composables/use-ui-size-appearance";
+import { initWebviewZoom } from "./features/shell/composables/use-webview-zoom";
 import { installNativeSelectionGuard } from "./utils/native-selection";
 import { installImeEnterGuard } from "./features/shared/ime/ime-enter-guard";
 
 installNativeSelectionGuard();
 installImeEnterGuard();
 initMarkdownAppearance();
-initUiSizeAppearance();
+initWebviewZoom();
 
 // 与 main-chat.ts 同款：ResizeObserver 的循环通知是规范内的良性提示，浏览器仍会把它
 // 当 unhandled error 抛出来，不过滤就在组件库里刷屏。组件库挂的是真实 ChatView，

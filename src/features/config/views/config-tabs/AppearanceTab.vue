@@ -126,26 +126,27 @@
       </label>
     </template>
 
-    <template #row-ui-size-scale>
+    <template #row-webview-zoom>
       <div class="grid min-w-0 gap-2">
         <div class="flex items-center justify-between gap-3">
-          <span class="text-sm">{{ t("appearance.uiSizeScale") }}</span>
-          <output class="text-sm font-medium">{{ uiSizePresetText }}</output>
+          <span class="text-sm">{{ t("appearance.webviewZoom") }}</span>
+          <output class="text-sm font-medium tabular-nums">{{ webviewZoomPercent }}%</output>
         </div>
-        <!-- 四档字号，没有中间档：每档是一张手写的整数 px 表，不做百分比缩放 -->
-        <div class="grid grid-cols-4 gap-1">
-          <button
-            v-for="preset in uiSizePresets"
-            :key="preset.scale"
-            class="btn btn-xs text-caption"
-            :class="uiSizeScale === preset.scale ? 'btn-primary' : 'btn-ghost text-base-content/60'"
-            :aria-pressed="uiSizeScale === preset.scale"
-            type="button"
-            @click="$emit('update:uiSizeScale', preset.scale)"
-          >
-            {{ preset.label }}
-          </button>
+        <input
+          type="range"
+          class="range range-primary range-sm w-full"
+          min="0"
+          max="5"
+          step="1"
+          :value="webviewZoomOptionIndex(webviewZoomPercent)"
+          :aria-label="t('appearance.webviewZoom')"
+          :aria-valuetext="`${webviewZoomPercent}%`"
+          @input="onWebviewZoomInput(($event.target as HTMLInputElement).value)"
+        />
+        <div class="flex justify-between px-0.5 text-xs tabular-nums text-base-content/50">
+          <span v-for="percent in WEBVIEW_ZOOM_PERCENT_OPTIONS" :key="percent">{{ percent }}%</span>
         </div>
+        <p class="text-xs text-base-content/60">{{ t("appearance.webviewZoomHint") }}</p>
       </div>
     </template>
 
@@ -227,6 +228,11 @@ import {
 import { useChatMessageAppearance, type ChatMarkdownLayout } from "../../../shell/composables/use-chat-message-appearance";
 import { SIDE_FILE_TAGS_AVAILABLE, useChatComposerAppearance } from "../../../shell/composables/use-chat-composer-appearance";
 import { useFileReaderAppearance } from "../../../shell/composables/use-file-reader-appearance";
+import {
+  WEBVIEW_ZOOM_PERCENT_OPTIONS,
+  useWebviewZoom,
+  webviewZoomOptionIndex,
+} from "../../../shell/composables/use-webview-zoom";
 
 const props = defineProps<{
   uiLanguage: "zh-CN" | "en-US" | "zh-TW";
@@ -241,14 +247,12 @@ const props = defineProps<{
   generatedThemeControls: GeneratedThemeControls;
   generatedLightTokens: GeneratedThemeTokens;
   generatedDarkTokens: GeneratedThemeTokens;
-  uiSizeScale: number;
 }>();
 
 const emit = defineEmits<{
   (e: "update:uiLanguage", value: string): void;
   (e: "update:uiFont", value: string): void;
   (e: "update:codeFont", value: string): void;
-  (e: "update:uiSizeScale", value: number): void;
   (e: "setThemeMode", value: ThemeModeKind): void;
   (e: "setThemeSource", value: ThemeSourceKind): void;
   (e: "setPresetTheme", side: ThemeMode, value: string): void;
@@ -296,9 +300,9 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
     rows: [{ key: "file-reader-line-wrap", items: [] }],
   },
   {
-    key: "ui-size-scale",
-    title: t("appearance.uiSizeScale"),
-    rows: [{ key: "ui-size-scale", items: [] }],
+    key: "webview-zoom",
+    title: t("appearance.webviewZoom"),
+    rows: [{ key: "webview-zoom", items: [] }],
   },
   {
     key: "theme",
@@ -306,16 +310,15 @@ const templateGroups = computed<ConfigTemplateGroup[]>(() => [
     rows: [{ key: "theme", items: [] }],
   },
 ]);
-const uiSizePresets = computed(() => [
-  { scale: 75, label: t("appearance.uiSizeCompact") },
-  { scale: 100, label: t("appearance.uiSizeDefault") },
-  { scale: 125, label: t("appearance.uiSizeLarge") },
-  { scale: 150, label: t("appearance.uiSizeXLarge") },
-]);
-const uiSizePresetText = computed(() => {
-  const preset = uiSizePresets.value.find((item) => item.scale === props.uiSizeScale);
-  return (preset ?? uiSizePresets.value[1]).label;
-});
+const { webviewZoomPercent, setWebviewZoomPercent } = useWebviewZoom();
+
+function onWebviewZoomInput(rawIndex: string) {
+  const index = Math.min(
+    WEBVIEW_ZOOM_PERCENT_OPTIONS.length - 1,
+    Math.max(0, Math.round(Number(rawIndex))),
+  );
+  setWebviewZoomPercent(WEBVIEW_ZOOM_PERCENT_OPTIONS[index]);
+}
 const displayModeOptions = computed<Array<{ value: ThemeModeKind; label: string }>>(() => [
   { value: "light", label: t("appearance.displayMode.light") },
   { value: "dark", label: t("appearance.displayMode.dark") },

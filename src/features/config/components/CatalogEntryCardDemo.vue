@@ -110,11 +110,11 @@ function record(text: string) {
       </div>
     </div>
 
-    <div v-if="events.length" class="rounded-box border border-base-300 bg-base-200/40 p-3 text-caption">
+    <div v-if="events.length" class="rounded-box border border-base-300 bg-base-200/40 p-3 text-xs">
       <div v-for="line in events" :key="line" class="font-mono opacity-70">{{ line }}</div>
     </div>
 
-    <p class="text-caption opacity-60">
+    <p class="text-xs opacity-60">
       喂了三条真实形态的条目：普通可装、已安装带开关、不可装且无说明。图标统一留空，走首字母兜底。
     </p>
   </div>

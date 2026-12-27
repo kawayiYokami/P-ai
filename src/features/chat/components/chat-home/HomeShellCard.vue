@@ -30,7 +30,7 @@
       <li v-for="item in urlItems" :key="item.url" class="min-w-0">
         <button
           type="button"
-          class="group/url pai-home-chip flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-caption text-base-content/80 transition-all hover:text-primary active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50"
+          class="group/url pai-home-chip flex w-full min-w-0 items-center gap-1.5 rounded-md px-1.5 text-xs text-base-content/80 transition-all hover:text-primary active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-primary/50"
           :class="urlItems.length <= 2 ? 'h-7' : 'h-5.5'"
           :title="item.url"
           @click.stop="handleOpenUrl(item)"
@@ -65,7 +65,7 @@
     </template>
     <div
       v-if="footerLeadingText || elapsedText || (urlItems.length && (starterAvatarUrl || starterName))"
-      class="mt-auto flex min-w-0 items-center justify-between gap-2 border-t border-base-content/5 pt-1.5 text-caption text-base-content/50"
+      class="mt-auto flex min-w-0 items-center justify-between gap-2 border-t border-base-content/5 pt-1.5 text-xs text-base-content/50"
     >
       <span
         v-if="urlItems.length && (starterAvatarUrl || starterName)"

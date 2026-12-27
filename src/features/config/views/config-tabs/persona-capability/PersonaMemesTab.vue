@@ -190,7 +190,7 @@ watch(
   <div class="grid gap-5 min-w-0 max-w-full">
     <ConfigCard :title="t('config.persona.memes.title')" flush>
       <template #actions>
-        <span v-if="items.length > 0" class="text-caption text-base-content/50">
+        <span v-if="items.length > 0" class="text-xs text-base-content/50">
           {{ t("config.persona.memes.summary", { count: items.length }) }}
         </span>
       </template>
@@ -205,7 +205,7 @@ watch(
         <!-- 状态反馈条 -->
         <div
           v-if="statusText"
-          class="mb-3 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-caption"
+          class="mb-3 flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs"
           :class="statusError ? 'bg-error/10 text-error' : 'bg-success/10 text-success'"
         >
           <span class="truncate">{{ statusText }}</span>
@@ -219,12 +219,12 @@ watch(
         </div>
 
         <!-- 读取状态 -->
-        <div v-if="loading" class="py-12 text-center text-caption text-base-content/50">
+        <div v-if="loading" class="py-12 text-center text-xs text-base-content/50">
           {{ t("config.persona.memes.loading") }}
         </div>
 
         <!-- 错误状态 -->
-        <div v-else-if="loadError" class="py-8 text-center text-caption text-error">
+        <div v-else-if="loadError" class="py-8 text-center text-xs text-error">
           {{ loadError }}
         </div>
 
@@ -280,7 +280,7 @@ watch(
                 v-if="renamingName === item.name"
                 ref="renameInputRef"
                 v-model="renameDraft"
-                class="input input-xs input-bordered w-full text-center text-caption px-1 h-5 min-h-5"
+                class="input input-xs input-bordered w-full text-center text-xs px-1 h-5 min-h-5"
                 :disabled="busy"
                 @blur="submitRename(item)"
                 @keydown.enter.prevent="submitRename(item)"
@@ -288,7 +288,7 @@ watch(
               />
               <div
                 v-else
-                class="text-caption text-base-content/75 hover:text-primary text-center truncate cursor-pointer px-0.5 leading-tight"
+                class="text-xs text-base-content/75 hover:text-primary text-center truncate cursor-pointer px-0.5 leading-tight"
                 :title="`${item.name} (${t('config.persona.memes.clickToRename')})`"
                 @click="startRename(item)"
               >
@@ -298,7 +298,7 @@ watch(
           </div>
         </div>
 
-        <div class="text-caption text-base-content/45 leading-relaxed pt-3">
+        <div class="text-xs text-base-content/45 leading-relaxed pt-3">
           {{ t("config.persona.memes.hint") }}
         </div>
       </div>

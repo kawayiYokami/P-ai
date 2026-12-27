@@ -2476,6 +2476,21 @@ async function listenTauriEvent<T>(
   return listen<T>(event, handler, { target: { kind: "AnyLabel", label } });
 }
 
+/** 调整当前窗口的 WebView 缩放。桌面走原生 WebView zoom，Web/VS Code 用页面 zoom 兜底。 */
+export async function setCurrentWebviewZoom(factor: number): Promise<void> {
+  const normalized = Number.isFinite(factor) ? factor : 1;
+  if (isTauriRuntimeAvailable()) {
+    const webview = getCurrentWebview();
+    if (typeof webview.setZoom === "function") {
+      await webview.setZoom(normalized);
+    }
+    return;
+  }
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.style.setProperty("zoom", String(normalized));
+  }
+}
+
 export async function emitTransportEvent<T>(method: string, payload?: T): Promise<void> {
   const canonicalMethod = canonicalTransportNotificationMethod(method);
   if (!isTauriRuntimeAvailable()) {
@@ -2564,7 +2579,7 @@ const TRANSPORT_NOTIFICATION_EVENT_ALIASES: Record<string, string | string[]> = 
   "fileReader.openPath": "file-reader-open-path",
   "fileReader.addToChat": "easy-call:file-reader-add-to-chat",
   "codeReview.requested": "code-review-requested",
-  "uiSize.changed": "easy-call:ui-size-changed",
+  "webviewZoom.changed": "easy-call:webview-zoom-changed",
   "markdownAppearance.changed": "easy-call:markdown-appearance-changed",
   "chatMessageAppearance.changed": "easy-call:chat-message-appearance-changed",
   "chatComposerAppearance.changed": "easy-call:chat-composer-appearance-changed",

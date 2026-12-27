@@ -270,7 +270,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
      图标，本身带透明区，一垫底就成了一黑圈边。骨架另有自己的背景，不靠这一层。 */
   background: transparent;
   color: var(--color-neutral-content);
-  font-size: var(--app-text-sm-size);
+  font-size: var(--text-sm);
   font-weight: 650;
   line-height: 1;
 }
@@ -310,7 +310,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   min-width: 0;
   overflow: hidden;
   color: color-mix(in srgb, var(--color-base-content) 80%, transparent);
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   font-weight: 400;
   line-height: 1.2;
   text-overflow: ellipsis;
@@ -324,7 +324,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   min-width: 0;
   overflow: hidden;
   color: color-mix(in srgb, var(--color-base-content) 55%, transparent);
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.2;
 }
 
@@ -341,7 +341,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
 .pai-chat-bubble-footer {
   align-items: center;
   color: color-mix(in srgb, var(--color-base-content) 42%, transparent);
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.2;
 }
 
@@ -363,7 +363,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   border-radius: 999px;
   background: color-mix(in oklab, var(--color-base-content) 8%, transparent);
   color: color-mix(in oklab, var(--color-base-content) 72%, transparent);
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
 }
 
 /* 气泡头的状态点比正文小一号，尺寸由 AppLoading 的 size 传（约 0.62rem），不再用类压 */
@@ -372,7 +372,7 @@ const surfaceStyle = computed<StyleValue | undefined>(() => {
   width: fit-content;
   max-width: 100%;
   color: var(--color-base-content);
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 

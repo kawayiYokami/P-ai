@@ -195,7 +195,7 @@ function textBoxStyle(entry: OverlayEntry): Record<string, string> {
   border-radius: 9999px;
   background: var(--bp-annotation-color, #f59e0b);
   color: #1f2937;
-  font-size: var(--app-text-micro-size, 0.625rem);
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 15px;
   text-align: center;

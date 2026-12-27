@@ -1,5 +1,4 @@
 import type { Ref } from "vue";
-import { applyUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
 import type { AppConfig, PersonaProfile } from "../../../types/app";
 import {
   normalizeImageGenerationModelId,
@@ -32,7 +31,6 @@ export const CONFIG_BOOTSTRAP_SYNC_FIELDS = [
   "uiLanguage",
   "uiFont",
   "codeFont",
-  "uiSizeScale",
   "webAccessPort",
   "webAccessEnabled",
   "webAccessPassword",
@@ -123,7 +121,6 @@ export function applyConfigBootstrapUpdate(bindings: {
   createApiConfig: (id: string) => AppConfig["apiConfigs"][number];
   buildConfigSnapshotJson: () => string;
   lastSavedConfigJson: Ref<string>;
-  normalizeUiSizeScale: (value: unknown) => AppConfig["uiSizeScale"];
   updateGithubUpdateMethod: (value: unknown) => void;
   normalizeRuntimeConfigNumbers?: RuntimeNumberNormalizer;
 }, payload: Record<string, unknown>) {
@@ -135,10 +132,6 @@ export function applyConfigBootstrapUpdate(bindings: {
   }
   if ("uiFont" in payload) bindings.config.uiFont = String(payload.uiFont ?? "");
   if ("codeFont" in payload) bindings.config.codeFont = String(payload.codeFont ?? "");
-  if ("uiSizeScale" in payload) {
-    bindings.config.uiSizeScale = bindings.normalizeUiSizeScale(payload.uiSizeScale);
-    applyUiSizeScale(bindings.config.uiSizeScale);
-  }
   if ("webAccessPort" in payload) bindings.config.webAccessPort = normalizeWebAccessPort(payload.webAccessPort);
   if ("webAccessEnabled" in payload) bindings.config.webAccessEnabled = payload.webAccessEnabled !== false;
   if ("webAccessPassword" in payload) bindings.config.webAccessPassword = String(payload.webAccessPassword || "").trim();

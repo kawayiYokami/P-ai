@@ -4,14 +4,17 @@ import { describe, expect, it } from "vitest";
 
 const srcRoot = resolve(process.cwd(), "src");
 
-// 标准令牌：text-micro(9px) text-caption(11px) text-xs(12px) text-sm(14px) text-base(16px) ...
-// 任意 text-[*px] 都会绕过 use-ui-size-appearance.ts 的缩放，必须禁止。
+// 标准档位：text-xs(12px) text-sm(14px) text-base(16px) ... 与 DaisyUI/Tailwind 原生字号一致。
+// 任意 text-[*px] 都会绕开原生字号体系，必须禁止。
 const TEXT_ARBITRARY_PX = /text-\[\s*\d+px\s*\]/;
-// 行内硬写 font-size: *px 同样绕过令牌，导出与样式都必须走 var(--app-text-*) 或 uiSizeTokensFor
+// 行内硬写 font-size: *px 同样绕开原生令牌，样式必须走 var(--text-*)。
 const FONT_SIZE_HARD_PX = /font-size\s*:\s*\d+(\.\d+)?px/;
+// 旧的自定义字号令牌与类名已经移除，不允许回流。
+const LEGACY_FONT_TOKEN = /--app-(?:text|chat-message-text)[a-z0-9-]*/;
+const LEGACY_FONT_CLASS = /\btext-(?:micro|caption)\b/;
 
 // 这些文件里带着「供沙箱 iframe 演示的内嵌页源码」字符串：那是被演示的独立文档，
-// 拿不到宿主的 --app-text-* 变量（srcdoc 是隔离文档，没有根变量），px 必须写死。
+// 拿不到宿主的 --text-* 令牌（srcdoc 是隔离文档，没有根变量），px 必须写死。
 // 只豁免 font-size 这一项，text-[*px] 仍照常禁止——两处都在同一份内嵌 HTML 的 <style> 里。
 const INLINE_SANDBOX_HTML_PATHS = new Set([
   "src/features/file-reader/components/FileReaderPreviewDemo.vue",
@@ -33,8 +36,7 @@ function collectFiles(dir: string): string[] {
 }
 
 // 主题皮肤层：`src/themes/<id>/` 下的整份 CSS 是视觉定义本身，字号由皮肤自己定
-// （px 是皮肤基线，不是业务组件的排版选择）。主题若希望跟随界面尺寸设置，自己改用
-// `var(--app-text-*)`；守卫不替它做这个决定。
+// （px 是皮肤基线，不是业务组件的排版选择）。守卫不替它做这个决定。
 const THEME_SKIN_PREFIXES = ["src/themes/"];
 
 function findViolations(
@@ -54,9 +56,6 @@ function findViolations(
       // 忽略注释中的示例： markdown-content.css 的注释会提到 16px/28px 基准，仅为文档
       if (raw.trim().startsWith("//") || raw.trim().startsWith("*")) return;
       if (pattern.test(raw)) {
-        // 排除 CSS 变量回退中的 px： var(--app-text-*, 16px) 是令牌定义侧的合法回退，不算硬写
-        // 但 font-size: var(--app-text-base-size, 16px) 的 16px 夹在 var() 内，pattern 本身不会命中
-        // 此处仅排除 style.css 中 --app-text-* 的定义行里的 scaledPx 数字干扰，pattern 不会误判，无需额外过滤
         violations.push({
           file: relativeFile,
           line: idx + 1,
@@ -69,41 +68,57 @@ function findViolations(
 }
 
 describe("排版令牌边界", () => {
-  it("禁止 text-[*px] 硬写，必须走 text-micro/text-caption/text-xs/text-sm 等标准", () => {
+  it("禁止 text-[*px] 硬写，必须走 text-xs/text-sm/text-base 等原生档位", () => {
     const violations = findViolations(TEXT_ARBITRARY_PX);
     expect(
       violations,
       `发现 ${violations.length} 处 text-[*px] 硬写：\n` +
         violations.map((v) => `  ${v.file}:${v.line}  ${v.text}`).join("\n") +
-        `\n请改为 text-micro(9px) / text-caption(11px) / text-xs(12px) / text-sm(14px) / text-base(16px) 等标准，定义见 src/features/shell/composables/use-ui-size-appearance.ts`,
+        `\n请改为 text-xs(12px) / text-sm(14px) / text-base(16px) 等原生档位`,
     ).toEqual([]);
   });
 
-  it("禁止 font-size: *px 硬写，必须走 var(--app-text-*) 或 uiSizeTokensFor", () => {
-    const violations = findViolations(FONT_SIZE_HARD_PX, INLINE_SANDBOX_HTML_PATHS, THEME_SKIN_PREFIXES);
-    // 过滤：style.css 中 font-size: var(...) 且回退含 px 的情况已被上面的 var() 排除，剩余即为硬写
-    // 若未来需要在 CSS 中新增硬写，需先在 use-ui-size-appearance.ts 增加令牌
+  it("禁止 font-size: *px 硬写，必须走 var(--text-*) 原生令牌", () => {
+    const violations = findViolations(
+      FONT_SIZE_HARD_PX,
+      INLINE_SANDBOX_HTML_PATHS,
+      THEME_SKIN_PREFIXES,
+    );
     expect(
       violations,
       `发现 ${violations.length} 处 font-size: *px 硬写：\n` +
         violations.map((v) => `  ${v.file}:${v.line}  ${v.text}`).join("\n") +
-        `\n请改为 var(--app-text-*) 或 uiSizeTokensFor(...).text*，导出场景见 src/features/chat/export/chat-export-render.ts 的 collectRootCustomPropertiesCss（从 documentElement 读运行时实际值内联）`,
+        `\n请改为 var(--text-*)；只有隔离的 srcdoc 演示文档可以写死 px`,
     ).toEqual([]);
   });
 
-  it("chat-export 渲染必须把根元素运行时字号令牌实际值内联，不得回退硬写", () => {
-    // 职责已从 share-export.ts 的 readShareUiSizeTokens 搬到独立渲染模块：
-    // 原守卫防的是「导出写死字号、界面缩放后导出不跟随」；现在由
-    // collectRootCustomPropertiesCss 从 documentElement 读运行时实际值、
-    // 以 :root 形式内联进产物保证。这里只钉源码事实，不把字面量令牌值
-    // 写进渲染代码。
+  it("style.css 不再覆盖 Tailwind/DaisyUI 原生字号，保留字体字重与主题变量", () => {
+    const content = readFileSync(resolve(srcRoot, "style.css"), "utf8");
+    expect(content).not.toMatch(LEGACY_FONT_TOKEN);
+    expect(content).not.toMatch(LEGACY_FONT_CLASS);
+    expect(content).not.toMatch(/\.text-(?:xs|sm|base|lg|xl|2xl)\s*\{/);
+    // 字体与字重设置仍然保留
+    expect(content).toContain("--app-code-font-family");
+    expect(content).toContain("--app-font-weight");
+    expect(content).toContain("--color-base-100");
+  });
+
+  it("全仓不再出现旧的自定义字号令牌与 text-micro/text-caption 类", () => {
+    const tokenViolations = findViolations(LEGACY_FONT_TOKEN);
+    const classViolations = findViolations(LEGACY_FONT_CLASS);
+    expect([...tokenViolations, ...classViolations]).toEqual([]);
+  });
+
+  it("chat-export 渲染必须把根元素运行时令牌实际值内联，不得回退硬写", () => {
+    // 导出产物脱离宿主后没有运行时根变量，collectRootCustomPropertiesCss 从
+    // documentElement 读实际值以 :root 形式内联；这里钉住该事实。
     const content = readFileSync(
       resolve(srcRoot, "features/chat/export/chat-export-render.ts"),
       "utf8",
     );
     expect(content).toContain("getComputedStyle(document.documentElement)");
     expect(content).toContain("collectRootCustomPropertiesCss");
-    expect(content).not.toMatch(/--app-text-[a-z0-9-]+\s*:\s*\d+(\.\d+)?px/);
+    expect(content).not.toMatch(/--app-(?:text|chat-message-text)[a-z0-9-]*\s*:/);
     expect(content).not.toMatch(FONT_SIZE_HARD_PX);
   });
 });

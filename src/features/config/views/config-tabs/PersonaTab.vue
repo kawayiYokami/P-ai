@@ -109,7 +109,7 @@
                   <span v-if="isPresetPersona(selectedPersona)" class="badge badge-neutral badge-xs">
                     {{ t("config.persona.systemTag") }}
                   </span>
-                  <span v-if="avatarError" class="text-error text-caption">{{ avatarError }}</span>
+                  <span v-if="avatarError" class="text-error text-xs">{{ avatarError }}</span>
                 </div>
               </div>
             </div>
@@ -210,19 +210,19 @@
                 <div class="mt-0.5 flex flex-wrap items-center gap-1">
                   <span
                     v-if="persona.id === 'default-agent'"
-                    class="badge badge-primary badge-outline badge-xs text-caption"
+                    class="badge badge-primary badge-outline badge-xs text-xs"
                   >
                     {{ t("config.persona.defaultAgent") }}
                   </span>
                   <span
                     v-else-if="persona.id === 'system-persona'"
-                    class="badge badge-neutral badge-outline badge-xs text-caption"
+                    class="badge badge-neutral badge-outline badge-xs text-xs"
                   >
                     {{ t("config.persona.systemPersona") }}
                   </span>
                   <span
                     v-else-if="persona.id === 'user-persona' || persona.isBuiltInUser"
-                    class="badge badge-info badge-outline badge-xs text-caption"
+                    class="badge badge-info badge-outline badge-xs text-xs"
                   >
                     {{ t("config.persona.userPersona") }}
                   </span>

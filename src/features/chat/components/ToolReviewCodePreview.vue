@@ -397,7 +397,7 @@ onBeforeUnmount(() => {
   color: var(--color-base-content);
   background: var(--color-base-100);
   font-family: var(--app-code-font-family);
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 

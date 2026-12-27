@@ -148,7 +148,7 @@
   border-radius: 0.42rem;
   background: color-mix(in srgb, var(--color-base-100) 78%, var(--color-base-300));
   padding: 0.06rem 0.38rem;
-  font-size: var(--app-text-sm-size);
+  font-size: var(--text-sm);
   line-height: 1.4;
   vertical-align: baseline;
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--color-base-content) 10%, transparent);
@@ -163,7 +163,7 @@
 
 .pai-markdown-content .pai-md-sub,
 .pai-markdown-content .pai-md-sup {
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
 }
 
 /* markdown 链接与行内代码里的文件链接是两种东西：
@@ -314,7 +314,7 @@
 /* 档位由 use-chat-message-appearance 在根元素挂 pai-md-layout-{compact|comfortable|relaxed} */
 
 /* ---- 紧凑（0.6x 密度，贴 dsh 宽松）---- */
-/* 布局档位只管疏密，不碰字号：字号统一由界面尺寸档位（--app-chat-message-text-size）决定。
+/* 布局档位只管疏密，不碰字号：字号统一走 Tailwind 原生 --text-* 令牌。
    这里曾经写过 ×0.95，等于切一次疏密就把正文缩到 13.3px，是分数字号发虚的来源之一。 */
 html.pai-md-layout-compact .pai-md-chat.pai-md-renderer {
   line-height: 1.62;
@@ -578,7 +578,7 @@ html.pai-md-layout-comfortable .pai-md-chat .pai-md-table td {
 /* ---- 宽松（deepseek-harness / dsh 基准，16/28 体系）---- */
 /* 对齐 dsh packages/client/ui-primitives/src/markdown/MarkdownText.module.css + gradient-shadow-text.css：
    base 16px/28px(1.75)、h1 24/34、h2 22/32、h3 20/30、h4 16/28、p 16px、list/hr/table 均按 16px 基准换算为 em。
-   字号不在这里定：这里曾经写过 font-size: var(--app-text-base-size)，等于切到宽松档就把正文从 14px 放大到 16px。
+   字号不在这里定：这里曾经写过基准字号，等于切到宽松档就把正文从 14px 放大到 16px。
    现在只保留行高与间距，em 值相对聊天正文字号等比缩放，档位之间只差疏密。 */
 :is(html.pai-md-layout-relaxed .pai-md-chat, .pai-md-document).pai-md-renderer {
   line-height: 1.75; /* 28/16 */

@@ -32,7 +32,7 @@
           <AppIcon name="plus" v-if="actionKind === 'stage'" class="h-4 w-4" />
           <AppIcon name="minus" v-else class="h-4 w-4" />
         </button>
-        <span class="shrink-0 text-caption tabular-nums opacity-50">{{
+        <span class="shrink-0 text-xs tabular-nums opacity-50">{{
           totalCount !== undefined && totalCount > 1000 ? "1000+" : (totalCount ?? entries.length)
         }}</span>
       </template>
@@ -94,7 +94,7 @@
         </button>
         <span
           v-if="mode === 'list' && row.node.data.dir"
-          class="min-w-0 flex-1 truncate text-caption opacity-40"
+          class="min-w-0 flex-1 truncate text-xs opacity-40"
           :title="row.node.data.path"
         >{{ row.node.data.dir }}</span>
         <span class="ml-auto flex shrink-0 items-center gap-0.5">
@@ -120,7 +120,7 @@
             </button>
           </span>
           <span
-            class="shrink-0 font-mono text-caption font-bold"
+            class="shrink-0 font-mono text-xs font-bold"
             :class="statusClass(row.node.data.entry)"
             :title="statusTitle(row.node.data.entry)"
           >{{ statusLabel(row.node.data.entry) }}</span>

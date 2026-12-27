@@ -62,24 +62,24 @@
               <span
                 v-for="tool in item.tools.slice(0, TOOL_PREVIEW_LIMIT)"
                 :key="tool"
-                class="max-w-[9rem] truncate rounded border border-base-300 bg-base-100 px-1.5 py-0.5 font-mono text-caption"
+                class="max-w-[9rem] truncate rounded border border-base-300 bg-base-100 px-1.5 py-0.5 font-mono text-xs"
               >
                 {{ tool }}
               </span>
-              <span v-if="item.tools.length > TOOL_PREVIEW_LIMIT" class="px-1 py-0.5 font-mono text-caption opacity-50">
+              <span v-if="item.tools.length > TOOL_PREVIEW_LIMIT" class="px-1 py-0.5 font-mono text-xs opacity-50">
                 +{{ item.tools.length - TOOL_PREVIEW_LIMIT }}
               </span>
             </div>
           </div>
 
           <div class="flex items-center justify-between border-t border-base-300 pt-2.5">
-            <div class="flex min-w-0 items-center gap-1.5 text-caption opacity-60">
+            <div class="flex min-w-0 items-center gap-1.5 text-xs opacity-60">
               <span class="max-w-[9rem] truncate" :title="item.author">{{ item.author }}</span>
               <span class="opacity-50">·</span>
               <span class="shrink-0">{{ formatPopularity(item.popularity) }}</span>
             </div>
             <template v-if="item.installed">
-              <span class="text-caption opacity-60">{{ item.enabled ? "已启用" : "已关闭" }}</span>
+              <span class="text-xs opacity-60">{{ item.enabled ? "已启用" : "已关闭" }}</span>
               <input
                 type="checkbox"
                 class="toggle toggle-xs toggle-primary"
@@ -109,7 +109,7 @@
             <div class="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-base-content" :title="item.name">
               {{ item.name }}
             </div>
-            <div class="flex shrink-0 items-center gap-1.5 text-caption opacity-60">
+            <div class="flex shrink-0 items-center gap-1.5 text-xs opacity-60">
               <span class="max-w-[8rem] truncate" :title="item.author">{{ item.author }}</span>
               <span class="opacity-50">·</span>
               <span>{{ formatPopularity(item.popularity) }}</span>
@@ -122,7 +122,7 @@
 
           <div class="flex items-center justify-end gap-1.5 border-t border-base-300 pt-2.5">
             <template v-if="item.installed">
-              <span class="text-caption opacity-60">{{ item.enabled ? "已启用" : "已关闭" }}</span>
+              <span class="text-xs opacity-60">{{ item.enabled ? "已启用" : "已关闭" }}</span>
               <input
                 type="checkbox"
                 class="toggle toggle-xs toggle-primary"

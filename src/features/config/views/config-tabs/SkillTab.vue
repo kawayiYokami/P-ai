@@ -143,14 +143,14 @@
 
           <div class="card-body p-4 gap-4">
             <!-- 托管技能：开关落在面板列表里是禁用态，这里说明为什么关不掉 -->
-            <p v-if="selectedSkill.managed" class="text-caption opacity-60">
+            <p v-if="selectedSkill.managed" class="text-xs opacity-60">
               {{ t("config.skill.managedHint") }}
             </p>
             <!-- 技能名称 -->
             <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between">
-                <span class="text-caption font-semibold opacity-60 uppercase tracking-wider">{{ t("config.skill.name") }}</span>
-                <span v-if="!selectedSkill.isBuiltin && editingName !== selectedSkill.name" class="text-caption text-warning font-medium">{{ t("config.skill.modified") }}</span>
+                <span class="text-xs font-semibold opacity-60 uppercase tracking-wider">{{ t("config.skill.name") }}</span>
+                <span v-if="!selectedSkill.isBuiltin && editingName !== selectedSkill.name" class="text-xs text-warning font-medium">{{ t("config.skill.modified") }}</span>
               </div>
               <!-- 非编辑状态：文本展示，点击就地进入编辑 -->
               <div
@@ -165,7 +165,7 @@
                 </div>
                 <div v-if="!selectedSkill.isBuiltin" class="flex items-center gap-1 opacity-0 group-hover:opacity-70 transition-opacity ml-2 shrink-0">
                   <AppIcon name="edit" class="size-4 text-primary" />
-                  <span class="text-caption text-primary">{{ t("common.edit") }}</span>
+                  <span class="text-xs text-primary">{{ t("common.edit") }}</span>
                 </div>
               </div>
               <!-- 编辑状态：输入框 -->
@@ -193,10 +193,10 @@
             <!-- 技能描述 -->
             <div class="flex flex-col gap-1.5">
               <div class="flex items-center justify-between">
-                <span class="text-caption font-semibold opacity-60 uppercase tracking-wider">{{ t("config.skill.description") }}</span>
+                <span class="text-xs font-semibold opacity-60 uppercase tracking-wider">{{ t("config.skill.description") }}</span>
                 <div class="flex items-center gap-2 font-mono">
-                  <span v-if="!selectedSkill.isBuiltin && editingDescription !== selectedSkill.description" class="text-caption text-warning font-medium">{{ t("config.skill.modified") }}</span>
-                  <span class="text-caption opacity-60">
+                  <span v-if="!selectedSkill.isBuiltin && editingDescription !== selectedSkill.description" class="text-xs text-warning font-medium">{{ t("config.skill.modified") }}</span>
+                  <span class="text-xs opacity-60">
                     {{ t("config.skill.charCount", { count: (editingDescription || '').length.toLocaleString() }) }}
                   </span>
                 </div>
@@ -217,7 +217,7 @@
                 </div>
                 <div v-if="!selectedSkill.isBuiltin" class="flex items-center gap-1 opacity-0 group-hover:opacity-70 transition-opacity ml-2 mt-0.5 shrink-0">
                   <AppIcon name="edit" class="size-4 text-primary" />
-                  <span class="text-caption text-primary">{{ t("common.edit") }}</span>
+                  <span class="text-xs text-primary">{{ t("common.edit") }}</span>
                 </div>
               </div>
               <!-- 编辑状态：多行文本框 -->
@@ -229,7 +229,7 @@
                   :placeholder="t('config.skill.descPlaceholder')"
                   @keydown.esc="cancelEditDesc"
                 ></textarea>
-                <div class="flex items-center justify-between text-caption opacity-60">
+                <div class="flex items-center justify-between text-xs opacity-60">
                   <span>{{ t("config.skill.escOrDoneHint") }}</span>
                   <button
                     class="btn btn-md btn-ghost"
@@ -267,7 +267,7 @@
                     <div class="text-xs font-medium truncate" :title="file.relativePath">
                       {{ file.name }}
                     </div>
-                    <div class="text-caption opacity-50 truncate font-mono" :title="file.relativePath">
+                    <div class="text-xs opacity-50 truncate font-mono" :title="file.relativePath">
                       {{ file.relativePath }} · {{ formatFileSize(file.sizeBytes) }}
                     </div>
                   </div>
@@ -301,7 +301,7 @@
           <div class="card-header border-b border-base-300 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
             <div class="flex items-center gap-2">
               <span class="text-xs font-semibold uppercase tracking-wider opacity-80">{{ t("config.skill.content") }}</span>
-              <span class="text-caption opacity-60 font-mono">
+              <span class="text-xs opacity-60 font-mono">
                 {{ t("config.skill.charCount", { count: (editingContent || '').length.toLocaleString() }) }}
               </span>
               <span v-if="selectedSkill.isBuiltin" class="badge badge-sm badge-neutral opacity-70">{{ t("config.skill.readonly") }}</span>
@@ -367,7 +367,7 @@
               :placeholder="t('config.skill.contentPlaceholder')"
               @keydown="handleTextareaKeydown"
             />
-            <div class="flex items-center justify-between px-1 text-caption opacity-60 font-mono">
+            <div class="flex items-center justify-between px-1 text-xs opacity-60 font-mono">
               <span>{{ t("config.skill.ctrlSSaveHint") }}</span>
               <span>{{ t("config.skill.lineCount", { count: editingContent.split('\n').length.toLocaleString() }) }}</span>
             </div>
@@ -416,7 +416,7 @@
                 <span class="text-sm font-semibold">{{ t("config.skill.customSkills") }}</span>
                 <span class="badge badge-sm badge-neutral">{{ userSkills.length }}</span>
               </div>
-              <span class="text-caption opacity-50">{{ t("config.skill.customSubtitle") }}</span>
+              <span class="text-xs opacity-50">{{ t("config.skill.customSubtitle") }}</span>
             </div>
 
             <div v-if="userSkills.length === 0" class="rounded-box border border-dashed border-base-300 p-6 text-center">
@@ -447,7 +447,7 @@
                 </p>
 
                 <!-- 底栏：内容规模 + 启用开关 + 进入指示 -->
-                <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption opacity-60 font-mono">
+                <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs opacity-60 font-mono">
                   <span
                     class="hover:text-primary transition-colors cursor-help"
                     :title="t('config.skill.contentWordsTooltip', { count: (item.content || '').length.toLocaleString() })"
@@ -495,7 +495,7 @@
                 <span class="text-sm font-semibold">{{ t("config.skill.builtinSkills") }}</span>
                 <span class="badge badge-sm badge-neutral">{{ builtinSkills.length }}</span>
               </div>
-              <div class="text-caption opacity-50 flex items-center gap-1.5">
+              <div class="text-xs opacity-50 flex items-center gap-1.5">
                 <span>{{ t("config.skill.builtinSubtitle") }}</span>
                 <span class="text-xs">({{ builtinCollapsed ? t("common.expand") : t("common.collapse") }})</span>
               </div>
@@ -528,7 +528,7 @@
                   </p>
 
                   <!-- 底栏：内容规模 + 启用开关 + 进入指示 -->
-                  <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption opacity-60 font-mono">
+                  <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs opacity-60 font-mono">
                     <span
                       class="hover:text-primary transition-colors cursor-help"
                       :title="t('config.skill.contentWordsTooltip', { count: (item.content || '').length.toLocaleString() })"
@@ -570,7 +570,7 @@
             <AppIcon :name="getFileIcon(previewFileName)" class="size-4 text-primary shrink-0" />
             <div class="min-w-0">
               <h3 class="text-sm font-bold truncate">{{ previewFileName }}</h3>
-              <p class="text-caption opacity-60 font-mono truncate">{{ previewFileRelPath }}</p>
+              <p class="text-xs opacity-60 font-mono truncate">{{ previewFileRelPath }}</p>
             </div>
           </div>
           <button class="btn btn-ghost btn-md btn-square text-base-content/75 hover:text-base-content" type="button" @click="closeFilePreview">
@@ -592,7 +592,7 @@
         </div>
 
         <div class="modal-action mt-2 flex justify-between items-center">
-          <div class="text-caption opacity-50 font-mono">
+          <div class="text-xs opacity-50 font-mono">
             {{ previewFileContent ? t("config.skill.charCount", { count: previewFileContent.length.toLocaleString() }) : '' }}
           </div>
           <div class="flex gap-2">

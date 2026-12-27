@@ -37,7 +37,7 @@
       </template>
       <div
         v-else
-        class="flex flex-1 min-h-24 items-center justify-center rounded-field border border-dashed border-base-content/10 p-3 text-center text-caption text-base-content/30 select-none"
+        class="flex flex-1 min-h-24 items-center justify-center rounded-field border border-dashed border-base-content/10 p-3 text-center text-xs text-base-content/30 select-none"
       >
         {{ t("chat.kanban.cardEmptyColumn") || t("chat.kanban.groupEmpty") }}
       </div>

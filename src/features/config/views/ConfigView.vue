@@ -38,7 +38,7 @@
             @click="selectConfigSearchResult(result.tab)"
           >
             <span class="w-full truncate text-xs font-medium">{{ result.title }}</span>
-            <span v-if="result.matchedTexts[0]" class="w-full truncate text-caption opacity-60">{{ result.matchedTexts[0] }}</span>
+            <span v-if="result.matchedTexts[0]" class="w-full truncate text-xs opacity-60">{{ result.matchedTexts[0] }}</span>
           </button>
           <div v-if="(props.configSearchResults || []).length === 0" class="px-2.5 py-2 text-xs opacity-60">
             {{ t("config.search.noResults") }}
@@ -50,7 +50,7 @@
           <template v-for="(group, groupIndex) in CONFIG_NAV_GROUPS" :key="group.id">
             <li class="menu-title px-1 pb-0.5" :class="groupIndex > 0 ? 'pt-2.5' : 'pt-1'">
               <div
-                class="px-1.5 py-1 text-caption font-medium tracking-wider text-base-content/50 uppercase select-none"
+                class="px-1.5 py-1 text-xs font-medium tracking-wider text-base-content/50 uppercase select-none"
               >
                 <span class="min-w-0 truncate">{{ t(group.titleKey) }}</span>
               </div>
@@ -99,7 +99,7 @@
             <template v-for="(group, groupIndex) in CONFIG_NAV_GROUPS" :key="group.id">
               <li class="menu-title px-1 pb-0.5" :class="groupIndex > 0 ? 'pt-2.5' : 'pt-1'">
                 <div
-                  class="px-1.5 py-1 text-caption font-medium tracking-wider text-base-content/50 uppercase select-none"
+                  class="px-1.5 py-1 text-xs font-medium tracking-wider text-base-content/50 uppercase select-none"
                 >
                   <span class="min-w-0 truncate">{{ t(group.titleKey) }}</span>
                 </div>
@@ -344,11 +344,9 @@
             :generated-theme-controls="generatedThemeControls"
             :generated-light-tokens="generatedLightTokens"
             :generated-dark-tokens="generatedDarkTokens"
-            :ui-size-scale="uiSizeScale"
             @update:ui-language="$emit('update:uiLanguage', $event)"
             @update:ui-font="$emit('update:uiFont', $event)"
             @update:code-font="$emit('update:codeFont', $event)"
-            @update:ui-size-scale="$emit('update:uiSizeScale', $event)"
             @set-theme-mode="$emit('setThemeMode', $event)"
             @set-theme-source="$emit('setThemeSource', $event)"
             @set-preset-theme="(side, value) => $emit('setPresetTheme', side, value)"
@@ -599,7 +597,6 @@ const props = defineProps<{
   generatedThemeControls: GeneratedThemeControls;
   generatedLightTokens: GeneratedThemeTokens;
   generatedDarkTokens: GeneratedThemeTokens;
-  uiSizeScale: number;
   selectedApiConfig: ApiConfigItem | null;
   baseUrlReference: string;
   refreshingModels: boolean;
@@ -652,7 +649,6 @@ const emit = defineEmits<{
   (e: "update:uiLanguage", value: string): void;
   (e: "update:uiFont", value: string): void;
   (e: "update:codeFont", value: string): void;
-  (e: "update:uiSizeScale", value: number): void;
   (e: "update:githubUpdateMethod", value: AppConfig["githubUpdateMethod"]): void;
   (e: "update:personaEditorId", value: string): void;
   (e: "update:pdfReadMode", value: "text" | "image"): void;

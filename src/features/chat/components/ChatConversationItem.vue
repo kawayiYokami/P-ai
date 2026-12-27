@@ -60,7 +60,7 @@
           >
             <div
               class="flex items-center justify-center rounded-full bg-neutral font-bold text-neutral-content"
-              :class="showSummaryLine ? 'h-10 w-10 text-sm' : 'h-4 w-4 text-micro'"
+              :class="showSummaryLine ? 'h-10 w-10 text-sm' : 'h-4 w-4 text-xs'"
             >
               <img
                 v-if="ownerAvatarUrl"
@@ -247,7 +247,7 @@
             </div>
             <span
               v-if="showSourceBadge"
-              class="absolute bottom-0 left-1/2 z-20 inline-block max-w-10 -translate-x-1/2 translate-y-1/3 cursor-pointer truncate rounded-full bg-neutral px-1.5 py-[1px] text-micro font-normal leading-3 text-neutral-content shadow-sm transition-colors hover:bg-primary hover:text-primary-content"
+              class="absolute bottom-0 left-1/2 z-20 inline-block max-w-10 -translate-x-1/2 translate-y-1/3 cursor-pointer truncate rounded-full bg-neutral px-1.5 py-[1px] text-xs font-normal leading-3 text-neutral-content shadow-sm transition-colors hover:bg-primary hover:text-primary-content"
               :title="t('chat.revealConversationSection')"
               role="button"
               tabindex="0"
@@ -273,7 +273,7 @@
                 :alt="ownerLabel"
                 class="h-6 w-6 rounded-full object-cover"
               />
-              <span v-else class="text-micro font-bold">{{ ownerInitial }}</span>
+              <span v-else class="text-xs font-bold">{{ ownerInitial }}</span>
             </div>
           </div>
         </div>

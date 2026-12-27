@@ -43,7 +43,7 @@
       </div>
 
       <!-- 来源说明与缓存状态 -->
-      <div class="flex flex-wrap items-center justify-between gap-2 text-caption opacity-60">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs opacity-60">
         <span>{{ sourceDescription }}</span>
         <span v-if="updatedAt">
           {{ t("config.catalog.updatedAt", { time: updatedAt }) }}
@@ -112,7 +112,7 @@
                 {{ t("config.catalog.needEnvBadge") }}
               </span>
             </div>
-            <div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-base-content/50">
+            <div class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-base-content/50">
               <span v-if="detailEntry?.author">{{ detailEntry.author }}</span>
               <span v-if="detailEntry?.categories.length">· {{ detailEntry.categories.join(" / ") }}</span>
               <span v-if="detailEntry?.popularity">· {{ formatPopularity(detailEntry.popularity) }}</span>
@@ -142,23 +142,23 @@
                 <li
                   v-for="tool in detailEntry.tools"
                   :key="tool"
-                  class="rounded-selector bg-base-200/70 px-2 py-1 font-mono text-caption text-base-content/70"
+                  class="rounded-selector bg-base-200/70 px-2 py-1 font-mono text-xs text-base-content/70"
                 >
                   {{ tool }}
                 </li>
               </ul>
-              <p v-else class="text-caption text-base-content/45">{{ t("config.catalog.toolsEmpty") }}</p>
+              <p v-else class="text-xs text-base-content/45">{{ t("config.catalog.toolsEmpty") }}</p>
             </div>
 
             <!-- MCP：需要填写的环境变量 -->
             <div v-if="detailEntry?.kind === 'mcp'" class="space-y-1.5">
               <span class="text-xs font-semibold text-base-content/70">{{ t("config.catalog.sectionEnv") }}</span>
               <ul v-if="detailEntry.requiredEnv.length" class="space-y-0.5">
-                <li v-for="name in detailEntry.requiredEnv" :key="name" class="font-mono text-caption text-base-content/80">
+                <li v-for="name in detailEntry.requiredEnv" :key="name" class="font-mono text-xs text-base-content/80">
                   {{ name }}
                 </li>
               </ul>
-              <p v-else class="text-caption text-base-content/45">{{ t("config.catalog.envEmpty") }}</p>
+              <p v-else class="text-xs text-base-content/45">{{ t("config.catalog.envEmpty") }}</p>
             </div>
 
             <!-- MCP：启动配置原文 -->
@@ -166,9 +166,9 @@
               <span class="text-xs font-semibold text-base-content/70">{{ t("config.catalog.sectionConfig") }}</span>
               <pre
                 v-if="detailEntry.definitionJson"
-                class="max-h-60 overflow-auto rounded-field border border-base-300 bg-base-200/40 p-3 font-mono text-caption leading-relaxed select-text"
+                class="max-h-60 overflow-auto rounded-field border border-base-300 bg-base-200/40 p-3 font-mono text-xs leading-relaxed select-text"
               >{{ detailEntry.definitionJson }}</pre>
-              <p v-else class="text-caption text-base-content/45">{{ t("config.catalog.configEmpty") }}</p>
+              <p v-else class="text-xs text-base-content/45">{{ t("config.catalog.configEmpty") }}</p>
             </div>
 
             <!-- 来源地址：外链按钮 -->
@@ -176,7 +176,7 @@
               <span class="text-xs font-semibold text-base-content/70">{{ t("config.catalog.sectionSource") }}</span>
               <button
                 type="button"
-                class="link link-primary block break-all text-left font-mono text-caption"
+                class="link link-primary block break-all text-left font-mono text-xs"
                 @click="openSourceUrl(detailEntry.homepage)"
               >
                 {{ detailEntry.homepage }}
@@ -210,13 +210,13 @@
         <div class="flex items-center justify-between border-b border-base-300 pb-3">
           <div class="min-w-0">
             <h3 class="text-sm font-bold truncate">{{ pendingEntry?.name }}</h3>
-            <p class="text-caption opacity-60">{{ t("config.catalog.envHint") }}</p>
+            <p class="text-xs opacity-60">{{ t("config.catalog.envHint") }}</p>
           </div>
           <button class="btn btn-ghost btn-md btn-square" type="button" @click="closeEnvModal">✕</button>
         </div>
         <div class="py-4 space-y-3">
           <div v-for="name in pendingEntry?.requiredEnv || []" :key="name" class="flex flex-col gap-1">
-            <label class="text-caption font-semibold opacity-70">{{ name }}</label>
+            <label class="text-xs font-semibold opacity-70">{{ name }}</label>
             <input
               v-model="envDraft[name]"
               type="text"

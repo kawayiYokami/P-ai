@@ -59,7 +59,6 @@
         :generated-theme-controls="generatedThemeControls"
         :generated-light-tokens="generatedLightTokens"
         :generated-dark-tokens="generatedDarkTokens"
-        :ui-size-scale="config.uiSizeScale ?? 100"
         :selected-api-config="selectedApiConfig"
         :base-url-reference="baseUrlReference"
         :refreshing-models="refreshingModels"
@@ -113,7 +112,6 @@
         @update:background-voice-screenshot-mode="(value) => { backgroundVoiceScreenshotMode = value; }"
         @patch-conversation-api-settings="patchConversationApiSettings"
         @patch-chat-settings="patchChatSettings"
-        @update:ui-size-scale="setUiSizeScaleAndSave($event)"
         @update:ui-font="setUiFont($event)"
         @update:code-font="setCodeFont($event)"
         @update:github-update-method="updateGithubUpdateMethod"
@@ -338,7 +336,6 @@ import { searchConfigTabs, type ConfigSearchTab } from "./features/config/search
 import { isConfigTab, type ConfigTab } from "./features/config/types/config-tab";
 import { clearPendingConfigTabRequest, readPendingConfigTabRequest } from "./features/config/utils/config-navigation";
 import { applyCodeFont, applyUiFont, normalizeUiFont } from "./features/shell/composables/use-ui-font";
-import { normalizeUiSizeScale, useUiSizeAppearance } from "./features/shell/composables/use-ui-size-appearance";
 import { useGithubUpdateMethod } from "./features/shell/composables/use-github-update-method";
 import { useGithubUpdateView } from "./features/shell/composables/use-github-update-view";
 import { useConfigSaveErrorDialog } from "./features/shell/composables/use-config-save-error-dialog";
@@ -381,7 +378,6 @@ const config = reactive<AppConfig>({
   uiLanguage: "zh-CN",
   uiFont: "auto",
   codeFont: "auto",
-  uiSizeScale: 100,
   webAccessPort: 8429,
   webAccessEnabled: true,
   webAccessPassword: "",
@@ -519,7 +515,6 @@ const {
   setStatusError,
 });
 const startupOverlayVisible = ref(true);
-const { setUiSizeScale, uiSizeScale } = useUiSizeAppearance();
 const { updateGithubUpdateMethod } = useGithubUpdateMethod(config, setStatusError);
 
 const {
@@ -882,14 +877,6 @@ function setCodeFont(value: string) {
   void saveConfig();
 }
 
-/** 界面字号同样是即时生效的外观项：点了就落盘，不进「未保存的更改」。 */
-function setUiSizeScaleAndSave(value: number) {
-  const next = setUiSizeScale(value);
-  if (config.uiSizeScale === next) return;
-  config.uiSizeScale = next;
-  void saveConfig();
-}
-
 function startChat() {
   void openTransportWindow("chat");
 }
@@ -965,7 +952,6 @@ const appBootstrap = useConfigWindowBootstrap({
   createApiConfig,
   buildConfigSnapshotJson,
   lastSavedConfigJson,
-  normalizeUiSizeScale,
   updateGithubUpdateMethod,
   normalizeRuntimeConfigNumbers,
   quickModelUnavailable,
@@ -1017,24 +1003,15 @@ useAppWatchers({
 });
 
 watch(
-  () => ({ uiFont: config.uiFont, codeFont: config.codeFont, uiLanguage: config.uiLanguage, uiSizeScale: config.uiSizeScale }),
-  ({ uiFont, codeFont, uiLanguage, uiSizeScale }) => {
+  () => ({ uiFont: config.uiFont, codeFont: config.codeFont, uiLanguage: config.uiLanguage }),
+  ({ uiFont, codeFont, uiLanguage }) => {
     applyUiFont(uiFont, uiLanguage);
     applyCodeFont(codeFont);
     config.uiFont = normalizeUiFont(uiFont);
     config.codeFont = normalizeUiFont(codeFont);
-    config.uiSizeScale = setUiSizeScale(uiSizeScale);
   },
   { immediate: true },
 );
-
-// Ctrl/Meta + 滑轮会改全局 uiSizeScale，需回写设置页当前值，并即时落盘（外观项不进草稿）。
-watch(uiSizeScale, (scale) => {
-  if (config.uiSizeScale !== scale) {
-    config.uiSizeScale = scale;
-    void saveConfig();
-  }
-});
 
 // ==================== 未保存提示的字段级明细 ====================
 // 只服务于 dev 模式下「未保存的更改」弹窗里的字段清单，用来定位误报。

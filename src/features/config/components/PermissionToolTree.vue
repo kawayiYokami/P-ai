@@ -71,7 +71,7 @@
                   class="size-4 shrink-0 text-base-content/45"
                 />
                 <span class="truncate">{{ group.label }}</span>
-                <span class="text-caption font-mono text-base-content/45 shrink-0">
+                <span class="text-xs font-mono text-base-content/45 shrink-0">
                   ({{ groupEnabledCount(group) }}/{{ groupEditableCount(group) }})
                 </span>
               </button>
@@ -79,7 +79,7 @@
               <button
                 v-if="!section.disabled && groupEditableCount(group) > 0"
                 type="button"
-                class="btn btn-ghost btn-xs h-6 px-1.5 text-caption font-normal gap-1 shrink-0"
+                class="btn btn-ghost btn-xs h-6 px-1.5 text-xs font-normal gap-1 shrink-0"
                 :title="group.state === 'all' ? t('config.persona.permission.selectNone') : t('config.persona.permission.selectAll')"
                 @click="emitGroupToggle(section, group, group.state !== 'all')"
               >

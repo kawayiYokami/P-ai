@@ -6,10 +6,10 @@
   <div class="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center">
     <AppIcon :name="icon" class="size-6" :class="iconClass" />
     <p class="text-sm font-medium text-base-content/75">{{ title }}</p>
-    <p class="max-w-[24rem] whitespace-pre-line text-caption leading-relaxed text-base-content/50">{{ body }}</p>
+    <p class="max-w-[24rem] whitespace-pre-line text-xs leading-relaxed text-base-content/50">{{ body }}</p>
     <p
       v-if="reason"
-      class="max-w-[24rem] break-words rounded-box bg-base-200/60 px-3 py-1.5 font-mono text-caption text-base-content/60"
+      class="max-w-[24rem] break-words rounded-box bg-base-200/60 px-3 py-1.5 font-mono text-xs text-base-content/60"
     >
       {{ reason }}
     </p>

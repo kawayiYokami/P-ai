@@ -335,20 +335,20 @@
                     <span class="contents" v-html="row.node.data.graphSvg" />
                     <span class="min-w-0 flex-1 truncate" :title="`${row.node.data.entry.message} · ${row.node.data.entry.author}`">
                       {{ row.node.data.entry.message }}
-                      <span class="text-caption opacity-50"> {{ row.node.data.entry.author }}</span>
+                      <span class="text-xs opacity-50"> {{ row.node.data.entry.author }}</span>
                     </span>
                     <!-- 分支终点标签：颜色与图中该 ref 的线色一致；同名本地/远程分支已合并。
                          鼠标悬停这一行时收起，方便一口气读提交消息。 -->
                     <span
                       v-for="ref in row.node.data.refs"
                       :key="ref.name"
-                      class="max-w-24 min-w-0 truncate rounded px-1 text-caption font-medium group-hover:hidden"
+                      class="max-w-24 min-w-0 truncate rounded px-1 text-xs font-medium group-hover:hidden"
                       :style="{ color: graphColor(ref.colorIndex), backgroundColor: graphColor(ref.colorIndex) + '1A' }"
                       :title="refTitle(ref)"
                     >{{ ref.name }}</span>
                     <span
                       v-if="row.node.data.hiddenRefs.length > 0"
-                      class="shrink-0 rounded bg-base-content/10 px-1 text-caption font-medium opacity-70 group-hover:hidden"
+                      class="shrink-0 rounded bg-base-content/10 px-1 text-xs font-medium opacity-70 group-hover:hidden"
                       :title="row.node.data.hiddenRefs.map(refTitle).join('\n')"
                     >+{{ row.node.data.hiddenRefs.length }}</span>
                     <button
@@ -386,7 +386,7 @@
                   <!-- 子节点：diff 文件（整行点击打开 diff） -->
                   <template v-else>
                     <CommitGraphLine :x="row.node.data.lineX" :color="row.node.data.lineColor" :width="row.node.data.graphWidth" />
-                    <span class="shrink-0 font-mono text-caption font-bold" :class="commitFileStatusClass(row.node.data.file.status)">{{ commitFileStatusLabel(row.node.data.file.status) }}</span>
+                    <span class="shrink-0 font-mono text-xs font-bold" :class="commitFileStatusClass(row.node.data.file.status)">{{ commitFileStatusLabel(row.node.data.file.status) }}</span>
                     <span class="min-w-0 truncate">{{ row.node.data.file.path }}</span>
                   </template>
                 </template>
@@ -451,7 +451,7 @@
                   </template>
                   <!-- 子节点：diff 文件（整行点击打开 diff） -->
                   <template v-else>
-                    <span class="shrink-0 font-mono text-caption font-bold" :class="commitFileStatusClass(row.node.data.file.status)">{{ commitFileStatusLabel(row.node.data.file.status) }}</span>
+                    <span class="shrink-0 font-mono text-xs font-bold" :class="commitFileStatusClass(row.node.data.file.status)">{{ commitFileStatusLabel(row.node.data.file.status) }}</span>
                     <span class="min-w-0 truncate">{{ row.node.data.file.path }}</span>
                   </template>
                 </template>
@@ -496,12 +496,12 @@
                     <!-- 相对上游的领先/落后状态（↑↓ + 颜色），tooltip 给完整描述 -->
                     <span v-if="branchSyncText(row.node.data.branch).up || branchSyncText(row.node.data.branch).down || row.node.data.branch.upstreamMissing" class="shrink-0 inline-flex items-center gap-0.5" :class="branchSyncClass(row.node.data.branch)" :title="branchSyncTitle(row.node.data.branch)">
                       <AppIcon name="arrow-down" v-if="branchSyncText(row.node.data.branch).down" class="h-3 w-3" />
-                      <span v-if="row.node.data.branch.behind > 0" class="text-caption leading-none">{{ row.node.data.branch.behind }}</span>
+                      <span v-if="row.node.data.branch.behind > 0" class="text-xs leading-none">{{ row.node.data.branch.behind }}</span>
                       <AppIcon name="arrow-up" v-if="branchSyncText(row.node.data.branch).up" class="h-3 w-3" />
-                      <span v-if="row.node.data.branch.ahead > 0" class="text-caption leading-none">{{ row.node.data.branch.ahead }}</span>
+                      <span v-if="row.node.data.branch.ahead > 0" class="text-xs leading-none">{{ row.node.data.branch.ahead }}</span>
                       <AppIcon name="triangle-alert" v-if="row.node.data.branch.upstreamMissing" class="h-3 w-3" />
                     </span>
-                    <span class="shrink-0 text-caption opacity-45">{{ formatRecentRelativeTime(row.node.data.branch.committerDate, relativeNowTick, t) }}</span>
+                    <span class="shrink-0 text-xs opacity-45">{{ formatRecentRelativeTime(row.node.data.branch.committerDate, relativeNowTick, t) }}</span>
                     <button v-if="!row.node.data.branch.isCurrent" type="button" class="btn btn-ghost btn-xs ml-auto h-6 min-h-6 w-6 shrink-0 px-0 opacity-70 hover:opacity-100" :title="t('gitPanel.checkoutBranch')" :disabled="busy" @click.stop="runCheckoutBranch(row.node.data.branch.name)">
                       <AppIcon name="arrow-right-left" class="h-4 w-4" />
                     </button>
@@ -510,7 +510,7 @@
                   <template v-else-if="row.node.data.kind === 'remote-branch'">
                     <AppIcon name="cloud" class="h-3 w-3 shrink-0 opacity-60" />
                     <span class="min-w-0 truncate">{{ row.node.data.label }}</span>
-                    <span class="shrink-0 text-caption opacity-45">{{ formatRecentRelativeTime(row.node.data.branch.committerDate, relativeNowTick, t) }}</span>
+                    <span class="shrink-0 text-xs opacity-45">{{ formatRecentRelativeTime(row.node.data.branch.committerDate, relativeNowTick, t) }}</span>
                     <button type="button" class="btn btn-ghost btn-xs ml-auto h-6 min-h-6 w-6 shrink-0 px-0 opacity-70 hover:opacity-100" :title="t('gitPanel.checkoutBranch')" :disabled="busy" @click.stop="runCheckoutBranch(row.node.data.branch.name)">
                       <AppIcon name="arrow-right-left" class="h-4 w-4" />
                     </button>

@@ -247,7 +247,7 @@
           <!-- 分组编辑/重命名失败就地报错：放在分组列表上方，与「创建分组」的错误合用一处 -->
           <p
             v-if="contactGroupError"
-            class="px-1 text-caption text-error break-all whitespace-pre-wrap"
+            class="px-1 text-xs text-error break-all whitespace-pre-wrap"
             style="overflow-wrap:anywhere"
           >
             {{ contactGroupError }}
@@ -649,7 +649,7 @@
                     <span class="block truncate text-sm font-semibold text-base-content">
                       {{ ch.name || platformLabelText(ch.platform) }}
                     </span>
-                    <div class="mt-0.5 truncate text-caption opacity-50">
+                    <div class="mt-0.5 truncate text-xs opacity-50">
                       {{ platformLabelText(ch.platform) }}
                     </div>
                   </div>
@@ -666,7 +666,7 @@
                 </div>
               </div>
             </div>
-            <div class="flex items-center justify-between border-t border-base-200 px-4 py-2.5 text-caption">
+            <div class="flex items-center justify-between border-t border-base-200 px-4 py-2.5 text-xs">
               <div class="flex items-center gap-1.5">
                 <span class="size-2 rounded-full shrink-0" :class="getChannelStatusInfo(ch).dot"></span>
                 <span class="opacity-70">{{ getChannelStatusInfo(ch).text }}</span>
@@ -1345,7 +1345,7 @@
                 />
                 <div class="min-w-0">
                   <div class="text-xs font-medium">{{ t("config.remoteIm.batchWorkspaceAccess") }}</div>
-                  <div class="text-caption opacity-50">{{ t("config.remoteIm.batchWorkspaceAccessHint") }}</div>
+                  <div class="text-xs opacity-50">{{ t("config.remoteIm.batchWorkspaceAccessHint") }}</div>
                 </div>
               </label>
               <select

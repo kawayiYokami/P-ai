@@ -116,7 +116,7 @@
 
     <div
       v-if="fatalText || noticeText"
-      class="shrink-0 border-b border-base-300/60 bg-base-200/60 px-4 py-1 text-caption leading-relaxed"
+      class="shrink-0 border-b border-base-300/60 bg-base-200/60 px-4 py-1 text-xs leading-relaxed"
       :class="fatalText ? 'text-error' : 'text-base-content/65'"
     >
       {{ fatalText || noticeText }}
@@ -172,7 +172,7 @@
     />
 
     <div
-      class="shrink-0 border-t border-base-300/60 px-3 py-1 text-caption text-base-content/50"
+      class="shrink-0 border-t border-base-300/60 px-3 py-1 text-xs text-base-content/50"
     >
       <!-- 降级提示只在回退路径出现；screencast 正常时不占任何空间。 -->
       <div v-if="streamMode === 'fallback'" class="text-warning/80">

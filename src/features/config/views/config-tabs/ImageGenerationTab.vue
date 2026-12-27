@@ -64,7 +64,7 @@
         <div class="grid gap-4 py-3">
           <label class="grid gap-1">
             <span class="text-sm font-medium">{{ t("config.imageGeneration.workflowJson") }}</span>
-            <textarea v-model="selectedProvider.comfyuiWorkflowJson" class="textarea textarea-bordered min-h-64 font-mono text-caption leading-relaxed" :class="{ 'textarea-error': workflowJsonError }" :placeholder="t('config.imageGeneration.workflowPlaceholder')" />
+            <textarea v-model="selectedProvider.comfyuiWorkflowJson" class="textarea textarea-bordered min-h-64 font-mono text-xs leading-relaxed" :class="{ 'textarea-error': workflowJsonError }" :placeholder="t('config.imageGeneration.workflowPlaceholder')" />
             <span v-if="workflowJsonError" class="mt-1 text-xs text-error">{{ workflowJsonError }}</span>
           </label>
           <div class="grid gap-3 grid-cols-[repeat(auto-fill,18rem)]">
@@ -148,7 +148,7 @@
             </div>
             <div v-if="testImages.length" class="grid gap-1">
               <div v-for="path in testImages" :key="path" class="flex items-center gap-2 text-xs">
-                <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-caption" :title="path">{{ path }}</code>
+                <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-xs" :title="path">{{ path }}</code>
                 <button class="btn btn-xs btn-ghost text-error shrink-0" type="button" @click="removeTestImage(path)">{{ t("common.delete") }}</button>
               </div>
             </div>
@@ -162,7 +162,7 @@
               </button>
             </div>
             <div v-if="testMask" class="flex items-center gap-2 text-xs">
-              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-caption" :title="testMask">{{ testMask }}</code>
+              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-xs" :title="testMask">{{ testMask }}</code>
               <button class="btn btn-xs btn-ghost text-error shrink-0" type="button" @click="testMask = ''">{{ t("common.delete") }}</button>
             </div>
           </div>
@@ -178,7 +178,7 @@
               </button>
             </div>
             <div v-if="testFirstFrame" class="flex items-center gap-2 text-xs">
-              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-caption" :title="testFirstFrame">{{ testFirstFrame }}</code>
+              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-xs" :title="testFirstFrame">{{ testFirstFrame }}</code>
               <button class="btn btn-xs btn-ghost text-error shrink-0" type="button" @click="testFirstFrame = ''">{{ t("common.delete") }}</button>
             </div>
             <div v-else class="rounded-box border border-dashed border-base-300 py-3 text-center text-xs text-base-content/55">
@@ -221,7 +221,7 @@
 
           <template v-if="!testingImage && testOperation === 'video' && testVideoPath">
             <div class="flex flex-wrap items-center gap-2 text-xs">
-              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-caption" :title="testVideoPath">{{ testVideoPath }}</code>
+              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-xs" :title="testVideoPath">{{ testVideoPath }}</code>
             </div>
           </template>
 
@@ -229,7 +229,7 @@
             <div class="flex flex-wrap items-center gap-2 text-xs">
               <span class="badge badge-ghost badge-sm">{{ testResult.providerName }} · {{ testResult.model }}</span>
               <span class="badge badge-ghost badge-sm font-mono">{{ firstTestImage.width }}×{{ firstTestImage.height }}</span>
-              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-caption" :title="firstTestImage.relativePath">{{ firstTestImage.relativePath }}</code>
+              <code class="min-w-0 flex-1 truncate rounded bg-base-200 px-2 py-1 text-xs" :title="firstTestImage.relativePath">{{ firstTestImage.relativePath }}</code>
               <button v-if="localFileSystemAvailable" class="btn btn-xs btn-ghost shrink-0" type="button" :disabled="copyingImage" @click="copyGeneratedImage(firstTestImage.relativePath)">
                 <span v-if="copyingImage" class="loading loading-spinner loading-xs" />
                 <ImageIcon v-else class="size-4" />

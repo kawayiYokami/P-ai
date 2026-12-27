@@ -27,7 +27,6 @@
 
 :root {
   --app-code-font-family: "Easy Call JetBrains Mono", var(--app-font-family, system-ui, sans-serif);
-  --app-chat-message-text-size: var(--app-text-sm-size, 0.875rem);
   /* 聊天区语义色：会话主区、消息区与气泡底色都从这里取，改聊天区观感只改这一组。
      全部引用 daisyUI 的主题变量，明暗主题自动跟随，不必逐主题写死。 */
   --app-chat-surface: var(--color-base-200);
@@ -246,7 +245,6 @@ body,
 #app {
   width: 100%;
   height: 100%;
-  font-size: var(--app-text-base-size, 1rem);
   font-weight: var(--app-font-weight, 400);
   font-variation-settings: "wght" var(--app-font-weight, 400);
   font-family: var(
@@ -304,38 +302,6 @@ b,
 .font-bold {
   font-weight: var(--app-font-bold-weight, 700);
   font-variation-settings: "wght" var(--app-font-bold-weight, 700);
-}
-
-.text-micro {
-  font-size: var(--app-text-micro-size, 0.5625rem);
-}
-
-.text-caption {
-  font-size: var(--app-text-caption-size, 0.6875rem);
-}
-
-.text-xs {
-  font-size: var(--app-text-xs-size, 0.75rem);
-}
-
-.text-sm {
-  font-size: var(--app-text-sm-size, 0.875rem);
-}
-
-.text-base {
-  font-size: var(--app-text-base-size, 1rem);
-}
-
-.text-lg {
-  font-size: var(--app-text-lg-size, 1.125rem);
-}
-
-.text-xl {
-  font-size: var(--app-text-xl-size, 1.25rem);
-}
-
-.text-2xl {
-  font-size: var(--app-text-2xl-size, 1.5rem);
 }
 
 body {

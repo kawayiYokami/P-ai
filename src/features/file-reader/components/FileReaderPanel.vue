@@ -3481,7 +3481,7 @@ defineExpose({
   overflow-x: hidden;
   color: inherit;
   font-family: inherit;
-  font-size: var(--app-text-base-size);
+  font-size: var(--text-base);
   line-height: 1.65;
 }
 .file-reader-content :deep(.pai-markdown-content :where(hr,.hr-node)) {
@@ -3489,7 +3489,7 @@ defineExpose({
 }
 .file-reader-content :deep(.pai-markdown-content :where(table,.table-node)) {
   width: 100%;
-  font-size: var(--app-text-sm-size);
+  font-size: var(--text-sm);
 }
 .file-reader-raw-main {
   min-height: 0;
@@ -3537,7 +3537,7 @@ defineExpose({
   width: 100%;
   min-width: 0;
   font-family: var(--app-code-font-family);
-  font-size: var(--app-text-sm-size);
+  font-size: var(--text-sm);
   line-height: 21px;
 }
 .file-reader-code-virtual-line {

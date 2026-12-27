@@ -225,7 +225,7 @@ onBeforeUnmount(() => {
           {{ t("chat.fileLinkMenu.copyLink") }}
         </button>
       </template>
-      <div v-if="error" class="px-2 py-1 text-caption leading-4 text-error">{{ error }}</div>
+      <div v-if="error" class="px-2 py-1 text-xs leading-4 text-error">{{ error }}</div>
     </div>
   </Teleport>
 </template>

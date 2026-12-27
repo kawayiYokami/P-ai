@@ -92,7 +92,6 @@ function createSyncBindings() {
     createApiConfig: (id: string) => ({ id }) as unknown as AppConfig["apiConfigs"][number],
     buildConfigSnapshotJson: () => "{}",
     lastSavedConfigJson: ref(""),
-    normalizeUiSizeScale: (value: unknown) => Number(value) || 100,
     updateGithubUpdateMethod: () => {},
   };
   return { bindings, config, existingApiConfig };

@@ -69,7 +69,7 @@
                   />
                   <span
                     v-else-if="agentInitials(option.agentName)"
-                    class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/80 text-micro font-semibold text-primary-content"
+                    class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/80 text-xs font-semibold text-primary-content"
                   >{{ agentInitials(option.agentName) }}</span>
                   <span
                     v-else

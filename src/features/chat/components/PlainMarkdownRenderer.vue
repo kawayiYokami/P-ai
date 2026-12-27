@@ -548,7 +548,7 @@ function findNextInlineMarker(
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
+  font-size: var(--text-sm);
   line-height: 1.5;
   font-weight: var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
   font-variation-settings: "wght" var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
@@ -577,19 +577,19 @@ function findNextInlineMarker(
 }
 
 h1.pai-plain-markdown-heading {
-  font-size: var(--app-text-markdown-heading-1-size);
+  font-size: var(--text-2xl);
 }
 
 h2.pai-plain-markdown-heading {
-  font-size: var(--app-text-markdown-heading-2-size);
+  font-size: var(--text-xl);
 }
 
 h3.pai-plain-markdown-heading {
-  font-size: var(--app-text-markdown-heading-3-size);
+  font-size: var(--text-lg);
 }
 
 h4.pai-plain-markdown-heading {
-  font-size: var(--app-text-markdown-heading-4-size);
+  font-size: var(--text-base);
 }
 
 .pai-plain-markdown-paragraph {
@@ -626,7 +626,7 @@ ol.pai-plain-markdown-list {
   width: max-content;
   min-width: 100%;
   border-collapse: collapse;
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -659,7 +659,7 @@ ol.pai-plain-markdown-list {
   font-family: var(--app-code-font-family);
   font-weight: var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
   font-variation-settings: "wght" var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -679,7 +679,7 @@ ol.pai-plain-markdown-list {
   border-radius: 0.3rem;
   background: color-mix(in srgb, currentColor 8%, var(--color-base-100, transparent));
   padding: 0.1rem 0.38rem;
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   line-height: 1.35;
   color: color-mix(in srgb, currentColor 78%, transparent);
 }
@@ -714,7 +714,7 @@ ol.pai-plain-markdown-list {
   font-family: var(--app-code-font-family);
   font-weight: var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
   font-variation-settings: "wght" var(--pai-md-code-weight-setting, var(--app-font-medium-weight, 500));
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
 }
 
 .pai-plain-markdown-link {

@@ -65,7 +65,7 @@ export function setCachedSandboxHeight(key: string, height: number): void {
   }
 }
 
-// srcdoc 是隔离文档，拿不到宿主的 --app-text-* 令牌，基础字号只能写死。
+// srcdoc 是隔离文档，拿不到宿主的 --text-* 等字号令牌，基础字号只能写死。
 const SANDBOX_BASE_FONT_PX = 13;
 
 // 规范要求零外部依赖：只允许内联脚本/样式与 data: 资源，所有 CDN 与字体外链一律不放行。

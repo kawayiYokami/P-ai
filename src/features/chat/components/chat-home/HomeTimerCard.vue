@@ -20,7 +20,7 @@
       <span class="line-clamp-3 text-xs leading-relaxed text-base-content/85" :title="heading">{{ heading }}</span>
     </div>
 
-    <div class="mt-auto flex min-w-0 items-center justify-between gap-2 border-t border-base-content/5 pt-1.5 text-caption text-base-content/50">
+    <div class="mt-auto flex min-w-0 items-center justify-between gap-2 border-t border-base-content/5 pt-1.5 text-xs text-base-content/50">
       <span
         v-if="nextRunText"
         class="pai-home-num inline-flex min-w-0 items-center gap-1 text-base-content/65"

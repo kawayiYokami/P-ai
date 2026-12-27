@@ -120,7 +120,7 @@
               :key="metric.key"
               class="stat place-items-center sm:place-items-start px-3 py-2 text-center sm:text-left"
             >
-              <div class="stat-title text-caption opacity-60">{{ metric.label }}</div>
+              <div class="stat-title text-xs opacity-60">{{ metric.label }}</div>
               <div class="stat-value text-base font-semibold">{{ metric.value }}</div>
             </div>
           </div>
@@ -202,7 +202,7 @@
               :key="metric.key"
               class="stat place-items-center sm:place-items-start px-3 py-2 text-center sm:text-left"
             >
-              <div class="stat-title text-caption opacity-60">{{ metric.label }}</div>
+              <div class="stat-title text-xs opacity-60">{{ metric.label }}</div>
               <div class="stat-value text-base font-semibold">{{ metric.value }}</div>
             </div>
           </div>
@@ -364,7 +364,7 @@
                 <span
                   v-for="paramText in toolParameterSummary(item.function.name)"
                   :key="`${item.function.name}-param-${paramText}`"
-                  class="text-caption px-1.5 py-0.5 rounded bg-base-200 border border-base-300 opacity-80"
+                  class="text-xs px-1.5 py-0.5 rounded bg-base-200 border border-base-300 opacity-80"
                 >
                   {{ paramText }}
                 </span>
@@ -373,7 +373,7 @@
                 <pre
                   v-for="example in toolParameterExamples(item.function.name)"
                   :key="`${item.function.name}-example-${example}`"
-                  class="text-caption leading-4 px-2 py-1 rounded bg-base-200 border border-base-300 opacity-90 whitespace-pre-wrap overflow-x-auto"
+                  class="text-xs leading-4 px-2 py-1 rounded bg-base-200 border border-base-300 opacity-90 whitespace-pre-wrap overflow-x-auto"
                 >{{ example }}</pre>
               </div>
             </div>

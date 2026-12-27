@@ -85,7 +85,7 @@ function attachmentSummary(chars: number): string {
       >
         {{ markdownOpen ? t("chat.promptPreview.source") : "Markdown" }}
       </button>
-      <span class="shrink-0 text-caption tabular-nums text-base-content/35" :class="message.text.trim() ? '' : 'ml-auto'">~{{ formatTokenCount(tokens) }} tok</span>
+      <span class="shrink-0 text-xs tabular-nums text-base-content/35" :class="message.text.trim() ? '' : 'ml-auto'">~{{ formatTokenCount(tokens) }} tok</span>
     </header>
 
     <p v-if="metaLine" class="pai-prompt-preview-message__faint mt-0.5">{{ metaLine }}</p>
@@ -179,14 +179,14 @@ function attachmentSummary(chars: number): string {
 }
 
 .pai-prompt-preview-message__role {
-  font-size: var(--app-text-caption-size, 0.6875rem);
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
 
 .pai-prompt-preview-message__faint {
   color: color-mix(in srgb, var(--color-base-content) 45%, transparent);
-  font-size: var(--app-text-caption-size, 0.6875rem);
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
@@ -197,7 +197,7 @@ function attachmentSummary(chars: number): string {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: color-mix(in srgb, var(--color-base-content) 28%, transparent);
-  font-size: var(--app-text-micro-size, 0.5625rem);
+  font-size: var(--text-xs);
   letter-spacing: 0.01em;
 }
 
@@ -206,7 +206,7 @@ function attachmentSummary(chars: number): string {
   align-items: center;
   gap: 0.15rem;
   color: color-mix(in srgb, var(--color-base-content) 48%, transparent);
-  font-size: var(--app-text-caption-size, 0.6875rem);
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
@@ -221,7 +221,7 @@ function attachmentSummary(chars: number): string {
   border-left: 1px solid color-mix(in srgb, var(--color-base-content) 14%, transparent);
   padding: 0.1rem 0 0.1rem 0.55rem;
   color: color-mix(in srgb, var(--color-base-content) 55%, transparent);
-  font-size: var(--app-text-caption-size, 0.6875rem);
+  font-size: var(--text-xs);
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
@@ -239,7 +239,7 @@ function attachmentSummary(chars: number): string {
   width: 100%;
   border-radius: 0.3rem;
   padding: 0.1rem 0.15rem;
-  font-size: var(--app-text-xs-size, 0.75rem);
+  font-size: var(--text-xs);
   text-align: left;
   color: color-mix(in srgb, var(--color-base-content) 72%, transparent);
 }
@@ -261,7 +261,7 @@ function attachmentSummary(chars: number): string {
   background: color-mix(in srgb, var(--color-base-content) 5%, transparent);
   padding: 0.35rem 0.5rem;
   font-family: var(--app-code-font-family);
-  font-size: var(--app-text-caption-size, 0.6875rem);
+  font-size: var(--text-xs);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -269,7 +269,7 @@ function attachmentSummary(chars: number): string {
 
 .pai-prompt-preview-body {
   position: relative;
-  font-size: var(--app-text-xs-size, 0.75rem);
+  font-size: var(--text-xs);
   line-height: 1.62;
 }
 
@@ -281,7 +281,7 @@ function attachmentSummary(chars: number): string {
 .pai-prompt-preview-body :deep(h5),
 .pai-prompt-preview-body :deep(h6) {
   margin: 0.55rem 0 0.2rem;
-  font-size: var(--app-text-xs-size, 0.75rem);
+  font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -327,7 +327,7 @@ function attachmentSummary(chars: number): string {
 .pai-prompt-preview-source {
   margin: 0;
   font-family: var(--app-code-font-family);
-  font-size: var(--app-text-caption-size, 0.6875rem);
+  font-size: var(--text-xs);
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;
@@ -345,7 +345,7 @@ function attachmentSummary(chars: number): string {
   border-radius: 0.3rem;
   padding: 0 0.3rem;
   color: color-mix(in srgb, var(--color-base-content) 45%, transparent);
-  font-size: var(--app-text-micro-size, 0.5625rem);
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -367,7 +367,7 @@ function attachmentSummary(chars: number): string {
   background: color-mix(in srgb, var(--color-base-content) 5%, transparent);
   padding: 0.4rem 0.55rem;
   font-family: var(--app-code-font-family);
-  font-size: var(--app-text-caption-size, 0.6875rem);
+  font-size: var(--text-xs);
   line-height: 1.55;
   white-space: pre-wrap;
   word-break: break-word;

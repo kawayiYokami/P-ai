@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  font-size: var(--app-text-xs-size, 0.78rem);
+  font-size: var(--text-xs);
   color: color-mix(in srgb, currentColor 55%, transparent);
   pointer-events: none;
 }
@@ -419,7 +419,7 @@ onBeforeUnmount(() => {
   border-radius: 0.5rem;
   background: color-mix(in srgb, currentColor 5%, transparent);
   font-family: var(--app-code-font-family, monospace);
-  font-size: var(--app-text-xs-size, 0.78rem);
+  font-size: var(--text-xs);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;
@@ -435,7 +435,7 @@ onBeforeUnmount(() => {
   border: 1px solid color-mix(in srgb, var(--color-error, #f87272) 40%, transparent);
   border-radius: 0.4rem;
   background: color-mix(in srgb, var(--color-error, #f87272) 10%, transparent);
-  font-size: var(--app-text-caption-size, 0.72rem);
+  font-size: var(--text-xs);
   color: var(--color-error, #f87272);
 }
 

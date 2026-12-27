@@ -67,7 +67,7 @@
 
 全局设置（`types_config.rs` 的 `AppConfig` 减去已拆到各自文件的集合）：
 
-- 标量：`hotkey`、`uiLanguage`、`uiFont`、`codeFont`、`uiSizeScale`（别名 `uiSizePreset`）、`webAccessPort`、`webAccessEnabled`、`webAccessPassword`、`githubUpdateMethod`、`skippedGithubUpdateVersion`、`recordHotkey`、`recordBackgroundWakeEnabled`、`minRecordSeconds`、`maxRecordSeconds`、`toolMaxIterations`、`llmRoundLogCapacity`、`messageNotificationEnabled`、`messageNotificationSoundEnabled`、`desktopOperationNoticeEnabled`、`desktopOperateEnabled`、`expertApiConfigId`（serde 别名 `chatApiConfigId`；旧键 `assistantDepartmentApiConfigId` 只由 V11 迁移搬迁）、`visionApiConfigId`、`toolReviewApiConfigId`、`sttApiConfigId`、`imageGenerationModelId`、`imageToVideoModelId`、`sttAutoSend`、`terminalShellKind`、`simpleSetupMode`
+- 标量：`hotkey`、`uiLanguage`、`uiFont`、`codeFont`、`webAccessPort`、`webAccessEnabled`、`webAccessPassword`、`githubUpdateMethod`、`skippedGithubUpdateVersion`、`recordHotkey`、`recordBackgroundWakeEnabled`、`minRecordSeconds`、`maxRecordSeconds`、`toolMaxIterations`、`llmRoundLogCapacity`、`messageNotificationEnabled`、`messageNotificationSoundEnabled`、`desktopOperationNoticeEnabled`、`desktopOperateEnabled`、`expertApiConfigId`（serde 别名 `chatApiConfigId`；旧键 `assistantDepartmentApiConfigId` 只由 V11 迁移搬迁）、`visionApiConfigId`、`toolReviewApiConfigId`、`sttApiConfigId`、`imageGenerationModelId`、`imageToVideoModelId`、`sttAutoSend`、`terminalShellKind`、`simpleSetupMode`
 - 数组 / 对象：`shellWorkspaces[]`、`providerNonStreamBaseUrls[]`、`searchMode`
 
 不在本文件里的集合：`apiProviders` / `imageProviders` / `searchEngines` 在 `config/providers/`，`remoteImChannels` 在 `config/remote_contacts/`，`mcpServers` 的真身在 workspace 的 `mcp/servers/`。

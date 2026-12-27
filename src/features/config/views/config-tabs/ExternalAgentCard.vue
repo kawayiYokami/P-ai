@@ -28,7 +28,7 @@
 
       <div class="min-w-0 flex-1">
         <div class="truncate text-sm font-semibold">{{ item.displayName }}</div>
-        <div class="mt-0.5 truncate font-mono text-caption text-base-content/55">{{ item.program }}</div>
+        <div class="mt-0.5 truncate font-mono text-xs text-base-content/55">{{ item.program }}</div>
         <p
           v-if="statusText"
           class="mt-1.5 text-xs leading-relaxed"
@@ -57,7 +57,7 @@
     <!-- 版本与一键更新：六个版本字段只在「检查」返回里有值，未检查是正常状态，不是错误 -->
     <div
       v-if="showVersionRow"
-      class="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-base-content/60"
+      class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-base-content/60"
       data-version-row
     >
       <span data-version-current>{{ versionCurrentText }}</span>
@@ -85,12 +85,12 @@
         <span>{{ t("config.persona.external.updateAction") }}</span>
       </button>
     </div>
-    <p v-if="unsupportedText" class="text-caption text-base-content/45" data-update-unsupported>{{ unsupportedText }}</p>
-    <p v-if="updateNotice" class="text-caption text-success" data-update-notice>{{ updateNotice }}</p>
-    <p v-if="updateError" class="break-words text-caption text-error" data-update-error>{{ updateError }}</p>
+    <p v-if="unsupportedText" class="text-xs text-base-content/45" data-update-unsupported>{{ unsupportedText }}</p>
+    <p v-if="updateNotice" class="text-xs text-success" data-update-notice>{{ updateNotice }}</p>
+    <p v-if="updateError" class="break-words text-xs text-error" data-update-error>{{ updateError }}</p>
 
     <!-- 已启用但跑不起来的外部智能体只能停用：不给模型行，也就不会为它跑 20 秒发现 -->
-    <p v-if="enabled && !item.available" class="text-caption text-warning">
+    <p v-if="enabled && !item.available" class="text-xs text-warning">
       {{ t("config.persona.external.unavailableEnabledHint") }}
     </p>
 
@@ -108,7 +108,7 @@
       @retry="onRetryModels"
     />
 
-    <p v-if="errorText" class="break-words text-caption text-error" data-card-error>{{ errorText }}</p>
+    <p v-if="errorText" class="break-words text-xs text-error" data-card-error>{{ errorText }}</p>
   </div>
 </template>
 

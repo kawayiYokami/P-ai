@@ -392,7 +392,6 @@ export type AppConfig = {
   uiLanguage: "zh-CN" | "en-US" | "zh-TW";
   uiFont: string;
   codeFont: string;
-  uiSizeScale?: number;
   webAccessPort?: number;
   webAccessEnabled?: boolean;
   webAccessPassword?: string;

@@ -7,14 +7,14 @@ import "katex/dist/katex.min.css";
 import { i18n } from "./i18n";
 import { invokeTauri } from "./services/tauri-api";
 import { initMarkdownAppearance } from "./features/shell/composables/use-markdown-appearance";
-import { initUiSizeAppearance } from "./features/shell/composables/use-ui-size-appearance";
+import { initWebviewZoom } from "./features/shell/composables/use-webview-zoom";
 import { installNativeSelectionGuard } from "./utils/native-selection";
 import { installImeEnterGuard } from "./features/shared/ime/ime-enter-guard";
 
 installNativeSelectionGuard();
 installImeEnterGuard();
 initMarkdownAppearance();
-initUiSizeAppearance();
+initWebviewZoom();
 
 function reportFrontendError(tag: string, message: string, stack: string) {
   console.error(`[${tag}] 消息: ${message}, 堆栈: ${stack}`);

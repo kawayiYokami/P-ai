@@ -321,7 +321,7 @@
                       </span>
                       <span
                         v-if="slashCommandDescription(row.command)"
-                        class="min-w-0 flex-1 truncate text-caption leading-4 text-base-content/60"
+                        class="min-w-0 flex-1 truncate text-xs leading-4 text-base-content/60"
                       >
                         {{ slashCommandDescription(row.command) }}
                       </span>
@@ -366,7 +366,7 @@
                         <div class="indicator shrink-0">
                           <span
                             v-if="isMentionSelected(item)"
-                            class="indicator-item inline-flex h-4 w-4 items-center justify-center rounded-full bg-primary text-micro font-bold text-primary-content"
+                            class="indicator-item inline-flex h-4 w-4 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-content"
                           >
                             @
                           </span>
@@ -378,7 +378,7 @@
                                 :alt="item.agentName"
                                 class="w-7 h-7 rounded-full object-cover"
                               />
-                              <div v-else class="bg-neutral text-neutral-content w-7 h-7 rounded-full flex items-center justify-center text-caption">
+                              <div v-else class="bg-neutral text-neutral-content w-7 h-7 rounded-full flex items-center justify-center text-xs">
                                 {{ avatarInitial(item.agentName) }}
                               </div>
                             </div>
@@ -414,7 +414,7 @@
                 >
                   <div class="flex flex-col gap-1">
                     <div v-for="group in issueOptionGroups" :key="group.status">
-                      <div class="px-2 pb-0.5 pt-1 text-caption text-base-content/45">{{ group.label }}</div>
+                      <div class="px-2 pb-0.5 pt-1 text-xs text-base-content/45">{{ group.label }}</div>
                       <ul class="flex flex-col gap-1">
                         <li
                           v-for="{ issue: item, index } in group.items"

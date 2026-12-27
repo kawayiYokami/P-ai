@@ -4,11 +4,11 @@ import { collectDirtyFields, DIRTY_DETAIL_MAX_ITEMS, formatDirtyValue, parseDirt
 describe("collectDirtyFields 基础比对", () => {
   it("只列出不一致的叶子字段，并给出旧值 → 新值", () => {
     const fields = collectDirtyFields(
-      { uiSizeScale: 1, uiFont: "A", uiLanguage: "zh-CN" },
-      { uiSizeScale: 1.1, uiFont: "A", uiLanguage: "zh-CN" },
+      { webAccessPort: 8429, uiFont: "A", uiLanguage: "zh-CN" },
+      { webAccessPort: 8500, uiFont: "A", uiLanguage: "zh-CN" },
     );
 
-    expect(fields).toEqual([{ path: "uiSizeScale", before: "1", after: "1.1" }]);
+    expect(fields).toEqual([{ path: "webAccessPort", before: "8429", after: "8500" }]);
   });
 
   it("嵌套对象展开成点号路径", () => {

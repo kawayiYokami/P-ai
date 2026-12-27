@@ -599,19 +599,6 @@ maxOutputTokens = 8192
     }
 
     #[test]
-    fn app_config_should_map_legacy_ui_size_presets_to_scales() {
-        for (preset, expected_scale) in [("small", 75), ("default", 100), ("large", 125), ("extraLarge", 150)] {
-            let mut doc = toml::Value::try_from(AppConfig::default()).expect("serialize default config");
-            let table = doc.as_table_mut().expect("config is a TOML table");
-            table.remove("uiSizeScale");
-            table.insert("uiSizePreset".to_string(), toml::Value::String(preset.to_string()));
-
-            let config: AppConfig = doc.try_into().expect("legacy preset should deserialize");
-            assert_eq!(config.ui_size_scale, expected_scale, "preset: {preset}");
-        }
-    }
-
-    #[test]
     fn consume_api_key_for_request_should_rotate_provider_keys_across_same_provider_models() {
         let provider_id = format!(
             "provider-{}",

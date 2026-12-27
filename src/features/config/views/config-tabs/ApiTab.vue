@@ -308,7 +308,7 @@
                 <div class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
                   {{ provider.name || provider.id }}
                 </div>
-                <div class="text-caption opacity-50 truncate mt-0.5 font-mono">
+                <div class="text-xs opacity-50 truncate mt-0.5 font-mono">
                   {{ provider.providerType === 'xai' && provider.codexApiProviderId
                     ? t('config.imageGeneration.credentialRef')
                     : (formatEndpointDisplay(provider.baseUrl) || '-') }}
@@ -319,7 +319,7 @@
             </div>
 
             <!-- 底栏：模型数 + Key 数 + 进入指示 -->
-            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption opacity-70">
+            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs opacity-70">
               <div class="flex items-center gap-1.5">
                 <span class="badge badge-sm badge-neutral">{{ t('config.api.modelCount', { count: provider.models?.length || 0 }) }}</span>
                 <span v-if="provider.providerType !== 'codex'" class="badge badge-sm badge-ghost">{{ t('config.api.keyCount', { count: provider.apiKeys?.length || 0 }) }}</span>
@@ -361,7 +361,7 @@
                 </span>
                 <span v-if="isProviderDirty(provider)" class="badge badge-warning badge-xs shrink-0">{{ t('config.api.unsaved') }}</span>
               </div>
-              <div class="font-mono text-caption opacity-50 truncate mt-1">
+              <div class="font-mono text-xs opacity-50 truncate mt-1">
                 {{ formatEndpointDisplay(provider.baseUrl) || '-' }}
               </div>
             </div>

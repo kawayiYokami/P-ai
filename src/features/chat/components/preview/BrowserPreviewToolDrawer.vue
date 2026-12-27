@@ -54,19 +54,19 @@
     <div v-if="tab === 'console'" class="flex shrink-0 items-center gap-2 px-2 pb-1">
       <select
         v-model="consoleLevel"
-        class="select select-xs h-6 min-h-6 w-auto max-w-36 shrink font-mono text-caption"
+        class="select select-xs h-6 min-h-6 w-auto max-w-36 shrink font-mono text-xs"
         :aria-label="t('chat.browserPreview.consoleLevelLabel')"
       >
         <option v-for="level in CONSOLE_LEVEL_OPTIONS" :key="level.value" :value="level.value">
           {{ t(level.labelKey) }}
         </option>
       </select>
-      <span class="ml-auto shrink-0 font-mono text-caption tabular-nums text-base-content/70">
+      <span class="ml-auto shrink-0 font-mono text-xs tabular-nums text-base-content/70">
         {{ visibleConsoleEntries.length }} / {{ consoleEntries.length }}
       </span>
     </div>
 
-    <div v-if="errorText" class="shrink-0 px-2 pb-1 text-caption text-error">
+    <div v-if="errorText" class="shrink-0 px-2 pb-1 text-xs text-error">
       {{ t("chat.browserPreview.toolError", { detail: errorText }) }}
     </div>
 
@@ -167,7 +167,7 @@
       <input
         v-model="evalExpression"
         type="text"
-        class="input input-xs h-6 min-h-6 min-w-0 flex-1 font-mono text-caption"
+        class="input input-xs h-6 min-h-6 min-w-0 flex-1 font-mono text-xs"
         :placeholder="t('chat.browserPreview.evalPlaceholder')"
         spellcheck="false"
         autocomplete="off"
@@ -181,7 +181,7 @@
     <!-- 复制结果只用一句轻提示说，绝对定位不占位：提示出现时行列表不跳。 -->
     <span
       v-if="copyTip"
-      class="pointer-events-none absolute bottom-1.5 right-2 rounded bg-base-100 px-1.5 py-0.5 font-mono text-caption text-success shadow-sm"
+      class="pointer-events-none absolute bottom-1.5 right-2 rounded bg-base-100 px-1.5 py-0.5 font-mono text-xs text-success shadow-sm"
     >{{ copyTip }}</span>
   </div>
 </template>
@@ -391,7 +391,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border-radius: 4px;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Consolas, monospace;
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   line-height: 20px;
   white-space: nowrap;
   user-select: text;
@@ -411,7 +411,7 @@ onBeforeUnmount(() => {
 .browser-tool-fallback {
   margin: 0;
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Consolas, monospace;
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
@@ -420,7 +420,7 @@ onBeforeUnmount(() => {
 }
 
 .browser-tool-placeholder {
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
 }
 

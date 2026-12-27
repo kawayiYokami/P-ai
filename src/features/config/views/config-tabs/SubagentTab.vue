@@ -81,10 +81,10 @@
 
             <!-- 右上角同一处：内置挂标记，草稿挂草稿；自建的都能删 -->
             <div class="flex shrink-0 items-center gap-1">
-              <span v-if="isBuiltInSubagent(agent)" class="badge badge-neutral badge-xs text-caption">
+              <span v-if="isBuiltInSubagent(agent)" class="badge badge-neutral badge-xs text-xs">
                 {{ t("config.subagent.builtIn") }}
               </span>
-              <span v-else-if="isDraftSubagent(agent)" class="badge badge-ghost badge-xs text-caption">
+              <span v-else-if="isDraftSubagent(agent)" class="badge badge-ghost badge-xs text-xs">
                 {{ t("config.subagent.draft") }}
               </span>
               <button

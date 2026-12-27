@@ -1335,7 +1335,7 @@ fn set_agent_primary_api_config_inner(
 
     // 广播必须在释放人格锁之后：接收方会回读人格表，持锁发等于让它们的回读排队等自己。
     drop(_agents_guard);
-    // 全局配置变更：archives 按 uiFont / uiSizeScale 调整自身排版，三个常驻窗口都要收
+    // 全局配置变更：archives 按 uiFont 调整自身排版，三个常驻窗口都要收
     window_event_routing::emit_to_audience(&app, "easy-call:config-updated", &runtime_config);
     broadcast_sidebar_persona_changed();
     broadcast_sidebar_provider_changed();

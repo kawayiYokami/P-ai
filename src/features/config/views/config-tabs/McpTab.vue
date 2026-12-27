@@ -199,7 +199,7 @@
                     {{ t('config.mcp.unsaved') }}
                   </span>
                 </div>
-                <div v-if="getServerCardSubtitle(server)" class="text-caption opacity-50 truncate mt-0.5" :class="{ 'font-mono': !showInstructionsSubtitle(server) }">
+                <div v-if="getServerCardSubtitle(server)" class="text-xs opacity-50 truncate mt-0.5" :class="{ 'font-mono': !showInstructionsSubtitle(server) }">
                   {{ getServerCardSubtitle(server) }}
                 </div>
               </div>
@@ -217,12 +217,12 @@
             </div>
 
             <!-- 多成员聚合提示（仅当存在 >1 个不同子服务时展示，单体服务不占位不复读） -->
-            <div v-if="getMultiMemberSummary(server.definitionJson)" class="text-caption opacity-60 truncate font-mono">
+            <div v-if="getMultiMemberSummary(server.definitionJson)" class="text-xs opacity-60 truncate font-mono">
               {{ getMultiMemberSummary(server.definitionJson) }}
             </div>
 
             <!-- 底栏：启用时显示状态与工具数；未启用时左侧留空，右上角 Toggle 已经自明 -->
-            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption">
+            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs">
               <div class="flex items-center gap-1.5 min-h-[1.5rem]">
                 <template v-if="server.enabled">
                   <span class="badge badge-sm" :class="getStatusBadgeClass(server.lastStatus)">

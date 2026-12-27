@@ -217,7 +217,6 @@
       :update-background-voice-screenshot-mode="updateBackgroundVoiceScreenshotMode"
       :patch-conversation-api-settings="patchConversationApiSettings"
       :patch-chat-settings="patchChatSettings"
-      :update-ui-size-scale="updateUiSizeScale"
       :update-github-update-method="updateGithubUpdateMethod"
       :set-theme-mode="setThemeMode"
       :set-theme-source="setThemeSource"

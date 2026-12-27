@@ -11,7 +11,7 @@
     @select="emit('open')"
   >
     <template #trailing>
-      <span class="shrink-0 whitespace-nowrap text-caption text-base-content/50">
+      <span class="shrink-0 whitespace-nowrap text-xs text-base-content/50">
         <template v-if="runningCount > 0">{{ t("chat.homePanel.delegateRunningCount", { n: runningCount }) }}</template>
         <template v-if="runningCount > 0 && finishedCount > 0"> · </template>
         <template v-if="finishedCount > 0">{{ t("chat.homePanel.delegateFinishedCount", { n: finishedCount }) }}</template>
@@ -47,7 +47,7 @@
           <span class="min-w-0 flex-1 truncate text-xs text-base-content/85">
             {{ delegate.title || delegate.delegateId }}
           </span>
-          <span class="pai-home-num shrink-0 text-caption tabular-nums text-base-content/50">
+          <span class="pai-home-num shrink-0 text-xs tabular-nums text-base-content/50">
             {{ formatElapsedTimer(delegate.elapsedMs || 0) }}
           </span>
         </button>

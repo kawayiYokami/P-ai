@@ -173,8 +173,6 @@ struct AppConfigProbe {
     ui_font: String,
     #[serde(default)]
     code_font: String,
-    #[serde(default, alias = "uiSizePreset", alias = "ui_size_preset")]
-    ui_size_scale: Option<JsonValue>,
     #[serde(default)]
     web_access_port: u16,
     #[serde(default)]
@@ -625,7 +623,6 @@ const APP_FIELDS: &[FieldSpec] = &[
     FieldSpec { name: "uiLanguage", ty: "string", required: false, desc: "界面语言。" },
     FieldSpec { name: "uiFont", ty: "string", required: false, desc: "界面字体。" },
     FieldSpec { name: "codeFont", ty: "string", required: false, desc: "代码字体。" },
-    FieldSpec { name: "uiSizeScale", ty: "integer | string", required: false, desc: "界面字号档位：75=紧凑 / 100=默认 / 125=大 / 150=特大。只会落在这四档：任意 75-150 的旧整数与旧预设字符串 small / default / large / extraLarge 都按就近归入四档（旧键名 uiSizePreset）。" },
     FieldSpec { name: "webAccessPort", ty: "integer", required: false, desc: "Web 访问端口。" },
     FieldSpec { name: "webAccessEnabled", ty: "boolean", required: false, desc: "是否开启 Web 访问。" },
     FieldSpec { name: "webAccessPassword", ty: "string", required: false, desc: "Web 访问口令。" },
@@ -1208,12 +1205,6 @@ fn validate_app_config_probe(probe: &AppConfigProbe) -> Result<(), String> {
                     "searchMode.mode 只能是 auto 或 fixed，当前是 {other}"
                 ))
             }
-        }
-    }
-    if let Some(value) = &probe.ui_size_scale {
-        // uiSizeScale：整数档位，或旧预设字符串（small / default / large / extraLarge）。
-        if value.as_i64().is_none() && value.as_str().is_none() {
-            return Err("uiSizeScale 必须是整数（75-150）或旧预设字符串".to_string());
         }
     }
     Ok(())
@@ -1890,7 +1881,6 @@ mod tests {
             "uiLanguage": "zh-CN",
             "uiFont": "auto",
             "codeFont": "auto",
-            "uiSizeScale": 100,
             "webAccessPort": 43129,
             "webAccessEnabled": true,
             "webAccessPassword": "changeme",
@@ -2327,22 +2317,6 @@ mod tests {
         write_json(&root.join("app_config.json"), &broken);
         let err = run(&root, "check -app").expect_err("bare string searchMode must fail");
         assert!(err.contains("searchMode"), "{err}");
-    }
-
-    #[test]
-    fn check_accepts_legacy_ui_size_scale_preset() {
-        let root = test_root();
-        seed_valid(&root);
-        let mut legacy = valid_app_config(&root.join("llm-workspace"));
-        legacy["uiSizeScale"] = serde_json::json!("large");
-        write_json(&root.join("app_config.json"), &legacy);
-        run(&root, "check -app").expect("legacy preset must pass");
-
-        let mut broken = valid_app_config(&root.join("llm-workspace"));
-        broken["uiSizeScale"] = serde_json::json!(true);
-        write_json(&root.join("app_config.json"), &broken);
-        let err = run(&root, "check -app").expect_err("bool uiSizeScale must fail");
-        assert!(err.contains("uiSizeScale"), "{err}");
     }
 
     /// 供应商文件：models 必须是「模型名 → 模型对象」的 map。

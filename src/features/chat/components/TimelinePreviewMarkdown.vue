@@ -119,7 +119,7 @@ const Inline = defineComponent({
 
 <style scoped>
 .pai-timeline-preview-markdown {
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size, 0.875rem));
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 .pai-timeline-preview-markdown :deep(.pai-timeline-inline-code) {

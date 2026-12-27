@@ -4,7 +4,6 @@ import { i18n, normalizeLocale } from "../../../i18n";
 import { invokeTauri } from "../../../services/tauri-api";
 import type { AppConfig, ChatSettings } from "../../../types/app";
 import { useAppTheme } from "../../shell/composables/use-app-theme";
-import { applyUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
 import { hasUsableTextLlm } from "./usable-text-llm";
 import {
   applyLlmDraftToConfig,
@@ -73,7 +72,6 @@ export function useSimpleSetup() {
       uiLanguage: "zh-CN",
       uiFont: "auto",
       codeFont: "auto",
-      uiSizeScale: 100,
       webAccessPort: 8429,
       webAccessEnabled: true,
       webAccessPassword: "",
@@ -111,7 +109,6 @@ export function useSimpleSetup() {
 
   function applySnapshot(snapshot: { config: AppConfig; chatSettings: ChatSettings }) {
     Object.assign(config, defaultConfig(), snapshot.config || {});
-    config.uiSizeScale = applyUiSizeScale(config.uiSizeScale);
     Object.assign(chatSettings, defaultChatSettings(), snapshot.chatSettings || {});
     hydrateSimpleSetupDraftFromConfig(draft, config);
     draft.hotkey = String(config.hotkey || "Alt+·").trim() || "Alt+·";

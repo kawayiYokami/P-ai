@@ -52,7 +52,7 @@
                     <span class="badge badge-sm badge-primary">{{ t("theme.badge") }}</span>
                     <span v-if="card.builtin === false" class="badge badge-sm badge-ghost">{{ t("theme.custom") }}</span>
                   </div>
-                  <p v-if="card.description" class="mt-1 text-caption text-base-content/60">{{ card.description }}</p>
+                  <p v-if="card.description" class="mt-1 text-xs text-base-content/60">{{ card.description }}</p>
                 </template>
               </template>
               <template v-else>

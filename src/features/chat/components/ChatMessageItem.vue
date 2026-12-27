@@ -32,7 +32,7 @@
         :title="selected ? t('chat.messageItem.cancelSelect') : t('chat.messageItem.selectMessage')"
         @click.stop="emit('toggleMessageSelected', selectionKey)"
       >
-        <span class="text-caption leading-none">✓</span>
+        <span class="text-xs leading-none">✓</span>
       </button>
     </div>
     <ChatBubbleShell
@@ -2094,7 +2094,7 @@ function openAttachmentPath(path: string) {
    只是位置从名字右边挪到了第二行，样式一个值都不改 */
 .pai-status-capsule {
   /* 外壳常驻两态：盒子几何与字体度量都在这里，只有「运行中」挂修饰类。
-     两态共用同一套度量，谁改 --app-text-xs-size 都同比例缩放，不会一边改一边失配。 */
+     两态共用同一套度量，字号都走 --text-xs，不会一边改一边失配。 */
   display: inline-flex;
   align-items: center;
   align-self: center;
@@ -2103,7 +2103,7 @@ function openAttachmentPath(path: string) {
   /* 数字等宽：已思考(N)、用时 N 秒都在变，比例数字每变一次就左右横跳 */
   font-variant-numeric: tabular-nums;
   padding-block: 0.1rem;
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   min-width: 0;
   overflow: hidden;
 }
@@ -2200,7 +2200,7 @@ function openAttachmentPath(path: string) {
   height: 4rem;
   border-radius: 0.5rem;
   opacity: 0.5;
-  font-size: var(--app-text-sm-size);
+  font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -2214,7 +2214,7 @@ function openAttachmentPath(path: string) {
   height: 3rem;
   border-radius: 0.5rem;
   opacity: 0.3;
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   border: 1px dashed currentColor;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2264,7 +2264,7 @@ function openAttachmentPath(path: string) {
   max-height: none !important;
   height: auto !important;
   font-family: inherit;
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
+  font-size: var(--text-sm);
   line-height: inherit;
 }
 
@@ -2323,19 +2323,19 @@ function openAttachmentPath(path: string) {
 }
 
 .assistant-markdown :deep(.pai-markdown-content :where(h1,.heading-node.heading-1)) {
-  font-size: var(--app-text-markdown-heading-1-size);
+  font-size: var(--text-2xl);
 }
 
 .assistant-markdown :deep(.pai-markdown-content :where(h2,.heading-node.heading-2)) {
-  font-size: var(--app-text-markdown-heading-2-size);
+  font-size: var(--text-xl);
 }
 
 .assistant-markdown :deep(.pai-markdown-content :where(h3,.heading-node.heading-3)) {
-  font-size: var(--app-text-markdown-heading-3-size);
+  font-size: var(--text-lg);
 }
 
 .assistant-markdown :deep(.pai-markdown-content :where(h4,.heading-node.heading-4)) {
-  font-size: var(--app-text-markdown-heading-4-size);
+  font-size: var(--text-base);
 }
 
 .assistant-markdown :deep(.pai-markdown-content :where(ul,ol,.list-node)) {
@@ -2370,7 +2370,7 @@ function openAttachmentPath(path: string) {
 /* 正文里的行内代码统一收到 xs 档；标题里不适用——标题本来就要大，
    code 套这个档会被缩成正文尺寸，跟两侧的标题文字断开 */
 .assistant-markdown :deep(.pai-markdown-content :where(:not(pre) > code,.inline-code):not(.code-block-container *):not(.pai-md-heading *)) {
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
 }
 
 /* 标题内跟着标题自己的字号走 */
@@ -2380,7 +2380,7 @@ function openAttachmentPath(path: string) {
 
 .assistant-markdown :deep(.pai-markdown-content :where(table,.table-node)),
 .assistant-markdown :deep(.pai-md-table) {
-  font-size: var(--app-text-sm-size);
+  font-size: var(--text-sm);
   margin: 0 !important;
 }
 
@@ -2600,7 +2600,7 @@ function openAttachmentPath(path: string) {
 }
 
 .pai-assistant-bubble {
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
+  font-size: var(--text-sm);
   transition:
     box-shadow 220ms ease,
     transform 220ms ease,

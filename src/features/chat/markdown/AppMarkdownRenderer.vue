@@ -967,14 +967,14 @@ const MathBlock = defineComponent({
   max-width: 100%;
   overflow-wrap: anywhere;
   white-space: normal;
-  font-size: var(--app-text-sm-size);
+  font-size: var(--text-sm);
   line-height: 1.5;
   font-weight: var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
   font-variation-settings: "wght" var(--pai-md-body-weight-setting, var(--app-font-weight, 400));
 }
 
 .pai-md-chat {
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
+  font-size: var(--text-sm);
 }
 
 .pai-md-renderer > :first-child {
@@ -993,10 +993,10 @@ const MathBlock = defineComponent({
   line-height: 1.45;
 }
 
-h1.pai-md-heading { font-size: var(--app-text-markdown-heading-1-size); }
-h2.pai-md-heading { font-size: var(--app-text-markdown-heading-2-size); }
-h3.pai-md-heading { font-size: var(--app-text-markdown-heading-3-size); }
-h4.pai-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
+h1.pai-md-heading { font-size: var(--text-2xl); }
+h2.pai-md-heading { font-size: var(--text-xl); }
+h3.pai-md-heading { font-size: var(--text-lg); }
+h4.pai-md-heading { font-size: var(--text-base); }
 
 /* ==================== Paragraph ==================== */
 .pai-md-paragraph {
@@ -1007,7 +1007,7 @@ h4.pai-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
 /* ==================== Footnotes ==================== */
 .pai-md-footnote-ref {
   margin-left: 0.08rem;
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   font-weight: var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
   font-variation-settings: "wght" var(--pai-md-strong-weight-setting, var(--app-font-strong-weight, 600));
   line-height: 0;
@@ -1034,7 +1034,7 @@ h4.pai-md-heading { font-size: var(--app-text-markdown-heading-4-size); }
   padding-top: 0.45rem;
   border-top: 1px solid color-mix(in srgb, currentColor 14%, transparent);
   color: color-mix(in srgb, currentColor 76%, transparent);
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.45;
 }
 
@@ -1109,7 +1109,7 @@ ul.pai-md-list {
   border-spacing: 0;
   border: 1px solid color-mix(in srgb, var(--color-base-300) 72%, transparent);
   border-radius: inherit;
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.45;
   overflow: hidden;
   margin: 0;
@@ -1162,7 +1162,7 @@ ul.pai-md-list {
 }
 
 .pai-md-code-lang {
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   color: color-mix(in srgb, currentColor 80%, transparent);
 }
 
@@ -1177,7 +1177,7 @@ ul.pai-md-list {
   border: none;
   background: none;
   padding: 0.1rem 0.35rem;
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   color: color-mix(in srgb, currentColor 80%, transparent);
   cursor: pointer;
   border-radius: 0.25rem;
@@ -1336,7 +1336,7 @@ ul.pai-md-list {
   border: 1px dashed color-mix(in srgb, currentColor 28%, transparent);
   border-radius: 0.5rem;
   color: color-mix(in srgb, currentColor 62%, transparent);
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   line-height: 1.25;
   vertical-align: middle;
   cursor: zoom-in;
@@ -1417,7 +1417,7 @@ ul.pai-md-list {
   padding: 0.5rem 2.2rem 0.5rem 0.65rem;
   background: color-mix(in srgb, currentColor 8%, transparent);
   border-radius: 0.4rem;
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   overflow-x: auto;
 }
 
@@ -1466,7 +1466,7 @@ ul.pai-md-list {
   justify-content: center;
   text-align: center;
   color: color-mix(in srgb, currentColor 55%, transparent);
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
 }
 
 .pai-md-mermaid-error {
@@ -1477,13 +1477,13 @@ ul.pai-md-list {
   padding: 0.5rem 2.2rem 0.5rem 0.65rem;
   background: color-mix(in srgb, currentColor 8%, transparent);
   border-radius: 0.4rem;
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   overflow-x: auto;
 }
 
 .pai-md-mermaid-error-msg {
   margin-top: 0.25rem;
-  font-size: var(--app-text-xs-size);
+  font-size: var(--text-xs);
   color: var(--color-error, #ef4444);
 }
 
@@ -1493,7 +1493,7 @@ ul.pai-md-list {
    这里只定字号来源与行高，别的都不再重复一遍 —— 两套各写一份必然越走越偏，
    历史上它就是因为自挂 line-height: 1.7 而看起来「永远是宽松但又不完全是」。 */
 .pai-md-document {
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
+  font-size: var(--text-sm);
   line-height: 1.75;
 }
 

@@ -468,11 +468,9 @@ function collectCustomPropertyNamesFromSheet(
 }
 
 /**
- * 运行时外观（界面缩放、字体、Markdown 外观）把字号等令牌的实际值写在
- * documentElement 的内联样式上，样式表里只有 var(--app-text-*) 引用、
- * 没有值。导出时必须把这些实际值读出来以 :root 形式内联，否则产物在
- * 别的机器上打开时缩放档位丢失，只剩样式表里的回退值。
- * 导出产物里字号跟随缩放靠这里，不在渲染代码里另写字号数值。
+ * 字体、自定义主题等根级外观值会写在 documentElement 的内联样式上，样式表里的
+ * var(--text-*) 等引用本身不带实际值。导出时必须把运行时计算出的根变量以 :root
+ * 形式内联，否则产物脱离宿主后只剩样式表默认值。
  */
 function collectRootCustomProperties(): RootCustomProperties {
   const inlineStyle = document.documentElement.style;

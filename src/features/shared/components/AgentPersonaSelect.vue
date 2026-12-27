@@ -24,7 +24,7 @@
               <div
                 v-else
                 class="flex items-center justify-center rounded-full bg-primary font-semibold text-primary-content"
-                :class="size === 'sm' ? 'h-5 w-5 text-micro' : 'h-7 w-7 text-xs'"
+                :class="size === 'sm' ? 'h-5 w-5 text-xs' : 'h-7 w-7 text-xs'"
               >
                 {{ agentInitials(selectedOption.agentName) }}
               </div>

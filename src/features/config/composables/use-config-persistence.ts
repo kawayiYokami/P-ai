@@ -26,7 +26,6 @@ import {
   normalizeImageGenerationModelId,
   normalizeImageGenerationProviders,
 } from "../utils/image-generation-config";
-import { applyUiSizeScale, normalizeUiSizeScale } from "../../shell/composables/use-ui-size-appearance";
 
 const DEFAULT_CODEX_ORIGINATOR = "codex-tui";
 
@@ -255,8 +254,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
     options.config.uiLanguage = options.normalizeLocale(cfg.uiLanguage);
     options.config.uiFont = String((cfg as { uiFont?: unknown }).uiFont ?? "");
     options.config.codeFont = String((cfg as { codeFont?: unknown }).codeFont ?? "");
-    options.config.uiSizeScale = normalizeUiSizeScale((cfg as { uiSizeScale?: unknown }).uiSizeScale);
-    applyUiSizeScale(options.config.uiSizeScale);
     options.config.webAccessPort = normalizeWebAccessPort((cfg as { webAccessPort?: unknown }).webAccessPort);
     options.config.webAccessEnabled = (cfg as { webAccessEnabled?: unknown }).webAccessEnabled !== false;
     options.config.webAccessPassword = String((cfg as { webAccessPassword?: unknown }).webAccessPassword || "").trim();
@@ -524,8 +521,6 @@ export function useConfigPersistence(options: UseConfigPersistenceOptions) {
       options.config.uiLanguage = options.normalizeLocale(saved.uiLanguage);
       options.config.uiFont = String((saved as { uiFont?: unknown }).uiFont ?? "");
       options.config.codeFont = String((saved as { codeFont?: unknown }).codeFont ?? "");
-      options.config.uiSizeScale = normalizeUiSizeScale((saved as { uiSizeScale?: unknown }).uiSizeScale);
-      applyUiSizeScale(options.config.uiSizeScale);
       options.config.webAccessPort = normalizeWebAccessPort((saved as { webAccessPort?: unknown }).webAccessPort);
       options.config.webAccessEnabled = (saved as { webAccessEnabled?: unknown }).webAccessEnabled !== false;
       options.config.webAccessPassword = String((saved as { webAccessPassword?: unknown }).webAccessPassword || "").trim();

@@ -43,7 +43,7 @@
           <template v-if="isSelectMode">
             <span
               v-if="occupancyAware && row.node.data.worktreePath && !isSelected(row.node.data.branch.name)"
-              class="shrink-0 rounded-full bg-base-content/10 px-1.5 py-0.5 text-caption opacity-60"
+              class="shrink-0 rounded-full bg-base-content/10 px-1.5 py-0.5 text-xs opacity-60"
               :title="row.node.data.worktreePath"
             >
               {{ t("gitPanel.worktreeOccupied") }}
@@ -53,7 +53,7 @@
           <template v-else>
             <span
               v-if="row.node.data.worktreePath"
-              class="shrink-0 rounded-full bg-base-content/10 px-1.5 py-0.5 text-caption opacity-60"
+              class="shrink-0 rounded-full bg-base-content/10 px-1.5 py-0.5 text-xs opacity-60"
               :title="row.node.data.worktreePath"
             >
               {{ t("gitPanel.worktreeOccupied") }}

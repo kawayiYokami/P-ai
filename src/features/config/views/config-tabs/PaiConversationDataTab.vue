@@ -227,7 +227,7 @@
                           class="size-4"
                           aria-hidden="true"
                         />
-                        <span class="text-caption leading-tight">{{ archiveRemoteImageDraftText(m.id, idx) }}</span>
+                        <span class="text-xs leading-tight">{{ archiveRemoteImageDraftText(m.id, idx) }}</span>
                       </button>
                     </template>
                   </div>
@@ -248,7 +248,7 @@
                           aria-hidden="true"
                         />
                         <span class="min-w-0 truncate">{{ audio.name ? audio.name : t("chat.voice", { index: idx + 1 }) }}</span>
-                        <span class="shrink-0 text-caption text-base-content/45">{{ archiveRemoteAudioDraftText(m.id, idx) }}</span>
+                        <span class="shrink-0 text-xs text-base-content/45">{{ archiveRemoteAudioDraftText(m.id, idx) }}</span>
                       </button>
                       <audio
                         v-else

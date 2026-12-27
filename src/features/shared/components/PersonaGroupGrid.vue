@@ -38,10 +38,10 @@
           <span class="max-w-full truncate text-center text-xs leading-tight">
             {{ option.agentName }}
           </span>
-          <span v-if="option.personaMissing" class="text-caption leading-none text-warning">
+          <span v-if="option.personaMissing" class="text-xs leading-none text-warning">
             {{ t("chat.personaRemoved") }}
           </span>
-          <span v-else-if="option.unavailable" class="text-caption leading-none text-warning">
+          <span v-else-if="option.unavailable" class="text-xs leading-none text-warning">
             {{ t("chat.personaRemoved") }}
           </span>
         </button>

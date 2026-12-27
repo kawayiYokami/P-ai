@@ -21,7 +21,6 @@
       :generated-theme-controls="generatedThemeControls"
       :generated-light-tokens="generatedLightTokens"
       :generated-dark-tokens="generatedDarkTokens"
-      :ui-size-scale="config.uiSizeScale ?? 100"
       :selected-api-config="selectedApiConfig"
       :base-url-reference="baseUrlReference"
       :refreshing-models="refreshingModels"
@@ -72,7 +71,6 @@
       @update:background-voice-screenshot-mode="updateBackgroundVoiceScreenshotMode"
       @patch-conversation-api-settings="patchConversationApiSettings"
       @patch-chat-settings="patchChatSettings"
-      @update:ui-size-scale="updateUiSizeScale"
       @update:github-update-method="updateGithubUpdateMethod"
       @set-theme-mode="setThemeMode"
       @set-theme-source="setThemeSource"
@@ -762,7 +760,6 @@ const props = defineProps<{
   updateBackgroundVoiceScreenshotMode: (value: "desktop" | "focused_window") => void;
   patchConversationApiSettings: (value: import("../../../types/app").ConversationApiSettingsPatch) => void;
   patchChatSettings: (value: import("../../../types/app").ChatSettingsPatch) => void;
-  updateUiSizeScale: (value: number) => void;
   updateGithubUpdateMethod: (value: import("../../../types/app").GithubUpdateMethod) => void;
   setThemeMode: (value: ThemeModeKind) => void;
   setThemeSource: (value: ThemeSourceKind) => void;

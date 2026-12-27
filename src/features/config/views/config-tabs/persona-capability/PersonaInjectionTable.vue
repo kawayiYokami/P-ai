@@ -138,7 +138,7 @@
             >
               <div class="min-w-0 flex-1">
                 <span class="block truncate text-xs font-medium text-base-content">{{ skill.name }}</span>
-                <span v-if="skill.description" class="block truncate text-caption text-base-content/50">
+                <span v-if="skill.description" class="block truncate text-xs text-base-content/50">
                   {{ skill.description }}
                 </span>
               </div>

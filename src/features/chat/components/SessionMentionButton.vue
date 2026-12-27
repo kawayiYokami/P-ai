@@ -36,13 +36,13 @@
                 <div class="indicator shrink-0">
                   <span
                     v-if="entry.selected"
-                    class="indicator-item indicator-top indicator-end inline-flex h-4 w-4 translate-x-1/4 -translate-y-1/4 items-center justify-center rounded-full bg-primary text-caption font-bold text-primary-content"
+                    class="indicator-item indicator-top indicator-end inline-flex h-4 w-4 translate-x-1/4 -translate-y-1/4 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-content"
                   >
                     @
                   </span>
                   <span
                     v-else-if="entry.hasBackgroundTask"
-                    class="indicator-item indicator-bottom indicator-end inline-flex min-w-5 translate-x-1/4 translate-y-1/4 items-center justify-center rounded-full border border-base-300 bg-base-100 px-1 py-0.5 text-caption text-base-content shadow-sm"
+                    class="indicator-item indicator-bottom indicator-end inline-flex min-w-5 translate-x-1/4 translate-y-1/4 items-center justify-center rounded-full border border-base-300 bg-base-100 px-1 py-0.5 text-xs text-base-content shadow-sm"
                   >
                     <AppLoading size="0.75rem" />
                   </span>
@@ -56,7 +56,7 @@
                       />
                       <div
                         v-else
-                        class="flex h-7 w-7 items-center justify-center rounded-full bg-neutral text-caption text-neutral-content"
+                        class="flex h-7 w-7 items-center justify-center rounded-full bg-neutral text-xs text-neutral-content"
                       >
                         {{ avatarInitial(entry.agentName) }}
                       </div>

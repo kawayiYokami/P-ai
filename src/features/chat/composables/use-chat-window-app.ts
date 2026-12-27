@@ -3,7 +3,6 @@ import { useI18n } from "vue-i18n";
 import { emitTransportEvent, invokeTauri } from "../../../services/tauri-api";
 import { useAppCore } from "../../shell/composables/use-app-core";
 import { useAppTheme } from "../../shell/composables/use-app-theme";
-import { normalizeUiSizeScale, useUiSizeAppearance } from "../../shell/composables/use-ui-size-appearance";
 import { useGithubUpdateMethod } from "../../shell/composables/use-github-update-method";
 import { usePipelineStatus } from "../../shell/composables/use-pipeline-status";
 import { applyCodeFont, applyUiFont, normalizeUiFont } from "../../shell/composables/use-ui-font";
@@ -239,7 +238,6 @@ export function useChatWindowApp() {
     status,
     perfDebug: PERF_DEBUG,
   });
-  const { setUiSizeScale, uiSizeScale } = useUiSizeAppearance();
   const { updateGithubUpdateMethod } = useGithubUpdateMethod(config, setStatusError);
 
   // 助理空间路径随配置同步：工作区候选靠它区分「项目」与「不关联项目」那一档。
@@ -1047,7 +1045,6 @@ export function useChatWindowApp() {
     applyTheme,
     restoreThemeFromStorage,
     normalizeLocale,
-    normalizeUiSizeScale,
     updateGithubUpdateMethod,
     applyUiFont,
     applyCodeFont,
@@ -1145,16 +1142,6 @@ export function useChatWindowApp() {
     }
   }
 
-  function updateUiSizeScale(value: unknown) {
-    config.uiSizeScale = setUiSizeScale(value);
-  }
-
-  watch(uiSizeScale, (scale) => {
-    if (config.uiSizeScale !== scale) {
-      config.uiSizeScale = scale;
-    }
-  });
-
   // 录音/转写状态只走窗口级 toast（原 ChatView 输入区 infobar 已移除）
   const statusToastText = computed(() => {
     if (chatMedia.transcribing.value) return tr("chat.transcribing");
@@ -1239,7 +1226,6 @@ export function useChatWindowApp() {
     lastSavedConfigJson,
     setStatus,
     localeOptions,
-    updateUiSizeScale,
     updateGithubUpdateMethod,
     toolReviewRefreshTick,
     currentChatTodos,

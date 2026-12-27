@@ -10,14 +10,14 @@
           <span class="shrink-0 text-xs font-medium text-base-content/80">{{ phaseLabel(item.stage) }}</span>
           <span v-if="titleInlineSummary(item)" class="min-w-0 flex-1 truncate text-xs text-base-content/55">{{ titleInlineSummary(item) }}</span>
           <span v-else class="flex-1"></span>
-          <span class="shrink-0 text-caption tabular-nums text-base-content/45">+{{ formatElapsedShort(item.elapsedMs) }}</span>
+          <span class="shrink-0 text-xs tabular-nums text-base-content/45">+{{ formatElapsedShort(item.elapsedMs) }}</span>
           <AppIcon name="chevron-right" class="size-4 shrink-0 text-base-content/45 transition-transform duration-200" :class="isCollapsed(itemKey(item, index)) ? '' : 'rotate-90'" />
         </button>
         <Transition :css="false" @enter="animateCollapseEnter" @leave="animateCollapseLeave" @enter-cancelled="cleanupCollapseAnimation" @leave-cancelled="cleanupCollapseAnimation">
           <div v-if="!isCollapsed(itemKey(item, index))" class="mt-2 min-w-0 w-full space-y-1.5 border-t border-base-300 pt-2">
             <div v-if="eventSummaryLine(item)" class="whitespace-normal break-words text-xs leading-5 text-base-content/55">{{ eventSummaryLine(item) }}</div>
             <div v-if="eventBodyText(item)" class="whitespace-pre-wrap break-words break-all text-xs leading-5 text-base-content/70">{{ eventBodyText(item) }}</div>
-            <div v-if="eventErrorText(item)" class="whitespace-pre-wrap break-words break-all text-caption leading-4 text-error/80">{{ eventErrorText(item) }}</div>
+            <div v-if="eventErrorText(item)" class="whitespace-pre-wrap break-words break-all text-xs leading-4 text-error/80">{{ eventErrorText(item) }}</div>
             <div v-if="!eventSummaryLine(item) && !eventBodyText(item) && !eventErrorText(item)" class="text-xs text-base-content/45">—</div>
           </div>
         </Transition>

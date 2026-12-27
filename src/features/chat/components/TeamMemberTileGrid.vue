@@ -49,7 +49,7 @@
             />
             <div
               v-else-if="memberInitials(member)"
-              class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/80 text-micro font-semibold text-primary-content"
+              class="flex h-5 w-5 items-center justify-center rounded-full bg-primary/80 text-xs font-semibold text-primary-content"
             >
               {{ memberInitials(member) }}
             </div>

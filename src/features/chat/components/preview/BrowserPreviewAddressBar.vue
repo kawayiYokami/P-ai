@@ -60,7 +60,7 @@
     :value="url"
     type="text"
     readonly
-    class="input h-8 min-w-0 flex-1 rounded-lg border-0 bg-base-200 px-2 font-mono text-caption transition-colors focus:bg-base-300"
+    class="input h-8 min-w-0 flex-1 rounded-lg border-0 bg-base-200 px-2 font-mono text-xs transition-colors focus:bg-base-300"
     :class="statusClass"
     :placeholder="t('chat.browserPreview.addressPlaceholder')"
     :aria-label="t('chat.browserPreview.addressLabel')"

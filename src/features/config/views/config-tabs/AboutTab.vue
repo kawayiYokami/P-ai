@@ -208,7 +208,7 @@ defineExpose({
 .config-changelog-markdown:deep(.pai-markdown-content) {
   color: inherit;
   line-height: 1.75;
-  font-size: var(--app-text-base-size);
+  font-size: var(--text-base);
 }
 
 .config-changelog-markdown:deep(.pai-markdown-content :where(p,ul,ol,blockquote,pre,table,figure,.paragraph-node,.list-node,.blockquote,.table-node-wrapper,.code-block-container,._mermaid,.vmr-container)) {

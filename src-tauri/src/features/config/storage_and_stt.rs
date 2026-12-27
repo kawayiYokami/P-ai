@@ -877,7 +877,6 @@ fn normalize_app_config(config: &mut AppConfig) {
     // 字体选择：ui_font(auto=系统字体栈) 与 code_font(auto=内置等宽字体) 持久化保存，缺失时取默认。
     config.ui_font = normalize_ui_font(&config.ui_font);
     config.code_font = normalize_ui_font(&config.code_font);
-    config.ui_size_scale = normalize_ui_size_scale(config.ui_size_scale);
     config.web_access_port = normalize_web_access_port(config.web_access_port);
     config.web_access_password = normalize_web_access_password(&config.web_access_password);
     config.github_update_method = normalize_github_update_method(&config.github_update_method);

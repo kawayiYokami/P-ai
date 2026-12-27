@@ -13,7 +13,7 @@
     @keydown.enter.prevent="handleCardTap"
   >
     <!-- 顶行：自身编号 + 右上角关联父议题跳转胶囊 -->
-    <div class="flex min-h-5 items-center justify-between gap-1.5 text-caption">
+    <div class="flex min-h-5 items-center justify-between gap-1.5 text-xs">
       <span class="font-mono text-xs font-medium tabular-nums text-base-content/50">
         #{{ issue.number }}
       </span>
@@ -55,7 +55,7 @@
     <!-- 备注是写给人格/工具看的信息（例如「用户在看板上确认通过」），不进界面 -->
 
     <!-- 底行：执行人 + 计划图标 / 审核通过按钮 -->
-    <div class="flex min-h-5 items-center justify-between gap-1.5 pt-0.5 text-caption">
+    <div class="flex min-h-5 items-center justify-between gap-1.5 pt-0.5 text-xs">
       <div class="flex min-w-0 items-center gap-1.5">
         <!-- 引用入口固定在卡片左下角，两种形态一致：点击把编号挂进输入框 -->
         <button
@@ -68,7 +68,7 @@
         </button>
         <div class="avatar size-4 shrink-0">
           <div
-            class="flex size-4 items-center justify-center overflow-hidden rounded-full font-bold text-micro text-white"
+            class="flex size-4 items-center justify-center overflow-hidden rounded-full font-bold text-xs text-white"
             :style="avatarContainerStyle"
           >
             <img
@@ -81,7 +81,7 @@
           </div>
         </div>
         <span
-          class="max-w-[100px] truncate text-caption text-base-content/75"
+          class="max-w-[100px] truncate text-xs text-base-content/75"
           :title="assigneeName"
         >
           {{ assigneeName }}
@@ -102,7 +102,7 @@
         <button
           v-if="issue.status === 'in_review'"
           type="button"
-          class="btn btn-warning btn-xs h-5 min-h-5 gap-1 px-1.5 text-caption font-medium"
+          class="btn btn-warning btn-xs h-5 min-h-5 gap-1 px-1.5 text-xs font-medium"
           :disabled="approvingNumber === issue.number"
           :title="t('chat.kanban.approveHint')"
           @click.stop="emit('approve', issue.number)"

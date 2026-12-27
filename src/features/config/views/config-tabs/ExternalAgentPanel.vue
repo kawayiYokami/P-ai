@@ -2,7 +2,7 @@
   <div class="flex flex-col gap-4">
     <!-- 扫描摘要 + 重新扫描：本页唯一的操作入口 -->
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="text-caption text-base-content/60">
+      <span class="text-xs text-base-content/60">
         {{ summaryText }}
       </span>
       <button
@@ -38,7 +38,7 @@
       <div class="flex flex-col items-center justify-center gap-2 text-center">
         <AppIcon name="square-terminal" class="h-10 w-10 text-base-content/45" />
         <h3 class="text-sm font-medium opacity-70">{{ t("config.persona.external.empty") }}</h3>
-        <p class="text-caption opacity-50">{{ t("config.persona.external.emptyHint") }}</p>
+        <p class="text-xs opacity-50">{{ t("config.persona.external.emptyHint") }}</p>
       </div>
     </div>
 

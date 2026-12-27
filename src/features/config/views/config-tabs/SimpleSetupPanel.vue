@@ -64,7 +64,7 @@
                 <span class="text-xs font-medium opacity-70">{{ t("quickSetup.fields.summonHotkey") }}</span>
                 <button
                   v-if="draft.hotkey !== 'Alt+·'"
-                  class="text-caption text-base-content/60 hover:text-primary transition-colors"
+                  class="text-xs text-base-content/60 hover:text-primary transition-colors"
                   type="button"
                   @click="resetHotkeyDefault('summon')"
                 >
@@ -88,7 +88,7 @@
                 <span class="text-xs font-medium opacity-70">{{ t("quickSetup.fields.recordHotkey") }}</span>
                 <button
                   v-if="draft.recordHotkey !== 'CapsLock'"
-                  class="text-caption text-base-content/60 hover:text-primary transition-colors"
+                  class="text-xs text-base-content/60 hover:text-primary transition-colors"
                   type="button"
                   @click="resetHotkeyDefault('record')"
                 >

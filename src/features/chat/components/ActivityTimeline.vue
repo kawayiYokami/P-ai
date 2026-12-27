@@ -989,7 +989,7 @@ function toolDetailParts(item: ChatActivityItem): ToolDetailParts {
    折叠块里原来是 8 处 text-xs（写死 0.75rem），用户把消息字号调大时整块不跟。
    现在整块跟正文用同一个字号，块内所有文字继承它，不再各处单独写档位。 */
 .pai-activity-timeline {
-  font-size: var(--app-chat-message-text-size, 0.875rem);
+  font-size: var(--text-sm);
 }
 
 /* ===== 条目配色：一张表，两套皮肤 =====

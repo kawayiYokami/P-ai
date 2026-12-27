@@ -629,7 +629,7 @@ defineExpose({ measure });
   border-radius: 2px;
   background: var(--color-primary);
   color: var(--color-primary-content);
-  font-size: var(--app-text-caption-size);
+  font-size: var(--text-xs);
   line-height: 16px;
   white-space: nowrap;
   overflow: hidden;

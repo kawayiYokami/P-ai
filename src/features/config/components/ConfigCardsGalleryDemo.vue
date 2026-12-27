@@ -21,7 +21,7 @@
             :full-width="false"
             size="xs"
           />
-          <span class="font-mono text-caption opacity-50">{{ currentWidthStyle ? currentWidthStyle : '自适应' }}</span>
+          <span class="font-mono text-xs opacity-50">{{ currentWidthStyle ? currentWidthStyle : '自适应' }}</span>
         </div>
 
         <div class="flex items-center gap-1.5">
@@ -50,7 +50,7 @@
             <h4 class="text-sm font-bold text-base-content">供应商与模型 (API Providers)</h4>
             <span class="badge badge-sm badge-neutral">{{ mockProviders.length }}</span>
           </div>
-          <span class="text-caption opacity-50 font-mono">.config-grid-auto-md (min: 20rem)</span>
+          <span class="text-xs opacity-50 font-mono">.config-grid-auto-md (min: 20rem)</span>
         </div>
 
         <div class="config-grid-auto-md">
@@ -70,7 +70,7 @@
                 <span v-if="provider.isDefault" class="badge badge-primary badge-xs shrink-0">默认</span>
                 <span v-if="provider.isDirty" class="badge badge-warning badge-xs shrink-0">未保存</span>
               </div>
-              <div class="font-mono text-caption opacity-50 truncate mt-1">
+              <div class="font-mono text-xs opacity-50 truncate mt-1">
                 {{ formatEndpointDisplay(provider.baseUrl) }}
               </div>
             </div>
@@ -92,7 +92,7 @@
             <h4 class="text-sm font-bold text-base-content">技能库 (Skills)</h4>
             <span class="badge badge-sm badge-neutral">{{ mockSkills.length }}</span>
           </div>
-          <span class="text-caption opacity-50 font-mono">.config-grid-auto-sm (min: 18rem)</span>
+          <span class="text-xs opacity-50 font-mono">.config-grid-auto-sm (min: 18rem)</span>
         </div>
 
         <div class="config-grid-auto-sm">
@@ -117,7 +117,7 @@
             </p>
 
             <!-- 底栏：正文内容规模 + 进入箭头 -->
-            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption opacity-70">
+            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs opacity-70">
               <span class="font-mono text-xs">{{ item.contentWords }} 字正文</span>
               <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
@@ -133,7 +133,7 @@
             <h4 class="text-sm font-bold text-base-content">连接器 (MCP Connectors)</h4>
             <span class="badge badge-sm badge-neutral">{{ mockMcpServers.length }}</span>
           </div>
-          <span class="text-caption opacity-50 font-mono">.config-grid-auto-md (min: 20rem)</span>
+          <span class="text-xs opacity-50 font-mono">.config-grid-auto-md (min: 20rem)</span>
         </div>
 
         <div class="config-grid-auto-md">
@@ -154,7 +154,7 @@
                   </span>
                   <span v-if="server.isDirty" class="badge badge-warning badge-xs shrink-0">未保存</span>
                 </div>
-                <div v-if="server.command" class="font-mono text-caption opacity-50 truncate mt-0.5">
+                <div v-if="server.command" class="font-mono text-xs opacity-50 truncate mt-0.5">
                   {{ server.command }}
                 </div>
               </div>
@@ -168,12 +168,12 @@
             </div>
 
             <!-- 多成员聚合提示（仅当存在多个子服务时展示） -->
-            <div v-if="server.members" class="text-caption opacity-60 truncate font-mono">
+            <div v-if="server.members" class="text-xs opacity-60 truncate font-mono">
               {{ server.members }}
             </div>
 
             <!-- 底栏：启用时显示状态与工具数；未启用时左侧留空，右上角 Toggle 已经自明 -->
-            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption">
+            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs">
               <div class="flex items-center gap-1.5 min-h-[1.5rem]">
                 <template v-if="server.enabled">
                   <span class="badge badge-sm" :class="server.statusClass">
@@ -185,7 +185,7 @@
                 </template>
               </div>
               <div class="flex items-center gap-1.5 opacity-70">
-                <span v-if="server.transport && server.transport !== 'mcp'" class="font-mono text-caption opacity-60">
+                <span v-if="server.transport && server.transport !== 'mcp'" class="font-mono text-xs opacity-60">
                   {{ server.transport }}
                 </span>
                 <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
@@ -203,7 +203,7 @@
             <h4 class="text-sm font-bold text-base-content">人格成员 (Personas)</h4>
             <span class="badge badge-sm badge-neutral">{{ mockPersonas.length }}</span>
           </div>
-          <span class="text-caption opacity-50 font-mono">.config-grid-auto-md (min: 20rem)</span>
+          <span class="text-xs opacity-50 font-mono">.config-grid-auto-md (min: 20rem)</span>
         </div>
 
         <div class="config-grid-auto-md">
@@ -236,7 +236,7 @@
                   <div class="mt-1 flex flex-wrap items-center gap-1">
                     <span
                       v-if="persona.isDefault"
-                      class="badge badge-primary badge-outline badge-xs text-caption"
+                      class="badge badge-primary badge-outline badge-xs text-xs"
                     >
                       默认助理
                     </span>
@@ -262,12 +262,12 @@
             </p>
 
             <!-- 底栏：特性标签 + 进入指示（无多余“详情”文字） -->
-            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption opacity-70">
+            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs opacity-70">
               <div class="flex items-center gap-1.5">
-                <span v-if="persona.privateMemory" class="badge badge-sm badge-accent badge-outline text-caption">
+                <span v-if="persona.privateMemory" class="badge badge-sm badge-accent badge-outline text-xs">
                   私有记忆
                 </span>
-                <span v-if="persona.recallMode" class="badge badge-sm badge-ghost text-caption">
+                <span v-if="persona.recallMode" class="badge badge-sm badge-ghost text-xs">
                   {{ persona.recallMode }}
                 </span>
               </div>
@@ -285,7 +285,7 @@
             <h4 class="text-sm font-bold text-base-content">外部接入与联系人 (Remote IM)</h4>
             <span class="badge badge-sm badge-neutral">{{ mockChannels.length }}</span>
           </div>
-          <span class="text-caption opacity-50 font-mono">.config-grid-auto-sm (min: 18rem)</span>
+          <span class="text-xs opacity-50 font-mono">.config-grid-auto-sm (min: 18rem)</span>
         </div>
 
         <div class="config-grid-auto-sm">
@@ -306,7 +306,7 @@
                   <div class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
                     {{ ch.name }}
                   </div>
-                  <div class="text-caption opacity-50 truncate mt-0.5">
+                  <div class="text-xs opacity-50 truncate mt-0.5">
                     {{ ch.platformLabel }}
                   </div>
                 </div>
@@ -322,7 +322,7 @@
             </div>
 
             <!-- 底栏：在线状态 + 联系人计数 + 进入箭头 -->
-            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-caption">
+            <div class="flex items-center justify-between border-t border-base-300 pt-2.5 text-xs">
               <div class="flex items-center gap-1.5">
                 <span class="size-2 rounded-full shrink-0" :class="ch.statusDot"></span>
                 <span class="opacity-70">{{ ch.statusText }}</span>

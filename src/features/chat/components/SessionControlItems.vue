@@ -33,7 +33,7 @@
           >
             <span
               v-if="workspaceWorkMode === 'worktree'"
-              class="absolute -right-1 -top-1.5 shrink-0 rounded-full border border-primary/30 bg-primary/15 px-1.5 py-0.5 text-caption font-medium leading-none text-primary backdrop-blur-md"
+              class="absolute -right-1 -top-1.5 shrink-0 rounded-full border border-primary/30 bg-primary/15 px-1.5 py-0.5 text-xs font-medium leading-none text-primary backdrop-blur-md"
             >
               {{ t("chat.workspaceStatusModeWorktree") }}
             </span>

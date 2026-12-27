@@ -23,7 +23,7 @@
         </button>
         <ul
           tabindex="0"
-          class="dropdown-content menu z-50 w-72 max-h-[calc(100vh-8rem)] overflow-y-auto rounded-box border border-base-300 bg-base-100 p-2 text-sm shadow-xl"
+          class="dropdown-content menu z-50 w-sm max-h-[calc(100vh-8rem)] overflow-y-auto rounded-box border border-base-300 bg-base-100 p-2 text-sm shadow-xl"
           :class="menuPlacement === 'top' ? 'mb-3' : 'mt-3'"
         >
           <li v-if="showTimerCreateMenuItem">
@@ -154,14 +154,14 @@
               </li>
               <li>
                 <div class="flex flex-col items-stretch gap-1.5 px-2 py-1.5">
-                  <span class="text-xs font-medium text-base-content/80">{{ t("appearance.chatBubbleFontSize") }}</span>
+                  <span class="text-xs font-medium text-base-content/80">{{ t("appearance.webviewZoom") }}</span>
                   <PaiSegmentedControl
-                    :model-value="uiSizeScale"
-                    :options="uiSizeScaleOptions"
+                    :model-value="webviewZoomPercent"
+                    :options="webviewZoomOptions"
                     size="xs"
                     :full-width="true"
                     class="w-full"
-                    @change="setUiSizeScale"
+                    @change="setWebviewZoomPercent"
                   />
                 </div>
               </li>
@@ -261,13 +261,13 @@
                 <div class="indicator shrink-0">
                   <span
                     v-if="entry.selected"
-                    class="indicator-item indicator-top indicator-end inline-flex h-4 w-4 translate-x-1/4 -translate-y-1/4 items-center justify-center rounded-full bg-primary text-micro font-bold text-primary-content"
+                    class="indicator-item indicator-top indicator-end inline-flex h-4 w-4 translate-x-1/4 -translate-y-1/4 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-content"
                   >
                     @
                   </span>
                   <span
                     v-else-if="entry.hasBackgroundTask"
-                    class="indicator-item indicator-bottom indicator-end inline-flex min-w-5 translate-x-1/4 translate-y-1/4 items-center justify-center rounded-full border border-base-300 bg-base-100 px-1 py-0.5 text-micro text-base-content shadow-sm"
+                    class="indicator-item indicator-bottom indicator-end inline-flex min-w-5 translate-x-1/4 translate-y-1/4 items-center justify-center rounded-full border border-base-300 bg-base-100 px-1 py-0.5 text-xs text-base-content shadow-sm"
                   >
                     <AppLoading size="0.75rem" />
                   </span>
@@ -282,7 +282,7 @@
                       />
                       <div
                         v-else
-                        class="w-7 h-7 rounded-full flex items-center justify-center text-caption"
+                        class="w-7 h-7 rounded-full flex items-center justify-center text-xs"
                         :class="frontSpeakingMuted(entry)
                           ? 'bg-base-300 text-base-content/70'
                           : 'bg-neutral text-neutral-content'"
@@ -337,7 +337,7 @@
                     :alt="entry.agentName"
                     class="w-7 h-7 rounded-full object-cover"
                   />
-                  <div v-else class="bg-neutral text-neutral-content w-7 h-7 rounded-full flex items-center justify-center text-caption">
+                  <div v-else class="bg-neutral text-neutral-content w-7 h-7 rounded-full flex items-center justify-center text-xs">
                     {{ avatarInitial(entry.agentName) }}
                   </div>
                 </div>
@@ -367,13 +367,10 @@ import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { useChatComposerAppearance } from "../../shell/composables/use-chat-composer-appearance";
 import { useChatMessageAppearance, type ChatMarkdownLayout } from "../../shell/composables/use-chat-message-appearance";
 import {
-  UI_SIZE_PRESET_COMPACT,
-  UI_SIZE_PRESET_DEFAULT,
-  UI_SIZE_PRESET_LARGE,
-  UI_SIZE_PRESET_XLARGE,
-  useUiSizeAppearance,
-  type UiSizeScale,
-} from "../../shell/composables/use-ui-size-appearance";
+  WEBVIEW_ZOOM_PERCENT_OPTIONS,
+  useWebviewZoom,
+  type WebviewZoomPercent,
+} from "../../shell/composables/use-webview-zoom";
 import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
 import SessionControlPanel from "./SessionControlPanel.vue";
 import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
@@ -449,13 +446,10 @@ const {
   setChatMarkdownLayout,
 } = useChatMessageAppearance();
 /** 「字体大小」就是全局字体大小设置的第二个入口，改这里等于改设置页那一项。 */
-const { uiSizeScale, setUiSizeScale } = useUiSizeAppearance();
-const uiSizeScaleOptions = computed<Array<{ value: UiSizeScale; label: string }>>(() => [
-  { value: UI_SIZE_PRESET_COMPACT, label: t("appearance.uiSizeCompact") },
-  { value: UI_SIZE_PRESET_DEFAULT, label: t("appearance.uiSizeDefault") },
-  { value: UI_SIZE_PRESET_LARGE, label: t("appearance.uiSizeLarge") },
-  { value: UI_SIZE_PRESET_XLARGE, label: t("appearance.uiSizeXLarge") },
-]);
+const { webviewZoomPercent, setWebviewZoomPercent } = useWebviewZoom();
+const webviewZoomOptions = computed<Array<{ value: WebviewZoomPercent; label: string }>>(() =>
+  WEBVIEW_ZOOM_PERCENT_OPTIONS.map((percent) => ({ value: percent, label: `${percent}%` })),
+);
 const markdownLayoutOptions = computed<Array<{ value: ChatMarkdownLayout; label: string }>>(() => [
   { value: "compact", label: t("appearance.markdownLayoutCompact") },
   { value: "comfortable", label: t("appearance.markdownLayoutComfortable") },

@@ -25,7 +25,7 @@
       <div>
         <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-base-content/70">
           <span>会话风格 (variant="default")</span>
-          <span class="text-micro text-base-content/50">当前激活：{{ activeKey }}</span>
+          <span class="text-xs text-base-content/50">当前激活：{{ activeKey }}</span>
         </div>
         <div
           class="overflow-hidden rounded-box border border-base-300 bg-base-200"
@@ -45,7 +45,7 @@
       <div>
         <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-base-content/70">
           <span>会话风格 + 右面板导航条 (leading 插槽)</span>
-          <span class="text-micro text-base-content/50">后退 / 前进 / 回预览，三颗一组贴在标签左边</span>
+          <span class="text-xs text-base-content/50">后退 / 前进 / 回预览，三颗一组贴在标签左边</span>
         </div>
         <div
           class="overflow-hidden rounded-box border border-base-300 bg-base-200"
@@ -73,7 +73,7 @@
       <div>
         <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-base-content/70">
           <span>文件风格 (variant="file")</span>
-          <span class="text-micro text-base-content/50">当前激活：{{ fileActiveKey }}</span>
+          <span class="text-xs text-base-content/50">当前激活：{{ fileActiveKey }}</span>
         </div>
         <div
           class="overflow-hidden rounded-box border border-base-300 bg-base-200"
@@ -94,7 +94,7 @@
       <div>
         <div class="mb-1.5 flex items-center justify-between text-xs font-medium text-base-content/70">
           <span>队员列表弹层（ChatWorkspaceToolbar 真件，15 名队员）</span>
-          <span class="text-micro text-base-content/50">点工具栏右上的队员入口，面板 16rem 高内部滚动</span>
+          <span class="text-xs text-base-content/50">点工具栏右上的队员入口，面板 16rem 高内部滚动</span>
         </div>
         <div class="w-full" :style="{ width: 'min(618px, 100%)' }">
           <ChatWorkspaceToolbar

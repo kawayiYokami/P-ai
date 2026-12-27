@@ -1,13 +1,13 @@
 <template>
   <div class="flex flex-col gap-1.5" data-external-model-row>
     <!-- 加载态只管这一行，不挡开关 -->
-    <div v-if="loading" class="flex items-center gap-1.5 text-caption text-base-content/50">
+    <div v-if="loading" class="flex items-center gap-1.5 text-xs text-base-content/50">
       <span class="loading loading-spinner loading-xs"></span>
       <span>{{ t("config.persona.external.modelLoading") }}</span>
     </div>
 
     <!-- 读取失败：跟「不支持」区分开，给重试入口 -->
-    <div v-else-if="error" class="flex items-center gap-2 text-caption text-error">
+    <div v-else-if="error" class="flex items-center gap-2 text-xs text-error">
       <span class="min-w-0 break-words">{{ t("config.persona.external.modelLoadFailed", { message: error }) }}</span>
       <button class="btn btn-ghost btn-xs shrink-0" type="button" @click="emit('retry')">
         {{ t("config.persona.external.retry") }}
@@ -18,7 +18,7 @@
          用户会以为「以后能选」，其实这个外部智能体根本没有模型这个概念 -->
     <div v-else-if="discovery && !discovery.supported" class="flex items-center gap-2">
       <span class="shrink-0 text-xs text-base-content/60">{{ t("config.persona.external.model") }}</span>
-      <span class="min-w-0 flex-1 text-caption text-base-content/50">{{ t("config.persona.external.modelUnsupportedHint") }}</span>
+      <span class="min-w-0 flex-1 text-xs text-base-content/50">{{ t("config.persona.external.modelUnsupportedHint") }}</span>
       <!-- 「不支持」是本地探测的结论，外部智能体升级后可能变：留一个强制重查的出口，别让它卡到重启应用 -->
       <button
         class="btn btn-ghost btn-xs shrink-0"

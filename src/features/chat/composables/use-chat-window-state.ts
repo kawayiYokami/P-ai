@@ -27,7 +27,6 @@ export function useChatWindowState(options: UseChatWindowStateOptions) {
     uiLanguage: "zh-CN",
     uiFont: "auto",
     codeFont: "auto",
-    uiSizeScale: 100,
     webAccessPort: 8429,
     webAccessEnabled: true,
     webAccessPassword: "",

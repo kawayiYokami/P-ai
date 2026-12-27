@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const messageTextSize = "font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));";
+const messageTextSize = "font-size: var(--text-sm);";
 
 function source(relativePath: string): string {
   return readFileSync(resolve(process.cwd(), relativePath), "utf8");
@@ -17,7 +17,7 @@ function expectRuleUsesMessageTextSize(relativePath: string, selector: string) {
 }
 
 describe("聊天消息字号边界", () => {
-  it("用户、助手和所有 Markdown 路径只使用统一消息字号变量", () => {
+  it("用户、助手和所有 Markdown 路径只使用原生 text-sm 字号", () => {
     expectRuleUsesMessageTextSize(
       "src/features/chat/components/ChatBubbleShell.vue",
       ".pai-chat-bubble-surface",

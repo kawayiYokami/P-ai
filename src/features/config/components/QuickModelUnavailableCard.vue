@@ -10,7 +10,7 @@
       <p class="mt-2 text-sm text-base-content/70">{{ reasonText }}</p>
 
       <div class="mt-4">
-        <div class="mb-1 text-caption text-base-content/60">{{ t("quickModelUnavailable.pickLabel") }}</div>
+        <div class="mb-1 text-xs text-base-content/60">{{ t("quickModelUnavailable.pickLabel") }}</div>
         <ApiConfigPicker
           class="w-full"
           :model-value="modelValue"
@@ -20,7 +20,7 @@
         />
       </div>
 
-      <p class="mt-3 text-caption text-base-content/60">{{ t("quickModelUnavailable.disableHint") }}</p>
+      <p class="mt-3 text-xs text-base-content/60">{{ t("quickModelUnavailable.disableHint") }}</p>
 
       <div class="modal-action">
         <button type="button" class="btn btn-md btn-ghost" @click="emit('close')">

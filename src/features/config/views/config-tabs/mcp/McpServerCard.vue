@@ -61,7 +61,7 @@
             <AppIcon name="key-round" class="h-4 w-4 text-warning shrink-0" />
             <div class="flex flex-col">
               <span class="text-xs font-medium">OAuth 2.1</span>
-              <span class="text-caption opacity-70">
+              <span class="text-xs opacity-70">
                 {{ oauthStatus?.message || (draft.hasOauthToken ? t('config.mcp.oauthAuthorized') : t('config.mcp.statusAuthRequired')) }}
               </span>
             </div>

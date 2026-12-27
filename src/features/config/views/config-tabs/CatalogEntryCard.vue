@@ -70,7 +70,7 @@ function formatInstalls(value: number): string {
         </div>
         <div
           v-if="props.entry.author"
-          class="mt-0.5 truncate text-caption text-base-content/50"
+          class="mt-0.5 truncate text-xs text-base-content/50"
           :title="props.entry.author"
         >
           {{ props.entry.author }}
@@ -86,14 +86,14 @@ function formatInstalls(value: number): string {
     </p>
 
     <div class="mt-auto flex items-center justify-between gap-2" @click.stop>
-      <span v-if="formatInstalls(props.entry.popularity)" class="flex items-center gap-1 text-caption text-base-content/50">
+      <span v-if="formatInstalls(props.entry.popularity)" class="flex items-center gap-1 text-xs text-base-content/50">
         <AppIcon name="arrow-down" class="h-3 w-3" />
         <span>{{ formatInstalls(props.entry.popularity) }}</span>
       </span>
       <span v-else></span>
       <div class="flex items-center gap-2">
         <template v-if="props.entry.installed">
-          <span class="text-caption opacity-60">
+          <span class="text-xs opacity-60">
             {{ props.entry.enabled ? t("config.catalog.enabled") : t("config.catalog.disabled") }}
           </span>
           <input
@@ -106,7 +106,7 @@ function formatInstalls(value: number): string {
         </template>
         <button
           v-else
-          class="btn btn-md border-base-content/25 bg-transparent text-caption font-normal text-base-content/80 hover:border-base-content/40 hover:bg-base-200"
+          class="btn btn-md border-base-content/25 bg-transparent text-xs font-normal text-base-content/80 hover:border-base-content/40 hover:bg-base-200"
           :class="props.entry.installReady ? '' : 'opacity-50'"
           type="button"
           :disabled="!props.entry.installReady || props.installBusy"

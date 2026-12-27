@@ -193,7 +193,7 @@ const columns = computed<DemoColumn[]>(() => [
    选择器形状与 ChatMessageItem 保持一致（不额外加外层类），否则层叠顺序会和真实聊天不一样。 */
 .assistant-markdown {
   --pai-chat-rich-block-bg: var(--color-base-100);
-  font-size: var(--app-chat-message-text-size, var(--app-text-sm-size));
+  font-size: var(--text-sm);
 }
 
 .assistant-markdown :deep(.pai-md-code-block) {

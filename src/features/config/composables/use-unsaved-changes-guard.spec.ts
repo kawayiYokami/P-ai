@@ -157,7 +157,7 @@ describe("useUnsavedChangesGuard", () => {
       isDirty: () => true,
       describeDirty: () => [
         { path: "apiProviders[p1].apiKeys", before: "***", after: "***" },
-        { path: "uiSizeScale", before: "1", after: "1.1" },
+        { path: "webAccessPort", before: "8429", after: "8500" },
       ],
     });
 
@@ -165,7 +165,7 @@ describe("useUnsavedChangesGuard", () => {
 
     expect(guard.dialogOptions.value.dirtyDetails).toEqual([
       { path: "apiProviders[p1].apiKeys", before: "***", after: "***" },
-      { path: "uiSizeScale", before: "1", after: "1.1" },
+      { path: "webAccessPort", before: "8429", after: "8500" },
     ]);
 
     guard.handleCancel();

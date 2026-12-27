@@ -163,7 +163,7 @@
               @click="toggle"
             >
               <AppIcon name="git-fork" class="h-4 w-4 shrink-0 text-base-content/45" />
-              <span class="shrink-0 text-caption font-medium text-base-content/45 select-none">
+              <span class="shrink-0 text-xs font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceWorktreeLabel") }}
               </span>
               <span class="max-w-[100px] truncate text-xs font-medium text-base-content max-[640px]:max-w-none max-[640px]:min-w-0 max-[640px]:flex-1 max-[640px]:text-left" :class="displayWorktreeName ? '' : 'text-base-content/45'">
@@ -234,7 +234,7 @@
               @click="toggle"
             >
               <AppIcon name="git-branch" class="h-4 w-4 shrink-0 text-base-content/45" />
-              <span class="shrink-0 text-caption font-medium text-base-content/45 select-none">
+              <span class="shrink-0 text-xs font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceBranchLabel") }}
               </span>
               <span class="min-w-0 flex-1 max-w-[120px] truncate text-xs font-medium max-[640px]:max-w-none" :class="displayBranchName ? (isCurrentHeadDetached ? 'text-warning font-semibold' : 'text-base-content') : 'text-base-content/45'">
@@ -273,12 +273,12 @@
                     </span>
                     <span
                       v-if="row.node.data.disabled"
-                      class="shrink-0 text-caption opacity-50"
+                      class="shrink-0 text-xs opacity-50"
                       :title="row.node.data.worktreePath"
                     >
                       {{ t("chat.branchOccupied") }}
                     </span>
-                    <span v-else-if="row.node.data.timeText" class="shrink-0 text-caption opacity-50">
+                    <span v-else-if="row.node.data.timeText" class="shrink-0 text-xs opacity-50">
                       {{ row.node.data.timeText }}
                     </span>
                     <AppIcon name="check" v-if="row.node.data.isSelected" class="h-3 w-3 shrink-0 text-primary" />
@@ -354,13 +354,13 @@
       </div>
     </div>
 
-    <div v-if="gitCheckMessage" class="w-full text-center text-caption leading-tight text-error">
+    <div v-if="gitCheckMessage" class="w-full text-center text-xs leading-tight text-error">
       {{ gitCheckMessage }}
     </div>
-    <div v-else-if="checkoutError" class="w-full text-center text-caption leading-tight text-error">
+    <div v-else-if="checkoutError" class="w-full text-center text-xs leading-tight text-error">
       {{ checkoutError }}
     </div>
-    <div v-else-if="branchSwitchLocked" class="w-full text-center text-caption leading-tight text-warning">
+    <div v-else-if="branchSwitchLocked" class="w-full text-center text-xs leading-tight text-warning">
       {{ branchLockedReason }}
     </div>
 
@@ -443,7 +443,7 @@
                 :placeholder="t(newWorktreeNamePlaceholderKey)"
                 @keydown.enter.prevent="confirmNewWorktree"
               />
-              <span v-if="newWorktreeName.trim()" class="text-caption text-base-content/40 font-mono truncate block">
+              <span v-if="newWorktreeName.trim()" class="text-xs text-base-content/40 font-mono truncate block">
                 .pai/.worktree/{{ newWorktreeName.trim() }}
               </span>
             </label>

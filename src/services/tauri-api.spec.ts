@@ -233,12 +233,12 @@ describe("统一传输通知适配器", () => {
   it("Web 本地事件与原生事件复用同一个通知语义", async () => {
     installWebRuntime();
     const handler = vi.fn();
-    const stop = onTransportNotification("uiSize.changed", handler);
+    const stop = onTransportNotification("webviewZoom.changed", handler);
 
-    await emitTransportEvent("uiSize.changed", { scale: 1.1 });
+    await emitTransportEvent("webviewZoom.changed", { percent: 110 });
 
     expect(handler).toHaveBeenCalledOnce();
-    expect(handler).toHaveBeenCalledWith({ scale: 1.1 });
+    expect(handler).toHaveBeenCalledWith({ percent: 110 });
     stop();
   });
 
