@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-26T15:41:38.664Z",
-  "latestVersion": "v1.1.11",
+  "generatedAt": "2026-12-27T01:08:40.756Z",
+  "latestVersion": "v1.1.12",
   "releases": [
+    {
+      "version": "v1.1.12",
+      "path": "docs/changelog/releases/v1.1.12.md",
+      "summary": "模型选择器在浅色模式下选中模型时文字与底色撞色，现在选中项文字清晰可读。"
+    },
     {
       "version": "v1.1.11",
       "path": "docs/changelog/releases/v1.1.11.md",
