@@ -43,7 +43,7 @@
               <li v-if="model.leaves.length > 0">
                 <button
                   type="button"
-                  class="text-sm font-medium text-base-content"
+                  class="text-sm font-medium"
                   :class="isModelSelected(model) ? 'menu-active' : ''"
                   @click.stop="emitSelect(selectedOrFirstLeafId(model))"
                 >
