@@ -473,28 +473,26 @@
             >
               <!-- 工作区上拉面板：权限三档 + 工作区条 + 额外工作区 -->
               <template #workspace-panel>
-                <div class="flex w-max max-w-[calc(100vw-1.5rem)] flex-col gap-3 p-3">
-                  <div class="flex justify-center">
-                    <div
-                      class="flex max-w-full flex-wrap shrink-0 items-center rounded-selector border border-base-content/10 bg-base-content/5 p-0.5"
-                      role="group"
-                      :aria-label="t('chat.workspacePermissionLabel')"
+                <div class="flex w-max max-w-[calc(100vw-1.5rem)] flex-col gap-2.5 p-2.5">
+                  <div
+                    class="grid w-full grid-cols-3 rounded-lg bg-base-content/6 p-0.5"
+                    role="group"
+                    :aria-label="t('chat.workspacePermissionLabel')"
+                  >
+                    <button
+                      v-for="tier in workspacePermissionTiers"
+                      :key="tier"
+                      type="button"
+                      class="flex h-7.5 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium leading-none transition-colors"
+                      :class="currentWorkspacePermissionKind === tier
+                        ? 'bg-base-100 text-base-content shadow-xs'
+                        : 'text-base-content/55 hover:text-base-content'"
+                      :data-workspace-permission-tier="tier"
+                      @click="handleWorkspacePermissionChange(tier)"
                     >
-                      <button
-                        v-for="tier in workspacePermissionTiers"
-                        :key="tier"
-                        type="button"
-                        class="flex items-center gap-1 rounded-selector px-3.5 py-2 text-xs font-medium leading-none transition-colors"
-                        :class="currentWorkspacePermissionKind === tier
-                          ? 'bg-base-100 text-base-content'
-                          : 'text-base-content/55 hover:text-base-content'"
-                        :data-workspace-permission-tier="tier"
-                        @click="handleWorkspacePermissionChange(tier)"
-                      >
-                        <AppIcon :name="WORKSPACE_PERMISSION_ICONS[tier]" class="h-3.5 w-3.5 shrink-0" />
-                        <span>{{ t(WORKSPACE_PERMISSION_LABEL_KEYS[tier]) }}</span>
-                      </button>
-                    </div>
+                      <AppIcon :name="WORKSPACE_PERMISSION_ICONS[tier]" class="h-3.5 w-3.5 shrink-0" />
+                      <span>{{ t(WORKSPACE_PERMISSION_LABEL_KEYS[tier]) }}</span>
+                    </button>
                   </div>
                   <WorkspaceConfigCard
                     :main-path="workspacePanelMainPath"
@@ -506,6 +504,7 @@
                     :available-workspaces="draftWorkspaceOptions"
                     :show-git-features="!activeConversationIsRemoteContact"
                     :hide-access-row="true"
+                    :compact="true"
                     :busy="workspacePanelSaving"
                     :sync-workspace-branch="props.syncWorkspaceBranch"
                     :git-root-check="props.draftWorkspaceGitRootCheck"

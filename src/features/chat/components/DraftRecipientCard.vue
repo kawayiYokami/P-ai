@@ -62,7 +62,7 @@
 
       <div
         v-if="hasWorkspaceCapability"
-        class="flex w-full max-w-2xl flex-col items-center gap-2"
+        class="w-max max-w-full rounded-2xl border border-base-content/12 p-2.5"
       >
         <WorkspaceConfigCard
           :main-path="selectedPath"
@@ -72,6 +72,7 @@
           :selected-branch="selectedBranch"
           :selected-worktree-path="selectedWorktreePath"
           :available-workspaces="mergedOptions"
+          :compact="true"
           :sync-workspace-branch="props.syncWorkspaceBranch"
           :git-root-check="props.gitRootCheck"
           @update:main-path="handleMainPathUpdate"

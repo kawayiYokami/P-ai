@@ -1,19 +1,47 @@
 <template>
   <div
-    class="flex w-full flex-col gap-2 transition-opacity"
-    :class="busy ? 'pointer-events-none opacity-60' : ''"
+    class="flex w-full flex-col transition-opacity"
+    :class="[compact ? 'gap-2' : 'gap-2', busy ? 'pointer-events-none opacity-60' : '']"
     :aria-busy="busy ? 'true' : undefined"
   >
+    <!-- 紧凑模式下内置权限分段器置顶、无外框等宽 -->
+    <div
+      v-if="compact && !hideAccessRow"
+      class="grid w-full grid-flow-col auto-cols-fr rounded-lg bg-base-content/6 p-0.5"
+    >
+      <button
+        v-for="accessOption in accessOptions"
+        :key="accessOption"
+        type="button"
+        class="flex h-7.5 items-center justify-center rounded-md px-3.5 text-xs font-medium leading-none transition-colors"
+        :class="access === accessOption
+          ? 'bg-base-100 text-base-content shadow-xs'
+          : 'text-base-content/55 hover:text-base-content'"
+        @click="emit('update:access', accessOption)"
+      >
+        {{ t(`config.tools.workspaceAccess${ACCESS_LABEL_KEY[accessOption]}`) }}
+      </button>
+    </div>
+
     <!-- 会话工作区选择器：目录 / 工作树 / 分支同一容器，用发丝线分段，整条按内容自适应宽度 -->
-    <div class="flex w-full justify-center">
+    <div
+      class="flex w-full"
+      :class="compact ? 'items-center gap-1 pt-2 border-t border-base-content/8' : 'justify-center'"
+    >
       <div
-        class="flex h-9 max-w-full items-stretch overflow-hidden rounded-field border border-base-content/10 bg-base-100 max-[640px]:h-auto max-[640px]:w-full max-[640px]:flex-col"
+        class="flex max-w-full items-stretch overflow-hidden max-[640px]:h-auto max-[640px]:w-full max-[640px]:flex-col"
+        :class="compact
+          ? 'h-8 min-w-0 flex-1 bg-transparent'
+          : 'h-9 rounded-field border border-base-content/10 bg-base-100'"
         role="group"
         :aria-label="t('chat.workspaceSelectorLabel')"
       >
-      <PaiDropdown v-model="mainDropdownOpen" :disabled="busy || creatingProject" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-[10rem] items-center max-[640px]:h-auto max-[640px]:w-full max-[640px]:min-w-0" panel-class="flex w-64 max-h-[calc(100dvh-2rem)] flex-col">
+      <PaiDropdown v-model="mainDropdownOpen" :disabled="busy || creatingProject" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" :root-class="compact ? 'flex h-full min-w-0 shrink-0 items-center max-[640px]:h-auto max-[640px]:w-full' : 'flex h-full min-w-[10rem] items-center max-[640px]:h-auto max-[640px]:w-full max-[640px]:min-w-0'" panel-class="flex w-64 max-h-[calc(100dvh-2rem)] flex-col">
         <template #trigger="{ toggle, open }">
-          <div class="flex h-full min-w-0 flex-1 items-center gap-1 pl-3.5 pr-1 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1 max-[640px]:pr-2">
+          <div
+            class="flex h-full min-w-0 flex-1 items-center gap-1 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1 max-[640px]:pr-2"
+            :class="compact ? 'rounded-lg px-2 transition-colors hover:bg-base-content/6' : 'pl-3.5 pr-1'"
+          >
             <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
             <button
               type="button"
@@ -21,7 +49,7 @@
               :disabled="busy || creatingProject"
               @click="toggle"
             >
-              <span class="block max-w-[min(60vw,18rem)] truncate max-[640px]:max-w-none" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
+              <span class="block truncate max-[640px]:max-w-none" :class="[compact ? 'max-w-[10rem]' : 'max-w-[min(60vw,18rem)]', (displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45']">
                 {{ isAssistantSpaceSelected ? t("chat.workspacePickerNoProject") : (displayMainName || t("chat.draftWorkspacePlaceholder")) }}
               </span>
             </button>
@@ -39,11 +67,11 @@
               <template #trigger="{ open: pickerOpen }">
                 <button
                   type="button"
-                  class="btn btn-ghost btn-circle btn-md shrink-0 text-base-content/55"
-                  :class="{ 'bg-base-200': pickerOpen }"
+                  class="btn btn-ghost btn-circle shrink-0 text-base-content/55"
+                  :class="[compact ? 'btn-xs h-6 w-6 min-h-6' : 'btn-md', { 'bg-base-200': pickerOpen }]"
                   :title="t('common.browse')"
                 >
-                  <AppIcon name="folder-search" class="h-4 w-4" />
+                  <AppIcon name="folder-search" :class="compact ? 'h-3.5 w-3.5' : 'h-4 w-4'" />
                 </button>
               </template>
             </PaiDirectoryPicker>
@@ -109,6 +137,23 @@
           </OverlayScrollArea>
           <!-- 「不关联项目」固定在最底下：选中即回到助理空间，不再占用项目列表一行 -->
           <div class="shrink-0 border-t border-base-300/70 p-1">
+            <PaiDirectoryPicker
+              v-if="localFileSystemAvailable"
+              class="block w-full"
+              :model-value="mainPath"
+              :placeholder="t('chat.draftWorkspacePlaceholder')"
+              @select="(path) => { onMainDirectoryPicked(path); close(); }"
+            >
+              <template #trigger>
+                <button
+                  type="button"
+                  class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-300/70"
+                >
+                  <AppIcon name="folder-search" class="h-4 w-4 shrink-0 text-base-content/45" />
+                  <span>{{ t("common.browse") }}</span>
+                </button>
+              </template>
+            </PaiDirectoryPicker>
             <button type="button" class="flex w-full items-center gap-1.5 rounded-field px-2.5 py-2 text-left text-xs transition-colors hover:bg-base-300/70" @click="openNewProject">
               <AppIcon name="folder-plus" class="h-4 w-4 shrink-0 text-base-content/45" />
               <span>{{ t("chat.workspaceProjectNew") }}</span>
@@ -134,7 +179,8 @@
       <!-- 目录与工作树之间的分段线：非 git 目录时整块不渲染 -->
       <div
         v-if="showGitFeatures && gitRootAvailable"
-        class="my-auto h-4 w-px shrink-0 bg-base-content/15 max-[640px]:my-0 max-[640px]:h-px max-[640px]:w-full"
+        class="my-auto w-px shrink-0 max-[640px]:my-0 max-[640px]:h-px max-[640px]:w-full"
+        :class="compact ? 'mx-0.5 h-3.5 bg-base-content/10' : 'h-4 bg-base-content/15'"
         aria-hidden="true"
       />
 
@@ -157,16 +203,17 @@
           <template #trigger="{ toggle, open }">
             <button
               type="button"
-              class="flex h-full items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
+              class="flex h-full items-center gap-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
+              :class="compact ? 'rounded-lg px-2 hover:bg-base-content/6' : 'px-3 hover:bg-base-200/60'"
               :disabled="worktreeEntries.length === 0 && !selectedWorktreePath"
               :title="t('chat.workspaceWorktreeLabel') + ': ' + (displayWorktreeName || t('chat.workspaceWorktreePlaceholder'))"
               @click="toggle"
             >
-              <AppIcon name="git-fork" class="h-4 w-4 shrink-0 text-base-content/45" />
-              <span class="shrink-0 text-xs font-medium text-base-content/45 select-none">
+              <AppIcon name="git-fork" class="h-3.5 w-3.5 shrink-0 text-base-content/45" />
+              <span v-if="!compact" class="shrink-0 text-xs font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceWorktreeLabel") }}
               </span>
-              <span class="max-w-[100px] truncate text-xs font-medium text-base-content max-[640px]:max-w-none max-[640px]:min-w-0 max-[640px]:flex-1 max-[640px]:text-left" :class="displayWorktreeName ? '' : 'text-base-content/45'">
+              <span class="max-w-[100px] truncate text-xs font-medium max-[640px]:max-w-none max-[640px]:min-w-0 max-[640px]:flex-1 max-[640px]:text-left" :class="displayWorktreeName ? (compact ? 'text-base-content/75' : 'text-base-content') : 'text-base-content/45'">
                 {{ displayWorktreeName || t("chat.workspaceWorktreePlaceholder") }}
               </span>
               <AppIcon name="chevron-down"
@@ -213,7 +260,10 @@
         </PaiDropdown>
 
         <!-- 中间细分割线 -->
-        <div class="my-auto h-4 w-px bg-base-content/15 shrink-0 max-[640px]:my-0 max-[640px]:h-px max-[640px]:w-full" />
+        <div
+          class="my-auto w-px shrink-0 max-[640px]:my-0 max-[640px]:h-px max-[640px]:w-full"
+          :class="compact ? 'mx-0.5 h-3.5 bg-base-content/10' : 'h-4 bg-base-content/15'"
+        />
 
         <!-- 右段：分支下拉 -->
         <PaiDropdown
@@ -228,16 +278,17 @@
           <template #trigger="{ toggle, open }">
             <button
               type="button"
-              class="flex h-full min-w-0 flex-1 items-center gap-1.5 px-3 transition-colors hover:bg-base-200/60 disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
+              class="flex h-full min-w-0 flex-1 items-center gap-1.5 transition-colors disabled:cursor-not-allowed disabled:opacity-60 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-2"
+              :class="compact ? 'rounded-lg px-2 hover:bg-base-content/6' : 'px-3 hover:bg-base-200/60'"
               :disabled="branchSwitchLocked || (branchEntries.length === 0 && !selectedBranch && !isCurrentHeadDetached)"
               :title="t('chat.workspaceBranchLabel') + ': ' + (displayBranchName || t('chat.workspaceBranchPlaceholder'))"
               @click="toggle"
             >
-              <AppIcon name="git-branch" class="h-4 w-4 shrink-0 text-base-content/45" />
-              <span class="shrink-0 text-xs font-medium text-base-content/45 select-none">
+              <AppIcon name="git-branch" class="h-3.5 w-3.5 shrink-0 text-base-content/45" />
+              <span v-if="!compact" class="shrink-0 text-xs font-medium text-base-content/45 select-none">
                 {{ t("chat.workspaceBranchLabel") }}
               </span>
-              <span class="min-w-0 flex-1 max-w-[120px] truncate text-xs font-medium max-[640px]:max-w-none" :class="displayBranchName ? (isCurrentHeadDetached ? 'text-warning font-semibold' : 'text-base-content') : 'text-base-content/45'">
+              <span class="min-w-0 flex-1 max-w-[140px] truncate text-xs font-medium max-[640px]:max-w-none" :class="displayBranchName ? (isCurrentHeadDetached ? 'text-warning font-semibold' : 'text-base-content') : 'text-base-content/45'">
                 {{ displayBranchName || (branchLoading ? t("common.loading") : t("chat.workspaceBranchPlaceholder")) }}
               </span>
               <AppIcon name="chevron-down"
@@ -291,12 +342,34 @@
         </PaiDropdown>
       </div>
       </div>
+      <PaiDirectoryPicker
+        v-if="compact && !hideAddWorkspace && localFileSystemAvailable"
+        class="ml-auto shrink-0"
+        :model-value="mainPath"
+        :placeholder="t('chat.draftWorkspacePlaceholder')"
+        @select="onSecondaryDirectoryPicked"
+      >
+        <template #trigger>
+          <button
+            type="button"
+            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-base-content/55 transition-colors hover:bg-base-content/6 hover:text-base-content"
+            :title="t('chat.addOtherProject')"
+            :aria-label="t('chat.addOtherProject')"
+          >
+            <AppIcon name="plus" class="h-4 w-4 shrink-0" />
+          </button>
+        </template>
+      </PaiDirectoryPicker>
     </div>
 
-    <!-- 权限 + 额外目录胶囊 + 添加目录：同排居中，放不下自动折行；权限档位由调用方接管时隐藏整个分段器 -->
-    <div class="flex w-full flex-wrap items-center justify-center gap-2">
+    <!-- 权限 + 额外目录胶囊 + 添加目录：compact 且无额外目录时整行省略 -->
+    <div
+      v-if="!compact || secondaryPaths.length > 0"
+      class="flex w-full flex-wrap items-center gap-2"
+      :class="compact ? 'justify-start' : 'justify-center'"
+    >
       <div
-        v-if="!hideAccessRow"
+        v-if="!compact && !hideAccessRow"
         class="flex shrink-0 items-center rounded-selector border border-base-content/10 bg-base-content/5 p-0.5"
       >
         <button
@@ -334,7 +407,7 @@
           </button>
         </div>
         <PaiDirectoryPicker
-          v-if="!hideAddWorkspace && localFileSystemAvailable"
+          v-if="!compact && !hideAddWorkspace && localFileSystemAvailable"
           class="shrink-0"
           :model-value="mainPath"
           :placeholder="t('chat.draftWorkspacePlaceholder')"
@@ -521,6 +594,8 @@ const props = withDefaults(defineProps<{
   accessOptions?: ShellWorkspaceAccess[];
   /** 隐藏卡片内置的权限分段器（悬浮条工作区面板的权限由胶囊左段三档接管） */
   hideAccessRow?: boolean;
+  /** 紧凑双行模式：去除工作区条外框，把「提及其他项目」收进同一工具行 */
+  compact?: boolean;
   workMode?: ShellWorkMode;
   selectedBranch?: string;
   /** 当前选中的工作树路径（主树=仓库根/空串）；空串表示跟随主工作树 */
@@ -540,6 +615,7 @@ const props = withDefaults(defineProps<{
   secondaryPaths: () => [],
   accessOptions: () => ["approval", "full_access"],
   hideAccessRow: false,
+  compact: false,
   workMode: "directory",
   selectedBranch: "",
   selectedWorktreePath: "",
