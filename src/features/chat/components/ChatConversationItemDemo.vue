@@ -4,24 +4,15 @@
     <GalleryControls>
       <label class="flex items-center gap-1.5">
         <span class="text-base-content/60">状态</span>
-        <select v-model="variantKey" class="select select-bordered select-xs">
-          <option v-for="variant in variants" :key="variant.key" :value="variant.key">{{ variant.label }}</option>
-        </select>
+        <PaiSelect :model-value="variantKey" :options="variantOptions" size="xs" @update:model-value="onVariantKeyChange" />
       </label>
       <label class="flex items-center gap-1.5">
         <span class="text-base-content/60">行宽</span>
-        <select v-model.number="rowWidth" class="select select-bordered select-xs">
-          <option :value="360">360（画廊默认）</option>
-          <option :value="292">292（真实侧栏）</option>
-          <option :value="260">260（极窄）</option>
-        </select>
+        <PaiSelect :model-value="rowWidth" :options="ROW_WIDTH_OPTIONS" size="xs" @update:model-value="onRowWidthChange" />
       </label>
       <label class="flex items-center gap-1.5">
         <span class="text-base-content/60">形态</span>
-        <select v-model="shape" class="select select-bordered select-xs">
-          <option value="composite">综合（full / mini）</option>
-          <option value="compact">精简（自动分层）</option>
-        </select>
+        <PaiSelect :model-value="shape" :options="SHAPE_OPTIONS" size="xs" @update:model-value="onShapeChange" />
       </label>
       <label class="flex items-center gap-1.5">
         <input v-model="showSourceBadge" type="checkbox" class="checkbox checkbox-xs" />
@@ -60,6 +51,8 @@ import type { ConversationPipelineStatus } from "../../shell/composables/use-pip
 import { simpleConversationItemLevel, type ConversationItemLevel } from "../utils/conversation-item-display";
 import ChatConversationItem from "./ChatConversationItem.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 
 type DemoVariant = {
   key: string;
@@ -74,6 +67,16 @@ const USER_ALIAS = "红豆";
 const PERSONA_NAME_MAP: Record<string, string> = { "persona-nahida": "纳西妲" };
 const PERSONA_AVATAR_URL_MAP: Record<string, string> = {};
 const EMPTY_PIPELINE_STATUS: Record<string, ConversationPipelineStatus> = {};
+
+const ROW_WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 360, label: "360（画廊默认）" },
+  { value: 292, label: "292（真实侧栏）" },
+  { value: 260, label: "260（极窄）" },
+];
+const SHAPE_OPTIONS: PaiSelectOption[] = [
+  { value: "composite", label: "综合（full / mini）" },
+  { value: "compact", label: "精简（自动分层）" },
+];
 
 const rowWidth = ref(360);
 const shape = ref<"composite" | "compact">("composite");
@@ -214,7 +217,20 @@ const variants: DemoVariant[] = [
 ];
 
 const variantKey = ref(variants[0]?.key ?? "");
+const variantOptions: PaiSelectOption[] = variants.map((variant) => ({ value: variant.key, label: variant.label }));
 const current = computed(() => variants.find((variant) => variant.key === variantKey.value) ?? variants[0]!);
+
+function onVariantKeyChange(value: string | number) {
+  variantKey.value = String(value);
+}
+
+function onRowWidthChange(value: string | number) {
+  rowWidth.value = Number(value);
+}
+
+function onShapeChange(value: string | number) {
+  shape.value = value as "composite" | "compact";
+}
 
 function resolveLevel(variant: DemoVariant): ConversationItemLevel {
   if (shape.value === "compact") return simpleConversationItemLevel(variant.item);

@@ -3,19 +3,11 @@
     <GalleryControls>
       <label class="flex items-center gap-1">
         <span class="opacity-70">宽度</span>
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="640">640</option>
-          <option :value="760">760</option>
-          <option :value="900">900</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <label class="flex items-center gap-1">
         <span class="opacity-70">数据档位</span>
-        <select v-model="demoState" class="select select-bordered select-xs">
-          <option value="auto">自动模式（未改动）</option>
-          <option value="fixed">指定 DeepSeek</option>
-          <option value="dirty">改过两项（脏草稿）</option>
-        </select>
+        <PaiSelect :model-value="demoState" :options="STATE_OPTIONS" size="xs" @update:model-value="onDemoStateChange" />
       </label>
       <span class="opacity-60">脏态：{{ dirty ? "有改动" : "干净" }}</span>
     </GalleryControls>
@@ -73,6 +65,8 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import GalleryControls from "../../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import type { AppConfig, SearchEngineConfigItem, SearchMode } from "../../../../types/app";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import type { SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
@@ -81,9 +75,28 @@ import SearchEnginesPanel from "./SearchEnginesPanel.vue";
 
 const { t } = useI18n();
 
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 640, label: "640" },
+  { value: 760, label: "760" },
+  { value: 900, label: "900" },
+];
+const STATE_OPTIONS: PaiSelectOption[] = [
+  { value: "auto", label: "自动模式（未改动）" },
+  { value: "fixed", label: "指定 DeepSeek" },
+  { value: "dirty", label: "改过两项（脏草稿）" },
+];
+
 const demoWidth = ref(760);
 const demoState = ref<"auto" | "fixed" | "dirty">("auto");
 const activeTab = ref("searchEngines");
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onDemoStateChange(value: string | number) {
+  demoState.value = value as "auto" | "fixed" | "dirty";
+}
 
 const demoTabs: UnderlineTabItem[] = [
   { key: "text", label: t("config.api.capabilityText") },

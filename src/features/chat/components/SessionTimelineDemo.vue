@@ -3,11 +3,7 @@
     <GalleryControls>
       <label class="flex items-center gap-1">
         宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="618">618</option>
-          <option :value="480">480</option>
-          <option :value="400">400</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <button type="button" class="btn btn-xs" @click="resetDemo">重置</button>
     </GalleryControls>
@@ -114,6 +110,8 @@
 import { computed, ref } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { FROST_SURFACE } from "./session-float-styles";
 
@@ -121,7 +119,17 @@ type TimelineStage = "chapters" | "conversation";
 type DemoMessage = { id: string; role: "user" | "assistant"; speaker: string; text: string };
 type DemoChapter = { id: string; title: string; current?: boolean; messages: DemoMessage[] };
 
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 618, label: "618" },
+  { value: 480, label: "480" },
+  { value: 400, label: "400" },
+];
+
 const demoWidth = ref(618);
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
 const panelOpen = ref(true);
 const stage = ref<TimelineStage>("chapters");
 const selectedChapterId = ref<string | null>(null);

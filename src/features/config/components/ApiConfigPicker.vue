@@ -5,7 +5,7 @@
         <button
           type="button"
           :class="variant === 'field'
-            ? ['select select-bordered bg-none flex w-full items-center justify-between gap-2 pr-3 text-left', size === 'sm' ? 'select-sm' : '']
+            ? ['input input-bordered flex w-full cursor-pointer items-center justify-between gap-2 text-left', size === 'sm' ? 'input-sm' : '']
             : 'btn btn-sm w-full min-w-0 justify-start text-left border-0 bg-transparent text-base-content shadow-none hover:bg-base-300'"
           :disabled="triggerDisabled"
           :title="selectedModelTitle"

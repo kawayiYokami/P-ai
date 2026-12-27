@@ -6,9 +6,7 @@
     <div class="flex shrink-0 flex-wrap items-center gap-3 border-b border-base-300 px-3 py-2 text-xs">
       <label class="flex items-center gap-1">
         页面
-        <select v-model="sampleKey" class="select select-bordered select-xs">
-          <option v-for="item in samples" :key="item.key" :value="item.key">{{ item.label }}</option>
-        </select>
+        <PaiSelect :model-value="sampleKey" :options="sampleOptions" size="xs" @update:model-value="onSampleKeyChange" />
       </label>
       <span class="text-base-content/50">真实判据：status=running 且地址非空才出现</span>
     </div>
@@ -32,6 +30,8 @@
 import { computed, ref } from "vue";
 import HomeBrowserCard from "./HomeBrowserCard.vue";
 import HomeTileFlow from "./HomeTileFlow.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 
 type BrowserSample = {
   key: string;
@@ -64,7 +64,12 @@ const longSample = {
 };
 
 const sampleKey = ref("thumb");
+const sampleOptions: PaiSelectOption[] = samples.map((item) => ({ value: item.key, label: item.label }));
 const current = computed(() => samples.find((item) => item.key === sampleKey.value) ?? samples[0]);
+
+function onSampleKeyChange(value: string | number) {
+  sampleKey.value = String(value);
+}
 
 function noop() {
   // 交互在 demo 里丢掉：点击不切右面板，也不写库

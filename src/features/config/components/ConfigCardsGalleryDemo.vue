@@ -26,13 +26,13 @@
 
         <div class="flex items-center gap-1.5">
           <span class="text-xs font-semibold text-base-content/70">主题：</span>
-          <select v-model="currentTheme" class="select select-bordered select-xs w-28" @change="applyTheme">
-            <option value="light">明亮 (Light)</option>
-            <option value="dark">暗黑 (Dark)</option>
-            <option value="cupcake">纸杯蛋糕</option>
-            <option value="dracula">德古拉</option>
-            <option value="nord">极光 (Nord)</option>
-          </select>
+          <PaiSelect
+            :model-value="currentTheme"
+            :options="THEME_OPTIONS"
+            size="xs"
+            class="w-28"
+            @update:model-value="onThemeChange"
+          />
         </div>
       </div>
     </GalleryControls>
@@ -344,6 +344,8 @@ import { computed, ref } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
 
 import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
 import { formatEndpointDisplay } from "../utils/api-config-display";
 
@@ -385,8 +387,21 @@ const currentWidthStyle = computed(() => {
   return `${activeWidth.value}px`;
 });
 
+const THEME_OPTIONS: PaiSelectOption[] = [
+  { value: "light", label: "明亮 (Light)" },
+  { value: "dark", label: "暗黑 (Dark)" },
+  { value: "cupcake", label: "纸杯蛋糕" },
+  { value: "dracula", label: "德古拉" },
+  { value: "nord", label: "极光 (Nord)" },
+];
+
 function applyTheme() {
   document.documentElement.setAttribute("data-theme", currentTheme.value);
+}
+
+function onThemeChange(value: string | number) {
+  currentTheme.value = String(value);
+  applyTheme();
 }
 
 // 1. 模拟供应商数据

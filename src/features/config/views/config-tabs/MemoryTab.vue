@@ -38,12 +38,14 @@
               </button>
             </div>
           </div>
-          <select v-model="embeddingApiConfigId" class="select select-bordered select-sm w-full" :disabled="syncLocked">
-            <option value="">{{ t('config.memory.notConfigured') }}</option>
-            <option v-for="api in embeddingApiConfigs" :key="api.id" :value="api.id">
-              {{ api.name }}
-            </option>
-          </select>
+          <PaiSelect
+            v-model="embeddingApiConfigId"
+            size="sm"
+            class="w-full"
+            :options="embeddingApiSelectOptions"
+            :disabled="syncLocked"
+            :aria-label="t('config.memory.embeddingModel')"
+          />
         </div>
       </template>
 
@@ -65,12 +67,14 @@
               </button>
             </div>
           </div>
-          <select v-model="rerankApiConfigId" class="select select-bordered select-sm w-full" :disabled="syncLocked">
-            <option value="">{{ t('config.memory.notConfigured') }}</option>
-            <option v-for="api in rerankApiConfigs" :key="api.id" :value="api.id">
-              {{ api.name }}
-            </option>
-          </select>
+          <PaiSelect
+            v-model="rerankApiConfigId"
+            size="sm"
+            class="w-full"
+            :options="rerankApiSelectOptions"
+            :disabled="syncLocked"
+            :aria-label="t('config.memory.rerankModel')"
+          />
         </div>
       </template>
 
@@ -148,37 +152,30 @@
             </div>
           </div>
           <div v-if="filterPanelOpen" class="flex flex-wrap items-center gap-2">
-            <select
+            <PaiSelect
               v-model="selectedOwnerFilter"
-              class="select select-bordered select-sm w-32"
+              size="sm"
+              class="w-32"
+              :options="ownerFilterSelectOptions"
+              :aria-label="t('sidebar.memoryAllPersonas')"
               @change="resetMemoryPage"
-            >
-              <option value="">{{ t('sidebar.memoryAllPersonas') }}</option>
-              <option value="__global__">{{ t('sidebar.memoryGlobal') }}</option>
-              <option v-for="option in ownerFilterOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
-            <select
+            />
+            <PaiSelect
               v-model="selectedProfileTagFilter"
-              class="select select-bordered select-sm w-32"
+              size="sm"
+              class="w-32"
+              :options="profileTagFilterSelectOptions"
+              :aria-label="t('sidebar.memoryProfileAttribute')"
               @change="resetMemoryPage"
-            >
-              <option value="">{{ t('sidebar.memoryProfileAttribute') }}</option>
-              <option v-for="tag in PROFILE_ATTRIBUTE_TAGS" :key="tag" :value="tag">
-                {{ tag }}
-              </option>
-            </select>
-            <select
+            />
+            <PaiSelect
               v-model="selectedMemoryTypeFilter"
-              class="select select-bordered select-sm w-32"
+              size="sm"
+              class="w-32"
+              :options="memoryTypeFilterSelectOptions"
+              :aria-label="t('sidebar.memoryType')"
               @change="resetMemoryPage"
-            >
-              <option value="">{{ t('sidebar.memoryType') }}</option>
-              <option v-for="option in memoryTypeFilterOptions" :key="option.value" :value="option.value">
-                {{ option.label }}
-              </option>
-            </select>
+            />
           </div>
           <div class="flex items-center gap-2">
             <button
@@ -284,6 +281,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import { invokeTauri } from "../../../../services/tauri-api";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
@@ -448,6 +447,27 @@ const embeddingApiConfigs = computed(() =>
 const rerankApiConfigs = computed(() =>
   apiConfigs.value.filter((api) => api.requestFormat === "openai_rerank"),
 );
+const embeddingApiSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t('config.memory.notConfigured') },
+  ...embeddingApiConfigs.value.map((api) => ({ value: api.id, label: api.name })),
+]);
+const rerankApiSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t('config.memory.notConfigured') },
+  ...rerankApiConfigs.value.map((api) => ({ value: api.id, label: api.name })),
+]);
+const ownerFilterSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t('sidebar.memoryAllPersonas') },
+  { value: "__global__", label: t('sidebar.memoryGlobal') },
+  ...ownerFilterOptions.value.map((option) => ({ value: option.value, label: option.label })),
+]);
+const profileTagFilterSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t('sidebar.memoryProfileAttribute') },
+  ...PROFILE_ATTRIBUTE_TAGS.map((tag) => ({ value: tag, label: tag })),
+]);
+const memoryTypeFilterSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t('sidebar.memoryType') },
+  ...memoryTypeFilterOptions.value.map((option) => ({ value: option.value, label: option.label })),
+]);
 const selectedEmbeddingApiConfig = computed(() =>
   embeddingApiConfigs.value.find((api) => api.id === embeddingApiConfigId.value) ?? null,
 );

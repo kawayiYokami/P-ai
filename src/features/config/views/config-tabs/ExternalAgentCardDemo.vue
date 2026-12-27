@@ -10,20 +10,11 @@
     <div class="flex flex-wrap items-center gap-3 border-b border-base-300 px-3 py-2 text-xs">
       <label class="flex items-center gap-1">
         宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="420">420</option>
-          <option :value="620">620</option>
-          <option :value="860">860</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <label class="flex items-center gap-1">
         状态
-        <select v-model="demoState" class="select select-bordered select-xs">
-          <option value="mixed">三种状态并排</option>
-          <option value="update">可升级</option>
-          <option value="unsupported">不支持升级</option>
-          <option value="unchecked">未检查</option>
-        </select>
+        <PaiSelect :model-value="demoState" :options="STATE_OPTIONS" size="xs" @update:model-value="onDemoStateChange" />
       </label>
     </div>
 
@@ -50,11 +41,33 @@
 import { computed, ref, watch } from "vue";
 import type { ExternalAgentScanItem } from "../../../../types/app";
 import ExternalAgentCard from "./ExternalAgentCard.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import { externalAgentCacheKey } from "./external-agent-key";
 import { loadModelEntry } from "./external-agent-model-cache";
 
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 420, label: "420" },
+  { value: 620, label: "620" },
+  { value: 860, label: "860" },
+];
+const STATE_OPTIONS: PaiSelectOption[] = [
+  { value: "mixed", label: "三种状态并排" },
+  { value: "update", label: "可升级" },
+  { value: "unsupported", label: "不支持升级" },
+  { value: "unchecked", label: "未检查" },
+];
+
 const demoWidth = ref(620);
 const demoState = ref<"mixed" | "update" | "unsupported" | "unchecked">("mixed");
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onDemoStateChange(value: string | number) {
+  demoState.value = value as "mixed" | "update" | "unsupported" | "unchecked";
+}
 
 function scanItem(program: string, enabledAgentId: string): ExternalAgentScanItem {
   return {

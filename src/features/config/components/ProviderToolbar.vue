@@ -17,17 +17,13 @@
     >
       <AppIcon name="trash" class="h-4 w-4" />
     </button>
-    <select
-      :value="props.modelValue"
-      class="select select-bordered select-md min-w-0 flex-1"
+    <PaiSelect
+      :model-value="props.modelValue"
+      :options="providerOptions"
       :disabled="props.selectDisabled"
-      @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
-    >
-      <option v-if="props.providers.length === 0" value="">{{ props.emptyLabel }}</option>
-      <option v-for="provider in props.providers" :key="provider.id" :value="provider.id">
-        {{ provider.label }}
-      </option>
-    </select>
+      class="min-w-0 flex-1"
+      @update:model-value="emit('update:modelValue', String($event))"
+    />
     <button
       class="btn btn-md btn-square btn-ghost shrink-0"
       type="button"
@@ -52,7 +48,9 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import PaiSelect, { type PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 
 export type ProviderToolbarOption = {
   id: string;
@@ -89,4 +87,11 @@ const emit = defineEmits<{
   (e: "restore"): void;
   (e: "save"): void;
 }>();
+
+const providerOptions = computed<PaiSelectOption[]>(() => {
+  if (props.providers.length === 0) {
+    return [{ value: "", label: props.emptyLabel }];
+  }
+  return props.providers.map((provider) => ({ value: provider.id, label: provider.label }));
+});
 </script>

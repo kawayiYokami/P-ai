@@ -3,6 +3,8 @@ import { computed, ref } from "vue";
 import type { CatalogEntry } from "../../../types/app";
 import CatalogEntryCard from "../views/config-tabs/CatalogEntryCard.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 
 // 喂的是商店里真实存在的条目形态：有图标的、没图标的、已装的、装不了的。
 const entries = computed<CatalogEntry[]>(() => [
@@ -72,7 +74,16 @@ const entries = computed<CatalogEntry[]>(() => [
   },
 ]);
 
+const CARD_WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 300, label: "300" },
+  { value: 360, label: "360" },
+  { value: 440, label: "440" },
+];
 const cardWidth = ref(360);
+
+function onCardWidthChange(value: string | number) {
+  cardWidth.value = Number(value);
+}
 const events = ref<string[]>([]);
 
 function record(text: string) {
@@ -85,11 +96,7 @@ function record(text: string) {
     <GalleryControls>
       <label class="flex items-center gap-1.5">
         <span class="whitespace-nowrap opacity-60">卡宽</span>
-        <select v-model.number="cardWidth" class="select select-bordered select-xs">
-          <option :value="300">300</option>
-          <option :value="360">360</option>
-          <option :value="440">440</option>
-        </select>
+        <PaiSelect :model-value="cardWidth" :options="CARD_WIDTH_OPTIONS" size="xs" @update:model-value="onCardWidthChange" />
       </label>
       <span class="opacity-50">交互回调只记录，不落库</span>
     </GalleryControls>

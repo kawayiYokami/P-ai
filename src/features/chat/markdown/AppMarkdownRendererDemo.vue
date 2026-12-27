@@ -2,6 +2,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { AppMarkdownRenderer, initKatex } from "./index";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 
 // 数学渲染依赖 window.__ecall_katex，使用方必须在 setup 顶层初始化一次（与 ChatMessageItem 一致）
 initKatex();
@@ -22,6 +24,27 @@ const streaming = ref(false);
 const isDark = ref(false);
 
 const LAYOUT_CLASSES = ["pai-md-layout-compact", "pai-md-layout-comfortable", "pai-md-layout-relaxed"];
+
+const LAYOUT_OPTIONS: PaiSelectOption[] = [
+  { value: "compact", label: "紧凑" },
+  { value: "comfortable", label: "适中" },
+  { value: "relaxed", label: "宽松" },
+];
+
+const VARIANT_OPTIONS: PaiSelectOption[] = [
+  { value: "chat", label: "chat 变体" },
+  { value: "document", label: "document 变体" },
+];
+
+function onLayoutChange(value: string | number) {
+  const next = value as "compact" | "comfortable" | "relaxed";
+  layout.value = next;
+  applyLayoutClass(next);
+}
+
+function onVariantChange(value: string | number) {
+  variant.value = value as "chat" | "document";
+}
 
 function applyLayoutClass(next: "compact" | "comfortable" | "relaxed") {
   if (typeof document === "undefined") return;
@@ -185,15 +208,8 @@ const markdownText = computed(() =>
 <template>
   <div class="flex flex-col gap-3">
     <GalleryControls>
-      <select v-model="layout" class="select select-bordered select-xs" @change="applyLayoutClass(layout)">
-        <option value="compact">紧凑</option>
-        <option value="comfortable">适中</option>
-        <option value="relaxed">宽松</option>
-      </select>
-      <select v-model="variant" class="select select-bordered select-xs">
-        <option value="chat">chat 变体</option>
-        <option value="document">document 变体</option>
-      </select>
+      <PaiSelect :model-value="layout" :options="LAYOUT_OPTIONS" size="xs" @update:model-value="onLayoutChange" />
+      <PaiSelect :model-value="variant" :options="VARIANT_OPTIONS" size="xs" @update:model-value="onVariantChange" />
       <label class="flex items-center gap-1 text-xs">
         <input v-model="streaming" type="checkbox" class="checkbox checkbox-xs" />
         streaming

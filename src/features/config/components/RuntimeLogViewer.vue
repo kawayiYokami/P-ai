@@ -3,21 +3,23 @@
     <div class="flex min-w-0 flex-wrap items-center gap-2 text-xs">
       <label class="flex items-center gap-1">
         <span class="opacity-60">{{ t("runtimeLogs.level") }}</span>
-        <select v-model="runtimeLevelFilter" class="select select-bordered select-xs w-28">
-          <option value="all">{{ t("runtimeLogs.all") }}</option>
-          <option v-for="level in runtimeLevelOptions" :key="level" :value="level">
-            {{ level.toUpperCase() }}
-          </option>
-        </select>
+        <PaiSelect
+          :model-value="runtimeLevelFilter"
+          :options="runtimeLevelSelectOptions"
+          size="xs"
+          class="w-28"
+          @update:model-value="onRuntimeLevelFilterChange"
+        />
       </label>
       <label class="flex items-center gap-1">
         <span class="opacity-60">{{ t("runtimeLogs.module") }}</span>
-        <select v-model="runtimeModuleFilter" class="select select-bordered select-xs w-44 max-w-full">
-          <option value="all">{{ t("runtimeLogs.all") }}</option>
-          <option v-for="moduleName in runtimeModuleOptions" :key="moduleName" :value="moduleName">
-            {{ moduleName }}
-          </option>
-        </select>
+        <PaiSelect
+          :model-value="runtimeModuleFilter"
+          :options="runtimeModuleSelectOptions"
+          size="xs"
+          class="w-44 max-w-full"
+          @update:model-value="onRuntimeModuleFilterChange"
+        />
       </label>
       <div class="ml-auto flex items-center gap-1">
         <button
@@ -67,6 +69,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
+import PaiSelect, { type PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import { writeTransportClipboardText } from "../../../services/tauri-api";
 import type { RuntimeLogEntry } from "../../../types/app";
 
@@ -103,6 +106,24 @@ const runtimeModuleOptions = computed(() => {
   }
   return Array.from(moduleSet).sort((a, b) => a.localeCompare(b, "zh-CN"));
 });
+
+const runtimeLevelSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "all", label: t("runtimeLogs.all") },
+  ...runtimeLevelOptions.map((level) => ({ value: level, label: level.toUpperCase() })),
+]);
+
+const runtimeModuleSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "all", label: t("runtimeLogs.all") },
+  ...runtimeModuleOptions.value.map((moduleName) => ({ value: moduleName, label: moduleName })),
+]);
+
+function onRuntimeLevelFilterChange(value: string | number) {
+  runtimeLevelFilter.value = String(value) as RuntimeLevelFilter;
+}
+
+function onRuntimeModuleFilterChange(value: string | number) {
+  runtimeModuleFilter.value = String(value);
+}
 
 const filteredRuntimeLogs = computed(() =>
   props.entries.filter((item) => {

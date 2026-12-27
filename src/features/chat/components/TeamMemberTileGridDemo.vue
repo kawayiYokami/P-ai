@@ -3,20 +3,11 @@
     <GalleryControls>
       <label class="flex items-center gap-2 text-xs text-base-content/70">
         磁贴墙宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="586">586（首页右栏默认，磁贴墙出 3 列）</option>
-          <option :value="440">440（磁贴墙出 2 列，跨列块吃满整行）</option>
-          <option :value="320">320（单列极限，块占满整行）</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <label class="flex items-center gap-2 text-xs text-base-content/70">
         数据档位
-        <select v-model="demoPreset" class="select select-bordered select-xs">
-          <option value="full">完整状态（六态 + 三种头像兜底）</option>
-          <option value="remote">远程路径（无 agentId、无状态）</option>
-          <option value="with-issue">有在办议题（写「负责 #编号 标题」）</option>
-          <option value="no-issue">没有议题（徽章显忙碌 / 空闲 / 出错）</option>
-        </select>
+        <PaiSelect :model-value="demoPreset" :options="PRESET_OPTIONS" size="xs" @update:model-value="onDemoPresetChange" />
       </label>
     </GalleryControls>
 
@@ -57,9 +48,31 @@ import HomeTileFlow from "./chat-home/HomeTileFlow.vue";
 import HomeTeamMemberBlock from "./chat-home/HomeTeamMemberBlock.vue";
 import TeamMemberTileGrid from "./TeamMemberTileGrid.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
+
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 586, label: "586（首页右栏默认，磁贴墙出 3 列）" },
+  { value: 440, label: "440（磁贴墙出 2 列，跨列块吃满整行）" },
+  { value: 320, label: "320（单列极限，块占满整行）" },
+];
+const PRESET_OPTIONS: PaiSelectOption[] = [
+  { value: "full", label: "完整状态（六态 + 三种头像兜底）" },
+  { value: "remote", label: "远程路径（无 agentId、无状态）" },
+  { value: "with-issue", label: "有在办议题（写「负责 #编号 标题」）" },
+  { value: "no-issue", label: "没有议题（徽章显忙碌 / 空闲 / 出错）" },
+];
 
 const demoWidth = ref(586);
 const demoPreset = ref<"full" | "remote" | "with-issue" | "no-issue">("full");
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onDemoPresetChange(value: string | number) {
+  demoPreset.value = value as "full" | "remote" | "with-issue" | "no-issue";
+}
 
 const PRESET_LABEL: Record<string, string> = {
   full: "完整状态",

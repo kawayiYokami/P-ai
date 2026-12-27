@@ -35,11 +35,13 @@
     <div v-if="showConversationActions && selectionDeliverCardOpen" class="mt-3 rounded-box border border-base-300 bg-base-200/50 px-3 py-3">
       <div class="text-sm font-medium">{{ t("chat.selection.forward") }}</div>
       <div class="mt-1 text-xs opacity-70">{{ t("chat.selection.forwardHint") }}</div>
-      <select v-model="selectionDeliverTargetKey" class="select select-bordered select-sm mt-3 w-full" :disabled="selectionDeliverTargetOptions.length === 0">
-        <option v-for="item in selectionDeliverTargetOptions" :key="item.targetKey" :value="item.targetKey">
-          {{ selectionDeliverOptionLabel(item) }}
-        </option>
-      </select>
+      <PaiSelect
+        v-model="selectionDeliverTargetKey"
+        class="mt-3 w-full"
+        size="sm"
+        :options="selectionDeliverTargetSelectOptions"
+        :disabled="selectionDeliverTargetOptions.length === 0"
+      />
       <div class="mt-3 flex items-center justify-end gap-2">
         <button type="button" class="btn btn-md" @click="closeSelectionDeliverCard">{{ t("common.cancel") }}</button>
         <button type="button" class="btn btn-md btn-primary" :disabled="!selectionDeliverTargetKey" @click="confirmSelectionDeliver">
@@ -54,6 +56,7 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import PaiSelect, { type PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import type { ChatConversationOverviewItem, ConversationForwardTarget, RemoteImContactConversationOption } from "../../../types/app";
 import { resolveConversationDisplayTitle } from "../utils/conversation-title";
 
@@ -135,6 +138,13 @@ function selectionDeliverOptionLabel(item: {
   }
   return parts.join(" / ");
 }
+
+const selectionDeliverTargetSelectOptions = computed<PaiSelectOption[]>(() =>
+  selectionDeliverTargetOptions.value.map((item) => ({
+    value: item.targetKey,
+    label: selectionDeliverOptionLabel(item),
+  })),
+);
 
 function openSelectionDeliverCard() {
   if (selectionDeliverTargetOptions.value.length === 0) return;

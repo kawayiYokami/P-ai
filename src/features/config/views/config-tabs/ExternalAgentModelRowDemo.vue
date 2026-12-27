@@ -10,29 +10,15 @@
     <div class="flex flex-wrap items-center gap-3 border-b border-base-300 px-3 py-2 text-xs">
       <label class="flex items-center gap-1">
         宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="420">420</option>
-          <option :value="560">560</option>
-          <option :value="720">720</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <label class="flex items-center gap-1">
         模型清单
-        <select v-model="demoCase" class="select select-bordered select-xs">
-          <option value="slash">带斜杠前缀（opencode）</option>
-          <option value="plain">不带斜杠（claude）</option>
-          <option value="custom">手填值不在候选里</option>
-        </select>
+        <PaiSelect :model-value="demoCase" :options="CASE_OPTIONS" size="xs" @update:model-value="onDemoCaseChange" />
       </label>
       <label class="flex items-center gap-1">
         状态
-        <select v-model="demoState" class="select select-bordered select-xs">
-          <option value="ready">有候选</option>
-          <option value="empty">无候选（只能手填）</option>
-          <option value="unsupported">不支持按智能体选</option>
-          <option value="loading">加载中</option>
-          <option value="error">读取失败</option>
-        </select>
+        <PaiSelect :model-value="demoState" :options="STATE_OPTIONS" size="xs" @update:model-value="onDemoStateChange" />
       </label>
     </div>
 
@@ -65,6 +51,26 @@
 import { computed, ref } from "vue";
 import type { ExternalAgentModelDiscovery, ExternalAgentThinkingLevel } from "../../../../types/app";
 import ExternalAgentModelRow from "./ExternalAgentModelRow.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
+
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 420, label: "420" },
+  { value: 560, label: "560" },
+  { value: 720, label: "720" },
+];
+const CASE_OPTIONS: PaiSelectOption[] = [
+  { value: "slash", label: "带斜杠前缀（opencode）" },
+  { value: "plain", label: "不带斜杠（claude）" },
+  { value: "custom", label: "手填值不在候选里" },
+];
+const STATE_OPTIONS: PaiSelectOption[] = [
+  { value: "ready", label: "有候选" },
+  { value: "empty", label: "无候选（只能手填）" },
+  { value: "unsupported", label: "不支持按智能体选" },
+  { value: "loading", label: "加载中" },
+  { value: "error", label: "读取失败" },
+];
 
 const demoWidth = ref(560);
 
@@ -72,6 +78,18 @@ const demoCase = ref<"slash" | "plain" | "custom">(
   (new URLSearchParams(window.location.search).get("case") as "slash" | "plain" | "custom") || "slash",
 );
 const demoState = ref<"ready" | "empty" | "unsupported" | "loading" | "error">("ready");
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onDemoCaseChange(value: string | number) {
+  demoCase.value = value as "slash" | "plain" | "custom";
+}
+
+function onDemoStateChange(value: string | number) {
+  demoState.value = value as "ready" | "empty" | "unsupported" | "loading" | "error";
+}
 
 /** 真实外部智能体自报的模型 id 原文：斜杠前缀就是分组，不做任何加工。 */
 const THINKING: ExternalAgentThinkingLevel[] = [

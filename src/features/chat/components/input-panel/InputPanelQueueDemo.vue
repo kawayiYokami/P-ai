@@ -11,19 +11,11 @@
     <div class="flex flex-wrap items-center gap-3 border-b border-base-300 px-3 py-2 text-xs">
       <label class="flex items-center gap-1">
         宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="390">390</option>
-          <option :value="618">618</option>
-          <option :value="1280">1280</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <label class="flex items-center gap-1">
         状态
-        <select v-model="demoState" class="select select-bordered select-xs">
-          <option value="mixed">混合（引导+正常+挂起，共 5 条）</option>
-          <option value="allHeld">全部挂起</option>
-          <option value="single">单条</option>
-        </select>
+        <PaiSelect :model-value="demoState" :options="STATE_OPTIONS" size="xs" @update:model-value="onDemoStateChange" />
       </label>
     </div>
 
@@ -48,11 +40,32 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import InputPanelQueue from "./InputPanelQueue.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import type { ChatQueueEvent } from "../../composables/use-chat-queue";
+
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 390, label: "390" },
+  { value: 618, label: "618" },
+  { value: 1280, label: "1280" },
+];
+const STATE_OPTIONS: PaiSelectOption[] = [
+  { value: "mixed", label: "混合（引导+正常+挂起，共 5 条）" },
+  { value: "allHeld", label: "全部挂起" },
+  { value: "single", label: "单条" },
+];
 
 const demoWidth = ref(618);
 const demoState = ref<"mixed" | "allHeld" | "single">("mixed");
 const actionCount = ref(0);
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onDemoStateChange(value: string | number) {
+  demoState.value = value as "mixed" | "allHeld" | "single";
+}
 
 function demoEvent(overrides: Partial<ChatQueueEvent>): ChatQueueEvent {
   return {

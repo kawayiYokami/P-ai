@@ -55,12 +55,12 @@
                     {{ t("config.memory.importScopeCount", { count: scopeItem.count }) }}
                   </div>
                 </div>
-                <select v-model="scopeTargetMap[scopeItem.scope]" class="select select-bordered w-full">
-                  <option value="">{{ t("config.memory.importSelectPersona") }}</option>
-                  <option v-for="persona in importablePersonas" :key="persona.id" :value="persona.id">
-                    {{ persona.name }}
-                  </option>
-                </select>
+                <PaiSelect
+                  :model-value="scopeTargetMap[scopeItem.scope]"
+                  :options="importPersonaOptions"
+                  class="w-full"
+                  @update:model-value="setScopeTarget(scopeItem.scope, $event)"
+                />
               </div>
               <div class="text-xs opacity-60">{{ t("config.memory.importScopeMappingsHint") }}</div>
             </div>
@@ -125,6 +125,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from "vue";
 import AppIcon from "../../shared/components/AppIcon.vue";
+import PaiSelect, { type PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import { useI18n } from "vue-i18n";
 import { invokeTauri } from "../../../services/tauri-api";
 
@@ -189,6 +190,15 @@ const canConfirm = computed(() => {
   if (scopes.length === 0) return false;
   return scopes.every((item) => !!String(scopeTargetMap.value[item.scope] || "").trim());
 });
+
+const importPersonaOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t("config.memory.importSelectPersona") },
+  ...importablePersonas.value.map((persona) => ({ value: persona.id, label: persona.name })),
+]);
+
+function setScopeTarget(scope: string, value: string | number) {
+  scopeTargetMap.value[scope] = String(value);
+}
 
 function memoryTypeBadgeClass(type: string): string {
   const classes: Record<string, string> = {

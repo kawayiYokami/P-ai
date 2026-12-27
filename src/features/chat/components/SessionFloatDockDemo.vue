@@ -44,44 +44,23 @@
       <span class="mx-1 h-4 w-px bg-base-300"></span>
       <label class="flex items-center gap-1">
         模式
-        <select v-model="workspaceWorkMode" class="select select-bordered select-xs">
-          <option value="directory">目录</option>
-          <option value="worktree">工作树</option>
-        </select>
+        <PaiSelect :model-value="workspaceWorkMode" :options="WORK_MODE_OPTIONS" size="xs" @update:model-value="onWorkModeChange" />
       </label>
       <label class="flex items-center gap-1">
         权限
-        <select v-model="workspacePermission" class="select select-bordered select-xs">
-          <option value="approval">审查</option>
-          <option value="full_access">全权</option>
-          <option value="autonomous">无限制</option>
-        </select>
+        <PaiSelect :model-value="workspacePermission" :options="PERMISSION_OPTIONS" size="xs" @update:model-value="onPermissionChange" />
       </label>
       <label class="flex items-center gap-1">
         监控
-        <select v-model="monitorPreset" class="select select-bordered select-xs">
-          <option value="empty">无</option>
-          <option value="delegate">仅委派</option>
-          <option value="task">仅任务</option>
-          <option value="shell">仅 Shell</option>
-          <option value="mixed">混合</option>
-        </select>
+        <PaiSelect :model-value="monitorPreset" :options="MONITOR_OPTIONS" size="xs" @update:model-value="onMonitorPresetChange" />
       </label>
       <label v-if="showMentionCandidates" class="flex items-center gap-1">
         人格名
-        <select v-model="mentionNamePreset" class="select select-bordered select-xs">
-          <option value="normal">常规</option>
-          <option value="long">超长</option>
-        </select>
+        <PaiSelect :model-value="mentionNamePreset" :options="MENTION_NAME_OPTIONS" size="xs" @update:model-value="onMentionNamePresetChange" />
       </label>
       <label class="flex items-center gap-1">
         演示宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="618">618 · 聊天窗实际</option>
-          <option :value="560">560</option>
-          <option :value="480">480</option>
-          <option :value="400">400 · 压测</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
     </GalleryControls>
 
@@ -161,6 +140,8 @@ import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import type { ChatMentionEntry, ChatMentionTarget, ConversationDelegateStatusSummary, ShellWorkMode } from "../../../types/app";
 import ChatWorkspaceToolbar from "./ChatWorkspaceToolbar.vue";
 import { SESSION_TIMELINE_CIRCLE } from "./session-float-styles";
@@ -172,10 +153,57 @@ const showMenu = ref(true);
 const showWorkspace = ref(true);
 const showAutoPush = ref(true);
 const showMonitor = ref(true);
+const WORK_MODE_OPTIONS: PaiSelectOption[] = [
+  { value: "directory", label: "目录" },
+  { value: "worktree", label: "工作树" },
+];
+const PERMISSION_OPTIONS: PaiSelectOption[] = [
+  { value: "approval", label: "审查" },
+  { value: "full_access", label: "全权" },
+  { value: "autonomous", label: "无限制" },
+];
+const MONITOR_OPTIONS: PaiSelectOption[] = [
+  { value: "empty", label: "无" },
+  { value: "delegate", label: "仅委派" },
+  { value: "task", label: "仅任务" },
+  { value: "shell", label: "仅 Shell" },
+  { value: "mixed", label: "混合" },
+];
+const MENTION_NAME_OPTIONS: PaiSelectOption[] = [
+  { value: "normal", label: "常规" },
+  { value: "long", label: "超长" },
+];
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 618, label: "618 · 聊天窗实际" },
+  { value: 560, label: "560" },
+  { value: 480, label: "480" },
+  { value: 400, label: "400 · 压测" },
+];
+
 const demoWidth = ref(618);
 const workspaceWorkMode = ref<ShellWorkMode>("worktree");
 const workspacePermission = ref<"approval" | "full_access" | "autonomous">("approval");
 const monitorPreset = ref<"empty" | "delegate" | "task" | "shell" | "mixed">("mixed");
+
+function onWorkModeChange(value: string | number) {
+  workspaceWorkMode.value = value as ShellWorkMode;
+}
+
+function onPermissionChange(value: string | number) {
+  workspacePermission.value = value as "approval" | "full_access" | "autonomous";
+}
+
+function onMonitorPresetChange(value: string | number) {
+  monitorPreset.value = value as "empty" | "delegate" | "task" | "shell" | "mixed";
+}
+
+function onMentionNamePresetChange(value: string | number) {
+  mentionNamePreset.value = value as "normal" | "long";
+}
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
 
 const longWorkspaceName = ref(false);
 const workspaceName = computed(() =>

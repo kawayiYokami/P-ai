@@ -5,11 +5,7 @@
         <input v-model="draft" type="checkbox" class="checkbox checkbox-xs" />
         草稿会话（带收件人卡片）
       </label>
-      <select v-model.number="demoWidth" class="select select-bordered select-xs">
-        <option :value="620">620</option>
-        <option :value="480">480</option>
-        <option :value="360">360（窄）</option>
-      </select>
+      <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       <button type="button" class="btn btn-xs btn-primary" @click="runAll">跑分组测量</button>
       <span class="text-base-content/60">{{ statusText }}</span>
     </GalleryControls>
@@ -36,12 +32,23 @@
 import { computed, nextTick, onMounted, ref } from "vue";
 import ChatView from "./ChatView.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import type { ChatMessageBlock } from "../../../types/app";
 
 type ChatViewProps = InstanceType<typeof ChatView>["$props"];
 
 const TURN_COUNT = 30;
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 620, label: "620" },
+  { value: 480, label: "480" },
+  { value: 360, label: "360（窄）" },
+];
 const demoWidth = ref(620);
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
 const draft = ref(false);
 const stageRef = ref<HTMLElement | null>(null);
 const statusText = ref("待测量");

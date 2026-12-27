@@ -2,11 +2,7 @@
   <div class="space-y-3">
     <GalleryControls>
       <span class="text-base-content/60">宽度</span>
-      <select v-model.number="demoWidth" class="select select-bordered select-xs">
-        <option :value="280">280px</option>
-        <option :value="320">320px</option>
-        <option :value="360">360px</option>
-      </select>
+      <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       <template #hint>
         使用真实 ChatConversationSidebar 组件与 mock 概览数据：含 4 级分支缩进（3 级封顶）、执行中、未读、待审查与最近会话区块。
       </template>
@@ -39,8 +35,20 @@ import type { ApiProviderConfigItem, ChatConversationOverviewItem } from "../../
 import type { ConversationSidebarTab } from "../utils/conversation-sections";
 import ChatConversationSidebar from "./ChatConversationSidebar.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
+
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 280, label: "280px" },
+  { value: 320, label: "320px" },
+  { value: 360, label: "360px" },
+];
 
 const demoWidth = ref(320);
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
 const activeTab = ref<ConversationSidebarTab>("local");
 const activeConversationId = ref("conv-root");
 

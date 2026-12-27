@@ -52,15 +52,14 @@
       单独占一行而不是塞进上面那条：面板最窄 334 时，那一行已经排满，再挤一个下拉会换行把内容区压矮。
     -->
     <div v-if="tab === 'console'" class="flex shrink-0 items-center gap-2 px-2 pb-1">
-      <select
-        v-model="consoleLevel"
-        class="select select-xs h-6 min-h-6 w-auto max-w-36 shrink font-mono text-xs"
+      <PaiSelect
+        class="h-6 min-h-6 w-auto max-w-36 shrink font-mono text-xs"
+        size="xs"
+        :model-value="consoleLevel"
+        :options="consoleLevelSelectOptions"
         :aria-label="t('chat.browserPreview.consoleLevelLabel')"
-      >
-        <option v-for="level in CONSOLE_LEVEL_OPTIONS" :key="level.value" :value="level.value">
-          {{ t(level.labelKey) }}
-        </option>
-      </select>
+        @update:model-value="onConsoleLevelChange"
+      />
       <span class="ml-auto shrink-0 font-mono text-xs tabular-nums text-base-content/70">
         {{ visibleConsoleEntries.length }} / {{ consoleEntries.length }}
       </span>
@@ -199,6 +198,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
+import PaiSelect, { type PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import { writeTransportClipboardText } from "../../../../services/tauri-api";
 import { BROWSER_TOOL_TABS, useBrowserTools } from "../../composables/use-browser-tools";
 import {
@@ -248,6 +248,18 @@ const CONSOLE_LEVEL_OPTIONS = Object.freeze(
     labelKey: `chat.browserPreview.consoleLevel.${value}`,
   })),
 );
+
+const consoleLevelSelectOptions = computed<PaiSelectOption[]>(() =>
+  CONSOLE_LEVEL_OPTIONS.map((level) => ({
+    value: level.value,
+    label: t(level.labelKey),
+  })),
+);
+
+function onConsoleLevelChange(value: string | number) {
+  const next = BROWSER_CONSOLE_LEVELS.find((level) => level === value);
+  if (next) consoleLevel.value = next;
+}
 
 const {
   tab,

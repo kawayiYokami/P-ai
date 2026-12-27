@@ -3,11 +3,7 @@
     <GalleryControls>
       <label class="flex items-center gap-1">
         演示宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="618">618 · 聊天窗实际</option>
-          <option :value="520">520</option>
-          <option :value="420">420 · 压测</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <label class="flex cursor-pointer items-center gap-1">
         <input v-model="withPreview" type="checkbox" class="checkbox checkbox-xs" />
@@ -15,11 +11,7 @@
       </label>
       <label class="flex cursor-pointer items-center gap-1">
         点数
-        <select v-model.number="anchorCount" class="select select-bordered select-xs">
-          <option :value="3">3</option>
-          <option :value="6">6</option>
-          <option :value="14">14 · 换行</option>
-        </select>
+        <PaiSelect :model-value="anchorCount" :options="ANCHOR_COUNT_OPTIONS" size="xs" @update:model-value="onAnchorCountChange" />
       </label>
       <span class="text-base-content/45">蛇形时间线浮条：与工作条同一条胶囊，只换内容</span>
     </GalleryControls>
@@ -92,12 +84,33 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import TimelineSnakeBoard from "./TimelineSnakeBoard.vue";
+
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 618, label: "618 · 聊天窗实际" },
+  { value: 520, label: "520" },
+  { value: 420, label: "420 · 压测" },
+];
+const ANCHOR_COUNT_OPTIONS: PaiSelectOption[] = [
+  { value: 3, label: "3" },
+  { value: 6, label: "6" },
+  { value: 14, label: "14 · 换行" },
+];
 
 const demoWidth = ref(618);
 const withPreview = ref(true);
 const anchorCount = ref(6);
 const timelineButtonRef = ref<HTMLElement | null>(null);
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onAnchorCountChange(value: string | number) {
+  anchorCount.value = Number(value);
+}
 
 const anchors = computed(() =>
   Array.from({ length: anchorCount.value }, (_, index) => ({

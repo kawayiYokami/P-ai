@@ -46,19 +46,13 @@
         </button>
       </div>
       <div class="text-xs opacity-70 whitespace-nowrap">{{ conversationText }}</div>
-      <select
-        class="select select-sm select-bordered w-full"
-        :value="selectedConversationId"
-        @change="onConversationChange"
-      >
-        <option
-          v-for="item in conversationOptions"
-          :key="item.conversationId"
-          :value="item.conversationId"
-        >
-          {{ item.title || item.conversationId }}
-        </option>
-      </select>
+      <PaiSelect
+        class="w-full"
+        size="sm"
+        :model-value="selectedConversationId"
+        :options="conversationSelectOptions"
+        @update:model-value="onConversationChange"
+      />
     </div>
     <div v-if="loading" class="text-sm opacity-70">{{ loadingText }}</div>
     <div v-else-if="!mode" class="flex flex-1 items-center justify-center text-sm opacity-70 whitespace-pre-line">
@@ -83,9 +77,11 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import PaiSelect, { type PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import type { PromptPreviewConversationScope, RequestPreviewMode } from "../../composables/use-prompt-preview";
 
-defineProps<{
+const props = defineProps<{
   mode: RequestPreviewMode | "system" | null;
   conversationScope: PromptPreviewConversationScope;
   loading: boolean;
@@ -118,8 +114,14 @@ const emit = defineEmits<{
   selectConversation: [conversationId: string];
 }>();
 
-function onConversationChange(event: Event) {
-  const target = event.target as HTMLSelectElement | null;
-  emit("selectConversation", target?.value || "");
+function onConversationChange(value: string | number) {
+  emit("selectConversation", String(value ?? ""));
 }
+
+const conversationSelectOptions = computed<PaiSelectOption[]>(() =>
+  props.conversationOptions.map((item) => ({
+    value: item.conversationId,
+    label: item.title || item.conversationId,
+  })),
+);
 </script>

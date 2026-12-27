@@ -17,16 +17,14 @@
     <div class="grid grid-cols-1 gap-4 pb-8">
       <!-- 检索条：来源 + 关键词 -->
       <div class="flex flex-wrap items-center gap-3">
-        <select
+        <PaiSelect
           v-model="sourceId"
-          class="select select-bordered select-sm h-9 min-w-[12rem] text-xs"
+          size="sm"
+          class="min-w-48"
+          :options="sourceSelectOptions"
           :disabled="loading || sources.length === 0"
           @change="onSourceChange"
-        >
-          <option v-for="source in sources" :key="source.id" :value="source.id">
-            {{ source.name }}
-          </option>
-        </select>
+        />
         <div class="relative min-w-[12rem] flex-1 sm:w-72">
           <PaiInput
             v-model="query"
@@ -243,6 +241,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, type ComponentPubl
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import PaiInput from "../../../shared/components/PaiInput.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import type { CatalogEntry, CatalogSourceInfo } from "../../../../types/app";
 import {
   fetchCatalogIconDataUrl,
@@ -273,6 +273,9 @@ const catalogTabs = computed<UnderlineTabItem[]>(() => [
 
 const sources = ref<CatalogSourceInfo[]>([]);
 const sourceId = ref("");
+const sourceSelectOptions = computed<PaiSelectOption[]>(() =>
+  sources.value.map((source) => ({ value: source.id, label: source.name })),
+);
 const query = ref("");
 const page = ref(1);
 const entries = ref<CatalogEntry[]>([]);

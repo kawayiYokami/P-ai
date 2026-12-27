@@ -107,6 +107,15 @@ async function setInputValue(panel: ReturnType<typeof mountComposer>, text: stri
   await nextTick();
 }
 
+async function waitForDropdownPanel() {
+  let panel: Element | null = null;
+  await vi.waitFor(() => {
+    panel = document.querySelector("[data-pai-dropdown-panel]");
+    expect(panel).not.toBeNull();
+  });
+  return panel!;
+}
+
 afterEach(() => {
   document.body.innerHTML = "";
 });
@@ -152,12 +161,10 @@ describe("移动端底栏按钮首次点按", () => {
 
     const modeTrigger = panel.query<HTMLButtonElement>("[data-mode-trigger]")!;
     touchTap(modeTrigger);
-    await nextTick();
-    await nextTick();
-
+    const modePanel = await waitForDropdownPanel();
     expect(document.activeElement, "点工具栏按钮不应让输入框失焦").toBe(textarea);
     expect(
-      document.querySelector("[data-pai-dropdown-panel]"),
+      modePanel,
       "模式菜单必须被首次点按打开",
     ).not.toBeNull();
 
@@ -170,10 +177,7 @@ describe("移动端底栏按钮首次点按", () => {
     const moreTrigger = panel.query<HTMLButtonElement>("[data-composer-more]")!;
 
     touchTap(moreTrigger);
-    await nextTick();
-    await nextTick();
-
-    const panelEl = document.querySelector("[data-pai-dropdown-panel]");
+    const panelEl = await waitForDropdownPanel();
     expect(panelEl, "更多菜单必须被首次点按打开").not.toBeNull();
     const imageItem = panelEl!.querySelector<HTMLButtonElement>("button");
     expect(imageItem).not.toBeNull();

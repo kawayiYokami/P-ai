@@ -4,7 +4,7 @@
   <div ref="rootRef" class="relative">
     <button
       type="button"
-      class="select select-bordered flex w-full items-center justify-between gap-2 pr-3 text-left"
+      class="input input-bordered flex w-full cursor-pointer items-center justify-between gap-2 text-left"
       :disabled="disabled"
       @click="toggleOpen"
     >

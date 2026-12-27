@@ -10,33 +10,19 @@
     <div class="flex flex-wrap items-center gap-3 border-b border-base-300 px-3 py-2 text-xs">
       <label class="flex items-center gap-1">
         宽度
-        <select v-model.number="demoWidth" class="select select-bordered select-xs">
-          <option :value="420">420</option>
-          <option :value="560">560</option>
-        </select>
+        <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       </label>
       <label class="flex items-center gap-1">
         宿主
-        <select v-model="demoHost" class="select select-bordered select-xs">
-          <option value="chat">聊天窗口（招募人格）</option>
-          <option value="config">配置窗口（保存人格）</option>
-        </select>
+        <PaiSelect :model-value="demoHost" :options="HOST_OPTIONS" size="xs" @update:model-value="onDemoHostChange" />
       </label>
       <label class="flex items-center gap-1">
         错误档位
-        <select v-model="demoCase" class="select select-bordered select-xs">
-          <option value="server">502 服务端错误</option>
-          <option value="auth">401 鉴权失败</option>
-          <option value="timeout">超时</option>
-          <option value="unknown">未知长文本</option>
-        </select>
+        <PaiSelect :model-value="demoCase" :options="CASE_OPTIONS" size="xs" @update:model-value="onDemoCaseChange" />
       </label>
       <label class="flex items-center gap-1">
         当前快速模型
-        <select v-model="demoModelId" class="select select-bordered select-xs">
-          <option value="">不配置</option>
-          <option value="demo-fast">gpt-6-astra</option>
-        </select>
+        <PaiSelect :model-value="demoModelId" :options="MODEL_OPTIONS" size="xs" @update:model-value="onDemoModelIdChange" />
       </label>
       <button type="button" class="btn btn-xs btn-primary" @click="demoOpen = true">弹出卡片</button>
     </div>
@@ -65,6 +51,27 @@
 import { computed, ref } from "vue";
 import type { ApiProviderConfigItem } from "../../../types/app";
 import QuickModelUnavailableCard from "./QuickModelUnavailableCard.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
+
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 420, label: "420" },
+  { value: 560, label: "560" },
+];
+const HOST_OPTIONS: PaiSelectOption[] = [
+  { value: "chat", label: "聊天窗口（招募人格）" },
+  { value: "config", label: "配置窗口（保存人格）" },
+];
+const CASE_OPTIONS: PaiSelectOption[] = [
+  { value: "server", label: "502 服务端错误" },
+  { value: "auth", label: "401 鉴权失败" },
+  { value: "timeout", label: "超时" },
+  { value: "unknown", label: "未知长文本" },
+];
+const MODEL_OPTIONS: PaiSelectOption[] = [
+  { value: "", label: "不配置" },
+  { value: "demo-fast", label: "gpt-6-astra" },
+];
 
 const demoWidth = ref(560);
 /** 卡片是 dialog 浮层，默认收起；点「弹出卡片」才盖上来，关掉后还能再开。 */
@@ -75,6 +82,22 @@ const demoHost = ref<"chat" | "config">(
 );
 const demoCase = ref<"server" | "auth" | "timeout" | "unknown">("server");
 const demoModelId = ref("demo-fast");
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onDemoHostChange(value: string | number) {
+  demoHost.value = value as "chat" | "config";
+}
+
+function onDemoCaseChange(value: string | number) {
+  demoCase.value = value as "server" | "auth" | "timeout" | "unknown";
+}
+
+function onDemoModelIdChange(value: string | number) {
+  demoModelId.value = String(value);
+}
 
 const demoHostText = computed(() =>
   demoHost.value === "chat"

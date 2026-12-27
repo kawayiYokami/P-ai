@@ -1,20 +1,12 @@
 <template>
   <div class="flex flex-col gap-2 p-2">
     <GalleryControls>
-      <select v-model.number="demoWidth" class="select select-bordered select-xs">
-        <option :value="586">586（两列贴墙）</option>
-        <option :value="420">420</option>
-        <option :value="320">320（真机右栏默认宽度）</option>
-        <option :value="300">300</option>
-      </select>
+      <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       <label class="flex items-center gap-1 text-xs">
         <input v-model="withTeam" type="checkbox" class="checkbox checkbox-xs" />
         有名册
       </label>
-      <select v-model="statePreset" class="select select-bordered select-xs">
-        <option value="working">有队员在工作</option>
-        <option value="idle">全部空闲</option>
-      </select>
+      <PaiSelect :model-value="statePreset" :options="STATE_PRESET_OPTIONS" size="xs" @update:model-value="onStatePresetChange" />
       <span class="text-xs text-base-content/60">{{ members.length }} 名队员</span>
     </GalleryControls>
     <div
@@ -47,6 +39,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, ref, watch } from "vue";
 import ChatHomePanel from "./ChatHomePanel.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import type { KanbanIssue } from "../composables/use-kanban-board";
 import type { TeamMemberTileItem } from "./team-member-tile";
 
@@ -130,8 +124,28 @@ const idlePreset: TeamMemberTileItem[] = (
   countParam > 0 ? baseMembers.slice(0, countParam) : baseMembers
 ).map((member) => ({ ...member, memberState: "idle" }));
 
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 586, label: "586（两列贴墙）" },
+  { value: 420, label: "420" },
+  { value: 320, label: "320（真机右栏默认宽度）" },
+  { value: 300, label: "300" },
+];
+
+const STATE_PRESET_OPTIONS: PaiSelectOption[] = [
+  { value: "working", label: "有队员在工作" },
+  { value: "idle", label: "全部空闲" },
+];
+
 const statePreset = ref<"working" | "idle">("working");
 const members = computed(() => (statePreset.value === "working" ? workingPreset : idlePreset));
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
+
+function onStatePresetChange(value: string | number) {
+  statePreset.value = value as "working" | "idle";
+}
 
 async function measure() {
   try {

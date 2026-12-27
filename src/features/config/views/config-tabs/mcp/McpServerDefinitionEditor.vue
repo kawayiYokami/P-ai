@@ -4,15 +4,15 @@
       <div class="space-y-2">
         <div class="grid grid-cols-10 items-center gap-3">
           <span class="col-span-3 text-sm text-base-content/70">{{ t("config.mcp.transport") }}</span>
-          <select
-            :value="transport"
-            class="select select-sm select-bordered col-span-7 w-full"
+          <PaiSelect
+            class="col-span-7 w-full"
+            size="sm"
+            :model-value="transport"
+            :options="transportSelectOptions"
             :disabled="disabled"
+            :aria-label="t('config.mcp.transport')"
             @change="onTransportSelect"
-          >
-            <option value="stdio">{{ t("config.mcp.transportStdio") }}</option>
-            <option value="http">{{ t("config.mcp.transportHttp") }}</option>
-          </select>
+          />
         </div>
 
         <template v-if="transport === 'stdio'">
@@ -138,6 +138,8 @@
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../../shared/components/AppIcon.vue";
+import PaiSelect from "../../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../../shared/components/PaiSelect.vue";
 import McpKeyValueRows, { type McpKeyValueRow } from "./McpKeyValueRows.vue";
 
 /**
@@ -147,7 +149,7 @@ import McpKeyValueRows, { type McpKeyValueRow } from "./McpKeyValueRows.vue";
  * 不引入第二份持久化结构。定义可以是「mcpServers 一个成员」或「单 server 直接字段」等多种形态，
  * 写回时只替换当前那条 server 的字段，容器与其它成员原样保留。
  *
- * 模式切换按钮由宿主放在卡片标题行（`ConfigCard` 的 `#actions`），这里只接收 `mode`。
+ * 模式切换按钮由宿主放在卡片标题行（`ConfigGroup` 的 `#actions`），这里只接收 `mode`。
  */
 
 const props = withDefaults(defineProps<{
@@ -411,8 +413,13 @@ function switchTransport(next: Transport) {
   flush();
 }
 
-function onTransportSelect(event: Event) {
-  const next = (event.target as HTMLSelectElement).value;
+const transportSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "stdio", label: t("config.mcp.transportStdio") },
+  { value: "http", label: t("config.mcp.transportHttp") },
+]);
+
+function onTransportSelect(value: unknown) {
+  const next = String(value || "");
   switchTransport(next === "http" ? "http" : "stdio");
 }
 

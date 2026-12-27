@@ -5,10 +5,7 @@
         <input :checked="wrapEnabled" type="checkbox" class="checkbox checkbox-xs" @change="toggleWrap" />
         软换行
       </label>
-      <select v-model.number="demoWidth" class="select select-bordered select-xs">
-        <option :value="620">620</option>
-        <option :value="900">900</option>
-      </select>
+      <PaiSelect :model-value="demoWidth" :options="WIDTH_OPTIONS" size="xs" @update:model-value="onDemoWidthChange" />
       <button type="button" class="btn btn-xs btn-primary" @click="runAll">跑测量</button>
       <span class="text-base-content/60">{{ statusText }}</span>
     </GalleryControls>
@@ -41,13 +38,23 @@
 import { onMounted, ref } from "vue";
 import FileReaderPanel from "./FileReaderPanel.vue";
 import GalleryControls from "../../dev-gallery/GalleryControls.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
 
 const DEMO_PATH = "E:/demo/workspace/src/long-lines.ts";
 const TOTAL_LINES = 2000;
 const BLOCK_LINES = 120;
 const LINE_CHARS = 260;
+const WIDTH_OPTIONS: PaiSelectOption[] = [
+  { value: 620, label: "620" },
+  { value: 900, label: "900" },
+];
 const demoWidth = ref(620);
+
+function onDemoWidthChange(value: string | number) {
+  demoWidth.value = Number(value);
+}
 const statusText = ref("待测量");
 const reportText = ref("");
 const { fileReaderLineWrapEnabled: wrapEnabled, toggleFileReaderLineWrapEnabled } = useFileReaderAppearance();

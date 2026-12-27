@@ -3,13 +3,14 @@
     <template #row-language>
       <div class="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <span class="text-sm">{{ t("appearance.textLanguage") }}</span>
-        <select
-          class="select select-bordered select-sm w-52 max-w-full shrink-0"
-          :value="props.uiLanguage"
-          @change="$emit('update:uiLanguage', ($event.target as HTMLSelectElement).value)"
-        >
-          <option v-for="opt in props.localeOptions" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-        </select>
+        <PaiSelect
+          class="w-52 max-w-full shrink-0"
+          size="sm"
+          :model-value="props.uiLanguage"
+          :options="localeSelectOptions"
+          :aria-label="t('appearance.textLanguage')"
+          @update:model-value="(value) => emit('update:uiLanguage', String(value))"
+        />
       </div>
     </template>
 
@@ -212,6 +213,8 @@ import { computed, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { canUseTransportSystemFonts, listTransportSystemFonts } from "../../../../services/tauri-api";
 import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import FontFamilySelect from "../../components/FontFamilySelect.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
@@ -248,6 +251,10 @@ const props = defineProps<{
   generatedLightTokens: GeneratedThemeTokens;
   generatedDarkTokens: GeneratedThemeTokens;
 }>();
+
+const localeSelectOptions = computed<PaiSelectOption[]>(() =>
+  props.localeOptions.map((opt) => ({ value: opt.value, label: opt.label })),
+);
 
 const emit = defineEmits<{
   (e: "update:uiLanguage", value: string): void;

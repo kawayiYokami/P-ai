@@ -1,31 +1,18 @@
 <template>
-  <div
-    ref="rootRef"
-    class="relative"
-    :class="rootClass"
-    @mouseenter="handleRootMouseEnter"
-    @mouseleave="handleRootMouseLeave"
-  >
-    <slot name="trigger" :open="isOpen" :toggle="toggle" :close="close" :openDropdown="openDropdown" />
-    <!-- 非 Teleport：absolute 跟随 trigger，完全在文档流内 -->
-    <Transition :name="transitionName">
+  <PopoverRoot :open="isOpen" @update:open="handleRootOpenChange">
+    <PopoverAnchor as-child>
       <div
-        v-if="isOpen && !teleport"
-        ref="inlinePanelRef"
-        v-touch-tap
-        data-pai-dropdown-panel
-        class="z-30 overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl"
-        :class="panelClass"
-        :style="resolvedPanelStyle"
-        @mouseenter="handlePanelMouseEnter"
-        @mouseleave="handlePanelMouseLeave"
+        v-bind="$attrs"
+        class="relative"
+        :class="rootClass"
+        @mouseenter="handleRootMouseEnter"
+        @mouseleave="handleRootMouseLeave"
       >
-        <slot :close="close" :open="isOpen" />
+        <slot name="trigger" :open="isOpen" :toggle="toggle" :close="close" :openDropdown="openDropdown" />
       </div>
-    </Transition>
+    </PopoverAnchor>
 
-    <!-- Teleport：fixed 脱离 overflow 裁剪，按视口定位；对话框已改为 :open 非 top layer，teleport 到 body 即可在最前；不使用 disabled 切换，避免关闭瞬间固定定位面板被移回原位导致瞬移到右边 -->
-    <Teleport v-if="teleport" :to="teleportTo">
+    <PopoverPortal :to="teleportTo" :disabled="!teleport && !sheet">
       <Transition name="pai-drawer-mask" :css="sheet" :appear="sheet">
         <div
           v-if="sheet && isOpen"
@@ -34,35 +21,36 @@
           @click="close"
         ></div>
       </Transition>
-      <Transition :name="sheet ? 'pai-drawer' : transitionName" :css="sheet" :appear="sheet">
-        <div
-          v-if="isOpen"
-          ref="teleportedPanelRef"
-          v-touch-tap
-          data-pai-dropdown-panel
-          :class="[
-            sheet
-              ? 'pointer-events-auto fixed inset-x-0 bottom-0 z-[1200] flex max-h-[65vh] w-full flex-col overflow-hidden rounded-t-[20px] border border-base-300/80 bg-base-100/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-base-content shadow-2xl backdrop-blur-md'
-              : 'pointer-events-auto z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 shadow-xl',
-            panelClass,
-          ]"
-          :style="sheet ? undefined : resolvedPanelStyle"
-          :data-theme="teleportTheme"
-          @mouseenter="handlePanelMouseEnter"
-          @mouseleave="handlePanelMouseLeave"
-          @click.stop
-        >
-          <slot :close="close" :open="isOpen" />
-        </div>
-      </Transition>
-    </Teleport>
-  </div>
+      <PopoverContent
+        ref="panelRef"
+        v-touch-tap
+        data-pai-dropdown-panel
+        :side="panelSide"
+        align="start"
+        :side-offset="GAP"
+        :collision-padding="VIEWPORT_MARGIN"
+        :avoid-collisions="true"
+        :position-strategy="panelPositionStrategy"
+        :class="panelClasses"
+        :style="resolvedPanelStyle"
+        :data-theme="teleport || sheet ? teleportTheme : undefined"
+        @pointer-down-outside="handlePointerDownOutside"
+        @open-auto-focus.prevent
+        @close-auto-focus.prevent
+        @mouseenter="handlePanelMouseEnter"
+        @mouseleave="handlePanelMouseLeave"
+      >
+        <slot :close="close" :open="isOpen" />
+      </PopoverContent>
+    </PopoverPortal>
+  </PopoverRoot>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
-import { autoUpdate, flip, offset, shift, size, useFloating } from "@floating-ui/vue";
-import type { Placement } from "@floating-ui/vue";
+import { computed, onBeforeUnmount, ref } from "vue";
+import { PopoverAnchor, PopoverContent, PopoverPortal, PopoverRoot } from "reka-ui";
+
+defineOptions({ inheritAttrs: false });
 import { useTeleportTheme } from "../../../themes/use-teleport-theme";
 import { vTouchTap } from "../touch/touch-tap";
 
@@ -86,7 +74,7 @@ const props = withDefaults(defineProps<{
   theme?: string;
   /** 手机窄屏形态：Teleport 面板改为底部上拉抽屉并带遮罩 */
   sheet?: boolean;
-  /** 追加到面板上的内联样式（定位与尺寸变量仍由 PaiDropdown 提供，这里只用于覆盖） */
+  /** 追加到面板上的内联样式（定位与尺寸变量仍由 Reka Popper 提供，这里只用于覆盖） */
   panelStyle?: Record<string, string>;
 }>(), {
   disabled: false,
@@ -111,15 +99,19 @@ const emit = defineEmits<{
   (e: "close"): void;
 }>();
 
-const rootRef = ref<HTMLElement | null>(null);
-const inlinePanelRef = ref<HTMLElement | null>(null);
-const teleportedPanelRef = ref<HTMLElement | null>(null);
+const panelRef = ref<InstanceType<typeof PopoverContent> | null>(null);
 
 const isOpen = computed(() => Boolean(props.modelValue));
-const transitionName = computed(() => direction.value === "up" ? "pai-dropdown-up" : "pai-dropdown");
-
-/** Teleport 面板的主题属性：皮肤激活时不挂预设 data-theme，直接继承根节点皮肤变量 */
 const teleportTheme = useTeleportTheme(() => props.theme);
+
+const VIEWPORT_MARGIN = 12;
+const GAP = 8;
+
+const panelSide = computed<"top" | "bottom">(() => (props.placement === "top" ? "top" : "bottom"));
+const panelPositionStrategy = computed<"fixed" | "absolute">(() => (props.teleport || props.sheet ? "fixed" : "absolute"));
+
+/** 向上还是向下：按声明方向标记；实际溢出翻边由 Reka Popper 自动处理 */
+const direction = computed<"up" | "down">(() => (props.placement === "top" ? "up" : "down"));
 
 let hoverOpenTimer: ReturnType<typeof setTimeout> | null = null;
 let hoverCloseTimer: ReturnType<typeof setTimeout> | null = null;
@@ -202,133 +194,97 @@ function toggle() {
   else openDropdown();
 }
 
-const VIEWPORT_MARGIN = 12;
-const GAP = 8;
+function handleRootOpenChange(open: boolean) {
+  if (open === isOpen.value) return;
+  if (open) openDropdown();
+  else close();
+}
 
 /**
- * 定位与尺寸全部交给 floating-ui，不再手算 left/top 与 max-height：
- * - `flip` 按真实溢出翻边，`shift` 贴边平移，`autoUpdate` 在滚动/尺寸/布局位移时重算
- * - `size` 把「与视口求交后的可用空间」写成 CSS 变量，面板只按变量约束，
- *   可用空间不足时由面板内部滚动承接，绝不撑到视口外
- * 手算那一版把「上限」写成了下限（最小 96px、最小宽 320px），空间不足时必然溢出。
+ * 嵌套浮层（如面板内再打开的 PaiDropdown / 目录选择器 / 弹窗）的指针事件
+ * 对 Reka 来说属于 outside；其中被标记的浮层不应把外层一起关掉。
  */
-const { floatingStyles, placement: resolvedPlacement, update } = useFloating(
-  rootRef,
-  computed(() => (props.teleport ? teleportedPanelRef.value : inlinePanelRef.value)),
-  {
-    // teleport 面板脱离文档流，用 fixed 按视口定位；inline 面板仍挂在 root 内，
-    // 用 absolute 让 floating-ui 以 offsetParent 为基准换算，祖先有 transform 也不会偏
-    strategy: computed<"fixed" | "absolute">(() => (props.teleport ? "fixed" : "absolute")),
-    placement: computed<Placement>(() => (props.placement === "top" ? "top-start" : "bottom-start")),
-    whileElementsMounted: (...args) => autoUpdate(...args),
-    middleware: computed(() => [
-      offset(GAP),
-      flip({ padding: VIEWPORT_MARGIN }),
-      shift({ padding: VIEWPORT_MARGIN }),
-      size({
-        padding: VIEWPORT_MARGIN,
-        apply({ elements, rects, availableWidth, availableHeight }) {
-          const style = elements.floating.style;
-          style.setProperty("--pai-dropdown-available-width", `${Math.round(availableWidth)}px`);
-          style.setProperty("--pai-dropdown-available-height", `${Math.round(availableHeight)}px`);
-          style.setProperty("--pai-dropdown-anchor-width", `${Math.round(rects.reference.width)}px`);
-        },
-      }),
-    ]),
-  },
-);
+function handlePointerDownOutside(event: Event) {
+  const customEvent = event as { detail?: { originalEvent?: Event }; preventDefault?: () => void };
+  const originalTarget = customEvent.detail?.originalEvent?.target;
+  if (originalTarget instanceof Element && originalTarget.closest("[data-pai-dropdown-panel], [data-pai-floating-layer], dialog[open]")) {
+    customEvent.preventDefault?.();
+  }
+}
 
-/** 向上还是向下：跟随 flip 的实际结果，用于开合动画方向 */
-const direction = computed<"up" | "down">(() =>
-  (resolvedPlacement.value || "").startsWith("top") ? "up" : "down");
+const panelClasses = computed(() => {
+  if (props.sheet) {
+    return [
+      "pai-dropdown-sheet pointer-events-auto fixed inset-x-0 bottom-0 z-[1200] flex max-h-[65vh] w-full flex-col overflow-hidden rounded-t-[20px] border border-base-300/80 bg-base-100/95 pb-[max(0.25rem,env(safe-area-inset-bottom))] text-base-content shadow-2xl backdrop-blur-md",
+      props.panelClass,
+    ];
+  }
+  return [
+    "pai-dropdown-panel pointer-events-auto z-[1300] overflow-hidden rounded-box border border-base-300 bg-base-100 text-base-content shadow-xl",
+    props.panelClass,
+  ];
+});
 
-/** 尺寸只按可用空间取，允许配置更小的上限，不允许超过视口 */
-const panelSizeStyle = computed<Record<string, string>>(() => {
-  const availableHeight = "var(--pai-dropdown-available-height)";
+/**
+ * 尺寸与定位交给 Reka Popover（内部基于 Floating UI）：
+ * 可用宽高由 Popper 写入 CSS 变量，面板只按变量约束，空间不足时内部滚动承接。
+ */
+const resolvedPanelStyle = computed<Record<string, string> | undefined>(() => {
+  if (props.sheet) return undefined;
   const style: Record<string, string> = {
-    maxHeight: props.maxHeight ? `min(${props.maxHeight}px, ${availableHeight})` : availableHeight,
-    maxWidth: "var(--pai-dropdown-available-width)",
+    maxHeight: props.maxHeight
+      ? `min(${props.maxHeight}px, var(--reka-popover-content-available-height))`
+      : "var(--reka-popover-content-available-height)",
+    maxWidth: "var(--reka-popover-content-available-width)",
   };
-  // 只有 teleport 面板锁触发宽度；inline 面板历来按 panel-class 自适应内容，保持原样
-  if (props.teleport && props.matchTriggerWidth) style.width = "var(--pai-dropdown-anchor-width)";
-  return style;
+  // 只有 teleport 面板锁触发宽度；inline 面板仍按 panel-class 自适应内容
+  if (props.teleport && props.matchTriggerWidth) style.width = "var(--reka-popover-trigger-width)";
+  return { ...style, ...(props.panelStyle || {}) };
 });
 
-/**
- * 面板最终样式：定位 + 尺寸 + 调用方追加样式。
- * 不用「等 isPositioned 再显示」那套：一旦定位没算成，面板会永远 hidden，
- * 表现就是点了完全没反应，比首帧闪一下糟糕得多。
- */
-const resolvedPanelStyle = computed<Record<string, string>>(() => ({
-  ...floatingStyles.value,
-  ...panelSizeStyle.value,
-  ...(props.panelStyle || {}),
-}));
-
-async function refreshPosition() {
-  if (!isOpen.value) return;
-  await nextTick();
-  await update();
+/** 暴露给调用方的刷新入口；Reka Popper 自带 autoUpdate，保留签名兼容旧调用 */
+function refreshPosition() {
+  return Promise.resolve();
 }
 
-function handleDocumentPointerDown(event: PointerEvent) {
-  if (!isOpen.value) return;
-  const target = event.target as Node | null;
-  if (!target) return;
-  if (rootRef.value?.contains(target)) return;
-  if (props.teleport && teleportedPanelRef.value?.contains(target)) return;
-  if (!props.teleport && inlinePanelRef.value?.contains(target)) return;
-  // 面板里再挂出的浮层（嵌套下拉、目录选择器、弹窗）同样渲染在 body：
-  // 点它们不算点在外面，否则外层面板会在内层指针按下的瞬间卸载掉。
-  if ((target as Element).closest?.("[data-pai-dropdown-panel], [data-pai-floating-layer], dialog[open]")) return;
-  // 点击到 Teleport 面板内部已在上面 return，不会关闭；此处统一关闭
-  close();
-}
-
-function handleKeydown(event: KeyboardEvent) {
-  if (event.key === "Escape" && isOpen.value) {
-    close();
-  }
-}
-
-watch(() => isOpen.value, async (open) => {
-  if (open) {
-    await nextTick();
-    await refreshPosition();
-  }
-});
-
-watch(() => [props.teleport, props.teleportTo, props.maxHeight, props.placement] as const, () => {
-  if (isOpen.value) void refreshPosition();
-});
-
-onMounted(() => {
-  document.addEventListener("pointerdown", handleDocumentPointerDown);
-  document.addEventListener("keydown", handleKeydown);
-});
-
-onBeforeUnmount(() => {
-  clearHoverTimers();
-  document.removeEventListener("pointerdown", handleDocumentPointerDown);
-  document.removeEventListener("keydown", handleKeydown);
-});
+onBeforeUnmount(clearHoverTimers);
 
 defineExpose({
   refreshPosition,
   direction,
   isOpen,
-  /** 当前面板元素（teleport 时是挂在 body 的那个），供调用方测量高度做展开动画 */
-  panelElement: () => (props.teleport ? teleportedPanelRef.value : inlinePanelRef.value),
+  /** 当前面板元素，供调用方测量高度等 */
+  panelElement: () => panelRef.value?.$el ?? null,
 });
 </script>
 
 <style scoped>
-/* 底部抽屉：打开上滑、收起下滑；遮罩淡入淡出。桌面浮层使用全局 pai-dropdown 淡入淡出 */
-.pai-drawer-enter-active {
+/* 底部抽屉：打开上滑、遮罩淡入淡出。桌面浮层由 Reka Presence 挂载，淡入用 data-state 动画。 */
+.pai-dropdown-panel[data-state="open"] {
+  animation: pai-dropdown-fade 0.18s ease;
+}
+.pai-dropdown-sheet[data-state="open"] {
   animation: pai-drawer-up 0.22s ease-out;
 }
-.pai-drawer-leave-active {
-  animation: pai-drawer-down 0.18s ease-in forwards;
+.pai-drawer-enter-active,
+.pai-drawer-leave-active,
+.pai-drawer-mask-enter-active,
+.pai-drawer-mask-leave-active {
+  transition: opacity 0.2s ease;
+}
+.pai-drawer-enter-from,
+.pai-drawer-leave-to,
+.pai-drawer-mask-enter-from,
+.pai-drawer-mask-leave-to {
+  opacity: 0;
+}
+@keyframes pai-dropdown-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 @keyframes pai-drawer-up {
   from {
@@ -338,30 +294,29 @@ defineExpose({
     transform: translateY(0);
   }
 }
-@keyframes pai-drawer-down {
-  from {
-    transform: translateY(0);
-  }
-  to {
-    transform: translateY(100%);
-  }
-}
-.pai-drawer-mask-enter-active,
-.pai-drawer-mask-leave-active {
-  transition: opacity 0.2s ease;
-}
-.pai-drawer-mask-enter-from,
-.pai-drawer-mask-leave-to {
-  opacity: 0;
-}
 @media (prefers-reduced-motion: reduce) {
+  .pai-dropdown-panel[data-state="open"],
+  .pai-dropdown-sheet[data-state="open"],
   .pai-drawer-enter-active,
-  .pai-drawer-leave-active {
-    animation: none;
-  }
+  .pai-drawer-leave-active,
   .pai-drawer-mask-enter-active,
   .pai-drawer-mask-leave-active {
+    animation: none;
     transition: none;
   }
+}
+</style>
+
+<style>
+/* 手机底部上拉抽屉：外层是 Reka Popper 的定位容器，整层改成贴底全宽 */
+[data-reka-popper-content-wrapper]:has(> .pai-dropdown-sheet) {
+  position: fixed !important;
+  left: 0 !important;
+  right: 0 !important;
+  top: auto !important;
+  bottom: 0 !important;
+  width: 100vw !important;
+  min-width: 0 !important;
+  transform: none !important;
 }
 </style>

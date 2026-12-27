@@ -7,7 +7,7 @@
       <PopoverTrigger v-else as-child>
         <button
           type="button"
-          class="select select-bordered select-sm w-full min-w-0 justify-between gap-2 pr-3 text-left"
+          class="input input-bordered input-sm w-full min-w-0 cursor-pointer justify-between gap-2 text-left"
           :class="{ 'text-base-content/50': !displayPath }"
           :disabled="disabled"
           :title="modelValue || placeholder"

@@ -6,9 +6,7 @@
     <div class="flex shrink-0 flex-wrap items-center gap-3 border-b border-base-300 px-3 py-2 text-xs">
       <label class="flex items-center gap-1">
         数据
-        <select v-model="sampleKey" class="select select-bordered select-xs">
-          <option v-for="item in samples" :key="item.key" :value="item.key">{{ item.label }}</option>
-        </select>
+        <PaiSelect :model-value="sampleKey" :options="sampleOptions" size="xs" @update:model-value="onSampleKeyChange" />
       </label>
       <span class="text-base-content/50">运行中的排最前，已结束跟随；行数超出后在卡内滚动</span>
     </div>
@@ -31,6 +29,8 @@ import { computed, ref } from "vue";
 import type { ConversationDelegateStatusSummary } from "../../../../types/app";
 import HomeDelegateBlock from "./HomeDelegateBlock.vue";
 import HomeTileFlow from "./HomeTileFlow.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 
 function delegate(
   id: string,
@@ -80,7 +80,12 @@ const samples = [
 ];
 
 const sampleKey = ref("mixed");
+const sampleOptions: PaiSelectOption[] = samples.map((item) => ({ value: item.key, label: item.label }));
 const current = computed(() => samples.find((item) => item.key === sampleKey.value) ?? samples[0]);
+
+function onSampleKeyChange(value: string | number) {
+  sampleKey.value = String(value);
+}
 
 function noop() {
   // 交互在 demo 里丢掉：点击不切右面板，也不写库

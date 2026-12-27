@@ -32,21 +32,13 @@
             <label class="label pb-0">
               <span class="text-sm font-medium">{{ t("chat.autoPush.targetContact") }}</span>
             </label>
-            <select
-              class="select select-bordered w-full"
+            <PaiSelect
+              class="w-full"
+              :model-value="selectedContactId"
+              :options="contactSelectOptions"
               :disabled="saving || !enabled"
-              :value="selectedContactId"
-              @change="emit('update:selectedContactId', ($event.target as HTMLSelectElement).value)"
-            >
-              <option value="">{{ t("chat.autoPush.selectPlaceholder") }}</option>
-              <option
-                v-for="item in options"
-                :key="item.contactId"
-                :value="item.contactId"
-              >
-                {{ optionLabel(item) }}
-              </option>
-            </select>
+              @update:model-value="emit('update:selectedContactId', String($event))"
+            />
             <p v-if="enabled && options.length === 0" class="text-xs text-warning">
               {{ t("chat.autoPush.empty") }}
             </p>
@@ -74,6 +66,7 @@ import { computed, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import AppLoading from "../../shared/components/AppLoading.vue";
+import PaiSelect, { type PaiSelectOption } from "../../shared/components/PaiSelect.vue";
 import type { RemoteImContactConversationOption } from "../../../types/app";
 
 const props = defineProps<{
@@ -126,4 +119,9 @@ function optionLabel(item: RemoteImContactConversationOption): string {
     .filter(Boolean)
     .join(" / ");
 }
+
+const contactSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t("chat.autoPush.selectPlaceholder") },
+  ...props.options.map((item) => ({ value: item.contactId, label: optionLabel(item) })),
+]);
 </script>
