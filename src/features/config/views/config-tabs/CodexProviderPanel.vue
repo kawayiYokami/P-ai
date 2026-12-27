@@ -43,7 +43,7 @@
           </div>
         </div>
 
-        <ConfigCard v-if="provider.codexAuthMode !== 'custom_url'" :title="t('config.api.codexLogin')">
+        <ConfigGroup v-if="provider.codexAuthMode !== 'custom_url'" :title="t('config.api.codexLogin')">
           <div class="py-3 text-sm">
           <div class="font-medium">{{ t("config.api.codexStatus", { status: currentCodexAuthStatus?.status || "unknown" }) }}</div>
           <div class="mt-1 opacity-80">{{ currentCodexAuthStatus?.message || t("config.api.codexStatusUnchecked") }}</div>
@@ -149,51 +149,83 @@
               {{ codexRateLimitPlaceholder }}
             </div>
           </div>
-        </ConfigCard>
+        </ConfigGroup>
       </div>
     </section>
 
-    <ConfigCard :title="t('config.api.codexModels')">
+    <ConfigGroup :title="t('config.api.codexModels')" flush>
       <template #actions>
-        <button
-          class="btn btn-md"
-          type="button"
-          :class="{ loading: refreshingCodexModels }"
-          :disabled="refreshingCodexModels"
-          @click="refreshCodexModels"
-        >
-          <AppIcon name="refresh-cw" class="size-4" />
-          <span>{{ t("config.api.refreshModels") }}</span>
-        </button>
-        <button class="btn btn-md" type="button" @click="addModelCard('')">
-          <AppIcon name="plus" class="size-4" />
-          <span>{{ t("config.api.addModel") }}</span>
-        </button>
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <label class="input input-bordered input-sm flex w-44 items-center gap-1.5">
+            <AppIcon name="search" class="size-3.5 shrink-0 text-base-content/50" />
+            <input
+              v-model="codexModelSearchQuery"
+              class="min-w-0 flex-1 bg-transparent text-xs outline-none"
+              :placeholder="t('config.api.searchModel')"
+            />
+          </label>
+          <button
+            class="btn btn-sm"
+            type="button"
+            :disabled="filteredCodexDraftGroups.length === 0"
+            @click="toggleAllCodexModelCards"
+          >
+            <AppIcon :name="allDisplayedCodexModelCardsOpen ? 'chevron-up' : 'chevron-down'" class="size-3.5" />
+            <span>{{ allDisplayedCodexModelCardsOpen ? t("config.api.collapseAllModels") : t("config.api.expandAllModels") }}</span>
+          </button>
+          <button
+            class="btn btn-sm"
+            type="button"
+            :class="{ loading: fetchingAllCodexModels }"
+            :disabled="fetchingAllCodexModels || refreshingCodexModels"
+            @click="fetchAndSetAllCodexModels"
+          >
+            <AppIcon v-if="!fetchingAllCodexModels" name="download" class="size-4" />
+            <span>{{ fetchingAllCodexModels ? t("config.api.fetchingModels") : t("config.api.fetchAndSetAllModels") }}</span>
+          </button>
+          <button
+            class="btn btn-sm btn-square"
+            type="button"
+            :title="t('config.api.refreshModels')"
+            :aria-label="t('config.api.refreshModels')"
+            :class="{ loading: refreshingCodexModels && !fetchingAllCodexModels }"
+            :disabled="refreshingCodexModels"
+            @click="refreshCodexModels"
+          >
+            <AppIcon v-if="!(refreshingCodexModels && !fetchingAllCodexModels)" name="refresh-cw" class="size-4" />
+          </button>
+          <button class="btn btn-sm btn-primary" type="button" @click="addModelCard('')">
+            <AppIcon name="plus" class="size-4" />
+            <span>{{ t("config.api.addModel") }}</span>
+          </button>
+        </div>
       </template>
 
-      <div class="divide-y divide-base-200/60">
-        <div v-if="props.draftGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
-          {{ t("config.api.noModelCards") }}
-        </div>
+      <div v-if="filteredCodexDraftGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
+        {{ props.draftGroups.length === 0 ? t("config.api.noModelCards") : t("config.api.noMatchingModel") }}
+      </div>
+      <div v-else class="divide-y divide-base-300/60">
         <ApiModelCard
-          v-for="group in props.draftGroups"
+          v-for="group in filteredCodexDraftGroups"
           :key="group.uid"
           :card="group.primary"
           :model-options="builtinCodexModels"
-          :default-open="false"
+          :open="openCodexCardUids.includes(group.uid)"
           :show-delete="true"
           :show-capability-toggles="false"
           :show-context-window="false"
           :show-reasoning="false"
           :show-temperature="false"
           :show-max-output-tokens="false"
+          :show-summary-badges="true"
           :delete-disabled="false"
           embedded
+          @update:open="setCodexCardOpen(group.uid, $event)"
           @remove="removeModelCard(group)"
           @select-option="(option: string) => selectCodexModelOption(group, option)"
         />
       </div>
-    </ConfigCard>
+    </ConfigGroup>
   </div>
 </template>
 
@@ -203,7 +235,7 @@ import { useI18n } from "vue-i18n";
 import { confirmDialog } from "../../../shared/services/confirm-dialog";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import ApiModelCard from "../../components/ApiModelCard.vue";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
 import type {
@@ -249,6 +281,44 @@ const emit = defineEmits<{
 const codexAuthBusy = ref(false);
 const builtinCodexModels = ref<string[]>([]);
 const builtinCodexModelsLoaded = ref(false);
+const codexModelSearchQuery = ref("");
+const openCodexCardUids = ref<string[]>([]);
+const fetchingAllCodexModels = ref(false);
+const filteredCodexDraftGroups = computed(() => {
+  const query = codexModelSearchQuery.value.trim().toLowerCase();
+  if (!query) return props.draftGroups;
+  return props.draftGroups.filter((group) => {
+    const modelName = String(group.primary.model || "").toLowerCase();
+    const displayName = String(group.primary.displayName || "").toLowerCase();
+    return modelName.includes(query) || displayName.includes(query);
+  });
+});
+const allDisplayedCodexModelCardsOpen = computed(
+  () =>
+    filteredCodexDraftGroups.value.length > 0 &&
+    filteredCodexDraftGroups.value.every((group) => openCodexCardUids.value.includes(group.uid)),
+);
+
+function setCodexCardOpen(uid: string, open: boolean) {
+  if (open) {
+    if (!openCodexCardUids.value.includes(uid)) {
+      openCodexCardUids.value = [...openCodexCardUids.value, uid];
+    }
+    return;
+  }
+  openCodexCardUids.value = openCodexCardUids.value.filter((item) => item !== uid);
+}
+
+function toggleAllCodexModelCards() {
+  const visibleUids = filteredCodexDraftGroups.value.map((group) => group.uid);
+  if (allDisplayedCodexModelCardsOpen.value) {
+    openCodexCardUids.value = openCodexCardUids.value.filter((uid) => !visibleUids.includes(uid));
+    return;
+  }
+  const merged = new Set(openCodexCardUids.value);
+  for (const uid of visibleUids) merged.add(uid);
+  openCodexCardUids.value = Array.from(merged);
+}
 const showCodexCustomApiKey = ref(false);
 const codexAuthStatusByProvider = ref<Record<string, CodexAuthStatus>>({});
 const codexAuthPollTimer = ref<number | null>(null);
@@ -296,6 +366,7 @@ const codexTemplateGroups = computed<ConfigTemplateGroup[]>(() => {
         label: t("config.api.codexLocalAuthPath"),
         type: "text",
         placeholder: DEFAULT_CODEX_LOCAL_AUTH_PATH,
+        stacked: true,
       }],
     });
   } else if (mode === "custom_url") {
@@ -306,6 +377,7 @@ const codexTemplateGroups = computed<ConfigTemplateGroup[]>(() => {
         description: t("config.api.codexCustomUrlHint"),
         type: "text",
         placeholder: DEFAULT_CODEX_BASE_URL,
+        stacked: true,
       }],
     });
   }
@@ -677,12 +749,40 @@ async function refreshCodexModels() {
   }
 }
 
+async function fetchAndSetAllCodexModels() {
+  if (fetchingAllCodexModels.value) return;
+  fetchingAllCodexModels.value = true;
+  try {
+    await loadBuiltinCodexModels();
+    const names = Array.from(new Set(
+      builtinCodexModels.value.map((name) => String(name || "").trim()).filter(Boolean),
+    ));
+    if (names.length === 0) return;
+    props.draftGroups.splice(
+      0,
+      props.draftGroups.length,
+      ...names.map((name) => ({
+        uid: createDraftGroupUid(),
+        primary: createModel(name),
+      })),
+    );
+    openCodexCardUids.value = [];
+    codexModelSearchQuery.value = "";
+    emit("selectModel", names[0]);
+  } finally {
+    fetchingAllCodexModels.value = false;
+  }
+}
+
 function addModelCard(modelName: string) {
   const model = createModel(modelName);
+  const uid = createDraftGroupUid();
   props.draftGroups.unshift({
-    uid: createDraftGroupUid(),
+    uid,
     primary: model,
   });
+  openCodexCardUids.value = [...openCodexCardUids.value, uid];
+  codexModelSearchQuery.value = "";
   emit("selectModel", model.model);
 }
 
@@ -695,6 +795,7 @@ function removeModelCard(group: DraftModelGroup) {
   const idx = props.draftGroups.findIndex((item) => item.uid === group.uid);
   if (idx < 0) return;
   props.draftGroups.splice(idx, 1);
+  openCodexCardUids.value = openCodexCardUids.value.filter((uid) => uid !== group.uid);
   const fallback = props.draftGroups[Math.max(0, idx - 1)] ?? props.draftGroups[0];
   if (fallback) {
     emit("selectModel", String(fallback.primary.model || "").trim());
@@ -720,6 +821,8 @@ watch(
 watch(
   () => props.provider.id,
   () => {
+    openCodexCardUids.value = [];
+    codexModelSearchQuery.value = "";
     void refreshCodexAuthStatus();
   },
   { immediate: true },

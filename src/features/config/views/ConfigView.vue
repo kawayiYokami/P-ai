@@ -644,7 +644,7 @@ const emit = defineEmits<{
   (e: "setPresetTheme", side: ThemeMode, value: string): void;
   (e: "updateGeneratedThemeControls", value: Partial<GeneratedThemeControls>): void;
   (e: "resetGeneratedTheme"): void;
-  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean }): void;
+  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean; onModels?: (models: string[]) => void; onFinish?: () => void }): void;
   (e: "openMemoryViewer"): void;
   (e: "addApiConfig"): void;
   (e: "addPersona"): void;

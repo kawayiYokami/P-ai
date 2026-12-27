@@ -3,6 +3,7 @@
     :breadcrumb="apiBreadcrumb"
     :tab="headerTab"
     :tabs="headerTabs"
+    :hide-tabs="inDetailMode"
     @update:tab="onHeaderTabChange"
   >
     <template #actions>
@@ -34,77 +35,57 @@
           <span>{{ props.savingConfig ? t("config.api.saving") : t("common.save") }}</span>
         </button>
       </div>
-
       <div
         v-else-if="inDetailMode && (activeTopTab === 'imageGeneration' || selectedProvider)"
         class="flex flex-wrap items-center gap-2"
       >
         <template v-if="activeTopTab !== 'imageGeneration'">
-              <button
-                v-if="currentProviderDirty"
-                class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
-                type="button"
-                :disabled="props.savingConfig"
-                :title="t('config.api.restoreProviderDraft')"
-                @click="handleRestoreProviderDraft"
-              >
-                <AppIcon name="rotate-ccw" class="h-4 w-4" />
-                <span>{{ t("config.api.restoreProviderDraft") }}</span>
-              </button>
-              <button
-                class="btn btn-md btn-ghost gap-1.5"
-                :class="currentProviderDirty ? 'btn-primary' : 'bg-base-100'"
-                type="button"
-                :disabled="!currentProviderDirty || props.savingConfig"
-                :title="props.savingConfig ? t('config.api.saving') : t('config.api.saveConfig')"
-                @click="handleSaveApiConfig"
-              >
-                <span v-if="props.savingConfig" class="loading loading-spinner loading-xs"></span>
-                <AppIcon name="save" v-else class="h-4 w-4" />
-                <span>{{ props.savingConfig ? t("config.api.saving") : t("common.save") }}</span>
-              </button>
-              <button
-                class="btn btn-md btn-ghost text-error gap-1.5"
-                type="button"
-                :disabled="scopedProviderList.length <= 1"
-                :title="t('config.api.removeProvider')"
-                @click="removeProvider(selectedProviderId)"
-              >
-                <AppIcon name="trash" class="h-4 w-4" />
-                <span>{{ t("common.delete") }}</span>
-              </button>
-            </template>
-            <template v-else>
-              <button
-                v-if="imageToolbarDirty"
-                class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
-                type="button"
-                :disabled="imageToolbarSaving"
-                @click="restoreImageProviderConfig"
-              >
-                <AppIcon name="rotate-ccw" class="h-4 w-4" />
-                <span>{{ t("common.reset") }}</span>
-              </button>
-              <button
-                class="btn btn-md btn-ghost gap-1.5"
-                :class="imageToolbarDirty ? 'btn-primary' : 'bg-base-100'"
-                type="button"
-                :disabled="!imageToolbarDirty || imageToolbarSaving"
-                @click="saveImageProviderConfig"
-              >
-                <span v-if="imageToolbarSaving" class="loading loading-spinner loading-xs"></span>
-                <AppIcon name="save" v-else class="h-4 w-4" />
-                <span>{{ imageToolbarSaving ? t("config.api.saving") : t("common.save") }}</span>
-              </button>
-              <button
-                class="btn btn-md btn-ghost text-error gap-1.5"
-                type="button"
-                :disabled="imageToolbarRemoveDisabled"
-                @click="removeImageProvider"
-              >
-                <AppIcon name="trash" class="h-4 w-4" />
-                <span>{{ t("common.delete") }}</span>
-              </button>
+          <button
+            v-if="currentProviderDirty"
+            class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
+            type="button"
+            :disabled="props.savingConfig"
+            :title="t('config.api.restoreProviderDraft')"
+            @click="handleRestoreProviderDraft"
+          >
+            <AppIcon name="rotate-ccw" class="h-4 w-4" />
+            <span>{{ t("config.api.restoreProviderDraft") }}</span>
+          </button>
+          <button
+            class="btn btn-md btn-ghost gap-1.5"
+            :class="currentProviderDirty ? 'btn-primary' : 'bg-base-100'"
+            type="button"
+            :disabled="!currentProviderDirty || props.savingConfig"
+            :title="props.savingConfig ? t('config.api.saving') : t('config.api.saveConfig')"
+            @click="handleSaveApiConfig"
+          >
+            <span v-if="props.savingConfig" class="loading loading-spinner loading-xs"></span>
+            <AppIcon name="save" v-else class="h-4 w-4" />
+            <span>{{ props.savingConfig ? t("config.api.saving") : t("common.save") }}</span>
+          </button>
+        </template>
+        <template v-else>
+          <button
+            v-if="imageToolbarDirty"
+            class="btn btn-md btn-ghost gap-1.5 text-base-content/70 hover:text-base-content"
+            type="button"
+            :disabled="imageToolbarSaving"
+            @click="restoreImageProviderConfig"
+          >
+            <AppIcon name="rotate-ccw" class="h-4 w-4" />
+            <span>{{ t("common.reset") }}</span>
+          </button>
+          <button
+            class="btn btn-md btn-ghost gap-1.5"
+            :class="imageToolbarDirty ? 'btn-primary' : 'bg-base-100'"
+            type="button"
+            :disabled="!imageToolbarDirty || imageToolbarSaving"
+            @click="saveImageProviderConfig"
+          >
+            <span v-if="imageToolbarSaving" class="loading loading-spinner loading-xs"></span>
+            <AppIcon name="save" v-else class="h-4 w-4" />
+            <span>{{ imageToolbarSaving ? t("config.api.saving") : t("common.save") }}</span>
+          </button>
         </template>
       </div>
     </template>
@@ -115,41 +96,13 @@
       <ConfigTemplate v-model="providerTemplateValues" :groups="providerTemplateGroups">
         <template #field-baseUrl="{ field, value, update }">
           <label class="grid min-w-0 gap-2">
-            <div class="flex items-center gap-2">
-              <div class="text-sm">{{ field.label }}</div>
-              <button class="btn btn-md bg-base-200" type="button" @click="baseUrlHelperOpen = !baseUrlHelperOpen">
-                <AppIcon name="wand-sparkles" class="h-3 w-3" />
-                <span>{{ t("config.api.linkHelper") }}</span>
-              </button>
-            </div>
+            <div class="text-sm">{{ field.label }}</div>
             <input
               :value="String(value ?? '')"
               :placeholder="field.placeholder"
               class="input input-bordered input-sm w-full"
               @input="update(($event.target as HTMLInputElement).value)"
             />
-            <div v-if="baseUrlHelperOpen" class="flex flex-col gap-2 rounded-box bg-base-200/55 p-3">
-              <div class="text-xs opacity-70">{{ t("config.api.linkHelperHint") }}</div>
-              <div class="flex h-9 items-end gap-4">
-                <button v-for="tab in linkHelperTabs" :key="tab.value" class="flex-1 border-b-2 pb-1.5 text-sm transition-colors"
-                  :class="linkHelperActiveProtocol === tab.value ? 'border-primary font-medium text-base-content' : 'border-transparent text-base-content/60 hover:text-base-content'" type="button"
-                  @click="linkHelperActiveProtocol = tab.value">
-                  {{ tab.label }}
-                </button>
-              </div>
-              <div class="flex flex-wrap gap-1">
-                <div v-for="preset in filteredProviderPresets" :key="preset.id" class="join rounded-btn shadow-sm">
-                  <button class="btn btn-md join-item"
-                    :class="selectedPresetId === preset.id ? 'btn-primary' : 'bg-base-100'" type="button"
-                    @click="applyGeneratedBaseUrl(preset.id)">
-                    {{ preset.name }}
-                  </button>
-                  <button class="btn btn-md btn-neutral join-item" type="button" @click="openProviderSite(preset)">
-                    <AppIcon name="external-link" class="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-            </div>
           </label>
         </template>
         <template #row-allow-concurrent>
@@ -193,53 +146,59 @@
         :provider-id="selectedProvider.id"
       />
 
-      <ConfigCard v-if="!selectedProviderIsCodex" :title="t('config.api.connectionTest')">
-        <div class="flex items-center gap-2 py-3">
-          <select v-model="connectionTestModelId" class="select select-bordered select-sm flex-1">
-            <option v-for="m in draftViewModels" :key="m.model" :value="m.model">
-              {{ modelDisplayLabel(selectedProvider, m) }}
-            </option>
-          </select>
-          <button class="btn btn-md" type="button"
-            :class="connectionTestFirstKeyRunning ? 'loading' : 'bg-base-200'"
-            :disabled="connectionTestFirstKeyRunning || connectionTestAllKeysRunning"
-            @click="runConnectionTestFirstKey">
-            <span v-if="connectionTestFirstKeyRunning" class="loading loading-spinner loading-xs"></span>
-            {{ t("config.api.testFirstKey") }}
-          </button>
-          <button class="btn btn-md" type="button"
-            :class="connectionTestAllKeysRunning ? 'loading' : 'bg-base-200'"
-            :disabled="connectionTestFirstKeyRunning || connectionTestAllKeysRunning"
-            @click="runConnectionTestAllKeys">
-            <span v-if="connectionTestAllKeysRunning" class="loading loading-spinner loading-xs"></span>
-            {{ t("config.api.testAllKeys") }}
-          </button>
-        </div>
-      </ConfigCard>
-
-      <ConfigCard v-if="!selectedProviderIsCodex" :title="t('config.api.modelCards')">
+      <ConfigGroup v-if="!selectedProviderIsCodex" :title="t('config.api.modelCards')" flush>
         <template #actions>
-          <button class="btn btn-md" type="button" :class="{ loading: props.refreshingModels }"
-            :disabled="props.refreshingModels" @click="emit('refreshModels', selectedProvider)">
-            <AppIcon name="refresh-cw" class="size-4" />
-            <span>{{ t("config.api.refreshModels") }}</span>
-          </button>
-          <button class="btn btn-md" type="button" @click="addModelCard">
-            <AppIcon name="plus" class="size-4" />
-            <span>{{ t("config.api.addModel") }}</span>
-          </button>
+          <div class="flex flex-wrap items-center justify-end gap-1.5">
+            <label class="input input-bordered input-sm flex w-44 items-center gap-1.5">
+              <AppIcon name="search" class="size-3.5 shrink-0 text-base-content/50" />
+              <input
+                v-model="modelSearchQuery"
+                class="min-w-0 flex-1 bg-transparent text-xs outline-none"
+                :placeholder="t('config.api.searchModel')"
+              />
+            </label>
+            <button
+              class="btn btn-sm"
+              type="button"
+              :disabled="filteredDraftModelGroups.length === 0"
+              @click="toggleAllModelCards"
+            >
+              <AppIcon :name="allDisplayedModelCardsOpen ? 'chevron-up' : 'chevron-down'" class="size-3.5" />
+              <span>{{ allDisplayedModelCardsOpen ? t("config.api.collapseAllModels") : t("config.api.expandAllModels") }}</span>
+            </button>
+            <button class="btn btn-sm" type="button" :class="{ loading: fetchingAllModels }"
+              :disabled="fetchingAllModels || props.refreshingModels" @click="fetchAndSetAllModels">
+              <AppIcon v-if="!fetchingAllModels" name="download" class="size-4" />
+              <span>{{ fetchingAllModels ? t("config.api.fetchingModels") : t("config.api.fetchAndSetAllModels") }}</span>
+            </button>
+            <button
+              class="btn btn-sm btn-square"
+              type="button"
+              :title="t('config.api.refreshModels')"
+              :aria-label="t('config.api.refreshModels')"
+              :class="{ loading: props.refreshingModels && !fetchingAllModels }"
+              :disabled="props.refreshingModels || fetchingAllModels"
+              @click="emit('refreshModels', selectedProvider)"
+            >
+              <AppIcon v-if="!(props.refreshingModels && !fetchingAllModels)" name="refresh-cw" class="size-4" />
+            </button>
+            <button class="btn btn-sm btn-primary" type="button" @click="addModelCard">
+              <AppIcon name="plus" class="size-4" />
+              <span>{{ t("config.api.addModel") }}</span>
+            </button>
+          </div>
         </template>
 
-        <div class="divide-y divide-base-200/60">
-              <div v-if="draftModelGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
-                {{ t("config.api.noModelCards") }}
-              </div>
+        <div v-if="filteredDraftModelGroups.length === 0" class="py-8 text-center text-xs text-base-content/50">
+          {{ draftModelGroups.length === 0 ? t("config.api.noModelCards") : t("config.api.noMatchingModel") }}
+        </div>
+        <div v-else class="divide-y divide-base-300/60">
               <ApiModelCard
-                v-for="group in draftModelGroups"
+                v-for="group in filteredDraftModelGroups"
                 :key="group.uid"
                 :card="group.primary"
                 :model-options="providerModelOptions"
-                :default-open="defaultOpenCardUids.has(group.uid)"
+                :open="openModelCardUids.includes(group.uid)"
                 :capability="reasoningCapability(group) ?? null"
                 :show-delete="true"
                 :delete-disabled="false"
@@ -254,6 +213,7 @@
                 :connection-testing="modelConnectionTesting[group.uid] ?? false"
                 :context-window-max="contextWindowMax(group)"
                 embedded
+                @update:open="setModelCardOpen(group.uid, $event)"
                 @select="selectModelCard(group)"
                 @remove="removeModelGroup(group)"
                 @sync-metadata="handleModelCardSyncMetadata(group)"
@@ -263,21 +223,44 @@
                 @open-documentation="openModelDocumentation(group)"
               />
         </div>
-      </ConfigCard>
+      </ConfigGroup>
+      <div class="flex justify-start border-t border-base-300/60 pt-3">
+        <button
+          class="btn btn-sm btn-ghost gap-1.5 text-base-content/45 hover:bg-error/10 hover:text-error"
+          type="button"
+          :disabled="scopedProviderList.length <= 1"
+          :title="t('config.api.removeProvider')"
+          @click="removeProvider(selectedProviderId)"
+        >
+          <AppIcon name="trash" class="h-4 w-4" />
+          <span>{{ t("config.api.removeProvider") }}</span>
+        </button>
+      </div>
     </div>
 
-      <div v-else-if="activeTopTab === 'imageGeneration'" class="grid gap-3">
-        <ImageGenerationTab
-          ref="imageGenerationTabRef"
-          :config="config"
-          :selected-provider-id="selectedImageProviderId"
-          :saving-config="savingConfig"
-          :save-config-action="saveApiConfigAction"
-          :last-saved-config-json="lastSavedConfigJson"
-          :set-status-action="setStatusAction"
-          @update:selected-provider-id="selectedImageProviderId = $event"
-        />
-      </div>
+          <div v-else-if="activeTopTab === 'imageGeneration'" class="grid gap-3">
+            <ImageGenerationTab
+              ref="imageGenerationTabRef"
+              :config="config"
+              :selected-provider-id="selectedImageProviderId"
+              :saving-config="savingConfig"
+              :save-config-action="saveApiConfigAction"
+              :last-saved-config-json="lastSavedConfigJson"
+              :set-status-action="setStatusAction"
+              @update:selected-provider-id="selectedImageProviderId = $event"
+            />
+            <div class="flex justify-start border-t border-base-300/60 pt-3">
+              <button
+                class="btn btn-sm btn-ghost gap-1.5 text-base-content/45 hover:bg-error/10 hover:text-error"
+                type="button"
+                :disabled="imageToolbarRemoveDisabled"
+                @click="removeImageProvider"
+              >
+                <AppIcon name="trash" class="h-4 w-4" />
+                <span>{{ t("config.api.removeProvider") }}</span>
+              </button>
+            </div>
+          </div>
     </div>
 
     <div v-else-if="activeTopTab === 'searchEngines'" key="searchEngines">
@@ -402,19 +385,100 @@
         <button @click.prevent="closeDeleteProviderDialog">close</button>
       </form>
     </dialog>
+    <dialog ref="providerPresetDialogRef" class="modal" @close="closeProviderPresetDialog" @cancel.prevent="closeProviderPresetDialog">
+      <div class="modal-box max-w-xl overflow-hidden p-0">
+        <div class="border-b border-base-300/60 px-4 pb-3 pt-4">
+          <div class="flex items-center gap-3">
+            <h3 class="min-w-0 flex-1 text-base font-semibold">{{ t("config.api.providerPresetTitle") }}</h3>
+            <button
+              class="btn btn-sm btn-square btn-ghost"
+              type="button"
+              :aria-label="t('common.close')"
+              @click="closeProviderPresetDialog"
+            >
+              <AppIcon name="close" class="size-4" />
+            </button>
+          </div>
+          <label class="input input-bordered input-sm mt-3 flex w-full items-center gap-2">
+            <AppIcon name="search" class="size-4 shrink-0 text-base-content/50" />
+            <input
+              ref="providerPresetSearchInput"
+              v-model="providerPresetQuery"
+              class="min-w-0 flex-1 bg-transparent text-sm outline-none"
+              :placeholder="t('config.api.providerPresetSearch')"
+            />
+          </label>
+        </div>
+        <OverlayScrollArea scroller-class="max-h-[min(56vh,460px)] p-2">
+          <button
+            type="button"
+            class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-200"
+            @click="chooseProviderPreset(null)"
+          >
+            <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-base-300 bg-base-200/50 text-base-content/70">
+              <AppIcon name="sliders-horizontal" class="size-4" />
+            </span>
+            <span class="min-w-0 flex-1">
+              <span class="block text-sm font-medium">{{ t("config.api.providerPresetCustom") }}</span>
+              <span class="block truncate text-xs text-base-content/55">{{ t("config.api.providerPresetCustomHint") }}</span>
+            </span>
+          </button>
+          <template v-for="group in filteredProviderPresetGroups" :key="group.kind">
+            <div class="px-3 pb-1 pt-3 text-xs font-medium text-base-content/50">{{ group.label }}</div>
+            <button
+              v-for="preset in group.items"
+              :key="preset.id"
+              type="button"
+              class="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left transition-colors hover:bg-base-200"
+              @click="chooseProviderPreset(preset)"
+            >
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-base-300 bg-base-200/50">
+                <img
+                  v-if="presetIconUrl(preset) && !presetIconIsMask(preset)"
+                  :src="presetIconUrl(preset)"
+                  alt=""
+                  class="size-5 object-contain"
+                />
+                <span
+                  v-else-if="presetIconUrl(preset)"
+                  class="block size-5"
+                  :style="providerPresetMaskStyle(preset.icon)"
+                ></span>
+                <AppIcon v-else name="puzzle" class="size-4 text-base-content/50" />
+              </span>
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm">{{ preset.name }}</span>
+                <span v-if="preset.note" class="block truncate text-xs text-base-content/55">{{ preset.note }}</span>
+                <span class="block truncate font-mono text-xs text-base-content/45">{{ preset.baseUrl }}</span>
+              </span>
+            </button>
+          </template>
+          <div
+            v-if="providerPresetQuery.trim() && filteredProviderPresetGroups.length === 0"
+            class="px-3 py-6 text-center text-sm text-base-content/50"
+          >
+            {{ t("config.api.providerPresetEmpty") }}
+          </div>
+        </OverlayScrollArea>
+      </div>
+      <form method="dialog" class="modal-backdrop">
+        <button @click.prevent="closeProviderPresetDialog">close</button>
+      </form>
+    </dialog>
   </SettingsPageShell>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import type { ApiModelConfigItem, ApiProviderConfigItem, ApiRequestFormat, AppConfig, ClientUserAgentPreset, CodexAuthMode, CodexAuthStatus, ImageGenerationProviderConfigItem } from "../../../../types/app";
 import ApiKeyListCard, { type ApiKeyConnectionStatus } from "../../components/ApiKeyListCard.vue";
 import ApiModelCard from "../../components/ApiModelCard.vue";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
+import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
 import type { SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
 import type { UnderlineTabItem } from "../../../shared/components/underline-tabs-types";
 import { canUseTransportGenaiChatAdapters, invokeTauri, listClientUserAgents, listTransportGenaiChatAdapters, openTransportExternalUrl } from "../../../../services/tauri-api";
@@ -422,6 +486,8 @@ import CodexProviderPanel from "./CodexProviderPanel.vue";
 import GrokProviderPanel from "./GrokProviderPanel.vue";
 import ImageGenerationTab from "./ImageGenerationTab.vue";
 import SearchEnginesPanel from "./SearchEnginesPanel.vue";
+import { PROVIDER_PRESETS, type ProviderPreset, type ProviderPresetKind } from "./provider-presets";
+import { providerPresetIconInfo, providerPresetMaskStyle } from "./provider-preset-icons";
 import {
   appendImageGenerationProvider,
 } from "../../utils/image-generation-config";
@@ -449,15 +515,6 @@ import { useUnsavedChangesGuard } from "../../composables/use-unsaved-changes-gu
 
 type ApiCapability = "text" | "voice" | "embedding" | "rerank";
 type ApiTopTab = ApiCapability | "imageGeneration" | "searchEngines";
-type ProviderPresetCategory = "official" | "domestic" | "openaiCompatible" | "local";
-type ProviderPreset = {
-  id: string;
-  name: string;
-  category: ProviderPresetCategory;
-  urls: Partial<Record<ApiRequestFormat, string>>;
-  docsUrl: string;
-  hasFreeQuota?: boolean;
-};
 
 type ProtocolOption = { value: ApiRequestFormat; label: string; loginProvider?: "grok" };
 type FetchModelMetadataResult = {
@@ -528,7 +585,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   // 携带详情页认定的当前供应商：刷新只认它，不依赖配置里的全局模型字段，
   // 否则供应商删光模型（端点被置空）后刷新会误判「未选中供应商」。
-  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean }): void;
+  (e: "refreshModels", provider: ApiProviderConfigItem | null, options?: { silent?: boolean; onModels?: (models: string[]) => void; onFinish?: () => void }): void;
 }>();
 
 const { t } = useI18n();
@@ -586,9 +643,6 @@ onMounted(() => {
     unregisterImage();
   });
 });
-const baseUrlHelperOpen = ref(false);
-const linkHelperActiveProtocol = ref<ApiRequestFormat>("openai");
-const selectedPresetId = ref("openai-official");
 const providerDeleteDialogRef = ref<HTMLDialogElement | null>(null);
 const providerDeleteDialogOpen = ref(false);
 const pendingDeleteProviderId = ref("");
@@ -603,6 +657,71 @@ function syncProviderDeleteDialog() {
 
 watch(providerDeleteDialogOpen, syncProviderDeleteDialog);
 watch(providerDeleteDialogRef, syncProviderDeleteDialog);
+
+const providerPresetDialogRef = ref<HTMLDialogElement | null>(null);
+const providerPresetDialogOpen = ref(false);
+const providerPresetQuery = ref("");
+const providerPresetSearchInput = ref<HTMLInputElement | null>(null);
+const providerPresetKindOrder: ProviderPresetKind[] = ["vendor", "relay", "local", "remote"];
+const providerPresetKindLabelKeys: Record<ProviderPresetKind, string> = {
+  vendor: "config.api.providerPresetGroupVendor",
+  relay: "config.api.providerPresetGroupRelay",
+  local: "config.api.providerPresetGroupLocal",
+  remote: "config.api.providerPresetGroupRemote",
+};
+const filteredProviderPresetGroups = computed(() => {
+  const query = providerPresetQuery.value.trim().toLowerCase();
+  const matches = (preset: ProviderPreset) => {
+    if (!query) return true;
+    const fields = [preset.name, preset.id, preset.baseUrl, preset.note || "", ...(preset.aliases || [])];
+    return fields.some((field) => field.toLowerCase().includes(query));
+  };
+  const matched = PROVIDER_PRESETS.filter(matches);
+  return providerPresetKindOrder
+    .map((kind) => ({
+      kind,
+      label: t(providerPresetKindLabelKeys[kind]),
+      items: matched.filter((preset) => preset.kind === kind),
+    }))
+    .filter((group) => group.items.length > 0);
+});
+
+function presetIconUrl(preset: ProviderPreset): string {
+  return providerPresetIconInfo(preset.icon)?.url || "";
+}
+
+function presetIconIsMask(preset: ProviderPreset): boolean {
+  return providerPresetIconInfo(preset.icon)?.mask ?? false;
+}
+
+function syncProviderPresetDialog() {
+  const dialog = providerPresetDialogRef.value;
+  if (!dialog) return;
+  if (providerPresetDialogOpen.value) {
+    if (!dialog.open) dialog.showModal();
+  } else if (dialog.open) {
+    dialog.close();
+  }
+}
+
+watch(providerPresetDialogOpen, syncProviderPresetDialog);
+watch(providerPresetDialogRef, syncProviderPresetDialog);
+
+function openProviderPresetDialog() {
+  providerPresetQuery.value = "";
+  providerPresetDialogOpen.value = true;
+  void nextTick(() => providerPresetSearchInput.value?.focus());
+}
+
+function closeProviderPresetDialog() {
+  providerPresetDialogOpen.value = false;
+}
+
+function chooseProviderPreset(preset: ProviderPreset | null) {
+  providerPresetDialogOpen.value = false;
+  void addProvider(preset);
+  inDetailMode.value = true;
+}
 const pendingDeleteProviderName = ref("");
 const imageGenerationTabRef = ref<ImageGenerationTabPublicInstance | null>(null);
 // 搜索引擎面板只做内容区，脏态与草稿还原由它上报，保存按钮留在 header（与生图同一套分工）。
@@ -611,8 +730,44 @@ const searchEnginesDirty = computed(() => searchEnginesPanelRef.value?.dirty ===
 // 生图供应商的选中项归页面持有：详情组件挂载晚于卡片点击，靠 ref 事后注入会落空
 const selectedImageProviderId = ref("");
 const modelCapabilityByModel = ref<Record<string, ModelCapabilityLimits>>({});
-// 默认展开的模型卡：仅新增模型加入，进入页面/切换供应商时保持折叠（键是会话内卡片令牌）
-const defaultOpenCardUids = new Set<string>();
+// 展开的模型卡令牌列表；进入页面/切换供应商时清空，新增模型时加入
+const openModelCardUids = ref<string[]>([]);
+const modelSearchQuery = ref("");
+const filteredDraftModelGroups = computed(() => {
+  const query = modelSearchQuery.value.trim().toLowerCase();
+  if (!query) return draftModelGroups.value;
+  return draftModelGroups.value.filter((group) => {
+    const modelName = modelNameOf(group.primary).toLowerCase();
+    const displayName = String(group.primary.displayName || "").toLowerCase();
+    return modelName.includes(query) || displayName.includes(query);
+  });
+});
+const allDisplayedModelCardsOpen = computed(
+  () =>
+    filteredDraftModelGroups.value.length > 0 &&
+    filteredDraftModelGroups.value.every((group) => openModelCardUids.value.includes(group.uid)),
+);
+
+function setModelCardOpen(uid: string, open: boolean) {
+  if (open) {
+    if (!openModelCardUids.value.includes(uid)) {
+      openModelCardUids.value = [...openModelCardUids.value, uid];
+    }
+    return;
+  }
+  openModelCardUids.value = openModelCardUids.value.filter((item) => item !== uid);
+}
+
+function toggleAllModelCards() {
+  const visibleUids = filteredDraftModelGroups.value.map((group) => group.uid);
+  if (allDisplayedModelCardsOpen.value) {
+    openModelCardUids.value = openModelCardUids.value.filter((uid) => !visibleUids.includes(uid));
+    return;
+  }
+  const merged = new Set(openModelCardUids.value);
+  for (const uid of visibleUids) merged.add(uid);
+  openModelCardUids.value = Array.from(merged);
+}
 const resolvedAdapterByModel = ref<Record<string, string>>({});
 const adapterResolveRequestSeq = ref(0);
 const codexAuthBusy = ref(false);
@@ -621,11 +776,6 @@ const codexAuthPollTimer = ref<number | null>(null);
 type ModelConnectionResult = { success: boolean; latencyMs?: number; error?: string };
 const modelConnectionTesting = ref<Record<string, boolean>>({});
 const modelConnectionResult = ref<Record<string, ModelConnectionResult | undefined>>({});
-type ConnectionTestResultItem = { keyPreview: string; success: boolean; latencyMs?: number; error?: string };
-const connectionTestModelId = ref("");
-const connectionTestFirstKeyRunning = ref(false);
-const connectionTestAllKeysRunning = ref(false);
-const connectionTestResults = ref<ConnectionTestResultItem[]>([]);
 const connectionTestKeyStatus = ref<Record<string, { status: "success" | "failed"; latencyMs?: number; error?: string }>>({});
 
 function reportConnectionStatusToBar(apiKey: string, status: { status: "success" | "failed"; latencyMs?: number; error?: string }) {
@@ -760,31 +910,12 @@ const capabilityDefaultProtocol: Record<ApiCapability, ApiRequestFormat> = {
   rerank: "openai_rerank",
 };
 
-const providerPresets: ProviderPreset[] = [
-  { id: "openai-official", name: "OpenAI", category: "official", urls: { auto: "https://api.openai.com/v1", openai: "https://api.openai.com/v1", openai_responses: "https://api.openai.com/v1", openai_stt: "https://api.openai.com/v1", openai_tts: "https://api.openai.com/v1/audio/speech", openai_embedding: "https://api.openai.com/v1", openai_rerank: "https://api.openai.com/v1" }, docsUrl: "https://platform.openai.com/docs/overview" },
-  { id: "xiaomi-mimo", name: "Xiaomi MiMo", category: "domestic", urls: { mimo: "https://api.xiaomimimo.com/v1", anthropic: "https://api.xiaomimimo.com/anthropic", mimo_asr: "https://api.xiaomimimo.com/v1" }, docsUrl: "https://mimo.mi.com/docs/zh-CN/quick-start/usage-guide/audio/Speech-Recognition" },
-  { id: "xiaomi-mimo-token-plan", name: "Xiaomi MiMo Token Plan", category: "domestic", urls: { mimo: "https://token-plan-cn.xiaomimimo.com/v1", anthropic: "https://token-plan-cn.xiaomimimo.com/anthropic", mimo_asr: "https://token-plan-cn.xiaomimimo.com/v1" }, docsUrl: "https://mimo.mi.com/docs/zh-CN/tokenplan/quick-access" },
-  { id: "openai-codex", name: "OpenAI Codex", category: "official", urls: { codex: DEFAULT_CODEX_BASE_URL }, docsUrl: "https://chatgpt.com" },
-  { id: "anthropic-official", name: "Anthropic", category: "official", urls: { anthropic: "https://api.anthropic.com" }, docsUrl: "https://docs.anthropic.com/en/api/overview" },
-  { id: "google-gemini", name: "Google Gemini", category: "official", urls: { gemini: "https://generativelanguage.googleapis.com", gemini_embedding: "https://generativelanguage.googleapis.com" }, docsUrl: "https://ai.google.dev/gemini-api/docs", hasFreeQuota: true },
-  { id: "deepseek", name: "DeepSeek", category: "domestic", urls: { auto: "https://api.deepseek.com/v1", deepseek: "https://api.deepseek.com/v1", anthropic: "https://api.deepseek.com/anthropic", openai: "https://api.deepseek.com/v1", openai_responses: "https://api.deepseek.com/v1" }, docsUrl: "https://api-docs.deepseek.com/" },
-  { id: "moonshot-kimi", name: "Moonshot/Kimi", category: "domestic", urls: { auto: "https://api.moonshot.cn/v1", moonshot: "https://api.moonshot.cn/v1", anthropic: "https://api.kimi.com/coding/", openai: "https://api.moonshot.cn/v1", openai_responses: "https://api.moonshot.cn/v1" }, docsUrl: "https://platform.moonshot.cn/docs/api-reference" },
-  { id: "aliyun-bailian-coding", name: "百炼编程", category: "domestic", urls: { anthropic: "https://coding.dashscope.aliyuncs.com/apps/anthropic/v1", openai: "https://coding.dashscope.aliyuncs.com/v1", openai_responses: "https://coding.dashscope.aliyuncs.com/v1" }, docsUrl: "https://help.aliyun.com/zh/model-studio/" },
-  { id: "aliyun-bailian", name: "百炼通用", category: "domestic", urls: { auto: "https://dashscope.aliyuncs.com/compatible-mode/v1", anthropic: "https://dashscope.aliyuncs.com/apps/anthropic", openai: "https://dashscope.aliyuncs.com/compatible-mode/v1", openai_responses: "https://dashscope.aliyuncs.com/compatible-mode/v1" }, docsUrl: "https://help.aliyun.com/zh/model-studio/" },
-  { id: "baidu-qianfan", name: "百度千帆", category: "domestic", urls: { baidu: "https://qianfan.baidubce.com/v2", openai: "https://qianfan.baidubce.com/v2", openai_responses: "https://qianfan.baidubce.com/v2" }, docsUrl: "https://cloud.baidu.com/doc/WENXINWORKSHOP/index.html" },
-  { id: "zhipu-glm", name: "Zhipu GLM", category: "domestic", urls: { anthropic: "https://open.bigmodel.cn/api/anthropic", openai: "https://open.bigmodel.cn/api/paas/v4", openai_responses: "https://open.bigmodel.cn/api/paas/v4" }, docsUrl: "https://open.bigmodel.cn/dev/api", hasFreeQuota: true },
-  { id: "minimax", name: "MiniMax", category: "domestic", urls: { minimax: "https://api.minimax.io/anthropic/v1", anthropic: "https://api.minimax.io/anthropic/v1", openai: "https://api.minimax.io/v1", openai_responses: "https://api.minimax.io/v1" }, docsUrl: "https://platform.minimax.io/docs" },
-  { id: "volcengine-ark", name: "火山方舟", category: "domestic", urls: { openai: "https://ark.cn-beijing.volces.com/api/v3", openai_responses: "https://ark.cn-beijing.volces.com/api/v3" }, docsUrl: "https://www.volcengine.com/docs/82379" },
-  { id: "volcengine-ark-coding", name: "火山方舟编程", category: "domestic", urls: { anthropic: "https://ark.cn-beijing.volces.com/api/coding", openai: "https://ark.cn-beijing.volces.com/api/coding/v3", openai_responses: "https://ark.cn-beijing.volces.com/api/coding/v3" }, docsUrl: "https://www.volcengine.com/docs/82379" },
-  { id: "siliconflow", name: "SiliconFlow", category: "domestic", urls: { auto: "https://api.siliconflow.cn/v1", openai: "https://api.siliconflow.cn/v1", openai_responses: "https://api.siliconflow.cn/v1", openai_stt: "https://api.siliconflow.cn/v1", openai_embedding: "https://api.siliconflow.cn/v1", openai_rerank: "https://api.siliconflow.cn/v1" }, docsUrl: "https://docs.siliconflow.cn/", hasFreeQuota: true },
-  { id: "modelscope", name: "ModelScope", category: "domestic", urls: { auto: "https://api-inference.modelscope.cn/v1", openai: "https://api-inference.modelscope.cn/v1", openai_responses: "https://api-inference.modelscope.cn/v1" }, docsUrl: "https://modelscope.cn/models", hasFreeQuota: true },
-  { id: "nvidia-nim", name: "NVIDIA NIM", category: "openaiCompatible", urls: { auto: "https://integrate.api.nvidia.com/v1", openai: "https://integrate.api.nvidia.com/v1", openai_responses: "https://integrate.api.nvidia.com/v1" }, docsUrl: "https://docs.api.nvidia.com/nim/", hasFreeQuota: true },
-  { id: "openrouter", name: "OpenRouter", category: "openaiCompatible", urls: { auto: "https://openrouter.ai/api/v1", openai: "https://openrouter.ai/api/v1", openai_responses: "https://openrouter.ai/api/v1" }, docsUrl: "https://openrouter.ai/docs/api-reference/overview", hasFreeQuota: true },
-  { id: "cloudflare-gateway", name: "Cloudflare Gateway", category: "openaiCompatible", urls: { openai: "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/{provider}", openai_responses: "https://gateway.ai.cloudflare.com/v1/{account_id}/{gateway_id}/{provider}" }, docsUrl: "https://developers.cloudflare.com/ai-gateway/" },
-  { id: "opencode-go", name: "OpenCode Go", category: "openaiCompatible", urls: { opencode_go: "https://opencode.ai/zen/go/v1", openai: "https://opencode.ai/zen/go/v1" }, docsUrl: "https://opencode.ai" },
-  { id: "aws-bedrock-api", name: "AWS Bedrock API", category: "official", urls: { bedrock_api: "https://bedrock-runtime.us-east-1.amazonaws.com" }, docsUrl: "https://docs.aws.amazon.com/bedrock/latest/userguide/conversation-inference.html" },
-  { id: "ollama-local", name: "Ollama (Local)", category: "local", urls: { ollama: "http://localhost:11434", openai: "http://localhost:11434/v1", openai_responses: "http://localhost:11434/v1" }, docsUrl: "https://github.com/ollama/ollama/blob/main/docs/openai.md" },
-];
+const DEFAULT_BASE_URL_BY_REQUEST_FORMAT: Partial<Record<ApiRequestFormat, string>> = {
+  auto: "https://api.openai.com/v1",
+  mimo_asr: "https://api.xiaomimimo.com/v1",
+  openai_embedding: "https://api.openai.com/v1",
+  openai_rerank: "https://api.openai.com/v1",
+};
 const codexAuthModeOptions: Array<{ value: CodexAuthMode; label: string }> = [
   { value: "read_local", label: t('sidebar.apiCredentialLocal') },
   { value: "managed_oauth", label: t('sidebar.apiCredentialOauth') },
@@ -836,15 +967,6 @@ function firstActiveModel(provider: ApiProviderConfigItem | null | undefined): A
   return (provider.models || []).find((model) => !isModelDeprecated(model)) ?? null;
 }
 
-function modelDisplayLabel(
-  provider: ApiProviderConfigItem | null | undefined,
-  model: ApiModelConfigItem | null | undefined,
-): string {
-  const providerLabel = String(provider?.name || provider?.id || "").trim();
-  const modelLabel = String(model?.displayName || model?.model || "").trim() || t("config.api.unnamedModel");
-  return providerLabel ? `${providerLabel}/${modelLabel}` : modelLabel;
-}
-
 const providerList = computed(() => props.config.apiProviders || []);
 const activeProviderList = computed(() => providerList.value.filter((provider) => !isProviderDeprecated(provider)));
 // 「正在浏览的 provider」独立于「当前使用的端点」：
@@ -887,36 +1009,23 @@ const selectedProvider = computed(() => {
 
 const draftModelGroups = ref<DraftModelGroup[]>([]);
 
-// 草稿视图模型列表（纯读）：一条模型一条配置，供连接测试等基于当前草稿内容的场景使用
-const draftViewModels = computed<ApiModelConfigItem[]>(() =>
-  draftModelGroups.value
-    .map((group) => group.primary)
-    .filter((model) => !!modelNameOf(model)),
-);
-
 // ========== 草稿聚合（读取时执行一次，编辑期间不重建） ==========
 
 function syncDerivedUiToSelectedProvider() {
-  const provider = selectedProvider.value;
   const cap = selectedCapability.value;
   if (activeTopTab.value !== "imageGeneration" && activeTopTab.value !== cap) {
     activeTopTab.value = cap;
-  }
-  // 链接助手的默认协议：跟随当前协议，但保留用户手动切换
-  const nextLinkProto = defaultLinkHelperProtocol();
-  if (linkHelperActiveProtocol.value !== nextLinkProto) {
-    // 仅在切换供应商或协议变化时同步，避免逐字抖动
-    linkHelperActiveProtocol.value = nextLinkProto;
   }
 }
 
 function rebuildDraftGroups() {
   const provider = selectedProvider.value;
-  // 重建草稿（进入页面/切换供应商）时回到默认折叠，仅本次新增的卡片例外
-  defaultOpenCardUids.clear();
+  // 重建草稿（进入页面/切换供应商）时清空展开态与搜索
+  openModelCardUids.value = [];
+  modelSearchQuery.value = "";
   draftModelGroups.value = buildDraftGroups(provider);
   syncDerivedUiToSelectedProvider();
-  syncConnectionTestSelection();
+  resetConnectionTestState();
 }
 
 // ========== 草稿拆分（保存时执行一次，写回 config.models） ==========
@@ -950,7 +1059,7 @@ const activeTopTab = ref<ApiTopTab>("text");
 const inDetailMode = ref(false);
 
 const headerTabs = computed<UnderlineTabItem[]>(() =>
-  inDetailMode.value ? [] : capabilityTabs.value.map((tab) => ({ key: tab.id, label: tab.label })),
+  capabilityTabs.value.map((tab) => ({ key: tab.id, label: tab.label })),
 );
 
 const headerTab = computed(() => activeTopTab.value);
@@ -1009,10 +1118,10 @@ function enterImageProvider(id: string) {
 function onAddProviderClick() {
   if (activeTopTab.value === "imageGeneration") {
     addImageProvider();
-  } else {
-    void addProvider();
+    inDetailMode.value = true;
+    return;
   }
-  inDetailMode.value = true;
+  openProviderPresetDialog();
 }
 
 function isProviderDirty(provider: ApiProviderConfigItem): boolean {
@@ -1189,41 +1298,6 @@ const currentCodexAuthStatus = computed(() => {
   const providerId = String(selectedProvider.value?.id || "").trim();
   return providerId ? codexAuthStatusByProvider.value[providerId] ?? null : null;
 });
-
-const linkHelperTabs = computed(() =>
-  protocolOptions.value.filter((option) =>
-    option.value !== "auto" && providerPresets.some((preset) => Boolean(preset.urls[option.value])),
-  ),
-);
-
-const filteredProviderPresets = computed(() => {
-  const matched = providerPresets.filter((preset) =>
-    Boolean(preset.urls[linkHelperActiveProtocol.value]),
-  );
-  return [...matched].sort((a, b) => Number(Boolean(b.hasFreeQuota)) - Number(Boolean(a.hasFreeQuota)));
-});
-
-const selectedPreset = computed(() =>
-  providerPresets.find((preset) =>
-    preset.id === selectedPresetId.value && Boolean(preset.urls[linkHelperActiveProtocol.value]),
-  ) ?? filteredProviderPresets.value[0] ?? providerPresets[0],
-);
-
-const generatedBaseUrl = computed(() => {
-  const preset = selectedPreset.value;
-  return preset?.urls[linkHelperActiveProtocol.value] || "";
-});
-
-function defaultLinkHelperProtocol(): ApiRequestFormat {
-  const protocol = selectedProtocol.value;
-  if (
-    protocol !== "auto"
-    && providerPresets.some((preset) => Boolean(preset.urls[protocol]))
-  ) {
-    return protocol;
-  }
-  return linkHelperTabs.value[0]?.value ?? "openai";
-}
 
 const providerModelOptions = computed(() => {
   const provider = selectedProvider.value;
@@ -1559,22 +1633,34 @@ function createModel(name = ""): ApiModelConfigItem {
   };
 }
 
-function createProvider(seed: string, capability: ApiCapability = selectedCapability.value): ApiProviderConfigItem {
-  const requestFormat = capabilityDefaultProtocol[capability];
+function providerPresetRequestFormat(preset: ProviderPreset, capability: ApiCapability): ApiRequestFormat {
+  if (preset.requestFormat === "codex") return "codex";
+  if (capability === "text") return normalizeApiRequestFormat(preset.requestFormat);
+  if (capability === "embedding") {
+    if (preset.requestFormat === "openai_embedding" || preset.requestFormat === "gemini_embedding") return preset.requestFormat;
+    return preset.requestFormat === "gemini" ? "gemini_embedding" : "openai_embedding";
+  }
+  if (capability === "rerank") return "openai_rerank";
+  return preset.requestFormat === "mimo" ? "mimo_asr" : "openai_stt";
+}
+
+function createProvider(seed: string, capability: ApiCapability = selectedCapability.value, preset: ProviderPreset | null = null): ApiProviderConfigItem {
+  const requestFormat = preset ? providerPresetRequestFormat(preset, capability) : capabilityDefaultProtocol[capability];
   const isCodex = requestFormat === "codex";
+  const effectiveCapability = capabilityFromRequestFormat(requestFormat);
   return {
     id: `api-provider-${seed}`,
-    name: `API Provider ${providerList.value.length + 1}`,
+    name: preset?.name || `API Provider ${providerList.value.length + 1}`,
     deprecated: false,
     requestFormat,
     allowConcurrentRequests: true,
     maxConcurrentRequests: null,
-    enableText: capability === "text",
+    enableText: effectiveCapability === "text",
     enableImage: false,
-    enableAudio: capability === "voice",
+    enableAudio: effectiveCapability === "voice",
     enableVideo: false,
-    enableTools: capability === "text",
-    baseUrl: providerPresets.find((preset) => preset.urls[requestFormat])?.urls[requestFormat] || (isCodex ? DEFAULT_CODEX_BASE_URL : "https://api.openai.com/v1"),
+    enableTools: effectiveCapability === "text",
+    baseUrl: preset?.baseUrl || DEFAULT_BASE_URL_BY_REQUEST_FORMAT[requestFormat] || (isCodex ? DEFAULT_CODEX_BASE_URL : "https://api.openai.com/v1"),
     loginProvider: "",
     codexAuthMode: DEFAULT_CODEX_AUTH_MODE,
     codexLocalAuthPath: DEFAULT_CODEX_LOCAL_AUTH_PATH,
@@ -1652,9 +1738,9 @@ function selectModelCard(target: string | DraftModelGroup) {
   selectedEndpointId.value = `${provider.id}::${modelName}`;
 }
 
-async function addProvider() {
+async function addProvider(preset: ProviderPreset | null = null) {
   const seed = buildProviderSeed();
-  const provider = createProvider(seed, selectedCapability.value);
+  const provider = createProvider(seed, selectedCapability.value, preset);
   props.config.apiProviders.push(provider);
   // 新建供应商没有模型，没有端点可写；只标记「正在浏览」，不改动当前选中端点。
   browsingProviderId.value = provider.id;
@@ -1800,17 +1886,59 @@ function addModelCard() {
     uid: createDraftGroupUid(),
     primary: model,
   };
-  defaultOpenCardUids.add(group.uid);
+  openModelCardUids.value = [...openModelCardUids.value, group.uid];
+  modelSearchQuery.value = "";
   draftModelGroups.value.unshift(group);
   if (modelNameOf(model)) {
     selectedEndpointId.value = `${provider.id}::${modelNameOf(model)}`;
   }
 }
 
+const fetchingAllModels = ref(false);
+
+/** 获取并设置全部模型：用拉回来的模型名清空当前草稿里的模型卡并逐条重建。 */
+function applyAllFetchedModels(modelNames: string[]) {
+  const provider = selectedProvider.value;
+  if (!provider) return;
+  const names = Array.from(new Set(modelNames.map((name) => String(name || "").trim()).filter(Boolean)));
+  if (names.length === 0) {
+    props.setStatusAction(t("status.modelListEmpty"), "error");
+    return;
+  }
+  openModelCardUids.value = [];
+  modelSearchQuery.value = "";
+  draftModelGroups.value = names.map((name) => ({
+    uid: createDraftGroupUid(),
+    primary: createModel(name),
+  }));
+  applyProtocolDefaults(provider);
+  const firstModelName = modelNameOf(draftModelGroups.value[0]?.primary);
+  if (firstModelName) {
+    selectedEndpointId.value = `${provider.id}::${firstModelName}`;
+  }
+  resetConnectionTestState();
+  props.setStatusAction(t("status.modelListAppliedAll", { count: names.length }), "success");
+}
+
+function fetchAndSetAllModels() {
+  const provider = selectedProvider.value;
+  if (!provider || fetchingAllModels.value) return;
+  fetchingAllModels.value = true;
+  emit("refreshModels", provider, {
+    onModels: (models) => {
+      applyAllFetchedModels(models);
+    },
+    onFinish: () => {
+      fetchingAllModels.value = false;
+    },
+  });
+}
+
 function removeModelGroup(group: DraftModelGroup) {
   const provider = selectedProvider.value;
   if (!provider) return;
   draftModelGroups.value = draftModelGroups.value.filter((item) => item !== group);
+  openModelCardUids.value = openModelCardUids.value.filter((uid) => uid !== group.uid);
   const [, selectedModelName] = selectedEndpointId.value.split("::");
   if (selectedModelName && selectedModelName === modelNameOf(group.primary)) {
     const nextGroup = draftModelGroups.value[0];
@@ -2109,25 +2237,6 @@ async function logoutCodex() {
   }
 }
 
-function applyGeneratedBaseUrl(presetId?: string) {
-  if (!selectedProvider.value) return;
-  if (presetId) {
-    selectedPresetId.value = presetId;
-  }
-  if (!generatedBaseUrl.value) return;
-  selectedProvider.value.requestFormat = linkHelperActiveProtocol.value;
-  selectedProvider.value.baseUrl = generatedBaseUrl.value;
-}
-
-async function openProviderSite(preset: ProviderPreset) {
-  if (!preset.docsUrl) return;
-  try {
-    await openTransportExternalUrl(preset.docsUrl);
-  } catch (error) {
-    console.warn("[API] 打开供应商文档失败:", error);
-  }
-}
-
 async function handleSaveApiConfig(): Promise<boolean> {
   const provider = selectedProvider.value;
   if (provider) {
@@ -2199,10 +2308,17 @@ async function testModelConnection(group: DraftModelGroup) {
       ...modelConnectionResult.value,
       [stateKey]: { success: true, latencyMs },
     };
+    const status = { status: "success" as const, latencyMs };
+    connectionTestKeyStatus.value = { ...connectionTestKeyStatus.value, [apiKey.trim()]: status };
   } catch (err) {
+    const error = String(err || "Unknown error");
     modelConnectionResult.value = {
       ...modelConnectionResult.value,
-      [stateKey]: { success: false, error: String(err || "Unknown error") },
+      [stateKey]: { success: false, error },
+    };
+    connectionTestKeyStatus.value = {
+      ...connectionTestKeyStatus.value,
+      [apiKey.trim()]: { status: "failed", error },
     };
   } finally {
     modelConnectionTesting.value = { ...modelConnectionTesting.value, [stateKey]: false };
@@ -2268,88 +2384,10 @@ function maskKeyPreview(key: string): string {
   return trimmed.slice(0, 4) + "*".repeat(trimmed.length - 8) + trimmed.slice(-4);
 }
 
-async function runSingleConnectionTest(apiKey: string): Promise<ConnectionTestResultItem> {
-  const provider = selectedProvider.value!;
-  const modelCard = draftViewModels.value.find((m) => m.model === connectionTestModelId.value) ?? draftViewModels.value[0];
-  const modelName = modelCard?.model.trim() ?? "";
-  try {
-    const latencyMs = await runProviderConnectionProbe(provider, apiKey, modelName);
-    return { keyPreview: maskKeyPreview(apiKey), success: true, latencyMs };
-  } catch (err) {
-    return { keyPreview: maskKeyPreview(apiKey), success: false, error: String(err || "Unknown error") };
-  }
-}
-
-async function runConnectionTestFirstKey() {
-  const provider = selectedProvider.value;
-  if (!provider) return;
-  const usesGrokLogin = provider.loginProvider === "grok";
-  const apiKey = (provider.apiKeys || []).find((k) => k.trim()) ?? "";
-  if (!usesGrokLogin && !apiKey.trim()) {
-    const errText = "API key is empty";
-    connectionTestResults.value = [{ keyPreview: "-", success: false, error: errText }];
-    props.setStatusAction(t("config.api.testConnectionFailed", { error: errText }), "error", true);
-    return;
-  }
-  connectionTestFirstKeyRunning.value = true;
-  connectionTestResults.value = [];
-  connectionTestKeyStatus.value = {};
-  try {
-    const result = await runSingleConnectionTest(apiKey);
-    connectionTestResults.value = [result];
-    const status = result.success ? { status: "success" as const, latencyMs: result.latencyMs } : { status: "failed" as const, error: result.error };
-    connectionTestKeyStatus.value = { [apiKey.trim()]: status };
-    reportConnectionStatusToBar(apiKey, status);
-  } finally {
-    connectionTestFirstKeyRunning.value = false;
-  }
-}
-
-async function runConnectionTestAllKeys() {
-  const provider = selectedProvider.value;
-  if (!provider) return;
-  const usesGrokLogin = provider.loginProvider === "grok";
-  const keys = usesGrokLogin ? [""] : (provider.apiKeys || []).filter((k) => k.trim());
-  if (keys.length === 0) {
-    const errText = "API key is empty";
-    connectionTestResults.value = [{ keyPreview: "-", success: false, error: errText }];
-    props.setStatusAction(t("config.api.testConnectionFailed", { error: errText }), "error", true);
-    return;
-  }
-  connectionTestAllKeysRunning.value = true;
-  connectionTestResults.value = [];
-  connectionTestKeyStatus.value = {};
-  try {
-    const results: ConnectionTestResultItem[] = [];
-    for (const key of keys) {
-      const result = await runSingleConnectionTest(key);
-      results.push(result);
-      connectionTestResults.value = [...results];
-      connectionTestKeyStatus.value = { ...connectionTestKeyStatus.value, [key.trim()]: result.success ? { status: "success", latencyMs: result.latencyMs } : { status: "failed", error: result.error } };
-      reportConnectionStatusToBar(key, connectionTestKeyStatus.value[key.trim()]);
-    }
-    const successCount = results.filter((r) => r.success).length;
-    const failedCount = results.length - successCount;
-    props.setStatusAction(t("config.api.testAllKeysSummary", { success: successCount, failed: failedCount }), "default", true);
-  } finally {
-    connectionTestAllKeysRunning.value = false;
-  }
-}
-
-function syncConnectionTestSelection() {
-  const provider = selectedProvider.value;
+function resetConnectionTestState() {
   connectionTestKeyStatus.value = {};
   modelConnectionResult.value = {};
   modelConnectionTesting.value = {};
-  const activeModels = draftViewModels.value;
-  if (!provider || activeModels.length === 0) {
-    connectionTestModelId.value = "";
-    connectionTestResults.value = [];
-    return;
-  }
-  if (!activeModels.some((m) => m.model === connectionTestModelId.value)) {
-    connectionTestModelId.value = activeModels[0].model;
-  }
 }
 
 let metadataSyncDebounceTimer: number | null = null;
@@ -2374,7 +2412,8 @@ function cancelMetadataSyncDebounce() {
   }
 }
 
-// 点开供应商详情页时主动拉取一次模型列表（与手动点击刷新一致，正常显示加载态与结果）
+// 点开供应商详情页时自动拉取一次模型列表：只是更新缓存，走静默模式，失败不弹错误提示；
+// 手动点「刷新模型列表」「获取并设置全部模型」仍会报错。
 watch(
   [inDetailMode, () => selectedProvider.value?.id, activeTopTab],
   ([detail, providerId, topTab], oldValues) => {
@@ -2383,7 +2422,7 @@ watch(
     if (detail === prevDetail && providerId === prevProviderId) return;
     const provider = selectedProvider.value;
     if (provider) {
-      emit("refreshModels", provider);
+      emit("refreshModels", provider, { silent: true });
     }
   },
   { immediate: true },
@@ -2395,7 +2434,7 @@ watch(
   (providerId, previousProviderId) => {
     const provider = selectedProvider.value;
     rebuildDraftGroups();
-    // rebuild 已同步 activeTopTab / linkHelper / 连接测试，无需额外 watch
+    // rebuild 已同步 activeTopTab 与连接测试，无需额外 watch
     if (!providerId || !provider) {
       cancelMetadataSyncDebounce();
       stopCodexAuthPolling();

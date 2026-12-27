@@ -1,13 +1,28 @@
 <template>
-  <div :class="embedded ? 'transition' : 'card border border-base-300 bg-base-200/50 transition'">
-    <div :class="embedded ? 'py-3' : 'card-body gap-0 p-4'">
-      <!-- ========== 头部：标题 + 摘要徽章 + 折叠/删除（同一行） ========== -->
+  <div :class="embedded ? 'transition' : 'rounded-box border border-base-300 bg-base-100 transition'">
+    <div :class="embedded ? '' : 'p-3'">
+      <!-- ========== 头部：折叠箭头 + 标题 + 摘要徽章 + 删除（同一行） ========== -->
       <div
         class="flex items-center gap-2"
+        :class="[
+          embedded ? 'px-3.5 py-2.5' : '',
+          !embedded && collapsible ? '-mx-2 rounded-lg px-2 py-1.5' : '',
+          collapsible ? 'cursor-pointer select-none hover:bg-base-content/5' : '',
+          collapsible && embedded && isOpen ? 'border-b border-base-300/60' : '',
+        ]"
         :role="collapsible ? 'button' : undefined"
-        :aria-expanded="collapsible ? open : undefined"
+        :tabindex="collapsible ? 0 : undefined"
+        :aria-expanded="collapsible ? isOpen : undefined"
         @click="toggleOpen"
+        @keydown.enter.self.prevent="toggleOpen"
+        @keydown.space.self.prevent="toggleOpen"
       >
+        <AppIcon
+          v-if="collapsible"
+          name="chevron-right"
+          class="size-3.5 shrink-0 text-base-content/55 transition-transform duration-200"
+          :class="isOpen ? 'rotate-90' : ''"
+        />
         <div class="min-w-0 flex-1">
           <template v-if="editingTitle">
             <input
@@ -30,52 +45,48 @@
                 :title="t('config.api.editDisplayName')"
                 @click.stop="startEditTitle"
               >
-                <span :class="embedded ? 'text-base font-semibold truncate' : 'card-title text-base mb-0 truncate'">{{ displayTitle }}</span>
-                <AppIcon name="pencil-line" class="size-4 shrink-0 text-base-content/65" />
+                <span class="truncate text-sm font-semibold">{{ displayTitle }}</span>
+                <AppIcon name="pencil-line" class="size-3.5 shrink-0 text-base-content/55" />
               </button>
-              <span
-                v-else
-                :class="embedded ? 'text-base font-semibold truncate' : 'card-title text-base mb-0 truncate'"
-              >{{ displayTitle }}</span>
-              <span v-if="hint" class="min-w-0 truncate text-xs font-normal opacity-60">{{ hint }}</span>
+              <span v-else class="truncate text-sm font-semibold">{{ displayTitle }}</span>
+              <span v-if="hint" class="min-w-0 truncate text-xs font-normal text-base-content/55">{{ hint }}</span>
             </div>
           </template>
         </div>
-        <div v-if="hasBadges" class="flex shrink-0 items-center gap-1.5 overflow-hidden">
-          <span v-for="cap in enabledCapabilities" :key="cap" class="badge badge-sm badge-ghost">
+        <div v-if="hasHeaderBadges" class="flex shrink-0 items-center gap-1.5 overflow-hidden">
+          <span v-for="cap in enabledCapabilities" :key="cap" class="badge badge-ghost badge-sm font-normal text-base-content/65">
             {{ cap }}
           </span>
           <span
             v-if="contextBadge"
-            class="badge badge-sm badge-ghost"
+            class="badge badge-ghost badge-sm font-normal tabular-nums text-base-content/65"
             :title="t('config.api.contextWindow')"
           >
             {{ contextBadge }}
           </span>
           <span
             v-if="temperatureBadge"
-            class="badge badge-sm badge-ghost"
+            class="badge badge-ghost badge-sm font-normal tabular-nums text-base-content/65"
             :title="t('config.api.temperature')"
           >
             {{ temperatureBadge }}
           </span>
-        </div>
-        <div class="flex shrink-0 items-center gap-1">
-          <button
-            v-if="collapsible"
-            class="btn btn-md btn-square btn-ghost"
-            type="button"
-            :title="open ? t('config.api.collapseModelCard') : t('config.api.expandModelCard')"
-            @click.stop="toggleOpen"
+          <span
+            v-if="connectionLatencyBadge"
+            class="badge badge-ghost badge-sm border-success/30 font-normal tabular-nums text-success"
+            :title="t('config.api.connectionTest')"
           >
-            <AppIcon name="chevron-down" class="h-4 w-4 transition-transform duration-200" :class="open ? '' : '-rotate-90'" />
-          </button>
+            {{ connectionLatencyBadge }}
+          </span>
+        </div>
+        <div class="flex shrink-0 items-center gap-0.5">
           <button
             v-if="showDelete"
             class="btn btn-md btn-square btn-ghost"
             type="button"
-            :class="deleteDisabled ? 'text-base-content/45' : 'text-error'"
+            :class="deleteDisabled ? 'text-base-content/45' : 'text-error hover:bg-error/10'"
             :disabled="deleteDisabled"
+            :title="t('common.delete')"
             @click.stop="emit('remove')"
           >
             <AppIcon name="trash" class="size-4" />
@@ -86,12 +97,16 @@
       <!-- ========== 展开区 ========== -->
       <div
         class="grid transition-all duration-200"
-        :class="open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
+        :class="isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'"
       >
         <div class="overflow-hidden">
-          <div class="mt-3 grid gap-3">
-            <div class="relative flex flex-col gap-1">
-              <span class="text-sm font-medium">{{ t("config.api.model") }}</span>
+          <div :class="embedded ? 'px-3.5 pb-3.5 pt-3' : 'mt-2 rounded-xl border border-base-300/60 bg-base-200/40 p-3.5'">
+            <div
+              class="grid gap-3"
+              :class="hasParameterEditors ? 'sm:grid-cols-[minmax(0,1.08fr)_minmax(0,1fr)] sm:gap-x-6' : 'grid-cols-1'"
+            >
+            <div class="relative flex min-w-0 flex-col gap-2.5">
+              <span class="text-xs font-medium text-base-content/60">{{ t("config.api.model") }}</span>
               <div class="flex items-center gap-2">
                 <ComboboxRoot
                   v-model:open="pickerOpen"
@@ -173,17 +188,6 @@
                     </ComboboxContent>
                   </ComboboxPortal>
                 </ComboboxRoot>
-                <button
-                  v-if="showConnectionTest"
-                  class="btn btn-md bg-base-200 shrink-0"
-                  type="button"
-                  :disabled="connectionTesting || !String(card.model || '').trim()"
-                  @click="emit('test')"
-                >
-                  <span v-if="connectionTesting" class="loading loading-spinner loading-xs"></span>
-                  <AppIcon v-else name="check-circle" class="size-4" />
-                  {{ connectionTesting ? t("config.api.testingModelConnection") : t("config.api.testModelConnection") }}
-                </button>
               </div>
               <div v-if="protocolHint" class="mt-1 text-xs opacity-70">
                 {{ t("config.api.matchedProtocol", { protocol: protocolHint }) }}
@@ -249,49 +253,53 @@
                   {{ t("config.api.modelInfoOpenDocs") }}
                 </button>
               </div>
+
+              <div v-if="showCapabilityToggles" class="flex flex-col gap-1.5">
+                <span class="text-xs font-medium text-base-content/60">{{ t("config.api.capabilities") }}</span>
+                <div class="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+                  :class="card.enableTools ? 'border-primary/40 bg-primary/10 text-primary' : 'border-base-300/70 bg-base-100/60 text-base-content/55 hover:bg-base-200'"
+                  :aria-pressed="Boolean(card.enableTools)"
+                  @click="card.enableTools = !card.enableTools"
+                >
+                  {{ t("config.api.capTools") }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+                  :class="card.enableImage ? 'border-primary/40 bg-primary/10 text-primary' : 'border-base-300/70 bg-base-100/60 text-base-content/55 hover:bg-base-200'"
+                  :aria-pressed="Boolean(card.enableImage)"
+                  @click="card.enableImage = !card.enableImage"
+                >
+                  {{ t("config.api.capImage") }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+                  :class="card.enableAudio ? 'border-primary/40 bg-primary/10 text-primary' : 'border-base-300/70 bg-base-100/60 text-base-content/55 hover:bg-base-200'"
+                  :aria-pressed="Boolean(card.enableAudio)"
+                  @click="card.enableAudio = !card.enableAudio"
+                >
+                  {{ t("config.api.capAudio") }}
+                </button>
+                <button
+                  type="button"
+                  class="rounded-full border px-2.5 py-1 text-xs font-medium transition-colors"
+                  :class="card.enableVideo ? 'border-primary/40 bg-primary/10 text-primary' : 'border-base-300/70 bg-base-100/60 text-base-content/55 hover:bg-base-200'"
+                  :aria-pressed="Boolean(card.enableVideo)"
+                  @click="card.enableVideo = !card.enableVideo"
+                >
+                  {{ t("config.api.capVideo") }}
+                </button>
+                </div>
+              </div>
             </div>
 
-            <div v-if="showCapabilityToggles" class="flex flex-wrap gap-3">
-              <label
-                class="flex min-w-40 flex-1 items-center justify-between rounded-box border border-base-300 bg-base-300 px-3 py-2"
-              >
-                <span class="text-sm">{{ t("config.api.capImage") }}</span>
-                <input v-model="card.enableImage" type="checkbox" class="checkbox checkbox-sm" />
-              </label>
-              <label
-                class="flex min-w-40 flex-1 items-center justify-between rounded-box border border-base-300 bg-base-300 px-3 py-2"
-              >
-                <span class="text-sm">{{ t("config.api.capAudio") }}</span>
-                <input v-model="card.enableAudio" type="checkbox" class="checkbox checkbox-sm" />
-              </label>
-              <label
-                class="flex min-w-40 flex-1 items-center justify-between rounded-box border border-base-300 bg-base-300 px-3 py-2"
-              >
-                <span class="text-sm">{{ t("config.api.capVideo") }}</span>
-                <input v-model="card.enableVideo" type="checkbox" class="checkbox checkbox-sm" />
-              </label>
-              <label
-                class="flex min-w-40 flex-1 items-center justify-between rounded-box border border-base-300 bg-base-300 px-3 py-2"
-              >
-                <span class="text-sm">{{ t("config.api.temperature") }}</span>
-                <input v-model="card.customTemperatureEnabled" type="checkbox" class="checkbox checkbox-sm" />
-              </label>
-              <label
-                class="flex min-w-40 flex-1 items-center justify-between rounded-box border border-base-300 bg-base-300 px-3 py-2"
-              >
-                <span class="text-sm">{{ t("config.api.maxOutputTokens") }}</span>
-                <input
-                  v-model="card.customMaxOutputTokensEnabled"
-                  type="checkbox"
-                  class="checkbox checkbox-sm"
-                  @change="emit('toggle-max-output')"
-                />
-              </label>
-            </div>
-
-            <div v-if="showContextWindow" class="grid gap-3">
-              <label class="flex flex-col gap-1">
-                <span class="text-sm font-medium">{{ t("config.api.contextWindow") }}</span>
+            <div v-if="hasParameterEditors" class="flex min-w-0 flex-col gap-2.5 self-start">
+              <div v-if="showContextWindow" class="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2">
+                <span class="truncate text-xs font-medium text-base-content/60">{{ t("config.api.contextWindow") }}</span>
                 <div class="flex items-center gap-2">
                   <input
                     :value="card.contextWindowTokens"
@@ -300,75 +308,108 @@
                     :min="SLIDER_CONTEXT_MIN"
                     :max="contextWindowMax"
                     step="1000"
-                    class="range range-sm flex-1"
+                    class="range range-xs flex-1"
                   />
-                  <div class="relative w-28">
-                    <input
-                      :value="Math.round(Number(card.contextWindowTokens || 0) / 1000)"
-                      @input="card.contextWindowTokens = Number(($event.target as HTMLInputElement).value || 0) * 1000"
-                      @blur="clampManualContextWindowValue"
-                      type="number"
-                      :min="Math.round(SLIDER_CONTEXT_MIN / 1000)"
-                      :max="2000"
-                      step="1"
-                      class="input input-bordered input-sm w-full pr-7 text-right font-mono"
-                    />
-                    <span class="pointer-events-none absolute inset-y-0 right-2 flex items-center text-xs opacity-70">K</span>
-                  </div>
+                  <input
+                    :value="Math.round(Number(card.contextWindowTokens || 0) / 1000)"
+                    @input="card.contextWindowTokens = Number(($event.target as HTMLInputElement).value || 0) * 1000"
+                    @blur="clampManualContextWindowValue"
+                    type="number"
+                    :min="Math.round(SLIDER_CONTEXT_MIN / 1000)"
+                    :max="2000"
+                    step="1"
+                    class="input input-bordered input-xs w-14 shrink-0 text-right font-mono"
+                  />
+                  <span class="text-xs text-base-content/55">K</span>
                 </div>
-              </label>
+              </div>
 
-              <label v-if="showTemperature && card.customTemperatureEnabled" class="flex flex-col gap-1">
-                <span class="text-sm font-medium">{{ t("config.api.temperature") }}</span>
+              <div v-if="showTemperature" class="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2">
+                <span class="truncate text-xs font-medium text-base-content/60">{{ t("config.api.temperature") }}</span>
                 <div class="flex items-center gap-2">
                   <input
+                    v-model="card.customTemperatureEnabled"
+                    type="checkbox"
+                    class="toggle toggle-xs toggle-primary shrink-0"
+                    :aria-label="t('config.api.temperature')"
+                  />
+                  <input
                     :value="card.temperature"
+                    :disabled="!card.customTemperatureEnabled"
                     @input="card.temperature = Number(($event.target as HTMLInputElement).value)"
                     type="range"
                     min="0"
                     max="2"
                     step="0.1"
-                    class="range range-sm flex-1"
+                    class="range range-xs flex-1"
+                    :class="card.customTemperatureEnabled ? '' : 'opacity-40'"
                   />
-                  <span class="text-xs font-mono w-8 text-right">{{ Number(card.temperature || 0).toFixed(1) }}</span>
+                  <span
+                    class="w-8 shrink-0 text-right font-mono text-xs"
+                    :class="card.customTemperatureEnabled ? '' : 'opacity-40'"
+                  >{{ Number(card.temperature || 0).toFixed(1) }}</span>
                 </div>
-              </label>
+              </div>
 
-              <label v-if="showMaxOutputTokens && card.customMaxOutputTokensEnabled" class="flex flex-col gap-1">
-                <span class="text-sm font-medium">{{ t("config.api.maxOutputTokens") }}</span>
+              <div v-if="showMaxOutputTokens" class="grid grid-cols-[104px_minmax(0,1fr)] items-center gap-2">
+                <span class="truncate text-xs font-medium text-base-content/60">{{ t("config.api.maxOutputTokens") }}</span>
                 <div class="flex items-center gap-2">
                   <input
-                    :value="card.maxOutputTokens"
-                    @input="card.maxOutputTokens = Number(($event.target as HTMLInputElement).value)"
-                    type="range"
-                    min="8192"
-                    max="128000"
-                    step="256"
-                    class="range range-sm flex-1"
+                    v-model="card.customMaxOutputTokensEnabled"
+                    type="checkbox"
+                    class="toggle toggle-xs toggle-primary shrink-0"
+                    :aria-label="t('config.api.maxOutputTokens')"
+                    @change="emit('toggle-max-output')"
                   />
                   <input
                     :value="Math.round(Number(card.maxOutputTokens ?? 0))"
+                    :disabled="!card.customMaxOutputTokensEnabled"
                     @input="card.maxOutputTokens = Number(($event.target as HTMLInputElement).value || 0)"
                     type="number"
                     step="1"
-                    class="input input-bordered input-sm w-28 text-right font-mono"
+                    class="input input-bordered input-xs w-24 text-right font-mono"
+                    :class="card.customMaxOutputTokensEnabled ? '' : 'opacity-40'"
                   />
+                  <span
+                    class="text-xs text-base-content/55"
+                    :class="card.customMaxOutputTokensEnabled ? '' : 'opacity-40'"
+                  >tokens</span>
                 </div>
-              </label>
-            </div>
-
-            <div
-              v-if="connectionResult"
-              class="rounded-box border px-3 py-2 text-xs"
-              :class="connectionResult.success ? 'border-success/30 text-success' : 'border-error/30 text-error'"
-            >
-              {{ connectionResult.success
-                ? t('config.api.testConnectionSuccess', { latency: connectionResult.latencyMs })
-                : t('config.api.testConnectionFailed', { error: connectionResult.error }) }}
+              </div>
             </div>
           </div>
         </div>
+        <div
+          v-if="showConnectionTest || connectionResult"
+          class="flex flex-wrap items-center gap-2 border-t border-base-300/60"
+          :class="embedded ? 'px-3.5 py-2.5' : 'mt-2 px-1 pt-2.5'"
+        >
+          <button
+            v-if="showConnectionTest"
+            class="btn btn-sm gap-1.5"
+            type="button"
+            :disabled="connectionTesting || !String(card.model || '').trim()"
+            @click="emit('test')"
+          >
+            <span v-if="connectionTesting" class="loading loading-spinner loading-xs"></span>
+            <AppIcon v-else name="check-circle" class="size-3.5" />
+            {{ connectionTesting ? t("config.api.testingModelConnection") : t("config.api.testConnectivity") }}
+          </button>
+          <span
+            v-if="connectionResult"
+            class="text-xs"
+            :class="connectionResult.success ? 'text-success' : 'text-error'"
+          >
+            {{ connectionResult.success
+              ? t('config.api.testConnectionSuccess', { latency: connectionResult.latencyMs })
+              : t('config.api.testConnectionFailed', { error: connectionResult.error }) }}
+          </span>
+          <span v-else-if="showConnectionTest" class="text-xs text-base-content/50">
+            {{ t("config.api.connectionNotTested") }}
+          </span>
+        </div>
       </div>
+    </div>
     </div>
 
     <dialog ref="renameDialogRef" class="modal">
@@ -433,11 +474,15 @@ const props = withDefaults(defineProps<{
   showContextWindow?: boolean;
   showTemperature?: boolean;
   showMaxOutputTokens?: boolean;
+  /** 即使编辑器收起，也在折叠行显示能力/上下文/温度摘要徽章 */
+  showSummaryBadges?: boolean;
   protocolHint?: string;
   documentationUrl?: string;
   connectionResult?: ModelConnectionResult | null;
   contextWindowMax?: number;
   defaultOpen?: boolean;
+  /** 受控展开态；不传时使用内部展开态 */
+  open?: boolean;
   /** 是否允许折叠；快速设置里的模型卡固定全展开，不摆折叠按钮 */
   collapsible?: boolean;
   /** 是否允许编辑卡片标题；快速设置里的「快速 / 默认」是固定槽位名，不允许改名 */
@@ -458,11 +503,13 @@ const props = withDefaults(defineProps<{
   showContextWindow: true,
   showTemperature: true,
   showMaxOutputTokens: true,
+  showSummaryBadges: false,
   protocolHint: "",
   documentationUrl: "",
   connectionResult: null,
   contextWindowMax: 2_000_000,
   defaultOpen: true,
+  open: undefined,
   collapsible: true,
   editableTitle: true,
   showConnectionTest: false,
@@ -479,18 +526,32 @@ const emit = defineEmits<{
   (event: "test"): void;
   (event: "toggle-max-output"): void;
   (event: "open-documentation"): void;
+  (event: "update:open", value: boolean): void;
 }>();
 
 const { t } = useI18n();
 const teleportTheme = useTeleportTheme();
 
-const open = ref(props.collapsible ? props.defaultOpen : true);
+const internalOpen = ref(props.collapsible ? props.defaultOpen : true);
+const isOpen = computed(() => {
+  if (!props.collapsible) return true;
+  return props.open === undefined ? internalOpen.value : props.open;
+});
 
 function toggleOpen() {
   if (!props.collapsible) return;
-  open.value = !open.value;
-  if (!open.value) modelInfoOpen.value = false;
+  const next = !isOpen.value;
+  if (props.open === undefined) {
+    internalOpen.value = next;
+  } else {
+    emit("update:open", next);
+  }
+  if (!next) modelInfoOpen.value = false;
 }
+
+watch(isOpen, (value) => {
+  if (!value) modelInfoOpen.value = false;
+});
 
 // ========== 模型信息弹层 ==========
 
@@ -618,7 +679,7 @@ function cancelTitle() {
 // ========== 头部徽章 ==========
 
 const enabledCapabilities = computed<string[]>(() => {
-  if (!props.showCapabilityToggles) return [];
+  if (!props.showCapabilityToggles && !props.showSummaryBadges) return [];
   const candidates: Array<{ enabled: boolean; label: string }> = [
     { enabled: props.card.enableImage === true, label: t("config.api.capImage") },
     { enabled: props.card.enableAudio === true, label: t("config.api.capAudio") },
@@ -628,21 +689,34 @@ const enabledCapabilities = computed<string[]>(() => {
 });
 
 const contextBadge = computed(() => {
-  if (!props.showContextWindow) return "";
+  if (!props.showContextWindow && !props.showSummaryBadges) return "";
   const tokens = Number(props.card.contextWindowTokens || 0);
   return tokens > 0 ? `${Math.round(tokens / 1000)}K` : "";
 });
 
 const temperatureBadge = computed(() => {
-  if (!props.showTemperature || props.card.customTemperatureEnabled !== true) return "";
+  if ((!props.showTemperature && !props.showSummaryBadges) || props.card.customTemperatureEnabled !== true) return "";
   return Number(props.card.temperature || 0).toFixed(1);
 });
 
-const hasBadges = computed(
+const hasParameterEditors = computed(
+  () => props.showContextWindow || props.showTemperature || props.showMaxOutputTokens,
+);
+
+const connectionLatencyBadge = computed(() => {
+  const result = props.connectionResult;
+  if (!result?.success) return "";
+  const latency = Number(result.latencyMs);
+  if (!Number.isFinite(latency)) return "";
+  return `${Math.round(latency)} ms`;
+});
+
+const hasHeaderBadges = computed(
   () =>
     enabledCapabilities.value.length > 0 ||
     Boolean(contextBadge.value) ||
-    Boolean(temperatureBadge.value),
+    Boolean(temperatureBadge.value) ||
+    Boolean(connectionLatencyBadge.value),
 );
 
 // ========== 模型选择 ==========

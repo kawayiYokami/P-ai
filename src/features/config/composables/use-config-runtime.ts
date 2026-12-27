@@ -124,7 +124,16 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
    * 的派生值，供应商没有活跃模型时该端点为空，判断不出用户正在看的供应商。供应商页会把
    * 详情页认定的供应商显式传进来，那里才是决定「刷新谁」的唯一来源。
    */
-  async function refreshModels(target?: ApiProviderConfigItem | null, refreshOptions?: { silent?: boolean }) {
+  async function refreshModels(
+    target?: ApiProviderConfigItem | null,
+    refreshOptions?: {
+      silent?: boolean;
+      /** 拉取成功后拿到清洗过的模型名列表（用于「获取并设置全部模型」） */
+      onModels?: (models: string[]) => void;
+      /** 无论成功、失败还是提前返回都会调用，供调用方收掉自己的加载态 */
+      onFinish?: () => void;
+    },
+  ) {
     const silent = refreshOptions?.silent === true;
     const provider = target ?? options.selectedApiProvider.value;
     if (!provider) {
@@ -132,6 +141,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
       const msg = "当前未选中 API 供应商，无法刷新模型列表。";
       console.warn("[refreshModels]", msg, { selectedApiProvider: options.selectedApiProvider.value });
       options.setStatus(msg);
+      refreshOptions?.onFinish?.();
       return;
     }
     const effectiveRequestFormat = provider.requestFormat ?? "openai";
@@ -203,6 +213,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
       if (!silent) {
         options.setStatus(options.t("status.modelListRefreshed", { count: normalizedModels.length }), "success");
       }
+      refreshOptions?.onModels?.(normalizedModels);
     } catch (e) {
       if (!silent) {
         const err = String(e);
@@ -213,6 +224,7 @@ export function useConfigRuntime(options: UseConfigRuntimeOptions) {
       if (!silent) {
         options.refreshingModels.value = false;
       }
+      refreshOptions?.onFinish?.();
     }
   }
 
