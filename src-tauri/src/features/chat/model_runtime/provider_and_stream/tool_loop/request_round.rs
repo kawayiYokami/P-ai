@@ -601,7 +601,6 @@ async fn request_round_non_stream(
             &api_config,
             ctx.adapter_kind,
             true,
-            true,
             ctx.usage_conversation_id,
             false,
         );

@@ -2985,8 +2985,8 @@ dependencies = [
 
 [[package]]
 name = "genai"
-version = "0.7.7"
-source = "git+https://github.com/kawayiYokami/rust-genai.git?branch=main#57d9893e10b12d43c1dae5a258e4ab2e00e9a4ee"
+version = "0.8.0-alpha.2"
+source = "git+https://github.com/jeremychone/rust-genai.git?tag=v0.8.0-alpha.2#adea4734d2280144e620314fb2df2c221b0ab952"
 dependencies = [
  "base64 0.23.1",
  "bytes",

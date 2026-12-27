@@ -144,7 +144,6 @@ impl ToolLoopRuntime {
             &api_config,
             adapter_kind,
             true,
-            true,
             usage_conversation_id,
             true,
         );

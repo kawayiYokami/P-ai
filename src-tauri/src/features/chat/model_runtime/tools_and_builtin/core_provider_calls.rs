@@ -755,7 +755,6 @@ fn build_provider_genai_chat_options(
     api_config: &ResolvedApiConfig,
     adapter_kind: genai::adapter::AdapterKind,
     capture_reasoning_content: bool,
-    capture_tool_calls: bool,
     session_id: Option<&str>,
     streaming: bool,
 ) -> genai::chat::ChatOptions {
@@ -786,14 +785,13 @@ fn build_provider_genai_chat_options(
     if streaming && effective_client_preset_id(api_config) == Some("codex") {
         headers.merge(vec![client_ua_header("Accept", "text/event-stream")]);
     }
+    // 0.8 起累积是一个总开关（文本/推理/thought signature/tool call 一起收进 StreamEnd），
+    // include_usage / include_reasoning 只负责向供应商要对应数据。
     let mut options = genai::chat::ChatOptions::default()
-        .with_capture_usage(true)
-        .with_capture_content(true)
-        .with_capture_reasoning_content(capture_reasoning_content)
+        .with_stream_accumulation(true)
+        .with_include_usage(true)
+        .with_include_reasoning(capture_reasoning_content)
         .with_extra_headers(headers);
-    if capture_tool_calls {
-        options = options.with_capture_tool_calls(true);
-    }
     if let Some(reasoning_effort) = provider_genai_reasoning_effort(api_config, adapter_kind) {
         options = options.with_reasoning_effort(reasoning_effort);
     }
@@ -941,7 +939,6 @@ async fn call_model_genai_stream_internal(
                 &api_config,
                 adapter_kind,
                 true,
-                false,
                 usage_conversation_id,
                 true,
             ));
@@ -1082,7 +1079,7 @@ async fn call_model_genai_non_stream_with_definitions(
                 let genai_tools = runtime_tool_definitions_for_genai(&tool_definitions, adapter_kind).await?;
                 request = request.with_tools(genai_tools);
             }
-            let options = build_provider_genai_chat_options(&api_config, adapter_kind, true, false, usage_conversation_id, false);
+            let options = build_provider_genai_chat_options(&api_config, adapter_kind, true, usage_conversation_id, false);
             let (client, model_spec) = build_provider_genai_client_and_model_spec_from_target(
                 &api_config,
                 model_name,
@@ -1783,7 +1780,6 @@ mod openai_responses_genai_request_tests {
             &api_config,
             genai::adapter::AdapterKind::OpenAIResp,
             true,
-            false,
             Some("conv-123"),
             false,
         );
@@ -1794,7 +1790,6 @@ mod openai_responses_genai_request_tests {
             &api_config,
             genai::adapter::AdapterKind::OpenAIResp,
             true,
-            false,
             Some("conv-123"),
             true,
         );
@@ -1834,7 +1829,6 @@ mod openai_responses_genai_request_tests {
             &api_config,
             genai::adapter::AdapterKind::OpenAI,
             true,
-            false,
             Some("conv-123"),
             true,
         );
@@ -1853,7 +1847,6 @@ mod openai_responses_genai_request_tests {
             &api_config,
             genai::adapter::AdapterKind::OpenAI,
             true,
-            false,
             Some("conv-123"),
             true,
         );
@@ -1916,13 +1909,13 @@ mod openai_responses_genai_request_tests {
 
         // 有会话标识：注入会话值
         let options =
-            build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenCodeGo, true, true, Some("conv-123"), false);
+            build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenCodeGo, true, Some("conv-123"), false);
         let headers = options.extra_headers.as_ref().expect("headers should exist");
         assert_eq!(header_value_of(headers, "x-opencode-session").as_deref(), Some("conv-123"));
 
         // 无会话标识：回退全局稳定值
         let options =
-            build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenCodeGo, true, true, None, false);
+            build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenCodeGo, true, None, false);
         let headers = options.extra_headers.as_ref().expect("headers should exist");
         assert_eq!(
             header_value_of(headers, "x-opencode-session").as_deref(),
@@ -1935,7 +1928,7 @@ mod openai_responses_genai_request_tests {
         let api_config = session_header_test_fixture();
 
         let options =
-            build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, true, Some("conv-123"), false);
+            build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, Some("conv-123"), false);
         let headers = options.extra_headers.as_ref().expect("headers should exist");
         assert!(header_value_of(headers, "x-opencode-session").is_none());
     }
@@ -1965,7 +1958,7 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, false, false, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, false, None, false);
 
         assert_eq!(options.prompt_cache_key, None);
         assert_eq!(options.cache_control, None);
@@ -1996,7 +1989,7 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, None, false);
 
         assert_eq!(
             options.prompt_cache_key.as_deref(),
@@ -2030,7 +2023,7 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, None, false);
 
         assert_eq!(options.prompt_cache_key.as_deref(), Some("conversation-codex"));
         assert_eq!(options.cache_control, None);
@@ -2061,7 +2054,7 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, None, false);
 
         assert_eq!(
             options.extra_body,
@@ -2111,9 +2104,9 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAIResp, true, None, false);
 
-        assert_eq!(options.capture_reasoning_content, Some(false));
+        assert_eq!(options.include_reasoning, Some(false));
         assert!(options.reasoning_effort.is_none());
     }
 
@@ -2142,9 +2135,9 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::DeepSeek, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::DeepSeek, true, None, false);
 
-        assert_eq!(options.capture_reasoning_content, Some(false));
+        assert_eq!(options.include_reasoning, Some(false));
         // DeepSeek 已由 genai managed_body_thinking 管理：none 透传为 Zero，
         // 由 genai 生成 thinking.type=disabled，本项目不再手动注入。
         assert!(matches!(
@@ -2182,7 +2175,6 @@ mod openai_responses_genai_request_tests {
         let options = build_provider_genai_chat_options(
             &api_config,
             genai::adapter::AdapterKind::OpenAIResp,
-            true,
             true,
             None,
             false,
@@ -2222,7 +2214,7 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, None, false);
 
         assert!(options.reasoning_effort.is_none());
         assert_eq!(
@@ -2260,7 +2252,7 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, None, false);
 
         assert!(options.reasoning_effort.is_none());
         assert_eq!(
@@ -2298,7 +2290,7 @@ mod openai_responses_genai_request_tests {
             codex_residency_requirement: None,
         };
 
-        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, true, None, false);
+        let options = build_provider_genai_chat_options(&api_config, genai::adapter::AdapterKind::OpenAI, true, None, false);
 
         assert_eq!(options.extra_body, None);
     }
