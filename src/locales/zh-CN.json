@@ -889,7 +889,8 @@
       "customPersonas": "自定义",
       "presetPersonas": "内置预设",
       "noPresetPersonas": "暂无内置预设",
-      "tabExternal": "外部",
+      "tabExternal": "外部智能体",
+      "tabPersonas": "智能体",
       "external": {
         "summaryFailed": "扫描失败",
         "scanDone": "已扫描本机 PATH",

@@ -85,7 +85,7 @@ async function mountTab() {
     container,
     text,
     externalLabel: i18n.global.t("config.persona.tabExternal"),
-    customLabel: i18n.global.t("config.persona.customPersonas"),
+    customLabel: i18n.global.t("config.persona.tabPersonas"),
     async switchTo(label: string) {
       tabButton(container, label)?.click();
       await nextTick();

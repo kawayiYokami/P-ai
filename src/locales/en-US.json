@@ -889,7 +889,8 @@
       "customPersonas": "Custom",
       "presetPersonas": "Built-in",
       "noPresetPersonas": "No built-in presets",
-      "tabExternal": "External",
+      "tabExternal": "External agents",
+      "tabPersonas": "Agents",
       "external": {
         "summaryFailed": "Scan failed",
         "scanDone": "Scanned the local PATH",

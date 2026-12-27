@@ -63,7 +63,7 @@
         <!-- 人格视图：身份看板 + 人设 + 表情贴纸 -->
         <div v-else key="persona" class="space-y-6 min-w-0 max-w-full">
           <!-- 1. 核心身份看板：头像 + 姓名输入 + 标签 -->
-          <ConfigCard flush>
+          <ConfigGroup flush>
             <div class="flex items-center gap-3.5 sm:gap-4 p-4">
               <div class="relative shrink-0">
                 <button
@@ -113,7 +113,7 @@
                 </div>
               </div>
             </div>
-          </ConfigCard>
+          </ConfigGroup>
 
           <!-- 2. 人设与提示词 -->
           <MarkdownEditor
@@ -153,8 +153,8 @@
         @rescan="runExternalScan"
       />
 
-      <!-- 空状态（自定义分类的入口由网格末尾的新增卡承担） -->
-      <div v-if="displayedPersonas.length === 0 && activeCategoryTab === 'preset'" class="card border border-dashed border-base-300 bg-base-100 py-12">
+      <!-- 空状态 -->
+      <div v-if="displayedPersonas.length === 0 && activeCategoryTab === 'personas'" class="card border border-dashed border-base-300 bg-base-100 py-12">
         <div class="card-body items-center justify-center text-center">
           <AppIcon name="user" class="h-10 w-10 text-base-content/45" />
           <h3 class="text-sm font-medium opacity-70">
@@ -230,17 +230,8 @@
               </div>
             </div>
 
-            <!-- 操作区：删除按钮 (移动端直接可见，桌面端 hover 显示) + 箭头 -->
+            <!-- 操作区：进入指示 -->
             <div class="flex items-center gap-1 shrink-0">
-              <button
-                v-if="canDeletePersona(persona)"
-                type="button"
-                class="btn btn-ghost btn-xs h-6 w-6 min-h-6 px-0 text-base-content/75 hover:text-error hover:bg-error/10 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity"
-                :title="t('config.persona.remove')"
-                @click.stop="promptDelete(persona)"
-              >
-                <AppIcon name="trash" class="size-4" />
-              </button>
               <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
           </div>
@@ -249,11 +240,27 @@
           <p class="text-xs text-base-content/65 line-clamp-2 leading-relaxed min-h-[2.25rem] break-words">
             <InlineMarkdownText :text="persona.systemPrompt?.trim() || t('config.persona.noPrompt')" />
           </p>
+
+          <!-- 底部：删除入口（桌面端 hover 显示，避免误触） -->
+          <div
+            v-if="canDeletePersona(persona)"
+            class="flex items-center justify-start border-t border-base-300/60 pt-2"
+          >
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs h-6 gap-1 px-1 text-base-content/45 hover:bg-error/10 hover:text-error sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
+              :title="t('config.persona.remove')"
+              @click.stop="promptDelete(persona)"
+            >
+              <AppIcon name="trash" class="size-3.5" />
+              <span>{{ t("config.persona.remove") }}</span>
+            </button>
+          </div>
         </div>
 
-        <!-- 新增人格卡：仅自定义分类，作为网格末位入口 -->
+        <!-- 新增人格卡：网格末位入口，内置与自定义同列表，内置项通过是否可删区分 -->
         <button
-          v-if="activeCategoryTab === 'custom'"
+          v-if="activeCategoryTab === 'personas'"
           type="button"
           class="flex flex-col items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 bg-base-100 p-4 text-base-content/50 transition-all hover:border-primary/50 hover:text-primary"
           @click="onAddPersonaClick"
@@ -297,7 +304,7 @@ import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
 import type { ApiProviderConfigItem, ExternalAgentScanItem, PermissionCatalog, PersonaProfile, SkillSummaryItem } from "../../../../types/app";
 import { invokeTauri, scanExternalAgents } from "../../../../services/tauri-api";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import type { SettingsBreadcrumbBadge, SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
 import type { UnderlineTabItem } from "../../../shared/components/underline-tabs-types";
@@ -443,8 +450,8 @@ onMounted(() => {
   if (props.selectedPersona) void loadCapabilityData();
 });
 
-type PersonaCategoryTab = "custom" | "preset" | "external";
-const activeCategoryTab = ref<PersonaCategoryTab>("custom");
+type PersonaCategoryTab = "personas" | "external";
+const activeCategoryTab = ref<PersonaCategoryTab>("personas");
 
 // ==================== 外部智能体：本机扫描 ====================
 // 只在本页展示「本机有什么」，不提供任何绑定会话或切换执行者的入口。
@@ -510,7 +517,17 @@ function isPresetPersona(persona: PersonaProfile | null | undefined): boolean {
 
 // 子智能体（worker / reviewer / explore）有独立设置页，这里一律不列：
 // 同一个东西在两个页面能改、两边改法还不一样，用户只会记错。
-const visiblePersonas = computed(() => props.personas.filter((persona) => persona.isSubagent !== true));
+// 用户本人与系统人格各有专属入口（用户本人在「常用 → 个人设定」，系统人格只做播报），
+// 智能体列表里不再展示；`user-persona` 等历史 id 一并按 id 兜底隐藏。
+const HIDDEN_PERSONA_IDS = new Set(["user-persona", "system-persona"]);
+const visiblePersonas = computed(() =>
+  props.personas.filter((persona) =>
+    persona.isSubagent !== true
+    && !persona.isBuiltInUser
+    && !persona.isBuiltInSystem
+    && !HIDDEN_PERSONA_IDS.has(String(persona.id || "").trim()),
+  ),
+);
 
 // 外部智能体在盘上独占目录、读出来却和人格同一份名单（视图合一），但它们有自己的
 // 「外部」页签，在这里再列一遍就成了两处能改同一个东西。
@@ -522,14 +539,13 @@ const presetPersonas = computed(() =>
   sortPersonasForSelect(visiblePersonas.value.filter((p) => isPresetPersona(p))),
 );
 
+// 内置与自定义同列表：内置排前，是否可删由 canDeletePersona 区分，不再分两个页签。
+const mergedPersonas = computed(() => [...presetPersonas.value, ...customPersonas.value]);
+
 const personaCategoryOptions = computed(() => [
   {
-    value: "custom" as const,
-    label: t("config.persona.customPersonas"),
-  },
-  {
-    value: "preset" as const,
-    label: t("config.persona.presetPersonas"),
+    value: "personas" as const,
+    label: t("config.persona.tabPersonas"),
   },
   {
     value: "external" as const,
@@ -557,13 +573,11 @@ function onHeaderTabChange(key: string) {
   }
 }
 
-// 三路分支：外部 tab 不是 AgentProfile 列表，由 ExternalAgentPanel 自己取数。
+// 外部 tab 不是 AgentProfile 列表，由 ExternalAgentPanel 自己取数。
 function displayedPersonasFor(tab: PersonaCategoryTab): PersonaProfile[] {
   switch (tab) {
-    case "custom":
-      return customPersonas.value;
-    case "preset":
-      return presetPersonas.value;
+    case "personas":
+      return mergedPersonas.value;
     default:
       return [];
   }
@@ -621,7 +635,6 @@ function enterPersona(persona: PersonaProfile) {
 }
 
 function onAddPersonaClick() {
-  activeCategoryTab.value = "custom";
   emit("addPersona");
   detailView.value = "persona";
   inDetailMode.value = true;
