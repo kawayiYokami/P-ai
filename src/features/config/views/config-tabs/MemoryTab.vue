@@ -22,9 +22,19 @@
 
       <template #row-embedding>
         <div class="grid gap-2">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-sm">{{ t('config.memory.embeddingModel') }}</span>
-            <div class="flex flex-wrap justify-end gap-2">
+          <span class="text-sm">{{ t('config.memory.embeddingModel') }}</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="min-w-0 flex-1">
+              <PaiSelect
+                v-model="embeddingApiConfigId"
+                size="sm"
+                class="w-full"
+                :options="embeddingApiSelectOptions"
+                :disabled="syncLocked"
+                :aria-label="t('config.memory.embeddingModel')"
+              />
+            </div>
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
               <button class="btn btn-md" :disabled="embeddingTesting || !embeddingApiConfigId" @click="testEmbeddingProvider">
                 <span v-if="embeddingTesting" class="loading loading-spinner loading-xs"></span>
                 {{ embeddingTesting ? t('config.memory.testing') : t('config.memory.testEmbedding') }}
@@ -38,22 +48,24 @@
               </button>
             </div>
           </div>
-          <PaiSelect
-            v-model="embeddingApiConfigId"
-            size="sm"
-            class="w-full"
-            :options="embeddingApiSelectOptions"
-            :disabled="syncLocked"
-            :aria-label="t('config.memory.embeddingModel')"
-          />
         </div>
       </template>
 
       <template #row-rerank>
         <div class="grid gap-2">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-sm">{{ t('config.memory.rerankModel') }}</span>
-            <div class="flex flex-wrap justify-end gap-2">
+          <span class="text-sm">{{ t('config.memory.rerankModel') }}</span>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="min-w-0 flex-1">
+              <PaiSelect
+                v-model="rerankApiConfigId"
+                size="sm"
+                class="w-full"
+                :options="rerankApiSelectOptions"
+                :disabled="syncLocked"
+                :aria-label="t('config.memory.rerankModel')"
+              />
+            </div>
+            <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
               <button class="btn btn-md" :disabled="rerankTesting || !rerankApiConfigId" @click="testRerankProvider">
                 <span v-if="rerankTesting" class="loading loading-spinner loading-xs"></span>
                 {{ rerankTesting ? t('config.memory.testing') : t('config.memory.testRerank') }}
@@ -67,14 +79,6 @@
               </button>
             </div>
           </div>
-          <PaiSelect
-            v-model="rerankApiConfigId"
-            size="sm"
-            class="w-full"
-            :options="rerankApiSelectOptions"
-            :disabled="syncLocked"
-            :aria-label="t('config.memory.rerankModel')"
-          />
         </div>
       </template>
 
