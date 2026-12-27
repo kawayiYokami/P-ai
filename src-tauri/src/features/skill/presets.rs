@@ -30,11 +30,6 @@ const WORKSPACE_PRESET_SKILLS: &[WorkspacePresetSkill] = &[
         managed: None,
     },
     WorkspacePresetSkill {
-        dir_name: "news-analyst",
-        skill_md: include_str!("../../../resources/preset-skills/news-analyst/SKILL.md"),
-        managed: None,
-    },
-    WorkspacePresetSkill {
         dir_name: "agent-office",
         skill_md: include_str!("../../../resources/preset-skills/agent-office/SKILL.md"),
         managed: None,

@@ -9,8 +9,11 @@ const SKILL_PRESET_CLEANUP_VERSION_KEY: &str = "skill_preset_cleanup_migration_v
 /// v1：删除历史上被写出的预置技能副本。
 const SKILL_PRESET_CLEANUP_VERSION_V1_REMOVE_LEGACY_COPIES: u32 = 1;
 
+/// v2：删除 v1 之后从预置名单中移除的内置技能副本。
+const SKILL_PRESET_CLEANUP_VERSION_V2_REMOVE_REMOVED_PRESETS: u32 = 2;
+
 const SKILL_PRESET_CLEANUP_CURRENT_VERSION: u32 =
-    SKILL_PRESET_CLEANUP_VERSION_V1_REMOVE_LEGACY_COPIES;
+    SKILL_PRESET_CLEANUP_VERSION_V2_REMOVE_REMOVED_PRESETS;
 
 /// 历史上随应用释放过的全部预置技能目录名（`git log --all` 枚举 `resources/preset-skills/*`）。
 ///
@@ -44,6 +47,12 @@ const LEGACY_PRESET_SKILL_DIR_NAMES: [&str; 24] = [
     "workspace-guide",
 ];
 
+/// v2 清理名单：在 v1 已经执行过之后才从预置名单中移除的技能目录。
+///
+/// `news-analyst` 同时保留在 v1 历史名单里，是为了不改写 v1 的历史口径；
+/// 但已推进到 v1 的用户不会回头跑 v1，所以这里必须单独再清一次。
+const REMOVED_AFTER_V1_PRESET_SKILL_DIR_NAMES: [&str; 1] = ["news-analyst"];
+
 /// 入口：按版本逐级推进，每升一级立刻落盘。
 ///
 /// 步内不返回错误：工作区根解析不到就跳过清理、版本照常推进，不回退、不重试。
@@ -64,15 +73,30 @@ pub(crate) fn run_skill_preset_cleanup_migrations(state: &AppState) {
             break;
         }
         let started = std::time::Instant::now();
-        // 起点版本精确匹配：不在表里就直接退出，不做任何猜测。
+        // 下一版本号精确匹配：不在表里就直接退出，不做任何猜测。
         // 版本 0（全新安装）等价于「还没走过任何一步」，从第一级起走。
-        let step_version = if version == 0 { 1 } else { version };
+        let step_version = version.saturating_add(1);
         let (name, next_version) = match step_version {
             1 => {
-                remove_legacy_preset_skill_copies(state);
+                remove_preset_skill_copies(
+                    state,
+                    &LEGACY_PRESET_SKILL_DIR_NAMES,
+                    "v1_remove_legacy_copies",
+                );
                 (
                     "v1_remove_legacy_copies",
                     SKILL_PRESET_CLEANUP_VERSION_V1_REMOVE_LEGACY_COPIES,
+                )
+            }
+            2 => {
+                remove_preset_skill_copies(
+                    state,
+                    &REMOVED_AFTER_V1_PRESET_SKILL_DIR_NAMES,
+                    "v2_remove_removed_presets",
+                );
+                (
+                    "v2_remove_removed_presets",
+                    SKILL_PRESET_CLEANUP_VERSION_V2_REMOVE_REMOVED_PRESETS,
                 )
             }
             _ => break,
@@ -94,12 +118,12 @@ pub(crate) fn run_skill_preset_cleanup_migrations(state: &AppState) {
     }
 }
 
-fn remove_legacy_preset_skill_copies(state: &AppState) {
+fn remove_preset_skill_copies(state: &AppState, dir_names: &[&str], task_name: &str) {
     let workspace_root = match configured_workspace_root_path(state) {
         Ok(root) => root,
         Err(err) => {
             runtime_log_warn(format!(
-                "[工具] 技能预置清理 跳过 任务=v1_remove_legacy_copies 原因=工作区根不可解析 错误={err}"
+                "[工具] 技能预置清理 跳过 任务={task_name} 原因=工作区根不可解析 错误={err}"
             ));
             return;
         }
@@ -108,7 +132,7 @@ fn remove_legacy_preset_skill_copies(state: &AppState) {
     let skills_root = workspace_root.join("skills");
     let mut removed = 0usize;
     let mut failed = 0usize;
-    for dir_name in LEGACY_PRESET_SKILL_DIR_NAMES {
+    for dir_name in dir_names {
         let dir = skills_root.join(dir_name);
         // 用 symlink_metadata 只看目录项本身：符号链接一律不跟，避免删到链接目标。
         let Ok(metadata) = fs::symlink_metadata(&dir) else {
@@ -184,7 +208,7 @@ mod tests {
             user_dir.join("SKILL.md").is_file(),
             "名单外的用户自建技能必须保留"
         );
-        assert_eq!(read_version(&state).as_deref(), Some("1"), "第一次运行后版本应推进到 1");
+        assert_eq!(read_version(&state).as_deref(), Some("2"), "第一次运行后版本应推进到 2");
 
         // 版本已推进后再冒出同名目录：第二次运行不得再删，更不得重扫。
         write_skill_md(&state, "pai-guide");
@@ -197,7 +221,34 @@ mod tests {
             user_dir.join("SKILL.md").is_file(),
             "第二次运行后用户技能仍在"
         );
-        assert_eq!(read_version(&state).as_deref(), Some("1"));
+        assert_eq!(read_version(&state).as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn v2_should_remove_news_analyst_for_existing_v1_users() {
+        let state = crate::tests::test_chat_runtime_state();
+        state_service_set_kv(&state, SKILL_PRESET_CLEANUP_VERSION_KEY, "1")
+            .expect("seed migration version 1");
+        write_skill_md(&state, "news-analyst");
+        let user_dir = skills_root(&state).join("my-own-skill");
+        fs::create_dir_all(&user_dir).expect("create user skill dir");
+        fs::write(
+            user_dir.join("SKILL.md"),
+            "---\nname: my-own-skill\ndescription: d\n---\n\nbody\n",
+        )
+        .expect("write user SKILL.md");
+
+        run_skill_preset_cleanup_migrations(&state);
+
+        assert!(
+            !skills_root(&state).join("news-analyst").exists(),
+            "已停在 v1 的用户也应清掉 news-analyst 副本"
+        );
+        assert!(
+            user_dir.join("SKILL.md").is_file(),
+            "名单外的用户自建技能必须保留"
+        );
+        assert_eq!(read_version(&state).as_deref(), Some("2"));
     }
 
     #[test]
@@ -205,6 +256,6 @@ mod tests {
         let state = crate::tests::test_chat_runtime_state();
         // 不创建 skills 目录：旧目录不存在也算跑过。
         run_skill_preset_cleanup_migrations(&state);
-        assert_eq!(read_version(&state).as_deref(), Some("1"));
+        assert_eq!(read_version(&state).as_deref(), Some("2"));
     }
 }

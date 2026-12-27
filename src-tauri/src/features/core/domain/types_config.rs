@@ -510,7 +510,7 @@ fn support_permission_control() -> AgentPermissionControl {
             "image_edit",
             "image_to_video",
         ],
-        &["news-analyst", "memory-generation"],
+        &["memory-generation"],
     )
 }
 

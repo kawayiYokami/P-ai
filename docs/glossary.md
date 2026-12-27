@@ -501,7 +501,7 @@
 - 出处：`src-tauri/src/features/delegate/domain.rs:2`、`src-tauri/src/features/delegate/runtime.rs:313`、`src-tauri/src/features/chat/model_runtime/tools_and_builtin/delegate_runtime.rs:135`
 
 ### 子智能体（subagent）
-- 定义：PAI 内置的 `explore`、`reviewer`、`support` 等子智能体身份，权限预设分开写内置工具白名单与 skill 白名单：explore 为 5 个内置工具、无 skill；reviewer 为同样 5 个内置工具 + skills `code-review`、`memory-generation`；support 为 5 个内置工具 + `meme`/`image_generate`/`image_edit`/`image_to_video` + skills `news-analyst`、`memory-generation`。
+- 定义：PAI 内置的 `explore`、`reviewer`、`support` 等子智能体身份，权限预设分开写内置工具白名单与 skill 白名单：explore 为 5 个内置工具、无 skill；reviewer 为同样 5 个内置工具 + skills `code-review`、`memory-generation`；support 为 5 个内置工具 + `meme`/`image_generate`/`image_edit`/`image_to_video` + skills `memory-generation`。
 - 出处：`src-tauri/src/features/core/domain/types_config.rs:467`、`src-tauri/src/features/core/domain/types_config.rs:474`、`src-tauri/src/features/core/domain/types_config.rs:481`
 
 ### 队长与队员（leader / member / TeamState / TeamMemberEntry）

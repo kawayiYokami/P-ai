@@ -2833,11 +2833,6 @@ mod tool_assembly_permission_tests {
         assert!(agent_permission_allows_name(
             Some(&support),
             AgentPermissionCategory::Skill,
-            "news-analyst",
-        ));
-        assert!(agent_permission_allows_name(
-            Some(&support),
-            AgentPermissionCategory::Skill,
             "memory-generation",
         ));
     }
