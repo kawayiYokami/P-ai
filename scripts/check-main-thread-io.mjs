@@ -256,12 +256,18 @@ function blankThreadSpawnClosures(masked) {
   const spawnRe = /\bspawn\s*\(/g;
   let match;
   while ((match = spawnRe.exec(masked)) !== null) {
-    // 只认 std::thread 的 spawn：往前看一小段有没有 thread（Builder::new()...spawn 也算）。
-    const lookback = masked.slice(Math.max(0, match.index - 200), match.index);
-    if (!/thread/.test(lookback)) continue;
+    // 只认 std::thread 的 spawn：往前找最近的 Builder/spawn 起点（Builder::new()...spawn 也算）。
+    const lookbackStart = Math.max(0, match.index - 400);
+    const lookback = masked.slice(lookbackStart, match.index);
+    const threadMarker = [...lookback.matchAll(/\b(?:std::)?thread::(?:Builder|spawn)\b/g)].pop();
+    if (!threadMarker) continue;
+    const receiverStart = lookbackStart + threadMarker.index;
     const open = masked.indexOf("(", match.index);
     const close = matchingDelimiter(masked, open, "(", ")");
     if (close < 0) continue;
+    // 连 Builder 链一起抹掉：`.new()` / `.name()` 是通用短名，留着会被调用链
+    // 当成对同名自由函数的调用，撞上别处的阻塞 `new` 造成误报。
+    blank(receiverStart, open);
     for (let i = open; i < close; i++) {
       if (masked[i] !== "{") continue;
       const end = matchingDelimiter(masked, i, "{", "}");
@@ -691,6 +697,11 @@ fn atomic_getter(probe: &AtomicProbe) -> bool {
   const callbackSample = `
 fn mark_dirty(label: &str) {
     let _ = label;
+}
+
+// 同名自由函数：std::thread::Builder::new() 不得撞到它。
+fn new() -> String {
+    std::fs::read_to_string("/tmp/decoy").unwrap()
 }
 
 fn dispatch_off_thread(action: &str) {
