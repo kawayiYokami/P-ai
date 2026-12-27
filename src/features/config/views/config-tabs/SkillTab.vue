@@ -437,7 +437,7 @@
                 @keydown.space.prevent="selectSkill(item.path)"
               >
                 <!-- 头部：技能名称 -->
-                <div class="card-title-bar card-title-bar--accent text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors flex-1 min-w-0">
+                <div class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors flex-1 min-w-0">
                   {{ item.name }}
                 </div>
 
@@ -516,7 +516,7 @@
                 >
                   <!-- 头部：技能名称 + 内置标签 -->
                   <div class="flex items-center justify-between gap-2 min-w-0">
-                    <div class="card-title-bar card-title-bar--accent text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors flex-1 min-w-0">
+                    <div class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors flex-1 min-w-0">
                       {{ item.name }}
                     </div>
                     <span class="badge badge-neutral badge-xs opacity-70 shrink-0">{{ item.managed ? t("config.skill.managedTag") : t("config.skill.builtinTag") }}</span>

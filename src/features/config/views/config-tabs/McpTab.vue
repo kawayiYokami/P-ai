@@ -192,7 +192,7 @@
             <div class="flex items-start justify-between gap-2.5 min-w-0">
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-2">
-                  <span class="card-title-bar text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
+                  <span class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
                     {{ server.name || server.id }}
                   </span>
                   <span v-if="server.isDirty" class="badge badge-warning badge-xs shrink-0">
