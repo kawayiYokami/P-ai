@@ -282,6 +282,7 @@
       "title": "搜尋",
       "description": "聯網搜尋由多個搜尋來源隨機調度；也可鎖定某一個，只用它。",
       "dispatchTitle": "搜尋調度",
+      "providersTitle": "供應商金鑰",
       "keylessBadge": "免金鑰可用",
       "requiredKeyBadge": "需填金鑰",
       "engineColumnLabel": "供應商",

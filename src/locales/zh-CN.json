@@ -282,6 +282,7 @@
       "title": "搜索",
       "description": "联网搜索由多个搜索源随机调度；也可锁定某一个，只用它。",
       "dispatchTitle": "搜索调度",
+      "providersTitle": "供应商密钥",
       "keylessBadge": "免密钥可用",
       "requiredKeyBadge": "需填密钥",
       "engineColumnLabel": "供应商",

@@ -282,6 +282,7 @@
       "title": "Search Engines",
       "description": "Web search is dispatched across several engines; you can also lock it to a single engine.",
       "dispatchTitle": "Search dispatch",
+      "providersTitle": "Provider Keys",
       "keylessBadge": "Works without a key",
       "requiredKeyBadge": "Key required",
       "engineColumnLabel": "Provider",

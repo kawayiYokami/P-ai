@@ -18,9 +18,9 @@
       </template>
     </ConfigTemplate>
 
-    <ConfigCard>
-      <div class="grid gap-4 py-3">
-        <div class="grid gap-2 text-xs text-base-content/50 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
+    <ConfigGroup :title="t('config.searchEngines.providersTitle')" flush>
+      <div class="divide-y divide-base-300/60">
+        <div class="grid gap-2 px-3.5 pb-2 pt-3 text-xs text-base-content/50 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4">
           <span>{{ t("config.searchEngines.engineColumnLabel") }}</span>
           <span>{{ t("config.searchEngines.apiKeysLabel") }}</span>
         </div>
@@ -28,7 +28,7 @@
         <div
           v-for="engine in SEARCH_ENGINE_META"
           :key="engine.id"
-          class="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:gap-4"
+          class="grid gap-2 px-3.5 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:items-start sm:gap-4"
         >
           <div class="flex min-w-0 items-center gap-2 sm:pt-1">
             <span class="text-sm">{{ engine.name }}</span>
@@ -73,7 +73,7 @@
           </div>
         </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
   </div>
 </template>
 
@@ -82,7 +82,7 @@ import { computed, reactive } from "vue";
 import { useI18n } from "vue-i18n";
 import type { AppConfig, SearchEngineConfigItem } from "../../../../types/app";
 import AppIcon from "../../../shared/components/AppIcon.vue";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import ConfigRowField from "../../components/ConfigRowField.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import ConfigValueSelect from "../../components/ConfigValueSelect.vue";
