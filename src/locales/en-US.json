@@ -1141,7 +1141,7 @@
       "pythonExecutorTitle": "Python Executor",
       "pythonExecutorPlaceholder": "Auto-detect (leave empty)",
       "pythonExecutorDetectedPlaceholder": "Auto-detected: {path}",
-      "pythonExecutorHint": "Used to run Python; if empty, it is looked up once automatically (3.10+).",
+      "pythonExecutorHint": "Used by the Code Execution tool, where the model writes Python scripts that call other tools.",
       "assistantSpaceDirTitle": "Default Assistant Space",
       "assistantSpaceDirHint": "The assistant's private space for storing its skills, stickers, and temporary files.",
       "assistantSpaceDirEmpty": "Not set",

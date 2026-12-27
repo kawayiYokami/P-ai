@@ -1141,7 +1141,7 @@
       "pythonExecutorTitle": "Python 执行器",
       "pythonExecutorPlaceholder": "自动探测（留空）",
       "pythonExecutorDetectedPlaceholder": "自动探测：{path}",
-      "pythonExecutorHint": "用于执行 Python 代码，留空只自动查找一次（需 3.10+）。",
+      "pythonExecutorHint": "供「代码执行」工具使用：模型写 Python 脚本调用其他工具。",
       "assistantSpaceDirTitle": "默认助理空间",
       "assistantSpaceDirHint": "助理的私人空间，可以储存自己的技能、表情和一些临时资料。",
       "assistantSpaceDirEmpty": "未设置",
