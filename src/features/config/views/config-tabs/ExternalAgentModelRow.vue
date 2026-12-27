@@ -17,7 +17,6 @@
     <!-- 不支持按智能体选模型：不给控件。摆一个禁用的下拉只是视觉噪音，
          用户会以为「以后能选」，其实这个外部智能体根本没有模型这个概念 -->
     <div v-else-if="discovery && !discovery.supported" class="flex items-center gap-2">
-      <span class="shrink-0 text-xs text-base-content/60">{{ t("config.persona.external.model") }}</span>
       <span class="min-w-0 flex-1 text-xs text-base-content/50">{{ t("config.persona.external.modelUnsupportedHint") }}</span>
       <!-- 「不支持」是本地探测的结论，外部智能体升级后可能变：留一个强制重查的出口，别让它卡到重启应用 -->
       <button
@@ -34,8 +33,6 @@
 
     <template v-else-if="discovery">
       <div class="flex items-center gap-2">
-        <span class="shrink-0 text-xs text-base-content/60">{{ t("config.persona.external.model") }}</span>
-
         <!-- 没有候选模型：只能手填 -->
         <input
           v-if="hasNoModels || manualMode"

@@ -1,13 +1,13 @@
 <template>
   <div
-    class="flex flex-col gap-2.5 rounded-box border border-base-300 bg-base-100 p-4"
+    class="flex h-full flex-col gap-3 rounded-box border border-base-300 bg-base-100 p-4"
     data-external-agent-card
     :data-key="externalAgentKey(item)"
     :data-program="item.program"
   >
-    <div class="flex items-start gap-3">
+    <div class="flex items-center gap-3">
       <div
-        class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-field bg-base-200"
+        class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-field bg-base-200"
         :class="item.available ? 'text-base-content/70' : item.detected ? 'text-warning' : 'text-base-content/45'"
       >
         <!-- 有自己品牌图标的就直接用它：这些外部智能体本来就有品牌标记，不另画也不近似 -->
@@ -16,7 +16,7 @@
           :src="logoUrl"
           alt=""
           :class="{ 'external-agent-logo--mono': logoMonochrome }"
-          class="h-6 w-6 object-contain"
+          class="h-4 w-4 object-contain"
           data-external-agent-icon
         />
         <AppIcon
@@ -26,20 +26,10 @@
         />
       </div>
 
-      <div class="min-w-0 flex-1">
-        <div class="truncate text-sm font-semibold">{{ item.displayName }}</div>
-        <div class="mt-0.5 truncate font-mono text-xs text-base-content/55">{{ item.program }}</div>
-        <p
-          v-if="statusText"
-          class="mt-1.5 text-xs leading-relaxed"
-          :class="item.available ? 'text-base-content/60' : item.detected ? 'text-warning' : 'text-base-content/45'"
-        >
-          {{ statusText }}
-        </p>
-      </div>
+      <div class="min-w-0 flex-1 truncate text-sm font-semibold leading-5">{{ item.displayName }}</div>
 
-      <!-- 开关只管「这条扫描项是不是一个外部智能体」，模型后到 -->
-      <div class="flex shrink-0 items-center gap-1.5 pt-0.5">
+      <!-- 开关只管「这条扫描项是不是一个外部智能体」，模型后到；保留主题原色 -->
+      <div class="flex shrink-0 items-center gap-1.5">
         <span v-if="pending" class="loading loading-spinner loading-xs text-base-content/50"></span>
         <input
           ref="toggleRef"
@@ -54,61 +44,96 @@
       </div>
     </div>
 
-    <!-- 版本与一键更新：六个版本字段只在「检查」返回里有值，未检查是正常状态，不是错误 -->
+    <!-- 版本与一键升级：左侧版本信息与升级途径，右侧一个动作按钮 -->
     <div
-      v-if="showVersionRow"
-      class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-base-content/60"
-      data-version-row
+      v-if="showVersionRow || unsupportedText || updateNotice || updateError"
+      class="flex items-start justify-between gap-3"
     >
-      <span data-version-current>{{ versionCurrentText }}</span>
-      <span v-if="latestVersionLabel" class="text-base-content/45" data-version-latest>{{ latestVersionLabel }}</span>
-      <button
-        v-if="showCheckAction"
-        data-check-update
-        type="button"
-        class="btn btn-xs btn-ghost gap-1 px-2 text-base-content/70"
-        :disabled="discoveryLoading || pending"
-        @click="onCheckUpdate"
-      >
-        <span v-if="discoveryLoading" class="loading loading-spinner loading-xs"></span>
-        <span>{{ discoveryLoading ? t("config.persona.external.checkUpdateRunning") : t("config.persona.external.checkUpdate") }}</span>
-      </button>
-      <button
-        v-if="showUpdateAction"
-        data-update-button
-        type="button"
-        class="btn btn-xs btn-primary gap-1"
-        :disabled="updateBusy || pending"
-        @click="onUpdateClick"
-      >
-        <span v-if="updateBusy" class="loading loading-spinner loading-xs"></span>
-        <span>{{ t("config.persona.external.updateAction") }}</span>
-      </button>
+      <div class="flex min-w-0 flex-col gap-1">
+        <div
+          v-if="showVersionRow"
+          class="flex flex-wrap items-center gap-1.5 text-xs text-base-content/70"
+          data-version-row
+        >
+          <span data-version-current>{{ versionCurrentText }}</span>
+          <span v-if="latestVersionLabel" class="text-base-content/45" data-version-latest>{{ latestVersionLabel }}</span>
+        </div>
+        <p
+          v-if="upgradeViaCommand"
+          class="break-words text-xs leading-relaxed text-base-content/45"
+          data-update-command
+        >
+          <span>{{ t("config.persona.external.updateViaPrefix") }}</span>
+          <code class="mx-1 rounded bg-base-200 px-1.5 py-0.5 font-mono text-[11px] text-base-content/70">{{ upgradeViaCommand }}</code>
+          <span>{{ t("config.persona.external.updateViaSuffix") }}</span>
+        </p>
+        <p v-if="unsupportedText" class="text-xs leading-relaxed text-base-content/45" data-update-unsupported>{{ unsupportedText }}</p>
+        <p v-if="updateNotice" class="text-xs leading-relaxed text-success" data-update-notice>{{ updateNotice }}</p>
+        <p v-if="updateError" class="break-words text-xs leading-relaxed text-error" data-update-error>{{ updateError }}</p>
+      </div>
+
+      <div v-if="showCheckAction || showUpdateAction" class="flex shrink-0 items-center gap-2">
+        <button
+          v-if="showCheckAction"
+          data-check-update
+          type="button"
+          class="btn btn-xs h-7 border-base-300 bg-base-100 px-3 text-base-content/70 hover:bg-base-200"
+          :disabled="discoveryLoading || pending"
+          @click="onCheckUpdate"
+        >
+          <span v-if="discoveryLoading" class="loading loading-spinner loading-xs"></span>
+          <span>{{ discoveryLoading ? t("config.persona.external.checkUpdateRunning") : t("config.persona.external.checkUpdate") }}</span>
+        </button>
+        <button
+          v-if="showUpdateAction"
+          data-update-button
+          type="button"
+          class="btn btn-xs btn-primary h-7 px-3"
+          :disabled="updateBusy || pending"
+          @click="onUpdateClick"
+        >
+          <span v-if="updateBusy" class="loading loading-spinner loading-xs"></span>
+          <span>{{ t("config.persona.external.updateAction") }}</span>
+        </button>
+      </div>
     </div>
-    <p v-if="unsupportedText" class="text-xs text-base-content/45" data-update-unsupported>{{ unsupportedText }}</p>
-    <p v-if="updateNotice" class="text-xs text-success" data-update-notice>{{ updateNotice }}</p>
-    <p v-if="updateError" class="break-words text-xs text-error" data-update-error>{{ updateError }}</p>
 
-    <!-- 已启用但跑不起来的外部智能体只能停用：不给模型行，也就不会为它跑 20 秒发现 -->
-    <p v-if="enabled && !item.available" class="text-xs text-warning">
-      {{ t("config.persona.external.unavailableEnabledHint") }}
-    </p>
+    <!-- 底部：可用的已启用行选模型；未启用 / 不可用 / 未安装行保留同高的禁用占位 -->
+    <div class="mt-auto flex flex-col gap-1.5">
+      <p
+        v-if="statusText"
+        class="text-xs leading-relaxed"
+        :class="item.available ? 'text-base-content/60' : item.detected ? 'text-warning' : 'text-base-content/45'"
+      >
+        {{ statusText }}
+      </p>
+      <p v-if="enabled && !item.available" class="text-xs leading-relaxed text-warning">
+        {{ t("config.persona.external.unavailableEnabledHint") }}
+      </p>
 
-    <ExternalAgentModelRow
-      v-if="enabled && item.available"
-      :model="model"
-      :thinking="thinking"
-      :thinking-levels="thinkingLevels"
-      :discovery="discovery"
-      :provider-label="item.displayName"
-      :loading="discoveryLoading"
-      :error="discoveryError"
-      :saving="pending"
-      @commit-selection="onSelectionCommit"
-      @retry="onRetryModels"
-    />
-
-    <p v-if="errorText" class="break-words text-xs text-error" data-card-error>{{ errorText }}</p>
+      <ExternalAgentModelRow
+        v-if="enabled && item.available"
+        :model="model"
+        :thinking="thinking"
+        :thinking-levels="thinkingLevels"
+        :discovery="discovery"
+        :provider-label="item.displayName"
+        :loading="discoveryLoading"
+        :error="discoveryError"
+        :saving="pending"
+        @commit-selection="onSelectionCommit"
+        @retry="onRetryModels"
+      />
+      <div
+        v-else
+        class="flex h-8 items-center justify-between gap-2 rounded-field border border-base-300 px-3 text-xs text-base-content/40"
+        data-model-unavailable
+      >
+        <span class="min-w-0 truncate">{{ disabledModelPlaceholder }}</span>
+        <AppIcon v-if="item.available" name="chevron-down" class="size-3.5 shrink-0 opacity-40" />
+      </div>
+      <p v-if="errorText" class="break-words text-xs text-error" data-card-error>{{ errorText }}</p>
+    </div>
   </div>
 </template>
 
@@ -181,7 +206,7 @@ const thinkingLevels = computed(
 // 能用的行：版本由下面的版本行统一显示（优先用「检查」返回的版本），这里不再重复报一次，
 // 否则同一张卡上会出现两个版本号，一旦扫描值与检查值不一致就会自相矛盾。
 const statusText = computed(() => {
-  if (!props.item.detected) return "";
+  if (!props.item.detected) return t("config.persona.external.installHint");
   if (props.item.available) return "";
   const version = String(props.item.version || "").trim();
   return version ? `${version} · ${t("config.persona.external.unavailableHint")}` : t("config.persona.external.unavailableHint");
@@ -202,14 +227,32 @@ const canUpdate = computed(() => showVersionRow.value && discovery.value?.canUpd
 const showUpdateAction = computed(() => canUpdate.value);
 // 还没查过的行给一个显式入口：不点就不跑发现（一次发现可能启动对方进程，最长 20 秒）
 const showCheckAction = computed(() => showVersionRow.value && !checked.value);
-const versionCurrentText = computed(() => {
-  const version = installedVersionText.value || String(props.item.version || "").trim();
-  return version
-    ? t("config.persona.external.version", { version })
-    : t("config.persona.external.versionUnchecked");
+const currentVersionRaw = computed(
+  () => installedVersionText.value || String(props.item.version || "").trim(),
+);
+const versionCurrentText = computed(() =>
+  currentVersionRaw.value
+    ? t("config.persona.external.version", { version: currentVersionRaw.value })
+    : t("config.persona.external.versionUnchecked"),
+);
+const latestVersionLabel = computed(() => {
+  if (!latestVersionText.value) return "";
+  // 已是最新时只显示一个版本号，不画一条原地指向自己的箭头
+  const strip = (value: string) => value.replace(/^v/i, "").trim();
+  if (currentVersionRaw.value && strip(latestVersionText.value) === strip(currentVersionRaw.value)) return "";
+  return t("config.persona.external.versionLatest", { version: latestVersionText.value });
 });
-const latestVersionLabel = computed(() =>
-  latestVersionText.value ? t("config.persona.external.versionLatest", { version: latestVersionText.value }) : "",
+const upgradeViaCommand = computed(() => {
+  if (!canUpdate.value) return "";
+  // 执行命令可能带 Windows 可执行后缀；界面上按 demo 只展示程序名本身
+  return String(discovery.value?.updateCommand || "")
+    .trim()
+    .replace(/\.(exe|cmd|bat)\b/gi, "");
+});
+const disabledModelPlaceholder = computed(() =>
+  props.item.available
+    ? t("config.persona.external.enableToChooseModel")
+    : t("config.persona.external.modelUnavailable"),
 );
 const unsupportedText = computed(() => {
   if (!checked.value || canUpdate.value) return "";

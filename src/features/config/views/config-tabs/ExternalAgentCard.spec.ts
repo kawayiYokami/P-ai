@@ -309,6 +309,26 @@ describe("外部智能体卡片的开关与模型行", () => {
     view.unmount();
   });
 
+  it("未启用卡片的模型位写明「启用后可选择模型」，不留空白", async () => {
+    const view = await mountCard(claudeItem());
+    expect(view.container.querySelector("[data-external-model-row]")).toBeNull();
+    const placeholder = view.container.querySelector("[data-model-unavailable]");
+    expect(placeholder).not.toBeNull();
+    expect(String(placeholder?.textContent || "").trim()).toBe(
+      i18n.global.t("config.persona.external.enableToChooseModel"),
+    );
+    view.unmount();
+  });
+
+  it("未安装卡片的模型位写明「当前不可用」，并提示重新扫描", async () => {
+    const view = await mountCard(claudeItem({ detected: false, available: false, path: "", version: null }));
+    expect(view.text()).toContain(i18n.global.t("config.persona.external.installHint"));
+    expect(
+      String(view.container.querySelector("[data-model-unavailable]")?.textContent || "").trim(),
+    ).toBe(i18n.global.t("config.persona.external.modelUnavailable"));
+    view.unmount();
+  });
+
   it("保存请求在途时，开关不再发第二个请求", async () => {
     setMock.mockReturnValue(new Promise<never>(() => {}));
     const view = await mountCard(claudeItem());

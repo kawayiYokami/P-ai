@@ -372,6 +372,12 @@ describe("外部智能体面板", () => {
     await waitFor(() => !!view.cardByProgram("claude")?.querySelector("[data-update-button]"));
     const card = view.cardByProgram("claude");
     expect(card?.querySelector("[data-update-button]")).toBeTruthy();
+    expect(card?.querySelector("[data-update-button]")?.textContent).toContain(
+      i18n.global.t("config.persona.external.updateAction"),
+    );
+    expect(card?.querySelector("[data-update-command]")?.textContent).toContain(
+      "npm i -g @anthropic-ai/claude-code@latest",
+    );
     expect(card?.textContent).toContain(
       i18n.global.t("config.persona.external.version", { version: "1.0.0" }),
     );

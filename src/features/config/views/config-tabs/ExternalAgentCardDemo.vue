@@ -19,7 +19,7 @@
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto p-4">
-      <div class="config-grid-auto-sm items-start">
+      <div class="config-grid-auto-sm">
         <ExternalAgentCard
           v-for="entry in visibleCards"
           :key="entry.item.program"
@@ -31,8 +31,8 @@
 
     <p class="border-t border-base-300 px-3 py-2 text-xs text-base-content/50">
       数据说明：版本六项来自「检查」返回，未检查的行显示「未检查」并给一个检查入口，不当错误。
-      可升级的行显示当前版本、最新版本与「更新」按钮；不支持升级的行不出按钮，原因只是行小字，不弹窗。
-      交互被 mock：发现结果直接写进模块级缓存，不发请求；点「更新」会去打真实命令，demo 页没有后端，因此只会显示一条失败提示。
+      可升级的行显示当前版本与最新版本、升级途径和「升级」按钮；不支持升级的行不出按钮，原因只是行小字，不弹窗。
+      交互被 mock：发现结果直接写进模块级缓存，不发请求；点「升级」会去打真实命令，demo 页没有后端，因此只会显示一条失败提示。
     </p>
   </div>
 </template>

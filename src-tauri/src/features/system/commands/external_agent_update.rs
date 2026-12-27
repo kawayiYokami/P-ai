@@ -6,8 +6,9 @@
 //
 // # 失败口径
 //
-// 版本探测只是「检查模型」的顺带信息：拿不到当前版本、确认不了最新版本、认不出安装方式，
-// 一律降级成 `can_update: false` 加一句人话原因，绝不抛错、绝不影响模型清单结果。
+// 版本探测只是「检查模型」的顺带信息：拿不到当前版本、确认不了最新版本，一律降级成
+// `can_update: false` 加一句人话原因，绝不抛错、绝不影响模型清单结果。认不出来源时，
+// 已登记官方自升级命令的照常走版本比较并允许应用内升级，没有的才退回手动命令提示。
 // 只有显式升级命令 `update_external_agent_cli` 会因为「程序不在白名单 / 已有升级在跑 /
 // 外部命令失败」返回结构化错误；目标版本未知时它返回 `upgraded: false` 加原因，不报错。
 //
@@ -860,14 +861,18 @@ fn build_upgrade_argv(spec: &CliSpec, info: &CliUpdateInfo) -> Vec<String> {
             ],
             None => Vec::new(),
         },
-        CliInstallKind::Volta | CliInstallKind::YarnGlobal | CliInstallKind::Unknown => Vec::new(),
+        CliInstallKind::Volta | CliInstallKind::YarnGlobal => Vec::new(),
+        // 认不出来源但登记了官方自升级命令的（qoder 等）：直接用登记命令，
+        // 不能退回 npm（那会升错对象）。没有登记命令的仍留空，只给手动提示。
+        CliInstallKind::Unknown => self_update_argv(spec, info, spec.program),
     }
 }
 
 /// 认不出来源时给用户手动执行的官方命令（按程序名查登记表）：
 /// 登记了自家更新器就用自家命令（claude/codex 的 `update`、opencode 的
 /// `upgrade`），没有就用第一个 npm 包或 brew 名。拼不出来返回空数组。
-/// 只作展示与复制，不在应用内执行（`can_update` 仍为假）。
+/// 只作展示与复制；Unknown 分支里已登记自家更新器的会由 `build_upgrade_argv`
+/// 直接给出可执行命令，不再走这里的手动兜底。
 fn official_display_argv(spec: &CliSpec, info: &CliUpdateInfo) -> Vec<String> {
     let self_argv = self_update_argv(spec, info, spec.program);
     if !self_argv.is_empty() {
@@ -921,8 +926,8 @@ fn needs_admin_for_path(normalized_path: &str, admin: bool) -> bool {
 }
 
 /// 探测结果组装（纯函数）：版本、安装方式、管理员态齐了就判能不能升。
-/// 优先级写死：spec 不支持 > 安装方式不支持 > 探测超时 > 读不到当前版本 >
-/// 确认不了最新版本 > 版本形态不一致 > 需要管理员 > 已是最新。
+/// 优先级写死：spec 不支持 > 安装方式不支持（Volta/Yarn，或认不出来源且没有登记自升级命令）
+/// > 探测超时 > 读不到当前版本 > 确认不了最新版本 > 版本形态不一致 > 需要管理员 > 已是最新。
 /// `can_update` 为假时原因必非空。
 fn assemble_update_info(
     spec: &CliSpec,
@@ -967,9 +972,9 @@ fn assemble_update_info(
             CliInstallKind::YarnGlobal => {
                 "yarn 全局安装的版本请用 yarn 自己升级，无法在此升级。".to_string()
             }
-            CliInstallKind::Unknown => {
-                // 认不出来源不笼统放弃：明说「认不出来源」，并给出这家登记的
-                // 官方命令让人自己点/复制（命令只展示，不在应用内执行）。
+            CliInstallKind::Unknown if argv.is_empty() => {
+                // 认不出来源且没有登记官方自升级命令：明说「认不出来源」，
+                // 并给出这家登记的官方命令让人自己运行（不在应用内执行）。
                 let official = official_display_argv(spec, &info);
                 if official.is_empty() {
                     "认不出来源，无法在此升级。".to_string()
@@ -2847,7 +2852,7 @@ mod external_agent_update_tests {
             info.unsupported_reason
         );
 
-        // 有自家更新器的给自家命令：claude 认不出来源时给 claude update。
+        // 有自家更新器的直接走应用内升级：claude 认不出来源也能一键升级。
         let claude_spec = cli_spec_for("claude").unwrap();
         let claude_info = assemble_update_info(
             claude_spec,
@@ -2860,8 +2865,9 @@ mod external_agent_update_tests {
             false,
             0,
         );
-        assert_eq!(claude_info.update_command, "claude update");
-        assert!(claude_info.unsupported_reason.contains("认不出来源"));
+        assert!(claude_info.can_update, "原样：{}", claude_info.unsupported_reason);
+        assert_eq!(claude_info.update_command, "claude.exe update");
+        assert!(claude_info.unsupported_reason.is_empty());
     }
 
     #[test]
@@ -2890,9 +2896,9 @@ mod external_agent_update_tests {
     #[test]
     fn assemble_qoder_should_offer_self_update_not_npm_command() {
         // qoder 脚本装是原生独立二进制：npm 命令升的是另一份 JS bundle，
-        // 给用户 npm 命令等于让他升错对象。两个口径都要锁死：
-        // SelfManaged 时走 qoder update 并可应用内升级；
-        // Unknown 时官方命令优先取自家 update、只展示不执行。
+        // 给用户 npm 命令等于让他升错对象。三个口径都要锁死：
+        // SelfManaged 与 Unknown 都走 qoder update 并可应用内升级；
+        // npm 装仍走 npm（不开 prefer_self_update）：包才是它的升级路。
         let qoder_spec = cli_spec_for("qoder").unwrap();
         assert_eq!(qoder_spec.self_update_args, ["update"]);
 
@@ -2926,10 +2932,11 @@ mod external_agent_update_tests {
             false,
             0,
         );
-        assert!(!unknown.can_update, "认不出来源时不能在应用内升级");
+        assert!(unknown.can_update, "原样：{}", unknown.unsupported_reason);
+        assert!(unknown.unsupported_reason.is_empty());
         assert_eq!(
             unknown.update_command, "qoder update",
-            "认不出来源也给 qoder update，不许给 @qoder-ai/qodercli 的 npm 命令"
+            "认不出来源也用自家官方命令，不许给 @qoder-ai/qodercli 的 npm 命令"
         );
         assert!(
             !unknown.update_command.contains("npm")
