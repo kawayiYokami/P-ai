@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-4 min-w-0 max-w-full">
     <!-- 权限模式选择器 -->
-    <ConfigCard flush class="p-3.5 sm:p-4 space-y-2.5 min-w-0 max-w-full">
+    <ConfigGroup flush class="p-3.5 sm:p-4 space-y-2.5 min-w-0 max-w-full">
       <PaiSegmentedControl
         :model-value="uiMode"
         :options="permissionModeOptions"
@@ -12,7 +12,7 @@
       <p class="text-xs text-base-content/50 leading-normal px-0.5">
         {{ modeHint }}
       </p>
-    </ConfigCard>
+    </ConfigGroup>
 
     <div v-if="loading" class="flex items-center justify-center gap-2 py-8 text-sm opacity-60">
       <span class="loading loading-spinner loading-xs"></span>
@@ -48,7 +48,7 @@ import {
   type PermissionTreeSection,
 } from "../../../utils/permission-tree";
 import PermissionToolTree from "../../../components/PermissionToolTree.vue";
-import ConfigCard from "../../../components/ConfigCard.vue";
+import ConfigGroup from "../../../components/ConfigGroup.vue";
 import PaiSegmentedControl, { type PaiSegmentedControlOption } from "../../../../shared/components/PaiSegmentedControl.vue";
 
 type PermissionUiMode = "off" | "blacklist" | "whitelist";

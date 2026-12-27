@@ -1,5 +1,5 @@
 <template>
-  <ConfigCard :title="t('simpleSetup.provider')">
+  <ConfigGroup :title="t('simpleSetup.provider')">
     <template #title>
       <h3 class="shrink-0 text-sm font-semibold text-base-content/75">{{ t("simpleSetup.provider") }}</h3>
     </template>
@@ -10,11 +10,13 @@
     <div class="grid gap-3 py-3">
       <label class="grid gap-1.5">
         <span class="text-xs font-medium opacity-70">{{ t("simpleSetup.apiProtocol") }}</span>
-        <select v-model="draft.customRequestFormat" class="select select-bordered select-sm font-mono">
-          <option v-for="option in simpleSetupProtocolOptions" :key="option.value" :value="option.value">
-            {{ option.label }}
-          </option>
-        </select>
+        <PaiSelect
+          :model-value="draft.customRequestFormat"
+          :options="simpleSetupProtocolOptions"
+          size="sm"
+          class="font-mono"
+          @update:model-value="onRequestFormatChange"
+        />
       </label>
       <label class="grid gap-1.5">
         <span class="text-xs font-medium opacity-70">base_url</span>
@@ -46,10 +48,10 @@
         </div>
       </div>
     </div>
-  </ConfigCard>
+  </ConfigGroup>
 
   <!-- 模型配置（极简二合一卡片） -->
-  <ConfigCard :title="t('simpleSetup.models')">
+  <ConfigGroup :title="t('simpleSetup.models')" flush>
     <template #actions>
       <button
         class="btn btn-md bg-base-200"
@@ -63,7 +65,7 @@
       </button>
     </template>
 
-    <div class="divide-y divide-base-200/60">
+    <div class="divide-y divide-base-300/60">
       <ApiModelCard
         v-for="card in modelCards"
         :key="card.id"
@@ -86,19 +88,20 @@
         @test="emit('test-model', card.id)"
       />
     </div>
-  </ConfigCard>
+  </ConfigGroup>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../shared/components/AppIcon.vue";
-import ConfigCard from "../components/ConfigCard.vue";
+import ConfigGroup from "../components/ConfigGroup.vue";
 import ApiModelCard from "../components/ApiModelCard.vue";
+import PaiSelect from "../../shared/components/PaiSelect.vue";
 import { simpleSetupProtocolOptions, type SimpleModelCard, type SimpleSetupDraft } from "./quick-setup-provider";
 import type { QuickModelConnectionResult } from "./use-quick-model-setup";
 
-defineProps<{
+const props = defineProps<{
   draft: SimpleSetupDraft;
   refreshingModels: boolean;
   modelConnectionTesting: Record<SimpleModelCard, boolean>;
@@ -117,5 +120,9 @@ const modelCards = computed(() => [
   { id: "quick" as SimpleModelCard, label: t("simpleSetup.modelQuick"), hint: t("simpleSetup.modelQuickHint") },
   { id: "expert" as SimpleModelCard, label: t("simpleSetup.modelExpert"), hint: t("simpleSetup.modelExpertHint") },
 ]);
+
+function onRequestFormatChange(value: string | number) {
+  props.draft.customRequestFormat = String(value) as SimpleSetupDraft["customRequestFormat"];
+}
 
 </script>

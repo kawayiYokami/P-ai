@@ -13,7 +13,7 @@
         {{ selectedProvider.providerType === "xai" ? t("config.imageGeneration.grokCredentialHint") : t("config.imageGeneration.codexCredentialHint") }}
       </div>
 
-      <ConfigCard :title="t('config.api.modelCards')">
+      <ConfigGroup :title="t('config.api.modelCards')">
         <template #actions>
           <button class="btn btn-md" type="button" :title="t('config.imageGeneration.addModel')" @click="addModel">
             <AppIcon name="plus" class="h-4 w-4" />
@@ -58,9 +58,9 @@
           <div v-else class="rounded-box border border-dashed border-base-300 py-4 text-center text-xs text-base-content/55">
             {{ t("config.imageGeneration.emptyModels") }}
           </div>
-      </ConfigCard>
+      </ConfigGroup>
 
-      <ConfigCard v-if="selectedProvider.providerType === 'comfyui'" :title="t('config.imageGeneration.comfyTitle')">
+      <ConfigGroup v-if="selectedProvider.providerType === 'comfyui'" :title="t('config.imageGeneration.comfyTitle')">
         <div class="grid gap-4 py-3">
           <label class="grid gap-1">
             <span class="text-sm font-medium">{{ t("config.imageGeneration.workflowJson") }}</span>
@@ -86,9 +86,9 @@
            <span class="text-xs text-base-content/50">{{ t("config.imageGeneration.outputNodeIdsHint") }}</span>
           </label>
         </div>
-      </ConfigCard>
+      </ConfigGroup>
 
-      <ConfigCard :title="t('config.imageGeneration.testTitle')">
+      <ConfigGroup :title="t('config.imageGeneration.testTitle')">
         <div class="grid gap-4 py-3">
           <div v-if="imageDirty" class="alert alert-warning py-2 text-xs">
             <span>{{ t("config.imageGeneration.testSaveFirst") }}</span>
@@ -97,41 +97,57 @@
           <!-- 操作：文生图 / 图像编辑 / 图生视频，切换后参数区与结果区随之变化 -->
           <div class="grid gap-1 sm:max-w-64">
             <span class="text-xs font-medium text-base-content/60">{{ t("config.imageGeneration.testOperation") }}</span>
-            <select v-model="testOperation" class="select select-bordered select-sm w-full">
-              <option v-for="option in testOperationOptions" :key="option.value" :value="option.value">{{ t(option.labelKey) }}</option>
-            </select>
+            <PaiSelect
+              :model-value="testOperation"
+              :options="testOperationSelectOptions"
+              size="sm"
+              class="w-full"
+              @update:model-value="onTestOperationChange"
+            />
           </div>
 
           <!-- 模型 + 尺寸（文生图 / 图像编辑）或 时长 + 分辨率（图生视频） -->
           <div class="flex flex-wrap gap-3">
             <div class="grid min-w-40 flex-1 content-start gap-1">
               <span class="text-xs font-medium text-base-content/60">{{ t("config.imageGeneration.testModel") }}</span>
-              <select v-model="testModelId" class="select select-bordered select-sm w-full">
-                <option v-if="testModelOptions.length === 0" value="" disabled>{{ t("config.imageGeneration.emptyModels") }}</option>
-                <option v-for="option in testModelOptions" :key="option.value" :value="option.value">{{ option.label }}</option>
-              </select>
+              <PaiSelect
+                :model-value="testModelId"
+                :options="testModelSelectOptions"
+                size="sm"
+                class="w-full"
+                @update:model-value="onTestModelIdChange"
+              />
             </div>
             <div v-if="testOperation !== 'video'" class="grid content-start gap-1">
               <span class="text-xs font-medium text-base-content/60">{{ t("config.imageGeneration.testSize") }}</span>
-              <select v-model="testResolution" class="select select-bordered select-sm w-40 font-mono">
-                <option value="">{{ t("config.imageGeneration.testOptionModelDefault") }}</option>
-                <option v-for="preset in testResolutionPresets" :key="preset" :value="preset">{{ preset }}</option>
-              </select>
+              <PaiSelect
+                :model-value="testResolution"
+                :options="testResolutionSelectOptions"
+                size="sm"
+                class="w-40 font-mono"
+                @update:model-value="onTestResolutionChange"
+              />
             </div>
             <template v-else>
               <div class="grid content-start gap-1">
                 <span class="text-xs font-medium text-base-content/60">{{ t("config.imageGeneration.testVideoDuration") }}</span>
-                <select v-model="testDuration" class="select select-bordered select-sm w-32">
-                  <option :value="6">6s</option>
-                  <option :value="10">10s</option>
-                </select>
+                <PaiSelect
+                  :model-value="testDuration"
+                  :options="testDurationSelectOptions"
+                  size="sm"
+                  class="w-32"
+                  @update:model-value="onTestDurationChange"
+                />
               </div>
               <div class="grid content-start gap-1">
                 <span class="text-xs font-medium text-base-content/60">{{ t("config.imageGeneration.testVideoResolution") }}</span>
-                <select v-model="testVideoResolution" class="select select-bordered select-sm w-32 font-mono">
-                  <option value="480p">480p</option>
-                  <option value="720p">720p</option>
-                </select>
+                <PaiSelect
+                  :model-value="testVideoResolution"
+                  :options="testVideoResolutionSelectOptions"
+                  size="sm"
+                  class="w-32 font-mono"
+                  @update:model-value="onTestVideoResolutionChange"
+                />
               </div>
             </template>
           </div>
@@ -245,7 +261,7 @@
             </div>
           </template>
         </div>
-      </ConfigCard>
+      </ConfigGroup>
     </div>
 
     <div v-else class="card border border-dashed border-base-300 bg-base-100">
@@ -266,6 +282,7 @@ import { computed, onUnmounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { confirmDialog } from "../../../shared/services/confirm-dialog";
 import AppIcon from "../../../shared/components/AppIcon.vue";
+import PaiSelect, { type PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import type {
   AppConfig,
   ComfyUiWorkflowMapping,
@@ -283,7 +300,7 @@ import {
   resolveLocalVideoUrl,
   writeTransportClipboardText,
 } from "../../../../services/tauri-api";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import ConfigTemplate from "../../components/ConfigTemplate.vue";
 import ApiKeyListCard from "../../components/ApiKeyListCard.vue";
 import type { ConfigTemplateGroup } from "../../components/config-template";
@@ -348,6 +365,43 @@ const testFirstFrame = ref("");
 const testDuration = ref(6);
 const testVideoResolution = ref("480p");
 const testVideoPath = ref("");
+
+const testOperationSelectOptions = computed<PaiSelectOption[]>(() =>
+  testOperationOptions.map((option) => ({ value: option.value, label: t(option.labelKey) })),
+);
+const testResolutionSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t("config.imageGeneration.testOptionModelDefault") },
+  ...testResolutionPresets.map((preset) => ({ value: preset, label: preset })),
+]);
+const testDurationSelectOptions: PaiSelectOption[] = [
+  { value: 6, label: "6s" },
+  { value: 10, label: "10s" },
+];
+const testVideoResolutionSelectOptions: PaiSelectOption[] = [
+  { value: "480p", label: "480p" },
+  { value: "720p", label: "720p" },
+];
+
+function onTestOperationChange(value: string | number) {
+  testOperation.value = String(value) as ImageTestOperation;
+}
+
+function onTestModelIdChange(value: string | number) {
+  testModelId.value = String(value);
+}
+
+function onTestResolutionChange(value: string | number) {
+  testResolution.value = String(value);
+}
+
+function onTestDurationChange(value: string | number) {
+  testDuration.value = Number(value);
+}
+
+function onTestVideoResolutionChange(value: string | number) {
+  testVideoResolution.value = String(value);
+}
+
 const testVideoUrl = ref("");
 const pickingTestImage = ref(false);
 const firstTestImage = computed(() => testResult.value?.images[0] || null);
@@ -434,6 +488,13 @@ const testModelOptions = computed(() => {
       const label = display && display !== modelName ? `${display} (${modelName})` : (modelName || display);
       return { value: endpointId, label };
     });
+});
+
+const testModelSelectOptions = computed<PaiSelectOption[]>(() => {
+  if (testModelOptions.value.length === 0) {
+    return [{ value: "", label: t("config.imageGeneration.emptyModels"), disabled: true }];
+  }
+  return testModelOptions.value;
 });
 
 function ensureSensenovaModels(provider: { models: ImageGenerationModelConfigItem[] }) {

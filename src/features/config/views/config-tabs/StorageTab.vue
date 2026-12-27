@@ -19,7 +19,7 @@
       </button>
     </div>
 
-    <ConfigCard :title="t('config.storage.usageTitle')">
+    <ConfigGroup :title="t('config.storage.usageTitle')">
       <template #actions>
         <div v-if="storageOverview" class="text-xs opacity-60 break-all md:max-w-sm md:text-right">
           {{ t("config.storage.rootPath", { path: storageOverview.rootPath }) }}
@@ -115,7 +115,7 @@
           <span>{{ storageMessage }}</span>
         </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
   </div>
 </template>
@@ -125,7 +125,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import { confirmDialog } from "../../../shared/services/confirm-dialog";
 import AppIcon from "../../../shared/components/AppIcon.vue";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import {
   getTransportCapabilities,
   invokeTauri,

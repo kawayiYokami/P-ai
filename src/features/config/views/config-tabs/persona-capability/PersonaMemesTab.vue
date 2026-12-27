@@ -3,7 +3,7 @@ import { ref, watch, nextTick } from "vue";
 import { useI18n } from "vue-i18n";
 import { confirmDialog } from "../../../../shared/services/confirm-dialog";
 import AppIcon from "../../../../shared/components/AppIcon.vue";
-import ConfigCard from "../../../components/ConfigCard.vue";
+import ConfigGroup from "../../../components/ConfigGroup.vue";
 import { invokeTauri } from "../../../../../services/tauri-api";
 import type { PersonaProfile } from "../../../../../types/app";
 
@@ -188,7 +188,7 @@ watch(
 
 <template>
   <div class="grid gap-5 min-w-0 max-w-full">
-    <ConfigCard :title="t('config.persona.memes.title')" flush>
+    <ConfigGroup :title="t('config.persona.memes.title')" flush>
       <template #actions>
         <span v-if="items.length > 0" class="text-xs text-base-content/50">
           {{ t("config.persona.memes.summary", { count: items.length }) }}
@@ -302,7 +302,7 @@ watch(
           {{ t("config.persona.memes.hint") }}
         </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
     <input
       ref="fileInput"

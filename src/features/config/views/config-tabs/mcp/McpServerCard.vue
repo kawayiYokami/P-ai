@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-4">
     <!-- 基本信息 -->
-    <ConfigCard :title="t('config.mcp.basicSection')">
+    <ConfigGroup :title="t('config.mcp.basicSection')">
       <template #actions>
         <div class="flex items-center gap-2">
           <span class="text-xs opacity-70">{{ t('config.mcp.statusLabel') }}</span>
@@ -117,10 +117,10 @@
           </div>
         </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
     <!-- 组内成员（仅当多于 1 个成员时展示，单体服务不占位不复读） -->
-    <ConfigCard v-if="members.length > 1" :title="t('config.mcp.membersSection')">
+    <ConfigGroup v-if="members.length > 1" :title="t('config.mcp.membersSection')">
       <template #actions>
         <span class="badge badge-sm badge-neutral">{{ t('config.mcp.memberCount', { count: members.length }) }}</span>
       </template>
@@ -135,10 +135,10 @@
           </div>
         </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
     <!-- 配置定义：表单与 JSON 双模式，definitionJson 仍是唯一数据源 -->
-    <ConfigCard :title="t('config.mcp.configSection')">
+    <ConfigGroup :title="t('config.mcp.configSection')">
       <template #actions>
         <PaiSegmentedControl
           :model-value="definitionMode"
@@ -158,7 +158,7 @@
           @update:mode="definitionMode = $event"
         />
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
     <!-- 工具列表 -->
     <McpToolList
@@ -175,7 +175,7 @@
 import { computed, reactive, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../../shared/components/AppIcon.vue";
-import ConfigCard from "../../../components/ConfigCard.vue";
+import ConfigGroup from "../../../components/ConfigGroup.vue";
 import type { McpOAuthStatusResult, McpServerConfig, McpToolDescriptor } from "../../../../../types/app";
 import McpToolList from "./McpToolList.vue";
 import McpServerDefinitionEditor from "./McpServerDefinitionEditor.vue";

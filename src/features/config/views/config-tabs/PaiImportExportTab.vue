@@ -12,7 +12,7 @@
     </div>
 
     <div class="grid grid-cols-1 gap-5">
-      <ConfigCard :title="t('config.migration.exportTitle')">
+      <ConfigGroup :title="t('config.migration.exportTitle')">
         <div class="flex flex-col gap-5 py-3">
           <div class="flex items-start gap-4">
             <div class="flex items-center justify-center rounded-box bg-info/15 p-3 text-info">
@@ -55,9 +55,9 @@
             <span>{{ exportMessage }}</span>
           </div>
         </div>
-      </ConfigCard>
+      </ConfigGroup>
 
-      <ConfigCard :title="t('config.migration.importTitle')">
+      <ConfigGroup :title="t('config.migration.importTitle')">
         <div class="flex flex-col gap-5 py-3">
           <div class="flex items-start gap-4">
             <div class="flex items-center justify-center rounded-box bg-success/15 p-3 text-success">
@@ -137,7 +137,7 @@
             <span>{{ importMessage }}</span>
           </div>
         </div>
-      </ConfigCard>
+      </ConfigGroup>
     </div>
   </div>
 </template>
@@ -146,7 +146,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../shared/components/AppIcon.vue";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import {
   applyTransportConfigMigrationPackage,
   exportTransportConfigMigrationPackage,

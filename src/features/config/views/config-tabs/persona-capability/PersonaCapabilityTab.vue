@@ -7,7 +7,7 @@
 
   <!-- 3. 私有记忆：存在哪、怎么回忆、怎么搬走 -->
   <div v-if="showAgentOnlySettings" class="space-y-2">
-    <ConfigCard :title="t('config.persona.memorySettings')" flush>
+    <ConfigGroup :title="t('config.persona.memorySettings')" flush>
       <div class="divide-y divide-base-200/60">
         <!-- 私有记忆开关 -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 sm:p-4 min-w-0">
@@ -58,7 +58,7 @@
           </button>
         </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
     <div v-if="privateMemoryError" class="text-xs text-error px-1">
       {{ privateMemoryError }}
@@ -121,7 +121,7 @@ import {
   exportTransportAgentPrivateMemories,
   invokeTauri,
 } from "../../../../../services/tauri-api";
-import ConfigCard from "../../../components/ConfigCard.vue";
+import ConfigGroup from "../../../components/ConfigGroup.vue";
 import PaiSegmentedControl from "../../../../shared/components/PaiSegmentedControl.vue";
 import PersonaInjectionTable from "./PersonaInjectionTable.vue";
 

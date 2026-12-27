@@ -1,6 +1,6 @@
 <template>
   <div class="grid gap-3">
-    <ConfigCard :title="t('about.version')">
+    <ConfigGroup :title="t('about.version')">
       <template #actions>
         <button
           class="btn btn-md btn-primary text-primary-content"
@@ -25,9 +25,9 @@
         </div>
         <p class="text-sm">{{ `P-ai v${appVersion}` }}</p>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
-    <ConfigCard :title="t('about.changelog')">
+    <ConfigGroup :title="t('about.changelog')">
       <template #actions>
         <button
           class="btn btn-md btn-ghost"
@@ -59,7 +59,7 @@
             </div>
           </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
   </div>
 
   <dialog ref="updateDialogRef" class="modal" @close="closeUpdateDialog" @cancel.prevent="closeUpdateDialog">
@@ -85,7 +85,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import { invokeTauri, openTransportExternalUrl } from "../../../../services/tauri-api";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import PaiSegmentedControl from "../../../shared/components/PaiSegmentedControl.vue";
 import { AppMarkdownRenderer } from "../../../chat/markdown";
 import { isDarkAppTheme } from "../../../shell/composables/use-app-theme";

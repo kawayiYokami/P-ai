@@ -1,5 +1,5 @@
 <template>
-  <ConfigCard :title="title" flush>
+  <ConfigGroup :title="title" flush>
     <template #actions>
       <slot name="actions" />
       <PaiSegmentedControl
@@ -30,13 +30,13 @@
       :style="{ height: props.height }"
       @input="onInput"
     ></textarea>
-  </ConfigCard>
+  </ConfigGroup>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
-import ConfigCard from "./ConfigCard.vue";
+import ConfigGroup from "./ConfigGroup.vue";
 import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import InlineMarkdownText from "../../chat/markdown/InlineMarkdownText.vue";

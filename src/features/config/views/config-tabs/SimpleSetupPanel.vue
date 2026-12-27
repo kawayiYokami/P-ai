@@ -28,7 +28,7 @@
 
     <div v-else class="grid gap-3 pb-6">
       <!-- 界面语言 -->
-      <ConfigCard :title="t('simpleSetup.appearance')">
+      <ConfigGroup :title="t('simpleSetup.appearance')">
         <div class="grid gap-1.5 py-3">
           <span class="text-xs font-medium opacity-70">{{ t("appearance.language") }}</span>
           <div class="grid grid-cols-3 gap-2">
@@ -44,7 +44,7 @@
             </button>
           </div>
         </div>
-      </ConfigCard>
+      </ConfigGroup>
 
       <!-- 模型供应商与模型配置（与首次启动向导共用同一份表单） -->
       <QuickModelSetupFields
@@ -57,7 +57,7 @@
       />
 
       <!-- 快捷键配置 -->
-      <ConfigCard :title="t('simpleSetup.hotkeys')">
+      <ConfigGroup :title="t('simpleSetup.hotkeys')">
         <div class="grid gap-3 py-3">
             <label class="grid gap-1.5">
               <div class="flex items-center justify-between">
@@ -111,7 +111,7 @@
               {{ hotkeyCaptureHint }}
             </div>
         </div>
-      </ConfigCard>
+      </ConfigGroup>
 
     </div>
   </SettingsStickyLayout>
@@ -121,7 +121,7 @@
 import { onMounted, watch } from "vue";
 import { useI18n } from "vue-i18n";
 import SettingsStickyLayout from "../../components/SettingsStickyLayout.vue";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import QuickModelSetupFields from "../../quick-setup/QuickModelSetupFields.vue";
 import { openTransportWindow, hideCurrentTransportWindow } from "../../../../services/tauri-api";
 import {

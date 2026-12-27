@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-3 min-w-0 max-w-full">
     <!-- 提示词顺序分组卡片 -->
-    <ConfigCard :title="t('config.persona.injection.title')" flush class="shadow-xs min-w-0 max-w-full">
+    <ConfigGroup :title="t('config.persona.injection.title')" flush class="shadow-xs min-w-0 max-w-full">
       <div class="divide-y divide-base-200/60">
         <!-- 首段固定：系统准则（可关闭，关闭后该人格不再注入全局准则） -->
       <div class="flex items-center gap-3 px-4 py-3 bg-base-200/20 min-w-0 max-w-full overflow-hidden">
@@ -157,7 +157,7 @@
         </div>
       </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
     <!-- 底部微提示 -->
     <p class="px-1 text-xs text-base-content/45 leading-normal">
@@ -194,7 +194,7 @@
 import { computed, ref } from "vue";
 import { useI18n } from "vue-i18n";
 import AppIcon from "../../../../shared/components/AppIcon.vue";
-import ConfigCard from "../../../components/ConfigCard.vue";
+import ConfigGroup from "../../../components/ConfigGroup.vue";
 import type { PersonaProfile, SkillSummaryItem } from "../../../../../types/app";
 
 const props = defineProps<{

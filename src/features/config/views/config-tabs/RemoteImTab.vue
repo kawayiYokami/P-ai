@@ -63,8 +63,8 @@
       <!-- 二级：两个设置面靠 shell 的 tabs 切换，内容整块摊开，不折叠 -->
       <div v-if="inDetailMode && selectedChannel" :key="'detail-body-' + selectedChannel.id">
         <!-- 渠道设置面 -->
-        <ConfigCard v-if="detailTab === 'channel'" :title="t('config.remoteIm.channelSettings')">
-          <!-- ConfigCard 内容区只有左右内边距，这里补上下留白，避免字段贴着分界线/卡片底边 -->
+        <ConfigGroup v-if="detailTab === 'channel'" :title="t('config.remoteIm.channelSettings')">
+          <!-- ConfigGroup 内容区只有左右内边距，这里补上下留白，避免字段贴着分界线/卡片底边 -->
           <div class="space-y-4 py-3">
             <!-- 渠道名称与平台类型 -->
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -74,13 +74,13 @@
               </div>
               <div class="flex flex-col gap-1.5">
                 <label class="text-sm">{{ t("config.remoteIm.platform") }}</label>
-                <select v-model="selectedChannel.platform" class="select select-bordered select-sm h-9 w-full text-xs">
-                  <option value="onebot_v11">{{ t("config.remoteIm.platformOptions.onebotV11") }}</option>
-                  <option value="feishu">{{ t("config.remoteIm.platformOptions.feishu") }}</option>
-                  <option value="dingtalk">{{ t("config.remoteIm.platformOptions.dingtalk") }}</option>
-                  <option value="weixin_oc">{{ t('config.remoteIm.platformOptions.weixinOc') }}</option>
-                  <option value="qq_official">{{ t('config.remoteIm.platformOptions.qqOfficial') }}</option>
-                </select>
+                <PaiSelect
+                  :model-value="selectedChannel.platform"
+                  :options="channelPlatformSelectOptions"
+                  size="sm"
+                  class="h-9 w-full text-xs"
+                  @update:model-value="onChannelPlatformChange"
+                />
               </div>
             </div>
 
@@ -239,9 +239,9 @@
               </button>
             </div>
           </div>
-        </ConfigCard>
+        </ConfigGroup>
 
-        <!-- 联系人设置面：分组各一张 ConfigCard，组内联系人仍是行 -->
+        <!-- 联系人设置面：分组各一张 ConfigGroup，组内联系人仍是行 -->
         <div v-else class="space-y-3">
 
           <!-- 分组编辑/重命名失败就地报错：放在分组列表上方，与「创建分组」的错误合用一处 -->
@@ -255,7 +255,7 @@
 
           <RemoteImPageTemplate :error-text="contactsError" :empty-text="contactListEmptyText">
             <div class="space-y-3">
-            <ConfigCard
+            <ConfigGroup
               v-for="section in contactListSections"
               :key="section.key"
               :data-contact-group-key="section.key"
@@ -343,7 +343,7 @@
               <div v-if="section.items.length > 0" class="space-y-0.5 py-1.5">
                 <!-- 联系人条目是列表行：行本身不可点（只有右侧按钮和设置箭头能点），
                      所以不给 hover 反馈，免得暗示整行可点；只保留「已展开」的状态底色。
-                     分组本身已经是一张 ConfigCard，条目再套一层就是卡片套卡片。 -->
+                     分组本身已经是一张 ConfigGroup，条目再套一层就是卡片套卡片。 -->
                 <div
                   v-for="item in section.items"
                   :key="item.id"
@@ -608,7 +608,7 @@
                   </Transition>
                 </div>
               </div>
-            </ConfigCard>
+            </ConfigGroup>
 
             <!-- 新分组入口放在列表尾部（页头不再放） -->
             <button
@@ -628,7 +628,7 @@
       <!-- 一级概览：渠道卡片矩阵（滚动与内边距由 SettingsPageShell 提供） -->
       <RemoteImPageTemplate v-else key="overview-grid">
         <div class="config-grid-auto-sm">
-          <ConfigCard
+          <ConfigGroup
             v-for="ch in channels"
             :key="ch.id"
             flush
@@ -676,7 +676,7 @@
                 <AppIcon name="chevron-right" class="size-3 text-base-content/45" />
               </div>
             </div>
-          </ConfigCard>
+          </ConfigGroup>
 
           <!-- 新增渠道卡：网格末位入口 -->
           <button
@@ -873,13 +873,13 @@
               <!-- 平台 -->
               <div class="border-b-base-content/5 flex items-center justify-between gap-2 border-b border-dashed py-2">
                 <span>{{ t("config.remoteIm.platform") }}</span>
-                <select v-model="selectedChannel.platform" class="select select-bordered select-sm w-48">
-                  <option value="onebot_v11">{{ t("config.remoteIm.platformOptions.onebotV11") }}</option>
-                  <option value="feishu">{{ t("config.remoteIm.platformOptions.feishu") }}</option>
-                  <option value="dingtalk">{{ t("config.remoteIm.platformOptions.dingtalk") }}</option>
-                  <option value="weixin_oc">{{ t('config.remoteIm.weixinPlatform') }}</option>
-                  <option value="qq_official">{{ t('config.remoteIm.platformOptions.qqOfficial') }}</option>
-                </select>
+                <PaiSelect
+                  :model-value="selectedChannel.platform"
+                  :options="channelPlatformSelectOptions"
+                  size="sm"
+                  class="w-48"
+                  @update:model-value="onChannelPlatformChange"
+                />
               </div>
               <div class="border-b-base-content/5 flex items-start justify-between gap-3 border-b border-dashed py-2">
                 <div class="flex flex-col gap-1">
@@ -1235,14 +1235,14 @@
                 />
                 <span class="text-xs font-medium">{{ t("config.remoteIm.processingMode") }}</span>
               </label>
-              <select
-                v-model="batchSettingsWizard.processingMode"
-                class="select select-bordered select-sm text-xs w-56 shrink-0"
+              <PaiSelect
+                :model-value="batchSettingsWizard.processingMode"
+                :options="batchProcessingModeSelectOptions"
+                size="sm"
+                class="text-xs w-56 shrink-0"
                 :disabled="!batchSettingsWizard.fields.processingMode"
-              >
-                <option value="continuous">{{ t("config.remoteIm.processingModeContinuous") }}</option>
-                <option value="qa">{{ t("config.remoteIm.processingModeQa") }}</option>
-              </select>
+                @update:model-value="onBatchProcessingModeChange"
+              />
             </div>
 
             <!-- 入场时机 -->
@@ -1257,15 +1257,14 @@
                   />
                   <span class="text-xs font-medium">{{ t("config.remoteIm.activateMode") }}</span>
                 </label>
-                <select
-                  v-model="batchSettingsWizard.activationMode"
-                  class="select select-bordered select-sm text-xs w-56 shrink-0"
+                <PaiSelect
+                  :model-value="batchSettingsWizard.activationMode"
+                  :options="batchActivationModeSelectOptions"
+                  size="sm"
+                  class="text-xs w-56 shrink-0"
                   :disabled="!batchSettingsWizard.fields.activation"
-                >
-                  <option value="always">{{ t("config.remoteIm.activateModeAlways") }}</option>
-                  <option value="keyword">{{ t("config.remoteIm.activateModeKeyword") }}</option>
-                  <option value="never">{{ t("config.remoteIm.activateModeNever") }}</option>
-                </select>
+                  @update:model-value="onBatchActivationModeChange"
+                />
               </div>
               <div
                 v-if="batchSettingsWizard.fields.activation && batchSettingsWizard.activationMode === 'keyword'"
@@ -1291,14 +1290,14 @@
                 />
                 <span class="text-xs font-medium">{{ t("config.remoteIm.responseStrategy") }}</span>
               </label>
-              <select
-                v-model="batchSettingsWizard.responseStrategy"
-                class="select select-bordered select-sm text-xs w-56 shrink-0"
+              <PaiSelect
+                :model-value="batchSettingsWizard.responseStrategy"
+                :options="batchResponseStrategySelectOptions"
+                size="sm"
+                class="text-xs w-56 shrink-0"
                 :disabled="!batchSettingsWizard.fields.responseStrategy"
-              >
-                <option value="always_reply">{{ t("config.remoteIm.responseStrategyAlways") }}</option>
-                <option value="smart_judge">{{ t("config.remoteIm.responseStrategySmart") }}</option>
-              </select>
+                @update:model-value="onBatchResponseStrategyChange"
+              />
             </div>
 
             <!-- 通信开关 -->
@@ -1348,14 +1347,14 @@
                   <div class="text-xs opacity-50">{{ t("config.remoteIm.batchWorkspaceAccessHint") }}</div>
                 </div>
               </label>
-              <select
-                v-model="batchSettingsWizard.workspaceAccess"
-                class="select select-bordered select-sm text-xs w-56 shrink-0"
+              <PaiSelect
+                :model-value="batchSettingsWizard.workspaceAccess"
+                :options="batchWorkspaceAccessSelectOptions"
+                size="sm"
+                class="text-xs w-56 shrink-0"
                 :disabled="!batchSettingsWizard.fields.workspaceAccess"
-              >
-                <option value="read_only">{{ t("config.tools.workspaceAccessReadOnly") }}</option>
-                <option value="full_access">{{ t("config.tools.workspaceAccessFullAccess") }}</option>
-              </select>
+                @update:model-value="onBatchWorkspaceAccessChange"
+              />
             </div>
 
             <!-- 移动到分组 -->
@@ -1369,16 +1368,14 @@
                 />
                 <span class="text-xs font-medium">{{ t("config.remoteIm.batchMoveToGroup") }}</span>
               </label>
-              <select
-                v-model="batchSettingsWizard.targetGroupId"
-                class="select select-bordered select-sm text-xs w-56 shrink-0"
+              <PaiSelect
+                :model-value="batchSettingsWizard.targetGroupId"
+                :options="batchTargetGroupSelectOptions"
+                size="sm"
+                class="text-xs w-56 shrink-0"
                 :disabled="!batchSettingsWizard.fields.group"
-              >
-                <option value="">{{ t("config.remoteIm.contactGroupUngrouped") }}</option>
-                <option v-for="group in currentChannelGroups" :key="group.id" :value="group.id">
-                  {{ group.name }}
-                </option>
-              </select>
+                @update:model-value="onBatchTargetGroupChange"
+              />
             </div>
           </div>
 
@@ -1425,7 +1422,7 @@
               {{ t("config.remoteIm.contactGroupEmpty") }}
             </div>
             <div v-else class="space-y-3">
-              <ConfigCard
+              <ConfigGroup
                 v-for="section in batchWizardContactSections"
                 :key="section.key"
                 flush
@@ -1480,7 +1477,7 @@
                     </span>
                   </label>
                 </div>
-              </ConfigCard>
+              </ConfigGroup>
             </div>
           </template>
 
@@ -1690,9 +1687,11 @@ import type { SettingsBreadcrumbBadge, SettingsBreadcrumbItem } from "../../comp
 import AgentPersonaSelect from "../../../shared/components/AgentPersonaSelect.vue";
 import ApiConfigPicker from "../../components/ApiConfigPicker.vue";
 import WorkspaceConfigCard from "../../../shared/components/WorkspaceConfigCard.vue";
+import PaiSelect from "../../../shared/components/PaiSelect.vue";
+import type { PaiSelectOption } from "../../../shared/components/PaiSelect.vue";
 import OverlayScrollArea from "../../../shared/components/OverlayScrollArea.vue";
 import ChannelBehaviorSettingsModal from "./remote-im/ChannelBehaviorSettingsModal.vue";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import { useDetailTabs } from "./remote-im/detail-tabs";
 import { useUnsavedChangesGuard } from "../../composables/use-unsaved-changes-guard";
 import RemoteImPageTemplate from "./remote-im/RemoteImPageTemplate.vue";
@@ -2096,6 +2095,14 @@ const channelPlatformOptions = computed<Array<{ platform: RemoteImPlatform; labe
   { platform: "weixin_oc", label: t("config.remoteIm.platformOptions.weixinOc") },
   { platform: "qq_official", label: t("config.remoteIm.platformOptions.qqOfficial") },
 ]);
+const channelPlatformSelectOptions = computed<PaiSelectOption[]>(() => (
+  channelPlatformOptions.value.map((option) => ({ value: option.platform, label: option.label }))
+));
+
+function onChannelPlatformChange(value: string | number) {
+  if (!selectedChannel.value) return;
+  selectedChannel.value.platform = String(value) as RemoteImPlatform;
+}
 
 const channelSnapshot = computed(() => {
   const ch = selectedChannel.value;
@@ -3380,6 +3387,47 @@ function contactResponseStrategyOptions(): Array<{
     { value: "always_reply", label: t("config.remoteIm.responseStrategyAlways") },
     { value: "smart_judge", label: t("config.remoteIm.responseStrategySmart") },
   ];
+}
+
+const batchProcessingModeSelectOptions = computed<PaiSelectOption[]>(() => contactProcessingModeOptions());
+const batchActivationModeSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "always", label: t("config.remoteIm.activateModeAlways") },
+  { value: "keyword", label: t("config.remoteIm.activateModeKeyword") },
+  { value: "never", label: t("config.remoteIm.activateModeNever") },
+]);
+const batchResponseStrategySelectOptions = computed<PaiSelectOption[]>(() => contactResponseStrategyOptions());
+const batchWorkspaceAccessSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "read_only", label: t("config.tools.workspaceAccessReadOnly") },
+  { value: "full_access", label: t("config.tools.workspaceAccessFullAccess") },
+]);
+const batchTargetGroupSelectOptions = computed<PaiSelectOption[]>(() => [
+  { value: "", label: t("config.remoteIm.contactGroupUngrouped") },
+  ...currentChannelGroups.value.map((group) => ({ value: group.id, label: group.name })),
+]);
+
+function onBatchProcessingModeChange(value: string | number) {
+  if (!batchSettingsWizard.value) return;
+  batchSettingsWizard.value.processingMode = String(value) as BatchSettingsWizardState["processingMode"];
+}
+
+function onBatchActivationModeChange(value: string | number) {
+  if (!batchSettingsWizard.value) return;
+  batchSettingsWizard.value.activationMode = String(value) as RemoteImContact["activationMode"];
+}
+
+function onBatchResponseStrategyChange(value: string | number) {
+  if (!batchSettingsWizard.value) return;
+  batchSettingsWizard.value.responseStrategy = String(value) as NonNullable<RemoteImContact["responseStrategy"]>;
+}
+
+function onBatchWorkspaceAccessChange(value: string | number) {
+  if (!batchSettingsWizard.value) return;
+  batchSettingsWizard.value.workspaceAccess = String(value) as LegacyShellWorkspaceAccess;
+}
+
+function onBatchTargetGroupChange(value: string | number) {
+  if (!batchSettingsWizard.value) return;
+  batchSettingsWizard.value.targetGroupId = String(value);
 }
 
 function isPrivateContact(item: Pick<RemoteImContact, "remoteContactType"> | null | undefined): boolean {

@@ -1,5 +1,5 @@
 <template>
-  <ConfigCard v-if="items.length > 0" :title="cardTitle">
+  <ConfigGroup v-if="items.length > 0" :title="cardTitle">
     <template #actions>
       <span v-if="typeof elapsedMs === 'number'" class="text-xs opacity-70">{{ elapsedLabel }}: {{ elapsedMs }}ms</span>
       <button
@@ -42,12 +42,12 @@
         </div>
       </div>
     </div>
-  </ConfigCard>
+  </ConfigGroup>
 </template>
 
 <script setup lang="ts">
 import { computed } from "vue";
-import ConfigCard from "./ConfigCard.vue";
+import ConfigGroup from "./ConfigGroup.vue";
 
 export type ToolListItem = {
   id: string;

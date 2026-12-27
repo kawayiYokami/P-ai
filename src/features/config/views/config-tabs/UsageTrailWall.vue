@@ -1,7 +1,7 @@
 <template>
   <div class="grid gap-3">
     <!-- ============ 成就卡 ============ -->
-    <ConfigCard>
+    <ConfigGroup>
       <div class="stats stats-vertical w-full py-3 sm:stats-horizontal">
         <div class="stat">
           <div class="stat-title text-xs">{{ t("config.welcome.trail.achTotal") }}</div>
@@ -21,10 +21,10 @@
           <div class="stat-value text-2xl">{{ achievementBestStreak }}<span class="text-sm opacity-60"> {{ t("config.welcome.trail.dayUnit") }}</span></div>
         </div>
       </div>
-    </ConfigCard>
+    </ConfigGroup>
 
     <!-- ============ 今日卡 ============ -->
-    <ConfigCard>
+    <ConfigGroup>
       <!-- 加载态 -->
       <div v-if="loading && !todayData && !historyData" class="flex items-center justify-center gap-2 py-6 text-sm opacity-70">
         <span class="loading loading-spinner loading-sm"></span>
@@ -90,10 +90,10 @@
           </div>
         </div>
       </template>
-    </ConfigCard>
+    </ConfigGroup>
 
     <!-- ============ 历史卡 ============ -->
-    <ConfigCard>
+    <ConfigGroup>
       <template v-if="historyData">
         <div class="space-y-2.5 py-3">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -171,7 +171,7 @@
           </div>
         </div>
       </template>
-    </ConfigCard>
+    </ConfigGroup>
   </div>
 
   <!-- 历史格子 tooltip：Teleport 到 body，避免被卡片 overflow 裁剪 -->
@@ -194,7 +194,7 @@ import { useI18n } from "vue-i18n";
 import { invokeTauri } from "../../../../services/tauri-api";
 import { toErrorMessage } from "../../../../utils/error";
 import { apiConfigDisplayName } from "../../utils/api-config-display";
-import ConfigCard from "../../components/ConfigCard.vue";
+import ConfigGroup from "../../components/ConfigGroup.vue";
 import ChartView from "./ChartView.vue";
 
 type TrailView = "today" | "history";
