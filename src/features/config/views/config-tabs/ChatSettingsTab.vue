@@ -93,7 +93,7 @@
     <template #row-stt-auto-send>
       <ConfigRowField
         :label="t('config.chatSettings.sttAutoSend')"
-        :hint="t('config.chatSettings.sttHint')"
+        :hint="t('config.chatSettings.sttAutoSendHint')"
         :row-class="config.sttApiConfigId ? '' : 'opacity-50'"
       >
         <input

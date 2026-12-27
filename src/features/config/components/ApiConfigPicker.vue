@@ -22,7 +22,7 @@
           <span v-if="triggerEffort" class="ml-1 shrink-0 whitespace-nowrap">· {{ triggerEffort }}</span>
           <AppIcon
             name="chevron-down"
-            :class="['h-3 w-3 shrink-0 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-0' : 'rotate-180']"
+            :class="['h-3 w-3 shrink-0 transition-transform', variant === 'field' ? '' : 'ml-auto', dropdownOpen ? 'rotate-180' : '']"
           />
         </button>
       </PopoverTrigger>
@@ -88,7 +88,7 @@
             >
               <ApiConfigSelectionMenu
                 :tree="displayedTree"
-                :selected-id="modelValue"
+                :selected-id="resolvedSelectedId"
                 :extra-options="extraOptions"
                 :placeholder="placeholder"
                 :expand-all="Boolean(trimmedSearchQuery)"
@@ -330,6 +330,13 @@ const triggerLabel = computed(() => {
   const extraOption = props.extraOptions.find((option) => option.id === props.modelValue);
   if (extraOption) return extraOption.label;
   return selectedModelName.value || props.placeholder || props.modelValue;
+});
+
+/** 当前值能在选项里解析出来才算选中；失效 id 不能再让菜单里的「不配置」失去选中态 */
+const resolvedSelectedId = computed(() => {
+  if (!props.modelValue) return "";
+  if (props.extraOptions.some((option) => option.id === props.modelValue)) return props.modelValue;
+  return itemById(props.modelValue) ? props.modelValue : "";
 });
 
 const triggerDisabled = computed(

@@ -2,10 +2,9 @@
   <PaiDropdown
     v-model="open"
     teleport
-    :match-trigger-width="false"
     placement="auto"
     root-class="w-auto min-w-0 max-w-[90vw]"
-    :panel-class="iconMode ? 'w-max min-w-0 max-w-[90vw]' : 'w-max min-w-52 max-w-[90vw]'"
+    :panel-class="iconMode ? 'w-max min-w-0 max-w-[90vw]' : ''"
   >
     <template #trigger="{ toggle }">
       <!--
@@ -24,10 +23,10 @@
       >
         <AppIcon v-if="iconMode && selectedIcon" :name="selectedIcon" class="size-4 shrink-0" />
         <!--
-          文字形态的宽度自适应：把所有选项标签叠在同一个网格单元里（不可见的那几份只负责撑宽），
+          宽度自适应：把所有选项标签叠在同一个网格单元里（不可见的那几份只负责撑宽），
           所以宽度恒等于最宽的那个标签，换档时不会左右跳。写在按钮内部，不依赖测量脚本。
         -->
-        <span v-else-if="variant === 'toolbar'" class="inline-grid min-w-0 items-center">
+        <span v-else class="inline-grid min-w-0 flex-1 items-center">
           <span
             v-for="label in measureLabels"
             :key="label"
@@ -36,7 +35,6 @@
           >{{ label }}</span>
           <span class="col-start-1 row-start-1 truncate">{{ selectedLabel }}</span>
         </span>
-        <span v-else class="min-w-0 flex-1 truncate">{{ selectedLabel }}</span>
         <AppIcon name="chevron-down" class="size-4 shrink-0" />
       </button>
     </template>
@@ -46,12 +44,10 @@
         <li v-if="placeholder">
           <button
             type="button"
-            class="text-sm"
             :class="!modelValue ? 'menu-active' : ''"
             @click="select('')"
           >
             <span class="min-w-0 flex-1 truncate">{{ placeholder }}</span>
-            <span v-if="!modelValue" class="badge badge-xs badge-primary shrink-0">✓</span>
           </button>
         </li>
         <li v-for="option in options" :key="option.value">
@@ -71,7 +67,6 @@
           -->
           <button
             type="button"
-            class="text-sm"
             :class="[
               option.value === modelValue ? 'menu-active' : '',
               iconMode ? 'min-h-10 content-center justify-center px-3' : '',
@@ -82,11 +77,10 @@
           >
             <AppIcon v-if="iconMode && option.icon" :name="option.icon" class="size-4 shrink-0" />
             <span v-else class="min-w-0 flex-1 truncate">{{ option.label }}</span>
-            <span v-if="!iconMode && option.value === modelValue" class="badge badge-xs badge-primary shrink-0">✓</span>
           </button>
         </li>
         <li v-if="options.length === 0 && !placeholder">
-          <span class="text-sm text-base-content/50">{{ emptyText }}</span>
+          <span class="text-base-content/50">{{ emptyText }}</span>
         </li>
       </ul>
     </OverlayScrollArea>

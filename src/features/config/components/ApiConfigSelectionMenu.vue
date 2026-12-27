@@ -7,7 +7,6 @@
     <li v-if="placeholder">
       <button
         type="button"
-        class="text-sm"
         :class="!selectedId ? 'menu-active' : ''"
         @click="emitSelect('')"
       >
@@ -20,7 +19,7 @@
           v-for="option in extraOptions"
           :key="option.id"
           type="button"
-          class="badge badge-outline rounded-full px-3 py-1.5 text-sm transition-colors hover:bg-base-200"
+          class="badge badge-outline rounded-full px-3 py-1.5 transition-colors hover:bg-base-200"
           :class="option.id === selectedId ? 'badge-primary bg-primary/10' : ''"
           @click="emitSelect(option.id)"
         >
@@ -28,14 +27,14 @@
         </button>
       </div>
     </li>
-    <li v-if="tree.length === 0 && extraOptions.length === 0 && !placeholder" class="px-3 py-4 text-center text-xs text-base-content/50">
+    <li v-if="tree.length === 0 && extraOptions.length === 0 && !placeholder" class="px-3 py-4 text-center text-base-content/50">
       {{ t("config.api.noModelFound") }}
     </li>
     <!-- 供应商层始终保留；非搜索态每一级一次只展开一项 -->
     <template v-for="provider in tree" :key="provider.id">
       <li>
         <details :open="expandAll || expandedProviderId === provider.id">
-          <summary class="text-xs font-normal text-base-content/55" @click.prevent="toggleProvider(provider.id)">
+          <summary @click.prevent="toggleProvider(provider.id)">
             <span class="min-w-0 flex-1 truncate">{{ provider.name }}</span>
           </summary>
           <ul>
@@ -43,7 +42,6 @@
               <li v-if="model.leaves.length > 0">
                 <button
                   type="button"
-                  class="text-sm font-medium"
                   :class="isModelSelected(model) ? 'menu-active' : ''"
                   @click.stop="emitSelect(selectedOrFirstLeafId(model))"
                 >
