@@ -554,7 +554,7 @@
                         <div class="flex items-center justify-between px-1">
                           <div class="font-medium text-xs">{{ t("config.remoteIm.workspace") }}</div>
                         </div>
-                        <div class="space-y-2">
+                        <div class="w-max max-w-full rounded-xl border border-base-content/12 p-2.5">
                           <WorkspaceConfigCard
                             :main-path="contactMainPath"
                             :secondary-paths="contactSecondaryPaths"

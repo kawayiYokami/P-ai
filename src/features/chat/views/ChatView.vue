@@ -471,44 +471,27 @@
               @add-mention="$emit('addMention', $event)"
               @remove-mention="$emit('removeMention', $event)"
             >
-              <!-- 工作区上拉面板：权限三档 + 工作区条 + 额外工作区 -->
+              <!-- 工作区上拉面板：统一使用 WorkspaceConfigCard 固定组件 -->
               <template #workspace-panel>
-                <div class="flex w-max max-w-[calc(100vw-1.5rem)] flex-col gap-2.5 p-2.5">
-                  <div
-                    class="grid w-full grid-cols-3 rounded-lg bg-base-content/6 p-0.5"
-                    role="group"
-                    :aria-label="t('chat.workspacePermissionLabel')"
-                  >
-                    <button
-                      v-for="tier in workspacePermissionTiers"
-                      :key="tier"
-                      type="button"
-                      class="flex h-7.5 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium leading-none transition-colors"
-                      :class="currentWorkspacePermissionKind === tier
-                        ? 'bg-base-100 text-base-content shadow-xs'
-                        : 'text-base-content/55 hover:text-base-content'"
-                      :data-workspace-permission-tier="tier"
-                      @click="handleWorkspacePermissionChange(tier)"
-                    >
-                      <AppIcon :name="WORKSPACE_PERMISSION_ICONS[tier]" class="h-3.5 w-3.5 shrink-0" />
-                      <span>{{ t(WORKSPACE_PERMISSION_LABEL_KEYS[tier]) }}</span>
-                    </button>
-                  </div>
+                <div class="w-max max-w-[calc(100vw-1.5rem)] p-2.5">
                   <WorkspaceConfigCard
                     :main-path="workspacePanelMainPath"
                     :secondary-paths="workspacePanelSecondaryPaths"
                     :access="currentWorkspaceAccess"
+                    :access-options="activeConversationIsRemoteContact ? ['read_only', 'full_access'] : ['approval', 'full_access']"
+                    :show-autonomous-tier="!activeConversationIsRemoteContact"
+                    :autonomous-mode="Boolean(props.currentWorkspaceAutonomousMode)"
                     :work-mode="workspacePanelWorkMode"
                     :selected-branch="workspacePanelBranch"
                     :selected-worktree-path="workspacePanelWorktreePath"
                     :available-workspaces="draftWorkspaceOptions"
                     :show-git-features="!activeConversationIsRemoteContact"
-                    :hide-access-row="true"
-                    :compact="true"
                     :busy="workspacePanelSaving"
                     :sync-workspace-branch="props.syncWorkspaceBranch"
                     :git-root-check="props.draftWorkspaceGitRootCheck"
                     @update:main-path="handleWorkspacePanelMainPath"
+                    @update:access="handleWorkspacePanelAccessChange"
+                    @update:autonomous-mode="handleWorkspacePanelAutonomousChange"
                     @update:work-mode="handleWorkspacePanelWorkMode"
                     @update:branch="handleWorkspacePanelBranch"
                     @update:worktree-path="handleWorkspacePanelWorktreePath"
@@ -5846,6 +5829,16 @@ function handleWorkspacePanelRemoveSecondary(path: string) {
     secondaryPaths: state.secondaryPaths.filter((item) => item.toLowerCase() !== key),
   };
   queueWorkspacePanelSave();
+}
+
+function handleWorkspacePanelAccessChange(access: ShellWorkspace["access"]) {
+  handleWorkspacePermissionChange(access);
+}
+
+function handleWorkspacePanelAutonomousChange(autonomous: boolean) {
+  if (autonomous) {
+    handleWorkspacePermissionChange("autonomous");
+  }
 }
 
 function handleWorkspacePermissionChange(tier: WorkspacePermissionTier) {

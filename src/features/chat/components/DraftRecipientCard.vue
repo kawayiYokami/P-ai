@@ -68,15 +68,17 @@
           :main-path="selectedPath"
           :secondary-paths="secondaryPaths"
           :access="selectedAccess"
+          :show-autonomous-tier="true"
+          :autonomous-mode="selectedAutonomousMode"
           :work-mode="selectedWorkMode"
           :selected-branch="selectedBranch"
           :selected-worktree-path="selectedWorktreePath"
           :available-workspaces="mergedOptions"
-          :compact="true"
           :sync-workspace-branch="props.syncWorkspaceBranch"
           :git-root-check="props.gitRootCheck"
           @update:main-path="handleMainPathUpdate"
           @update:access="handleAccessUpdate"
+          @update:autonomous-mode="handleAutonomousModeUpdate"
           @update:work-mode="handleWorkModeUpdate"
           @update:branch="handleBranchUpdate"
           @update:worktree-path="handleWorktreePathUpdate"
@@ -285,6 +287,7 @@ function commitTitle(value: string | null | undefined) {
 
 const selectedPath = ref("");
 const selectedAccess = ref<ShellWorkspaceAccess>("approval");
+const selectedAutonomousMode = ref(false);
 const selectedWorkMode = ref<ShellWorkMode>("directory");
 const selectedBranch = ref("");
 const selectedWorktreePath = ref("");
@@ -328,9 +331,10 @@ function syncSecondaryFromProps() {
 }
 
 watch(
-  () => [props.workspaceAccess, props.workspaceWorkMode, props.workspaceBranch, props.workspaceWorktreePath] as const,
-  ([nextAccess, nextMode, nextBranch, nextWorktree]) => {
+  () => [props.workspaceAccess, props.workspaceAutonomousMode, props.workspaceWorkMode, props.workspaceBranch, props.workspaceWorktreePath] as const,
+  ([nextAccess, nextAutonomous, nextMode, nextBranch, nextWorktree]) => {
     selectedAccess.value = normalizeAccess(nextAccess);
+    selectedAutonomousMode.value = Boolean(nextAutonomous);
     selectedWorkMode.value = nextMode === "worktree" ? "worktree" : "directory";
     const normalizedBranch = String(nextBranch || "").trim();
     if (normalizedBranch) selectedBranch.value = normalizedBranch;
@@ -403,7 +407,7 @@ async function commitSave() {
         const branchToSave = selectedWorkMode.value === "worktree" ? String(selectedBranch.value || "").trim() : "";
         const worktreeToSave = selectedWorkMode.value === "worktree" ? String(selectedWorktreePath.value || "").trim() : "";
         try {
-          await props.saveWorkspaces(workspaces, Boolean(props.workspaceAutonomousMode), selectedWorkMode.value, branchToSave, worktreeToSave);
+          await props.saveWorkspaces(workspaces, selectedAutonomousMode.value, selectedWorkMode.value, branchToSave, worktreeToSave);
         } catch {
           restoreFromProps();
           break;
@@ -447,6 +451,7 @@ async function commitSave() {
 function restoreFromProps() {
   selectedPath.value = stripExtendedPathPrefix(String(props.workspaceRootPath || "").trim());
   selectedAccess.value = normalizeAccess(props.workspaceAccess);
+  selectedAutonomousMode.value = Boolean(props.workspaceAutonomousMode);
   selectedWorkMode.value = props.workspaceWorkMode === "worktree" ? "worktree" : "directory";
   selectedBranch.value = String(props.workspaceBranch || "").trim();
   selectedWorktreePath.value = String(props.workspaceWorktreePath || "").trim();
@@ -480,8 +485,17 @@ function handleMainPathUpdate(path: string) {
 
 function handleAccessUpdate(access: ShellWorkspace["access"]) {
   const normalized = normalizeAccess(access);
-  if (selectedAccess.value === normalized) return;
+  if (!selectedAutonomousMode.value && selectedAccess.value === normalized) return;
+  selectedAutonomousMode.value = false;
   selectedAccess.value = normalized;
+  void commitSave();
+}
+
+function handleAutonomousModeUpdate(autonomous: boolean) {
+  if (!autonomous) return;
+  if (selectedAutonomousMode.value && selectedAccess.value === "full_access") return;
+  selectedAccess.value = "full_access";
+  selectedAutonomousMode.value = true;
   void commitSave();
 }
 
