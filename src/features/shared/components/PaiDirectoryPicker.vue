@@ -35,7 +35,7 @@
           @open-auto-focus.prevent
           @close-auto-focus.prevent
         >
-          <div class="flex shrink-0 items-center gap-1 border-b border-base-300/60 p-2">
+          <div class="flex shrink-0 items-center gap-1 border-b border-base-300/60 px-3 py-2.5">
             <button
               type="button"
               class="btn btn-md btn-ghost btn-square shrink-0"
@@ -44,15 +44,8 @@
               :aria-label="t('chat.directoryPicker.up')"
               @click="goUp"
             >
-              <AppIcon name="folder-up" class="h-4 w-4" />
+              <AppIcon name="arrow-up" class="h-4 w-4" />
             </button>
-            <BreadcrumbAddressBar
-              class="min-w-0 flex-1"
-              :path="currentPath"
-              :disabled="loading"
-              @navigate="navigateTo"
-              @submit="navigateTo"
-            />
             <button
               type="button"
               class="btn btn-md btn-ghost btn-square shrink-0"
@@ -63,35 +56,28 @@
             >
               <AppIcon name="refresh-cw" class="h-4 w-4" :class="{ 'animate-spin': loading }" />
             </button>
+            <BreadcrumbAddressBar
+              class="min-w-0 flex-1"
+              :path="currentPath"
+              :disabled="loading"
+              @navigate="navigateTo"
+              @submit="navigateTo"
+            />
+            <button
+              v-if="localFileSystemAvailable"
+              type="button"
+              class="btn btn-md btn-ghost btn-square shrink-0"
+              :disabled="loading || creatingFolder || !currentPath"
+              :title="t('chat.directoryPicker.newFolder')"
+              :aria-label="t('chat.directoryPicker.newFolder')"
+              @click="openNewFolder"
+            >
+              <AppIcon name="folder-plus" class="h-4 w-4" />
+              <span class="sr-only">{{ t("chat.directoryPicker.newFolder") }}</span>
+            </button>
           </div>
 
-          <OverlayScrollArea class="h-56 min-h-0 shrink overflow-hidden" scroller-class="h-full">
-            <div class="py-1">
-              <div v-if="loading" class="flex items-center gap-2 px-3 py-3 text-sm text-base-content/65">
-                <span class="loading loading-spinner loading-xs"></span>
-                {{ t("chat.directoryPicker.loading") }}
-              </div>
-              <div v-else-if="errorText" class="px-3 py-3 text-sm text-error">{{ errorText }}</div>
-              <div v-else-if="directories.length === 0" class="px-3 py-3 text-sm text-base-content/55">
-                {{ currentPath ? t("chat.directoryPicker.emptyNoSubDirs") : t("chat.directoryPicker.emptyNoDrives") }}
-              </div>
-              <template v-else>
-                <button
-                  v-for="item in directories"
-                  :key="item.path"
-                  type="button"
-                  class="flex min-h-8 w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors hover:bg-base-200"
-                  :title="item.path"
-                  @click="enterDirectory(item.path)"
-                >
-                  <AppIcon name="folder" class="h-4 w-4 shrink-0 text-base-content/65" />
-                  <span class="min-w-0 flex-1 truncate">{{ item.name }}</span>
-                </button>
-              </template>
-            </div>
-          </OverlayScrollArea>
-
-          <div v-if="showNewFolder" class="flex shrink-0 flex-col gap-1.5 border-t border-base-300/60 p-2">
+          <div v-if="showNewFolder" class="flex shrink-0 flex-col gap-1 border-b border-base-300/60 bg-base-200/30 px-3 py-2">
             <div class="flex items-center gap-2">
               <input
                 ref="newFolderInput"
@@ -120,31 +106,70 @@
                 {{ t("common.cancel") }}
               </button>
             </div>
-            <div v-if="newFolderError" class="text-xs text-error">{{ newFolderError }}</div>
+            <div v-if="newFolderError" class="px-1 text-xs text-error">{{ newFolderError }}</div>
           </div>
 
-          <div class="flex shrink-0 flex-wrap items-center gap-2 border-t border-base-300/60 p-2">
-            <button
-              v-if="localFileSystemAvailable"
-              type="button"
-              class="btn btn-md btn-ghost"
-              :disabled="loading || creatingFolder || !currentPath"
-              @click="openNewFolder"
-            >
-              <AppIcon name="folder-plus" class="h-4 w-4" />
-              {{ t("chat.directoryPicker.newFolder") }}
-            </button>
-            <button
-              v-if="localPathPickerAvailable"
-              type="button"
-              class="btn btn-md btn-ghost"
-              :disabled="loading || creatingFolder"
-              @click="useSystemPicker"
-            >
-              <AppIcon name="folder-open" class="h-4 w-4" />
-              {{ t("chat.directoryPicker.useSystemPicker") }}
-            </button>
-            <div class="ml-auto flex items-center gap-2">
+          <OverlayScrollArea class="h-56 min-h-0 shrink overflow-hidden" scroller-class="h-full">
+            <div class="p-1">
+              <div v-if="loading" class="flex items-center gap-2 px-2.5 py-2.5 text-sm text-base-content/65">
+                <span class="loading loading-spinner loading-xs"></span>
+                {{ t("chat.directoryPicker.loading") }}
+              </div>
+              <div v-else-if="errorText" class="px-2.5 py-2.5 text-sm text-error">{{ errorText }}</div>
+              <div
+                v-else-if="directories.length === 0"
+                class="flex min-h-52 flex-col items-center justify-center gap-1.5 px-6 py-8 text-center"
+              >
+                <span class="mb-1 flex size-9 items-center justify-center rounded-field border border-base-300 bg-base-200/40 text-base-content/65">
+                  <AppIcon name="folder" class="h-4 w-4" />
+                </span>
+                <span class="text-sm font-medium text-base-content/85">
+                  {{ currentPath ? t("chat.directoryPicker.emptyNoSubDirs") : t("chat.directoryPicker.emptyNoDrives") }}
+                </span>
+                <span class="text-xs text-base-content/55">
+                  {{
+                    currentPath
+                      ? localFileSystemAvailable
+                        ? t("chat.directoryPicker.emptyNoSubDirsHint")
+                        : t("chat.directoryPicker.emptySelectCurrentHint")
+                      : t("chat.directoryPicker.emptyNoDrivesHint")
+                  }}
+                </span>
+              </div>
+              <template v-else>
+                <button
+                  v-for="item in directories"
+                  :key="item.path"
+                  type="button"
+                  class="group flex min-h-8 w-full items-center gap-2 rounded-field px-2.5 py-1 text-left text-sm transition-colors hover:bg-base-200 focus-visible:bg-base-200"
+                  :title="item.path"
+                  @click="enterDirectory(item.path)"
+                >
+                  <AppIcon name="folder" class="h-4 w-4 shrink-0 text-base-content/65 group-hover:text-base-content/85" />
+                  <span class="min-w-0 flex-1 truncate">{{ item.name }}</span>
+                  <AppIcon
+                    name="chevron-right"
+                    class="size-3 shrink-0 text-base-content/45 opacity-0 transition-all group-hover:translate-x-0.5 group-hover:opacity-100 group-focus-visible:opacity-100"
+                  />
+                </button>
+              </template>
+            </div>
+          </OverlayScrollArea>
+
+          <div class="flex shrink-0 items-center justify-between gap-2 border-t border-base-300/60 px-3 py-2.5">
+            <div class="flex min-w-0 items-center gap-1">
+              <button
+                v-if="localPathPickerAvailable"
+                type="button"
+                class="btn btn-md btn-ghost text-base-content/80 hover:text-base-content"
+                :disabled="loading || creatingFolder"
+                @click="useSystemPicker"
+              >
+                <AppIcon name="folder-open" class="h-4 w-4" />
+                {{ t("chat.directoryPicker.useSystemPicker") }}
+              </button>
+            </div>
+            <div class="flex shrink-0 items-center gap-1">
               <button type="button" class="btn btn-md btn-ghost" @click="open = false">
                 {{ t("common.cancel") }}
               </button>

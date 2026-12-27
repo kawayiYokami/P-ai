@@ -1,30 +1,39 @@
 <template>
   <div
+    ref="wrapperRef"
     class="min-w-0 flex-1"
     :class="{ 'cursor-text': switchable && !isEditing }"
     @click="onWrapperClick"
   >
     <div
       v-if="!isEditing"
-      class="flex min-h-8 items-center rounded-box border border-base-300 bg-base-200/30 px-2 py-1"
-      :class="switchable ? 'hover:bg-base-200/60' : ''"
+      class="flex min-h-8 items-center rounded-field border border-base-300 bg-base-200/30 px-2.5 py-1"
+      :class="switchable ? 'hover:border-base-content/25 hover:bg-base-200/60' : ''"
     >
       <div v-if="breadcrumbs.length === 0" class="truncate font-mono text-xs opacity-70">
         {{ t("fileReader.drive") }}
       </div>
-      <div v-else class="breadcrumbs min-w-0 flex-1 py-0 text-xs">
-        <ul class="flex flex-wrap">
-          <li v-for="crumb in breadcrumbs" :key="crumb.path">
-            <button
-              type="button"
-              class="link link-hover max-w-[10rem] truncate font-mono"
-              :title="crumb.path"
-              @click.stop="emit('navigate', crumb.path)"
-            >
-              {{ crumb.name }}
-            </button>
-          </li>
-        </ul>
+      <div v-else ref="crumbsHost" class="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-xs">
+        <template v-if="hiddenCount > 0">
+          <span class="shrink-0 text-base-content/50">…</span>
+          <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45" />
+        </template>
+        <template v-for="(item, index) in visibleBreadcrumbs" :key="item.path">
+          <AppIcon
+            v-if="index > 0 || hiddenCount > 0"
+            name="chevron-right"
+            class="size-3 shrink-0 text-base-content/45"
+          />
+          <button
+            type="button"
+            class="link link-hover min-w-0 shrink-0 truncate font-mono"
+            :class="[item.isLast ? 'max-w-[14rem]' : 'max-w-[10rem]', item.isLast ? 'font-semibold text-base-content' : 'text-base-content/65']"
+            :title="item.path"
+            @click.stop="emit('navigate', item.path)"
+          >
+            {{ item.name }}
+          </button>
+        </template>
       </div>
       <span v-if="switchable" class="ml-2 shrink-0 text-xs opacity-30">✎</span>
     </div>
@@ -47,8 +56,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { useI18n } from "vue-i18n";
+import AppIcon from "./AppIcon.vue";
 
 const { t } = useI18n();
 
@@ -74,6 +84,9 @@ const emit = defineEmits<{
 const isEditing = ref(false);
 const editValue = ref("");
 const inputRef = ref<HTMLInputElement | null>(null);
+const wrapperRef = ref<HTMLElement | null>(null);
+const crumbsHost = ref<HTMLElement | null>(null);
+const hiddenCount = ref(0);
 
 const breadcrumbs = computed(() => {
   const p = String(props.path || "").trim();
@@ -112,6 +125,51 @@ const breadcrumbs = computed(() => {
   }
   return result;
 });
+
+const visibleBreadcrumbs = computed(() =>
+  breadcrumbs.value
+    .slice(hiddenCount.value)
+    .map((crumb, index, list) => ({ ...crumb, isLast: index === list.length - 1 })),
+);
+
+let fitSeq = 0;
+let resizeObserver: ResizeObserver | null = null;
+
+async function fitCrumbs() {
+  const seq = ++fitSeq;
+  hiddenCount.value = 0;
+  await nextTick();
+  if (seq !== fitSeq) return;
+  const host = crumbsHost.value;
+  if (!host) return;
+  while (hiddenCount.value < breadcrumbs.value.length - 1 && host.scrollWidth > host.clientWidth + 1) {
+    hiddenCount.value += 1;
+    await nextTick();
+    if (seq !== fitSeq) return;
+  }
+}
+
+onMounted(() => {
+  if (wrapperRef.value) {
+    resizeObserver = new ResizeObserver(() => {
+      void fitCrumbs();
+    });
+    resizeObserver.observe(wrapperRef.value);
+  }
+  void fitCrumbs();
+});
+
+onBeforeUnmount(() => {
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+});
+
+watch(
+  () => [props.path, isEditing.value],
+  () => {
+    void nextTick(() => fitCrumbs());
+  },
+);
 
 function enterEdit() {
   if (!props.switchable || props.disabled) return;
