@@ -366,9 +366,8 @@
               </div>
             </div>
 
-            <!-- 右侧：请求格式 + 进入指示 -->
-            <div class="shrink-0 flex items-center gap-2">
-              <span class="badge badge-ghost badge-xs font-mono">{{ provider.requestFormat }}</span>
+            <!-- 右侧：进入指示 -->
+            <div class="shrink-0 flex items-center">
               <AppIcon name="chevron-right" class="size-3 shrink-0 text-base-content/45 transition-all group-hover:translate-x-0.5" />
             </div>
           </div>
