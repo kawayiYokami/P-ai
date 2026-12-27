@@ -1,12 +1,12 @@
 <template>
   <aside class="h-chat-nav conversation-time-container flex h-full w-full shrink-0 flex-col">
     <div class="flex items-center gap-1 px-2 pb-0 pt-0">
-      <div class="tabs tabs-border min-w-0 flex-1">
+      <div class="tabs tabs-border sidebar-tabs min-w-0 flex-1">
         <button
           v-for="option in conversationTabOptions"
           :key="option.value"
           type="button"
-          class="tab flex-1"
+          class="tab px-2.5"
           :class="activeConversationTab === option.value ? 'tab-active' : ''"
           :aria-selected="activeConversationTab === option.value"
           @click="activeConversationTab = option.value"
@@ -20,7 +20,7 @@
       v-if="activeConversationTab === 'local'"
       type="button"
       data-pai-theme-create
-      class="btn btn-ghost btn-md mx-1 mb-1 mt-1.5 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 text-left font-normal text-base-content/80 hover:text-base-content"
+      class="btn btn-ghost btn-md mx-2 mb-1 mt-1.5 w-[calc(100%-1rem)] shrink-0 justify-start gap-2 px-2.5 text-left font-normal text-base-content/80 hover:text-base-content"
       :title="t('chat.newConversation')"
       @click="createConversationFromSidebar"
     >
@@ -31,7 +31,7 @@
       v-if="activeConversationTab === 'local'"
       type="button"
       data-pai-theme-create
-      class="btn btn-ghost btn-md mx-1 mb-1 w-[calc(100%-0.5rem)] shrink-0 justify-start gap-2 text-left font-normal text-base-content/80 hover:text-base-content"
+      class="btn btn-ghost btn-md mx-2 mb-1 w-[calc(100%-1rem)] shrink-0 justify-start gap-2 px-2.5 text-left font-normal text-base-content/80 hover:text-base-content"
       :title="t('chat.conversationSearchPanel.openTitle')"
       @click="emit('openConversationSearch')"
     >
@@ -452,7 +452,7 @@
       <div class="flex items-center justify-between gap-2">
         <button
           type="button"
-          class="btn btn-ghost btn-md gap-1.5 font-normal text-base-content/80 hover:text-base-content"
+          class="btn btn-ghost btn-md gap-2 px-2.5 font-normal text-base-content/80 hover:text-base-content"
           :title="t('common.settings')"
           data-onboarding-anchor="settings-entry"
           @click="emit('openSettings')"
@@ -1804,6 +1804,24 @@ function formatConversationTime(value?: string): string {
 </script>
 
 <style scoped>
+.sidebar-tabs > .tab {
+  --tab-p: 0.625rem;
+}
+
+.sidebar-tabs > .tab::before {
+  width: 24px;
+  height: 2px;
+  left: 50%;
+  bottom: 2px;
+  transform: translateX(-50%);
+  border-top: 0;
+  border-radius: 999px;
+}
+
+.sidebar-tabs > .tab.tab-active::before {
+  border-top: 0;
+}
+
 .conversation-section-heading :deep(.conversation-heading-action) {
   opacity: 0;
   pointer-events: none;
