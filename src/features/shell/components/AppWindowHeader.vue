@@ -224,7 +224,7 @@
       @dblclick.stop
       data-tauri-drag-region
     >
-      <div class="pointer-events-none flex items-center px-2">
+      <div v-if="titleText" class="pointer-events-none flex items-center px-2">
         <span class="font-semibold text-sm">{{ titleText }}</span>
       </div>
     </div>

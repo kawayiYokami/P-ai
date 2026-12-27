@@ -1,18 +1,14 @@
 <template>
   <div class="h-full min-h-0 overflow-hidden">
   <div class="config-shell flex h-full min-h-0 overflow-hidden">
-    <!-- 侧栏直接通到窗口上沿（覆盖式标题栏不占高度）。侧栏空白处兼作窗口拖动区，
-         避免没有面包屑的页面（如欢迎页）找不到可拖的地方。 -->
+    <!-- 侧栏位于窗口标题栏下方，不再覆盖标题栏。 -->
     <aside
-      class="hidden md:flex relative h-full min-h-0 w-44 shrink-0 flex-col px-2"
-      data-tauri-drag-region
+      class="hidden md:flex relative h-full min-h-0 w-60 shrink-0 flex-col px-2"
     >
-      <!-- 搜索框放在侧边栏顶部：标题栏中间只留「设置」，这里负责搜索并跳转。
-           macOS 系统交通灯占住顶部标题栏行，搜索框放到交通灯下方，不再横向挤在同一行。 -->
+      <!-- 搜索框放在侧边栏顶部，标题栏已由上方独立占位。 -->
       <div
         ref="configSearchRootRef"
-        class="relative shrink-0 px-1 pb-1.5"
-        :class="macWindowChrome ? 'pt-10' : 'pt-2'"
+        class="relative shrink-0 px-1 pb-1.5 pt-2"
       >
         <label class="input input-sm flex h-8 w-full items-center gap-2 rounded-field border-none bg-base-200">
           <AppIcon name="search" class="size-4 shrink-0 text-base-content/45" />
@@ -46,7 +42,7 @@
         </div>
       </div>
       <OverlayScrollArea class="min-h-0 flex-1" scroller-class="pr-1 h-full">
-        <ul class="menu w-full gap-0.5 p-0 pt-2 pb-6 [&>li>a]:w-full">
+        <ul class="menu w-full gap-0.5 px-2 pt-2 pb-6 [&>li>a]:w-full">
           <template v-for="(group, groupIndex) in CONFIG_NAV_GROUPS" :key="group.id">
             <li class="menu-title px-1 pb-0.5" :class="groupIndex > 0 ? 'pt-2.5' : 'pt-1'">
               <div
@@ -92,10 +88,10 @@
     <Transition name="pai-config-drawer">
       <aside
         v-if="configDrawerOpen"
-        class="fixed inset-y-0 left-0 z-40 flex h-full w-44 flex-col bg-base-200 px-2 shadow-xl md:hidden"
+        class="fixed inset-y-0 left-0 z-40 flex h-full w-60 flex-col bg-base-200 px-2 shadow-xl md:hidden"
       >
         <OverlayScrollArea class="min-h-0 flex-1" scroller-class="pr-1 h-full">
-          <ul class="menu w-full gap-0.5 p-0 pt-2 pb-6 [&>li>a]:w-full">
+          <ul class="menu w-full gap-0.5 px-2 pt-2 pb-6 [&>li>a]:w-full">
             <template v-for="(group, groupIndex) in CONFIG_NAV_GROUPS" :key="group.id">
               <li class="menu-title px-1 pb-0.5" :class="groupIndex > 0 ? 'pt-2.5' : 'pt-1'">
                 <div
@@ -132,7 +128,7 @@
       </aside>
     </Transition>
 
-    <div class="pai-config-pane flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-base-200">
+    <div class="pai-config-pane flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div class="flex shrink-0 items-center gap-2 border-b border-base-300 bg-base-100/80 px-3 py-2 md:hidden">
         <button
           class="btn btn-square btn-ghost btn-md"
@@ -146,13 +142,6 @@
       </div>
 
       <div class="flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden">
-      <!-- 标题栏行：高度与右上角窗口按钮组一致（h-10），面包屑装在这个容器里垂直居中，
-           不会被自身的外边距顶偏。子页通过上下文补层级，子页不补（甚至不用
-           SettingsPageShell）就用当前一级 tab 名兜底，所以这一行永远在。
-           它在左侧、按钮在右侧，不会互相遮挡；空白处兼作窗口拖动区。 -->
-      <div class="flex h-10 shrink-0 items-center pr-32 pl-4" data-tauri-drag-region>
-        <SettingsBreadcrumb :items="settingsBreadcrumbItems" />
-      </div>
       <Transition name="pai-config-content" mode="out-in">
         <div :key="props.simpleSetupMode ? 'simple-setup' : props.configTab" class="flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden">
       <SimpleSetupPanel
@@ -459,10 +448,6 @@ import AppIcon from "../../shared/components/AppIcon.vue";
 import type { AppIconName } from "../../shared/icons/icon-map";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import { useUnsavedChangesGuard } from "../composables/use-unsaved-changes-guard";
-import { usesMacWindowChrome } from "../../shared/host-platform";
-import SettingsBreadcrumb from "../components/SettingsBreadcrumb.vue";
-import type { SettingsBreadcrumbItem } from "../components/settings-breadcrumb-types";
-import { provideSettingsBreadcrumb } from "../composables/use-settings-breadcrumb";
 import type { ConfigTab } from "../types/config-tab";
 
 type AvatarTarget = { agentId: string };
@@ -540,8 +525,6 @@ const CONFIG_NAV_ITEMS: ConfigNavItem[] = CONFIG_NAV_GROUPS.flatMap((group) => g
 
 // ==================== 侧边栏搜索 ====================
 
-// macOS 使用系统交通灯（覆盖式标题栏），顶部标题栏行留给交通灯，搜索框放到它下面。
-const macWindowChrome = usesMacWindowChrome();
 const configSearchRootRef = ref<HTMLElement | null>(null);
 const configSearchOpen = ref(false);
 
@@ -712,23 +695,6 @@ const activeConfigTabTitle = computed(() => {
   if (!item) return "";
   return item.labelKey ? t(item.labelKey) : (item.label || "");
 });
-
-// 面包屑那一层由本组件统一渲染，子页只往上补层级；子页不补就用一级 tab 名兜底，
-// 所以任何设置页都有面包屑，不会出现「顶部空一行」或「内容顶到窗口上沿」。
-const settingsBreadcrumbContext = provideSettingsBreadcrumb();
-const settingsBreadcrumbItems = computed<SettingsBreadcrumbItem[]>(() => {
-  // 简单设置挂在导航栏右侧的内容区里，和其他设置页共用同一条标题栏；
-  // 它不是导航项，标题必须由这里给，否则会沿用上一次选中的 tab 名。
-  if (props.simpleSetupMode) return [{ label: t("config.welcome.simpleSetupTitle") }];
-  const own = settingsBreadcrumbContext.items.value;
-  if (own.length > 0) return own;
-  const fallback = activeConfigTabTitle.value;
-  return fallback ? [{ label: fallback }] : [];
-});
-watch(
-  () => props.configTab,
-  () => settingsBreadcrumbContext.reset(),
-);
 
 function isConfigNavItemLocked(tab: ConfigTab): boolean {
   return memorySyncLocked.value && tab !== "memory";

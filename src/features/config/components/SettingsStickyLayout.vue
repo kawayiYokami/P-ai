@@ -1,10 +1,10 @@
 <template>
   <div class="relative flex h-full min-h-0 flex-col">
-    <div v-if="$slots.header" class="shrink-0 border-b border-base-300">
+    <div v-if="$slots.header" class="shrink-0">
       <!-- 行高固定 56px：这一行放的是 tab 条或搜索框，两者的高度与上下留白必须一致，
            不能让"有没有 tab"改变整行高度（之前 pb 随 tabs 数量变，56px 与 40px 两种行高）。 -->
       <!-- 宽度只由 contentClass 决定：这里再写 `w-full` 会和定宽类打架，谁生效看样式生成顺序。 -->
-      <div class="flex h-14 items-center px-4" :class="[contentClass, headerClass]">
+      <div class="flex h-14 items-center px-5 sm:px-6" :class="[contentClass, headerClass]">
         <slot name="header" />
       </div>
     </div>
@@ -17,7 +17,7 @@
 
     <div v-else class="relative min-h-0 flex-1 overflow-hidden" @mouseenter="scrollbarRef?.reveal()" @mouseleave="scrollbarRef?.hide()">
       <div ref="scrollerRef" class="pai-floating-scroll-target scrollbar-gutter-stable min-h-0 h-full overflow-y-auto overflow-x-hidden pb-24">
-        <div class="p-4" :class="contentClass">
+        <div class="px-5 pt-6 pb-12 sm:px-6" :class="contentClass">
           <slot />
         </div>
       </div>
@@ -36,8 +36,8 @@ const props = withDefaults(defineProps<{
   headerClass?: string;
   noScroll?: boolean;
 }>(), {
-  // 内容区限一个上限宽度，超宽屏时居中，不让一行拉成超长行。
-  contentClass: "mx-auto w-full max-w-[80rem]",
+  // 内容区限一个上限宽度，超出上限时靠左排，不居中。
+  contentClass: "w-full max-w-[80rem]",
   headerClass: "",
   noScroll: false,
 });

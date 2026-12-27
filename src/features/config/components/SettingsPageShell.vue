@@ -2,9 +2,9 @@
   <SettingsStickyLayout :data-space="area" :data-depth="backItem ? 2 : 1" class="h-space" :no-scroll="noScroll" :content-class="contentClass" :header-class="resolvedHeaderClass">
     <template #header>
       <!-- w-full 必须有：这一行在 SettingsStickyLayout 里是 flex 子项，默认宽度只按内容撑，
-           不写满就撑不到 1280，三列全挤在左边。 -->
-      <div class="pai-theme-page-head grid w-full grid-cols-[1fr_auto_1fr] items-center gap-3">
-        <div class="flex min-w-0 items-center">
+           不写满就撑不到内容上限宽度，左列和右侧操作会挤在左边。 -->
+      <div class="pai-theme-page-head flex w-full min-w-0 items-center gap-3">
+        <div v-if="backItem || $slots.left" class="flex min-w-0 shrink-0 items-center">
           <!-- 左列：返回按钮（iOS 风格，主题色，带上一级名字）；无标签页的页面额外用左侧插槽 -->
           <button
             v-if="backItem"
@@ -18,17 +18,16 @@
           </button>
           <slot v-if="!tabs.length" name="left" />
         </div>
-        <!-- 中列：标签页居中 -->
-        <div class="flex min-w-0 items-center justify-center">
+        <!-- 标签页紧跟左侧，不再放在居中的中列 -->
+        <div v-if="tabs.length && !hideTabs" class="flex min-w-0 flex-1 items-center justify-start">
           <UnderlineTabs
-            v-if="tabs.length"
             :tabs="tabs"
             :active-key="activeTab"
             @update:active-key="selectTab"
           />
         </div>
-        <!-- 右列：操作按钮贴右 -->
-        <div class="flex min-w-0 items-center justify-end gap-2">
+        <!-- 右侧操作按钮贴右；没有标签页时由 ml-auto 撑开 -->
+        <div class="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2">
           <slot name="actions" />
         </div>
       </div>
@@ -58,10 +57,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { computed, ref, watch } from "vue";
 import SettingsStickyLayout from "./SettingsStickyLayout.vue";
 import type { SettingsBreadcrumbItem } from "./settings-breadcrumb-types";
-import { useSettingsBreadcrumbContext } from "../composables/use-settings-breadcrumb";
 import UnderlineTabs from "../../shared/components/UnderlineTabs.vue";
 import type { UnderlineTabItem } from "../../shared/components/underline-tabs-types";
 import AppIcon from "../../shared/components/AppIcon.vue";
@@ -74,6 +72,8 @@ const props = withDefaults(defineProps<{
   tabs?: UnderlineTabItem[];
   /** 当前标签页 key，配合 tabs 使用 */
   tab?: string;
+  /** 隐藏标签条但保留标签舞台结构，避免详情页隐藏/恢复标签时整页插槽被卸载重挂（导致内容切换动画丢失） */
+  hideTabs?: boolean;
   /**
    * 传给 SettingsStickyLayout 的头部内层类。
    *
@@ -89,6 +89,7 @@ const props = withDefaults(defineProps<{
   breadcrumb: () => [],
   tabs: () => [],
   tab: "",
+  hideTabs: false,
   headerClass: undefined,
   contentClass: undefined,
   noScroll: false,
@@ -109,14 +110,6 @@ const backItem = computed(() => {
   return null;
 });
 
-// 面包屑由设置页外壳统一渲染（那一层永远在）：这里只把本级层级上报过去。
-const breadcrumbContext = useSettingsBreadcrumbContext();
-watch(
-  () => props.breadcrumb,
-  (items) => breadcrumbContext?.set(items ?? []),
-  { immediate: true, deep: true },
-);
-onBeforeUnmount(() => breadcrumbContext?.reset());
 const panelKey = computed(() => (props.tabs.length > 0 ? props.tab : ""));
 
 /**

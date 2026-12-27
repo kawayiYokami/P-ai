@@ -1,11 +1,10 @@
 <template>
-  <div class="window-shell text-sm pai-frost">
+  <div class="window-shell text-sm bg-base-200">
     <div v-if="!hideWindowHeader" class="contents">
       <AppWindowHeader
-        overlay
         view-mode="config"
         :current-theme="currentTheme"
-        :title-text="t('window.settingsTitle')"
+        :title-text="''"
         :trimming="false"
         :chatting="false"
         :current-persona-name="String(selectedPersonaEditor?.name || '').trim() || t('archives.roleAssistant')"

@@ -1,22 +1,19 @@
 <template>
   <div
-    ref="rootRef"
     role="tablist"
-    class="relative flex min-w-0 items-center"
-    :class="[bordered ? 'border-b border-base-content/10' : '', size === 'sm' ? 'gap-1.5' : '']"
+    class="flex min-w-0 flex-wrap items-center gap-1"
   >
     <button
-      v-for="(tab, index) in tabs"
+      v-for="tab in tabs"
       :key="tab.key"
-      :ref="(el) => setTabRef(el, index)"
       type="button"
       role="tab"
-      class="tab min-w-0 gap-1.5"
+      class="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-field font-medium transition-colors duration-150"
       :class="[
-        size === 'sm' ? 'h-7 whitespace-nowrap px-1 text-xs' : 'h-14 px-3 text-base',
+        size === 'sm' ? 'h-7 px-2 text-xs' : 'h-8 px-3 text-sm',
         tab.key === activeKey
-          ? ['font-semibold', tab.accentClass || 'text-base-content']
-          : 'text-base-content/60 hover:text-base-content',
+          ? ['bg-base-100 font-semibold text-base-content shadow-xs', tab.accentClass || '']
+          : 'text-base-content/60 hover:bg-base-100/60 hover:text-base-content',
         tab.disabled ? 'pointer-events-none opacity-45' : '',
       ]"
       :aria-selected="tab.key === activeKey"
@@ -32,27 +29,18 @@
         {{ tab.badge }}
       </span>
     </button>
-
-    <span
-      v-if="indicatorReady"
-      class="pai-tab-indicator pointer-events-none absolute bottom-0 h-0.5 rounded-full"
-      :class="activeIndicatorClass"
-      :style="indicatorStyle"
-      aria-hidden="true"
-    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import type { UnderlineTabItem } from "./underline-tabs-types";
 
 const props = withDefaults(defineProps<{
   tabs: UnderlineTabItem[];
   activeKey: string;
-  /** 尺寸：md=40px 高度常规字号，sm=28px 小字号 */
+  /** 尺寸：md=32px 常规字号，sm=28px 小字号 */
   size?: "md" | "sm";
-  /** 是否在底部画一条基线 */
+  /** 兼容旧调用方保留，当前胶囊标签不再画底部基线 */
   bordered?: boolean;
 }>(), {
   activeKey: "",
@@ -64,59 +52,8 @@ const emit = defineEmits<{
   (e: "update:activeKey", key: string): void;
 }>();
 
-const rootRef = ref<HTMLElement | null>(null);
-const tabRefs = ref<Array<HTMLElement | null>>([]);
-const indicatorReady = ref(false);
-const indicatorStyle = ref<Record<string, string>>({ width: "0px", transform: "translateX(0px)" });
-let resizeObserver: ResizeObserver | null = null;
-
-const activeIndex = computed(() => props.tabs.findIndex((tab) => tab.key === props.activeKey));
-
-/** 下划线颜色跟随当前选中项；没给就退回前景色 */
-const activeIndicatorClass = computed(() => {
-  const active = props.tabs.find((tab) => tab.key === props.activeKey);
-  return active?.indicatorClass || "bg-base-content";
-});
-
-// 测量选中项的位置与宽度，驱动下划线指示条滑动；等宽与不等宽两种排版都适用
-function updateIndicator() {
-  const el = activeIndex.value >= 0 ? tabRefs.value[activeIndex.value] : null;
-  if (!el || el.offsetWidth === 0) {
-    if (!el) indicatorReady.value = false;
-    return;
-  }
-  indicatorStyle.value = {
-    width: `${el.offsetWidth}px`,
-    transform: `translateX(${el.offsetLeft}px)`,
-  };
-  indicatorReady.value = true;
-}
-
-function setTabRef(el: unknown, index: number) {
-  tabRefs.value[index] = (el as HTMLElement) || null;
-}
-
 function selectTab(tab: UnderlineTabItem) {
   if (tab.disabled || tab.key === props.activeKey) return;
   emit("update:activeKey", tab.key);
 }
-
-onMounted(() => {
-  updateIndicator();
-  if (rootRef.value && typeof ResizeObserver !== "undefined") {
-    resizeObserver = new ResizeObserver(() => updateIndicator());
-    resizeObserver.observe(rootRef.value);
-  }
-});
-
-onBeforeUnmount(() => {
-  resizeObserver?.disconnect();
-  resizeObserver = null;
-});
-
-watch(
-  () => [props.tabs, props.activeKey],
-  () => updateIndicator(),
-  { deep: true, flush: "post" },
-);
 </script>
