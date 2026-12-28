@@ -1,7 +1,12 @@
 {
-  "generatedAt": "2026-12-27T01:08:40.756Z",
-  "latestVersion": "v1.1.12",
+  "generatedAt": "2026-12-28T08:16:57.951Z",
+  "latestVersion": "v1.1.13",
   "releases": [
+    {
+      "version": "v1.1.13",
+      "path": "docs/changelog/releases/v1.1.13.md",
+      "summary": "设置界面统一改用分组卡片与胶囊标签，标题靠左、操作贴右，各页布局更整齐。"
+    },
     {
       "version": "v1.1.12",
       "path": "docs/changelog/releases/v1.1.12.md",
