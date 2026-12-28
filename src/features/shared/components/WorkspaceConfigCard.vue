@@ -51,22 +51,22 @@
       >
       <PaiDropdown v-model="mainDropdownOpen" :disabled="busy || creatingProject" :teleport="dropdownTeleport" :teleport-to="dropdownTeleportTo" :match-trigger-width="false" root-class="flex h-full min-w-0 shrink-0 items-center max-[640px]:h-auto max-[640px]:w-full" panel-class="flex w-64 max-h-[calc(100dvh-2rem)] flex-col">
         <template #trigger="{ toggle, open }">
-          <div class="flex h-full min-w-0 flex-1 items-center gap-1 rounded-lg px-2 transition-colors hover:bg-base-content/6 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1">
-            <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
+          <div class="flex h-full min-w-0 flex-1 items-center gap-0.5 rounded-lg pl-0.5 pr-1 transition-colors hover:bg-base-content/6 max-[640px]:h-auto max-[640px]:w-full max-[640px]:py-1">
             <button
               type="button"
-              class="min-w-0 flex-1 cursor-pointer text-left text-xs font-medium text-base-content outline-none"
+              class="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-md px-1.5 text-left text-xs font-medium text-base-content outline-none"
               :disabled="busy || creatingProject"
               @click="toggle"
             >
+              <AppIcon name="folder-open" class="h-4 w-4 shrink-0 text-base-content/45" />
               <span class="block max-w-[14rem] truncate max-[640px]:max-w-none" :class="(displayMainName || isAssistantSpaceSelected) ? '' : 'text-base-content/45'">
                 {{ isAssistantSpaceSelected ? t("chat.workspacePickerNoProject") : (displayMainName || t("chat.draftWorkspacePlaceholder")) }}
               </span>
+              <AppIcon name="chevron-down"
+                class="pointer-events-none h-3 w-3 shrink-0 text-base-content/45 transition-transform"
+                :class="open ? 'rotate-180' : ''"
+              />
             </button>
-            <AppIcon name="chevron-down"
-              class="pointer-events-none h-3 w-3 shrink-0 text-base-content/45 transition-transform"
-              :class="open ? 'rotate-180' : ''"
-            />
             <PaiDirectoryPicker
               v-if="localFileSystemAvailable"
               class="shrink-0"

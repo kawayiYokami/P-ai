@@ -255,22 +255,22 @@
 
           <RemoteImPageTemplate :error-text="contactsError" :empty-text="contactListEmptyText">
             <div class="space-y-3">
-            <ConfigGroup
+            <div
               v-for="section in contactListSections"
               :key="section.key"
               :data-contact-group-key="section.key"
-              overflow-visible
+              class="rounded-lg border border-base-content/12 bg-base-100 shadow-xs"
             >
-              <template #title>
-                <!-- 右键菜单只挂分组头这一块：组内联系人行照常冒泡，不被劫持。
-                     点分组名直接进就地重命名（「未分组」不是真分组，点不动）。 -->
-                <div
-                  class="flex min-w-0 flex-1 items-center gap-2"
-                  @contextmenu="handleContactGroupHeaderContextmenu"
-                >
+              <!-- 右键菜单只挂分组头这一块：组内联系人行照常冒泡，不被劫持。
+                   点分组名直接进就地重命名（「未分组」不是真分组，点不动）。 -->
+              <div
+                class="flex items-center justify-between gap-3 border-b border-base-content/10 px-4 py-3"
+                @contextmenu="handleContactGroupHeaderContextmenu"
+              >
+                <div class="flex min-w-0 flex-1 items-center gap-2">
                   <button
                     type="button"
-                    class="min-w-0 truncate text-left text-sm font-semibold transition-colors"
+                    class="min-w-0 truncate text-left text-sm font-semibold tracking-tight transition-colors"
                     :class="section.group ? 'hover:text-primary' : 'cursor-default'"
                     :disabled="!section.group || contactGroupBusy"
                     :title="section.group ? t('config.remoteIm.contactGroupRenameTitle') : ''"
@@ -278,231 +278,220 @@
                   >
                     {{ section.name }}
                   </button>
-                  <span class="badge badge-sm badge-ghost">{{ section.items.length }}</span>
+                  <span class="inline-flex h-5 items-center rounded-full bg-base-content/8 px-2 text-[11px] font-medium tabular-nums text-base-content/65">
+                    {{ section.items.length }}
+                  </span>
                 </div>
-              </template>
-              <template #actions>
-                <template v-if="isContactGroupRenaming(section)">
-                  <input
-                    :ref="focusContactGroupRenameInput"
-                    v-model="contactGroupNameDraft"
-                    type="text"
-                    class="input input-bordered input-xs h-7 min-w-0 w-32"
-                    :placeholder="t('config.remoteIm.contactGroupNamePlaceholder')"
-                    :disabled="contactGroupBusy"
-                    @keydown.enter.prevent="submitContactGroupEdit"
-                    @keydown.esc.prevent="cancelContactGroupEdit"
-                  />
+                <div class="flex shrink-0 items-center gap-2">
+                  <template v-if="isContactGroupRenaming(section)">
+                    <input
+                      :ref="focusContactGroupRenameInput"
+                      v-model="contactGroupNameDraft"
+                      type="text"
+                      class="input input-bordered input-xs h-7 min-w-0 w-32 rounded-md"
+                      :placeholder="t('config.remoteIm.contactGroupNamePlaceholder')"
+                      :disabled="contactGroupBusy"
+                      @keydown.enter.prevent="submitContactGroupEdit"
+                      @keydown.esc.prevent="cancelContactGroupEdit"
+                    />
+                    <button
+                      type="button"
+                      class="inline-flex h-7 items-center justify-center rounded-md bg-base-content px-2 text-xs text-base-100 disabled:opacity-40"
+                      :disabled="contactGroupBusy"
+                      @click="submitContactGroupEdit"
+                    >
+                      <span v-if="contactGroupBusy" class="loading loading-spinner loading-xs"></span>
+                      <AppIcon name="check" v-else class="size-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      class="inline-flex h-7 items-center justify-center rounded-md border border-base-content/15 bg-base-100 px-2 text-xs text-base-content/70 hover:bg-base-200"
+                      :disabled="contactGroupBusy"
+                      @click="cancelContactGroupEdit"
+                    >
+                      <AppIcon name="close" class="size-3.5" />
+                    </button>
+                  </template>
                   <button
                     type="button"
-                    class="btn btn-primary btn-xs h-7 min-h-0 px-2"
-                    :disabled="contactGroupBusy"
-                    @click="submitContactGroupEdit"
+                    class="inline-flex h-7 items-center gap-1.5 rounded-md border border-base-content/15 bg-base-100 px-2.5 text-xs font-medium text-base-content shadow-xs transition-colors hover:bg-base-200/70"
+                    :title="t('config.remoteIm.batchSettingsTitle')"
+                    @click="openBatchSettingsWizard(section.key)"
                   >
-                    <span v-if="contactGroupBusy" class="loading loading-spinner loading-xs"></span>
-                    <AppIcon name="check" v-else class="size-4" />
+                    <AppIcon name="list-checks" class="h-3.5 w-3.5" />
+                    <span>{{ t("config.remoteIm.batchSettings") }}</span>
                   </button>
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs h-7 min-h-0 px-2"
-                    :disabled="contactGroupBusy"
-                    @click="cancelContactGroupEdit"
-                  >
-                    <AppIcon name="close" class="size-4" />
-                  </button>
-                </template>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs gap-1 px-2"
-                  :title="t('config.remoteIm.batchSettingsTitle')"
-                  @click="openBatchSettingsWizard(section.key)"
-                >
-                  <AppIcon name="list-checks" class="size-4" />
-                  <span>{{ t("config.remoteIm.batchSettings") }}</span>
-                </button>
-              </template>
+                </div>
+              </div>
 
-              <!-- 卡内容区自带 px-3；这里再给一圈 py，行内 px-2，避免行贴着卡片边 -->
               <!-- 空分组：给一行提示 + 就地删除入口，不用绕右键菜单 -->
               <div
                 v-if="section.group && section.items.length === 0"
-                class="flex items-center justify-between gap-2 px-2 py-2 text-xs text-base-content/60"
+                class="flex items-center justify-between gap-2 px-4 py-3 text-xs text-base-content/60"
               >
                 <span>{{ t("config.remoteIm.contactGroupEmpty") }}</span>
                 <button
                   type="button"
-                  class="btn btn-ghost btn-xs gap-1 px-2 text-error hover:bg-error/10"
+                  class="inline-flex h-7 items-center gap-1 rounded-md px-2 text-xs font-medium text-error hover:bg-error/10 disabled:opacity-40"
                   :disabled="contactGroupBusy"
                   @click="deleteContactGroup(section.group)"
                 >
-                  <AppIcon name="trash" class="size-4" />
+                  <AppIcon name="trash" class="size-3.5" />
                   <span>{{ t("config.remoteIm.contactGroupDeleteTitle") }}</span>
                 </button>
               </div>
 
-              <div v-if="section.items.length > 0" class="space-y-0.5 py-1.5">
-                <!-- 联系人条目是列表行：行本身不可点（只有右侧按钮和设置箭头能点），
-                     所以不给 hover 反馈，免得暗示整行可点；只保留「已展开」的状态底色。
-                     分组本身已经是一张 ConfigGroup，条目再套一层就是卡片套卡片。 -->
+              <div v-if="section.items.length > 0" class="divide-y divide-base-content/10">
                 <div
                   v-for="item in section.items"
                   :key="item.id"
-                  class="rounded-lg px-2.5 py-2 transition-colors"
-                  :class="isContactExpanded(item.id) ? 'bg-base-200/40' : ''"
+                  class="transition-colors"
                 >
-                  <div class="flex items-start gap-3">
+                  <div
+                    class="flex cursor-pointer items-center gap-3 px-4 py-3 transition-colors hover:bg-base-content/3"
+                    :class="isContactExpanded(item.id) ? 'bg-base-content/3' : ''"
+                    @click="requestToggleContactSettings(item.id)"
+                  >
                   <div class="avatar placeholder shrink-0">
-                    <div class="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border border-base-300 bg-base-200 text-xs font-semibold leading-none text-base-content/70">
+                    <div class="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full border border-base-content/12 bg-base-200 text-xs font-semibold leading-none text-base-content/70">
                       <img v-if="contactAvatarUrl(item)" :src="contactAvatarUrl(item)" :alt="contactSafeDisplayName(item)" class="block h-full w-full object-cover" />
-                      <AppIcon name="users" v-else-if="item.remoteContactType === 'group'" class="h-4 w-4 text-secondary" />
-                      <AppIcon name="user" v-else class="h-4 w-4 text-primary" />
+                      <AppIcon name="users" v-else-if="item.remoteContactType === 'group'" class="h-4 w-4 text-base-content/60" />
+                      <AppIcon name="message-square" v-else class="h-4 w-4 text-base-content/60" />
                     </div>
                   </div>
                   <div class="min-w-0 flex-1">
                     <div class="flex items-center justify-between gap-2">
-                      <div class="min-w-0 flex-1">
-                        <span class="block truncate text-sm font-semibold">
-                          <span v-if="item.remoteContactType !== 'group'" class="font-normal opacity-60 text-xs">[{{ contactAgentLabel(item) }}]{{ " " }}</span>
+                      <div class="flex min-w-0 flex-1 items-center gap-2">
+                        <span class="truncate text-sm font-medium tracking-tight text-base-content">
+                          <span v-if="item.remoteContactType !== 'group'" class="text-xs font-normal text-base-content/50">[{{ contactAgentLabel(item) }}]{{ " " }}</span>
                           {{ contactSafeDisplayName(item) }}
-                          <span class="text-xs font-normal opacity-50">（{{ contactSecondaryText(item) }}）</span>
+                        </span>
+                        <span class="shrink-0 text-xs font-normal tabular-nums text-base-content/45">{{ contactSecondaryText(item) }}</span>
+                        <span class="inline-flex h-4.5 shrink-0 items-center rounded bg-base-content/8 px-1.5 text-[10.5px] font-medium text-base-content/80">
+                          {{ item.remoteContactType === "group" ? t("config.remoteIm.group") : t("config.remoteIm.private") }}
                         </span>
                       </div>
-                      <div class="flex shrink-0 items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          class="toggle toggle-sm"
-                          :class="contactCommunicationToggleClass(item)"
-                          :checked="contactCommunicationToggleEnabled(item)"
-                          :title="`${t('config.remoteIm.allowReceive')} / ${t('config.remoteIm.allowSend')}`"
-                          @click.stop
-                          @change="toggleContactCommunication(item, ($event.target as HTMLInputElement).checked)"
-                        />
+                      <div class="flex shrink-0 items-center gap-1" @click.stop>
                         <button
-                          class="btn btn-ghost btn-circle h-8 w-8 min-h-[2rem]"
+                          type="button"
+                          role="switch"
+                          :aria-checked="contactCommunicationToggleEnabled(item)"
+                          class="relative mr-1 inline-flex h-[19px] w-[34px] shrink-0 cursor-pointer items-center rounded-full transition-colors"
+                          :class="contactCommunicationToggleEnabled(item) ? 'bg-base-content' : 'bg-base-content/25'"
+                          :title="`${t('config.remoteIm.allowReceive')} / ${t('config.remoteIm.allowSend')}`"
+                          @click.stop="toggleContactCommunication(item, !contactCommunicationToggleEnabled(item))"
+                        >
+                          <span
+                            class="pointer-events-none block h-[15px] w-[15px] rounded-full bg-base-100 shadow-xs transition-transform"
+                            :class="contactCommunicationToggleEnabled(item) ? 'translate-x-[17px]' : 'translate-x-[2px]'"
+                          />
+                        </button>
+                        <button
+                          class="flex h-7 w-7 items-center justify-center rounded-md text-base-content/55 transition-colors hover:bg-base-content/8 hover:text-base-content"
                           :title="t('config.remoteIm.viewLogs')"
                           @click.stop="openContactLogsModal(item.id)"
                         >
-                          <AppIcon name="scroll-text" class="h-4 w-4" />
+                          <AppIcon name="scroll-text" class="h-3.5 w-3.5" />
                         </button>
                         <button
-                          class="btn btn-ghost btn-circle h-8 w-8 min-h-[2rem]"
-                          :title="t('config.remoteIm.contactSettingsTitle', { name: contactSafeDisplayName(item) })"
-                          @click.stop="requestToggleContactSettings(item.id)"
-                        >
-                          <AppIcon name="chevron-down" v-if="isContactExpanded(item.id)" class="h-4 w-4" />
-                          <AppIcon name="chevron-right" v-else class="h-4 w-4" />
-                        </button>
-                        <button
-                          class="btn btn-ghost btn-circle h-8 w-8 min-h-[2rem]"
+                          class="flex h-7 w-7 items-center justify-center rounded-md text-base-content/55 transition-colors hover:bg-base-content/8 hover:text-base-content disabled:opacity-40"
                           :title="t('common.copy')"
                           :disabled="isContactOperationBusy(item.id)"
                           @click.stop="copyContactSettings(item)"
                         >
-                          <AppIcon name="copy" class="h-4 w-4" />
+                          <AppIcon name="copy" class="h-3.5 w-3.5" />
                         </button>
                         <button
-                          class="btn btn-ghost btn-circle h-8 w-8 min-h-[2rem]"
+                          class="flex h-7 w-7 items-center justify-center rounded-md text-base-content/55 transition-colors hover:bg-base-content/8 hover:text-base-content disabled:opacity-40"
                           :title="t('common.paste')"
                           :disabled="isContactOperationBusy(item.id) || !contactSettingsClipboard"
                           @click.stop="pasteContactSettings(item)"
                         >
-                          <AppIcon name="clipboard-paste" class="h-4 w-4" />
+                          <AppIcon name="clipboard-paste" class="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          class="flex h-7 w-7 items-center justify-center rounded-md text-base-content/55 transition-colors hover:bg-base-content/8 hover:text-base-content"
+                          :title="t('config.remoteIm.contactSettingsTitle', { name: contactSafeDisplayName(item) })"
+                          @click.stop="requestToggleContactSettings(item.id)"
+                        >
+                          <AppIcon name="chevron-down" class="h-4 w-4 transition-transform duration-150" :class="isContactExpanded(item.id) ? 'rotate-180' : ''" />
                         </button>
                       </div>
                     </div>
-                    <div class="mt-2 flex flex-wrap items-center gap-2">
-                    <div class="flex flex-wrap gap-1.5 overflow-visible whitespace-nowrap text-xs">
-                      <span class="badge badge-sm shrink-0" :class="item.remoteContactType === 'group' ? 'badge-secondary' : 'badge-primary'">
-                        {{ item.remoteContactType === "group" ? t("config.remoteIm.group") : t("config.remoteIm.private") }}
-                      </span>
-                      <div>
-                        <button
-                          type="button"
-                          class="badge badge-sm shrink-0 gap-1.5 transition-colors"
-                          :class="contactActivationBadgeClass(item)"
-                          :title="contactActivationHintText(item)"
-                          :disabled="isContactOperationBusy(item.id)"
-                          @click.stop="openContactPillMenu($event, item, 'activation')"
-                        >
-                          {{ contactActivationModeLabel(item) }}
-                          <AppIcon name="chevron-up" class="size-4" />
-                        </button>
-                      </div>
+                    <div class="mt-1.5 flex flex-wrap items-center gap-1.5 whitespace-nowrap text-xs" @click.stop>
+                      <button
+                        type="button"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        :title="contactActivationHintText(item)"
+                        :disabled="isContactOperationBusy(item.id)"
+                        @click.stop="openContactPillMenu($event, item, 'activation')"
+                      >
+                        {{ contactActivationModeLabel(item) }}
+                        <AppIcon name="chevron-down" class="h-3 w-3 opacity-60" />
+                      </button>
                       <span
                         v-if="contactKeywordModeMissingKeywords(item)"
-                        class="badge badge-sm badge-warning shrink-0 gap-1.5"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-warning/40 bg-warning/10 px-2 text-[11px] font-medium text-warning"
                         :title="t('config.remoteIm.keywordMissingHint')"
                       >
-                        <AppIcon name="alert-triangle" class="size-4" />
+                        <AppIcon name="alert-triangle" class="h-3 w-3" />
                         {{ t('config.remoteIm.keywordEmpty') }}
                       </span>
-                      <div>
-                        <button
-                          type="button"
-                          class="badge badge-sm shrink-0 gap-1.5 transition-colors"
-                          :class="contactProcessingModeBadgeClass(item)"
-                          :title="processingModeHintText(item)"
-                          :disabled="isContactOperationBusy(item.id)"
-                          @click.stop="openContactPillMenu($event, item, 'processing')"
-                        >
-                          {{ contactProcessingModeLabel(item) }}
-                          <AppIcon name="chevron-up" class="size-4" />
-                        </button>
-                      </div>
-                      <div v-if="!isPrivateContact(item)">
-                        <button
-                          type="button"
-                          class="badge badge-sm shrink-0 gap-1.5"
-                          :class="contactResponseStrategy(item) === 'smart_judge' ? 'badge-accent' : 'badge-ghost'"
-                          :title="contactResponseStrategyHintText(item)"
-                          :disabled="isContactOperationBusy(item.id)"
-                          @click.stop="openContactPillMenu($event, item, 'response')"
-                        >
-                          {{ contactResponseStrategyLabel(item) }}
-                          <AppIcon name="chevron-up" class="size-4" />
-                        </button>
-                      </div>
-                      <div>
-                        <button
-                          type="button"
-                          class="badge badge-sm shrink-0 gap-1.5"
-                          :class="item.allowSendFiles ? 'badge-warning' : 'badge-ghost'"
-                          :title="t('config.remoteIm.allowSendFiles')"
-                          :disabled="isContactOperationBusy(item.id)"
-                          @click.stop="openContactPillMenu($event, item, 'files')"
-                        >
-                          {{ contactSendFilesLabel(item) }}
-                          <AppIcon name="chevron-up" class="size-4" />
-                        </button>
-                      </div>
-                      <div>
-                        <button
-                          type="button"
-                          class="badge badge-sm shrink-0 gap-1.5"
-                          :class="contactGroupIdOf(item) ? 'badge-info' : 'badge-ghost'"
-                          :title="t('config.remoteIm.moveToGroup')"
-                          :disabled="isContactOperationBusy(item.id)"
-                          @click.stop="openContactPillMenu($event, item, 'group')"
-                        >
-                          {{ contactGroupLabelById(contactGroupIdOf(item)) }}
-                          <AppIcon name="chevron-up" class="size-4" />
-                        </button>
-                      </div>
-                    </div>
+                      <button
+                        type="button"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        :title="processingModeHintText(item)"
+                        :disabled="isContactOperationBusy(item.id)"
+                        @click.stop="openContactPillMenu($event, item, 'processing')"
+                      >
+                        {{ contactProcessingModeLabel(item) }}
+                        <AppIcon name="chevron-down" class="h-3 w-3 opacity-60" />
+                      </button>
+                      <button
+                        v-if="!isPrivateContact(item)"
+                        type="button"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        :title="contactResponseStrategyHintText(item)"
+                        :disabled="isContactOperationBusy(item.id)"
+                        @click.stop="openContactPillMenu($event, item, 'response')"
+                      >
+                        {{ contactResponseStrategyLabel(item) }}
+                        <AppIcon name="chevron-down" class="h-3 w-3 opacity-60" />
+                      </button>
+                      <button
+                        type="button"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        :title="t('config.remoteIm.allowSendFiles')"
+                        :disabled="isContactOperationBusy(item.id)"
+                        @click.stop="openContactPillMenu($event, item, 'files')"
+                      >
+                        {{ contactSendFilesLabel(item) }}
+                        <AppIcon name="chevron-down" class="h-3 w-3 opacity-60" />
+                      </button>
+                      <button
+                        type="button"
+                        class="inline-flex h-5.5 shrink-0 items-center gap-1 rounded-md border border-base-content/12 bg-base-100 px-2 text-[11px] font-medium text-base-content/70 transition-colors hover:border-base-content/25 hover:bg-base-200/70 hover:text-base-content disabled:opacity-50"
+                        :title="t('config.remoteIm.moveToGroup')"
+                        :disabled="isContactOperationBusy(item.id)"
+                        @click.stop="openContactPillMenu($event, item, 'group')"
+                      >
+                        {{ contactGroupLabelById(contactGroupIdOf(item)) }}
+                        <AppIcon name="chevron-down" class="h-3 w-3 opacity-60" />
+                      </button>
                     </div>
                   </div>
                   </div>
                   <Transition :css="false" @enter="animateCollapseEnter" @leave="animateCollapseLeave" @enter-cancelled="cleanupCollapseAnimation" @leave-cancelled="cleanupCollapseAnimation">
                   <div
                     v-if="isContactExpanded(item.id)"
-                    class="mt-2 border-t border-base-200 pt-3 space-y-3"
+                    class="border-t border-base-content/10 bg-base-200/30"
                   >
                     <template v-if="selectedContact && contactDraft">
-                      <ul class="list gap-2.5">
-                        <!-- 处理人格 -->
-                        <li class="list-row flex items-start justify-between gap-3 p-2 rounded-lg">
-                          <div class="font-medium text-xs pt-1">{{ t("config.remoteIm.processingAgent") }}</div>
-                          <div class="w-56 max-w-full shrink-0">
+                      <div class="space-y-4 p-4">
+                        <div class="grid gap-3 sm:grid-cols-2">
+                          <!-- 处理智能体 -->
+                          <div class="space-y-1.5">
+                            <label class="block text-xs font-medium text-base-content">{{ t("config.remoteIm.processingAgent") }}</label>
                             <AgentPersonaSelect
                               v-model:agent-id="contactDraft.boundAgentId"
                               :personas="personas"
@@ -515,12 +504,10 @@
                               size="sm"
                             />
                           </div>
-                        </li>
 
-                        <!-- 首选模型（挂在联系人的会话上） -->
-                        <li class="list-row flex items-start justify-between gap-3 p-2 rounded-lg">
-                          <div class="font-medium text-xs pt-1">{{ t("config.remoteIm.preferredModel") }}</div>
-                          <div class="w-56 max-w-full shrink-0">
+                          <!-- 首选模型（挂在联系人的会话上） -->
+                          <div class="space-y-1.5">
+                            <label class="block text-xs font-medium text-base-content">{{ t("config.remoteIm.preferredModel") }}</label>
                             <ApiConfigPicker
                               size="sm"
                               :model-value="contactConversationModel.preferredApiConfigId"
@@ -530,75 +517,71 @@
                               @update:model-value="onContactConversationModelChange"
                             />
                           </div>
-                        </li>
+                        </div>
 
                         <!-- 点名关键词：入场时机由卡片上的入场徽章切换，此处只填关键词 -->
-                        <li
+                        <div
                           v-if="!isPrivateContact(selectedContact) && normalizeActivationMode(selectedContact.activationMode || 'never') === 'keyword'"
-                          class="list-row flex items-center justify-between gap-3 p-2 rounded-lg"
+                          class="space-y-1.5"
                         >
-                          <div class="font-medium text-xs">{{ t("config.remoteIm.activateKeywords") }}</div>
-                          <div class="w-56 max-w-full shrink-0">
-                            <input
-                              type="text"
-                              class="input input-bordered input-sm w-full text-xs"
-                              :placeholder="t('config.remoteIm.activateKeywordsPlaceholder')"
-                              v-model="contactDraft.activationKeywordsText"
+                          <label class="block text-xs font-medium text-base-content">{{ t("config.remoteIm.activateKeywords") }}</label>
+                          <input
+                            type="text"
+                            class="input input-bordered input-sm w-full rounded-md text-xs"
+                            :placeholder="t('config.remoteIm.activateKeywordsPlaceholder')"
+                            v-model="contactDraft.activationKeywordsText"
+                          />
+                        </div>
+
+                        <!-- 工作目录配置（沿用已统一的 WorkspaceConfigCard 固定组件，撑满整行对齐表单） -->
+                        <div class="space-y-1.5">
+                          <label class="block text-xs font-medium text-base-content">{{ t("config.remoteIm.workspace") }}</label>
+                          <div class="w-full rounded-xl border border-base-content/12 p-2.5">
+                            <WorkspaceConfigCard
+                              :main-path="contactMainPath"
+                              :secondary-paths="contactSecondaryPaths"
+                              :access="contactUnifiedAccess"
+                              :access-options="REMOTE_WORKSPACE_ACCESS_OPTIONS"
+                              :available-workspaces="contactAvailableWorkspaces"
+                              :show-git-features="false"
+                              @update:main-path="onContactMainPathUpdate"
+                              @update:access="onContactAccessUpdate"
+                              @add-secondary="onContactAddSecondary"
+                              @remove-secondary="onContactRemoveSecondary"
                             />
                           </div>
-                        </li>
-                      </ul>
-
-                      <!-- 工作目录配置 -->
-                      <div class="pt-3 border-t border-base-200 space-y-2.5">
-                        <div class="flex items-center justify-between px-1">
-                          <div class="font-medium text-xs">{{ t("config.remoteIm.workspace") }}</div>
-                        </div>
-                        <div class="w-max max-w-full rounded-xl border border-base-content/12 p-2.5">
-                          <WorkspaceConfigCard
-                            :main-path="contactMainPath"
-                            :secondary-paths="contactSecondaryPaths"
-                            :access="contactUnifiedAccess"
-                            :access-options="REMOTE_WORKSPACE_ACCESS_OPTIONS"
-                            :available-workspaces="contactAvailableWorkspaces"
-                            :show-git-features="false"
-                            @update:main-path="onContactMainPathUpdate"
-                            @update:access="onContactAccessUpdate"
-                            @add-secondary="onContactAddSecondary"
-                            @remove-secondary="onContactRemoveSecondary"
-                          />
                         </div>
                       </div>
 
-                      <!-- 操作栏：左侧删除与收信开关，右侧还原与保存 -->
-                      <div class="flex flex-wrap items-center justify-between gap-3 border-t border-base-300 pt-3">
+                      <!-- 操作栏：左侧删除，右侧还原与保存 -->
+                      <div class="flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-base-content/10 bg-base-100 px-4 py-2.5">
                         <div class="flex items-center gap-2 min-w-0">
                           <button
-                            class="btn btn-md btn-ghost gap-1.5 text-error"
+                            class="inline-flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-error transition-colors hover:bg-error/10 disabled:opacity-40"
                             :disabled="contactSaving || contactDeleting"
                             @click="deleteContact(selectedContact)"
                           >
-                            <AppIcon name="trash" class="size-4" />
+                            <AppIcon name="trash" class="h-3.5 w-3.5" />
                             <span>{{ t("common.delete") }}</span>
                           </button>
                           <span v-if="contactDraftDirty" class="text-warning text-xs font-medium shrink-0 ml-1">● {{ t("config.skill.modified") }}</span>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
                           <button
-                            class="btn btn-md btn-ghost gap-1.5"
+                            class="inline-flex h-8 items-center gap-1.5 rounded-md border border-base-content/15 bg-base-100 px-3 text-xs font-medium text-base-content transition-colors hover:bg-base-200 disabled:opacity-40"
                             :disabled="!contactDraftDirty || contactSaving"
                             @click="resetContactDraft"
                           >
-                            <AppIcon name="rotate-ccw" class="size-4" />
+                            <AppIcon name="rotate-ccw" class="h-3.5 w-3.5" />
                             <span>{{ t("common.reset") }}</span>
                           </button>
                           <button
-                            class="btn btn-md btn-primary gap-1.5"
+                            class="inline-flex h-8 items-center gap-1.5 rounded-md bg-base-content px-3.5 text-xs font-medium text-base-100 transition-opacity hover:opacity-90 disabled:opacity-40"
                             :disabled="!contactDraftDirty || contactSaving || contactDeleting"
                             @click="saveContactDraft"
                           >
                             <span v-if="contactSaving" class="loading loading-spinner loading-xs"></span>
-                            <AppIcon name="save" v-else class="size-4" />
+                            <AppIcon name="save" v-else class="h-3.5 w-3.5" />
                             <span>{{ t("common.save") }}</span>
                           </button>
                         </div>
@@ -608,12 +591,12 @@
                   </Transition>
                 </div>
               </div>
-            </ConfigGroup>
+            </div>
 
             <!-- 新分组入口放在列表尾部（页头不再放） -->
             <button
               type="button"
-              class="flex w-full items-center justify-center gap-1.5 rounded-box border border-dashed border-base-300 py-2.5 text-sm text-base-content/60 transition-colors hover:border-primary/50 hover:text-primary"
+              class="flex h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-base-content/20 text-xs font-medium text-base-content/60 transition-colors hover:border-base-content/40 hover:bg-base-100 hover:text-base-content"
               @click="openContactGroupCreateDialog"
             >
               <AppIcon name="plus" class="h-4 w-4" />
