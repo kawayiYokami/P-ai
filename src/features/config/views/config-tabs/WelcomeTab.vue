@@ -1,35 +1,5 @@
 <template>
   <div class="flex flex-col gap-4 pb-20 [&_div]:[transition:background-color_200ms,border-color_200ms,box-shadow_200ms,border-radius_200ms_ease-out]">
-    <!-- 仪表盘：品牌 + 缺失项提示 + 开始对话，只占一行 -->
-    <div class="card bg-base-100 card-border border-base-300 from-base-content/5 bg-linear-to-bl to-50% card-sm overflow-hidden">
-      <div class="card-body flex-row flex-wrap items-center gap-2 px-4 py-2.5">
-        <!-- 品牌区 -->
-        <div class="flex items-center gap-2 pr-1">
-          <img :src="appIconUrl" alt="P-ai" class="size-6 rounded" />
-          <span class="text-sm font-bold">P-ai</span>
-          <span class="text-xs opacity-60" v-if="appVersion">v{{ appVersion }}</span>
-        </div>
-
-        <!-- 未设置的模型分工（点击跳对话设置页） -->
-      <button
-        v-if="!quickModel"
-        class="btn btn-xs btn-outline btn-warning gap-1"
-        type="button"
-        @click="emit('jump', hasConfiguredProviders ? 'chatSettings' : 'api')"
-      >
-        <span>{{ t("config.welcome.cards.quickModel.title") }}</span>
-        <span class="opacity-80">{{ t("config.welcome.notSet") }}</span>
-      </button>
-
-      <div class="flex-1" />
-
-      <button class="btn btn-md btn-primary" type="button" @click="emit('start-chat')">
-        <AppIcon name="message-square" class="size-4" />
-        {{ t("window.startChat") }}
-      </button>
-      </div>
-    </div>
-
     <!-- 引导卡片：完整设置（主推） vs 新手向导（小白极简） -->
     <div v-if="!hasConfiguredProviders || !hasConfiguredModels" class="grid grid-cols-[repeat(auto-fill,20rem)] gap-3">
       <!-- 完整设置（推荐大多数用户） -->
@@ -142,11 +112,9 @@ import {
   canUseTransportHostRuntimeCheck,
   getTransportHostRuntimePrerequisites,
   installTransportHostRuntimePrerequisite,
-  invokeTauri,
   openTransportExternalUrl,
 } from "../../../../services/tauri-api";
 import type { ConfigTab } from "../../types/config-tab";
-import appIconUrl from "../../../../../src-tauri/icons/128x128.png";
 type HostRuntimePrerequisiteKind = "git" | "node" | "rg";
 type HostRuntimePrerequisites = {
   gitInstalled?: boolean;
@@ -183,7 +151,6 @@ const RG_DOWNLOAD_URL = "https://github.com/BurntSushi/ripgrep/releases";
 const hostRuntimePrerequisites = ref<HostRuntimePrerequisites>({});
 const installingPrerequisite = ref<HostRuntimePrerequisiteKind | null>(null);
 const runtimeInstallStatus = ref<Record<string, string>>({});
-const appVersion = ref("");
 
 function findModel(apiConfigs: ApiConfigItem[], apiConfigId: string | undefined | null) {
   const id = String(apiConfigId || "").trim();
@@ -200,16 +167,7 @@ async function loadHostRuntimeState() {
 
 onMounted(() => {
   void loadHostRuntimeState();
-  void loadAppVersion();
 });
-
-async function loadAppVersion() {
-  try {
-    appVersion.value = await invokeTauri<string>("get_app_version");
-  } catch {
-    appVersion.value = "";
-  }
-}
 
 // 运行时依赖卡片：ripgrep 独立设置项，只在明确未安装时显示；
 // 检测无结果（invoke 异常/未返回字段/Web 宿主无本机检测）或已安装时整卡隐藏。

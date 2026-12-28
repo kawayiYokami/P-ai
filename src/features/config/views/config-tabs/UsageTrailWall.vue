@@ -50,19 +50,27 @@
             <div>
               <div class="text-3xl font-bold tabular-nums">{{ formatTokens(todayData.totals.totalTokens) }}</div>
             </div>
-            <div v-if="todayData.hourly.length" class="join join-horizontal shrink-0">
+            <div
+              v-if="todayData.hourly.length"
+              class="inline-flex shrink-0 items-center rounded-lg bg-base-content/6 p-0.5"
+              role="group"
+            >
               <button
                 type="button"
-                class="btn btn-xs join-item"
-                :class="chartMode === 'area' ? 'btn-primary' : 'btn-outline'"
+                class="flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium leading-none transition-colors"
+                :class="chartMode === 'area'
+                  ? 'bg-base-100 text-base-content shadow-xs'
+                  : 'text-base-content/55 hover:text-base-content'"
                 @click="chartMode = 'area'"
               >
                 {{ t("config.welcome.trail.chartArea") }}
               </button>
               <button
                 type="button"
-                class="btn btn-xs join-item"
-                :class="chartMode === 'polar' ? 'btn-primary' : 'btn-outline'"
+                class="flex h-7 items-center justify-center rounded-md px-2.5 text-xs font-medium leading-none transition-colors"
+                :class="chartMode === 'polar'
+                  ? 'bg-base-100 text-base-content shadow-xs'
+                  : 'text-base-content/55 hover:text-base-content'"
                 @click="chartMode = 'polar'"
               >
                 {{ t("config.welcome.trail.chartPolar") }}
@@ -194,6 +202,7 @@ import { useI18n } from "vue-i18n";
 import { invokeTauri } from "../../../../services/tauri-api";
 import { toErrorMessage } from "../../../../utils/error";
 import { apiConfigDisplayName } from "../../utils/api-config-display";
+import { formatTokens } from "../../../shared/utils/format-tokens";
 import ConfigGroup from "../../components/ConfigGroup.vue";
 import ChartView from "./ChartView.vue";
 
@@ -696,26 +705,6 @@ async function switchYear(year: string) {
   if (!historyData.value || historyData.value.year === year) return;
   historyData.value = { ...historyData.value, year };
   await loadTrail();
-}
-
-function formatTokens(value: number): string {
-  const numeric = Number(value || 0);
-  if (!Number.isFinite(numeric)) return "0";
-  const abs = Math.abs(numeric);
-  const units = [
-    { threshold: 1_000_000_000_000, suffix: "T" },
-    { threshold: 1_000_000_000, suffix: "B" },
-    { threshold: 1_000_000, suffix: "M" },
-    { threshold: 1_000, suffix: "K" },
-  ];
-  for (const unit of units) {
-    if (abs >= unit.threshold) {
-      const scaled = numeric / unit.threshold;
-      const digits = Math.abs(scaled) >= 100 ? 0 : Math.abs(scaled) >= 10 ? 1 : 2;
-      return `${scaled.toFixed(digits).replace(/\.0+$|(\.\d*[1-9])0+$/, "$1")}${unit.suffix}`;
-    }
-  }
-  return new Intl.NumberFormat("zh-CN").format(Math.round(numeric));
 }
 
 function calendarCellStyle(day: UsageTrailWallDay): Record<string, string> {
