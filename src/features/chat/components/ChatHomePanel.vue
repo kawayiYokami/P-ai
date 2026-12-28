@@ -105,13 +105,14 @@
           @interrupt="emit('interruptShell', shell.id)"
           @open-failed="handleShellOpenFailed"
         />
-        <!-- 委托卡：整块聚合，运行中与已结束都在同一张卡里，不再一条委托一张卡 -->
+        <!-- 委托卡：整块聚合，运行中与最近 24 小时已结束的在同一张卡里 -->
         <HomeDelegateBlock
-          v-if="props.delegates.length"
-          :delegates="props.delegates"
+          v-if="recentDelegates.length"
+          :delegates="recentDelegates"
           :col-span="DELEGATE_TILE_COL_SPAN"
           :row-span="delegateTileRowSpan"
           @open="emit('openMonitorTab', 'delegate')"
+          @open-delegate="emit('openMonitorTab', 'delegate')"
         />
         <HomeTimerCard
           v-for="timer in runningTimers"
@@ -364,7 +365,7 @@ const kanbanTileSpan = computed(() => {
   const groups = KANBAN_STAGE_ORDER
     .map((status) => kanbanIssuesByStatus(props.kanbanIssues, status))
     .filter((items) => items.length > 0);
-  if (!groups.length) return { colSpan: 2, rowSpan: 1 };
+  if (!groups.length) return { colSpan: 1, rowSpan: 1 };
   const colSpan = groups.length <= 1 ? 2 : 0;
   // 一行高度装不下「标题行 + 分类行 + 一张议题卡」，所以有议题就占满 2 行；
   // 超过 2 行的部分在卡内滚动，磁贴绝不因此变高。
@@ -381,9 +382,19 @@ const TEAM_TILE_COL_SPAN = 2;
  */
 const TEAM_TILE_ROW_SPAN = computed(() => (props.teamMembers.length > 3 ? 2 : 1));
 
-/** 委托聚合卡：恒占 2 列；3 条以内一行高，4 条起撑到 2 行高，再多的在卡内滚动。 */
+/** 委托聚合卡：运行中永远保留，已完成只留最近 24 小时；恒占 2 列，3 条以内一行高，4 条起撑到 2 行高。 */
+const DELEGATE_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
+const recentDelegates = computed(() => {
+  const cutoff = Date.now() - DELEGATE_RECENT_WINDOW_MS;
+  return props.delegates.filter((delegate) => {
+    const status = String(delegate.status || "").trim();
+    if (delegate.active && (status === "running" || status === "delivered")) return true;
+    const ms = Date.parse(String(delegate.completedAt || delegate.updatedAt || delegate.startedAt || ""));
+    return Number.isFinite(ms) && ms >= cutoff;
+  });
+});
 const DELEGATE_TILE_COL_SPAN = 2;
-const delegateTileRowSpan = computed(() => (props.delegates.length > 3 ? 2 : 1));
+const delegateTileRowSpan = computed(() => (recentDelegates.value.length > 3 ? 2 : 1));
 
 /** 没有工具调用的轮次不构成卡片：红豆口径是「没工具自然就不显示」 */
 const activeToolBatches = computed(() =>
@@ -407,7 +418,7 @@ const hasAnyCard = computed(
     || Boolean(props.kanbanVisible)
     || props.openFiles.length > 0
     || runningShells.value.length > 0
-    || props.delegates.length > 0
+    || recentDelegates.value.length > 0
     || props.runningTimers.length > 0
     || props.automations.length > 0
     || activeToolBatches.value.length > 0,

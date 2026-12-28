@@ -47,7 +47,7 @@
         <img v-else-if="iconSrc" :src="iconSrc" alt="" class="size-5 object-contain" />
         <AppIcon v-else :name="icon" class="size-5" aria-hidden="true" />
       </span>
-      <span class="line-clamp-2 min-w-0 max-w-full text-xs font-medium text-base-content/85">{{ label }}</span>
+      <span class="line-clamp-2 min-w-0 max-w-full break-words [overflow-wrap:anywhere] text-xs leading-snug font-medium text-base-content/85">{{ label }}</span>
       <slot />
     </template>
     <template v-else>

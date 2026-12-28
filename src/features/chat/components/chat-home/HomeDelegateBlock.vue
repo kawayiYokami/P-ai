@@ -30,7 +30,7 @@
           type="button"
           class="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 text-left transition-colors hover:bg-base-content/5"
           :title="delegate.title || delegate.delegateId"
-          @click.stop="emit('open')"
+          @click.stop="emit('openDelegate', delegate)"
         >
           <span class="flex size-3 shrink-0 items-center justify-center" aria-hidden="true">
             <AppLoading
@@ -54,7 +54,7 @@
       </div>
     </OverlayScrollArea>
     <div v-else class="flex flex-1 items-center justify-center px-2 text-center text-xs text-base-content/50">
-      {{ t("chat.homePanel.emptyAll") }}
+      最近 24 小时无委托记录
     </div>
   </CardShell>
 </template>
@@ -90,9 +90,12 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   (e: "open"): void;
+  (e: "openDelegate", delegate: ConversationDelegateStatusSummary): void;
 }>();
 
 const { t } = useI18n();
+
+const DELEGATE_RECENT_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 function isRunning(delegate: ConversationDelegateStatusSummary): boolean {
   const status = String(delegate.status || "").trim();
@@ -103,23 +106,32 @@ function isFailed(delegate: ConversationDelegateStatusSummary): boolean {
   return String(delegate.status || "").trim() === "failed";
 }
 
-const runningCount = computed(() => props.delegates.filter(isRunning).length);
-const finishedCount = computed(() => props.delegates.length - runningCount.value);
-
 function timestampMs(value: unknown) {
   const ms = Date.parse(String(value || ""));
   return Number.isFinite(ms) ? ms : 0;
 }
 
+const recentDelegates = computed(() => {
+  const cutoff = Date.now() - DELEGATE_RECENT_WINDOW_MS;
+  return props.delegates.filter((delegate) => {
+    if (isRunning(delegate)) return true;
+    const ms = timestampMs(delegate.completedAt || delegate.updatedAt || delegate.startedAt);
+    return ms >= cutoff;
+  });
+});
+
+const runningCount = computed(() => recentDelegates.value.filter(isRunning).length);
+const finishedCount = computed(() => recentDelegates.value.length - runningCount.value);
+
 const orderedDelegates = computed(() => {
-  const running = props.delegates
+  const running = recentDelegates.value
     .filter(isRunning)
     .slice()
     .sort((left, right) => Number(right.elapsedMs || 0) - Number(left.elapsedMs || 0));
-  const finished = props.delegates
+  const finished = recentDelegates.value
     .filter((delegate) => !isRunning(delegate))
     .slice()
-    .sort((left, right) => timestampMs(right.updatedAt) - timestampMs(left.updatedAt));
+    .sort((left, right) => timestampMs(right.completedAt || right.updatedAt) - timestampMs(left.completedAt || left.updatedAt));
   return [...running, ...finished];
 });
 </script>

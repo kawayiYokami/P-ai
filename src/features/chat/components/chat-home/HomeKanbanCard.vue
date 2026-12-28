@@ -1,5 +1,17 @@
 <template>
   <CardShell
+    v-if="visibleCount === 0"
+    layout="tile"
+    tone="warning"
+    icon="task-02"
+    :label="t('chat.kanban.cardTitle')"
+    :col-span="1"
+    :row-span="1"
+    interactive
+    @select="emit('open')"
+  />
+  <CardShell
+    v-else
     tone="warning"
     icon="task-02"
     :label="t('chat.kanban.cardTitle')"

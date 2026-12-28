@@ -2,6 +2,18 @@
   <!-- 卡面、标题行、角标全部由 CardShell 提供：这一块不再自己画一份卡片样式，
        否则卡面每加一个属性（比如网格态的渐变）就得在两处各写一遍，漏一处就不同色。 -->
   <CardShell
+    v-if="orderedMembers.length === 0"
+    layout="tile"
+    tone="info"
+    icon="users"
+    :label="t('chat.teamMember.blockTitle')"
+    :col-span="1"
+    :row-span="1"
+    interactive
+    @select="emit('openTeamManagement')"
+  />
+  <CardShell
+    v-else
     class="pai-home-team-block"
     :label="t('chat.teamMember.blockTitle')"
     icon="users"

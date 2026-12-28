@@ -68,10 +68,13 @@ const demoKanbanIssues: KanbanIssue[] = [
   { number: 14, title: "看板页要不要支持拖拽改状态", status: "done", assignee: "莫娜", updatedAt: "2026-11-01T12:10:00+08:00", note: "" },
 ];
 
-/** 文件磁贴 mock：覆盖按扩展名取图标的几类（markdown / vue / json / rust）加一条未知扩展名，验证兜底回落到通用文件图标。 */
+/** 文件磁贴 mock：覆盖长驼峰文件名与多种扩展名，用来验证折行省略与图标回落。 */
 const demoOpenFiles = [
   { path: "E:/demo/workspace/docs/team-leader-rule.md", label: "team-leader-rule.md" },
-  { path: "E:/demo/workspace/src/views/ChatView.vue", label: "ChatView.vue" },
+  { path: "E:/demo/workspace/src/views/ChatConversationSidebar.vue", label: "ChatConversationSidebar.vue" },
+  { path: "E:/demo/workspace/src/views/HomeKanbanCard.vue", label: "HomeKanbanCard.vue" },
+  { path: "E:/demo/workspace/src/views/HomeOpenFilesCard.vue", label: "HomeOpenFilesCard.vue" },
+  { path: "E:/demo/workspace/src/views/ChatHomePanel.vue", label: "ChatHomePanel.vue" },
   { path: "E:/demo/workspace/src/locales/zh-CN.json", label: "zh-CN.json" },
   { path: "E:/demo/workspace/src-tauri/src/main.rs", label: "main.rs" },
   { path: "E:/demo/workspace/data/unknown.foo", label: "unknown.foo" },
@@ -150,24 +153,41 @@ function onStatePresetChange(value: string | number) {
 async function measure() {
   try {
     await nextTick();
+    const flow = document.querySelector(".pai-home-flow") as HTMLElement | null;
+    const tileCards = Array.from(document.querySelectorAll(".pai-home-card-tile")) as HTMLElement[];
+    const overflowFiles: string[] = [];
+    for (const card of tileCards) {
+      const labelEl = card.querySelector("span.line-clamp-2") as HTMLElement | null;
+      if (!labelEl) continue;
+      if (labelEl.scrollWidth > labelEl.clientWidth + 1) {
+        overflowFiles.push(labelEl.textContent?.trim() || "?");
+      }
+    }
+    const workspaceRows = document.querySelector(".pai-workspace-rows") as HTMLElement | null;
+    const wsOverflow = workspaceRows
+      ? Math.max(0, Math.round(workspaceRows.scrollHeight - workspaceRows.clientHeight))
+      : -1;
+
+    const firstCard = flow?.firstElementChild as HTMLElement | null;
+    const flowStyle = flow ? window.getComputedStyle(flow) : null;
+    const flowCols = flowStyle ? flowStyle.gridTemplateColumns.split(" ").filter(Boolean).length : 0;
+    const rowHeight = firstCard ? Math.round(firstCard.getBoundingClientRect().height * 10) / 10 : 0;
+
     const grid = document.querySelector(".team-member-tile-grid") as HTMLElement | null;
     const tile = grid?.firstElementChild as HTMLElement | null;
-    if (!grid || !tile) {
-      measureText.value = `没有渲染出队员磁贴（grid=${!!grid} tile=${!!tile}）`;
-      return;
+    const parts = [
+      `墙 ${flowCols} 列`,
+      `基准行高 ${rowHeight}px`,
+      `文件溢出 ${overflowFiles.length} 个${overflowFiles.length ? `（${overflowFiles.join(", ")}）` : ""}`,
+      wsOverflow >= 0 ? `环境行溢出 ${wsOverflow}px` : "环境卡未挂载",
+    ];
+    if (grid && tile) {
+      const tileHeight = Math.round(tile.getBoundingClientRect().height * 10) / 10;
+      const gridStyle = window.getComputedStyle(grid);
+      const columns = gridStyle.gridTemplateColumns.split(" ").filter(Boolean).length;
+      parts.push(`队员磁贴 ${tileHeight}px · ${columns} 列`);
     }
-    const tileHeight = Math.round(tile.getBoundingClientRect().height * 10) / 10;
-    const gridStyle = window.getComputedStyle(grid);
-    const columns = gridStyle.gridTemplateColumns.split(" ").filter(Boolean).length;
-    const scrollHost = grid.closest(".overlay-scroll-area-scroller") as HTMLElement | null;
-    measureText.value = [
-      `磁贴 ${tileHeight}px`,
-      `${columns} 列`,
-      `内层宽 ${Math.round(grid.getBoundingClientRect().width)}px`,
-      scrollHost
-        ? `滚动区 可视 ${Math.round(scrollHost.clientHeight)}px / 内容 ${Math.round(scrollHost.scrollHeight)}px`
-        : "滚动区未挂载",
-    ].join(" · ");
+    measureText.value = parts.join(" · ");
   } catch (error) {
     measureText.value = `量测失败：${String(error)}`;
   }
