@@ -157,15 +157,6 @@
                 :placeholder="t('config.api.searchModel')"
               />
             </label>
-            <button
-              class="btn btn-sm"
-              type="button"
-              :disabled="filteredDraftModelGroups.length === 0"
-              @click="toggleAllModelCards"
-            >
-              <AppIcon :name="allDisplayedModelCardsOpen ? 'chevron-up' : 'chevron-down'" class="size-3.5" />
-              <span>{{ allDisplayedModelCardsOpen ? t("config.api.collapseAllModels") : t("config.api.expandAllModels") }}</span>
-            </button>
             <button class="btn btn-sm" type="button" :class="{ loading: fetchingAllModels }"
               :disabled="fetchingAllModels || props.refreshingModels" @click="fetchAndSetAllModels">
               <AppIcon v-if="!fetchingAllModels" name="download" class="size-4" />
@@ -285,16 +276,32 @@
             @keydown.enter.prevent="enterImageProvider(provider.id)"
             @keydown.space.prevent="enterImageProvider(provider.id)"
           >
-            <!-- 头部：供应商名称 + 类型 -->
+            <!-- 头部：图标 + 供应商名称 + 类型 -->
             <div class="flex items-start justify-between gap-2.5 min-w-0">
-              <div class="min-w-0 flex-1">
-                <div class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
-                  {{ provider.name || provider.id }}
-                </div>
-                <div class="text-xs opacity-50 truncate mt-0.5 font-mono">
-                  {{ provider.providerType === 'xai' && provider.codexApiProviderId
-                    ? t('config.imageGeneration.credentialRef')
-                    : (formatEndpointDisplay(provider.baseUrl) || '-') }}
+              <div class="flex min-w-0 flex-1 items-center gap-2.5">
+                <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-base-300 bg-base-200/50">
+                  <img
+                    v-if="iconUrlByKey(imageProviderIconKey(provider)) && !iconIsMaskByKey(imageProviderIconKey(provider))"
+                    :src="iconUrlByKey(imageProviderIconKey(provider))"
+                    alt=""
+                    class="size-5 object-contain"
+                  />
+                  <span
+                    v-else-if="iconUrlByKey(imageProviderIconKey(provider))"
+                    class="block size-5"
+                    :style="providerPresetMaskStyle(imageProviderIconKey(provider))"
+                  ></span>
+                  <AppIcon v-else name="puzzle" class="size-4 text-base-content/50" />
+                </span>
+                <div class="min-w-0 flex-1">
+                  <div class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
+                    {{ provider.name || provider.id }}
+                  </div>
+                  <div class="text-xs opacity-50 truncate mt-0.5 font-mono">
+                    {{ provider.providerType === 'xai' && provider.codexApiProviderId
+                      ? t('config.imageGeneration.credentialRef')
+                      : (formatEndpointDisplay(provider.baseUrl) || '-') }}
+                  </div>
                 </div>
               </div>
 
@@ -336,16 +343,32 @@
             @keydown.enter.prevent="enterProvider(provider.id)"
             @keydown.space.prevent="enterProvider(provider.id)"
           >
-            <!-- 左侧：供应商名称 + 徽章 + 端点地址 -->
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
-                  {{ provider.name || provider.id }}
-                </span>
-                <span v-if="isProviderDirty(provider)" class="badge badge-warning badge-xs shrink-0">{{ t('config.api.unsaved') }}</span>
-              </div>
-              <div class="font-mono text-xs opacity-50 truncate mt-1">
-                {{ formatEndpointDisplay(provider.baseUrl) || '-' }}
+            <!-- 左侧：图标 + 供应商名称 + 徽章 + 端点地址 -->
+            <div class="flex min-w-0 flex-1 items-center gap-3">
+              <span class="flex size-8 shrink-0 items-center justify-center rounded-lg border border-base-300 bg-base-200/50">
+                <img
+                  v-if="iconUrlByKey(providerIconKey(provider)) && !iconIsMaskByKey(providerIconKey(provider))"
+                  :src="iconUrlByKey(providerIconKey(provider))"
+                  alt=""
+                  class="size-5 object-contain"
+                />
+                <span
+                  v-else-if="iconUrlByKey(providerIconKey(provider))"
+                  class="block size-5"
+                  :style="providerPresetMaskStyle(providerIconKey(provider))"
+                ></span>
+                <AppIcon v-else name="puzzle" class="size-4 text-base-content/50" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="text-sm font-semibold text-base-content truncate group-hover:text-primary transition-colors">
+                    {{ provider.name || provider.id }}
+                  </span>
+                  <span v-if="isProviderDirty(provider)" class="badge badge-warning badge-xs shrink-0">{{ t('config.api.unsaved') }}</span>
+                </div>
+                <div class="font-mono text-xs opacity-50 truncate mt-1">
+                  {{ formatEndpointDisplay(provider.baseUrl) || '-' }}
+                </div>
               </div>
             </div>
 
@@ -486,7 +509,7 @@ import CodexProviderPanel from "./CodexProviderPanel.vue";
 import GrokProviderPanel from "./GrokProviderPanel.vue";
 import ImageGenerationTab from "./ImageGenerationTab.vue";
 import SearchEnginesPanel from "./SearchEnginesPanel.vue";
-import { PROVIDER_PRESETS, type ProviderPreset, type ProviderPresetKind } from "./provider-presets";
+import { matchProviderPresetIcon, PROVIDER_PRESETS, type ProviderPreset, type ProviderPresetKind } from "./provider-presets";
 import { providerPresetIconInfo, providerPresetMaskStyle } from "./provider-preset-icons";
 import {
   appendImageGenerationProvider,
@@ -686,12 +709,36 @@ const filteredProviderPresetGroups = computed(() => {
     .filter((group) => group.items.length > 0);
 });
 
+function iconUrlByKey(icon: string): string {
+  return icon ? (providerPresetIconInfo(icon)?.url || "") : "";
+}
+
+function iconIsMaskByKey(icon: string): boolean {
+  return icon ? (providerPresetIconInfo(icon)?.mask ?? false) : false;
+}
+
 function presetIconUrl(preset: ProviderPreset): string {
-  return providerPresetIconInfo(preset.icon)?.url || "";
+  return iconUrlByKey(preset.icon);
 }
 
 function presetIconIsMask(preset: ProviderPreset): boolean {
-  return providerPresetIconInfo(preset.icon)?.mask ?? false;
+  return iconIsMaskByKey(preset.icon);
+}
+
+function providerIconKey(provider: ApiProviderConfigItem): string {
+  return matchProviderPresetIcon({
+    name: provider.name,
+    baseUrl: provider.baseUrl,
+    requestFormat: provider.requestFormat,
+  }) || "";
+}
+
+function imageProviderIconKey(provider: ImageGenerationProviderConfigItem): string {
+  return matchProviderPresetIcon({
+    name: provider.name,
+    baseUrl: provider.baseUrl,
+    requestFormat: provider.providerType,
+  }) || "";
 }
 
 function syncProviderPresetDialog() {
@@ -742,12 +789,6 @@ const filteredDraftModelGroups = computed(() => {
     return modelName.includes(query) || displayName.includes(query);
   });
 });
-const allDisplayedModelCardsOpen = computed(
-  () =>
-    filteredDraftModelGroups.value.length > 0 &&
-    filteredDraftModelGroups.value.every((group) => openModelCardUids.value.includes(group.uid)),
-);
-
 function setModelCardOpen(uid: string, open: boolean) {
   if (open) {
     if (!openModelCardUids.value.includes(uid)) {
@@ -756,17 +797,6 @@ function setModelCardOpen(uid: string, open: boolean) {
     return;
   }
   openModelCardUids.value = openModelCardUids.value.filter((item) => item !== uid);
-}
-
-function toggleAllModelCards() {
-  const visibleUids = filteredDraftModelGroups.value.map((group) => group.uid);
-  if (allDisplayedModelCardsOpen.value) {
-    openModelCardUids.value = openModelCardUids.value.filter((uid) => !visibleUids.includes(uid));
-    return;
-  }
-  const merged = new Set(openModelCardUids.value);
-  for (const uid of visibleUids) merged.add(uid);
-  openModelCardUids.value = Array.from(merged);
 }
 const resolvedAdapterByModel = ref<Record<string, string>>({});
 const adapterResolveRequestSeq = ref(0);

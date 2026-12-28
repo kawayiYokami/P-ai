@@ -170,12 +170,12 @@ describe("子智能体设置页", () => {
     expect(emitted).toEqual([]);
   });
 
-  it("缺省模型是一个下拉：未配置时显示跟随会话，选快速写入哨兵值", async () => {
-    const { container, state } = mountTab([
+  it("缺省模型是一个下拉：未配置时显示跟随会话，且不提供快速选项", async () => {
+    const { container } = mountTab([
       persona({ id: WORKER, name: "worker", isSubagent: true }),
     ]);
     await nextTick();
-    const trigger = container.querySelector<HTMLButtonElement>("button.select");
+    const trigger = container.querySelector<HTMLButtonElement>("button.input");
     expect(trigger).not.toBeNull();
     expect(textOf(trigger)).toContain("跟随会话");
 
@@ -183,14 +183,14 @@ describe("子智能体设置页", () => {
     // reka PopoverContent 内部是异步组件，多等一轮宏任务让面板挂载
     await new Promise((resolve) => setTimeout(resolve, 0));
     await nextTick();
+    const followSession = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
+      (button) => textOf(button) === "跟随会话",
+    );
     const quick = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
       (button) => textOf(button) === "快速",
     );
-    expect(quick).toBeTruthy();
-    quick!.click();
-    await nextTick();
-    expect(state.personas[0].apiConfigIds).toEqual(["role:quick"]);
-    expect(textOf(container.querySelector("button.select"))).toContain("快速");
+    expect(followSession).toBeTruthy();
+    expect(quick).toBeUndefined();
   });
 
   it("点头像按自己的 id 请求头像编辑器", async () => {

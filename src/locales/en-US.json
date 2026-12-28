@@ -1202,7 +1202,17 @@
       "promptTitle": "About me",
       "promptPlaceholder": "Introduce yourself: who you are, what you do, how the assistant should address you, and any habits or preferences...",
       "backToChatSettings": "Back to Common",
-      "missing": "User persona not found; the personal profile is unavailable right now."
+      "missing": "User persona not found; the personal profile is unavailable right now.",
+      "charCount": "{count} chars",
+      "quickChipsTitle": "Tap to add quickly",
+      "chipConclusionFirst": "Lead with the conclusion, then add details.",
+      "chipKeepBrief": "Keep replies concise.",
+      "chipLessEmoji": "Use fewer emojis.",
+      "chipFriendlyTone": "Keep a relaxed, friendly tone.",
+      "chipExplainBeforeCode": "Explain the approach before writing code.",
+      "previewFallbackName": "there",
+      "previewEmpty": "\"Hi, {name}! I haven't read your intro yet—write down how you'd like me to work with you anytime.\"",
+      "previewFilled": "\"Hey, {name}! I've got your preferences in mind and will chat in the style you like.\""
     },
     "networkAccess": {
       "title": "Network Access",

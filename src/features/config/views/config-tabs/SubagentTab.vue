@@ -148,7 +148,6 @@ import SettingsPageShell from "../../components/SettingsPageShell.vue";
 import ApiConfigPicker from "../../components/ApiConfigPicker.vue";
 import type { SettingsBreadcrumbItem } from "../../components/settings-breadcrumb-types";
 import {
-  DELEGATE_MODEL_ROLE_QUICK,
   DELEGATE_MODEL_ROLE_SESSION,
   delegateModelRawIdOf,
 } from "../../utils/persona-delegate-model";
@@ -224,13 +223,12 @@ const subagentBreadcrumb = computed<SettingsBreadcrumbItem[]>(() => [
 ]);
 
 /**
- * 「跟随会话 / 快速」与具体模型合在同一个下拉里，三档一眼可选。
+ * 「跟随会话」与具体模型合在同一个下拉里，未配置时落在「跟随会话」。
  *
  * 哨兵值与能力页共用 `persona-delegate-model`：两处各写一遍，改一处漏一处就会读出错误选中项。
  */
 const modelExtraOptions = computed(() => [
   { id: DELEGATE_MODEL_ROLE_SESSION, label: t("config.persona.delegateModelFollowSession") },
-  { id: DELEGATE_MODEL_ROLE_QUICK, label: t("config.persona.delegateModelQuick") },
 ]);
 
 /** 当前值：未配置时落在「跟随会话」，与后端语义一致。 */

@@ -13,19 +13,14 @@
         <span class="min-w-0 flex-1 truncate">{{ placeholder }}</span>
       </button>
     </li>
-    <li v-if="extraOptions.length > 0" class="menu-title px-2 pt-2">
-      <div class="flex flex-wrap gap-1">
-        <button
-          v-for="option in extraOptions"
-          :key="option.id"
-          type="button"
-          class="badge badge-outline rounded-full px-3 py-1.5 transition-colors hover:bg-base-200"
-          :class="option.id === selectedId ? 'badge-primary bg-primary/10' : ''"
-          @click="emitSelect(option.id)"
-        >
-          {{ option.label }}
-        </button>
-      </div>
+    <li v-for="option in extraOptions" :key="option.id">
+      <button
+        type="button"
+        :class="option.id === selectedId ? 'menu-active' : ''"
+        @click="emitSelect(option.id)"
+      >
+        <span class="min-w-0 flex-1 truncate">{{ option.label }}</span>
+      </button>
     </li>
     <li v-if="tree.length === 0 && extraOptions.length === 0 && !placeholder" class="px-3 py-4 text-center text-base-content/50">
       {{ t("config.api.noModelFound") }}

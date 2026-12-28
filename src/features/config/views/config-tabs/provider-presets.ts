@@ -51,6 +51,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: "alibaba-token-plan", icon: "bailian-color", name: "Alibaba Cloud Token Plan", kind: "vendor", requestFormat: "aliyun", baseUrl: "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", aliases: ["阿里云", "百炼"] },
   { id: "qwencloud-token-plan", icon: "qwen-color", name: "Qwen Cloud Token Plan", kind: "vendor", requestFormat: "openai", baseUrl: "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1", aliases: ["千问", "通义千问"] },
   { id: "qwencloud", icon: "qwen-color", name: "Qwen Cloud", kind: "vendor", requestFormat: "openai", baseUrl: "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1", aliases: ["千问", "通义千问"] },
+  { id: "sensenova", icon: "sensenova-color", name: "SenseNova", kind: "vendor", requestFormat: "openai", baseUrl: "https://token.sensenova.cn/v1", aliases: ["商汤", "日日新", "SenseTime"] },
   { id: "mistral", icon: "mistral-color", name: "Mistral", kind: "vendor", requestFormat: "openai", baseUrl: "https://api.mistral.ai/v1" },
   { id: "voyage", icon: "voyage-color", name: "Voyage AI", kind: "vendor", requestFormat: "openai_embedding", baseUrl: "https://api.voyageai.com/v1", aliases: ["Voyage", "Embedding", "Rerank"] },
   { id: "groq", icon: "groq", name: "Groq", kind: "vendor", requestFormat: "groq", baseUrl: "https://api.groq.com/openai/v1" },
@@ -96,5 +97,112 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   { id: "strata", icon: "strata", name: "Strata", kind: "local", requestFormat: "openai", baseUrl: "http://localhost:8080/v1", aliases: ["本机"] },
   { id: "magnitude", icon: "magnitude", name: "Magnitude", kind: "local", requestFormat: "openai", baseUrl: "http://localhost:10100/inference/v1", aliases: ["本机"] },
 
-  { id: "remote-magpie", icon: "magpie", name: "Remote magpie", kind: "remote", requestFormat: "openai", baseUrl: "http://192.168.1.20:3425/v1", aliases: ["远程", "喜鹊"], note: "把地址替换为对方 Magpie 的局域网地址" },
+  { id: "remote-magpie", icon: "magpie", name: "Remote magpie", kind: "remote", requestFormat: "openai", baseUrl: "http://192.168.1.20:3425/v1", aliases: ["远程", "喜鹊", "magpie"], note: "把地址替换为对方 Magpie 的局域网地址" },
 ];
+
+const GENERIC_REQUEST_FORMATS = new Set([
+  "",
+  "auto",
+  "openai",
+  "openai_responses",
+  "openai_stt",
+  "openai_tts",
+  "openai_embedding",
+  "openai_rerank",
+]);
+
+function extractHostAndPort(rawUrl: string): { host: string; port: string } | null {
+  const trimmed = String(rawUrl || "").trim();
+  if (!trimmed) return null;
+  // 处理预设或用户填入的占位符 URL（如 https://<resource>.openai.azure.com/openai/v1）
+  const normalized = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  try {
+    const parsed = new URL(normalized.replace(/[<>]/g, "").replace(/[{}]/g, ""));
+    return {
+      host: parsed.hostname.toLowerCase(),
+      port: parsed.port || "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isLocalHost(host: string): boolean {
+  return host === "localhost" || host === "127.0.0.1" || host === "::1";
+}
+
+function matchByBaseUrl(baseUrl: string): ProviderPreset | null {
+  const target = extractHostAndPort(baseUrl);
+  if (!target?.host) return null;
+  if (target.host.endsWith(".openai.azure.com")) {
+    return PROVIDER_PRESETS.find((preset) => preset.id === "azure") ?? null;
+  }
+  if (target.host === "api.cloudflare.com") {
+    return PROVIDER_PRESETS.find((preset) => preset.id === "cloudflare") ?? null;
+  }
+  if (isLocalHost(target.host)) {
+    if (!target.port) return null;
+    return PROVIDER_PRESETS.find((preset) => {
+      if (preset.kind !== "local" && preset.kind !== "remote") return false;
+      const presetTarget = extractHostAndPort(preset.baseUrl);
+      return presetTarget?.port === target.port;
+    }) ?? null;
+  }
+  return PROVIDER_PRESETS.find((preset) => {
+    const presetTarget = extractHostAndPort(preset.baseUrl);
+    if (!presetTarget?.host || isLocalHost(presetTarget.host)) return false;
+    return presetTarget.host === target.host;
+  }) ?? null;
+}
+
+function matchByName(name: string): ProviderPreset | null {
+  const normalized = String(name || "").trim().toLowerCase();
+  if (!normalized) return null;
+  for (const preset of PROVIDER_PRESETS) {
+    const candidates = [preset.id, preset.name, ...(preset.aliases ?? [])];
+    if (candidates.some((item) => item.trim().toLowerCase() === normalized)) {
+      return preset;
+    }
+  }
+  // 常见场景：用户会在自定义名称里加后缀（如 "Magpie 办公室"、"商汤 日日新"）
+  for (const preset of PROVIDER_PRESETS) {
+    const candidates = [preset.id, preset.name, ...(preset.aliases ?? [])];
+    if (candidates.some((item) => {
+      const key = item.trim().toLowerCase();
+      return key.length >= 2 && normalized.includes(key);
+    })) {
+      return preset;
+    }
+  }
+  return null;
+}
+
+/**
+ * 为已保存的供应商匹配预设图标键（对应 src/assets/provider-presets 下的文件名，无扩展名）。
+ * 优先级：baseUrl 域名/本机端口 → 专属协议（requestFormat）→ 名称精确匹配 → OpenAI 通用协议兜底。
+ */
+export function matchProviderPresetIcon(input: {
+  name?: string;
+  baseUrl?: string;
+  requestFormat?: string;
+}): string | null {
+  const byUrl = matchByBaseUrl(input.baseUrl || "");
+  if (byUrl) return byUrl.icon;
+
+  // 图像生成 providerType 直接匹配预设 id（如 sensenova / codex / xai / gemini）
+  const format = String(input.requestFormat || "").trim().toLowerCase();
+  if (format && !GENERIC_REQUEST_FORMATS.has(format)) {
+    const byId = PROVIDER_PRESETS.find((preset) => preset.id.toLowerCase() === format);
+    if (byId) return byId.icon;
+    const byFormat = PROVIDER_PRESETS.find(
+      (preset) => String(preset.requestFormat).toLowerCase() === format,
+    );
+    if (byFormat) return byFormat.icon;
+  }
+
+  const byName = matchByName(input.name || "");
+  if (byName) return byName.icon;
+
+  if (format.startsWith("openai")) return "openai";
+  return null;
+}

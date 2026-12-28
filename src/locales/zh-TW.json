@@ -1202,7 +1202,17 @@
       "promptTitle": "關於我",
       "promptPlaceholder": "介紹一下你自己：你是誰、在做什麼、希望助理怎麼稱呼你、有哪些習慣或偏好……",
       "backToChatSettings": "返回常用",
-      "missing": "找不到使用者人格，暫時無法編輯個人設定。"
+      "missing": "找不到使用者人格，暫時無法編輯個人設定。",
+      "charCount": "{count} 字",
+      "quickChipsTitle": "點一下快速補充",
+      "chipConclusionFirst": "先給結論，再補細節。",
+      "chipKeepBrief": "回答盡量簡短。",
+      "chipLessEmoji": "少用 emoji。",
+      "chipFriendlyTone": "像朋友一樣輕鬆聊。",
+      "chipExplainBeforeCode": "先講思路再給程式碼。",
+      "previewFallbackName": "你",
+      "previewEmpty": "「你好，{name}！還沒收到關於你的介紹，想讓我怎麼配合你都可以寫在這裡。」",
+      "previewFilled": "「嗨，{name}！我已經記住你的偏好啦，之後會按你舒服的方式陪你聊天。」"
     },
     "networkAccess": {
       "title": "網路訪問",

@@ -138,6 +138,22 @@
           <PersonaMemesTab :persona="selectedPersona" />
 
         </div>
+
+        <!-- 底部：删除当前智能体（与供应商详情页一致） -->
+        <div
+          v-if="canDeletePersona(selectedPersona)"
+          class="flex justify-start border-t border-base-300/60 pt-3"
+        >
+          <button
+            class="btn btn-sm btn-ghost gap-1.5 text-base-content/45 hover:bg-error/10 hover:text-error"
+            type="button"
+            :title="t('config.persona.remove')"
+            @click="promptDelete(selectedPersona)"
+          >
+            <AppIcon name="trash" class="h-4 w-4" />
+            <span>{{ t("config.persona.remove") }}</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -176,7 +192,7 @@
           @keydown.enter.prevent="enterPersona(persona)"
           @keydown.space.prevent="enterPersona(persona)"
         >
-          <!-- 头部：头像 + 姓名/标识 + 标签 + 删除操作 -->
+          <!-- 头部：头像 + 姓名/标识 + 标签 + 进入指示 -->
           <div class="flex items-start justify-between gap-2.5 min-w-0">
             <div class="flex items-center gap-2.5 min-w-0 flex-1">
               <div class="avatar shrink-0">
@@ -240,22 +256,6 @@
           <p class="text-xs text-base-content/65 line-clamp-2 leading-relaxed min-h-[2.25rem] break-words">
             <InlineMarkdownText :text="persona.systemPrompt?.trim() || t('config.persona.noPrompt')" />
           </p>
-
-          <!-- 底部：删除入口（桌面端 hover 显示，避免误触） -->
-          <div
-            v-if="canDeletePersona(persona)"
-            class="flex items-center justify-start border-t border-base-300/60 pt-2"
-          >
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs h-6 gap-1 px-1 text-base-content/45 hover:bg-error/10 hover:text-error sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity"
-              :title="t('config.persona.remove')"
-              @click.stop="promptDelete(persona)"
-            >
-              <AppIcon name="trash" class="size-3.5" />
-              <span>{{ t("config.persona.remove") }}</span>
-            </button>
-          </div>
         </div>
 
         <!-- 新增人格卡：网格末位入口，内置与自定义同列表，内置项通过是否可删区分 -->

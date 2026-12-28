@@ -1,28 +1,34 @@
 <template>
   <div class="grid gap-3">
-    <section>
-      <ConfigTemplate v-model="codexTemplateValues" :groups="codexTemplateGroups" />
-      <div class="grid gap-3">
-
-        <div v-if="provider.codexAuthMode === 'custom_url'" class="grid gap-3">
-          <div class="text-sm opacity-70">{{ t("config.api.codexCustomConfigHint") }}</div>
-          <label class="flex flex-col gap-1">
-            <span class="text-sm font-medium">{{ t("config.api.codexCustomApiKey") }}</span>
+    <section class="grid gap-3">
+      <ConfigTemplate v-model="codexTemplateValues" :groups="codexTemplateGroups">
+        <template #field-customApiKey="{ field, value, update }">
+          <label class="grid min-w-0 gap-1.5">
+            <div class="flex flex-col gap-0.5">
+              <span class="text-sm">{{ field.label }}</span>
+              <span v-if="field.description" class="text-xs opacity-60">{{ field.description }}</span>
+            </div>
             <div class="flex items-center gap-2">
               <input
-                v-model="provider.codexCustomApiKey"
+                :value="String(value ?? '')"
                 class="input input-bordered input-sm flex-1"
                 :type="showCodexCustomApiKey ? 'text' : 'password'"
-                placeholder="sk-..."
+                :placeholder="field.placeholder"
+                @input="update(($event.target as HTMLInputElement).value)"
               />
-              <button class="btn btn-md btn-square bg-base-200" type="button" @click="showCodexCustomApiKey = !showCodexCustomApiKey">
+              <button
+                class="btn btn-sm btn-square btn-ghost"
+                type="button"
+                @click="showCodexCustomApiKey = !showCodexCustomApiKey"
+              >
                 <AppIcon name="eye-off" v-if="showCodexCustomApiKey" class="size-4" />
                 <AppIcon name="eye" v-else class="size-4" />
               </button>
             </div>
-            <span class="text-xs opacity-60">{{ t("config.api.codexCustomApiKeyHint") }}</span>
           </label>
-        </div>
+        </template>
+      </ConfigTemplate>
+      <div v-if="provider.codexAuthMode !== 'custom_url'" class="grid gap-3">
 
         <div v-if="provider.codexAuthMode === 'read_local'" class="flex gap-2">
           <button class="btn btn-md bg-base-200" type="button" :disabled="codexAuthBusy" @click="checkLocalCodexAuth">
@@ -43,7 +49,7 @@
           </div>
         </div>
 
-        <ConfigGroup v-if="provider.codexAuthMode !== 'custom_url'" :title="t('config.api.codexLogin')">
+        <ConfigGroup :title="t('config.api.codexLogin')">
           <div class="py-3 text-sm">
           <div class="font-medium">{{ t("config.api.codexStatus", { status: currentCodexAuthStatus?.status || "unknown" }) }}</div>
           <div class="mt-1 opacity-80">{{ currentCodexAuthStatus?.message || t("config.api.codexStatusUnchecked") }}</div>
@@ -167,15 +173,6 @@
           <button
             class="btn btn-sm"
             type="button"
-            :disabled="filteredCodexDraftGroups.length === 0"
-            @click="toggleAllCodexModelCards"
-          >
-            <AppIcon :name="allDisplayedCodexModelCardsOpen ? 'chevron-up' : 'chevron-down'" class="size-3.5" />
-            <span>{{ allDisplayedCodexModelCardsOpen ? t("config.api.collapseAllModels") : t("config.api.expandAllModels") }}</span>
-          </button>
-          <button
-            class="btn btn-sm"
-            type="button"
             :class="{ loading: fetchingAllCodexModels }"
             :disabled="fetchingAllCodexModels || refreshingCodexModels"
             @click="fetchAndSetAllCodexModels"
@@ -293,12 +290,6 @@ const filteredCodexDraftGroups = computed(() => {
     return modelName.includes(query) || displayName.includes(query);
   });
 });
-const allDisplayedCodexModelCardsOpen = computed(
-  () =>
-    filteredCodexDraftGroups.value.length > 0 &&
-    filteredCodexDraftGroups.value.every((group) => openCodexCardUids.value.includes(group.uid)),
-);
-
 function setCodexCardOpen(uid: string, open: boolean) {
   if (open) {
     if (!openCodexCardUids.value.includes(uid)) {
@@ -307,17 +298,6 @@ function setCodexCardOpen(uid: string, open: boolean) {
     return;
   }
   openCodexCardUids.value = openCodexCardUids.value.filter((item) => item !== uid);
-}
-
-function toggleAllCodexModelCards() {
-  const visibleUids = filteredCodexDraftGroups.value.map((group) => group.uid);
-  if (allDisplayedCodexModelCardsOpen.value) {
-    openCodexCardUids.value = openCodexCardUids.value.filter((uid) => !visibleUids.includes(uid));
-    return;
-  }
-  const merged = new Set(openCodexCardUids.value);
-  for (const uid of visibleUids) merged.add(uid);
-  openCodexCardUids.value = Array.from(merged);
 }
 const showCodexCustomApiKey = ref(false);
 const codexAuthStatusByProvider = ref<Record<string, CodexAuthStatus>>({});
@@ -336,6 +316,7 @@ const codexTemplateValues = computed<Record<string, unknown>>({
     authMode: props.provider.codexAuthMode || DEFAULT_CODEX_AUTH_MODE,
     localAuthPath: props.provider.codexLocalAuthPath || DEFAULT_CODEX_LOCAL_AUTH_PATH,
     customUrl: props.provider.codexCustomUrl || DEFAULT_CODEX_BASE_URL,
+    customApiKey: props.provider.codexCustomApiKey || "",
   }),
   set: (values) => {
     if (typeof values.authMode === "string" && values.authMode !== props.provider.codexAuthMode) {
@@ -347,6 +328,7 @@ const codexTemplateValues = computed<Record<string, unknown>>({
       props.provider.codexCustomUrl = values.customUrl;
       if (props.provider.codexAuthMode === "custom_url") props.provider.baseUrl = values.customUrl;
     }
+    if (typeof values.customApiKey === "string") props.provider.codexCustomApiKey = values.customApiKey;
   },
 });
 const codexTemplateGroups = computed<ConfigTemplateGroup[]>(() => {
@@ -370,16 +352,28 @@ const codexTemplateGroups = computed<ConfigTemplateGroup[]>(() => {
       }],
     });
   } else if (mode === "custom_url") {
-    fields.push({
-      items: [{
-        key: "customUrl",
-        label: t("config.api.codexCustomUrl"),
-        description: t("config.api.codexCustomUrlHint"),
-        type: "text",
-        placeholder: DEFAULT_CODEX_BASE_URL,
-        stacked: true,
-      }],
-    });
+    fields.push(
+      {
+        items: [{
+          key: "customUrl",
+          label: t("config.api.codexCustomUrl"),
+          description: t("config.api.codexCustomUrlHint"),
+          type: "text",
+          placeholder: DEFAULT_CODEX_BASE_URL,
+          stacked: true,
+        }],
+      },
+      {
+        items: [{
+          key: "customApiKey",
+          label: t("config.api.codexCustomApiKey"),
+          description: t("config.api.codexCustomApiKeyHint"),
+          type: "text",
+          placeholder: "sk-...",
+          stacked: true,
+        }],
+      },
+    );
   }
   return [{ title: t("config.api.codexLogin"), rows: fields }];
 });
