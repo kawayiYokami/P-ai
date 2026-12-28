@@ -14,6 +14,22 @@ export function isPlainHtmlLang(lang: string): boolean {
   return /^html?$/i.test(String(lang || "").trim());
 }
 
+/**
+ * ```html-widget 围栏里的两种内容形态：
+ * - 完整自包含 HTML → 内联渲染
+ * - 一行 html/svg 文件绝对路径 → 读磁盘挂载（页面可以很大、可以多轮重写而不动消息正文）
+ */
+export function extractWidgetEmbedPath(code: string): string | null {
+  const raw = String(code || "").trim();
+  if (!raw) return null;
+  if (raw.includes("<") || raw.includes("\n")) return null;
+  const path = raw.replace(/^[`"']+|[`"']+$/g, "").trim();
+  if (!path) return null;
+  if (!/\.(html?|svg)$/i.test(path)) return null;
+  if (!/^(?:[a-zA-Z]:[\\/]|\\\\|\/)/.test(path)) return null;
+  return path;
+}
+
 /** 交互式组件规范约定的消息类型；模型自带脚本与注入 bridge 共用 */
 export const SANDBOX_MESSAGE_TYPE_WIDGET_RESIZE = "widget-resize";
 export const SANDBOX_MESSAGE_TYPE_WIDGET_ERROR = "widget-error";

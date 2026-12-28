@@ -1,8 +1,17 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
-import AppMarkdownRenderer from "./AppMarkdownRenderer.vue";
 import { i18n } from "../../../i18n";
+
+vi.mock("../../../services/tauri-api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../services/tauri-api")>();
+  return {
+    ...actual,
+    invokeTauri: vi.fn(async () => ({ content: "<!DOCTYPE html><html><body>hi</body></html>" })),
+  };
+});
+
+import AppMarkdownRenderer from "./AppMarkdownRenderer.vue";
 
 async function renderMarkdown(text: string): Promise<string> {
   const app = createSSRApp({

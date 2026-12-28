@@ -28,6 +28,7 @@
     </div>
 
     <div class="pai-sandbox-foot">
+      <span v-if="titleText" class="pai-sandbox-title" :title="titleHint">{{ titleText }}</span>
       <div class="pai-sandbox-actions">
         <button
           type="button"
@@ -105,8 +106,14 @@ const props = withDefaults(defineProps<{
   exportTitle?: string;
   /** 非空时显示「退出预览、回到代码」按钮 */
   exitTitle?: string;
+  /** 底部左侧的来源名：html-widget 围栏里写文件路径时用它标出正在挂哪个文件 */
+  titleText?: string;
+  /** 悬停标题，一般给完整路径 */
+  titleHint?: string;
 }>(), {
   themeMode: undefined,
+  titleText: '',
+  titleHint: '',
   loadingText: "正在运行组件…",
   codeTitle: "查看源码",
   previewTitle: "返回预览",
@@ -458,12 +465,22 @@ onBeforeUnmount(() => {
   min-height: 1.2rem;
 }
 
+.pai-sandbox-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-xs);
+  color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
 .pai-sandbox-actions {
   display: flex;
   align-items: center;
   gap: 0.1rem;
   margin-left: auto;
   flex-shrink: 0;
+  padding-left: 0.6rem;
 }
 
 .pai-sandbox-action {

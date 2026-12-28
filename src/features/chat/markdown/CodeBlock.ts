@@ -3,9 +3,10 @@ import { writeTransportClipboardText } from "../../../services/tauri-api";
 import AppIcon from "../../shared/components/AppIcon.vue";
 import CodeBlockPreviewDialog from "../components/dialogs/CodeBlockPreviewDialog.vue";
 import InteractiveHtmlSandbox from "../components/InteractiveHtmlSandbox.vue";
+import AgentEmbedSandbox from "../components/AgentEmbedSandbox.vue";
 import MermaidBlock from "./MermaidBlock";
 import { createHighlightStream } from "./streaming-highlight";
-import { isInteractiveHtmlLang, isPlainHtmlLang } from "../utils/sandbox-html-builder";
+import { extractWidgetEmbedPath, isInteractiveHtmlLang, isPlainHtmlLang } from "../utils/sandbox-html-builder";
 
 const HIGHLIGHT_CACHE_MAX = 80;
 const highlightCache = new Map<string, string>();
@@ -22,6 +23,7 @@ const CodeBlock = defineComponent({
     lang: { type: String, default: "" },
     code: { type: String, default: "" },
     blockKey: { type: String, default: "" },
+    messageId: { type: String, default: "" },
     isDark: { type: Boolean, default: false },
     streaming: { type: Boolean, default: false },
     copyText: { type: String, default: "Copy" },
@@ -46,6 +48,7 @@ const CodeBlock = defineComponent({
     const isMermaid = computed(() => codeProps.lang === "mermaid");
     const isInteractiveHtml = computed(() => isInteractiveHtmlLang(codeProps.lang));
     const isPlainHtml = computed(() => isPlainHtmlLang(codeProps.lang));
+    const embedPath = computed(() => (isInteractiveHtml.value ? extractWidgetEmbedPath(codeProps.code) : null));
     const sandboxEnabled = ref(false);
 
     async function highlightFull() {
@@ -262,6 +265,10 @@ const CodeBlock = defineComponent({
 
       // ```html-widget —— 交互式沙箱：流式期间展示骨架卡片，闭合后挂载沙箱
       if (isInteractiveHtml.value || (isPlainHtml.value && sandboxEnabled.value)) {
+        // 围栏里只写一行 html 文件绝对路径：读磁盘挂载，页面改完重看消息就是新版
+        if (embedPath.value) {
+          return h(AgentEmbedSandbox, { src: embedPath.value, messageId: codeProps.messageId });
+        }
         if (codeProps.streaming && isInteractiveHtml.value) {
           return h("div", { class: "pai-md-sandbox-skeleton" }, [
             h("div", { class: "pai-sandbox-skeleton-body" }, [

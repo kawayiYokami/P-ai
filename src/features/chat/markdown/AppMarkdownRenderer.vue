@@ -560,6 +560,7 @@ const BlockRenderer = defineComponent({
           lang: block.lang,
           code: block.text,
           blockKey: block.key,
+          messageId: blockProps.messageId,
           isDark: blockProps.isDark,
           streaming: blockProps.streaming,
           copyText: t("common.copy"),
