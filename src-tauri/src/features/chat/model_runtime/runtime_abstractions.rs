@@ -1199,9 +1199,8 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                                 .unwrap_or_else(|| "不可推".to_string())
                         };
                         lines.push(format!(
-                            "- {provider_mark} {provider_name} / {name}{model_mark} 成功率 {:.1}%（{requests} 次请求）{verdict}{effort_note}",
-                            rate * 100.0,
-                            effort_note = team_model_receipt_effort_note(model)
+                            "- {provider_mark} {provider_name} / {name}{model_mark} 成功率 {:.1}%（{requests} 次请求）{verdict}",
+                            rate * 100.0
                         ));
                     }
                     let excluded = receipt_array(value, "excluded");
@@ -1267,13 +1266,12 @@ fn tool_receipt_text(tool_name: &str, value: &Value) -> Option<String> {
                                     .unwrap_or_else(|| "不可推".to_string())
                             };
                             lines.push(format!(
-                                "- {provider_mark} {provider_name} / {name}{model_mark} 无记录{verdict}{effort_note}",
-                                effort_note = team_model_receipt_effort_note(other)
+                                "- {provider_mark} {provider_name} / {name}{model_mark} 无记录{verdict}"
                             ));
                         }
                     }
                     lines.push(
-                        "未出现在列表里的已配置模型仍可按名字推送。下一步用 team_model(action=share, provider=\"供应商名\"，或 provider=\"#短ID\", model=\"模型名\") 推送，也可传 model_short_id；思考等级用 reasoning_effort 指定（取值看上面各条模型的思考等级，不传落 medium）；都不传模型才推队长当前生效的模型（此时不传 reasoning_effort 保持队长当前档位）。不要传 #- ，不要猜内部配置 id。"
+                        "未出现在列表里的已配置模型仍可按名字推送。下一步用 team_model(action=share, provider=\"供应商名\"，或 provider=\"#短ID\", model=\"模型名\") 推送，也可传 model_short_id；思考等级用 reasoning_effort 指定（不传落 medium）；都不传模型才推队长当前生效的模型（此时不传 reasoning_effort 保持队长当前档位）。不要传 #- ，不要猜内部配置 id。"
                             .to_string(),
                     );
                 }
@@ -1702,22 +1700,6 @@ fn team_info_empty_roster_note(value: &Value) -> String {
 
 fn value_string(value: &Value, key: &str) -> Option<String> {
     value.get(key).and_then(Value::as_str).map(str::trim).filter(|text| !text.is_empty()).map(ToOwned::to_owned)
-}
-
-/// team_model 条目里的思考等级片段：`reasoningEfforts` 缺失或为空时不输出（兼容旧回执）。
-fn team_model_receipt_effort_note(item: &Value) -> String {
-    let labels: Vec<&str> = receipt_array(item, "reasoningEfforts")
-        .iter()
-        .filter_map(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .collect();
-    if labels.is_empty() {
-        return String::new();
-    }
-    let default_effort = value_string(item, "defaultReasoningEffort")
-        .unwrap_or_else(|| "medium".to_string());
-    format!("；思考等级：{}（默认 {default_effort}）", labels.join(" / "))
 }
 
 fn provider_tool_metadata_from_value(tool_name: &str, value: &Value) -> ProviderToolMetadata {
@@ -3024,9 +3006,10 @@ mod runtime_tool_result_tests {
         );
     }
 
-    /// 推模型的回执必须把档位端给模型：list 每条带可选思考等级，share 回执报实际落的档位。
+    /// 推模型的回执只报实际落的档位，不逐条列可选档位（各协议档位一致，AI 自己知道）。
     #[test]
     fn team_model_receipt_should_show_reasoning_effort() {
+        // 旧回执字段即使还在，也不许把可选档位渲染出来。
         let value = serde_json::json!({
             "window": "24h",
             "models": [{
@@ -3045,8 +3028,8 @@ mod runtime_tool_result_tests {
         });
         let text = provider_tool_output_from_value("team_model", &value);
         assert!(
-            text.contains("思考等级：none / low / medium / high / xhigh / max（默认 medium）"),
-            "list 回执必须把可选思考等级给到模型：{text}"
+            !text.contains("思考等级：none"),
+            "list 回执不许逐条列可选档位：{text}"
         );
         assert!(
             text.contains("reasoning_effort"),

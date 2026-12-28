@@ -21166,9 +21166,10 @@
         config
     }
 
-    /// list 必须让模型看到思考等级：每条都带 reasoningEfforts 与默认档 medium。
+    /// list 不展示思考等级：各协议可选档位一致，是 AI 自己知道的常识；档位只从 share 的
+    /// reasoning_effort 指定（见 share 测试）。models 与 others 的条目都不该出现档位字段。
     #[test]
-    fn team_model_list_should_expose_reasoning_efforts() {
+    fn team_model_list_should_not_list_reasoning_efforts() {
         let state = team_test_state();
         let mut config = team_effort_test_config(
             "provider-effort-list",
@@ -21196,35 +21197,28 @@
         model_health_record_success(&provider_key, "effort-listed-model");
 
         let listed = builtin_team_model_list(&state).expect("list");
-        let check = |item: &Value, expected_model: &str| {
-            assert_eq!(item["modelName"].as_str(), Some(expected_model));
-            let efforts = item["reasoningEfforts"]
-                .as_array()
-                .unwrap_or_else(|| panic!("{expected_model} 必须带 reasoningEfforts：{item}"))
-                .iter()
-                .filter_map(Value::as_str)
-                .collect::<Vec<_>>();
-            assert_eq!(
-                efforts,
-                vec!["none", "low", "medium", "high", "xhigh", "max"],
-                "{expected_model} 的可用档位必须与展开端点一致"
-            );
-            assert_eq!(item["defaultReasoningEffort"].as_str(), Some("medium"));
-        };
         let ranked = listed["models"]
             .as_array()
             .expect("models")
             .iter()
             .find(|item| item["modelName"] == "effort-listed-model")
             .expect("有请求记录的模型必须出现在 models");
-        check(ranked, "effort-listed-model");
         let other = listed["others"]
             .as_array()
             .expect("others")
             .iter()
             .find(|item| item["modelName"] == "effort-other-model")
             .expect("无记录的已配置模型必须出现在 others");
-        check(other, "effort-other-model");
+        for (item, label) in [(ranked, "models"), (other, "others")] {
+            assert!(
+                item.get("reasoningEfforts").is_none(),
+                "{label} 条目不该列出思考等级：{item}"
+            );
+            assert!(
+                item.get("defaultReasoningEffort").is_none(),
+                "{label} 条目不该带默认档字段：{item}"
+            );
+        }
     }
 
     /// share 必须能指定思考等级：指定落到对应端点，不指定落 medium，非法档位报错不静默降档。

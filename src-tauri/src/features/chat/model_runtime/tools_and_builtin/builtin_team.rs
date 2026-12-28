@@ -2338,8 +2338,6 @@ fn team_model_build_list_result(
             "tokens": tokens,
             "pushable": pushable_label.starts_with("可推"),
             "unpushableReason": (!pushable_label.starts_with("可推")).then_some(pushable_label),
-            "reasoningEfforts": team_model_reasoning_efforts(config, &ranking.provider_key),
-            "defaultReasoningEffort": TEAM_MODEL_DEFAULT_REASONING_EFFORT,
         }));
         if ranking.counters.excluded_failures() > 0 {
             excluded.push(serde_json::json!({
@@ -2357,7 +2355,7 @@ fn team_model_build_list_result(
         "models": models,
         "others": others,
         "excluded": excluded,
-        "note": "按成功率降序，标识与界面一致：供应商名 + 模型名就是寻址串，也可用任一短 ID。近期无请求记录的已配置模型列在 others：successRate 为 null、请求次数与 token 为 0，无数据就是无数据，不编造数字。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。模型按「供应商 + 模型 + 思考等级」寻址：reasoningEfforts 是该模型可选档位，share 用 reasoning_effort 指定，留空落 defaultReasoningEffort（medium），非法档位会报错并列出可用档位；成功率与 token 按模型聚合，不分档。share 可传 provider + model（界面那串字），也可传 model_short_id；两者都不传才推队长当前生效的模型（此时不传 reasoning_effort 就保持队长当前档位，传了就换成该档）。不可推的条目会写明原因。",
+        "note": "按成功率降序，标识与界面一致：供应商名 + 模型名就是寻址串，也可用任一短 ID。近期无请求记录的已配置模型列在 others：successRate 为 null、请求次数与 token 为 0，无数据就是无数据，不编造数字。excluded 里的鉴权 / 参数 / 上下文超长失败不计入成功率，单列供排查配置问题。思考等级不进列表：各协议可选档位一致，share 用 reasoning_effort 指定即可，不传落 medium，非法档位会报错并列出可用档位；成功率与 token 按模型聚合，不分档。share 可传 provider + model（界面那串字），也可传 model_short_id；两者都不传才推队长当前生效的模型（此时不传 reasoning_effort 就保持队长当前档位，传了就换成该档）。不可推的条目会写明原因。",
     })
 }
 
@@ -2406,8 +2404,6 @@ fn team_model_configured_others(
                 "tokens": 0,
                 "pushable": pushable_label.starts_with("可推"),
                 "unpushableReason": (!pushable_label.starts_with("可推")).then_some(pushable_label),
-                "reasoningEfforts": team_model_reasoning_efforts(config, &provider.id),
-                "defaultReasoningEffort": TEAM_MODEL_DEFAULT_REASONING_EFFORT,
             }));
         }
     }
@@ -2552,16 +2548,6 @@ fn team_model_pushable_label(config: &AppConfig, provider_key: &str, model_name:
 /// 文本协议的可选档位集合都含 medium（codex 五档、其余六档），正常不会缺失。
 const TEAM_MODEL_DEFAULT_REASONING_EFFORT: &str = "medium";
 
-/// 某供应商（配置 id）的模型可选思考等级；供应商已不在配置里时返回空数组。
-fn team_model_reasoning_efforts(config: &AppConfig, provider_key: &str) -> Vec<String> {
-    config
-        .api_providers
-        .iter()
-        .find(|provider| provider.id == provider_key)
-        .map(|provider| reasoning_efforts_for_request_format(provider.request_format))
-        .unwrap_or_default()
-}
-
 /// 端点 id 的宽容拆解：前两段是供应商与模型，第三段是思考等级，两段式端点第三段为空。
 /// 与 `parse_api_endpoint_id` 的差别只在此处容忍两段式旧情形。
 fn team_model_endpoint_parts(endpoint_id: &str) -> Option<(String, String, Option<String>)> {
@@ -2644,7 +2630,7 @@ fn team_model_pick_endpoint(
                 available.join(" / ")
             };
             Err(format!(
-                "模型「{model_name}」没有思考等级「{requested}」，未修改模型，对用户无影响；可用档位：{available_text}。请从 team_model(action=list) 的 reasoningEfforts 里选一档后重试。"
+                "模型「{model_name}」没有思考等级「{requested}」，未修改模型，对用户无影响；可用档位：{available_text}。请换一个该模型支持的档位后重试。"
             ))
         }
         None => {
