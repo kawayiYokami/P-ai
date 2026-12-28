@@ -2549,6 +2549,13 @@
     "createConversationAction": "创建",
     "createConversationCreating": "正在创建",
     "createConversationMaxPermission": "本会话始终批准一切请求",
+    "settingsMenu": {
+      "open": "打开设置",
+      "appearance": "外观",
+      "quickAdjust": "快速调整",
+      "openAppearanceSettings": "打开外观设置",
+      "todayUsage": "今日 {tokens}"
+    },
     "conversationMenu": {
       "autoPush": "自动推送",
       "title": "会话菜单",
@@ -2561,7 +2568,6 @@
       "groupDelegate": "发起委托",
       "groupBranch": "会话分支",
       "groupInteraction": "会话互动",
-      "groupAppearance": "消息外观",
       "branchFromCurrent": "从当前会话创建分支",
       "sideChatFollowUp": "在侧边开启讨论",
       "autoPushToContact": "创建自动推送到指定会话",

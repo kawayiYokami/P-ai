@@ -113,92 +113,6 @@
             </ul>
             </details>
           </li>
-          <li>
-            <details
-              :open="activeSubmenu === 'appearance'"
-              @toggle="handleDetailsToggle($event, 'appearance')"
-            >
-              <summary class="min-h-9 gap-3">
-                <AppIcon name="palette" class="h-4 w-4 shrink-0" />
-                <span class="leading-5">{{ t("chat.conversationMenu.groupAppearance") }}</span>
-              </summary>
-              <ul ref="appearanceSubmenuEl">
-              <li class="menu-title px-2 py-1 text-xs uppercase tracking-wide opacity-60">{{ t("appearance.chatBubble") }}</li>
-              <li>
-                <label class="flex cursor-pointer items-center justify-between gap-3 px-2 py-1.5">
-                  <span class="text-sm">{{ t("appearance.chatBubbleBackground") }}</span>
-                  <input
-                    :checked="assistantBubbleBackgroundEnabled"
-                    type="checkbox"
-                    class="toggle toggle-sm"
-                    @change="setAssistantBubbleBackgroundEnabled(($event.target as HTMLInputElement).checked)"
-                  />
-                </label>
-              </li>
-              <li>
-                <label class="flex cursor-pointer items-center justify-between gap-3 px-2 py-1.5">
-                  <span class="text-sm">{{ t("appearance.chatBubbleFullTime") }}</span>
-                  <input
-                    :checked="chatTimeDisplayMode === 'absolute'"
-                    type="checkbox"
-                    class="toggle toggle-sm"
-                    @change="setChatTimeDisplayMode(($event.target as HTMLInputElement).checked ? 'absolute' : 'relative')"
-                  />
-                </label>
-              </li>
-              <li>
-                <div class="flex flex-col items-stretch gap-1.5 px-2 py-1.5">
-                  <span class="text-xs font-medium text-base-content/80">{{ t("appearance.webviewZoom") }}</span>
-                  <PaiSegmentedControl
-                    :model-value="webviewZoomPercent"
-                    :options="webviewZoomOptions"
-                    size="xs"
-                    :full-width="true"
-                    class="w-full"
-                    @change="setWebviewZoomPercent"
-                  />
-                </div>
-              </li>
-              <li>
-                <div class="flex flex-col items-stretch gap-1.5 px-2 py-1.5">
-                  <span class="text-xs font-medium text-base-content/80">{{ t("appearance.chatBubbleMarkdownLayout") }}</span>
-                  <PaiSegmentedControl
-                    :model-value="markdownLayout"
-                    :options="markdownLayoutOptions"
-                    size="xs"
-                    :full-width="true"
-                    class="w-full"
-                    @change="setChatMarkdownLayout"
-                  />
-                </div>
-              </li>
-              <li class="menu-title px-2 py-1 text-xs uppercase tracking-wide opacity-60">{{ t("appearance.inputPanel") }}</li>
-              <li>
-                <label class="flex cursor-pointer items-center justify-between gap-3 px-2 py-1.5">
-                  <span class="text-sm">{{ t("appearance.inputPanelIdeBridgeFileTags") }}</span>
-                  <input
-                    :checked="ideBridgeFileTagsEnabled"
-                    type="checkbox"
-                    class="toggle toggle-sm"
-                    @change="setIdeBridgeFileTagsEnabled(($event.target as HTMLInputElement).checked)"
-                  />
-                </label>
-              </li>
-              <li class="menu-title px-2 py-1 text-xs uppercase tracking-wide opacity-60">{{ t("appearance.fileReader") }}</li>
-              <li>
-                <label class="flex cursor-pointer items-center justify-between gap-3 px-2 py-1.5">
-                  <span class="text-sm">{{ t("appearance.fileReaderLineWrap") }}</span>
-                  <input
-                    :checked="fileReaderLineWrapEnabled"
-                    type="checkbox"
-                    class="toggle toggle-sm"
-                    @change="setFileReaderLineWrapEnabled(($event.target as HTMLInputElement).checked)"
-                  />
-                </label>
-              </li>
-            </ul>
-            </details>
-          </li>
         </ul>
       </div>
     </Transition>
@@ -290,19 +204,10 @@ import PaiDropdown from "../../shared/components/PaiDropdown.vue";
 import HoverTip from "../../shared/components/HoverTip.vue";
 import OverlayScrollArea from "../../shared/components/OverlayScrollArea.vue";
 import type { ChatMentionEntry, ChatMentionTarget, ConversationDelegateStatusSummary, ShellWorkMode } from "../../../types/app";
-import { useChatComposerAppearance } from "../../shell/composables/use-chat-composer-appearance";
-import { useChatMessageAppearance, type ChatMarkdownLayout } from "../../shell/composables/use-chat-message-appearance";
-import {
-  WEBVIEW_ZOOM_PERCENT_OPTIONS,
-  useWebviewZoom,
-  type WebviewZoomPercent,
-} from "../../shell/composables/use-webview-zoom";
-import { useFileReaderAppearance } from "../../shell/composables/use-file-reader-appearance";
 import SessionControlItems from "./SessionControlItems.vue";
 import SessionMonitorPill from "./SessionMonitorPill.vue";
 import TeamMemberTileGrid from "./TeamMemberTileGrid.vue";
 import { teamMemberWorkRank, type TeamMemberTileItem } from "./team-member-tile";
-import PaiSegmentedControl from "../../shared/components/PaiSegmentedControl.vue";
 
 defineOptions({
   inheritAttrs: false,
@@ -373,29 +278,6 @@ const emit = defineEmits<{
 
 const attrs = useAttrs();
 const { t } = useI18n();
-const { ideBridgeFileTagsEnabled, setIdeBridgeFileTagsEnabled } = useChatComposerAppearance();
-const {
-  assistantBubbleBackgroundEnabled,
-  chatTimeDisplayMode,
-  markdownLayout,
-  setAssistantBubbleBackgroundEnabled,
-  setChatTimeDisplayMode,
-  setChatMarkdownLayout,
-} = useChatMessageAppearance();
-/** 「字体大小」就是全局字体大小设置的第二个入口，改这里等于改设置页那一项。 */
-const { webviewZoomPercent, setWebviewZoomPercent } = useWebviewZoom();
-const webviewZoomOptions = computed<Array<{ value: WebviewZoomPercent; label: string }>>(() =>
-  WEBVIEW_ZOOM_PERCENT_OPTIONS.map((percent) => ({ value: percent, label: `${percent}%` })),
-);
-const markdownLayoutOptions = computed<Array<{ value: ChatMarkdownLayout; label: string }>>(() => [
-  { value: "compact", label: t("appearance.markdownLayoutCompact") },
-  { value: "comfortable", label: t("appearance.markdownLayoutComfortable") },
-  { value: "relaxed", label: t("appearance.markdownLayoutRelaxed") },
-]);
-const {
-  fileReaderLineWrapEnabled,
-  setFileReaderLineWrapEnabled,
-} = useFileReaderAppearance();
 const showTimerCreateMenuItem = computed(() => props.showTimerCreateMenuItem);
 const showDelegateMenuItem = computed(() => props.showDelegateMenuItem);
 const showBranchMenuItem = computed(() => props.showBranchMenuItem);
@@ -429,7 +311,7 @@ function handleSelectTeamMember(close: () => void, conversationId: string) {
   emit("selectTeamMember", id);
 }
 
-type SubmenuKey = "branch" | "interaction" | "appearance";
+type SubmenuKey = "branch" | "interaction";
 const activeSubmenu = ref<SubmenuKey | null>(null);
 /** details 原生展开/收起与 activeSubmenu 双向同步，保证同时只展开一组 */
 function handleDetailsToggle(event: ToggleEvent, key: SubmenuKey) {
@@ -442,11 +324,9 @@ function handleDetailsToggle(event: ToggleEvent, key: SubmenuKey) {
 }
 const branchSubmenuEl = ref<HTMLElement | null>(null);
 const interactionSubmenuEl = ref<HTMLElement | null>(null);
-const appearanceSubmenuEl = ref<HTMLElement | null>(null);
 const submenuEls: Record<SubmenuKey, Ref<HTMLElement | null>> = {
   branch: branchSubmenuEl,
   interaction: interactionSubmenuEl,
-  appearance: appearanceSubmenuEl,
 };
 
 const menuDropdownRef = ref<HTMLElement | null>(null);

@@ -2396,6 +2396,13 @@
     "createConversationAction": "Create",
     "createConversationCreating": "Creating",
     "createConversationMaxPermission": "Always approve all requests in this conversation",
+    "settingsMenu": {
+      "open": "Open Settings",
+      "appearance": "Appearance",
+      "quickAdjust": "Quick Adjust",
+      "openAppearanceSettings": "Open Appearance Settings",
+      "todayUsage": "Today {tokens}"
+    },
     "conversationMenu": {
       "title": "Conversation Menu",
       "startDelegate": "Custom Delegate",
@@ -2408,7 +2415,6 @@
       "groupDelegate": "Delegate",
       "groupBranch": "Branch",
       "groupInteraction": "Interaction",
-      "groupAppearance": "Message Appearance",
       "branchFromCurrent": "Create Branch from Current Session",
       "sideChatFollowUp": "Start Discussion in Side Panel",
       "autoPushToContact": "Auto Push to a Contact",

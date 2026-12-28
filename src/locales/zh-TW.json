@@ -2548,6 +2548,13 @@
     "createConversationAction": "建立",
     "createConversationCreating": "建立中",
     "createConversationMaxPermission": "給予會話最大權限",
+    "settingsMenu": {
+      "open": "開啟設定",
+      "appearance": "外觀",
+      "quickAdjust": "快速調整",
+      "openAppearanceSettings": "開啟外觀設定",
+      "todayUsage": "今日 {tokens}"
+    },
     "conversationMenu": {
       "title": "會話選單",
       "startDelegate": "自訂委託",
@@ -2560,7 +2567,6 @@
       "groupDelegate": "發起委託",
       "groupBranch": "會話分支",
       "groupInteraction": "會話互動",
-      "groupAppearance": "訊息外觀",
       "branchFromCurrent": "從目前會話建立分支",
       "sideChatFollowUp": "在側邊開啟討論",
       "autoPushToContact": "建立自動推送到指定會話",
