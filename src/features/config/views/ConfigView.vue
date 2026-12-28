@@ -259,7 +259,7 @@
       </div>
 
       <SettingsStickyLayout v-else>
-          <WelcomeTab
+          <UsageTab
             v-if="props.configTab === 'welcome'"
             :config="config"
             @jump="$emit('update:configTab', $event)"
@@ -439,7 +439,7 @@ import type { StatusTone } from "../../shell/composables/use-app-core";
 import SettingsStickyLayout from "../components/SettingsStickyLayout.vue";
 import type { ConfigSearchResult, ConfigSearchTab } from "../search/config-search";
 import AvatarCropDialog from "../components/AvatarCropDialog.vue";
-import WelcomeTab from "./config-tabs/WelcomeTab.vue";
+import UsageTab from "./config-tabs/UsageTab.vue";
 import HotkeyTab from "./config-tabs/HotkeyTab.vue";
 import ApiTab from "./config-tabs/ApiTab.vue";
 import McpTab from "./config-tabs/McpTab.vue";
